@@ -959,8 +959,22 @@ public:
 			// didn't find ANDROID_HOME, so parse the .bashrc file on Linux
 			FArchive* FileReader = IFileManager::Get().CreateFileReader(*FString("~/.bashrc"));
 #else
-			// didn't find ANDROID_HOME, so parse the .bash_profile file on MAC
-			FArchive* FileReader = IFileManager::Get().CreateFileReader(*FString([@"~/.bash_profile" stringByExpandingTildeInPath]));
+			// didn't find ANDROID_HOME, so parse the .zshrc file on MAC
+			FArchive* FileReader = IFileManager::Get().CreateFileReader(*FString([@"~/.zshrc" stringByExpandingTildeInPath]));
+			if (!FileReader)
+			{
+				// Fallbacks
+				FileReader = IFileManager::Get().CreateFileReader(*FString([@"~/.bashrc" stringByExpandingTildeInPath]));
+				if (!FileReader)
+				{
+					FileReader = IFileManager::Get().CreateFileReader(*FString([@"~/.bash_profile" stringByExpandingTildeInPath]));
+					UE_LOG(LogCore, Warning, TEXT(".zshrc is missing. Falling back to .bash_profile."));
+				}
+				else
+				{
+					UE_LOG(LogCore, Warning, TEXT(".zshrc is missing. Falling back to .bashrc."));
+				}
+			}
 #endif
 			if (FileReader)
 			{

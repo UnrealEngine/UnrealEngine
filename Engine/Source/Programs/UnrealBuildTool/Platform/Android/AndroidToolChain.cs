@@ -132,7 +132,7 @@ namespace UnrealBuildTool
 			Options = ToolchainOptions;
 			ProjectFile = InProjectFile;
 
-			string? NDKPath = AndroidPlatformSDK.GetNDKRoot();
+			string? NDKPath = AndroidPlatformSDK.GetNDKRoot(InLogger);
 
 			// don't register if we don't have an NDKROOT specified
 			if (String.IsNullOrEmpty(NDKPath))
@@ -257,7 +257,7 @@ namespace UnrealBuildTool
 
 		protected override ClangToolChainInfo GetToolChainInfo()
 		{
-			return new ClangToolChainInfo(DirectoryReference.FromString(AndroidPlatformSDK.GetNDKRoot()), FileReference.FromString(ClangPath)!, FileReference.FromString(ArPathArm64)!, Logger);
+			return new ClangToolChainInfo(DirectoryReference.FromString(AndroidPlatformSDK.GetNDKRoot(Logger)), FileReference.FromString(ClangPath)!, FileReference.FromString(ArPathArm64)!, Logger);
 		}
 
 		public static string GetGLESVersion(bool bBuildForES31)

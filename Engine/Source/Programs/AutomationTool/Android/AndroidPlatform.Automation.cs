@@ -349,11 +349,21 @@ public class AndroidPlatform : Platform
 		}
 		else if (OperatingSystem.IsMacOS())
 		{
-			string BashProfilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Personal), ".bash_profile");
+			string UserProfileDir = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+			string BashProfilePath = Path.Combine(UserProfileDir, ".zshrc");
 			if (!File.Exists(BashProfilePath))
 			{
-				// Try .bashrc if didn't fine .bash_profile
-				BashProfilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Personal), ".bashrc");
+				// Fallbacks
+				BashProfilePath = Path.Combine(UserProfileDir, ".bashrc");
+				if (!File.Exists(BashProfilePath))
+				{
+					BashProfilePath = Path.Combine(UserProfileDir, ".bash_profile");
+					Logger.LogWarning(".zshrc is missing. Falling back to .bash_profile.");
+				}
+				else
+				{
+					Logger.LogWarning(".zshrc is missing. Falling back to .bashrc.");
+				}
 			}
 			if (File.Exists(BashProfilePath))
 			{

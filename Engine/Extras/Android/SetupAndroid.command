@@ -11,9 +11,13 @@ pausefunc()
     read -rsp $'Press any key to continue...\n' -n1 key
 }
 
-# $1 parameter should be the profile file: .bash_profile as it is read by UE and .zprofile if default shell is zsh
-updateProfileFileFunc()
+# $1 parameter should be the profile file
+updateProfileFile()
 {
+	if [ ! -f "${1}" ]; then
+		touch "${1}"
+	fi
+	
 	if ! grep -q "export ANDROID_HOME=\"$STUDIO_SDK_PATH\"" "$1" 
 	then
 		echo >> "$1"
@@ -49,6 +53,24 @@ updateProfileFileFunc()
 		echo "export NDKROOT=\"$NDKINSTALLPATH\"" >> "$1"
 		echo "export NDK_ROOT=\"$NDKINSTALLPATH\"" >> "$1"
 	fi
+}
+
+# $1 parameter should be the profile file
+undoProfileFile()
+{
+	if [ ! -f "${1}" ]; then
+		return
+	fi
+	
+	echo "Undoing UE Android dev env variables from ${1}"
+	
+	if sed "s|\nexport ANDROID_HOME=\"$STUDIO_SDK_PATH\"\n\nexport JAVA_HOME=\"$JAVA_HOME\"\n\nexport PATH=\"\$PATH:$PLATFORMTOOLS\"\n\nexport NDKROOT=\"$NDKINSTALLPATH\"\nexport NDK_ROOT=\"$NDKINSTALLPATH\"||g" "$1"; then
+		sed -i "s|\nexport ANDROID_HOME=\"$STUDIO_SDK_PATH\"\n\nexport JAVA_HOME=\"$JAVA_HOME\"\n\nexport PATH=\"\$PATH:$PLATFORMTOOLS\"\n\nexport NDKROOT=\"$NDKINSTALLPATH\"\nexport NDK_ROOT=\"$NDKINSTALLPATH\"||g" "$1"
+	fi
+	
+	if [ ! -s "${1}" ] ; then
+		rm "${1}"
+    fi
 }
 
 if [[ ${ARG5} == "-noninteractive" ]]; then
@@ -137,16 +159,10 @@ if [ $retVal -ne 0 ]; then
 	exit $retVal
 fi
 
-# on zsh, ~/.bash_profile may not exist
-if [ ! -f ~/.bash_profile ]; then
-	echo > ~/.bash_profile
-fi
- 
-updateProfileFileFunc ~/.bash_profile
-# on zsh, update .zprofile and create .bash_profile (as UE reads it)
-if [ $SHELL == "/bin/zsh" ]; then
-	updateProfileFileFunc ~/.zprofile
-	echo Adding UE Android dev env variables to .zprofile
+updateProfileFile ~/.zshrc
+
+if [ "${SHELL}" == "/bin/zsh" ]; then
+	undoProfileFile ~/.bash_profile
 fi
 
 echo Success!

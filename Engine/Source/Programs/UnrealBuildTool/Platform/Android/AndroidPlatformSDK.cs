@@ -23,7 +23,7 @@ namespace UnrealBuildTool
 		{
 		}
 
-		private static void CheckEnvironmentVariables(bool bUseConfig)
+		private static void CheckEnvironmentVariables(bool bUseConfig, ILogger Logger)
 		{
 			Dictionary<string, string> EnvVarNames = new Dictionary<string, string> {
 													 {"ANDROID_HOME", "SDKPath"},
@@ -59,19 +59,31 @@ namespace UnrealBuildTool
 				}
 			}
 				
-			// If we are not running on Windows and we are still missing a key then go and find it from the .bash_profile
+			// If we are not running on Windows, and we are still missing a key then go and find it from alternate source
 			if (!OperatingSystem.IsWindows() && !EnvVarNames.All(s => AndroidEnv.ContainsKey(s.Key)))
 			{
-				string BashProfilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".bash_profile");
-				if (!File.Exists(BashProfilePath))
+				string UserProfileDir = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+				string BashProfilePath;
+				if (!OperatingSystem.IsMacOS())
 				{
-					// Try .bashrc if didn't fine .bash_profile
-					BashProfilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".bashrc");
-
-					// Lastly try .zprofile
+					BashProfilePath = Path.Combine(UserProfileDir, ".bashrc");
+				}
+				else
+				{
+					BashProfilePath = Path.Combine(UserProfileDir, ".zshrc");
 					if (!File.Exists(BashProfilePath))
 					{
-						BashProfilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".zprofile");
+						// Fallbacks
+						BashProfilePath = Path.Combine(UserProfileDir, ".bashrc");
+						if (!File.Exists(BashProfilePath))
+						{
+							BashProfilePath = Path.Combine(UserProfileDir, ".bash_profile");
+							Logger.LogWarning(".zshrc is missing. Falling back to .bash_profile.");
+						}
+						else
+						{
+							Logger.LogWarning(".zshrc is missing. Falling back to .bashrc.");
+						}
 					}
 				}
 				if (File.Exists(BashProfilePath))
@@ -105,7 +117,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public static string? GetNDKRoot()
+		public static string? GetNDKRoot(ILogger Logger)
 		{
 			string? NDKPath = Environment.GetEnvironmentVariable("NDKROOT");
 
@@ -116,7 +128,7 @@ namespace UnrealBuildTool
 			}
 
 			// set environment variables (don't check config)
-			CheckEnvironmentVariables(false);
+			CheckEnvironmentVariables(false, Logger);
 
 			// try NDKROOT again
 			NDKPath = Environment.GetEnvironmentVariable("NDKROOT");
@@ -129,7 +141,7 @@ namespace UnrealBuildTool
 
 		protected override string? GetInstalledSDKVersion()
 		{
-			string? NDKPath = GetNDKRoot();
+			string? NDKPath = GetNDKRoot(Logger);
 
 			// don't register if we don't have an NDKROOT specified
 			if (String.IsNullOrEmpty(NDKPath))
@@ -396,7 +408,7 @@ namespace UnrealBuildTool
 			}
 
 			// Set environment variables as needed (allow config overrides)
-			CheckEnvironmentVariables(true);
+			CheckEnvironmentVariables(true, Logger);
 			
 			string? NDKPath = Environment.GetEnvironmentVariable("NDKROOT");
 			string? JavaPath = Environment.GetEnvironmentVariable("JAVA_HOME");
