@@ -715,6 +715,7 @@ namespace uba
 		message.m_response = response;
 		message.m_responseCapacity = responseCapacity;
 		message.m_connection = &connection;
+		message.m_cryptoIV = connection.cryptoIV;
 
 		BinaryWriter& writer = *message.m_sendWriter;
 
@@ -923,10 +924,8 @@ namespace uba
 		if (m_client->m_cryptoKey)
 		{
 			UBA_ASSERT(!response.GetPosition());
-			UBA_ASSERT(m_connection);
 			TimerScope ts(m_client->m_decryptTimer);
-			Guid iv = m_connection->cryptoIV;
-			if (!Crypto::Decrypt(m_client->m_logger, m_client->m_cryptoKey, (u8*)m_response, m_responseSize, iv))
+			if (!Crypto::Decrypt(m_client->m_logger, m_client->m_cryptoKey, (u8*)m_response, m_responseSize, m_cryptoIV))
 			{
 				m_error = 10;
 				return false;

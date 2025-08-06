@@ -44,6 +44,7 @@ namespace uba
 		MessagePriority m_priority;
 		Atomic<u32> m_error;
 		NetworkClient::Connection* m_connection = nullptr;
+		Guid m_cryptoIV;
 		friend NetworkClient;
 		NetworkMessage(const NetworkMessage&) = delete;
 		NetworkMessage(NetworkMessage&&) = delete;
