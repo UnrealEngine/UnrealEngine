@@ -45,14 +45,12 @@ namespace UE::BuildSelection::Internal
 	struct FNamespacePlatformBucketTuple
 	{
 		FString Namespace;
-		FString Platform;
-		FString Bucket;
+		FString BucketPrefix;
 	};
 
 	struct FBuildState
 	{
 		FString Namespace;
-		FString Platform;
 		TArray<UE::Zen::Build::FBuildServiceInstance::FBuildRecord> Results;
 	};
 
@@ -323,36 +321,40 @@ void SBuildSelection::RebuildLists()
 
 	if (TSharedPtr<FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
 	{
-		TArray<FNamespacePlatformBucketTuple> NamespacePlatformBucketTuples;
-		for (TSharedPtr<FString> Platform : PlatformList)
+		TArray<FNamespacePlatformBucketTuple> NamespaceBucketTuples;
+		FString BucketPrefix = FString::Printf(TEXT("%s.%s.%s"), **SelectedProject, **SelectedBuildType, **SelectedStream);
+		TArray<FString> NamespacesForBucket;
+
+		for (auto& Pair : BucketsToNamespaces)
 		{
-			FString Bucket = FString::Printf(TEXT("%s.%s.%s.%s"), **SelectedProject, **SelectedBuildType, **SelectedStream, **Platform);
-			TArray<FString> NamespacesForBucket;
-			BucketsToNamespaces.MultiFind(Bucket, NamespacesForBucket);
-			for (FString& Namespace : NamespacesForBucket)
+			if (Pair.Key.StartsWith(BucketPrefix))
 			{
-				NamespacePlatformBucketTuples.Emplace(MoveTemp(Namespace), *Platform, Bucket);
+				NamespacesForBucket.Add(Pair.Value);
 			}
 		}
 
+		for (FString& Namespace : NamespacesForBucket)
+		{
+			NamespaceBucketTuples.Emplace(MoveTemp(Namespace), BucketPrefix);
+		}
+
 		TSharedPtr<FListBuildsState> PendingQueryState = MakeShared<FListBuildsState>();
-		PendingQueryState->PendingQueries = NamespacePlatformBucketTuples.Num();
-		PendingQueryState->QueryState.SetNum(NamespacePlatformBucketTuples.Num());
+		PendingQueryState->PendingQueries = NamespaceBucketTuples.Num();
+		PendingQueryState->QueryState.SetNum(NamespaceBucketTuples.Num());
 		uint32 QueryIndex = 0;
 
 		++BuildRefreshGeneration;
 		BuildGroups.Empty();
 
-		for (const FNamespacePlatformBucketTuple& NamespacePlatformBucket : NamespacePlatformBucketTuples)
+		for (const FNamespacePlatformBucketTuple& NamespacePlatformBucket : NamespaceBucketTuples)
 		{
-			ServiceInstance->ListBuilds(NamespacePlatformBucket.Namespace, NamespacePlatformBucket.Bucket,
-			[this, QueryIndex, Namespace = NamespacePlatformBucket.Namespace, Platform = NamespacePlatformBucket.Platform,
+			ServiceInstance->ListBuilds(NamespacePlatformBucket.Namespace, NamespacePlatformBucket.BucketPrefix,
+			[this, QueryIndex, Namespace = NamespacePlatformBucket.Namespace,
 				ExpectedBuildRefreshGeneration = BuildRefreshGeneration.load(), PendingQueryState]
 			(TArray<FBuildServiceInstance::FBuildRecord>&& Results) mutable
 				{
 					FBuildState& NewBuildState = PendingQueryState->QueryState[QueryIndex];
 					NewBuildState.Namespace = MoveTemp(Namespace);
-					NewBuildState.Platform = MoveTemp(Platform);
 					NewBuildState.Results = MoveTemp(Results);
 
 					if (--PendingQueryState->PendingQueries == 0)
@@ -384,7 +386,7 @@ void SBuildSelection::RebuildLists()
 			++QueryIndex;
 		}
 
-		if (NamespacePlatformBucketTuples.IsEmpty())
+		if (NamespaceBucketTuples.IsEmpty())
 		{
 			BuildListRefreshesInProgress.fetch_sub(1);
 		}
@@ -456,6 +458,15 @@ void SBuildSelection::RegenerateBuildGroups(UE::BuildSelection::Internal::FListB
 			if (!BuildGroup)
 			{
 				BuildGroup = MakeShared<FBuildGroup>();
+			}
+
+			FString Platform;
+			if (FCbFieldView PlatformField = BuildRecord.Metadata["platform"]; PlatformField.HasValue() && !PlatformField.HasError())
+			{
+				if (PlatformField.IsString())
+				{
+					Platform = FUTF8ToTCHAR(PlatformField.AsString());
+				}
 			}
 
 			if (BuildGroup->DisplayName.IsEmpty())
@@ -536,7 +547,7 @@ void SBuildSelection::RegenerateBuildGroups(UE::BuildSelection::Internal::FListB
 				BuildGroup->Job = Job;
 			}
 
-			BuildGroup->PerPlatformBuilds.FindOrAdd(BuildState.Platform, MoveTemp(BuildRecord));
+			BuildGroup->PerPlatformBuilds.FindOrAdd(Platform, MoveTemp(BuildRecord));
 		}
 	}
 
