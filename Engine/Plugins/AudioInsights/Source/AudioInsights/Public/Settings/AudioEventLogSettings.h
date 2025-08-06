@@ -4,6 +4,7 @@
 
 #include "Delegates/DelegateCombinations.h"
 #include "Engine/DeveloperSettings.h"
+#include "Settings/VisibleColumnsSettings.h"
 
 #include "AudioEventLogSettings.generated.h"
 
@@ -14,7 +15,7 @@
  * Control which columns are visible in the Audio Event Log tab.
  */
 USTRUCT()
-struct FAudioEventLogVisibleColumns
+struct FAudioEventLogVisibleColumns : public FVisibleColumnsSettings
 {
 	GENERATED_BODY()
 
@@ -39,31 +40,9 @@ struct FAudioEventLogVisibleColumns
 	UPROPERTY(EditAnywhere, config, Category = EventLog)
 	bool bCategory = true;
 
-	bool GetIsVisible(FName ColumnId) const
+	virtual const FProperty* FindProperty(const FName& PropertyName) const override
 	{
-		const FName PropertyName(TEXT("b") + ColumnId.ToString());
-		if (const FProperty* Property = StaticStruct()->FindPropertyByName(PropertyName))
-		{
-			if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
-			{
-				return BoolProperty->GetPropertyValue_InContainer(this);
-			}
-		}
-
-		ensureMsgf(false, TEXT("No VisibleColumns setting for ColumnId: %s"), *ColumnId.ToString());
-		return false;
-	}
-
-	void SetIsVisible(FName ColumnId, bool bIsVisible)
-	{
-		const FName PropertyName(TEXT("b") + ColumnId.ToString());
-		if (const FProperty* Property = StaticStruct()->FindPropertyByName(PropertyName))
-		{
-			if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
-			{
-				BoolProperty->SetPropertyValue_InContainer(this, bIsVisible);
-			}
-		}
+		return StaticStruct()->FindPropertyByName(PropertyName);
 	}
 };
 

@@ -3,6 +3,7 @@
 
 #include "Delegates/Delegate.h"
 #include "Settings/SoundDashboardSettings.h"
+#include "Settings/VisibleColumnsSettingsMenu.h"
 #include "Views/SoundPlotsWidgetView.h"
 #include "Views/TreeDashboardViewFactory.h"
 
@@ -160,11 +161,6 @@ namespace UE::Audio::Insights
 		UE_API void RefreshExpansionChecks(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
 		UE_API void BuildAutoExpandMenuContent(FMenuBuilder& MenuBuilder);
 		UE_API void BuildVisibleColumnsMenuContent(FMenuBuilder& MenuBuilder);
-		UE_API void ToggleColumnVisibility(FName ColumnId);
-		UE_API ECheckBoxState GetIsColumnVisibleCheckedState(FName ColumnId) const;
-		UE_API void ToggleAllColumnsVisibility();
-		UE_API ECheckBoxState GetToggleAllColumnsVisibilityCheckState() const;
-		UE_API FText GetToggleAllColumnsVisibilityText() const;
 
 		UE_API void FilterText();
 		UE_API void RecursiveSort(TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& OutTree, TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate);
@@ -258,7 +254,8 @@ namespace UE::Audio::Insights
 		bool bIsMuteFilteredMode = false;
 		bool bIsSoloFilteredMode = false;
 
-		TOptional<FSoundDashboardVisibleColumns> VisibleColumnSettings;
+		TSharedPtr<FVisibleColumnsSettingsMenu<FSoundDashboardVisibleColumns>> VisibleColumnsSettingsMenu;
+		TOptional<FSoundDashboardVisibleColumns> InitVisibleColumnSettings;
 	};
 } // namespace UE::Audio::Insights
 

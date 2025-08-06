@@ -4,6 +4,7 @@
 
 #include "Delegates/DelegateCombinations.h"
 #include "Engine/DeveloperSettings.h"
+#include "Settings/VisibleColumnsSettingsMenu.h"
 
 #include "SoundDashboardSettings.generated.h"
 
@@ -58,7 +59,7 @@ enum class ESoundDashboardAutoExpandOptions : uint8
 };
 
 USTRUCT()
-struct FSoundDashboardVisibleColumns
+struct FSoundDashboardVisibleColumns : public FVisibleColumnsSettings
 {
 	GENERATED_BODY()
 
@@ -110,31 +111,9 @@ struct FSoundDashboardVisibleColumns
 	UPROPERTY(EditAnywhere, config, Category = SoundDashboard)
 	bool bCategory = false;
 
-	bool GetIsVisible(FName ColumnId) const
+	virtual const FProperty* FindProperty(const FName& PropertyName) const override
 	{
-		const FName PropertyName(TEXT("b") + ColumnId.ToString());
-		if (const FProperty* Property = StaticStruct()->FindPropertyByName(PropertyName))
-		{
-			if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
-			{
-				return BoolProperty->GetPropertyValue_InContainer(this);
-			}
-		}
-
-		ensureMsgf(false, TEXT("No VisibleColumns setting for ColumnId: %s"), *ColumnId.ToString());
-		return false;
-	}
-
-	void SetIsVisible(FName ColumnId, bool bIsVisible)
-	{
-		const FName PropertyName(TEXT("b") + ColumnId.ToString());
-		if (const FProperty* Property = StaticStruct()->FindPropertyByName(PropertyName))
-		{
-			if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
-			{
-				BoolProperty->SetPropertyValue_InContainer(this, bIsVisible);
-			}
-		}
+		return StaticStruct()->FindPropertyByName(PropertyName);
 	}
 };
 

@@ -1094,7 +1094,7 @@ namespace UE::Audio::Insights
 		AudioInsightsModule.GetTimingViewExtender().OnTimingViewTimeMarkerChanged.AddSP(this, &FSoundDashboardViewFactory::OnTimingViewTimeMarkerChanged);
 #endif // WITH_EDITOR
 
-		return SNew(SVerticalBox)
+		const TSharedRef<SWidget> SoundDashboardWidget = SNew(SVerticalBox)
 #if WITH_EDITOR
 			+ SVerticalBox::Slot()
 			.AutoHeight()
@@ -1155,6 +1155,21 @@ namespace UE::Audio::Insights
 			[
 				FTraceTreeDashboardViewFactory::MakeWidget(OwnerTab, SpawnTabArgs)
 			];
+
+		if (HeaderRowWidget.IsValid())
+		{
+			const FSoundDashboardVisibleColumns VisibleColumns = InitVisibleColumnSettings.IsSet() ? InitVisibleColumnSettings.GetValue() : FSoundDashboardVisibleColumns();
+			VisibleColumnsSettingsMenu = MakeShared<FVisibleColumnsSettingsMenu<FSoundDashboardVisibleColumns>>(HeaderRowWidget.ToSharedRef(), VisibleColumns);
+
+			VisibleColumnsSettingsMenu->OnVisibleColumnsSettingsUpdated.AddSPLambda(this, []()
+			{
+#if WITH_EDITOR
+				FSoundDashboardSettings::OnRequestWriteSettings.Broadcast();
+#endif // WITH_EDITOR	
+			});
+		}
+
+		return SoundDashboardWidget->AsShared();
 	}
 
 	TSharedRef<SWidget> FSoundDashboardViewFactory::GenerateWidgetForRootColumn(const TSharedRef<FTraceTreeDashboardViewFactory::SRowWidget>& InRowWidget, const TSharedRef<IDashboardDataTreeViewEntry>& InRowData, const FName& InColumn, const FText& InValueText)
@@ -1585,97 +1600,9 @@ namespace UE::Audio::Insights
 
 	void FSoundDashboardViewFactory::BuildVisibleColumnsMenuContent(FMenuBuilder& MenuBuilder)
 	{
-		MenuBuilder.AddMenuEntry(
-			TAttribute<FText>::CreateSP(this, &FSoundDashboardViewFactory::GetToggleAllColumnsVisibilityText),
-			FText::GetEmpty(),
-			FSlateIcon(),
-			FUIAction(
-				FExecuteAction::CreateSP(this, &FSoundDashboardViewFactory::ToggleAllColumnsVisibility),
-				FCanExecuteAction::CreateLambda([]() { return true; }),
-				FGetActionCheckState::CreateSP(this, &FSoundDashboardViewFactory::GetToggleAllColumnsVisibilityCheckState)
-			),
-			NAME_None,
-			EUserInterfaceActionType::ToggleButton);
-
-		for (const SHeaderRow::FColumn& Column : HeaderRowWidget->GetColumns())
+		if (VisibleColumnsSettingsMenu.IsValid())
 		{
-			MenuBuilder.AddMenuEntry(
-				Column.DefaultText,
-				FText::GetEmpty(),
-				FSlateIcon(),
-				FUIAction(
-					FExecuteAction::CreateSP(this, &FSoundDashboardViewFactory::ToggleColumnVisibility, Column.ColumnId),
-					FCanExecuteAction::CreateLambda([]() { return true; }),
-					FGetActionCheckState::CreateSP(this, &FSoundDashboardViewFactory::GetIsColumnVisibleCheckedState, Column.ColumnId)
-				),
-				NAME_None,
-				EUserInterfaceActionType::ToggleButton);
-		}
-	}
-
-	void FSoundDashboardViewFactory::ToggleColumnVisibility(FName ColumnId)
-	{
-		const bool bIsColumnVisible = HeaderRowWidget->IsColumnVisible(ColumnId);
-		HeaderRowWidget->SetShowGeneratedColumn(ColumnId, !bIsColumnVisible);
-	}
-
-	ECheckBoxState FSoundDashboardViewFactory::GetIsColumnVisibleCheckedState(FName ColumnId) const
-	{
-		return HeaderRowWidget->IsColumnVisible(ColumnId) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-	}
-
-	void FSoundDashboardViewFactory::ToggleAllColumnsVisibility()
-	{
-		const ECheckBoxState CurrentState = GetToggleAllColumnsVisibilityCheckState();
-		const bool bVisibleIsDesired = CurrentState == ECheckBoxState::Unchecked || CurrentState == ECheckBoxState::Undetermined;
-
-		// Null our VisibleColumnSettings TOptional while updating HeaderRowWidget so that we ignore OnHiddenColumnsListChanged callbacks:
-		VisibleColumnSettings.Reset();
-
-		for (const SHeaderRow::FColumn& Column : HeaderRowWidget->GetColumns())
-		{
-			if (Column.bIsVisible != bVisibleIsDesired)
-			{
-				HeaderRowWidget->SetShowGeneratedColumn(Column.ColumnId, bVisibleIsDesired);
-			}
-		}
-
-		// Reinitialize the VisibleColumnSettings and perform a single OnHiddenColumnsListChanged call to update it and persist the settings:
-		VisibleColumnSettings.Emplace();
-		OnHiddenColumnsListChanged();
-	}
-
-	ECheckBoxState FSoundDashboardViewFactory::GetToggleAllColumnsVisibilityCheckState() const
-	{
-		const TIndirectArray<SHeaderRow::FColumn>& Columns = HeaderRowWidget->GetColumns();
-		const bool bAnyColumnsVisible = Algo::AnyOf(Columns, [](const SHeaderRow::FColumn& Column) { return Column.bIsVisible; });
-		const bool bAnyColumnsInvisible = Algo::AnyOf(Columns, [](const SHeaderRow::FColumn& Column) { return !Column.bIsVisible; });
-
-		if (bAnyColumnsVisible && bAnyColumnsInvisible)
-		{
-			return ECheckBoxState::Undetermined;
-		}
-		else if (bAnyColumnsVisible)
-		{
-			return ECheckBoxState::Checked;
-		}
-		else
-		{
-			return ECheckBoxState::Unchecked;
-		}
-	}
-
-	FText FSoundDashboardViewFactory::GetToggleAllColumnsVisibilityText() const
-	{
-		switch (GetToggleAllColumnsVisibilityCheckState())
-		{
-		case ECheckBoxState::Unchecked:
-		case ECheckBoxState::Undetermined:
-			return LOCTEXT("SoundsDashboard_VisibleColumns_SelectAll", "Select: All");
-		case ECheckBoxState::Checked:
-			return LOCTEXT("SoundsDashboard_VisibleColumns_SelectNone", "Select: None");
-		default:
-			return FText::GetEmpty();
+			VisibleColumnsSettingsMenu->BuildVisibleColumnsMenuContent(MenuBuilder);
 		}
 	}
 
@@ -1783,12 +1710,7 @@ namespace UE::Audio::Insights
 	{
 		using namespace FSoundDashboardViewFactoryPrivate;
 
-		FSoundDashboardVisibleColumns VisibleColumns;
-		if (VisibleColumnSettings.IsSet())
-		{
-			// Use the values loaded from the settings:
-			VisibleColumns = VisibleColumnSettings.GetValue();
-		}
+		FSoundDashboardVisibleColumns VisibleColumns = InitVisibleColumnSettings.IsSet() ? InitVisibleColumnSettings.GetValue() : FSoundDashboardVisibleColumns();
 
 		static const TMap<FName, FTraceTreeDashboardViewFactory::FHeaderRowColumnData> HeaderRowColumnData =
 		{
@@ -1995,17 +1917,9 @@ namespace UE::Audio::Insights
 
 	void FSoundDashboardViewFactory::OnHiddenColumnsListChanged()
 	{
-		// Update and save settings to reload it on the next Editor sessions
-		if (VisibleColumnSettings && HeaderRowWidget)
+		if (VisibleColumnsSettingsMenu.IsValid())
 		{
-			for (const SHeaderRow::FColumn& Column : HeaderRowWidget->GetColumns())
-			{
-				VisibleColumnSettings->SetIsVisible(Column.ColumnId, Column.bIsVisible);
-			}
-
-#if WITH_EDITOR
-			FSoundDashboardSettings::OnRequestWriteSettings.Broadcast();
-#endif // WITH_EDITOR
+			VisibleColumnsSettingsMenu->OnHiddenColumnsListChanged();
 		}
 	}
 
@@ -2813,23 +2727,16 @@ namespace UE::Audio::Insights
 		bShowRecentlyStoppedSounds = InSettings.bShowStoppedSounds;
 		bDisplayAmpPeakInDb = InSettings.AmplitudeDisplayMode == EAudioAmplitudeDisplayMode::Decibels;
 
-		// If HeaderRowWidget is already created, update it with the desired visible columns:
-		if (HeaderRowWidget)
+		// If VisibleColumnsSettingsMenu is already created, update it with the desired visible columns:
+		if (VisibleColumnsSettingsMenu.IsValid())
 		{
-			// Null our VisibleColumnSettings TOptional while updating HeaderRowWidget so that we ignore OnHiddenColumnsListChanged callbacks:
-			VisibleColumnSettings.Reset();
-
-			for (const SHeaderRow::FColumn& Column : HeaderRowWidget->GetColumns())
-			{
-				const bool bShowColumn = InSettings.VisibleColumns.GetIsVisible(Column.ColumnId);
-				if (Column.bIsVisible != bShowColumn)
-				{
-					HeaderRowWidget->SetShowGeneratedColumn(Column.ColumnId, bShowColumn);
-				}
-			}
+			VisibleColumnsSettingsMenu->ReadFromSettings(InSettings.VisibleColumns);
 		}
 
-		VisibleColumnSettings = InSettings.VisibleColumns;
+		if (!InitVisibleColumnSettings.IsSet())
+		{
+			InitVisibleColumnSettings = InSettings.VisibleColumns;
+		}
 
 		if (RecentlyStoppedSoundTimeout != InSettings.StoppedSoundTimeoutTime)
 		{
@@ -2846,9 +2753,9 @@ namespace UE::Audio::Insights
 		OutSettings.bShowStoppedSounds = bShowRecentlyStoppedSounds;
 		OutSettings.AmplitudeDisplayMode = bDisplayAmpPeakInDb ? EAudioAmplitudeDisplayMode::Decibels : EAudioAmplitudeDisplayMode::Linear;
 
-		if (VisibleColumnSettings)
+		if (VisibleColumnsSettingsMenu.IsValid())
 		{
-			OutSettings.VisibleColumns = VisibleColumnSettings.GetValue();
+			VisibleColumnsSettingsMenu->WriteToSettings(OutSettings.VisibleColumns);
 		}
 
 		if (OutSettings.StoppedSoundTimeoutTime != RecentlyStoppedSoundTimeout)

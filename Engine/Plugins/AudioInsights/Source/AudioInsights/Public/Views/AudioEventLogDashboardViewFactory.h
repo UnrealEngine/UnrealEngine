@@ -3,6 +3,7 @@
 
 #include "Filters/GenericFilter.h"
 #include "Settings/AudioEventLogSettings.h"
+#include "Settings/VisibleColumnsSettingsMenu.h"
 #include "Templates/SharedPointer.h"
 #include "Views/SAudioFilterBar.h"
 #include "Views/TableDashboardViewFactory.h"
@@ -87,11 +88,6 @@ namespace UE::Audio::Insights
 		bool PassesEventTypeFilter(const FEventLogFilterID EventLogID) const;
 
 		void BuildVisibleColumnsMenuContent(FMenuBuilder& MenuBuilder);
-		void ToggleColumnVisibility(FName ColumnId);
-		ECheckBoxState GetIsColumnVisibleCheckedState(FName ColumnId) const;
-		void ToggleAllColumnsVisibility();
-		ECheckBoxState GetToggleAllColumnsVisibilityCheckState() const;
-		FText GetToggleAllColumnsVisibilityText() const;
 
 		void SortByPredicate(TFunctionRef<bool(const class FAudioEventLogDashboardEntry&, const class FAudioEventLogDashboardEntry&)> Predicate);
 
@@ -111,7 +107,8 @@ namespace UE::Audio::Insights
 		TMap<FString, FEventLogFilterID> EventFilterTypes;
 
 		TSharedPtr<FUICommandList> CommandList;
-		TOptional<FAudioEventLogVisibleColumns> VisibleColumnSettings;
+		TSharedPtr<FVisibleColumnsSettingsMenu<FAudioEventLogVisibleColumns>> VisibleColumnsSettingsMenu;
+		TOptional<FAudioEventLogVisibleColumns> InitVisibleColumnSettings;
 	};
 } // namespace UE::Audio::Insights
 
