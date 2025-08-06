@@ -51,9 +51,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "LearningAgents", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "1.0"))
 	float LearningRate = 0.001f;
 
-	/** Amount by which to multiply the learning rate every 1000 iterations. */
+	/** Amount by which to multiply the learning rate every time it decays. */
 	UPROPERTY(EditAnywhere, Category = "LearningAgents", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	float LearningRateDecay = 1.0f;
+
+	/** The number of iterations to train before updating the learning rate. */
+	UPROPERTY(EditAnywhere, Category = "LearningAgents", meta = (ClampMin = "1", UIMin = "1"))
+	int32 LearningRateDecayStepSize = 1000;
 
 	/**
 	 * Amount of weight decay to apply to the network. Larger values encourage network weights to be smaller but too

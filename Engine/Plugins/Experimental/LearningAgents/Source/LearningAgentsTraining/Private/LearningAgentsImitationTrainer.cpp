@@ -27,6 +27,7 @@ TSharedRef<FJsonObject> FLearningAgentsImitationTrainerTrainingSettings::AsJsonC
 	ConfigObject->SetNumberField(TEXT("IterationNum"), NumberOfIterations);
 	ConfigObject->SetNumberField(TEXT("LearningRate"), LearningRate);
 	ConfigObject->SetNumberField(TEXT("LearningRateDecay"), LearningRateDecay);
+	ConfigObject->SetNumberField(TEXT("LearningRateDecayStepSize"), LearningRateDecayStepSize);
 	ConfigObject->SetNumberField(TEXT("WeightDecay"), WeightDecay);
 	ConfigObject->SetNumberField(TEXT("BatchSize"), BatchSize);
 	ConfigObject->SetNumberField(TEXT("Window"), Window);
