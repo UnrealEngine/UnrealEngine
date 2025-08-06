@@ -1,17 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================================
-	ApplePlatformString.h: Apple platform string classes, mostly implemented with ANSI C++
-==============================================================================================*/
-
 #pragma once
 
 #include "CoreTypes.h"
-#if PLATFORM_TCHAR_IS_CHAR16
 #include "GenericPlatform/GenericWidePlatformString.h"
-#else
-#include "GenericPlatform/StandardPlatformString.h"
-#endif
 #include "Misc/AssertionMacros.h"
 #include "Misc/OutputDevice.h"
 
@@ -20,6 +12,8 @@
 #elif PLATFORM_IOS
 #include "IOS/IOSSystemIncludes.h"
 #endif
+
+static_assert(PLATFORM_TCHAR_IS_CHAR16, "TCHAR must be CHAR16.");
 
 #ifdef __OBJC__
 #import <Foundation/NSString.h>
@@ -43,14 +37,9 @@ class FString;
 
 
 /**
-* 2-byte replacement s string implementation
-**/
-struct FApplePlatformString
-#if PLATFORM_TCHAR_IS_CHAR16
-	: public FGenericWidePlatformString
-#else
-	: public FStandardPlatformString
-#endif
+ * 2-byte string implementation
+ */
+struct FApplePlatformString : public FGenericWidePlatformString
 {
 	// These should be replaced with equivalent Convert and ConvertedLength functions when we properly support variable-length encodings.
 /*	static void WideCharToMultiByte(const TCHAR *Source, uint32 LengthWM1, ANSICHAR *Dest, uint32 LengthA)

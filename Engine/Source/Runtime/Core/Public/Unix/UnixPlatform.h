@@ -14,7 +14,7 @@
 
 struct FGenericPlatformTypes;
 
-#define PLATFORM_UNIX_USE_CHAR16 1
+#define PLATFORM_UNIX_USE_CHAR16 1 UE_DEPRECATED_MACRO(5.7, "PLATFORM_UNIX_USE_CHAR16 has been deprecated and should be replaced with 1.")
 
 /**
 * Unix specific types
@@ -24,10 +24,8 @@ struct FUnixPlatformTypes : public FGenericPlatformTypes
 	typedef unsigned int		DWORD;
 	typedef __SIZE_TYPE__		SIZE_T;
 	typedef decltype(__null)	TYPE_OF_NULL;
-#if PLATFORM_UNIX_USE_CHAR16
 	typedef char16_t			WIDECHAR;
 	typedef WIDECHAR			TCHAR;
-#endif
 };
 
 typedef FUnixPlatformTypes FPlatformTypes;
@@ -46,11 +44,7 @@ typedef FUnixPlatformTypes FPlatformTypes;
 #define PLATFORM_SUPPORTS_PRAGMA_PACK					1
 #define PLATFORM_USE_LS_SPEC_FOR_WIDECHAR				1
 #define PLATFORM_WCHAR_IS_4_BYTES						1
-#if PLATFORM_UNIX_USE_CHAR16
 #define PLATFORM_TCHAR_IS_CHAR16						1
-#else
-#define PLATFORM_TCHAR_IS_4_BYTES						1
-#endif
 #define PLATFORM_HAS_BSD_TIME							1
 #define PLATFORM_HAS_BSD_THREAD_CPUTIME					1
 #define PLATFORM_USE_PTHREADS							1

@@ -1,23 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================================
-	UnixPlatformString.h: Unix platform string classes, mostly implemented with ANSI C++
-==============================================================================================*/
-
 #pragma once
 
 #include "CoreTypes.h"
-#include "GenericPlatform/StandardPlatformString.h"
 #include "GenericPlatform/GenericWidePlatformString.h"
+
 /**
-* Unix string implementation
-**/
-struct FUnixPlatformString : public 
-#if PLATFORM_TCHAR_IS_CHAR16
-	FGenericWidePlatformString
-#else
-	FStandardPlatformString
-#endif
+ * Unix string implementation
+ */
+struct FUnixPlatformString : public FGenericWidePlatformString
 {
 	template<typename CHAR>
 	static inline int32 Strlen(const CHAR* String)
@@ -95,3 +86,7 @@ typedef FUnixPlatformString FPlatformString;
 #define UINT64_x_FMT "llx"
 // uint64 format specifier for uppercase hexadecimal output
 #define UINT64_X_FMT "llX"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
+#include "GenericPlatform/StandardPlatformString.h"
+#endif

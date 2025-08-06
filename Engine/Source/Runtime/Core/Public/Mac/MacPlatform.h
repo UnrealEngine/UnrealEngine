@@ -1,14 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*================================================================================
-	MacPlatform.h: Setup for the Mac platform
-==================================================================================*/
-
 #pragma once
 
 #include "Apple/ApplePlatform.h"
 
-#define PLATFORM_MAC_USE_CHAR16 1
+#define PLATFORM_MAC_USE_CHAR16 1 UE_DEPRECATED_MACRO(5.7, "PLATFORM_MAC_USE_CHAR16 has been deprecated and should be replaced with 1.")
 
 /**
 * Mac specific types
@@ -18,12 +14,8 @@ struct FMacPlatformTypes : public FGenericPlatformTypes
 	typedef unsigned int		DWORD;
 	typedef size_t				SIZE_T;
 	typedef decltype(NULL)		TYPE_OF_NULL;
-#if PLATFORM_MAC_USE_CHAR16
 	typedef char16_t			WIDECHAR;
 	typedef WIDECHAR			TCHAR;
-#else
-	typedef char16_t			CHAR16;
-#endif
 };
 
 typedef FMacPlatformTypes FPlatformTypes;
@@ -51,11 +43,7 @@ typedef FMacPlatformTypes FPlatformTypes;
 //#define PLATFORM_USE_LS_SPEC_FOR_WIDECHAR				1
 #define PLATFORM_COMPILER_DISTINGUISHES_INT_AND_LONG	1
 #define PLATFORM_WCHAR_IS_4_BYTES						1
-#if PLATFORM_MAC_USE_CHAR16
-#	define PLATFORM_TCHAR_IS_CHAR16						1
-#else
-#	define PLATFORM_TCHAR_IS_4_BYTES					1
-#endif
+#define PLATFORM_TCHAR_IS_CHAR16						1
 #define PLATFORM_HAS_BSD_SOCKET_FEATURE_IOCTL			1
 #define PLATFORM_HAS_BSD_SOCKET_FEATURE_POLL			1
 //#define PLATFORM_USE_PTHREADS							1
