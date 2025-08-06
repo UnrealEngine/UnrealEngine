@@ -30,7 +30,8 @@ public:
 	TSpirvForwardIterator(T* InPtr, bool bPointsAtHeader = false) :
 		Ptr(InPtr)
 	{
-		if (bPointsAtHeader)
+		// Ignore null pointers so that empty SPIR-V modules can still use begin()/end() loops with zero iterations.
+		if (bPointsAtHeader && Ptr != nullptr)
 		{
 			// Validate header of SPIR-V module
 			const uint32 MagicNumberValue = Ptr[0];
