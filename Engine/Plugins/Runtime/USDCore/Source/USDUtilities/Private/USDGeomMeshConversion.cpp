@@ -6892,6 +6892,34 @@ bool UsdUtils::GetPointInstancerTransforms(
 	return true;
 }
 
+void UsdUtils::GetPointInstancerInstancesData(const pxr::UsdPrim& Prim, FUsdPointInstancerInstancesData& InstancesData)
+{
+	pxr::UsdGeomPointInstancer PointInstancer(Prim);
+	if (!PointInstancer)
+	{
+		return;
+	}
+
+	pxr::SdfPathVector PrototypePaths;
+	if (!PointInstancer.GetPrototypesRel().GetTargets(&PrototypePaths))
+	{
+		return;
+	}
+
+	UE::FUsdStage Stage(Prim.GetStage());
+	const FUsdStageInfo StageInfo(Prim.GetStage());
+
+	InstancesData.Prototypes.SetNum(PrototypePaths.size());
+
+	for (int32 PrototypeIndex = 0; PrototypeIndex < PrototypePaths.size(); ++PrototypeIndex)
+	{
+		const pxr::SdfPath& PrototypePath = PrototypePaths[PrototypeIndex];
+		InstancesData.Prototypes[PrototypeIndex].PathString = UsdToUnreal::ConvertPath(PrototypePath);
+
+		UsdUtils::GetPointInstancerTransforms(StageInfo, PointInstancer, PrototypeIndex, UsdUtils::GetEarliestTimeCode(), InstancesData.Prototypes[PrototypeIndex].InstanceTransforms);
+	}
+}
+
 bool UsdUtils::IsAnimatedMesh(const pxr::UsdPrim& Prim)
 {
 	FScopedUsdAllocs UsdAllocs;

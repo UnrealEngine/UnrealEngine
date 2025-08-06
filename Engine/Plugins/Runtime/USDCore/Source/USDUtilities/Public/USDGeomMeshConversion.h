@@ -521,6 +521,20 @@ namespace UsdUtils
 		TArray<FTransform>& OutInstanceTransforms
 	);
 
+	struct FUsdPointInstancerInstancesData
+	{
+		struct FUsdPrototypeInstances
+		{
+			FString PathString;
+			TArray<FTransform> InstanceTransforms;
+		};
+
+		TArray<FUsdPrototypeInstances> Prototypes;
+	};
+
+	/** Acquires the Prototypes from the PointInstancer and the related InstanceTransforms. */
+	USDUTILITIES_API void GetPointInstancerInstancesData(const pxr::UsdPrim& Prim, FUsdPointInstancerInstancesData& InstancesData);
+
 	/** Returns true if Prim is a GeomMesh with animated attributes */
 	USDUTILITIES_API bool IsAnimatedMesh(const pxr::UsdPrim& Prim);
 
