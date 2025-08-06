@@ -10,8 +10,10 @@
 
 #if defined(UE_LOG_LAZY_CATEGORY_NAMES) && UE_LOG_LAZY_CATEGORY_NAMES
 using FLogCategoryName = FLazyName;
+#define UE_FNAME_TO_LOG_CATEGORY_NAME(Name) FLazyName(Name)
 #else
 using FLogCategoryName = FName;
+#define UE_FNAME_TO_LOG_CATEGORY_NAME(Name) Name
 #endif
 
 /** Base class for all log categories. */

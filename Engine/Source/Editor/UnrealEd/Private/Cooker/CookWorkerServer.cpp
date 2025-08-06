@@ -208,7 +208,7 @@ void FCookWorkerServer::SendCrashDiagnostics()
 			// NOTE:  If you change the format of [CookWorker %d] you must also change
 			// the corresponding hash aononymization in HashedIssueHandler.cs, and generally
 			// search for [CookWorker as it's cut and pasted around a few spots. 
-			FMsg::Logf(__FILE__, __LINE__, Category, Verbosity, TEXT("[CookWorker %d]: %.*s"),
+			FMsg::Logf(__FILE__, __LINE__, UE_FNAME_TO_LOG_CATEGORY_NAME(Category), Verbosity, TEXT("[CookWorker %d]: %.*s"),
 				ProfileId, Message.Len(), Message.GetData());
 		}
 	}

@@ -1749,6 +1749,11 @@ public:
 	}
 
 	CORE_API bool UEOpEquals(const FLazyName& Rhs) const;
+
+	friend FORCEINLINE uint32 GetTypeHash(FLazyName Name)
+	{
+		return GetTypeHash(Name.Resolve());
+	}
 };
 
 // Ordering operators for FName are deliberately disabled as there is no correct default.
