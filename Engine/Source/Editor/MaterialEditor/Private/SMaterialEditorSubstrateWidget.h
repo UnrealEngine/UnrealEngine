@@ -48,6 +48,9 @@ private:
 	TSharedPtr<class SButton> ButtonApplyToPreview;
 
 	TSharedPtr<class STextBlock> MaterialBudgetTextBlock;
+	TSharedPtr<class STextBlock> MaterialFeatures0TextBlock;
+	TSharedPtr<class STextBlock> MaterialFeatures1TextBlock;
+	TSharedPtr<class STextBlock> MaterialFeatures2TextBlock;
 	TSharedPtr<class STextBlock> DescriptionTextBlock;
 
 	TSharedPtr<class SBox> MaterialBox;
