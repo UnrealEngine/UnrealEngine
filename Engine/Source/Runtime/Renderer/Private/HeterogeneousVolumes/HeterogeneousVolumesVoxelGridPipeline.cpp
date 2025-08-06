@@ -3360,7 +3360,7 @@ class FConvertVolumetricShadowMapToBeerLawShadowMapCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FAVSMLinkedListPackedData>, VolumetricShadowLinkedListBuffer0)
 
 		// Output
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(Texture2D<float4>, RWBeerShadowMapTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWBeerShadowMapTexture)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(
