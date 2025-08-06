@@ -156,9 +156,57 @@ void UInterchangeAssetImportData::Serialize(FArchive& Ar)
 
 	Ar.UsingCustomVersion(FInterchangeCustomVersion::GUID);
 	int32 CustomVersion = Ar.CustomVer(FInterchangeCustomVersion::GUID);
+	if (Ar.IsLoading())
+	{
+		CachedCustomVersions = Ar.GetCustomVersions();
+	}
 
 	if (CustomVersion >= FInterchangeCustomVersion::SerializedInterchangeObjectStoring)
 	{
+		if (Ar.IsSaving())
+		{
+			// Summary of custom version handling: When we deserialize UInterchangeAssetImportData from an archive, we'll store
+			// the custom versions that were used in that archive within CachedCustomVersions, at the top of this function. The only
+			// goal here is that when we later want to deserialize the CachedNodeContainer/Pipelines buffers, we can reuse those custom
+			// versions on the memory reader too, so that the attributes/nodes/etc. can be deserialized with the correct code.
+			// Those byte buffers originally came from the same deserialize call that produced our CachedCustomVersions, so they will
+			// match that version.
+			//
+			// The custom versions are ultimately only stored in the package however, so for *saving* the only thing that matters is that
+			// we're calling UsingCustomVersion(FInterchangeCustomVersion::GUID) right here at the top of this function, to make sure it
+			// ends up in the package where we're saving these byte buffers into. We don't have to call it when serializing the
+			// nodes/attributes/pipelines into those byte buffers themselves: While saving into the memory buffers we'll always just be
+			// saving with the latest custom versions anyway.
+
+			const static FString DebugContext = TEXT("UInterchangeAssetImportData::Serialize");
+			const TArray<FCustomVersionDifference> VersionDifferences = FCurrentCustomVersions::Compare(
+				CachedCustomVersions.GetAllVersions(),
+				*DebugContext
+			);
+
+			const bool bNeedsReserialization = VersionDifferences.Num() > 0;
+			if (bNeedsReserialization)
+			{
+				// Our current custom version differs from the custom version we last used to serialize our buffers. This means
+				// we must make sure we reserialize these buffers now using the latest serialization code, so that they match the
+				// custom version number that is going to be saved alongside them
+
+				// Deserialize both
+				ProcessContainerCache();
+				ProcessPipelinesCache();
+
+				// Serialize NodeContainer into CachedNodeContainer
+				FLargeMemoryWriter NodeContainerAr;
+				NodeContainerAr.UsingCustomVersion(FInterchangeCustomVersion::GUID);
+				TransientNodeContainer->SerializeNodeContainerData(NodeContainerAr);
+				CachedNodeContainer = TArray64<uint8>(NodeContainerAr.GetData(), NodeContainerAr.TotalSize());
+
+				// Serialize pipelines into CachedPipelines
+				TArray<TObjectPtr<UObject>> CopiedPipelines = TransientPipelines;
+				SetPipelines(CopiedPipelines);
+			}
+		}
+
 		Ar << CachedNodeContainer;
 		Ar << CachedPipelines;
 	}
@@ -253,6 +301,14 @@ void UInterchangeAssetImportData::SetNodeContainer(UInterchangeBaseNodeContainer
 	if (TransientNodeContainer)
 	{
 		FLargeMemoryWriter NodeContainerAr;
+
+		// This is likely not needed, but done in case any custom serialization code, for whatever reason,
+		// wants to check a custom version from the archive during save, which is kind of unlikely.
+		//
+		// See the comments within UInterchangeAssetImportData::Serialize(), and also the implementation
+		// (and comments) inside FArchiveState::GetCustomVersions()
+		NodeContainerAr.SetCustomVersions(FCurrentCustomVersions::GetAll());
+
 		TransientNodeContainer->SerializeNodeContainerData(NodeContainerAr);
 		CachedNodeContainer = TArray64<uint8>(NodeContainerAr.GetData(), NodeContainerAr.TotalSize());
 	}
@@ -366,6 +422,8 @@ void UInterchangeAssetImportData::ProcessContainerCache() const
 		if (!TransientNodeContainer && CachedNodeContainer.Num() > 0)
 		{
 			FLargeMemoryReader NodeContainerAr(CachedNodeContainer.GetData(), CachedNodeContainer.Num());
+			NodeContainerAr.SetCustomVersions(CachedCustomVersions);
+
 			TransientNodeContainer = NewObject<UInterchangeBaseNodeContainer>();
 			TransientNodeContainer->SerializeNodeContainerData(NodeContainerAr);
 		}
