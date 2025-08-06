@@ -4,6 +4,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Editor.h"
 #include "Engine/Level.h"
@@ -145,243 +146,274 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 		return 0;
 	}
 
-	if (!FPackageName::SearchForPackageOnDisk(Tokens[0], &Tokens[0]))
-	{
-		UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Unknown level '%s'"), *Tokens[0]);
-		return 1;
-	}
+	TArray<FString> MapList;
 
-	// Load world
-	UWorld* MainWorld = LoadWorld(Tokens[0]);
-	if (!MainWorld)
+	if (!MapListFile.IsEmpty())
 	{
-		UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Unknown world '%s'"), *Tokens[0]);
-		return 1;
-	}
-
-	TSet<UPackage*> PackagesToSave;
-	TArray<FString> PackagesToDelete;	
-
-	if (bDisable)
-	{
-		if (!MainWorld->PersistentLevel->IsUsingExternalActors())
+		if (!FFileHelper::LoadFileToStringArray(MapList, *MapListFile))
 		{
-			UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Cannot disable external actors for partitioned level '%s' (already disabled)"), *Tokens[0]);
+			UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Invalid map list filename"));
 			return 1;
-		}
-
-		if (UWorldPartition* WorldPartition = MainWorld->GetWorldPartition())
-		{
-			int32 NumErrors = 0;
-
-			if (WorldPartition->IsStreamingEnabled())
-			{
-				UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Cannot disable external actors for partitioned level '%s' with streaming enabled"), *Tokens[0]);
-				NumErrors++;
-
-				if (bForce)
-				{
-					WorldPartition->SetEnableStreaming(false);
-				}
-			}
-
-			if (UDataLayerManager* DataLayerManager = WorldPartition->GetDataLayerManager())
-			{
-				if (DataLayerManager->GetDataLayerInstances().Num())
-				{
-					UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Cannot disable external actors for partitioned level '%s' with data layers"), *Tokens[0]);
-					NumErrors++;
-				}
-			}
-
-			if (!NumErrors)
-			{
-				UE_LOG(LogExternalActorsCommandlet, Display, TEXT("External actors for partitioned level '%s' can be disabled"), *Tokens[0]);
-			}
-			else if (bForce)
-			{
-				UE_LOG(LogExternalActorsCommandlet, Display, TEXT("External actors for partitioned level '%s' will be forcibly disabled"), *Tokens[0]);
-			}
-			else
-			{
-				return 1;
-			}			
-
-			if (!bReport)
-			{
-				WorldPartition->Initialize(MainWorld, FTransform::Identity);
-
-				if (!UWorldPartition::RemoveWorldPartition(WorldPartition->GetWorld()->GetWorldSettings()))
-				{
-					UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Error disabling external actors for partitioned level '%s'"), *Tokens[0]);
-					return 1;
-				}
-
-				WorldPartition->Uninitialize();
-			}
-		}
-
-		if (!bReport)
-		{
-			for (AActor* Actor : MainWorld->PersistentLevel->Actors)
-			{
-				if (IsValid(Actor) && Actor->IsMainPackageActor())
-				{
-					PackagesToDelete.Add(Actor->GetPackage()->GetLoadedPath().GetLocalFullPath());
-					Actor->SetPackageExternal(false);
-				}
-			}
-
-			if (MainWorld->PersistentLevel->IsUsingExternalObjects())
-			{
-				ForEachObjectWithOuter(MainWorld->PersistentLevel, [MainWorld, &PackagesToDelete](UObject* Object)
-				{
-					if (Object->IsPackageExternal() && !Object->IsA<AActor>())
-					{
-						PackagesToDelete.Add(Object->GetPackage()->GetLoadedPath().GetLocalFullPath());
-						FExternalPackageHelper::SetPackagingMode(Object, MainWorld->PersistentLevel, false);
-					}
-					return true;
-				}, true, RF_MirroredGarbage);
-			}
-
-			if (PackagesToDelete.Num())
-			{
-				PackagesToSave.Add(MainWorld->GetPackage());
-			}
-
-			MainWorld->PersistentLevel->SetUseActorFolders(false);
-			MainWorld->PersistentLevel->SetUseExternalActors(false);
 		}
 	}
 	else
 	{
-		// Validate external actors
-		FString ExternalActorsPath = ULevel::GetExternalActorsPath(Tokens[0]);
-		FString ExternalActorsFilePath = FPackageName::LongPackageNameToFilename(ExternalActorsPath);
-
-		// Look for duplicated actor GUIDs
-		TMap<FGuid, AActor*> ActorGuids;
-
-		if (IFileManager::Get().DirectoryExists(*ExternalActorsFilePath))
+		if (Tokens.Num() < 1)
 		{
-			bool bResult = IFileManager::Get().IterateDirectoryRecursively(*ExternalActorsFilePath, [this, &PackagesToSave, &PackagesToDelete, &ActorGuids](const TCHAR* FilenameOrDirectory, bool bIsDirectory)
-			{
-				if (!bIsDirectory)
-				{
-					FString Filename(FilenameOrDirectory);
-					if (Filename.EndsWith(FPackageName::GetAssetPackageExtension()))
-					{
-						AActor* MainPackageActor = nullptr;
-						AActor* PotentialMainPackageActor = nullptr;
+			UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Missing map name"));
+			return 1;
+		}
 
-						const FString PackageName = FPackageName::FilenameToLongPackageName(*Filename);
-						if (UPackage* Package = LoadPackage(nullptr, *Filename, LOAD_None, nullptr, nullptr))
+		MapList.Add(Tokens[0]);
+	}
+
+	int32 Result = 1;
+	for (const FString& MapName : MapList)
+	{
+		FString FullMapName;
+		if (!FPackageName::SearchForPackageOnDisk(MapName, &FullMapName))
+		{
+			UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Unknown level '%s'"), *MapName);
+			Result = 0;
+			continue;
+		}
+
+		// Load world
+		UWorld* MainWorld = LoadWorld(FullMapName);
+		if (!MainWorld)
+		{
+			UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Unknown world '%s'"), *FullMapName);
+			Result = 0;
+			continue;
+		}
+
+		TSet<UPackage*> PackagesToSave;
+		TArray<FString> PackagesToDelete;	
+
+		if (bDisable)
+		{
+			if (!MainWorld->PersistentLevel->IsUsingExternalActors())
+			{
+				UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Cannot disable external actors for partitioned level '%s' (already disabled)"), *FullMapName);
+				Result = 0;
+				continue;
+			}
+
+			if (UWorldPartition* WorldPartition = MainWorld->GetWorldPartition())
+			{
+				int32 NumErrors = 0;
+
+				if (WorldPartition->IsStreamingEnabled())
+				{
+					UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Cannot disable external actors for partitioned level '%s' with streaming enabled"), *FullMapName);
+					NumErrors++;
+
+					if (bForce)
+					{
+						WorldPartition->SetEnableStreaming(false);
+					}
+				}
+
+				if (UDataLayerManager* DataLayerManager = WorldPartition->GetDataLayerManager())
+				{
+					if (DataLayerManager->GetDataLayerInstances().Num())
+					{
+						UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Cannot disable external actors for partitioned level '%s' with data layers"), *FullMapName);
+						NumErrors++;
+					}
+				}
+
+				if (!NumErrors)
+				{
+					UE_LOG(LogExternalActorsCommandlet, Display, TEXT("External actors for partitioned level '%s' can be disabled"), *FullMapName);
+				}
+				else if (bForce)
+				{
+					UE_LOG(LogExternalActorsCommandlet, Display, TEXT("External actors for partitioned level '%s' will be forcibly disabled"), *FullMapName);
+				}
+				else
+				{
+					Result = 0;
+					continue;
+				}			
+
+				if (!bReport)
+				{
+					WorldPartition->Initialize(MainWorld, FTransform::Identity);
+
+					if (!UWorldPartition::RemoveWorldPartition(WorldPartition->GetWorld()->GetWorldSettings()))
+					{
+						UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Error disabling external actors for partitioned level '%s'"), *FullMapName);
+						Result = 0;
+						continue;
+					}
+
+					WorldPartition->Uninitialize();
+				}
+			}
+
+			if (!bReport)
+			{
+				for (AActor* Actor : MainWorld->PersistentLevel->Actors)
+				{
+					if (IsValid(Actor) && Actor->IsMainPackageActor())
+					{
+						PackagesToDelete.Add(Actor->GetPackage()->GetLoadedPath().GetLocalFullPath());
+						Actor->SetPackageExternal(false);
+					}
+				}
+
+				if (MainWorld->PersistentLevel->IsUsingExternalObjects())
+				{
+					ForEachObjectWithOuter(MainWorld->PersistentLevel, [MainWorld, &PackagesToDelete](UObject* Object)
+					{
+						if (Object->IsPackageExternal() && !Object->IsA<AActor>())
 						{
-							ForEachObjectWithPackage(Package, [&MainPackageActor, &PotentialMainPackageActor](UObject* Object)
+							PackagesToDelete.Add(Object->GetPackage()->GetLoadedPath().GetLocalFullPath());
+							FExternalPackageHelper::SetPackagingMode(Object, MainWorld->PersistentLevel, false);
+						}
+						return true;
+					}, true, RF_MirroredGarbage);
+				}
+
+				if (PackagesToDelete.Num())
+				{
+					PackagesToSave.Add(MainWorld->GetPackage());
+				}
+
+				MainWorld->PersistentLevel->SetUseActorFolders(false);
+				MainWorld->PersistentLevel->SetUseExternalActors(false);
+			}
+		}
+		else
+		{
+			// Validate external actors
+			FString ExternalActorsPath = ULevel::GetExternalActorsPath(FullMapName);
+			FString ExternalActorsFilePath = FPackageName::LongPackageNameToFilename(ExternalActorsPath);
+
+			// Look for duplicated actor GUIDs
+			TMap<FGuid, AActor*> ActorGuids;
+
+			if (IFileManager::Get().DirectoryExists(*ExternalActorsFilePath))
+			{
+				bool bResult = IFileManager::Get().IterateDirectoryRecursively(*ExternalActorsFilePath, [this, &PackagesToSave, &PackagesToDelete, &ActorGuids](const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+				{
+					if (!bIsDirectory)
+					{
+						FString Filename(FilenameOrDirectory);
+						if (Filename.EndsWith(FPackageName::GetAssetPackageExtension()))
+						{
+							AActor* MainPackageActor = nullptr;
+							AActor* PotentialMainPackageActor = nullptr;
+
+							const FString PackageName = FPackageName::FilenameToLongPackageName(*Filename);
+							if (UPackage* Package = LoadPackage(nullptr, *Filename, LOAD_None, nullptr, nullptr))
 							{
-								if (AActor* Actor = Cast<AActor>(Object))
+								ForEachObjectWithPackage(Package, [&MainPackageActor, &PotentialMainPackageActor](UObject* Object)
 								{
-									if (Actor->IsMainPackageActor())
+									if (AActor* Actor = Cast<AActor>(Object))
 									{
-										MainPackageActor = Actor;
-										PotentialMainPackageActor = nullptr;
-									}
-									else if (!MainPackageActor)
-									{
-										if (!Actor->IsChildActor())
+										if (Actor->IsMainPackageActor())
 										{
-											PotentialMainPackageActor = Actor;
+											MainPackageActor = Actor;
+											PotentialMainPackageActor = nullptr;
+										}
+										else if (!MainPackageActor)
+										{
+											if (!Actor->IsChildActor())
+											{
+												PotentialMainPackageActor = Actor;
+											}
 										}
 									}
-								}
-								return true;
-							});
-						}
-
-						if (!MainPackageActor)
-						{
-							UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Missing main actor for file '%s'"), *Filename);
-
-							if (bRepair)
-							{
-								if (PotentialMainPackageActor)
-								{
-									PotentialMainPackageActor->SetPackageExternal(false);
-									PotentialMainPackageActor->SetPackageExternal(true);
-								
-									UPackage* PackageToSave = PotentialMainPackageActor->GetPackage();
-									PackagesToSave.Add(PackageToSave);
-
-									MainPackageActor = PotentialMainPackageActor;
-								}
-
-								PackagesToDelete.Add(Filename);
+									return true;
+								});
 							}
-						}
 
-						if (MainPackageActor)
-						{
-							if (ActorGuids.Contains(MainPackageActor->GetActorGuid()))
+							if (!MainPackageActor)
 							{
-								UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Duplicated actor guid for file '%s'"), *Filename);
+								UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Missing main actor for file '%s'"), *Filename);
 
 								if (bRepair)
 								{
-									FSetActorGuid SetActorGuid(MainPackageActor, FGuid::NewGuid());
+									if (PotentialMainPackageActor)
+									{
+										PotentialMainPackageActor->SetPackageExternal(false);
+										PotentialMainPackageActor->SetPackageExternal(true);
+								
+										UPackage* PackageToSave = PotentialMainPackageActor->GetPackage();
+										PackagesToSave.Add(PackageToSave);
 
-									UPackage* PackageToSave = MainPackageActor->GetPackage();
-									PackagesToSave.Add(PackageToSave);
+										MainPackageActor = PotentialMainPackageActor;
+									}
+
+									PackagesToDelete.Add(Filename);
 								}
 							}
-							else
+
+							if (MainPackageActor)
 							{
-								ActorGuids.Add(MainPackageActor->GetActorGuid(), MainPackageActor);
+								if (ActorGuids.Contains(MainPackageActor->GetActorGuid()))
+								{
+									UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Duplicated actor guid for file '%s'"), *Filename);
+
+									if (bRepair)
+									{
+										FSetActorGuid SetActorGuid(MainPackageActor, FGuid::NewGuid());
+
+										UPackage* PackageToSave = MainPackageActor->GetPackage();
+										PackagesToSave.Add(PackageToSave);
+									}
+								}
+								else
+								{
+									ActorGuids.Add(MainPackageActor->GetActorGuid(), MainPackageActor);
+								}
+							}
+						}
+						else
+						{
+							UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Invalid actor file '%s'"), *Filename);
+
+							if (bRepair)
+							{
+								PackagesToDelete.Add(Filename);
 							}
 						}
 					}
-					else
-					{
-						UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Invalid actor file '%s'"), *Filename);
-
-						if (bRepair)
-						{
-							PackagesToDelete.Add(Filename);
-						}
-					}
-				}
-				return true;
-			});
-		}
-	}
-
-	FSavePackageArgs SaveArgs;
-	SaveArgs.TopLevelFlags = RF_Standalone;
-
-	for (UPackage* PackageToSave : PackagesToSave)
-	{
-		const FString PackageFileName = SourceControlHelpers::PackageFilename(PackageToSave);
-		UE_LOG(LogExternalActorsCommandlet, Display, TEXT("Saving package '%s'"), *PackageFileName);
-
-		if (PackageHelper.Checkout(PackageToSave))
-		{				
-			if (UPackage::SavePackage(PackageToSave, nullptr, *PackageFileName, SaveArgs))
-			{
-				PackageHelper.AddToSourceControl(PackageToSave);
+					return true;
+				});
 			}
 		}
+
+		FSavePackageArgs SaveArgs;
+		SaveArgs.TopLevelFlags = RF_Standalone;
+
+		for (UPackage* PackageToSave : PackagesToSave)
+		{
+			const FString PackageFileName = SourceControlHelpers::PackageFilename(PackageToSave);
+			UE_LOG(LogExternalActorsCommandlet, Display, TEXT("Saving package '%s'"), *PackageFileName);
+
+			if (PackageHelper.Checkout(PackageToSave))
+			{				
+				if (UPackage::SavePackage(PackageToSave, nullptr, *PackageFileName, SaveArgs))
+				{
+					PackageHelper.AddToSourceControl(PackageToSave);
+				}
+			}
+		}
+
+		CollectGarbage(RF_NoFlags);
+
+		PackagesToDelete.Sort();
+		for (const FString& PackageToDelete : PackagesToDelete)
+		{
+			const FString PackageFileName = SourceControlHelpers::PackageFilename(PackageToDelete);
+			UE_LOG(LogExternalActorsCommandlet, Display, TEXT("Deleting package '%s'"), *PackageFileName);
+
+			PackageHelper.Delete(*PackageToDelete);
+		}
 	}
 
-	CollectGarbage(RF_NoFlags);
-
-	PackagesToDelete.Sort();
-	for (const FString& PackageToDelete : PackagesToDelete)
-	{
-		const FString PackageFileName = SourceControlHelpers::PackageFilename(PackageToDelete);
-		UE_LOG(LogExternalActorsCommandlet, Display, TEXT("Deleting package '%s'"), *PackageFileName);
-
-		PackageHelper.Delete(*PackageToDelete);
-	}
-
-	return 0;
+	return Result;
 }

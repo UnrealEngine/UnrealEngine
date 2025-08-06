@@ -37,5 +37,8 @@ protected:
 	bool bListMaps;
 
 	UPROPERTY()
+	FString MapListFile;
+
+	UPROPERTY()
 	FString DumpCSVFile;
 };
