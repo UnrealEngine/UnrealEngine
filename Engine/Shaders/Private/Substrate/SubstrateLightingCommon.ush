@@ -15,15 +15,21 @@
 #endif
 
 // Used by non-mobile path
-half4 GetPrecomputedShadowFactors(FSubstratePixelHeader SubstratePixelHeader, float3 TranslatedWorldPosition)
+half4 GetPrecomputedShadowFactors(FSubstratePixelHeader SubstratePixelHeader, float3 TranslatedWorldPosition, bool bIsDirLight) 
 {
 	// PrecomputedShadowFactors are not supported on mobile at the moment
 	float4 OutPrecomputedShadowFactors = SubstratePixelHeader.HasZeroPrecShadowMask() ? 0.0f : 1.0f;
 #if TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING && !SHADING_PATH_MOBILE
-	OutPrecomputedShadowFactors.x = ComputeDirectionalLightStaticShadowing(TranslatedWorldPosition).x; // Is that actually correct for forward & deferred?
+	if (bIsDirLight)
+	{
+		OutPrecomputedShadowFactors.x = ComputeDirectionalLightStaticShadowing(TranslatedWorldPosition).x; // Is that actually correct for forward & deferred?
+
+	}
+	else
 #else
-	OutPrecomputedShadowFactors.x = 1;
+		OutPrecomputedShadowFactors.x = 1;
 #endif
+
 	return half4(OutPrecomputedShadowFactors);
 }
 
