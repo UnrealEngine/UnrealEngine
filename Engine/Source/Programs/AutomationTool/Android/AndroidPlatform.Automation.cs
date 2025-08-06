@@ -343,7 +343,7 @@ public class AndroidPlatform : Platform
 		if (OperatingSystem.IsLinux())
 		{
 			string UserHome = Environment.GetEnvironmentVariable("HOME");
-			string AndroidSdkPath = Path.Combine(UserHome, "Android", "sdk");
+			string AndroidSdkPath = Path.Combine(UserHome, "Android", "Sdk");
 
 			return AndroidSdkPath;
 		}

@@ -205,7 +205,7 @@ namespace UnrealBuildTool
 		{
 			if (OperatingSystem.IsLinux())
 			{
-				return Path.Combine(Environment.GetEnvironmentVariable("HOME")!, "Android/sdk");
+				return Path.Combine(Environment.GetEnvironmentVariable("HOME")!, "Android/Sdk");
 			}
 			else if (OperatingSystem.IsMacOS())
 			{
