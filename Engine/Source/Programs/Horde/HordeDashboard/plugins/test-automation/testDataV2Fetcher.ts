@@ -8,7 +8,7 @@ class TestPhaseStatusV2 extends TestPhaseStatus {
 
     constructor(phase: PhaseSessionDetailsResponse, devices: DeviceRef[], parent: TestSessionDetails) {
         super(phase.key, phase.name, new Date(phase.dateTime), phase.timeElapseSec, devices, phase.outcome, parent)
-        if (phase.eventStreamPath) this._eventStreamPath = decodeURI(phase.eventStreamPath);
+        this._eventStreamPath = phase.eventStreamPath;
         this.hasWarning = phase.hasWarning;
     }
 
@@ -195,7 +195,7 @@ export class TestDataV2 implements TestVersionFetcher {
         const start = new Date(testDetails.summary.dateTime);
         const result = new TestSessionDetails(testData.key, testDetails.summary.testName, start, testDetails.summary.timeElapseSec, testData.commitId.name, testData.commitId.order, testData.streamId, testData.jobId, testData.stepId);
         Object.entries(testDetails.devices).forEach(([key, d]) => {
-            result.devices.set(key, new DeviceRef(d.name, decodeURI(d.appInstanceLogPath ?? ""), d.metadata, this.version));
+            result.devices.set(key, new DeviceRef(d.name, d.appInstanceLogPath, d.metadata, this.version));
         });
         result.phases.push(...testDetails.phases.map(p => this.createPhaseStatus(p, result.devices, result)));
         result.phasesSucceededCount = testDetails.summary.phasesSucceededCount;

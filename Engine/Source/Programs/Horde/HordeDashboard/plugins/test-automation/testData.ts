@@ -1528,7 +1528,7 @@ export class ArtifactFactory {
 
         await this.getJobStepSavedArtifacts();
         
-        return `${backend.serverUrl}/api/v2/artifacts/${this.artifactId}/file?path=${encodeURIComponent(referencePath)}&inline=true`;
+        return `${backend.serverUrl}/api/v2/artifacts/${this.artifactId}/file?path=${referencePath}&inline=true`;
     }
 
     async fetch(referencePath: string): Promise<any> {
@@ -1554,12 +1554,12 @@ export class ArtifactFactory {
 
     async download(referencePath: string): Promise<void> {
         await this.getJobStepSavedArtifacts();
-        if (!!this.artifactId) backend.downloadArtifactV2(this.artifactId, referencePath);
+        if (!!this.artifactId) backend.downloadArtifactV2(this.artifactId, decodeURIComponent(referencePath));
     }
 
     async downloadZip(referencePaths: string[]) : Promise<void> {
         await this.getJobStepSavedArtifacts();
-        if (!!this.artifactId) backend.downloadArtifactZipV2(this.artifactId, {filter: referencePaths})
+        if (!!this.artifactId) backend.downloadArtifactZipV2(this.artifactId, {filter: referencePaths.map(r => decodeURIComponent(r))})
     }
 
     private jobId: string;
