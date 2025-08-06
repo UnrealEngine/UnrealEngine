@@ -1879,8 +1879,16 @@ void FPixelShaderInOut_MainPS(
 		GBuffer.GBufferAO = MaterialAO;
 		GBuffer.PerObjectGBufferData = GetPrimitive_PerObjectGBufferData(MaterialParameters.PrimitiveId);
 		GBuffer.Depth = MaterialParameters.ScreenPosition.w;
-		// GBuffer.SelectiveOutputMask is setup above.
 		EmissiveLuminance = Export.EmissiveLuminance;
+
+		#if USES_GBUFFER && !IS_NANITE_PASS
+		// This requires cleanup. Shader code that uses GBuffer.SelectiveOutputMask expects the outputmask to be in
+		// bits [4:7], but it gets packed as bits [0:3] in the flexible gbuffer since we might move it around.
+		if (Export.Anisotropy != 0)
+		{
+			GBuffer.SelectiveOutputMask = HAS_ANISOTROPY_MASK >> 4;
+		}
+		#endif
 		
 		// Patch material parameter to not have to change SetGBufferForShadingModel for now
 		MaterialParameters.WorldNormal = Export.WorldNormal;

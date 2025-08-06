@@ -29,9 +29,7 @@ uint GetQuadBinning()		{ return GetRootConstant1(); }
 uint GetHighPrecision()		{ return GetRootConstant2(); }
 uint GetDataByteOffset()	{ return GetRootConstant3(); }
 
-#define SUBSTRATE_OPAQUE_DEFERRED_ADAPTATIVE_GBUFFER (SUBSTRATE_OPAQUE_DEFERRED && SUBSTRATE_GBUFFER_FORMAT==1)
-
-#if SUBSTRATE_OPAQUE_DEFERRED_ADAPTATIVE_GBUFFER
+#if SUBSTRATE_OPAQUE_DEFERRED && SUBSTRATE_GBUFFER_FORMAT==1
 	#if SUBSTRATE_BASE_PASS_MRT_OUTPUT_COUNT != 3
 		#error Substrate SUBSTRATE_BASE_PASS_MRT_OUTPUT_COUNT has been updated but not the uint MRTs
 	#endif
@@ -98,7 +96,7 @@ FPixelShaderOut ShadePixel(const float2 SVPositionXY, uint QuadIndex, uint QuadP
 	return PixelShaderOut;
 }
 
-#if SUBSTRATE_OPAQUE_DEFERRED_ADAPTATIVE_GBUFFER
+#if SUBSTRATE_OPAQUE_DEFERRED
 
 void SubstrateExport(uint2 PixelPos, FPixelShaderOut ShadedPixel, uint Index)
 {
@@ -138,7 +136,7 @@ void ExportPixel(const uint2 PixelPos, FPixelShaderOut ShadedPixel)
 	ComputeShadingOutputs.OutTarget3[PixelPos] = ShadedPixel.MRT[3];
 #endif
 
-#if SUBSTRATE_OPAQUE_DEFERRED_ADAPTATIVE_GBUFFER
+#if SUBSTRATE_OPAQUE_DEFERRED
 
 	// In this case, here is the gbuffer pattern
 	// MRT0 is pixel color
@@ -156,7 +154,7 @@ void ExportPixel(const uint2 PixelPos, FPixelShaderOut ShadedPixel)
 	}
 	SubstrateExport(PixelPos, ShadedPixel.SubstrateTopLayerData);
 
-#else // SUBSTRATE_OPAQUE_DEFERRED_ADAPTATIVE_GBUFFER
+#else // SUBSTRATE_OPAQUE_DEFERRED
 
 #if PIXELSHADEROUTPUT_MRT4
 	ComputeShadingOutputs.OutTarget4[PixelPos] = ShadedPixel.MRT[4];
@@ -178,7 +176,7 @@ void ExportPixel(const uint2 PixelPos, FPixelShaderOut ShadedPixel)
 	ComputeShadingOutputs.OutSGGX[PixelPos] = ShadedPixel.SGGX;
 #endif
 
-#endif // SUBSTRATE_OPAQUE_DEFERRED_ADAPTATIVE_GBUFFER
+#endif // SUBSTRATE_OPAQUE_DEFERRED
 }
 
 #define VIS_HELPER_LANES 0
