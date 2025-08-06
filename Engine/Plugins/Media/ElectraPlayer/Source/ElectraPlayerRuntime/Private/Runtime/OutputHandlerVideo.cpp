@@ -68,7 +68,10 @@ namespace Electra
 		PendingOutputSamplesLock.Unlock();
 
 		// Notify the registered sample flush delegate.
-		OutputQueueFlushSamplesDelegate().ExecuteIfBound();
+		if (!bIsDetached)
+		{
+			OutputQueueFlushSamplesDelegate().ExecuteIfBound();
+		}
 
 		// Anything that has not been returned by now we drop from the sample info stats.
 		EnqueuedSampleInfosLock.Lock();
