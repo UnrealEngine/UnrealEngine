@@ -25,6 +25,11 @@ void UMovieSceneSectionAnchorsDecoration::OnDestroy(UMovieScene* MovieScene)
 	{
 		Anchors->Modify();
 		Anchors->RemoveScalingDriver(this);
+
+		if (!Anchors->HasAnyScalingDrivers())
+		{
+			MovieScene->RemoveDecoration<UMovieSceneScalingAnchors>();
+		}
 	}
 }
 

@@ -46,15 +46,31 @@ void UMovieSceneScalingAnchors::OnDecorationAdded(UMovieScene* MovieScene)
 }
 
 void UMovieSceneScalingAnchors::OnDecorationRemoved()
-{
-	if (UMovieSceneTimeWarpDecoration* TimeWarp = GetTypedOuter<UMovieScene>()->FindDecoration<UMovieSceneTimeWarpDecoration>())
+{	
+	UMovieScene* MovieScene = GetTypedOuter<UMovieScene>();
+	if (!MovieScene)
+	{
+		return;
+	}
+
+	if (UMovieSceneTimeWarpDecoration* TimeWarp = MovieScene->FindDecoration<UMovieSceneTimeWarpDecoration>())
 	{
 		TimeWarp->RemoveTimeWarpSource(this);
+
+		if (!TimeWarp->HasAnySources())
+		{
+			MovieScene->RemoveDecoration<UMovieSceneTimeWarpDecoration>();
+		}
 	}
 #if 0
-	if (UMovieSceneTimeWarpRegistryDecoration* TimeWarp = GetTypedOuter<UMovieScene>()->FindDecoration<UMovieSceneTimeWarpRegistryDecoration>())
+	if (UMovieSceneTimeWarpRegistryDecoration* TimeWarp = MovieScene->FindDecoration<UMovieSceneTimeWarpRegistryDecoration>())
 	{
 		TimeWarp->SetDefaultTimeWarp(nullptr);
+
+		if (!TimeWarp->HasAnySources())
+		{
+			MovieScene->RemoveDecoration<UMovieSceneTimeWarpDecoration>();
+		}
 	}
 #endif
 }
@@ -96,6 +112,11 @@ void UMovieSceneScalingAnchors::RemoveScalingDriver(TScriptInterface<IMovieScene
 {
 	ScalingDrivers.Remove(InDriver);
 	ResetScaling();
+}
+
+bool UMovieSceneScalingAnchors::HasAnyScalingDrivers() const
+{
+	return !ScalingDrivers.IsEmpty();
 }
 
 FMovieSceneAnchorsScalingGroup& UMovieSceneScalingAnchors::GetOrCreateScalingGroup(const FGuid& Guid)

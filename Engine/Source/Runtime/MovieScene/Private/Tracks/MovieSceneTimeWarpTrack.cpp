@@ -39,9 +39,18 @@ void UMovieSceneTimeWarpTrack::OnAddedToMovieSceneImpl(UMovieScene* InMovieScene
 
 void UMovieSceneTimeWarpTrack::OnRemovedFromMovieSceneImpl()
 {
-	if (UMovieSceneTimeWarpDecoration* TimeWarp = GetTypedOuter<UMovieScene>()->FindDecoration<UMovieSceneTimeWarpDecoration>())
+	UMovieScene* MovieScene = GetTypedOuter<UMovieScene>();
+	if (MovieScene)
 	{
-		TimeWarp->RemoveTimeWarpSource(this);
+		if (UMovieSceneTimeWarpDecoration* TimeWarp = MovieScene->FindDecoration<UMovieSceneTimeWarpDecoration>())
+		{
+			TimeWarp->RemoveTimeWarpSource(this);
+
+			if (!TimeWarp->HasAnySources())
+			{
+				MovieScene->RemoveDecoration<UMovieSceneTimeWarpDecoration>();
+			}
+		}
 	}
 }
 

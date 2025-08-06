@@ -117,6 +117,8 @@ public:
 	 */
 	MOVIESCENE_API void RemoveScalingDriver(TScriptInterface<IMovieSceneScalingDriver> InScalingDriver);
 
+	MOVIESCENE_API bool HasAnyScalingDrivers() const;
+
 public:
 
 	/**
