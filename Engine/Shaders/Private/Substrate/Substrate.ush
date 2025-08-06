@@ -985,7 +985,7 @@ float GetVarianceFromRoughness(float Roughness)
 uint PackSSSProfile(float InProfileId, float InRadius, half InThickness)
 {
 	uint Out = 0; 	
-	Out |= (PackR8(InProfileId));
+	Out |= (0xFF & uint(InProfileId));
 	Out |= (PackR8(InRadius)<<8);
 	Out |= (Pack10F(InThickness)<<16);
 	return Out;
@@ -993,8 +993,8 @@ uint PackSSSProfile(float InProfileId, float InRadius, half InThickness)
 
 void UnpackSSSProfile(uint In, inout float OutProfileId, inout float OutRadius, inout half OutThickness)
 {
-	OutProfileId = UnpackR8(In);
-	OutRadius = UnpackR8(In >> 8);
+	OutProfileId = BitFieldExtractU32(In, 8, 0);
+	OutRadius = UnpackG8(In);
 	OutThickness = Unpack10F((In >> 16) & 0x3FF);
 }
 
@@ -1512,7 +1512,7 @@ FSubstrateData InternalGetSubstrateSlabBSDF(
 	float3 RawNormal,
 	float3 DiffuseAlbedo, float3 F0, float3 F90,
 	float Roughness, float Anisotropy,
-	float SSSProfileID, float3 SSSMFP, float SSSMFPScale, float SSSPhaseAnisotropy, uint SSSType,
+	uint SSSProfileID, float3 SSSMFP, float SSSMFPScale, float SSSPhaseAnisotropy, uint SSSType,
 	float3 Emissive, 
 	float SecondRoughness, float SecondRoughnessWeight, float SecondRoughnessAsSimpleClearCoat,
 	float ClearCoatUseSecondNormal, float3 ClearCoatBottomNormal,
@@ -1533,7 +1533,7 @@ FSubstrateData InternalGetSubstrateSlabBSDF(
 	FSubstrateData SubstrateData = GetInitialisedSubstrateData();
 
 	SSSMFPScale = saturate(SSSMFPScale);
-	const bool bSSSProfilePlugged = SSSProfileID > 0.0f;
+	const bool bSSSProfilePlugged = SSSProfileID > 0;
 	const bool bMFPPlugged = any(SSSMFP > 0);
 	const bool bIsThin = bIsAtTheBottomOfTopology && (bMFPPlugged && bIsThinSurface); // Enable thin only if MFP is plugged, as otherwise there will be no back-tramission
 
@@ -1564,11 +1564,9 @@ FSubstrateData InternalGetSubstrateSlabBSDF(
 	if (!SUBSTRATE_FASTPATH && SSSType == SSS_TYPE_DIFFUSION_PROFILE)
 	{
 		// Average roughness for dual specular.
-		const uint SubsurfaceProfileUInt = SubstrateSubsurfaceProfileIdTo8bits(SSSProfileID);
+		GetSubsurfaceProfileDualSpecular(SSSProfileID, Roughness, SSSMFPScale, Roughness, Haziness.Roughness, Haziness.Weight);
 
-		GetSubsurfaceProfileDualSpecular(SubsurfaceProfileUInt, Roughness, SSSMFPScale, Roughness, Haziness.Roughness, Haziness.Weight);
-
-		SSSMFP = GetSubsurfaceProfileMFPInCm(SubsurfaceProfileUInt).xyz * SSSMFPScale;
+		SSSMFP = GetSubsurfaceProfileMFPInCm(SSSProfileID).xyz * SSSMFPScale;
 	}
 	else
 	{
@@ -1667,7 +1665,7 @@ FSubstrateData InternalGetSubstrateSlabBSDF(
 
 	if (SSSType == SSS_TYPE_DIFFUSION_PROFILE)
 	{
-		SLAB_SSSPROFILEID	(SubstrateData.InlinedBSDF)		= SSSProfileID;
+		SLAB_SSSPROFILEID	(SubstrateData.InlinedBSDF)			= SSSProfileID;
 		SLAB_SSSPROFILERADIUSSCALE(SubstrateData.InlinedBSDF)	= SSSMFPScale;
 		SLAB_SSSPROFILETHICKNESSCM(SubstrateData.InlinedBSDF)	= ThicknessCm;
 	}
@@ -1715,7 +1713,7 @@ FSubstrateData GetSubstrateSlabBSDF(
 	float3 RawNormal,
 	float3 DiffuseAlbedo, float3 F0, float3 F90,
 	float Roughness, float Anisotropy,
-	float SSSProfileID, float3 SSSMFP, float SSSMFPScale, float SSSPhaseAnisotropy, uint SSSType,
+	uint SSSProfileID, float3 SSSMFP, float SSSMFPScale, float SSSPhaseAnisotropy, uint SSSType,
 	float3 Emissive,
 	float SecondRoughness, float SecondRoughnessWeight, float SecondRoughnessAsSimpleClearCoat,
 	float ClearCoatUseSecondNormal, float3 ClearCoatBottomNormal,
@@ -1756,7 +1754,7 @@ FSubstrateData GetSubstrateSlabBSDF(
 	float3 RawNormal,
 	float3 DiffuseAlbedo, float3 F0, float3 F90,
 	float Roughness, float Anisotropy,
-	float SSSProfileID, float3 SSSMFP, float SSSMFPScale, float SSSPhaseAnisotropy, uint SSSType,
+	uint SSSProfileID, float3 SSSMFP, float SSSMFPScale, float SSSPhaseAnisotropy, uint SSSType,
 	float3 Emissive,
 	float SecondRoughness, float SecondRoughnessWeight, float SecondRoughnessAsSimpleClearCoat,
 	float ClearCoatUseSecondNormal, float3 ClearCoatBottomNormal,
@@ -1866,7 +1864,7 @@ FSubstrateData GetSubstrateHairBSDF(float3 BaseColor, float Scatter, float Specu
 	return SubstrateData;
 }
 
-FSubstrateData GetSubstrateEyeBSDF(float3 DiffuseAlbedo, float Roughness, float IrisMask, float IrisDistance, float3 IrisNormal, float3 IrisPlaneNormal, float SSSProfileId, float3 Emissive, uint SharedLocalBasisIndex)
+FSubstrateData GetSubstrateEyeBSDF(float3 DiffuseAlbedo, float Roughness, float IrisMask, float IrisDistance, float3 IrisNormal, float3 IrisPlaneNormal, uint SSSProfileId, float3 Emissive, uint SharedLocalBasisIndex)
 {
 	FSubstrateData SubstrateData = GetInitialisedSubstrateData();
 	BSDF_SETTYPE					(SubstrateData.InlinedBSDF, SUBSTRATE_BSDF_TYPE_EYE);
@@ -2500,11 +2498,11 @@ void FSubstratePixelHeader::SubstrateConvertFromDBuffer(
 		1.0f,				// F90
 		In.Roughness,		// Roughness
 		0.f,				// Anisotropy
-		0.f,				// SSSProfileID
+		0,					// SSSProfileID
 		0.f,				// SSSMFP
 		0.f,				// SSSMFPScale
 		0.f,				// SSSPhaseAniso
-		SSS_TYPE_NONE,	// UseSSSDiffusion
+		SSS_TYPE_NONE,		// UseSSSDiffusion
 		0.f,				// Emissive
 		0.f,				// SecondRoughness
 		0.f,				// SecondRoughnessWeight
@@ -3685,7 +3683,7 @@ uint SubstrateGetBSDFSubSurfaceProfileID(in FSubstrateBSDF BSDF)
 	{
 		if (BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_DIFFUSION_PROFILE)
 		{
-			return SubstrateSubsurfaceProfileIdTo8bits(SLAB_SSSPROFILEID(BSDF));
+			return SLAB_SSSPROFILEID(BSDF);
 		}
 		break;
 	}
@@ -4567,7 +4565,7 @@ FSubstrateBSDF UnpackSubstrateBSDFIn(FSubstrateMaterialContainer SubstrateBuffer
 				SLAB_F0(OutBSDF)			= OutF0;
 				SLAB_ROUGHNESS(OutBSDF)		= SubstrateUnpackTopLayerData(SubstrateHeader.PackedTopLayerData).Roughness;
 
-				SLAB_SSSPROFILEID(OutBSDF)			= UnpackR8(Data2);
+				SLAB_SSSPROFILEID(OutBSDF)			= BitFieldExtractU32(Data2, 8, 0);
 				SLAB_SSSPROFILERADIUSSCALE(OutBSDF)	= UnpackG8(Data2);
 				SLAB_HAZINESS(OutBSDF)				= BitFieldExtractU32(Data2, 16, 16);
 

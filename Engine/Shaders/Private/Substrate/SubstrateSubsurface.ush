@@ -203,18 +203,11 @@ void SubstrateStoreSubsurfaceHeader(RWTexture2DArray<uint> SubstrateBuffer, uint
 {
 	WriteDataToBuffer(SubstrateBuffer, HeaderBytes, uint3(PixelPos, FirstSliceStoringSubstrateSSSData + 0), QuadPixelWriteMask);
 }
+
 void SubstrateStoreSubsurfaceExtras(RWTexture2DArray<uint> SubstrateBuffer, uint FirstSliceStoringSubstrateSSSData, uint2 PixelPos, uint ExtraBytes, uint QuadPixelWriteMask=1)
 {
 	WriteDataToBuffer(SubstrateBuffer, ExtraBytes, uint3(PixelPos, FirstSliceStoringSubstrateSSSData + 1), QuadPixelWriteMask);
 }
-
-uint SubstrateSubsurfaceProfileIdTo8bits(float In)
-{
-	// Similar encoding than ExtractSubsurfaceProfileInt. Valid profile ID start at 1.
-	return uint(In * 255.0f + 0.5f);
-}
-
-
 
 ///////////////////////////////////////////////////////////////////////////////
 // Shadow and transmission 

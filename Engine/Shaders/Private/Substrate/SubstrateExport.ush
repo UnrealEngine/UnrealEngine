@@ -142,7 +142,7 @@ void PackSubstrateOut(
 	// The SSSData we accumulate to allow blending of Wrap and SubstrateDiffusion types.
 	uint SSSDataType = SSS_TYPE_NONE;
 	float SSSDataAniso = 0.0f;
-	float SSSDataProfileID = 0.0f;
+	uint  SSSDataProfileID = 0;
 	float SSSDataRadiusScale = 0.0f;
 	float3 SSSDataMFP = 0.0f;
 	float3 SSSDataBaseColor = 0.0f;
@@ -614,7 +614,7 @@ void PackSubstrateOut(
 						{
 							uint Data0 = 0; 
 							uint Data1 = 0;
-							uint Data2 = PackRGBA8(float4(SLAB_SSSPROFILEID(BSDF), SLAB_SSSPROFILERADIUSSCALE(BSDF), 0, 0)) | ((SLAB_HAZINESS(BSDF) & 0xFFFF)<<16);
+							uint Data2 = (PackR8(SLAB_SSSPROFILERADIUSSCALE(BSDF))<<8) | (uint(SLAB_SSSPROFILEID(BSDF)) & 0xFF) | ((SLAB_HAZINESS(BSDF) & 0xFFFF)<<16);
 							PackDiffuseAlbedoF0(Dither, SLAB_DIFFUSEALBEDO(BSDF), SLAB_F0(BSDF), Data0, Data1);
 
 							SUBSTRATE_STORE_UINT1(Out | Data0);
@@ -780,7 +780,7 @@ void PackSubstrateOut(
 								{
 									// Simple volume overrides SSS profile because it takes over for when not at the bottom of the BSDF layer, or during forward rendering.
 									// Note: Since it is a profile, we can't rescale its MFP value. So we store the 'thin' thickness value for computing the correct transmission during evaluation
-									SUBSTRATE_STORE_UINT1(PackSSSProfile(SLAB_SSSPROFILEID(BSDF), SLAB_SSSPROFILERADIUSSCALE(BSDF), BSDF_GETTHICKNESSCM(BSDF)));
+									SUBSTRATE_STORE_UINT1(PackSSSProfile(	SLAB_SSSPROFILEID(BSDF), SLAB_SSSPROFILERADIUSSCALE(BSDF), BSDF_GETTHICKNESSCM(BSDF)));
 								}
 								else
 								{
@@ -891,7 +891,7 @@ void PackSubstrateOut(
 				}
 				else if (SSSDataType == SSS_TYPE_DIFFUSION_PROFILE)
 				{
-					SubstrateSubSurfaceHeaderSetProfile(SSSData.Header, SSSDataRadiusScale, SubstrateSubsurfaceProfileIdTo8bits(SSSDataProfileID));
+					SubstrateSubSurfaceHeaderSetProfile(SSSData.Header, SSSDataRadiusScale, SSSDataProfileID);
 				}
 				else
 				{
@@ -928,7 +928,7 @@ struct FExportResult
 	float  Metallic;
 	float4 CustomData;
 	float3 SubsurfaceColor;
-	uint   SubsurfaceProfileID;
+	float  SubsurfaceProfileIDFloat;
 	float  SubsurfaceProfileRadiusScale;
 	float3 WorldTangent;
 	float  ShadingModelID;
@@ -984,7 +984,7 @@ FExportResult SubstrateMaterialExportOut(
 				Out.Metallic				= SubstrateGetBSDFMetallic(CurrentBSDF);
 
 				Out.SubsurfaceColor			= SubstrateGetBSDFSubSurfaceColor(CurrentBSDF);
-				Out.SubsurfaceProfileID		= SubstrateGetBSDFSubSurfaceProfileID(CurrentBSDF);
+				Out.SubsurfaceProfileIDFloat= ConvertSubsurfaceProfileToFloat(SubstrateGetBSDFSubSurfaceProfileID(CurrentBSDF));
 				Out.WorldTangent			= T;
 				Out.ShadingModelID			= SubstrateGetLegacyShadingModels(CurrentBSDF);
 
@@ -996,7 +996,7 @@ FExportResult SubstrateMaterialExportOut(
 				else if (SSSType == SSS_TYPE_DIFFUSION_PROFILE)
 				{
 					Out.SubsurfaceProfileRadiusScale = SLAB_SSSPROFILERADIUSSCALE(CurrentBSDF);
-					Out.CustomData.rgb = EncodeSubsurfaceProfile(SLAB_SSSPROFILEID(CurrentBSDF));
+					Out.CustomData.rgb = EncodeSubsurfaceProfile(Out.SubsurfaceProfileIDFloat);
 					Out.CustomData.a   = Out.SubsurfaceProfileRadiusScale;
 				}
 				else if (SSSType == SSS_TYPE_WRAP || SSSType == SSS_TYPE_TWO_SIDED_WRAP)
@@ -1033,7 +1033,7 @@ FExportResult SubstrateMaterialExportOut(
 					const float IrisMask		= saturate(EYE_IRISMASK(CurrentBSDF));
 					const float IrisDistance	= saturate(EYE_IRISDISTANCE(CurrentBSDF));
 
-					Out.CustomData.x = EncodeSubsurfaceProfile(Out.SubsurfaceProfileID).x;
+					Out.CustomData.x = EncodeSubsurfaceProfile(Out.SubsurfaceProfileIDFloat).x;
 					Out.CustomData.w = 1.0f - IrisMask;	// Opacity
 
 					const float3 GBufferWorldNormal = N;

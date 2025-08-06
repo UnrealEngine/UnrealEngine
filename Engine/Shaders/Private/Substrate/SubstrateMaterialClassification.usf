@@ -207,16 +207,15 @@ void TileMainCS(uint2 DispatchThreadId : SV_DispatchThreadID, uint LinearIndex :
 				const uint Data1 = MaterialTextureArrayUAV[uint3(PixelCoord, 1)];
 				const uint Data2 = MaterialTextureArrayUAV[uint3(PixelCoord, 2)];
 
-				const float4 CustomData = UnpackRGBA8(Data2);
-				float ProfileId = CustomData.x;
-				float RadiusScale = CustomData.y;
+				uint ProfileId = Data2 & 0xFF;
+				float RadiusScale = UnpackG8(Data2);
 
 				const uint PackedDiffuse20Bits = (Data1 & 0xFFFFF);
 				const float3 BaseColor = UnpackR7G7B6Gamma2(PackedDiffuse20Bits);
 
 				FSubstrateSubsurfaceHeader SSSHeader = (FSubstrateSubsurfaceHeader)0;
 				SubstrateSubSurfaceHeaderSetSSSType(SSSHeader, SSS_TYPE_DIFFUSION_PROFILE);
-				SubstrateSubSurfaceHeaderSetProfile(SSSHeader, RadiusScale, SubstrateSubsurfaceProfileIdTo8bits(ProfileId));
+				SubstrateSubSurfaceHeaderSetProfile(SSSHeader, RadiusScale, ProfileId);
 
 				FSubstrateSubsurfaceExtras SSSExtras = (FSubstrateSubsurfaceExtras)0;
 				SubstrateSubsurfaceExtrasSetBaseColor(SSSExtras, BaseColor);

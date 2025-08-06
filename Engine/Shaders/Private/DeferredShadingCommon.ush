@@ -1096,6 +1096,11 @@ uint ExtractSubsurfaceProfileInt(FGBufferData BufferData)
 	return ExtractSubsurfaceProfileInt(BufferData.CustomData.r);
 }
 
+float ConvertSubsurfaceProfileToFloat(uint InProfileIdUint)
+{
+	return (0xFF & InProfileIdUint) * (1.f / 255.f);
+}
+
 #if SHADING_PATH_DEFERRED
 
 #if FEATURE_LEVEL >= FEATURE_LEVEL_SM5

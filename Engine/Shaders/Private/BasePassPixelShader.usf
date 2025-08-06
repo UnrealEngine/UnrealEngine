@@ -1910,7 +1910,7 @@ void FPixelShaderInOut_MainPS(
 			Export.Roughness,
 			Export.Anisotropy,
 			Export.SubsurfaceColor,
-			Export.SubsurfaceProfileID,
+			Export.SubsurfaceProfileIDFloat,
 			Dither,
 			Export.ShadingModelID
 			);

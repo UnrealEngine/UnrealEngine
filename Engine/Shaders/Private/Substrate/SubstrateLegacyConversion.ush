@@ -38,7 +38,7 @@ struct FSubstrateLegacyParameters
 	float  Metallic;
 	float  Roughness;
 	float  Anisotropy;
-	float  SSSProfileID;
+	uint   SSSProfileID;
 	float3 SSSMFP;
 	float  SSSMFPScale;
 	float  SSSPhaseAniso;
@@ -75,7 +75,7 @@ FSubstrateLegacyParameters InitSubstrateLegacyParameters(FSubstratePixelFootprin
 	Out.Metallic = 0.f;
 	Out.Roughness = 0.5f;
 	Out.Anisotropy = 0.f;
-	Out.SSSProfileID = 0.f;
+	Out.SSSProfileID = 0;
 	Out.SSSMFP = Zeros;
 	Out.SSSMFPScale = 1.f;
 	Out.SSSPhaseAniso = 0.f;
@@ -150,7 +150,7 @@ FSubstrateData SubstrateConvertLegacyMaterialDynamic(
 	FSubstratePixelFootprint PixelFootprint,
 	float3 BaseColor, float Specular, float Metallic,
 	float Roughness, float Anisotropy,
-	float3 SubSurfaceColor, float SubSurfaceProfileId,
+	float3 SubSurfaceColor, uint SubSurfaceProfileId,
 	float ClearCoat, float ClearCoatRoughness,
 	float3 Emissive,
 	float Opacity,
@@ -310,7 +310,7 @@ FSubstrateData SubstrateConvertLegacyMaterialDynamic(
 		LegacySlab.Roughness = Roughness;
 		LegacySlab.Anisotropy = Anisotropy;
 		LegacySlab.SSSMFP = max(1e-05f, MFPInCm); // Ensure the MFP is not null to force the material as have SSS
-		LegacySlab.SSSProfileID = 0.f;
+		LegacySlab.SSSProfileID = 0;
 		LegacySlab.SSSMFPScale = OneMinusOpacity;
 		LegacySlab.SSSPhaseAniso = 0.93f;
 		LegacySlab.SSSType = SSS_TYPE_DIFFUSION;
@@ -468,7 +468,7 @@ FSubstrateData SubstrateConvertLegacyMaterialStatic(
 	FSubstratePixelFootprint PixelFootprint,
 	float3 BaseColor, float Specular, float Metallic,
 	float Roughness, float Anisotropy,
-	float3 SubSurfaceColor, float SubSurfaceProfileId,
+	float3 SubSurfaceColor, uint SubSurfaceProfileId,
 	float ClearCoat, float ClearCoatRoughness,
 	float3 Emissive,
 	float Opacity,

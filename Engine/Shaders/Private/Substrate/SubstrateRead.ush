@@ -64,7 +64,7 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 		float3		FuzzColor = 0.0f;
 		float		FuzzRoughness = 0.0f;
 
-		float		SSSProfileID = SSS_PROFILE_ID_INVALID;
+		uint		SSSProfileID = SSS_PROFILE_ID_INVALID;
 		uint		SSSType = SSS_TYPE_NONE;
 		float		ThicknessCm = 1.0f;
 		bool		bIsThinSurface = false;
@@ -89,7 +89,7 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 		}
 		else if (GBuffer.ShadingModelID == SHADINGMODELID_EYE)
 		{
-			SSSProfileID = ExtractSubsurfaceProfileInt(GBuffer.CustomData.x);
+			SSSProfileID = ExtractSubsurfaceProfileInt(GBuffer);
 			const float IrisMask = 1.0f - GBuffer.CustomData.w;
 			float IrisDistance = 0.0;
 			float3 IrisNormal = GBuffer.WorldNormal;
@@ -117,7 +117,7 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 			{
 				SSSType = SSS_TYPE_DIFFUSION;	//  SSS_TYPE_DIFFUSION_PROFILE will be selected in InternalGetSubstrateSlabBSDF based on SSSProfileID and SSSMFPScale.
 				SSSMFP = 0;
-				SSSProfileID = ExtractSubsurfaceProfileInt(GBuffer.CustomData.x);
+				SSSProfileID = ExtractSubsurfaceProfileInt(GBuffer);
 				SSSMFPScale = GBuffer.CustomData.a;
 				SSSPhaseAnisotropy = 0.93f;
 			}

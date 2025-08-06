@@ -14195,7 +14195,7 @@ int32 FHLSLMaterialTranslator::SubstrateSlabBSDF(
 				/*F90*/                              %s,\n\
 				/*Roughness*/                        %s,\n\
 				/*Anisotropy*/                       %s,\n\
-				/*SSSProfileId*/                     %s,\n\
+				/*SSSProfileId*/                     ExtractSubsurfaceProfileInt(%s),\n\
 				/*SSSMFP*/                           %s,\n\
 				/*SSSMFPScale*/                      %s,\n\
 				/*SSSPhaseAniso*/                    %s,\n\
@@ -14265,7 +14265,7 @@ int32 FHLSLMaterialTranslator::SubstrateSlabBSDF(
 			/*F90*/                              %s,\n\
 			/*Roughness*/                        %s,\n\
 			/*Anisotropy*/                       %s,\n\
-			/*SSSProfileId*/                     %s,\n\
+			/*SSSProfileId*/                     ExtractSubsurfaceProfileInt(%s),\n\
 			/*SSSMFP*/                           %s,\n\
 			/*SSSMFPScale*/                      %s,\n\
 			/*SSSPhaseAniso*/                    %s,\n\
@@ -14379,7 +14379,7 @@ int32 FHLSLMaterialTranslator::SubstrateConversionFromLegacy(
 				/*Roughness*/                         %s,\n\
 				/*Anisotropy*/                        %s,\n\
 				/*SubSurfaceColor*/                   %s,\n\
-				/*SubSurfaceProfileId*/               %s,\n\
+				/*SubSurfaceProfileId*/               ExtractSubsurfaceProfileInt(%s),\n\
 				/*ClearCoat*/                         %s,\n\
 				/*ClearCoatRoughness*/                %s,\n\
 				/*EmissiveColor*/                     %s,\n\
@@ -14448,7 +14448,7 @@ int32 FHLSLMaterialTranslator::SubstrateConversionFromLegacy(
 			/*Roughness*/                         %s,\n\
 			/*Anisotropy*/                        %s,\n\
 			/*SubSurfaceColor*/                   %s,\n\
-			/*SubSurfaceProfileId*/               %s,\n\
+			/*SubSurfaceProfileId*/               ExtractSubsurfaceProfileInt(%s),\n\
 			/*ClearCoat*/                         %s,\n\
 			/*ClearCoatRoughness*/                %s,\n\
 			/*EmissiveColor*/                     %s,\n\
@@ -14612,7 +14612,7 @@ int32 FHLSLMaterialTranslator::SubstrateHairBSDF(int32 BaseColor, int32 Scatter,
 int32 FHLSLMaterialTranslator::SubstrateEyeBSDF(int32 DiffuseAlbedo, int32 Roughness, int32 IrisMask, int32 IrisDistance, int32 IrisNormal, int32 IrisPlaneNormal, int32 SSSProfileId, int32 EmissiveColor, int32 CorneaNormal, const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator)
 {
 	return AddCodeChunk(
-		MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(GetSubstrateEyeBSDF(%s, %s, %s, %s, %s, %s, %s, %s, %s), %u, %u, %u, %u) /* Cornea:%s Iris:%s */"),
+		MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(GetSubstrateEyeBSDF(%s, %s, %s, %s, %s, %s, ExtractSubsurfaceProfileInt(%s), %s, %s), %u, %u, %u, %u) /* Cornea:%s Iris:%s */"),
 		*GetParametersSubstrateTreeName(CurrentSubstrateCompilationContext),
 		*SubstrateGetCastParameterCode(DiffuseAlbedo, MCT_Float3),
 		*SubstrateGetCastParameterCode(Roughness, MCT_Float),
