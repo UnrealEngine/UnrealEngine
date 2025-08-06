@@ -26,8 +26,10 @@ namespace AudioModulation
 	struct FControlBusMixDebugInfo
 	{
 		FString Name;
-		uint32 Id;
-		uint32 RefCount;
+		uint32 Id = -1;
+		uint32 RefCount = 0;
+		bool bIsGlobal = false;
+		double Timer = -1.0;
 
 		TMap<uint32, FControlBusMixStageDebugInfo> Stages;
 	};
@@ -76,13 +78,15 @@ namespace AudioModulation
 	public:
 		FAudioModulationDebugger();
 
-		void UpdateDebugData(double InElapsed, const FReferencedProxies& InRefProxies);
+		void UpdateDebugData(double InElapsed, const FReferencedProxies& InRefProxies, Audio::FDeviceId DeviceId);
 		void SetDebugBusFilter(const FString* InNameFilter);
 		void SetDebugMatrixEnabled(bool bInIsEnabled);
 		void SetDebugMixFilter(const FString* InNameFilter);
 		void SetDebugGeneratorsEnabled(bool bInIsEnabled);
 		void SetDebugGeneratorFilter(const FString* InFilter);
 		void SetDebugGeneratorTypeFilter(const FString* InFilter, bool bInIsEnabled);
+		void SetDebugActiveMixesEnabled(bool bInIsEnabled);
+		void SetDebugActiveGlobalMixesEnabled(bool bInIsEnabled);
 		bool OnPostHelp(FCommonViewportClient& ViewportClient, const TCHAR* Stream);
 		int32 OnRenderStat(FCanvas& Canvas, int32 X, int32 Y, const UFont& Font);
 		bool OnToggleStat(FCommonViewportClient& ViewportClient, const TCHAR* Stream);
@@ -94,6 +98,8 @@ namespace AudioModulation
 		uint8 bShowRenderStatMix : 1;
 		uint8 bShowGenerators : 1;
 		uint8 bEnableAllGenerators : 1;
+		uint8 bShowActiveMixes : 1;
+		uint8 bShowGlobalMixes : 1;
 
 		TArray<FControlBusDebugInfo> FilteredBuses;
 		TArray<FControlBusMixDebugInfo> FilteredMixes;

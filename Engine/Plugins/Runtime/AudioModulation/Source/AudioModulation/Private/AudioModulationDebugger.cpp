@@ -160,6 +160,41 @@ static FAutoConsoleCommandWithWorldAndArgs CVarAudioModulationDebugEnableGenerat
 		});
 	}));
 
+
+static FAutoConsoleCommandWithWorldAndArgs CVarAudioModulationDebugActiveMixes(
+	TEXT("au.Debug.Modulation.ActiveMixes"),
+	TEXT("Whether or not to enable displaying active Control Bus Mixes. Arguments:\n"
+		"Enabled (Default: 1/True) - Whether or not to have generators view enabled.\n"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		using namespace AudioModulation;
+		Debug::UpdateObjectFilter(Args, World, [](FAudioModulationManager& InModulation, const FString* InFilter)
+		{
+			if (InFilter)
+			{
+				const bool bEnabled = InFilter->ToBool();
+				InModulation.SetDebugActiveMixesEnabled(bEnabled);
+			}
+		});
+	}));
+
+static FAutoConsoleCommandWithWorldAndArgs CVarAudioModulationDebugShowGlobalMixes(
+	TEXT("au.Debug.Modulation.ActiveMixes.ShowGlobalMixes"),
+	TEXT("Whether or not to show Global Mixes when displaying active mixes using 'au.Debug.Modulation.ActiveMixes'. Arguments:\n"
+		"Enabled (Default: 1/True) - Whether or not to have generators view enabled.\n"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		using namespace AudioModulation;
+		Debug::UpdateObjectFilter(Args, World, [](FAudioModulationManager& InModulation, const FString* InFilter)
+		{
+			if (InFilter)
+			{
+				const bool bEnabled = InFilter->ToBool();
+				InModulation.SetDebugActiveGlobalMixesEnabled(bEnabled);
+			}
+		});
+	}));
+
 namespace AudioModulation
 {
 	namespace Debug
@@ -366,6 +401,47 @@ namespace AudioModulation
 			return Y + Height;
 		}
 
+		int32 RenderStatActiveMixes(const TArray<FControlBusMixDebugInfo>& FilteredMixes, bool bShowGlobalMixes, FCanvas& Canvas, int32 X, int32 Y, const UFont& Font)
+		{
+			FAudioDevice* AudioDevice = nullptr;
+
+			int32 Height = 12;
+			int32 Width = 12;
+			Font.GetStringHeightAndWidth(TEXT("@"), Height, Width);
+			Canvas.DrawShadowedString(X, Y, TEXT("Active Control Bus Mixes:"), &Font, FColor::Green);
+			Y += Height;
+			X += XIndent;
+			
+			bool bDisplayedBusMixes = false;
+
+			if (FilteredMixes.Num() > 0)
+			{
+			 	bDisplayedBusMixes = true;
+
+				for (const FControlBusMixDebugInfo& DebugMix : FilteredMixes)
+				{
+					if (!bShowGlobalMixes && DebugMix.bIsGlobal)
+					{
+						continue;
+					}
+					
+					const FString BusMixInfo = FString::Printf(TEXT("%s - Timer: %.3f - Total Ref Count: %i"), *DebugMix.Name, DebugMix.Timer, DebugMix.RefCount);
+					const FColor& TextColor = (FColor::White);
+					Canvas.DrawShadowedString(X, Y, *BusMixInfo, &Font, TextColor);
+					Y += Height;
+				}
+			}
+
+			if (!bDisplayedBusMixes)
+			{
+				Canvas.DrawShadowedString(X, Y, TEXT("None"), &Font, FColor::White);
+				Y += Height;
+			}
+			
+			Y += Height;
+			return Y;
+		}
+		
 		template <typename T>
 		bool CompareNames(const T& A, const T& B)
 		{
@@ -391,6 +467,26 @@ namespace AudioModulation
 				}
 			}
 		}
+
+		template <typename T, typename U, typename K>
+		void FilterDebugMap(const T& Map, const FString& FilterString, int32 MaxCount, TMap<K, const U*>& OutFilteredMap)
+		{
+			int32 FilteredItemCount = 0;
+			for (const TPair<K, U>& IdItemPair : Map)
+			{
+				const U& Item = IdItemPair.Value;
+				const bool Filtered = !FilterString.IsEmpty()
+					&& !Item.GetName().ToString().Contains(FilterString);
+				if (!Filtered)
+				{
+					OutFilteredMap.Add(IdItemPair.Key, &Item);
+					if (++FilteredItemCount >= MaxCount)
+					{
+						return;
+					}
+				}
+			}
+		}
 	} // namespace Debug
 
 	FAudioModulationDebugger::FAudioModulationDebugger()
@@ -398,11 +494,13 @@ namespace AudioModulation
 		, bShowRenderStatMix(1)
 		, bShowGenerators(0)
 		, bEnableAllGenerators(0)
+		, bShowActiveMixes(0)
+		, bShowGlobalMixes(1)
 		, ElapsedSinceLastUpdate(0.0f)
 	{
 	}
 
-	void FAudioModulationDebugger::UpdateDebugData(double InElapsed, const FReferencedProxies& InRefProxies)
+	void FAudioModulationDebugger::UpdateDebugData(double InElapsed, const FReferencedProxies& InRefProxies, Audio::FDeviceId DeviceId)
 	{
 		if (!bActive)
 		{
@@ -434,25 +532,54 @@ namespace AudioModulation
 			RefreshedFilteredBuses.Add(DebugInfo);
 		}
 
-		static const int32 MaxFilteredMixes = 16;
-		TArray<const FModulatorBusMixProxy*> FilteredMixProxies;
-		Debug::FilterDebugArray<FBusMixProxyMap, FModulatorBusMixProxy>(InRefProxies.BusMixes, MixStringFilter, MaxFilteredMixes, FilteredMixProxies);
-		TArray<FControlBusMixDebugInfo> RefreshedFilteredMixes;
-		for (const FModulatorBusMixProxy* Proxy : FilteredMixProxies)
+		FAudioModulationSystem* ModulationSystem = nullptr;
+		if (FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())
 		{
-			FControlBusMixDebugInfo DebugInfo;
-			DebugInfo.Name = Proxy->GetName().ToString();
-			DebugInfo.RefCount = Proxy->GetRefCount();
-			for (const TPair<FBusId, FModulatorBusMixStageProxy>& Stage : Proxy->Stages)
+			if (FAudioDeviceHandle DeviceHandle = DeviceManager->GetAudioDevice(DeviceId))
 			{
-				FControlBusMixStageDebugInfo StageDebugInfo;
-				StageDebugInfo.CurrentValue = Stage.Value.Value.GetCurrentValue();
-				StageDebugInfo.TargetValue = Stage.Value.Value.TargetValue;
-				DebugInfo.Stages.Add(Stage.Key, StageDebugInfo);
+				if (IAudioModulationManager* Modulation = DeviceHandle->ModulationInterface.Get())
+				{
+					if (FAudioModulationManager* ModulationManager = static_cast<FAudioModulationManager*>(Modulation))
+					{
+						ModulationSystem = &ModulationManager->GetSystem();
+					}
+				}
 			}
-			RefreshedFilteredMixes.Add(DebugInfo);
 		}
 
+		TArray<FControlBusMixDebugInfo> RefreshedFilteredMixes;
+		if (ModulationSystem)
+		{
+			static const int32 MaxFilteredMixes = 16;
+			TMap<FBusMixId, const FModulatorBusMixProxy*> FilteredMixProxies;
+			Debug::FilterDebugMap<FBusMixProxyMap, FModulatorBusMixProxy, FBusMixId>(InRefProxies.BusMixes, MixStringFilter, MaxFilteredMixes, FilteredMixProxies);
+			for (TPair<FBusMixId, const FModulatorBusMixProxy*>& Pair : FilteredMixProxies)
+			{
+				const FModulatorBusMixProxy* Proxy = Pair.Value;
+			
+				FControlBusMixDebugInfo DebugInfo;
+				DebugInfo.Name = Proxy->GetName().ToString();
+				DebugInfo.RefCount = Proxy->GetRefCount();
+				DebugInfo.Id = Pair.Key;
+				DebugInfo.Timer = Proxy->GetTimeRemaining();
+				// Bus mix is global if it only has one stage and its ID is the Control Bus's ID.
+				if (Proxy->Stages.Num() == 1)
+				{
+					uint32 BusId = Proxy->Stages.begin().Key();
+					DebugInfo.bIsGlobal = ModulationSystem->IsBusMixGlobal(BusId);
+				}
+			
+				for (const TPair<FBusId, FModulatorBusMixStageProxy>& Stage : Proxy->Stages)
+				{
+					FControlBusMixStageDebugInfo StageDebugInfo;
+					StageDebugInfo.CurrentValue = Stage.Value.Value.GetCurrentValue();
+					StageDebugInfo.TargetValue = Stage.Value.Value.TargetValue;
+					DebugInfo.Stages.Add(Stage.Key, StageDebugInfo);
+				}
+				RefreshedFilteredMixes.Add(DebugInfo);
+			}
+		}
+		
 		static const int32 MaxFilteredGenerators = 8;
 		TArray<const FModulatorGeneratorProxy*> FilteredGeneratorProxies;
 		Debug::FilterDebugArray<FGeneratorProxyMap, FModulatorGeneratorProxy>(InRefProxies.Generators, GeneratorStringFilter, MaxFilteredGenerators, FilteredGeneratorProxies);
@@ -599,6 +726,17 @@ namespace AudioModulation
 		}
 	}
 
+	void FAudioModulationDebugger::SetDebugActiveMixesEnabled(bool bInIsEnabled)
+	{
+		bShowActiveMixes = bInIsEnabled;
+	}
+
+	void FAudioModulationDebugger::SetDebugActiveGlobalMixesEnabled(bool bInIsEnabled)
+	{
+		bShowGlobalMixes = bInIsEnabled;
+		bShowActiveMixes = 1;
+	}
+
 	int32 FAudioModulationDebugger::OnRenderStat(FCanvas& Canvas, int32 X, int32 Y, const UFont& Font)
 	{
 		check(IsInGameThread());
@@ -641,6 +779,11 @@ namespace AudioModulation
 					Y = Debug::RenderStatGenerators(GeneratorStatPair.Key, GeneratorStatPair.Value, CellWidth, Canvas, X, Y, Font);
 				}
 			}
+		}
+
+		if (bShowActiveMixes)
+		{
+			Y = Debug::RenderStatActiveMixes(FilteredMixes, bShowGlobalMixes, Canvas, X, Y, Font);
 		}
 
 		return Y;

@@ -89,6 +89,9 @@ namespace AudioModulation
 
 		void Update(const double Elapsed, FBusProxyMap& ProxyMap);
 
+		// If the Control Bus Mix is using a timer, returns the amount of time left before deactivation (seconds). Otherwise returns -1.
+		double GetTimeRemaining() const;
+		
 		using FStageMap = TMap<FBusId, FModulatorBusMixStageProxy>;
 		FStageMap Stages;
 

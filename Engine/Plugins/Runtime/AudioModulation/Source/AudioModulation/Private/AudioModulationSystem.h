@@ -160,6 +160,9 @@ namespace AudioModulation
 		/* Clears all global bus mix values over the prescribed FadeTime. If FadeTime is non-positive, returns to the bus's respective parameter default immediately. */
 		void ClearAllGlobalBusMixValues(float FadeTime = -1.0f);
 
+		/* Returns whether the given bus Mix is a Global Bus Mix, created using the SetGlobalBusMixValue function. */
+		bool IsBusMixGlobal(FBusMixId InBusMixId) const;
+		
 		/* Create a mix from an array of buses where a supplied default value and associated timing parameters are applied for each bus's stage */
 		USoundControlBusMix* CreateBusMixFromValue(FName Name, const TArray<USoundControlBus*>& Buses, float Value, float AttackTime = -1.0f, float ReleaseTime = -1.0f);
 
@@ -255,6 +258,7 @@ namespace AudioModulation
 		TSet<FGeneratorHandle> ManuallyActivatedGenerators;
 
 		// Global mixes each containing a single stage for any globally manipulated bus stage value.
+		// the key in this map is the Bus's unique ID, not the Control Bus Mix's.
 		TMap<uint32, TObjectPtr<USoundControlBusMix>> ActiveGlobalBusValueMixes;
 
 		// Command queue to be consumed on processing thread 
@@ -280,6 +284,8 @@ namespace AudioModulation
 		void SetDebugGeneratorsEnabled(bool bInIsEnabled);
 		void SetDebugGeneratorFilter(const FString* InFilter);
 		void SetDebugGeneratorTypeFilter(const FString* InFilter, bool bInIsEnabled);
+		virtual void SetDebugActiveMixesEnabled(bool bInIsEnabled);
+		virtual void SetDebugActiveGlobalMixesEnabled(bool bInIsEnabled);
 		bool OnPostHelp(FCommonViewportClient* ViewportClient, const TCHAR* Stream);
 		int OnRenderStat(FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const UFont& Font, const FVector* ViewLocation, const FRotator* ViewRotation);
 		bool OnToggleStat(FCommonViewportClient* ViewportClient, const TCHAR* Stream);

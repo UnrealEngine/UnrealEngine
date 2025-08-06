@@ -279,6 +279,15 @@ namespace AudioModulation
 #endif
 		}
 	}
+
+	double FModulatorBusMixProxy::GetTimeRemaining() const
+	{
+		if (Duration >= 0)
+		{
+			return TimeRemaining;
+		}
+		return -1.0;
+	}
 } // namespace AudioModulation
 
 #undef LOCTEXT_NAMESPACE // AudioModulation

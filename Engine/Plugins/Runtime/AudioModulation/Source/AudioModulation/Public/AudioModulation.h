@@ -44,6 +44,8 @@ namespace AudioModulation
 		UE_API virtual void SetDebugGeneratorsEnabled(bool bInIsEnabled);
 		UE_API virtual void SetDebugGeneratorFilter(const FString* InFilter);
 		UE_API virtual void SetDebugGeneratorTypeFilter(const FString* InFilter, bool bInIsEnabled);
+		UE_API virtual void SetDebugActiveMixesEnabled(bool bInIsEnabled);
+		UE_API virtual void SetDebugActiveGlobalMixesEnabled(bool bInIsEnabled);
 
 		UE_API virtual bool OnPostHelp(FCommonViewportClient* ViewportClient, const TCHAR* Stream) override;
 		UE_API virtual int32 OnRenderStat(FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const UFont& Font, const FVector* ViewLocation, const FRotator* ViewRotation) override;

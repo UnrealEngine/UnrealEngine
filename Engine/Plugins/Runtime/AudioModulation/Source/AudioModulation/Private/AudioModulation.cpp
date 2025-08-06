@@ -133,6 +133,16 @@ namespace AudioModulation
 		ModSystem->SetDebugGeneratorTypeFilter(InFilter, bInIsEnabled);
 	}
 
+	void FAudioModulationManager::SetDebugActiveMixesEnabled(bool bInIsEnabled)
+	{
+		ModSystem->SetDebugActiveMixesEnabled(bInIsEnabled);
+	}
+
+	void FAudioModulationManager::SetDebugActiveGlobalMixesEnabled(bool bInIsEnabled)
+	{
+		ModSystem->SetDebugActiveGlobalMixesEnabled(bInIsEnabled);
+	}
+
 	void FAudioModulationManager::SetDebugGeneratorsEnabled(bool bInIsEnabled)
 	{
 		ModSystem->SetDebugGeneratorsEnabled(bInIsEnabled);

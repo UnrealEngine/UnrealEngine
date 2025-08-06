@@ -323,6 +323,16 @@ namespace AudioModulation
 		Debugger->SetDebugGeneratorTypeFilter(InFilter, bInEnabled);
 	}
 
+	void FAudioModulationSystem::SetDebugActiveMixesEnabled(bool bInIsEnabled)
+	{
+		Debugger->SetDebugActiveMixesEnabled(bInIsEnabled);
+	}
+
+	void FAudioModulationSystem::SetDebugActiveGlobalMixesEnabled(bool bInIsEnabled)
+	{
+		Debugger->SetDebugActiveGlobalMixesEnabled(bInIsEnabled);
+	}
+
 	void FAudioModulationSystem::SetDebugMatrixEnabled(bool bInIsEnabled)
 	{
 		Debugger->SetDebugMatrixEnabled(bInIsEnabled);
@@ -397,6 +407,12 @@ namespace AudioModulation
 		}
 
 		ActiveGlobalBusValueMixes.Reset();
+	}
+
+	bool FAudioModulationSystem::IsBusMixGlobal(FBusMixId InBusMixId) const
+	{
+		// Right now, anyone calling this is assuming the ID of ActiveGlobalBuxValueMixes is the Control Bus ID, not the Control Bus Mix ID.
+		return ActiveGlobalBusValueMixes.Contains(InBusMixId);
 	}
 
 	USoundControlBusMix* FAudioModulationSystem::CreateBusMixFromValue(FName Name, const TArray<USoundControlBus*>& Buses, float Value, float AttackTime, float ReleaseTime)
@@ -720,7 +736,7 @@ namespace AudioModulation
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 #if !UE_BUILD_SHIPPING
- 		Debugger->UpdateDebugData(InElapsed, RefProxies);
+ 		Debugger->UpdateDebugData(InElapsed, RefProxies, AudioDeviceId);
 #endif // !UE_BUILD_SHIPPING
 	}
 
