@@ -1962,6 +1962,7 @@ namespace UnrealBuildTool
 			LinkEnvironment.SystemLibraries.Add("dbghelp.lib");
 			LinkEnvironment.SystemLibraries.Add("comctl32.lib");
 			LinkEnvironment.SystemLibraries.Add("Winmm.lib");
+			LinkEnvironment.SystemLibraries.Add("ntdll.lib");
 			LinkEnvironment.SystemLibraries.Add("kernel32.lib");
 			LinkEnvironment.SystemLibraries.Add("user32.lib");
 			LinkEnvironment.SystemLibraries.Add("gdi32.lib");
