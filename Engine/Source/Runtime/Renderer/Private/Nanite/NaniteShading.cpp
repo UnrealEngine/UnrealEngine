@@ -1039,7 +1039,8 @@ FNaniteShadingPassParameters CreateNaniteShadingPassParams(
 	FRDGBufferRef ViewsBuffer,
 	const FRenderTargetBindingSlots& BasePassRenderTargets,
 	const uint32 BoundTargetMask,
-	const FShadeBinning& ShadeBinning
+	const FShadeBinning& ShadeBinning,
+	const bool SubstrateAdaptativeGbufferEnabled
 )
 {
 	FNaniteShadingPassParameters Result;
@@ -1113,7 +1114,7 @@ FNaniteShadingPassParameters CreateNaniteShadingPassParams(
 		return DummyUAV;
 	};
 
-	if (Substrate::IsSubstrateEnabled())
+	if (SubstrateAdaptativeGbufferEnabled)
 	{
 		ShadingOutputs->OutTargets = GraphBuilder.CreateUAV(SceneRenderer.Scene->SubstrateSceneData.MaterialTextureArray, OutTargetFlags);
 		ShadingOutputs->OutTopLayerTarget = GraphBuilder.CreateUAV(SceneRenderer.Scene->SubstrateSceneData.TopLayerTexture, OutTargetFlags);
@@ -1229,6 +1230,8 @@ void DispatchBasePass(
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ViewsBuffer), 0);
 
 	const FNaniteVisibilityQuery* VisibilityQuery = RasterResults.VisibilityQuery;
+	const EShaderPlatform ShaderPlatform = Scene.GetShaderPlatform();
+	const bool SubstrateAdaptativeGbufferEnabled = Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(ShaderPlatform);
 
 	TStaticArray<FTextureRenderTargetBinding, MaxSimultaneousRenderTargets> BasePassTextures;
 
@@ -1236,7 +1239,7 @@ void DispatchBasePass(
 	uint32 BasePassTextureCount = SceneTextures.GetGBufferRenderTargets(BasePassTextures, GBL_ForceVelocity);
 
 	// We don't want to have Substrate MRTs appended to the list, except for the top layer data
-	if (Substrate::IsSubstrateEnabled() && SceneRenderer.Scene)
+	if (SubstrateAdaptativeGbufferEnabled && SceneRenderer.Scene)
 	{
 		// Add another MRT for Substrate top layer information. We want to follow the usual clear process which can leverage fast clear.
 		{
@@ -1309,13 +1312,14 @@ void DispatchBasePass(
 		ViewsBuffer,
 		BasePassBindings,
 		ShadingCommands.BoundTargetMask,
-		Binning
+		Binning,
+		SubstrateAdaptativeGbufferEnabled
 	);
 
 	FShadingConfig ShadingConfig{ 0 };
 
 	ShadingConfig.bHighPrecision	= UsingHighPrecisionGBuffer();
-	ShadingConfig.bBundleShading	= ShaderBundle != nullptr && UseShadingShaderBundle(Scene.GetShaderPlatform());
+	ShadingConfig.bBundleShading	= ShaderBundle != nullptr && UseShadingShaderBundle(ShaderPlatform);
 	ShadingConfig.bBundleEmulation	= ShadingConfig.bBundleShading && CVarNaniteBundleEmulation.GetValueOnRenderThread() != 0;
 	ShadingConfig.bShowDrawEvents	= GShowMaterialDrawEvents != 0;
 
