@@ -266,6 +266,21 @@ FString FNiagaraEmitterHandle::GetUniqueInstanceName() const
 	return FString();
 }
 
+void FNiagaraEmitterHandle::ForEachEnabledRendererWithIndex(TFunction<void(const class UNiagaraRendererProperties*, int32)> Delegate) const
+{
+	if (EmitterMode == ENiagaraEmitterMode::Standard)
+	{
+		if (FVersionedNiagaraEmitterData* EmitterData = VersionedInstance.GetEmitterData())
+		{
+			EmitterData->ForEachEnabledRendererWithIndex(Delegate);
+		}
+	}
+	else if (StatelessEmitter)
+	{
+		StatelessEmitter->ForEachEnabledRendererWithIndex(Delegate);
+	}
+}
+
 #if WITH_EDITORONLY_DATA
 
 bool FNiagaraEmitterHandle::NeedsRecompile() const

@@ -424,6 +424,9 @@ struct FVersionedNiagaraEmitterData
 	void ForEachEnabledRenderer(TAction Func) const;
 
 	template<typename TAction>
+	void ForEachEnabledRendererWithIndex(TAction Func) const;
+
+	template<typename TAction>
 	void ForEachScript(TAction Func) const;
 
 	template<typename TAction>
@@ -1093,6 +1096,20 @@ void FVersionedNiagaraEmitterData::ForEachEnabledRenderer(TAction Func) const
 		}
 	}
 }
+
+template<typename TAction>
+void FVersionedNiagaraEmitterData::ForEachEnabledRendererWithIndex(TAction Func) const
+{
+	for (int32 i=0; i < RendererProperties.Num(); ++i)
+	{
+		UNiagaraRendererProperties* Renderer = RendererProperties[i];
+		if (Renderer && Renderer->GetIsEnabled() && Renderer->IsSimTargetSupported(this->SimTarget))
+		{
+			Func(Renderer, i);
+		}
+	}
+}
+
 template<typename TAction>
 void FVersionedNiagaraEmitterData::ForEachScript(TAction Func) const
 {

@@ -98,6 +98,9 @@ public:
 	FSimpleMulticastDelegate& OnEmitterModeChanged() { return OnEmitterModeChangedDelegate; }
 #endif
 
+	/** Iterate over all the enabled renderers on the emitter */
+	NIAGARA_API void ForEachEnabledRendererWithIndex(TFunction<void(const class UNiagaraRendererProperties*, int32)> Delegate) const;
+
 	/** Gets a unique name for this emitter instance for use in scripts and parameter stores etc.*/
 	NIAGARA_API FString GetUniqueInstanceName()const;
 

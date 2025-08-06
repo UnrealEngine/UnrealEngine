@@ -97,6 +97,24 @@ public:
 			}
 		}
 	}
+	template<typename TAction>
+	void ForEachEnabledRendererWithIndex(TAction Func) const
+	{
+		if (RendererProperties.Num() == 0)
+		{
+			return;
+		}
+
+		const ENiagaraSimTarget SimTarget = ComputeSimTarget();
+		for (int32 i=0; i < RendererProperties.Num(); ++i)
+		{
+			UNiagaraRendererProperties* Renderer = RendererProperties[i];
+			if (Renderer && Renderer->GetIsEnabled() && Renderer->IsSimTargetSupported(SimTarget))
+			{
+				Func(Renderer, i);
+			}
+		}
+	}
 
 	template<typename TAction>
 	void ForEachRenderer(TAction Func) const
