@@ -1404,7 +1404,7 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex, FNaniteView N
 	LocalVoxelToPixelClip[3] = ToScalarMemory( LocalVoxelToPixelClip[3] );
 
 #if USE_SKINNING
-	FSkinningHeader SkinningHeader = LoadSkinningHeader(InstanceData.PrimitiveId);
+	FNaniteSkinningHeader SkinningHeader = LoadNaniteSkinningHeader(InstanceData.PrimitiveId);
 	FBoneInfluenceHeader BoneInfluenceHeader = GetBoneInfluenceHeader(Cluster);
 #endif
 

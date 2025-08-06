@@ -168,7 +168,7 @@ void TransformNodeCullingBounds(
 		BRANCH
 		if (bCompileTimeCluster)
 		{
-			const FSkinningHeader SkinningHeader = LoadSkinningHeader(InstanceData.PrimitiveId);
+			const FNaniteSkinningHeader SkinningHeader = LoadNaniteSkinningHeader(InstanceData.PrimitiveId);
 
 			BRANCH
 			if (Cluster.bVoxel)

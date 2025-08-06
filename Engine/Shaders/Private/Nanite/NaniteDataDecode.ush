@@ -7,7 +7,6 @@
 #include "../SceneData.ush"
 #include "../WaveOpUtil.ush"
 #include "../BoneTransform.ush"
-#include "../Skinning/SkinningDataDecode.ush"
 #include "/Engine/Shared/NaniteDefinitions.h"
 #include "/Engine/Shared/SkinningDefinitions.h"
 #include "/Engine/Shared/HLSLStaticAssert.h"
@@ -1136,6 +1135,98 @@ void WriteRasterizerArgsSWHW(RWBuffer<uint> RasterizerArgsSWHW, uint ArgsOffset,
 }
 
 #if COMPILER_SUPPORTS_HLSL2021
+
+FNaniteSkinningHeader LoadNaniteSkinningHeader(uint InPrimitiveIndex)
+{
+	const uint Offset = InPrimitiveIndex * (uint)sizeof(FNaniteSkinningHeader);
+	return SceneUB(NaniteSkinning).SkinningHeaders.Load<FNaniteSkinningHeader>(Offset);
+}
+
+#if USE_COMPRESSED_BONE_TRANSFORM
+//TODO: Move these outside Nanite and use them for Non-Nanite animation sampling?
+float4x3 UnpackCompressedBoneTransform(uint4 Data0, uint4 Data1)
+{
+	float4x3 Result;
+	Result[0] = float3(f16tof32(Data0.w), f16tof32(Data0.w >> 16), f16tof32(Data1.x));
+	Result[1] = float3(f16tof32(Data1.x >> 16), f16tof32(Data1.y), f16tof32(Data1.y >> 16));
+	Result[2] = float3(f16tof32(Data1.z), f16tof32(Data1.z >> 16), f16tof32(Data1.w));
+	Result[3] = asfloat(Data0.xyz);
+	return Result;
+}
+
+float4x3 LoadCompressedBoneTransform(ByteAddressBuffer SrcBuffer, uint BaseOffset, uint BoneIndex)
+{
+	const uint Offset = BaseOffset + BoneIndex * 32u;
+
+	const uint4 Data0 = SrcBuffer.Load4(Offset);
+	const uint4 Data1 = SrcBuffer.Load4(Offset + 16);
+
+	return UnpackCompressedBoneTransform(Data0, Data1);
+}
+
+float4x3 LoadCompressedBoneTransform(RWByteAddressBuffer SrcBuffer, uint BaseOffset, uint BoneIndex)
+{
+	const uint Offset = BaseOffset + BoneIndex * 32u;
+
+	const uint4 Data0 = SrcBuffer.Load4(Offset);
+	const uint4 Data1 = SrcBuffer.Load4(Offset + 16);
+
+	return UnpackCompressedBoneTransform(Data0, Data1);
+}
+
+void StoreCompressedBoneTransform(RWByteAddressBuffer DstBuffer, uint BaseOffset, uint BoneIndex, float4x3 BoneTransform)
+{
+	const uint Offset = BaseOffset + BoneIndex * 32u;
+
+	const uint3 XAxis = f32tof16(BoneTransform[0]);
+	const uint3 YAxis = f32tof16(BoneTransform[1]);
+	const uint3 ZAxis = f32tof16(BoneTransform[2]);
+
+	const uint4 Data0 = uint4(asuint(BoneTransform[3]), XAxis.x | (XAxis.y << 16));
+	const uint4 Data1 = uint4(XAxis.z | (YAxis.x << 16), YAxis.y | (YAxis.z << 16), ZAxis.x | (ZAxis.y << 16), ZAxis.z);
+	
+	DstBuffer.Store4(Offset,		Data0);
+	DstBuffer.Store4(Offset + 16,	Data1);
+}
+
+#else
+
+float4x3 LoadCompressedBoneTransform(ByteAddressBuffer SrcBuffer, uint BaseOffset, uint BoneIndex)
+{
+	return transpose(SrcBuffer.Load<float3x4>(BaseOffset + BoneIndex * (uint)sizeof(float3x4)));
+}
+
+float4x3 LoadCompressedBoneTransform(RWByteAddressBuffer SrcBuffer, uint BaseOffset, uint BoneIndex)
+{
+	return transpose(SrcBuffer.Load<float3x4>(BaseOffset + BoneIndex * (uint)sizeof(float3x4)));
+}
+
+void StoreCompressedBoneTransform(RWByteAddressBuffer DstBuffer, uint BaseOffset, uint BoneIndex, float4x3 BoneTransform)
+{
+	const uint Address = BaseOffset + BoneIndex * (uint)sizeof(float3x4);
+	
+	const float3x4 Tmp = transpose(BoneTransform);
+	DstBuffer.Store<float3x4>(Address, Tmp);
+}
+
+#endif
+
+float4x3 LoadNaniteBoneTransform(uint TransformIndex)
+{
+	return LoadCompressedBoneTransform(SceneUB(NaniteSkinning).BoneTransforms, 0, TransformIndex);
+}
+
+FBoneTransformWithScale LoadNaniteBoneObjectSpaceWithScale(uint BufferOffset, uint BoneIndex)
+{
+	const uint BufferOffsetBytes = BufferOffset * (uint)sizeof(float);
+	return SceneUB(NaniteSkinning).BoneObjectSpace.Load<FBoneTransformWithScale>(BufferOffsetBytes + BoneIndex * (uint)sizeof(FBoneTransformWithScale));
+}
+
+FBoneTransform LoadNaniteBoneObjectSpace(uint BufferOffset, uint BoneIndex)
+{
+	const uint BufferOffsetBytes = BufferOffset * (uint)sizeof(float);
+	return SceneUB(NaniteSkinning).BoneObjectSpace.Load<FBoneTransform>(BufferOffsetBytes + BoneIndex * (uint)sizeof(FBoneTransform));
+}
 
 float4x4 LoadNaniteHierarchyAssemblyTransform(uint HierarchyBufferOffset, uint TransformIndex)
 {

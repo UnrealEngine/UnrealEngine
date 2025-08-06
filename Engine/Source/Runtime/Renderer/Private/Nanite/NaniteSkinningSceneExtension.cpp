@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SkinningSceneExtension.h"
+#include "NaniteSkinningSceneExtension.h"
 #include "ViewDefinitions.h"
 #include "ScenePrivate.h"
 #include "RenderUtils.h"
@@ -11,90 +11,97 @@
 #include "UnifiedBuffer.h"
 #include "Animation/Skeleton.h"
 
-static int32 GSkinningBuffersTransformDataMinSizeBytes = 4 * 1024;
-static FAutoConsoleVariableRef CVarSkinningBuffersTransformDataMinSizeBytes(
-	TEXT("r.Skinning.Buffers.TransformDataMinSizeBytes"),
-	GSkinningBuffersTransformDataMinSizeBytes,
-	TEXT("The smallest size (in bytes) of the bone transform data buffer."),
+// TODO: these are prototype macros for how we might expose SceneUB for direct binding. 
+//       If this becomes the way we want to expose this, then we should move this to shared headers.
+//       There's still some machinery we _could_ add to make it work nicely as an API, e.g., interface to get the associated sub-UB & register a provider (or something).
+
+#define IMPLEMENT_STATIC_UNIFORM_BUFFER_SCENE_UB(StructType, MangledName) \
+	IMPLEMENT_STATIC_UNIFORM_BUFFER_SLOT(MangledName)	\
+	IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(StructType, #MangledName, MangledName);
+
+/**
+ * Implement a Scene UB sub-struct _with_ a global UB definition for binding stand-alone.
+ */
+#define IMPLEMENT_SCENE_UB_STRUCT_EX(StructType, FieldName, DefaultValueFactoryType) \
+	TSceneUniformBufferMemberRegistration<StructType> SceneUB::FieldName { TEXT(#FieldName), DefaultValueFactoryType }; \
+	IMPLEMENT_STATIC_UNIFORM_BUFFER_SCENE_UB(StructType, SceneUbEx##FieldName)
+
+static TAutoConsoleVariable<int32> CVarNaniteTransformDataBufferMinSizeBytes(
+	TEXT("r.Nanite.SkinningBuffers.TransformDataMinSizeBytes"),
+	4 * 1024,
+	TEXT("The smallest size (in bytes) of the Nanite bone transform data buffer."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe
 );
 
-static int32 GSkinningBuffersHeaderDataMinSizeBytes = 4 * 1024;
-static FAutoConsoleVariableRef CVarSkinningBuffersHeaderDataMinSizeBytes(
-	TEXT("r.Skinning.Buffers.HeaderDataMinSizeBytes"),
-	GSkinningBuffersHeaderDataMinSizeBytes,
-	TEXT("The smallest size (in bytes) of the per-primitive skinning header data buffer."),
+static TAutoConsoleVariable<int32> CVarNanitePrimitiveSkinningDataBufferMinSizeBytes(
+	TEXT("r.Nanite.SkinningBuffers.HeaderDataMinSizeBytes"),
+	4 * 1024,
+	TEXT("The smallest size (in bytes) of the Nanite per-primitive skinning header data buffer."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe
 );
 
-static bool GSkinningBuffersAsyncUpdate = true;
-static FAutoConsoleVariableRef CVarSkinningBuffersAsyncUpdates(
-	TEXT("r.Skinning.Buffers.AsyncUpdate"),
-	GSkinningBuffersAsyncUpdate,
-	TEXT("When non-zero, skinning data buffer updates are updated asynchronously."),
+static TAutoConsoleVariable<bool> CVarNaniteTransformBufferAsyncUpdates(
+	TEXT("r.Nanite.SkinningBuffers.AsyncUpdates"),
+	true,
+	TEXT("When non-zero, Nanite transform data buffer updates are updated asynchronously."),
 	ECVF_RenderThreadSafe
 );
 
-static int32 GSkinningBuffersForceFullUpload = 0;
-static FAutoConsoleVariableRef CVarSkinningBuffersForceFullUpload(
-	TEXT("r.Skinning.Buffers.ForceFullUpload"),
-	GSkinningBuffersForceFullUpload,
+static int32 GNaniteTransformBufferForceFullUpload = 0;
+static FAutoConsoleVariableRef CVarNaniteTransformBufferForceFullUpload(
+	TEXT("r.Nanite.SkinningBuffers.ForceFullUpload"),
+	GNaniteTransformBufferForceFullUpload,
 	TEXT("0: Do not force a full upload.\n")
 	TEXT("1: Force one full upload on the next update.\n")
 	TEXT("2: Force a full upload every frame."),
 	ECVF_RenderThreadSafe
 );
 
-static bool GSkinningBuffersDefrag = true;
-static FAutoConsoleVariableRef CVarSkinningBuffersDefrag(
-	TEXT("r.Skinning.Buffers.Defrag"),
-	GSkinningBuffersDefrag,
-	TEXT("Whether or not to allow defragmentation of the skinning buffers."),
+static TAutoConsoleVariable<bool> CVarNaniteTransformBufferDefrag(
+	TEXT("r.Nanite.SkinningBuffers.Defrag"),
+	true,
+	TEXT("Whether or not to allow defragmentation of the Nanite skinning buffers."),
 	ECVF_RenderThreadSafe
 );
 
-static int32 GSkinningBuffersForceDefrag = 0;
-static FAutoConsoleVariableRef CVarSkinningBuffersForceDefrag(
-	TEXT("r.Skinning.Buffers.Defrag.Force"),
-	GSkinningBuffersForceDefrag,
+static int32 GNaniteTransformBufferForceDefrag = 0;
+static FAutoConsoleVariableRef CVarNaniteTransformBufferDefragForce(
+	TEXT("r.Nanite.SkinningBuffers.Defrag.Force"),
+	GNaniteTransformBufferForceDefrag,
 	TEXT("0: Do not force a full defrag.\n")
 	TEXT("1: Force one full defrag on the next update.\n")
 	TEXT("2: Force a full defrag every frame."),
 	ECVF_RenderThreadSafe
 );
 
-static float GSkinningBuffersDefragLowWatermark = 0.375f;
-static FAutoConsoleVariableRef CVarSkinningBuffersDefragLowWatermark(
-	TEXT("r.Skinning.Buffers.Defrag.LowWatermark"),
-	GSkinningBuffersDefragLowWatermark,
-	TEXT("Ratio of used to allocated memory at which to decide to defrag the skinning buffers."),
+static TAutoConsoleVariable<float> CVarNaniteTransformBufferDefragLowWaterMark(
+	TEXT("r.Nanite.SkinningBuffers.Defrag.LowWaterMark"),
+	0.375f,
+	TEXT("Ratio of used to allocated memory at which to decide to defrag the Nanite skinning buffers."),
 	ECVF_RenderThreadSafe
 );
 
-static bool GSkinningTransformProviders = true;
-static FAutoConsoleVariableRef CVarSkinningTransformProviders(
+static TAutoConsoleVariable<bool> CVarSkinningTransformProviders(
 	TEXT("r.Skinning.TransformProviders"),
-	GSkinningTransformProviders,
+	true,
 	TEXT("When set, transform providers are enabled (if registered)."),
 	ECVF_RenderThreadSafe
 );
 
-static float GSkinningDefaultAnimationMinScreenSize = 0.1f;
-static FAutoConsoleVariableRef CVarSkinningDefaultAnimationMinScreenSize(
-	TEXT("r.Skinning.DefaultAnimationMinScreenSize"),
-	GSkinningDefaultAnimationMinScreenSize,
+static TAutoConsoleVariable<float> CVarNaniteSkinningDefaultAnimationMinScreenSize(
+	TEXT("r.Nanite.Skinning.DefaultAnimationMinScreenSize"),
+	0.1f,
 	TEXT("Default animation screen size to stop animating at, applies when the per-component value is 0.0."),
 	ECVF_RenderThreadSafe
 );
-
-BEGIN_UNIFORM_BUFFER_STRUCT(FSkinningSceneParameters, RENDERER_API)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, Headers)
+BEGIN_UNIFORM_BUFFER_STRUCT(FNaniteSkinningParameters, RENDERER_API)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, SkinningHeaders)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BoneHierarchy)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BoneObjectSpace)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BoneTransforms)
 END_UNIFORM_BUFFER_STRUCT()
 
-DECLARE_SCENE_UB_STRUCT(FSkinningSceneParameters, Skinning, RENDERER_API)
+DECLARE_SCENE_UB_STRUCT(FNaniteSkinningParameters, NaniteSkinning, RENDERER_API)
 
 // Reference pose transform provider
 struct FTransformBlockHeader
@@ -139,10 +146,13 @@ IMPLEMENT_GLOBAL_SHADER(FRefPoseTransformProviderCS, "/Engine/Private/Skinning/T
 static FGuid RefPoseProviderId(REF_POSE_TRANSFORM_PROVIDER_GUID);
 static FGuid AnimRuntimeProviderId(ANIM_RUNTIME_TRANSFORM_PROVIDER_GUID);
 
-static void GetDefaultSkinningParameters(FSkinningSceneParameters& OutParameters, FRDGBuilder& GraphBuilder)
+namespace Nanite
+{
+
+static void GetDefaultSkinningParameters(FNaniteSkinningParameters& OutParameters, FRDGBuilder& GraphBuilder)
 {
 	auto DefaultBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, 4u));
-	OutParameters.Headers			= DefaultBuffer;
+	OutParameters.SkinningHeaders	= DefaultBuffer;
 	OutParameters.BoneHierarchy		= DefaultBuffer;
 	OutParameters.BoneObjectSpace	= DefaultBuffer;
 	OutParameters.BoneTransforms	= DefaultBuffer;
@@ -169,6 +179,10 @@ FSkinningSceneExtension::~FSkinningSceneExtension()
 
 void FSkinningSceneExtension::InitExtension(FScene& InScene)
 {
+	// Determine if we want to be initially enabled or disabled
+	const bool bNaniteEnabled = UseNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()));
+	SetEnabled(bNaniteEnabled);
+
 	// Register animation runtime and reference pose transform providers
 	if (auto TransformProvider = Scene.GetExtensionPtr<FSkinningTransformProvider>())
 	{
@@ -183,9 +197,6 @@ void FSkinningSceneExtension::InitExtension(FScene& InScene)
 			FSkinningTransformProvider::FOnProvideTransforms::CreateStatic(&FSkinningSceneExtension::ProvideAnimRuntimeTransforms),
 			false /* Use skeleton batching */
 		);
-
-		const bool bNaniteEnabled = UseNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()));
-		SetEnabled(bNaniteEnabled);
 	}
 }
 
@@ -225,7 +236,10 @@ void FSkinningSceneExtension::SetEnabled(bool bEnabled)
 	}
 }
 
-void FSkinningSceneExtension::FinishSkinningBufferUpload(FRDGBuilder& GraphBuilder, FSkinningSceneParameters* OutParams)
+void FSkinningSceneExtension::FinishSkinningBufferUpload(
+	FRDGBuilder& GraphBuilder,
+	FNaniteSkinningParameters* OutParams
+)
 {
 	if (!IsEnabled())
 	{
@@ -293,21 +307,24 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(FRDGBuilder& GraphBuild
 
 	if (OutParams != nullptr)
 	{
-		OutParams->Headers			= GraphBuilder.CreateSRV(HeaderBuffer);
+		OutParams->SkinningHeaders	= GraphBuilder.CreateSRV(HeaderBuffer);
 		OutParams->BoneHierarchy	= GraphBuilder.CreateSRV(BoneHierarchyBuffer);
 		OutParams->BoneObjectSpace	= GraphBuilder.CreateSRV(BoneObjectSpaceBuffer);
 		OutParams->BoneTransforms	= GraphBuilder.CreateSRV(TransformBuffer);
 	}
 }
 
-void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Parameters, FRDGBuilder& GraphBuilder)
+void FSkinningSceneExtension::PerformSkinning(
+	FNaniteSkinningParameters& Parameters,
+	FRDGBuilder& GraphBuilder
+)
 {
-	RDG_EVENT_SCOPE(GraphBuilder, "Skinning");
+	RDG_EVENT_SCOPE(GraphBuilder, "NaniteSkinning");
 
 	const float CurrentDeltaTime = TickState->DeltaTime;
 	TickState->DeltaTime = 0.0f;
 
-	if (!GSkinningTransformProviders)
+	if (!CVarSkinningTransformProviders.GetValueOnRenderThread())
 	{
 		return;
 	}
@@ -366,7 +383,7 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 				}
 
 				Batches[TotalBatches] = FSkeletonBatch
-				{
+				{ 
 				#if ENABLE_SKELETON_DEBUG_NAME
 					.SkeletonName = BatchKey.SkeletonName,
 				#endif
@@ -518,9 +535,9 @@ bool FSkinningSceneExtension::ProcessBufferDefragmentation()
 	//	* Rather than trying to minimize number of moves/uploads, we just realloc and re-upload everything. This
 	//	  could be implemented in a more efficient manner if the current method proves expensive.
 
-	const bool bAllowDefrag = GSkinningBuffersDefrag;
-	static const int32 MinTransformBufferCount = GSkinningBuffersTransformDataMinSizeBytes / sizeof(FCompressedBoneTransform);
-	const float LowWaterMarkRatio = GSkinningBuffersDefragLowWatermark;
+	const bool bAllowDefrag = CVarNaniteTransformBufferDefrag.GetValueOnRenderThread();
+	static const int32 MinTransformBufferCount = CVarNaniteTransformDataBufferMinSizeBytes.GetValueOnRenderThread() / sizeof(FCompressedBoneTransform);
+	const float LowWaterMarkRatio = CVarNaniteTransformBufferDefragLowWaterMark.GetValueOnRenderThread();
 	const int32 EffectiveMaxSize = FMath::RoundUpToPowerOfTwo(TransformAllocator.GetMaxSize());
 	const int32 LowWaterMark = uint32(EffectiveMaxSize * LowWaterMarkRatio);
 	const int32 UsedSize = TransformAllocator.GetSparselyAllocatedSize();
@@ -531,10 +548,10 @@ bool FSkinningSceneExtension::ProcessBufferDefragmentation()
 	}
 
 	// Check to force a defrag
-	const bool bForceDefrag = GSkinningBuffersForceDefrag != 0;
-	if (GSkinningBuffersForceDefrag == 1)
+	const bool bForceDefrag = GNaniteTransformBufferForceDefrag != 0;
+	if (GNaniteTransformBufferForceDefrag == 1)
 	{
-		GSkinningBuffersForceDefrag = 0;
+		GNaniteTransformBufferForceDefrag = 0;
 	}
 	
 	if (!bForceDefrag && (EffectiveMaxSize <= MinTransformBufferCount || UsedSize > LowWaterMark))
@@ -621,16 +638,16 @@ void FSkinningSceneExtension::WaitForHeaderDataUpdateTasks() const
 }
 
 FSkinningSceneExtension::FBuffers::FBuffers()
-: HeaderDataBuffer(GSkinningBuffersHeaderDataMinSizeBytes >> 2u, TEXT("Skinning.HeaderData"))
-, BoneHierarchyBuffer(GSkinningBuffersTransformDataMinSizeBytes >> 2u, TEXT("Skinning.BoneHierarchy"))
-, BoneObjectSpaceBuffer(GSkinningBuffersTransformDataMinSizeBytes >> 2u, TEXT("Skinning.BoneObjectSpace"))
-, TransformDataBuffer(GSkinningBuffersTransformDataMinSizeBytes >> 2u, TEXT("Skinning.BoneTransforms"))
+: HeaderDataBuffer(CVarNanitePrimitiveSkinningDataBufferMinSizeBytes.GetValueOnAnyThread() >> 2u, TEXT("Nanite.SkinningHeaders"))
+, BoneHierarchyBuffer(CVarNaniteTransformDataBufferMinSizeBytes.GetValueOnAnyThread() >> 2u, TEXT("Nanite.BoneHierarchy"))
+, BoneObjectSpaceBuffer(CVarNaniteTransformDataBufferMinSizeBytes.GetValueOnAnyThread() >> 2u, TEXT("Nanite.BoneObjectSpace"))
+, TransformDataBuffer(CVarNaniteTransformDataBufferMinSizeBytes.GetValueOnAnyThread() >> 2u, TEXT("Nanite.BoneTransforms"))
 {
 }
 
 FSkinningSceneExtension::FUpdater::FUpdater(FSkinningSceneExtension& InSceneData)
 : SceneData(&InSceneData)
-, bEnableAsync(GSkinningBuffersAsyncUpdate)
+, bEnableAsync(CVarNaniteTransformBufferAsyncUpdates.GetValueOnRenderThread())
 {
 }
 
@@ -648,6 +665,10 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 	// updates that overlap primitives.
 	SceneData->FinishSkinningBufferUpload(GraphBuilder);
 
+	// Update whether or not we are enabled based on in Nanite is enabled
+	const bool bNaniteEnabled = UseNanite(GetFeatureLevelShaderPlatform(SceneData->Scene.GetFeatureLevel()));
+	SceneData->SetEnabled(bNaniteEnabled);
+
 	if (!SceneData->IsEnabled())
 	{
 		return;
@@ -656,7 +677,7 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 	SceneData->TaskHandles[FreeBufferSpaceTask] = GraphBuilder.AddSetupTask(
 		[this, RemovedList = ChangeSet.RemovedPrimitiveIds]
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::FreeBufferSpace);
+			TRACE_CPUPROFILER_EVENT_SCOPE(NaniteSkinning::FreeBufferSpace);
 
 			// Remove and free transform data for removed primitives
 			// NOTE: Using the ID list instead of the primitive list since we're in an async task
@@ -694,10 +715,10 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 
 			// Check to force a full upload by CVar
 			// NOTE: Doesn't currently discern which scene to affect
-			bForceFullUpload = GSkinningBuffersForceFullUpload != 0;
-			if (GSkinningBuffersForceFullUpload == 1)
+			bForceFullUpload = GNaniteTransformBufferForceFullUpload != 0;
+			if (GNaniteTransformBufferForceFullUpload == 1)
 			{
-				GSkinningBuffersForceFullUpload = 0;
+				GNaniteTransformBufferForceFullUpload = 0;
 			}
 
 			bDefragging = SceneData->ProcessBufferDefragmentation();
@@ -726,7 +747,7 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 		SceneData->TaskHandles[InitHeaderDataTask] = GraphBuilder.AddSetupTask(
 			[this]
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::InitHeaderData);
+				TRACE_CPUPROFILER_EVENT_SCOPE(NaniteSkinning::InitHeaderData);
 
 				for (auto PrimitiveSceneInfo : AddedList)
 				{
@@ -784,7 +805,10 @@ static bool IsValidSkinnedSceneInfo(const FPrimitiveSceneInfo* SceneInfo)
 	return true;
 }
 
-void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder, const TConstArrayView<FPrimitiveSceneInfo*>& UpdatedSceneInfoList)
+void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
+	FRDGBuilder& GraphBuilder,
+	const TConstArrayView<FPrimitiveSceneInfo*>& UpdatedSceneInfoList
+)
 {
 	UpdateList = UpdatedSceneInfoList;
 
@@ -934,7 +958,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 		SceneData->TaskHandles[AllocBufferSpaceTask] = GraphBuilder.AddSetupTask(
 			[this, AllocSpaceForPrimitive]
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::AllocBufferSpace);
+				TRACE_CPUPROFILER_EVENT_SCOPE(NaniteSkinning::AllocBufferSpace);
 
 				if (bDefragging)
 				{
@@ -961,7 +985,6 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 							// Primitive in update list is either non-Nanite and/or not skinned
 							continue;
 						}
-
 						AllocSpaceForPrimitive(Index);
 					}
 				}
@@ -998,7 +1021,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 		SceneData->TaskHandles[UploadHeaderDataTask] = GraphBuilder.AddSetupTask(
 			[this, UploadHeaderData]
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::UploadHeaderData);
+				TRACE_CPUPROFILER_EVENT_SCOPE(NaniteSkinning::UploadHeaderData);
 
 				if (bForceFullUpload)
 				{
@@ -1078,7 +1101,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 				return;
 			}
 
-			// NOTE: This path is purely for debugging now - should also set "r.Skinning.Buffers.ForceFullUpload 2" to avoid caching artifacts
+			// NOTE: This path is purely for debugging now - should also set "r.Nanite.SkinningBuffers.ForceFullUpload 2" to avoid caching artifacts
 
 			check(SceneData->Uploader.IsValid());
 			auto UploadData = SceneData->Uploader->TransformDataUploader.AddMultiple_GetRef(
@@ -1109,7 +1132,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 		SceneData->TaskHandles[UploadHierarchyDataTask] = GraphBuilder.AddSetupTask(
 			[this, UploadHierarchyData]
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::UploadHierarchyData);
+				TRACE_CPUPROFILER_EVENT_SCOPE(NaniteSkinning::UploadHierarchyData);
 
 				if (bForceFullUpload)
 				{
@@ -1142,9 +1165,9 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 		SceneData->TaskHandles[UploadTransformDataTask] = GraphBuilder.AddSetupTask(
 			[this, UploadTransformData]
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::UploadTransformData);
+				TRACE_CPUPROFILER_EVENT_SCOPE(NaniteSkinning::UploadTransformData);
 
-				const bool bProvidersEnabled = GSkinningTransformProviders;
+				const bool bProvidersEnabled = CVarSkinningTransformProviders.GetValueOnRenderThread();
 
 				if (bForceFullUpload)
 				{
@@ -1188,6 +1211,7 @@ class FNaniteSkinningUpdateViewDataCS : public FGlobalShader
 
 public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FNaniteSkinningParameters, Scene_NaniteSkinning)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUScene)
 		SHADER_PARAMETER_STRUCT_INCLUDE(RendererViewData::FWriterParameters, ViewDataParametersWriter)
 		SHADER_PARAMETER_STRUCT_INCLUDE( FInstanceHierarchyParameters, InstanceHierarchyParameters )
@@ -1263,13 +1287,13 @@ void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 	FInstanceHierarchyParameters InstanceHierarchyParameters = SceneCullingRenderer.GetShaderParameters(GraphBuilder);
 	int32 NumAllocatedChunks = InstanceHierarchyParameters.NumAllocatedChunks;
 	// Create a buffer with enough space for all chunks
-	FRDGBufferRef InstanceWorkGroupsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector2), NumAllocatedChunks), TEXT("Skinning.UpdateViewData.WorkGroups"));
+	FRDGBufferRef InstanceWorkGroupsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector2), NumAllocatedChunks), TEXT("NaniteSkinning.UpdateViewData.WorkGroups"));
 	ERHIFeatureLevel::Type FeatureLevel = SceneData->Scene.GetFeatureLevel();
-	FRDGBufferRef InstanceWorkArgsRDG = CreateAndClearIndirectDispatchArgs1D(GraphBuilder, FeatureLevel, TEXT("Skinning.UpdateViewData.IndirectArgs"));
+	FRDGBufferRef InstanceWorkArgsRDG = CreateAndClearIndirectDispatchArgs1D(GraphBuilder, FeatureLevel, TEXT("NaniteSkinning.UpdateViewData.IndirectArgs"));
 	{
 		FNaniteSkinningUpdateChunkCullCS::FParameters* PassParameters = GraphBuilder.AllocParameters< FNaniteSkinningUpdateChunkCullCS::FParameters >();
 		PassParameters->InstanceHierarchyParameters = InstanceHierarchyParameters;
-		PassParameters->DefaultAnimationMinScreenSize = GSkinningDefaultAnimationMinScreenSize;
+		PassParameters->DefaultAnimationMinScreenSize = CVarNaniteSkinningDefaultAnimationMinScreenSize.GetValueOnRenderThread();
 
 		PassParameters->OutInstanceWorkGroups = GraphBuilder.CreateUAV(InstanceWorkGroupsRDG);
 		PassParameters->OutInstanceWorkArgs = GraphBuilder.CreateUAV(InstanceWorkArgsRDG);
@@ -1287,10 +1311,15 @@ void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 
 	{
 		FNaniteSkinningUpdateViewDataCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteSkinningUpdateViewDataCS::FParameters>();
+
+		//PassParameters->Scene = SceneCullingInfo.SceneUniformBuffer;
 		PassParameters->GPUScene = SceneData->Scene.GPUScene.GetShaderParameters(GraphBuilder);
+		FNaniteSkinningParameters* NaniteSkinningParameters = GraphBuilder.AllocParameters<FNaniteSkinningParameters>();
+		SceneData->FinishSkinningBufferUpload(GraphBuilder, NaniteSkinningParameters);
+		PassParameters->Scene_NaniteSkinning = GraphBuilder.CreateUniformBuffer(NaniteSkinningParameters);
 		PassParameters->ViewDataParametersWriter = ViewDataManager.GetWriterShaderParameters(GraphBuilder);
 		PassParameters->InstanceHierarchyParameters = InstanceHierarchyParameters;
-		PassParameters->DefaultAnimationMinScreenSize = GSkinningDefaultAnimationMinScreenSize;
+		PassParameters->DefaultAnimationMinScreenSize = CVarNaniteSkinningDefaultAnimationMinScreenSize.GetValueOnRenderThread();
 		PassParameters->IndirectArgs = InstanceWorkArgsRDG;
 		PassParameters->InstanceWorkGroups = GraphBuilder.CreateSRV(InstanceWorkGroupsRDG);
 
@@ -1307,13 +1336,16 @@ void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 	}
 }
 
-void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer)
+void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(
+	FRDGBuilder& GraphBuilder,
+	FSceneUniformBuffer& SceneUniformBuffer
+)
 {
 	SCOPED_NAMED_EVENT(FSkinningSceneExtension_FRenderer_UpdateSceneUniformBuffer, FColor::Silver);
 	check(SceneData->IsEnabled());
-	FSkinningSceneParameters Parameters;
+	FNaniteSkinningParameters Parameters;
 	SceneData->FinishSkinningBufferUpload(GraphBuilder, &Parameters);
-	SceneUniformBuffer.Set(SceneUB::Skinning, Parameters);
+	SceneUniformBuffer.Set(SceneUB::NaniteSkinning, Parameters);
 	SceneData->PerformSkinning(Parameters, GraphBuilder);
 }
 
@@ -1471,7 +1503,7 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 			const uint32 FrameTransformCount = (TransformCount * AnimationCount);
 			const uint32 TotalTransformCount = FrameTransformCount * 2; // Current and Previous
 
-			// Fetch bone transforms from mesh object and upload to GPU (3x4 transposed)
+			// Fetch bone transforms from Nanite mesh object and upload to GPU (3x4 transposed)
 			TConstArrayView<FMatrix44f> SrcCurrentTransformsArray  = Proxy->GetMeshObject()->GetReferenceToLocalMatrices();
 			TConstArrayView<FMatrix44f> SrcPreviousTransformsArray = Proxy->GetMeshObject()->GetPrevReferenceToLocalMatrices();
 
@@ -1529,19 +1561,6 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 	Builder->Execute(GraphBuilder);
 }
 
-// TODO: these are prototype macros for how we might expose SceneUB for direct binding. 
-//       If this becomes the way we want to expose this, then we should move this to shared headers.
-//       There's still some machinery we _could_ add to make it work nicely as an API, e.g., interface to get the associated sub-UB & register a provider (or something).
+} // Nanite
 
-#define IMPLEMENT_STATIC_UNIFORM_BUFFER_SCENE_UB(StructType, MangledName) \
-	IMPLEMENT_STATIC_UNIFORM_BUFFER_SLOT(MangledName)	\
-	IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(StructType, #MangledName, MangledName);
-
-/**
- * Implement a Scene UB sub-struct _with_ a global UB definition for binding stand-alone.
- */
-#define IMPLEMENT_SCENE_UB_STRUCT_EX(StructType, FieldName, DefaultValueFactoryType) \
-	TSceneUniformBufferMemberRegistration<StructType> SceneUB::FieldName { TEXT(#FieldName), DefaultValueFactoryType }; \
-	IMPLEMENT_STATIC_UNIFORM_BUFFER_SCENE_UB(StructType, SceneUbEx##FieldName)
-
-IMPLEMENT_SCENE_UB_STRUCT_EX(FSkinningSceneParameters, Skinning, GetDefaultSkinningParameters);
+IMPLEMENT_SCENE_UB_STRUCT_EX(FNaniteSkinningParameters, NaniteSkinning, Nanite::GetDefaultSkinningParameters);

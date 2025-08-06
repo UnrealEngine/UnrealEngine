@@ -5,7 +5,7 @@
 #include "/Engine/Private/SceneData.ush"
 #include "/Engine/Private/BoneTransform.ush"
 #include "/Engine/Private/Visualization.ush"
-#include "/Engine/Private/Skinning/SkinningDataDecode.ush"
+#include "/Engine/Private/Nanite/NaniteDataDecode.ush"
 
 uint PersistentPrimitiveIndex;
 
@@ -25,11 +25,11 @@ struct FPackedBone
 	uint BoneDepth  : 16;
 };
 
-FPackedBone GetPackedBone(FSkinningHeader SkinningHeader, uint BoneIndex)
+FPackedBone GetPackedBone(FNaniteSkinningHeader SkinningHeader, uint BoneIndex)
 {
 	const uint BaseOffset = SkinningHeader.HierarchyBufferOffset * (uint)sizeof(uint);
 	const uint BoneOffset = BoneIndex * (uint)sizeof(uint);
-	return Scene.Skinning.BoneHierarchy.Load<FPackedBone>(BaseOffset + BoneOffset);
+	return Scene.NaniteSkinning.BoneHierarchy.Load<FPackedBone>(BaseOffset + BoneOffset);
 }
 
 float4x4 MatrixFrom4x3(float4x3 M)
@@ -55,7 +55,7 @@ void LineVS(
 
 	const FPrimitiveSceneData PrimitiveData = GetPrimitiveData(PersistentPrimitiveIndex);
 	const FInstanceSceneData InstanceData = GetInstanceSceneData(PrimitiveData.InstanceSceneDataOffset + InstanceID);
-	const FSkinningHeader SkinningHeader = LoadSkinningHeader(PersistentPrimitiveIndex);
+	const FNaniteSkinningHeader SkinningHeader = LoadNaniteSkinningHeader(PersistentPrimitiveIndex);
 	const FPackedBone PackedBone = GetPackedBone(SkinningHeader, BoneIndex);
 
 	uint BoneDepth = PackedBone.BoneDepth;
@@ -69,18 +69,18 @@ void LineVS(
 		}
 	}
 
-	const float4x4 BoneTransform = MatrixFrom4x3(LoadSkinningBoneTransform(SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + BoneIndex));
+	const float4x4 BoneTransform = MatrixFrom4x3(LoadNaniteBoneTransform(SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + BoneIndex));
 
 	float4x4 BoneObjectSpace;
 
 	BRANCH
 	if (SkinningHeader.bHasScale)
 	{
-		BoneObjectSpace = MatrixFromBoneTransformWithScale(LoadSkinningBoneObjectSpaceWithScale(SkinningHeader.ObjectSpaceBufferOffset, BoneIndex));
+		BoneObjectSpace = MatrixFromBoneTransformWithScale(LoadNaniteBoneObjectSpaceWithScale(SkinningHeader.ObjectSpaceBufferOffset, BoneIndex));
 	}
 	else
 	{
-		BoneObjectSpace = MatrixFromBoneTransform(LoadSkinningBoneObjectSpace(SkinningHeader.ObjectSpaceBufferOffset, BoneIndex));
+		BoneObjectSpace = MatrixFromBoneTransform(LoadNaniteBoneObjectSpace(SkinningHeader.ObjectSpaceBufferOffset, BoneIndex));
 	}
 
 	const float3 LocalPosition = mul(BoneObjectSpace, BoneTransform)._m30_m31_m32;

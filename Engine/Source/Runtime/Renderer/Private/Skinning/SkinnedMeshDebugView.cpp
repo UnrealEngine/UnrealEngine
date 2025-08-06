@@ -16,7 +16,7 @@
 
 #include "PostProcess/PostProcessing.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
-#include "Skinning/SkinningSceneExtension.h"
+#include "Nanite/NaniteSkinningSceneExtension.h"
 
 #include "AnimationRuntime.h"
 
@@ -137,7 +137,7 @@ void FSkinnedMeshDebugViewExtension::RenderSkeletons(FRDGBuilder& GraphBuilder, 
 		return;
 	}
 
-	const FSkinningSceneExtension* SkinningExtension = Scene->GetExtensionPtr<FSkinningSceneExtension>();
+	const Nanite::FSkinningSceneExtension* SkinningExtension = Scene->GetExtensionPtr<Nanite::FSkinningSceneExtension>();
 	if (SkinningExtension == nullptr)
 	{
 		return;
@@ -156,16 +156,16 @@ void FSkinnedMeshDebugViewExtension::RenderSkeletons(FRDGBuilder& GraphBuilder, 
 			continue;
 		}
 
-		FSkeletalMeshSceneProxyBase* Proxy = SceneInfo->Proxy->GetSkeletalMeshProxy();
-
-		if (!Proxy)
+		if (!SceneInfo->Proxy->IsSkinnedMesh() || !SceneInfo->Proxy->IsNaniteMesh())
 		{
 			continue;
 		}
 
+		auto* SkinnedProxy = static_cast<Nanite::FSkinnedSceneProxy*>(SceneInfo->Proxy);
+
 		FSkinnedMeshPrimitive& Primitive = Primitives.AddDefaulted_GetRef();
 		Primitive.Index = SceneInfo->GetPersistentIndex();
-		Primitive.BoneCount = Proxy->GetMaxBoneTransformCount();
+		Primitive.BoneCount = SkinnedProxy->GetMaxBoneTransformCount();
 		Primitive.InstanceCount = SceneInfo->GetNumInstanceSceneDataEntries();
 	}
 

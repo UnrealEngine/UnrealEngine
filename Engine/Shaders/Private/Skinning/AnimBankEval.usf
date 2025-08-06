@@ -5,7 +5,7 @@
 #include "/Engine/Private/SceneData.ush"
 #include "/Engine/Private/BoneTransform.ush"
 #include "/Engine/Private/Visualization.ush"
-#include "/Engine/Private/Skinning/SkinningDataDecode.ush"
+#include "/Engine/Private/Nanite/NaniteDataDecode.ush"
 #include "/Engine/Shared/SkinningDefinitions.h"
 
 ByteAddressBuffer HeaderBuffer;

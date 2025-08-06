@@ -108,7 +108,7 @@ FNanitePostDeformVertex DeformLocalNaniteVertex(FPrimitiveSceneData PrimitiveDat
 	BRANCH
 	if ((PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_SKINNED_MESH) != 0 && bActiveSkinning)
 	{
-		FSkinningHeader SkinningHeader = LoadSkinningHeader(InstanceData.PrimitiveId);
+		FNaniteSkinningHeader SkinningHeader = LoadNaniteSkinningHeader(InstanceData.PrimitiveId);
 		FBoneInfluenceHeader BoneInfluenceHeader = GetBoneInfluenceHeader(Cluster);
 
 		float3 SkinnedPosition = float3(0.0f, 0.0f, 0.0f);
@@ -124,14 +124,14 @@ FNanitePostDeformVertex DeformLocalNaniteVertex(FPrimitiveSceneData PrimitiveDat
 			DecodeVertexBoneInfluence(BoneInfluenceHeader, Input.VertIndex, InfluenceIndex, BoneIndex, BoneWeight);
 
 			const uint BoneTransformIndex = SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + BoneIndex;
-			const float4x3 BoneTransform = LoadSkinningBoneTransform(BoneTransformIndex);
+			const float4x3 BoneTransform = LoadNaniteBoneTransform(BoneTransformIndex);
 			SkinnedPosition	+= mul(float4(Input.Position, 1.0f), BoneTransform) * BoneWeight;
 			SkinnedNormal	+= mul(Output.TangentBasis.TangentZ, (float3x3)BoneTransform) * BoneWeight;
 			SkinnedTangent	+= mul(Output.TangentBasis.TangentXAndSign.xyz, (float3x3)BoneTransform) * BoneWeight;
 
 			// Skin the prev position, too (NOTE: this should DCE unless base pass velocity is enabled)
 			const uint PrevBoneTransformIndex = BoneTransformIndex + SkinningHeader.MaxTransformCount;
-			const float4x3 PrevBoneTransform = LoadSkinningBoneTransform(PrevBoneTransformIndex);
+			const float4x3 PrevBoneTransform = LoadNaniteBoneTransform(PrevBoneTransformIndex);
 			PrevSkinnedPosition	+= mul(float4(Input.PrevPosition, 1.0f), PrevBoneTransform) * BoneWeight;
 		}
 
@@ -201,23 +201,23 @@ void FetchAndDeformLocalNaniteVerts(
 	}
 }
 
-void SampleVoxelPerBrickSkinningTransforms(FInstanceSceneData InstanceData, FSkinningHeader SkinningHeader, FBrick Brick,
+void SampleVoxelPerBrickSkinningTransforms(FInstanceSceneData InstanceData, FNaniteSkinningHeader SkinningHeader, FBrick Brick,
 	inout float4x3 OutSkinningTransform, inout float4x3 OutPrevSkinningTransform)
 {
 	// TODO: Implement support for multiple influences per brick?
-	OutSkinningTransform		= LoadSkinningBoneTransform(SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + Brick.BoneIndex);
-	OutPrevSkinningTransform	= LoadSkinningBoneTransform(SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + SkinningHeader.MaxTransformCount + Brick.BoneIndex);
+	OutSkinningTransform		= LoadNaniteBoneTransform(SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + Brick.BoneIndex);
+	OutPrevSkinningTransform	= LoadNaniteBoneTransform(SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + SkinningHeader.MaxTransformCount + Brick.BoneIndex);
 }
 
 
-float4x3 SampleVoxelPerBrickSkinningTransform(FInstanceSceneData InstanceData, FSkinningHeader SkinningHeader, FBrick Brick)
+float4x3 SampleVoxelPerBrickSkinningTransform(FInstanceSceneData InstanceData, FNaniteSkinningHeader SkinningHeader, FBrick Brick)
 {
 	float4x3 SkinningTransform, PrevSkinningTransform;
 	SampleVoxelPerBrickSkinningTransforms(InstanceData, SkinningHeader, Brick, SkinningTransform, PrevSkinningTransform);
 	return SkinningTransform;
 }
 
-void SampleVoxelPerClusterSkinningTransforms(FInstanceSceneData InstanceData, FCluster Cluster, FSkinningHeader SkinningHeader,
+void SampleVoxelPerClusterSkinningTransforms(FInstanceSceneData InstanceData, FCluster Cluster, FNaniteSkinningHeader SkinningHeader,
 	inout float4x3 OutSkinningTransform, inout float4x3 OutPrevSkinningTransform)
 {
 #if NANITE_MAX_VOXEL_ANIMATION_BONE_INFLUENCES > 1
@@ -229,31 +229,31 @@ void SampleVoxelPerClusterSkinningTransforms(FInstanceSceneData InstanceData, FC
 		FBoneInfluence Influence = DecodeVoxelBoneInfluence(Cluster, InfluenceIndex);
 
 		const uint BoneTransformIndex = SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + Influence.BoneIndex;
-		const float4x3 BoneTransform = LoadSkinningBoneTransform(BoneTransformIndex);
+		const float4x3 BoneTransform = LoadNaniteBoneTransform(BoneTransformIndex);
 		OutSkinningTransform += BoneTransform * Influence.Weight;
 
 		const uint PrevBoneTransformIndex = BoneTransformIndex + SkinningHeader.MaxTransformCount;
-		const float4x3 PrevBoneTransform = LoadSkinningBoneTransform(PrevBoneTransformIndex);
+		const float4x3 PrevBoneTransform = LoadNaniteBoneTransform(PrevBoneTransformIndex);
 		OutPrevSkinningTransform += PrevBoneTransform * Influence.Weight;
 	}
 #else
 	FBoneInfluence Influence = DecodeVoxelBoneInfluence(Cluster, 0);
 	const uint BoneTransformIndex = SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + Influence.BoneIndex;
-	OutSkinningTransform = LoadSkinningBoneTransform(BoneTransformIndex);
+	OutSkinningTransform = LoadNaniteBoneTransform(BoneTransformIndex);
 	
 	const uint PrevBoneTransformIndex = BoneTransformIndex + SkinningHeader.MaxTransformCount;
-	OutPrevSkinningTransform = LoadSkinningBoneTransform(PrevBoneTransformIndex);
+	OutPrevSkinningTransform = LoadNaniteBoneTransform(PrevBoneTransformIndex);
 #endif
 }
 
-float4x3 SampleVoxelPerClusterSkinningTransform(FInstanceSceneData InstanceData, FCluster Cluster, FSkinningHeader SkinningHeader)
+float4x3 SampleVoxelPerClusterSkinningTransform(FInstanceSceneData InstanceData, FCluster Cluster, FNaniteSkinningHeader SkinningHeader)
 {
 	float4x3 SkinningTransform, PrevSkinningTransform;
 	SampleVoxelPerClusterSkinningTransforms(InstanceData, Cluster, SkinningHeader, SkinningTransform, PrevSkinningTransform);
 	return SkinningTransform;
 }
 
-void SkinClusterBounds(FCluster Cluster, FInstanceSceneData InstanceData, FSkinningHeader SkinningHeader, inout float3 BoxCenter, inout float3 BoxExtent)
+void SkinClusterBounds(FCluster Cluster, FInstanceSceneData InstanceData, FNaniteSkinningHeader SkinningHeader, inout float3 BoxCenter, inout float3 BoxExtent)
 {
 	float3 BoundsMin =  1e20f;
 	float3 BoundsMax = -1e20f;
@@ -262,7 +262,7 @@ void SkinClusterBounds(FCluster Cluster, FInstanceSceneData InstanceData, FSkinn
 	{
 		const FClusterBoneInfluence BoneInfluence = DecodeClusterBoneInfluence(Cluster, i);
 		
-		const float4x3 BoneTransform = LoadSkinningBoneTransform(SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + BoneInfluence.BoneIndex);
+		const float4x3 BoneTransform = LoadNaniteBoneTransform(SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + BoneInfluence.BoneIndex);
 
 		const float3 Center	= mul(float4(BoxCenter, 1.0f), BoneTransform);
 		const float3 Delta	= mul(BoxExtent, abs((float3x3)BoneTransform));
@@ -297,14 +297,14 @@ float4x4 SkinNaniteHierarchyAssemblyTransform(FPrimitiveSceneData PrimitiveData,
 	const FNaniteAssemblyBoneInfluenceHeader Header = DecodeHierarchyAssemblyTransformBoneInfluenceHeader(AssemblyTransformOffset, NumTransforms, AssemblyTransformIndex);
 	if (Header.NumInfluences > 0)
 	{
-		const FSkinningHeader SkinningHeader = LoadSkinningHeader(InstanceData.PrimitiveId);
+		const FNaniteSkinningHeader SkinningHeader = LoadNaniteSkinningHeader(InstanceData.PrimitiveId);
 		const uint SkinningBufferOffset = SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + (bPrevTransform ? SkinningHeader.MaxTransformCount : 0u);
 			
 		float4x3 SkinningTransform;
 		if (Header.NumInfluences == 1)
 		{
 			// Fast path: single bone influence
-			SkinningTransform = LoadSkinningBoneTransform(SkinningBufferOffset + Header.SingleBoneIndex);
+			SkinningTransform = LoadNaniteBoneTransform(SkinningBufferOffset + Header.SingleBoneIndex);
 		}
 		else
 		{
@@ -313,7 +313,7 @@ float4x4 SkinNaniteHierarchyAssemblyTransform(FPrimitiveSceneData PrimitiveData,
 			for (uint InfluenceIndex = 0; InfluenceIndex < Header.NumInfluences; ++InfluenceIndex)
 			{
 				const FBoneInfluence Influence = DecodeHierarchyAssemblyTransformBoneInfluence(Header.InfluenceBufferOffset, InfluenceIndex);
-				SkinningTransform += LoadSkinningBoneTransform(SkinningBufferOffset + Influence.BoneIndex) * Influence.Weight;
+				SkinningTransform += LoadNaniteBoneTransform(SkinningBufferOffset + Influence.BoneIndex) * Influence.Weight;
 			}
 		}
 
@@ -364,7 +364,7 @@ ENCODED_VELOCITY_TYPE CalculateNaniteVelocity(FNaniteView NaniteView, FInstanceS
 		}
 		else
 		{
-			const FSkinningHeader SkinningHeader = LoadSkinningHeader(InstanceData.PrimitiveId);
+			const FNaniteSkinningHeader SkinningHeader = LoadNaniteSkinningHeader(InstanceData.PrimitiveId);
 			const FBoneInfluenceHeader BoneInfluenceHeader = GetBoneInfluenceHeader(Cluster);
 
 			BRANCH
@@ -410,9 +410,9 @@ ENCODED_VELOCITY_TYPE CalculateNaniteVelocity(FNaniteView NaniteView, FInstanceS
 					DecodeVertexBoneInfluence(BoneInfluenceHeader, TriIndices.z, InfluenceIndex, BoneIndex2, BoneWeight2);
 
 					float4x3 CurrentBoneTransform[3];
-					CurrentBoneTransform[0] = LoadSkinningBoneTransform(SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + BoneIndex0);
-					CurrentBoneTransform[1] = LoadSkinningBoneTransform(SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + BoneIndex1);
-					CurrentBoneTransform[2] = LoadSkinningBoneTransform(SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + BoneIndex2);
+					CurrentBoneTransform[0] = LoadNaniteBoneTransform(SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + BoneIndex0);
+					CurrentBoneTransform[1] = LoadNaniteBoneTransform(SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + BoneIndex1);
+					CurrentBoneTransform[2] = LoadNaniteBoneTransform(SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + BoneIndex2);
 
 					CurrentPosition[0] += mul(float4(PointLocal[0], 1.0f), CurrentBoneTransform[0]) * BoneWeight0;
 					CurrentPosition[1] += mul(float4(PointLocal[1], 1.0f), CurrentBoneTransform[1]) * BoneWeight1;
@@ -453,9 +453,9 @@ ENCODED_VELOCITY_TYPE CalculateNaniteVelocity(FNaniteView NaniteView, FInstanceS
 					DecodeVertexBoneInfluence(BoneInfluenceHeader, TriIndices.z, InfluenceIndex, BoneIndex2, BoneWeight2);
 
 					float4x3 PreviousBoneTransform[3];
-					PreviousBoneTransform[0] = LoadSkinningBoneTransform(SkinningHeader.TransformBufferOffset + SkinningHeader.MaxTransformCount + InstanceData.SkinningData + BoneIndex0);
-					PreviousBoneTransform[1] = LoadSkinningBoneTransform(SkinningHeader.TransformBufferOffset + SkinningHeader.MaxTransformCount + InstanceData.SkinningData + BoneIndex1);
-					PreviousBoneTransform[2] = LoadSkinningBoneTransform(SkinningHeader.TransformBufferOffset + SkinningHeader.MaxTransformCount + InstanceData.SkinningData + BoneIndex2);
+					PreviousBoneTransform[0] = LoadNaniteBoneTransform(SkinningHeader.TransformBufferOffset + SkinningHeader.MaxTransformCount + InstanceData.SkinningData + BoneIndex0);
+					PreviousBoneTransform[1] = LoadNaniteBoneTransform(SkinningHeader.TransformBufferOffset + SkinningHeader.MaxTransformCount + InstanceData.SkinningData + BoneIndex1);
+					PreviousBoneTransform[2] = LoadNaniteBoneTransform(SkinningHeader.TransformBufferOffset + SkinningHeader.MaxTransformCount + InstanceData.SkinningData + BoneIndex2);
 
 					PrevPostDeformPos += mul(float4(PointLocal[0], 1.0f), PreviousBoneTransform[0]) * (BoneWeight0 * Barycentrics.Value.x);
 					PrevPostDeformPos += mul(float4(PointLocal[1], 1.0f), PreviousBoneTransform[1]) * (BoneWeight1 * Barycentrics.Value.y);
@@ -501,7 +501,7 @@ FReconstructedVoxelData ReconstructVoxel(FNaniteView NaniteView, FPrimitiveScene
 	BRANCH
 	if (VoxelData.bActiveSkinning)
 	{
-		const FSkinningHeader SkinningHeader = LoadSkinningHeader(InstanceData.PrimitiveId);
+		const FNaniteSkinningHeader SkinningHeader = LoadNaniteSkinningHeader(InstanceData.PrimitiveId);
 		SampleVoxelPerBrickSkinningTransforms(InstanceData, SkinningHeader, Brick, VoxelData.SkinningTransform, PrevSkinningTransform);
 
 		const float3x3 InvSkinningTransform3x3 = VoxelInverse(float3x3(VoxelData.SkinningTransform[0], VoxelData.SkinningTransform[1], VoxelData.SkinningTransform[2]));
