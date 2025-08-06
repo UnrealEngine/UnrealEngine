@@ -316,7 +316,7 @@ namespace Metasound::Editor
 						return;
 					}
 
-					FNotificationInfo Info(LOCTEXT("VersioningMetaSoundsNotifyTitle", "Setting MetaSound(s) AccessFlags..."));
+					FNotificationInfo Info(LOCTEXT("SetMetaSoundsAccessFlagsNotifyTitle", "Setting MetaSound(s) AccessFlags..."));
 					Info.bFireAndForget = false;
 					Info.ExpireDuration = 0.0f;
 					Info.bUseThrobber = true;
