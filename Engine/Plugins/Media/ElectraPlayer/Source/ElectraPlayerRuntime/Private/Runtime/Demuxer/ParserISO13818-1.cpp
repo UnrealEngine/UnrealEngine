@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Demuxer/ParserISO13818-1.h"
-#include "Utils/ElectraBitstreamReader.h"
-#include "Utils/MPEG/ElectraUtilsMP4.h"
+#include "Utilities/ElectraBitstream.h"
+#include "Utilities/UtilitiesMP4.h"
 #include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
@@ -162,7 +162,7 @@ private:
 		{
 			PacketDataBuffer = MakeSharedTS<TArray<uint8>>();
 		}
-		bool ProcessPayload(TArray<FPayload>& OutPayloadResults, ElectraDecodersUtil::FElectraBitstreamReader& InOutBR, const FCurrent& InCurrent);
+		bool ProcessPayload(TArray<FPayload>& OutPayloadResults, FBitstreamReader& InOutBR, const FCurrent& InCurrent);
 		void FinishCurrentPESPacket(TSharedPtrTS<FPESData>& OutPESPacket);
 	private:
 		void ExtractValidSections(TArray<TSharedPtrTS<TArray<uint8>>>& OutDataSections);
@@ -229,18 +229,18 @@ private:
 	EParseState ParseNextPacket(IPlayerSessionServices* InPlayerSession, IGenericDataReader* InDataReader);
 
 	ETableResult HandlePSITable(const FPayload& InTablePayload);
-	bool ProcessPAT(const FPSITable& InTableInfo, ElectraDecodersUtil::FElectraBitstreamReader& InOutBR);
-	bool ProcessPMT(const FPSITable& InTableInfo, ElectraDecodersUtil::FElectraBitstreamReader& InOutBR);
-	void ProcessSDT(const FPSITable& InTableInfo, ElectraDecodersUtil::FElectraBitstreamReader& InOutBR);
-	void ProcessDescriptor(ElectraDecodersUtil::FElectraBitstreamReader& InOutBR, int32 InStreamType, FStreamCodecInformation& OutCodecInfo);
+	bool ProcessPAT(const FPSITable& InTableInfo, FBitstreamReader& InOutBR);
+	bool ProcessPMT(const FPSITable& InTableInfo, FBitstreamReader& InOutBR);
+	void ProcessSDT(const FPSITable& InTableInfo, FBitstreamReader& InOutBR);
+	void ProcessDescriptor(FBitstreamReader& InOutBR, int32 InStreamType, FStreamCodecInformation& OutCodecInfo);
 
 	void DeselectAllPESStreams();
 	void ActivateUserStreamSelection();
 
-	EPESPacketResult ParseADTSAAC(TArray<FESPacket>& OutPackets, ElectraDecodersUtil::FElectraBitstreamReader& InOutBR, const FDTSPTS& InDTSPTS, FResidualPESData* InResidualData, bool bFlushResiduals);
-	EPESPacketResult ParseMPEGAudio(TArray<FESPacket>& OutPackets, ElectraDecodersUtil::FElectraBitstreamReader& InOutBR, const FDTSPTS& InDTSPTS, FResidualPESData* InResidualData, bool bFlushResiduals);
-	EPESPacketResult ParseAVC(TArray<FESPacket>& OutPackets, ElectraDecodersUtil::FElectraBitstreamReader& InOutBR, const FDTSPTS& InDTSPTS, FResidualPESData* InResidualData, bool bFlushResiduals);
-	EPESPacketResult ParseHEVC(TArray<FESPacket>& OutPackets, ElectraDecodersUtil::FElectraBitstreamReader& InOutBR, const FDTSPTS& InDTSPTS, FResidualPESData* InResidualData, bool bFlushResiduals);
+	EPESPacketResult ParseADTSAAC(TArray<FESPacket>& OutPackets, FBitstreamReader& InOutBR, const FDTSPTS& InDTSPTS, FResidualPESData* InResidualData, bool bFlushResiduals);
+	EPESPacketResult ParseMPEGAudio(TArray<FESPacket>& OutPackets, FBitstreamReader& InOutBR, const FDTSPTS& InDTSPTS, FResidualPESData* InResidualData, bool bFlushResiduals);
+	EPESPacketResult ParseAVC(TArray<FESPacket>& OutPackets, FBitstreamReader& InOutBR, const FDTSPTS& InDTSPTS, FResidualPESData* InResidualData, bool bFlushResiduals);
+	EPESPacketResult ParseHEVC(TArray<FESPacket>& OutPackets, FBitstreamReader& InOutBR, const FDTSPTS& InDTSPTS, FResidualPESData* InResidualData, bool bFlushResiduals);
 
 	TUniquePtr<FStaticInitSegReader> InitSegReader;
 
@@ -370,7 +370,7 @@ IParserISO13818_1::EParseState FParserISO13818_1::ParseNextPacket(IPlayerSession
 			NextParseState = EParseState::Failed;
 			return NextParseState;
 		}
-		ElectraDecodersUtil::FElectraBitstreamReader br(Current.DataBlock, 188, 1);
+		FBitstreamReader br(Current.DataBlock, 188, 1);
 		const uint32 transport_error_indicator = br.GetBits(1);
 		const uint32 payload_unit_start_indicator = br.GetBits(1);
 		const uint32 transport_priority = br.GetBits(1);
@@ -418,7 +418,7 @@ IParserISO13818_1::EParseState FParserISO13818_1::ParseNextPacket(IPlayerSession
 			int32 adaptation_field_length_remaining = (int32) adaptation_field_length;
 			if (adaptation_field_length)
 			{
-				ElectraDecodersUtil::FElectraBitstreamReader abr1(br);
+				FBitstreamReader abr1(br);
 
 				Current.AdaptationFieldFirstByte = (int32) abr1.PeekBits(8);
 
@@ -973,7 +973,7 @@ void FParserISO13818_1::FPIDStream::ExtractValidPESPackets(TArray<TSharedPtrTS<F
 }
 
 
-bool FParserISO13818_1::FPIDStream::ProcessPayload(TArray<FPayload>& OutPayloadResults, ElectraDecodersUtil::FElectraBitstreamReader& InOutBR, const FCurrent& InCurrent)
+bool FParserISO13818_1::FPIDStream::ProcessPayload(TArray<FPayload>& OutPayloadResults, FBitstreamReader& InOutBR, const FCurrent& InCurrent)
 {
 	check(PacketDataBuffer.IsValid());
 	if (!PacketDataBuffer.IsValid())
@@ -1115,7 +1115,7 @@ FParserISO13818_1::ETableResult FParserISO13818_1::HandlePSITable(const FPayload
 	check(InTablePayload.Type == EPayloadType::PSI);
 	check(InTablePayload.Data.IsValid());
 
-	ElectraDecodersUtil::FElectraBitstreamReader br(InTablePayload.Data->GetData(), InTablePayload.Data->Num());
+	FBitstreamReader br(InTablePayload.Data->GetData(), InTablePayload.Data->Num());
 
 	uint8 table_id = (uint8) br.GetBits(8);
 	if (table_id == 0xff)
@@ -1147,7 +1147,7 @@ FParserISO13818_1::ETableResult FParserISO13818_1::HandlePSITable(const FPayload
 		return ETableResult::Continue;
 	}
 
-	auto GetStandardTable = [](FPSITable& InOutTable, ElectraDecodersUtil::FElectraBitstreamReader& InOutBR)
+	auto GetStandardTable = [](FPSITable& InOutTable, FBitstreamReader& InOutBR)
 	{
 		InOutTable.TransportOrProgramStreamId = (int32) InOutBR.GetBits(16);
 		InOutBR.SkipBits(2);	// reserved
@@ -1231,7 +1231,7 @@ FParserISO13818_1::ETableResult FParserISO13818_1::HandlePSITable(const FPayload
 }
 
 
-bool FParserISO13818_1::ProcessPAT(const FPSITable& InTableInfo, ElectraDecodersUtil::FElectraBitstreamReader& InOutBR)
+bool FParserISO13818_1::ProcessPAT(const FPSITable& InTableInfo, FBitstreamReader& InOutBR)
 {
 	const uint32 kCRC32_ByteSize = 4;
 	const uint32 kTableEntryByteSize = 4;
@@ -1280,7 +1280,7 @@ bool FParserISO13818_1::ProcessPAT(const FPSITable& InTableInfo, ElectraDecoders
 	return false;
 }
 
-bool FParserISO13818_1::ProcessPMT(const FPSITable& InTableInfo, ElectraDecodersUtil::FElectraBitstreamReader& InOutBR)
+bool FParserISO13818_1::ProcessPMT(const FPSITable& InTableInfo, FBitstreamReader& InOutBR)
 {
 	TSharedPtrTS<FProgramMap> NewProgramMap = MakeSharedTS<FProgramMap>();
 	NewProgramMap->VersionNumber = InTableInfo.VersionNumber;
@@ -1293,7 +1293,7 @@ bool FParserISO13818_1::ProcessPMT(const FPSITable& InTableInfo, ElectraDecoders
 	uint32 program_info_length = InOutBR.GetBits(12) & 0x3ff;	// only 10 bits used, upper 2 bits must be zero, we ignore them.
 	if (program_info_length)
 	{
-		ElectraDecodersUtil::FElectraBitstreamReader br(InOutBR.GetRemainingData(), program_info_length);
+		FBitstreamReader br(InOutBR.GetRemainingData(), program_info_length);
 		InOutBR.SkipBytes(program_info_length);
 		while(br.GetRemainingByteLength())
 		{
@@ -1315,7 +1315,7 @@ bool FParserISO13818_1::ProcessPMT(const FPSITable& InTableInfo, ElectraDecoders
 		// Descriptors?
 		if (ES_info_length)
 		{
-			ElectraDecodersUtil::FElectraBitstreamReader br(InOutBR.GetRemainingData(), ES_info_length);
+			FBitstreamReader br(InOutBR.GetRemainingData(), ES_info_length);
 			InOutBR.SkipBytes(ES_info_length);
 			while(br.GetRemainingByteLength())
 			{
@@ -1433,7 +1433,7 @@ bool FParserISO13818_1::ProcessPMT(const FPSITable& InTableInfo, ElectraDecoders
 }
 
 // ETSI EN 300 468 - 5.2.3 Service Description Table
-void FParserISO13818_1::ProcessSDT(const FPSITable& InTableInfo, ElectraDecodersUtil::FElectraBitstreamReader& InOutBR)
+void FParserISO13818_1::ProcessSDT(const FPSITable& InTableInfo, FBitstreamReader& InOutBR)
 {
 	uint32 original_network_id = InOutBR.GetBits(16);
 	InOutBR.SkipBits(8);	// reserved for future use
@@ -1450,7 +1450,7 @@ void FParserISO13818_1::ProcessSDT(const FPSITable& InTableInfo, ElectraDecoders
 		// Descriptors?
 		if (descriptors_length)
 		{
-			ElectraDecodersUtil::FElectraBitstreamReader br(InOutBR.GetRemainingData(), descriptors_length);
+			FBitstreamReader br(InOutBR.GetRemainingData(), descriptors_length);
 			InOutBR.SkipBytes(descriptors_length);
 			while(br.GetRemainingByteLength())
 			{
@@ -1459,7 +1459,7 @@ void FParserISO13818_1::ProcessSDT(const FPSITable& InTableInfo, ElectraDecoders
 				// 6.2.33 Service descriptor ?
 				if (descriptor_tag == 0x48)
 				{
-					ElectraDecodersUtil::FElectraBitstreamReader dr(br.GetRemainingData(), descriptor_length);
+					FBitstreamReader dr(br.GetRemainingData(), descriptor_length);
 					uint32 service_type = dr.GetBits(8);
 					// no use for this right now
 					(void)service_type;
@@ -1476,11 +1476,11 @@ void FParserISO13818_1::ProcessSDT(const FPSITable& InTableInfo, ElectraDecoders
 	}
 }
 
-void FParserISO13818_1::ProcessDescriptor(ElectraDecodersUtil::FElectraBitstreamReader& InOutBR, int32 InStreamType, FStreamCodecInformation& OutCodecInfo)
+void FParserISO13818_1::ProcessDescriptor(FBitstreamReader& InOutBR, int32 InStreamType, FStreamCodecInformation& OutCodecInfo)
 {
 	uint32 descriptor_tag = InOutBR.GetBits(8);
 	uint32 descriptor_length = InOutBR.GetBits(8);
-	ElectraDecodersUtil::FElectraBitstreamReader br(InOutBR.GetRemainingData(), descriptor_length);
+	FBitstreamReader br(InOutBR.GetRemainingData(), descriptor_length);
 	InOutBR.SkipBytes(descriptor_length);
 	switch(descriptor_tag)
 	{
@@ -1601,7 +1601,7 @@ IParserISO13818_1::EPESPacketResult FParserISO13818_1::ParsePESPacket(TArray<IPa
 	}
 
 	FDTSPTS DTSPTS;
-	ElectraDecodersUtil::FElectraBitstreamReader br;
+	FBitstreamReader br;
 	uint8 stream_id = 0xbe;
 	bool bHandleStreamId = false;
 	if (InPESPacket->PacketData.IsValid())
@@ -1644,7 +1644,7 @@ IParserISO13818_1::EPESPacketResult FParserISO13818_1::ParsePESPacket(TArray<IPa
 			const uint32 PES_CRC_flag = br.GetBits(1);
 			const uint32 PES_extension_flag = br.GetBits(1);
 			const uint32 PES_header_data_length = br.GetBits(8);
-			ElectraDecodersUtil::FElectraBitstreamReader opt(br);
+			FBitstreamReader opt(br);
 			br.SkipBytes(PES_header_data_length);
 			if (PTS_DTS_flags == 2)
 			{
@@ -1824,9 +1824,9 @@ IParserISO13818_1::EPESPacketResult FParserISO13818_1::ParsePESPacket(TArray<IPa
 	}
 }
 
-FParserISO13818_1::EPESPacketResult FParserISO13818_1::ParseADTSAAC(TArray<FESPacket>& OutPackets, ElectraDecodersUtil::FElectraBitstreamReader& InOutBR, const FDTSPTS& InDTSPTS, FResidualPESData* InResidualData, bool bFlushResiduals)
+FParserISO13818_1::EPESPacketResult FParserISO13818_1::ParseADTSAAC(TArray<FESPacket>& OutPackets, FBitstreamReader& InOutBR, const FDTSPTS& InDTSPTS, FResidualPESData* InResidualData, bool bFlushResiduals)
 {
-	ElectraDecodersUtil::FElectraBitstreamReader br(InOutBR);
+	FBitstreamReader br(InOutBR);
 	FDTSPTS DTSPTS(InDTSPTS);
 
 	// Are we dealing with residuals?
@@ -1925,9 +1925,9 @@ FParserISO13818_1::EPESPacketResult FParserISO13818_1::ParseADTSAAC(TArray<FESPa
 	return EPESPacketResult::Ok;
 }
 
-FParserISO13818_1::EPESPacketResult FParserISO13818_1::ParseMPEGAudio(TArray<FESPacket>& OutPackets, ElectraDecodersUtil::FElectraBitstreamReader& InOutBR, const FDTSPTS& InDTSPTS, FResidualPESData* InResidualData, bool bFlushResiduals)
+FParserISO13818_1::EPESPacketResult FParserISO13818_1::ParseMPEGAudio(TArray<FESPacket>& OutPackets, FBitstreamReader& InOutBR, const FDTSPTS& InDTSPTS, FResidualPESData* InResidualData, bool bFlushResiduals)
 {
-	ElectraDecodersUtil::FElectraBitstreamReader br(InOutBR);
+	FBitstreamReader br(InOutBR);
 	FDTSPTS DTSPTS(InDTSPTS);
 
 	// Are we dealing with residuals?
@@ -2023,9 +2023,9 @@ FParserISO13818_1::EPESPacketResult FParserISO13818_1::ParseMPEGAudio(TArray<FES
 	return EPESPacketResult::Ok;
 }
 
-FParserISO13818_1::EPESPacketResult FParserISO13818_1::ParseAVC(TArray<FESPacket>& OutPackets, ElectraDecodersUtil::FElectraBitstreamReader& InOutBR, const FDTSPTS& InDTSPTS, FResidualPESData* InResidualData, bool bFlushResiduals)
+FParserISO13818_1::EPESPacketResult FParserISO13818_1::ParseAVC(TArray<FESPacket>& OutPackets, FBitstreamReader& InOutBR, const FDTSPTS& InDTSPTS, FResidualPESData* InResidualData, bool bFlushResiduals)
 {
-	ElectraDecodersUtil::FElectraBitstreamReader br(InOutBR);
+	FBitstreamReader br(InOutBR);
 	FDTSPTS DTSPTS(InDTSPTS);
 
 	// Are we dealing with residuals?
@@ -2168,9 +2168,9 @@ FParserISO13818_1::EPESPacketResult FParserISO13818_1::ParseAVC(TArray<FESPacket
 	return EPESPacketResult::Ok;
 }
 
-FParserISO13818_1::EPESPacketResult FParserISO13818_1::ParseHEVC(TArray<FESPacket>& OutPackets, ElectraDecodersUtil::FElectraBitstreamReader& InOutBR, const FDTSPTS& InDTSPTS, FResidualPESData* InResidualData, bool bFlushResiduals)
+FParserISO13818_1::EPESPacketResult FParserISO13818_1::ParseHEVC(TArray<FESPacket>& OutPackets, FBitstreamReader& InOutBR, const FDTSPTS& InDTSPTS, FResidualPESData* InResidualData, bool bFlushResiduals)
 {
-	ElectraDecodersUtil::FElectraBitstreamReader br(InOutBR);
+	FBitstreamReader br(InOutBR);
 	FDTSPTS DTSPTS(InDTSPTS);
 
 	// Are we dealing with residuals?

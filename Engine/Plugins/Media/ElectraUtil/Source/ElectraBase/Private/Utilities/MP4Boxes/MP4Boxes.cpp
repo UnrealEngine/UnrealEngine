@@ -11,7 +11,7 @@ namespace Electra
 	namespace UtilitiesMP4
 	{
 
-		void FMP4BoxBase::ProcessBoxChildrenRecursively(FMP4AtomReaderHelper& InOutReader, const FMP4BoxInfo& InCurrentBoxInfo)
+		void FMP4BoxBase::ProcessBoxChildrenRecursively(FMP4AtomReader& InOutReader, const FMP4BoxInfo& InCurrentBoxInfo)
 		{
 			FMP4BoxInfo bi;
 			while(InOutReader.ParseIntoBoxInfo(bi, InCurrentBoxInfo.Offset + InCurrentBoxInfo.DataOffset + InOutReader.GetCurrentOffset()))
@@ -19,7 +19,7 @@ namespace Electra
 				TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Child = FMP4BoxFactory::Get().Create(AsWeak(), bi);
 				if (AddChildBox(Child) && !Child->IsLeafBox() && !Child->IsListOfEntries())
 				{
-					FMP4AtomReaderHelper ar(Child->BoxInfo.Data);
+					FMP4AtomReader ar(Child->BoxInfo.Data);
 					Child->ProcessBoxChildrenRecursively(ar, Child->BoxInfo);
 				}
 				InOutReader.SkipBytes(bi.Size - bi.DataOffset);
@@ -41,7 +41,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			if (Parsed->Version == 1)
 			{
@@ -94,7 +94,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			if (Parsed->Version == 1)
 			{
@@ -170,7 +170,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			FMP4BoxInfo bi;
 			while(ar.ParseIntoBoxInfo(bi, BoxInfo.Offset + BoxInfo.DataOffset + ar.GetCurrentOffset()))
 			{
@@ -219,7 +219,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			uint32 NumEntries;
 			ar.Read(NumEntries);
@@ -280,7 +280,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			if (Parsed->Version == 1)
 			{
@@ -337,7 +337,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			ar.SkipBytes(4);				// `pre_defined`
 			ar.Read(Parsed->HandlerType);
@@ -371,7 +371,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			FString Lang;
 			ar.ReadStringUTF8(Lang, ar.GetNumBytesRemaining());
@@ -399,7 +399,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 
 			// In order to parse the sample entry we need to know the media handler type.
@@ -541,7 +541,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			uint32 NumEntries;
 			ar.Read(NumEntries);
@@ -573,7 +573,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			uint32 NumEntries;
 			ar.Read(NumEntries);
@@ -604,7 +604,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			// Members of the generic `SampleEntry` class
 			ar.SkipBytes(6);
 			ar.Read(Parsed->DataReferenceIndex);
@@ -669,7 +669,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			// Members of the generic `SampleEntry` class
 			ar.SkipBytes(6);
 			ar.Read(Parsed->DataReferenceIndex);
@@ -804,7 +804,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			// Members of the generic `SampleEntry` class
 			ar.SkipBytes(6);
 			ar.Read(Parsed->DataReferenceIndex);
@@ -858,7 +858,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			// Members of the generic `SampleEntry` class
 			ar.SkipBytes(6);
 			ar.Read(Parsed->DataReferenceIndex);
@@ -894,7 +894,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			Parsed->AVCDecoderConfigurationRecord = MakeConstArrayView(ar.GetCurrentDataPointer(), ar.GetNumBytesRemaining());
 		}
 
@@ -917,7 +917,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			Parsed->HEVCDecoderConfigurationRecord = MakeConstArrayView(ar.GetCurrentDataPointer(), ar.GetNumBytesRemaining());
 		}
 
@@ -940,7 +940,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			Parsed->DOVIDecoderConfigurationRecord = MakeConstArrayView(ar.GetCurrentDataPointer(), ar.GetNumBytesRemaining());
 		}
 
@@ -963,7 +963,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			Parsed->AC3SpecificBox = MakeConstArrayView(ar.GetCurrentDataPointer(), ar.GetNumBytesRemaining());
 		}
 
@@ -986,7 +986,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			Parsed->EC3SpecificBox = MakeConstArrayView(ar.GetCurrentDataPointer(), ar.GetNumBytesRemaining());
 		}
 
@@ -1009,7 +1009,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			Parsed->FLACSpecificBox = MakeConstArrayView(ar.GetCurrentDataPointer(), ar.GetNumBytesRemaining());
 		}
 
@@ -1032,7 +1032,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			Parsed->OpusSpecificBox = MakeConstArrayView(ar.GetCurrentDataPointer(), ar.GetNumBytesRemaining());
 		}
 
@@ -1055,7 +1055,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			Parsed->VPCodecConfigurationBox = MakeConstArrayView(ar.GetCurrentDataPointer(), ar.GetNumBytesRemaining());
 		}
 
@@ -1078,7 +1078,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			Parsed->InitialObjectDescriptor = MakeConstArrayView(ar.GetCurrentDataPointer(), ar.GetNumBytesRemaining());
 		}
 
@@ -1103,7 +1103,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			Parsed->ESDescriptor = MakeConstArrayView(ar.GetCurrentDataPointer(), ar.GetNumBytesRemaining());
 		}
@@ -1128,7 +1128,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			uint32 colour_type;
 			ar.Read(colour_type);
 			if (colour_type == MakeBoxAtom('n','c','l','c') || colour_type == MakeBoxAtom('n','c','l','x'))
@@ -1176,7 +1176,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.Read(Parsed->BufferSizeDB);
 			ar.Read(Parsed->MaxBitrate);
 			ar.Read(Parsed->AverageBitrate);
@@ -1215,7 +1215,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			uint32 entry_count;
 			ar.Read(entry_count);
@@ -1261,7 +1261,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			uint32 entry_count;
 			ar.Read(entry_count);
@@ -1330,7 +1330,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			uint32 entry_count;
 			ar.Read(entry_count);
@@ -1369,7 +1369,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			ar.Read(Parsed->ConstantSampleSize);
 			ar.Read(Parsed->NumberOfSamples);
@@ -1404,7 +1404,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			ar.Read(Parsed->NumberOfEntries);
 			if (BoxInfo.Type == MakeBoxAtom('c','o','6','4'))
@@ -1447,7 +1447,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			if ((Parsed->Flags & 1) != 0)
 			{
@@ -1486,7 +1486,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			if ((Parsed->Flags & 1) != 0)
 			{
@@ -1532,7 +1532,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			if (Parsed->Version == 0)
 			{
@@ -1605,7 +1605,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			ar.Read(Parsed->GroupingType);
 		#if !UE_BUILD_SHIPPING
@@ -1667,7 +1667,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			if (Parsed->Version == 1)
 			{
@@ -1706,7 +1706,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			ar.Read(Parsed->TrackID);
 			ar.Read(Parsed->DefaultSampleDescriptionIndex);
@@ -1756,7 +1756,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			ar.Read(Parsed->SequenceNumber);
 		}
@@ -1787,7 +1787,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			ar.Read(Parsed->TrackID);
 			if ((Parsed->Flags & 1) != 0)
@@ -1900,7 +1900,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			if (Parsed->Version == 1)
 			{
@@ -1941,7 +1941,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			ar.Read(Parsed->SampleCount);
 			if ((Parsed->Flags & 1) != 0)
@@ -2096,7 +2096,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			Parsed->SystemID = MakeConstArrayView(ar.GetCurrentDataPointer(), 16);
 			ar.SkipBytes(16);
@@ -2151,7 +2151,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			if (Parsed->Version == 0)
 			{
@@ -2234,7 +2234,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			if (InitRefs.IsValid())
 			{
@@ -2358,7 +2358,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			ar.Read(Parsed->ReferenceID);
 			ar.Read(Parsed->Timescale);
@@ -2438,7 +2438,7 @@ namespace Electra
 				return;
 			}
 			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReaderHelper ar(BoxInfo.Data);
+			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			if (Parsed->Version == 1)
 			{

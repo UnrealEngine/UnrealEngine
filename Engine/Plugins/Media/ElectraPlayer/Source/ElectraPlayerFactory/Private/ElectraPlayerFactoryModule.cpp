@@ -184,6 +184,7 @@ public:
 		SupportedFileExtensions.Add(TEXT("webm"));
 		SupportedFileExtensions.Add(TEXT("mp3"));
 		SupportedFileExtensions.Add(TEXT("mpa"));
+		SupportedFileExtensions.Add(TEXT("aac"));
 #endif
 
 		// register player factory

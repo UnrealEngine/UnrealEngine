@@ -24,14 +24,14 @@ UtilsMP4::FMetadataParser::FMetadataParser()
 {
 	NumTotalItems = 0;
 
-	WellKnownItems.Emplace(ElectraDecodersUtil::MakeMP4Atom(0xa9,'n','a','m'), FMetadataTags::Title);
-	WellKnownItems.Emplace(ElectraDecodersUtil::MakeMP4Atom(0xa9,'A','R','T'), FMetadataTags::Artist);
-	WellKnownItems.Emplace(ElectraDecodersUtil::MakeMP4Atom(0xa9,'g','e','n'), FMetadataTags::Genre);
-	WellKnownItems.Emplace(ElectraDecodersUtil::MakeMP4Atom(0xa9,'d','a','y'), FMetadataTags::Date);
-	WellKnownItems.Emplace(ElectraDecodersUtil::MakeMP4Atom('d','e','s','c'), FMetadataTags::Description);
-	WellKnownItems.Emplace(ElectraDecodersUtil::MakeMP4Atom('l','d','e','s'), FMetadataTags::LongDescription);
-	WellKnownItems.Emplace(ElectraDecodersUtil::MakeMP4Atom(0xa9,'a','l','b'), FMetadataTags::Album);
-	WellKnownItems.Emplace(ElectraDecodersUtil::MakeMP4Atom(0xa9,'t','o','o'), FMetadataTags::Encoder);
+	WellKnownItems.Emplace(Electra::UtilitiesMP4::MakeBoxAtom(0xa9u,'n','a','m'), FMetadataTags::Title);
+	WellKnownItems.Emplace(Electra::UtilitiesMP4::MakeBoxAtom(0xa9u,'A','R','T'), FMetadataTags::Artist);
+	WellKnownItems.Emplace(Electra::UtilitiesMP4::MakeBoxAtom(0xa9u,'g','e','n'), FMetadataTags::Genre);
+	WellKnownItems.Emplace(Electra::UtilitiesMP4::MakeBoxAtom(0xa9u,'d','a','y'), FMetadataTags::Date);
+	WellKnownItems.Emplace(Electra::UtilitiesMP4::MakeBoxAtom('d','e','s','c'), FMetadataTags::Description);
+	WellKnownItems.Emplace(Electra::UtilitiesMP4::MakeBoxAtom('l','d','e','s'), FMetadataTags::LongDescription);
+	WellKnownItems.Emplace(Electra::UtilitiesMP4::MakeBoxAtom(0xa9u,'a','l','b'), FMetadataTags::Album);
+	WellKnownItems.Emplace(Electra::UtilitiesMP4::MakeBoxAtom(0xa9u,'t','o','o'), FMetadataTags::Encoder);
 }
 
 FString UtilsMP4::FMetadataParser::PrintableBoxAtom(const uint32 InAtom)
@@ -90,7 +90,7 @@ void UtilsMP4::FMetadataParser::AddItem(const FString& InType, const FString& In
 UtilsMP4::FMetadataParser::EResult UtilsMP4::FMetadataParser::Parse(uint32 InHandler, uint32 InHandlerReserved0, const TArray<UtilsMP4::FMetadataParser::FBoxInfo>& InBoxes)
 {
 	// We only support the Apple iTunes metadata at the moment.
-	if (InHandler != ElectraDecodersUtil::MakeMP4Atom('m','d','i','r'))
+	if (InHandler != Electra::UtilitiesMP4::MakeBoxAtom('m','d','i','r'))
 	{
 		return UtilsMP4::FMetadataParser::EResult::NotSupported;
 	}
@@ -122,7 +122,7 @@ UtilsMP4::FMetadataParser::EResult UtilsMP4::FMetadataParser::Parse(uint32 InHan
 	bool bHaveILST = false;
 	for(int32 i=0; i<InBoxes.Num(); ++i)
 	{
-		if (InBoxes[i].Type == ElectraDecodersUtil::MakeMP4Atom('i','l','s','t'))
+		if (InBoxes[i].Type == Electra::UtilitiesMP4::MakeBoxAtom('i','l','s','t'))
 		{
 			// We will actually parse all 'ilst' boxes if for some reason the metadata has
 			// been scattered across several.
@@ -140,7 +140,7 @@ void UtilsMP4::FMetadataParser::Parse(const UtilsMP4::FMetadataParser::FBoxInfo&
 		return;
 	}
 
-	ElectraDecodersUtil::FMP4AtomReader dr(InBox.Data, InBox.Size);
+	Electra::UtilitiesMP4::FMP4AtomReader dr(MakeConstArrayView<const uint8>(reinterpret_cast<const uint8*>(InBox.Data), InBox.Size));
 	while(dr.GetNumBytesRemaining() > 8)
 	{
 		int32 BoxSize;
@@ -153,7 +153,7 @@ void UtilsMP4::FMetadataParser::Parse(const UtilsMP4::FMetadataParser::FBoxInfo&
 		}
 		else switch(BoxType)
 		{
-			case ElectraDecodersUtil::MakeMP4Atom('-','-','-','-'):
+			case Electra::UtilitiesMP4::MakeBoxAtom('-','-','-','-'):
 			{
 				ParseBoxDataiTunes(dr.GetCurrentDataPointer(), BoxSize-8);
 				break;
@@ -176,7 +176,7 @@ void UtilsMP4::FMetadataParser::ParseBoxDataList(const FString& AsCategory, cons
 		return;
 	}
 
-	ElectraDecodersUtil::FMP4AtomReader dr(InBoxData, InBoxSize);
+	Electra::UtilitiesMP4::FMP4AtomReader dr(MakeConstArrayView<const uint8>(reinterpret_cast<const uint8*>(InBoxData), InBoxSize));
 
 #define RETURN_IF_READERROR(expr)	\
 	if (!(expr))					\
@@ -190,7 +190,7 @@ void UtilsMP4::FMetadataParser::ParseBoxDataList(const FString& AsCategory, cons
 		RETURN_IF_READERROR(dr.Read(BoxSize));
 		RETURN_IF_READERROR(dr.Read(BoxType));
 		CurrentOffset = dr.GetCurrentOffset();
-		if (BoxType != ElectraDecodersUtil::MakeMP4Atom('d','a','t','a'))
+		if (BoxType != Electra::UtilitiesMP4::MakeBoxAtom('d','a','t','a'))
 		{
 			continue;
 		}
@@ -353,7 +353,7 @@ void UtilsMP4::FMetadataParser::ParseBoxDataiTunes(const uint8* InBoxData, uint3
 		return;
 	}
 
-	ElectraDecodersUtil::FMP4AtomReader dr(InBoxData, InBoxSize);
+	Electra::UtilitiesMP4::FMP4AtomReader dr(MakeConstArrayView<const uint8>(reinterpret_cast<const uint8*>(InBoxData), InBoxSize));
 
 #define RETURN_IF_READERROR(expr)	\
 	if (!(expr))					\
@@ -368,7 +368,7 @@ void UtilsMP4::FMetadataParser::ParseBoxDataiTunes(const uint8* InBoxData, uint3
 		RETURN_IF_READERROR(dr.Read(BoxSize));
 		RETURN_IF_READERROR(dr.Read(BoxType));
 		CurrentOffset = dr.GetCurrentOffset();
-		if (BoxType == ElectraDecodersUtil::MakeMP4Atom('m','e','a','n'))
+		if (BoxType == Electra::UtilitiesMP4::MakeBoxAtom('m','e','a','n'))
 		{
 			// 4 reserved bytes follow
 			RETURN_IF_READERROR(dr.ReadBytes(nullptr, 4));
@@ -380,14 +380,14 @@ void UtilsMP4::FMetadataParser::ParseBoxDataiTunes(const uint8* InBoxData, uint3
 				return;
 			}
 		}
-		else if (BoxType == ElectraDecodersUtil::MakeMP4Atom('n','a','m','e'))
+		else if (BoxType == Electra::UtilitiesMP4::MakeBoxAtom('n','a','m','e'))
 		{
 			// 4 reserved bytes follow
 			RETURN_IF_READERROR(dr.ReadBytes(nullptr, 4));
 			int32 NumRemainingDataBytes = BoxSize - 8 - (dr.GetCurrentOffset() - CurrentOffset);
 			RETURN_IF_READERROR(dr.ReadStringUTF8(Name, NumRemainingDataBytes));
 		}
-		else if (BoxType == ElectraDecodersUtil::MakeMP4Atom('d','a','t','a'))
+		else if (BoxType == Electra::UtilitiesMP4::MakeBoxAtom('d','a','t','a'))
 		{
 			ParseBoxDataList(FString(TEXT("iTunes."))+Name, dr.GetCurrentDataPointer()-8, BoxSize);
 		}
@@ -685,7 +685,7 @@ bool UtilsMP4::FMP4RootBoxLocator::LocateRootBoxes(TArray<FBoxInfo>& OutBoxInfos
 				BoxInternalOffset += 8;
 			}
 
-			if (bi.Type == Make4CC('u','u','i','d'))
+			if (bi.Type == UtilitiesMP4::MakeBoxAtom('u','u','i','d'))
 			{
 				if (DataBuffer->Num() < BoxInternalOffset + 16)
 				{

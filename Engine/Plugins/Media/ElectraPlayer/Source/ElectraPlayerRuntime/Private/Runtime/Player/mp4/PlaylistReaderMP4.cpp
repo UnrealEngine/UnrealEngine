@@ -227,9 +227,9 @@ void FPlaylistReaderMP4::WorkerThread()
 	SCOPE_CYCLE_COUNTER(STAT_ElectraPlayer_MP4_PlaylistWorker);
 	CSV_SCOPED_TIMING_STAT(ElectraPlayer, MP4_PlaylistWorker);
 
-	const TArray<uint32> StopAfterBoxes { UtilsMP4::Make4CC('m','o','o','v') };
-	const TArray<uint32> ReadBoxes { UtilsMP4::Make4CC('f','t','y','p'), UtilsMP4::Make4CC('m','o','o','v') };
-	const TArray<uint32> FirstBoxes { UtilsMP4::Make4CC('f','t','y','p'), UtilsMP4::Make4CC('s','t','y','p'), UtilsMP4::Make4CC('s','i','d','x'), UtilsMP4::Make4CC('f','r','e','e'), UtilsMP4::Make4CC('s','k','i','p') };
+	const TArray<uint32> StopAfterBoxes { Electra::UtilitiesMP4::MakeBoxAtom('m','o','o','v') };
+	const TArray<uint32> ReadBoxes { Electra::UtilitiesMP4::MakeBoxAtom('f','t','y','p'), Electra::UtilitiesMP4::MakeBoxAtom('m','o','o','v') };
+	const TArray<uint32> FirstBoxes { Electra::UtilitiesMP4::MakeBoxAtom('f','t','y','p'), Electra::UtilitiesMP4::MakeBoxAtom('s','t','y','p'), Electra::UtilitiesMP4::MakeBoxAtom('s','i','d','x'), Electra::UtilitiesMP4::MakeBoxAtom('f','r','e','e'), Electra::UtilitiesMP4::MakeBoxAtom('s','k','i','p') };
 	UtilsMP4::FMP4RootBoxLocator BoxLocator;
 	TArray<UtilsMP4::FMP4RootBoxLocator::FBoxInfo> BoxInfos;
 	bool bGotBoxes = BoxLocator.LocateRootBoxes(BoxInfos, PlayerSessionServices->GetHTTPManager(), MainPlaylistURL, FirstBoxes, StopAfterBoxes, ReadBoxes, UtilsMP4::FMP4RootBoxLocator::FCancellationCheckDelegate::CreateLambda([&]()
@@ -261,10 +261,10 @@ void FPlaylistReaderMP4::WorkerThread()
 	else if (bGotBoxes && !bAbort && !bHasErrored)
 	{
 		// Do we have the `ftyp` and `moov` boxes?
-		if (BoxInfos.ContainsByPredicate([InType=UtilsMP4::Make4CC('f','t','y','p')](const UtilsMP4::FMP4RootBoxLocator::FBoxInfo& InBox){return InBox.Type == InType;}) &&
-			BoxInfos.ContainsByPredicate([InType=UtilsMP4::Make4CC('m','o','o','v')](const UtilsMP4::FMP4RootBoxLocator::FBoxInfo& InBox){return InBox.Type == InType;}))
+		if (BoxInfos.ContainsByPredicate([InType=Electra::UtilitiesMP4::MakeBoxAtom('f','t','y','p')](const UtilsMP4::FMP4RootBoxLocator::FBoxInfo& InBox){return InBox.Type == InType;}) &&
+			BoxInfos.ContainsByPredicate([InType=Electra::UtilitiesMP4::MakeBoxAtom('m','o','o','v')](const UtilsMP4::FMP4RootBoxLocator::FBoxInfo& InBox){return InBox.Type == InType;}))
 		{
-			if (BoxInfos.ContainsByPredicate([InType=UtilsMP4::Make4CC('m','d','a','t')](const UtilsMP4::FMP4RootBoxLocator::FBoxInfo& InBox){return InBox.Type == InType;}))
+			if (BoxInfos.ContainsByPredicate([InType=Electra::UtilitiesMP4::MakeBoxAtom('m','d','a','t')](const UtilsMP4::FMP4RootBoxLocator::FBoxInfo& InBox){return InBox.Type == InType;}))
 			{
 				LogMessage(IInfoLog::ELevel::Info, FString::Printf(TEXT("The mp4 at \"%s\" is not fast-startable. Consider moving the 'moov' box in front of the 'mdat' for faster startup times."), *ConnectionInfo.EffectiveURL));
 			}
@@ -272,14 +272,14 @@ void FPlaylistReaderMP4::WorkerThread()
 			MP4Parser = IParserISO14496_12::CreateParser();
 
 			// First parse the ftyp on which some elements in the moov depend.
-			ParseBuffer = BoxInfos.FindByPredicate([InType=UtilsMP4::Make4CC('f','t','y','p')](const UtilsMP4::FMP4RootBoxLocator::FBoxInfo& InBox){return InBox.Type == InType;})->DataBuffer;
+			ParseBuffer = BoxInfos.FindByPredicate([InType=Electra::UtilitiesMP4::MakeBoxAtom('f','t','y','p')](const UtilsMP4::FMP4RootBoxLocator::FBoxInfo& InBox){return InBox.Type == InType;})->DataBuffer;
 			ParsePos = 0;
 			ParseBufferSize = ParseBuffer->Num();
 			UEMediaError parseError = MP4Parser->ParseHeader(this, this, PlayerSessionServices, nullptr);
 			// If successful parse the moov
 			if (parseError == UEMEDIA_ERROR_OK || parseError == UEMEDIA_ERROR_END_OF_STREAM)
 			{
-				ParseBuffer = BoxInfos.FindByPredicate([InType=UtilsMP4::Make4CC('m','o','o','v')](const UtilsMP4::FMP4RootBoxLocator::FBoxInfo& InBox){return InBox.Type == InType;})->DataBuffer;
+				ParseBuffer = BoxInfos.FindByPredicate([InType=Electra::UtilitiesMP4::MakeBoxAtom('m','o','o','v')](const UtilsMP4::FMP4RootBoxLocator::FBoxInfo& InBox){return InBox.Type == InType;})->DataBuffer;
 				ParsePos = 0;
 				ParseBufferSize = ParseBuffer->Num();
 				parseError = MP4Parser->ParseHeader(this, this, PlayerSessionServices, nullptr);

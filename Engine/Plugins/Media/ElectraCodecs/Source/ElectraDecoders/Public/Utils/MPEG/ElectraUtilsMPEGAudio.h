@@ -109,7 +109,32 @@ namespace ElectraDecodersUtil
 
 		namespace AACUtils
 		{
+			struct ADTSheader
+			{
+				uint16 SyncWord = 0;
+				uint8 Version = 0;
+				uint8 Layer = 0;
+				uint8 ProtectionAbsent = 0;
+				uint8 Profile = 0;
+				uint8 SamplingFrequencyIndex = 0;
+				uint8 PrivateStream = 0;
+				uint8 ChannelConfiguration = 0;
+				uint8 Originality = 0;
+				uint8 Home = 0;
+				uint8 Copyrighted = 0;
+				uint8 CopyrightStart = 0;
+				uint16 FrameLength = 0;
+				uint16 BufferFullness = 0;
+				uint8 NumFrames = 0;
+				uint16 CRCifPresent = 0;
+				//
+				uint16 HeaderSize = 0;
+			};
+
 			int32 ELECTRADECODERS_API GetNumberOfChannelsFromChannelConfiguration(uint32 InChannelConfiguration);
+			int32 ELECTRADECODERS_API GetSampleRateFromFrequenceIndex(uint32 InSamplingFrequencyIndex);
+
+			bool ELECTRADECODERS_API ParseADTSHeader(ADTSheader& OutHeader, const TConstArrayView<uint8>& InHeaderData);
 		}
 
 

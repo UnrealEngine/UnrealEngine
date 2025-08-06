@@ -14,7 +14,7 @@
 #include "IElectraDecoderOutputAudio.h"
 #include "ElectraDecodersUtils.h"
 #include "Utils/ElectraBitstreamProcessorDefault.h"
-#include "Utils/MPEG/ElectraUtilsMP4.h"		// for parsing the 'dOps' box
+#include "Utilities/UtilitiesMP4.h"		// for parsing the 'dOps' box
 
 #include "opus_multistream.h"
 
@@ -320,7 +320,7 @@ bool FElectraOpusDecoder::Parse_dOps(FDOpsConfig& OutConfig, const TArray<uint8>
 		return !bFailOnError ? false : PostError(0, TEXT("Incomplete 'dOps' box"), ERRCODE_INTERNAL_FAILED_TO_PARSE_CSD);
 	}
 
-	ElectraDecodersUtil::FMP4AtomReader rd(IndOpsBox.GetData(), IndOpsBox.Num());
+	Electra::UtilitiesMP4::FMP4AtomReader rd(IndOpsBox);
 	uint32 Value32;
 	uint16 Value16;
 	uint8 Value8;

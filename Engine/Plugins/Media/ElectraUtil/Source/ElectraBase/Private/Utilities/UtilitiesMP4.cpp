@@ -11,31 +11,32 @@
 
 namespace Electra
 {
+
 namespace UtilitiesMP4
 {
 
 
-FMP4AtomReaderHelper::FMP4AtomReaderHelper(const TConstArrayView<uint8>& InData)
+FMP4AtomReader::FMP4AtomReader(const TConstArrayView<uint8>& InData)
 	: DataPtr(InData.GetData()), DataSize(InData.Num()), CurrentOffset(0)
 {
 }
 
-int64 FMP4AtomReaderHelper::GetCurrentOffset() const
+int64 FMP4AtomReader::GetCurrentOffset() const
 {
 	return CurrentOffset;
 }
 
-int64 FMP4AtomReaderHelper::GetNumBytesRemaining() const
+int64 FMP4AtomReader::GetNumBytesRemaining() const
 {
 	return DataSize - GetCurrentOffset();
 }
 
-const uint8* FMP4AtomReaderHelper::GetCurrentDataPointer() const
+const uint8* FMP4AtomReader::GetCurrentDataPointer() const
 {
 	return GetNumBytesRemaining() ? DataPtr + GetCurrentOffset() : nullptr;
 }
 
-void FMP4AtomReaderHelper::SetCurrentOffset(int64 InNewOffset)
+void FMP4AtomReader::SetCurrentOffset(int64 InNewOffset)
 {
 	check(InNewOffset >= 0 && InNewOffset <= DataSize);
 	if (InNewOffset >= 0 && InNewOffset <= DataSize)
@@ -44,7 +45,7 @@ void FMP4AtomReaderHelper::SetCurrentOffset(int64 InNewOffset)
 	}
 }
 
-bool FMP4AtomReaderHelper::ReadVersionAndFlags(uint8& OutVersion, uint32& OutFlags)
+bool FMP4AtomReader::ReadVersionAndFlags(uint8& OutVersion, uint32& OutFlags)
 {
 	uint32 VersionAndFlags = 0;
 	if (!Read(VersionAndFlags))
@@ -56,7 +57,7 @@ bool FMP4AtomReaderHelper::ReadVersionAndFlags(uint8& OutVersion, uint32& OutFla
 	return true;
 }
 
-bool FMP4AtomReaderHelper::ReadString(FString& OutString, uint16 InNumBytes)
+bool FMP4AtomReader::ReadString(FString& OutString, uint16 InNumBytes)
 {
 	OutString.Empty();
 	if (InNumBytes == 0)
@@ -80,7 +81,7 @@ bool FMP4AtomReaderHelper::ReadString(FString& OutString, uint16 InNumBytes)
 	return false;
 }
 
-bool FMP4AtomReaderHelper::ReadStringUTF8(FString& OutString, int32 InNumBytes)
+bool FMP4AtomReader::ReadStringUTF8(FString& OutString, int32 InNumBytes)
 {
 	OutString.Empty();
 	if (InNumBytes == 0)
@@ -107,7 +108,7 @@ bool FMP4AtomReaderHelper::ReadStringUTF8(FString& OutString, int32 InNumBytes)
 	return false;
 }
 
-bool FMP4AtomReaderHelper::ReadStringUTF16(FString& OutString, int32 InNumBytes)
+bool FMP4AtomReader::ReadStringUTF16(FString& OutString, int32 InNumBytes)
 {
 	OutString.Empty();
 	if (InNumBytes == 0)
@@ -137,7 +138,7 @@ bool FMP4AtomReaderHelper::ReadStringUTF16(FString& OutString, int32 InNumBytes)
 	return false;
 }
 
-bool FMP4AtomReaderHelper::ReadAsNumber(uint64& OutValue, int32 InNumBytes)
+bool FMP4AtomReader::ReadAsNumber(uint64& OutValue, int32 InNumBytes)
 {
 	OutValue = 0;
 	if (InNumBytes < 0 || InNumBytes > 8)
@@ -155,7 +156,7 @@ bool FMP4AtomReaderHelper::ReadAsNumber(uint64& OutValue, int32 InNumBytes)
 	}
 	return true;
 }
-bool FMP4AtomReaderHelper::ReadAsNumber(int64& OutValue, int32 InNumBytes)
+bool FMP4AtomReader::ReadAsNumber(int64& OutValue, int32 InNumBytes)
 {
 	OutValue = 0;
 	if (InNumBytes < 0 || InNumBytes > 8)
@@ -177,7 +178,7 @@ bool FMP4AtomReaderHelper::ReadAsNumber(int64& OutValue, int32 InNumBytes)
 	}
 	return true;
 }
-bool FMP4AtomReaderHelper::ReadAsNumber(float& OutValue)
+bool FMP4AtomReader::ReadAsNumber(float& OutValue)
 {
 	uint32 Flt;
 	if (Read(Flt))
@@ -187,7 +188,7 @@ bool FMP4AtomReaderHelper::ReadAsNumber(float& OutValue)
 	}
 	return false;
 }
-bool FMP4AtomReaderHelper::ReadAsNumber(double& OutValue)
+bool FMP4AtomReader::ReadAsNumber(double& OutValue)
 {
 	uint64 Dbl;
 	if (Read(Dbl))
@@ -198,12 +199,12 @@ bool FMP4AtomReaderHelper::ReadAsNumber(double& OutValue)
 	return false;
 }
 
-bool FMP4AtomReaderHelper::ReadBytes(void* Buffer, int32 InNumBytes)
+bool FMP4AtomReader::ReadBytes(void* Buffer, int32 InNumBytes)
 {
 	return ReadData(Buffer, InNumBytes) == InNumBytes;
 }
 
-int32 FMP4AtomReaderHelper::ReadData(void* IntoBuffer, int32 NumBytesToRead)
+int32 FMP4AtomReader::ReadData(void* IntoBuffer, int32 NumBytesToRead)
 {
 	if (NumBytesToRead <= 0)
 	{
@@ -222,7 +223,7 @@ int32 FMP4AtomReaderHelper::ReadData(void* IntoBuffer, int32 NumBytesToRead)
 	return -1;
 }
 
-bool FMP4AtomReaderHelper::ParseIntoBoxInfo(FMP4BoxInfo& OutBoxInfo, int64 InAtFileOffset)
+bool FMP4AtomReader::ParseIntoBoxInfo(FMP4BoxInfo& OutBoxInfo, int64 InAtFileOffset)
 {
 	// Clear output with default values before continuing.
 	OutBoxInfo = FMP4BoxInfo();
@@ -404,7 +405,7 @@ bool FMP4BoxTreeParser::ParseBoxTreeInternal(const TWeakPtr<FMP4BoxBase>& InPare
 		int64 NextBoxOffset = BoxTree->GetBoxFileOffset() + BoxTree->GetBoxDataOffset();
 		while(BoxBytesRemaining > 0)
 		{
-			FMP4AtomReaderHelper bh(MakeConstArrayView(BoxData, BoxBytesRemaining));
+			FMP4AtomReader bh(MakeConstArrayView(BoxData, BoxBytesRemaining));
 			FMP4BoxInfo bi;
 			if (!bh.ParseIntoBoxInfo(bi, NextBoxOffset))
 			{
@@ -553,7 +554,5 @@ FString FFileDataReader::GetLastError()
 {
 	return LastError;
 }
-
-
 
 } // namespace Electra

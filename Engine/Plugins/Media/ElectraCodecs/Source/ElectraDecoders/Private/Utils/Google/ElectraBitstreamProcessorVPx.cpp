@@ -3,7 +3,7 @@
 #include "Utils/Google/ElectraBitstreamProcessorVPx.h"
 #include "Utils/Google/ElectraUtilsVPxVideo.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo.h"	// because information may be carried in mp4 specific boxes
-#include "Utils/MPEG/ElectraUtilsMP4.h"
+#include "Utilities/UtilitiesMP4.h"
 #include "IElectraDecoderFeaturesAndOptions.h"
 #include "ElectraDecodersUtils.h"
 

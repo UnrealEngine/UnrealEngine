@@ -11,36 +11,15 @@
 #include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
 #include "TrackFormatInfo.h"
 
-#include "IElectraPlayerDecoderResourceManager.h"
 #include "IElectraDecoder.h"
 #include "IElectraDecoderOutputVideo.h"
 #include "IElectraDecoderOutputAudio.h"
-#include "IElectraPlayerRuntimeModule.h"
 #include "ElectraDecodersUtils.h"
 
 #include "MediaSamples.h"
-#include "MediaRendererBase.h"
 #include "MediaDecoderOutput.h"
 #include "ElectraTextureSample.h"
 #include "IElectraAudioSample.h"
-
-
-namespace ProtronDecoderHelpers
-{
-	class FDecoderOutputPointerWrapper : public Electra::IMediaRenderer::IBuffer
-	{
-	public:
-		FDecoderOutputPointerWrapper(FVideoDecoderOutputPtr InPtr) : Ptr(MoveTemp(InPtr))
-		{ HelperDict.Set(Electra::RenderOptionKeys::Texture, Electra::FVariantValue(Ptr)); }
-		const Electra::FParamDict& GetBufferProperties() const override
-		{ return HelperDict; }
-		Electra::FParamDict& GetMutableBufferProperties() override
-		{ return HelperDict; }
-	private:
-		Electra::FParamDict HelperDict;
-		FVideoDecoderOutputPtr Ptr;
-	};
-}
 
 
 
@@ -952,13 +931,11 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 				// Send the output along?
 				if (bSendToOutput)
 				{
-					TSharedPtr<IElectraDecoderVideoOutput, ESPMode::ThreadSafe> VideoDecoderOutput = StaticCastSharedPtr<IElectraDecoderVideoOutput>(CurrentDecoderOutput);
-					FVideoDecoderOutputPtr NewDecoderOutput = VideoDecoderOutputPool->AcquireShared();
-					// Note: If we need to be informed when the decoder output is no longer needed we
-					//       could set ourselves or some notification wrapper as the owner (derived from IDecoderOutputOwner)
-					//       to receive a SampleReleasedToPool() callback.
-					//NewDecoderOutput->SetOwner(SharedThis(this));
-					ProtronDecoderHelpers::FDecoderOutputPointerWrapper DecOutputPtrWrapper(NewDecoderOutput);
+					auto VideoDecoderOutput = StaticCastSharedPtr<IElectraDecoderVideoOutput>(CurrentDecoderOutput);
+
+					FElectraTextureSamplePtr OutputTextureSample = VideoDecoderOutputPool->AcquireShared();
+					// Note: If we need to be informed when the output sample is no longer needed we
+					//       could bind a delegate to it via GetReleaseDelegate()
 					TSharedPtr<Electra::FParamDict, ESPMode::ThreadSafe> BufferProperties = MakeShared<Electra::FParamDict, ESPMode::ThreadSafe>();
 
 					Electra::FTimeValue OutputPTS, OutputDur;
@@ -987,11 +964,9 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 					}
 
 					FString DecoderOutputErrorMsg;
-					if (ensure(FElectraPlayerDecoderResourceManager::SetupRenderBufferFromDecoderOutput(DecoderOutputErrorMsg, &DecOutputPtrWrapper, BufferProperties, VideoDecoderOutput, PlatformResource)))
+					if (ensure(FElectraDecodersPlatformResources::SetupOutputTextureSample(DecoderOutputErrorMsg, OutputTextureSample, VideoDecoderOutput, BufferProperties, DecoderPlatformResource)))
 					{
-						FElectraTextureSampleRef TextureSample = Params.TexturePool->AcquireShared();
-						TextureSample->Initialize(NewDecoderOutput.Get());
-						Params.SampleQueueInterface->EnqueueVideoSample(TextureSample, RawPTS, RawDur);
+						Params.SampleQueueInterface->EnqueueVideoSample(OutputTextureSample.ToSharedRef(), RawPTS, RawDur);
 					}
 				}
 				CurrentDecoderOutput.Reset();
@@ -1074,11 +1049,12 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 							// Anything remaining to pass along?
 							if (NumSamplesProduced)
 							{
-								// Pre-initialize the sample without copying data.
-								if (AudioSample->Initialize(nullptr, EMediaAudioSampleFormat::Float, (uint32)NumberOfChannels, (uint32)NumSamplesProduced, (uint32)SamplingRate, PTS, Dur))
+								// Allocate the sample buffer.
+								if (AudioSample->AllocateFor(EMediaAudioSampleFormat::Float, (uint32)NumberOfChannels, (uint32)NumSamplesProduced))
 								{
-
-									AudioChannelMapper.MapChannels(const_cast<void*>(AudioSample->GetBuffer()), (int32)AudioSample->GetAllocatedSize(),
+									// Set the sample parameters and copy the data.
+									AudioSample->SetParameters((uint32)SamplingRate, PTS, Dur);
+									AudioChannelMapper.MapChannels(AudioSample->GetWritableBuffer(), (int32)AudioSample->GetAllocatedSize(),
 																	ElectraDecodersUtil::AdvancePointer(PCMBuffer, ByteOffsetToFirstSample), NumSamplesProduced * NumBytesPerFrame, NumSamplesProduced);
 									Params.SampleQueueInterface->EnqueueAudioSample(AudioSample);
 								}
@@ -1127,10 +1103,10 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::DestroyDecoder()
 		DecoderBitstreamProcessor->Clear();
 		DecoderBitstreamProcessor.Reset();
 	}
-	if (PlatformResource)
+	if (DecoderPlatformResource)
 	{
-		FElectraPlayerDecoderResourceManager::GetDelegate()->ReleasePlatformResource(this, PlatformResource);
-		PlatformResource = nullptr;
+		FElectraDecodersPlatformResources::ReleasePlatformVideoResource(this, DecoderPlatformResource);
+		DecoderPlatformResource = nullptr;
 	}
 }
 
@@ -1151,9 +1127,6 @@ bool FElectraProtronPlayer::FImpl::FDecoderThread::CreateDecoder()
 	// Get the decoder factory module.
 	IElectraCodecFactoryModule* FactoryModule = static_cast<IElectraCodecFactoryModule*>(FModuleManager::Get().GetModule(TEXT("ElectraCodecFactory")));
 	check(FactoryModule);
-	// And since we piggyback on the Electra Player decoder output handling and conversion we need the plugin as well.
-	IElectraPlayerRuntimeModule* PluginModule = static_cast<IElectraPlayerRuntimeModule*>(FModuleManager::Get().GetModule(TEXT("ElectraPlayerRuntime")));
-	check(PluginModule && PluginModule->IsInitialized());
 
 	CurrentCodecSpecificData.Empty();
 	CurrentColorimetry.Reset();
@@ -1230,29 +1203,27 @@ bool FElectraProtronPlayer::FImpl::FDecoderThread::CreateDecoder()
 		return false;
 	}
 
-	// Create a decoder instance, for which we need to get delegates from the Electra Player.
-	TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> ElectraDecoderResourceDelegate = FElectraPlayerDecoderResourceManager::GetDelegate();
+
 	// Create platform specific resources to be used with the new decoder.
-	check(PlatformResource == nullptr);
+	check(DecoderPlatformResource == nullptr);
 	if (DecoderTypeIndex == CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video))
 	{
-		PlatformResource = ElectraDecoderResourceDelegate->CreatePlatformResource(this, IElectraDecoderResourceDelegateBase::EDecoderPlatformResourceType::Video, DecoderCfgParams);
+		DecoderPlatformResource = FElectraDecodersPlatformResources::CreatePlatformVideoResource(this, DecoderCfgParams);
 	}
-	//DecoderCreateCfg.Emplace(TEXT("platformresource"), FVariant((uint64)PlatformResource));
 
-	// Try to create the decoder now.
+	// Create a decoder instance.
 	DecoderInstance = DecoderFactory->CreateDecoderForFormat(DecoderFormat, DecoderCfgParams);
 	if (!DecoderInstance.IsValid())
 	{
-		ElectraDecoderResourceDelegate->ReleasePlatformResource(this, PlatformResource);
-		PlatformResource = nullptr;
+		FElectraDecodersPlatformResources::ReleasePlatformVideoResource(this, DecoderPlatformResource);
+		DecoderPlatformResource = nullptr;
 		LastErrorMessage = FString::Printf(TEXT("Failed to create decoder for format \"%s\"."), *DecoderFormat);
 		return false;
 	}
 	if (DecoderInstance->GetError().IsSet())
 	{
-		ElectraDecoderResourceDelegate->ReleasePlatformResource(this, PlatformResource);
-		PlatformResource = nullptr;
+		FElectraDecodersPlatformResources::ReleasePlatformVideoResource(this, DecoderPlatformResource);
+		DecoderPlatformResource = nullptr;
 		LastErrorMessage = DecoderInstance->GetError().GetMessage();
 		return false;
 	}

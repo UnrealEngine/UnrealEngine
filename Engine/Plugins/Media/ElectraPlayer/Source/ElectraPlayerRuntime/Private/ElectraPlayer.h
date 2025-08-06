@@ -26,8 +26,9 @@
 
 #include "IAnalyticsProviderET.h"
 
+#include "OutputHandler.h"
 #include "ElectraTextureSample.h"
-#include "ElectraPlayerAudioSample.h"
+#include "IElectraAudioSample.h"
 
 #include "Player/AdaptiveStreamingPlayer.h"
 #include "MediaStreamMetadata.h"
@@ -38,16 +39,11 @@
 
 
 
-class FVideoDecoderOutput;
-using FVideoDecoderOutputPtr = TSharedPtr<FVideoDecoderOutput, ESPMode::ThreadSafe>;
-class IAudioDecoderOutput;
-using IAudioDecoderOutputPtr = TSharedPtr<IAudioDecoderOutput, ESPMode::ThreadSafe>;
 class IMetaDataDecoderOutput;
 using IMetaDataDecoderOutputPtr = TSharedPtr<IMetaDataDecoderOutput, ESPMode::ThreadSafe>;
 class ISubtitleDecoderOutput;
 using ISubtitleDecoderOutputPtr = TSharedPtr<ISubtitleDecoderOutput, ESPMode::ThreadSafe>;
 
-class FElectraRendererVideo;
 class FElectraRendererAudio;
 
 using namespace Electra;
@@ -178,9 +174,9 @@ public:
 	//-------------------------------------------------------------------------
 	// Implementation methods
 	//
-	void OnVideoDecoded(const FVideoDecoderOutputPtr& InDecoderOutput, bool bInDoNotRender);
+	void OnVideoDecoded(FElectraTextureSamplePtr InSample);
 	void OnVideoFlush();
-	void OnAudioDecoded(const IAudioDecoderOutputPtr& InDecoderOutput);
+	void OnAudioDecoded(FElectraAudioSamplePtr InSample);
 	void OnAudioFlush();
 	void OnSubtitleDecoded(ISubtitleDecoderOutputPtr InDecoderOutput);
 	void OnSubtitleFlush();
@@ -307,9 +303,9 @@ private:
 		/** The media player itself **/
 		TSharedPtr<IAdaptiveStreamingPlayer, ESPMode::ThreadSafe> AdaptivePlayer;
 
-		/** Renderers to use **/
-		TSharedPtr<FElectraRendererVideo, ESPMode::ThreadSafe> RendererVideo;
-		TSharedPtr<FElectraRendererAudio, ESPMode::ThreadSafe> RendererAudio;
+		/** Output buffer handlers */
+		TSharedPtr<FOutputHandlerVideo, ESPMode::ThreadSafe> VideoOutputHandler;
+		TSharedPtr<FOutputHandlerAudio, ESPMode::ThreadSafe> AudioOutputHandler;
 
 		/** Media samples to delete when closing */
 		TUniquePtr<FMediaSamples> MediaSamplesToDelete;
@@ -745,7 +741,7 @@ private:
 	/** Output sample pools */
 	TSharedPtr<FElectraTextureSamplePool, ESPMode::ThreadSafe> OutputTexturePool;
 	int64 OutputTexturePoolDecoderID = 0;
-	FElectraPlayerAudioSamplePool OutputAudioPool;
+	TSharedPtr<FElectraAudioSamplePool, ESPMode::ThreadSafe> OutputAudioSamplePool;
 
 	/** Application system event handler */
 	TSharedPtr<Electra::FApplicationTerminationHandler, ESPMode::ThreadSafe> AppTerminationHandler;

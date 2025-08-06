@@ -818,6 +818,7 @@ IManifest::FResult FManifestMPEGAudioInternal::FTimelineAssetMPEGAudio::GetStart
 			req->MPEGHeaderMask = MPEGInfoHeader.MPEGHeaderMask;
 			req->MPEGHeaderExpectedValue = MPEGInfoHeader.MPEGHeaderExpectedValue;
 			req->CBRFrameSize = MPEGInfoHeader.CBRFrameSize;
+			req->bIsAAC = MPEGInfoHeader.Type == FMPEGAudioInfoHeader::EType::ISO_14496_3;
 			req->bIsVBR = MPEGInfoHeader.bIsVBR;
 			req->bIsLive = true;
 			req->CodecInfo = MPEGInfoHeader.CodecInfo;
@@ -960,6 +961,7 @@ IManifest::FResult FManifestMPEGAudioInternal::FTimelineAssetMPEGAudio::GetStart
 				req->MPEGHeaderMask = MPEGInfoHeader.MPEGHeaderMask;
 				req->MPEGHeaderExpectedValue = MPEGInfoHeader.MPEGHeaderExpectedValue;
 				req->CBRFrameSize = MPEGInfoHeader.CBRFrameSize;
+				req->bIsAAC = MPEGInfoHeader.Type == FMPEGAudioInfoHeader::EType::ISO_14496_3;
 				req->bIsVBR = MPEGInfoHeader.bIsVBR;
 				req->bIsLive = false;
 				req->Duration = kSegmentDuration;
@@ -1101,7 +1103,7 @@ FErrorDetail FManifestMPEGAudioInternal::FRepresentationMPEGAudio::CreateFrom(co
 	{
 		Name = TEXT("Unknown");
 	}
-	
+
 	// Language?
 	if (InHeader.ID3v2.IsValid() && InHeader.ID3v2->HaveTag(Utils::Make4CC('T','L','A','N')))
 	{

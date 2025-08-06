@@ -255,7 +255,7 @@ public:
 	{
 		return 1;
 	}
-	TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe> GetBufferDataByIndex(int32 InBufferIndex) const override
+	TSharedPtr<TArray64<uint8>, ESPMode::ThreadSafe> GetBufferDataByIndex(int32 InBufferIndex) const override
 	{
 		check(InBufferIndex == 0);
 		// No CPU data here.
@@ -270,11 +270,11 @@ public:
 		}
 		return nullptr;
 	}
-	EElectraDecoderPlatformPixelFormat GetBufferFormatByIndex(int32 InBufferIndex) const override
+	EPixelFormat GetBufferFormatByIndex(int32 InBufferIndex) const override
 	{
 		return BufferFormat;
 	}
-	EElectraDecoderPlatformPixelEncoding GetBufferEncodingByIndex(int32 InBufferIndex) const override
+	EElectraTextureSamplePixelEncoding GetBufferEncodingByIndex(int32 InBufferIndex) const override
 	{
 		return BufferEncoding;
 	}
@@ -322,8 +322,8 @@ public:
 	bool bDoNotOutput = false;
 
 	uint32 Codec4CC = 0;
-	EElectraDecoderPlatformPixelFormat BufferFormat = EElectraDecoderPlatformPixelFormat::INVALID;
-	EElectraDecoderPlatformPixelEncoding BufferEncoding = EElectraDecoderPlatformPixelEncoding::Native;
+	EPixelFormat BufferFormat = EPixelFormat::PF_Unknown;
+	EElectraTextureSamplePixelEncoding BufferEncoding = EElectraTextureSamplePixelEncoding::Native;
 
 
 	TSharedPtr<FDecodedPictureBuffer, ESPMode::ThreadSafe> OwningDPB;

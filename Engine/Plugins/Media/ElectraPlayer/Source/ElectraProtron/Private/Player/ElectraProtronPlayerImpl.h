@@ -16,11 +16,12 @@
 #include "Utilities/MP4Boxes/MP4Track.h"
 #include "TrackFormatInfo.h"
 #include "IElectraDecoder.h"
-#include "IElectraPlayerDecoderResourceManager.h"
+#include "ElectraDecodersPlatformResources.h"
+#include "MediaSamples.h"
+#include "ElectraTextureSample.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
 #include "Utils/AudioChannelMapper.h"
-#include "Decoder/VideoDecoderHelpers.h"
-#include "MediaSamples.h"
+#include "Utils/VideoDecoderHelpers.h"
 #include "ElectraProtronPlayerCache.h"
 
 
@@ -553,7 +554,7 @@ private:
 		FDecoderThread(const FConfig& InConfig, int32 InCodecTypeIndex)
 			: Config(InConfig), DecoderTypeIndex(InCodecTypeIndex)
 		{
-			VideoDecoderOutputPool = FVideoPool::Create();
+			VideoDecoderOutputPool = MakeShareable(new FElectraTextureSamplePool);
 		}
 
 		// Inherited from FRunnable
@@ -688,7 +689,7 @@ private:
 		TSharedPtr<IElectraDecoderBitstreamProcessor, ESPMode::ThreadSafe> DecoderBitstreamProcessor;
 
 		TMap<FString, FVariant> CurrentCodecSpecificData;
-		IElectraDecoderResourceDelegateBase::IDecoderPlatformResource* PlatformResource = nullptr;
+		FElectraDecodersPlatformResources::IDecoderPlatformResource* DecoderPlatformResource = nullptr;
 		TUniquePtr<FInDecoder> CurrentInputSample;
 		TSharedPtr<IElectraDecoderOutput, ESPMode::ThreadSafe> CurrentDecoderOutput;
 		TUniquePtr<FInDecoder> InputForCurrentDecoderOutput;
@@ -703,8 +704,7 @@ private:
 		bool bWaitForSyncSample = true;
 		bool bWarnedMissingSyncSample = false;
 
-		using FVideoPool = TDecoderOutputObjectPool<FVideoDecoderOutput, FElectraPlayerDecoderResourceManager::FVideo>;
-		TSharedPtr<FVideoPool, ESPMode::ThreadSafe> VideoDecoderOutputPool;
+		TSharedPtr<FElectraTextureSamplePool, ESPMode::ThreadSafe> VideoDecoderOutputPool;
 	};
 
 	FLoaderThread VideoLoaderThread {Config, CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video)};

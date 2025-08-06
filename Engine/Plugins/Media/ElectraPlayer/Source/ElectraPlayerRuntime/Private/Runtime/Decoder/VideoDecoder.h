@@ -8,10 +8,10 @@
 #include "Decoder/DecoderBase.h"
 
 
-
 namespace Electra
 {
 	class IPlayerSessionServices;
+	class FOutputHandlerVideo;
 
 
 	class IVideoDecoder : public IDecoderBase, public IAccessUnitBufferInterface, public IDecoderAUBufferDiags, public IDecoderReadyBufferDiags
@@ -23,6 +23,8 @@ namespace Electra
 
 		virtual ~IVideoDecoder() = default;
 
+		virtual void SetOutputHandler(TSharedPtr<FOutputHandlerVideo, ESPMode::ThreadSafe> InOutputHandler) = 0;
+
 		virtual void SetPlayerSessionServices(IPlayerSessionServices* SessionServices) = 0;
 
 		virtual void Open(TSharedPtrTS<FAccessUnit::CodecData> InCodecData, FParamDict&& InAdditionalOptions, const FStreamCodecInformation* InMaxStreamConfiguration) = 0;
@@ -33,7 +35,6 @@ namespace Electra
 		//-------------------------------------------------------------------------
 		// Methods from IDecoderBase
 		//
-		virtual void SetRenderer(TSharedPtr<IMediaRenderer, ESPMode::ThreadSafe> InRenderer) = 0;
 		virtual void SuspendOrResumeDecoder(bool bSuspend, const FParamDict& InOptions) = 0;
 
 		//-------------------------------------------------------------------------
@@ -61,4 +62,3 @@ namespace Electra
 	};
 
 } // namespace Electra
-

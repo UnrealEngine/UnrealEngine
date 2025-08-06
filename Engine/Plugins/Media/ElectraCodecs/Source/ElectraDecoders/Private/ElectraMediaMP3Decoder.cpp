@@ -12,7 +12,7 @@
 #include "IElectraDecoder.h"
 #include "IElectraDecoderOutputAudio.h"
 #include "ElectraDecodersUtils.h"
-#include "Utils/ElectraBitstreamReader.h"
+#include "Utilities/ElectraBitstream.h"
 #include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
 #include "Utils/ElectraBitstreamProcessorDefault.h"
 

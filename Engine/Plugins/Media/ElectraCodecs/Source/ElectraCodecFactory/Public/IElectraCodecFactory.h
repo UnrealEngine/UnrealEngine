@@ -7,7 +7,6 @@
 #include "Containers/Map.h"
 #include "Misc/Variant.h"
 
-#include "IElectraDecoderResourceDelegate.h"
 class IElectraDecoder;
 
 

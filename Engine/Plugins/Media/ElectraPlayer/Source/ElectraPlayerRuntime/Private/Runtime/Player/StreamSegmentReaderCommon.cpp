@@ -23,11 +23,11 @@
 #include "Utilities/TimeUtilities.h"
 #include "Utilities/UtilsMP4.h"
 #include "Utilities/UtilsMPEG.h"
+#include "Utilities/ElectraBitstream.h"
 #include "Utils/Google/ElectraUtilsVPxVideo.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
 #include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
-#include "Utils/ElectraBitstreamReader.h"
 #include "Misc/TVariant.h"
 #include "BufferedDataReader.h"
 
@@ -777,10 +777,10 @@ void FStreamSegmentReaderCommon::FStreamHandler::HandleRequest()
 			};
 			// ISO/IEC 14496-12 ?
 			const uint32 boxName = GetUINT32BE(ProbeBytes + 4);
-			if (boxName == UtilsMP4::Make4CC('s','t','y','p') || boxName == UtilsMP4::Make4CC('m','o','o','f') || boxName == UtilsMP4::Make4CC('s','i','d','x')
-				|| boxName == UtilsMP4::Make4CC('f','t','y','p') || boxName == UtilsMP4::Make4CC('m','o','o','v') || boxName == UtilsMP4::Make4CC('e','m','s','g')
-				|| boxName == UtilsMP4::Make4CC('f','r','e','e') || boxName == UtilsMP4::Make4CC('s','k','i','p') || boxName == UtilsMP4::Make4CC('s','s','i','x')
-				|| boxName == UtilsMP4::Make4CC('p','r','f','t') || boxName == UtilsMP4::Make4CC('u','d','t','a'))
+			if (boxName == Electra::UtilitiesMP4::MakeBoxAtom('s','t','y','p') || boxName == Electra::UtilitiesMP4::MakeBoxAtom('m','o','o','f') || boxName == Electra::UtilitiesMP4::MakeBoxAtom('s','i','d','x')
+				|| boxName == Electra::UtilitiesMP4::MakeBoxAtom('f','t','y','p') || boxName == Electra::UtilitiesMP4::MakeBoxAtom('m','o','o','v') || boxName == Electra::UtilitiesMP4::MakeBoxAtom('e','m','s','g')
+				|| boxName == Electra::UtilitiesMP4::MakeBoxAtom('f','r','e','e') || boxName == Electra::UtilitiesMP4::MakeBoxAtom('s','k','i','p') || boxName == Electra::UtilitiesMP4::MakeBoxAtom('s','s','i','x')
+				|| boxName == Electra::UtilitiesMP4::MakeBoxAtom('p','r','f','t') || boxName == Electra::UtilitiesMP4::MakeBoxAtom('u','d','t','a'))
 			{
 				ContainerFormat = FStreamSegmentRequestCommon::EContainerFormat::ISO_14496_12;
 			}
@@ -1078,8 +1078,8 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 		};
 		// ISO/IEC 14496-12 ?
 		const uint32 boxName = InitDataSize >= 8 ? GetUINT32BE(InitDataPtr + 4) : 0;
-		if (boxName == UtilsMP4::Make4CC('f','t','y','p') || boxName == UtilsMP4::Make4CC('f','r','e','e') || boxName == UtilsMP4::Make4CC('s','k','i','p')
-			|| boxName == UtilsMP4::Make4CC('p','d','i','n') || boxName == UtilsMP4::Make4CC('u','d','t','a'))
+		if (boxName == Electra::UtilitiesMP4::MakeBoxAtom('f','t','y','p') || boxName == Electra::UtilitiesMP4::MakeBoxAtom('f','r','e','e') || boxName == Electra::UtilitiesMP4::MakeBoxAtom('s','k','i','p')
+			|| boxName == Electra::UtilitiesMP4::MakeBoxAtom('p','d','i','n') || boxName == Electra::UtilitiesMP4::MakeBoxAtom('u','d','t','a'))
 		{
 			StaticSegmentDataReader.SetSourceBuffer(ResponseBuffer);
 			ContainerFormat = FStreamSegmentRequestCommon::EContainerFormat::ISO_14496_12;
@@ -1115,8 +1115,8 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 		// For self-initializing media we need to locate the 'moov' box.
 		UtilsMP4::FMP4RootBoxLocator BoxLocator;
 		TArray<UtilsMP4::FMP4RootBoxLocator::FBoxInfo> Boxes;
-		const TArray<uint32> FirstBox { UtilsMP4::Make4CC('f','t','y','p') };
-		const TArray<uint32> MoovBox { UtilsMP4::Make4CC('m','o','o','v') };
+		const TArray<uint32> FirstBox { Electra::UtilitiesMP4::MakeBoxAtom('f','t','y','p') };
+		const TArray<uint32> MoovBox { Electra::UtilitiesMP4::MakeBoxAtom('m','o','o','v') };
 		bool bSuccess = BoxLocator.LocateRootBoxes(Boxes, PlayerSessionService->GetHTTPManager(), InitURLToUse.Url.URL, FirstBox, MoovBox, MoovBox, UtilsMP4::FMP4RootBoxLocator::FCancellationCheckDelegate::CreateLambda([&]()
 		{
 			return HasReadBeenAborted();
@@ -1137,7 +1137,7 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 			SetError(FString::Printf(TEXT("Self-initializing media 'moov' scan error: %s"),	*ErrMsg), INTERNAL_SEG_ERROR_INIT_SEGMENT_DOWNLOAD_ERROR);
 			return false;
 		}
-		const UtilsMP4::FMP4RootBoxLocator::FBoxInfo* Moov = Boxes.FindByPredicate([InType=UtilsMP4::Make4CC('m','o','o','v')](const UtilsMP4::FMP4RootBoxLocator::FBoxInfo& InBox){return InBox.Type == InType;});
+		const UtilsMP4::FMP4RootBoxLocator::FBoxInfo* Moov = Boxes.FindByPredicate([InType=Electra::UtilitiesMP4::MakeBoxAtom('m','o','o','v')](const UtilsMP4::FMP4RootBoxLocator::FBoxInfo& InBox){return InBox.Type == InType;});
 		if (Moov)
 		{
 			StaticSegmentDataReader.SetSourceBuffer(Moov->DataBuffer);
@@ -3155,7 +3155,7 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 						return EHandleResult::Failed;
 					}
 
-					ElectraDecodersUtil::FElectraBitstreamReader br(ProbeBytes, kNumProbeBytesNeeded);
+					FBitstreamReader br(ProbeBytes, kNumProbeBytesNeeded);
 					br.SkipBits(12);	// sync word, already checked for.
 					const uint32 mpeg_version = br.GetBits(1);
 					const uint32 layer = br.GetBits(2);

@@ -23,7 +23,7 @@
 
 #if ENABLE_GPU_BUFFER_HELPER
 #include "ElectraDecodersPlatformResources.h"
-#include COMPILED_PLATFORM_HEADER(ElectraDecoderGPUBufferHelpers.h)
+#include COMPILED_PLATFORM_HEADER(ElectraTextureSampleGPUBufferHelper.h)
 #else
 #define ELECTRA_MEDIAGPUBUFFER_DX12 0
 #endif
@@ -113,7 +113,7 @@ public:
 	{
 		return NumBuffers;
 	}
-	TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe> GetBufferDataByIndex(int32 InBufferIndex) const override
+	TSharedPtr<TArray64<uint8>, ESPMode::ThreadSafe> GetBufferDataByIndex(int32 InBufferIndex) const override
 	{
 		if (InBufferIndex == 0)
 		{
@@ -142,21 +142,21 @@ public:
 #endif
 		return false;
 	}
-	EElectraDecoderPlatformPixelFormat GetBufferFormatByIndex(int32 InBufferIndex) const override
+	EPixelFormat GetBufferFormatByIndex(int32 InBufferIndex) const override
 	{
 		if (InBufferIndex == 0)
 		{
 			return ColorBufferFormat;
 		}
-		return EElectraDecoderPlatformPixelFormat::INVALID;
+		return EPixelFormat::PF_Unknown;
 	}
-	EElectraDecoderPlatformPixelEncoding GetBufferEncodingByIndex(int32 InBufferIndex) const override
+	EElectraTextureSamplePixelEncoding GetBufferEncodingByIndex(int32 InBufferIndex) const override
 	{
 		if (InBufferIndex == 0)
 		{
 			return ColorBufferEncoding;
 		}
-		return EElectraDecoderPlatformPixelEncoding::Native;
+		return EElectraTextureSamplePixelEncoding::Native;
 	}
 	int32 GetBufferPitchByIndex(int32 InBufferIndex) const override
 	{
@@ -185,9 +185,9 @@ public:
 
 	uint32 Codec4CC = 0;
 	int32 NumBuffers = 0;
-	TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe> ColorBuffer;
-	EElectraDecoderPlatformPixelFormat ColorBufferFormat;
-	EElectraDecoderPlatformPixelEncoding ColorBufferEncoding;
+	TSharedPtr<TArray64<uint8>, ESPMode::ThreadSafe> ColorBuffer;
+	EPixelFormat ColorBufferFormat;
+	EElectraTextureSamplePixelEncoding ColorBufferEncoding;
 	int32 ColorPitch = 0;
 #if ELECTRA_MEDIAGPUBUFFER_DX12
 	FElectraMediaDecoderOutputBufferPool_DX12::FOutputData GPUBuffer;
@@ -934,8 +934,8 @@ FVideoDecoderVPxElectra::EConvertResult FVideoDecoderVPxElectra::ConvertDecoderO
 		if (InDecodedAlphaImage == nullptr)
 		{
 			NewOutput->NumBuffers = 1;
-			NewOutput->ColorBufferFormat = EElectraDecoderPlatformPixelFormat::NV12;
-			NewOutput->ColorBufferEncoding = EElectraDecoderPlatformPixelEncoding::Native;
+			NewOutput->ColorBufferFormat = EPixelFormat::PF_NV12;
+			NewOutput->ColorBufferEncoding = EElectraTextureSamplePixelEncoding::Native;
 			NewOutput->DecodedWidth = NewOutput->Width;
 			NewOutput->DecodedHeight = bUseGPUBuffers ? NewOutput->Height : (NewOutput->Height * 3 / 2);
 			if (!ConvertDecodedImageToNV12orP010(NewOutput.Get(), InDecodedImage, PlatformDevice, PlatformDeviceVersion))
@@ -947,8 +947,8 @@ FVideoDecoderVPxElectra::EConvertResult FVideoDecoderVPxElectra::ConvertDecoderO
 		else
 		{
 			NewOutput->NumBuffers = 1;
-			NewOutput->ColorBufferFormat = EElectraDecoderPlatformPixelFormat::B8G8R8A8;
-			NewOutput->ColorBufferEncoding = EElectraDecoderPlatformPixelEncoding::YCbCr_Alpha;
+			NewOutput->ColorBufferFormat = EPixelFormat::PF_B8G8R8A8;
+			NewOutput->ColorBufferEncoding = EElectraTextureSamplePixelEncoding::YCbCr_Alpha;
 			NewOutput->DecodedWidth = NewOutput->Width;
 			NewOutput->DecodedHeight = NewOutput->Height;
 			if (!ConvertDecodedImageWithAlpha(NewOutput.Get(), InDecodedImage, InDecodedAlphaImage, PlatformDevice, PlatformDeviceVersion))
@@ -967,8 +967,8 @@ FVideoDecoderVPxElectra::EConvertResult FVideoDecoderVPxElectra::ConvertDecoderO
 			return EConvertResult::Failure;
 		}
 		NewOutput->NumBuffers = 1;
-		NewOutput->ColorBufferFormat = EElectraDecoderPlatformPixelFormat::P010;
-		NewOutput->ColorBufferEncoding = EElectraDecoderPlatformPixelEncoding::Native;
+		NewOutput->ColorBufferFormat = EPixelFormat::PF_P010;
+		NewOutput->ColorBufferEncoding = EElectraTextureSamplePixelEncoding::Native;
 		NewOutput->DecodedWidth = NewOutput->Width;
 		NewOutput->DecodedHeight = bUseGPUBuffers ? NewOutput->Height : (NewOutput->Height * 3 / 2);
 
@@ -1024,7 +1024,7 @@ bool FVideoDecoderVPxElectra::ConvertDecodedImageToNV12orP010(FVideoDecoderOutpu
 	uint8* DstUV;
 	uint32 DstPitch;
 
-	TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe>& OutNV12Buffer = InNewOutput->ColorBuffer;
+	TSharedPtr<TArray64<uint8>, ESPMode::ThreadSafe>& OutNV12Buffer = InNewOutput->ColorBuffer;
 #if ELECTRA_MEDIAGPUBUFFER_DX12
 	if (!PlatformDevice || PlatformDeviceVersion < 12000)
 #endif
@@ -1037,7 +1037,7 @@ bool FVideoDecoderVPxElectra::ConvertDecodedImageToNV12orP010(FVideoDecoderOutpu
 		InNewOutput->GPUBuffer.Fence = nullptr;
 #endif
 
-		OutNV12Buffer = MakeShared<TArray<uint8>, ESPMode::ThreadSafe>();
+		OutNV12Buffer = MakeShared<TArray64<uint8>, ESPMode::ThreadSafe>();
 		OutNV12Buffer->AddUninitialized(AllocSize);
 		DstY = OutNV12Buffer->GetData();
 		DstUV = DstY + Pitch * ah;
@@ -1162,7 +1162,7 @@ bool FVideoDecoderVPxElectra::ConvertDecodedImageWithAlpha(FVideoDecoderOutputVP
 	}
 
 
-	TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe>& OutPixelBuffer = InNewOutput->ColorBuffer;
+	TSharedPtr<TArray64<uint8>, ESPMode::ThreadSafe>& OutPixelBuffer = InNewOutput->ColorBuffer;
 	uint16* Dst0 = nullptr;
 	uint16* Dst1 = nullptr;
 	int32 DstPitch = 0;
@@ -1178,7 +1178,7 @@ bool FVideoDecoderVPxElectra::ConvertDecodedImageWithAlpha(FVideoDecoderOutputVP
 #endif
 
 		int32 AllocSize = aw * ah * sizeof(uint16) * 4;
-		OutPixelBuffer = MakeShared<TArray<uint8>, ESPMode::ThreadSafe>();
+		OutPixelBuffer = MakeShared<TArray64<uint8>, ESPMode::ThreadSafe>();
 		OutPixelBuffer->AddUninitialized(AllocSize);
 		Dst0 = (uint16*) OutPixelBuffer->GetData();
 		InNewOutput->ColorPitch = aw * sizeof(uint16) * 4;
@@ -1214,8 +1214,8 @@ bool FVideoDecoderVPxElectra::ConvertDecodedImageWithAlpha(FVideoDecoderOutputVP
 	}
 #endif
 	InNewOutput->NumBits = 16;
-	InNewOutput->ColorBufferFormat = EElectraDecoderPlatformPixelFormat::A16B16G16R16;
-	InNewOutput->ColorBufferEncoding = EElectraDecoderPlatformPixelEncoding::YCbCr_Alpha;
+	InNewOutput->ColorBufferFormat = EPixelFormat::PF_A16B16G16R16;
+	InNewOutput->ColorBufferEncoding = EElectraTextureSamplePixelEncoding::YCbCr_Alpha;
 
 	const int32 LineSkipY = PitchY - w;
 	const int32 LineSkipUV = PitchU - w/2;

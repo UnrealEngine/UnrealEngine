@@ -78,7 +78,6 @@ namespace UnrealBuildTool.Rules
 				PublicSystemLibraries.Add("mfuuid.lib");
 
 				PublicIncludePaths.Add("$(ModuleDir)/Public/Windows");
-				PrivateIncludePaths.Add("ElectraPlayerRuntime/Private/Runtime/Decoder/Windows");
 			}
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Apple))
 			{
@@ -94,19 +93,14 @@ namespace UnrealBuildTool.Rules
 				});
 
 				PublicIncludePaths.Add("$(ModuleDir)/Public/Apple");
-
-				PrivateIncludePaths.Add("ElectraPlayerRuntime/Private/Runtime/Decoder/Apple");
 			}
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Android) )
 			{
 				PublicIncludePaths.Add("$(ModuleDir)/Public/Android");
-
-				PrivateIncludePaths.Add("ElectraPlayerRuntime/Private/Runtime/Decoder/Android");
 			}
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix) )
 			{
 				PublicIncludePaths.Add("$(ModuleDir)/Public/Linux");
-				PrivateIncludePaths.Add("ElectraPlayerRuntime/Private/Runtime/Decoder/Linux");
 
 				AddEngineThirdPartyPrivateStaticDependencies(Target, "libav");
 			}

@@ -21,9 +21,7 @@ namespace UnrealBuildTool.Rules
 					"RHI",
 					"ElectraBase",
                     "ElectraDecoders",
-                    "ElectraPlayerPlugin",      // for early start and init of what we want to access
-                    "ElectraPlayerRuntime",     // sharing the resource manager
-					"ElectraSamples",           // and renderer
+					"ElectraSamples"
 				});
 
 			PrivateIncludePathModuleNames.AddRange(

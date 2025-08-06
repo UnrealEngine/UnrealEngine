@@ -13,16 +13,16 @@
 #include "IElectraDecoderOutputVideo.h"
 
 #include "ElectraDecodersModule.h"
+#include "PixelFormat.h"
 
 #include "ElectraDecodersPlatformResources.h"
-#include COMPILED_PLATFORM_HEADER(ElectraDecoderGPUBufferHelpers.h)
+#include COMPILED_PLATFORM_HEADER(ElectraTextureSampleGPUBufferHelper.h)
 #include COMPILED_PLATFORM_HEADER(PlatformHeaders_Video_DX.h)
 
 #include "Stats/Stats.h"
 #include "HAL/IConsoleManager.h"
 
 /*********************************************************************************************************************/
-#include COMPILED_PLATFORM_HEADER(PlatformHeaders_Video_DX.h)
 
 #define VERIFY_HR(FNcall, Msg, Code)	\
 Result = FNcall;						\
@@ -99,23 +99,26 @@ public:
 		{
 #if ELECTRA_HAVE_IMAGEBUFFERS
 			case EElectraDecoderPlatformOutputHandleType::ImageBuffers:
-				if (!MFSample.IsValid())
-				{
-					if (InTypeOfHandle == EElectraDecoderPlatformOutputHandleType::ImageBuffers)	//-V547
-					{
-						return static_cast<IElectraDecoderVideoOutputImageBuffers*>(const_cast<FElectraVideoDecoderOutputH264_DX*>(this));
-					}
-				}
-				return nullptr;
+			{
+				return !MFSample.IsValid() ? static_cast<IElectraDecoderVideoOutputImageBuffers*>(const_cast<FElectraVideoDecoderOutputH264_DX*>(this)) : nullptr;
+			}
 #endif
 			case EElectraDecoderPlatformOutputHandleType::MFSample:
+			{
 				return MFSample.GetReference();
+			}
 			case EElectraDecoderPlatformOutputHandleType::DXDevice:
+			{
 				return Ctx.DxDevice.GetReference();
+			}
 			case EElectraDecoderPlatformOutputHandleType::DXDeviceContext:
+			{
 				return Ctx.DxDeviceContext.GetReference();
+			}
 			default:
+			{
 				return nullptr;
+			}
 		}
 	}
 	IElectraDecoderVideoOutput::EImageCopyResult CopyPlatformImage(IElectraDecoderVideoOutputCopyResources* InCopyResources) const override
@@ -127,26 +130,26 @@ public:
 	//
 
 	// Return the 4cc of the codec.
-	virtual uint32 GetCodec4CC() const override
+	uint32 GetCodec4CC() const override
 	{
 		return *(uint32*)"h264";
 	}
 
 	// Returns the number of separate image buffers making up the frame.
-	virtual int32 GetNumberOfBuffers() const override
+	int32 GetNumberOfBuffers() const override
 	{
 		return 1;
 	}
 
 	// Returns the n'th image buffer as CPU data buffer.
-	virtual TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe> GetBufferDataByIndex(int32 InBufferIndex) const override
+	TSharedPtr<TArray64<uint8>, ESPMode::ThreadSafe> GetBufferDataByIndex(int32 InBufferIndex) const override
 	{
 		// For now CPU side buffers use the old style MFSample way to return data
 		return nullptr;
 	}
 
 	// Returns the n'th image buffer as GPU texture resource.
-	virtual void* GetBufferTextureByIndex(int32 InBufferIndex) const override
+	void* GetBufferTextureByIndex(int32 InBufferIndex) const override
 	{
 		if (InBufferIndex == 0)
 		{
@@ -155,7 +158,7 @@ public:
 		return nullptr;
 	}
 
-	virtual bool GetBufferTextureSyncByIndex(int32 InBufferIndex, FElectraDecoderOutputSync& SyncObject) const override
+	bool GetBufferTextureSyncByIndex(int32 InBufferIndex, FElectraDecoderOutputSync& SyncObject) const override
 	{
 		if (InBufferIndex == 0)
 		{
@@ -171,27 +174,27 @@ public:
 	}
 
 	// Returns the n'th image buffer format
-	virtual EElectraDecoderPlatformPixelFormat GetBufferFormatByIndex(int32 InBufferIndex) const override
+	EPixelFormat GetBufferFormatByIndex(int32 InBufferIndex) const override
 	{
 		if (InBufferIndex == 0)
 		{
-			return (EElectraDecoderPlatformPixelFormat)ElectraDecodersUtil::GetVariantValueSafeU64(ExtraValues, TEXT("pixfmt"), (uint64)EElectraDecoderPlatformPixelFormat::INVALID);
+			return (EPixelFormat)ElectraDecodersUtil::GetVariantValueSafeU64(ExtraValues, TEXT("pixfmt"), (uint64)EPixelFormat::PF_Unknown);
 		}
-		return EElectraDecoderPlatformPixelFormat::INVALID;
+		return EPixelFormat::PF_Unknown;
 	}
 
 	// Returns the n'th image buffer encoding
-	virtual EElectraDecoderPlatformPixelEncoding GetBufferEncodingByIndex(int32 InBufferIndex) const override
+	EElectraTextureSamplePixelEncoding GetBufferEncodingByIndex(int32 InBufferIndex) const override
 	{
 		if (InBufferIndex == 0)
 		{
-			return (EElectraDecoderPlatformPixelEncoding)ElectraDecodersUtil::GetVariantValueSafeU64(ExtraValues, TEXT("pixenc"), (uint64)EElectraDecoderPlatformPixelEncoding::Native);
+			return (EElectraTextureSamplePixelEncoding)ElectraDecodersUtil::GetVariantValueSafeU64(ExtraValues, TEXT("pixenc"), (uint64)EElectraTextureSamplePixelEncoding::Native);
 		}
-		return EElectraDecoderPlatformPixelEncoding::Native;
+		return EElectraTextureSamplePixelEncoding::Native;
 	}
 
 	// Returns the n'th image buffer pitch
-	virtual int32 GetBufferPitchByIndex(int32 InBufferIndex) const override
+	int32 GetBufferPitchByIndex(int32 InBufferIndex) const override
 	{
 		if (InBufferIndex == 0)
 		{
@@ -1120,8 +1123,8 @@ bool FElectraVideoDecoderH264_DX::ConvertDecoderOutput()
 	NewOutput->ExtraValues.Emplace(TEXT("dxversion"), FVariant((int64) DecoderPlatformHandle->GetDXVersionTimes1000()));
 	NewOutput->ExtraValues.Emplace(TEXT("sw"), FVariant(DecoderPlatformHandle->IsSoftware()));
 	NewOutput->ExtraValues.Emplace(TEXT("codec"), FVariant(TEXT("avc")));
-	NewOutput->ExtraValues.Emplace(TEXT("pixfmt"), FVariant((int64)EElectraDecoderPlatformPixelFormat::NV12));
-	NewOutput->ExtraValues.Emplace(TEXT("pixenc"), FVariant((int64)EElectraDecoderPlatformPixelEncoding::Native));
+	NewOutput->ExtraValues.Emplace(TEXT("pixfmt"), FVariant((int64)EPixelFormat::PF_NV12));
+	NewOutput->ExtraValues.Emplace(TEXT("pixenc"), FVariant((int64)EElectraTextureSamplePixelEncoding::Native));
 
 #if ELECTRA_HAVE_IMAGEBUFFERS
 	void* PlatformDevice = nullptr;

@@ -4,7 +4,6 @@
 
 #include "PlayerCore.h"
 #include "Player/PlayerSessionServices.h"
-#include "Renderer/RendererBase.h"
 #include "ParameterDictionary.h"
 
 namespace Electra
@@ -36,7 +35,6 @@ namespace Electra
 	{
 	public:
 		virtual ~IDecoderBase() = default;
-		virtual void SetRenderer(TSharedPtr<IMediaRenderer, ESPMode::ThreadSafe> InRenderer) = 0;
 		//virtual void SuspendOrResumeDecoder(bool bSuspend, const FParamDict& InOptions) = 0;
 	};
 
@@ -126,4 +124,3 @@ namespace Electra
 
 
 } // namespace Electra
-

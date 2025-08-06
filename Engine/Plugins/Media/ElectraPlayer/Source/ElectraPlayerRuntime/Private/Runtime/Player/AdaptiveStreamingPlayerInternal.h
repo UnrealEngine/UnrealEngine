@@ -10,12 +10,12 @@
 #include "HTTP/HTTPResponseCache.h"
 #include "Player/PlayerSessionServices.h"
 #include "SynchronizedClock.h"
+#include "PlayerClock.h"
 
 #include "Demuxer/ParserISO14496-12.h"
 #include "Decoder/SubtitleDecoder.h"
 #include "Decoder/AudioDecoder.h"
 #include "Decoder/VideoDecoder.h"
-
 #include "Player/AdaptiveStreamingPlayerResourceRequest.h"
 #include "Player/PlayerStreamReader.h"
 #include "Player/PlaylistReader.h"
@@ -24,6 +24,7 @@
 #include "Player/AdaptiveStreamingPlayerABR.h"
 #include "Player/AdaptivePlayerOptionKeynames.h"
 #include "Player/ContentSteeringHandler.h"
+#include "OutputHandler.h"
 
 #include "Templates/UniqueObj.h"
 
@@ -63,29 +64,6 @@
 namespace Electra
 {
 class FAdaptiveStreamingPlayer;
-
-
-class IAdaptiveStreamingWrappedRenderer : public IMediaRenderer
-{
-public:
-	struct FEnqueuedSampleInfo
-	{
-		FTimeValue PTS;
-		FTimeValue Duration;
-	};
-
-	virtual ~IAdaptiveStreamingWrappedRenderer() = default;
-	virtual FTimeValue GetEnqueuedSampleDuration() = 0;
-	virtual int32 GetNumEnqueuedSamples(TArray<FEnqueuedSampleInfo>* OutOptionalSampleInfos) = 0;
-
-	virtual void AlwaysEmitSamplesWhenPaused(bool bEmitAlways) = 0;
-	virtual void SetPlaybackRate(double InCurrentPlaybackRate, double InIntendedPlaybackRate, bool bInCurrentlyPaused) = 0;
-	virtual void EnableHoldbackOfFirstRenderableVideoFrame(bool bEnableHoldback) = 0;
-
-	virtual FTimeRange GetSupportedRenderRateScale() = 0;
-	virtual void SetPlayRateScale(double InNewScale) = 0;
-	virtual double GetPlayRateScale() = 0;
-};
 
 
 class FMediaRenderClock : public IMediaRenderClock
@@ -1322,38 +1300,36 @@ private:
 		TrackswitchUnderrun
 	};
 
-	struct FVideoRenderer
+	struct FVideoOutput
 	{
 		void Close()
 		{
-			Renderer.Reset();
+			OutputHandler.Reset();
 		}
 		void Flush(bool bHoldCurrentFrame)
 		{
-			if (Renderer.IsValid())
+			if (OutputHandler.IsValid())
 			{
-				FParamDict NoOptions;
-				Renderer->Flush(NoOptions);
+				OutputHandler->Flush();
 			}
 		}
-		TSharedPtr<IAdaptiveStreamingWrappedRenderer, ESPMode::ThreadSafe>	Renderer;
+		TSharedPtr<FOutputHandlerVideo, ESPMode::ThreadSafe> OutputHandler;
 	};
 
-	struct FAudioRenderer
+	struct FAudioOutput
 	{
 		void Close()
 		{
-			Renderer.Reset();
+			OutputHandler.Reset();
 		}
 		void Flush()
 		{
-			if (Renderer.IsValid())
+			if (OutputHandler.IsValid())
 			{
-				FParamDict options;
-				Renderer->Flush(options);
+				OutputHandler->Flush();
 			}
 		}
-		TSharedPtr<IAdaptiveStreamingWrappedRenderer, ESPMode::ThreadSafe>	Renderer;
+		TSharedPtr<FOutputHandlerAudio, ESPMode::ThreadSafe> OutputHandler;
 	};
 
 	struct FVideoDecoder : public IAccessUnitBufferListener, public IDecoderOutputBufferListener
@@ -2261,7 +2237,6 @@ private:
 
 	void UpdateDataAvailabilityState(Metrics::FDataAvailabilityChange& DataAvailabilityState, Metrics::FDataAvailabilityChange::EAvailability NewAvailability);
 
-	TSharedPtr<IAdaptiveStreamingWrappedRenderer, ESPMode::ThreadSafe> CreateWrappedRenderer(TSharedPtr<IMediaRenderer, ESPMode::ThreadSafe> RendererToWrap, EStreamType InType);
 	void StartRendering();
 	void StopRendering();
 
@@ -2386,8 +2361,8 @@ private:
 	uint32																CurrentPlaybackSequenceID[4]; // 0=video, 1=audio, 2=subtitiles, 3=UNSUPPORTED
 	FTimeRange															CurrentSegmentDownloadTimeRange[4];
 
-	FVideoRenderer														VideoRender;
-	FAudioRenderer														AudioRender;
+	FVideoOutput														VideoOutput;
+	FAudioOutput														AudioOutput;
 	FVideoDecoder														VideoDecoder;
 	FAudioDecoder														AudioDecoder;
 	FSubtitleDecoder													SubtitleDecoder;

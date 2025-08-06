@@ -70,6 +70,7 @@ public:
 	uint32 MPEGHeaderMask = 0;
 	uint32 MPEGHeaderExpectedValue = 0;
 	int32 CBRFrameSize = 0;
+	bool bIsAAC = false;
 	bool bIsVBR = false;
 	bool bIsLive = false;
 	bool bIsEOSRequest = false;

@@ -7,7 +7,6 @@
 #include "MediaSamples.h"
 #include "IElectraTextureSample.h"
 #include "IMediaTextureSampleConverter.h"
-#include "MediaVideoDecoderOutputApple.h"
 
 #import <AVFoundation/AVFoundation.h>
 #import <VideoToolbox/VideoToolbox.h>
@@ -20,50 +19,34 @@ class ELECTRASAMPLES_API FElectraTextureSample final
     , public IMediaTextureSampleConverter
 {
 public:
-	FElectraTextureSample(const TWeakPtr<FElectraMediaTexConvApple, ESPMode::ThreadSafe> & InTexConv)
-		: Texture(nullptr)
-		, TexConv(InTexConv)
-	{
-	}
+	FElectraTextureSample(const TWeakPtr<FElectraMediaTexConvApple, ESPMode::ThreadSafe>& InTexConv);
+	virtual ~FElectraTextureSample();
 
-	virtual ~FElectraTextureSample()
-	{
-	}
-
-public:
-	void Initialize(FVideoDecoderOutput* InVideoDecoderOutput);
+	bool FinishInitialization() override;
 
 	//~ IMediaTextureSample interface
+	const void* GetBuffer() override;
+	EMediaTextureSampleFormat GetFormat() const override;
+	uint32 GetStride() const override;
+	FRHITexture* GetTexture() const override;
+	IMediaTextureSampleConverter* GetMediaTextureSampleConverter() override;
 
-	virtual const void* GetBuffer() override;
+	void ShutdownPoolable() override;
 
-	virtual EMediaTextureSampleFormat GetFormat() const override;
-
-	virtual uint32 GetStride() const override;
-
-	virtual FRHITexture* GetTexture() const override
-	{
-		return Texture;
-	}
-
-	virtual IMediaTextureSampleConverter* GetMediaTextureSampleConverter() override;
-
-private:
-	/** The sample's texture resource. */
-	TRefCountPtr<FRHITexture> Texture;
-
-	/** Output data from video decoder. */
-	FVideoDecoderOutputApple* VideoDecoderOutputApple;
+	TSharedPtr<TArray64<uint8>, ESPMode::ThreadSafe> Buffer;
+	CVImageBufferRef ImageBufferRef = nullptr;
+	EMediaTextureSampleFormat SampleFormat = EMediaTextureSampleFormat::Undefined;
+	uint32 Stride = 0;
 
 	TWeakPtr<FElectraMediaTexConvApple, ESPMode::ThreadSafe> TexConv;
 
-	virtual uint32 GetConverterInfoFlags() const override;
-    virtual bool Convert(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& Hints) override;
+	uint32 GetConverterInfoFlags() const override;
+    bool Convert(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& Hints) override;
 };
 
 
-using FElectraTextureSamplePtr  = TSharedPtr<FElectraTextureSample, ESPMode::ThreadSafe>;
-using FElectraTextureSampleRef  = TSharedRef<FElectraTextureSample, ESPMode::ThreadSafe>;
+using FElectraTextureSamplePtr = TSharedPtr<FElectraTextureSample, ESPMode::ThreadSafe>;
+using FElectraTextureSampleRef = TSharedRef<FElectraTextureSample, ESPMode::ThreadSafe>;
 
 
 class ELECTRASAMPLES_API FElectraMediaTexConvApple

@@ -5,7 +5,7 @@
 #include <CoreMinimal.h>
 #include <Misc/Variant.h>
 #include "HTTP/HTTPManager.h"
-#include "Utils/MPEG/ElectraUtilsMP4.h"
+#include "Utilities/UtilitiesMP4.h"
 #include "MediaStreamMetadata.h"
 
 namespace Electra
@@ -14,12 +14,6 @@ namespace Electra
 class UtilsMP4
 {
 public:
-	static constexpr uint32 Make4CC(const uint8 A, const uint8 B, const uint8 C, const uint8 D)
-	{
-		return (static_cast<uint32>(A) << 24) | (static_cast<uint32>(B) << 16) | (static_cast<uint32>(C) << 8) | static_cast<uint32>(D);
-	}
-
-
 	/**
 	 * This class parses metadata embedded in an mp4 / ISO14496-12 file.
 	 * Presently only the structure as used and defined by Apple iTunes is supported.

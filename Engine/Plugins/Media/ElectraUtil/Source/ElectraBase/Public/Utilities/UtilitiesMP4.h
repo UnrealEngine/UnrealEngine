@@ -49,11 +49,6 @@ namespace Electra
 			return (static_cast<uint32>(A) << 24) | (static_cast<uint32>(B) << 16) | (static_cast<uint32>(C) << 8) | static_cast<uint32>(D);
 		}
 
-		static constexpr uint32 MakeBoxAtom(const char A, const char B, const char C, const char D)
-		{
-			return (static_cast<uint32>(A) << 24) | (static_cast<uint32>(B) << 16) | (static_cast<uint32>(C) << 8) | static_cast<uint32>(D);
-		}
-
 		static FString GetPrintableBoxAtom(uint32 InAtom)
 		{
 			TCHAR tc[4];
@@ -106,10 +101,10 @@ namespace Electra
 		};
 
 
-		class FMP4AtomReaderHelper
+		class FMP4AtomReader
 		{
 		public:
-			UE_API FMP4AtomReaderHelper(const TConstArrayView<uint8>& InData);
+			UE_API FMP4AtomReader(const TConstArrayView<uint8>& InData);
 
 			UE_API bool ParseIntoBoxInfo(FMP4BoxInfo& OutBoxInfo, int64 InAtFileOffset);
 
@@ -183,6 +178,7 @@ namespace Electra
 		};
 
 	} // namespace UtilitiesMP4
+
 
 
 	class IFileDataReader : public IBaseDataReader

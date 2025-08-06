@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
-#include "Utils/ElectraBitstreamReader.h"
+#include "Utilities/ElectraBitstream.h"
 #include "ElectraDecodersUtils.h"
 #include "ElectraDecodersModule.h"
 
@@ -139,11 +139,11 @@ namespace ElectraDecodersUtil
 				return true;
 			}
 
-			bool ParseScalingLists(const FSequenceParameterSet* InSPS, const FPictureParameterSet* InPPS, uint8 scaling_list_present_flag[12], uint8 ScalingList4x4[6][16], uint8 ScalingList8x8[6][64], FBitstreamReader& br)
+			bool ParseScalingLists(const FSequenceParameterSet* InSPS, const FPictureParameterSet* InPPS, uint8 scaling_list_present_flag[12], uint8 ScalingList4x4[6][16], uint8 ScalingList8x8[6][64], FBitstreamReaderH264& br)
 			{
 				struct sl
 				{
-					static bool scaling_list(uint8* ScalingList, int32 sizeOfScalingList, const uint8* DefaultScalingMatrix, FBitstreamReader& br)
+					static bool scaling_list(uint8* ScalingList, int32 sizeOfScalingList, const uint8* DefaultScalingMatrix, FBitstreamReaderH264& br)
 					{
 						const uint8* Scanninglist = sizeOfScalingList == 16 ? ScanOrderZZ4 : ScanOrderZZ8;
 						int32 lastScale = 8;
@@ -176,7 +176,7 @@ namespace ElectraDecodersUtil
 						}
 						return true;
 					}
-					static bool parse_scaling_list(uint8* ScalingList, int32 sizeOfScalingList, const uint8* DefaultScalingMatrix, const uint8* FallbackScalingMatrix, FBitstreamReader& br)
+					static bool parse_scaling_list(uint8* ScalingList, int32 sizeOfScalingList, const uint8* DefaultScalingMatrix, const uint8* FallbackScalingMatrix, FBitstreamReaderH264& br)
 					{
 						if (br.GetBits(1))
 						{
@@ -532,7 +532,7 @@ namespace ElectraDecodersUtil
 					}
 
 				TUniquePtr<FRBSP> RBSP(MakeRBSP(InBitstream, InBitstreamLenInBytes));
-				FBitstreamReader br(RBSP->Data.GetData(), RBSP->Data.Num());
+				FBitstreamReaderH264 br(RBSP->Data.GetData(), RBSP->Data.Num());
 
 				// Verify that this is in fact an SPS NALU.
 				if ((br.GetBits(8) & 0x1f) != 0x7)
@@ -792,7 +792,7 @@ namespace ElectraDecodersUtil
 					}
 
 				TUniquePtr<FRBSP> RBSP(MakeRBSP(InBitstream, InBitstreamLenInBytes));
-				FBitstreamReader br(RBSP->Data.GetData(), RBSP->Data.Num());
+				FBitstreamReaderH264 br(RBSP->Data.GetData(), RBSP->Data.Num());
 
 				// Verify that this is in fact a PPS NALU.
 				if ((br.GetBits(8) & 0x1f) != 0x8)
@@ -912,7 +912,7 @@ namespace ElectraDecodersUtil
 			}
 
 
-			bool ParseSliceHeader(TUniquePtr<FRBSP>& OutRBSP, FBitstreamReader& OutRBSPReader, FSliceHeader& OutSlice, const TMap<uint32, FSequenceParameterSet>& InSequenceParameterSets, const TMap<uint32, FPictureParameterSet>& InPictureParameterSets, const uint8* InBitstream, uint64 InBitstreamLenInBytes)
+			bool ParseSliceHeader(TUniquePtr<FRBSP>& OutRBSP, FBitstreamReaderH264& OutRBSPReader, FSliceHeader& OutSlice, const TMap<uint32, FSequenceParameterSet>& InSequenceParameterSets, const TMap<uint32, FPictureParameterSet>& InPictureParameterSets, const uint8* InBitstream, uint64 InBitstreamLenInBytes)
 			{
 				#define RANGE_CHECK_FAILURE(expr, elem)															\
 					if (!(expr))																				\
@@ -923,7 +923,7 @@ namespace ElectraDecodersUtil
 
 				OutRBSP = MakeRBSP(InBitstream, InBitstreamLenInBytes);
 				OutRBSPReader.SetData(OutRBSP->Data.GetData(), OutRBSP->Data.Num());
-				FBitstreamReader& br(OutRBSPReader);
+				FBitstreamReaderH264& br(OutRBSPReader);
 
 				// Verify that this is in fact a (supported) slice.
 				uint32 nut = br.GetBits(8);
@@ -2279,7 +2279,7 @@ namespace ElectraDecodersUtil
 				}
 
 				RawData = InDCR;
-				FElectraByteReader ByteReader(InDCR.GetData(), InDCR.Num());
+				Electra::FElectraByteReader ByteReader(InDCR.GetData(), InDCR.Num());
 
 				if (!ByteReader.ReadByte(ConfigurationVersion) || ConfigurationVersion != 1)
 				{
@@ -2484,7 +2484,7 @@ namespace ElectraDecodersUtil
 
 				// Create the raw configuration record now.
 				ConfigurationVersion = 1;
-				FElectraBitstreamWriter wr;
+				Electra::FBitstreamWriter wr;
 				wr.PutBits(ConfigurationVersion, 8);
 				wr.PutBits(AVCProfileIndication, 8);
 				wr.PutBits(ProfileCompatibility, 8);

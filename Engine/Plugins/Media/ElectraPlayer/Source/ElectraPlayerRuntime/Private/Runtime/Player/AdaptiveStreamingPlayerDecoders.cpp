@@ -288,8 +288,8 @@ int32 FAdaptiveStreamingPlayer::CreateDecoder(EStreamType type)
 					// Attach video decoder buffer monitor.
 					VideoDecoder.Decoder->SetAUInputBufferListener(&VideoDecoder);
 					VideoDecoder.Decoder->SetReadyBufferListener(&VideoDecoder);
-					// Have the video decoder send its output to the video renderer
-					VideoDecoder.Decoder->SetRenderer(VideoRender.Renderer);
+					// Where the video decoder shall send its output to
+					VideoDecoder.Decoder->SetOutputHandler(VideoOutput.OutputHandler);
 					// Open the decoder after having set all listeners.
 					VideoDecoder.Decoder->Open(VideoDecoder.LastSentAUCodecData, PlayerOptions.GetDictionary(), &HighestStream);
 				}
@@ -340,8 +340,8 @@ int32 FAdaptiveStreamingPlayer::CreateDecoder(EStreamType type)
 					// Attach buffer monitors.
 					AudioDecoder.Decoder->SetAUInputBufferListener(&AudioDecoder);
 					AudioDecoder.Decoder->SetReadyBufferListener(&AudioDecoder);
-					// Have to audio decoder send its output to the audio renderer
-					AudioDecoder.Decoder->SetRenderer(AudioRender.Renderer);
+					// Where the audio decoder shall send its output to
+					AudioDecoder.Decoder->SetOutputHandler(AudioOutput.OutputHandler);
 					// Open the decoder after having set all listeners.
 					AudioDecoder.Decoder->Open(AudioDecoder.LastSentAUCodecData);
 				}
@@ -634,13 +634,17 @@ void FAdaptiveStreamingPlayer::FeedDecoder(EStreamType Type, IAccessUnitBufferIn
 			if (!bEODSet && !bEOTSet && FromMultistreamBuffer->Num() == 0 && PushedDuration >= MinPushedDuration)
 			{
 				int32 NumEnqueuedSamples = 0;
-				if (Type == EStreamType::Video && VideoRender.Renderer.IsValid())
+				if (Type == EStreamType::Video && VideoOutput.OutputHandler.IsValid())
 				{
-					NumEnqueuedSamples = VideoRender.Renderer->GetNumEnqueuedSamples(nullptr);
+					TArray<IOutputHandlerBase::FEnqueuedSampleInfo> sampleInfos;
+					VideoOutput.OutputHandler->GetEnqueuedSampleInfo(sampleInfos);
+					NumEnqueuedSamples = sampleInfos.Num();
 				}
-				else if (Type == EStreamType::Audio && AudioRender.Renderer.IsValid())
+				else if (Type == EStreamType::Audio && AudioOutput.OutputHandler.IsValid())
 				{
-					NumEnqueuedSamples = AudioRender.Renderer->GetNumEnqueuedSamples(nullptr);
+					TArray<IOutputHandlerBase::FEnqueuedSampleInfo> sampleInfos;
+					AudioOutput.OutputHandler->GetEnqueuedSampleInfo(sampleInfos);
+					NumEnqueuedSamples = sampleInfos.Num();
 				}
 				if (NumEnqueuedSamples <= 1)
 				{

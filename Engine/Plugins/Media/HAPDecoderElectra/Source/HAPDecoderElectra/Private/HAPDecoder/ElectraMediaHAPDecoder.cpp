@@ -16,7 +16,7 @@
 #include "Utils/ElectraBitstreamProcessorDefault.h"
 
 #include "ElectraDecodersPlatformResources.h"
-#include COMPILED_PLATFORM_HEADER(ElectraDecoderGPUBufferHelpers.h)
+#include COMPILED_PLATFORM_HEADER(ElectraTextureSampleGPUBufferHelper.h)
 
 #include "hap.h"
 
@@ -118,7 +118,7 @@ public:
 	{
 		return NumBuffers;
 	}
-	TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe> GetBufferDataByIndex(int32 InBufferIndex) const override
+	TSharedPtr<TArray64<uint8>, ESPMode::ThreadSafe> GetBufferDataByIndex(int32 InBufferIndex) const override
 	{
 		if (InBufferIndex == 0)
 		{
@@ -161,7 +161,7 @@ public:
 		return false;
 	}
 
-	EElectraDecoderPlatformPixelFormat GetBufferFormatByIndex(int32 InBufferIndex) const override
+	EPixelFormat GetBufferFormatByIndex(int32 InBufferIndex) const override
 	{
 		if (InBufferIndex == 0)
 		{
@@ -171,9 +171,9 @@ public:
 		{
 			return Buffer[Buffer_Alpha].BufferFormat;
 		}
-	return EElectraDecoderPlatformPixelFormat::INVALID;
+		return EPixelFormat::PF_Unknown;
 	}
-	EElectraDecoderPlatformPixelEncoding GetBufferEncodingByIndex(int32 InBufferIndex) const override
+	EElectraTextureSamplePixelEncoding GetBufferEncodingByIndex(int32 InBufferIndex) const override
 	{
 		if (InBufferIndex == 0)
 		{
@@ -183,7 +183,7 @@ public:
 		{
 			return Buffer[Buffer_Alpha].BufferEncoding;
 		}
-		return EElectraDecoderPlatformPixelEncoding::Native;
+		return EElectraTextureSamplePixelEncoding::Native;
 	}
 	int32 GetBufferPitchByIndex(int32 InBufferIndex) const override
 	{
@@ -216,22 +216,24 @@ public:
 	uint32 Codec4CC = 0;
 	int32 NumBuffers = 0;
 
-	enum {
+	enum 
+	{
 		Buffer_Color = 0,
 		Buffer_Alpha,
-
 		Buffer_Max
 	};
 
-	struct FBufferInfo {
-		TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe> Buffer;
-		EElectraDecoderPlatformPixelFormat BufferFormat;
-		EElectraDecoderPlatformPixelEncoding BufferEncoding;
+	struct FBufferInfo
+	{
+		TSharedPtr<TArray64<uint8>, ESPMode::ThreadSafe> Buffer;
+		EPixelFormat BufferFormat;
+		EElectraTextureSamplePixelEncoding BufferEncoding;
 		int32 Pitch = 0;
 #if ELECTRA_MEDIAGPUBUFFER_DX12
 		FElectraMediaDecoderOutputBufferPool_DX12::FOutputData GPUBuffer;
 #endif
-	} Buffer[Buffer_Max];
+	};
+	FBufferInfo Buffer[Buffer_Max];
 #if ELECTRA_MEDIAGPUBUFFER_DX12
 	TSharedPtr<FElectraDecodersPlatformResources::FAsyncConsecutiveTaskSync, ESPMode::ThreadSafe> Buffer_TaskSync;
 #endif
@@ -523,35 +525,45 @@ bool FVideoDecoderHAPElectra::ResetToCleanStart()
 	return true;
 }
 
-static bool ConvertHapTextureFormat(HapTextureFormat HapFmt, EElectraDecoderPlatformPixelFormat& Format, EElectraDecoderPlatformPixelEncoding& Encoding)
+static bool ConvertHapTextureFormat(HapTextureFormat HapFmt, EPixelFormat& Format, EElectraTextureSamplePixelEncoding& Encoding)
 {
 	switch (HapFmt)
 	{
 		case HapTextureFormat_RGB_DXT1:
-			Format = EElectraDecoderPlatformPixelFormat::DXT1;
-			Encoding = EElectraDecoderPlatformPixelEncoding::Native;
+		{
+			Format = EPixelFormat::PF_DXT1;
+			Encoding = EElectraTextureSamplePixelEncoding::Native;
 			break;
+		}
 		case HapTextureFormat_RGBA_DXT5:
-			Format = EElectraDecoderPlatformPixelFormat::DXT5;
-			Encoding = EElectraDecoderPlatformPixelEncoding::Native;
+		{
+			Format = EPixelFormat::PF_DXT5;
+			Encoding = EElectraTextureSamplePixelEncoding::Native;
 			break;
+		}
 		case HapTextureFormat_YCoCg_DXT5:
-			Format = EElectraDecoderPlatformPixelFormat::DXT5;
-			Encoding = EElectraDecoderPlatformPixelEncoding::YCoCg;
+		{
+			Format = EPixelFormat::PF_DXT5;
+			Encoding = EElectraTextureSamplePixelEncoding::YCoCg;
 			break;
+		}
 		case HapTextureFormat_A_RGTC1:
-			Format = EElectraDecoderPlatformPixelFormat::BC4;
-			Encoding = EElectraDecoderPlatformPixelEncoding::Native;
+		{
+			Format = EPixelFormat::PF_BC4;
+			Encoding = EElectraTextureSamplePixelEncoding::Native;
 			break;
+		}
 		case HapTextureFormat_RGBA_BPTC_UNORM:
 		case HapTextureFormat_RGB_BPTC_UNSIGNED_FLOAT:
 		case HapTextureFormat_RGB_BPTC_SIGNED_FLOAT:
 		default:
-			Format = EElectraDecoderPlatformPixelFormat::INVALID;
-			Encoding = EElectraDecoderPlatformPixelEncoding::Native;
+		{
+			Format = EPixelFormat::PF_Unknown;
+			Encoding = EElectraTextureSamplePixelEncoding::Native;
 			break;
+		}
 	}
-	return Format != EElectraDecoderPlatformPixelFormat::INVALID;
+	return Format != EPixelFormat::PF_Unknown;
 }
 
 static uint32 GetImageBufferPitch(HapTextureFormat HapFmt, uint32 Width)
@@ -700,7 +712,7 @@ IElectraDecoder::EDecoderError FVideoDecoderHAPElectra::DecodeAccessUnit(const F
 			else
 #endif
 			{
-				BufferInfo.Buffer = MakeShared<TArray<uint8>, ESPMode::ThreadSafe>();
+				BufferInfo.Buffer = MakeShared<TArray64<uint8>, ESPMode::ThreadSafe>();
 				BufferInfo.Buffer->AddUninitialized(InstanceBufferData[BufIdx].AllocSize);
 				BufferAddr = BufferInfo.Buffer->GetData();
 				if (BufferAddr == nullptr)

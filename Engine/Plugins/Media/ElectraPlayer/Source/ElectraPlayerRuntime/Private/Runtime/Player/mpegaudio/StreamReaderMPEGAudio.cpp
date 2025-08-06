@@ -470,7 +470,7 @@ void FStreamReaderMPEGAudio::HandleRequest()
 				{
 					continue;
 				}
-				// Check for validity
+				// Check for validity. This works for MPEG1 and AAC audio.
 				uint32 hdr = GetUINT32BE(Base);
 				if ((hdr & FrameSyncMask) == FrameSyncValue)
 				{
@@ -504,22 +504,57 @@ void FStreamReaderMPEGAudio::HandleRequest()
 			{
 				const uint8* CheckBaseAddr = BufferBaseData + SyncMarkerOffsets[i];
 				bool bRunOk = true;
-				uint32 HeaderValue = GetUINT32BE(CheckBaseAddr);
-				int32 StartFrameSize = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetFrameSize(HeaderValue);
-				for(int32 j=i+1; j<MaxCheckFrames; ++j)
+				int32 StartFrameSize = 0;
+				if (!Request->bIsAAC)
 				{
-					int32 FrameSize = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetFrameSize(HeaderValue);
-					CheckBaseAddr += FrameSize;
-					if (CheckBaseAddr >= MaxCheckAddr)
+					uint32 HeaderValue = GetUINT32BE(CheckBaseAddr);
+					StartFrameSize = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetFrameSize(HeaderValue);
+					for(int32 j=i+1; j<MaxCheckFrames; ++j)
+					{
+						int32 FrameSize = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetFrameSize(HeaderValue);
+						CheckBaseAddr += FrameSize;
+						if (CheckBaseAddr >= MaxCheckAddr)
+						{
+							break;
+						}
+						HeaderValue = GetUINT32BE(CheckBaseAddr);
+						if ((HeaderValue & FrameSyncMask) != FrameSyncValue)
+						{
+							bRunOk = false;
+							break;
+						}
+					}
+				}
+				else
+				{
+					ElectraDecodersUtil::MPEG::AACUtils::ADTSheader adts;
+					if (CheckBaseAddr >= MaxCheckAddr - 12)
 					{
 						break;
 					}
-					HeaderValue = GetUINT32BE(CheckBaseAddr);
-					if ((HeaderValue & FrameSyncMask) != FrameSyncValue)
+					if (ElectraDecodersUtil::MPEG::AACUtils::ParseADTSHeader(adts, MakeConstArrayView(CheckBaseAddr, MaxCheckAddr - CheckBaseAddr)))
+					{
+						StartFrameSize = adts.FrameLength;
+						for(int32 j=i+1; j<MaxCheckFrames; ++j)
+						{
+							CheckBaseAddr += adts.FrameLength;
+							if (CheckBaseAddr >= MaxCheckAddr - 12)
+							{
+								break;
+							}
+							if (!ElectraDecodersUtil::MPEG::AACUtils::ParseADTSHeader(adts, MakeConstArrayView(CheckBaseAddr, MaxCheckAddr - CheckBaseAddr)))
+							{
+								bRunOk = false;
+								break;
+							}
+						}
+					}
+					else
 					{
 						bRunOk = false;
 						break;
 					}
+					CheckBaseAddr += adts.FrameLength;
 				}
 				if (bRunOk)
 				{
@@ -543,17 +578,19 @@ void FStreamReaderMPEGAudio::HandleRequest()
 	NextAUPTS.SetSequenceIndex(Request->TimestampSequenceIndex);
 	int32 NextAUBufferOffset = FirstAUBufferOffset;
 	int32 NextAUFrameSize = FirstAUFrameSize;
+	int32 NextHeaderSkipBytes = 0;
 	bool bIsFirstInSequence = true;
 	bool bReadPastLastPTS = false;
 	FTimeValue AUDuration;
 	TSharedPtrTS<FAccessUnit::CodecData> AUCodecData = MakeSharedTS<FAccessUnit::CodecData>();
 	AUCodecData->ParsedInfo = Request->CodecInfo;
+	AUCodecData->CodecSpecificData = Request->CodecInfo.GetCodecSpecificData();
 
 	TSharedPtrTS<FBufferSourceInfo> BufferSourceInfo = MakeSharedTS<FBufferSourceInfo>();
 	BufferSourceInfo->PeriodID = ds.MediaAssetID;
 	BufferSourceInfo->PeriodAdaptationSetID = ds.MediaAssetID + TEXT(".") + ds.AdaptationSetID;
 	BCP47::ParseRFC5646Tag(BufferSourceInfo->LanguageTag, FString(TEXT("und")));
-	BufferSourceInfo->Codec = TEXT("mp4a.6b");
+	BufferSourceInfo->Codec = Request->CodecInfo.GetCodecSpecifierRFC6381();
 	BufferSourceInfo->HardIndex = 0;
 	BufferSourceInfo->PlaybackSequenceID = Request->GetPlaybackSequenceID();
 
@@ -562,9 +599,10 @@ void FStreamReaderMPEGAudio::HandleRequest()
 	// amount of memory being moved around.
 	int32 NumLiveStreamBytesToRemove = Request->GetBitrate() * 4 / 8;
 
+	const int32 kNumNextHeaderBytes = Request->bIsAAC ? 7 : 4;
+	ElectraDecodersUtil::MPEG::AACUtils::ADTSheader adts;
 	while(!bDone && !HasErrored() && !HasBeenAborted() && !bTerminate)
 	{
-		check(NextAUFrameSize);
 		if (!NextAUFrameSize)
 		{
 			break;
@@ -577,8 +615,8 @@ void FStreamReaderMPEGAudio::HandleRequest()
 			NextAUBufferOffset = 0;
 		}
 
-		// Wait until we get the next AU's data plus the following 4 bytes that are the header of the following frame.
-		const int64 TotalNumNeeded = NextAUBufferOffset + NextAUFrameSize + 4;
+		// Wait until we get the next AU's data plus the following bytes that are the header of the following frame.
+		const int64 TotalNumNeeded = NextAUBufferOffset + NextAUFrameSize + kNumNextHeaderBytes;
 		if (ReceiveBuffer->WaitUntilSizeAvailable(TotalNumNeeded, 1000 * 20))
 		{
 			FScopeLock Lock(ReceiveBuffer->GetLock());
@@ -596,8 +634,7 @@ void FStreamReaderMPEGAudio::HandleRequest()
 			{
 				BufferBaseData += NextAUBufferOffset;
 				uint32 HeaderValue = GetUINT32BE(BufferBaseData);
-				// Safety check.
-				check((HeaderValue & FrameSyncMask) == FrameSyncValue);
+				// Safety check. Works for MPEG1 and AAC audio.
 				if ((HeaderValue & FrameSyncMask) != FrameSyncValue)
 				{
 					ParsingErrorMessage = FString::Printf(TEXT("Frame sync marker not found. Corrupt file?"));
@@ -606,11 +643,38 @@ void FStreamReaderMPEGAudio::HandleRequest()
 					bHasErrored = true;
 				}
 
+				if (Request->bIsAAC)
+				{
+					if (ElectraDecodersUtil::MPEG::AACUtils::ParseADTSHeader(adts, MakeConstArrayView(BufferBaseData, NextAUFrameSize)))
+					{
+						NextHeaderSkipBytes = adts.HeaderSize;
+					}
+					else
+					{
+						ParsingErrorMessage = FString::Printf(TEXT("Not a valid ADTS frame. Corrupt file?"));
+						LogMessage(IInfoLog::ELevel::Error, ParsingErrorMessage);
+						bDone = true;
+						bHasErrored = true;
+					}
+				}
+
 				if (!AUDuration.IsValid())
 				{
-					int32 FrameSize = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetSamplesPerFrame(HeaderValue);
-					int32 SampleRate = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetSamplingRate(HeaderValue);
-					AUDuration.SetFromND(FrameSize, (uint32)SampleRate);
+					if (!Request->bIsAAC)
+					{
+						int32 FrameSize = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetSamplesPerFrame(HeaderValue);
+						int32 SampleRate = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetSamplingRate(HeaderValue);
+						AUDuration.SetFromND(FrameSize, (uint32)SampleRate);
+					}
+					else
+					{
+						int32 FrameSize = 1024;
+						int32 SampleRate = ElectraDecodersUtil::MPEG::AACUtils::GetSampleRateFromFrequenceIndex(adts.SamplingFrequencyIndex);
+						if (SampleRate)
+						{
+							AUDuration.SetFromND(FrameSize, (uint32)SampleRate);
+						}
+					}
 				}
 
 				// Keep track of how many bytes we have consumed so far. This correlates the Live stream metadata to this time.
@@ -667,7 +731,7 @@ void FStreamReaderMPEGAudio::HandleRequest()
 					AccessUnit->EarliestPTS = Request->EarliestPTS;
 					AccessUnit->LatestPTS = Request->LastPTS;
 
-					AccessUnit->AUSize = (uint32) NextAUFrameSize;
+					AccessUnit->AUSize = (uint32) NextAUFrameSize - NextHeaderSkipBytes;
 					AccessUnit->AUCodecData = AUCodecData;
 					// Set the sequence index member and update all timestamps with it as well.
 					AccessUnit->SequenceIndex = Request->TimestampSequenceIndex;
@@ -686,7 +750,7 @@ void FStreamReaderMPEGAudio::HandleRequest()
 
 					bIsFirstInSequence = false;
 
-					FMemory::Memcpy(AccessUnit->AUData, BufferBaseData, NextAUFrameSize);
+					FMemory::Memcpy(AccessUnit->AUData, BufferBaseData + NextHeaderSkipBytes, NextAUFrameSize - NextHeaderSkipBytes);
 
 					// Unlock the receive buffer now so the reader won't be blocked.
 					Lock.Unlock();
@@ -749,12 +813,23 @@ void FStreamReaderMPEGAudio::HandleRequest()
 				NextAUBufferOffset += NextAUFrameSize;
 				NumGot -= NextAUFrameSize;
 				NextAUFrameSize = 0;
-				// Did we also get the next 4 bytes?
-				if (NumGot >= 4)
+				// Did we also get the next header bytes?
+				if (NumGot >= kNumNextHeaderBytes)
 				{
 					FScopeLock Lock2(ReceiveBuffer->GetLock());
-					HeaderValue = GetUINT32BE(ReceiveBuffer->GetLinearReadData() + NextAUBufferOffset + NextAUFrameSize);
-					NextAUFrameSize = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetFrameSize(HeaderValue);
+					if (!Request->bIsAAC)
+					{
+						HeaderValue = GetUINT32BE(ReceiveBuffer->GetLinearReadData() + NextAUBufferOffset + NextAUFrameSize);
+						NextAUFrameSize = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetFrameSize(HeaderValue);
+					}
+					else
+					{
+						if (ElectraDecodersUtil::MPEG::AACUtils::ParseADTSHeader(adts, MakeConstArrayView(ReceiveBuffer->GetLinearReadData() + NextAUBufferOffset + NextAUFrameSize, kNumNextHeaderBytes)))
+						{
+							NextAUFrameSize = adts.FrameLength;
+							NextHeaderSkipBytes = adts.HeaderSize;
+						}
+					}
 				}
 				else
 				{

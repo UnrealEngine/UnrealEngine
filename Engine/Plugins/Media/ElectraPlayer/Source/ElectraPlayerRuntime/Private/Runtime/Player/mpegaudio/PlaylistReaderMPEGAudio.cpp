@@ -19,8 +19,8 @@
 #include "ElectraPlayerPrivate.h"
 #include "Player/mpegaudio/ManifestMPEGAudio.h"
 #include "Player/mpegaudio/OptionKeynamesMPEGAudio.h"
+#include "Utilities/ElectraBitstream.h"
 #include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
-#include "Utils/ElectraBitstreamReader.h"
 
 #define ERRCODE_MPEGAUDIO_INVALID_FILE		1
 #define ERRCODE_MPEGAUDIO_DOWNLOAD_ERROR	2
@@ -303,12 +303,21 @@ void FPlaylistReaderMPEGAudio::FRequest::FindSyncMarkers()
 			{
 				continue;
 			}
-			// Check for validity
+			// Check for ISO 11172-3 header
 			if (Base+2 < End && (Base[1] & 0xe0) == 0xe0		// sync marker (11 1-bits)
 				&& ((Base[1] >> 3) & 3) >= 2					// audio version 1 or 2 (2.5 not supported)
 				&& ((Base[1] >> 1) & 3) != 0					// layer index 1, 2 or 3
 				&& (Base[2] >> 4) != 15							// bitrate index not 15
 				&& (Base[2] & 0x0c) != 0x0c)					// sample rate index not 3
+			{
+				SyncMarkerOffsets.Add(Base - Buffer.GetData());
+				Base += 2;
+			}
+			// Check for ISO 14496-3 ADTS header
+			else if (Base+2 < End && (Base[1] & 0xf0) == 0xf0		// sync marker (12 1-bits)
+				&& ((Base[1] & 0x8) == 0)							// MPEG version must be MPEG-4
+				&& ((Base[1] & 0x6) == 0)							// layer must be 0
+				&& ((Base[2] >> 2) & 7) < 13)						// sampling frequency index not a reserved value
 			{
 				SyncMarkerOffsets.Add(Base - Buffer.GetData());
 				Base += 2;
@@ -376,8 +385,6 @@ bool FPlaylistReaderMPEGAudio::FRequest::Validate(FMPEGAudioInfoHeader& InOutInf
 		return false;
 	}
 
-	InOutInfoHeader.MPEGHeaderMask = 0xfffe0c00;
-
 	const uint8* const HeaderData = Buffer.GetData();
 
 	// Check if there is an ID3 header.
@@ -408,7 +415,7 @@ bool FPlaylistReaderMPEGAudio::FRequest::Validate(FMPEGAudioInfoHeader& InOutInf
 			MPEG::FID3V2Metadata::FItem MLLTBlob;
 			InOutInfoHeader.ID3v2->GetTag(MLLTBlob, Utils::Make4CC('M','L','L','T'));
 			TArray<uint8> MLLT = MLLTBlob.Value.GetValue<TArray<uint8>>();
-			ElectraDecodersUtil::FElectraBitstreamReader br(MLLT.GetData(), MLLT.Num());
+			FBitstreamReader br(MLLT.GetData(), MLLT.Num());
 			InOutInfoHeader.MLLT = MakeSharedTS<FMPEGAudioInfoHeader::FMLLT>();
 			InOutInfoHeader.MLLT->FramesBetweenReferences = br.GetBits(16);
 			uint32 BytesBetweenReference = br.GetBits(24);
@@ -479,7 +486,7 @@ bool FPlaylistReaderMPEGAudio::FRequest::Validate(FMPEGAudioInfoHeader& InOutInf
 				const int32 Version = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetVersion(HeaderValue);
 				const int32 NumChannels = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetChannelCount(HeaderValue);
 				InfoHeaderOffset = SyncMarkerOffsets[nSyncMarker];
-				InOutInfoHeader.MPEGHeaderExpectedValue = HeaderValue & InOutInfoHeader.MPEGHeaderMask;
+				InOutInfoHeader.MPEGHeaderExpectedValue = HeaderValue & 0xfffe0c00;
 				InOutInfoHeader.MPEGVersion = Version;
 				InOutInfoHeader.MPEGLayer = Layer;
 				InOutInfoHeader.SampleRate = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetSamplingRate(HeaderValue);
@@ -529,7 +536,7 @@ bool FPlaylistReaderMPEGAudio::FRequest::Validate(FMPEGAudioInfoHeader& InOutInf
 					// Additional info added with version 3.90
 					if (VersionMajor > 3 || (VersionMajor == 3 && VersionMinor >= 90))
 					{
-						ElectraDecodersUtil::FElectraBitstreamReader br(HeaderData + Off, 208, 9, 0);
+						FBitstreamReader br(HeaderData + Off, 208, 9, 0);
 						uint32 InfoTagRevision = br.GetBits(4);			// 15=reserved
 						uint32 VBRMethod = br.GetBits(4);				// 0=unknown, 1=CBR, 2=ABR, 3-6=VBR method 1-4, 8=CBR 2 pass, 9=ABR 2 pass, 15=reserved
 						uint32 LowPassFreq = br.GetBits(8) * 100;		// 0=unknown
@@ -590,7 +597,7 @@ bool FPlaylistReaderMPEGAudio::FRequest::Validate(FMPEGAudioInfoHeader& InOutInf
 			// Test VBRI header
 			else if (IsVBRIHeader(HeaderValue, HeaderData, Off, HeaderName))
 			{
-				ElectraDecodersUtil::FElectraBitstreamReader br(HeaderData + Off + 4, Utils::Max(0, ProbeSize-Off));
+				FBitstreamReader br(HeaderData + Off + 4, Utils::Max(0, ProbeSize-Off));
 				int32 VersionId = (int32)br.GetBits(16);
 				int32 Delay = (int32)br.GetBits(16);
 				int32 QualityIndicator = (int32)br.GetBits(16);
@@ -650,54 +657,65 @@ bool FPlaylistReaderMPEGAudio::FRequest::Validate(FMPEGAudioInfoHeader& InOutInf
 		}
 	}
 
+
+
 	// Iterate all the headers that resemble an mpeg audio header and count those that are identical
 	// except for slight differences (like padding, private, copyright bit etc.)
-	TMap<uint32, int32> HeaderMap;
+	TMap<uint32, int32> HeaderMap1, HeaderMap2;
 	for(int32 i=0; i<SyncMarkerOffsets.Num()-2; ++i)
 	{
 		int32 Off = SyncMarkerOffsets[i];
 		uint32 HeaderValue = GetUINT32BE(HeaderData + Off);
-		HeaderValue &= InOutInfoHeader.MPEGHeaderMask;
-		++HeaderMap.FindOrAdd(HeaderValue, 0);
+		++HeaderMap1.FindOrAdd(HeaderValue & 0xfffe0c00, 0);
+		++HeaderMap2.FindOrAdd(HeaderValue & 0xfffefd00, 0);
 	}
-	HeaderMap.ValueSort([](const int32& e1, const int32& e2) { return e1 > e2; });
+	HeaderMap1.ValueSort([](const int32& e1, const int32& e2) { return e1 > e2; });
+	HeaderMap2.ValueSort([](const int32& e1, const int32& e2) { return e1 > e2; });
 
-	uint32 ExpectedHeaderValue = HeaderMap.Num() ? HeaderMap.CreateConstIterator().Key() : 0xfffffffU;
-	// Possible mismatch between the header value found in the info packet above and the majority vote?
-	if (InOutInfoHeader.MPEGHeaderExpectedValue && InOutInfoHeader.MPEGHeaderExpectedValue != ExpectedHeaderValue)
+	int32 FirstHeaderOffset1 = InfoHeaderOffset;
+	int32 FirstHeaderOffset2 = InfoHeaderOffset;
+	bool bProbe11172_3 = false;
+	bool bProbe14496_3 = false;
+	ElectraDecodersUtil::MPEG::AACUtils::ADTSheader FirstADTSHeader;
+	// Check ISO 11172-3
+	if (HeaderMap1.Num())
 	{
-		OutWarnings.Emplace(FString::Printf(TEXT("Mismatching MPEG header bitmask")));
-	}
-	InOutInfoHeader.MPEGHeaderExpectedValue = ExpectedHeaderValue;
-
-	// Locate the first matching header.
-	int32 FirstHeaderOffset = InfoHeaderOffset;
-	for(int32 i=0; FirstHeaderOffset<0 && i<SyncMarkerOffsets.Num()-2; ++i)
-	{
-		const int32 Off = SyncMarkerOffsets[i];
-		if ((GetUINT32BE(HeaderData + Off) & InOutInfoHeader.MPEGHeaderMask) == InOutInfoHeader.MPEGHeaderExpectedValue)
+		InOutInfoHeader.MPEGHeaderMask = 0xfffe0c00;
+		if (!InOutInfoHeader.MPEGHeaderExpectedValue)
 		{
-			FirstHeaderOffset = Off;
-			break;
+			InOutInfoHeader.MPEGHeaderExpectedValue = HeaderMap1.CreateConstIterator().Key() & InOutInfoHeader.MPEGHeaderMask;
 		}
-	}
-	// Perform a quick sanity check that the blocks are really where they should be.
-	bool bProbeOk = true;
-	if (FirstHeaderOffset >= 0)
-	{
+		// Locate the first matching header.
+		FirstHeaderOffset1 = InfoHeaderOffset;
+		for(int32 i=0; FirstHeaderOffset1<0 && i<SyncMarkerOffsets.Num()-2; ++i)
+		{
+			const int32 Off = SyncMarkerOffsets[i];
+			if ((GetUINT32BE(HeaderData + Off) & InOutInfoHeader.MPEGHeaderMask) == InOutInfoHeader.MPEGHeaderExpectedValue)
+			{
+				FirstHeaderOffset1 = Off;
+				break;
+			}
+		}
+
 		const int32 LastHeaderOffset = SyncMarkerOffsets.Num() >= 2 ? SyncMarkerOffsets[SyncMarkerOffsets.Num()-2] : 0;
+		bProbe11172_3 = true;
+		int32 Off = FirstHeaderOffset1;
 		// Probing 10 headers should be fine
-		int32 Off = FirstHeaderOffset;
 		for(int32 i=0; i<10; ++i)
 		{
 			const uint32 HeaderValue = GetUINT32BE(HeaderData + Off);
 			int32 FrameSize = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetFrameSize(HeaderValue);
-			if (Off + FrameSize + 4 <= LastHeaderOffset)
+			if (FrameSize <= 0)
+			{
+				bProbe11172_3 = false;
+				break;
+			}
+			else if (Off + FrameSize + 4 <= LastHeaderOffset)
 			{
 				const uint32 HeaderValue2 = GetUINT32BE(HeaderData + Off + FrameSize);
-				if ((HeaderValue2 & InOutInfoHeader.MPEGHeaderMask) != InOutInfoHeader.MPEGHeaderExpectedValue)
+				if ((HeaderValue2 & InOutInfoHeader.MPEGHeaderMask) != (HeaderValue & InOutInfoHeader.MPEGHeaderMask))
 				{
-					bProbeOk = false;
+					bProbe11172_3 = false;
 					break;
 				}
 				Off += FrameSize;
@@ -708,23 +726,69 @@ bool FPlaylistReaderMPEGAudio::FRequest::Validate(FMPEGAudioInfoHeader& InOutInf
 			}
 		}
 	}
-	// Fill in values that haven't been set up by any of the special headers yet.
-	if (bProbeOk && FirstHeaderOffset >= 0)
+
+	// Check for ISO 14496-3 if 11172-3 was no success.
+	if (!bProbe11172_3 && HeaderMap2.Num())
 	{
-		const uint32 HeaderValue = GetUINT32BE(HeaderData + FirstHeaderOffset);
-		InOutInfoHeader.MPEGVersion = InOutInfoHeader.MPEGVersion ? InOutInfoHeader.MPEGVersion : ElectraDecodersUtil::MPEG::UtilsMPEG123::GetVersion(HeaderValue);
-		InOutInfoHeader.MPEGLayer = InOutInfoHeader.MPEGLayer ? InOutInfoHeader.MPEGLayer : ElectraDecodersUtil::MPEG::UtilsMPEG123::GetLayer(HeaderValue);
-		InOutInfoHeader.SampleRate = InOutInfoHeader.SampleRate ? InOutInfoHeader.SampleRate : ElectraDecodersUtil::MPEG::UtilsMPEG123::GetSamplingRate(HeaderValue);
-		InOutInfoHeader.NumChannels = InOutInfoHeader.NumChannels ? InOutInfoHeader.NumChannels : ElectraDecodersUtil::MPEG::UtilsMPEG123::GetChannelCount(HeaderValue);
-		InOutInfoHeader.Bitrate = InOutInfoHeader.Bitrate ? InOutInfoHeader.Bitrate : ElectraDecodersUtil::MPEG::UtilsMPEG123::GetBitrate(HeaderValue);
-		InOutInfoHeader.CBRFrameSize = InOutInfoHeader.bIsVBR ? 0 : InOutInfoHeader.CBRFrameSize ? InOutInfoHeader.CBRFrameSize : ElectraDecodersUtil::MPEG::UtilsMPEG123::GetFrameSize(HeaderValue, 1);
-		InOutInfoHeader.SamplesPerFrame = InOutInfoHeader.SamplesPerFrame ? InOutInfoHeader.SamplesPerFrame : ElectraDecodersUtil::MPEG::UtilsMPEG123::GetSamplesPerFrame(HeaderValue);
-		InOutInfoHeader.FirstDataByte = InOutInfoHeader.FirstDataByte >= 0 ? InOutInfoHeader.FirstDataByte : FirstHeaderOffset;
-		InOutInfoHeader.LastDataByte = InOutInfoHeader.LastDataByte >= 0 ? InOutInfoHeader.LastDataByte : -1;
+		InOutInfoHeader.MPEGHeaderMask = 0xfffefd00;
+		InOutInfoHeader.MPEGHeaderExpectedValue = HeaderMap2.CreateConstIterator().Key() & InOutInfoHeader.MPEGHeaderMask;
+		// Locate the first matching header.
+		FirstHeaderOffset2 = InfoHeaderOffset;
+		for(int32 i=0; FirstHeaderOffset2<0 && i<SyncMarkerOffsets.Num()-2; ++i)
+		{
+			const int32 Off = SyncMarkerOffsets[i];
+			if ((GetUINT32BE(HeaderData + Off) & InOutInfoHeader.MPEGHeaderMask) == InOutInfoHeader.MPEGHeaderExpectedValue)
+			{
+				FirstHeaderOffset2 = Off;
+				break;
+			}
+		}
+
+		const int32 LastHeaderOffset = SyncMarkerOffsets.Num() >= 2 ? SyncMarkerOffsets[SyncMarkerOffsets.Num()-2] : 0;
+		bProbe14496_3 = true;
+		int32 Off = FirstHeaderOffset2;
+		// Probing 10 headers should be fine
+		for(int32 i=0; i<10 && LastHeaderOffset > Off; ++i)
+		{
+			ElectraDecodersUtil::MPEG::AACUtils::ADTSheader adts;
+			if (!ElectraDecodersUtil::MPEG::AACUtils::ParseADTSHeader(adts, MakeConstArrayView(HeaderData + Off, LastHeaderOffset - Off)))
+			{
+				bProbe14496_3 = false;
+				break;
+			}
+			else if (i == 0)
+			{
+				FirstADTSHeader = adts;
+			}
+			Off += adts.FrameLength;
+		}
 	}
 
-	if (bProbeOk)
+	if (bProbe11172_3 && bProbe14496_3)
 	{
+		OutError = FString::Printf(TEXT("Data parses as both MPEG 1 or 2 and AAC. Cannot determine precise format!"));
+		return false;
+	}
+
+
+	if (bProbe11172_3)
+	{
+		InOutInfoHeader.Type = FMPEGAudioInfoHeader::EType::ISO_11172_3;
+		// Fill in values that haven't been set up by any of the special headers yet.
+		if (FirstHeaderOffset1 >= 0)
+		{
+			const uint32 HeaderValue = GetUINT32BE(HeaderData + FirstHeaderOffset1);
+			InOutInfoHeader.MPEGVersion = InOutInfoHeader.MPEGVersion ? InOutInfoHeader.MPEGVersion : ElectraDecodersUtil::MPEG::UtilsMPEG123::GetVersion(HeaderValue);
+			InOutInfoHeader.MPEGLayer = InOutInfoHeader.MPEGLayer ? InOutInfoHeader.MPEGLayer : ElectraDecodersUtil::MPEG::UtilsMPEG123::GetLayer(HeaderValue);
+			InOutInfoHeader.SampleRate = InOutInfoHeader.SampleRate ? InOutInfoHeader.SampleRate : ElectraDecodersUtil::MPEG::UtilsMPEG123::GetSamplingRate(HeaderValue);
+			InOutInfoHeader.NumChannels = InOutInfoHeader.NumChannels ? InOutInfoHeader.NumChannels : ElectraDecodersUtil::MPEG::UtilsMPEG123::GetChannelCount(HeaderValue);
+			InOutInfoHeader.Bitrate = InOutInfoHeader.Bitrate ? InOutInfoHeader.Bitrate : ElectraDecodersUtil::MPEG::UtilsMPEG123::GetBitrate(HeaderValue);
+			InOutInfoHeader.CBRFrameSize = InOutInfoHeader.bIsVBR ? 0 : InOutInfoHeader.CBRFrameSize ? InOutInfoHeader.CBRFrameSize : ElectraDecodersUtil::MPEG::UtilsMPEG123::GetFrameSize(HeaderValue, 1);
+			InOutInfoHeader.SamplesPerFrame = InOutInfoHeader.SamplesPerFrame ? InOutInfoHeader.SamplesPerFrame : ElectraDecodersUtil::MPEG::UtilsMPEG123::GetSamplesPerFrame(HeaderValue);
+			InOutInfoHeader.FirstDataByte = InOutInfoHeader.FirstDataByte >= 0 ? InOutInfoHeader.FirstDataByte : FirstHeaderOffset1;
+			InOutInfoHeader.LastDataByte = InOutInfoHeader.LastDataByte >= 0 ? InOutInfoHeader.LastDataByte : -1;
+		}
+
 		InOutInfoHeader.CodecInfo.SetStreamType(EStreamType::Audio);
 		InOutInfoHeader.CodecInfo.SetMimeType(TEXT("audio/mpeg"));
 		InOutInfoHeader.CodecInfo.SetCodec(FStreamCodecInformation::ECodec::Audio4CC);
@@ -735,7 +799,38 @@ bool FPlaylistReaderMPEGAudio::FRequest::Validate(FMPEGAudioInfoHeader& InOutInf
 		InOutInfoHeader.CodecInfo.SetSamplingRate(InOutInfoHeader.SampleRate);
 		InOutInfoHeader.CodecInfo.SetNumberOfChannels(InOutInfoHeader.NumChannels);
 		InOutInfoHeader.CodecInfo.SetBitrate(InOutInfoHeader.AverageBitrate ? InOutInfoHeader.AverageBitrate : InOutInfoHeader.Bitrate ? InOutInfoHeader.Bitrate : 0);
+	}
+	else if (bProbe14496_3)
+	{
+		InOutInfoHeader.Type = FMPEGAudioInfoHeader::EType::ISO_14496_3;
+		InOutInfoHeader.bIsVBR = true;
+		InOutInfoHeader.SampleRate = ElectraDecodersUtil::MPEG::AACUtils::GetSampleRateFromFrequenceIndex(FirstADTSHeader.SamplingFrequencyIndex);
+		InOutInfoHeader.NumChannels = ElectraDecodersUtil::MPEG::AACUtils::GetNumberOfChannelsFromChannelConfiguration(FirstADTSHeader.ChannelConfiguration);
+		InOutInfoHeader.AverageBitrate = 64000;		// we need some value to guesstimate the duration....
+		InOutInfoHeader.SamplesPerFrame = 1024;
+		InOutInfoHeader.FirstDataByte = InOutInfoHeader.FirstDataByte >= 0 ? InOutInfoHeader.FirstDataByte : FirstHeaderOffset2;
+		InOutInfoHeader.LastDataByte = InOutInfoHeader.LastDataByte >= 0 ? InOutInfoHeader.LastDataByte : -1;
 
+		InOutInfoHeader.CodecInfo.SetStreamType(EStreamType::Audio);
+		InOutInfoHeader.CodecInfo.SetMimeType(TEXT("audio/aac"));
+		InOutInfoHeader.CodecInfo.SetCodec(FStreamCodecInformation::ECodec::AAC);
+		InOutInfoHeader.CodecInfo.SetCodecSpecifierRFC6381(TEXT("mp4a.40.2"));
+		InOutInfoHeader.CodecInfo.SetSamplingRate(InOutInfoHeader.SampleRate);
+		InOutInfoHeader.CodecInfo.SetNumberOfChannels(InOutInfoHeader.NumChannels);
+		InOutInfoHeader.CodecInfo.SetChannelConfiguration(FirstADTSHeader.ChannelConfiguration);
+		InOutInfoHeader.CodecInfo.SetBitrate(InOutInfoHeader.AverageBitrate ? InOutInfoHeader.AverageBitrate : InOutInfoHeader.Bitrate ? InOutInfoHeader.Bitrate : 0);
+
+		TArray<uint8> CSD;
+		CSD.SetNumUninitialized(2);
+		uint32 csd = (uint32)(FirstADTSHeader.Profile + 1) << 11;
+		csd |= (uint32)FirstADTSHeader.SamplingFrequencyIndex << 7;
+		csd |= (uint32)FirstADTSHeader.ChannelConfiguration << 3;
+		CSD[0] = (uint8)(csd >> 8);
+		CSD[1] = (uint8)(csd & 255);
+		InOutInfoHeader.CodecInfo.SetCodecSpecificData(CSD);
+	}
+	if (bProbe11172_3 || bProbe14496_3)
+	{
 		if (InOutInfoHeader.bIsLive)
 		{
 			InOutInfoHeader.EstimatedDuration.SetToPositiveInfinity();
@@ -794,7 +889,7 @@ bool FPlaylistReaderMPEGAudio::FRequest::Validate(FMPEGAudioInfoHeader& InOutInf
 		InOutInfoHeader.HTTPResponseHeaders = Headers;
 	}
 
-	return bProbeOk;
+	return bProbe11172_3 || bProbe14496_3;
 }
 
 
@@ -821,6 +916,7 @@ void FPlaylistReaderMPEGAudio::WorkerThread()
 		Filename.MidInline(7);	// remove "file://"
 		TSharedPtr<FArchive, ESPMode::ThreadSafe> Archive = MakeShareable(IFileManager::Get().CreateFileReader(*Filename));
 		ConnectionInfo.EffectiveURL = Filename;
+		// Set a content mime type. Does not correctly identify the type yet (might be `audio/aac`)
 		ConnectionInfo.ContentType = TEXT("audio/mpeg");
 		if (Archive.IsValid())
 		{

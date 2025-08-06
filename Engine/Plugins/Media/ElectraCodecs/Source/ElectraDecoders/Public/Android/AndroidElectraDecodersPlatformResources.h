@@ -3,7 +3,11 @@
 
 #include "CoreTypes.h"
 #include "Templates/SharedPointer.h"
-#include "Misc/Optional.h"
+
+#include "ParameterDictionary.h"
+
+class IElectraDecoderVideoOutput;
+class FElectraTextureSample;
 
 #include "Android/AndroidPlatform.h"
 #include "Android/AndroidJava.h"
@@ -43,6 +47,13 @@ public:
 
 	static ELECTRADECODERS_API IDecoderResourceInstance* CreateResourceInstance(int64 InResourceID);
 	static ELECTRADECODERS_API void ReleaseResourceInstance(IDecoderResourceInstance* InInstanceToRelease);
+
+
+	struct IDecoderPlatformResource;
+	static ELECTRADECODERS_API IDecoderPlatformResource* CreatePlatformVideoResource(void* InOwnerHandle, const TMap<FString, FVariant> InOptions);
+	static ELECTRADECODERS_API void ReleasePlatformVideoResource(void* InOwnerHandle, IDecoderPlatformResource* InHandleToRelease);
+
+	static ELECTRADECODERS_API bool SetupOutputTextureSample(FString& OutErrorMessage, TSharedPtr<FElectraTextureSample, ESPMode::ThreadSafe> InOutTextureSampleToSetup, TSharedPtr<IElectraDecoderVideoOutput, ESPMode::ThreadSafe> InDecoderOutput, TSharedPtr<Electra::FParamDict, ESPMode::ThreadSafe> InOutBufferPropertes, IDecoderPlatformResource* InPlatformResource);
 };
 
 using FElectraDecodersPlatformResources = FElectraDecodersPlatformResourcesAndroid;

@@ -2,61 +2,40 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "IElectraTextureSample.h"
-#include "MediaObjectPool.h"
 #include "RHI.h"
-#include "RHIUtilities.h"
+#include "RHIResources.h"
+#include "ShaderCore.h"
 
-#include "Linux/MediaVideoDecoderOutputLinux.h"
 
-class FRHITexture;
 
-class FElectraTextureSampleLinux
+class FElectraTextureSample
 	: public IElectraTextureSampleBase
 {
 public:
-	FElectraTextureSampleLinux() = default;
+	FElectraTextureSample() = default;
+	virtual	~FElectraTextureSample();
 
-	virtual	~FElectraTextureSampleLinux();
-
-public:
-	void Initialize(FVideoDecoderOutput* InVideoDecoderOutput)
-	{
-		IElectraTextureSampleBase::Initialize(InVideoDecoderOutput);
-		VideoDecoderOutputLinux = static_cast<FVideoDecoderOutputLinux*>(InVideoDecoderOutput);
-	}
+	bool FinishInitialization() override;
 
 	const void* GetBuffer() override;
 	uint32 GetStride() const override;
-
 	EMediaTextureSampleFormat GetFormat() const override;
-
-	FRHITexture* GetTexture() const override
-	{
-		return Texture;
-	}
-
-    IMediaTextureSampleConverter* GetMediaTextureSampleConverter() override
-    {
-        return nullptr;
-    }
+	FRHITexture* GetTexture() const override;
+    IMediaTextureSampleConverter* GetMediaTextureSampleConverter() override;
 
 #if !UE_SERVER
 	void ShutdownPoolable() override;
 #endif
 
-private:
-	/** The sample's texture resource. */
-	TRefCountPtr<FRHITexture> Texture;
-
-	/** Output data from video decoder. */
-	FVideoDecoderOutputLinux* VideoDecoderOutputLinux;
+	TSharedPtr<TArray64<uint8>, ESPMode::ThreadSafe> Buffer;
+	EMediaTextureSampleFormat SampleFormat = EMediaTextureSampleFormat::Undefined;
+	uint32 Stride = 0;
+	bool bCanUseSRGB = false;
 };
 
-using FElectraTextureSamplePtr = TSharedPtr<FElectraTextureSampleLinux, ESPMode::ThreadSafe>;
-using FElectraTextureSampleRef = TSharedRef<FElectraTextureSampleLinux, ESPMode::ThreadSafe>;
-using FElectraTextureSample = FElectraTextureSampleLinux;
+using FElectraTextureSamplePtr = TSharedPtr<FElectraTextureSample, ESPMode::ThreadSafe>;
+using FElectraTextureSampleRef = TSharedRef<FElectraTextureSample, ESPMode::ThreadSafe>;
 
 class FElectraTextureSamplePool : public TMediaObjectPool<FElectraTextureSample, FElectraTextureSamplePool>
 {

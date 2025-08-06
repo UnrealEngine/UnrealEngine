@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Utils/Google/ElectraUtilsVPxVideo.h"
-#include "Utils/ElectraBitstreamReader.h"
+#include "Utilities/ElectraBitstream.h"
 
 
 namespace ElectraDecodersUtil
@@ -51,7 +51,7 @@ namespace ElectraDecodersUtil
 
 		bool ParseVP9UncompressedHeader(FVP9UncompressedHeader& OutHeader, const void* Data, int64 Size)
 		{
-			auto ReadColorConfig = [](FVP9UncompressedHeader& OutHeader, FElectraBitstreamReader& BitReader) -> bool
+			auto ReadColorConfig = [](FVP9UncompressedHeader& OutHeader, Electra::FBitstreamReader& BitReader) -> bool
 			{
 				if (OutHeader.GetProfile() >= 2)
 				{
@@ -90,14 +90,14 @@ namespace ElectraDecodersUtil
 				return true;
 			};
 
-			auto ReadFrameSize = [](FVP9UncompressedHeader& OutHeader, FElectraBitstreamReader& BitReader) -> bool
+			auto ReadFrameSize = [](FVP9UncompressedHeader& OutHeader, Electra::FBitstreamReader& BitReader) -> bool
 			{
 				OutHeader.frame_width = BitReader.GetBits(16) + 1;
 				OutHeader.frame_height = BitReader.GetBits(16) + 1;
 				return true;
 			};
 
-			auto ReadRenderSize = [](FVP9UncompressedHeader& OutHeader, FElectraBitstreamReader& BitReader) -> bool
+			auto ReadRenderSize = [](FVP9UncompressedHeader& OutHeader, Electra::FBitstreamReader& BitReader) -> bool
 			{
 				if (BitReader.GetBits(1) /*render_and_frame_size_different*/)
 				{
@@ -116,7 +116,7 @@ namespace ElectraDecodersUtil
 			{
 				return false;
 			}
-			FElectraBitstreamReader BitReader(Data, (uint64) Size);
+			Electra::FBitstreamReader BitReader(Data, (uint64) Size);
 			if ((OutHeader.frame_marker = BitReader.GetBits(2)) != 2)
 			{
 				return false;

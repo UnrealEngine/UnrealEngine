@@ -538,7 +538,7 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 			{
 				auto GetValue = [](const TSharedPtr<Electra::UtilitiesMP4::FMP4BoxBase, ESPMode::ThreadSafe>& InBox) -> FString
 				{
-					Electra::UtilitiesMP4::FMP4AtomReaderHelper timReader(InBox->GetBoxData());
+					Electra::UtilitiesMP4::FMP4AtomReader timReader(InBox->GetBoxData());
 					FString String;
 					uint16 StringLength, UnknownValue;
 					if (timReader.Read(StringLength)&&  timReader.Read(UnknownValue))

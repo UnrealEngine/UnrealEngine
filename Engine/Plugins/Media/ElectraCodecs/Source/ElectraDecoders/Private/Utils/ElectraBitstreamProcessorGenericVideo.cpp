@@ -2,7 +2,6 @@
 
 #include "Utils/ElectraBitstreamProcessorGenericVideo.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
-#include "Utils/MPEG/ElectraUtilsMP4.h"
 #include "IElectraDecoderFeaturesAndOptions.h"
 #include "ElectraDecodersUtils.h"
 

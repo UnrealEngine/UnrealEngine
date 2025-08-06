@@ -4,7 +4,7 @@
 
 #include <CoreMinimal.h>
 #include <Containers/Array.h>
-#include "Utils/ElectraBitstreamReader.h"
+#include "Utilities/ElectraBitstream.h"
 #include "ElectraDecodersUtils.h"
 
 #define UE_API ELECTRADECODERS_API
@@ -31,7 +31,7 @@ namespace ElectraDecodersUtil
 				{
 					Data.SetNumUninitialized((int32)InDataSize);
 				}
-				void TrimToBitstream(const FElectraBitstreamReader& InBSR)
+				void TrimToBitstream(const Electra::FBitstreamReader& InBSR)
 				{
 					if (InBSR.IsByteAligned())
 					{
@@ -50,12 +50,12 @@ namespace ElectraDecodersUtil
 			uint64 ELECTRADECODERS_API EBSPtoRBSP(TArray<uint64>& OutRemovedInBufPos, uint8* OutBuf, const uint8* InBuf, uint64 InNumBytes);
 			TUniquePtr<FRBSP> ELECTRADECODERS_API MakeRBSP(const uint8* InData, uint64 InDataSize);
 
-			class FBitstreamReader : public FElectraBitstreamReader
+			class FBitstreamReaderH264 : public Electra::FBitstreamReader
 			{
 			public:
-				FBitstreamReader() = default;
-				FBitstreamReader(const uint8* InData, uint64 InDataSize)
-					: FElectraBitstreamReader(InData, InDataSize)
+				FBitstreamReaderH264() = default;
+				FBitstreamReaderH264(const uint8* InData, uint64 InDataSize)
+					: Electra::FBitstreamReader(InData, InDataSize)
 				{ }
 
 				uint32 ue_v()
@@ -593,7 +593,7 @@ namespace ElectraDecodersUtil
 
 			bool ELECTRADECODERS_API ParseSequenceParameterSet(TMap<uint32, FSequenceParameterSet>& InOutSequenceParameterSets, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
 			bool ELECTRADECODERS_API ParsePictureParameterSet(TMap<uint32, FPictureParameterSet>& InOutPictureParameterSets, const TMap<uint32, FSequenceParameterSet>& InSequenceParameterSets, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
-			bool ELECTRADECODERS_API ParseSliceHeader(TUniquePtr<FRBSP>& OutRBSP, FBitstreamReader& OutRBSPReader, FSliceHeader& OutSlice, const TMap<uint32, FSequenceParameterSet>& InSequenceParameterSets, const TMap<uint32, FPictureParameterSet>& InPictureParameterSets, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
+			bool ELECTRADECODERS_API ParseSliceHeader(TUniquePtr<FRBSP>& OutRBSP, FBitstreamReaderH264& OutRBSPReader, FSliceHeader& OutSlice, const TMap<uint32, FSequenceParameterSet>& InSequenceParameterSets, const TMap<uint32, FPictureParameterSet>& InPictureParameterSets, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
 
 			bool ELECTRADECODERS_API ParseSequenceParameterSet(FSequenceParameterSet& OutSequenceParameterSet, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
 			inline bool ParseSequenceParameterSet(FSequenceParameterSet& OutSequenceParameterSet, const TArray<uint8>& InData)

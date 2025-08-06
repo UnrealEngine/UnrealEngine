@@ -4,7 +4,7 @@
 
 #include <CoreMinimal.h>
 #include <Containers/Array.h>
-#include "Utils/ElectraBitstreamReader.h"
+#include "Utilities/ElectraBitstream.h"
 #include "ElectraDecodersUtils.h"
 
 #define UE_API ELECTRADECODERS_API
@@ -44,12 +44,12 @@ namespace ElectraDecodersUtil
 			uint64 ELECTRADECODERS_API EBSPtoRBSP(TArray<uint64>& OutRemovedInBufPos, uint8* OutBuf, const uint8* InBuf, uint64 InNumBytes);
 			TUniquePtr<FRBSP> ELECTRADECODERS_API MakeRBSP(const uint8* InData, uint64 InDataSize);
 
-			class FBitstreamReader : public FElectraBitstreamReader
+			class FBitstreamReaderH265 : public Electra::FBitstreamReader
 			{
 			public:
-				FBitstreamReader() = default;
-				FBitstreamReader(const uint8* InData, uint64 InDataSize)
-					: FElectraBitstreamReader(InData, InDataSize)
+				FBitstreamReaderH265() = default;
+				FBitstreamReaderH265(const uint8* InData, uint64 InDataSize)
+					: Electra::FBitstreamReader(InData, InDataSize)
 				{ }
 
 				uint32 ue_v()
@@ -122,7 +122,7 @@ namespace ElectraDecodersUtil
 				{
 					Reset();
 				}
-				UE_API bool Parse(FBitstreamReader& br, bool profilePresentFlag, uint32 maxNumSubLayersMinus1);
+				UE_API bool Parse(FBitstreamReaderH265& br, bool profilePresentFlag, uint32 maxNumSubLayersMinus1);
 				void Reset()
 				{
 					general_profile_space = 0;
@@ -235,7 +235,7 @@ namespace ElectraDecodersUtil
 
 			struct FHRDParameters
 			{
-				UE_API bool Parse(FBitstreamReader& br, bool commonInfPresentFlag, uint32 maxNumSubLayersMinus1);
+				UE_API bool Parse(FBitstreamReaderH265& br, bool commonInfPresentFlag, uint32 maxNumSubLayersMinus1);
 				void Reset()
 				{
 					nal_hrd_parameters_present_flag = 0;
@@ -299,7 +299,7 @@ namespace ElectraDecodersUtil
 				{
 					Reset();
 				}
-				UE_API bool Parse(FBitstreamReader& br, uint32 In_sps_max_sub_layers_minus1);
+				UE_API bool Parse(FBitstreamReaderH265& br, uint32 In_sps_max_sub_layers_minus1);
 				void Reset()
 				{
 					aspect_ratio_info_present_flag = 0;
@@ -387,7 +387,7 @@ namespace ElectraDecodersUtil
 
 			struct FScalingListData
 			{
-				UE_API bool Parse(FBitstreamReader& br);
+				UE_API bool Parse(FBitstreamReaderH265& br);
 				UE_API void SetDefaults();
 				void Reset()
 				{
@@ -407,7 +407,7 @@ namespace ElectraDecodersUtil
 
 			struct FStRefPicSet
 			{
-				UE_API bool Parse(FBitstreamReader& br, int32 stRpsIdx, const TArray<FStRefPicSet>& InReferencePicSetList, int32 InReferencePicSetListNum);
+				UE_API bool Parse(FBitstreamReaderH265& br, int32 stRpsIdx, const TArray<FStRefPicSet>& InReferencePicSetList, int32 InReferencePicSetListNum);
 				void Reset()
 				{
 					inter_ref_pic_set_prediction_flag = 0;
@@ -925,7 +925,7 @@ namespace ElectraDecodersUtil
 					{
 						Reset();
 					}
-					bool Parse(FBitstreamReader& br);
+					bool Parse(FBitstreamReaderH265& br);
 					void Reset()
 					{
 						log2_max_transform_skip_block_size_minus2 = 0;
@@ -955,7 +955,7 @@ namespace ElectraDecodersUtil
 					{
 						Reset();
 					}
-					bool Parse(FBitstreamReader& br);
+					bool Parse(FBitstreamReaderH265& br);
 					void Reset()
 					{
 						poc_reset_info_present_flag = 0;
@@ -1027,7 +1027,7 @@ namespace ElectraDecodersUtil
 
 				struct FPPS3DExtension
 				{
-					bool Parse(FBitstreamReader& br);
+					bool Parse(FBitstreamReaderH265& br);
 					void Reset()
 					{
 					}
@@ -1039,7 +1039,7 @@ namespace ElectraDecodersUtil
 					{
 						Reset();
 					}
-					bool Parse(FBitstreamReader& br);
+					bool Parse(FBitstreamReaderH265& br);
 					void Reset()
 					{
 						pps_curr_pic_ref_enabled_flag = 0;
@@ -1363,7 +1363,7 @@ namespace ElectraDecodersUtil
 			bool ELECTRADECODERS_API ParseVideoParameterSet(TMap<uint32, FVideoParameterSet>& InOutVideoParameterSets, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
 			bool ELECTRADECODERS_API ParseSequenceParameterSet(TMap<uint32, FSequenceParameterSet>& InOutSequenceParameterSets, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
 			bool ELECTRADECODERS_API ParsePictureParameterSet(TMap<uint32, FPictureParameterSet>& InOutPictureParameterSets, const TMap<uint32, FSequenceParameterSet>& InSequenceParameterSets, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
-			bool ELECTRADECODERS_API ParseSliceHeader(TUniquePtr<FRBSP>& OutRBSP, FBitstreamReader& OutRBSPReader, FSliceSegmentHeader& OutSlice, const TMap<uint32, FVideoParameterSet>& InVideoParameterSets, const TMap<uint32, FSequenceParameterSet>& InSequenceParameterSets, const TMap<uint32, FPictureParameterSet>& InPictureParameterSets, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
+			bool ELECTRADECODERS_API ParseSliceHeader(TUniquePtr<FRBSP>& OutRBSP, FBitstreamReaderH265& OutRBSPReader, FSliceSegmentHeader& OutSlice, const TMap<uint32, FVideoParameterSet>& InVideoParameterSets, const TMap<uint32, FSequenceParameterSet>& InSequenceParameterSets, const TMap<uint32, FPictureParameterSet>& InPictureParameterSets, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
 
 			bool ELECTRADECODERS_API ParseVideoParameterSet(FVideoParameterSet& OutSequenceParameterSet, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
 			inline bool ParseVideoParameterSet(FVideoParameterSet& OutSequenceParameterSet, const TArray<uint8>& InData)

@@ -11,6 +11,8 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 					"Core",
+					"ElectraBase",
+                    "ElectraSamples",
 					"ElectraCodecFactory",
 					"ElectraDecoders",
 					"LibVpx"

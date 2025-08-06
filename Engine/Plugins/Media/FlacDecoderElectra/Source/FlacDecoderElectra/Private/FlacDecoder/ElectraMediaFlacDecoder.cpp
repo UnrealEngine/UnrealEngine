@@ -13,9 +13,9 @@
 #include "IElectraDecoder.h"
 #include "IElectraDecoderOutputAudio.h"
 #include "ElectraDecodersUtils.h"
-#include "Utils/MPEG/ElectraUtilsMP4.h"		// for parsing the 'dfLa' box
+#include "Utilities/UtilitiesMP4.h"		// for parsing the 'dfLa' box
+#include "Utilities/ElectraBitstream.h"
 #include "Utils/ElectraBitstreamProcessorDefault.h"
-#include "Utils/ElectraBitstreamReader.h"
 
 #include "stream_decoder.h"
 
@@ -311,7 +311,7 @@ bool FElectraFlacDecoder::Parse_dfLa(FdfLaConfig& OutConfig, const TArray<uint8>
 		return !bFailOnError ? false : PostError(0, TEXT("Incomplete 'dfLa' box"), ERRCODE_INTERNAL_FAILED_TO_PARSE_CSD);
 	}
 
-	ElectraDecodersUtil::FMP4AtomReader rd(IndfLaBox.GetData(), IndfLaBox.Num());
+	Electra::UtilitiesMP4::FMP4AtomReader rd(IndfLaBox);
 	uint8 Value8 = 0;
 	rd.Read(Value8);		// Version
 	if (Value8 != 0)
@@ -355,7 +355,7 @@ bool FElectraFlacDecoder::Parse_dfLa(FdfLaConfig& OutConfig, const TArray<uint8>
 		// STREAMINFO block?
 		if (BlockType == 0)
 		{
-			ElectraDecodersUtil::FElectraBitstreamReader si(BlockData.GetData(), BlockData.Num());
+			Electra::FBitstreamReader si(BlockData.GetData(), BlockData.Num());
 			uint16 MinimumBlockSize = si.GetBits(16);
 			uint16 MaximumBlockSize = si.GetBits(16);
 			uint32 MinimumFrameSize = si.GetBits(24);

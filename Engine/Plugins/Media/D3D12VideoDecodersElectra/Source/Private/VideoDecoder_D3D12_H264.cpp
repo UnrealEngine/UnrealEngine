@@ -3,6 +3,7 @@
 #include "VideoDecoder_D3D12_H264.h"
 #include "D3D12VideoDecodersElectraModule.h"
 #include "Utils/MPEG/ElectraBitstreamProcessor_H264.h"
+#include "PixelFormat.h"
 
 
 namespace ElectraVideoDecodersD3D12Video
@@ -154,7 +155,7 @@ IElectraDecoder::EDecoderError FD3D12VideoDecoder_H264::DecodeAccessUnit(const F
 			FBitstreamParamsH264::FSliceDecodeInfo& SliceInfo = SliceInfos.Emplace_GetRef();
 			SliceInfo.NalUnitType = (uint8)nut;
 			SliceInfo.NalRefIdc = (uint8)refIdc;
-			ElectraDecodersUtil::MPEG::H264::FBitstreamReader br;
+			ElectraDecodersUtil::MPEG::H264::FBitstreamReaderH264 br;
 			TUniquePtr<ElectraDecodersUtil::MPEG::H264::FRBSP> SliceRBSP;
 			if (!ElectraDecodersUtil::MPEG::H264::ParseSliceHeader(SliceRBSP, br, SliceInfo.Header, BitstreamParamsH264.SPSs, BitstreamParamsH264.PPSs, Start+4, NaluLength))
 			{
@@ -638,8 +639,8 @@ IElectraDecoder::EDecoderError FD3D12VideoDecoder_H264::DecodeSlicesH264(const F
 	InDec->ImageHeight = InDec->Height - InDec->Crop.Top - InDec->Crop.Bottom;
 	//InDec->Pitch = InDec->ImageWidth;
 	InDec->NumBits = 8;
-	InDec->BufferFormat = EElectraDecoderPlatformPixelFormat::NV12;
-	InDec->BufferEncoding = EElectraDecoderPlatformPixelEncoding::Native;
+	InDec->BufferFormat = EPixelFormat::PF_NV12;
+	InDec->BufferEncoding = EElectraTextureSamplePixelEncoding::Native;
 	InSequenceParameterSet.GetAspect(InDec->AspectW, InDec->AspectH);
 	auto FrameRate = InSequenceParameterSet.GetTiming();
 	InDec->FrameRateN = FrameRate.Denom ? FrameRate.Num : 30;
@@ -649,8 +650,8 @@ IElectraDecoder::EDecoderError FD3D12VideoDecoder_H264::DecodeSlicesH264(const F
 	InDec->ExtraValues.Emplace(TEXT("dxversion"), FVariant((int64) 12000));
 	InDec->ExtraValues.Emplace(TEXT("sw"), FVariant(false));
 	InDec->ExtraValues.Emplace(TEXT("codec"), FVariant(TEXT("avc")));
-	InDec->ExtraValues.Emplace(TEXT("pixfmt"), FVariant((int64)EElectraDecoderPlatformPixelFormat::NV12));
-	InDec->ExtraValues.Emplace(TEXT("pixenc"), FVariant((int64)EElectraDecoderPlatformPixelEncoding::Native));
+	InDec->ExtraValues.Emplace(TEXT("pixfmt"), FVariant((int64)EPixelFormat::PF_NV12));
+	InDec->ExtraValues.Emplace(TEXT("pixenc"), FVariant((int64)EElectraTextureSamplePixelEncoding::Native));
 	FramesInDecoder.Emplace(MoveTemp(InDec));
 
 	// Update the simulation DPB with the new decoded frame.

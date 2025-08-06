@@ -49,28 +49,22 @@ FAdaptiveStreamingPlayer::FAdaptiveStreamingPlayer(const IAdaptiveStreamingPlaye
 {
 	Electra::AddActivePlayerInstance();
 
-	if (InCreateParameters.VideoRenderer)
-	{
-		VideoRender.Renderer = CreateWrappedRenderer(InCreateParameters.VideoRenderer, EStreamType::Video);
-	}
-	if (InCreateParameters.AudioRenderer)
-	{
-		AudioRender.Renderer = CreateWrappedRenderer(InCreateParameters.AudioRenderer, EStreamType::Audio);
-	}
-	ExternalPlayerGUID		= InCreateParameters.ExternalPlayerGUID;
-	UseSharedWorkerThreads  = InCreateParameters.WorkerThreads;
-	ManifestType			= EMediaFormatType::Unknown;
-	CurrentState   		    = EPlayerState::eState_Idle;
-	PipelineState  		    = EPipelineState::ePipeline_Stopped;
-	DecoderState   		    = EDecoderState::eDecoder_Paused;
-	StreamState			    = EStreamState::eStream_Running;
-	RenderRateScale			= 1.0;
-	StreamReaderHandler     = nullptr;
-	bStreamingHasStarted	= false;
-	RebufferCause   	    = ERebufferCause::None;
-	Manifest  				= nullptr;
-	LastBufferingState 		= EPlayerState::eState_Buffering;
-	bIsClosing 				= false;
+	VideoOutput.OutputHandler = InCreateParameters.VideoOutputHandler;
+	AudioOutput.OutputHandler = InCreateParameters.AudioOutputHandler;
+	ExternalPlayerGUID = InCreateParameters.ExternalPlayerGUID;
+	UseSharedWorkerThreads = InCreateParameters.WorkerThreads;
+	ManifestType = EMediaFormatType::Unknown;
+	CurrentState = EPlayerState::eState_Idle;
+	PipelineState = EPipelineState::ePipeline_Stopped;
+	DecoderState = EDecoderState::eDecoder_Paused;
+	StreamState = EStreamState::eStream_Running;
+	RenderRateScale = 1.0;
+	StreamReaderHandler = nullptr;
+	bStreamingHasStarted = false;
+	RebufferCause = ERebufferCause::None;
+	Manifest = nullptr;
+	LastBufferingState = EPlayerState::eState_Buffering;
+	bIsClosing = false;
 
 	RebufferDetectedAtPlayPos.SetToInvalid();
 
@@ -1017,21 +1011,21 @@ void FAdaptiveStreamingPlayer::QueryStreamBufferInfo(FStreamBufferInfo& OutStrea
 				};
 
 				// Ask the renderers what they know they have released into the media sample queue.
-				TArray<IAdaptiveStreamingWrappedRenderer::FEnqueuedSampleInfo> Enqueued;
-				if (InStreamType == EStreamType::Video && VideoRender.Renderer.IsValid())
+				TArray<IOutputHandlerBase::FEnqueuedSampleInfo> Enqueued;
+				if (InStreamType == EStreamType::Video && VideoOutput.OutputHandler.IsValid())
 				{
-					VideoRender.Renderer->GetNumEnqueuedSamples(&Enqueued);
+					VideoOutput.OutputHandler->GetEnqueuedSampleInfo(Enqueued);
 				}
-				else if (InStreamType == EStreamType::Audio && AudioRender.Renderer.IsValid())
+				else if (InStreamType == EStreamType::Audio && AudioOutput.OutputHandler.IsValid())
 				{
-					AudioRender.Renderer->GetNumEnqueuedSamples(&Enqueued);
+					AudioOutput.OutputHandler->GetEnqueuedSampleInfo(Enqueued);
 				}
 				if (Enqueued.Num())
 				{
 					// TBD: Do we need to break them down into separate ranges based on the sequence index?
 					FTimeRange tr;
-					tr.Start = Enqueued[0].PTS;
-					tr.End = Enqueued.Last().PTS + Enqueued.Last().Duration;
+					tr.Start.SetFromTimespan(Enqueued[0].Timestamp.GetTime());
+					tr.End.SetFromTimespan(Enqueued.Last().Timestamp.GetTime() + Enqueued.Last().Duration);
 					OutStreamBufferInfo.TimeEnqueued.Emplace(MoveTemp(tr));
 				}
 
@@ -1082,16 +1076,13 @@ void FAdaptiveStreamingPlayer::StartRendering()
 {
 	RenderClock->Start();
 
-	if (VideoRender.Renderer)
+	if (VideoOutput.OutputHandler)
 	{
-		FParamDict noOptions;
-		VideoRender.Renderer->StartRendering(noOptions);
+		VideoOutput.OutputHandler->StartOutput();
 	}
-
-	if (AudioRender.Renderer)
+	if (AudioOutput.OutputHandler)
 	{
-		FParamDict noOptions;
-		AudioRender.Renderer->StartRendering(noOptions);
+		AudioOutput.OutputHandler->StartOutput();
 	}
 }
 
@@ -1103,15 +1094,13 @@ void FAdaptiveStreamingPlayer::StopRendering()
 {
 	RenderClock->Stop();
 
-	if (VideoRender.Renderer)
+	if (VideoOutput.OutputHandler)
 	{
-		FParamDict noOptions;
-		VideoRender.Renderer->StopRendering(noOptions);
+		VideoOutput.OutputHandler->StopOutput();
 	}
-	if (AudioRender.Renderer)
+	if (AudioOutput.OutputHandler)
 	{
-		FParamDict noOptions;
-		AudioRender.Renderer->StopRendering(noOptions);
+		AudioOutput.OutputHandler->StopOutput();
 	}
 }
 
@@ -1128,18 +1117,14 @@ int32 FAdaptiveStreamingPlayer::CreateRenderers()
 	const bool bCurrentlyPaused = PlaybackState.GetIsPaused();
 
 	// Set the render clock with the renderes.
-	if (VideoRender.Renderer)
+	if (VideoOutput.OutputHandler)
 	{
-		VideoRender.Renderer->SetRenderClock(RenderClock);
-		VideoRender.Renderer->SetPlaybackRate(CurrentRate, IntendedRate, bCurrentlyPaused);
-		// Hold back all video frames during preroll or emit the first frame for scrubbing?
-		bool bHoldBackFirstVideoFrame = PlayerOptions.GetValue(OptionKeyHoldBackFirstVideoFrame).SafeGetBool(false);
-		VideoRender.Renderer->EnableHoldbackOfFirstRenderableVideoFrame(bHoldBackFirstVideoFrame);
+		VideoOutput.OutputHandler->SetClock(RenderClock);
 	}
-	if (AudioRender.Renderer)
+	if (AudioOutput.OutputHandler)
 	{
-		AudioRender.Renderer->SetRenderClock(RenderClock);
-		AudioRender.Renderer->SetPlaybackRate(CurrentRate, IntendedRate, bCurrentlyPaused);
+		AudioOutput.OutputHandler->SetClock(RenderClock);
+		AudioOutput.OutputHandler->SetPlaybackRate(CurrentRate, IntendedRate, bCurrentlyPaused);
 	}
 
 	return 0;
@@ -1155,8 +1140,8 @@ void FAdaptiveStreamingPlayer::DestroyRenderers()
 	// Decoders must be gone already
 	check(!VideoDecoder.Decoder);
 	check(!AudioDecoder.Decoder);
-	AudioRender.Close();
-	VideoRender.Close();
+	AudioOutput.Close();
+	VideoOutput.Close();
 }
 
 
@@ -1790,13 +1775,9 @@ void FAdaptiveStreamingPlayer::HandlePlayStateChanges()
 	const double CurrentRate = PlaybackState.GetCurrentPlayRate();
 	const double IntendedRate = PlaybackState.GetDesiredPlayRate();
 	const bool bCurrentlyPaused = PlaybackState.GetIsPaused();
-	if (VideoRender.Renderer)
+	if (AudioOutput.OutputHandler)
 	{
-		VideoRender.Renderer->SetPlaybackRate(CurrentRate, IntendedRate, bCurrentlyPaused);
-	}
-	if (AudioRender.Renderer)
-	{
-		AudioRender.Renderer->SetPlaybackRate(CurrentRate, IntendedRate, bCurrentlyPaused);
+		AudioOutput.OutputHandler->SetPlaybackRate(CurrentRate, IntendedRate, bCurrentlyPaused);
 	}
 }
 
@@ -2980,16 +2961,8 @@ void FAdaptiveStreamingPlayer::InternalHandlePendingFirstSegmentRequest(const FT
 					DispatchEvent(FMetricEvent::ReportJumpInPlayPosition(NewPlayPos, CurrentPlayPos, Metrics::ETimeJumpReason::UserSeek));
 				}
 
-				if (AudioRender.Renderer)
-				{
-					RenderClock->SetCurrentTime(IMediaRenderClock::ERendererType::Audio, NewPlayPos);
-					AudioRender.Renderer->SetNextApproximatePresentationTime(NewPlayPos);
-				}
-				if (VideoRender.Renderer)
-				{
-					RenderClock->SetCurrentTime(IMediaRenderClock::ERendererType::Video, NewPlayPos);
-					VideoRender.Renderer->SetNextApproximatePresentationTime(NewPlayPos);
-				}
+				RenderClock->SetCurrentTime(IMediaRenderClock::ERendererType::Audio, NewPlayPos);
+				RenderClock->SetCurrentTime(IMediaRenderClock::ERendererType::Video, NewPlayPos);
 
 				PlaybackState.SetIsBuffering(true);
 				PlaybackState.SetIsSeeking(true);
@@ -3572,7 +3545,7 @@ void FAdaptiveStreamingPlayer::InternalDeselectStream(EStreamType StreamType)
 			bIsVideoDeselected = true;
 			SelectedStreamAttributesVid.Deselect();
 			VideoDecoder.Flush();
-			VideoRender.Flush(false);
+			VideoOutput.Flush(false);
 			break;
 		}
 		case EStreamType::Audio:
@@ -3580,7 +3553,7 @@ void FAdaptiveStreamingPlayer::InternalDeselectStream(EStreamType StreamType)
 			bIsAudioDeselected = true;
 			SelectedStreamAttributesAud.Deselect();
 			AudioDecoder.Flush();
-			AudioRender.Flush();
+			AudioOutput.Flush();
 			break;
 		}
 		case EStreamType::Subtitle:
@@ -4498,8 +4471,8 @@ void FAdaptiveStreamingPlayer::InternalStop(bool bHoldCurrentFrame)
 	// Flush the renderers once before flushing the decoders.
 	// In case the media samples hold references to the decoder (because of shared frame resources) it could be a possibility
 	// that the decoder cannot flush as long as those references are "out there".
-	AudioRender.Flush();
-	VideoRender.Flush(bHoldCurrentFrame);
+	AudioOutput.Flush();
+	VideoOutput.Flush(bHoldCurrentFrame);
 
 	// Flush the decoders.
 	AudioDecoder.Flush();
@@ -4509,8 +4482,8 @@ void FAdaptiveStreamingPlayer::InternalStop(bool bHoldCurrentFrame)
 	ClearAllDecoderEODs();
 
 	// Flush the renderers again, this time to discard everything the decoders may have emitted while being flushed.
-	AudioRender.Flush();
-	VideoRender.Flush(bHoldCurrentFrame);
+	AudioOutput.Flush();
+	VideoOutput.Flush(bHoldCurrentFrame);
 
 	// Flush dynamic events from the AEMS handler.
 	AEMSEventHandler->FlushDynamic();
@@ -4848,55 +4821,55 @@ void FAdaptiveStreamingPlayer::ABRGetStreamBufferStats(IAdaptiveStreamSelector::
 	switch(ForStream)
 	{
 		case EStreamType::Video:
+		{
 			OutBufferStats.PlayableContentDuration = VideoBufferStats.StreamBuffer.PlayableDuration;
 			OutBufferStats.bReachedEnd = VideoBufferStats.StreamBuffer.bEndOfData;
 			OutBufferStats.bEndOfTrack = VideoBufferStats.StreamBuffer.bEndOfTrack;
 			break;
+		}
 		case EStreamType::Audio:
+		{
 			OutBufferStats.PlayableContentDuration = AudioBufferStats.StreamBuffer.PlayableDuration;
 			OutBufferStats.bReachedEnd = AudioBufferStats.StreamBuffer.bEndOfData;
 			OutBufferStats.bEndOfTrack = AudioBufferStats.StreamBuffer.bEndOfTrack;
 			break;
+		}
 		case EStreamType::Subtitle:
+		{
 			OutBufferStats.PlayableContentDuration = TextBufferStats.StreamBuffer.PlayableDuration;
 			OutBufferStats.bReachedEnd = TextBufferStats.StreamBuffer.bEndOfData;
 			OutBufferStats.bEndOfTrack = TextBufferStats.StreamBuffer.bEndOfTrack;
 			break;
+		}
 		default:
+		{
 			break;
+		}
 	}
 	DiagnosticsCriticalSection.Unlock();
-	if (ForStream == EStreamType::Video && VideoRender.Renderer.IsValid())
+	if (ForStream == EStreamType::Video && VideoOutput.OutputHandler.IsValid())
 	{
-		OutBufferStats.PlayableContentDuration += VideoRender.Renderer->GetEnqueuedSampleDuration();
+		OutBufferStats.PlayableContentDuration += FTimeValue().SetFromTimespan(VideoOutput.OutputHandler->GetEnqueuedSampleDuration());
 	}
-	else if (ForStream == EStreamType::Audio && AudioRender.Renderer.IsValid())
+	else if (ForStream == EStreamType::Audio && AudioOutput.OutputHandler.IsValid())
 	{
-		OutBufferStats.PlayableContentDuration += AudioRender.Renderer->GetEnqueuedSampleDuration();
+		OutBufferStats.PlayableContentDuration += FTimeValue().SetFromTimespan(AudioOutput.OutputHandler->GetEnqueuedSampleDuration());
 	}
 }
 void FAdaptiveStreamingPlayer::ABRSetRenderRateScale(double InRenderRateScale)
 {
 	RenderRateScale = InRenderRateScale;
-	if (VideoRender.Renderer.IsValid())
+	if (AudioOutput.OutputHandler.IsValid())
 	{
-		VideoRender.Renderer->SetPlayRateScale(InRenderRateScale);
-	}
-	if (AudioRender.Renderer.IsValid())
-	{
-		AudioRender.Renderer->SetPlayRateScale(InRenderRateScale);
+		AudioOutput.OutputHandler->SetPlayRateScale(InRenderRateScale);
 	}
 }
 FTimeRange FAdaptiveStreamingPlayer::ABRGetSupportedRenderRateScale()
 {
 	FTimeRange Range;
-	if (AudioRender.Renderer.IsValid())
+	if (AudioOutput.OutputHandler.IsValid())
 	{
-		Range = AudioRender.Renderer->GetSupportedRenderRateScale();
-	}
-	else if (VideoRender.Renderer.IsValid())
-	{
-		Range = VideoRender.Renderer->GetSupportedRenderRateScale();
+		Range = AudioOutput.OutputHandler->GetSupportedRenderRateScale();
 	}
 	return Range;
 }
@@ -4941,14 +4914,14 @@ void FAdaptiveStreamingPlayer::DebugPrint(void* pPlayer, void (*pPrintFN)(void* 
 		pD = &VideoBufferStats.StreamBuffer;
 		pPrintFN(pPlayer, "Video buffer  : EOT %d; EOS %d; %3u AUs; %8lld bytes in; %#7.4fs", pD->bEndOfTrack, pD->bEndOfData, (uint32)pD->NumCurrentAccessUnits, (long long int)pD->CurrentMemInUse, pD->PlayableDuration.GetAsSeconds());
 		pPrintFN(pPlayer, "Video decoder : %2u in decoder, %zu total; EOD in %d; EOD out %d; %s", (uint32)VideoBufferStats.DecoderOutputBuffer.NumElementsInDecoder, (uint32)VideoBufferStats.DecoderOutputBuffer.OutputBufferPoolSize, VideoBufferStats.DecoderInputBuffer.bEODReached, VideoBufferStats.DecoderOutputBuffer.bEODreached, VideoBufferStats.DecoderOutputBuffer.bOutputStalled?"stalled":"not stalled");
-		pPrintFN(pPlayer, "Video renderer: %#7.4fs enqueued", VideoRender.Renderer.IsValid() ? VideoRender.Renderer->GetEnqueuedSampleDuration().GetAsSeconds() : 0.0);
+		pPrintFN(pPlayer, "Video renderer: %#7.4fs enqueued", VideoOutput.OutputHandler.IsValid() ? VideoOutput.OutputHandler->GetEnqueuedSampleDuration().GetTotalSeconds() : 0.0);
 	}
 	if(1)
 	{
 		pD = &AudioBufferStats.StreamBuffer;
 		pPrintFN(pPlayer, "Audio buffer  : EOT %d; EOS %d; %3u AUs; %8lld bytes in; %#7.4fs", pD->bEndOfTrack, pD->bEndOfData, (uint32)pD->NumCurrentAccessUnits, (long long int)pD->CurrentMemInUse, pD->PlayableDuration.GetAsSeconds());
 		pPrintFN(pPlayer, "Audio decoder : %2u in decoder, %2u total; EOD in %d; EOD out %d; %s", (uint32)AudioBufferStats.DecoderOutputBuffer.NumElementsInDecoder, (uint32)AudioBufferStats.DecoderOutputBuffer.OutputBufferPoolSize, AudioBufferStats.DecoderInputBuffer.bEODReached, AudioBufferStats.DecoderOutputBuffer.bEODreached, AudioBufferStats.DecoderOutputBuffer.bOutputStalled?"stalled":"not stalled");
-		pPrintFN(pPlayer, "Audio renderer: %#7.4fs enqueued", AudioRender.Renderer.IsValid() ? AudioRender.Renderer->GetEnqueuedSampleDuration().GetAsSeconds() : 0.0);
+		pPrintFN(pPlayer, "Audio renderer: %#7.4fs enqueued", AudioOutput.OutputHandler.IsValid() ? AudioOutput.OutputHandler->GetEnqueuedSampleDuration().GetTotalSeconds() : 0.0);
 	}
 	if(1)
 	{

@@ -4,7 +4,6 @@
 
 
 #include "IElectraDecoder.h"
-#include "IElectraDecoderResourceDelegate.h"
 
 class IElectraAudioDecoderAAC_Android : public IElectraDecoder
 {

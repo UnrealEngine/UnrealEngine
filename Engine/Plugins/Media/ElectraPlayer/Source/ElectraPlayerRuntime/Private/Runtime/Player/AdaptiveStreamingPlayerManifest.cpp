@@ -28,6 +28,7 @@ static const FString MIMETypeDASH(TEXT("application/dash+xml"));
 static const FString MIMETypeMKV(TEXT("video/x-matroska"));
 static const FString MIMETypeMKA(TEXT("audio/x-matroska"));
 static const FString MIMETypeMPEGAudio(TEXT("audio/mpeg"));
+static const FString MIMETypeMPEGAudio4(TEXT("audio/aac"));
 
 
 
@@ -83,6 +84,7 @@ FString GetMIMETypeForURL(const FString& URL)
 		static const FString kTextWEBM(TEXT("webm"));
 		static const FString kTextMPA(TEXT("mpa"));
 		static const FString kTextMP3(TEXT("mp3"));
+		static const FString kTextAAC(TEXT("aac"));
 		if (LowerCaseExtension == kTextMP4 || LowerCaseExtension == kTextMP4V)
 		{
 			MimeType = MIMETypeMP4;
@@ -114,6 +116,10 @@ FString GetMIMETypeForURL(const FString& URL)
 		else if (LowerCaseExtension == kTextMPA || LowerCaseExtension == kTextMP3)
 		{
 			MimeType = MIMETypeMPEGAudio;
+		}
+		else if (LowerCaseExtension == kTextAAC)
+		{
+			MimeType = MIMETypeMPEGAudio4;
 		}
 	}
 
@@ -238,7 +244,7 @@ void FAdaptiveStreamingPlayer::InternalLoadManifest(const FString& InURL, const 
 				ManifestReader = IPlaylistReaderMKV::Create(this);
 				ManifestType = EMediaFormatType::MKV;
 			}
-			else if (mimeType == Playlist::MIMETypeMPEGAudio)
+			else if (mimeType == Playlist::MIMETypeMPEGAudio || mimeType == Playlist::MIMETypeMPEGAudio4)
 			{
 				ManifestReader = IPlaylistReaderMPEGAudio::Create(this);
 				ManifestType = EMediaFormatType::MPEGAudio;
@@ -265,10 +271,6 @@ void FAdaptiveStreamingPlayer::InternalLoadManifest(const FString& InURL, const 
 			err.SetCode(INTERR_UNSUPPORTED_FORMAT);
 			PostError(err);
 		}
-	}
-	else
-	{
-// TODO: Error: Not idle
 	}
 }
 
@@ -345,7 +347,7 @@ bool FAdaptiveStreamingPlayer::SelectManifest()
 			PlayerConfig.RebufferMinTimeAvailBeforePlayback = Utils::Min(minBufTimeMPD, PlayerConfig.RebufferMinTimeAvailBeforePlayback);
 
 			// For an mp4 or mkv stream we can now get rid of the manifest reader. It is no longer needed and we don't need to have it linger.
-			if (ManifestType == EMediaFormatType::ISOBMFF || ManifestType == EMediaFormatType::MKV)
+			if (ManifestType == EMediaFormatType::ISOBMFF || ManifestType == EMediaFormatType::MKV || ManifestType == EMediaFormatType::MPEGAudio)
 			{
 				InternalCloseManifestReader();
 			}

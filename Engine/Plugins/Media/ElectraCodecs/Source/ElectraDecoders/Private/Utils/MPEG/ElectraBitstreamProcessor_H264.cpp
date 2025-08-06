@@ -3,7 +3,7 @@
 #include "Utils/MPEG/ElectraBitstreamProcessor_H264.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
-#include "Utils/MPEG/ElectraUtilsMP4.h"
+#include "Utilities/UtilitiesMP4.h"
 #include "IElectraDecoderFeaturesAndOptions.h"
 #include "ElectraDecodersUtils.h"
 
@@ -275,11 +275,16 @@ IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProces
 	uint32* LastNALU = (uint32*)ElectraDecodersUtil::AdvancePointer(NALU, InOutAccessUnit.DataSize);
 	while(NALU < LastNALU)
 	{
-		uint32 naluLen = ElectraDecodersUtil::GetFromBigEndian(*NALU);
+		uint32 naluLen = Electra::GetFromBigEndian(*NALU);
 
 		// Check the nal_ref_idc in the NAL unit for dependencies.
 		uint8 nal = *(const uint8*)(NALU + 1);
-		check((nal & 0x80) == 0);
+		if ((nal & 0x80) != 0)
+		{
+			Impl->LastErrorMessage = FString::Printf(TEXT("NAL zero bit not zero"));
+			return EProcessResult::Error;
+		}
+
 		if ((nal >> 5) != 0)
 		{
 			InOutAccessUnit.Flags &= ~EElectraDecoderFlags::IsDiscardable;
@@ -310,7 +315,7 @@ IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProces
 
 		if (Impl->bReplaceLengthWithStartcode)
 		{
-			*NALU = ElectraDecodersUtil::GetFromBigEndian(0x00000001U);
+			*NALU = Electra::GetFromBigEndian(0x00000001U);
 		}
 		NALU = ElectraDecodersUtil::AdvancePointer(NALU, naluLen + 4);
 	}
@@ -434,7 +439,7 @@ bool FElectraDecoderBitstreamProcessorH264::FImpl::HandlePicTiming(const Electra
 	auto It = InSPSs.CreateConstIterator();
 	const ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet& sps(It->Value);
 
-	ElectraDecodersUtil::MPEG::H264::FBitstreamReader br(InSEI.Message.GetData(), InSEI.Message.Num());
+	ElectraDecodersUtil::MPEG::H264::FBitstreamReaderH264 br(InSEI.Message.GetData(), InSEI.Message.Num());
 
 	const bool CpbDpbDelaysPresentFlag = sps.nal_hrd_parameters_present_flag || sps.vcl_hrd_parameters_present_flag;
 	if (CpbDpbDelaysPresentFlag)

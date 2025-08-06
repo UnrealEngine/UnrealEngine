@@ -10,6 +10,9 @@
 #include "ElectraTextureSampleUtils.h"
 #include "ElectraSamplesModule.h"
 
+#include "MediaDecoderOutput.h"
+#include "MediaVideoDecoderOutput.h"
+
 // -------------------------------------------------------------------------------------------------------------------------------------------------------
 
 namespace
@@ -46,59 +49,64 @@ static TAutoConsoleVariable<int32> CVarElectraHdrToneMapMethod(
 
 // -------------------------------------------------------------------------------------------------------------------------------------------------------
 
-void IElectraTextureSampleBase::Initialize(FVideoDecoderOutput* InVideoDecoderOutput)
+void IElectraTextureSampleBase::InitializeCommon(const Electra::FParamDict& InParams)
 {
-	VideoDecoderOutput = StaticCastSharedPtr<FVideoDecoderOutput, IDecoderOutputPoolable, ESPMode::ThreadSafe>(InVideoDecoderOutput->AsShared());
-	Colorimetry = VideoDecoderOutput->GetColorimetry();
-	HDRInfo = VideoDecoderOutput->GetHDRInformation();
-	TSharedPtr<const IVideoDecoderTimecode, ESPMode::ThreadSafe> TimecodePtr = VideoDecoderOutput->GetTimecode();
-	if (TimecodePtr.IsValid())
+	// HDR info
+	if (InParams.HaveKey(IDecoderOutputOptionNames::HDRInfo))
 	{
-		// Store this in case this is needed again.
-		DecoderTimecode = TimecodePtr;
-		Timecode = CreateTimecodeFromMPEGDefinition(Framerate, TimecodePtr->GetMPEGDefinition());
+		HDRInfo = InParams.GetValue(IDecoderOutputOptionNames::HDRInfo).GetSharedPointer<const IVideoDecoderHDRInformation>();
 	}
-	else if (VideoDecoderOutput->GetDict().HaveKey(IDecoderOutputOptionNames::TMCDTimecode))
+	// Colorimetry info
+	if (InParams.HaveKey(IDecoderOutputOptionNames::Colorimetry))
 	{
-		Timecode = VideoDecoderOutput->GetDict().GetValue(IDecoderOutputOptionNames::TMCDTimecode).GetTimecode();
-		Framerate = VideoDecoderOutput->GetDict().GetValue(IDecoderOutputOptionNames::TMCDFramerate).SafeGetFramerate();
+		Colorimetry = InParams.GetValue(IDecoderOutputOptionNames::Colorimetry).GetSharedPointer<const IVideoDecoderColorimetry>();
+	}
+	// Timecode
+	if (InParams.HaveKey(IDecoderOutputOptionNames::Timecode))
+	{
+		Timecode = CreateTimecodeFromMPEGDefinition(Framerate, InParams.GetValue(IDecoderOutputOptionNames::Timecode).GetSharedPointer<const IVideoDecoderTimecode>()->GetMPEGDefinition());
+	}
+	else if (InParams.HaveKey(IDecoderOutputOptionNames::TMCDTimecode))
+	{
+		Timecode = InParams.GetValue(IDecoderOutputOptionNames::TMCDTimecode).GetTimecode();
+		Framerate = InParams.GetValue(IDecoderOutputOptionNames::TMCDFramerate).SafeGetFramerate();
 	}
 
-	// Get various basic MP4-style colorimetry values (we default to video range Rec709 SDR)
-	bool bFullRange = false;
+	// Get various basic MPEG-style colorimetry values (we default to video range Rec709 SDR)
 	uint8 ColorPrimaries = ElectraColorimetryUtils::DefaultMPEGColorPrimaries;
 	uint8 TransferCharacteristics = ElectraColorimetryUtils::DefaultMPEGMatrixCoefficients;
 	uint8 MatrixCoefficients = ElectraColorimetryUtils::DefaultMPEGTransferCharacteristics;
-	if (auto PinnedColorimetry = Colorimetry.Pin())
+	if (Colorimetry.IsValid())
 	{
-		bFullRange = (PinnedColorimetry->GetMPEGDefinition()->VideoFullRangeFlag != 0);
-		ColorPrimaries = PinnedColorimetry->GetMPEGDefinition()->ColourPrimaries;
-		TransferCharacteristics = PinnedColorimetry->GetMPEGDefinition()->TransferCharacteristics;
-		MatrixCoefficients = PinnedColorimetry->GetMPEGDefinition()->MatrixCoefficients;
+		bIsFullRange = Colorimetry->GetMPEGDefinition()->VideoFullRangeFlag != 0;
+		ColorPrimaries = Colorimetry->GetMPEGDefinition()->ColourPrimaries;
+		TransferCharacteristics = Colorimetry->GetMPEGDefinition()->TransferCharacteristics;
+		MatrixCoefficients = Colorimetry->GetMPEGDefinition()->MatrixCoefficients;
 	}
 
-	// Compute the bits per component in the data we get passed in
-	EPixelFormat PixFmt = VideoDecoderOutput->GetFormat();
+	PixelFormat = static_cast<EPixelFormat>(InParams.GetValue(IDecoderOutputOptionNames::PixelFormat).SafeGetInt64((int64)EPixelFormat::PF_Unknown));
 	uint8 NumBits = 8;
-	if (!IsDXTCBlockCompressedTextureFormat(PixFmt))
+	if (!IsDXTCBlockCompressedTextureFormat(PixelFormat))
 	{
-		if (PixFmt == PF_NV12)
+		if (PixelFormat == PF_NV12)
 		{
 			NumBits = 8;
 		}
-		else if (PixFmt == PF_A2B10G10R10)
+		else if (PixelFormat == PF_A2B10G10R10)
 		{
 			NumBits = 10;
 		}
-		else if (PixFmt == PF_P010)
+		else if (PixelFormat == PF_P010)
 		{
 			NumBits = 16;
 		}
 		else
 		{
-			NumBits = (8 * GPixelFormats[PixFmt].BlockBytes) / GPixelFormats[PixFmt].NumComponents;
+			NumBits = (8 * GPixelFormats[PixelFormat].BlockBytes) / GPixelFormats[PixelFormat].NumComponents;
 		}
 	}
+	PixelFormatEncoding = static_cast<EElectraTextureSamplePixelEncoding>(InParams.GetValue(IDecoderOutputOptionNames::PixelEncoding).SafeGetInt64((int64)EElectraTextureSamplePixelEncoding::Native));
+	PixelDataScale = static_cast<float>(InParams.GetValue(IDecoderOutputOptionNames::PixelDataScale).SafeGetDouble(1.0));
 
 	FVector Off = FVector::Zero();
 	const FMatrix* Mtx = nullptr;
@@ -111,14 +119,10 @@ void IElectraTextureSampleBase::Initialize(FVideoDecoderOutput* InVideoDecoderOu
 	MaxFALL = 0;
 
 	// Do we have specific HDR information, so we can assume a standard?
-	if (auto PinnedHDRInfo = HDRInfo.Pin())
+	if (HDRInfo.IsValid())
 	{
-		//
-		// HDR information present
-		//
-
 		// Mastering display info...
-		if (auto ColorVolume = PinnedHDRInfo->GetMasteringDisplayColourVolume())
+		if (auto ColorVolume = HDRInfo->GetMasteringDisplayColourVolume())
 		{
 			// A few sanity checks on the primaries coordinates (by no means exhaustive, but it should catch a fair share of oddities)
 			if (ColorVolume->display_primaries_x[0] > FMath::Max(ColorVolume->display_primaries_x[1], ColorVolume->display_primaries_x[2]) &&	// Red has largest X
@@ -139,7 +143,7 @@ void IElectraTextureSampleBase::Initialize(FVideoDecoderOutput* InVideoDecoderOu
 		}
 
 		// Content light level info...
-		if (auto ContentLightLevelInfo = PinnedHDRInfo->GetContentLightLevelInfo())
+		if (auto ContentLightLevelInfo = HDRInfo->GetContentLightLevelInfo())
 		{
 			MaxCLL = ContentLightLevelInfo->max_content_light_level;
 			MaxFALL =  ContentLightLevelInfo->max_pic_average_light_level;
@@ -150,20 +154,29 @@ void IElectraTextureSampleBase::Initialize(FVideoDecoderOutput* InVideoDecoderOu
 	SourceColorSpace = UE::Color::FColorSpace(ElectraColorimetryUtils::TranslateMPEGColorPrimaries(ColorPrimaries));
 
 	// Select the YUV-RGB conversion matrix to use
-	switch (ElectraColorimetryUtils::TranslateMPEGMatrixCoefficients(MatrixCoefficients))
+	switch(ElectraColorimetryUtils::TranslateMPEGMatrixCoefficients(MatrixCoefficients))
 	{
 		case UE::Color::EColorSpace::None:	// ID (RGB)
+		{
 			// no conversion, data is RGB
 			break;
+		}
 		case UE::Color::EColorSpace::sRGB:
-			Mtx = bFullRange ? &MediaShaders::YuvToRgbRec709Unscaled : &MediaShaders::YuvToRgbRec709Scaled;
+		{
+			Mtx = bIsFullRange ? &MediaShaders::YuvToRgbRec709Unscaled : &MediaShaders::YuvToRgbRec709Scaled;
 			break;
+		}
 		case UE::Color::EColorSpace::Rec2020:
-			Mtx = bFullRange ? &MediaShaders::YuvToRgbRec2020Unscaled : &MediaShaders::YuvToRgbRec2020Scaled;
+		{
+			Mtx = bIsFullRange ? &MediaShaders::YuvToRgbRec2020Unscaled : &MediaShaders::YuvToRgbRec2020Scaled;
 			break;
+		}
 		default:
+		{
 			check(!"*** Unexpected matrix coefficients!");
-			Mtx = bFullRange ? &MediaShaders::YuvToRgbRec709Unscaled : &MediaShaders::YuvToRgbRec709Scaled;
+			Mtx = bIsFullRange ? &MediaShaders::YuvToRgbRec709Unscaled : &MediaShaders::YuvToRgbRec709Scaled;
+			break;
+		}
 	}
 
 	// Get color encoding (sRGB, linear, PQ, HLG...)
@@ -172,13 +185,33 @@ void IElectraTextureSampleBase::Initialize(FVideoDecoderOutput* InVideoDecoderOu
 	if (Mtx)
 	{
 		// Select the offsets prior to YUV conversion needed per the incoming data
-		switch (NumBits)
+		switch(NumBits)
 		{
-		case 8:		Off = bFullRange ? MediaShaders::YUVOffsetNoScale8bits : MediaShaders::YUVOffset8bits; break;
-		case 10:	Off = bFullRange ? MediaShaders::YUVOffsetNoScale10bits : MediaShaders::YUVOffset10bits; break;
-		case 16:	Off = bFullRange ? MediaShaders::YUVOffsetNoScale16bits : MediaShaders::YUVOffset16bits; break;
-		case 32:	Off = bFullRange ? MediaShaders::YUVOffsetNoScaleFloat : MediaShaders::YUVOffsetFloat; break;
-		default:	check(!"Unexpected number of bits per channel!");
+			case 8:
+			{
+				Off = bIsFullRange ? MediaShaders::YUVOffsetNoScale8bits : MediaShaders::YUVOffset8bits;
+				break;
+			}
+			case 10:
+			{
+				Off = bIsFullRange ? MediaShaders::YUVOffsetNoScale10bits : MediaShaders::YUVOffset10bits;
+				break;
+			}
+			case 16:
+			{
+				Off = bIsFullRange ? MediaShaders::YUVOffsetNoScale16bits : MediaShaders::YUVOffset16bits;
+				break;
+			}
+			case 32:
+			{
+				Off = bIsFullRange ? MediaShaders::YUVOffsetNoScaleFloat : MediaShaders::YUVOffsetFloat;
+				break;
+			}
+			default:
+			{
+				check(!"Unexpected number of bits per channel!");
+				break;
+			}
 		}
 	}
 
@@ -187,7 +220,7 @@ void IElectraTextureSampleBase::Initialize(FVideoDecoderOutput* InVideoDecoderOu
 	float DataScale = GetSampleDataScale(NumBits == 10);
 
 	// Compute scale to make correct towards the max value (P010 will max out at 0xffc0 not 0xffff - so if it is present we need to adjust the scale a bit)
-	float NormScale = (VideoDecoderOutput->GetFormat() == PF_P010) ? (65535.0f / 65472.0f) : 1.0f;
+	float NormScale = PixelFormat == PF_P010 ? 65535.0f / 65472.0f : 1.0f;
 
 	// Matrix to transform sample data to standard YUV values
 	FMatrix PreMtx = FMatrix::Identity;
@@ -203,6 +236,43 @@ void IElectraTextureSampleBase::Initialize(FVideoDecoderOutput* InVideoDecoderOu
 
 	// Also store the plain YUV->RGB matrix (pointer) for later reference
 	YuvToRgbMtx = Mtx;
+
+
+	// Get the common values.
+	Electra::FTimeValue PTS(InParams.GetValue(IDecoderOutputOptionNames::PTS).GetTimeValue());
+	PresentationTimeStamp = FMediaTimeStamp(PTS.GetAsTimespan(), PTS.GetSequenceIndex());
+
+	Duration = InParams.GetValue(IDecoderOutputOptionNames::Duration).GetTimeValue().GetAsTimespan();
+
+	ImageOutputDim.X = (int32)InParams.GetValue(IDecoderOutputOptionNames::Width).SafeGetInt64(0);
+	ImageOutputDim.Y = (int32)InParams.GetValue(IDecoderOutputOptionNames::Height).SafeGetInt64(0);
+	AspectRatio = ((double)ImageOutputDim.X / (double)ImageOutputDim.Y) * InParams.GetValue(IDecoderOutputOptionNames::AspectRatio).SafeGetDouble(1.0);
+	Orientation = (EMediaOrientation)InParams.GetValue(IDecoderOutputOptionNames::Orientation).SafeGetInt64((int64)EMediaOrientation::Original);
+
+	CropLeft = (int32)InParams.GetValue(IDecoderOutputOptionNames::CropLeft).SafeGetInt64(0);
+	CropTop = (int32)InParams.GetValue(IDecoderOutputOptionNames::CropTop).SafeGetInt64(0);
+	CropRight = (int32)InParams.GetValue(IDecoderOutputOptionNames::CropRight).SafeGetInt64(0);
+	CropBottom = (int32)InParams.GetValue(IDecoderOutputOptionNames::CropBottom).SafeGetInt64(0);
+	ImageDim.X = ImageOutputDim.X + (CropLeft + CropRight);
+	ImageDim.Y = ImageOutputDim.Y + (CropTop + CropBottom);
+}
+
+bool IElectraTextureSampleBase::FinishInitialization()
+{
+	return true;
+}
+
+IElectraTextureSampleBase::FReleaseDelegate& IElectraTextureSampleBase::GetReleaseDelegate()
+{
+	return ReleaseDelegate;
+}
+
+
+// -------------------------------------------------------------------------------------------------------------------------------------------------------
+
+bool IElectraTextureSampleBase::IsCacheable() const
+{
+	return true;
 }
 
 void IElectraTextureSampleBase::InitializePoolable()
@@ -211,55 +281,84 @@ void IElectraTextureSampleBase::InitializePoolable()
 
 void IElectraTextureSampleBase::ShutdownPoolable()
 {
-	VideoDecoderOutput.Reset();
+	ReleaseDelegate.ExecuteIfBound(this);
+	// Clean out what is needed for this element to be reused.
+	ReleaseDelegate.Unbind();
+}
+
+bool IElectraTextureSampleBase::IsReadyForReuse()
+{
+	return true;
 }
 
 FIntPoint IElectraTextureSampleBase::GetDim() const
 {
-	if (VideoDecoderOutput)
-	{
-		return VideoDecoderOutput->GetDim();
-	}
-	return FIntPoint::ZeroValue;
+	return ImageDim;
 }
 
+void IElectraTextureSampleBase::SetDim(const FIntPoint& InDim)
+{
+	ImageDim = InDim;
+}
 
 FIntPoint IElectraTextureSampleBase::GetOutputDim() const
 {
-	if (VideoDecoderOutput)
-	{
-		return VideoDecoderOutput->GetOutputDim();
-	}
-	return FIntPoint::ZeroValue;
+	return ImageOutputDim;
 }
-
 
 FMediaTimeStamp IElectraTextureSampleBase::GetTime() const
 {
-	if (VideoDecoderOutput)
-	{
-		const FDecoderTimeStamp TimeStamp = VideoDecoderOutput->GetTime();
-		return FMediaTimeStamp(TimeStamp.Time, TimeStamp.SequenceIndex);
-	}
-	return FMediaTimeStamp();
+	return PresentationTimeStamp;
 }
 
 void IElectraTextureSampleBase::SetTime(const FMediaTimeStamp& InTime)
 {
-	if (VideoDecoderOutput)
-	{
-		VideoDecoderOutput->SetTime(FDecoderTimeStamp(InTime.Time, InTime.GetIndexValue()));
-	}
+	PresentationTimeStamp = InTime;
 }
 
+void IElectraTextureSampleBase::SetDuration(const FTimespan& InDuration)
+{
+	Duration = InDuration;
+}
+
+TSharedPtr<const IVideoDecoderColorimetry, ESPMode::ThreadSafe> IElectraTextureSampleBase::GetColorimetry() const
+{
+	return Colorimetry;
+}
+
+EPixelFormat IElectraTextureSampleBase::GetPixelFormat() const
+{
+	return PixelFormat;
+}
+
+EElectraTextureSamplePixelEncoding IElectraTextureSampleBase::GetPixelFormatEncoding() const
+{
+	return PixelFormatEncoding;
+}
 
 FTimespan IElectraTextureSampleBase::GetDuration() const
 {
-	if (VideoDecoderOutput)
-	{
-		return VideoDecoderOutput->GetDuration();
-	}
-	return FTimespan::Zero();
+	return Duration;
+}
+
+TOptional<FTimecode> IElectraTextureSampleBase::GetTimecode() const
+{
+	return Timecode;
+}
+
+TOptional<FFrameRate> IElectraTextureSampleBase::GetFramerate() const
+{
+	return Framerate;
+}
+
+double IElectraTextureSampleBase::GetAspectRatio() const
+{
+	return AspectRatio;
+}
+
+EMediaOrientation IElectraTextureSampleBase::GetOrientation() const
+{
+	return Orientation;
 }
 
 bool IElectraTextureSampleBase::IsOutputSrgb() const
@@ -274,11 +373,7 @@ const FMatrix& IElectraTextureSampleBase::GetYUVToRGBMatrix() const
 
 bool IElectraTextureSampleBase::GetFullRange() const
 {
-	if (auto PinnedColorimetry = Colorimetry.Pin())
-	{
-		return (PinnedColorimetry->GetMPEGDefinition()->VideoFullRangeFlag != 0);
-	}
-	return false;
+	return bIsFullRange;
 }
 
 FMatrix44f IElectraTextureSampleBase::GetSampleToRGBMatrix() const
@@ -314,7 +409,6 @@ bool IElectraTextureSampleBase::GetDisplayMasteringLuminance(float& OutMin, floa
 	{
 		return false;
 	}
-
 	OutMin = DisplayMasteringLuminanceMin;
 	OutMax = DisplayMasteringLuminanceMax;
 	return true;
@@ -331,7 +425,6 @@ bool IElectraTextureSampleBase::GetMaxLuminanceLevels(uint16& OutCLL, uint16& Ou
 	{
 		return false;
 	}
-
 	OutCLL = MaxCLL;
 	OutFALL = MaxFALL;
 	return true;
@@ -349,6 +442,11 @@ MediaShaders::EToneMapMethod IElectraTextureSampleBase::GetToneMapMethod() const
 
 		return static_cast<MediaShaders::EToneMapMethod>(ToneMapMethod);
 	}
+}
+
+float IElectraTextureSampleBase::GetSampleDataScale(bool b10Bit) const
+{
+	return PixelDataScale;
 }
 
 #endif

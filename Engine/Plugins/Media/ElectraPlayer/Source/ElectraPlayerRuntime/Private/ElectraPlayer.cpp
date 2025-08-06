@@ -12,8 +12,6 @@
 #include "Player/AdaptiveStreamingPlayer.h"
 #include "Player/AdaptivePlayerOptionKeynames.h"
 #include "Utilities/Utilities.h"
-#include "Renderer/RendererVideo.h"
-#include "Renderer/RendererAudio.h"
 #include "MediaSubtitleDecoderOutput.h"
 #include "MediaMetaDataDecoderOutput.h"
 #include "IElectraSubtitleSample.h"
@@ -366,10 +364,12 @@ FElectraPlayer::FElectraPlayer(IMediaEventSink& InEventSink,
 {
 	CSV_EVENT(ElectraPlayer, TEXT("Player Creation"));
 
+	OutputAudioSamplePool = MakeShareable(new FElectraAudioSamplePool);
 	OutputTexturePool = MakeShareable(new FElectraTextureSamplePool);
 #if PLATFORM_ANDROID
 	OutputTexturePoolDecoderID = FElectraDecodersPlatformResources::RegisterOutputTexturePool(OutputTexturePool);
 #endif
+
 	EmptyMediaSamples.Reset(new FMediaSamples);
 	CurrentPlaybackRange = TRange<FTimespan>::Empty();
 
@@ -657,15 +657,62 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 	// Create a new empty player structure. This contains the actual player instance, its associated renderers and sample queues.
 	TSharedPtr<FInternalPlayerImpl, ESPMode::ThreadSafe> NewPlayer = MakeShared<FInternalPlayerImpl, ESPMode::ThreadSafe>();
 
-	// Create the renderers so we can pass them to the internal player.
-	// They get a pointer to ourselves which they will call On[Video|Audio]Decoded() and On[Video|Audio]Flush() on.
-	NewPlayer->RendererVideo = MakeShared<FElectraRendererVideo, ESPMode::ThreadSafe>(SharedThis(this));
-	NewPlayer->RendererAudio = MakeShared<FElectraRendererAudio, ESPMode::ThreadSafe>(SharedThis(this));
+	// Create the output handlers for audio and video.
+	NewPlayer->AudioOutputHandler = MakeShared<FOutputHandlerAudio, ESPMode::ThreadSafe>();
+	NewPlayer->AudioOutputHandler->SetOutputAudioSamplePool(OutputAudioSamplePool);
+	NewPlayer->AudioOutputHandler->CanOutputQueueReceiveDelegate().BindLambda([Player=NewPlayer.ToWeakPtr(), This=this](bool& bOutCanReceive, int32 InNumSamples)
+	{
+		bOutCanReceive = false;
+		if (auto Pl = Player.Pin())
+		{
+			bOutCanReceive = This->CanPresentAudioFrames(InNumSamples);
+		}
+	});
+	NewPlayer->AudioOutputHandler->OutputQueueReceiveSampleDelegate().BindLambda([Player=NewPlayer.ToWeakPtr(), This=this](FElectraAudioSamplePtr InSample)
+	{
+		if (auto Pl = Player.Pin())
+		{
+			This->OnAudioDecoded(InSample);
+		}
+	});
+	NewPlayer->AudioOutputHandler->OutputQueueFlushSamplesDelegate().BindLambda([Player=NewPlayer.ToWeakPtr(), This=this]()
+	{
+		if (auto Pl = Player.Pin())
+		{
+			This->OnAudioFlush();
+		}
+	});
+
+	NewPlayer->VideoOutputHandler = MakeShared<FOutputHandlerVideo, ESPMode::ThreadSafe>();
+	NewPlayer->VideoOutputHandler->SetOutputTexturePool(OutputTexturePool);
+	NewPlayer->VideoOutputHandler->CanOutputQueueReceiveDelegate().BindLambda([Player=NewPlayer.ToWeakPtr(), This=this](bool& bOutCanReceive, int32 InNumSamples)
+	{
+		bOutCanReceive = false;
+		if (auto Pl = Player.Pin())
+		{
+			bOutCanReceive = This->CanPresentVideoFrames(InNumSamples);
+		}
+	});
+	NewPlayer->VideoOutputHandler->OutputQueueReceiveSampleDelegate().BindLambda([Player=NewPlayer.ToWeakPtr(), This=this](FElectraTextureSamplePtr InSample)
+	{
+		if (auto Pl = Player.Pin())
+		{
+			This->OnVideoDecoded(InSample);
+		}
+	});
+	NewPlayer->VideoOutputHandler->OutputQueueFlushSamplesDelegate().BindLambda([Player=NewPlayer.ToWeakPtr(), This=this]()
+	{
+		if (auto Pl = Player.Pin())
+		{
+			This->OnVideoFlush();
+		}
+	});
+
 
 	// Create the internal player and register ourselves as metrics receiver and static resource provider.
 	IAdaptiveStreamingPlayer::FCreateParam CreateParams;
-	CreateParams.VideoRenderer = NewPlayer->RendererVideo;
-	CreateParams.AudioRenderer = NewPlayer->RendererAudio;
+	CreateParams.VideoOutputHandler = NewPlayer->VideoOutputHandler;
+	CreateParams.AudioOutputHandler = NewPlayer->AudioOutputHandler;
 	CreateParams.ExternalPlayerGUID = PlayerGuid;
 	FString WorkerThreadOption = PlayerOptions.GetValue(Electra::OptionKeyWorkerThreads).SafeGetFString(TEXT("shared"));
 	CreateParams.WorkerThreads = WorkerThreadOption.Equals(TEXT("worker"), ESearchCase::IgnoreCase) ? IAdaptiveStreamingPlayer::FCreateParam::EWorkerThreads::DedicatedWorker :
@@ -753,14 +800,14 @@ void FElectraPlayer::CloseInternal()
 	bFrameAccurateSeeking.Reset();
 	bEnableLooping.Reset();
 
-	// Detach ourselves from the renderers.
-	if (Player->RendererVideo.IsValid())
+	// Detach the output handlers so we do not receive any new output.
+	if (Player->AudioOutputHandler.IsValid())
 	{
-		Player->RendererVideo->DetachPlayer();
+		Player->AudioOutputHandler->DetachPlayer();
 	}
-	if (Player->RendererAudio.IsValid())
+	if (Player->VideoOutputHandler.IsValid())
 	{
-		Player->RendererAudio->DetachPlayer();
+		Player->VideoOutputHandler->DetachPlayer();
 	}
 	// Detach ourselves from receiving any player events.
 	if (Player->AdaptivePlayer.IsValid())
@@ -810,8 +857,8 @@ void FElectraPlayer::FInternalPlayerImpl::DoCloseAsync(TSharedPtr<FInternalPlaye
 		double TimeCloseBegan = FPlatformTime::Seconds();
 		InPlayer->AdaptivePlayer->Stop();
 		InPlayer->AdaptivePlayer.Reset();
-		InPlayer->RendererVideo.Reset();
-		InPlayer->RendererAudio.Reset();
+		InPlayer->AudioOutputHandler.Reset();
+		InPlayer->VideoOutputHandler.Reset();
 		InPlayer->MediaSamplesToDelete.Reset();
 		double TimeCloseEnded = FPlatformTime::Seconds();
 		UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] DoCloseAsync() finished after %.3f msec!"), InPlayerID, (TimeCloseEnded - TimeCloseBegan) * 1000.0);
@@ -962,25 +1009,18 @@ bool FElectraPlayer::CanPresentVideoFrames(uint64 InNumFrames)
 	return MediaSamples.IsValid() && MediaSamples->CanReceiveVideoSamples(InNumFrames);
 }
 
-void FElectraPlayer::OnVideoDecoded(const FVideoDecoderOutputPtr& InDecoderOutput, bool bInDoNotRender)
+void FElectraPlayer::OnVideoDecoded(FElectraTextureSamplePtr InSample)
 {
-	//UE_LOG(LogElectraPlayer, VeryVerbose, TEXT("[%u] OnVideoDecoded(%d; %#.4f, %d,%d)"), PlayerUniqueID, bInDoNotRender, InDecoderOutput->GetTime().Time.GetTotalSeconds(), (int32)InDecoderOutput->GetTime().SequenceIndex, (int32)(InDecoderOutput->GetTime().SequenceIndex >> 32));
+	//UE_LOG(LogElectraPlayer, VeryVerbose, TEXT("[%u] OnVideoDecoded(%#.4f, %d,%d)"), PlayerUniqueID, InSample->GetTime().GetTime().GetTotalSeconds(), InSample->GetTime().GetSequenceIndex(), InSample->GetTime().GetLoopIndex());
 
 	TSharedPtr<FInternalPlayerImpl, ESPMode::ThreadSafe> Player = CurrentPlayer;
-	if (bInDoNotRender == false && Player.IsValid() && InDecoderOutput.IsValid() && PlayerState.State != EMediaState::Closed)
+	if (Player.IsValid() && PlayerState.State != EMediaState::Closed)
 	{
-		LastPresentedFrameDimension = InDecoderOutput->GetOutputDim();
-
-		auto TexturePool = OutputTexturePool;
-		if (TexturePool.IsValid())
+		LastPresentedFrameDimension = InSample->GetOutputDim();
+		FScopeLock SampleLock(&MediaSamplesLock);
+		if (MediaSamples.IsValid())
 		{
-			FScopeLock SampleLock(&MediaSamplesLock);
-			if (MediaSamples.IsValid())
-			{
-				FElectraTextureSampleRef TextureSample = TexturePool->AcquireShared();
-				TextureSample->Initialize(InDecoderOutput.Get());
-				MediaSamples->AddVideo(TextureSample);
-			}
+			MediaSamples->AddVideo(InSample.ToSharedRef());
 		}
 	}
 }
@@ -1009,19 +1049,17 @@ bool FElectraPlayer::CanPresentAudioFrames(uint64 InNumFrames)
 	return MediaSamples.IsValid() && MediaSamples->CanReceiveAudioSamples(InNumFrames);
 }
 
-void FElectraPlayer::OnAudioDecoded(const IAudioDecoderOutputPtr& InDecoderOutput)
+void FElectraPlayer::OnAudioDecoded(FElectraAudioSamplePtr InSample)
 {
-	//UE_LOG(LogElectraPlayer, VeryVerbose, TEXT("[%u] OnAudioDecoded(%#.4f, %d,%d)"), PlayerUniqueID, InDecoderOutput->GetTime().Time.GetTotalSeconds(), (int32)InDecoderOutput->GetTime().SequenceIndex, (int32)(InDecoderOutput->GetTime().SequenceIndex >> 32));
+	//UE_LOG(LogElectraPlayer, VeryVerbose, TEXT("[%u] OnAudioDecoded(%#.4f, %d,%d)"), PlayerUniqueID, InSample->GetTime().Time.GetTotalSeconds(), (int32)InSample->GetTime().SequenceIndex, (int32)(InSample->GetTime().SequenceIndex >> 32));
 
 	TSharedPtr<FInternalPlayerImpl, ESPMode::ThreadSafe> Player = CurrentPlayer;
-	if (Player.IsValid() && InDecoderOutput.IsValid() && PlayerState.State != EMediaState::Closed)
+	if (Player.IsValid() && InSample.IsValid() && PlayerState.State != EMediaState::Closed)
 	{
 		FScopeLock SampleLock(&MediaSamplesLock);
 		if (MediaSamples.IsValid())
 		{
-			TSharedRef<FElectraPlayerAudioSample, ESPMode::ThreadSafe> AudioSample = OutputAudioPool.AcquireShared();
-			AudioSample->Initialize(InDecoderOutput);
-			MediaSamples->AddAudio(AudioSample);
+			MediaSamples->AddAudio(InSample.ToSharedRef());
 		}
 	}
 }

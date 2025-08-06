@@ -19,7 +19,14 @@ namespace Electra
 
 struct FMPEGAudioInfoHeader
 {
+	enum class EType
+	{
+		Unknown,
+		ISO_11172_3,		// MPEG1/2 layer 1,2 and 3
+		ISO_14496_3			// AAC
+	};
 	TSharedPtrTS<MPEG::FID3V2Metadata> ID3v2;
+	EType Type = EType::Unknown;
 	uint32 MPEGHeaderMask = 0;
 	uint32 MPEGHeaderExpectedValue = 0;
 	int32 MPEGVersion = 0;

@@ -12,6 +12,8 @@ namespace UnrealBuildTool.Rules
 				new string[] {
 					"Core",
                     "Projects",
+					"ElectraBase",
+                    "ElectraSamples",
 					"ElectraCodecFactory",
 					"ElectraDecoders"
                 });

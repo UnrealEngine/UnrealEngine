@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
-#include "Utils/ElectraBitstreamReader.h"
+#include "Utilities/ElectraBitstream.h"
+#include "Utilities/UtilitiesMP4.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
-#include "Utils/MPEG/ElectraUtilsMP4.h"
 #include "ElectraDecodersUtils.h"
 
 namespace ElectraDecodersUtil
@@ -64,7 +64,7 @@ namespace ElectraDecodersUtil
 
 			FScopedDataPtr<uint8> RBSP(FMemory::Malloc((uint32) InBitstreamLength));
 			int32 RBSPsize = EBSPtoRBSP(RBSP, static_cast<const uint8*>(InBitstream), (int32)InBitstreamLength);
-			FElectraBitstreamReader BitReader(RBSP, RBSPsize);
+			Electra::FBitstreamReader BitReader(RBSP, RBSPsize);
 
 			while(BitReader.GetRemainingByteLength() > 0)
 			{
@@ -153,7 +153,7 @@ namespace ElectraDecodersUtil
 		{
 			if (InMessage.PayloadType == FSEIMessage::EPayloadType::PT_mastering_display_colour_volume && InMessage.Message.Num() >= 24)
 			{
-				FElectraBitstreamReader BitReader(InMessage.Message.GetData(), InMessage.Message.Num());
+				Electra::FBitstreamReader BitReader(InMessage.Message.GetData(), InMessage.Message.Num());
 				for(int32 i=0; i<3; ++i)
 				{
 					OutMDCV.display_primaries_x[i] = BitReader.GetBits(16);
@@ -174,7 +174,7 @@ namespace ElectraDecodersUtil
 			{
 				return false;
 			}
-			FMP4AtomReader boxReader(InMDCVBox.GetData(), InMDCVBox.Num());
+			Electra::UtilitiesMP4::FMP4AtomReader boxReader(InMDCVBox);
 			for(int32 i=0; i<3; ++i)
 			{
 				if (!boxReader.Read(OutMDCV.display_primaries_x[i]) || !boxReader.Read(OutMDCV.display_primaries_y[i]))
@@ -194,7 +194,7 @@ namespace ElectraDecodersUtil
 		}
 		TArray<uint8> ELECTRADECODERS_API BuildMDCVBox(const FSEImastering_display_colour_volume& InFromDisplayColorVolume)
 		{
-			FElectraBitstreamWriter bw;
+			Electra::FBitstreamWriter bw;
 			// The order in the MDCV box is G,B,R. Since we assume that in this structure the order is RGB we swap it.
 			bw.PutBits((uint16)InFromDisplayColorVolume.display_primaries_x[1], 16);
 			bw.PutBits((uint16)InFromDisplayColorVolume.display_primaries_y[1], 16);
@@ -216,7 +216,7 @@ namespace ElectraDecodersUtil
 		{
 			if (InMessage.PayloadType == FSEIMessage::EPayloadType::PT_content_light_level_info && InMessage.Message.Num() >= 4)
 			{
-				FElectraBitstreamReader BitReader(InMessage.Message.GetData(), InMessage.Message.Num());
+				Electra::FBitstreamReader BitReader(InMessage.Message.GetData(), InMessage.Message.Num());
 				OutCLLI.max_content_light_level = BitReader.GetBits(16);
 				OutCLLI.max_pic_average_light_level = BitReader.GetBits(16);
 				return true;
@@ -244,7 +244,7 @@ namespace ElectraDecodersUtil
 			{
 				return false;
 			}
-			ElectraDecodersUtil::FMP4AtomReader boxReader(InCLLIBox.GetData(), InCLLIBox.Num());
+			Electra::UtilitiesMP4::FMP4AtomReader boxReader(InCLLIBox);
 			OutCLLI.max_content_light_level = 0;			// MaxCLL
 			OutCLLI.max_pic_average_light_level = 0;		// MaxFALL
 			if (!boxReader.Read(OutCLLI.max_content_light_level) || !boxReader.Read(OutCLLI.max_pic_average_light_level))
@@ -255,7 +255,7 @@ namespace ElectraDecodersUtil
 		}
 		TArray<uint8> BuildCLLIBox(const FSEIcontent_light_level_info& InFromContentLightLevel)
 		{
-			FElectraBitstreamWriter bw;
+			Electra::FBitstreamWriter bw;
 			bw.PutBits((uint16)InFromContentLightLevel.max_content_light_level, 16);
 			bw.PutBits((uint16)InFromContentLightLevel.max_pic_average_light_level, 16);
 			TArray<uint8> Box;
@@ -270,7 +270,7 @@ namespace ElectraDecodersUtil
 		{
 			if (InMessage.PayloadType == FSEIMessage::EPayloadType::PT_alternative_transfer_characteristics && InMessage.Message.Num() >= 1)
 			{
-				FElectraBitstreamReader BitReader(InMessage.Message.GetData(), InMessage.Message.Num());
+				Electra::FBitstreamReader BitReader(InMessage.Message.GetData(), InMessage.Message.Num());
 				OutATC.preferred_transfer_characteristics = BitReader.GetBits(8);
 				return true;
 			}
@@ -281,17 +281,17 @@ namespace ElectraDecodersUtil
 		{
 			if (InCOLRBox.Num())
 			{
-				FMP4AtomReader boxReader(InCOLRBox.GetData(), InCOLRBox.Num());
+				Electra::UtilitiesMP4::FMP4AtomReader boxReader(InCOLRBox);
 				uint32 Type;
 				if (boxReader.Read(Type))
 				{
-					if (Type == ElectraDecodersUtil::MakeMP4Atom('n','c','l','x') || Type == ElectraDecodersUtil::MakeMP4Atom('n', 'c', 'l', 'c'))
+					if (Type == Electra::UtilitiesMP4::MakeBoxAtom('n','c','l','x') || Type == Electra::UtilitiesMP4::MakeBoxAtom('n', 'c', 'l', 'c'))
 					{
 						uint16 colour_primaries, transfer_characteristics, matrix_coeffs;
 						uint8 video_full_range_flag = 0;
 						if (boxReader.Read(colour_primaries) && boxReader.Read(transfer_characteristics) && boxReader.Read(matrix_coeffs))
 						{
-							if (Type == ElectraDecodersUtil::MakeMP4Atom('n','c','l','x') && !boxReader.Read(video_full_range_flag))
+							if (Type == Electra::UtilitiesMP4::MakeBoxAtom('n','c','l','x') && !boxReader.Read(video_full_range_flag))
 							{
 								return false;
 							}
@@ -310,8 +310,8 @@ namespace ElectraDecodersUtil
 
 		TArray<uint8> ELECTRADECODERS_API BuildCOLRBox(const FCommonColorimetry& InFromColorimetry)
 		{
-			FElectraBitstreamWriter bw;
-			bw.PutBits(ElectraDecodersUtil::MakeMP4Atom('n','c','l','x'), 32);
+			Electra::FBitstreamWriter bw;
+			bw.PutBits(Electra::UtilitiesMP4::MakeBoxAtom('n','c','l','x'), 32);
 			bw.PutBits((uint16)InFromColorimetry.colour_primaries, 16);
 			bw.PutBits((uint16)InFromColorimetry.transfer_characteristics, 16);
 			bw.PutBits((uint16)InFromColorimetry.matrix_coeffs, 16);

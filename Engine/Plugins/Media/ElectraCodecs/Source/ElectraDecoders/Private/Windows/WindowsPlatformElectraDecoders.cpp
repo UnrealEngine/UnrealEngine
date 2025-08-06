@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WindowsPlatformElectraDecoders.h"
-#include "WindowsElectraDecodersPlatformResources.h"
 #include "IElectraCodecRegistry.h"
 #include "ElectraDecodersModule.h"
 
@@ -11,27 +10,17 @@
 
 #include "HAL/PlatformProcess.h"
 #include "RHI.h"
-#include "Async/Async.h"
 
 #include "Microsoft/AllowMicrosoftPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START
-#include "mftransform.h"
 #include "mfapi.h"
-#include "mferror.h"
-#include "mfidl.h"
 THIRD_PARTY_INCLUDES_END
 #include "Microsoft/HideMicrosoftPlatformTypes.h"
-
-DECLARE_CYCLE_STAT(TEXT("Electra decoder AsyncJob"), STAT_ElectraDecoderAsyncJob, STATGROUP_Media);
-
 
 namespace PlatformElectraDecodersWindows
 {
 	static TArray<TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe>> Factories;
 	static bool bMFInitialized = false;
-
-	static FCriticalSection AsyncJobAccessCS;
-	static FGraphEventRef RunCodeAsyncEvent;
 }
 
 
@@ -102,53 +91,4 @@ void FPlatformElectraDecodersWindows::RegisterWithCodecFactory(IElectraCodecRegi
 		RegisterFactory(FAACAudioDecoderWindows::CreateFactory());
 #endif
 	}
-}
-
-
-bool FElectraDecodersPlatformResourcesWindows::GetD3DDeviceAndVersion(void** OutD3DDevice, int32* OutD3DVersion)
-{
-	if (!GDynamicRHI || !OutD3DDevice || !OutD3DVersion)
-	{
-		return false;
-	}
-	auto RHIType = RHIGetInterfaceType();
-	if (RHIType != ERHIInterfaceType::D3D11 && RHIType != ERHIInterfaceType::D3D12)
-	{
-		return false;
-	}
-	*OutD3DDevice = GDynamicRHI->RHIGetNativeDevice();
-	*OutD3DVersion = RHIType == ERHIInterfaceType::D3D11 ? 11000 : 12000;
-	return true;
-}
-
-
-
-class FElectraDecodersPlatformResourcesWindows::FAsyncConsecutiveTaskSync
-{
-public:
-	FAsyncConsecutiveTaskSync() = default;
-	~FAsyncConsecutiveTaskSync() = default;
-	FGraphEventRef GraphEvent;
-};
-
-TSharedPtr<FElectraDecodersPlatformResourcesWindows::FAsyncConsecutiveTaskSync, ESPMode::ThreadSafe> FElectraDecodersPlatformResourcesWindows::CreateAsyncConsecutiveTaskSync()
-{
-	return MakeShared<FElectraDecodersPlatformResourcesWindows::FAsyncConsecutiveTaskSync, ESPMode::ThreadSafe>();
-}
-
-bool FElectraDecodersPlatformResourcesWindows::RunCodeAsync(TFunction<void()>&& InCodeToRun, TSharedPtr<FElectraDecodersPlatformResourcesWindows::FAsyncConsecutiveTaskSync, ESPMode::ThreadSafe> InTaskSync)
-{
-	FScopeLock Lock(&PlatformElectraDecodersWindows::AsyncJobAccessCS);
-
-	// Execute code async
-	// (We assume this to be code copying buffer data around. Hence we allow only ONE at any time to not clog up
-	//  the buses even more and delay the copy process further)
-	FGraphEventArray Events;
-	auto& Event = InTaskSync ? InTaskSync->GraphEvent : PlatformElectraDecodersWindows::RunCodeAsyncEvent;
-	if (Event.IsValid())
-	{
-		Events.Add(Event);
-	}
-	Event = FFunctionGraphTask::CreateAndDispatchWhenReady(MoveTemp(InCodeToRun), GET_STATID(STAT_ElectraDecoderAsyncJob), &Events);
-	return true;
 }

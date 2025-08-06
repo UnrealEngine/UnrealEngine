@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 using UnrealBuildTool;
 using System.IO;
+using EpicGames.Core;
 
 namespace UnrealBuildTool.Rules
 {
@@ -28,18 +29,13 @@ namespace UnrealBuildTool.Rules
 				new string[] {
 					"Core",
                     "RHI",
+                    "Media",
 					"MediaUtils",
                     "ElectraSamples",
 					"ElectraBase",
                     // Common codecs
 					"dr_libs"					// MPEG audio layer 3
 				});
-
-			PrivateIncludePathModuleNames.AddRange(
-				new string[] {
-					"Media",
-				});
-
 			PublicIncludePathModuleNames.AddRange(
 				new string[] {
 					"ElectraCodecFactory"
@@ -55,7 +51,10 @@ namespace UnrealBuildTool.Rules
     			PrivateDependencyModuleNames.Add("SignalProcessing");
 
 				PublicDependencyModuleNames.Add("DirectX");
-				AddEngineThirdPartyPrivateStaticDependencies(Target, "DX12");
+
+				PrivateDependencyModuleNames.AddAll("D3D11RHI", "D3D12RHI");
+				AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11", "DX12");
+
 
 				PrivateDefinitions.Add("_CRT_SECURE_NO_WARNINGS=1");
 

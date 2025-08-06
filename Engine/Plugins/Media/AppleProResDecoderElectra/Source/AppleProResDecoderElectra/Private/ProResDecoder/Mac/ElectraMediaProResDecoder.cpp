@@ -13,7 +13,7 @@
 #include "IElectraDecoder.h"
 #include "IElectraDecoderOutputVideo.h"
 #include "ElectraDecodersUtils.h"
-#include "Utils/MPEG/ElectraUtilsMP4.h"	// to read the ProRes header, which is given in the form of an MP4 Atom
+#include "Utilities/UtilitiesMP4.h"	// to read the ProRes header, which is given in the form of an MP4 Atom
 #include "Utils/ElectraBitstreamProcessorGenericVideo.h"
 #include "AppleProResDecoderElectraModule.h"
 #include "Apple/AppleElectraDecoderPlatformOutputFormatTypes.h"
@@ -98,7 +98,7 @@ public:
 	{
 		return 1;
 	}
-	TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe> GetBufferDataByIndex(int32 InBufferIndex) const override
+	TSharedPtr<TArray64<uint8>, ESPMode::ThreadSafe> GetBufferDataByIndex(int32 InBufferIndex) const override
 	{
 		return nullptr;
 	}
@@ -110,11 +110,11 @@ public:
 	{
 		return false;
 	}
-	EElectraDecoderPlatformPixelFormat GetBufferFormatByIndex(int32 InBufferIndex) const override
+	EPixelFormat GetBufferFormatByIndex(int32 InBufferIndex) const override
 	{
 		return PixelFormat;
 	}
-	EElectraDecoderPlatformPixelEncoding GetBufferEncodingByIndex(int32 InBufferIndex) const override
+	EElectraTextureSamplePixelEncoding GetBufferEncodingByIndex(int32 InBufferIndex) const override
 	{
 		return PixelEncoding;
 	}
@@ -145,8 +145,8 @@ public:
 	int32 AspectH = 1;
 	int32 FrameRateN = 0;
 	int32 FrameRateD = 0;
-	EElectraDecoderPlatformPixelFormat PixelFormat = EElectraDecoderPlatformPixelFormat::INVALID;
-	EElectraDecoderPlatformPixelEncoding PixelEncoding = EElectraDecoderPlatformPixelEncoding::Native;
+	EPixelFormat PixelFormat = EPixelFormat::PF_Unknown;
+	EElectraTextureSamplePixelEncoding PixelEncoding = EElectraTextureSamplePixelEncoding::Native;
 	TMap<FString, FVariant> ExtraValues;
 
 	uint32 Codec4CC = 0;
@@ -714,10 +714,10 @@ bool FVideoDecoderProResElectra::ParseHeader(const void* InData, int32 InNumData
 		return false;
 	}
 	CurrentHeader.Reset();
-	ElectraDecodersUtil::FMP4AtomReader Reader(InData, InNumData);
+	Electra::UtilitiesMP4::FMP4AtomReader Reader(MakeConstArrayView<const uint8>(reinterpret_cast<const uint8*>(InData), InNumData));
 	Reader.Read(CurrentHeader.FrameSizeInBytes);
 	Reader.Read(CurrentHeader.FrameType);
-	if (CurrentHeader.FrameType != ElectraDecodersUtil::MakeMP4Atom('i','c','p','f'))
+	if (CurrentHeader.FrameType != Electra::UtilitiesMP4::MakeBoxAtom('i','c','p','f'))
 	{
 		return false;
 	}
@@ -1157,33 +1157,33 @@ FVideoDecoderProResElectra::EConvertResult FVideoDecoderProResElectra::ConvertDe
 
 	NewOutput->Codec4CC = Codec4CC;
 
-	switch (pixelFormat)
+	switch(pixelFormat)
 	{
-		case	kCVPixelFormatType_4444AYpCbCr16:
+		case kCVPixelFormatType_4444AYpCbCr16:
 		{
-			NewOutput->PixelFormat = EElectraDecoderPlatformPixelFormat::R16G16B16A16;
-			NewOutput->PixelEncoding = EElectraDecoderPlatformPixelEncoding::YCbCr_Alpha;
+			NewOutput->PixelFormat = EPixelFormat::PF_A16B16G16R16;
+			NewOutput->PixelEncoding = EElectraTextureSamplePixelEncoding::YCbCr_Alpha;
 			break;
 		}
-		case	kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange:
-		case	kCVPixelFormatType_420YpCbCr8BiPlanarFullRange:
+		case kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange:
+		case kCVPixelFormatType_420YpCbCr8BiPlanarFullRange:
 		{
-			NewOutput->PixelFormat = EElectraDecoderPlatformPixelFormat::NV12;
-			NewOutput->PixelEncoding = EElectraDecoderPlatformPixelEncoding::Native;
+			NewOutput->PixelFormat = EPixelFormat::PF_NV12;
+			NewOutput->PixelEncoding = EElectraTextureSamplePixelEncoding::Native;
 			break;
 		}
-		case	kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange:
-		case	kCVPixelFormatType_420YpCbCr10BiPlanarFullRange:
+		case kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange:
+		case kCVPixelFormatType_420YpCbCr10BiPlanarFullRange:
 		{
-			NewOutput->PixelFormat = EElectraDecoderPlatformPixelFormat::P010;
-			NewOutput->PixelEncoding = EElectraDecoderPlatformPixelEncoding::Native;
+			NewOutput->PixelFormat = EPixelFormat::PF_P010;
+			NewOutput->PixelEncoding = EElectraTextureSamplePixelEncoding::Native;
 			break;
 		}
 		default:
 		{
 			check(!"Unexpected output format!");
-			NewOutput->PixelFormat = EElectraDecoderPlatformPixelFormat::INVALID;
-			NewOutput->PixelEncoding = EElectraDecoderPlatformPixelEncoding::Native;
+			NewOutput->PixelFormat = EPixelFormat::PF_Unknown;
+			NewOutput->PixelEncoding = EElectraTextureSamplePixelEncoding::Native;
 		}
 	}
 

@@ -7,7 +7,7 @@ FElectraAudioSample::~FElectraAudioSample()
 	FMemory::Free(Buffer);
 }
 
-bool FElectraAudioSample::Initialize(const void* InData, EMediaAudioSampleFormat InFormat, uint32 InNumChannels, uint32 InNumFrames, uint32 InSampleRate, const FMediaTimeStamp& InTime, const FTimespan& InDuration)
+bool FElectraAudioSample::AllocateFor(EMediaAudioSampleFormat InFormat, uint32 InNumChannels, uint32 InNumFrames)
 {
 	check(InFormat == EMediaAudioSampleFormat::Float);
 
@@ -25,19 +25,20 @@ bool FElectraAudioSample::Initialize(const void* InData, EMediaAudioSampleFormat
 	MediaAudioSampleFormat = InFormat;
 	NumChannels = InNumChannels;
 	NumFrames = InNumFrames;
+	return true;
+}
+
+void FElectraAudioSample::SetParameters(uint32 InSampleRate, const FMediaTimeStamp& InTime, const FTimespan& InDuration)
+{
 	SampleRate = InSampleRate;
 	MediaTimeStamp = InTime;
 	Duration = InDuration;
-	if (Buffer && InData)
-	{
-		FMemory::Memcpy(Buffer, InData, NumBytesNeeded);
-	}
-	return true;
 }
 
 #if !UE_SERVER
 void FElectraAudioSample::ShutdownPoolable()
 {
-	// Nothing to do here at the moment.
+	ReleaseDelegate.ExecuteIfBound(this);
+	ReleaseDelegate.Unbind();
 }
 #endif

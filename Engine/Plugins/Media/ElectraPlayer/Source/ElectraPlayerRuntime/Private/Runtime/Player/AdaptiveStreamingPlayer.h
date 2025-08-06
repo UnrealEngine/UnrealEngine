@@ -17,7 +17,8 @@
 
 namespace Electra
 {
-class IMediaRenderer;
+class FOutputHandlerVideo;
+class FOutputHandlerAudio;
 
 
 /**
@@ -28,8 +29,9 @@ class IAdaptiveStreamingPlayer : public TMediaNoncopyable<IAdaptiveStreamingPlay
 public:
 	struct FCreateParam
 	{
-		TSharedPtr<IMediaRenderer, ESPMode::ThreadSafe> VideoRenderer;
-		TSharedPtr<IMediaRenderer, ESPMode::ThreadSafe> AudioRenderer;
+		TSharedPtr<FOutputHandlerVideo, ESPMode::ThreadSafe> VideoOutputHandler;
+		TSharedPtr<FOutputHandlerAudio, ESPMode::ThreadSafe> AudioOutputHandler;
+
 		FGuid ExternalPlayerGUID;
 		enum class EWorkerThreads
 		{

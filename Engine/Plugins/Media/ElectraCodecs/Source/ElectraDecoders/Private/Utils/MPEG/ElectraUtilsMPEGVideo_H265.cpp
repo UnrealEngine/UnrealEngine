@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
-#include "Utils/ElectraBitstreamReader.h"
+#include "Utilities/ElectraBitstream.h"
 #include "ElectraDecodersUtils.h"
 #include "ElectraDecodersModule.h"
 
@@ -343,7 +343,7 @@ namespace ElectraDecodersUtil
 			}
 
 
-			bool FHRDParameters::Parse(FBitstreamReader& br, bool commonInfPresentFlag, uint32 maxNumSubLayersMinus1)
+			bool FHRDParameters::Parse(FBitstreamReaderH265& br, bool commonInfPresentFlag, uint32 maxNumSubLayersMinus1)
 			{
 				#define RANGE_CHECK_FAILURE(expr, elem)															\
 					if (!(expr))																				\
@@ -431,7 +431,7 @@ namespace ElectraDecodersUtil
 				#undef RANGE_CHECK_FAILURE
 			}
 
-			bool FVUIParameters::Parse(FBitstreamReader& br, uint32 In_sps_max_sub_layers_minus1)
+			bool FVUIParameters::Parse(FBitstreamReaderH265& br, uint32 In_sps_max_sub_layers_minus1)
 			{
 				#define RANGE_CHECK_FAILURE(expr, elem)																\
 					if (!(expr))																					\
@@ -541,7 +541,7 @@ namespace ElectraDecodersUtil
 				#undef RANGE_CHECK_FAILURE
 			}
 
-			bool FScalingListData::Parse(FBitstreamReader& br)
+			bool FScalingListData::Parse(FBitstreamReaderH265& br)
 			{
 				for(uint32 sizeId=0; sizeId<4; ++sizeId)
 				{
@@ -641,7 +641,7 @@ namespace ElectraDecodersUtil
 				}
 			}
 
-			bool FProfileTierLevel::Parse(FBitstreamReader& br, bool profilePresentFlag, uint32 maxNumSubLayersMinus1)
+			bool FProfileTierLevel::Parse(FBitstreamReaderH265& br, bool profilePresentFlag, uint32 maxNumSubLayersMinus1)
 			{
 				#define RANGE_CHECK_FAILURE(expr, elem)																\
 					if (!(expr))																					\
@@ -659,7 +659,7 @@ namespace ElectraDecodersUtil
 					{
 						general_profile_compatibility_flag[i] = br.GetBits(1);
 					}
-					general_constraint_indicator_flags = FBitstreamReader(br).GetBits64(48);	// elaborate PeekBits(48)
+					general_constraint_indicator_flags = FBitstreamReaderH265(br).GetBits64(48);	// elaborate PeekBits(48)
 					general_progressive_source_flag = br.GetBits(1);
 					general_interlaced_source_flag = br.GetBits(1);
 					general_non_packed_constraint_flag = br.GetBits(1);
@@ -827,7 +827,7 @@ namespace ElectraDecodersUtil
 				#undef RANGE_CHECK_FAILURE
 			}
 
-			bool FStRefPicSet::Parse(FBitstreamReader& br, int32 stRpsIdx, const TArray<FStRefPicSet>& InReferencePicSetList, int32 InReferencePicSetListNum)
+			bool FStRefPicSet::Parse(FBitstreamReaderH265& br, int32 stRpsIdx, const TArray<FStRefPicSet>& InReferencePicSetList, int32 InReferencePicSetListNum)
 			{
 				#define RANGE_CHECK_FAILURE(expr, elem)																\
 					if (!(expr))																					\
@@ -944,7 +944,7 @@ namespace ElectraDecodersUtil
 						return false;																	\
 					}
 				TUniquePtr<FRBSP> RBSP(MakeRBSP(InBitstream, InBitstreamLenInBytes));
-				FBitstreamReader br(RBSP->Data, RBSP->Size);
+				FBitstreamReaderH265 br(RBSP->Data, RBSP->Size);
 
 				// Verify that this is in fact a VPS NALU.
 				if ((br.GetBits(16) >> 9) != 32)
@@ -1093,7 +1093,7 @@ namespace ElectraDecodersUtil
 					}
 
 				TUniquePtr<FRBSP> RBSP(MakeRBSP(InBitstream, InBitstreamLenInBytes));
-				FBitstreamReader br(RBSP->Data, RBSP->Size);
+				FBitstreamReaderH265 br(RBSP->Data, RBSP->Size);
 
 				// Verify that this is in fact an SPS NALU.
 				if ((br.GetBits(16) >> 9) != 33)
@@ -1340,7 +1340,7 @@ namespace ElectraDecodersUtil
 					}
 
 				TUniquePtr<FRBSP> RBSP(MakeRBSP(InBitstream, InBitstreamLenInBytes));
-				FBitstreamReader br(RBSP->Data, RBSP->Size);
+				FBitstreamReaderH265 br(RBSP->Data, RBSP->Size);
 
 				// Verify that this is in fact an PPS NALU.
 				if ((br.GetBits(16) >> 9) != 34)
@@ -1502,13 +1502,13 @@ namespace ElectraDecodersUtil
 				#undef RANGE_CHECK_FAILURE
 			}
 
-			bool FPictureParameterSet::FPPSRangeExtension::Parse(FBitstreamReader& br)
+			bool FPictureParameterSet::FPPSRangeExtension::Parse(FBitstreamReaderH265& br)
 			{
 				UE_LOG(LogElectraDecoders, Error, TEXT("Range extension is not supported"));
 				return false;
 			}
 
-			bool FPictureParameterSet::FPPSMultilayerExtension::Parse(FBitstreamReader& br)
+			bool FPictureParameterSet::FPPSMultilayerExtension::Parse(FBitstreamReaderH265& br)
 			{
 				UE_LOG(LogElectraDecoders, Error, TEXT("Multilayer extension is not supported"));
 				return false;
@@ -1579,19 +1579,19 @@ namespace ElectraDecodersUtil
 				*/
 			}
 
-			bool FPictureParameterSet::FPPS3DExtension::Parse(FBitstreamReader& br)
+			bool FPictureParameterSet::FPPS3DExtension::Parse(FBitstreamReaderH265& br)
 			{
 				UE_LOG(LogElectraDecoders, Error, TEXT("3D extension is not supported"));
 				return false;
 			}
 
-			bool FPictureParameterSet::FPPSSCCExtension::Parse(FBitstreamReader& br)
+			bool FPictureParameterSet::FPPSSCCExtension::Parse(FBitstreamReaderH265& br)
 			{
 				UE_LOG(LogElectraDecoders, Error, TEXT("SCC extension is not supported"));
 				return false;
 			}
 
-			bool ParseSliceHeader(TUniquePtr<FRBSP>& OutRBSP, FBitstreamReader& OutRBSPReader, FSliceSegmentHeader& OutSlice, const TMap<uint32, FVideoParameterSet>& InVideoParameterSets, const TMap<uint32, FSequenceParameterSet>& InSequenceParameterSets, const TMap<uint32, FPictureParameterSet>& InPictureParameterSets, const uint8* InBitstream, uint64 InBitstreamLenInBytes)
+			bool ParseSliceHeader(TUniquePtr<FRBSP>& OutRBSP, FBitstreamReaderH265& OutRBSPReader, FSliceSegmentHeader& OutSlice, const TMap<uint32, FVideoParameterSet>& InVideoParameterSets, const TMap<uint32, FSequenceParameterSet>& InSequenceParameterSets, const TMap<uint32, FPictureParameterSet>& InPictureParameterSets, const uint8* InBitstream, uint64 InBitstreamLenInBytes)
 			{
 				#define RANGE_CHECK_FAILURE(expr, elem)																	\
 					if (!(expr))																						\
@@ -1602,7 +1602,7 @@ namespace ElectraDecodersUtil
 
 				OutRBSP = MakeRBSP(InBitstream, InBitstreamLenInBytes);
 				OutRBSPReader.SetData(OutRBSP->Data, OutRBSP->Size);
-				FBitstreamReader& br(OutRBSPReader);
+				FBitstreamReaderH265& br(OutRBSPReader);
 
 				if (br.GetBits(1))	// forbidden_zero_bit
 				{
@@ -2591,7 +2591,7 @@ namespace ElectraDecodersUtil
 				{
 					RawData = InDCR;
 
-					FElectraBitstreamReader BitReader(InDCR.GetData(), InDCR.Num());
+					Electra::FBitstreamReader BitReader(InDCR.GetData(), InDCR.Num());
 
 					ConfigurationVersion = (uint8)BitReader.GetBits(8);
 					if (ConfigurationVersion != 1)
@@ -2844,7 +2844,7 @@ namespace ElectraDecodersUtil
 
 				// Create the raw configuration record now.
 				ConfigurationVersion = 1;
-				FElectraBitstreamWriter wr;
+				Electra::FBitstreamWriter wr;
 				wr.PutBits(ConfigurationVersion, 8);
 				wr.PutBits(GeneralProfileSpace, 2);
 				wr.PutBits(GeneralTierFlag, 1);

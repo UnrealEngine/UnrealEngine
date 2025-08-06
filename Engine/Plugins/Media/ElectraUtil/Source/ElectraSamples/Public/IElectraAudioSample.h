@@ -14,9 +14,17 @@ class FElectraAudioSample
 {
 public:
 	UE_API virtual ~FElectraAudioSample();
-	UE_API bool Initialize(const void* InData, EMediaAudioSampleFormat InFormat, uint32 InNumChannels, uint32 InNumFrames, uint32 InSampleRate, const FMediaTimeStamp& InTime, const FTimespan& InDuration);
+	// Prepare the buffer to receive as many samples as specified for the given format, after which the data can be copied into the buffer.
+	UE_API bool AllocateFor(EMediaAudioSampleFormat InFormat, uint32 InNumChannels, uint32 InNumFrames);
 	uint32 GetAllocatedSize() const
 	{ return NumBytesAllocated;}
+	void* GetWritableBuffer()
+	{ return Buffer; }
+
+	// Sets sample information of the data in the buffer.
+	UE_API void SetParameters(uint32 InSampleRate, const FMediaTimeStamp& InTime, const FTimespan& InDuration);
+	void SetNumFrames(uint32 InNumFrames)
+	{ NumFrames = InNumFrames; }
 
 	// From IMediaAudioSample
 	const void* GetBuffer() override
@@ -35,6 +43,11 @@ public:
 	{ return MediaTimeStamp; }
 	//TOptional<FTimecode> GetTimecode() const override { return TOptional<FTimecode>(); }
 
+
+	DECLARE_DELEGATE_OneParam(FReleaseDelegate, FElectraAudioSample*);
+	FReleaseDelegate& GetReleaseDelegate()
+	{ return ReleaseDelegate; }
+
 	// From IMediaPoolable
 #if !UE_SERVER
 	UE_API void ShutdownPoolable() override;
@@ -49,6 +62,8 @@ protected:
 	uint32 NumFrames = 0;
 	uint32 SampleRate = 0;
 	uint32 NumBytesAllocated = 0;
+	/** Optional delegate to call during ShutdownPoolable(). */
+	FReleaseDelegate ReleaseDelegate;
 };
 
 

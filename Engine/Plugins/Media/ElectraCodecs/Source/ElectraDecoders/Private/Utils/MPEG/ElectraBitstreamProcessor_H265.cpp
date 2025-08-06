@@ -3,7 +3,7 @@
 #include "Utils/MPEG/ElectraBitstreamProcessor_H265.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
-#include "Utils/MPEG/ElectraUtilsMP4.h"
+#include "Utilities/UtilitiesMP4.h"
 #include "IElectraDecoderFeaturesAndOptions.h"
 #include "ElectraDecodersUtils.h"
 
@@ -278,11 +278,15 @@ IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProces
 	uint32* LastNALU = (uint32*)ElectraDecodersUtil::AdvancePointer(NALU, InOutAccessUnit.DataSize);
 	while(NALU < LastNALU)
 	{
-		uint32 naluLen = ElectraDecodersUtil::GetFromBigEndian(*NALU);
+		uint32 naluLen = Electra::GetFromBigEndian(*NALU);
 
 		// Check the nal_ref_idc in the NAL unit for dependencies.
 		uint8 nut = *(const uint8*)(NALU + 1);
-		check((nut & 0x80) == 0);
+		if ((nut & 0x80) != 0)
+		{
+			Impl->LastErrorMessage = FString::Printf(TEXT("NUT zero bit not zero"));
+			return EProcessResult::Error;
+		}
 		nut >>= 1;
 
 		// IDR, CRA or BLA frame?
@@ -305,7 +309,7 @@ IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProces
 
 		if (Impl->bReplaceLengthWithStartcode)
 		{
-			*NALU = ElectraDecodersUtil::GetFromBigEndian(0x00000001U);
+			*NALU = Electra::GetFromBigEndian(0x00000001U);
 		}
 		NALU = ElectraDecodersUtil::AdvancePointer(NALU, naluLen + 4);
 	}
@@ -482,7 +486,7 @@ bool FElectraDecoderBitstreamProcessorH265::FImpl::HandleTimeCode(const ElectraD
 	}
 	const ElectraDecodersUtil::MPEG::H265::FVideoParameterSet& vps(VPSs[sps.sps_video_parameter_set_id]);
 
-	ElectraDecodersUtil::MPEG::H265::FBitstreamReader br(InSEI.Message.GetData(), InSEI.Message.Num());
+	ElectraDecodersUtil::MPEG::H265::FBitstreamReaderH265 br(InSEI.Message.GetData(), InSEI.Message.Num());
 
 	uint32 num_clock_ts = br.GetBits(2);
 	for(uint32 nc=0; nc<num_clock_ts; ++nc)

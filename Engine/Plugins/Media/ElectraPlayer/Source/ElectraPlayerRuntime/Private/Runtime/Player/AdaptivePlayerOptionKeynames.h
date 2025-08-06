@@ -36,9 +36,6 @@ namespace Electra
 	//! (bool) true to perform frame accurate seeks (slow as decoding and discarding data from a preceeding keyframe is required)
 	const FName OptionKeyFrameAccurateSeek(TEXT("frame_accurate_seeking"));
 
-	//! (bool) false (default) to emit the first decoded video frame while prerolling so it can be displayed while scrubbing, true to not display it right away.
-	const FName OptionKeyHoldBackFirstVideoFrame(TEXT("hold_back_first_frame"));
-
 	//! (bool) true to not truncate the media segment access units at the end of the presentation. Must only be used without a set playback range end!
 	const FName OptionKeyDoNotTruncateAtPresentationEnd(TEXT("do_not_truncate_at_presentation_end"));
 
