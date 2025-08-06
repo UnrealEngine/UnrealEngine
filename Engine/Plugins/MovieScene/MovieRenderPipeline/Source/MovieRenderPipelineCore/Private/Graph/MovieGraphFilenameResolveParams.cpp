@@ -33,7 +33,12 @@ FMovieGraphFilenameResolveParams FMovieGraphFilenameResolveParams::MakeResolvePa
 			
 			// Calculate the offset (in frames) that relative frame numbers need to add to themselves so that they are correctly
 			// offset by the starting frame of the root sequence/shot (to match new updated relative behavior).
-			RootFrameNumberRelOffset = FFrameRate::TransformTime(Shot->ShotInfo.InitialTimeInRoot, Shot->ShotInfo.CachedTickResolution, Shot->ShotInfo.CachedFrameRate).FloorToFrame().Value;
+			// We use the first shot to calculate the root version of the relative frame number offset, because that'll have the correct
+			// root time for rendered frames (that should account for handle frames (included) vs warmup (not)). It's safe to assume index
+			// 0 exists here because we don't null check ShotIndex and it's either going to be >= 0.
+			const TObjectPtr<UMoviePipelineExecutorShot>& RootShot = InPipeline->GetActiveShotList()[0];
+			
+			RootFrameNumberRelOffset = FFrameRate::TransformTime(RootShot->ShotInfo.InitialTimeInRoot, RootShot->ShotInfo.CachedTickResolution, RootShot->ShotInfo.CachedFrameRate).FloorToFrame().Value;
 			ShotFrameNumberRelOffset = FFrameRate::TransformTime(Shot->ShotInfo.InitialTimeInShot, Shot->ShotInfo.CachedTickResolution, Shot->ShotInfo.CachedFrameRate).FloorToFrame().Value;
 		}
 	}
