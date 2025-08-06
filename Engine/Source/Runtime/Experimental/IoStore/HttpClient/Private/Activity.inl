@@ -522,6 +522,7 @@ struct FActivity
 	FHost*				GetHost() const;
 	UPTRINT				GetSinkParam() const;
 	FIoBuffer&			GetContent() const;
+	uint32				GetRemainingKiB() const;
 	const char*			GetErrorReason() const;
 	uint32				GetErrorCode() const;
 
@@ -612,6 +613,17 @@ FIoBuffer& FActivity::GetContent() const
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+uint32 FActivity::GetRemainingKiB() const
+{
+	if (State <= FActivity::EState::RecvStream)  return MAX_uint32;
+	if (State >  FActivity::EState::RecvContent) return 0;
+
+	uint32 ContentLength = uint32(Buffer.GetContentLength());
+	check(StateParam <= ContentLength);
+	return (ContentLength - StateParam) >> 10;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 const char* FActivity::GetErrorReason() const
 {
 	check(State == EState::Failed);
@@ -664,17 +676,6 @@ static int32 Activity_Rewind(FActivity* Activity)
 	}
 
 	return -1;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-static uint32 Activity_RemainingKiB(FActivity* Activity)
-{
-	if (Activity->State <= FActivity::EState::RecvStream)  return MAX_uint32;
-	if (Activity->State >  FActivity::EState::RecvContent) return 0;
-
-	uint32 ContentLength = uint32(Activity->Buffer.GetContentLength());
-	check(Activity->StateParam <= ContentLength);
-	return (ContentLength - Activity->StateParam) >> 10;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

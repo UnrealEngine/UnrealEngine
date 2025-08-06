@@ -881,7 +881,7 @@ void FPeerGroup::RecvInternal(FTickState& State)
 	// If we've only a small amount left to receive we can start more work
 	if (IsKeepAlive & (Recv->Next == nullptr) & (Send == nullptr))
 	{
-		uint32 Remaining = Activity_RemainingKiB(Activity);
+		uint32 Remaining = Activity->GetRemainingKiB();
 		if (Remaining < uint32(GRecvWorkThresholdKiB))
 		{
 			if (FActivityNode* Next = State.Work->PopActivity(); Next != nullptr)
