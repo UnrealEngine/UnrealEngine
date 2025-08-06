@@ -1296,16 +1296,6 @@ void FPythonScriptPlugin::InitializePython()
 			Tick(DeltaTime);
 			return true;
 		}));
-
-		if (IsRunningCommandlet())
-		{
-			// Commandlets in general do not tick the engine, so if the plugin is initialized, register a callback to run startup scripts 
-			// before the commandlet executes. 
-			// This allows, for example, creation of content validators in Python that will be executed in a commandlet. 
-			FCoreDelegates::OnCommandletPreMain.AddLambda([this](){
-				RunStartupScripts();
-			});
-		}
 	}
 
 	// Release the GIL taken by Py_Initialize now that initialization has finished, to allow other threads access to Python
