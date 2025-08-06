@@ -24,6 +24,7 @@
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "Conditions/MovieSceneGroupCondition.h"
 #include "StructUtils/InstancedStruct.h"
+#include "StructUtils/PropertyBag.h"
 
 bool MovieSceneHelpers::IsSectionKeyable(const UMovieSceneSection* Section)
 {
@@ -1308,6 +1309,14 @@ FTrackInstancePropertyBindings::FResolvedProperty FTrackInstancePropertyBindings
 				const UScriptStruct* InstancedStructType = InstancedStruct->GetScriptStruct();
 				uint8* InstancedStructMemory = InstancedStruct->GetMutableMemory();
 				return ResolvePropertyRecursive(Bindings, InstancedStructMemory, const_cast<UScriptStruct*>(InstancedStructType), InPropertyNames, Index + 1);
+			}
+			// As above but for a property bag, unless the property path is specifically targeting its inner instanced struct.
+			else if (StructProp->Struct == FInstancedPropertyBag::StaticStruct() && InPropertyNames[Index + 1] != TEXT("Value"))
+			{
+				FInstancedPropertyBag* PropertyBag = StructProp->ContainerPtrToValuePtr<FInstancedPropertyBag>(BasePointer);
+				const UPropertyBag* PropertyBagType = PropertyBag->GetPropertyBagStruct();
+				uint8* PropertyBagMemory = PropertyBag->GetMutableValue().GetMemory();
+				return ResolvePropertyRecursive(Bindings, PropertyBagMemory, const_cast<UPropertyBag*>(PropertyBagType), InPropertyNames, Index + 1);
 			}
 			else
 			{
