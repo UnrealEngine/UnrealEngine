@@ -65,6 +65,9 @@ namespace UE::Audio::Insights
 
 	TSharedRef<SWidget> FSoundPlotsWidgetView::MakeWidget()
 	{
+		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
+		AudioInsightsModule.GetTimingViewExtender().OnTimingViewTimeMarkerChanged.AddSP(this, &FSoundPlotsWidgetView::OnTimingViewTimeMarkerChanged);
+
 #if WITH_EDITOR
 		FEditorDelegates::PostPIEStarted.AddSP(this, &FSoundPlotsWidgetView::OnPIEStarted);
 		FEditorDelegates::EndPIE.AddSP(this, &FSoundPlotsWidgetView::OnPIEStopped);
@@ -73,10 +76,6 @@ namespace UE::Audio::Insights
 
 		FTraceAuxiliary::OnTraceStopped.AddSP(this, &FSoundPlotsWidgetView::OnTraceStopped);
 #else
-		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
-
-		AudioInsightsModule.GetTimingViewExtender().OnTimingViewTimeMarkerChanged.AddSP(this, &FSoundPlotsWidgetView::OnTimingViewTimeMarkerChanged);
-
 		const TSharedPtr<FAudioInsightsComponent> AudioInsightsComponent = AudioInsightsModule.GetAudioInsightsComponent();
 		if (AudioInsightsComponent.IsValid())
 		{
@@ -290,6 +289,7 @@ namespace UE::Audio::Insights
 			GameState = EGameState::Stopped;
 		}
 	}
+#endif // WITH_EDITOR
 
 	void FSoundPlotsWidgetView::OnTimingViewTimeMarkerChanged(double InTimeMarker)
 	{
@@ -297,7 +297,6 @@ namespace UE::Audio::Insights
 		GameState = EGameState::ControlledByTimemarker;
 		bTimeMarkerMoved = true;
 	}
-#endif // WITH_EDITOR
 
 	TSharedRef<SWidget> FSoundPlotsWidgetView::MakePlotsWidget()
 	{

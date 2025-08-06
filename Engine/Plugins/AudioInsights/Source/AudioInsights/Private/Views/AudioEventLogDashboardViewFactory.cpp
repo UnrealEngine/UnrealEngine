@@ -159,10 +159,9 @@ namespace UE::Audio::Insights
 	{
 #if WITH_EDITOR
 		FAudioEventLogSettings::OnRequestReadSettings.Broadcast();
-#else
+#endif // WITH_EDITOR
 		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
 		AudioInsightsModule.GetTimingViewExtender().OnTimingViewTimeMarkerChanged.AddSP(this, &FAudioEventLogDashboardViewFactory::OnTimingViewTimeMarkerChanged);
-#endif // WITH_EDITOR
 
 		if (!DashboardWidget.IsValid())
 		{
@@ -497,12 +496,8 @@ namespace UE::Audio::Insights
 
 		if (SelectInfo != ESelectInfo::Type::Direct)
 		{
-#if WITH_EDITOR
-			// TODO UE-301957: Set timemarker via delegate
-#else
 			FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
 			AudioInsightsModule.GetTimingViewExtender().SetTimeMarker(SelectedEventLogEntry.Timestamp);
-#endif // WITH_EDITOR
 		}
 	}
 
@@ -622,7 +617,6 @@ namespace UE::Audio::Insights
 	}
 #endif // WITH_EDITOR
 
-#if !WITH_EDITOR
 	void FAudioEventLogDashboardViewFactory::OnTimingViewTimeMarkerChanged(double InTimeMarker)
 	{
 		using namespace AudioEventLogPrivate;
@@ -632,6 +626,7 @@ namespace UE::Audio::Insights
 			return;
 		}
 
+#if !WITH_EDITOR
 		// We assume the data entries are in timestamp order (earliest to latest)
 		for (int32 Index = 0; Index < DataViewEntries.Num(); ++Index)
 		{
@@ -668,8 +663,8 @@ namespace UE::Audio::Insights
 				FilteredEntriesListView->SetSelection(Entry);
 			}
 		}
-	}
 #endif // !WITH_EDITOR
+	}
 
 } // namespace UE::Audio::Insights
 

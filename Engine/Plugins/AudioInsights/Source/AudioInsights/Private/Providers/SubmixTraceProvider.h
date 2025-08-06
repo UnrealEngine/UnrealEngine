@@ -40,10 +40,10 @@ namespace UE::Audio::Insights
 		void HandleOnSubmixAssetRemoved(const uint32 InSubmixId);
 		void HandleOnSubmixAssetListUpdated(const TArray<TSharedPtr<FSubmixDashboardEntry>>& InSubmixAssetEntries);
 #else
-		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) override;
-
 		TUniquePtr<FSubmixSessionCachedMessages> SessionCachedMessages;
 #endif // WITH_EDITOR
+
+		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) override;
 
 		FSubmixMessages TraceMessages;
 

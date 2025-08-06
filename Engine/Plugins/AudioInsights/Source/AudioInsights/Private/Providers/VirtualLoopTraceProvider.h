@@ -28,9 +28,9 @@ namespace UE::Audio::Insights
 #endif // !WITH_EDITOR
 
 	private:
-#if !WITH_EDITOR
 		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) override;
 
+#if !WITH_EDITOR
 		TUniquePtr<FVirtualLoopSessionCachedMessages> SessionCachedMessages;
 #endif // !WITH_EDITOR
 

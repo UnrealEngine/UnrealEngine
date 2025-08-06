@@ -334,9 +334,11 @@ namespace UE::Audio::Insights
 	{
 		SessionCachedMessages = MakeUnique<FSubmixSessionCachedMessages>(InSession);
 	}
+#endif // WITH_EDITOR
 
 	void FSubmixTraceProvider::OnTimingViewTimeMarkerChanged(double TimeMarker)
 	{
+#if !WITH_EDITOR
 		using namespace FSubmixTraceProviderPrivate;
 
 		if (!SessionCachedMessages.IsValid())
@@ -437,9 +439,9 @@ namespace UE::Audio::Insights
 			}
 		}
 
+#endif // !WITH_EDITOR
+
 		// Call parent method to update LastMessageId
 		FTraceProviderBase::OnTimingViewTimeMarkerChanged(TimeMarker);
 	}
-#endif // WITH_EDITOR
-
 } // namespace UE::Audio::Insights

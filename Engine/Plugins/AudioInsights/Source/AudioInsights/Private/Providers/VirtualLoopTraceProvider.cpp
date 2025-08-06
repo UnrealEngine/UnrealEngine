@@ -39,11 +39,11 @@ namespace UE::Audio::Insights
 		return "AudioVirtualLoopProvider";
 	}
 
-#if !WITH_EDITOR
 	void FVirtualLoopTraceProvider::OnTimingViewTimeMarkerChanged(double TimeMarker)
 	{
 		using namespace FVirtualLoopTraceProviderPrivate;
 
+#if !WITH_EDITOR
 		if (!SessionCachedMessages.IsValid())
 		{
 			return;
@@ -142,10 +142,11 @@ namespace UE::Audio::Insights
 			}
 		}
 
+#endif // !WITH_EDITOR
+
 		// Call parent method to update LastMessageId
 		FTraceProviderBase::OnTimingViewTimeMarkerChanged(TimeMarker);
 	}
-#endif // !WITH_EDITOR
 
 	bool FVirtualLoopTraceProvider::ProcessMessages()
 	{

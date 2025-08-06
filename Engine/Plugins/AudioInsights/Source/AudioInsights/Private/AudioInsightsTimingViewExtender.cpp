@@ -40,12 +40,15 @@ namespace UE::Audio::Insights
 
 	void FAudioInsightsTimingViewExtender::SetTimeMarker(const double Timestamp)
 	{
-		if (TimingView == nullptr)
+		// If you set the time marker on the TimingView, it will Broadcast OnTimingViewTimeMarkerChanged. Otherwise we gotta do it ourselves.
+		if (TimingView != nullptr)
 		{
-			return;
+			TimingView->SetAndCenterOnTimeMarker(Timestamp);
 		}
-
-		TimingView->SetAndCenterOnTimeMarker(Timestamp);
+		else
+		{
+			OnTimingViewTimeMarkerChanged.Broadcast(Timestamp);
+		}
 	}
 
 	void FAudioInsightsTimingViewExtender::OnTimeMarkerChanged(UE::Insights::Timing::ETimeChangedFlags InFlags, double InTimeMarker)

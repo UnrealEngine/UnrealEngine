@@ -117,13 +117,11 @@ namespace UE::Audio::Insights
 		DECLARE_MULTICAST_DELEGATE_TwoParams(FOnProcessPlotData, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& /*DataViewEntries*/, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& /*SelectedEntries*/);
 		FOnProcessPlotData OnProcessPlotData;
 
-#if !WITH_EDITOR
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnUpdatePlotVisibility, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& /*DataViewEntries*/);
 		FOnUpdatePlotVisibility OnUpdatePlotVisibility;
 
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnUpdatePlotSelection, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& /*SelectedEntries*/);
 		FOnUpdatePlotSelection OnUpdatePlotSelection;
-#endif // !WITH_EDITOR
 
 	private:
 		UE_API void BindCommands();
@@ -187,9 +185,10 @@ namespace UE::Audio::Insights
 		UE_API void MuteSoloFilteredEntries();
 
 		UE_API TArray<TObjectPtr<UObject>> GetSelectedEditableAssets() const;
-#else
-		void OnTimingViewTimeMarkerChanged(double InTimeMarker);
 #endif // WITH_EDITOR
+
+		void OnTimingViewTimeMarkerChanged(double InTimeMarker);
+
 
 		UE_API TSharedRef<SWidget> MakeShowPlotWidget();
 

@@ -2,6 +2,7 @@
 #pragma once 
 
 #include "AudioInsightsDashboardFactory.h"
+#include "AudioInsightsTimingViewExtender.h"
 #include "AudioInsightsTraceModule.h"
 #include "Framework/Docking/TabManager.h"
 #include "IAudioInsightsModule.h"
@@ -11,9 +12,6 @@
 #include "Views/DashboardViewFactory.h"
 #include "Widgets/Docking/SDockTab.h"
 
-#if !WITH_EDITOR
-#include "AudioInsightsTimingViewExtender.h"
-#endif // !WITH_EDITOR
 
 namespace UE::Audio::Insights
 {
@@ -44,8 +42,9 @@ namespace UE::Audio::Insights
 
 #if !WITH_EDITOR
 		TSharedPtr<FAudioInsightsComponent> GetAudioInsightsComponent() { return AudioInsightsComponent; };
-		FAudioInsightsTimingViewExtender& GetTimingViewExtender() { return AudioInsightsTimingViewExtender; };
 #endif // !WITH_EDITOR
+
+		FAudioInsightsTimingViewExtender& GetTimingViewExtender() { return AudioInsightsTimingViewExtender; };
 
 		TSharedRef<FDashboardFactory> GetDashboardFactory();
 		const TSharedRef<FDashboardFactory> GetDashboardFactory() const;
@@ -59,7 +58,8 @@ namespace UE::Audio::Insights
 
 #if !WITH_EDITOR
 		TSharedPtr<FAudioInsightsComponent> AudioInsightsComponent;
-		FAudioInsightsTimingViewExtender AudioInsightsTimingViewExtender;
 #endif // !WITH_EDITOR
+
+		FAudioInsightsTimingViewExtender AudioInsightsTimingViewExtender;
 	};
 } // namespace UE::Audio::Insights

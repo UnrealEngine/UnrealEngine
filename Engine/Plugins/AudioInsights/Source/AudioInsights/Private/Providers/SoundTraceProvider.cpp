@@ -1060,9 +1060,9 @@ namespace UE::Audio::Insights
 		AddSingleValueToBuffer(ActiveSoundEntry.RelativeRenderCostDataPoints, CumulativeRelativeRenderCost.TotalAccumulationDataPoint);
 	}
 
-#if !WITH_EDITOR
 	void FSoundTraceProvider::OnTimingViewTimeMarkerChanged(double TimeMarker)
 	{
+#if !WITH_EDITOR
 		using namespace FSoundTraceProviderPrivate;
 
 		if (!SessionCachedMessages.IsValid())
@@ -1389,10 +1389,13 @@ namespace UE::Audio::Insights
 			}
 		}
 
+#endif //!WITH_EDITOR
+
 		// Call parent method to update LastMessageId
 		FTraceProviderBase::OnTimingViewTimeMarkerChanged(TimeMarker);
 	}
 
+#if !WITH_EDITOR
 	void FSoundTraceProvider::CacheIsPlottingFlagRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry)
 	{
 		using namespace FSoundTraceProviderPrivate;

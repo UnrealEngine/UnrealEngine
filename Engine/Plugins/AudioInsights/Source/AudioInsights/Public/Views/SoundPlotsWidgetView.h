@@ -54,8 +54,9 @@ namespace UE::Audio::Insights
 #else
 		void OnAudioInsightsComponentTabSpawn();
 		void OnSessionAnalysisCompleted();
-		void OnTimingViewTimeMarkerChanged(double InTimeMarker);
 #endif // WITH_EDITOR
+
+		void OnTimingViewTimeMarkerChanged(double InTimeMarker);
 
 		TSharedRef<SWidget> MakePlotsWidget();
 		void ConstructPlotsWidgetContents();
@@ -106,10 +107,8 @@ namespace UE::Audio::Insights
 			Running,
 			Stopped,
 			Paused,
-#if !WITH_EDITOR
 			LoadingTraceFile,
 			ControlledByTimemarker
-#endif
 		};
 
 		EGameState GameState = EGameState::Stopped;
@@ -121,9 +120,9 @@ namespace UE::Audio::Insights
 #if !WITH_EDITOR
 		double PreviousTime = 0.0;
 		double CurrentRangeUpperBound = 0.0;
+#endif // !WITH_EDITOR
 
 		bool bTimeMarkerMoved = false;
-#endif // !WITH_EDITOR
 	};
 } // namespace UE::Audio::Insights
 

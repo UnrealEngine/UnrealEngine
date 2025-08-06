@@ -70,8 +70,9 @@ namespace UE::Audio::Insights
 
 #if !WITH_EDITOR
 		virtual void InitSessionCachedMessages(TraceServices::IAnalysisSession& InSession) {}
-		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) { ++LastMessageId; };
 #endif // !WITH_EDITOR
+
+		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) { ++LastMessageId; };
 
 	protected:
 		class FTraceAnalyzerBase : public Trace::IAnalyzer

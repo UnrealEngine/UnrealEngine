@@ -46,8 +46,9 @@ namespace UE::Audio::Insights
 		void UpdateAggregateActiveSoundData();
 		void CollectAggregateData(FSoundDashboardEntry& ActiveSoundEntry);
 
-#if !WITH_EDITOR
 		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) override;
+
+#if !WITH_EDITOR
 		void CacheIsPlottingFlagRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
 
 		TUniquePtr<FSoundSessionCachedMessages> SessionCachedMessages;

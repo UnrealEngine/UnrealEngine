@@ -96,9 +96,7 @@ namespace UE::Audio::Insights
 		void OnWriteEditorSettings(FAudioEventLogSettings& OutSettings);
 #endif // WITH_EDITOR
 
-#if !WITH_EDITOR
 		void OnTimingViewTimeMarkerChanged(double InTimeMarker);
-#endif // !WITH_EDITOR
 
 		TSharedPtr<SWidget> DashboardWidget;
 		TSharedPtr<SAudioFilterBar<FEventLogFilterID>> FilterBar;
