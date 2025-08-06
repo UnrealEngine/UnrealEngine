@@ -381,6 +381,9 @@ void AInstancedActorsManager::InitializeModifyAndSpawnEntities()
 		check(InstanceData);
 		InstanceData->ApplyInstanceDeltas();
 	}
+
+	// Run virtual callback to let inheritors know that we've initialized/modified/spawned entities
+	OnInitializeModifyAndSpawnEntities();
 }
 
 void AInstancedActorsManager::EndPlay(const EEndPlayReason::Type EndPlayReason)

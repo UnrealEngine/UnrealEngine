@@ -259,6 +259,8 @@ protected:
 	// mz@todo a temp glue to be removed once InstancedActors get moved out of original project for good. It's virtual and I don't like it.
 	virtual void RequestActorSave(AActor* Actor) {}
 
+	UE_API virtual void OnInitializeModifyAndSpawnEntities() {}
+
 	//~ Begin AActor Overrides
 #if UE_WITH_IRIS
 	UE_API virtual void BeginReplication() override;
