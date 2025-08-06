@@ -919,11 +919,11 @@ void PickingCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 
 		const bool bIsSkinned = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_SKINNED_MESH) != 0 && Cluster.bSkinning;
 
-		FNaniteSkinningHeader SkinningHeader = (FNaniteSkinningHeader)0;
+		FSkinningHeader SkinningHeader = (FSkinningHeader)0;
 		BRANCH
 		if (bIsSkinned)
 		{
-			SkinningHeader = LoadNaniteSkinningHeader(InstanceData.PrimitiveId);
+			SkinningHeader = LoadSkinningHeader(InstanceData.PrimitiveId);
 			FBoneInfluenceHeader BoneInfluenceHeader = GetBoneInfluenceHeader(Cluster);
 
 			float3 MinBounds = float( 999999999.0f).xxx;
@@ -941,7 +941,7 @@ void PickingCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 					float BoneWeight = 0.0f;
 					DecodeVertexBoneInfluence(BoneInfluenceHeader, VertexID, InfluenceIndex, BoneIndex, BoneWeight);
 
-					float4x3 CurrentBoneTransform = LoadNaniteBoneTransform(SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + BoneIndex);
+					float4x3 CurrentBoneTransform = LoadSkinningBoneTransform(SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + BoneIndex);
 					PointSkinned += mul(float4(PointLocal, 1.0f), CurrentBoneTransform) * BoneWeight;
 				}
 
@@ -990,7 +990,7 @@ void PickingCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		BRANCH
 		if (bIsSkinned)
 		{
-			SkinningHeader = LoadNaniteSkinningHeader(InstanceData.PrimitiveId);
+			SkinningHeader = LoadSkinningHeader(InstanceData.PrimitiveId);
 			FBoneInfluenceHeader BoneInfluenceHeader = GetBoneInfluenceHeader(Cluster);
 
 			ClusterCullingBounds = OrgClusterCullingBounds;
