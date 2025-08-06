@@ -12,11 +12,9 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Commandlets/Commandlet.h"
-#include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/CommandLine.h"
 #include "UObject/MetaData.h"
 #include "UObject/SavePackage.h"
-#include "Kismet2/BlueprintEditorUtils.h"
 #include "ReferenceCluster.h"
 #include "ActorFolder.h"
 #include "Misc/FileHelper.h"
@@ -35,41 +33,10 @@ bool UWorldPartitionResaveActorsBuilder::PreRun(UWorld* World, FPackageSourceCon
 {
 	TArray<FString> Tokens, Switches;
 	UCommandlet::ParseCommandLine(*GetBuilderArgs(), Tokens, Switches);
-
-	//@todo_ow: generalize to all builders
-	for (const FString& Switch : Switches)
+	
+	if (!UCommandlet::ApplyCommandLineSwitches(this, Switches))
 	{
-		FString Key, Value;
-		if (!Switch.Split(TEXT("="), &Key, &Value))
-		{
-			Key = Switch;
-		}
-
-		// Lookup property
-		const FProperty* Property = GetClass()->FindPropertyByName(*Key);
-
-		// If we can't find the property, try for properties with the 'b' prefix
-		if (!Property)
-		{
-			Key = TEXT("b") + Key;
-			Property = GetClass()->FindPropertyByName(*Key);
-		}
-
-		if (Property)
-		{
-			// If the property is a bool, treat no values as true
-			if (Property->IsA(FBoolProperty::StaticClass()) && Value.IsEmpty())
-			{
-				Value = TEXT("True");
-			}
-
-			uint8* Container = (uint8*)this;
-			if (!FBlueprintEditorUtils::PropertyValueFromString(Property, Value, Container, nullptr))
-			{
-				UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("Cannot set value for '%s': '%s'"), *Key, *Value);
-				return false;
-			}
-		}
+		return false;
 	}
 
 	if (bSwitchActorPackagingSchemeToReduced)

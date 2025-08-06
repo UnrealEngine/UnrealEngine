@@ -17,7 +17,13 @@
 #include "HAL/ThreadManager.h"
 #include "Framework/Application/SlateApplication.h"
 
+#if WITH_EDITOR
+#include "Kismet2/BlueprintEditorUtils.h"
+#endif //  WITH_EDITOR
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Commandlet)
+
+DEFINE_LOG_CATEGORY_STATIC(LogCommandlet, Log, All);
 
 UCommandlet::UCommandlet(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -31,7 +37,49 @@ UCommandlet::UCommandlet(const FObjectInitializer& ObjectInitializer)
 	UseCommandletResultAsExitCode = false;
 }
 
+#if WITH_EDITOR
+bool UCommandlet::ApplyCommandLineSwitches( UObject* Object, const TArray<FString>& Switches )
+{
+	for (const FString& Switch : Switches)
+	{
+		FString Key;
+		FString Value;
 
+		if (!Switch.Split(TEXT("="), &Key, &Value))
+		{
+			Key = Switch;
+		}
+
+		// Lookup property
+		const FProperty* Property = Object->GetClass()->FindPropertyByName(*Key);
+
+		// If we can't find the property, try for properties with the 'b' prefix
+		if (!Property)
+		{
+			Key = TEXT("b") + Key;
+			Property = Object->GetClass()->FindPropertyByName(*Key);
+		}
+
+		if (Property)
+		{
+			// If the property is a bool, treat no values as true
+			if (Property->IsA(FBoolProperty::StaticClass()) && Value.IsEmpty())
+			{
+				Value = TEXT("True");
+			}
+
+			// Apply the property
+			if (!FBlueprintEditorUtils::PropertyValueFromString(Property, Value, (uint8*)Object, nullptr))
+			{
+				UE_LOG(LogCommandlet, Error, TEXT("Cannot set value for '%s': '%s'"), *Key, *Value);
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+#endif //  WITH_EDITOR
 
 /* 
 	Tests for Commandlet Utils

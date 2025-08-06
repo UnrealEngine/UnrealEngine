@@ -36,7 +36,7 @@
 #include "UObject/Object.h"
 #include "Commandlet.generated.h"
 
-UCLASS(abstract, transient,MinimalAPI)
+UCLASS(abstract, transient, MinimalAPI)
 class UCommandlet : public UObject
 {
 	GENERATED_UCLASS_BODY()
@@ -160,13 +160,23 @@ class UCommandlet : public UObject
 		}
 	}
 
+#if WITH_EDITOR
+	/**
+	 * Apply the switched to internal values if they exists.
+	 *
+	 * @param	Switches	The switches to apply to internal properties.
+	 *
+	 * @return	True if all values were properly applied.
+	 */
+	static ENGINE_API bool ApplyCommandLineSwitches( UObject* Object, const TArray<FString>& Switches );
+#endif //  WITH_EDITOR
+
 	/**
 	 * Allows commandlets to override the default behavior and create a custom engine class for the commandlet. If
 	 * the commandlet implements this function, it should fully initialize the UEngine object as well.  Commandlets
 	 * should indicate that they have implemented this function by assigning the custom UEngine to GEngine.
 	 */
 	virtual void CreateCustomEngine(const FString& Params) {}
-
 };
 
 namespace CommandletHelpers
