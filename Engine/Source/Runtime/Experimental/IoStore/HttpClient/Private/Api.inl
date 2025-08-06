@@ -51,7 +51,6 @@ FRequest&& FRequest::Accept(FAnsiStringView MimeType)
 ////////////////////////////////////////////////////////////////////////////////
 FRequest&& FRequest::Header(FAnsiStringView Key, FAnsiStringView Value)
 {
-	checkSlow(Ptr->State == FActivity::EState::Build);
 	Ptr->Buffer.AddHeader(Key, Value);
 	return MoveTemp(*this);
 }

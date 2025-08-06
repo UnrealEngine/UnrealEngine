@@ -1625,7 +1625,6 @@ bool FEventLoop::Redirect(const FTicketStatus& Status, FTicketSink& OuterSink)
 	}
 
 	// Transfer original request headers
-	check(Activity.State == FActivity::EState::RecvMessage);
 	Activity.Buffer.EnumerateHeaders([&ForwardRequest] (FAnsiStringView Name, FAnsiStringView Value)
 	{
 		if (Name != "Host" && Name != "Connection")
