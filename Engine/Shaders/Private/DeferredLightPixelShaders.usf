@@ -315,7 +315,7 @@ void DeferredLightPixelMain(
 		#if SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
 			SubstrateShadowTermInputParameters.PrecomputedShadowFactors				= SubstrateReadPrecomputedShadowFactors(SubstratePixelHeader, PixelPos, SceneTexturesStruct.GBufferETexture);
 		#else
-			SubstrateShadowTermInputParameters.PrecomputedShadowFactors				= 1.0f;
+			SubstrateShadowTermInputParameters.PrecomputedShadowFactors				= GBuffer.PrecomputedShadowFactors;
 		#endif
 			SubstrateShadowTermInputParameters.TranslatedWorldPosition				= DerivedParams.TranslatedWorldPosition;
 			SubstrateShadowTermInputParameters.LightAttenuation						= GetLightAttenuationFromShadow(InputParams, SceneDepth, DerivedParams.TranslatedWorldPosition);
