@@ -6,6 +6,7 @@
 #include "Logging/LogMacros.h"
 #include "Logging/LogVerbosity.h"
 
+UE_DEPRECATED(5.7, "Use LogUsd instead")
 DECLARE_LOG_CATEGORY_EXTERN(LogChaosCacheUSD, Verbose, All);
 
 class FChaosCachingUSDModule : public IModuleInterface
