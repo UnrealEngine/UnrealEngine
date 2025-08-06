@@ -27,6 +27,17 @@ FSlateFontInfo UMVVMFontConversionLibrary::Conv_SetVectorParameter(FSlateFontInf
 	return Font;
 }
 
+FSlateFontInfo UMVVMFontConversionLibrary::Conv_SetVectorParameter_FColor(FSlateFontInfo Font, FName ParameterName, FColor Value)
+{
+	if (UMaterialInstanceDynamic* DynamicMaterial = TryGetDynamicMaterial(Font, nullptr))
+	{
+		FLinearColor Color(Value);
+		DynamicMaterial->SetVectorParameterValue(ParameterName, Color);
+	}
+
+	return Font;
+}
+
 FSlateFontInfo UMVVMFontConversionLibrary::Conv_SetTextureParameter(FSlateFontInfo Font, FName ParameterName, UTexture* Value)
 {
 	if (UMaterialInstanceDynamic* DynamicMaterial = TryGetDynamicMaterial(Font, nullptr))
@@ -52,6 +63,17 @@ FSlateFontInfo UMVVMFontConversionLibrary::Conv_SetVectorParameterMID(FSlateFont
 	if (UMaterialInstanceDynamic* DynamicMaterial = TryGetDynamicMaterial(Font, nullptr, Material))
 	{
 		DynamicMaterial->SetVectorParameterValue(ParameterName, Value);
+	}
+
+	return Font;
+}
+
+FSlateFontInfo UMVVMFontConversionLibrary::Conv_SetVectorParameterMID_FColor(FSlateFontInfo Font, UMaterialInterface* Material, FName ParameterName, FColor Value)
+{
+	if (UMaterialInstanceDynamic* DynamicMaterial = TryGetDynamicMaterial(Font, nullptr, Material))
+	{
+		FLinearColor Color(Value);
+		DynamicMaterial->SetVectorParameterValue(ParameterName, Color);
 	}
 
 	return Font;

@@ -48,6 +48,17 @@ public:
 	static UE_API FSlateBrush Conv_SetVectorParameter(FSlateBrush Brush, FName ParameterName, FLinearColor Value);
 	
 	/**
+     * Sets a vector value on a brush material assuming it exists, handles MID existance appropriately
+     * 
+     * @param Brush			Brush with a material we want to set a parameter on 
+     * @param ParameterName	Name of material parameter to set
+     * @param Value			Value to set material parameter to
+     */
+    UFUNCTION(BlueprintPure, Category = "Widget", meta = (DisplayName = "Set Vector Parameter (Brush) from Color", MVVMBindToDestination = "Brush"))
+	static UE_API FSlateBrush Conv_SetVectorParameter_FColor(FSlateBrush Brush, FName ParameterName, FColor Value);
+    	
+    	
+	/**
 	 * Sets a texture value on a brush material assuming it exists, handles MID existance appropriately
 	 * 
 	 * @param Brush			Brush with a material we want to set a parameter on 
@@ -78,6 +89,18 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "Widget", meta = (DisplayName = "Set Vector Parameter MID (Brush)", MVVMBindToDestination = "Brush"))
 	static UE_API FSlateBrush Conv_SetVectorParameterMID(FSlateBrush Brush, UMaterialInterface* Material, FName ParameterName, FLinearColor Value);
+	
+	/**
+	* Sets a vector value on a brush material assuming it exists, handles MID existance appropriately
+	*
+	* @param Brush			Brush with a material we want to set a parameter on
+	* @param Material		Material to set on the brush
+	* @param ParameterName	Name of material parameter to set
+	* @param Value			Value to set material parameter to
+	*/
+	UFUNCTION(BlueprintPure, Category = "Widget", meta = (DisplayName = "Set Vector Parameter MID (Brush) from Color", MVVMBindToDestination = "Brush"))
+	static UE_API FSlateBrush Conv_SetVectorParameterMID_FColor(FSlateBrush Brush, UMaterialInterface* Material, FName ParameterName, FColor Value);
+
 
 	/**
 	 * Sets a texture value on a brush material assuming it exists, handles MID existance appropriately

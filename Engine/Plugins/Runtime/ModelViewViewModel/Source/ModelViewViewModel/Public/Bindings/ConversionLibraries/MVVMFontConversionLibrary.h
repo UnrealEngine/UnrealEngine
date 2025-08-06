@@ -46,6 +46,16 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "Widget", meta = (DisplayName = "Set Vector Parameter (Font)", MVVMBindToDestination = "Font"))
 	static UE_API FSlateFontInfo Conv_SetVectorParameter(FSlateFontInfo Font, FName ParameterName, FLinearColor Value);
+
+	/**
+	 * Sets a vector value on a font material assuming it exists, handles MID existance appropriately
+	 * 
+	 * @param Font			Font with a material we want to set a parameter on 
+	 * @param ParameterName	Name of material parameter to set
+	 * @param Value			Value to set material parameter to
+	 */
+	UFUNCTION(BlueprintPure, Category = "Widget", meta = (DisplayName = "Set Vector Parameter (Font) from Color", MVVMBindToDestination = "Font"))
+	static UE_API FSlateFontInfo Conv_SetVectorParameter_FColor(FSlateFontInfo Font, FName ParameterName, FColor Value);
 	
 	/**
 	 * Sets a texture value on a font material assuming it exists, handles MID existance appropriately
@@ -78,6 +88,17 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "Widget", meta = (DisplayName = "Set Vector Parameter MID (Font)", MVVMBindToDestination = "Font"))
 	static UE_API FSlateFontInfo Conv_SetVectorParameterMID(FSlateFontInfo Font, UMaterialInterface* Material, FName ParameterName, FLinearColor Value);
+
+	/**
+	 * Sets a vector value on a font material assuming it exists, handles MID existance appropriately
+	 *
+	 * @param Font			Font with a material we want to set a parameter on
+	 * @param Material		Material to set on the font
+	 * @param ParameterName	Name of material parameter to set
+	 * @param Value			Value to set material parameter to
+	 */
+	UFUNCTION(BlueprintPure, Category = "Widget", meta = (DisplayName = "Set Vector Parameter MID (Font) from Color", MVVMBindToDestination = "Font"))
+	static UE_API FSlateFontInfo Conv_SetVectorParameterMID_FColor(FSlateFontInfo Font, UMaterialInterface* Material, FName ParameterName, FColor Value);
 
 	/**
 	 * Sets a texture value on a font material assuming it exists, handles MID existance appropriately

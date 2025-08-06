@@ -27,6 +27,17 @@ FSlateBrush UMVVMSlateBrushConversionLibrary::Conv_SetVectorParameter(FSlateBrus
 	return Brush;
 }
 
+FSlateBrush UMVVMSlateBrushConversionLibrary::Conv_SetVectorParameter_FColor(FSlateBrush Brush, FName ParameterName, FColor Value)
+{
+	if (UMaterialInstanceDynamic* DynamicMaterial = TryGetDynamicMaterial(Brush, nullptr))
+	{
+		FLinearColor Color(Value);
+		DynamicMaterial->SetVectorParameterValue(ParameterName, Color);
+	}
+
+	return Brush;
+}
+
 FSlateBrush UMVVMSlateBrushConversionLibrary::Conv_SetTextureParameter(FSlateBrush Brush, FName ParameterName, UTexture* Value)
 {
 	if (UMaterialInstanceDynamic* DynamicMaterial = TryGetDynamicMaterial(Brush, nullptr))
@@ -52,6 +63,17 @@ FSlateBrush UMVVMSlateBrushConversionLibrary::Conv_SetVectorParameterMID(FSlateB
 	if (UMaterialInstanceDynamic* DynamicMaterial = TryGetDynamicMaterial(Brush, nullptr, Material))
 	{
 		DynamicMaterial->SetVectorParameterValue(ParameterName, Value);
+	}
+
+	return Brush;
+}
+
+FSlateBrush UMVVMSlateBrushConversionLibrary::Conv_SetVectorParameterMID_FColor(FSlateBrush Brush, UMaterialInterface* Material, FName ParameterName, FColor Value)
+{
+	if (UMaterialInstanceDynamic* DynamicMaterial = TryGetDynamicMaterial(Brush, nullptr, Material))
+	{
+		FLinearColor Color(Value);
+		DynamicMaterial->SetVectorParameterValue(ParameterName, Color);
 	}
 
 	return Brush;
