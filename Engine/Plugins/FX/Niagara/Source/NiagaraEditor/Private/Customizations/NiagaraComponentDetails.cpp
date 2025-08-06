@@ -259,14 +259,20 @@ FReply FNiagaraComponentDetails::OnResetSelectedSystem()
 		{
 			if (AActor* Actor = Cast<AActor>(SelectedObjects[Idx].Get()))
 			{
+				// Note: Must gather then reset as the array we are iterating will be modified with the ReregisterComponent call
+				TArray<UNiagaraComponent*> ComponentsToReset;
 				for (UActorComponent* AC : Actor->GetComponents())
 				{
-					UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(AC);
-					if (NiagaraComponent)
+					if (UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(AC))
 					{
-						NiagaraComponent->Activate(true);
-						NiagaraComponent->ReregisterComponent();
+						ComponentsToReset.Add(NiagaraComponent);
 					}
+				}
+
+				for (UNiagaraComponent* NiagaraComponent : ComponentsToReset)
+				{
+					NiagaraComponent->Activate(true);
+					NiagaraComponent->ReregisterComponent();
 				}
 			}
 			else if (UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(SelectedObjects[Idx].Get()))

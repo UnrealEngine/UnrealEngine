@@ -2397,14 +2397,20 @@ void FNiagaraEditorModule::OnExecParticleInvoked(const TCHAR* Str)
 			// Reset ALL emitters in the level
 			for (TObjectIterator<AActor> It; It; ++It)
 			{
+				// Note: Must gather then reset as the array we are iterating will be modified with the ReregisterComponent call
+				TArray<UNiagaraComponent*> ComponentsToReset;
 				for (UActorComponent* AC : It->GetComponents())
 				{
-					UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(AC);
-					if (NiagaraComponent)
+					if (UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(AC))
 					{
-						NiagaraComponent->Activate(true);
-						NiagaraComponent->ReregisterComponent();
+						ComponentsToReset.Add(NiagaraComponent);
 					}
+				}
+
+				for (UNiagaraComponent* NiagaraComponent : ComponentsToReset)
+				{
+					NiagaraComponent->Activate(true);
+					NiagaraComponent->ReregisterComponent();
 				}
 			}
 		}
