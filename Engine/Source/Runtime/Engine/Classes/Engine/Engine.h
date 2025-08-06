@@ -758,6 +758,15 @@ public:
 
 private:
 	UPROPERTY()
+	TObjectPtr<class UFont> MonospaceFont;
+
+public:
+	/** Sets the font used for monospace engine text, e.g. in debug displays */
+	UPROPERTY(globalconfig, EditAnywhere, Category=Fonts, meta=(AllowedClasses="/Script/Engine.Font", DisplayName="Monospace Font", ConfigRestartRequired=true), AdvancedDisplay)
+	FSoftObjectPath MonospaceFontName;
+
+private:
+	UPROPERTY()
 	TArray<TObjectPtr<class UFont>> AdditionalFonts;
 
 public:
@@ -3032,6 +3041,13 @@ public:
 	 * @return Subtitle font.
 	 */
 	static ENGINE_API class UFont* GetSubtitleFont();
+
+	/**
+	 * Gets the engine's default monospace font.
+	 *
+	 * @return Subtitle font.
+	 */
+	static ENGINE_API class UFont* GetMonospaceFont();
 
 	/**
 	 * Gets the specified additional font.

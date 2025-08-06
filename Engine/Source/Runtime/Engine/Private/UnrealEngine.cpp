@@ -3412,6 +3412,16 @@ void UEngine::InitializeObjectReferences()
 			return DefaultTinyFont.Get();
 		};
 
+		TStrongObjectPtr<UFont> DefaultMonoFont;
+		auto GetDefaultMonoFont = [&DefaultMonoFont, &CreateFontObjectFromDefaultFont]() -> UFont*
+		{
+			if (!DefaultMonoFont)
+			{
+				DefaultMonoFont.Reset(CreateFontObjectFromDefaultFont(FName("DefaultMonoFont"), FName("Mono"), 10));
+			}
+			return DefaultMonoFont.Get();
+		};
+
 		TStrongObjectPtr<UFont> DefaultRegularFont;
 		auto GetDefaultRegularFont = [&DefaultRegularFont, &CreateFontObjectFromDefaultFont]() -> UFont*
 		{
@@ -3443,6 +3453,7 @@ void UEngine::InitializeObjectReferences()
 		ConditionalLoadEngineFont(static_cast<UFont*&>(MediumFont), MediumFontName.ToString(), GetDefaultRegularFont);
 		ConditionalLoadEngineFont(static_cast<UFont*&>(LargeFont), LargeFontName.ToString(), GetDefaultRegularFont);
 		ConditionalLoadEngineFont(static_cast<UFont*&>(SubtitleFont), SubtitleFontName.ToString(), GetDefaultRegularFont);
+		ConditionalLoadEngineFont(static_cast<UFont*&>(MonospaceFont), MonospaceFontName.ToString(), GetDefaultMonoFont);
 
 		// Additional fonts.
 		AdditionalFonts.Empty(AdditionalFontNames.Num());
@@ -3830,6 +3841,14 @@ UFont* UEngine::GetLargeFont()
 UFont* UEngine::GetSubtitleFont()
 {
 	return GEngine->SubtitleFont;
+}
+
+/**
+* Returns the engine's default monospace font
+*/
+UFont* UEngine::GetMonospaceFont()
+{
+	return GEngine->MonospaceFont;
 }
 
 /**
