@@ -627,12 +627,11 @@ void UMaterialInterface::InitDefaultMaterials()
 
 void UMaterialInterface::PrecacheDefaultMaterialPSOs()
 {
-	if (!GIsRHIInitialized || (!RHISupportsManualVertexFetch(GMaxRHIShaderPlatform) && !IsPSOShaderPreloadingEnabled()))
+	if (!GIsRHIInitialized)
 	{
-		// Skip platforms that do not support MVF, non-MVF path needs mesh information for PSO 
 		return;
 	}
-		
+
 	TArray<FMaterialPSOPrecacheRequestID> MaterialPrecacheRequestIDs;
 
 	FPSOPrecacheParams PrecachePSOParams;
@@ -645,20 +644,33 @@ void UMaterialInterface::PrecacheDefaultMaterialPSOs()
 		AllVertexFactoryTypes.Add(VFData);
 	}
 
-
-	for (int32 Domain = 0; Domain < MD_MAX; ++Domain)
+	// Skip platforms that do not support MVF, non-MVF path needs mesh information for PSO 
+	if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform) || IsPSOShaderPreloadingEnabled())
 	{
-		if (GDefaultMaterials[Domain])
+		for (int32 Domain = 0; Domain < MD_MAX; ++Domain)
 		{
-			PrecachePSOParams.Mobility = EComponentMobility::Static;
-			if (PipelineStateCache::IsPSOPrecachingEnabled() || IsPSOShaderPreloadingEnabled())
+			if (GDefaultMaterials[Domain])
 			{
-				GDefaultMaterials[Domain]->PrecachePSOs(AllVertexFactoryTypes, PrecachePSOParams, EPSOPrecachePriority::High, MaterialPrecacheRequestIDs);
+				PrecachePSOParams.Mobility = EComponentMobility::Static;
+				if (PipelineStateCache::IsPSOPrecachingEnabled() || IsPSOShaderPreloadingEnabled())
+				{
+					GDefaultMaterials[Domain]->PrecachePSOs(AllVertexFactoryTypes, PrecachePSOParams, EPSOPrecachePriority::High, MaterialPrecacheRequestIDs);
+				}
+				PrecachePSOParams.Mobility = EComponentMobility::Movable;
+				if (PipelineStateCache::IsPSOPrecachingEnabled() || IsPSOShaderPreloadingEnabled())
+				{
+					GDefaultMaterials[Domain]->PrecachePSOs(AllVertexFactoryTypes, PrecachePSOParams, EPSOPrecachePriority::High, MaterialPrecacheRequestIDs);
+				}
 			}
-			PrecachePSOParams.Mobility = EComponentMobility::Movable;
-			if (PipelineStateCache::IsPSOPrecachingEnabled() || IsPSOShaderPreloadingEnabled())
+		}
+	}
+	else
+	{
+		if (GDefaultMaterials[MD_LightFunction])
+		{
+			if (PipelineStateCache::IsPSOPrecachingEnabled())
 			{
-				GDefaultMaterials[Domain]->PrecachePSOs(AllVertexFactoryTypes, PrecachePSOParams, EPSOPrecachePriority::High, MaterialPrecacheRequestIDs);
+				GDefaultMaterials[MD_LightFunction]->PrecachePSOs(AllVertexFactoryTypes, PrecachePSOParams, EPSOPrecachePriority::High, MaterialPrecacheRequestIDs);
 			}
 		}
 	}
@@ -4785,14 +4797,12 @@ void UMaterial::PostLoad()
 			PreloadMaterialShaderMap(GetMaterialResource(GMaxRHIShaderPlatform), Unused);
 		}
 	}
-	else if (IsDeferredDecal() || IsUIMaterial() || (MaterialDomain == MD_LightFunction) || IsPostProcessMaterial())
-	{
+	else if (IsUIMaterial() || (MaterialDomain == MD_LightFunction) ||
 		// TODO: need to pass a correct vertex declaration for non-MVF platforms
-		if (IsUIMaterial() || RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
-		{
-			FPSOPrecacheParams PSOPrecacheParams;
-			UMaterialInterface::PrecachePSOs(&FLocalVertexFactory::StaticType, PSOPrecacheParams);
-		}
+		((IsDeferredDecal() || IsPostProcessMaterial()) && RHISupportsManualVertexFetch(GMaxRHIShaderPlatform)))
+	{
+		FPSOPrecacheParams PSOPrecacheParams;
+		UMaterialInterface::PrecachePSOs(&FLocalVertexFactory::StaticType, PSOPrecacheParams);
 	}
 #if !WITH_EDITOR
 	CacheTexturesSamplingInfo();
