@@ -6,13 +6,18 @@
 
 #include "PCGComputeCommon.generated.h"
 
+class UPCGComputeDataInterface;
 class UPCGComputeKernel;
 class UPCGData;
 class UPCGDataBinding;
+class UPCGNode;
+class UObject;
 class UPCGSettings;
+struct FPCGGPUCompilationContext;
 struct FPCGContext;
 struct FPCGDataCollectionDesc;
 struct FPCGDataDesc;
+struct FPCGPinProperties;
 struct FPCGPinPropertiesGPU;
 struct FPCGTaggedData;
 
@@ -127,6 +132,19 @@ namespace PCGComputeHelpers
 
 #if WITH_EDITOR
 	void ConvertObjectPathToShaderFilePath(FString& InOutPath);
+
+	struct FCreateDataInterfaceParams
+	{
+		FPCGGPUCompilationContext* Context = nullptr;
+		const FPCGPinProperties* PinProperties = nullptr;
+		const UPCGComputeKernel* ProducerKernel = nullptr;
+		UObject* ObjectOuter = nullptr;
+		bool bProducedByCPU = false;
+		bool bRequiresExport = false;
+		const UPCGNode* NodeForDebug = nullptr;
+	};
+
+	UPCGComputeDataInterface* CreateOutputPinDataInterface(const FCreateDataInterfaceParams& InParams);
 #endif
 }
 

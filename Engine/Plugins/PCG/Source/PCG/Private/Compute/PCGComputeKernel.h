@@ -130,6 +130,9 @@ public:
 
 	/** Whether the pin matching the given label should be eligible for inspect/debug. */
 	bool IsPinInternal(FName InPinLabel) const { return InternalPinLabels.Contains(InPinLabel); }
+
+	/** Create a data interface for the given output pin. */
+	virtual UPCGComputeDataInterface* CreateOutputPinDataInterface(const PCGComputeHelpers::FCreateDataInterfaceParams& InParams) const;
 #endif
 
 	/** Compute a description of data that will be output from pin InOutputPinLabel. */

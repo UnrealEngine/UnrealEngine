@@ -6,11 +6,18 @@
 #include "PCGContext.h"
 #include "PCGParamData.h"
 #include "PCGSubsystem.h"
+#include "Compute/PCGComputeKernel.h"
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
+#include "Compute/DataInterfaces/PCGDataCollectionDataInterface.h"
+#include "Compute/DataInterfaces/PCGLandscapeDataInterface.h"
+#include "Compute/DataInterfaces/PCGStaticMeshDataInterface.h"
+#include "Compute/DataInterfaces/PCGTextureDataInterface.h"
+#include "Compute/DataInterfaces/PCGVirtualTextureDataInterface.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGTextureData.h"
+#include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Editor/IPCGEditorModule.h"
 
 #include "DynamicRHI.h"
@@ -189,6 +196,76 @@ namespace PCGComputeHelpers
 		InOutPath = FString::Printf(TEXT("/Engine/Generated/UObject%s.ush"), *InOutPath);
 		// Shader compilation result parsing will break if it finds ':' where it doesn't expect.
 		InOutPath.ReplaceCharInline(TEXT(':'), TEXT('@'));
+	}
+
+	UPCGComputeDataInterface* CreateOutputPinDataInterface(const FCreateDataInterfaceParams& InParams)
+	{
+		check(InParams.Context);
+		check(InParams.PinProperties);
+		check(InParams.ObjectOuter);
+
+		FPCGGPUCompilationContext& Context = *InParams.Context;
+		const FPCGPinProperties& PinProperties = *InParams.PinProperties;
+
+		UPCGComputeDataInterface* DataInterface = nullptr;
+
+		switch (PinProperties.AllowedTypes)
+		{
+		case EPCGDataType::Point:
+		case EPCGDataType::Param:
+		{
+			UPCGDataCollectionDataInterface* DataInterfacePCGData = Context.NewObject_AnyThread<UPCGDataCollectionDataInterface>(InParams.ObjectOuter);
+
+			// If data comes from a CPU task, upload it to the GPU.
+			ensureMsgf(!InParams.bRequiresExport || !InParams.bProducedByCPU, TEXT("Download from GPU only relevant for data produced on GPU."));
+
+			DataInterfacePCGData->SetRequiresExport(InParams.bRequiresExport);
+
+			DataInterfacePCGData->SetElementCountMultiplier(InParams.ProducerKernel ? InParams.ProducerKernel->GetElementCountMultiplier(PinProperties.Label) : 1);
+			DataInterfacePCGData->SetRequiresZeroInitialization(InParams.ProducerKernel && InParams.ProducerKernel->DoesOutputPinRequireZeroInitialization(PinProperties.Label));
+
+			DataInterface = DataInterfacePCGData;
+			break;
+		}
+		case EPCGDataType::VirtualTexture:
+		{
+			DataInterface = Context.NewObject_AnyThread<UPCGVirtualTextureDataInterface>(InParams.ObjectOuter);
+			break;
+		}
+		case EPCGDataType::BaseTexture:
+		case EPCGDataType::Texture:
+		case EPCGDataType::RenderTarget:
+		{
+			UPCGTextureDataInterface* TextureDataInterface = Context.NewObject_AnyThread<UPCGTextureDataInterface>(InParams.ObjectOuter);
+			TextureDataInterface->SetRequiresExport(InParams.bRequiresExport);
+			TextureDataInterface->SetInitializeFromDataCollection(InParams.bProducedByCPU);
+
+			DataInterface = TextureDataInterface;
+
+			break;
+		}
+		case EPCGDataType::Landscape:
+		{
+			DataInterface = Context.NewObject_AnyThread<UPCGLandscapeDataInterface>(InParams.ObjectOuter);
+			break;
+		}
+		case EPCGDataType::StaticMeshResource:
+		{
+			DataInterface = Context.NewObject_AnyThread<UPCGStaticMeshDataInterface>(InParams.ObjectOuter);
+			break;
+		}
+		default:
+		{
+			UE_LOG(LogPCG, Error, TEXT("Unsupported connected upstream pin '%s' on node '%s' with type %s. Consider adding a conversion to a supported type such as Point."),
+				*PinProperties.Label.ToString(),
+				InParams.NodeForDebug ? *InParams.NodeForDebug->GetNodeTitle(EPCGNodeTitleType::ListView).ToString() : TEXT("MISSING"),
+				StaticEnum<EPCGDataType>() ? *StaticEnum<EPCGDataType>()->GetNameStringByValue(static_cast<int64>(PinProperties.AllowedTypes)) : TEXT("MISSING")
+			);
+			break;
+		}
+		}
+
+		return DataInterface;
 	}
 #endif
 }
