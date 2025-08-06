@@ -217,7 +217,7 @@ namespace Chaos
 		FVec3 LocalPosition(-TNumericLimits<FReal>::Max()); // Make it obvious when things go wrong
 		FVec3 LocalNormal(0);
 
-		const FRigidTransform3 BToATM = BTM.GetRelativeTransform(ATM);
+		const FRigidTransform3 BToATM = BTM.GetRelativeTransformNoScale(ATM);
 		ensure(FMath::IsNearlyEqual(Dir.SizeSquared(), (FReal)1, (FReal)UE_KINDA_SMALL_NUMBER)); // Added to help determine cause of this ensure firing in GJKRaycast2.
 		const FVec3 LocalDir = ATM.InverseTransformVectorNoScale(Dir);
 
