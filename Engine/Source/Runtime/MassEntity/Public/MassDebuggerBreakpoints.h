@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "HAL/Platform.h"
 #include "MassEntityMacros.h"
 
 #if WITH_MASSENTITY_DEBUG

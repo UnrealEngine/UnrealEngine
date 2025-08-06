@@ -4,6 +4,7 @@
 #include "ChaosClothAsset/ClothCollection.h"
 #include "ChaosClothAsset/ClothCollectionGroup.h"
 #include "ChaosClothAsset/ClothGeometryTools.h"
+#include "UObject/SoftObjectPath.h"
 
 namespace UE::Chaos::ClothAsset
 {

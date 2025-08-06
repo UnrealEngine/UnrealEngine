@@ -5,6 +5,7 @@
 #include "ChaosClothAsset/ClothCollectionGroup.h"
 #include "ChaosClothAsset/ClothGeometryTools.h"
 #include "Chaos/ChaosArchive.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 
 namespace UE::Chaos::ClothAsset
