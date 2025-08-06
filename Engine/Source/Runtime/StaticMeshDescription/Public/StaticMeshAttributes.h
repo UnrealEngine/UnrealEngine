@@ -15,8 +15,6 @@ namespace MeshAttribute
 {
 	namespace Vertex
 	{
-		UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-		extern STATICMESHDESCRIPTION_API const FName CornerSharpness;	// deprecated
 	}
 
 	namespace VertexInstance
@@ -31,10 +29,6 @@ namespace MeshAttribute
 	namespace Edge
 	{
 		extern STATICMESHDESCRIPTION_API const FName IsHard;
-		UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-		extern STATICMESHDESCRIPTION_API const FName IsUVSeam;			// deprecated
-		UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-		extern STATICMESHDESCRIPTION_API const FName CreaseSharpness;	// deprecated
 	}
 
 	namespace Triangle
@@ -46,28 +40,15 @@ namespace MeshAttribute
 
 	namespace Polygon
 	{
-		UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-		extern STATICMESHDESCRIPTION_API const FName Normal;
-		UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-		extern STATICMESHDESCRIPTION_API const FName Tangent;
-		UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-		extern STATICMESHDESCRIPTION_API const FName Binormal;
-		UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-		extern STATICMESHDESCRIPTION_API const FName Center;
+		extern STATICMESHDESCRIPTION_API const FName ObjectName;
 	}
 
 	namespace PolygonGroup
 	{
 		extern STATICMESHDESCRIPTION_API const FName ImportedMaterialSlotName;
-		UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-		extern STATICMESHDESCRIPTION_API const FName EnableCollision;	// deprecated
-		UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-		extern STATICMESHDESCRIPTION_API const FName CastShadow;		// deprecated
 	}
 }
 
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 class FStaticMeshAttributes : public FMeshAttributes
 {
@@ -91,19 +72,18 @@ public:
                InAttributeName == MeshAttribute::Triangle::Normal ||
                InAttributeName == MeshAttribute::Triangle::Tangent ||
                InAttributeName == MeshAttribute::Triangle::Binormal ||
+               InAttributeName == MeshAttribute::Polygon::ObjectName ||
                InAttributeName == MeshAttribute::PolygonGroup::ImportedMaterialSlotName
 		;
 	}	
 
-	UE_DEPRECATED(4.26, "Please use RegisterTriangleNormalAndTangentAttributes() instead.")
-	STATICMESHDESCRIPTION_API void RegisterPolygonNormalAndTangentAttributes();
-
 	STATICMESHDESCRIPTION_API void RegisterTriangleNormalAndTangentAttributes();
 
-	UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-	TVertexAttributesRef<float> GetVertexCornerSharpnesses() { return MeshDescription.VertexAttributes().GetAttributesRef<float>(MeshAttribute::Vertex::CornerSharpness); }
-	UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-	TVertexAttributesConstRef<float> GetVertexCornerSharpnesses() const { return MeshDescription.VertexAttributes().GetAttributesRef<float>(MeshAttribute::Vertex::CornerSharpness); }
+	/** Registers a mesh attribute that is used to store the name of the object that contributed to each polygon. Used to partition the mesh
+	 *  into sub-objects, if needed.
+	 *  See GetPolygonObjectNames.
+	 */
+	STATICMESHDESCRIPTION_API void RegisterPolygonObjectNameAttribute();
 
 	TVertexInstanceAttributesRef<FVector2f> GetVertexInstanceUVs() { return MeshDescription.VertexInstanceAttributes().GetAttributesRef<FVector2f>(MeshAttribute::VertexInstance::TextureCoordinate); }
 	TVertexInstanceAttributesConstRef<FVector2f> GetVertexInstanceUVs() const { return MeshDescription.VertexInstanceAttributes().GetAttributesRef<FVector2f>(MeshAttribute::VertexInstance::TextureCoordinate); }
@@ -123,11 +103,6 @@ public:
 	TEdgeAttributesRef<bool> GetEdgeHardnesses() { return MeshDescription.EdgeAttributes().GetAttributesRef<bool>(MeshAttribute::Edge::IsHard); }
 	TEdgeAttributesConstRef<bool> GetEdgeHardnesses() const { return MeshDescription.EdgeAttributes().GetAttributesRef<bool>(MeshAttribute::Edge::IsHard); }
 
-	UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-	TEdgeAttributesRef<float> GetEdgeCreaseSharpnesses() { return MeshDescription.EdgeAttributes().GetAttributesRef<float>(MeshAttribute::Edge::CreaseSharpness); }
-	UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-	TEdgeAttributesConstRef<float> GetEdgeCreaseSharpnesses() const { return MeshDescription.EdgeAttributes().GetAttributesRef<float>(MeshAttribute::Edge::CreaseSharpness); }
-
 	TTriangleAttributesRef<FVector3f> GetTriangleNormals() { return MeshDescription.TriangleAttributes().GetAttributesRef<FVector3f>(MeshAttribute::Triangle::Normal); }
 	TTriangleAttributesConstRef<FVector3f> GetTriangleNormals() const { return MeshDescription.TriangleAttributes().GetAttributesRef<FVector3f>(MeshAttribute::Triangle::Normal); }
 
@@ -137,26 +112,10 @@ public:
 	TTriangleAttributesRef<FVector3f> GetTriangleBinormals() { return MeshDescription.TriangleAttributes().GetAttributesRef<FVector3f>(MeshAttribute::Triangle::Binormal); }
 	TTriangleAttributesConstRef<FVector3f> GetTriangleBinormals() const { return MeshDescription.TriangleAttributes().GetAttributesRef<FVector3f>(MeshAttribute::Triangle::Binormal); }
 
-	UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-	TPolygonAttributesRef<FVector3f> GetPolygonNormals() { return MeshDescription.PolygonAttributes().GetAttributesRef<FVector3f>(MeshAttribute::Polygon::Normal); }
-	UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-	TPolygonAttributesConstRef<FVector3f> GetPolygonNormals() const { return MeshDescription.PolygonAttributes().GetAttributesRef<FVector3f>(MeshAttribute::Polygon::Normal); }
-
-	UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-	TPolygonAttributesRef<FVector3f> GetPolygonTangents() { return MeshDescription.PolygonAttributes().GetAttributesRef<FVector3f>(MeshAttribute::Polygon::Tangent); }
-	UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-	TPolygonAttributesConstRef<FVector3f> GetPolygonTangents() const { return MeshDescription.PolygonAttributes().GetAttributesRef<FVector3f>(MeshAttribute::Polygon::Tangent); }
-
-	UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-	TPolygonAttributesRef<FVector3f> GetPolygonBinormals() { return MeshDescription.PolygonAttributes().GetAttributesRef<FVector3f>(MeshAttribute::Polygon::Binormal); }
-	UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-	TPolygonAttributesConstRef<FVector3f> GetPolygonBinormals() const { return MeshDescription.PolygonAttributes().GetAttributesRef<FVector3f>(MeshAttribute::Polygon::Binormal); }
-
-	UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-	TPolygonAttributesRef<FVector3f> GetPolygonCenters() { return MeshDescription.PolygonAttributes().GetAttributesRef<FVector3f>(MeshAttribute::Polygon::Center); }
-	UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-	TPolygonAttributesConstRef<FVector3f> GetPolygonCenters() const { return MeshDescription.PolygonAttributes().GetAttributesRef<FVector3f>(MeshAttribute::Polygon::Center); }
-
+	/** This attribute stores the name of the object that this part of the mesh was generated from, e.g. from a sub-object during import or during mesh merging. */
+	TPolygonAttributesRef<FName> GetPolygonObjectNames() { return MeshDescription.PolygonAttributes().GetAttributesRef<FName>(MeshAttribute::Polygon::ObjectName); }
+	TPolygonAttributesConstRef<FName> GetPolygonObjectNames() const { return MeshDescription.PolygonAttributes().GetAttributesRef<FName>(MeshAttribute::Polygon::ObjectName); }
+	
 	TPolygonGroupAttributesRef<FName> GetPolygonGroupMaterialSlotNames() { return MeshDescription.PolygonGroupAttributes().GetAttributesRef<FName>(MeshAttribute::PolygonGroup::ImportedMaterialSlotName); }
 	TPolygonGroupAttributesConstRef<FName> GetPolygonGroupMaterialSlotNames() const { return MeshDescription.PolygonGroupAttributes().GetAttributesRef<FName>(MeshAttribute::PolygonGroup::ImportedMaterialSlotName); }
 };
@@ -170,28 +129,15 @@ public:
 		: FMeshConstAttributes(InMeshDescription)
 	{}
 
-	UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-	TVertexAttributesConstRef<float> GetVertexCornerSharpnesses() const { return MeshDescription.VertexAttributes().GetAttributesRef<float>(MeshAttribute::Vertex::CornerSharpness); }
 	TVertexInstanceAttributesConstRef<FVector2f> GetVertexInstanceUVs() const { return MeshDescription.VertexInstanceAttributes().GetAttributesRef<FVector2f>(MeshAttribute::VertexInstance::TextureCoordinate); }
 	TVertexInstanceAttributesConstRef<FVector3f> GetVertexInstanceNormals() const { return MeshDescription.VertexInstanceAttributes().GetAttributesRef<FVector3f>(MeshAttribute::VertexInstance::Normal); }
 	TVertexInstanceAttributesConstRef<FVector3f> GetVertexInstanceTangents() const { return MeshDescription.VertexInstanceAttributes().GetAttributesRef<FVector3f>(MeshAttribute::VertexInstance::Tangent); }
 	TVertexInstanceAttributesConstRef<float> GetVertexInstanceBinormalSigns() const { return MeshDescription.VertexInstanceAttributes().GetAttributesRef<float>(MeshAttribute::VertexInstance::BinormalSign); }
 	TVertexInstanceAttributesConstRef<FVector4f> GetVertexInstanceColors() const { return MeshDescription.VertexInstanceAttributes().GetAttributesRef<FVector4f>(MeshAttribute::VertexInstance::Color); }
 	TEdgeAttributesConstRef<bool> GetEdgeHardnesses() const { return MeshDescription.EdgeAttributes().GetAttributesRef<bool>(MeshAttribute::Edge::IsHard); }
-	UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-	TEdgeAttributesConstRef<float> GetEdgeCreaseSharpnesses() const { return MeshDescription.EdgeAttributes().GetAttributesRef<float>(MeshAttribute::Edge::CreaseSharpness); }
 	TTriangleAttributesConstRef<FVector3f> GetTriangleNormals() const { return MeshDescription.TriangleAttributes().GetAttributesRef<FVector3f>(MeshAttribute::Triangle::Normal); }
 	TTriangleAttributesConstRef<FVector3f> GetTriangleTangents() const { return MeshDescription.TriangleAttributes().GetAttributesRef<FVector3f>(MeshAttribute::Triangle::Tangent); }
 	TTriangleAttributesConstRef<FVector3f> GetTriangleBinormals() const { return MeshDescription.TriangleAttributes().GetAttributesRef<FVector3f>(MeshAttribute::Triangle::Binormal); }
-	UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-	TPolygonAttributesConstRef<FVector3f> GetPolygonNormals() const { return MeshDescription.PolygonAttributes().GetAttributesRef<FVector3f>(MeshAttribute::Polygon::Normal); }
-	UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-	TPolygonAttributesConstRef<FVector3f> GetPolygonTangents() const { return MeshDescription.PolygonAttributes().GetAttributesRef<FVector3f>(MeshAttribute::Polygon::Tangent); }
-	UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-	TPolygonAttributesConstRef<FVector3f> GetPolygonBinormals() const { return MeshDescription.PolygonAttributes().GetAttributesRef<FVector3f>(MeshAttribute::Polygon::Binormal); }
-	UE_DEPRECATED(4.26, "This attribute is no longer supported, please remove code pertaining to it.")
-	TPolygonAttributesConstRef<FVector3f> GetPolygonCenters() const { return MeshDescription.PolygonAttributes().GetAttributesRef<FVector3f>(MeshAttribute::Polygon::Center); }
+	TPolygonAttributesConstRef<FName> GetPolygonObjectNames() const { return MeshDescription.PolygonAttributes().GetAttributesRef<FName>(MeshAttribute::Polygon::ObjectName); }
 	TPolygonGroupAttributesConstRef<FName> GetPolygonGroupMaterialSlotNames() const { return MeshDescription.PolygonGroupAttributes().GetAttributesRef<FName>(MeshAttribute::PolygonGroup::ImportedMaterialSlotName); }
 };
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

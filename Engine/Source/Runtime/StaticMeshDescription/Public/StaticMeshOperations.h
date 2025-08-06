@@ -48,27 +48,18 @@ class FStaticMeshOperations
 public:
 	struct FAppendSettings
 	{
-		FAppendSettings()
-			: bMergeVertexColor(true)
-			, bMergeUVChannels{ true }
-			, MergedAssetPivot(0.0f, 0.0f, 0.0f)
-		{}
-
 		enum
 		{
 			MAX_NUM_UV_CHANNELS = 8,
 		};
 
 		FAppendPolygonGroupsDelegate PolygonGroupsDelegate;
-		bool bMergeVertexColor;
-		bool bMergeUVChannels[MAX_NUM_UV_CHANNELS];
-		FVector MergedAssetPivot;
+		bool bMergeVertexColor = true;
+		bool bMergeUVChannels[MAX_NUM_UV_CHANNELS] = {true};
+		bool bMergeObjectName = false;
+		FVector MergedAssetPivot = FVector::ZeroVector;
 		TOptional<FTransform> MeshTransform; // Apply a transformation on source mesh (see MeshTransform)
 	};
-
-	/** Set the polygon tangent, normal, binormal and polygonCenter for all polygons in the mesh description. */
-	UE_DEPRECATED(4.26, "Please use ComputeTriangleTangentsAndNormals() instead.")
-	static STATICMESHDESCRIPTION_API void ComputePolygonTangentsAndNormals(FMeshDescription& MeshDescription, float ComparisonThreshold = 0.0f);
 
 	/** Set the triangle tangent, normal, binormal and triangleCenter for all triangles in the mesh description. */
 	static STATICMESHDESCRIPTION_API void ComputeTriangleTangentsAndNormals(FMeshDescription& MeshDescription, float ComparisonThreshold = 0.0f, const TCHAR* DebugName = nullptr);
@@ -96,8 +87,8 @@ public:
 	/** Convert old FRawMesh format to MeshDescription. */
 	static STATICMESHDESCRIPTION_API void ConvertFromRawMesh(const FRawMesh& SourceRawMesh, FMeshDescription& DestinationMeshDescription, const TMap<int32, FName>& MaterialMap, bool bSkipNormalsAndTangents = false, const TCHAR* DebugName = nullptr);
 
-	static STATICMESHDESCRIPTION_API void AppendMeshDescription(const FMeshDescription& SourceMesh, FMeshDescription& TargetMesh, FAppendSettings& AppendSettings);
-	static STATICMESHDESCRIPTION_API void AppendMeshDescriptions(const TArray<const FMeshDescription*>& SourceMeshes, FMeshDescription& TargetMesh, FAppendSettings& AppendSettings);
+	static STATICMESHDESCRIPTION_API void AppendMeshDescription(const FMeshDescription& SourceMesh, FMeshDescription& TargetMesh, const FAppendSettings& AppendSettings);
+	static STATICMESHDESCRIPTION_API void AppendMeshDescriptions(const TArray<const FMeshDescription*>& SourceMeshes, FMeshDescription& TargetMesh, const FAppendSettings& AppendSettings);
 
 	/** Check the mesh description's vertex instance normals and tangents to see if any of the values are invalid (e.g. nearly zero or they contain a NaN).
 	 *  \note This does not check if the vectors are normalized (which they should for correct normals and tangents).

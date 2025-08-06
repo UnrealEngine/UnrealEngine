@@ -26,165 +26,6 @@ DEFINE_LOG_CATEGORY(LogStaticMeshOperations);
 
 #define LOCTEXT_NAMESPACE "StaticMeshOperations"
 
-static bool GetPolygonTangentsAndNormals(FMeshDescription& MeshDescription,
-										 FPolygonID PolygonID,
-										 float ComparisonThreshold, 
-										 TVertexAttributesConstRef<const FVector3f> VertexPositions,
-										 TVertexInstanceAttributesConstRef<const FVector2f> VertexUVs,
-										 TPolygonAttributesRef<FVector3f> PolygonNormals,
-										 TPolygonAttributesRef<FVector3f> PolygonTangents,
-										 TPolygonAttributesRef<FVector3f> PolygonBinormals,
-										 TPolygonAttributesRef<FVector3f> PolygonCenters)
-{
-	bool bValidNTBs = true;
-
-	// Calculate the tangent basis for the polygon, based on the average of all constituent triangles
-	FVector3f Normal(FVector3f::ZeroVector);
-	FVector3f Tangent(FVector3f::ZeroVector);
-	FVector3f Binormal(FVector3f::ZeroVector);
-	FVector3f Center(FVector3f::ZeroVector);
-
-	// Calculate the center of this polygon
-	TArray<FVertexInstanceID, TInlineAllocator<4>> VertexInstanceIDs = MeshDescription.GetPolygonVertexInstances<TInlineAllocator<4>>(PolygonID);
-	for (const FVertexInstanceID& VertexInstanceID : VertexInstanceIDs)
-	{
-		Center += VertexPositions[MeshDescription.GetVertexInstanceVertex(VertexInstanceID)];
-	}
-	Center /= float(VertexInstanceIDs.Num());
-
-	// GetSafeNormal compare the squareSum to the tolerance.
-	const float SquareComparisonThreshold = FMath::Max(ComparisonThreshold * ComparisonThreshold, MIN_flt);
-	for (const FTriangleID& TriangleID : MeshDescription.GetPolygonTriangles(PolygonID))
-	{
-		TArrayView<const FVertexInstanceID> TriangleVertexInstances = MeshDescription.GetTriangleVertexInstances(TriangleID);
-		const FVertexID VertexID0 = MeshDescription.GetVertexInstanceVertex(TriangleVertexInstances[0]);
-		const FVertexID VertexID1 = MeshDescription.GetVertexInstanceVertex(TriangleVertexInstances[1]);
-		const FVertexID VertexID2 = MeshDescription.GetVertexInstanceVertex(TriangleVertexInstances[2]);
-
-		const FVector3f Position0 = VertexPositions[VertexID0];
-		const FVector3f DPosition1 = VertexPositions[VertexID1] - Position0;
-		const FVector3f DPosition2 = VertexPositions[VertexID2] - Position0;
-
-		const FVector2f UV0 = VertexUVs[TriangleVertexInstances[0]];
-		const FVector2f DUV1 = VertexUVs[TriangleVertexInstances[1]] - UV0;
-		const FVector2f DUV2 = VertexUVs[TriangleVertexInstances[2]] - UV0;
-
-		// We have a left-handed coordinate system, but a counter-clockwise winding order
-		// Hence normal calculation has to take the triangle vectors cross product in reverse.
-		FVector3f TmpNormal = FVector3f::CrossProduct(DPosition2, DPosition1).GetSafeNormal(SquareComparisonThreshold);
-		if (!TmpNormal.IsNearlyZero(ComparisonThreshold))
-		{
-			FMatrix44f	ParameterToLocal(
-				DPosition1,
-				DPosition2,
-				Position0,
-				FVector3f::ZeroVector
-			);
-
-			FMatrix44f ParameterToTexture(
-				FPlane4f(DUV1.X, DUV1.Y, 0, 0),
-				FPlane4f(DUV2.X, DUV2.Y, 0, 0),
-				FPlane4f(UV0.X, UV0.Y, 1, 0),
-				FPlane4f(0, 0, 0, 1)
-			);
-
-			// Use InverseSlow to catch singular matrices.  Inverse can miss this sometimes.
-			const FMatrix44f TextureToLocal = ParameterToTexture.Inverse() * ParameterToLocal;
-
-			FVector3f TmpTangent = TextureToLocal.TransformVector(FVector3f(1, 0, 0)).GetSafeNormal();
-			FVector3f TmpBinormal = TextureToLocal.TransformVector(FVector3f(0, 1, 0)).GetSafeNormal();
-			FVector3f::CreateOrthonormalBasis(TmpTangent, TmpBinormal, TmpNormal);
-
-			if (TmpTangent.IsNearlyZero() || TmpTangent.ContainsNaN()
-				|| TmpBinormal.IsNearlyZero() || TmpBinormal.ContainsNaN())
-			{
-				TmpTangent = FVector3f::ZeroVector;
-				TmpBinormal = FVector3f::ZeroVector;
-				bValidNTBs = false;
-			}
-
-			if (TmpNormal.IsNearlyZero() || TmpNormal.ContainsNaN())
-			{
-				TmpNormal = FVector3f::ZeroVector;
-				bValidNTBs = false;
-			}
-
-			Normal += TmpNormal;
-			Tangent += TmpTangent;
-			Binormal += TmpBinormal;
-		}
-		else
-		{
-			//This will force a recompute of the normals and tangents
-			Normal = FVector3f::ZeroVector;
-			Tangent = FVector3f::ZeroVector;
-			Binormal = FVector3f::ZeroVector;
-
-			// The polygon is degenerated
-			bValidNTBs = false;
-		}
-	}
-
-	PolygonNormals[PolygonID] = Normal.GetSafeNormal();
-	PolygonTangents[PolygonID] = Tangent.GetSafeNormal();
-	PolygonBinormals[PolygonID] = Binormal.GetSafeNormal();
-	PolygonCenters[PolygonID] = Center;
-
-	return bValidNTBs;
-}
-
-
-void FStaticMeshOperations::ComputePolygonTangentsAndNormals(FMeshDescription& MeshDescription, float ComparisonThreshold)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshOperations::ComputePolygonTangentsAndNormals_Selection);
-
-	FStaticMeshAttributes Attributes(MeshDescription);
-	Attributes.RegisterPolygonNormalAndTangentAttributes();
-
-	TArray<FPolygonID> PolygonIDs;
-	PolygonIDs.Reserve(MeshDescription.Polygons().Num());
-	for (const FPolygonID Polygon : MeshDescription.Polygons().GetElementIDs())
-	{
-		PolygonIDs.Add(Polygon);
-	}
-
-	// Split work in batch to reduce call overhead
-	const int32 BatchSize = 8 * 1024;
-	const int32 BatchCount = 1 + PolygonIDs.Num() / BatchSize;
-
-	ParallelFor(BatchCount,
-		[&PolygonIDs, &BatchSize, &ComparisonThreshold, &MeshDescription, &Attributes](int32 BatchIndex)
-		{
-			TVertexAttributesConstRef<FVector3f> VertexPositions = Attributes.GetVertexPositions();
-			TVertexInstanceAttributesConstRef<FVector2f> VertexUVs = Attributes.GetVertexInstanceUVs();
-			TPolygonAttributesRef<FVector3f> PolygonNormals = Attributes.GetPolygonNormals();
-			TPolygonAttributesRef<FVector3f> PolygonTangents = Attributes.GetPolygonTangents();
-			TPolygonAttributesRef<FVector3f> PolygonBinormals = Attributes.GetPolygonBinormals();
-			TPolygonAttributesRef<FVector3f> PolygonCenters = Attributes.GetPolygonCenters();
-
-			FVertexInstanceArray& VertexInstanceArray = MeshDescription.VertexInstances();
-			FVertexArray& VertexArray = MeshDescription.Vertices();
-			FPolygonArray& PolygonArray = MeshDescription.Polygons();
-
-			int32 Indice = BatchIndex * BatchSize;
-			int32 LastIndice = FMath::Min(Indice + BatchSize, PolygonIDs.Num());
-			for (; Indice < LastIndice; ++Indice)
-			{
-				const FPolygonID PolygonID = PolygonIDs[Indice];
-
-				if (!PolygonNormals[PolygonID].IsNearlyZero())
-				{
-					//By pass normal calculation if its already done
-					continue;
-				}
-
-				GetPolygonTangentsAndNormals(MeshDescription, PolygonID, ComparisonThreshold, VertexPositions, VertexUVs, PolygonNormals, PolygonTangents, PolygonBinormals, PolygonCenters);
-			}
-		}
-	);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
 
 
 static TTuple<FVector3f, FVector3f, FVector3f> GetTriangleTangentsAndNormalsWithUV(float ComparisonThreshold, TArrayView<const FVector3f> VertexPositions, TArrayView<const FVector2D> VertexUVs)
@@ -1036,7 +877,7 @@ void FStaticMeshOperations::ConvertFromRawMesh(const FRawMesh& SourceRawMesh, FM
 	DestinationMeshDescription.BuildIndexers();
 }
 
-void FStaticMeshOperations::AppendMeshDescriptions(const TArray<const FMeshDescription*>& SourceMeshes, FMeshDescription& TargetMesh, FAppendSettings& AppendSettings)
+void FStaticMeshOperations::AppendMeshDescriptions(const TArray<const FMeshDescription*>& SourceMeshes, FMeshDescription& TargetMesh, const FAppendSettings& AppendSettings)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshOperations::AppendMeshDescriptions);
 
@@ -1049,6 +890,26 @@ void FStaticMeshOperations::AppendMeshDescriptions(const TArray<const FMeshDescr
 	TVertexInstanceAttributesRef<float> TargetVertexInstanceBinormalSigns = TargetAttributes.GetVertexInstanceBinormalSigns();
 	TVertexInstanceAttributesRef<FVector4f> TargetVertexInstanceColors = TargetAttributes.GetVertexInstanceColors();
 	TVertexInstanceAttributesRef<FVector2f> TargetVertexInstanceUVs = TargetAttributes.GetVertexInstanceUVs();
+
+	TPolygonAttributesRef<FName> TargetPolygonObjectNames;
+	if (AppendSettings.bMergeObjectName)
+	{
+		// If any of the source meshes have an object name attribute, but the target mesh doesn't, we register it here so that we can
+		// actually honor the bMergeObjectNames flag.
+		if (!TargetAttributes.GetPolygonObjectNames().IsValid())
+		{
+			for (const FMeshDescription* SourceMesh: SourceMeshes)
+			{
+				FStaticMeshConstAttributes SourceAttributes(*SourceMesh);
+				if (SourceAttributes.GetPolygonObjectNames().IsValid())
+				{
+					TargetAttributes.RegisterPolygonObjectNameAttribute();
+					break;
+				}
+			}
+		}
+		TargetPolygonObjectNames = TargetAttributes.GetPolygonObjectNames();
+	}
 
 	TargetMesh.SuspendVertexInstanceIndexing();
 	TargetMesh.SuspendEdgeIndexing();
@@ -1138,6 +999,12 @@ void FStaticMeshOperations::AppendMeshDescriptions(const TArray<const FMeshDescr
 		TVertexInstanceAttributesConstRef<FVector4f> SourceVertexInstanceColors = SourceAttributes.GetVertexInstanceColors();
 		TVertexInstanceAttributesConstRef<FVector2f> SourceVertexInstanceUVs = SourceAttributes.GetVertexInstanceUVs();
 
+		TPolygonAttributesConstRef<FName> SourcePolygonObjectNames;
+		if (TargetPolygonObjectNames.IsValid())
+		{
+			SourcePolygonObjectNames = SourceAttributes.GetPolygonObjectNames();
+		}
+		
 		// Fill the UV arrays
 		const int32 NumUVChannel = FMath::Min(TargetMesh.GetNumUVElementChannels(), SourceMesh.GetNumUVElementChannels());
 		for (int32 UVLayerIndex = 0; UVLayerIndex < NumUVChannel; UVLayerIndex++)
@@ -1249,42 +1116,51 @@ void FStaticMeshOperations::AppendMeshDescriptions(const TArray<const FMeshDescr
 				FVertexInstanceID InstanceID = VertexInstanceIDPair.Value;
 
 				FVector3f& Normal = TargetVertexInstanceNormals[InstanceID];
-				Normal = (FVector3f)FVector(TransformInverseTransposeMatrix.TransformVector((FVector)Normal).GetSafeNormal());
+				Normal = static_cast<FVector3f>(FVector(TransformInverseTransposeMatrix.TransformVector(static_cast<FVector>(Normal)).GetSafeNormal()));
 
 				FVector3f& Tangent = TargetVertexInstanceTangents[InstanceID];
-				Tangent = (FVector3f)FVector(TransformInverseTransposeMatrix.TransformVector((FVector)Tangent).GetSafeNormal());
+				Tangent = static_cast<FVector3f>(FVector(TransformInverseTransposeMatrix.TransformVector(static_cast<FVector>(Tangent)).GetSafeNormal()));
 
 				TargetVertexInstanceBinormalSigns[InstanceID] *= BinormalSignsFactor;
 			}
 		}
 
-		// Triangles
-		for (const FTriangleID SourceTriangleID : SourceMesh.Triangles().GetElementIDs())
+		// Polygons
+		TArray<FVertexInstanceID> PolygonVertexInstanceIDs;
+		PolygonVertexInstanceIDs.Reserve(8);
+		
+		for (const FPolygonID SourcePolygonID: SourceMesh.Polygons().GetElementIDs())
 		{
-			TArrayView<const FVertexInstanceID> TriangleVertexInstanceIDs = SourceMesh.GetTriangleVertexInstances(SourceTriangleID);
-				
-			//Find the polygonGroupID
-			FPolygonGroupID TargetPolygonGroupID = SinglePolygonGroup != INDEX_NONE ? SinglePolygonGroup : RemapPolygonGroup[SourceMesh.GetTrianglePolygonGroup(SourceTriangleID)];
+			SourceMesh.GetPolygonVertexInstances(SourcePolygonID, PolygonVertexInstanceIDs);
 
-			TArray<FVertexInstanceID, TInlineAllocator<3>> VertexInstanceIDs;
-			VertexInstanceIDs.Reserve(3);
+			//Find the polygonGroupID
+			FPolygonGroupID TargetPolygonGroupID = SinglePolygonGroup != INDEX_NONE ? SinglePolygonGroup : RemapPolygonGroup[SourceMesh.GetPolygonPolygonGroup(SourcePolygonID)];
+
+			TArray<FVertexInstanceID, TInlineAllocator<4>> VertexInstanceIDs;
+			VertexInstanceIDs.Reserve(4);
 			if (bReverseCulling)
 			{
-				for (int32 ReverseVertexInstanceIdIndex = TriangleVertexInstanceIDs.Num()-1; ReverseVertexInstanceIdIndex >= 0; ReverseVertexInstanceIdIndex--)
+				for (int32 ReverseVertexInstanceIdIndex = PolygonVertexInstanceIDs.Num()-1; ReverseVertexInstanceIdIndex >= 0; ReverseVertexInstanceIdIndex--)
 				{
-					VertexInstanceIDs.Add(SourceToTargetVertexInstanceID[TriangleVertexInstanceIDs[ReverseVertexInstanceIdIndex]]);
+					VertexInstanceIDs.Add(SourceToTargetVertexInstanceID[PolygonVertexInstanceIDs[ReverseVertexInstanceIdIndex]]);
 				}
 			}
 			else
 			{
-				for (const FVertexInstanceID& VertexInstanceID : TriangleVertexInstanceIDs)
+				for (const FVertexInstanceID& VertexInstanceID : PolygonVertexInstanceIDs)
 				{
 					VertexInstanceIDs.Add(SourceToTargetVertexInstanceID[VertexInstanceID]);
 				}
 			}
-			
-			// Insert a triangle into the mesh
-			TargetMesh.CreateTriangle(TargetPolygonGroupID, VertexInstanceIDs);
+
+			FPolygonID TargetPolygonID = TargetMesh.CreatePolygon(TargetPolygonGroupID, VertexInstanceIDs);
+
+			// Copy the source object name, if requested. If the attribute doesn't exist on the source, just leave the name at default.
+			// SourcePolygonObjectNames can only be valid if TargetPolygonObjectNames, so we only check that here.
+			if (SourcePolygonObjectNames.IsValid())
+			{
+				TargetPolygonObjectNames.Set(TargetPolygonID, SourcePolygonObjectNames.Get(SourcePolygonID));
+			}
 		}
 	}
 
@@ -1295,7 +1171,7 @@ void FStaticMeshOperations::AppendMeshDescriptions(const TArray<const FMeshDescr
 	TargetMesh.ResumeUVIndexing();
 }
 
-void FStaticMeshOperations::AppendMeshDescription(const FMeshDescription& SourceMesh, FMeshDescription& TargetMesh, FAppendSettings& AppendSettings)
+void FStaticMeshOperations::AppendMeshDescription(const FMeshDescription& SourceMesh, FMeshDescription& TargetMesh, const FAppendSettings& AppendSettings)
 {
 	AppendMeshDescriptions({ &SourceMesh }, TargetMesh, AppendSettings);
 }

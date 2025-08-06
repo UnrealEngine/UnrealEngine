@@ -430,6 +430,9 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::Impor
 		{
 			AppendSettings.bMergeUVChannels[ChannelIdx] = true;
 		}
+		
+		// Merge the SourceObjectName attribute, if it exists on both the target and source.
+		AppendSettings.bMergeObjectName = true;
 				
 
 		TArray<FString> MeshUids;

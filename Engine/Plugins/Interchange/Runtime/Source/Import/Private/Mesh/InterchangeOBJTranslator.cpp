@@ -307,6 +307,7 @@ FMeshDescription FObjData::MakeMeshDescriptionForGroup(const FString& GroupName,
 
 	FStaticMeshAttributes Attributes(MeshDescription);
 	Attributes.Register();
+	Attributes.RegisterPolygonObjectNameAttribute();
 
 	MeshDescription.SuspendVertexInstanceIndexing();
 	MeshDescription.SuspendEdgeIndexing();
@@ -483,6 +484,15 @@ FMeshDescription FObjData::MakeMeshDescriptionForGroup(const FString& GroupName,
 			}
 		}
 	}
+
+	// Fill in the object group name onto all the triangles of the mesh.
+	TPolygonAttributesRef<FName> PolygonObjectNames = Attributes.GetPolygonObjectNames();
+	const FName ObjectName(GroupName);
+	for (const FPolygonID PolygonID: MeshDescription.Polygons().GetElementIDs())
+	{
+		PolygonObjectNames.Set(PolygonID, ObjectName);
+	}
+	
 
 	MeshDescription.ResumeVertexInstanceIndexing();
 	MeshDescription.ResumePolygonIndexing();

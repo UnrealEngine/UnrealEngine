@@ -23,6 +23,7 @@ namespace GLTF
 	private:
 
 		bool ImportPrimitive(const GLTF::FPrimitive&                        Primitive,  //
+			FName										   MeshName,
 			int32                                          PrimitiveIndex,
 			int32                                          NumUVs,
 			bool                                           bMeshHasTagents,
@@ -33,6 +34,7 @@ namespace GLTF
 			const TVertexInstanceAttributesRef<FVector2f>& VertexInstanceUVs,
 			const TVertexInstanceAttributesRef<FVector4f>&  VertexInstanceColors,
 			const TEdgeAttributesRef<bool>&                EdgeHardnesses,
+			TPolygonAttributesRef<FName>&				PolygonObjectNames,
 			const FTransform& MeshGlobalTransform,
 			FMeshDescription* MeshDescription,
 			const TArray<float>& MorphTargetWeights);
@@ -311,10 +313,12 @@ namespace GLTF
 
 	void FMeshFactoryImpl::FillMeshDescription(const FMesh &Mesh, const FTransform& MeshGlobalTransform, FMeshDescription* MeshDescription, const TArray<float>& MorphTargetWeights)
 	{
+		const FName MeshName(Mesh.Name);
 		const int32 NumUVs = FMath::Max(1, GetNumUVs(Mesh));
 
 		FStaticMeshAttributes StaticMeshAttributes(*MeshDescription);
 		StaticMeshAttributes.Register();
+		StaticMeshAttributes.RegisterPolygonObjectNameAttribute();
 
 		FMatrix TotalMatrix = MeshGlobalTransform.ToMatrixWithScale();
 
@@ -326,6 +330,8 @@ namespace GLTF
 		TVertexInstanceAttributesRef<float> VertexInstanceBinormalSigns = StaticMeshAttributes.GetVertexInstanceBinormalSigns();
 		TVertexInstanceAttributesRef<FVector2f> VertexInstanceUVs = StaticMeshAttributes.GetVertexInstanceUVs();
 		TVertexInstanceAttributesRef<FVector4f> VertexInstanceColors = StaticMeshAttributes.GetVertexInstanceColors();
+		TPolygonAttributesRef<FName> PolygonObjectNames = StaticMeshAttributes.GetPolygonObjectNames();
+
 		VertexInstanceUVs.SetNumChannels(NumUVs);
 
 		MaterialIndicesUsed.Empty(10);
@@ -399,10 +405,10 @@ namespace GLTF
 			}
 
 			const bool        bHasDegenerateTriangles =
-				ImportPrimitive(Primitive, Index, NumUVs, Mesh.HasTangents(), Mesh.HasColors(),  //
+				ImportPrimitive(Primitive, MeshName, Index, NumUVs, Mesh.HasTangents(), Mesh.HasColors(),  //
 					VertexInstanceNormals, VertexInstanceTangents, VertexInstanceBinormalSigns, VertexInstanceUVs,
 					VertexInstanceColors,  //
-					EdgeHardnesses, MeshGlobalTransform, MeshDescription,
+					EdgeHardnesses, PolygonObjectNames, MeshGlobalTransform, MeshDescription,
 					MorphTargetWeights);
 
 			bMeshUsesEmptyMaterial |= Primitive.MaterialIndex == INDEX_NONE;
@@ -427,6 +433,7 @@ namespace GLTF
 	}
 
 	bool FMeshFactoryImpl::ImportPrimitive(const GLTF::FPrimitive&                        Primitive,  //
+		FName										MeshName,
 		int32                                          PrimitiveIndex,
 		int32                                          NumUVs,
 		bool                                           bMeshHasTangents,
@@ -437,6 +444,7 @@ namespace GLTF
 		const TVertexInstanceAttributesRef<FVector2f>& VertexInstanceUVs,
 		const TVertexInstanceAttributesRef<FVector4f>&  VertexInstanceColors,
 		const TEdgeAttributesRef<bool>&                EdgeHardnesses,
+		TPolygonAttributesRef<FName>&				PolygonObjectNames,
 		const FTransform& MeshGlobalTransform,
 		FMeshDescription* MeshDescription,
 		const TArray<float>& MorphTargetWeights)
@@ -720,6 +728,8 @@ namespace GLTF
 					//   We want to combine identical verts whether they're smooth neighbors or triangles belonging to the same flat polygon.)
 					EdgeHardnesses[NewEdgeID] = false;
 				}
+
+				PolygonObjectNames.Set(NewPolygonID, MeshName);
 			}
 		}
 		

@@ -390,6 +390,7 @@ namespace UE
 				{
 					AppendSettings.bMergeUVChannels[ChannelIdx] = true;
 				}
+				AppendSettings.bMergeObjectName = true;
 				
 				bool bKeepSectionsSeparate = false;
 				SkeletalMeshFactoryNode->GetCustomKeepSectionsSeparate(bKeepSectionsSeparate);

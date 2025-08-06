@@ -584,6 +584,9 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 	FStaticMeshAttributes Attributes(*MeshDescription);
 	constexpr bool bKeepExistingAttribute = true;
 	Attributes.Register(bKeepExistingAttribute);
+	
+	// We want to store the source mesh name with each triangle so that we can identify individual geometry pieces in the combined static/skeletal mesh.
+	Attributes.RegisterPolygonObjectNameAttribute();
 
 	bool bStaticMeshUseSmoothEdgesIfSmoothingInformationIsMissing = true;
 
@@ -601,10 +604,15 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 		Message->Text = LOCTEXT("CantGetLayer", "Unable to get FBX base layer for the mesh '{MeshName}'.");
 		return false;
 	}
-
+	
 	FFBXUVs FBXUVs(*this, Mesh);
 
 	FbxNode* MeshNode = Mesh->GetNodeCount() > 0 ? Mesh->GetNode() : nullptr; //Get the first node using the mesh to setup default asset materials
+
+	// Grab the mesh node's name, we use that to fill the object name attribute. The mesh object name itself is of no use since it's the same
+	// for all meshes.
+	const FName MeshNodeName(Parser.GetFbxHelper()->GetFbxObjectName(MeshNode));
+	
 	//
 	// create materials
 	//
@@ -831,6 +839,7 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 		TVertexInstanceAttributesRef<FVector2f> VertexInstanceUVs = Attributes.GetVertexInstanceUVs();
 		TEdgeAttributesRef<bool> EdgeHardnesses = Attributes.GetEdgeHardnesses();
 		TPolygonGroupAttributesRef<FName> PolygonGroupImportedMaterialSlotNames = Attributes.GetPolygonGroupMaterialSlotNames();
+		TPolygonAttributesRef<FName> PolygonObjectNames = Attributes.GetPolygonObjectNames();
 
 		int32 VertexOffset = MeshDescription->Vertices().Num();
 		int32 VertexInstanceOffset = MeshDescription->VertexInstances().Num();
@@ -1313,6 +1322,9 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 				TArray<FEdgeID> NewEdgeIDs;
 				const FTriangleID NewTriangleID = MeshDescription->CreateTriangle(PolygonGroupID, CornerInstanceIDs, &NewEdgeIDs);
 				check(NewEdgeIDs.Num() == 0);
+
+				// Set the name of the object that generated this triangle.
+				PolygonObjectNames.Set(MeshDescription->GetTrianglePolygon(NewTriangleID), MeshNodeName);
 
 				for (int32 UVLayerIndex = 0; UVLayerIndex < FBXUVs.UniqueUVCount; UVLayerIndex++)
 				{
