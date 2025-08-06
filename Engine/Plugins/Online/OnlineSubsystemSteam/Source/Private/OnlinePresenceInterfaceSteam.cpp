@@ -314,7 +314,7 @@ EOnlineCachedResult::Type FOnlinePresenceSteam::GetCachedPresence(const FUniqueN
 		return EOnlineCachedResult::NotFound;
 	}
 
-	OutPresence = MakeShared<FOnlineUserPresence>(Found->Get());
+	OutPresence = Found->ToSharedPtr();
 	return EOnlineCachedResult::Success;
 }
 
