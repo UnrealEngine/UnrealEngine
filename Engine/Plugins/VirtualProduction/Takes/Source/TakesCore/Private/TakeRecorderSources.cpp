@@ -47,7 +47,7 @@ UTakeRecorderSources::UTakeRecorderSources(const FObjectInitializer& ObjInit)
 		SetFlags(RF_Transactional);
 	}
 
-	if (ensure(GEngine))
+	if (GEngine)
 	{
 		constexpr bool bIsRHS = true;
 		GEngine->AddEngineStat(TEXT("STAT_TakeRecorderSources"), TEXT("STATCAT_TakeRecorder"),
