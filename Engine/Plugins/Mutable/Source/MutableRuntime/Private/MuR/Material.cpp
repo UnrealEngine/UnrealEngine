@@ -16,13 +16,13 @@ namespace mu
 		TSharedPtr<FMaterial> Result = MakeShared<FMaterial>();
 
 		Result->Material = Material;
-		Result->MaterialId = MaterialId;
+		Result->ReferenceID = ReferenceID;
 
 		return Result;
 	}
 
 	bool FMaterial::operator==(const FMaterial& Other) const
 	{
-		return MaterialId == Other.MaterialId && Material == Other.Material;
+		return ReferenceID == Other.ReferenceID && Material == Other.Material;
 	};
 }

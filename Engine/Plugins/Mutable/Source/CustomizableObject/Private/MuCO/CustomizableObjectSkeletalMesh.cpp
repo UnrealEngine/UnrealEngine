@@ -43,7 +43,7 @@ void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<
 	for (int32 LODIndex = FirstLOD; LODIndex < LODCount; ++LODIndex)
 	{
 		const FInstanceUpdateData::FLOD& LOD = InOperationData->InstanceUpdateData.LODs[InstanceUpdateFirstLOD + LODIndex];
-		MeshIDs[LODIndex] = LOD.MeshID;
+		MeshIDs[LODIndex] = LOD.MeshId;
 
 		SurfaceIDs[LODIndex].SetNum(LOD.SurfaceCount);
 		check(LOD.Mesh && LOD.Mesh->GetSurfaceCount() == LOD.SurfaceCount);

@@ -2756,7 +2756,7 @@ namespace impl
 					
 					FInstanceUpdateData::FLOD& LOD = OperationData->InstanceUpdateData.LODs[Component.FirstLOD + LODIndex];
 					
-					LOD.MeshID = Instance->GetMeshId(InstanceComponentIndex, LODIndex);
+					LOD.MeshId = Instance->GetMeshId(InstanceComponentIndex, LODIndex);
 					
 					mu::EMeshContentFlags MeshContentFilter = mu::EMeshContentFlags::AllFlags; 
 					
@@ -2768,7 +2768,7 @@ namespace impl
 						}
 					}
 					
-					GetMeshesData->Add({ Component.FirstLOD + LODIndex, LOD.MeshID, MeshContentFilter });
+					GetMeshesData->Add({ Component.FirstLOD + LODIndex, LOD.MeshId, MeshContentFilter });
 				}
 			}
 

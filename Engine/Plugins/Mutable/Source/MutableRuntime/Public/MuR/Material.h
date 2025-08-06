@@ -35,11 +35,9 @@ namespace mu
 		//-----------------------------------------------------------------------------------------
 		UE_API bool operator==(const FMaterial& Other) const;
 
-	public:
-
 		TStrongObjectPtr<UMaterialInterface> Material;
 
-		int32 MaterialId = INDEX_NONE;
+		int32 ReferenceID = INDEX_NONE;
 	};
 }
 

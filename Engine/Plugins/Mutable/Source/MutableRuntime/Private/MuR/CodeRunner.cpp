@@ -1175,7 +1175,7 @@ namespace mu
 			OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
 
 			TSharedPtr<FMaterial> Source = MakeShared<FMaterial>();
-			Source->MaterialId = Args.value;
+			Source->ReferenceID = Args.value;
 
 			StoreMaterial(Item, Source);
 			break;

@@ -427,7 +427,7 @@ struct FInstanceUpdateData
 
 	struct FLOD
 	{		
-		mu::FMeshId MeshID;
+		mu::FMeshId MeshId;
 		TSharedPtr<const mu::FMesh> Mesh;
 
 		/** Range in the Surfaces array */
