@@ -7201,6 +7201,38 @@ bool FMaterialEditor::CanExpandNodes() const
 	return false;
 }
 
+void FMaterialEditor::OnOpenSelectedNodesInNewTab()
+{
+	const FGraphPanelSelectionSet SelectedNodes = GetSelectedNodes();
+	for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectedNodes); NodeIt; ++NodeIt)
+	{
+		if (const UMaterialGraphNode_Composite* CompositeNode = Cast<UMaterialGraphNode_Composite>(*NodeIt))
+		{
+			if (CompositeNode->BoundGraph)
+			{
+				OpenDocument(CompositeNode->BoundGraph, FDocumentTracker::ForceOpenNewDocument);
+			}
+		}
+	}
+}
+
+bool FMaterialEditor::CanOpenSelectedNodesInNewTab() const
+{
+	const FGraphPanelSelectionSet SelectedNodes = GetSelectedNodes();
+	for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectedNodes); NodeIt; ++NodeIt)
+	{
+		if (const UMaterialGraphNode_Composite* CompositeNode = Cast<UMaterialGraphNode_Composite>(*NodeIt))
+		{
+			if (CompositeNode->BoundGraph)
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
 void FMaterialEditor::OnAlignTop()
 {
 	if (FocusedGraphEdPtr.IsValid())
@@ -7793,6 +7825,12 @@ TSharedRef<SGraphEditor> FMaterialEditor::CreateGraphEditorWidget(TSharedRef<cla
 		GraphEditorCommands->MapAction(FGraphEditorCommands::Get().GoToDocumentation,
 			FExecuteAction::CreateSP(this, &FMaterialEditor::OnGoToDocumentation),
 			FCanExecuteAction::CreateSP(this, &FMaterialEditor::CanGoToDocumentation)
+		);
+
+		GraphEditorCommands->MapAction(FGraphEditorCommands::Get().OpenInNewTab,
+			FExecuteAction::CreateSP(this, &FMaterialEditor::OnOpenSelectedNodesInNewTab),
+			FCanExecuteAction::CreateSP(this, &FMaterialEditor::CanOpenSelectedNodesInNewTab),
+			FIsActionButtonVisible::CreateSP(this, &FMaterialEditor::CanOpenSelectedNodesInNewTab)
 		);
 
 		// Collapse Node Commands

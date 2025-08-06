@@ -1694,6 +1694,12 @@ void UEdGraphSchema_K2::GetContextMenuActions(UToolMenu* Menu, UGraphNodeContext
 				Section.AddMenuEntry(FGraphEditorCommands::Get().SelectReferenceInLevel);
 			}
 
+			{
+				FToolMenuSection& Section = Menu->AddSection("EdGraphSchemaNodeNavigation", LOCTEXT("NodeNavigationMenuHeader", "Navigation"));
+				// Opens a function, macro or collapsed graph in a new tab
+				Section.AddMenuEntry(FGraphEditorCommands::Get().OpenInNewTab);
+			}
+
 			if (!bIsDebugging)
 			{
 				// Collapse/expand nodes

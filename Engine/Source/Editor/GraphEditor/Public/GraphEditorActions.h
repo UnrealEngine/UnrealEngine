@@ -124,6 +124,9 @@ public:
 	// Jumps to the definition of the selected node (or otherwise focuses something interesting about that node, e.g., the inner graph for a collapsed graph)
 	TSharedPtr< FUICommandInfo > GoToDefinition;
 
+	// Opens collapsed graphs, functions or macros in a new tab
+	TSharedPtr< FUICommandInfo > OpenInNewTab;
+
 	// Pin-specific actions
 	TSharedPtr< FUICommandInfo > BreakThisLink;
 	TSharedPtr< FUICommandInfo > BreakPinLinks;

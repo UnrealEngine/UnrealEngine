@@ -595,6 +595,11 @@ protected:
 	/** Check if node can be expanded */
 	bool CanExpandNodes() const;
 
+	/** Opens collapsed nodes in a new tab */
+	void OnOpenSelectedNodesInNewTab();
+	/** Check if selected nodes can be opened in a new tab*/
+	bool CanOpenSelectedNodesInNewTab() const;
+
 	void OnAlignTop();
 	void OnAlignMiddle();
 	void OnAlignBottom();

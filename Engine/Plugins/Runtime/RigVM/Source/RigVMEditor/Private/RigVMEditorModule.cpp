@@ -1067,10 +1067,16 @@ void FRigVMEditorModule::GetNodeOrganizationContextMenuActions(TScriptInterface<
 	URigVMGraph* Model = ModelNode->GetGraph();
 	URigVMController* Controller = RigVMClientHost->GetRigVMClient()->GetController(Model);
 
+	FToolMenuSection& NavigationSection = Menu->AddSection("RigVMEditorContextMenuNavigation", LOCTEXT("NavigationHeader", "Navigation"));
 	FToolMenuSection& OrganizationSection = Menu->AddSection("RigVMEditorContextMenuOrganization", LOCTEXT("OrganizationHeader", "Organization"));
 
 	check(EdGraphNode);
 	check(ModelNode);
+
+	if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(ModelNode))
+	{
+		NavigationSection.AddMenuEntry(FGraphEditorCommands::Get().OpenInNewTab);
+	}
 
 	if(ModelNode->SupportsRenaming())
 	{

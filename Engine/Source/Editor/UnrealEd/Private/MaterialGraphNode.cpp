@@ -500,6 +500,11 @@ void UMaterialGraphNode::GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeCo
 			}
 		}
 
+		{
+			FToolMenuSection& Section = Menu->AddSection("MaterialSchemaNodeNavigation", LOCTEXT("NodeNavigationMenuHeader", "Navigation"));
+			Section.AddMenuEntry(FGraphEditorCommands::Get().OpenInNewTab);
+		}
+		
 		// Separate the above frequently used options from the below less frequently used common options
 		
 		{

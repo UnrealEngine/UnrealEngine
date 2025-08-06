@@ -1699,6 +1699,12 @@ TSharedRef<SGraphEditor> FBlueprintEditor::CreateGraphEditorWidget(TSharedRef<FT
 				FCanExecuteAction::CreateSP(this, &FBlueprintEditor::CanGoToDocumentation)
 				);
 
+			GraphEditorCommands->MapAction(FGraphEditorCommands::Get().OpenInNewTab,
+				FExecuteAction::CreateSP(this, &FBlueprintEditor::OnOpenSelectedNodesInNewTab),
+				FCanExecuteAction::CreateSP(this, &FBlueprintEditor::CanOpenSelectedNodesInNewTab),
+				FIsActionButtonVisible::CreateSP(this, &FBlueprintEditor::CanOpenSelectedNodesInNewTab)
+			);
+
 			GraphEditorCommands->MapAction(FGraphEditorCommands::Get().EnableNodes,
 				FExecuteAction(),
 				FCanExecuteAction(),
@@ -6325,6 +6331,71 @@ bool FBlueprintEditor::CanExpandNodes() const
 			// If ResultEventNode is non-nullptr, it means it is sourced by an event, we do not want to expand events
 			const UEdGraphNode* ResultEventNode = nullptr;
 			return SelectedCallFunctionNode->GetFunctionGraph(ResultEventNode) != nullptr && ResultEventNode == nullptr;
+		}
+	}
+
+	return false;
+}
+
+void FBlueprintEditor::OnOpenSelectedNodesInNewTab()
+{
+	const FGraphPanelSelectionSet SelectedNodes = GetSelectedNodes();
+	for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectedNodes); NodeIt; ++NodeIt)
+	{
+		if (const UK2Node_Composite* CompositeNode = Cast<UK2Node_Composite>(*NodeIt))
+		{
+			if (CompositeNode->BoundGraph)
+			{
+				OpenDocument(CompositeNode->BoundGraph, FDocumentTracker::ForceOpenNewDocument);
+			}
+		}
+		else if (const UK2Node_MacroInstance* SelectedMacroInstanceNode = Cast<UK2Node_MacroInstance>(*NodeIt))
+		{
+			if (SelectedMacroInstanceNode->GetMacroGraph())
+			{
+				OpenDocument(SelectedMacroInstanceNode->GetMacroGraph(), FDocumentTracker::ForceOpenNewDocument);
+			}
+		}
+		else if (const UK2Node_CallFunction* SelectedCallFunctionNode = Cast<UK2Node_CallFunction>(*NodeIt))
+		{
+			const UEdGraphNode* ResultEventNode = nullptr;
+			const UEdGraph* FunctionGraph = SelectedCallFunctionNode->GetFunctionGraph(ResultEventNode);
+
+			if (FunctionGraph && !ResultEventNode)
+			{
+				OpenDocument(FunctionGraph, FDocumentTracker::ForceOpenNewDocument);
+			}
+		}
+	}
+}
+
+bool FBlueprintEditor::CanOpenSelectedNodesInNewTab() const
+{
+	const FGraphPanelSelectionSet SelectedNodes = GetSelectedNodes();
+	for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectedNodes); NodeIt; ++NodeIt)
+	{
+		if (const UK2Node_Composite* CompositeNode = Cast<UK2Node_Composite>(*NodeIt))
+		{
+			if (CompositeNode->BoundGraph)
+			{
+				return true;
+			}
+		}
+		else if (const UK2Node_MacroInstance* SelectedMacroInstanceNode = Cast<UK2Node_MacroInstance>(*NodeIt))
+		{
+			if (SelectedMacroInstanceNode->GetMacroGraph())
+			{
+				return true;
+			}
+		}
+		else if (const UK2Node_CallFunction* SelectedCallFunctionNode = Cast<UK2Node_CallFunction>(*NodeIt))
+		{
+			const UEdGraphNode* ResultEventNode = nullptr;
+			const UEdGraph* FunctionGraph = SelectedCallFunctionNode->GetFunctionGraph(ResultEventNode);
+
+			// Only allow opening a new tab if the call function isn't sourced by a custom event call,
+			// because in that case it just opens the current graph in a new tab which can be confusing and doesn't add any benefit to the user 
+			return FunctionGraph != nullptr && ResultEventNode == nullptr;
 		}
 	}
 

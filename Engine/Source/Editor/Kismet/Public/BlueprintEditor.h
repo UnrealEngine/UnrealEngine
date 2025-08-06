@@ -1026,6 +1026,9 @@ protected:
 	UE_API void OnExpandNodes();
 	UE_API bool CanExpandNodes() const;
 
+	UE_API void OnOpenSelectedNodesInNewTab();
+	UE_API bool CanOpenSelectedNodesInNewTab() const;
+
 	/**
 	* Move the given set of nodes to an average spot near the Source position
 	* 

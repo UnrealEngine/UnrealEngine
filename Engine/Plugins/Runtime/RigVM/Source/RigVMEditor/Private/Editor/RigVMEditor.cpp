@@ -44,6 +44,7 @@
 #include "Overrides/OverrideStatusDetailsObjectFilter.h"
 #include "Overrides/OverrideStatusDetailsWidgetBuilder.h"
 #include "Overrides/OverrideStatusDetailsWidgetBuilder.h"
+#include "GraphEditorActions.h"
 
 #if WITH_RIGVMLEGACYEDITOR
 #include "SKismetInspector.h"
@@ -1079,6 +1080,14 @@ void FRigVMEditorBase::CreateDefaultCommandsImpl()
 
 void FRigVMEditorBase::OnCreateGraphEditorCommands(TSharedPtr<FUICommandList> GraphEditorCommandsList)
 {
+	if (GraphEditorCommandsList.IsValid())
+	{
+		GraphEditorCommandsList->MapAction(FGraphEditorCommands::Get().OpenInNewTab,
+			FExecuteAction::CreateSP(StaticCastSharedRef<FRigVMEditorBase>(SharedRef()), &FRigVMEditorBase::OnOpenSelectedNodesInNewTab),
+			FCanExecuteAction::CreateSP(StaticCastSharedRef<FRigVMEditorBase>(SharedRef()), &FRigVMEditorBase::CanOpenSelectedNodesInNewTab),
+			FIsActionButtonVisible::CreateSP(StaticCastSharedRef<FRigVMEditorBase>(SharedRef()), &FRigVMEditorBase::CanOpenSelectedNodesInNewTab)
+		);
+	}
 }
 
 void FRigVMEditorBase::Compile()
@@ -3966,6 +3975,62 @@ void FRigVMEditorBase::SwapAssetReferences()
 
 	SwapFunctionsDialog->ShowNormal();
 }
+
+void FRigVMEditorBase::OnOpenSelectedNodesInNewTab()
+{
+	const TRigVMAssetInterfacePtr RigVMAsset = GetRigVMAsset();
+	if (RigVMAsset == nullptr)
+	{
+		return;
+	}
+
+	const FGraphPanelSelectionSet SelectedNodes = GetSelectedNodes();
+	for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectedNodes); NodeIt; ++NodeIt)
+	{
+		if (const URigVMEdGraphNode* EdGraphNode = Cast<URigVMEdGraphNode>(*NodeIt))
+		{
+			if (const URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(EdGraphNode->GetModelNode()))
+			{
+				UEdGraph* FoundEdGraph = nullptr;
+				if (const URigVMGraph* ContainedGraph = LibraryNode->GetContainedGraph())
+				{
+					FoundEdGraph = RigVMAsset->GetEdGraph(ContainedGraph);
+				}
+				else if (const URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(LibraryNode))
+				{
+					if (const URigVMLibraryNode* ReferencedNode = FunctionReferenceNode->LoadReferencedNode())
+					{
+						const URigVMFunctionEntryNode* EntryNode = ReferencedNode->GetEntryNode();
+						if (EntryNode != nullptr && EntryNode->GetGraph() != nullptr)
+						{
+							FoundEdGraph = RigVMAsset->GetEdGraph(EntryNode->GetGraph());
+						}
+					}
+				}
+
+				if (FoundEdGraph)
+				{
+					OpenDocument(FoundEdGraph, FDocumentTracker::ForceOpenNewDocument);
+				}
+			}
+		}
+	}
+}
+
+bool FRigVMEditorBase::CanOpenSelectedNodesInNewTab() const
+{
+	const FGraphPanelSelectionSet SelectedNodes = GetSelectedNodes();
+	for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectedNodes); NodeIt; ++NodeIt)
+	{
+		if (const URigVMEdGraphNode* EDGraphNode = Cast<URigVMEdGraphNode>(*NodeIt))
+		{
+			return Cast<URigVMLibraryNode>(EDGraphNode->GetModelNode()) != nullptr;
+		}
+	}
+
+	return false;
+}
+
 
 void FRigVMEditorBase::OnGraphNodeDropToPerform(TSharedPtr<FDragDropOperation> InDragDropOp, UEdGraph* InGraph, const FVector2f& InNodePosition, const FVector2f& InScreenPosition)
 {

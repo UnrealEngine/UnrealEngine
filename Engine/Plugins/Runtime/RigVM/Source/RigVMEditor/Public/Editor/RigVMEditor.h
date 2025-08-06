@@ -561,6 +561,8 @@ protected:
 	UE_API void SwapFunctionForAssets(const TArray<FAssetData>& InAssets, bool bSetupUndo);
 	UE_API void SwapAssetReferences();
 
+	UE_API void OnOpenSelectedNodesInNewTab();
+	UE_API bool CanOpenSelectedNodesInNewTab() const;
 
 	/** Once the log is collected update the graph */
 	UE_API void UpdateGraphCompilerErrors();
