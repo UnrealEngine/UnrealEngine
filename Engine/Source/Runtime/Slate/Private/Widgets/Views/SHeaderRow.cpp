@@ -870,6 +870,7 @@ void SHeaderRow::RegenerateWidgets()
 						.Value(WidthBinding)
 						.SizeRule(SSplitter::FractionOfParent)
 						.OnSlotResized(SSplitter::FOnSlotResized::CreateRaw(&SomeColumn, &FColumn::SetWidth))
+						.MinSize(SomeColumn.MinSize)
 						[
 							NewHeader
 						];
@@ -959,6 +960,7 @@ void SHeaderRow::RegenerateWidgets()
 					Splitter->AddSlot()
 						.SizeRule(SSplitter::SizeToContent)
 						.Resizable(false)
+						.MinSize(SomeColumn.MinSize)
 						[
 							SNew(SBox)
 							.WidthOverride(WidthBinding)
@@ -993,6 +995,7 @@ void SHeaderRow::RegenerateWidgets()
 						.SizeRule(SSplitter::SizeToContent)
 						.Resizable(true)
 						.OnSlotResized(SSplitter::FOnSlotResized::CreateRaw(&SomeColumn, &FColumn::SetWidth))
+						.MinSize(SomeColumn.MinSize)
 						[
 							SNew(SBox)
 							.WidthOverride(WidthBinding)

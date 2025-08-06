@@ -110,6 +110,7 @@ public:
 			, _FixedWidth()
 			, _ManualWidth()
 			, _OnWidthChanged()
+			, _MinSize( 0.0f )
 			, _HeaderContent()
 			, _HAlignHeader( HAlign_Fill )
 			, _VAlignHeader( VAlign_Fill )
@@ -139,6 +140,9 @@ public:
 			/** Set the Column Size Mode to Fill Sized. */
 			SLATE_ARGUMENT(TOptional< float >, FillSized)
 			SLATE_EVENT( FOnWidthChanged, OnWidthChanged )
+
+			/** Set the minimum column size when resizing. */
+			SLATE_ARGUMENT(float, MinSize)
 
 			SLATE_DEFAULT_SLOT( FArguments, HeaderContent )
 			SLATE_ARGUMENT( EHorizontalAlignment, HAlignHeader )
@@ -174,6 +178,7 @@ public:
 			, Width( 1.0f )
 			, DefaultWidth( 1.0f )
 			, OnWidthChanged( InArgs._OnWidthChanged)
+			, MinSize( InArgs._MinSize )
 			, SizeRule( EColumnSizeMode::Fill )
 			, HeaderContent( InArgs._HeaderContent )
 			, HeaderMenuContent( InArgs._MenuContent )
@@ -257,6 +262,9 @@ public:
 		float DefaultWidth;
 
 		FOnWidthChanged OnWidthChanged;
+
+		/** The minimum column size when resizing. */
+		float MinSize;
 
 		EColumnSizeMode::Type SizeRule;
 
