@@ -139,7 +139,7 @@ UClass* FindCommonBase(const TSharedRef<IPropertyHandle>& InPropertyHandle)
 	return CommonBase;
 }
 
-bool AddObjectProperties(const TSharedRef<IPropertyHandle>& InPropertyHandle, IDetailChildrenBuilder& InChildBuilder)
+bool AddObjectProperties(const TSharedRef<IPropertyHandle>& InPropertyHandle, IDetailChildrenBuilder& InChildBuilder, uint64 InDisallowedFlags)
 {
 	const UClass* ObjectClass = FindCommonBase(InPropertyHandle);
 	if (!ObjectClass)
@@ -151,6 +151,11 @@ bool AddObjectProperties(const TSharedRef<IPropertyHandle>& InPropertyHandle, ID
 
 	for (const FProperty* Property : TFieldRange<FProperty>(ObjectClass, EFieldIterationFlags::IncludeSuper))
 	{
+		if (Property->HasAnyPropertyFlags(InDisallowedFlags))
+		{
+			continue;
+		}
+
 		TSharedPtr<IPropertyHandle> PropertyHandle = InPropertyHandle->GetChildHandle(Property->GetFName());
 		if (!PropertyHandle.IsValid() || !PropertyHandle->IsValidHandle())
 		{

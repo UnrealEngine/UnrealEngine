@@ -61,7 +61,12 @@ namespace UE::SceneState::Editor
 	/** Finds the Common Class for all the Objects within the Object Property Handle */
 	SCENESTATEBLUEPRINTEDITOR_API UClass* FindCommonBase(const TSharedRef<IPropertyHandle>& InPropertyHandle);
 
-	/** Helper function to add the Common properties of the object property handle to the Child Builder */
-	SCENESTATEBLUEPRINTEDITOR_API bool AddObjectProperties(const TSharedRef<IPropertyHandle>& InPropertyHandle, IDetailChildrenBuilder& InChildBuilder);
+	/**
+	 * Helper function to add the Common properties of the object property handle to the Child Builder
+	 * @param InPropertyHandle the object property handle to get the common properties from
+	 * @param InChildBuilder the builder to add the properties to
+	 * @param InDisallowedFlags filter flags. Any property with any of these flags will be skipped 
+	 */
+	SCENESTATEBLUEPRINTEDITOR_API bool AddObjectProperties(const TSharedRef<IPropertyHandle>& InPropertyHandle, IDetailChildrenBuilder& InChildBuilder, uint64 InDisallowedFlags = CPF_DisableEditOnInstance);
 
 } // UE::SceneState::Editor
