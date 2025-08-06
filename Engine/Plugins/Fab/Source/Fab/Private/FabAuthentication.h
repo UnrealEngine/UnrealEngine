@@ -154,4 +154,6 @@ namespace FabAuthentication
 	* Callback that is fired when the delete persistent auth operation completes, either successfully or in error
 	*/
 	static void EOS_CALL DeletePersistentAuthCompleteCallbackFn(const EOS_Auth_DeletePersistentAuthCallbackInfo* Data);
+
+	static void EOS_CALL OnLogoutCallbackFn(const EOS_Auth_LogoutCallbackInfo* Data);
 }
