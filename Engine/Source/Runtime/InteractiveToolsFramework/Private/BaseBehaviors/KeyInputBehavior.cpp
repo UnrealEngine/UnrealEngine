@@ -95,6 +95,16 @@ void UKeyInputBehavior::ForceEndCapture(const FInputCaptureData& Data)
 	}
 }
 
+bool UKeyInputBehavior::IsKeyPressed(FKey InKey) const
+{
+	const int32 KeyIndex = TargetKeys.Find(InKey);
+	if (KeyIndex > -1)
+	{
+		return KeyActivations[KeyIndex];
+	}
+	return false;
+}
+
 void UKeyInputBehavior::InitializeKeyActivations()
 {
 	KeyActivations.SetNum(TargetKeys.Num());

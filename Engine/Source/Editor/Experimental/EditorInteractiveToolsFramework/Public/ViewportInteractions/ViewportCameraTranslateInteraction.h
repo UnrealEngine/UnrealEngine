@@ -27,8 +27,8 @@ public:
 	UE_API UViewportCameraTranslateInteraction();
 
 	//~ Begin IKeyInputBehaviorTarget
-	UE_API virtual void OnKeyPressed(const FKey& InKeyID) override;
-	UE_API virtual void OnKeyReleased(const FKey& InKeyID) override;
+	UE_API virtual void OnKeyPressed(const FKey& InKeyID) override {}
+	UE_API virtual void OnKeyReleased(const FKey& InKeyID) override {}
 	UE_API virtual void OnForceEndCapture() override;
 	//~ End IKeyInputBehaviorTarget
 
@@ -42,18 +42,12 @@ protected:
 	UE_API virtual TArray<TSharedPtr<FUICommandInfo>> GetCommands() const override;
 	//~ End UViewportInteractionBase
 
-	UE_API void UpdateKeyState(const FKey& InKeyID, bool bInIsPressed);
 	UE_API TArray<FKey> GetKeys() const;
 
 private:
 	TWeakObjectPtr<UKeyInputBehavior> KeyInputBehaviorWeak;
 
 	bool bUseNumpadKey = true;
-
-	float ForwardBackwardImpulse = 0.0f;
-	float RightLeftImpulse = 0.0f;
-	float WorldUpDownImpulse = 0.0f;
-	float LocalUpDownImpulse = 0.0f;
 };
 
 #undef UE_API

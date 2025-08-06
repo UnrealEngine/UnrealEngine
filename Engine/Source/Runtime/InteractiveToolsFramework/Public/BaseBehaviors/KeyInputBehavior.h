@@ -79,6 +79,10 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual FInputCaptureUpdate UpdateCapture(const FInputDeviceState& Input, const FInputCaptureData& Data) override;
 	INTERACTIVETOOLSFRAMEWORK_API virtual void ForceEndCapture(const FInputCaptureData& Data) override;
 
+	/**
+	 * @return Whether the given key is detected as pressed.
+	 */
+	INTERACTIVETOOLSFRAMEWORK_API bool IsKeyPressed(FKey InKey) const;
 
 	/**
     * The modifier set for this behavior
