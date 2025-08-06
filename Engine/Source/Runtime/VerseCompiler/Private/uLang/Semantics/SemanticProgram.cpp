@@ -1141,6 +1141,7 @@ void CSemanticProgram::PopulateCoreAPI()
     SEffectSet ConvergesReadsDecidesEffectSet = ConvertEffectClassesToEffectSet({ _convergesClass, _readsClass, _decidesClass }, EffectSets::FunctionDefault).GetValue();
     SEffectSet ComputesEffectSet              = ConvertEffectClassesToEffectSet({ _computesClass },                              EffectSets::FunctionDefault).GetValue();
     SEffectSet TransactsEffectSet             = ConvertEffectClassesToEffectSet({ _transactsClass },                             EffectSets::FunctionDefault).GetValue();
+    SEffectSet TransactsPredictsEffectSet     = ConvertEffectClassesToEffectSet({ _transactsClass, _predictsClass },             EffectSets::FunctionDefault).GetValue();
     SEffectSet TransactsDecidesEffectSet      = ConvertEffectClassesToEffectSet({ _transactsClass, _decidesClass },              EffectSets::FunctionDefault).GetValue();
     SEffectSet TransactsDecidesPredictsEffectSet      = ConvertEffectClassesToEffectSet({ _transactsClass, _decidesClass, _predictsClass },              EffectSets::FunctionDefault).GetValue();
 
@@ -1194,14 +1195,14 @@ void CSemanticProgram::PopulateCoreAPI()
             bFallible ? ConvergesDecidesEffectSet : ConvergesEffectSet);
     };
 
-    auto AddAssignOp = [this, LhsName, RhsName, CreateIntrinsicFunction, TransactsDecidesEffectSet, TransactsEffectSet](const CTypeBase* OpType, const CSymbol& FunctionName, bool bFallible = false) -> CFunction*
+    auto AddAssignOp = [this, LhsName, RhsName, CreateIntrinsicFunction, TransactsDecidesPredictsEffectSet, TransactsPredictsEffectSet](const CTypeBase* OpType, const CSymbol& FunctionName, bool bFallible = false) -> CFunction*
     {
         const CTypeBase* ReferenceType = &GetOrCreateReferenceType(OpType, OpType);
         return CreateIntrinsicFunction(
             FunctionName,
             /*Params =*/{{LhsName, ReferenceType}, {RhsName, OpType}},
             /*ReturnType =*/*OpType,
-            bFallible ? TransactsDecidesEffectSet : TransactsEffectSet);
+            bFallible ? TransactsDecidesPredictsEffectSet : TransactsPredictsEffectSet);
     };
 
     auto AddIntDivide = [this, LhsName, RhsName, CreateIntrinsicFunction, ConvergesDecidesEffectSet]() -> CFunction*
@@ -1306,7 +1307,7 @@ void CSemanticProgram::PopulateCoreAPI()
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
             GetOrCreateTupleType({&ArrayReferenceType, &ArrayType}),
             ArrayType,
-            TransactsEffectSet,
+            TransactsPredictsEffectSet,
             {ElementType.Get()},
             true);
         _ArrayAddAssignOp->_NegativeType = &FunctionType;
