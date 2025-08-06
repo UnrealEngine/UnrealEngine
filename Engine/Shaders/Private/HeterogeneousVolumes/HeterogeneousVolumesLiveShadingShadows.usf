@@ -54,7 +54,7 @@ int StochasticFilteringMode;
 int NumShadowMatrices;
 float4x4 TranslatedWorldToShadow[6];
 float4x4 ShadowToTranslatedWorld[6];
-float3 TranslatedWorldOrigin;
+float4 TranslatedWorldOrigin[6];
 
 int2 ShadowResolution;
 int MaxSampleCount;
@@ -584,10 +584,5 @@ void RenderVolumetricShadowMapForLightWithLiveShadingCS(
 		AVSM_SetLinkedListSampleData(RWVolumetricShadowLinkedListBuffer[PixelIndex], AVSM_CreateSampleData(0.0, Transmittance));
 		AVSM_SetLinkedListPrevPtr(RWVolumetricShadowLinkedListBuffer[PixelIndex], AVSM_NULL_PTR);
 		AVSM_SetLinkedListNextPtr(RWVolumetricShadowLinkedListBuffer[PixelIndex], AVSM_NULL_PTR);
-	}
-
-	if (Face == ShadowDebugTweak)
-	{
-		RWBeerShadowMapTexture[PixelCoord] = float4(Transmittance, 1);
 	}
 }

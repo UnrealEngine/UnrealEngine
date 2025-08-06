@@ -701,6 +701,11 @@ namespace HeterogeneousVolumes
 		return static_cast<EIndirectLightingMode>(FMath::Clamp(CVarHeterogeneousVolumesIndirectLightingMode.GetValueOnRenderThread(), 0, 2));
 	}
 
+	bool ShouldDepthSort()
+	{
+		return CVarHeterogeneousVolumesDepthSort.GetValueOnAnyThread() != 0;
+	}
+
 	bool ShouldApplyHeightFog()
 	{
 		return CVarHeterogeneousVolumesApplyHeightFog.GetValueOnRenderThread() != 0;
@@ -1160,8 +1165,7 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 				}
 
 				// Provide coarse depth-sorting, based on camera-distance to world centroid
-				bool bDepthSort = CVarHeterogeneousVolumesDepthSort.GetValueOnRenderThread() == 1;
-				if (bDepthSort)
+				if (HeterogeneousVolumes::ShouldDepthSort())
 				{
 					struct FDepthCompareHeterogeneousVolumes
 					{
@@ -1301,11 +1305,18 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 								FMatrix44f ShadowToTranslatedWorld[] = {
 									TranslatedWorldToShadow[0].Inverse()
 								};
-								FVector3f TranslatedWorldOrigin = ShadowToTranslatedWorld[0].GetOrigin();
+								FVector3f TranslatedWorldOrigin[] = {
+									ShadowToTranslatedWorld[0].GetOrigin()
+								};
+								FVector4f TranslatedWorldPlane[] = {
+									FVector4f::Zero()
+								};
+								FVector4f SplitDepths[] = {
+									FVector4f::Zero()
+								};
 
 								// Generic data
 								int32 MaxSampleCount = 2;
-								FVector4f TranslatedWorldPlane = FVector4f::Zero();
 								float DownsampleFactor = HeterogeneousVolumes::GetDownsampleFactor();
 								bool bIsDirectionalLight = false;
 								FRDGBufferRef VolumetricShadowLinkedListBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FAVSMLinkedListPackedData));
@@ -1316,6 +1327,7 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 									TranslatedWorldOrigin,
 									TranslatedWorldPlane,
 									TranslatedWorldToShadow,
+									SplitDepths,
 									ShadowMapResolution,
 									DownsampleFactor,
 									NumShadowMatrices,

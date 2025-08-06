@@ -18,9 +18,10 @@
 struct FAdaptiveVolumetricShadowMap
 {
 	float4x4 TranslatedWorldToShadow[6];
-	float3 TranslatedWorldOrigin;
+	float3 TranslatedWorldOrigin[6];
+	float4 TranslatedWorldPlane[6];
+	float4 SplitDepths[6];
 	float DownsampleFactor;
-	float4 TranslatedWorldPlane;
 
 	int2 Resolution;
 	int NumShadowMatrices;
@@ -53,7 +54,7 @@ bool AVSM_PixelAndDepth(
 			Pixel = clamp(ShadowPosition.xy * ShadowMap.Resolution - 0.5, 0, ShadowMap.Resolution - 1);
 			if (ShadowMap.bIsDirectionalLight)
 			{
-				Depth = dot(ShadowMap.TranslatedWorldPlane.xyz, TranslatedWorldPosition) + ShadowMap.TranslatedWorldPlane.w;
+				Depth = dot(ShadowMap.TranslatedWorldPlane[Face].xyz, TranslatedWorldPosition) + ShadowMap.TranslatedWorldPlane[Face].w;
 			}
 			return true;
 		}
@@ -434,39 +435,85 @@ float AVSM_SampleTransmittance(
 		return 1.0;
 	}
 
-	float Transmittance = 1.0;
+	float Transmittance[] = { 1.0, 1.0 };
+	float Alpha = 1.0;
 
-	int Face = 0;
-	if (AVSM.NumShadowMatrices > 1)
+	float Depth = length(TranslatedWorldPosition - View.TranslatedWorldCameraOrigin);
+
+	int Face[] = {
+		ShadowMap.NumShadowMatrices - 1,
+		ShadowMap.NumShadowMatrices - 1
+	};
+
+#if 0
+	if (View.GeneralPurposeTweak >= 0)
 	{
-		float3 LightDir = TranslatedWorldPosition - ShadowMap.TranslatedWorldOrigin;
+		Face[0] = max(View.GeneralPurposeTweak - 1, 0);
+		Face[1] = min(View.GeneralPurposeTweak, ShadowMap.NumShadowMatrices - 1);
+	}
+	else
+#endif
+	if (AVSM.bIsDirectionalLight)
+	{
+		// Find the highest quality cascade for the shade point
+		for (; Face[1] > 0; --Face[1])
+		{
+			float Far = ShadowMap.SplitDepths[Face[1]].y;
+			if (Depth <= Far)
+			{
+				break;
+			}
+		}
+		Face[0] = max(Face[1] - 1, 0);
+
+		// Apply near-far distance fades
+		float Near = ShadowMap.SplitDepths[Face[1]].x;
+		float NearFadeDist = ShadowMap.SplitDepths[Face[1]].z;
+		if (Depth - Near < NearFadeDist)
+		{
+			Alpha = saturate((Depth - Near) / NearFadeDist);
+			Face[0] = min(Face[1] + 1, ShadowMap.NumShadowMatrices - 1);
+		}
+
+		float Far = ShadowMap.SplitDepths[Face[1]].y;
+		float FarFadeDist = ShadowMap.SplitDepths[Face[1]].w;
+		if (Far - Depth < FarFadeDist)
+		{
+			Alpha = saturate((Far - Depth) / FarFadeDist);
+			Face[0] = max(Face[1] - 1, 0);
+		}
+	}
+	else if (AVSM.NumShadowMatrices > 1)
+	{
+		float3 LightDir = TranslatedWorldPosition - ShadowMap.TranslatedWorldOrigin[0];
 		float3 LightDirAbs = abs(LightDir);
 
-		Face = LightDirAbs[1] > LightDirAbs[0] ? 1 : 0;
-		Face = LightDirAbs[2] > LightDirAbs[Face] ? 2 : Face;
+		Face[0] = LightDirAbs[1] > LightDirAbs[0] ? 1 : 0;
+		Face[0] = LightDirAbs[2] > LightDirAbs[Face[0]] ? 2 : Face[0];
 
-		int FaceOffset = (sign(LightDir[Face]) > 0) ? 1 : 0;
-		Face = Face * 2 + FaceOffset;
+		int FaceOffset = (sign(LightDir[Face[0]]) > 0) ? 1 : 0;
+		Face[0] = Face[1] = Face[0] * 2 + FaceOffset;
 	}
 
 	float4 ShadowPositionAsFloat4 = 0;
 	float3 ShadowPosition = 0;
+	for (int Index = 0; Index < 2; ++Index)
 	{
-		ShadowPositionAsFloat4 = mul(float4(TranslatedWorldPosition, 1), ShadowMap.TranslatedWorldToShadow[Face]);
+		ShadowPositionAsFloat4 = mul(float4(TranslatedWorldPosition, 1), ShadowMap.TranslatedWorldToShadow[Face[Index]]);
 		if (ShadowPositionAsFloat4.w > 0)
 		{
 			ShadowPosition = ShadowPositionAsFloat4.xyz / ShadowPositionAsFloat4.w;
 			if (all(ShadowPosition.xyz > 0) || all(ShadowPosition.xy < 1))
 			{
 				float2 ShadowMapCoord = clamp(ShadowPosition.xy * ShadowMap.Resolution - 0.5, 0, ShadowMap.Resolution - 1);
-				float ShadowZ = length(TranslatedWorldPosition - ShadowMap.TranslatedWorldOrigin);
+				float ShadowZ = length(TranslatedWorldPosition - ShadowMap.TranslatedWorldOrigin[Face[Index]]);
 				if (ShadowMap.bIsDirectionalLight)
 				{
-					ShadowZ = dot(ShadowMap.TranslatedWorldPlane.xyz, TranslatedWorldPosition) + ShadowMap.TranslatedWorldPlane.w;
+					ShadowZ = dot(ShadowMap.TranslatedWorldPlane[Face[Index]].xyz, TranslatedWorldPosition) + ShadowMap.TranslatedWorldPlane[Face[Index]].w;
 				}
 
-			#define BILINEAR_INTERPOLATION 1
-			#if BILINEAR_INTERPOLATION
+#define BILINEAR_INTERPOLATION 1
+#if BILINEAR_INTERPOLATION
 				// Bilinear interpolation of shadow data
 				int2 ShadowMapCoordX[4] =
 				{
@@ -478,24 +525,24 @@ float AVSM_SampleTransmittance(
 
 				float TransmittanceX[4] =
 				{
-					AVSM_Sample(ShadowMap, Face, ShadowMapCoordX[0], ShadowZ),
-					AVSM_Sample(ShadowMap, Face, ShadowMapCoordX[1], ShadowZ),
-					AVSM_Sample(ShadowMap, Face, ShadowMapCoordX[2], ShadowZ),
-					AVSM_Sample(ShadowMap, Face, ShadowMapCoordX[3], ShadowZ)
+					AVSM_Sample(ShadowMap, Face[Index], ShadowMapCoordX[0], ShadowZ),
+					AVSM_Sample(ShadowMap, Face[Index], ShadowMapCoordX[1], ShadowZ),
+					AVSM_Sample(ShadowMap, Face[Index], ShadowMapCoordX[2], ShadowZ),
+					AVSM_Sample(ShadowMap, Face[Index], ShadowMapCoordX[3], ShadowZ)
 				};
 
 				float2 Weight = frac(ShadowMapCoord);
 				float TransmittanceY0 = lerp(TransmittanceX[0], TransmittanceX[1], Weight.x);
 				float TransmittanceY1 = lerp(TransmittanceX[2], TransmittanceX[3], Weight.x);
-				Transmittance = lerp(TransmittanceY0, TransmittanceY1, Weight.y);
-			#else
-				Transmittance = AVSM_Sample(ShadowMap, Face, ShadowMapCoord, ShadowZ);
-			#endif
+				Transmittance[Index] = lerp(TransmittanceY0, TransmittanceY1, Weight.y);
+#else
+				Transmittance[Index] = AVSM_Sample(ShadowMap, Face[Index], ShadowMapCoord, ShadowZ);
+#endif
 			}
 		}
 	}
 
-	return Transmittance;
+	return ((1.0 - Alpha) * Transmittance[0]) + (Alpha * Transmittance[1]);
 }
 
 FAdaptiveVolumetricShadowMap GetAdaptiveVolumetricShadowMap()
@@ -504,9 +551,10 @@ FAdaptiveVolumetricShadowMap GetAdaptiveVolumetricShadowMap()
 	for (int i = 0; i < 6; ++i)
 	{
 		ShadowMap.TranslatedWorldToShadow[i] = AVSM.TranslatedWorldToShadow[i];
+		ShadowMap.TranslatedWorldOrigin[i] = AVSM.TranslatedWorldOrigin[i];
+		ShadowMap.TranslatedWorldPlane[i] = AVSM.TranslatedWorldPlane[i];
+		ShadowMap.SplitDepths[i] = AVSM.SplitDepths[i];
 	}
-	ShadowMap.TranslatedWorldOrigin = AVSM.TranslatedWorldOrigin;
-	ShadowMap.TranslatedWorldPlane = AVSM.TranslatedWorldPlane;
 
 	ShadowMap.Resolution = AVSM.Resolution;
 	ShadowMap.DownsampleFactor = AVSM.DownsampleFactor;
@@ -530,9 +578,10 @@ FAdaptiveVolumetricShadowMap GetAdaptiveVolumetricShadowMapForCamera()
 	for (int i = 0; i < 6; ++i)
 	{
 		ShadowMap.TranslatedWorldToShadow[i] = CameraAVSM.TranslatedWorldToShadow[i];
+		ShadowMap.TranslatedWorldOrigin[i] = CameraAVSM.TranslatedWorldOrigin[i];
+		ShadowMap.TranslatedWorldPlane[i] = CameraAVSM.TranslatedWorldPlane[i];
+		ShadowMap.SplitDepths[i] = CameraAVSM.SplitDepths[i];
 	}
-	ShadowMap.TranslatedWorldOrigin = CameraAVSM.TranslatedWorldOrigin;
-	ShadowMap.TranslatedWorldPlane = CameraAVSM.TranslatedWorldPlane;
 
 	ShadowMap.Resolution = CameraAVSM.Resolution;
 	ShadowMap.DownsampleFactor = CameraAVSM.DownsampleFactor;

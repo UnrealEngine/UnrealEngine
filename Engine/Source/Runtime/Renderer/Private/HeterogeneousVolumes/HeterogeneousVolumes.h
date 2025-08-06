@@ -145,6 +145,7 @@ namespace HeterogeneousVolumes
 	bool UseLightingCacheForInscattering();
 	bool UseLightingCacheForTransmittance();
 	bool UseAdaptiveVolumetricShadowMapForSelfShadowing(const FPrimitiveSceneProxy* PrimitiveSceneProxy);
+	bool ShouldDepthSort();
 	bool ShouldApplyHeightFog();
 	bool ShouldApplyVolumetricFog();
 	bool SupportsOverlappingVolumes();
@@ -153,7 +154,18 @@ namespace HeterogeneousVolumes
 	bool UseAnalyticDerivatives();
 	bool SupportsLightType(uint32 LightType);
 	bool SupportsShadowForLightType(uint32 LightType);
-
+	bool SupportsCascadeShadowsForDirectionalLight();
+	
+	enum class ECascadeShadowMode
+	{
+		Disabled,
+		Frustums,
+		Clipmaps,
+		Autofit
+	};
+	ECascadeShadowMode GetCascadeShadowMode();
+	int32 GetCascadeShadowsQuantizationUnit();
+	
 	enum class EFogMode
 	{
 		Disabled,
@@ -463,8 +475,9 @@ struct FAVSMSamplePackedData
 
 BEGIN_UNIFORM_BUFFER_STRUCT(FAdaptiveVolumetricShadowMapUniformBufferParameters, )
 	SHADER_PARAMETER_ARRAY(FMatrix44f, TranslatedWorldToShadow, [6])
-	SHADER_PARAMETER(FVector3f, TranslatedWorldOrigin)
-	SHADER_PARAMETER(FVector4f, TranslatedWorldPlane)
+	SHADER_PARAMETER_ARRAY(FVector4f, TranslatedWorldOrigin, [6])
+	SHADER_PARAMETER_ARRAY(FVector4f, TranslatedWorldPlane, [6])
+	SHADER_PARAMETER_ARRAY(FVector4f, SplitDepths, [6])
 
 	SHADER_PARAMETER(FIntPoint, Resolution)
 	SHADER_PARAMETER(int32, NumShadowMatrices)
@@ -483,8 +496,9 @@ END_UNIFORM_BUFFER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FAdaptiveVolumetricShadowMapParameters, RENDERER_API)
 	SHADER_PARAMETER_ARRAY(FMatrix44f, TranslatedWorldToShadow, [6])
-	SHADER_PARAMETER(FVector3f, TranslatedWorldOrigin)
-	SHADER_PARAMETER(FVector4f, TranslatedWorldPlane)
+	SHADER_PARAMETER_ARRAY(FVector4f, TranslatedWorldOrigin, [6])
+	SHADER_PARAMETER_ARRAY(FVector4f, TranslatedWorldPlane, [6])
+	SHADER_PARAMETER_ARRAY(FVector4f, SplitDepths, [6])
 
 	SHADER_PARAMETER(FIntPoint, Resolution)
 	SHADER_PARAMETER(int32, NumShadowMatrices)
@@ -686,11 +700,25 @@ void ConvertBeerLawShadowMapToVolumetricShadowMap(
 	FRDGBufferRef& VolumetricShadowTransmittanceBuffer
 );
 
+void ConvertVolumetricShadowMapToBeerLawShadowMap(
+	FRDGBuilder& GraphBuilder,
+	const FSceneTextures& SceneTextures,
+	FViewInfo& View,
+	// Input
+	const FString& ShadowMapName,
+	FIntPoint ShadowMapResolution,
+	FIntVector GroupCount,
+	FRDGBufferRef VolumetricShadowLinkedListBuffer,
+	// Output
+	FRDGTextureRef& BeerShadowMapTexture
+);
+
 void CreateAdaptiveVolumetricShadowMapUniformBufferParameters(
 	FRDGBuilder& GraphBuilder,
-	const FVector3f& TranslatedWorldOrigin,
-	const FVector4f& TranslatedWorldPlane,
+	const FVector3f* TranslatedWorldOrigin,
+	const FVector4f* TranslatedWorldPlane,
 	const FMatrix44f* TranslatedWorldToShadow,
+	const FVector4f* SplitDepths,
 	FIntPoint VolumetricShadowMapResolution,
 	float VolumetricShadowMapDownsampleFactor,
 	int32 NumShadowMatrices,
@@ -704,9 +732,10 @@ void CreateAdaptiveVolumetricShadowMapUniformBufferParameters(
 
 void CreateAdaptiveVolumetricShadowMapUniformBuffer(
 	FRDGBuilder& GraphBuilder,
-	const FVector3f& TranslatedWorldOrigin,
-	const FVector4f& TranslatedWorldPlane,
+	const FVector3f* TranslatedWorldOrigin,
+	const FVector4f* TranslatedWorldPlane,
 	const FMatrix44f* TranslatedWorldToShadow,
+	const FVector4f* SplitDepths,
 	FIntPoint VolumetricShadowMapResolution,
 	float VolumetricShadowMapDownsampleFactor,
 	int32 NumShadowMatrices,
@@ -799,6 +828,18 @@ void DilateExistenceMask(
 	FIntVector ExistenceMaskTextureResolution,
 	// Output
 	FRDGTextureRef& DilatedExistenceTexture
+);
+
+void VisualizeCascades(
+	FRDGBuilder& GraphBuilder,
+	// Scene data
+	const FSceneTextures& SceneTextures,
+	const FScene* Scene,
+	const FViewInfo& View,
+	// Light data
+	const FLightSceneInfo* LightSceneInfo,
+	// Output
+	FRDGTextureRef& VisualizationTexture
 );
 
 void RenderAmbientOcclusionWithLiveShading(

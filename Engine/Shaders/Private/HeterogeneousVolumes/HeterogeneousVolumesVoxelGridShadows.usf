@@ -299,6 +299,36 @@ float RelativeErrorThreshold;
 RWBuffer<int> RWVolumetricShadowLinkedListAllocatorBuffer;
 RWStructuredBuffer<uint2> RWVolumetricShadowLinkedListBuffer;
 
+uint GetLinearIndex(uint Face, uint2 PixelCoord)
+{
+	uint LinearIndex = Face * ShadowResolution.x * ShadowResolution.y + PixelCoord.y * ShadowResolution.x + PixelCoord.x;
+	return LinearIndex;
+}
+
+[numthreads(THREADGROUP_SIZE_2D, THREADGROUP_SIZE_2D, 1)]
+void ClearVolumetricShadowMapCS(
+	uint2 GroupThreadId : SV_GroupThreadID,
+	uint3 DispatchThreadId : SV_DispatchThreadID
+)
+{
+	// Create screen ray
+	if (any(DispatchThreadId.xy >= ShadowResolution))
+	{
+		return;
+	}
+
+	uint Face = DispatchThreadId.z;
+	uint2 PixelCoord = DispatchThreadId.xy;
+	uint LinearIndex = GetLinearIndex(Face, PixelCoord);
+	int PixelIndex = LinearIndex * MaxSampleCount;
+
+	float Depth = 0.0;
+	float Transmittance = 1.0;
+	AVSM_SetLinkedListSampleData(RWVolumetricShadowLinkedListBuffer[PixelIndex], AVSM_CreateSampleData(Depth, Transmittance));
+	AVSM_SetLinkedListPrevPtr(RWVolumetricShadowLinkedListBuffer[PixelIndex], AVSM_NULL_PTR);
+	AVSM_SetLinkedListNextPtr(RWVolumetricShadowLinkedListBuffer[PixelIndex], AVSM_NULL_PTR);
+}
+
 // Debug
 struct FVolumetricShadowMapDebugData
 {
@@ -310,12 +340,6 @@ struct FVolumetricShadowMapDebugData
 };
 
 RWStructuredBuffer<FVolumetricShadowMapDebugData> RWDebugBuffer;
-
-uint GetLinearIndex(uint Face, uint2 PixelCoord)
-{
-	uint LinearIndex = Face * ShadowResolution.x * ShadowResolution.y + PixelCoord.y * ShadowResolution.x + PixelCoord.x;
-	return LinearIndex;
-}
 
 uint FindSampleIndexWithLowestError(
 	uint PixelIndex
@@ -827,6 +851,16 @@ struct FBeerShadowMapData
 	float Tau[2];
 };
 
+float4 PackBeerShadowMapData(FBeerShadowMapData Data)
+{
+	float4 PackedData;
+	PackedData.r = Data.T[0];
+	PackedData.g = Data.T[1];
+	PackedData.b = Data.Tau[0];
+	PackedData.a = Data.Tau[1];
+	return PackedData;
+}
+
 FBeerShadowMapData UnpackBeerShadowMapData(float4 PackedData)
 {
 	FBeerShadowMapData Data;
@@ -918,4 +952,40 @@ void ConvertBeerLawShadowMapToVolumetricShadowMapCS(
 	{
 		RWVolumetricShadowTransmittanceBuffer[TopLevelOffset + TopLevelIndex] = AVSM_PackSampleData(AVSM_CreateSampleData(ShadowData[1].X, ShadowData[1].Tau), IndirectionData);
 	}
+}
+
+[numthreads(THREADGROUP_SIZE_2D, THREADGROUP_SIZE_2D, 1)]
+void ConvertVolumetricShadowMapToBeerLawShadowMapCS(
+	uint3 DispatchThreadId : SV_DispatchThreadID
+)
+{
+	uint Face = DispatchThreadId.z;
+	uint2 PixelCoord = DispatchThreadId.xy;
+	if (any(PixelCoord >= ShadowResolution))
+	{
+		return;
+	}
+
+	uint LinearIndex = GetLinearIndex(Face, PixelCoord);
+	int PixelIndex = LinearIndex * MaxSampleCount;
+
+	FAVSMSampleData SampleData[] = {
+		AVSM_GetLinkedListSampleData(VolumetricShadowLinkedListBuffer0[PixelIndex]),
+		AVSM_CreateSampleData(0.0, 1.0)
+	};
+
+	int IndexPtr = AVSM_GetLinkedListNextPtr(VolumetricShadowLinkedListBuffer0[PixelIndex]);
+	while (IndexPtr != AVSM_NULL_PTR)
+	{
+		SampleData[1] = AVSM_GetLinkedListSampleData(VolumetricShadowLinkedListBuffer0[PixelIndex + IndexPtr]);
+		IndexPtr = AVSM_GetLinkedListNextPtr(VolumetricShadowLinkedListBuffer0[PixelIndex + IndexPtr]);
+	}
+
+	FBeerShadowMapData BeerData;
+	BeerData.T[0] = SampleData[0].X;
+	BeerData.T[1] = SampleData[1].X;
+	BeerData.Tau[0] = SampleData[0].Tau;
+	BeerData.Tau[1] = SampleData[1].Tau;
+	uint2 BeerPixelCoord = uint2(Face * ShadowResolution.x + PixelCoord.x, PixelCoord.y);
+	RWBeerShadowMapTexture[BeerPixelCoord] = PackBeerShadowMapData(BeerData);
 }
