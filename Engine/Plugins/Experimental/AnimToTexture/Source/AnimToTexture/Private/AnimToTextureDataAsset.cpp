@@ -2,6 +2,8 @@
 
 #include "AnimToTextureDataAsset.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimToTextureDataAsset)
+
 int32 UAnimToTextureDataAsset::GetIndexFromAnimSequence(const UAnimSequence* Sequence)
 {
 	const int32 NumSequences = AnimSequences.Num();

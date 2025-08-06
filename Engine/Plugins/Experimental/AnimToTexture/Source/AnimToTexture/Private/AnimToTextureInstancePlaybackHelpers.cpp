@@ -3,6 +3,8 @@
 #include "AnimToTextureInstancePlaybackHelpers.h"
 #include "AnimToTextureDataAsset.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimToTextureInstancePlaybackHelpers)
+
 bool UAnimToTextureInstancePlaybackLibrary::SetupInstancedMeshComponent(UInstancedStaticMeshComponent* InstancedMeshComponent, int32 NumInstances, bool bAutoPlay)
 {	
 	if (!InstancedMeshComponent)
