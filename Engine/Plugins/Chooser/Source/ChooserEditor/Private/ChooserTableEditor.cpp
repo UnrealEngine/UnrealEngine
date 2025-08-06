@@ -2314,17 +2314,6 @@ UChooserTable* FChooserTableEditor::CopySelectionInternal()
 		TArray<UChooserRowDetails*> SelectedRowsCopy = SelectedRows;
 		Algo::Sort(SelectedRowsCopy, [](UChooserRowDetails *A, UChooserRowDetails *B) { return A->Row<B->Row;});
 		
-		// copy all columns
-		CopyData->ColumnsStructs = Chooser->ColumnsStructs;
-		
-		// clear all column's cell data
-		for (FInstancedStruct& ColumnData : CopyData->ColumnsStructs)
-		{
-			FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
-			Column.SetNumRows(0);
-			Column.SetNumRows(SelectedRowsCopy.Num());
-		}
-		
 		if (SelectedRowsCopy.Num() > 0 && SelectedRowsCopy[0]->Row == ColumnWidget_SpecialIndex_Fallback)
 		{
 			SelectedRowsCopy.RemoveAt(0);
@@ -2353,9 +2342,28 @@ UChooserTable* FChooserTableEditor::CopySelectionInternal()
 					CopiedNestedChooser->Chooser = DuplicateNestedChooser(CopiedNestedChooser->Chooser, CopyData);
 				}
 			}
-			
+
 			CopyData->DisabledRows[RowIndex] = Chooser->DisabledRows[SelectedRowsCopy[RowIndex]->Row];
-			
+		}
+
+		// copy all columns
+		CopyData->ColumnsStructs = Chooser->ColumnsStructs;
+		for (FInstancedStruct& ColumnData : CopyData->ColumnsStructs)
+		{
+			FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
+			Column.Initialize(CopyData);
+		}
+
+		// clear all column's cell data
+		for (FInstancedStruct& ColumnData : CopyData->ColumnsStructs)
+		{
+			FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
+			Column.SetNumRows(0);
+			Column.SetNumRows(SelectedRowsCopy.Num());
+		}
+
+		for (int RowIndex = 0; RowIndex < SelectedRowsCopy.Num(); RowIndex++)
+		{
 			for (int ColumnIndex = 0; ColumnIndex < CopyData->ColumnsStructs.Num(); ColumnIndex++)
 			{
 				FChooserColumnBase& SourceColumn = Chooser->ColumnsStructs[ColumnIndex].GetMutable<FChooserColumnBase>();

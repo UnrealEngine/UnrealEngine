@@ -137,8 +137,8 @@ void FPoseSearchColumn::InsertRows(int Index, int Count)
 		for (int i = 0; i < Count; i++)
 		{
 			FPoseSearchDatabaseAnimationAsset NewAsset;
-			NewAsset.AnimAsset = GetReferencedObject(Index);
-			InternalDatabase->InsertAnimationAssetAt(NewAsset, Index);
+			NewAsset.AnimAsset = GetReferencedObject(Index + i);
+			InternalDatabase->InsertAnimationAssetAt(NewAsset, Index + i);
 		}
 	}
 
@@ -186,18 +186,18 @@ void FPoseSearchColumn::MoveRow(int SourceRowIndex, int TargetRowIndex)
 void FPoseSearchColumn::CopyRow(FChooserColumnBase& SourceColumn, int SourceRowIndex, int TargetRowIndex)
 {
 	check(InternalDatabase);
-	if (SourceRowIndex != TargetRowIndex)
-	{
-		if (const FPoseSearchDatabaseAnimationAsset* SourceAsset = InternalDatabase->GetDatabaseAnimationAsset(SourceRowIndex))
-		{
-			if (FPoseSearchDatabaseAnimationAsset* TargetAsset = InternalDatabase->GetMutableDatabaseAnimationAsset(TargetRowIndex))
-			{
-				FScopedTransaction ScopedTransaction(LOCTEXT("CopyRow","CopyRow FPoseSearchColumn"));
-				InternalDatabase->Modify();
-				*TargetAsset = *SourceAsset;
 
-				InternalDatabase->NotifySynchronizeWithExternalDependencies();
-			}
+	const FPoseSearchColumn& SourcePoseSearchColumn = static_cast<FPoseSearchColumn&>(SourceColumn);
+
+	if (const FPoseSearchDatabaseAnimationAsset* SourceAsset = SourcePoseSearchColumn.InternalDatabase->GetDatabaseAnimationAsset(SourceRowIndex))
+	{
+		if (FPoseSearchDatabaseAnimationAsset* TargetAsset = InternalDatabase->GetMutableDatabaseAnimationAsset(TargetRowIndex))
+		{
+			FScopedTransaction ScopedTransaction(LOCTEXT("CopyRow","CopyRow FPoseSearchColumn"));
+			InternalDatabase->Modify();
+			*TargetAsset = *SourceAsset;
+
+			InternalDatabase->NotifySynchronizeWithExternalDependencies();
 		}
 	}
 
@@ -235,7 +235,12 @@ float FPoseSearchColumn::EditorTestCost(int32 RowIndex) const
 
 FChooserParameterBase* FPoseSearchColumn::GetInputValue()
 {
-	return InputValue.GetMutablePtr<FChooserParameterBase>();
+	if (FChooserParameterBase* ChooserParameterBase = InputValue.GetMutablePtr<FChooserParameterBase>())
+	{
+		return ChooserParameterBase;
+	}
+
+	return &NullInputValue;
 }
 
 bool FPoseSearchColumn::HasFilters() const
@@ -389,7 +394,6 @@ void FPoseSearchColumn::SetOutputs(FChooserEvaluationContext& Context, int RowIn
 
 	for (const FSearchResult& SearchResult : ScratchArea.SearchResults)
 	{
-		check(SearchResult.IsValid() && SearchResult.Database == InternalDatabase);
 		if (const FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset())
 		{
 			const int32 SearchResultSourceAssetIdx = SearchIndexAsset->GetSourceAssetIdx();

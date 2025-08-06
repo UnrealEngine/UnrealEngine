@@ -34,6 +34,17 @@ struct FPoseHistoryContextProperty :  public FChooserParameterPoseHistoryBase
 	CHOOSER_PARAMETER_BOILERPLATE();
 };
 
+USTRUCT(Experimental)
+struct FPoseSearchColumnNullInputValue : public FChooserParameterBase
+{
+	GENERATED_BODY()
+
+	virtual void GetDisplayName(FText& OutName) const override
+	{
+		OutName = FText::FromString("FPoseSearchColumn");
+	}
+};
+
 USTRUCT(DisplayName = "Pose Match", Meta = (Experimental, Category = "Experimental", Tooltip = "This column filters out all assets except the one which is selected by motion matching query.  Results must be AnimationAssets with a PoseSearchBranchIn notify state.  It also outputs OutputStartTime to specify the frame which matched pose best.  To work as intended it must be placed last (furthest right) in the Chooser so that other filters are applied first."))
 struct FPoseSearchColumn : public FChooserColumnBase
 {
@@ -65,6 +76,10 @@ struct FPoseSearchColumn : public FChooserColumnBase
 	UPROPERTY(EditAnywhere, DisplayName = "Pose History", NoClear, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/PoseSearch.ChooserParameterPoseHistoryBase"), Category = "Data")
 	FInstancedStruct InputValue;
 	
+	// @todo: do we really need this? Currently used if InputValue is not set to be able to make FChooserTableEditor::PasteInternal work
+	UPROPERTY()
+	FPoseSearchColumnNullInputValue NullInputValue;
+
 	// Float output for the start time with the best matching pose
 	UPROPERTY(EditAnywhere, NoClear, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/Chooser.ChooserParameterFloatBase"), Category = "Output")
 	FInstancedStruct OutputStartTime;
