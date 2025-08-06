@@ -229,6 +229,16 @@ namespace UnrealBuildTool
 				{
 					await writer.WriteLineAsync("remote: false");
 				}
+				uint bucket = GetCacheBucket(action);
+				if (bucket != 0)
+				{
+					await writer.WriteLineAsync($"cache: {bucket}");
+				}
+				uint memoryGroup = GetMemoryGroup(action);
+				if (memoryGroup != 0)
+				{
+					await writer.WriteLineAsync($"memgroup: {memoryGroup}");
+				}
 				if (action.PrerequisiteActions.Any())
 				{
 					await writer.WriteAsync("dep: [");
@@ -846,7 +856,9 @@ namespace UnrealBuildTool
 				var (knownInputs, knownInputsCount) = BuildKnownInputs(action);
 
 				uint bucket = GetCacheBucket(action);
-				scheduler.EnqueueProcess(startInfo, action.Weight, enableDetour, canRunRemotely, prereqActionsSortIndex, knownInputs, knownInputsCount, bucket, action);
+				uint memoryGroup = GetMemoryGroup(action);
+				ulong predictedMemoryUsage = 0; // uba would do a better job scheduling if we knew approx memory usage
+				scheduler.EnqueueProcess(startInfo, action.Weight, enableDetour, canRunRemotely, prereqActionsSortIndex, knownInputs, knownInputsCount, bucket, memoryGroup, predictedMemoryUsage, action);
 
 				++totalActions;
 				cacheTotalActions += bucket != 0 ? 0 : 1;
@@ -1058,6 +1070,34 @@ namespace UnrealBuildTool
 			}
 
 			return bucket;
+		}
+
+		uint GetStringHash(string str, uint hash = 5381)
+		{
+			for (int idx = 0; idx < str.Length; idx++)
+			{
+				hash += (hash << 5) + str[idx];
+			}
+			return hash;
+		}
+
+		uint GetMemoryGroup(LinkedAction action)
+		{
+			if (action.ActionType != ActionType.Compile)
+				return 0;
+
+			FileItem? pch = action.ProducedItems.FirstOrDefault(i => i.HasExtension(".pch"));
+
+			if (pch == null)
+			{
+				pch = action.Inner.PrerequisiteItems.FirstOrDefault(i => i.HasExtension(".pch"));
+			}
+
+			if (pch != null)
+			{
+				return GetStringHash(pch.FullName);
+			}
+			return 1;
 		}
 
 		ulong GetActionRootsHandle(LinkedAction action)
