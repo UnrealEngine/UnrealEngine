@@ -4895,10 +4895,7 @@ private:
         //
         //   # auto-generated:
         //   block:
-        //     SelfID := PredictsServerRegisterObject(Self)
-        //     PredictsInitObjectField(SelfID, "X", Self.X)
-        //     PredictsInitObjectField(SelfID, "Y", Self.Y)
-        //     ...
+        //     PredictsServerRegisterObject(Self)
 
         // block:
         TSPtr<CExprCodeBlock> ClassBlockClause = MakeCodeBlock();
@@ -4912,75 +4909,15 @@ private:
         const CFunctionType* PredictsServerRegisterObjectFuncType =
             PredictsServerRegisterObjectFunc->_Signature.GetFunctionType();
 
-
-        //   SelfID := PredictsServerRegisterObject(Self)
-        TSRef<CExprIdentifierData> SelfID =
-            MakeFreshLocal(*ClassBlockClause,
-                           // := PredictsServerRegisterObject(Self)
-                           TSRef<CExprInvocation>::New(
-                               CExprInvocation::EBracketingStyle::Parentheses,
-                               TSRef<CExprIdentifierFunction>::New(*PredictsServerRegisterObjectFunc,
-                                                                   PredictsServerRegisterObjectFuncType),
-                               TSRef<CExprSelf>::New(Class)
-                           )
-                           .Map(&CExpressionBase::SetResultType, &_Program->_anyType)
-                           .Map(&CExprInvocation::SetResolvedCalleeType, PredictsServerRegisterObjectFuncType));
-
-        CFunction* PredictsInitObjectField =
-            FindDefinitionOrGlitch<CFunction>(ClassAst, "/Verse.org/Predicts/PredictsInitObjectField");
-        if (!PredictsInitObjectField)
-        {
-            return;
-        }
-        const CFunctionType* PredictsInitObjectFieldType = PredictsInitObjectField->_Signature.GetFunctionType();
-
-        // call PredictsInitObjectField on each field:
-        for (const CExpressionBase* FieldExpr : PredictsFields)
-        {
-            if (auto* DataField = AsNullable<CExprDataDefinition>(FieldExpr))
-            {
-                // PredictsInitObjectField(SelfID, "FieldName", Self.Field)
-
-                TSPtr<CExpressionBase> SelfDotField;
-                if (DataField->_DataMember->IsVar())
-                {
-                    SelfDotField = TSRef<CExprReferenceToValue>::New(
-                        TSRef<CExprPointerToReference>::New(
-                            TSRef<CExprIdentifierData>::New(
-                                *_Program, *DataField->_DataMember, TSRef<CExprSelf>::New(Class))));
-                }
-                else
-                {
-                    SelfDotField = TSRef<CExprIdentifierData>::New(*_Program, *DataField->_DataMember, TSRef<CExprSelf>::New(Class));
-                }
-                SelfDotField->SetResultType(SemanticTypeUtils::RemovePointer(DataField->_DataMember->GetType(), ETypePolarity::Positive));
-
-                ClassBlockClause->AppendSubExpr(
-                    TSRef<CExprInvocation>::New(
-                        CExprInvocation::EBracketingStyle::Parentheses,
-                        // PredictsInitObjectField(
-                        TSRef<CExprIdentifierFunction>::New(*PredictsInitObjectField, PredictsInitObjectFieldType),
-
-                        TSRef<CExprMakeTuple>::New()
-                        //                         SelfID,
-                        .Map(&CExprMakeTuple::AppendSubExpr, SelfID)
-                        //                         "FieldName",
-                        .Map(&CExprMakeTuple::AppendSubExpr,
-                             TSRef<CExprString>::New(CUTF8String("%s", DataField->_DataMember->AsNameCString()))
-                             .Map(&CExpressionBase::SetResultType, _Program->_stringAlias->GetType()))
-                        //                         Self.Field
-                        .Map(&CExprMakeTuple::AppendSubExpr, SelfDotField)
-
-                        .Map(&CExpressionBase::SetResultType,
-                             &_Program->GetOrCreateTupleType({
-                                     &_Program->_anyType,
-                                     _Program->_stringAlias->GetType(),
-                                     SemanticTypeUtils::RemovePointer(DataField->_DataMember->GetType(), ETypePolarity::Positive)})))
-                    .Map(&CExpressionBase::SetResultType, &_Program->_voidType)
-                    .Map(&CExprInvocation::SetResolvedCalleeType, PredictsInitObjectFieldType)
-                );
-            }
-        }
+        // PredictsServerRegisterObject(Self)
+		ClassBlockClause->AppendSubExpr(
+			TSRef<CExprInvocation>::New(
+				CExprInvocation::EBracketingStyle::Parentheses,
+				TSRef<CExprIdentifierFunction>::New(*PredictsServerRegisterObjectFunc, PredictsServerRegisterObjectFuncType),
+				TSRef<CExprSelf>::New(Class)
+			)
+			.Map(&CExpressionBase::SetResultType, &_Program->_anyType)
+			.Map(&CExprInvocation::SetResolvedCalleeType, PredictsServerRegisterObjectFuncType));
 
         ClassAst->PrependMember(ClassBlockClause.AsRef());
         _Program->_PredictsClasses.Insert(Class);
@@ -11523,48 +11460,43 @@ private:
                 if (ExprCtx.ReferenceableContext == NotInReferenceableContext
                     || !DataDefinition->IsVarWritableFrom(*_Context._Scope))
                 {
-                    if (bIsPredictsAccess)
-                    {
-                        Result = ReplaceMapping(*Result,
-                                                SynthesizePredictsVarAccess(EPredictsVarAccess::Read,
-                                                                            IdentifierContext,
-                                                                            DataDefinition));
-                    }
-                    else
-                    {
-                        TSRef<CExpressionBase> PointerToReference = Result;
+					TSRef<CExpressionBase> PointerToReference = Result;
 
-                        {
-                            SEffectSet RequiredEffects = EffectSets::Reads;
-                            if (IsLocalVar(*DataDefinition))
-                            {
-                                RequiredEffects &= ~EffectSets::Dictates;
-                            }
-                            RequireEffects(*IdentifierData, RequiredEffects, ExprCtx.AllowedEffects, "mutable data read");
-                        }
+					{
+						SEffectSet RequiredEffects = EffectSets::Reads;
+						if (DataDefinition->HasPredictsAttribute() || IsLocalVar(*DataDefinition))
+						{
+							RequiredEffects &= ~EffectSets::Dictates;
+						}
+						RequireEffects(*IdentifierData, RequiredEffects, ExprCtx.AllowedEffects, "mutable data read");
+					}
 
-                        Result = ReplaceMapping(*PointerToReference, TSRef<CExprReferenceToValue>::New(Move(Result)));
+					Result = ReplaceMapping(*PointerToReference, TSRef<CExprReferenceToValue>::New(Move(Result)));
 
-                        EnqueueDeferredTask(Deferred_Type, [this, DataDefinition, Result, PointerToReference]
-                        {
-                            if (DataDefinition->GetType())
-                            {
-                                const CNormalType& DataType = DataDefinition->GetType()->GetNormalType();
-                                const CPointerType& DataPointerType = DataType.AsChecked<CPointerType>();
-                                Result->SetResultType(DataPointerType.PositiveValueType());
-                            }
-                            else
-                            {
-                                AppendGlitch(*PointerToReference,
-                                             EDiagnostic::ErrSemantic_Unimplemented,
-                                             "Can't access a data definition's value from a preceding expression.");
-                                Result->SetResultType(_Program->GetDefaultUnknownType());
-                            }
-                        });
-                    }
+					EnqueueDeferredTask(Deferred_Type, [this, DataDefinition, Result, PointerToReference]
+					{
+						if (DataDefinition->GetType())
+						{
+							const CNormalType& DataType = DataDefinition->GetType()->GetNormalType();
+							const CPointerType& DataPointerType = DataType.AsChecked<CPointerType>();
+							Result->SetResultType(DataPointerType.PositiveValueType());
+						}
+						else
+						{
+							AppendGlitch(*PointerToReference,
+										 EDiagnostic::ErrSemantic_Unimplemented,
+										 "Can't access a data definition's value from a preceding expression.");
+							Result->SetResultType(_Program->GetDefaultUnknownType());
+						}
+					});
                 }
                 else if (ExprCtx.ReferenceableContext == InReferenceableContext && bIsPredictsAccess)
                 {
+					{
+						SEffectSet RequiredEffects = EffectSets::Reads & ~EffectSets::Dictates;
+						RequireEffects(*IdentifierData, RequiredEffects, ExprCtx.AllowedEffects, "mutable data read");
+					}
+
                     Result = ReplaceMapping(*Result,
                                             SynthesizePredictsVarAccess(EPredictsVarAccess::Write,
                                                                         IdentifierContext,
@@ -11579,13 +11511,6 @@ private:
                         EDiagnostic::ErrSemantic_Unimplemented,
                         "Module-scoped `var` may only be partially read or written, e.g. `ModuleVar[Player]` or `set ModuleVar[Player] = ...`.");
                 }
-            }
-            else if (!DataDefinition->IsVar() && bIsPredictsAccess)
-            {
-                Result = ReplaceMapping(*Result,
-                                        SynthesizePredictsVarAccess(EPredictsVarAccess::Read,
-                                                                    IdentifierContext,
-                                                                    DataDefinition));
             }
             else
             {
@@ -18005,14 +17930,6 @@ private:
                     return;
                 }
 
-                if (DataDefAst->_DataMember->IsNative())
-                {
-                    AppendGlitch(*DataDefAst,
-                                 EDiagnostic::ErrSemantic_Unimplemented,
-                                 "<native> cannot be used with <predicts> yet.");
-                    return;
-                }
-
                 EnqueueDeferredTask(Deferred_OpenFunctionBodyExpressions, [this, DataDefAst]
                 {
                     const CTypeBase* DataType =
@@ -18892,7 +18809,7 @@ private:
         }
 
         return &IdentifierFunc->_Function == _Program->_PredictsGetDataRef;
-    }
+	}
     
     //-------------------------------------------------------------------------------------------
     struct SCustomAccessorClassVarLhs

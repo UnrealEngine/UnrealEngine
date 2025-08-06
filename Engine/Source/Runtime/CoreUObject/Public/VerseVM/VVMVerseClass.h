@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+
+#include "Containers/AnsiString.h"
 #include "Misc/NotNull.h"
 #include "UObject/Class.h"
 #include "UObject/ObjectMacros.h"
@@ -247,6 +249,9 @@ public:
 	TArray<FName> PredictsFunctionNames;
 
 	UPROPERTY()
+	TMap<FAnsiString, FName> PredictsVarNames;
+
+	UPROPERTY()
 	TMap<TFieldPath<FInt64Property>, FVerseIntConstraints> IntPropertyConstraints;
 
 	UPROPERTY()
@@ -322,6 +327,21 @@ public:
 	bool IsPersistable() const { return (SolClassFlags & VCLASS_Persistable) != VCLASS_None; }
 
 	void SetNativeBound() { SolClassFlags |= VCLASS_NativeBound; }
+
+	const FName* FindPredictsVarPropertyName(const FAnsiString& VarName)
+	{
+		const UVerseClass* VerseClass = this;
+		while (VerseClass)
+		{
+			if (const FName* VarPropertyName = VerseClass->PredictsVarNames.Find(VarName))
+			{
+				return VarPropertyName;
+			}
+
+			VerseClass = Cast<UVerseClass>(VerseClass->GetSuperClass());
+		}
+		return nullptr;
+	}
 
 	const FVerseClassVarAccessors* FindAccessors(FName VarName) const
 	{
