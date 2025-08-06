@@ -745,6 +745,9 @@ struct FActivity
 						~FActivity() = default;
 	void				SetSink(FTicketSink&& InSink, UPTRINT Param);
 	void				SetDestination(FIoBuffer* InDest);
+	void				Cancel();
+	void				Done();
+	void				Fail(const FOutcome& Outcome);
 	FHost*				GetHost() const;
 	UPTRINT				GetSinkParam() const;
 	FIoBuffer&			GetContent() const;
@@ -770,6 +773,9 @@ struct FActivity
 		Failed,
 		_Num,
 	};
+
+	void				CallSink();
+	void				ChangeState(EState InState, uint32 Param=0);
 
 	EState				State = EState::None;
 	uint8				IsKeepAlive : 1;
@@ -815,6 +821,65 @@ void FActivity::SetSink(FTicketSink&& InSink, UPTRINT Param)
 void FActivity::SetDestination(FIoBuffer* InDest)
 {
 	Dest = InDest;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FActivity::Cancel()
+{
+	if (State >= FActivity::EState::Completed)
+	{
+		return;
+	}
+
+	ChangeState(FActivity::EState::Cancelled);
+	CallSink();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FActivity::Done()
+{
+	ChangeState(EState::RecvDone);
+	CallSink();
+	ChangeState(EState::Completed);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FActivity::Fail(const FOutcome& Outcome)
+{
+	if (State == EState::Failed)
+	{
+		return;
+	}
+
+	ChangeState(EState::Failed);
+
+	IsKeepAlive = 0;
+	ErrorReason = Outcome.GetMessage().GetData();
+	StateParam = uint32(Outcome.GetErrorCode());
+
+	CallSink();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FActivity::ChangeState(EState InState, uint32 Param)
+{
+	check(State != InState);
+
+	Trace(this, ETrace::StateChange, uint32(InState));
+
+	State = InState;
+	StateParam = Param;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FActivity::CallSink()
+{
+	static uint32 Scope = LaneTrace_NewScope("Iax/Sink");
+	FLaneTrace* Lane = LaneEstate_Lookup(GActivityTraceEstate, this);
+	FLaneTraceScope _(Lane, Scope);
+
+	FTicketStatus& SinkArg = *(FTicketStatus*)this;
+	Sink(SinkArg);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -873,16 +938,6 @@ const FStopwatch& FActivity::GetStopwatch() const
 
 
 ////////////////////////////////////////////////////////////////////////////////
-static void Activity_ChangeState(FActivity* Activity, FActivity::EState InState, uint32 Param=0)
-{
-	Trace(Activity, ETrace::StateChange, uint32(InState));
-
-	check(Activity->State != InState);
-	Activity->State = InState;
-	Activity->StateParam = Param;
-}
-
-////////////////////////////////////////////////////////////////////////////////
 static int32 Activity_Rewind(FActivity* Activity)
 {
 	using EState = FActivity::EState;
@@ -896,38 +951,11 @@ static int32 Activity_Rewind(FActivity* Activity)
 	if (Activity->State == EState::RecvMessage)
 	{
 		Activity->Buffer.Resize(Activity->StateParam);
-		Activity_ChangeState(Activity, EState::Send);
+		Activity->ChangeState(FActivity::EState::Send);
 		return 1;
 	}
 
 	return -1;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-static void Activity_CallSink(FActivity* Activity)
-{
-	static uint32 Scope = LaneTrace_NewScope("Iax/Sink");
-	FLaneTrace* Lane = LaneEstate_Lookup(GActivityTraceEstate, Activity);
-	FLaneTraceScope _(Lane, Scope);
-
-	FTicketStatus& SinkArg = *(FTicketStatus*)Activity;
-	Activity->Sink(SinkArg);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-static void Activity_SetError(FActivity* Activity, const char* Reason, int32 Code=-1)
-{
-	Activity->IsKeepAlive = 0;
-	Activity->ErrorReason = Reason;
-
-	Code = (Code < 0) ? LastSocketResult() : Code;
-	Activity_ChangeState(Activity, FActivity::EState::Failed, Code);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-static void Activity_SetError(FActivity* Activity, const FOutcome& Outcome)
-{
-	Activity_SetError(Activity, Outcome.GetMessage().GetData(), Outcome.GetErrorCode());
 }
 
 
