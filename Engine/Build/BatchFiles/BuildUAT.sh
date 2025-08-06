@@ -59,7 +59,7 @@ fi
 
 if [ $PERFORM_REBUILD -eq 1 ]; then
   echo "Building AutomationTool..."
-  dotnet build Programs/AutomationTool/AutomationTool.csproj -c Development -v "$MSBuild_Verbosity"
+  "$SCRIPT_DIR/DotnetRetry.sh" build Programs/AutomationTool/AutomationTool.csproj -c Development -v "$MSBuild_Verbosity"
   if [ $? -ne 0 ]; then
     echo "AutomationTool compilation failed"
     popd >/dev/null || exit 1
@@ -67,7 +67,7 @@ if [ $PERFORM_REBUILD -eq 1 ]; then
   fi
 
   echo "Publishing AutomationTool..."
-  dotnet publish Programs/AutomationTool/AutomationTool.csproj -c Development --output ../Binaries/DotNET/AutomationTool --no-build -v "$MSBuild_Verbosity"
+  "$SCRIPT_DIR/DotnetRetry.sh" publish Programs/AutomationTool/AutomationTool.csproj -c Development --output ../Binaries/DotNET/AutomationTool --no-build -v "$MSBuild_Verbosity"
   if [ $? -ne 0 ]; then
     echo "AutomationTool publish failed"
     popd >/dev/null || exit 1
