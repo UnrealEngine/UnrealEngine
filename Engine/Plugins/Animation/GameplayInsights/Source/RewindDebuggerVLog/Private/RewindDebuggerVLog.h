@@ -47,7 +47,6 @@ private:
 	int32 ScreenTextY = 0;
 
 	FDelegateHandle DelegateHandle;
-	UFont* MonospaceFont = nullptr;
 
 	TArray<uint64> DebuggedObjectIds;
 	TArray<FVisualLogEntry> ImmediateRenderQueue;

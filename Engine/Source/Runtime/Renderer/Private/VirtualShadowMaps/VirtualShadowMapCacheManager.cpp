@@ -1033,12 +1033,6 @@ FScreenPassTexture FVirtualShadowMapArrayCacheManager::AddVisualizePass(FRDGBuil
 #if !UE_BUILD_SHIPPING
 	if (Pass == EVSMVisualizationPostPass::PostEditorPrimitives && (FVirtualShadowMap::GetEnabledStatSections() & EVSMStatSection::Clusters))
 	{
-		if (!MonospaceFont)
-		{
-			FTopLevelAssetPath MonospaceFontPath = FTopLevelAssetPath("/Engine/EngineFonts/DroidSansMono.DroidSansMono");
-			MonospaceFont = LoadObject<UFont>(nullptr, *MonospaceFontPath.ToString());
-		}
-		
 		AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("NPFDiagnostics"), View, Output,
 			[&](FCanvas& Canvas)
 			{
@@ -1078,7 +1072,7 @@ FScreenPassTexture FVirtualShadowMapArrayCacheManager::AddVisualizePass(FRDGBuil
 						MessageBoxCharacters.X = FMath::Max(MessageBoxCharacters.X, Message.Len());
 					}
 
-					FVector2D CharSize = MeasureString(TEXT("A"), MonospaceFont);
+					FVector2D CharSize = MeasureString(TEXT("A"), GEngine->GetMonospaceFont());
 					MessageBoxSize = CharSize * MessageBoxCharacters + FVector2D(10, 10);
 				}
 				
@@ -1091,7 +1085,7 @@ FScreenPassTexture FVirtualShadowMapArrayCacheManager::AddVisualizePass(FRDGBuil
 				int Y = 0;
 				for (const FString& Message : NPFDiagnosticMessages)
 				{
-					Y += DrawString(BaselineX, BaselineY + Y, Message, FLinearColor::White, MonospaceFont).Y;
+					Y += DrawString(BaselineX, BaselineY + Y, Message, FLinearColor::White, GEngine->GetMonospaceFont()).Y;
 				}
 			});
 		NPFDiagnosticMessages.SetNum(0, EAllowShrinking::No);

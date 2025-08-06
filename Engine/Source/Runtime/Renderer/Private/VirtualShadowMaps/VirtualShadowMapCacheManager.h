@@ -543,7 +543,6 @@ private:
 	TArray<FString> NPFDiagnosticMessages {};
 	TMap<uint32, uint8> NPFDiagnosticTimer {};
 
-	TObjectPtr<UFont> MonospaceFont = nullptr;
 #endif // UE_BUILD_SHIPPING
 
 	FShadowInvalidatingInstancesImplementation ShadowInvalidatingInstancesImplementation;

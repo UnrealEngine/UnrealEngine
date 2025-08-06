@@ -3045,7 +3045,7 @@ public:
 	/**
 	 * Gets the engine's default monospace font.
 	 *
-	 * @return Subtitle font.
+	 * @return Monospace font.
 	 */
 	static ENGINE_API class UFont* GetMonospaceFont();
 
