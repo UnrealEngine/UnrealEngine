@@ -457,6 +457,9 @@ namespace Metasound::Editor
 			Based on UEditorUtilityWidgetBlueprint::ChangeTabWorld */
 		void ChangeUserPresetWidgetWorld(UWorld* World, EMapChangeType MapChangeType);
 
+		/** Reload preset widget tab on associated widget blueprint recompile */
+		void OnPresetWidgetBlueprintCompiled(UBlueprint* Blueprint);
+
 		/** Builds the toolbar widget for the Metasound editor */
 		void ExtendToolbarInternal();
 
