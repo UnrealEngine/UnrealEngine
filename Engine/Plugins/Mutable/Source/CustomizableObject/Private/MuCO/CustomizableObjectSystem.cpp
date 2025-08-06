@@ -852,12 +852,6 @@ void UCustomizableObjectSystem::InitSystem()
 	check(Private->Streamer != nullptr);
 	Private->MutableSystem->SetStreamingInterface(Private->Streamer);
 
-	// Set up the external image provider, for image parameters.
-	TSharedPtr<FUnrealMutableResourceProvider> Provider = MakeShared<FUnrealMutableResourceProvider>();
-	check(Provider != nullptr);
-	Private->ResourceProvider = Provider;
-	Private->MutableSystem->SetExternalResourceProvider(Provider);
-
 	GetPrivate()->DefaultInstanceLODManagement = NewObject<UCustomizableInstanceLODManagement>();
 	check(GetPrivate()->DefaultInstanceLODManagement != nullptr);
 	GetPrivate()->CurrentInstanceLODManagement = GetPrivate()->DefaultInstanceLODManagement;
@@ -1160,7 +1154,7 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 	const FName InstanceName = GetFNameSafe(Instance);
 	UE_LOG(LogMutable, Verbose, TEXT("Finished Update Skeletal Mesh Async. CustomizableObject=%s Instance=%s, Frame=%d  QueueTime=%f, UpdateTime=%f"), *ObjectName.ToString(), *InstanceName.ToString(), GFrameNumber, Context->QueueTime, Context->UpdateTime);
 	
-	if (SystemPrivate && FLogBenchmarkUtil::IsBenchmarkingReportingEnabled())
+	if (SystemPrivate && FLogBenchmarkUtil::IsBenchmarkingReportingEnabled())	
 	{
 		FFunctionGraphTask::CreateAndDispatchWhenReady( // Calling Benchmark in a task so we make sure we exited all scopes.
 		[Context]()
@@ -3214,11 +3208,7 @@ namespace impl
 		}
 		
 		UCustomizableObjectSystemPrivate* CustomizableObjectSystemPrivate = System->GetPrivate();
-
-		// Unregister the current CO from the external resource provider.
-		check(IsInGameThread());
-		CustomizableObjectSystemPrivate->ResourceProvider->SetCurrentObject(nullptr);
-
+		
 		// Next Task: Release Mutable. We need this regardless if we cancel or not
 		//-------------------------------------------------------------		
 		const  TSharedPtr<mu::FSystem> MutableSystem = CustomizableObjectSystemPrivate->MutableSystem;
@@ -3566,13 +3556,6 @@ namespace impl
 		Operation->ImageIdRegistry = ObjectPrivate->ImageIdRegistry;
 		Operation->MaterialIdRegistry = ObjectPrivate->MaterialIdRegistry;
 
-		// Register the current CO into the external resource provider for runtime meshes and images.
-		// It is needed to get access to the bone map when converting meshes at runtime, for example.
-		if (SystemPrivate->ResourceProvider)
-		{
-			SystemPrivate->ResourceProvider->SetCurrentObject(Object);
-		}
-
 		UE::Tasks::FTask CacheRuntimeTexturesEvent = UE::Tasks::MakeCompletedTask<void>();
 
 #if WITH_EDITOR
@@ -3607,7 +3590,7 @@ namespace impl
 				}
 			
 				const UModelResources& ModelResources = Object->GetPrivate()->GetModelResourcesChecked();
-				System->GetPrivate()->GetResourceProviderChecked()->CacheRuntimeReferencedImages(Operation->Model.ToSharedRef(), ModelResources.RuntimeReferencedTextures);
+				Operation->ExternalResourceProvider->CacheRuntimeReferencedImages(ModelResources.RuntimeReferencedTextures);
 				Event.Trigger();
 			}));
 		}
@@ -3696,19 +3679,24 @@ namespace impl
 			SystemPrivate->MutableTaskGraph.AllowLaunchingMutableTaskLowPriority(false, false);
 
 			const TSharedPtr<mu::FSystem> MutableSystem = SystemPrivate->MutableSystem;
+
+			const TSharedRef<FBoneNames> BoneNames = MakeShared<FBoneNames>(*Object->GetPrivate()->GetModelResources());
+			Operation->BoneNames = BoneNames;
+			
+			Operation->ExternalResourceProvider = MakeShared<FUnrealMutableResourceProvider>(BoneNames);
 			
 			if (Operation->bLiveUpdateMode)
 			{
 				if (Operation->InstanceID == 0)
 				{
 					// It's the first update since the instance was put in LiveUpdate Mode, this ID will be reused from now on
-					Operation->InstanceID = MutableSystem->NewInstance(Operation->Model);
+					Operation->InstanceID = MutableSystem->NewInstance(Operation->Model, Operation->ExternalResourceProvider);
 					UE_LOG(LogMutable, Verbose, TEXT("Creating Mutable instance with id [%d] for reuse "), Operation->InstanceID);
 				}
 				else
 				{
 					// The instance was already in LiveUpdate Mode, the ID is reused
-					check(Operation->InstanceID);
+					MutableSystem->ReuseInstance(Operation->InstanceID, Operation->ExternalResourceProvider);
 					UE_LOG(LogMutable, Verbose, TEXT("Reusing Mutable instance with id [%d] "), Operation->InstanceID);
 				}
 			}
@@ -3716,7 +3704,7 @@ namespace impl
 			{
 				// In non-LiveUpdate mode, we are forcing the recreation of mutable-side instances with every update.
 				check(Operation->InstanceID == 0);
-				Operation->InstanceID = MutableSystem->NewInstance(Operation->Model);
+				Operation->InstanceID = MutableSystem->NewInstance(Operation->Model, Operation->ExternalResourceProvider);
 				UE_LOG(LogMutable, Verbose, TEXT("Creating Mutable instance with id [%d] "), Operation->InstanceID);
 			}
 
@@ -4511,13 +4499,6 @@ bool UCustomizableObjectSystemPrivate::IsMutableAnimInfoDebuggingEnabled() const
 #else
 	return false;
 #endif
-}
-
-
-FUnrealMutableResourceProvider* UCustomizableObjectSystemPrivate::GetResourceProviderChecked() const
-{
-	check(ResourceProvider)
-	return ResourceProvider.Get();
 }
 
 

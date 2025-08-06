@@ -143,25 +143,33 @@ namespace mu
 
 	TSharedRef<CodeRunner> CodeRunner::Create(
 		const FSettings& InSettings,
-		class FSystem::Private* InSystem,
+		FSystem::Private* InSystem,
 		EExecutionStrategy InExecutionStrategy,
 		const TSharedPtr<const FModel>& InModel,
 		const FParameters* InParams,
 		OP::ADDRESS At,
-		uint32 InLODMask, uint8 ExecutionOptions, int32 InImageLOD, FScheduledOp::EType Type)
+		uint32 InLODMask,
+		uint8 ExecutionOptions,
+		int32 InImageLOD,
+		FScheduledOp::EType Type,
+		const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider)
 	{
 		return MakeShared<CodeRunner>(FPrivateToken {},
-				InSettings, InSystem, InExecutionStrategy, InModel, InParams, At, InLODMask, ExecutionOptions, InImageLOD, Type);
+				InSettings, InSystem, InExecutionStrategy, InModel, InParams, At, InLODMask, ExecutionOptions, InImageLOD, Type, ExternalResourceProvider);
 	}
 
     CodeRunner::CodeRunner(FPrivateToken PrivateToken, 
 		const FSettings& InSettings,
-		class FSystem::Private* InSystem,
+		FSystem::Private* InSystem,
 		EExecutionStrategy InExecutionStrategy,
 		const TSharedPtr<const FModel>& InModel,
 		const FParameters* InParams,
 		OP::ADDRESS At,
-		uint32 InLodMask, uint8 ExecutionOptions, int32 InImageLOD, FScheduledOp::EType Type )
+		uint32 InLodMask,
+		uint8 ExecutionOptions,
+		int32 InImageLOD,
+		FScheduledOp::EType Type,
+		const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider)
 		: Settings(InSettings)
 		, RunnerCompletionEvent(TEXT("CodeRunnerCompletioneEventInit"))
 		, ExecutionStrategy(InExecutionStrategy)
@@ -169,6 +177,7 @@ namespace mu
 		, Model(InModel)
 		, Params(InParams)
 		, LODMask(InLodMask)
+		, ExternalResourceProvider(ExternalResourceProvider)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(CodeRunner_Create)
 		const FProgram& Program = Model->GetPrivate()->Program;
@@ -211,20 +220,18 @@ namespace mu
 	TTuple<UE::Tasks::FTask, TFunction<void()>> CodeRunner::LoadExternalImageAsync(FExternalResourceId Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<FImage>)>& ResultCallback)
     {
 		MUTABLE_CPUPROFILER_SCOPE(LoadExternalImageAsync);
-
-		check(System);
-
-		if (System->ExternalResourceProvider)
+		
+		if (ExternalResourceProvider)
 		{
 			if (Id.ReferenceResourceId < 0)
 			{
 				// It's a parameter image
-				return System->ExternalResourceProvider->GetImageAsync(Id.ImageParameter, MipmapsToSkip, ResultCallback);
+				return ExternalResourceProvider->GetImageAsync(Id.ImageParameter, MipmapsToSkip, ResultCallback);
 			}
 			else
 			{
 				// It's an image reference
-				return System->ExternalResourceProvider->GetReferencedImageAsync(Model.Get(), Id.ReferenceResourceId, MipmapsToSkip, ResultCallback);
+				return ExternalResourceProvider->GetReferencedImageAsync( Id.ReferenceResourceId, MipmapsToSkip, ResultCallback);
 			}
 		}
 		else
@@ -241,14 +248,12 @@ namespace mu
 	{
 		MUTABLE_CPUPROFILER_SCOPE(LoadExternalImageAsync);
 
-		check(System);
-
-		if (System->ExternalResourceProvider)
+		if (ExternalResourceProvider)
 		{
 			if (Id.ReferenceResourceId < 0)
 			{
 				// It's a parameter mesh
-				return System->ExternalResourceProvider->GetMeshAsync(Id.MeshParameter, LODIndex, SectionIndex, ResultCallback);
+				return ExternalResourceProvider->GetMeshAsync(Id.MeshParameter, LODIndex, SectionIndex, ResultCallback);
 			}
 			else
 			{
@@ -272,9 +277,9 @@ namespace mu
 
 		check(System);
 
-		if (System->ExternalResourceProvider)
+		if (ExternalResourceProvider)
 		{
-			return System->ExternalResourceProvider->GetImageDesc(Image);
+			return ExternalResourceProvider->GetImageDesc(Image);
 		}
 		else
 		{

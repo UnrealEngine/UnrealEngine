@@ -274,7 +274,7 @@ namespace mu
 
                 if (Args.condition)
                 {
-					bValue = System->BuildBool(Model, Params, Args.condition);
+					bValue = System->BuildBool(nullptr, Model, Params, Args.condition);
                 }
 
                 if (bValue)
@@ -317,7 +317,7 @@ namespace mu
 
                     PARENT::RecurseWithCurrentState( VarAddress );
 
-                    int32 Var = System->BuildInt( Model, Params, VarAddress );
+                    int32 Var = System->BuildInt(nullptr, Model, Params, VarAddress );
 
 					OP::ADDRESS ValueAt = DefAddress;
 

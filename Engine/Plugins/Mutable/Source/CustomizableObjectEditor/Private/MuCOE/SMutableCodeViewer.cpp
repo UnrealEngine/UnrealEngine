@@ -25,7 +25,7 @@
 #include "MuCOE/Widgets/MutableExpanderArrow.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectPrivate.h"
-#include "MuCO/UnrealToMutableTextureConversionUtils.h"
+#include "MuCO/UnrealMutableImageProvider.h"
 #include "MuT/ErrorLog.h"
 #include "MuT/TypeInfo.h"
 #include "MuR/SystemPrivate.h"
@@ -295,9 +295,7 @@ void SMutableCodeViewer::ClearSelectedTreeRow() const
 
 
 void SMutableCodeViewer::Construct(const FArguments& InArgs,
-	const TSharedPtr<mu::FModel>& InMutableModel,
-	const TArray<TSoftObjectPtr<const UTexture>>& InReferencedTextures,
-	const TArray<TSoftObjectPtr<const UStreamableRenderAsset>>& InReferencedMeshes)
+	const TSharedPtr<mu::FModel>& InMutableModel)
 {
 	// Min width allowed for the column. Needed to avoid having issues with the constants space being to small
 	// and then getting too tall on the y axis crashing the UI drawer.
@@ -307,8 +305,7 @@ void SMutableCodeViewer::Construct(const FArguments& InArgs,
 	MeshIdRegistry = InArgs._MeshIdRegistry;
 	ImageIdRegistry = InArgs._ImageIdRegistry;
 	MaterialIdRegistry = InArgs._MaterialIdRegistry;
-	ReferencedTextures = InReferencedTextures;
-	ReferencedMeshes = InReferencedMeshes;
+	ExternalResourceProvider = InArgs._ExternalResourceProvider;
 	PreviewParameters = mu::FModel::NewParameters(MutableModel);
 
 	RootNodes.Empty();
@@ -2423,9 +2420,6 @@ void SMutableCodeViewer::TreeExpandInstance()
 	TreeExpandElements(RootNodes,false, mu::EDataType::Instance);
 }
 
-#pragma endregion
-
-#pragma region Caching of operations related to constant resource
 
 void SMutableCodeViewer::CacheRootNodeAddresses()
 {
@@ -2801,142 +2795,6 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 }
 
 
-
-#pragma endregion 
-
-
-namespace
-{
-	/** Test implementation to provide image parameters. It will generate some images of a fixed size and format. */
-	class TestResourceProvider : public mu::FExternalResourceProvider
-	{
-		static inline const mu::FImageDesc IMAGE_DESC = 
-			mu::FImageDesc(mu::FImageSize(1024, 1024), mu::EImageFormat::RGBA_UByte, 1);
-
-	public:
-
-		/** */
-		TArray<TSoftObjectPtr<const UTexture>> ReferencedTextures;
-		TArray<TSoftObjectPtr<const UStreamableRenderAsset>> ReferencedMeshes;
-
-	public:
-
-
-		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetImageAsync(UTexture* Texture, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<mu::FImage>)>& ResultCallback) override
-		{
-			MUTABLE_CPUPROFILER_SCOPE(TestImageProvider_GetImage);
-
-			int32 Size = IMAGE_DESC.m_size[0];
-			Size = FMath::Max(4, Size / (1 << MipmapsToSkip));
-
-			TSharedPtr<mu::FImage> Image = MakeShared<mu::FImage>(
-				Size, Size, IMAGE_DESC.m_lods,
-				IMAGE_DESC.m_format,
-				mu::EInitializationType::NotInitialized);
-
-			// Generate an alpha-tested circle with an horizontal gradient color.
-			uint8* Data = Image->GetLODData(0);
-			int32 CircleRadius = (Size * 2) / 5;
-			int32 CircleRadius2 = CircleRadius * CircleRadius;
-			int32 Color[3] = {255, 128, 0};
-
-			int32 LogSize = FMath::CeilLogTwo(Size);
-
-			int32 HalfSize = Size >> 1;
-			for (int32 RadY = -HalfSize; RadY < HalfSize; ++RadY)
-			{
-				int32 RadY2 = RadY * RadY;
-				for (int32 x = 0; x < Size; ++x)
-				{
-					int32 RadX = (x - HalfSize);
-					int32 R2 = RadX * RadX + RadY2;
-					int32 Opacity = FMath::Clamp(((CircleRadius2 - R2) * 512) / CircleRadius2 - 64, 0, 255);
-					Data[0] = uint8((Color[0] * x) >> LogSize);
-					Data[1] = uint8((Color[1] * x) >> LogSize);
-					Data[2] = uint8((Color[2] * x) >> LogSize);
-					Data[3] = uint8(Opacity);
-					Data += 4;
-				}
-			}
-
-			ResultCallback(Image);
-
-			return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
-		}
-
-		virtual mu::FExtendedImageDesc GetImageDesc(UTexture* Texture) override
-		{
-			return mu::FExtendedImageDesc{ IMAGE_DESC };
-		}
-
-
-		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetReferencedImageAsync(const void* ModelPtr, int32 Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<mu::FImage>)>& ResultCallback)
-		{
-			check(ReferencedTextures.IsValidIndex(Id));
-
-			const UTexture* Texture = ReferencedTextures[Id].Get();
-			if (!Texture)
-			{
-				UE_LOG(LogMutable, Warning, TEXT("Failed to load Referenced Image [%i]. Nullptr."), Id);
-				return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
-			}
-			
-			const UTexture2D* Texture2D = Cast<UTexture2D>(Texture);
-			if (!Texture2D)
-			{
-				UE_LOG(LogMutable, Warning, TEXT("Invalid Referenced Image [%i, %s]. Is not a UTexture2D."), Id, *Texture->GetName());
-				return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
-			}
-			
-			// In the editor the src data can be directly accessed
-			int32 MipIndex = (MipmapsToSkip < Texture2D->GetPlatformData()->Mips.Num()) ? MipmapsToSkip : Texture2D->GetPlatformData()->Mips.Num() - 1;
-			check(MipIndex >= 0);
-
-			TSharedPtr<mu::FImage> ResultImage = MakeShared<mu::FImage>();
-
-			FMutableSourceTextureData Tex(*Texture2D);
-			EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(ResultImage.Get(), Tex, MipmapsToSkip);
-
-			if (Error != EUnrealToMutableConversionError::Success)
-			{
-				// This could happen in the editor, because some source textures may have changed while there was a background compilation.
-				// We just show a warning and move on. This cannot happen during cooks, so it is fine.
-				UE_LOG(LogMutable, Warning, TEXT("Failed to load some source texture data for Referenced Image [%i, %s]. Some textures may be corrupted."), Id, *Texture->GetName());
-			}
-
-			ResultCallback(ResultImage);
-
-			return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
-		}
-
-
-		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetMeshAsync(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, TFunction<void(TSharedPtr<mu::FMesh>)>& ResultCallback) override
-		{
-			// Thread: worker
-			MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableImageProvider::GetMeshAsync);
-
-			check(SkeletalMesh);
-
-			TSharedPtr<mu::FMesh> Result = MakeShared<mu::FMesh>();
-
-			TFunction<void(bool)> DummyCallback = [](bool) {};
-			UE::Tasks::FTask ConversionTask = UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(SkeletalMesh, LODIndex, SectionIndex, nullptr, Result.Get(), DummyCallback);
-
-			return MakeTuple(
-				UE::Tasks::Launch( TEXT("FinalizeGetMesh"),
-					[Result, ResultCallback]()
-					{
-						ResultCallback(Result);
-					}, 
-					ConversionTask)
-				, 
-				[]() -> void {}
-			);
-		}
-	};
-}
-
-
 void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
@@ -2966,12 +2824,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 
 	mu::FSettings Settings;
 	const TSharedPtr<mu::FSystem> System = MakeShared<mu::FSystem>(Settings);
-
-	TSharedPtr<TestResourceProvider> ExternalResourceProvider = MakeShared<TestResourceProvider>();
-	ExternalResourceProvider->ReferencedTextures = ReferencedTextures;
-	ExternalResourceProvider->ReferencedMeshes = ReferencedMeshes;
-	System->SetExternalResourceProvider(ExternalResourceProvider);
-
+	
 	System->GetPrivate()->BeginBuild(MutableModel, MeshIdRegistry, ImageIdRegistry, MaterialIdRegistry);
 
 	switch (OperationDataType)
@@ -2979,7 +2832,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	case mu::EDataType::Layout:
 	{
 		check(PreviewLayoutViewer);
-		TSharedPtr<const mu::FLayout> MutableLayout = System->GetPrivate()->BuildLayout(MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
+		TSharedPtr<const mu::FLayout> MutableLayout = System->GetPrivate()->BuildLayout(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
 		PreviewLayoutViewer->SetLayout(MutableLayout);
 		break;
 	}
@@ -2987,7 +2840,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	case mu::EDataType::Image:
 	{
 		check(PreviewImageViewer);
-		TSharedPtr<const mu::FImage> MutableImage = System->GetPrivate()->BuildImage(MutableModel, PreviewParameters.Get(), SelectedOperationAddress, MipsToSkip, 0);
+		TSharedPtr<const mu::FImage> MutableImage = System->GetPrivate()->BuildImage(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress, MipsToSkip, 0);
 		PreviewImageViewer->SetImage(MutableImage, 0);
 		break;
 	}
@@ -2995,7 +2848,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	case mu::EDataType::Mesh:
 	{
 		check(PreviewMeshViewer);
-		TSharedPtr<const mu::FMesh> MutableMesh = System->GetPrivate()->BuildMesh(MutableModel, PreviewParameters.Get(), SelectedOperationAddress, mu::EMeshContentFlags::AllFlags);
+		TSharedPtr<const mu::FMesh> MutableMesh = System->GetPrivate()->BuildMesh(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress, mu::EMeshContentFlags::AllFlags);
 		PreviewMeshViewer->SetMesh(MutableMesh);
 		break;
 	}
@@ -3003,7 +2856,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	case mu::EDataType::Instance:
 	{
 		check(PreviewInstanceViewer);
-		TSharedPtr<const mu::FInstance> MutableInstance = System->GetPrivate()->BuildInstance(MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
+		TSharedPtr<const mu::FInstance> MutableInstance = System->GetPrivate()->BuildInstance(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
 		PreviewInstanceViewer->SetInstance(MutableInstance, MutableModel, PreviewParameters, *System);
 		break;
 	}
@@ -3011,7 +2864,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	case mu::EDataType::Bool:
 	{
 		check(PreviewBoolViewer);
-		const bool MutableBool = System->GetPrivate()->BuildBool(MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
+		const bool MutableBool = System->GetPrivate()->BuildBool(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
 		PreviewBoolViewer->SetBool(MutableBool);
 		break;
 	}
@@ -3019,7 +2872,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	case mu::EDataType::Int:
 	{
 		check(PreviewIntViewer);
-		const int32 MutableInt = System->GetPrivate()->BuildInt(MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
+		const int32 MutableInt = System->GetPrivate()->BuildInt(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
 		PreviewIntViewer->SetInt(MutableInt);
 		break;
 	}
@@ -3027,7 +2880,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	case mu::EDataType::Scalar:
 	{
 		check(PreviewScalarViewer);
-		const float MutableScalar = System->GetPrivate()->BuildScalar(MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
+		const float MutableScalar = System->GetPrivate()->BuildScalar(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
 		PreviewScalarViewer->SetScalar(MutableScalar);
 		break;
 	}
@@ -3035,7 +2888,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	case mu::EDataType::String:
 	{
 		check(PreviewStringViewer);
-		TSharedPtr<const mu::String> MutableString = System->GetPrivate()->BuildString(MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
+		TSharedPtr<const mu::String> MutableString = System->GetPrivate()->BuildString(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
 		const FText MutableText = FText::FromString(FString(MutableString->GetValue()));
 		PreviewStringViewer->SetString(MutableText);
 		break;
@@ -3044,7 +2897,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	case mu::EDataType::Color:
 	{
 		check(PreviewColorViewer);
-		FVector4f Color = System->GetPrivate()->BuildColour(MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
+		FVector4f Color = System->GetPrivate()->BuildColour(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
 		PreviewColorViewer->SetColor(Color);
 		break;
 	}
@@ -3052,7 +2905,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	case mu::EDataType::Projector:
 	{
 		check (PreviewProjectorViewer);
-		mu::FProjector Projector = System->GetPrivate()->BuildProjector(MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
+		mu::FProjector Projector = System->GetPrivate()->BuildProjector(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
 		PreviewProjectorViewer->SetProjector(Projector);
 	}
 	
@@ -3111,7 +2964,7 @@ void SMutableCodeViewer::PrepareInstanceViewer()
 {
 	if (!PreviewInstanceViewer)
 	{
-		PreviewInstanceViewer = SNew(SMutableInstanceViewer);
+		PreviewInstanceViewer = SNew(SMutableInstanceViewer, ExternalResourceProvider);
 	}
 
 	PreviewBorder->SetContent(PreviewInstanceViewer.ToSharedRef());

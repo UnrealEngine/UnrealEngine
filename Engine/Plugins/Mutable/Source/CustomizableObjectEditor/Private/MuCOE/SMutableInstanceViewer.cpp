@@ -4,6 +4,7 @@
 
 #include "Engine/SkeletalMesh.h"
 #include "Framework/Views/TableViewMetadata.h"
+#include "MuCO/UnrealMutableImageProvider.h"
 #include "MuCOE/SMutableMeshViewport.h"
 #include "MuCOE/SMutableSkeletonViewer.h"
 #include "MuT/TypeInfo.h"
@@ -252,11 +253,13 @@ private:
 };
 
 
-void SMutableInstanceViewer::Construct(const FArguments& InArgs)
+void SMutableInstanceViewer::Construct(const FArguments& InArgs, const TSharedPtr<FUnrealMutableResourceProvider>& InExternalResourceProvider)
 {
 	// Splitter values
 	constexpr float TablesSplitterValue = 0.5f;
 	constexpr float ViewportSplitterValue = 0.5f;
+
+	ExternalResourceProvider = InExternalResourceProvider;
 
 	ChildSlot
 	[
@@ -314,6 +317,7 @@ void SMutableInstanceViewer::SetInstance(const TSharedPtr<const mu::FInstance>& 
 					{
 						mu::OP::ADDRESS MeshRootAddress = MeshId.GetKey()->Address;
 						TSharedPtr<const mu::FMesh> MutableMesh = System.GetPrivate()->BuildMesh(
+								ExternalResourceProvider,
 								Model, 
 								Parameters.Get(), 
 								MeshRootAddress, 

@@ -88,6 +88,11 @@ mu::EImageFormat GetMutablePixelFormat(EPixelFormat InTextureFormat)
 }
 
 
+FUnrealMutableResourceProvider::FUnrealMutableResourceProvider(const TSharedRef<FBoneNames>& InBoneNames) : BoneNames(InBoneNames)
+{
+}
+
+
 //-------------------------------------------------------------------------------------------------
 TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetImageAsync(UTexture* Texture, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<mu::FImage>)>& ResultCallback)
 {
@@ -321,7 +326,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 
 
 //-------------------------------------------------------------------------------------------------
-TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetReferencedImageAsync(const void* ModelPtr, int32 Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<mu::FImage>)>& ResultCallback)
+TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetReferencedImageAsync(int32 Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<mu::FImage>)>& ResultCallback)
 {
 	// Thread: worker
 	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableImageProvider::GetReferencedImageAsync);
@@ -333,15 +338,8 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 
 #if WITH_EDITOR
 	FScopeLock Lock(&RuntimeReferencedLock);
-	if (!RuntimeReferencedImages.Contains(ModelPtr))
-	{
-		UE_LOG(LogMutable, Error, TEXT("Failed to load Referenced Image [%i]. Model not registered in the provider."), Id);
-		ResultCallback(CreateDummy());
-		return Invoke(TrivialReturn);
-	}
 
-	TArray<TStrongObjectPtr<UTexture>>& SourceTextures = RuntimeReferencedImages[ModelPtr].Images;
-	if (!SourceTextures.IsValidIndex(Id))
+	if (!Images.IsValidIndex(Id))
 	{
 		// This could happen in the editor, because some source textures may have changed while there was a background compilation.
 		// We just show a warning and move on. This cannot happen during cooks, so it is fine.
@@ -350,7 +348,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 		return Invoke(TrivialReturn);
 	}
 
-	UTexture* Texture = SourceTextures[Id].Get();
+	UTexture* Texture = Images[Id].Get();
 	if (!Texture)
 	{
 		UE_LOG(LogMutable, Warning, TEXT("Invalid Referenced Image [%i]. Nullptr."), Id);
@@ -478,40 +476,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetM
 		return Invoke(TrivialReturn);
 	}
 	
-	UE::Tasks::FTaskEvent Completion(TEXT("MutableMeshParameterLoadInGameThread"));
-	
-	ExecuteOnGameThread(TEXT("GetMeshAsync"), [SkeletalMesh, LODIndex, SectionIndex, Result, Completion, Provider = SharedThis(this)]() mutable
-	{
-		check(IsInGameThread());
-
-		MUTABLE_CPUPROFILER_SCOPE(ActualLoad);
-
-		if (!SkeletalMesh)
-		{
-			UE_LOG(LogMutable, Warning, TEXT("No Skeletal Mesh was provided for the Skeletal Mesh parameter."));
-			Completion.Trigger();
-			return;
-		}
-		
-		UModelResources* ModelResources = nullptr;
-
-		TStrongObjectPtr<UCustomizableObject> CO = Provider->CurrentCustomizableObject.Pin();
-		if (CO)
-		{
-			ModelResources = CO->GetPrivate()->GetModelResources();
-		}
-
-		// It is valid not to have a CO or MutableStreamedResources. It is only used for skeleton data. 
-		// This may happen when updating mips, and for those operations we don't need skeleton data.
-		//ensure(ModelResources);
-
-		TFunction<void(bool)> Callback = [Completion](bool bSuccess) mutable // Mutable due Trigger not being const
-			{
-				Completion.Trigger();
-			};
-
-		UE::Tasks::FTask ConversionTask = UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(SkeletalMesh, LODIndex, SectionIndex, ModelResources, Result.Get(), Callback);
-	});
+	UE::Tasks::FTask ConversionTask = UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(SkeletalMesh, LODIndex, SectionIndex, Result, BoneNames);
 
 	return MakeTuple(
 		// Some post-game conversion stuff can happen here in a worker thread
@@ -520,7 +485,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetM
 			{
 				ResultCallback(Result);
 			},
-			Completion ),
+			ConversionTask),
 
 		// Cleanup code that will be called after the result is received in calling code.
 		[]()
@@ -531,7 +496,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetM
 
 
 #if WITH_EDITOR
-void FUnrealMutableResourceProvider::CacheRuntimeReferencedImages(const TSharedRef<const mu::FModel>& Model, const TArray<TSoftObjectPtr<UTexture2D>>& RuntimeReferencedTextures)
+void FUnrealMutableResourceProvider::CacheRuntimeReferencedImages(const TArray<TSoftObjectPtr<UTexture2D>>& RuntimeReferencedTextures)
 {
 	check(IsInGameThread());
 	
@@ -539,10 +504,7 @@ void FUnrealMutableResourceProvider::CacheRuntimeReferencedImages(const TSharedR
 	
 	FScopeLock Lock(&RuntimeReferencedLock);
 
-	FRuntimeReferencedImages& ModelImages = RuntimeReferencedImages.Add(&Model.Get());
-	ModelImages.Model = Model.ToWeakPtr();
-
-	ModelImages.Images.Reset();
+	Images.Reset();
 	for (const TSoftObjectPtr<UTexture2D>& RuntimeReferencedTexture : RuntimeReferencedTextures)
 	{
 		UTexture2D* Texture = RuntimeReferencedTexture.Get(); // Is already loaded.
@@ -558,7 +520,7 @@ void FUnrealMutableResourceProvider::CacheRuntimeReferencedImages(const TSharedR
 			}
 		}
 
-		ModelImages.Images.Add(TStrongObjectPtr(Texture)); // Perform a CopyTornOff. Once done, we no longer need the texture loaded.
+		Images.Add(TStrongObjectPtr(Texture)); // Perform a CopyTornOff. Once done, we no longer need the texture loaded.
 	}
 }
 #endif
@@ -602,37 +564,5 @@ TSharedPtr<mu::FImage> FUnrealMutableResourceProvider::CreateDummy()
 mu::FExtendedImageDesc FUnrealMutableResourceProvider::CreateDummyDesc()
 {
 	return mu::FExtendedImageDesc{ {DUMMY_IMAGE_DESC}, 0 };
-}
-
-
-TAutoConsoleVariable<bool> CVarMutableLockExternalImagesDuringGC(
-	TEXT("Mutable.LockExternalImagesDuringGC"),
-	true,
-	TEXT("If true, GlobalExternalImages where all texture parameters are stored will be locked from concurrent access during the AddReferencedObjects phase of GC."),
-	ECVF_Default);
-
-
-void FUnrealMutableResourceProvider::AddReferencedObjects(FReferenceCollector& Collector)
-{
-#if WITH_EDITOR
-	{
-		FScopeLock Lock(&RuntimeReferencedLock);
-
-		for (TMap<const void*, FRuntimeReferencedImages>::TIterator It = RuntimeReferencedImages.CreateIterator(); It; ++It)
-		{
-			if (!It.Value().Model.IsValid())
-			{
-				It.RemoveCurrent();
-			}
-		}
-	}
-#endif
-}
-
-
-void FUnrealMutableResourceProvider::SetCurrentObject(const TWeakObjectPtr<UCustomizableObject>& InObject)
-{
-	check(IsInGameThread());
-	CurrentCustomizableObject = InObject;
 }
 

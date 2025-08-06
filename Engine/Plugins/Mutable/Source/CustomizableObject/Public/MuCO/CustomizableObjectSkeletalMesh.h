@@ -20,6 +20,7 @@ class UCustomizableInstancePrivate;
 class FUpdateContextPrivate;
 class FCustomizableObjectMeshStreamIn;
 struct FModelStreamableBulkData;
+class FUnrealMutableResourceProvider;
 
 
 /**
@@ -49,6 +50,8 @@ class UCustomizableObjectSkeletalMesh : public USkeletalMesh
 	TSharedPtr<mu::FMeshIdRegistry> MeshIdRegistry;
 	TSharedPtr<mu::FImageIdRegistry> ImageIdRegistry;
 	TSharedPtr<mu::FMaterialIdRegistry> MaterialIdRegistry;
+
+	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider;
 
 	/** Instance parameters at the time of creation. */
 	TSharedPtr<mu::FParameters> Parameters;

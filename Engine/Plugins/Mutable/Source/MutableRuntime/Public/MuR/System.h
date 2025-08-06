@@ -77,15 +77,14 @@ namespace mu
     class FExternalResourceProvider
     {
     public:
-
         //! Ensure virtual destruction
         virtual ~FExternalResourceProvider() = default;
 
         /** Returns the completion event and a cleanup function that must be called once event is completed. */
 		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetImageAsync(UTexture* Texture, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<FImage>)>& ResultCallback) = 0;
-		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetReferencedImageAsync(const void* ModelPtr, int32 Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<FImage>)>& ResultCallback) { check(false); return {}; }
+		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetReferencedImageAsync(int32 Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<FImage>)>& ResultCallback) { check(false); return {}; }
 
-		virtual mu::FExtendedImageDesc GetImageDesc(UTexture* Texture) = 0;
+		virtual FExtendedImageDesc GetImageDesc(UTexture* Texture) = 0;
 
 		/** Returns the completion event and a cleanup function that must be called once event is completed. */
 		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetMeshAsync(USkeletalMesh* SkeleltalMesh, int32 InLODIndex, int32 InSectionIndex, TFunction<void(TSharedPtr<FMesh>)>& ResultCallback) = 0;
@@ -120,9 +119,6 @@ namespace mu
 		*/
 		UE_API void ClearWorkingMemory();
 		
-        /** Set a new provider for external image data. This is only necessary if image parameters are used in the models. */
-        UE_API void SetExternalResourceProvider(const TSharedPtr<FExternalResourceProvider>&);
-
 		/** Set a function that will be used to convert image pixel formats instead of the internal conversion. 
 		* \warning The provided function can be called from any thread, and also concurrently.
 		* If this function fails (returns false in the first parameter) the internal function is attempted next.
@@ -134,10 +130,11 @@ namespace mu
         //! calls to BeginUpdate/EndUpdate.
         //! A call to NewInstance must be paired to a call to ReleasesInstance when the instance is
         //! no longer needed.
-        //! \param pModel Model to build an instance of
         //! \return An identifier that is always bigger than 0.
-        UE_API FInstance::FID NewInstance(const TSharedPtr<const FModel>& Model);
+        UE_API FInstance::FID NewInstance(const TSharedPtr<const FModel>& Model, const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider);
 
+		UE_API void ReuseInstance(FInstance::FID InstanceId, const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider);
+		
         //! \brief Update an instance with a new parameter set and/or state.
         //!
         //! \warning a call to BeginUpdate must be paired with a call to EndUpdate once the returned

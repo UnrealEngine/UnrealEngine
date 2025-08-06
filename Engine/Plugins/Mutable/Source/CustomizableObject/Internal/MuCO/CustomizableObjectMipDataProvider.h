@@ -28,43 +28,14 @@ struct FModelStreamableBulkData;
 /** This struct stores the data relevant for the construction of a specific texture. 
 * This includes all the data required to rebuild the image (or any of its mips).
 */
-class FMutableUpdateContext
+class FMutableUpdateImageContext
 {
 public:
-	FMutableUpdateContext() = default;
-	
-	FMutableUpdateContext(const FString& InCustomizableObjectPathName,
-		const FString& InInstancePathName,
-		const TSharedPtr<mu::FSystem>& InSystem,
-		const TSharedPtr<mu::FModel>& InModel,
-		const TSharedPtr<mu::FMeshIdRegistry>& InMeshIdRegistry,
-		const TSharedPtr<mu::FImageIdRegistry>& InImageIdRegistry,
-		const TSharedPtr<mu::FMaterialIdRegistry>& InMaterialIdRegistry,
-		const TSharedPtr<FModelStreamableBulkData>& InModelStreamable,
-		const TSharedPtr<const mu::FParameters>& InParameters,
-		int32 InState);
-	
-	const FString& GetCustomizableObjectPathName() const;
-
-	const FString& GetInstancePathName() const;
-	
-	TSharedPtr<mu::FSystem> GetSystem() const;
-	
-	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> GetModel() const;
-
-	TSharedPtr<FModelStreamableBulkData> GetModelStreamableBulkData();
-
-	TSharedPtr<const mu::FParameters> GetParameters() const;
-	
-	int32 GetState() const;
-
-	const TArray<TSharedPtr<const mu::FImage>>& GetImageParameterValues() const;
 
 	// Benchmarking Utility data (it may not always be present)
 	FString CapturedDescriptor;
 	bool bLevelBegunPlay = false;
 	
-private:
 	FString CustomizableObjectPathName;
 	FString InstancePathName;
 
@@ -73,12 +44,12 @@ private:
 	TSharedPtr<mu::FSystem> System;
 	TSharedPtr<mu::FModel> Model;
 
-public:
 	TSharedPtr<mu::FMeshIdRegistry> MeshIdRegistry;
 	TSharedPtr<mu::FImageIdRegistry> ImageIdRegistry;
 	TSharedPtr<mu::FMaterialIdRegistry> MaterialIdRegistry;
 
-private:
+	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider;
+
 	TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
 	
 	TSharedPtr<const mu::FParameters> Parameters;
@@ -120,7 +91,7 @@ struct FMutableImageOperationData
 	int32 MipsToSkip = 0;
 	FMutableImageReference RequestedImage;
 
-	TSharedPtr<FMutableUpdateContext> UpdateContext;
+	TSharedPtr<FMutableUpdateImageContext> UpdateContext;
 
 	TSharedPtr<const mu::FImage> Result;
 
@@ -167,7 +138,7 @@ public:
 	UCustomizableObjectInstance* CustomizableObjectInstance = nullptr;
 
 	FMutableImageReference ImageRef;
-	TSharedPtr<FMutableUpdateContext> UpdateContext;
+	TSharedPtr<FMutableUpdateImageContext> UpdateContext;
 
 	bool bRequestAborted = false;
 
@@ -203,6 +174,6 @@ public:
 	TObjectPtr<UCustomizableObjectInstance> CustomizableObjectInstance = nullptr;
 
 	FMutableImageReference ImageRef;
-	TSharedPtr<FMutableUpdateContext> UpdateContext;
+	TSharedPtr<FMutableUpdateImageContext> UpdateContext;
 
 };

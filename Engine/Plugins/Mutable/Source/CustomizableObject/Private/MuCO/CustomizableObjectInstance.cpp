@@ -35,6 +35,7 @@
 #include "MuCO/UnrealConversionUtils.h"
 #include "MuCO/UnrealPortabilityHelpers.h"
 #include "MuCO/LogBenchmarkUtil.h"
+#include "MuCO/BoneNames.h"
 
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Rendering/Texture2DResource.h"
@@ -54,6 +55,7 @@
 #include "MuCO/LoadUtils.h"
 #include "Serialization/BulkData.h"
 #include "HAL/PlatformFileManager.h"
+#include "MuCO/UnrealMutableImageProvider.h"
 
 #include "MuCO/Plugins/IMutableClothingModule.h"
 #include "Rendering/SkeletalMeshModel.h"
@@ -3840,16 +3842,13 @@ bool UCustomizableInstancePrivate::BuildSkeletonData(const TSharedRef<FUpdateCon
 		MUTABLE_CPUPROFILER_SCOPE(BuildSkeletonData_BuildBoneInfoMap);
 
 		BoneInfoMap.Reserve(RawRefBoneCount);
-
-		const UModelResources& ModelResources = CustomizableObject.GetPrivate()->GetModelResourcesChecked();
+		
 		for (int32 Index = 0; Index < RawRefBoneCount; ++Index)
 		{
 			const FName BoneName = RawRefBoneInfo[Index].Name;
-			const FString BoneNameString = BoneName.ToString().ToLower();
-			if(const uint32* Hash = ModelResources.BoneNamesMap.Find(BoneNameString))
+			if(const mu::FBoneName* Bone = OperationData->BoneNames->Find(BoneName))
 			{
-				const mu::FBoneName Bone(*Hash);
-				TPair<FName, uint16>& BoneInfo = BoneInfoMap.Add(Bone);
+				TPair<FName, uint16>& BoneInfo = BoneInfoMap.Add(*Bone);
 				BoneInfo.Key = BoneName;
 				BoneInfo.Value = Index;
 			}
@@ -5774,17 +5773,18 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 	Exchange(OldGeneratedMaterials, GeneratedMaterials);
 	
 	// Prepare the data to store in order to regenerate resources for this instance (usually texture mips).
-	TSharedPtr<FMutableUpdateContext> UpdateContext = MakeShared<FMutableUpdateContext>(
-		CustomizableObject->GetPathName(),
-		Public->GetPathName(),
-		UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem,
-		OperationData->Model,
-		CustomizableObject->GetPrivate()->MeshIdRegistry,
-	    CustomizableObject->GetPrivate()->ImageIdRegistry,
-	    CustomizableObject->GetPrivate()->MaterialIdRegistry,
-		CustomizableObject->GetPrivate()->GetModelStreamableBulkData(),
-		OperationData->Parameters,
-	    OperationData->GetCapturedDescriptor().GetState());
+	TSharedPtr<FMutableUpdateImageContext> UpdateContext = MakeShared<FMutableUpdateImageContext>();
+	UpdateContext->CustomizableObjectPathName = CustomizableObject->GetPathName();
+	UpdateContext->InstancePathName = Public->GetPathName();
+	UpdateContext->System = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem;
+	UpdateContext->Model = OperationData->Model;
+	UpdateContext->MeshIdRegistry = CustomizableObject->GetPrivate()->MeshIdRegistry;
+	UpdateContext->ImageIdRegistry = CustomizableObject->GetPrivate()->ImageIdRegistry;
+    UpdateContext->MaterialIdRegistry = CustomizableObject->GetPrivate()->MaterialIdRegistry,
+	UpdateContext->ExternalResourceProvider = OperationData->ExternalResourceProvider;
+	UpdateContext->ModelStreamableBulkData = CustomizableObject->GetPrivate()->GetModelStreamableBulkData();
+	UpdateContext->Parameters = OperationData->Parameters;
+	UpdateContext->State = OperationData->GetCapturedDescriptor().GetState();
 
 	// Cache the descriptor as a string if we want to later report it using our benchmark utility. 
 	if (FLogBenchmarkUtil::IsBenchmarkingReportingEnabled())

@@ -423,7 +423,7 @@ namespace mu
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantMesh);
 
-				TSharedPtr<const FMesh> MeshBuild = System->GetPrivate()->BuildMesh(Model, LocalParams.Get(), at, EMeshContentFlags::AllFlags);
+				TSharedPtr<const FMesh> MeshBuild = System->GetPrivate()->BuildMesh(nullptr, Model, LocalParams.Get(), at, EMeshContentFlags::AllFlags);
 
 				if (MeshBuild)
 				{
@@ -440,7 +440,7 @@ namespace mu
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantImage);
 
-				TSharedPtr<const FImage> pImage = System->GetPrivate()->BuildImage( Model, LocalParams.Get(), at, 0, 0 );
+				TSharedPtr<const FImage> pImage = System->GetPrivate()->BuildImage(nullptr, Model, LocalParams.Get(), at, 0, 0);
 
 				if (pImage)
 				{
@@ -457,7 +457,7 @@ namespace mu
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantLayout);
 
-				TSharedPtr<const FLayout> pLayout = System->GetPrivate()->BuildLayout( Model, LocalParams.Get(), at );
+				TSharedPtr<const FLayout> pLayout = System->GetPrivate()->BuildLayout(nullptr, Model, LocalParams.Get(), at);
 
 				if (pLayout)
 				{
@@ -473,7 +473,7 @@ namespace mu
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantBool);
 
-				bool value = System->GetPrivate()->BuildBool( Model, LocalParams.Get(), at );
+				bool value = System->GetPrivate()->BuildBool(nullptr, Model, LocalParams.Get(), at);
 				Result = new ASTOpConstantBool(value);
 				break;
 			}
@@ -483,7 +483,7 @@ namespace mu
 				MUTABLE_CPUPROFILER_SCOPE(ConstantBool);
 
 				FVector4f ResultColor(0, 0, 0, 0);
-				ResultColor = System->GetPrivate()->BuildColour( Model, LocalParams.Get(), at );
+				ResultColor = System->GetPrivate()->BuildColour(nullptr, Model, LocalParams.Get(), at);
 
 				{
 					mu::Ptr<ASTOpConstantColor> ConstantOp = new ASTOpConstantColor();

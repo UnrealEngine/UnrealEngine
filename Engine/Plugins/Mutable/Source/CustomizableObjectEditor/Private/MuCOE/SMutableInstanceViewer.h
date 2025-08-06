@@ -7,6 +7,7 @@
 #include "UObject/GCObject.h"
 #include "Widgets/SCompoundWidget.h"
 
+class FUnrealMutableResourceProvider;
 template <typename ItemType> class SListView;
 
 class ITableRow;
@@ -56,18 +57,18 @@ public:
 	SLATE_END_ARGS()
 
 	/** Builds the widget */
-	void Construct(const FArguments& InArgs);
+	void Construct(const FArguments& InArgs, const TSharedPtr<FUnrealMutableResourceProvider>& InExternalResourceProvider);
 
 	/** Set the Mutable Instance to be used for this widget */
 	void SetInstance(const TSharedPtr<const mu::FInstance>&, const TSharedPtr<const mu::FModel>&, const TSharedPtr<const mu::FParameters>&, const mu::FSystem&);
-
 	
 	/** */
 	TSharedRef<SWidget> GenerateLODsListView(const TSharedPtr<TArray<TSharedPtr<FMutableInstanceViewerLODElement>>>& InBufferChannelElements);
 	TSharedRef<SWidget> GenerateSurfaceListView(const TSharedPtr<TArray<TSharedPtr<FMutableInstanceViewerSurfaceElement>>>& InBufferChannelElements);
 
 private:
-
+	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider;
+	
 	/** Data backend for the widget. It represents the Instance that is being "displayed" */
 	TSharedPtr<const mu::FInstance> MutableInstance = nullptr;
 

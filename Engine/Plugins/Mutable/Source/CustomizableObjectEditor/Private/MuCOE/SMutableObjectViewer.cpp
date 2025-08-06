@@ -7,6 +7,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "MuCO/CustomizableObject.h"
+#include "MuCO/UnrealMutableImageProvider.h"
 #include "MuCOE/CustomizableObjectCompileRunnable.h"
 #include "MuCOE/CustomizableObjectEditorStyle.h"
 #include "MuCOE/SMutableCodeViewer.h"
@@ -194,11 +195,17 @@ void SMutableObjectViewer::CompileMutableCodePressed()
 
 	FString DataTag = FString::Printf( TEXT("Mutable Code : %s opt %d"), *CompileOptions.TargetPlatform->PlatformName(), CompileOptions.OptimizationLevel );
 
-	TSharedRef<SMutableCodeViewer> CodeViewer = SNew(SMutableCodeViewer, CompileTask->Model, RuntimeTextures, RuntimeMeshes)
+	const TSharedRef<FBoneNames> BoneNames = MakeShared<FBoneNames>(*CustomizableObject->GetPrivate()->GetModelResources());
+	
+	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider = MakeShared<FUnrealMutableResourceProvider>(BoneNames);
+
+	TSharedRef<SMutableCodeViewer> CodeViewer = SNew(SMutableCodeViewer, CompileTask->Model)
 		.DataTag(DataTag)
 		.MeshIdRegistry(CustomizableObject->GetPrivate()->MeshIdRegistry)
 		.ImageIdRegistry(CustomizableObject->GetPrivate()->ImageIdRegistry)
-		.MaterialIdRegistry(CustomizableObject->GetPrivate()->MaterialIdRegistry);
+		.MaterialIdRegistry(CustomizableObject->GetPrivate()->MaterialIdRegistry)
+		.ExternalResourceProvider(ExternalResourceProvider)
+		.DataTag(DataTag);
 
 	DebuggerContentsBox->ClearContent();
 	DebuggerContentsBox->SetContent(CodeViewer);

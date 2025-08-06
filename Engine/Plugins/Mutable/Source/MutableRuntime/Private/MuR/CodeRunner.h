@@ -44,20 +44,31 @@ namespace  mu
 	public:
 		static TSharedRef<CodeRunner> Create(
 				const FSettings&, 
-				class FSystem::Private*, 
+				FSystem::Private*, 
 				EExecutionStrategy,
 				const TSharedPtr<const FModel>&, 
 				const FParameters* Params,
-				OP::ADDRESS At, uint32 LodMask, uint8 ExecutionOptions, int32 InImageLOD, FScheduledOp::EType);
-		// Private constructor to prevent stack allocation. In general we can not call AsShared() if the lifetime is
+				OP::ADDRESS At,
+				uint32 LodMask,
+				uint8 ExecutionOptions,
+				int32 InImageLOD,
+				FScheduledOp::EType Type,
+				const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider);
+
+    	// Private constructor to prevent stack allocation. In general we can not call AsShared() if the lifetime is
 		// bounded.
 		explicit CodeRunner(FPrivateToken, 
 			const FSettings&, 
-			class FSystem::Private*, 
+			FSystem::Private*, 
 			EExecutionStrategy,
 			const TSharedPtr<const FModel>&, 
 			const FParameters* Params,
-			OP::ADDRESS At, uint32 LodMask, uint8 ExecutionOptions, int32 InImageLOD, FScheduledOp::EType);
+			OP::ADDRESS At,
+			uint32 LodMask,
+			uint8 ExecutionOptions,
+			int32 InImageLOD,
+			FScheduledOp::EType Type,
+			const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider);
 
     protected:
 		struct FProfileContext
@@ -615,10 +626,7 @@ namespace  mu
 		{
 			System->WorkingMemoryManager.Release(Resource);
 		}
-
-	// TODO: protect this.
-	public:
-		
+    	
 		/** This flag is turned on when a streaming error or similar happens. Results are not usable.
 		* This should only happen in-editor.
 		*/
@@ -629,6 +637,8 @@ namespace  mu
 		const FParameters* Params = nullptr;
 		uint32 LODMask = 0;
 
+    	TSharedPtr<FExternalResourceProvider> ExternalResourceProvider;
+    
     private:
     	struct FRomLoadOps
     	{

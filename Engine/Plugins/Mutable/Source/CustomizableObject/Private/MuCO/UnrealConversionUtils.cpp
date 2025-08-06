@@ -17,6 +17,8 @@
 #include "Engine/SkeletalMesh.h"
 #include "UObject/StrongObjectPtr.h"
 #include "GPUSkinVertexFactory.h"
+#include "SkinnedAssetCompiler.h"
+#include "MuCO/BoneNames.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/MorphTargetVertexCodec.h"
 
@@ -889,263 +891,234 @@ namespace UnrealConversionUtils
 	}
 
 	
-	UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, UModelResources* ModelResources, mu::FMesh* Result, TFunction<void(bool bSuccess)>& CompletionCallback)
+	UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, TSharedPtr<mu::FMesh> Result, const TSharedRef<FBoneNames>& BoneNames)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ConvertSkeletalMeshFromRuntimeData);
 
-		if (!SkeletalMesh || !Result)
+		if (!SkeletalMesh)
 		{
-			CompletionCallback(false);
-			ensure(false);
-			return UE::Tasks::MakeCompletedTask<void>();
+			return UE::Tasks::MakeCompletedTask<TSharedPtr<mu::FMesh>>();
 		}
-
-		FSkeletalMeshRenderData* Data = SkeletalMesh->GetResourceForRendering();
-
-		if (!Data->LODRenderData.IsValidIndex(LODIndex))
-		{
-			// This may happen if we are requesting a LOD that is not present in the provided mesh.
-			// TODO: an empty mesh is returned, but should we use the last LOD instead?
-			UE_LOG(LogMutable, Warning, TEXT("Trying to convert mesh [%s] LOD %d but it only has %d LODs"), 
-				*SkeletalMesh->GetName(), LODIndex, Data->LODRenderData.Num() );
-			
-			CompletionCallback(false);
-
-			return UE::Tasks::MakeCompletedTask<void>();
-		}
-
-		FSkeletalMeshLODRenderData* LOD = &Data->LODRenderData[LODIndex];
-
-		if (!LOD->RenderSections.IsValidIndex(SectionIndex))
-		{
-			// This may happen in the provided mesh in the parameter value doesn't have the expected number of sections
-			UE_LOG(LogMutable, Warning, TEXT("Trying to convert mesh [%s] section %d in LOD %d but it only has %d sections"),
-				*SkeletalMesh->GetName(), SectionIndex, LODIndex, LOD->RenderSections.Num());
-
-			CompletionCallback(false);
-			
-			return UE::Tasks::MakeCompletedTask<void>();
-		}
-
-		Result->SkeletalMeshes.AddUnique(TStrongObjectPtr<USkeletalMesh>(SkeletalMesh));
-
-		const FSkelMeshRenderSection& Section = LOD->RenderSections[SectionIndex];
-
-		// Skeleton data
-		bool bBoneMapModified = false;
-		TArray<FBoneIndexType> BoneMap;
-		TArray<FBoneIndexType> RemappedBoneMapIndices;
-
-		bool bIgnoreSkeleton = false;
-		if (!bIgnoreSkeleton)
-		{
-			USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
-			if (!Skeleton)
-			{
-				CompletionCallback(false);
-				ensure(false);
-				return UE::Tasks::MakeCompletedTask<void>();
-			}
-
-			const TArray<uint16>& SourceRequiredBones = LOD->RequiredBones;
-
-			// Build RequiredBones array
-			TArray<FBoneIndexType> RequiredBones;
-			RequiredBones.Reserve(SourceRequiredBones.Num());
-
-			for (const FBoneIndexType& RequiredBoneIndex : SourceRequiredBones)
-			{
-				RequiredBones.AddUnique(RequiredBoneIndex);
-			}
-
-			// Rebuild BoneMap
-			const TArray<uint16>& SourceBoneMap = Section.BoneMap;
-			const int32 NumBonesInBoneMap = SourceBoneMap.Num();
-
-			for (int32 BoneIndex = 0; BoneIndex < NumBonesInBoneMap; ++BoneIndex)
-			{
-				const FBoneIndexType FinalBoneIndex = SourceBoneMap[BoneIndex];
-
-				const int32 BoneMapIndex = BoneMap.AddUnique(FinalBoneIndex);
-				RemappedBoneMapIndices.Add(BoneMapIndex);
-
-				bBoneMapModified = bBoneMapModified || SourceBoneMap[BoneIndex] != FinalBoneIndex;
-			}
-
-			// Create the skeleton, poses, and BoneMap for this mesh
-			TSharedPtr<mu::FSkeleton> MutableSkeleton = MakeShared<mu::FSkeleton>();
-			Result->SetSkeleton(MutableSkeleton);
-
-			const int32 NumRequiredBones = RequiredBones.Num();
-			Result->SetBonePoseCount(NumRequiredBones);
-			MutableSkeleton->SetBoneCount(NumRequiredBones);
-
-			// MutableBoneMap will not keep an index to the Skeleton, but to the BoneName
-			TArray<mu::FBoneName> MutableBoneMap;
-			MutableBoneMap.SetNum(BoneMap.Num());
-
-			TArray<FMatrix> ComposedRefPoseMatrices;
-			ComposedRefPoseMatrices.SetNum(NumRequiredBones);
-
-			const TArray<FMeshBoneInfo>& RefBoneInfo = SkeletalMesh->GetRefSkeleton().GetRefBoneInfo();
-			for (int32 BoneIndex = 0; BoneIndex < NumRequiredBones; ++BoneIndex)
-			{
-				const int32 RefSkeletonBoneIndex = RequiredBones[BoneIndex];
-
-				const FMeshBoneInfo& BoneInfo = RefBoneInfo[RefSkeletonBoneIndex];
-				const int32 ParentBoneIndex = RequiredBones.Find(BoneInfo.ParentIndex);
-
-				// Set bone hierarchy
-
-				// Get the bone id
-				mu::FBoneName BoneName;
-				if (ModelResources)
-				{
-					// See if the bone exists in the compiled CO data
-					const FString BoneNameString = BoneInfo.Name.ToString().ToLower();
-					uint32* BoneId = ModelResources->BoneNamesMap.Find(BoneNameString);
-
-					if (BoneId)
-					{
-						BoneName = *BoneId;
-					}
-					else
-					{
-						// Go the slow way and add it to get a unique ID that the core can work with.
-						uint32 NewBoneId = CityHash32(reinterpret_cast<const char*>(*BoneNameString), BoneNameString.Len() * sizeof(FString::ElementType));
-
-						// See if the hash collides with an existing bone
-						bool bUnique = false;
-						while (!bUnique)
-						{
-							bUnique = true;
-							TMap<FString, uint32>::TConstIterator MapIterator = ModelResources->BoneNamesMap.CreateConstIterator();
-							while (MapIterator)
-							{
-								if (MapIterator.Value() == NewBoneId)
-								{
-									bUnique = false;
-									break;
-								}
-								++MapIterator;
-							}
-
-							if (!bUnique)
-							{
-								NewBoneId++;
-							}
-						}
-
-						ModelResources->BoneNamesMap.Add(BoneNameString, NewBoneId);
-						BoneName = NewBoneId;
-					}
-				}
-
-				MutableSkeleton->SetBoneName(BoneIndex, BoneName);
-				MutableSkeleton->SetBoneParent(BoneIndex, ParentBoneIndex);
-
-				// Debug. Will not be serialized
-				MutableSkeleton->SetDebugName(BoneIndex, BoneInfo.Name);
-
-				// BoneMap: Convert RefSkeletonBoneIndex to BoneId
-				const int32 BoneMapIndex = BoneMap.Find(RefSkeletonBoneIndex);
-				if (BoneMapIndex != INDEX_NONE)
-				{
-					MutableBoneMap[BoneMapIndex] = BoneName;
-				}
-
-				if (ParentBoneIndex >= 0)
-				{
-					ComposedRefPoseMatrices[BoneIndex] = SkeletalMesh->GetRefPoseMatrix(RefSkeletonBoneIndex) * ComposedRefPoseMatrices[ParentBoneIndex];
-				}
-				else
-				{
-					ComposedRefPoseMatrices[BoneIndex] = SkeletalMesh->GetRefPoseMatrix(RefSkeletonBoneIndex);
-				}
-
-				// Set bone pose
-				FTransform3f BoneTransform;
-				BoneTransform.SetFromMatrix(FMatrix44f(ComposedRefPoseMatrices[BoneIndex]));
-
-				mu::EBoneUsageFlags BoneUsageFlags = mu::EBoneUsageFlags::None;
-				EnumAddFlags(BoneUsageFlags, BoneMapIndex != INDEX_NONE ? mu::EBoneUsageFlags::Skinning : mu::EBoneUsageFlags::None);
-				EnumAddFlags(BoneUsageFlags, ParentBoneIndex == INDEX_NONE ? mu::EBoneUsageFlags::Root : mu::EBoneUsageFlags::None);
-
-				Result->SetBonePose(BoneIndex, BoneName, BoneTransform, BoneUsageFlags);
-			}
-
-			Result->SetBoneMap(MutableBoneMap);
-		}
-
-
-		const bool bUseStreaming = !LOD->bStreamedDataInlined;
 		
-		UE::Tasks::FTaskEvent LoadedEvent(TEXT("MutableMeshParamLoadCompleted"));
-
-		// This context stores the information that travels between tasks.
 		struct FMeshConversionContext
 		{
 			FSkeletalMeshLODRenderData StreamedLOD;
 			FSkeletalMeshLODRenderData* OriginalLOD = nullptr;
 			FSkeletalMeshLODRenderData* DataLOD = nullptr;
 			TUniquePtr<IBulkDataIORequest> Request;
-
-			FMeshConversionContext()
-				: StreamedLOD(false)
-			{
-			}
+			
+			FMeshConversionContext() : StreamedLOD(false) {}
 		};
 
 		TSharedPtr<FMeshConversionContext> Context = MakeShared<FMeshConversionContext>();
-		Context->OriginalLOD = LOD;
-		Context->DataLOD = LOD;
-		
-		if (!bUseStreaming)
-		{
-			LoadedEvent.Trigger();
-		}
-		else
-		{
-			MUTABLE_CPUPROFILER_SCOPE(MeshStreaming);
 
-			FBulkDataIORequestCallBack RequestCallback = [LoadedEvent, SkeletalMesh, Context, LODIndex](bool bWasCancelled, IBulkDataIORequest* IORequest) mutable
+
+		UE::Tasks::FTask CompilingTask = UE::Tasks::MakeCompletedTask<void>();
+
+#if WITH_EDITOR
+		if (SkeletalMesh->IsCompiling())
+		{
+			UE::Tasks::FTaskEvent Event { UE_SOURCE_LOCATION };
+			CompilingTask = Event;
+			
+			ExecuteOnGameThread(TEXT("GetMeshAsync"), [Event, SkeletalMesh = TStrongObjectPtr(SkeletalMesh)]() mutable
+			{
+				FSkinnedAssetCompilingManager::Get().FinishCompilation({ SkeletalMesh.Get() });
+				Event.Trigger();
+			});
+		}
+#endif
+
+		UE::Tasks::FTask ConversionTask = UE::Tasks::Launch(TEXT("ConversionTask"),
+			[Context, SkeletalMesh = TStrongObjectPtr(SkeletalMesh), LODIndex, SectionIndex, BoneNames]()
+			{
+				FSkeletalMeshRenderData* Data = SkeletalMesh->GetResourceForRendering();
+
+				if (!Data->LODRenderData.IsValidIndex(LODIndex))
 				{
-					if (!bWasCancelled)
-					{
-						uint8* BulkData = IORequest->GetReadResults();
-						check(BulkData != nullptr);
+					// This may happen if we are requesting a LOD that is not present in the provided mesh.
+					// TODO: an empty mesh is returned, but should we use the last LOD instead?
+					UE_LOG(LogMutable, Warning, TEXT("Trying to convert mesh [%s] LOD %d but it only has %d LODs"), 
+						*SkeletalMesh->GetName(), LODIndex, Data->LODRenderData.Num() );
+					
+					return;
+				}
 
+				FSkeletalMeshLODRenderData* LOD = &Data->LODRenderData[LODIndex];
+
+				if (!LOD->RenderSections.IsValidIndex(SectionIndex))
+				{
+					// This may happen in the provided mesh in the parameter value doesn't have the expected number of sections
+					UE_LOG(LogMutable, Warning, TEXT("Trying to convert mesh [%s] section %d in LOD %d but it only has %d sections"),
+						*SkeletalMesh->GetName(), SectionIndex, LODIndex, LOD->RenderSections.Num());
+
+					return;
+				}
+					
+				Context->OriginalLOD = LOD;
+				Context->DataLOD = LOD;
+
+				const bool bUseStreaming = !LOD->bStreamedDataInlined;
+				if (bUseStreaming)
+				{
+					MUTABLE_CPUPROFILER_SCOPE(MeshStreaming);
+
+					UE::Tasks::FTaskEvent LoadedEvent(TEXT("MutableMeshParamLoadCompleted"));
+					UE::Tasks::AddNested(LoadedEvent);
+
+					FBulkDataIORequestCallBack RequestCallback = [LoadedEvent, SkeletalMesh, Context, LODIndex](bool bWasCancelled, IBulkDataIORequest* IORequest) mutable
 						{
-							MUTABLE_CPUPROFILER_SCOPE(MeshStreamingSerialization);
+							if (!bWasCancelled)
+							{
+								uint8* BulkData = IORequest->GetReadResults();
+								check(BulkData != nullptr);	
 
-							FMemoryReaderView Ar(TArrayView<uint8>(BulkData, IORequest->GetSize()), true);
+								{
+									MUTABLE_CPUPROFILER_SCOPE(MeshStreamingSerialization);
 
-							constexpr uint8 DummyStripFlags = 0;
-							const bool bForceKeepCPUResources = true;
-							const bool bNeedsCPUAccess = true;
-							Context->StreamedLOD.SerializeStreamedData(Ar, const_cast<USkeletalMesh*>(SkeletalMesh), LODIndex, DummyStripFlags, bNeedsCPUAccess, bForceKeepCPUResources);
+									FMemoryReaderView Ar(TArrayView<uint8>(BulkData, IORequest->GetSize()), true);
 
-							Context->DataLOD = &Context->StreamedLOD;
-						}
-					}
-					else
-					{
-						// Can this happen even if we don't cancel ourselves?
-						check(false);
-					}
+									constexpr uint8 DummyStripFlags = 0;
+									const bool bForceKeepCPUResources = true;
+									const bool bNeedsCPUAccess = true;
+									Context->StreamedLOD.SerializeStreamedData(Ar, const_cast<USkeletalMesh*>(SkeletalMesh.Get()), LODIndex, DummyStripFlags, bNeedsCPUAccess, bForceKeepCPUResources);
 
-					LoadedEvent.Trigger();
-				};
+									Context->DataLOD = &Context->StreamedLOD;
+								}
+							}
+							else
+							{
+								// Can this happen even if we don't cancel ourselves?
+								check(false);
+							}
 
-			 Context->Request.Reset( LOD->StreamingBulkData.CreateStreamingRequest( EAsyncIOPriorityAndFlags::AIOP_High, &RequestCallback, nullptr) );
-		}
+							LoadedEvent.Trigger();
+						};
 
+					Context->Request.Reset( LOD->StreamingBulkData.CreateStreamingRequest( EAsyncIOPriorityAndFlags::AIOP_High, &RequestCallback, nullptr) );
+				}	
+			},
+			CompilingTask);
+
+		
 		UE::Tasks::FTask FinalConversionTask = UE::Tasks::Launch( TEXT("MutableRuntimeMeshConversionFinal"),
-			[Context, SkeletalMesh, LODIndex, SectionIndex, Result, CompletionCallback]()
+			[Context, SkeletalMesh = TStrongObjectPtr(SkeletalMesh), LODIndex, SectionIndex, Result, BoneNames]()
 			{
 				MUTABLE_CPUPROFILER_SCOPE(MeshConversion);
+					
+				if (!Context->OriginalLOD)
+				{
+					return;
+				}
+					
+				Result->SkeletalMeshes.AddUnique(SkeletalMesh);
 
 				const FSkelMeshRenderSection& Section = Context->OriginalLOD->RenderSections[SectionIndex];
+					
+				// Skeleton data
+				bool bBoneMapModified = false;
+				TArray<FBoneIndexType> BoneMap;
+				TArray<FBoneIndexType> RemappedBoneMapIndices;
+
+				bool bIgnoreSkeleton = false;
+				if (!bIgnoreSkeleton)
+				{
+					USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
+					if (!Skeleton)
+					{
+						ensure(false);
+						return;
+					}
+
+					const TArray<uint16>& SourceRequiredBones = Context->OriginalLOD->RequiredBones;
+
+					// Build RequiredBones array
+					TArray<FBoneIndexType> RequiredBones;
+					RequiredBones.Reserve(SourceRequiredBones.Num());
+
+					for (const FBoneIndexType& RequiredBoneIndex : SourceRequiredBones)
+					{
+						RequiredBones.AddUnique(RequiredBoneIndex);
+					}
+
+					// Rebuild BoneMap
+					const TArray<uint16>& SourceBoneMap = Section.BoneMap;
+					const int32 NumBonesInBoneMap = SourceBoneMap.Num();
+
+					for (int32 BoneIndex = 0; BoneIndex < NumBonesInBoneMap; ++BoneIndex)
+					{
+						const FBoneIndexType FinalBoneIndex = SourceBoneMap[BoneIndex];
+
+						const int32 BoneMapIndex = BoneMap.AddUnique(FinalBoneIndex);
+						RemappedBoneMapIndices.Add(BoneMapIndex);
+
+						bBoneMapModified = bBoneMapModified || SourceBoneMap[BoneIndex] != FinalBoneIndex;
+					}
+
+					// Create the skeleton, poses, and BoneMap for this mesh
+					TSharedPtr<mu::FSkeleton> MutableSkeleton = MakeShared<mu::FSkeleton>();
+					Result->SetSkeleton(MutableSkeleton);
+
+					const int32 NumRequiredBones = RequiredBones.Num();
+					Result->SetBonePoseCount(NumRequiredBones);
+					MutableSkeleton->SetBoneCount(NumRequiredBones);
+
+					// MutableBoneMap will not keep an index to the Skeleton, but to the BoneName
+					TArray<mu::FBoneName> MutableBoneMap;
+					MutableBoneMap.SetNum(BoneMap.Num());
+
+					TArray<FMatrix> ComposedRefPoseMatrices;
+					ComposedRefPoseMatrices.SetNum(NumRequiredBones);
+
+					const TArray<FMeshBoneInfo>& RefBoneInfo = SkeletalMesh->GetRefSkeleton().GetRefBoneInfo();
+					for (int32 BoneIndex = 0; BoneIndex < NumRequiredBones; ++BoneIndex)
+					{
+						const int32 RefSkeletonBoneIndex = RequiredBones[BoneIndex];
+
+						const FMeshBoneInfo& BoneInfo = RefBoneInfo[RefSkeletonBoneIndex];
+						const int32 ParentBoneIndex = RequiredBones.Find(BoneInfo.ParentIndex);
+
+						// Set bone hierarchy
+
+						// Get the bone id
+						mu::FBoneName BoneName = BoneNames->FindOrAdd(BoneInfo.Name);
+						
+						MutableSkeleton->SetBoneName(BoneIndex, BoneName);
+						MutableSkeleton->SetBoneParent(BoneIndex, ParentBoneIndex);
+
+						// Debug. Will not be serialized
+						MutableSkeleton->SetDebugName(BoneIndex, BoneInfo.Name);
+
+						// BoneMap: Convert RefSkeletonBoneIndex to BoneId
+						const int32 BoneMapIndex = BoneMap.Find(RefSkeletonBoneIndex);
+						if (BoneMapIndex != INDEX_NONE)
+						{
+							MutableBoneMap[BoneMapIndex] = BoneName;
+						}
+
+						if (ParentBoneIndex >= 0)
+						{
+							ComposedRefPoseMatrices[BoneIndex] = SkeletalMesh->GetRefPoseMatrix(RefSkeletonBoneIndex) * ComposedRefPoseMatrices[ParentBoneIndex];
+						}
+						else
+						{
+							ComposedRefPoseMatrices[BoneIndex] = SkeletalMesh->GetRefPoseMatrix(RefSkeletonBoneIndex);
+						}
+
+						// Set bone pose
+						FTransform3f BoneTransform;
+						BoneTransform.SetFromMatrix(FMatrix44f(ComposedRefPoseMatrices[BoneIndex]));
+
+						mu::EBoneUsageFlags BoneUsageFlags = mu::EBoneUsageFlags::None;
+						EnumAddFlags(BoneUsageFlags, BoneMapIndex != INDEX_NONE ? mu::EBoneUsageFlags::Skinning : mu::EBoneUsageFlags::None);
+						EnumAddFlags(BoneUsageFlags, ParentBoneIndex == INDEX_NONE ? mu::EBoneUsageFlags::Root : mu::EBoneUsageFlags::None);
+
+						Result->SetBonePose(BoneIndex, BoneName, BoneTransform, BoneUsageFlags);
+					}
+
+					Result->SetBoneMap(MutableBoneMap);
+				}
+					
 
 				// Mesh data
 				int32 FirstVertexIndex = Context->OriginalLOD->RenderSections[SectionIndex].BaseVertexIndex;
@@ -1698,13 +1671,8 @@ namespace UnrealConversionUtils
 				}
 
 				Result->EnsureSurfaceData();
-
-				CompletionCallback(true);
 			},
-
-			// Dependencies
-			LoadedEvent
-			);
+			ConversionTask);
 
 		return FinalConversionTask;
 	}

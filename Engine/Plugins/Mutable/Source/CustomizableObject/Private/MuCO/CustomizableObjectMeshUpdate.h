@@ -22,13 +22,14 @@ namespace mu
 	class FParameters;
 }
 
-struct FMutableMeshOperationData
+struct FMutableUpdateMeshContext
 {
 	TSharedPtr<mu::FSystem> System;
-	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
+	TSharedPtr<mu::FModel> Model;
 	TSharedPtr<mu::FMeshIdRegistry> MeshIdRegistry;
 	TSharedPtr<mu::FImageIdRegistry> ImageIdRegistry;
 	TSharedPtr<mu::FMaterialIdRegistry> MaterialIdRegistry;
+	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider;
 	TSharedPtr<const mu::FParameters> Parameters;
 
 	TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
@@ -101,7 +102,7 @@ private:
 	void MarkRenderStateDirty(const FContext& Context);
 
 	/** Context of the MeshUpdate. */
-	TSharedPtr<FMutableMeshOperationData> OperationData;
+	TSharedPtr<FMutableUpdateMeshContext> OperationData;
 
 	/** MeshUpdate task Id to cancel the task if the stream in task is aborted. */
 	uint32 MutableTaskId = 0;

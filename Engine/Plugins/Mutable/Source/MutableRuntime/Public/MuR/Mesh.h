@@ -521,7 +521,7 @@ namespace mu
 
 		/** Array containing the bonemaps of all surfaces in the mesh. */
 		TArray<FBoneName> BoneMap;
-
+    	
 		inline void Serialise(FOutputArchive& arch) const;
 
 		inline void Unserialise(FInputArchive& arch);

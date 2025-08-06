@@ -36,6 +36,8 @@
 
 #define UE_API CUSTOMIZABLEOBJECT_API
 
+class FBoneNames;
+class FUnrealMutableResourceProvider;
 class FMutableStreamRequest;
 class UEditorImageProvider;
 class UCustomizableObjectSystem;
@@ -625,6 +627,10 @@ public:
 	TSharedPtr<mu::FImageIdRegistry> ImageIdRegistry;
 	TSharedPtr<mu::FMaterialIdRegistry> MaterialIdRegistry;
 
+	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider;
+
+	TSharedPtr<FBoneNames> BoneNames;
+	
 	// Number of possible components in the entire CO
 	// TODO: Redundant because it is in the CO
 	uint8 NumObjectComponents = 0;
@@ -816,11 +822,6 @@ public:
 	// This object is responsible for streaming data to the MutableSystem.
 	TSharedPtr<class FUnrealMutableModelBulkReader> Streamer;
 	
-	// This object is responsible for providing custom images and meshes to mutable (for image parameters, etc.)
-	// This object is called from the mutable thread, and it should only access data already safely submitted from
-	// the game thread and stored in FUnrealMutableImageProvider::GlobalExternalImages.
-	TSharedPtr<class FUnrealMutableResourceProvider> ResourceProvider;
-	
 	// The pending instance updates, discards or releases
 	FMutablePendingInstanceWork MutablePendingInstanceWork;
 	
@@ -889,9 +890,7 @@ public:
 	void UpdateMemoryLimit();
 
 	bool IsMutableAnimInfoDebuggingEnabled() const;
-
-	FUnrealMutableResourceProvider* GetResourceProviderChecked() const;
-
+	
 	/** Start the actual work of Update Skeletal Mesh process (Update Skeletal Mesh without the queue). */
 	void StartUpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context);
 
