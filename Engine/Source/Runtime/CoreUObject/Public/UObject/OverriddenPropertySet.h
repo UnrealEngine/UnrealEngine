@@ -329,6 +329,7 @@ struct FOverriddenPropertyNode
 		: NodeID(MoveTemp(InNodeID))
 	{}
 
+private:
 	UPROPERTY()
 	FOverriddenPropertyNodeID NodeID;
 
@@ -340,16 +341,40 @@ struct FOverriddenPropertyNode
 	// Instead will be serializing by hand
 	TArray<FOverriddenPropertyNode> SubPropertyNodes;
 
+public:
+
+	const FOverriddenPropertyNodeID& GetNodeID() const
+	{
+		return NodeID;
+	}
+
+	EOverriddenPropertyOperation GetOperation() const
+	{
+		return Operation;
+	}
+
+	void SetOperation(EOverriddenPropertyOperation InOperation, bool* bWasModified = nullptr);
+
+	TArrayView<FOverriddenPropertyNode> GetSubPropertyNodes()
+	{
+		return SubPropertyNodes;
+	}
+
+	const TArray<FOverriddenPropertyNode>& GetSubPropertyNodes() const
+	{
+		return SubPropertyNodes;
+	}
+
+	FOverriddenPropertyNode& FindOrAddNode(const FOverriddenPropertyNodeID& NodeID, bool* bWasModified = nullptr);
+
+	bool RemoveSubPropertyNode(const FOverriddenPropertyNodeID& NodeID, bool* bWasModified = nullptr);
+
 	bool operator==(const FOverriddenPropertyNode& Other) const
 	{
 		return NodeID == Other.NodeID;
 	}
 
-	void Reset()
-	{
-		Operation = EOverriddenPropertyOperation::None;
-		SubPropertyNodes.Empty();
-	}
+	void Reset(bool* bWasModified = nullptr);
 
 	void HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map);
 	void HandleDeadObjectReferences(const TSet<UObject*>& ActiveInstances, const TSet<UObject*>& TemplateInstances);
@@ -434,16 +459,7 @@ public:
 	UE_API EOverriddenPropertyOperation GetOverriddenPropertyOperation(const FArchiveSerializedPropertyChain* CurrentPropertyChain, FProperty* Property) const;
 
 	/**
-	 * Setup the overridable operation of the current property from the serialized property chain and the specified property
-	 * @param Operation to set for this property
-	 * @param CurrentPropertyChain leading to the property being serialized if any, null or empty it will return the node of the object itself
-	 * @param Property being serialized if any, if null it will fallback on the last property of the chain
-	 * @return the node containing the information of the overridden property */
-	UE_API FOverriddenPropertyNode* SetOverriddenPropertyOperation(EOverriddenPropertyOperation Operation, const FArchiveSerializedPropertyChain* CurrentPropertyChain, FProperty* Property);
-
-	/**
-	 * Restore the overridable operation of the current property from the serialized property chain and the specified property
-	 * @note: This will not restore modified state, has restoring sub properties will do it anyway. 
+	 * Restores the overridable operation of the current property from the serialized property chain and the specified property
 	 * @param Operation to set for this property
 	 * @param CurrentPropertyChain leading to the property being serialized if any, null or empty it will return the node of the object itself
 	 * @param Property being serialized if any, if null it will fallback on the last property of the chain
@@ -451,33 +467,42 @@ public:
 	UE_API FOverriddenPropertyNode* RestoreOverriddenPropertyOperation(EOverriddenPropertyOperation Operation, const FArchiveSerializedPropertyChain* CurrentPropertyChain, FProperty* Property);
 
 	/**
+	 * Conditionally restores the overridable operation of the current property from the serialized property chain and the specified property
+	 * @note: This will not restore modified state, has restoring sub properties will do it anyway. 
+	 * @param Operation to set for this property
+	 * @param CurrentPropertyChain leading to the property being serialized if any, null or empty it will return the node of the object itself
+	 * @param Property being serialized if any, if null it will fallback on the last property of the chain
+	 * @return the node containing the information of the overridden property */
+	UE_API FOverriddenPropertyNode* ConditionallyRestoreOverriddenPropertyOperation(EOverriddenPropertyOperation Operation, const FArchiveSerializedPropertyChain* CurrentPropertyChain, FProperty* Property);
+
+	/**
 	 * Retrieve the overridden property node from the serialized property chain
 	 * @param CurrentPropertyChain leading to the property being serialized if any, null or empty it will return the node of the object itself
 	 * @return the node containing the information of the overridden property */
 	UE_API const FOverriddenPropertyNode* GetOverriddenPropertyNode(const FArchiveSerializedPropertyChain* CurrentPropertyChain) const;
-	UE_API const FOverriddenPropertyNode* GetOverriddenPropertyNode(FOverriddenPropertyNodeID NodeID) const;
+	UE_API const FOverriddenPropertyNode* GetOverriddenPropertyNode(const FOverriddenPropertyNodeID& NodeID) const;
 
 	/**
 	 * Retrieve the overridable operation given the property key
 	 * @param NodeID that uniquely identify the property within the object 
 	 * @return the current type of override operation on the property */
-	UE_API EOverriddenPropertyOperation GetSubPropertyOperation(FOverriddenPropertyNodeID NodeID) const;
+	UE_API EOverriddenPropertyOperation GetSubPropertyOperation(const FOverriddenPropertyNodeID& NodeID) const;
 
 	/**
-	 * Set the overridable operation of a sub property of the specified node.
+	 * Restores the overridable operation of a sub property of the specified node.
 	 * @param Operation to set for this property
 	 * @param Node from where the sub property is owned by
 	 * @param NodeID the ID of the sub property 
 	 * @return the node to the sub property */
-	UE_API FOverriddenPropertyNode* SetSubPropertyOperation(EOverriddenPropertyOperation Operation, FOverriddenPropertyNode& Node, FOverriddenPropertyNodeID NodeID);
+	UE_API FOverriddenPropertyNode* RestoreSubPropertyOperation(EOverriddenPropertyOperation Operation, FOverriddenPropertyNode& Node, const FOverriddenPropertyNodeID& NodeID);
 
 	/**
-	 * Set the overridable operation of a sub object of the specified node.
+	 * Restores the overridable operation of a sub object of the specified node.
 	 * @param Operation to set for this property
 	 * @param Node from where the sub property is owned by
 	 * @param SubObject of the operation
 	 * @return the node to the sub property */
-	UE_API FOverriddenPropertyNode* SetSubObjectOperation(EOverriddenPropertyOperation Operation, FOverriddenPropertyNode& Node, TNotNull<UObject*> SubObject);
+	UE_API FOverriddenPropertyNode* RestoreSubObjectOperation(EOverriddenPropertyOperation Operation, FOverriddenPropertyNode& Node, TNotNull<UObject*> SubObject);
 	/**
 	 * Check if this is an overridden property set of a CDO and that this property is owned by the class of this CDO
 	 * NOTE: this is used to know if a property should be serialized to keep its default CDO value.
@@ -488,7 +513,7 @@ public:
 
 	/**
 	 * Resets all overrides of the object */
-	UE_API void Reset();
+	UE_API void Reset(bool bShouldDirtyObject = true);
 	UE_API void HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map);
 	UE_API void HandleDeadObjectReferences(const TSet<UObject*>& ActiveInstances, const TSet<UObject*>& TemplateInstances);
 
@@ -511,15 +536,13 @@ public:
 
 protected:
 
-	UE_API FOverriddenPropertyNode& FindOrAddNode(FOverriddenPropertyNode& ParentPropertyNode, FOverriddenPropertyNodeID NodeID);
-
 	UE_API EOverriddenPropertyOperation GetOverriddenPropertyOperation(const FOverriddenPropertyNode* ParentPropertyNode, FPropertyVisitorPath::Iterator PropertyIterator, bool* bOutInheritedOperation, const void* Data) const;
 	UE_API bool ClearOverriddenProperty(FOverriddenPropertyNode& ParentPropertyNode, FPropertyVisitorPath::Iterator PropertyIterator, const void* Data);
 	UE_API void NotifyPropertyChange(FOverriddenPropertyNode* ParentPropertyNode, const EPropertyNotificationType Notification, FPropertyVisitorPath::Iterator PropertyIterator, const EPropertyChangeType::Type ChangeType, const void* Data, bool& bNeedsCleanup);
 	UE_API void NotifyAllPropertyChange(FOverriddenPropertyNode* ParentPropertyNode, const EPropertyNotificationType Notification, const EPropertyChangeType::Type ChangeType, TNotNull<const UStruct*> Struct, const void* Data);
 
 	UE_API EOverriddenPropertyOperation GetOverriddenPropertyOperation(const FOverriddenPropertyNode* ParentPropertyNode, const FArchiveSerializedPropertyChain* CurrentPropertyChain, FProperty* Property) const;
-	UE_API FOverriddenPropertyNode* SetOverriddenPropertyOperation(EOverriddenPropertyOperation Operation, FOverriddenPropertyNode& ParentPropertyNode, const FArchiveSerializedPropertyChain* CurrentPropertyChain, FProperty* Property);
+	UE_API FOverriddenPropertyNode* RestoreOverriddenPropertyOperation(EOverriddenPropertyOperation Operation, FOverriddenPropertyNode& ParentPropertyNode, const FArchiveSerializedPropertyChain* CurrentPropertyChain, FProperty* Property);
 	UE_API const FOverriddenPropertyNode* GetOverriddenPropertyNode(const FOverriddenPropertyNode& ParentPropertyNode, const FArchiveSerializedPropertyChain* CurrentPropertyChain) const;
 
 	UE_API UObject* TryGetInstancedSubObjectValue(const FObjectPropertyBase* FromProperty, const void* ValuePtr) const;

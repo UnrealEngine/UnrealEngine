@@ -131,12 +131,12 @@ FOverriddenPropertySet* FOverridableManager::RestoreOverrideOperation(TNotNull<U
 	// property operations to None.
 	if (!bDontClearOverrides)
 	{
-		ObjectOverriddenProperties.Reset();
+		ObjectOverriddenProperties.Reset(/*bShouldDirtyObject*/false);
 	}
 
 	if (!bDontClearOverrides || ObjectOverriddenProperties.GetOverriddenPropertyOperation(nullptr, nullptr) == EOverriddenPropertyOperation::None)
 	{
-		ObjectOverriddenProperties.SetOverriddenPropertyOperation(Operation, /*CurrentPropertyChain*/nullptr, /*Property*/nullptr);
+		ObjectOverriddenProperties.RestoreOverriddenPropertyOperation(Operation, /*CurrentPropertyChain*/nullptr, /*Property*/nullptr);
 		ObjectOverriddenProperties.bNeedsSubobjectTemplateInstantiation = bNeedsSubobjectTemplateInstantiation;
 	}
 	return &ObjectOverriddenProperties;
@@ -369,7 +369,7 @@ void FOverridableManager::ClearOverrides(TNotNull<UObject*> Object)
 #if WITH_EDITORONLY_DATA
 	if (FOverriddenPropertySet* ThisObjectOverriddenProperties = Find(Object))
 	{
-		ThisObjectOverriddenProperties->Reset();
+		ThisObjectOverriddenProperties->Reset(/*bShouldDirtyObject*/true);
 	}
 	PropagateClearOverridesToInstancedSubObjects(Object);
 #endif // WITH_EDITORONLY_DATA
