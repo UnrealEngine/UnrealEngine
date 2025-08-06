@@ -1280,7 +1280,19 @@ bool UMoverComponent::ValidateSetup(FDataValidationContext& Context) const
 		}
 	}
 
-	
+	// Verify that the up direction override is a normalized vector
+	if (bHasUpDirectionOverride)
+	{
+		if (!UpDirectionOverride.IsNormalized())
+		{
+			Context.AddError(FText::Format(LOCTEXT("InvalidUpDirectionOverrideError", "UpDirectionOverride {0} needs to be a normalized vector, but it is not. {1}"),
+				FText::FromString(UpDirectionOverride.ToString()),
+				FText::FromString(GetNameSafe(GetOwner()))));
+
+			bDidFindAnyProblems = true;
+		}
+	}
+
 	return !bDidFindAnyProblems;
 }
 
@@ -1987,9 +1999,29 @@ FVector UMoverComponent::GetGravityAcceleration() const
 	return MoverComponentConstants::DefaultGravityAccel;
 }
 
+void UMoverComponent::SetUpDirectionOverride(bool bOverrideUpDirection, FVector UpDirection)
+{
+	bHasUpDirectionOverride = bOverrideUpDirection;
+	if (bOverrideUpDirection)
+	{
+		if (UpDirection.IsNearlyZero())
+		{
+			UE_LOG(LogMover, Warning, TEXT("Ignoring the provided UpDirection (%s) override because it is a zero vector. (%s)"), *UpDirection.ToString(), *GetNameSafe(GetOwner()));
+			bHasGravityOverride = false;
+			return;
+		}
+		UpDirectionOverride = UpDirection.GetSafeNormal();
+	}
+}
 
 FVector UMoverComponent::GetUpDirection() const
 {
+	// Use the up direction override if enabled
+	if (bHasUpDirectionOverride)
+	{
+		return UpDirectionOverride;
+	}
+	
 	return UMovementUtils::DeduceUpDirectionFromGravity(GetGravityAcceleration());
 }
 

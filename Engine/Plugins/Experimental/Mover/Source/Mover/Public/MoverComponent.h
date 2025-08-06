@@ -321,7 +321,11 @@ public:
 
 	/** Returns a quaternion transforming from gravity to world space. */
 	FQuat GetGravityToWorldTransform() const { return GravityToWorldTransform; }
-	
+
+	// Set UpDirection override. This is a fixed direction that overrides the gravity-derived up direction.
+	UFUNCTION(BlueprintCallable, Category = Mover)
+	MOVER_API void SetUpDirectionOverride(bool bOverrideUpDirection, FVector UpDirection=FVector::UpVector);
+
 	// Get the normalized direction considered "up" in worldspace. Typically aligned with gravity, and typically determines the plane an actor tries to move along.
 	UFUNCTION(BlueprintPure = false, Category = Mover)
 	MOVER_API FVector GetUpDirection() const;
@@ -750,6 +754,14 @@ protected:
 	MOVER_API virtual void CheckForExternalMovement(const FMoverTickStartData& SimStartingData);
 
 private:
+	// Whether to override the up direction with a fixed value instead of using gravity to deduce it
+	UPROPERTY(EditDefaultsOnly, Category="Mover|UpDirection")
+	bool bHasUpDirectionOverride = false;
+
+	// A fixed up direction to use if bHasUpDirectionOverride is true
+	UPROPERTY(EditDefaultsOnly, Category="Mover|UpDirection", meta = (EditCondition = "bHasUpDirectionOverride"))
+	FVector UpDirectionOverride = FVector::UpVector;
+
 	/** Whether or not gravity is overridden on this actor. Otherwise, fall back on world settings. See @SetGravityOverride */
 	UPROPERTY(EditDefaultsOnly, Category="Mover|Gravity")
 	bool bHasGravityOverride = false;
