@@ -293,7 +293,7 @@ bool FControlRigEditMode::SetSequencer(TWeakPtr<ISequencer> InSequencer)
 			
 			SetSequencerDelegates(WeakSequencer);
 			
-			AnimDetailsProxyManager->NotifySequencerChanged();
+			AnimDetailsProxyManager->RequestUpdateProxies();
 
 			{
 				TSharedRef<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(Sequencer->GetSequencerWidget());

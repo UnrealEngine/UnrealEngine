@@ -42,9 +42,24 @@ UAnimDetailsProxyManager::UAnimDetailsProxyManager()
 	AnimDetailsSelection = NewObject<UAnimDetailsSelection>(this, "AnimDetailsSelection", RF_Transactional);
 }
 
-void UAnimDetailsProxyManager::NotifySequencerChanged()
+void UAnimDetailsProxyManager::SetSuspended(const bool bInSuspended)
 {
-	RequestUpdateProxies();
+	bSuspended = bInSuspended;
+
+	if (bSuspended)
+	{
+		ClearSequencer();
+
+		// Clear out selection so it won't update itself
+		AnimDetailsSelection = nullptr;
+	}
+	else
+	{
+		const bool bSuccess = UpdateSequencer();
+
+		// Reinstall selection
+		AnimDetailsSelection = NewObject<UAnimDetailsSelection>(this, "AnimDetailsSelection", RF_Transactional);
+	}
 }
 
 TSharedPtr<ISequencer> UAnimDetailsProxyManager::GetSequencer() const
@@ -52,8 +67,27 @@ TSharedPtr<ISequencer> UAnimDetailsProxyManager::GetSequencer() const
 	return WeakSequencer.IsValid() ? WeakSequencer.Pin() : nullptr;
 }
 
+void UAnimDetailsProxyManager::RequestUpdateProxies()
+{
+	if (bSuspended)
+	{
+		return;
+	}
+
+	if (ensureMsgf(IsInGameThread(), TEXT("Anim Details proxies can only be updated in game thread. Ignoring call")) &&
+		!RequestUpdateProxiesTimerHandle.IsValid())
+	{
+		RequestUpdateProxiesTimerHandle = GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateUObject(this, &UAnimDetailsProxyManager::ForceUpdateProxies));
+	}
+}
+
 void UAnimDetailsProxyManager::RequestUpdateProxyValues()
 {
+	if (bSuspended)
+	{
+		return;
+	}
+
 	if (ensureMsgf(IsInGameThread(), TEXT("Anim Details proxy values can only be updated in game thread. Ignoring call")) &&
 		!RequestUpdateProxyValuesTimerHandle.IsValid())
 	{
@@ -75,7 +109,7 @@ const UAnimDetailsSelection* UAnimDetailsProxyManager::GetAnimDetailsSelection()
 void UAnimDetailsProxyManager::PostUndo(bool bSuccess)
 {
 	// Update proxies to reflect any external changes
-	RequestUpdateProxies(); 
+	RequestUpdateProxies();
 }
 
 void UAnimDetailsProxyManager::PostRedo(bool bSuccess) 
@@ -84,8 +118,22 @@ void UAnimDetailsProxyManager::PostRedo(bool bSuccess)
 	PostUndo(bSuccess);
 }
 
+void UAnimDetailsProxyManager::ClearSequencer()
+{
+	WeakSequencer.Reset();
+
+	ReleaseBindings();
+}
+
 bool UAnimDetailsProxyManager::UpdateSequencer()
 {
+	if (bSuspended)
+	{
+		WeakSequencer.Reset();
+
+		return false;
+	}
+
 	const TWeakPtr<ISequencer> NewWeakSequencer = UE::AnimationEditMode::GetSequencer();
 	
 	if (WeakSequencer.IsValid() && WeakSequencer == NewWeakSequencer)
@@ -93,15 +141,12 @@ bool UAnimDetailsProxyManager::UpdateSequencer()
 		// Nothing changed
 		return true;
 	}
-	else if (WeakSequencer.IsValid())
-	{
-		// Sequencer changed, unbind from the previous sequencer events if it is still valid
-		WeakSequencer.Pin()->GetSelectionChangedObjectGuids().RemoveAll(this);
-	}
 
 	if (!NewWeakSequencer.IsValid())
 	{
 		// No new sequencer
+		ReleaseBindings();
+
 		return false;
 	}
 
@@ -109,13 +154,21 @@ bool UAnimDetailsProxyManager::UpdateSequencer()
 	Proxies.Reset();
 	ExternalSelection.Reset();
 
-	// Set the new sequencer and listen to it
-	const TSharedRef<ISequencer> Sequencer = NewWeakSequencer.Pin().ToSharedRef();
-	WeakSequencer = Sequencer;
+	// Set the new sequencer and refresh from that
+	WeakSequencer = NewWeakSequencer;
 
-	if (!Sequencer->GetSelectionChangedObjectGuids().IsBoundToObject(this))
+	SetupBingings();
+	RequestUpdateProxies();
+
+	return true;
+}
+
+void UAnimDetailsProxyManager::SetupBingings()
+{
+	if (WeakSequencer.IsValid() &&
+		!WeakSequencer.Pin()->GetSelectionChangedObjectGuids().IsBoundToObject(this))
 	{
-		Sequencer->GetSelectionChangedObjectGuids().AddUObject(this, &UAnimDetailsProxyManager::OnSequencerSelectionChanged);
+		WeakSequencer.Pin()->GetSelectionChangedObjectGuids().AddUObject(this, &UAnimDetailsProxyManager::OnSequencerSelectionChanged);
 	}
 
 	// Listen to the control rig edit mode
@@ -135,11 +188,26 @@ bool UAnimDetailsProxyManager::UpdateSequencer()
 	{
 		FCoreUObjectDelegates::OnObjectsReplaced.AddUObject(this, &UAnimDetailsProxyManager::OnObjectsReplaced);
 	}
-
-	RequestUpdateProxies();
-
-	return true;
 }
+
+void UAnimDetailsProxyManager::ReleaseBindings()
+{
+	if (WeakSequencer.IsValid())
+	{
+		WeakSequencer.Pin()->GetSelectionChangedObjectGuids().RemoveAll(this);
+	}
+
+	FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+	if (EditMode)
+	{
+		EditMode->OnControlRigAddedOrRemoved().RemoveAll(this);
+		EditMode->OnControlRigShapeActorsRecreated().RemoveAll(this);
+		EditMode->OnControlRigSelected().RemoveAll(this);
+	}
+
+	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
+}
+
 
 void UAnimDetailsProxyManager::OnControlRigShapeActorsRecreated()
 {
@@ -182,15 +250,6 @@ void UAnimDetailsProxyManager::OnObjectsReplaced(const TMap<UObject*, UObject*>&
 	RequestUpdateProxies();
 }
 
-void UAnimDetailsProxyManager::RequestUpdateProxies()
-{
-	if (ensureMsgf(IsInGameThread(), TEXT("Anim Details proxies can only be updated in game thread. Ignoring call")) &&
-		!RequestUpdateProxiesTimerHandle.IsValid())
-	{
-		RequestUpdateProxiesTimerHandle = GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateUObject(this, &UAnimDetailsProxyManager::ForceUpdateProxies));
-	}
-}
-
 void UAnimDetailsProxyManager::ForceUpdateProxies()
 {
 	if (!ensureMsgf(IsInGameThread(), TEXT("Anim Details proxies can only be updated in game thread. Ignoring call")))
@@ -198,12 +257,12 @@ void UAnimDetailsProxyManager::ForceUpdateProxies()
 		return;
 	}
 
+	// FTimerHandle has to be invalidated on the game thread
 	RequestUpdateProxiesTimerHandle.Invalidate();
 
 	const FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
 	if (!EditMode || !UpdateSequencer())
 	{
-		WeakSequencer.Reset();
 		Proxies.Reset();
 		return;
 	}
@@ -357,7 +416,18 @@ void UAnimDetailsProxyManager::ForceUpdateProxies()
 
 void UAnimDetailsProxyManager::ForceUpdateProxyValues()
 {
+	if (!ensureMsgf(IsInGameThread(), TEXT("Anim Details proxies can only be updated in game thread. Ignoring call")))
+	{
+		return;
+	}
+
+	// FTimerHandle has to be invalidated on the game thread
 	RequestUpdateProxyValuesTimerHandle.Invalidate();
+
+	if (bSuspended)
+	{
+		return;
+	}
 
 	if (ExternalSelection.IsEmpty())
 	{

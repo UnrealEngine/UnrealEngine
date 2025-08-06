@@ -17,6 +17,7 @@ class UAnimDetailsProxyBase;
 class UAnimDetailsSelection;
 class UMovieScene;
 class UMovieScenePropertyTrack;
+class UMovieSceneSection;
 enum class ERigControlType : uint8;
 struct FRigControlElement;
 struct FRigElementKey;
@@ -36,13 +37,19 @@ class UAnimDetailsProxyManager
 public:
 	UAnimDetailsProxyManager();
 
-	/** Lets this proxy manager know the sequencer changed. */
-	void NotifySequencerChanged();
+	/** Suspends or resumes this manager. While the manager is suspended, its proxies are no longer updated. */
+	void SetSuspended(const bool bEnabled);
 
 	/** Returns the sequencer this proxy manager handles or nullptr if not currently assigned to a sequencer */
 	TSharedPtr<ISequencer> GetSequencer() const;
 
-	/** Updates the proxy values on the next tick. Useful to let proxies know that values changed externally. */
+	/** Updates proxies on the next tick. Ignored if the manager is suspended. */
+	void RequestUpdateProxies();
+
+	/** 
+	 * Updates the proxy values on the next tick. Useful to let proxies know that values changed externally.
+	 * Ignored if the manager is suspended. 
+	 */
 	void RequestUpdateProxyValues();
 
 	/** Delegate broadcase when a displayed proxies changed */
@@ -75,8 +82,17 @@ private:
 	virtual void PostRedo(bool bSuccess) override;
 	//~ End FSelfRegisteringEditorUndoClient interface
 
+	/** Clears the sequencer. This is useful to suspend this proxy manager. */
+	void ClearSequencer();
+
 	/** Updates the sequencer this manager uses. Returns true if a sequencer was set successfully */
 	[[nodiscard]] bool UpdateSequencer();
+
+	/** Binds to other objects' events to update on their changes */
+	void SetupBingings();
+
+	/** Releases bindings to other objects' events */
+	void ReleaseBindings();
 
 	/** Called when control rig shape actors were recreated  */
 	void OnControlRigShapeActorsRecreated();
@@ -92,9 +108,6 @@ private:
 
 	/** Called from the editor when a blueprint object replacement has occurred. Useful to restore the control rig for proxies when it was replaced. */
 	void OnObjectsReplaced(const TMap<UObject*, UObject*>& OldToNewInstanceMap);
-
-	/** Updates proxies on the next tick */
-	void RequestUpdateProxies();
 
 	/** Updates all proxies. */
 	void ForceUpdateProxies();
@@ -128,6 +141,9 @@ private:
 
 	/** Convenience to add a proxy to ExternalSelection, only if the proxy is valid */
 	void AddProxyToExternalSelectionIfValid(UAnimDetailsProxyBase* Proxy);
+
+	/** While true, the manager is not updated */
+	bool bSuspended = true;
 
 	/** The current proxies */
 	UPROPERTY()

@@ -6,6 +6,7 @@
 #include "EditMode/ControlRigEditModeToolkit.h"
 
 #include "ControlRigEditModeCommands.h"
+#include "AnimDetails/AnimDetailsProxyManager.h"
 #include "AnimDetails/Views/SAnimDetailsView.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "EditorModes.h"
@@ -28,6 +29,7 @@
 #include "Sequencer/AnimLayers/SAnimLayers.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
 #include "Tools/MotionTrailOptions.h"
+#include "UObject/WeakObjectPtr.h"
 
 class SAnimDetailsView;
 namespace UE::ControlRigEditor
@@ -233,10 +235,33 @@ TSharedRef<SDockTab> SpawnSpacePickerTab(const FSpawnTabArgs& Args, FControlRigE
 
 TSharedRef<SDockTab> SpawnDetailsTab(const FSpawnTabArgs& Args, FControlRigEditMode* InEditorMode)
 {
-	return SNew(SDockTab)
-		[
-			SAssignNew(FControlRigEditModeToolkit::Details, UE::ControlRigEditor::SAnimDetailsView)
-		];
+	UAnimDetailsProxyManager* ProxyManager = InEditorMode ? InEditorMode->GetAnimDetailsProxyManager() : nullptr;
+
+	if (ProxyManager)
+	{
+		ProxyManager->SetSuspended(false);
+
+		const TWeakObjectPtr<UAnimDetailsProxyManager> WeakProxyManager = ProxyManager;
+		return SNew(SDockTab)
+			.OnTabClosed_Lambda([WeakProxyManager](TSharedRef<SDockTab> InTab)
+				{
+					if (WeakProxyManager.IsValid())
+					{
+						// For performance reasons, suspend the anim details proxy manager while its view is not spawned
+						WeakProxyManager->SetSuspended(true);
+					}
+				})
+			[
+				SAssignNew(FControlRigEditModeToolkit::Details, UE::ControlRigEditor::SAnimDetailsView)
+			];
+	}
+	else
+	{
+		return SNew(SDockTab)
+			[
+				SNullWidget::NullWidget
+			];
+	}
 }
 
 void FControlRigEditModeToolkit::RequestModeUITabs()
