@@ -163,11 +163,14 @@ void FCompositeCoreSceneViewExtension::SetRenderWork_GameThread(UE::CompositeCor
 				SVE->RenderWork_RenderThread = MoveTemp(FrameWork);
 			}
 		});
+
+	MainRenderMode = InWork.MainRenderMode;
 }
 
 void FCompositeCoreSceneViewExtension::ResetRenderWork_GameThread()
 {
 	bHasCustomRenderWork = false;
+	MainRenderMode.Reset();
 
 	ENQUEUE_RENDER_COMMAND(CopyCompositeCoreRenderWork)(
 		[WeakThis = AsWeak()](FRHICommandListImmediate& RHICmdList)
@@ -236,6 +239,11 @@ void FCompositeCoreSceneViewExtension::SetupViewFamily(FSceneViewFamily& InViewF
 		{
 			Iter.RemoveCurrent();
 		}
+	}
+
+	if (MainRenderMode.IsSet())
+	{
+		InViewFamily.SceneCaptureSource = MainRenderMode.GetValue();
 	}
 }
 

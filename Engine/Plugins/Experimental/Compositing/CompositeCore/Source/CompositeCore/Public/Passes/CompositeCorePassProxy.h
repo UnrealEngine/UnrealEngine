@@ -226,6 +226,9 @@ namespace UE
 
 			/** Proxy allocator. */
 			TUniquePtr<FSceneRenderingBulkObjectAllocator> FrameAllocator;
+
+			/** Optional main render mode override */
+			TOptional<ESceneCaptureSource> MainRenderMode;
 		};
 	}
 }

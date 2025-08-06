@@ -10,6 +10,9 @@
 
 class AActor;
 
+/**
+* Layer for scene capture (or custom render pass) render integration.
+*/
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Scene Capture"))
 class UCompositeLayerSceneCapture : public UCompositeLayerBase
 {

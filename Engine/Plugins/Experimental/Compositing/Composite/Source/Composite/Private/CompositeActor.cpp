@@ -154,13 +154,17 @@ namespace UE
 					RegisterLayers(Context, Layers, *RenderWork.FrameAllocator, BranchedLayerProxies);
 
 					// Trim all proxies before our branch index (for the tonemap location) to instead recycle previous work.
-					BranchedLayerProxies.RemoveAt(0, BranchLayerIndex);
+					if (BranchedLayerProxies.IsValidIndex(BranchLayerIndex))
+					{
+						BranchedLayerProxies.RemoveAt(0, BranchLayerIndex);
+					}
 
 					if (ensureMsgf(!BranchedLayerProxies.IsEmpty(), TEXT("Unexpected empty branch proxy array.")) && LayerProxies.IsValidIndex(BranchSourceIndex))
 					{
 						// This is where we connect to the previous SSR input work branch.
 						// Input0 will be merged on top of Input1, the previous proxy's output.
-						BranchedLayerProxies[0]->GetDeclaredInput(1).Set<const FCompositeCorePassProxy*>(LayerProxies[BranchSourceIndex]);
+						const int32 NumInputs = BranchedLayerProxies[0]->GetNumDeclaredInputs();
+						BranchedLayerProxies[0]->GetDeclaredInput(NumInputs-1).Set<const FCompositeCorePassProxy*>(LayerProxies[BranchSourceIndex]);
 					}
 
 					RenderWork.FramePasses.Emplace(ISceneViewExtension::EPostProcessingPass::SSRInput, LayerProxies);
@@ -173,6 +177,18 @@ namespace UE
 
 				RenderWork.ExternalInputs = Context.ExternalTextures;
 				RenderWork.PreprocessingPasses = Context.PreprocessingPasses;
+
+				switch (InCompositeActor.OverrideMainRenderMode)
+				{
+				case ECompositeOverrideMainRenderMode::FinalColorHDR:
+					RenderWork.MainRenderMode = ESceneCaptureSource::SCS_FinalColorHDR;
+					break;
+				case ECompositeOverrideMainRenderMode::FinalToneCurveHDR:
+					RenderWork.MainRenderMode = ESceneCaptureSource::SCS_FinalToneCurveHDR;
+					break;
+				default:
+					break;
+				}
 
 				return RenderWork;
 			}

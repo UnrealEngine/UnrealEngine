@@ -21,6 +21,10 @@ enum class ECompositeHiddenInSceneCaptureConfiguration : uint8
 	Hidden UMETA(ToolTip = "The following properties are set to true: bHiddenInSceneCapture, bAffectIndirectLightingWhileHidden & bCastHiddenShadow."),
 };
 
+/**
+* Layer for shadow & reflection catching with two additional scene capture renders.
+* Primitives are rendered in one scene capture but not the other. The division of both creates a multiplicative matte that can be applied onto the plate.
+*/
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Shadow Reflection Catcher"))
 class UCompositeLayerShadowReflection : public UCompositeLayerBase
 {

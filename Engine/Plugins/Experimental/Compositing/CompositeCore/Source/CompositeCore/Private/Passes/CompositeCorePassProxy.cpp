@@ -61,6 +61,7 @@ namespace UE
 			, PreprocessingPasses{}
 			, FramePasses{}
 			, FrameAllocator{new FSceneRenderingBulkObjectAllocator}
+			, MainRenderMode{}
 		{ }
 
 		bool FRenderWork::IsEmpty() const
@@ -76,6 +77,8 @@ namespace UE
 			{
 				bIsEmpty &= Pair.Value.IsEmpty();
 			}
+
+			bIsEmpty &= !MainRenderMode.IsSet();
 
 			return bIsEmpty;
 		}

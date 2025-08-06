@@ -128,6 +128,9 @@ private:
 	/** Used to keep the SVE active if any custom render work is present.*/
 	bool bHasCustomRenderWork = false;
 
+	/** Optional main render mode override */
+	TOptional<ESceneCaptureSource> MainRenderMode;
+
 	/**
 	* Map of cached proxy output textures per view (post-processing only currently).
 	* 

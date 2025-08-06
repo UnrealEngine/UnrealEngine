@@ -29,6 +29,15 @@ struct FSceneCaptureComponentArray
 	TArray<TObjectPtr<USceneCaptureComponent2D>> Components;
 };
 
+/* Main render mode override. */
+UENUM(BlueprintType)
+enum class ECompositeOverrideMainRenderMode : uint8
+{
+	None UMETA(DisplayName = "None", ToolTip = "Normal rendering through post-processing's tonemap, equivalent to the default \"Final Color (LDR) in RGB\"."),
+	FinalColorHDR UMETA(DisplayName = "Linear", ToolTip = "Equivalent to \"Final Color (HDR) in Linear Working Color Space\"."),
+	FinalToneCurveHDR UMETA(DisplayName = "Linear With Tone Curve", ToolTip = "Equivalent to \"Final Color (with tone curve) in Linear sRGB gamut\"."),
+};
+
 /** Actor used to control properties of the composite pipeline. */
 UCLASS(MinimalAPI)
 class ACompositeActor : public AActor
@@ -115,6 +124,10 @@ public:
 	/** Custom user flags value used to alter materials in the composite render pass. Set to one by default such that branching can be used in Lit materials. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", AdvancedDisplay, meta = (EditCondition = "bOverridesViewUserFlags"))
 	int32 ViewUserFlags;
+
+	/** Override render mode override. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
+	ECompositeOverrideMainRenderMode OverrideMainRenderMode;
 
 public:
 	/** Convenience function used by layers to request a scene capture component. */
