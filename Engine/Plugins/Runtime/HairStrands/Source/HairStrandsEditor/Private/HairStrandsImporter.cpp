@@ -170,7 +170,7 @@ UGroomAsset* FHairStrandsImporter::ImportHair(const FHairImportContext& ImportCo
 	}
 
 	const bool bUseGroupRemapping = GHairStrandsReimportGroupRemapping > 0;
-	if (OldExistingHair && bUseGroupRemapping)
+	if (OldExistingHair && OldExistingHair->CanRebuildFromDescription() && bUseGroupRemapping) // make sure OldExistingHair is not a new empty groom asset
 	{
 		FHairDescriptionGroups NewHairDescriptionGroups;
 		FGroomBuilder::BuildHairDescriptionGroups(NewHairDescription, NewHairDescriptionGroups);

@@ -42,40 +42,6 @@
 
 namespace UE::UsdGroomTranslator::Private
 {
-	UGroomImportOptions* CreateGroomImportOptions(
-		const FHairDescriptionGroups& GroupsDescription,
-		const TArray<FHairGroupsInterpolation>& BuildSettings
-	)
-	{
-		// Create a new groom import options and populate the interpolation settings based on the group count
-		UGroomImportOptions* ImportOptions = NewObject<UGroomImportOptions>();
-		const uint32 GroupCount = GroupsDescription.HairGroups.Num();
-		if (GroupCount != uint32(ImportOptions->InterpolationSettings.Num()))
-		{
-			ImportOptions->InterpolationSettings.Init(FHairGroupsInterpolation(), GroupCount);
-		}
-
-		TOptional<FHairGroupsInterpolation> LastBuildSettings;
-		if (BuildSettings.Num() > 0)
-		{
-			LastBuildSettings = BuildSettings.Last();
-		}
-
-		// If there are less build settings than groups, use the last one that was specified by the user
-		for (uint32 Index = 0; Index < GroupCount; ++Index)
-		{
-			if (BuildSettings.IsValidIndex(Index))
-			{
-				ImportOptions->InterpolationSettings[Index] = BuildSettings[Index];
-			}
-			else if (LastBuildSettings.IsSet())
-			{
-				ImportOptions->InterpolationSettings[Index] = LastBuildSettings.GetValue();
-			}
-		}
-		return ImportOptions;
-	}
-
 	FSHAHash ComputeHairDescriptionHash(FHairDescription& HairDescription, TArray<FHairGroupsInterpolation>& BuildSettings)
 	{
 		// The computed hash takes the hair description and group build settings into account since the groom builder
@@ -189,9 +155,7 @@ protected:
 				FHairDescriptionGroups GroupsDescription;
 				FGroomBuilder::BuildHairDescriptionGroups(HairDescription, GroupsDescription);
 
-				ImportOptions.Reset(	//
-					UE::UsdGroomTranslator::Private::CreateGroomImportOptions(GroupsDescription, Context->GroomInterpolationSettings)
-				);
+				ImportOptions.Reset(CreateGroomImportOptions(GroupsDescription, Context->GroomInterpolationSettings));
 
 				FSHAHash SHAHash = UE::UsdGroomTranslator::Private::ComputeHairDescriptionHash(HairDescription, ImportOptions->InterpolationSettings);
 

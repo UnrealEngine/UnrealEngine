@@ -105,3 +105,34 @@ void UGroomHairGroupsMapping::SetIndex(int32 InNewIndex, int32 InOldIndex)
 		OldToNewGroupIndexMapping[InOldIndex] = NewGroupNames.IsValidIndex(InNewIndex) ? InNewIndex : -1;
 	}
 }
+
+UGroomImportOptions* CreateGroomImportOptions(const FHairDescriptionGroups& GroupsDescription, const TArray<FHairGroupsInterpolation>& BuildSettings)
+{
+	// Create a new groom import options and populate the interpolation settings based on the group count
+	UGroomImportOptions* ImportOptions = NewObject<UGroomImportOptions>();
+	const uint32 GroupCount = GroupsDescription.HairGroups.Num();
+	if (GroupCount != uint32(ImportOptions->InterpolationSettings.Num()))
+	{
+		ImportOptions->InterpolationSettings.Init(FHairGroupsInterpolation(), GroupCount);
+	}
+
+	TOptional<FHairGroupsInterpolation> LastBuildSettings;
+	if (BuildSettings.Num() > 0)
+	{
+		LastBuildSettings = BuildSettings.Last();
+	}
+
+	// If there are less build settings than groups, use the last one that was specified by the user
+	for (uint32 Index = 0; Index < GroupCount; ++Index)
+	{
+		if (BuildSettings.IsValidIndex(Index))
+		{
+			ImportOptions->InterpolationSettings[Index] = BuildSettings[Index];
+		}
+		else if (LastBuildSettings.IsSet())
+		{
+			ImportOptions->InterpolationSettings[Index] = LastBuildSettings.GetValue();
+		}
+	}
+	return ImportOptions;
+}
