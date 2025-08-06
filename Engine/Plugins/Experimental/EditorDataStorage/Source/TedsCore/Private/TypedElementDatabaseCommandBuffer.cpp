@@ -320,12 +320,6 @@ namespace UE::Editor::DataStorage::Legacy
 
 	void FCommandBuffer::ProcessCommands()
 	{
-		Commands.StableSort(
-			[](const FCommand& Lhs, const FCommand& Rhs)
-			{
-				return Lhs.Row < Rhs.Row;
-			});
-
 		struct FProcessor
 		{
 			FMassEntityManager& EntityManager;
@@ -337,10 +331,11 @@ namespace UE::Editor::DataStorage::Legacy
 			void operator()(const FRemoveColumnsCommand& Command) { Execute_RemoveColumnsCommand(EntityManager, Row, Command.FragmentsToRemove, Command.TagsToRemove); }
 		};
 
-		FProcessor Processor{ .EntityManager = Environment.GetMassEntityManager() };
+		FMassEntityManager& EntityManager = Environment.GetMassEntityManager();
+		FProcessor Processor{ .EntityManager = EntityManager };
 		for (FCommand& Command : Commands)
 		{
-			if (Execute_IsRowAssigned(Environment.GetMassEntityManager(), Command.Row))
+			if (Execute_IsRowAssigned(EntityManager, Command.Row))
 			{
 				Processor.Row = Command.Row;
 				Visit(Processor, Command.Data);
