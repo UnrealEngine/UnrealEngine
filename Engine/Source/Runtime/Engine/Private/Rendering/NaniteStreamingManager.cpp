@@ -2690,7 +2690,7 @@ void FStreamingManager::AsyncUpdate()
 
 	check(AsyncState.bUpdateActive);
 	InstallReadyPages(AsyncState.NumReadyPages);
-	MaxHierarchyLevels = HierarchyDepthManager->CalculateNumLevels(); //TODO: Temporary workaround
+	MaxHierarchyLevels = HierarchyDepthManager->CalculateNumLevels();
 	SET_DWORD_STAT(STAT_NaniteStreaming04_MaxHierarchyLevels, MaxHierarchyLevels);
 
 	const uint32 StartTime = FPlatformTime::Cycles();
