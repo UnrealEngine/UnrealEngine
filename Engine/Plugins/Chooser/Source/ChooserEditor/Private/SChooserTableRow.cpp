@@ -513,14 +513,17 @@ namespace UE::ChooserEditor
 						Column.InsertRows(InsertRowIndex, NewResults.Num());
 					}
 
+					Editor->ClearSelectedRows();
 					Editor->RefreshAll();
 					
-					Editor->ClearSelectedRows();
+					TArray<int32, TInlineAllocator<256>> RowsToSelect;
+					RowsToSelect.Reserve(NewResults.Num());
 					for(int Index = InsertRowIndex; Index < InsertRowIndex + NewResults.Num(); Index++)
 					{
 						Editor->AutoPopulateRow(Index);
-						Editor->SelectRow(Index, false);
+						RowsToSelect.Add(Index);
 					}
+					Editor->SelectRows(RowsToSelect);
 				}
 			}
 		}

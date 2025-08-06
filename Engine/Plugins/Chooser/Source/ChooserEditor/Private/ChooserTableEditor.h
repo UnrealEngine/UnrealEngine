@@ -42,6 +42,7 @@ namespace UE::ChooserEditor
 	class FChooserTableEditor : public FAssetEditorToolkit, public FSelfRegisteringEditorUndoClient, public FNotifyHook
 	{
 	public:
+		
 		/** Delegate that, given an array of assets, returns an array of objects to use in the details view of an FSimpleAssetEditor */
 		DECLARE_DELEGATE_RetVal_OneParam(TArray<UObject*>, FGetDetailsViewObjects, const TArray<UObject*>&);
 
@@ -94,6 +95,7 @@ namespace UE::ChooserEditor
 		void PushChooserTableToEdit(UChooserTable* Chooser);
 		void PopChooserTableToEdit();
 		void RefreshAll();
+		void QueueRefreshAll();
 		void RefreshNestedObjectTree();
 	
 		/** Used to show or hide certain properties */
@@ -142,6 +144,7 @@ namespace UE::ChooserEditor
 		void MoveRows(int TargetIndex);
 		int MoveRow(int SourceRowIndex, int TargetIndex);
 		int MoveColumn(int SourceIndex, int TargetIndex);
+		void SelectRows(const TArrayView<int32>& Rows);
 		void SelectRow(int32 RowIndex, bool bClear = true);
 		void ClearSelectedRows(); 
 		bool IsRowSelected(int32 RowIndex);
@@ -192,6 +195,13 @@ namespace UE::ChooserEditor
 		/** Details view */
 		TSharedPtr< class IDetailsView > DetailsView;
 
+		
+		bool bQueueRefreshAll = false;
+
+		FTSTicker::FDelegateHandle TickDelegateHandle;
+		
+		bool HandleTicker(float DeltaTime);
+		
 		/** App Identifier. */
 		static const FName ChooserEditorAppIdentifier;
 
@@ -212,6 +222,8 @@ namespace UE::ChooserEditor
 
 		UChooserColumnDetails* SelectedColumn = nullptr;
 		TArray<TObjectPtr<UChooserRowDetails>> SelectedRows;
+		// cache of objects to reuse for SelectedRows
+		TArray<TObjectPtr<UChooserRowDetails>> SelectedRowsCache;
 
 		TSharedPtr<SBreadcrumbTrail<UChooserTable*>> BreadcrumbTrail;
 		TRingBuffer<UChooserTable*> History;
