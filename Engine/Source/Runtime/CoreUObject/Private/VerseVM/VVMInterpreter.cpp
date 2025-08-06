@@ -3264,6 +3264,22 @@ class FInterpreter
 	}
 
 	template <typename OpType>
+	FOpResult UnifyNativeObjectImpl(OpType& Op)
+	{
+		VValue TokenOperand = GetOperand(Op.Token);
+		REQUIRE_CONCRETE(TokenOperand);
+
+		VValue ObjectOperand = GetOperand(Op.Object);
+		REQUIRE_CONCRETE(ObjectOperand);
+
+		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
+		{
+			DEF(Wrapper->SelfPlaceholder, Wrapper->WrappedObject());
+		}
+		return {FOpResult::Return};
+	}
+
+	template <typename OpType>
 	FOpResult UnwrapNativeConstructorWrapperImpl(OpType& Op)
 	{
 		// Unwrap the native object and return it, while throwing away the wrapper object.
@@ -3272,19 +3288,7 @@ class FInterpreter
 
 		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
 		{
-			if (Op.bIsConstructing)
-			{
-				// We can't pass ourselves in as `self` until we are fully created, so pass in a placeholder for self instead
-				DEF(Op.Dest, Wrapper->SelfPlaceholder.Get(Context));
-				return FOpResult{FOpResult::Return};
-			}
-			else
-			{
-				// unify our self placeholder if we have one as we are done constructing
-				DEF(Wrapper->SelfPlaceholder, Wrapper->WrappedObject());
-			}
-
-			DEF(Op.Dest, Wrapper->WrappedObject());
+			DEF(Op.Dest, Wrapper->SelfPlaceholder.Get(Context));
 		}
 		else if (VObject* VerseObject = ObjectOperand.DynamicCast<VObject>())
 		{
@@ -3832,6 +3836,7 @@ class FInterpreter
 	OP(UnifyField)
 	OP_IMPL_CAPTURE_EFFECTS(InitializeVar)
 	OP(InitializeAccessor)
+	OP(UnifyNativeObject)
 	OP(UnwrapNativeConstructorWrapper)
 
 	OP_WITH_IMPL(LoadField, LoadFieldImpl)
@@ -4460,6 +4465,7 @@ class FInterpreter
 						OP(UnifyField)
 						OP_IMPL_CAPTURE_EFFECTS(InitializeVar)
 						OP(InitializeAccessor)
+						OP(UnifyNativeObject)
 						OP(UnwrapNativeConstructorWrapper)
 
 						OP_WITH_IMPL(LoadField, LoadFieldImpl)

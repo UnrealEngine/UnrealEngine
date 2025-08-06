@@ -1097,10 +1097,13 @@ namespace UnrealBuildTool
 				.CreatesNewReturnEffectToken()
 				.Suspends();
 
+			Inst("UnifyNativeObject")
+				.Arg("Token", Role.Use)
+				.Arg("Object", Role.Use)
+				.Suspends();
 			Inst("UnwrapNativeConstructorWrapper")
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Object", Role.Use)
-				.Const("bIsConstructing", "bool")
 				.Suspends();
 
 			Inst("NewScope")
