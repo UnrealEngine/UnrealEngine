@@ -75,6 +75,10 @@ public:
 	UPROPERTY(meta = (PCG_Overridable))
 	FTransform ActorPivot;
 
+	/** Comma-separated list of tags to add to the newly created target actor. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (PCG_Overridable))
+	FString CommaSeparatedActorTags;
+
 	/** Override the default property values on the created target actor. Applied before post-process functions. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
 	TArray<FPCGObjectPropertyOverrideDescription> PropertyOverrideDescriptions;

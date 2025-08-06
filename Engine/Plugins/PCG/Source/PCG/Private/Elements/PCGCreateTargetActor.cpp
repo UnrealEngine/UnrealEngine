@@ -484,6 +484,9 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 
 		GeneratedActor->Tags.Add(PCGHelpers::DefaultPCGActorTag);
 
+		const TArray<FString> AdditionalTags = PCGHelpers::GetStringArrayFromCommaSeparatedList(Settings->CommaSeparatedActorTags);
+		GeneratedActor->Tags.Append(AdditionalTags);
+
 #if WITH_EDITOR
 		if (!Settings->ActorLabel.IsEmpty())
 		{
