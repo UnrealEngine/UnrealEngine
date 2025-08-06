@@ -61,6 +61,13 @@ void VPackage::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(UsedTupleTypes, TEXT("UsedTupleTypes"));
 	Visitor.Visit(UsedImports, TEXT("UsedImports"));
 	Visitor.Visit(AssociatedUPackage, TEXT("AssociatedUPackage"));
+
+	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
+	UE::TUniqueLock Lock(ExternalMutex);
+	for (TPair<FName, TWriteBarrier<VClass>>& Pair : NameToClass)
+	{
+		Visitor.Visit(Pair.Value, TEXT("NameToClass"));
+	}
 }
 
 void VPackage::SerializeLayout(FAllocationContext Context, VPackage*& This, FStructuredArchiveVisitor& Visitor)
@@ -123,6 +130,22 @@ UPackage* VPackage::GetOrCreateUPackage(FAllocationContext Context)
 	Package = Environment->CreateUPackage(Context, *UEPackageName);
 	AssociatedUPackage.Set(Context, VValue(Package));
 	return Package;
+}
+
+void VPackage::DeclareNativeClass(FAllocationContext Context, FName UEName, VClass& Class)
+{
+	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
+	UE::TUniqueLock Lock(ExternalMutex);
+	NameToClass.Emplace(UEName).Set(Context, Class);
+}
+
+UStruct* VPackage::FindOrCreateUStruct(FRunningContext Context, FName UEName)
+{
+	if (TWriteBarrier<VClass>* Class = NameToClass.Find(UEName))
+	{
+		return (*Class)->GetOrCreateNativeType(Context);
+	}
+	return nullptr;
 }
 
 void VPackage::AddRedirect(FCoreRedirect&& Redirect)

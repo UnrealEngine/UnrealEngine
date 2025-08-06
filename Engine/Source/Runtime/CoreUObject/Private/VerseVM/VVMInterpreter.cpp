@@ -2160,6 +2160,7 @@ class FInterpreter
 		VClass& Class = ClassValue.StaticCast<VClass>();
 		if (!Class.IsNativeRepresentation())
 		{
+			Class.DeclareNativeClass(Context);
 			return {FOpResult::Return};
 		}
 

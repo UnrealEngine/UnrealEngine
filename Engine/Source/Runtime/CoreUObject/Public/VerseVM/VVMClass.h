@@ -249,6 +249,9 @@ private:
 		bool bConstructBases,
 		TFunction<void(VArchetype::VEntry&, int32)> FieldCallbackProc);
 
+	/// Prepare for the loader to request an associated UClass.
+	void DeclareNativeClass(FAllocationContext Context);
+
 	/// Creates an associated UClass or UScriptStruct for this VClass
 	VShape* BindNativeClass(FRunningContext Context, bool bImported);
 
