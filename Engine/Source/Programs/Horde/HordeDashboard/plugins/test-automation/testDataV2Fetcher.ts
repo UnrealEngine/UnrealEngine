@@ -195,7 +195,7 @@ export class TestDataV2 implements TestVersionFetcher {
         const start = new Date(testDetails.summary.dateTime);
         const result = new TestSessionDetails(testData.key, testDetails.summary.testName, start, testDetails.summary.timeElapseSec, testData.commitId.name, testData.commitId.order, testData.streamId, testData.jobId, testData.stepId);
         Object.entries(testDetails.devices).forEach(([key, d]) => {
-            result.devices.set(key, new DeviceRef(d.name, decodeURI(d.appInstanceLogPath), d.metadata, this.version));
+            result.devices.set(key, new DeviceRef(d.name, decodeURI(d.appInstanceLogPath ?? ""), d.metadata, this.version));
         });
         result.phases.push(...testDetails.phases.map(p => this.createPhaseStatus(p, result.devices, result)));
         result.phasesSucceededCount = testDetails.summary.phasesSucceededCount;
