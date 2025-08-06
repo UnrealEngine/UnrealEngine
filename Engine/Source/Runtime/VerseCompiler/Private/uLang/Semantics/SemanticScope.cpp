@@ -318,8 +318,7 @@ CModule& CScope::CreateModule(const CSymbol& ModuleName)
     // Modules are always nested directly inside their enclosing logical scope, only module parts know the exact scope hierarchy
     TSRef<CModule> NewModule = TSRef<CModule>::New(ModuleName, GetLogicalScope());
     CModule& Module = *NewModule;
-    GetLogicalScope()._Definitions.Add(Move(NewModule));
-
+    GetLogicalScope().AddDefinitionToLogicalScope(Move(NewModule));
     return Module;
 }
 
@@ -327,7 +326,7 @@ CClassDefinition& CScope::CreateClass(const CSymbol& ClassName, CClass* Supercla
 {
     TSRef<CClassDefinition> NewClass = TSRef<CClassDefinition>::New(ClassName, *this, Superclass, Move(SuperInterfaces), StructOrClass);
     CClassDefinition& Class = *NewClass;
-    GetLogicalScope()._Definitions.Add(Move(NewClass));
+    GetLogicalScope().AddDefinitionToLogicalScope(Move(NewClass));
     return Class;
 }
 
@@ -336,7 +335,7 @@ TSRef<CScopedAccessLevelDefinition> CScope::CreateScopedAccessLevelDefinition(TO
     TSRef<CScopedAccessLevelDefinition> NewClass = TSRef<CScopedAccessLevelDefinition>::New(ClassName, *this);
     if (!NewClass->_IsAnonymous)
     {
-        GetLogicalScope()._Definitions.Add(NewClass);
+        GetLogicalScope().AddDefinitionToLogicalScope(NewClass);
     }
     return NewClass;
 }
@@ -345,7 +344,7 @@ CInterface& CScope::CreateInterface(const CSymbol& InterfaceName, const TArray<C
 {
     TSRef<CInterface> NewInterface = TSRef<CInterface>::New(InterfaceName, *this, SuperInterfaces);
     CInterface& Interface = *NewInterface;
-    GetLogicalScope()._Definitions.Add(Move(NewInterface));
+    GetLogicalScope().AddDefinitionToLogicalScope(Move(NewInterface));
     return Interface;
 }
 
@@ -353,7 +352,7 @@ CEnumeration& CScope::CreateEnumeration(const CSymbol& EnumerationName)
 {
     TSRef<CEnumeration> NewEnumeration = TSRef<CEnumeration>::New(EnumerationName, *this);
     CEnumeration& Enumeration = *NewEnumeration;
-    GetLogicalScope()._Definitions.Add(Move(NewEnumeration));
+    GetLogicalScope().AddDefinitionToLogicalScope(Move(NewEnumeration));
     return Enumeration;
 }
 
@@ -364,7 +363,7 @@ TSRef<CFunction> CScope::CreateFunction(const CSymbol FunctionName)
         FunctionName,
         *this);
 
-    GetLogicalScope()._Definitions.Add(NewFunction);
+    GetLogicalScope().AddDefinitionToLogicalScope(NewFunction);
 
     return NewFunction;
 }
@@ -372,35 +371,35 @@ TSRef<CFunction> CScope::CreateFunction(const CSymbol FunctionName)
 TSRef<CDataDefinition> CScope::CreateDataDefinition(const CSymbol VarName)
 {
     TSRef<CDataDefinition> NewDataDef = TSRef<CDataDefinition>::New(VarName, *this);
-    GetLogicalScope()._Definitions.Add(NewDataDef);
+    GetLogicalScope().AddDefinitionToLogicalScope(NewDataDef);
     return NewDataDef;
 }
 
 TSRef<CDataDefinition> CScope::CreateDataDefinition(const CSymbol VarName, const CTypeBase* Type)
 {
     TSRef<CDataDefinition> NewDataDef = TSRef<CDataDefinition>::New(VarName, *this, Type);
-    GetLogicalScope()._Definitions.Add(NewDataDef);
+    GetLogicalScope().AddDefinitionToLogicalScope(NewDataDef);
     return NewDataDef;
 }
 
 TSRef<CTypeAlias> CScope::CreateTypeAlias(const CSymbol Name)
 {
     TSRef<CTypeAlias> NewTypeAlias = TSRef<CTypeAlias>::New(Name, *this);
-    GetLogicalScope()._Definitions.Add(NewTypeAlias);
+    GetLogicalScope().AddDefinitionToLogicalScope(NewTypeAlias);
     return NewTypeAlias;
 }
 
 TSRef<CTypeVariable> CScope::CreateTypeVariable(const CSymbol Name, const CTypeBase* NegativeType, const CTypeBase* PositiveType)
 {
     TSRef<CTypeVariable> NewTypeVariable = TSRef<CTypeVariable>::New(Name, NegativeType, PositiveType, *this);
-    GetLogicalScope()._Definitions.Add(NewTypeVariable);
+    GetLogicalScope().AddDefinitionToLogicalScope(NewTypeVariable);
     return NewTypeVariable;
 }
 
 TSRef<CModuleAlias> CScope::CreateModuleAlias(const CSymbol Name)
 {
     TSRef<CModuleAlias> NewModuleAlias = TSRef<CModuleAlias>::New(Name, *this);
-    GetLogicalScope()._Definitions.Add(NewModuleAlias);
+    GetLogicalScope().AddDefinitionToLogicalScope(NewModuleAlias);
     return NewModuleAlias;
 }
 
@@ -806,14 +805,11 @@ EIterateResult CLogicalScope::IterateRecurseLogicalScopes(const TFunction<EVisit
     }
 
     // Then on all definitions.
-    for (const CDefinition* Definition : _Definitions)
+    for (const CLogicalScope* LogicalSubscope : _LogicalSubScopes)
     {
-        if (const CLogicalScope* DefinitionLogicalScope = Definition->DefinitionAsLogicalScopeNullable())
+        if (LogicalSubscope->IterateRecurseLogicalScopes(Functor) == EIterateResult::Stopped)
         {
-            if (DefinitionLogicalScope->IterateRecurseLogicalScopes(Functor) == EIterateResult::Stopped)
-            {
-                return EIterateResult::Stopped;
-            }
+            return EIterateResult::Stopped;
         }
     }
 
@@ -890,6 +886,15 @@ SQualifier CLogicalScope::AsQualifier() const
     {
         return SQualifier::Unknown();
     }
+}
+
+void CLogicalScope::AddDefinitionToLogicalScope(const TSRef<CDefinition>& NewDefinition)
+{
+    if (const CLogicalScope* DefinitionLogicalScope = NewDefinition->DefinitionAsLogicalScopeNullable())
+    {
+        _LogicalSubScopes.Add(DefinitionLogicalScope);
+    }
+    _Definitions.Add(NewDefinition);
 }
 
 } // namespace uLang

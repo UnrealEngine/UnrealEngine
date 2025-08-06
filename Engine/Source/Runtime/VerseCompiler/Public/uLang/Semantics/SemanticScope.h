@@ -306,12 +306,11 @@ public:
 
     UE_API SQualifier AsQualifier() const;
 
-protected:
     friend class CScope;
 
-    // All definitions in this scope.
-    TArray<TSRef<CDefinition>> _Definitions;
+    void AddDefinitionToLogicalScope(const TSRef<CDefinition>& NewDefinition);
 
+protected:
     /// When anything in this class (methods, data members etc.) or its subclasses was last modified/deleted
     SemanticRevision _CumulativeRevision = 1; // Initialize semantic revision to 1 to trigger full rebuild on first compile
 
@@ -319,6 +318,12 @@ protected:
     mutable VisitStampType _LastVisitStamp { 0 };
 
 private:
+    // All definitions in this scope.
+    TArray<TSRef<CDefinition>> _Definitions;
+
+    // These object references depend on the _Definitions array to manage lifetimes
+    TArray<const CLogicalScope*> _LogicalSubScopes;
+
     // The next ordinal to assign to definitions within this scope.
     int32_t _NextDefinitionOrdinal{ 0 };
 };

@@ -64,7 +64,7 @@ CEnumerator& CEnumeration::CreateEnumerator(const CSymbol& EnumeratorName, int32
 {
     TSRef<CEnumerator> NewEnumerator = TSRef<CEnumerator>::New(*this, EnumeratorName, Value);
     CEnumerator& Enumerator = *NewEnumerator;
-    _Definitions.Add(Move(NewEnumerator));
+    AddDefinitionToLogicalScope(Move(NewEnumerator));
     return Enumerator;
 }
 
