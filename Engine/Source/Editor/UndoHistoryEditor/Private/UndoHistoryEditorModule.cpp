@@ -33,11 +33,6 @@ public:
 		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(UndoHistoryTabName);
 	}
 	
-	virtual bool SupportsDynamicReloading() override
-	{
-		return true;
-	}
-
 	virtual void ExecuteOpenUndoHistory() override
 	{
 		FGlobalTabmanager::Get()->TryInvokeTab(UndoHistoryTabName);

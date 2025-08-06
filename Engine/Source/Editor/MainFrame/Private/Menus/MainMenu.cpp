@@ -216,6 +216,8 @@ void FMainMenu::RegisterEditMenu()
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "UndoHistory.TabIcon"),
 			FUIAction(FExecuteAction::CreateLambda([](){  IUndoHistoryEditorModule::Get().ExecuteOpenUndoHistory(); } ))
 			);
+		// IUndoHistoryEditorModule registers the nomad tab spawner. Ensure it's registered before SLevelEditor::RestoreContentArea restores the layout.
+		IUndoHistoryEditorModule::Get();
 	}
 
 	{
