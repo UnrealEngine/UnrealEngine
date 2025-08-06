@@ -1428,7 +1428,20 @@ FString FPaths::CreateStandardFilename(const FString& InPath)
 	{
 		FPlatformMisc::NormalizePath(NormalizedPath);
 		CollapseRelativeDirectories(NormalizedPath, true /* bCollapseAllPossible */);
-		return NormalizedPath;
+
+		// Paths outside of the root path define their standardized path == absolute path.
+		// A path might "start with" RelativePathToRoot, but still be outside the root path because
+		// it adds on another "..". Check for that here before returning NormalizedPath based on the
+		// assumption that it is a child path of root and already normalized.
+		FStringView Suffix = FStringView(NormalizedPath).RightChop(RelativePathToRoot.Len());
+		if (Suffix.Len() > 0 && Suffix[0] == '/')
+		{
+			Suffix = Suffix.RightChop(1);
+		}
+		if (!Suffix.StartsWith(TEXT("..")))
+		{
+			return NormalizedPath;
+		}
 	}
 
 	// Make it an absolute path and then make that absolute path a subdirectory of the RelativePathToRoot.

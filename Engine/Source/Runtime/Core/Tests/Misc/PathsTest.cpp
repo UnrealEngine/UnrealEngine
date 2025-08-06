@@ -261,6 +261,14 @@ void TestCreateStandardFilename()
 		// it will create different answers for those paths.
 		return;
 	}
+	FString RootDirectoryParent = FPaths::GetPath(RootDirectory);
+	bool bAllowEscapeRootDirectoryTests = !RootDirectoryParent.IsEmpty()
+		&& RootDirectory == FPaths::Combine(RootDirectoryParent, FPaths::GetBaseFilename(RootDirectory));
+	FString RelativePathToRootDirectoryParent;
+	if (bAllowEscapeRootDirectoryTests)
+	{
+		RelativePathToRootDirectoryParent = FPaths::Combine(RootRelative, TEXT(".."));
+	}
 	
 	auto Run = [&RootRelative](const TCHAR* Path, FStringView Expected)
 		{
@@ -345,6 +353,16 @@ void TestCreateStandardFilename()
 	Run(*FPaths::Combine(RootDirectory, TEXT("Dir/Dir/File.ext")), FPaths::Combine(RootRelative, TEXT("Dir/Dir/File.ext")));
 	Run(*FPaths::Combine(RootDirectory, TEXT("Engine/Dir/File.ext")), FPaths::Combine(RootRelative, TEXT("Engine/Dir/File.ext")));
 	Run(*(RootDirectory + TEXT("\\Dir\\File")), FPaths::Combine(RootRelative, TEXT("/Dir/File")));
+	if (bAllowEscapeRootDirectoryTests)
+	{
+		// Relative paths that escape the root directory (e.g. specify the root directory's parent or a child other than the root directory
+		// of the root directory's parent should be written as absolute paths
+		// With Base D:\Root\Engine\Binaries\Win64
+		// ../../../.. -> D:\ rather than ../../../..
+		// ../../../../Peer -> D:\Peer rather than ../../../../Peer
+		Run(*RelativePathToRootDirectoryParent, RootDirectoryParent);
+		Run(*FPaths::Combine(RelativePathToRootDirectoryParent, TEXT("Peer")), FPaths::Combine(RootDirectoryParent, TEXT("Peer")));
+	}
 }
 
 #endif //WITH_TESTS
