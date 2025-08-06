@@ -42,6 +42,14 @@ public:
 	virtual IDetailGroup& AddGroup(FName GroupName, const FText& LocalizedDisplayName, const bool bStartExpanded=false) = 0;
 
 	/**
+	 * Get an existing group in the category
+	 *
+	 * @param GroupName	The name of the group
+	 * @return a pointer to the group if it exists, otherwise nullptr
+	 */
+	virtual IDetailGroup* GetGroup(FName GroupName) = 0;
+
+	/**
 	 * Adds new custom content as a child to the struct
 	 *
 	 * @param SearchString	Search string that will be matched when users search in the details panel.  If the search string doesnt match what the user types, this row will be hidden

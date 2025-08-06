@@ -369,12 +369,14 @@ public:
 	* @param InSourceGlobalPose -  is the source mesh input pose in Component/Global space
 	* @param InProfile -  the retarget profile to use for this update
 	* @param InDeltaTime -  time since last tick in seconds (passed to ops)
+	* @param InLOD - the current LOD level for the skeletal mesh
 	* @return The retargeted Component/Global space pose for the target skeleton
 	*/
 	UE_API TArray<FTransform>& RunRetargeter(
 		TArray<FTransform>& InSourceGlobalPose,
 		const FRetargetProfile& InProfile,
-		const float InDeltaTime);
+		const float InDeltaTime,
+		const int32 InLOD = INDEX_NONE);
 
 	/** Get whether this processor is ready to call RunRetargeter() and generate new poses. */
 	UE_API bool IsInitialized() const;
@@ -555,9 +557,10 @@ private:
 
 	/** Run all post process operations on the retargeted result. */
 	void RunRetargetOps(
-		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
-		TArray<FTransform>& OutTargetGlobalPose);
+		TArray<FTransform>& OutTargetGlobalPose,
+		const double InDeltaTime,
+		const int32 InLOD);
 };
 
 //

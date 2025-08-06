@@ -219,14 +219,19 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 	}
 
 	// LOD off the IK pass
-	bool bForceIKOff = LODThresholdForIK != INDEX_NONE && Output.AnimInstanceProxy->GetLODLevel() > LODThresholdForIK;
+	const int32 CurrentLODLevel = Output.AnimInstanceProxy->GetLODLevel();
+	bool bForceIKOff = LODThresholdForIK != INDEX_NONE && CurrentLODLevel > LODThresholdForIK;
 	FRetargetProfile RetargetProfileToUse = GetMergedRetargetProfile(bForceIKOff);
 
 	// give retarget ops a chance to access data from the anim graph before running
 	Processor.OnAnimGraphEvaluateAnyThread(Output);
 
 	// run the retargeter
-	const TArray<FTransform>& RetargetedPose = Processor.RunRetargeter(PoseToRetargetFromComponentSpace, RetargetProfileToUse, DeltaTime);
+	const TArray<FTransform>& RetargetedPose = Processor.RunRetargeter(
+		PoseToRetargetFromComponentSpace,
+		RetargetProfileToUse,
+		DeltaTime,
+		CurrentLODLevel);
 
 	// reset delta time (it's accumulated)
 	DeltaTime = 0.f;

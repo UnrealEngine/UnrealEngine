@@ -27,6 +27,22 @@ IDetailGroup& FCustomChildrenBuilder::AddGroup( FName GroupName, const FText& Lo
 	return *NewCustomization.DetailGroup;
 }
 
+IDetailGroup* FCustomChildrenBuilder::GetGroup(FName GroupName)
+{
+	for (const FDetailLayoutCustomization& ChildCustomization : ChildCustomizations)
+	{
+		if (FDetailGroup* DetailGroup = ChildCustomization.DetailGroup.Get())
+		{
+			if (DetailGroup->GetGroupName() == GroupName)
+			{
+				return ChildCustomization.DetailGroup.Get();	
+			}
+		}
+	}
+
+	return nullptr;
+}
+
 FDetailWidgetRow& FCustomChildrenBuilder::AddCustomRow( const FText& SearchString )
 {
 	const TSharedRef<FDetailWidgetRow> NewRow = MakeShared<FDetailWidgetRow>();

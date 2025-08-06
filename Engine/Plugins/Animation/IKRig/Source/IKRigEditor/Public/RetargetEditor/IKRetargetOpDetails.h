@@ -32,10 +32,9 @@ public:
 		const TSharedRef<IPropertyHandle>& InStructPropertyHandle,
 		const IPropertyTypeCustomizationUtils& InStructCustomizationUtils);
 
-	static void AddChildPropertyToGroup(
-		IDetailGroup& InGroup,
-		const TSharedRef<IPropertyHandle>& InParentPropertyHandle,
-		const FName& InChildPropertyName);
+	static void AddPropertyToGroup(
+		const TSharedRef<IPropertyHandle>& InPropertyHandle,
+		IDetailChildrenBuilder& ChildBuilder);
 
 	static void AddChildPropertiesToCategoryGroups(
 		const TSharedRef<IPropertyHandle>& InParentPropertyHandle,
@@ -46,6 +45,10 @@ public:
 		IDetailChildrenBuilder& InChildBuilder,
 		const FName& InCategoryName,
 		const TArray<FName>& InPropertiesToIgnore = {});
+
+	static void AddBaseOpProperties(
+		TSharedRef<IPropertyHandle> StructPropertyHandle,
+		IDetailChildrenBuilder& ChildBuilder);
 
 protected:
 

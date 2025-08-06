@@ -22,6 +22,7 @@ public:
 
 	virtual IDetailChildrenBuilder& AddCustomBuilder(TSharedRef<class IDetailCustomNodeBuilder> InCustomBuilder) override;
 	virtual IDetailGroup& AddGroup(FName GroupName, const FText& LocalizedDisplayName, const bool bStartExpanded = false) override;
+	virtual IDetailGroup* GetGroup(FName GroupName) override;
 	virtual FDetailWidgetRow& AddCustomRow(const FText& SearchString) override;
 	virtual IDetailPropertyRow& AddProperty(TSharedRef<IPropertyHandle> PropertyHandle) override;
 	UE_DEPRECATED(5.1, "Please use the overload that takes an FAddPropertyParams instead.")

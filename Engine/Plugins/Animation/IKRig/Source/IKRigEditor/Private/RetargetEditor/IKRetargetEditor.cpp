@@ -348,6 +348,11 @@ void FIKRetargetEditor::Tick(float DeltaTime)
 	
 	// forces viewport to always update, even when mouse pressed down in other tabs
 	GetPersonaToolkit()->GetPreviewScene()->InvalidateViews();
+
+	// copy the LOD from the source to ensure they are always in-sync for previewing LOD'd ops
+	const int32 SourceLOD = EditorController->SourceSkelMeshComponent->GetForcedLOD();
+	EditorController->TargetSkelMeshComponent->SetDebugForcedLOD(SourceLOD);
+	EditorController->TargetSkelMeshComponent->bTrackAttachedInstanceLOD = false;
 }
 
 TStatId FIKRetargetEditor::GetStatId() const

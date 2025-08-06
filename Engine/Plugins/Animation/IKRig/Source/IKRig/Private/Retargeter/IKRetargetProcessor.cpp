@@ -1268,7 +1268,8 @@ void FIKRetargetProcessor::InitializeRetargetOps()
 TArray<FTransform>&  FIKRetargetProcessor::RunRetargeter(
 	TArray<FTransform>& InSourceGlobalPose,
 	const FRetargetProfile& InProfile,
-	const float InDeltaTime)
+	const float InDeltaTime,
+	const int32 InLOD)
 {
 	if (!ensure(bIsInitialized))
 	{
@@ -1313,7 +1314,7 @@ TArray<FTransform>&  FIKRetargetProcessor::RunRetargeter(
 	ResetIKRigGoalContainer();
 	
 	// run the stack of retargeting operations
-	RunRetargetOps(InDeltaTime, InSourceGlobalPose, TargetSkeleton.OutputGlobalPose);
+	RunRetargetOps(InSourceGlobalPose, TargetSkeleton.OutputGlobalPose, InDeltaTime, InLOD);
 	
 	return TargetSkeleton.OutputGlobalPose;
 }
@@ -1339,22 +1340,46 @@ void FIKRetargetProcessor::GenerateBasePoses(TArray<FTransform>& InSourceGlobalP
 }
 
 void FIKRetargetProcessor::RunRetargetOps(
-	const double InDeltaTime,
 	const TArray<FTransform>& InSourceGlobalPose,
-	TArray<FTransform>& OutTargetGlobalPose)
+	TArray<FTransform>& OutTargetGlobalPose,
+	const double InDeltaTime,
+	const int32 InLOD)
 {
+	auto ShouldExecuteOp = [&InLOD](FIKRetargetOpBase& InOp)
+	{
+		if (!InOp.IsEnabled())
+		{
+			return false; // disabled
+		}
+		if (!InOp.IsInitialized())
+		{
+			return false; // not initialized
+		}
+			
+		const int32 LODThreshold = InOp.GetSettings()->LODThreshold;
+		if (LODThreshold != INDEX_NONE && InLOD > LODThreshold)
+		{
+			return false; // LOD'd off
+		}
+
+		return true;
+	};
+	
 	for (FInstancedStruct& OpStruct : OpStack)
 	{
+		// collect profiling data per op
 		#if WITH_EDITOR
 		double StartTime = FPlatformTime::Seconds();
 		#endif
-		
+
+		// execute the op
 		FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();
-		if (Op.IsEnabled() && Op.IsInitialized())
+		if (ShouldExecuteOp(Op))
 		{
-			Op.Run(*this, InDeltaTime, InSourceGlobalPose, OutTargetGlobalPose);
+			Op.Run(*this, InDeltaTime, InSourceGlobalPose, OutTargetGlobalPose);	
 		}
-		
+
+		// END op profiler scope
 		#if WITH_EDITOR
 		Op.SetLatestExecutionTime( FPlatformTime::Seconds() - StartTime);
 		#endif

@@ -54,18 +54,32 @@ bool FIKRetargetOpBaseSettingsCustomization::LoadAndValidateStructToCustomize(
 	return true;
 }
 
-void FIKRetargetOpBaseSettingsCustomization::AddChildPropertyToGroup(
-	IDetailGroup& InGroup,
-	const TSharedRef<IPropertyHandle>& InParentPropertyHandle,
-	const FName& InChildPropertyName)
+void FIKRetargetOpBaseSettingsCustomization::AddPropertyToGroup(
+	const TSharedRef<IPropertyHandle>& InPropertyHandle,
+	IDetailChildrenBuilder& ChildBuilder)
 {
-	TSharedPtr<IPropertyHandle> PropertyHandle = InParentPropertyHandle->GetChildHandle(InChildPropertyName);
-	if (!ensure(PropertyHandle.IsValid()))
+	// get category from metadata
+	FString CategoryName = InPropertyHandle->GetMetaData(TEXT("Category"));
+	if (CategoryName.IsEmpty())
 	{
+		// if no category specified, add directly to builder
+		ChildBuilder.AddProperty(InPropertyHandle);
 		return;
 	}
-	
-	InGroup.AddPropertyRow(PropertyHandle.ToSharedRef());
+
+	// get the group
+	FName CategoryFName(*CategoryName);
+	if (IDetailGroup* Group = ChildBuilder.GetGroup(CategoryFName))
+	{
+		Group->AddPropertyRow(InPropertyHandle);
+		return;
+	}
+
+	// didn't already exist, so add one
+	FText CategoryText = FText::FromString(CategoryName);
+	IDetailGroup& Group = ChildBuilder.AddGroup(CategoryFName, CategoryText);
+	// add the property to the new group
+	Group.AddPropertyRow(InPropertyHandle);
 }
 
 void FIKRetargetOpBaseSettingsCustomization::AddChildPropertiesToCategoryGroups(
@@ -175,6 +189,23 @@ void FIKRetargetOpBaseSettingsCustomization::AddChildPropertiesInCategory(
 	}
 }
 
+void FIKRetargetOpBaseSettingsCustomization::AddBaseOpProperties(
+	TSharedRef<IPropertyHandle> StructPropertyHandle,
+	IDetailChildrenBuilder& ChildBuilder)
+{
+	UScriptStruct* OpBaseStructType = FIKRetargetOpSettingsBase::StaticStruct();
+
+	for (TFieldIterator<FProperty> It(OpBaseStructType); It; ++It)
+	{
+		FProperty* BaseProp = *It;
+		TSharedPtr<IPropertyHandle> BasePropHandle = StructPropertyHandle->GetChildHandle(BaseProp->GetFName());
+		if (BasePropHandle.IsValid())
+		{
+			AddPropertyToGroup(BasePropHandle.ToSharedRef(), ChildBuilder);
+		}
+	}
+}
+
 void FChainsFKOpCustomization::CustomizeChildren(
 	TSharedRef<IPropertyHandle> StructPropertyHandle,
 	IDetailChildrenBuilder& ChildBuilder,
@@ -239,6 +270,9 @@ void FChainsFKOpCustomization::CustomizeChildren(
 
 	// add the debug properties
 	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Debug"));
+
+	// add the properties from the base op
+	AddBaseOpProperties(StructPropertyHandle, ChildBuilder);
 }
 
 void FRunIKRigOpCustomization::CustomizeChildren(
@@ -279,6 +313,9 @@ void FRunIKRigOpCustomization::CustomizeChildren(
 
 	// add the debug properties
 	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Debug"));
+
+	// add the properties from the base op
+	AddBaseOpProperties(StructPropertyHandle, ChildBuilder);
 }
 
 void FIKChainOpCustomization::CustomizeChildren(
@@ -345,6 +382,9 @@ void FIKChainOpCustomization::CustomizeChildren(
 
 	// add the debug properties
 	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Debug"));
+
+	// add the properties from the base op
+	AddBaseOpProperties(StructPropertyHandle, ChildBuilder);
 }
 
 void FStrideWarpOpCustomization::CustomizeChildren(
@@ -413,6 +453,8 @@ void FStrideWarpOpCustomization::CustomizeChildren(
 	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Warping"));
 	// add the debug properties
 	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Debug"));
+	// add the properties from the base op
+	AddBaseOpProperties(StructPropertyHandle, ChildBuilder);
 }
 
 void FSpeedPlantOpCustomization::CustomizeChildren(
@@ -479,6 +521,8 @@ void FSpeedPlantOpCustomization::CustomizeChildren(
 
 	// add speed planting properties
 	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Speed Planting"));
+	// add the properties from the base op
+	AddBaseOpProperties(StructPropertyHandle, ChildBuilder);
 }
 
 void FPoleVectorOpCustomization::CustomizeChildren(
@@ -541,6 +585,9 @@ void FPoleVectorOpCustomization::CustomizeChildren(
 	[
 		SNew(SIKRetargetChainMapList).InChainMapListConfig(ChainListConfig)
 	];
+
+	// add the properties from the base op
+	AddBaseOpProperties(StructPropertyHandle, ChildBuilder);
 }
 
 void FAdditivePoseOpCustomization::CustomizeChildren(
@@ -594,6 +641,9 @@ void FAdditivePoseOpCustomization::CustomizeChildren(
 	// add the alpha property
 	TSharedPtr<IPropertyHandle> AlphaProperty = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FIKRetargetAdditivePoseOpSettings, Alpha));
 	ChildBuilder.AddProperty(AlphaProperty.ToSharedRef());
+
+	// add the properties from the base op
+	AddBaseOpProperties(StructPropertyHandle, ChildBuilder);
 }
 
 void FAdditivePoseOpCustomization::UpdatePoseNameOptions()
@@ -688,6 +738,9 @@ void FStretchChainOpCustomization::CustomizeChildren(
 	[
 		SNew(SIKRetargetChainMapList).InChainMapListConfig(ChainListConfig)
 	];
+
+	// add the properties from the base op
+	AddBaseOpProperties(StructPropertyHandle, ChildBuilder);
 }
 
 #undef LOCTEXT_NAMESPACE
