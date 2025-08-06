@@ -1386,14 +1386,17 @@ bool UControlRigSequencerEditorLibrary::BakeToControlRig(UWorld* World, ULevelSe
 					if (SkelTrack)
 					{
 						SkelTrack->Modify();
-						//can't just turn off the track so need to mute the sections
-						const TArray<UMovieSceneSection*>& Sections = SkelTrack->GetAllSections();
-						for (UMovieSceneSection* Section : Sections)
+
+						// Disable the entire track or each of the rows
+						if (SkelTrack->GetMaxRowIndex() == 0)
 						{
-							if (Section)
+							SkelTrack->SetEvalDisabled(true);
+						}
+						else
+						{
+							for (int32 RowIndex = 0; RowIndex <= SkelTrack->GetMaxRowIndex(); ++RowIndex)
 							{
-								Section->TryModify();
-								Section->SetIsActive(false);
+								SkelTrack->SetRowEvalDisabled(true, RowIndex);
 							}
 						}
 					}
