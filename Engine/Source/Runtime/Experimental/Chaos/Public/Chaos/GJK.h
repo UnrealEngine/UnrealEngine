@@ -1826,7 +1826,7 @@ namespace Chaos
 						OutNormal = MTD;
 						VectorStoreFloat1(Penetration, &OutTime);
 						OutTime = -OutTime - (A.Margin + B.Margin);
-						OutPosition = ClosestA;
+						OutPosition = VectorMultiplyAdd(OutNormal, MarginASimd, ClosestA);
 					}
 					else if (EPAResult == EEPAResult::BadInitialSimplex)
 					{
