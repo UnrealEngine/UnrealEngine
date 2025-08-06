@@ -24,7 +24,7 @@ void SRigVMGraphVariableBinding::Construct(const FArguments& InArgs)
 	this->ModelPins = InArgs._ModelPins;
 	this->FunctionReferenceNode = InArgs._FunctionReferenceNode;
 	this->InnerVariableName = InArgs._InnerVariableName;
-	this->Blueprint = InArgs._Blueprint;
+	this->Blueprint = InArgs._Asset;
 	this->bCanRemoveBinding = InArgs._CanRemoveBinding;
 
 	IPropertyAccessEditor& PropertyAccessEditor = IModularFeatures::Get().GetModularFeature<IPropertyAccessEditor>("PropertyAccessEditor");
@@ -57,9 +57,11 @@ void SRigVMGraphVariableBinding::Construct(const FArguments& InArgs)
 		nullptr,
 		FMenuExtensionDelegate::CreateSP(this, &SRigVMGraphVariableBinding::FillLocalVariableMenu));
 
+	TArray<FBindingContextStruct> BindingContexts;
+	BindingContexts.Add(Blueprint->GetRigVMGeneratedClass());
 	this->ChildSlot
 	[
-		PropertyAccessEditor.MakePropertyBindingWidget(Blueprint, BindingArgs)
+		PropertyAccessEditor.MakePropertyBindingWidget(BindingContexts, BindingArgs)
 	];
 }
 
@@ -133,11 +135,11 @@ FLinearColor SRigVMGraphVariableBinding::GetBindingColor() const
 			}
 		}
 
-		for (const FBPVariableDescription& VariableDescription : Blueprint->NewVariables)
+		for (const FRigVMGraphVariableDescription& VariableDescription : Blueprint->GetAssetVariables())
 		{
-			if (VariableDescription.VarName == BoundVariable)
+			if (VariableDescription.Name == BoundVariable)
 			{
-				return Schema->GetPinTypeColor(VariableDescription.VarType);
+				return Schema->GetPinTypeColor(VariableDescription.ToPinType());
 			}
 		}
 
@@ -219,7 +221,7 @@ bool SRigVMGraphVariableBinding::OnCanBindToClass(UClass* InClass) const
 {
 	if (InClass)
 	{
-		return InClass->ClassGeneratedBy == Blueprint;
+		return InClass->ClassGeneratedBy == Blueprint.GetObject();
 	}
 	return true;
 }
@@ -231,8 +233,11 @@ void SRigVMGraphVariableBinding::OnAddBinding(FName InPropertyName, const TArray
 		TArray<FString> Parts;
 		for (const FBindingChainElement& ChainElement : InBindingChain)
 		{
-			ensure(ChainElement.Field);
-			Parts.Add(ChainElement.Field.GetName());
+			//ensure(ChainElement.Field);
+			if (!ChainElement.Field.GetFName().IsNone())
+			{
+				Parts.Add(ChainElement.Field.GetName());
+			}
 		}
 
 		if(ModelPins.Num() > 0)
@@ -390,7 +395,7 @@ void SRigVMGraphVariableBinding::HandleBindToLocalVariable(FRigVMGraphVariableDe
 void SRigVMGraphPinVariableBinding::Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj)
 {
 	this->ModelPins = InArgs._ModelPins;
-	this->Blueprint = InArgs._Blueprint;
+	this->Blueprint = InArgs._Asset;
 
 	SGraphPin::Construct(SGraphPin::FArguments(), InGraphPinObj);
 }
@@ -398,7 +403,7 @@ void SRigVMGraphPinVariableBinding::Construct(const FArguments& InArgs, UEdGraph
 TSharedRef<SWidget>	SRigVMGraphPinVariableBinding::GetDefaultValueWidget()
 {
 	return SNew(SRigVMGraphVariableBinding)
-		.Blueprint(Blueprint)
+		.Asset(Blueprint)
 		.ModelPins(ModelPins);
 }
 

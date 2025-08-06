@@ -6,7 +6,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "PropertyPathHelpers.h"
 #include "UObject/PropertyPortFlags.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
 #include "EdGraph/RigVMEdGraph.h"
 #include "EdGraph/RigVMEdGraphSchema.h"
 #include "RigVMModel/RigVMController.h"
@@ -40,7 +40,7 @@ FReply SRigVMGraphNodeComment::OnMouseButtonUp(const FGeometry& MyGeometry, cons
 			UEdGraphNode_Comment* CommentNode = CastChecked<UEdGraphNode_Comment>(GraphNode);
 			if (URigVMEdGraph* Graph = Cast<URigVMEdGraph>(CommentNode->GetOuter()))
 			{
-				if (URigVMBlueprint* Blueprint = Cast<URigVMBlueprint>(Graph->GetOuter()))
+				if (TRigVMAssetInterfacePtr Blueprint = Graph->GetOuter())
 				{
 					FVector2D Position(CommentNode->NodePosX, CommentNode->NodePosY);
 					FVector2D Size(CommentNode->NodeWidth, CommentNode->NodeHeight);
@@ -104,7 +104,7 @@ void SRigVMGraphNodeComment::Tick(const FGeometry& AllottedGeometry, const doubl
 		{
 			if (URigVMEdGraph* Graph = Cast<URigVMEdGraph>(CommentNode->GetOuter()))
 			{
-				if (URigVMBlueprint* Blueprint = Cast<URigVMBlueprint>(Graph->GetOuter()))
+				if (TRigVMAssetInterfacePtr Blueprint = Graph->GetOuter())
 				{
 					if (URigVMController* Controller = Blueprint->GetController(Graph))
 					{
@@ -126,7 +126,7 @@ void SRigVMGraphNodeComment::Tick(const FGeometry& AllottedGeometry, const doubl
 			{
 				if (URigVMEdGraph* Graph = Cast<URigVMEdGraph>(CommentNode->GetOuter()))
 				{
-					if (URigVMBlueprint* Blueprint = Cast<URigVMBlueprint>(Graph->GetOuter()))
+					if (TRigVMAssetInterfacePtr Blueprint = Graph->GetOuter())
 					{
 						if (URigVMController* Controller = Blueprint->GetController(Graph))
 						{

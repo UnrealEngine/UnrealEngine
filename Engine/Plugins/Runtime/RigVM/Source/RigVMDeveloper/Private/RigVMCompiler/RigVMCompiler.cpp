@@ -1621,7 +1621,7 @@ bool URigVMCompiler::CompileFunction(const FRigVMCompileSettings& InSettings, co
 	// Update the compilation data of this library, and the hashes of the compilation data of its dependencies used for this compilation
 	if (IRigVMClientHost* ClientHost = InLibraryNode->GetImplementingOuter<IRigVMClientHost>())
 	{
-		if (IRigVMGraphFunctionHost* FunctionHost = ClientHost->GetRigVMGraphFunctionHost())
+		if (TScriptInterface<IRigVMGraphFunctionHost> FunctionHost = ClientHost->GetRigVMGraphFunctionHost())
 		{
 			if (FRigVMGraphFunctionStore* Store = FunctionHost->GetRigVMGraphFunctionStore())
 			{

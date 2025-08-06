@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
 #include "RigVMModel/Nodes/RigVMLibraryNode.h"
 #include "Dialogs/Dialogs.h"
 #include "IAssetTypeActions.h"
@@ -18,7 +18,7 @@ public:
 	SLATE_BEGIN_ARGS(SRigVMGraphFunctionBulkEditWidget) {}
 	SLATE_END_ARGS()
 
-	UE_API void Construct(const FArguments& InArgs, URigVMBlueprint* InBlueprint, URigVMController* InController, URigVMLibraryNode* InFunction, ERigVMControllerBulkEditType InEditType);
+	UE_API void Construct(const FArguments& InArgs, TRigVMAssetInterfacePtr InBlueprint, URigVMController* InController, URigVMLibraryNode* InFunction, ERigVMControllerBulkEditType InEditType);
 
 private:
 
@@ -31,7 +31,7 @@ private:
 	/** Show a progress bar and load all of the assets */
 	UE_API void LoadAffectedAssets();
 
-	URigVMBlueprint* Blueprint;
+	TRigVMAssetInterfacePtr Blueprint;
 	URigVMController* Controller;
 	URigVMLibraryNode* Function;
 	ERigVMControllerBulkEditType EditType;
@@ -49,7 +49,7 @@ public:
 	{
 	}
 
-	SLATE_ARGUMENT(URigVMBlueprint*, Blueprint)
+	SLATE_ARGUMENT(TRigVMAssetInterfacePtr, Blueprint)
 	SLATE_ARGUMENT(URigVMController*, Controller)
 	SLATE_ARGUMENT(URigVMLibraryNode*, Function)
 	SLATE_ARGUMENT(ERigVMControllerBulkEditType, EditType)

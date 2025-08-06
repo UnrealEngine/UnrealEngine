@@ -225,8 +225,8 @@ TSharedRef<SToolTip> SRigModuleAssetBrowser::CreateCustomAssetToolTip(FAssetData
 	// Add asset registry tags to a text list; except skeleton as that is implied in Persona
 	TSharedRef<SVerticalBox> DescriptionBox = SNew(SVerticalBox);
 
-	static const FName AssetVariantPropertyName = GET_MEMBER_NAME_CHECKED(URigVMBlueprint, AssetVariant);
-	const FProperty* AssetVariantProperty = CastField<FProperty>(URigVMBlueprint::StaticClass()->FindPropertyByName(AssetVariantPropertyName));
+	static const FName AssetVariantPropertyName = TEXT("AssetVariant");
+	const FProperty* AssetVariantProperty = CastField<FProperty>(AssetData.GetClass()->FindPropertyByName(AssetVariantPropertyName));
 	const FString VariantStr = AssetData.GetTagValueRef<FString>(AssetVariantPropertyName);
 	if(!VariantStr.IsEmpty())
 	{
@@ -510,8 +510,8 @@ TSharedRef<SToolTip> SRigModuleAssetBrowser::CreateCustomAssetToolTipNewStyle(FA
 	// Add asset registry tags to a text list; except skeleton as that is implied in Persona
 	TMap<FName, FText> TagsAndValuesToShow;
 
-	static const FName AssetVariantPropertyName = GET_MEMBER_NAME_CHECKED(URigVMBlueprint, AssetVariant);
-	const FProperty* AssetVariantProperty = CastField<FProperty>(URigVMBlueprint::StaticClass()->FindPropertyByName(AssetVariantPropertyName));
+	static const FName AssetVariantPropertyName = TEXT("AssetVariant");
+	const FProperty* AssetVariantProperty = CastField<FProperty>(AssetData.GetClass()->FindPropertyByName(AssetVariantPropertyName));
 	const FString VariantStr = AssetData.GetTagValueRef<FString>(AssetVariantPropertyName);
 	if(!VariantStr.IsEmpty())
 	{

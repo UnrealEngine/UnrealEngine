@@ -251,10 +251,10 @@ void SRigVMBulkEditWidget::Tick(const FGeometry& AllottedGeometry, const double 
 				const TSharedRef<FRigVMTreePhase>& Phase = GetActivePhase();
 
 				TSharedPtr<TGuardValue<FRigVMReportDelegate>> ReportDelegateGuard; 
-				if(URigVMBlueprint* Blueprint = Task->GetBlueprint(Phase))
+				if(TRigVMAssetInterfacePtr Blueprint = Task->GetRigVMAsset(Phase))
 				{
 					ReportDelegateGuard = MakeShareable(new TGuardValue<FRigVMReportDelegate>(
-						Blueprint->VMCompileSettings.ASTSettings.ReportDelegate,
+						Blueprint->GetVMCompileSettings().ASTSettings.ReportDelegate,
 						FRigVMReportDelegate::CreateLambda(
 						[this](EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage)
 						{

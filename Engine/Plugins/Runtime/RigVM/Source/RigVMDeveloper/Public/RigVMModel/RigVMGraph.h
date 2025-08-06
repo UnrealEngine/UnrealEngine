@@ -246,6 +246,7 @@ private:
 
 	friend class URigVMController;
 	friend class URigVMBlueprint;
+	friend class IRigVMAssetInterface;
 	friend class FRigVMControllerCompileBracketScope;
 	friend class URigVMCompiler;
 	friend class URigVMSchema;

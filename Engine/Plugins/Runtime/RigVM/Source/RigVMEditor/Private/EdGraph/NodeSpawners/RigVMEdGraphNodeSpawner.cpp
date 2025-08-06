@@ -7,13 +7,13 @@
 
 #define LOCTEXT_NAMESPACE "RigVMEdGraphNodeSpawner"
 
-bool URigVMEdGraphNodeSpawner::IsTemplateNodeFilteredOut(FBlueprintActionFilter const& Filter) const
+bool URigVMEdGraphNodeSpawner::IsTemplateNodeFilteredOut(TArray<UObject*>& InAssets, TArray<UEdGraph*> InGraphs, TArray<UEdGraphPin*> InPins) const
 {
 	check(RelatedBlueprintClass);
 
-	for(const UBlueprint* Blueprint : Filter.Context.Blueprints)
+	for(const UObject* Asset : InAssets)
 	{
-		if(Blueprint->GetClass() != RelatedBlueprintClass)
+		if(Asset->GetClass() != RelatedBlueprintClass)
 		{
 			return true;
 		}
@@ -22,12 +22,12 @@ bool URigVMEdGraphNodeSpawner::IsTemplateNodeFilteredOut(FBlueprintActionFilter 
 	return false;
 }
 
-void URigVMEdGraphNodeSpawner::SetRelatedBlueprintClass(TSubclassOf<URigVMBlueprint> InClass)
+void URigVMEdGraphNodeSpawner::SetRelatedBlueprintClass(UClass* InClass)
 {
 	RelatedBlueprintClass = InClass;
 }
 
-URigVMEdGraphNode* URigVMEdGraphNodeSpawner::SpawnTemplateNode(UEdGraph* InParentGraph, const TArray<FPinInfo>& InPins, const FName& InNodeName)
+URigVMEdGraphNode* URigVMEdGraphNodeSpawner::SpawnTemplateNode(URigVMEdGraph* InParentGraph, const TArray<FPinInfo>& InPins, const FName& InNodeName)
 {
 	URigVMEdGraphNode* NewNode = NewObject<URigVMEdGraphNode>(InParentGraph, InNodeName);
 	InParentGraph->AddNode(NewNode, false);
@@ -66,6 +66,42 @@ URigVMEdGraphNode* URigVMEdGraphNodeSpawner::SpawnTemplateNode(UEdGraph* InParen
 
 	return NewNode;
 }
+
+FBlueprintNodeSignature URigVMEdGraphNodeBlueprintSpawner::GetSpawnerSignature() const
+{
+	return RigVMSpawner->GetSpawnerSignature();
+}
+
+FBlueprintActionUiSpec URigVMEdGraphNodeBlueprintSpawner::GetUiSpec(FBlueprintActionContext const& Context, FBindingSet const& Bindings) const
+{
+	UEdGraph* TargetGraph = (Context.Graphs.Num() > 0) ? Context.Graphs[0] : nullptr;
+	FBlueprintActionUiSpec MenuSignature = PrimeDefaultUiSpec(TargetGraph);
+
+	DynamicUiSignatureGetter.ExecuteIfBound(Context, Bindings, &MenuSignature);
+	return MenuSignature;
+}
+
+UEdGraphNode* URigVMEdGraphNodeBlueprintSpawner::Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const
+{
+	return RigVMSpawner->Invoke(Cast<URigVMEdGraph>(ParentGraph), Location);
+}
+
+bool URigVMEdGraphNodeBlueprintSpawner::IsTemplateNodeFilteredOut(FBlueprintActionFilter const& Filter) const
+{
+	TArray<UObject*> BlueprintObjs;
+	Algo::Transform(Filter.Context.Blueprints, BlueprintObjs, [](UBlueprint* Blueprint) { return Blueprint; });
+	return RigVMSpawner->IsTemplateNodeFilteredOut(BlueprintObjs, Filter.Context.Graphs, Filter.Context.Pins);
+}
+
+void URigVMEdGraphNodeBlueprintSpawner::Prime()
+{
+	// we expect that you don't need a node template to construct menu entries
+	// from this, so we choose not to pre-cache one here
+}
+
+
+
+
 
 #undef LOCTEXT_NAMESPACE
 

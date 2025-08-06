@@ -270,7 +270,7 @@ void SRigVMUserDataPath::FillUserDataPathMenu(FMenuBuilder& InMenuBuilder, FStri
 
 void SRigVMUserDataPath::HandleSetUserDataPath(FString InUserDataPath)
 {
-	URigVMBlueprint* Blueprint = GetBlueprint();
+	TRigVMAssetInterfacePtr Blueprint = GetRigVMAsset();
 	if(ModelPins.IsEmpty() || (Blueprint == nullptr))
 	{
 		return;
@@ -321,11 +321,11 @@ void SRigVMUserDataPath::HandleSetUserDataPath(FString InUserDataPath)
 	}
 }
 
-URigVMBlueprint* SRigVMUserDataPath::GetBlueprint() const
+TRigVMAssetInterfacePtr SRigVMUserDataPath::GetRigVMAsset() const
 {
 	if(!ModelPins.IsEmpty())
 	{
-		return ModelPins[0]->GetTypedOuter<URigVMBlueprint>();
+		return IRigVMAssetInterface::GetInterfaceOuter(ModelPins[0]);
 	}
 	return nullptr;
 }
@@ -368,7 +368,7 @@ const UNameSpacedUserData* SRigVMUserDataPath::GetUserDataObject() const
 		return nullptr;
 	}
 	
-	if(const UBlueprint* Blueprint = GetBlueprint())
+	if(const TRigVMAssetInterfacePtr Blueprint = GetRigVMAsset())
 	{
 		if(const UObject* DebuggedObject = Blueprint->GetObjectBeingDebugged())
 		{

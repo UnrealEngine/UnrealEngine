@@ -8,7 +8,7 @@
 #include "EdGraphSchema_K2.h"
 #include "ScopedTransaction.h"
 #include "DetailLayoutBuilder.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
 
 void SRigVMGraphPinVariableName::Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj)
 {
@@ -115,12 +115,12 @@ TArray<TSharedPtr<FString>>& SRigVMGraphPinVariableName::GetVariableNames()
 				}
 			}
 
-			if (URigVMBlueprint* Blueprint = Cast<URigVMBlueprint>(ModelNode->GetGraph()->GetOuter()))
+			if (TRigVMAssetInterfacePtr Blueprint = ModelNode->GetGraph()->GetOuter())
 			{
-				for (FBPVariableDescription& BPVariable : Blueprint->NewVariables)
+				for (FRigVMGraphVariableDescription& BPVariable : Blueprint->GetAssetVariables())
 				{
 					FRigVMGraphVariableDescription* Found = VariableDescriptions.FindByPredicate([&BPVariable](const FRigVMGraphVariableDescription& Description) {
-						if (Description.Name == BPVariable.VarName)
+						if (Description.Name == BPVariable.Name)
 						{
 							return true;
 						}
@@ -129,7 +129,7 @@ TArray<TSharedPtr<FString>>& SRigVMGraphPinVariableName::GetVariableNames()
 
 					if (!Found)
 					{
-						VariableNames.Add(MakeShared<FString>(BPVariable.VarName.ToString()));
+						VariableNames.Add(MakeShared<FString>(BPVariable.Name.ToString()));
 					}
 				}
 			}

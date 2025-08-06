@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Editor/RigVMMinimalEnvironment.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
 #include "Editor/RigVMEditorTools.h"
 
 #define LOCTEXT_NAMESPACE "RigVMMinimalEnvironment"
@@ -74,7 +74,7 @@ void FRigVMMinimalEnvironment::SetFunctionNode(const FRigVMGraphFunctionIdentifi
 		{
 			if(const UClass* Class = AssetData.GetClass())
 			{
-				if(Class->IsChildOf(URigVMBlueprint::StaticClass()))
+				if(Class->ImplementsInterface(URigVMAssetInterface::StaticClass()))
 				{
 					SetSchemata(Class);
 				}
@@ -111,18 +111,18 @@ void FRigVMMinimalEnvironment::SetSchemata(const UClass* InRigVMBlueprintClass)
 {
 	check(InRigVMBlueprintClass);
 
-	const URigVMBlueprint* CDO = InRigVMBlueprintClass->GetDefaultObject<URigVMBlueprint>();
+	const TRigVMAssetInterfacePtr CDO = InRigVMBlueprintClass->GetDefaultObject();
 	check(CDO);
 
-	EdGraphClass = CDO->GetRigVMEdGraphClass();
-	EdGraphNodeClass = CDO->GetRigVMEdGraphNodeClass();
+	EdGraphClass = CDO->GetRigVMClientHost()->GetRigVMEdGraphClass();
+	EdGraphNodeClass = CDO->GetRigVMClientHost()->GetRigVMEdGraphNodeClass();
 
 	if(!EdGraph.IsValid() || EdGraph->GetClass() != EdGraphClass)
 	{
 		EdGraph = TStrongObjectPtr<URigVMEdGraph>(NewObject<URigVMEdGraph>(ModelGraph.Get(), EdGraphClass));
 	}
 
-	ModelController->SetSchemaClass(CDO->GetRigVMSchemaClass());
+	ModelController->SetSchemaClass(CDO->GetRigVMClientHost()->GetRigVMSchemaClass());
 	EdGraph->SetBlueprintClass(InRigVMBlueprintClass);
 }
 

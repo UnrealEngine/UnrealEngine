@@ -133,7 +133,7 @@ const TArray< TWeakObjectPtr<UObject> >& SRigVMDetailsInspector::GetSelectedObje
 	return SelectedObjects;
 }
 
-void SRigVMDetailsInspector::OnEditorClose(const IRigVMEditor* RigVMEditorBase, URigVMBlueprint* RigVMBlueprint)
+void SRigVMDetailsInspector::OnEditorClose(const IRigVMEditor* RigVMEditorBase, TRigVMAssetInterfacePtr RigVMBlueprint)
 {
 	PropertyView->UnregisterInstancedCustomPropertyLayout(URigVMEdGraph::StaticClass());
 	PropertyView->UnregisterInstancedCustomPropertyLayout(UPropertyWrapper::StaticClass());
@@ -241,7 +241,7 @@ void SRigVMDetailsInspector::Construct(const FArguments& InArgs)
 	IsPropertyEditingEnabledDelegate = InArgs._IsPropertyEditingEnabledDelegate;
 	UserOnFinishedChangingProperties = InArgs._OnFinishedChangingProperties;
 
-	const UClass* BlueprintClass = Editor->GetRigVMBlueprint()->GetClass();
+	const UClass* BlueprintClass = Editor->GetRigVMAsset()->GetObject()->GetClass();
 	FOnGetDetailCustomizationInstance FunctionDetails = FOnGetDetailCustomizationInstance::CreateStatic(&FRigVMGraphDetailCustomization::MakeInstance, Editor, BlueprintClass);
 	PropertyView->RegisterInstancedCustomPropertyLayout(URigVMEdGraph::StaticClass(), FunctionDetails);
 
@@ -509,13 +509,13 @@ bool SRigVMDetailsInspector::IsPropertyVisible( const FPropertyAndParent& Proper
 		// this is necessary because of Instanced objects, which will have a different owning class yet are conceptually contained in this blueprint
 		bool bVariableAddedInCurrentBlueprint = false;
 		TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin();
-		const UBlueprint* Blueprint = Editor.IsValid() ? Editor->GetRigVMBlueprint() : nullptr;
+		TRigVMAssetInterfacePtr Blueprint = Editor.IsValid() ? Editor->GetRigVMAsset() : nullptr;
 
 		auto WasAddedInThisBlueprint = [Blueprint](const FProperty* Property)
 		{
 			if (const UClass* OwningClass = Property->GetOwnerClass())
 			{
-				return Blueprint && OwningClass->ClassGeneratedBy.Get() == Blueprint;
+				return Blueprint && OwningClass->ClassGeneratedBy.Get() == Blueprint->GetObject();
 			}
 			return false;
 		};

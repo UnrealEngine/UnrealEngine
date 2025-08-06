@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "RigVMAsset.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/RigVMEdGraphNode.h"
 #include "RigVMModel/RigVMGraph.h"
@@ -11,9 +12,10 @@
 
 #define UE_API RIGVMDEVELOPER_API
 
-class URigVMBlueprint;
+class IRigVMAssetInterface;
 class URigVMEdGraphSchema;
 class URigVMController;
+class URigVMBlueprint;
 
 struct FRigVMStringTag
 {
@@ -143,9 +145,13 @@ public:
 	UE_API virtual void HandleRigVMGraphRenamed(const FString& InOldNodePath, const FString& InNewNodePath) override;
 
 	/** Set up this graph */
+	UE_DEPRECATED(5.7, "Please use const TRigVMAssetInterfacePtr GetAssetDefaultObject() const")
 	UE_API const URigVMBlueprint* GetBlueprintDefaultObject() const;
+	UE_API const TRigVMAssetInterfacePtr GetAssetDefaultObject() const;
 	UE_API void SetBlueprintClass(const UClass* InClass);
-	UE_API virtual void InitializeFromBlueprint(URigVMBlueprint* InBlueprint);
+	UE_DEPRECATED(5.7, "Please use void InitializeFromAsset(TRigVMAssetInterfacePtr InAsset);")
+	UE_API virtual void InitializeFromBlueprint(URigVMBlueprint* InBlueprint) {}
+	UE_API virtual void InitializeFromAsset(TRigVMAssetInterfacePtr InAsset);
 	UE_API bool IsPreviewGraph() const;
 
 	/** Get the ed graph schema */
@@ -164,7 +170,9 @@ public:
 
 	UE_API UEdGraphNode* FindNodeForModelNodeName(const FName& InModelNodeName, const bool bCacheIfRequired = true);
 
+	UE_DEPRECATED(5.7, "Please use TRigVMAssetInterfacePtr GetAsset() const")
 	UE_API URigVMBlueprint* GetBlueprint() const;
+	UE_API TRigVMAssetInterfacePtr GetAsset() const;
 	UE_API URigVMGraph* GetModel() const;
 	UE_API URigVMController* GetController() const;
 	bool IsRootGraph() const { return GetRootGraph() == this; }
@@ -211,11 +219,11 @@ private:
 
 #endif
 	friend class URigVMEdGraphNode;
-	friend class URigVMBlueprint;
+	friend class IRigVMAssetInterface;
 	friend class FRigVMEditorBase;
 	friend class SRigVMGraphNode;
-	friend class URigVMBlueprint;
 
+	friend class URigVMEdGraphNodeSpawner;
 	friend class URigVMEdGraphUnitNodeSpawner;
 	friend class URigVMEdGraphVariableNodeSpawner;
 	friend class URigVMEdGraphParameterNodeSpawner;

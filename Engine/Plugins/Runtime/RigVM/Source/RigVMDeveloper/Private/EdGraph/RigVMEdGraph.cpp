@@ -1,13 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EdGraph/RigVMEdGraph.h"
-#include "RigVMBlueprint.h"
+#include "RigVMAsset.h"
 #include "RigVMBlueprintGeneratedClass.h"
 #include "Editor/EditorEngine.h"
 #include "EdGraph/RigVMEdGraphSchema.h"
 #include "RigVMModel/RigVMGraph.h"
 #include "RigVMObjectVersion.h"
 #include "EdGraphNode_Comment.h"
+#include "RigVMBlueprintLegacy.h"
 #include "RigVMModel/Nodes/RigVMLibraryNode.h"
 #include "RigVMModel/Nodes/RigVMFunctionEntryNode.h"
 #include "RigVMModel/Nodes/RigVMFunctionReturnNode.h"
@@ -106,9 +107,18 @@ void URigVMEdGraph::HandleRigVMGraphRenamed(const FString& InOldNodePath, const 
 
 const URigVMBlueprint* URigVMEdGraph::GetBlueprintDefaultObject() const
 {
+	return Cast<URigVMBlueprint>(GetAssetDefaultObject().GetObject());
+}
+
+const TRigVMAssetInterfacePtr URigVMEdGraph::GetAssetDefaultObject() const
+{
 	if(RigVMBlueprintClass)
 	{
-		return RigVMBlueprintClass->GetDefaultObject<URigVMBlueprint>();
+		UObject* Obj = RigVMBlueprintClass->GetDefaultObject(false);
+		if (Obj->Implements<URigVMAssetInterface>())
+		{
+			return Obj;
+		}
 	}
 	return nullptr;
 }
@@ -116,17 +126,17 @@ const URigVMBlueprint* URigVMEdGraph::GetBlueprintDefaultObject() const
 void URigVMEdGraph::SetBlueprintClass(const UClass* InClass)
 {
 	RigVMBlueprintClass = InClass;
-	if(const URigVMBlueprint* Blueprint = GetBlueprintDefaultObject())
+	if(const TRigVMAssetInterfacePtr Blueprint = GetAssetDefaultObject())
 	{
-		Schema = Blueprint->GetRigVMEdGraphSchemaClass();
+		Schema = Blueprint->GetRigVMClientHost()->GetRigVMEdGraphSchemaClass();
 	}
 }
 
-void URigVMEdGraph::InitializeFromBlueprint(URigVMBlueprint* InBlueprint)
+void URigVMEdGraph::InitializeFromAsset(TRigVMAssetInterfacePtr InBlueprint)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	SetBlueprintClass(InBlueprint->GetClass());
+	SetBlueprintClass(InBlueprint->GetObject()->GetClass());
 	InBlueprint->OnModified().RemoveAll(this);
 	InBlueprint->OnModified().AddUObject(this, &URigVMEdGraph::HandleModifiedEvent);
 	InBlueprint->OnVMCompiled().RemoveAll(this);
@@ -900,7 +910,7 @@ void URigVMEdGraph::CacheEntryNameList()
 	EntryNameList.Reset();
 	EntryNameList.Add(MakeShared<FRigVMStringWithTag>(FName(NAME_None).ToString()));
 
-	if(const URigVMBlueprint* Blueprint = CastChecked<URigVMBlueprint>(GetBlueprint()))
+	if(const TScriptInterface<IRigVMClientHost> Blueprint = GetAsset()->GetRigVMClientHost())
 	{
 		const TArray<FName> EntryNames = Blueprint->GetRigVMClient()->GetEntryNames();
 		for (const FName& EntryName : EntryNames)
@@ -965,6 +975,11 @@ UEdGraphNode* URigVMEdGraph::FindNodeForModelNodeName(const FName& InModelNodeNa
 	return nullptr;
 }
 
+URigVMBlueprint* URigVMEdGraph::GetBlueprint() const
+{
+	return Cast<URigVMBlueprint>(GetAsset().GetObject());
+}
+
 void URigVMEdGraph::AddLocalVariableSearchMetaDataInfo(const FName InVariableName, TArray<UBlueprintExtension::FSearchTagDataPair>& OutTaggedMetaData) const
 {
 	if (URigVMGraph* RigVMGraph = GetModel())
@@ -989,13 +1004,13 @@ void URigVMEdGraph::AddLocalVariableSearchMetaDataInfo(const FName InVariableNam
 	}
 }
 
-URigVMBlueprint* URigVMEdGraph::GetBlueprint() const
+TRigVMAssetInterfacePtr URigVMEdGraph::GetAsset() const
 {
 	if (URigVMEdGraph* OuterGraph = Cast<URigVMEdGraph>(GetOuter()))
 	{
-		return OuterGraph->GetBlueprint();
+		return OuterGraph->GetAsset();
 	}
-	return Cast<URigVMBlueprint>(GetOuter());
+	return GetOuter();
 }
 
 URigVMGraph* URigVMEdGraph::GetModel() const

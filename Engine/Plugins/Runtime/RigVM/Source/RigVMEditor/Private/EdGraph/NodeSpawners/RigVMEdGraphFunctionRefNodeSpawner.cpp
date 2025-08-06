@@ -17,8 +17,6 @@
 #include "ScopedTransaction.h"
 #include "Editor/RigVMEditorTools.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMEdGraphFunctionRefNodeSpawner)
-
 #if WITH_EDITOR
 #include "Editor.h"
 #include "SGraphActionMenu.h"
@@ -32,118 +30,108 @@
 // - CreateFromAssetData(const FAssetData& InAssetData, const FRigVMGraphFunctionHeader& InPublicFunction) --> Public function. Valid Header.
 // - CreateFromAssetData(const FAssetData& InAssetData, const FRigVMOldPublicFunctionData& InPublicFunction) --> Public function. Valid AssetData and Header.Name
 
-URigVMEdGraphFunctionRefNodeSpawner* URigVMEdGraphFunctionRefNodeSpawner::CreateFromFunction(URigVMLibraryNode* InFunction)
+URigVMEdGraphFunctionRefNodeSpawner::URigVMEdGraphFunctionRefNodeSpawner(URigVMLibraryNode* InFunction)
 {
 	check(InFunction);
 
-	URigVMEdGraphFunctionRefNodeSpawner* NodeSpawner = NewObject<URigVMEdGraphFunctionRefNodeSpawner>(GetTransientPackage());
-	NodeSpawner->ReferencedPublicFunctionHeader = InFunction->GetFunctionHeader();
-	NodeSpawner->NodeClass = URigVMEdGraphNode::StaticClass();
-	NodeSpawner->bIsLocalFunction = true;
-	NodeSpawner->FunctionPath = InFunction->GetPathName();
-
-	FBlueprintActionUiSpec& MenuSignature = NodeSpawner->DefaultMenuSignature;
+	ReferencedPublicFunctionHeader = InFunction->GetFunctionHeader();
+	NodeClass = URigVMEdGraphNode::StaticClass();
+	bIsLocalFunction = true;
+	FunctionPath = InFunction->GetPathName();
 
 	const FString Category = InFunction->GetNodeCategory();
 
-	MenuSignature.MenuName = FText::FromString(InFunction->GetName());
-	MenuSignature.Tooltip = InFunction->GetToolTipText();
+	MenuName = FText::FromString(InFunction->GetName());
+	MenuTooltip = InFunction->GetToolTipText();
 
 	static const FString LocalFunctionString = TEXT("Local Function");
-	if(MenuSignature.Tooltip.IsEmpty())
+	if(MenuTooltip.IsEmpty())
 	{
-		MenuSignature.Tooltip = FText::FromString(LocalFunctionString);
+		MenuTooltip = FText::FromString(LocalFunctionString);
 	}
 	else
 	{
 		static constexpr TCHAR Format[] = TEXT("%s\n\n%s");
-		MenuSignature.Tooltip = FText::FromString(FString::Printf(Format, *MenuSignature.Tooltip.ToString(), *LocalFunctionString));
+		MenuTooltip = FText::FromString(FString::Printf(Format, *MenuTooltip.ToString(), *LocalFunctionString));
 	}
 	
-	MenuSignature.Category = FText::FromString(Category);
-	MenuSignature.Keywords = FText::FromString(InFunction->GetNodeKeywords());
+	MenuCategory = FText::FromString(Category);
+	MenuKeywords = FText::FromString(InFunction->GetNodeKeywords());
 
 	// add at least one character, so that PrimeDefaultUiSpec() doesn't 
 	// attempt to query the template node
-	if (MenuSignature.Keywords.IsEmpty())
+	if (MenuKeywords.IsEmpty())
 	{
 		// want to set it to something so we won't end up back in this condition
-		MenuSignature.Keywords = FText::FromString(TEXT(" "));
+		MenuKeywords = FText::FromString(TEXT(" "));
 	}
 
-	MenuSignature.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.AllClasses.FunctionIcon");
+	MenuIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.AllClasses.FunctionIcon");
 
 #if WITH_EDITOR
 	if (InFunction->IsMutable())
 	{
-		MenuSignature.IconTint = GetDefault<UGraphEditorSettings>()->FunctionCallNodeTitleColor;
+		MenuIconTint = GetDefault<UGraphEditorSettings>()->FunctionCallNodeTitleColor;
 	}
 	else
 	{
-		MenuSignature.IconTint = GetDefault<UGraphEditorSettings>()->PureFunctionCallNodeTitleColor;
+		MenuIconTint = GetDefault<UGraphEditorSettings>()->PureFunctionCallNodeTitleColor;
 	}
 #endif
-	
-	return NodeSpawner;
 }
 
-URigVMEdGraphFunctionRefNodeSpawner* URigVMEdGraphFunctionRefNodeSpawner::CreateFromAssetData(const FAssetData& InAssetData, const FRigVMGraphFunctionHeader& InPublicFunction)
+URigVMEdGraphFunctionRefNodeSpawner::URigVMEdGraphFunctionRefNodeSpawner(const FAssetData& InAssetData, const FRigVMGraphFunctionHeader& InPublicFunction)
 {
-	URigVMEdGraphFunctionRefNodeSpawner* NodeSpawner = NewObject<URigVMEdGraphFunctionRefNodeSpawner>(GetTransientPackage());
-	NodeSpawner->ReferencedPublicFunctionHeader = InPublicFunction;
-	NodeSpawner->NodeClass = URigVMEdGraphNode::StaticClass();
-	NodeSpawner->bIsLocalFunction = false;
-	NodeSpawner->AssetPath = InAssetData.ToSoftObjectPath(); 	
+	ReferencedPublicFunctionHeader = InPublicFunction;
+	NodeClass = URigVMEdGraphNode::StaticClass();
+	bIsLocalFunction = false;
+	AssetPath = InAssetData.ToSoftObjectPath(); 	
 
-	FBlueprintActionUiSpec& MenuSignature = NodeSpawner->DefaultMenuSignature;
-
-	MenuSignature.MenuName = FText::FromName(InPublicFunction.Name);
-	MenuSignature.Category = FText::FromString(InPublicFunction.Category);
-	MenuSignature.Keywords = FText::FromString(InPublicFunction.Keywords);
-	MenuSignature.Tooltip = InPublicFunction.GetTooltip();
+	MenuName = FText::FromName(InPublicFunction.Name);
+	MenuCategory = FText::FromString(InPublicFunction.Category);
+	MenuKeywords = FText::FromString(InPublicFunction.Keywords);
+	MenuTooltip = InPublicFunction.GetTooltip();
 
 	const FString PackagePathString = InAssetData.PackageName.ToString();
-	if(MenuSignature.Tooltip.IsEmpty())
+	if(MenuTooltip.IsEmpty())
 	{
-		MenuSignature.Tooltip = FText::FromString(PackagePathString);
+		MenuTooltip = FText::FromString(PackagePathString);
 	}
 	else
 	{
 		static constexpr TCHAR Format[] = TEXT("%s\n\n%s");
-		MenuSignature.Tooltip = FText::FromString(FString::Printf(Format, *MenuSignature.Tooltip.ToString(), *PackagePathString));
+		MenuTooltip = FText::FromString(FString::Printf(Format, *MenuTooltip.ToString(), *PackagePathString));
 	}
 
 	// add at least one character, so that PrimeDefaultUiSpec() doesn't 
 	// attempt to query the template node
-	if (MenuSignature.Keywords.IsEmpty())
+	if (MenuKeywords.IsEmpty())
 	{
 		// want to set it to something so we won't end up back in this condition
-		MenuSignature.Keywords = FText::FromString(TEXT(" "));
+		MenuKeywords = FText::FromString(TEXT(" "));
 	}
 
-	MenuSignature.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.AllClasses.FunctionIcon");
+	MenuIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.AllClasses.FunctionIcon");
 
 #if WITH_EDITOR
 	if (InPublicFunction.IsMutable())
 	{
-		MenuSignature.IconTint = GetDefault<UGraphEditorSettings>()->FunctionCallNodeTitleColor;
+		MenuIconTint = GetDefault<UGraphEditorSettings>()->FunctionCallNodeTitleColor;
 	}
 	else
 	{
-		MenuSignature.IconTint = GetDefault<UGraphEditorSettings>()->PureFunctionCallNodeTitleColor;
+		MenuIconTint = GetDefault<UGraphEditorSettings>()->PureFunctionCallNodeTitleColor;
 	}
 #endif
 	
-	return NodeSpawner;
 }
 
-URigVMEdGraphFunctionRefNodeSpawner* URigVMEdGraphFunctionRefNodeSpawner::CreateFromAssetData(const FAssetData& InAssetData, const FRigVMOldPublicFunctionData& InPublicFunction)
+URigVMEdGraphFunctionRefNodeSpawner::URigVMEdGraphFunctionRefNodeSpawner(const FAssetData& InAssetData, const FRigVMOldPublicFunctionData& InPublicFunction)
 {
-	URigVMEdGraphFunctionRefNodeSpawner* NodeSpawner = NewObject<URigVMEdGraphFunctionRefNodeSpawner>(GetTransientPackage());
-	NodeSpawner->NodeClass = URigVMEdGraphNode::StaticClass();
-	NodeSpawner->bIsLocalFunction = false;
+	NodeClass = URigVMEdGraphNode::StaticClass();
+	bIsLocalFunction = false;
 
-	FRigVMGraphFunctionHeader& Header = NodeSpawner->ReferencedPublicFunctionHeader;
+	FRigVMGraphFunctionHeader& Header = ReferencedPublicFunctionHeader;
 	Header.Name = InPublicFunction.Name;
 	Header.Arguments.Reserve(InPublicFunction.Arguments.Num());
 	for (const FRigVMOldPublicFunctionArg& Arg : InPublicFunction.Arguments)
@@ -156,69 +144,59 @@ URigVMEdGraphFunctionRefNodeSpawner* URigVMEdGraphFunctionRefNodeSpawner::Create
 		NewArgument.CPPTypeObject = FSoftObjectPath(Arg.CPPTypeObjectPath.ToString());
 		Header.Arguments.Add(NewArgument);
 	}
-	NodeSpawner->AssetPath = InAssetData.ToSoftObjectPath();
-
-	FBlueprintActionUiSpec& MenuSignature = NodeSpawner->DefaultMenuSignature;
+	AssetPath = InAssetData.ToSoftObjectPath();
 
 	const FString Category = InPublicFunction.Category;
 
-	MenuSignature.MenuName = FText::FromName(InPublicFunction.Name);
-	MenuSignature.Category = FText::FromString(Category);
-	MenuSignature.Keywords = FText::FromString(InPublicFunction.Keywords);
+	MenuName = FText::FromName(InPublicFunction.Name);
+	MenuCategory = FText::FromString(Category);
+	MenuKeywords = FText::FromString(InPublicFunction.Keywords);
 
-	if(const URigVMBlueprint* ReferencedBlueprint = Cast<URigVMBlueprint>(InAssetData.FastGetAsset(false)))
+	if(const TRigVMAssetInterfacePtr ReferencedBlueprint = InAssetData.FastGetAsset(false))
 	{
 		if(const URigVMFunctionLibrary* FunctionLibrary = ReferencedBlueprint->GetLocalFunctionLibrary())
 		{
 			if(const URigVMLibraryNode* FunctionNode = FunctionLibrary->FindFunction(InPublicFunction.Name))
 			{
-				MenuSignature.Tooltip = FunctionNode->GetToolTipText();
+				MenuTooltip = FunctionNode->GetToolTipText();
 			}
 		}
 	}
 
 	const FString ObjectPathString = InAssetData.GetObjectPathString();
-	if(MenuSignature.Tooltip.IsEmpty())
+	if(MenuTooltip.IsEmpty())
 	{
-		MenuSignature.Tooltip = FText::FromString(ObjectPathString);
+		MenuTooltip = FText::FromString(ObjectPathString);
 	}
 	else
 	{
 		static constexpr TCHAR Format[] = TEXT("%s\n\n%s");
-		MenuSignature.Tooltip = FText::FromString(FString::Printf(Format, *MenuSignature.Tooltip.ToString(), *ObjectPathString));
+		MenuTooltip = FText::FromString(FString::Printf(Format, *MenuTooltip.ToString(), *ObjectPathString));
 	}
 
 	// add at least one character, so that PrimeDefaultUiSpec() doesn't 
 	// attempt to query the template node
-	if (MenuSignature.Keywords.IsEmpty())
+	if (MenuKeywords.IsEmpty())
 	{
 		// want to set it to something so we won't end up back in this condition
-		MenuSignature.Keywords = FText::FromString(TEXT(" "));
+		MenuKeywords = FText::FromString(TEXT(" "));
 	}
 
-	MenuSignature.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.AllClasses.FunctionIcon");
+	MenuIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.AllClasses.FunctionIcon");
 
 #if WITH_EDITOR
 	if (InPublicFunction.IsMutable())
 	{
-		MenuSignature.IconTint = GetDefault<UGraphEditorSettings>()->FunctionCallNodeTitleColor;
+		MenuIconTint = GetDefault<UGraphEditorSettings>()->FunctionCallNodeTitleColor;
 	}
 	else
 	{
-		MenuSignature.IconTint = GetDefault<UGraphEditorSettings>()->PureFunctionCallNodeTitleColor;
+		MenuIconTint = GetDefault<UGraphEditorSettings>()->PureFunctionCallNodeTitleColor;
 	}
 #endif
-	
-	return NodeSpawner;
 }
 
-void URigVMEdGraphFunctionRefNodeSpawner::Prime()
-{
-	// we expect that you don't need a node template to construct menu entries
-	// from this, so we choose not to pre-cache one here
-}
-
-FBlueprintNodeSignature URigVMEdGraphFunctionRefNodeSpawner::GetSpawnerSignature() const
+FString URigVMEdGraphFunctionRefNodeSpawner::GetSpawnerSignature() const
 {
 	FString SignatureString = TEXT("Invalid RigFunction");
 	if (ReferencedPublicFunctionHeader.IsValid())
@@ -240,19 +218,10 @@ FBlueprintNodeSignature URigVMEdGraphFunctionRefNodeSpawner::GetSpawnerSignature
 		SignatureString += TEXT(" (local)");
 	}
 
-	return FBlueprintNodeSignature(SignatureString);
+	return SignatureString;
 }
 
-FBlueprintActionUiSpec URigVMEdGraphFunctionRefNodeSpawner::GetUiSpec(FBlueprintActionContext const& Context, FBindingSet const& Bindings) const
-{
-	UEdGraph* TargetGraph = (Context.Graphs.Num() > 0) ? Context.Graphs[0] : nullptr;
-	FBlueprintActionUiSpec MenuSignature = PrimeDefaultUiSpec(TargetGraph);
-
-	DynamicUiSignatureGetter.ExecuteIfBound(Context, Bindings, &MenuSignature);
-	return MenuSignature;
-}
-
-UEdGraphNode* URigVMEdGraphFunctionRefNodeSpawner::Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const
+URigVMEdGraphNode* URigVMEdGraphFunctionRefNodeSpawner::Invoke(URigVMEdGraph* ParentGraph, FVector2D const Location) const
 {
 	URigVMEdGraphNode* NewNode = nullptr;
 
@@ -261,9 +230,13 @@ UEdGraphNode* URigVMEdGraphFunctionRefNodeSpawner::Invoke(UEdGraph* ParentGraph,
 	{
 		if (GetResolvedAssetPath().IsValid())
 		{
-			if (URigVMBlueprint* Blueprint = Cast<URigVMBlueprint>(GetResolvedAssetPath().TryLoad()))
+			if (UObject* BlueprintObj = GetResolvedAssetPath().TryLoad())
 			{
-				ReferencedPublicFunctionHeader = Blueprint->GetLocalFunctionLibrary()->FindFunction(ReferencedPublicFunctionHeader.Name)->GetFunctionHeader();			
+				if (BlueprintObj->Implements<URigVMAssetInterface>())
+				{
+					TRigVMAssetInterfacePtr Blueprint = BlueprintObj;
+					ReferencedPublicFunctionHeader = Blueprint->GetLocalFunctionLibrary()->FindFunction(ReferencedPublicFunctionHeader.Name)->GetFunctionHeader();
+				}
 			}
 		}
 	}
@@ -278,7 +251,7 @@ UEdGraphNode* URigVMEdGraphFunctionRefNodeSpawner::Invoke(UEdGraph* ParentGraph,
 		}
 #endif
 
-		UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(ParentGraph);
+		TRigVMAssetInterfacePtr Blueprint = FRigVMBlueprintUtils::FindAssetForGraph(ParentGraph);
 		NewNode = SpawnNode(ParentGraph, Blueprint, ReferencedPublicFunctionHeader, Location);
 	}
 	else
@@ -296,16 +269,15 @@ UEdGraphNode* URigVMEdGraphFunctionRefNodeSpawner::Invoke(UEdGraph* ParentGraph,
 	return NewNode;
 }
 
-URigVMEdGraphNode* URigVMEdGraphFunctionRefNodeSpawner::SpawnNode(UEdGraph* ParentGraph, UBlueprint* Blueprint, FRigVMGraphFunctionHeader& InFunction, FVector2D const Location)
+URigVMEdGraphNode* URigVMEdGraphFunctionRefNodeSpawner::SpawnNode(UEdGraph* ParentGraph, TRigVMAssetInterfacePtr Blueprint, FRigVMGraphFunctionHeader& InFunction, FVector2D const Location)
 {
 	URigVMEdGraphNode* NewNode = nullptr;
-	URigVMBlueprint* RigBlueprint = Cast<URigVMBlueprint>(Blueprint);
 	URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(ParentGraph);
 
-	if (RigBlueprint != nullptr && RigGraph != nullptr)
+	if (Blueprint != nullptr && RigGraph != nullptr)
 	{
-		FName Name = FRigVMBlueprintUtils::ValidateName(RigBlueprint, InFunction.Name.ToString());
-		URigVMController* Controller = RigBlueprint->GetController(ParentGraph);
+		FName Name = FRigVMBlueprintUtils::ValidateName(Blueprint, InFunction.Name.ToString());
+		URigVMController* Controller = Blueprint->GetController(ParentGraph);
 
 		Controller->OpenUndoBracket(FString::Printf(TEXT("Add '%s' Node"), *Name.ToString()));
 
@@ -319,7 +291,7 @@ URigVMEdGraphNode* URigVMEdGraphFunctionRefNodeSpawner::SpawnNode(UEdGraph* Pare
 				Controller->ClearNodeSelection(true);
 				Controller->SelectNode(ModelNode, true, true);
 
-				URigVMEdGraphUnitNodeSpawner::HookupMutableNode(ModelNode, RigBlueprint);
+				URigVMEdGraphUnitNodeSpawner::HookupMutableNode(ModelNode, Blueprint);
 			}
 
 			for(URigVMNode* OtherModelNode : ModelNode->GetGraph()->GetNodes())
@@ -359,9 +331,9 @@ URigVMEdGraphNode* URigVMEdGraphFunctionRefNodeSpawner::SpawnNode(UEdGraph* Pare
 	return NewNode;
 }
 
-bool URigVMEdGraphFunctionRefNodeSpawner::IsTemplateNodeFilteredOut(FBlueprintActionFilter const& Filter) const
+bool URigVMEdGraphFunctionRefNodeSpawner::IsTemplateNodeFilteredOut(TArray<UObject*>& InAssets, TArray<UEdGraph*> InGraphs, TArray<UEdGraphPin*> InPins) const
 {
-	if(URigVMEdGraphNodeSpawner::IsTemplateNodeFilteredOut(Filter))
+	if(URigVMEdGraphNodeSpawner::IsTemplateNodeFilteredOut(InAssets, InGraphs, InPins))
 	{
 		return true;
 	}
@@ -382,17 +354,20 @@ bool URigVMEdGraphFunctionRefNodeSpawner::IsTemplateNodeFilteredOut(FBlueprintAc
 	{
 		if(ReferencedPublicFunctionHeader.IsValid())
 		{
-			for (UBlueprint* Blueprint : Filter.Context.Blueprints)
+			for (UObject* Blueprint : InAssets)
 			{
-				if(Cast<IRigVMGraphFunctionHost>(Blueprint->GeneratedClass) != ReferencedPublicFunctionHeader.GetFunctionHost())
+				if (IRigVMAssetInterface* Asset = Cast<IRigVMAssetInterface>(Blueprint))
 				{
-					return true;
+					if (Asset->GetRigVMClientHost()->GetRigVMGraphFunctionHost() != ReferencedPublicFunctionHeader.GetFunctionHost())
+					{
+						return true;
+					}
 				}
 			}
 		}
 	}
 	const FString ReferencedAssetObjectPathString = ReferencedPublicFunctionHeader.LibraryPointer.GetNodeSoftPath().GetAssetName();
-	for (UBlueprint* Blueprint : Filter.Context.Blueprints)
+	for (UObject* Blueprint : InAssets)
 	{
 		if(Blueprint->GetPathName() == ReferencedAssetObjectPathString)
 		{

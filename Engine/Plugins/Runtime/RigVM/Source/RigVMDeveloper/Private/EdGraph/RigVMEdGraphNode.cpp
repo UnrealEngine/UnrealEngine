@@ -18,8 +18,9 @@
 #endif
 #include "RigVMEditorModule.h"
 #include "Textures/SlateIcon.h"
-#include "RigVMBlueprint.h"
+#include "RigVMAsset.h"
 #include "PropertyPathHelpers.h"
+#include "RigVMBlueprintLegacy.h"
 #include "RigVMBlueprintUtils.h"
 #include "RigVMStringUtils.h"
 #include "RigVMCore/RigVMExecuteContext.h"
@@ -130,12 +131,12 @@ FText URigVMEdGraphNode::GetNodeTitle(ENodeTitleType::Type TitleType) const
 
 				if (SubTitle.Len() == 0)
 				{
-					if(UBlueprint* Blueprint = GetBlueprint())
+					if(TRigVMAssetInterfacePtr Blueprint = GetAsset())
 					{
 						const FName VariableName = VariableNode->GetVariableName();
-						for(const FBPVariableDescription& NewVariable : Blueprint->NewVariables)
+						for(const FRigVMGraphVariableDescription& NewVariable : Blueprint->GetAssetVariables())
 						{
-							if(NewVariable.VarName == VariableName)
+							if(NewVariable.Name == VariableName)
 							{
 								FString DefaultValue = NewVariable.DefaultValue;
 								if(DefaultValue.IsEmpty())
@@ -145,8 +146,9 @@ FText URigVMEdGraphNode::GetNodeTitle(ENodeTitleType::Type TitleType) const
 								}
 								else
 								{
+									const FEdGraphPinType PinType = NewVariable.ToPinType();
 									// Change the order of values in rotators so that they match the pin order
-									if (!NewVariable.VarType.IsContainer() && NewVariable.VarType.PinSubCategoryObject == TBaseStructure<FRotator>::Get())
+									if (!PinType.IsContainer() && PinType.PinSubCategoryObject == TBaseStructure<FRotator>::Get())
 									{
 										TArray<FString> Values;
 										DefaultValue.ParseIntoArray(Values, TEXT(","));
@@ -246,7 +248,7 @@ void URigVMEdGraphNode::ReconstructNode_Internal(bool bForce)
 	// Maintain watches up to date
 	if (const URigVMNode* Node = GetModelNode())
 	{
-		const UBlueprint* RigVMBlueprint = GetBlueprint();
+		TRigVMAssetInterfacePtr RigVMBlueprint = GetAsset();
 		for (UEdGraphPin* NewPin : Pins)
 		{
 			const FString PinName = NewPin->GetName();
@@ -256,7 +258,7 @@ void URigVMEdGraphNode::ReconstructNode_Internal(bool bForce)
 			{
 				if (ModelPin->RequiresWatch())
 				{
-					FKismetDebugUtilities::AddPinWatch(RigVMBlueprint, FBlueprintWatchedPin(NewPin));
+					RigVMBlueprint->AddPinWatch(NewPin);
 				}
 			}
 		}
@@ -369,11 +371,11 @@ void URigVMEdGraphNode::DestroyPinList(TArray<UEdGraphPin*>& InPins)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	const UBlueprint* Blueprint = GetBlueprint();
+	const TRigVMAssetInterfacePtr Blueprint = GetAsset();
 	bool bNotify = false;
 	if (Blueprint != nullptr)
 	{
-		bNotify = !Blueprint->bIsRegeneratingOnLoad;
+		bNotify = !Blueprint->IsRegeneratingOnLoad();
 	}
 
 	// Throw away the original pins
@@ -1615,25 +1617,12 @@ void URigVMEdGraphNode::AllocateDefaultPins()
 
 UClass* URigVMEdGraphNode::GetRigVMGeneratedClass() const
 {
-	if(const URigVMBlueprint* Blueprint = GetTypedOuter<URigVMBlueprint>())
+	if(const IRigVMAssetInterface* Blueprint = GetImplementingOuter<IRigVMAssetInterface>())
 	{
-		if (Blueprint->GeneratedClass)
+		if (const UClass* GeneratedClass = Blueprint->GetRigVMGeneratedClass())
 		{
-			check(Blueprint->GeneratedClass->IsChildOf(URigVMHost::StaticClass()));
-			return Blueprint->GeneratedClass;
-		}
-	}
-	return nullptr;
-}
-
-UClass* URigVMEdGraphNode::GetRigVMSkeletonGeneratedClass() const
-{
-	if(const URigVMBlueprint* Blueprint = GetTypedOuter<URigVMBlueprint>())
-	{
-		if (Blueprint->SkeletonGeneratedClass)
-		{
-			check(Blueprint->SkeletonGeneratedClass->IsChildOf(URigVMHost::StaticClass()));
-			return Blueprint->SkeletonGeneratedClass;
+			check(GeneratedClass->IsChildOf(URigVMHost::StaticClass()));
+			return const_cast<UClass*>(GeneratedClass);
 		}
 	}
 	return nullptr;
@@ -1814,7 +1803,7 @@ void URigVMEdGraphNode::GetNodeContextMenuActions(class UToolMenu* Menu, class U
 {
 #if WITH_EDITOR
 	const URigVMEdGraphSchema* Schema = Cast<URigVMEdGraphSchema>(GetSchema());
-	if(const URigVMBlueprint* Blueprint = GetBlueprint())
+	if(const TRigVMAssetInterfacePtr Blueprint = GetAsset())
 	{
 		return Blueprint->GetEditorModule()->GetContextMenuActions(Schema, Menu, Context);
 	}
@@ -1838,13 +1827,12 @@ void URigVMEdGraphNode::DestroyNode()
 	if(URigVMEdGraph* Graph = Cast<URigVMEdGraph>(GetOuter()))
 	{
 		BreakAllNodeLinks();
-		
-		URigVMBlueprint* RigVMBlueprint = Cast<URigVMBlueprint>(Graph->GetOuter());
-		if(RigVMBlueprint)
+
+		if(IRigVMAssetInterface* RigVMBlueprint = Graph->GetImplementingOuter<IRigVMAssetInterface>())
 		{
 			if(PropertyName_DEPRECATED.IsValid())
 			{
-				FRigVMBlueprintUtils::RemoveMemberVariableIfNotUsed(RigVMBlueprint, PropertyName_DEPRECATED);
+				FRigVMBlueprintUtils::RemoveMemberVariableIfNotUsed(RigVMBlueprint->GetObject(), PropertyName_DEPRECATED);
 			}
 		}
 	}
@@ -1908,7 +1896,16 @@ URigVMBlueprint* URigVMEdGraphNode::GetBlueprint() const
 {
 	if(const URigVMEdGraph* Graph = Cast<URigVMEdGraph>(GetOuter()))
 	{
-		return Graph->GetBlueprint();
+		return Cast<URigVMBlueprint>(Graph->GetAsset().GetObject());
+	}
+	return nullptr;
+}
+
+TRigVMAssetInterfacePtr URigVMEdGraphNode::GetAsset() const
+{
+	if(const URigVMEdGraph* Graph = Cast<URigVMEdGraph>(GetOuter()))
+	{
+		return Graph->GetAsset();
 	}
 	return nullptr;
 }
@@ -2277,39 +2274,39 @@ void URigVMEdGraphNode::UpdateVisualSettings()
 	
 	if(const URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(GetOuter()))
 	{
-		if(const URigVMBlueprint* RigBlueprint = RigGraph->GetBlueprint())
+		if(const TRigVMAssetInterfacePtr RigBlueprint = RigGraph->GetAsset())
 		{
-			bEnableProfiling = RigBlueprint->VMRuntimeSettings.bEnableProfiling;
+			bEnableProfiling = RigBlueprint->GetVMRuntimeSettings().bEnableProfiling;
 			if (bEnableProfiling.Get(false))
 			{
-				if(URigVMBlueprint* Blueprint = GetTypedOuter<URigVMBlueprint>())
+				if(IRigVMAssetInterface* Blueprint = GetImplementingOuter<IRigVMAssetInterface>())
 				{
 					if(URigVMHost* DebuggedHost = Cast<URigVMHost>(Blueprint->GetObjectBeingDebugged()))
 					{
 						if(const URigVMNode* ModelNode = GetModelNode())
 						{
 							const double CurrentMicroSeconds = ModelNode->GetInstructionMicroSeconds(DebuggedHost->GetRigVMExtendedExecuteContext(), DebuggedHost->GetVM(), FRigVMASTProxy());
-							MicroSeconds = Blueprint->RigGraphDisplaySettings.AggregateAverage(MicroSecondsFrames, MicroSeconds.Get(0), CurrentMicroSeconds);
+							MicroSeconds = Blueprint->GetRigGraphDisplaySettings().AggregateAverage(MicroSecondsFrames, MicroSeconds.Get(0), CurrentMicroSeconds);
 							if(MicroSeconds.GetValue() >= 0.0)
 							{
-								if(Blueprint->RigGraphDisplaySettings.bAutoDetermineRange)
+								if(Blueprint->GetRigGraphDisplaySettings().bAutoDetermineRange)
 								{
-									if(CurrentMicroSeconds < Blueprint->RigGraphDisplaySettings.MinMicroSeconds)
+									if(CurrentMicroSeconds < Blueprint->GetRigGraphDisplaySettings().MinMicroSeconds)
 									{
-										Blueprint->RigGraphDisplaySettings.MinMicroSeconds = CurrentMicroSeconds;
+										Blueprint->GetRigGraphDisplaySettings().MinMicroSeconds = CurrentMicroSeconds;
 									}
-									if(CurrentMicroSeconds > Blueprint->RigGraphDisplaySettings.MaxMicroSeconds)
+									if(CurrentMicroSeconds > Blueprint->GetRigGraphDisplaySettings().MaxMicroSeconds)
 									{
-										Blueprint->RigGraphDisplaySettings.MaxMicroSeconds = CurrentMicroSeconds;
+										Blueprint->GetRigGraphDisplaySettings().MaxMicroSeconds = CurrentMicroSeconds;
 									}
 								}
 							
-								const double MinMicroSeconds = Blueprint->RigGraphDisplaySettings.LastMinMicroSeconds;
-								const double MaxMicroSeconds = Blueprint->RigGraphDisplaySettings.LastMaxMicroSeconds;
+								const double MinMicroSeconds = Blueprint->GetRigGraphDisplaySettings().LastMinMicroSeconds;
+								const double MaxMicroSeconds = Blueprint->GetRigGraphDisplaySettings().LastMaxMicroSeconds;
 								if(MaxMicroSeconds > MinMicroSeconds)
 								{
-									const FLinearColor& MinColor = Blueprint->RigGraphDisplaySettings.MinDurationColor;
-									const FLinearColor& MaxColor = Blueprint->RigGraphDisplaySettings.MaxDurationColor;
+									const FLinearColor& MinColor = Blueprint->GetRigGraphDisplaySettings().MinDurationColor;
+									const FLinearColor& MaxColor = Blueprint->GetRigGraphDisplaySettings().MaxDurationColor;
 
 									const double T = (MicroSeconds.GetValue() - MinMicroSeconds) / (MaxMicroSeconds - MinMicroSeconds);
 									ProfilingColor = FMath::Lerp<FLinearColor>(MinColor, MaxColor, (float)T);

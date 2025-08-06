@@ -3,7 +3,7 @@
 #include "RigVMBlueprintCompiler.h"
 #include "RigVMHost.h"
 #include "KismetCompiler.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
 #include "RigVMCore/RigVMStruct.h"
 #include "EdGraph/RigVMEdGraph.h"
 #include "EdGraph/RigVMEdGraphNode.h"

@@ -17,32 +17,27 @@
 #include "ScopedTransaction.h"
 #include "RigVMModel/Nodes/RigVMDispatchNode.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMEdGraphTemplateNodeSpawner)
-
 #if WITH_EDITOR
 #include "Editor.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "RigVMEdGraphTemplateNodeSpawner"
 
-URigVMEdGraphTemplateNodeSpawner* URigVMEdGraphTemplateNodeSpawner::CreateFromNotation(const FName& InNotation, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip)
+URigVMEdGraphTemplateNodeSpawner::URigVMEdGraphTemplateNodeSpawner(const FName& InNotation, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip)
 {
-	URigVMEdGraphTemplateNodeSpawner* NodeSpawner = NewObject<URigVMEdGraphTemplateNodeSpawner>(GetTransientPackage());
-	NodeSpawner->TemplateNotation = InNotation;
-	NodeSpawner->Template =	FRigVMRegistry::Get().FindTemplate(InNotation);
-	NodeSpawner->NodeClass = URigVMEdGraphNode::StaticClass();
+	TemplateNotation = InNotation;
+	Template =	FRigVMRegistry::Get().FindTemplate(InNotation);
+	NodeClass = URigVMEdGraphNode::StaticClass();
 
-	FBlueprintActionUiSpec& MenuSignature = NodeSpawner->DefaultMenuSignature;
-	
-	MenuSignature.MenuName = InMenuDesc;
-	MenuSignature.Tooltip  = InTooltip;
-	MenuSignature.Category = InCategory;
+	MenuName = InMenuDesc;
+	MenuTooltip  = InTooltip;
+	MenuCategory = InCategory;
 
-	if (const FRigVMTemplate* Template = FRigVMRegistry::Get().FindTemplate(InNotation))
+	if (const FRigVMTemplate* RigVMTemplate = FRigVMRegistry::Get().FindTemplate(InNotation))
 	{
 #if WITH_EDITOR
-		FString KeywordsMetadata = Template->GetKeywords();
-		MenuSignature.Keywords = FText::FromString(KeywordsMetadata);
+		FString KeywordsMetadata = RigVMTemplate->GetKeywords();
+		MenuKeywords = FText::FromString(KeywordsMetadata);
 #endif
 	}
 
@@ -50,40 +45,32 @@ URigVMEdGraphTemplateNodeSpawner* URigVMEdGraphTemplateNodeSpawner::CreateFromNo
 	// attempt to query the template node
 	//
 	// @TODO: maybe UPROPERTY() fields should have keyword metadata like functions
-	if (MenuSignature.Keywords.IsEmpty())
+	if (MenuKeywords.IsEmpty())
 	{
 		// want to set it to something so we won't end up back in this condition
-		MenuSignature.Keywords = FText::FromString(TEXT(" "));
+		MenuKeywords = FText::FromString(TEXT(" "));
 	}
 
 	// @TODO: should use details customization-like extensibility system to provide editor only data like this
-	MenuSignature.Icon = FSlateIcon(TEXT("RigVMEditorStyle"), TEXT("RigVM.Unit"));
-
-	return NodeSpawner;
+	MenuIcon = FSlateIcon(TEXT("RigVMEditorStyle"), TEXT("RigVM.Unit"));
 }
 
-void URigVMEdGraphTemplateNodeSpawner::Prime()
-{
-	// we expect that you don't need a node template to construct menu entries
-	// from this, so we choose not to pre-cache one here
-}
-
-FBlueprintNodeSignature URigVMEdGraphTemplateNodeSpawner::GetSpawnerSignature() const
+FString URigVMEdGraphTemplateNodeSpawner::GetSpawnerSignature() const
 {
 	const int32 NotationHash = (int32)GetTypeHash(TemplateNotation);
-	return FBlueprintNodeSignature(FString("RigVMTemplate_") + FString::FromInt(NotationHash));
+	return FString("RigVMTemplate_") + FString::FromInt(NotationHash);
 }
 
-bool URigVMEdGraphTemplateNodeSpawner::IsTemplateNodeFilteredOut(FBlueprintActionFilter const& Filter) const
+bool URigVMEdGraphTemplateNodeSpawner::IsTemplateNodeFilteredOut(TArray<UObject*>& InAssets, TArray<UEdGraph*> InGraphs, TArray<UEdGraphPin*> InPins) const
 {
-	if(URigVMEdGraphNodeSpawner::IsTemplateNodeFilteredOut(Filter))
+	if(URigVMEdGraphNodeSpawner::IsTemplateNodeFilteredOut(InAssets, InGraphs, InPins))
 	{
 		return true;
 	}
 
-	for (const UEdGraphPin* Pin : Filter.Context.Pins)
+	for (const UEdGraphPin* Pin : InPins)
 	{
-		for (UEdGraph* Graph : Filter.Context.Graphs)
+		for (UEdGraph* Graph : InGraphs)
 		{
 			if (!Graph->Nodes.Contains(Pin->GetOwningNode()))
 			{
@@ -135,16 +122,7 @@ bool URigVMEdGraphTemplateNodeSpawner::IsTemplateNodeFilteredOut(FBlueprintActio
 	return false;
 }
 
-FBlueprintActionUiSpec URigVMEdGraphTemplateNodeSpawner::GetUiSpec(FBlueprintActionContext const& Context, FBindingSet const& Bindings) const
-{
-	UEdGraph* TargetGraph = (Context.Graphs.Num() > 0) ? Context.Graphs[0] : nullptr;
-	FBlueprintActionUiSpec MenuSignature = PrimeDefaultUiSpec(TargetGraph);
-
-	DynamicUiSignatureGetter.ExecuteIfBound(Context, Bindings, &MenuSignature);
-	return MenuSignature;
-}
-
-UEdGraphNode* URigVMEdGraphTemplateNodeSpawner::Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const
+URigVMEdGraphNode* URigVMEdGraphTemplateNodeSpawner::Invoke(URigVMEdGraph* ParentGraph, FVector2D const Location) const
 {
 	URigVMEdGraphNode* NewNode = nullptr;
 
@@ -202,19 +180,18 @@ UEdGraphNode* URigVMEdGraphTemplateNodeSpawner::Invoke(UEdGraph* ParentGraph, FB
 				NewNode->ModelNodePath = Template->GetNotation().ToString();
 			}
 			return NewNode;
-		}			
+		}
 
-		UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(ParentGraph);
+		TRigVMAssetInterfacePtr Blueprint = FRigVMBlueprintUtils::FindAssetForGraph(ParentGraph);
 		NewNode = SpawnNode(ParentGraph, Blueprint, Template, Location);
 	}
 
 	return NewNode;
 }
 
-URigVMEdGraphNode* URigVMEdGraphTemplateNodeSpawner::SpawnNode(UEdGraph* ParentGraph, UBlueprint* Blueprint, const FRigVMTemplate* Template, FVector2D const Location)
+URigVMEdGraphNode* URigVMEdGraphTemplateNodeSpawner::SpawnNode(URigVMEdGraph* ParentGraph, TRigVMAssetInterfacePtr RigBlueprint, const FRigVMTemplate* Template, FVector2D const Location)
 {
 	URigVMEdGraphNode* NewNode = nullptr;
-	URigVMBlueprint* RigBlueprint = Cast<URigVMBlueprint>(Blueprint);
 	URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(ParentGraph);
 
 	if (RigBlueprint != nullptr && RigGraph != nullptr)

@@ -30,7 +30,6 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "RigVMDeveloperTypeUtils.h"
 #include "Editor.h"
-#include "RigVMBlueprint.h"
 #include "RigVMCompiler/RigVMCompiler.h"
 #endif// WITH_EDITOR
 #include "ControlRigComponent.h"

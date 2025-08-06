@@ -11,10 +11,9 @@
 #include "EditorCategoryUtils.h"
 #include "BlueprintNodeTemplateCache.h"
 #include "RigVMModel/RigVMController.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
+#include "RigVMBlueprintUtils.h"
 #include "RigVMModel/Nodes/RigVMInvokeEntryNode.h"
-
-#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMEdGraphInvokeEntryNodeSpawner)
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -22,45 +21,25 @@
 
 #define LOCTEXT_NAMESPACE "RigVMEdGraphInvokeEntryNodeSpawner"
 
-URigVMEdGraphInvokeEntryNodeSpawner* URigVMEdGraphInvokeEntryNodeSpawner::CreateForEntry(URigVMBlueprint* InBlueprint, const FName& InEntryName, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip)
+URigVMEdGraphInvokeEntryNodeSpawner::URigVMEdGraphInvokeEntryNodeSpawner(TRigVMAssetInterfacePtr InBlueprint, const FName& InEntryName, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip)
 {
-	URigVMEdGraphInvokeEntryNodeSpawner* NodeSpawner = NewObject<URigVMEdGraphInvokeEntryNodeSpawner>(GetTransientPackage());
-	NodeSpawner->Blueprint = InBlueprint;
-	NodeSpawner->EntryName = InEntryName;
-	NodeSpawner->NodeClass = URigVMEdGraphNode::StaticClass();
+	Blueprint = InBlueprint;
+	EntryName = InEntryName;
+	NodeClass = URigVMEdGraphNode::StaticClass();
 
-	FBlueprintActionUiSpec& MenuSignature = NodeSpawner->DefaultMenuSignature;
-	
-	MenuSignature.MenuName = InMenuDesc;
-	MenuSignature.Tooltip  = InTooltip;
-	MenuSignature.Category = InCategory;
-	MenuSignature.Keywords = FText::FromString(TEXT("Event,Entry,Invoke,Run,Launch,Start"));
-	MenuSignature.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.Event_16x");
-
-	return NodeSpawner;
+	MenuName = InMenuDesc;
+	MenuTooltip  = InTooltip;
+	MenuCategory = InCategory;
+	MenuKeywords = FText::FromString(TEXT("Event,Entry,Invoke,Run,Launch,Start"));
+	MenuIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.Event_16x");
 }
 
-void URigVMEdGraphInvokeEntryNodeSpawner::Prime()
+FString URigVMEdGraphInvokeEntryNodeSpawner::GetSpawnerSignature() const
 {
-	// we expect that you don't need a node template to construct menu entries
-	// from this, so we choose not to pre-cache one here
+	return FString("InvokeEntryNode=" + EntryName.ToString());
 }
 
-FBlueprintNodeSignature URigVMEdGraphInvokeEntryNodeSpawner::GetSpawnerSignature() const
-{
-	return FBlueprintNodeSignature(FString("InvokeEntryNode=" + EntryName.ToString()));
-}
-
-FBlueprintActionUiSpec URigVMEdGraphInvokeEntryNodeSpawner::GetUiSpec(FBlueprintActionContext const& Context, FBindingSet const& Bindings) const
-{
-	UEdGraph* TargetGraph = (Context.Graphs.Num() > 0) ? Context.Graphs[0] : nullptr;
-	FBlueprintActionUiSpec MenuSignature = PrimeDefaultUiSpec(TargetGraph);
-
-	DynamicUiSignatureGetter.ExecuteIfBound(Context, Bindings, &MenuSignature);
-	return MenuSignature;
-}
-
-UEdGraphNode* URigVMEdGraphInvokeEntryNodeSpawner::Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const
+URigVMEdGraphNode* URigVMEdGraphInvokeEntryNodeSpawner::Invoke(URigVMEdGraph* ParentGraph, FVector2D const Location) const
 {
 	URigVMEdGraphNode* NewNode = nullptr;
 
@@ -69,7 +48,7 @@ UEdGraphNode* URigVMEdGraphInvokeEntryNodeSpawner::Invoke(UEdGraph* ParentGraph,
 	// First create a backing member for our node
 	URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(ParentGraph);
 	if(RigGraph == nullptr) return nullptr;
-	URigVMBlueprint* RigBlueprint = Cast<URigVMBlueprint>(FBlueprintEditorUtils::FindBlueprintForGraph(ParentGraph));
+	TRigVMAssetInterfacePtr RigBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(ParentGraph);
 	check(RigBlueprint);
 
 #if WITH_EDITOR
@@ -129,16 +108,16 @@ UEdGraphNode* URigVMEdGraphInvokeEntryNodeSpawner::Invoke(UEdGraph* ParentGraph,
 	return NewNode;
 }
 
-bool URigVMEdGraphInvokeEntryNodeSpawner::IsTemplateNodeFilteredOut(FBlueprintActionFilter const& Filter) const
+bool URigVMEdGraphInvokeEntryNodeSpawner::IsTemplateNodeFilteredOut(TArray<UObject*>& InAssets, TArray<UEdGraph*> InGraphs, TArray<UEdGraphPin*> InPins) const
 {
-	if(URigVMEdGraphNodeSpawner::IsTemplateNodeFilteredOut(Filter))
+	if(URigVMEdGraphNodeSpawner::IsTemplateNodeFilteredOut(InAssets, InGraphs, InPins))
 	{
 		return true;
 	}
 
 	if (Blueprint.IsValid())
 	{
-		if (!Filter.Context.Blueprints.Contains(Blueprint.Get()))
+		if (!InAssets.Contains(Blueprint.GetObject()))
 		{
 			return true;
 		}

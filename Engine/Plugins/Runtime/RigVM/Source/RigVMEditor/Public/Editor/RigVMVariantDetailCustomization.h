@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "IPropertyTypeCustomization.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
 #include "RigVMCore/RigVMVariant.h"
 #include "Widgets/SRigVMLogWidget.h"
 
@@ -35,7 +35,7 @@ protected:
 	void OnAddTag(const FName& InTagName);
 	void OnRemoveTag(const FName& InTagName);
 
-	URigVMBlueprint* BlueprintBeingCustomized = nullptr;
+	TRigVMAssetInterfacePtr BlueprintBeingCustomized = nullptr;
 
 	/** The log widget used for function variants */
 	TSharedPtr<SRigVMLogWidget> VariantLog;

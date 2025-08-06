@@ -565,12 +565,12 @@ const FRigVMClient* UAnimNextRigVMAssetEditorData::GetRigVMClient() const
 	return &RigVMClient;
 }
 
-IRigVMGraphFunctionHost* UAnimNextRigVMAssetEditorData::GetRigVMGraphFunctionHost()
+TScriptInterface<IRigVMGraphFunctionHost> UAnimNextRigVMAssetEditorData::GetRigVMGraphFunctionHost()
 {
 	return this;
 }
 
-const IRigVMGraphFunctionHost* UAnimNextRigVMAssetEditorData::GetRigVMGraphFunctionHost() const
+TScriptInterface<const IRigVMGraphFunctionHost> UAnimNextRigVMAssetEditorData::GetRigVMGraphFunctionHost() const
 {
 	return this;
 }

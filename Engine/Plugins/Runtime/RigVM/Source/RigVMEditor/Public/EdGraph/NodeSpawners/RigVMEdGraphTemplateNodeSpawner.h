@@ -13,33 +13,31 @@
 #include "EdGraph/RigVMEdGraph.h"
 #include "EdGraph/RigVMEdGraphNode.h"
 #include "RigVMModel/Nodes/RigVMTemplateNode.h"
-#include "RigVMEdGraphTemplateNodeSpawner.generated.h"
 
 #define UE_API RIGVMEDITOR_API
 
 class URigVMEdGraphNode;
 
-UCLASS(MinimalAPI, Transient)
 class URigVMEdGraphTemplateNodeSpawner : public URigVMEdGraphNodeSpawner
 {
-	GENERATED_BODY()
-
 public:
+	
+	virtual ~URigVMEdGraphTemplateNodeSpawner() {}
 	/**
 	 * Creates a new URigVMEdGraphVariableNodeSpawner, charged with spawning 
 	 * a new member-variable node
 	 * 
 	 * @return A newly allocated instance of this class.
 	 */
-	static UE_API URigVMEdGraphTemplateNodeSpawner* CreateFromNotation(const FName& InNotation, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip);
+	UE_DEPRECATED(5.7, "Please use URigVMEdGraphTemplateNodeSpawner(const FName& InNotation, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip)")
+	static UE_API URigVMEdGraphTemplateNodeSpawner* CreateFromNotation(const FName& InNotation, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip) { return nullptr; }
+	UE_API URigVMEdGraphTemplateNodeSpawner(const FName& InNotation, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip);
 
-	// UBlueprintNodeSpawner interface
-	UE_API virtual void Prime() override;
-	UE_API virtual FBlueprintNodeSignature GetSpawnerSignature() const override;
-	UE_API bool IsTemplateNodeFilteredOut(FBlueprintActionFilter const& Filter) const override;
-	UE_API virtual FBlueprintActionUiSpec GetUiSpec(FBlueprintActionContext const& Context, FBindingSet const& Bindings) const override;
-	UE_API virtual UEdGraphNode* Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const override;
-	// End UBlueprintNodeSpawner interface
+	// URigVMEdGraphNodeSpawner interface
+	UE_API virtual FString GetSpawnerSignature() const override;
+	UE_API bool IsTemplateNodeFilteredOut(TArray<UObject*>& InAssets, TArray<UEdGraph*> InGraphs, TArray<UEdGraphPin*> InPins) const override;
+	UE_API virtual URigVMEdGraphNode* Invoke(URigVMEdGraph* ParentGraph, FVector2D const Location) const override;
+	// End URigVMEdGraphNodeSpawner interface
 
 private:
 	/** The unit type we will spawn */
@@ -48,7 +46,7 @@ private:
 
 	const FRigVMTemplate* Template = nullptr;
 
-	static UE_API URigVMEdGraphNode* SpawnNode(UEdGraph* ParentGraph, UBlueprint* Blueprint, const FRigVMTemplate* Template, FVector2D const Location);
+	static UE_API URigVMEdGraphNode* SpawnNode(URigVMEdGraph* ParentGraph, TRigVMAssetInterfacePtr Blueprint, const FRigVMTemplate* Template, FVector2D const Location);
 
 	friend class UEngineTestControlRig;
 	friend class FRigVMEditorBase;

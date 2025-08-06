@@ -9,7 +9,7 @@
 #include "RigVMModel/RigVMPin.h"
 #include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
 #include "IPropertyAccessEditor.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
 
 #define UE_API RIGVMEDITOR_API
 
@@ -21,14 +21,16 @@ public:
 	: _ModelPins()
     , _FunctionReferenceNode(nullptr)
     , _InnerVariableName(NAME_None)
-    , _Blueprint(nullptr)
+    , _Asset(nullptr)
+	, _Blueprint(nullptr)
 	, _CanRemoveBinding(true)
 	{}
 
 		SLATE_ARGUMENT(TArray<URigVMPin*>, ModelPins)
 		SLATE_ARGUMENT(URigVMFunctionReferenceNode*, FunctionReferenceNode)
 		SLATE_ARGUMENT(FName, InnerVariableName)
-		SLATE_ARGUMENT(URigVMBlueprint*, Blueprint)
+		SLATE_ARGUMENT(TRigVMAssetInterfacePtr, Asset)
+		SLATE_ARGUMENT_DEPRECATED(URigVMBlueprint*, Blueprint, 5.7, "Please use Asset instead")
 		SLATE_ARGUMENT(bool, CanRemoveBinding)
 
 	SLATE_END_ARGS()
@@ -52,7 +54,7 @@ protected:
 	TArray<URigVMPin*> ModelPins;
 	URigVMFunctionReferenceNode* FunctionReferenceNode;
 	FName InnerVariableName;
-	URigVMBlueprint* Blueprint;
+	TRigVMAssetInterfacePtr Blueprint;
 	FPropertyBindingWidgetArgs BindingArgs;
 	bool bCanRemoveBinding;
 };
@@ -64,7 +66,8 @@ public:
 	SLATE_BEGIN_ARGS(SRigVMGraphPinVariableBinding){}
 
 		SLATE_ARGUMENT(TArray<URigVMPin*>, ModelPins)
-		SLATE_ARGUMENT(URigVMBlueprint*, Blueprint)
+		SLATE_ARGUMENT_DEPRECATED(URigVMBlueprint*, Blueprint, 5.7, "Please use Asset instead")
+		SLATE_ARGUMENT(TRigVMAssetInterfacePtr, Asset)
 
 	SLATE_END_ARGS()
 
@@ -77,7 +80,7 @@ protected:
 	//~ End SGraphPin Interface
 
 	TArray<URigVMPin*> ModelPins;
-	URigVMBlueprint* Blueprint;
+	TRigVMAssetInterfacePtr Blueprint;
 };
 
 #undef UE_API

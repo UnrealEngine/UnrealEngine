@@ -4,6 +4,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RigVMAsset.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "RigVMModel/RigVMGraph.h"
 #include "Blueprint/BlueprintExtension.h"
@@ -11,10 +12,11 @@
 
 #define UE_API RIGVMDEVELOPER_API
 
+class IRigVMAssetInterface;
+class URigVMBlueprint;
 class FBlueprintActionDatabaseRegistrar;
 class UEdGraph;
 struct FSlateIcon;
-class URigVMBlueprint;
 
 /** Base class for RigVM editor side nodes */
 UCLASS(MinimalAPI)
@@ -156,7 +158,9 @@ public:
 	UE_API void CopyPinDefaultsToModel(UEdGraphPin* Pin, bool bUndo = false, bool bPrintPythonCommand = false);
 
 	/** Get the blueprint that this node is contained within */
+	UE_DEPRECATED(5.7, "Please use TRigVMAssetInterfacePtr GetAsset() const")
 	UE_API URigVMBlueprint* GetBlueprint() const;
+	UE_API TRigVMAssetInterfacePtr GetAsset() const;
 
 	/** Get the VM model this node lives within */
 	UE_API URigVMGraph* GetModel() const;
@@ -272,7 +276,6 @@ protected:
 	UE_API void SetColorFromModel(const FLinearColor& InColor);
 
 	UE_API UClass* GetRigVMGeneratedClass() const;
-	UE_API UClass* GetRigVMSkeletonGeneratedClass() const;
 
 	static UE_API FEdGraphPinType GetPinTypeForModelPin(const URigVMPin* InModelPin);
 	static UE_API FEdGraphPinType GetPinTypeForCategoryPin();

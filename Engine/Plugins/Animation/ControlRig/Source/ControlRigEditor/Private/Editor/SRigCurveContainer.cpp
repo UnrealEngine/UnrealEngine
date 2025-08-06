@@ -145,7 +145,7 @@ void SRigCurveContainer::Construct(const FArguments& InArgs, TSharedRef<IControl
 	bIsChangingRigHierarchy = false;
 
 	ControlRigBlueprint->Hierarchy->OnModified().AddRaw(this, &SRigCurveContainer::OnHierarchyModified_AnyThread);
-	ControlRigBlueprint->OnSetObjectBeingDebugged().AddRaw(this, &SRigCurveContainer::HandleSetObjectBeingDebugged);
+	ControlRigBlueprint->IRigVMAssetInterface::OnSetObjectBeingDebugged().AddRaw(this, &SRigCurveContainer::HandleSetObjectBeingDebugged);
 	ControlRigBlueprint->OnRefreshEditor().AddRaw(this, &SRigCurveContainer::HandleRefreshEditorFromBlueprint);
 
 	UEditorEngine* Editor = Cast<UEditorEngine>(GEngine);
@@ -327,7 +327,7 @@ void SRigCurveContainer::OnEditorClose(IControlRigBaseEditor* InEditor, UControl
 	{
 		InBlueprint->Hierarchy->OnModified().RemoveAll(this);
 		InBlueprint->OnRefreshEditor().RemoveAll(this);
-		InBlueprint->OnSetObjectBeingDebugged().RemoveAll(this);
+		InBlueprint->IRigVMAssetInterface::OnSetObjectBeingDebugged().RemoveAll(this);
 	}
 
 	if (InEditor)
@@ -757,7 +757,7 @@ void SRigCurveContainer::HandleSetObjectBeingDebugged(UObject* InObject)
 	RefreshCurveList_AnyThread();
 }
 
-void SRigCurveContainer::HandleRefreshEditorFromBlueprint(URigVMBlueprint* InBlueprint)
+void SRigCurveContainer::HandleRefreshEditorFromBlueprint(TRigVMAssetInterfacePtr InBlueprint)
 {
 	RefreshCurveList_AnyThread();
 }

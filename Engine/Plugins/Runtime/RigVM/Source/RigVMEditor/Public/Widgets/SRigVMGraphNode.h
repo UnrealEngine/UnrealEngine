@@ -9,7 +9,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/STableRow.h"
 #include "RigVMModel/RigVMPin.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
 #include "Overrides/SOverrideStatusWidget.h"
 
 #define UE_API RIGVMEDITOR_API
@@ -129,7 +129,7 @@ protected:
 
 	UE_API virtual TOptional<FSlateColor> GetHighlightColor(const SGraphPin* InGraphPin) const override;
 	UE_API FSlateColor GetVariableLabelTextColor(TWeakObjectPtr<URigVMFunctionReferenceNode> FunctionReferenceNode, FName InVariableName) const;
-	UE_API FText GetVariableLabelTooltipText(TWeakObjectPtr<URigVMBlueprint> InBlueprint, FName InVariableName) const;
+	UE_API FText GetVariableLabelTooltipText(TWeakInterfacePtr<IRigVMAssetInterface> InBlueprint, FName InVariableName) const;
 
 	UE_API FReply HandleAddArrayElement(FString InModelPinPath);
 
@@ -173,7 +173,7 @@ protected:
 	/** Cache the node title so we can invalidate it */
 	TSharedPtr<SNodeTitle> NodeTitle;
 
-	TWeakObjectPtr<URigVMBlueprint> Blueprint;
+	TWeakInterfacePtr<IRigVMAssetInterface> Blueprint;
 
 	FVector2D LastHighDetailSize;
 

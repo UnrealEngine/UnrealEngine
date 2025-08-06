@@ -11,14 +11,6 @@
 
 #define UE_API RIGVM_API
 
-USTRUCT()
-struct FRigVMGraphFunctionHeaderArray
-{
-	GENERATED_BODY()
-	
-	UPROPERTY()
-	TArray<FRigVMGraphFunctionHeader> Headers;
-};
 
 UCLASS(MinimalAPI)
 class URigVMBlueprintGeneratedClass : public UBlueprintGeneratedClass, public IRigVMGraphFunctionHost

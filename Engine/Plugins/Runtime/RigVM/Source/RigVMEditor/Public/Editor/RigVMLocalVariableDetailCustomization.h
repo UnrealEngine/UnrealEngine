@@ -6,7 +6,7 @@
 #include "IDetailCustomization.h"
 #include "IPropertyTypeCustomization.h"
 #include "RigVMHost.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
 #include "Editor/RigVMDetailsViewWrapperObject.h"
 #include "EdGraph/RigVMEdGraph.h"
 #include "Widgets/SRigVMGraphPinNameListValueWidget.h"
@@ -23,7 +23,7 @@ class FRigVMLocalVariableDetailCustomization : public IDetailCustomization
 	FRigVMLocalVariableDetailCustomization()
 	: GraphBeingCustomized(nullptr)
 	, BlueprintBeingCustomized(nullptr)
-	, NameValidator(nullptr, nullptr, NAME_None)
+	, NameValidator((const TRigVMAssetInterfacePtr)nullptr, nullptr, NAME_None)
 	{}
 
 	
@@ -41,7 +41,7 @@ public:
 private:
 
 	URigVMGraph* GraphBeingCustomized;
-	URigVMBlueprint* BlueprintBeingCustomized;
+	TRigVMAssetInterfacePtr BlueprintBeingCustomized;
 	FRigVMGraphVariableDescription VariableDescription;
 	TArray<TWeakObjectPtr<URigVMDetailsViewWrapperObject>> ObjectsBeingCustomized;
 

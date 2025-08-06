@@ -3,6 +3,7 @@
 
 #include "SRigVMGraphTitleBar.h"
 
+#include "RigVMBlueprintUtils.h"
 #include "Editor/RigVMNewEditor.h"
 #include "Containers/Array.h"
 #include "Delegates/Delegate.h"
@@ -216,10 +217,10 @@ void SRigVMGraphTitleBar::Construct( const FArguments& InArgs )
 	RebuildBreadcrumbTrail();
 	BreadcrumbTrailScrollBox->ScrollToEnd();
 
-	UBlueprint* BlueprintObj = FBlueprintEditorUtils::FindBlueprintForGraph(this->EdGraphObj);
+	TRigVMAssetInterfacePtr BlueprintObj = FRigVMBlueprintUtils::FindAssetForGraph(this->EdGraphObj);
 	if (BlueprintObj)
 	{
-		BlueprintTitle = FText::FromString(BlueprintObj->GetFriendlyName());
+		BlueprintTitle = FText::FromString(BlueprintObj->GetObject()->GetName());
 
 		// Register for notifications to refresh UI
 		if( TSharedPtr<FRigVMNewEditor> Editor = EditorWeak.Pin() )
@@ -286,9 +287,9 @@ void SRigVMGraphTitleBar::Refresh()
 	// Refresh UI on request
 	if (EdGraphObj)
 	{
-		if (UBlueprint* BlueprintObj = FBlueprintEditorUtils::FindBlueprintForGraph(this->EdGraphObj))
+		if (TRigVMAssetInterfacePtr BlueprintObj = FRigVMBlueprintUtils::FindAssetForGraph(this->EdGraphObj))
 		{
-			BlueprintTitle = FText::FromString(BlueprintObj->GetFriendlyName());
+			BlueprintTitle = FText::FromString(BlueprintObj->GetObject()->GetName());
 			RebuildBreadcrumbTrail();
 		}
 	}

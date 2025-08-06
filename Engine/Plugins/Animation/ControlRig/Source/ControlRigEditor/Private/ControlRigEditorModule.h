@@ -33,9 +33,11 @@ public:
 	virtual void ShutdownModule() override;
 
 	/** FRigVMEditorModule interface */
-	virtual UClass* GetRigVMBlueprintClass() const override;
-	virtual void GetNodeContextMenuActions(IRigVMClientHost* RigVMClientHost, const URigVMEdGraphNode* EdGraphNode, URigVMNode* ModelNode, UToolMenu* Menu) const override;
-	virtual void GetPinContextMenuActions(IRigVMClientHost* RigVMClientHost, const UEdGraphPin* EdGraphPin, URigVMPin* ModelPin, UToolMenu* Menu) const override;
+	virtual UClass* GetRigVMAssetClass() const override;
+	virtual UClass* GetRigVMEdGraphSchemaClass() const override;
+	virtual UScriptStruct* GetRigVMExecuteContextStruct() const override;
+	virtual void GetNodeContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const URigVMEdGraphNode* EdGraphNode, URigVMNode* ModelNode, UToolMenu* Menu) const override;
+	virtual void GetPinContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const UEdGraphPin* EdGraphPin, URigVMPin* ModelPin, UToolMenu* Menu) const override;
 	virtual bool AssetsPublicFunctionsAllowed(const FAssetData& InAssetData) const override;
 
 	/** IControlRigEditorModule interface */

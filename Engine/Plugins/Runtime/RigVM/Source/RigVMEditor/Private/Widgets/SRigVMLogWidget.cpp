@@ -87,16 +87,54 @@ void SRigVMLogWidget::UnbindLog(TSharedPtr<IMessageLogListing> InListing)
 	}
 }
 
-void SRigVMLogWidget::BindLog(const URigVMBlueprint* InRigVMBlueprint)
+void SRigVMLogWidget::BindLog(const TRigVMAssetInterfacePtr InRigVMBlueprint)
 {
-	TSharedRef<IMessageLogListing> Listing = FCompilerResultsLog::GetBlueprintMessageLog(const_cast<URigVMBlueprint*>(InRigVMBlueprint));
-	BindLog(Listing);
+	TSharedPtr<IMessageLogListing> Listing = nullptr;
+	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
+
+	const FName LogName = InRigVMBlueprint->GetCompileLog().GetLogName();
+
+	// Reuse any existing log, or create a new one (that is not held onto bey the message log system)
+	if(MessageLogModule.IsRegisteredLogListing(LogName))
+	{
+		Listing = MessageLogModule.GetLogListing(LogName);
+	}
+	else
+	{
+		FMessageLogInitializationOptions LogInitOptions;
+		LogInitOptions.bShowInLogWindow = false;
+		Listing = MessageLogModule.CreateLogListing(LogName, LogInitOptions);
+	}
+	
+	if (Listing)
+	{
+		BindLog(Listing);
+	}
 }
 
-void SRigVMLogWidget::UnbindLog(const URigVMBlueprint* InRigVMBlueprint)
+void SRigVMLogWidget::UnbindLog(const TRigVMAssetInterfacePtr InRigVMBlueprint)
 {
-	TSharedRef<IMessageLogListing> Listing = FCompilerResultsLog::GetBlueprintMessageLog(const_cast<URigVMBlueprint*>(InRigVMBlueprint));
-	UnbindLog(Listing);
+	TSharedPtr<IMessageLogListing> Listing = nullptr;
+	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
+
+	const FName LogName = InRigVMBlueprint->GetCompileLog().GetLogName();
+
+	// Reuse any existing log, or create a new one (that is not held onto bey the message log system)
+	if(MessageLogModule.IsRegisteredLogListing(LogName))
+	{
+		Listing = MessageLogModule.GetLogListing(LogName);
+	}
+	else
+	{
+		FMessageLogInitializationOptions LogInitOptions;
+		LogInitOptions.bShowInLogWindow = false;
+		Listing = MessageLogModule.CreateLogListing(LogName, LogInitOptions);
+	}
+	
+	if (Listing)
+	{
+		UnbindLog(Listing);
+	}
 }
 
 void SRigVMLogWidget::OnBoundListingChanged(TWeakPtr<IMessageLogListing> InWeakListing)

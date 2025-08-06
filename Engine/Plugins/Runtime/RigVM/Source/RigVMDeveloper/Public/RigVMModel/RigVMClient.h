@@ -62,10 +62,10 @@ public:
 	virtual const FRigVMClient* GetRigVMClient() const = 0;
 
 	// Returns the rigvm function host
-	virtual IRigVMGraphFunctionHost* GetRigVMGraphFunctionHost() = 0;
+	virtual TScriptInterface<IRigVMGraphFunctionHost> GetRigVMGraphFunctionHost() = 0;
 
 	// Returns the rigvm function host
-	virtual const IRigVMGraphFunctionHost* GetRigVMGraphFunctionHost() const = 0;
+	virtual TScriptInterface<const IRigVMGraphFunctionHost> GetRigVMGraphFunctionHost() const = 0;
 
 	// Returns the editor object corresponding with the supplied RigVM graph
 	virtual UObject* GetEditorObjectForRigVMGraph(const URigVMGraph* InVMGraph) const = 0;
@@ -395,6 +395,7 @@ private:
 
 	friend class UEngineTestClientHost;
 	friend class URigVMBlueprint;
+	friend class IRigVMAssetInterface;
 };
 
 #undef UE_API

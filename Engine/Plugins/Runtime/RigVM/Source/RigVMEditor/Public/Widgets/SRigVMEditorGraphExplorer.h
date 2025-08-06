@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "GraphEditorDragDropAction.h"
+#include "RigVMAsset.h"
+#include "RigVMBlueprintLegacy.h"
 #include "DragAndDrop/GraphNodeDragDropOp.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
@@ -16,7 +18,7 @@ class SRigVMEditorGraphExplorerTreeView;
 //
 class URigVMGraph;
 class URigVMEdGraph;
-class URigVMBlueprint;
+class IRigVMAssetInterface;
 class SGraphActionMenu;
 struct FCreateWidgetForActionData;
 class FRigVMEditorGraphExplorerTreeElement;
@@ -30,14 +32,22 @@ class FRigVMGraphExplorerDragDropOp : public FGraphEditorDragDropAction
 public:
 	DRAG_DROP_OPERATOR_TYPE(FRigVMExplorerDragDropOp, FGraphEditorDragDropAction)
 
+	UE_DEPRECATED(5.7, "Please use New(const FRigVMExplorerElementKey& InElement, TRigVMAssetInterfacePtr InBlueprint);")
 	static TSharedRef<FRigVMGraphExplorerDragDropOp> New(const FRigVMExplorerElementKey& InElement, TObjectPtr<URigVMBlueprint> InBlueprint);
+	static TSharedRef<FRigVMGraphExplorerDragDropOp> New(const FRigVMExplorerElementKey& InElement, TRigVMAssetInterfacePtr InBlueprint);
 
 	const FRigVMExplorerElementKey& GetElement() const
 	{
 		return Element;
 	}
 
+	UE_DEPRECATED(5.7, "Please use TRigVMAssetInterfacePtr GetRigVMAsset() const")
 	TObjectPtr<URigVMBlueprint> GetBlueprint() const
+	{
+		return Cast<URigVMBlueprint>(GetRigVMAsset().GetObject());
+	}
+
+	TRigVMAssetInterfacePtr GetRigVMAsset() const
 	{
 		return SourceBlueprint;
 	}
@@ -50,7 +60,7 @@ public:
 private:
 
 	FRigVMExplorerElementKey Element;
-	TObjectPtr<URigVMBlueprint> SourceBlueprint;
+	TRigVMAssetInterfacePtr SourceBlueprint;
 };
 
 class FRigVMEditorGraphExplorerCommands : public TCommands<FRigVMEditorGraphExplorerCommands>

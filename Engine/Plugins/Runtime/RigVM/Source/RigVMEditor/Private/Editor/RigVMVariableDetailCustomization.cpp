@@ -10,14 +10,13 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Engine/BlueprintGeneratedClass.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
 #include "Editor/RigVMEditor.h"
 #if WITH_RIGVMLEGACYEDITOR
 #include "Editor/RigVMLegacyEditor.h"
 #endif
 #include "RigVMModel/RigVMController.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
-#include "RigVMBlueprint.h"
 #include "SPinTypeSelector.h"
 #include "SupportedRangeTypes.h"
 #include "Editor/SRigVMDetailsInspector.h"
@@ -33,19 +32,16 @@ TSharedRef<IDetailCustomization> FRigVMVariableDetailCustomization::MakeInstance
 	const TArray<UObject*>* Objects = (InEditor.IsValid() ? InEditor->GetObjectsCurrentlyBeingEdited() : nullptr);
 	if (Objects && Objects->Num() == 1)
 	{
-		if (URigVMBlueprint* Blueprint = Cast<URigVMBlueprint>((*Objects)[0]))
+		if (TRigVMAssetInterfacePtr Blueprint = (*Objects)[0])
 		{
-			if (Blueprint->ParentClass && Blueprint->ParentClass->IsChildOf(URigVMHost::StaticClass()))
-			{
-				return MakeShareable(new FRigVMVariableDetailCustomization(InEditor, Blueprint));
-			}
+			return MakeShareable(new FRigVMVariableDetailCustomization(InEditor, Blueprint));
 		}
 	}
 
-	return MakeShareable(new FRigVMVariableDetailCustomization((TSharedPtr<IRigVMEditor>)nullptr, nullptr));
+	return MakeShareable(new FRigVMVariableDetailCustomization((TSharedPtr<IRigVMEditor>)nullptr, TRigVMAssetInterfacePtr(nullptr)));
 }
 
-FRigVMVariableDetailCustomization::FRigVMVariableDetailCustomization(TSharedPtr<IRigVMEditor> InEditor, URigVMBlueprint* Blueprint)
+FRigVMVariableDetailCustomization::FRigVMVariableDetailCustomization(TSharedPtr<IRigVMEditor> InEditor, TRigVMAssetInterfacePtr Blueprint)
 		: EditorPtr(InEditor)
 		, BlueprintPtr(Blueprint)
 {}
@@ -86,7 +82,7 @@ void FRigVMVariableDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 	if (Editor->GetRigVMInspector())
 	{
 		FName VariableName = GetVariableName();
-		CachedVariableProperty = BlueprintPtr->SkeletonGeneratedClass->FindPropertyByName(VariableName);
+		CachedVariableProperty = BlueprintPtr->FindGeneratedPropertyByName(VariableName);
 
 		if(!CachedVariableProperty.IsValid())
 		{
@@ -95,23 +91,24 @@ void FRigVMVariableDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 
 		Editor->OnRefresh().AddSP(this, &FRigVMVariableDetailCustomization::OnPostEditorRefresh);
 
-		// Get an appropiate name validator
+		// Get an appropriate name validator
 		TSharedPtr<INameValidatorInterface> NameValidator = nullptr;
 		{
 			const UEdGraphSchema* Schema = nullptr;
 			if (BlueprintPtr.IsValid())
 			{
 				TArray<UEdGraph*> Graphs;
-				BlueprintPtr->GetAllGraphs(Graphs);
+				BlueprintPtr->GetAllEdGraphs(Graphs);
 				if (Graphs.Num() > 0)
 				{
 					Schema = Graphs[0]->GetSchema();
 				}
 			}
 
-			if (Schema)
+			if (const URigVMEdGraphSchema* RigVMSchema = Cast<URigVMEdGraphSchema>(Schema))
 			{
-				NameValidator = Schema->GetNameValidator(BlueprintPtr.Get(), CachedVariableName, nullptr, FEdGraphSchemaAction_K2Var::StaticGetTypeId());
+				TRigVMAssetInterfacePtr AssetPtr = BlueprintPtr.GetObject();
+				NameValidator = RigVMSchema->GetNameValidator(AssetPtr, CachedVariableName, nullptr);
 			}
 		}
 
@@ -317,7 +314,7 @@ void FRigVMVariableDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 								OutErrorMessage = LOCTEXT("CategoryEmpty", "Cannot add a category with an empty string.");
 								return false;
 							}
-							if (InNewText.EqualTo(FText::FromString(BlueprintPtr->GetName())))
+							if (InNewText.EqualTo(FText::FromString(BlueprintPtr->GetObject()->GetName())))
 							{
 								OutErrorMessage = LOCTEXT("CategoryEqualsBlueprintName", "Cannot add a category with the same name as the blueprint.");
 								return false;
@@ -433,94 +430,102 @@ void FRigVMVariableDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 			]
 		];
 
-		TStrongObjectPtr<URigVMBlueprint> Blueprint = BlueprintPtr.Pin();
-
-		// Add in default value editing for properties that can be edited, local properties cannot be edited
-		if (Blueprint.IsValid() && (Blueprint->GeneratedClass != nullptr))
+		if (TStrongObjectPtr<UObject> StrongObj = BlueprintPtr.GetWeakObjectPtr().Pin())
 		{
-			bool bVariableRenamed = false;
-			if (VariableProperty != nullptr)
+			URigVMBlueprint* Blueprint = Cast<URigVMBlueprint>(StrongObj.Get());
+			if (!Blueprint)
 			{
-				const int32 VarIndex = FBlueprintEditorUtils::FindNewVariableIndex(Blueprint.Get(), CachedVariableName);
-				if (VarIndex != INDEX_NONE)
+				checkf(false, TEXT("RigVM asset is not a blueprint"));
+			}
+			
+			// Add in default value editing for properties that can be edited, local properties cannot be edited
+			if (Blueprint && Blueprint->GeneratedClass != nullptr)
+			{
+				bool bVariableRenamed = false;
+				if (VariableProperty != nullptr)
 				{
-					const FGuid VarGuid = Blueprint->NewVariables[VarIndex].VarGuid;
-					if (UBlueprintGeneratedClass* AuthoritiveBPGC = Cast<UBlueprintGeneratedClass>(Blueprint->GeneratedClass))
+					const int32 VarIndex = FBlueprintEditorUtils::FindNewVariableIndex(Blueprint, CachedVariableName);
+					if (VarIndex != INDEX_NONE)
 					{
-						if (const FName* OldName = AuthoritiveBPGC->PropertyGuids.FindKey(VarGuid))
+						const FGuid VarGuid = Blueprint->NewVariables[VarIndex].VarGuid;
+						if (UBlueprintGeneratedClass* AuthoritiveBPGC = Cast<UBlueprintGeneratedClass>(Blueprint->GeneratedClass))
 						{
-							bVariableRenamed = CachedVariableName != *OldName;
+							if (const FName* OldName = AuthoritiveBPGC->PropertyGuids.FindKey(VarGuid))
+							{
+								bVariableRenamed = CachedVariableName != *OldName;
+							}
+						}
+					}
+				
+					const FProperty* OriginalProperty = nullptr;
+					OriginalProperty = FindFProperty<FProperty>(Blueprint->GeneratedClass, VariableProperty->GetFName());
+
+					if (OriginalProperty == nullptr || bVariableRenamed)
+					{
+						// Prevent editing the default value of a skeleton property
+						VariableProperty = nullptr;
+					}
+					else if (const FStructProperty* StructProperty = CastField<const FStructProperty>(OriginalProperty))
+					{
+						// Prevent editing the default value of a stale struct
+						const UUserDefinedStruct* BGStruct = Cast<const UUserDefinedStruct>(StructProperty->Struct);
+						if (BGStruct && (EUserDefinedStructureStatus::UDSS_UpToDate != BGStruct->Status))
+						{
+							VariableProperty = nullptr;
 						}
 					}
 				}
-				
-				const FProperty* OriginalProperty = nullptr;
-				OriginalProperty = FindFProperty<FProperty>(Blueprint->GeneratedClass, VariableProperty->GetFName());
 
-				if (OriginalProperty == nullptr || bVariableRenamed)
+				// Find the class containing the variable
+				UClass* VariableClass = (VariableProperty ? VariableProperty->GetTypedOwner<UClass>() : nullptr);
+
+				FText ErrorMessage;
+				IDetailCategoryBuilder& DefaultValueCategory = DetailLayout.EditCategory(TEXT("DefaultValueCategory"), LOCTEXT("DefaultValueCategoryHeading", "Default Value"));
+
+				if (VariableProperty == nullptr)
 				{
-					// Prevent editing the default value of a skeleton property
-					VariableProperty = nullptr;
-				}
-				else if (const FStructProperty* StructProperty = CastField<const FStructProperty>(OriginalProperty))
-				{
-					// Prevent editing the default value of a stale struct
-					const UUserDefinedStruct* BGStruct = Cast<const UUserDefinedStruct>(StructProperty->Struct);
-					if (BGStruct && (EUserDefinedStructureStatus::UDSS_UpToDate != BGStruct->Status))
+					if (Blueprint->Status != BS_UpToDate)
 					{
-						VariableProperty = nullptr;
+						ErrorMessage = LOCTEXT("VariableMissing_DirtyBlueprint", "Please compile the blueprint");
+					}
+					else
+					{
+						ErrorMessage = LOCTEXT("VariableMissing_CleanBlueprint", "Failed to find variable property");
+					}
+				}
+				// Show the error message if something went wrong
+				if (!ErrorMessage.IsEmpty())
+				{
+					DefaultValueCategory.AddCustomRow( ErrorMessage )
+					[
+						SNew(STextBlock)
+						.ToolTipText(ErrorMessage)
+						.Text(ErrorMessage)
+						.Font(DetailFontInfo)
+					];
+				}
+				else 
+				{
+					TSharedPtr<IDetailsView> DetailsView;
+					if (Editor.IsValid())
+					{
+						DetailsView = Editor->GetRigVMInspector()->GetPropertyView();
+					}
+
+					{
+						// Things are in order, show the property and allow it to be edited
+						TArray<UObject*> ObjectList;
+						ObjectList.Add(Blueprint->GeneratedClass->GetDefaultObject());
+						IDetailPropertyRow* Row = DefaultValueCategory.AddExternalObjectProperty(ObjectList, VariableProperty->GetFName());
+
+						// if (DetailsView.IsValid())
+						// {
+						// 	DetailsView->OnFinishedChangingProperties().AddSP(this, &FRigVMVariableDetailCustomization::OnFinishedChangingVariable);
+						// }
 					}
 				}
 			}
-
-			// Find the class containing the variable
-			UClass* VariableClass = (VariableProperty ? VariableProperty->GetTypedOwner<UClass>() : nullptr);
-
-			FText ErrorMessage;
-			IDetailCategoryBuilder& DefaultValueCategory = DetailLayout.EditCategory(TEXT("DefaultValueCategory"), LOCTEXT("DefaultValueCategoryHeading", "Default Value"));
-
-			if (VariableProperty == nullptr)
-			{
-				if (Blueprint->Status != BS_UpToDate)
-				{
-					ErrorMessage = LOCTEXT("VariableMissing_DirtyBlueprint", "Please compile the blueprint");
-				}
-				else
-				{
-					ErrorMessage = LOCTEXT("VariableMissing_CleanBlueprint", "Failed to find variable property");
-				}
-			}
-			// Show the error message if something went wrong
-			if (!ErrorMessage.IsEmpty())
-			{
-				DefaultValueCategory.AddCustomRow( ErrorMessage )
-				[
-					SNew(STextBlock)
-					.ToolTipText(ErrorMessage)
-					.Text(ErrorMessage)
-					.Font(DetailFontInfo)
-				];
-			}
-			else 
-			{
-				TSharedPtr<IDetailsView> DetailsView;
-				if (Editor.IsValid())
-				{
-					DetailsView = Editor->GetRigVMInspector()->GetPropertyView();
-				}
-
-				{
-					// Things are in order, show the property and allow it to be edited
-					TArray<UObject*> ObjectList;
-					ObjectList.Add(Blueprint->GeneratedClass->GetDefaultObject());
-					IDetailPropertyRow* Row = DefaultValueCategory.AddExternalObjectProperty(ObjectList, VariableProperty->GetFName());
-
-					// if (DetailsView.IsValid())
-					// {
-					// 	DetailsView->OnFinishedChangingProperties().AddSP(this, &FRigVMVariableDetailCustomization::OnFinishedChangingVariable);
-					// }
-				}
-			}
+			
 		}
 	}
 }
@@ -528,12 +533,13 @@ void FRigVMVariableDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 void FRigVMVariableDetailCustomization::PopulateCategories()
 {
 	TSharedPtr<IRigVMEditor> Editor = EditorPtr.Pin();
-	TStrongObjectPtr<URigVMBlueprint> Blueprint = BlueprintPtr.Pin();
+	TStrongObjectPtr<UObject> Blueprint = BlueprintPtr.GetWeakObjectPtr().Pin();
 	
 	if (!Blueprint || !Editor)
 	{
 		return;
 	}
+	TRigVMAssetInterfacePtr Interface = Blueprint.Get();
 	
 	auto IsNewCategorySource = [&](const FText& NewCategory)
 	{
@@ -547,12 +553,12 @@ void FRigVMVariableDetailCustomization::PopulateCategories()
 	CategorySource.Add(MakeShared<FText>(UEdGraphSchema_K2::VR_DefaultCategory));
 
 
-	TArray<FRigVMGraphVariableDescription> Variables = Blueprint->GetMemberVariables();
+	TArray<FRigVMGraphVariableDescription> Variables = Interface->GetAssetVariables();
 	
 	for (const FRigVMGraphVariableDescription& Variable : Variables)
 	{
 		FText Category = Variable.Category;
-		if (!Category.IsEmpty() && !Category.EqualTo(FText::FromString(BlueprintPtr.Pin()->GetName())))
+		if (!Category.IsEmpty() && !Category.EqualTo(FText::FromString(Interface->GetObject()->GetName())))
 		{
 			if (IsNewCategorySource(Category))
 			{
@@ -575,7 +581,7 @@ void FRigVMVariableDetailCustomization::PopulateCategories()
 void FRigVMVariableDetailCustomization::OnPostEditorRefresh()
 {
 	FName VariableName = GetVariableName();
-	CachedVariableProperty = BlueprintPtr->SkeletonGeneratedClass->FindPropertyByName(VariableName);
+	CachedVariableProperty = BlueprintPtr->FindGeneratedPropertyByName(VariableName);
 }
 
 FName FRigVMVariableDetailCustomization::GetVariableName() const
@@ -603,7 +609,7 @@ void FRigVMVariableDetailCustomization::OnVarNameCommitted(const FText& InNewNam
 		return;
 	}
 
-	TStrongObjectPtr<URigVMBlueprint> Blueprint = BlueprintPtr.Pin();
+	TStrongObjectPtr<UObject> Blueprint = BlueprintPtr.GetWeakObjectPtr().Pin();
 	if (!Blueprint)
 	{
 		return;
@@ -618,8 +624,9 @@ void FRigVMVariableDetailCustomization::OnVarNameCommitted(const FText& InNewNam
 	ERigVMExplorerElementType::Type SelectedType = Explorer->GetSelectedType();
 	if (SelectedType == ERigVMExplorerElementType::Variable)
 	{
+		TRigVMAssetInterfacePtr Interface = Blueprint.Get();
 		Blueprint->Modify();
-		FBlueprintEditorUtils::RenameMemberVariable(Blueprint.Get(), CachedVariableName, *InNewName.ToString());
+		Interface->RenameMemberVariable(CachedVariableName, *InNewName.ToString());
 	}
 }
 
@@ -632,11 +639,12 @@ FEdGraphPinType FRigVMVariableDetailCustomization::OnGetVarType() const
 		return Type;
 	}
 
-	TStrongObjectPtr<URigVMBlueprint> Blueprint = BlueprintPtr.Pin();
+	TStrongObjectPtr<UObject> Blueprint = BlueprintPtr.GetWeakObjectPtr().Pin();
 	if (!Blueprint)
 	{
 		return Type;
 	}
+	TRigVMAssetInterfacePtr Interface = Blueprint.Get();
 
 	TSharedPtr<SRigVMEditorGraphExplorer> Explorer = Editor->GetGraphExplorerWidget();
 	if (!Explorer)
@@ -647,11 +655,11 @@ FEdGraphPinType FRigVMVariableDetailCustomization::OnGetVarType() const
 	ERigVMExplorerElementType::Type SelectionVarType = Explorer->GetSelectedType();
 	if (SelectionVarType == ERigVMExplorerElementType::Variable)
 	{
-		for (FBPVariableDescription& Var : Blueprint->NewVariables)
+		for (FRigVMGraphVariableDescription& Var : Interface->GetAssetVariables())
 		{
-			if (Var.VarName == CachedVariableName)
+			if (Var.Name == CachedVariableName)
 			{
-				return Var.VarType;
+				return Var.ToPinType();
 			}
 		}
 		return Type;
@@ -667,11 +675,12 @@ void FRigVMVariableDetailCustomization::OnVarTypeChanged(const FEdGraphPinType& 
 		return;
 	}
 
-	TStrongObjectPtr<URigVMBlueprint> Blueprint = BlueprintPtr.Pin();
+	TStrongObjectPtr<UObject> Blueprint = BlueprintPtr.GetWeakObjectPtr().Pin();
 	if (!Blueprint)
 	{
 		return;
 	}
+	TRigVMAssetInterfacePtr Interface = Blueprint.Get();
 
 	TSharedPtr<SRigVMEditorGraphExplorer> Explorer = Editor->GetGraphExplorerWidget();
 	if (!Explorer)
@@ -682,11 +691,11 @@ void FRigVMVariableDetailCustomization::OnVarTypeChanged(const FEdGraphPinType& 
 	ERigVMExplorerElementType::Type SelectedType = Explorer->GetSelectedType();
 	if (SelectedType == ERigVMExplorerElementType::Variable)
 	{
-		for (FRigVMGraphVariableDescription& Variable : Blueprint->GetMemberVariables())
+		for (FRigVMGraphVariableDescription& Variable : Interface->GetAssetVariables())
 		{
 			if (Variable.Name == CachedVariableName)
 			{
-				FBlueprintEditorUtils::ChangeMemberVariableType(Blueprint.Get(), CachedVariableName, NewPinType);
+				Interface->ChangeMemberVariableType(CachedVariableName, NewPinType);
 				Explorer->SetLastPinTypeUsed(NewPinType);
 				return;
 			}
@@ -738,11 +747,12 @@ FText FRigVMVariableDetailCustomization::OnGetTooltipText() const
 		return ToolTip;
 	}
 
-	TStrongObjectPtr<URigVMBlueprint> Blueprint = BlueprintPtr.Pin();
+	TStrongObjectPtr<UObject> Blueprint = BlueprintPtr.GetWeakObjectPtr().Pin();
 	if (!Blueprint)
 	{
 		return ToolTip;
 	}
+	TRigVMAssetInterfacePtr Interface = Blueprint.Get();
 
 	TSharedPtr<SRigVMEditorGraphExplorer> Explorer = Editor->GetGraphExplorerWidget();
 	if (!Explorer)
@@ -755,8 +765,13 @@ FText FRigVMVariableDetailCustomization::OnGetTooltipText() const
 	if (SelectedType == ERigVMExplorerElementType::Variable)
 	{
 		FString Result;
-		FBlueprintEditorUtils::GetBlueprintVariableMetaData(Blueprint.Get(), CachedVariableName, nullptr, TEXT("tooltip"), Result);
-		return FText::FromString(Result);
+		for (FRigVMGraphVariableDescription& Var : Interface->GetAssetVariables())
+		{
+			if (Var.Name == CachedVariableName)
+			{
+				return Var.Tooltip;
+			}
+		}
 	}
 
 	return ToolTip;
@@ -770,11 +785,12 @@ void FRigVMVariableDetailCustomization::OnTooltipTextCommitted(const FText& NewT
 		return;
 	}
 
-	TStrongObjectPtr<URigVMBlueprint> Blueprint = BlueprintPtr.Pin();
+	TStrongObjectPtr<UObject> Blueprint = BlueprintPtr.GetWeakObjectPtr().Pin();
 	if (!Blueprint)
 	{
 		return;
 	}
+	TRigVMAssetInterfacePtr Interface = Blueprint.Get();
 
 	TSharedPtr<SRigVMEditorGraphExplorer> Explorer = Editor->GetGraphExplorerWidget();
 	if (!Explorer)
@@ -786,7 +802,7 @@ void FRigVMVariableDetailCustomization::OnTooltipTextCommitted(const FText& NewT
 
 	if (SelectedType == ERigVMExplorerElementType::Variable)
 	{
-		FBlueprintEditorUtils::SetBlueprintVariableMetaData(Blueprint.Get(), CachedVariableName, nullptr, TEXT("tooltip"), NewText.ToString() );
+		Interface->SetVariableTooltip(CachedVariableName, NewText);
 	}
 }
 
@@ -819,15 +835,24 @@ FText FRigVMVariableDetailCustomization::OnGetCategoryText() const
 		return FText();
 	}
 
-	TStrongObjectPtr<URigVMBlueprint> Blueprint = BlueprintPtr.Pin();
+	TStrongObjectPtr<UObject> Blueprint = BlueprintPtr.GetWeakObjectPtr().Pin();
 	if (!Blueprint)
 	{
 		return FText();
 	}
+	TRigVMAssetInterfacePtr Interface = Blueprint.Get();
 
 	if (CachedVariableName != NAME_None)
 	{
-		FText Category = FBlueprintEditorUtils::GetBlueprintVariableCategory(Blueprint.Get(), CachedVariableName, nullptr);
+		FText Category;
+		for (FRigVMGraphVariableDescription& Variable : Interface->GetAssetVariables())
+		{
+			if (Variable.Name == CachedVariableName)
+			{
+				Category = Variable.Category;
+				break;
+			}
+		}
 
 		// Older blueprints will have their name as the default category and whenever it is the same as the default category, display localized text
 		if ( Category.EqualTo(FText::FromString(Blueprint->GetName())) || Category.EqualTo(UEdGraphSchema_K2::VR_DefaultCategory) )
@@ -844,15 +869,16 @@ FText FRigVMVariableDetailCustomization::OnGetCategoryText() const
 
 void FRigVMVariableDetailCustomization::OnCategoryTextCommitted(const FText& NewText, ETextCommit::Type InTextCommit, FName VarName)
 {
-	TStrongObjectPtr<URigVMBlueprint> Blueprint = BlueprintPtr.Pin();
+	TStrongObjectPtr<UObject> Blueprint = BlueprintPtr.GetWeakObjectPtr().Pin();
 	if (!Blueprint)
 	{
 		return;
 	}
+	TRigVMAssetInterfacePtr Interface = Blueprint.Get();
 	
 	if (InTextCommit == ETextCommit::OnEnter || InTextCommit == ETextCommit::OnUserMovedFocus)
 	{
-		FBlueprintEditorUtils::SetBlueprintVariableCategory(Blueprint.Get(), VarName, nullptr, NewText);
+		Interface->SetVariableCategory(CachedVariableName, NewText.ToString());
 		PopulateCategories();
 	}
 }
@@ -867,17 +893,17 @@ TSharedRef<ITableRow> FRigVMVariableDetailCustomization::MakeCategoryViewWidget(
 
 void FRigVMVariableDetailCustomization::OnCategorySelectionChanged(TSharedPtr<FText> ProposedSelection, ESelectInfo::Type)
 {
-	TStrongObjectPtr<URigVMBlueprint> Blueprint = BlueprintPtr.Pin();
+	TStrongObjectPtr<UObject> Blueprint = BlueprintPtr.GetWeakObjectPtr().Pin();
 	if (!Blueprint)
 	{
 		return;
 	}
+	TRigVMAssetInterfacePtr Interface = Blueprint.Get();
 	
 	if (ProposedSelection.IsValid() && CachedVariableName != NAME_None)
 	{
 		FText NewCategory = *ProposedSelection.Get();
-
-		FBlueprintEditorUtils::SetBlueprintVariableCategory(Blueprint.Get(), CachedVariableName, nullptr, NewCategory );
+		Interface->SetVariableCategory(CachedVariableName, NewCategory.ToString());
 		CategoryListView.Pin()->ClearSelection();
 		CategoryComboButton.Pin()->SetIsOpen(false);
 	}
@@ -895,23 +921,17 @@ ECheckBoxState FRigVMVariableDetailCustomization::OnGetExposedToSpawnCheckboxSta
 
 void FRigVMVariableDetailCustomization::OnExposedToSpawnChanged(ECheckBoxState InNewState)
 {
-	TStrongObjectPtr<URigVMBlueprint> Blueprint = BlueprintPtr.Pin();
+	TStrongObjectPtr<UObject> Blueprint = BlueprintPtr.GetWeakObjectPtr().Pin();
 	if (!Blueprint)
 	{
 		return;
 	}
+	TRigVMAssetInterfacePtr Interface = Blueprint.Get();
 	
 	if (CachedVariableName != NAME_None)
 	{
 		const bool bExposeOnSpawn = (InNewState == ECheckBoxState::Checked);
-		if(bExposeOnSpawn)
-		{
-			FBlueprintEditorUtils::SetBlueprintVariableMetaData(Blueprint.Get(), CachedVariableName, NULL, FBlueprintMetadata::MD_ExposeOnSpawn, TEXT("true"));
-		}
-		else
-		{
-			FBlueprintEditorUtils::RemoveBlueprintVariableMetaData(Blueprint.Get(), CachedVariableName, NULL, FBlueprintMetadata::MD_ExposeOnSpawn);
-		} 
+		Interface->SetVariableExposeOnSpawn(CachedVariableName, bExposeOnSpawn);
 	}
 }
 
@@ -927,23 +947,17 @@ ECheckBoxState FRigVMVariableDetailCustomization::OnGetPrivateCheckboxState() co
 
 void FRigVMVariableDetailCustomization::OnPrivateChanged(ECheckBoxState InNewState)
 {
-	TStrongObjectPtr<URigVMBlueprint> Blueprint = BlueprintPtr.Pin();
+	TStrongObjectPtr<UObject> Blueprint = BlueprintPtr.GetWeakObjectPtr().Pin();
 	if (!Blueprint)
 	{
 		return;
 	}
+	TRigVMAssetInterfacePtr Interface = Blueprint.Get();
 	
 	if (CachedVariableName != NAME_None)
 	{
-		const bool bExposeOnSpawn = (InNewState == ECheckBoxState::Checked);
-		if(bExposeOnSpawn)
-		{
-			FBlueprintEditorUtils::SetBlueprintVariableMetaData(Blueprint.Get(), CachedVariableName, NULL, FBlueprintMetadata::MD_Private, TEXT("true"));
-		}
-		else
-		{
-			FBlueprintEditorUtils::RemoveBlueprintVariableMetaData(Blueprint.Get(), CachedVariableName, NULL, FBlueprintMetadata::MD_Private);
-		}
+		const bool bPrivate = (InNewState == ECheckBoxState::Checked);
+		Interface->SetVariablePrivate(CachedVariableName, bPrivate);
 	}
 }
 
@@ -959,11 +973,12 @@ ECheckBoxState FRigVMVariableDetailCustomization::OnGetExposedToCinematicsCheckb
 
 void FRigVMVariableDetailCustomization::OnExposedToCinematicsChanged(ECheckBoxState InNewState)
 {
-	TStrongObjectPtr<URigVMBlueprint> Blueprint = BlueprintPtr.Pin();
+	TStrongObjectPtr<UObject> Blueprint = BlueprintPtr.GetWeakObjectPtr().Pin();
 	if (!Blueprint)
 	{
 		return;
 	}
+	TRigVMAssetInterfacePtr Interface = Blueprint.Get();
 	
 	// Toggle the flag on the blueprint's version of the variable description, based on state
 	const bool bExposeToCinematics = (InNewState == ECheckBoxState::Checked);
@@ -971,23 +986,23 @@ void FRigVMVariableDetailCustomization::OnExposedToCinematicsChanged(ECheckBoxSt
 	const FName VarName = CachedVariableName;
 	if (VarName != NAME_None)
 	{
-		FBlueprintEditorUtils::SetInterpFlag(Blueprint.Get(), VarName, bExposeToCinematics);
+		Interface->SetVariableExposeToCinematics(VarName, bExposeToCinematics);
 	}
 }
 
 FText FRigVMVariableDetailCustomization::OnGetMetaKeyValue(FName Key) const
 {
-	TStrongObjectPtr<URigVMBlueprint> Blueprint = BlueprintPtr.Pin();
+	TStrongObjectPtr<UObject> Blueprint = BlueprintPtr.GetWeakObjectPtr().Pin();
 	if (!Blueprint)
 	{
 		return FText();
 	}
+	TRigVMAssetInterfacePtr Interface = Blueprint.Get();
 	
 	if (CachedVariableName != NAME_None)
 	{
-		FString Result;
-		FBlueprintEditorUtils::GetBlueprintVariableMetaData(Blueprint.Get(), CachedVariableName, nullptr, Key, /*out*/ Result);
-
+		FString Result = Interface->GetVariableMetadataValue(CachedVariableName, Key);
+		
 		return FText::FromString(Result);
 	}
 	return FText();
@@ -995,19 +1010,20 @@ FText FRigVMVariableDetailCustomization::OnGetMetaKeyValue(FName Key) const
 
 void FRigVMVariableDetailCustomization::OnMetaKeyValueChanged(const FText& NewMinValue, ETextCommit::Type CommitInfo, FName Key)
 {
-	TStrongObjectPtr<URigVMBlueprint> Blueprint = BlueprintPtr.Pin();
+	TStrongObjectPtr<UObject> Blueprint = BlueprintPtr.GetWeakObjectPtr().Pin();
 	if (!Blueprint)
 	{
 		return;
 	}
-	
-	if (CachedVariableName != NAME_None)
-	{
-		if ((CommitInfo == ETextCommit::OnEnter) || (CommitInfo == ETextCommit::OnUserMovedFocus))
-		{
-			FBlueprintEditorUtils::SetBlueprintVariableMetaData(Blueprint.Get(), CachedVariableName, nullptr, Key, NewMinValue.ToString());
-		}
-	}
+
+	checkf(false, TEXT("Not implemented yet"));
+	// if (CachedVariableName != NAME_None)
+	// {
+	// 	if ((CommitInfo == ETextCommit::OnEnter) || (CommitInfo == ETextCommit::OnUserMovedFocus))
+	// 	{
+	// 		FBlueprintEditorUtils::SetBlueprintVariableMetaData(Blueprint.Get(), CachedVariableName, nullptr, Key, NewMinValue.ToString());
+	// 	}
+	// }
 }
 
 EVisibility FRigVMVariableDetailCustomization::RangeVisibility() const

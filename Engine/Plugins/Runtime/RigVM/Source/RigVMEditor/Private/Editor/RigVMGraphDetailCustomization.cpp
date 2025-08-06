@@ -751,16 +751,16 @@ TSharedRef<IDetailCustomization> FRigVMGraphDetailCustomization::MakeInstance(TS
 	const TArray<UObject*>* Objects = (InEditor.IsValid() ? InEditor->GetObjectsCurrentlyBeingEdited() : nullptr);
 	if (Objects && Objects->Num() == 1)
 	{
-		if (URigVMBlueprint* RigVMBlueprint = Cast<URigVMBlueprint>((*Objects)[0]))
+		if (TRigVMAssetInterfacePtr RigVMBlueprint = (*Objects)[0])
 		{
-			if(RigVMBlueprint->GetClass() == InExpectedBlueprintClass)
+			if(RigVMBlueprint.GetObject()->GetClass() == InExpectedBlueprintClass)
 			{
 				return MakeShareable(new FRigVMGraphDetailCustomization(InEditor, RigVMBlueprint));
 			}
 		}
 	}
 
-	return MakeShareable(new FRigVMGraphDetailCustomization((TSharedPtr<IRigVMEditor>)nullptr, nullptr));
+	return MakeShareable(new FRigVMGraphDetailCustomization((TSharedPtr<IRigVMEditor>)nullptr, TRigVMAssetInterfacePtr(nullptr)));
 }
 
 #if WITH_RIGVMLEGACYEDITOR
@@ -769,19 +769,20 @@ TSharedPtr<IDetailCustomization> FRigVMGraphDetailCustomization::MakeLegacyInsta
 	const TArray<UObject*>* Objects = (InBlueprintEditor.IsValid() ? InBlueprintEditor->GetObjectsCurrentlyBeingEdited() : nullptr);
 	if (Objects && Objects->Num() == 1)
 	{
-		if (URigVMBlueprint* RigVMBlueprint = Cast<URigVMBlueprint>((*Objects)[0]))
+		if ((*Objects)[0]->Implements<URigVMAssetInterface>())
 		{
-			if(RigVMBlueprint->GetClass() == InExpectedBlueprintClass)
+			TRigVMAssetInterfacePtr RigVMBlueprint = (*Objects)[0];
+			if(RigVMBlueprint->GetObject()->GetClass() == InExpectedBlueprintClass)
 			{
 				return MakeShareable(new FRigVMGraphDetailCustomization(InBlueprintEditor, RigVMBlueprint));
 			}
 		}
 	}
 
-	return MakeShareable(new FRigVMGraphDetailCustomization((TSharedPtr<IRigVMEditor>)nullptr, nullptr));
+	return MakeShareable(new FRigVMGraphDetailCustomization((TSharedPtr<IRigVMEditor>)nullptr, TRigVMAssetInterfacePtr(nullptr)));
 }
 
-FRigVMGraphDetailCustomization::FRigVMGraphDetailCustomization(TSharedPtr<IBlueprintEditor> RigVMigEditor, URigVMBlueprint* RigVMBlueprint)
+FRigVMGraphDetailCustomization::FRigVMGraphDetailCustomization(TSharedPtr<IBlueprintEditor> RigVMigEditor, TRigVMAssetInterfacePtr RigVMBlueprint)
 	: RigVMBlueprintPtr(RigVMBlueprint)
 	, RigVMGraphDetailCustomizationImpl(MakeShared<FRigVMGraphDetailCustomizationImpl>())
 {
@@ -789,7 +790,7 @@ FRigVMGraphDetailCustomization::FRigVMGraphDetailCustomization(TSharedPtr<IBluep
 }
 #endif
 
-FRigVMGraphDetailCustomization::FRigVMGraphDetailCustomization(TSharedPtr<IRigVMEditor> RigVMigEditor, URigVMBlueprint* RigVMBlueprint)
+FRigVMGraphDetailCustomization::FRigVMGraphDetailCustomization(TSharedPtr<IRigVMEditor> RigVMigEditor, TRigVMAssetInterfacePtr RigVMBlueprint)
 	: RigVMEditorPtr(RigVMigEditor)
 	, RigVMBlueprintPtr(RigVMBlueprint)
 	, RigVMGraphDetailCustomizationImpl(MakeShared<FRigVMGraphDetailCustomizationImpl>())
@@ -804,7 +805,7 @@ void FRigVMGraphDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 	GraphPtr = CastChecked<URigVMEdGraph>(Objects[0].Get());
 	URigVMEdGraph* Graph = GraphPtr.Get();
 
-	URigVMBlueprint* Blueprint = RigVMBlueprintPtr.Get();
+	TRigVMAssetInterfacePtr Blueprint = RigVMBlueprintPtr.GetObject();
 	URigVMGraph* Model = nullptr;
 	URigVMController* Controller = nullptr;
 
@@ -824,8 +825,7 @@ void FRigVMGraphDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 		];
 		return;
 	}
-
-	RigVMGraphDetailCustomizationImpl->CustomizeDetails(DetailLayout, Model, Controller, Blueprint, RigVMEditorPtr);
+	RigVMGraphDetailCustomizationImpl->CustomizeDetails(DetailLayout, Model, Controller, TScriptInterface<IRigVMClientHost>(Blueprint->GetObject()).GetInterface(), RigVMEditorPtr);
 }
 
 void FRigVMGraphDetailCustomizationImpl::CustomizeDetails(IDetailLayoutBuilder& DetailLayout,
@@ -1462,7 +1462,7 @@ bool FRigVMGraphDetailCustomizationImpl::IsValidFunction() const
 		{
 			if (const URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Model->GetOuter()))
 			{
-				return LibraryNode->GetFunctionHeader(RigVMClientHost->GetRigVMGraphFunctionHost()).IsValid();
+				return LibraryNode->GetFunctionHeader(RigVMClientHost->GetRigVMGraphFunctionHost().GetInterface()).IsValid();
 			}
 		}
 	}
@@ -1477,7 +1477,7 @@ FRigVMVariant FRigVMGraphDetailCustomizationImpl::GetVariant() const
 		{
 			if (const URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Model->GetOuter()))
 			{
-				return LibraryNode->GetFunctionHeader(RigVMClientHost->GetRigVMGraphFunctionHost()).Variant;
+				return LibraryNode->GetFunctionHeader(RigVMClientHost->GetRigVMGraphFunctionHost().GetInterface()).Variant;
 			}
 		}
 	}
@@ -1507,7 +1507,7 @@ TArray<FRigVMVariantRef> FRigVMGraphDetailCustomizationImpl::GetVariantRefs() co
 		{
 			if (const URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Model->GetOuter()))
 			{
-				const FRigVMGraphFunctionHeader Header = LibraryNode->GetFunctionHeader(RigVMClientHost->GetRigVMGraphFunctionHost());
+				const FRigVMGraphFunctionHeader Header = LibraryNode->GetFunctionHeader(RigVMClientHost->GetRigVMGraphFunctionHost().GetInterface());
 				return Header.LibraryPointer.GetVariants(false);
 			}
 		}
@@ -1990,7 +1990,7 @@ void FRigVMWrappedNodeDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 		URigVMDetailsViewWrapperObject* WrapperObject = CastChecked<URigVMDetailsViewWrapperObject>(DetailObject.Get());
 		if(BlueprintBeingCustomized == nullptr)
 		{
-			BlueprintBeingCustomized = WrapperObject->GetTypedOuter<URigVMBlueprint>();
+			BlueprintBeingCustomized = IRigVMAssetInterface::GetInterfaceOuter(WrapperObject);
 		}
 
 		ObjectsBeingCustomized.Add(WrapperObject);
@@ -2541,7 +2541,7 @@ void FRigVMWrappedNodeDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 				[
 				SNew(SRigVMGraphVariableBinding)
 					.ModelPins(ModelPins)
-					.Blueprint(BlueprintBeingCustomized)
+					.Asset(BlueprintBeingCustomized)
 				];
 				continue;
 			}
@@ -2808,7 +2808,7 @@ void FRigVMWrappedNodeDetailCustomization::CustomizeLiveValues(IDetailLayoutBuil
 		return;
 	}
 
-	TSharedPtr<FRigVMParserAST> AST = FirstNode->GetGraph()->GetRuntimeAST(BlueprintBeingCustomized->VMCompileSettings.ASTSettings, false);
+	TSharedPtr<FRigVMParserAST> AST = FirstNode->GetGraph()->GetRuntimeAST(BlueprintBeingCustomized->GetVMCompileSettings().ASTSettings, false);
 	if(!AST.IsValid())
 	{
 		return;
@@ -3038,7 +3038,7 @@ void FRigVMGraphEnumDetailCustomization::CustomizeHeader(TSharedRef<IPropertyHan
 
 		if(BlueprintBeingCustomized == nullptr)
 		{
-			BlueprintBeingCustomized = Object->GetTypedOuter<URigVMBlueprint>();
+			BlueprintBeingCustomized = IRigVMAssetInterface::GetInterfaceOuter(Object);
 		}
 
 		if(GraphBeingCustomized == nullptr)
@@ -3517,7 +3517,7 @@ void FRigVMGraphMathTypeDetailCustomization::ConfigureTransformWidgetArgs(TShare
 		}
 		
 		URigVMController* Controller = nullptr;
-		if (TStrongObjectPtr<URigVMBlueprint> Blueprint = BlueprintBeingCustomized.Pin(); GraphBeingCustomized.IsValid())
+		if (TStrongObjectPtr<UObject> Blueprint = BlueprintBeingCustomized.GetWeakObjectPtr().Pin(); GraphBeingCustomized.IsValid())
 		{
 			Controller = BlueprintBeingCustomized->GetController(GraphBeingCustomized.Get());
 			if(bIsCommit)
@@ -3571,7 +3571,7 @@ void FRigVMGraphMathTypeDetailCustomization::ConfigureTransformWidgetArgs(TShare
 		}
 		
 		URigVMController* Controller = nullptr;
-		if (TStrongObjectPtr<URigVMBlueprint> Blueprint = BlueprintBeingCustomized.Pin(); GraphBeingCustomized.IsValid())
+		if (TStrongObjectPtr<UObject> Blueprint = BlueprintBeingCustomized.GetWeakObjectPtr().Pin(); GraphBeingCustomized.IsValid())
 		{
 			Controller = BlueprintBeingCustomized->GetController(GraphBeingCustomized.Get());
 			if(Controller)
@@ -3688,7 +3688,7 @@ void FRigVMGraphMathTypeDetailCustomization::ConfigureTransformWidgetArgs(TShare
 		}
 
 		URigVMController* Controller = nullptr;
-		if (TStrongObjectPtr<URigVMBlueprint> Blueprint = BlueprintBeingCustomized.Pin(); GraphBeingCustomized.IsValid())
+		if (TStrongObjectPtr<UObject> Blueprint = BlueprintBeingCustomized.GetWeakObjectPtr().Pin(); GraphBeingCustomized.IsValid())
 		{
 			Controller = BlueprintBeingCustomized->GetController(GraphBeingCustomized.Get());
 			Controller->OpenUndoBracket(FString::Printf(TEXT("Set %s"), *InPropertyHandle->GetProperty()->GetName()));
@@ -3805,7 +3805,7 @@ void FRigVMGraphMathTypeDetailCustomization::CustomizeHeader(TSharedRef<IPropert
 	{
 		if(BlueprintBeingCustomized == nullptr)
 		{
-			BlueprintBeingCustomized = Object->GetTypedOuter<URigVMBlueprint>();
+			BlueprintBeingCustomized = IRigVMAssetInterface::GetInterfaceOuter(Object);
 		}
 
 		if(GraphBeingCustomized == nullptr)
@@ -3863,7 +3863,7 @@ void FRigVMGraphMathTypeDetailCustomization::CustomizeChildren(TSharedRef<IPrope
 	{
 		if(BlueprintBeingCustomized == nullptr)
 		{
-			BlueprintBeingCustomized = Object->GetTypedOuter<URigVMBlueprint>();
+			BlueprintBeingCustomized = IRigVMAssetInterface::GetInterfaceOuter(Object);
 		}
 
 		if(GraphBeingCustomized == nullptr)

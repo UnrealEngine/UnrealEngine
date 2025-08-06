@@ -11,13 +11,13 @@ FAssetData FRigVMTreeNode::GetAssetData() const
 	return FRigVMTreeContext::FindAssetFromAnyPath(GetPath(), false);
 }
 
-URigVMBlueprint* FRigVMTreeNode::GetBlueprint() const
+IRigVMAssetInterface* FRigVMTreeNode::GetAsset() const
 {
 	const FAssetData AssetData = FRigVMTreeContext::FindAssetFromAnyPath(GetPath(), true);
 	if(AssetData.IsAssetLoaded())
 	{
 		UObject* Asset = AssetData.GetAsset();
-		return Cast<URigVMBlueprint>(Asset);
+		return Cast<IRigVMAssetInterface>(Asset);
 	}
 	return nullptr;
 }
@@ -381,14 +381,14 @@ const TArray<FRigVMTag>& FRigVMTreePackageNode::GetTags() const
 	{
 		if(IsLoaded())
 		{
-			if(const URigVMBlueprint* Blueprint = GetBlueprint())
+			if(const IRigVMAssetInterface* Blueprint = GetAsset())
 			{
-				Tags = Blueprint->AssetVariant.Tags;
+				Tags = Blueprint->GetAssetVariant().Tags;
 			}
 			else
 			{
 				const FAssetData AssetData = GetAssetData();
-				if(AssetData.FindTag(GET_MEMBER_NAME_CHECKED(URigVMBlueprint, AssetVariant)))
+				if(AssetData.FindTag(TEXT("AssetVariant")))
 				{
 					//const FRigVMVariant& Variant = AssetData.GetTagValueRef<FRigVMVariant>(GET_MEMBER_NAME_CHECKED(URigVMBlueprint, AssetVariant));
 					//Tags = Variant.Tags;

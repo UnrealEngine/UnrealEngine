@@ -16,7 +16,7 @@
 #include "RigVMCore/RigVMStatistics.h"
 #include "RigVMModel/RigVMClient.h"
 #include "ControlRigValidationPass.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
 #include "Rigs/RigModuleDefines.h"
 #include "ModularRigModel.h"
 
@@ -50,7 +50,9 @@ public:
 	CONTROLRIGDEVELOPER_API virtual UClass* GetRigVMEditorSettingsClass() const override;
 
 	// URigVMBlueprint interface
-	virtual UClass* GetRigVMBlueprintGeneratedClassPrototype() const override { return UControlRigBlueprintGeneratedClass::StaticClass(); }
+	UE_DEPRECATED(5.7, "Please use GetRigVMGeneratedClassPrototype")
+	virtual UClass* GetRigVMBlueprintGeneratedClassPrototype() const { return UControlRigBlueprintGeneratedClass::StaticClass(); }
+	virtual UClass* GetRigVMGeneratedClassPrototype() const override { return UControlRigBlueprintGeneratedClass::StaticClass(); }
 	CONTROLRIGDEVELOPER_API virtual TArray<FString> GeneratePythonCommands(const FString InNewBlueprintName) override;
 	CONTROLRIGDEVELOPER_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 #if WITH_EDITOR
@@ -334,7 +336,7 @@ public:
 	CONTROLRIGDEVELOPER_API void PropagateModuleHierarchyFromBPToInstances() const;
 	CONTROLRIGDEVELOPER_API void UpdateModularDependencyDelegates();
 	CONTROLRIGDEVELOPER_API void OnModularDependencyVMCompiled(UObject* InBlueprint, URigVM* InVM, FRigVMExtendedExecuteContext& InExecuteContext);
-	CONTROLRIGDEVELOPER_API void OnModularDependencyChanged(URigVMBlueprint* InBlueprint);
+	CONTROLRIGDEVELOPER_API void OnModularDependencyChanged(TRigVMAssetInterfacePtr InBlueprint);
 	CONTROLRIGDEVELOPER_API void RequestConstructionOnAllModules();
 	CONTROLRIGDEVELOPER_API void RefreshModuleVariables();
 	CONTROLRIGDEVELOPER_API void RefreshModuleVariables(const FRigModuleReference* InModule);

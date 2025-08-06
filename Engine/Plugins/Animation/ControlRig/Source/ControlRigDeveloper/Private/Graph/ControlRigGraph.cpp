@@ -18,13 +18,13 @@ UControlRigGraph::UControlRigGraph()
 	bIsFunctionDefinition = false;
 }
 
-void UControlRigGraph::InitializeFromBlueprint(URigVMBlueprint* InBlueprint)
+void UControlRigGraph::InitializeFromAsset(TRigVMAssetInterfacePtr InAsset)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	Super::InitializeFromBlueprint(InBlueprint);
+	Super::InitializeFromAsset(InAsset);
 
-	const UControlRigBlueprint* ControlRigBlueprint = CastChecked<UControlRigBlueprint>(InBlueprint);
+	const UControlRigBlueprint* ControlRigBlueprint = CastChecked<UControlRigBlueprint>(InAsset->GetObject());
 	URigHierarchy* Hierarchy = ControlRigBlueprint->Hierarchy;
 
 	if(UControlRig* ControlRig = Cast<UControlRig>(ControlRigBlueprint->GetObjectBeingDebugged()))
@@ -166,7 +166,7 @@ const TArray<TSharedPtr<FRigVMStringWithTag>>* UControlRigGraph::GetElementNameL
 	
 	if(!ElementNameLists.Contains(InElementType))
 	{
-		const UControlRigBlueprint* Blueprint = Cast<UControlRigBlueprint>(GetBlueprint());
+		const UControlRigBlueprint* Blueprint = Cast<UControlRigBlueprint>(GetAsset()->GetObject());
 		if(Blueprint == nullptr)
 		{
 			return &EmptyElementNameList;
@@ -216,7 +216,7 @@ const TArray<TSharedPtr<FRigVMStringWithTag>> UControlRigGraph::GetSelectedEleme
 		return OuterGraph->GetSelectedElementsNameList();
 	}
 	
-	const UControlRigBlueprint* Blueprint = CastChecked<UControlRigBlueprint>(GetBlueprint());
+	const UControlRigBlueprint* Blueprint = CastChecked<UControlRigBlueprint>(GetAsset()->GetObject());
 	if(Blueprint == nullptr)
 	{
 		return Result;
@@ -253,7 +253,7 @@ const TArray<TSharedPtr<FRigVMStringWithTag>>* UControlRigGraph::GetShapeNameLis
 
 FReply UControlRigGraph::HandleGetSelectedClicked(URigVMEdGraph* InEdGraph, URigVMPin* InPin, FString InDefaultValue)
 {
-	UControlRigBlueprint* RigVMBlueprint = CastChecked<UControlRigBlueprint>(InEdGraph->GetBlueprint());
+	UControlRigBlueprint* RigVMBlueprint = CastChecked<UControlRigBlueprint>(InEdGraph->GetAsset()->GetObject());
 	if(InPin->GetCustomWidgetName() == TEXT("ElementName"))
 	{
 		if (URigVMPin* ParentPin = InPin->GetParentPin())
@@ -308,7 +308,7 @@ FReply UControlRigGraph::HandleGetSelectedClicked(URigVMEdGraph* InEdGraph, URig
 
 FReply UControlRigGraph::HandleBrowseClicked(URigVMEdGraph* InEdGraph, URigVMPin* InPin, FString InDefaultValue)
 {
-	UControlRigBlueprint* RigVMBlueprint = CastChecked<UControlRigBlueprint>(InEdGraph->GetBlueprint());
+	UControlRigBlueprint* RigVMBlueprint = CastChecked<UControlRigBlueprint>(InEdGraph->GetAsset()->GetObject());
 	URigVMPin* KeyPin = InPin->GetParentPin();
 	if(KeyPin && KeyPin->GetCPPTypeObject() == FRigElementKey::StaticStruct())
 	{

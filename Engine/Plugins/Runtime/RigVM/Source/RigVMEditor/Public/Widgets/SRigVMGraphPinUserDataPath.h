@@ -9,7 +9,7 @@
 #include "Widgets/Input/SButton.h"
 #include "SGraphPin.h"
 #include "RigVMModel/RigVMPin.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
 #include "RigVMCore/RigVMAssetUserData.h"
 #include "IPropertyAccessEditor.h"
 
@@ -42,7 +42,7 @@ protected:
 	UE_API void FillUserDataPathMenu( FMenuBuilder& InMenuBuilder, FString InParentPath );
 	UE_API void HandleSetUserDataPath(FString InUserDataPath);
 
-	UE_API URigVMBlueprint* GetBlueprint() const;
+	UE_API TRigVMAssetInterfacePtr GetRigVMAsset() const;
 	UE_API FString GetUserDataNameSpace(URigVMPin* ModelPin) const;
 	UE_API FString GetUserDataNameSpace() const;
 	UE_API const UNameSpacedUserData* GetUserDataObject() const;

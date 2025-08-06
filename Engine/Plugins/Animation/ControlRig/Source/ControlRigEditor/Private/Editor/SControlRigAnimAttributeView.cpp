@@ -18,7 +18,7 @@ SControlRigAnimAttributeView::~SControlRigAnimAttributeView()
 {
 	StopObservingCurrentControlRig();
 	
-	ControlRigBlueprint->OnSetObjectBeingDebugged().RemoveAll(this);
+	ControlRigBlueprint->UBlueprint::OnSetObjectBeingDebugged().RemoveAll(this);
 }
 
 void SControlRigAnimAttributeView::Construct(const FArguments& InArgs, TSharedRef<IControlRigBaseEditor> InControlRigEditor)
@@ -32,7 +32,7 @@ void SControlRigAnimAttributeView::Construct(const FArguments& InArgs, TSharedRe
 
 	ControlRigEditor = InControlRigEditor;
 	ControlRigBlueprint = ControlRigEditor.Pin()->GetControlRigBlueprint();
-	ControlRigBlueprint->OnSetObjectBeingDebugged().AddRaw(this, &SControlRigAnimAttributeView::HandleSetObjectBeingDebugged);
+	ControlRigBlueprint->UBlueprint::OnSetObjectBeingDebugged().AddRaw(this, &SControlRigAnimAttributeView::HandleSetObjectBeingDebugged);
 
 	if (UControlRig* ControlRig = Cast<UControlRig>(ControlRigBlueprint->GetObjectBeingDebugged()))
 	{

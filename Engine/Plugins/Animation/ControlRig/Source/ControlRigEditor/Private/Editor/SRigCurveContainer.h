@@ -248,7 +248,7 @@ private:
 	void OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
 	void OnPostConstruction(UControlRig* InControlRig, const FName& InName);
 	void HandleSetObjectBeingDebugged(UObject* InObject);
-	void HandleRefreshEditorFromBlueprint(URigVMBlueprint* InBlueprint);
+	void HandleRefreshEditorFromBlueprint(TRigVMAssetInterfacePtr InBlueprint);
 
 	// import curve part
 	void ImportCurve(const FAssetData& InAssetData);

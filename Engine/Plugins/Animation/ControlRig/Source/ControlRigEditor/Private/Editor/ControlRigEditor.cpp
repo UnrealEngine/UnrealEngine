@@ -187,7 +187,7 @@ UControlRigBlueprint* GetControlRigBlueprintFromContext(const UUnrealEdViewportT
 				const TSharedRef<FControlRigEditor>& Editor =
 					StaticCastSharedRef<FControlRigEditor>(AnimViewportClient->GetAssetEditorToolkit());
 
-				return Cast<UControlRigBlueprint>(Editor->GetRigVMBlueprint());
+				return Cast<UControlRigBlueprint>(Editor->GetRigVMAsset().GetObject());
 			}
 		}
 	}
@@ -369,7 +369,7 @@ void FControlRigBaseEditor::CreateEmptyGraphContentImpl(URigVMController* InCont
 
 UControlRigBlueprint* FControlRigBaseEditor::GetControlRigBlueprint() const
 {
-	return Cast<UControlRigBlueprint>(GetRigVMBlueprint());
+	return Cast<UControlRigBlueprint>(GetRigVMAsset().GetObject());
 }
 
 UControlRig* FControlRigBaseEditor::GetControlRig() const
@@ -390,13 +390,13 @@ URigHierarchy* FControlRigBaseEditor::GetHierarchyBeingDebugged() const
 	return nullptr;
 }
 
-void FControlRigBaseEditor::InitRigVMEditorImpl(const EToolkitMode::Type Mode, const TSharedPtr<class IToolkitHost>& InitToolkitHost, class URigVMBlueprint* InRigVMBlueprint)
+void FControlRigBaseEditor::InitRigVMEditorImpl(const EToolkitMode::Type Mode, const TSharedPtr<class IToolkitHost>& InitToolkitHost, TRigVMAssetInterfacePtr InRigVMBlueprint)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
 	InitRigVMEditorSuper(Mode, InitToolkitHost, InRigVMBlueprint);
 
-	UControlRigBlueprint* ControlRigBlueprint = CastChecked<UControlRigBlueprint>(InRigVMBlueprint);
+	UControlRigBlueprint* ControlRigBlueprint = CastChecked<UControlRigBlueprint>(InRigVMBlueprint->GetObject());
 
 	CreatePersonaToolKitIfRequired();
 	UControlRigBlueprint::sCurrentlyOpenedRigBlueprints.AddUnique(ControlRigBlueprint);
@@ -435,7 +435,7 @@ void FControlRigBaseEditor::InitRigVMEditorImpl(const EToolkitMode::Type Mode, c
 		if (ControlRigBlueprint->IsModularRig())
 		{
 			SchematicModel->SetEditor(SharedRef());
-			ControlRigBlueprint->OnSetObjectBeingDebugged().AddSP(SchematicModel.Get(), &FControlRigSchematicModel::OnSetObjectBeingDebugged);
+			ControlRigBlueprint->IRigVMAssetInterface::OnSetObjectBeingDebugged().AddSP(SchematicModel.Get(), &FControlRigSchematicModel::OnSetObjectBeingDebugged);
 			ControlRigBlueprint->GetModularRigController()->OnModified().AddSP(SchematicModel.Get(), &FControlRigSchematicModel::HandleModularRigModified);
 		}
 
@@ -1050,7 +1050,7 @@ void FControlRigBaseEditor::SetEventQueueImpl(TArray<FName> InEventQueue, bool b
 	}
 
 	TArray<FRigElementKey> PreviousSelection;
-	if (UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(GetRigVMBlueprint()))
+	if (UControlRigBlueprint* RigBlueprint = GetControlRigBlueprint())
 	{
 		if(bCompile)
 		{
@@ -1079,7 +1079,7 @@ void FControlRigBaseEditor::SetEventQueueImpl(TArray<FName> InEventQueue, bool b
 	{
 		if (InEventQueue.Num() > 0)
 		{
-			if (UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(GetRigVMBlueprint()))
+			if (UControlRigBlueprint* RigBlueprint = GetControlRigBlueprint())
 			{
 				RigBlueprint->Validator->SetControlRig(ControlRig);
 
@@ -1202,7 +1202,7 @@ void FControlRigBaseEditor::HandleSetObjectBeingDebuggedImpl(UObject* InObject)
 	HandleSetObjectBeingDebuggedSuper(InObject);
 	
 	UControlRig* DebuggedControlRig = Cast<UControlRig>(InObject);
-	if(UControlRig* PreviouslyDebuggedControlRig = Cast<UControlRig>(GetRigVMBlueprint()->GetObjectBeingDebugged()))
+	if(UControlRig* PreviouslyDebuggedControlRig = Cast<UControlRig>(GetRigVMAsset()->GetObjectBeingDebugged()))
 	{
 		if(!URigVMHost::IsGarbageOrDestroyed(PreviouslyDebuggedControlRig))
 		{
@@ -1215,7 +1215,7 @@ void FControlRigBaseEditor::HandleSetObjectBeingDebuggedImpl(UObject* InObject)
 		}
 	}
 
-	if (UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(GetRigVMBlueprint()))
+	if (UControlRigBlueprint* RigBlueprint = GetControlRigBlueprint())
 	{
 		RigBlueprint->Validator->SetControlRig(DebuggedControlRig);
 	}
@@ -1255,7 +1255,7 @@ void FControlRigBaseEditor::HandleSetObjectBeingDebuggedImpl(UObject* InObject)
 			if(bShouldExecute)
 			{
 				DebuggedControlRig->SetBoneInitialTransformsFromSkeletalMeshComponent(EditorSkelComp);
-				if(UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(GetRigVMBlueprint()))
+				if(UControlRigBlueprint* RigBlueprint = GetControlRigBlueprint())
 				{
 					// copy the initial transforms back to the blueprint
 					// no need to call modify here since this code only modifies the bp if the preview mesh changed
@@ -1343,7 +1343,7 @@ void FControlRigBaseEditor::SetDetailViewForRigElements(const TArray<FRigHierarc
 
 	ClearDetailObject();
 
-	UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(GetRigVMBlueprint());
+	UControlRigBlueprint* RigBlueprint = GetControlRigBlueprint();
 	URigHierarchy* HierarchyBeingDebugged = GetHierarchyBeingDebugged();
 	TArray<UObject*> Objects;
 
@@ -1357,7 +1357,7 @@ void FControlRigBaseEditor::SetDetailViewForRigElements(const TArray<FRigHierarc
 				continue;
 			}
 
-			URigVMDetailsViewWrapperObject* WrapperObject = URigVMDetailsViewWrapperObject::MakeInstance(GetDetailWrapperClass(), GetRigVMBlueprint(), Element->GetScriptStruct(), (uint8*)Element, HierarchyBeingDebugged);
+			URigVMDetailsViewWrapperObject* WrapperObject = URigVMDetailsViewWrapperObject::MakeInstance(GetDetailWrapperClass(), GetRigVMAsset()->GetObject(), Element->GetScriptStruct(), (uint8*)Element, HierarchyBeingDebugged);
 			WrapperObject->GetWrappedPropertyChangedChainEvent().AddSP(SharedRef(), &FControlRigBaseEditor::OnWrappedPropertyChangedChainEvent);
 			WrapperObject->AddToRoot();
 
@@ -1371,7 +1371,7 @@ void FControlRigBaseEditor::SetDetailViewForRigElements(const TArray<FRigHierarc
 				continue;
 			}
 
-			URigVMDetailsViewWrapperObject* WrapperObject = URigVMDetailsViewWrapperObject::MakeInstance(GetDetailWrapperClass(), GetRigVMBlueprint(), Component->GetScriptStruct(), (uint8*)Component, HierarchyBeingDebugged);
+			URigVMDetailsViewWrapperObject* WrapperObject = URigVMDetailsViewWrapperObject::MakeInstance(GetDetailWrapperClass(), GetRigVMAsset()->GetObject(), Component->GetScriptStruct(), (uint8*)Component, HierarchyBeingDebugged);
 			WrapperObject->GetWrappedPropertyChangedChainEvent().AddSP(SharedRef(), &FControlRigBaseEditor::OnWrappedPropertyChangedChainEvent);
 			WrapperObject->AddToRoot();
 
@@ -1511,7 +1511,7 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 
 	ClearDetailObject();
 
-	UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(GetRigVMBlueprint());
+	UControlRigBlueprint* RigBlueprint = GetControlRigBlueprint();
 	UModularRig* RigBeingDebugged = Cast<UModularRig>(RigBlueprint->GetDebuggedControlRig());
 
 	if (!RigBeingDebugged)
@@ -1992,7 +1992,7 @@ void FControlRigBaseEditor::SaveAsset_ExecuteImpl()
 	SaveAsset_ExecuteSuper();
 
 	// Save the new state of the hierarchy in the default object, so that it has the correct values on load
-	UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(GetRigVMBlueprint());
+	UControlRigBlueprint* RigBlueprint = GetControlRigBlueprint();
 	if(const UControlRig* ControlRig = GetControlRig())
 	{
 		UControlRig* CDO = ControlRig->GetClass()->GetDefaultObject<UControlRig>();
@@ -2010,7 +2010,7 @@ void FControlRigBaseEditor::SaveAssetAs_ExecuteImpl()
 	SaveAssetAs_ExecuteSuper();
 
 	// Save the new state of the hierarchy in the default object, so that it has the correct values on load
-	UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(GetRigVMBlueprint());
+	UControlRigBlueprint* RigBlueprint = GetControlRigBlueprint();
 	if(const UControlRig* ControlRig = GetControlRig())
 	{
 		UControlRig* CDO = ControlRig->GetClass()->GetDefaultObject<UControlRig>();
@@ -2025,7 +2025,7 @@ void FControlRigBaseEditor::SaveAssetAs_ExecuteImpl()
 
 bool FControlRigBaseEditor::IsModularRig() const
 {
-	if(UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(GetRigVMBlueprint()))
+	if(UControlRigBlueprint* RigBlueprint = GetControlRigBlueprint())
 	{
 		return RigBlueprint->IsModularRig();
 	}
@@ -2034,7 +2034,7 @@ bool FControlRigBaseEditor::IsModularRig() const
 
 bool FControlRigBaseEditor::IsRigModule() const
 {
-	if(UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(GetRigVMBlueprint()))
+	if(UControlRigBlueprint* RigBlueprint = GetControlRigBlueprint())
 	{
 		return RigBlueprint->IsControlRigModule();
 	}
@@ -2109,7 +2109,7 @@ void FControlRigBaseEditor::PostTransactionImpl(bool bSuccess, const FTransactio
 		return;
 	}
 
-	UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(GetRigVMBlueprint());
+	UControlRigBlueprint* RigBlueprint = GetControlRigBlueprint();
 	if(RigBlueprint == nullptr)
 	{
 		return;
@@ -2400,17 +2400,17 @@ void FControlRigBaseEditor::HandleViewportCreated(const TSharedRef<class IPerson
 	// TODO: this is duplicated code from FAnimBlueprintEditor, would be nice to consolidate. 
 	auto GetCompilationStateText = [this]()
 	{
-		if (UBlueprint* Blueprint = GetRigVMBlueprint())
+		if (TRigVMAssetInterfacePtr Blueprint = GetRigVMAsset())
 		{
-			switch (Blueprint->Status)
+			switch (Blueprint->GetAssetStatus())
 			{
-			case BS_UpToDate:
-			case BS_UpToDateWithWarnings:
+			case RVMA_UpToDate:
+			case RVMA_UpToDateWithWarnings:
 				// Fall thru and return empty string
 				break;
-			case BS_Dirty:
+			case RVMA_Dirty:
 				return LOCTEXT("ControlRigBP_Dirty", "Preview out of date");
-			case BS_Error:
+			case RVMA_Error:
 				return LOCTEXT("ControlRigBP_CompileError", "Compile Error");
 			default:
 				return LOCTEXT("ControlRigBP_UnknownStatus", "Unknown Status");
@@ -2449,7 +2449,7 @@ void FControlRigBaseEditor::HandleViewportCreated(const TSharedRef<class IPerson
 
 	auto CompileBlueprint = [this]()
 	{
-		if (UBlueprint* Blueprint = GetRigVMBlueprint())
+		if (TRigVMAssetInterfacePtr Blueprint = GetRigVMAsset())
 		{
 			if (!Blueprint->IsUpToDate())
 			{
@@ -2462,9 +2462,9 @@ void FControlRigBaseEditor::HandleViewportCreated(const TSharedRef<class IPerson
 
 	auto GetErrorSeverity = [this]()
 	{
-		if (UBlueprint* Blueprint = GetRigVMBlueprint())
+		if (TRigVMAssetInterfacePtr Blueprint = GetRigVMAsset())
 		{
-			return (Blueprint->Status == BS_Error) ? EMessageSeverity::Error : EMessageSeverity::Warning;
+			return (Blueprint->GetAssetStatus() == RVMA_Error) ? EMessageSeverity::Error : EMessageSeverity::Warning;
 		}
 
 		return EMessageSeverity::Warning;
@@ -2472,9 +2472,9 @@ void FControlRigBaseEditor::HandleViewportCreated(const TSharedRef<class IPerson
 
 	auto GetIcon = [this]()
 	{
-		if (UBlueprint* Blueprint = GetRigVMBlueprint())
+		if (TRigVMAssetInterfacePtr Blueprint = GetRigVMAsset())
 		{
-			return (Blueprint->Status == BS_Error) ? FEditorFontGlyphs::Exclamation_Triangle : FEditorFontGlyphs::Eye;
+			return (Blueprint->GetAssetStatus() == RVMA_Error) ? FEditorFontGlyphs::Exclamation_Triangle : FEditorFontGlyphs::Eye;
 		}
 
 		return FEditorFontGlyphs::Eye;
@@ -2937,7 +2937,7 @@ void FControlRigBaseEditor::HandleViewportCreated(const TSharedRef<class IPerson
 	{
 		AnimViewportClient->OnSetBoneSize.BindLambda([this](float InBoneSize)
 		{
-			if (UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(GetRigVMBlueprint()))
+			if (UControlRigBlueprint* RigBlueprint = GetControlRigBlueprint())
 			{
 				RigBlueprint->Modify();
 				RigBlueprint->DebugBoneRadius = InBoneSize;
@@ -2946,7 +2946,7 @@ void FControlRigBaseEditor::HandleViewportCreated(const TSharedRef<class IPerson
 		
 		AnimViewportClient->OnGetBoneSize.BindLambda([this]() -> float
 		{
-			if (UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(GetRigVMBlueprint()))
+			if (UControlRigBlueprint* RigBlueprint = GetControlRigBlueprint())
 			{
 				return RigBlueprint->DebugBoneRadius;
 			}
@@ -3165,7 +3165,7 @@ void FControlRigBaseEditor::HandlePreviewSceneCreated(const TSharedRef<IPersonaP
 	if (FWorldContext* WorldContext = GEngine->GetWorldContextFromWorld(InPersonaPreviewScene->GetWorld()))
 	{
 		static constexpr TCHAR Format[] = TEXT("ControlRigEditor (%s)");
-		WorldContext->CustomDescription = FString::Printf(Format, *GetRigVMBlueprint()->GetName());
+		WorldContext->CustomDescription = FString::Printf(Format, *GetRigVMAsset()->GetObject()->GetName());
 	}
 
 	AAnimationEditorPreviewActor* Actor = InPersonaPreviewScene->GetWorld()->SpawnActor<AAnimationEditorPreviewActor>(AAnimationEditorPreviewActor::StaticClass(), FTransform::Identity);
@@ -3208,7 +3208,7 @@ void FControlRigBaseEditor::UpdateRigVMHostImpl()
 
 	UpdateRigVMHostSuper();
 
-	UControlRigBlueprint* Blueprint = Cast<UControlRigBlueprint>(GetRigVMBlueprint());
+	UControlRigBlueprint* Blueprint = GetControlRigBlueprint();
 	if(UClass* Class = Blueprint->GeneratedClass)
 	{
 		UControlRigSkeletalMeshComponent* EditorSkelComp = Cast<UControlRigSkeletalMeshComponent>(GetPersonaToolkit()->GetPreviewScene()->GetPreviewMeshComponent());
@@ -3583,7 +3583,7 @@ void FControlRigBaseEditor::GenerateEventQueueMenuContentImpl(FMenuBuilder& Menu
     MenuBuilder.AddMenuEntry(FControlRigEditorCommands::Get().BackwardsAndForwardsSolveEvent, TEXT("BackwardsAndForwards"), TAttribute<FText>(), TAttribute<FText>(), GetEventQueueIconImpl(BackwardsAndForwardsSolveEventQueue));
     MenuBuilder.EndSection();
 
-    if (const UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(GetRigVMBlueprint()))
+    if (const UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(GetRigVMAsset()->GetObject()))
     {
     	URigVMEdGraphSchema* Schema = CastChecked<URigVMEdGraphSchema>(RigBlueprint->GetRigVMEdGraphSchemaClass()->GetDefaultObject());
     	
@@ -3674,7 +3674,7 @@ FTransform FControlRigBaseEditor::GetRigElementTransform(const FRigElementKey& I
 
 	if(bOnDebugInstance)
 	{
-		UControlRig* DebuggedControlRig = Cast<UControlRig>(GetRigVMBlueprint()->GetObjectBeingDebugged());
+		UControlRig* DebuggedControlRig = Cast<UControlRig>(GetRigVMAsset()->GetObjectBeingDebugged());
 		if (DebuggedControlRig == nullptr)
 		{
 			DebuggedControlRig = GetControlRig();
@@ -4077,7 +4077,7 @@ EVisibility FControlRigBaseEditor::GetDirectManipulationVisibility() const
 
 FText FControlRigBaseEditor::GetDirectionManipulationText() const
 {
-	if (UControlRig* DebuggedControlRig = Cast<UControlRig>(GetRigVMBlueprint()->GetObjectBeingDebugged()))
+	if (UControlRig* DebuggedControlRig = Cast<UControlRig>(GetRigVMAsset()->GetObjectBeingDebugged()))
 	{
 		if (URigHierarchy* Hierarchy = DebuggedControlRig->GetHierarchy())
 		{
@@ -4109,7 +4109,7 @@ void FControlRigBaseEditor::OnDirectManipulationChanged(TSharedPtr<FString> NewV
 		return;
 	}
 	
-	UControlRigBlueprint* ControlRigBlueprint = CastChecked<UControlRigBlueprint>(GetRigVMBlueprint());
+	UControlRigBlueprint* ControlRigBlueprint = CastChecked<UControlRigBlueprint>(GetRigVMAsset().GetObject());
 	if(ControlRigBlueprint == nullptr)
 	{
 		return;
@@ -4142,7 +4142,7 @@ const TArray<FRigDirectManipulationTarget> FControlRigBaseEditor::GetDirectManip
 {
 	if(DirectManipulationSubject.IsValid())
 	{
-		if (UControlRig* DebuggedControlRig = Cast<UControlRig>(GetRigVMBlueprint()->GetObjectBeingDebugged()))
+		if (UControlRig* DebuggedControlRig = Cast<UControlRig>(GetRigVMAsset()->GetObjectBeingDebugged()))
 		{
 			if(const URigVMUnitNode* Node = DirectManipulationSubject.Get())
 			{
@@ -4368,7 +4368,7 @@ void FControlRigBaseEditor::OnHierarchyChanged()
 
 void FControlRigBaseEditor::OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)
 {
-	UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(GetRigVMBlueprint());
+	UControlRigBlueprint* RigBlueprint = GetControlRigBlueprint();
 	if(RigBlueprint == nullptr)
 	{
 		return;
@@ -4593,7 +4593,7 @@ void FControlRigBaseEditor::OnHierarchyModified_AnyThread(ERigHierarchyNotificat
 						else
 						{
 							// only clear the details if we are not looking at a transient control
-							if (UControlRig* DebuggedControlRig = Cast<UControlRig>(GetRigVMBlueprint()->GetObjectBeingDebugged()))
+							if (UControlRig* DebuggedControlRig = Cast<UControlRig>(GetRigVMAsset()->GetObjectBeingDebugged()))
 							{
 								if(DebuggedControlRig->RigUnitManipulationInfos.IsEmpty())
 								{
@@ -4753,7 +4753,7 @@ void FControlRigBaseEditor::HandleModularRigModified(EModularRigNotification InN
 	}
 }
 
-void FControlRigBaseEditor::HandlePostCompileModularRigs(URigVMBlueprint* InBlueprint)
+void FControlRigBaseEditor::HandlePostCompileModularRigs(TRigVMAssetInterfacePtr InBlueprint)
 {
 	RefreshDetailView();
 }
@@ -4761,7 +4761,7 @@ void FControlRigBaseEditor::HandlePostCompileModularRigs(URigVMBlueprint* InBlue
 void FControlRigBaseEditor::SwapModuleWithinAsset()
 {
 	const UControlRigBlueprint* Blueprint = GetControlRigBlueprint();
-	const FAssetData Asset = UE::RigVM::Editor::Tools::FindAssetFromAnyPath(GetRigVMBlueprint()->GetPathName(), true);
+	const FAssetData Asset = UE::RigVM::Editor::Tools::FindAssetFromAnyPath(GetRigVMAsset()->GetObject()->GetPathName(), true);
 	SRigVMSwapAssetReferencesWidget::FArguments WidgetArgs;
 
 	FRigVMAssetDataFilter FilterModules = FRigVMAssetDataFilter::CreateLambda([](const FAssetData& AssetData)
@@ -4844,7 +4844,7 @@ void FControlRigBaseEditor::SwapModuleWithinAsset()
 void FControlRigBaseEditor::SwapModuleAcrossProject()
 {
 	const UControlRigBlueprint* Blueprint = GetControlRigBlueprint();
-	const FAssetData Asset = UE::RigVM::Editor::Tools::FindAssetFromAnyPath(GetRigVMBlueprint()->GetPathName(), true);
+	const FAssetData Asset = UE::RigVM::Editor::Tools::FindAssetFromAnyPath(GetRigVMAsset()->GetObject()->GetPathName(), true);
 	SRigVMSwapAssetReferencesWidget::FArguments WidgetArgs;
 
 	FRigVMAssetDataFilter FilterModules = FRigVMAssetDataFilter::CreateLambda([](const FAssetData& AssetData)
@@ -4929,7 +4929,7 @@ void FControlRigBaseEditor::UpdateBoneModification(FName BoneName, const FTransf
 		}
 		
 		TMap<FName, FTransform>* TransformOverrideMap = &ControlRig->TransformOverrideForUserCreatedBones;
-		if (UControlRig* DebuggedControlRig = Cast<UControlRig>(GetRigVMBlueprint()->GetObjectBeingDebugged()))
+		if (UControlRig* DebuggedControlRig = Cast<UControlRig>(GetRigVMAsset()->GetObjectBeingDebugged()))
 		{
 			TransformOverrideMap = &DebuggedControlRig->TransformOverrideForUserCreatedBones;
 		}
@@ -4951,7 +4951,7 @@ void FControlRigBaseEditor::RemoveBoneModification(FName BoneName)
 		}
 
 		TMap<FName, FTransform>* TransformOverrideMap = &ControlRig->TransformOverrideForUserCreatedBones;
-		if (UControlRig* DebuggedControlRig = Cast<UControlRig>(GetRigVMBlueprint()->GetObjectBeingDebugged()))
+		if (UControlRig* DebuggedControlRig = Cast<UControlRig>(GetRigVMAsset()->GetObjectBeingDebugged()))
 		{
 			TransformOverrideMap = &DebuggedControlRig->TransformOverrideForUserCreatedBones;
 		}
@@ -4970,7 +4970,7 @@ void FControlRigBaseEditor::ResetAllBoneModification()
 		}
 
 		TMap<FName, FTransform>* TransformOverrideMap = &ControlRig->TransformOverrideForUserCreatedBones;
-		if (UControlRig* DebuggedControlRig = Cast<UControlRig>(GetRigVMBlueprint()->GetObjectBeingDebugged()))
+		if (UControlRig* DebuggedControlRig = Cast<UControlRig>(GetRigVMAsset()->GetObjectBeingDebugged()))
 		{
 			TransformOverrideMap = &DebuggedControlRig->TransformOverrideForUserCreatedBones;
 		}
@@ -6036,13 +6036,13 @@ void FControlRigBaseEditor::HandleMakeComponentGetterSetter(bool bIsGetter, TArr
 
 void FControlRigBaseEditor::HandleOnControlModified(UControlRig* Subject, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context)
 {
-	UControlRig* DebuggedControlRig = Cast<UControlRig>(GetRigVMBlueprint()->GetObjectBeingDebugged());
+	UControlRig* DebuggedControlRig = Cast<UControlRig>(GetRigVMAsset()->GetObjectBeingDebugged());
 	if (Subject != DebuggedControlRig)
 	{
 		return;
 	}
 
-	UControlRigBlueprint* Blueprint = Cast<UControlRigBlueprint>(GetRigVMBlueprint());
+	UControlRigBlueprint* Blueprint = GetControlRigBlueprint();
 	if (Blueprint == nullptr)
 	{
 		return;
@@ -6190,7 +6190,7 @@ void FControlRigBaseEditor::HandleOnControlModified(UControlRig* Subject, FRigCo
 	}
 }
 
-void FControlRigBaseEditor::HandleRefreshEditorFromBlueprintImpl(URigVMBlueprint* InBlueprint)
+void FControlRigBaseEditor::HandleRefreshEditorFromBlueprintImpl(TRigVMAssetInterfacePtr InBlueprint)
 {
 	OnHierarchyChanged();
 	HandleRefreshEditorFromBlueprintSuper(InBlueprint);

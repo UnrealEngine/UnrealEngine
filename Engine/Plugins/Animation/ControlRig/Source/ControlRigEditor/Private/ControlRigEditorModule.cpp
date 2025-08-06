@@ -104,6 +104,7 @@
 #include "Editor/ControlRigLegacyEditor.h"
 #endif
 #include "Editor/ControlRigNewEditor.h"
+#include "Graph/ControlRigGraphSchema.h"
 
 #if WITH_RIGVMLEGACYEDITOR
 #include "SKismetInspector.h"
@@ -318,9 +319,19 @@ void FControlRigEditorModule::ShutdownModule()
 	UnregisterPropertySectionMappings();
 }
 
-UClass* FControlRigEditorModule::GetRigVMBlueprintClass() const
+UClass* FControlRigEditorModule::GetRigVMAssetClass() const
 {
 	return UControlRigBlueprint::StaticClass();
+}
+
+UClass* FControlRigEditorModule::GetRigVMEdGraphSchemaClass() const
+{
+	return UControlRigGraphSchema::StaticClass();
+}
+
+UScriptStruct* FControlRigEditorModule::GetRigVMExecuteContextStruct() const
+{
+	return FControlRigExecuteContext::StaticStruct();
 }
 
 TSharedRef<FPropertySection> FControlRigEditorModule::RegisterPropertySection(FPropertyEditorModule& PropertyModule, FName ClassName, FName SectionName, FText DisplayName)
@@ -350,12 +361,12 @@ void FControlRigEditorModule::UnregisterPropertySectionMappings()
 	RegisteredPropertySections.Empty();
 }
 
-void FControlRigEditorModule::GetNodeContextMenuActions(IRigVMClientHost* RigVMClientHost,
-	const URigVMEdGraphNode* EdGraphNode, URigVMNode* ModelNode, UToolMenu* Menu) const
+void FControlRigEditorModule::GetNodeContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost,
+                                                        const URigVMEdGraphNode* EdGraphNode, URigVMNode* ModelNode, UToolMenu* Menu) const
 {
 	FRigVMEditorModule::GetNodeContextMenuActions(RigVMClientHost, EdGraphNode, ModelNode, Menu);
 
-	UControlRigBlueprint* ControlRigBlueprint = Cast<UControlRigBlueprint>(RigVMClientHost);
+	UControlRigBlueprint* ControlRigBlueprint = Cast<UControlRigBlueprint>(RigVMClientHost.GetObject());
 	if(ControlRigBlueprint == nullptr)
 	{
 		return;
@@ -541,7 +552,7 @@ void FControlRigEditorModule::GetNodeContextMenuActions(IRigVMClientHost* RigVMC
 		}
 	}
 
-	GetDirectManipulationMenuActions(RigVMClientHost, ModelNode, nullptr, Menu);
+	GetDirectManipulationMenuActions(RigVMClientHost.GetInterface(), ModelNode, nullptr, Menu);
 
 	if (RigElementsToSelect.Num() > 0)
 	{
@@ -719,10 +730,10 @@ void FControlRigEditorModule::GetNodeContextMenuActions(IRigVMClientHost* RigVMC
 	}
 }
 
-void FControlRigEditorModule::GetPinContextMenuActions(IRigVMClientHost* RigVMClientHost, const UEdGraphPin* EdGraphPin, URigVMPin* ModelPin, UToolMenu* Menu) const
+void FControlRigEditorModule::GetPinContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const UEdGraphPin* EdGraphPin, URigVMPin* ModelPin, UToolMenu* Menu) const
 {
 	FRigVMEditorModule::GetPinContextMenuActions(RigVMClientHost, EdGraphPin, ModelPin, Menu);
-	GetDirectManipulationMenuActions(RigVMClientHost, ModelPin->GetNode(), ModelPin, Menu);
+	GetDirectManipulationMenuActions(RigVMClientHost.GetInterface(), ModelPin->GetNode(), ModelPin, Menu);
 }
 
 bool FControlRigEditorModule::AssetsPublicFunctionsAllowed(const FAssetData& InAssetData) const

@@ -10,7 +10,7 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/STextComboBox.h"
 #include "RigVMBlueprintGeneratedClass.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
 #include "RigVMCore/RigVM.h"
 #include "InstancedPropertyBagStructureDataProvider.h"
 
@@ -37,7 +37,7 @@ void FRigVMLocalVariableDetailCustomization::CustomizeDetails(IDetailLayoutBuild
 		}
 		if (ensure(GraphBeingCustomized))
 		{
-			BlueprintBeingCustomized = GraphBeingCustomized->GetTypedOuter<URigVMBlueprint>();
+			BlueprintBeingCustomized = IRigVMAssetInterface::GetInterfaceOuter(GraphBeingCustomized);
 		}
 
 		NameValidator = FRigVMLocalVariableNameValidator(BlueprintBeingCustomized, GraphBeingCustomized, VariableDescription.Name);
@@ -92,12 +92,11 @@ void FRigVMLocalVariableDetailCustomization::CustomizeDetails(IDetailLayoutBuild
 
 	if (BlueprintBeingCustomized)
 	{
-		URigVMBlueprintGeneratedClass* RigClass = BlueprintBeingCustomized->GetRigVMBlueprintGeneratedClass();
-		URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(true /* create if needed */));
-		if (CDO->GetVM() != nullptr)
+		URigVM* VM = BlueprintBeingCustomized->GetVM(false);
+		if (VM != nullptr)
 		{
 			FString SourcePath = FString::Printf(TEXT("LocalVariableDefault::%s|%s::Const"), *GraphBeingCustomized->GetGraphName(), *VariableDescription.Name.ToString());
-			FRigVMMemoryStorageStruct* LiteralMemory = CDO->GetVM()->GetLiteralMemory();
+			FRigVMMemoryStorageStruct* LiteralMemory = VM->GetLiteralMemory();
 			FProperty* Property = LiteralMemory->FindPropertyByName(*SourcePath);
 			if (Property)
 			{

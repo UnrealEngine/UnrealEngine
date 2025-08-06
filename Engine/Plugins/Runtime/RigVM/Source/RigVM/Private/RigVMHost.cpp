@@ -132,7 +132,7 @@ void URigVMHost::Serialize(FArchive& Ar)
 	// to make sure they are loaded prior to the VM.
 	if (Ar.IsObjectReferenceCollector() && VM != nullptr)
 	{
-		const TArray<const UObject*> UserDefinedDependencies = GetUserDefinedDependencies({ GetDefaultMemoryByType(ERigVMMemoryType::Literal), GetDefaultMemoryByType(ERigVMMemoryType::Work) });
+		const TArray<const UObject*> UserDefinedDependencies = VM->GetUserDefinedDependencies({ GetDefaultMemoryByType(ERigVMMemoryType::Literal), GetDefaultMemoryByType(ERigVMMemoryType::Work) });
 		for (const UObject* UserDefinedDependency : UserDefinedDependencies)
 		{
 			if (Cast<UUserDefinedStruct>(UserDefinedDependency) ||

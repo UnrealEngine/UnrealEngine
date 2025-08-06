@@ -118,10 +118,10 @@ public:
 	
 protected:
 
-	virtual void InitRigVMEditorSuper(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, class URigVMBlueprint* InRigVMBlueprint) = 0;
+	virtual void InitRigVMEditorSuper(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, TRigVMAssetInterfacePtr InRigVMBlueprint) = 0;
 
 	virtual bool IsControlRigLegacyEditor() const = 0;
-	virtual URigVMBlueprint* GetRigVMBlueprint() const = 0;
+	virtual TRigVMAssetInterfacePtr GetRigVMAsset() const = 0;
 	virtual URigVMHost* GetRigVMHost() const = 0;
 	virtual bool IsEditorInitialized() const = 0;
 	
@@ -173,7 +173,7 @@ protected:
 	virtual FMenuBuilder GenerateBulkEditMenuSuper() = 0;
 	virtual TWeakPtr<class SGraphEditor> GetFocusedGraphEd() const = 0;
 	virtual void OnGraphNodeDropToPerformSuper(TSharedPtr<FDragDropOperation> InDragDropOp, UEdGraph* InGraph, const FVector2f& InNodePosition, const FVector2f& InScreenPosition) = 0;
-	virtual void HandleRefreshEditorFromBlueprintSuper(URigVMBlueprint* InBlueprint) = 0;
+	virtual void HandleRefreshEditorFromBlueprintSuper(TRigVMAssetInterfacePtr InBlueprint) = 0;
 	virtual void OnGraphNodeDropToPerform(TSharedPtr<FDragDropOperation> InDragDropOp, UEdGraph* InGraph, const FVector2f& InNodePosition, const FVector2f& InScreenPosition) = 0;
 	
 	virtual void OnCloseSuper() = 0;
@@ -187,8 +187,11 @@ public:
 	static FControlRigBaseEditor* GetFromAssetEditorInstance(IAssetEditorInstance* Instance);
 	virtual TSharedRef<FControlRigBaseEditor> SharedRef() override { return StaticCastSharedRef<FControlRigBaseEditor>(SharedControlRigEditorRef());}
 
+	// Gets the Control Rig Blueprint being edited/viewed
+	virtual UControlRigBlueprint* GetControlRigBlueprint() const override;
+
 protected:
-	void InitRigVMEditorImpl(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, class URigVMBlueprint* InRigVMBlueprint);
+	void InitRigVMEditorImpl(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, TRigVMAssetInterfacePtr InRigVMBlueprint);
 
 	virtual const FName GetEditorAppNameImpl() const;
 	virtual const FName GetEditorModeNameImpl() const;
@@ -242,9 +245,6 @@ protected:
 	//  FTickableEditorObject Interface
 	virtual void TickImpl(float DeltaTime);
 
-	// Gets the Control Rig Blueprint being edited/viewed
-	virtual UControlRigBlueprint* GetControlRigBlueprint() const override;
-
 	// returns the hierarchy being debugged
 	virtual UControlRig* GetControlRig() const override;
 
@@ -287,7 +287,7 @@ protected:
 	void HandleRigTypeChanged(UControlRigBlueprint* InBlueprint);
 
 	void HandleModularRigModified(EModularRigNotification InNotification, const FRigModuleReference* InModule);
-	void HandlePostCompileModularRigs(URigVMBlueprint* InBlueprint);
+	void HandlePostCompileModularRigs(TRigVMAssetInterfacePtr InBlueprint);
 	void SwapModuleWithinAsset();
 	void SwapModuleAcrossProject();
 
@@ -415,7 +415,7 @@ protected:
 
 	void HandleOnControlModified(UControlRig* Subject, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context);
 
-	virtual void HandleRefreshEditorFromBlueprintImpl(URigVMBlueprint* InBlueprint);
+	virtual void HandleRefreshEditorFromBlueprintImpl(TRigVMAssetInterfacePtr InBlueprint);
 
 	FText GetReplayAssetName() const;
 	FText GetReplayAssetTooltip() const;

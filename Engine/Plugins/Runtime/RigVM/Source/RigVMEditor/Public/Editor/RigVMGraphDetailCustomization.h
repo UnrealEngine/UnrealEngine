@@ -7,7 +7,7 @@
 #include "IDetailCustomNodeBuilder.h"
 #include "UObject/WeakObjectPtr.h"
 #include "EdGraph/RigVMEdGraph.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
 #include "Editor/RigVMNewEditor.h"
 #include "Editor/RigVMLegacyEditor.h"
 #include "SGraphPin.h"
@@ -120,7 +120,7 @@ public:
 		, GraphPtr(InGraph)
 		, WeakRigVMClientHost(InRigVMClientHost)
 		, RigVMEditorPtr(InEditor)
-		, NameValidator(nullptr, InGraph.Get(), InPin->GetFName()) // TODO check if missing Blueprint affects name validation
+		, NameValidator((const TRigVMAssetInterfacePtr)nullptr, InGraph.Get(), InPin->GetFName()) // TODO check if missing Blueprint affects name validation
 	{}
 
 private:
@@ -212,10 +212,10 @@ class FRigVMGraphDetailCustomization : public IDetailCustomization
 public:
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
 	static UE_API TSharedRef<IDetailCustomization> MakeInstance(TSharedPtr<IRigVMEditor> InBlueprintEditor, const UClass* InExpectedBlueprintClass);
-	UE_API FRigVMGraphDetailCustomization(TSharedPtr<IRigVMEditor> RigVMigEditor, URigVMBlueprint* RigVMBlueprint);
+	UE_API FRigVMGraphDetailCustomization(TSharedPtr<IRigVMEditor> RigVMigEditor, TRigVMAssetInterfacePtr RigVMBlueprint);
 #if WITH_RIGVMLEGACYEDITOR
 	static UE_API TSharedPtr<IDetailCustomization> MakeLegacyInstance(TSharedPtr<IBlueprintEditor> InBlueprintEditor, const UClass* InExpectedBlueprintClass);
-	UE_API FRigVMGraphDetailCustomization(TSharedPtr<IBlueprintEditor> RigVMigEditor, URigVMBlueprint* RigVMBlueprint);
+	UE_API FRigVMGraphDetailCustomization(TSharedPtr<IBlueprintEditor> RigVMigEditor, TRigVMAssetInterfacePtr RigVMBlueprint);
 #endif
 
 
@@ -230,7 +230,7 @@ private:
 	TWeakObjectPtr<URigVMEdGraph> GraphPtr;
 
 	/** The blueprint we are editing */
-	TWeakObjectPtr<URigVMBlueprint> RigVMBlueprintPtr;
+	TWeakInterfacePtr<IRigVMAssetInterface> RigVMBlueprintPtr;
 
 	TSharedPtr<FRigVMGraphDetailCustomizationImpl> RigVMGraphDetailCustomizationImpl;
 };
@@ -343,7 +343,7 @@ public:
 	UE_API void OnNameListComboBox(const FNameProperty* InProperty, const TArray<TSharedPtr<FRigVMStringWithTag>>* InNameList);
 	UE_API void CustomizeLiveValues(IDetailLayoutBuilder& DetailLayout);
 
-	URigVMBlueprint* BlueprintBeingCustomized;
+	TRigVMAssetInterfacePtr BlueprintBeingCustomized;
 	TArray<TWeakObjectPtr<URigVMDetailsViewWrapperObject>> ObjectsBeingCustomized;
 	TArray<TWeakObjectPtr<URigVMNode>> NodesBeingCustomized;
 	TMap<FName, TSharedPtr<SRigVMGraphPinNameListValueWidget>> NameListWidgets;
@@ -472,7 +472,7 @@ protected:
 
 	UE_API void HandleControlEnumChanged(TSharedPtr<FString> InEnumPath, ESelectInfo::Type InSelectType, TSharedRef<IPropertyHandle> InPropertyHandle);
 
-	URigVMBlueprint* BlueprintBeingCustomized;
+	TRigVMAssetInterfacePtr BlueprintBeingCustomized;
 	URigVMGraph* GraphBeingCustomized;
 	TArray<TWeakObjectPtr<UObject>> ObjectsBeingCustomized;
 	TArray<TSharedPtr<FStructOnScope>> StructsBeingCustomized;
@@ -610,7 +610,7 @@ protected:
 	void OnVectorComponentChanged(TSharedRef<class IPropertyHandle> InPropertyHandle, int32 InComponent, NumericType InValue, bool bIsCommit, ETextCommit::Type InCommitType = ETextCommit::Default)
 	{
 		URigVMController* Controller = nullptr;
-		if (TStrongObjectPtr<URigVMBlueprint> Blueprint = BlueprintBeingCustomized.Pin(); GraphBeingCustomized.IsValid())
+		if (TStrongObjectPtr<UObject> Blueprint = BlueprintBeingCustomized.GetWeakObjectPtr().Pin(); GraphBeingCustomized.IsValid())
 		{
 			Controller = BlueprintBeingCustomized->GetController(GraphBeingCustomized.Get());
 			if (bIsCommit)
@@ -691,7 +691,7 @@ protected:
         }
 	
 		URigVMController* Controller = nullptr;
-		if (TStrongObjectPtr<URigVMBlueprint> Blueprint = BlueprintBeingCustomized.Pin(); GraphBeingCustomized.IsValid())
+		if (TStrongObjectPtr<UObject> Blueprint = BlueprintBeingCustomized.GetWeakObjectPtr().Pin(); GraphBeingCustomized.IsValid())
 		{
 			Controller = BlueprintBeingCustomized->GetController(GraphBeingCustomized.Get());
 			if(bIsCommit)
@@ -733,7 +733,7 @@ protected:
 		return TEXT("Scale3D");
 	}
 
-	TWeakObjectPtr<URigVMBlueprint> BlueprintBeingCustomized;
+	TWeakInterfacePtr<IRigVMAssetInterface> BlueprintBeingCustomized;
 	TWeakObjectPtr<URigVMGraph> GraphBeingCustomized;
 };
 

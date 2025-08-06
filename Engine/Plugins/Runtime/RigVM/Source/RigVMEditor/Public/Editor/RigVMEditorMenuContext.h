@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RigVMAsset.h"
 #include "EdGraph/EdGraph.h"
 
 #include "RigVMEditorMenuContext.generated.h"
@@ -10,7 +11,6 @@
 #define UE_API RIGVMEDITOR_API
 
 class URigVMHost;
-class URigVMBlueprint;
 class IRigVMEditor;
 class URigVMGraph;
 class URigVMNode;
@@ -62,8 +62,11 @@ public:
 	UE_API void Init(TWeakPtr<IRigVMEditor> InRigVMEditor, const FRigVMEditorGraphMenuContext& InGraphMenuContext = FRigVMEditorGraphMenuContext());
 
 	/** Get the rigvm blueprint that we are editing */
-	UFUNCTION(BlueprintCallable, Category = RigVMEditor)
+	UFUNCTION(BlueprintCallable, Category = RigVMEditor, meta=(DeprecatedFunction, DeprecationMessage="GetRigVMBlueprint is deprecated. Please use GetRigVMAssetInterface instead." ))
     UE_API URigVMBlueprint* GetRigVMBlueprint() const;
+
+	UFUNCTION(BlueprintCallable, Category = RigVMEditor)
+	UE_API TScriptInterface<IRigVMAssetInterface> GetRigVMAsset() const;
 	
 	/** Get the active rigvm host instance in the viewport */
 	UFUNCTION(BlueprintCallable, Category = RigVMEditor)

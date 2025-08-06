@@ -3,17 +3,19 @@
 #include "RigVMBlueprintUtils.h"
 
 #include "BlueprintActionDatabase.h"
+#include "INotifyFieldValueChanged.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "RigVMCore/RigVMStruct.h"
 #include "UObject/UObjectIterator.h"
-#include "EdGraph/RigVMEdGraphNode.h"
-#include "RigVMBlueprint.h"
+#include "RigVMAsset.h"
+#include "EdGraph/RigVMEdGraph.h"
+#include "EdGraph/RigVMEdGraphSchema.h"
 #include "Kismet2/Kismet2NameValidators.h"
 #include "Stats/StatsHierarchical.h"
 
 #define LOCTEXT_NAMESPACE "RigVMBlueprintUtils"
 
-FName FRigVMBlueprintUtils::ValidateName(UBlueprint* InBlueprint, const FString& InName)
+FName FRigVMBlueprintUtils::ValidateName(TRigVMAssetInterfacePtr InBlueprint, const FString& InName)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
@@ -27,51 +29,121 @@ FName FRigVMBlueprintUtils::ValidateName(UBlueprint* InBlueprint, const FString&
 		Name.RightChopInline(12, EAllowShrinking::No);
 	}
 
-	TSharedPtr<FKismetNameValidator> NameValidator;
-	NameValidator = MakeShareable(new FKismetNameValidator(InBlueprint));
-
-	// Clean up BaseName to not contain any invalid characters, which will mean we can never find a legal name no matter how many numbers we add
-	if (NameValidator->IsValid(Name) == EValidatorResult::ContainsInvalidCharacters)
+	if (UBlueprint* Blueprint = Cast<UBlueprint>(InBlueprint.GetObject()))
 	{
-		for (TCHAR& TestChar : Name)
+		TSharedPtr<FKismetNameValidator> NameValidator;
+		NameValidator = MakeShareable(new FKismetNameValidator(Blueprint));
+
+		// Clean up BaseName to not contain any invalid characters, which will mean we can never find a legal name no matter how many numbers we add
+		if (NameValidator->IsValid(Name) == EValidatorResult::ContainsInvalidCharacters)
 		{
-			for (TCHAR BadChar : UE_BLUEPRINT_INVALID_NAME_CHARACTERS)
+			for (TCHAR& TestChar : Name)
 			{
-				if (TestChar == BadChar)
+				for (TCHAR BadChar : UE_BLUEPRINT_INVALID_NAME_CHARACTERS)
 				{
-					TestChar = TEXT('_');
-					break;
+					if (TestChar == BadChar)
+					{
+						TestChar = TEXT('_');
+						break;
+					}
 				}
 			}
 		}
-	}
 
-	if (UClass* ParentClass = InBlueprint->ParentClass)
-	{
-		FFieldVariant ExistingField = FindUFieldOrFProperty(ParentClass, *Name);
-		if (ExistingField)
+		if (UClass* ParentClass = Blueprint->ParentClass)
 		{
-			Name = FString::Printf(TEXT("%s_%d"), *Name, 0);
+			FFieldVariant ExistingField = FindUFieldOrFProperty(ParentClass, *Name);
+			if (ExistingField)
+			{
+				Name = FString::Printf(TEXT("%s_%d"), *Name, 0);
+			}
 		}
-	}
 
-	int32 Count = 0;
-	FString BaseName = Name;
-	while (NameValidator->IsValid(Name) != EValidatorResult::Ok)
-	{
-		// Calculate the number of digits in the number, adding 2 (1 extra to correctly count digits, another to account for the '_' that will be added to the name
-		int32 CountLength = Count > 0 ? (int32)log((double)Count) + 2 : 2;
-
-		// If the length of the final string will be too long, cut off the end so we can fit the number
-		if (CountLength + BaseName.Len() > NameValidator->GetMaximumNameLength())
+		int32 Count = 0;
+		FString BaseName = Name;
+		while (NameValidator->IsValid(Name) != EValidatorResult::Ok)
 		{
-			BaseName.LeftInline(NameValidator->GetMaximumNameLength() - CountLength);
+			// Calculate the number of digits in the number, adding 2 (1 extra to correctly count digits, another to account for the '_' that will be added to the name
+			int32 CountLength = Count > 0 ? (int32)log((double)Count) + 2 : 2;
+
+			// If the length of the final string will be too long, cut off the end so we can fit the number
+			if (CountLength + BaseName.Len() > NameValidator->GetMaximumNameLength())
+			{
+				BaseName.LeftInline(NameValidator->GetMaximumNameLength() - CountLength);
+			}
+			Name = FString::Printf(TEXT("%s_%d"), *BaseName, Count);
+			Count++;
 		}
-		Name = FString::Printf(TEXT("%s_%d"), *BaseName, Count);
-		Count++;
 	}
 
 	return *Name;
+}
+
+UEdGraphNode* FRigVMBlueprintUtils::GetNodeByGUID(const TRigVMAssetInterfacePtr InBlueprint, const FGuid& InNodeGuid)
+{
+	TArray<UEdGraphNode*> Nodes;
+	TArray<UEdGraph*> AllGraphs;
+	InBlueprint->GetAllEdGraphs(AllGraphs);
+	for(int32 i=0; i<AllGraphs.Num(); i++)
+	{
+		check(AllGraphs[i] != NULL);
+		TArray<UEdGraphNode*> GraphNodes;
+		AllGraphs[i]->GetNodesOfClass(GraphNodes);
+		Nodes.Append(GraphNodes);
+	}
+
+	for(UEdGraphNode* Node : Nodes)
+	{
+		if(Node->NodeGuid == InNodeGuid)
+		{
+			return Node;
+		}
+	}
+	return nullptr;
+}
+
+TRigVMAssetInterfacePtr FRigVMBlueprintUtils::FindAssetForGraph(const UEdGraph* Graph)
+{
+	for (UObject* TestOuter = Graph ? Graph->GetOuter() : nullptr; TestOuter; TestOuter = TestOuter->GetOuter())
+	{
+		if (TestOuter->Implements<URigVMAssetInterface>())
+		{
+			return TestOuter;
+		}
+	}
+
+	return nullptr;
+}
+
+TRigVMAssetInterfacePtr FRigVMBlueprintUtils::FindAssetForNode(const UEdGraphNode* Node)
+{
+	if (Node)
+	{
+		if (UEdGraph* Graph = Node->GetGraph())
+		{
+			return FindAssetForGraph(Node->GetGraph());
+		}
+	}
+	return nullptr;
+}
+
+FName FRigVMBlueprintUtils::FindUniqueVariableName(const IRigVMAssetInterface* InBlueprint, const FString& InBaseName)
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+
+	const TArray<FRigVMGraphVariableDescription> Variables = InBlueprint->GetAssetVariables();
+	FString NewName = InBaseName;
+	int32 Index = 0;
+	while (Variables.ContainsByPredicate([NewName](const FRigVMGraphVariableDescription& Variable)
+		{
+			return Variable.Name == NewName;
+		}))
+	{
+		Index++;
+		NewName = FString::Printf(TEXT("%s_%d"), *InBaseName, Index);
+	}
+
+	return *NewName;
 }
 
 void FRigVMBlueprintUtils::ForAllRigVMStructs(TFunction<void(UScriptStruct*)> InFunction)
@@ -91,63 +163,39 @@ void FRigVMBlueprintUtils::ForAllRigVMStructs(TFunction<void(UScriptStruct*)> In
 	}
 }
 
-void FRigVMBlueprintUtils::HandleReconstructAllNodes(UBlueprint* InBlueprint)
+void FRigVMBlueprintUtils::HandleReconstructAllBlueprintNodes(UBlueprint* InBlueprint)
+{
+	if (TRigVMAssetInterfacePtr Interface = InBlueprint)
+	{
+		HandleReconstructAllBlueprintNodes(Interface);
+	}
+}
+
+void FRigVMBlueprintUtils::HandleReconstructAllBlueprintNodes(TRigVMAssetInterfacePtr InBlueprint)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
 	return HandleRefreshAllNodes(InBlueprint);
 }
 
-void FRigVMBlueprintUtils::HandleRefreshAllNodes(UBlueprint* InBlueprint)
+void FRigVMBlueprintUtils::HandleRefreshAllNodes(TRigVMAssetInterfacePtr InBlueprint)
+{
+	InBlueprint->RefreshAllNodes();
+}
+
+void FRigVMBlueprintUtils::HandleRefreshAllBlueprintNodes(UBlueprint* InBlueprint)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
-#if WITH_EDITORONLY_DATA
-	// Avoid refreshing EdGraph nodes during cook
-	if (GIsCookerLoadingPackage)
+
+	if (TRigVMAssetInterfacePtr Blueprint = InBlueprint)
 	{
-		return;
+		Blueprint->RefreshAllNodes();
 	}
-	
-	if(const URigVMBlueprint* RigVMBlueprint = Cast<URigVMBlueprint>(InBlueprint))
-	{
-		// Avoid refreshing EdGraph if PostLoad() hasn't been called, since reconstruct node later
-		// can access model data that hasn't been fully loaded. And it is ok to skip here because
-		// the EdGraph will be reconstructed later when the CR editor
-		// initializes, as that is when the EdGraph is actually used.
-		if (RigVMBlueprint->HasAnyFlags(RF_NeedPostLoad))
-		{
-			return;
-		}
-		
-		if (RigVMBlueprint->GetDefaultModel() == nullptr)
-		{
-			return;
-		}
-
-		TArray<URigVMEdGraphNode*> AllNodes;
-		FBlueprintEditorUtils::GetAllNodesOfClass(RigVMBlueprint, AllNodes);
-
-		for (URigVMEdGraphNode* Node : AllNodes)
-		{
-			Node->SetFlags(RF_Transient);
-		}
-
-		for(URigVMEdGraphNode* Node : AllNodes)
-		{
-			Node->ReconstructNode();
-		}
-
-		for (URigVMEdGraphNode* Node : AllNodes)
-		{
-			Node->ClearFlags(RF_Transient);
-		}
-	}
-#endif
 }
 
 void FRigVMBlueprintUtils::HandleAssetDeleted(const FAssetData& InAssetData)
 {
-	if (InAssetData.GetClass() && InAssetData.GetClass()->IsChildOf(URigVMBlueprint::StaticClass()))
+	if (InAssetData.GetClass() && InAssetData.GetClass()->ImplementsInterface(URigVMAssetInterface::StaticClass()))
 	{
 		// Make sure any RigVMBlueprint removes any TypeActions related to this asset (e.g. public functions)
 		if (FBlueprintActionDatabase* ActionDatabase = FBlueprintActionDatabase::TryGet())
@@ -157,13 +205,54 @@ void FRigVMBlueprintUtils::HandleAssetDeleted(const FAssetData& InAssetData)
 	}
 }
 
-void FRigVMBlueprintUtils::RemoveMemberVariableIfNotUsed(UBlueprint* Blueprint, const FName VarName)
+void FRigVMBlueprintUtils::RemoveMemberVariableIfNotUsed(TRigVMAssetInterfacePtr Blueprint, const FName VarName)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	if (Blueprint->IsA<URigVMBlueprint>())
+	if (Blueprint->GetObject()->IsA<UBlueprint>())
 	{
-		FBlueprintEditorUtils::RemoveMemberVariable(Blueprint, VarName);
+		FBlueprintEditorUtils::RemoveMemberVariable(Cast<UBlueprint>(Blueprint->GetObject()), VarName);
 	}
+}
+
+URigVMEdGraph* FRigVMBlueprintUtils::CreateNewGraph(UObject* ParentScope, const FName& GraphName, TSubclassOf<class URigVMEdGraph> GraphClass, TSubclassOf<class URigVMEdGraphSchema> SchemaClass)
+{
+	// Copy paste from FBlueprintEditorUtils::CreateNewGraph
+	
+	URigVMEdGraph* NewGraph = nullptr;
+	bool bRename = false;
+
+	// Ensure this name isn't already being used for a graph
+	if (GraphName != NAME_None)
+	{
+		if (UObject* ExistingObject = FindObject<UObject>(ParentScope, *(GraphName.ToString())))
+		{
+			if (ExistingObject->IsA<URigVMEdGraph>())
+			{
+				// Rename the old graph out of the way - this may confuse the user somewhat - and even
+				// break their logic. But name collisions are not avoidable e.g. someone can add
+				// a function to an interface that conflicts with something in a class hierarchy
+				ExistingObject->Rename(nullptr, ExistingObject->GetOuter(), REN_DoNotDirty);
+			}
+		}
+
+		// Construct new graph with the supplied name
+		NewGraph = NewObject<URigVMEdGraph>(ParentScope, GraphClass, NAME_None, RF_Transactional);
+		bRename = true;
+	}
+	else
+	{
+		// Construct a new graph with a default name
+		NewGraph = NewObject<URigVMEdGraph>(ParentScope, GraphClass, NAME_None, RF_Transactional);
+	}
+
+	NewGraph->Schema = SchemaClass;
+
+	// Now move to where we want it to. Workaround to ensure transaction buffer is correctly utilized
+	if (bRename)
+	{
+		NewGraph->Rename(*(GraphName.ToString()), ParentScope, REN_DoNotDirty);
+	}
+	return NewGraph;
 }
 #undef LOCTEXT_NAMESPACE

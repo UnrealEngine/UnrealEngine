@@ -4,7 +4,7 @@
 #include "Widgets/SRigVMGraphPinUserDataNameSpace.h"
 #include "EdGraph/RigVMEdGraph.h"
 #include "RigVMCore/RigVMAssetUserData.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
 #include "Widgets/Layout/SBox.h"
 #include "ScopedTransaction.h"
 

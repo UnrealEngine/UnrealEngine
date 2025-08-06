@@ -23,7 +23,7 @@
 /// SRigVMGraphFunctionBulkEditWidget
 ///////////////////////////////////////////////////////////
 
-void SRigVMGraphFunctionBulkEditWidget::Construct(const FArguments& InArgs, URigVMBlueprint* InBlueprint, URigVMController* InController, URigVMLibraryNode* InFunction, ERigVMControllerBulkEditType InEditType)
+void SRigVMGraphFunctionBulkEditWidget::Construct(const FArguments& InArgs, TRigVMAssetInterfacePtr InBlueprint, URigVMController* InController, URigVMLibraryNode* InFunction, ERigVMControllerBulkEditType InEditType)
 {
 	Blueprint = InBlueprint;
 	Controller = InController;

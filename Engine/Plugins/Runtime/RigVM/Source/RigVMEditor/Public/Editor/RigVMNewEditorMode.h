@@ -8,7 +8,6 @@
 
 #define UE_API RIGVMEDITOR_API
 
-class URigVMBlueprint;
 class FRigVMNewEditor;
 
 struct FRigVMNewEditorApplicationModes

@@ -22,7 +22,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "PropertyPathHelpers.h"
 #include "UObject/PropertyPortFlags.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
 #include "RigVMCore/RigVM.h"
 #include "RigVMModel/RigVMController.h"
 #include "RigVMModel/RigVMNode.h"
@@ -30,6 +30,7 @@
 #include "RigVMCompiler/RigVMCompiler.h"
 #include "IDocumentation.h"
 #include "DetailLayoutBuilder.h"
+#include "RigVMBlueprintUtils.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/SRigVMGraphPinVariableBinding.h"
 #include "RigVMModel/Nodes/RigVMAggregateNode.h"
@@ -308,7 +309,7 @@ void SRigVMGraphNode::Construct( const FArguments& InArgs )
 		return;
 	}
 
-	Blueprint = Cast<URigVMBlueprint>(FBlueprintEditorUtils::FindBlueprintForNode(this->GraphNode));
+	Blueprint = FRigVMBlueprintUtils::FindAssetForNode(this->GraphNode);
 
 	NodeErrorType = int32(EMessageSeverity::Info) + 1;
 	this->UpdateGraphNode();
@@ -1043,19 +1044,19 @@ FSlateColor SRigVMGraphNode::GetVariableLabelTextColor(
 	return FLinearColor::White;
 }
 
-FText SRigVMGraphNode::GetVariableLabelTooltipText(TWeakObjectPtr<URigVMBlueprint> InBlueprint,
+FText SRigVMGraphNode::GetVariableLabelTooltipText(TWeakInterfacePtr<IRigVMAssetInterface> InBlueprint,
 	FName InVariableName) const
 {
 	if(InBlueprint.IsValid())
 	{
-		for(const FBPVariableDescription& Variable : InBlueprint->NewVariables)
+		for(const FRigVMGraphVariableDescription& Variable : InBlueprint->GetAssetVariables())
 		{
-			if(Variable.VarName == InVariableName)
+			if(Variable.Name == InVariableName)
 			{
-				FString Message = FString::Printf(TEXT("Variable from %s"), *InBlueprint->GetPathName()); 
-				if(Variable.HasMetaData(FBlueprintMetadata::MD_Tooltip))
+				FString Message = FString::Printf(TEXT("Variable from %s"), *InBlueprint->GetObject()->GetPathName()); 
+				if(Variable.Tooltip.IsEmpty())
 				{
-					const FString Tooltip = Variable.GetMetaData(FBlueprintMetadata::MD_Tooltip);
+					const FString Tooltip = Variable.Tooltip.ToString();
 					Message = FString::Printf(TEXT("%s\n%s"), *Message, *Tooltip);
 				}
 				return FText::FromString(Message);
@@ -1128,7 +1129,7 @@ void SRigVMGraphNode::GetNodeInfoPopups(FNodeInfoContext* Context, TArray<FGraph
 
 	URigVMHost* ActiveObject = Cast<URigVMHost>(K2Context->ActiveObjectBeingDebugged);
 	URigVMEdGraphNode* RigGraphNode = Cast<URigVMEdGraphNode>(GraphNode);
-	URigVMBlueprint* RigBlueprint = Cast<URigVMBlueprint>(K2Context->SourceBlueprint);
+	TRigVMAssetInterfacePtr RigBlueprint = K2Context->SourceBlueprint;
 
 	// Display any pending latent actions
 	if (ActiveObject && RigBlueprint && RigGraphNode)
@@ -1338,9 +1339,9 @@ TArray<FOverlayWidgetInfo> SRigVMGraphNode::GetOverlayWidgets(bool bSelected, co
 
 		if(Blueprint.IsValid())
 		{
-			const bool bShowInstructionIndex = Blueprint->RigGraphDisplaySettings.bShowNodeInstructionIndex;
-			const bool bShowNodeCounts = Blueprint->RigGraphDisplaySettings.bShowNodeRunCounts;
-			const bool bEnableProfiling = Blueprint->VMRuntimeSettings.bEnableProfiling;
+			const bool bShowInstructionIndex = Blueprint->GetRigGraphDisplaySettings().bShowNodeInstructionIndex;
+			const bool bShowNodeCounts = Blueprint->GetRigGraphDisplaySettings().bShowNodeRunCounts;
+			const bool bEnableProfiling = Blueprint->GetVMRuntimeSettings().bEnableProfiling;
 			
 			if(bShowNodeCounts || bShowInstructionIndex || bEnableProfiling)
 			{
@@ -1349,7 +1350,7 @@ TArray<FOverlayWidgetInfo> SRigVMGraphNode::GetOverlayWidgets(bool bSelected, co
 					if(bShowNodeCounts || bShowInstructionIndex)
 					{
 						const int32 Count = ModelNode->GetInstructionVisitedCount(DebuggedHost->GetRigVMExtendedExecuteContext(), DebuggedHost->GetVM(), FRigVMASTProxy());
-						if((Count > Blueprint->RigGraphDisplaySettings.NodeRunLowerBound) || bShowInstructionIndex)
+						if((Count > Blueprint->GetRigGraphDisplaySettings().NodeRunLowerBound) || bShowInstructionIndex)
 						{
 							const float VOffset = bSelected ? -2.f : 2.f;
 							const FVector2f TextSize = InstructionCountTextBlockWidget->GetDesiredSize();
@@ -1623,8 +1624,8 @@ FText SRigVMGraphNode::GetInstructionCountText() const
 {
 	if(Blueprint.IsValid())
 	{
-		bool bShowInstructionIndex = Blueprint->RigGraphDisplaySettings.bShowNodeInstructionIndex;
-		bool bShowNodeRunCount = Blueprint->RigGraphDisplaySettings.bShowNodeRunCounts;
+		bool bShowInstructionIndex = Blueprint->GetRigGraphDisplaySettings().bShowNodeInstructionIndex;
+		bool bShowNodeRunCount = Blueprint->GetRigGraphDisplaySettings().bShowNodeRunCounts;
 		if(bShowInstructionIndex || bShowNodeRunCount)
 		{
 			if (ModelNode.IsValid())
@@ -1636,7 +1637,7 @@ FText SRigVMGraphNode::GetInstructionCountText() const
 					if(bShowNodeRunCount)
 					{
 						RunCount = ModelNode->GetInstructionVisitedCount(DebuggedHost->GetRigVMExtendedExecuteContext(), DebuggedHost->GetVM(), FRigVMASTProxy());
-						bShowNodeRunCount = RunCount > Blueprint->RigGraphDisplaySettings.NodeRunLowerBound;
+						bShowNodeRunCount = RunCount > Blueprint->GetRigGraphDisplaySettings().NodeRunLowerBound;
 
 						// toodoo here we want to differentiate between primary and secondary instructions. (call extern vs copy).
 						// const TArray<int32>& Instructions = ModelNode->GetInstructionsForVM(DebuggedHost->GetRigVMExtendedExecuteContext(), DebuggedHost->GetVM());
@@ -1687,7 +1688,7 @@ FText SRigVMGraphNode::GetInstructionDurationText() const
 {
 	if(Blueprint.IsValid())
 	{
-		if(Blueprint->VMRuntimeSettings.bEnableProfiling)
+		if(Blueprint->GetVMRuntimeSettings().bEnableProfiling)
 		{
 			if(const URigVMEdGraphNode* RigGraphNode = Cast<URigVMEdGraphNode>(GraphNode))
 			{
@@ -1916,7 +1917,7 @@ FReply SRigVMGraphNode::OnExpanderArrowClicked(int32 InPinInfoIndex)
 				Algo::Reverse(PinInfoIndicesToModify);
 			}
 
-			FGuardSkipDirtyBlueprintStatus GuardDirtyBlueprintStatus(Blueprint, true);
+			FGuardSkipDirtyBlueprintStatus GuardDirtyBlueprintStatus(Blueprint.GetObject(), true);
 
 			Controller->OpenUndoBracket(PinInfo.bExpanded ? TEXT("Collapsing Pin") : TEXT("Expanding Pin"));
 			for(const int32& PinInfoIndexToModify : PinInfoIndicesToModify)
@@ -2534,7 +2535,7 @@ void SRigVMGraphNode::UpdatePinTreeView()
 	ERigVMTagDisplayMode TagDisplayMode = ERigVMTagDisplayMode::All;
 	if(Blueprint.IsValid())
 	{
-		TagDisplayMode = Blueprint->RigGraphDisplaySettings.TagDisplayMode;
+		TagDisplayMode = Blueprint->GetRigGraphDisplaySettings().TagDisplayMode;
 	}
 	if(ModelNode.IsValid() && TagDisplayMode != ERigVMTagDisplayMode::None)
 	{
@@ -2857,7 +2858,7 @@ void SRigVMGraphNode::UpdatePinTreeView()
 	if(URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(ModelNode))
 	{
 		TWeakObjectPtr<URigVMFunctionReferenceNode> WeakFunctionReferenceNode = FunctionReferenceNode;
-		TWeakObjectPtr<URigVMBlueprint> WeakRigVMBlueprint = Blueprint;
+		TWeakInterfacePtr<IRigVMAssetInterface> WeakRigVMBlueprint = Blueprint;
 
 		// add the entries for the variable remapping
 		for(const TSharedPtr<FRigVMExternalVariable>& ExternalVariable : RigGraphNode->ExternalVariables)
@@ -2890,7 +2891,7 @@ void SRigVMGraphNode::UpdatePinTreeView()
 				.Padding(PinWidgetSidePadding, TopPadding, PinWidgetSidePadding, 0.f)
 				[
 					SNew(SRigVMGraphVariableBinding)
-					.Blueprint(Blueprint.Get())
+					.Asset(Blueprint.GetObject())
 					.FunctionReferenceNode(FunctionReferenceNode)
 					.InnerVariableName(ExternalVariable->Name)
 				]

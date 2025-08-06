@@ -89,6 +89,8 @@ protected:
 	UE_API virtual void CollectExternalDependenciesForCPPTypeObject(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const UObject* InObject) const;
 
 	static UE_API TArray<FName> DependencyCategories;
+
+	friend class IRigVMAssetInterface;
 };
 
 #undef UE_API

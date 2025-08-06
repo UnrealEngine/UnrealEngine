@@ -151,12 +151,12 @@ private:
 	UModularRig* GetDefaultModularRig() const;
 	const UModularRig* GetModularRigForTreeView() const { return GetModularRig(); }
 	void OnRequestDetailsInspection(const FName& InModuleName);
-	void HandlePreCompileModularRigs(URigVMBlueprint* InBlueprint);
-	void HandlePostCompileModularRigs(URigVMBlueprint* InBlueprint);
+	void HandlePreCompileModularRigs(TRigVMAssetInterfacePtr InBlueprint);
+	void HandlePostCompileModularRigs(TRigVMAssetInterfacePtr InBlueprint);
 	void OnModularRigModified(EModularRigNotification InNotif, const FRigModuleReference* InModule);
 	void OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
 
-	void HandleRefreshEditorFromBlueprint(URigVMBlueprint* InBlueprint);
+	void HandleRefreshEditorFromBlueprint(TRigVMAssetInterfacePtr InBlueprint);
 	void HandleSetObjectBeingDebugged(UObject* InObject);
 
 	TSharedRef<SWidget> OnGetOptionsMenu();

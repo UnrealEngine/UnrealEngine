@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigVMModel/RigVMClient.h"
+
+#include "RigVMAsset.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Exporters/Exporter.h"
@@ -697,7 +699,7 @@ static void SetGetFunctionHostObjectPathDelegate(FRigVMClient* RigVMClient, URig
 					{
 						if (IRigVMClientHost* ClientHost = Cast<IRigVMClientHost>(WeakClientHost.Get()))
 						{
-							return Cast<UObject>(ClientHost->GetRigVMGraphFunctionHost());
+							return ClientHost->GetRigVMGraphFunctionHost().GetObject();
 						}
 					}
 					return nullptr;
@@ -1460,7 +1462,7 @@ void FRigVMClient::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	{
 		if (IRigVMClientHost* ClientHost = Cast<IRigVMClientHost>(GetOuter()))
 		{
-			if (IRigVMGraphFunctionHost* FunctionHost = ClientHost->GetRigVMGraphFunctionHost())
+			if (TScriptInterface<IRigVMGraphFunctionHost> FunctionHost = ClientHost->GetRigVMGraphFunctionHost())
 			{
 				if (FRigVMGraphFunctionStore* Store = FunctionHost->GetRigVMGraphFunctionStore())
 				{
@@ -1491,7 +1493,7 @@ void FRigVMClient::HandleGraphModifiedEvent(ERigVMGraphNotifType InNotifType, UR
 #if WITH_EDITOR
 
 	IRigVMClientHost* ClientHost = Cast<IRigVMClientHost>(GetOuter());
-	IRigVMGraphFunctionHost* FunctionHost = nullptr;
+	TScriptInterface<IRigVMGraphFunctionHost> FunctionHost = nullptr;
 	FRigVMGraphFunctionStore* FunctionStore = nullptr;
 	if (ClientHost)
 	{
@@ -1515,7 +1517,7 @@ void FRigVMClient::HandleGraphModifiedEvent(ERigVMGraphNotifType InNotifType, UR
 					{
 						if (FunctionStore && FunctionHost)
 						{
-							FunctionStore->AddFunction(CollapseNode->GetFunctionHeader(FunctionHost), false);
+							FunctionStore->AddFunction(CollapseNode->GetFunctionHeader(FunctionHost.GetInterface()), false);
 						}
 					}
 				}
@@ -1542,7 +1544,7 @@ void FRigVMClient::HandleGraphModifiedEvent(ERigVMGraphNotifType InNotifType, UR
 					{
 						if (FunctionStore && FunctionHost)
 						{
-							FunctionStore->RemoveFunction(FRigVMGraphFunctionIdentifier (Cast<UObject>(FunctionHost), CollapseNode->GetPathName()));
+							FunctionStore->RemoveFunction(FRigVMGraphFunctionIdentifier (FunctionHost.GetObject(), CollapseNode->GetPathName()));
 						}
 					}
 				}
@@ -1733,7 +1735,7 @@ FRigVMGraphFunctionStore* FRigVMClient::FindFunctionStore(const URigVMLibraryNod
 {
 	if (IRigVMClientHost* ClientHost = InLibraryNode->GetImplementingOuter<IRigVMClientHost>())
 	{
-		if (IRigVMGraphFunctionHost* FunctionHost = ClientHost->GetRigVMGraphFunctionHost())
+		if (TScriptInterface<IRigVMGraphFunctionHost> FunctionHost = ClientHost->GetRigVMGraphFunctionHost())
 		{
 			return FunctionHost->GetRigVMGraphFunctionStore();
 		}
@@ -1786,11 +1788,11 @@ bool FRigVMClient::UpdateGraphFunctionData(const URigVMLibraryNode* InLibraryNod
 {
 	if (IRigVMClientHost* ClientHost = InLibraryNode->GetImplementingOuter<IRigVMClientHost>())
 	{
-		if (IRigVMGraphFunctionHost* FunctionHost = ClientHost->GetRigVMGraphFunctionHost())
+		if (TScriptInterface<IRigVMGraphFunctionHost> FunctionHost = ClientHost->GetRigVMGraphFunctionHost())
 		{
 			if (FRigVMGraphFunctionStore* Store = FindFunctionStore(InLibraryNode))
 			{
-				if (FRigVMGraphFunctionData* Data = Store->UpdateFunctionInterface(InLibraryNode->GetFunctionHeader(FunctionHost)))
+				if (FRigVMGraphFunctionData* Data = Store->UpdateFunctionInterface(InLibraryNode->GetFunctionHeader(FunctionHost.GetInterface())))
 				{
 					UpdateFunctionReferences(Data->Header, false, false);
 					return true;

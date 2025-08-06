@@ -7,11 +7,10 @@
 #include "EdGraph/RigVMEdGraphSchema.h"
 #include "BlueprintNodeTemplateCache.h"
 #include "RigVMModel/RigVMController.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
+#include "RigVMBlueprintUtils.h"
 
 #include "RigVMModel/Nodes/RigVMEnumNode.h"
-
-#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMEdGraphEnumNodeSpawner)
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -20,38 +19,24 @@
 
 #define LOCTEXT_NAMESPACE "RigVMEdGraphEnumNodeSpawner"
 
-URigVMEdGraphEnumNodeSpawner* URigVMEdGraphEnumNodeSpawner::CreateForEnum(UEnum* InEnum, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip)
+URigVMEdGraphEnumNodeSpawner::URigVMEdGraphEnumNodeSpawner(UEnum* InEnum, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip)
 {
-	URigVMEdGraphEnumNodeSpawner* NodeSpawner = NewObject<URigVMEdGraphEnumNodeSpawner>(GetTransientPackage());
-	NodeSpawner->NodeClass = URigVMEdGraphNode::StaticClass();
-	NodeSpawner->Enum = InEnum;
+	NodeClass = URigVMEdGraphNode::StaticClass();
+	Enum = InEnum;
 
-	FBlueprintActionUiSpec& MenuSignature = NodeSpawner->DefaultMenuSignature;
-	
-	MenuSignature.MenuName = InMenuDesc;
-	MenuSignature.Tooltip  = InTooltip;
-	MenuSignature.Category = InCategory;
-	MenuSignature.Keywords = FText::FromString(TEXT("Enum"));
-	MenuSignature.Icon = FSlateIcon(TEXT("RigVMEditorStyle"), TEXT("RigVM.Unit"));
-
-	return NodeSpawner;
+	MenuName = InMenuDesc;
+	MenuTooltip  = InTooltip;
+	MenuCategory = InCategory;
+	MenuKeywords = FText::FromString(TEXT("Enum"));
+	MenuIcon = FSlateIcon(TEXT("RigVMEditorStyle"), TEXT("RigVM.Unit"));
 }
 
-FBlueprintNodeSignature URigVMEdGraphEnumNodeSpawner::GetSpawnerSignature() const
+FString URigVMEdGraphEnumNodeSpawner::GetSpawnerSignature() const
 {
-	return FBlueprintNodeSignature(FString("RigUnit=" + Enum->GetFName().ToString()));
+	return FString("RigUnit=" + Enum->GetFName().ToString());
 }
 
-FBlueprintActionUiSpec URigVMEdGraphEnumNodeSpawner::GetUiSpec(FBlueprintActionContext const& Context, FBindingSet const& Bindings) const
-{
-	UEdGraph* TargetGraph = (Context.Graphs.Num() > 0) ? Context.Graphs[0] : nullptr;
-	FBlueprintActionUiSpec MenuSignature = PrimeDefaultUiSpec(TargetGraph);
-
-	DynamicUiSignatureGetter.ExecuteIfBound(Context, Bindings, &MenuSignature);
-	return MenuSignature;
-}
-
-UEdGraphNode* URigVMEdGraphEnumNodeSpawner::Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const
+URigVMEdGraphNode* URigVMEdGraphEnumNodeSpawner::Invoke(URigVMEdGraph* ParentGraph, FVector2D const Location) const
 {
 	URigVMEdGraphNode* NewNode = nullptr;
 
@@ -66,7 +51,7 @@ UEdGraphNode* URigVMEdGraphEnumNodeSpawner::Invoke(UEdGraph* ParentGraph, FBindi
 	// First create a backing member for our node
 	URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(ParentGraph);
 	if(RigGraph == nullptr) return nullptr;
-	URigVMBlueprint* RigBlueprint = Cast<URigVMBlueprint>(FBlueprintEditorUtils::FindBlueprintForGraph(ParentGraph));
+	TRigVMAssetInterfacePtr RigBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(ParentGraph);
 	check(RigBlueprint);
 
 #if WITH_EDITOR

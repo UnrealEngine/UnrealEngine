@@ -3,6 +3,8 @@
 #include "RigVMEditorBlueprintLibrary.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Misc/ScopedSlowTask.h"
+#include "UObject/UObjectIterator.h"
+
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMEditorBlueprintLibrary)
 
@@ -297,16 +299,35 @@ TArray<FAssetData> URigVMEditorBlueprintLibrary::GetAssetsWithFilter(
 		TSubclassOf<URigVMBlueprint> InClass,
 		FRigVMAssetDataFilter InAssetDataFilter)
 {
+	FARFilter Filter;
 	if(InClass == nullptr)
 	{
-		InClass = URigVMBlueprint::StaticClass();
+		for (TObjectIterator<UClass> It; It; ++It)
+		{
+			UClass* Class = *It;
+
+			// Skip abstract and non-blueprintable classes if needed
+			if (Class->HasAnyClassFlags(CLASS_Abstract))
+			{
+				continue;
+			}
+
+			if (Class->ImplementsInterface(URigVMAssetInterface::StaticClass()))
+			{
+				Filter.ClassPaths.Add(Class->GetClassPathName());
+			}
+		}
+	}
+	else
+	{
+		Filter.ClassPaths.Add(InClass->GetClassPathName());
 	}
 
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 
 	// Collect a full list of assets with the specified class
 	TArray<FAssetData> AssetDataList;
-	AssetRegistryModule.Get().GetAssetsByClass(InClass->GetClassPathName(), AssetDataList, true);
+	AssetRegistryModule.Get().GetAssets(Filter, AssetDataList);
 
 	if(InAssetDataFilter.IsBound())
 	{

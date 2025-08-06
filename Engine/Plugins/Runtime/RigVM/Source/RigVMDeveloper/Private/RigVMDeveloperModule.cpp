@@ -5,7 +5,7 @@
 =============================================================================*/
 
 #include "RigVMDeveloperModule.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
 #include "RigVMBlueprintCompiler.h"
 #include "RigVMModel/RigVMBuildData.h"
 

@@ -37,7 +37,7 @@ FControlRigLegacyEditor::~FControlRigLegacyEditor()
 			RigBlueprint->GetModularRigController()->OnModified().RemoveAll(this);
 			RigBlueprint->OnModularRigCompiled().RemoveAll(this);
 
-			RigBlueprint->OnSetObjectBeingDebugged().RemoveAll(&SchematicModel);
+			RigBlueprint->IRigVMAssetInterface::OnSetObjectBeingDebugged().RemoveAll(&SchematicModel);
 			RigBlueprint->OnHierarchyModified().RemoveAll(&SchematicModel);
 			RigBlueprint->GetModularRigController()->OnModified().RemoveAll(&SchematicModel);
 		}

@@ -18,8 +18,6 @@
 #include "RigVMFunctions/Execution/RigVMFunction_UserDefinedEvent.h"
 #include "RigVMPropertyUtils.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMEdGraphUnitNodeSpawner)
-
 #if WITH_EDITOR
 #include "Editor.h"
 #include "SGraphActionMenu.h"
@@ -27,18 +25,15 @@
 
 #define LOCTEXT_NAMESPACE "RigVMEdGraphUnitNodeSpawner"
 
-URigVMEdGraphUnitNodeSpawner* URigVMEdGraphUnitNodeSpawner::CreateFromStruct(UScriptStruct* InStruct, const FName& InMethodName, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip)
+URigVMEdGraphUnitNodeSpawner::URigVMEdGraphUnitNodeSpawner(UScriptStruct* InStruct, const FName& InMethodName, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip)
 {
-	URigVMEdGraphUnitNodeSpawner* NodeSpawner = NewObject<URigVMEdGraphUnitNodeSpawner>(GetTransientPackage());
-	NodeSpawner->StructTemplate = InStruct;
-	NodeSpawner->MethodName = InMethodName;
-	NodeSpawner->NodeClass = URigVMEdGraphNode::StaticClass();
+	StructTemplate = InStruct;
+	MethodName = InMethodName;
+	NodeClass = URigVMEdGraphNode::StaticClass();
 
-	FBlueprintActionUiSpec& MenuSignature = NodeSpawner->DefaultMenuSignature;
-	
-	MenuSignature.MenuName = InMenuDesc;
-	MenuSignature.Tooltip  = InTooltip;
-	MenuSignature.Category = InCategory;
+	MenuName = InMenuDesc;
+	MenuTooltip  = InTooltip;
+	MenuCategory = InCategory;
 
 	FString KeywordsMetadata, TemplateNameMetadata;
 	InStruct->GetStringMetaDataHierarchical(FRigVMStruct::KeywordsMetaName, &KeywordsMetadata);
@@ -53,16 +48,16 @@ URigVMEdGraphUnitNodeSpawner* URigVMEdGraphUnitNodeSpawner::CreateFromStruct(USc
 			KeywordsMetadata = KeywordsMetadata + TEXT(",") + TemplateNameMetadata;
 		}
 	}
-	MenuSignature.Keywords = FText::FromString(KeywordsMetadata);
+	MenuKeywords = FText::FromString(KeywordsMetadata);
 
 	// add at least one character, so that PrimeDefaultUiSpec() doesn't 
 	// attempt to query the template node
 	//
 	// @TODO: maybe UPROPERTY() fields should have keyword metadata like functions
-	if (MenuSignature.Keywords.IsEmpty())
+	if (MenuKeywords.IsEmpty())
 	{
 		// want to set it to something so we won't end up back in this condition
-		MenuSignature.Keywords = FText::FromString(TEXT(" "));
+		MenuKeywords = FText::FromString(TEXT(" "));
 	}
 
 	// @TODO: should use details customization-like extensibility system to provide editor only data like this
@@ -101,42 +96,25 @@ URigVMEdGraphUnitNodeSpawner* URigVMEdGraphUnitNodeSpawner::CreateFromStruct(USc
 				NameIndex++;
 				IconPath = Right;
 			}
-			MenuSignature.Icon = FSlateIcon(IconPathNames[0], IconPathNames[1], IconPathNames[2], IconPathNames[3]);
+			MenuIcon = FSlateIcon(IconPathNames[0], IconPathNames[1], IconPathNames[2], IconPathNames[3]);
 		}
 		else
 		{
-			MenuSignature.Icon = FSlateIcon(TEXT("RigVMEditorStyle"), TEXT("RigVM.Unit"));
+			MenuIcon = FSlateIcon(TEXT("RigVMEditorStyle"), TEXT("RigVM.Unit"));
 		}
 	}
 	else
 	{
-		MenuSignature.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.Event_16x");
+		MenuIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.Event_16x");
 	}
-
-	return NodeSpawner;
 }
 
-void URigVMEdGraphUnitNodeSpawner::Prime()
+FString URigVMEdGraphUnitNodeSpawner::GetSpawnerSignature() const
 {
-	// we expect that you don't need a node template to construct menu entries
-	// from this, so we choose not to pre-cache one here
+	return FString("RigUnit=" + StructTemplate->GetFName().ToString());
 }
 
-FBlueprintNodeSignature URigVMEdGraphUnitNodeSpawner::GetSpawnerSignature() const
-{
-	return FBlueprintNodeSignature(FString("RigUnit=" + StructTemplate->GetFName().ToString()));
-}
-
-FBlueprintActionUiSpec URigVMEdGraphUnitNodeSpawner::GetUiSpec(FBlueprintActionContext const& Context, FBindingSet const& Bindings) const
-{
-	UEdGraph* TargetGraph = (Context.Graphs.Num() > 0) ? Context.Graphs[0] : nullptr;
-	FBlueprintActionUiSpec MenuSignature = PrimeDefaultUiSpec(TargetGraph);
-
-	DynamicUiSignatureGetter.ExecuteIfBound(Context, Bindings, &MenuSignature);
-	return MenuSignature;
-}
-
-UEdGraphNode* URigVMEdGraphUnitNodeSpawner::Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const
+URigVMEdGraphNode* URigVMEdGraphUnitNodeSpawner::Invoke(URigVMEdGraph* ParentGraph, FVector2D const Location) const
 {
 	URigVMEdGraphNode* NewNode = nullptr;
 
@@ -149,17 +127,16 @@ UEdGraphNode* URigVMEdGraphUnitNodeSpawner::Invoke(UEdGraph* ParentGraph, FBindi
 		}
 #endif
 
-		UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(ParentGraph);
+		TRigVMAssetInterfacePtr Blueprint = FRigVMBlueprintUtils::FindAssetForGraph(ParentGraph);
 		NewNode = SpawnNode(ParentGraph, Blueprint, StructTemplate, MethodName, Location);
 	}
 
 	return NewNode;
 }
 
-URigVMEdGraphNode* URigVMEdGraphUnitNodeSpawner::SpawnNode(UEdGraph* ParentGraph, UBlueprint* Blueprint, UScriptStruct* StructTemplate, const FName& InMethodName, FVector2D const Location)
+URigVMEdGraphNode* URigVMEdGraphUnitNodeSpawner::SpawnNode(URigVMEdGraph* ParentGraph, TRigVMAssetInterfacePtr RigBlueprint, UScriptStruct* StructTemplate, const FName& InMethodName, FVector2D const Location)
 {
 	URigVMEdGraphNode* NewNode = nullptr;
-	URigVMBlueprint* RigBlueprint = Cast<URigVMBlueprint>(Blueprint);
 	URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(ParentGraph);
 
 	if (RigBlueprint != nullptr && RigGraph != nullptr)
@@ -252,7 +229,8 @@ URigVMEdGraphNode* URigVMEdGraphUnitNodeSpawner::SpawnNode(UEdGraph* ParentGraph
 		Controller->OpenUndoBracket(FString::Printf(TEXT("Add '%s' Node"), *Name.ToString()));
 
 		FRigVMUnitNodeCreatedContext& UnitNodeCreatedContext = Controller->GetUnitNodeCreatedContext();
-		FRigVMUnitNodeCreatedContext::FScope ReasonScope(UnitNodeCreatedContext, ERigVMNodeCreatedReason::NodeSpawner, RigBlueprint);
+		TScriptInterface<IRigVMClientHost> ClientHost = RigBlueprint.GetObject();
+		FRigVMUnitNodeCreatedContext::FScope ReasonScope(UnitNodeCreatedContext, ERigVMNodeCreatedReason::NodeSpawner, ClientHost.GetInterface());
 
 		if (URigVMUnitNode* ModelNode = Controller->AddUnitNode(StructTemplate, InMethodName, Location, Name.ToString(), true, true))
 		{
@@ -372,7 +350,7 @@ URigVMEdGraphNode* URigVMEdGraphUnitNodeSpawner::SpawnNode(UEdGraph* ParentGraph
 	return NewNode;
 }
 
-void URigVMEdGraphUnitNodeSpawner::HookupMutableNode(URigVMNode* InModelNode, URigVMBlueprint* InRigBlueprint)
+void URigVMEdGraphUnitNodeSpawner::HookupMutableNode(URigVMNode* InModelNode, TRigVMAssetInterfacePtr InRigBlueprint)
 {
 	if(!InRigBlueprint->GetRigVMEditorSettings()->bAutoLinkMutableNodes)
 	{

@@ -85,7 +85,7 @@ void SRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IControlRigBa
 
 	ControlRigBlueprint->Hierarchy->OnModified().AddRaw(this, &SRigHierarchy::OnHierarchyModified);
 	ControlRigBlueprint->OnRefreshEditor().AddRaw(this, &SRigHierarchy::HandleRefreshEditorFromBlueprint);
-	ControlRigBlueprint->OnSetObjectBeingDebugged().AddRaw(this, &SRigHierarchy::HandleSetObjectBeingDebugged);
+	ControlRigBlueprint->UBlueprint::OnSetObjectBeingDebugged().AddRaw(this, &SRigHierarchy::HandleSetObjectBeingDebugged);
 
 	if(UModularRigController* ModularRigController = ControlRigBlueprint->GetModularRigController())
 	{
@@ -271,7 +271,7 @@ void SRigHierarchy::OnEditorClose(IControlRigBaseEditor* InEditor, UControlRigBl
 	{
 		BP->Hierarchy->OnModified().RemoveAll(this);
 		InBlueprint->OnRefreshEditor().RemoveAll(this);
-		InBlueprint->OnSetObjectBeingDebugged().RemoveAll(this);
+		InBlueprint->UBlueprint::OnSetObjectBeingDebugged().RemoveAll(this);
 
 		if(UModularRigController* ModularRigController = BP->GetModularRigController())
 		{
@@ -1031,7 +1031,7 @@ void SRigHierarchy::OnModularRigModified(EModularRigNotification InNotif, const 
 	}
 }
 
-void SRigHierarchy::HandleRefreshEditorFromBlueprint(URigVMBlueprint* InBlueprint)
+void SRigHierarchy::HandleRefreshEditorFromBlueprint(TRigVMAssetInterfacePtr InBlueprint)
 {
 	if (bIsChangingRigHierarchy)
 	{

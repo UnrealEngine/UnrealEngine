@@ -5,7 +5,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Model/MessageLogListingModel.h"
 #include "Presentation/MessageLogListingViewModel.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
 
 class IMessageLogListing;
 
@@ -40,8 +40,8 @@ public:
 	void UnbindLog(const FName& InLogName);
 	void BindLog(TSharedPtr<IMessageLogListing> InListing);
 	void UnbindLog(TSharedPtr<IMessageLogListing> InListing);
-	void BindLog(const URigVMBlueprint* InRigVMBlueprint);
-	void UnbindLog(const URigVMBlueprint* InRigVMBlueprint);
+	void BindLog(const TRigVMAssetInterfacePtr InRigVMBlueprint);
+	void UnbindLog(const TRigVMAssetInterfacePtr InRigVMBlueprint);
 
 	TSharedRef<FMessageLogListingModel> GetListing() const
 	{

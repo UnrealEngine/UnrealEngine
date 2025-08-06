@@ -168,8 +168,8 @@ bool FFilterByAssetTag::PassesFilter(const FContentBrowserItem& InItem) const
 	FAssetData AssetData;
 	if (InItem.Legacy_TryGetAssetData(AssetData))
 	{
-		static const FName AssetVariantPropertyName = GET_MEMBER_NAME_CHECKED(URigVMBlueprint, AssetVariant);
-		const FProperty* AssetVariantProperty = CastField<FProperty>(URigVMBlueprint::StaticClass()->FindPropertyByName(AssetVariantPropertyName));
+		static const FName AssetVariantPropertyName = TEXT("AssetVariant");
+		const FProperty* AssetVariantProperty = AssetData.GetClass()->FindPropertyByName(AssetVariantPropertyName);
 		const FString VariantStr = AssetData.GetTagValueRef<FString>(AssetVariantPropertyName);
 		if(!VariantStr.IsEmpty())
 		{

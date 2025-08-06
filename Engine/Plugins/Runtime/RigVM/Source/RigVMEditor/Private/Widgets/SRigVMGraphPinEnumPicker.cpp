@@ -5,7 +5,7 @@
 
 #include "DetailLayoutBuilder.h"
 #include "EdGraph/RigVMEdGraph.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
 #include "Widgets/Layout/SBox.h"
 #include "ScopedTransaction.h"
 #include "SSearchableComboBox.h"
@@ -118,7 +118,7 @@ void SRigVMGraphPinEnumPicker::HandleControlEnumChanged(TSharedPtr<FString> InIt
 {
 	if(ModelPin)
 	{
-		if(URigVMBlueprint* Blueprint = ModelPin->GetTypedOuter<URigVMBlueprint>())
+		if(TRigVMAssetInterfacePtr Blueprint = IRigVMAssetInterface::GetInterfaceOuter(ModelPin))
 		{
 			if(URigVMController* Controller = Blueprint->GetOrCreateController(ModelPin->GetGraph()))
 			{

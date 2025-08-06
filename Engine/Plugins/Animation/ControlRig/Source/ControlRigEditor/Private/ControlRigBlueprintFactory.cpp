@@ -297,7 +297,7 @@ UObject* UControlRigBlueprintFactory::FactoryCreateNew(UClass* Class, UObject* I
 	else
 	{
 		UControlRigBlueprint* ControlRigBlueprint = CastChecked<UControlRigBlueprint>(FKismetEditorUtilities::CreateBlueprint(ParentClass, InParent, Name, BPTYPE_Normal, UControlRigBlueprint::StaticClass(), URigVMBlueprintGeneratedClass::StaticClass(), CallingContext));
-		FControlRigEditorModule::Get().CreateRootGraphIfRequired(ControlRigBlueprint);
+		FControlRigEditorModule::Get().CreateRootGraphIfRequired(TRigVMAssetInterfacePtr(ControlRigBlueprint));
 
 		// add the default module
 		if(ParentClass->IsChildOf(UModularRig::StaticClass()))

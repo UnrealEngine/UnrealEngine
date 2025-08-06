@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
 #include "RigVMTreeToolkitDefines.h"
 #include "RigVMCore/RigVMVariant.h"
 #include "Styling/SlateTypes.h"
@@ -30,7 +30,9 @@ public:
 	}
 
 	virtual FAssetData GetAssetData() const;
-	virtual URigVMBlueprint* GetBlueprint() const;
+	UE_DEPRECATED(5.7, "Please use IRigVMAssetInterface* GetAsset() const")
+	virtual URigVMBlueprint* GetBlueprint() const { return Cast<URigVMBlueprint>(GetAsset()->GetObject()); }
+	virtual IRigVMAssetInterface* GetAsset() const;
 
 	virtual FText GetLabel() const;
 

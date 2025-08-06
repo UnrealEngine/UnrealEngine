@@ -1,14 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigVMModel/RigVMBuildData.h"
-#include "RigVMBlueprint.h"
+#include "RigVMAsset.h"
 #include "RigVMBlueprintGeneratedClass.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "RigVMModel/RigVMFunctionLibrary.h"
 #include "UObject/UObjectIterator.h"
 #include "RigVMModel/RigVMClient.h"
 #include "UObject/StrongObjectPtr.h"
-#include "RigVMBlueprint.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -78,10 +77,10 @@ TArray<UClass*> URigVMBuildData::FindAllRigVMAssetClasses()
 		{
 			ImplementedClasses.AddUnique(*ClassIterator);
 
-			const UObject* CDO = ClassIterator->GetDefaultObject();
-			if(const URigVMBlueprint* BlueprintCDO = Cast<URigVMBlueprint>(CDO))
+			UObject* CDO = ClassIterator->GetDefaultObject();
+			if(const TRigVMAssetInterfacePtr BlueprintCDO = CDO)
 			{
-				if(UClass* GeneratedClass = BlueprintCDO->GetRigVMBlueprintGeneratedClass())
+				if(UClass* GeneratedClass = BlueprintCDO->GetRigVMGeneratedClass())
 				{
 					ImplementedClasses.AddUnique(GeneratedClass);
 				}
@@ -146,25 +145,25 @@ void URigVMBuildData::SetupRigVMGraphFunctionPointers()
 		}
 		if(IRigVMClientHost* ClientHost = Cast<IRigVMClientHost>(InObject))
 		{
-			if(IRigVMGraphFunctionHost* FunctionHost = ClientHost->GetRigVMGraphFunctionHost())
+			if(TScriptInterface<IRigVMGraphFunctionHost> FunctionHost = ClientHost->GetRigVMGraphFunctionHost())
 			{
-				return FunctionHost;
+				return FunctionHost.GetInterface();
 			}
 		}
 		if(IRigVMClientHost* OuterClientHost = InObject->GetImplementingOuter<IRigVMClientHost>())
 		{
-			if(IRigVMGraphFunctionHost* FunctionHost = OuterClientHost->GetRigVMGraphFunctionHost())
+			if(TScriptInterface<IRigVMGraphFunctionHost> FunctionHost = OuterClientHost->GetRigVMGraphFunctionHost())
 			{
-				return FunctionHost;
+				return FunctionHost.GetInterface();
 			}
 		}
-		if(URigVMBlueprint* Blueprint = Cast<URigVMBlueprint>(InObject))
+		if(IRigVMClientHost* Blueprint = Cast<IRigVMClientHost>(InObject))
 		{
-			return Blueprint->GetRigVMGraphFunctionHost();
+			return Blueprint->GetRigVMGraphFunctionHost().GetInterface();
 		}
-		if(URigVMBlueprint* Blueprint = InObject->GetTypedOuter<URigVMBlueprint>())
+		if(URigVMClientHost* Blueprint = InObject->GetTypedOuter<URigVMClientHost>())
 		{
-			return Blueprint->GetRigVMGraphFunctionHost();
+			return Cast<IRigVMClientHost>(Blueprint)->GetRigVMGraphFunctionHost().GetInterface();
 		}
 		return nullptr;
 	};
@@ -180,8 +179,8 @@ void URigVMBuildData::TearDownRigVMGraphFunctionPointers()
 TArray<FRigVMGraphFunctionHeader> URigVMBuildData::GetFunctionHeadersForAsset(const FAssetData& InAssetData)
 {
 	TArray<FRigVMGraphFunctionHeader> Result;
-	if (!InAssetData.IsInstanceOf(URigVMBlueprint::StaticClass()) &&
-	!InAssetData.IsInstanceOf(URigVMBlueprintGeneratedClass::StaticClass()))
+	if (!InAssetData.GetClass()->ImplementsInterface(URigVMAssetInterface::StaticClass()) &&
+		!InAssetData.IsInstanceOf(URigVMBlueprintGeneratedClass::StaticClass()))
 	{
 		return Result;
 	}
@@ -191,12 +190,12 @@ TArray<FRigVMGraphFunctionHeader> URigVMBuildData::GetFunctionHeadersForAsset(co
 	if (InAssetData.IsAssetLoaded())
 	{
 		UObject* AssetObject = InAssetData.GetAsset();
-		URigVMBlueprintGeneratedClass* GeneratedClass = Cast<URigVMBlueprintGeneratedClass>(AssetObject);
+		TScriptInterface<IRigVMGraphFunctionHost> GeneratedClass = AssetObject;
 		if (!GeneratedClass)
 		{
-			if (URigVMBlueprint* RigVMBlueprint = Cast<URigVMBlueprint>(AssetObject))
+			if (TRigVMAssetInterfacePtr RigVMBlueprint = AssetObject)
 			{
-				GeneratedClass = RigVMBlueprint->GetRigVMBlueprintGeneratedClass();
+				GeneratedClass = RigVMBlueprint->GetRigVMGeneratedClass();
 			}
 		}
 
@@ -205,8 +204,8 @@ TArray<FRigVMGraphFunctionHeader> URigVMBuildData::GetFunctionHeadersForAsset(co
 			for (int32 Pass=0; Pass<2; Pass++)
 			{
 				TArray<FRigVMGraphFunctionData>& Functions = (Pass == 0)
-					? GeneratedClass->GraphFunctionStore.PrivateFunctions
-					: GeneratedClass->GraphFunctionStore.PublicFunctions;
+					? GeneratedClass->GetRigVMGraphFunctionStore()->PrivateFunctions
+					: GeneratedClass->GetRigVMGraphFunctionStore()->PublicFunctions;
 				
 				for (FRigVMGraphFunctionData& Data : Functions)
 				{
@@ -222,8 +221,8 @@ TArray<FRigVMGraphFunctionHeader> URigVMBuildData::GetFunctionHeadersForAsset(co
 	const FString PublicGraphFunctionsString = InAssetData.GetTagValueRef<FString>(TEXT("PublicGraphFunctions"));
 	if(!PublicGraphFunctionsString.IsEmpty())
 	{
-		static const FName FunctionsPropertyName = GET_MEMBER_NAME_CHECKED(URigVMBlueprint, PublicGraphFunctions);
-		const FArrayProperty* PublicGraphFunctionsProperty = CastField<FArrayProperty>(URigVMBlueprint::StaticClass()->FindPropertyByName(FunctionsPropertyName));
+		static const FName FunctionsPropertyName = TEXT("PublicGraphFunctions");
+		const FArrayProperty* PublicGraphFunctionsProperty = CastField<FArrayProperty>(InAssetData.GetClass()->FindPropertyByName(FunctionsPropertyName));
 		PublicGraphFunctionsProperty->ImportText_Direct(*PublicGraphFunctionsString, &Result, nullptr, EPropertyPortFlags::PPF_None);
 	}
 	return Result;
@@ -532,7 +531,7 @@ TArray<FRigVMVariantRef> URigVMBuildData::GatherAllFunctionVariantRefs() const
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	TArray<FAssetData> Assets;
 	FARFilter AssetFilter;
-	AssetFilter.ClassPaths.Add(URigVMBlueprint::StaticClass()->GetClassPathName());
+	AssetFilter.ClassPaths.Add(URigVMAssetInterface::StaticClass()->GetClassPathName());
 	AssetFilter.ClassPaths.Add(URigVMBlueprintGeneratedClass::StaticClass()->GetClassPathName());
 	AssetFilter.bRecursiveClasses = true;
 	AssetRegistryModule.Get().GetAssets(AssetFilter, Assets);
@@ -622,7 +621,7 @@ FRigVMVariantRef URigVMBuildData::CreateFunctionVariant(const FRigVMGraphFunctio
 	{
 		if(URigVMFunctionLibrary* FunctionLibrary = Cast<URigVMFunctionLibrary>(LibraryNode->GetGraph()))
 		{
-			if(URigVMBlueprint* RigVMBlueprint = FunctionLibrary->GetTypedOuter<URigVMBlueprint>())
+			if(IRigVMAssetInterface* RigVMBlueprint = FunctionLibrary->GetImplementingOuter<IRigVMAssetInterface>())
 			{
 				if(URigVMController* Controller = RigVMBlueprint->GetOrCreateController(FunctionLibrary))
 				{
@@ -643,7 +642,7 @@ TArray<FRigVMVariantRef> URigVMBuildData::GatherAllAssetVariantRefs() const
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	TArray<FAssetData> Assets;
 	FARFilter AssetFilter;
-	AssetFilter.ClassPaths.Add(URigVMBlueprint::StaticClass()->GetClassPathName());
+	AssetFilter.ClassPaths.Add(URigVMAssetInterface::StaticClass()->GetClassPathName());
 	AssetFilter.bRecursiveClasses = true;
 	AssetRegistryModule.Get().GetAssets(AssetFilter, Assets);
 
@@ -700,7 +699,7 @@ FRigVMVariantRef URigVMBuildData::CreateAssetVariant(const FAssetData& InAssetDa
 	
 	if(UObject* DuplicatedAsset = EditorAssetSubsystem->DuplicateAsset(SourcePackageLongName, DestinationPackageLongName))
 	{
-		if(URigVMBlueprint* RigVMBlueprint = Cast<URigVMBlueprint>(DuplicatedAsset))
+		if(TRigVMAssetInterfacePtr RigVMBlueprint = DuplicatedAsset)
 		{
 			// since we duplicated the asset the variant guid will be the same too,
 			// but to be sure we'll run the join code path as well.
@@ -727,7 +726,7 @@ FRigVMVariantRef URigVMBuildData::GetVariantRefForAsset(const FAssetData& InAsse
 	FRigVMVariant AssetVariant;
 	if(InAssetData.IsAssetLoaded())
 	{
-		if(const URigVMBlueprint* Blueprint = Cast<URigVMBlueprint>(InAssetData.GetAsset()))
+		if(const IRigVMAssetInterface* Blueprint = Cast<IRigVMAssetInterface>(InAssetData.GetAsset()))
 		{
 			AssetVariant = Blueprint->GetAssetVariant();
 		}
@@ -735,8 +734,8 @@ FRigVMVariantRef URigVMBuildData::GetVariantRefForAsset(const FAssetData& InAsse
 		
 	if (!AssetVariant.Guid.IsValid())
 	{
-		static const FName AssetVariantPropertyName = GET_MEMBER_NAME_CHECKED(URigVMBlueprint, AssetVariant);
-		const FProperty* AssetVariantProperty = CastField<FProperty>(URigVMBlueprint::StaticClass()->FindPropertyByName(AssetVariantPropertyName));
+		static const FName AssetVariantPropertyName = TEXT("AssetVariant");
+		const FProperty* AssetVariantProperty = CastField<FProperty>(InAssetData.GetClass()->FindPropertyByName(AssetVariantPropertyName));
 		const FString VariantStr = InAssetData.GetTagValueRef<FString>(AssetVariantPropertyName);
 		if(!VariantStr.IsEmpty())
 		{
@@ -763,11 +762,12 @@ FRigVMVariantRef URigVMBuildData::SplitVariantFromSet(const FRigVMVariantRef& In
 	if(Result.IsValid())
 	{
 		FAssetData AssetData = GetAssetDataForVariant(Result);
-		if(URigVMBlueprint* RigVMBlueprint = Cast<URigVMBlueprint>(AssetData.GetAsset()))
+		if (AssetData.GetClass()->ImplementsInterface(URigVMAssetInterface::StaticClass()))
 		{
+			TRigVMAssetInterfacePtr RigVMBlueprint(AssetData.GetAsset());
 			if(UObject* Subject = InVariantRef.ObjectPath.TryLoad())
 			{
-				if(Subject == RigVMBlueprint)
+				if(Subject == RigVMBlueprint->GetObject())
 				{
 					if(RigVMBlueprint->SplitAssetVariant())
 					{
@@ -799,11 +799,12 @@ FRigVMVariantRef URigVMBuildData::JoinVariantSet(const FRigVMVariantRef& InVaria
 	if(Result.IsValid() && InGuid.IsValid())
 	{
 		FAssetData AssetData = GetAssetDataForVariant(Result);
-		if(URigVMBlueprint* RigVMBlueprint = Cast<URigVMBlueprint>(AssetData.GetAsset()))
+		if (AssetData.GetClass()->ImplementsInterface(URigVMAssetInterface::StaticClass()))
 		{
+			TRigVMAssetInterfacePtr RigVMBlueprint = AssetData.GetAsset();
 			if(UObject* Subject = InVariantRef.ObjectPath.TryLoad())
 			{
-				if(Subject == RigVMBlueprint)
+				if(Subject == RigVMBlueprint->GetObject())
 				{
 					if(RigVMBlueprint->JoinAssetVariant(InGuid))
 					{
@@ -866,7 +867,7 @@ TArray<FRigVMGraphFunctionIdentifier> URigVMBuildData::GetAllFunctionIdentifiers
 			{
 				if(IRigVMClientHost* ClientHost = Cast<IRigVMClientHost>(AssetData.GetAsset()))
 				{
-					FunctionHost = ClientHost->GetRigVMGraphFunctionHost();
+					FunctionHost = ClientHost->GetRigVMGraphFunctionHost().GetInterface();
 				}
 			}
 			if(FunctionHost)

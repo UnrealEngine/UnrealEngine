@@ -3241,6 +3241,44 @@ void URigVM::RefreshExternalPropertyPaths()
 	}
 }
 
+TArray<const UObject*> URigVM::GetUserDefinedDependencies(const TArray<const FRigVMMemoryStorageStruct*> InMemory)
+{
+	TArray<const UObject*> Dependencies;
+	for (const FRigVMMemoryStorageStruct* MemoryStorage : InMemory)
+	{
+		MemoryStorage->GetUserDefinedDependencies(Dependencies);
+	}
+
+	const TArray<const FRigVMFunction*>& Functions = GetFunctions();
+	for (const FRigVMFunction* Function : Functions)
+	{
+		FRigVMRegistry_NoLock* Registry = GetLocalizedRegistry();
+
+		// if the VM doesn't have a localized registry
+		// then access the global one and lock it for reading.
+		TUniquePtr<FRigVMRegistryReadLock> ReadLock;
+		if(Registry == nullptr)
+		{
+			FRigVMRegistry_RWLock& RegistryRef = FRigVMRegistry_RWLock::Get();
+			Registry = &RegistryRef;
+			ReadLock = MakeUnique<FRigVMRegistryReadLock>(RegistryRef);
+		}
+		
+		const TArray<TRigVMTypeIndex>& TypeIndices = Function->GetArgumentTypeIndices_NoLock(Registry->GetHandle_NoLock());
+		for (const TRigVMTypeIndex& TypeIndex : TypeIndices)
+		{
+			const FRigVMTemplateArgumentType& Type = Registry->GetType_NoLock(TypeIndex);
+			if (Cast<UUserDefinedStruct>(Type.CPPTypeObject) ||
+				Cast<UUserDefinedEnum>(Type.CPPTypeObject))
+			{
+				Dependencies.AddUnique(Type.CPPTypeObject);
+			}
+		}
+	}
+
+	return Dependencies;
+}
+
 void URigVM::SetupInstructionTracking(FRigVMExtendedExecuteContext& Context, int32 InInstructionCount)
 {
 #if WITH_EDITOR

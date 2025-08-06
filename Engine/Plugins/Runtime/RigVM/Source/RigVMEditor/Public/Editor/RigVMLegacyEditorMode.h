@@ -6,7 +6,7 @@
 
 #include "CoreMinimal.h"
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
 #include "BlueprintEditorModes.h"
 
 class URigVMBlueprint;

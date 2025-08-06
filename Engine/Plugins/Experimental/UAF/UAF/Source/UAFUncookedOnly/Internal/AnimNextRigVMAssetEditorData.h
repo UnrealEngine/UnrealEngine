@@ -7,7 +7,7 @@
 #include "IAnimNextRigVMExportInterface.h"
 #include "RigVMModel/RigVMGraph.h"
 #include "RigVMCore/RigVMGraphFunctionHost.h"
-#include "RigVMBlueprint.h"
+#include "EdGraph/RigVMEdGraph.h"
 #include "UncookedOnlyUtils.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Entries/AnimNextRigVMAssetEntry.h"
@@ -276,8 +276,8 @@ protected:
 	UE_API virtual UClass* GetRigVMEditorSettingsClass() const override;
 	UE_API virtual FRigVMClient* GetRigVMClient() override;
 	UE_API virtual const FRigVMClient* GetRigVMClient() const override;
-	UE_API virtual IRigVMGraphFunctionHost* GetRigVMGraphFunctionHost() override;
-	UE_API virtual const IRigVMGraphFunctionHost* GetRigVMGraphFunctionHost() const override;
+	UE_API virtual TScriptInterface<IRigVMGraphFunctionHost> GetRigVMGraphFunctionHost() override;
+	UE_API virtual TScriptInterface<const IRigVMGraphFunctionHost> GetRigVMGraphFunctionHost() const override;
 	UE_API virtual void HandleRigVMGraphAdded(const FRigVMClient* InClient, const FString& InNodePath) override;
 	UE_API virtual void HandleRigVMGraphRemoved(const FRigVMClient* InClient, const FString& InNodePath) override;
 	UE_API virtual void HandleRigVMGraphRenamed(const FRigVMClient* InClient, const FString& InOldNodePath, const FString& InNewNodePath) override;

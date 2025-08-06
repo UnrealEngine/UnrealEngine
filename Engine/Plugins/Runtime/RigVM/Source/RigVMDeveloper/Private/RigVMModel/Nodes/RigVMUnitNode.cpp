@@ -6,7 +6,7 @@
 #include "RigVMModel/RigVMControllerActions.h"
 #include "RigVMUserWorkflowRegistry.h"
 #include "RigVMHost.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMUnitNode)
 
@@ -484,7 +484,7 @@ void URigVMUnitNode::EnumeratePropertiesOnHostAndStructInstance(URigVMHost* InHo
 	check(InHost);
 	check(InInstance.IsValid() && InInstance->IsValid());
 
-	const URigVMBlueprint* Blueprint = GetTypedOuter<URigVMBlueprint>();
+	const IRigVMAssetInterface* Blueprint = GetImplementingOuter<IRigVMAssetInterface>();
 	if(Blueprint == nullptr)
 	{
 		return;
@@ -768,7 +768,7 @@ void URigVMUnitNode::ComputePinValueDifferences(TSharedPtr<FStructOnScope> InDes
 
 bool URigVMUnitNode::IsPartOfRuntime() const
 {
-	if(const URigVMBlueprint* Blueprint = GetTypedOuter<URigVMBlueprint>())
+	if(const IRigVMAssetInterface* Blueprint = GetImplementingOuter<IRigVMAssetInterface>())
 	{
 		if(URigVMHost* DebuggedHost = Cast<URigVMHost>(Blueprint->GetObjectBeingDebugged()))
 		{

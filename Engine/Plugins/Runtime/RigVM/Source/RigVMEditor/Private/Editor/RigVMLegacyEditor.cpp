@@ -37,6 +37,16 @@ void FRigVMLegacyEditor::CreateEditorToolbar()
 	}
 }
 
+void FRigVMLegacyEditor::CommonInitialization(const TArray<TRigVMAssetInterfacePtr>& InitBlueprints, bool bShouldOpenInDefaultsMode)
+{
+	TArray<UBlueprint*> Blueprints;
+	Algo::Transform(InitBlueprints, Blueprints, [](TRigVMAssetInterfacePtr In)
+	{
+		return Cast<UBlueprint>(In->GetObject());
+	});
+	FBlueprintEditor::CommonInitialization(Blueprints, bShouldOpenInDefaultsMode);
+}
+
 TSharedPtr<FApplicationMode> FRigVMLegacyEditor::CreateEditorMode()
 {
 	return MakeShareable(new FRigVMLegacyEditorMode(StaticCastSharedRef<FRigVMLegacyEditor>(FBlueprintEditor::SharedThis<FBlueprintEditor>(this))));

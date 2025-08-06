@@ -30,9 +30,9 @@ void FRigVMVariantDetailCustomization::CustomizeHeader(TSharedRef<IPropertyHandl
 
 	for (UObject* Object : Objects)
 	{
-		if (Object->IsA<URigVMBlueprint>())
+		if (Object->Implements<URigVMAssetInterface>())
 		{
-			BlueprintBeingCustomized = Cast<URigVMBlueprint>(Object);
+			BlueprintBeingCustomized = Object;
 			break;
 		}
 	}
@@ -40,7 +40,7 @@ void FRigVMVariantDetailCustomization::CustomizeHeader(TSharedRef<IPropertyHandl
 	FRigVMVariantWidgetContext VariantContext;
 	if(BlueprintBeingCustomized)
 	{
-		VariantContext.ParentPath = BlueprintBeingCustomized->GetPathName();
+		VariantContext.ParentPath = BlueprintBeingCustomized->GetObject()->GetPathName();
 	}
 
 	HeaderRow
@@ -75,7 +75,7 @@ FRigVMVariant FRigVMVariantDetailCustomization::GetVariant() const
 {
 	if (BlueprintBeingCustomized)
 	{
-		return BlueprintBeingCustomized->AssetVariant;
+		return BlueprintBeingCustomized->GetAssetVariant();
 	}
 	return FRigVMVariant();
 }
@@ -93,9 +93,9 @@ TArray<FRigVMVariantRef> FRigVMVariantDetailCustomization::GetVariantRefs() cons
 {
 	if (BlueprintBeingCustomized)
 	{
-		const FRigVMVariant& Variant = BlueprintBeingCustomized->AssetVariant;
+		const FRigVMVariant& Variant = BlueprintBeingCustomized->GetAssetVariant();
 		TArray<FRigVMVariantRef> Variants = URigVMBuildData::Get()->FindAssetVariantRefs(Variant.Guid);
-		const FRigVMVariantRef MyVariantRef = FRigVMVariantRef(BlueprintBeingCustomized->GetPathName(), BlueprintBeingCustomized->AssetVariant);
+		const FRigVMVariantRef MyVariantRef = FRigVMVariantRef(BlueprintBeingCustomized->GetObject()->GetPathName(), BlueprintBeingCustomized->GetAssetVariant());
 		Variants.RemoveAll([MyVariantRef](const FRigVMVariantRef& VariantRef) -> bool
 		{
 			return VariantRef == MyVariantRef;
@@ -110,8 +110,8 @@ void FRigVMVariantDetailCustomization::OnVariantChanged(const FRigVMVariant& InN
 	if(BlueprintBeingCustomized)
 	{
 		FScopedTransaction Transaction(LOCTEXT("ChangedVariantInfo", "Changed Blueprint Variant Information"));
-		BlueprintBeingCustomized->Modify();
-		BlueprintBeingCustomized->AssetVariant = InNewVariant;
+		BlueprintBeingCustomized->GetObject()->Modify();
+		BlueprintBeingCustomized->GetAssetVariant() = InNewVariant;
 	}
 }
 
@@ -129,7 +129,7 @@ TArray<FRigVMTag> FRigVMVariantDetailCustomization::OnGetTags() const
 {
 	if(BlueprintBeingCustomized)
 	{
-		return BlueprintBeingCustomized->AssetVariant.Tags;
+		return BlueprintBeingCustomized->GetAssetVariant().Tags;
 	}
 	return {};
 }
@@ -143,14 +143,14 @@ void FRigVMVariantDetailCustomization::OnAddTag(const FName& InTagName)
 		{
 			if (const FRigVMTag* Tag = Settings->FindTag(InTagName))
 			{
-				if(!BlueprintBeingCustomized->AssetVariant.Tags.ContainsByPredicate([InTagName](const FRigVMTag& Tag) -> bool
+				if(!BlueprintBeingCustomized->GetAssetVariant().Tags.ContainsByPredicate([InTagName](const FRigVMTag& Tag) -> bool
 				{
 					return Tag.Name == InTagName;
 				}))
 				{
 					FScopedTransaction Transaction(LOCTEXT("AddedBlueprintVariantTag", "Added Blueprint Variant Tag"));
-					BlueprintBeingCustomized->Modify();
-					BlueprintBeingCustomized->AssetVariant.Tags.Add(*Tag);
+					BlueprintBeingCustomized->GetObject()->Modify();
+					BlueprintBeingCustomized->GetAssetVariant().Tags.Add(*Tag);
 				}
 			}
 		}
@@ -161,14 +161,14 @@ void FRigVMVariantDetailCustomization::OnRemoveTag(const FName& InTagName)
 {
 	if(BlueprintBeingCustomized)
 	{
-		if(BlueprintBeingCustomized->AssetVariant.Tags.ContainsByPredicate([InTagName](const FRigVMTag& Tag) -> bool
+		if(BlueprintBeingCustomized->GetAssetVariant().Tags.ContainsByPredicate([InTagName](const FRigVMTag& Tag) -> bool
 			{
 				return Tag.Name == InTagName;
 			}))
 		{
 			FScopedTransaction Transaction(LOCTEXT("RemovedBlueprintVariantTag", "Removed Blueprint Variant Tag"));
-			BlueprintBeingCustomized->Modify();
-			BlueprintBeingCustomized->AssetVariant.Tags.RemoveAll([InTagName](const FRigVMTag& Tag) -> bool
+			BlueprintBeingCustomized->GetObject()->Modify();
+			BlueprintBeingCustomized->GetAssetVariant().Tags.RemoveAll([InTagName](const FRigVMTag& Tag) -> bool
 			{
 				return Tag.Name == InTagName;
 			});

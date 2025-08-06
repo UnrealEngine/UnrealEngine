@@ -6,7 +6,7 @@
 #include "PreviewScene.h"
 #include "IDocumentation.h"
 #include "PropertyCustomizationHelpers.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
 #include "SLevelOfDetailBranchNode.h"
 #include "UnrealEdGlobals.h"
 #include "Components/Widget.h"
@@ -106,7 +106,7 @@ void SRigVMEditorSelectedDebugObjectWidget::Construct(const FArguments& InArgs, 
 
 void SRigVMEditorSelectedDebugObjectWidget::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
-	if (UBlueprint* Blueprint = GetBlueprintObj())
+	if (TRigVMAssetInterfacePtr Blueprint = GetRigVMAsset())
 	{
 		if (UObject* Object = Blueprint->GetObjectBeingDebugged())
 		{
@@ -147,7 +147,7 @@ const FString& SRigVMEditorSelectedDebugObjectWidget::GetDebugAllWorldsString() 
 
 void SRigVMEditorSelectedDebugObjectWidget::OnRefresh()
 {
-	if (GetBlueprintObj())
+	if (GetRigVMAsset())
 	{
 		GenerateDebugWorldNames(false);
 		GenerateDebugObjectInstances(false);
@@ -311,14 +311,12 @@ void SRigVMEditorSelectedDebugObjectWidget::GenerateDebugObjectInstances(bool bR
 
 	if (!EditorPtr->OnlyShowCustomDebugObjects())
 	{
-		UClass* BlueprintClass = GetBlueprintObj()->GeneratedClass;
-
-		if (BlueprintClass)
+		//if (BlueprintClass)
 		{
 			// Experimental new path for debug object discovery
-			TArray<UObject*> BlueprintInstances;
-			GetObjectsOfClass(BlueprintClass, BlueprintInstances, true);
-
+			bool bIncludeDerivedClasses = true;
+			TArray<UObject*> BlueprintInstances = GetRigVMAsset()->GetArchetypeInstances(false, bIncludeDerivedClasses);
+			
 			for (auto It = BlueprintInstances.CreateIterator(); It; ++It)
 			{
 				UObject* TestObject = *It;
@@ -376,60 +374,61 @@ void SRigVMEditorSelectedDebugObjectWidget::GenerateDebugObjectInstances(bool bR
 				}
 			}
 		}
-		else
-		{
-			for (TObjectIterator<UObject> It; It; ++It)
-			{
-				UObject* TestObject = *It;
-
-				// Skip Blueprint preview objects (don't allow them to be selected for debugging)
-				if (PreviewWorld != nullptr && TestObject->IsIn(PreviewWorld))
-				{
-					continue;
-				}
-
-				const bool bPassesFlags = !TestObject->HasAnyFlags(RF_ClassDefaultObject) && IsValid(TestObject);
-				const bool bGeneratedByAnyBlueprint = TestObject->GetClass()->ClassGeneratedBy != nullptr;
-				const bool bGeneratedByThisBlueprint = bGeneratedByAnyBlueprint && GetBlueprintObj()->GeneratedClass && TestObject->IsA(GetBlueprintObj()->GeneratedClass);
-
-				if (bPassesFlags && bGeneratedByThisBlueprint)
-				{
-					UObject *ObjOuter = TestObject;
-					UWorld *ObjWorld = nullptr;
-					do		// Run through at least once in case the TestObject is a UGameInstance
-					{
-						UGameInstance *ObjGameInstance = Cast<UGameInstance>(ObjOuter);
-
-						ObjOuter = ObjOuter->GetOuter();
-						ObjWorld = ObjGameInstance ? ObjGameInstance->GetWorld() : Cast<UWorld>(ObjOuter);
-					} while (ObjWorld == nullptr && ObjOuter != nullptr);
-
-					if (ObjWorld)
-					{
-						// Make check on owning level (not streaming level)
-						if (ObjWorld->PersistentLevel && ObjWorld->PersistentLevel->OwningWorld)
-						{
-							ObjWorld = ObjWorld->PersistentLevel->OwningWorld;
-						}
-
-						// We have a specific debug world and the object isn't in it
-						if (DebugWorld && ObjWorld != DebugWorld)
-						{
-							continue;
-						}
-
-						if ((ObjWorld->WorldType == EWorldType::Editor) && (GUnrealEd->GetPIEViewport() == nullptr))
-						{
-							AddDebugObject(TestObject);
-						}
-						else if (ObjWorld->WorldType == EWorldType::PIE)
-						{
-							AddDebugObject(TestObject);
-						}
-					}
-				}
-			}
-		}
+		// this else doesn't make sense to me, since BlueprintClass doesn't exist, but we check it anyway
+		// else
+		// {
+		// 	for (TObjectIterator<UObject> It; It; ++It)
+		// 	{
+		// 		UObject* TestObject = *It;
+		//
+		// 		// Skip Blueprint preview objects (don't allow them to be selected for debugging)
+		// 		if (PreviewWorld != nullptr && TestObject->IsIn(PreviewWorld))
+		// 		{
+		// 			continue;
+		// 		}
+		//
+		// 		const bool bPassesFlags = !TestObject->HasAnyFlags(RF_ClassDefaultObject) && IsValid(TestObject);
+		// 		const bool bGeneratedByAnyBlueprint = TestObject->GetClass()->ClassGeneratedBy != nullptr;
+		// 		const bool bGeneratedByThisBlueprint = bGeneratedByAnyBlueprint && GetBlueprintObj()->GetRigVMGeneratedClass() && TestObject->IsA(GetBlueprintObj()->GetRigVMGeneratedClass());
+		//
+		// 		if (bPassesFlags && bGeneratedByThisBlueprint)
+		// 		{
+		// 			UObject *ObjOuter = TestObject;
+		// 			UWorld *ObjWorld = nullptr;
+		// 			do		// Run through at least once in case the TestObject is a UGameInstance
+		// 			{
+		// 				UGameInstance *ObjGameInstance = Cast<UGameInstance>(ObjOuter);
+		//
+		// 				ObjOuter = ObjOuter->GetOuter();
+		// 				ObjWorld = ObjGameInstance ? ObjGameInstance->GetWorld() : Cast<UWorld>(ObjOuter);
+		// 			} while (ObjWorld == nullptr && ObjOuter != nullptr);
+		//
+		// 			if (ObjWorld)
+		// 			{
+		// 				// Make check on owning level (not streaming level)
+		// 				if (ObjWorld->PersistentLevel && ObjWorld->PersistentLevel->OwningWorld)
+		// 				{
+		// 					ObjWorld = ObjWorld->PersistentLevel->OwningWorld;
+		// 				}
+		//
+		// 				// We have a specific debug world and the object isn't in it
+		// 				if (DebugWorld && ObjWorld != DebugWorld)
+		// 				{
+		// 					continue;
+		// 				}
+		//
+		// 				if ((ObjWorld->WorldType == EWorldType::Editor) && (GUnrealEd->GetPIEViewport() == nullptr))
+		// 				{
+		// 					AddDebugObject(TestObject);
+		// 				}
+		// 				else if (ObjWorld->WorldType == EWorldType::PIE)
+		// 				{
+		// 					AddDebugObject(TestObject);
+		// 				}
+		// 			}
+		// 		}
+		// 	}
+		// }
 	}
 
 	if (DebugObjectsComboBox.IsValid())
@@ -470,8 +469,8 @@ void SRigVMEditorSelectedDebugObjectWidget::GenerateDebugObjectInstances(bool bR
 
 TSharedPtr<FRigVMDebugObjectInstance> SRigVMEditorSelectedDebugObjectWidget::GetDebugObjectInstance() const
 {
-	check(GetBlueprintObj());
-	const FString& PathToDebug = GetBlueprintObj()->GetObjectPathToDebug();
+	check(GetRigVMAsset());
+	const FString& PathToDebug = GetRigVMAsset()->GetObjectBeingDebuggedPath();
 	if (!PathToDebug.IsEmpty())
 	{
 		for (int32 ObjectIndex = 0; ObjectIndex < DebugObjects.Num(); ++ObjectIndex)
@@ -493,10 +492,10 @@ TSharedPtr<FRigVMDebugObjectInstance> SRigVMEditorSelectedDebugObjectWidget::Get
 
 TSharedPtr<FString> SRigVMEditorSelectedDebugObjectWidget::GetDebugWorldName() const
 {
-	check(GetBlueprintObj());
+	check(GetRigVMAsset());
 	if (ensure(DebugWorlds.Num() == DebugWorldNames.Num()))
 	{
-		UWorld* DebugWorld = GetBlueprintObj()->GetWorldBeingDebugged();
+		UWorld* DebugWorld = GetRigVMAsset()->GetWorldBeingDebugged();
 		if (DebugWorld != nullptr)
 		{
 			for (int32 WorldIndex = 0; WorldIndex < DebugWorlds.Num(); ++WorldIndex)
@@ -527,9 +526,9 @@ void SRigVMEditorSelectedDebugObjectWidget::DebugWorldSelectionChanged(TSharedPt
 		{
 			if (DebugWorldNames[WorldIdx] == NewSelection)
 			{
-				GetBlueprintObj()->SetWorldBeingDebugged(DebugWorlds[WorldIdx].Get());
+				GetRigVMAsset()->SetWorldBeingDebugged(DebugWorlds[WorldIdx].Get());
 
-				GetBlueprintObj()->SetObjectBeingDebugged(nullptr);
+				GetRigVMAsset()->SetObjectBeingDebugged(nullptr);
 				LastObjectObserved.Reset();
 
 				GenerateDebugObjectInstances(false);
@@ -544,7 +543,7 @@ void SRigVMEditorSelectedDebugObjectWidget::DebugObjectSelectionChanged(TSharedP
 	if (NewSelection != GetDebugObjectInstance() && NewSelection.IsValid())
 	{
 		UObject* DebugObj = NewSelection->ObjectPtr.Get();
-		GetBlueprintObj()->SetObjectBeingDebugged(DebugObj);
+		GetRigVMAsset()->SetObjectBeingDebugged(DebugObj);
 
 		if (TSharedPtr<IRigVMEditor> SharedBlueprintEditor = Editor.Pin())
 		{
@@ -557,8 +556,8 @@ void SRigVMEditorSelectedDebugObjectWidget::DebugObjectSelectionChanged(TSharedP
 
 bool SRigVMEditorSelectedDebugObjectWidget::IsDebugObjectSelected() const
 {
-	check(GetBlueprintObj());
-	if (UObject* DebugObj = GetBlueprintObj()->GetObjectBeingDebugged())
+	check(GetRigVMAsset());
+	if (UObject* DebugObj = GetRigVMAsset()->GetObjectBeingDebugged())
 	{
 		if (AActor* Actor = Cast<AActor>(DebugObj))
 		{
@@ -570,7 +569,7 @@ bool SRigVMEditorSelectedDebugObjectWidget::IsDebugObjectSelected() const
 
 void SRigVMEditorSelectedDebugObjectWidget::SelectedDebugObject_OnClicked()
 {
-	if (UObject* DebugObj = GetBlueprintObj()->GetObjectBeingDebugged())
+	if (UObject* DebugObj = GetRigVMAsset()->GetObjectBeingDebugged())
 	{
 		if (AActor* Actor = Cast<AActor>(DebugObj))
 		{
@@ -746,9 +745,9 @@ void SRigVMEditorSelectedDebugObjectWidget::AddDebugObject(UObject* TestObject, 
 	DebugObjects.Add(NewInstance);
 }
 
-UBlueprint* SRigVMEditorSelectedDebugObjectWidget::GetBlueprintObj() const
+TRigVMAssetInterfacePtr SRigVMEditorSelectedDebugObjectWidget::GetRigVMAsset() const
 {
-	return Editor.Pin()->GetRigVMBlueprint();
+	return Editor.Pin()->GetRigVMAsset();
 }
 
 TSharedRef<SWidget> SRigVMEditorSelectedDebugObjectWidget::CreateDebugObjectItemWidget(TSharedPtr<FRigVMDebugObjectInstance> InItem)
@@ -776,7 +775,7 @@ FText SRigVMEditorSelectedDebugObjectWidget::GetSelectedDebugObjectTextLabel() c
 	{
 		Label = DebugInstance->ObjectLabel;
 
-		UBlueprint* Blueprint = GetBlueprintObj();
+		TRigVMAssetInterfacePtr Blueprint = GetRigVMAsset();
 		if (Blueprint != nullptr)
 		{
 			UObject* DebugObj = Blueprint->GetObjectBeingDebugged();

@@ -11,8 +11,8 @@ class FRigVMEditorCommands : public TCommands<FRigVMEditorCommands>
 public:
 	FRigVMEditorCommands() : TCommands<FRigVMEditorCommands>
 	(
-		"RigVMBlueprint",
-		NSLOCTEXT("Contexts", "RigVM", "RigVM Blueprint"),
+		"RigVMAsset",
+		NSLOCTEXT("Contexts", "RigVM", "RigVM Asset"),
 		NAME_None, // "MainFrame" // @todo Fix this crash
 		FRigVMEditorStyle::Get().GetStyleSetName() // Icon Style Set
 	)

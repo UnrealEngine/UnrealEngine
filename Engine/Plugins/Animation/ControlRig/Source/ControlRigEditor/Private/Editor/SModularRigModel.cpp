@@ -82,7 +82,7 @@ void SModularRigModel::Construct(const FArguments& InArgs, TSharedRef<IControlRi
 	ControlRigBlueprint = ControlRigEditor.Pin()->GetControlRigBlueprint();
 
 	ControlRigBlueprint->OnRefreshEditor().AddRaw(this, &SModularRigModel::HandleRefreshEditorFromBlueprint);
-	ControlRigBlueprint->OnSetObjectBeingDebugged().AddRaw(this, &SModularRigModel::HandleSetObjectBeingDebugged);
+	ControlRigBlueprint->IRigVMAssetInterface::OnSetObjectBeingDebugged().AddRaw(this, &SModularRigModel::HandleSetObjectBeingDebugged);
 	ControlRigBlueprint->OnModularRigPreCompiled().AddRaw(this, &SModularRigModel::HandlePreCompileModularRigs);
 	ControlRigBlueprint->OnModularRigCompiled().AddRaw(this, &SModularRigModel::HandlePostCompileModularRigs);
 
@@ -257,7 +257,7 @@ void SModularRigModel::OnEditorClose(IControlRigBaseEditor* InEditor, UControlRi
 	if (InBlueprint)
 	{
 		InBlueprint->OnRefreshEditor().RemoveAll(this);
-		InBlueprint->OnSetObjectBeingDebugged().RemoveAll(this);
+		InBlueprint->IRigVMAssetInterface::OnSetObjectBeingDebugged().RemoveAll(this);
 		InBlueprint->OnModularRigPreCompiled().RemoveAll(this);
 		InBlueprint->OnModularRigCompiled().RemoveAll(this);
 		if(UModularRigController* ModularRigController = InBlueprint->GetModularRigController())
@@ -407,11 +407,11 @@ TArray<FString> SModularRigModel::GetSelectedKeys() const
 }
 
 
-void SModularRigModel::HandlePreCompileModularRigs(URigVMBlueprint* InBlueprint)
+void SModularRigModel::HandlePreCompileModularRigs(TRigVMAssetInterfacePtr InBlueprint)
 {
 }
 
-void SModularRigModel::HandlePostCompileModularRigs(URigVMBlueprint* InBlueprint)
+void SModularRigModel::HandlePostCompileModularRigs(TRigVMAssetInterfacePtr InBlueprint)
 {
 	if(!bKeepCurrentEditedConnectors)
 	{
@@ -431,7 +431,7 @@ void SModularRigModel::HandlePostCompileModularRigs(URigVMBlueprint* InBlueprint
 	}
 }
 
-void SModularRigModel::HandleRefreshEditorFromBlueprint(URigVMBlueprint* InBlueprint)
+void SModularRigModel::HandleRefreshEditorFromBlueprint(TRigVMAssetInterfacePtr InBlueprint)
 {
 	RefreshTreeView();
 }

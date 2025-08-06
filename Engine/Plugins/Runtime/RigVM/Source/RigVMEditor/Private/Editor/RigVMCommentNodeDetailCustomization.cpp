@@ -6,11 +6,12 @@
 #include "IDetailChildrenBuilder.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/STextComboBox.h"
-#include "RigVMBlueprint.h"
+#include "RigVMAsset.h"
 #include "RigVMCore/RigVM.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Colors/SColorPicker.h"
 #include "UnrealEngine.h"
+#include "EdGraph/RigVMEdGraphSchema.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 
@@ -30,7 +31,7 @@ void FRigVMCommentNodeDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 
 	if(ObjectsBeingCustomized[0].IsValid())
 	{
-		BlueprintBeingCustomized = ObjectsBeingCustomized[0]->GetTypedOuter<URigVMBlueprint>();
+		BlueprintBeingCustomized = ObjectsBeingCustomized[0]->GetImplementingOuter<IRigVMAssetInterface>();
 	}
 
 	IDetailCategoryBuilder& Category = DetailBuilder.EditCategory(TEXT("Comment Node"));

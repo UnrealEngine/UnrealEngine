@@ -15,7 +15,8 @@
 #include "BlueprintNodeSpawner.h"
 #include "K2Node_Variable.h"
 #include "RigVMActionMenuItem.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
+#include "RigVMBlueprintUtils.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/SToolTip.h"
@@ -40,8 +41,7 @@ struct FRigVMAction_PromoteVariable : public FEdGraphSchemaAction
 	{
 		if( ( ParentGraph != NULL ) && ( FromPin != NULL ) )
 		{
-			UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(ParentGraph);
-			if (URigVMBlueprint* RigVMBlueprint = Cast<URigVMBlueprint>(Blueprint))
+			if (TRigVMAssetInterfacePtr RigVMBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(ParentGraph))
 			{
 				if (URigVMController* Controller = RigVMBlueprint->GetController(ParentGraph))
 				{
@@ -297,15 +297,17 @@ void SRigVMActionMenu::ConstructActionContext(FBlueprintActionContext& ContextDe
 	// with a valid node, then fix it up in filtering
 	ContextDescOut.Graphs.Add(GraphObj);
 
-	UBlueprint* Blueprint = BlueprintEditor->GetRigVMBlueprint();
-	const bool bBlueprintIsValid = IsValid(Blueprint) && Blueprint->GeneratedClass && (Blueprint->GeneratedClass->ClassGeneratedBy == Blueprint);
-	if (!ensure(bBlueprintIsValid))  // to track UE-11597 and UE-11595
+	if (UBlueprint* Blueprint = Cast<UBlueprint>(BlueprintEditor->GetRigVMAsset().GetObject()))
 	{
-		return;
-	}
+		const bool bBlueprintIsValid = IsValid(Blueprint) && Blueprint->GeneratedClass && (Blueprint->GeneratedClass->ClassGeneratedBy == Blueprint);
+		if (!ensure(bBlueprintIsValid))  // to track UE-11597 and UE-11595
+		{
+			return;
+		}
 
-	//ContextDescOut.EditorPtr = EditorPtr;
-	ContextDescOut.Blueprints.Add(Blueprint);
+		//ContextDescOut.EditorPtr = EditorPtr;
+		ContextDescOut.Blueprints.Add(Blueprint);
+	}
 
 	if (bIsContextSensitive)
 	{

@@ -504,6 +504,15 @@ protected:
 	friend struct FRigVMGraphFunctionData;
 };
 
+USTRUCT()
+struct FRigVMGraphFunctionHeaderArray
+{
+	GENERATED_BODY()
+	
+	UPROPERTY()
+	TArray<FRigVMGraphFunctionHeader> Headers;
+};
+
 USTRUCT(BlueprintType)
 struct FRigVMGraphFunctionData
 {

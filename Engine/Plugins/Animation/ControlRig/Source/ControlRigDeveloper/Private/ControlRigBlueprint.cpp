@@ -1700,14 +1700,14 @@ void UControlRigBlueprint::GetTypeActions(FBlueprintActionDatabaseRegistrar& Act
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	IControlRigEditorModule::Get().GetTypeActions((UControlRigBlueprint*)this, ActionRegistrar);
+	IControlRigEditorModule::Get().GetTypeActions(TRigVMAssetInterfacePtr(const_cast<UControlRigBlueprint*>(this)), ActionRegistrar);
 }
 
 void UControlRigBlueprint::GetInstanceActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	IControlRigEditorModule::Get().GetInstanceActions((UControlRigBlueprint*)this, ActionRegistrar);
+	IControlRigEditorModule::Get().GetInstanceActions(TRigVMAssetInterfacePtr(const_cast<UControlRigBlueprint*>(this)), ActionRegistrar);
 }
 
 void UControlRigBlueprint::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
@@ -2687,11 +2687,11 @@ void UControlRigBlueprint::OnModularDependencyVMCompiled(UObject* InBlueprint, U
 {
 	if(URigVMBlueprint* RigVMBlueprint = Cast<URigVMBlueprint>(InBlueprint))
 	{
-		OnModularDependencyChanged(RigVMBlueprint);
+		OnModularDependencyChanged(TRigVMAssetInterfacePtr(RigVMBlueprint));
 	}
 }
 
-void UControlRigBlueprint::OnModularDependencyChanged(URigVMBlueprint* InBlueprint)
+void UControlRigBlueprint::OnModularDependencyChanged(TRigVMAssetInterfacePtr InBlueprint)
 {
 	RefreshModuleVariables();
 	RefreshModuleConnectors();

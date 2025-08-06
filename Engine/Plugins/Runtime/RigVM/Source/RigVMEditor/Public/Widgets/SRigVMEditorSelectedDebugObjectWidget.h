@@ -62,7 +62,7 @@ public:
 	UE_API void AddDebugObject(UObject* TestObject, const FString& TestObjectName = FString());
 
 private:
-	UE_API UBlueprint* GetBlueprintObj() const;
+	UE_API TRigVMAssetInterfacePtr GetRigVMAsset() const;
 
 	/** Creates a list of all debug objects **/
 	UE_API void GenerateDebugObjectInstances(bool bRestoreSelection);

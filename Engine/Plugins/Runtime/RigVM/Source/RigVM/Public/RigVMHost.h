@@ -22,6 +22,19 @@
 #define UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM 0
 #endif
 
+USTRUCT()
+struct FRigVMUserDefinedTypesInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TMap<FString, FSoftObjectPath> StructGuidToPathName;
+	UPROPERTY()
+	TMap<FString, FSoftObjectPath> EnumToPathName;
+	UPROPERTY(transient)
+	TSet<TObjectPtr<UObject>> TypesInUse;
+};
+
 UCLASS(Abstract, editinlinenew, MinimalAPI)
 class URigVMHost : public UObject, public IInterface_AssetUserData
 {
@@ -549,6 +562,7 @@ protected:
 #endif
 
 	friend class URigVMBlueprint;
+	friend class IRigVMAssetInterface;
 	friend class URigVMBlueprintGeneratedClass;
 	friend class FRigVMCompileSettingsDetails;
 };

@@ -349,9 +349,10 @@ bool URigVMSchema::CanAddNode(URigVMController* InController, const URigVMNode* 
 	}
 	else if(const URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(InNode))
 	{
-		const URigVMGraph* ContainedGraph = CollapseNode->GetContainedGraph();
+		URigVMGraph* ContainedGraph = CollapseNode->GetContainedGraph();
 		const TArray<URigVMNode*> ContainedNodes = CollapseNode->GetContainedNodes();
 		URigVMController* ContainedController = InController->GetControllerForGraph(ContainedGraph);
+		TGuardValue<bool> GuardEditGraph(ContainedGraph->bEditable, true);
 		for(const URigVMNode* ContainedNode : ContainedNodes)
 		{
 			if(!CanAddNode(ContainedController, ContainedNode))

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Engine/Blueprint.h"
 #include "IDetailCustomization.h"
+#include "RigVMAsset.h"
 #include "Styling/SlateTypes.h"
 #include "UObject/WeakFieldPtr.h"
 #include "Layout/Visibility.h"
@@ -14,7 +15,6 @@
 
 #define UE_API RIGVMEDITOR_API
 
-class URigVMBlueprint;
 class SRigVMEditorGraphExplorer;
 class IDetailLayoutBuilder;
 class IBlueprintEditor;
@@ -31,7 +31,7 @@ class FRigVMVariableDetailCustomization : public IDetailCustomization
 public:
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
 	static UE_API TSharedRef<IDetailCustomization> MakeInstance(TSharedPtr<IRigVMEditor> InEditor);
-	UE_API FRigVMVariableDetailCustomization(TSharedPtr<IRigVMEditor> InEditor, URigVMBlueprint* Blueprint);
+	UE_API FRigVMVariableDetailCustomization(TSharedPtr<IRigVMEditor> InEditor, TRigVMAssetInterfacePtr Blueprint);
 
 #if WITH_RIGVMLEGACYEDITOR
 	static UE_API TSharedPtr<IDetailCustomization> MakeLegacyInstance(TSharedPtr<IBlueprintEditor> InBlueprintEditor);
@@ -92,7 +92,7 @@ private:
 	TWeakPtr<IRigVMEditor> EditorPtr;
 
 	/** The blueprint we are editing */
-	TWeakObjectPtr<URigVMBlueprint> BlueprintPtr;
+	TWeakInterfacePtr<IRigVMAssetInterface> BlueprintPtr;
 
 	/** The widget used when in variable name editing mode */ 
 	TSharedPtr<SEditableTextBox> VarNameEditableTextBox;

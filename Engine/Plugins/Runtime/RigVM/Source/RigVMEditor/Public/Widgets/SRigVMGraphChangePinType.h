@@ -8,7 +8,7 @@
 #include "SGraphPin.h"
 #include "RigVMModel/RigVMPin.h"
 #include "IPropertyAccessEditor.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
 
 #define UE_API RIGVMEDITOR_API
 

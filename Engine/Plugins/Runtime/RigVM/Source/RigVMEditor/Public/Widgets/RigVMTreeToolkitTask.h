@@ -23,7 +23,13 @@ public:
 		return false;
 	};
 
+	UE_DEPRECATED(5.7, "Please use TRigVMAssetInterfacePtr GetRigVMAsset(const TSharedRef<FRigVMTreePhase>& InPhase) const")
 	virtual URigVMBlueprint* GetBlueprint(const TSharedRef<FRigVMTreePhase>& InPhase) const
+	{
+		return nullptr;
+	}
+
+	virtual TRigVMAssetInterfacePtr GetRigVMAsset(const TSharedRef<FRigVMTreePhase>& InPhase) const
 	{
 		return nullptr;
 	}

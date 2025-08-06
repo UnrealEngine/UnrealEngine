@@ -4,7 +4,7 @@
 #include "Widgets/SRigVMGraphPinQuat.h"
 #include "EdGraph/RigVMEdGraph.h"
 #include "EdGraph/RigVMEdGraphNode.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
 #include "RigVMModel/RigVMController.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Widgets/Layout/SBox.h"
@@ -80,7 +80,7 @@ void SRigVMGraphPinQuat::OnRotatorCommitted(FRotator InRotator, ETextCommit::Typ
 		FString NewDefaultValue;	
 		TBaseStructure<FRotator>::Get()->ExportText(NewDefaultValue, &InRotator, &InRotator, nullptr, PPF_None, nullptr);
 
-		if(URigVMBlueprint* Blueprint = ModelPin->GetTypedOuter<URigVMBlueprint>())
+		if(TRigVMAssetInterfacePtr Blueprint = IRigVMAssetInterface::GetInterfaceOuter(ModelPin))
 		{
 			if(URigVMController* Controller = Blueprint->GetOrCreateController(ModelPin->GetGraph()))
 			{

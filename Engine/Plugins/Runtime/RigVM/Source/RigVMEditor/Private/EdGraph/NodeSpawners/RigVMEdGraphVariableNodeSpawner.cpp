@@ -12,10 +12,9 @@
 #include "K2Node_Variable.h"
 #include "BlueprintNodeTemplateCache.h"
 #include "RigVMModel/RigVMController.h"
-#include "RigVMBlueprint.h"
+#include "RigVMBlueprintLegacy.h"
+#include "RigVMBlueprintUtils.h"
 #include "RigVMModel/Nodes/RigVMVariableNode.h"
-
-#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMEdGraphVariableNodeSpawner)
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -23,53 +22,41 @@
 
 #define LOCTEXT_NAMESPACE "RigVMEdGraphVariableNodeSpawner"
 
-URigVMEdGraphVariableNodeSpawner* URigVMEdGraphVariableNodeSpawner::CreateFromExternalVariable(URigVMBlueprint* InBlueprint, const FRigVMExternalVariable& InExternalVariable, bool bInIsGetter, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip)
+URigVMEdGraphVariableNodeSpawner::URigVMEdGraphVariableNodeSpawner(TRigVMAssetInterfacePtr InBlueprint, const FRigVMExternalVariable& InExternalVariable, bool bInIsGetter, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip)
 {
-	URigVMEdGraphVariableNodeSpawner* NodeSpawner = NewObject<URigVMEdGraphVariableNodeSpawner>(GetTransientPackage());
-	NodeSpawner->Blueprint = InBlueprint;
-	NodeSpawner->ExternalVariable = InExternalVariable;
-	NodeSpawner->bIsGetter = bInIsGetter;
-	NodeSpawner->NodeClass = URigVMEdGraphNode::StaticClass();
+	Blueprint = InBlueprint;
+	ExternalVariable = InExternalVariable;
+	bIsGetter = bInIsGetter;
+	NodeClass = URigVMEdGraphNode::StaticClass();
 
-	FBlueprintActionUiSpec& MenuSignature = NodeSpawner->DefaultMenuSignature;
-	
-	MenuSignature.MenuName = FText::FromString(FString::Printf(TEXT("%s %s"), bInIsGetter ? TEXT("Get") : TEXT("Set"), *InMenuDesc.ToString()));
-	MenuSignature.Tooltip  = InTooltip;
-	MenuSignature.Category = InCategory;
-	MenuSignature.Keywords = FText::FromString(TEXT("Variable"));
+	MenuName = FText::FromString(FString::Printf(TEXT("%s %s"), bInIsGetter ? TEXT("Get") : TEXT("Set"), *InMenuDesc.ToString()));
+	MenuTooltip  = InTooltip;
+	MenuCategory = InCategory;
+	MenuKeywords = FText::FromString(TEXT("Variable"));
 
 	FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromExternalVariable(InExternalVariable);
-	MenuSignature.Icon = UK2Node_Variable::GetVarIconFromPinType(PinType, MenuSignature.IconTint);
-
-	return NodeSpawner;
+	MenuIcon = UK2Node_Variable::GetVarIconFromPinType(PinType, MenuIconTint);
 }
 
-URigVMEdGraphVariableNodeSpawner* URigVMEdGraphVariableNodeSpawner::CreateFromLocalVariable(
-	URigVMBlueprint* InBlueprint, URigVMGraph* InGraphOwner, const FRigVMGraphVariableDescription& InLocalVariable,
+URigVMEdGraphVariableNodeSpawner::URigVMEdGraphVariableNodeSpawner(
+	TRigVMAssetInterfacePtr InBlueprint, URigVMGraph* InGraphOwner, const FRigVMGraphVariableDescription& InLocalVariable,
 	bool bInIsGetter, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip)
+		: URigVMEdGraphVariableNodeSpawner(InBlueprint, InLocalVariable.ToExternalVariable(), bInIsGetter, InMenuDesc, InCategory, InTooltip)
 {
-	URigVMEdGraphVariableNodeSpawner* Spawner = CreateFromExternalVariable(InBlueprint, InLocalVariable.ToExternalVariable(), bInIsGetter, InMenuDesc, InCategory, InTooltip);
-	Spawner->bIsLocalVariable = true;
-	Spawner->GraphOwner = InGraphOwner;
-	return Spawner;
+	bIsLocalVariable = true;
+	GraphOwner = InGraphOwner;
 }
 
-void URigVMEdGraphVariableNodeSpawner::Prime()
+bool URigVMEdGraphVariableNodeSpawner::IsTemplateNodeFilteredOut(TArray<UObject*>& InAssets, TArray<UEdGraph*> InGraphs, TArray<UEdGraphPin*> InPins) const
 {
-	// we expect that you don't need a node template to construct menu entries
-	// from this, so we choose not to pre-cache one here
-}
-
-bool URigVMEdGraphVariableNodeSpawner::IsTemplateNodeFilteredOut(FBlueprintActionFilter const& Filter) const
-{
-	if(URigVMEdGraphNodeSpawner::IsTemplateNodeFilteredOut(Filter))
+	if(URigVMEdGraphNodeSpawner::IsTemplateNodeFilteredOut(InAssets, InGraphs, InPins))
 	{
 		return true;
 	}
 
 	if (Blueprint.IsValid())
 	{
-		if (!Filter.Context.Blueprints.Contains(Blueprint.Get()))
+		if (!InAssets.Contains(Blueprint.GetObject()))
 		{
 			return true;
 		}
@@ -77,9 +64,9 @@ bool URigVMEdGraphVariableNodeSpawner::IsTemplateNodeFilteredOut(FBlueprintActio
 		if (bIsLocalVariable)
 		{
 			bool bIsFiltered = true;
-			if (Filter.Context.Graphs.Num() == 1 && GraphOwner.IsValid())
+			if (InGraphs.Num() == 1 && GraphOwner.IsValid())
 			{
-				if (URigVMEdGraph* Graph = Cast<URigVMEdGraph>(Filter.Context.Graphs[0]))
+				if (URigVMEdGraph* Graph = Cast<URigVMEdGraph>(InGraphs[0]))
 				{
 					if (GraphOwner.Get() == Graph->GetModel())
 					{
@@ -97,21 +84,12 @@ bool URigVMEdGraphVariableNodeSpawner::IsTemplateNodeFilteredOut(FBlueprintActio
 	return false;
 }
 
-FBlueprintNodeSignature URigVMEdGraphVariableNodeSpawner::GetSpawnerSignature() const
+FString URigVMEdGraphVariableNodeSpawner::GetSpawnerSignature() const
 {
-	return FBlueprintNodeSignature(FString("ExternalVariable=" + ExternalVariable.Name.ToString()));
+	return FString("ExternalVariable=" + ExternalVariable.Name.ToString());
 }
 
-FBlueprintActionUiSpec URigVMEdGraphVariableNodeSpawner::GetUiSpec(FBlueprintActionContext const& Context, FBindingSet const& Bindings) const
-{
-	UEdGraph* TargetGraph = (Context.Graphs.Num() > 0) ? Context.Graphs[0] : nullptr;
-	FBlueprintActionUiSpec MenuSignature = PrimeDefaultUiSpec(TargetGraph);
-
-	DynamicUiSignatureGetter.ExecuteIfBound(Context, Bindings, &MenuSignature);
-	return MenuSignature;
-}
-
-UEdGraphNode* URigVMEdGraphVariableNodeSpawner::Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const
+URigVMEdGraphNode* URigVMEdGraphVariableNodeSpawner::Invoke(URigVMEdGraph* ParentGraph, FVector2D const Location) const
 {
 	URigVMEdGraphNode* NewNode = nullptr;
 
@@ -120,7 +98,7 @@ UEdGraphNode* URigVMEdGraphVariableNodeSpawner::Invoke(UEdGraph* ParentGraph, FB
 	// First create a backing member for our node
 	URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(ParentGraph);
 	if(RigGraph == nullptr) return nullptr;
-	URigVMBlueprint* RigBlueprint = Cast<URigVMBlueprint>(FBlueprintEditorUtils::FindBlueprintForGraph(ParentGraph));
+	TRigVMAssetInterfacePtr RigBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(ParentGraph);
 	check(RigBlueprint);
 
 	FName MemberName = NAME_None;
