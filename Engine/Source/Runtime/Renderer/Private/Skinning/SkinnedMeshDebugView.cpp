@@ -16,7 +16,7 @@
 
 #include "PostProcess/PostProcessing.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
-#include "Nanite/NaniteSkinningSceneExtension.h"
+#include "Skinning/SkinningSceneExtension.h"
 
 #include "AnimationRuntime.h"
 

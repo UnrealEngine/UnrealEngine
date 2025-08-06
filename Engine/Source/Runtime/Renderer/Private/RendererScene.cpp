@@ -97,7 +97,7 @@
 #include "InstanceCulling/InstanceCullingOcclusionQuery.h"
 #include "ComputeWorkerInterface.h"
 #include "Nanite/NaniteMaterialsSceneExtension.h"
-#include "Nanite/NaniteSkinningSceneExtension.h"
+#include "Skinning/SkinningSceneExtension.h"
 #include "ObjectCacheContext.h"
 #include "Animation/AnimBank.h"
 #include "Skinning/AnimBankTransformProvider.h"

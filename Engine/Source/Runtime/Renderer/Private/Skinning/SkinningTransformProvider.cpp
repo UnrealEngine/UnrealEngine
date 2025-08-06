@@ -4,7 +4,7 @@
 #include "ScenePrivate.h"
 #include "RenderUtils.h"
 #include "SkeletalRenderPublic.h"
-#include "Nanite/NaniteSkinningSceneExtension.h"
+#include "SkinningSceneExtension.h"
 
 IMPLEMENT_SCENE_EXTENSION(FSkinningTransformProvider);
 

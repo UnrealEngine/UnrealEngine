@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NaniteSkinningSceneExtension.h"
+#include "SkinningSceneExtension.h"
 #include "ViewDefinitions.h"
 #include "ScenePrivate.h"
 #include "RenderUtils.h"
