@@ -4,6 +4,7 @@
 
 #include "Algo/AnyOf.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Widgets/Views/SHeaderRow.h"
 
 namespace UE::Audio::Insights
 {
