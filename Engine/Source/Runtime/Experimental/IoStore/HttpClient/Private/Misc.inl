@@ -444,7 +444,6 @@ public:
 								FBuffer(char* InData, uint32 InMax);
 								~FBuffer();
 	FBuffer&					operator = (FBuffer&& Rhs);
-	void						Fix();
 	void						Resize(uint32 Size);
 	const char*					GetData() const;
 	uint32						GetSize() const;
@@ -498,15 +497,6 @@ FBuffer& FBuffer::operator = (FBuffer&& Rhs)
 	Swap(Max, Rhs.Max);
 	Swap(UsedInline, Rhs.UsedInline);
 	return *this;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-void FBuffer::Fix()
-{
-	check(Inline);
-	Data += Used;
-	Max -= Used;
-	Used = 0;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
