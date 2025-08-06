@@ -364,9 +364,6 @@ void FOpenColorIOShaderMap::Compile(FOpenColorIOTransformResource* InColorTransf
 			TArray<FOpenColorIOTransformResource*> NewCorrespondingTransforms;
 			NewCorrespondingTransforms.Add(InColorTransform);
 			OpenColorIOShaderMapsBeingCompiled.Add(this, NewCorrespondingTransforms);
-#if DEBUG_INFINITESHADERCOMPILE
-			UE_LOG(LogTemp, Display, TEXT("Added OpenColorIO ShaderMap 0x%08X%08X with ColorTransform 0x%08X%08X to OpenColorIOShaderMapsBeingCompiled"), (int)((int64)(this) >> 32), (int)((int64)(this)), (int)((int64)(InColorTransform) >> 32), (int)((int64)(InColorTransform)));
-#endif  
 			// Setup the compilation environment.
 			InColorTransform->SetupShaderCompilationEnvironment(InPlatform, *InCompilationEnvironment);
   
@@ -501,9 +498,6 @@ bool FOpenColorIOShaderMap::TryToAddToExistingCompilationTask(FOpenColorIOTransf
 
 		UE_LOG(LogShaders, Log, TEXT("TryToAddToExistingCompilationTask %p %d"), InColorTransform, GetCompilingId());
 
-#if DEBUG_INFINITESHADERCOMPILE
-		UE_LOG(LogTemp, Display, TEXT("Added shader map 0x%08X%08X from OpenColorIO transform 0x%08X%08X"), (int)((int64)(this) >> 32), (int)((int64)(this)), (int)((int64)(InColorTransform) >> 32), (int)((int64)(InColorTransform)));
-#endif
 		return true;
 	}
 
@@ -650,12 +644,6 @@ void FOpenColorIOShaderMap::RemovePendingColorTransform(FOpenColorIOTransformRes
 		{
 			InColorTransform->RemoveOutstandingCompileId(It.Key()->CompilingId);
 		}
-#if DEBUG_INFINITESHADERCOMPILE
-		if ( Result )
-		{
-			UE_LOG(LogTemp, Display, TEXT("Removed shader map 0x%08X%08X from color transform 0x%08X%08X"), (int)((int64)(It.Key().GetReference()) >> 32), (int)((int64)(It.Key().GetReference())), (int)((int64)(InColorTransform) >> 32), (int)((int64)(InColorTransform)));
-		}
-#endif
 	}
 }
 #endif // WITH_EDITOR

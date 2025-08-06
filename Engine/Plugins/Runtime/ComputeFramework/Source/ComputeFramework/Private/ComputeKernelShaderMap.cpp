@@ -416,9 +416,6 @@ void FComputeKernelShaderMap::Compile(
 				TArray<FComputeKernelResource*> NewCorrespondingKernels;
 				NewCorrespondingKernels.Add(InKernel);
 				ComputeKernelShaderMapsBeingCompiled.Add(this, NewCorrespondingKernels);
-#if DEBUG_INFINITESHADERCOMPILE
-				UE_LOG(LogTemp, Display, TEXT("Added ComputeKernel ShaderMap 0x%08X%08X with kernel 0x%08X%08X to ComputeKernelShaderMapsBeingCompiled"), (int)((int64)(this) >> 32), (int)((int64)(this)), (int)((int64)(InKernel) >> 32), (int)((int64)(InKernel)));
-#endif  
 			}
   
 			// Compile the shaders for this shader map now if not deferring and deferred compiles are not enabled globally
@@ -496,9 +493,6 @@ bool FComputeKernelShaderMap::TryToAddToExistingCompilationTask(FComputeKernelRe
 
 		UE_LOG(LogComputeFramework, Verbose, TEXT("TryToAddToExistingCompilationTask %p %d"), InKernel, GetCompilingId());
 
-#if DEBUG_INFINITESHADERCOMPILE
-		UE_LOG(LogTemp, Display, TEXT("Added shader map 0x%08X%08X from ComputeKernel 0x%08X%08X"), (int)((int64)(this) >> 32), (int)((int64)(this)), (int)((int64)(InKernel) >> 32), (int)((int64)(InKernel)));
-#endif
 		return true;
 	}
 
@@ -692,12 +686,6 @@ void FComputeKernelShaderMap::RemovePending(FComputeKernelResource* InKernel)
 			InKernel->RemoveOutstandingCompileId(It.Key()->CompilingId);
 			InKernel->NotifyCompilationFinished(FString::Printf(TEXT("%s: Removing compilation."), *InKernel->GetFriendlyName()));
 		}
-#if DEBUG_INFINITESHADERCOMPILE
-		if ( Result )
-		{
-			UE_LOG(LogTemp, Display, TEXT("Removed shader map 0x%08X%08X from kernel 0x%08X%08X"), (int)((int64)(It.Key().GetReference()) >> 32), (int)((int64)(It.Key().GetReference())), (int)((int64)(InKernel) >> 32), (int)((int64)(InKernel)));
-		}
-#endif
 	}
 }
 

@@ -630,9 +630,6 @@ void FNiagaraShaderMap::Compile(
 			TArray<FNiagaraShaderScript*> NewCorrespondingScripts;
 			NewCorrespondingScripts.Add(Script);
 			NiagaraShaderMapsBeingCompiled.Add(this, NewCorrespondingScripts);
-#if DEBUG_INFINITESHADERCOMPILE
-			UE_LOG(LogTemp, Display, TEXT("Added Niagara ShaderMap 0x%08X%08X with Script 0x%08X%08X to NiagaraShaderMapsBeingCompiled"), (int)((int64)(this) >> 32), (int)((int64)(this)), (int)((int64)(Script) >> 32), (int)((int64)(Script)));
-#endif  
 			// Setup the compilation environment.
 			Script->SetupShaderCompilationEnvironment(InPlatform, *CompilationEnvironment);
   
@@ -858,9 +855,6 @@ bool FNiagaraShaderMap::TryToAddToExistingCompilationTask(FNiagaraShaderScript* 
 
 		UE_LOG(LogShaders, Log, TEXT("TryToAddToExistingCompilationTask %p %d"), Script, GetCompilingId());
 
-#if DEBUG_INFINITESHADERCOMPILE
-		UE_LOG(LogTemp, Display, TEXT("Added shader map 0x%08X%08X from Niagara script 0x%08X%08X"), (int)((int64)(this) >> 32), (int)((int64)(this)), (int)((int64)(Script) >> 32), (int)((int64)(Script)));
-#endif
 		return true;
 	}
 
@@ -1096,12 +1090,6 @@ bool FNiagaraShaderMap::RemovePendingScript(FNiagaraShaderScript* Script)
 			}
 			bRemoved = true;
 		}
-#if DEBUG_INFINITESHADERCOMPILE
-		if ( Result )
-		{
-			UE_LOG(LogTemp, Display, TEXT("Removed shader map 0x%08X%08X from script 0x%08X%08X"), (int)((int64)(It.Key().GetReference()) >> 32), (int)((int64)(It.Key().GetReference())), (int)((int64)(Script) >> 32), (int)((int64)(Script)));
-		}
-#endif
 	}
 
 	return bRemoved;

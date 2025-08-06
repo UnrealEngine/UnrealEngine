@@ -2086,9 +2086,6 @@ void FShaderCompilingManager::ProcessCompiledShaderMaps(
 
 			FMaterialShaderMap* ShaderMapToUseForRendering = nullptr;
 
-#if DEBUG_INFINITESHADERCOMPILE
-			UE_LOG(LogTemp, Display, TEXT("Finished compile of shader map 0x%08X%08X"), (int)((int64)(ShaderMap.GetReference()) >> 32), (int)((int64)(ShaderMap.GetReference())));
-#endif
 			int32 NumIncompleteMaterials = 0;
 			int32 MaterialIndex = 0;
 			
@@ -2101,10 +2098,6 @@ void FShaderCompilingManager::ProcessCompiledShaderMaps(
 				check(Material->GetGameThreadCompilingShaderMapId() == CompilingShaderMap->GetCompilingId());
 				bRequiredComplete |= Material->IsRequiredComplete();
 
-#if DEBUG_INFINITESHADERCOMPILE
-				UE_LOG(LogTemp, Display, TEXT("Shader map %s complete, GameThreadShaderMap 0x%08X%08X, marking material %s as finished"), *ShaderMap->GetFriendlyName(), (int)((int64)(ShaderMap.GetReference()) >> 32), (int)((int64)(ShaderMap.GetReference())), *Material->GetFriendlyName());
-				UE_LOG(LogTemp, Display, TEXT("Marking material as finished 0x%08X%08X"), (int)((int64)(Material) >> 32), (int)((int64)(Material)));
-#endif
 				//Material->RemoveOutstandingCompileId(ShaderMap->CompilingId);
 
 				bool bReleaseCompilingId = false;

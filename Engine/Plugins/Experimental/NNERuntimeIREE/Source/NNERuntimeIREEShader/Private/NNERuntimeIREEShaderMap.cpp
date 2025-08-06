@@ -322,9 +322,6 @@ void FNNERuntimeIREEShaderMap::Compile(
 				TArray<FNNERuntimeIREEResource*> NewCorrespondingKernels;
 				NewCorrespondingKernels.Add(InKernel);
 				ShaderMapsBeingCompiled.Add(this, NewCorrespondingKernels);
-#if DEBUG_INFINITESHADERCOMPILE
-				UE_LOG(LogTemp, Display, TEXT("Added NNERuntimeIREE ShaderMap 0x%08X%08X with kernel 0x%08X%08X to NNERuntimeIREEShaderMapsBeingCompiled"), (int)((int64)(this) >> 32), (int)((int64)(this)), (int)((int64)(InKernel) >> 32), (int)((int64)(InKernel)));
-#endif  
 			}
   
 			// Compile the shaders for this shader map now if not deferring and deferred compiles are not enabled globally

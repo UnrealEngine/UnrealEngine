@@ -2727,11 +2727,7 @@ void FMaterialShaderMap::Compile(
 	check(!Material->bContainsInlineShaders);
 
 	// Assign a unique identifier so that shaders from this shader map can be associated with it after a deferred compile
-	AcquireCompilingId(MaterialEnvironment);
-
-#if DEBUG_INFINITESHADERCOMPILE
-	UE_LOG(LogTemp, Display, TEXT("Added material ShaderMap 0x%08X%08X with Material 0x%08X%08X to ShaderMapsBeingCompiled"), (int)((int64)(this) >> 32), (int)((int64)(this)), (int)((int64)(Material) >> 32), (int)((int64)(Material)));
-#endif  
+	AcquireCompilingId(MaterialEnvironment); 
 
 	FMaterialShaderMapContent* NewContent = new FMaterialShaderMapContent(InPlatform);
 	NewContent->MaterialCompilationOutput = InMaterialCompilationOutput;

@@ -48,8 +48,6 @@ struct FAnalyticsEventAttribute;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogShaderCompilers, Log, All);
 
-#define DEBUG_INFINITESHADERCOMPILE 0
-
 bool AreShaderErrorsFatal();
 bool CreateShadersOnLoad();
 

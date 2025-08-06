@@ -3583,9 +3583,6 @@ bool FMaterial::BeginCompileShaderMap(
 		}
 		else
 		{
-#if DEBUG_INFINITESHADERCOMPILE
-			UE_LOG(LogTemp, Display, TEXT("Kicking off shader compilation for %s, GameThreadShaderMap 0x%08X%08X"), *GetFriendlyName(), (int)((int64)(NewShaderMap.GetReference()) >> 32), (int)((int64)(NewShaderMap.GetReference())));
-#endif
 			SetGameThreadShaderMap(NewShaderMap->AcquireFinalizedClone());
 		}
 	}
