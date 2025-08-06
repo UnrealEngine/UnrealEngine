@@ -15,6 +15,7 @@ public class NNERuntimeIREE : ModuleRules
 			{
 				"Core",
 				"CoreUObject",
+				"DeveloperSettings",
 				"Engine",
 				"IREE",
 				"IREEDriverRDG",

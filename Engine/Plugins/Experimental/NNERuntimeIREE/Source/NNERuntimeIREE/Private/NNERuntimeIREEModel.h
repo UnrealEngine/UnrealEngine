@@ -16,6 +16,7 @@ namespace UE::NNERuntimeIREE
 {
 	namespace Private
 	{
+		class FEnvironment;
 		class FModule;
 	} // Private
 
@@ -58,7 +59,7 @@ namespace UE::NNERuntimeIREE
 			FModel(TSharedRef<UE::NNERuntimeIREE::CPU::Private::FDevice> InDevice, TSharedRef<UE::NNERuntimeIREE::Private::FModule> InModule);
 
 		public:
-			static TSharedPtr<FModel> Make(const FString& InDirPath, const FString& InSharedLibraryFileName, const FString& InVmfbFileName, const FString& InLibraryQueryFunctionName, const UNNERuntimeIREEModuleMetaData& InModuleMetaData);
+			static TSharedPtr<FModel> Make(UE::NNERuntimeIREE::Private::FEnvironment& InEnvironment, const FString& InDirPath, const FString& InSharedLibraryFileName, const FString& InVmfbFileName, const FString& InLibraryQueryFunctionName, const UNNERuntimeIREEModuleMetaData& InModuleMetaData);
 
 		public:
 			//~ Begin IModelCPU Interface

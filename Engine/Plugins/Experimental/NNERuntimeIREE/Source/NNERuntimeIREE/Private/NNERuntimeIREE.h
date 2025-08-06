@@ -12,6 +12,13 @@
 
 #include "NNERuntimeIREE.generated.h"
 
+#ifdef WITH_NNE_RUNTIME_IREE
+namespace UE::NNERuntimeIREE::Private
+{
+	class FEnvironment;
+}
+#endif // WITH_NNE_RUNTIME_IREE
+
 UCLASS()
 class UNNERuntimeIREECpu : public UObject, public INNERuntime, public INNERuntimeCPU
 {
@@ -21,6 +28,8 @@ public:
 #ifdef WITH_NNE_RUNTIME_IREE
 	static FGuid GUID;
 	static int32 Version;
+
+	void Init(TSharedRef<UE::NNERuntimeIREE::Private::FEnvironment> InEnvironment);
 
 	//~ Begin INNERuntime Interface
 	virtual FString GetRuntimeName() const override;
@@ -33,6 +42,10 @@ public:
 	virtual ECanCreateModelCPUStatus CanCreateModelCPU(const TObjectPtr<UNNEModelData> ModelData) const override;
 	virtual TSharedPtr<UE::NNE::IModelCPU> CreateModelCPU(const TObjectPtr<UNNEModelData> ModelData) override;
 	//~ End INNERuntimeCPU Interface
+
+private:
+	TSharedPtr<UE::NNERuntimeIREE::Private::FEnvironment> Environment;
+
 #else
 	//~ Begin INNERuntime Interface
 	virtual FString GetRuntimeName() const override { return ""; };

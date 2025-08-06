@@ -8,6 +8,8 @@
 
 #include "CoreMinimal.h"
 #include "NNE.h"
+#include "NNERuntimeIREEEnvironment.h"
+#include "NNERuntimeIREESettings.h"
 
 #if WITH_EDITOR
 #include "HAL/FileManager.h"
@@ -25,9 +27,9 @@
 
 DEFINE_LOG_CATEGORY(LogNNERuntimeIREE);
 
-#if WITH_EDITOR
 namespace UE::NNERuntimeIREE::Private
 {
+#if WITH_EDITOR
 	namespace DllHelper
 	{
 		void* GetDllHandle(const FString& Path)
@@ -50,14 +52,33 @@ namespace UE::NNERuntimeIREE::Private
 			return Result;
 		}
 	} // namespace DllHelper
-} // namespace UE::NNERuntimeIREE::Private
 #endif // WITH_EDITOR
+
+#ifdef WITH_NNE_RUNTIME_IREE
+	namespace EnvironmentHelper
+	{
+		void CreateEnvironmentFromSettings(const UNNERuntimeIREESettings* Settings, FEnvironment& Environment)
+		{
+#if WITH_EDITOR
+			const FNNERuntimeIREEThreadingOptions& ThreadingOptions = Settings->EditThreadingOptions;
+#else
+			const FNNERuntimeIREEThreadingOptions& ThreadingOptions = Settings->GameThreadingOptions;
+#endif
+
+			UE::NNERuntimeIREE::Private::FEnvironment::FConfig Config{};
+			Config.ThreadingOptions = ThreadingOptions;
+
+			Environment.Configure(Config);
+		}
+	} // EnvironmentHelper
+#endif // WITH_NNE_RUNTIME_IREE
+} // namespace UE::NNERuntimeIREE::Private
 
 void FNNERuntimeIREEModule::StartupModule()
 {
-#if WITH_EDITOR
 	using namespace UE::NNERuntimeIREE::Private;
 
+#if WITH_EDITOR
 	const FString PluginDir = IPluginManager::Get().FindPlugin("NNERuntimeIREE")->GetBaseDir();
 	const FString MlirToolsSharedLibPath = FPaths::Combine(PluginDir, TEXT(PREPROCESSOR_TO_STRING(NNEMLIRTOOLS_SHAREDLIB_PATH)));
 
@@ -86,9 +107,15 @@ void FNNERuntimeIREEModule::StartupModule()
 #endif // WITH_EDITOR
 
 #ifdef WITH_NNE_RUNTIME_IREE
+	Environment = MakeShared<FEnvironment>();
+
+	EnvironmentHelper::CreateEnvironmentFromSettings(GetDefault<UNNERuntimeIREESettings>(), *Environment);
+
 	NNERuntimeIREECpu = NewObject<UNNERuntimeIREECpu>();
 	if (NNERuntimeIREECpu.IsValid())
 	{
+		NNERuntimeIREECpu->Init(Environment.ToSharedRef());
+
 		NNERuntimeIREECpu->AddToRoot();
 		UE::NNE::RegisterRuntime(NNERuntimeIREECpu.Get());
 	}
@@ -170,6 +197,8 @@ void FNNERuntimeIREEModule::ShutdownModule()
 		NNERuntimeIREERdg->RemoveFromRoot();
 		NNERuntimeIREERdg.Reset();
 	}
+
+	Environment.Reset();
 #endif // WITH_NNE_RUNTIME_IREE
 }
 	

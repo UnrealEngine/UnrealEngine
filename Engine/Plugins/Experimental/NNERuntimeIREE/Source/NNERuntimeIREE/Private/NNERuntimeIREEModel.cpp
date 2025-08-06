@@ -13,11 +13,12 @@
 #include "Misc/ScopeLock.h"
 #include "NNE.h"
 #include "NNEModelData.h"
+#include "NNERuntimeIREEEnvironment.h"
 #include "NNERuntimeIREELog.h"
+#include "NNERuntimeIREESettings.h"
 #include "NNERuntimeIREETensor.h"
 #include "NNEStatus.h"
 #include "RenderGraphUtils.h"
-#include "HAL/UnrealMemory.h"
 #include "Serialization/Archive.h"
 
 #if PLATFORM_MICROSOFT
@@ -26,6 +27,7 @@
 #endif // PLATFORM_MICROSOFT
 THIRD_PARTY_INCLUDES_START
 #include "iree/hal/drivers/local_sync/sync_device.h"
+#include "iree/hal/drivers/local_task/task_device.h"
 #include "iree/hal/local/loaders/static_library_loader.h"
 #include "iree/modules/hal/types.h"
 #include "iree/runtime/call.h"
@@ -39,11 +41,12 @@ THIRD_PARTY_INCLUDES_END
 #include "Microsoft/HideMicrosoftPlatformTypes.h"
 #endif // PLATFORM_MICROSOFT
 
+LLM_DEFINE_TAG(NNERuntimeIREE_Cpu);
+
 BEGIN_SHADER_PARAMETER_STRUCT(FIREESessionRDGParameters, )
 	RDG_BUFFER_ACCESS_ARRAY(InputBuffers)
 	RDG_BUFFER_ACCESS_ARRAY(OutputBuffers)
 END_SHADER_PARAMETER_STRUCT()
-LLM_DEFINE_TAG(NNERuntimeIREE_Cpu);
 
 DECLARE_GPU_STAT_NAMED(FNNERuntimeIREERDGEnqueue, TEXT("NNERuntimeIREERdg.EnqueueRDG"));
 DECLARE_GPU_STAT_NAMED(FNNERuntimeIREERDGCall, TEXT("NNERuntimeIREERdg.EnqueueRDG.Call"));
@@ -93,67 +96,6 @@ namespace UE::NNERuntimeIREE
 			default:
 				return IREE_HAL_ELEMENT_TYPE_NONE;
 			}
-		}
-
-		void PrintIREEError(const FString& InMessage, iree_status_t InStatus)
-		{
-			iree_host_size_t TrueLength = 0;
-			iree_status_format(InStatus, 0, (char*)nullptr, &TrueLength);
-			void* ErrorString = FMemory::Malloc(TrueLength + 1);
-			((char*)ErrorString)[TrueLength] = (char)0;
-			iree_status_format(InStatus, TrueLength, (char*)ErrorString, &TrueLength);
-			UE_LOG(LogNNERuntimeIREE, Error, TEXT("%s: %s"), *InMessage, *FString(StringCast<TCHAR>(static_cast<const ANSICHAR*>(ErrorString)).Get()));
-			FMemory::Free(ErrorString);
-		}
-
-		iree_status_t HostAllocatorImplAlloc(iree_allocator_command_t Command, const iree_allocator_alloc_params_t* Params, void** InoutPtr)
-		{
-			check(Params);
-			check(InoutPtr);
-			switch (Command)
-			{
-				case IREE_ALLOCATOR_COMMAND_MALLOC:
-					*InoutPtr = FMemory::Malloc(Params->byte_length, IREE_HAL_HEAP_BUFFER_ALIGNMENT);
-					break;
-				case IREE_ALLOCATOR_COMMAND_CALLOC:
-					*InoutPtr = FMemory::MallocZeroed(Params->byte_length, IREE_HAL_HEAP_BUFFER_ALIGNMENT);
-					break;
-				case IREE_ALLOCATOR_COMMAND_REALLOC:
-					*InoutPtr = FMemory::Realloc(*InoutPtr, Params->byte_length, IREE_HAL_HEAP_BUFFER_ALIGNMENT);
-					break;
-				default:
-					check(false);
-			}
-			if (!*InoutPtr)
-			{
-				return iree_make_status(IREE_STATUS_RESOURCE_EXHAUSTED, "Host allocator failed during alloc");
-			}
-			return iree_ok_status();
-		}
-
-		iree_status_t HostAllocatorImpl(void *Self, iree_allocator_command_t Command, const void* Params, void** InoutPtr)
-		{
-			LLM_SCOPE_BYTAG(NNERuntimeIREE_Cpu);
-			check(InoutPtr);
-			switch (Command)
-			{
-				case IREE_ALLOCATOR_COMMAND_MALLOC:
-				case IREE_ALLOCATOR_COMMAND_CALLOC:
-				case IREE_ALLOCATOR_COMMAND_REALLOC:
-					return HostAllocatorImplAlloc(Command, static_cast<const iree_allocator_alloc_params_t*>(Params), InoutPtr);
-				case IREE_ALLOCATOR_COMMAND_FREE:
-					FMemory::Free(*InoutPtr);
-					break;
-				default:
-					return iree_make_status(IREE_STATUS_UNIMPLEMENTED, "Host allocator command not recognised");
-			}
-			return iree_ok_status();
-		}
-
-		inline iree_allocator_t MakeHostAllocator()
-		{
-			iree_allocator_t Allocator = { NULL, HostAllocatorImpl };
-			return Allocator;
 		}
 
 		class FInstance
@@ -320,6 +262,67 @@ namespace UE::NNERuntimeIREE
 
 				iree_status_free(Status);
 				return true;
+			}
+
+			bool CreateTaskDevice(UE::NNERuntimeIREE::Private::FEnvironment& InEnvironment, void* InLibraryQueryFuntionPointer, iree_hal_device_t** OutDevice)
+			{
+				TArray<iree_task_executor_t*> TaskExecutors = InEnvironment.GetTaskExecutors();
+				if (TaskExecutors.IsEmpty())
+				{
+					return false;
+				}
+
+				iree_status_t Status = iree_ok_status();
+
+				iree_hal_task_device_params_t TaskDeviceParams;
+				iree_hal_task_device_params_initialize(&TaskDeviceParams);
+
+				const iree_hal_executable_library_query_fn_t Libraries[] = { (iree_hal_executable_library_query_fn_t)InLibraryQueryFuntionPointer };
+				iree_hal_executable_loader_t* LibraryLoader = NULL;
+				if (iree_status_is_ok(Status)) {
+					Status = iree_hal_static_library_loader_create(IREE_ARRAYSIZE(Libraries), Libraries, iree_hal_executable_import_provider_null(), GetHostAllocator(), &LibraryLoader);
+					if (!iree_status_is_ok(Status))
+					{
+						Private::PrintIREEError("CPU Task instance: Failed to create the static library loader", Status);
+						LibraryLoader = NULL;
+					}
+				}
+
+				iree_string_view_t Identifier = iree_make_cstring_view("local-task");
+				iree_hal_allocator_t* DeviceAllocator = NULL;
+				if (iree_status_is_ok(Status)) {
+					Status = iree_hal_allocator_create_heap(Identifier, GetHostAllocator(), GetHostAllocator(), &DeviceAllocator);
+					if (!iree_status_is_ok(Status))
+					{
+						Private::PrintIREEError("CPU Task instance: Failed to create the heap allocator", Status);
+						DeviceAllocator = NULL;
+					}
+				}
+				
+				if (iree_status_is_ok(Status)) {
+					Status = iree_hal_task_device_create(
+						Identifier,
+						&TaskDeviceParams,
+						TaskExecutors.Num(),
+						TaskExecutors.GetData(),
+						/*loader_count=*/1,
+						&LibraryLoader,
+						DeviceAllocator,
+						GetHostAllocator(),
+						OutDevice);
+					if (!iree_status_is_ok(Status))
+					{
+						Private::PrintIREEError("CPU Task instance: Failed to create the task device", Status);
+					}
+				}
+
+				if (DeviceAllocator) iree_hal_allocator_release(DeviceAllocator);
+				if (LibraryLoader) iree_hal_executable_loader_release(LibraryLoader);
+
+				bool bResult = iree_status_is_ok(Status);
+				iree_status_free(Status);
+
+				return bResult;
 			}
 
 			bool CreateSession(iree_hal_device_t* InDevice, iree_runtime_session_t** OutSession)
@@ -586,7 +589,7 @@ namespace UE::NNERuntimeIREE
 					iree_hal_device_release(Device);
 				}
 
-				static TSharedPtr<FDevice> Make(const FString& InLibraryPath, const FString& InLibraryName, const FString& LibraryQueryFunctionName)
+				static TSharedPtr<FDevice> Make(UE::NNERuntimeIREE::Private::FEnvironment& InEnvironment, const FString& InLibraryPath, const FString& InLibraryName, const FString& LibraryQueryFunctionName)
 				{
 					check(!InLibraryName.IsEmpty());
 					check(!LibraryQueryFunctionName.IsEmpty());
@@ -617,10 +620,22 @@ namespace UE::NNERuntimeIREE
 					}
 
 					iree_hal_device_t* Device = nullptr;
-					if (!Instance->CreateSyncDevice(LibraryQueryFunctionPointer, &Device))
+					if (InEnvironment.GetConfig().ThreadingOptions.bIsSingleThreaded)
 					{
-						return TSharedPtr<FDevice>();
+						if (!Instance->CreateSyncDevice(LibraryQueryFunctionPointer, &Device))
+						{
+							return TSharedPtr<FDevice>();
+						}
 					}
+					else
+					{
+						if (!Instance->CreateTaskDevice(InEnvironment, LibraryQueryFunctionPointer, &Device))
+						{
+							return TSharedPtr<FDevice>();
+						}
+					}
+
+					check(Device);
 
 					TSharedPtr<FDevice> Result = TSharedPtr<FDevice>(new FDevice(Instance.ToSharedRef(), Library.ToSharedRef(), Device));
 					Devices.Add(CombinedPathPlusFunction, Result);
@@ -1050,17 +1065,17 @@ namespace UE::NNERuntimeIREE
 
 		}
 
-		TSharedPtr<FModel> FModel::Make(const FString& InDirPath, const FString& InSharedLibraryFileName, const FString& InVmfbFileName, const FString& InLibraryQueryFunctionName, const UNNERuntimeIREEModuleMetaData& InModuleMetaData)
+		TSharedPtr<FModel> FModel::Make(UE::NNERuntimeIREE::Private::FEnvironment& InEnvironment, const FString& InDirPath, const FString& InSharedLibraryFileName, const FString& InVmfbFileName, const FString& InLibraryQueryFunctionName, const UNNERuntimeIREEModuleMetaData& InModuleMetaData)
 		{
 			check(!InSharedLibraryFileName.IsEmpty());
 			check(!InVmfbFileName.IsEmpty());
 			check(!InLibraryQueryFunctionName.IsEmpty());
 			check(!InModuleMetaData.FunctionMetaData.IsEmpty());
 
-			TSharedPtr<Private::FDevice> Device = Private::FDevice::Make(InDirPath, InSharedLibraryFileName, InLibraryQueryFunctionName);
+			TSharedPtr<Private::FDevice> Device = Private::FDevice::Make(InEnvironment, InDirPath, InSharedLibraryFileName, InLibraryQueryFunctionName);
 			if (!Device.IsValid())
 			{
-				return TSharedPtr<FModel>();
+				return {};
 			}
 
 			const FString CombinedPath = FPaths::Combine(InDirPath, InVmfbFileName);
