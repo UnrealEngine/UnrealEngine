@@ -497,6 +497,7 @@ namespace uba
 		}
 		else
 		{
+			ei.wasReturned = true;
 			process.Cancel(); // Cancel will call ProcessExited
 		}
 		
