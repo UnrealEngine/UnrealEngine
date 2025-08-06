@@ -292,6 +292,8 @@ void IChaosCachingEditorPlugin::RegisterCachingSubMenu(FMenuBuilder& InMenuBuild
 
 void IChaosCachingEditorPlugin::OnCreateCacheManager()
 {
+	FScopedTransaction Transaction(LOCTEXT("ChaosCachingEditorPlugin_CreateCacheManager_Transaction", "Create a Chaos Cache Manager From Selection"));
+
 	auto SpawnManager = [](UWorld* InWorld) -> AChaosCacheManager* {
 		FActorSpawnParameters Params;
 		return InWorld->SpawnActor<AChaosCacheManager>();
