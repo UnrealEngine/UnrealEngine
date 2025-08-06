@@ -4415,7 +4415,7 @@ int32 FProtocol5Stage::ParseEvents(FStreamReader& Reader, EventDescArray& OutEve
 #if UE_TRACE_ANALYSIS_DEBUG && UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
 				UE_TRACE_ANALYSIS_DEBUG_LOG("Warning: Incomplete aux stack (Uid=%u)! Rewind %d parsed events.", EventDesc.Uid, OutEventDescs.Num() - RewindDescsNum);
 #endif
-				OutEventDescs.SetNum(RewindDescsNum);
+				OutEventDescs.SetNum(RewindDescsNum, EAllowShrinking::No);
 				Reader.RestoreMark(RewindMark);
 				break;
 			}
