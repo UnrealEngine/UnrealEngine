@@ -6859,7 +6859,13 @@ void ALandscapeProxy::UpdateNaniteSharedPropertiesFromActor()
 
 void ALandscapeProxy::SetSourceComponentsForNaniteComponents(bool bSetEmptyComponentsOnly) const
 {
-	check(IsNaniteEnabled() ? (NaniteComponents.Num() == NumNaniteRequiredComponents()) : NaniteComponents.IsEmpty());
+	// Nanite components are reset after invalidation, early out until new components are created
+	if (!IsNaniteEnabled() || NaniteComponents.IsEmpty())
+	{
+		return;
+	}
+	// Ensure we have the correct number of nanite components based on the proxy component count
+	check(NaniteComponents.Num() == NumNaniteRequiredComponents());
 
 	TArray<ULandscapeComponent*> StableOrderComponents(LandscapeComponents);
 
