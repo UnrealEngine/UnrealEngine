@@ -3069,6 +3069,15 @@ void UScriptStruct::DeferCppStructOps(FTopLevelAssetPath Target, ICppStructOps* 
 
 	if (UScriptStruct::ICppStructOps* ExistingOps = DeferredStructOps.FindRef(Target))
 	{
+#if UE_MERGED_MODULES
+
+		// When using merged modules, we'll manually unload deferred struct ops at module teardown.
+		// Whenever we get to this, it means the using code is doing multiple initialization, which we'll prevent here.
+		delete InCppStructOps;
+		return;
+
+#else
+
 		IReload* Reload = GetActiveReloadInterface();
 		if (Reload == nullptr)
 		{
@@ -3081,6 +3090,8 @@ void UScriptStruct::DeferCppStructOps(FTopLevelAssetPath Target, ICppStructOps* 
 			return;
 		}
 		// in reload, we will just leak these...they may be in use.
+
+#endif // UE_MERGED_MODULES
 	}
 	DeferredStructOps.Add(Target, InCppStructOps);
 }
@@ -3097,6 +3108,32 @@ void UScriptStruct::RemoveDeferredCppStructOps(FTopLevelAssetPath Target)
 	if (DeferredStructOps.RemoveAndCopyValue(Target, ExistingOps))
 	{
 		delete ExistingOps;
+	}
+}
+
+/**
+ * On module unload, remove all entries in a package from the stash
+ * The package name should be the name component itself, e.g. "Engine" rather than "/Script/Engine"
+ * @param PackageName Name of the package
+ */
+void UScriptStruct::RemoveAllDeferredCppStructOps(FName PackageName)
+{
+	UE_LOG(LogClass, Verbose, TEXT("RemoveAllDeferredCppStructOps: %s"), *PackageName.ToString());
+
+	TMap<FTopLevelAssetPath, UScriptStruct::ICppStructOps*>& DeferredStructOps = GetDeferredCppStructOps();
+
+	// We're looking for paths that match "/PackageName" - possible full names include "/Script/PackageName" and "/Plugin/_Verse/VNI/PackageName"
+	const FString PackageNamePattern = TEXT("/") + PackageName.ToString();
+
+	for (auto DeferredStructOpsIt = DeferredStructOps.CreateIterator(); DeferredStructOpsIt; ++DeferredStructOpsIt)
+	{
+		if (WriteToString<FName::StringBufferSize>(DeferredStructOpsIt->Key.GetPackageName()).ToView().EndsWith(PackageNamePattern))
+		{
+			UScriptStruct::ICppStructOps* ExistingOps = DeferredStructOpsIt->Value;
+			check(ExistingOps);
+			delete ExistingOps;
+			DeferredStructOpsIt.RemoveCurrent();
+		}
 	}
 }
 

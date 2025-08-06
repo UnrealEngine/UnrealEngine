@@ -1123,7 +1123,7 @@ static void RemoveObjectsInModules(TConstArrayView<FName> InModuleNames)
 
 	for (const FName PackageName : InModuleNames)
 	{
-		UPackage* Package = GetScriptPackageFromModuleName (PackageName);
+		UPackage* Package = GetScriptPackageFromModuleName(PackageName);
 		if (Package)
 		{
 			UE_LOG(LogUObjectBase, Log, TEXT("RemoveObjectsInModules: removing package %s"), *Package->GetName());
@@ -1140,6 +1140,8 @@ static void RemoveObjectsInModules(TConstArrayView<FName> InModuleNames)
 
 				return true;
 			}, true);
+
+			UScriptStruct::RemoveAllDeferredCppStructOps(PackageName);
 		}
 	}
 }

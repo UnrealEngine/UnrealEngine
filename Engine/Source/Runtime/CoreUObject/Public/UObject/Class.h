@@ -2145,6 +2145,13 @@ public:
 	 */
 	static COREUOBJECT_API void RemoveDeferredCppStructOps(FTopLevelAssetPath Target);
 
+	/**
+	 * On module unload, remove all entries in a package from the stash
+	 * The package name should be the name component itself, e.g. "Engine" rather than "/Script/Engine"
+	 * @param PackageName Name of the package
+	 */
+	static COREUOBJECT_API void RemoveAllDeferredCppStructOps(FName PackageName);
+
 	template<class CPPSTRUCT>
 	static void DeferCppStructOps(FTopLevelAssetPath Target)
 	{
