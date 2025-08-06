@@ -111,6 +111,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "LearningAgents")
 	bool bSaveSnapshots = false;
 
+	/** If bSaveSnapshots is true, the snapshots will be saved at an interval defined by the specified number of iterations. */
+	UPROPERTY(EditAnywhere, Category = "LearningAgents", meta = (ClampMin = "1", UIMin = "1"))
+	int32 IterationsPerSnapshot = 1000;
+
 	/** If true, MLflow will be used for experiment tracking. */
 	UPROPERTY(EditAnywhere, Category = "LearningAgents")
 	bool bUseMLflow = false;
