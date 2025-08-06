@@ -22,7 +22,7 @@ struct FMaterialExpressionMaterialCacheAttribute
 
 	/** EMaterialValueType, u64 for serialization */
 	UPROPERTY()
-	uint64 ValueType;
+	uint64 ValueType = 0;
 
 	/** Bindable input */
 	UPROPERTY()
