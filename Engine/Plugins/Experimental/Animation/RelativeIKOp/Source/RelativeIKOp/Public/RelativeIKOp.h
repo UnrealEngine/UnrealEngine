@@ -65,7 +65,7 @@ struct FDebugRelativeIKDrawInfo
 	TArray<FDebugDrawBodyInfo> TargetBodyInfo;
 
 	// Intersect info
-	TArray<FTransform> TargetIntersectTfms;
+	// TArray<FTransform> TargetIntersectTfms;
 	TArray<TTuple<FVector,double>> TestSpheres;
 
 	// Debug info for retarget pairs
@@ -135,35 +135,57 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(BlueprintReadWrite, Category = "Parameters")
 	double RetargetSpringAlpha = 0.5;
 
+	// Enable debug displays
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bEnableDebugDraw = false;
-	
+
+	// Draw source and target body pair relationships for current animation
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDebugDrawBodyPairs = false;
-	
+
+	// Draw full retarget space (quad) pair relationships
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	TArray<FName> DebugFullRetargetPairBones;
 
+	// Draw each pair's goal contribution (white) and show weighted final goal location (yellow)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDebugDrawGoalContributions = false;
 
+	// Draw retarget pair-line for each pair contribution 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDebugDrawRetargetVertAverages = false;
 
+	// Display source and target physics bodies for baked data
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDebugDrawPhysicsBodies = false;
 
+	// Display source and target physics bodies for baked data
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
+	bool bDebugDrawIntersectionSpheres = false;
+
+	// Run op and display debug info but DON'T update IK Goals
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
+	bool bDryRun = false;
+
+	// Use distance to pair contact to blend towards direct contact
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
 	bool bTestDistContactAlpha = true;
 
+	// Dial back distance weighting based on feasibility length of target bone chain
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
 	bool bTestFeasibilityWeight = true;
 
+	// Move goals to avoid intersection with bodies in Intersect Bodies list
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
 	bool bTestIntersectionFixup = true;
 
+	// Use rotation-invariant space for physics body components on source/target
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
 	bool bTestBodyRotInvariance = true;
+
+	// Frames of temporal smoothing of body pair verts (0 is no smoothing)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0", ClampMax = "7"))
+	int32 TestTemporalSmoothingFrames = 3;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Relative IK Goal Op"))
@@ -270,6 +292,7 @@ private:
 	// Array of body-vert indices affecting each joint goal (for weighted averaging)
 	TArray<TArray<int32>> CacheSourceBodyEffectVertIdx;
 	TArray<FName> CacheSourceEffectBones;
+	TArray<FName> CacheSourceDomainBones;
 	TArray<double> FrameBoneWeights;
 	TArray<FVector> FrameBoneTargets;
 
