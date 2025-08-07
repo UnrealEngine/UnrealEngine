@@ -199,6 +199,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
 	INTERCHANGECORE_API bool SetCustomSkeletalMeshFrontAxis(uint8 AttributeValue);
 
+	/** Gets the minimum triangle count a mesh needs to have in order to get Nanite enabled for it when bBuildNanite is true on the static mesh pipeline. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	INTERCHANGECORE_API bool GetCustomNaniteTriangleThreshold(int64& MinNumTriangles) const;
+
+	/** Sets the minimum triangle count a mesh needs to have in order to get Nanite enabled for it when bBuildNanite is true on the static mesh pipeline. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	INTERCHANGECORE_API bool SetCustomNaniteTriangleThreshold(const int64& MinNumTriangles);
+
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(SourceFrameRateNumerator);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(SourceFrameRateDenominator);
@@ -213,6 +221,7 @@ private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(UseAssetTypeSubPathSuffix);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(ReimportStrategyFlags);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(SkeletalMeshFrontAxis);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(NaniteTriangleThreshold);
 
 	// Extra InformationTo show in the Config Panel.
 	UE::Interchange::TMapAttributeHelper<FString, FString> ExtraInformation;

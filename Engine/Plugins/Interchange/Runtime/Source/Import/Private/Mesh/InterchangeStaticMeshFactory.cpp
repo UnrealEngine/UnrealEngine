@@ -627,9 +627,6 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::EndIm
 		return ImportAssetResult;
 	}
 
-	const UClass* StaticMeshClass = StaticMeshFactoryNode->GetObjectClass();
-	check(StaticMeshClass && StaticMeshClass->IsChildOf(GetFactoryClass()));
-
 	// create an asset if it doesn't exist
 	UObject* ExistingAsset = StaticFindObject(nullptr, Arguments.Parent, *Arguments.AssetName);
 

@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 #include "InterchangeGenericMeshPipeline.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Async/Async.h"
 #include "CoreMinimal.h"
-#include "InterchangeMeshLODContainerNode.h"
 #include "InterchangeMaterialFactoryNode.h"
+#include "InterchangeMeshLODContainerNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangePipelineLog.h"
 #include "InterchangePipelineMeshesUtilities.h"
@@ -13,15 +14,16 @@
 #include "InterchangeSceneNode.h"
 #include "InterchangeStaticMeshFactoryNode.h"
 #include "InterchangeStaticMeshLodDataNode.h"
-#include "InterchangeSourceData.h"
-#include "Misc/Paths.h"
 #include "Nodes/InterchangeBaseNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
+#include "Nodes/InterchangeSourceNode.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
+
+#include "Async/Async.h"
+#include "CoreMinimal.h"
 #include "Tasks/Task.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
-
 
 namespace UE::Interchange::Private
 {
@@ -263,6 +265,12 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineStaticMesh()
 		});
 #endif
 
+	if (UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(BaseNodeContainer))
+	{
+		// Keep a single triangle threshold for the entire scene
+		SourceNode->SetCustomNaniteTriangleThreshold(NaniteTriangleThreshold);
+	}
+
 	if (bImportStaticMeshes && (CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_None || CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_StaticMesh))
 	{
 		if (bCombineStaticMeshes)
@@ -436,6 +444,77 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineStaticMesh()
 			}
 		}
 	}
+}
+
+namespace UE::InterchangeStaticMeshFactory::Private
+{
+	void ApplyNaniteTriangleThreshold(
+		const UInterchangeStaticMeshFactoryNode* FactoryNode,
+		UStaticMesh* StaticMesh,
+		const UInterchangeBaseNodeContainer* NodeContainer
+	)
+	{
+#if WITH_EDITORONLY_DATA
+		if (!FactoryNode || !NodeContainer || !StaticMesh || !StaticMesh->GetNaniteSettings().bEnabled)
+		{
+			return;
+		}
+
+		int64 TriangleThreshold = 0;
+		if (const UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::GetUniqueInstance(NodeContainer))
+		{
+			SourceNode->GetCustomNaniteTriangleThreshold(TriangleThreshold);
+		}
+		if (TriangleThreshold <= 0)
+		{
+			return;
+		}
+
+		const int32 LodIndex = 0;
+		FMeshDescription* MeshDescription = StaticMesh->GetMeshDescription(LodIndex);
+		if (!MeshDescription)
+		{
+			return;
+		}
+
+		if (MeshDescription->Triangles().Num() < TriangleThreshold)
+		{
+			StaticMesh->GetNaniteSettings().bEnabled = false;
+		}
+#endif	  // #if WITH_EDITORONLY_DATA
+	}
+}	 // namespace UE::InterchangeStaticMeshFactory::Private
+
+void UInterchangeGenericMeshPipeline::ExecutePostFactoryPipelineStaticMesh(
+	const UInterchangeBaseNodeContainer* InBaseNodeContainer,
+	const FString& NodeKey,
+	UObject* CreatedAsset,
+	bool bIsAReimport
+)
+{
+	UStaticMesh* StaticMesh = Cast<UStaticMesh>(CreatedAsset);
+	if (!StaticMesh)
+	{
+		return;
+	}
+
+	UInterchangeStaticMeshFactoryNode* StaticMeshFactoryNode = Cast<UInterchangeStaticMeshFactoryNode>(InBaseNodeContainer->GetFactoryNode(NodeKey));
+	if (!StaticMeshFactoryNode)
+	{
+		return;
+	}
+
+	// If we're reimporting and being told to leave the properties alone, just early out instead
+	if (bIsAReimport)
+	{
+		EReimportStrategyFlags Strategy = StaticMeshFactoryNode->GetReimportStrategyFlags();
+		if (Strategy == EReimportStrategyFlags::ApplyNoProperties)
+		{
+			return;
+		}
+	}
+
+	UE::InterchangeStaticMeshFactory::Private::ApplyNaniteTriangleThreshold(StaticMeshFactoryNode, StaticMesh, InBaseNodeContainer);
 }
 
 bool UInterchangeGenericMeshPipeline::MakeMeshFactoryNodeUidAndDisplayLabel(const TMap<int32, TArray<FString>>& MeshUidsPerLodIndex, int32 LodIndex, FString& NewNodeUid, FString& DisplayLabel, const FString& BaseMeshUid)
