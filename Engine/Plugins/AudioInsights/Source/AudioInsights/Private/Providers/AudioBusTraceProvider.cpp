@@ -1,0 +1,445 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Providers/AudioBusTraceProvider.h"
+
+#if WITH_EDITOR
+#include "AudioDevice.h"
+#include "AudioDeviceManager.h"
+#else
+#include "Async/ParallelFor.h"
+#include "Common/PagedArray.h"
+#endif // WITH_EDITOR
+
+namespace UE::Audio::Insights
+{
+	namespace FAudioBusTraceProviderPrivate
+	{
+#if !WITH_EDITOR
+		template<typename T>
+		const T* FindClosestMessageToTimestamp(const TraceServices::TPagedArray<T>& InCachedMessages, const double InTimeMarker, const uint32 InAudioBusId)
+		{
+			const int32 ClosestMessageToTimeStampIndex = TraceServices::PagedArrayAlgo::BinarySearchClosestBy(InCachedMessages, InTimeMarker, [](const T& Msg) { return Msg.Timestamp; });
+
+			// Iterate backwards from TimeMarker until we find the matching AudioBusId
+			for (auto It = InCachedMessages.GetIteratorFromItem(ClosestMessageToTimeStampIndex); It; --It)
+			{
+				if (It->AudioBusId == InAudioBusId)
+				{
+					return &(*It);
+				}
+			}
+
+			return nullptr;
+		}
+#endif // !WITH_EDITOR
+	}
+
+	FAudioBusTraceProvider::FAudioBusTraceProvider()
+		: TDeviceDataMapTraceProvider<uint32, TSharedPtr<FAudioBusDashboardEntry>>(GetName_Static())
+	{
+#if WITH_EDITOR
+		AudioBusAssetProvider.OnAudioBusAssetAdded.BindRaw(this, &FAudioBusTraceProvider::HandleOnAudioBusAssetAdded);
+		AudioBusAssetProvider.OnAudioBusAssetRemoved.BindRaw(this, &FAudioBusTraceProvider::HandleOnAudioBusAssetRemoved);
+		AudioBusAssetProvider.OnAudioBusAssetListUpdated.BindRaw(this, &FAudioBusTraceProvider::HandleOnAudioBusAssetListUpdated);
+#endif // WITH_EDITOR
+	}
+
+	FAudioBusTraceProvider::~FAudioBusTraceProvider()
+	{
+#if WITH_EDITOR
+		AudioBusAssetProvider.OnAudioBusAssetAdded.Unbind();
+		AudioBusAssetProvider.OnAudioBusAssetRemoved.Unbind();
+		AudioBusAssetProvider.OnAudioBusAssetListUpdated.Unbind();
+#endif // WITH_EDITOR
+	}
+	
+	FName FAudioBusTraceProvider::GetName_Static()
+	{
+		static const FLazyName AudioBusTraceProviderName = "AudioBusProvider";
+		return AudioBusTraceProviderName;
+	}
+
+	UE::Trace::IAnalyzer* FAudioBusTraceProvider::ConstructAnalyzer(TraceServices::IAnalysisSession& InSession)
+	{
+		class FAudioBusTraceAnalyzer : public FTraceAnalyzerBase
+		{
+		public:
+			FAudioBusTraceAnalyzer(TSharedRef<FAudioBusTraceProvider> InProvider, TraceServices::IAnalysisSession& InSession)
+				: FTraceAnalyzerBase(InProvider)
+				, Session(InSession)
+			{
+			}
+
+			virtual void OnAnalysisBegin(const FOnAnalysisContext& Context) override
+			{
+				FTraceAnalyzerBase::OnAnalysisBegin(Context);
+
+				UE::Trace::IAnalyzer::FInterfaceBuilder& Builder = Context.InterfaceBuilder;
+
+				Builder.RouteEvent(RouteId_Start,          "Audio", "AudioBusStartOnTraceStart");
+				Builder.RouteEvent(RouteId_HasActivity,    "Audio", "AudioBusHasActivity");
+				Builder.RouteEvent(RouteId_Start,          "Audio", "AudioBusStart");
+				Builder.RouteEvent(RouteId_EnvelopeValues, "Audio", "AudioBusEnvelopeValues");
+				Builder.RouteEvent(RouteId_Stop,           "Audio", "AudioBusStop");
+			}
+
+			virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override
+			{
+				LLM_SCOPE_BYNAME(TEXT("Insights/FAudioBusTraceAnalyzer"));
+
+				FAudioBusMessages& Messages = GetProvider<FAudioBusTraceProvider>().TraceMessages;
+
+				switch (RouteId)
+				{
+					case RouteId_Start:
+					{
+						Messages.StartMessages.Enqueue(FAudioBusStartMessage{ Context });
+						break;
+					}
+
+					case RouteId_HasActivity:
+					{
+						Messages.HasActivityMessages.Enqueue(FAudioBusHasActivityMessage{ Context });
+						break;
+					}
+
+					case RouteId_EnvelopeValues:
+					{
+						Messages.EnvelopeValuesMessages.Enqueue(FAudioBusEnvelopeValuesMessage{ Context });
+						break;
+					}
+
+					case RouteId_Stop:
+					{
+						Messages.StopMessages.Enqueue(FAudioBusStopMessage{ Context });
+						break;
+					}
+
+					default:
+					{
+						return OnEventFailure(RouteId, Style, Context);
+					}
+				}
+
+				const double Timestamp = Context.EventTime.AsSeconds(Context.EventData.GetValue<uint64>("Timestamp"));
+
+				{
+					TraceServices::FAnalysisSessionEditScope SessionEditScope(Session);
+					Session.UpdateDurationSeconds(Timestamp);
+				}
+
+				return OnEventSuccess(RouteId, Style, Context);
+			}
+
+		private:
+			enum : uint16
+			{
+				RouteId_Start,
+				RouteId_HasActivity,
+				RouteId_EnvelopeValues,
+				RouteId_Stop
+			};
+
+			TraceServices::IAnalysisSession& Session;
+		};
+
+		return new FAudioBusTraceAnalyzer(AsShared(), InSession);
+	}
+
+	bool FAudioBusTraceProvider::ProcessMessages()
+	{
+		// Helper lambdas
+#if !WITH_EDITOR
+		auto CreateEntry = [this](const FAudioBusMessageBase& Msg)
+		{
+			TSharedPtr<FAudioBusDashboardEntry>* ToReturn = nullptr;
+			
+			UpdateDeviceEntry(Msg.DeviceId, Msg.AudioBusId, [&ToReturn, &Msg](TSharedPtr<FAudioBusDashboardEntry>& Entry)
+			{
+				if (!Entry.IsValid())
+				{
+					Entry = MakeShared<FAudioBusDashboardEntry>();
+					Entry->AudioBusId = Msg.AudioBusId;
+				}
+
+				Entry->Timestamp = Msg.Timestamp;
+
+				ToReturn = &Entry;
+			});
+
+			return ToReturn;
+		};
+#endif // !WITH_EDITOR
+
+		auto GetEntry = [this](const FAudioBusMessageBase& Msg)
+		{
+			return FindDeviceEntry(Msg.DeviceId, Msg.AudioBusId);
+		};
+
+		// Process messages
+#if !WITH_EDITOR
+		ProcessMessageQueue<FAudioBusStartMessage>(TraceMessages.StartMessages, CreateEntry,
+		[this](const FAudioBusStartMessage& Msg, TSharedPtr<FAudioBusDashboardEntry>* OutEntry)
+		{
+			if (SessionCachedMessages.IsValid())
+			{
+				SessionCachedMessages->StartCachedMessages.EmplaceBack(Msg);
+			}
+
+			if (OutEntry)
+			{
+				FAudioBusDashboardEntry& EntryRef = *OutEntry->Get();
+				EntryRef.Name = Msg.Name;
+				EntryRef.AudioMeterInfo->NumChannels = Msg.NumChannels;
+			}
+		});
+#endif // !WITH_EDITOR
+
+		ProcessMessageQueue<FAudioBusHasActivityMessage>(TraceMessages.HasActivityMessages, GetEntry,
+		[this](const FAudioBusHasActivityMessage& Msg, TSharedPtr<FAudioBusDashboardEntry>* OutEntry)
+		{
+#if !WITH_EDITOR
+			if (SessionCachedMessages.IsValid())
+			{
+				SessionCachedMessages->HasActivityCachedMessages.EmplaceBack(Msg);
+			}
+#endif // !WITH_EDITOR
+
+			if (OutEntry)
+			{
+				FAudioBusDashboardEntry& EntryRef = *OutEntry->Get();
+				EntryRef.bHasActivity = Msg.bHasActivity;
+				EntryRef.Timestamp = Msg.Timestamp;
+			}
+		});
+
+		ProcessMessageQueue<FAudioBusEnvelopeValuesMessage>(TraceMessages.EnvelopeValuesMessages, GetEntry,
+		[this](const FAudioBusEnvelopeValuesMessage& Msg, TSharedPtr<FAudioBusDashboardEntry>* OutEntry)
+		{
+			if (OutEntry)
+			{
+				FAudioBusDashboardEntry& EntryRef = *OutEntry->Get();
+
+				EntryRef.AudioMeterInfo->EnvelopeValues = Msg.EnvelopeValues;
+				EntryRef.Timestamp = Msg.Timestamp;
+			}
+		});
+
+#if !WITH_EDITOR
+		ProcessMessageQueue<FAudioBusStopMessage>(TraceMessages.StopMessages, GetEntry,
+		[this](const FAudioBusStopMessage& Msg, TSharedPtr<FAudioBusDashboardEntry>* OutEntry)
+		{
+			if (SessionCachedMessages.IsValid())
+			{
+				SessionCachedMessages->StopCachedMessages.EmplaceBack(Msg);
+			}
+
+			if (OutEntry && (*OutEntry)->Timestamp < Msg.Timestamp)
+			{
+				RemoveDeviceEntry(Msg.DeviceId, Msg.AudioBusId);
+			}
+		});
+#endif // !WITH_EDITOR
+
+		return true;
+	}
+
+#if WITH_EDITOR
+	void FAudioBusTraceProvider::HandleOnAudioBusAssetAdded(const TSharedPtr<FAudioBusDashboardEntry>& InAudioBusDashboardEntry)
+	{
+		if (const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())
+		{
+			const TArray<FAudioDevice*> AudioDevices = DeviceManager->GetAudioDevices();
+
+			for (const FAudioDevice* AudioDevice : AudioDevices)
+			{
+				if (AudioDevice)
+				{
+					const TSharedPtr<FAudioBusDashboardEntry>* FoundAudioBusDashboardEntry = FindDeviceEntry(AudioDevice->DeviceID, InAudioBusDashboardEntry->AudioBusId);
+
+					if (FoundAudioBusDashboardEntry == nullptr)
+					{
+						UpdateDeviceEntry(AudioDevice->DeviceID, InAudioBusDashboardEntry->AudioBusId, [&InAudioBusDashboardEntry](TSharedPtr<FAudioBusDashboardEntry>& Entry)
+						{
+							if (!Entry.IsValid())
+							{
+								Entry = InAudioBusDashboardEntry;
+							}
+						});
+					}
+
+					OnAudioBusAssetAdded.ExecuteIfBound();
+				}
+			}
+		}
+	}
+
+	void FAudioBusTraceProvider::HandleOnAudioBusAssetRemoved(const uint32 InAudioBusId)
+	{
+		if (const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())
+		{
+			const TArray<FAudioDevice*> AudioDevices = DeviceManager->GetAudioDevices();
+
+			for (const FAudioDevice* AudioDevice : AudioDevices)
+			{
+				if (AudioDevice)
+				{
+					RemoveDeviceEntry(AudioDevice->DeviceID, InAudioBusId);
+
+					OnAudioBusAssetRemoved.ExecuteIfBound();
+				}
+			}
+		}
+	}
+
+	void FAudioBusTraceProvider::HandleOnAudioBusAssetListUpdated(const TArray<TSharedPtr<FAudioBusDashboardEntry>>& InAudioBusAssetEntries)
+	{
+		const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get();
+
+		if (DeviceManager == nullptr)
+		{
+			return;
+		}
+
+		DeviceDataMap.Reset();
+
+		for (const FAudioDevice* AudioDevice : DeviceManager->GetAudioDevices())
+		{
+			if (AudioDevice == nullptr)
+			{
+				continue;
+			}
+
+			for (const auto& AudioBusDashboardEntry : InAudioBusAssetEntries)
+			{
+				const TSharedPtr<FAudioBusDashboardEntry>* FoundAudioBusDashboardEntry = FindDeviceEntry(AudioDevice->DeviceID, AudioBusDashboardEntry->AudioBusId);
+
+				if (FoundAudioBusDashboardEntry == nullptr)
+				{
+					UpdateDeviceEntry(AudioDevice->DeviceID, AudioBusDashboardEntry->AudioBusId, [&AudioBusDashboardEntry](TSharedPtr<FAudioBusDashboardEntry>& Entry)
+					{
+						if (!Entry.IsValid())
+						{
+							Entry = AudioBusDashboardEntry;
+						}
+					});
+				}
+			}
+		}
+
+		OnAudioBusAssetListUpdated.ExecuteIfBound();
+	}
+#else
+	void FAudioBusTraceProvider::InitSessionCachedMessages(TraceServices::IAnalysisSession& InSession)
+	{
+		SessionCachedMessages = MakeUnique<FAudioBusSessionCachedMessages>(InSession);
+	}
+
+	void FAudioBusTraceProvider::OnTimingViewTimeMarkerChanged(double TimeMarker)
+	{
+		using namespace FAudioBusTraceProviderPrivate;
+
+		if (!SessionCachedMessages.IsValid())
+		{
+			return;
+		}
+
+		DeviceDataMap.Empty();
+
+		// Collect all the audio bus start messages registered until this point in time 
+		for (const FAudioBusStartMessage& AudioBusStartCachedMessage : SessionCachedMessages->StartCachedMessages)
+		{
+			if (AudioBusStartCachedMessage.Timestamp > TimeMarker)
+			{
+				break;
+			}
+
+			UpdateDeviceEntry(AudioBusStartCachedMessage.DeviceId, AudioBusStartCachedMessage.AudioBusId, [&AudioBusStartCachedMessage](TSharedPtr<FAudioBusDashboardEntry>& Entry)
+			{
+				if (!Entry.IsValid())
+				{
+					Entry = MakeShared<FAudioBusDashboardEntry>();
+					Entry->AudioBusId = AudioBusStartCachedMessage.AudioBusId;
+				}
+
+				Entry->Timestamp = AudioBusStartCachedMessage.Timestamp;
+
+				Entry->Name = *AudioBusStartCachedMessage.Name;
+				Entry->AudioMeterInfo->NumChannels = AudioBusStartCachedMessage.NumChannels;
+			});
+		}
+
+		// Selectively remove start messages collected in the step above by knowing which audio buses were stopped.
+		// With this we will know what are the available audio buses at this point in time.
+		for (const FAudioBusStopMessage& AudioBusStopCachedMessage : SessionCachedMessages->StopCachedMessages)
+		{
+			if (AudioBusStopCachedMessage.Timestamp > TimeMarker)
+			{
+				break;
+			}
+
+			auto* OutEntry = FindDeviceEntry(AudioBusStopCachedMessage.DeviceId, AudioBusStopCachedMessage.AudioBusId);
+
+			if (OutEntry && (*OutEntry)->Timestamp < AudioBusStopCachedMessage.Timestamp)
+			{
+				RemoveDeviceEntry(AudioBusStopCachedMessage.DeviceId, AudioBusStopCachedMessage.AudioBusId);
+			}
+		}
+
+		const FDeviceData* DeviceData = FindFilteredDeviceData();
+		if (DeviceData)
+		{
+			// Collect has activity messages from audio buses (based on active audio buses AudioBusId)
+			struct CachedEntryInfo
+			{
+				TOptional<FAudioBusHasActivityMessage> HasActivityMessage;
+			};
+
+			TArray<uint32> AudioBusIdArray;
+			(*DeviceData).GenerateKeyArray(AudioBusIdArray);
+
+			TArray<CachedEntryInfo> CachedEntryInfos;
+			CachedEntryInfos.SetNum(AudioBusIdArray.Num());
+
+			ParallelFor(AudioBusIdArray.Num(),
+			[&AudioBusIdArray, &CachedEntryInfos, TimeMarker, this](const int32 Index)
+			{
+				const uint32 AudioBusId = AudioBusIdArray[Index];
+
+				// HasActivity
+				const FAudioBusHasActivityMessage* FoundHasActivityCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->HasActivityCachedMessages, TimeMarker, AudioBusId);
+				if (FoundHasActivityCachedMessage)
+				{
+					CachedEntryInfos[Index].HasActivityMessage = *FoundHasActivityCachedMessage;
+				}
+			});
+
+			// Update the device entries with the collected info
+			for (const CachedEntryInfo& CachedEntryInfo : CachedEntryInfos)
+			{
+				if (CachedEntryInfo.HasActivityMessage.IsSet())
+				{
+					const FAudioBusHasActivityMessage& HasActivityMessage = CachedEntryInfo.HasActivityMessage.GetValue();
+
+					UpdateDeviceEntry(HasActivityMessage.DeviceId, HasActivityMessage.AudioBusId, [&HasActivityMessage](TSharedPtr<FAudioBusDashboardEntry>& Entry)
+					{
+						if (!Entry.IsValid())
+						{
+							Entry = MakeShared<FAudioBusDashboardEntry>();
+							Entry->AudioBusId = HasActivityMessage.AudioBusId;
+						}
+
+						Entry->Timestamp = HasActivityMessage.Timestamp;
+
+						Entry->bHasActivity = HasActivityMessage.bHasActivity;
+					});
+				}
+			}
+		}
+
+		// Call parent method to update LastMessageId
+		FTraceProviderBase::OnTimingViewTimeMarkerChanged(TimeMarker);
+	}
+#endif // WITH_EDITOR
+
+} // namespace UE::Audio::Insights
