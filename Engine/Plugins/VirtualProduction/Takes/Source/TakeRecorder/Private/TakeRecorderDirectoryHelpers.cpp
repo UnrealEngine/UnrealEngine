@@ -4,8 +4,8 @@
 
 #include "EditorDirectories.h"
 #include "Misc/PackageName.h"
-
-
+#include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformFile.h"
 namespace UE::TakeRecorder::Private
 {
 
@@ -61,7 +61,18 @@ FString ResolvePathToProject(const FString& InPath)
 	const FString FixedPathStr = InPath.StartsWith(TEXT("/")) ? InPath : TEXT("/") + InPath;
 	const FString DefaultProjectPath = GetDefaultProjectPath();
 
-	return DefaultProjectPath + FixedPathStr;
+	const FString FullProjectPath = DefaultProjectPath + FixedPathStr;
+	const bool bFullProjectPathExists = FPlatformFileManager::Get().GetPlatformFile().DirectoryExists(*FullProjectPath);
+	
+	TTuple<FString, FString> Parts = SplitPackagePath(FixedPathStr);
+	FString PossibleMountPoint = Parts.Get<0>() + TEXT("/");
+	
+	if (!bFullProjectPathExists && FPackageName::MountPointExists(PossibleMountPoint))
+	{
+		return InPath;
+	}
+
+	return FullProjectPath;
 }
 
 FString RemoveProjectFromPath(const FString& InPath)
