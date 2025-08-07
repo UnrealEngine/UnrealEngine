@@ -3,12 +3,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "StructUtils/InstancedStruct.h"
 #include "NetworkMetricsDatabase.generated.h"
 
 #define UE_API ENGINE_API
 
 struct FNetworkMetricsMutator;
+
+template<typename BaseStructT>
+struct [[nodiscard]] TInstancedStruct;
 
 namespace UE::Net
 {
@@ -156,7 +158,7 @@ class UNetworkMetricsBaseListener : public UObject
 
 public:
 	UE_API UNetworkMetricsBaseListener();
-	virtual ~UNetworkMetricsBaseListener() = default;
+	virtual ~UNetworkMetricsBaseListener();
 
 	/* Set the interval, in seconds, between calling Report(). */
 	void SetInterval(double Seconds)

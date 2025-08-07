@@ -5,6 +5,7 @@
 #include "EngineStats.h"
 #include "Logging/LogMacros.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "StructUtils/InstancedStruct.h"
 
 #if USE_SERVER_PERF_COUNTERS
 #include "PerfCountersModule.h"
@@ -407,6 +408,8 @@ UNetworkMetricsBaseListener::UNetworkMetricsBaseListener() :
 {
 
 }
+
+UNetworkMetricsBaseListener::~UNetworkMetricsBaseListener() = default;
 
 void UNetworkMetricsLog::Report(const UE::Net::FNetworkMetricSnapshot& Snapshot)
 {
