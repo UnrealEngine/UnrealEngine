@@ -190,7 +190,7 @@ namespace {
 	FORCEINLINE double GetCrashTimeoutSeconds()
 	{
 		// 60s is plenty of time to generate a crash report under Windows, but generating minidumps under Wine is much slower
-		double TimeoutSeconds = FWindowsPlatformMisc::IsWine() ? 120.0 : DefaultCrashHandlingTimeoutSecs;
+		double TimeoutSeconds = FWindowsPlatformMisc::IsWine() ? 300.0 : DefaultCrashHandlingTimeoutSecs;
 		if (GConfig)
 		{
 			// If available override with configurable value. Negative values are interpreted as infinite wait (not generally recommended)
