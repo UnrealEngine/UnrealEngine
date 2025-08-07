@@ -211,6 +211,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Defaults")
 	TSoftClassPtr<UMVVMViewModelContextResolver> DefaultResolverValue;
 
+	/** Useful in the case we want to create binders directly on widget fields, without requiring to add a viewmodel. */
+	UPROPERTY()
+	bool bAllowBindingEditingWithoutViewModel = false;
+
 private:
 	/** MVVM Generated function permission list */
 	FPathPermissionList GeneratedFunctionPermissions;

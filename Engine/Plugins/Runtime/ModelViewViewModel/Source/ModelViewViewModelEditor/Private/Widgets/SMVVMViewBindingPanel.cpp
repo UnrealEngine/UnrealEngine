@@ -444,7 +444,7 @@ FText SBindingsPanel::GetAddBindingText() const
 	if (TSharedPtr<FWidgetBlueprintEditor> WidgetEditor = WeakBlueprintEditor.Pin())
 	{
 		if (AddBindingMode == EAddBindingMode::Selected)
-			{
+		{
 			const TSet<FWidgetReference>& SelectedWidgets = WidgetEditor->GetSelectedWidgets();
 			int32 NumberOfWidgetSelected = SelectedWidgets.Num();
 			if (NumberOfWidgetSelected > 1)
@@ -1153,6 +1153,13 @@ FReply SBindingsPanel::HandleCreateViewModelClicked()
 
 EVisibility SBindingsPanel::GetViewModelMessageVisibility() const
 {
+	//Don't display the message about requiring viewmodels if viewmodels are actually not necessary.
+	const UMVVMDeveloperProjectSettings* MVVMSettings = GetDefault<UMVVMDeveloperProjectSettings>();
+	if (MVVMSettings->bAllowBindingEditingWithoutViewModel)
+	{
+		return EVisibility::Collapsed;
+	}
+
 	if (UMVVMWidgetBlueprintExtension_View* MVVMExtensionPtr = MVVMExtension.Get())
 	{
 		if (MVVMExtensionPtr->GetBlueprintView() != nullptr &&
