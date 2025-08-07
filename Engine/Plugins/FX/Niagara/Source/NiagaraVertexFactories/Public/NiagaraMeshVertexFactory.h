@@ -16,10 +16,6 @@ ParticleVertexFactory.h: Particle vertex factory definitions.
 #include "UniformBuffer.h"
 #include "VertexFactory.h"
 
-// Disable this define to test disabling the use of GPU Scene with Niagara mesh renderer
-// NOTE: Changing this will also require you to make a trivial change to the mesh factory shader, or it may use cached shaders
-#define NIAGARA_ENABLE_GPU_SCENE_MESHES 1
-
 class FMaterial;
 class FVertexBuffer;
 struct FDynamicReadBuffer;
@@ -211,6 +207,9 @@ public:
 	{
 		FNiagaraVertexFactoryBase::SetFeatureLevel(InFeatureLevel);
 	}
+
+	NIAGARAVERTEXFACTORIES_API static bool IsGPUSceneEnabled(const FStaticShaderPlatform Platform, const FStaticFeatureLevel FeatureLevel);
+
 protected:
 	static NIAGARAVERTEXFACTORIES_API void GetVertexElements(ERHIFeatureLevel::Type FeatureLevel, bool bSupportsManualVertexFetch, FStaticMeshDataType& Data, FVertexDeclarationElementList& Elements, FVertexStreamList& InOutStreams);
 

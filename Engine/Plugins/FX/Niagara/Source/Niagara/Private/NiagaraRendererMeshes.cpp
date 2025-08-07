@@ -317,11 +317,7 @@ void FNiagaraRendererMeshes::PrepareParticleMeshRenderData(FRHICommandListBase& 
 {
 	ParticleMeshRenderData.Collector = &Collector;
 
-#if NIAGARA_ENABLE_GPU_SCENE_MESHES
-	ParticleMeshRenderData.bUseGPUScene = UseGPUScene(SceneProxy->GetScene().GetShaderPlatform(), FeatureLevel);
-#else
-	ParticleMeshRenderData.bUseGPUScene = false;
-#endif
+	ParticleMeshRenderData.bUseGPUScene = FNiagaraMeshVertexFactory::IsGPUSceneEnabled(SceneProxy->GetScene().GetShaderPlatform(), FeatureLevel);
 
 	// Anything to render?
 	ParticleMeshRenderData.DynamicDataMesh = static_cast<FNiagaraDynamicDataMesh*>(InDynamicData);
