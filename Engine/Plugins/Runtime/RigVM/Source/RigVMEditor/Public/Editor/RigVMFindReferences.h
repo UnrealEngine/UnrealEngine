@@ -13,6 +13,7 @@
 #define UE_API RIGVMEDITOR_API
 
 class IRigVMAssetInterface;
+class URigVMBlueprint;
 class SWidget;
 class SDockTab;
 class UBlueprint;
