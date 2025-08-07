@@ -4257,9 +4257,9 @@ void FLevelEditorCommands::RegisterCommands()
 		.UserInterfaceType(EUserInterfaceActionType::Button) \
 		.DefaultChord(FInputChord());
 
-	AXIS_UI_COMMAND(MirrorActorX, EAxisList::Forward)
 	AXIS_UI_COMMAND(MirrorActorY, EAxisList::Left)
 	AXIS_UI_COMMAND(MirrorActorZ, EAxisList::Up)
+	AXIS_UI_COMMAND(MirrorActorX, EAxisList::Forward)
 	#undef AXIS_UI_COMMAND
 
 	UI_COMMAND( LockActorMovement, "Lock Actor Movement", "Locks the actor so it cannot be moved", EUserInterfaceActionType::ToggleButton, FInputChord() );
