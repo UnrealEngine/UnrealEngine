@@ -806,7 +806,7 @@ struct FActivity
 	};
 	UPTRINT				SinkParam;
 	FTicketSink			Sink;
-	FBodyCloak			Buffer;
+	FBodyCloak			Transaction;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -814,7 +814,7 @@ FActivity::FActivity(const FParams& Params)
 : IsKeepAlive(Params.bIsKeepAlive)
 , bAllowChunked(Params.bAllowChunked)
 , Host(Params.Host)
-, Buffer(Params.Buffer, Params.BufferSize)
+, Transaction(Params.Buffer, Params.BufferSize)
 {
 	check(Host != nullptr);
 	uint32 ContentEstKiB = (Params.ContentSizeEst + 1023) >> 10;
@@ -921,7 +921,7 @@ uint32 FActivity::GetRemainingKiB() const
 	if (State <= FActivity::EState::RecvStream)  return MAX_uint32;
 	if (State >  FActivity::EState::RecvContent) return 0;
 
-	uint32 ContentLength = uint32(Buffer.GetContentLength());
+	uint32 ContentLength = uint32(Transaction.GetContentLength());
 	check(StateParam <= ContentLength);
 	return (ContentLength - StateParam) >> 10;
 }
@@ -957,7 +957,7 @@ FOutcome FActivity::Send(FHttpPeer& Peer)
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(IasHttp::DoSend);
 
-	FOutcome Outcome = Buffer.TrySendRequest(Peer);
+	FOutcome Outcome = Transaction.TrySendRequest(Peer);
 	if (Outcome.IsError())
 	{
 		Fail(Outcome);
@@ -989,7 +989,7 @@ FOutcome FActivity::RecvMessage(FHttpPeer& Peer)
 	Stopwatch.RecvStart();
 #endif
 
-	FOutcome Outcome = Buffer.TryRecvResponse(Peer);
+	FOutcome Outcome = Transaction.TryRecvResponse(Peer);
 	if (Outcome.IsError())
 	{
 		Fail(Outcome);
@@ -1003,8 +1003,8 @@ FOutcome FActivity::RecvMessage(FHttpPeer& Peer)
 
 	check(Outcome.IsOk());
 
-	bool bChunked = Buffer.IsChunked();
-	int64 ContentLength = Buffer.GetContentLength();
+	bool bChunked = Transaction.IsChunked();
+	int64 ContentLength = Transaction.GetContentLength();
 
 	// Validate that the server's told us how and how much it will transmit
 	if (bChunked)
@@ -1022,7 +1022,7 @@ FOutcome FActivity::RecvMessage(FHttpPeer& Peer)
 	CallSink();
 
 	// Check the user gave us a destination for content
-	if (Buffer.HasBody())
+	if (Transaction.HasBody())
 	{
 		if (Dest == PriorDest)
 		{
@@ -1052,7 +1052,7 @@ FOutcome FActivity::RecvMessage(FHttpPeer& Peer)
 	}
 
 	// HEAD methods
-	if (!Buffer.HasBody())
+	if (!Transaction.HasBody())
 	{
 		ChangeState(FActivity::EState::RecvDone);
 		return FOutcome::Ok(EStage::Content);
@@ -1074,7 +1074,7 @@ FOutcome FActivity::RecvContent(FHttpPeer& Peer, int32& MaxRecvSize)
 	View = View.Right(View.GetSize() - StateParam).Left(MaxRecvSize);
 	MaxRecvSize -= int32(View.GetSize());
 
-	FOutcome Outcome = Buffer.TryRecv(View, Peer);
+	FOutcome Outcome = Transaction.TryRecv(View, Peer);
 	if (Outcome.IsError())
 	{
 		Fail(Outcome);
@@ -1087,7 +1087,7 @@ FOutcome FActivity::RecvContent(FHttpPeer& Peer, int32& MaxRecvSize)
 		return Outcome;
 	}
 
-	check(StateParam + Outcome.GetResult() == Buffer.GetContentLength());
+	check(StateParam + Outcome.GetResult() == Transaction.GetContentLength());
 
 #if IAS_HTTP_WITH_PERF
 	Stopwatch.RecvEnd();
@@ -1106,7 +1106,7 @@ FOutcome FActivity::RecvStream(FHttpPeer& Peer, int32& MaxRecvSize)
 	View = View.Left(MaxRecvSize);
 	MaxRecvSize -= int32(View.GetSize());
 
-	FOutcome Outcome = Buffer.TryRecv(View, Peer);
+	FOutcome Outcome = Transaction.TryRecv(View, Peer);
 	if (Outcome.IsError())
 	{
 		Fail(Outcome);

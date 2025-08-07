@@ -392,7 +392,7 @@ void FPeerGroup::RecvInternal(FTickState& State)
 		return;
 	}
 
-	IsKeepAlive &= uint8(Activity->Buffer.IsKeepAlive() == true);
+	IsKeepAlive &= uint8(Activity->Transaction.IsKeepAlive() == true);
 	LastUseMs = State.NowMs;
 	bWaiting |= Outcome.IsWaiting();
 
@@ -786,14 +786,14 @@ FRequest FEventLoop::FImpl::Request(
 
 	const FHost* Host = Activity->GetHost();
 
-	auto& Buffer = Activity->Buffer;
-	Buffer.Begin(Method, Path);
-	Buffer.AddHeader("Host", Host->GetHostName());
+	auto& Transaction = Activity->Transaction;
+	Transaction.Begin(Method, Path);
+	Transaction.AddHeader("Host", Host->GetHostName());
 
 	// HTTP/1.1 is persistent by default thus "Connection" header isn't required
 	if (!Host->IsPooled())
 	{
-		Buffer.AddHeader("Connection", "close");
+		Transaction.AddHeader("Connection", "close");
 	}
 
 	FRequest Ret;
@@ -806,7 +806,7 @@ FTicket FEventLoop::FImpl::Send(FActivityNode* Activity)
 {
 	Trace(Activity, ETrace::RequestBegin);
 
-	Activity->Buffer.End();
+	Activity->Transaction.End();
 	Activity->ChangeState(FActivity::EState::Send);
 
 	uint64 Slot;
@@ -1099,10 +1099,10 @@ bool FEventLoop::Redirect(const FTicketStatus& Status, FTicketSink& OuterSink)
 
 	const auto& Activity = (FActivity&)Response; // todo: yuk
 
-	check(!Activity.Buffer.HasBody() || Response.GetContentLength() == 0); // should we ever hit this, we'll fix it
+	check(!Activity.Transaction.HasBody() || Response.GetContentLength() == 0); // should we ever hit this, we'll fix it
 
 	// Original method should remain unchanged
-	FAnsiStringView Method = Activity.Buffer.GetMethod();
+	FAnsiStringView Method = Activity.Transaction.GetMethod();
 	check(!Method.IsEmpty());
 
 	FRequestParams RequestParams = {
@@ -1135,7 +1135,7 @@ bool FEventLoop::Redirect(const FTicketStatus& Status, FTicketSink& OuterSink)
 	}
 
 	// Transfer original request headers
-	Activity.Buffer.EnumerateHeaders([&ForwardRequest] (FAnsiStringView Name, FAnsiStringView Value)
+	Activity.Transaction.EnumerateHeaders([&ForwardRequest] (FAnsiStringView Name, FAnsiStringView Value)
 	{
 		if (Name != "Host" && Name != "Connection")
 		{
