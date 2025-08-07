@@ -24,13 +24,13 @@ FApplePlatformBackgroundHttpManager::FApplePlatformBackgroundHttpManager()
 	, PendingRemoveRequestLock()
 {
 	OnDownloadCompletedHandle = FBackgroundURLSessionHandler::OnDownloadCompleted.AddRaw(this, &FApplePlatformBackgroundHttpManager::OnDownloadCompleted);
-	OnDownloadMetricsHandle = FBackgroundURLSessionHandler::OnDownloadMetrics.AddRaw(this, &FApplePlatformBackgroundHttpManager::OnDownloadMetrics);
+	OnDownloadMetricsExtendedHandle = FBackgroundURLSessionHandler::OnDownloadMetricsExtended.AddRaw(this, &FApplePlatformBackgroundHttpManager::OnDownloadMetricsExtended);
 }
 
 FApplePlatformBackgroundHttpManager::~FApplePlatformBackgroundHttpManager()
 {
 	FBackgroundURLSessionHandler::OnDownloadCompleted.Remove(OnDownloadCompletedHandle);
-	FBackgroundURLSessionHandler::OnDownloadMetrics.Remove(OnDownloadMetricsHandle);
+	FBackgroundURLSessionHandler::OnDownloadMetricsExtended.Remove(OnDownloadMetricsExtendedHandle);
 }
 
 void FApplePlatformBackgroundHttpManager::AddRequest(const FBackgroundHttpRequestPtr GenericRequest)
@@ -138,7 +138,7 @@ void FApplePlatformBackgroundHttpManager::OnDownloadCompleted(const uint64 Downl
 	}
 }
 
-void FApplePlatformBackgroundHttpManager::OnDownloadMetrics(const uint64 DownloadId, const int32 TotalBytesDownloaded, const float DownloadDuration)
+void FApplePlatformBackgroundHttpManager::OnDownloadMetricsExtended(const uint64 DownloadId, const FBackgroundHttpRequestMetricsExtended MetricsExtended)
 {
 	FRWScopeLock ScopeLock(ActiveRequestLock, SLT_ReadOnly);
 	for (FBackgroundHttpRequestPtr& GenericRequest : ActiveRequests)
@@ -148,10 +148,10 @@ void FApplePlatformBackgroundHttpManager::OnDownloadMetrics(const uint64 Downloa
 		{
 			if (Request->GetInternalDownloadId() == DownloadId)
 			{
-				Request->NotifyRequestMetricsAvailable(TotalBytesDownloaded, DownloadDuration);
+				Request->NotifyRequestMetricsExtendedAvailable(MetricsExtended);
 				return;
 			}
 		}
 	}
-	UE_LOG(LogBackgroundHttpManager, Warning, TEXT("Fail to NotifyRequestMetricsAvailable - RequestID:%llu | TotalBytesDownloaded:%d | DownloadDuration:%f"), DownloadId, TotalBytesDownloaded, DownloadDuration);
+	UE_LOG(LogBackgroundHttpManager, Warning, TEXT("Fail to NotifyRequestMetricsExtendedAvailable - RequestID:%llu | TotalBytesDownloaded:%d | DownloadDuration:%f"), DownloadId, MetricsExtended.TotalBytesDownloaded, MetricsExtended.DownloadDuration);
 }

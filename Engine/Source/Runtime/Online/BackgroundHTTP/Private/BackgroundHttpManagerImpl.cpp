@@ -364,8 +364,15 @@ bool FBackgroundHttpManagerImpl::AssociateWithAnyExistingRequest(const FBackgrou
 			//First send progress update for the file size so anything monitoring this download knows we are about to update this progress
 			Request->OnProgressUpdated().ExecuteIfBound(Request, ExistingFileSize, ExistingFileSize);
 
-			//Now complete with this completed response data
-			Request->SetMetrics(ExistingFileSize, 0.0f);
+			//Now complete with this response data.  Since we have no time data fill everything in with zeros
+			FBackgroundHttpRequestMetricsExtended MetricsExtended;
+
+			MetricsExtended.TotalBytesDownloaded = ExistingFileSize;
+			MetricsExtended.DownloadDuration = 0.0f;
+			MetricsExtended.FetchStartTimeUTC = FDateTime::FromUnixTimestamp(0);
+			MetricsExtended.FetchEndTimeUTC = FDateTime::FromUnixTimestamp(0);
+
+			Request->SetMetricsExtended(MetricsExtended);
 			Request->CompleteWithExistingResponseData(NewResponseWithExistingFile);
 		}
 	}

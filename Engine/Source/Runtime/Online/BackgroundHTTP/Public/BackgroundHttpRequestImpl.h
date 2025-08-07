@@ -38,7 +38,9 @@ public:
 	BACKGROUNDHTTP_API virtual void CompleteWithExistingResponseData(FBackgroundHttpResponsePtr BackgroundResponse) override;
 	BACKGROUNDHTTP_API virtual FBackgroundHttpRequestCompleteDelegate& OnProcessRequestComplete() override;
 	BACKGROUNDHTTP_API virtual FBackgroundHttpProgressUpdateDelegate& OnProgressUpdated() override;
+	UE_DEPRECATED(5.7, "FBackgroundHttpRequestImpl::OnRequestMetrics is deprecated, please use OnRequestMetricsExtended instead.")
 	BACKGROUNDHTTP_API virtual FBackgroundHttpRequestMetricsDelegate& OnRequestMetrics() override;
+	BACKGROUNDHTTP_API virtual FBackgroundHttpRequestMetricsExtendedDelegate& OnRequestMetricsExtended() override;
 	BACKGROUNDHTTP_API virtual const FBackgroundHttpResponsePtr GetResponse() const override;
 	BACKGROUNDHTTP_API virtual const FString& GetRequestID() const override;
 	BACKGROUNDHTTP_API virtual void SetRequestID(const FString& NewRequestID) override;
@@ -47,8 +49,14 @@ public:
 	BACKGROUNDHTTP_API virtual void SetRequestPriority(EBackgroundHTTPPriority NewPriority) override;
 	
 	BACKGROUNDHTTP_API virtual void NotifyNotificationObjectOfComplete(const bool bWasSuccess);
+
+	UE_DEPRECATED(5.7, "FBackgroundHttpRequestImpl::NotifyRequestMetricsAvailable is deprecated, please use NotifyRequestMetricsExtendedAvailable instead.")
 	BACKGROUNDHTTP_API virtual void NotifyRequestMetricsAvailable(const int32 TotalBytesDownloaded, const float DownloadDuration);
+	BACKGROUNDHTTP_API virtual void NotifyRequestMetricsExtendedAvailable(const FBackgroundHttpRequestMetricsExtended ExtendedMetrics);
+
+	UE_DEPRECATED(5.7, "FBackgroundHttpRequestImpl::SetMetrics is deprecated, please use SetMetricsExtended instead.")
 	BACKGROUNDHTTP_API virtual void SetMetrics(const int32 TotalBytesDownloaded, const float DownloadDuration) override;
+	BACKGROUNDHTTP_API virtual void SetMetricsExtended(const FBackgroundHttpRequestMetricsExtended ExtendedMetrics) override;
 	
 protected:
 	UE::FMutex DownloadCompleteMutex;
@@ -60,15 +68,12 @@ protected:
 	EBackgroundHTTPPriority RequestPriority;
 	uint64 ExpectedResultSize;
 	
-	struct FDownloadMetricsInfo
-	{
-		int32 TotalBytesDownloaded;
-		float DownloadDuration;
-	};
+	using FDownloadMetricsInfo = FBackgroundHttpRequestMetricsExtended;
 	
 	TOptional<FDownloadMetricsInfo> OptionalMetricsInfo;
 	
 	FBackgroundHttpRequestCompleteDelegate HttpRequestCompleteDelegate;
 	FBackgroundHttpProgressUpdateDelegate HttpProgressUpdateDelegate;
 	FBackgroundHttpRequestMetricsDelegate HttpRequestMetricsDelegate;
+	FBackgroundHttpRequestMetricsExtendedDelegate HttpRequestMetricsExtendedDelegate;
 };

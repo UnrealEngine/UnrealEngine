@@ -8,10 +8,14 @@
 //Included as we use EHttpResponseCode
 #include "Interfaces/IHttpResponse.h"
 
+//Included for FBackgroundHttpRequestMetricsExtended
+#include "BackgroundHttpMetrics.h"
 
 typedef TSharedPtr<class IBackgroundHttpRequest, ESPMode::ThreadSafe> FBackgroundHttpRequestPtr;
 typedef TSharedPtr<class IBackgroundHttpResponse, ESPMode::ThreadSafe> FBackgroundHttpResponsePtr;
 typedef TSharedPtr<class IBackgroundHttpManager, ESPMode::ThreadSafe> FBackgroundHttpManagerPtr;
+
+
 
 /**
  * Delegate called when a Background Http request completes
@@ -37,6 +41,13 @@ DECLARE_DELEGATE_ThreeParams(FBackgroundHttpProgressUpdateDelegate, FBackgroundH
  * @param DownloadDuration The duration of the download in seconds
  */
 DECLARE_DELEGATE_ThreeParams(FBackgroundHttpRequestMetricsDelegate, FBackgroundHttpRequestPtr /* Request */, int32 /* TotalBytesDownloaded */, float /* DownloadDuration */);
+
+/**
+ * Delegate called when a Background Http request extended metrics are ready
+ * @param Request Background Http Request for which the metrics were calculated
+ * @param BackgroundHttpRequestMetricsExtended struct containing all the metrics
+ */
+DECLARE_DELEGATE_TwoParams(FBackgroundHttpRequestMetricsExtendedDelegate, FBackgroundHttpRequestPtr /* Request */, FBackgroundHttpRequestMetricsExtended /* All the metrics on the request */);
 
 /**
  * Enum used to describe download priority. Higher priorities will be downloaded first.
@@ -164,12 +175,26 @@ public:
 	/**
 	 * Delegate called when the request's metrics were calculated
 	 */
+	UE_DEPRECATED(5.7, "IBackgroundHttpRequest::OnRequestMetrics is deprecated, please use IBackgroundHttpRequest::OnRequestMetricsExtended instead.")
 	virtual FBackgroundHttpRequestMetricsDelegate& OnRequestMetrics() = 0;
+
+	/**
+	 * Delegate called when the request's extended metrics were calculated
+	 */
+	virtual FBackgroundHttpRequestMetricsExtendedDelegate& OnRequestMetricsExtended() = 0;
+
 	
 	/**
 	 * Set metrics for analytics event
 	 */
+	UE_DEPRECATED(5.7, "IBackgroundHttpRequest::SetMetrics is deprecated, please use IBackgroundHttpRequest::SetMetricsExtended instead.")
 	virtual void SetMetrics(const int32 TotalBytesDownloaded, const float DownloadDuration) {}
+
+	/**
+	 * Set extended metrics for analytics event
+	 */
+	virtual void SetMetricsExtended(const FBackgroundHttpRequestMetricsExtended ExtendedMetrics) {}
+
 
 	/**
 	* Called to begin processing the request.

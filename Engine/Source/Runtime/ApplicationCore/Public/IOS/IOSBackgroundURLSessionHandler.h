@@ -7,6 +7,9 @@
 
 #include "BackgroundHttpFileHashHelper.h"
 
+//Included for FBackgroundHttpRequestMetricsExtended
+#include "BackgroundHttpMetrics.h"
+
 //Call backs called by the bellow FBackgroundURLSessionHandler so higher-level systems can respond to task updates.
 class UE_DEPRECATED(5.5, "Use new download methods in FBackgroundURLSessionHandler.") APPLICATIONCORE_API FIOSBackgroundDownloadCoreDelegates
 {
@@ -61,8 +64,14 @@ public:
 	static FOnDownloadCompleted OnDownloadCompleted;
 	
 	// Will be invoked from didFinishCollectingMetrics
+	UE_DEPRECATED(5.7, "FBackgroundURLSessionHandler::FOnDownloadMetrics is deprecated.  Use FOnDownloadMetricsExtended")
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnDownloadMetrics, const uint64 /*DownloadId*/, const int32 /*TotalBytesDownloaded*/, const float /*DownloadDuration*/)
+	UE_DEPRECATED(5.7, "FBackgroundURLSessionHandler::OnDownloadMetrics is deprecated.  Use OnDownloadMetricsExtended")
 	static FOnDownloadMetrics OnDownloadMetrics;
+
+	// Will be invoked from didFinishCollectingMetrics
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnDownloadMetricsExtended, const uint64 /*DownloadId*/, const FBackgroundHttpRequestMetricsExtended /*MetricsExtended*/);
+	static FOnDownloadMetricsExtended OnDownloadMetricsExtended;
 
 	// Will be invoked from handleEventsForBackgroundURLSession application delegate. Needs to be registered very early, e.g. from static constructor.
 	// handleEventsForBackgroundURLSession is only invoked if app was killed by OS while in background and then relaunched to notify that downloads were completed.

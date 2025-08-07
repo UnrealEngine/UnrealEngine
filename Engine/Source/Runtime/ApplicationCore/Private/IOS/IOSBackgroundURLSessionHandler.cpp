@@ -1026,18 +1026,26 @@ static constexpr NSInteger HTTPStatusCodeErrorServer = 500;
 #if !UE_BUILD_SHIPPING
             UE_DNLD_LOG(@"Response Duration: %f seconds", responseDuration);
 #endif
-
 			// Calculate and log download speed
-            if (responseDuration > 0 && metric.countOfResponseBodyBytesReceived > 0) {
-				
-				FBackgroundURLSessionHandler::OnDownloadMetrics.Broadcast((uint64)task.taskIdentifier, (int32)metric.countOfResponseBodyBytesReceived, (float)responseDuration);
+            if (responseDuration > 0 && metric.countOfResponseBodyBytesReceived > 0) 
+			{
+				FBackgroundHttpRequestMetricsExtended MetricsExtended;
+
+				MetricsExtended.TotalBytesDownloaded = (int32)metric.countOfResponseBodyBytesReceived;
+				MetricsExtended.DownloadDuration = (float)responseDuration;
+				MetricsExtended.FetchStartTimeUTC = FDateTime::FromUnixTimestampDecimal([metric.requestStartDate timeIntervalSince1970]);
+				MetricsExtended.FetchEndTimeUTC = FDateTime::FromUnixTimestampDecimal([metric.responseEndDate timeIntervalSince1970]);
+
+				FBackgroundURLSessionHandler::OnDownloadMetricsExtended.Broadcast((uint64)task.taskIdentifier, MetricsExtended);
 				
 #if !UE_BUILD_SHIPPING
 				// bytes per second
 				double downloadSpeed = (double)metric.countOfResponseBodyBytesReceived / responseDuration;
 				NSString *formattedSpeed = [self formattedSpeed:downloadSpeed];
 				UE_DNLD_LOG(@"Download Speed: %@", formattedSpeed);
-            } else {
+            } 
+			else 
+			{
                 UE_DNLD_LOG(@"Download Speed: Not Available");
 #endif
             }
@@ -1644,7 +1652,7 @@ static constexpr NSInteger HTTPStatusCodeErrorServer = 500;
 const uint64 FBackgroundURLSessionHandler::InvalidDownloadId = [FBackgroundNSURLSession GetInvalidDownloadId];
 
 FBackgroundURLSessionHandler::FOnDownloadCompleted FBackgroundURLSessionHandler::OnDownloadCompleted;
-FBackgroundURLSessionHandler::FOnDownloadMetrics FBackgroundURLSessionHandler::OnDownloadMetrics;
+FBackgroundURLSessionHandler::FOnDownloadMetricsExtended FBackgroundURLSessionHandler::OnDownloadMetricsExtended;
 
 FBackgroundURLSessionHandler::FOnDownloadsCompletedWhileAppWasNotRunning FBackgroundURLSessionHandler::OnDownloadsCompletedWhileAppWasNotRunning;
 
