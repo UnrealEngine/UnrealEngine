@@ -110,9 +110,9 @@ bool UAvaTickerComponent::CanQueueElements() const
 	return true;
 }
 
-bool UAvaTickerComponent::QueueActor(AActor* InActor)
+bool UAvaTickerComponent::QueueActor(AActor* InActor, bool bInDestroyOnFailure)
 {
-	return InActor && QueueElement(FAvaTickerElement(InActor));
+	return InActor && QueueElement(FAvaTickerElement(InActor), bInDestroyOnFailure);
 }
 
 void UAvaTickerComponent::SetStartLocation(const FVector& InStartLocation)
@@ -168,13 +168,17 @@ void UAvaTickerComponent::TickComponent(float InDeltaTime, ELevelTick InTickType
 	UpdateActiveElements(InDeltaTime);
 }
 
-bool UAvaTickerComponent::QueueElement(FAvaTickerElement&& InElement)
+bool UAvaTickerComponent::QueueElement(FAvaTickerElement&& InElement, bool bInDestroyOnFailure)
 {
 	if (bLimitQueue && QueuedElements.Num() >= QueueLimitCount)
 	{
 		switch (QueueLimitType)
 		{
 		case EAvaTickerQueueLimitType::DisableQueueing:
+			if (bInDestroyOnFailure)
+			{
+				InElement.Destroy();
+			}
 			// Queue is full, return
 			return false;
 
@@ -229,7 +233,7 @@ void UAvaTickerComponent::TryDequeueElement()
 
 	// Switch the sign extents so that it can be projected onto the velocity direction
 	const FVector SignedExtents = ElementExtents * Private::GetSignVector(NormalizedVelocity);
-	const FVector StartExtentsToOrigin = -1.0 * (ElementOrigin + NormalizedVelocity * SignedExtents.ProjectOnTo(NormalizedVelocity).Length());
+	const FVector StartExtentsToOrigin = -1.0 * NormalizedVelocity * SignedExtents.ProjectOnTo(NormalizedVelocity).Length();
 	const FVector OriginToLocation = Element.GetElementLocation() - ElementOrigin;
 
 	// Check if the last active element is in the way

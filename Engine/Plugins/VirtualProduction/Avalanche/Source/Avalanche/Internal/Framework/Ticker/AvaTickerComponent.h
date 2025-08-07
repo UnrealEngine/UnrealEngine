@@ -68,10 +68,12 @@ public:
 
 	/**
 	 * Adds the given actor to the queue
+	 * @param InActor the actor to queue
+	 * @param bInDestroyOnFailure whether to destroy the actor if it failed to be queued
 	 * @return true if the actor was successfully queued
 	 */
 	UFUNCTION(BlueprintCallable, Category="Ticker")
-	UE_API bool QueueActor(AActor* InActor);
+	UE_API bool QueueActor(AActor* InActor, bool bInDestroyOnFailure = true);
 
 	UFUNCTION(BlueprintPure, Category="Ticker")
 	FVector GetStartLocation() const
@@ -150,7 +152,7 @@ public:
 
 protected:
 	/** Adds the given element to the queue */
-	bool QueueElement(FAvaTickerElement&& InElement);
+	bool QueueElement(FAvaTickerElement&& InElement, bool bInDestroyOnFailure);
 
 	/** Retrieves the start location transformed to World Space */
 	FVector GetWorldStartLocation() const;
