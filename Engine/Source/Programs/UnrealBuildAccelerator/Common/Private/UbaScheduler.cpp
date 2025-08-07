@@ -1105,7 +1105,7 @@ namespace uba
 	{
 		StringBuffer<> str;
 		str.Appendf(TC("Hits %u Misses %u"), m_cacheHitCount.load(), m_cacheMissCount.load());
-		m_session.GetTrace().StatusUpdate(1, 6, str.data, LogEntryType_Info, nullptr);
+		m_session.GetTrace().StatusUpdate(1, 6, str, LogEntryType_Info);
 	}
 
 	void Scheduler::UpdateQueueCounter(int offset)
@@ -1375,16 +1375,16 @@ namespace uba
 
 		if (m_memTracingLevel >= 1)
 		{
-			trace.StatusUpdate(StartRow, 1, TC("MemTot"), LogEntryType_Info, nullptr);
-			trace.StatusUpdate(StartRow+1, 1, TC("MemTot Est"), LogEntryType_Info, nullptr);
-			trace.StatusUpdate(StartRow, 10, TC("MemProc"), LogEntryType_Info, nullptr);
-			trace.StatusUpdate(StartRow+1, 10, TC("MemProc Est"), LogEntryType_Info, nullptr);
-			trace.StatusUpdate(StartRow+2, 1, TC("MemBaseline"), LogEntryType_Info, nullptr);
-			trace.StatusUpdate(StartRow+3, 1, TC("MemUntrack"), LogEntryType_Info, nullptr);
-			trace.StatusUpdate(StartRow+4, 1, TC("MemStartWait"), LogEntryType_Info, nullptr);
-			trace.StatusUpdate(StartRow+5, 1, TC("MemStartKill"), LogEntryType_Info, nullptr);
-			trace.StatusUpdate(StartRow+6, 1, TC("PagefileRead"), LogEntryType_Info, nullptr);
-			trace.StatusUpdate(StartRow+7, 1, TC("PagefileWrite"), LogEntryType_Info, nullptr);
+			trace.StatusUpdate(StartRow, 1, TCV("MemTot"), LogEntryType_Info);
+			trace.StatusUpdate(StartRow+1, 1, TCV("MemTot Est"), LogEntryType_Info);
+			trace.StatusUpdate(StartRow, 10, TCV("MemProc"), LogEntryType_Info);
+			trace.StatusUpdate(StartRow+1, 10, TCV("MemProc Est"), LogEntryType_Info);
+			trace.StatusUpdate(StartRow+2, 1, TCV("MemBaseline"), LogEntryType_Info);
+			trace.StatusUpdate(StartRow+3, 1, TCV("MemUntrack"), LogEntryType_Info);
+			trace.StatusUpdate(StartRow+4, 1, TCV("MemStartWait"), LogEntryType_Info);
+			trace.StatusUpdate(StartRow+5, 1, TCV("MemStartKill"), LogEntryType_Info);
+			trace.StatusUpdate(StartRow+6, 1, TCV("PagefileRead"), LogEntryType_Info);
+			trace.StatusUpdate(StartRow+7, 1, TCV("PagefileWrite"), LogEntryType_Info);
 		}
 
 		u64 memAvail;
@@ -1498,12 +1498,12 @@ namespace uba
 							index = StartRow + u32(memoryGroupToIndex.size() - 1);
 							StringBuffer<> b;
 							b.AppendValue(kv.first);
-							trace.StatusUpdate(index, colIndex, b.data, LogEntryType_Info, nullptr);
+							trace.StatusUpdate(index, colIndex, b, LogEntryType_Info);
 						}
 
 						StringBuffer<> b;
 						b.Append(BytesToText(stats.average).str);
-						trace.StatusUpdate(index, colIndex + 5, b.data, LogEntryType_Info, nullptr);
+						trace.StatusUpdate(index, colIndex + 5, b, LogEntryType_Info);
 					}
 				}
 				estimatedMemoryUsage = memBaseLine + untrackedMemory + estimatedProcessMemoryUsage;
@@ -1512,14 +1512,14 @@ namespace uba
 
 			if (m_memTracingLevel >= 1)
 			{
-				trace.StatusUpdate(StartRow, 6, BytesToText(memUsed).str, LogEntryType_Info, nullptr);
-				trace.StatusUpdate(StartRow+1, 6, BytesToText(estimatedMemoryUsage).str, LogEntryType_Info, nullptr);
-				trace.StatusUpdate(StartRow, 15, BytesToText(processMemTotalPageCount).str, LogEntryType_Info, nullptr);
-				trace.StatusUpdate(StartRow+1, 15, BytesToText(estimatedProcessMemoryUsage).str, LogEntryType_Info, nullptr);
-				trace.StatusUpdate(StartRow+2, 6, BytesToText(memBaseLine).str, LogEntryType_Info, nullptr);
-				trace.StatusUpdate(StartRow+3, 6, BytesToText(untrackedMemory).str, LogEntryType_Info, nullptr);
-				trace.StatusUpdate(StartRow+4, 6, BytesToText(m_memWaitThreshold).str, LogEntryType_Info, nullptr);
-				trace.StatusUpdate(StartRow+5, 6, BytesToText(memKillThreshold).str, LogEntryType_Info, nullptr);
+				trace.StatusUpdate(StartRow, 6, BytesToText(memUsed), LogEntryType_Info);
+				trace.StatusUpdate(StartRow+1, 6, BytesToText(estimatedMemoryUsage), LogEntryType_Info);
+				trace.StatusUpdate(StartRow, 15, BytesToText(processMemTotalPageCount), LogEntryType_Info);
+				trace.StatusUpdate(StartRow+1, 15, BytesToText(estimatedProcessMemoryUsage), LogEntryType_Info);
+				trace.StatusUpdate(StartRow+2, 6, BytesToText(memBaseLine), LogEntryType_Info);
+				trace.StatusUpdate(StartRow+3, 6, BytesToText(untrackedMemory), LogEntryType_Info);
+				trace.StatusUpdate(StartRow+4, 6, BytesToText(m_memWaitThreshold), LogEntryType_Info);
+				trace.StatusUpdate(StartRow+5, 6, BytesToText(memKillThreshold), LogEntryType_Info);
 			}
 
 			if (memKillThreshold)
@@ -1539,8 +1539,12 @@ namespace uba
 			{
 				ULONG reads = currPerfInfo.PagesRead - prevPerfInfo.PagesRead;
 				ULONG writes = currPerfInfo.PagefilePagesWritten - prevPerfInfo.PagefilePagesWritten;
-				trace.StatusUpdate(StartRow+6, 6, CountToText(reads).str, LogEntryType_Info, nullptr);
-				trace.StatusUpdate(StartRow+7, 6, CountToText(writes).str, LogEntryType_Info, nullptr);
+
+				if (m_memTracingLevel >= 1)
+				{
+					trace.StatusUpdate(StartRow+6, 6, CountToText(reads), LogEntryType_Info);
+					trace.StatusUpdate(StartRow+7, 6, CountToText(writes), LogEntryType_Info);
+				}
 
 				if (memUsed > physMem && writes > 1000)
 				{

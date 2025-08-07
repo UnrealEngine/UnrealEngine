@@ -95,6 +95,7 @@ namespace uba
 	{
 		BytesToText(u64 bytes, bool base2 = false);
 		operator const tchar* () const { return str; };
+		operator StringView () const;
 		tchar str[32];
 	};
 
@@ -104,6 +105,7 @@ namespace uba
 	{
 		CountToText(u64 count);
 		operator const tchar* () const { return str; };
+		operator StringView () const;
 		tchar str[32];
 	};
 
@@ -115,6 +117,7 @@ namespace uba
 		TimeToText(u64 time, bool allowMinutes = false);
 		TimeToText(u64 time, bool allowMinutes, u64 frequency);
 		operator const tchar*() const { return str; };
+		operator StringView () const;
 		tchar str[32];
 	};
 

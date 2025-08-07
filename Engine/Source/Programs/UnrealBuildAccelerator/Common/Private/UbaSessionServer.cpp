@@ -587,7 +587,7 @@ namespace uba
 
 	void SessionServer::UpdateStatus(u32 statusRow, u32 statusColumn, const tchar* statusText, LogEntryType statusType, const tchar* statusLink)
 	{
-		m_trace.StatusUpdate(statusRow, statusColumn, statusText, statusType, statusLink);
+		m_trace.StatusUpdate(statusRow, statusColumn, ToView(statusText), statusType, statusLink ? ToView(statusLink) : StringView());
 	}
 
 	void SessionServer::AddProcessBreadcrumbs(u32 processId, const tchar* breadcrumbs, bool deleteOld)

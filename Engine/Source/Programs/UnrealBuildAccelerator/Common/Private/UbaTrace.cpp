@@ -238,7 +238,7 @@ namespace uba
 	}
 
 
-	u32 Trace::AddString(const StringView& string)
+	u32 Trace::AddString(StringView string)
 	{
 		if (!m_memoryBegin)
 			return 0;
@@ -274,7 +274,7 @@ namespace uba
 		if (writeTime) \
 			writer.Write7BitEncoded(time);
 
-	void Trace::SessionAdded(u32 sessionId, u32 clientId, const StringView& name, const StringView& info)
+	void Trace::SessionAdded(u32 sessionId, u32 clientId, StringView name, StringView info)
 	{
 		BEGIN_TRACE_ENTRY(SessionAdded);
 		writer.WriteString(name);
@@ -316,7 +316,7 @@ namespace uba
 		writer.WriteU32(sessionId);
 	}
 
-	void Trace::ProcessAdded(u32 sessionId, u32 processId, const StringView& description, const StringView& breadcrumbs)
+	void Trace::ProcessAdded(u32 sessionId, u32 processId, StringView description, StringView breadcrumbs)
 	{
 		BEGIN_TRACE_ENTRY(ProcessAdded);
 		writer.WriteU32(sessionId);
@@ -325,7 +325,7 @@ namespace uba
 		writer.WriteLongString(breadcrumbs, 20);
 	}
 
-	void Trace::ProcessEnvironmentUpdated(u32 processId, const StringView& reason, const u8* data, u64 dataSize, const StringView& breadcrumbs)
+	void Trace::ProcessEnvironmentUpdated(u32 processId, StringView reason, const u8* data, u64 dataSize, StringView breadcrumbs)
 	{
 		BEGIN_TRACE_ENTRY(ProcessEnvironmentUpdated);
 		writer.WriteU32(processId);
@@ -364,14 +364,14 @@ namespace uba
 		ProcessExited(processId, exitCode, writer.GetData(), writer.GetPosition(), {});
 	}
 
-	void Trace::ProcessReturned(u32 processId, const StringView& reason)
+	void Trace::ProcessReturned(u32 processId, StringView reason)
 	{
 		BEGIN_TRACE_ENTRY(ProcessReturned);
 		writer.WriteU32(processId);
 		writer.WriteString(reason);
 	}
 
-	void Trace::ProcessAddBreadcrumbs(u32 processId, const StringView& breadcrumbs, bool deleteOld)
+	void Trace::ProcessAddBreadcrumbs(u32 processId, StringView breadcrumbs, bool deleteOld)
 	{
 		BEGIN_TRACE_ENTRY(ProcessBreadcrumbs);
 		writer.WriteU32(processId);
@@ -400,7 +400,7 @@ namespace uba
 			writer.Write7BitEncoded(fileSize);
 	}
 
-	void Trace::FileFetchBegin(u32 clientId, const CasKey& key, const StringView& hint)
+	void Trace::FileFetchBegin(u32 clientId, const CasKey& key, StringView hint)
 	{
 		u32 stringIndex = AddString(hint);
 		BEGIN_TRACE_ENTRY(FileFetchBegin);
@@ -424,7 +424,7 @@ namespace uba
 		writer.WriteCasKey(key);
 	}
 
-	void Trace::FileStoreBegin(u32 clientId, const CasKey& key, u64 size, const StringView& hint, bool detailed)
+	void Trace::FileStoreBegin(u32 clientId, const CasKey& key, u64 size, StringView hint, bool detailed)
 	{
 		if (detailed)
 		{
@@ -450,7 +450,7 @@ namespace uba
 		writer.WriteCasKey(key);
 	}
 
-	void Trace::WorkBegin(u32 workIndex, const StringView& desc, const Color& color)
+	void Trace::WorkBegin(u32 workIndex, StringView desc, const Color& color)
 	{
 		u32 stringIndex = AddString(desc);
 		BEGIN_TRACE_ENTRY(WorkBegin);
@@ -459,7 +459,7 @@ namespace uba
 		writer.WriteU32(color);
 	}
 
-	void Trace::WorkHint(u32 workIndex, const StringView& hint, u64 startTime)
+	void Trace::WorkHint(u32 workIndex, StringView hint, u64 startTime)
 	{
 		u32 stringIndex = AddString(hint);
 		BEGIN_TRACE_ENTRY(WorkHint);
@@ -482,14 +482,14 @@ namespace uba
 		writer.Write7BitEncoded(errorCount);
 	}
 
-	void Trace::StatusUpdate(u32 statusRow, u32 statusColumn, const tchar* statusText, LogEntryType statusType, const tchar* statusLink)
+	void Trace::StatusUpdate(u32 statusRow, u32 statusColumn, StringView statusText, LogEntryType statusType, StringView statusLink)
 	{
 		BEGIN_TRACE_ENTRY(StatusUpdate);
 		writer.Write7BitEncoded(statusRow);
 		writer.Write7BitEncoded(statusColumn);
 		writer.WriteString(statusText);
 		writer.WriteByte(statusType);
-		writer.WriteString(statusLink ? statusLink : TC(""));
+		writer.WriteString(statusLink);
 	}
 
 	void Trace::DriveUpdate(const tchar drive, u8 busyPercent, u32 readCount, u64 readBytes, u32 writeCount, u64 writeBytes)
@@ -555,7 +555,7 @@ namespace uba
 		writer.WriteBytes(data, dataSize);
 	}
 
-	void Trace::TaskBegin(u32 processId, const StringView& description, const StringView& details, const Color& color)
+	void Trace::TaskBegin(u32 processId, StringView description, StringView details, const Color& color)
 	{
 		BEGIN_TRACE_ENTRY(TaskBegin);
 		writer.Write7BitEncoded(processId);
@@ -564,7 +564,7 @@ namespace uba
 		writer.WriteU32(color);
 	}
 
-	void Trace::TaskHint(u32 processId, const StringView& hint)
+	void Trace::TaskHint(u32 processId, StringView hint)
 	{
 		BEGIN_TRACE_ENTRY(TaskHint);
 		writer.Write7BitEncoded(processId);

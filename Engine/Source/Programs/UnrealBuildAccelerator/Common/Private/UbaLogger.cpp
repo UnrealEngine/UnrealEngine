@@ -415,6 +415,8 @@ namespace uba
 			Format1dp(str, double(bytes)/double(v * v * v * v), TC("tb"));
 	}
 
+	BytesToText::operator StringView () const { return ToView(str); }
+
 	CountToText::CountToText(u64 count)
 	{
 		if (count < 1000)
@@ -428,6 +430,8 @@ namespace uba
 		else
 			Format1dp(str, double(count) / (1000ull * 1000 * 1000 * 1000), TC("t"));
 	}
+
+	CountToText::operator StringView () const { return ToView(str); }
 
 	TimeToText::TimeToText(u64 time, bool allowMinutes) : TimeToText(time, allowMinutes, GetFrequency()) {}
 	TimeToText::TimeToText(u64 time, bool allowMinutes, u64 frequency)
@@ -456,6 +460,8 @@ namespace uba
 				TSprintf_s(str, 32, TC("%um%us"), (unsigned int)min, (unsigned int)sec);
 		}
 	}
+
+	TimeToText::operator StringView () const { return ToView(str); }
 
 #if UBA_DEBUG_LOGGER
 	thread_local u32 t_debugLogScopeCount = 0;

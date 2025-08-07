@@ -84,33 +84,35 @@ namespace uba
 		Trace(LogWriter& logWriter);
 		~Trace();
 
+		const TString& GetNamedTrace() { return m_namedTrace; }
+
 		bool IsWriting() const { return m_memoryBegin != nullptr; }
 
 		bool StartWrite(const tchar* namedTrace, u64 traceMemCapacity = 64*1024*1024);
-		void SessionAdded(u32 sessionId, u32 clientId, const StringView& name, const StringView& info);
+		void SessionAdded(u32 sessionId, u32 clientId, StringView name, StringView info);
 		void SessionUpdate(u32 sessionId, u32 connectionCount, u64 send, u64 recv, u64 lastPing, u64 memAvail, u64 memTotal, float cpuLoad);
 		void SessionNotification(u32 sessionId, const tchar* text);
 		void SessionSummary(u32 sessionId, const u8* data, u64 dataSize);
 		void SessionDisconnect(u32 sessionId);
-		void ProcessAdded(u32 sessionId, u32 processId, const StringView& description, const StringView& breadcrumbs);
-		void ProcessEnvironmentUpdated(u32 processId, const StringView& reason, const u8* data, u64 dataSize, const StringView& breadcrumbs);
+		void ProcessAdded(u32 sessionId, u32 processId, StringView description, StringView breadcrumbs);
+		void ProcessEnvironmentUpdated(u32 processId, StringView reason, const u8* data, u64 dataSize, StringView breadcrumbs);
 		void ProcessExited(u32 processId, u32 exitCode, const u8* data, u64 dataSize, const Vector<ProcessLogLine>& logLines);
 		void ProcessExited(u32 processId, u32 exitCode);
-		void ProcessReturned(u32 processId, const StringView& reason);
-		void ProcessAddBreadcrumbs(u32 processId, const StringView& breadcrumbs, bool deleteOld);
+		void ProcessReturned(u32 processId, StringView reason);
+		void ProcessAddBreadcrumbs(u32 processId, StringView breadcrumbs, bool deleteOld);
 		void ProxyCreated(u32 clientId, const tchar* proxyName);
 		void ProxyUsed(u32 clientId, const tchar* proxyName);
 		void FileFetchLight(u32 clientId, const CasKey& key, u64 fileSize);
-		void FileFetchBegin(u32 clientId, const CasKey& key, const StringView& hint);
+		void FileFetchBegin(u32 clientId, const CasKey& key, StringView hint);
 		void FileFetchSize(u32 clientId, const CasKey& key, u64 size);
 		void FileFetchEnd(u32 clientId, const CasKey& key);
-		void FileStoreBegin(u32 clientId, const CasKey& key, u64 size, const StringView& hint, bool detailed);
+		void FileStoreBegin(u32 clientId, const CasKey& key, u64 size, StringView hint, bool detailed);
 		void FileStoreEnd(u32 clientId, const CasKey& key);
-		void WorkBegin(u32 workIndex, const StringView& desc, const Color& color);
-		void WorkHint(u32 workIndex, const StringView& hint, u64 startTime);
+		void WorkBegin(u32 workIndex, StringView desc, const Color& color);
+		void WorkHint(u32 workIndex, StringView hint, u64 startTime);
 		void WorkEnd(u32 workIndex);
 		void ProgressUpdate(u32 processesTotal, u32 processesDone, u32 errorCount);
-		void StatusUpdate(u32 statusRow, u32 statusColumn, const tchar* statusText, LogEntryType statusType, const tchar* statusLink);
+		void StatusUpdate(u32 statusRow, u32 statusColumn, StringView statusText, LogEntryType statusType, StringView statusLink = {});
 		void DriveUpdate(const tchar drive, u8 busyPercent, u32 readCount, u64 readBytes, u32 writeCount, u64 writeBytes);
 		void RemoteExecutionDisabled();
 		void SchedulerUpdate(bool spawnPaused);
@@ -122,8 +124,8 @@ namespace uba
 		void CacheEndWrite(u32 processId, bool success, const u8* data, u64 dataSize);
 		void CacheSummary(const u8* data, u64 dataSize);
 
-		void TaskBegin(u32 processId, const StringView& description, const StringView& details, const Color& color);
-		void TaskHint(u32 processId, const StringView& hint);
+		void TaskBegin(u32 processId, StringView description, StringView details, const Color& color);
+		void TaskHint(u32 processId, StringView hint);
 		void TaskEnd(u32 processId, bool success);
 
 		// Writes the current state of the trace to the specified output file without stopping anything
@@ -143,7 +145,7 @@ namespace uba
 		struct WriterScope;
 		void FreeMemory();
 		bool EnsureMemory(u64 size);
-		u32 AddString(const StringView& string);
+		u32 AddString(StringView string);
 
 		LoggerWithWriter m_logger;
 		TString m_namedTrace;
