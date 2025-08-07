@@ -43,7 +43,7 @@ class SWebBrowserView;
 @interface AppleWebViewWrapper : NSObject
 #endif
 {
-	TSharedPtr<SAppleWebBrowserWidget> WebBrowserWidget;
+	SAppleWebBrowserWidget* WebBrowserWidget;
 	FTextureRHIRef VideoTexture;
 	bool bNeedsAddToView;
 	bool Is3DBrowser;
@@ -59,12 +59,13 @@ class SWebBrowserView;
 @property(strong) WebViewCloseButton* CloseButton;
 @property(strong) UIView* WebViewContainer;
 #endif
+@property(strong) WKUserContentController* UserContentController;
 #endif
 @property(copy) NSURL* NextURL;
 @property(copy) NSString* NextContent;
 @property CGRect DesiredFrame;
 
--(void)create:(TSharedPtr<SAppleWebBrowserWidget>)InWebBrowserWidget userAgentApplication: (NSString*)UserAgentApplication useTransparency : (bool)InUseTransparency
+-(void)create:(SAppleWebBrowserWidget*)InWebBrowserWidget userAgentApplication: (NSString*)UserAgentApplication useTransparency : (bool)InUseTransparency
 supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMRT enableFloatingCloseButton : (bool)bEnableFloatingCloseButton;
 -(void)didRotate;
 -(void)close;
