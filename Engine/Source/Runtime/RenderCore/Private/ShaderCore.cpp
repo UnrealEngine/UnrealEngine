@@ -2700,7 +2700,6 @@ bool LoadCachedShaderSourceFile(const TCHAR* InVirtualFilePath, EShaderPlatform 
 	}
 
 	bool bResult = false;
-	bool bFoundValidFile = false;
 
 	STAT(double ShaderFileLoadingTime = 0);
 
@@ -2710,35 +2709,36 @@ bool LoadCachedShaderSourceFile(const TCHAR* InVirtualFilePath, EShaderPlatform 
 		FString VirtualFilePath(InVirtualFilePath);
 		FixupShaderFilePath(VirtualFilePath, ShaderPlatform, ShaderPlatformName);
 
-		bResult = 
-			GShaderFileCache.FindOrTryProduceAndApply(VirtualFilePath,
-				[&VirtualFilePath, OutCompileErrors](FShaderFileCacheEntry& CachedFile)
-				{
-					FString ShaderFilePath = GetShaderSourceFilePath(VirtualFilePath, OutCompileErrors);
+		GShaderFileCache.FindOrTryProduceAndApply(VirtualFilePath,
+			[&VirtualFilePath, OutCompileErrors](FShaderFileCacheEntry& CachedFile)
+			{
+				FString ShaderFilePath = GetShaderSourceFilePath(VirtualFilePath, OutCompileErrors);
 
-					if (!ShaderFilePath.IsEmpty())
+				if (!ShaderFilePath.IsEmpty())
+				{
+					FShaderSharedStringPtr SourceFile = MakeShared<FString>();
+
+					// verify SHA hash of shader files on load. missing entries trigger an error
+					if (FFileHelper::LoadFileToString(*SourceFile, *ShaderFilePath, FFileHelper::EHashOptions::EnableVerify | FFileHelper::EHashOptions::ErrorMissingHash))
 					{
-						FShaderSharedStringPtr SourceFile = MakeShared<FString>();
+						CachedFile.Source = MoveTemp(SourceFile);
 
-						// verify SHA hash of shader files on load. missing entries trigger an error
-						if (FFileHelper::LoadFileToString(*SourceFile, *ShaderFilePath, FFileHelper::EHashOptions::EnableVerify | FFileHelper::EHashOptions::ErrorMissingHash))
-						{
-							CachedFile.Source = MoveTemp(SourceFile);
+						TArray<ANSICHAR>* StrippedSource = new TArray<ANSICHAR>;
+						ShaderConvertAndStripComments(*CachedFile.Source, *StrippedSource);
+						CachedFile.StrippedSource = MakeShareable(StrippedSource);
 
-							TArray<ANSICHAR>* StrippedSource = new TArray<ANSICHAR>;
-							ShaderConvertAndStripComments(*CachedFile.Source, *StrippedSource);
-							CachedFile.StrippedSource = MakeShareable(StrippedSource);
-
-							return true;
-						}
+						return true;
 					}
+				}
 
-					// Create an empty entry if missing files are being cached.
-					return FMissingShaderFileCacheGuard::IsEnabled();
-				},
-				[&bFoundValidFile, OutFileContents, OutStrippedContents](const FShaderFileCacheEntry& CachedFile)
+				// Create an empty entry if missing files are being cached.
+				return FMissingShaderFileCacheGuard::IsEnabled();
+			},
+			[&bResult, OutFileContents, OutStrippedContents](const FShaderFileCacheEntry& CachedFile)
+			{
+				if (CachedFile.Source.IsValid())
 				{
-					if (OutFileContents && CachedFile.Source.IsValid())
+					if (OutFileContents)
 					{
 						*OutFileContents = CachedFile.Source;
 					}
@@ -2746,18 +2746,10 @@ bool LoadCachedShaderSourceFile(const TCHAR* InVirtualFilePath, EShaderPlatform 
 					{
 						*OutStrippedContents = CachedFile.StrippedSource;
 					}
-					if (FMissingShaderFileCacheGuard::IsEnabled())
-					{
-						bFoundValidFile = !CachedFile.IsEmpty();
-					}
+					bResult = true;
 				}
-			);
-	}
-
-	// When caching missing files, the map find will always return true, so the result is based on whether it is an empty entry or not.
-	if (FMissingShaderFileCacheGuard::IsEnabled())
-	{
-		bResult = bFoundValidFile;
+			}
+		);
 	}
 
 	INC_FLOAT_STAT_BY(STAT_ShaderCompiling_LoadingShaderFiles,(float)ShaderFileLoadingTime);
@@ -3230,6 +3222,7 @@ static bool TryUpdateSingleShaderFilehash(FSHA1& InOutHashState, const TCHAR* Vi
 		}
 		return false;
 	}
+	checkf(FileContents.IsValid(), TEXT("LoadCachedShaderSourceFile(\"%s\") returned true but did not provide a valid shared pointer for the shader content"), VirtualFilePath);
 	InOutHashState.UpdateWithString(GetData(*FileContents), GetNum(*FileContents));
 	if (OutErrorMessage)
 	{
