@@ -11,7 +11,7 @@
   "CanContainContent": false,
   "IsBetaVersion": false,
   "Installed": false,
-  "SupportedTargetPlatforms": [ "Win64" ],
+  "SupportedTargetPlatforms": [ "Win64", "Mac" ],
   "Modules": [
     {
       "Name": "AppleProResDecoderElectra",
