@@ -694,36 +694,6 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 					CCHeaderWriter.WriteUniformBlock(*Name, SetIndex);
 				}
 				
-				for (auto const& Binding : ReflectionBindings.SBufferSRVs)
-				{
-					check(BufferIndices);
-					uint32 Index = FPlatformMath::CountTrailingZeros64(BufferIndices);
-					
-					BufferIndices &= ~(1ull << (uint64)Index);
-					
-					OutputData.InvariantBuffers |= (1 << Index);
-					
-					CCHeaderWriter.WriteSRV(UTF8_TO_TCHAR(Binding->name), Index);
-
-					SPVRResult = Reflection.ChangeDescriptorBindingNumbers(Binding, Index, GlobalSetId);
-					check(SPVRResult == SPV_REFLECT_RESULT_SUCCESS);
-				}
-				
-				for (auto const& Binding : ReflectionBindings.AccelerationStructures)
-				{
-					check(BufferIndices);
-					uint32 Index = FPlatformMath::CountTrailingZeros64(BufferIndices);
-
-					BufferIndices &= ~(1ull << (uint64)Index);
-
-					OutputData.InvariantBuffers |= (1 << Index);
-
-					CCHeaderWriter.WriteSRV(UTF8_TO_TCHAR(Binding->name), Index);
-
-					SPVRResult = Reflection.ChangeDescriptorBindingNumbers(Binding, Index, GlobalSetId);
-					check(SPVRResult == SPV_REFLECT_RESULT_SUCCESS);
-				}
-
 				for (auto const& Binding : ReflectionBindings.UniformBuffers)
 				{
 					check(BufferIndices);
@@ -774,6 +744,38 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 					SPVRResult = Reflection.ChangeDescriptorBindingNumbers(Binding, Index, GlobalSetId);
 					check(SPVRResult == SPV_REFLECT_RESULT_SUCCESS);
 				}
+				
+				for (auto const& Binding : ReflectionBindings.SBufferSRVs)
+				{
+					check(BufferIndices);
+					uint32 Index = FPlatformMath::CountTrailingZeros64(BufferIndices);
+					
+					BufferIndices &= ~(1ull << (uint64)Index);
+					
+					OutputData.InvariantBuffers |= (1 << Index);
+					
+					CCHeaderWriter.WriteSRV(UTF8_TO_TCHAR(Binding->name), Index);
+
+					SPVRResult = Reflection.ChangeDescriptorBindingNumbers(Binding, Index, GlobalSetId);
+					check(SPVRResult == SPV_REFLECT_RESULT_SUCCESS);
+				}
+				
+				for (auto const& Binding : ReflectionBindings.AccelerationStructures)
+				{
+					check(BufferIndices);
+					uint32 Index = FPlatformMath::CountTrailingZeros64(BufferIndices);
+
+					BufferIndices &= ~(1ull << (uint64)Index);
+
+					OutputData.InvariantBuffers |= (1 << Index);
+
+					CCHeaderWriter.WriteSRV(UTF8_TO_TCHAR(Binding->name), Index);
+
+					SPVRResult = Reflection.ChangeDescriptorBindingNumbers(Binding, Index, GlobalSetId);
+					check(SPVRResult == SPV_REFLECT_RESULT_SUCCESS);
+				}
+
+				
 				
 				for (auto const& Binding : ReflectionBindings.TBufferSRVs)
 				{
