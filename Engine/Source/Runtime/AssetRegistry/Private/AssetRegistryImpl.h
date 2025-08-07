@@ -1084,14 +1084,24 @@ void InitializeSerializationOptionsFromIni(
 	FAssetRegistrySerializationOptions& Options,
 	Impl::FFilterTagRules* OutRules,
 	const ITargetPlatform* TargetPlatform = nullptr,
-	ESerializationTarget Target = ESerializationTarget::ForGame);
+	ESerializationTarget Target = ESerializationTarget::ForGame,
+	bool bSuppressWarnings = false);
+
+/**
+ * Returns the status of Engine module existance.
+ * Used to suppress emitting warnings about missing Engine classes.
+ */
+bool HasEngineModuleLoaded();
 
 /**
  * Updates FAssetRegistrySerializationOptions filters with the information based on runtime classes.
  * Options are parsed based on class name and need to be resolved using the class hierarchy,
  * and since the class hierarchy can change during startup we may need to reexecute the resolve.
  */
-void UpdateSerializationOptions(FAssetRegistrySerializationOptions& InOutOptions, Impl::FFilterTagRules& InOutFilterRules);
+void UpdateSerializationOptions(
+	FAssetRegistrySerializationOptions& InOutOptions,
+	Impl::FFilterTagRules& InOutFilterRules,
+	bool bSuppressWarnings);
 
 /**
  * Parses the list of CookedTagsBlacklist or CookedTagsWhitelist gathered from the INI.
@@ -1103,7 +1113,7 @@ TMap<FName, Impl::FParsedFilterTagRules> ParseFilterTags(const TArray<FString>& 
  * Resolves and expands the list of rules to list of all derived loaded classes that satisfy those rules.
  * Then transposes rules to a map with a class as a key and a list of tags as value.
  */
-TMap<FTopLevelAssetPath, TSet<FName>> ResolveFilterTags(Impl::FFilterTagRules& InOutRules);
+TMap<FTopLevelAssetPath, TSet<FName>> ResolveFilterTags(Impl::FFilterTagRules& InOutRules, bool bSuppressWarnings);
 
 /** Gets the current availability of an asset, primarily for streaming install purposes. */
 EAssetAvailability::Type GetAssetAvailability(const FAssetData& AssetData);
