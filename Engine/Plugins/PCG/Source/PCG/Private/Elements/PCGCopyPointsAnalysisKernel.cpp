@@ -63,20 +63,11 @@ bool UPCGCopyPointsAnalysisKernel::ComputeOutputBindingDataDesc(const UPCGComput
 	// Output: a single attribute set with a single attribute true/false value per NumSource*NumTarget possible outputs.
 	FPCGDataCollectionDesc OutDesc;
 
-	FPCGDataDesc& DataDesc = OutDesc.DataDescs.Emplace_GetRef();
-	DataDesc.Type = EPCGDataType::Param;
-
 	const UPCGCopyPointsSettings* CopyPointSettings = CastChecked<UPCGCopyPointsSettings>(GetSettings());
 
-	if (CopyPointSettings->bCopyEachSourceOnEveryTarget)
-	{
-		DataDesc.ElementCount = NumSourceDatas * NumTargetDatas;
-	}
-	else
-	{
-		// Validation should have ensured already that these are valid: (S, T) = (N, N), (N, 1) or (1, N).
-		DataDesc.ElementCount = FMath::Max(NumSourceDatas, NumTargetDatas);
-	}
+	// Validation should have ensured already that these are valid: (S, T) = (N, N), (N, 1) or (1, N).
+	const int32 ElementCount = CopyPointSettings->bCopyEachSourceOnEveryTarget ? (NumSourceDatas * NumTargetDatas) : FMath::Max(NumSourceDatas, NumTargetDatas);
+	FPCGDataDesc& DataDesc = OutDesc.DataDescs.Emplace_GetRef(EPCGDataType::Param, ElementCount);
 
 	FPCGKernelAttributeKey SelectedFlagAttributeKey = FPCGKernelAttributeKey(PCGCopyPointsConstants::SelectedFlagAttributeName, EPCGKernelAttributeType::Bool);
 	DataDesc.AddAttribute(SelectedFlagAttributeKey, InBinding);
@@ -89,7 +80,7 @@ bool UPCGCopyPointsAnalysisKernel::ComputeOutputBindingDataDesc(const UPCGComput
 int UPCGCopyPointsAnalysisKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) const
 {
 	const FPCGDataCollectionDesc* OutputPinDesc = InBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultOutputLabel, /*bIsInput=*/false);
-	return ensure(OutputPinDesc) ? OutputPinDesc->ComputeDataElementCount(EPCGDataType::Point) : 0;
+	return ensure(OutputPinDesc) ? OutputPinDesc->ComputeTotalElementCount() : 0;
 }
 
 #if WITH_EDITOR

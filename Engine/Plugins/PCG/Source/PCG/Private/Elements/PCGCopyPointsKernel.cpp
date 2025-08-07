@@ -128,7 +128,7 @@ bool UPCGCopyPointsKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 			const FPCGDataDesc& SourceDesc = SourcePinDesc.DataDescs[SourceIndex];
 			const FPCGDataDesc& TargetDesc = TargetPinDesc.DataDescs[TargetIndex];
 
-			FPCGDataDesc& ResultDataDesc = PinDesc.DataDescs.Emplace_GetRef(EPCGDataType::Point, SourceDesc.ElementCount * TargetDesc.ElementCount);
+			FPCGDataDesc& ResultDataDesc = PinDesc.DataDescs.Emplace_GetRef(EPCGDataType::Point, SourceDesc.GetElementCount() * TargetDesc.GetElementCount());
 
 			if (CPSettings->AttributeInheritance == EPCGCopyPointsMetadataInheritanceMode::SourceFirst)
 			{
@@ -210,7 +210,7 @@ bool UPCGCopyPointsKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 int UPCGCopyPointsKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) const
 {
 	const FPCGDataCollectionDesc* OutputPinDesc = InBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultOutputLabel, /*bIsInput=*/false);
-	return ensure(OutputPinDesc) ? OutputPinDesc->ComputeDataElementCount(EPCGDataType::Point) : 0;
+	return ensure(OutputPinDesc) ? OutputPinDesc->ComputeTotalElementCount() : 0;
 }
 
 #if WITH_EDITOR

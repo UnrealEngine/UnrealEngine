@@ -275,19 +275,38 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 		{
 			for (int DataIndex = 0; DataIndex < MaxDataCount; ++DataIndex)
 			{
-				// Set element count to 0 for now, but we will overwrite it.
-				FPCGDataDesc& DataDesc = OutPinDesc.DataDescs.Emplace_GetRef(OutputPinProps.AllowedTypes, /*SetNumElements=*/0);
-				const bool bDomainIs2D = DataDesc.IsDomain2D();
-
-				int TotalNumElements = 0; // Total number of elements computed for this data index.
-				FIntPoint TotalNumElements2D = FIntPoint::ZeroValue;
+				FIntVector4 InitialNumElements = FIntVector4::ZeroValue; // Total number of elements computed for this data index.
 
 				// If the element count is a product, we have to start at 1 instead of 0 or we'll end up with 0!
 				if (Props.ElementMultiplicity == EPCGElementMultiplicity::Product && NumInitPins > 0)
 				{
-					TotalNumElements = 1;
-					TotalNumElements2D = FIntPoint(1, 1);
+					const EPCGElementDimension ElementDimension = PCGComputeHelpers::GetElementDimension(OutputPinProps.AllowedTypes);
+
+					if (ElementDimension == EPCGElementDimension::One)
+					{
+						InitialNumElements.X = 1;
+					}
+					else if (ElementDimension == EPCGElementDimension::Two)
+					{
+						InitialNumElements.X = 1;
+						InitialNumElements.Y = 1;
+					}
+					else if (ElementDimension == EPCGElementDimension::Three)
+					{
+						InitialNumElements.X = 1;
+						InitialNumElements.Y = 1;
+						InitialNumElements.Z = 1;
+					}
+					else if (ElementDimension == EPCGElementDimension::Four)
+					{
+						InitialNumElements.X = 1;
+						InitialNumElements.Y = 1;
+						InitialNumElements.Z = 1;
+						InitialNumElements.W = 1;
+					}
 				}
+
+				FPCGDataDesc& DataDesc = OutPinDesc.DataDescs.Emplace_GetRef(OutputPinProps.AllowedTypes, InitialNumElements);
 
 				// For each data index, loop over all the pins and create the uber-data.
 				for (int InputPinIndex = 0; InputPinIndex < NumInitPins; ++InputPinIndex)
@@ -303,41 +322,29 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 					}
 
 					const FPCGDataDesc& InputDataDesc = InputDesc.DataDescs.IsValidIndex(ClampedDataIndex) ? InputDesc.DataDescs[ClampedDataIndex] : FPCGDataDesc(EPCGDataType::Any, 0);
-					const bool bSourceDomainIs2D = InputDataDesc.IsDomain2D();
+					const EPCGElementDimension SourceDimension = InputDataDesc.GetElementDimension();
 
 					if (Props.ElementCountMode == EPCGElementCountMode::FromInputData)
 					{
-						if (Props.ElementMultiplicity == EPCGElementMultiplicity::Product)
-						{
-							if (bDomainIs2D)
-							{
-								TotalNumElements2D *= bSourceDomainIs2D ? (InputDataDesc.ElementCount2D.X * InputDataDesc.ElementCount2D.Y) : InputDataDesc.ElementCount;
-							}
-							else
-							{
-								TotalNumElements *= bSourceDomainIs2D ? (InputDataDesc.ElementCount2D.X * InputDataDesc.ElementCount2D.Y) : InputDataDesc.ElementCount;
-							}
-						}
-						else if (Props.ElementMultiplicity == EPCGElementMultiplicity::Sum)
-						{
-							if (bDomainIs2D)
-							{
-								TotalNumElements2D += bSourceDomainIs2D ? InputDataDesc.ElementCount2D : InputDataDesc.ElementCount;
-							}
-							else
-							{
-								TotalNumElements += bSourceDomainIs2D ? (InputDataDesc.ElementCount2D.X * InputDataDesc.ElementCount2D.Y) : InputDataDesc.ElementCount;
-							}
-						}
-						else
-						{
-							checkNoEntry();
-						}
+						DataDesc.CombineElementCount(InputDataDesc, Props.ElementMultiplicity);
 					}
 					else if (Props.ElementCountMode == EPCGElementCountMode::Fixed)
 					{
-						TotalNumElements += Props.ElementCount;
-						TotalNumElements2D += Props.NumElements2D;
+						const EPCGElementDimension ElementDimension = PCGComputeHelpers::GetElementDimension(OutputPinProps.AllowedTypes);
+
+						if (ElementDimension == EPCGElementDimension::One)
+						{
+							DataDesc.AddElementCount(Props.ElementCount);
+						}
+						else if (ElementDimension == EPCGElementDimension::Two)
+						{
+							DataDesc.AddElementCount(Props.NumElements2D);
+						}
+						else
+						{
+							// Not supported yet.
+							checkNoEntry();
+						}
 					}
 					else
 					{
@@ -357,9 +364,6 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 
 					DataDesc.AllocateProperties(InputDataDesc.GetAllocatedProperties());
 				}
-
-				DataDesc.ElementCount = TotalNumElements;
-				DataDesc.ElementCount2D = TotalNumElements2D;
 			}
 		};
 
@@ -370,18 +374,8 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 			{
 				for (const FPCGDataDesc& InputDataDesc : InputDescs[0].DataDescs)
 				{
-					FPCGDataDesc& DataDesc = OutPinDesc.DataDescs.Emplace_GetRef(OutputPinProps.AllowedTypes);
-					const bool bDomainIs2D = DataDesc.IsDomain2D();
-					const bool bSourceDomainIs2D = InputDataDesc.IsDomain2D();
-
-					if (bDomainIs2D)
-					{
-						DataDesc.ElementCount2D = bSourceDomainIs2D ? InputDataDesc.ElementCount2D : InputDataDesc.ElementCount;
-					}
-					else
-					{
-						DataDesc.ElementCount = bSourceDomainIs2D ? InputDataDesc.ElementCount2D.X * InputDataDesc.ElementCount2D.Y : InputDataDesc.ElementCount;
-					}
+					FPCGDataDesc& DataDesc = OutPinDesc.DataDescs.Emplace_GetRef(OutputPinProps.AllowedTypes, /*InitialElementCount=*/0);
+					DataDesc.CombineElementCount(InputDataDesc, EPCGElementMultiplicity::Sum);
 
 					if (Props.AttributeInheritanceMode == EPCGAttributeInheritanceMode::CopyAttributeSetup)
 					{
@@ -407,72 +401,29 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 						{
 							for (const FPCGDataDesc& OtherInputDataDesc : OtherInputDesc.DataDescs)
 							{
-								FPCGDataDesc& DataDesc = OutPinDesc.DataDescs.Emplace_GetRef(OutputPinProps.AllowedTypes);
-								const bool bDomainIs2D = DataDesc.IsDomain2D();
-								const bool bSourceDomainIs2D = InputDataDesc.IsDomain2D();
-								const bool bOtherSourceDomainIs2D = OtherInputDataDesc.IsDomain2D();
+								FPCGDataDesc& DataDesc = OutPinDesc.DataDescs.Emplace_GetRef(OutputPinProps.AllowedTypes, /*InitialElementCount=*/0);
 
 								if (Props.ElementCountMode == EPCGElementCountMode::FromInputData)
 								{
-									if (Props.ElementMultiplicity == EPCGElementMultiplicity::Product)
-									{
-										if (bDomainIs2D)
-										{
-											if (bSourceDomainIs2D)
-											{
-												DataDesc.ElementCount2D = bOtherSourceDomainIs2D ? InputDataDesc.ElementCount2D * OtherInputDataDesc.ElementCount2D : InputDataDesc.ElementCount2D * OtherInputDataDesc.ElementCount;
-											}
-											else
-											{
-												DataDesc.ElementCount2D = bOtherSourceDomainIs2D ?  OtherInputDataDesc.ElementCount2D * InputDataDesc.ElementCount : InputDataDesc.ElementCount * OtherInputDataDesc.ElementCount;
-											}
-										}
-										else
-										{
-											if (bSourceDomainIs2D)
-											{
-												DataDesc.ElementCount = (bOtherSourceDomainIs2D ? InputDataDesc.ElementCount2D * OtherInputDataDesc.ElementCount2D : InputDataDesc.ElementCount2D * OtherInputDataDesc.ElementCount).X;
-											}
-											else
-											{
-												DataDesc.ElementCount = (bOtherSourceDomainIs2D ?  OtherInputDataDesc.ElementCount2D * InputDataDesc.ElementCount : InputDataDesc.ElementCount * OtherInputDataDesc.ElementCount).X;
-											}
-										}
-									}
-									else if (Props.ElementMultiplicity == EPCGElementMultiplicity::Sum)
-									{
-										if (bDomainIs2D)
-										{
-											if (bSourceDomainIs2D)
-											{
-												DataDesc.ElementCount2D = bOtherSourceDomainIs2D ? InputDataDesc.ElementCount2D + OtherInputDataDesc.ElementCount2D : InputDataDesc.ElementCount2D + OtherInputDataDesc.ElementCount;
-											}
-											else
-											{
-												DataDesc.ElementCount2D = bOtherSourceDomainIs2D ?  OtherInputDataDesc.ElementCount2D + InputDataDesc.ElementCount : InputDataDesc.ElementCount + OtherInputDataDesc.ElementCount;
-											}
-										}
-										else
-										{
-											if (bSourceDomainIs2D)
-											{
-												DataDesc.ElementCount = (bOtherSourceDomainIs2D ? InputDataDesc.ElementCount2D + OtherInputDataDesc.ElementCount2D : InputDataDesc.ElementCount2D + OtherInputDataDesc.ElementCount).X;
-											}
-											else
-											{
-												DataDesc.ElementCount = (bOtherSourceDomainIs2D ?  OtherInputDataDesc.ElementCount2D + InputDataDesc.ElementCount : InputDataDesc.ElementCount + OtherInputDataDesc.ElementCount).X;
-											}
-										}
-									}
-									else
-									{
-										checkNoEntry();
-									}
+									DataDesc.CombineElementCount(FPCGDataDesc::CombineElementCount(InputDataDesc, OtherInputDataDesc, Props.ElementMultiplicity), EPCGElementMultiplicity::Sum);
 								}
 								else if (Props.ElementCountMode == EPCGElementCountMode::Fixed)
 								{
-									DataDesc.ElementCount = Props.ElementCount;
-									DataDesc.ElementCount2D = Props.NumElements2D;
+									const EPCGElementDimension ElementDimension = PCGComputeHelpers::GetElementDimension(OutputPinProps.AllowedTypes);
+
+									if (ElementDimension == EPCGElementDimension::One)
+									{
+										DataDesc.AddElementCount(Props.ElementCount);
+									}
+									else if (ElementDimension == EPCGElementDimension::Two)
+									{
+										DataDesc.AddElementCount(Props.NumElements2D);
+									}
+									else
+									{
+										// Not supported yet.
+										checkNoEntry();
+									}
 								}
 								else
 								{
@@ -542,15 +493,29 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 		const uint32 Multiplier = OutputPinProps.GetElementCountMultiplier();
 		for (FPCGDataDesc& Desc : OutPinDesc.DataDescs)
 		{
-			Desc.ElementCount *= Multiplier;
-			Desc.ElementCount2D *= Multiplier;
+			Desc.ScaleElementCount(Multiplier);
 		}
 	}
 	else if (Props.InitializationMode == EPCGPinInitMode::Custom)
 	{
 		for (int I = 0; I < Props.DataCount; ++I)
 		{
-			OutPinDesc.DataDescs.Emplace(OutputPinProps.AllowedTypes, Props.ElementCount, Props.NumElements2D);
+			const EPCGElementDimension ElementDimension = PCGComputeHelpers::GetElementDimension(OutputPinProps.AllowedTypes);
+
+			if (ElementDimension == EPCGElementDimension::One)
+			{
+				OutPinDesc.DataDescs.Emplace(OutputPinProps.AllowedTypes, Props.ElementCount);
+			}
+			else if (ElementDimension == EPCGElementDimension::Two)
+			{
+				OutPinDesc.DataDescs.Emplace(OutputPinProps.AllowedTypes, Props.NumElements2D);
+			}
+			else
+			{
+				// Not supported yet.
+				checkNoEntry();
+			}
+
 		}
 	}
 	else

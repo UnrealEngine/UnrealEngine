@@ -266,9 +266,7 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 	else if (InOutputPinLabel == FirstOutputPinLabel && CustomHLSLSettings->KernelType == EPCGKernelType::TextureGenerator)
 	{
 		// Generators always produce a single texture data with known size.
-		FPCGDataDesc& NewDataDesc = OutputDataDesc.DataDescs.Emplace_GetRef();
-		NewDataDesc.Type = EPCGDataType::BaseTexture;
-		NewDataDesc.ElementCount2D = CustomHLSLSettings->NumElements2D;
+		OutputDataDesc.DataDescs.Emplace(EPCGDataType::BaseTexture, FIntVector4(CustomHLSLSettings->NumElements2D.X, CustomHLSLSettings->NumElements2D.Y, 0, 0));
 	}
 	else if (ensure(OutputPinProperties))
 	{
@@ -623,7 +621,7 @@ int UPCGCustomHLSLKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) c
 			if (const FPCGPinPropertiesGPU* OutputPin = CustomHLSLSettings->OutputPins.IsEmpty() ? nullptr : &CustomHLSLSettings->OutputPins[0])
 			{
 				const FPCGDataCollectionDesc* Desc = InBinding->GetCachedKernelPinDataDesc(this, OutputPin->Label, /*bIsInput=*/false);
-				ThreadCount = Desc ? OutputPin->GetElementCountMultiplier() * Desc->ComputeDataElementCount(OutputPin->AllowedTypes) : 0;
+				ThreadCount = Desc ? OutputPin->GetElementCountMultiplier() * Desc->ComputeTotalElementCount(OutputPin->AllowedTypes) : 0;
 			}
 		}
 		else if (CustomHLSLSettings->DispatchThreadCount == EPCGDispatchThreadCount::FromProductOfInputPins)
@@ -1910,7 +1908,7 @@ int UPCGCustomHLSLKernel::GetElementCountForInputPin(const FPCGPinProperties& In
 
 	const FPCGDataCollectionDesc* InputDesc = InBinding->GetCachedKernelPinDataDesc(this, InInputPinProps.Label, /*bIsInputPin=*/true);
 
-	return InputDesc ? InputDesc->ComputeDataElementCount(InInputPinProps.AllowedTypes) : 0;
+	return InputDesc ? InputDesc->ComputeTotalElementCount(InInputPinProps.AllowedTypes) : 0;
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -18,6 +18,7 @@ class UPCGMetadata;
 class UPCGPin;
 class UPCGSettings;
 struct FPCGContext;
+enum class EPCGElementMultiplicity : uint8;
 enum class EPCGMetadataTypes : uint8;
 enum class EPCGPointNativeProperties : uint32;
 
@@ -157,9 +158,10 @@ struct FPCGDataDesc
 {
 public:
 	FPCGDataDesc() = default;
-	explicit FPCGDataDesc(EPCGDataType InType);
 	FPCGDataDesc(EPCGDataType InType, int32 InElementCount);
-	FPCGDataDesc(EPCGDataType InType, int32 InElementCount, FIntPoint InElementCount2D);
+	FPCGDataDesc(EPCGDataType InType, FIntPoint InElementCount);
+	FPCGDataDesc(EPCGDataType InType, FIntVector3 InElementCount);
+	FPCGDataDesc(EPCGDataType InType, FIntVector4 InElementCount);
 	FPCGDataDesc(const FPCGTaggedData& InTaggedData, const UPCGDataBinding* InBinding);
 
 	uint64 ComputePackedSize() const;
@@ -172,9 +174,21 @@ public:
 
 	void AddAttribute(FPCGKernelAttributeKey InAttribute, const UPCGDataBinding* InBinding, const TArray<int32>* InOptionalUniqueStringKeys = nullptr);
 
-	int32 GetElementCountForAttribute(const FPCGKernelAttributeDesc& AttributeDesc) const;
+	EPCGDataType GetType() const { return Type; }
 
-	bool IsDomain2D() const { return !!(Type & EPCGDataType::BaseTexture); }
+	FIntVector4 GetElementCount() const { return ElementCount; }
+	FIntVector4 GetElementCountForAttribute(const FPCGKernelAttributeDesc& AttributeDesc) const;
+	EPCGElementDimension GetElementDimension() const { return ElementDimension; }
+	int32 ComputeTotalElementCount() const;
+
+	void AddElementCount(int32 InElementCountToAdd);
+	void AddElementCount(FIntPoint InElementCountToAdd);
+	void AddElementCount(FIntVector3 InElementCountToAdd);
+	void AddElementCount(FIntVector4 InElementCountToAdd);
+	void ScaleElementCount(int32 InMultiplier) { ElementCount *= InMultiplier; }
+
+	FPCGDataDesc& CombineElementCount(const FPCGDataDesc& Other, EPCGElementMultiplicity Multiplicity);
+	static FPCGDataDesc CombineElementCount(const FPCGDataDesc& A, const FPCGDataDesc& B, EPCGElementMultiplicity Multiplicity);
 
 	void AllocateProperties(EPCGPointNativeProperties InProperties) { AllocatedPointProperties |= InProperties; }
 	EPCGPointNativeProperties GetAllocatedProperties() const { return AllocatedPointProperties; }
@@ -186,14 +200,15 @@ private:
 	void InitializeAttributeDescs(const UPCGData* InData, const UPCGDataBinding* InBinding);
 
 public:
-	EPCGDataType Type = EPCGDataType::Point;
+	// @todo_pcg: Encapsulate these members.
 	TArray<FPCGKernelAttributeDesc> AttributeDescs;
-	// @todo_pcg: These counts should be merged into one FIntVector
-	int32 ElementCount = 0;
-	FIntPoint ElementCount2D = FIntPoint::ZeroValue;
 	TArray<int32, TInlineAllocator<4>> TagStringKeys;
 
 private:
+	EPCGDataType Type = EPCGDataType::Point;
+	FIntVector4 ElementCount = FIntVector4::ZeroValue;
+	EPCGElementDimension ElementDimension = EPCGElementDimension::One;
+
 	/** Properties that should be fully allocated for this data. Only applies to EPCGDataType::Point currently. */
 	EPCGPointNativeProperties AllocatedPointProperties = EPCGPointNativeProperties::None;
 };
@@ -220,10 +235,10 @@ struct FPCGDataCollectionDesc
 	EPCGUnpackDataCollectionResult UnpackDataCollection(FPCGContext* InContext, const TArray<uint8>& InPackedData, FName InPin, const TArray<FString>& InStringTable, FPCGDataCollection& OutDataCollection) const;
 
 	/** Compute total number of processing elements. */
-	uint32 ComputeDataElementCount() const;
+	uint32 ComputeTotalElementCount() const;
 
 	/** Compute total number of processing elements of the given type. */
-	uint32 ComputeDataElementCount(EPCGDataType InDataType) const;
+	uint32 ComputeTotalElementCount(EPCGDataType InDataType) const;
 
 	/** Aggregate another data description. */
 	void Combine(const FPCGDataCollectionDesc& Other);

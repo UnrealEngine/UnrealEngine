@@ -256,7 +256,8 @@ FRDGBufferSRVRef FPCGDataUploadAdaptor::GetDataElementCountsBufferSRV(FRDGBuilde
 
 	for (const FPCGDataDesc& DataDesc : TargetDataCollectionDesc.DataDescs)
 	{
-		DataElementCounts.Add(DataDesc.ElementCount);
+		ensure(DataDesc.GetElementDimension() == EPCGElementDimension::One);
+		DataElementCounts.Add(DataDesc.GetElementCount().X);
 	}
 
 	if (DataElementCounts.IsEmpty())

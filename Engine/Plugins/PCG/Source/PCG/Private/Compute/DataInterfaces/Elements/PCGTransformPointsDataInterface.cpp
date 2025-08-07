@@ -198,7 +198,7 @@ bool UPCGTransformPointsDataProvider::PrepareForExecute_GameThread(UPCGDataBindi
 
 		for (const FPCGDataDesc& Desc : InputDataDesc->DataDescs)
 		{
-			if (Desc.ElementCount <= 0)
+			if (Desc.GetElementCount().X <= 0)
 			{
 				continue;
 			}

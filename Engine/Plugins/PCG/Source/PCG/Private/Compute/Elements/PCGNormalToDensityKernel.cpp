@@ -43,7 +43,7 @@ bool UPCGNormalToDensityKernel::ComputeOutputBindingDataDesc(const UPCGComputeGr
 int UPCGNormalToDensityKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) const
 {
 	const FPCGDataCollectionDesc* OutputPinDesc = InBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultOutputLabel, /*bIsInput=*/false);
-	return ensure(OutputPinDesc) ? OutputPinDesc->ComputeDataElementCount() : 0;
+	return ensure(OutputPinDesc) ? OutputPinDesc->ComputeTotalElementCount() : 0;
 }
 
 #if WITH_EDITOR

@@ -53,35 +53,43 @@ namespace PCGComputeHelpers
 		0.5f,
 		TEXT("Maximum GPU buffer size as proportion of total available graphics memory."));
 
-	int GetElementCount(const UPCGData* InData)
+	FIntVector4 GetElementCount(const UPCGData* InData)
 	{
+		FIntVector4 ElementCount = FIntVector4::ZeroValue;
+
 		if (const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(InData))
 		{
-			return PointData->GetNumPoints();
+			ElementCount.X = PointData->GetNumPoints();
 		}
 		else if (const UPCGParamData* ParamData = Cast<UPCGParamData>(InData))
 		{
 			if (const UPCGMetadata* Metadata = ParamData->ConstMetadata())
 			{
-				return Metadata->GetItemCountForChild();
+				ElementCount.X = Metadata->GetItemCountForChild();
 			}
 		}
 		else if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(InData))
 		{
-			return Proxy->GetElementCount();
+			ElementCount = Proxy->GetElementCount();
+		}
+		else if (const UPCGBaseTextureData* TextureData = Cast<UPCGBaseTextureData>(InData))
+		{
+			const FIntPoint TextureSize = TextureData->GetTextureSize();
+			ElementCount.X = TextureSize.X;
+			ElementCount.Y = TextureSize.Y;
 		}
 
-		return 0;
+		return ElementCount;
 	}
 
-	FIntPoint GetElementCount2D(const UPCGData* InData)
+	EPCGElementDimension GetElementDimension(const UPCGData* InData)
 	{
-		if (const UPCGBaseTextureData* TextureData = Cast<UPCGBaseTextureData>(InData))
-		{
-			return TextureData->GetTextureSize();
-		}
+		return InData ? GetElementDimension(InData->GetDataType()) : EPCGElementDimension::One;
+	}
 
-		return FIntPoint::ZeroValue;
+	EPCGElementDimension GetElementDimension(EPCGDataType InDataType)
+	{
+		return !!(InDataType & EPCGDataType::BaseTexture) ? EPCGElementDimension::Two : EPCGElementDimension::One;
 	}
 
 	bool IsTypeAllowedAsInput(EPCGDataType Type)

@@ -48,6 +48,16 @@ enum class EPCGExportMode : uint8
 };
 ENUM_CLASS_FLAGS(EPCGExportMode);
 
+/** Dimensionality of a data description element count. */
+UENUM()
+enum class EPCGElementDimension : uint8
+{
+	One,
+	Two,
+	Three,
+	Four
+};
+
 namespace PCGComputeConstants
 {
 	constexpr int MAX_NUM_ATTRS = 128;
@@ -93,10 +103,11 @@ namespace PCGComputeConstants
 namespace PCGComputeHelpers
 {
 	/** Gets the element count for a given data. E.g. number of points in a PointData, number of metadata entries in a ParamData, etc. */
-	int GetElementCount(const UPCGData* InData);
+	FIntVector4 GetElementCount(const UPCGData* InData);
 
-	/** Gets the 2D element count for a given data. E.g. texture size for UPCGTextureData. */
-	FIntPoint GetElementCount2D(const UPCGData* InData);
+	/** Gets the element dimension for a given data. E.g. OneD for PointData, TwoD for TextureData, etc. */
+	EPCGElementDimension GetElementDimension(const UPCGData* InData);
+	EPCGElementDimension GetElementDimension(EPCGDataType InDataType);
 
 	/** True if 'Type' is valid on a GPU input pin. */
 	bool IsTypeAllowedAsInput(EPCGDataType Type);

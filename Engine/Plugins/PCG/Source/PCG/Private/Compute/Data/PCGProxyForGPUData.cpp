@@ -33,7 +33,7 @@ EPCGDataType UPCGProxyForGPUData::GetUnderlyingDataType() const
 {
 	if (TSharedPtr<const FPCGProxyForGPUDataCollection> DataCollectionGPU = GetGPUInfo())
 	{
-		return DataCollectionGPU->GetDescription().DataDescs[DataIndexInCollection].Type;
+		return DataCollectionGPU->GetDescription().DataDescs[DataIndexInCollection].GetType();
 	}
 
 	return EPCGDataType::None;
@@ -44,14 +44,14 @@ TSharedPtr<const FPCGProxyForGPUDataCollection> UPCGProxyForGPUData::GetInputDat
 	return DataCollectionOnGPU;
 }
 
-int UPCGProxyForGPUData::GetElementCount() const
+FIntVector4 UPCGProxyForGPUData::GetElementCount() const
 {
 	if (TSharedPtr<const FPCGProxyForGPUDataCollection> DataCollectionGPU = GetGPUInfo())
 	{
-		return DataCollectionGPU->GetDescription().DataDescs[DataIndexInCollection].ElementCount;
+		return DataCollectionGPU->GetDescription().DataDescs[DataIndexInCollection].GetElementCount();
 	}
 
-	return 0;
+	return FIntVector4::ZeroValue;
 }
 
 bool UPCGProxyForGPUData::GetDescription(FPCGDataDesc& OutDescription) const

@@ -79,7 +79,7 @@ FPCGTextureBindingInfo::FPCGTextureBindingInfo(const UPCGBaseTextureData* InText
 FPCGTextureBindingInfo::FPCGTextureBindingInfo(const FPCGDataDesc& InDataDesc, const FTransform& InTransform)
 {
 	// @todo_pcg: Need to support other information here too, like format, slice index, resource type, etc.
-	Size = FIntPoint(FMath::Max(InDataDesc.ElementCount2D.X, 1), FMath::Max(InDataDesc.ElementCount2D.Y, 1));
+	Size = FIntPoint(FMath::Max(InDataDesc.GetElementCount().X, 1), FMath::Max(InDataDesc.GetElementCount().Y, 1));
 	Transform = InTransform;
 	TextureBounds = FBox(FVector(-1.0f, -1.0f, 0.0f), FVector(1.0f, 1.0f, 0.0f)).TransformBy(Transform);
 }

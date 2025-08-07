@@ -14,6 +14,7 @@
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGDataBinding.h"
+#include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGPointData.h"
@@ -744,21 +745,27 @@ bool FPCGKernelAttributeDesc::operator==(const FPCGKernelAttributeDesc& Other) c
 	return AttributeId == Other.AttributeId && AttributeKey == Other.AttributeKey;
 }
 
-FPCGDataDesc::FPCGDataDesc(EPCGDataType InType)
-	: FPCGDataDesc(InType, 0, FIntPoint::ZeroValue)
+FPCGDataDesc::FPCGDataDesc(EPCGDataType InType, int32 InElementCount)
+	: FPCGDataDesc(InType, FIntVector4(InElementCount, 0, 0, 0))
 {
 }
 
-FPCGDataDesc::FPCGDataDesc(EPCGDataType InType, int InElementCount)
-	: FPCGDataDesc(InType, InElementCount, FIntPoint::ZeroValue)
+FPCGDataDesc::FPCGDataDesc(EPCGDataType InType, FIntPoint InElementCount)
+	: FPCGDataDesc(InType, FIntVector4(InElementCount.X, InElementCount.Y, 0, 0))
 {
 }
 
-FPCGDataDesc::FPCGDataDesc(EPCGDataType InType, int InElementCount, FIntPoint InElementCount2D)
+FPCGDataDesc::FPCGDataDesc(EPCGDataType InType, FIntVector3 InElementCount)
+	: FPCGDataDesc(InType, FIntVector4(InElementCount.X, InElementCount.Y, InElementCount.Z, 0))
+{
+}
+
+FPCGDataDesc::FPCGDataDesc(EPCGDataType InType, FIntVector4 InElementCount)
 	: Type(InType)
 	, ElementCount(InElementCount)
-	, ElementCount2D(InElementCount2D)
 {
+	ElementDimension = PCGComputeHelpers::GetElementDimension(InType);
+
 	InitializeAttributeDescs(/*InData=*/nullptr, /*InBinding*/nullptr);
 }
 
@@ -768,7 +775,7 @@ FPCGDataDesc::FPCGDataDesc(const FPCGTaggedData& InTaggedData, const UPCGDataBin
 
 	Type = InTaggedData.Data->GetDataType();
 	ElementCount = PCGComputeHelpers::GetElementCount(InTaggedData.Data);
-	ElementCount2D = PCGComputeHelpers::GetElementCount2D(InTaggedData.Data);
+	ElementDimension = PCGComputeHelpers::GetElementDimension(InTaggedData.Data);
 
 	TagStringKeys.Reserve(InTaggedData.Tags.Num());
 
@@ -787,12 +794,13 @@ FPCGDataDesc::FPCGDataDesc(const FPCGTaggedData& InTaggedData, const UPCGDataBin
 uint64 FPCGDataDesc::ComputePackedSize() const
 {
 	check(PCGComputeHelpers::IsTypeAllowedInDataCollection(Type));
+	ensure(ElementDimension == EPCGElementDimension::One);
 
 	uint64 DataSizeBytes = DATA_HEADER_SIZE_BYTES;
 
 	for (const FPCGKernelAttributeDesc& AttributeDesc : AttributeDescs)
 	{
-		const uint64 NumValues = static_cast<uint64>(GetElementCountForAttribute(AttributeDesc));
+		const uint64 NumValues = static_cast<uint64>(GetElementCountForAttribute(AttributeDesc).X);
 		DataSizeBytes += static_cast<uint64>(PCGDataForGPUHelpers::GetAttributeTypeStrideBytes(AttributeDesc.AttributeKey.Type)) * NumValues;
 	}
 
@@ -847,18 +855,165 @@ void FPCGDataDesc::AddAttribute(FPCGKernelAttributeKey InAttribute, const UPCGDa
 	AttributeDescs.Emplace(AttributeId, InAttribute.Type, InAttribute.Identifier, InOptionalUniqueStringKeys);
 }
 
-int32 FPCGDataDesc::GetElementCountForAttribute(const FPCGKernelAttributeDesc& AttributeDesc) const
+FIntVector4 FPCGDataDesc::GetElementCountForAttribute(const FPCGKernelAttributeDesc& AttributeDesc) const
 {
 	// A buffer that is not fully allocated uses only a single value to represent all elements.
 	// Data domain only has a single element.
 	if (!IsAttributeAllocated(AttributeDesc) || AttributeDesc.AttributeKey.Identifier.MetadataDomain == PCGMetadataDomainID::Data)
 	{
-		return 1;
+		return FIntVector4(1, 0, 0, 0);
 	}
 	else
 	{
 		return ElementCount;
 	}
+}
+
+int32 FPCGDataDesc::ComputeTotalElementCount() const
+{
+	switch (ElementDimension)
+	{
+	default: // Fallthrough
+	case EPCGElementDimension::One:
+		return ElementCount.X;
+	case EPCGElementDimension::Two:
+		return ElementCount.X * ElementCount.Y;
+	case EPCGElementDimension::Three:
+		return ElementCount.X * ElementCount.Y * ElementCount.Z;
+	case EPCGElementDimension::Four:
+		return ElementCount.X * ElementCount.Y * ElementCount.Z * ElementCount.W;
+	}
+}
+
+void FPCGDataDesc::AddElementCount(int32 InElementCountToAdd)
+{
+	ensure(ElementDimension == EPCGElementDimension::One);
+	ElementCount.X += InElementCountToAdd;
+}
+
+void FPCGDataDesc::AddElementCount(FIntPoint InElementCountToAdd)
+{
+	ensure(ElementDimension == EPCGElementDimension::Two);
+	ElementCount.X += InElementCountToAdd.X;
+	ElementCount.Y += InElementCountToAdd.Y;
+}
+
+void FPCGDataDesc::AddElementCount(FIntVector3 InElementCountToAdd)
+{
+	ensure(ElementDimension == EPCGElementDimension::Three);
+	ElementCount.X += InElementCountToAdd.X;
+	ElementCount.Y += InElementCountToAdd.Y;
+	ElementCount.Z += InElementCountToAdd.Z;
+}
+
+void FPCGDataDesc::AddElementCount(FIntVector4 InElementCountToAdd)
+{
+	ensure(ElementDimension == EPCGElementDimension::Four);
+	ElementCount += InElementCountToAdd;
+}
+
+FPCGDataDesc& FPCGDataDesc::CombineElementCount(const FPCGDataDesc& Other, EPCGElementMultiplicity Multiplicity)
+{
+	if (Multiplicity == EPCGElementMultiplicity::Sum)
+	{
+		if (ElementDimension == EPCGElementDimension::One)
+		{
+			// Special case for 1D processing, sum by collapsing the other element count into a single value.
+			ElementCount.X += Other.ComputeTotalElementCount();
+		}
+		else if (ElementDimension == EPCGElementDimension::Two)
+		{
+			if (Other.ElementDimension == EPCGElementDimension::One)
+			{
+				ElementCount.X += Other.ElementCount.X;
+				ElementCount.Y += Other.ElementCount.X;
+			}
+			else
+			{
+				ElementCount += Other.ElementCount;
+				ElementCount.Z = 0;
+				ElementCount.W = 0;
+			}
+		}
+		else if (ElementDimension == EPCGElementDimension::Three)
+		{
+			if (Other.ElementDimension == EPCGElementDimension::One)
+			{
+				ElementCount.X += Other.ElementCount.X;
+				ElementCount.Y += Other.ElementCount.X;
+				ElementCount.Z += Other.ElementCount.X;
+			}
+			else
+			{
+				ElementCount += Other.ElementCount;
+				ElementCount.W = 0;
+			}
+		}
+		else if (ElementDimension == EPCGElementDimension::Four)
+		{
+			if (Other.ElementDimension == EPCGElementDimension::One)
+			{
+				ElementCount.X += Other.ElementCount.X;
+				ElementCount.Y += Other.ElementCount.X;
+				ElementCount.Z += Other.ElementCount.X;
+				ElementCount.W += Other.ElementCount.X;
+			}
+			else
+			{
+				ElementCount += Other.ElementCount;
+			}
+		}
+	}
+	else
+	{
+		if (ElementDimension == EPCGElementDimension::One)
+		{
+			// Special case for 1D processing, scale by collapsing the other element count into a single value.
+			ElementCount.X *= Other.ComputeTotalElementCount();
+		}
+		else if (ElementDimension == EPCGElementDimension::Two)
+		{
+			if (Other.ElementDimension == EPCGElementDimension::One)
+			{
+				ElementCount *= Other.ElementCount.X;
+			}
+			else
+			{
+				ElementCount *= Other.ElementCount;
+			}
+		}
+		else if (ElementDimension == EPCGElementDimension::Three)
+		{
+			if (Other.ElementDimension == EPCGElementDimension::One)
+			{
+				ElementCount *= Other.ElementCount.X;
+			}
+			else
+			{
+				ElementCount *= Other.ElementCount;
+			}
+		}
+		else if (ElementDimension == EPCGElementDimension::Four)
+		{
+			if (Other.ElementDimension == EPCGElementDimension::One)
+			{
+				ElementCount *= Other.ElementCount.X;
+			}
+			else
+			{
+				ElementCount *= Other.ElementCount;
+			}
+		}
+	}
+
+	return *this;
+}
+
+FPCGDataDesc FPCGDataDesc::CombineElementCount(const FPCGDataDesc& A, const FPCGDataDesc& B, EPCGElementMultiplicity Multiplicity)
+{
+	FPCGDataDesc Desc = A;
+	Desc.CombineElementCount(B, Multiplicity);
+	return Desc;
 }
 
 bool FPCGDataDesc::IsAttributeAllocated(int32 InAttributeId) const
@@ -1070,15 +1225,16 @@ void FPCGDataCollectionDesc::WriteHeader(TArray<uint32>& OutPackedDataCollection
 	for (int32 DataIndex = 0; DataIndex < DataDescs.Num(); ++DataIndex)
 	{
 		const FPCGDataDesc& DataDesc = DataDescs[DataIndex];
+		ensure(DataDesc.GetElementDimension() == EPCGElementDimension::One);
 
 		// Data i: type ID
-		if (DataDesc.Type == EPCGDataType::Param)
+		if (DataDesc.GetType() == EPCGDataType::Param)
 		{
 			OutPackedDataCollectionHeader[WriteAddressUints++] = PARAM_DATA_TYPE_ID;
 		}
 		else
 		{
-			ensure(DataDesc.Type == EPCGDataType::Point);
+			ensure(DataDesc.GetType() == EPCGDataType::Point);
 			OutPackedDataCollectionHeader[WriteAddressUints++] = POINT_DATA_TYPE_ID;
 		}
 
@@ -1086,7 +1242,7 @@ void FPCGDataCollectionDesc::WriteHeader(TArray<uint32>& OutPackedDataCollection
 		OutPackedDataCollectionHeader[WriteAddressUints++] = DataDesc.AttributeDescs.Num();
 
 		// Data i: element count
-		OutPackedDataCollectionHeader[WriteAddressUints++] = DataDesc.ElementCount;
+		OutPackedDataCollectionHeader[WriteAddressUints++] = DataDesc.GetElementCount().X;
 
 		const uint32 DataAttributesHeaderStartAddressBytes = WriteAddressUints << 2;
 
@@ -1094,7 +1250,7 @@ void FPCGDataCollectionDesc::WriteHeader(TArray<uint32>& OutPackedDataCollection
 		{
 			const FPCGKernelAttributeDesc& AttributeDesc = DataDesc.AttributeDescs[AttrIndex];
 			const int AttributeStride = PCGDataForGPUHelpers::GetAttributeTypeStrideBytes(AttributeDesc.AttributeKey.Type);
-			const int AttributeElementsCount = DataDesc.GetElementCountForAttribute(AttributeDesc);
+			const int AttributeElementsCount = DataDesc.GetElementCountForAttribute(AttributeDesc).X;
 
 			// Scatter from attributes that are present into header which has slots for all possible attributes.
 			WriteAddressUints = (AttributeDesc.AttributeId * ATTRIBUTE_HEADER_SIZE_BYTES + DataAttributesHeaderStartAddressBytes) >> 2;
@@ -1155,6 +1311,7 @@ void FPCGDataCollectionDesc::PackDataCollection(const FPCGDataCollection& InData
 	for (int32 DataIndex = 0; DataIndex < InputData.Num(); ++DataIndex)
 	{
 		const FPCGDataDesc& DataDesc = DataDescs[DataIndex];
+		ensure(DataDesc.GetElementDimension() == EPCGElementDimension::One);
 
 		if (Cast<UPCGProxyForGPUData>(InputData[DataIndex].Data))
 		{
@@ -1163,7 +1320,7 @@ void FPCGDataCollectionDesc::PackDataCollection(const FPCGDataCollection& InData
 		}
 
 		// No work to do if there are no elements to process.
-		if (DataDesc.ElementCount <= 0)
+		if (DataDesc.GetElementCount().X <= 0)
 		{
 			continue;
 		}
@@ -1352,7 +1509,7 @@ void FPCGDataCollectionDesc::PackDataCollection(const FPCGDataCollection& InData
 
 				// Pack attribute. Validate first element only for perf.
 				ensure(PCGDataForGPUHelpers::PackAttributeHelper(AttributeBase, AttributeDesc, /*InEntryKey*/0, InDataBinding->GetStringTable(), OutPackedDataCollection, AddressUints));
-				for (int32 ElementIndex = 1; ElementIndex < DataDesc.GetElementCountForAttribute(AttributeDesc); ++ElementIndex)
+				for (int32 ElementIndex = 1; ElementIndex < DataDesc.GetElementCountForAttribute(AttributeDesc).X; ++ElementIndex)
 				{
 					PCGDataForGPUHelpers::PackAttributeHelper(AttributeBase, AttributeDesc, /*InEntryKey*/ElementIndex, InDataBinding->GetStringTable(), OutPackedDataCollection, AddressUints);
 				}
@@ -1393,19 +1550,20 @@ EPCGUnpackDataCollectionResult FPCGDataCollectionDesc::UnpackDataCollection(FPCG
 
 	for (uint32 DataIndex = 0; DataIndex < NumData; ++DataIndex)
 	{
-		const uint32 DataHeaderAddress = (DATA_COLLECTION_HEADER_SIZE_BYTES + DATA_HEADER_SIZE_BYTES * DataIndex) / sizeof(uint32);
+		const FPCGDataDesc& DataDesc = DataDescs[DataIndex];
+		ensure(DataDesc.GetElementDimension() == EPCGElementDimension::One);
 
+		const uint32 DataHeaderAddress = (DATA_COLLECTION_HEADER_SIZE_BYTES + DATA_HEADER_SIZE_BYTES * DataIndex) / sizeof(uint32);
 		const uint32 TypeId =        DataAsUint[DataHeaderAddress + 0];
 		const uint32 NumAttributes = DataAsUint[DataHeaderAddress + 1];
 		
 		uint32 NumElements = DataAsUint[DataHeaderAddress + 2];
 		// Use tighter/more refined element count if we have one:
-		if (DataDescs[DataIndex].ElementCount >= 0)
+		if (DataDesc.GetElementCount().X >= 0)
 		{
-			NumElements = FMath::Min(NumElements, static_cast<uint32>(DataDescs[DataIndex].ElementCount));
+			NumElements = FMath::Min(NumElements, static_cast<uint32>(DataDesc.GetElementCount().X));
 		}
 
-		const FPCGDataDesc& DataDesc = DataDescs[DataIndex];
 		const TArray<FPCGKernelAttributeDesc>& AttributeDescs = DataDesc.AttributeDescs;
 		check(NumAttributes == AttributeDescs.Num());
 		check(AttributeDescs.Num() <= MAX_NUM_ATTRS);
@@ -1720,7 +1878,7 @@ EPCGUnpackDataCollectionResult FPCGDataCollectionDesc::UnpackDataCollection(FPCG
 
 					if (FPCGMetadataAttributeBase* AttributeBase = MetadataAttributes[AttributeDesc.AttributeId])
 					{
-						ensure(PCGDataForGPUHelpers::UnpackAttributeHelper(InContext, PackedData, AttributeDesc, InStringTable, AddressUints, DataDesc.GetElementCountForAttribute(AttributeDesc), OutPointData));
+						ensure(PCGDataForGPUHelpers::UnpackAttributeHelper(InContext, PackedData, AttributeDesc, InStringTable, AddressUints, DataDesc.GetElementCountForAttribute(AttributeDesc).X, OutPointData));
 					}
 				}
 			}
@@ -1830,24 +1988,24 @@ EPCGUnpackDataCollectionResult FPCGDataCollectionDesc::UnpackDataCollection(FPCG
 	return EPCGUnpackDataCollectionResult::Success;
 }
 
-uint32 FPCGDataCollectionDesc::ComputeDataElementCount() const
+uint32 FPCGDataCollectionDesc::ComputeTotalElementCount() const
 {
-	return ComputeDataElementCount(EPCGDataType::Any);
+	return ComputeTotalElementCount(EPCGDataType::Any);
 }
 
-uint32 FPCGDataCollectionDesc::ComputeDataElementCount(EPCGDataType InDataType) const
+uint32 FPCGDataCollectionDesc::ComputeTotalElementCount(EPCGDataType InDataType) const
 {
-	uint32 ElementCount = 0;
+	uint32 ProcessingElementCount = 0;
 
 	for (const FPCGDataDesc& DataDesc : DataDescs)
 	{
-		if (!!(DataDesc.Type & InDataType))
+		if (!!(DataDesc.GetType() & InDataType))
 		{
-			ElementCount += DataDesc.IsDomain2D() ? (DataDesc.ElementCount2D.X * DataDesc.ElementCount2D.Y) : DataDesc.ElementCount;
+			ProcessingElementCount += DataDesc.ComputeTotalElementCount();
 		}
 	}
 
-	return ElementCount;
+	return ProcessingElementCount;
 }
 
 void FPCGDataCollectionDesc::Combine(const FPCGDataCollectionDesc& Other)

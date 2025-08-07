@@ -321,7 +321,7 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 
 		for (const FPCGDataDesc& Desc : InputDataDesc->DataDescs)
 		{
-			if (Desc.ElementCount <= 0)
+			if (Desc.GetElementCount().X <= 0)
 			{
 				continue;
 			}
@@ -479,7 +479,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 		return;
 	}
 
-	const int32 TotalInputPointCount = InputDataDesc->ComputeDataElementCount(EPCGDataType::Point);
+	const int32 TotalInputPointCount = InputDataDesc->ComputeTotalElementCount();
 	if (TotalInputPointCount == 0)
 	{
 		return;
@@ -527,7 +527,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 		{
 			for (const FPCGDataDesc& Desc : InputDataDesc->DataDescs)
 			{
-				if (Desc.ElementCount <= 0)
+				if (Desc.GetElementCount().X <= 0)
 				{
 					continue;
 				}
@@ -542,7 +542,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 							{
 								if (AttributeStringKeyValue > 0)
 								{
-									StringKeyToInstanceCount.FindOrAdd(AttributeStringKeyValue, 0) += Desc.GetElementCountForAttribute(AttributeDesc);
+									StringKeyToInstanceCount.FindOrAdd(AttributeStringKeyValue, 0) += Desc.GetElementCountForAttribute(AttributeDesc).X;
 								}
 							}
 

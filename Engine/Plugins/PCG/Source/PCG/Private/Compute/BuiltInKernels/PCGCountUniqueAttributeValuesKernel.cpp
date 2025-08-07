@@ -110,19 +110,18 @@ bool UPCGCountUniqueAttributeValuesKernel::ComputeOutputBindingDataDesc(const UP
 
 	if (AttributeId != INDEX_NONE)
 	{
-		// Base data description object, copied N times below to populate the final description.
-		FPCGDataDesc CountDataDesc;
-		CountDataDesc.Type = EPCGDataType::Param;
-		CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGCountUniqueAttributeValuesConstants::ValueAttributeName, EPCGKernelAttributeType::Int), InBinding);
-		CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGCountUniqueAttributeValuesConstants::ValueCountAttributeName, EPCGKernelAttributeType::Int), InBinding);
-
 		// Compute a set of (value, count) pairs across all data.
 		TArray<int32> UniqueStringKeyValues;
 		InputDesc.GetUniqueStringKeyValues(AttributeId, UniqueStringKeyValues);
 
 		// If the highest string key value is 3, we'll allocate 4 counters. String key value 0 is reserved for empty/null string.
 		const int32* MaxStringKeyValue = Algo::MaxElement(UniqueStringKeyValues);
-		CountDataDesc.ElementCount = (MaxStringKeyValue ? *MaxStringKeyValue : 0) + 1;
+		const int32 ElementCount = (MaxStringKeyValue ? *MaxStringKeyValue : 0) + 1;
+
+		// Base data description object, copied N times below to populate the final description.
+		FPCGDataDesc CountDataDesc(EPCGDataType::Param, ElementCount);
+		CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGCountUniqueAttributeValuesConstants::ValueAttributeName, EPCGKernelAttributeType::Int), InBinding);
+		CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGCountUniqueAttributeValuesConstants::ValueCountAttributeName, EPCGKernelAttributeType::Int), InBinding);
 
 		if (bEmitPerDataCounts)
 		{
@@ -155,7 +154,7 @@ int UPCGCountUniqueAttributeValuesKernel::ComputeThreadCount(const UPCGDataBindi
 {
 	if (const FPCGDataCollectionDesc* InputPinDesc = InBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true); ensure(InputPinDesc))
 	{
-		const int ElementCount = InputPinDesc->ComputeDataElementCount(EPCGDataType::Point);
+		const int ElementCount = InputPinDesc->ComputeTotalElementCount();
 
 		const int32 PartitionAttributeId = InBinding->GetAttributeId(AttributeName, EPCGKernelAttributeType::StringKey);
 		const int ValueCount = (PartitionAttributeId != INDEX_NONE) ? InputPinDesc->GetNumStringKeyValues(PartitionAttributeId) : 0;

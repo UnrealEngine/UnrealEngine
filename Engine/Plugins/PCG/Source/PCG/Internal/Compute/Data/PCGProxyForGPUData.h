@@ -49,7 +49,7 @@ public:
 	UE_API FReadbackResult GetCPUData(FPCGContext* InContext) const;
 
 	/** Returns the element count for this data. Does not trigger a GPU->CPU readback. */
-	UE_API int GetElementCount() const;
+	UE_API FIntVector4 GetElementCount() const;
 
 	/** Returns a description of this data. Does not trigger a GPU->CPU readback. */
 	UE_API bool GetDescription(FPCGDataDesc& OutDescription) const;
