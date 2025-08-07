@@ -472,6 +472,13 @@ protected:
 	 */
 	UE_API void RemoveValidator(const FTopLevelAssetPath& InValidatorClass);
 
+private:
+	void AddValidator_Internal(UEditorValidatorBase* InValidator);
+	void AddValidator_Internal(FTopLevelAssetPath InValidatorClass);
+	void RemoveValidator_Internal(UEditorValidatorBase* InValidator);
+	void RemoveValidator_Internal(FTopLevelAssetPath InValidatorClass);
+protected:
+
 	/** 
 	 * Validate a set of assets, adding the results to the log/output of a higher level task (e.g. changelist validation).
 	 */
