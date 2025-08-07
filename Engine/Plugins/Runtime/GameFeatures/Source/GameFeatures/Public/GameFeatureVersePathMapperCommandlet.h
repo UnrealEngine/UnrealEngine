@@ -106,6 +106,7 @@ namespace GameFeatureVersePathMapper
 	{
 		None = 0,
 		OnlyBaseBuildPlugins = 1 << 0, // Only include GFPs that are intrinsic to the current target
+		WithEmbeddedPlugins = 1 << 1, // Include ContentWorker EmbedInBuild GFPs
 	};
 	ENUM_CLASS_FLAGS(EBuildLookupOptions)
 

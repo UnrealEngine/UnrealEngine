@@ -33,6 +33,8 @@ namespace GameFeatureVersePathMapper
 
 		const ITargetPlatform* TargetPlatform = nullptr;
 
+		bool bWithEmbeddedPlugins = true;
+
 		static TOptional<FArgs> Parse(const TCHAR* CmdLineParams)
 		{
 			UE_LOGFMT(LogGameFeatureVersePathMapper, Display, "Parsing command line");
@@ -81,6 +83,12 @@ namespace GameFeatureVersePathMapper
 			{
 				UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "-Platform is required.");
 				return {};
+			}
+
+			bool bSkipEmbedded = false;
+			if (FParse::Bool(CmdLineParams, TEXT("-SkipEmbeddedPlugins="), bSkipEmbedded))
+			{
+				Args.bWithEmbeddedPlugins = !bSkipEmbedded;
 			}
 
 			return Args;
@@ -561,6 +569,27 @@ namespace GameFeatureVersePathMapper
 				continue;
 			}
 
+			auto PluginIsEmbedded = [](const TSharedRef<IPlugin>& Plugin) -> bool
+				{
+					bool bIsEmbedded = false;
+					FGameFeaturePluginDetails PluginDetails;
+					if (UGameFeaturesSubsystem::Get().GetBuiltInGameFeaturePluginDetails(Plugin, PluginDetails))
+					{
+						const TSharedPtr<FJsonValue>& CookBehavior = PluginDetails.AdditionalMetadata.FindRef(TEXT("CookBehavior"));
+						if (CookBehavior.IsValid() && CookBehavior->Type == EJson::Object)
+						{
+							CookBehavior->AsObject()->TryGetBoolField(TEXT("EmbedInBuild"), bIsEmbedded);
+						}
+
+					}
+					return bIsEmbedded;
+				};
+			
+			if (!EnumHasAnyFlags(Options, EBuildLookupOptions::WithEmbeddedPlugins) && PluginIsEmbedded(Plugin.ToSharedRef()))
+			{
+				continue;
+			}
+
 			Output.VersePathToGfpMap.Add(FPaths::Combine(GameFeatureRootVersePath, PluginNameView), PluginName);
 
 			// Add a virtual GFP to support plugin specified Verse paths
@@ -628,6 +657,11 @@ namespace GameFeatureVersePathMapper
 					continue;
 				}
 
+				if (!EnumHasAnyFlags(Options, EBuildLookupOptions::WithEmbeddedPlugins) && PluginIsEmbedded(DepPlugin.ToSharedRef()))
+				{
+					continue;
+				}
+
 				GfpInfo.Dependencies.Emplace(FStringView(Dependency.Name));
 			}
 		}
@@ -662,7 +696,12 @@ int32 UGameFeatureVersePathMapperCommandlet::Main(const FString& CmdLineParams)
 		return 1;
 	}
 
-	TOptional<GameFeatureVersePathMapper::FGameFeatureVersePathLookup> MaybeLookup = GameFeatureVersePathMapper::BuildLookup(Args.TargetPlatform, &DevAR);
+	GameFeatureVersePathMapper::EBuildLookupOptions BuildOptions = GameFeatureVersePathMapper::EBuildLookupOptions::None;
+	if (Args.bWithEmbeddedPlugins)
+	{
+		BuildOptions |= GameFeatureVersePathMapper::EBuildLookupOptions::WithEmbeddedPlugins;
+	}
+	TOptional<GameFeatureVersePathMapper::FGameFeatureVersePathLookup> MaybeLookup = GameFeatureVersePathMapper::BuildLookup(Args.TargetPlatform, &DevAR, BuildOptions);
 	if (!MaybeLookup)
 	{
 		// BuildLookup will emit errors
