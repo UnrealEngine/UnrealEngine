@@ -306,9 +306,6 @@ public:
 	/** Returns true if this ability is blocking other abilities */
 	UE_API virtual bool IsBlockingOtherAbilities() const;
 
-	/** Returns the tags that block activation. */
-	UE_API virtual FGameplayTagContainer GetActivationBlockedTags() const { return ActivationBlockedTags; };
-
 	/** Sets rather ability block flags are enabled or disabled. Only valid on instanced abilities */
 	UFUNCTION(BlueprintCallable, Category = Ability)
 	UE_API virtual void SetShouldBlockOtherAbilities(bool bShouldBlockAbilities);

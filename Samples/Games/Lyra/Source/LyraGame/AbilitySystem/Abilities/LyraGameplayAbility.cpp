@@ -335,7 +335,7 @@ bool ULyraGameplayAbility::DoesAbilitySatisfyTagRequirements(const UAbilitySyste
 	static FGameplayTagContainer AllBlockedTags;
 
 	AllRequiredTags = ActivationRequiredTags;
-	AllBlockedTags = GetActivationBlockedTags();
+	AllBlockedTags = ActivationBlockedTags;
 
 	// Expand our ability tags to add additional required/blocked tags
 	if (LyraASC)
