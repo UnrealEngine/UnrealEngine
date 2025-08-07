@@ -759,9 +759,9 @@ static void BuildFallbackMesh(
 				for (const FMeshDataSection& OtherSection : Other)
 				{
 					const int32 MaterialIndex = Remap ? (*Remap)[OtherSection.MaterialIndex] : OtherSection.MaterialIndex;
-					if (!Dest.ContainsByPredicate([MaterialIndex](const FMeshDataSection& S) { return S.MaterialIndex == MaterialIndex; }))
+					if (!Remap || !Dest.ContainsByPredicate([MaterialIndex](const FMeshDataSection& S) { return S.MaterialIndex == MaterialIndex; }))
 					{
-						FMeshDataSection& NewSection = Dest.Emplace_GetRef(OtherSection);
+						FMeshDataSection& NewSection = Dest.Emplace_GetRef();
 						FMemory::Memzero(NewSection);
 
 						NewSection.MaterialIndex = MaterialIndex;
@@ -797,9 +797,19 @@ static void BuildFallbackMesh(
 
 		// Fixup mesh section info with new coarse mesh ranges, while respecting original ordering and keeping materials
 		// that do not end up with any assigned triangles (due to decimation process).
-
+		uint64 HandledMaterials = 0;
 		for (FMeshDataSection& Section : OutFallbackMeshData.Sections)
 		{
+			const uint64 MaterialBit = 1ull << uint64(Section.MaterialIndex);
+			if ((HandledMaterials & MaterialBit) != 0ull)
+			{
+				// FallbackSections merges all triangles of a given material together, so any other mesh sections
+				// with that material should be empty.
+				// NOTE: This has a known limitation that the mesh section settings of the first mesh section will
+				// prevail over any other sections' settings.
+				continue;
+			}
+
 			// For each section info, try to find a matching entry in the coarse version.
 			const FMeshDataSection* FallbackSection = FallbackSections.FindByPredicate(
 				[&Section](const FMeshDataSection& CoarseSectionIter)
@@ -815,6 +825,8 @@ static void BuildFallbackMesh(
 				Section.MinVertexIndex	= FallbackSection->MinVertexIndex;
 				Section.MaxVertexIndex	= FallbackSection->MaxVertexIndex;
 			}
+
+			HandledMaterials |= MaterialBit;
 		}
 	}
 
