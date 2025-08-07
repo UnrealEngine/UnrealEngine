@@ -16,6 +16,7 @@
 #include "MovieSceneTakeTrack.h"
 #include "TakeRecorderSettings.h"
 #include "TakeRecorderSourceHelpers.h"
+#include "TakeRecorderTimeProcessing.h"
 
 #include "Trace/Trace.inl"
 
@@ -238,7 +239,7 @@ void UMovieSceneLiveLinkTrackRecorder::ProcessRecordedTimes(ULevelSequence* InLe
 	{
 		TakeTrack = Cast<UMovieSceneTakeTrack>(MovieScene->AddTrack(UMovieSceneTakeTrack::StaticClass()));
 	}
-	TakeRecorderSourceHelpers::ProcessRecordedTimes(InLevelSequence, TakeTrack, FrameRange, RecordedTimes);
+	UE::TakesCore::ProcessRecordedTimes(InLevelSequence, TakeTrack, FrameRange, RecordedTimes);
 }
 
 void UMovieSceneLiveLinkTrackRecorder::RecordSampleImpl(const FQualifiedFrameTime& CurrentTime)

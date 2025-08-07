@@ -12,7 +12,8 @@ public class TakesCore : ModuleRules
 				"CoreUObject",
 				"EditorFramework",
 				"UnrealEd",
-				"NamingTokens",
+				"NamingTokens", 
+				"TakeMovieScene",
 			}
 		);
 

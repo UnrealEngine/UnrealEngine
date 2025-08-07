@@ -51,5 +51,6 @@ namespace TakeRecorderSourceHelpers
 	/**
 	 * Creates a takes track to store timecode data on a take recorder source.
 	 */
+	UE_DEPRECATED(5.7, "Use UE::TakeCores::ProcessRecordedTimes instead.")
 	TAKERECORDERSOURCES_API void ProcessRecordedTimes(ULevelSequence* InSequence, UMovieSceneTakeTrack* TakeTrack, const TOptional<TRange<FFrameNumber>>& FrameRange, const FArrayOfRecordedTimePairs& RecordedTimes);
 };
