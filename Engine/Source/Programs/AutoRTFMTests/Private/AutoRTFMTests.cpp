@@ -5,8 +5,10 @@
 #include "CoreMinimal.h"
 #include "Misc/EventPool.h"
 #include "Misc/LazySingleton.h"
+#include "Misc/PackageName.h"
 #include "RequiredProgramMainCPPInclude.h" // required for ue programs
 #include "HAL/MallocLeakDetection.h"
+#include "Serialization/PackageStore.h"
 
 IMPLEMENT_APPLICATION(AutoRTFMTests, "AutoRTFMTests");
 
@@ -115,6 +117,33 @@ int RunTests(int ArgC, const char* ArgV[])
 
 	// Don't print memory validation stats.
 	AutoRTFM::ForTheRuntime::SetMemoryValidationStatisticsEnabled(false);
+
+	// A fake package store backend so we can actually load async packages for testing.
+	struct MyPackageStoreBackend final : IPackageStoreBackend
+	{
+		void OnMounted(TSharedRef<const FPackageStoreBackendContext> InContext) override {} 
+		void BeginRead() override {}
+		void EndRead() override {} 
+
+		EPackageStoreEntryStatus GetPackageStoreEntry(FPackageId PackageId, FName PackageName,
+			FPackageStoreEntry& OutPackageStoreEntry) override
+		{
+			if (!FPackageName::DoesPackageExist(PackageName.ToString()))
+			{
+				return EPackageStoreEntryStatus::Missing;
+			}
+
+			OutPackageStoreEntry.LoaderType = EPackageLoader::LinkerLoad;
+			OutPackageStoreEntry.LinkerLoadCaseCorrectedPackageName = PackageName;
+			
+			return EPackageStoreEntryStatus::Ok;
+		}
+
+		bool GetPackageRedirectInfo(FPackageId PackageId, FName& OutSourcePackageName, FPackageId& OutRedirectedToPackageId) override { return false; }
+	};
+
+	TSharedPtr<MyPackageStoreBackend> PackageStoreBackend = MakeShared<MyPackageStoreBackend>();
+	FPackageStore::Get().Mount(PackageStoreBackend.ToSharedRef());
 
 	FModuleManager::Get().StartProcessingNewlyLoadedObjects();
 

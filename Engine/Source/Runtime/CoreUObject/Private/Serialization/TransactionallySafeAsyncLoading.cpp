@@ -8,6 +8,10 @@
 #include "UObject/Package.h"
 #include "Async/Mutex.h"
 #include "Misc/ScopeLock.h"
+#include "HAL/IConsoleManager.h"
+
+bool CVar_TransactionallySafeAsyncLoadingLegacyTrashedPackages = false;
+static FAutoConsoleVariableRef CVarTransactionallySafeAsyncLoadingLegacyTrashedPackages(TEXT("TransactionallySafeAsyncLoading.LegacyTrashedPackages"), CVar_TransactionallySafeAsyncLoadingLegacyTrashedPackages, TEXT("Use the legacy trashed packages handling (EG. ignore them!)."), ECVF_Default);
 
 // A transactionally safe async package loader that wraps an underlying actual
 // async package loader but allows it to be interacted with safely while also
@@ -462,7 +466,25 @@ private:
 			// became null (meaning the GC did its thing).
 			if (EAsyncLoadingResult::Succeeded == Result)
 			{
-				return LoadedPackage.IsValid();
+				// If the package has been GC'ed then it is not still valid.
+				if (!LoadedPackage.IsValid())
+				{
+					return false;
+				}
+
+				if (UNLIKELY(CVar_TransactionallySafeAsyncLoadingLegacyTrashedPackages))
+				{
+					return true;
+				}
+
+				if (LoadedPackage->GetFName() != PackageName)
+				{
+					static FString TrashedPackage = FName(NAME_TrashedPackage).ToString();
+					check(LoadedPackage->GetFName().ToString().StartsWith(TrashedPackage));
+					return false;
+				}
+
+				return true;
 			}
 			else
 			{
