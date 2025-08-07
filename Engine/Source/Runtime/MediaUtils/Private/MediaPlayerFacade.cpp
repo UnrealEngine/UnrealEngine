@@ -1367,7 +1367,7 @@ void FMediaPlayerFacade::FBlockOnRange::SetRange(const TRange<FTimespan>& NewRan
 {
 	if (CurrentTimeRange != NewRange)
 	{
-		if (CurrentTimeRange.GetLowerBoundValue().GetTicks() <= CurrentTimeRange.GetUpperBoundValue().GetTicks())
+		if (NewRange.GetLowerBoundValue().GetTicks() <= NewRange.GetUpperBoundValue().GetTicks())
 		{
 			CurrentTimeRange = NewRange;
 			RangeIsDirty = true;
