@@ -297,7 +297,7 @@ bool FSourceControlFileStatusMonitor::Tick(float DeltaTime)
 		});
 	}
 
-	RequestedStatusFiles.Reserve(MaxFileNumPerRequestPolicy);
+	RequestedStatusFiles.Reserve(RequestedStatusFiles.Num() + NewFiles.Num() + RefreshedFiles.Num());
 	while (RequestedStatusFiles.Num() < MaxFileNumPerRequestPolicy)
 	{
 		if (NewFiles.Num() > 0)
