@@ -382,6 +382,10 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 		UE_LOG(LogNiagara, Log, TEXT("Stateless Emitter (%s) can not execute on any available path and will be disabled."), *GetFullName());
 	}
 
+	// Compute the simulation target
+	// This must always be done to ensure we filter renderers correctly and that the data set uses the correct target
+	StatelessEmitterData->SimTarget = ComputeSimTarget();
+
 	// Build data set
 	BuildCompiledDataSet();
 
@@ -426,9 +430,6 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 
 	// Resolve scalability settings
 	ResolveScalabilitySettings();
-
-	// Compute the simulation target, this must always be done to ensure we filter renderers correctly
-	StatelessEmitterData->SimTarget = ComputeSimTarget();
 
 	// Build buffers that are shared across all instances
 	//-OPT: We should be able to build and serialize this data as part of the UNiagaraStatelessEmitter, potentially all of this data even since it's immutable and does not change at runtime
@@ -551,7 +552,7 @@ void UNiagaraStatelessEmitter::BuildCompiledDataSet()
 {
 #if WITH_EDITORONLY_DATA
 	ParticleDataSetCompiledData.Empty();
-	ParticleDataSetCompiledData.SimTarget = ENiagaraSimTarget::GPUComputeSim;
+	ParticleDataSetCompiledData.SimTarget = StatelessEmitterData->SimTarget;
 
 	if (EmitterTemplate)
 	{
