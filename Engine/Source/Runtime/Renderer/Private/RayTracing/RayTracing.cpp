@@ -1328,7 +1328,9 @@ namespace RayTracing
 					if (bUsingReferenceBasedResidency)
 					{
 						FRayTracingGeometry* TargetRayTracingGeometry = SceneInfo->GetStaticRayTracingGeometry(LODIndex);
-						if (!ensure(TargetRayTracingGeometry != nullptr))
+
+						// TODO: Should have an assert here but disabled it due to UE-112448
+						if (TargetRayTracingGeometry == nullptr)
 						{
 							return;
 						}
