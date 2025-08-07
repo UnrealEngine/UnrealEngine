@@ -34,7 +34,8 @@ public class VirtualCamera : ModuleRules
 			{
 				"MediaIOCore",
 				"Slate",
-				"AdvancedWidgets"
+				"AdvancedWidgets",
+				"MovieSceneTracks",
 			}
 		);
 		

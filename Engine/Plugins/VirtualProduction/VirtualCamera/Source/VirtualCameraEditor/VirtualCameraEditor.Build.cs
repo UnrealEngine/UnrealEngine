@@ -16,8 +16,6 @@ public class VirtualCameraEditor : ModuleRules
 				"CinematicCamera",
 				"EditorWidgets",
 				"Engine",
-				"MovieScene",
-				"MovieSceneTracks",
 				"PlacementMode", 
 				"Settings",
 				"UnrealEd",

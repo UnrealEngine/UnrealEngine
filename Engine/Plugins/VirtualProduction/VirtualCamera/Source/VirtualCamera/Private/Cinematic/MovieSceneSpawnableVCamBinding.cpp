@@ -3,9 +3,9 @@
 #include "MovieSceneSpawnableVCamBinding.h"
 
 #include "CineCameraActor.h"
+#include "Cinematic/VCamHierarchyInfo.h"
 #include "Engine/Engine.h"
 #include "MovieScene.h"
-#include "VCamHierarchyInfo.h"
 
 bool UMovieSceneSpawnableVCamBinding::SupportsBindingCreationFromObject(const UObject* SourceObject) const
 {
@@ -46,7 +46,9 @@ UMovieSceneCustomBinding* UMovieSceneSpawnableVCamBinding::CreateNewCustomBindin
 	CineCameraActor->Tags.Remove(TEXT("SequencerActor"));
 	CineCameraActor->Tags.Remove(TEXT("SequencerPreviewActor"));
 	CineCameraActor->DetachFromActor(FDetachmentTransformRules(EDetachmentRule::KeepRelative, false));
+#if WITH_EDITOR
 	CineCameraActor->bIsEditorPreviewActor = false;
+#endif
 
 	// Record as if this was CineCameraActor.
 	// Do not create UMovieSceneSpawnableVCamBinding instance because that class won't be available if the user disables the Virtual Camera plugin.

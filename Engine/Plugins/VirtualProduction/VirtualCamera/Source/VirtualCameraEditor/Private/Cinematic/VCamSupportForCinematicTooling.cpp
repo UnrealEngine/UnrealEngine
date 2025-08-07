@@ -3,7 +3,7 @@
 #include "VCamSupportForCinematicTooling.h"
 
 #include "ITakeRecorderSourcesModule.h"
-#include "VCamHierarchyInfo.h"
+#include "Cinematic/VCamHierarchyInfo.h"
 
 namespace UE::VirtualCamera
 {
