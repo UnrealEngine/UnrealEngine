@@ -4,7 +4,7 @@
 #include "ScenePrivate.h"
 #include "RenderUtils.h"
 #include "SkeletalRenderPublic.h"
-#include "Nanite/NaniteSkinningSceneExtension.h"
+#include "SkinningSceneExtension.h"
 
 IMPLEMENT_SCENE_EXTENSION(FSkinningTransformProvider);
 
@@ -68,11 +68,11 @@ void FSkinningTransformProvider::Broadcast(const TConstArrayView<FProviderRange>
 const FSkinningTransformProvider::FProviderId& GetRefPoseProviderId()
 {
 	// TODO: Temp until skinning scene extension is refactored into a public API outside of Nanite
-	return Nanite::FSkinningSceneExtension::GetRefPoseProviderId();
+	return FSkinningSceneExtension::GetRefPoseProviderId();
 }
 
 const FSkinningTransformProvider::FProviderId& GetAnimRuntimeProviderId()
 {
 	// TODO: Temp until skinning scene extension is refactored into a public API outside of Nanite
-	return Nanite::FSkinningSceneExtension::GetAnimRuntimeProviderId();
+	return FSkinningSceneExtension::GetAnimRuntimeProviderId();
 }

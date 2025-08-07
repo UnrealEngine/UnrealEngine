@@ -8,7 +8,6 @@
 #include "Containers/Ticker.h"
 #include "SceneExtensions.h"
 #include "Skinning/SkinningTransformProvider.h"
-#include "NaniteDefinitions.h"
 #include "SkinningDefinitions.h"
 #include "RendererPrivateUtils.h"
 #include "InstanceCulling/InstanceCullingManager.h"
@@ -16,17 +15,7 @@
 #include "Delegates/DelegateCombinations.h"
 #include "Delegates/Delegate.h"
 
-class FNaniteSkinningParameters;
-
-
-// TODO: move to sensible place (or find existing)
-inline uint32 PackNormToUintCeil(float Value, uint32 MaxBits)
-{
-	return FMath::CeilToInt(Value * float((1u << MaxBits) - 1u));
-}
-
-namespace Nanite
-{
+class FSkinningSceneParameters;
 
 class FSkinnedSceneProxy;
 class FSkinningSceneExtension : public ISceneExtension
@@ -121,7 +110,7 @@ private:
 		uint8  bHasScale : 1					= false;
 		uint8  bIsBatched : 1					= false;
 
-		FNaniteSkinningHeader Pack() const
+		FSkinningHeader Pack() const
 		{
 			// Verify that the buffer offsets all fit within the encoded range prior to packing
 			check(
@@ -130,7 +119,7 @@ private:
 				ObjectSpaceBufferOffset	<= SKINNING_BUFFER_OFFSET_MAX
 			);
 
-			FNaniteSkinningHeader Output;
+			FSkinningHeader Output;
 			Output.HierarchyBufferOffset	= HierarchyBufferOffset;
 			Output.TransformBufferOffset	= TransformBufferOffset;
 			Output.ObjectSpaceBufferOffset	= ObjectSpaceBufferOffset;
@@ -148,7 +137,7 @@ private:
 	public:
 		FBuffers();
 
-		TPersistentByteAddressBuffer<FNaniteSkinningHeader> HeaderDataBuffer;
+		TPersistentByteAddressBuffer<FSkinningHeader> HeaderDataBuffer;
 		TPersistentByteAddressBuffer<uint32> BoneHierarchyBuffer;
 		TPersistentByteAddressBuffer<float> BoneObjectSpaceBuffer;
 		TPersistentByteAddressBuffer<FCompressedBoneTransform> TransformDataBuffer;
@@ -157,7 +146,7 @@ private:
 	class FUploader
 	{
 	public:
-		TByteAddressBufferScatterUploader<FNaniteSkinningHeader> HeaderDataUploader;
+		TByteAddressBufferScatterUploader<FSkinningHeader> HeaderDataUploader;
 		TByteAddressBufferScatterUploader<uint32> BoneHierarchyUploader;
 		TByteAddressBufferScatterUploader<float> BoneObjectSpaceUploader;
 		TByteAddressBufferScatterUploader<FCompressedBoneTransform> TransformDataUploader;
@@ -169,11 +158,11 @@ private:
 
 	void FinishSkinningBufferUpload(
 		FRDGBuilder& GraphBuilder,
-		FNaniteSkinningParameters* OutParams = nullptr
+		FSkinningSceneParameters* OutParams = nullptr
 	);
 
 	void PerformSkinning(
-		FNaniteSkinningParameters& Parameters,
+		FSkinningSceneParameters& Parameters,
 		FRDGBuilder& GraphBuilder
 	);
 
@@ -212,5 +201,3 @@ public:
 	RENDERER_API static void ProvideRefPoseTransforms(FSkinningTransformProvider::FProviderContext& Context);
 	RENDERER_API static void ProvideAnimRuntimeTransforms(FSkinningTransformProvider::FProviderContext& Context);
 };
-
-} // namespace Nanite
