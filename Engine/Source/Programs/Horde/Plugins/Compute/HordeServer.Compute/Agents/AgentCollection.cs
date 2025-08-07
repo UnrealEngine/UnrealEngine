@@ -2,7 +2,6 @@
 
 using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
-using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
 using EpicGames.Core;
@@ -27,7 +26,6 @@ using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
 using MongoDB.Driver;
 using OpenTelemetry.Trace;
-using StackExchange.Redis;
 
 namespace HordeServer.Agents
 {
@@ -481,19 +479,6 @@ namespace HordeServer.Agents
 				}
 			}
 			return newDocuments;
-		}
-
-		[return: NotNullIfNotNull("document")]
-		Agent? CreateAgentObject(AgentDocument? document, RpcSession? session)
-		{
-			if (document == null)
-			{
-				return null;
-			}
-			else
-			{
-				return new Agent(this, document, session);
-			}
 		}
 
 		ValueTask<Agent?> CreateAgentObjectAsync(AgentDocument? document, CancellationToken cancellationToken)

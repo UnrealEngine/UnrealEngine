@@ -123,7 +123,7 @@ namespace HordeServer.Analytics.Integration.Tests
 							continue;
 						}
 
-						prop.SetValue(instance, Guid.Parse(input: value.ToString()));
+						prop.SetValue(instance, Guid.Parse(input: value.ToString()!));
 					}
 					else if (underlyingType == typeof(DateTime))
 					{
@@ -184,5 +184,4 @@ namespace HordeServer.Analytics.Integration.Tests
 			return instance;
 		}
 	}
-
 }

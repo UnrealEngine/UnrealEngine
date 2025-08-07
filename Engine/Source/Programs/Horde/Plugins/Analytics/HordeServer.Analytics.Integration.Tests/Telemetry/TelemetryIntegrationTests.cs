@@ -80,7 +80,7 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 			}
 			else
 			{
-				Hashtable convertedHashTable = ToHashtable(payload);
+				ToHashtable(payload);
 				telemetryStorePayloads = new List<Tuple<TelemetryRecordMeta?, Hashtable>>();
 				telemetryStorePayloads.Add(new Tuple<TelemetryRecordMeta?, Hashtable>(null, convertedPayload));
 				_recordedTelemetry.Add(telemetryStoreId, telemetryStorePayloads);
@@ -131,7 +131,7 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 
 			await UpdateConfigAsync(config =>
 			{
-				config.Plugins.GetBuildConfig().GetStream(_mainStreamId).TelemetryStoreId = TelemetryStoreId.Default;
+				config.Plugins.GetBuildConfig().GetStream(MainStreamId).TelemetryStoreId = TelemetryStoreId.Default;
 				config.Plugins.AddAnalyticsTestConfig(analyticsConfig);
 			});
 
@@ -149,7 +149,7 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 					@"WARNING: Engine\Source\Programs\UnrealBuildTool\ProjectFiles\Rider\ToolchainInfo.cs: Missing copyright boilerplate"
 				};
 
-				IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Test Build", Graph);
 				await ParseEventsAsync(job, 0, 0, lines);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -179,7 +179,6 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 				Assert.AreEqual(ExpectedExternalIssueKey, actualIssueTelemetry.ExternalIssueKey);
 			}
 
-
 			// Generate issues with fingerprints
 			{
 				// Reset the writer
@@ -187,11 +186,11 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 
 				string[] lines =
 				{
-					FileReference.Combine(_workspaceDir, "FOO.CPP").FullName + @"(170) : warning C6011: Dereferencing NULL pointer 'CurrentProperty'. : Lines: 159, 162, 163, 169, 170, 174, 176, 159, 162, 163, 169, 170",
-					FileReference.Combine(_workspaceDir, "foo.cpp").FullName + @"(170) : warning C6011: Dereferencing NULL pointer 'CurrentProperty'. : Lines: 159, 162, 163, 169, 170, 174, 176, 159, 162, 163, 169, 170"
+					FileReference.Combine(WorkspaceDir, "FOO.CPP").FullName + @"(170) : warning C6011: Dereferencing NULL pointer 'CurrentProperty'. : Lines: 159, 162, 163, 169, 170, 174, 176, 159, 162, 163, 169, 170",
+					FileReference.Combine(WorkspaceDir, "foo.cpp").FullName + @"(170) : warning C6011: Dereferencing NULL pointer 'CurrentProperty'. : Lines: 159, 162, 163, 169, 170, 174, 176, 159, 162, 163, 169, 170"
 				};
 
-				IJob job = CreateJob(_mainStreamId, 120, "Compile Test", _graph);
+				IJob job = CreateJob(MainStreamId, 120, "Compile Test", Graph);
 				await ParseEventsAsync(job, 0, 0, lines);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 

@@ -92,7 +92,7 @@ public class AgentsControllerTests : ComputeTestSetup
 	{
 		ComputeConfig computeConfig = GlobalConfig.CurrentValue.Plugins.GetComputeConfig();
 		IOptionsSnapshot<ComputeConfig> configOptions = new OptionsSnapshotStub<ComputeConfig>(computeConfig);
-		AgentsController controller = new (AgentService, null!, null!, null!, configOptions, Tracer, NullLogger<AgentsController>.Instance)
+		AgentsController controller = new (AgentService, null!, null!, configOptions, Tracer, NullLogger<AgentsController>.Instance)
 		{
 			ControllerContext = new ControllerContext()
 			{

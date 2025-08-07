@@ -109,21 +109,21 @@ namespace HordeServer.Tests.Issues
 		}
 
 		protected const string MainStreamName = "//UE4/Main";
-		protected readonly StreamId _mainStreamId = new StreamId("ue4-main");
-
+		protected StreamId MainStreamId { get; } = new StreamId("ue4-main");
+		
 		protected const string ReleaseStreamName = "//UE4/Release";
-		protected readonly StreamId _releaseStreamId = new StreamId("ue4-release");
-
+		protected StreamId ReleaseStreamId { get; } = new StreamId("ue4-release");
+		
 		protected const string DevStreamName = "//UE4/Dev";
-		protected readonly StreamId _devStreamId = new StreamId("ue4-dev");
-		protected IGraph _graph = default!;
+		protected StreamId DevStreamId { get; } = new StreamId("ue4-dev");
+		protected IGraph Graph { get; set; } = default!;
 		internal PerforceServiceStub _perforce = default!;
-		protected UserId _jerryId;
-		protected UserId _bobId;
-		protected UserId _chrisId;
-		protected DirectoryReference _autoSdkDir = default!;
-		protected DirectoryReference _workspaceDir = default!;
-
+		protected UserId JerryId { get; set; }
+		protected UserId BobId { get; set; }
+		protected UserId ChrisId { get; set; }
+		protected DirectoryReference AutoSdkDir { get; set; } = default!;
+		protected DirectoryReference WorkspaceDir { get; set; } = default!;
+		
 		public static INode MockNode(string name, IReadOnlyNodeAnnotations annotations)
 		{
 			Mock<INode> node = new Mock<INode>(MockBehavior.Strict);
@@ -140,22 +140,22 @@ namespace HordeServer.Tests.Issues
 		{
 			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 			{
-				_autoSdkDir = new DirectoryReference("C:\\AutoSDK");
-				_workspaceDir = new DirectoryReference("C:\\Horde");
+				AutoSdkDir = new DirectoryReference("C:\\AutoSDK");
+				WorkspaceDir = new DirectoryReference("C:\\Horde");
 			}
 			else
 			{
-				_autoSdkDir = new DirectoryReference("/AutoSdk");
-				_workspaceDir = new DirectoryReference("/Horde");
+				AutoSdkDir = new DirectoryReference("/AutoSdk");
+				WorkspaceDir = new DirectoryReference("/Horde");
 			}
 
 			ProjectId projectId = new ProjectId("ue5");
 
 			ProjectConfig projectConfig = new ProjectConfig();
 			projectConfig.Id = projectId;
-			projectConfig.Streams.Add(CreateStream(_mainStreamId, MainStreamName));
-			projectConfig.Streams.Add(CreateStream(_releaseStreamId, ReleaseStreamName));
-			projectConfig.Streams.Add(CreateStream(_devStreamId, DevStreamName));
+			projectConfig.Streams.Add(CreateStream(MainStreamId, MainStreamName));
+			projectConfig.Streams.Add(CreateStream(ReleaseStreamId, ReleaseStreamName));
+			projectConfig.Streams.Add(CreateStream(DevStreamId, DevStreamName));
 
 			StorageConfig storageConfig = new StorageConfig();
 			storageConfig.Backends.Add(new BackendConfig { Id = new BackendId("default-backend"), Type = StorageBackendType.Memory });
@@ -192,26 +192,26 @@ namespace HordeServer.Tests.Issues
 			IUser chris = await UserCollection.FindOrAddUserByLoginAsync("Chris");
 			IUser tim = await UserCollection.FindOrAddUserByLoginAsync("Tim");
 
-			_chrisId = chris.Id;
-			_jerryId = (await UserCollection.FindOrAddUserByLoginAsync("Jerry")).Id;
-			_bobId = (await UserCollection.FindOrAddUserByLoginAsync("Bob")).Id;
+			ChrisId = chris.Id;
+			JerryId = (await UserCollection.FindOrAddUserByLoginAsync("Jerry")).Id;
+			BobId = (await UserCollection.FindOrAddUserByLoginAsync("Bob")).Id;
 
 			_perforce = PerforceService;
-			_perforce.AddChange(_mainStreamId, 100, bill, "Description", new string[] { "a/b.cpp" });
-			_perforce.AddChange(_mainStreamId, 105, anne, "Description", new string[] { "a/c.cpp" });
-			_perforce.AddChange(_mainStreamId, 110, bob, "Description", new string[] { "a/d.cpp" });
-			_perforce.AddChange(_mainStreamId, 115, 75, jerry, jerry, "Description\n#ROBOMERGE-SOURCE: CL 75 in //UE4/Release/...", new string[] { "a/e.cpp", "a/foo.cpp" });
-			_perforce.AddChange(_mainStreamId, 120, 120, chris, tim, "Description\n#ROBOMERGE-OWNER: Tim", new string[] { "a/f.cpp" });
-			_perforce.AddChange(_mainStreamId, 125, chris, "Description", new string[] { "a/g.cpp" });
-			_perforce.AddChange(_mainStreamId, 130, anne, "Description", new string[] { "a/g.cpp" });
-			_perforce.AddChange(_mainStreamId, 135, jerry, "Description", new string[] { "a/g.cpp" });
+			_perforce.AddChange(MainStreamId, 100, bill, "Description", new string[] { "a/b.cpp" });
+			_perforce.AddChange(MainStreamId, 105, anne, "Description", new string[] { "a/c.cpp" });
+			_perforce.AddChange(MainStreamId, 110, bob, "Description", new string[] { "a/d.cpp" });
+			_perforce.AddChange(MainStreamId, 115, 75, jerry, jerry, "Description\n#ROBOMERGE-SOURCE: CL 75 in //UE4/Release/...", new string[] { "a/e.cpp", "a/foo.cpp" });
+			_perforce.AddChange(MainStreamId, 120, 120, chris, tim, "Description\n#ROBOMERGE-OWNER: Tim", new string[] { "a/f.cpp" });
+			_perforce.AddChange(MainStreamId, 125, chris, "Description", new string[] { "a/g.cpp" });
+			_perforce.AddChange(MainStreamId, 130, anne, "Description", new string[] { "a/g.cpp" });
+			_perforce.AddChange(MainStreamId, 135, jerry, "Description", new string[] { "a/g.cpp" });
 
-			_perforce.AddChange(_mainStreamId, 300, bill, "Description", new string[] { "a/b.uasset" });
-			_perforce.AddChange(_mainStreamId, 305, chris, "Description", new string[] { "a/c.cpp" });
-			_perforce.AddChange(_mainStreamId, 310, anne, "Description", new string[] { "a/c.uasset" });
-			_perforce.AddChange(_mainStreamId, 315, jerry, "Description", new string[] { "a/d.cpp" });
-			_perforce.AddChange(_mainStreamId, 320, bill, "Description", new string[] { "a/d.uasset" });
-			_perforce.AddChange(_mainStreamId, 325, bob, "Description", new string[] { "a/e.cpp" });
+			_perforce.AddChange(MainStreamId, 300, bill, "Description", new string[] { "a/b.uasset" });
+			_perforce.AddChange(MainStreamId, 305, chris, "Description", new string[] { "a/c.cpp" });
+			_perforce.AddChange(MainStreamId, 310, anne, "Description", new string[] { "a/c.uasset" });
+			_perforce.AddChange(MainStreamId, 315, jerry, "Description", new string[] { "a/d.cpp" });
+			_perforce.AddChange(MainStreamId, 320, bill, "Description", new string[] { "a/d.uasset" });
+			_perforce.AddChange(MainStreamId, 325, bob, "Description", new string[] { "a/e.cpp" });
 
 			List<INode> nodes = new List<INode>();
 
@@ -237,7 +237,7 @@ namespace HordeServer.Tests.Issues
 
 			Mock<IGraph> graphMock = new Mock<IGraph>(MockBehavior.Strict);
 			graphMock.SetupGet(x => x.Groups).Returns(new List<INodeGroup> { grp.Object });
-			_graph = graphMock.Object;
+			Graph = graphMock.Object;
 		}
 
 		public IJob CreateJob(StreamId streamId, int change, string name, IGraph graph, TimeSpan time = default, bool promoteByDefault = true, bool updateIssues = true)
@@ -318,12 +318,12 @@ namespace HordeServer.Tests.Issues
 			IJobStep step = batch.Steps[stepIdx];
 
 			JobStepRefId jobStepRefId = new JobStepRefId(job.Id, batch.Id, step.Id);
-			string nodeName = _graph.Groups[batch.GroupIdx].Nodes[step.NodeIdx].Name;
+			string nodeName = Graph.Groups[batch.GroupIdx].Nodes[step.NodeIdx].Name;
 			await JobStepRefCollection.InsertOrReplaceAsync(jobStepRefId, "TestJob", nodeName, job.StreamId, job.TemplateId, job.CommitId, step.LogId, null, null, JobStepState.Completed, outcome, job.UpdateIssues, null, null, 0.0f, 0.0f, job.CreateTimeUtc, step.StartTimeUtc!.Value, step.StartTimeUtc);
 
 			if (job.UpdateIssues)
 			{
-				await IssueService.UpdateCompleteStepAsync(job, _graph, batch.Id, step.Id);
+				await IssueService.UpdateCompleteStepAsync(job, Graph, batch.Id, step.Id);
 			}
 		}
 
@@ -402,8 +402,8 @@ namespace HordeServer.Tests.Issues
 			await using (TestJsonLogger logger = new TestJsonLogger(log, storageNamespace))
 			{
 				PerforceMetadataLogger perforceLogger = new PerforceMetadataLogger(logger);
-				perforceLogger.AddClientView(_autoSdkDir, "//depot/CarefullyRedist/...", 12345);
-				perforceLogger.AddClientView(_workspaceDir, "//UE4/Main/...", 12345);
+				perforceLogger.AddClientView(AutoSdkDir, "//depot/CarefullyRedist/...", 12345);
+				perforceLogger.AddClientView(WorkspaceDir, "//UE4/Main/...", 12345);
 
 				writeEvents(perforceLogger);
 			}
@@ -423,7 +423,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Warning in first step
 			// Expected: Default issues is created
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Test Build", Graph);
 				await AddEventAsync(job, 0, 0, LogLevel.Warning);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Warnings);
 
@@ -452,7 +452,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Warning in first step
 			// Expected: Default issues is created
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Test Build", Graph);
 				await AddEventAsync(job, 0, 0, LogLevel.Warning);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Warnings);
 				IJobStepRef? stepRef = await JobStepRefCollection.FindAsync(job.Id, job.Batches[0].Id, job.Batches[0].Steps[0].Id);
@@ -470,7 +470,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Errors in other steps on same job
 			// Expected: Nodes are NOT added to issue
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Test Build", Graph);
 				await AddEventAsync(job, 0, 1, LogLevel.Error);
 				await UpdateCompleteStepAsync(job, 0, 1, JobStepOutcome.Failure);
 				await AddEventAsync(job, 0, 2, LogLevel.Error);
@@ -488,7 +488,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Subsequent jobs also error
 			// Expected: Nodes are added to issue, but change outcome to error
 			{
-				IJob job = CreateJob(_mainStreamId, 110, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 110, "Test Build", Graph);
 				await AddEventAsync(job, 0, 0, LogLevel.Error);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -504,7 +504,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Subsequent jobs also error, but in different node
 			// Expected: Additional error is created
 			{
-				IJob job = CreateJob(_mainStreamId, 110, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 110, "Test Build", Graph);
 				await AddEventAsync(job, 0, 3, LogLevel.Warning);
 				await UpdateCompleteStepAsync(job, 0, 3, JobStepOutcome.Warnings);
 
@@ -531,7 +531,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Warning in first step
 			// Expected: Default issues is created
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Test Build", Graph);
 				await AddEventAsync(job, 0, 0, LogLevel.Warning);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Warnings);
 
@@ -546,7 +546,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Same step errors
 			// Expected: Issue state changes to error
 			{
-				IJob job = CreateJob(_mainStreamId, 110, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 110, "Test Build", Graph);
 				await AddEventAsync(job, 0, 0, LogLevel.Error);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -578,7 +578,7 @@ namespace HordeServer.Tests.Issues
 					@"       (see d:\build\++UE5\Sync\Engine\Programs\AutomationTool\Saved\Logs\Log.txt for full exception trace)"
 				};
 
-				IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Test Build", Graph);
 				await ParseEventsAsync(job, 0, 0, lines);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -599,7 +599,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job step completes successfully at CL 105
 			// Expected: No issues are created
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Test Build", Graph);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
@@ -611,12 +611,12 @@ namespace HordeServer.Tests.Issues
 			// Expected: Creates issue, identifies source file correctly
 			{
 				IUser chris = await UserCollection.FindOrAddUserByLoginAsync("Chris");
-				_perforce.AddChange(_mainStreamId, 150, chris, "Description", new string[] { "Engine/Foo/Bar.txt" });
+				_perforce.AddChange(MainStreamId, 150, chris, "Description", new string[] { "Engine/Foo/Bar.txt" });
 
 				IUser john = await UserCollection.FindOrAddUserByLoginAsync("John");
-				_perforce.AddChange(_mainStreamId, 160, john, "Description", new string[] { "Engine/Foo/Baz.txt" });
+				_perforce.AddChange(MainStreamId, 160, john, "Description", new string[] { "Engine/Foo/Baz.txt" });
 
-				IJob job = CreateJob(_mainStreamId, 170, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 170, "Test Build", Graph);
 				await using (TestJsonLogger logger = await CreateLoggerAsync(job, 0, 0))
 				{
 					logger.LogWarning(KnownLogEvents.AutomationTool_PerforceCase, "    {DepotFile}", new LogValue(LogValueType.DepotPath, "//UE5/Main/Engine/Foo/Bar.txt"));
@@ -641,7 +641,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job step completes successfully at CL 105
 			// Expected: No issues are created
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Test Build", Graph);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
@@ -656,7 +656,7 @@ namespace HordeServer.Tests.Issues
 				{
 					@"LogModuleManager: Display: Unable to bootstrap from archive C:/Users/buildmachine/AppData/Local/Temp/UnrealXGEWorkingDir/E196A42E4BEB54E0AE6B0EB1573DBD7A//Bootstrap-5ABC233A-4168-4640-ABFD-61E8349924DD.modules, will fallback on normal initialization",
 					@"LogShaderCompilers: Warning: 1 Shader compiler errors compiling global shaders for platform SF_PS5:",
-					@"LogShaderCompilers: Error: " + FileReference.Combine(_workspaceDir, "Engine/Shaders/Private/Lumen/LumenScreenProbeTracing.usf").FullName + @"(810:95): Shader FScreenProbeTraceMeshSDFsCS, Permutation 95, VF None:	/Engine/Private/Lumen/LumenScreenProbeTracing.usf(810:95): (error, code:5476) - ambiguous call to 'select_internal'. Found 88 possible candidates:",
+					@"LogShaderCompilers: Error: " + FileReference.Combine(WorkspaceDir, "Engine/Shaders/Private/Lumen/LumenScreenProbeTracing.usf").FullName + @"(810:95): Shader FScreenProbeTraceMeshSDFsCS, Permutation 95, VF None:	/Engine/Private/Lumen/LumenScreenProbeTracing.usf(810:95): (error, code:5476) - ambiguous call to 'select_internal'. Found 88 possible candidates:",
 					@"LogWindows: Error: appError called: Fatal error: [File:D:\build\U5M+Inc\Sync\Engine\Source\Runtime\Engine\Private\ShaderCompiler\ShaderCompiler.cpp] [Line: 7718]",
 					@"Took 64.0177761s to run UnrealEditor-Cmd.exe, ExitCode=3",
 					@"Copying crash data to d:\build\U5M+Inc\Sync\Engine\Programs\AutomationTool\Saved\Logs\Crashes\UECC-Windows-9AD258A94110A61CB524848FE0D7196D_0000...",
@@ -664,12 +664,12 @@ namespace HordeServer.Tests.Issues
 				};
 
 				IUser chris = await UserCollection.FindOrAddUserByLoginAsync("Chris");
-				_perforce.AddChange(_mainStreamId, 150, chris, "Description", new string[] { "Engine/Foo/LumenScreenProbeTracing.usf" });
+				_perforce.AddChange(MainStreamId, 150, chris, "Description", new string[] { "Engine/Foo/LumenScreenProbeTracing.usf" });
 
 				IUser john = await UserCollection.FindOrAddUserByLoginAsync("John");
-				_perforce.AddChange(_mainStreamId, 160, john, "Description", new string[] { "Engine/Foo/Baz.txt" });
+				_perforce.AddChange(MainStreamId, 160, john, "Description", new string[] { "Engine/Foo/Baz.txt" });
 
-				IJob job = CreateJob(_mainStreamId, 170, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 170, "Test Build", Graph);
 				await ParseEventsAsync(job, 0, 0, lines);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -722,7 +722,7 @@ namespace HordeServer.Tests.Issues
 				@"=================="
 			};
 
-			IJob job = CreateJob(_mainStreamId, 120, "Sanitizer Report for 'SomeJob'", _graph);
+			IJob job = CreateJob(MainStreamId, 120, "Sanitizer Report for 'SomeJob'", Graph);
 			await ParseEventsAsync(job, 0, 0, lines);
 			await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -773,7 +773,7 @@ namespace HordeServer.Tests.Issues
 				@"==================",
 			};
 
-			IJob job = CreateJob(_mainStreamId, 120, "Sanitizer Report for 'SomeJob'", _graph);
+			IJob job = CreateJob(MainStreamId, 120, "Sanitizer Report for 'SomeJob'", Graph);
 			await ParseEventsAsync(job, 0, 0, lines);
 			await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -823,7 +823,7 @@ namespace HordeServer.Tests.Issues
 				@"==30562==ABORTING"
 			};
 
-			IJob job = CreateJob(_mainStreamId, 120, "Sanitizer Report for 'SomeJob'", _graph);
+			IJob job = CreateJob(MainStreamId, 120, "Sanitizer Report for 'SomeJob'", Graph);
 			await ParseEventsAsync(job, 0, 0, lines);
 			await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -869,7 +869,7 @@ namespace HordeServer.Tests.Issues
 				@"==30562==ABORTING",
 			};
 
-			IJob job = CreateJob(_mainStreamId, 120, "Sanitizer Report for 'SomeJob'", _graph);
+			IJob job = CreateJob(MainStreamId, 120, "Sanitizer Report for 'SomeJob'", Graph);
 			await ParseEventsAsync(job, 0, 0, lines);
 			await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -896,7 +896,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job step completes successfully at CL 105
 			// Expected: No issues are created
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Test Build", Graph);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
@@ -912,11 +912,11 @@ namespace HordeServer.Tests.Issues
 			{
 				string[] lines =
 				{
-					FileReference.Combine(_autoSdkDir, @"HostWin64\GDK\200604\Microsoft GDK\200604\GRDK\ExtensionLibraries\Xbox.Game.Chat.2.Cpp.API\DesignTime\CommonConfiguration\Neutral\Include\GameChat2Impl.h").FullName + @"(90): warning C5043: 'xbox::services::game_chat_2::chat_manager::set_memory_callbacks': exception specification does not match previous declaration",
-					FileReference.Combine(_autoSdkDir, @"HostWin64\GDK\200604\Microsoft GDK\200604\GRDK\ExtensionLibraries\Xbox.Game.Chat.2.Cpp.API\DesignTime\CommonConfiguration\Neutral\Include\GameChat2.h").FullName + @"(2083): note: see declaration of 'xbox::services::game_chat_2::chat_manager::set_memory_callbacks'",
+					FileReference.Combine(AutoSdkDir, @"HostWin64\GDK\200604\Microsoft GDK\200604\GRDK\ExtensionLibraries\Xbox.Game.Chat.2.Cpp.API\DesignTime\CommonConfiguration\Neutral\Include\GameChat2Impl.h").FullName + @"(90): warning C5043: 'xbox::services::game_chat_2::chat_manager::set_memory_callbacks': exception specification does not match previous declaration",
+					FileReference.Combine(AutoSdkDir, @"HostWin64\GDK\200604\Microsoft GDK\200604\GRDK\ExtensionLibraries\Xbox.Game.Chat.2.Cpp.API\DesignTime\CommonConfiguration\Neutral\Include\GameChat2.h").FullName + @"(2083): note: see declaration of 'xbox::services::game_chat_2::chat_manager::set_memory_callbacks'",
 				};
 
-				IJob job = CreateJob(_mainStreamId, 120, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 120, "Test Build", Graph);
 				await ParseEventsAsync(job, 0, 0, lines);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Warnings);
 
@@ -945,7 +945,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job step completes successfully at CL 105
 			// Expected: No issues are created
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Test Build", Graph);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
@@ -959,7 +959,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job step fails at CL 120 in Gauntlet
 			// Expected: Creates issue
 			{
-				IJob job = CreateJob(_mainStreamId, 120, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 120, "Test Build", Graph);
 				await AddEventAsync(job, 0, 0, LogLevel.Warning, id: KnownLogEvents.Gauntlet_TestEvent.Id);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Warnings);
 
@@ -982,23 +982,23 @@ namespace HordeServer.Tests.Issues
 			// Expected: Creates issue, blames submitters at CL 305, 315, 325 based on matching code tag. CL 310 and 320 are ignored.
 			{
 				// Successful jobs from mix of code and content CLs
-				IJob job1 = CreateJob(_mainStreamId, 300, "Test Build", _graph);
+				IJob job1 = CreateJob(MainStreamId, 300, "Test Build", Graph);
 				await UpdateCompleteStepAsync(job1, 0, 0, JobStepOutcome.Success);
-				IJob job2 = CreateJob(_mainStreamId, 305, "Test Build", _graph);
+				IJob job2 = CreateJob(MainStreamId, 305, "Test Build", Graph);
 				await UpdateCompleteStepAsync(job2, 0, 0, JobStepOutcome.Failure);
-				IJob job3 = CreateJob(_mainStreamId, 310, "Test Build", _graph);
+				IJob job3 = CreateJob(MainStreamId, 310, "Test Build", Graph);
 				await UpdateCompleteStepAsync(job3, 0, 0, JobStepOutcome.Failure);
-				IJob job4 = CreateJob(_mainStreamId, 315, "Test Build", _graph);
+				IJob job4 = CreateJob(MainStreamId, 315, "Test Build", Graph);
 				await UpdateCompleteStepAsync(job4, 0, 0, JobStepOutcome.Failure);
-				IJob job5 = CreateJob(_mainStreamId, 320, "Test Build", _graph);
+				IJob job5 = CreateJob(MainStreamId, 320, "Test Build", Graph);
 				await UpdateCompleteStepAsync(job5, 0, 0, JobStepOutcome.Failure);
 
 				// Failed job from code tagged CL
 				string[] lines =
 				{
-					FileReference.Combine(_workspaceDir, "fog.cpp").FullName + @"(78): error C2664: 'FDelegateHandle TBaseMulticastDelegate&lt;void,FChaosScene *&gt;::AddUObject&lt;AFortVehicleManager,&gt;(const UserClass *,void (__cdecl AFortVehicleManager::* )(FChaosScene *) const)': cannot convert argument 2 from 'void (__cdecl AFortVehicleManager::* )(FPhysScene *)' to 'void (__cdecl AFortVehicleManager::* )(FChaosScene *)'",
+					FileReference.Combine(WorkspaceDir, "fog.cpp").FullName + @"(78): error C2664: 'FDelegateHandle TBaseMulticastDelegate&lt;void,FChaosScene *&gt;::AddUObject&lt;AFortVehicleManager,&gt;(const UserClass *,void (__cdecl AFortVehicleManager::* )(FChaosScene *) const)': cannot convert argument 2 from 'void (__cdecl AFortVehicleManager::* )(FPhysScene *)' to 'void (__cdecl AFortVehicleManager::* )(FChaosScene *)'",
 				};
-				IJob job6 = CreateJob(_mainStreamId, 325, "Test Build", _graph);
+				IJob job6 = CreateJob(MainStreamId, 325, "Test Build", Graph);
 				await ParseEventsAsync(job6, 0, 0, lines);
 				await UpdateCompleteStepAsync(job6, 0, 0, JobStepOutcome.Failure);
 
@@ -1021,13 +1021,13 @@ namespace HordeServer.Tests.Issues
 				Assert.AreEqual(3, suspects.Count);
 
 				Assert.AreEqual(325, suspects[0].CommitId.GetPerforceChange());
-				Assert.AreEqual(_bobId, suspects[0].AuthorId);
+				Assert.AreEqual(BobId, suspects[0].AuthorId);
 
 				Assert.AreEqual(315, suspects[1].CommitId.GetPerforceChange());
-				Assert.AreEqual(_jerryId, suspects[1].AuthorId);
+				Assert.AreEqual(JerryId, suspects[1].AuthorId);
 
 				Assert.AreEqual(305, suspects[2].CommitId.GetPerforceChange());
-				Assert.AreEqual(_chrisId, suspects[2].AuthorId);
+				Assert.AreEqual(ChrisId, suspects[2].AuthorId);
 
 				IReadOnlyList<IIssue> openIssues = await IssueCollection.FindIssuesAsync(resolved: false);
 				Assert.AreEqual(1, openIssues.Count);
@@ -1041,7 +1041,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job step completes successfully at CL 105
 			// Expected: No issues are created
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Test Build", Graph);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
@@ -1057,10 +1057,10 @@ namespace HordeServer.Tests.Issues
 			{
 				string[] lines =
 				{
-					FileReference.Combine(_workspaceDir, "fog.cpp").FullName + @"(78): error C2664: 'FDelegateHandle TBaseMulticastDelegate&lt;void,FChaosScene *&gt;::AddUObject&lt;AFortVehicleManager,&gt;(const UserClass *,void (__cdecl AFortVehicleManager::* )(FChaosScene *) const)': cannot convert argument 2 from 'void (__cdecl AFortVehicleManager::* )(FPhysScene *)' to 'void (__cdecl AFortVehicleManager::* )(FChaosScene *)'",
+					FileReference.Combine(WorkspaceDir, "fog.cpp").FullName + @"(78): error C2664: 'FDelegateHandle TBaseMulticastDelegate&lt;void,FChaosScene *&gt;::AddUObject&lt;AFortVehicleManager,&gt;(const UserClass *,void (__cdecl AFortVehicleManager::* )(FChaosScene *) const)': cannot convert argument 2 from 'void (__cdecl AFortVehicleManager::* )(FPhysScene *)' to 'void (__cdecl AFortVehicleManager::* )(FChaosScene *)'",
 				};
 
-				IJob job = CreateJob(_mainStreamId, 120, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 120, "Test Build", Graph);
 				await ParseEventsAsync(job, 0, 0, lines);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -1083,15 +1083,15 @@ namespace HordeServer.Tests.Issues
 				Assert.AreEqual(3, suspects.Count);
 
 				Assert.AreEqual(75 /*115*/, suspects[1].CommitId.GetPerforceChange());
-				Assert.AreEqual(_jerryId, suspects[1].AuthorId);
+				Assert.AreEqual(JerryId, suspects[1].AuthorId);
 				//				Assert.AreEqual(75, Suspects[1].OriginatingChange);
 
 				Assert.AreEqual(110, suspects[2].CommitId.GetPerforceChange());
-				Assert.AreEqual(_bobId, suspects[2].AuthorId);
+				Assert.AreEqual(BobId, suspects[2].AuthorId);
 				//			Assert.AreEqual(null, Suspects[2].OriginatingChange);
 
 				Assert.AreEqual(120, suspects[0].CommitId.GetPerforceChange());
-				Assert.AreEqual(_chrisId, suspects[0].AuthorId);
+				Assert.AreEqual(ChrisId, suspects[0].AuthorId);
 				//				Assert.AreEqual(null, Suspects[0].OriginatingChange);
 
 				IReadOnlyList<IIssue> openIssues = await IssueCollection.FindIssuesAsync(resolved: false);
@@ -1102,7 +1102,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job step succeeds at CL 110
 			// Expected: Issue is updated to vindicate change at CL 110
 			{
-				IJob job = CreateJob(_mainStreamId, 110, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 110, "Test Build", Graph);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
@@ -1120,10 +1120,10 @@ namespace HordeServer.Tests.Issues
 				Assert.AreEqual(2, suspects.Count);
 
 				Assert.AreEqual(120, suspects[0].CommitId.GetPerforceChange());
-				Assert.AreEqual(_chrisId, suspects[0].AuthorId);
+				Assert.AreEqual(ChrisId, suspects[0].AuthorId);
 
 				Assert.AreEqual(75, suspects[1].CommitId.GetPerforceChange());
-				Assert.AreEqual(_jerryId, suspects[1].AuthorId);
+				Assert.AreEqual(JerryId, suspects[1].AuthorId);
 
 				IReadOnlyList<IIssue> openIssues = await IssueCollection.FindIssuesAsync(resolved: false);
 				Assert.AreEqual(1, openIssues.Count);
@@ -1133,7 +1133,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job step succeeds at CL 125
 			// Expected: Issue is updated to narrow range to 115, 120
 			{
-				IJob job = CreateJob(_mainStreamId, 125, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 125, "Test Build", Graph);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync(resolved: true);
@@ -1157,10 +1157,10 @@ namespace HordeServer.Tests.Issues
 			{
 				string[] lines =
 				{
-					FileReference.Combine(_workspaceDir, "fog.cpp").FullName + @"(114): error C2664: 'FDelegateHandle TBaseMulticastDelegate&lt;void,FChaosScene *&gt;::AddUObject&lt;AFortVehicleManager,&gt;(const UserClass *,void (__cdecl AFortVehicleManager::* )(FChaosScene *) const)': cannot convert argument 2 from 'void (__cdecl AFortVehicleManager::* )(FPhysScene *)' to 'void (__cdecl AFortVehicleManager::* )(FChaosScene *)'",
+					FileReference.Combine(WorkspaceDir, "fog.cpp").FullName + @"(114): error C2664: 'FDelegateHandle TBaseMulticastDelegate&lt;void,FChaosScene *&gt;::AddUObject&lt;AFortVehicleManager,&gt;(const UserClass *,void (__cdecl AFortVehicleManager::* )(FChaosScene *) const)': cannot convert argument 2 from 'void (__cdecl AFortVehicleManager::* )(FPhysScene *)' to 'void (__cdecl AFortVehicleManager::* )(FChaosScene *)'",
 				};
 
-				IJob job = CreateJob(_mainStreamId, 115, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 115, "Test Build", Graph);
 				await ParseEventsAsync(job, 0, 0, lines);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -1183,7 +1183,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Additional error in different node at 115
 			// Expected: New issue is created
 			{
-				IJob job = CreateJob(_mainStreamId, 115, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 115, "Test Build", Graph);
 				await AddEventAsync(job, 0, 1, LogLevel.Error);
 				await UpdateCompleteStepAsync(job, 0, 1, JobStepOutcome.Failure);
 
@@ -1202,7 +1202,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job step completes successfully at CL 105
 			// Expected: No issues are created
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Compile Test", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Compile Test", Graph);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
@@ -1215,14 +1215,14 @@ namespace HordeServer.Tests.Issues
 			{
 				string[] lines =
 				{
-					FileReference.Combine(_workspaceDir, "foo.cpp").FullName + @"(78): error C2664: 'FDelegateHandle TBaseMulticastDelegate&lt;void,FChaosScene *&gt;::AddUObject&lt;AFortVehicleManager,&gt;(const UserClass *,void (__cdecl AFortVehicleManager::* )(FChaosScene *) const)': cannot convert argument 2 from 'void (__cdecl AFortVehicleManager::* )(FPhysScene *)' to 'void (__cdecl AFortVehicleManager::* )(FChaosScene *)'",
+					FileReference.Combine(WorkspaceDir, "foo.cpp").FullName + @"(78): error C2664: 'FDelegateHandle TBaseMulticastDelegate&lt;void,FChaosScene *&gt;::AddUObject&lt;AFortVehicleManager,&gt;(const UserClass *,void (__cdecl AFortVehicleManager::* )(FChaosScene *) const)': cannot convert argument 2 from 'void (__cdecl AFortVehicleManager::* )(FPhysScene *)' to 'void (__cdecl AFortVehicleManager::* )(FChaosScene *)'",
 				};
 
-				_perforce.Changes[_mainStreamId][110].Files.Add("/Engine/Source/Boo.cpp");
-				_perforce.Changes[_mainStreamId][115].Files.Add("/Engine/Source/Foo.cpp");
-				_perforce.Changes[_mainStreamId][120].Files.Add("/Engine/Source/Foo.cpp");
+				_perforce.Changes[MainStreamId][110].Files.Add("/Engine/Source/Boo.cpp");
+				_perforce.Changes[MainStreamId][115].Files.Add("/Engine/Source/Foo.cpp");
+				_perforce.Changes[MainStreamId][120].Files.Add("/Engine/Source/Foo.cpp");
 
-				IJob job = CreateJob(_mainStreamId, 120, "Compile Test", _graph);
+				IJob job = CreateJob(MainStreamId, 120, "Compile Test", Graph);
 				await ParseEventsAsync(job, 0, 0, lines);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -1234,26 +1234,26 @@ namespace HordeServer.Tests.Issues
 
 				List<UserId> primarySuspects = suspects.Select(x => x.AuthorId).ToList();
 				Assert.AreEqual(2, primarySuspects.Count);
-				Assert.IsTrue(primarySuspects.Contains(_jerryId)); // 115
-				Assert.IsTrue(primarySuspects.Contains(_chrisId)); // 120
+				Assert.IsTrue(primarySuspects.Contains(JerryId)); // 115
+				Assert.IsTrue(primarySuspects.Contains(ChrisId)); // 120
 			}
 
 			// #3
 			// Scenario: Job step succeeds at CL 115
 			// Expected: Creates issue, blames submitter at CL 120
 			{
-				IJob job = CreateJob(_mainStreamId, 115, "Compile Test", _graph);
+				IJob job = CreateJob(MainStreamId, 115, "Compile Test", Graph);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
 				Assert.AreEqual(1, issues.Count);
 
 				IIssue issue = issues[0];
-				Assert.AreEqual(_chrisId, issue.OwnerId);
+				Assert.AreEqual(ChrisId, issue.OwnerId);
 
 				// Also check updating an issue doesn't clear the owner
 				Assert.IsTrue(await IssueService.UpdateIssueAsync(issue.Id));
-				Assert.AreEqual(_chrisId, issue!.OwnerId);
+				Assert.AreEqual(ChrisId, issue!.OwnerId);
 			}
 		}
 
@@ -1264,7 +1264,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job step completes successfully at CL 105
 			// Expected: No issues are created
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Compile Test", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Compile Test", Graph);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
@@ -1277,14 +1277,14 @@ namespace HordeServer.Tests.Issues
 			{
 				string[] lines =
 				{
-					FileReference.Combine(_workspaceDir, "foo.cpp").FullName + @"(78): error C2664: 'FDelegateHandle TBaseMulticastDelegate&lt;void,FChaosScene *&gt;::AddUObject&lt;AFortVehicleManager,&gt;(const UserClass *,void (__cdecl AFortVehicleManager::* )(FChaosScene *) const)': cannot convert argument 2 from 'void (__cdecl AFortVehicleManager::* )(FPhysScene *)' to 'void (__cdecl AFortVehicleManager::* )(FChaosScene *)'",
+					FileReference.Combine(WorkspaceDir, "foo.cpp").FullName + @"(78): error C2664: 'FDelegateHandle TBaseMulticastDelegate&lt;void,FChaosScene *&gt;::AddUObject&lt;AFortVehicleManager,&gt;(const UserClass *,void (__cdecl AFortVehicleManager::* )(FChaosScene *) const)': cannot convert argument 2 from 'void (__cdecl AFortVehicleManager::* )(FPhysScene *)' to 'void (__cdecl AFortVehicleManager::* )(FChaosScene *)'",
 				};
 
-				_perforce.Changes[_mainStreamId][110].Files.Add("/Engine/Source/Boo.cpp");
-				_perforce.Changes[_mainStreamId][115].Files.Add("/Engine/Source/Foo.cpp");
-				_perforce.Changes[_mainStreamId][120].Files.Add("/Engine/Source/Foo.cpp");
+				_perforce.Changes[MainStreamId][110].Files.Add("/Engine/Source/Boo.cpp");
+				_perforce.Changes[MainStreamId][115].Files.Add("/Engine/Source/Foo.cpp");
+				_perforce.Changes[MainStreamId][120].Files.Add("/Engine/Source/Foo.cpp");
 
-				IJob job = CreateJob(_mainStreamId, 120, "Compile Test", _graph, promoteByDefault: false);
+				IJob job = CreateJob(MainStreamId, 120, "Compile Test", Graph, promoteByDefault: false);
 				await ParseEventsAsync(job, 0, 0, lines);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -1307,7 +1307,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job step completes successfully at CL 105
 			// Expected: No issues are created
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Compile Test", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Compile Test", Graph);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
@@ -1320,14 +1320,14 @@ namespace HordeServer.Tests.Issues
 			{
 				string[] lines =
 				{
-					FileReference.Combine(_workspaceDir, "foo.cpp").FullName + @"(78): error C2664: 'FDelegateHandle TBaseMulticastDelegate&lt;void,FChaosScene *&gt;::AddUObject&lt;AFortVehicleManager,&gt;(const UserClass *,void (__cdecl AFortVehicleManager::* )(FChaosScene *) const)': cannot convert argument 2 from 'void (__cdecl AFortVehicleManager::* )(FPhysScene *)' to 'void (__cdecl AFortVehicleManager::* )(FChaosScene *)'",
+					FileReference.Combine(WorkspaceDir, "foo.cpp").FullName + @"(78): error C2664: 'FDelegateHandle TBaseMulticastDelegate&lt;void,FChaosScene *&gt;::AddUObject&lt;AFortVehicleManager,&gt;(const UserClass *,void (__cdecl AFortVehicleManager::* )(FChaosScene *) const)': cannot convert argument 2 from 'void (__cdecl AFortVehicleManager::* )(FPhysScene *)' to 'void (__cdecl AFortVehicleManager::* )(FChaosScene *)'",
 				};
 
-				_perforce.Changes[_mainStreamId][110].Files.Add("/Engine/Source/Boo.cpp");
-				_perforce.Changes[_mainStreamId][115].Files.Add("/Engine/Source/Foo.cpp");
-				_perforce.Changes[_mainStreamId][120].Files.Add("/Engine/Source/Foo.cpp");
+				_perforce.Changes[MainStreamId][110].Files.Add("/Engine/Source/Boo.cpp");
+				_perforce.Changes[MainStreamId][115].Files.Add("/Engine/Source/Foo.cpp");
+				_perforce.Changes[MainStreamId][120].Files.Add("/Engine/Source/Foo.cpp");
 
-				IJob job = CreateJob(_mainStreamId, 120, "Compile Test", _graph, promoteByDefault: true);
+				IJob job = CreateJob(MainStreamId, 120, "Compile Test", Graph, promoteByDefault: true);
 				await ParseEventsAsync(job, 0, 0, lines);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -1362,7 +1362,7 @@ namespace HordeServer.Tests.Issues
 				@"Editor terminated with exit code 3 while running Cook for D:\build\U5M+Inc\Sync\Samples\Games\Lyra\Lyra.uproject; see log d:\build\U5M+Inc\Sync\Engine\Programs\AutomationTool\Saved\Logs\Cook-2022.08.19-17.34.05.txt",
 			};
 
-			IJob job1 = CreateJob(_mainStreamId, 120, "Compile Test", _graph);
+			IJob job1 = CreateJob(MainStreamId, 120, "Compile Test", Graph);
 			await ParseEventsAsync(job1, 0, 0, lines1);
 			await UpdateCompleteStepAsync(job1, 0, 0, JobStepOutcome.Failure);
 
@@ -1396,7 +1396,7 @@ namespace HordeServer.Tests.Issues
 				@"Editor terminated with exit code 3 while running Cook for D:\build\U5M+Inc\Sync\Samples\Games\Lyra\Lyra.uproject; see log d:\build\U5M+Inc\Sync\Engine\Programs\AutomationTool\Saved\Logs\Cook-2022.08.19-16.53.28.txt",
 			};
 
-			IJob job2 = CreateJob(_mainStreamId, 120, "Compile Test", _graph);
+			IJob job2 = CreateJob(MainStreamId, 120, "Compile Test", Graph);
 			await ParseEventsAsync(job2, 0, 0, lines2);
 			await UpdateCompleteStepAsync(job2, 0, 0, JobStepOutcome.Failure);
 
@@ -1410,11 +1410,11 @@ namespace HordeServer.Tests.Issues
 		{
 			string[] lines =
 			{
-				FileReference.Combine(_workspaceDir, "FOO.CPP").FullName + @"(170) : warning C6011: Dereferencing NULL pointer 'CurrentProperty'. : Lines: 159, 162, 163, 169, 170, 174, 176, 159, 162, 163, 169, 170",
-				FileReference.Combine(_workspaceDir, "foo.cpp").FullName + @"(170) : warning C6011: Dereferencing NULL pointer 'CurrentProperty'. : Lines: 159, 162, 163, 169, 170, 174, 176, 159, 162, 163, 169, 170"
+				FileReference.Combine(WorkspaceDir, "FOO.CPP").FullName + @"(170) : warning C6011: Dereferencing NULL pointer 'CurrentProperty'. : Lines: 159, 162, 163, 169, 170, 174, 176, 159, 162, 163, 169, 170",
+				FileReference.Combine(WorkspaceDir, "foo.cpp").FullName + @"(170) : warning C6011: Dereferencing NULL pointer 'CurrentProperty'. : Lines: 159, 162, 163, 169, 170, 174, 176, 159, 162, 163, 169, 170"
 			};
 
-			IJob job = CreateJob(_mainStreamId, 120, "Compile Test", _graph);
+			IJob job = CreateJob(MainStreamId, 120, "Compile Test", Graph);
 			await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 			await UpdateCompleteStepAsync(job, 0, 1, JobStepOutcome.Success);
 			await UpdateCompleteStepAsync(job, 0, 2, JobStepOutcome.Success);
@@ -1436,7 +1436,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job step completes successfully at CL 105
 			// Expected: No issues are created
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Compile Test", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Compile Test", Graph);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
@@ -1449,11 +1449,11 @@ namespace HordeServer.Tests.Issues
 			{
 				string[] lines =
 				{
-					FileReference.Combine(_workspaceDir, "FOO.CPP").FullName + @"(170) : warning C6011: Dereferencing NULL pointer 'CurrentProperty'. : Lines: 159, 162, 163, 169, 170, 174, 176, 159, 162, 163, 169, 170",
-					FileReference.Combine(_workspaceDir, "foo.cpp").FullName + @"(170) : warning C6011: Dereferencing NULL pointer 'CurrentProperty'. : Lines: 159, 162, 163, 169, 170, 174, 176, 159, 162, 163, 169, 170"
+					FileReference.Combine(WorkspaceDir, "FOO.CPP").FullName + @"(170) : warning C6011: Dereferencing NULL pointer 'CurrentProperty'. : Lines: 159, 162, 163, 169, 170, 174, 176, 159, 162, 163, 169, 170",
+					FileReference.Combine(WorkspaceDir, "foo.cpp").FullName + @"(170) : warning C6011: Dereferencing NULL pointer 'CurrentProperty'. : Lines: 159, 162, 163, 169, 170, 174, 176, 159, 162, 163, 169, 170"
 				};
 
-				IJob job = CreateJob(_mainStreamId, 120, "Compile Test", _graph);
+				IJob job = CreateJob(MainStreamId, 120, "Compile Test", Graph);
 				await ParseEventsAsync(job, 0, 0, lines);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -1475,13 +1475,13 @@ namespace HordeServer.Tests.Issues
 		{
 			string[] lines =
 			{
-				FileReference.Combine(_workspaceDir, "foo.cpp").FullName + @"(78): error C2664: 'FDelegateHandle TBaseMulticastDelegate&lt;void,FChaosScene *&gt;::AddUObject&lt;AFortVehicleManager,&gt;(const UserClass *,void (__cdecl AFortVehicleManager::* )(FChaosScene *) const)': cannot convert argument 2 from 'void (__cdecl AFortVehicleManager::* )(FPhysScene *)' to 'void (__cdecl AFortVehicleManager::* )(FChaosScene *)'",
+				FileReference.Combine(WorkspaceDir, "foo.cpp").FullName + @"(78): error C2664: 'FDelegateHandle TBaseMulticastDelegate&lt;void,FChaosScene *&gt;::AddUObject&lt;AFortVehicleManager,&gt;(const UserClass *,void (__cdecl AFortVehicleManager::* )(FChaosScene *) const)': cannot convert argument 2 from 'void (__cdecl AFortVehicleManager::* )(FPhysScene *)' to 'void (__cdecl AFortVehicleManager::* )(FChaosScene *)'",
 				"Error executing d:\\build\\AutoSDK\\Sync\\HostWin64\\Win64\\VS2019\\14.29.30145\\bin\\HostX64\\x64\\cl.exe (tool returned code: 2)",
 				"BUILD FAILED: Command failed (Result:1): C:\\Program Files (x86)\\IncrediBuild\\xgConsole.exe \"d:\\build\\++UE5\\Sync\\Engine\\Programs\\AutomationTool\\Saved\\Logs\\UAT_XGE.xml\" /Rebuild /NoLogo /ShowAgent /ShowTime /no_watchdog_thread. See logfile for details: 'xgConsole-2022.06.09-15.14.03.txt'",
 				"BUILD FAILED",
 			};
 
-			IJob job = CreateJob(_mainStreamId, 120, "Compile Test", _graph);
+			IJob job = CreateJob(MainStreamId, 120, "Compile Test", Graph);
 			await ParseEventsAsync(job, 0, 0, lines);
 			await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -1501,7 +1501,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job step completes successfully at CL 105
 			// Expected: No issues are created
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Compile Test", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Compile Test", Graph);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
@@ -1514,15 +1514,15 @@ namespace HordeServer.Tests.Issues
 			{
 				string[] lines =
 				{
-					FileReference.Combine(_workspaceDir, "Consumer.h").FullName + @"(22): warning C4996: 'USimpleWheeledVehicleMovementComponent': PhysX is deprecated.Use the UChaosWheeledVehicleMovementComponent from the ChaosVehiclePhysics Plugin.Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile.",
-					FileReference.Combine(_workspaceDir, "Deprecater.h").FullName + @"(16): note: see declaration of 'USimpleWheeledVehicleMovementComponent'"
+					FileReference.Combine(WorkspaceDir, "Consumer.h").FullName + @"(22): warning C4996: 'USimpleWheeledVehicleMovementComponent': PhysX is deprecated.Use the UChaosWheeledVehicleMovementComponent from the ChaosVehiclePhysics Plugin.Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile.",
+					FileReference.Combine(WorkspaceDir, "Deprecater.h").FullName + @"(16): note: see declaration of 'USimpleWheeledVehicleMovementComponent'"
 				};
 
-				_perforce.Changes[_mainStreamId][110].Files.Add("/Engine/Source/Boo.cpp");
-				_perforce.Changes[_mainStreamId][115].Files.Add("/Engine/Source/Deprecater.h");
-				_perforce.Changes[_mainStreamId][120].Files.Add("/Engine/Source/Foo.cpp");
+				_perforce.Changes[MainStreamId][110].Files.Add("/Engine/Source/Boo.cpp");
+				_perforce.Changes[MainStreamId][115].Files.Add("/Engine/Source/Deprecater.h");
+				_perforce.Changes[MainStreamId][120].Files.Add("/Engine/Source/Foo.cpp");
 
-				IJob job = CreateJob(_mainStreamId, 120, "Compile Test", _graph);
+				IJob job = CreateJob(MainStreamId, 120, "Compile Test", Graph);
 				await ParseEventsAsync(job, 0, 0, lines);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -1533,7 +1533,7 @@ namespace HordeServer.Tests.Issues
 
 				List<UserId> primarySuspects = suspects.Select(x => x.AuthorId).ToList();
 				Assert.AreEqual(1, primarySuspects.Count);
-				Assert.AreEqual(_jerryId, primarySuspects[0]); // 115
+				Assert.AreEqual(JerryId, primarySuspects[0]); // 115
 			}
 		}
 
@@ -1544,7 +1544,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job step completes successfully at CL 105
 			// Expected: No issues are created
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Compile Test", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Compile Test", Graph);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
@@ -1557,14 +1557,14 @@ namespace HordeServer.Tests.Issues
 			{
 				string[] lines =
 				{
-					FileReference.Combine(_workspaceDir, "foo.cpp").FullName + @"(78): error C2664: 'FDelegateHandle TBaseMulticastDelegate&lt;void,FChaosScene *&gt;::AddUObject&lt;AFortVehicleManager,&gt;(const UserClass *,void (__cdecl AFortVehicleManager::* )(FChaosScene *) const)': cannot convert argument 2 from 'void (__cdecl AFortVehicleManager::* )(FPhysScene *)' to 'void (__cdecl AFortVehicleManager::* )(FChaosScene *)'",
+					FileReference.Combine(WorkspaceDir, "foo.cpp").FullName + @"(78): error C2664: 'FDelegateHandle TBaseMulticastDelegate&lt;void,FChaosScene *&gt;::AddUObject&lt;AFortVehicleManager,&gt;(const UserClass *,void (__cdecl AFortVehicleManager::* )(FChaosScene *) const)': cannot convert argument 2 from 'void (__cdecl AFortVehicleManager::* )(FPhysScene *)' to 'void (__cdecl AFortVehicleManager::* )(FChaosScene *)'",
 				};
 
-				_perforce.Changes[_mainStreamId][110].Files.Add("/Engine/Source/Boo.cpp");
-				_perforce.Changes[_mainStreamId][115].Files.Add("/Engine/Source/Foo.cpp");
-				_perforce.Changes[_mainStreamId][120].Files.Add("/Engine/Source/Foo.cpp");
+				_perforce.Changes[MainStreamId][110].Files.Add("/Engine/Source/Boo.cpp");
+				_perforce.Changes[MainStreamId][115].Files.Add("/Engine/Source/Foo.cpp");
+				_perforce.Changes[MainStreamId][120].Files.Add("/Engine/Source/Foo.cpp");
 
-				IJob job = CreateJob(_mainStreamId, 120, "Compile Test", _graph);
+				IJob job = CreateJob(MainStreamId, 120, "Compile Test", Graph);
 				await ParseEventsAsync(job, 0, 0, lines);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -1575,8 +1575,8 @@ namespace HordeServer.Tests.Issues
 
 				List<UserId> primarySuspects = suspects.Select(x => x.AuthorId).ToList();
 				Assert.AreEqual(2, primarySuspects.Count);
-				Assert.IsTrue(primarySuspects.Contains(_jerryId)); // 115
-				Assert.IsTrue(primarySuspects.Contains(_chrisId)); // 120
+				Assert.IsTrue(primarySuspects.Contains(JerryId)); // 115
+				Assert.IsTrue(primarySuspects.Contains(ChrisId)); // 120
 			}
 
 			// #3
@@ -1585,7 +1585,7 @@ namespace HordeServer.Tests.Issues
 			{
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
 				Assert.AreEqual(1, issues.Count);
-				await IssueService.UpdateIssueAsync(issues[0].Id, declinedById: _chrisId);
+				await IssueService.UpdateIssueAsync(issues[0].Id, declinedById: ChrisId);
 
 				issues = await IssueCollection.FindIssuesAsync();
 				Assert.AreEqual(1, issues.Count);
@@ -1594,14 +1594,14 @@ namespace HordeServer.Tests.Issues
 
 				List<UserId> primarySuspects = suspects.Where(x => x.DeclinedAt == null).Select(x => x.AuthorId).ToList();
 				Assert.AreEqual(1, primarySuspects.Count);
-				Assert.AreEqual(_jerryId, primarySuspects[0]); // 115
+				Assert.AreEqual(JerryId, primarySuspects[0]); // 115
 			}
 		}
 
 		[TestMethod]
 		public async Task ContentIssueTestAsync()
 		{
-			IJob job1 = CreateJob(_mainStreamId, 120, "Cook Test", _graph);
+			IJob job1 = CreateJob(MainStreamId, 120, "Cook Test", Graph);
 			await ParseEventsAsync(job1, 0, 0, new[]
 			{
 				// Note: using relative paths here, which can't be mapped to depot paths
@@ -1613,7 +1613,7 @@ namespace HordeServer.Tests.Issues
 			Assert.AreEqual(1, issues1.Count);
 			Assert.AreEqual("Warnings in Phsyarum_BP.uasset", issues1[0].Summary);
 
-			IJob job2 = CreateJob(_mainStreamId, 125, "Cook Test", _graph);
+			IJob job2 = CreateJob(MainStreamId, 125, "Cook Test", Graph);
 			await ParseEventsAsync(job2, 0, 0, new[]
 			{
 				// Add a new warning; should create a new issue
@@ -1632,7 +1632,7 @@ namespace HordeServer.Tests.Issues
 		[TestMethod]
 		public async Task ExternalIssueTestAsync()
 		{
-			IJob job = CreateJob(_mainStreamId, 120, "Compile Test", _graph);
+			IJob job = CreateJob(MainStreamId, 120, "Compile Test", Graph);
 
 			await WriteEventsAsync(job, 0, 0, logger =>
 			{
@@ -1664,7 +1664,7 @@ namespace HordeServer.Tests.Issues
 		[TestMethod]
 		public async Task HashedIssueTestAsync()
 		{
-			IJob job = CreateJob(_mainStreamId, 120, "Compile Test", _graph);
+			IJob job = CreateJob(MainStreamId, 120, "Compile Test", Graph);
 
 			await ParseEventsAsync(job, 0, 0, new[] { "Warning: This is a warning from the editor" });
 			await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
@@ -1682,7 +1682,7 @@ namespace HordeServer.Tests.Issues
 		[TestMethod]
 		public async Task HashedIssueTest2Async()
 		{
-			IJob job = CreateJob(_mainStreamId, 120, "Compile Test", _graph);
+			IJob job = CreateJob(MainStreamId, 120, "Compile Test", Graph);
 
 			await ParseEventsAsync(job, 0, 0, new[] { "Warning: This is a warning from the editor" });
 			await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
@@ -1701,7 +1701,7 @@ namespace HordeServer.Tests.Issues
 		[TestMethod]
 		public async Task HashedIssueTest3Async()
 		{
-			IJob job = CreateJob(_mainStreamId, 120, "Compile Test", _graph);
+			IJob job = CreateJob(MainStreamId, 120, "Compile Test", Graph);
 
 			await ParseEventsAsync(job, 0, 0, new[] { "Assertion failed: 1 == 2 [File:D:\\build\\++UE5\\Sync\\Engine\\Source\\Runtime\\Core\\Tests\\Misc\\AssertionMacrosTest.cpp] [Line: 119]" });
 			await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
@@ -1719,7 +1719,7 @@ namespace HordeServer.Tests.Issues
 		[TestMethod]
 		public async Task ScopedIssueTest1Async()
 		{
-			IJob job = CreateJob(_mainStreamId, 120, "Compile Test", _graph);
+			IJob job = CreateJob(MainStreamId, 120, "Compile Test", Graph);
 
 			await ParseEventsAsync(job, 0, 0, new[] { "LogSomething: Warning: This is a warning from the editor", "warning: some generic thing that will use fallback issue matcher" });
 			await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
@@ -1743,7 +1743,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job step completes successfully at CL 105
 			// Expected: No issues are created
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Test Build", Graph);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
@@ -1791,7 +1791,7 @@ namespace HordeServer.Tests.Issues
 				for (int i = 0; i < 3; i++)
 				{
 
-					job = CreateJob(_mainStreamId, commits[i], "Test Build", _graph);
+					job = CreateJob(MainStreamId, commits[i], "Test Build", Graph);
 
 					await ParseEventsAsync(job, 0, 0, lines1);
 					await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Warnings);
@@ -1810,7 +1810,7 @@ namespace HordeServer.Tests.Issues
 					Assert.AreEqual(4, issues.Count);
 				}
 
-				job = CreateJob(_mainStreamId, 130, "Test Build", _graph);
+				job = CreateJob(MainStreamId, 130, "Test Build", Graph);
 
 				await ParseEventsAsync(job, 0, 0, lines1);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Warnings);
@@ -1833,7 +1833,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job step completes successfully at CL 105
 			// Expected: No issues are created
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Test Build", Graph);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
@@ -1849,7 +1849,7 @@ namespace HordeServer.Tests.Issues
 					@"  Foo.cpp.obj : error LNK2019: unresolved external symbol ""__declspec(dllimport) private: static class UClass * __cdecl UE::FOO::BAR"" (__UE__FOO_BAR) referenced in function ""class UPhysicalMaterial * __cdecl ConstructorHelpersInternal::FindOrLoadObject<class UPhysicalMaterial>(class FString &,unsigned int)"" (??$FindOrLoadObject@VUPhysicalMaterial@@@ConstructorHelpersInternal@@YAPEAVUPhysicalMaterial@@AEAVFString@@I@Z)"
 				};
 
-				IJob job = CreateJob(_mainStreamId, 120, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 120, "Test Build", Graph);
 				await ParseEventsAsync(job, 0, 0, lines);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -1870,7 +1870,7 @@ namespace HordeServer.Tests.Issues
 
 				List<UserId> primarySuspects = suspects.Select(x => x.AuthorId).ToList();
 				Assert.AreEqual(1, primarySuspects.Count);
-				Assert.AreEqual(_jerryId, primarySuspects[0]); // 115 = foo.cpp
+				Assert.AreEqual(JerryId, primarySuspects[0]); // 115 = foo.cpp
 			}
 		}
 
@@ -1881,7 +1881,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job step completes successfully at CL 105
 			// Expected: No issues are created
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Test Build", Graph);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
@@ -1892,7 +1892,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job step fails at CL 120 on different platforms
 			// Expected: Creates single issue
 			{
-				IJob job = CreateJob(_mainStreamId, 120, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 120, "Test Build", Graph);
 
 				string[] lines1 =
 				{
@@ -1942,7 +1942,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job step completes successfully at CL 105
 			// Expected: No issues are created
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Test Build", Graph);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
@@ -1953,7 +1953,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job step fails at CL 120 on different platforms
 			// Expected: Creates single issue
 			{
-				IJob job = CreateJob(_mainStreamId, 120, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 120, "Test Build", Graph);
 
 				string[] lines =
 				{
@@ -1981,7 +1981,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job step fails at 125 with link error, but does not match symbol name
 			// Expected: Creates new issue
 			{
-				IJob job = CreateJob(_mainStreamId, 125, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 125, "Test Build", Graph);
 
 				string[] lines =
 				{
@@ -2012,7 +2012,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job step completes successfully at CL 105
 			// Expected: No issues are created
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Test Build", Graph);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
@@ -2030,7 +2030,7 @@ namespace HordeServer.Tests.Issues
 					@"clang: error: linker command failed with exit code 1 (use -v to see invocation)"
 				};
 
-				IJob job = CreateJob(_mainStreamId, 120, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 120, "Test Build", Graph);
 				await ParseEventsAsync(job, 0, 0, lines);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -2051,7 +2051,7 @@ namespace HordeServer.Tests.Issues
 				@"..\Intermediate\Build\Win64\UnrealEditor\Development\AdvancedPreviewScene\Default.rc2.res : fatal error LNK1123: failure during conversion to COFF: file invalid or corrupt"
 			};
 
-			IJob job = CreateJob(_mainStreamId, 120, "Linker Test", _graph);
+			IJob job = CreateJob(MainStreamId, 120, "Linker Test", Graph);
 			await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 			await ParseEventsAsync(job, 0, 0, lines);
 			await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
@@ -2089,7 +2089,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Gauntlet test event with a property
 			// Expected: Gauntlet fingerprint using step identifiers
 			{
-				IJob job = CreateJob(_mainStreamId, 110, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 110, "Test Build", Graph);
 				await using (TestJsonLogger logger = await CreateLoggerAsync(job, 0, 0))
 				{
 					logger.LogError(KnownLogEvents.Gauntlet_TestEvent, "Test {Name} failed", "Bar.Foo.Test");
@@ -2134,7 +2134,7 @@ namespace HordeServer.Tests.Issues
 				+ "	0x00007fff4b3e9a5a UnrealEditor-RHI.dll!FRHICommand<FRHICommandSetShaderParameters<FRHIGraphicsShader>,FRHICommandSetShaderParametersString1159>::ExecuteAndDestruct() [Unknown File]\n"
 				+ "	0x00007fff4b3e74f7 UnrealEditor - RHI.dll!FRHICommandListBase::Execute()[Unknown File]\n";
 
-				IJob job = CreateJob(_mainStreamId, 120, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 120, "Test Build", Graph);
 				await using (TestJsonLogger logger = await CreateLoggerAsync(job, 0, 0))
 				{
 					logger.LogError(KnownLogEvents.Gauntlet_FatalEvent, "{Summary}\n{Callstack}", logMessage, logCallstack);
@@ -2186,7 +2186,7 @@ namespace HordeServer.Tests.Issues
 				"	Expected 'SimpleValueWithMetaSkipDataZenAndDirect::Get meta equality' to be true."
 				};
 
-				IJob job = CreateJob(_mainStreamId, 130, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 130, "Test Build", Graph);
 				await using (TestJsonLogger logger = await CreateLoggerAsync(job, 0, 0))
 				{
 					foreach (string error in logErrors)
@@ -2210,7 +2210,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Gauntlet Test + Fatal event + Gauntlet Test
 			// Expected: Fatal event will prune any issues that are not either a Fatal event or a Drop Build event
 			{
-				IJob job = CreateJob(_mainStreamId, 140, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 140, "Test Build", Graph);
 				await using (TestJsonLogger logger = await CreateLoggerAsync(job, 0, 0))
 				{
 					logger.LogError(KnownLogEvents.Gauntlet_TestEvent, "Expected 'SimpleValue::Get meta equality' to be true.");
@@ -2232,7 +2232,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Fatal event + Gauntlet Test + Build Drop
 			// Expected: Both Fatal and Build Drop events are treated as severe errors and are the only 2 issues that are kept
 			{
-				IJob job = CreateJob(_mainStreamId, 150, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 150, "Test Build", Graph);
 				await using (TestJsonLogger logger = await CreateLoggerAsync(job, 0, 0))
 				{
 					logger.LogCritical(KnownLogEvents.Gauntlet_FatalEvent, "Some critical error");
@@ -2254,14 +2254,14 @@ namespace HordeServer.Tests.Issues
 			// Scenario: 2 Test events + Gauntlet Framework + Device events
 			// Expected: Test events are treated as test errors and are the only 2 issues that are kept
 			{
-				IJob job = CreateJob(_mainStreamId, 160, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 160, "Test Build", Graph);
 				await using (TestJsonLogger logger = await CreateLoggerAsync(job, 0, 0))
 				{
 					logger.LogError(KnownLogEvents.Gauntlet_TestEvent, "Test encountered an error at some point");
 					logger.LogWarning(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to setup device");
 					logger.LogError(KnownLogEvents.Gauntlet, "Generic Gauntlet failure");
 				}
-				IJob job2 = CreateJob(_mainStreamId, 170, "Test Build", _graph);
+				IJob job2 = CreateJob(MainStreamId, 170, "Test Build", Graph);
 				await using (TestJsonLogger logger = await CreateLoggerAsync(job2, 0, 0))
 				{
 					logger.LogError(KnownLogEvents.Gauntlet_TestEvent, "Test encountered an error at some point");
@@ -2283,13 +2283,13 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Gauntlet Framework + Device events
 			// Expected: Only one issue is generated
 			{
-				IJob job = CreateJob(_mainStreamId, 180, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 180, "Test Build", Graph);
 				await using (TestJsonLogger logger = await CreateLoggerAsync(job, 0, 0))
 				{
 					logger.LogWarning(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to setup device");
 					logger.LogError(KnownLogEvents.Gauntlet, "Generic Gauntlet failure");
 				}
-				IJob job2 = CreateJob(_mainStreamId, 190, "Test Build", _graph);
+				IJob job2 = CreateJob(MainStreamId, 190, "Test Build", Graph);
 				await using (TestJsonLogger logger = await CreateLoggerAsync(job2, 0, 0))
 				{
 					logger.LogWarning(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to setup device");
@@ -2312,7 +2312,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job step completes successfully at CL 105
 			// Expected: No issues are created
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Test Build", Graph);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
@@ -2325,11 +2325,11 @@ namespace HordeServer.Tests.Issues
 			{
 				string[] lines =
 				{
-					FileReference.Combine(_workspaceDir, "foo.cpp").FullName + @"(78): error C2664: 'FDelegateHandle TBaseMulticastDelegate&lt;void,FChaosScene *&gt;::AddUObject&lt;AFortVehicleManager,&gt;(const UserClass *,void (__cdecl AFortVehicleManager::* )(FChaosScene *) const)': cannot convert argument 2 from 'void (__cdecl AFortVehicleManager::* )(FPhysScene *)' to 'void (__cdecl AFortVehicleManager::* )(FChaosScene *)'",
+					FileReference.Combine(WorkspaceDir, "foo.cpp").FullName + @"(78): error C2664: 'FDelegateHandle TBaseMulticastDelegate&lt;void,FChaosScene *&gt;::AddUObject&lt;AFortVehicleManager,&gt;(const UserClass *,void (__cdecl AFortVehicleManager::* )(FChaosScene *) const)': cannot convert argument 2 from 'void (__cdecl AFortVehicleManager::* )(FPhysScene *)' to 'void (__cdecl AFortVehicleManager::* )(FChaosScene *)'",
 					@"  Foo.cpp.obj : error LNK2019: unresolved external symbol ""__declspec(dllimport) private: static class UClass * __cdecl UE::FOO::BAR"" (__UE__FOO_BAR) referenced in function ""class UPhysicalMaterial * __cdecl ConstructorHelpersInternal::FindOrLoadObject<class UPhysicalMaterial>(class FString &,unsigned int)"" (??$FindOrLoadObject@VUPhysicalMaterial@@@ConstructorHelpersInternal@@YAPEAVUPhysicalMaterial@@AEAVFString@@I@Z)"
 				};
 
-				IJob job = CreateJob(_mainStreamId, 120, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 120, "Test Build", Graph);
 				await ParseEventsAsync(job, 0, 0, lines);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -2352,7 +2352,7 @@ namespace HordeServer.Tests.Issues
 				@"WARNING: Engine\Source\Programs\UnrealBuildTool\ProjectFiles\Rider\ToolchainInfo.cs: Missing copyright boilerplate"
 			};
 
-			IJob job = CreateJob(_mainStreamId, 120, "Test Build", _graph);
+			IJob job = CreateJob(MainStreamId, 120, "Test Build", Graph);
 			await ParseEventsAsync(job, 0, 0, lines);
 			await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -2374,7 +2374,7 @@ namespace HordeServer.Tests.Issues
 			IIssue issueA;
 			IIssueSpan spanA;
 			{
-				IJob job = CreateJob(_mainStreamId, 120, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 120, "Test Build", Graph);
 
 				string[] lines =
 				{
@@ -2401,7 +2401,7 @@ namespace HordeServer.Tests.Issues
 					@"WARNING: Engine\Source\Programs\UnrealBuildTool\ProjectFiles\Rider\ToolchainInfo.cs: Missing copyright boilerplate"
 				};
 
-				IJob job = CreateJob(_mainStreamId, 120, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 120, "Test Build", Graph);
 				await ParseEventsAsync(job, 0, 0, lines);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -2463,10 +2463,10 @@ namespace HordeServer.Tests.Issues
 		{
 			string[] lines =
 			{
-				FileReference.Combine(_workspaceDir, "foo.cpp").FullName + @"(78): error C2664: 'FDelegateHandle TBaseMulticastDelegate&lt;void,FChaosScene *&gt;::AddUObject&lt;AFortVehicleManager,&gt;(const UserClass *,void (__cdecl AFortVehicleManager::* )(FChaosScene *) const)': cannot convert argument 2 from 'void (__cdecl AFortVehicleManager::* )(FPhysScene *)' to 'void (__cdecl AFortVehicleManager::* )(FChaosScene *)'",
+				FileReference.Combine(WorkspaceDir, "foo.cpp").FullName + @"(78): error C2664: 'FDelegateHandle TBaseMulticastDelegate&lt;void,FChaosScene *&gt;::AddUObject&lt;AFortVehicleManager,&gt;(const UserClass *,void (__cdecl AFortVehicleManager::* )(FChaosScene *) const)': cannot convert argument 2 from 'void (__cdecl AFortVehicleManager::* )(FPhysScene *)' to 'void (__cdecl AFortVehicleManager::* )(FChaosScene *)'",
 			};
 
-			IJob job = CreateJob(_mainStreamId, 120, "Test Build", _graph);
+			IJob job = CreateJob(MainStreamId, 120, "Test Build", Graph);
 
 			// Create the first issue
 			{
@@ -2501,7 +2501,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Warning in first step
 			// Expected: Default issue is created
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Test Build", Graph);
 				await AddEventAsync(job, 0, 0, LogLevel.Warning);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Warnings);
 
@@ -2518,22 +2518,22 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Issue is marked fixed
 			// Expected: Resolved time, owner is set
 			{
-				await IssueService.UpdateIssueAsync(issueId, resolvedById: _bobId);
+				await IssueService.UpdateIssueAsync(issueId, resolvedById: BobId);
 
 				IReadOnlyList<IIssue> openIssues = await IssueCollection.FindIssuesAsync();
 				Assert.AreEqual(0, openIssues.Count);
 
 				IIssue issue = (await IssueCollection.GetIssueAsync(issueId))!;
 				Assert.IsNotNull(issue.ResolvedAt);
-				Assert.AreEqual(_bobId, issue.OwnerId);
-				Assert.AreEqual(_bobId, issue.ResolvedById);
+				Assert.AreEqual(BobId, issue.OwnerId);
+				Assert.AreEqual(BobId, issue.ResolvedById);
 			}
 
 			// #3
 			// Scenario: Issue recurs an hour later
 			// Expected: Issue is still marked as resolved
 			{
-				IJob job = CreateJob(_mainStreamId, 110, "Test Build", _graph, TimeSpan.FromHours(1.0));
+				IJob job = CreateJob(MainStreamId, 110, "Test Build", Graph, TimeSpan.FromHours(1.0));
 				await AddEventAsync(job, 0, 0, LogLevel.Warning);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Warnings);
 
@@ -2542,15 +2542,15 @@ namespace HordeServer.Tests.Issues
 
 				IIssue issue = (await IssueCollection.GetIssueAsync(issueId))!;
 				Assert.IsNotNull(issue.ResolvedAt);
-				Assert.AreEqual(_bobId, issue.OwnerId);
-				Assert.AreEqual(_bobId, issue.ResolvedById);
+				Assert.AreEqual(BobId, issue.OwnerId);
+				Assert.AreEqual(BobId, issue.ResolvedById);
 			}
 
 			// #4
 			// Scenario: Issue recurs a day later at the same change
 			// Expected: Issue is reopened
 			{
-				IJob job = CreateJob(_mainStreamId, 110, "Test Build", _graph, TimeSpan.FromHours(25.0));
+				IJob job = CreateJob(MainStreamId, 110, "Test Build", Graph, TimeSpan.FromHours(25.0));
 				await AddEventAsync(job, 0, 0, LogLevel.Warning);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Warnings);
 
@@ -2560,7 +2560,7 @@ namespace HordeServer.Tests.Issues
 				IIssue issue = openIssues[0];
 				Assert.AreEqual(issueId, issue.Id);
 				Assert.IsNull(issue.ResolvedAt);
-				Assert.AreEqual(_bobId, issue.OwnerId);
+				Assert.AreEqual(BobId, issue.OwnerId);
 				Assert.IsNull(issue.ResolvedById);
 			}
 
@@ -2568,22 +2568,22 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Issue is marked fixed again, at a particular changelist
 			// Expected: Resolved time, owner is set
 			{
-				await IssueService.UpdateIssueAsync(issueId, resolvedById: _bobId, fixCommitId: CommitId.FromPerforceChange(115));
+				await IssueService.UpdateIssueAsync(issueId, resolvedById: BobId, fixCommitId: CommitId.FromPerforceChange(115));
 
 				IReadOnlyList<IIssue> openIssues = await IssueCollection.FindIssuesAsync();
 				Assert.AreEqual(0, openIssues.Count);
 
 				IIssue issue = (await IssueCollection.GetIssueAsync(issueId))!;
 				Assert.IsNotNull(issue.ResolvedAt);
-				Assert.AreEqual(_bobId, issue.OwnerId);
-				Assert.AreEqual(_bobId, issue.ResolvedById);
+				Assert.AreEqual(BobId, issue.OwnerId);
+				Assert.AreEqual(BobId, issue.ResolvedById);
 			}
 
 			// #6
 			// Scenario: Issue fails again at a later changelist
 			// Expected: Issue is reopened
 			{
-				IJob job = CreateJob(_mainStreamId, 120, "Test Build", _graph, TimeSpan.FromHours(25.0));
+				IJob job = CreateJob(MainStreamId, 120, "Test Build", Graph, TimeSpan.FromHours(25.0));
 				await AddEventAsync(job, 0, 0, LogLevel.Warning);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Warnings);
 
@@ -2593,7 +2593,7 @@ namespace HordeServer.Tests.Issues
 				IIssue issue = openIssues[0];
 				Assert.AreEqual(issueId, issue.Id);
 				Assert.IsNull(issue.ResolvedAt);
-				Assert.AreEqual(_bobId, issue.OwnerId);
+				Assert.AreEqual(BobId, issue.OwnerId);
 				Assert.IsNull(issue.ResolvedById);
 			}
 
@@ -2601,22 +2601,22 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Issue is marked fixed again, at a particular changelist
 			// Expected: Resolved time, owner is set
 			{
-				await IssueService.UpdateIssueAsync(issueId, resolvedById: _bobId, fixCommitId: CommitIdWithOrder.FromPerforceChange(125));
+				await IssueService.UpdateIssueAsync(issueId, resolvedById: BobId, fixCommitId: CommitIdWithOrder.FromPerforceChange(125));
 
 				IReadOnlyList<IIssue> openIssues = await IssueCollection.FindIssuesAsync();
 				Assert.AreEqual(0, openIssues.Count);
 
 				IIssue issue = (await IssueCollection.GetIssueAsync(issueId))!;
 				Assert.IsNotNull(issue.ResolvedAt);
-				Assert.AreEqual(_bobId, issue.OwnerId);
-				Assert.AreEqual(_bobId, issue.ResolvedById);
+				Assert.AreEqual(BobId, issue.OwnerId);
+				Assert.AreEqual(BobId, issue.ResolvedById);
 			}
 
 			// #8
 			// Scenario: Issue succeeds at a later changelist
 			// Expected: Issue remains closed
 			{
-				IJob job = CreateJob(_mainStreamId, 125, "Test Build", _graph, TimeSpan.FromHours(25.0));
+				IJob job = CreateJob(MainStreamId, 125, "Test Build", Graph, TimeSpan.FromHours(25.0));
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 
 				IReadOnlyList<IIssue> openIssues = await IssueCollection.FindIssuesAsync();
@@ -2627,7 +2627,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Issue fails at a later changelist
 			// Expected: New issue is opened
 			{
-				IJob job = CreateJob(_mainStreamId, 130, "Test Build", _graph, TimeSpan.FromHours(25.0));
+				IJob job = CreateJob(MainStreamId, 130, "Test Build", Graph, TimeSpan.FromHours(25.0));
 				await AddEventAsync(job, 0, 0, LogLevel.Warning);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Warnings);
 
@@ -2648,7 +2648,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Warning in first step
 			// Expected: Default issue is created
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Test Build", Graph);
 				await AddEventAsync(job, 0, 0, LogLevel.Warning);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Warnings);
 
@@ -2665,7 +2665,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job succeeds
 			// Expected: Issue is marked as resolved
 			{
-				IJob job = CreateJob(_mainStreamId, 115, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 115, "Test Build", Graph);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 
 				IIssue? issue = await IssueCollection.GetIssueAsync(issueId);
@@ -2686,7 +2686,7 @@ namespace HordeServer.Tests.Issues
 			// #1
 			// Scenario: Job succeeds establishing first success
 			{
-				IJob job = CreateJob(_mainStreamId, 100, "Test Build", _graph, TimeSpan.FromHours(hour++));
+				IJob job = CreateJob(MainStreamId, 100, "Test Build", Graph, TimeSpan.FromHours(hour++));
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 			}
 
@@ -2694,7 +2694,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Warning in first step
 			// Expected: Default issue is created
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph, TimeSpan.FromHours(hour++));
+				IJob job = CreateJob(MainStreamId, 105, "Test Build", Graph, TimeSpan.FromHours(hour++));
 				await AddEventAsync(job, 0, 0, LogLevel.Warning);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Warnings);
 
@@ -2716,22 +2716,22 @@ namespace HordeServer.Tests.Issues
 			}
 
 			// assign to bob
-			await IssueService.UpdateIssueAsync(issueId, ownerId: _bobId);
+			await IssueService.UpdateIssueAsync(issueId, ownerId: BobId);
 
 			// Mark issue as quarantined
-			await IssueService.UpdateIssueAsync(issueId, quarantinedById: _jerryId);
+			await IssueService.UpdateIssueAsync(issueId, quarantinedById: JerryId);
 
 			// #3
 			// Scenario: Job succeeds
 			// Expected: Issue is not marked resolved, though step is added to span history
 			{
-				IJob job = CreateJob(_mainStreamId, 115, "Test Build", _graph, TimeSpan.FromHours(hour++));
+				IJob job = CreateJob(MainStreamId, 115, "Test Build", Graph, TimeSpan.FromHours(hour++));
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 
 				IIssue? issue = await IssueCollection.GetIssueAsync(issueId);
 				Assert.IsNull(issue!.ResolvedAt);
 				Assert.IsNull(issue!.VerifiedAt);
-				Assert.AreEqual(issue!.OwnerId, _bobId);
+				Assert.AreEqual(issue!.OwnerId, BobId);
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
 				Assert.AreEqual(1, issues.Count);
@@ -2741,7 +2741,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job fails
 			// Expected: Existing issue is updated
 			{
-				IJob job = CreateJob(_mainStreamId, 125, "Test Build", _graph, TimeSpan.FromHours(hour++));
+				IJob job = CreateJob(MainStreamId, 125, "Test Build", Graph, TimeSpan.FromHours(hour++));
 				await AddEventAsync(job, 0, 0, LogLevel.Warning);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Warnings);
 
@@ -2767,7 +2767,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job succeeds
 			// Expected: Issue is marked resolved and closed
 			{
-				IJob job = CreateJob(_mainStreamId, 130, "Test Build", _graph, TimeSpan.FromHours(hour++));
+				IJob job = CreateJob(MainStreamId, 130, "Test Build", Graph, TimeSpan.FromHours(hour++));
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 
 				IIssue? issue = await IssueCollection.GetIssueAsync(issueId);
@@ -2788,7 +2788,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Warning in first step
 			// Expected: Default issue is created
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Test Build", Graph);
 				await AddEventAsync(job, 0, 0, LogLevel.Warning);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Warnings);
 
@@ -2806,11 +2806,11 @@ namespace HordeServer.Tests.Issues
 			// Expected: Issue is marked resolved, however not verified
 			{
 				// resolved by bob
-				await IssueService.UpdateIssueAsync(issueId, resolvedById: _bobId);
+				await IssueService.UpdateIssueAsync(issueId, resolvedById: BobId);
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
 				Assert.AreEqual(0, issues.Count);
 				IIssue issue = (await IssueCollection.GetIssueAsync(issueId))!;
-				Assert.AreEqual(issue.ResolvedById, _bobId);
+				Assert.AreEqual(issue.ResolvedById, BobId);
 				Assert.IsNull(issue.VerifiedAt);
 			}
 
@@ -2819,13 +2819,13 @@ namespace HordeServer.Tests.Issues
 			// Expected: Existing issue is closed and verified, bob remains the resolver
 			{
 				// force closed by jerry
-				await IssueService.UpdateIssueAsync(issueId, forceClosedById: _jerryId);
+				await IssueService.UpdateIssueAsync(issueId, forceClosedById: JerryId);
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
 				Assert.AreEqual(0, issues.Count);
 
 				IIssue issue = (await IssueCollection.GetIssueAsync(issueId))!;
-				Assert.AreEqual(issue.ResolvedById, _bobId);
-				Assert.AreEqual(issue.ForceClosedByUserId, _jerryId);
+				Assert.AreEqual(issue.ResolvedById, BobId);
+				Assert.AreEqual(issue.ForceClosedByUserId, JerryId);
 				Assert.IsNotNull(issue.VerifiedAt);
 			}
 
@@ -2833,7 +2833,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job fails 25 hours after it is force closed
 			// Expected: A new issue is created
 			{
-				IJob job = CreateJob(_mainStreamId, 125, "Test Build", _graph, TimeSpan.FromHours(25));
+				IJob job = CreateJob(MainStreamId, 125, "Test Build", Graph, TimeSpan.FromHours(25));
 				await AddEventAsync(job, 0, 0, LogLevel.Warning);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Warnings);
 
@@ -2856,7 +2856,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job is created that doesn't update issues at CL 225 with a successful outcome
 			// Expected: No new issue is created
 			{
-				IJob job = CreateJob(_mainStreamId, 225, "Test Build", _graph, TimeSpan.FromHours(hour++), true, false);
+				IJob job = CreateJob(MainStreamId, 225, "Test Build", Graph, TimeSpan.FromHours(hour++), true, false);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
 				Assert.AreEqual(0, issues.Count);
@@ -2866,7 +2866,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job is created that doesn't update issues at CL 226 with a failure outcome
 			// Expected: No new issue is created
 			{
-				IJob job = CreateJob(_mainStreamId, 226, "Test Build", _graph, TimeSpan.FromHours(hour++), true, false);
+				IJob job = CreateJob(MainStreamId, 226, "Test Build", Graph, TimeSpan.FromHours(hour++), true, false);
 				await AddEventAsync(job, 0, 0, LogLevel.Error);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
@@ -2877,7 +2877,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job is created at an earlier CL than in #1, with a warning outcome 
 			// Expected: Default issue is created
 			{
-				IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph, TimeSpan.FromHours(hour++));
+				IJob job = CreateJob(MainStreamId, 105, "Test Build", Graph, TimeSpan.FromHours(hour++));
 				await AddEventAsync(job, 0, 0, LogLevel.Warning);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Warnings);
 
@@ -2893,7 +2893,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job is run which doesn't update issues, with a failure 
 			// Expected: Existing issue is not updated and remains a warning
 			{
-				IJob job = CreateJob(_mainStreamId, 225, "Test Build", _graph, TimeSpan.FromHours(hour++), true, false);
+				IJob job = CreateJob(MainStreamId, 225, "Test Build", Graph, TimeSpan.FromHours(hour++), true, false);
 				await AddEventAsync(job, 0, 0, LogLevel.Error);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -2908,7 +2908,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job is run with a new failure, when an existing issue is already open with only a warning
 			// Expected: A new issue is created rather than the existing issue being updated since the previous issue only contained a warning
 			{
-				IJob job = CreateJob(_mainStreamId, 225, "Test Build", _graph, TimeSpan.FromHours(hour++));
+				IJob job = CreateJob(MainStreamId, 225, "Test Build", Graph, TimeSpan.FromHours(hour++));
 				await AddEventAsync(job, 0, 0, LogLevel.Error);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -2930,30 +2930,30 @@ namespace HordeServer.Tests.Issues
 			// Main Stream
 
 			// last success
-			_perforce.AddChange(_mainStreamId, 22136421, bob, "Description", new string[] { "a/b.cpp" });
+			_perforce.AddChange(MainStreamId, 22136421, bob, "Description", new string[] { "a/b.cpp" });
 
 			// unrelated change, no job run on it, merges to release between breakages in that stream
-			_perforce.AddChange(_mainStreamId, 22136521, anne, "Description", new string[] { "a/b.cpp" });
+			_perforce.AddChange(MainStreamId, 22136521, anne, "Description", new string[] { "a/b.cpp" });
 
 			// change with a breakage in main
-			_perforce.AddChange(_mainStreamId, 22145160, bob, "Description", new string[] { "a/b.cpp" });
+			_perforce.AddChange(MainStreamId, 22145160, bob, "Description", new string[] { "a/b.cpp" });
 
 			// success
-			_perforce.AddChange(_mainStreamId, 22151893, bob, "Description", new string[] { "a/b.cpp" });
+			_perforce.AddChange(MainStreamId, 22151893, bob, "Description", new string[] { "a/b.cpp" });
 
 			// breaking change merged from release
-			_perforce.AddChange(_mainStreamId, 22166000, 22165119, bob, bob, "Description", new string[] { "a/b.cpp" });
+			_perforce.AddChange(MainStreamId, 22166000, 22165119, bob, bob, "Description", new string[] { "a/b.cpp" });
 
 			// Release Stream
 
 			// last success
-			_perforce.AddChange(_releaseStreamId, 22133008, bob, "Description", new string[] { "a/b.cpp" });
+			_perforce.AddChange(ReleaseStreamId, 22133008, bob, "Description", new string[] { "a/b.cpp" });
 
 			// unrelated change originating in main, no job run on it
-			_perforce.AddChange(_releaseStreamId, 22152050, 22136521, anne, anne, "Description", new string[] { "a/b.cpp" });
+			_perforce.AddChange(ReleaseStreamId, 22152050, 22136521, anne, anne, "Description", new string[] { "a/b.cpp" });
 
 			// unrelated breaking change
-			_perforce.AddChange(_releaseStreamId, 22165119, bob, "Description", new string[] { "a/b.cpp" });
+			_perforce.AddChange(ReleaseStreamId, 22165119, bob, "Description", new string[] { "a/b.cpp" });
 
 			string[] breakage1 =
 			{
@@ -2971,7 +2971,7 @@ namespace HordeServer.Tests.Issues
 			// #1
 			// Job runs successfully in release stream
 			{
-				IJob job = CreateJob(_releaseStreamId, 22133008, "Test Build", _graph, TimeSpan.FromHours(hours++));
+				IJob job = CreateJob(ReleaseStreamId, 22133008, "Test Build", Graph, TimeSpan.FromHours(hours++));
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 				await UpdateCompleteStepAsync(job, 0, 1, JobStepOutcome.Success);
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
@@ -2981,7 +2981,7 @@ namespace HordeServer.Tests.Issues
 			// #2
 			// Job runs successfully in main stream at a latest CL
 			{
-				IJob job = CreateJob(_mainStreamId, 22136421, "Test Build", _graph, TimeSpan.FromHours(hours++));
+				IJob job = CreateJob(MainStreamId, 22136421, "Test Build", Graph, TimeSpan.FromHours(hours++));
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 				await UpdateCompleteStepAsync(job, 0, 1, JobStepOutcome.Success);
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
@@ -2992,7 +2992,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job step encounters a hashed issue at CL 22145160
 			// Expected: Hashed issue type is created
 			{
-				IJob job = CreateJob(_mainStreamId, 22145160, "Test Build", _graph, TimeSpan.FromHours(hours++));
+				IJob job = CreateJob(MainStreamId, 22145160, "Test Build", Graph, TimeSpan.FromHours(hours++));
 				await ParseEventsAsync(job, 0, 0, breakage1);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -3006,7 +3006,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Job succeeds an hour later in CL 22151893
 			// Expected: Existing issue is closed
 			{
-				IJob job = CreateJob(_mainStreamId, 22151893, "Test Build", _graph, TimeSpan.FromHours(hours++));
+				IJob job = CreateJob(MainStreamId, 22151893, "Test Build", Graph, TimeSpan.FromHours(hours++));
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
@@ -3018,7 +3018,7 @@ namespace HordeServer.Tests.Issues
 			// Expected:New issue is created, and does not reopen the one in main
 			{
 
-				IJob job = CreateJob(_releaseStreamId, 22165119, "Test Build", _graph, TimeSpan.FromHours(hours++));
+				IJob job = CreateJob(ReleaseStreamId, 22165119, "Test Build", Graph, TimeSpan.FromHours(hours++));
 				await ParseEventsAsync(job, 0, 0, breakage2);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -3036,7 +3036,7 @@ namespace HordeServer.Tests.Issues
 			// Expected: Step is added to existing issue and summary is updated
 			{
 
-				IJob job = CreateJob(_mainStreamId, 22166000, "Test Build", _graph, TimeSpan.FromHours(hours++));
+				IJob job = CreateJob(MainStreamId, 22166000, "Test Build", Graph, TimeSpan.FromHours(hours++));
 				await ParseEventsAsync(job, 0, 1, breakage2);
 				await UpdateCompleteStepAsync(job, 0, 1, JobStepOutcome.Failure);
 
@@ -3061,7 +3061,7 @@ namespace HordeServer.Tests.Issues
 					@"BUILD FAILED: Command failed (Result:1): C:\Program Files (x86)\Incredibuild\xgConsole.exe ""d:\build\++UE5\Sync\Engine\Programs\AutomationTool\Saved\Logs\UAT_XGE.xml"" /Rebuild /NoLogo /ShowAgent /ShowTime /no_watchdog_thread. See logfile for details: 'xgConsole-2023.01.03-23.39.48.txt'"
 				};
 
-				IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Test Build", Graph);
 				await ParseEventsAsync(job, 0, 0, lines);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 
@@ -3087,7 +3087,7 @@ namespace HordeServer.Tests.Issues
 					@"BUILD FAILED: Command failed (Result:1): C:\Program Files (x86)\Incredibuild\xgConsole.exe ""d:\build\++UE5\Sync\Engine\Programs\AutomationTool\Saved\Logs\UAT_XGE.xml"" /Rebuild /NoLogo /ShowAgent /ShowTime /no_watchdog_thread. See logfile for details: 'xgConsole-2023.01.03-23.39.48.txt'"
 				};
 
-				IJob job = CreateJob(_mainStreamId, 120, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 120, "Test Build", Graph);
 				await ParseEventsAsync(job, 0, 0, lines);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 

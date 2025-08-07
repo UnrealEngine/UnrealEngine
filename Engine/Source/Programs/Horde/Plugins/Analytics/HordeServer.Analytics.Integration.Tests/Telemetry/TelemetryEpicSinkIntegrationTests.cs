@@ -116,7 +116,7 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 
 			await UpdateConfigAsync(config =>
 			{
-				config.Plugins.GetBuildConfig().GetStream(_mainStreamId).TelemetryStoreId = TelemetryStoreId.Default;
+				config.Plugins.GetBuildConfig().GetStream(MainStreamId).TelemetryStoreId = TelemetryStoreId.Default;
 				config.Plugins.AddAnalyticsTestConfig(analyticsConfig);
 			});
 
@@ -127,7 +127,7 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 					@"WARNING: Engine\Source\Programs\UnrealBuildTool\ProjectFiles\Rider\ToolchainInfo.cs: Missing copyright boilerplate"
 				};
 
-				IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Test Build", Graph);
 				await ParseEventsAsync(job, 0, 0, lines);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 			}

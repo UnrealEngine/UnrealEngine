@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Diagnostics;
-using System.Diagnostics.Metrics;
 using EpicGames.Core;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Pools;
@@ -57,7 +56,6 @@ namespace HordeServer.Agents.Fleet
 		private readonly AgentService _agentService;
 		private readonly IPoolCollection _poolCollection;
 		private readonly IDowntimeService _downtimeService;
-		private readonly Meter _meter;
 		private readonly IFleetManagerFactory _fleetManagerFactory;
 		private readonly IClock _clock;
 		private readonly IEnumerable<IPoolSizeStrategyFactory> _poolSizeStrategyFactories;
@@ -66,7 +64,6 @@ namespace HordeServer.Agents.Fleet
 		private readonly TimeSpan _defaultScaleOutCooldown;
 		private readonly TimeSpan _defaultScaleInCooldown;
 		private readonly IOptions<ComputeServerConfig> _staticComputeConfig;
-		private readonly IOptionsMonitor<ComputeConfig> _computeConfig;
 		private readonly Tracer _tracer;
 		private readonly ILogger<FleetService> _logger;
 
@@ -77,22 +74,18 @@ namespace HordeServer.Agents.Fleet
 			AgentService agentService,
 			IPoolCollection poolCollection,
 			IDowntimeService downtimeService,
-			Meter meter,
 			IFleetManagerFactory fleetManagerFactory,
 			IClock clock,
 			IEnumerable<IPoolSizeStrategyFactory> poolSizeStrategyFactories,
 			IOptions<ComputeServerConfig> staticComputeConfig,
-			IOptionsMonitor<ComputeConfig> computeConfig,
 			Tracer tracer,
 			ILogger<FleetService> logger)
 		{
 			_agentService = agentService;
 			_poolCollection = poolCollection;
 			_downtimeService = downtimeService;
-			_meter = meter;
 			_fleetManagerFactory = fleetManagerFactory;
 			_clock = clock;
-			_computeConfig = computeConfig;
 			_tracer = tracer;
 			_logger = logger;
 			_poolSizeStrategyFactories = poolSizeStrategyFactories;

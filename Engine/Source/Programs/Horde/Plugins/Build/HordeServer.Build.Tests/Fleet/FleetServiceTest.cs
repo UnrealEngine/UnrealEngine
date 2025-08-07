@@ -230,10 +230,9 @@ namespace HordeServer.Tests.Fleet
 			IOptions<ComputeServerConfig> serverSettingsOpt = ServiceProvider.GetRequiredService<IOptions<ComputeServerConfig>>();
 			serverSettingsOpt.Value.FleetManagerV2 = FleetManagerType.AwsReuse;
 
-			IOptionsMonitor<ComputeConfig> computeConfig = ServiceProvider.GetRequiredService<IOptionsMonitor<ComputeConfig>>();
 			FleetService service = new(
-				AgentService, PoolCollection, new DowntimeServiceStub(isDowntimeActive), Meter,
-				new StubFleetManagerFactory(fleetManager), Clock, ServiceProvider.GetRequiredService<IEnumerable<IPoolSizeStrategyFactory>>(), serverSettingsOpt, computeConfig, Tracer, loggerFactory.CreateLogger<FleetService>());
+				AgentService, PoolCollection, new DowntimeServiceStub(isDowntimeActive),
+				new StubFleetManagerFactory(fleetManager), Clock, ServiceProvider.GetRequiredService<IEnumerable<IPoolSizeStrategyFactory>>(), serverSettingsOpt, Tracer, loggerFactory.CreateLogger<FleetService>());
 
 			return service;
 		}

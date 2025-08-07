@@ -11,7 +11,6 @@ using HordeServer.Agents.Sessions;
 using HordeServer.Agents.Telemetry;
 using HordeServer.Auditing;
 using HordeServer.Server;
-using HordeServer.Users;
 using HordeServer.Utilities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -31,7 +30,6 @@ namespace HordeServer.Agents
 	{
 		readonly AgentService _agentService;
 		readonly IAgentTelemetryCollection _agentTelemetryCollection;
-		readonly IUserCollection _userCollection;
 		readonly ILeaseCollection _leaseCollection;
 		readonly IOptionsSnapshot<ComputeConfig> _computeConfig;
 		readonly Tracer _tracer;
@@ -40,11 +38,10 @@ namespace HordeServer.Agents
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public AgentsController(AgentService agentService, IAgentTelemetryCollection agentTelemetryCollection, IUserCollection userCollection, ILeaseCollection leaseCollection, IOptionsSnapshot<ComputeConfig> computeConfig, Tracer tracer, ILogger<AgentsController> logger)
+		public AgentsController(AgentService agentService, IAgentTelemetryCollection agentTelemetryCollection, ILeaseCollection leaseCollection, IOptionsSnapshot<ComputeConfig> computeConfig, Tracer tracer, ILogger<AgentsController> logger)
 		{
 			_agentService = agentService;
 			_agentTelemetryCollection = agentTelemetryCollection;
-			_userCollection = userCollection;
 			_leaseCollection = leaseCollection;
 			_computeConfig = computeConfig;
 			_tracer = tracer;

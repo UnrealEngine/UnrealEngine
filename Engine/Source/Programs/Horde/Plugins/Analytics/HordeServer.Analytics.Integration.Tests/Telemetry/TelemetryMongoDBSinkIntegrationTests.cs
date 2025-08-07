@@ -7,13 +7,10 @@ using HordeServer.Server;
 using HordeServer.Telemetry;
 using HordeServer.Telemetry.Metrics;
 using HordeServer.Tests.Issues;
-using HordeServer.VersionControl.Perforce;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using MongoDB.Driver;
-using StackExchange.Redis;
 
 namespace HordeServer.Analytics.Integration.Tests.Telemetry
 {
@@ -24,7 +21,6 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 	[TestClass]
 	public class TelemetryMongoDBSinkIntegrationTests : AbstractIssueServiceTests
 	{
-		ILogger<TelemetryMongoDBSinkIntegrationTests> _logger = CreateConsoleLogger<TelemetryMongoDBSinkIntegrationTests>();
 		protected override void ConfigureServices(IServiceCollection services)
 		{
 			base.ConfigureServices(services);
@@ -51,7 +47,7 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 
 			await UpdateConfigAsync(config =>
 			{
-				config.Plugins.GetBuildConfig().GetStream(_mainStreamId).TelemetryStoreId = TelemetryStoreId.Default;
+				config.Plugins.GetBuildConfig().GetStream(MainStreamId).TelemetryStoreId = TelemetryStoreId.Default;
 				config.Plugins.AddAnalyticsTestConfig(analyticsConfig);
 			});
 
@@ -66,7 +62,7 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 					@"WARNING: Engine\Source\Programs\UnrealBuildTool\ProjectFiles\Rider\ToolchainInfo.cs: Missing copyright boilerplate"
 				};
 
-				IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+				IJob job = CreateJob(MainStreamId, 105, "Test Build", Graph);
 				await ParseEventsAsync(job, 0, 0, lines);
 				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
 			}
