@@ -1824,6 +1824,32 @@ namespace UE { namespace TasksTests
 		// Restore original worker count
 		LowLevelTasks::FScheduler::Get().RestartWorkers();
 	}
+	
+	// This test will force the scheduling of a background task from the normal task which exercise some code in the scheduler
+	// to send the task to the global queue and always wake up a worker since background tasks can't run on normal threads.
+	TEST_CASE_NAMED(FTaskGraphBackgroundWithNormalAsPrereq, "System::Core::Async::Tasks::BackgroundWithNormalAsPrereq", "[.][ApplicationContextMask][EngineFilter]")
+	{
+		for (int32 Index = 0; Index < 100; ++Index)
+		{
+			UE::Tasks::FTask Task =
+				UE::Tasks::Launch(
+					TEXT("Task"),
+					[] { },
+					UE::Tasks::Launch(TEXT("Task"), [] { }), // Launch Normal task first and use it as prereq for the background one
+					LowLevelTasks::ETaskPriority::BackgroundNormal
+				);
+
+			double StartTime = FPlatformTime::Seconds();
+			while (!Task.IsCompleted())
+			{
+				if (FPlatformTime::Seconds() - StartTime > 10.0f)
+				{
+					FAIL_CHECK(TEXT("Test is likely deadlocked, aborting."));
+					return;
+				}
+			}
+		}
+	}
 
 #if PLATFORM_SUPPORTS_ASYMMETRIC_FENCES
 	TEST_CASE_NAMED(FAsymmetricThreadFence, "System::Core::Async::AsymmetricThreadFence", "[.][ApplicationContextMask][EngineFilter]")

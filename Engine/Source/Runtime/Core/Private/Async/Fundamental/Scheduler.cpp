@@ -540,9 +540,15 @@ namespace LowLevelTasks
 			if ((bIsBackgroundTask && !bIsBackgroundWorker) || bIsStandbyWorker)
 			{
 				QueuePreference = EQueuePreference::GlobalQueuePreference;
-			}
 
-			bWakeUpWorker |= bIsStandbyWorker || CachedLocalQueue == nullptr;
+				// Always wake up a worker if we're scheduling a background task from a foreground thread
+				// since foreground threads are not allowed to process them.
+				bWakeUpWorker = true;
+			}
+			else
+			{
+				bWakeUpWorker |= CachedLocalQueue == nullptr;
+			}
 
 			// Always force local queue usage when launching from the game thread to minimize cost.
 			if (CachedLocalQueue && CachedLocalQueue == GameThreadLocalQueue.Get())
