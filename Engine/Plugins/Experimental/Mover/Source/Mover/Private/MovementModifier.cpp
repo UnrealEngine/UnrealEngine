@@ -542,7 +542,7 @@ bool FMovementModifierGroup::ShouldReconcile(const FMovementModifierGroup& Other
 	if (ActiveModifiers.Num() != Other.ActiveModifiers.Num() ||
 		QueuedModifiers.Num() != Other.QueuedModifiers.Num())
 	{
-		return false;
+		return true;
 	}
 
 
@@ -550,7 +550,7 @@ bool FMovementModifierGroup::ShouldReconcile(const FMovementModifierGroup& Other
 	{
 		if (ActiveModifiers[i]->GetScriptStruct() != Other.ActiveModifiers[i]->GetScriptStruct())
 		{
-			return false;
+			return true;
 		}
 	}
 
@@ -558,9 +558,9 @@ bool FMovementModifierGroup::ShouldReconcile(const FMovementModifierGroup& Other
 	{
 		if (QueuedModifiers[i]->GetScriptStruct() != Other.QueuedModifiers[i]->GetScriptStruct())
 		{
-			return false;
+			return true;
 		}
 	}
 
-	return true;
+	return false;
 }
