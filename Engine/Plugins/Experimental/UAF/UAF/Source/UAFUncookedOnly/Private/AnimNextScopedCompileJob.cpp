@@ -143,6 +143,21 @@ FScopedCompileJob::~FScopedCompileJob()
 					continue;
 				}
 
+				Asset->CompilationState = [&EditorData]()
+				{
+					if (EditorData->bErrorsDuringCompilation)
+					{
+						return EAnimNextRigVMAssetState::CompiledWithErrors;
+					}
+
+					if (EditorData->bWarningsDuringCompilation)
+					{
+						return EAnimNextRigVMAssetState::CompiledWithWarnings;
+					}
+
+					return EAnimNextRigVMAssetState::CompiledWithSuccess;
+				}();			
+
 				if (!EditorData->bSuspendCompilationNotifications)
 				{
 					UAnimNextRigVMAsset::OnCompileJobFinished().Broadcast(Asset);

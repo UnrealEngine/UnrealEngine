@@ -35,6 +35,8 @@
 #include "AnimNextExports.h"
 #include "AnimNextScopedCompileJob.h"
 #include "AnimNextSharedVariableNode.h"
+#include "ScopedTransaction.h"
+#include "Misc/UObjectToken.h"
 #include "Styling/SlateIconFinder.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextUncookedOnlyUtils"
@@ -61,8 +63,6 @@ FInstancedPropertyBag FUtils::MakePropertyBagForEditorData(const UAnimNextRigVMA
 {
 	ensureMsgf(InEditorData == InCompileContext.GetOwningAssetEditorData(), TEXT("Crossing RigVM asset with a different asset's compile context. Expect incorrect memory layout / variable generation"));
 
-	FMessageLog Log("AnimNextCompilerResults");
-	
 	struct FStructEntryInfo
 	{
 		FName Name;
@@ -79,18 +79,19 @@ FInstancedPropertyBag FUtils::MakePropertyBagForEditorData(const UAnimNextRigVMA
 	StructEntryInfos.Reserve(InEditorData->Entries.Num() + ProgrammaticVariables.Num());
 	int32 NumPublicVariables = 0;
 
-	auto AddVariable = [&Log, &NumPublicVariables, &StructEntryInfos, &EntryInfoIndexMap](FName InName, const FAnimNextParamType& InType, EAnimNextExportAccessSpecifier InAccess, TConstArrayView<uint8> InValue, EPropertyFlags InFlags)
+	UAnimNextRigVMAsset* Asset = GetAsset<UAnimNextRigVMAsset>(InEditorData);
+	auto AddVariable = [Asset, &NumPublicVariables, &StructEntryInfos, &EntryInfoIndexMap, &InCompileContext](FName InName, const FAnimNextParamType& InType, EAnimNextExportAccessSpecifier InAccess, TConstArrayView<uint8> InValue, EPropertyFlags InFlags)
 	{
 		if(!InType.IsValid())
 		{
-			Log.Error(FText::Format(LOCTEXT("InvalidVariableTypeFound", "Variable '{0}' with invalid type found"), FText::FromName(InName)));
+			InCompileContext.GetAssetCompileContext().Error(Asset, LOCTEXT("InvalidVariableTypeFound", " @@ Variable '{0}' with invalid type found"), FText::FromName(InName));
 			return;
 		}
 
 		// Check for conflicts
 		if(EntryInfoIndexMap.Contains(InName))
 		{
-			Log.Error(FText::Format(LOCTEXT("DuplicateVariableFound", "Variable '{0}' with duplicate name found"), FText::FromName(InName)));
+			InCompileContext.GetAssetCompileContext().Error(Asset, LOCTEXT("DuplicateVariableFound", " @@ Variable '{0}' with duplicate name found"), FText::FromName(InName));
 			return;
 		}
 
@@ -196,12 +197,35 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNext
 	TSet<const UAnimNextRigVMAsset*> SharedVariableAssets;
 	TSet<const UScriptStruct*> SharedVariableStructs;
 
-	FMessageLog Log("AnimNextCompilerResults");
-
 	for(UAnimNextRigVMAssetEntry* Entry : EditorData->Entries)
 	{
-		if(const UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
+		if(UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
 		{
+
+			auto SharedAssetEntryError = [InAsset, EditorData, SharedVariablesEntry, &OutCompileContext](const FText& InMessage)
+			{
+				TWeakObjectPtr<UAnimNextRigVMAssetEditorData> WeakEditorData = EditorData;
+				TWeakObjectPtr<UAnimNextSharedVariablesEntry> WeakEntry = SharedVariablesEntry;
+					
+				TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Error);
+				Message->AddToken(FUObjectToken::Create(InAsset));
+				Message->AddText(LOCTEXT("InvalidSharedVariableAssetFound", "Invalid shared variables entry found ({0})"), FText::FromString(SharedVariablesEntry->GetObjectPath().ToString()));
+				Message->AddToken(FActionToken::Create(LOCTEXT("RemoveSharedVariablesEntry", "Remove Shared Variables entry"), LOCTEXT("RemoveSharedVariablesEntryDesc", "Removes the Shared Variables entry from the asset."), FOnActionTokenExecuted::CreateLambda([WeakEditorData, WeakEntry]()
+					{
+						UAnimNextRigVMAssetEditorData* EditorData = WeakEditorData.Get();
+						UAnimNextSharedVariablesEntry* Entry = WeakEntry.Get();
+						if (EditorData && Entry)
+						{
+							FScopedTransaction Transaction(LOCTEXT("RemoveSharedVariablesTransactionDesc", "Removing Shared Variables entry"));
+							EditorData->RemoveEntry(Entry);
+						}						
+					
+					}), true));						
+
+
+				OutCompileContext.GetAssetCompileContext().Message(Message);
+			};
+			
 			switch (SharedVariablesEntry->GetType())
 			{
 			case EAnimNextSharedVariablesType::Asset:
@@ -209,13 +233,13 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNext
 					const UAnimNextSharedVariables* SharedVariablesAsset = SharedVariablesEntry->GetAsset();
 					if (SharedVariablesAsset == nullptr)
 					{
-						Log.Error(FText::Format(LOCTEXT("InvalidSharedVariableAssetFound", "Invalid shared variables asset found ({0})"), FText::FromString(SharedVariablesEntry->GetObjectPath().ToString())));
+						SharedAssetEntryError(FText::Format(LOCTEXT("InvalidSharedVariableAssetFound", "Invalid shared variables entry found ({0})"), FText::FromString(SharedVariablesEntry->GetObjectPath().ToString())));						
 						continue;
 					}
 
 					if (SharedVariableAssets.Contains(SharedVariablesAsset))
 					{
-						Log.Error(FText::Format(LOCTEXT("DuplicateSharedVariableAssetFound", "Duplicate shared variables asset found ({0})"), FText::FromString(SharedVariablesEntry->GetObjectPath().ToString())));
+						SharedAssetEntryError(FText::Format(LOCTEXT("DuplicateSharedVariableAssetFound", "Duplicate shared variables entry found ({0})"), FText::FromString(SharedVariablesEntry->GetObjectPath().ToString())));						
 						continue;
 					}
 
@@ -227,13 +251,13 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNext
 					const UScriptStruct* SharedVariablesStruct = SharedVariablesEntry->GetStruct();
 					if (SharedVariablesStruct == nullptr)
 					{
-						Log.Error(FText::Format(LOCTEXT("InvalidSharedVariableStructFound", "Invalid shared variables struct found ({0})"), FText::FromString(SharedVariablesEntry->GetObjectPath().ToString())));
+						SharedAssetEntryError(FText::Format(LOCTEXT("InvalidSharedVariableStructFound", "Invalid shared variables struct found ({0})"), FText::FromString(SharedVariablesEntry->GetObjectPath().ToString())));
 						continue;
 					}
 
 					if (SharedVariableStructs.Contains(SharedVariablesStruct))
 					{
-						Log.Error(FText::Format(LOCTEXT("DuplicateSharedVariableStructFound", "Duplicate shared variables struct found ({0})"), FText::FromString(SharedVariablesEntry->GetObjectPath().ToString())));
+						SharedAssetEntryError(FText::Format(LOCTEXT("DuplicateSharedVariableStructFound", "Duplicate shared variables struct found ({0})"), FText::FromString(SharedVariablesEntry->GetObjectPath().ToString())));						
 						continue;
 					}
 
@@ -283,14 +307,14 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNext
 	{
 		if (!InAsset->DefaultInjectionSite.IsValid())
 		{
-			Log.Error(FText::Format(LOCTEXT("MissingDefaultInjectionSiteError", "Could not find default injection site: {0}"), FText::FromName(EditorData->DefaultInjectionSiteReference.GetName())));
+			OutCompileContext.GetAssetCompileContext().Error(InAsset, LOCTEXT("MissingDefaultInjectionSiteError", "@@ Could not find default injection site: {0}"), FText::FromName(EditorData->DefaultInjectionSiteReference.GetName()));
 		}
 		else
 		{
 			// Warn about using the deprecated name-based path
 			if (EditorData->DefaultInjectionSiteReference.GetObject() == nullptr)
 			{
-				Log.Warning(FText::Format(LOCTEXT("DeprecatedNamedInjectionSiteWarning", "Default injection site '{0}' uses a name-based reference. Please select a full reference to an asset's variable."), FText::FromName(EditorData->DefaultInjectionSiteReference.GetName())));
+				OutCompileContext.GetAssetCompileContext().Warning(InAsset, LOCTEXT("DeprecatedNamedInjectionSiteWarning", "@@ Default injection site '{0}' uses a name-based reference. Please select a full reference to an asset's variable."), FText::FromName(EditorData->DefaultInjectionSiteReference.GetName()));
 			}
 
 			InAsset->DefaultInjectionSite = EditorData->DefaultInjectionSiteReference; 

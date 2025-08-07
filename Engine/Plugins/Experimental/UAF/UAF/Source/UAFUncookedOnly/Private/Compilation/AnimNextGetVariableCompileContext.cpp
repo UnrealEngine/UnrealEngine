@@ -26,3 +26,8 @@ const UAnimNextRigVMAssetEditorData* FAnimNextGetVariableCompileContext::GetOwni
 {
 	return CompilerContext.OwningAssetEditorData;
 }
+
+const FAnimNextRigVMAssetCompileContext& FAnimNextGetVariableCompileContext::GetAssetCompileContext() const
+{
+	return CompilerContext;
+}

@@ -250,6 +250,7 @@ protected:
 	friend struct FAnimNextSchemaAction_Variable;
 	friend struct FAnimNextModuleTests;
 	friend struct FAnimNextAnimationGraphTests;
+	friend FAnimNextRigVMAssetCompileContext;
 
 	// UObject interface
 	UE_API virtual void Serialize(FArchive& Ar) override;
@@ -578,7 +579,8 @@ protected:
 	UE_API void ClearErrorInfoForAllEdGraphs();
 
 	// Handle compiler reporting
-	UE_API void HandleReportFromCompiler(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage);
+	UE_API void HandleReportFromCompiler(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage) const;
+	UE_API void HandleMessageFromCompiler(TSharedRef<FTokenizedMessage> InMessage, bool bAddMessageToLog = true) const;
 
 	// Support extra references in GC
 	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
@@ -712,8 +714,8 @@ protected:
 	TObjectPtr<UAnimNextEdGraph> FunctionLibraryEdGraph;
 
 	bool bAutoRecompileVM = true;
-	bool bErrorsDuringCompilation = false;
-	bool bWarningsDuringCompilation = false;
+	mutable bool bErrorsDuringCompilation = false;
+	mutable bool bWarningsDuringCompilation = false;
 	bool bSuspendModelNotificationsForSelf = false;
 	bool bSuspendAllNotifications = false;
 	bool bCompileInDebugMode = false;

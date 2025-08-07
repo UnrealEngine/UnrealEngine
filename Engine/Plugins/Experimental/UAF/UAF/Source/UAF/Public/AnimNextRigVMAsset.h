@@ -34,7 +34,18 @@ namespace UE::UAF
 namespace UE::UAF::UncookedOnly
 {
 	struct FUtils;
+	class FScopedCompileJob;
 }
+
+#if WITH_EDITORONLY_DATA
+UENUM()
+enum class EAnimNextRigVMAssetState : uint8
+{
+	CompiledWithErrors,
+	CompiledWithWarnings,
+	CompiledWithSuccess
+};
+#endif // WITH_EDITORONLY_DATA
 
 /** Base class for all AnimNext assets that can host RigVM logic */
 UCLASS(MinimalAPI, Abstract)
@@ -52,6 +63,7 @@ protected:
 	friend FUAFInstanceVariableData;
 	friend UE::UAF::FInjectionInfo;
 	friend UE::UAF::FAnimGraphBuilderContext;
+	friend UE::UAF::UncookedOnly::FScopedCompileJob;
 
 	UE_API UAnimNextRigVMAsset(const FObjectInitializer& ObjectInitializer);
 
@@ -132,6 +144,9 @@ protected:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(VisibleAnywhere, Instanced, Category = "Editor Data", meta = (ShowInnerProperties))
 	TObjectPtr<UObject> EditorData;
+
+	UPROPERTY(transient)
+	EAnimNextRigVMAssetState CompilationState;
 #endif
 };
 

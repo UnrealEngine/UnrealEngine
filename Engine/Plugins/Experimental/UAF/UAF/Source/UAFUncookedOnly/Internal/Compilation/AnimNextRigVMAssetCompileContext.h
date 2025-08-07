@@ -9,6 +9,8 @@
 #include "Compilation/AnimNextProgrammaticFunctionHeader.h"
 #include "Variables/AnimNextProgrammaticVariable.h"
 
+#define UE_API UAFUNCOOKEDONLY_API
+
 class URigVMGraph;
 class UAnimNextRigVMAssetEditorData;
 
@@ -26,6 +28,49 @@ public:
 		: OwningAssetEditorData(InOwningAssetEditorData)
 	{
 	}
+
+#if WITH_EDITOR
+	template<typename... ArgTypes>
+	void Error(UObject* Object, FTextFormat Format, ArgTypes... Args) const
+	{
+		Message(EMessageSeverity::Error, Object, FText::Format(Format, Args...));
+	}
+
+	template<typename... ArgTypes>
+	void Error(FTextFormat Format, ArgTypes... Args) const
+	{
+		Message(EMessageSeverity::Error, OwningAssetEditorData, FText::Format(Format, Args...));
+	}
+
+	template<typename... ArgTypes>
+	void Warning(UObject* Object, FTextFormat Format, ArgTypes... Args) const
+	{
+		Message(EMessageSeverity::Warning, Object, FText::Format(Format, Args...));
+	}
+
+	template<typename... ArgTypes>
+	void Warning(FTextFormat Format, ArgTypes... Args) const
+	{
+		Message(EMessageSeverity::Warning, OwningAssetEditorData, FText::Format(Format, Args...));
+	}
+
+	template<typename... ArgTypes>
+	void Info(UObject* Object, FTextFormat Format, ArgTypes... Args) const
+	{
+		Message(EMessageSeverity::Info, Object, FText::Format(Format, Args...));
+	}
+
+	template<typename... ArgTypes>
+	void Info(FTextFormat Format, ArgTypes... Args) const
+	{
+		Message(EMessageSeverity::Info, OwningAssetEditorData, FText::Format(Format, Args...));
+	}
+	
+	UE_API void Message(TSharedRef<FTokenizedMessage> InMessage) const;
+
+private:
+	UE_API void Message(EMessageSeverity::Type Severity, UObject* Object, const FText& Message) const;
+#endif // WITH_EDITOR
 
 private:
 	friend class UAnimNextRigVMAssetEditorData;
@@ -52,3 +97,4 @@ protected:
 	const UAnimNextRigVMAssetEditorData* OwningAssetEditorData;
 };
 
+#undef UE_API // UAFUNCOOKEDONLY_API

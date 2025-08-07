@@ -2644,7 +2644,7 @@ void UAnimNextRigVMAssetEditorData::GetAllVariables(TArray<FVariableInfo>& OutVa
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::HandleReportFromCompiler(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage)
+void UAnimNextRigVMAssetEditorData::HandleReportFromCompiler(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage) const
 {
 	if (bSuspendCompilerReports)
 	{
@@ -2689,13 +2689,6 @@ void UAnimNextRigVMAssetEditorData::HandleReportFromCompiler(EMessageSeverity::T
 			Message = Log.Error(*InMessage);
 		}
 
-		// see UnitTest "ControlRig.Basics.OrphanedPins" to learn why errors are suppressed this way
-		if (!VMCompileSettings.SurpressErrors)
-		{ 
-			FScriptExceptionHandler::Get().HandleException(ELogVerbosity::Error, *InMessage, *FString());
-		}
-
-		bErrorsDuringCompilation = true;
 	}
 	else if (InSeverity == EMessageSeverity::Warning)
 	{
@@ -2707,10 +2700,6 @@ void UAnimNextRigVMAssetEditorData::HandleReportFromCompiler(EMessageSeverity::T
 		{
 			Message = Log.Warning(*InMessage);
 		}
-
-		FScriptExceptionHandler::Get().HandleException(ELogVerbosity::Warning, *InMessage, *FString());
-
-		bWarningsDuringCompilation = true;
 	}
 	else
 	{
@@ -2722,8 +2711,6 @@ void UAnimNextRigVMAssetEditorData::HandleReportFromCompiler(EMessageSeverity::T
 		{
 			Message = Log.Note(*InMessage);
 		}
-
-		UE_LOG(LogAnimation, Display, TEXT("%s"), *InMessage);
 	}
 
 	if (URigVMEdGraphNode* EdGraphNode = Cast<URigVMEdGraphNode>(SubjectForMessage))
@@ -2738,6 +2725,54 @@ void UAnimNextRigVMAssetEditorData::HandleReportFromCompiler(EMessageSeverity::T
 		}
 
 		EdGraphNode->bHasCompilerMessage = EdGraphNode->ErrorType <= int32(EMessageSeverity::Info);
+	}
+
+	if (Message.IsValid())
+	{
+		HandleMessageFromCompiler(Message.ToSharedRef(), false);
+	}
+}
+
+void UAnimNextRigVMAssetEditorData::HandleMessageFromCompiler(TSharedRef<FTokenizedMessage> InMessage, bool bAddMessageToLog) const
+{
+	if (bSuspendCompilerReports)
+	{
+		return;
+	}
+
+	FCompilerResultsLog& Log = UE::UAF::UncookedOnly::FScopedCompileJob::GetLog();
+	
+	TSharedPtr<FTokenizedMessage> Message;
+	if (InMessage->GetSeverity() == EMessageSeverity::Error)
+	{
+		// see UnitTest "ControlRig.Basics.OrphanedPins" to learn why errors are suppressed this way
+		if (VMCompileSettings.SurpressErrors)
+		{
+			Log.bSilentMode = true;
+		}
+		
+		// see UnitTest "ControlRig.Basics.OrphanedPins" to learn why errors are suppressed this way
+		if (!VMCompileSettings.SurpressErrors)
+		{ 
+			FScriptExceptionHandler::Get().HandleException(ELogVerbosity::Error, *InMessage->ToText().ToString(), *FString());
+		}
+
+		bErrorsDuringCompilation = true;
+	}
+	else if (InMessage->GetSeverity() == EMessageSeverity::Warning)
+	{
+		FScriptExceptionHandler::Get().HandleException(ELogVerbosity::Warning, *InMessage->ToText().ToString(), *FString());
+
+		bWarningsDuringCompilation = true;
+	}
+	else
+	{
+		UE_LOG(LogAnimation, Display, TEXT("%s"), *InMessage->ToText().ToString());
+	}
+
+	if (bAddMessageToLog)
+	{		
+		Log.AddTokenizedMessage(InMessage);
 	}
 }
 

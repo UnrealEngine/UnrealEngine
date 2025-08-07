@@ -173,9 +173,28 @@ void FAnimNextModuleInstance::Initialize()
 
 	check(IsInGameThread());
 
-	check(Object)
+	check(Object);
+	if (!Object)
+	{
+		return;
+	}
+	
 	const UAnimNextModule* Module = GetModule();
+
 	check(Module);
+	if (Module)
+	{
+#if WITH_EDITOR
+		if (Module->CompilationState == EAnimNextRigVMAssetState::CompiledWithErrors)
+		{
+			return;
+		}
+#endif
+	}
+	else
+	{
+		return;
+	}
 
 	UWorld* World = Object->GetWorld();
 	if(World)

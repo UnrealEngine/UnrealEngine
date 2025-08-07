@@ -22,6 +22,8 @@ public:
 	UE_API const TArray<FAnimNextProgrammaticVariable>& GetProgrammaticVariables() const;
 	UE_API TArray<FAnimNextProgrammaticVariable>& GetMutableProgrammaticVariables();
 	UE_API const UAnimNextRigVMAssetEditorData* GetOwningAssetEditorData() const;
+	
+	UE_API const FAnimNextRigVMAssetCompileContext& GetAssetCompileContext() const;
 
 protected:
 
