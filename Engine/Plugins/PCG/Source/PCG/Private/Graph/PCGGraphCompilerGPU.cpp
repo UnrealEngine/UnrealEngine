@@ -434,6 +434,22 @@ void FPCGGraphCompilerGPU::ExpandGPUNodeKernelsToTasks(
 						// Match - add a new input wire to the new task.
 						FPCGGraphTaskInput& NewTaskInput = NewKernelTask.Inputs.Add_GetRef(*OriginalTaskInput);
 
+						// Resolve dynamic pin type here to simplify later logic.
+						// todo_pcg: Possibly the graph compiler should resolve dynamic pins during compilation. In a quick test this broke dynamic culling logic
+						// due to mismatching pin properties.
+						if (NewTaskInput.UpstreamPin)
+						{
+							const UPCGSettings* ProducerSettings = InOutCompiledTasks[NewTaskInput.TaskId].Node ? InOutCompiledTasks[NewTaskInput.TaskId].Node->GetSettings() : nullptr;
+							const UPCGPin* ProducerPin = InOutCompiledTasks[NewTaskInput.TaskId].Node
+								? InOutCompiledTasks[NewTaskInput.TaskId].Node->GetOutputPin(NewTaskInput.UpstreamPin->Label)
+								: nullptr;
+
+							if (ProducerSettings && ProducerPin)
+							{
+								NewTaskInput.UpstreamPin->AllowedTypes = ProducerSettings->GetCurrentPinTypes(ProducerPin);
+							}
+						}
+
 						// Update the pin properties with those specified by the kernel.
 						NewTaskInput.DownstreamPin = KernelInputProps;
 					}
@@ -926,13 +942,6 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 		}
 		else
 		{
-			// Resolve current pin type.
-			const UPCGPin* ProducerPin = InCompiledTasks[InProducerTaskId].Node ? InCompiledTasks[InProducerTaskId].Node->GetOutputPin(PinProperties.Label) : nullptr;
-			if (ProducerSettings && ProducerPin)
-			{
-				PinProperties.AllowedTypes = ProducerSettings->GetCurrentPinTypes(ProducerPin);
-			}
-
 			// Use default logic for DI creation.
 			DataInterface = PCGComputeHelpers::CreateOutputPinDataInterface(Params);
 		}
