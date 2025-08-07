@@ -783,6 +783,15 @@ public:
 	 */
 	void UpdateCharacterPreviewMaterial(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterial);
 
+	/**
+	* Compare the face textures for the two supplied characters
+	* Does NOT require the characters to have been added for edit
+	* Returns true if face textures are identical to within the specifed tolerance for each channel of each pixel, false otherwise
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Testing")
+	static bool CompareFaceTextures(const UMetaHumanCharacter* InCharacter1, const UMetaHumanCharacter* InCharacter2, int32 InPixelTolerance);
+
+
 	/** Callback when downloading textures state changes in editor */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FMetaHumanOnDownloadingTexturesStateChanged, TNotNull<const UMetaHumanCharacter*>);
 	FMetaHumanOnDownloadingTexturesStateChanged OnDownloadingTexturesStateChanged;
@@ -970,6 +979,7 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Testing")
 	bool CompareFaceState(const UMetaHumanCharacter* InCharacter1, const UMetaHumanCharacter* InCharacter2, float InTolerance) const;
+
 
 	/** 
 	 * Returns a reference to a delegate that fires whenever the face editing state of the given character is modified.
@@ -1306,6 +1316,14 @@ public:
 	void CommitBodyState(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InState, EBodyMeshUpdateMode InUpdateMode = EBodyMeshUpdateMode::Full);
 
 	/**
+	* Evaluate the body state for each of the supplied characters, and compare the vertices and vertex normals
+	* Requires the characters to have been added for edit using TryAddObjectToEdit
+	* Returns true if all corresponding vertices and vertex normals are within InTolerance of each other in terms of vector norm
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Testing")
+	bool CompareBodyState(const UMetaHumanCharacter* InCharacter1, const UMetaHumanCharacter* InCharacter2, float InTolerance) const;
+
+	/**
 	 * Commits the Body State of the given Character to be serialized. This needs to be done after after using the
 	 * sculpting or blending APIs to persist the changes
 	 * Requires the character to be added for edit using TryAddObjectToEdit
@@ -1371,9 +1389,15 @@ public:
 	EImportErrorCode ImportFromBodyDna(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InBodyDna, const FImportBodyFromDNAParams& InImportOptions);
 
 	/**
-	 * Fits the Character body state to the conformed mesh of the input asset, which must be a SkelMesh or Static Mesh which has the correct number of vertices.
+	 * @brief Fits the Character body state to the conformed mesh of the input asset, which must be a SkelMesh or Static Mesh which has the correct number of vertices.
+	 * 	 
+	 * @param InMetaHumanCharacter The character to import the body template mesh to
+	 * @param InTemplateMesh The head mesh (either StaticMesh or SkelMesh) which much match the topology of a MetaHuman head mesh
+	 * @param InBodyFitOptions the fitting options used during the fitting process
+	 * @return code indicating success or failure
 	 */
-	EImportErrorCode ImportFromBodyTemplate(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
+	UFUNCTION(BlueprintCallable, Category = "Conforming")
+	EImportErrorCode ImportFromBodyTemplate(UMetaHumanCharacter* InMetaHumanCharacter, UObject* InTemplateMesh, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
 
 	/**
 	 * Get the data for performing import from body template mesh

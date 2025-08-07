@@ -251,6 +251,53 @@ namespace UE::MetaHuman
 	// True if TryAddObjectToEdit is running
 	// TODO: Make this a member of the subsystem
 	static bool bIsAddingObjectToEdit = false;
+
+
+
+	static TArray<uint8> GetTextureRawBytes(const UTexture2D* InTexture)
+	{
+		// get the raw data from the supplied texture
+		TArray<uint8> OutBytes;
+
+		const FTexturePlatformData* PlatformData = InTexture->GetPlatformData();
+
+		if (!InTexture || !PlatformData || PlatformData->Mips.Num() == 0)
+		{
+			return OutBytes;
+		}
+
+		const FTexture2DMipMap& Mip = PlatformData->Mips[0];
+		const int32 Width = Mip.SizeX;
+		const int32 Height = Mip.SizeY;
+		OutBytes.SetNumUninitialized(Width * Height * 4);
+
+		const void* RawData = Mip.BulkData.LockReadOnly();
+		FMemory::Memcpy(OutBytes.GetData(), RawData, OutBytes.Num());
+		Mip.BulkData.Unlock();
+
+		return OutBytes;
+	}
+
+	bool CompareBuffers(const FSharedBuffer& InBuffer1, const FSharedBuffer& InBuffer2, int32 InTolerance = 1)
+	{
+		if (InBuffer1.GetSize() != InBuffer2.GetSize())
+		{
+			return false;
+		}
+
+		const uint8* Data1 = static_cast<const uint8*>(InBuffer1.GetData());
+		const uint8* Data2 = static_cast<const uint8*>(InBuffer2.GetData());
+
+		for (int32 I = 0; I < InBuffer1.GetSize(); ++I)
+		{
+			if (FMath::Abs(int32(Data1[I]) - int32(Data2[I])) > InTolerance)
+			{
+				return false; 
+			}
+		}
+
+		return true;
+	}
 }
 
 FMetaHumanCharacterEditorData::FMetaHumanCharacterEditorData()
@@ -635,7 +682,7 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(UMetaHumanCharacter*
 
 	// When loading texture sources, we need to ensure everything is loaded since the texture objects of the preview actor 
 	// are populated at load time only and CachedSynthesizedImages are not used
-	const bool bBlockUntilComplete = InCharacter->HasHighResolutionTextures();
+	bool bBlockUntilComplete = InCharacter->HasHighResolutionTextures();
 
 	const FEditorDataForCharacterCreationParams EditorDataForCharacterCreationParams =
 	{
@@ -1720,6 +1767,43 @@ void UMetaHumanCharacterEditorSubsystem::CommitFaceState(UMetaHumanCharacter* In
 	CommitFaceState(InCharacter, GetFaceState(InCharacter));
 }
 
+bool UMetaHumanCharacterEditorSubsystem::CompareFaceTextures(const UMetaHumanCharacter* InCharacter1, const UMetaHumanCharacter* InCharacter2, int32 InPixelTolerance)
+{
+	if (!IsValid(InCharacter1))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "CompareFaceTextures called with invalid character 1");
+		return false;
+	}
+
+	if (!IsValid(InCharacter2))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "CompareFaceTextures called with invalid character 2");
+		return false;
+	}
+
+	for (const TPair<EFaceTextureType, FMetaHumanCharacterTextureInfo>& FaceTextureInfoPair : InCharacter1->SynthesizedFaceTexturesInfo)
+	{
+		EFaceTextureType TextureType = FaceTextureInfoPair.Key;
+		const FString TextureTypeString = StaticEnum<EFaceTextureType>()->GetNameStringByValue((int64)TextureType);
+
+		FSharedBuffer SynthesizedImageBuffer1 = InCharacter1->GetSynthesizedFaceTextureDataAsync(TextureType).Get();
+		FSharedBuffer SynthesizedImageBuffer2 = InCharacter2->GetSynthesizedFaceTextureDataAsync(TextureType).Get();
+
+		if (!SynthesizedImageBuffer1.IsNull() && !SynthesizedImageBuffer2.IsNull())
+		{
+			const bool bBuffersSame = UE::MetaHuman::CompareBuffers(SynthesizedImageBuffer1, SynthesizedImageBuffer2, InPixelTolerance);
+			if (!bBuffersSame)
+			{
+				UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Synthesized face textures for {TextureType} are different for characters {Character1} and {Character2}", TextureTypeString, InCharacter1->GetName(), InCharacter2->GetName());
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+
 bool UMetaHumanCharacterEditorSubsystem::CompareFaceState(const UMetaHumanCharacter* InCharacter1, const UMetaHumanCharacter* InCharacter2, float InTolerance) const
 {
 	if (!IsValid(InCharacter1))
@@ -1782,6 +1866,71 @@ bool UMetaHumanCharacterEditorSubsystem::CompareFaceState(const UMetaHumanCharac
 
 	return true;
 }
+
+
+bool UMetaHumanCharacterEditorSubsystem::CompareBodyState(const UMetaHumanCharacter* InCharacter1, const UMetaHumanCharacter* InCharacter2, float InTolerance) const
+{
+	if (!IsValid(InCharacter1))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "CompareBodyState called with invalid character 1");
+		return false;
+	}
+
+	if (!IsObjectAddedForEditing(InCharacter1))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "CompareBodyState called with {Character} that is not not added for editing", InCharacter1->GetName());
+		return false;
+	}
+
+	if (!IsValid(InCharacter2))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "CompareBodyState called with invalid character 2");
+		return false;
+	}
+
+	if (!IsObjectAddedForEditing(InCharacter2))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "CompareBodyState called with {Character} that is not not added for editing", InCharacter2->GetName());
+		return false;
+	}
+
+	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> BodyState1 = GetBodyState(InCharacter1);
+	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> BodyState2 = GetBodyState(InCharacter2);
+
+	const FMetaHumanRigEvaluatedState VerticesAndNormals1 = BodyState1->GetVerticesAndVertexNormals();
+	const FMetaHumanRigEvaluatedState VerticesAndNormals2 = BodyState2->GetVerticesAndVertexNormals();
+
+	if (VerticesAndNormals1.Vertices.Num() != VerticesAndNormals2.Vertices.Num() || VerticesAndNormals1.VertexNormals.Num() != VerticesAndNormals2.VertexNormals.Num())
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "CompareBodyState vertex and vertex normal data contains inconsistent numbers of elements for the current data and gold data");
+		return false;
+	}
+
+	for (int32 V = 0; V < VerticesAndNormals1.Vertices.Num(); ++V)
+	{
+		const bool bVerticesEqual = VerticesAndNormals1.Vertices[V].Equals(VerticesAndNormals2.Vertices[V], InTolerance);
+		if (!bVerticesEqual)
+		{
+			const float Diff = (VerticesAndNormals1.Vertices[V] - VerticesAndNormals2.Vertices[V]).Length();
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Vertex {VertexIndex} does not match between current and gold data, difference = {Difference}", V, Diff);
+			return false;
+		}
+	}
+
+	for (int32 V = 0; V < VerticesAndNormals1.VertexNormals.Num(); ++V)
+	{
+		const bool bNormalsEqual = VerticesAndNormals1.VertexNormals[V].Equals(VerticesAndNormals2.VertexNormals[V], InTolerance);
+		if (!bNormalsEqual)
+		{
+			const float Diff = (VerticesAndNormals1.VertexNormals[V] - VerticesAndNormals2.VertexNormals[V]).Length();
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Vertex Normal {VertexIndex} does not match between current and gold data, difference = {Difference}", V, Diff);
+			return false;
+		}
+	}
+
+	return true;
+}
+
 
 
 TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, ELodUpdateOption InLodUpdateOption, bool bInResettingToArchetypeDNA)
@@ -3992,8 +4141,26 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyDna(TNotNull<
 	return ErrorCode;
 }
 
-EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyTemplate(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, EMetaHumanCharacterBodyFitOptions InBodyFitOptions)
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyTemplate(UMetaHumanCharacter* InMetaHumanCharacter, UObject* InTemplateMesh, EMetaHumanCharacterBodyFitOptions InBodyFitOptions)
 {
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "ImportFromBodyTemplate called with invalid character");
+		return EImportErrorCode::InvalidInputData;
+	}
+
+	if (!IsObjectAddedForEditing(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "ImportFromBodyTemplate called with {Character} that is not not added for editing", InMetaHumanCharacter->GetName());
+		return EImportErrorCode::InvalidInputData;
+	}
+
+	if (!IsValid(InTemplateMesh))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "ImportFromTemplate called with invalid template mesh");
+		return EImportErrorCode::InvalidHeadMesh;
+	}
+
 	TArray<FVector3f> ConformalVertices;
 	EImportErrorCode ErrorCode = GetDataForBodyConforming(InMetaHumanCharacter, InTemplateMesh, ConformalVertices);
 
