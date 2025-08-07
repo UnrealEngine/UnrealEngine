@@ -129,7 +129,7 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 					float3 Extinction = TransmittanceToExtinction(ExtractSubsurfaceColor(GBuffer), SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM * CENTIMETER_TO_METER);
 					SSSMFP = (1.0f / max(SUBSTRATE_EPSILON, Extinction));
 				}
-				SSSPhaseAnisotropy = GBuffer.CustomData.a;		// TODO test, should be one minus opacity
+				SSSPhaseAnisotropy = 1.f - GBuffer.CustomData.a;
 				SSSMFPScale = 1.0f;
 			}
 			else if (GBuffer.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE)
@@ -140,7 +140,7 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 					float3 Extinction = TransmittanceToExtinction(ExtractSubsurfaceColor(GBuffer), SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM * CENTIMETER_TO_METER);
 					SSSMFP = (1.0f / max(SUBSTRATE_EPSILON, Extinction));
 				}
-				SSSPhaseAnisotropy = GBuffer.CustomData.a;		// TODO test, should be one minus opacity
+				SSSPhaseAnisotropy = 1.f - GBuffer.CustomData.a;
 				SSSMFPScale = 1.0f;
 			}
 			else if (GBuffer.ShadingModelID == SHADINGMODELID_CLEAR_COAT)
