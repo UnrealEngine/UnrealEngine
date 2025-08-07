@@ -115,7 +115,8 @@ protected:
 	// SGraphNode interface
 	UE_API virtual void AddPin( const TSharedRef<SGraphPin>& PinToAdd ) override;
 	UE_API virtual void CreateBelowPinControls(TSharedPtr<SVerticalBox> MainBox) override;
-	UE_API virtual void SetDefaultTitleAreaWidget(TSharedRef<SOverlay> DefaultTitleAreaWidget) override;
+	UE_API virtual TSharedRef<SWidget> CreateTitleRightWidget() override;
+
 	UE_API virtual TSharedRef<SWidget> CreateNodeContentArea() override;
 	UE_API virtual void OnAdvancedViewChanged(const ECheckBoxState NewCheckedState) override;
 	// End of SGraphNode interface

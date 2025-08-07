@@ -878,14 +878,14 @@ void SGraphNode::UpdateGraphNode()
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Fill)
 		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Fill)
+			SNew(SBorder)
+			.BorderImage( FAppStyle::GetBrush("Graph.Node.ColorSpill") )
+			.Padding(TitleBorderMargin)
+			.BorderBackgroundColor(this, &SGraphNode::GetNodeTitleColor)
 			[
-				SNew(SBorder)
-				.BorderImage( FAppStyle::GetBrush("Graph.Node.ColorSpill") )
-				.Padding(TitleBorderMargin)
-				.BorderBackgroundColor( this, &SGraphNode::GetNodeTitleColor )
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Fill)
 				[
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
@@ -910,14 +910,14 @@ void SGraphNode::UpdateGraphNode()
 						]
 					]
 				]
-			]
-			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Right)
-			.VAlign(VAlign_Center)
-			.Padding(0, 0, 5, 0)
-			.AutoWidth()
-			[
-				CreateTitleRightWidget()
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Right)
+				.VAlign(VAlign_Center)
+				.Padding(0, 0, 5, 0)
+				.AutoWidth()
+				[
+					CreateTitleRightWidget()
+				]
 			]
 		]
 		+SOverlay::Slot()
