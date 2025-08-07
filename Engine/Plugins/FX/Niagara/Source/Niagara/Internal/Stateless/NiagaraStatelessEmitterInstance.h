@@ -105,6 +105,7 @@ private:
 	void SetExecutionStateInternal(ENiagaraExecutionState InExecutionState);
 
 public:
+	void EnqueueParticleDataBufferReadback(FNiagaraDataBuffer* DataBuffer, TFunction<void()> OnReadbackComplete) const;
 	void CaptureForDebugging(FNiagaraDataBuffer* DataBuffer) const;
 
 private:

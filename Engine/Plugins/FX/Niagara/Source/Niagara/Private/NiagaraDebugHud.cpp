@@ -21,6 +21,8 @@
 #include "NiagaraSystemGpuComputeProxy.h"
 #include "NiagaraSystemInstanceController.h"
 #include "NiagaraWorldManager.h"
+#include "Stateless/NiagaraStatelessEmitter.h"
+#include "Stateless/NiagaraStatelessEmitterData.h"
 
 #include "Components/LineBatchComponent.h"
 #include "Debug/DebugDrawService.h"
@@ -509,13 +511,14 @@ namespace NiagaraDebugLocal
 
 			if (Settings.bShowParticleVariables && Settings.ParticlesVariables.Num() > 0)
 			{
-				const TArray<TSharedRef<const FNiagaraEmitterCompiledData>>& AllEmittersCompiledData = NiagaraSystem->GetEmitterCompiledData();
+				const TConstArrayView<FNiagaraEmitterHandle> EmitterHandles = NiagaraSystem->GetEmitterHandles();
+				const TArray<TSharedRef<const FNiagaraEmitterCompiledData>>& AllStatefulEmittersCompiledData = NiagaraSystem->GetEmitterCompiledData();
 
-				CachedVariables->ParticleVariables.AddDefaulted(AllEmittersCompiledData.Num());
-				CachedVariables->ParticlePositionAccessors.AddDefaulted(AllEmittersCompiledData.Num());
-				for (int32 iEmitter = 0; iEmitter < AllEmittersCompiledData.Num(); ++iEmitter)
+				CachedVariables->ParticleVariables.AddDefaulted(EmitterHandles.Num());
+				CachedVariables->ParticlePositionAccessors.AddDefaulted(EmitterHandles.Num());
+				for (int32 iEmitter=0; iEmitter < EmitterHandles.Num(); ++iEmitter)
 				{
-					const FNiagaraEmitterHandle& EmitterHandle = NiagaraSystem->GetEmitterHandle(iEmitter);
+					const FNiagaraEmitterHandle& EmitterHandle = EmitterHandles[iEmitter];
 					if (!EmitterHandle.IsValid() || !EmitterHandle.GetIsEnabled())
 					{
 						continue;
@@ -526,18 +529,33 @@ namespace NiagaraDebugLocal
 						continue;
 					}
 
-					const FNiagaraDataSetCompiledData& EmitterCompiledData = AllEmittersCompiledData[iEmitter]->DataSetCompiledData;
+					const FNiagaraDataSetCompiledData* EmitterCompiledData = nullptr;
+					if (EmitterHandle.GetEmitterMode() == ENiagaraEmitterMode::Stateless)
+					{
+						UNiagaraStatelessEmitter* StatelessEmitter = EmitterHandle.GetStatelessEmitter();
+						FNiagaraStatelessEmitterDataPtr EmitterData = StatelessEmitter ? StatelessEmitter->GetEmitterData() : nullptr;
+						EmitterCompiledData = EmitterData ? EmitterData->ParticleDataSetCompiledData.Get() : nullptr;
+					}
+					else
+					{
+						EmitterCompiledData = AllStatefulEmittersCompiledData.IsValidIndex(iEmitter) ? &AllStatefulEmittersCompiledData[iEmitter]->DataSetCompiledData : nullptr;
+					}
+
+					if (EmitterCompiledData == nullptr)
+					{
+						continue;
+					}
 
 					FindVariablesByWildcard(
-						EmitterCompiledData.Variables,
+						EmitterCompiledData->Variables,
 						Settings.ParticlesVariables,
-						[&](const FNiagaraVariable& Variable) { CachedVariables->ParticleVariables[iEmitter].AddDefaulted_GetRef().Init(EmitterCompiledData, Variable.GetName()); }
+						[&](const FNiagaraVariable& Variable) { CachedVariables->ParticleVariables[iEmitter].AddDefaulted_GetRef().Init(*EmitterCompiledData, Variable.GetName()); }
 					);
 
 					if (CachedVariables->ParticleVariables[iEmitter].Num() > 0)
 					{
 						static const FName PositionName(TEXT("Position"));
-						CachedVariables->ParticlePositionAccessors[iEmitter].Init(EmitterCompiledData, PositionName);
+						CachedVariables->ParticlePositionAccessors[iEmitter].Init(*EmitterCompiledData, PositionName);
 					}
 				}
 			}
@@ -1321,14 +1339,13 @@ const FNiagaraDataSet* FNiagaraDebugHud::GetParticleDataSet(FNiagaraSystemInstan
 	using namespace NiagaraDebugLocal;
 
 	// For GPU context we need to readback and cache the data
-	if (EmitterInstance->GetGPUContext())
+	if (EmitterInstance->GetSimTarget() == ENiagaraSimTarget::GPUComputeSim)
 	{
 		if (!Settings.bEnableGpuParticleReadback)
 		{
 			return nullptr;
 		}
 
-		FNiagaraComputeExecutionContext* GPUExecContext = EmitterInstance->GetGPUContext();
 		FGpuEmitterCache* GpuCachedData = GpuEmitterData.Find(SystemInstance->GetId());
 		if ( GpuCachedData == nullptr )
 		{
@@ -3127,7 +3144,7 @@ void FNiagaraDebugHud::DrawComponents(FNiagaraWorldManager* WorldManager, UCanva
 						if (Settings.SystemEmitterVerbosity == ENiagaraDebugHudVerbosity::Verbose)
 						{
 							const FString EmitterName = EmitterInstance->GetEmitterHandle().GetUniqueInstanceName();
-							if ( EmitterInstance->GetGPUContext() )
+							if ( EmitterInstance->GetSimTarget() == ENiagaraSimTarget::GPUComputeSim )
 							{
 								StringBuilder.Appendf(TEXT("Emitter(GPU) %s - State %s - Particles %d\n"), *EmitterName, *ExecutionStateEnum->GetNameStringByIndex((int32)EmitterInstance->GetExecutionState()), EmitterInstance->GetNumParticles());
 							}

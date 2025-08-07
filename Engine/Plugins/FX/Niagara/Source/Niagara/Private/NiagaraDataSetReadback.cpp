@@ -9,6 +9,7 @@
 #include "NiagaraGpuComputeDispatchInterface.h"
 #include "NiagaraGPUInstanceCountManager.h"
 #include "NiagaraGpuReadbackManager.h"
+#include "Stateless/NiagaraStatelessEmitterInstance.h"
 
 #include "Async/Async.h"
 
@@ -42,7 +43,7 @@ void FNiagaraDataSetReadback::EnqueueReadback(FNiagaraEmitterInstance* EmitterIn
 			}
 		);
 	}
-	else
+	else if (FNiagaraEmitterInstanceImpl* StatefulEmitterInstance = EmitterInstance->AsStateful())
 	{
 		const FNiagaraDataSet& SourceDataSet = EmitterInstance->GetParticleData();
 		if (FNiagaraDataBuffer* SourceDataBuffer = SourceDataSet.GetCurrentData())
@@ -53,11 +54,23 @@ void FNiagaraDataSetReadback::EnqueueReadback(FNiagaraEmitterInstance* EmitterIn
 		{
 			DataSet.CopyFromGPUReadback(nullptr, nullptr, nullptr, 0, 0, 0, 0, 0);
 		}
-		//-TODO:Stateless
-		if (FNiagaraEmitterInstanceImpl* StatefulEmitterInstance = EmitterInstance->AsStateful())
-		{
-			ParameterStore = StatefulEmitterInstance->GetUpdateExecutionContext().Parameters;
-		}
+		ParameterStore = StatefulEmitterInstance->GetUpdateExecutionContext().Parameters;
+	}
+	else if (FNiagaraStatelessEmitterInstance* StatelessEmitterInstance = EmitterInstance->AsStateless())
+	{
+		++PendingReadbacks;
+
+		DataSet.BeginSimulate();
+		DataSet.EndSimulate();
+
+		StatelessEmitterInstance->EnqueueParticleDataBufferReadback(
+			DataSet.GetCurrentData(),
+			[RT_DataSetReadback=AsShared()]()
+			{
+				RT_DataSetReadback->ReadbackCompleteInternal();
+			}
+		);
+		ParameterStore = FNiagaraParameterStore();
 	}
 }
 

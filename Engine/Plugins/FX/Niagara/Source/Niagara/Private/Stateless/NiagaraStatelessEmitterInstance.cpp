@@ -964,40 +964,53 @@ void FNiagaraStatelessEmitterInstance::InitEmitterData()
 	}
 }
 
-void FNiagaraStatelessEmitterInstance::CaptureForDebugging(FNiagaraDataBuffer* DataBuffer) const
+void FNiagaraStatelessEmitterInstance::EnqueueParticleDataBufferReadback(FNiagaraDataBuffer* DataBuffer, TFunction<void()> OnReadbackComplete) const
 {
+	check(IsInGameThread());
 	check(DataBuffer);
 
 	// Set instances to zero to handle any early outs
 	DataBuffer->SetNumInstances(0);
 	if (!bCanEverExecute || IsComplete())
 	{
+		OnReadbackComplete();
 		return;
 	}
 
-	// Capture the data based on Sim Target
+	// If we target the CPU we can copy the data
 	if (SimTarget == ENiagaraSimTarget::CPUSim)
 	{
 		if (FNiagaraDataBuffer* CurrentDataBuffer = ParticleDataSet->GetCurrentData())
 		{
 			CurrentDataBuffer->CopyTo(*DataBuffer, 0, 0, INDEX_NONE);
 		}
+		OnReadbackComplete();
 	}
+	// If we target the GPU then we need to generate the data
 	else
 	{
 		ENQUEUE_RENDER_COMMAND(CaptureStatelessForDebugging)(
-			[RenderThreadData=RenderThreadDataPtr.Get(), DataBuffer](FRHICommandListImmediate& RHICmdList)
+			[RenderThreadData=RenderThreadDataPtr.Get(), DataBuffer, OnReadbackComplete_RT=MoveTemp(OnReadbackComplete)](FRHICommandListImmediate& RHICmdList)
 			{
-				// No compute manager then we can not do anything
-				if ( !RenderThreadData->ComputeManager )
+				if ( RenderThreadData->ComputeManager )
 				{
-					return;
+					RenderThreadData->ComputeManager->GenerateDataBufferForDebugging(RHICmdList, DataBuffer, RenderThreadData);
 				}
-
-				RenderThreadData->ComputeManager->GenerateDataBufferForDebugging(RHICmdList, DataBuffer, RenderThreadData);
+				OnReadbackComplete_RT();
 			}
 		);
+	}
+}
 
+void FNiagaraStatelessEmitterInstance::CaptureForDebugging(FNiagaraDataBuffer* DataBuffer) const
+{
+	bool bIsComplete = false;
+
+	EnqueueParticleDataBufferReadback(DataBuffer, [&bIsComplete]() { bIsComplete = true; } );
+
+	if (bIsComplete == false)
+	{
 		FlushRenderingCommands();
+		check(bIsComplete == true);
 	}
 }
