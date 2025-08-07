@@ -1033,6 +1033,14 @@ void UEnhancedInputUserSettings::Serialize(FArchive& Ar)
 	// Now we can actually re-populate our runtime data with the info from the headers that we just loaded in
 	if (Ar.IsLoading())
 	{
+		// When loading, we want to empty the current saved key profile map so that it is populated with 
+		// only data from the archive.
+		//
+		// We only care about the dirty data when serializing. If other profiles currently exist here, they were added 
+		// via the Registration of IMC assets and would need to be re-registered. We will re-populate the registered IMCs
+		// after we load everything that was dirty.
+		SavedKeyProfilesMap.Empty();		
+
 		for (const UE::EnhancedInput::FMappableKeysHeader& Header : Headers)
 		{
 			if (const UClass* FoundClass = FindObject<UClass>(nullptr, *Header.ClassPath))
@@ -1057,11 +1065,9 @@ void UEnhancedInputUserSettings::Serialize(FArchive& Ar)
 					MappingRow.Mappings.Add(PlayerMapping);
 				}
 
-				// We need to populate this key profile with all the known key mappings so that it's up to date 
-				for (const TObjectPtr<const UInputMappingContext>& IMC : RegisteredMappingContexts)
-				{
-					RegisterKeyMappingsToProfile(*NewProfile, IMC);
-				}
+
+				// Note: The currently registered Input Mapping contexts will be re-registered on these
+				// newly created profiles after we are done loading all previous data.
 
 				// Ensure that the owning local player is up to date
 				if (const ULocalPlayer* LP = GetLocalPlayer())
@@ -1104,6 +1110,18 @@ void UEnhancedInputUserSettings::Serialize(FArchive& Ar)
 			break;
 		}
 #endif	// WITH_EDITOR
+	}
+
+	// Now that we have finished loading all the data that was in the archive, we should re-register all the 
+	// mapping contexts to the newly created key profiles.
+	if (Ar.IsLoading())
+	{
+		// This will re-create any profiles which may have existed before this serialize load call was initiated and ensure
+		// that each profile has its default key mappings set up for each IMC which has unique defaults for specific profiles
+		for (const TObjectPtr<const UInputMappingContext>& IMC : RegisteredMappingContexts)
+		{
+			RegisterInputMappingContextInternal(IMC);
+		}
 	}
 }
 
@@ -1595,6 +1613,18 @@ bool UEnhancedInputUserSettings::RegisterInputMappingContext(const UInputMapping
 	// Keep track of all the registered IMC's
 	RegisteredMappingContexts.Add(IMC);
 
+	return RegisterInputMappingContextInternal(IMC);
+}
+
+bool UEnhancedInputUserSettings::RegisterInputMappingContextInternal(const UInputMappingContext* IMC)
+{
+	if (!IMC)
+	{
+		UE_LOG(LogEnhancedInput, Error, TEXT("Attempting to register a null mapping context with the user settings!"));
+		ensure(false);
+		return false;
+	}	
+
 	bool bResult = true;
 
 	const ULocalPlayer* LP = GetLocalPlayer();
@@ -1724,7 +1754,7 @@ bool UEnhancedInputUserSettings::RegisterKeyMappingsToProfile(UEnhancedPlayerMap
 		{
 			if (RegisteredMappingId.IsValidId())
 			{
-				OnKeyMappingRegistered(MappingRow.Mappings.Get(RegisteredMappingId), KeyMapping);
+				OnKeyMappingRegisteredToProfile(&Profile, MappingRow.Mappings.Get(RegisteredMappingId), KeyMapping);
 			}			
 		}
 
@@ -1736,9 +1766,21 @@ bool UEnhancedInputUserSettings::RegisterKeyMappingsToProfile(UEnhancedPlayerMap
 	return true;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UEnhancedInputUserSettings::OnKeyMappingRegistered(FPlayerKeyMapping& RegisteredMapping, const FEnhancedActionKeyMapping& SourceMapping)
 {
 	// Does nothing by default
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void UEnhancedInputUserSettings::OnKeyMappingRegisteredToProfile(UEnhancedPlayerMappableKeyProfile* Profile, FPlayerKeyMapping& RegisteredMapping, const FEnhancedActionKeyMapping& SourceMapping)
+{
+	// Call the old version for back compat
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	OnKeyMappingRegistered(RegisteredMapping, SourceMapping);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	// Otherwise, do nothing by default
 }
 
 FHardwareDeviceIdentifier UEnhancedInputUserSettings::DetermineHardwareDeviceForActionMapping(const FEnhancedActionKeyMapping& ActionMapping, const UInputMappingContext* IMC) const

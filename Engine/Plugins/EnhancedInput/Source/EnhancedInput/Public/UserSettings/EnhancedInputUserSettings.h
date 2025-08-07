@@ -601,7 +601,25 @@ protected:
 	 * @param RegisteredMapping		The newly registered player key mapping
 	 * @param SourceMapping			The source mapping that the registered mapping was created from. 
 	 */
-	UE_API virtual void OnKeyMappingRegistered(FPlayerKeyMapping& RegisteredMapping, const FEnhancedActionKeyMapping& SourceMapping);
+	UE_DEPRECATED(5.7, "Use OnKeyMappingRegisteredToProfile instead.")
+	UE_API virtual void OnKeyMappingRegistered(FPlayerKeyMapping& RegisteredMapping, const FEnhancedActionKeyMapping& SourceMapping) final;
+
+
+	/**
+	 * A virtual function that will be called whenever a player key mapping is first registered. This will be called once
+	 * by UEnhancedInputUserSettings::RegisterKeyMappingsToProfile for each mapping that is created from the Input Mapping Context.
+	 *
+	 * This is a good place to do any "Post Registration" setup you may want to for you key mappings such as changing the
+	 * key that is mapped based on some other settings or data outside of this system (i.e. you are upgrading to this system
+	 * and already had a key mapping system in place, you can set the key here!)
+	 *
+	 * This does nothing by default.
+	 * 
+	 * @param Profile				The key profile which this mapping was registered to
+	 * @param RegisteredMapping		The newly registered player key mapping
+	 * @param SourceMapping			The source mapping that the registered mapping was created from.
+	 */
+	UE_API virtual void OnKeyMappingRegisteredToProfile(UEnhancedPlayerMappableKeyProfile* Profile, FPlayerKeyMapping& RegisteredMapping, const FEnhancedActionKeyMapping& SourceMapping);
 
 public:
 	
@@ -809,6 +827,16 @@ public:
 	UE_API void ShowDebugInfo(UCanvas* Canvas) const;
 
 protected:
+
+	/**
+	* This will register the given IMC to the settings system. 
+	* 
+	* If an IMC specified mappings which should have different defaults based on a certain key profile ID,
+	* then we will also create the profile here if needed.
+	* 
+	* This will do so regardless of if the IMC has been registered already. 
+	*/
+	bool RegisterInputMappingContextInternal(const UInputMappingContext* IMC);
 
 	/**
 	 * This will register individual key mappings from the given Input Mapping context on the profile id.
