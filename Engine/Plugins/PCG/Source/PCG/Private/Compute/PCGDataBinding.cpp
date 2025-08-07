@@ -104,11 +104,6 @@ void UPCGDataBinding::PrimeDataDescriptionCache()
 
 bool UPCGDataBinding::ComputeKernelPinDataDesc(const FPCGKernelPin& InKernelPin, FPCGDataCollectionDesc* OutDesc)
 {
-	// Uncomment to be notified when a kernel pin description is computed late:
-	//ensureAlwaysMsgf(!IsInGameThread(), TEXT("Data descriptions should only be computed when priming the cache, which takes place on a worker thread."));
-	ensure(!bIsDataDescriptionCachePrimed);
-	ensure(bTablesInitialized);
-
 	if (!ensure(Graph))
 	{
 		return false;
@@ -122,7 +117,22 @@ bool UPCGDataBinding::ComputeKernelPinDataDesc(const FPCGKernelPin& InKernelPin,
 		return false;
 	}
 
-	if (FPCGDataCollectionDesc* FoundDesc = DataDescriptionCache.Find(GraphBindingIndex))
+	return ComputeKernelBindingDataDesc(GraphBindingIndex, OutDesc);
+}
+
+bool UPCGDataBinding::ComputeKernelBindingDataDesc(int32 InGraphBindingIndex, FPCGDataCollectionDesc* OutDesc)
+{
+	// Uncomment to be notified when a kernel pin description is computed late:
+	//ensureAlwaysMsgf(!IsInGameThread(), TEXT("Data descriptions should only be computed when priming the cache, which takes place on a worker thread."));
+	ensure(!bIsDataDescriptionCachePrimed);
+	ensure(bTablesInitialized);
+
+	if (!ensure(Graph))
+	{
+		return false;
+	}
+
+	if (FPCGDataCollectionDesc* FoundDesc = DataDescriptionCache.Find(InGraphBindingIndex))
 	{
 		if (OutDesc)
 		{
@@ -134,12 +144,16 @@ bool UPCGDataBinding::ComputeKernelPinDataDesc(const FPCGKernelPin& InKernelPin,
 
 	FPCGDataCollectionDesc ComputedDesc;
 	
-	if (Graph->ComputeKernelBindingDataDesc(GraphBindingIndex, this, ComputedDesc))
+	if (Graph->ComputeKernelBindingDataDesc(InGraphBindingIndex, this, ComputedDesc))
 	{
-		DataDescriptionCache.Add(GraphBindingIndex, ComputedDesc);
-
-		if (OutDesc)
+		if (!OutDesc)
 		{
+			DataDescriptionCache.Add(InGraphBindingIndex, MoveTemp(ComputedDesc));
+		}
+		else
+		{
+			DataDescriptionCache.Add(InGraphBindingIndex, ComputedDesc);
+
 			*OutDesc = MoveTemp(ComputedDesc);
 		}
 

@@ -158,9 +158,7 @@ bool UPCGComputeKernel::IsKernelDataValid(FPCGContext* InContext) const
 					// when looking up the pin data description, so only consider InitPins which actually exist.
 					if (Node->GetInputPin(InitPin))
 					{
-						const FPCGDataCollectionDesc* InputDesc = DataBinding->GetCachedKernelPinDataDesc(this, InitPin, /*bIsInputPin=*/true);
-
-						if (ensure(InputDesc))
+						if (const FPCGDataCollectionDesc* InputDesc = DataBinding->GetCachedKernelPinDataDesc(this, InitPin, /*bIsInputPin=*/true))
 						{
 							const uint32 InputNumData = InputDesc->DataDescs.Num();
 
@@ -247,7 +245,7 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 
 				FPCGDataCollectionDesc& InputDesc = InputDescs.AddDefaulted_GetRef();
 				const FPCGKernelPin KernelPin(KernelIndex, PinToInitFrom, /*bIsInput=*/true);
-				ensure(InBinding->ComputeKernelPinDataDesc(KernelPin, &InputDesc));
+				InBinding->ComputeKernelPinDataDesc(KernelPin, &InputDesc);
 			}
 		}
 

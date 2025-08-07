@@ -124,7 +124,7 @@ bool UPCGComputeGraph::ComputeKernelBindingDataDesc(int32 InBindingIndex, UPCGDa
 	else if (GraphEdge.bKernelInput)
 	{
 		const int32* UpstreamBindingIndex = DownstreamToUpstreamBinding.Find(InBindingIndex);
-		return ensure(UpstreamBindingIndex) && ComputeKernelBindingDataDesc(*UpstreamBindingIndex, InBinding, OutDataDesc);
+		return ensure(UpstreamBindingIndex) && InBinding->ComputeKernelBindingDataDesc(*UpstreamBindingIndex, &OutDataDesc);
 	}
 	else
 	{

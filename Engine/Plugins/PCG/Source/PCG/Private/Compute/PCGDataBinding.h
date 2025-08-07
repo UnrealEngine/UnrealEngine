@@ -107,6 +107,7 @@ public:
 
 	/** Computes a description of data for a single pin in the compute graph and caches it. */
 	bool ComputeKernelPinDataDesc(const FPCGKernelPin& InKernelPin, FPCGDataCollectionDesc* OutDesc);
+	bool ComputeKernelBindingDataDesc(int32 InGraphBindingIndex, FPCGDataCollectionDesc* OutDesc);
 
 	/** Get description of data produced by a pin. */
 	const FPCGDataCollectionDesc* GetCachedKernelPinDataDesc(const UPCGComputeKernel* InKernel, FName InPinLabel, bool bIsInput) const;
