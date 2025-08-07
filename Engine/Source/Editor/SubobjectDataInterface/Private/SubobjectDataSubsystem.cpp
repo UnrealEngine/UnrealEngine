@@ -329,30 +329,10 @@ void USubobjectDataSubsystem::GatherSubobjectData(UObject* Context, TArray<FSubo
 			}
 		}
 
-		// Sort subobjects by type (always put scene components first in the tree), then 
+		// Sort subobjects by type (always put scene components first in the tree)
 		OutArray.Sort([](const FSubobjectDataHandle& A, const FSubobjectDataHandle& B)
 		{
-			if (A.GetData()->IsSceneComponent())
-			{
-				if (B.GetData()->IsSceneComponent())
-				{
-					return A.GetData()->GetDisplayName().CompareTo(B.GetData()->GetDisplayName()) < 0;
-				}
-
-				return !B.GetData()->IsActor();
-			}
-
-			if (A.GetData()->IsActor())
-			{
-				if (B.GetData()->IsActor())
-				{
-					return A.GetData()->GetDisplayName().CompareTo(B.GetData()->GetDisplayName()) < 0;
-				}
-
-				return true;
-			}
-
-			return A.GetData()->GetDisplayName().CompareTo(B.GetData()->GetDisplayName()) < 0;
+			return A.GetData()->IsActor() || (A.GetData()->IsSceneComponent() && !B.GetData()->IsActor());
 		});
 	}
 	// Otherwise, this is an actor instance in a level
