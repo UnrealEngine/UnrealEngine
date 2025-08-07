@@ -37,6 +37,9 @@ struct FIKRigObjectVersion
 
 		// copy base pose op converted to use FBoneReference 
 		CopyBasePoseConvertedToBoneReference,
+		
+		// changed default behavior of BlendToSource on IK Goals to not be affected by Pelvis motion
+		RemovedPelvisMotionFromSourceGoals,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

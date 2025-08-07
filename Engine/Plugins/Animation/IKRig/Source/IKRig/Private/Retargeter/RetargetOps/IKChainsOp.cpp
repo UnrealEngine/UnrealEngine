@@ -6,6 +6,7 @@
 #include "Retargeter/RetargetOps/FKChainsOp.h"
 #include "Retargeter/RetargetOps/PelvisMotionOp.h"
 #include "Retargeter/RetargetOps/RunIKRigOp.h"
+#include "IKRigObjectVersion.h"
 
 #if WITH_EDITOR
 #include "PrimitiveDrawInterface.h"
@@ -156,9 +157,12 @@ FVector FIKChainRetargeter::CalculateGoalPosition(
 	const double BlendToSourceTranslation = Settings->BlendToSource * Settings->BlendToSourceTranslation;
 	if (BlendToSourceTranslation > UE_KINDA_SMALL_NUMBER)
 	{
-		const FVector RootModification = PelvisTranslationDelta * AffectIKWeights;
 		const FVector Weight = BlendToSourceTranslation * Settings->BlendToSourceWeights;
-		const FVector SourceLocation = CurrentSourceEndGlobal.GetLocation() + RootModification;
+		FVector SourceLocation = CurrentSourceEndGlobal.GetLocation();
+		if (Settings->ApplyPelvisOffsetToSourceGoals)
+		{
+			SourceLocation += PelvisTranslationDelta * AffectIKWeights;
+		}
 		GoalPosition.X = FMath::Lerp(GoalPosition.X, SourceLocation.X, Weight.X);
 		GoalPosition.Y = FMath::Lerp(GoalPosition.Y, SourceLocation.Y, Weight.Y);
 		GoalPosition.Z = FMath::Lerp(GoalPosition.Z, SourceLocation.Z, Weight.Z);
@@ -195,6 +199,21 @@ bool FRetargetIKChainSettings::operator==(const FRetargetIKChainSettings& Other)
 		&& StaticRotationOffset.Equals(Other.StaticRotationOffset)
 		&& FMath::IsNearlyEqualByULP(ScaleVertical, Other.ScaleVertical)
 		&& FMath::IsNearlyEqualByULP(Extension, Other.Extension);
+}
+
+void FRetargetIKChainSettings::PostSerialize(const FArchive& Ar)
+{
+#if WITH_EDITORONLY_DATA
+	
+	if (Ar.IsLoading())
+	{
+		if (Ar.CustomVer(FIKRigObjectVersion::GUID) < FIKRigObjectVersion::RemovedPelvisMotionFromSourceGoals)
+		{
+			ApplyPelvisOffsetToSourceGoals = true;
+		}
+	}
+	
+#endif
 }
 
 const UClass* FIKRetargetIKChainsOpSettings::GetControllerType() const
@@ -493,7 +512,7 @@ void FIKRetargetIKChainsOp::DebugDraw(
 		if (Settings.bDrawSourceLocations)
 		{
 			FTransform SourceGoalTransform;
-			SourceGoalTransform.SetTranslation(ChainDebugData.SourceTransformEnd.GetLocation() + DebugRootModification);
+			SourceGoalTransform.SetTranslation(ChainDebugData.SourceTransformEnd.GetLocation());
 			SourceGoalTransform.SetRotation(ChainDebugData.SourceTransformEnd.GetRotation());
 			SourceGoalTransform *= InComponentTransform;
 
@@ -534,6 +553,13 @@ void FIKRetargetIKChainsOp::SaveDebugData(
 {
 	FScopeLock ScopeLock(&DebugDataMutex);
 	
+	// get the root modification
+	DebugRootModification = FVector::ZeroVector;
+	if (const FIKRetargetPelvisMotionOp* PelvisMotionOp = InProcessor.GetFirstRetargetOpOfType<FIKRetargetPelvisMotionOp>())
+	{
+		DebugRootModification = PelvisMotionOp->GetPelvisTranslationOffset() * PelvisMotionOp->GetAffectIKWeightAsVector();
+	}
+	
 	AllChainsDebugData.Reset();
 	for (const FIKChainRetargeter& IKChainPair : IKChainRetargeters)
 	{
@@ -545,14 +571,9 @@ void FIKRetargetIKChainsOp::SaveDebugData(
 		NewChainData.InputTransformEnd = OutTargetGlobalPose[TargetChain.BoneIndices.Last()];
 		NewChainData.OutputTransformEnd = IKChainPair.GetGoalTransform();
 		NewChainData.SourceTransformEnd = InSourceGlobalPose[SourceChain.BoneIndices.Last()];
+		const FVector RootModification = IKChainPair.GetSettings()->ApplyPelvisOffsetToSourceGoals ? DebugRootModification : FVector::ZeroVector;
+		NewChainData.SourceTransformEnd.AddToTranslation(RootModification);
 		AllChainsDebugData.Add(NewChainData);
-	}
-
-	// get the root modification
-	DebugRootModification = FVector::ZeroVector;
-	if (const FIKRetargetPelvisMotionOp* PelvisMotionOp = InProcessor.GetFirstRetargetOpOfType<FIKRetargetPelvisMotionOp>())
-	{
-		DebugRootModification = PelvisMotionOp->GetPelvisTranslationOffset() * PelvisMotionOp->GetAffectIKWeightAsVector();
 	}
 }
 

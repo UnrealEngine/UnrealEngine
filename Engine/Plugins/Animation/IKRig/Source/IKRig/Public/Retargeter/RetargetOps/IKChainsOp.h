@@ -57,7 +57,6 @@ private:
 	const FRetargetIKChainSettings* Settings;
 	double InvInitialLengthSource = 1.0f;
 	double InitialTargetChainLength = 1.0f;
-
 	
 	FTransform InitialTargetEndRelativeToSourceEnd;
 };
@@ -123,6 +122,12 @@ struct FRetargetIKChainSettings
 	*  At 1 the goal is placed at the location of the source chain's end bone. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blend to Source", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	FVector BlendToSourceWeights = FVector::OneVector;
+	
+	/** Default false. When true, the source goal locations are affected by the target pelvis motion.
+	* NOTE: this setting applies all offsets generated in the Pelvis Motion Op. 
+	If no Pelvis Motion Op is present, or if the "Affect IK" weights in the Pelvis Motion Op are zero, then this setting has no effect. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blend to Source")
+	bool ApplyPelvisOffsetToSourceGoals = false;
 
 	/** Default 0, 0, 0. Apply a static global-space offset to IK goal position. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Offset")
@@ -149,6 +154,18 @@ struct FRetargetIKChainSettings
 	double Extension = 1.0f;
 
 	UE_API bool operator==(const FRetargetIKChainSettings& Other) const;
+	
+	/** Custom serialization to handle loading old assets */
+    void PostSerialize(const FArchive& Ar);
+};
+
+// Custom serialization to patch old settings
+template<> struct TStructOpsTypeTraits<FRetargetIKChainSettings> : public TStructOpsTypeTraitsBase2<FRetargetIKChainSettings>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Retarget IK Goals Settings"))
