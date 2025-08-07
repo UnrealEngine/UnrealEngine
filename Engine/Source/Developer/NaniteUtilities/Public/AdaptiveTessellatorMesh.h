@@ -251,9 +251,14 @@ class FMinimalMesh
 	// Policy-interface implementation end
 	////////////////////////////////////////////////////////////////////////////////////////////
 	
-	const FLerpVert& GetLerpVert(const size_t Idx) const
+	const FLerpVert& GetLerpVert(const int32 Idx) const
 	{
 		return Verts[Idx];
+	}
+
+	int32 GetMaterialIndex(const int32 TriIndex) const
+	{
+		return MaterialIndexes[TriIndex];
 	}
   private:
   

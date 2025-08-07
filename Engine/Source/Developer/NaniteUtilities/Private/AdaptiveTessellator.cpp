@@ -1,12 +1,38 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AdaptiveTessellator.h"
+#include "AdaptiveTessellatorMesh.h"
 #include "TriangleUtil.h"
 #include "LerpVert.h"
 #include "Async/ParallelFor.h"
 
+#include "EngineLogs.h"
+#include "HAL/IConsoleManager.h"
+
 namespace Nanite
 {
+
+namespace AdaptiveTessellation
+{
+
+enum class AdaptiveTessellationMode
+{
+	NaniteOriginal     = 0,
+	GeometryCoreCompat = 1, // same behavior as NaniteOriginal
+	GeometryCore       = 2, // avoids seams at boundary splits
+	Validation         = 3, // compare NaniteOriginal and GeometryCoreCompat
+	NumModes
+};
+
+static TAutoConsoleVariable<int32> CVarAdaptiveTessellationMode(
+	TEXT("r.Nanite.AdaptiveTessellation.Mode"),
+	2,
+	TEXT("For host-side displacement. "
+		"0: use 5.6 adaptive tessellation code path, "
+		"1: use 5.7+ geometry core 1:1 compatible with 5.6, "
+		"2: use 5.7+ geometry core code-path, avoids seams at boundary splits, "
+		"3: compare both (validation only)")
+);
 
 // [ Garland and Heckbert 1995, "Fast Polygonal Approximation of Terrains and Height Fields" ]
 FAdaptiveTessellator::FAdaptiveTessellator(
@@ -29,7 +55,10 @@ FAdaptiveTessellator::FAdaptiveTessellator(
 	, Indexes( InIndexes )
 	, MaterialIndexes( InMaterialIndexes )
 {
+	check(Indexes.Num() % 3 == 0);
 	uint32 NumTris = Indexes.Num() / 3;
+
+	check(MaterialIndexes.Num() == NumTris);
 	
 	AdjEdges.Init( -1, Indexes.Num() );
 	Triangles.AddUninitialized( NumTris );
@@ -72,18 +101,23 @@ FAdaptiveTessellator::FAdaptiveTessellator(
 		[&]( uint32 TriIndex )
 		{
 			FindSplitBVH( TriIndex );
-		} );
+		});
 
 	while( NumSplits )
 	{
 		// Size to atomic count and sort for deterministic order
 		SplitRequests.SetNum( NumSplits, EAllowShrinking::No );
 		SplitRequests.Sort();
+
 		for( int32 i = 0; i < SplitRequests.Num(); i++ )
+		{
 			Triangles[ SplitRequests[i] ].RequestIndex = i;
+		}
 		
 		while( SplitRequests.Num() )
+		{
 			SplitTriangle( SplitRequests.Pop() );
+		}
 
 		SplitRequests.SetNum( Triangles.Num() );
 		NumSplits = 0;
@@ -93,7 +127,7 @@ FAdaptiveTessellator::FAdaptiveTessellator(
 			{
 				uint32 TriIndex = FindRequests[i];
 				FindSplitBVH( TriIndex );
-			} );
+			});
 
 		FindRequests.Reset();
 	}
@@ -561,10 +595,10 @@ void FAdaptiveTessellator::SplitTriangle( uint32 TriIndex )
 	NewVert += Vert1 * Barycentrics.Y;
 	NewVert += Vert2 * Barycentrics.Z;
 
-	FVector3f NewDisplacment = GetDisplacement( Barycentrics, Vert0, Vert1, Vert2, MaterialIndexes[ TriIndex ] );
+	FVector3f NewDisplacement = GetDisplacement( Barycentrics, Vert0, Vert1, Vert2, MaterialIndexes[ TriIndex ] );
 
 	uint32 NewIndex = Verts.Add( NewVert );
-	Displacements.Add( NewDisplacment );
+	Displacements.Add( NewDisplacement );
 
 	for( uint32 EdgeIndex = 0; EdgeIndex < 3; EdgeIndex++ )
 	{
@@ -627,10 +661,10 @@ void FAdaptiveTessellator::SplitTriangle( uint32 TriIndex )
 					NewVert  = Verts[ OldIndex0 ] * Barycentrics[ ( EdgeIndex + 1 ) % 3 ];
 					NewVert += Verts[ OldIndex1 ] * Barycentrics[ EdgeIndex ];
 
-					NewDisplacment = GetDisplacement( FVector3f( 1.0f, 0.0f, 0.0f ), NewVert, NewVert, NewVert, MaterialIndexes[ OldTriIndex[j] ] );
+					NewDisplacement = GetDisplacement( FVector3f( 1.0f, 0.0f, 0.0f ), NewVert, NewVert, NewVert, MaterialIndexes[ OldTriIndex[j] ] );
 
 					NewIndex = Verts.Add( NewVert );
-					Displacements.Add( NewDisplacment );
+					Displacements.Add( NewDisplacement );
 				}
 
 				Indexes.AddUninitialized(3);
@@ -910,5 +944,174 @@ void FAdaptiveTessellator::TryDelaunayFlip( uint32 EdgeIndex )
 		TryDelaunayFlip( AdjTriIndex * 3 + 2 );
 	}
 }
+
+namespace Detail 
+{
+
+class FunctorAdaptorDisplacementPolicy
+{
+public:
+	using FIndex3i = UE::Geometry::FIndex3i;
+
+	FunctorAdaptorDisplacementPolicy(FMinimalMesh& InMesh,
+		const FDispFunc& InGetDisplacement,
+		const FBoundsFunc& InGetErrorBounds,
+		const FNumFunc& InGetNumSamples)
+		: Mesh(InMesh)
+		, GetDisplacementFunc(InGetDisplacement)
+		, GetErrorBoundsFunc(InGetErrorBounds)
+		, GetNumSamplesFunc(InGetNumSamples)
+	{
+	}
+
+	inline FVector3f GetVertexDisplacement(const int32 VertexIndex, const int32 TriIndex) const
+	{
+		const FVector3f Barycentrics(1.f, 0.f, 0.f);
+		const FLerpVert Vertex = Mesh.GetLerpVert(VertexIndex);
+
+		return GetDisplacementFunc(Barycentrics, Vertex, Vertex, Vertex, Mesh.GetMaterialIndex(TriIndex));
+	}
+
+	inline FVector3f GetDisplacement(const FVector3f Barycentrics, const int TriIndex) const
+	{
+		const FIndex3i Triangle = Mesh.GetTriangle(TriIndex);
+
+		const FLerpVert TriVerts[3] = {
+			Mesh.GetLerpVert(Triangle.A),
+            Mesh.GetLerpVert(Triangle.B),
+            Mesh.GetLerpVert(Triangle.C) };
+
+		return GetDisplacementFunc(Barycentrics, TriVerts[0], TriVerts[1], TriVerts[2], Mesh.GetMaterialIndex(TriIndex));
+	}
+
+	inline FVector2f GetErrorBounds(const FVector3f* const Barycentrics, const FVector3f Displacement0, const FVector3f Displacement1, const FVector3f Displacement2, const int TriIndex)
+	{
+		const FIndex3i Triangle = Mesh.GetTriangle(TriIndex);
+
+		const FLerpVert TriVerts[3] = {
+			Mesh.GetLerpVert(Triangle.A),
+            Mesh.GetLerpVert(Triangle.B),
+            Mesh.GetLerpVert(Triangle.C) };
+
+		return GetErrorBoundsFunc(Barycentrics, TriVerts[0], TriVerts[1], TriVerts[2], Displacement0, Displacement1, Displacement2, Mesh.GetMaterialIndex(TriIndex));
+	}
+
+	inline int32 GetNumSamples(const FVector3f* const Barycentrics, const FIndex3i& Triangle, const int TriIndex) const
+	{
+		const FLerpVert TriVerts[3] = {
+			Mesh.GetLerpVert(Triangle.A),
+            Mesh.GetLerpVert(Triangle.B),
+            Mesh.GetLerpVert(Triangle.C) };
+
+		return GetNumSamplesFunc(Barycentrics, TriVerts[0], TriVerts[1], TriVerts[2], Mesh.GetMaterialIndex(TriIndex));
+	}
+
+	inline bool ShouldRefine(const int32 TriIndex, const FVector3f& Displacement0, const FVector3f& Displacement1, const FVector3f& Displacement2, FVector3f& Barycentrics, const int32 Level)
+	{
+		check(false); // not implemented, only used when FOptions::RefinementMethod == Custom
+		return false;
+	}
+
+private:
+
+	const FMinimalMesh&  Mesh;
+	const FDispFunc&     GetDisplacementFunc;
+	const FBoundsFunc&   GetErrorBoundsFunc;
+	const FNumFunc&      GetNumSamplesFunc;
+};
+
+} // end namespace Detail
+
+void TessellateAdaptive(
+	TArray< FLerpVert >& Verts,
+	TArray< uint32 >& Indexes,
+	TArray< int32 >& MaterialIndexes,
+	float		TargetError,
+	float		SampleRate,
+	bool		bCrackFree,
+	FDispFunc	GetDisplacement,
+	FBoundsFunc	GetErrorBounds,
+	FNumFunc	GetNumSamples,
+	bool        bApplyDisplacement)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+	AdaptiveTessellationMode Mode = static_cast<AdaptiveTessellationMode>(CVarAdaptiveTessellationMode.GetValueOnAnyThread());
+
+	if (Mode < AdaptiveTessellationMode::NaniteOriginal || Mode >= AdaptiveTessellationMode::NumModes)
+	{
+		Mode = AdaptiveTessellationMode::GeometryCore;
+	}
+
+	// Settings for GeometryCore
+
+	// determine adjacency from hashed vertex positions, not indices 
+	constexpr bool bTriangleSoup = true;
+	
+	using TessellatorT = UE::Geometry::TAdaptiveTessellator<FMinimalMesh, Detail::FunctorAdaptorDisplacementPolicy>;
+
+	typename TessellatorT::FOptions Options;
+	Options.TargetError = TargetError * TargetError; // minimizing squared error, see original FAdaptiveTessellator ctor
+	Options.SampleRate = SampleRate;
+	Options.bCrackFree = bCrackFree;
+	Options.bFinalDisplace = bApplyDisplacement;
+
+	if (Mode == AdaptiveTessellationMode::GeometryCore || 
+		Mode == AdaptiveTessellationMode::GeometryCoreCompat)
+	{
+		FMinimalMesh::EEdgeSplitMode EdgeSplitMode = FMinimalMesh::EEdgeSplitMode::AlwaysCrack;
+		if (Mode == AdaptiveTessellationMode::GeometryCore)
+		{
+			EdgeSplitMode = bCrackFree ? FMinimalMesh::EEdgeSplitMode::CrackFree : FMinimalMesh::EEdgeSplitMode::CrackOnMaterialSeam;
+		}
+
+		FMinimalMesh Mesh(Verts, Indexes, MaterialIndexes, EdgeSplitMode, bTriangleSoup);
+        Detail::FunctorAdaptorDisplacementPolicy DisplacementPolicy(Mesh, GetDisplacement, GetErrorBounds, GetNumSamples);
+        TessellatorT Tessellator(Mesh, DisplacementPolicy, Options);
+	} 
+	else if (Mode == AdaptiveTessellationMode::NaniteOriginal)
+	{
+		FAdaptiveTessellator AdaptiveTessellator(Verts, Indexes, MaterialIndexes,
+			TargetError, SampleRate, bCrackFree, GetDisplacement, GetErrorBounds, GetNumSamples, bApplyDisplacement);
+	}
+	else if (Mode == AdaptiveTessellationMode::Validation)
+	{
+		// run both and compare the results
+
+		// Note that the crack-free flag in NaniteOriginal and the EEdgeSplitMode refer to different things.
+		// 
+		// When the bCrackFree flag is enabled all vertices that have originally been at the same position, will be averaged
+		// to stay at identical positions after tessellation, which is mainly needed only for disconnected mesh topologies like
+		// triangle soups.
+		//
+		// The EEdgeSplitMode is a new option that can avoid topological cracks that could occur at edge-splits. 
+		// 
+		TArray< FLerpVert > VerticesCopy = Verts;
+		TArray< uint32 >    IndexesCopy = Indexes;
+		TArray< int32 >     MaterialIndexesCopy = MaterialIndexes;
+
+		FMinimalMesh Mesh(VerticesCopy, IndexesCopy, MaterialIndexesCopy, FMinimalMesh::EEdgeSplitMode::AlwaysCrack, bTriangleSoup);
+        Detail::FunctorAdaptorDisplacementPolicy DisplacementPolicy(Mesh, GetDisplacement, GetErrorBounds, GetNumSamples);
+        TessellatorT Tessellator(Mesh, DisplacementPolicy, Options);
+
+		FAdaptiveTessellator AdaptiveTessellator(Verts, Indexes, MaterialIndexes, 
+			TargetError, SampleRate, bCrackFree, GetDisplacement, GetErrorBounds, GetNumSamples, bApplyDisplacement);
+	
+		const bool bEqual = (VerticesCopy == Verts) && (IndexesCopy == Indexes) && (MaterialIndexesCopy == MaterialIndexes);
+
+		if (bEqual)
+		{
+			UE_LOG(LogStaticMesh, Display, TEXT("Nanite original and GeometryCore adaptive tessellation results are equal."));
+		}
+		else
+		{
+			UE_LOG(LogStaticMesh, Error, TEXT("Nanite original and GeometryCore adaptive tessellation results are different."));
+		}
+	}
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+} // namespace AdaptiveTessellation
 
 } // namespace Nanite
