@@ -420,6 +420,9 @@ namespace Chaos
 		CHAOS_API virtual bool IsSleeping() const override final;
 		CHAOS_API virtual void SetIsSleeping(const bool bInIsSleeping) override final;
 
+		// The total impulse for a collision constraint is computed summing over the net impulse of all manifold points.
+		CHAOS_API virtual FVec3f GetNetLinearImpulse() const override final;
+
 		// Get the world-space normal of the closest manifold point
 		// @todo(chaos): remove (used by legacy RBAN collision solver)
 		CHAOS_API FVec3 CalculateWorldContactNormal() const;

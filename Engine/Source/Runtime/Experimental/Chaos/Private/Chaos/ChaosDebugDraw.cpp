@@ -1910,7 +1910,8 @@ namespace Chaos
 					DrawDebugDirectionalArrow(Xb, Xb + Settings.DrawScale * Settings.ConstraintAxisLen * SpaceTransform.TransformVector(Rb.GetAxis(2)), Settings.DrawScale * Settings.ArrowSize, Y, false, UE_KINDA_SMALL_NUMBER, uint8(Settings.DrawPriority), Settings.LineThickness);
 				}
 
-				// NOTE: GetLinearImpulse is the positional impulse (pushout)
+				// NOTE: GetLinearImpulse is the velocity impulse
+				// (see PBDJointContainerSolver.cpp: const FVec3 LinearImpulse = -Solver.GetNetLinearImpulse() / Dt;)
 				if ((Settings.PushOutScale > 0) && !ConstraintHandle->GetLinearImpulse().IsNearlyZero())
 				{
 					FColor PushOutImpusleColor = FColor(0, 250, 250);

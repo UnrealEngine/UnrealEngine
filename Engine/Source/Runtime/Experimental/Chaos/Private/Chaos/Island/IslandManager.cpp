@@ -66,9 +66,15 @@ namespace Chaos::CVars
 	/** Cvar to enable/disable triggering wake up for newly detected constraints with moving particles only (partial island sleeping only) */
 	bool bChaosSolverWakeOnMovingOnly = true;
 	FAutoConsoleVariableRef CVarChaosSolverWakeOnMovingOnly(TEXT("p.Chaos.Solver.Sleep.WakeOnMovingOnly"), bChaosSolverWakeOnMovingOnly, TEXT("[EXPERIMENTAL] Only newly detected constraints connected to a moving particle will trigger wake-up event (partial island sleep only)."));
+	
+	/** Cvar to adjust post-step waking triggered by velocity solver impulses.
+	* The solver impulse is converted to a change in velocity by division by the particle mass.
+	* Ideal setting = 10.0f, i.e. change in velocity > 10 will trigger wake of the sleeping particle. */
+	FRealSingle ChaosSolverPostStepWakeThreshold = 0.0f;
+	FAutoConsoleVariableRef CVarChaosSolverPostStepWakeThreshold(TEXT("p.Chaos.Solver.Sleep.PostStepWakeThreshold"), ChaosSolverPostStepWakeThreshold, TEXT("[EXPERIMENTAL] Post-solver waking of sleeping particles: Minimum squared change of velocity induced by the velocity-based collision solver (VBD) or the joint solver (partial island sleeping only, 0 to disable).[def:10]"));
 
 	/** Cvar to enable/disable momentum propagation through the constraint graph (partial island sleeping only) */
-	FRealSingle bChaosSolverMomentumPropagation = 0.25f;
+	FRealSingle bChaosSolverMomentumPropagation = 0.0f;
 	FAutoConsoleVariableRef CVarChaosSolverMomentumPropagation(TEXT("p.Chaos.Solver.Sleep.MomentumPropagation"), bChaosSolverMomentumPropagation, TEXT("[EXPERIMENTAL] Ratio of the impact momentum transferred from one sleeping particle to another through a constraint during partial wake event (partial island sleeping only, 0 to disable, 1 to propagate with dissipation).[def:0.25]"));
 
 	/** Cvar to override the sleep counter threshold if necessary */
@@ -2536,7 +2542,16 @@ namespace Chaos::Private
 		SleepNonMovingParticles(Island, Dt);
 
 		// Deactivate all adjacent constraints between (a) 2 sleeping particles or (b) a sleeping and a non-dynamic particle
+		// Processing non-sleeping constraints is sufficient because no particles were woken up since the last call to @SyncConstraintSleepStateToParticles
 		PropagateParticleSleepToConstraints(Island);
+
+		if (CVars::ChaosSolverPostStepWakeThreshold > 0.0f)
+		{
+			// Process all constraints connecting active-sleeping pairs.
+			// Wake sleeping body if the constraint solver applies a significant impulse.
+			// Only one layer of sleeping particles can be woken up per tick (i.e. no propagation through layers).
+			PostStepPartialWake(Island);
+		}
 	}
 
 	void FPBDIslandManager::SleepNonMovingParticles(FPBDIsland* Island, const FRealSingle Dt)
@@ -2662,6 +2677,96 @@ namespace Chaos::Private
 				}
 			}
 		}
+	}
+
+	void FPBDIslandManager::PostStepPartialWake(FPBDIsland* Island)
+	{
+		const auto IsSleeping = [](const FPBDIslandParticle* Node) -> bool
+			{
+				if (Node == nullptr)
+				{
+					return false;
+				}
+				const FPBDRigidParticleHandle* Rigid = Node->GetParticle()->CastToRigidParticle();
+				if (Rigid == nullptr)
+				{
+					return false;
+				}
+
+				// NOTE: Make sure to use the particle flag here in order not to consider particles
+				// newly woken up by this method when checking active-sleeping pairs
+				return Rigid->IsSleeping();
+			};
+
+		const auto CheckWakeActiveSleepingPair = [](FPBDIslandParticle* Node, FPBDIslandConstraint* IslandEdge, TArray<FGeometryParticleHandle*>& WakeUpQueue)
+			{
+				if (FPBDRigidParticleHandle* Rigid = Node->GetParticle()->CastToRigidParticle())
+				{
+					FConstraintHandle* Constraint = IslandEdge->GetConstraint();
+
+					// NetImpulse = Mass * change in velocity
+					const FVec3f VelocitySolverImpulse = Constraint->GetNetLinearImpulse();
+					const FVec3f DiffVelocity = VelocitySolverImpulse / (FRealSingle)Rigid->M();
+
+					if (DiffVelocity.SizeSquared() > FMath::Square(CVars::ChaosSolverPostStepWakeThreshold))
+					{
+						Node->Flags.bIsSleeping = false;
+						WakeUpQueue.Add(Node->GetParticle());
+						// Set the sleep counter so that the particle can sleep again after 1 step.
+						Rigid->SetSleepCounter(int8(Node->SleepCounterThreshold));
+
+						// If a particle is active, we know for sure that all connected constraints need to be active too.
+						// Only constraints between sleeping particles and kinematics can sleep.
+						for (FPBDIslandConstraint* Edge : Node->Edges)
+						{
+							if (Edge->Flags.bIsSleeping)
+							{
+								Edge->Flags.bIsSleeping = false;
+								if (FConstraintHandle* ConnectedContraint = Edge->GetConstraint())
+								{
+									ConnectedContraint->SetIsSleeping(false);
+								}
+							}
+						}
+					}
+				}
+			};
+
+		TArray<FGeometryParticleHandle*> WakeUpQueue;
+		for (TArray<FPBDIslandConstraint*>& IslandEdges : Island->ContainerEdges)
+		{
+			for (FPBDIslandConstraint* IslandEdge : IslandEdges)
+			{
+				// Skip already sleeping constraints
+				if (!IslandEdge->Flags.bIsSleeping)
+				{
+					FPBDIslandParticle* Node0 = IslandEdge->Nodes[0];
+					FPBDIslandParticle* Node1 = IslandEdge->Nodes[1];
+					FConstraintHandle* Constraint = IslandEdge->GetConstraint();
+
+					if (Node0 != nullptr && Node1 != nullptr)
+					{
+						const bool bIsSleeping0 = IsSleeping(Node0);
+						const bool bIsSleeping1 = IsSleeping(Node1);
+						const bool bIsAwake0 = Node0->Flags.bIsDynamic && !bIsSleeping0;
+						const bool bIsAwake1 = Node1->Flags.bIsDynamic && !bIsSleeping1;
+
+						// Reactivate the body if:
+						// (a) One particle is sleeping and the other is awake AND
+						// (b) The constraint between them has a significant net impulse.
+						if (bIsAwake0 && bIsSleeping1)
+						{
+							CheckWakeActiveSleepingPair(Node1, IslandEdge, WakeUpQueue);
+						}
+						else if (bIsAwake1 && bIsSleeping0)
+						{
+							CheckWakeActiveSleepingPair(Node0, IslandEdge, WakeUpQueue);
+						}
+					}
+				}
+			}
+		}
+		WakeUpParticles(WakeUpQueue, /*bResetSleepCounter=*/false);
 	}
 
 	void FPBDIslandManager::ProcessPartialIslandWake(FPBDIsland* Island)

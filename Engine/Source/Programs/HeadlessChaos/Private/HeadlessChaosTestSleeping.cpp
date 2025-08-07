@@ -895,5 +895,69 @@ namespace ChaosTest
 		CVarMomentumPropagation->Set(MomentumPropagationDefault);
 	}
 
+	TEST_P(SleepingTests, PostStepWaking)
+	{
+		const int32 NumOfStackedObjects = 5;
+		const FReal Dimension = 200;
+		const bool bPartialSleepEnabled = true;
+		const FRealSingle PostStepWakeThreshold = GetParam() ? 10.0f : 0.0f;
+
+		IConsoleVariable* CVarPostStepWakeThreshold = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.PostStepWakeThreshold"), false);
+		check(CVarPostStepWakeThreshold && CVarPostStepWakeThreshold->IsVariableFloat());
+		const FRealSingle PostStepWakeThresholdDefault = CVarPostStepWakeThreshold->GetFloat();
+		CVarPostStepWakeThreshold->Set(PostStepWakeThreshold);
+
+		// Create a stack of cubes
+		FSleepingTest Test(bPartialSleepEnabled);
+		Test.MakeQueueOfCubes(NumOfStackedObjects, /*Size=*/Dimension);
+
+		// Simulate until all particles are sleeping
+		Test.AdvanceUntilSleeping();
+
+		// Check that everything is sleeping
+		for (FRigidBodyHandle_External* ParticleHandle : Test.ParticleHandles)
+		{
+			EXPECT_TRUE(ParticleHandle->ObjectState() == EObjectStateType::Sleeping);
+		}
+
+		// Create another particle which will collide with the queue
+		FRigidBodyHandle_External* CollidingCube = Test.MakeCube(FVec3(0, -200, 100), 200);
+
+		for (int32 Step = 0; Step < 10; ++Step)
+		{
+			CollidingCube->SetLinearImpulse(FVec3(0, 1000, 0), true);
+			Test.Advance();
+
+			//// Debug print of all particle positions
+			//for (int32 Id = 0; Id < Test.ParticleHandles.Num(); ++Id)
+			//{
+			//	FRigidBodyHandle_External* ParticleHandle = Test.ParticleHandles[Id];
+			//	printf("Particle Id: %d, State: %d, Position: %f, %f, %f\n", Id,
+			//		ParticleHandle->ObjectState(), ParticleHandle->GetX().X, ParticleHandle->GetX().Y, ParticleHandle->GetX().Z);
+			//}
+		}
+
+		if (GetParam()) // post-step waking enabled
+		{
+			// Check that everything is awake
+			for (FRigidBodyHandle_External* ParticleHandle : Test.ParticleHandles)
+			{
+				EXPECT_TRUE(ParticleHandle->ObjectState() == EObjectStateType::Dynamic);
+			}
+		}
+		else // post-step waking disabled
+		{
+			// Only the colliding cube and first particle in the queue wake up
+			EXPECT_TRUE(Test.ParticleHandles[5]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[0]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[1]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[2]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[3]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[4]->ObjectState() == EObjectStateType::Sleeping);
+		}
+
+		CVarPostStepWakeThreshold->Set(PostStepWakeThresholdDefault);
+	}
+
 	INSTANTIATE_TEST_SUITE_P(, SleepingTests, testing::Bool());
 }

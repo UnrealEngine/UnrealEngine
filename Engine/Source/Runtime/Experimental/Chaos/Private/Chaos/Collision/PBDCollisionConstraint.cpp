@@ -544,6 +544,16 @@ namespace Chaos
 		ContainerCookie.MidPhase->SetIsSleeping(bInIsSleeping, ConcreteContainer()->GetConstraintAllocator().GetCurrentEpoch());
 	}
 
+	Chaos::FVec3f FPBDCollisionConstraint::GetNetLinearImpulse() const
+	{
+		FVec3f TotalNetImpulse = FVec3f(0, 0, 0);
+		for (const FManifoldPointResult& ManifoldPoint : ManifoldPointResults)
+		{
+			TotalNetImpulse += ManifoldPoint.NetImpulse;
+		}
+		return TotalNetImpulse;
+	}
+
 	void FPBDCollisionConstraint::UpdateParticleTransform(FGeometryParticleHandle* InParticle)
 	{
 		// We need to update the friction anchors based on how much the user moved the particle, but
