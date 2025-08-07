@@ -143,7 +143,7 @@ protected:
 	FString DumpDisasmFilename;
 	FString BatchBaseFilename;
 	FString DumpDebugInfoPath;
-	bool bKeepEmbeddedPDB = false;
+	bool bStripReflection = true;
 	bool bDump = false;
 
 	TArray<FString> ExtraArguments;
@@ -274,6 +274,9 @@ public:
 
 		// @lh-todo: This fixes a loop unrolling issue that showed up in DOFGatherKernel with cs_6_6 with the latest DXC revision
 		ExtraArguments.Add(TEXT("-disable-lifetime-markers"));
+
+		// temporary change until nsight supports reconstructing reflection data from PDB; don't strip reflection if CFLAG_ExtraShaderData is specified
+		bStripReflection = !Input.Environment.CompilerFlags.Contains(CFLAG_ExtraShaderData);
 	}
 
 	FString GetDumpDebugInfoPath() const
@@ -284,6 +287,11 @@ public:
 	bool ShouldDump() const
 	{
 		return bDump;
+	}
+
+	bool ShouldStripReflectionData() const
+	{
+		return bStripReflection;
 	}
 
 	FString GetEntryPointName() const
@@ -679,10 +687,13 @@ static HRESULT D3DCompileToDxil(const char* SourceText, const FDxcArguments& Arg
 			DisassembleAndSave(Compiler, OutDxilBlob, DisasmFilename);
 		}
 
-		HRESULT ReflectionStripResult = RemoveReflectionData(DxcDllHelper, OutDxilBlob);
-		if (FAILED(ReflectionStripResult))
+		if (Arguments.ShouldStripReflectionData())
 		{
-			return ReflectionStripResult;
+			HRESULT ReflectionStripResult = RemoveReflectionData(DxcDllHelper, OutDxilBlob);
+			if (FAILED(ReflectionStripResult))
+			{
+				return ReflectionStripResult;
+			}
 		}
 	}
 
