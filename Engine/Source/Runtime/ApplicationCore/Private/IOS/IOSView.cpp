@@ -1236,7 +1236,18 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 	
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] viewWillTransitionToSize\n"));
 
-	[super viewWillTransitionToSize : size withTransitionCoordinator : coordinator];	
+	[super viewWillTransitionToSize : size withTransitionCoordinator : coordinator];
+
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+	if (GIOSDelayRotationUntilPresent)
+	{
+		[coordinator animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext>  _Nonnull context)
+		{
+			// rotation has completed, we need to update the actual safe zone
+			FIOSApplication::UpdateSafeZoneAfterRotation();
+		}];
+	}
+#endif
 }
 
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS

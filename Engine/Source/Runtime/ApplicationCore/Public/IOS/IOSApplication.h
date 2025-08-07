@@ -34,6 +34,7 @@ public:
 #if !PLATFORM_TVOS
 #if !PLATFORM_VISIONOS
 	static void OrientationChanged(UIInterfaceOrientation NewOrientation);
+	static void UpdateSafeZoneAfterRotation();
 #endif
 	static UIInterfaceOrientation CachedOrientation;
 #endif
