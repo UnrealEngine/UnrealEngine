@@ -13,7 +13,9 @@
 #include <atomic>
 
 #if PLATFORM_USE_SSE2_FOR_THREAD_YIELD
-#include <emmintrin.h>
+#	include <emmintrin.h>
+#elif PLATFORM_CPU_ARM_FAMILY && _MSC_VER
+#	include <intrin.h>
 #endif
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -25,17 +27,16 @@ namespace atomic_queue {
 	using std::uint8_t;
 
 	static inline void spin_loop_pause() noexcept {
-		// TODO(andriy): x86/x64 only
 #if PLATFORM_USE_SSE2_FOR_THREAD_YIELD
 		_mm_pause();
 #elif PLATFORM_CPU_ARM_FAMILY
 #	if _MSC_VER
-		__yield();
+		__isb(0);
 #	else
-		__asm__ __volatile__("yield");
+		__asm__ __volatile__("isb");
 #	endif
 #else
-#error Implement this for your platform/architecture
+#	error Implement this for your platform/architecture
 #endif
 	}
 

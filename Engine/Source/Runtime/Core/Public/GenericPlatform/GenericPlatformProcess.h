@@ -904,14 +904,14 @@ struct FGenericPlatformProcess
 #if PLATFORM_USE_SSE2_FOR_THREAD_YIELD
 		_mm_pause();
 #elif PLATFORM_CPU_ARM_FAMILY
-#	if !defined(__clang__)
-		__yield(); // MSVC
+#	if _MSC_VER
+		__isb(0);
 #	else
-		__builtin_arm_yield();
+		__asm__ __volatile__("isb");
 #	endif
 #else
-	// the platform with other architectures must override this to not have this function be called
-	unimplemented();
+		// the platform with other architectures must override this to not have this function be called
+		unimplemented();
 #endif
 	}
 
@@ -931,8 +931,8 @@ struct FGenericPlatformProcess
 #elif __has_builtin(__builtin_readcyclecounter)
 			return __builtin_readcyclecounter();
 #else
-	// the platform with other architectures must override this to not have this function be called
-	unimplemented();
+			// the platform with other architectures must override this to not have this function be called
+			unimplemented();
 #endif
 		};
 
@@ -949,7 +949,7 @@ struct FGenericPlatformProcess
 #elif __has_builtin(__builtin_ia32_tpause)
 			__builtin_ia32_tpause(0, (uint32)(PauseCycles >> 32), (uint32)PauseCycles);
 #else
-#	error Unsupported architecture!
+#			error Unsupported architecture!
 #endif
 		}
 		else
@@ -965,7 +965,11 @@ struct FGenericPlatformProcess
 		// We can't read cycle counter from user mode on these platform
 		for (uint64 i = 0; i < Cycles; i++)
 		{
-			Yield();
+#if PLATFORM_CPU_ARM_FAMILY
+			__builtin_arm_yield();
+#else
+#			error "Not implemented on this platform"
+#endif
 		}
 #endif
 	}
