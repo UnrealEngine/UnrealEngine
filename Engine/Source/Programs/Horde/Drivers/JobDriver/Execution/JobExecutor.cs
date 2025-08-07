@@ -806,9 +806,10 @@ namespace JobDriver.Execution
 				arguments.AppendArgument("-Schema=", preprocessedSchemaFile.FullName);
 			}
 
-			int result = await ExecuteAutomationToolAsync(step, workspaceDir, arguments.ToString(), useP4, logger, cancellationToken);
-			if (result != 0)
+			int exitCode = await ExecuteAutomationToolAsync(step, workspaceDir, arguments.ToString(), useP4, logger, cancellationToken);
+			if (exitCode != 0)
 			{
+				logger.LogError("BuildGraph setup terminated with non-zero exit code: {ExitCode}", exitCode);
 				return false;
 			}
 
@@ -1252,8 +1253,10 @@ namespace JobDriver.Execution
 			}
 
 			// Run UAT
-			if (await ExecuteAutomationToolAsync(step, workspaceDir, arguments, useP4, logger, cancellationToken) != 0)
+			int exitCode = await ExecuteAutomationToolAsync(step, workspaceDir, arguments, useP4, logger, cancellationToken);
+			if (exitCode != 0)
 			{
+				logger.LogError("AutomationTool (UAT) terminated with non-zero exit code: {ExitCode}", exitCode);
 				return false;
 			}
 
