@@ -234,7 +234,7 @@ int32 FConnectionPool::FParams::SetHostFromUrl(FAnsiStringView Url)
 ////////////////////////////////////////////////////////////////////////////////
 FConnectionPool::FConnectionPool(const FParams& Params)
 {
-	check(Params.ConnectionCount - 1 <= 63u);
+	check(Params.ConnectionCount - 1u <= 63u);
 	check(Params.Port <= 0xffffu);
 
 	// Alloc a new internal object

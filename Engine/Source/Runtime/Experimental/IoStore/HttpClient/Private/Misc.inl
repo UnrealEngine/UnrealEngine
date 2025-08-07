@@ -79,7 +79,7 @@ public:
 	bool			IsError() const		{ return Message < 0x8000'0000'0000; }
 	bool			IsWaiting() const	{ return Tag == WaitTag; }
 	bool			IsOk() const		{ return Tag == OkTag; }
-	FAnsiStringView GetMessage() const	{ check(IsError()); return (const char*)(Message); }
+	FAnsiStringView GetMessage() const	{ check(IsError()); return (const char*)UPTRINT(Message); }
 	int32			GetErrorCode() const{ check(IsError()); return int32(Code); }
 	uint32			GetResult() const	{ check(!IsError()); return Result; }
 
@@ -575,7 +575,7 @@ void FBuffer::AdvanceUsed(uint32 Delta)
 ////////////////////////////////////////////////////////////////////////////////
 void FBuffer::Extend(uint32 AtLeast, uint32 PageSize)
 {
-	checkSlow((PageSize - 1 & PageSize) == 0);
+	checkSlow(((PageSize - 1) & PageSize) == 0);
 
 	--PageSize;
 	Max = (AtLeast + PageSize) & ~PageSize;
