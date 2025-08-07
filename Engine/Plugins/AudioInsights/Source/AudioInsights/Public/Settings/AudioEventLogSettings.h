@@ -51,6 +51,11 @@ struct FAudioEventLogSettings
 {
 	GENERATED_BODY()
 
+	/** Which event types are being filtered by in the Event Log - hidden in the Editor Preferences */
+	UPROPERTY(config, meta = (HideInDetailPanel))
+	TSet<FString> EventFilters;
+
+	/** Visibility of columns in the Event Log tab */
 	UPROPERTY(EditAnywhere, config, Category = EventLog)
 	FAudioEventLogVisibleColumns VisibleColumns;
 

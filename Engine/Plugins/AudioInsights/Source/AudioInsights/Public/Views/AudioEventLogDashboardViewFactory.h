@@ -106,7 +106,6 @@ namespace UE::Audio::Insights
 
 		TSharedPtr<FUICommandList> CommandList;
 		TSharedPtr<FVisibleColumnsSettingsMenu<FAudioEventLogVisibleColumns>> VisibleColumnsSettingsMenu;
-		TOptional<FAudioEventLogVisibleColumns> InitVisibleColumnSettings;
 	};
 } // namespace UE::Audio::Insights
 

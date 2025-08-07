@@ -157,9 +157,6 @@ namespace UE::Audio::Insights
 
 	TSharedRef<SWidget> FAudioEventLogDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs)
 	{
-#if WITH_EDITOR
-		FAudioEventLogSettings::OnRequestReadSettings.Broadcast();
-#endif // WITH_EDITOR
 		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
 		AudioInsightsModule.GetTimingViewExtender().OnTimingViewTimeMarkerChanged.AddSP(this, &FAudioEventLogDashboardViewFactory::OnTimingViewTimeMarkerChanged);
 
@@ -174,8 +171,7 @@ namespace UE::Audio::Insights
 
 			if (HeaderRowWidget.IsValid())
 			{
-				const FAudioEventLogVisibleColumns VisibleColumns = InitVisibleColumnSettings.IsSet() ? InitVisibleColumnSettings.GetValue() : FAudioEventLogVisibleColumns();
-				VisibleColumnsSettingsMenu = MakeShared<FVisibleColumnsSettingsMenu<FAudioEventLogVisibleColumns>>(HeaderRowWidget.ToSharedRef(), VisibleColumns);
+				VisibleColumnsSettingsMenu = MakeShared<FVisibleColumnsSettingsMenu<FAudioEventLogVisibleColumns>>(HeaderRowWidget.ToSharedRef(), FAudioEventLogVisibleColumns());
 
 				VisibleColumnsSettingsMenu->OnVisibleColumnsSettingsUpdated.AddSPLambda(this, []()
 				{
@@ -185,6 +181,11 @@ namespace UE::Audio::Insights
 				});
 			}
 		}
+
+#if WITH_EDITOR
+		// Read the editor settings after the widget has been created
+		FAudioEventLogSettings::OnRequestReadSettings.Broadcast();
+#endif // WITH_EDITOR
 
 		return DashboardWidget->AsShared();
 	}
@@ -232,6 +233,13 @@ namespace UE::Audio::Insights
 
 			return false;
 		});
+
+#if WITH_EDITOR
+		if (Reason == FTraceTableDashboardViewFactory::EProcessReason::FilterUpdated)
+		{
+			FAudioEventLogSettings::OnRequestWriteSettings.Broadcast();
+		}
+#endif // WITH_EDITOR
 	}
 
 	const TMap<FName, FTraceTableDashboardViewFactory::FColumnData>& FAudioEventLogDashboardViewFactory::GetColumns() const
@@ -240,7 +248,11 @@ namespace UE::Audio::Insights
 
 		auto CreateColumnData = [this]()
 		{
-			FAudioEventLogVisibleColumns VisibleColumns = InitVisibleColumnSettings.IsSet() ? InitVisibleColumnSettings.GetValue() : FAudioEventLogVisibleColumns();
+			FAudioEventLogVisibleColumns VisibleColumns;
+			if (VisibleColumnsSettingsMenu.IsValid())
+			{
+				VisibleColumnsSettingsMenu->WriteToSettings(VisibleColumns);
+			}
 
 			return TMap<FName, FTraceTableDashboardViewFactory::FColumnData>
 			{
@@ -597,19 +609,54 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 	void FAudioEventLogDashboardViewFactory::OnReadEditorSettings(const FAudioEventLogSettings& InSettings)
 	{
+		if (FilterBar.IsValid())
+		{
+			if (InSettings.EventFilters.IsEmpty())
+			{
+				FilterBar->RemoveAllFilters();
+			}
+			else
+			{
+				for (const auto& [EventName, FilterID] : EventFilterTypes)
+				{
+					const bool bFilterIsActive = InSettings.EventFilters.Contains(EventName);
+					FilterBar->SetFilterCheckState(FilterBar->GetFilter(EventName), bFilterIsActive ? ECheckBoxState::Checked : ECheckBoxState::Unchecked);
+				}
+			}
+		}
+
 		if (VisibleColumnsSettingsMenu.IsValid())
 		{
 			VisibleColumnsSettingsMenu->ReadFromSettings(InSettings.VisibleColumns);
-		}
-		
-		if (!InitVisibleColumnSettings.IsSet())
-		{
-			InitVisibleColumnSettings = InSettings.VisibleColumns;
 		}
 	}
 
 	void FAudioEventLogDashboardViewFactory::OnWriteEditorSettings(FAudioEventLogSettings& OutSettings)
 	{
+		if (FilterBar.IsValid())
+		{
+			TSharedPtr<TFilterCollection<FEventLogFilterID>> ActiveFilters = FilterBar->GetAllActiveFilters();
+
+			if (!ActiveFilters.IsValid() || ActiveFilters->Num() == 0)
+			{
+				OutSettings.EventFilters.Empty();
+			}
+			else
+			{
+				for (const auto& [EventName, FilterID] : EventFilterTypes)
+				{
+					if (PassesEventTypeFilter(FilterID))
+					{
+						OutSettings.EventFilters.Add(EventName);
+					}
+					else
+					{
+						OutSettings.EventFilters.Remove(EventName);
+					}
+				}
+			}
+		}
+
 		if (VisibleColumnsSettingsMenu.IsValid())
 		{
 			VisibleColumnsSettingsMenu->WriteToSettings(OutSettings.VisibleColumns);
