@@ -938,29 +938,6 @@ const FStopwatch& FActivity::GetStopwatch() const
 
 
 ////////////////////////////////////////////////////////////////////////////////
-static int32 Activity_Rewind(FActivity* Activity)
-{
-	using EState = FActivity::EState;
-
-	if (Activity->State == EState::Send)
-	{
-		Activity->StateParam = 0;
-		return 0;
-	}
-
-	if (Activity->State == EState::RecvMessage)
-	{
-		Activity->Buffer.Resize(Activity->StateParam);
-		Activity->ChangeState(FActivity::EState::Send);
-		return 1;
-	}
-
-	return -1;
-}
-
-
-
-////////////////////////////////////////////////////////////////////////////////
 static void Trace(const struct FActivity* Activity, ETrace Action, uint32 Param)
 {
 	if (Action == ETrace::ActivityCreate)

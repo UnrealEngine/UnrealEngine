@@ -672,19 +672,11 @@ void FPeerGroup::RecvInternal(FTickState& State)
 	Activity->Next = State.DoneList;
 	State.DoneList = Activity;
 
-	// If the server wants to close the socket we need to rewind the send
-	if (IsKeepAlive != 0)
+	// If the server wants the connection closed then we can drop our peer
+	if (IsKeepAlive == 0)
 	{
-		return;
+		Peer = FHttpPeer();
 	}
-
-	if (Send != nullptr && Activity_Rewind(Send) < 0)
-	{
-		Fail(State, "Unable to rewind on keep-alive close");
-		return;
-	}
-
-	Peer = FHttpPeer();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
