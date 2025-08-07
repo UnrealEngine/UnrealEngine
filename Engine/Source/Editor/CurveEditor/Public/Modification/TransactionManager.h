@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CurveEditorCommandChange.h"
+#include "Internationalization/Text.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/GCObject.h"
 #include "UObject/ObjectPtr.h"
@@ -21,8 +22,22 @@ public:
 
 	UE_API explicit FTransactionManager(TWeakPtr<FCurveEditor> InCurveEditor);
 	
+
+	/**
+	 * Appends a change to the current transaction and associates it with an UObject.
+	 * 
+	 * You should prefer this overload whenever possible because it causes the object's package's dirty flag to be saved and restore by the undo system.
+	 * Example: If you're modifying a FCurveModel, you'd pass in FCurveModel::GetOwningObject.
+	 *
+	 * @param InObject The object being modified
+	 * @param InChange The change to associate with the currently open transaction
+	 * @param InDescription Description of the change
+	 */
+	UE_API void AppendChange(UObject* InObject, TUniquePtr<FCurveEditorCommandChange> InChange, const FText& InDescription = FText::GetEmpty()) const;
+	
 	/**
 	 * Appends a change to the current transaction.
+	 * Use this version when there is no UObject the change can be associated with - otherwise use the UObject overload.
 	 *
 	 * The transaction can consist of multiple changes, e.g.
 	 * - system 1 may move keys, and
@@ -31,7 +46,7 @@ public:
 	 * @param InChange The change to associate with the currently open transaction
 	 * @param InDescription Description of the change
 	 */
-	UE_API void AppendChange(TUniquePtr<FCurveEditorCommandChange> InChange, const FText& InDescription) const;
+	UE_API void AppendChange(TUniquePtr<FCurveEditorCommandChange> InChange, const FText& InDescription = FText::GetEmpty()) const;
 
 	DECLARE_MULTICAST_DELEGATE(FOnCommandAppended);
 	/** Invoked after a command has been appended to the undo stack. */

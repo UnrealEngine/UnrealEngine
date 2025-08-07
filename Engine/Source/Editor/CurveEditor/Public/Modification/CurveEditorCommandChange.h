@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Misc/Change.h"
-#include "Templates/SharedPointerFwd.h"
+#include "Templates/SharedPointer.h"
 
 #define UE_API CURVEEDITOR_API
 
@@ -16,6 +16,10 @@ class FCurveEditorCommandChange : public FCommandChange
 {
 public:
 
+	explicit FCurveEditorCommandChange(TSharedPtr<FCurveEditor> InCurveEditor)
+		: WeakCurveEditor(MoveTemp(InCurveEditor))
+	{}
+
 	//~ Begin FChange Interface
 	UE_API virtual bool HasExpired(UObject* InObject) const override;
 	UE_API virtual FString ToString() const override;
@@ -24,7 +28,12 @@ public:
 protected:
 
 	/** @return The curve editor associated with Object. */
-	static UE_API TSharedPtr<FCurveEditor> GetCurveEditor(UObject* InObject);
+	TSharedPtr<FCurveEditor> GetCurveEditor() const;
+
+private:
+
+	/** The curve editor this operation was performed on. */
+	TWeakPtr<FCurveEditor> WeakCurveEditor;
 };
 }
 

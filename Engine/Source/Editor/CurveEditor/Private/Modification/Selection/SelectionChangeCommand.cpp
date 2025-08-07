@@ -9,7 +9,7 @@ namespace UE::CurveEditor
 {
 void FSelectionChangeCommand::Apply(UObject* Object)
 {
-	if (const TSharedPtr<FCurveEditor> CurveEditor = GetCurveEditor(Object))
+	if (const TSharedPtr<FCurveEditor> CurveEditor = GetCurveEditor())
 	{
 		ApplySelectionChange(CurveEditor->Selection, DeltaChange);
 	}
@@ -17,7 +17,7 @@ void FSelectionChangeCommand::Apply(UObject* Object)
 
 void FSelectionChangeCommand::Revert(UObject* Object)
 {
-	if (const TSharedPtr<FCurveEditor> CurveEditor = GetCurveEditor(Object))
+	if (const TSharedPtr<FCurveEditor> CurveEditor = GetCurveEditor())
 	{
 		RevertSelectionChange(CurveEditor->Selection, DeltaChange);
 	}

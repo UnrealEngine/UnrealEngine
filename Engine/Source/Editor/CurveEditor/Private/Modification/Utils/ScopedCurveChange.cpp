@@ -14,6 +14,8 @@
 #include "Modification/Keys/SnapshotPerfDebugUtils.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "SCurveEditor.h"
+#include "Modification/Keys/Diff/MultiGenericCommandAppender.h"
+#include "UObject/Object.h"
 
 namespace UE::CurveEditor
 {
@@ -90,30 +92,27 @@ FScopedCurveChange::~FScopedCurveChange()
 	}
 
 	FAutoScopedDurationTimer TimeMeasurement;
-	FGenericCurveChangeData DeltaChange = ChangeDiff.ComputeDiff();
-	const auto LogPerfData = [this, &TimeMeasurement, &DeltaChange]
+	const auto LogPerfData = [this, &TimeMeasurement](SIZE_T InAllocationSize)
 	{
 		UE_CLOG(CVarLogUndoKeyChangeSize.GetValueOnAnyThread(), LogCurveEditor, Log, TEXT("Change'%s' --- Undo size: %s ---\t Diff: Time %f ms, %s"),
 			GUndo ? *GUndo->GetContext().Title.ToString() : *Description.ToString(),
-			*FText::AsMemory(DeltaChange.GetAllocatedSize()).ToString(),
+			*FText::AsMemory(InAllocationSize).ToString(),
 			FTimespan::FromSeconds(TimeMeasurement.GetTime()).GetTotalMilliseconds(),
 			*DumpSnapshotPerfData(ChangeDiff.GetSnapshot(), ECurvesSnapshotPerfFlags::All)
 			); 
 	};
 	
-	if (!DeltaChange)
-	{
-		return;
-	}
-	
-	LogPerfData(); // Important to do this before MoveTemp
 	if (!bHasBeenCancelled)
 	{
-		TryAppendCommand(MakeUnique<FGenericCurveChangeCommand>(MoveTemp(DeltaChange)));
+		FMultiGenericCommandAppender CommandAppender(CurveEditorPin);
+		ChangeDiff.ProcessDiffs(CommandAppender);
+		LogPerfData(CommandAppender.GetAllocationSize()); 
 	}
 	else
 	{
+		FGenericCurveChangeData DeltaChange = ChangeDiff.ComputeDiff();
 		GenericCurveChange::RevertChange(*CurveEditorPin, DeltaChange);
+		LogPerfData(DeltaChange.GetAllocatedSize()); 
 	}
 }
 }

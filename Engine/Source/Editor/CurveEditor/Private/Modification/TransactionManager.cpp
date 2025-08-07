@@ -15,16 +15,21 @@ FTransactionManager::FTransactionManager(TWeakPtr<FCurveEditor> InCurveEditor)
 {
 	DummyTransactionObject->OwningCurveEditor = MoveTemp(InCurveEditor);
 }
-
-void FTransactionManager::AppendChange(TUniquePtr<FCurveEditorCommandChange> InChange, const FText& InDescription) const
+	
+void FTransactionManager::AppendChange(UObject* InObject, TUniquePtr<FCurveEditorCommandChange> InChange, const FText& InDescription) const
 {
 	FScopedTransaction Transaction(InDescription);
 	if (GUndo // GUndo can be reset by external systems, e.g. during world tear down.
-		&& ensure(DummyTransactionObject) && ensure(InChange))
+		&& ensure(InChange))
 	{
-		GUndo->StoreUndo(DummyTransactionObject, MoveTemp(InChange));
+		GUndo->StoreUndo(InObject, MoveTemp(InChange));
 		OnCommandAppendedDelegate.Broadcast();
 	}
+}
+	
+void FTransactionManager::AppendChange(TUniquePtr<FCurveEditorCommandChange> InChange, const FText& InDescription) const
+{
+	AppendChange(DummyTransactionObject, MoveTemp(InChange), InDescription);
 }
 
 void FTransactionManager::AddReferencedObjects(FReferenceCollector& Collector)

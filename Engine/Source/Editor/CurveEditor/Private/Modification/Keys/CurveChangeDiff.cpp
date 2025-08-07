@@ -8,19 +8,23 @@
 #include "CurveModel.h"
 #include "KeyAttributeChangeUtils.h"
 #include "KeyExistenceUtils.h"
+#include "Misc/ScopeExit.h"
 #include "Modification/Keys/Data/CurveKeyDataMap.h"
 #include "Modification/Keys/Data/GenericCurveChangeData.h"
 #include "Modification/Keys/ECurveChangeFlags.h"
 #include "Modification/Keys/MoveKeysChangeUtils.h"
 #include "SCurveEditor.h"
+#include "Diff/AllCurvesGenericChangeBuilder.h"
+#include "Modification/Keys/Diff/IMultiCurveChangeVisitor.h"
+#include "Modification/Keys/Diff/ISingleCurveChangeVisitor.h"
 
 namespace UE::CurveEditor
 {
 namespace Private
 {
 static void HandleOp_MoveKeys(
-	const ECurveChangeFlags Operations, const FCurveModelID& CurveId, const FCurveModel& CurveModel, const FCurveKeyData& SavedState,
-	FGenericCurveChangeData& OutChange
+	const ECurveChangeFlags Operations, const FCurveModel& CurveModel, const FCurveKeyData& SavedState,
+	ISingleCurveChangeVisitor& InCurveChangeVisitor
 	)
 {
 	if (!EnumHasAnyFlags(Operations, ECurveChangeFlags::MoveKeys) || !SavedState || !ensureAlways(SavedState.HasKeyPositions()))
@@ -34,13 +38,13 @@ static void HandleOp_MoveKeys(
 			
 	if (FMoveKeysChangeData_PerCurve PerCurveData = MoveKeys::Diff(SavedState.KeyHandles, SavedState.KeyPositions, CurrentPositions))
 	{
-		OutChange.MoveKeysData.ChangedCurves.Emplace(CurveId, MoveTemp(PerCurveData));
+		InCurveChangeVisitor.ProcessMoveKeys(MoveTemp(PerCurveData));
 	}
 }
 
 static void HandleOp_AddedKeys(
-	const ECurveChangeFlags Operations, const FCurveModelID& CurveId, const FCurveModel& CurveModel, const FCurveKeyData& SavedState,
-	FGenericCurveChangeData& OutChange
+	const ECurveChangeFlags Operations, const FCurveModel& CurveModel, const FCurveKeyData& SavedState,
+	ISingleCurveChangeVisitor& InCurveChangeVisitor
 )
 {
 	if (!EnumHasAnyFlags(Operations, ECurveChangeFlags::AddKeys) || !SavedState)
@@ -50,30 +54,25 @@ static void HandleOp_AddedKeys(
 
 	if (FCurveKeyData AddedKeys = KeyInsertion::Diff(SavedState.KeyHandles, CurveModel))
 	{
-		OutChange.AddKeysData.SavedCurveState.Emplace(CurveId, MoveTemp(AddedKeys));
+		InCurveChangeVisitor.ProcessAddKeys(MoveTemp(AddedKeys));
 	}
 }
 
-static void HandleOp_RemovedKeys(
-	const ECurveChangeFlags Operations, const FCurveModelID& CurveId, const FCurveModel& CurveModel, const FCurveKeyData& SavedState,
-	FGenericCurveChangeData& OutChange
-)
+static TOptional<FCurveKeyData> ComputeRemovedKeys(const ECurveChangeFlags Operations, const FCurveModel& CurveModel, const FCurveKeyData& SavedState)
 {
 	if (!EnumHasAnyFlags(Operations, ECurveChangeFlags::RemoveKeys) || !SavedState
 		|| !ensureAlways(SavedState.HasKeyPositions()) || !ensureAlways(SavedState.HasKeyAttributes()))
 	{
-		return;
+		return {};
 	}
 
-	if (FCurveKeyData Removed = KeyRemoval::Diff(SavedState.KeyHandles, SavedState.KeyPositions, SavedState.KeyAttributes, CurveModel))
-	{
-		OutChange.RemoveKeysData.SavedCurveState.Emplace(CurveId, MoveTemp(Removed));
-	}
+	FCurveKeyData Removed = KeyRemoval::Diff(SavedState.KeyHandles, SavedState.KeyPositions, SavedState.KeyAttributes, CurveModel);
+	return Removed ? Removed : TOptional<FCurveKeyData>();
 }
 	
 static void HandleOp_KeyAttributes(
-	const ECurveChangeFlags Operations, const FCurveModelID& CurveId, const FCurveModel& CurveModel, const FCurveKeyData& SavedState,
-	FGenericCurveChangeData& OutChange
+	const ECurveChangeFlags Operations, const FCurveModel& CurveModel, const FCurveKeyData& SavedState,
+	ISingleCurveChangeVisitor& InCurveChangeVisitor
 )
 {
 	if (!EnumHasAnyFlags(Operations, ECurveChangeFlags::KeyAttributes) || !SavedState || !ensureAlways(SavedState.HasKeyAttributes()))
@@ -87,13 +86,13 @@ static void HandleOp_KeyAttributes(
 
 	if (FKeyAttributeChangeData_PerCurve PerCurveData = KeyAttributes::Diff(SavedState.KeyHandles, SavedState.KeyAttributes, CurrentAttributes))
 	{
-		OutChange.KeyAttributeData.ChangedCurves.Emplace(CurveId, MoveTemp(PerCurveData));
+		InCurveChangeVisitor.ProcessKeyAttributesChange(MoveTemp(PerCurveData));
 	}
 }
 
 static void HandleOp_CurveAttributes(
-	const ECurveChangeFlags Operations, const FCurveModelID& CurveId, const FCurveModel& CurveModel, const FCurveDiffingData& SavedState,
-	FGenericCurveChangeData& OutChange
+	const ECurveChangeFlags Operations, const FCurveModel& CurveModel, const FCurveDiffingData& SavedState,
+	ISingleCurveChangeVisitor& InCurveChangeVisitor
 )
 {
 	if (!EnumHasAnyFlags(Operations, ECurveChangeFlags::CurveAttributes) || !SavedState || !ensureAlways(SavedState.HasCurveAttributes()))
@@ -106,7 +105,7 @@ static void HandleOp_CurveAttributes(
 	
 	if (FCurveAttributeChangeData_PerCurve PerCurveData = CurveAttributes::Diff(*SavedState.CurveAttributes, CurrentAttributes))
 	{
-		OutChange.CurveAttributeData.ChangeData.Emplace(CurveId, PerCurveData);
+		InCurveChangeVisitor.ProcessCurveAttributesChange(MoveTemp(PerCurveData));
 	}
 }
 
@@ -157,14 +156,14 @@ static FCurveKeyData CleanseOfRemovedKeys(
 }
 
 /** Checks whether any keys in InSavedState were removed from CurveModel and if so, returns a copy of the state minus the removed key data. */
-TOptional<FCurveKeyData> CleanseStateIfKeysWereRemoved(
-	const FCurveKeyData& InSavedState, const ECurveChangeFlags Operations, const FRemoveKeysChangeData& InKeyRemovalData,
-	const FCurveModelID& CurveId, const FCurveModel& CurveModel
+static TOptional<FCurveKeyData> CleanseStateIfKeysWereRemoved(
+	const FCurveKeyData& InSavedState, const ECurveChangeFlags Operations, const TOptional<FCurveKeyData>& InComputedKeyRemovalData,
+	const FCurveModel& CurveModel
 	)
 {
-	if (const FCurveKeyData* RemovedKeyData = InKeyRemovalData.SavedCurveState.Find(CurveId))
+	if (InComputedKeyRemovalData)
 	{
-		return CleanseOfRemovedKeys(RemovedKeyData->KeyHandles, InSavedState);
+		return CleanseOfRemovedKeys(InComputedKeyRemovalData->KeyHandles, InSavedState);
 	}
 
 	// If InKeyRemovalData contained no removal data but RemoveKeys is set, that means we already analyzed removal and don't have to do it again.
@@ -178,29 +177,53 @@ TOptional<FCurveKeyData> CleanseStateIfKeysWereRemoved(
 	return {};
 }
 }
-
+	
 FGenericCurveChangeData ComputeDiff(const FCurveEditor& InCurveEditor, const ECurveChangeFlags InOperations, const FCurvesSnapshot& InSnapshot)
 {
+	FAllCurvesGenericChangeBuilder Builder(InCurveEditor);
+	ProcessChanges(InCurveEditor, InOperations, InSnapshot, Builder);
+	return Builder.CurveChangeData;
+}
+	
+void ProcessChanges(
+	const FCurveEditor& InCurveEditor, const ECurveChangeFlags InOperations, const FCurvesSnapshot& InSnapshot,
+	IMultiCurveChangeVisitor& InChangeVisitor
+	)
+{
 	SCOPED_CURVE_EDITOR_TRACE(ComputeDiff);
+	
+	InChangeVisitor.PreProcessChanges();
+	ON_SCOPE_EXIT{ InChangeVisitor.PostProcessChanges(); };
 	
 	FGenericCurveChangeData Change;
 	for (const TPair<FCurveModelID, FCurveDiffingData>& StatePair : InSnapshot.CurveData)
 	{
 		const FCurveModelID& CurveId = StatePair.Key;
-		if (const FCurveModel* CurveModel = InCurveEditor.FindCurve(CurveId))
+		const FCurveDiffingData& SavedState = StatePair.Value;
+		InChangeVisitor.ProcessChange(CurveId, [&InCurveEditor, InOperations, &CurveId, &SavedState]
+			(ISingleCurveChangeVisitor& InSingleCurveChangeVisitor)
 		{
-			const FCurveDiffingData& SavedState = StatePair.Value;
+			const FCurveModel* CurveModel = InCurveEditor.FindCurve(CurveId);
+			if (!CurveModel)
+			{
+				return;
+			}
 
-			Private::HandleOp_CurveAttributes(InOperations, CurveId, *CurveModel, SavedState, Change);
+			Private::HandleOp_CurveAttributes(InOperations, *CurveModel, SavedState, InSingleCurveChangeVisitor);
+			Private::HandleOp_AddedKeys(InOperations, *CurveModel, SavedState, InSingleCurveChangeVisitor);
 			
-			// Do RemoveKeys before MoveKeys and KeyAttributes... 
-			Private::HandleOp_RemovedKeys(InOperations, CurveId, *CurveModel, SavedState, Change);
-			Private::HandleOp_AddedKeys(InOperations, CurveId, *CurveModel, SavedState, Change);
-			
+			// Compute removed keys before MoveKeys and KeyAttributes... 
+			TOptional<FCurveKeyData> RemovedKeys = Private::ComputeRemovedKeys(InOperations, *CurveModel, SavedState);
 			// ... so we can reuse that info to tell MoveKeys and KeyAttributes to skip analyzing the keys that were removed.
 			const TOptional<FCurveKeyData> StateMinusRemovedKeys = Private::CleanseStateIfKeysWereRemoved(
-				SavedState, InOperations, Change.RemoveKeysData, CurveId, *CurveModel
+				SavedState, InOperations, RemovedKeys, *CurveModel
 				);
+			if (RemovedKeys)
+			{
+				// Now that CleanseStateIfKeysWereRemoved has used RemovedKeys, we can MoveTemp it and pass it to the visitor.
+				InSingleCurveChangeVisitor.ProcessRemoveKeys(MoveTemp(*RemovedKeys));
+			}
+				
 			if (StateMinusRemovedKeys)
 			{
 				// The operations should ignore the keys that were removed since that data is now irrelevant.
@@ -209,18 +232,31 @@ FGenericCurveChangeData ComputeDiff(const FCurveEditor& InCurveEditor, const ECu
 				// that were removed by the operation.
 				// GetKeyPositions would return default-initialized FKeyPositions. It would then proceed to compare the default-initialized state
 				// against the key value from before the change, and conclude that the keys removed by the operation were "moved" (false change).
-				Private::HandleOp_MoveKeys(InOperations, CurveId, *CurveModel, *StateMinusRemovedKeys, Change);
-				Private::HandleOp_KeyAttributes(InOperations, CurveId, *CurveModel, *StateMinusRemovedKeys, Change);
+				Private::HandleOp_MoveKeys(InOperations, *CurveModel, *StateMinusRemovedKeys, InSingleCurveChangeVisitor);
+				Private::HandleOp_KeyAttributes(InOperations, *CurveModel, *StateMinusRemovedKeys, InSingleCurveChangeVisitor);
 			}
 			else
 			{
 				// Nothing was removed, so just pass in the same state
-				Private::HandleOp_MoveKeys(InOperations, CurveId, *CurveModel, SavedState, Change);
-				Private::HandleOp_KeyAttributes(InOperations, CurveId, *CurveModel, SavedState, Change);
+				Private::HandleOp_MoveKeys(InOperations, *CurveModel, SavedState, InSingleCurveChangeVisitor);
+				Private::HandleOp_KeyAttributes(InOperations, *CurveModel, SavedState, InSingleCurveChangeVisitor);
 			}
-		}
+		});
 	}
+}
+
+FGenericCurveChangeData FCurveChangeDiff::ComputeDiff() const
+{
+	const TSharedPtr<FCurveEditor> CurveEditorPin = WeakCurveEditor.Pin();
+	return CurveEditorPin ? CurveEditor::ComputeDiff(*CurveEditorPin, Operations, Snapshot) : FGenericCurveChangeData();
 	
-	return Change;
+}
+
+void FCurveChangeDiff::ProcessDiffs(IMultiCurveChangeVisitor& InChangeBuilder) const
+{
+	if (const TSharedPtr<FCurveEditor> CurveEditorPin = WeakCurveEditor.Pin())
+	{
+		ProcessChanges(*CurveEditorPin, Operations, Snapshot, InChangeBuilder);
+	}
 }
 }

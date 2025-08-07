@@ -12,7 +12,10 @@ class FSelectionChangeCommand : public FCurveEditorCommandChange
 {
 public:
 
-	explicit FSelectionChangeCommand(FSelectionDeltaChange InDeltaChange) : DeltaChange(MoveTemp(InDeltaChange)) {}
+	explicit FSelectionChangeCommand(TSharedPtr<FCurveEditor> InCurveEditor, FSelectionDeltaChange InDeltaChange)
+		: FCurveEditorCommandChange(MoveTemp(InCurveEditor))
+		, DeltaChange(MoveTemp(InDeltaChange))
+	{}
 	
 	//~ Begin FChange Interface
 	virtual void Apply(UObject* Object) override;

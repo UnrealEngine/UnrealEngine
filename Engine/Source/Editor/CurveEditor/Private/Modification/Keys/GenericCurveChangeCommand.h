@@ -19,7 +19,10 @@ class FGenericCurveChangeCommand : public FCurveEditorCommandChange
 {
 public:
 
-	explicit FGenericCurveChangeCommand(FGenericCurveChangeData InDeltaChange) : DeltaChange(MoveTemp(InDeltaChange)) {}
+	explicit FGenericCurveChangeCommand(TSharedPtr<FCurveEditor> InCurveEditor, FGenericCurveChangeData InDeltaChange)
+		: FCurveEditorCommandChange(MoveTemp(InCurveEditor))
+		, DeltaChange(MoveTemp(InDeltaChange))
+	{}
 
 	//~ Begin FChange Interface
 	virtual void Apply(UObject* Object) override;

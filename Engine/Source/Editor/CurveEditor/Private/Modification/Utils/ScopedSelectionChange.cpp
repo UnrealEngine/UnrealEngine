@@ -44,7 +44,7 @@ FScopedSelectionChange::~FScopedSelectionChange()
 	FSelectionDeltaChange DeltaChange = DiffSelection(OriginalSelection, CurveEditorPin->Selection);
 	if (!bHasBeenCancelled)
 	{
-		TryAppendCommand(MakeUnique<FSelectionChangeCommand>(MoveTemp(DeltaChange)));
+		TryAppendCommand(MakeUnique<FSelectionChangeCommand>(CurveEditorPin, MoveTemp(DeltaChange)));
 	}
 	else
 	{

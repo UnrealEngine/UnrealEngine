@@ -9,7 +9,7 @@ namespace UE::CurveEditor
 {
 bool FCurveEditorCommandChange::HasExpired(UObject* InObject) const
 {
-	return !GetCurveEditor(InObject).IsValid();
+	return !GetCurveEditor().IsValid();
 }
 
 FString FCurveEditorCommandChange::ToString() const
@@ -17,9 +17,8 @@ FString FCurveEditorCommandChange::ToString() const
 	return TEXT("FSelectionChangeCommand");
 }
 
-TSharedPtr<FCurveEditor> FCurveEditorCommandChange::GetCurveEditor(UObject* InObject)
+TSharedPtr<FCurveEditor> FCurveEditorCommandChange::GetCurveEditor() const
 {
-	UCurveEditorTransactionObject* TransactionObject = Cast<UCurveEditorTransactionObject>(InObject);
-	return ensure(TransactionObject) ? TransactionObject->OwningCurveEditor.Pin() : nullptr;
+	return WeakCurveEditor.Pin();
 }
 }

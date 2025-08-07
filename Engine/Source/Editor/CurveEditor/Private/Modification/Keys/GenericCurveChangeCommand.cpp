@@ -9,7 +9,7 @@ namespace UE::CurveEditor
 {
 void FGenericCurveChangeCommand::Apply(UObject* Object)
 {
-	if (const TSharedPtr<FCurveEditor> CurveEditor = GetCurveEditor(Object))
+	if (const TSharedPtr<FCurveEditor> CurveEditor = GetCurveEditor())
 	{
 		GenericCurveChange::ApplyChange(CurveEditor->GetCurves(), DeltaChange);
 	}
@@ -17,7 +17,7 @@ void FGenericCurveChangeCommand::Apply(UObject* Object)
 
 void FGenericCurveChangeCommand::Revert(UObject* Object)
 {
-	if (const TSharedPtr<FCurveEditor> CurveEditor = GetCurveEditor(Object))
+	if (const TSharedPtr<FCurveEditor> CurveEditor = GetCurveEditor())
 	{
 		GenericCurveChange::RevertChange(CurveEditor->GetCurves(), DeltaChange);
 	}

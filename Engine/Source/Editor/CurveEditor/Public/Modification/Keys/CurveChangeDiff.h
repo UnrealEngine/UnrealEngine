@@ -4,7 +4,6 @@
 
 #include "Containers/Map.h"
 #include "CurvesSnapshotBuilder.h"
-#include "Data/CurveKeyDataMap.h"
 #include "Data/GenericCurveChangeData.h"
 #include "ECurveChangeFlags.h"
 #include "Templates/SharedPointer.h"
@@ -13,11 +12,18 @@ class FCurveEditor;
 
 namespace UE::CurveEditor
 {
+class IMultiCurveChangeVisitor;
 struct FGenericCurveChangeData;
 
-/** Computes what has changed for the data saved in InSnapshot. */
+/** @return FGenericCurveChangeData containing what has changed for the data saved in InSnapshot. */
 CURVEEDITOR_API FGenericCurveChangeData ComputeDiff(
 	const FCurveEditor& InCurveEditor, const ECurveChangeFlags InOperations, const FCurvesSnapshot& InSnapshot
+	);
+
+/** Computes what has changed for the data saved in InSnapshot and passes those changes to IMultiCurveChangeVisitor to perform any processing. */
+CURVEEDITOR_API	void ProcessChanges(
+	const FCurveEditor& InCurveEditor, const ECurveChangeFlags InOperations, const FCurvesSnapshot& InSnapshot,
+	IMultiCurveChangeVisitor& InChangeVisitor
 	);
 
 /**
@@ -47,11 +53,10 @@ public:
 	{}
 
 	/** Computes what has changed on the given curves. */
-	FGenericCurveChangeData ComputeDiff() const
-	{
-		const TSharedPtr<FCurveEditor> CurveEditorPin = WeakCurveEditor.Pin();
-		return CurveEditorPin ? CurveEditor::ComputeDiff(*CurveEditorPin, Operations, Snapshot) : FGenericCurveChangeData();
-	}
+	CURVEEDITOR_API FGenericCurveChangeData ComputeDiff() const;
+
+	/** Passes all changes to the given instance. */
+	CURVEEDITOR_API void ProcessDiffs(IMultiCurveChangeVisitor& InChangeBuilder) const;
 
 	/** The snapshot against which is diffed. */
 	const FCurvesSnapshot& GetSnapshot() const { return Snapshot; }
