@@ -2,18 +2,8 @@
 
 #pragma once
 
-#include "Systems/MovieScenePropertySystem.h"
-#include "MovieSceneTextPropertySystem.generated.h"
+#include "Misc/CoreMiscDefines.h"
 
-UCLASS(MinimalAPI)
-class UMovieSceneTextPropertySystem : public UMovieScenePropertySystem
-{
-	GENERATED_BODY()
-
-public:
-	UMovieSceneTextPropertySystem(const FObjectInitializer& InObjectInitializer);
-
-	//~ Begin UMovieSceneEntitySystem
-	virtual void OnRun(FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents) override;
-	//~ End UMovieSceneEntitySystem
-};
+/** Moved to MovieSceneTracks module */
+UE_DEPRECATED_HEADER(5.7, "Use Systems/MovieSceneTextPropertySystem.h (MovieSceneTracks module) instead")
+#include "Systems/MovieSceneTextPropertySystem.h"

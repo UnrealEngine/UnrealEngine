@@ -2,16 +2,12 @@
 
 #pragma once
 
-#include "MovieSceneTextTrack.h"
 #include "PropertyTrackEditor.h"
+#include "Tracks/MovieSceneTextTrack.h"
 
 class UMovieSceneKeyStructType;
 class FSequencerKeyStructGenerator;
 struct FMovieSceneTextChannel;
-namespace UE::Sequencer
-{
-	struct FCreateKeyEditorParams;
-}
 
 /** Track Editor for Text Property */
 class FTextPropertyTrackEditor : public FPropertyTrackEditor<UMovieSceneTextTrack>
@@ -40,13 +36,3 @@ protected:
 	virtual void GenerateKeysFromPropertyChanged(const FPropertyChangedParams& PropertyChangedParams, UMovieSceneSection* SectionToKey, FGeneratedTrackKeys& OutGeneratedKeys) override;
 	//~ End FPropertyTrackEditor
 };
-
-bool CanCreateKeyEditor(const FMovieSceneTextChannel* Channel);
-
-TSharedRef<SWidget> CreateKeyEditor(const TMovieSceneChannelHandle<FMovieSceneTextChannel>& Channel, const UE::Sequencer::FCreateKeyEditorParams& Params);
-
-UMovieSceneKeyStructType* InstanceGeneratedStruct(FMovieSceneTextChannel* Channel, FSequencerKeyStructGenerator* Generator);
-
-void PostConstructKeyInstance(const TMovieSceneChannelHandle<FMovieSceneTextChannel>& ChannelHandle
-	, FKeyHandle InHandle
-	, FStructOnScope* Struct);

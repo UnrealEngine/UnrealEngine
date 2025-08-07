@@ -2,20 +2,8 @@
 
 #pragma once
 
-#include "EntitySystem/MovieSceneEntitySystem.h"
-#include "TextChannelEvaluatorSystem.generated.h"
+#include "Misc/CoreMiscDefines.h"
 
-/** System responsible for evaluating Text channels */
-UCLASS(MinimalAPI)
-class UTextChannelEvaluatorSystem : public UMovieSceneEntitySystem
-{
-	GENERATED_BODY()
-
-public:
-	UTextChannelEvaluatorSystem(const FObjectInitializer& InObjectInitializer);
-
-	//~ Begin UMovieSceneEntitySystem
-	virtual void OnSchedulePersistentTasks(UE::MovieScene::IEntitySystemScheduler* TaskScheduler) override;
-	virtual void OnRun(FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents) override;
-	//~ End UMovieSceneEntitySystem
-};
+/** Moved to MovieSceneTracks module */
+UE_DEPRECATED_HEADER(5.7, "Use Systems/TextChannelEvaluatorSystem.h (MovieSceneTracks module) instead")
+#include "Systems/TextChannelEvaluatorSystem.h"

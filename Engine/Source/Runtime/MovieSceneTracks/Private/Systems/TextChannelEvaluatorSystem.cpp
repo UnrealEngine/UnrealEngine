@@ -1,12 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "TextChannelEvaluatorSystem.h"
+#include "Systems/TextChannelEvaluatorSystem.h"
+#include "Channels/MovieSceneTextChannel.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "EntitySystem/MovieSceneEntitySystemTask.h"
 #include "EntitySystem/MovieSceneEvalTimeSystem.h"
-#include "MovieSceneTextChannel.h"
-#include "TextComponentTypes.h"
 
 DECLARE_CYCLE_STAT(TEXT("MovieScene: Evaluate text channels"), MovieSceneEval_EvaluateTextChannelTask, STATGROUP_MovieSceneECS);
 
@@ -34,7 +33,7 @@ UTextChannelEvaluatorSystem::UTextChannelEvaluatorSystem(const FObjectInitialize
 	using namespace UE::MovieScene;
 
 	SystemCategories  = EEntitySystemCategory::ChannelEvaluators;
-	RelevantComponent = FTextComponentTypes::Get()->TextChannel;
+	RelevantComponent = FBuiltInComponentTypes::Get()->TextChannel;
 	Phase             = ESystemPhase::Scheduling;
 
 	if (HasAnyFlags(RF_ClassDefaultObject))
@@ -48,12 +47,11 @@ void UTextChannelEvaluatorSystem::OnSchedulePersistentTasks(UE::MovieScene::IEnt
 	using namespace UE::MovieScene;
 
 	const FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
-	const FTextComponentTypes* TextComponents = FTextComponentTypes::Get();
 
 	FEntityTaskBuilder()
-		.Read(TextComponents->TextChannel)
+		.Read(BuiltInComponents->TextChannel)
 		.Read(BuiltInComponents->EvalTime)
-		.Write(TextComponents->TextResult)
+		.Write(BuiltInComponents->TextResult)
 		.FilterNone({ BuiltInComponents->Tags.Ignored })
 		.SetStat(GET_STATID(MovieSceneEval_EvaluateTextChannelTask))
 		.Fork_PerEntity<Private::FEvaluateTextChannels>(&Linker->EntityManager, TaskScheduler);
@@ -64,12 +62,11 @@ void UTextChannelEvaluatorSystem::OnRun(FSystemTaskPrerequisites& InPrerequisite
 	using namespace UE::MovieScene;
 
 	const FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
-	const FTextComponentTypes* TextComponents = FTextComponentTypes::Get();
 
 	FEntityTaskBuilder()
-		.Read(TextComponents->TextChannel)
+		.Read(BuiltInComponents->TextChannel)
 		.Read(BuiltInComponents->EvalTime)
-		.Write(TextComponents->TextResult)
+		.Write(BuiltInComponents->TextResult)
 		.FilterNone({ BuiltInComponents->Tags.Ignored })
 		.SetStat(GET_STATID(MovieSceneEval_EvaluateTextChannelTask))
 		.Dispatch_PerEntity<Private::FEvaluateTextChannels>(&Linker->EntityManager, InPrerequisites, &Subsequents);

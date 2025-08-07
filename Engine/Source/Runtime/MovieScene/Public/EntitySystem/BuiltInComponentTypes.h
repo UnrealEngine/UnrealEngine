@@ -54,6 +54,7 @@ struct FMovieSceneFloatChannel;
 struct FMovieSceneIntegerChannel;
 struct FMovieSceneObjectPathChannel;
 struct FMovieSceneStringChannel;
+struct FMovieSceneTextChannel;
 struct FMovieScenePropertyBinding;
 
 
@@ -213,6 +214,22 @@ struct FSourceStringChannel
 	{}
 
 	const FMovieSceneStringChannel* Source;
+};
+
+/**
+ * The component data for evaluating a text channel
+ */
+struct FSourceTextChannel
+{
+	FSourceTextChannel()
+		: Source(nullptr)
+	{}
+
+	FSourceTextChannel(const FMovieSceneTextChannel* InSource)
+		: Source(InSource)
+	{}
+
+	const FMovieSceneTextChannel* Source;
 };
 
 struct FEvaluationHookFlags
@@ -658,6 +675,9 @@ public:
 	// An FMovieSceneStringChannel
 	TComponentTypeID<FSourceStringChannel> StringChannel;
 
+	// An FMovieSceneTextChannel
+	TComponentTypeID<FSourceTextChannel> TextChannel;
+
 	// A cached interpolation structure relating to either float channels or double channels
 	TComponentTypeID<Interpolation::FCachedInterpolation> CachedInterpolation[9];
 
@@ -684,6 +704,9 @@ public:
 
 	// The result of an evaluated FMovieSceneStringChannel
 	TComponentTypeID<FString> StringResult;
+
+	// Result of an evaluated FMovieSceneTextChannel
+	TComponentTypeID<FText> TextResult;
 
 	// The result of an evaluated FMovieSceneObjectPathChannel
 	TComponentTypeID<FObjectComponent> ObjectResult;

@@ -657,6 +657,7 @@ using FEulerTransformPropertyTraits     = TIndirectPropertyTraits<FEulerTransfor
 using FComponentTransformPropertyTraits = TDirectPropertyTraits<FIntermediate3DTransform>;
 using FRotatorPropertyTraits            = TDirectPropertyTraits<FRotator>;
 using FStringPropertyTraits             = TDirectPropertyTraits<FString>;
+using FTextPropertyTraits               = TDirectPropertyTraits<FText>;
 
 using FBoolParameterTraits              = TDirectPropertyTraits<bool, false>;
 using FByteParameterTraits              = TDirectPropertyTraits<uint8, false>;
@@ -685,6 +686,7 @@ struct FMovieSceneTracksComponentTypes
 	TPropertyComponents<FComponentTransformPropertyTraits> ComponentTransform;
 	TPropertyComponents<FRotatorPropertyTraits> Rotator;
 	TPropertyComponents<FStringPropertyTraits> String;
+	TPropertyComponents<FTextPropertyTraits> Text;
 	TPropertyComponents<FObjectPropertyTraits> Object;
 
 	TPropertyComponents<FFloatParameterTraits> FloatParameter;

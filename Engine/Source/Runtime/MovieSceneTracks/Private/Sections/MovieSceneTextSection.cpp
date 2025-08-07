@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MovieSceneTextSection.h"
-#include "TextComponentTypes.h"
+#include "Sections/MovieSceneTextSection.h"
+#include "Channels/MovieSceneTextChannel.h"
 #include "Tracks/MovieScenePropertyTrack.h"
 
 UMovieSceneTextSection::UMovieSceneTextSection(const FObjectInitializer& InObjectInitializer)
@@ -37,8 +37,10 @@ void UMovieSceneTextSection::ImportEntityImpl(UMovieSceneEntitySystemLinker* Ent
 		return;
 	}
 
-	const FTextComponentTypes* TextComponents = FTextComponentTypes::Get();
-	FPropertyTrackEntityImportHelper(TextComponents->Text)
-		.Add(TextComponents->TextChannel, &TextChannel)
+	const FBuiltInComponentTypes* Components = FBuiltInComponentTypes::Get();
+	const FMovieSceneTracksComponentTypes* TracksComponents = FMovieSceneTracksComponentTypes::Get();
+
+	FPropertyTrackEntityImportHelper(TracksComponents->Text)
+		.Add(Components->TextChannel, &TextChannel)
 		.Commit(this, Params, OutImportedEntity);
 }

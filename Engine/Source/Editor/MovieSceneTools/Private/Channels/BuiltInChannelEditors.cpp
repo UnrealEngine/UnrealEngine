@@ -22,6 +22,7 @@
 #include "CurveKeyEditors/SNumericKeyEditor.h"
 #include "CurveKeyEditors/SBoolCurveKeyEditor.h"
 #include "CurveKeyEditors/SStringCurveKeyEditor.h"
+#include "CurveKeyEditors/STextCurveKeyEditor.h"
 #include "CurveKeyEditors/SEnumKeyEditor.h"
 #include "UObject/StructOnScope.h"
 #include "MVVM/Views/KeyDrawParams.h"
@@ -65,6 +66,7 @@
 #include "ISequencerModule.h"
 #include "MovieScene.h"
 #include "MovieSceneTracksComponentTypes.h"
+#include "KeyStructTypes/MovieSceneTextKeyStruct.h"
 
 #define LOCTEXT_NAMESPACE "BuiltInChannelEditors"
 
@@ -296,6 +298,10 @@ bool CanCreateKeyEditor(const FMovieSceneStringChannel*  Channel)
 {
 	return true;
 }
+bool CanCreateKeyEditor(const FMovieSceneTextChannel* Channel)
+{
+	return true;
+}
 bool CanCreateKeyEditor(const FMovieSceneObjectPathChannel* Channel)
 {
 	return true;
@@ -397,6 +403,22 @@ TSharedRef<SWidget> CreateKeyEditor(const TMovieSceneChannelHandle<FMovieSceneSt
 	return SNew(SStringCurveKeyEditor, KeyEditor);
 }
 
+TSharedRef<SWidget> CreateKeyEditor(const TMovieSceneChannelHandle<FMovieSceneTextChannel>& Channel, const UE::Sequencer::FCreateKeyEditorParams& Params)
+{
+	const TMovieSceneExternalValue<FText>* ExternalValue = Channel.GetExtendedEditorData();
+	if (!ExternalValue)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	TSequencerKeyEditor<FMovieSceneTextChannel, FText> KeyEditor(
+		Params.ObjectBindingID, Channel,
+		Params.OwningSection, Params.Sequencer, Params.PropertyBindings, ExternalValue->OnGetExternalValue
+		);
+	KeyEditor.SetOwningObject(Cast<UMovieSceneSignedObject>(Params.OwningObject));
+
+	return SNew(STextCurveKeyEditor, KeyEditor);
+}
 
 TSharedRef<SWidget> CreateKeyEditor(const TMovieSceneChannelHandle<FMovieSceneByteChannel>&    Channel, const UE::Sequencer::FCreateKeyEditorParams& Params)
 {
@@ -882,6 +904,58 @@ UMovieSceneKeyStructType* InstanceGeneratedStruct(FMovieSceneTimeWarpChannel* Ch
 	return NewStruct;
 }
 
+UMovieSceneKeyStructType* InstanceGeneratedStruct(FMovieSceneTextChannel* Channel, FSequencerKeyStructGenerator* Generator)
+{
+	UScriptStruct* ChannelType = FMovieSceneTextChannel::StaticStruct();
+	check(ChannelType);
+
+	UPackage* const Package = Channel->GetPackage();
+	if (!ensureMsgf(Package, TEXT("No valid package could be found for Text Channel")))
+	{
+		return nullptr;
+	}
+
+	// Generated struct to be unique per Package
+	const FName InstanceStructName = *(ChannelType->GetName() + Package->GetPersistentGuid().ToString());
+
+	UMovieSceneKeyStructType* Existing = Generator->FindGeneratedStruct(InstanceStructName);
+	if (Existing)
+	{
+		return Existing;
+	}
+
+	static const FName TimesMetaDataTag("KeyTimes");
+	static const FName ValuesMetaDataTag("KeyValues");
+
+	FArrayProperty* SourceTimes  = FSequencerKeyStructGenerator::FindArrayPropertyWithTag(ChannelType, TimesMetaDataTag);
+	FArrayProperty* SourceValues = FSequencerKeyStructGenerator::FindArrayPropertyWithTag(ChannelType, ValuesMetaDataTag);
+
+	if (!ensureAlwaysMsgf(SourceTimes && SourceValues
+		, TEXT("FMovieSceneTextChannel does not have KeyTimes & KeyValues meta data tags in their respective array properties. Did something change ?")))
+	{
+		return nullptr;
+	}
+
+	constexpr EObjectFlags ObjectFlags = RF_Public | RF_Standalone | RF_Transient;
+
+	UMovieSceneTextKeyStruct* NewStruct = NewObject<UMovieSceneTextKeyStruct>(Package, NAME_None, ObjectFlags);
+	NewStruct->SourceTimesProperty  = SourceTimes;
+	NewStruct->SourceValuesProperty = SourceValues;
+
+	FTextProperty* NewValueProperty = new FTextProperty(NewStruct, "Value", RF_NoFlags);
+	NewValueProperty->SetPropertyFlags(CPF_Edit);
+	NewValueProperty->SetMetaData("Category", TEXT("Key"));
+	NewValueProperty->ArrayDim = 1;
+
+	NewStruct->AddCppProperty(NewValueProperty);
+	NewStruct->DestValueProperty = NewValueProperty;
+
+	FSequencerKeyStructGenerator::FinalizeNewKeyStruct(NewStruct);
+
+	Generator->AddGeneratedStruct(InstanceStructName, NewStruct);
+	return NewStruct;
+}
+
 void PostConstructKeyInstance(const TMovieSceneChannelHandle<FMovieSceneTimeWarpChannel>& ChannelHandle, FKeyHandle InHandle, FStructOnScope* Struct)
 {
 	const UMovieSceneKeyStructType* GeneratedStructType = CastChecked<const UMovieSceneKeyStructType>(Struct->GetStruct());
@@ -1053,6 +1127,32 @@ void PostConstructKeyInstance(const TMovieSceneChannelHandle<FMovieSceneDoubleCh
 	};
 
 	KeyStruct->OnPropertyChangedEvent = CopyInstanceToKeyLambda;
+}
+
+void PostConstructKeyInstance(const TMovieSceneChannelHandle<FMovieSceneTextChannel>& ChannelHandle, FKeyHandle InHandle, FStructOnScope* Struct)
+{
+	FMovieSceneTextChannel* Channel = ChannelHandle.Get();
+	if (!Channel)
+	{
+		return;
+	}
+
+	// Set Package that the Text Property will need for Localization
+	Struct->SetPackage(ChannelHandle.Get()->GetPackage());
+
+	const UMovieSceneKeyStructType* GeneratedStructType = CastChecked<const UMovieSceneKeyStructType>(Struct->GetStruct());
+
+	const int32 InitialKeyIndex = Channel->GetData().GetIndex(InHandle);
+
+	// Copy the initial value into the struct
+	if (InitialKeyIndex != INDEX_NONE)
+	{
+		const uint8* SrcValueData  = GeneratedStructType->SourceValuesProperty->ContainerPtrToValuePtr<uint8>(Channel);
+		uint8* DestValueData = GeneratedStructType->DestValueProperty->ContainerPtrToValuePtr<uint8>(Struct->GetStructMemory());
+
+		FScriptArrayHelper SourceValuesArray(GeneratedStructType->SourceValuesProperty.Get(), SrcValueData);
+		GeneratedStructType->SourceValuesProperty->Inner->CopyCompleteValue(DestValueData, SourceValuesArray.GetRawPtr(InitialKeyIndex));
+	}
 }
 
 template<typename ChannelType>

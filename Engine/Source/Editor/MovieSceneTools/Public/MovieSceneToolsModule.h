@@ -120,6 +120,7 @@ private:
 	FDelegateHandle VisibilityPropertyTrackCreateEditorHandle;
 	FDelegateHandle ActorReferencePropertyTrackCreateEditorHandle;
 	FDelegateHandle StringPropertyTrackCreateEditorHandle;
+	FDelegateHandle TextPropertyTrackCreateEditorHandle;
 	FDelegateHandle ObjectTrackCreateEditorHandle;
 
 	FDelegateHandle AnimationTrackCreateEditorHandle;

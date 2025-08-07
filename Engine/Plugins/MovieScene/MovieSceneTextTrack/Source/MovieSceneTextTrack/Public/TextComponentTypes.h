@@ -2,30 +2,19 @@
 
 #pragma once
 
-#include "EntitySystem/MovieSceneEntityIDs.h"
-#include "EntitySystem/MovieScenePropertyMetaDataTraits.h"
-#include "EntitySystem/MovieScenePropertySystemTypes.h"
-#include "EntitySystem/MovieScenePropertyTraits.h"
-#include "Internationalization/Text.h"
-
-struct FMovieSceneTextChannel;
+#include "EntitySystem/BuiltInComponentTypes.h"
+#include "Misc/CoreMiscDefines.h"
+#include "MovieSceneTracksComponentTypes.h"
 
 namespace UE::MovieScene
 {
 
-/** The component data for evaluating a Text channel */
-struct FSourceTextChannel
+struct UE_DEPRECATED(5.7, "FTextComponentTypes deprecated. Use FBuiltInComponentTypes and FMovieSceneTracksComponentTypes instead") FTextComponentTypes
 {
-	FSourceTextChannel() : Source(nullptr) {}
-	FSourceTextChannel(const FMovieSceneTextChannel* InSource) : Source(InSource) {}
-	const FMovieSceneTextChannel* Source;
-};
-
-using FTextPropertyTraits = TDirectPropertyTraits<FText>;
-
-struct FTextComponentTypes
-{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MOVIESCENETEXTTRACK_API static FTextComponentTypes* Get();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	MOVIESCENETEXTTRACK_API static void Destroy();
 
 	// An FMovieSceneTextChannel
@@ -37,7 +26,13 @@ struct FTextComponentTypes
 	TPropertyComponents<FTextPropertyTraits> Text;
 
 private:
-	FTextComponentTypes();
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FTextComponentTypes() = default;
+	FTextComponentTypes(const FTextComponentTypes&) = default;
+	FTextComponentTypes(FTextComponentTypes&&) = default;
+	FTextComponentTypes& operator=(const FTextComponentTypes&) = default;
+	FTextComponentTypes& operator=(FTextComponentTypes&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 }

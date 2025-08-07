@@ -325,6 +325,7 @@ FBuiltInComponentTypes::FBuiltInComponentTypes()
 	ComponentRegistry->NewComponentType(&DoubleChannel[8],        TEXT("Double Channel 8"));
 	ComponentRegistry->NewComponentType(&WeightChannel,           TEXT("Weight Channel"));
 	ComponentRegistry->NewComponentType(&StringChannel,           TEXT("String Channel"));
+	ComponentRegistry->NewComponentType(&TextChannel,             TEXT("Text Channel"));
 	ComponentRegistry->NewComponentType(&ObjectPathChannel,       TEXT("Object Path Channel"));
 
 	ComponentRegistry->NewComponentType(&CachedInterpolation[0],   TEXT("Cached Interpolation [0]"));
@@ -367,6 +368,7 @@ FBuiltInComponentTypes::FBuiltInComponentTypes()
 	ComponentRegistry->NewComponentType(&DoubleResult[7],       TEXT("Double Result 7"));
 	ComponentRegistry->NewComponentType(&DoubleResult[8],       TEXT("Double Result 8"));
 	ComponentRegistry->NewComponentType(&StringResult,          TEXT("String Result"));
+	ComponentRegistry->NewComponentType(&TextResult,            TEXT("Text Result"));
 	ComponentRegistry->NewComponentType(&ObjectResult,          TEXT("Object Result"));
 
 	ComponentRegistry->NewComponentType(&BaseByte,			    TEXT("Base Byte"));
@@ -611,6 +613,15 @@ FBuiltInComponentTypes::FBuiltInComponentTypes()
 
 		ComponentRegistry->Factories.DefineMutuallyInclusiveComponent(StringChannel, EvalTime);
 		ComponentRegistry->Factories.DefineMutuallyInclusiveComponent(StringChannel, StringResult);
+	}
+
+	// Text channel relationships
+	{
+		ComponentRegistry->Factories.DuplicateChildComponent(TextChannel);
+		ComponentRegistry->Factories.DuplicateChildComponent(TextResult);
+
+		ComponentRegistry->Factories.DefineMutuallyInclusiveComponent(TextChannel, EvalTime);
+		ComponentRegistry->Factories.DefineMutuallyInclusiveComponent(TextChannel, TextResult);
 	}
 
 	// Object path channel relationships

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MovieSceneTextChannel.h"
+#include "Channels/MovieSceneTextChannel.h"
 
 #if WITH_EDITOR
 #include "UObject/Package.h"

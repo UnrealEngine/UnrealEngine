@@ -12,17 +12,6 @@ public class MovieSceneTextTrackEditor : ModuleRules
 			new string[]
 			{
 				"Core",
-				"CoreUObject",
-				"Engine",
-				"MovieScene",
-				"MovieSceneTextTrack",
-				"MovieSceneTools",
-				"MovieSceneTracks",
-				"Sequencer",
-				"SequencerCore",
-				"Slate",
-				"SlateCore",
-				"UnrealEd",
 			}
 		);
 	}

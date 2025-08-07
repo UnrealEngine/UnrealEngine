@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MovieSceneTextPropertySystem.h"
-#include "TextChannelEvaluatorSystem.h"
-#include "TextComponentTypes.h"
+#include "Systems/MovieSceneTextPropertySystem.h"
+#include "MovieSceneTracksComponentTypes.h"
+#include "Systems/TextChannelEvaluatorSystem.h"
 
 UMovieSceneTextPropertySystem::UMovieSceneTextPropertySystem(const FObjectInitializer& InObjectInitializer)
 	: Super(InObjectInitializer)
 {
-	BindToProperty(UE::MovieScene::FTextComponentTypes::Get()->Text);
+	BindToProperty(UE::MovieScene::FMovieSceneTracksComponentTypes::Get()->Text);
 	if (HasAnyFlags(RF_ClassDefaultObject))
 	{
 		DefineImplicitPrerequisite(UTextChannelEvaluatorSystem::StaticClass(), GetClass());

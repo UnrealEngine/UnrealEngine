@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MovieSceneTextTrack.h"
-#include "MovieSceneTextSection.h"
+#include "Tracks/MovieSceneTextTrack.h"
+#include "Sections/MovieSceneTextSection.h"
 
 UMovieSceneTextTrack::UMovieSceneTextTrack()
 {

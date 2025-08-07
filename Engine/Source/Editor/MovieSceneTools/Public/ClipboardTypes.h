@@ -58,6 +58,11 @@ namespace MovieSceneClipboard
 		static FName Name("String");
 		return Name;
 	}
+	template<> inline FName GetKeyTypeName<FText>()
+	{
+		static FName Name("Text");
+		return Name;
+	}
 	template<> inline FName GetKeyTypeName<FMovieSceneActorReferenceKey>()
 	{
 		static FName Name("MovieSceneActorReferenceKey");

@@ -10,7 +10,7 @@
  * to be ignored in Cooked Builds as these KeyStructs are instanced under a non-editor package for text localization
  * @see InstanceGeneratedStruct overload for FMovieSceneTextChannel
  */
-UCLASS()
+UCLASS(MinimalAPI)
 class UMovieSceneTextKeyStruct : public UMovieSceneKeyStructType
 {
 	GENERATED_BODY()

@@ -562,6 +562,7 @@ FMovieSceneTracksComponentTypes::FMovieSceneTracksComponentTypes()
 	ComponentRegistry->NewPropertyType(FloatVector, TEXT("float vector"));
 	ComponentRegistry->NewPropertyType(DoubleVector, TEXT("double vector"));
 	ComponentRegistry->NewPropertyType(String, TEXT("FString"));
+	ComponentRegistry->NewPropertyType(Text, TEXT("FText"));
 	ComponentRegistry->NewPropertyType(Object, TEXT("Object"));
 
 	ComponentRegistry->NewPropertyType(Transform, TEXT("FTransform"));
@@ -739,6 +740,12 @@ FMovieSceneTracksComponentTypes::FMovieSceneTracksComponentTypes()
 	// Set up string properties
 	BuiltInComponents->PropertyRegistry.DefineProperty(String, TEXT("Apply String Properties"))
 	.AddSoleChannel(BuiltInComponents->StringResult)
+	.Commit();
+
+	// --------------------------------------------------------------------------------------------
+	// Set up text properties
+	BuiltInComponents->PropertyRegistry.DefineProperty(Text, TEXT("Apply Text Properties"))
+	.AddSoleChannel(BuiltInComponents->TextResult)
 	.Commit();
 
 	// --------------------------------------------------------------------------------------------
