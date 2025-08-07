@@ -371,17 +371,38 @@ namespace Metasound::Editor
 				}
 				else
 				{
-					const FMetasoundFrontendNode* NewNode = Builder.AddNodeByClassName(Breadcrumb.ClassName);
-					if (NewNode)
+					FMetasoundFrontendClass RegisteredClass;
+					if (ISearchEngine::Get().FindClassWithHighestMinorVersion(Breadcrumb.ClassName, Breadcrumb.Version.Major, RegisteredClass))
 					{
-						const FGuid& NewNodeID = NewNode->GetID();
-						ExternalNode->NodeID = NewNodeID;
-						Builder.SetNodeConfiguration(NewNodeID, Breadcrumb.NodeConfiguration);
+						if (EnumHasAnyFlags(RegisteredClass.Metadata.GetAccessFlags(), EMetasoundFrontendClassAccessFlags::Referenceable))
+						{
+							const FMetasoundFrontendNode* NewNode = Builder.AddNodeByClassName(Breadcrumb.ClassName, Breadcrumb.Version.Major);
+							if (NewNode)
+							{
+								const FGuid& NewNodeID = NewNode->GetID();
+								ExternalNode->NodeID = NewNodeID;
+								Builder.SetNodeConfiguration(NewNodeID, Breadcrumb.NodeConfiguration);
+							}
+							else
+							{
+								OutPastedNodes.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+								Graph.RemoveNode(ExternalNode);
+							}
+						}
+						else
+						{
+							OutPastedNodes.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+							Graph.RemoveNode(ExternalNode);
+							UE_LOG(LogMetaSound, Warning, TEXT("Failed to add new node by name of class '%s': Class access flag '%s' not set."),
+								*Breadcrumb.ClassName.ToString(),
+								*LexToString(EMetasoundFrontendClassAccessFlags::Referenceable));
+						}
 					}
 					else
 					{
 						OutPastedNodes.RemoveAtSwap(Index, 1, EAllowShrinking::No);
 						Graph.RemoveNode(ExternalNode);
+						UE_LOG(LogMetaSound, Error, TEXT("Failed to add new node by class name '%s' and major version '%d': Class not found"), *Breadcrumb.ClassName.ToString(), Breadcrumb.Version.Major);
 					}
 				}
 			}
@@ -404,19 +425,30 @@ namespace Metasound::Editor
 				else
 				{
 					FMetasoundFrontendClass ExternalClass;
-					if (ISearchEngine::Get().FindClassWithHighestVersion(Breadcrumb.ClassName, ExternalClass))
+					if (ISearchEngine::Get().FindClassWithHighestMinorVersion(Breadcrumb.ClassName, Breadcrumb.Version.Major, ExternalClass))
 					{
-						const FMetasoundFrontendNode* NewNode = Builder.AddNodeByClassName(Breadcrumb.ClassName);
-						if (NewNode)
+						if (EnumHasAnyFlags(ExternalClass.Metadata.GetAccessFlags(), EMetasoundFrontendClassAccessFlags::Referenceable))
 						{
-							const FGuid& NewNodeID = NewNode->GetID();
-							ExternalNode->NodeID = NewNodeID;
-							Builder.SetNodeConfiguration(NewNodeID, Breadcrumb.NodeConfiguration);
+							const FMetasoundFrontendNode* NewNode = Builder.AddNodeByClassName(Breadcrumb.ClassName, Breadcrumb.Version.Major);
+							if (NewNode)
+							{
+								const FGuid& NewNodeID = NewNode->GetID();
+								ExternalNode->NodeID = NewNodeID;
+								Builder.SetNodeConfiguration(NewNodeID, Breadcrumb.NodeConfiguration);
+							}
+							else
+							{
+								OutPastedNodes.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+								Graph.RemoveNode(ExternalNode);
+							}
 						}
 						else
 						{
 							OutPastedNodes.RemoveAtSwap(Index, 1, EAllowShrinking::No);
 							Graph.RemoveNode(ExternalNode);
+							UE_LOG(LogMetaSound, Warning, TEXT("Failed to add new node by name of class '%s': Class access flag '%s' not set."),
+								*Breadcrumb.ClassName.ToString(),
+								*LexToString(EMetasoundFrontendClassAccessFlags::Referenceable));
 						}
 					}
 					else

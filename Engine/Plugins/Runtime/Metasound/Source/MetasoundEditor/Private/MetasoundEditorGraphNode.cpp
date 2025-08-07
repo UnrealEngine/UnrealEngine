@@ -1171,6 +1171,7 @@ void UMetasoundEditorGraphExternalNode::CacheBreadcrumb()
 
 		Breadcrumb.bIsClassNative = !bIsAssetClass;
 		Breadcrumb.ClassName = Metadata.GetClassName();
+		Breadcrumb.Version = Metadata.GetVersion();
 
 		const FMetasoundFrontendNode& Node = GetFrontendNodeChecked();
 		Breadcrumb.NodeConfiguration = Node.Configuration;

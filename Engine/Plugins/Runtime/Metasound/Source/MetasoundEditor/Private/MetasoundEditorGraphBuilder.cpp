@@ -425,11 +425,17 @@ namespace Metasound
 		UMetasoundEditorGraphExternalNode* FGraphBuilder::AddExternalNode(UObject& InMetaSound, const FMetasoundFrontendClassMetadata& InMetadata, bool bInSelectNewNode)
 		{
 			using namespace Frontend;
+			using namespace Engine;
 
-			FMetaSoundFrontendDocumentBuilder& Builder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(&InMetaSound);
-			if (const FMetasoundFrontendNode* NewNode = Builder.AddNodeByClassName(InMetadata.GetClassName(), InMetadata.GetVersion().Major))
+			UMetaSoundBuilderBase& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(InMetaSound);
+			EMetaSoundBuilderResult Result;
+			const FMetaSoundNodeHandle NewNodeHandle = Builder.AddNodeByClassName(InMetadata.GetClassName(), Result, InMetadata.GetVersion().Major);
+			if (Result == EMetaSoundBuilderResult::Succeeded && NewNodeHandle.IsSet())
 			{
-				const FMetasoundFrontendClass* Dependency = Builder.FindDependency(NewNode->ClassID);
+				const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder.GetConstBuilder();
+				const FMetasoundFrontendNode* NewNode = DocBuilder.FindNode(NewNodeHandle.NodeID);
+				check(NewNode);
+				const FMetasoundFrontendClass* Dependency = DocBuilder.FindDependency(NewNode->ClassID);
 				if (ensure(Dependency))
 				{
 					FMetasoundAssetBase* MetaSoundAsset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&InMetaSound);

@@ -1757,15 +1757,6 @@ const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddGraphNode(co
 {
 	using FNodeRegistryKey = Metasound::Frontend::FNodeRegistryKey;
 
-	const EMetasoundFrontendClassAccessFlags AccessFlags = InGraphClass.Metadata.GetAccessFlags();
-	if (!EnumHasAnyFlags(AccessFlags, EMetasoundFrontendClassAccessFlags::Referenceable))
-	{
-		UE_LOG(LogMetaSound, Warning, TEXT("Failed to add new node of graph class '%s': Class access flag '%s' not set."),
-			*InGraphClass.Metadata.GetClassName().ToString(),
-			*LexToString(EMetasoundFrontendClassAccessFlags::Referenceable));
-		return nullptr;
-	}
-
 	auto FinalizeNode = [](FMetasoundFrontendNode& InOutNode, const Metasound::Frontend::FNodeRegistryKey& ClassKey)
 	{
 #if WITH_EDITOR
@@ -1826,14 +1817,6 @@ const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddNodeByClassN
 			return nullptr;
 		}
 
-		if (!EnumHasAnyFlags(RegisteredClass.Metadata.GetAccessFlags(), EMetasoundFrontendClassAccessFlags::Referenceable))
-		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Failed to add new node by name of class '%s': Class access flag '%s' not set."),
-				*InClassName.ToString(),
-				*LexToString(EMetasoundFrontendClassAccessFlags::Referenceable));
-			return nullptr;
-		}
-
 		// Dependency is considered "External" when looked up or added as a dependency to a graph
 		RegisteredClass.Metadata.SetType(EMetasoundFrontendClassType::External);
 		ClassKey = FNodeRegistryKey(RegisteredClass.Metadata);
@@ -1862,14 +1845,6 @@ const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddNodeByTempla
 
 	const FMetasoundFrontendClass& TemplateClass = InTemplate.GetFrontendClass();
 	checkf(TemplateClass.Metadata.GetType() == EMetasoundFrontendClassType::Template, TEXT("INodeTemplate ClassType must always be 'Template'"));
-
-	if (!EnumHasAnyFlags(TemplateClass.Metadata.GetAccessFlags(), EMetasoundFrontendClassAccessFlags::Referenceable))
-	{
-		UE_LOG(LogMetaSound, Warning, TEXT("Failed to add new template node of class '%s': Class access flag '%s' not set."),
-			*InTemplate.GetClassName().ToString(),
-			*LexToString(EMetasoundFrontendClassAccessFlags::Referenceable));
-		return nullptr;
-	}
 
 	const FMetasoundFrontendClass* Dependency = FindDependency(TemplateClass.Metadata);
 	if (!Dependency)

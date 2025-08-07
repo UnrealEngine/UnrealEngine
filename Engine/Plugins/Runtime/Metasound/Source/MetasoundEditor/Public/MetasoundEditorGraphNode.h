@@ -59,6 +59,9 @@ struct FMetasoundEditorGraphNodeBreadcrumb
 	// For use with template nodes only
 	UPROPERTY()
 	TOptional<FNodeTemplateGenerateInterfaceParams> TemplateParams;
+
+	UPROPERTY()
+	FMetasoundFrontendVersionNumber Version;
 };
 
 USTRUCT()

@@ -268,6 +268,16 @@ FMetaSoundNodeHandle UMetaSoundBuilderBase::AddNode(const TScriptInterface<IMeta
 
 			const FMetasoundFrontendDocument& NodeClassDoc = NodeClass->GetConstDocument();
 			const FMetasoundFrontendGraphClass& NodeClassGraph = NodeClassDoc.RootGraph;
+
+			const EMetasoundFrontendClassAccessFlags AccessFlags = NodeClassGraph.Metadata.GetAccessFlags();
+			if (!EnumHasAnyFlags(AccessFlags, EMetasoundFrontendClassAccessFlags::Referenceable))
+			{
+				UE_LOG(LogMetaSound, Warning, TEXT("Failed to add new node of graph class '%s': Class access flag '%s' not set."),
+					*NodeClassGraph.Metadata.GetClassName().ToString(),
+					*LexToString(EMetasoundFrontendClassAccessFlags::Referenceable));
+				OutResult = EMetaSoundBuilderResult::Failed;
+				return NewHandle;
+			}
 			if (const FMetasoundFrontendNode* NewNode = Builder.AddGraphNode(NodeClassGraph))
 			{
 				NewHandle.NodeID = NewNode->GetID();
@@ -290,6 +300,23 @@ FMetaSoundNodeHandle UMetaSoundBuilderBase::AddNodeByClassName(const FMetasoundF
 	using namespace Metasound::Frontend;
 
 	FMetaSoundNodeHandle NewHandle;
+	FMetasoundFrontendClass RegisteredClass;
+	if (!ISearchEngine::Get().FindClassWithHighestMinorVersion(InClassName, MajorVersion, RegisteredClass))
+	{
+		UE_LOG(LogMetaSound, Error, TEXT("Failed to add new node by class name '%s' and major version '%d': Class not found"), *InClassName.ToString(), MajorVersion);
+		OutResult = EMetaSoundBuilderResult::Failed;
+		return NewHandle;
+	}
+
+	if (!EnumHasAnyFlags(RegisteredClass.Metadata.GetAccessFlags(), EMetasoundFrontendClassAccessFlags::Referenceable))
+	{
+		UE_LOG(LogMetaSound, Warning, TEXT("Failed to add new node by name of class '%s': Class access flag '%s' not set."),
+			*InClassName.ToString(),
+			*LexToString(EMetasoundFrontendClassAccessFlags::Referenceable));
+		OutResult = EMetaSoundBuilderResult::Failed;
+		return NewHandle;
+	}
+
 	if (const FMetasoundFrontendNode* NewNode = Builder.AddNodeByClassName(InClassName, MajorVersion))
 	{
 		NewHandle.NodeID = NewNode->GetID();

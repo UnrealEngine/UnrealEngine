@@ -148,7 +148,7 @@ enum class EMetasoundFrontendClassAccessFlags : uint16
 	Deprecated = 1 << 0,
 
 	// If set, MetaSound can be referenced by other MetaSounds in either
-	// editor or by builder API.
+	// editor or by builder Blueprint API.
 	Referenceable = 1 << 1,
 
 	Default = Referenceable UMETA(Hidden)
