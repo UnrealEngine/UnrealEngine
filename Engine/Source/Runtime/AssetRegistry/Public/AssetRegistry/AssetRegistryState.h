@@ -769,6 +769,8 @@ inline void FAssetRegistrySerializationOptions::DisableFilters()
 	bFilterAssetDataWithNoTags = false;
 	bFilterDependenciesWithNoTags = false;
 	bFilterSearchableNames = false;
+	bUseAssetRegistryTagsAllowListInsteadOfDenyList = false;
+	CookFilterlistTagsByClass.Empty();
 }
 
 inline void FAssetRegistrySerializationOptions::InitForDevelopment()

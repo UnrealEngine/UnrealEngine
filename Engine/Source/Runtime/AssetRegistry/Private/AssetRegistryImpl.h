@@ -331,6 +331,29 @@ private:
 	// True if we ran out of time, EarlyExitCallback returned true, or RequestEarlyExit() was called
 	bool OutInterrupted = false;
 };
+
+/** Container holding information for runtime resolution of parsed filter tag rules */
+struct FParsedFilterTagRules
+{
+	struct FFilterTagsRule
+	{
+		FTopLevelAssetPath ClassPath;
+		const UClass* ClassPtr = nullptr;
+		int32 InheritanceDepth = 0; // used as a sorting criteria to order classes from base to leaf.
+		bool bInclude = false;
+	};
+	TArray<FFilterTagsRule> OrderedList;
+	bool bContainsAnyUnresolvedRule = false;
+};
+
+struct FFilterTagRules
+{
+	SIZE_T GetAllocatedSize() const { return Rules.GetAllocatedSize(); }
+
+	TMap<FName, FParsedFilterTagRules> Rules;
+	uint64 ClassesFingerprint = 0;
+	bool bContainsAnyUnresolvedRule = false;
+};
 } // namespace Impl within namespace UE::AssetRegistry
 } // namespace UE::AssetRegistry
 
@@ -716,6 +739,9 @@ private:
 	/** The map of classes to their parents, only full for offline blueprints */
 	TMap<FTopLevelAssetPath, FTopLevelAssetPath> CachedBPInheritanceMap;
 
+	/** Helper container to resolve filter rules */
+	Impl::FFilterTagRules CachedParsedFilterRules;
+
 	/** If true, search caching is enabled */
 	bool bIsTempCachingEnabled;
 
@@ -1050,37 +1076,34 @@ bool RunAssetThroughFilter_Unchecked(const FAssetData& AssetData, const FARCompi
  */
 void RunAssetsThroughFilter(TArray<FAssetData>& AssetDataList, const FARCompiledFilter& Filter, const EFilterMode FilterMode);
 
-/** This will always read the ini, public version may return cache */
+/** 
+ * This will always read the ini, public version may return cache.
+ * if OutRules is nullptr, no tags will be filtered.
+ */
 void InitializeSerializationOptionsFromIni(
 	FAssetRegistrySerializationOptions& Options,
+	Impl::FFilterTagRules* OutRules,
 	const ITargetPlatform* TargetPlatform = nullptr,
-	ESerializationTarget Target = ESerializationTarget::ForGame,
-	bool bInitializeFilterTagOptions = true);
+	ESerializationTarget Target = ESerializationTarget::ForGame);
 
-struct FFilterTagsRule
-{
-	FTopLevelAssetPath ClassPath;
-	const UClass* ClassPtr = nullptr;
-	int32 InheritanceDepth = 0;
-	bool bInclude = false;
-};
+/**
+ * Updates FAssetRegistrySerializationOptions filters with the information based on runtime classes.
+ * Options are parsed based on class name and need to be resolved using the class hierarchy,
+ * and since the class hierarchy can change during startup we may need to reexecute the resolve.
+ */
+void UpdateSerializationOptions(FAssetRegistrySerializationOptions& InOutOptions, Impl::FFilterTagRules& InOutFilterRules);
 
-struct FParsedFilterTagRules
-{
-	TArray<FFilterTagsRule> OrderedList;
-	bool bContainsAnyUnresolvedRule = false;
-};
 /**
  * Parses the list of CookedTagsBlacklist or CookedTagsWhitelist gathered from the INI.
  * Returns a mapping from a tag to a list of rules. May contain unresolved rules.
  */
-TMap<FName, FParsedFilterTagRules> ParseFilterTags(const TArray<FString>& FilterListItems, bool bIsFilteringDevelopmentAR, bool bUseAllowListInsteadOfDenyList);
+TMap<FName, Impl::FParsedFilterTagRules> ParseFilterTags(const TArray<FString>& FilterListItems, bool bIsFilteringDevelopmentAR, bool bUseAllowListInsteadOfDenyList);
 
 /**
  * Resolves and expands the list of rules to list of all derived loaded classes that satisfy those rules.
  * Then transposes rules to a map with a class as a key and a list of tags as value.
  */
-TMap<FTopLevelAssetPath, TSet<FName>> ResolveFilterTags(TMap<FName, FParsedFilterTagRules>& InOutRules, bool bLoadClasses);
+TMap<FTopLevelAssetPath, TSet<FName>> ResolveFilterTags(Impl::FFilterTagRules& InOutRules);
 
 /** Gets the current availability of an asset, primarily for streaming install purposes. */
 EAssetAvailability::Type GetAssetAvailability(const FAssetData& AssetData);
