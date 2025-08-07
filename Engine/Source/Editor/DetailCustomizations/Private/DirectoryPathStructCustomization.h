@@ -25,7 +25,7 @@ public:
 private:
 
 	/** Delegate used to display a directory picker */
-	FReply OnPickContent(TSharedRef<IPropertyHandle> PropertyHandle) ;
+	FReply OnPickContent(TSharedRef<IPropertyHandle> PropertyHandle, const bool bForceShowPluginContent, const bool bForceShowEngineContent);
 
 	/** Delegate used to display a directory picker */
 	FReply OnPickDirectory(TSharedRef<IPropertyHandle> PropertyHandle, const bool bRelativeToGameContentDir, const bool bUseRelativePaths) const;
