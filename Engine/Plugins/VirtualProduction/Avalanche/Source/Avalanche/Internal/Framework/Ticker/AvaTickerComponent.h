@@ -10,6 +10,8 @@
 UENUM()
 enum class EAvaTickerQueueLimitType : uint8
 {
+	None UMETA(Hidden),
+
 	/** No new elements will be queued if queue is full*/
 	DisableQueueing,
 
@@ -151,6 +153,8 @@ public:
 	//~ End UActorComponent
 
 protected:
+	bool IsQueueFull() const;
+
 	/** Adds the given element to the queue */
 	bool QueueElement(FAvaTickerElement&& InElement, bool bInDestroyOnFailure);
 
