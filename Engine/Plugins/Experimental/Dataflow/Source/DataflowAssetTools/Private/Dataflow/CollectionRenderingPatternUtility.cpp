@@ -72,7 +72,7 @@ namespace UE::Dataflow
 				}
 
 				FDynamicMeshNormalOverlay* const NormalOverlay = DynamicMesh.Attributes()->PrimaryNormals();
-				NormalOverlay->CreateFromPredicate([](int ParentVID, int TriIDA, int TriIDB) { return true; }, 0.f);
+				NormalOverlay->CreatePerVertex(0.f);
 				auto SetOverlayNormalsFromVertexNormals = [&](int TriangleID)
 				{
 					const FIndex3i Tri = DynamicMesh.GetTriangle(TriangleID);
@@ -89,7 +89,7 @@ namespace UE::Dataflow
 				}
 
 				DynamicMesh.Attributes()->EnablePrimaryColors();
-				DynamicMesh.Attributes()->PrimaryColors()->CreateFromPredicate([](int ParentVID, int TriIDA, int TriIDB) {return true; }, 0.f);
+				DynamicMesh.Attributes()->PrimaryColors()->CreatePerVertex(0.f);
 				DynamicMesh.EnableVertexColors(FVector3f::Zero());
 				FDynamicMeshColorOverlay* const ColorOverlay = DynamicMesh.Attributes()->PrimaryColors();
 				auto SetColorsFromWeights = [&](int TriangleID)
@@ -129,7 +129,7 @@ namespace UE::Dataflow
 					for (int32 UVLayerIndex = 0; UVLayerIndex < NumUVLayers; ++UVLayerIndex)
 					{
 						FDynamicMeshUVOverlay* const UVLayer = DynamicMesh.Attributes()->GetUVLayer(UVLayerIndex);
-						UVLayer->CreateFromPredicate([](int ParentVID, int TriIDA, int TriIDB) { return true; }, 0.f);
+						UVLayer->CreatePerVertex(0.f);
 
 						for (const int TriangleID : DynamicMesh.TriangleIndicesItr())
 						{

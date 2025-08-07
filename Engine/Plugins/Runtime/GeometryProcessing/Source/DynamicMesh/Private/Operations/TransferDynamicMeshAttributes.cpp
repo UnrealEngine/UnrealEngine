@@ -55,7 +55,7 @@ namespace TransferValuesLocals
 			MeshAttributes->EnablePrimaryColors();
 
 			// Start with a clean attribute and elements we can write to.
-			MeshAttributes->PrimaryColors()->CreateFromPredicate([](int /*ParentVID*/, int /*TriIDA*/, int /*TriIDB*/){return true;}, 0.f);
+			MeshAttributes->PrimaryColors()->CreatePerVertex(0.f);
 		}
 		
 		if (InSplit)
