@@ -110,13 +110,21 @@ void AAvaSceneStateActor::OnWorldCleanup(UWorld* InWorld, bool bInSessionEnded, 
 		return;
 	}
 
-	const FName ObjectName = MakeUniqueObjectName(GetTransientPackage()
-		, SceneStateBlueprint->GetClass()
-		, FName(*FString::Printf(TEXT("%s_Trashed"), *SceneStateBlueprint->GetName())));
+	CleanupSceneState();
+}
 
-	SceneStateBlueprint->Rename(*ObjectName.ToString()
-		, GetTransientPackage()
-		, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+void AAvaSceneStateActor::CleanupSceneState()
+{
+	if (SceneStateBlueprint)
+	{
+		const FName ObjectName = MakeUniqueObjectName(GetTransientPackage()
+			, SceneStateBlueprint->GetClass()
+			, FName(*FString::Printf(TEXT("%s_Trashed"), *SceneStateBlueprint->GetName())));
+
+		SceneStateBlueprint->Rename(*ObjectName.ToString()
+			, GetTransientPackage()
+			, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+	}
 
 	SetSceneStateBlueprint(nullptr);
 	SetSceneStateClass(nullptr);

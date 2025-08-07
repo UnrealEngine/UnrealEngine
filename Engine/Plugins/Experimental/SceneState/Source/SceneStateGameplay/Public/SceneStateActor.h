@@ -5,6 +5,8 @@
 #include "GameFramework/Actor.h"
 #include "SceneStateActor.generated.h"
 
+#define UE_API SCENESTATEGAMEPLAY_API
+
 class USceneStateComponent;
 class USceneStateObject;
 
@@ -14,18 +16,25 @@ class ASceneStateActor : public AActor
 	GENERATED_BODY()
 
 public:
-	SCENESTATEGAMEPLAY_API static const FLazyName SceneStateComponentName;
+	UE_API static const FLazyName SceneStateComponentName;
 
-	SCENESTATEGAMEPLAY_API ASceneStateActor(const FObjectInitializer& InObjectInitializer);
+	UE_API ASceneStateActor(const FObjectInitializer& InObjectInitializer);
 
-	SCENESTATEGAMEPLAY_API void SetSceneStateClass(TSubclassOf<USceneStateObject> InSceneStateClass);
+	USceneStateComponent* GetSceneStateComponent() const
+	{
+		return SceneStateComponent;
+	}
 
-	SCENESTATEGAMEPLAY_API TSubclassOf<USceneStateObject> GetSceneStateClass() const;
+	UE_API void SetSceneStateClass(TSubclassOf<USceneStateObject> InSceneStateClass);
+
+	UE_API TSubclassOf<USceneStateObject> GetSceneStateClass() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Scene State")
-	SCENESTATEGAMEPLAY_API USceneStateObject* GetSceneState() const;
+	UE_API USceneStateObject* GetSceneState() const;
 
 private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Scene State", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<USceneStateComponent> SceneStateComponent;
 };
+
+#undef UE_API

@@ -7,9 +7,13 @@
 #include "Editor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Misc/MessageDialog.h"
 #include "SceneStateActor.h"
 #include "SceneStateBlueprintFactory.h"
+#include "SceneStateComponent.h"
+#include "SceneStateComponentPlayer.h"
 #include "SceneStateObject.h"
+#include "ScopedTransaction.h"
 #include "Styling/SlateIconFinder.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "ToolMenu.h"
@@ -22,13 +26,23 @@ void FAvaSceneStateExtension::ExtendToolbarMenu(UToolMenu& InMenu)
 {
 	FToolMenuSection& Section = InMenu.FindOrAddSection(DefaultSectionName);
 
+	FSlateIcon SceneStateIcon = FSlateIconFinder::FindCustomIconForClass(UAvaSceneStateBlueprint::StaticClass(), TEXT("ClassThumbnail"));
+
 	FToolMenuEntry& Entry = Section.AddEntry(FToolMenuEntry::InitToolBarButton(TEXT("SceneStateButton")
 		, FExecuteAction::CreateSP(this, &FAvaSceneStateExtension::OpenSceneStateBlueprintEditor)
 		, LOCTEXT("SceneStateLabel", "Scene State")
 		, LOCTEXT("SceneStateTooltip", "Opens the Scene State Editor for the given Motion Design Scene")
-		, FSlateIconFinder::FindCustomIconForClass(UAvaSceneStateBlueprint::StaticClass(), TEXT("ClassThumbnail"))));
+		, SceneStateIcon));
 
 	Entry.StyleNameOverride = TEXT("CalloutToolbar");
+
+	Section.AddEntry(FToolMenuEntry::InitComboButton(TEXT("SceneStateComboButton")
+		, FUIAction()
+		, FNewToolMenuDelegate::CreateSP(this, &FAvaSceneStateExtension::GenerateSceneStateOptions)
+		, LOCTEXT("SceneStateOptionsLabel", "Scene State Options")
+		, LOCTEXT("SceneStateOptionsTooltip", "Scene State Options")
+		, SceneStateIcon
+		, /*bSimpleComboBox*/true));
 }
 
 void FAvaSceneStateExtension::Cleanup()
@@ -54,7 +68,32 @@ void FAvaSceneStateExtension::Cleanup()
 	}
 }
 
-AAvaSceneStateActor* FAvaSceneStateExtension::FindOrSpawnActor() const
+void FAvaSceneStateExtension::GenerateSceneStateOptions(UToolMenu* InMenu)
+{
+	FToolMenuSection& GeneralSection = InMenu->FindOrAddSection(TEXT("GeneralSection"), LOCTEXT("GeneralSectionLabel", "General"));
+
+	GeneralSection.AddMenuEntry(TEXT("DeleteSceneState")
+		, LOCTEXT("DeleteSceneStateLabel", "Delete Scene State")
+		, LOCTEXT("DeleteSceneStateTooltip", "Deletes the existing embedded Scene State")
+		, TAttribute<FSlateIcon>()
+		, FUIAction(FExecuteAction::CreateSP(this, &FAvaSceneStateExtension::DeleteSceneStateActor)
+			, FCanExecuteAction::CreateSP(this, &FAvaSceneStateExtension::CanDeleteSceneStateActor))
+		, EUserInterfaceActionType::Button);
+}
+
+AAvaSceneStateActor* FAvaSceneStateExtension::FindSceneStateActor() const
+{
+	if (UWorld* const World = GetWorld())
+	{
+		for (AAvaSceneStateActor* SceneStateActor : TActorRange<AAvaSceneStateActor>(World))
+		{
+			return SceneStateActor;
+		}
+	}
+	return nullptr;
+}
+
+AAvaSceneStateActor* FAvaSceneStateExtension::FindOrSpawnSceneStateActor() const
 {
 	UWorld* const World = GetWorld();
 	if (!World)
@@ -93,9 +132,42 @@ USceneStateBlueprint* FAvaSceneStateExtension::CreateSceneStateBlueprint(AAvaSce
 	return NewSceneStateBlueprint;
 }
 
+bool FAvaSceneStateExtension::CanDeleteSceneStateActor() const
+{
+	return !!FindSceneStateActor();
+}
+
+void FAvaSceneStateExtension::DeleteSceneStateActor()
+{
+	const EAppReturnType::Type Response = FMessageDialog::Open(EAppMsgType::YesNo
+		, LOCTEXT("DeleteSceneStateMessage", "Do you wish to delete this Scene State Actor?\nThe embedded scene state blueprint will be destroyed with it.")
+		, LOCTEXT("DeleteSceneStateTitle", "Delete Scene State"));
+
+	if (Response != EAppReturnType::Yes)
+	{
+		return;
+	}
+
+	AAvaSceneStateActor* SceneStateActor = FindSceneStateActor();
+	if (!SceneStateActor)
+	{
+		return;
+	}
+
+	if (SceneStateActor->SceneStateBlueprint)
+	{
+		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+		check(AssetEditorSubsystem);
+		AssetEditorSubsystem->CloseAllEditorsForAsset(SceneStateActor->SceneStateBlueprint);
+	}
+
+	SceneStateActor->CleanupSceneState();
+	SceneStateActor->Destroy(/*bNetForce*/false, /*bShouldModifyLevel*/false);
+}
+
 void FAvaSceneStateExtension::OpenSceneStateBlueprintEditor()
 {
-	AAvaSceneStateActor* SceneStateActor = FindOrSpawnActor();
+	AAvaSceneStateActor* SceneStateActor = FindOrSpawnSceneStateActor();
 	if (!SceneStateActor)
 	{
 		return;

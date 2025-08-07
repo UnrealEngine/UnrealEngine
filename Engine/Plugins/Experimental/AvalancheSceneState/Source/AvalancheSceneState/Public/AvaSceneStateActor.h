@@ -6,6 +6,8 @@
 #include "SceneStateActor.h"
 #include "AvaSceneStateActor.generated.h"
 
+#define UE_API AVALANCHESCENESTATE_API
+
 #if WITH_EDITOR
 class UBlueprint;
 class USceneStateBlueprint;
@@ -34,17 +36,27 @@ protected:
 	virtual void BeginDestroy() override;
 	//~ End UObject
 
-	AVALANCHESCENESTATE_API void UpdateSceneStateClass();
+	/** Updates the scene state class to the latest generated class from the scene state blueprint if valid */
+	UE_API void UpdateSceneStateClass();
 
-	AVALANCHESCENESTATE_API void SetSceneStateBlueprint(USceneStateBlueprint* InSceneStateBlueprint);
+	UE_API void SetSceneStateBlueprint(USceneStateBlueprint* InSceneStateBlueprint);
 
+	/** Called when the scene state blueprint is compiled */
 	void OnSceneStateRecompiled(UBlueprint* InCompiledBlueprint);
 
+	/** Called when the world is renamed */
 	void OnWorldRenamed(UWorld* InNewWorld);
+
+	/** Called on World destruction / change to clean up scene state blueprint resources */
 	void OnWorldCleanup(UWorld* InWorld, bool bInSessionEnded, bool bInCleanupResources);
 #endif
 
 private:
+#if WITH_EDITOR
+	/** Cleans up scene state resources */
+	UE_API void CleanupSceneState();
+#endif
+
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TObjectPtr<UBlueprint> SceneStateBlueprint;
@@ -52,3 +64,5 @@ private:
 
 	friend class FAvaSceneStateExtension;
 };
+
+#undef UE_API

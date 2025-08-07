@@ -5,6 +5,8 @@
 #include "Components/ActorComponent.h"
 #include "SceneStateComponent.generated.h"
 
+#define UE_API SCENESTATEGAMEPLAY_API
+
 class USceneStateObject;
 class USceneStateComponentPlayer;
 struct FSceneStateComponentInstanceData;
@@ -15,34 +17,36 @@ class USceneStateComponent : public UActorComponent
 	GENERATED_BODY()
 
 public:
-	SCENESTATEGAMEPLAY_API static const FLazyName SceneStatePlayerName;
+	UE_API static const FLazyName SceneStatePlayerName;
 
-	SCENESTATEGAMEPLAY_API USceneStateComponent(const FObjectInitializer& InObjectInitializer);
+	UE_API USceneStateComponent(const FObjectInitializer& InObjectInitializer);
 
 	USceneStateComponentPlayer* GetSceneStatePlayer() const
 	{
 		return SceneStatePlayer;
 	}
 
-	SCENESTATEGAMEPLAY_API TSubclassOf<USceneStateObject> GetSceneStateClass() const;
+	UE_API TSubclassOf<USceneStateObject> GetSceneStateClass() const;
 
-	SCENESTATEGAMEPLAY_API void SetSceneStateClass(TSubclassOf<USceneStateObject> InSceneStateClass);
+	UE_API void SetSceneStateClass(TSubclassOf<USceneStateObject> InSceneStateClass);
 
 	UFUNCTION(BlueprintCallable, Category = "Scene State")
-	SCENESTATEGAMEPLAY_API USceneStateObject* GetSceneState() const;
+	UE_API USceneStateObject* GetSceneState() const;
 
 	void ApplyComponentInstanceData(FSceneStateComponentInstanceData* InComponentInstanceData);
 
 	//~ Begin UActorComponent
-	SCENESTATEGAMEPLAY_API virtual void InitializeComponent() override;
-	SCENESTATEGAMEPLAY_API virtual void OnRegister() override;
-	SCENESTATEGAMEPLAY_API virtual void BeginPlay() override;
-	SCENESTATEGAMEPLAY_API virtual void TickComponent(float InDeltaTime, ELevelTick InTickType, FActorComponentTickFunction* InThisTickFunction) override;
-	SCENESTATEGAMEPLAY_API virtual void EndPlay(const EEndPlayReason::Type InEndPlayReason) override;
-	SCENESTATEGAMEPLAY_API virtual TStructOnScope<FActorComponentInstanceData> GetComponentInstanceData() const override;
+	UE_API virtual void InitializeComponent() override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void BeginPlay() override;
+	UE_API virtual void TickComponent(float InDeltaTime, ELevelTick InTickType, FActorComponentTickFunction* InThisTickFunction) override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type InEndPlayReason) override;
+	UE_API virtual TStructOnScope<FActorComponentInstanceData> GetComponentInstanceData() const override;
 	//~ End UActorComponent
 
 private:
 	UPROPERTY(VisibleAnywhere, Instanced, Category="Scene State", meta=(ShowInnerProperties))
 	TObjectPtr<USceneStateComponentPlayer> SceneStatePlayer;
 };
+
+#undef UE_API
