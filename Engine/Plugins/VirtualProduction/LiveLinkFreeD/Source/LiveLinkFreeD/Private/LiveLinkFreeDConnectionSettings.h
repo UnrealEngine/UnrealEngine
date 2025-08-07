@@ -10,9 +10,9 @@ struct LIVELINKFREED_API FLiveLinkFreeDConnectionSettings
 	GENERATED_BODY()
 
 public:
-	/** IP address of the free-d tracking source */
+	/** Local interface IP address */
 	UPROPERTY(EditAnywhere, Category = "Connection Settings")
-	FString IPAddress = TEXT("127.0.0.1");
+	FString IPAddress = TEXT("0.0.0.0");
 
 	/** UDP port number */
 	UPROPERTY(EditAnywhere, Category = "Connection Settings")
