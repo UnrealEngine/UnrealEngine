@@ -14,9 +14,6 @@
 #include "Customization/AvaSequenceTimeCustomization.h"
 #include "Director/AvaSequenceDirectorBlueprint.h"
 #include "Director/AvaSequenceDirectorCompiler.h"
-#include "EaseCurveTool/AvaEaseCurveStyle.h"
-#include "EaseCurveTool/AvaEaseCurveSubsystem.h"
-#include "EaseCurveTool/AvaEaseCurveToolCommands.h"
 #include "Editor.h"
 #include "IAvaOutliner.h"
 #include "IAvaOutlinerModule.h"
@@ -38,9 +35,6 @@
 void FAvaSequencerModule::StartupModule()
 {
 	FAvaSequencerCommands::Register();
-	FAvaEaseCurveToolCommands::Register();
-
-	FAvaEaseCurveStyle::Get();
 
 	ActorSubobjectSchema = MakeShared<FAvaActorSubobjectSchema>();
 
@@ -55,14 +49,11 @@ void FAvaSequencerModule::StartupModule()
 	RegisterOutlinerItems();
 	RegisterCustomLayouts();
 	RegisterDirectorCompiler();
-
-	EditorInitializedDelegate = FEditorDelegates::OnEditorInitialized.AddRaw(this, &FAvaSequencerModule::OnEditorInitialized);
 }
 
 void FAvaSequencerModule::ShutdownModule()
 {
 	FAvaSequencerCommands::Unregister();
-	FAvaEaseCurveToolCommands::Unregister();
 
 	if (FAvaSequencerUtils::IsSequencerModuleLoaded())
 	{
@@ -79,8 +70,6 @@ void FAvaSequencerModule::ShutdownModule()
 
 	UnregisterOutlinerItems();
 	UnregisterCustomLayouts();
-
-	FEditorDelegates::OnEditorInitialized.Remove(EditorInitializedDelegate);
 }
 
 void FAvaSequencerModule::RegisterSequenceEditor(ISequencerModule& InSequencerModule)
@@ -205,13 +194,6 @@ void FAvaSequencerModule::RegisterDirectorCompiler()
 				, InCompilerOptions);
 		}
 	);
-}
-
-void FAvaSequencerModule::OnEditorInitialized(const double InDuration)
-{
-	// Copy default ease curve presets from the plugin to the project configured directory
-	// only if the project presets directory is empty.
-	UAvaEaseCurveSubsystem::Get().ResetToDefaultPresets(true);
 }
 
 IMPLEMENT_MODULE(FAvaSequencerModule, AvalancheSequencer)

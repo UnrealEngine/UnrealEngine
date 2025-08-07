@@ -1,0 +1,89 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Features/IModularFeature.h"
+#include "Delegates/IDelegateInstance.h"
+#include "Templates/SharedPointer.h"
+
+class FCurveEditor;
+class FExtender;
+class FMenuBuilder;
+class ISequencer;
+class SWidget;
+class UToolMenu;
+
+#define UE_API EASECURVETOOL_API
+
+namespace UE::EaseCurveTool
+{
+
+class FEaseCurveTool;
+
+/**
+ * Singleton class for extending and managing Ease Curve Tool instances.
+ */
+class FEaseCurveToolExtender : IModularFeature
+{
+public:
+	UE_API static FEaseCurveToolExtender& Get();
+
+	FEaseCurveToolExtender();
+	virtual ~FEaseCurveToolExtender();
+
+	static FName GetModularFeatureName();
+
+	/**
+	 * Retrieves the unique name for the provided Sequencer instance.
+	 * The Ease Curve Tool instance name is based on its associated sequencer settings
+	 * object name. This provides a unique instance name for each Sequencer type.
+	 * @param InSequencer The Sequencer instance for which the name is being retrieved.
+	 * @return The name of the Ease Curve Tool instance if available; otherwise, NAME_None.
+	 */
+	UE_API static FName GetToolInstanceId(const ISequencer& InSequencer);
+	UE_API static FName GetToolInstanceId(const FEaseCurveTool& InTool);
+
+	UE_API static TSharedPtr<FEaseCurveTool> GetToolInstance(const FName InToolId);
+
+	/** Find the Navigation Tool instance associated with the given Sequencer instance */
+	UE_API static TSharedPtr<FEaseCurveTool> FindToolInstance(const TSharedRef<ISequencer>& InSequencer);
+
+	UE_API static TSharedPtr<FEaseCurveTool> FindToolInstanceByCurveEditor(const TSharedRef<FCurveEditor>& InCurveEditor);
+
+	static TSharedRef<SWidget> MakeQuickPresetMenu(const FName InToolId);
+
+protected:
+	struct FEaseCurveToolInstance
+	{
+		FName ToolId;
+
+		TSharedPtr<FEaseCurveTool> Instance;
+
+		TWeakPtr<ISequencer> WeakSequencer;
+
+		FDelegateHandle SequencerClosedHandle;
+
+		TSharedPtr<FExtender> SidebarExtender;
+	};
+
+	FEaseCurveToolInstance* FindOrAddToolInstance_Internal(const TSharedRef<ISequencer>& InSequencer);
+
+	void OnSequencerCreated(const TSharedRef<ISequencer> InSequencer);
+	void OnSequencerClosed(const FName InToolId, const TSharedRef<ISequencer> InSequencer);
+
+	static void AddSidebarExtension(FEaseCurveToolInstance& InToolInstance);
+	static void RemoveSidebarExtension(FEaseCurveToolInstance& InToolInstance);
+
+	static void CreateSidebarWidget(UToolMenu* const InMenu, const FName InToolId);
+	static void CreateSidebarWidget(FMenuBuilder& MenuBuilder, const FName InToolId);
+
+private:
+	FDelegateHandle SequencerCreatedHandle;
+
+	/** Registered Sequencer types to Ease Curve Tool instances */
+	TMap<FName, FEaseCurveToolInstance> ToolInstances;
+};
+
+} // namespace UE::EaseCurveTool
+
+#undef UE_API

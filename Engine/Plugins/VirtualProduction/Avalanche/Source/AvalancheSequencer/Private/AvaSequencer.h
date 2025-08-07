@@ -12,7 +12,6 @@
 #include "Widgets/Views/STreeView.h"
 
 class AActor;
-class FAvaEaseCurveTool;
 class FAvaEditorSelection;
 class FAvaNavigationToolProvider;
 class FAvaSequencerAction;
@@ -169,8 +168,6 @@ public:
 
 	void FixBindingHierarchy();
 
-	TSharedRef<FAvaEaseCurveTool> GetEaseCurveTool() const;
-	
 	TArrayView<TWeakObjectPtr<>> ResolveBoundObjects(const FGuid& InBindingId, UMovieSceneSequence* Sequence) const;
 
 	//~ Begin IAvaSequencer
@@ -245,7 +242,6 @@ private:
 
 	void OnUpdateCameraCut(UObject* InCameraObject, bool bInJumpCut);
 
-	void ExtendSidebarSelectionMenu(FMenuBuilder& OutMenuBuilder);
 	void ExtendSidebarMarkedFramesMenu(FMenuBuilder& OutMenuBuilder);
 
 	void OnSequencerClosed(const TSharedRef<ISequencer> InSequencer);
@@ -309,8 +305,6 @@ private:
 
 	/** Whether FAvaSequencer is allowed to select to/from the ISequencer instance */
 	const bool bCanProcessSequencerSelections;
-
-	TSharedPtr<FAvaEaseCurveTool> EaseCurveTool;
 
 	TSharedPtr<FExtender> SidebarExtender;
 

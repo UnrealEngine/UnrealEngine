@@ -20,9 +20,6 @@
 #include "DetailsView/Section/AvaSequencePlaybackDetails.h"
 #include "DetailsView/Section/AvaSequenceSettingsDetails.h"
 #include "DetailsView/Section/AvaSequenceTreeDetails.h"
-#include "DetailsView/Section/AvaSequencerEaseCurveToolSection.h"
-#include "EaseCurveTool/AvaEaseCurveTool.h"
-#include "EaseCurveTool/AvaEaseCurveToolCommands.h"
 #include "Editor.h"
 #include "Editor/Sequencer/Private/Sequencer.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -223,12 +220,6 @@ FAvaSequencer::FAvaSequencer(IAvaSequencerProvider& InProvider, FAvaSequencerArg
 		SidebarExtender = MakeShared<FExtender>();
 
 		SidebarExtender->AddMenuExtension(
-			TEXT("KeyEdit"),
-			EExtensionHook::First,
-			CommandList,
-			FMenuExtensionDelegate::CreateRaw(this, &FAvaSequencer::ExtendSidebarSelectionMenu));
-
-		SidebarExtender->AddMenuExtension(
 			TEXT("MarkedFrames"),
 			EExtensionHook::After,
 			CommandList,
@@ -275,13 +266,11 @@ FAvaSequencer::~FAvaSequencer()
 
 	if (const TSharedPtr<ISequencer> Sequencer = SequencerWeak.Pin())
 	{
+		Sequencer->UnregisterDrawerSection(SidebarDrawerId, FAvaSequenceTreeDetails::UniqueId);
 		Sequencer->UnregisterDrawerSection(SidebarDrawerId, FAvaSequencePlaybackDetails::UniqueId);
 		Sequencer->UnregisterDrawerSection(SidebarDrawerId, FAvaSequenceSettingsDetails::UniqueId);
-		Sequencer->UnregisterDrawerSection(SidebarDrawerId, FAvaSequencerEaseCurveToolSection::UniqueId);
 
 		Sequencer->UnregisterDrawer(SidebarDrawerId);
-
-		Sequencer->UnregisterDrawerSection(FSequencer::SelectionDrawerId, FAvaSequencerEaseCurveToolSection::UniqueId);
 
 		if (SidebarExtender.IsValid())
 		{
@@ -403,24 +392,6 @@ void FAvaSequencer::EnsureSequencer()
 			SequencerAction->OnSequencerCreated();
 		}
 	}
-
-	// Create ease curve tool and map commands
-	EaseCurveTool = MakeShared<FAvaEaseCurveTool>(Sequencer.ToSharedRef());
-
-	const TSharedRef<FAvaEaseCurveTool> EaseCurveToolRef = EaseCurveTool.ToSharedRef();
-	const FAvaEaseCurveToolCommands& EaseCurveToolCommands = FAvaEaseCurveToolCommands::Get();
-
-	CommandList->MapAction(EaseCurveToolCommands.QuickEaseIn
-		, FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::ApplyQuickEaseToSequencerKeySelections, EAvaEaseCurveToolOperation::In)
-		, FCanExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::CanApplyQuickEaseToSequencerKeySelections));
-
-	CommandList->MapAction(EaseCurveToolCommands.QuickEase
-		, FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::ApplyQuickEaseToSequencerKeySelections, EAvaEaseCurveToolOperation::InOut)
-		, FCanExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::CanApplyQuickEaseToSequencerKeySelections));
-
-	CommandList->MapAction(EaseCurveToolCommands.QuickEaseOut
-		, FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::ApplyQuickEaseToSequencerKeySelections, EAvaEaseCurveToolOperation::Out)
-		, FCanExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::CanApplyQuickEaseToSequencerKeySelections));
 }
 
 TSharedRef<ISequencer> FAvaSequencer::CreateSequencer()
@@ -2102,17 +2073,6 @@ void FAvaSequencer::ExecuteSequencerDuplication(FExecuteAction InExecuteAction)
 void FAvaSequencer::OnUpdateCameraCut(UObject* InCameraObject, bool bInJumpCut)
 {
 	GetProvider().OnUpdateCameraCut(InCameraObject, bInJumpCut);
-}
-
-TSharedRef<FAvaEaseCurveTool> FAvaSequencer::GetEaseCurveTool() const
-{
-	return EaseCurveTool.ToSharedRef(); 
-}
-
-void FAvaSequencer::ExtendSidebarSelectionMenu(FMenuBuilder& OutMenuBuilder)
-{
-	const TSharedPtr<FAvaSequencerEaseCurveToolSection> Section = MakeShared<FAvaSequencerEaseCurveToolSection>(SharedThis(this));
-	OutMenuBuilder.AddWidget(Section->CreateContentWidget(), FText::GetEmpty(), /*bInNoIndent=*/true);
 }
 
 void FAvaSequencer::ExtendSidebarMarkedFramesMenu(FMenuBuilder& OutMenuBuilder)

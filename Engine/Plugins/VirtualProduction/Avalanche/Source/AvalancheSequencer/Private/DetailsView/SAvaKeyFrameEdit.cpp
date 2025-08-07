@@ -2,7 +2,6 @@
 
 #include "SAvaKeyFrameEdit.h"
 #include "AvaSequencer.h"
-#include "EaseCurveTool/AvaEaseCurveTool.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "Widgets/Layout/SScaleBox.h"
@@ -35,17 +34,6 @@ void SAvaKeyFrameEdit::Construct(const FArguments& InArgs, const TSharedRef<FAva
 	ChildSlot
 		[
 			SNew(SScrollBox)
-			+ SScrollBox::Slot()
-			.AutoSize()
-			.HAlign(HAlign_Fill)
-			.Padding(1.f, 1.f, 1.f, 3.f)
-			[
-				SNew(SScaleBox)
-				.Stretch(EStretch::Fill)
-				[
-					InSequencer->GetEaseCurveTool()->GenerateWidget()
-				]
-			]
 			+ SScrollBox::Slot()
 			.AutoSize()
 			.HAlign(HAlign_Fill)

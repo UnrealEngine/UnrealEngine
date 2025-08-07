@@ -6,7 +6,6 @@
 #include "AvaTypeSharedPointer.h"
 #include "Commands/AvaSequencerCommands.h"
 #include "DragDropOps/AvaOutlinerItemDragDropOp.h"
-#include "EaseCurveTool/AvaEaseCurveToolCommands.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "ISequencer.h"
@@ -121,16 +120,10 @@ TSharedRef<SWidget> FAvaSequenceCustomization::MakePlaybackMenu() const
 		UToolMenu* const ToolMenu = ToolMenus->RegisterMenu(MenuName, NAME_None, EMultiBoxType::Menu);
 
 		const FAvaSequencerCommands& AvaSequencerCommands = FAvaSequencerCommands::Get();
-		const FAvaEaseCurveToolCommands& EaseCurveToolCommands = FAvaEaseCurveToolCommands::Get();
 
 		FToolMenuSection& SequencerSection = ToolMenu->FindOrAddSection(TEXT("AvaSequencerActions"), LOCTEXT("AvaSequencerActions", "Sequence"));
 		SequencerSection.AddMenuEntry(AvaSequencerCommands.ApplyCurrentState);
 		SequencerSection.AddMenuEntry(AvaSequencerCommands.OpenStaggerTool);
-
-		FToolMenuSection& EaseCurveToolSection = ToolMenu->FindOrAddSection(TEXT("AvaEaseCurveToolActions"), LOCTEXT("AvaEaseCurveToolActions", "Ease Curve Tool"));
-		EaseCurveToolSection.AddMenuEntry(EaseCurveToolCommands.QuickEase);
-		EaseCurveToolSection.AddMenuEntry(EaseCurveToolCommands.QuickEaseIn);
-		EaseCurveToolSection.AddMenuEntry(EaseCurveToolCommands.QuickEaseOut);
 
 		FToolMenuSection& BindingSection = ToolMenu->FindOrAddSection(TEXT("AvaBindingActions"), LOCTEXT("AvaBindingActions", "Binding"));
 		BindingSection.AddMenuEntry(AvaSequencerCommands.FixBindingPaths);
