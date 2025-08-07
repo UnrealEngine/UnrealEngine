@@ -178,12 +178,12 @@ namespace UE
 				RenderWork.ExternalInputs = Context.ExternalTextures;
 				RenderWork.PreprocessingPasses = Context.PreprocessingPasses;
 
-				switch (InCompositeActor.OverrideMainRenderMode)
+				switch (InCompositeActor.MainRenderOutput)
 				{
-				case ECompositeOverrideMainRenderMode::FinalColorHDR:
+				case ECompositeMainRenderOutputMode::FinalColorHDR:
 					RenderWork.MainRenderMode = ESceneCaptureSource::SCS_FinalColorHDR;
 					break;
-				case ECompositeOverrideMainRenderMode::FinalToneCurveHDR:
+				case ECompositeMainRenderOutputMode::FinalToneCurveHDR:
 					RenderWork.MainRenderMode = ESceneCaptureSource::SCS_FinalToneCurveHDR;
 					break;
 				default:
