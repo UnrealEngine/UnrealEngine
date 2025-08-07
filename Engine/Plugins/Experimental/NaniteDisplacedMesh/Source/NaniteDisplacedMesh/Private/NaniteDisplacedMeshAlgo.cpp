@@ -369,7 +369,7 @@ bool DisplaceNaniteMesh(
 		}
 	}
 
-	Nanite::AdaptiveTessellation::TessellateAdaptive( LerpVerts, Indexes, MaterialIndexes, TargetError, TargetError, true,
+	Nanite::FAdaptiveTessellator Tessellator( LerpVerts, Indexes, MaterialIndexes, TargetError, TargetError, true,
 		[&](const FVector3f& Barycentrics,
 			const FLerpVert& Vert0,
 			const FLerpVert& Vert1,

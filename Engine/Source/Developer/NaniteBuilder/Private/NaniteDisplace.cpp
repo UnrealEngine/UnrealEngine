@@ -202,7 +202,7 @@ void TessellateAndDisplace(
 	for( int i = 0; i < Verts.Position.Num(); i++ )
 		LerpVerts[i] = MakeStaticMeshVertex(Verts, i);
 
-	AdaptiveTessellation::TessellateAdaptive( LerpVerts, Indexes, MaterialIndexes, TargetError, TargetError, true,
+	FAdaptiveTessellator Tessellator( LerpVerts, Indexes, MaterialIndexes, TargetError, TargetError, true,
 		[&](const FVector3f& Barycentrics,
 			const FLerpVert& Vert0,
 			const FLerpVert& Vert1,

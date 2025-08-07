@@ -231,13 +231,6 @@ bool ShouldUseSourceMeshForUVDensity(const FMeshNaniteSettings& NaniteSettings)
 		CVarNaniteVoxelsUseSourceMeshUVDensity.GetValueOnAnyThread();
 }
 
-bool IsNaniteDisplacementEnabled(const FMeshNaniteSettings& NaniteSettings)
-{
-	return NaniteSettings.bEnabled &&
-		NaniteSettings.TrimRelativeError > 0.f &&
-		!NaniteSettings.DisplacementMaps.IsEmpty();
-}
-
 void ShowNaniteAssembliesDisabledWarningNotification()
 {
 	static std::atomic<bool> bSuppressNotification = false;
@@ -3749,22 +3742,6 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 		if (ShouldUseSourceMeshForUVDensity(Mesh->GetNaniteSettings()))
 		{
 			KeySuffix += TEXT("_SMUVD_");
-		}
-
-		if (IsNaniteDisplacementEnabled(Mesh->GetNaniteSettings()))
-		{
-			// Value of this CVar may effect adaptive tessellation results
-			static const TConsoleVariableData<int32>* CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.AdaptiveTessellation.Mode"));
-
-			if (CVar)
-			{
-				const int32 Mode = CVar->GetValueOnAnyThread();
-				if (Mode != 0)
-				{
-					// no invalidation needed for mode 0, which corresponds to behavior before CVar was introduced
-					KeySuffix += FString::Printf(TEXT("_AT%d"), CVar->GetValueOnAnyThread());
-				}
-			}
 		}
 	}
 

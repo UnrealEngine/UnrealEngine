@@ -73,7 +73,4 @@ struct FLerpVert
 
 		return Vert;
 	}
-
-	friend bool operator==(const FLerpVert&, const FLerpVert&) = default;
-	friend bool operator!=(const FLerpVert&, const FLerpVert&) = default;
 };
