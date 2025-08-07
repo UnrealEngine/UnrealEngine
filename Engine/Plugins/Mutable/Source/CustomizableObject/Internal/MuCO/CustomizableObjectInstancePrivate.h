@@ -278,6 +278,7 @@ public:
 	UE_API void InitCustomizableObjectData(const UCustomizableObject* InCustomizableObject);
 
 	UE_API FCustomizableInstanceComponentData* GetComponentData(const FName& ComponentName);
+	void ClearInstanceComponentData(const FName& ComponentName);
 
 	ECOInstanceFlags GetCOInstanceFlags() const { return InstanceFlagsPrivate; }
 	void SetCOInstanceFlags(ECOInstanceFlags FlagsToSet) { InstanceFlagsPrivate = (ECOInstanceFlags)(InstanceFlagsPrivate | FlagsToSet); }
