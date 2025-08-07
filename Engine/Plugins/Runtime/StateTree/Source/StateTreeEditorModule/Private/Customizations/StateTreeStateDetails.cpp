@@ -29,6 +29,12 @@ TSharedRef<IDetailCustomization> FStateTreeStateDetails::MakeInstance()
 	return MakeShareable(new FStateTreeStateDetails);
 }
 
+void FStateTreeStateDetails::PendingDelete()
+{
+	Super::PendingDelete();
+	bIsPendingDelete = true;
+}
+
 void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
 	const TSharedRef<IPropertyUtilities> PropUtils = DetailBuilder.GetPropertyUtilities();
@@ -425,6 +431,12 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 
 void FStateTreeStateDetails::PostUndo(bool bSuccess)
 {
+	// Prevent redundant calls to force refresh which doubles the number of DetailCustomization 
+	if (bIsPendingDelete)
+	{
+		return;
+	}
+
 	// Refresh view on undo or redo so that the customization based on e.g. State type will be reflected correctly.
 	if (const TSharedPtr<IPropertyUtilities> PropertyUtilities = WeakPropertyUtilities.Pin())
 	{
@@ -434,6 +446,12 @@ void FStateTreeStateDetails::PostUndo(bool bSuccess)
 
 void FStateTreeStateDetails::PostRedo(bool bSuccess)
 {
+	// Prevent redundant calls to force refresh which doubles the number of DetailCustomization
+	if (bIsPendingDelete)
+	{
+		return;
+	}
+
 	// Refresh view on undo or redo so that the customization based on e.g. State type will be reflected correctly.
 	if (const TSharedPtr<IPropertyUtilities> PropertyUtilities = WeakPropertyUtilities.Pin())
 	{

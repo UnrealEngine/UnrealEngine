@@ -15,11 +15,15 @@ class SComboButton;
 
 class FStateTreeStateDetails : public IDetailCustomization, FSelfRegisteringEditorUndoClient
 {
+private:
+	using Super = IDetailCustomization;
+
 public:
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
 	static TSharedRef<IDetailCustomization> MakeInstance();
 
 	/** IDetailCustomization interface */
+	virtual void PendingDelete() override;
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 
 protected:
@@ -29,4 +33,6 @@ protected:
 	virtual void PostRedo(bool bSuccess) override;
 
 	TWeakPtr<IPropertyUtilities> WeakPropertyUtilities;
+
+	bool bIsPendingDelete = false;
 };
