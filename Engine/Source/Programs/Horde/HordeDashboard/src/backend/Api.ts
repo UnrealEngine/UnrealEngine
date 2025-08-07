@@ -3658,6 +3658,9 @@ export type CreateDeviceRequest = {
 
 	/**  The vendor model id of the device */
 	modelId?: string;
+
+	/** List of metadata tags on the device */
+	tags?: string[];
 }
 
 export type CreateDeviceResponse = {
@@ -3711,6 +3714,9 @@ export type GetDeviceResponse = {
 
 	/** Any notes provided for the device */
 	notes?: string;
+
+	/** List of metadata tags on the device */
+	tags?: string[];
 
 	/** The UTC time when a device problem was reported */
 	problemTime?: Date | string;
@@ -3779,6 +3785,9 @@ export type UpdateDeviceRequest = {
 
 	/** Markdown notes */
 	notes?: string;
+
+	/** List of metadata tags on the device */
+	tags?: string[];
 }
 
 

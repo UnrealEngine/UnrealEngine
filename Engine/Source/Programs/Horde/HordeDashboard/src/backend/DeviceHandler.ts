@@ -107,6 +107,10 @@ export class DeviceHandler extends PollBase {
             });
 
          }
+
+         const uniqueTags = new Set<string>(); 
+         this.devices.forEach(device => device.tags?.forEach(tag => uniqueTags.add(tag)))
+         this.tags = Array.from(uniqueTags);
          
          this.loaded = true;         
          this.setUpdated();
@@ -295,6 +299,8 @@ export class DeviceHandler extends PollBase {
    }
 
    loaded = false;
+
+   tags: string[] = [];
 
    private devices: GetDeviceResponse[] = [];
 

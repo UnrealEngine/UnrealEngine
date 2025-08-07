@@ -1,4 +1,4 @@
-import { SpinnerSize, DialogType, IDropdownOption, MessageBarType, Text, Checkbox, DefaultButton, Dialog, DialogFooter, Dropdown, MessageBar, Modal, PrimaryButton, Spinner, Stack, TextField } from "@fluentui/react";
+import { SpinnerSize, DialogType, IDropdownOption, MessageBarType, Text, Checkbox, DefaultButton, Dialog, DialogFooter, Dropdown, MessageBar, Modal, PrimaryButton, Spinner, Stack, TextField, Label, ITag, TagPicker, IPickerItemProps } from "@fluentui/react";
 import React, { useState } from "react";
 import backend from "../../backend";
 import { DashboardPreference, GetDeviceResponse } from "../../backend/Api";
@@ -18,7 +18,88 @@ type DeviceEditData = {
    enabled: boolean;
    maintenance: boolean;
    notes?: string;
+   tags?: string[];
 };
+
+const onRenderSuggestionsItem = (item: ITag) => {
+    return <Stack style={{height: 24, padding: 4}}>
+                <Text title={item.name} style={{textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', maxWidth: 300, fontSize: 12}}>{item.name}</Text>
+            </Stack>
+}
+
+const onRenderItem = (props: IPickerItemProps<ITag>) => {
+    const item = props.item;
+    return <Stack style={{ marginTop: 2, marginLeft: 3 }} key={`picker_item_${item.name}`}>
+                <PrimaryButton
+                    iconProps={{ iconName: "Cancel", styles: { root: { fontSize: 12, margin: 0, padding: 0 } } }}
+                    styles={{label: { textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', minWidth: 0, maxWidth: 150, margin: 0 }}}
+                    style={{ padding: 2, paddingLeft: 5, paddingRight: 5, fontSize: 12, height: "unset"}}
+                    text={item.name}
+                    title={item.name}
+                    onClick={props.onRemoveItem} />
+            </Stack>;
+}
+
+const formatTag = (tag: string) => {
+   const trimmed = tag.trim();
+   if (trimmed.length === 0) return ''; 
+   return trimmed
+      .split(' ')
+      .map(word => word.length > 1 
+         ? word[0].toUpperCase() + word.slice(1) 
+         : word.toUpperCase())
+      .join(' ')
+}
+
+const getTextFromTag = (item: ITag) => formatTag(item.name);
+
+const TagList: React.FC<{tags: string[], allTags: string[], onChange: (newTags: string[]) => void;}> = ({tags, allTags, onChange}) => {
+   const [currentTags, setTags] = useState<string[]>(tags);
+ 
+   const selectedItems: ITag[] = currentTags.map((key) => ({key: key.toLowerCase(), name: key} as ITag));
+
+   const filterSuggestedTags = (filterText: string, _: ITag[]): ITag[] => {
+    if (filterText.length < 1) return [];
+
+    const lowerCurrentTags = currentTags.map(currentTag => currentTag.toLowerCase());
+    const lowerText = filterText.trim().toLowerCase();
+    const lowerTags = allTags.map(tag => tag.toLowerCase()).filter(tag => !lowerCurrentTags.includes(tag));
+
+    let filteredTags: ITag[] = [];
+
+    if (!lowerTags.includes(lowerText) && !lowerCurrentTags.includes(lowerText)) {
+      filteredTags = [{key: lowerText, name: formatTag(filterText)}];
+    }
+
+    filteredTags = filteredTags.concat(lowerTags.filter(tag => tag.startsWith(lowerText)).map(t => ({key: t, name: formatTag(t)})))
+
+    return filteredTags;
+   }
+ 
+   return (
+      <Stack>
+            <Label>Tags</Label>
+            <TagPicker
+               styles={{ input: { height: 28, width: 40 }, itemsWrapper: { marginRight: 3, marginBottom: 2 } }}
+               onRenderItem={onRenderItem}
+               onRenderSuggestionsItem={onRenderSuggestionsItem}
+               removeButtonAriaLabel="Remove"
+               selectionAriaLabel="Selected tags"
+               selectedItems={selectedItems}
+               onResolveSuggestions={filterSuggestedTags}
+               getTextFromItem={getTextFromTag}
+               onChange={(tags) => {
+                  let newTagList : string[] = [];
+                  if (!!tags) {
+                        newTagList = tags!.map(getTextFromTag);
+                  }
+                  setTags(newTagList);
+                  onChange?.(newTagList);
+               }}
+            />                
+      </Stack>
+  );
+}
 
 export const DeviceEditor: React.FC<{ handler: DeviceHandler, deviceIn?: GetDeviceResponse | undefined, editNote?: boolean, onClose: (device?: GetDeviceResponse) => void }> = ({ handler, deviceIn, editNote, onClose }) => {
 
@@ -77,7 +158,8 @@ export const DeviceEditor: React.FC<{ handler: DeviceHandler, deviceIn?: GetDevi
             name: device.name,
             poolId: device.poolId,
             modelId: device.modelId,
-            notes: device.notes
+            notes: device.notes,
+            tags: device.tags
          }: undefined;
       onClose(updatedDevice);
    };
@@ -161,7 +243,8 @@ export const DeviceEditor: React.FC<{ handler: DeviceHandler, deviceIn?: GetDevi
                poolId: deviceIn.poolId,
                modelId: deviceIn.modelId,
                notes: deviceIn.notes,
-               maintenance: !!deviceIn.maintenanceTime
+               maintenance: !!deviceIn.maintenanceTime,
+               tags : deviceIn.tags
             }, title: `Edit ${deviceIn.name}`
          });
       } else {
@@ -172,7 +255,8 @@ export const DeviceEditor: React.FC<{ handler: DeviceHandler, deviceIn?: GetDevi
                address: "",
                name: "",
                platformId: platformOptions.length > 0 ? platformOptions[0].data : "",
-               poolId: poolOptions.length > 0 ? poolOptions[0].data : ""
+               poolId: poolOptions.length > 0 ? poolOptions[0].data : "",
+               tags: []
             },
             title: "Add New Device"
          });
@@ -243,7 +327,8 @@ export const DeviceEditor: React.FC<{ handler: DeviceHandler, deviceIn?: GetDevi
                poolId: device.poolId,
                platformId: device.platformId,
                modelId: device.modelId,
-               enabled: device.enabled
+               enabled: device.enabled,
+               tags: device.tags
             });
 
             if (!result) {
@@ -261,7 +346,8 @@ export const DeviceEditor: React.FC<{ handler: DeviceHandler, deviceIn?: GetDevi
                notes: device.notes,
                problem: false, // always clear automatically generated problem state when saving
                maintenance: device.maintenance,
-               enabled: device.enabled
+               enabled: device.enabled,
+               tags: device.tags
             }).then(() => {
                close();
             }).catch((reason) => {
@@ -355,6 +441,14 @@ export const DeviceEditor: React.FC<{ handler: DeviceHandler, deviceIn?: GetDevi
                }
 
             }} />}
+
+            <Stack>
+               <Label></Label>
+               <TagList tags={device.tags ? device.tags : []} allTags={handler.tags} onChange={(newTags => {
+                  device.tags = newTags;
+               })}/>
+            </Stack>
+            
 
             <TextField label="Notes" defaultValue={device.notes} multiline rows={5} resizable={false} onChange={(ev, newValue) => {
                device.notes = newValue;
