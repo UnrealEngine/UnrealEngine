@@ -1403,7 +1403,7 @@ const TRange<FMediaTimeStamp>& FMediaPlayerFacade::FBlockOnRange::GetRange() con
 
 	// If the range is empty or the player can't support blocked playback or the range interval is invalid: reset everything & return empty block range...
 	if (CurrentTimeRange.IsEmpty() || !CurrentPlayer->GetControls().CanControl(EMediaControl::BlockOnFetch) ||
-		CurrentTimeRange.GetLowerBoundValue().GetTicks() < CurrentTimeRange.GetUpperBoundValue().GetTicks() ||
+		CurrentTimeRange.GetLowerBoundValue().GetTicks() > CurrentTimeRange.GetUpperBoundValue().GetTicks() ||
 		CurrentPlayer->GetControls().GetDuration().GetTicks() <= 0)
 	{
 		LastProcessedTimeRange = TRange<FTimespan>::Empty();
