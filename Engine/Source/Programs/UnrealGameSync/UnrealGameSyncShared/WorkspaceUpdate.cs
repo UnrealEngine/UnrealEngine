@@ -17,7 +17,6 @@ using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Perforce;
 using EpicGames.ProjectStore;
-using Microsoft.Build.Evaluation;
 using Microsoft.Extensions.Logging;
 
 namespace UnrealGameSync
