@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "Cloud/MetaHumanARServiceRequest.h"
+#include "Cloud/MetaHumanServiceRequest.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "ContentBrowserModule.h"
 #include "DesktopPlatformModule.h"
@@ -266,6 +267,8 @@ void FMetaHumanCharacterEditorToolkit::OnClose()
 
 	if (UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit())
 	{
+		//TODO: UE::MetaHuman::Analytics::RecordCloseCharacterEditorEvent(MetaHumanCharacter);
+
 		// OnClose is called twice for the same character, so only remove if currently editing it
 		if (UMetaHumanCharacterEditorSubsystem::Get()->IsObjectAddedForEditing(MetaHumanCharacter))
 		{
@@ -611,6 +614,37 @@ void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 
 					// Screenshot
 					DataSection.AddMenuEntry(DataCommands.TakeHighResScreenshot);
+
+					DataSection.AddMenuEntry(TEXT("CloudAuthentication"),
+						LOCTEXT("MhCloud", "Authentication"),
+						FText::GetEmpty(),
+						FSlateIcon(),
+						FToolUIActionChoice(
+							FExecuteAction::CreateLambda([Context]
+								{
+									UE::MetaHuman::ServiceAuthentication::CheckHasLoggedInUserAsync(UE::MetaHuman::ServiceAuthentication::FOnCheckHasLoggedInUserCompleteDelegate::CreateLambda([](bool bLoggedIn, FString InAccountIdString)
+										{
+											static FText WindowTitle = FText::FromString(TEXT("MetaHuman Cloud Authentication"));
+											if (bLoggedIn)
+											{
+												EAppReturnType::Type Result = UEditorDialogLibrary::ShowMessage(WindowTitle,
+													FText::Format(LOCTEXT("MhCloud", "Account ID {0} is logged in\nSign out?"), FText::FromString(InAccountIdString)), EAppMsgType::OkCancel);
+												if (Result == EAppReturnType::Ok)
+												{
+													UE::MetaHuman::ServiceAuthentication::LogoutFromAuthEnvironment(UE::MetaHuman::ServiceAuthentication::FOnLogoutCompleteDelegate::CreateLambda([InAccountIdString] {
+														UEditorDialogLibrary::ShowMessage(WindowTitle,
+															FText::Format(LOCTEXT("MhCloud", "Account ID {0} signed out"), FText::FromString(InAccountIdString)), EAppMsgType::Ok);
+														}));
+												}
+											}
+											else
+											{
+												UEditorDialogLibrary::ShowMessage(WindowTitle,
+													LOCTEXT("MhCloud", "No user logged in, please autorig to trigger log-in flow"), EAppMsgType::Ok);
+											}
+										}));
+								})));
+
 				}
 			}
 		}));
