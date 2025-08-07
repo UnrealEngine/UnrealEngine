@@ -195,8 +195,7 @@ metahuman_service_api::Type * Name = new metahuman_service_api::Type
 			const FString PayloadSaveName = FPaths::ProjectDir() / (HashedPayloadStr + TEXT(".pb.bin"));
 			FFileHelper::SaveArrayToFile(RequestContext->ProtobufPayload, *PayloadSaveName);
 		}
-		
-#define AUTORIGSERVICE_DERIVEDDATA_VER TEXT("UEMHCAR_d9a8188cb4bc41508982c198aabee47d_")
+#define AUTORIGSERVICE_DERIVEDDATA_VER TEXT("UEMHCAR_41a2767b4ae049ecb5a4bea25afdb736_")
 		FString CacheKey = AUTORIGSERVICE_DERIVEDDATA_VER + HashedPayloadStr;
 		bool bFetchFromService = true;
 		if (CVarAutorigUseDdc.GetValueOnAnyThread())
