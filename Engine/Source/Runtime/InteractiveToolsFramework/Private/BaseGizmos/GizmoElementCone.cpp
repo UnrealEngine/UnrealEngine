@@ -95,7 +95,7 @@ void UGizmoElementCone::Render(IToolsContextRenderAPI* RenderAPI, const FRenderT
 	}
 }
 
-FInputRayHit UGizmoElementCone::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection, FLineTraceOutput& OutLineTraceOutput)
+FInputRayHit UGizmoElementCone::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection)
 {
 	FLineTraceTraversalState CurrentLineTraceState(LineTraceState);
 	bool bHittableViewDependent = UpdateLineTraceState(ViewContext, Origin, CurrentLineTraceState);
@@ -108,15 +108,15 @@ FInputRayHit UGizmoElementCone::LineTrace(const UGizmoViewContext* ViewContext, 
 		const double PixelHitThresholdAdjust = CurrentLineTraceState.PixelToWorldScale * PixelHitDistanceThreshold;
 		const double ConeSide = FMath::Sqrt(Height * Height + Radius * Radius);
 		const double CosAngle = Height / ConeSide;
-		double WorldHeight = Height * CurrentLineTraceState.LocalToWorldTransform.GetScale3D().X + PixelHitThresholdAdjust * 2.0;
+		const double WorldHeight = Height * CurrentLineTraceState.LocalToWorldTransform.GetScale3D().X + PixelHitThresholdAdjust * 2.0;
 		const FVector WorldDirection = CurrentLineTraceState.LocalToWorldTransform.TransformVectorNoScale(Direction);
-		FVector WorldOrigin = CurrentLineTraceState.LocalToWorldTransform.TransformPosition(FVector::ZeroVector) - WorldDirection * PixelHitThresholdAdjust;
+		const FVector WorldOrigin = CurrentLineTraceState.LocalToWorldTransform.TransformPosition(FVector::ZeroVector) - WorldDirection * PixelHitThresholdAdjust;
 
 		// due to numerical imprecision, the ray origin needs to be clamped in ortho views
 		// (cf. UEditorInteractiveToolsContext::GetRayFromMousePos)
 		FVector ClampedRayOrigin(RayOrigin);
 		const double DepthBias = UE::GizmoUtil::ClampRayOrigin(ViewContext, ClampedRayOrigin, RayDirection);
-
+		
 		GizmoMath::RayConeIntersection(
 			WorldOrigin,
 			WorldDirection,
@@ -129,28 +129,9 @@ FInputRayHit UGizmoElementCone::LineTrace(const UGizmoViewContext* ViewContext, 
 		{
 			// add the depth bias if any
 			RayParam += DepthBias;
-
-			FInputRayHit RayHit = MakeRayHit(RayParam, OutLineTraceOutput);
-			
-			// We successfully hit, now check if we intersect the actual surface (rather than just within the PixelHitDistanceThreshold) ...
-			const double MinimumPixelHitThresholdAdjust = CurrentLineTraceState.PixelToWorldScale * MinimumPixelHitDistanceThreshold;
-			WorldHeight = Height * CurrentLineTraceState.LocalToWorldTransform.GetScale3D().X + MinimumPixelHitThresholdAdjust * 2.0;
-			WorldOrigin = CurrentLineTraceState.LocalToWorldTransform.TransformPosition(FVector::ZeroVector) - WorldDirection * MinimumPixelHitThresholdAdjust;
-
-			GizmoMath::RayConeIntersection(
-				WorldOrigin,
-				WorldDirection,
-				CosAngle,
-				WorldHeight,
-				ClampedRayOrigin, RayDirection,
-				bIntersects, RayParam);
-
-			if (bIntersects)
-			{
-				RayHit.HitDepth = RayParam;
-				OutLineTraceOutput.bIsSurfaceHit = true;
-			}
-
+			FInputRayHit RayHit(static_cast<float>(RayParam));
+			RayHit.SetHitObject(this);
+			RayHit.HitIdentifier = PartIdentifier;
 			return RayHit;
 		}
 	}

@@ -183,14 +183,14 @@ void UGizmoElementArc::Render(IToolsContextRenderAPI* RenderAPI, const FRenderTr
 		Start, End, NumSegments, UseMaterial->GetRenderProxy(), VertexColor, LineColor, CurrentLineThickness);
 }
 
-FInputRayHit UGizmoElementArc::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection, FLineTraceOutput& OutLineTraceOutput)
+FInputRayHit UGizmoElementArc::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection)
 {
 	FLineTraceTraversalState CurrentLineTraceState(LineTraceState);
 	bool bHittableViewDependent = UpdateLineTraceState(ViewContext, Center, CurrentLineTraceState);
 
 	if (bHittableViewDependent)
 	{
-		double PixelHitThresholdAdjust = CurrentLineTraceState.PixelToWorldScale * PixelHitDistanceThreshold;
+		const double PixelHitThresholdAdjust = CurrentLineTraceState.PixelToWorldScale * PixelHitDistanceThreshold;
 		const FVector WorldCenter = CurrentLineTraceState.LocalToWorldTransform.TransformPosition(FVector::ZeroVector);
 		const FVector WorldAxis0 = CurrentLineTraceState.LocalToWorldTransform.TransformVectorNoScale(Axis0);
 		const FVector WorldAxis1 = CurrentLineTraceState.LocalToWorldTransform.TransformVectorNoScale(Axis1);
@@ -200,7 +200,7 @@ FInputRayHit UGizmoElementArc::LineTrace(const UGizmoViewContext* ViewContext, c
 		bool bPartial = IsPartial(ViewContext, WorldCenter, WorldNormal);
 		const double PartialAngle = PartialEndAngle - PartialStartAngle;
 
-		if (bPartial && PartialAngle <= UE_DOUBLE_SMALL_NUMBER)
+		if (bPartial && PartialAngle <= 0.0)
 		{
 			return FInputRayHit();
 		}
@@ -208,7 +208,7 @@ FInputRayHit UGizmoElementArc::LineTrace(const UGizmoViewContext* ViewContext, c
 		// Intersect ray with plane in which arc lies.
 		FPlane Plane(WorldCenter, WorldNormal);
 		HitDepth = FMath::RayPlaneIntersectionParam(RayOrigin, RayDirection, Plane);
-		if (HitDepth < UE_DOUBLE_SMALL_NUMBER)
+		if (HitDepth < 0.0)
 		{
 			return FInputRayHit();
 		}
@@ -220,8 +220,8 @@ FInputRayHit UGizmoElementArc::LineTrace(const UGizmoViewContext* ViewContext, c
 		const double WorldOuterRadius = Radius * CurrentLineTraceState.LocalToWorldTransform.GetScale3D().X;
 		const double WorldInnerRadius = InnerRadius * CurrentLineTraceState.LocalToWorldTransform.GetScale3D().X;
 		const double Distance = HitVec.Length();
-		double HitBufferMax = WorldOuterRadius + PixelHitThresholdAdjust;
-		double HitBufferMin = WorldInnerRadius - PixelHitThresholdAdjust;
+		const double HitBufferMax = WorldOuterRadius + PixelHitThresholdAdjust;
+		const double HitBufferMin = WorldInnerRadius - PixelHitThresholdAdjust;
 
 		if (Distance > HitBufferMax || Distance < HitBufferMin)
 		{
@@ -233,9 +233,10 @@ FInputRayHit UGizmoElementArc::LineTrace(const UGizmoViewContext* ViewContext, c
 		{
 			// Compute projected angle
 			FVector WorldBeginAxis = WorldAxis0.RotateAngleAxis(PartialStartAngle, WorldNormal).GetSafeNormal();
+			FVector HitVecNormal = HitVec.GetSafeNormal();
 			double HitAngle = UE::Geometry::VectorUtil::PlaneAngleSignedR(WorldBeginAxis, HitVec, WorldNormal); 
 
-			if (HitAngle < UE_DOUBLE_SMALL_NUMBER)
+			if (HitAngle < 0)
 			{
 				HitAngle = UE_DOUBLE_TWO_PI + HitAngle;
 			}
@@ -246,17 +247,11 @@ FInputRayHit UGizmoElementArc::LineTrace(const UGizmoViewContext* ViewContext, c
 			}
 		}
 
-		if (HitDepth >= UE_DOUBLE_SMALL_NUMBER)
+		if (HitDepth >= 0.0)
 		{
-			FInputRayHit RayHit = MakeRayHit(HitDepth, OutLineTraceOutput);
-
-			// We successfully hit, now check if we intersect the actual surface (rather than just within the PixelHitDistanceThreshold) ...
-			PixelHitThresholdAdjust = CurrentLineTraceState.PixelToWorldScale * FMath::Max(0.0, MinimumPixelHitDistanceThreshold);
-			HitBufferMax = WorldOuterRadius + PixelHitThresholdAdjust;
-			HitBufferMin = WorldInnerRadius - PixelHitThresholdAdjust;
-
-			OutLineTraceOutput.bIsSurfaceHit = Distance <= HitBufferMax && Distance >= HitBufferMin;
-
+			FInputRayHit RayHit(static_cast<float>(HitDepth));
+			RayHit.SetHitObject(this);
+			RayHit.HitIdentifier = PartIdentifier;
 			return RayHit;
 		}
 	}

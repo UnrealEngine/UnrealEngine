@@ -54,7 +54,7 @@ public:
 		// Note: non-uniform scale is not supported and the X scale element will be used for uniform scaling.
 		FTransform LocalToWorldTransform;
 
-		// Pixel to world scale. Also accounts for DPI scale, @see IToolsContextRenderAPI::ViewCameraState.
+		// Pixel to world scale. To account for DPI scale, @see IToolsContextRenderAPI::ViewCameraState.
 		double PixelToWorldScale = 1.0;
 
 		// Interact state, if not equal to none, overrides the element's interact state 
@@ -109,19 +109,9 @@ public:
 		{
 			check(InGizmoViewContext);
 			LocalToWorldTransform = InTransform;
-			PixelToWorldScale = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(InGizmoViewContext, InTransform.GetLocation(), true, InGizmoViewContext->GetDPIScale());
+			PixelToWorldScale = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(InGizmoViewContext, InTransform.GetLocation());
 			bIsPerspectiveProjection = InGizmoViewContext->IsPerspectiveProjection();
 		}
-	};
-
-	/** Contains information about a line trace, in addition to FInputRayHit. */
-	struct FLineTraceOutput
-	{
-		/** Client-defined hit priority. Higher priorities can optionally be used to prefer one hit over another */
-		int32 HitPriority = 0;
-
-		/** True if the ray hit the actual surface, rather than within a proximity (specified by PixelHitDistanceThreshold in GizmoElements). */
-		bool bIsSurfaceHit = false;
 	};
 
 public:
@@ -131,13 +121,9 @@ public:
 
 	// Do screen space drawing.
 	INTERACTIVETOOLSFRAMEWORK_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI, const FRenderTraversalState& RenderState);
-	
-	// Line trace enabled hittable element.
-	virtual FInputRayHit LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection, FLineTraceOutput& OutLineTraceOutput) PURE_VIRTUAL(UGizmoElementBase::LineTrace, return FInputRayHit(););
 
 	// Line trace enabled hittable element.
-	UE_DEPRECATED(5.7, "Use the version of LineTrace that outputs FLineTraceOutput instead.")
-	INTERACTIVETOOLSFRAMEWORK_API virtual FInputRayHit LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection);
+	virtual FInputRayHit LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection) PURE_VIRTUAL(UGizmoElementBase::LineTrace, return FInputRayHit(););
 
 	// Set/get the visible bit in element state.
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetVisibleState(bool bVisible);
@@ -146,10 +132,6 @@ public:
 	// Set/get the hittable bit in element state.
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetHittableState(bool bHittable);
 	INTERACTIVETOOLSFRAMEWORK_API virtual bool GetHittableState() const;
-
-	// Set/get the hit priority. When hits overlap, higher priority elements will be hit first. If two elements have the same priority, the one that was closest to the hit location will be returned.
-	INTERACTIVETOOLSFRAMEWORK_API virtual void SetHitPriority(const int32 InHitPriority);
-	INTERACTIVETOOLSFRAMEWORK_API virtual int32 GetHitPriority() const;
 
 	// Element enabled flag. Render and LineTrace only occur when bEnabled is true.
 	// This flag is useful for turning on and off an element globally while retaining its specific settings.
@@ -293,10 +275,6 @@ public:
 	// Pixel hit distance threshold, element will be scaled enough to add this threshold when line-tracing. */
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetPixelHitDistanceThreshold(float InPixelHitDistanceThreshold);
 	INTERACTIVETOOLSFRAMEWORK_API virtual float GetPixelHitDistanceThreshold() const;
-
-	// Minimum pixel hit distance threshold, element will be scaled enough to add this threshold when line-tracing the "exact" element (useful for pixel-thin elements where an "exact" hit would be otherwise challenging to hit).
-	INTERACTIVETOOLSFRAMEWORK_API virtual void SetMinimumPixelHitDistanceThreshold(const float InMinimumPixelHitDistanceThreshold);
-	INTERACTIVETOOLSFRAMEWORK_API virtual float GetMinimumPixelHitDistanceThreshold() const;
 
 	//
 	// Methods for managing render state attributes: Material, HoverMaterial, InteractMaterial, SelectMaterial, SubdueMaterial, VertexColor 
@@ -568,14 +546,6 @@ protected:
 	UPROPERTY()
 	float PixelHitDistanceThreshold = 7.0;
 
-	// Minimum pixel hit distance threshold, element will be scaled enough to add this threshold when line-tracing the "exact" element (useful for pixel-thin elements where an "exact" hit would be otherwise challenging to hit).
-	UPROPERTY()
-	float MinimumPixelHitDistanceThreshold = 0.0;
-
-	// When hits overlap, higher priority elements will be hit first. If two elements have the same priority, the one that was closest to the hit location will be returned.
-	UPROPERTY()
-	int32 HitPriority = 0;
-
 private:
 
 	// Additional view-space offset to apply to the element, affecting both visuals and the hit geometry.
@@ -679,9 +649,6 @@ protected:
 	// @param bOutHasAlignRot - whether alignment rotation was applied to output state
 	// @param OutAlignRot - alignment rotation applied to output state, if applicable.
 	INTERACTIVETOOLSFRAMEWORK_API virtual bool UpdateLineTraceState(const UGizmoViewContext* ViewContext, const FVector& InLocalCenter, FLineTraceTraversalState& InOutRenderState, bool& bOutHasAlignRot, FQuat& OutAlignRot);
-
-	// Initialize ray hit for this element, injecting the Part Identifier, Hit Priority, etc.
-	[[nodiscard]] INTERACTIVETOOLSFRAMEWORK_API virtual FInputRayHit MakeRayHit(const double InHitDepth, FLineTraceOutput& OutLineTraceOutput);
 
 protected:
 

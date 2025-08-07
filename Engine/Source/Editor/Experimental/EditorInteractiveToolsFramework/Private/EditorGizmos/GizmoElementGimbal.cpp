@@ -38,7 +38,8 @@ void UGizmoElementGimbal::Render(IToolsContextRenderAPI* InRenderAPI, const FRen
 	}
 }
 
-FInputRayHit UGizmoElementGimbal::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection, FLineTraceOutput& OutLineTraceOutput)
+FInputRayHit UGizmoElementGimbal::LineTrace(const UGizmoViewContext* InViewContext,
+	const FLineTraceTraversalState& InLineTraceState, const FVector& InRayOrigin, const FVector& InRayDirection)
 {
 	using namespace UE::GizmoRotationUtil;
 	
@@ -48,8 +49,8 @@ FInputRayHit UGizmoElementGimbal::LineTrace(const UGizmoViewContext* ViewContext
 		return Hit;
 	}
 
-	FLineTraceTraversalState CurrentLineTraceState(LineTraceState);
-	const bool bHittable = UpdateLineTraceState(ViewContext, FVector::ZeroVector, CurrentLineTraceState);
+	FLineTraceTraversalState CurrentLineTraceState(InLineTraceState);
+	const bool bHittable = UpdateLineTraceState(InViewContext, FVector::ZeroVector, CurrentLineTraceState);
 
 	if (!bHittable)
 	{
@@ -66,8 +67,7 @@ FInputRayHit UGizmoElementGimbal::LineTrace(const UGizmoViewContext* ViewContext
 		CurrentLineTraceState.LocalToWorldTransform.SetRotation(Decomposition.R[Index++]);
 		if (Element)
 		{
-			FLineTraceOutput NewLineTraceOutput;
-			FInputRayHit NewHit = Element->LineTrace(ViewContext, CurrentLineTraceState, RayOrigin, RayDirection, NewLineTraceOutput);
+			FInputRayHit NewHit = Element->LineTrace(InViewContext, CurrentLineTraceState, InRayOrigin, InRayDirection);
 			if (!Hit.bHit || NewHit.HitDepth < Hit.HitDepth)
 			{
 				Hit = NewHit;

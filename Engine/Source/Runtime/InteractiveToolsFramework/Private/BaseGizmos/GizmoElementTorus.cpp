@@ -47,6 +47,7 @@ void UGizmoElementTorus::Render(IToolsContextRenderAPI* RenderAPI, const FRender
 	}
 }
 
+
 //
 // This method approximates ray-torus intersection by intersecting the ray with the plane in which the torus 
 // lies, then determining a hit point closest to the linear circle defined by torus center and torus outer radius.
@@ -54,7 +55,7 @@ void UGizmoElementTorus::Render(IToolsContextRenderAPI* RenderAPI, const FRender
 // If the torus lies at a glancing angle, the ray-torus intersection is performed against cylinders approximating
 // the shape of the torus.
 //
-FInputRayHit UGizmoElementTorus::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection, FLineTraceOutput& OutLineTraceOutput)
+FInputRayHit UGizmoElementTorus::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection)
 {
 	FLineTraceTraversalState CurrentLineTraceState(LineTraceState);
 	bool bHittableViewDependent = UpdateLineTraceState(ViewContext, Center, CurrentLineTraceState);
@@ -69,7 +70,6 @@ FInputRayHit UGizmoElementTorus::LineTrace(const UGizmoViewContext* ViewContext,
 		const FVector WorldAxis1 = CurrentLineTraceState.LocalToWorldTransform.TransformVectorNoScale(Axis1);
 		const FVector WorldNormal = WorldAxis0 ^ WorldAxis1;
 		double HitDepth = -1.0;
-		bool bIsExactHit = false;
 
 		bool bPartial = IsPartial(ViewContext, WorldCenter, WorldNormal);
 
@@ -109,9 +109,6 @@ FInputRayHit UGizmoElementTorus::LineTrace(const UGizmoViewContext* ViewContext,
 				return FInputRayHit();
 			}
 
-			const double MinimumPixelHitThresholdAdjust = CurrentLineTraceState.PixelToWorldScale * MinimumPixelHitDistanceThreshold;
-			const double ExactCylinderRadius = FMath::Max(CurrentLineTraceState.PixelToWorldScale, WorldInnerRadius + MinimumPixelHitThresholdAdjust);
-
 			// due to numerical imprecision, the ray origin needs to be clamped in ortho views
 			// (cf. UEditorInteractiveToolsContext::GetRayFromMousePos)
 			FVector ClampedRayOrigin(RayOrigin);
@@ -149,20 +146,9 @@ FInputRayHit UGizmoElementTorus::LineTrace(const UGizmoViewContext* ViewContext,
 				bDidIntersect |= bIntersects; 
 				
 				// Update with closest hit depth
-				if (bIntersects && (HitDepth < UE_DOUBLE_SMALL_NUMBER || HitDepth > RayParam))
+				if (bIntersects && (HitDepth < 0 || HitDepth > RayParam))
 				{
 					HitDepth = RayParam;
-
-					// We successfully hit, now check if we intersect the actual surface (rather than just within the PixelHitDistanceThreshold)
-					GizmoMath::RayCylinderIntersection(
-						CylinderCenter,
-						CylinderDirection,
-						ExactCylinderRadius,
-						CylinderHeight,
-						ClampedRayOrigin, RayDirection,
-						bIntersects, RayParam);
-
-					bIsExactHit = bIntersects;
 				}
 			}
 
@@ -177,7 +163,7 @@ FInputRayHit UGizmoElementTorus::LineTrace(const UGizmoViewContext* ViewContext,
 			// Intersect ray with plane in which torus lies.
 			FPlane Plane(WorldCenter, WorldNormal);
 			HitDepth = FMath::RayPlaneIntersectionParam(RayOrigin, RayDirection, Plane);
-			if (HitDepth < UE_DOUBLE_SMALL_NUMBER)
+			if (HitDepth < 0.0)
 			{
 				return FInputRayHit();
 			}
@@ -200,8 +186,6 @@ FInputRayHit UGizmoElementTorus::LineTrace(const UGizmoViewContext* ViewContext,
 				return FInputRayHit();
 			}
 
-			bIsExactHit = (Distance <= FMath::Max(CurrentLineTraceState.PixelToWorldScale * 2.0f, WorldInnerRadius));
-
 			// Handle partial torus
 			if (bPartial)
 			{
@@ -209,7 +193,7 @@ FInputRayHit UGizmoElementTorus::LineTrace(const UGizmoViewContext* ViewContext,
 				FVector HitVec = (NearestCirclePos - WorldCenter).GetSafeNormal();
 				double HitAngle = UE::Geometry::VectorUtil::PlaneAngleSignedR(WorldBeginAxis, HitVec, WorldNormal); 
 
-				if (HitAngle < UE_DOUBLE_SMALL_NUMBER)
+				if (HitAngle < 0)
 				{
 					HitAngle = UE_DOUBLE_TWO_PI + HitAngle;
 				}
@@ -224,11 +208,11 @@ FInputRayHit UGizmoElementTorus::LineTrace(const UGizmoViewContext* ViewContext,
 			HitDepth = (NearestRayPos - RayOrigin).Length();
 		}
 
-		if (HitDepth >= UE_DOUBLE_SMALL_NUMBER)
+		if (HitDepth >= 0.0)
 		{
-			FInputRayHit RayHit = MakeRayHit(HitDepth, OutLineTraceOutput);
-			OutLineTraceOutput.bIsSurfaceHit = bIsExactHit;
-
+			FInputRayHit RayHit(static_cast<float>(HitDepth));
+			RayHit.SetHitObject(this);
+			RayHit.HitIdentifier = PartIdentifier;
 			return RayHit;
 		}
 	}

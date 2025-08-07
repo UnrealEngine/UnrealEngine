@@ -71,7 +71,7 @@ void UGizmoElementArrowHead::Render(IToolsContextRenderAPI* RenderAPI, const FRe
 	}
 }
 
-FInputRayHit UGizmoElementArrowHead::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection, FLineTraceOutput& OutLineTraceOutput)
+FInputRayHit UGizmoElementArrowHead::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection)
 {
 	using namespace UE::InteractiveToolsFramework::Private::GizmoElementArrowHeadLocals;
 
@@ -93,7 +93,7 @@ FInputRayHit UGizmoElementArrowHead::LineTrace(const UGizmoViewContext* ViewCont
 	// update threshold if hitting the mask
 	if (UGizmoElementBase* HitMaskGizmo = HitMask.Get())
 	{
-		const FInputRayHit MaskHit = HitMaskGizmo->LineTrace(ViewContext, LineTraceState, RayOrigin, RayDirection, OutLineTraceOutput);
+		const FInputRayHit MaskHit = HitMaskGizmo->LineTrace(ViewContext, LineTraceState, RayOrigin, RayDirection);
 		if (MaskHit.bHit)
 		{
 			static constexpr float NoPixelHitThreshold = 0.0f;
@@ -106,7 +106,7 @@ FInputRayHit UGizmoElementArrowHead::LineTrace(const UGizmoViewContext* ViewCont
 	auto LineTraceElement = [&](UGizmoElementBase* InElement) -> FInputRayHit
 	{
 		check(InElement);
-		return InElement->LineTrace(ViewContext, CurrentLineTraceState, RayOrigin, RayDirection, OutLineTraceOutput);
+		return InElement->LineTrace(ViewContext, CurrentLineTraceState, RayOrigin, RayDirection);
 	};
 
 	FInputRayHit Hit;

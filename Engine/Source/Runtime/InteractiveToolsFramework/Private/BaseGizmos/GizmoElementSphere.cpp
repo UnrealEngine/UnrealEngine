@@ -31,7 +31,7 @@ void UGizmoElementSphere::Render(IToolsContextRenderAPI* RenderAPI, const FRende
 	}
 }
 
-FInputRayHit UGizmoElementSphere::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection, FLineTraceOutput& OutLineTraceOutput)
+FInputRayHit UGizmoElementSphere::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection)
 {
 	FLineTraceTraversalState CurrentLineTraceState(LineTraceState);
 	bool bHittableViewDependent = UpdateLineTraceState(ViewContext, Center, CurrentLineTraceState);
@@ -48,7 +48,10 @@ FInputRayHit UGizmoElementSphere::LineTrace(const UGizmoViewContext* ViewContext
 
 		if(HitDepth < WorldExtent)
 		{
-			return MakeRayHit(HitDepth, OutLineTraceOutput);
+			FInputRayHit RayHit(static_cast<float>(HitDepth));
+			RayHit.SetHitObject(this);
+			RayHit.HitIdentifier = PartIdentifier;
+			return RayHit;
 		}
 	}
 
