@@ -3,6 +3,29 @@
 #include "UbaEnvironment.h"
 #include "UbaStringBuffer.h"
 
+#if PLATFORM_WINDOWS
+#include <powerbase.h>
+#pragma comment(lib, "Powrprof.lib")
+#elif PLATFORM_MAC
+#include <mach/vm_statistics.h>
+#include <mach/mach_types.h>
+#include <mach/mach_init.h>
+#include <mach/mach_host.h>
+#include <mach/mach.h>
+#include <sys/sysctl.h>
+#endif
+
+#if PLATFORM_WINDOWS
+typedef struct _PROCESSOR_POWER_INFORMATION {
+    ULONG  Number;
+    ULONG  MaxMhz;
+    ULONG  CurrentMhz;
+    ULONG  MhzLimit;
+    ULONG  MaxIdleState;
+    ULONG  CurrentIdleState;
+} PROCESSOR_POWER_INFORMATION, *PPROCESSOR_POWER_INFORMATION;
+#endif
+
 namespace uba
 {
 	MutexHandle CreateMutexW(bool bInitialOwner, const tchar* lpName)
@@ -200,6 +223,37 @@ namespace uba
 	}
 #endif
 
+	void GetMachineId(StringBufferBase& out)
+	{
+		bool success = false;
+		tchar str[256];
+
+#if PLATFORM_WINDOWS
+		DWORD strBytes = sizeof(str);
+		success = RegGetValueW(HKEY_LOCAL_MACHINE, TC("SOFTWARE\\Microsoft\\Cryptography"), TC("MachineGuid"), RRF_RT_REG_SZ, NULL, str, &strBytes) == ERROR_SUCCESS;
+		if (success)
+			out.Append(str);
+#elif PLATFORM_LINUX
+		if (FILE* id = fopen("/etc/machine-id", "r"))
+		{
+			success = fgets(str, sizeof_array(str), id) != nullptr;
+			fclose(id);
+			if (success)
+				out.Append(str);
+		}
+#else
+		if (FILE* id = popen("ioreg -rd1 -c IOPlatformExpertDevice | awk -F\\\" '/IOPlatformUUID/ { print $4 }'", "r"))
+		{
+			success = fgets(str, sizeof(str), id) != nullptr;
+			fclose(id);
+			if (success)
+				out.Append(str, strcspn(str, "\n"));
+		}
+#endif
+		if (!success)
+			out.Append(TCV("NoMachineId"));
+	}
+
 	bool GetMemoryInfo(Logger& logger, u64& outAvailable, u64& outTotal, u64* outMaxPageFileSize)
 	{
 		if (outMaxPageFileSize)
@@ -236,6 +290,213 @@ namespace uba
 		GetPhysicallyInstalledSystemMemory(memKb);
 		outTotal = memKb*1024*1024;
 		outAvailable = outTotal;
+#endif
+		return true;
+	}
+
+	void GetSystemInfo(Logger& logger, StringBufferBase& out)
+	{
+		u32 cpuCount = GetLogicalProcessorCount();
+		u32 cpuGroupCount = GetProcessorGroupCount();
+
+		StringBuffer<128> cpuStr(TC("CPU"));
+		if (IsRunningArm())
+			cpuStr.Append(TCV("[Arm]"));
+		cpuStr.Append(':');
+		if (cpuGroupCount != 1)
+			cpuStr.AppendValue(cpuGroupCount).Append('x');
+		cpuStr.AppendValue(cpuCount/cpuGroupCount);
+
+		u64 totalMemoryInKilobytes = 0;
+
+#if PLATFORM_WINDOWS
+		GetPhysicallyInstalledSystemMemory(&totalMemoryInKilobytes);
+
+		{
+			u32 maxMHz = 0;
+			DWORD valueSize = 4;
+			const tchar* key = TC("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0");
+			LSTATUS res = RegGetValueW(HKEY_LOCAL_MACHINE, key, TC("~MHz"), RRF_RT_REG_DWORD, NULL, &maxMHz, &valueSize);
+			if (res != ERROR_SUCCESS)
+			{
+				// This will not always be the same and since we use the system info as part of key for client uniqueness it is annoying to get multiple sessions for same instance
+				Vector<PROCESSOR_POWER_INFORMATION> procInfos;
+				procInfos.resize(cpuCount);
+				if (CallNtPowerInformation(ProcessorInformation, NULL, 0, procInfos.data(), cpuCount*sizeof(PROCESSOR_POWER_INFORMATION)) == STATUS_SUCCESS)
+					maxMHz = procInfos[0].MaxMhz;
+			}
+			cpuStr.Appendf(TC(" @ %.1fGHz"), float(maxMHz) / 1000.0f);
+		}
+
+#else
+		u64 throwAway;
+		GetMemoryInfo(logger, throwAway, totalMemoryInKilobytes);
+		totalMemoryInKilobytes /= 1024;
+		double processorMhz = 0.0;
+	#if PLATFORM_LINUX
+		if (FILE *fp = fopen("/proc/cpuinfo", "r"))
+		{
+			char line[256];
+			while (processorMhz == 0.0 && fgets(line, sizeof(line), fp))
+				if (strncmp(line, "cpu MHz", 7) == 0)
+					sscanf(line, "cpu MHz : %lf", &processorMhz);
+			fclose(fp);
+			cpuStr.Appendf(" @ %.1fGHz", processorMhz/1000.0);
+		}
+	#else
+		char brand[128];
+		size_t size = sizeof(brand);
+		if (sysctlbyname("machdep.cpu.brand_string", brand, &size, NULL, 0) == 0)
+			cpuStr.Clear().Append(brand).Appendf(" CPU:%u", cpuCount);
+	#endif
+#endif
+
+		out.Appendf(TC("%s Mem:%ugb"), cpuStr.data, u32(totalMemoryInKilobytes/(1024*1024)));
+
+		#if PLATFORM_WINDOWS
+		if (!IsRunningWine())
+		{
+			DWORD value = 0;
+			DWORD valueSize = 4;
+			const tchar* fsKey = TC("SYSTEM\\CurrentControlSet\\Control\\FileSystem");
+			LSTATUS res = RegGetValueW(HKEY_LOCAL_MACHINE, fsKey, TC("NtfsDisableLastAccessUpdate"), RRF_RT_REG_DWORD, NULL, &value, &valueSize);
+			if (res != ERROR_SUCCESS)
+			{
+				logger.Detail(TC("Failed to retreive ntfs registry key (%i)"), res);
+			}
+			else
+			{
+				u32 lastAccessSettingsValue = value & 0xf;
+				if (lastAccessSettingsValue == 0 || lastAccessSettingsValue == 2)
+					out.Append(TCV(" NtfsLastAccessEnabled"));
+			}
+			value = 0;
+			res = RegGetValueW(HKEY_LOCAL_MACHINE, fsKey, TC("NtfsDisable8dot3NameCreation"), RRF_RT_REG_DWORD, NULL, &value, &valueSize);
+			if (res == ERROR_SUCCESS)
+				if (value == 0)
+					out.Append(TCV(" NtfsShortNamesEnabled"));
+		}
+		else
+		{
+			//StringBuffer<> testDir;
+			//testDir.Append(m_rootDir).Append(TCV("UbaTestShortNames"));
+			//::RemoveDirectory(testDir.data);
+			//wchar_t shortName[1024];
+			//if (::CreateDirectoryW(testDir.data, NULL))
+			//	if (GetShortPathName(testDir.data, shortName, 1024) != 0 && !Contains(shortName, TC("UbaTestShortNames")))
+			//		out.Append(TCV(" NtfsShortNamesEnabled"));
+		}
+		#endif
+	}
+
+	bool GetCpuTime(u64& outTotalTime, u64& outIdleTime)
+	{
+		outTotalTime = 0;
+		outIdleTime = 0;
+#if PLATFORM_WINDOWS
+
+		GROUP_AFFINITY originalAffinity {};
+		GROUP_AFFINITY newAffinity{};
+		static u16 groupCount = GetActiveProcessorGroupCount();
+		if (groupCount <= 1)
+		{
+			u64 idleTime, kernelTime, userTime;
+			if (!GetSystemTimes((FILETIME*)&idleTime, (FILETIME*)&kernelTime, (FILETIME*)&userTime))
+				return false;
+			outIdleTime += idleTime;
+			outTotalTime += kernelTime + userTime;
+		}
+		else
+		{
+			for (u16 group=0; group!=groupCount; ++group)
+			{
+				newAffinity.Mask = ~0ull;
+				newAffinity.Group = group;
+				if (!SetThreadGroupAffinity(GetCurrentThread(), &newAffinity, group == 0 ? &originalAffinity : NULL))
+					return false;
+				u64 idleTime, kernelTime, userTime;
+				if (!GetSystemTimes((FILETIME*)&idleTime, (FILETIME*)&kernelTime, (FILETIME*)&userTime))
+					return false;
+				outIdleTime += idleTime;
+				outTotalTime += kernelTime + userTime;
+			}
+			if (!SetThreadGroupAffinity(GetCurrentThread(), &originalAffinity, nullptr))
+				return false;
+		}
+
+#elif PLATFORM_LINUX
+		int fd = open("/proc/stat", O_RDONLY | O_CLOEXEC);
+		if (fd == -1)
+			return false;
+		char buffer[512];
+		int size = read(fd, buffer, sizeof_array(buffer) - 1);
+		close(fd);
+		if (size == -1)
+			return false;
+		buffer[size] = 0;
+		char* endl = strchr(buffer, '\n');
+		if (!endl)
+			return false;
+		u64 values[16] = { 0 };
+		u32 valueCount = 0;
+		*endl = 0;
+		char* parsePos = buffer;
+
+		// cpu
+		parsePos = strchr(parsePos, ' ');
+		if (!parsePos)
+			return false;
+
+		while (true)
+		{
+			// remove spaces
+			while (*parsePos && (*parsePos < '0' || *parsePos > '9'))
+				++parsePos;
+			if (!*parsePos)
+				break;
+			char* numberStart = parsePos;
+			while (*parsePos && *parsePos >= '0' && *parsePos <= '9')
+				++parsePos;
+			bool isLast = *parsePos == 0;
+			*parsePos = 0;
+			++parsePos;
+			values[valueCount++] = strtoull(numberStart, nullptr, 10);
+			if (isLast)
+				break;
+		}
+
+		// user: normal processes executing in user mode
+		// nice: niced processes executing in user mode
+		// system: processes executing in kernel mode
+		// idle: twiddling thumbs
+		// iowait: waiting for I/O to complete
+		// irq: servicing interrupts
+		// softirq: servicing softirqs
+		// steal
+		if (valueCount <= 6)
+			return false;
+		u64 work = values[0] + values[1] + values[2];
+		outIdleTime = values[3] + values[4] + values[5] + values[6] + values[7];
+		outTotalTime = work + outIdleTime;
+
+#else // PLATFORM_MAC
+		mach_msg_type_number_t  CpuMsgCount = 0;
+		processor_flavor_t CpuInfoType = PROCESSOR_CPU_LOAD_INFO;;
+		natural_t CpuCount = 0;
+		processor_cpu_load_info_t CpuData;
+		host_t host = mach_host_self();
+		u64 work = 0;
+		int res = host_processor_info(host, CpuInfoType, &CpuCount, (processor_info_array_t *)&CpuData, &CpuMsgCount);
+		if(res != KERN_SUCCESS)
+			return false;//m_logger.Error(TC("Kernel error: %s"), mach_error_string(res));
+		for(int i = 0; i < (int)CpuCount; i++)
+		{
+			work += CpuData[i].cpu_ticks[CPU_STATE_SYSTEM];
+			work += CpuData[i].cpu_ticks[CPU_STATE_USER];
+			work += CpuData[i].cpu_ticks[CPU_STATE_NICE];
+			outIdleTime += CpuData[i].cpu_ticks[CPU_STATE_IDLE];
+		}
+		outTotalTime = work + outIdleTime;
 #endif
 		return true;
 	}

@@ -223,6 +223,8 @@ namespace uba
 		m_detoursLibrary[IsArmBinary] = detoursFile.data;
 		#endif
 
+		m_trace.SetThreadUpdateCallback([this]() { TraceSessionUpdate(); }, info.traceIntervalMs);
+
 		if (!Create(info))
 		{
 			UBA_ASSERT(false);
@@ -232,7 +234,10 @@ namespace uba
 
 	SessionServer::~SessionServer()
 	{
-		StopTraceThread();
+		if (m_ownsTrace)
+			m_trace.StopThread();
+
+		m_trace.SetThreadUpdateCallback({});
 
 		m_server.SetWorkTracker(nullptr);
 		m_server.UnregisterOnClientDisconnected(ServiceId);
@@ -560,6 +565,21 @@ namespace uba
 		FlushDeadProcesses();
 	}
 
+	void SessionServer::WaitOnAllClients()
+	{
+		while (true)
+		{
+			SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, queueLock);
+			bool connected = false;
+			for (auto s : m_clientSessions)
+				connected |= s->connected;
+			queueLock.Leave();
+			if (!connected)
+				break;
+			Sleep(10);
+		}
+	}
+
 	void SessionServer::SetMaxRemoteProcessCount(u32 count)
 	{
 		m_maxRemoteProcessCount.exchange(count);
@@ -632,6 +652,11 @@ namespace uba
 	Scheduler* SessionServer::GetOuterScheduler()
 	{
 		return m_outerScheduler;
+	}
+
+	bool SessionServer::GetRemoteTraceEnabled()
+	{
+		return m_remoteTraceEnabled;
 	}
 
 	ProcessHandle SessionServer::GetNewestLocalProcess()
@@ -840,6 +865,9 @@ namespace uba
 			return true;
 		}
 
+		StringBuffer<256> machineId;
+		reader.ReadString(machineId);
+
 		u32 processSlotCount = reader.ReadU32();
 		bool dedicated = reader.ReadBool();
 
@@ -890,7 +918,8 @@ namespace uba
 
 		WriteRemoteEnvironmentVariables(writer);
 
-		m_trace.SessionAdded(sessionId, connectionInfo.GetId(), name, info); // Must be inside lock for TraceSessionUpdate() to not include
+		m_trace.SessionAdded(sessionId, connectionInfo.GetId(), name, machineId); // Must be inside lock for TraceSessionUpdate() to not include
+		m_trace.SessionInfo(sessionId, info);
 		m_trace.SessionUpdate(sessionId, 1, 0, 0, 0, memAvail, memTotal, cpuLoad);
 
 		lock.Leave();
@@ -2241,7 +2270,7 @@ namespace uba
 		}
 		lock.Leave();
 
-		float cpuLoad = UpdateCpuLoad();
+		float cpuLoad = m_trace.UpdateCpuLoad();
 		u64 memAvail;
 		u64 memTotal;
 		GetMemoryInfo(m_logger, memAvail, memTotal);

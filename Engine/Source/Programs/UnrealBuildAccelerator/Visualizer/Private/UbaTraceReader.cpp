@@ -30,6 +30,30 @@ namespace uba
 		return emptySession;
 	}
 
+	void TraceView::Session::GetFullName(StringBufferBase& out)
+	{
+		out.Append(name);
+		out.Append(TCV(" ("));
+		u32 infoIndex = 0;
+		for (auto& info : infos)
+		{
+			if (info.text.empty())
+				continue;
+			if (!infoIndex)
+				out.Append(TCV(" ("));
+			else
+				out.Append(' ');
+			out.Append(info.text);
+			++infoIndex;
+		}
+		#if UBA_DEBUG
+		out.Append(' ').Append(machineId);
+		#endif
+
+		if (infoIndex)
+			out.Append(TCV(")"));
+	}
+
 	void TraceView::Clear()
 	{
 		version = 0;
@@ -277,11 +301,14 @@ namespace uba
 			return true;
 		m_memoryEnd = m_memoryBegin + *(u32*)m_memoryBegin;
 		outChanged = !m_activeProcesses.empty() || m_memoryPos != m_memoryEnd;
-		bool res = ReadMemory(out, true, maxTime);
+		bool keepRunning = ReadMemory(out, true, maxTime);
 		if (m_hostProcess && WaitForSingleObject(m_hostProcess, 0) != WAIT_TIMEOUT)
+		{
 			StopAllActive(out, GetTime() - out.realStartTime);
+			keepRunning = false;
+		}
 
-		if (res || m_namedTrace.empty())
+		if (keepRunning || m_namedTrace.empty())
 			return true;
 
 		// Move memory to local mapping in case we want to replay
@@ -301,7 +328,7 @@ namespace uba
 		m_memoryBegin = memoryBegin;
 		out.finished = true;
 
-		return res;
+		return keepRunning;
 	}
 
 	bool TraceReader::ReadMemory(TraceView& out, bool trackHost, u64 maxTime)
@@ -402,42 +429,23 @@ namespace uba
 			StringBuffer<128> sessionName;
 			if (!reader.TryReadString(sessionName))
 				return false;
-			StringBuffer<> sessionInfo;
-			if (!reader.TryReadString(sessionInfo))
+			StringBuffer<> machineId;
+			if (!reader.TryReadString(machineId))
 				return false;
 			Guid clientUid = ReadClientId(out, reader);
 			u32 sessionIndex = reader.ReadU32();
-			TString hyperlink;
 
-			const tchar* hyperlinkPos = nullptr;
-			if (!sessionInfo.Contains(TC("http://"), true, &hyperlinkPos))
-				sessionInfo.Contains(TC("https://"), true, &hyperlinkPos);
-			if (hyperlinkPos)
-			{
-				const tchar* hyperlinkEnd = sessionInfo.data + sessionInfo.count;
-				if (const tchar* space = TStrchr(hyperlinkPos, ' '))
-					hyperlinkEnd = space;
+			TraceView::SessionInfo info;
 
-				hyperlink.assign(hyperlinkPos, hyperlinkEnd);
-				if (*hyperlinkEnd == ' ')
-					++hyperlinkEnd;
-				while (hyperlinkPos[-1] == ' ')
-					--hyperlinkPos;
-				if (hyperlinkPos[-1] == ',')
-					--hyperlinkPos;
-				memmove(const_cast<tchar*>(hyperlinkPos), hyperlinkEnd, (sessionInfo.data + sessionInfo.count - hyperlinkEnd)*sizeof(tchar));
-				sessionInfo.Resize(sessionInfo.count - (hyperlinkEnd - hyperlinkPos));
-			}
-
-			StringBuffer<> fullName;
-			fullName.Append(sessionName).Append(TCV(" (")).Append(sessionInfo).Append(TCV(")"));
+			if (out.version < 48)
+				info = ReadSessionInfo(machineId);
 
 			// Check if we can re-use existing session (same machine was disconnected and then reconnected)
 			u32 virtualSessionIndex = sessionIndex;
 			for (u32 i = 0; i != out.sessions.size(); ++i)
 			{
 				auto& oldSession = out.sessions[i];
-				if (oldSession.fullName != fullName.data)
+				if (oldSession.machineId != machineId.data)
 					continue;
 				if (oldSession.disconnectTime == ~u64(0))
 					break;
@@ -455,6 +463,7 @@ namespace uba
 				oldSession.proxyName.clear();
 				oldSession.proxyCreated = false;
 				oldSession.notification.clear();
+				oldSession.infos.clear();
 				//oldSession.fetchedFiles.clear();
 				//oldSession.storedFiles.clear();
 				virtualSessionIndex = i;
@@ -472,13 +481,24 @@ namespace uba
 
 			TraceView::Session& session = GetSession(out, sessionIndex);
 			session.name = sessionName.data;
-			session.fullName = fullName.data;
-			session.hyperlink = hyperlink;
+			session.machineId = machineId.data;
+			if (!info.text.empty())
+				session.infos.push_back(std::move(info));
 			session.clientUid = clientUid;
 
 			++out.activeSessionCount;
 			break;
 		}
+		case TraceType_SessionInfo:
+		{
+			u32 sessionIndex = reader.ReadU32();
+			StringBuffer<> info;
+			reader.ReadString(info);
+			TraceView::Session& session = GetSession(out, sessionIndex);
+			session.infos.push_back(ReadSessionInfo(info));
+			break;
+		}
+
 		case TraceType_SessionUpdate:
 		{
 			if (out.version < 15)
@@ -666,7 +686,7 @@ namespace uba
 				}
 			}
 
-			ProcessBegin(out, sessionIndex, id, time, std::move(desc), std::move(breadcrumbs));
+			ProcessBegin(out, sessionIndex, id, time, std::move(desc), std::move(breadcrumbs), TraceView::ProcessType_Normal);
 			break;
 		}
 		case TraceType_ProcessExited:
@@ -1155,7 +1175,7 @@ namespace uba
 			TString desc = reader.ReadString();
 			TString details = reader.ReadString();
 			u32 color =  reader.ReadU32();(void)color;
-			ProcessBegin(out, 0, id, time, std::move(desc), std::move(details))->type = TraceView::ProcessType_Task;
+			ProcessBegin(out, 0, id, time, std::move(desc), std::move(details), TraceView::ProcessType_Task);
 			break;
 		}
 		case TraceType_TaskHint:
@@ -1296,7 +1316,7 @@ namespace uba
 		{
 			u32 id = u32(reader.Read7BitEncoded());
 			TString desc = reader.ReadString();
-			ProcessBegin(out, 0, id, time, std::move(desc), {})->type = TraceView::ProcessType_CacheFetchTest;
+			ProcessBegin(out, 0, id, time, std::move(desc), {}, TraceView::ProcessType_CacheFetchTest);
 			break;
 		}
 		case TraceType_CacheEndFetch:
@@ -1511,7 +1531,7 @@ namespace uba
 		return nullptr;
 	}
 
-	TraceView::Process* TraceReader::ProcessBegin(TraceView& out, u32 sessionIndex, u32 id, u64 time, TString&& description, TString&& breadcrumbs)
+	TraceView::Process* TraceReader::ProcessBegin(TraceView& out, u32 sessionIndex, u32 id, u64 time, TString&& description, TString&& breadcrumbs, TraceView::ProcessType type)
 	{
 		TraceView::Processor* processor = nullptr;
 		TraceView::Session& session = GetSession(out, sessionIndex);
@@ -1542,10 +1562,14 @@ namespace uba
 		out.activeProcessCounts.emplace_back(time, activeCount);
 		out.maxActiveProcessCount = Max(out.maxActiveProcessCount, activeCount);
 
-		++session.processActiveCount;
-		++out.totalProcessActiveCount;
+		if (type == TraceView::ProcessType_Normal)
+		{
+			++session.processActiveCount;
+			++out.totalProcessActiveCount;
+		}
 
 		process.id = id;
+		process.type = type;
 		process.description = std::move(description);
 		process.breadcrumbs = std::move(breadcrumbs);
 		process.start = time;
@@ -1564,19 +1588,47 @@ namespace uba
 		m_activeProcesses.erase(findIt);
 		outSessionIndex = active.sessionIndex;
 		auto& session = GetSession(out, active.sessionIndex);
-		++session.processExitedCount;
-		--session.processActiveCount;
-
-		++out.totalProcessExitedCount;
-		--out.totalProcessActiveCount;
 
 		TraceView::Process& process = session.processors[active.processorIndex].processes[active.processIndex];
+
+		if (process.type == TraceView::ProcessType_Normal)
+		{
+			++session.processExitedCount;
+			--session.processActiveCount;
+			++out.totalProcessExitedCount;
+			--out.totalProcessActiveCount;
+		}
 
 		out.activeProcessCounts.emplace_back(time, u16(m_activeProcesses.size()));
 
 		process.stop = time;
 		process.bitmapDirty = true;
 		return &process;
+	}
+
+	TraceView::SessionInfo TraceReader::ReadSessionInfo(StringBufferBase& info)
+	{
+		TString hyperlink;
+		const tchar* hyperlinkPos = nullptr;
+		if (!info.Contains(TC("http://"), true, &hyperlinkPos))
+			info.Contains(TC("https://"), true, &hyperlinkPos);
+		if (hyperlinkPos)
+		{
+			const tchar* hyperlinkEnd = info.data + info.count;
+			if (const tchar* space = TStrchr(hyperlinkPos, ' '))
+				hyperlinkEnd = space;
+
+			hyperlink.assign(hyperlinkPos, hyperlinkEnd);
+			if (*hyperlinkEnd == ' ')
+				++hyperlinkEnd;
+			while (hyperlinkPos[-1] == ' ')
+				--hyperlinkPos;
+			if (hyperlinkPos[-1] == ',')
+				--hyperlinkPos;
+			memmove(const_cast<tchar*>(hyperlinkPos), hyperlinkEnd, (info.data + info.count - hyperlinkEnd)*sizeof(tchar));
+			info.Resize(info.count - (hyperlinkEnd - hyperlinkPos));
+		}
+		return { info.data, hyperlink };
 	}
 
 #endif // PLATFORM_WINDOWS

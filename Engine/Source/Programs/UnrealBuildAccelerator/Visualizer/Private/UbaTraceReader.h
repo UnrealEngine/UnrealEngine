@@ -97,11 +97,17 @@ namespace uba
 			Vector<u64> writeBytes;
 		};
 
+		struct SessionInfo
+		{
+			TString text;
+			TString hyperlink;
+		};
+
 		struct Session
 		{
 			TString name;
-			TString fullName;
-			TString hyperlink;
+			TString machineId;
+			List<SessionInfo> infos;
 			Guid clientUid;
 			Vector<Processor> processors;
 			Vector<u64> updates;
@@ -141,6 +147,8 @@ namespace uba
 
 			TString proxyName;
 			bool proxyCreated = false;
+
+			void GetFullName(StringBufferBase& out);
 		};
 
 		struct ProcessLocation
@@ -234,8 +242,10 @@ namespace uba
 		TraceView::Session& GetSession(TraceView& out, u32 sessionIndex);
 		TraceView::Session* GetSession(TraceView& out, const Guid& clientUid);
 
-		TraceView::Process* ProcessBegin(TraceView& out, u32 sessionIndex, u32 id, u64 time, TString&& description, TString&& breadcrumbs);
+		TraceView::Process* ProcessBegin(TraceView& out, u32 sessionIndex, u32 id, u64 time, TString&& description, TString&& breadcrumbs, TraceView::ProcessType type);
 		TraceView::Process* ProcessEnd(TraceView& out, u32& outSessionIndex, u32 id, u64 time);
+
+		TraceView::SessionInfo ReadSessionInfo(StringBufferBase& info);
 
 		UnorderedMap<u32, TraceView::ProcessLocation> m_activeProcesses;
 

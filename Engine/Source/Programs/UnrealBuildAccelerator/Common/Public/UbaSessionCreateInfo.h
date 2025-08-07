@@ -8,6 +8,7 @@ namespace uba
 {
 	class Config;
 	class Storage;
+	class Trace;
 
 	struct SessionCreateInfo
 	{
@@ -50,5 +51,7 @@ namespace uba
 		u32 writeFilesFileMapMaxMb = 100000;	// If file size is smaller than this number, then use memory maps for writing to disk
 		u32 writeFilesNoBufferingMinMb = 16;	// If file size is at least this number, then overlapped io with no buffering will be used
 		u32 traceIntervalMs = 500;				// milliseconds between each trace entry
+
+		Trace* trace = nullptr;					// If no trace is provided, session will create a new one
 	};
 }

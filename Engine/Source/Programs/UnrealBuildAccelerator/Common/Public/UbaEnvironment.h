@@ -25,5 +25,8 @@ namespace uba
 	void ElevateCurrentThreadPriority();
 	void PrefetchVirtualMemory(const void* mem, u64 size);
 
+	void GetMachineId(StringBufferBase& out);
 	bool GetMemoryInfo(Logger& logger, u64& outAvailable, u64& outTotal, u64* outMaxPageFileSize = nullptr);
+	void GetSystemInfo(Logger& logger, StringBufferBase& out);
+	bool GetCpuTime(u64& outTotalTime, u64& outIdleTime);
 }

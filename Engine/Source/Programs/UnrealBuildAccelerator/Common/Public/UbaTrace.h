@@ -5,10 +5,13 @@
 #include "UbaFileMapping.h"
 #include "UbaLogger.h"
 #include "UbaProcessStats.h"
+#include "UbaThread.h"
 #include "UbaWorkManager.h"
 
 namespace uba
 {
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	struct ProcessLogLine;
 	struct ProcessStats;
 
@@ -67,6 +70,7 @@ namespace uba
 		UBA_TRACE_TYPE(TaskEnd) \
 		UBA_TRACE_TYPE(SchedulerUpdate) \
 		UBA_TRACE_TYPE(SchedulerKillProcess) \
+		UBA_TRACE_TYPE(SessionInfo) \
 
 	enum TraceType : u8
 	{
@@ -75,21 +79,39 @@ namespace uba
 		#undef UBA_TRACE_TYPE
 	};
 
-	static constexpr u32 TraceVersion = 47;
+	static constexpr u32 TraceVersion = 48;
 	static constexpr u32 TraceReadCompatibilityVersion = 6;
 
-	class Trace : public WorkTracker
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	class Trace final : public WorkTracker
 	{
 	public:
 		Trace(LogWriter& logWriter);
 		~Trace();
 
-		const TString& GetNamedTrace() { return m_namedTrace; }
+		bool StartWriteAndThread(const tchar* namedTrace, u64 traceMemCapacity, bool logStart);
 
+		void StartThread();
+		void StopThread();
+
+		void SetThreadUpdateCallback(Function<void()>&& callback, u32 traceIntervalMs = 500);
+
+
+		bool StartWrite(const tchar* namedTrace, u64 traceMemCapacity);
+
+		// Writes the current state of the trace to the specified output file without stopping anything
+		bool Write(const tchar* writeFileName, bool writeSummary);
+
+		// Stops the trace and writes it to the specified output file. This releases the internal memory buffer.
+		bool StopWrite(const tchar* writeFileName);
+
+
+		const TString& GetNamedTrace() { return m_namedTrace; }
 		bool IsWriting() const { return m_memoryBegin != nullptr; }
 
-		bool StartWrite(const tchar* namedTrace, u64 traceMemCapacity = 64*1024*1024);
-		void SessionAdded(u32 sessionId, u32 clientId, StringView name, StringView info);
+		void SessionAdded(u32 sessionId, u32 clientId, StringView name, StringView machineId);
+		void SessionInfo(u32 sessionId, StringView info);
 		void SessionUpdate(u32 sessionId, u32 connectionCount, u64 send, u64 recv, u64 lastPing, u64 memAvail, u64 memTotal, float cpuLoad);
 		void SessionNotification(u32 sessionId, const tchar* text);
 		void SessionSummary(u32 sessionId, const u8* data, u64 dataSize);
@@ -128,12 +150,6 @@ namespace uba
 		void TaskHint(u32 processId, StringView hint);
 		void TaskEnd(u32 processId, bool success);
 
-		// Writes the current state of the trace to the specified output file without stopping anything
-		bool Write(const tchar* writeFileName, bool writeSummary);
-
-		// Stops the trace and writes it to the specified output file. This releases the internal memory buffer.
-		bool StopWrite(const tchar* writeFileName);
-
 		virtual u32 TrackWorkStart(const StringView& desc, const Color& color) final override;
 		virtual void TrackWorkHint(u32 id, const StringView& hint, u64 startTime = 0) final override;
 		virtual void TrackWorkEnd(u32 id) final override;
@@ -141,8 +157,11 @@ namespace uba
 		void WriteSessionSummary(const Function<void(Logger& logger)>& summaryFunc);
 		static void WriteSummaryText(BinaryWriter& writer, const Function<void(Logger& logger)>& summaryFunc);
 
+		float UpdateCpuLoad();
+
 	private:
 		struct WriterScope;
+		void ThreadLoop();
 		void FreeMemory();
 		bool EnsureMemory(u64 size);
 		u32 AddString(StringView string);
@@ -163,8 +182,20 @@ namespace uba
 
 		Atomic<u32> m_workCounter;
 
+		Futex m_threadCallbackLock;
+		Function<void()> m_threadCallback;
+		u32 m_threadIntervalMs = 500;
+		Event m_threadEvent;
+		Thread m_thread;
+
+		u64 m_previousTotalCpuTime = 0;
+		u64 m_previousIdleCpuTime = 0;
+		float m_cpuLoad = 0;
+
 		friend class SessionServer;
 	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	struct OwnerInfo
 	{
@@ -173,4 +204,6 @@ namespace uba
 	};
 
 	const OwnerInfo& GetOwnerInfo();
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 }

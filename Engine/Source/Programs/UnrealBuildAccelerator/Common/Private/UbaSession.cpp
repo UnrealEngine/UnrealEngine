@@ -17,33 +17,13 @@
 #include "UbaWorkManager.h"
 #include <span>
 
-#if PLATFORM_WINDOWS
-#include <powerbase.h>
-#pragma comment(lib, "Powrprof.lib")
-#elif PLATFORM_MAC
-#include <mach/vm_statistics.h>
-#include <mach/mach_types.h>
-#include <mach/mach_init.h>
-#include <mach/mach_host.h>
-#include <mach/mach.h>
-#include <sys/sysctl.h>
+#if !PLATFORM_WINDOWS
 extern char **environ;
 #endif
 
 #define UBA_DEBUG_TRACK_DIR 0 // UBA_DEBUG_LOGGER
 
 //////////////////////////////////////////////////////////////////////////////
-
-#if PLATFORM_WINDOWS
-typedef struct _PROCESSOR_POWER_INFORMATION {
-    ULONG  Number;
-    ULONG  MaxMhz;
-    ULONG  CurrentMhz;
-    ULONG  MhzLimit;
-    ULONG  MaxIdleState;
-    ULONG  CurrentIdleState;
-} PROCESSOR_POWER_INFORMATION, *PPROCESSOR_POWER_INFORMATION;
-#endif
 
 namespace uba
 {
@@ -1518,10 +1498,11 @@ namespace uba
 	:	m_storage(info.storage)
 	,	m_logger(info.logWriter, logPrefix)
 	,	m_workManager(workManager)
+	,	m_ownsTrace(info.trace == nullptr)
 	,	m_directoryTable(m_directoryTableMemory)
 	,	m_fileMappingBuffer(m_logger, &workManager)
 	,	m_processCommunicationAllocator(m_logger, TC("CommunicationAllocator"))
-	,	m_trace(info.logWriter)
+	,	m_trace(info.trace ? *info.trace : *new Trace(info.logWriter))
 	,	m_writeFilesBottleneck(info.writeFilesBottleneck)
 	,	m_writeFilesFileMapMax(u64(info.writeFilesFileMapMaxMb)*1024*1024)
 	,	m_writeFilesNoBufferingMin(u64(info.writeFilesNoBufferingMinMb)*1024*1024)
@@ -1581,7 +1562,6 @@ namespace uba
 		m_allowLinkDependencyCrawler = info.allowLinkDependencyCrawler;
 
 		m_detailedTrace = info.detailedTrace;
-		m_traceIntervalMs = info.traceIntervalMs;
 		m_traceChildProcesses = info.traceChildProcesses;
 		m_traceWrittenFiles = info.traceWrittenFiles;
 		m_logToFile = info.logToFile;
@@ -1645,7 +1625,7 @@ namespace uba
 		#endif
 
 		if (info.traceOutputFile)
-			m_traceOutputFile.Append(info.traceOutputFile);
+			m_traceOutputFile = info.traceOutputFile;
 
 		if (m_readIntermediateFilesCompressed && !m_runningRemote)
 			m_dependencyCrawler.Init(
@@ -1706,27 +1686,42 @@ namespace uba
 			if (!m_volumeCache.Init(m_logger))
 				return false;
 
-		StringBuffer<> traceName;
-		if (info.traceName && *info.traceName)
-			traceName.Append(info.traceName);
-		else if (info.launchVisualizer || !m_traceOutputFile.IsEmpty() || info.traceEnabled)
+		if (m_ownsTrace)
 		{
-			traceName.Append(m_id);
-
-			OwnerInfo ownerInfo = GetOwnerInfo();
-			if (ownerInfo.pid)
-				traceName.Appendf(TC("_%s%u"), ownerInfo.id, ownerInfo.pid);
-
-			if (!info.useUniqueId)
+			StringBuffer<> traceName;
+			if (info.traceName && *info.traceName)
+				traceName.Append(info.traceName);
+			else if (info.launchVisualizer || !m_traceOutputFile.empty() || info.traceEnabled)
 			{
-				Guid guid;
-				CreateGuid(guid);
-				traceName.Append(GuidToString(guid).str);
+				traceName.Append(m_id);
+
+				OwnerInfo ownerInfo = GetOwnerInfo();
+				if (ownerInfo.pid)
+					traceName.Appendf(TC("_%s%u"), ownerInfo.id, ownerInfo.pid);
+
+				if (!info.useUniqueId)
+				{
+					Guid guid;
+					CreateGuid(guid);
+					traceName.Append(GuidToString(guid).str);
+				}
+			}
+
+			if (!traceName.IsEmpty())
+			{
+				u64 traceReserveSize = info.traceReserveSizeMb * 1024 * 1024;
+				if (m_detailedTrace)
+					traceReserveSize *= 2;
+				m_trace.StartWriteAndThread(IsWindows ? traceName.data : nullptr, traceReserveSize, true); // non-windows named shared memory not implemented (only needed for UbaVisualizer which you can't run on linux either way)
 			}
 		}
 
-		if (!traceName.IsEmpty())
-			StartTrace(IsWindows ? traceName.data : nullptr, info.traceReserveSizeMb); // non-windows named shared memory not implemented (only needed for UbaVisualizer which you can't run on linux either way)
+		if (m_trace.IsWriting())
+		{
+			StringBuffer<512> sessionInfo;
+			GetSessionInfo(sessionInfo);
+			m_trace.SessionInfo(0, sessionInfo);
+		}
 
 		#if PLATFORM_WINDOWS
 		if (info.launchVisualizer)
@@ -1739,7 +1734,7 @@ namespace uba
 			launcherCmd.Append(TCV("\""));
 			launcherCmd.AppendDir(fileName);
 			launcherCmd.Append(TCV("\\UbaVisualizer.exe\""));
-			launcherCmd.Append(TCV(" -named=")).Append(traceName);
+			launcherCmd.Append(TCV(" -named=")).Append(m_trace.GetNamedTrace());
 			STARTUPINFOW si;
 			memset(&si, 0, sizeof(si));
 			PROCESS_INFORMATION pi;
@@ -1776,7 +1771,11 @@ namespace uba
 
 	Session::~Session()
 	{
-		StopTrace(m_traceOutputFile.data);
+		if (m_ownsTrace)
+		{
+			m_trace.StopThread();
+			m_trace.StopWrite(m_traceOutputFile.c_str());
+		}
 
 		CancelAllProcessesAndWait();
 		FlushDeadProcesses();
@@ -1802,6 +1801,9 @@ namespace uba
 		#if UBA_DEBUG_LOGGER
 		m_debugLogger = StopDebugLogger(m_debugLogger);
 		#endif
+
+		if (m_ownsTrace)
+			delete &m_trace;
 	}
 
 	void Session::CancelAllProcessesAndWait(bool terminate)
@@ -2547,50 +2549,9 @@ namespace uba
 		stats.Print(m_logger);
 	}
 
-	void Session::StartTrace(const tchar* traceName, u32 traceReserveSizeMb)
-	{
-		if (traceName)
-			LoggerWithWriter(m_logger.m_writer).Info(TC("---- Starting trace: %s ----"), traceName);
-		else
-			LoggerWithWriter(m_logger.m_writer).Info(TC("---- Starting trace ----"));
-
-		u64 traceReserveSize = u64(traceReserveSizeMb)*1024*1024;
-		if (m_detailedTrace)
-			traceReserveSize *= 2;
-
-		if (!m_trace.StartWrite(traceName, traceReserveSize))
-			return;
-
-		StringBuffer<256> buf;
-		if (!GetComputerNameW(buf))
-			buf.Append(TCV("LOCAL"));
-		StringBuffer<> systemInfo;
-		GetSystemInfo(systemInfo);
-		m_trace.SessionAdded(0, {}, buf, systemInfo);
-		StartTraceThread();
-	}
-
-	bool Session::StopTrace(const tchar* writeFile)
-	{
-		StopTraceThread();
-		return m_trace.StopWrite(writeFile);
-	}
-
 	bool Session::SaveSnapshotOfTrace()
 	{
-		return m_trace.Write(m_traceOutputFile.data, true);
-	}
-
-	void Session::StartTraceThread()
-	{
-		m_traceThreadEvent.Create(true);
-		m_traceThread.Start([this]() { ThreadTraceLoop(); return 0; }, TC("UbaTraceLoop"));
-	}
-
-	void Session::StopTraceThread()
-	{
-		m_traceThreadEvent.Set();
-		m_traceThread.Wait();
+		return m_trace.Write(m_traceOutputFile.c_str(), true);
 	}
 
 	void Session::PrintSummary(Logger& logger)
@@ -3683,108 +3644,18 @@ namespace uba
 		m_directoryTableMemCommitted += toCommit;
 	}
 
-	void Session::GetSystemInfo(StringBufferBase& out)
+	void Session::GetSessionInfo(StringBufferBase& out)
 	{
-		u32 cpuCount = GetLogicalProcessorCount();
-		u32 cpuGroupCount = GetProcessorGroupCount();
-
-		StringBuffer<128> cpuStr(TC("CPU"));
-		if (IsRunningArm())
-			cpuStr.Append(TCV("[Arm]"));
-		cpuStr.Append(':');
-		if (cpuGroupCount != 1)
-			cpuStr.AppendValue(cpuGroupCount).Append('x');
-		cpuStr.AppendValue(cpuCount/cpuGroupCount);
-
-		u64 totalMemoryInKilobytes = 0;
-
-#if PLATFORM_WINDOWS
-		GetPhysicallyInstalledSystemMemory(&totalMemoryInKilobytes);
-
-		{
-			u32 maxMHz = 0;
-			DWORD valueSize = 4;
-			const tchar* key = TC("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0");
-			LSTATUS res = RegGetValueW(HKEY_LOCAL_MACHINE, key, TC("~MHz"), RRF_RT_REG_DWORD, NULL, &maxMHz, &valueSize);
-			if (res != ERROR_SUCCESS)
-			{
-				// This will not always be the same and since we use the system info as part of key for client uniqueness it is annoying to get multiple sessions for same instance
-				Vector<PROCESSOR_POWER_INFORMATION> procInfos;
-				procInfos.resize(cpuCount);
-				if (CallNtPowerInformation(ProcessorInformation, NULL, 0, procInfos.data(), cpuCount*sizeof(PROCESSOR_POWER_INFORMATION)) == STATUS_SUCCESS)
-					maxMHz = procInfos[0].MaxMhz;
-			}
-			cpuStr.Appendf(TC(" @ %.1fGHz"), float(maxMHz) / 1000.0f);
-		}
-
-#else
-		u64 throwAway;
-		GetMemoryInfo(m_logger, throwAway, totalMemoryInKilobytes);
-		totalMemoryInKilobytes /= 1024;
-		double processorMhz = 0.0;
-	#if PLATFORM_LINUX
-		if (FILE *fp = fopen("/proc/cpuinfo", "r"))
-		{
-			char line[256];
-			while (processorMhz == 0.0 && fgets(line, sizeof(line), fp))
-				if (strncmp(line, "cpu MHz", 7) == 0)
-					sscanf(line, "cpu MHz : %lf", &processorMhz);
-			fclose(fp);
-			cpuStr.Appendf(" @ %.1fGHz", processorMhz/1000.0);
-		}
-	#else
-		char brand[128];
-		size_t size = sizeof(brand);
-		if (sysctlbyname("machdep.cpu.brand_string", brand, &size, NULL, 0) == 0)
-			cpuStr.Clear().Append(brand).Appendf(" CPU:%u", cpuCount);
-	#endif
-#endif
-
-		const tchar* capacityStr = TC("NoLimit");
-		u64 capacity = m_storage.GetStorageCapacity();
-		BytesToText temp(capacity);
-		if (capacity)
-			capacityStr = temp.str;
-		out.Appendf(TC("%s Mem:%ugb Cas:%s/%s"), cpuStr.data, u32(totalMemoryInKilobytes/(1024*1024)), BytesToText(m_storage.GetStorageUsed()).str, capacityStr);
+		out.Append(TCV("Cas:"));
+		out.Append(BytesToText(m_storage.GetStorageUsed()).str).Append('/');
+		if (u64 capacity = m_storage.GetStorageCapacity())
+			out.Append(BytesToText(capacity).str);
+		else
+			out.Append(TCV("NoLimit"));
 
 		StringBuffer<128> zone;
 		if (m_storage.GetZone(zone))
 			out.Append(TCV(" Zone:")).Append(zone);
-
-		#if PLATFORM_WINDOWS
-		if (!IsRunningWine())
-		{
-			DWORD value = 0;
-			DWORD valueSize = 4;
-			const tchar* fsKey = TC("SYSTEM\\CurrentControlSet\\Control\\FileSystem");
-			LSTATUS res = RegGetValueW(HKEY_LOCAL_MACHINE, fsKey, TC("NtfsDisableLastAccessUpdate"), RRF_RT_REG_DWORD, NULL, &value, &valueSize);
-			if (res != ERROR_SUCCESS)
-			{
-				m_logger.Detail(TC("Failed to retreive ntfs registry key (%i)"), res);
-			}
-			else
-			{
-				u32 lastAccessSettingsValue = value & 0xf;
-				if (lastAccessSettingsValue == 0 || lastAccessSettingsValue == 2)
-					out.Append(TCV(" NtfsLastAccessEnabled"));
-			}
-			value = 0;
-			res = RegGetValueW(HKEY_LOCAL_MACHINE, fsKey, TC("NtfsDisable8dot3NameCreation"), RRF_RT_REG_DWORD, NULL, &value, &valueSize);
-			if (res == ERROR_SUCCESS)
-				if (value == 0)
-					out.Append(TCV(" NtfsShortNamesEnabled"));
-		}
-		else
-		{
-			StringBuffer<> testDir;
-			testDir.Append(m_rootDir).Append(TCV("UbaTestShortNames"));
-			::RemoveDirectory(testDir.data);
-			wchar_t shortName[1024];
-			if (::CreateDirectoryW(testDir.data, NULL))
-				if (GetShortPathName(testDir.data, shortName, 1024) != 0 && !Contains(shortName, TC("UbaTestShortNames")))
-					out.Append(TCV(" NtfsShortNamesEnabled"));
-		}
-		#endif
 
 		if (!m_extraInfo.empty())
 			out.Append(m_extraInfo);
@@ -3792,140 +3663,6 @@ namespace uba
 		#if UBA_DEBUG
 		out.Append(TCV(" - DEBUG"));
 		#endif
-	}
-
-	bool GetCpuTime(u64& outTotalTime, u64& outIdleTime)
-	{
-		outTotalTime = 0;
-		outIdleTime = 0;
-#if PLATFORM_WINDOWS
-
-		GROUP_AFFINITY originalAffinity {};
-		GROUP_AFFINITY newAffinity{};
-		static u16 groupCount = GetActiveProcessorGroupCount();
-		if (groupCount <= 1)
-		{
-			u64 idleTime, kernelTime, userTime;
-			if (!GetSystemTimes((FILETIME*)&idleTime, (FILETIME*)&kernelTime, (FILETIME*)&userTime))
-				return false;
-			outIdleTime += idleTime;
-			outTotalTime += kernelTime + userTime;
-		}
-		else
-		{
-			for (u16 group=0; group!=groupCount; ++group)
-			{
-				newAffinity.Mask = ~0ull;
-				newAffinity.Group = group;
-				if (!SetThreadGroupAffinity(GetCurrentThread(), &newAffinity, group == 0 ? &originalAffinity : NULL))
-					return false;
-				u64 idleTime, kernelTime, userTime;
-				if (!GetSystemTimes((FILETIME*)&idleTime, (FILETIME*)&kernelTime, (FILETIME*)&userTime))
-					return false;
-				outIdleTime += idleTime;
-				outTotalTime += kernelTime + userTime;
-			}
-			if (!SetThreadGroupAffinity(GetCurrentThread(), &originalAffinity, nullptr))
-				return false;
-		}
-
-#elif PLATFORM_LINUX
-		int fd = open("/proc/stat", O_RDONLY | O_CLOEXEC);
-		if (fd == -1)
-			return false;
-		char buffer[512];
-		int size = read(fd, buffer, sizeof_array(buffer) - 1);
-		close(fd);
-		if (size == -1)
-			return false;
-		buffer[size] = 0;
-		char* endl = strchr(buffer, '\n');
-		if (!endl)
-			return false;
-		u64 values[16] = { 0 };
-		u32 valueCount = 0;
-		*endl = 0;
-		char* parsePos = buffer;
-
-		// cpu
-		parsePos = strchr(parsePos, ' ');
-		if (!parsePos)
-			return false;
-
-		while (true)
-		{
-			// remove spaces
-			while (*parsePos && (*parsePos < '0' || *parsePos > '9'))
-				++parsePos;
-			if (!*parsePos)
-				break;
-			char* numberStart = parsePos;
-			while (*parsePos && *parsePos >= '0' && *parsePos <= '9')
-				++parsePos;
-			bool isLast = *parsePos == 0;
-			*parsePos = 0;
-			++parsePos;
-			values[valueCount++] = strtoull(numberStart, nullptr, 10);
-			if (isLast)
-				break;
-		}
-
-		// user: normal processes executing in user mode
-		// nice: niced processes executing in user mode
-		// system: processes executing in kernel mode
-		// idle: twiddling thumbs
-		// iowait: waiting for I/O to complete
-		// irq: servicing interrupts
-		// softirq: servicing softirqs
-		// steal
-		if (valueCount <= 6)
-			return false;
-		u64 work = values[0] + values[1] + values[2];
-		outIdleTime = values[3] + values[4] + values[5] + values[6] + values[7];
-		outTotalTime = work + outIdleTime;
-
-#else // PLATFORM_MAC
-		mach_msg_type_number_t  CpuMsgCount = 0;
-		processor_flavor_t CpuInfoType = PROCESSOR_CPU_LOAD_INFO;;
-		natural_t CpuCount = 0;
-		processor_cpu_load_info_t CpuData;
-		host_t host = mach_host_self();
-		u64 work = 0;
-		int res = host_processor_info(host, CpuInfoType, &CpuCount, (processor_info_array_t *)&CpuData, &CpuMsgCount);
-		if(res != KERN_SUCCESS)
-			return false;//m_logger.Error(TC("Kernel error: %s"), mach_error_string(res));
-		for(int i = 0; i < (int)CpuCount; i++)
-		{
-			work += CpuData[i].cpu_ticks[CPU_STATE_SYSTEM];
-			work += CpuData[i].cpu_ticks[CPU_STATE_USER];
-			work += CpuData[i].cpu_ticks[CPU_STATE_NICE];
-			outIdleTime += CpuData[i].cpu_ticks[CPU_STATE_IDLE];
-		}
-		outTotalTime = work + outIdleTime;
-#endif
-		return true;
-	}
-
-	float Session::UpdateCpuLoad()
-	{
-		u64 totalTime = 0;
-		u64 idleTime = 0;
-		if (!GetCpuTime(totalTime, idleTime))
-			return m_cpuLoad;
-
-		u64 totalTimeSinceLastTime = totalTime - m_previousTotalCpuTime;
-		u64 idleTimeSinceLastTime = idleTime - m_previousIdleCpuTime;
-
-		float cpuLoad = 1.0f - ((totalTimeSinceLastTime > 0) ? (float(idleTimeSinceLastTime) / float(totalTimeSinceLastTime)) : 0);
-
-		m_previousTotalCpuTime = totalTime;
-		m_previousIdleCpuTime = idleTime;
-
-		// TODO: This is the wrong solution.. but can't repro the bad values some people get
-		if (cpuLoad >= 0 && cpuLoad <= 1.0f)
-			m_cpuLoad = cpuLoad;
-
-		return m_cpuLoad;
 	}
 
 	bool Session::HasVfs(RootsHandle handle) const
@@ -4092,16 +3829,6 @@ namespace uba
 		return rootsEntry.roots.NormalizeString<char>(m_logger, (const char*)sourceData, sourceSize, handleString, true, hint);
 	}
 
-	void Session::ThreadTraceLoop()
-	{
-		while (true)
-		{
-			TraceSessionUpdate();
-			if (m_traceThreadEvent.IsSet(m_traceIntervalMs))
-				break;
-		}
-	}
-
 	void Session::TraceWrittenFile(u32 processId, const StringView& file, u64 size)
 	{
 		if (!m_traceWrittenFiles)
@@ -4120,10 +3847,6 @@ namespace uba
 		if (size != InvalidValue)
 			str.Append(TCV( " (size: ")).Append(BytesToText(size).str).Append(')');
 		m_trace.ProcessAddBreadcrumbs(processId, str, false);
-	}
-
-	void Session::TraceSessionUpdate()
-	{
 	}
 
 	void Session::RunDependencyCrawler(ProcessImpl& process)

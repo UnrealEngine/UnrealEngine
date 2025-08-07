@@ -54,6 +54,9 @@ namespace uba
 		// Wait for all queued up/active tasks to finish
 		void WaitOnAllTasks();
 
+		// Wait for all clients to disconnect.
+		void WaitOnAllClients();
+
 		// Can be used to hint the session how many processes (that can run remotely that are left.. session can then start disabling remote execution on clients not needed anymore
 		void SetMaxRemoteProcessCount(u32 count);
 
@@ -86,6 +89,8 @@ namespace uba
 		void SetOuterScheduler(Scheduler* scheduler);
 		Scheduler* GetOuterScheduler();
 
+		bool GetRemoteTraceEnabled();
+
 		ProcessHandle GetNewestLocalProcess();
 
 	protected:
@@ -117,7 +122,8 @@ namespace uba
 		virtual void FileEntryAdded(StringKey fileNameKey, u64 lastWritten, u64 size) override final;
 		virtual bool RunSpecialProgram(ProcessImpl& process, BinaryReader& reader, BinaryWriter& writer) override final;
 		virtual void PrintSessionStats(Logger& logger) override final;
-		virtual void TraceSessionUpdate() override final;
+		
+		void TraceSessionUpdate();
 
 		void WriteRemoteEnvironmentVariables(BinaryWriter& writer);
 		bool InitializeNameToHashTable();

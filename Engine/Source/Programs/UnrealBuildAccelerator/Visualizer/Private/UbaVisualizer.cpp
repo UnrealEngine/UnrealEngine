@@ -1372,7 +1372,7 @@ namespace uba
 					LineTo(hdc, clientRect.right, posY);
 
 					StringBuffer<> text;
-					text.Append(session.fullName);
+					session.GetFullName(text);
 
 					if (hasUpdates && session.disconnectTime == ~u64(0))
 					{
@@ -2863,9 +2863,12 @@ namespace uba
 		}
 		else
 		{
-			drawText(L"Finished Processes: %u (local: %u)", m_traceView.totalProcessExitedCount, session.processExitedCount);
-			drawText(L"Active Processes: %u (local: %u)", m_traceView.totalProcessActiveCount, session.processActiveCount);
-			drawText(L"Active Helpers: %u", Max(1u, m_traceView.activeSessionCount) - 1);
+			if (m_traceView.totalProcessActiveCount || m_traceView.totalProcessExitedCount)
+			{
+				drawText(L"Finished Processes: %u (local: %u)", m_traceView.totalProcessExitedCount, session.processExitedCount);
+				drawText(L"Active Processes: %u (local: %u)", m_traceView.totalProcessActiveCount, session.processActiveCount);
+				drawText(L"Active Helpers: %u", Max(1u, m_traceView.activeSessionCount) - 1);
+			}
 
 			if (session.highestSendPerS || session.highestRecvPerS)
 			{
@@ -4077,9 +4080,16 @@ namespace uba
 			{
 				ShellExecuteW(NULL, L"open", m_hyperLinkSelected.c_str(), NULL, NULL, SW_SHOW);
 			}
-			else if (m_sessionSelectedIndex != ~0u && !m_traceView.sessions[m_sessionSelectedIndex].hyperlink.empty())
+			else if (m_sessionSelectedIndex != ~0u)
 			{
-				ShellExecuteW(NULL, L"open", m_traceView.sessions[m_sessionSelectedIndex].hyperlink.c_str(), NULL, NULL, SW_SHOW);
+				auto& session = m_traceView.sessions[m_sessionSelectedIndex];
+				for (auto& info : session.infos)
+				{
+					if (info.hyperlink.empty())
+						continue;
+					ShellExecuteW(NULL, L"open", info.hyperlink.c_str(), NULL, NULL, SW_SHOW);
+					break;
+				}
 			}
 			else
 			{
@@ -4107,8 +4117,17 @@ namespace uba
 				ScreenToClient(hWnd, &pt);
 				useHand = PtInRect(&r, { pt.x, pt.y });
 			}
-			else
-				useHand = !m_hyperLinkSelected.empty() || (m_sessionSelectedIndex != ~0u && !m_traceView.sessions[m_sessionSelectedIndex].hyperlink.empty());
+			else if (!m_hyperLinkSelected.empty())
+			{
+				useHand = true;
+			}
+			else if (m_sessionSelectedIndex != ~0u)
+			{
+				auto& session = m_traceView.sessions[m_sessionSelectedIndex];
+				for (auto& info : session.infos)
+					if (!info.hyperlink.empty())
+						useHand = true;
+			}
 			SetCursor(useHand ? hand : arrow);
 			break;
 		}
@@ -4292,7 +4311,9 @@ namespace uba
 			{
 				TString str;
 				auto& session = m_traceView.sessions[m_sessionSelectedIndex];
-				str.append(session.fullName).append(TC("\n"));
+				StringBuffer<> fullName;
+				session.GetFullName(fullName);
+				str.append(fullName.data).append(TC("\n"));
 				for (auto& line : session.summary)
 					str.append(line).append(TC("\n"));
 				CopyTextToClipboard(str);

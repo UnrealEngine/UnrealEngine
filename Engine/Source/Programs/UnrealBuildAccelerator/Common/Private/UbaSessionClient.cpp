@@ -79,7 +79,7 @@ namespace uba
 
 		m_useDependencyCrawler = info.useDependencyCrawler;
 
-		m_processIdCounter = ~0u / 2; // We set this value to a very high value.. because it will be used by child processes and we don't want id from server and child process id to collide
+		m_processIdCounter = 1'000'000; // We set this value to a very high value.. because it will be used by child processes and we don't want id from server and child process id to collide
 
 		if (m_name.IsEmpty())
 			GetComputerNameW(m_name);
@@ -96,6 +96,8 @@ namespace uba
 		}
 
 		m_nameToHashTableMem.Init(NameToHashMemSize);
+
+		m_trace.SetThreadUpdateCallback([this]() { TraceSessionUpdate(); }, info.traceIntervalMs);
 
 		Create(info);
 
@@ -1306,17 +1308,23 @@ namespace uba
 		writer.WriteCasKey(keys[0]);
 		writer.WriteCasKey(keys[1]);
 
+		StringBuffer<256> machineId;
+		GetMachineId(machineId);
+		writer.WriteString(machineId);
+
 		writer.WriteU32(m_maxProcessCount);
 		writer.WriteBool(m_dedicated);
 
 		StringBuffer<> info;
-		GetSystemInfo(info);
+		GetSystemInfo(m_logger, info);
+		info.Append(' ');
+		GetSessionInfo(info);
 		writer.WriteString(info);
 
 		u64 memAvail;
 		u64 memTotal;
 		GetMemoryInfo(m_logger, memAvail, memTotal);
-		float cpuLoad = UpdateCpuLoad();
+		float cpuLoad = m_trace.UpdateCpuLoad();
 
 		m_cpuUsage = cpuLoad;
 		m_memAvail = memAvail;
@@ -1407,14 +1415,13 @@ namespace uba
 		if (m_shouldSendTraceToServer)
 		{
 			//if (m_detailedTrace)
-			{
 				m_client.SetWorkTracker(&m_trace);
-			}
-			StartTrace(nullptr, 256);
+
+			m_trace.StartWriteAndThread(nullptr, 256*1024*1024, true);
 		}
 		else
 		{
-			StartTraceThread(); // We still use trace thread for ping messages
+			m_trace.StartThread(); // We still use trace thread for ping messages
 		}
 
 		BuildEnvironmentVariables(reader);
@@ -1638,7 +1645,7 @@ namespace uba
 		if (TimeToMs(time - m_lastPingSendTime) < 2000) // Ping every ~2 seconds... this is so server can disconnect a client quickly if no ping is coming
 			return;
 
-		float cpuLoad = UpdateCpuLoad();
+		float cpuLoad = m_trace.UpdateCpuLoad();
 		m_cpuUsage = cpuLoad;
 
 		StackBinaryWriter<128> writer;
@@ -2195,7 +2202,8 @@ namespace uba
 		m_client.FlushWork();
 
 
-		StopTraceThread();
+		m_trace.StopThread();
+		m_trace.SetThreadUpdateCallback({});
 
 		if (m_shouldSendTraceToServer)
 		{
@@ -2213,7 +2221,7 @@ namespace uba
 
 			StringBuffer<> ubaFile(m_sessionLogDir);
 			ubaFile.Append(TCV("Trace.uba"));
-			if (StopTrace(ubaFile.data))
+			if (m_trace.StopWrite(ubaFile.data))
 			{
 				WrittenFile f;
 				f.backedName = ubaFile.data;

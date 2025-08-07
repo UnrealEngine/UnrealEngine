@@ -58,6 +58,51 @@ namespace uba
 		bool m_isValid = true;
 	};
 
+	bool Trace::StartWriteAndThread(const tchar* namedTrace, u64 traceMemCapacity, bool logStart)
+	{
+		if (logStart)
+		{
+			if (namedTrace)
+				m_logger.Info(TC("---- Starting trace: %s ----"), namedTrace);
+			else
+				m_logger.Info(TC("---- Starting trace ----"));
+		}
+
+		if (!StartWrite(namedTrace, traceMemCapacity))
+			return false;
+
+		StringBuffer<256> buf;
+		if (!GetComputerNameW(buf))
+			buf.Append(TCV("LOCAL"));
+		SessionAdded(0, {}, buf, {});
+
+		StringBuffer<> systemInfo;
+		GetSystemInfo(m_logger, systemInfo);
+		SessionInfo(0, systemInfo);
+
+		StartThread();
+		return true;
+	}
+
+	void Trace::StartThread()
+	{
+		m_threadEvent.Create(true);
+		m_thread.Start([this]() { ThreadLoop(); return 0; }, TC("UbaTraceLoop"));
+	}
+
+	void Trace::StopThread()
+	{
+		m_threadEvent.Set();
+		m_thread.Wait();
+	}
+
+	void Trace::SetThreadUpdateCallback(Function<void()>&& callback, u32 traceIntervalMs)
+	{
+		SCOPED_FUTEX(m_threadCallbackLock, lock);
+		m_threadCallback = callback;
+		m_threadIntervalMs = traceIntervalMs;
+	}
+
 	bool Trace::StartWrite(const tchar* namedTrace, u64 traceMemCapacity)
 	{
 		m_memoryCapacity = traceMemCapacity;
@@ -204,6 +249,51 @@ namespace uba
 		*lineCount = logWriter.count;
 	}
 
+	float Trace::UpdateCpuLoad()
+	{
+		u64 totalTime = 0;
+		u64 idleTime = 0;
+		if (!GetCpuTime(totalTime, idleTime))
+			return m_cpuLoad;
+
+		u64 totalTimeSinceLastTime = totalTime - m_previousTotalCpuTime;
+		u64 idleTimeSinceLastTime = idleTime - m_previousIdleCpuTime;
+
+		float cpuLoad = 1.0f - ((totalTimeSinceLastTime > 0) ? (float(idleTimeSinceLastTime) / float(totalTimeSinceLastTime)) : 0);
+
+		m_previousTotalCpuTime = totalTime;
+		m_previousIdleCpuTime = idleTime;
+
+		// TODO: This is the wrong solution.. but can't repro the bad values some people get
+		if (cpuLoad >= 0 && cpuLoad <= 1.0f)
+			m_cpuLoad = cpuLoad;
+
+		return m_cpuLoad;
+	}
+
+	void Trace::ThreadLoop()
+	{
+		while (true)
+		{
+			SCOPED_FUTEX_READ(m_threadCallbackLock, lock);
+			if (m_threadCallback)
+				m_threadCallback();
+			else
+			{
+				float cpuLoad = UpdateCpuLoad();
+				u64 memAvail;
+				u64 memTotal;
+				GetMemoryInfo(m_logger, memAvail, memTotal);
+				SessionUpdate(0, 0, 0, 0, 0, memAvail, memTotal, cpuLoad);
+			}
+			lock.Leave();
+
+
+			if (m_threadEvent.IsSet(m_threadIntervalMs))
+				break;
+		}
+	}
+
 	void Trace::FreeMemory()
 	{
 		if (m_memoryBegin)
@@ -274,13 +364,20 @@ namespace uba
 		if (writeTime) \
 			writer.Write7BitEncoded(time);
 
-	void Trace::SessionAdded(u32 sessionId, u32 clientId, StringView name, StringView info)
+	void Trace::SessionAdded(u32 sessionId, u32 clientId, StringView name, StringView machineId)
 	{
 		BEGIN_TRACE_ENTRY(SessionAdded);
 		writer.WriteString(name);
-		writer.WriteString(info);
+		writer.WriteString(machineId);
 		writer.Write7BitEncoded(clientId);
 		writer.WriteU32(sessionId);
+	}
+
+	void Trace::SessionInfo(u32 sessionId, StringView info)
+	{
+		BEGIN_TRACE_ENTRY(SessionInfo);
+		writer.WriteU32(sessionId);
+		writer.WriteString(info);
 	}
 
 	void Trace::SessionUpdate(u32 sessionId, u32 connectionCount, u64 send, u64 recv, u64 lastPing, u64 memAvail, u64 memTotal, float cpuLoad)

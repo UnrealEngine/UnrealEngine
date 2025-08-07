@@ -572,7 +572,8 @@ extern "C"
 
 	void SessionServer_UpdateStatus(uba::SessionServer* server, uba::u32 statusRow, uba::u32 statusColumn, const uba::tchar* statusText, uba::LogEntryType statusType, const uba::tchar* statusLink)
 	{
-		server->UpdateStatus(statusRow, statusColumn, statusText, statusType, statusLink);
+		using namespace uba;
+		server->GetTrace().StatusUpdate(statusRow, statusColumn, ToView(statusText), statusType, statusLink ? ToView(statusLink) : StringView());
 	}
 
 	void SessionServer_AddProcessBreadcrumbs(uba::SessionServer* server, uba::u32 processId, const uba::tchar* breadcrumbs, bool deleteOld)
@@ -598,6 +599,16 @@ extern "C"
 	{
 		if (server)
 			server->SaveSnapshotOfTrace();
+	}
+
+	void SessionServer_AddInfo(uba::SessionServer* server, const uba::tchar* info)
+	{
+		server->GetTrace().SessionInfo(0, uba::ToView(info));
+	}
+
+	uba::Trace* SessionServer_GetTrace(uba::SessionServer* server)
+	{
+		return &server->GetTrace();
 	}
 
 	uba::u32 SessionServer_TaskBegin(uba::SessionServer* server, const uba::tchar* description, const uba::tchar* details, uba::u32 color)
@@ -997,6 +1008,58 @@ extern "C"
 	void CacheResult_Delete(uba::CacheResult* result)
 	{
 		delete result;
+	}
+
+	uba::Trace* Trace_Create(const uba::tchar* name)
+	{
+		using namespace uba;
+		auto trace = new Trace(g_consoleLogWriter);
+
+		StringBuffer<256> fullName;
+
+		if (name && *name)
+			fullName.Append(name).Append('_');
+
+		time_t rawtime;
+		time(&rawtime);
+		tm ti;
+		localtime_s(&ti, &rawtime);
+		fullName.Appendf(TC("%02i%02i%02i"), ti.tm_hour, ti.tm_min, ti.tm_sec);
+
+		trace->StartWriteAndThread(fullName.data, 64*1024*1024, false);
+		return trace;
+	}
+
+	uba::u32 Trace_TaskBegin(uba::Trace* trace, const uba::tchar* description, const uba::tchar* details, uba::u32 color)
+	{
+		using namespace uba;
+		static Atomic<u32> taskIdCounter = 2'000'000; // Not to collide with process ids
+		u32 taskId = taskIdCounter++;
+		trace->TaskBegin(taskId, ToView(description), ToView(details), color);
+		return taskId;
+	}
+
+	void Trace_TaskHint(uba::Trace* trace, uba::u32 taskId, const uba::tchar* hint)
+	{
+		trace->TaskHint(taskId, uba::ToView(hint));
+	}
+
+	void Trace_TaskEnd(uba::Trace* trace, uba::u32 taskId, bool success)
+	{
+		trace->TaskEnd(taskId, success);
+	}
+
+	void Trace_UpdateStatus(uba::Trace* trace, uba::u32 statusRow, uba::u32 statusColumn, const uba::tchar* statusText, uba::LogEntryType statusType, const uba::tchar* statusLink)
+	{
+		using namespace uba;
+		trace->StatusUpdate(statusRow, statusColumn, ToView(statusText), statusType, statusLink ? ToView(statusLink) : StringView());
+	}
+
+	void Trace_Destroy(uba::Trace* trace, const uba::tchar* writeFile)
+	{
+		trace->StopThread();
+		trace->StopWrite(writeFile);
+		delete trace;
 	}
 
 	void Uba_SetCustomAssertHandler(Uba_CustomAssertHandler* handler)

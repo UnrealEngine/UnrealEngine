@@ -122,10 +122,6 @@ namespace uba
 		void ProcessExited(ProcessImpl& process, u64 executionTime);
 		void FlushDeadProcesses();
 		void PrintProcessStats(ProcessStats& stats, const tchar* logName);
-		void StartTrace(const tchar* traceName, u32 traceReserveSizeMb);
-		bool StopTrace(const tchar* writeFile);
-		void StartTraceThread();
-		void StopTraceThread();
 		u32 GetFileMappingSize();
 		u32 GetMemoryMapAlignment(const StringView& fileName) const;
 		u32 GetMemoryMapAlignment(const StringView& fileName, bool runningRemote) const;
@@ -203,8 +199,7 @@ namespace uba
 		bool CopyImports(Vector<BinaryModule>& out, const tchar* library, tchar* applicationDir, tchar* applicationDirEnd, UnorderedSet<TString>& handledImports, const char* const* loaderPaths);
 		bool CreateProcessJobObject();
 		void EnsureDirectoryTableMemory(u64 neededSize);
-		void GetSystemInfo(StringBufferBase& out);
-		float UpdateCpuLoad();
+		void GetSessionInfo(StringBufferBase& out);
 
 		bool HasVfs(RootsHandle handle) const;
 		RootsHandle WithVfs(RootsHandle key, bool vfs) const;
@@ -215,9 +210,7 @@ namespace uba
 		bool ExtractSymbolsFromObjectFile(const CloseFileMessage& msg, const tchar* fileName, u64 fileSize);
 		bool DevirtualizeDepsFile(RootsHandle rootsHandle, MemoryBlock& destData, const void* sourceData, u64 sourceSize, bool escapeSpaces, const tchar* hint);
 		
-		void ThreadTraceLoop();
 		void TraceWrittenFile(u32 processId, const StringView& file, u64 size = 0);
-		virtual void TraceSessionUpdate();
 
 		void RunDependencyCrawler(ProcessImpl& process);
 
@@ -252,6 +245,7 @@ namespace uba
 		bool m_allowLocalDetour;
 		bool m_extractObjFilesSymbols;
 		bool m_allowLinkDependencyCrawler;
+		bool m_ownsTrace;
 
 		u64 m_keepOutputFileMemoryMapsThreshold;
 
@@ -330,15 +324,9 @@ namespace uba
 		u32 m_wantsOnCloseIdCounter = 1;
 
 		SessionStats m_stats;
-		Trace m_trace;
-		Event m_traceThreadEvent;
-		Thread m_traceThread;
-		StringBuffer<256> m_traceOutputFile;
-		u32 m_traceIntervalMs;
+		Trace& m_trace;
+		TString m_traceOutputFile;
 		TString m_extraInfo;
-		u64 m_previousTotalCpuTime = 0;
-		u64 m_previousIdleCpuTime = 0;
-		float m_cpuLoad = 0;
 
 		#if PLATFORM_WINDOWS
 		Futex m_processJobObjectLock;

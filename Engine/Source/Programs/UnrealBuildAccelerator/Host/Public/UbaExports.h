@@ -17,6 +17,7 @@ namespace uba
 	class SessionServer;
 	class Scheduler;
 	class StorageServer;
+	class Trace;
 	enum ProcessExitedResponse : uba::u8;
 	struct CacheResult;
 	struct ProcessStartInfo;
@@ -144,6 +145,8 @@ extern "C"
 	UBA_API void SessionServer_RegisterCustomService(uba::SessionServer* server, SessionServer_CustomServiceFunction* function, void* userData = nullptr);
 	UBA_API void SessionServer_RegisterCrossArchitectureMapping(uba::SessionServer* server, const uba::tchar* from, const uba::tchar* to);
 	UBA_API void SessionServer_SaveSnapshotOfTrace(uba::SessionServer* server);
+	UBA_API void SessionServer_AddInfo(uba::SessionServer* server, const uba::tchar* info);
+	UBA_API uba::Trace* SessionServer_GetTrace(uba::SessionServer* server);
 	UBA_API uba::u32 SessionServer_TaskBegin(uba::SessionServer* server, const uba::tchar* description, const uba::tchar* details, uba::u32 color);
 	UBA_API void SessionServer_TaskHint(uba::SessionServer* server, uba::u32 taskId, const uba::tchar* hint);
 	UBA_API void SessionServer_TaskEnd(uba::SessionServer* server, uba::u32 taskId, bool success);
@@ -179,6 +182,14 @@ extern "C"
 	UBA_API const uba::tchar* CacheResult_GetLogLine(uba::CacheResult* result, uba::u32 index);
 	UBA_API uba::u32 CacheResult_GetLogLineType(uba::CacheResult* result, uba::u32 index);
 	UBA_API void CacheResult_Delete(uba::CacheResult* result);
+
+	// Trace (automatically created by session if not provided)
+	UBA_API uba::Trace* Trace_Create(const uba::tchar* name);
+	UBA_API uba::u32 Trace_TaskBegin(uba::Trace* trace, const uba::tchar* description, const uba::tchar* details, uba::u32 color);
+	UBA_API void Trace_TaskHint(uba::Trace* trace, uba::u32 taskId, const uba::tchar* hint);
+	UBA_API void Trace_TaskEnd(uba::Trace* trace, uba::u32 taskId, bool success);
+	UBA_API void Trace_UpdateStatus(uba::Trace* trace, uba::u32 statusRow, uba::u32 statusColumn, const uba::tchar* statusText, uba::LogEntryType statusType, const uba::tchar* statusLink);
+	UBA_API void Trace_Destroy(uba::Trace* trace, const uba::tchar* writeFile);
 
 	// Misc
 	using Uba_CustomAssertHandler = void(const uba::tchar* text);
