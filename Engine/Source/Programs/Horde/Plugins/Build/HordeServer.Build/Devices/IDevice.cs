@@ -333,6 +333,11 @@ namespace HordeServer.Devices
 		public string? Notes { get; }
 
 		/// <summary>
+		/// Metadata tags on the device
+		/// </summary>
+		public List<string>? Tags { get; }
+
+		/// <summary>
 		/// Whether the device requires a clean
 		/// </summary>
 		public bool? CleanRequired { get; }

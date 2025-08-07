@@ -197,12 +197,15 @@ namespace HordeServer.Devices
 			[BsonIgnoreIfNull]
 			public int? Version { get; set; }
 
+			[BsonIgnoreIfNull]
+			public List<string>? Tags { get; set; }
+
 			[BsonConstructor]
 			private DeviceDocument()
 			{
 			}
 
-			public DeviceDocument(DeviceId id, DevicePlatformId platformId, DevicePoolId poolId, string name, bool enabled, string? address, string? modelId, UserId? userId)
+			public DeviceDocument(DeviceId id, DevicePlatformId platformId, DevicePoolId poolId, string name, bool enabled, string? address, string? modelId, UserId? userId, List<string>? tags)
 			{
 				Id = id;
 				PlatformId = platformId;
@@ -213,6 +216,7 @@ namespace HordeServer.Devices
 				ModelId = modelId;
 				ModifiedByUser = userId?.ToString();
 				Version = CurrentVersion;
+				Tags = tags;
 			}
 		}
 
@@ -482,9 +486,9 @@ namespace HordeServer.Devices
 		}
 
 		/// <inheritdoc/>
-		public async Task<IDevice?> TryAddDeviceAsync(DeviceId id, string name, DevicePlatformId platformId, DevicePoolId poolId, bool? enabled, string? address, string? modelId, UserId? userId)
+		public async Task<IDevice?> TryAddDeviceAsync(DeviceId id, string name, DevicePlatformId platformId, DevicePoolId poolId, bool? enabled, string? address, string? modelId, UserId? userId, List<string>? tags = null)
 		{
-			DeviceDocument newDevice = new DeviceDocument(id, platformId, poolId, name, enabled ?? true, address, modelId, userId);
+			DeviceDocument newDevice = new DeviceDocument(id, platformId, poolId, name, enabled ?? true, address, modelId, userId, tags);
 			await _devices.InsertOneAsync(newDevice);
 			return newDevice;
 		}
@@ -550,7 +554,7 @@ namespace HordeServer.Devices
 		}
 
 		/// <inheritdoc/>
-		public async Task UpdateDeviceAsync(DeviceId deviceId, DevicePoolId? newPoolId, string? newName, string? newAddress, string? newModelId, string? newNotes, bool? newEnabled, bool? newProblem, bool? newMaintenance, UserId? modifiedByUserId = null, string? message = null)
+		public async Task UpdateDeviceAsync(DeviceId deviceId, DevicePoolId? newPoolId, string? newName, string? newAddress, string? newModelId, string? newNotes, bool? newEnabled, bool? newProblem, bool? newMaintenance, UserId? modifiedByUserId = null, string? message = null, List<string>? newTags = null)
 		{
 			UpdateDefinitionBuilder<DeviceDocument> updateBuilder = Builders<DeviceDocument>.Update;
 			List<UpdateDefinition<DeviceDocument>> updates = new List<UpdateDefinition<DeviceDocument>>();
@@ -740,6 +744,11 @@ namespace HordeServer.Devices
 				}
 			}
 
+			if (newTags != null)
+			{
+				updates.Add(updateBuilder.Set(x => x.Tags, newTags));
+			}
+
 			if (updates.Count > 0)
 			{
 				await _devices.FindOneAndUpdateAsync<DeviceDocument>(x => x.Id == deviceId, updateBuilder.Combine(updates));
@@ -923,10 +932,8 @@ namespace HordeServer.Devices
 			// filter out currently reserved devices
 			poolDevices = poolDevices.FindAll(x => poolReservations.FirstOrDefault(p => p.Devices.Contains(x.Id)) == null);
 
-			int availablePoolDevices = poolDevices.Count;
-
 			// sort to use last reserved first to cycle devices
-			poolDevices.Sort((a, b) =>
+			Comparison<DeviceDocument> rankByLastReservationTime = (a, b) =>
 			{
 				DateTime? aTime = a.ReservationTimeUtc;
 				DateTime? bTime = b.ReservationTimeUtc;
@@ -946,8 +953,10 @@ namespace HordeServer.Devices
 				}
 
 				return aTime < bTime ? -1 : 1;
+			};
 
-			});
+			
+			poolDevices.Sort(rankByLastReservationTime);
 
 			if (existing?.ProblemDevice != null)
 			{
@@ -956,9 +965,74 @@ namespace HordeServer.Devices
 
 			foreach (DeviceRequestData data in request)
 			{
-				DeviceDocument? device = poolDevices.FirstOrDefault(a =>
+				List<DeviceDocument> rankedDevices = new List<DeviceDocument>(poolDevices);
+				
+				if (data.Tags != null)
 				{
+					bool hasPreferences = data.Tags.PreferredTags != null && data.Tags.PreferredTags.Count != 0;
+					bool hasUndesired = data.Tags.UndesiredTags != null && data.Tags.UndesiredTags.Count != 0;
 
+					if (hasPreferences || hasUndesired)
+					{
+						// if there are preferred or undesired tags in the request, sort the devices by ranking preferred highest, undesired lowest.
+						// if a device happens to have both a preferred and undesired tag, it's sort order will be ignored
+						rankedDevices.Sort((a, b) =>
+						{
+							int aPreferred = hasPreferences && a.Tags?.Count > 0 ? data.Tags.PreferredTags!.Count(tag => a.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase)) : 0;
+							int aUndesired = hasUndesired && a.Tags?.Count > 0 ? data.Tags.UndesiredTags!.Count(tag => a.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase)) : 0;
+							
+							int bPreferred = hasPreferences && b.Tags?.Count > 0 ? data.Tags.PreferredTags!.Count(tag => b.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase)) : 0;
+							int bUndesired = hasUndesired && b.Tags?.Count > 0 ? data.Tags.UndesiredTags!.Count(tag => b.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase)) : 0;
+
+							bool aIsPreferred = aPreferred > 0 && aUndesired == 0;
+							bool bIsPreferred = bPreferred > 0 && bUndesired == 0;
+							
+							bool aIsUndesired = aUndesired > 0 && aPreferred == 0;
+							bool bIsUndesired = bUndesired > 0 && bPreferred == 0;
+
+							// Sort preferred up
+							if (aIsPreferred && !bIsPreferred)
+							{
+								return -1;
+							}
+							if (bIsPreferred && !aIsPreferred)
+							{
+								return 1;
+							}
+							if (aIsPreferred && bIsPreferred)
+							{
+								if (aPreferred == bPreferred)
+								{
+									return rankByLastReservationTime(a, b);
+								}
+								return aPreferred > bPreferred ? -1 : 1;
+							}
+
+							// Sort undesired down
+							if (aIsUndesired && !bIsUndesired)
+							{
+								return 1;
+							}
+							if (bIsUndesired && !aIsUndesired)
+							{
+								return -1;
+							}
+							if (aIsUndesired && bIsUndesired)
+							{
+								if (aUndesired == bUndesired)
+								{
+									return rankByLastReservationTime(a, b);
+								}
+								return aUndesired > bUndesired ? 1 : -1;
+							}
+
+							return rankByLastReservationTime(a, b);
+						});
+					}
+				}
+				
+				DeviceDocument? device = rankedDevices.FirstOrDefault(a =>
+				{
 					if (allocated.Contains(a.Id) || a.PlatformId != data.PlatformId)
 					{
 						return false;
@@ -979,6 +1053,25 @@ namespace HordeServer.Devices
 						return false;
 					}
 
+					if (data.Tags != null)
+					{
+						if (data.Tags.RequiredTags != null && data.Tags.RequiredTags.Count > 0)
+						{
+							if (!data.Tags.RequiredTags.All(tag => a.Tags != null && a.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase)))
+							{
+								return false;
+							}
+						}
+
+						if (data.Tags.BlockedTags != null && data.Tags.BlockedTags.Count > 0)
+						{
+							if (data.Tags.BlockedTags.Any(tag => a.Tags != null && a.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase)))
+							{
+								return false;
+							}
+						}
+					}
+					
 					return true;
 				});
 

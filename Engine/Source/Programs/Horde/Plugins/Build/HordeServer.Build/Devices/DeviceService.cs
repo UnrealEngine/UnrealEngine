@@ -397,15 +397,15 @@ namespace HordeServer.Devices
 		/// <param name="modelId">Vendor model id</param>
 		/// <param name="userId">User adding the device</param>
 		/// <returns></returns>
-		public async Task<IDevice?> TryCreateDeviceAsync(DeviceId id, string name, DevicePlatformId platformId, DevicePoolId poolId, bool? enabled, string? address, string? modelId, UserId? userId = null)
+		public async Task<IDevice?> TryCreateDeviceAsync(DeviceId id, string name, DevicePlatformId platformId, DevicePoolId poolId, bool? enabled, string? address, string? modelId, UserId? userId = null, List<string>? tags = null)
 		{
-			return await _devices.TryAddDeviceAsync(id, name, platformId, poolId, enabled, address, modelId, userId);
+			return await _devices.TryAddDeviceAsync(id, name, platformId, poolId, enabled, address, modelId, userId, tags);
 		}
 
 		/// <summary>
 		/// Update a device
 		/// </summary>
-		public async Task UpdateDeviceAsync(DeviceId deviceId, DevicePoolId? newPoolId = null, string? newName = null, string? newAddress = null, string? newModelId = null, string? newNotes = null, bool? newEnabled = null, bool? newProblem = null, bool? newMaintenance = null, UserId? modifiedByUserId = null, string? message = null)
+		public async Task UpdateDeviceAsync(DeviceId deviceId, DevicePoolId? newPoolId = null, string? newName = null, string? newAddress = null, string? newModelId = null, string? newNotes = null, bool? newEnabled = null, bool? newProblem = null, bool? newMaintenance = null, UserId? modifiedByUserId = null, string? message = null, List<string>? newTags = null)
 		{
 			if (newProblem == true)
 			{
@@ -415,7 +415,7 @@ namespace HordeServer.Devices
 					await TryUpdateReservationAsync(reservation.Id, problemDevice: deviceId);
 				}
 			}
-			await _devices.UpdateDeviceAsync(deviceId, newPoolId, newName, newAddress, newModelId, newNotes, newEnabled, newProblem, newMaintenance, modifiedByUserId, message);
+			await _devices.UpdateDeviceAsync(deviceId, newPoolId, newName, newAddress, newModelId, newNotes, newEnabled, newProblem, newMaintenance, modifiedByUserId, message, newTags);
 		}
 
 		/// <summary>

@@ -233,6 +233,11 @@ namespace EpicGames.Horde.Devices
 		/// The vendor model id of the device
 		/// </summary>
 		public string? ModelId { get; set; }
+
+		/// <summary>
+		/// Any tags associated with the device
+		/// </summary>
+		public List<string>? Tags { get; set; } = null;
 	}
 
 	/// <summary>
@@ -328,6 +333,11 @@ namespace EpicGames.Horde.Devices
 		public string? Notes { get; set; }
 
 		/// <summary>
+		/// Metadata tags on the device
+		/// </summary>
+		public List<string>? Tags { get; set; }
+
+		/// <summary>
 		/// If the device has a marked problem
 		/// </summary>
 		public DateTime? ProblemTime { get; set; }
@@ -380,7 +390,7 @@ namespace EpicGames.Horde.Devices
 		/// <summary>
 		/// Device response constructor
 		/// </summary>
-		public GetDeviceResponse(string id, string platformId, string poolId, string name, bool enabled, string? address, string? modelId, string? modifiedByUser, string? notes, DateTime? problemTime, DateTime? maintenanceTime, List<GetDeviceUtilizationResponse>? utilization, string? checkedOutByUser = null, DateTime? checkOutTime = null, DateTime? checkOutExpirationTime = null, bool? cleanRequired = null, DateTime? cleanStartTime = null, DateTime? cleanFinishTime = null)
+		public GetDeviceResponse(string id, string platformId, string poolId, string name, bool enabled, string? address, string? modelId, string? modifiedByUser, string? notes, DateTime? problemTime, DateTime? maintenanceTime, List<GetDeviceUtilizationResponse>? utilization, string? checkedOutByUser = null, DateTime? checkOutTime = null, DateTime? checkOutExpirationTime = null, bool? cleanRequired = null, DateTime? cleanStartTime = null, DateTime? cleanFinishTime = null, List<string>? tags = null)
 		{
 			Id = id;
 			Name = name;
@@ -400,6 +410,7 @@ namespace EpicGames.Horde.Devices
 			CleanRequired = cleanRequired;
 			CleanStartTime = cleanStartTime;
 			CleanFinishTime = cleanFinishTime;
+			Tags = tags;
 		}
 	}
 
@@ -452,6 +463,11 @@ namespace EpicGames.Horde.Devices
 		/// Additional message to attach to this request
 		/// </summary>
 		public string? Message { get; set; }
+
+		/// <summary>
+		/// Tags on the device
+		/// </summary>
+		public List<string>? Tags { get; set; }
 	}
 
 	/// <summary>
@@ -488,6 +504,59 @@ namespace EpicGames.Horde.Devices
 	}
 
 	/// <summary>
+	/// Device tags request object
+	/// </summary>
+	public class DeviceTagsRequest
+	{
+		/// <summary>
+		/// Only devices with these tags will be considered for reservation
+		/// </summary>
+		public List<string>? RequiredTags { get; set; }
+
+		/// <summary>
+		/// Devices with these tags will be preferred over devices without them, but are not explicitly required
+		/// </summary>
+		public List<string>? PreferredTags { get; set; }
+
+		/// <summary>
+		/// Devices with these tags will be considered, but only as a last resort
+		/// </summary>
+		public List<string>? UndesiredTags { get; set; }
+
+		/// <summary>
+		/// Devices with these tags will not be considered for reservation
+		/// </summary>
+		public List<string>? BlockedTags { get; set; }
+
+		/// <summary>
+		/// Returns any duplicate tag entries
+		/// </summary>
+		public HashSet<string> GetDuplicateEntries() 
+		{
+			List<List<string>?> tagSets = new List<List<string>?>() { RequiredTags, PreferredTags, UndesiredTags, BlockedTags };
+			HashSet<string> seenTags = new HashSet<string>();
+			HashSet<string> duplicateTags = new HashSet<string>();
+
+			foreach (List<string>? set in tagSets)
+			{
+				if (set == null)
+				{
+					continue;
+				}
+				foreach (string tag in set)
+				{
+					if (!seenTags.Add(tag))
+					{
+						duplicateTags.Add(tag);
+					}
+				}
+			}
+
+			return duplicateTags;
+		}
+	}
+
+	/// <summary>
 	/// Device reservation request object
 	/// </summary>
 	public class DeviceReservationRequest
@@ -507,6 +576,11 @@ namespace EpicGames.Horde.Devices
 		/// The optional vendor model ids to exclude for this device
 		/// </summary>
 		public List<string>? ExcludeModels { get; set; }
+
+		/// <summary>
+		/// Desired device tags for this device
+		/// </summary>
+		public DeviceTagsRequest? Tags { get; set; } = null;
 	}
 
 	/// <summary>
@@ -881,6 +955,10 @@ namespace EpicGames.Horde.Devices
 		/// </summary>
 		public string? DeviceName { get; set; } = null;
 
+		/// <summary>
+		/// Desired metadata of the device
+		/// </summary>
+		public DeviceTagsRequest? Tags { get; set; } = null;
 	}
 
 	/// <summary>

@@ -38,15 +38,22 @@ namespace HordeServer.Devices
 		public string? DeviceName { get; set; } = null;
 
 		/// <summary>
+		/// Desired Tags of the device
+		/// </summary>
+		public DeviceTagsRequest? Tags { get; set; } = null;
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
-		public DeviceRequestData(DevicePlatformId platformId, string requestedPlatform, List<string>? includeModels = null, List<string>? excludeModels = null, string? deviceName = null)
+		public DeviceRequestData(DevicePlatformId platformId, string requestedPlatform, List<string>? includeModels = null, List<string>? excludeModels = null,
+			string? deviceName = null, DeviceTagsRequest? tags = null)
 		{
 			PlatformId = platformId;
 			IncludeModels = includeModels ?? new List<string>();
 			ExcludeModels = excludeModels ?? new List<string>();
 			RequestedPlatform = requestedPlatform;
 			DeviceName = deviceName;
+			Tags = tags;
 		}
 	}
 
@@ -86,7 +93,7 @@ namespace HordeServer.Devices
 		/// <param name="address">The network address or hostname the device can be reached at</param>
 		/// <param name="modelId">The vendor model id of the device</param>
 		/// <param name="userId">The user adding the device</param>
-		Task<IDevice?> TryAddDeviceAsync(DeviceId id, string name, DevicePlatformId platformId, DevicePoolId poolId, bool? enabled, string? address, string? modelId, UserId? userId);
+		Task<IDevice?> TryAddDeviceAsync(DeviceId id, string name, DevicePlatformId platformId, DevicePoolId poolId, bool? enabled, string? address, string? modelId, UserId? userId, List<string>? tags = null);
 
 		/// <summary>
 		/// Update a device
@@ -102,7 +109,7 @@ namespace HordeServer.Devices
 		/// <param name="newMaintenance">Whether to set or clear maintenance state</param>
 		/// <param name="modifiedByUserId">The user who is updating the device</param>
 		/// <param name="message">Attached a message to the log of the device</param>
-		Task UpdateDeviceAsync(DeviceId deviceId, DevicePoolId? newPoolId, string? newName, string? newAddress, string? newModelId, string? newNotes, bool? newEnabled, bool? newProblem, bool? newMaintenance, UserId? modifiedByUserId = null, string? message = null);
+		Task UpdateDeviceAsync(DeviceId deviceId, DevicePoolId? newPoolId, string? newName, string? newAddress, string? newModelId, string? newNotes, bool? newEnabled, bool? newProblem, bool? newMaintenance, UserId? modifiedByUserId = null, string? message = null, List<string>? newTags = null);
 
 		/// <summary>
 		/// Updates a device's cleaning status
