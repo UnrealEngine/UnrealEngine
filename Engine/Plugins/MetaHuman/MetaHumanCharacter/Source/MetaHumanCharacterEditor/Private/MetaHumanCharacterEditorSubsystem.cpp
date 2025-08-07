@@ -259,9 +259,14 @@ namespace UE::MetaHuman
 		// get the raw data from the supplied texture
 		TArray<uint8> OutBytes;
 
+		if (!InTexture)
+		{
+			return OutBytes;
+		}
+
 		const FTexturePlatformData* PlatformData = InTexture->GetPlatformData();
 
-		if (!InTexture || !PlatformData || PlatformData->Mips.Num() == 0)
+		if (!PlatformData || PlatformData->Mips.Num() == 0)
 		{
 			return OutBytes;
 		}
