@@ -304,6 +304,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	MOVIERENDERPIPELINECORE_API bool IsDisabled() const;
 
+	/**
+	 * Gets any validation errors that the node generated. Validation errors will halt the active render, if any. Called on the fully-evaluated
+	 * node post-evaluation. Returns true if there were any errors (added to OutValidationErrors), else false.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
+	MOVIERENDERPIPELINECORE_API virtual bool GetNodeValidationErrors(const FName& InBranchName, const UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<FText>& OutValidationErrors) const;
+
 #if WITH_EDITOR
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
 	int32 GetNodePosX() const { return NodePosX; }
@@ -509,4 +516,29 @@ public:
 
 	/** Returns true if this node has finished its export process, else false. */
 	virtual bool HasFinishedExporting() = 0;
+};
+
+UINTERFACE(MinimalAPI, NotBlueprintable)
+class UMovieGraphEvaluationNodeInjector : public UInterface
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Provides the interface that nodes must implement if they need to inject additional nodes into the graph at various points in the
+ * graph evaluation cycle.
+ */
+class IMovieGraphEvaluationNodeInjector : public IInterface
+{
+	GENERATED_BODY()
+
+public:
+	/**
+	 * Injects nodes into the EVALUATED graph. Called on the fully evaluated node. All new nodes should be outered to InEvaluatedConfig. Because these
+	 * nodes are injected post-evaluation, the movie pipeline will be immediately shut down if any of the returned nodes already exist in the branch
+	 * (having two nodes of the same type in the same branch post-evaluation is not allowed). Note that modifying the Globals branch is not typically
+	 * advised because at this stage, it has already been merged into all other branches.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Evaluation")
+	MOVIERENDERPIPELINECORE_API virtual void InjectNodesPostEvaluation(const FName& InBranchName, UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<UMovieGraphSettingNode*>& OutInjectedNodes);
 };

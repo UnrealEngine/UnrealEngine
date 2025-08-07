@@ -45,8 +45,11 @@ void UMovieGraphDefaultRenderer::SetupRenderingPipelineForShot(UMoviePipelineExe
 	{
 		TSubclassOf<UMovieGraphRenderPassNode> ClassType;
 
-		/** Maps a named branch to the specific render pass node that is assigned to render it. */
-		TMap<FMovieGraphRenderDataIdentifier, TWeakObjectPtr<UMovieGraphRenderPassNode>> BranchRenderers;
+		/**
+		 * Maps a named branch to the specific render pass nodes that are assigned to render it. Typically there is only one render pass node of a
+		 * given class type in the same branch; however, there are exceptions when node instance names are used (eg, burn-in nodes).
+		 */
+		TMap<FMovieGraphRenderDataIdentifier, TArray<TWeakObjectPtr<UMovieGraphRenderPassNode>>> BranchRenderers;
 	};
 
 	TArray<FMovieGraphPass> OutputPasses;
@@ -103,7 +106,6 @@ void UMovieGraphDefaultRenderer::SetupRenderingPipelineForShot(UMoviePipelineExe
 
 		for (UMovieGraphRenderPassNode* RenderPassNode : Renderers)
 		{
-
 			FMovieGraphPass* ExistingPass = OutputPasses.FindByPredicate([RenderPassNode](const FMovieGraphPass& Pass)
 				{ return Pass.ClassType == RenderPassNode->GetClass(); });
 			
@@ -119,7 +121,7 @@ void UMovieGraphDefaultRenderer::SetupRenderingPipelineForShot(UMoviePipelineExe
 
 			IdentifierToLayerIndex.Add(Identifier, RenderLayerIndex++);
 			
-			ExistingPass->BranchRenderers.Add(Identifier, RenderPassNode);
+			ExistingPass->BranchRenderers.FindOrAdd(Identifier).Add(RenderPassNode);
 		}
 	}
 
@@ -134,26 +136,28 @@ void UMovieGraphDefaultRenderer::SetupRenderingPipelineForShot(UMoviePipelineExe
 		
 		FMovieGraphRenderPassSetupData SetupData;
 		SetupData.Renderer = this;
-		//UE_LOG(LogMovieRenderPipeline, Warning, TEXT("\tRenderer Class: %s"), *Pass.ClassType->GetName());
-		for (const TTuple<FMovieGraphRenderDataIdentifier, TWeakObjectPtr<UMovieGraphRenderPassNode>>& BranchRenderer : Pass.BranchRenderers)
+		
+		for (const TTuple<FMovieGraphRenderDataIdentifier, TArray<TWeakObjectPtr<UMovieGraphRenderPassNode>>>& BranchRenderer : Pass.BranchRenderers)
 		{
-			for (int32 CameraIndex = 0; CameraIndex < CameraIndexes.Num(); CameraIndex++)
+			// Generate setup data for every render node / camera combination
+			for (const TWeakObjectPtr<UMovieGraphRenderPassNode>& RenderNode : BranchRenderer.Value)
 			{
-				FMovieGraphRenderPassLayerData& LayerData = SetupData.Layers.AddDefaulted_GetRef();
-				LayerData.BranchName = BranchRenderer.Key.RootBranchName;
-				LayerData.LayerName = BranchRenderer.Key.LayerName;
-				LayerData.LayerIndex = *IdentifierToLayerIndex.Find(BranchRenderer.Key);
-				LayerData.RenderPassNode = BranchRenderer.Value;
-				// Result could be -1 or 0...n
-				LayerData.CameraIndex = CameraIndexes[CameraIndex]; 
-				LayerData.NumCameras = CameraIndexes.Num();
+				for (int32 CameraIndex = 0; CameraIndex < CameraIndexes.Num(); CameraIndex++)
+				{
+					FMovieGraphRenderPassLayerData& LayerData = SetupData.Layers.AddDefaulted_GetRef();
+					LayerData.BranchName = BranchRenderer.Key.RootBranchName;
+					LayerData.LayerName = BranchRenderer.Key.LayerName;
+					LayerData.LayerIndex = *IdentifierToLayerIndex.Find(BranchRenderer.Key);
+					LayerData.RenderPassNode = RenderNode;
+					// Result could be -1 or 0...n
+					LayerData.CameraIndex = CameraIndexes[CameraIndex]; 
+					LayerData.NumCameras = CameraIndexes.Num();
 				
-				// We provide the name here so that the setup functions of the renderers can create RenderLayerIdentifiers.
-				UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GetCameraInfo(LayerData.CameraIndex);
-				LayerData.CameraName = CameraInfo.CameraName;
+					// We provide the name here so that the setup functions of the renderers can create RenderLayerIdentifiers.
+					UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GetCameraInfo(LayerData.CameraIndex);
+					LayerData.CameraName = CameraInfo.CameraName;
+				}
 			}
-				
-			// UE_LOG(LogMovieRenderPipeline, Warning, TEXT("\t\tBranch Name: %s"), *LayerBranchName.ToString());
 		}
 
 		UMovieGraphRenderPassNode* RenderPassCDO = Pass.ClassType->GetDefaultObject<UMovieGraphRenderPassNode>();

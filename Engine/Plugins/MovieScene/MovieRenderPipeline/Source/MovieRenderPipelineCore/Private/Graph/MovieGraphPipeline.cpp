@@ -117,7 +117,7 @@ void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMo
 	else
 	{
 		// Although the evaluated graph was created for Unreal Insights, it will lead to a general failure to initialize the pipeline.
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Unable to initialize Movie Pipeline. The following error was encountered: %s"), *OutError);
+		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Unable to initialize Movie Pipeline. The following error(s) were encountered: %s"), *OutError);
 	}
 
 	// Create instances of our different classes from the InitConfig

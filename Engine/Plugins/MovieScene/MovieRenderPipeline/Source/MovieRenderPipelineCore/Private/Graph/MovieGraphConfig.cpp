@@ -2200,7 +2200,46 @@ UMovieGraphEvaluatedConfig* UMovieGraphConfig::CreateFlattenedGraph(const FMovie
 		}		
 	}
 
-	// Now that we have traversed the graph and flattened it, we need to give nodes a chance to perform a Post-Load type upgrade to the flattened graph.
+	// Give the IMovieGraphEvaluationNodeInjector interface a chance to inject nodes now that the evaluation has finished.
+	for (TPair<FName, FMovieGraphEvaluatedBranchConfig>& Pair : NewContext->BranchConfigMapping)
+	{
+		const FName& BranchName = Pair.Key;
+		FMovieGraphEvaluatedBranchConfig& BranchConfig = Pair.Value;
+
+		TArray<UMovieGraphSettingNode*> InjectedNodes;
+		
+		for (const TObjectPtr<UMovieGraphNode>& Node : BranchConfig.GetNodes())
+		{
+			if (IMovieGraphEvaluationNodeInjector* NodeInjector = Cast<IMovieGraphEvaluationNodeInjector>(Node))
+			{
+				NodeInjector->InjectNodesPostEvaluation(BranchName, NewContext, InjectedNodes);
+			}
+		}
+
+		// Add the injected nodes, but make sure that there isn't a node of the same instance name + type already in the branch.
+		for (UMovieGraphSettingNode* InjectedNode : InjectedNodes)
+		{
+			TArray<TObjectPtr<UMovieGraphNode>>& NodesWithInstanceName = BranchConfig.NamedNodes.FindOrAdd(InjectedNode->GetNodeInstanceName()).NodeInstances;
+
+			for (const TObjectPtr<UMovieGraphNode>& ExistingNode : NodesWithInstanceName)
+			{
+				if (ExistingNode && (ExistingNode->GetClass() == InjectedNode->GetClass()))
+				{
+					const FText InvalidNodeTypesError = FText::Format(LOCTEXT("TraversalError_SameTypeSameBranchConflict", "Found multiple nodes with type [{0}] and the same instance name [{1}] on the same branch [{2}]. Some may have been injected by other nodes. Aborting graph evaluation."),
+						{ FText::FromString(InjectedNode->GetClass()->GetName()), FText::FromString(InjectedNode->GetNodeInstanceName()), FText::FromName(BranchName) });
+					UE_LOG(LogMovieRenderPipeline, Error, TEXT("%s"), *InvalidNodeTypesError.ToString());
+					OutError = InvalidNodeTypesError.ToString();
+					return nullptr;
+				}
+			}
+			
+			NodesWithInstanceName.Add(InjectedNode);
+		}
+
+		InjectedNodes.Reset();
+	}
+
+	// We need to give nodes a chance to perform a Post-Load type upgrade to the flattened graph.
 	// This is because their scripting pipeline may have modified the source graph this flattened graph was created from to set legacy properties,
 	// so we need to give the flattened graphs a chance to migrate that data and warn the user of the need to update their scripts.
 	for (const TPair<FName, FMovieGraphEvaluatedBranchConfig>& Pair : NewContext->BranchConfigMapping)
@@ -2212,6 +2251,29 @@ UMovieGraphEvaluatedConfig* UMovieGraphConfig::CreateFlattenedGraph(const FMovie
 				Setting->PostFlatten();	
 			}
 		}
+	}
+
+	// Check all nodes for validation errors. If any, these will be logged, and the render will be halted.
+	TArray<FText> ValidationErrors;
+	for (const TPair<FName, FMovieGraphEvaluatedBranchConfig>& Pair : NewContext->BranchConfigMapping)
+	{
+		for (UMovieGraphNode* Node : Pair.Value.GetNodes())
+		{
+			if (UMovieGraphSettingNode* Setting = Cast<UMovieGraphSettingNode>(Node))
+			{
+				Setting->GetNodeValidationErrors(Pair.Key, NewContext, ValidationErrors);
+			}
+		}
+	}
+
+	if (!ValidationErrors.IsEmpty())
+	{
+		const FText AllValidationErrors = FText::Join(INVTEXT("\n"), ValidationErrors);
+		const FText ValidationErrorMsg = FText::Format(LOCTEXT("TraversalError_NodeValidationErrors", "Found node validation errors while evaluating the graph.\n{0}"), AllValidationErrors);
+		
+		OutError = ValidationErrorMsg.ToString();
+		
+		return nullptr;
 	}
 
 	// Update the evaluated config with all of the evaluated variable values. These values are typically only used by scripting or blueprints.

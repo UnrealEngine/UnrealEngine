@@ -432,6 +432,12 @@ bool UMovieGraphNode::IsDisabled() const
 	return bIsDisabled;
 }
 
+bool UMovieGraphNode::GetNodeValidationErrors(const FName& InBranchName, const UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<FText>& OutValidationErrors) const
+{
+	// No validation errors by default
+	return false;
+}
+
 #if WITH_EDITOR
 FLinearColor UMovieGraphNode::GetNodeTitleColor() const
 {
@@ -639,4 +645,9 @@ TArray<FMovieGraphPinProperties> UMovieGraphSettingNode::GetOutputPinProperties(
 	TArray<FMovieGraphPinProperties> Properties;
 	Properties.Add(FMovieGraphPinProperties::MakeBranchProperties());
 	return Properties;
+}
+
+void IMovieGraphEvaluationNodeInjector::InjectNodesPostEvaluation(const FName& InBranchName, UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<UMovieGraphSettingNode*>& OutInjectedNodes)
+{
+	
 }

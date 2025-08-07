@@ -14,8 +14,12 @@ class UMovieGraphBurnInWidget;
 class UMovieGraphDefaultRenderer;
 struct FMovieGraphRenderPassLayerData;
 
-/** A node which generates a widget burn-in, rendered to a standalone image or composited on top of a render layer. */
-UCLASS(MinimalAPI)
+/**
+ * A node which generates a widget burn-in, rendered to a standalone image or composited on top of a render layer.
+ *
+ * DEPRECATED. Use the burn-in settings on output nodes instead to generate burn-ins.
+ */
+UCLASS(MinimalAPI, Hidden, HideDropdown)
 class UMovieGraphBurnInNode : public UMovieGraphWidgetRendererBaseNode
 {
 	GENERATED_BODY()
@@ -80,6 +84,74 @@ protected:
 	virtual FString GetRendererNameImpl() const override { return RendererName; }
 	UE_API virtual void TeardownImpl() override;
 	// ~UMovieGraphRenderPassNode Interface
+};
+
+/**
+ * A node which generates a widget burn-in, rendered to a standalone image or composited on top of a render layer.
+ *
+ * This node is not meant to be added by the user directly. Instead, it's injected into the graph by a specific output node (eg, JPG). It can control
+ * which output type(s) write it out (see the OutputRestriction property).
+ * 
+ */
+UCLASS(MinimalAPI, Hidden, HideDropdown)
+class UMovieGraphOutputBurnInNode : public UMovieGraphBurnInNode
+{
+	GENERATED_BODY()
+
+public:
+	UE_API UMovieGraphOutputBurnInNode() = default;
+
+	// UMovieGraphSettingNode Interface
+	virtual FString GetNodeInstanceName() const override;
+	// ~UMovieGraphSettingNode Interface
+
+	// UMovieGraphNode Interface
+#if WITH_EDITOR
+	virtual FText GetNodeTitle(const bool bGetDescriptive) const override;
+#endif
+	virtual bool GetNodeValidationErrors(const FName& InBranchName, const UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<FText>& OutValidationErrors) const override;
+	// ~UMovieGraphNode Interface
+
+protected:
+	virtual TArray<FSoftClassPath> GetOutputTypeRestrictionsImpl() const override;
+	virtual FString GetRendererNameImpl() const override;
+
+	// UMovieGraphWidgetRendererBaseNode Interface
+	UE_API virtual FString GetFileNameFormatOverride() const override;
+	UE_API virtual FString GetLayerNameOverride() const override;
+	// ~UMovieGraphWidgetRendererBaseNode Interface
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_OutputName : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_FileNameFormat : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_OutputRestriction : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_LayerNameFormat : 1;
+	
+	/**
+	 * The name of the output that is associated with this burn-in (eg, "JPG"). Will be used as the instance name for the node, so it should be
+	 * unique if multiple burn-in nodes need to co-exist in the same branch.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta=(EditCondition="bOverride_OutputName"))
+	FString OutputName;
+
+	/** The type(s) of nodes that can write out this burn-in. If no output types are specified, all active output types will write out the burn-in. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta=(EditCondition="bOverride_OutputRestriction"))
+	FSoftClassPath OutputRestriction;
+
+	/** If not composited, this is the format string used for the file name that the burn-in is written to. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta=(EditCondition="bOverride_FileNameFormat"))
+	FString FileNameFormat = "{sequence_name}.{layer_name}.{frame_number}";
+
+	/** For multi-layer output formats, this is the format string used to generate the layer name. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta=(EditCondition="bOverride_LayerNameFormat"))
+	FString LayerNameFormat;
 };
 
 #undef UE_API

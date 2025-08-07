@@ -57,6 +57,12 @@ public:
 	**/
 	virtual int32 GetCoolingDownFrameCount() const { return 0; }
 
+	/**
+	 * Gets the type(s) of output nodes that are allowed to process/output the pixel data originating from this node. Typically the return value is
+	 * an empty array, meaning that all output nodes process the data.
+	 */
+	TArray<FSoftClassPath> GetOutputTypeRestrictions() const { return GetOutputTypeRestrictionsImpl(); }
+
 #if WITH_EDITOR
 	virtual FText GetMenuCategory() const override
 	{
@@ -83,4 +89,5 @@ protected:
 	virtual void RenderImpl(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData) {}
 	virtual void GatherOutputPassesImpl(UMovieGraphEvaluatedConfig* InConfig, TArray<FMovieGraphRenderDataIdentifier>& OutExpectedPasses) const {}
 	virtual int32 GetNumSceneViewsRenderedImpl() const { return 0; }
+	virtual TArray<FSoftClassPath> GetOutputTypeRestrictionsImpl() const { return {}; } 
 };

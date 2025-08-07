@@ -46,7 +46,6 @@ protected:
 		virtual int32 GetCompositingSortOrder() const = 0;
 		virtual UMovieGraphWidgetRendererBaseNode* GetParentNode(UMovieGraphEvaluatedConfig* InConfig) const;
 
-
 	protected:
 		FMovieGraphRenderPassLayerData LayerData;
 
@@ -66,6 +65,12 @@ protected:
 protected:
 	/** Generate a new pass that the widget renderer will use. */
 	virtual TUniquePtr<FMovieGraphWidgetPass> GeneratePass() PURE_VIRTUAL(UMovieGraphWidgetRendererBaseNode::GeneratePass, return nullptr;);
+
+	/** Gets the file name that the render will write to if not performing a composite. */
+	UE_API virtual FString GetFileNameFormatOverride() const;
+
+	/** Gets the layer name this render will use when writing to multi-layer formats. An empty string means no override, and the default will be used . */
+	UE_API virtual FString GetLayerNameOverride() const;
 	
 	// UMovieGraphRenderPassNode Interface
 	UE_API virtual void SetupImpl(const FMovieGraphRenderPassSetupData& InSetupData) override;

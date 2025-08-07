@@ -441,6 +441,9 @@ namespace UE::MovieGraph
 		*/
 		FString Debug_OverrideFilename;
 
+		/** Specifies the filename format that this sample should use when being written to disk. Not used for debug like Debug_OverrideFilename. */
+		FString FilenameFormatOverride;
+
 		/** Set this to true for every sample if an accumulator is required (ie: has temporal/spatial sub-samples, or high res tiling). */
 		bool bRequiresAccumulator;
 
@@ -502,6 +505,12 @@ namespace UE::MovieGraph
 		 * exact layer name may be needed.
 		 */
 		FString LayerNameOverride;
+
+		/**
+		 * Specifies the output node class(es) that can output this sample. If this array is empty, this sample will be processed by all
+		 * output nodes (which is typical).
+		 */
+		TArray<FSoftClassPath> OutputTypeRestrictions;
 	};
 
 	/**

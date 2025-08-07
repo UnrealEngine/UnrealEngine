@@ -19,6 +19,18 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphWidgetRendererBaseNode)
 
+FString UMovieGraphWidgetRendererBaseNode::GetFileNameFormatOverride() const
+{
+	// By default, there's no override
+	return FString();
+}
+
+FString UMovieGraphWidgetRendererBaseNode::GetLayerNameOverride() const
+{
+	// By default, there's no override
+	return FString();
+}
+
 void UMovieGraphWidgetRendererBaseNode::SetupImpl(const FMovieGraphRenderPassSetupData& InSetupData)
 {
 	for (const FMovieGraphRenderPassLayerData& LayerData : InSetupData.Layers)
@@ -107,8 +119,7 @@ UMovieGraphWidgetRendererBaseNode* UMovieGraphWidgetRendererBaseNode::FMovieGrap
 void UMovieGraphWidgetRendererBaseNode::FMovieGraphWidgetPass::Render(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData)
 {
 	const UMovieGraphPipeline* Pipeline = Renderer->GetOwningGraph();
-	UMovieGraphWidgetRendererBaseNode* ParentNodeThisFrame = GetParentNode(InTimeData.EvaluatedConfig);
-
+	UMovieGraphWidgetRendererBaseNode* ParentNodeThisFrame = Cast<UMovieGraphWidgetRendererBaseNode>(LayerData.RenderPassNode);
 
 	if(Pipeline->GetActiveShotList()[Pipeline->GetCurrentShotIndex()]->ShotInfo.State != EMovieRenderShotState::Rendering)
 	{
@@ -168,10 +179,23 @@ void UMovieGraphWidgetRendererBaseNode::FMovieGraphWidgetPass::Render(const FMov
 			1.f, OutputResolution, InTimeData.FrameDeltaTime);
 
 		ENQUEUE_RENDER_COMMAND(WidgetRenderTargetResolveCommand)(
-			[InTimeData, InFrameTraversalContext, RenderTargetInitParams, RenderDataIdentifier = this->RenderDataIdentifier,
-			bComposite = ParentNodeThisFrame->bCompositeOntoFinalImage, CompositingSortOrder = GetCompositingSortOrder(),
-			BackbufferRenderTarget, OutputMerger, OverscannedResolution, CropRect, OutputResolution,
-			RenderLayerIndex = this->LayerData.LayerIndex](FRHICommandListImmediate& RHICmdList)
+			[
+				InTimeData,
+				InFrameTraversalContext,
+				RenderTargetInitParams,
+				RenderDataIdentifier = this->RenderDataIdentifier,
+				bComposite = ParentNodeThisFrame->bCompositeOntoFinalImage,
+				CompositingSortOrder = GetCompositingSortOrder(),
+				BackbufferRenderTarget,
+				OutputMerger,
+				OverscannedResolution,
+				CropRect,
+				OutputResolution,
+				RenderLayerIndex = this->LayerData.LayerIndex,
+				OutputTypeRestrictions = ParentNodeThisFrame->GetOutputTypeRestrictions(),
+				FileNameFormatOverride = ParentNodeThisFrame->GetFileNameFormatOverride(),
+				LayerNameFormatOverride = ParentNodeThisFrame->GetLayerNameOverride()
+			](FRHICommandListImmediate& RHICmdList)
 			{
 				const FIntRect SourceRect = FIntRect(0, 0, BackbufferRenderTarget->GetSizeXY().X, BackbufferRenderTarget->GetSizeXY().Y);
 
@@ -204,6 +228,9 @@ void UMovieGraphWidgetRendererBaseNode::FMovieGraphWidgetPass::Render(const FMov
 				SampleStatePayload->bCompositeOnOtherRenders = bComposite;
 				SampleStatePayload->CompositingSortOrder = CompositingSortOrder;
 				SampleStatePayload->RenderLayerIndex = RenderLayerIndex;
+				SampleStatePayload->OutputTypeRestrictions = OutputTypeRestrictions;
+				SampleStatePayload->FilenameFormatOverride = FileNameFormatOverride;
+				SampleStatePayload->LayerNameOverride = LayerNameFormatOverride;
 
 				TUniquePtr<FImagePixelData> PixelData =
 					MakeUnique<TImagePixelData<FColor>>(OutputResolution, TArray64<FColor>(MoveTemp(RawPixels)), SampleStatePayload);

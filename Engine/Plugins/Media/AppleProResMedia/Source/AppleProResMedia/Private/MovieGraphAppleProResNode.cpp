@@ -7,6 +7,7 @@
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieGraphPipeline.h"
 #include "Graph/MovieGraphOCIOHelper.h"
+#include "Graph/Nodes/MovieGraphBurnInNode.h"
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
 #include "ImageWriteTask.h"
 #include "MoviePipelineImageQuantization.h"
@@ -268,4 +269,26 @@ bool UMovieGraphAppleProResNode::IsAudioSupported() const
 void UMovieGraphAppleProResNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
 {
 	InTelemetry->bUsesProRes = true;
+}
+
+void UMovieGraphAppleProResNode::InjectNodesPostEvaluation(const FName& InBranchName, UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<UMovieGraphSettingNode*>& OutInjectedNodes)
+{
+	if (bEnableBurnIn)
+	{
+		UMovieGraphOutputBurnInNode* BurnInNode = NewObject<UMovieGraphOutputBurnInNode>(InEvaluatedConfig);
+		BurnInNode->bOverride_OutputName = true;
+		BurnInNode->bOverride_FileNameFormat = true;
+		BurnInNode->bOverride_OutputRestriction = true;
+		BurnInNode->bOverride_LayerNameFormat = true;
+		BurnInNode->bOverride_BurnInClass = true;
+		BurnInNode->bOverride_bCompositeOntoFinalImage = true;
+		BurnInNode->OutputName = TEXT("ProRes");
+		BurnInNode->FileNameFormat = BurnInFileNameFormat;
+		BurnInNode->OutputRestriction = FSoftClassPath(GetClass());
+		BurnInNode->LayerNameFormat = TEXT("");	// Unused
+		BurnInNode->BurnInClass = BurnInClass;
+		BurnInNode->bCompositeOntoFinalImage = bCompositeOntoFinalImage;
+
+		OutInjectedNodes.Add(BurnInNode);
+	}
 }

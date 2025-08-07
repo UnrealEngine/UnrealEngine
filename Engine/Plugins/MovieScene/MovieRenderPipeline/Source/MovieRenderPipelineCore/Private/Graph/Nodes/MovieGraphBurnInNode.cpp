@@ -13,6 +13,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphBurnInNode)
 
+#define LOCTEXT_NAMESPACE "MovieGraphNodes"
+
 const FString UMovieGraphBurnInNode::RendererName = FString("BurnIn");
 const FString UMovieGraphBurnInNode::DefaultBurnInWidgetAsset = TEXT("/MovieRenderPipeline/Blueprints/Graph/DefaultGraphBurnIn.DefaultGraphBurnIn_C");
 
@@ -24,7 +26,7 @@ UMovieGraphBurnInNode::UMovieGraphBurnInNode()
 #if WITH_EDITOR
 FText UMovieGraphBurnInNode::GetNodeTitle(const bool bGetDescriptive) const
 {
-	return NSLOCTEXT("MovieGraphNodes", "BurnInGraphNode_Description", "Burn In");
+	return LOCTEXT("BurnInGraphNode_Description", "Burn In [DEPRECATED]\nUse burn-in settings on output nodes.");
 }
 
 FLinearColor UMovieGraphBurnInNode::GetNodeTitleColor() const
@@ -63,6 +65,68 @@ void UMovieGraphBurnInNode::TeardownImpl()
 	Super::TeardownImpl();
 	
 	BurnInWidgetInstances.Empty();
+}
+
+FString UMovieGraphOutputBurnInNode::GetNodeInstanceName() const
+{
+	return OutputName;
+}
+
+#if WITH_EDITOR
+FText UMovieGraphOutputBurnInNode::GetNodeTitle(const bool bGetDescriptive) const
+{
+	return LOCTEXT("BurnInOutputGraphNode_Description", "Burn In");
+}
+#endif	// WITH_EDITOR
+
+TArray<FSoftClassPath> UMovieGraphOutputBurnInNode::GetOutputTypeRestrictionsImpl() const
+{
+	return { OutputRestriction };
+}
+
+FString UMovieGraphOutputBurnInNode::GetRendererNameImpl() const
+{
+	return FString::Format(TEXT("BurnIn_{0}"), { OutputName });
+}
+
+FString UMovieGraphOutputBurnInNode::GetFileNameFormatOverride() const
+{
+	return FileNameFormat;
+}
+
+FString UMovieGraphOutputBurnInNode::GetLayerNameOverride() const
+{
+	return LayerNameFormat;
+}
+
+bool UMovieGraphOutputBurnInNode::GetNodeValidationErrors(const FName& InBranchName, const UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<FText>& OutValidationErrors) const
+{
+	if (Super::GetNodeValidationErrors(InBranchName, InEvaluatedConfig, OutValidationErrors))
+	{
+		return false;
+	}
+
+	// The old burn-in node (deprecated) cannot be used with the output-type-specific burn-in node (this node). If the old node appears in globals,
+	// or appears in the same branch as this node, that is an error and should halt the render.
+	for (const FName& BranchName : InEvaluatedConfig->GetBranchNames())
+	{
+		constexpr bool bIncludeCDOs = false;
+		constexpr bool bExactMatch = true;
+		if (InEvaluatedConfig->GetSettingForBranch(UMovieGraphBurnInNode::StaticClass(), BranchName, bIncludeCDOs, bExactMatch))
+		{
+			if ((BranchName == GlobalsPinName) || (BranchName == InBranchName))
+			{
+				const FText OutputClassName = OutputRestriction.ResolveClass()
+					? FText::FromString(OutputRestriction.ResolveClass()->GetName())
+					: LOCTEXT("BurnInOutputNode_UnknownClass", "Unknown");
+
+				OutValidationErrors.Add(FText::Format(LOCTEXT("BurnInOutputNode_Incompatibility", "An output-specific ({0}) burn-in was added to a graph that also uses the deprecated Burn In node. These two nodes are incompatible; only the Burn In node or the output-specific burn-ins can be used."), OutputClassName));
+				return true;
+			}
+		}
+	}
+
+	return false;
 }
 
 TObjectPtr<UMovieGraphBurnInWidget> UMovieGraphBurnInNode::GetOrCreateBurnInWidget(UClass* InWidgetClass, UWorld* InOwner)
@@ -160,3 +224,5 @@ UClass* UMovieGraphBurnInNode::FMovieGraphBurnInPass::GetBurnInClass() const
 {
 	return CachedBurnInWidgetClass.Get();
 }
+
+#undef LOCTEXT_NAMESPACE // "MovieGraphNodes"

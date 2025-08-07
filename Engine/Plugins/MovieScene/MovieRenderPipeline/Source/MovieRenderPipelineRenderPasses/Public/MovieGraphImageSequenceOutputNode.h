@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Graph/MovieGraphConfig.h"
 #include "Graph/Nodes/MovieGraphFileOutputNode.h"
 
 #include "Async/Future.h"
@@ -94,8 +95,8 @@ protected:
 /**
  * Image sequence output node that can write single-layer EXR files.
  */
-UCLASS(MinimalAPI)
-class UMovieGraphImageSequenceOutputNode_EXR : public UMovieGraphImageSequenceOutputNode
+UCLASS(MinimalAPI, meta=(PrioritizeCategories="EXR OCIO"))
+class UMovieGraphImageSequenceOutputNode_EXR : public UMovieGraphImageSequenceOutputNode, public IMovieGraphEvaluationNodeInjector
 {
 	GENERATED_BODY()
 
@@ -141,6 +142,10 @@ public:
 	}
 #endif
 	
+	//~ Begin IMovieGraphEvaluationNodeInjector interface
+	virtual void InjectNodesPostEvaluation(const FName& InBranchName, UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<UMovieGraphSettingNode*>& OutInjectedNodes) override;
+	//~ End IMovieGraphEvaluationNodeInjector interface
+	
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_Compression : 1;
@@ -148,6 +153,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_LosslessCompression : 1;
 	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_bEnableBurnIn : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_BurnInClass : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_bCompositeOntoFinalImage : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_BurnInFileNameFormat : 1;
+
 	/**
 	 * The type of compression the EXR file should be compressed with. This compression method will be applied to all layers unless the data in
 	 * a layer has been flagged as needing lossless compression. See "Lossless Compression" for more details.
@@ -161,6 +178,22 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(EditCondition="bOverride_LosslessCompression", ValidEnumValues="None,RLE,ZIPS,ZIP,PIZ"), Category = "EXR")
 	EEXRCompressionFormat LosslessCompression;
+
+	/** If true, this output node will also generate a burn-in. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_bEnableBurnIn"))
+	bool bEnableBurnIn = false;
+
+	/** The widget that the burn-in should use. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Burn In", meta=(MetaClass="/Script/MovieRenderPipelineCore.MovieGraphBurnInWidget", EditCondition="bOverride_BurnInClass"))
+	FSoftClassPath BurnInClass = FSoftClassPath(TEXT("/MovieRenderPipeline/Blueprints/Graph/DefaultGraphBurnIn.DefaultGraphBurnIn_C"));
+
+	/** If true, the burn-in that's generated will be composited onto this output. Otherwise, the burn-in will be written to a different file. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_bCompositeOntoFinalImage"))
+	bool bCompositeOntoFinalImage = true;
+
+	/** The file name format used for writing out the burn-in image (if not composited). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_BurnInFileNameFormat"))
+	FString BurnInFileNameFormat = TEXT("{sequence_name}.{layer_name}.{renderer_name}.{frame_number}");
 
 protected:
 
@@ -197,7 +230,7 @@ protected:
 /**
  * Image sequence output node that can write multi-layer EXR files.
  */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta=(PrioritizeCategories="EXR OCIO"))
 class UMovieGraphImageSequenceOutputNode_MultiLayerEXR : public UMovieGraphImageSequenceOutputNode_EXR
 {
 	GENERATED_BODY()
@@ -252,6 +285,10 @@ public:
 		return NSLOCTEXT("MovieGraphNodes", "FileOutputGraphNode_Category", "Output Type");
 	}
 #endif
+	
+	//~ Begin IMovieGraphEvaluationNodeInjector interface
+	virtual void InjectNodesPostEvaluation(const FName& InBranchName, UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<UMovieGraphSettingNode*>& OutInjectedNodes) override;
+	//~ End IMovieGraphEvaluationNodeInjector interface
 
 private:
 	/** Stores the EXR output config to use for a specific file name */
@@ -287,6 +324,9 @@ private:
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_bMultiPart : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_BurnInLayerNameFormat : 1;
 	
 	/**
 	 * Indicates whether the exr file should be written as a multi-part exr file, which supports having different image types and resolutions for each layer.
@@ -298,6 +338,10 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "EXR", meta=(EditCondition="bOverride_bMultiPart"))
 	bool bMultipart = true;
+
+	/** The layer name used for this burn-in inside of multi-layer EXRs. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (DisplayAfter = "BurnInClass", EditCondition = "bOverride_BurnInLayerNameFormat"))
+	FString BurnInLayerNameFormat;
 };
 
 /**
@@ -305,8 +349,8 @@ public:
 * be useful in rare occasions (bmp files are uncompressed but larger). sRGB is applied.
 * No metadata is supported.
 */
-UCLASS(MinimalAPI)
-class UMovieGraphImageSequenceOutputNode_BMP : public UMovieGraphImageSequenceOutputNode
+UCLASS(MinimalAPI, meta=(PrioritizeCategories="OCIO"))
+class UMovieGraphImageSequenceOutputNode_BMP : public UMovieGraphImageSequenceOutputNode, public IMovieGraphEvaluationNodeInjector
 {
 	GENERATED_BODY()
 
@@ -346,6 +390,39 @@ public:
 		return ImageSequenceIcon;
 	}
 #endif
+	
+	//~ Begin IMovieGraphEvaluationNodeInjector interface
+	virtual void InjectNodesPostEvaluation(const FName& InBranchName, UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<UMovieGraphSettingNode*>& OutInjectedNodes) override;
+	//~ End IMovieGraphEvaluationNodeInjector interface
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_bEnableBurnIn : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_BurnInClass : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_bCompositeOntoFinalImage : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_BurnInFileNameFormat : 1;
+
+	/** If true, this output node will also generate a burn-in. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_bEnableBurnIn"))
+    bool bEnableBurnIn = false;
+
+    /** The widget that the burn-in should use. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Burn In", meta=(MetaClass="/Script/MovieRenderPipelineCore.MovieGraphBurnInWidget", EditCondition="bOverride_BurnInClass"))
+    FSoftClassPath BurnInClass = FSoftClassPath(TEXT("/MovieRenderPipeline/Blueprints/Graph/DefaultGraphBurnIn.DefaultGraphBurnIn_C"));
+
+	/** If true, the burn-in that's generated will be composited onto this output. Otherwise, the burn-in will be written to a different file. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_bCompositeOntoFinalImage"))
+	bool bCompositeOntoFinalImage = true;
+
+	/** The file name format used for writing out the burn-in image (if not composited). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_BurnInFileNameFormat"))
+	FString BurnInFileNameFormat = TEXT("{sequence_name}.{layer_name}.{renderer_name}.{frame_number}");
 };
 
 
@@ -354,8 +431,8 @@ public:
 * are lossy, but a good balance between compression speed and final filesize. sRGB is applied.
 * No metadata is supported.
 */
-UCLASS(MinimalAPI)
-class UMovieGraphImageSequenceOutputNode_JPG : public UMovieGraphImageSequenceOutputNode
+UCLASS(MinimalAPI, meta=(PrioritizeCategories="OCIO"))
+class UMovieGraphImageSequenceOutputNode_JPG : public UMovieGraphImageSequenceOutputNode, public IMovieGraphEvaluationNodeInjector
 {
 	GENERATED_BODY()
 
@@ -395,6 +472,39 @@ public:
 		return ImageSequenceIcon;
 	}
 #endif
+
+	//~ Begin IMovieGraphEvaluationNodeInjector interface
+	virtual void InjectNodesPostEvaluation(const FName& InBranchName, UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<UMovieGraphSettingNode*>& OutInjectedNodes) override;
+	//~ End IMovieGraphEvaluationNodeInjector interface
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_bEnableBurnIn : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_BurnInClass : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_bCompositeOntoFinalImage : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_BurnInFileNameFormat : 1;
+
+	/** If true, this output node will also generate a burn-in. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_bEnableBurnIn"))
+	bool bEnableBurnIn = false;
+
+	/** The widget that the burn-in should use. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Burn In", meta=(MetaClass="/Script/MovieRenderPipelineCore.MovieGraphBurnInWidget", EditCondition="bOverride_BurnInClass"))
+	FSoftClassPath BurnInClass = FSoftClassPath(TEXT("/MovieRenderPipeline/Blueprints/Graph/DefaultGraphBurnIn.DefaultGraphBurnIn_C"));
+
+	/** If true, the burn-in that's generated will be composited onto this output. Otherwise, the burn-in will be written to a different file. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_bCompositeOntoFinalImage"))
+	bool bCompositeOntoFinalImage = true;
+
+	/** The file name format used for writing out the burn-in image (if not composited). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_BurnInFileNameFormat"))
+	FString BurnInFileNameFormat = TEXT("{sequence_name}.{layer_name}.{renderer_name}.{frame_number}");
 };
 
 /**
@@ -402,8 +512,8 @@ public:
 * are lossless but slow to compress and have a larger final filesize than JPEG. sRGB is applied.
 * No metadata is supported.
 */
-UCLASS(MinimalAPI)
-class UMovieGraphImageSequenceOutputNode_PNG : public UMovieGraphImageSequenceOutputNode
+UCLASS(MinimalAPI, meta=(PrioritizeCategories="OCIO"))
+class UMovieGraphImageSequenceOutputNode_PNG : public UMovieGraphImageSequenceOutputNode, public IMovieGraphEvaluationNodeInjector
 {
 	GENERATED_BODY()
 
@@ -445,6 +555,39 @@ public:
 		return ImageSequenceIcon;
 	}
 #endif
+	
+	//~ Begin IMovieGraphEvaluationNodeInjector interface
+	virtual void InjectNodesPostEvaluation(const FName& InBranchName, UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<UMovieGraphSettingNode*>& OutInjectedNodes) override;
+	//~ End IMovieGraphEvaluationNodeInjector interface
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_bEnableBurnIn : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_BurnInClass : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_bCompositeOntoFinalImage : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_BurnInFileNameFormat : 1;
+
+	/** If true, this output node will also generate a burn-in. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_bEnableBurnIn"))
+	bool bEnableBurnIn = false;
+
+	/** The widget that the burn-in should use. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Burn In", meta=(MetaClass="/Script/MovieRenderPipelineCore.MovieGraphBurnInWidget", EditCondition="bOverride_BurnInClass"))
+	FSoftClassPath BurnInClass = FSoftClassPath(TEXT("/MovieRenderPipeline/Blueprints/Graph/DefaultGraphBurnIn.DefaultGraphBurnIn_C"));
+
+	/** If true, the burn-in that's generated will be composited onto this output. Otherwise, the burn-in will be written to a different file. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_bCompositeOntoFinalImage"))
+	bool bCompositeOntoFinalImage = true;
+
+	/** The file name format used for writing out the burn-in image (if not composited). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_BurnInFileNameFormat"))
+	FString BurnInFileNameFormat = TEXT("{sequence_name}.{layer_name}.{renderer_name}.{frame_number}");
 };
 
 #undef UE_API
