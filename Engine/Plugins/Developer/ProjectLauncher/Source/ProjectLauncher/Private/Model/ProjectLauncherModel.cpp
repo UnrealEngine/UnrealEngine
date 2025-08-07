@@ -746,7 +746,7 @@ namespace ProjectLauncher
 	}
 
 
-	TArray<FString> FModel::GetAndCacheMapPaths(const FString& InOptionalProjectPath) // @todo: map list parsing should ideally be asyncronous, showing a spinner in the map selector controls until its finished etc.
+	TArray<FString> FModel::GetAndCacheMapPaths(const FString& InOptionalProjectPath, bool bIncludeNonContentDirMaps) // @todo: map list parsing should ideally be asyncronous, showing a spinner in the map selector controls until its finished etc.
 	{
 		// prepare values
 		FString ProjectPath;
@@ -785,7 +785,7 @@ namespace ProjectLauncher
 					FString MapFileName = FPackageName::LongPackageNameToFilename(MapAsset.PackageName.ToString(), FPackageName::GetMapPackageExtension());
 					MapFileName = FPaths::ConvertRelativePathToFull(MapFileName);
 
-					if (FPaths::IsUnderDirectory(MapFileName, ContentDir))
+					if (FPaths::IsUnderDirectory(MapFileName, ContentDir) || bIncludeNonContentDirMaps)
 					{
 						MapFileList.Add( MapFileName );
 					}
@@ -821,9 +821,9 @@ namespace ProjectLauncher
 		}
 	}
 
-	TArray<FString> FModel::GetAvailableProjectMapNames( const FString& InProjectPath )
+	TArray<FString> FModel::GetAvailableProjectMapNames( const FString& InProjectPath, bool bIncludeNonContentDirMaps)
 	{
-		TArray<FString> Maps = GetAndCacheMapPaths(InProjectPath);
+		TArray<FString> Maps = GetAndCacheMapPaths(InProjectPath, bIncludeNonContentDirMaps);
 		for (FString& Map : Maps)
 		{
 			Map = FPaths::GetBaseFilename(Map);
@@ -831,9 +831,9 @@ namespace ProjectLauncher
 		return MoveTemp(Maps);
 	}
 
-	TArray<FString> FModel::GetAvailableProjectMapPaths( const FString& InProjectPath )
+	TArray<FString> FModel::GetAvailableProjectMapPaths( const FString& InProjectPath, bool bIncludeNonContentDirMaps)
 	{
-		return GetAndCacheMapPaths(InProjectPath);
+		return GetAndCacheMapPaths(InProjectPath, bIncludeNonContentDirMaps);
 	}
 
 	TArray<FString> FModel::GetAvailableEngineMapNames()

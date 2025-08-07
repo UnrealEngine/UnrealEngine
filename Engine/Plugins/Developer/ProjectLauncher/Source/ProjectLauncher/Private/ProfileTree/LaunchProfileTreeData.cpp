@@ -401,7 +401,116 @@ namespace ProjectLauncher
 	}
 
 
-	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddCommandLineString( FText InName, FStringCallbacks&& StringCallbacks )
+	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddFileString(FText InName, FStringCallbacks&& StringCallbacks, FString FileFilter)
+	{
+		// Invokes file picker dialog and passes the selected
+		// file as a string to given callback.
+
+		check(StringCallbacks.GetValue);
+		check(StringCallbacks.SetValue);
+
+		FCallbacks WidgetCallbacks
+		{
+			.IsVisible = StringCallbacks.IsVisible,
+			.IsEnabled = StringCallbacks.IsEnabled,
+		};
+
+		if (StringCallbacks.GetDefaultValue != nullptr)
+		{
+			WidgetCallbacks.IsDefault = [StringCallbacks]()
+			{
+				return StringCallbacks.GetValue() == StringCallbacks.GetDefaultValue();
+			};
+
+			WidgetCallbacks.SetToDefault = [StringCallbacks]()
+			{
+				StringCallbacks.SetValue(StringCallbacks.GetDefaultValue());
+				// nb. OnPropertyChanged is called via SCustomLaunchWidgetTableRow's set to default
+			};
+		};
+
+		auto SetString = [this, StringCallbacks]( const FText& InText, ETextCommit::Type InTextCommit )
+		{
+			StringCallbacks.SetValue( InText.ToString() );
+			TreeData->TreeBuilder->OnPropertyChanged();
+		};
+
+		auto GetString = [StringCallbacks]()
+		{
+			return FText::FromString(StringCallbacks.GetValue());
+		};
+
+		auto OnBrowse = [this,StringCallbacks, FileFilter]()
+		{
+			FString InitialDirectory = StringCallbacks.GetValue();
+			if (InitialDirectory.IsEmpty())
+			{
+				InitialDirectory = this->TreeData->Profile->GetProjectBasePath();
+			}
+			if (!InitialDirectory.IsEmpty() && FPaths::IsRelative(InitialDirectory))
+			{
+				InitialDirectory = FPaths::Combine( FPaths::RootDir(), InitialDirectory );
+			}
+
+			const void* ParentWindowHandle = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
+			TArray<FString> OutFiles;
+			FString OutDirectory;
+
+			if (FDesktopPlatformModule::Get()->OpenFileDialog(ParentWindowHandle, LOCTEXT("FileDialogTitle", "Choose a file").ToString(), InitialDirectory, "", FileFilter, EFileDialogFlags::None, OutFiles))
+			{
+				if (OutFiles.Num() > 0)
+				{
+					FString& FilePath = OutFiles[0];
+					if (FPaths::IsUnderDirectory(FilePath, FPaths::RootDir()))
+					{
+						FPaths::MakePathRelativeTo(FilePath, *FPaths::RootDir());
+					}
+
+					StringCallbacks.SetValue(FilePath);
+					TreeData->TreeBuilder->OnPropertyChanged();
+				}
+			}
+
+			return FReply::Handled();
+		};
+
+
+		return AddWidget( InName,
+			MoveTemp(WidgetCallbacks),
+			SNew(SHorizontalBox)
+
+			// path field
+			+SHorizontalBox::Slot()
+			.FillWidth(1)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SEditableTextBox)
+				.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
+				.Text_Lambda( GetString )
+				.OnTextCommitted_Lambda( SetString )
+			]
+
+			// browse button
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(FMargin(4, 0, 0, 0))
+			.VAlign(VAlign_Center)
+			[
+				SNew(SButton)
+				.ButtonStyle(FProjectLauncherStyle::Get(), "HoverHintOnly")
+				.ToolTipText(LOCTEXT("FileBrowseTip", "Browse for a file"))
+				.OnClicked_Lambda(OnBrowse)
+				.ContentPadding(2)
+				[
+					SNew(SImage)
+					.Image(FProjectLauncherStyle::Get().GetBrush("PathPickerButton"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			]
+		);
+	}
+
+	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddCommandLineString(FText InName, FStringCallbacks&& StringCallbacks)
 	{
 		if (!TreeData->Model->AreExtensionsEnabled())
 		{

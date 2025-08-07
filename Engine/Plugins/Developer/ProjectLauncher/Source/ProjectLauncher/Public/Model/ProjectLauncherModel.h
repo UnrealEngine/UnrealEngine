@@ -180,8 +180,8 @@ namespace ProjectLauncher
 
 		UE_API bool AreExtensionsEnabled() const;
 
-		UE_API TArray<FString> GetAvailableProjectMapNames( const FString& InProjectPath );
-		UE_API TArray<FString> GetAvailableProjectMapPaths( const FString& InProjectPath );
+		UE_API TArray<FString> GetAvailableProjectMapNames( const FString& InProjectPath, bool bIncludeNonContentDirMaps = false);
+		UE_API TArray<FString> GetAvailableProjectMapPaths( const FString& InProjectPath, bool bIncludeNonContentDirMaps = false);
 		UE_API TArray<FString> GetAvailableEngineMapNames();
 		UE_API TArray<FString> GetAvailableEngineMapPaths();
 
@@ -202,7 +202,7 @@ namespace ProjectLauncher
 		UE_API void OnModifyAutomatedTestCommandLine( const ILauncherProfileAutomatedTestRef& InAutomatedTest, const ILauncherProfileRef& InProfile, FString& InOutCommandLine );
 
 
-		UE_API TArray<FString> GetAndCacheMapPaths(const FString& InOptionalProjectPath);
+		UE_API TArray<FString> GetAndCacheMapPaths(const FString& InOptionalProjectPath, bool bIncludeNonContentDirMaps = false);
 
 		TSharedRef<ITargetDeviceProxyManager> DeviceProxyManager;
 		TSharedRef<ILauncher> Launcher;

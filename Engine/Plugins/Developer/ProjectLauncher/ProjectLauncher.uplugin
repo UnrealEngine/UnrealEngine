@@ -44,5 +44,11 @@
 			],
 			"ProgramAllowList": [ "UnrealFrontend" ]
 		}
+	],
+	"Plugins": [
+		{
+			"Name": "AutomatedPerfTesting",
+			"Enabled": true
+		}
 	]
 }
