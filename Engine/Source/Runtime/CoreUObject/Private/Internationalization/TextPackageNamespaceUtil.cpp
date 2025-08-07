@@ -262,6 +262,20 @@ void TextNamespaceUtil::GetTextIdForEdit(UPackage* InPackage, const ETextEditAct
 #endif // USE_STABLE_LOCALIZATION_KEYS
 	{
 		OutStableKey = InTextKeyGenerator();
+
+#if USE_STABLE_LOCALIZATION_KEYS
+		// Make sure the new key didn't produce a conflict (as may sometimes happen when using deterministic text key generators).
+		// If it has, generate a new key using the random text key generator instead.
+		{
+			int32 ReferenceCount = 0;
+			FTextReferenceCollector Collector(InPackage, FTextReferenceCollector::EComparisonMode::MismatchSource, OutStableNamespace, OutStableKey, InTextSource, ReferenceCount);
+
+			if (ReferenceCount != 0)
+			{
+				OutStableKey = GenerateRandomTextKey();
+			}
+		}
+#endif // USE_STABLE_LOCALIZATION_KEYS
 	}
 }
 

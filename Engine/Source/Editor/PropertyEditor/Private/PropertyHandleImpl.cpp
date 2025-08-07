@@ -5877,8 +5877,9 @@ FPropertyAccess::Result FPropertyHandleText::ImportFormattedTextString(const FSt
 				if (TextProperty && NewTextValue.IsInitializedFromString())
 				{
 					UPackage* OuterPackage = OuterPackages.IsValidIndex(ObjectIndex) ? OuterPackages[ObjectIndex] : nullptr;
+					UObject* Object = ObjectToModify.Object;
 
-					auto DeterministicTextKeyGenerator = [PropertyPath, OuterPackage, TextProperty]()
+					auto DeterministicTextKeyGenerator = [PropertyPath, OuterPackage, Object, TextProperty]()
 					{
 						auto GetNameKeyHash = [](const FName Name)
 						{
@@ -5896,8 +5897,9 @@ FPropertyAccess::Result FPropertyHandleText::ImportFormattedTextString(const FSt
 							return TextKeyUtil::HashString(Builder.ToString(), Builder.Len());
 						};
 
-						// Build a (hopefully) unique and deterministic key from a combination of the outer package and text property info
-						FGuid KeyGuid(GetObjectKeyHash(OuterPackage), TextKeyUtil::HashString(PropertyPath), GetNameKeyHash(TextProperty->GetOwnerStruct()->GetFName()), GetNameKeyHash(TextProperty->GetFName()));
+						// Build a unique and deterministic key from a combination of the outer package, object and text property info.
+						// We can use both the Object or Outerpackage because in some cases (like for structs), we might not have an object but, if we do, we need to use that to create a unique key.
+						FGuid KeyGuid(GetObjectKeyHash(Object != nullptr ? Object : OuterPackage), TextKeyUtil::HashString(PropertyPath), GetNameKeyHash(TextProperty->GetOwnerStruct()->GetFName()), GetNameKeyHash(TextProperty->GetFName()));
 #if USE_STABLE_LOCALIZATION_KEYS
 						if (OuterPackage)
 						{
