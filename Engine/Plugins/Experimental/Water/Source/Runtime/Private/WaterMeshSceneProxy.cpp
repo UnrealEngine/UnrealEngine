@@ -525,7 +525,7 @@ void FWaterMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*
 				TraversalDesc.LODCount = WaterQuadTree.GetTreeDepth();
 				TraversalDesc.DensityCount = WaterQuadTreeConstants.DensityCount;
 				TraversalDesc.ForceCollapseDensityLevel = WaterQuadTreeConstants.ForceCollapseDensityLevel;
-				TraversalDesc.Frustum = View->ViewFrustum;
+				TraversalDesc.Frustum = View->GetCullingFrustum();
 				TraversalDesc.ObserverPosition = ObserverPosition;
 				TraversalDesc.PreViewTranslation = View->ViewMatrices.GetPreViewTranslation();
 				TraversalDesc.LODScale = WaterQuadTreeConstants.LODScale;
