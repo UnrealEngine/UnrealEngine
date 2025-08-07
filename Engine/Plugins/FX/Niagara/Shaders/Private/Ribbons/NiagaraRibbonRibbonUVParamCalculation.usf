@@ -230,7 +230,7 @@ void GenerateRibbonUVParams(uint3 DispatchThreadId : SV_DispatchThreadID)
 		const FNiagaraRibbonUVSettings UV1Settings = GetUV1Params();
 
 		const int PackedPerRibbonDataOffsetUVs = PackedPerRibbonDataOffset + PACKED_PER_RIBBON_UVDATAOFFSET;
-		if ( NumSegments > 1 )
+		if ( NumSegments > 0 )
 		{
 			// UV0
 			BRANCH
