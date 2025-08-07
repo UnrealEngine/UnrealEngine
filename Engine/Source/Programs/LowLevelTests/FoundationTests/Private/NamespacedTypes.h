@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Templates/SubclassOf.h"
+#include "UObject/Interface.h"
 #include "UObject/Object.h"
 
 #include "NamespacedTypes.generated.h"
@@ -105,6 +106,40 @@ private:
 };
 
 }
+
+namespace UE::DifferentNameSpaceWithSameParent
+{
+USTRUCT()
+struct FDifferentNameSpaceStructTest
+{
+	GENERATED_BODY()
+	UPROPERTY()
+	int Bob;
+};
+} // namespace UE::DifferentNameSpaceWithSameParent
+
+namespace UE::InterfaceTest
+{
+UINTERFACE()
+class UInterfaceTest : public UInterface
+{
+	GENERATED_BODY()
+};
+
+class IInterfaceTest
+{
+	GENERATED_BODY()
+};
+} // namespace UE::InterfaceTest
+
+namespace UE::InterfaceTestUsage
+{
+UCLASS()
+class UInterfaceTestUsage : public UObject, public UE::InterfaceTest::IInterfaceTest
+{
+	GENERATED_BODY()
+};
+} // namespace UE::InterfaceTestUsage
 
 // Class referencing types inside the namespace 
 UCLASS()

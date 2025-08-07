@@ -1747,7 +1747,7 @@ namespace EpicGames.UHT.Utils
 					return new(namespaceElements[index - 1].Namespace, namespaceElements[index].Name.ToString(), fullName, false);
 				});
 			}
-			headerNamespaceLookupCache.Add(fullName, namespaceObj);
+			headerNamespaceLookupCache.TryAdd(fullName, namespaceObj);
 			namespaceElements[index] = new(namespaceElements[index].Name, namespaceObj);
 			return namespaceObj;
 		}

@@ -2541,9 +2541,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					builder
 						.Append(", (int32)VTABLE_OFFSET(")
-						.Append(classObj.SourceName)
+						.Append(classObj.FullyQualifiedSourceName)
 						.Append(", ")
-						.Append(interfaceObj.SourceName)
+						.Append(interfaceObj.FullyQualifiedSourceName)
 						.Append("), false");
 				}
 				builder
