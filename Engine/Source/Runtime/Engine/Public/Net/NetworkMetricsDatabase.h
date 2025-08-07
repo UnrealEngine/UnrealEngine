@@ -3,9 +3,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "StructUtils/InstancedStruct.h"
 #include "NetworkMetricsDatabase.generated.h"
 
 #define UE_API ENGINE_API
+
+struct FNetworkMetricsMutator;
 
 namespace UE::Net
 {
@@ -72,11 +75,16 @@ public:
 	/* Register a listener to be called for a given metric. */
 	UE_API void Register(const FName MetricName, TWeakObjectPtr<UNetworkMetricsBaseListener> Reporter);
 
+	/* Register a mutator with a listener. */
+	UE_API void RegisterMutator(TWeakObjectPtr<UNetworkMetricsBaseListener> Listener, const TInstancedStruct<FNetworkMetricsMutator>& Mutator);
+
 private:
-	/* Return true if the report interval time for a listener has elapsed. */
+	/* Return true if the report interval time for a listener has elapsed, and update its last reported time if it has. */
 	bool HasReportIntervalPassed(double CurrentTimeSeconds, UNetworkMetricsBaseListener* Listener);
 
 	enum class EMetricType { Integer, Float };
+
+	void AddMetricToSnapshot(UE::Net::FNetworkMetricSnapshot& Snapshot, const FName MetricName, const EMetricType MetricType);
 
 	TMap<FName, EMetricType> MetricTypes;
 
@@ -88,6 +96,7 @@ private:
 	/* The time, in seconds, metrics were reported to a listener. */
 	TMap<TWeakObjectPtr<UNetworkMetricsBaseListener>, double> LastReportListener;
 
+	// Map of listeners to metrics registered with them. A listener may have an entry with an empty set if it has no metrics but some mutators registered. */
 	TMap<TWeakObjectPtr<UNetworkMetricsBaseListener>, TSet<FNameAndType>> ListenersToMetrics;
 };
 
@@ -164,11 +173,25 @@ public:
 		return IntervalSeconds;
 	}
 
+	const TArray<TInstancedStruct<FNetworkMetricsMutator>>& GetMutators() const
+	{
+		return Mutators;
+	}
+
+	TArray<TInstancedStruct<FNetworkMetricsMutator>>& GetMutators()
+	{
+		return Mutators;
+	}
+
 	virtual void Report(const UE::Net::FNetworkMetricSnapshot& Snapshot) {};
 
 private:
 	UPROPERTY(Config)
 	double IntervalSeconds;
+
+	/** List of optional mutators for this listener. Configure them via UNetworkMetricsConfig. */
+	UPROPERTY()
+	TArray<TInstancedStruct<FNetworkMetricsMutator>> Mutators;
 };
 
 /** 

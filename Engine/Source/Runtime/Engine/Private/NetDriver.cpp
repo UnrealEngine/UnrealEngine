@@ -50,6 +50,7 @@
 #include "Net/NetworkMetricsDatabase.h"
 #include "Net/NetworkMetricsDefs.h"
 #include "Net/NetworkMetricsConfig.h"
+#include "Net/NetworkMetricsMutators.h"
 #include "Net/NetSubObjectRegistryGetter.h"
 #include "Net/NetworkGranularMemoryLogging.h"
 #include "Templates/Greater.h"
@@ -2014,6 +2015,15 @@ void UNetDriver::SetupNetworkMetrics()
 
 	// (Client only) The highest maximum ping processed every frame. If no pings are processed in the frame it keeps the last value set.
 	GetMetrics()->CreateInt(UE::Net::Metric::RawPing, 0);
+
+	// (Server only) The minimum RawPing from among all client connections each frame.
+	GetMetrics()->CreateInt(UE::Net::Metric::RawPingClientMin, 0);
+
+	// (Server only) The maximum RawPing from among all client connections each frame.
+	GetMetrics()->CreateInt(UE::Net::Metric::RawPingClientMax, 0);
+
+	// (Server only) The average RawPing from among all client connections each frame.
+	GetMetrics()->CreateFloat(UE::Net::Metric::RawPingClientAvg, 0.0f);
 }
 
 void UNetDriver::SetupNetworkMetricsListeners(bool bIsClient)
@@ -2082,14 +2092,25 @@ void UNetDriver::SetupNetworkMetricsListeners(bool bIsClient)
 			Listener = &NetworkMetricsListeners.Add(ListenerClassName, NewObject<UNetworkMetricsBaseListener>(this, ListenerClass));
 		}
 
-		if (!GetMetrics()->Contains(MetricConfig.MetricName))
+		if (MetricConfig.MetricName != NAME_None)
 		{
-			UE_LOG(LogNet, Warning, TEXT("NetDriver::SetupNetworkMetricListeners: Cannot register metric listener %s to an unknown metric '%s'."), *MetricConfig.Class.ToString(), *MetricConfig.MetricName.ToString());
-			continue;
+			if (!GetMetrics()->Contains(MetricConfig.MetricName))
+			{
+				UE_LOG(LogNet, Warning, TEXT("NetDriver::SetupNetworkMetricListeners: Cannot register metric listener %s to an unknown metric '%s'."), *MetricConfig.Class.ToString(), *MetricConfig.MetricName.ToString());
+				continue;
+			}
+
+			GetMetrics()->Register(MetricConfig.MetricName, Listener->Get());
+
+			UE_LOG(LogNet, Verbose, TEXT("Registering network metrics listener %s for metric %s"), *ListenerClassName.ToString(), *MetricConfig.MetricName.ToString());
 		}
 
-		GetMetrics()->Register(MetricConfig.MetricName, Listener->Get());
-		UE_LOG(LogNet, Verbose, TEXT("Registering network metrics listener %s for metric %s"), *ListenerClassName.ToString(), *MetricConfig.MetricName.ToString());
+		if (MetricConfig.Mutator.IsValid())
+		{
+			GetMetrics()->RegisterMutator(Listener->Get(), MetricConfig.Mutator);
+
+			UE_LOG(LogNet, Verbose, TEXT("%s: registering network metrics mutator %s with listener %s"), *NetDriverName.ToString(), *MetricConfig.Mutator.Get().GetName().ToString(), *ListenerClassName.ToString());
+		}
 	}
 
 	// The listeners for the Stats system are hardcoded here because Stats is always expected to be running and some/all of the metrics should
@@ -8731,13 +8752,18 @@ void UNetDriver::UpdateNetworkStats()
 		}
 		else
 		{
-#if CSV_PROFILER_STATS
+
 			// CSV stats need to be collected every frame
 
 			int32 ClientsInPacketsThisFrameAvg = 0;
 			int32 ClientsInPacketsThisFrameMax = 0;
 			int32 ClientsOutPacketsThisFrameAvg = 0;
 			int32 ClientsOutPacketsThisFrameMax = 0;
+
+			// Collect raw pings from all clients
+			int32 ClientsRawPingThisFrameMin = std::numeric_limits<int32>::max();
+			int32 ClientsRawPingThisFrameMax = 0;
+			float ClientsRawPingThisFrameAvg = 0;
 
 			int32 NumClients = 0;
 
@@ -8747,10 +8773,17 @@ void UNetDriver::UpdateNetworkStats()
 				{
 					++NumClients;
 
+#if CSV_PROFILER_STATS
 					ClientsInPacketsThisFrameAvg += Client->InPacketsThisFrame;
 					ClientsOutPacketsThisFrameAvg += Client->OutPacketsThisFrame;
 					ClientsInPacketsThisFrameMax = FMath::Max(ClientsInPacketsThisFrameMax, Client->InPacketsThisFrame);
 					ClientsOutPacketsThisFrameMax = FMath::Max(ClientsOutPacketsThisFrameMax, Client->OutPacketsThisFrame);
+#endif  //#if CSV_PROFILER_STATS
+
+					const float RawPingValueInMS = Client->RawPingInSeconds * 1000.f;
+					ClientsRawPingThisFrameMin = FMath::Min(ClientsRawPingThisFrameMin, static_cast<int32>(RawPingValueInMS));
+					ClientsRawPingThisFrameMax = FMath::Max(ClientsRawPingThisFrameMax, static_cast<int32>(RawPingValueInMS));
+					ClientsRawPingThisFrameAvg += RawPingValueInMS;
 				}
 			}
 
@@ -8758,8 +8791,11 @@ void UNetDriver::UpdateNetworkStats()
 			{
 				ClientsInPacketsThisFrameAvg /= NumClients;
 				ClientsOutPacketsThisFrameAvg /= NumClients;
+
+				ClientsRawPingThisFrameAvg /= NumClients;
 			}
 
+#if CSV_PROFILER_STATS
 			if (ServerConnection)
 			{
 				const int32 RawPingValueInMS = (int32)(ServerConnection->RawPingInSeconds * 1000.f);
@@ -8771,6 +8807,13 @@ void UNetDriver::UpdateNetworkStats()
 			GetMetrics()->SetInt(UE::Net::Metric::OutPacketsClientAvg, ClientsOutPacketsThisFrameAvg);
 			GetMetrics()->SetInt(UE::Net::Metric::OutPacketsClientMax, ClientsOutPacketsThisFrameMax);
 #endif  //#if CSV_PROFILER_STATS
+
+			if (!ClientConnections.IsEmpty())
+			{
+				GetMetrics()->SetInt(UE::Net::Metric::RawPingClientMin, ClientsRawPingThisFrameMin);
+				GetMetrics()->SetInt(UE::Net::Metric::RawPingClientMax, ClientsRawPingThisFrameMax);
+				GetMetrics()->SetFloat(UE::Net::Metric::RawPingClientAvg, ClientsRawPingThisFrameAvg);
+			}
 		}
 	} // bCollectNetStats ||(USE_SERVER_PERF_COUNTERS) || STATS
 

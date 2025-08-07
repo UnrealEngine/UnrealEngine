@@ -103,4 +103,7 @@ extern ENGINE_API const FName PingBucketInt7;
 extern ENGINE_API const FName OutgoingReliableMessageQueueMaxSize;
 extern ENGINE_API const FName IncomingReliableMessageQueueMaxSize;
 extern ENGINE_API const FName RawPing;
+extern ENGINE_API const FName RawPingClientMin;
+extern ENGINE_API const FName RawPingClientMax;
+extern ENGINE_API const FName RawPingClientAvg;
 }
