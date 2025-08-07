@@ -317,7 +317,7 @@ void FIOSApplication::UpdateSafeZoneAfterRotation()
 	CachedInsets = [Window safeAreaInsets];
 
 	// notify the game thread of the safe zone change
-	[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+	[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 	{
 	 	IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
 		FIOSApplication* App = AppDelegate.IOSApplication;
