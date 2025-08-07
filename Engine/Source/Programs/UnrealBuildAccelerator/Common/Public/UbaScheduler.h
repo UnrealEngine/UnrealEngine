@@ -12,6 +12,7 @@ namespace uba
 	class Config;
 	class ConfigTable;
 	class Process;
+	class ProcessImpl;
 	class RootPaths;
 	class SessionServer;
 	class WorkManagerImpl;
@@ -144,7 +145,7 @@ namespace uba
 		void FinishProcess(const ProcessHandle& handle);
 
 		void KillNewestLocalProcess();
-		void NativeProcessCreated(Process& process);
+		void NativeProcessCreated(ProcessImpl& process);
 		void LocalProcessStart(ProcessStartInfo2& info);
 		bool LocalProcessOkToSpawn();
 		void LocalProcessExit(ProcessStartInfo2& info, const ProcessHandle& handle);
@@ -215,8 +216,9 @@ namespace uba
 		Thread m_memThread;
 		bool m_memDelaySpawning = false;
 		Atomic<u64> m_memEstimatedUsage;
-		u64 m_memWaitThreshold = 0;
-		u64 m_memKillThreshold = 0;
+		Atomic<u64> m_memWaitThreshold;
+		u8 m_memStartWaitPercent = 0;
+		u8 m_memStartKillPercent = 0;
 		u8 m_memTracingLevel = 0;
 
 		struct MemGroupStats;
@@ -226,7 +228,8 @@ namespace uba
 		UnorderedMap<u32, MemGroupEntry> m_memGroupDb;
 
 		Futex m_processesLock;
-		UnorderedMap<StringKey, ExitProcessInfo*> m_processes;
+		struct ProcessRecord { ProcessImpl& process; ExitProcessInfo* ep; };
+		UnorderedMap<StringKey, ProcessRecord> m_processes;
 
 		Scheduler(const Scheduler&) = delete;
 		void operator=(const Scheduler&) = delete;

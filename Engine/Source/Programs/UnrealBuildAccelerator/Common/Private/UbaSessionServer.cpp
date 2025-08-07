@@ -525,7 +525,7 @@ namespace uba
 		m_remoteProcessReturnedEvent = remoteProcessReturnedEvent;
 	}
 
-	void SessionServer::SetNativeProcessCreatedFunc(const Function<void(Process&)>& func)
+	void SessionServer::SetNativeProcessCreatedFunc(const Function<void(ProcessImpl&)>& func)
 	{
 		m_nativeProcessCreatedFunc = func;
 	}

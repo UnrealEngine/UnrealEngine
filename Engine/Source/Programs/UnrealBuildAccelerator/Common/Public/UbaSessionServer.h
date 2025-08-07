@@ -49,7 +49,7 @@ namespace uba
 		void SetRemoteProcessReturnedEvent(const Function<void(Process&)>& remoteProcessReturnedEvent);
 
 		// Callback that is called when process is returned. This could be because a client unexpectedly disconnected or is running out of memory
-		void SetNativeProcessCreatedFunc(const Function<void(Process&)>& func);
+		void SetNativeProcessCreatedFunc(const Function<void(ProcessImpl&)>& func);
 
 		// Wait for all queued up/active tasks to finish
 		void WaitOnAllTasks();
@@ -140,7 +140,7 @@ namespace uba
 		ReaderWriterLock m_remoteProcessReturnedEventLock;
 		Function<void(Process&)> m_remoteProcessReturnedEvent;
 
-		Function<void(Process&)> m_nativeProcessCreatedFunc;
+		Function<void(ProcessImpl&)> m_nativeProcessCreatedFunc;
 
 		CriticalSection m_remoteProcessAndSessionLock; // Can be re-entrant.
 		List<ProcessHandle> m_queuedRemoteProcesses;
