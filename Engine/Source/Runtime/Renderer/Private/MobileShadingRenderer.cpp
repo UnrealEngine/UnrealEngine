@@ -485,14 +485,6 @@ void FMobileSceneRenderer::InitViews(
 		InstanceCullingManager.InstanceOcclusionQueryBufferFormat = Scene->InstanceCullingOcclusionQueryRenderer->InstanceOcclusionQueryBufferFormat;
 	}
 
-	for (FViewInfo& ViewInfo : Views)
-	{
-		uint32 InstanceFactor = ViewInfo.bIsInstancedStereoEnabled && IStereoRendering::IsStereoEyeView(ViewInfo) && GEngine->StereoRenderingDevice.IsValid() ?
-			GEngine->StereoRenderingDevice->GetDesiredNumberOfViews(true) : 1;
-
-		ViewInfo.InstanceFactor = InstanceFactor > 0 ? InstanceFactor : 1;
-	}
-
 	FILCUpdatePrimTaskData* ILCTaskData = nullptr;
 
 	const FExclusiveDepthStencil::Type BasePassDepthStencilAccess = FExclusiveDepthStencil::DepthWrite_StencilWrite;
