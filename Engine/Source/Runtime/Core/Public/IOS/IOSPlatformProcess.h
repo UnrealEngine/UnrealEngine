@@ -32,6 +32,7 @@ struct CORE_API FIOSPlatformProcess : public FApplePlatformProcess
 	static const TCHAR* BaseDir();
 	static FRunnableThread* CreateRunnableThread();
 	static void LaunchURL( const TCHAR* URL, const TCHAR* Parms, FString* Error );
+	static void LaunchSyncURL( const TCHAR* URL, const TCHAR* Parms, float Timeout, FString* Error );
 	static bool CanLaunchURL(const TCHAR* URL);
 	static FString GetGameBundleId();
 	static void SetupGameThread();
