@@ -2404,7 +2404,7 @@ struct FSubstratePixelHeader
 	void SetZeroPrecShadowMask(bool bIn)						{ }
 	void SetIsFirstPerson(bool bIn)								{ this.State |= (bIn ? HEADER_MASK_ISFIRSTPERSON : 0u); }
 #endif
-	void SetCastContactShadow(bool bIn)							{ this.State |= (bIn ? HEADER_MASK_CASTCONTACTSHADOW : 0u); }
+	void SetCastContactShadow(bool bIn)							{ this.State  = (this.State & ~HEADER_MASK_CASTCONTACTSHADOW) | (bIn ? HEADER_MASK_CASTCONTACTSHADOW : 0u); }
 	void SetHasSubsurface(bool bIn)								{ this.State |= (bIn ? HEADER_MASK_HASSUBSURFACE : 0u); }
 	void SetDynamicIndirectShadowCasterRepresentation(bool bIn)	{ this.State |= (bIn ? HEADER_MASK_HASDYNINDIRECTSHADOWCASTER : 0u); }
 

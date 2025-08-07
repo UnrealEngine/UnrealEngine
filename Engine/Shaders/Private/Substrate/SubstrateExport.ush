@@ -274,6 +274,7 @@ void PackSubstrateOut(
 						const bool bHasSSS = BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_DIFFUSION_PROFILE;
 						SubstratePixelHeader.SetHasSubsurface(bHasSSS);
 						SubstratePixelHeader.SetMaterialMode(HEADER_MATERIALMODE_EYE);
+						SubstratePixelHeader.SetCastContactShadow(false); // Eye shading disables contact shadow. See CastContactShadow(...)
 						break;
 					}
 
