@@ -38,11 +38,14 @@ bool UAudioAnalyzerSubsystem::Tick(float DeltaTime)
 	// Loop through all analyzers and if they're ready to analyze, do it
 	for (UAudioAnalyzer* Analyzer : AudioAnalyzers)
 	{
-		if (Analyzer->IsReadyForAnalysis())
+		if (Analyzer)
 		{
-			if (Analyzer->DoAnalysis())
+			if (Analyzer->IsReadyForAnalysis())
 			{
-				Analyzer->BroadcastResults();
+				if (Analyzer->DoAnalysis())
+				{
+					Analyzer->BroadcastResults();
+				}
 			}
 		}
 	}

@@ -197,7 +197,6 @@ namespace Audio
 	private:
 
 
-		void TuneSlidingWindwoHopSize(const int32 InAnalysisHopFrames, const int32 InWindowFrames, int32& OutBestWindowHopFrames, int32& OutBestAnalysisHopWindows) const;
 		void AnalyzeSlidingWindow(TAutoSlidingWindow<float>& InSlidingWindow, FLKFSNRTResult& OutResult);
 		void AnalyzeWindow(TArrayView<const float> InWindow, FLKFSNRTResult& OutResult);
 

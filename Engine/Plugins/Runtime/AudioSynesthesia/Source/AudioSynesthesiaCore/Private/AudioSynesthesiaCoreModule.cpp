@@ -8,6 +8,7 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "LoudnessFactory.h"
 #include "LoudnessNRTFactory.h"
+#include "LKFSFactory.h"
 #include "LKFSNRTFactory.h"
 #include "MeterFactory.h"
 #include "Modules/ModuleManager.h"
@@ -35,6 +36,7 @@ namespace Audio
 				IModularFeatures::Get().RegisterModularFeature(FLoudnessFactory::GetModularFeatureName(), &LoudnessFactory);
 				IModularFeatures::Get().RegisterModularFeature(FConstantQFactory::GetModularFeatureName(), &ConstantQFactory);
 				IModularFeatures::Get().RegisterModularFeature(FMeterFactory::GetModularFeatureName(), &MeterFactory);
+				IModularFeatures::Get().RegisterModularFeature(FLKFSFactory::GetModularFeatureName(), &LKFSFactory);
 				IModularFeatures::Get().RegisterModularFeature(FSynesthesiaSpectrumAnalysisFactory::GetModularFeatureName(), &SpectralAnalysisFactory);
 			}
 
@@ -50,6 +52,7 @@ namespace Audio
 				IModularFeatures::Get().UnregisterModularFeature(FLoudnessFactory::GetModularFeatureName(), &LoudnessFactory);
 				IModularFeatures::Get().UnregisterModularFeature(FConstantQFactory::GetModularFeatureName(), &ConstantQFactory);
 				IModularFeatures::Get().UnregisterModularFeature(FMeterFactory::GetModularFeatureName(), &MeterFactory);
+				IModularFeatures::Get().UnregisterModularFeature(FLKFSFactory::GetModularFeatureName(), &LKFSFactory);
 				IModularFeatures::Get().UnregisterModularFeature(FSynesthesiaSpectrumAnalysisFactory::GetModularFeatureName(), &SpectralAnalysisFactory);
 			}
 
@@ -62,6 +65,7 @@ namespace Audio
 			FLoudnessFactory LoudnessFactory;
 			FConstantQFactory ConstantQFactory;
 			FMeterFactory MeterFactory; 
+			FLKFSFactory LKFSFactory; 
 			FSynesthesiaSpectrumAnalysisFactory SpectralAnalysisFactory;
 	};
 }

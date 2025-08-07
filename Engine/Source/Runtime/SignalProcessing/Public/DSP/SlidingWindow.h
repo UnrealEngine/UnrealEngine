@@ -26,10 +26,6 @@ namespace Audio
 	template <typename InSampleType>
 	class TSlidingBuffer
 	{
-			// Give TSlidingWindow access to StorageBuffer without exposing StorageBuffer public interface.
-			friend class TSlidingWindow<InSampleType>;
-
-
 		public:
 
 			/**
@@ -44,6 +40,17 @@ namespace Audio
 				check(NumHopSamples >= 1);
 			}
 
+			TSlidingBuffer()
+			: TSlidingBuffer(1, 1)
+			{
+			}
+
+			TSlidingBuffer(const TSlidingBuffer&) = default;
+			TSlidingBuffer(TSlidingBuffer&&) = default;
+
+			TSlidingBuffer& operator=(const TSlidingBuffer& InOther) = default;
+			TSlidingBuffer& operator=(TSlidingBuffer&& InOther) = default;
+
 			/** Returns the number of samples in a window. */
 			int32 GetNumWindowSamples() const
 			{
@@ -54,6 +61,17 @@ namespace Audio
 			int32 GetNumHopSamples() const
 			{
 				return NumHopSamples;
+			}
+
+			/** Returns the number of underflow samples (when hopsize > windowsize) */
+			int32 GetNumUnderflowSamples() const
+			{
+				return NumUnderflowSamples;
+			}
+
+			TArrayView<const InSampleType> GetStorage() const
+			{
+				return StorageBuffer;
 			}
 
 			/**
@@ -313,12 +331,12 @@ namespace Audio
 			 * bDoFlush Controls whether zeros to the final output windows until all possible windows with data from InNewBuffer have been covered.
 			 */
 			TSlidingWindow(const TSlidingBuffer<InSampleType>& InSlidingBuffer, TArrayView<const InSampleType> InNewBuffer, bool bDoFlush)
-			:	StorageBuffer(InSlidingBuffer.StorageBuffer)
+			:	StorageBuffer(InSlidingBuffer.GetStorage())
 			,	NewBuffer(InNewBuffer)
-			,	NumWindowSamples(InSlidingBuffer.NumWindowSamples)
-			,	NumHopSamples(InSlidingBuffer.NumHopSamples)
+			,	NumWindowSamples(InSlidingBuffer.GetNumWindowSamples())
+			,	NumHopSamples(InSlidingBuffer.GetNumHopSamples())
 			,	MaxReadIndex(0)
-			,	NumUnderflowSamples(InSlidingBuffer.NumUnderflowSamples)
+			,	NumUnderflowSamples(InSlidingBuffer.GetNumUnderflowSamples())
 			{
 				// Total samples to be slid over.
 				int32 NumSamples = NewBuffer.Num() + StorageBuffer.Num();
