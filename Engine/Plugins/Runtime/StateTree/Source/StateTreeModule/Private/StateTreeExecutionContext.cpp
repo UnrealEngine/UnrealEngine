@@ -341,10 +341,6 @@ FStateTreeReadOnlyExecutionContext::FStateTreeReadOnlyExecutionContext(TNotNull<
 	, Storage(InStorage)
 {
 	Storage.AcquireReadAccess();
-	if (IsValid())
-	{
-		Storage.GetRuntimeValidation().SetContext(&Owner, &RootStateTree);
-	}
 }
 
 FStateTreeReadOnlyExecutionContext::~FStateTreeReadOnlyExecutionContext()
