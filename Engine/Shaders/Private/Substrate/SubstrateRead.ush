@@ -103,7 +103,7 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 			IrisNormal = OctahedronToUnitVector(GBuffer.CustomData.yz * 2 - 1);
 			IrisDistance = GBuffer.StoredMetallic;
 		#endif
-			BSDF = GetSubstrateEyeBSDF(GBuffer.StoredBaseColor, GBuffer.Roughness, IrisMask, IrisDistance, IrisNormal, IrisPlaneNormal, SSSProfileID, Emissive, SharedLocalBasisIndex).InlinedBSDF;
+			BSDF = GetSubstrateEyeBSDF(GBuffer.BaseColor, DielectricSpecularToF0(GBuffer.Specular), GBuffer.Roughness, IrisMask, IrisDistance, IrisNormal, IrisPlaneNormal, SSSProfileID, Emissive, SharedLocalBasisIndex).InlinedBSDF;
 		}
 		else
 		{

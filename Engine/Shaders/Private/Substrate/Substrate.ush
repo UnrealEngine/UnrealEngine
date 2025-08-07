@@ -1864,7 +1864,7 @@ FSubstrateData GetSubstrateHairBSDF(float3 BaseColor, float Scatter, float Specu
 	return SubstrateData;
 }
 
-FSubstrateData GetSubstrateEyeBSDF(float3 DiffuseAlbedo, float Roughness, float IrisMask, float IrisDistance, float3 IrisNormal, float3 IrisPlaneNormal, uint SSSProfileId, float3 Emissive, uint SharedLocalBasisIndex)
+FSubstrateData GetSubstrateEyeBSDF(float3 DiffuseAlbedo, float3 F0, float Roughness, float IrisMask, float IrisDistance, float3 IrisNormal, float3 IrisPlaneNormal, uint SSSProfileId, float3 Emissive, uint SharedLocalBasisIndex)
 {
 	FSubstrateData SubstrateData = GetInitialisedSubstrateData();
 	BSDF_SETTYPE					(SubstrateData.InlinedBSDF, SUBSTRATE_BSDF_TYPE_EYE);
@@ -1877,8 +1877,8 @@ FSubstrateData GetSubstrateEyeBSDF(float3 DiffuseAlbedo, float Roughness, float 
 	EYE_IRISNORMAL					(SubstrateData.InlinedBSDF) = IrisNormal;
 	EYE_IRISPLANENORMAL				(SubstrateData.InlinedBSDF) = IrisPlaneNormal;
 	EYE_SSSPROFILEID				(SubstrateData.InlinedBSDF) = SSSProfileId;
-	EYE_F0							(SubstrateData.InlinedBSDF) = SUBSTRATE_EYE_DEFAULT_F0;
-	EYE_F90							(SubstrateData.InlinedBSDF) = 1.0f;
+	EYE_F0							(SubstrateData.InlinedBSDF) = F0;
+	EYE_F90							(SubstrateData.InlinedBSDF) = saturate(F0 * 50.f);
 
 	const bool bHasSSS = SSSProfileId != 0;
 	BSDF_SETSSSTYPE(SubstrateData.InlinedBSDF, bHasSSS ? SSS_TYPE_DIFFUSION_PROFILE : SSS_TYPE_NONE);
@@ -1891,6 +1891,11 @@ FSubstrateData GetSubstrateEyeBSDF(float3 DiffuseAlbedo, float Roughness, float 
 #endif
 
 	return SubstrateData;
+}
+
+FSubstrateData GetSubstrateEyeBSDF(float3 DiffuseAlbedo, float Roughness, float IrisMask, float IrisDistance, float3 IrisNormal, float3 IrisPlaneNormal, uint SSSProfileId, float3 Emissive, uint SharedLocalBasisIndex)
+{
+	return GetSubstrateEyeBSDF(DiffuseAlbedo, SUBSTRATE_EYE_DEFAULT_F0, Roughness, IrisMask, IrisDistance, IrisNormal, IrisPlaneNormal, SSSProfileId, Emissive, SharedLocalBasisIndex);
 }
 
 FSubstrateData GetSubstrateSingleLayerWaterBSDF(

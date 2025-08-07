@@ -1,15 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "/Engine/Shared/RayTracingTypes.h"
-#include "../Common.ush"
-#include "../MonteCarlo.ush"
-#include "../SceneTextureParameters.ush"
-
 // Ensure that DiffuseAlbedo is not overridden on SSS material (as we don't split lighting with the Lumen/RT integrator)
 #define SUBSTRATE_SSS_MATERIAL_OVERRIDE 0
 #define SUBSTRATE_COMPLEXSPECIALPATH 1
 #define SUBSTRATE_GLINTS_ALLOWED 0
 #define SUBSTREATE_SIMPLEVOLUME_ENVALBEDO_LUT_JITTERING 1
+
+#include "/Engine/Shared/RayTracingTypes.h"
+#include "../Common.ush"
+#include "../MonteCarlo.ush"
+#include "../SceneTextureParameters.ush"
 
 // When tracing from compute, SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE=0 is not automatically detected, so we notify the use of raytracing here.
 #define SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE 0 

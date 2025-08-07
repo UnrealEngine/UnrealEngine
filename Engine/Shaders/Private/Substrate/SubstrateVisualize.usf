@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "/Engine/Private/Common.ush"
-#include "/Engine/Private/DeferredShadingCommon.ush"
 
 #if defined(SHADER_DEBUGSUBSTRATETREE_PS) || defined(SHADER_DEBUGSUBSTRATETREE_CS)
 #define SUBSTRATE_INLINE_SHADING 1
@@ -13,6 +12,7 @@
 #define SUBSTRATE_SSS_MATERIAL_OVERRIDE 0
 #define SUBSTRATE_SSS_TRANSMISSION 0				// Disable for now, as the SSS profile texture need to be bound
 #define SUBSTRATE_COMPLEXSPECIALPATH 1				// Allow to read data from complex special path
+#include "/Engine/Private/DeferredShadingCommon.ush"
 #include "/Engine/Private/Substrate/SubstrateEvaluation.ush"
 #include "/Engine/Private/Substrate/SubstrateTile.ush"
 #include "/Engine/Shared/SubstrateVisualizeDefinitions.h"

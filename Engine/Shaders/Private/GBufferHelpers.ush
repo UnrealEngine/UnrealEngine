@@ -6,6 +6,10 @@
 #define ALLOW_SSS_MATERIAL_OVERRIDE 1
 #endif
 
+#ifndef SUBSTRATE_SSS_MATERIAL_OVERRIDE
+#define SUBSTRATE_SSS_MATERIAL_OVERRIDE 1
+#endif
+
 #include "SceneTexturesCommon.ush"
 #include "SceneTextureParameters.ush"
 #include "DeferredShadingCommon.ush"
@@ -353,7 +357,7 @@ void AdjustBaseColorAndSpecularColorForSubsurfaceProfileLightingCopyHack(inout f
 {
 	// If this function is called in translucent pass, we should not modify the BaseColor, instead directly read the base color as it is. 
 	// The translucent pass is called after the main post process subsurface scattering pass, it will not affect previous logic.
-#if MATERIALBLENDING_TRANSLUCENT || !ALLOW_SSS_MATERIAL_OVERRIDE
+#if MATERIALBLENDING_TRANSLUCENT || !ALLOW_SSS_MATERIAL_OVERRIDE || !SUBSTRATE_SSS_MATERIAL_OVERRIDE
 	return;
 #else
 
