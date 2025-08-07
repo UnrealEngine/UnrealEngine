@@ -347,6 +347,12 @@ void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding
 #endif
 }
 
+const UPCGNode* UPCGComputeGraph::GetKernelNode(const UComputeKernel* InKernel) const
+{
+	const int FoundIndex = KernelInvocations.IndexOfByPredicate([InKernel](const TObjectPtr<UComputeKernel>& Kernel) { return Kernel.Get() == InKernel; });
+	return (FoundIndex != INDEX_NONE) ? KernelToNode[FoundIndex].Get() : nullptr;
+}
+
 #ifdef PCG_GPU_KERNEL_PROFILING
 bool UPCGComputeGraph::ShouldRepeatDispatch() const
 {

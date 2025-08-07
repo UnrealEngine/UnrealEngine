@@ -6,6 +6,7 @@
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGDataBinding.h"
+#include "Compute/PCGKernelHelpers.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
 
 #include "RenderCaptureInterface.h"
@@ -103,7 +104,7 @@ FPCGDataUploadAdaptor::FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, con
 }
 
 /** Do any preparation work such as data readbacks. Returns true when preparation is complete. */
-bool FPCGDataUploadAdaptor::PrepareData_GameThread()
+bool FPCGDataUploadAdaptor::PrepareData_GameThread(const UPCGComputeKernel* InProducerKernel, const UPCGSettings* InProducerSettings)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataUploadAdaptor::PrepareData_GameThread);
 
@@ -165,6 +166,10 @@ bool FPCGDataUploadAdaptor::PrepareData_GameThread()
 
 			if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(TaggedData.Data))
 			{
+#if WITH_EDITOR
+				PCGComputeHelpers::NotifyGPUToCPUReadback(Binding, InProducerKernel, InProducerSettings);
+#endif
+
 				UPCGProxyForGPUData::FReadbackResult Result = Proxy->GetCPUData(/*InContext=*/nullptr);
 
 				if (!Result.bComplete)
@@ -183,6 +188,10 @@ bool FPCGDataUploadAdaptor::PrepareData_GameThread()
 		{
 			return false;
 		}
+
+#if WITH_EDITOR
+		PCGComputeHelpers::NotifyCPUToGPUUpload(Binding, InProducerKernel, InProducerSettings);
+#endif
 
 		TargetDataCollectionDesc.PackDataCollection(Binding->InputDataCollection, InputPinLabel, Binding, PackedDataCollection);
 	}

@@ -589,7 +589,7 @@ bool UPCGDataCollectionDataProvider::PrepareForExecute_GameThread(UPCGDataBindin
 			DataAdaptor = MakeShared<FPCGDataUploadAdaptor>(InBinding, PinDesc, DownstreamInputPinLabelAliases[0]);
 		}
 
-		const bool bPreparationDone = !DataAdaptor || DataAdaptor->PrepareData_GameThread();
+		const bool bPreparationDone = !DataAdaptor || DataAdaptor->PrepareData_GameThread(ProducerKernel, GetProducerSettings());
 
 #if WITH_EDITOR
 		if (bPreparationDone && DataAdaptor && DataAdaptor->IsUploadingFromCPU())

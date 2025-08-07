@@ -17,6 +17,7 @@
 #include "Elements/PCGStaticMeshSpawnerKernel.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Graph/PCGGraphCompiler.h"
+#include "Graph/PCGGraphExecutor.h"
 
 #include "ComputeFramework/ComputeKernel.h"
 #include "HAL/IConsoleManager.h"
@@ -920,8 +921,23 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 		{
 			ProducerKernel = *FoundKernel;
 		}
+		
+		const UPCGSettings* ProducerSettings = nullptr;
 
-		const UPCGSettings* ProducerSettings = InCompiledTasks[InProducerTaskId].Node ? InCompiledTasks[InProducerTaskId].Node->GetSettings() : nullptr;
+		if (InCompiledTasks[InProducerTaskId].Node)
+		{
+			ProducerSettings = InCompiledTasks[InProducerTaskId].Node->GetSettings();
+		}
+		else if (InCompiledTasks[InProducerTaskId].Element && InCompiledTasks[InProducerTaskId].Element->IsGridLinkage())
+		{
+			// Special case - edges that cross grids without an explicit grid size node have a special grid linkage element. In this case
+			// look up the producer settings from the link. This enables the data upload indicator to be displayed on the producer.
+			const PCGGraphExecutor::FPCGGridLinkageElement& LinkElement = static_cast<const PCGGraphExecutor::FPCGGridLinkageElement&>(*InCompiledTasks[InProducerTaskId].Element);
+			const UPCGPin* UpstreamPin = LinkElement.GetUpstreamPin();
+			const UPCGNode* Node = UpstreamPin ? UpstreamPin->Node : nullptr;
+			ProducerSettings = Node ? Node->GetSettings() : nullptr;
+		}
+
 		FPCGPinProperties PinProperties = InOutputPinProperties;
 
 		PCGComputeHelpers::FCreateDataInterfaceParams Params;
@@ -977,7 +993,7 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 		}
 		else if (const UPCGSettings* Settings = InCompiledTasks[TaskId].Node ? InCompiledTasks[TaskId].Node->GetSettings() : nullptr)
 		{
-			// Get output pins from settings, and apply any dynamic pin types.
+			// Get output pins from settings.
 			OutputPinsProperties = Settings->AllOutputPinProperties();
 		}
 

@@ -6,6 +6,7 @@
 #include "PCGContext.h"
 #include "PCGParamData.h"
 #include "PCGSubsystem.h"
+#include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGComputeKernel.h"
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
@@ -266,6 +267,50 @@ namespace PCGComputeHelpers
 		}
 
 		return DataInterface;
+	}
+
+	static void NotifyHelper(UPCGDataBinding* InBinding, const UPCGComputeKernel* InKernel, const UPCGSettings* InSettings, const TFunction<void(FPCGContext*, const UPCGNode*)>& InLambda)
+	{
+		if (!ensure(InBinding))
+		{
+			return;
+		}
+
+		TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->ContextHandle.Pin();
+		if (FPCGContext* Context = ContextHandle ? ContextHandle->GetContext() : nullptr)
+		{
+			const UPCGNode* IndicatorNode = nullptr;
+
+			if (InKernel)
+			{
+				IndicatorNode = InBinding->Graph ? InBinding->Graph->GetKernelNode(InKernel) : nullptr;
+			}
+			else if (InSettings)
+			{
+				IndicatorNode = Cast<UPCGNode>(InSettings->GetOuter());
+			}
+
+			if (IndicatorNode)
+			{
+				InLambda(Context, IndicatorNode);
+			}
+		}
+	}
+
+	void NotifyGPUToCPUReadback(UPCGDataBinding* InBinding, const UPCGComputeKernel* InKernel, const UPCGSettings* InSettings)
+	{
+		NotifyHelper(InBinding, InKernel, InSettings, [](FPCGContext* InContext, const UPCGNode* InNode)
+		{
+			InContext->ExecutionSource->GetExecutionState().GetInspection().NotifyGPUToCPUReadback(InNode, InContext->GetStack());
+		});
+	}
+
+	void NotifyCPUToGPUUpload(UPCGDataBinding* InBinding, const UPCGComputeKernel* InKernel, const UPCGSettings* InSettings)
+	{
+		NotifyHelper(InBinding, InKernel, InSettings, [](FPCGContext* InContext, const UPCGNode* InNode)
+		{
+			InContext->ExecutionSource->GetExecutionState().GetInspection().NotifyCPUToGPUUpload(InNode, InContext->GetStack());
+		});
 	}
 #endif
 }

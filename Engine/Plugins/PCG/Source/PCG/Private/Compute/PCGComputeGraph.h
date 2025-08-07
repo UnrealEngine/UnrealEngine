@@ -97,6 +97,8 @@ public:
 	/** Logs detailed data descriptions for all the kernels in the compute graph. */
 	void DebugLogDataDescriptions(const UPCGDataBinding* InBinding) const;
 
+	const UPCGNode* GetKernelNode(const UComputeKernel* InKernel) const;
+
 #ifdef PCG_GPU_KERNEL_PROFILING
 	/** Whether to repeatedly dispatch every frame. Helpful for profiling. */
 	bool ShouldRepeatDispatch() const;

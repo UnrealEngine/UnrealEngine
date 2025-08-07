@@ -8,7 +8,9 @@
 #include "RendererInterface.h"
 
 class FRDGBuilder;
+class UPCGComputeKernel;
 class UPCGDataBinding;
+class UPCGSettings;
 enum class EPCGExportMode : uint8;
 
 /** A helper to ingest incoming data objects and pass the required data to the data interface. */
@@ -18,7 +20,7 @@ public:
 	FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, const FPCGDataCollectionDesc* InTargetDataCollectionDesc, FName InInputPinLabel);
 
 	/** Do any preparation work such as data readbacks. Returns true when preparation is complete. */
-	bool PrepareData_GameThread();
+	bool PrepareData_GameThread(const UPCGComputeKernel* InProducerKernel, const UPCGSettings* InProducerSettings);
 
 	FRDGBufferSRVRef GetAttributeRemapBufferSRV(FRDGBuilder& InGraphBuilder, int32& OutFirstRemappedAttributeId);
 
