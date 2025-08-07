@@ -883,6 +883,8 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			bFaceDetected = true;
 			bHaveFace = true;
 
+			Face.Y1 -= 0.33;
+
 			// Calculate image transform for headpose stage
 			HeadposeTransform = GetTransformFromBbox(Face, Input.Width, Input.Height, HeadposeInputSizeX, 0.0f, false, PartType::SparseTracker);
 
@@ -959,7 +961,27 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			Rigid[PointIndex * 2 + 1] = Transformed[1];
 		}
 
-		const Eigen::Matrix3f HeadPose = Eigen::Map<const Eigen::Matrix<float, 3, 3, Eigen::RowMajor>>(Pose.GetData()).transpose();
+		Eigen::Matrix<float, 2, 2> NormalizedTransform;
+		NormalizedTransform(0, 0) = HeadposeTransform(0, 0);
+		NormalizedTransform(0, 1) = HeadposeTransform(0, 1);
+		NormalizedTransform(1, 0) = HeadposeTransform(1, 0);
+		NormalizedTransform(1, 1) = HeadposeTransform(1, 1);
+		NormalizedTransform /= FMath::Sqrt(NormalizedTransform.determinant());
+
+		for (int32 AxisIndex = 0; AxisIndex < 3; ++AxisIndex)
+		{
+			Eigen::Vector2f Axis;
+
+			Axis(0) = Pose[AxisIndex * 3 + 0];
+			Axis(1) = Pose[AxisIndex * 3 + 1];
+
+			Axis = NormalizedTransform * Axis;
+
+			Pose[AxisIndex * 3 + 0] = Axis(0);
+			Pose[AxisIndex * 3 + 1] = Axis(1);
+		}
+
+		const Eigen::Matrix3f HeadPose = Eigen::Map<const Eigen::Matrix<float, 3, 3, Eigen::RowMajor>>(Pose.GetData());
 		const Eigen::Matrix2Xf JointLandmarks = Eigen::Map<const Eigen::Matrix<float, 268, 2, Eigen::RowMajor>>(Rigid.GetData()).transpose();
 
 		if (bIsNeutralFrame)
@@ -1130,15 +1152,6 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			FVector TranslationUE;
 			FOpenCVHelperLocal::ConvertOpenCVToUnreal(RotationOpenCV, TranslationOpenCV, RotatorUE, TranslationUE);
 
-			// Account for image having been rotated so it is upright when passed to headpose model.
-			const FVector2d AnchorPt1 = TrackingPoints[838 + 56];
-			const FVector2d AnchorPt2 = TrackingPoints[838 + 86];
-			const double Angle = FMath::Atan2(AnchorPt2.Y - AnchorPt1.Y, AnchorPt2.X - AnchorPt1.X);
-			const FTransform RotMat(FQuat(FVector(1, 0, 0), -Angle));
-			FTransform RotatorUETransform(RotatorUE);
-			RotatorUETransform *= RotMat;
-			RotatorUE = RotatorUETransform.Rotator();
-
 			//	Apply the landmark aware smoothing here.
 			FTransform Transform = FTransform(RotatorUE, FVector(HeadTranslation.Y, HeadTranslation.Z, -HeadTranslation.X));
 			if (bHeadStabilization && FocalLengthCopy > 0)
@@ -1168,6 +1181,8 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			check(AnimOut.AnimationData.Num() == 251);
 
 			// An arbitrary indicator of subject being too far away is if head occupies <10% of image
+			const FVector2d AnchorPt1 = TrackingPoints[838 + 56];
+			const FVector2d AnchorPt2 = TrackingPoints[838 + 86];
 			const double AnchorDist = FVector2D::Distance(AnchorPt1, AnchorPt2);
 			State = AnchorDist / Input.Width > 0.1 ? EHyprsenseRealtimeNodeState::OK : EHyprsenseRealtimeNodeState::SubjectTooFar;
 		}

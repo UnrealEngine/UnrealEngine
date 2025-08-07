@@ -11,10 +11,10 @@ namespace UE::MetaHuman::Pipeline
 	{
 		MHA_CPUPROFILER_EVENT_SCOPE(FHyprsenseUtils::GetTransformFromBbox);
 
-		const int32 X = InBbox.X1 * InImageWidth;
-		const int32 Y = InBbox.Y1 * InImageHeight;
-		const int32 W = (InBbox.X2 - InBbox.X1) * InImageWidth;
-		const int32 H = (InBbox.Y2 - InBbox.Y1) * InImageHeight;
+		const float X = InBbox.X1 * InImageWidth;
+		const float Y = InBbox.Y1 * InImageHeight;
+		const float W = (InBbox.X2 - InBbox.X1) * InImageWidth;
+		const float H = (InBbox.Y2 - InBbox.Y1) * InImageHeight;
 
 		const float Cx = X + 0.5 * W;
 		const float Cy = Y + 0.5 * H;
