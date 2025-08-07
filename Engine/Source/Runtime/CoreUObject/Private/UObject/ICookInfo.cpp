@@ -89,6 +89,9 @@ FCookInfoEvent FDelegates::CookFinished;
 FValidateSourcePackage FDelegates::ValidateSourcePackage;
 FPackageBlockedEvent FDelegates::PackageBlocked;
 FCookInfoModifyCookDelegate FDelegates::ModifyCook;
+FCookUpdateDisplayEvent FDelegates::CookUpdateDisplay;
+FCookSaveIdleEvent FDelegates::CookSaveIdle;
+FCookLoadIdleEvent FDelegates::CookLoadIdle;
 
 const TCHAR* GetReferencedSetFilename()
 {

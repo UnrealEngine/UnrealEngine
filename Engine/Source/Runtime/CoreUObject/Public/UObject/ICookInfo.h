@@ -290,6 +290,9 @@ DECLARE_DELEGATE_RetVal_TwoParams(EDataValidationResult, FValidateSourcePackage,
 DECLARE_MULTICAST_DELEGATE_TwoParams(FPackageBlockedEvent, const UObject* /* Object */, FStringBuilderBase& OutDebugInfo)
 DECLARE_MULTICAST_DELEGATE_TwoParams(FCookInfoModifyCookDelegate, ICookInfo& /* CookInfo */,
 	TArray<FPackageCookRule>& /* InOutPackageCookRules */);
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FCookUpdateDisplayEvent, ICookInfo& /* CookInfo */, int32 /* CookedPackagesCount */, int32 /* CookPendingCount */)
+DECLARE_MULTICAST_DELEGATE_FourParams(FCookSaveIdleEvent, ICookInfo& /* CookInfo */, int32 /* NumPackagesInSaveQueue */, int32 /* NumPendingCookedPlatformData */, bool /* bExpectedDueToSlowBuildOperations */)
+DECLARE_MULTICAST_DELEGATE_TwoParams(FCookLoadIdleEvent, ICookInfo& /* CookInfo */, int32 /* NumPackagesInLoadQueue */)
 
 /** UE::Cook::FDelegates: callbacks for cook events. */
 struct FDelegates
@@ -312,6 +315,12 @@ public:
 	 * (aka nevercooked), or have their reference behavior changed in other ways.
 	 */
 	static COREUOBJECT_API FCookInfoModifyCookDelegate ModifyCook;
+	/** Called during UpdateDisplay to report cooked/pending packages and controlled by the same cook.display.* CVars. for frequency */
+	static COREUOBJECT_API FCookUpdateDisplayEvent CookUpdateDisplay;
+	/** Called during SetSaveBusy when a potential soft lock is detected. */
+	static COREUOBJECT_API FCookSaveIdleEvent CookSaveIdle;
+	/** Called during SetLoadBusy when a potential soft lock is detected. */
+	static COREUOBJECT_API FCookLoadIdleEvent CookLoadIdle;
 };
 
 

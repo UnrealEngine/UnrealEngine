@@ -1735,10 +1735,12 @@ void UCookOnTheFlyServer::SetSaveBusy(bool bInBusy)
 				ExpectedPackages.Remove(Package);
 			}
 			
+			bool bExpectedDueToSlowBuildOperations = !ExpectedObjects.IsEmpty() && NonExpectedObjects.IsEmpty();
+			
 			FString Message = FString::Printf(TEXT("Cooker has been blocked from saving the current packages for %.0f seconds."),
 				(float)CurrentTime - SaveBusyStartTimeSeconds);
 			ELogVerbosity::Type MessageSeverity = ELogVerbosity::Display;
-			if (ExpectedObjects.IsEmpty() || !NonExpectedObjects.IsEmpty())
+			if (!bExpectedDueToSlowBuildOperations)
 			{
 				MessageSeverity = CookerIdleWarningSeverity;
 			}
@@ -1799,6 +1801,9 @@ void UCookOnTheFlyServer::SetSaveBusy(bool bInBusy)
 			}
 
 			SaveBusyWarnTimeSeconds = CurrentTime + GCookProgressWarnBusyTime;
+			
+			UE::Cook::FDelegates::CookSaveIdle.Broadcast(
+				*this, SaveQueue.Num(), PackageDatas->GetPendingCookedPlatformDataNum(), bExpectedDueToSlowBuildOperations);
 		}
 	}
 }
@@ -1853,6 +1858,8 @@ void UCookOnTheFlyServer::SetLoadBusy(bool bInLoadBusy)
 				UE_LOG(LogCook, Display, TEXT("    <None>"));
 			}
 			LoadBusyWarnTimeSeconds = CurrentTime + GCookProgressWarnBusyTime;
+			
+			UE::Cook::FDelegates::CookLoadIdle.Broadcast(*this, LoadQueue.Num());
 		}
 	}
 }
@@ -1909,6 +1916,8 @@ void UCookOnTheFlyServer::UpdateDisplay(UE::Cook::FTickStackData& StackData, boo
 			LogCook, Display,
 			TEXT("Cooked packages %d Packages Remain %d Total %d"),
 			CookedPackagesCount, CookPendingCount, CookedPackagesCount + CookPendingCount);
+
+		UE::Cook::FDelegates::CookUpdateDisplay.Broadcast(*this, CookedPackagesCount, CookPendingCount);
 
 		LastCookedPackagesCount = CookedCountWitness;
 		LastCookPendingCount = PendingCountWitness;
