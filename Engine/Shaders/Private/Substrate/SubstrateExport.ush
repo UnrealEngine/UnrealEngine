@@ -1071,9 +1071,6 @@ FExportResult SubstrateMaterialExportOut(
 					if (Opacity > SSSS_OPACITY_THRESHOLD_EPS)
 				#endif
 					{
-						Out.CustomData.rgb = EncodeSubsurfaceColor(Out.SubsurfaceColor);
-						Out.CustomData.a = Opacity;
-
 					#if SHADING_PATH_MOBILE
 						#if MATERIAL_SUBSURFACE_PROFILE_USE_CURVATURE
 						Out.Curvature = MobileShadingPathCurvature;
