@@ -4420,42 +4420,28 @@ float DitheredOpacityMaskToOpacity(float Mask)
 }
 #endif
 
+#if MATERIALBLENDING_MASKED
+float GetDitheredMaterialMask(FPixelMaterialInputs PixelMaterialInputs, uint2 SvPosition, uint FrameIndex)
+{
+	#if MATERIAL_DITHER_OPACITY_MASK
+		// New dithering based on Blue noise
+		float Noise2  = ViewScalarBlueNoise(SvPosition.xy, FrameIndex);
+		const float LegacyAdjustement = 0.83f; // This is required to get the same look and empty areas as the legacy one.
+		float Dither = LegacyAdjustement * Noise2;
+
+		return GetMaterialMask(PixelMaterialInputs) + Dither - 0.5f;
+	#else
+		return GetMaterialMask(PixelMaterialInputs);
+	#endif
+}
+#endif
+
 void GetMaterialCoverageAndClipping(FMaterialPixelParameters Parameters, FPixelMaterialInputs PixelMaterialInputs)
 {
 	ClipLODTransition(Parameters);
 
 #if MATERIALBLENDING_MASKED && !SINGLE_LAYER_WATER_NO_DISCARD
-	#if MATERIAL_DITHER_OPACITY_MASK
-
-	#if 0
-		/*
-		5 value dither. Every value present in +
-		012
-		234
-		401
-		*/
-		float2 Pos = Parameters.SvPosition.xy;
-		
-		float2 DepthGrad = {
-			ddx( Parameters.SvPosition.z ),
-			ddy( Parameters.SvPosition.z )
-		};
-		//Pos = floor( Pos + DepthGrad * float2( 4093, 3571 ) );
-
-		float Dither5 = frac( ( Pos.x + Pos.y * 2 - 1.5 + ResolvedView.TemporalAAParams.x ) / 5 );
-		float Noise = frac( dot( float2( 171.0, 231.0 ) / 71, Pos.xy ) );
-		float Dither = ( Dither5 * 5 + Noise ) * (1.0 / 6.0);
-	#else
-		// New dithering based on Blue noise
-		float Noise2  = ViewScalarBlueNoise(Parameters.SvPosition.xy, View.StateFrameIndex);
-		const float LegacyAdjustement = 0.83f; // This is required to get the same look and empty areas as the legacy one.
-		float Dither = LegacyAdjustement * Noise2;
-	#endif
-
-		clip( GetMaterialMask(PixelMaterialInputs) + Dither - 0.5 );
-	#else
-		clip(GetMaterialMask(PixelMaterialInputs));
-	#endif
+	clip(GetDitheredMaterialMask(PixelMaterialInputs, Parameters.SvPosition.xy, View.StateFrameIndex));
 #endif
 }
 

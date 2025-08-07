@@ -2654,7 +2654,7 @@ void HWRasterizePS(VSOut In
 		#endif
 
 		#if MATERIALBLENDING_MASKED
-		MaterialMask = GetMaterialMask(PixelMaterialInputs);
+		MaterialMask = GetDitheredMaterialMask(PixelMaterialInputs, SvPosition.xy, ResolvedView.StateFrameIndex);
 		#endif
 	#endif // NANITE_PIXEL_PROGRAMMABLE && (WANT_PIXEL_DEPTH_OFFSET || MATERIALBLENDING_MASKED)
 

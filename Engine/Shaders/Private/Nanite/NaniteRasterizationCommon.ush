@@ -600,7 +600,7 @@ struct FMaterialShader
 	#endif
 
 	#if MATERIALBLENDING_MASKED
-		bValid = GetMaterialMask(PixelMaterialInputs) >= 0.0;
+		bValid = GetDitheredMaterialMask(PixelMaterialInputs, SvPosition.xy, GetPrimaryView().StateFrameIndex) >= 0.0;
 	#endif
 #endif
 		
