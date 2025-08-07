@@ -1666,6 +1666,7 @@ static bool CompileShaderGroup(
 	ClosestHitSerializedOutput.UsedBindlessUB.Append(IntersectionSerializedOutput.UsedBindlessUB);
 	UpdateBindlessUBs(InternalState, ClosestHitSerializedOutput, MergedOutput);
 
+	if (bSuccess)
 	{
 		// :todo-jn: Having multiple entrypoints in a single SPIRV blob crashes on FLumenHardwareRayTracingMaterialHitGroup for some reason
 		// Adjust the header before we write it out
