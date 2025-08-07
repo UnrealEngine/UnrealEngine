@@ -274,7 +274,7 @@ void URigHierarchy::Save(FArchive& Ar)
 	}
 
 	*ArchiveForElements << PreviousHierarchyNameMap;
-	*ArchiveForElements << PreviousHierarchyNameMap;
+	*ArchiveForElements << PreviousHierarchyParentMap;
 
 	{
 		TMap<FRigElementKey, FMetadataStorage> ElementMetadataToSave;
