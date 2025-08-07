@@ -22,6 +22,7 @@ public:
 	virtual FName GetSectionId() const override;
 	virtual FText GetSectionDisplayText() const override;
 	virtual bool ShouldShowSection() const override;
+	virtual TOptional<float> GetSectionFillHeight() const override { return 1.f; }
 	virtual int32 GetSortOrder() const override;
 	virtual TSharedRef<SWidget> CreateContentWidget() override;
 	//~ End ISidebarDrawerContent

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 
 class FName;
@@ -24,6 +25,9 @@ public:
 
 	/** Returns true if this section should be displayed. */
 	virtual bool ShouldShowSection() const { return true; }
+
+	/** Sets the optional slot height stretch coefficient. If not set, auto sizes the slot. */
+	virtual TOptional<float> GetSectionFillHeight() const { return TOptional<float>(); }
 
 	/** Gets the section sort order. Lower values will be put at the above higher values. */
 	virtual int32 GetSortOrder() const { return 0; }

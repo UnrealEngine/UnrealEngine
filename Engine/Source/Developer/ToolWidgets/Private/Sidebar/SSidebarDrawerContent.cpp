@@ -41,6 +41,7 @@ void SSidebarDrawerContent::Construct(const FArguments& InArgs, const TWeakPtr<F
 		]
 		+ SVerticalBox::Slot()
 		.FillHeight(1.f)
+		.VAlign(VAlign_Fill)
 		[
 			SAssignNew(ContentBox, SVerticalBox)
 		]
@@ -252,7 +253,6 @@ TArray<TSharedRef<ISidebarDrawerContent>> SSidebarDrawerContent::GetOrderedSecti
 void SSidebarDrawerContent::AddContentSlot(const TSharedRef<ISidebarDrawerContent>& InDrawerContent)
 {
 	SVerticalBox::FSlot::FSlotArguments& Slot = ContentBox->AddSlot()
-		.FillHeight(1.f) // Remove this after jira UE-237053 has been resolved to allow drawers to specify FillHeight through the ISidebarDrawerContent interface
 		.Padding(0.f, 0.f, 0.f, 2.f)
 		[
 			SNew(SBox)
@@ -263,23 +263,15 @@ void SSidebarDrawerContent::AddContentSlot(const TSharedRef<ISidebarDrawerConten
 			]
 		];
 
-	/*
-	 * Not using this until jira UE-237053 is resolved.
-	 * Currently, this is not being used anywhere, but ISidebarDrawerContent::GetSectionFillSize
-	 * should be added to allow a drawer to specify the fill size themselves.
-	 * Motion Design, for example, could use this to better display its sections in its sidebar.
-	 * There is still some discussion on if the Motion Design sidebar is going to remain being used
-	 * or if it will be integrated into the Navigation Tool to display embedded sequences.
-	 */
-	/*const TOptional<float> FillSize = InDrawerContent->GetSectionFillSize();
-	if (FillSize.IsSet())
+	const TOptional<float> FillHeight = InDrawerContent->GetSectionFillHeight();
+	if (FillHeight.IsSet())
 	{
-		Slot.FillHeight(FillSize.Get(1.f));
+		Slot.FillHeight(FillHeight.GetValue());
 	}
 	else
 	{
 		Slot.AutoHeight();
-	}*/
+	}
 }
 
 #undef LOCTEXT_NAMESPACE 

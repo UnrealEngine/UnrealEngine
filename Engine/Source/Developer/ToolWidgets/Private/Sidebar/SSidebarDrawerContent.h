@@ -5,9 +5,9 @@
 #include "Containers/Array.h"
 #include "Styling/SlateTypes.h"
 #include "Templates/SharedPointer.h"
-#include "UObject/NameTypes.h"
 #include "Widgets/SCompoundWidget.h"
 
+class FName;
 class FSidebarDrawer;
 class ISidebarDrawerContent;
 class SVerticalBox;
