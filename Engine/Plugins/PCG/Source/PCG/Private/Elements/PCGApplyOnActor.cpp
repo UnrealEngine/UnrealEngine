@@ -122,6 +122,12 @@ bool FPCGApplyOnObjectElement::ExecuteInternal(FPCGContext* Context) const
 
 	TArray<TPair<UObject*, int32>> TargetObjectsAndIndices;
 
+#if WITH_EDITOR
+	const bool bPropagateObjectChangeEvent = Settings->bPropagateObjectChangeEvent;
+#else 
+	const bool bPropagateObjectChangeEvent = false;
+#endif // WITH_EDITOR
+
 	int CurrentPathIndex = 0;
 	while (CurrentPathIndex < ThisContext->PathsToObjectsAndDataIndex.Num())
 	{
@@ -134,7 +140,7 @@ bool FPCGApplyOnObjectElement::ExecuteInternal(FPCGContext* Context) const
 			++CurrentPathIndex;
 		}
 
-		PCGObjectPropertyOverrideHelpers::ApplyOverrides(Settings->PropertyOverrideDescriptions, TargetObjectsAndIndices, PCGApplyOnActorConstants::ObjectPropertyOverridesLabel, InputIndex, Context);
+		PCGObjectPropertyOverrideHelpers::ApplyOverrides(Settings->PropertyOverrideDescriptions, TargetObjectsAndIndices, PCGApplyOnActorConstants::ObjectPropertyOverridesLabel, InputIndex, Context, bPropagateObjectChangeEvent);
 
 		for (const TPair<UObject*, int32>& TargetObjectAndIndex : TargetObjectsAndIndices)
 		{

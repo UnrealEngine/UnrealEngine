@@ -23,7 +23,7 @@ namespace PCGObjectPropertyOverrideHelpers
 		return ObjectOverridePinProperties;
 	}
 
-	void ApplyOverrides(const TArray<FPCGObjectPropertyOverrideDescription>& InObjectPropertyOverrideDescriptions, const TArray<TPair<UObject*, int32>>& TargetObjectToOverrideIndices, FName OverridesPinLabel, int32 InInputDataIndex, FPCGContext* Context)
+	void ApplyOverrides(const TArray<FPCGObjectPropertyOverrideDescription>& InObjectPropertyOverrideDescriptions, const TArray<TPair<UObject*, int32>>& TargetObjectToOverrideIndices, FName OverridesPinLabel, int32 InInputDataIndex, FPCGContext* Context, bool bPropagateEditChangeEvent)
 	{
 		if (!Context || TargetObjectToOverrideIndices.IsEmpty())
 		{
@@ -61,7 +61,7 @@ namespace PCGObjectPropertyOverrideHelpers
 			int32 InputKeyIndex = TargetObjectAndIndex.Value;
 
 			FPCGObjectOverrides ObjectOverrides(TargetObject);
-			ObjectOverrides.Initialize(InObjectPropertyOverrideDescriptions, TargetObject, OverrideData, Context);
+			ObjectOverrides.Initialize(InObjectPropertyOverrideDescriptions, TargetObject, OverrideData, Context, bPropagateEditChangeEvent);
 			if (!ObjectOverrides.Apply(InputKeyIndex)) // Use the First Entry of the param data for override (similar to what is done in Parameter Overrides in FPCGContext)
 			{
 				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("ApplyOverrideFailed", "Failed to apply property overrides to object '%s'."), FText::FromName(TargetObject->GetClass()->GetFName())), Context);
@@ -69,17 +69,18 @@ namespace PCGObjectPropertyOverrideHelpers
 		}
 	}
 
-	void ApplyOverridesFromParams(const TArray<FPCGObjectPropertyOverrideDescription>& InObjectPropertyOverrideDescriptions, UObject* TargetObject, FName OverridesPinLabel, FPCGContext* Context)
+	void ApplyOverridesFromParams(const TArray<FPCGObjectPropertyOverrideDescription>& InObjectPropertyOverrideDescriptions, UObject* TargetObject, FName OverridesPinLabel, FPCGContext* Context, bool bPropagateEditChangeEvent)
 	{
 		ApplyOverrides(InObjectPropertyOverrideDescriptions,
 			{ TPair<UObject*, int32>(TargetObject, /*Entry index=*/0) },
 			OverridesPinLabel,
 			/*InInputDataIndex=*/0,
-			Context);
+			Context,
+			bPropagateEditChangeEvent);
 	}
 }
 
-void FPCGObjectSingleOverride::Initialize(const FPCGAttributePropertySelector& InputSelector, const FString& OutputProperty, const UStruct* TemplateClass, const UPCGData* SourceData, FPCGContext* Context)
+void FPCGObjectSingleOverride::Initialize(const FPCGAttributePropertySelector& InputSelector, const FString& OutputProperty, const UStruct* TemplateClass, const UPCGData* SourceData, FPCGContext* Context, bool bComputePropertyEditChain)
 {
 	InputKeys = PCGAttributeAccessorHelpers::CreateConstKeys(SourceData, InputSelector);
 	ObjectOverrideInputAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(SourceData, InputSelector);
@@ -95,11 +96,18 @@ void FPCGObjectSingleOverride::Initialize(const FPCGAttributePropertySelector& I
 	const TArray<FString>& ExtraNames = OutputSelector.GetExtraNames();
 	if (ExtraNames.IsEmpty())
 	{
-		if (const FProperty* Property = TemplateClass->FindPropertyByName(FName(OutputProperty)))
+		if (FProperty* Property = TemplateClass->FindPropertyByName(FName(OutputProperty)))
 		{
 			ObjectOverrideOutputAccessor = PCGAttributeAccessorHelpers::CreatePropertyAccessor(Property);
 			TArray<const FStructProperty*> EncounteredStructProps;
 			bWillNeedLoading = Property->ContainsObjectReference(EncounteredStructProps, EPropertyObjectReferenceType::Strong);
+
+#if WITH_EDITOR
+			if (bComputePropertyEditChain)
+			{
+				EditPropertyChain.AddHead(Property);
+			}
+#endif // WITH_EDITOR
 		}
 	}
 	else
@@ -120,6 +128,16 @@ void FPCGObjectSingleOverride::Initialize(const FPCGAttributePropertySelector& I
 			bWillNeedLoading = PropertyChain.Last()->ContainsObjectReference(EncounteredStructProps, EPropertyObjectReferenceType::Strong);
 
 			ObjectOverrideOutputAccessor = PCGAttributeAccessorHelpers::CreatePropertyChainAccessor(std::move(PropertyChain));
+
+#if WITH_EDITOR
+			if (bComputePropertyEditChain)
+			{
+				for (const FProperty* Property : PropertyChain)
+				{
+					EditPropertyChain.AddTail(const_cast<FProperty*>(Property));
+				}
+			}
+#endif // WITH_EDITOR
 		}
 	}
 
@@ -158,6 +176,27 @@ void FPCGObjectSingleOverride::Initialize(const FPCGAttributePropertySelector& I
 bool FPCGObjectSingleOverride::IsValid() const
 {
 	return InputKeys.IsValid() && ObjectOverrideInputAccessor.IsValid() && ObjectOverrideOutputAccessor.IsValid() && ObjectOverrideFunction;
+}
+
+void FPCGObjectSingleOverride::PreApply(UObject* TargetObject)
+{
+#if WITH_EDITOR
+	if (TargetObject && !EditPropertyChain.IsEmpty())
+	{
+		TargetObject->PreEditChange(EditPropertyChain);
+	}
+#endif // WITH_EDITOR
+}
+
+void FPCGObjectSingleOverride::PostApply(UObject* TargetObject)
+{
+#if WITH_EDITOR
+	if (TargetObject && !EditPropertyChain.IsEmpty())
+	{
+		FPropertyChangedChainEvent ChangedEvent{EditPropertyChain, FPropertyChangedEvent{EditPropertyChain.GetHead()->GetValue(), EPropertyChangeType::ValueSet}};
+		TargetObject->PostEditChangeChainProperty(ChangedEvent);
+	}
+#endif // WITH_EDITOR
 }
 
 bool FPCGObjectSingleOverride::Apply(int32 InputKeyIndex, IPCGAttributeAccessorKeys& OutputKey)

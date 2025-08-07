@@ -52,9 +52,9 @@ namespace PCGObjectPropertyOverrideHelpers
 	PCG_API FPCGPinProperties CreateObjectPropertiesOverridePin(FName Label, const FText& Tooltip);
 
 	/** Apply property overrides to the TargetObject directly from the ObjectPropertiesOverride pin. Use CreateObjectPropertiesOverridePin(). */
-	PCG_API void ApplyOverridesFromParams(const TArray<FPCGObjectPropertyOverrideDescription>& InObjectPropertyOverrideDescriptions, UObject* TargetObject, FName OverridesPinLabel, FPCGContext* Context);
+	PCG_API void ApplyOverridesFromParams(const TArray<FPCGObjectPropertyOverrideDescription>& InObjectPropertyOverrideDescriptions, UObject* TargetObject, FName OverridesPinLabel, FPCGContext* Context, bool bPropagateEditChangeEvent = false);
 
-	PCG_API void ApplyOverrides(const TArray<FPCGObjectPropertyOverrideDescription>& InObjectPropertyOverrideDescriptions, const TArray<TPair<UObject*, int32>>& TargetObjectAndIndex, FName OverridesPinLabel, int32 InputDataIndex, FPCGContext* Context);
+	PCG_API void ApplyOverrides(const TArray<FPCGObjectPropertyOverrideDescription>& InObjectPropertyOverrideDescriptions, const TArray<TPair<UObject*, int32>>& TargetObjectAndIndex, FName OverridesPinLabel, int32 InputDataIndex, FPCGContext* Context, bool bPropagateEditChangeEvent = false);
 }
 
 /**
@@ -65,14 +65,27 @@ namespace PCGObjectPropertyOverrideHelpers
 */
 struct FPCGObjectSingleOverride
 {
-	/** Initialize the single object override. Call before using Apply(InputKeyIndex, OutputKey). */
-	PCG_API void Initialize(const FPCGAttributePropertySelector& InputSelector, const FString& OutputProperty, const UStruct* TemplateClass, const UPCGData* SourceData, FPCGContext* Context);
+	// Can't copy but can move
+	FPCGObjectSingleOverride() = default;
+	FPCGObjectSingleOverride(const FPCGObjectSingleOverride&) = delete;
+	FPCGObjectSingleOverride(FPCGObjectSingleOverride&&) = default;
+	FPCGObjectSingleOverride& operator=(const FPCGObjectSingleOverride&) = delete;
+	FPCGObjectSingleOverride& operator=(FPCGObjectSingleOverride&&) = default;
+
+	/** Initialize the single object override. Call before using Apply(InputKeyIndex, OutputKey). Can also compute the edit property chain if it is needed to propagate the change. Editor only. */
+	PCG_API void Initialize(const FPCGAttributePropertySelector& InputSelector, const FString& OutputProperty, const UStruct* TemplateClass, const UPCGData* SourceData, FPCGContext* Context, bool bComputePropertyEditChain = false);
 
 	/** Returns true if initialization succeeded in creating the accessors and accessor keys. */
 	PCG_API bool IsValid() const;
 
+	/** To be called before the Apply, if it is needed to propagate the change to the target object. */
+	PCG_API void PreApply(UObject* TargetObject);
+
 	/** Applies a single property override to the object by reading from the InputAccessor at the given KeyIndex, and writing to the OutputKey which represents the object property. */
 	PCG_API bool Apply(int32 InputKeyIndex, IPCGAttributeAccessorKeys& OutputKey);
+
+	/** To be called after the Apply, if it is needed to propagate the change to the target object. */
+	PCG_API void PostApply(UObject* TargetObject);
 
 	/** Gathers overrides into an array, if they need loading. */
 	PCG_API void GatherAllOverridesToLoad(TArray<FSoftObjectPath>& OutObjectsToLoad) const;
@@ -81,6 +94,11 @@ private:
 	TUniquePtr<const IPCGAttributeAccessorKeys> InputKeys;
 	TUniquePtr<const IPCGAttributeAccessor> ObjectOverrideInputAccessor;
 	TUniquePtr<IPCGAttributeAccessor> ObjectOverrideOutputAccessor;
+
+#if WITH_EDITOR
+	// To be propagated to the object if requested, allow the object to react to those overrides.
+	FEditPropertyChain EditPropertyChain;
+#endif // WITH_EDITOR
 
 	bool bWillNeedLoading = false;
 
@@ -120,8 +138,14 @@ struct FPCGObjectOverrides
 	FPCGObjectOverrides(T* TemplateObject) : OutputKey(TemplateObject)
 	{}
 
+	// Can't copy but can move
+	FPCGObjectOverrides(const FPCGObjectOverrides&) = delete;
+	FPCGObjectOverrides(FPCGObjectOverrides&&) = default;
+	FPCGObjectOverrides& operator=(const FPCGObjectOverrides&) = delete;
+	FPCGObjectOverrides& operator=(FPCGObjectOverrides&&) = default;
+
 	/** Initialize the object overrides. Call before using Apply(InputKeyIndex). */
-	void Initialize(const TArray<FPCGObjectPropertyOverrideDescription>& OverrideDescriptions, T* TemplateObject, const UPCGData* SourceData, FPCGContext* Context)
+	void Initialize(const TArray<FPCGObjectPropertyOverrideDescription>& OverrideDescriptions, T* TemplateObject, const UPCGData* SourceData, FPCGContext* Context, bool bInPropagateEditChangeEvent = false)
 	{
 		bInitialized = false;
 
@@ -131,12 +155,15 @@ struct FPCGObjectOverrides
 			return;
 		}
 
+		CachedOutputObject = nullptr; 
 		OutputKey = FPCGAttributeAccessorKeysSingleObjectPtr<T>(TemplateObject);
+		bPropagateEditChangeEvent = bInPropagateEditChangeEvent;
 
 		const UStruct* ClassObject = nullptr;
 		if constexpr (TIsDerivedFrom<T, UObject>::Value)
 		{
 			ClassObject = TemplateObject->GetClass();
+			CachedOutputObject = bPropagateEditChangeEvent ? TemplateObject : nullptr;
 		}
 		else
 		{
@@ -150,12 +177,12 @@ struct FPCGObjectOverrides
 			const FPCGAttributePropertyInputSelector InputSelector = OverrideDescriptions[i].InputSource.CopyAndFixLast(SourceData);
 			const FString& OutputProperty = OverrideDescriptions[i].PropertyTarget;
 
-			FPCGObjectSingleOverride Override;
-			Override.Initialize(InputSelector, OutputProperty, ClassObject, SourceData, Context);
+			FPCGObjectSingleOverride Override{};
+			Override.Initialize(InputSelector, OutputProperty, ClassObject, SourceData, Context, bPropagateEditChangeEvent);
 
 			if (Override.IsValid())
 			{
-				ObjectSingleOverrides.Add(std::move(Override));
+				ObjectSingleOverrides.Emplace(MoveTemp(Override));
 			}
 			else
 			{
@@ -166,14 +193,31 @@ struct FPCGObjectOverrides
 		bInitialized = true;
 	}
 
-	/** Applies each property override to the object by reading from the InputAccessor at the given KeyIndex, and writing to the OutputKey which represents the object property. */
+	/**
+	 * Applies each property override to the object by reading from the InputAccessor at the given KeyIndex, and writing to the OutputKey which represents the object property.
+	 * Can also propagate an edit change to the target object if we need to propagate the information. Editor only.
+	 */
 	bool Apply(int32 InputKeyIndex)
 	{
 		bool bAllSucceeded = true;
 
 		for (FPCGObjectSingleOverride& ObjectSingleOverride : ObjectSingleOverrides)
 		{
+#if WITH_EDITOR
+			if (bPropagateEditChangeEvent && CachedOutputObject)
+			{
+				ObjectSingleOverride.PreApply(CachedOutputObject);
+			}
+#endif // WITH_EDITOR
+
 			bAllSucceeded &= ObjectSingleOverride.Apply(InputKeyIndex, OutputKey);
+
+#if WITH_EDITOR
+			if (bPropagateEditChangeEvent && CachedOutputObject)
+			{
+				ObjectSingleOverride.PostApply(CachedOutputObject);
+			}
+#endif // WITH_EDITOR
 		}
 
 		return bAllSucceeded;
@@ -185,6 +229,10 @@ struct FPCGObjectOverrides
 		if (IsValid())
 		{
 			OutputKey = FPCGAttributeAccessorKeysSingleObjectPtr<T>(InTemplateObject);
+			if constexpr (TIsDerivedFrom<T, UObject>::Value)
+			{
+				CachedOutputObject = bPropagateEditChangeEvent ? InTemplateObject : nullptr;
+			}
 		}
 	}
 
@@ -201,6 +249,8 @@ struct FPCGObjectOverrides
 	}
 
 private:
+	bool bPropagateEditChangeEvent = false;
+	UObject* CachedOutputObject = nullptr;
 	FPCGAttributeAccessorKeysSingleObjectPtr<T> OutputKey;
 	TArray<FPCGObjectSingleOverride> ObjectSingleOverrides;
 	bool bInitialized = false;

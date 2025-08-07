@@ -59,6 +59,12 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay)
 	bool bSilenceErrorOnEmptyObjectPath = false;
 
+#if WITH_EDITORONLY_DATA
+	/** Overrides can propagate the change to the object if it is necessary. May trigger expensive downstream computation or infinite refresh loop if PCG listens to changes to this object. Only works in Editor. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings", AdvancedDisplay)
+	bool bPropagateObjectChangeEvent = false;
+#endif // WITH_EDITORONLY_DATA
+
 	/** By default, object loading is asynchronous, can force it synchronous if needed. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Debug")
 	bool bSynchronousLoad = false;
