@@ -504,6 +504,27 @@ public:
 		Empty();
 	}
 
+	// Can't copy
+	TDoubleLinkedList(const TDoubleLinkedList&) = delete;
+	TDoubleLinkedList& operator=(const TDoubleLinkedList&) = delete;
+
+	/** Move Constructor/Assignment */
+	[[nodiscard]] TDoubleLinkedList(TDoubleLinkedList&& Other)
+		: TDoubleLinkedList()
+	{
+		Swap(HeadNode, Other.HeadNode);
+		Swap(TailNode, Other.TailNode);
+		Swap(ListSize, Other.ListSize);
+	}
+	
+	TDoubleLinkedList& operator=(TDoubleLinkedList&& Other)
+	{
+		Swap(HeadNode, Other.HeadNode);
+		Swap(TailNode, Other.TailNode);
+		Swap(ListSize, Other.ListSize);
+		return *this;
+	}
+
 	// Adding/Removing methods
 
 	/**
@@ -783,9 +804,6 @@ private:
 	TDoubleLinkedListNode* HeadNode;
 	TDoubleLinkedListNode* TailNode;
 	int32 ListSize;
-
-	TDoubleLinkedList(const TDoubleLinkedList&);
-	TDoubleLinkedList& operator=(const TDoubleLinkedList&);
 
 	[[nodiscard]] friend TIterator      begin(      TDoubleLinkedList& List) { return TIterator     (List.GetHead()); }
 	[[nodiscard]] friend TConstIterator begin(const TDoubleLinkedList& List) { return TConstIterator(List.GetHead()); }
