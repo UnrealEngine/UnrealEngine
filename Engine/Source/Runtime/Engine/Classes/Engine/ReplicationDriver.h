@@ -64,7 +64,7 @@ public:
 	/** Called to associate a world with a rep driver. This will be called before  InitForNetDriver */
 	virtual void SetRepDriverWorld(UWorld* InWorld) PURE_VIRTUAL(UReplicationDriver::SetRepDriverWorld, );
 
-	/** Called to associate a netdriver with a rep driver. The rep driver can "get itself ready" here. SetRepDriverWorld() will have already been caleld */
+	/** Called to associate a netdriver with a rep driver. The rep driver can "get itself ready" here. SetRepDriverWorld() will have already been called */
 	virtual void InitForNetDriver(UNetDriver* InNetDriver) PURE_VIRTUAL(UReplicationDriver::InitForNetDriver, );
 
 	/** Called after World and NetDriver have been set. This is where RepDriver should possibly look at existing actors in the world */

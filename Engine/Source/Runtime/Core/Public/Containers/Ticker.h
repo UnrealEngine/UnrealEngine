@@ -58,7 +58,7 @@ public:
 	/**
 	 * Removes a previously added ticker delegate.
 	 *
-	 * Can be called concurrently. If is caleld in the middle of the delegate execution, it blocks until the execution finishes, and thus guarantees
+	 * Can be called concurrently. If is called in the middle of the delegate execution, it blocks until the execution finishes, and thus guarantees
 	 * that the delegate won't be executed after the call.
 	 *
 	 * @param Handle The handle of the ticker to remove.
