@@ -245,6 +245,12 @@ namespace uba
 		m_session.WaitOnAllTasks();
 		SkipAllQueued();
 
+		if (m_session.GetRemoteTraceEnabled())
+		{
+			m_session.DisableRemoteExecution();
+			m_session.WaitOnAllClients();
+		}
+
 		if (m_memTrack)
 		{
 			m_memThreadEvent.Set();
