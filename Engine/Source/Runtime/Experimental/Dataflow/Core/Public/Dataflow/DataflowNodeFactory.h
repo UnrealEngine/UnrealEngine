@@ -15,8 +15,7 @@ namespace UE::Dataflow
 	{
 		FGuid Guid;
 		FName Type;
-		FName Name;
-		UObject* OwningObject = nullptr;
+		FNodeParameters NodeParams;
 	};
 
 	struct FFactoryParameters
@@ -61,6 +60,8 @@ namespace UE::Dataflow
 		typedef TFunction<TUniquePtr<FDataflowNode> (const FNewNodeParameters&)> FNewNodeFunction;
 
 	private:
+		typedef TUniquePtr<FDataflowNode> FRawNewNodeFunction(const FNewNodeParameters&);
+
 		// All Maps indexed by TypeName
 		TMap<FName, FNewNodeFunction > ClassMap;			// [TypeName] -> NewNodeFunction
 		TMap<FName, FFactoryParameters > ParametersMap;		// [TypeName] -> Parameters
@@ -69,53 +70,33 @@ namespace UE::Dataflow
 		TMap<FName, FName> GetterNodesByAssetType;	// list of getter nodes that relate to a specific asset type
 
 		DATAFLOWCORE_API static FNodeFactory* Instance;
-		FNodeFactory() {};
+		DATAFLOWCORE_API FNodeFactory();
+
+		static DATAFLOWCORE_API void RegisterNodeStaticInternal(
+			UScriptStruct* StaticStruct, FName StaticType, const char* StaticDisplay, const char* StaticCategory,
+			const FString& StaticTags, FRawNewNodeFunction CreationFunction
+		);
 
 	public:
-		~FNodeFactory() { delete Instance; }
+		DATAFLOWCORE_API ~FNodeFactory();
 
-		static FNodeFactory* GetInstance()
-		{
-			if (!Instance)
-			{
-				Instance = new FNodeFactory();
-				Instance->RegisterDefaultNodes();
-			}
-			return Instance;
-		}
+		static DATAFLOWCORE_API FNodeFactory* GetInstance();
 
 		template<typename T>
 		static void RegisterNodeFromType()
 		{
-			UE::Dataflow::FNodeParameters CreateParams
-			{
-				.Name			= T::StaticType(),
-				.OwningObject	= GetTransientPackage(),
-			};
-
-			FFactoryParameters FactoryParameters
-			{
-				.TypeName		= T::StaticType(),
-				.DisplayName	= T::StaticDisplay(),
-				.Category		= T::StaticCategory(),
-				.Tags		= T::StaticTags(),
-				.ToolTip		= GetToolTipFromStruct(T::StaticStruct(), T::StaticType(), T::StaticDisplay()),
-				.bIsDeprecated	= IsNodeDeprecated(T::StaticStruct()),
-				.bIsExperimental= IsNodeExperimental(T::StaticStruct()),
-				.NodeVersion	= GetVersionFromTypeName(T::StaticType()),
-				.DefaultNodeObject = MakeShared<T>(CreateParams),
-			};
-
 			auto CreationFunction = [](const UE::Dataflow::FNewNodeParameters& InParam)
 			{
-				const FNodeParameters NodeParameters = { InParam.Name, InParam.OwningObject };
-				TUniquePtr<T> Val = MakeUnique<T>(NodeParameters, InParam.Guid);
+				TUniquePtr<FDataflowNode> Val = MakeUnique<T>(InParam.NodeParams, InParam.Guid);
 				Val->ValidateProperties();
 				Val->ValidateConnections();
 				return Val;
 			};
 
-			GetInstance()->RegisterNode(FactoryParameters, CreationFunction);
+			RegisterNodeStaticInternal(
+				T::StaticStruct(), T::StaticType(), T::StaticDisplay(), T::StaticCategory(),
+				T::StaticTags(), CreationFunction
+			);
 		}
 
 		DATAFLOWCORE_API void RegisterGetterNodeForAssetType(FName AssetTypeName, FName NodeTypeName);
@@ -151,7 +132,7 @@ namespace UE::Dataflow
 
 		template<class T> TSharedPtr<T> NewNode(FGraph& Graph, const FNewNodeParameters& Param)
 		{
-			return Graph.AddNode(new T(Param.Name, Param.Guid));
+			return Graph.AddNode(new T(Param.NodeParams.Name, Param.Guid));
 		}
 
 		DATAFLOWCORE_API void RegisterDefaultNodes();

@@ -18,6 +18,61 @@ namespace UE::Dataflow
 {
 	FNodeFactory* FNodeFactory::Instance = nullptr;
 
+	FNodeFactory::FNodeFactory()
+	{
+	}
+
+	FNodeFactory::~FNodeFactory()
+	{
+		delete Instance; 
+	}
+
+	FNodeFactory* FNodeFactory::GetInstance()
+	{
+		if (!Instance)
+		{
+			Instance = new FNodeFactory();
+			Instance->RegisterDefaultNodes();
+		}
+		return Instance;
+	}
+
+	// This part is common for all RegisterNode calls, so share it!
+	void FNodeFactory::RegisterNodeStaticInternal(
+		UScriptStruct* StaticStruct, FName StaticType, const char* StaticDisplay, const char* StaticCategory,
+		const FString& StaticTags, FRawNewNodeFunction CreationFunction
+	)
+	{
+		FNewNodeParameters CreateParams
+		{
+			.Guid = FGuid::NewGuid(),
+			.Type = FName{},
+			.NodeParams =
+			{
+				.Name = StaticType,
+				.OwningObject = GetTransientPackage()
+			}
+		};
+
+		// Create a node and take over ownership temporarily...
+		FDataflowNode* DefaultNode = CreationFunction(CreateParams).Release();
+
+		FFactoryParameters FactoryParameters
+		{
+			.TypeName		= StaticType,
+			.DisplayName	= StaticDisplay,
+			.Category		= StaticCategory,
+			.Tags			= StaticTags,
+			.ToolTip		= GetToolTipFromStruct(StaticStruct, StaticType, StaticDisplay),
+			.bIsDeprecated	= IsNodeDeprecated(StaticStruct),
+			.bIsExperimental= IsNodeExperimental(StaticStruct),
+			.NodeVersion	= GetVersionFromTypeName(StaticType),
+			.DefaultNodeObject = TSharedPtr<FDataflowNode>(DefaultNode), // ...then transfer ownership to the SharedPtr
+		};
+
+		GetInstance()->RegisterNode(FactoryParameters, CreationFunction);
+	}
+
 	void FNodeFactory::RegisterDefaultNodes()
 	{
 		// anytypes need to be at the top as the connection registration in the nodes are using it

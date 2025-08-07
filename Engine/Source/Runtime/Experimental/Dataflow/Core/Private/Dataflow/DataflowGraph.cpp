@@ -442,7 +442,7 @@ namespace UE::Dataflow
 			FName ArNodeName;
 			Ar << ArGuid << ArType << ArNodeName;
 
-			TSharedPtr<FDataflowNode> Node = FNodeFactory::GetInstance()->NewNodeFromRegisteredType(*InGraph, { ArGuid, ArType, ArNodeName, OwningObject });
+			TSharedPtr<FDataflowNode> Node = FNodeFactory::GetInstance()->NewNodeFromRegisteredType(*InGraph, { ArGuid, ArType, { ArNodeName, OwningObject } });
 			DATAFLOW_OPTIONAL_BLOCK_READ_BEGIN(Node != nullptr)
 			{
 				ensure(!NodeGuidMap.Contains(ArGuid));

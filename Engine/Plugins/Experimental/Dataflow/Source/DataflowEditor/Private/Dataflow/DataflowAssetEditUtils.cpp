@@ -125,8 +125,11 @@ namespace UE::Dataflow
 				{
 					.Guid = FGuid::NewGuid(),
 					.Type = NodeTypeName,
-					.Name = GenerateUniqueObjectName(Dataflow, NodeName),
-					.OwningObject = Dataflow,
+					.NodeParams =
+					{
+						.Name = GenerateUniqueObjectName(Dataflow, NodeName),
+						.OwningObject = Dataflow,
+					},
 				};
 
 				return Factory->NewNodeFromRegisteredType(*Dataflow->GetDataflow(), Parameters);

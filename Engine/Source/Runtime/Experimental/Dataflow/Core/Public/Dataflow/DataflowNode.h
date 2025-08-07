@@ -980,8 +980,8 @@ private:
 #define DATAFLOW_NODE_DEFINE_INTERNAL(TYPE, DISPLAY_NAME, CATEGORY, TAGS)			\
 public:																				\
 	static FName StaticType() {return #TYPE;}										\
-	static FName StaticDisplay() {return DISPLAY_NAME;}								\
-	static FName StaticCategory() {return CATEGORY;}								\
+	static const char* StaticDisplay() {return DISPLAY_NAME;}						\
+	static const char* StaticCategory() {return CATEGORY;}							\
 	static FString StaticTags() {return TAGS;}										\
 	static FString StaticToolTip() {return FString("Create a dataflow node.");}		\
 	virtual FName GetType() const { return #TYPE; }									\
