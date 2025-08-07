@@ -113,17 +113,40 @@ namespace UE::ChooserEditor
 			}
 			else if (ColumnName == Result) 
 			{
+				FChooserWidgetValueChanged ChooserWidgetValueChanged = FChooserWidgetValueChanged::CreateLambda([this]()
+					{
+						check(Editor);
+						Editor->AutoPopulateRow(RowIndex->RowIndex);
+					});
+
 				UChooserTable* ContextOwner = Chooser->GetRootChooser();
-				TSharedPtr<SWidget> ResultWidget = FObjectChooserWidgetFactories::CreateWidget(false, Chooser, FObjectChooserBase::StaticStruct(), Chooser->ResultsStructs[RowIndex->RowIndex].GetMutableMemory(), Chooser->ResultsStructs[RowIndex->RowIndex].GetScriptStruct(), ContextOwner->OutputObjectType,
-				FOnStructPicked::CreateLambda([this, InRowIndex=RowIndex->RowIndex](const UScriptStruct* ChosenStruct)
+				TSharedPtr<SWidget> ResultWidget = FObjectChooserWidgetFactories::CreateWidget(
+					false, 
+					Chooser,
+					FObjectChooserBase::StaticStruct(),
+					Chooser->ResultsStructs[RowIndex->RowIndex].GetMutableMemory(),
+					Chooser->ResultsStructs[RowIndex->RowIndex].GetScriptStruct(),
+					ContextOwner->OutputObjectType,
+
+					FOnStructPicked::CreateLambda([this, InRowIndex = RowIndex->RowIndex, ChooserWidgetValueChanged](const UScriptStruct* ChosenStruct)
 				{
 					UChooserTable* ContextOwner = Chooser->GetRootChooser();
 					const FScopedTransaction Transaction(LOCTEXT("Change Row Result Type", "Change Row Result Type"));
 					Chooser->Modify(true);
 					Chooser->ResultsStructs[InRowIndex].InitializeAs(ChosenStruct);
-					FObjectChooserWidgetFactories::CreateWidget(false, Chooser, FObjectChooserBase::StaticStruct(), Chooser->ResultsStructs[InRowIndex].GetMutableMemory(), ChosenStruct, ContextOwner->OutputObjectType, FOnStructPicked(), &CacheBorder);
+							FObjectChooserWidgetFactories::CreateWidget(
+								false,
+								Chooser,
+								FObjectChooserBase::StaticStruct(),
+								Chooser->ResultsStructs[InRowIndex].GetMutableMemory(),
+								ChosenStruct,
+								ContextOwner->OutputObjectType,
+								FOnStructPicked(),
+								&CacheBorder,
+								ChooserWidgetValueChanged);
 				}),
-				&CacheBorder
+					&CacheBorder,
+					ChooserWidgetValueChanged
 				);
 
 				return SNew(SOverlay)

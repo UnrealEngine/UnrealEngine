@@ -14,7 +14,6 @@
 #include "PoseSearch/PoseSearchLibrary.h"
 #include "PoseSearch/PoseSearchSchema.h"
 #if WITH_EDITOR
-#include "ScopedTransaction.h"
 #include "StructUtils/PropertyBag.h"
 #endif
 
@@ -99,7 +98,6 @@ void FPoseSearchColumn::SetNumRows(int32 NumRows)
 	}
 	else if (NumRows < InternalDatabase->GetNumAnimationAssets())
 	{
-		FScopedTransaction ScopedTransaction(LOCTEXT("SetNumRows", "SetNumRows FPoseSearchColumn"));
 		InternalDatabase->Modify();
 		while (InternalDatabase->GetNumAnimationAssets() > 0 && InternalDatabase->GetNumAnimationAssets() > NumRows)
 		{
@@ -108,7 +106,6 @@ void FPoseSearchColumn::SetNumRows(int32 NumRows)
 	}
 	else
 	{
-		FScopedTransaction ScopedTransaction(LOCTEXT("SetNumRows", "SetNumRows FPoseSearchColumn"));
 		InternalDatabase->Modify();
 		while (InternalDatabase->GetNumAnimationAssets() < NumRows)
 		{
@@ -132,7 +129,6 @@ void FPoseSearchColumn::InsertRows(int Index, int Count)
 	check(InternalDatabase);
 	if (Count > 0)
 	{
-		FScopedTransaction ScopedTransaction(LOCTEXT("InsertRows","InsertRows FPoseSearchColumn"));
 		InternalDatabase->Modify();
 		for (int i = 0; i < Count; i++)
 		{
@@ -149,11 +145,10 @@ void FPoseSearchColumn::InsertRows(int Index, int Count)
 void FPoseSearchColumn::DeleteRows(const TArray<uint32>& RowIndices)
 {
 	check(InternalDatabase);
-	FScopedTransaction ScopedTransaction(LOCTEXT("DeleteRows","DeleteRows FPoseSearchColumn"));
 	InternalDatabase->Modify();
-	for(uint32 Index : RowIndices)
+	for(uint32 RowIndex : RowIndices)
 	{
-		InternalDatabase->RemoveAnimationAssetAt(Index);
+		InternalDatabase->RemoveAnimationAssetAt(RowIndex);
 	}
 
 	InternalDatabase->NotifySynchronizeWithExternalDependencies();
@@ -165,7 +160,6 @@ void FPoseSearchColumn::MoveRow(int SourceRowIndex, int TargetRowIndex)
 	check(InternalDatabase);
 	if (const FPoseSearchDatabaseAnimationAsset* SourceAsset = InternalDatabase->GetDatabaseAnimationAsset(SourceRowIndex))
 	{
-		FScopedTransaction ScopedTransaction(LOCTEXT("MoveRow","MoveRow FPoseSearchColumn"));
 		InternalDatabase->Modify();
 
 		FPoseSearchDatabaseAnimationAsset CopySourceAsset = *SourceAsset;
@@ -193,7 +187,6 @@ void FPoseSearchColumn::CopyRow(FChooserColumnBase& SourceColumn, int SourceRowI
 	{
 		if (FPoseSearchDatabaseAnimationAsset* TargetAsset = InternalDatabase->GetMutableDatabaseAnimationAsset(TargetRowIndex))
 		{
-			FScopedTransaction ScopedTransaction(LOCTEXT("CopyRow","CopyRow FPoseSearchColumn"));
 			InternalDatabase->Modify();
 			*TargetAsset = *SourceAsset;
 
@@ -219,6 +212,20 @@ void FPoseSearchColumn::SetInputType(const UScriptStruct* Type)
 	InputValue.InitializeAs(Type);
 }
 
+void FPoseSearchColumn::AutoPopulate(int32 RowIndex, UObject* OutputObject)
+{
+	if (FPoseSearchDatabaseAnimationAsset* Asset = InternalDatabase->GetMutableDatabaseAnimationAsset(RowIndex))
+	{
+		if (Asset->AnimAsset != OutputObject)
+		{
+			InternalDatabase->Modify();
+			Asset->AnimAsset = OutputObject;
+		}
+	}
+	
+	CheckConsistency();
+}
+
 bool FPoseSearchColumn::EditorTestFilter(int32 RowIndex) const
 {
 	// todo: not sure how to do editor display for pose search weights (might need to make a copy of the pose history struct)
@@ -235,12 +242,7 @@ float FPoseSearchColumn::EditorTestCost(int32 RowIndex) const
 
 FChooserParameterBase* FPoseSearchColumn::GetInputValue()
 {
-	if (FChooserParameterBase* ChooserParameterBase = InputValue.GetMutablePtr<FChooserParameterBase>())
-	{
-		return ChooserParameterBase;
-	}
-
-	return &NullInputValue;
+	return InputValue.GetMutablePtr<FChooserParameterBase>();
 }
 
 bool FPoseSearchColumn::HasFilters() const

@@ -2589,36 +2589,33 @@ void FChooserTableEditor::PasteInternal(UChooserTable* PastedContent, int PasteR
 			FInstancedStruct& PastedColumnData = PastedContent->ColumnsStructs[SourceColumnIndex];
 			FChooserColumnBase& PastedColumn = PastedColumnData.GetMutable<FChooserColumnBase>();
 			FString PastedColumnName = GetColumnName(PastedColumn);
-			if (FChooserParameterBase* PastedColumnInput = PastedColumn.GetInputValue())
+			for(int TargetColumnIndex = 0; TargetColumnIndex < Chooser->ColumnsStructs.Num(); TargetColumnIndex++)
 			{
-				for(int TargetColumnIndex = 0; TargetColumnIndex < Chooser->ColumnsStructs.Num(); TargetColumnIndex++)
+				if (!MatchedTargetColumns[TargetColumnIndex])
 				{
-					if (!MatchedTargetColumns[TargetColumnIndex])
+					FInstancedStruct& ColumnData = Chooser->ColumnsStructs[TargetColumnIndex];
+					if (ColumnData.GetScriptStruct() == PastedColumnData.GetScriptStruct())
 					{
-						FInstancedStruct& ColumnData = Chooser->ColumnsStructs[TargetColumnIndex];
-						if (ColumnData.GetScriptStruct() == PastedColumnData.GetScriptStruct())
+						FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
+						FString ColumnName = GetColumnName(Column);
+
+						if (ColumnName == PastedColumnName)
 						{
-							FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
-							FString ColumnName = GetColumnName(Column);
+							MatchedTargetColumns[TargetColumnIndex] = true;
+							MatchedSourceColumns[SourceColumnIndex] = true;
 
-							if (ColumnName == PastedColumnName)
+							// found a match, copy the data over
+							for (int i = 0; i < RowsToPaste; i++)
 							{
-								MatchedTargetColumns[TargetColumnIndex] = true;
-								MatchedSourceColumns[SourceColumnIndex] = true;
-
-								// found a match, copy the data over
-								for (int i = 0; i < RowsToPaste; i++)
-								{
-									Column.CopyRow(PastedColumn, i, InsertIndex + i);
-								}
-
-								if (PastedContent->FallbackResult.IsValid())
-								{
-									// if the fallback row was copied, paste the fallback data for columns
-									Column.CopyFallback(PastedColumn);
-								}
-								break;
+								Column.CopyRow(PastedColumn, i, InsertIndex + i);
 							}
+
+							if (PastedContent->FallbackResult.IsValid())
+							{
+								// if the fallback row was copied, paste the fallback data for columns
+								Column.CopyFallback(PastedColumn);
+							}
+							break;
 						}
 					}
 				}

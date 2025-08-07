@@ -36,11 +36,12 @@ TSharedRef<SWidget> CreateAssetWidget(bool bReadOnly, UObject* TransactionObject
 		.AllowedClass(ResultBaseClass ? ResultBaseClass : UObject::StaticClass())
 		.ObjectPath_Lambda([DIAsset](){ return DIAsset->Asset ? DIAsset->Asset.GetPath() : "";})
 		.bOnlyRecognizeOnDragEnter(true)
-		.OnObjectChanged_Lambda([TransactionObject, DIAsset](const FAssetData& AssetData)
+		.OnObjectChanged_Lambda([TransactionObject, DIAsset, ValueChanged](const FAssetData& AssetData)
 		{
 			const FScopedTransaction Transaction(LOCTEXT("Edit Asset", "Edit Asset"));
 			TransactionObject->Modify(true);
 			DIAsset->Asset = AssetData.GetAsset();
+			ValueChanged.ExecuteIfBound();
 		});
 }
 	
@@ -52,11 +53,12 @@ TSharedRef<SWidget> CreateSoftAssetWidget(bool bReadOnly, UObject* TransactionOb
 		.IsEnabled(!bReadOnly)
 		.AllowedClass(ResultBaseClass ? ResultBaseClass : UObject::StaticClass())
 		.ObjectPath_Lambda([DIAsset](){ return DIAsset->Asset.ToSoftObjectPath().ToString(); })
-		.OnObjectChanged_Lambda([TransactionObject, DIAsset](const FAssetData& AssetData)
+		.OnObjectChanged_Lambda([TransactionObject, DIAsset, ValueChanged](const FAssetData& AssetData)
 		{
 			const FScopedTransaction Transaction(LOCTEXT("Edit Asset", "Edit Asset"));
 			TransactionObject->Modify(true);
 			DIAsset->Asset = AssetData.GetAsset();
+			ValueChanged.ExecuteIfBound();
 		});
 }
 	
@@ -106,11 +108,12 @@ TSharedRef<SWidget> CreateEvaluateChooserWidget(bool bReadOnly, UObject* Transac
 		 	}
 			return true;
 		})
-		.OnObjectChanged_Lambda([TransactionObject, EvaluateChooser](const FAssetData& AssetData)
+		.OnObjectChanged_Lambda([TransactionObject, EvaluateChooser, ValueChanged](const FAssetData& AssetData)
 		{
 			const FScopedTransaction Transaction(LOCTEXT("Edit Chooser", "Edit Chooser"));
 			TransactionObject->Modify(true);
 			EvaluateChooser->Chooser = Cast<UChooserTable>(AssetData.GetAsset());
+			ValueChanged.ExecuteIfBound();
 		});
 }
 
