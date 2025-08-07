@@ -966,9 +966,6 @@ void FWindowsPlatformMisc::PlatformInit()
 	// Timer resolution.
 	UE_LOG(LogInit, Log, TEXT("High frequency timer resolution =%f MHz"), 0.000001 / FPlatformTime::GetSecondsPerCycle() );
 
-	// If the Device has been identified as a Handheld device
-	UE_LOG(LogInit, Log, TEXT("Handheld Device: %d"), FWindowsPlatformMisc::IsDeviceHandheld() ? 1 : 0);
-
 	// Register on the game thread.
 	FWindowsPlatformStackWalk::RegisterOnModulesChanged();
 
@@ -4283,53 +4280,6 @@ const TCHAR* FWindowsPlatformMisc::GetDefaultPathSeparator()
 FText FWindowsPlatformMisc::GetFileManagerName()
 {
 	return NSLOCTEXT("WindowsPlatform", "FileManagerName", "Explorer");
-}
-
-bool FWindowsPlatformMisc::IsDeviceHandheld()
-{
-#ifndef DEVICEFAMILYDEVICEFORM_GAMING_HANDHELD
-	#define DEVICEFAMILYDEVICEFORM_GAMING_HANDHELD    0x0000002E 
-#endif
-
-	static const TSet<FString> HandheldAPU_CPUBrandSet =
-	{
-
-		TEXT("AMD Custom APU 0405"),		//Steam Deck LCD
-		TEXT("AMD Custom APU 0932"),		//Steam Deck OLED
-		TEXT("AMD Ryzen Z1"),
-		TEXT("AMD Ryzen Z1 Extreme"),
-		TEXT("AMD Ryzen Z2 A"),				//ROG Xbox Ally
-		TEXT("AMD Ryzen AI Z2 Extreme"),	//ROG Xbox Ally X
-		TEXT("AMD Ryzen Z2 Go")
-	};
-
-	static struct FWindowsHandheldCheck
-	{
-		bool DeviceHandheld = false;
-
-		FWindowsHandheldCheck()
-		{
-			// https://learn.microsoft.com/en-us/gaming/gdk/docs/gdk-dev/pc-dev/handheld/handheld-guidance
-			DWORD DeviceForm;
-			::RtlGetDeviceFamilyInfoEnum(nullptr, nullptr, &DeviceForm);
-
-			if (DeviceForm == DEVICEFAMILYDEVICEFORM_GAMING_HANDHELD)
-			{
-				DeviceHandheld = true;
-			}
-
-			if (!DeviceHandheld)
-			{
-				// Some devices are not correctly reporting that they are an Handheld device, check our hard-coded table of Handheld CPU Brand
-				if (HandheldAPU_CPUBrandSet.Contains(FWindowsPlatformMisc::GetCPUBrand()))
-				{
-					DeviceHandheld = true;
-				}
-			}
-		}
-	} HandheldCheck;
-
-	return HandheldCheck.DeviceHandheld;
 }
 
 static bool IsRunningOnBatteryInternal(SYSTEM_POWER_STATUS Status)
