@@ -1149,6 +1149,11 @@ TSharedRef<class IStructureDetailsView> FPropertyEditorModule::CreateStructureDe
 			const auto ObjectProperty = CastField<FObjectPropertyBase>(PropertyToTest);
 			if( ObjectProperty )
 			{
+				if (InStructureDetailsViewArgs.bShowClasses && ObjectProperty->PropertyClass && ObjectProperty->PropertyClass->IsChildOf(UScriptStruct::StaticClass()))
+				{
+					return true;
+				}
+
 				if( InStructureDetailsViewArgs.bShowAssets )
 				{
 					// Is this an "asset" property?
