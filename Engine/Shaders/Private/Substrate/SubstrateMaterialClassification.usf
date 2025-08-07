@@ -267,7 +267,7 @@ void TileMainCS(uint2 DispatchThreadId : SV_DispatchThreadID, uint LinearIndex :
 #else // PERMUTATION_WAVE_OPS
 
 	s_TileFlags[LinearIndex] = 
-		  (bContainsSubstrateMaterial					? 0x1u	: 0u)
+		  (bContainsSubstrateMaterial				? 0x1u	: 0u)
 		| (bContainsSimpleMaterial					? 0x2u	: 0u)
 		| (bContainsSingleMaterial					? 0x4u	: 0u) 
 		| (bContainsComplexMaterial					? 0x8u	: 0u) 
