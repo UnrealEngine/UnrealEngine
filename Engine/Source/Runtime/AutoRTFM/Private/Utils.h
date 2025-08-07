@@ -53,7 +53,11 @@ std::string GetFunctionDescription(TReturnType (*FunctionPtr)(TParameterTypes...
 // fatal process destroying explosions happen here).
 [[clang::preserve_most]]
 [[noreturn]]
-UE_AUTORTFM_FORCENOINLINE void DoAssert(void(*Logger)()); //-V1082 Silence PVS [[noreturn]] false positive warning
+UE_AUTORTFM_FORCENOINLINE inline void DoAssert(void(*Logger)()) //-V1082 Silence PVS [[noreturn]] false positive warning
+{
+	Logger();
+	__builtin_unreachable();
+}
 
 // We use a special calling convention for this call to minimize
 // the cost of calling this function (which is super unlikely to

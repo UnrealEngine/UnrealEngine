@@ -20,12 +20,6 @@
 namespace AutoRTFM
 {
 
-UE_AUTORTFM_FORCENOINLINE void DoAssert(void(*Logger)()) //-V1082 Silence PVS [[noreturn]] false positive warning
-{
-	Logger();
-	__builtin_unreachable();
-}
-
 std::string GetFunctionDescription(void* FunctionPtr)
 {
 #if AUTORTFM_PLATFORM_WINDOWS
