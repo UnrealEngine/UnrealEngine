@@ -17,13 +17,14 @@
 void SAudioCurveView::Construct( const SAudioCurveView::FArguments& InArgs )
 {
 	// A lot of this should go into a style 
-    ViewRange = InArgs._ViewRange;
-    GridLineColor = InArgs._GridLineColor;
-    AxesLabelColor = InArgs._AxesLabelColor;
+	ViewRange = InArgs._ViewRange;
+	AutoRangeYAxis = InArgs._AutoRangeYAxis;
+	GridLineColor = InArgs._GridLineColor;
+	AxesLabelColor = InArgs._AxesLabelColor;
 	YMargin = FMath::Clamp(InArgs._YMargin.Get(), 0.0f, 0.5f);
 	HorizontalAxisIncrement = InArgs._HorizontalAxisIncrement;
 	DesiredSize = InArgs._DesiredSize;
-	YDataRange = FVector2f(0.0f, 1.0f);
+	YDataRange = FFloatInterval(0.0f, 1.0f);
 	NumHorizontalGridLines = 10;
 
 	// set clipping on by default, since the OnPaint function is drawing outside the bounds
@@ -198,12 +199,12 @@ void SAudioCurveView::UpdateYDataRange()
 
 	if (MinValue < TNumericLimits<float>::Max())
 	{
-		YDataRange.X = MinValue;
+		YDataRange.Min = MinValue;
 	}
 	
 	if (MaxValue > TNumericLimits<float>::Lowest())
 	{
-		YDataRange.Y = MaxValue;
+		YDataRange.Max = MaxValue;
 	}
 }
 
@@ -260,15 +261,19 @@ void SAudioCurveView::UpdateYDataRangeFromTimestampRange(const double InLowerBou
 		MaxValue = MinValue + Epsilon;
 	}
 
-	YDataRange.X = MinValue;
-	YDataRange.Y = MaxValue;
+	YDataRange.Min = MinValue;
+	YDataRange.Max = MaxValue;
 }
 #endif // !WITH_EDITOR
 
 void SAudioCurveView::SetCurvesPointData(TSharedPtr<TMap<int32, TArray<FCurvePoint>>> InPointDataPerCurve)
 {
 	PointDataPerCurve = InPointDataPerCurve;
-	UpdateYDataRange();
+
+	if (AutoRangeYAxis.Get())
+	{
+		UpdateYDataRange();
+	}
 }
 
 void SAudioCurveView::SetCurvesMetadata(TSharedPtr<TMap<int32, FCurveMetadata>> InMetadataPerCurve)
@@ -281,7 +286,7 @@ void SAudioCurveView::SetYValueFormattingOptions(const FNumberFormattingOptions 
 	YValueFormattingOptions = InYValueFormattingOptions;
 }
 
-void SAudioCurveView::SetInitYAxisRange(const FVector2f& InRange)
+void SAudioCurveView::SetYAxisRange(const FFloatInterval& InRange)
 {
 	YDataRange = InRange;
 }
@@ -293,12 +298,12 @@ float SAudioCurveView::ValueToLocalY(const FVector2f AllottedLocalSize, const fl
 	const float MarginTop = AllottedLocalSize.Y - MarginBase;
 	
 	// Special case to add padding based on YMargin if YDataRange min/max are the same 
-	if (FMath::IsNearlyEqual(YDataRange.X, YDataRange.Y))
+	if (FMath::IsNearlyEqual(YDataRange.Min, YDataRange.Max))
 	{
-		const FVector2f PaddedYDataRange = FVector2f(YDataRange.Y * (1.0f - YMargin.Get()), YDataRange.X * (1.0f + YMargin.Get()));
+		const FVector2f PaddedYDataRange = FVector2f(YDataRange.Max * (1.0f - YMargin.Get()), YDataRange.Min * (1.0f + YMargin.Get()));
 		return FMath::GetMappedRangeValueUnclamped(PaddedYDataRange, FVector2f(MarginTop, MarginBase), Value);
 	}
-	return FMath::GetMappedRangeValueUnclamped(YDataRange, FVector2f(MarginTop, MarginBase), Value);
+	return FMath::GetMappedRangeValueUnclamped(FVector2f(YDataRange.Min, YDataRange.Max), FVector2f(MarginTop, MarginBase), Value);
 }
 
 float SAudioCurveView::LocalYToValue(const FVector2f AllottedLocalSize, const float LocalY) const
@@ -308,12 +313,12 @@ float SAudioCurveView::LocalYToValue(const FVector2f AllottedLocalSize, const fl
 	const float MarginTop = AllottedLocalSize.Y - MarginBase;
 
 	// Special case to add padding based on YMargin if YDataRange min/max are the same 
-	if (FMath::IsNearlyEqual(YDataRange.X, YDataRange.Y))
+	if (FMath::IsNearlyEqual(YDataRange.Min, YDataRange.Max))
 	{
-		const FVector2f PaddedYDataRange = FVector2f(YDataRange.Y * (1.0f - YMargin.Get()), YDataRange.X * (1.0f + YMargin.Get()));
+		const FVector2f PaddedYDataRange = FVector2f(YDataRange.Max * (1.0f - YMargin.Get()), YDataRange.Min * (1.0f + YMargin.Get()));
 		return FMath::GetMappedRangeValueUnclamped(FVector2f(MarginTop, MarginBase), PaddedYDataRange, LocalY);
 	}
-	return FMath::GetMappedRangeValueUnclamped(FVector2f(MarginTop, MarginBase), YDataRange, LocalY);
+	return FMath::GetMappedRangeValueUnclamped(FVector2f(MarginTop, MarginBase), FVector2f(YDataRange.Min, YDataRange.Max), LocalY);
 }
 
 int32 SAudioCurveView::PaintGridLines(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled, const SSimpleTimeSlider::FScrubRangeToScreen& RangeToScreen) const

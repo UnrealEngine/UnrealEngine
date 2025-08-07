@@ -39,6 +39,16 @@ namespace UE::Audio::Insights
 			return static_cast<FSoundDashboardEntry&>(InData);
 		};
 
+		void OnDefaultPlotRangesChanged(bool bRequestWriteSettings = true)
+		{
+#if WITH_EDITOR
+			if (bRequestWriteSettings)
+			{
+				FSoundDashboardSettings::OnRequestWriteSettings.Broadcast();
+			}
+#endif // WITH_EDITOR
+		}
+
 		float GetLastEntryArrayValue(const ::Audio::TCircularAudioBuffer<FDataPoint>& InDataPoints)
 		{
 			if (InDataPoints.Num() > 0)
@@ -2738,6 +2748,8 @@ namespace UE::Audio::Insights
 			InitVisibleColumnSettings = InSettings.VisibleColumns;
 		}
 
+		DefaultPlotRanges = InSettings.DefaultPlotRanges;
+
 		if (RecentlyStoppedSoundTimeout != InSettings.StoppedSoundTimeoutTime)
 		{
 			RecentlyStoppedSoundTimeout = InSettings.StoppedSoundTimeoutTime;
@@ -2757,6 +2769,8 @@ namespace UE::Audio::Insights
 		{
 			VisibleColumnsSettingsMenu->WriteToSettings(OutSettings.VisibleColumns);
 		}
+
+		OutSettings.DefaultPlotRanges = DefaultPlotRanges;
 
 		if (OutSettings.StoppedSoundTimeoutTime != RecentlyStoppedSoundTimeout)
 		{
@@ -3192,7 +3206,43 @@ namespace UE::Audio::Insights
 						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).AmplitudeDataPoints; },
 						[this](const float InValue) { return bDisplayAmpPeakInDb ? ::Audio::ConvertToDecibels(InValue) : InValue; },
 						[this]() { return bDisplayAmpPeakInDb ? FSlateStyle::Get().GetAmpFloatFormat() : FSlateStyle::Get().GetLinearVolumeFloatFormat(); },
-						[this]() { return bDisplayAmpPeakInDb ? FVector2f(-160.0f, 0.0f) : FVector2f(0.0f, 1.0f); }
+						[this]()
+						{
+							if (bDisplayAmpPeakInDb)
+							{
+								return FSoundPlotsDashboardPlotRanges::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FSoundPlotsDashboardPlotRanges, Amplitude_dB));
+							}
+							else
+							{
+								return FSoundPlotsDashboardPlotRanges::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FSoundPlotsDashboardPlotRanges, Amplitude_Linear));
+							}
+						},
+						[this]() { return bDisplayAmpPeakInDb ? DefaultPlotRanges.bUseCustomAmplitude_dBRange : DefaultPlotRanges.bUseCustomAmplitude_LinearRange; },
+						[this](bool bUseCustomYRange)
+						{
+							if (bDisplayAmpPeakInDb)
+							{
+								DefaultPlotRanges.bUseCustomAmplitude_dBRange = bUseCustomYRange;
+							}
+							else
+							{
+								DefaultPlotRanges.bUseCustomAmplitude_LinearRange = bUseCustomYRange;
+							}
+							OnDefaultPlotRangesChanged();
+						},
+						[this]() { return bDisplayAmpPeakInDb ? DefaultPlotRanges.Amplitude_dB : DefaultPlotRanges.Amplitude_Linear; },
+						[this](const FFloatInterval& Range, TOptional<ETextCommit::Type> CommitType)
+						{
+							if (bDisplayAmpPeakInDb)
+							{
+								DefaultPlotRanges.Amplitude_dB = Range;
+							}
+							else
+							{
+								DefaultPlotRanges.Amplitude_Linear = Range;
+							}
+							OnDefaultPlotRangesChanged(CommitType.IsSet());
+						}
 					}
 				},
 				{
@@ -3202,7 +3252,11 @@ namespace UE::Audio::Insights
 						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).VolumeDataPoints; },
 						nullptr,
 						[this]() { return FSlateStyle::Get().GetLinearVolumeFloatFormat(); },
-						[this]() { return FVector2f(0.0f, 1.0f); }
+						[]() { return FSoundPlotsDashboardPlotRanges::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FSoundPlotsDashboardPlotRanges, Volume)); },
+						[this]() { return DefaultPlotRanges.bUseCustomVolumeRange; },
+						[this](bool bUseCustomYRange) { DefaultPlotRanges.bUseCustomVolumeRange = bUseCustomYRange; OnDefaultPlotRangesChanged(); },
+						[this]() { return DefaultPlotRanges.Volume; },
+						[this](const FFloatInterval& Range, TOptional<ETextCommit::Type> CommitType) { DefaultPlotRanges.Volume = Range; OnDefaultPlotRangesChanged(CommitType.IsSet()); }
 					}
 				},
 				{
@@ -3212,7 +3266,11 @@ namespace UE::Audio::Insights
 						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).DistanceDataPoints; },
 						nullptr,
 						[this]() { return FSlateStyle::Get().GetFreqFloatFormat(); },
-						[this]() { return FVector2f(10000.0f, 0.0f); }
+						[]() { return FSoundPlotsDashboardPlotRanges::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FSoundPlotsDashboardPlotRanges, Distance)); },
+						[this]() { return DefaultPlotRanges.bUseCustomDistanceRange; },
+						[this](bool bUseCustomYRange) { DefaultPlotRanges.bUseCustomDistanceRange = bUseCustomYRange; OnDefaultPlotRangesChanged(); },
+						[this]() { return DefaultPlotRanges.Distance; },
+						[this](const FFloatInterval& Range, TOptional<ETextCommit::Type> CommitType) { DefaultPlotRanges.Distance = Range; OnDefaultPlotRangesChanged(CommitType.IsSet()); }
 					}
 				},
 				{
@@ -3222,7 +3280,11 @@ namespace UE::Audio::Insights
 						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).DistanceAttenuationDataPoints; },
 						nullptr,
 						[this]() { return FSlateStyle::Get().GetLinearVolumeFloatFormat(); },
-						[this]() { return FVector2f(0.0f, 1.0f); }
+						[]() { return FSoundPlotsDashboardPlotRanges::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FSoundPlotsDashboardPlotRanges, DistanceAttenuation)); },
+						[this]() { return DefaultPlotRanges.bUseCustomDistanceAttenuationRange; },
+						[this](bool bUseCustomYRange) { DefaultPlotRanges.bUseCustomDistanceAttenuationRange = bUseCustomYRange; OnDefaultPlotRangesChanged(); },
+						[this]() { return DefaultPlotRanges.DistanceAttenuation; },
+						[this](const FFloatInterval& Range, TOptional<ETextCommit::Type> CommitType) { DefaultPlotRanges.DistanceAttenuation = Range; OnDefaultPlotRangesChanged(CommitType.IsSet()); }
 					}
 				},
 				{
@@ -3232,7 +3294,11 @@ namespace UE::Audio::Insights
 						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).PitchDataPoints; },
 						nullptr,
 						[this]() { return FSlateStyle::Get().GetPitchFloatFormat(); },
-						[this]() { return FVector2f(0.0f, 1.0f); }
+						[]() { return FSoundPlotsDashboardPlotRanges::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FSoundPlotsDashboardPlotRanges, Pitch)); },
+						[this]() { return DefaultPlotRanges.bUseCustomPitchRange; },
+						[this](bool bUseCustomYRange) { DefaultPlotRanges.bUseCustomPitchRange = bUseCustomYRange; OnDefaultPlotRangesChanged(); },
+						[this]() { return DefaultPlotRanges.Pitch; },
+						[this](const FFloatInterval& Range, TOptional<ETextCommit::Type> CommitType) { DefaultPlotRanges.Pitch = Range; OnDefaultPlotRangesChanged(CommitType.IsSet()); }
 					}
 				},
 				{
@@ -3242,7 +3308,11 @@ namespace UE::Audio::Insights
 						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).PriorityDataPoints; },
 						nullptr,
 						[this]() { return FSlateStyle::Get().GetLinearVolumeFloatFormat(); },
-						[this]() { return FVector2f(0.0f, 1.0f); }
+						[]() { return FSoundPlotsDashboardPlotRanges::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FSoundPlotsDashboardPlotRanges, Priority)); },
+						[this]() { return DefaultPlotRanges.bUseCustomPriorityRange; },
+						[this](bool bUseCustomYRange) { DefaultPlotRanges.bUseCustomPriorityRange = bUseCustomYRange; OnDefaultPlotRangesChanged(); },
+						[this]() { return DefaultPlotRanges.Priority; },
+						[this](const FFloatInterval& Range, TOptional<ETextCommit::Type> CommitType) { DefaultPlotRanges.Priority = Range; OnDefaultPlotRangesChanged(CommitType.IsSet()); }
 					}
 				},
 				{
@@ -3252,7 +3322,11 @@ namespace UE::Audio::Insights
 						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).LPFFreqDataPoints; },
 						nullptr,
 						[this]() { return FSlateStyle::Get().GetFreqFloatFormat(); },
-						[this]() { return FVector2f(20.0f, 20000.0f); }
+						[]() { return FSoundPlotsDashboardPlotRanges::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FSoundPlotsDashboardPlotRanges, LPFFreq)); },
+						[this]() { return DefaultPlotRanges.bUseCustomLPFFreqRange; },
+						[this](bool bUseCustomYRange) { DefaultPlotRanges.bUseCustomLPFFreqRange = bUseCustomYRange; OnDefaultPlotRangesChanged(); },
+						[this]() { return DefaultPlotRanges.LPFFreq; },
+						[this](const FFloatInterval& Range, TOptional<ETextCommit::Type> CommitType) { DefaultPlotRanges.LPFFreq = Range; OnDefaultPlotRangesChanged(CommitType.IsSet()); }
 					}
 				},
 				{
@@ -3262,7 +3336,11 @@ namespace UE::Audio::Insights
 						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).HPFFreqDataPoints; },
 						nullptr,
 						[this]() { return FSlateStyle::Get().GetFreqFloatFormat(); },
-						[this]() { return FVector2f(20.0f, 20000.0f); }
+						[]() { return FSoundPlotsDashboardPlotRanges::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FSoundPlotsDashboardPlotRanges, HPFFreq)); },
+						[this]() { return DefaultPlotRanges.bUseCustomHPFFreqRange; },
+						[this](bool bUseCustomYRange) { DefaultPlotRanges.bUseCustomHPFFreqRange = bUseCustomYRange; OnDefaultPlotRangesChanged(); },
+						[this]() { return DefaultPlotRanges.HPFFreq; },
+						[this](const FFloatInterval& Range, TOptional<ETextCommit::Type> CommitType) { DefaultPlotRanges.HPFFreq = Range; OnDefaultPlotRangesChanged(CommitType.IsSet()); }
 					}
 				}
 			};

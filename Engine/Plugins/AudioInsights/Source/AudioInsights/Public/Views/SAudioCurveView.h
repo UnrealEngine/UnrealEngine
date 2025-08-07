@@ -27,6 +27,7 @@ public:
 
 	SLATE_BEGIN_ARGS(SAudioCurveView)
 		: _ViewRange(TRange<double>(0,5))
+		, _AutoRangeYAxis(false)
 		, _YMargin(0.05f)
 		, _HorizontalAxisIncrement(0.5)
 		, _GridLineColor(FLinearColor(0.5f, 0.5f, 0.5f, 0.25f))
@@ -35,6 +36,8 @@ public:
 	{}
     	/** View X axis range (in value space) */
     	SLATE_ATTRIBUTE(TRange<double>, ViewRange);
+
+		SLATE_ATTRIBUTE(bool, AutoRangeYAxis);
 
 		/** Margin for Y axis, as a 0 - 0.5f proportion, for the space each of above and below the data range. (ex. 0.05 means a 5% margin on the top and bottom, with 90% of the widget's vertical size corresponding to the data range). */
 		SLATE_ATTRIBUTE(float, YMargin);
@@ -59,9 +62,11 @@ public:
 	void Construct( const FArguments& InArgs );
 
 	void SetYValueFormattingOptions(const FNumberFormattingOptions InValueFormattingOptions);
-	void SetInitYAxisRange(const FVector2f& InRange);
+	void SetYAxisRange(const FFloatInterval& InRange);
 	void SetCurvesPointData(TSharedPtr<TMap<int32, TArray<FCurvePoint>>> InCurvesPointData);
 	void SetCurvesMetadata(TSharedPtr<TMap<int32, FCurveMetadata>> InMetadataPerCurve);
+
+	FFloatInterval GetYAxisRange() const { return YDataRange; }
 
 	FText GetCurveToolTipXValueText() const { return CurveToolTipXValueText; }
 	FText GetCurveToolTipYValueText() const { return CurveToolTipYValueText; }
@@ -91,6 +96,7 @@ protected:
 	TSharedRef<SToolTip> CreateCurveTooltip();
 
 	TAttribute<TRange<double>> ViewRange;
+	TAttribute<bool> AutoRangeYAxis;
 	TAttribute<float> YMargin;
 	TAttribute<double> HorizontalAxisIncrement;
 	TAttribute<FLinearColor> GridLineColor;
@@ -101,7 +107,7 @@ protected:
 	TSharedPtr<TMap<int32, TArray<FCurvePoint>>> PointDataPerCurve;
 	TSharedPtr<TMap<int32, FCurveMetadata>> MetadataPerCurve; 
 	// Y axis data range in value space
-	FVector2f YDataRange;
+	FFloatInterval YDataRange;
 
 	// Tooltip text
 	FText CurveToolTipXValueText;		

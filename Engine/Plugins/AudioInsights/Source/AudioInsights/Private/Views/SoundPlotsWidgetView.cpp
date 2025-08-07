@@ -5,6 +5,8 @@
 #include "AudioInsightsStyle.h"
 #include "Features/IModularFeatures.h"
 #include "Widgets/Input/SComboBox.h"
+#include "Widgets/Input/SNumericEntryBox.h"
+#include "Widgets/Input/SSegmentedControl.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -168,6 +170,10 @@ namespace UE::Audio::Insights
 			{
 				PlotWidget->SetCurvesPointData(CurveDataMapPtr);
 				PlotWidget->SetYValueFormattingOptions(*GetPlotColumnNumberFormat(SelectedPlotColumnName));
+				if (TOptional<FFloatInterval> CustomizedYRange = GetPlotColumnCustomizedYRange(SelectedPlotColumnName))
+				{
+					PlotWidget->SetYAxisRange(*CustomizedYRange);
+				}
 			}
 		}
 
@@ -305,6 +311,11 @@ namespace UE::Audio::Insights
 			ConstructPlotsWidgetContents();
 		}
 
+		static FSpinBoxStyle TransparentFillSpinBoxStyle = FAppStyle::Get().GetWidgetStyle<FSpinBoxStyle>("NumericEntrySpinBox");
+		TransparentFillSpinBoxStyle.ActiveFillBrush = FSlateColorBrush(FLinearColor::Transparent);
+		TransparentFillSpinBoxStyle.HoveredFillBrush = FSlateColorBrush(FLinearColor::Transparent);
+		TransparentFillSpinBoxStyle.InactiveFillBrush = FSlateColorBrush(FLinearColor::Transparent);
+
 		return SNew(SVerticalBox)
 			.Clipping(EWidgetClipping::ClipToBounds)
 			+ SVerticalBox::Slot()
@@ -321,7 +332,87 @@ namespace UE::Audio::Insights
 			.AutoHeight()
 			.HAlign(HAlign_Fill)
 			[
-				ComboBox.ToSharedRef()
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				[
+					ComboBox.ToSharedRef()
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.HAlign(EHorizontalAlignment::HAlign_Right)
+				[
+					SNew(STextBlock)
+						.Margin(FMargin(10.0, 4.0, 5.0, 0.0))
+						.Text(LOCTEXT("SoundPlotsWidgetView_YAxisRange", "Y Axis Range:"))
+				]
+				+ SHorizontalBox::Slot()
+				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+				.AutoWidth()
+				.HAlign(EHorizontalAlignment::HAlign_Right)
+				[
+					SNew(SSegmentedControl<bool>)
+						.OnValueChanged_Lambda([this](bool bInValue) { SetPlotColumnUseCustomYRange(SelectedPlotColumnName, bInValue); })
+						.Value_Lambda([this] { return GetPlotColumnUseCustomYRange(SelectedPlotColumnName); })
+						+ SSegmentedControl<bool>::Slot(false)
+						.Text(LOCTEXT("SoundPlotsWidgetView_YAxisRange_Auto_Text", "Auto"))
+						.ToolTip(LOCTEXT("SoundPlotsWidgetView_YAxisRange_Auto_ToolTipText", "Auto range Y axis."))
+						+ SSegmentedControl<bool>::Slot(true)
+						.Text(LOCTEXT("SoundPlotsWidgetView_YAxisRange_Custom_Text", "Custom"))
+						.ToolTip(LOCTEXT("SoundPlotsWidgetView_YAxisRange_Custom_ToolTipText", "Custom range Y axis."))
+				]
+
+				+ SHorizontalBox::Slot()
+				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+				.AutoWidth()
+				.HAlign(EHorizontalAlignment::HAlign_Right)
+				[
+					SNew(SNumericEntryBox<float>)
+					.MinDesiredValueWidth(50.0f)
+					.MinSliderValue_Lambda([this]() { return GetPlotColumnYRangeFloatMetaData(SelectedPlotColumnName, TEXT("UIMin")); })
+					.MaxSliderValue_Lambda([this]() { return GetPlotColumnYRangeFloatMetaData(SelectedPlotColumnName, TEXT("UIMax")); })
+					.MaxFractionalDigits(2)
+					.AllowSpin(true)
+					.SpinBoxStyle(&TransparentFillSpinBoxStyle)
+					.IsEnabled_Lambda([this]() { return GetPlotColumnUseCustomYRange(SelectedPlotColumnName); })
+					.Value_Lambda([this]()
+					{
+						const FFloatInterval DefaultRange = PlotWidget->GetYAxisRange();
+						return GetPlotColumnCustomizedYRange(SelectedPlotColumnName).Get(DefaultRange).Min;
+					})
+					.OnValueChanged_Lambda([this](float Value) { SetPlotColumnCustomYRangeMin(SelectedPlotColumnName, Value); })
+					.OnValueCommitted_Lambda([this](float Value, ETextCommit::Type CommitType) { SetPlotColumnCustomYRangeMin(SelectedPlotColumnName, Value, CommitType); })
+					.Label()
+					[
+						SNumericEntryBox<float>::BuildLabel(LOCTEXT("SoundPlotsWidgetView_YAxisRangeMinLabel", "Min"), FLinearColor::White, FLinearColor::Transparent)
+					]
+				]
+
+				+ SHorizontalBox::Slot()
+				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+				.AutoWidth()
+				.HAlign(EHorizontalAlignment::HAlign_Right)
+				[
+					SNew(SNumericEntryBox<float>)
+					.MinDesiredValueWidth(50.0f)
+					.MinSliderValue_Lambda([this]() { return GetPlotColumnYRangeFloatMetaData(SelectedPlotColumnName, TEXT("UIMin")); })
+					.MaxSliderValue_Lambda([this]() { return GetPlotColumnYRangeFloatMetaData(SelectedPlotColumnName, TEXT("UIMax")); })
+					.MaxFractionalDigits(2)
+					.AllowSpin(true)
+					.SpinBoxStyle(&TransparentFillSpinBoxStyle)
+					.IsEnabled_Lambda([this]() { return GetPlotColumnUseCustomYRange(SelectedPlotColumnName); })
+					.Value_Lambda([this]()
+					{
+						const FFloatInterval DefaultRange = PlotWidget->GetYAxisRange();
+						return GetPlotColumnCustomizedYRange(SelectedPlotColumnName).Get(DefaultRange).Max;
+					})
+					.OnValueChanged_Lambda([this](float Value) { SetPlotColumnCustomYRangeMax(SelectedPlotColumnName, Value); })
+					.OnValueCommitted_Lambda([this](float Value, ETextCommit::Type CommitType) { SetPlotColumnCustomYRangeMax(SelectedPlotColumnName, Value, CommitType); })
+					.Label()
+					[
+						SNumericEntryBox<float>::BuildLabel(LOCTEXT("SoundPlotsWidgetView_YAxisRangeMaxLabel", "Max"), FLinearColor::White, FLinearColor::Transparent)
+					]
+				]
 			]
 			+ SVerticalBox::Slot()
 			.HAlign(HAlign_Fill)
@@ -355,11 +446,12 @@ namespace UE::Audio::Insights
 		}
 
 		SAssignNew(PlotWidget, SAudioCurveView)
+			.AutoRangeYAxis_Lambda([this]() { return !GetPlotColumnUseCustomYRange(SelectedPlotColumnName); })
 			.ViewRange_Lambda([this]() { return GetViewRange(); })
 			.PixelSnappingMethod(EWidgetPixelSnapping::Disabled);
 
 		PlotWidget->SetYValueFormattingOptions(*GetPlotColumnNumberFormat(SelectedPlotColumnName));
-		PlotWidget->SetInitYAxisRange(GetPlotColumnDefaultYRange(SelectedPlotColumnName));
+		PlotWidget->SetYAxisRange(GetPlotColumnCustomizedOrDefaultYRange(SelectedPlotColumnName));
 
 		SAssignNew(ComboBox, SComboBox<FName>)
 			.ToolTipText(LOCTEXT("SoundPlotsWidgetView_SelectPlotColumnDescription", "Select a column from the table to plot."))
@@ -377,7 +469,7 @@ namespace UE::Audio::Insights
 				{
 					PlotWidget->SetCurvesPointData(*DataMap);
 					PlotWidget->SetYValueFormattingOptions(*GetPlotColumnNumberFormat(NewColumnName));
-					PlotWidget->SetInitYAxisRange(GetPlotColumnDefaultYRange(NewColumnName));
+					PlotWidget->SetYAxisRange(GetPlotColumnCustomizedOrDefaultYRange(NewColumnName));
 
 #if !WITH_EDITOR
 					bTimeMarkerMoved = true;
@@ -565,16 +657,14 @@ namespace UE::Audio::Insights
 		return nullptr;
 	}
 
-	const FVector2f FSoundPlotsWidgetView::GetPlotColumnDefaultYRange(const FName& ColumnName)
+	FFloatInterval FSoundPlotsWidgetView::GetPlotColumnCustomizedOrDefaultYRange(const FName& ColumnName)
 	{
-		if (const FSoundPlotsWidgetView::FPlotColumnInfo* PlotColumnInfo = ColumnInfo.Find(ColumnName))
-		{
-			if (PlotColumnInfo->GetDefaultYDataRangeFunc.IsSet())
-			{
-				return PlotColumnInfo->GetDefaultYDataRangeFunc();
-			}
-		}
-		return FVector2f(0.0f, 1.0f);
+		// First get values from the range property metadata if available, or 0 to 1 if not available:
+		const float DefaultMin = GetPlotColumnYRangeFloatMetaData(ColumnName, TEXT("UIMin")).Get(0.0f);
+		const float DefaultMax = GetPlotColumnYRangeFloatMetaData(ColumnName, TEXT("UIMax")).Get(1.0f);
+
+		// Use the customized Y range, or the default values otherwise:
+		return GetPlotColumnCustomizedYRange(ColumnName).Get({ DefaultMin, DefaultMax });
 	}
 
 	const FText FSoundPlotsWidgetView::GetPlotColumnDisplayName(const FName& ColumnName)
@@ -584,6 +674,82 @@ namespace UE::Audio::Insights
 			return PlotColumnInfo->ColumnDisplayName;
 		}
 		return FText::GetEmpty();
+	}
+
+	TOptional<float> FSoundPlotsWidgetView::GetPlotColumnYRangeFloatMetaData(const FName& ColumnName, const FName& MetaDataKey)
+	{
+		if (const FSoundPlotsWidgetView::FPlotColumnInfo* PlotColumnInfo = ColumnInfo.Find(ColumnName))
+		{
+			if (PlotColumnInfo->GetYRangePropertyFunc.IsSet())
+			{
+				if (const FProperty* YRangeProperty = PlotColumnInfo->GetYRangePropertyFunc())
+				{
+					if (YRangeProperty->HasMetaData(MetaDataKey))
+					{
+						return YRangeProperty->GetFloatMetaData(MetaDataKey);
+					}
+				}
+			}
+		}
+		return NullOpt;
+	}
+
+	TOptional<FFloatInterval> FSoundPlotsWidgetView::GetPlotColumnCustomizedYRange(const FName& ColumnName)
+	{
+		if (const FSoundPlotsWidgetView::FPlotColumnInfo* PlotColumnInfo = ColumnInfo.Find(ColumnName))
+		{
+			if (PlotColumnInfo->GetCustomYRangeFunc.IsSet() && GetPlotColumnUseCustomYRange(ColumnName))
+			{
+				return PlotColumnInfo->GetCustomYRangeFunc();
+			}
+		}
+		return NullOpt;
+	}
+
+	bool FSoundPlotsWidgetView::GetPlotColumnUseCustomYRange(const FName& ColumnName)
+	{
+		if (const FSoundPlotsWidgetView::FPlotColumnInfo* PlotColumnInfo = ColumnInfo.Find(ColumnName))
+		{
+			return (PlotColumnInfo->GetUseCustomYRangeFunc.IsSet() && PlotColumnInfo->GetUseCustomYRangeFunc());
+		}
+		return true;
+	}
+
+	void FSoundPlotsWidgetView::SetPlotColumnUseCustomYRange(const FName& ColumnName, bool bUseCustomYRange)
+	{
+		if (const FSoundPlotsWidgetView::FPlotColumnInfo* PlotColumnInfo = ColumnInfo.Find(ColumnName))
+		{
+			if (PlotColumnInfo->SetUseCustomYRangeFunc.IsSet())
+			{
+				PlotColumnInfo->SetUseCustomYRangeFunc(bUseCustomYRange);
+			}
+		}
+	}
+
+	void FSoundPlotsWidgetView::SetPlotColumnCustomYRangeMin(const FName& ColumnName, float Value, TOptional<ETextCommit::Type> CommitType)
+	{
+		if (const FSoundPlotsWidgetView::FPlotColumnInfo* PlotColumnInfo = ColumnInfo.Find(ColumnName))
+		{
+			if (PlotColumnInfo->SetCustomYRangeFunc.IsSet() && PlotColumnInfo->GetCustomYRangeFunc.IsSet())
+			{
+				FFloatInterval Range = PlotColumnInfo->GetCustomYRangeFunc();
+				Range.Min = Value;
+				PlotColumnInfo->SetCustomYRangeFunc(Range, CommitType);
+			}
+		}
+	}
+
+	void FSoundPlotsWidgetView::SetPlotColumnCustomYRangeMax(const FName& ColumnName, float Value, TOptional<ETextCommit::Type> CommitType)
+	{
+		if (const FSoundPlotsWidgetView::FPlotColumnInfo* PlotColumnInfo = ColumnInfo.Find(ColumnName))
+		{
+			if (PlotColumnInfo->SetCustomYRangeFunc.IsSet() && PlotColumnInfo->GetCustomYRangeFunc.IsSet())
+			{
+				FFloatInterval Range = PlotColumnInfo->GetCustomYRangeFunc();
+				Range.Max = Value;
+				PlotColumnInfo->SetCustomYRangeFunc(Range, CommitType);
+			}
+		}
 	}
 
 	TRange<double> FSoundPlotsWidgetView::GetViewRange()

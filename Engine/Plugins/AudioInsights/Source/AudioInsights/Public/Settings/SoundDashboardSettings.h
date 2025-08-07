@@ -118,6 +118,75 @@ struct FSoundDashboardVisibleColumns : public FVisibleColumnsSettings
 };
 
 USTRUCT()
+struct FSoundPlotsDashboardPlotRanges
+{
+	GENERATED_BODY()
+
+
+	UPROPERTY(EditAnywhere, config, Category = "SoundDashboard|CustomPlotRanges", meta = (InlineEditConditionToggle))
+	bool bUseCustomAmplitude_dBRange = false;
+
+	UPROPERTY(EditAnywhere, config, Category = "SoundDashboard|CustomPlotRanges", meta = (EditCondition = "bUseCustomAmplitude_dBRange", UIMin = "-160", UIMax = "0", ClampMin = "-160", ClampMax = "24", DisplayName = "Amplitude (dB)"))
+	FFloatInterval Amplitude_dB = { -160.0f, 0.0f };
+
+
+	UPROPERTY(EditAnywhere, config, Category = "SoundDashboard|CustomPlotRanges", meta = (InlineEditConditionToggle))
+	bool bUseCustomAmplitude_LinearRange = false;
+
+	UPROPERTY(EditAnywhere, config, Category = "SoundDashboard|CustomPlotRanges", meta = (EditCondition = "bUseCustomAmplitude_LinearRange", UIMin = "0", UIMax = "1", ClampMin = "-16", ClampMax = "16", DisplayName = "Amplitude (Linear)"))
+	FFloatInterval Amplitude_Linear = { 0.0f, 1.0f };
+
+
+	UPROPERTY(EditAnywhere, config, Category = "SoundDashboard|CustomPlotRanges", meta = (InlineEditConditionToggle))
+	bool bUseCustomVolumeRange = false;
+
+	UPROPERTY(EditAnywhere, config, Category = "SoundDashboard|CustomPlotRanges", meta = (EditCondition = "bUseCustomVolumeRange", UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	FFloatInterval Volume = { 0.0f, 1.0f };
+
+
+	UPROPERTY(EditAnywhere, config, Category = "SoundDashboard|CustomPlotRanges", meta = (InlineEditConditionToggle))
+	bool bUseCustomDistanceRange = false;
+
+	UPROPERTY(EditAnywhere, config, Category = "SoundDashboard|CustomPlotRanges", meta = (EditCondition = "bUseCustomDistanceRange", UIMin = "0", UIMax = "10000", ClampMin = "0", ClampMax = "100000"))
+	FFloatInterval Distance = { 0.0f, 10000.0f };
+
+
+	UPROPERTY(EditAnywhere, config, Category = "SoundDashboard|CustomPlotRanges", meta = (InlineEditConditionToggle))
+	bool bUseCustomDistanceAttenuationRange = false;
+
+	UPROPERTY(EditAnywhere, config, Category = "SoundDashboard|CustomPlotRanges", meta = (EditCondition = "bUseCustomDistanceAttenuationRange", UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	FFloatInterval DistanceAttenuation = { 0.0f, 1.0f };
+
+
+	UPROPERTY(EditAnywhere, config, Category = "SoundDashboard|CustomPlotRanges", meta = (InlineEditConditionToggle))
+	bool bUseCustomPitchRange = false;
+
+	UPROPERTY(EditAnywhere, config, Category = "SoundDashboard|CustomPlotRanges", meta = (EditCondition = "bUseCustomPitchRange", UIMin = "0.25", UIMax = "4", ClampMin = "0", ClampMax = "32", Units = "Multiplier"))
+	FFloatInterval Pitch = { 0.25f, 4.0f };
+
+
+	UPROPERTY(EditAnywhere, config, Category = "SoundDashboard|CustomPlotRanges", meta = (InlineEditConditionToggle))
+	bool bUseCustomPriorityRange = false;
+
+	UPROPERTY(EditAnywhere, config, Category = "SoundDashboard|CustomPlotRanges", meta = (EditCondition = "bUseCustomPriorityRange", UIMin = "0", UIMax = "255", ClampMin = "0", ClampMax = "255"))
+	FFloatInterval Priority = { 0.0f, 255.0f };
+
+
+	UPROPERTY(EditAnywhere, config, Category = "SoundDashboard|CustomPlotRanges", meta = (InlineEditConditionToggle))
+	bool bUseCustomLPFFreqRange = false;
+
+	UPROPERTY(EditAnywhere, config, Category = "SoundDashboard|CustomPlotRanges", meta = (EditCondition = "bUseCustomLPFFreqRange", UIMin = "20", UIMax = "20000", DisplayName = "LPF Freq", ClampMin = "0", ClampMax = "48000", Units = "Hertz"))
+	FFloatInterval LPFFreq = { 20.0f, 20000.0f };
+
+
+	UPROPERTY(EditAnywhere, config, Category = "SoundDashboard|CustomPlotRanges", meta = (InlineEditConditionToggle))
+	bool bUseCustomHPFFreqRange = false;
+
+	UPROPERTY(EditAnywhere, config, Category = "SoundDashboard|CustomPlotRanges", meta = (EditCondition = "bUseCustomHPFFreqRange", UIMin = "20", UIMax = "20000", DisplayName = "HPF Freq", ClampMin = "0", ClampMax = "48000", Units = "Hertz"))
+	FFloatInterval HPFFreq = { 20.0f, 20000.0f };
+};
+
+USTRUCT()
 struct FSoundDashboardSettings
 {
 	GENERATED_BODY()
@@ -139,6 +208,9 @@ struct FSoundDashboardSettings
 
 	UPROPERTY(EditAnywhere, config, Category = SoundDashboard)
 	FSoundDashboardVisibleColumns VisibleColumns;
+
+	UPROPERTY(EditAnywhere, config, Category = SoundDashboard, meta = (ShowOnlyInnerProperties))
+	FSoundPlotsDashboardPlotRanges DefaultPlotRanges;
 
 #if WITH_EDITOR
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnReadSoundDashboardSettings, const FSoundDashboardSettings&);

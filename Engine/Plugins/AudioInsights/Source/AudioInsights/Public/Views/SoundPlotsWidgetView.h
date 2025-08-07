@@ -23,7 +23,11 @@ namespace UE::Audio::Insights
 			const TFunction<const ::Audio::TCircularAudioBuffer<FDataPoint>& (const IDashboardDataTreeViewEntry& InData)> DataFunc;
 			const TFunction<float(const float)> UnitConversionFunc;
 			const TFunction<const FNumberFormattingOptions*()> GetFormatOptionsFunc;
-			const TFunction<FVector2f()> GetDefaultYDataRangeFunc;
+			const TFunction<const FProperty*()> GetYRangePropertyFunc;
+			const TFunction<bool()> GetUseCustomYRangeFunc;
+			const TFunction<void(bool)> SetUseCustomYRangeFunc;
+			const TFunction<FFloatInterval()> GetCustomYRangeFunc;
+			const TFunction<void(const FFloatInterval&, TOptional<ETextCommit::Type>)> SetCustomYRangeFunc;
 		};
 
 		UE_API FSoundPlotsWidgetView(TMap<FName, FSoundPlotsWidgetView::FPlotColumnInfo>&& InColumnInfo, const TFunction<bool(const IDashboardDataTreeViewEntry& InEntry)> InIsPlotEnabledForEntryFunc);
@@ -70,8 +74,15 @@ namespace UE::Audio::Insights
 		const TFunction<const ::Audio::TCircularAudioBuffer<FDataPoint>& (const IDashboardDataTreeViewEntry& InEntry)> GetPlotColumnDataFunc(const FName& ColumnName);
 		const TFunction<float (const float)> GetPlotColumnUnitConversionFunc(const FName& ColumnName);
 		const FNumberFormattingOptions* GetPlotColumnNumberFormat(const FName& ColumnName);
-		const FVector2f GetPlotColumnDefaultYRange(const FName& ColumnName);
+		FFloatInterval GetPlotColumnCustomizedOrDefaultYRange(const FName& ColumnName);
 		const FText GetPlotColumnDisplayName(const FName& ColumnName);
+
+		TOptional<float> GetPlotColumnYRangeFloatMetaData(const FName& ColumnName, const FName& MetaDataKey);
+		TOptional<FFloatInterval> GetPlotColumnCustomizedYRange(const FName& ColumnName);
+		bool GetPlotColumnUseCustomYRange(const FName& ColumnName);
+		void SetPlotColumnUseCustomYRange(const FName& ColumnName, bool bUseCustomYRange);
+		void SetPlotColumnCustomYRangeMin(const FName& ColumnName, float Value, TOptional<ETextCommit::Type> CommitType = NullOpt);
+		void SetPlotColumnCustomYRangeMax(const FName& ColumnName, float Value, TOptional<ETextCommit::Type> CommitType = NullOpt);
 
 		TRange<double> GetViewRange();
 

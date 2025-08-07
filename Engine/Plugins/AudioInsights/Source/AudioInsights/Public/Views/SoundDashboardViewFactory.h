@@ -255,6 +255,7 @@ namespace UE::Audio::Insights
 
 		TSharedPtr<FVisibleColumnsSettingsMenu<FSoundDashboardVisibleColumns>> VisibleColumnsSettingsMenu;
 		TOptional<FSoundDashboardVisibleColumns> InitVisibleColumnSettings;
+		FSoundPlotsDashboardPlotRanges DefaultPlotRanges;
 	};
 } // namespace UE::Audio::Insights
 
