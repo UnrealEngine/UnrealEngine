@@ -741,8 +741,16 @@ struct FActivity
 		bool			bAllowChunked = true;
 	};
 
+	enum EStage : uint32
+	{
+		Request		= 0xffff'ffff,
+		Response	= 0xffff'fffe,
+		Content		= 0xffff'fffd,
+	};
+
 						FActivity(const FParams& Params);
 						~FActivity() = default;
+	FOutcome			Tick(FHttpPeer& Peer, int32* MaxRecvSize=nullptr);
 	void				SetSink(FTicketSink&& InSink, UPTRINT Param);
 	void				SetDestination(FIoBuffer* InDest);
 	void				Cancel();
@@ -776,6 +784,11 @@ struct FActivity
 
 	void				CallSink();
 	void				ChangeState(EState InState, uint32 Param=0);
+	FOutcome			Send(FHttpPeer& Peer);
+	FOutcome			RecvMessage(FHttpPeer& Peer);
+	FOutcome			RecvContent(FHttpPeer& Peer, int32& MaxRecvSize);
+	FOutcome			RecvStream(FHttpPeer& Peer, int32& MaxRecvSize);
+	FOutcome			Recv(FHttpPeer& Peer, int32& MaxRecvSize);
 
 	EState				State = EState::None;
 	uint8				IsKeepAlive : 1;
@@ -934,6 +947,229 @@ const FStopwatch& FActivity::GetStopwatch() const
 	return Stopwatch;
 }
 #endif // IAS_HTTP_WITH_PERF
+
+////////////////////////////////////////////////////////////////////////////////
+FOutcome FActivity::Send(FHttpPeer& Peer)
+{
+#if IAS_HTTP_WITH_PERF
+	Stopwatch.SendStart();
+#endif
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(IasHttp::DoSend);
+
+	FOutcome Outcome = Buffer.TrySendRequest(Peer);
+	if (Outcome.IsError())
+	{
+		Fail(Outcome);
+		return Outcome;
+	}
+
+	if (Outcome.IsWaiting())
+	{
+		return Outcome;
+	}
+
+	check(Outcome.IsOk());
+
+#if IAS_HTTP_WITH_PERF
+	Stopwatch.SendEnd();
+#endif
+
+	ChangeState(FActivity::EState::RecvMessage);
+	return FOutcome::Ok(EStage::Request);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FOutcome FActivity::RecvMessage(FHttpPeer& Peer)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(IasHttp::DoRecvMessage);
+	Trace(this, ETrace::StateChange, uint32(State));
+
+#if IAS_HTTP_WITH_PERF
+	Stopwatch.RecvStart();
+#endif
+
+	FOutcome Outcome = Buffer.TryRecvResponse(Peer);
+	if (Outcome.IsError())
+	{
+		Fail(Outcome);
+		return Outcome;
+	}
+
+	if (Outcome.IsWaiting())
+	{
+		return Outcome;
+	}
+
+	check(Outcome.IsOk());
+
+	bool bChunked = Buffer.IsChunked();
+	int64 ContentLength = Buffer.GetContentLength();
+
+	// Validate that the server's told us how and how much it will transmit
+	if (bChunked)
+	{
+		if (bAllowChunked == 0)
+		{
+			Outcome = FOutcome::Error("Chunked transfer encoding disabled (ERRNOCHUNK)");
+			Fail(Outcome);
+			return Outcome;
+		}
+	}
+
+	// Call out to the sink to get a content destination
+	FIoBuffer* PriorDest = Dest; // to retain unioned Host ptr (redirect uses it in sink)
+	CallSink();
+
+	// Check the user gave us a destination for content
+	if (Buffer.HasBody())
+	{
+		if (Dest == PriorDest)
+		{
+			Outcome = FOutcome::Error("User did not provide a destination buffer");
+			Fail(Outcome);
+			return Outcome;
+		}
+
+		// The user seems to have forgotten something. Let's help them along
+		if (int32 DestSize = int32(Dest->GetSize()); DestSize == 0)
+		{
+			static const uint32 DefaultChunkSize = 4 << 10;
+			uint32 Size = bChunked ? DefaultChunkSize : uint32(ContentLength);
+			*Dest = FIoBuffer(Size);
+		}
+		else if (!bChunked && DestSize < ContentLength)
+		{
+			// todo: support piece-wise transfer of content (a la chunked).
+			Outcome = FOutcome::Error("Destination buffer too small");
+			Fail(Outcome);
+			return Outcome;
+		}
+		else if (enum { MinStreamBuf = 256 }; bChunked && DestSize < MinStreamBuf)
+		{
+			*Dest = FIoBuffer(MinStreamBuf);
+		}
+	}
+
+	// HEAD methods
+	if (!Buffer.HasBody())
+	{
+		ChangeState(FActivity::EState::RecvDone);
+		return FOutcome::Ok(EStage::Content);
+	}
+
+	// We're all set to go and get content
+	check(Dest != nullptr);
+	auto NextState = bChunked ? FActivity::EState::RecvStream : FActivity::EState::RecvContent;
+	ChangeState(NextState);
+	return FOutcome::Ok(EStage::Response);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FOutcome FActivity::RecvContent(FHttpPeer& Peer, int32& MaxRecvSize)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(IasHttp::DoRecvContent);
+
+	FMutableMemoryView View = Dest->GetMutableView();
+	View = View.Right(View.GetSize() - StateParam).Left(MaxRecvSize);
+	MaxRecvSize -= int32(View.GetSize());
+
+	FOutcome Outcome = Buffer.TryRecv(View, Peer);
+	if (Outcome.IsError())
+	{
+		Fail(Outcome);
+		return Outcome;
+	}
+
+	if (Outcome.IsWaiting())
+	{
+		StateParam += Outcome.GetResult();
+		return Outcome;
+	}
+
+	check(StateParam + Outcome.GetResult() == Buffer.GetContentLength());
+
+#if IAS_HTTP_WITH_PERF
+	Stopwatch.RecvEnd();
+#endif
+
+	Done();
+	return FOutcome::Ok(EStage::Content);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FOutcome FActivity::RecvStream(FHttpPeer& Peer, int32& MaxRecvSize)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(IasHttp::DoRecvStream);
+
+	FMutableMemoryView View = Dest->GetMutableView();
+	View = View.Left(MaxRecvSize);
+	MaxRecvSize -= int32(View.GetSize());
+
+	FOutcome Outcome = Buffer.TryRecv(View, Peer);
+	if (Outcome.IsError())
+	{
+		Fail(Outcome);
+		return Outcome;
+	}
+
+	int32 Result = Outcome.GetResult();
+
+	if (Result != 0)
+	{
+		// Temporarily clamp IoBuffer so if the sink does GetView/GetSize() it
+		// represents actual content and not the underlying working buffer.
+		FIoBuffer& Outer = *Dest;
+
+		FMemoryView SliceView = Outer.GetView();
+		SliceView = SliceView.Left(Result);
+		FIoBuffer Slice(SliceView, Outer);
+
+		Swap(Outer, Slice);
+		CallSink();
+		Swap(Outer, Slice);
+	}
+
+	if (!Outcome.IsOk())
+	{
+		check(Outcome.IsWaiting());
+		return Outcome;
+	}
+
+#if IAS_HTTP_WITH_PERF
+	Stopwatch.RecvEnd();
+#endif
+
+	*Dest = FIoBuffer();
+
+	Done();
+	return FOutcome::Ok(EStage::Content);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FOutcome FActivity::Recv(FHttpPeer& Peer, int32& MaxRecvSize)
+{
+	check(State >= EState::RecvMessage && State < EState::RecvDone);
+
+	if (State == EState::RecvMessage)	return RecvMessage(Peer);
+	if (State == EState::RecvContent)	return RecvContent(Peer, MaxRecvSize);
+	if (State == EState::RecvStream)	return RecvStream(Peer, MaxRecvSize); //-V547
+	
+	check(false); // it is not expected that we'll get here
+	return FOutcome::Error("unreachable");
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FOutcome FActivity::Tick(FHttpPeer& Peer, int32* MaxRecvSize)
+{
+	if (State == FActivity::EState::Send)
+	{
+		return Send(Peer);
+	}
+
+	check(MaxRecvSize != nullptr);
+	return Recv(Peer, *MaxRecvSize);
+}
 
 
 
