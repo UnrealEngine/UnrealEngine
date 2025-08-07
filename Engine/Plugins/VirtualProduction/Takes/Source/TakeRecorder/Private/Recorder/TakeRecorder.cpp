@@ -680,8 +680,10 @@ bool UTakeRecorder::SetupDestinationAsset(const FTakeRecorderParameters& InParam
 	}
 
 	// The SequenceAsset is either LevelSequenceBase or the currently focused sequence
-	SequenceAsset = Cast<ULevelSequence>(WeakSequencer.Pin()->GetFocusedMovieSceneSequence());
-
+	SequenceAsset = WeakSequencer.IsValid() ? Cast<ULevelSequence>(WeakSequencer.Pin()->GetFocusedMovieSceneSequence())
+		: LevelSequenceBase;
+	check(SequenceAsset);
+	
 	// Copy the sources into the level sequence for future reference (and potentially mutation throughout recording)
 	SequenceAsset->CopyMetaData(Sources);
 
