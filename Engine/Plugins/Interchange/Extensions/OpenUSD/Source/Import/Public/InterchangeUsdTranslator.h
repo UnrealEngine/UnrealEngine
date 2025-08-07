@@ -54,19 +54,37 @@ public:
 	UPROPERTY(EditAnywhere, Category = "USD Translator", meta = (EditCondition = bOverrideStageOptions))
 	FUsdStageOptions StageOptions;
 
-	/** Whether to convert USD prim attributes into translated node custom attributes, if they pass the regex filter */
+	/**
+	 * Whether to convert USD prim attributes into translated node user attributes, ultimately ending up imported as asset and actor metadata.
+	 *
+	 * Note that AttributeRegexFilter may be needed in order to select only the desired metadata, as otherwise regular attributes like 
+	 * 'points' and 'faceVertexCounts' will also get translated into Interchange metadata, which could be expensive.
+	 */
 	UPROPERTY(EditAnywhere, Category = "USD Translator")
 	bool bTranslatePrimAttributes;
 
-	/** Regex filter to select which USD prim attributes should be converted into translated node custom attributes */
+	/** Regex to match against USD prim attribute names to decide whether to convert them into translated node user attributes */
 	UPROPERTY(EditAnywhere, Category = "USD Translator", meta = (EditCondition = bTranslatePrimAttributes))
 	FString AttributeRegexFilter;
+
+	/** Whether to convert USD prim metadata into translated node user attributes, if they pass the regex filter. See MetadataRegexFilter. */
+	UPROPERTY(EditAnywhere, Category = "USD Translator")
+	bool bTranslatePrimMetadata;
+
+	/**
+	 * Regex to match against the full USD prim metadata key to decide whether to convert them into translated node user attributes.
+	 *
+	 * Note that nested dictionaries are flattened using the ":" character as separator. So a myMetadata key inside the customData
+	 * dictionary will end up with the full key 'customData:myMetadata', and could be selected by a regex filter 'customData:my',
+	 * or just 'custom', or 'my', etc.
+	 */
+	UPROPERTY(EditAnywhere, Category = "USD Translator", meta = (EditCondition = bTranslatePrimMetadata))
+	FString MetadataRegexFilter;
 
 public:
 	UInterchangeUsdTranslatorSettings();
 };
 
-/* For now, USD Interchange (FBX parity) translator supports textures, materials and static meshes */
 UCLASS(BlueprintType)
 class UInterchangeUSDTranslator
 	: public UInterchangeTranslatorBase

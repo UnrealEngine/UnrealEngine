@@ -85,6 +85,8 @@ namespace UE
 		bool HasMetadata(const TCHAR* Key) const;
 		bool SetMetadata(const TCHAR* Key, const UE::FVtValue& Value) const;
 		bool ClearMetadata(const TCHAR* Key) const;
+		TMap<FString, UE::FVtValue> GetAllMetadata() const;
+		TMap<FString, UE::FVtValue> GetAllAuthoredMetadata() const;
 
 		// Wrapped pxr::UsdPrim functions, refer to the USD SDK documentation
 	public:
