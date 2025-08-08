@@ -84,12 +84,13 @@ void UText3DDynamicMeshRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePar
 	if (InParameters.CurrentFlag == EText3DRendererFlags::Geometry)
 	{
 		AllocateGlyphMeshData(MeshEditor, TextComponent->GetCharacterCount());
-
-		const UText3DGeometryExtensionBase* GeometryExtension = TextComponent->GetGeometryExtension();
-		TextComponent->ForEachCharacter([this, GeometryExtension, &MeshEditor](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16 InCount)
+		
+		TextComponent->ForEachCharacter([this, &MeshEditor](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16 InCount)
 		{
-			const FText3DCachedMesh* CachedGlyph = GeometryExtension->FindOrLoadGlyphMesh(InCharacter);
-			AppendGlyphMesh(MeshEditor, InIndex, InCharacter->GetGlyphIndex(), CachedGlyph->DynamicMesh);
+			if (const FText3DCachedMesh* CachedGlyph = InCharacter->GetGlyphMesh())
+			{
+				AppendGlyphMesh(MeshEditor, InIndex, InCharacter->GetGlyphIndex(), CachedGlyph->DynamicMesh);
+			}
 		});
 
 		RefreshBounds();

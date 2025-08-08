@@ -2,8 +2,9 @@
 
 #include "Renderers/Text3DRendererBase.h"
 
-#include "Extensions/Text3DGeometryExtensionBase.h"
 #include "Extensions/Text3DCharacterExtensionBase.h"
+#include "Extensions/Text3DFormatStyleExtensionBase.h"
+#include "Extensions/Text3DGeometryExtensionBase.h"
 #include "Extensions/Text3DLayoutEffectBase.h"
 #include "Extensions/Text3DLayoutExtensionBase.h"
 #include "Extensions/Text3DMaterialExtensionBase.h"
@@ -105,6 +106,7 @@ void UText3DRendererBase::Update(EText3DRendererFlags InFlags)
 
 	TArray<UText3DExtensionBase*, TInlineAllocator<6>> Extensions
 	{
+		Text3DComponent->GetFormatStyleExtension(),
 		Text3DComponent->GetCharacterExtension(),
 		Text3DComponent->GetGeometryExtension(),
 		Text3DComponent->GetLayoutExtension(),

@@ -6,8 +6,9 @@
 #include "Internationalization/Text.h"
 #include "Templates/SharedPointer.h"
 
+class FRichTextLayoutMarshaller;
+class FSlateStyleSet;
 class FTextLayout;
-class ITextLayoutMarshaller;
 struct FShapedGlyphLine;
 struct FTextBlockStyle;
 
@@ -23,10 +24,11 @@ public:
 	 * Analogous to FSlateFontCache::ShapeBidirectionalText.
 	 */
 	void ShapeBidirectionalText(
-		const FTextBlockStyle& Style,
+		const TSharedPtr<FSlateStyleSet>& InStyles,
+		const FTextBlockStyle& InDefaultStyle,
 		const FString& Text,
 		const TSharedPtr<FTextLayout>& TextLayout,
-		const TSharedPtr<ITextLayoutMarshaller>& TextMarshaller,
+		const TSharedPtr<FRichTextLayoutMarshaller>& TextMarshaller,
 		TArray<FShapedGlyphLine>& OutShapedLines);
 
 private:

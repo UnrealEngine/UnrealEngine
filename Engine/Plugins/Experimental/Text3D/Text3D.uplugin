@@ -16,8 +16,7 @@
     {
       "Name": "Text3D",
       "Type": "Runtime",
-      "LoadingPhase": "Default",
-	  "TargetDenyList": [ "Server" ]
+      "LoadingPhase": "Default"
     },
 	{
 	  "Name":  "Text3DEditor",
@@ -28,13 +27,11 @@
   "Plugins": [
     {
       "Name": "GeometryProcessing",
-      "Enabled": true,
-	  "TargetDenyList": [ "Server" ]
+      "Enabled": true
     },
 	{
 	  "Name": "GeometryScripting", 
-	  "Enabled": true,
-      "TargetDenyList": [ "Server" ]
+	  "Enabled": true
 	},
     {
       "Name": "GeometryMask",

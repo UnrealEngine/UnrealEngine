@@ -23,6 +23,7 @@ public:
 		: UText3DExtensionBase(/** Priority */1)
 	{}
 
+	// Deprecated do not use anymore, use character getter directly
 	virtual const FText3DCachedMesh* FindOrLoadGlyphMesh(UText3DCharacterBase* InCharacter) const
 	{
 		return nullptr;
@@ -38,7 +39,7 @@ public:
 		return EText3DVerticalTextAlignment::Bottom;
 	}
 
-	virtual FTypefaceFontData* GetTypefaceFontData() const
+	virtual const FGlyphMeshParameters* GetGlyphMeshParameters() const
 	{
 		return nullptr;
 	}

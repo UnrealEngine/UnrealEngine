@@ -5,21 +5,21 @@
 #include "Components/SceneComponent.h"
 #include "Containers/Ticker.h"
 #include "Text3DTypes.h"
-#include "UObject/ObjectMacros.h"
 #include "Text3DComponent.generated.h"
 
-class UText3DCharacterBase;
-class UText3DCharacterExtensionBase;
 class FTextLayout;
 class ITextLayoutMarshaller;
 class UFont;
 class UMaterialInterface;
-class UText3DLayoutExtensionBase;
+class UText3DCharacterBase;
+class UText3DCharacterExtensionBase;
+class UText3DFormatStyleExtensionBase;
 class UText3DGeometryExtensionBase;
+class UText3DLayoutEffectBase;
+class UText3DLayoutExtensionBase;
 class UText3DMaterialExtensionBase;
 class UText3DRendererBase;
 class UText3DRenderingExtensionBase;
-class UText3DLayoutEffectBase;
 struct FTypefaceEntry;
 
 UCLASS(MinimalAPI
@@ -269,6 +269,20 @@ public:
 	TEXT3D_API UText3DRendererBase* GetTextRenderer() const;
 
 	UFUNCTION(BlueprintCallable, Category="Text3D", meta=(DeterminesOutputType="InExtensionClass"))
+	UText3DFormatStyleExtensionBase* GetFormatStyleExtension(TSubclassOf<UText3DFormatStyleExtensionBase> InExtensionClass);
+	
+	UText3DFormatStyleExtensionBase* GetFormatStyleExtension() const
+	{
+		return FormatStyleExtension;
+	}
+	
+	template <typename T UE_REQUIRES(TIsDerivedFrom<T, UText3DFormatStyleExtensionBase>::Value)>
+	T* GetCastedFormatStyleExtension() const
+	{
+		return Cast<T>(FormatStyleExtension);
+	}
+
+	UFUNCTION(BlueprintCallable, Category="Text3D", meta=(DeterminesOutputType="InExtensionClass"))
 	UText3DLayoutExtensionBase* GetLayoutExtension(TSubclassOf<UText3DLayoutExtensionBase> InExtensionClass);
 
 	UText3DLayoutExtensionBase* GetLayoutExtension() const
@@ -276,10 +290,10 @@ public:
 		return LayoutExtension;
 	}
 
-	template <typename InType UE_REQUIRES(TIsDerivedFrom<InType, UText3DLayoutExtensionBase>::Value)>
-	InType* GetCastedLayoutExtension() const
+	template <typename T UE_REQUIRES(TIsDerivedFrom<T, UText3DLayoutExtensionBase>::Value)>
+	T* GetCastedLayoutExtension() const
 	{
-		return Cast<InType>(LayoutExtension);
+		return Cast<T>(LayoutExtension);
 	}
 
 	UFUNCTION(BlueprintCallable, Category="Text3D", meta=(DeterminesOutputType="InExtensionClass"))
@@ -290,10 +304,10 @@ public:
 		return MaterialExtension;
 	}
 
-	template <typename InType UE_REQUIRES(TIsDerivedFrom<InType, UText3DMaterialExtensionBase>::Value)>
-	InType* GetCastedMaterialExtension() const
+	template <typename T UE_REQUIRES(TIsDerivedFrom<T, UText3DMaterialExtensionBase>::Value)>
+	T* GetCastedMaterialExtension() const
 	{
-		return Cast<InType>(MaterialExtension);
+		return Cast<T>(MaterialExtension);
 	}
 
 	UFUNCTION(BlueprintCallable, Category="Text3D", meta=(DeterminesOutputType="InExtensionClass"))
@@ -304,10 +318,10 @@ public:
 		return GeometryExtension;
 	}
 
-	template <typename InType UE_REQUIRES(TIsDerivedFrom<InType, UText3DGeometryExtensionBase>::Value)>
-	InType* GetCastedGeometryExtension() const
+	template <typename T UE_REQUIRES(TIsDerivedFrom<T, UText3DGeometryExtensionBase>::Value)>
+	T* GetCastedGeometryExtension() const
 	{
-		return Cast<InType>(GeometryExtension);
+		return Cast<T>(GeometryExtension);
 	}
 
 	UFUNCTION(BlueprintCallable, Category="Text3D", meta=(DeterminesOutputType="InExtensionClass"))
@@ -318,10 +332,10 @@ public:
 		return RenderingExtension;
 	}
 	
-	template <typename InType UE_REQUIRES(TIsDerivedFrom<InType, UText3DRenderingExtensionBase>::Value)>
-	InType* GetCastedRenderingExtension() const
+	template <typename T UE_REQUIRES(TIsDerivedFrom<T, UText3DRenderingExtensionBase>::Value)>
+	T* GetCastedRenderingExtension() const
 	{
-		return Cast<InType>(RenderingExtension);
+		return Cast<T>(RenderingExtension);
 	}
 
 	UFUNCTION(BlueprintCallable, Category="Text3D", meta=(DeterminesOutputType="InEffectClass"))
@@ -337,30 +351,30 @@ public:
 		return CharacterExtension;
 	}
 	
-	template <typename InType UE_REQUIRES(TIsDerivedFrom<InType, UText3DCharacterExtensionBase>::Value)>
-	InType* GetCastedCharacterExtension() const
+	template <typename T UE_REQUIRES(TIsDerivedFrom<T, UText3DCharacterExtensionBase>::Value)>
+	T* GetCastedCharacterExtension() const
 	{
-		return Cast<InType>(CharacterExtension);
+		return Cast<T>(CharacterExtension);
 	}
 
 	TEXT3D_API uint16 GetCharacterCount() const;
 
 	TEXT3D_API UText3DCharacterBase* GetCharacter(uint16 InCharacterIndex) const;
 
-	template <typename InType UE_REQUIRES(TIsDerivedFrom<InType, UText3DCharacterBase>::Value)>
-	InType* GetCastedCharacter(uint16 InCharacterIndex) const
+	template <typename T UE_REQUIRES(TIsDerivedFrom<T, UText3DCharacterBase>::Value)>
+	T* GetCastedCharacter(uint16 InCharacterIndex) const
 	{
-		return Cast<InType>(GetCharacter(InCharacterIndex));
+		return Cast<T>(GetCharacter(InCharacterIndex));
 	}
 
 	TEXT3D_API void ForEachCharacter(const TFunctionRef<void(UText3DCharacterBase*, uint16, uint16)>& InFunctor) const;
 
-	template <typename InType UE_REQUIRES(TIsDerivedFrom<InType, UText3DCharacterBase>::Value)>
-	void ForEachCastedCharacter(const TFunctionRef<void(InType*, uint16, uint16)>& InFunctor) const
+	template <typename T UE_REQUIRES(TIsDerivedFrom<T, UText3DCharacterBase>::Value)>
+	void ForEachCastedCharacter(const TFunctionRef<void(T*, uint16, uint16)>& InFunctor) const
 	{
 		ForEachCharacter([&InFunctor](UText3DCharacterBase* InCharacter, uint16 InCharacterIndex, uint16 InCharacterCount)
 		{
-			InFunctor(Cast<InType>(InCharacter), InCharacterIndex, InCharacterCount);
+			InFunctor(Cast<T>(InCharacter), InCharacterIndex, InCharacterCount);
 		});
 	}
 
@@ -436,16 +450,19 @@ protected:
 	TOptional<FText> FormattedText;
 
 	/** Text font defines the style of rendered characters */
-	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Text", meta = (AdvancedFontPicker, AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, Getter, Setter, DisplayName = "Default Font", Category = "Text", meta = (AdvancedFontPicker, AllowPrivateAccess = "true"))
 	TObjectPtr<UFont> Font;
 
 	/** Text font face, subset within font like bold, italic, regular */
-	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Text", meta = (AllowPrivateAccess = "true", GetOptions="GetTypefaceNames"))
+	UPROPERTY(EditAnywhere, Getter, Setter, DisplayName = "Default Typeface", Category = "Text", meta = (AllowPrivateAccess = "true", GetOptions="GetTypefaceNames"))
 	FName Typeface;
 
 	/** Whether to force upper case for text */
 	UPROPERTY(EditAnywhere, Getter = "GetEnforceUpperCase", Setter = "SetEnforceUpperCase", Category = "Text", meta = (AllowPrivateAccess="true"))
 	bool bEnforceUpperCase = false;
+
+	UPROPERTY(VisibleInstanceOnly, Instanced, Category="Style", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UText3DFormatStyleExtensionBase> FormatStyleExtension;
 
 	UPROPERTY(VisibleInstanceOnly, Instanced, Category="Character", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UText3DCharacterExtensionBase> CharacterExtension;

@@ -4,7 +4,6 @@
 
 #include "Containers/Ticker.h"
 #include "UDynamicMesh.h"
-#include "Engine/Font.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
 #include "GeometryBuilders/Text3DGlyphContourNode.h"
@@ -13,26 +12,12 @@
 #include "Logs/Text3DLogs.h"
 #include "Materials/Material.h"
 #include "Misc/FileHelper.h"
+#include "Settings/Text3DProjectSettings.h"
 #include "UObject/ConstructorHelpers.h"
 
 #if WITH_FREETYPE
 #include "Fonts/FontCacheFreeType.h"
 #endif
-
-FCachedFontMeshes::FCachedFontMeshes()
-{
-	CacheCounter = MakeShared<int32>(0);
-}
-
-int32 FCachedFontMeshes::GetCacheCount() const
-{
-	return CacheCounter.GetSharedReferenceCount();
-}
-
-TSharedPtr<int32> FCachedFontMeshes::GetCacheCounter()
-{
-	return CacheCounter;
-}
 
 UText3DEngineSubsystem* UText3DEngineSubsystem::Get()
 {
@@ -44,39 +29,16 @@ UText3DEngineSubsystem* UText3DEngineSubsystem::Get()
 	return nullptr;
 }
 
-UText3DEngineSubsystem::UText3DEngineSubsystem()
+void UText3DEngineSubsystem::Initialize(FSubsystemCollectionBase& InCollection)
 {
-	if (!IsRunningDedicatedServer())
-	{
-		struct FConstructorStatics
-		{
-			ConstructorHelpers::FObjectFinder<UMaterial> Material;
-			FConstructorStatics() :
-				Material(TEXT("/Engine/BasicShapes/BasicShapeMaterial"))
-			{
-			}
-		};
-		static FConstructorStatics ConstructorStatics;
-
-		DefaultMaterial = ConstructorStatics.Material.Object;
-	}
-}
-
-void UText3DEngineSubsystem::Initialize(FSubsystemCollectionBase& Collection)
-{
-	Super::Initialize(Collection);
-	CleanupTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UText3DEngineSubsystem::CleanupTimerCallback), 600.0f);
+	Super::Initialize(InCollection);
+	ScheduleCacheCleanup();
 }
 
 void UText3DEngineSubsystem::Deinitialize()
 {
-	if (CleanupTickerHandle.IsValid())
-	{
-		FTSTicker::GetCoreTicker().RemoveTicker(CleanupTickerHandle);
-		CleanupTickerHandle.Reset();
-	}
-
 	Super::Deinitialize();
+	ClearCache();
 }
 
 bool UText3DEngineSubsystem::Exec_Dev(UWorld* InWorld, const TCHAR* InCmd, FOutputDevice& InAr)
@@ -95,11 +57,10 @@ bool UText3DEngineSubsystem::Exec_Dev(UWorld* InWorld, const TCHAR* InCmd, FOutp
 				PrintCache();
 				return true;
 			}
-			else if (FParse::Command(&InCmd, TEXT("clear")))
-			{
-				Cleanup();
-				PrintCache();
 
+			if (FParse::Command(&InCmd, TEXT("cleanup")))
+			{
+				CleanupCache(0);
 				return true;
 			}
 		}
@@ -108,218 +69,121 @@ bool UText3DEngineSubsystem::Exec_Dev(UWorld* InWorld, const TCHAR* InCmd, FOutp
 	return false;
 }
 
-void UText3DEngineSubsystem::Reset()
+void UText3DEngineSubsystem::ScheduleCacheCleanup()
 {
-	CachedFonts.Reset();
+	CancelCacheCleanup();
+
+	if (const UText3DProjectSettings* TextSettings = UText3DProjectSettings::Get())
+	{
+		if (TextSettings->GetScheduleFontFaceGlyphCleanup())
+		{
+			CacheCleanupDelegate = FTSTicker::GetCoreTicker().AddTicker(
+				FTickerDelegate::CreateUObject(this, &UText3DEngineSubsystem::CleanupCache),
+				FMath::Max(0, TextSettings->GetFontFaceGlyphCleanupPeriod())
+			);
+		}
+	}
 }
 
-bool UText3DEngineSubsystem::CleanupTimerCallback(float DeltaTime)
+void UText3DEngineSubsystem::CancelCacheCleanup()
 {
-	Cleanup();
+	if (CacheCleanupDelegate.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(CacheCleanupDelegate);
+		CacheCleanupDelegate.Reset();
+	}
+}
+
+bool UText3DEngineSubsystem::CleanupCache(float)
+{
+	uint32 GlyphMeshCount = 0;
+	uint32 GlyphMeshRemoved = 0;
+	uint32 FontFaceRemoved = 0;
+
+	for (TMap<uint32, FText3DFontFaceCache>::TIterator It(CachedFontFaces); It; ++It)
+	{
+		FText3DFontFaceCache& FontFace = It.Value();
+		GlyphMeshRemoved += FontFace.CleanupCache();
+		GlyphMeshCount += FontFace.GetCacheGlyphCount();
+		if (!FontFace.IsValid() || FontFace.GetCacheGlyphCount() == 0)
+		{
+			It.RemoveCurrent();
+			FontFaceRemoved++;
+		}
+	}
+
+	if (FontFaceRemoved > 0 || GlyphMeshRemoved > 0)
+	{
+		UE_LOG(LogText3D, Log, TEXT("Text3D Engine Subsystem cache cleanup completed : %i unused glyph(s) removed, %i remaining glyph(s), %i unused font face(s) removed, %i remaining font face(s)"), GlyphMeshRemoved, GlyphMeshCount, FontFaceRemoved, CachedFontFaces.Num());
+	}
+
 	return true;
 }
 
 void UText3DEngineSubsystem::PrintCache() const
 {
-	UE_LOG(LogText3D, Log, TEXT("Text3D Engine Subsystem is currently caching the following fonts:"));
-	for (const TPair<uint32, FCachedFontData>& CachedFont : CachedFonts)
+	UE_LOG(LogText3D, Log, TEXT("Text3D Engine Subsystem is currently caching %i fonts: "), CachedFontFaces.Num());
+	for (const TPair<uint32, FText3DFontFaceCache>& CachedFont : CachedFontFaces)
 	{
 		CachedFont.Value.PrintCache();
 	}
 }
 
-void UText3DEngineSubsystem::Cleanup()
+void UText3DEngineSubsystem::ClearCache()
 {
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_UText3DEngineSubsystem_Cleanup);
-
-	UE_LOG(LogText3D, Log, TEXT("Text3D Engine Subsystem is clearing unreferenced cached fonts and typefaces."));
-	for (auto It = CachedFonts.CreateIterator(); It; ++It)
-	{
-		if (It.Value().Cleanup())
-		{
-			It.RemoveCurrent();
-		}
-	}
+	CachedFontFaces.Empty();
 }
 
-FCachedFontData& UText3DEngineSubsystem::GetCachedFontData(UFont* InFont, int32 InTypefaceEntryIndex)
+FText3DFontFaceCache* UText3DEngineSubsystem::FindCachedFontFace(uint32 InFontFaceHash)
 {
-	const uint32 FontHash = HashCombine(0, GetTypeHash(InFont));
-
-	if (CachedFonts.Contains(FontHash))
-	{
-		uint32 TypefaceFontDataHash = 0;
-
-		// First we check if the font itself has changed since we last cached it
-		const FCompositeFont* CompositeFont = InFont->GetCompositeFont();
-		if (CompositeFont && !CompositeFont->DefaultTypeface.Fonts.IsEmpty())
-		{
-			FTypefaceEntry Typeface;
-			if (CompositeFont->DefaultTypeface.Fonts.IsValidIndex(InTypefaceEntryIndex))
-			{
-				Typeface = CompositeFont->DefaultTypeface.Fonts[InTypefaceEntryIndex];
-			}
-			else
-			{
-				Typeface = CompositeFont->DefaultTypeface.Fonts[0];
-			}
-
-			TypefaceFontDataHash = HashCombine(0, GetTypeHash(Typeface.Font));
-		}
-
-		const uint32 CachedTypefaceFontDataHash = CachedFonts[FontHash].GetTypefaceFontDataHash(InTypefaceEntryIndex);
-		if (CachedTypefaceFontDataHash != TypefaceFontDataHash)
-		{
-			// FontFace has changed, remove the cached data
-			CachedFonts[FontHash].CleanupTypeface(InTypefaceEntryIndex);
-		}
-	}
-
-	if (!CachedFonts.Contains(FontHash))
-	{
-		FCachedFontData& NewCachedFontData = CachedFonts.Add(FontHash);
-		NewCachedFontData.SetFont(InFont);
-	}
-
-	FCachedFontData& CachedFontData = CachedFonts[FontHash];
-	CachedFontData.LoadFreeTypeFace(InTypefaceEntryIndex);
-
-	return CachedFonts[FontHash];
-}
-
-FTypefaceFontData::FTypefaceFontData()
-{
-	CacheCounter = MakeShared<int32>(0);
+	return CachedFontFaces.Find(InFontFaceHash);
 }
 
 #if WITH_FREETYPE
-void FTypefaceFontData::SetTypeFace(FT_Face InTypeFace)
+FText3DFontFaceCache* UText3DEngineSubsystem::FindOrAddCachedFontFace(const TSharedPtr<FFreeTypeFace>& InFontFace)
 {
-	TypeFace = InTypeFace;
-}
-
-void FTypefaceFontData::SetTypeFaceData(const TSharedPtr<const FFontFaceData>& InTypeFaceData)
-{
-	TypeFaceDataWeak = InTypeFaceData;
-}
-
-TSharedPtr<const FFontFaceData> FTypefaceFontData::GetTypeFaceData() const
-{
-	return TypeFaceDataWeak.Pin();
-}
-#endif
-
-FCachedFontData::FCachedFontData()
-{
-	Font = nullptr;
-}
-
-FCachedFontData::~FCachedFontData()
-{
-	ClearFreeTypeFace();
-}
-
-void FCachedFontData::ClearFreeTypeFace()
-{
-	TypefaceFontDataMap.Reset();
-}
-
-void FCachedFontData::LoadFreeTypeFace(uint32 InTypefaceIndex)
-{
-	if (!Font)
+	if (!InFontFace.IsValid() || !InFontFace->IsFaceValid())
 	{
-		return;
+		return nullptr;
 	}
 
-	const FCompositeFont* const CompositeFont = Font->GetCompositeFont();
-	if (!CompositeFont || CompositeFont->DefaultTypeface.Fonts.IsEmpty())
-	{
-		return;
-	}
-
-	if (!CompositeFont->DefaultTypeface.Fonts.IsValidIndex(InTypefaceIndex))
-	{
-		return;
-	}
-
-	const FTypefaceEntry& Typeface = CompositeFont->DefaultTypeface.Fonts[InTypefaceIndex];
-	const FFontFaceDataConstPtr FaceData = Typeface.Font.GetFontFaceData();
-
-	FTypefaceFontData& TypefaceFontData = TypefaceFontDataMap.FindOrAdd(InTypefaceIndex);
-	TypefaceFontData.SetTypefaceName(Typeface.Name);
-	TypefaceFontData.SetTypefaceFontDataHash(HashCombine(0, GetTypeHash(Typeface.Font)));
-#if WITH_FREETYPE
-	TypefaceFontData.SetTypeFaceData(FaceData);
-#endif
+	const uint32 FontFaceHash = FText3DFontFaceCache::GetFontFaceHash(InFontFace);
+	return FontFaceHash != 0 ? &CachedFontFaces.FindOrAdd(FontFaceHash, FText3DFontFaceCache(InFontFace)) : nullptr;
 }
 
-uint32 FCachedFontData::GetTypefaceFontDataHash(int32 InTypefaceEntryIndex) const
+uint32 FText3DFontFaceCache::GetFontFaceHash(const TSharedPtr<FFreeTypeFace>& InFontFace)
 {
-	if (TypefaceFontDataMap.Contains(InTypefaceEntryIndex))
+	if (const FT_Face Face = InFontFace->GetFace())
 	{
-		return TypefaceFontDataMap[InTypefaceEntryIndex].GetTypefaceFontDataHash();
+		const FString FaceFamily(Face->family_name);
+		const FString FaceStyle(Face->style_name);
+		return HashCombine(GetTypeHash(FaceFamily), GetTypeHash(FaceStyle));
 	}
 
 	return 0;
 }
 
-const FTypefaceFontData* FCachedFontData::GetTypefaceFontData(int32 InTypefaceEntryIndex) const
+FText3DFontFaceCache::FText3DFontFaceCache(const TSharedPtr<FFreeTypeFace>& InFontFace)
+	: FontFace(InFontFace)
+	, FontFaceHash(GetFontFaceHash(InFontFace))
 {
-	return TypefaceFontDataMap.Find(InTypefaceEntryIndex);
+}
+#endif
+
+uint32 FText3DFontFaceCache::GetGlyphMeshHash(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters)
+{
+	return HashCombine(GetTypeHash(InParameters), GetTypeHash(InGlyphIndex));
 }
 
-FTypefaceFontData* FCachedFontData::GetTypefaceFontData(int32 InTypefaceEntryIndex)
+FText3DCachedMesh* FText3DFontFaceCache::FindOrBuildGlyphMesh(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters)
 {
-	return TypefaceFontDataMap.Find(InTypefaceEntryIndex);
-}
-
-TSharedPtr<int32> FCachedFontData::GetCacheCounter(int32 InTypefaceEntryIndex)
-{
-	if (TypefaceFontDataMap.Contains(InTypefaceEntryIndex))
-	{
-		return TypefaceFontDataMap[InTypefaceEntryIndex].GetCacheCounter();
-	}
-
-	return nullptr;
-}
-
-TSharedPtr<int32> FCachedFontData::GetMeshesCacheCounter(const FGlyphMeshParameters& InParameters)
-{
-	const uint32 HashParameters = GetTypeHash(InParameters);
-
-	const uint32 TypefaceIndex = InParameters.TypefaceIndex;
-	if (TypefaceFontDataMap.Contains(TypefaceIndex))
-	{
-		FCachedFontMeshes& CachedMeshes = TypefaceFontDataMap[TypefaceIndex].FindOrAddMeshes(HashParameters);
-		return CachedMeshes.GetCacheCounter();
-	}
-
-	return nullptr;
-}
-
-FText3DCachedMesh* FCachedFontData::GetGlyphMesh(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters)
-{
-	const uint32 TypefaceIndex = InParameters.TypefaceIndex;
-	const uint32 HashParameters = GetTypeHash(InParameters);
-
-	if (!TypefaceFontDataMap.Contains(TypefaceIndex))
-	{
-		return nullptr;
-	}
-
-	FCachedFontMeshes& CachedMeshes = TypefaceFontDataMap[TypefaceIndex].FindOrAddMeshes(HashParameters);
-
-	if (FText3DCachedMesh* CachedMesh = CachedMeshes.Glyphs.Find(InGlyphIndex))
+	const uint32 HashParameters = GetGlyphMeshHash(InGlyphIndex, InParameters);
+	if (FText3DCachedMesh* CachedMesh = GlyphMeshes.Find(HashParameters))
 	{
 		return CachedMesh;
 	}
 
-	uint32 HashGroup = 0;
-	HashGroup = HashCombine(HashGroup, GetTypeHash(Font));
-	HashGroup = HashCombine(HashGroup, GetTypeHash(InGlyphIndex));
-	const FString MeshName = FString::Printf(TEXT("Text3D_Char_%u_%u"), HashGroup, HashParameters);
-
-	const TText3DGlyphContourNodeShared Root = GetGlyphContours(InGlyphIndex, TypefaceIndex);
+	const TText3DGlyphContourNodeShared Root = LoadGlyphContours(InGlyphIndex);
 	if (!Root || Root->Children.IsEmpty())
 	{
 		return nullptr;
@@ -331,8 +195,9 @@ FText3DCachedMesh* FCachedFontData::GetGlyphMesh(uint32 InGlyphIndex, const FGly
 		return nullptr;
 	}
 
-	FText3DCachedMesh& CachedMesh = CachedMeshes.Glyphs.FindOrAdd(InGlyphIndex);
+	FText3DCachedMesh& CachedMesh = GlyphMeshes.FindOrAdd(HashParameters);
 
+	const FString MeshName = FString::Printf(TEXT("Text3D_Char_%u"), HashParameters);
 	const FName StaticMeshName = MakeUniqueObjectName(TextSubsystem, UStaticMesh::StaticClass(), FName(*MeshName));
 	CachedMesh.StaticMesh = NewObject<UStaticMesh>(TextSubsystem, StaticMeshName, RF_Transient | RF_Public);
 
@@ -353,48 +218,68 @@ FText3DCachedMesh* FCachedFontData::GetGlyphMesh(uint32 InGlyphIndex, const FGly
 	MeshCreator.SetFrontAndBevelTextureCoordinates(InParameters.Bevel);
 	MeshCreator.MirrorGroups(InParameters.Extrude);
 	MeshCreator.MovePivot(InParameters.PivotOffset);
-	MeshCreator.BuildMesh(CachedMesh, TextSubsystem->DefaultMaterial);
+	MeshCreator.BuildMesh(CachedMesh, GetDefault<UText3DProjectSettings>()->GetDefaultMaterial());
 
 	return &CachedMesh;
 }
 
-#if WITH_FREETYPE
-FT_Face FCachedFontData::GetFreeTypeFace(uint32 InTypefaceIndex)
+const FText3DCachedMesh* FText3DFontFaceCache::FindGlyphMesh(uint32 InGlyphHash) const
 {
-	if (const FTypefaceFontData* TypeFaceFontData = TypefaceFontDataMap.Find(InTypefaceIndex))
+	if (const FText3DCachedMesh* CachedMesh = GlyphMeshes.Find(InGlyphHash))
 	{
-		return TypeFaceFontData->GetTypeFace();
+		return CachedMesh;
 	}
 
 	return nullptr;
 }
-#endif
 
-FString FCachedFontData::GetFontName() const
+FText3DCachedMesh* FText3DFontFaceCache::FindGlyphMesh(uint32 InGlyphHash)
 {
-	if (Font)
+	if (FText3DCachedMesh* CachedMesh = GlyphMeshes.Find(InGlyphHash))
 	{
-		return Font->GetName();
+		return CachedMesh;
 	}
 
-	return TEXT("");
+	return nullptr;
 }
 
-TText3DGlyphContourNodeShared FCachedFontData::GetGlyphContours(uint32 InGlyphIndex, int32 InTypefaceEntryIndex)
+uint32 FText3DFontFaceCache::CleanupCache()
+{
+	uint32 GlyphMeshRemoved = 0;
+	for (TMap<uint32, FText3DCachedMesh>::TIterator It(GlyphMeshes); It; ++It)
+	{
+		if (It->Value.RefCount == 0)
+		{
+			It.RemoveCurrent();
+			GlyphMeshRemoved++;
+		}
+	}
+	return GlyphMeshRemoved;
+}
+
+TText3DGlyphContourNodeShared FText3DFontFaceCache::LoadGlyphContours(uint32 InGlyphIndex) const
 {
 #if WITH_FREETYPE
-	FT_Face Face = GetFreeTypeFace(InTypefaceEntryIndex);
+	if (!FontFace)
+	{
+		return nullptr;
+	}
+
+	const FT_Face Face = FontFace->GetFace();
 	if (!Face)
 	{
+		UE_LOG(LogText3D, Error, TEXT("Failed to load font face glyph contours '%u %i' due to invalid face"), FontFaceHash, InGlyphIndex);
 		return nullptr;
 	}
 
-	if (FT_Load_Glyph(Face, InGlyphIndex, FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) != 0)
+	const FT_Error Result = FT_Load_Glyph(Face, InGlyphIndex, FT_LOAD_DEFAULT);
+	if (Result != 0)
 	{
+		UE_LOG(LogText3D, Error, TEXT("Failed to load font face glyph contours '%u %i' with error code : %i"), FontFaceHash, InGlyphIndex, Result);
 		return nullptr;
 	}
 
-	FText3DGlyphLoader GlyphLoader(Face->glyph);
+	const FText3DGlyphLoader GlyphLoader(Face->glyph);
 	TText3DGlyphContourNodeShared Root = GlyphLoader.GetContourList();
 
 	return Root;
@@ -404,59 +289,37 @@ TText3DGlyphContourNodeShared FCachedFontData::GetGlyphContours(uint32 InGlyphIn
 #endif
 }
 
-void FCachedFontData::PrintCache() const
+void FText3DFontFaceCache::PrintCache() const
 {
-	UE_LOG(LogText3D, Log, TEXT("\n== Cached typefaces for font: %s =="), *GetFontName());
-
-	for (const TPair<uint32, FTypefaceFontData>& TypefaceData : TypefaceFontDataMap)
+#if WITH_FREETYPE
+	if (IsValid())
 	{
-		UE_LOG(LogText3D, Log, TEXT("\t- %s"), *TypefaceData.Value.GetTypefaceName().ToString());
+		const FT_Face Face = FontFace->GetFace();
+		UE_LOG(LogText3D, Log, TEXT("Cached Font Face Family=%s Style=%s Hash=%u Meshes=%i Usage=%i"), *FString(Face->family_name), *FString(Face->style_name), FontFaceHash, GlyphMeshes.Num(), GetCacheRefCount());
 	}
+#endif
 }
 
-bool FCachedFontData::Cleanup()
+bool FText3DFontFaceCache::IsValid() const
 {
-	TArray<uint32> TypefaceIndexes;
-	TypefaceFontDataMap.GetKeys(TypefaceIndexes);
-
-	for (const uint32 TypefaceIndex : TypefaceIndexes)
-	{
-		CleanupTypeface(TypefaceIndex);
-	}
-
-	if (TypefaceFontDataMap.IsEmpty())
-	{
-		return true;
-	}
-
+#if WITH_FREETYPE
+	return FontFace.IsValid() && FontFace->GetFace() != nullptr;
+#else
 	return false;
+#endif
 }
 
-bool FCachedFontData::CleanupTypeface(uint32 InTypefaceIndex)
+uint32 FText3DFontFaceCache::GetCacheRefCount() const
 {
-	bool bRemoved = false;
-	if (TypefaceFontDataMap.Contains(InTypefaceIndex))
+	uint32 MeshCount = 0;
+	for (const TPair<uint32, FText3DCachedMesh>& GlyphMeshPair : GlyphMeshes)
 	{
-		FTypefaceFontData& TypefaceFontData = TypefaceFontDataMap[InTypefaceIndex];
-
-		for (auto MeshesIterator = TypefaceFontData.GetMeshes().CreateIterator(); MeshesIterator; ++MeshesIterator)
-		{
-			if (MeshesIterator.Value().GetCacheCount() <= 1)
-			{
-				MeshesIterator.RemoveCurrent();
-			}
-		}
-
-		if (TypefaceFontData.GetCacheCount() <= 1)
-		{
-			bRemoved = true;
-		}
+		MeshCount += GlyphMeshPair.Value.RefCount;
 	}
+	return MeshCount;
+}
 
-	if (bRemoved)
-	{
-		TypefaceFontDataMap.Remove(InTypefaceIndex);
-	}
-
-	return bRemoved;
+uint32 FText3DFontFaceCache::GetCacheGlyphCount() const
+{
+	return GlyphMeshes.Num();
 }

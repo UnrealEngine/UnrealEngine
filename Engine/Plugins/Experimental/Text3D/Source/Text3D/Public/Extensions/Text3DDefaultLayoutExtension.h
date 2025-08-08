@@ -3,13 +3,10 @@
 #pragma once
 
 #include "Extensions/Text3DLayoutExtensionBase.h"
-#include "Framework/Text/ITextLayoutMarshaller.h"
 #include "Text3DDefaultLayoutExtension.generated.h"
 
+class FRichTextLayoutMarshaller;
 class FText3DLayout;
-struct FPropertyChangedEvent;
-struct FTextBlockStyle;
-struct FText3DTypeFaceMetrics;
 
 UCLASS(MinimalAPI)
 class UText3DDefaultLayoutExtension : public UText3DLayoutExtensionBase
@@ -219,10 +216,6 @@ private:
 	/** Stores the text layout calculated by the TextLayoutMarshaller. */
 	TSharedPtr<FText3DLayout> TextLayout;
 
-	TSharedPtr<FTextBlockStyle> FontStyle;
-
 	/** Determines how text is laid out, ie. parsing line breaks. */
-	TSharedPtr<ITextLayoutMarshaller> TextLayoutMarshaller;
-
-	FText3DTypeFaceMetrics TypeFaceMetrics;
+	TSharedPtr<FRichTextLayoutMarshaller> TextLayoutMarshaller;
 };

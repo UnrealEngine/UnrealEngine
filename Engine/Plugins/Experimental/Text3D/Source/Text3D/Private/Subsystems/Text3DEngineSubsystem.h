@@ -5,201 +5,69 @@
 #include "Containers/Ticker.h"
 #include "GeometryBuilders/Text3DGlyphContourNode.h"
 #include "Subsystems/EngineSubsystem.h"
-#include "Text3DModule.h"
 #include "Text3DTypes.h"
 
 #include "Text3DEngineSubsystem.generated.h"
 
+struct FSharedStruct;
 class FFreeTypeFace;
-class UDynamicMesh;
-class UFont;
-class UMaterial;
-class UStaticMesh;
-class UWorld;
-struct FFontFaceData;
 
 USTRUCT()
-struct FGlyphMeshParameters
+struct FText3DFontFaceCache
 {
 	GENERATED_BODY()
-
-	UPROPERTY()
-	float Extrude = 5.0f;
-
-	UPROPERTY()
-	float Bevel = 0.0f;
-
-	UPROPERTY()
-	EText3DBevelType BevelType = EText3DBevelType::Convex;
-
-	UPROPERTY()
-	int32 BevelSegments = 8;
-
-	UPROPERTY()
-	bool bOutline = false;
-
-	UPROPERTY()
-	float OutlineExpand = 0.5f;
-
-	UPROPERTY()
-	EText3DOutlineType OutlineType = EText3DOutlineType::Stroke;
-
-	UPROPERTY()
-	uint32 TypefaceIndex = 0;
-
-	UPROPERTY()
-	FVector PivotOffset = FVector::ZeroVector;
-
-	friend uint32 GetTypeHash(const FGlyphMeshParameters& InElement)
-	{
-		uint32 HashParameters = 0;
-		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.Extrude));
-		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.Bevel));
-		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.BevelType));
-		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.BevelSegments));
-		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.bOutline));
-		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.OutlineExpand));
-		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.OutlineType));
-		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.TypefaceIndex));
-		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.PivotOffset));
-		return HashParameters;
-	}
-};
-
-USTRUCT()
-struct FText3DCachedMesh
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	TObjectPtr<UStaticMesh> StaticMesh;
-
-	UPROPERTY()
-	TObjectPtr<UDynamicMesh> DynamicMesh;
-
-	UPROPERTY()
-	FBox MeshBounds = FBox(ForceInitToZero);
-
-	UPROPERTY()
-	FVector MeshOffset = FVector::ZeroVector;
-};
-
-USTRUCT()
-struct FCachedFontMeshes
-{
-	GENERATED_BODY()
-
-	FCachedFontMeshes();
-
-	int32 GetCacheCount() const;
-	TSharedPtr<int32> GetCacheCounter();
-
-	UPROPERTY()
-	TMap<uint32, FText3DCachedMesh> Glyphs;
-
-private:
-	TSharedPtr<int32> CacheCounter;
-};
-
-USTRUCT()
-struct FTypefaceFontData
-{
-	GENERATED_BODY()
-
-	FTypefaceFontData();
-
-	int32 GetCacheCount() const
-	{
-		const int32 Count = CacheCounter.GetSharedReferenceCount();
-		return Count;
-	}
 
 #if WITH_FREETYPE
-	FT_Face GetTypeFace() const { return TypeFace; }
-	void SetTypeFace(FT_Face InTypeFace);
-
-	TSharedPtr<const FFontFaceData> GetTypeFaceData() const;
-	void SetTypeFaceData(const TSharedPtr<const FFontFaceData>& InTypeFaceData);
+	static uint32 GetFontFaceHash(const TSharedPtr<FFreeTypeFace>& InFontFace);
 #endif
+	static uint32 GetGlyphMeshHash(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters);
 
-	FName GetTypefaceName() const { return TypefaceName; }
-	void SetTypefaceName(FName InTypefaceName)
-	{
-		TypefaceName = InTypefaceName;
-	}
-
-	uint32 GetTypefaceFontDataHash() const { return TypefaceFontDataHash; }
-	void SetTypefaceFontDataHash(uint32 InDataHash)
-	{
-		TypefaceFontDataHash = InDataHash;
-	}
-
-	TMap<uint32, FCachedFontMeshes>& GetMeshes() { return Meshes; }
-
-	TSharedPtr<int32> GetCacheCounter() { return CacheCounter; }
-
-	FCachedFontMeshes& FindOrAddMeshes(uint32 InHashParameters)
-	{
-		return Meshes.FindOrAdd(InHashParameters);
-	}
-
-private:
-	UPROPERTY()
-	TMap<uint32, FCachedFontMeshes> Meshes;
-
-	FName TypefaceName = NAME_None;
-	TSharedPtr<int32> CacheCounter;
-	uint32 TypefaceFontDataHash = 0;
+	FText3DFontFaceCache() = default;
 
 #if WITH_FREETYPE
-	TWeakPtr<const FFontFaceData> TypeFaceDataWeak;
-	FT_Face TypeFace = nullptr;
-#endif
-};
-
-USTRUCT()
-struct FCachedFontData
-{
-	GENERATED_BODY()
-
-	FCachedFontData();
-	~FCachedFontData();
-
-#if WITH_FREETYPE
-	FT_Face GetFreeTypeFace(uint32 InTypefaceIndex);
+	explicit FText3DFontFaceCache(const TSharedPtr<FFreeTypeFace>& InFontFace);
 #endif
 
-	FString GetFontName() const;
-
-	UFont* GetFont() { return Font; }
-	void SetFont(UFont* InFont)
-	{
-		Font = InFont;
-	}
-
-	void LoadFreeTypeFace(uint32 InTypefaceIndex);
-	void ClearFreeTypeFace();
-
-	bool Cleanup();
-	bool CleanupTypeface(uint32 InTypefaceIndex);
-
-	uint32 GetTypefaceFontDataHash(int32 InTypefaceEntryIndex) const;
-	const FTypefaceFontData* GetTypefaceFontData(int32 InTypefaceEntryIndex) const;
-	FTypefaceFontData* GetTypefaceFontData(int32 InTypefaceEntryIndex);
-	TSharedPtr<int32> GetCacheCounter(int32 InTypefaceEntryIndex);
-	TSharedPtr<int32> GetMeshesCacheCounter(const FGlyphMeshParameters& InParameters);
-
-	FText3DCachedMesh* GetGlyphMesh(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters);
-	TText3DGlyphContourNodeShared GetGlyphContours(uint32 InGlyphIndex, int32 InTypefaceEntryIndex);
-
+	FText3DCachedMesh* FindOrBuildGlyphMesh(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters);
+	const FText3DCachedMesh* FindGlyphMesh(uint32 InGlyphHash) const;
+	FText3DCachedMesh* FindGlyphMesh(uint32 InGlyphHash);
+	uint32 CleanupCache();
+	
 	void PrintCache() const;
+	bool IsValid() const;
+	uint32 GetCacheRefCount() const;
+	uint32 GetCacheGlyphCount() const;
+
+	bool operator==(const FText3DFontFaceCache& InOther) const
+	{
+		return FontFaceHash == InOther.FontFaceHash;
+	}
+
+	bool operator!=(const FText3DFontFaceCache& InOther) const
+	{
+		return !(*this == InOther);
+	}
+
+	friend uint32 GetTypeHash(const FText3DFontFaceCache& InValue)
+	{
+		return InValue.FontFaceHash;
+	}
 
 private:
-	UPROPERTY()
-	TObjectPtr<UFont> Font;
+	TText3DGlyphContourNodeShared LoadGlyphContours(uint32 InGlyphIndex) const;
 
+#if WITH_FREETYPE
+	/** Font face for a Font+Typeface */
+	TSharedPtr<FFreeTypeFace> FontFace;
+#endif
+
+	/** Glyph indexes to cached meshes */
 	UPROPERTY()
-	TMap<uint32, FTypefaceFontData> TypefaceFontDataMap;
+	TMap<uint32, FText3DCachedMesh> GlyphMeshes;
+
+	/** Hash to uniquely identify this struct */
+	UPROPERTY()
+	uint32 FontFaceHash = 0;
 };
 
 UCLASS()
@@ -210,10 +78,18 @@ class UText3DEngineSubsystem : public UEngineSubsystem, public FSelfRegisteringE
 public:
 	static UText3DEngineSubsystem* Get();
 
-	UText3DEngineSubsystem();
+	void ScheduleCacheCleanup();
+	void CancelCacheCleanup();
 
+#if WITH_FREETYPE
+	FText3DFontFaceCache* FindOrAddCachedFontFace(const TSharedPtr<FFreeTypeFace>& InFontFace);
+#endif
+
+	FText3DFontFaceCache* FindCachedFontFace(uint32 InFontFaceHash);
+
+private:
 	// ~Begin UEngineSubsystem
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Initialize(FSubsystemCollectionBase& InCollection) override;
 	virtual void Deinitialize() override;
 	// ~End UEngineSubsystem
 
@@ -221,20 +97,12 @@ public:
 	virtual bool Exec_Dev(UWorld* InWorld, const TCHAR* InCmd, FOutputDevice& InAr) override;
 	// ~End FSelfRegisteringExec
 
+	bool CleanupCache(float);
 	void PrintCache() const;
-
-	void Reset();
-	void Cleanup();
-	FCachedFontData& GetCachedFontData(UFont* InFont, int32 InTypefaceEntryIndex = 0);
+	void ClearCache();
 
 	UPROPERTY()
-	TObjectPtr<UMaterial> DefaultMaterial;
+	TMap<uint32, FText3DFontFaceCache> CachedFontFaces;
 
-private:
-	bool CleanupTimerCallback(float DeltaTime);
-
-	UPROPERTY()
-	TMap<uint32, FCachedFontData> CachedFonts;
-
-	FTSTicker::FDelegateHandle CleanupTickerHandle;
+	FTSTicker::FDelegateHandle CacheCleanupDelegate;
 };

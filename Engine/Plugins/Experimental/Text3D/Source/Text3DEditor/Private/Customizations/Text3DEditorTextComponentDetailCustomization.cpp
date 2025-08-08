@@ -19,6 +19,26 @@ namespace UE::Text3DEditor::Customization
 		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 		const FName ComponentClassName = UText3DComponent::StaticClass()->GetFName();
 
+		const TArray<FName> CategoryNames =
+		{
+			TEXT("Text"),
+			TEXT("Style"),
+			TEXT("Character"),
+			TEXT("Layout"),
+			TEXT("LayoutEffects"),
+			TEXT("Geometry"),
+			TEXT("Material"),
+			TEXT("Rendering"),
+			TEXT("Utilities")
+		};
+
+		int32 SortOrder = 1100;
+		for (FName CategoryName : CategoryNames)
+		{
+			InDetailBuilder.EditCategory(CategoryName).SetSortOrder(SortOrder);
+			SortOrder += 100;
+		}
+
 		static bool bSectionInitialized = false;
 		if (!bSectionInitialized)
 		{
@@ -44,6 +64,7 @@ namespace UE::Text3DEditor::Customization
 
 			const FName StyleSectionName = TEXT("Style");
 			const TSharedRef<FPropertySection> MaterialSection = PropertyModule.FindOrCreateSection(ComponentClassName, StyleSectionName, FText::FromName(StyleSectionName));
+			MaterialSection->AddCategory(TEXT("Style"));
 			MaterialSection->AddCategory(TEXT("Material"));
 
 			const FName EffectSectionName = TEXT("Effects");

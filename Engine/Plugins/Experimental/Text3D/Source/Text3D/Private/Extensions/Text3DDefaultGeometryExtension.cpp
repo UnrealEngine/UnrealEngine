@@ -151,14 +151,7 @@ void UText3DDefaultGeometryExtension::PostEditChangeProperty(FPropertyChangedEve
 
 const FText3DCachedMesh* UText3DDefaultGeometryExtension::FindOrLoadGlyphMesh(UText3DCharacterBase* InCharacter) const
 {
-	if (const FText3DCachedMesh* GlyphMesh = CachedFontData->GetGlyphMesh(InCharacter->GetGlyphIndex(), GlyphMeshParameters))
-	{
-		InCharacter->SetMeshBounds(GlyphMesh->MeshBounds);
-		InCharacter->SetMeshOffset(GlyphMesh->MeshOffset);
-		return GlyphMesh;
-	}
-
-	return nullptr;
+	return InCharacter->GetGlyphMesh();
 }
 
 EText3DHorizontalTextAlignment UText3DDefaultGeometryExtension::GetGlyphHAlignment() const
@@ -171,14 +164,9 @@ EText3DVerticalTextAlignment UText3DDefaultGeometryExtension::GetGlyphVAlignment
 	return PivotVAlignment;
 }
 
-FTypefaceFontData* UText3DDefaultGeometryExtension::GetTypefaceFontData() const
+const FGlyphMeshParameters* UText3DDefaultGeometryExtension::GetGlyphMeshParameters() const
 {
-	FTypefaceFontData* TypefaceFontData = nullptr;
-	if (CachedFontData)
-	{
-		TypefaceFontData = CachedFontData->GetTypefaceFontData(GlyphMeshParameters.TypefaceIndex);
-	}
-	return TypefaceFontData;
+	return &GlyphMeshParameters;
 }
 
 EText3DExtensionResult UText3DDefaultGeometryExtension::PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
@@ -189,8 +177,8 @@ EText3DExtensionResult UText3DDefaultGeometryExtension::PreRendererUpdate(const 
 	}
 
 	const UText3DComponent* TextComponent = GetText3DComponent();
-	const uint32 TypefaceIndex = TextComponent->GetTypeFaceIndex();
-	UFont* Font = TextComponent->GetFont();
+	const int32 TypefaceIndex = TextComponent->GetTypeFaceIndex();
+	const UFont* Font = TextComponent->GetFont();
 
 	if (TypefaceIndex == INDEX_NONE)
 	{
@@ -198,25 +186,19 @@ EText3DExtensionResult UText3DDefaultGeometryExtension::PreRendererUpdate(const 
 		return EText3DExtensionResult::Failed;
 	}
 
-	UText3DEngineSubsystem* Subsystem = UText3DEngineSubsystem::Get();
-	CachedFontData = &Subsystem->GetCachedFontData(Font, TypefaceIndex);
-
-	if (!CachedFontData)
-	{
-		UE_LOG(LogText3D, Error, TEXT("Failed to get cached font data for '%s %i' in Text3D geometry extension"), Font ? *Font->GetName() : TEXT("invalid"), TypefaceIndex);
-		return EText3DExtensionResult::Failed;
-	}
+	const float GlyphExtrude = FMath::TruncToFloat(GetExtrude() * 10.f) / 10.f;
+	const float GlyphBevel = FMath::TruncToFloat(GetBevel() * 10.f) / 10.f;
+	const float GlyphOutline = FMath::TruncToFloat(GetOutline() * 10.f) / 10.f;
 
 	GlyphMeshParameters =
 	{
-		.Extrude = GetExtrude(),
-		.Bevel = GetBevel(),
+		.Extrude = GlyphExtrude,
+		.Bevel = GlyphBevel,
 		.BevelType = GetBevelType(),
 		.BevelSegments = GetBevelSegments(),
 		.bOutline = GetUseOutline(),
-		.OutlineExpand = GetOutline(),
+		.OutlineExpand = GlyphOutline,
 		.OutlineType = GetOutlineType(),
-		.TypefaceIndex = TypefaceIndex,
 		.PivotOffset = GetPivotOffset(),
 	};
 
@@ -226,7 +208,6 @@ EText3DExtensionResult UText3DDefaultGeometryExtension::PreRendererUpdate(const 
 
 EText3DExtensionResult UText3DDefaultGeometryExtension::PostRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
 {
-	CachedFontData = nullptr;
 	return EText3DExtensionResult::Finished;
 }
 

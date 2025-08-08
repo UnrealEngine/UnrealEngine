@@ -34,34 +34,38 @@ FTransform& UText3DCharacterBase::GetTransform(bool bInReset)
 	return Transform;
 }
 
-void UText3DCharacterBase::SetGlyphIndex(uint32 InGlyphIndex)
+const UE::Text3D::Geometry::FCachedFontFaceGlyphHandle& UText3DCharacterBase::GetFontFaceGlyphHandle() const
 {
-	GlyphIndex = InGlyphIndex;
+	return FontFaceGlyphHandle;
+}
+
+void UText3DCharacterBase::SetFontFaceGlyphHandle(const UE::Text3D::Geometry::FCachedFontFaceGlyphHandle& InHandle)
+{
+	FontFaceGlyphHandle = InHandle;
 }
 
 uint32 UText3DCharacterBase::GetGlyphIndex() const
 {
-	return GlyphIndex;
+	return FontFaceGlyphHandle.GetGlyphIndex();
 }
 
-void UText3DCharacterBase::SetMeshBounds(const FBox& InBounds)
+const FText3DCachedMesh* UText3DCharacterBase::GetGlyphMesh() const
 {
-	MeshBounds = InBounds;
+	return FontFaceGlyphHandle.Resolve();
 }
 
-const FBox& UText3DCharacterBase::GetMeshBounds() const
+void UText3DCharacterBase::GetGlyphMeshBoundsAndOffset(FBox& OutBounds, FVector& OutOffset) const
 {
-	return MeshBounds;
-}
-
-void UText3DCharacterBase::SetMeshOffset(const FVector& InOffset)
-{
-	MeshOffset = InOffset;
-}
-
-const FVector& UText3DCharacterBase::GetMeshOffset() const
-{
-	return MeshOffset;
+	if (const FText3DCachedMesh* GlyphMesh = GetGlyphMesh())
+	{
+		OutBounds = GlyphMesh->MeshBounds;
+		OutOffset = GlyphMesh->MeshOffset;
+	}
+	else
+	{
+		OutBounds = FBox(EForceInit::ForceInitToZero);
+		OutOffset = FVector::ZeroVector;
+	}
 }
 
 void UText3DCharacterBase::SetRelativeLocation(const FVector& InLocation)
@@ -119,9 +123,7 @@ void UText3DCharacterBase::ResetCharacterState()
 	RelativeScale = CDO->RelativeScale;
 	bVisible = CDO->bVisible;
 	Transform = CDO->Transform;
-	GlyphIndex = CDO->GlyphIndex;
-	MeshBounds = CDO->MeshBounds;
-	MeshOffset = CDO->MeshOffset;
+	FontFaceGlyphHandle.Unset();
 }
 
 #if WITH_EDITOR

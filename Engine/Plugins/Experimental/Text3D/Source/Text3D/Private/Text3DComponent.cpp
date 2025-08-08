@@ -5,8 +5,8 @@
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
-#include "Engine/StaticMesh.h"
 #include "Extensions/Text3DDefaultCharacterExtension.h"
+#include "Extensions/Text3DDefaultFormatStyleExtension.h"
 #include "Extensions/Text3DDefaultGeometryExtension.h"
 #include "Extensions/Text3DDefaultLayoutExtension.h"
 #include "Extensions/Text3DDefaultMaterialExtension.h"
@@ -22,7 +22,6 @@
 #include "Renderers/StaticMeshes/Text3DStaticMeshesRenderer.h"
 #include "Renderers/Text3DRendererBase.h"
 #include "Settings/Text3DProjectSettings.h"
-#include "Styling/StyleDefaults.h"
 #include "Subsystems/Text3DEngineSubsystem.h"
 #include "Text3DComponentVersion.h"
 #include "UObject/ConstructorHelpers.h"
@@ -50,6 +49,7 @@ UText3DComponent::UText3DComponent()
 	TextRendererClass = UText3DStaticMeshesRenderer::StaticClass();
 
 	// Extensions
+	FormatStyleExtension = CreateDefaultSubobject<UText3DFormatStyleExtensionBase, UText3DDefaultFormatStyleExtension>(TEXT("FormatStyleExtension"));
 	MaterialExtension = CreateDefaultSubobject<UText3DMaterialExtensionBase, UText3DDefaultMaterialExtension>(TEXT("MaterialExtension"));
 	GeometryExtension = CreateDefaultSubobject<UText3DGeometryExtensionBase, UText3DDefaultGeometryExtension>(TEXT("GeometryExtension"));
 	LayoutExtension = CreateDefaultSubobject<UText3DLayoutExtensionBase, UText3DDefaultLayoutExtension>(TEXT("LayoutExtension"));
@@ -613,6 +613,16 @@ float UText3DComponent::GetKerning() const
 UText3DRendererBase* UText3DComponent::GetTextRenderer() const
 {
 	return TextRenderer;
+}
+
+UText3DFormatStyleExtensionBase* UText3DComponent::GetFormatStyleExtension(TSubclassOf<UText3DFormatStyleExtensionBase> InExtensionClass)
+{
+	if (!FormatStyleExtension || !InExtensionClass.Get())
+	{
+		return nullptr;
+	}
+
+	return FormatStyleExtension->IsA(InExtensionClass.Get()) ? FormatStyleExtension : nullptr;
 }
 
 UText3DLayoutExtensionBase* UText3DComponent::GetLayoutExtension(TSubclassOf<UText3DLayoutExtensionBase> InExtensionClass)

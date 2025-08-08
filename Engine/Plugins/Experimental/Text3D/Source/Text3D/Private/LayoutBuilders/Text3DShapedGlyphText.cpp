@@ -1,8 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LayoutBuilders/Text3DShapedGlyphText.h"
-
 #include "Misc/EnumerateRange.h"
+
+#if WITH_FREETYPE
+#include "Fonts/SlateTextShaper.h"
+#endif
+
+bool FText3DShapedGlyphText::IsValidGlyph(const FShapedGlyphEntry& InGlyph)
+{
+#if WITH_FREETYPE
+	return InGlyph.HasValidGlyph() && InGlyph.bIsVisible && InGlyph.GlyphIndex != 0 && InGlyph.FontFaceData.IsValid() && InGlyph.FontFaceData->FontFace.IsValid();
+#else
+	return false;
+#endif
+}
 
 FText3DShapedGlyphText::FText3DShapedGlyphText()
 {
@@ -12,11 +24,11 @@ FText3DShapedGlyphText::FText3DShapedGlyphText()
 void FText3DShapedGlyphText::Reset()
 {
 	Kernings.Reset();
+	FontFaces.Reset();
 	Tracking = 0.f;
 	WordSpacing = 0.0f;
 	bWrap = false;
 	Lines.Reset();
-	GlyphIndexToFontFace.Reset();
 }
 
 void FText3DShapedGlyphText::CalculateWidth()
@@ -25,7 +37,7 @@ void FText3DShapedGlyphText::CalculateWidth()
     NewLines.Reserve(Lines.Num());
 
     int32 CharacterIndex = 0;
-    for (TConstEnumerateRef<FShapedGlyphLine> GlyphLine : EnumerateRange(Lines))
+    for (const TConstEnumerateRef<FShapedGlyphLine> GlyphLine : EnumerateRange(Lines))
     {
         FShapedGlyphLine* CurrentLine = &NewLines.AddDefaulted_GetRef();
         CurrentLine->TextDirection = GlyphLine->TextDirection;
@@ -36,12 +48,15 @@ void FText3DShapedGlyphText::CalculateWidth()
         TArray<FShapedGlyphEntry> CurrentWord;
         float LineWidth = 0.0f;
         float CurrentWordLength = 0.0f;
+    	float MaxFontHeight = 0.0f;
+    	float MaxFontAscender = 0.0f;
+    	float MaxFontDescender = 0.0f;
 
         const int32 GlyphCount = GlyphLine->GlyphsToRender.Num();
 
 		for (TConstEnumerateRef<FShapedGlyphEntry> CurrentGlyph : EnumerateRange(GlyphLine->GlyphsToRender))
         {
-    		const bool bVisibleGlyph = CurrentGlyph->HasValidGlyph() && CurrentGlyph->bIsVisible;
+    		const bool bVisibleGlyph = FText3DShapedGlyphText::IsValidGlyph(*CurrentGlyph);
 			const int32 Index = bIsRTL ? Kernings.Num() - 1 - CharacterIndex : CharacterIndex;
     		const float CurrentKerning = bVisibleGlyph ? Kernings[Index] : 0.f;
     		const float GlyphAdv = GlyphLine->GetWidthAdvance(CurrentGlyph.GetIndex(), Tracking + CurrentKerning, WordSpacing);
@@ -55,6 +70,13 @@ void FText3DShapedGlyphText::CalculateWidth()
 				&& CurrentWordLength != LineWidth)  // and the line is not just a single word that we can't break
     		{
     			CurrentLine->Width = LineWidth - CurrentWordLength;
+    			CurrentLine->MaxFontHeight = MaxFontHeight;
+    			CurrentLine->MaxFontAscender = MaxFontAscender;
+    			CurrentLine->MaxFontDescender = MaxFontDescender;
+    			MaxFontHeight = 0.0f;
+    			MaxFontAscender = 0.0f;
+    			MaxFontDescender = 0.0f;
+
     			CurrentLine = &NewLines.AddDefaulted_GetRef();
     			CurrentLine->TextDirection = GlyphLine->TextDirection;
     			LineWidth = CurrentWordLength;
@@ -62,6 +84,16 @@ void FText3DShapedGlyphText::CalculateWidth()
 
 			LineWidth += GlyphAdv;
 			CurrentWordLength += GlyphAdv;
+
+			if (bVisibleGlyph)
+			{
+#if WITH_FREETYPE
+				const FT_Face Face = FontFaces[Index]->GetFace();
+				MaxFontHeight = FMath::Max(MaxFontHeight, Face->size->metrics.height * UE::Text3D::Metrics::FontSizeInverse);
+				MaxFontAscender = FMath::Max(MaxFontAscender, Face->size->metrics.ascender * UE::Text3D::Metrics::FontSizeInverse);
+				MaxFontDescender = FMath::Max(MaxFontDescender, Face->size->metrics.descender * UE::Text3D::Metrics::FontSizeInverse);
+#endif
+			}
 
 			if (bIsRTL)
 			{
@@ -99,6 +131,9 @@ void FText3DShapedGlyphText::CalculateWidth()
         }
 
         CurrentLine->Width = LineWidth;
+    	CurrentLine->MaxFontHeight = MaxFontHeight;
+    	CurrentLine->MaxFontAscender = MaxFontAscender;
+    	CurrentLine->MaxFontDescender = MaxFontDescender;
     }
 
     Lines = NewLines;

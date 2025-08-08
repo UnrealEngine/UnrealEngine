@@ -32,14 +32,12 @@ public:
 	}
 #endif
 
-	void SetGlyphIndex(uint32 InGlyphIndex);
+	const UE::Text3D::Geometry::FCachedFontFaceGlyphHandle& GetFontFaceGlyphHandle() const;
+	void SetFontFaceGlyphHandle(const UE::Text3D::Geometry::FCachedFontFaceGlyphHandle& InHandle);
+
 	uint32 GetGlyphIndex() const;
-
-	void SetMeshBounds(const FBox& InBounds);
-	const FBox& GetMeshBounds() const;
-
-	void SetMeshOffset(const FVector& InOffset);
-	const FVector& GetMeshOffset() const;
+	const FText3DCachedMesh* GetGlyphMesh() const;
+	void GetGlyphMeshBoundsAndOffset(FBox& OutBounds, FVector& OutOffset) const;
 
 	UFUNCTION()
 	TEXT3D_API void SetRelativeLocation(const FVector& InLocation);
@@ -109,12 +107,6 @@ protected:
 	/** Final transform after all extensions are applied */
 	FTransform Transform = FTransform::Identity;
 
-	/** Glyph that represents this character */
-	uint32 GlyphIndex = 0;
-
-	/** Actual mesh render bounds */
-	FBox MeshBounds = FBox(ForceInitToZero);
-
-	/** Offset around mesh due to font face */
-	FVector MeshOffset = FVector::ZeroVector;
+	/** Handle to the current glyph mesh this character represents */
+	UE::Text3D::Geometry::FCachedFontFaceGlyphHandle FontFaceGlyphHandle;
 };

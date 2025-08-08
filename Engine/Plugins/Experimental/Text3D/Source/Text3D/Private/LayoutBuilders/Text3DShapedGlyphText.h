@@ -8,10 +8,13 @@
 
 class FFreeTypeFace;
 struct FShapedGlyphLine;
+struct FT_FaceRec_;
 
 /** Contains text metrics with sufficient information to fetch and transform each line. */
 struct FText3DShapedGlyphText
 {
+	static bool IsValidGlyph(const FShapedGlyphEntry& InGlyph);
+
 	FText3DShapedGlyphText();
 
 	void Reset();
@@ -19,6 +22,9 @@ struct FText3DShapedGlyphText
 
 	/** Individual character kerning */
 	TArray<float> Kernings;
+
+	/** Individual character font faces */
+	TArray<TSharedPtr<FFreeTypeFace>> FontFaces;
 
 	/** General tracking for all characters */
 	float Tracking;
@@ -34,7 +40,4 @@ struct FText3DShapedGlyphText
 
 	/** Lines calculated based on current text */
 	TArray<FShapedGlyphLine> Lines;
-
-	/** Glyph index to font face */
-	TMap<uint32, const FFreeTypeFace*> GlyphIndexToFontFace;
 };

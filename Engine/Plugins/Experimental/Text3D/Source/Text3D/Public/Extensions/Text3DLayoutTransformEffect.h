@@ -9,7 +9,7 @@
 class UCurveFloat;
 
 /** Extension that handles transform data for Text3D */
-UCLASS(MinimalAPI, EditInlineNew, ClassGroup=Text3D, DisplayName="TransformEffect")
+UCLASS(MinimalAPI, EditInlineNew, ClassGroup=Text3D, DisplayName="TransformEffect", AutoExpandCategories=(Transform))
 class UText3DLayoutTransformEffect : public UText3DLayoutEffectBase
 {
 	GENERATED_BODY()

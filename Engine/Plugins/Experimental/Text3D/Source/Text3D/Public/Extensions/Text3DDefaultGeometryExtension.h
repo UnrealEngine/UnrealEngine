@@ -114,7 +114,7 @@ protected:
 	virtual const FText3DCachedMesh* FindOrLoadGlyphMesh(UText3DCharacterBase* InCharacter) const override;
 	virtual EText3DHorizontalTextAlignment GetGlyphHAlignment() const override;
 	virtual EText3DVerticalTextAlignment GetGlyphVAlignment() const override;
-	virtual FTypefaceFontData* GetTypefaceFontData() const override;
+	virtual const FGlyphMeshParameters* GetGlyphMeshParameters() const override;
 	//~ End UText3DGeometryExtensionBase
 
 	//~ Begin UText3DExtensionBase
@@ -164,6 +164,5 @@ protected:
 	EText3DVerticalTextAlignment PivotVAlignment = EText3DVerticalTextAlignment::Bottom;
 
 private:
-	FCachedFontData* CachedFontData = nullptr;
 	FGlyphMeshParameters GlyphMeshParameters;
 };

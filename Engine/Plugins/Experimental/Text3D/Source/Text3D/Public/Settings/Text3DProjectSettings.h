@@ -70,6 +70,12 @@ public:
 
 	TEXT3D_API UMaterial* GetBaseMaterial(const FText3DMaterialKey& InKey) const;
 
+	TEXT3D_API void SetScheduleFontFaceGlyphCleanup(bool bInEnabled);
+	TEXT3D_API bool GetScheduleFontFaceGlyphCleanup() const;
+
+	TEXT3D_API void SetFontFaceGlyphCleanupPeriod(float InValue);
+	TEXT3D_API float GetFontFaceGlyphCleanupPeriod() const;
+
 #if WITH_EDITOR
 	void OpenEditorSettingsWindow() const;
 	TEXT3D_API TConstArrayView<FString> GetFavoriteFonts() const;
@@ -88,6 +94,7 @@ public:
 
 protected:
 	void AddMaterial(FText3DMaterialKey&& InKey, TSoftObjectPtr<UMaterial>&& InMaterial);
+	void OnFontFaceCleanupOptionsChanged();
 
 #if WITH_EDITOR
 	//~ Begin UObject
@@ -112,6 +119,14 @@ protected:
 	/** Default project directory where system fonts will be imported and stored as UFont */
 	UPROPERTY(Config, EditAnywhere, Category="Text3D")
 	FString FontDirectory;
+
+	/** Schedule font face glyph mesh cleanup */
+	UPROPERTY(Config, EditAnywhere, Category="Text3D")
+	bool bScheduleFontFaceGlyphCleanup = true;
+
+	/** Interval for the font face glyph mesh cleanup */
+	UPROPERTY(Config, EditAnywhere, Category="Text3D", meta=(ClampMin="0", Units=Seconds, EditCondition="bScheduleFontFaceGlyphCleanup"))
+	float FontFaceGlyphCleanupPeriod = 300.f;
 
 #if WITH_EDITORONLY_DATA
 	/** Favorites fonts pinned in the font viewer dropdown */

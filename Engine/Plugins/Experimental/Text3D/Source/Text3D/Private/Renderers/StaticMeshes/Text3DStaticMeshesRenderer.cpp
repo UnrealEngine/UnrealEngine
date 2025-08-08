@@ -2,7 +2,6 @@
 
 #include "Renderers/StaticMeshes/Text3DStaticMeshesRenderer.h"
 
-#include "Algo/Accumulate.h"
 #include "Characters/Text3DCharacterBase.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -46,14 +45,18 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 	{
 		AllocateComponents(TextComponent->GetCharacterCount());
 
-		const UText3DGeometryExtensionBase* GeometryExtension = TextComponent->GetGeometryExtension();
-
-		TextComponent->ForEachCharacter([this, GeometryExtension](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16 InCount)
+		TextComponent->ForEachCharacter([this](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16 InCount)
 		{
-			const FText3DCachedMesh* CachedMesh = GeometryExtension->FindOrLoadGlyphMesh(InCharacter);
 			if (CharacterMeshes.IsValidIndex(InIndex))
 			{
-				CharacterMeshes[InIndex]->SetStaticMesh(CachedMesh->StaticMesh);
+				if (const FText3DCachedMesh* CachedMesh = InCharacter->GetGlyphMesh())
+				{
+					CharacterMeshes[InIndex]->SetStaticMesh(CachedMesh->StaticMesh);
+				}
+				else
+				{
+					CharacterMeshes[InIndex]->SetStaticMesh(nullptr);
+				}
 			}
 			else
 			{
@@ -152,11 +155,14 @@ void UText3DStaticMeshesRenderer::OnClear()
 
 void UText3DStaticMeshesRenderer::OnDestroy()
 {
+	FDetachmentTransformRules DetachmentRules = FDetachmentTransformRules::KeepRelativeTransform;
+	DetachmentRules.bCallModify = false;
+
 	for (UStaticMeshComponent* MeshComponent : CharacterMeshes)
 	{
 		if (MeshComponent)
 		{
-			MeshComponent->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
+			MeshComponent->DetachFromComponent(DetachmentRules);
 			MeshComponent->DestroyComponent();
 		}
 	}
@@ -208,13 +214,17 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 	const int32 RemainingCharacterCount = CharacterMeshes.Num() - InCount;
 
 	AActor* Actor = GetTypedOuter<AActor>();
+
 	if (RemainingCharacterCount > 0)
 	{
+		FDetachmentTransformRules DetachmentRule = FDetachmentTransformRules::KeepRelativeTransform;
+		DetachmentRule.bCallModify = false;
+
 		for (int32 CharacterIndex = InCount; CharacterIndex < CharacterMeshes.Num(); CharacterIndex++)
 		{
 			if (UStaticMeshComponent* MeshComponent = CharacterMeshes[CharacterIndex])
 			{
-				MeshComponent->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
+				MeshComponent->DetachFromComponent(DetachmentRule);
 				MeshComponent->UnregisterComponent();
 				Actor->RemoveInstanceComponent(MeshComponent);
 				Actor->RemoveOwnedComponent(MeshComponent);
@@ -238,9 +248,9 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 				CharacterMeshes.Add(MeshComponent);
 			}
 
+			Actor->AddOwnedComponent(MeshComponent);
 			MeshComponent->RegisterComponent();
 			MeshComponent->AttachToComponent(TextRoot, FAttachmentTransformRules::KeepRelativeTransform);
-			Actor->AddOwnedComponent(MeshComponent);
 		}
 	}
 

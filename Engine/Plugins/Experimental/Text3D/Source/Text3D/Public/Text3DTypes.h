@@ -5,6 +5,11 @@
 #include "Misc/EnumClassFlags.h"
 #include "Text3DTypes.generated.h"
 
+class UDynamicMesh;
+class UStaticMesh;
+class UWorld;
+struct FText3DFontFaceCache;
+
 /** Enumerate Text3D update flags based on their priority */
 enum class EText3DRendererFlags : uint8
 {
@@ -220,13 +225,69 @@ struct FText3DMaterialGroupKey
 	EText3DMaterialStyle Style = EText3DMaterialStyle::Invalid;
 };
 
-struct FText3DTypeFaceMetrics
+USTRUCT()
+struct FGlyphMeshParameters
 {
-	float FontHeight = 0.f;
-	/** Height above baseline */
-	float FontAscender = 0.f;
-	/** Height below baseline */
-	float FontDescender = 0.f;
+	GENERATED_BODY()
+
+	UPROPERTY()
+	float Extrude = 5.0f;
+
+	UPROPERTY()
+	float Bevel = 0.0f;
+
+	UPROPERTY()
+	EText3DBevelType BevelType = EText3DBevelType::Convex;
+
+	UPROPERTY()
+	int32 BevelSegments = 8;
+
+	UPROPERTY()
+	bool bOutline = false;
+
+	UPROPERTY()
+	float OutlineExpand = 0.5f;
+
+	UPROPERTY()
+	EText3DOutlineType OutlineType = EText3DOutlineType::Stroke;
+
+	UPROPERTY()
+	FVector PivotOffset = FVector::ZeroVector;
+
+	friend uint32 GetTypeHash(const FGlyphMeshParameters& InElement)
+	{
+		uint32 HashParameters = 0;
+		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.Extrude));
+		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.Bevel));
+		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.BevelType));
+		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.BevelSegments));
+		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.bOutline));
+		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.OutlineExpand));
+		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.OutlineType));
+		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.PivotOffset));
+		return HashParameters;
+	}
+};
+
+USTRUCT()
+struct FText3DCachedMesh
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UStaticMesh> StaticMesh;
+
+	UPROPERTY()
+	TObjectPtr<UDynamicMesh> DynamicMesh;
+
+	UPROPERTY()
+	FBox MeshBounds = FBox(ForceInitToZero);
+
+	UPROPERTY()
+	FVector MeshOffset = FVector::ZeroVector;
+
+	/** Amount of active usage of this glyph, used for cleanup */
+	uint32 RefCount = 0;
 };
 
 namespace UE::Text3D
@@ -255,6 +316,39 @@ namespace UE::Text3D
 
 			/** Whether CurrentFlag is the last flag of UpdateFlags */
 			bool bIsLastFlag = false;
+		};
+	}
+
+	namespace Geometry
+	{
+		/** Acts as a handle for FText3DCachedMesh */
+		struct FCachedFontFaceGlyphHandle
+		{
+			FCachedFontFaceGlyphHandle() = default;
+			FCachedFontFaceGlyphHandle(FText3DFontFaceCache* InFontFaceCache, uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters);
+			~FCachedFontFaceGlyphHandle();
+
+			FCachedFontFaceGlyphHandle& operator=(const FCachedFontFaceGlyphHandle& InOther);
+
+			void Unset();
+
+			const FText3DCachedMesh* Resolve() const;
+			FText3DCachedMesh* Resolve();
+
+			bool IsValid() const
+			{
+				return FontFaceHash != 0 && GlyphMeshHash != 0;
+			}
+
+			uint32 GetGlyphIndex() const
+			{
+				 return GlyphIndex;
+			}
+
+		private:
+			uint32 FontFaceHash = 0;
+			uint32 GlyphIndex = 0;
+			uint32 GlyphMeshHash = 0;
 		};
 	}
 }

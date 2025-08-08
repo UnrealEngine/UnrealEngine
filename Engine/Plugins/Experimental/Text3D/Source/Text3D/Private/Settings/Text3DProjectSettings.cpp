@@ -6,6 +6,7 @@
 #include "Engine/FontFace.h"
 #include "Materials/Material.h"
 #include "Modules/ModuleManager.h"
+#include "Subsystems/Text3DEngineSubsystem.h"
 #include "UObject/SoftObjectPath.h"
 
 #if WITH_EDITOR
@@ -75,6 +76,38 @@ UMaterial* UText3DProjectSettings::GetBaseMaterial(const FText3DMaterialKey& InK
 	return nullptr;
 }
 
+void UText3DProjectSettings::SetScheduleFontFaceGlyphCleanup(bool bInEnabled)
+{
+	if (bScheduleFontFaceGlyphCleanup == bInEnabled)
+	{
+		return;
+	}
+
+	bScheduleFontFaceGlyphCleanup = bInEnabled;
+	OnFontFaceCleanupOptionsChanged();
+}
+
+bool UText3DProjectSettings::GetScheduleFontFaceGlyphCleanup() const
+{
+	return bScheduleFontFaceGlyphCleanup;
+}
+
+void UText3DProjectSettings::SetFontFaceGlyphCleanupPeriod(float InValue)
+{
+	if (FMath::IsNearlyEqual(FontFaceGlyphCleanupPeriod, InValue))
+	{
+		return;
+	}
+
+	FontFaceGlyphCleanupPeriod = InValue;
+	OnFontFaceCleanupOptionsChanged();
+}
+
+float UText3DProjectSettings::GetFontFaceGlyphCleanupPeriod() const
+{
+	return FontFaceGlyphCleanupPeriod;
+}
+
 UText3DProjectSettings::UText3DProjectSettings()
 {
 	// Config
@@ -114,6 +147,14 @@ void UText3DProjectSettings::AddMaterial(FText3DMaterialKey&& InKey, TSoftObject
 	BaseMaterials.Emplace(InKey, InMaterial);
 }
 
+void UText3DProjectSettings::OnFontFaceCleanupOptionsChanged()
+{
+	if (UText3DEngineSubsystem* TextSubsystem = UText3DEngineSubsystem::Get())
+	{
+		TextSubsystem->ScheduleCacheCleanup();
+	}
+}
+
 #if WITH_EDITOR
 void UText3DProjectSettings::PostEditChangeProperty(struct FPropertyChangedEvent& InChangeEvent)
 {
@@ -132,11 +173,22 @@ void UText3DProjectSettings::PostEditChangeProperty(struct FPropertyChangedEvent
 		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, bDebugMode),
 	};
 
+	static const TSet<FName> FontFaceCleanupPropertyNames
+	{
+		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, bScheduleFontFaceGlyphCleanup),
+		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, FontFaceGlyphCleanupPeriod)
+	};
+
 	const FName MemberName = InChangeEvent.GetMemberPropertyName();
 
-	if (PropertyNames.Contains(MemberName))
+	if (PropertyNames.Contains(MemberName) || FontFaceCleanupPropertyNames.Contains(MemberName))
 	{
 		Save();
+	}
+
+	if (FontFaceCleanupPropertyNames.Contains(MemberName))
+	{
+		OnFontFaceCleanupOptionsChanged();
 	}
 }
 

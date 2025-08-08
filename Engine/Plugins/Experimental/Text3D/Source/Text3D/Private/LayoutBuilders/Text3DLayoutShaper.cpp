@@ -2,17 +2,17 @@
 
 #include "LayoutBuilders/Text3DLayoutShaper.h"
 
-#include "Brushes/SlateNoResource.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "Fonts/FontCache.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Framework/Text/PlainTextLayoutMarshaller.h"
+#include "Framework/Text/RichTextLayoutMarshaller.h"
 #include "Framework/Text/ShapedTextCache.h"
 #include "Framework/Text/SlateTextRun.h"
 #include "Framework/Text/TextLayout.h"
 #include "Internationalization/Text.h"
 #include "Text3DShapedGlyphLine.h"
+#include "Styling/SlateStyle.h"
 
 TSharedPtr<FText3DLayoutShaper> FText3DLayoutShaper::Get()
 {
@@ -21,10 +21,11 @@ TSharedPtr<FText3DLayoutShaper> FText3DLayoutShaper::Get()
 }
 
 void FText3DLayoutShaper::ShapeBidirectionalText(
-	const FTextBlockStyle& Style,
+	const TSharedPtr<FSlateStyleSet>& InStyles,
+	const FTextBlockStyle& InDefaultStyle,
 	const FString& Text,
 	const TSharedPtr<FTextLayout>& TextLayout,
-	const TSharedPtr<ITextLayoutMarshaller>& TextMarshaller,
+	const TSharedPtr<FRichTextLayoutMarshaller>& TextMarshaller,
 	TArray<FShapedGlyphLine>& OutShapedLines)
 {
 	// @todo: Restore when dependency on SlateApplication is removed. Currently this means text meshes won't be created on the server.
@@ -37,7 +38,8 @@ void FText3DLayoutShaper::ShapeBidirectionalText(
 	TextLayout->ClearLines();
 	TextLayout->ClearLineHighlights();
 	TextLayout->ClearRunRenderers();
-	
+
+	TextMarshaller->SetDecoratorStyleSet(InStyles.Get());
 	TextMarshaller->SetText(Text, *TextLayout);
 	TextMarshaller->ClearDirty();
 
@@ -55,17 +57,17 @@ void FText3DLayoutShaper::ShapeBidirectionalText(
 		{
 			FString BlockText;
 			Block->GetRun()->AppendTextTo(BlockText);
-
-			TSharedRef<const FString> BlockTextRef = MakeShared<const FString>(BlockText);
-			
-			const FTextRange BlockRange = Block->GetTextRange();
+	
 			const FLayoutBlockTextContext BlockTextContext = Block->GetTextContext();
+			const FName StyleTag(Block->GetRun()->GetRunInfo().Name);
+			const FSlateFontInfo& FontInfo = !StyleTag.IsNone() && InStyles->HasWidgetStyle<FTextBlockStyle>(StyleTag) ? InStyles->GetWidgetStyle<FTextBlockStyle>(StyleTag).Font : InDefaultStyle.Font;
+			const FTextRange BlockRange(0, BlockText.Len());
 
 			const FShapedGlyphSequenceRef ShapedGlyphSequence = ShapedTextCacheUtil::GetShapedTextSubSequence(
 				BlockTextContext.ShapedTextCache,
-				FCachedShapedTextKey(Line.Range, 1.0f, BlockTextContext, Style.Font),
+				FCachedShapedTextKey(BlockRange, 1.0f, BlockTextContext, FontInfo),
 				BlockRange,
-				**BlockTextRef,
+				*BlockText,
 				BlockTextContext.TextDirection
 			);
 
