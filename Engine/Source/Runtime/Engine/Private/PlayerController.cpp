@@ -323,17 +323,6 @@ bool APlayerController::IsLocalController() const
 		return true;
 	}
 
-	// Fallback logic for edge cases like PIE teardown where NetDriver is null.
-	if (GetNetDriver() == nullptr)
-	{
-		// Only treat as local if we’re Authority and were already marked as local before NetDriver was torn down
-		const bool bIsServer = GetLocalRole() == ROLE_Authority;
-		const bool bResult = bIsServer && bIsLocalPlayerController;
-
-
-		return bResult;
-	}
-
 	return bIsLocalPlayerController;
 }
 
@@ -1584,17 +1573,6 @@ void APlayerController::BeginPlay()
 	if (FSlateApplication::IsInitialized() && FSlateApplication::Get().IsFakingTouchEvents())
 	{
 		SetShowMouseCursor(true);
-	}
-	
-	// Initialization for bIsLocalPlayerController in case NetDriver is set to null before IsLocalController is called
-	if (!bIsLocalPlayerController)
-	{
-		ENetMode NetMode = GetNetMode();
-		if (NetMode == NM_Client || NetMode == NM_Standalone)
-		{
-			// Clients or Standalone only receive their own PC.
-			bIsLocalPlayerController = true;
-		}
 	}
 }
 
