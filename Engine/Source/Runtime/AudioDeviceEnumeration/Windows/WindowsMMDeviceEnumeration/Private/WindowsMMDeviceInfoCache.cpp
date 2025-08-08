@@ -489,12 +489,12 @@ namespace Audio
 			FName DeviceIdName;
 			if (GetDefaultDeviceID(eRender, static_cast<ERole>(i), DeviceIdName))
 			{
-				UE_CLOG(!DeviceIdName.IsNone(), LogAudioEnumeration, Verbose, TEXT("FWindowsMMDeviceCache: Default Render Role='%s', Device='%s'"), ToString((EAudioDeviceRole)i), *GetFriendlyName(DeviceIdName));
+				UE_CLOG(!DeviceIdName.IsNone(), LogAudioEnumeration, Display, TEXT("FWindowsMMDeviceCache: Default Render Role='%s', Device='%s'"), ToString((EAudioDeviceRole)i), *GetFriendlyName(DeviceIdName));
 				DefaultRenderId[i] = DeviceIdName;
 			}
 			if (GetDefaultDeviceID(eCapture, static_cast<ERole>(i), DeviceIdName))
 			{
-				UE_CLOG(!DeviceIdName.IsNone(), LogAudioEnumeration, Verbose, TEXT("FWindowsMMDeviceCache: Default Capture Role='%s', Device='%s'"), ToString((EAudioDeviceRole)i), *GetFriendlyName(DeviceIdName));
+				UE_CLOG(!DeviceIdName.IsNone(), LogAudioEnumeration, Display, TEXT("FWindowsMMDeviceCache: Default Capture Role='%s', Device='%s'"), ToString((EAudioDeviceRole)i), *GetFriendlyName(DeviceIdName));
 				DefaultCaptureId[i] = DeviceIdName;
 			}
 		}

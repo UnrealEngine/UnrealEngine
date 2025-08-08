@@ -169,7 +169,7 @@ namespace Audio
 					TComPtr<IMMDevice> MMDevice = GetMMDevice(AggregateDeviceInfo.DeviceId);
 					if (!MMDevice)
 					{
-						UE_LOG(LogAudioMixer, Error, TEXT("FAudioMixerWasapi::InitStreamParams null MMDevice"));
+						UE_LOG(LogAudioMixer, Error, TEXT("FAudioMixerWasapi::InitStreamParams null MMDevice for aggregate device ID: '%s'"), *InDeviceInfo.DeviceId);
 						return false;
 					}
 
@@ -182,7 +182,7 @@ namespace Audio
 			const TComPtr<IMMDevice> MMDevice = GetMMDevice(InDeviceInfo.DeviceId);
 			if (!MMDevice)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("FAudioMixerWasapi::InitStreamParams null MMDevice"));
+				UE_LOG(LogAudioMixer, Error, TEXT("FAudioMixerWasapi::InitStreamParams null MMDevice for device ID: '%s'"), *InDeviceInfo.DeviceId);
 				return false;
 			}
 
