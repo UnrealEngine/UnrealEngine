@@ -334,6 +334,8 @@ public:
 	void EnqueueEndOfPipeTask(TUniqueFunction<void()> TaskFunc, TUniqueFunction<void(FVulkanPayload&)> ModifyPayloadCallback = {});
 	void CompletePayload(FVulkanPayload* Payload);
 
+	TOptional<uint64> ExternalGPUTime;
+
 	// Returns true if the calling thread is the interrupt thread
 	// (or acting as the interrupt thread when USE_INTERRUPT_THREAD is zero).
 	bool IsInInterruptThread() const;

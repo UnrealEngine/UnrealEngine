@@ -34,14 +34,21 @@ namespace AndroidVulkan
 {
 	void VKSwappyPostWaitCallback(void*, int64_t cpu_time_ns, int64_t gpu_time_ns)
 	{
-		GRHIGPUFrameTimeHistory.PushFrameCycles(1'000'000'000.0, gpu_time_ns);
+		const double GPUTimeInSeconds = (double)gpu_time_ns / 1000000000.0;
+		uint64 Cycles = GPUTimeInSeconds / FPlatformTime::GetSecondsPerCycle64();
+		GetDynamicRHI<FVulkanDynamicRHI>()->ExternalGPUTime = Cycles;
 	}
 
+	static bool GSwappyRegistered = false;
 	void SetSwappyPostWaitCallback()
 	{
-		SwappyTracer Tracer = { 0 };
-		Tracer.postWait = VKSwappyPostWaitCallback;
-		SwappyVk_injectTracer(&Tracer);
+		if (!GSwappyRegistered)
+		{
+			SwappyTracer Tracer = { 0 };
+			Tracer.postWait = VKSwappyPostWaitCallback;
+			SwappyVk_injectTracer(&Tracer);
+			GSwappyRegistered = true;
+		}
 
 		int32 FrameTimeFenceInMillis = FAndroidPlatformRHIFramePacer::CVarSwappyGPUFrameTimeFence.GetValueOnAnyThread();
 

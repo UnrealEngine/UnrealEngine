@@ -1189,35 +1189,41 @@ void FVulkanDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 	};
 
 	EnqueueEndOfPipeTask(MoveTemp(Lambda), [&](FVulkanPayload& Payload)
+	{
+		// Modify the payloads the EOP task will submit to include
+		// a new timing struct and a frame boundary event.
+
+		Payload.Timing = CurrentTimingPerQueue.CreateNew(Payload.Queue);
+
+		ERHIPipeline Pipeline;
+		switch (Payload.Queue.QueueType)
 		{
-			// Modify the payloads the EOP task will submit to include
-			// a new timing struct and a frame boundary event.
+		default: checkNoEntry(); [[fallthrough]];
+		case EVulkanQueueType::Graphics:     Pipeline = ERHIPipeline::Graphics; break;
+		case EVulkanQueueType::AsyncCompute: Pipeline = ERHIPipeline::AsyncCompute; break;
 
-			Payload.Timing = CurrentTimingPerQueue.CreateNew(Payload.Queue);
+		case EVulkanQueueType::Transfer:
+			// There is currently no high level RHI copy queue support
+			Pipeline = ERHIPipeline::None;
+			break;
+		}
 
-			ERHIPipeline Pipeline;
-			switch (Payload.Queue.QueueType)
-			{
-			default: checkNoEntry(); [[fallthrough]];
-			case EVulkanQueueType::Graphics:     Pipeline = ERHIPipeline::Graphics; break;
-			case EVulkanQueueType::AsyncCompute: Pipeline = ERHIPipeline::AsyncCompute; break;
+		if(ExternalGPUTime.IsSet())
+		{
+			Payload.ExternalGPUTime = ExternalGPUTime.GetValue();
+			ExternalGPUTime.Reset();
+		}
 
-			case EVulkanQueueType::Transfer:
-				// There is currently no high level RHI copy queue support
-				Pipeline = ERHIPipeline::None;
-				break;
-			}
-
-			// CPU timestamp for the frame boundary event is filled in by the submission thread
-			Payload.EndFrameEvent = UE::RHI::GPUProfiler::FEvent::FFrameBoundary(0, Args.FrameNumber
+		// CPU timestamp for the frame boundary event is filled in by the submission thread
+		Payload.EndFrameEvent = UE::RHI::GPUProfiler::FEvent::FFrameBoundary(0, Args.FrameNumber
 #if WITH_RHI_BREADCRUMBS
-				, (Pipeline != ERHIPipeline::None) ? Args.GPUBreadcrumbs[Pipeline] : nullptr
+			, (Pipeline != ERHIPipeline::None) ? Args.GPUBreadcrumbs[Pipeline] : nullptr
 #endif
 #if STATS
-				, Args.StatsFrame
+			, Args.StatsFrame
 #endif
-			);
-		});
+		);
+	});
 #else
 	{
 		FVulkanPlatformCommandList* Payloads = new FVulkanPlatformCommandList;

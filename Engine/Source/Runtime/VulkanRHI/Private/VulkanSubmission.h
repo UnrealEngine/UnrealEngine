@@ -83,6 +83,7 @@ protected:
 
 #if RHI_NEW_GPU_PROFILER
 	TOptional<FVulkanTiming*> Timing;
+	TOptional<uint64> ExternalGPUTime;
 	TOptional<UE::RHI::GPUProfiler::FEvent::FFrameBoundary> EndFrameEvent;
 	UE::RHI::GPUProfiler::FEventStream EventStream;
 #else

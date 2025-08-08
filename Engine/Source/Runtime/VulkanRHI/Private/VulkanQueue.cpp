@@ -216,6 +216,12 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TMap<VkS
 		Payload->PreExecute();
 
 #if RHI_NEW_GPU_PROFILER
+		const bool bHasExternalGPUTime = Payload->ExternalGPUTime.IsSet();
+		if (bHasExternalGPUTime)
+		{
+			Payload->EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FFrameTime>(*Payload->ExternalGPUTime);
+		}
+
 		if (Payload->EndFrameEvent.IsSet())
 		{
 			Payload->EndFrameEvent->CPUTimestamp = SubmitTime;
