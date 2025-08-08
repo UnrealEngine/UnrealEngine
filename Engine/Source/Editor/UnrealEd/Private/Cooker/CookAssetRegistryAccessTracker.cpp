@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Cooker/CookAssetRegistryAccessTracker_AddPackageDep.h"
+#include "Cooker/CookAssetRegistryAccessTracker_IgnoreScope.h"
 #include "CookOnTheSide/CookLog.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/PackageAccessTracking.h"
@@ -144,6 +145,11 @@ namespace UE::CookAssetRegistryAccessTracker
 	void FCookAssetRegistryAccessTracker::OnEnumerateAssets(const FARCompiledFilter& CompiledFilter, UE::AssetRegistry::EEnumerateAssetsFlags Flag)
 	{
 		if (!bEnabled)
+		{
+			return;
+		}
+
+		if (FIgnoreScope::ShouldIgnoreAccessTracker())
 		{
 			return;
 		}

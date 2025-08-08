@@ -7,6 +7,7 @@
 #include "Algo/ForEach.h"
 #include "Algo/RemoveIf.h"
 #include "Algo/Transform.h"
+#include "Cooker/CookAssetRegistryAccessTracker_IgnoreScope.h"
 #include "HAL/FileManager.h"
 #include "Misc/PackageName.h"
 #include "UObject/CoreRedirects.h"
@@ -179,6 +180,12 @@ void FWorldPartitionClassDescRegistry::PrefetchClassDescs(const TArray<FTopLevel
 	TRACE_CPUPROFILER_EVENT_SCOPE(FWorldPartitionClassDescRegistry::PrefetchClassDescs);
 
 	check(IsInitialized());
+
+	// This function makes asset registry request during the cook. The tracker will register those requests as dependencies. The issue
+	// is the requests are not always made by the same package so I end up with non deterministic dependencies.
+	// Those dependencies are useless. This function makes a list of BP and native classes used by the actor descriptors. Whatever dependencies
+	// map/generated packages and actors need should already be tracked by the actors/map themselves.
+	UE::CookAssetRegistryAccessTracker::FIgnoreScope IgnoreAssetRegistryTracker;
 
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 
