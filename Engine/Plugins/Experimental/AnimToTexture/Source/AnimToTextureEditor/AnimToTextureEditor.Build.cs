@@ -46,6 +46,7 @@ public class AnimToTextureEditor : ModuleRules
 				"AnimToTexture",
 				"RawMesh",
 				"MeshDescription",
+				//"SkeletalMeshDescription",
 				"StaticMeshDescription",
 				"ToolMenus",
 				"UnrealEd",

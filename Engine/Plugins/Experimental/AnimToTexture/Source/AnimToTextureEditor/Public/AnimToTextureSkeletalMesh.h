@@ -55,9 +55,6 @@ int32 GetNumBones(const USkeletalMesh* SkeletalMesh);
    The returned transforms are in ComponentSpace */
 void GetRefBoneTransforms(const USkeletalMesh* SkeletalMesh, TArray<FTransform>& OutTransforms);
 
-/* Returns Bone exist in the RawBone list (no virtual bones) */
-bool HasBone(const USkeletalMesh* SkeletalMesh, const FName& Bone);
-
 /* Returns Bone Names. 
    Only the RawBones are returned (no virtual bones) */
 void GetBoneNames(const USkeletalMesh* SkeletalMesh, TArray<FName>& OutNames);
