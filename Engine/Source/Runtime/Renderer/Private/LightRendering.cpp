@@ -1026,12 +1026,7 @@ class FDeferredLightPS : public FGlobalShader
 			return false;
 		}
 
-		if (Substrate::IsSubstrateEnabled() && PermutationVector.Get<FSubstrateTileType>() >= ESubstrateTileType::EComplex && PermutationVector.Get<FAnistropicMaterials>() == 0)
-		{
-			// Remove all permutations for tiles of Complex and ComplexSpecial complexity, when anisotropy is false. We assume that is such tile is asked for, it might have anisotropy requested by the material. 
-			// Substrate does account for MATERIAL_USES_ANISOTROPY during the base pass to avoid requesting Complex tiles if anisotropy is not supported by the project or the platform.
-			return false; 
-		}
+		// We must keep FAnistropicMaterials 0/1 permutations for tiles of Complex and ComplexSpecial complexity. That is because rect light or hair can disable anisotropy explicitely.
 		if (Substrate::IsSubstrateEnabled() && PermutationVector.Get<FSubstrateTileType>() < ESubstrateTileType::EComplex && PermutationVector.Get<FAnistropicMaterials>() == 1)
 		{
 			// Remove all permutations for tiles of Simple and Single complexity, when anisotropy is true. No anisotropy is allowed in this case with Substrate.
@@ -1058,10 +1053,7 @@ class FDeferredLightPS : public FGlobalShader
 			PermutationVector.Set< FHairComplexTransmittance >(false);
 		}
 
-		if (Substrate::IsSubstrateEnabled() && PermutationVector.Get<FSubstrateTileType>() >= ESubstrateTileType::EComplex)
-		{
-			PermutationVector.Set< FAnistropicMaterials >(true);	// Anisotropy for tiles of Complex and ComplexSpecial complexity
-		}
+		// We must keep FAnistropicMaterials 0/1 permutations for tiles of Complex and ComplexSpecial complexity. That is because rect light or hair can disable anisotropy explicitely.
 		if (Substrate::IsSubstrateEnabled() && PermutationVector.Get<FSubstrateTileType>() < ESubstrateTileType::EComplex)
 		{
 			PermutationVector.Set<FAnistropicMaterials>(false);		// No anisotropy for tiles of Simple and Single complexity
@@ -2891,32 +2883,32 @@ static void RenderLight(
 			{
 				const ESubstrateTileType TileType = ESubstrateTileType::EComplexSpecial;
 				PermutationVector.Set<FDeferredLightPS::FSubstrateTileType>(TileType);
-				PermutationVector = FDeferredLightPS::RemapPermutation(PermutationVector);
-				TShaderMapRef< FDeferredLightPS > PixelShader(View.ShaderMap, PermutationVector);
+				FDeferredLightPS::FPermutationDomain PermutationVectorRemap = FDeferredLightPS::RemapPermutation(PermutationVector);
+				TShaderMapRef< FDeferredLightPS > PixelShader(View.ShaderMap, PermutationVectorRemap);
 				InternalRenderLight(GraphBuilder, Scene, View, LightSceneInfo, PixelShader, PassParameters, TileType, TEXT("Light::StandardDeferred(ComplexSpecial)"));
 			}
 			// Complex tiles
 			{
 				const ESubstrateTileType TileType = ESubstrateTileType::EComplex;
 				PermutationVector.Set<FDeferredLightPS::FSubstrateTileType>(TileType);
-				PermutationVector = FDeferredLightPS::RemapPermutation(PermutationVector);
-				TShaderMapRef< FDeferredLightPS > PixelShader(View.ShaderMap, PermutationVector);
+				FDeferredLightPS::FPermutationDomain PermutationVectorRemap = FDeferredLightPS::RemapPermutation(PermutationVector);
+				TShaderMapRef< FDeferredLightPS > PixelShader(View.ShaderMap, PermutationVectorRemap);
 				InternalRenderLight(GraphBuilder, Scene, View, LightSceneInfo, PixelShader, PassParameters, TileType, TEXT("Light::StandardDeferred(Complex)"));
 			}
 			// Single tiles
 			{
 				const ESubstrateTileType TileType = ESubstrateTileType::ESingle;
 				PermutationVector.Set<FDeferredLightPS::FSubstrateTileType>(TileType);
-				PermutationVector = FDeferredLightPS::RemapPermutation(PermutationVector);
-				TShaderMapRef< FDeferredLightPS > PixelShader(View.ShaderMap, PermutationVector);
+				FDeferredLightPS::FPermutationDomain PermutationVectorRemap = FDeferredLightPS::RemapPermutation(PermutationVector);
+				TShaderMapRef< FDeferredLightPS > PixelShader(View.ShaderMap, PermutationVectorRemap);
 				InternalRenderLight(GraphBuilder, Scene, View, LightSceneInfo, PixelShader, PassParameters, TileType, TEXT("Light::StandardDeferred(Single)"));
 			}
 			// Simple tiles
 			{
 				const ESubstrateTileType TileType = ESubstrateTileType::ESimple;
 				PermutationVector.Set<FDeferredLightPS::FSubstrateTileType>(TileType);
-				PermutationVector = FDeferredLightPS::RemapPermutation(PermutationVector);
-				TShaderMapRef< FDeferredLightPS > PixelShader(View.ShaderMap, PermutationVector);
+				FDeferredLightPS::FPermutationDomain PermutationVectorRemap = FDeferredLightPS::RemapPermutation(PermutationVector);
+				TShaderMapRef< FDeferredLightPS > PixelShader(View.ShaderMap, PermutationVectorRemap);
 				InternalRenderLight(GraphBuilder, Scene, View, LightSceneInfo, PixelShader, PassParameters, TileType, TEXT("Light::StandardDeferred(Simple)"));
 			}
 		}

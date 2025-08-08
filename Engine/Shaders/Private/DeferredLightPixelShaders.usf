@@ -3,7 +3,9 @@
 /*=============================================================================
 	DeferredLightPixelShaders.usf:
 =============================================================================*/
-  
+
+#pragma message("UESHADERMETADATA_VERSION 1543FD56-DAD0-4ACF-ADFE-7B1543694F24")
+
 #if USE_HAIR_LIGHTING == 1
   #define SUPPORT_CONTACT_SHADOWS 0
 #else
@@ -27,7 +29,7 @@
 #endif
 
 #if SUBSTRATE_GBUFFER_FORMAT==0
-#define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 0	// Load from a specified BSDF, not from MAterialBuffer.
+#define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 0	// Load from a specified BSDF, not from MaterialBuffer.
 #define SUBSTRATE_INLINE_SHADING 1				// Inline shading for normal setup if needed.
 #define SUBSTRATE_SSS_MATERIAL_OVERRIDE 1		// Need for SSS dither.
 #include "Substrate/SubstrateRead.ush"
