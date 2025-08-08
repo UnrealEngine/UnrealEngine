@@ -238,7 +238,7 @@ namespace UE::Dataflow::CollectionSpreadSheetHelpers
 			ValueAsString = AttributeValueToString<FName>(InCollection, InAttributeName, InGroupName, InIdxColumn);
 			break;
 
-		case FManagedArrayCollection::EArrayType::FSoftObjectPaathType:
+		case FManagedArrayCollection::EArrayType::FSoftObjectPathType:
 			ValueAsString = AttributeValueToString<FSoftObjectPath>(InCollection, InAttributeName, InGroupName, InIdxColumn);
 			break;
 
