@@ -1750,17 +1750,6 @@ bool UAbilitySystemComponent::ReplicateSubobjects(UActorChannel* Channel, FOutBu
 	return WroteSomething;
 }
 
-void UAbilitySystemComponent::GetSubobjectsWithStableNamesForNetworking(TArray<UObject*>& Objs)
-{
-	for (const UAttributeSet* Set : GetSpawnedAttributes())
-	{
-		if (Set && Set->IsNameStableForNetworking())
-		{
-			Objs.Add(const_cast<UAttributeSet*>(Set));
-		}
-	}
-}
-
 void UAbilitySystemComponent::PreNetReceive()
 {
 	// Update the cached IsNetSimulated value here if this component is still considered authority.

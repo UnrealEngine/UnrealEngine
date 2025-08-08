@@ -1667,7 +1667,6 @@ public:
 	UE_API virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 	UE_API virtual bool GetShouldTick() const override;
 	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
-	UE_API virtual void GetSubobjectsWithStableNamesForNetworking(TArray<UObject*>& Objs) override;
 	UE_API virtual bool ReplicateSubobjects(class UActorChannel *Channel, class FOutBunch *Bunch, FReplicationFlags *RepFlags) override;
 	/** Force owning actor to update it's replication, to make sure that gameplay cues get sent down quickly. Override to change how aggressive this is */
 	UE_API virtual void ForceReplication() override;

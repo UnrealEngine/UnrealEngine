@@ -2948,9 +2948,6 @@ public:
 	/** IsSupportedForNetworking means an object can be referenced over the network */
 	ENGINE_API virtual bool IsSupportedForNetworking() const override;
 
-	/** Returns a list of sub-objects that have stable names for networking */
-	ENGINE_API virtual void GetSubobjectsWithStableNamesForNetworking(TArray<UObject*> &ObjList) override;
-
 	/** Always called immediately after spawning and reading in replicated properties */
 	ENGINE_API virtual void PostNetInit();
 

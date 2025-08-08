@@ -984,22 +984,6 @@ void AActor::BuildReplicatedComponentsInfo()
 	}
 }
 
-void AActor::GetSubobjectsWithStableNamesForNetworking(TArray<UObject*> &ObjList)
-{	
-	// For experimenting with replicating ALL stably named components initially
-	for (UActorComponent* Component : OwnedComponents)
-	{
-		if (IsValid(Component) && Component->IsNameStableForNetworking())
-		{
-			ObjList.Add(Component);
-			Component->GetSubobjectsWithStableNamesForNetworking(ObjList);
-		}
-	}
-
-	// Sort the list so that we generate the same list on client/server
-	Algo::SortBy(ObjList, &UObject::GetFName, FNameLexicalLess());
-}
-
 void AActor::OnSubobjectCreatedFromReplication(UObject *NewSubobject)
 {
 	check(NewSubobject);
