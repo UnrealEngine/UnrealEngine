@@ -376,6 +376,7 @@ void FIKRetargetEditorController::UpdateSkeletalMeshComponents() const
 			return;
 		}
 
+		// set component transform
 		const bool bIsSource  = SourceOrTarget == ERetargetSourceOrTarget::Source;
 		const FVector Position = bIsSource ? Asset->SourceMeshOffset : Asset->TargetMeshOffset;
 		const double SourceScaleFactor = GetRetargetProcessor()->GetSourceScaleFactor();
@@ -385,6 +386,10 @@ void FIKRetargetEditorController::UpdateSkeletalMeshComponents() const
 		constexpr ETeleportType Teleport = ETeleportType::TeleportPhysics;
 		Component->SetWorldLocation(Position, bSweep, OutSweepHitResult, Teleport);
 		Component->SetWorldScale3D(FVector(Scale,Scale,Scale));
+			
+		// toggle mesh visibility
+		const bool bIsVisible = bIsSource ? Asset->bShowSourceMesh : Asset->bShowTargetMesh;
+		Component->SetVisibility(bIsVisible);	
 	};
 
 	UpdateMeshComponent(ERetargetSourceOrTarget::Source);
@@ -1478,6 +1483,16 @@ void FIKRetargetEditorController::RenderSkeleton(FPrimitiveDrawInterface* PDI, E
 	{
 		return;
 	}
+
+	const UIKRetargeter* Asset = AssetController->GetAsset();
+
+	// toggle skeleton visibility
+	const bool bIsSource = InSourceOrTarget == ERetargetSourceOrTarget::Source;
+	const bool bIsSkeletonVisible = bIsSource ? Asset->bShowSourceSkeleton : Asset->bShowTargetSkeleton;
+	if (!bIsSkeletonVisible)
+	{
+		return;
+	}
 	
 	const FTransform ComponentTransform = MeshComponent->GetComponentTransform();
 	const FReferenceSkeleton& RefSkeleton = MeshComponent->GetReferenceSkeleton();
@@ -1494,7 +1509,7 @@ void FIKRetargetEditorController::RenderSkeleton(FPrimitiveDrawInterface* PDI, E
 		WorldTransforms[Index] = MeshComponent->GetBoneTransform(Index, ComponentTransform);
 	}
 	
-	const UIKRetargeter* Asset = AssetController->GetAsset();
+	
 	const float BoneDrawSize = Asset->BoneDrawSize;
 	const float MaxDrawRadius = static_cast<float>(MeshComponent->Bounds.SphereRadius * 0.01f);
 	const float BoneRadius = FMath::Min(1.0f, MaxDrawRadius) * BoneDrawSize;
@@ -1586,6 +1601,14 @@ void FIKRetargetEditorController::RenderSkeleton(FPrimitiveDrawInterface* PDI, E
 				}
 			}
 		}
+	}
+
+	// override skeleton color
+	const bool bOverrideSkeletonColor = bIsSource ? Asset->bOverrideSourceSkeletonColor : Asset->bOverrideTargetSkeletonColor;
+	if (bOverrideSkeletonColor)
+	{
+		const FLinearColor OverrideColor = bIsSource ? Asset->SourceOverideColor : Asset->TargetOverideColor;
+		BoneColors.Init(OverrideColor, RefSkeleton.GetNum());
 	}
 
 	SkeletalDebugRendering::DrawBones(
