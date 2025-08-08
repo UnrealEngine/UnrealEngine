@@ -15,7 +15,6 @@ public class DiaSdk : ModuleRules
 			string DiaSdkDir = Target.WindowsPlatform.DiaSdkDir ?? throw new System.Exception("Unable to find DIA SDK directory");
 			string Arch = (Target.Architecture == UnrealArch.Arm64) ? "arm64" : "amd64";
 			string RuntimeArchDir = (Target.Architecture == UnrealArch.Arm64) ? "arm64" : String.Empty;
-			ExtraRootPath = ("DiaSdkDir", DiaSdkDir);
 			PublicDefinitions.Add("WITH_DIASDK=1");
 			PublicSystemIncludePaths.Add(Path.Combine(DiaSdkDir, "include"));
 			PublicAdditionalLibraries.Add(Path.Combine(DiaSdkDir, "lib", Arch, "diaguids.lib"));
