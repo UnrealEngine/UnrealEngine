@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.IO.Enumeration;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
@@ -561,7 +562,7 @@ namespace UnrealGameSync
 			return false;
 		}
 
-		public void Parse(string[] lines)
+		public void Parse(string[] lines, string? project = null)
 		{
 			ConfigSection? currentSection = null;
 			foreach (string line in lines)
@@ -572,6 +573,16 @@ namespace UnrealGameSync
 					if (trimLine.StartsWith("[", StringComparison.Ordinal) && trimLine.EndsWith("]", StringComparison.Ordinal))
 					{
 						string sectionName = trimLine.Substring(1, trimLine.Length - 2).Trim();
+
+						if (String.IsNullOrEmpty(project) == false &&
+							sectionName.StartsWith("//", StringComparison.Ordinal) && sectionName.Contains('*', StringComparison.Ordinal))
+						{
+							if (FileSystemName.MatchesSimpleExpression(sectionName, project))
+							{
+								sectionName = project;
+							}
+						}
+
 						currentSection = FindOrAddSection(sectionName);
 					}
 					else if (currentSection != null)

@@ -519,7 +519,7 @@ namespace UnrealGameSync
 		async Task UpdateProjectConfigFileAsync(IPerforceConnection perforce, CancellationToken cancellationToken)
 		{
 			_localConfigFiles.Clear();
-			LatestProjectConfigFile = await ConfigUtils.ReadProjectConfigFileAsync(perforce, _branchClientPath, _selectedClientFileName, _cacheFolder, _localConfigFiles, _logger, cancellationToken);
+			LatestProjectConfigFile = await ConfigUtils.ReadProjectConfigFileAsync(perforce, _branchClientPath, _selectedClientFileName, _selectedProjectIdentifier, _cacheFolder, _localConfigFiles, _logger, cancellationToken);
 		}
 
 		public List<ChangesRecord> GetChanges()

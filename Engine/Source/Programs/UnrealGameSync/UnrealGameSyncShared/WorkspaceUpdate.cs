@@ -1054,7 +1054,7 @@ namespace UnrealGameSync
 					if (Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) && !Context.Options.HasFlag(WorkspaceUpdateOptions.UpdateFilter))
 					{
 						// Read the new config file
-						Context.ProjectConfigFile = await ReadProjectConfigFile(project.LocalRootPath, project.LocalFileName, logger);
+						Context.ProjectConfigFile = await ReadProjectConfigFile(project.LocalRootPath, project.LocalFileName, project.ProjectIdentifier, logger);
 						Context.ProjectStreamFilter = await ReadProjectStreamFilter(perforce, Context.ProjectConfigFile, cancellationToken);
 
 						// Get the branch name
@@ -1240,7 +1240,7 @@ namespace UnrealGameSync
 					// Continue processing sync-only actions
 					if (Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) && !Context.Options.HasFlag(WorkspaceUpdateOptions.UpdateFilter))
 					{
-						Context.ProjectConfigFile ??= await ReadProjectConfigFile(project.LocalRootPath, project.LocalFileName, logger);
+						Context.ProjectConfigFile ??= await ReadProjectConfigFile(project.LocalRootPath, project.LocalFileName, project.ProjectIdentifier, logger);
 
 						// Execute any project specific post-sync steps
 						string[]? postSyncSteps = Context.ProjectConfigFile.GetValues("Sync.Step", null);
@@ -1542,7 +1542,7 @@ namespace UnrealGameSync
 			// Build everything using MegaXGE
 			if (Context.Options.HasFlag(WorkspaceUpdateOptions.Build))
 			{
-				Context.ProjectConfigFile ??= await ReadProjectConfigFile(project.LocalRootPath, project.LocalFileName, logger);
+				Context.ProjectConfigFile ??= await ReadProjectConfigFile(project.LocalRootPath, project.LocalFileName, project.ProjectIdentifier, logger);
 
 				// Figure out the new editor target
 				TargetReceipt defaultEditorReceipt = ConfigUtils.CreateDefaultEditorReceipt(project, Context.ProjectConfigFile, Context.EditorConfig);
@@ -2169,7 +2169,7 @@ namespace UnrealGameSync
 			return (WorkspaceUpdateResult.Success, "Succeeded.", null);
 		}
 
-		public static async Task<ConfigFile> ReadProjectConfigFile(DirectoryReference localRootPath, FileReference selectedLocalFileName, ILogger logger)
+		public static async Task<ConfigFile> ReadProjectConfigFile(DirectoryReference localRootPath, FileReference selectedLocalFileName, string projectIdentifier, ILogger logger)
 		{
 			// Find the valid config file paths
 			DirectoryInfo engineDir = DirectoryReference.Combine(localRootPath, "Engine").ToDirectoryInfo();
@@ -2182,7 +2182,7 @@ namespace UnrealGameSync
 				try
 				{
 					string[] lines = await File.ReadAllLinesAsync(localConfigFile.FullName);
-					projectConfig.Parse(lines);
+					projectConfig.Parse(lines, projectIdentifier);
 					logger.LogDebug("Read config file from {FileName}", localConfigFile.FullName);
 				}
 				catch (Exception ex)
