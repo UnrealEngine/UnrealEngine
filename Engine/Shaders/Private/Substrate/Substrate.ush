@@ -143,6 +143,11 @@
 #define SUBSTRATE_OPAQUE_MATERIAL 0
 #endif
 
+// In case we do not have any information about anisotropic material being supported or not, we enable that possibility to be able to call SubstrateReadGBufferBSDF correctly and get good information.
+#ifndef SUPPORTS_ANISOTROPIC_MATERIALS
+#define SUPPORTS_ANISOTROPIC_MATERIALS 1
+#endif
+
 // This is set for material writting to GBuffer for instance based on input connection from the material graph.
 // However, when InternalGetSubstrateSlabBSDF is called form SubstrateReadGBufferBSDF (from many global shaders) we have to assume that we can read and setup anisotropic material so we use the project setting only.
 #ifndef MATERIAL_USES_ANISOTROPY
