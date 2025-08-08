@@ -13,10 +13,10 @@ class URCSetAssetByPathBehaviorNew;
 /*
  * ~ FRCSetAssetByPathBehaviorModelNew ~
  *
- * Child Behaviour class representing the "Set Asset By Path" Behaviour's UI model.
+ * Child Behaviour class representing the "Set Asset By Path" Behavior's UI model.
  *
- * Generates several Widgets where users can enter the RootPath, Target Property, and Default Property as FStrings.
- * The values are then put together, getting a path towards a possible object.
+ * Generates several Widgets where users can build a Root Path using strings or controller values.
+ * This is assigned as a loaded asset to exposed properties defined by actions actions.
  */
 class FRCSetAssetByPathBehaviorModelNew : public FRCBehaviourModel, public FNotifyHook
 {

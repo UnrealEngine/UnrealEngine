@@ -189,7 +189,7 @@ bool URCSetAssetByPathActionNew::SetInternalAsset(UObject* InSetterObject)
 	{
 		FRemoteControlLogger::Get().Log(SetAssetByPathNew::SetAssetByPathBehaviour, [InSetterObject]
 			{
-				return FText::FromString(FString("Path Behavior fails to set Asset: %s") + *InSetterObject->GetName());
+				return FText::FromString(FString("Path Behavior fails to set Asset: Null"));
 			}, EVerbosityLevel::Error);
 
 		return false;

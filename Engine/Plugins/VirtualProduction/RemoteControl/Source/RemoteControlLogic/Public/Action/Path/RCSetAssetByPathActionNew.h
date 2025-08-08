@@ -11,7 +11,7 @@ class UTexture;
 struct FRemoteControlProperty;
 
 /**
- * Property Bind Action specifically for Bind Behaviour
+ * Property Set Asset By Path Action (New) specifically for Set Asset By Path Behaviour (New)
  */
 UCLASS(MinimalAPI)
 class URCSetAssetByPathActionNew : public URCPropertyAction
@@ -35,10 +35,10 @@ private:
 	/** Updates property with a existing asset. */
 	bool UpdateInternal();
 
-	/** Updatse property with an imported, external texture. */
+	/** Updates property with an imported, external texture. */
 	bool UpdateExternal();
 
-	/** Auxiliary Function which sets the given SetterObject Asset onto the Exposed Asset with the given PropertyString name. */
+	/** Auxiliary Function which sets the given InSetterObject Asset onto the Exposed Property. */
 	bool SetInternalAsset(UObject* InSetterObject);
 
 	/** Given an External Path towards a external location, loads the asset associated and places it onto an object */

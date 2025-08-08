@@ -260,7 +260,7 @@ void FRCSetAssetByPathBehaviorModelNew::RefreshPathAndPreview()
 		PinnedNode->GetChildren(Children);
 		Children.Insert(PinnedNode.ToSharedRef(), 0);
 		
-		for (uint8 Counter = 0; Counter < Children.Num(); Counter++)
+		for (int32 Counter = 0; Counter < Children.Num(); Counter++)
 		{
 			const FNodeWidgets NodeWidgets = Children[Counter]->CreateNodeWidgets();
 
