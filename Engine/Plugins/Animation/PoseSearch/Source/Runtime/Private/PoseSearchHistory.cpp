@@ -162,7 +162,11 @@ static bool LerpEntries(float Time, bool bExtrapolate, const FPoseHistoryEntry& 
 
 	bool bSuccess = true;
 	const FComponentSpaceTransformIndex BoneTransformIndex = GetRemappedComponentSpaceTransformIndex(BoneIndexSkeleton, LastUpdateSkeleton, BoneToTransformMap, BoneIndexType, bSuccess);
-	check(BoneTransformIndex != ComponentSpaceIndexType);
+	if (!ensureMsgf(BoneTransformIndex != ComponentSpaceIndexType, TEXT("BoneIndexSkeleton [%s], LastUpdateSkeleton [%s] mapped to the same index."), *GetNameSafe(BoneIndexSkeleton), *GetNameSafe(LastUpdateSkeleton)))
+	{
+		OutBoneTransform = FTransform::Identity;
+		return false;
+	}
 	
 	const float Denominator = NextEntry.AccumulatedSeconds - PrevEntry.AccumulatedSeconds;
 	float LerpValue = 0.f;
