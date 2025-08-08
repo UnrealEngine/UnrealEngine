@@ -968,6 +968,8 @@ IOSTOREHTTPCLIENT_API void IasHttpTest(const ANSICHAR* TestHost="localhost", uin
 
 		FEventLoop Loop;
 		FRequest Request = Loop.Get(CaUrl);
+		Request.Header("X-TestServer-M", "Girders");
+		Request.Header("X-TestServer-R", "RedRigs");
 		Loop.Send(MoveTemp(Request), [&] (const FTicketStatus& Status) {
 			check(Status.GetId() != FTicketStatus::EId::Error);
 
