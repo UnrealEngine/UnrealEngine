@@ -120,8 +120,7 @@ void FRewindDebuggerCamera::Update(float DeltaTime, IRewindDebugger* RewindDebug
 				FLevelEditorViewportClient& LevelViewportClient = LevelViewport->GetLevelViewportClient();
 
 				FVector TargetActorPosition;
-				bool bTargetActorPositionValid = RewindDebugger->GetTargetActorPosition(TargetActorPosition);
-
+				const bool bTargetActorPositionValid = RewindDebugger->GetRootObjectPosition(TargetActorPosition);
 
 				if (CameraMode() == ERewindDebuggerCameraMode::FollowTargetActor)
 				{

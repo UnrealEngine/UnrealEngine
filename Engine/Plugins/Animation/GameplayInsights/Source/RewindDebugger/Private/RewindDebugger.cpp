@@ -2,27 +2,19 @@
 
 #include "RewindDebugger.h"
 
-#include "Animation/AnimBlueprintGeneratedClass.h"
-#include "Animation/AnimTrace.h"
 #include "DesktopPlatformModule.h"
 #include "Editor.h"
 #include "Editor/UnrealEdEngine.h"
-#include "Engine/World.h"
-#include "EngineUtils.h"
-#include "GameFramework/Pawn.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformFileManager.h"
-#include "IAnimationProvider.h"
 #include "IDesktopPlatform.h"
-#include "IGameplayProvider.h"
 #include "Insights/IUnrealInsightsModule.h"
-#include "IRewindDebuggerDoubleClickHandler.h"
 #include "IRewindDebuggerExtension.h"
 #include "Kismet2/DebuggerCommands.h"
 #include "LevelEditor.h"
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectTrace.h"
-#include "ProfilingDebugging/TraceAuxiliary.h"
 #include "RewindDebuggerCommands.h"
 #include "RewindDebuggerModule.h"
 #include "RewindDebuggerObjectTrack.h"
@@ -30,13 +22,10 @@
 #include "RewindDebuggerRuntime/RewindDebuggerRuntime.h"
 #include "RewindDebuggerSettings.h"
 #include "RewindDebuggerTrackCreators.h"
-#include "SLevelViewport.h"
 #include "SModalSessionBrowser.h"
+#include "ToolMenuDelegates.h"
 #include "ToolMenus.h"
-#include "Trace/StoreClient.h"
-#include "TraceServices/Model/Frames.h"
 #include "UnrealEdGlobals.h"
-#include "UObject/UObjectIterator.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Layout/SSpacer.h"
@@ -101,7 +90,7 @@ FRewindDebugger::FRewindDebugger()
 	// Using ShutdownPIE instead of EndPIE to make sure all traces emitted during world EndPlay get processed before disabling channels
 	ShutdownPIEHandle = FEditorDelegates::ShutdownPIE.AddRaw(this, &FRewindDebugger::OnPIEStopped);
 
-	SelectedObjectName.OnPropertyChanged = SelectedObjectName.OnPropertyChanged.CreateLambda([this](FString Target)
+	RootObjectName.OnPropertyChanged = RootObjectName.OnPropertyChanged.CreateLambda([this](FString Target)
 		{
 			URewindDebuggerSettings& Settings = URewindDebuggerSettings::Get();
 			if (Settings.DebugTargetActor != Target)
@@ -113,7 +102,7 @@ FRewindDebugger::FRewindDebugger()
 
 			CandidateIds.SetNum(0);
 			GetTargetObjectIds(CandidateIds);
-			// make sure all the SubObjects of the target actor have been traced
+			// make sure all the SubObjects of the root object have been traced
 #if OBJECT_TRACE_ENABLED
 			for (const RewindDebugger::FObjectId& TargetObjectId : CandidateIds)
 			{
@@ -262,43 +251,22 @@ void FRewindDebugger::OnPIEStopped(bool bSimulating)
 	bDisplayWorldIdValid = false;
 }
 
-bool FRewindDebugger::GetTargetActorPosition(FVector& OutPosition) const
+bool FRewindDebugger::GetRootObjectPosition(FVector& OutPosition) const
 {
-	OutPosition = TargetActorPosition;
-	return bTargetActorPositionValid;
+	OutPosition = RootObjectPosition.Get(FVector::ZeroVector);
+	return RootObjectPosition.IsSet();
 }
 
-uint64 FRewindDebugger::GetTargetActorId() const
+void FRewindDebugger::SetRootObjectPosition(const TOptional<FVector>& InPosition)
 {
-	if (SelectedObjectName.Get() == "")
-	{
-		return 0;
-	}
-
-	uint64 TargetActorId = 0;
-
-	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
-	{
-		if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider"))
-		{
-			GameplayProvider->EnumerateObjects(CurrentTraceRange.GetLowerBoundValue(), CurrentTraceRange.GetUpperBoundValue(), [this, &TargetActorId](const FObjectInfo& InObjectInfo)
-				{
-					if (SelectedObjectName.Get() == InObjectInfo.Name)
-					{
-						TargetActorId = InObjectInfo.GetUObjectId();
-					}
-				});
-		}
-	}
-
-	return TargetActorId;
+	RootObjectPosition = InPosition;
 }
 
 void FRewindDebugger::GetTargetObjectIds(TArray<RewindDebugger::FObjectId>& OutTargetObjectIds) const
 {
 	OutTargetObjectIds.Empty(2);
 
-	if (SelectedObjectName.Get() == "")
+	if (RootObjectName.Get() == "")
 	{
 		return;
 	}
@@ -311,7 +279,7 @@ void FRewindDebugger::GetTargetObjectIds(TArray<RewindDebugger::FObjectId>& OutT
 		{
 			GameplayProvider->EnumerateObjects(CurrentTraceRange.GetLowerBoundValue(), CurrentTraceRange.GetUpperBoundValue(), [this, &OutTargetObjectIds](const FObjectInfo& InObjectInfo)
 				{
-					if (SelectedObjectName.Get() == InObjectInfo.Name)
+					if (RootObjectName.Get() == InObjectInfo.Name)
 					{
 						OutTargetObjectIds.Add(InObjectInfo.GetId());
 					}
@@ -319,7 +287,7 @@ void FRewindDebugger::GetTargetObjectIds(TArray<RewindDebugger::FObjectId>& OutT
 		}
 	}
 
-	// make sure all the SubObjects of the target actor have been traced
+	// make sure all the SubObjects of the root object have been traced
 #if OBJECT_TRACE_ENABLED
 	if (IsRecording())
 	{
@@ -344,7 +312,7 @@ void FRewindDebugger::RefreshDebugTracks()
 		GetTargetObjectIds(CandidateIds);
 	}
 
-	const FString SelectionName = SelectedObjectName.Get();
+	const FString SelectionName = RootObjectName.Get();
 
 	if (CandidateIds.Num() == 0 && !SelectionName.IsEmpty())
 	{
@@ -388,7 +356,7 @@ void FRewindDebugger::RefreshDebugTracks()
 
 			if (!FoundTrack)
 			{
-				DebugTracks.Add(MakeShared<RewindDebugger::FRewindDebuggerObjectTrack>(CandidateIdentifier, SelectedObjectName.Get(), true));
+				DebugTracks.Add(MakeShared<RewindDebugger::FRewindDebuggerObjectTrack>(CandidateIdentifier, RootObjectName.Get(), true));
 				bChanged = true;
 			}
 		}
@@ -435,7 +403,7 @@ void FRewindDebugger::OnClearRecording()
 	ClearTrace();
 	RecordingDuration.Set(0);
 	CandidateIds.Empty(2);
-	bTargetActorPositionValid = false;
+	RootObjectPosition.Reset();
 
 	IterateExtensions([this](IRewindDebuggerExtension* Extension)
 		{
@@ -944,23 +912,23 @@ void FRewindDebugger::GetScrubTimeInformation(double InDebugTime, FScrubTimeInfo
 						}
 
 						// Ensure there is not frames between start and end index
-						check(EndEventIndex == StartEventIndex + 1)
+						check(EndEventIndex == StartEventIndex + 1);
 
-							const FRecordingInfoMessage& Event = Recording->GetEvent(StartEventIndex);
+						const FRecordingInfoMessage& Event = Recording->GetEvent(StartEventIndex);
 						const FRecordingInfoMessage& NextEvent = Recording->GetEvent(EndEventIndex);
 
 						// Ensure debug time is between both frames time range
-						check(Event.ElapsedTime <= InDebugTime && NextEvent.ElapsedTime >= InDebugTime)
+						check(Event.ElapsedTime <= InDebugTime && NextEvent.ElapsedTime >= InDebugTime);
 
-							// Choose frame that is nearest to the debug time
-							if (InDebugTime - Event.ElapsedTime < NextEvent.ElapsedTime - InDebugTime)
-							{
-								ScrubFrameIndex = StartEventIndex;
-							}
-							else
-							{
-								ScrubFrameIndex = EndEventIndex;
-							}
+						// Choose frame that is nearest to the debug time
+						if (InDebugTime - Event.ElapsedTime < NextEvent.ElapsedTime - InDebugTime)
+						{
+							ScrubFrameIndex = StartEventIndex;
+						}
+						else
+						{
+							ScrubFrameIndex = EndEventIndex;
+						}
 					}
 				}
 
@@ -982,14 +950,20 @@ const TraceServices::IAnalysisSession* FRewindDebugger::GetAnalysisSession() con
 	return UnrealInsightsModule ? UnrealInsightsModule->GetAnalysisSession().Get() : nullptr;
 }
 
-const FObjectInfo* FRewindDebugger::FindOwningActorInfo(const IGameplayProvider* GameplayProvider, uint64 InObjectId) const
+uint64 FRewindDebugger::GetRootObjectId() const
 {
-	const FClassInfo* ActorClassInfo = GameplayProvider->FindClassInfo(*AActor::StaticClass()->GetPathName());
+	return DebuggedObjects.Num() ? DebuggedObjects[0]->GetUObjectId() : RewindDebugger::FObjectId::InvalidId;
+}
 
+const FObjectInfo* FRewindDebugger::FindTypedOuterInfo(TNotNull<const UStruct*> InType, TNotNull<const IGameplayProvider*> InGameplayProvider, const uint64 InObjectId) const
+{
+	const FClassInfo* TypeInfo = InGameplayProvider->FindClassInfo(*InType->GetPathName());
+
+	uint64 ObjectId(InObjectId);
 	while (true)
 	{
-		const FObjectInfo& ObjectInfo = GameplayProvider->GetObjectInfo(InObjectId);
-		if (GameplayProvider->IsSubClassOf(ObjectInfo.ClassId, ActorClassInfo->Id))
+		const FObjectInfo& ObjectInfo = InGameplayProvider->GetObjectInfo(ObjectId);
+		if (InGameplayProvider->IsSubClassOf(ObjectInfo.ClassId, TypeInfo->Id))
 		{
 			return &ObjectInfo;
 		}
@@ -999,7 +973,7 @@ const FObjectInfo* FRewindDebugger::FindOwningActorInfo(const IGameplayProvider*
 			return nullptr;
 		}
 
-		InObjectId = ObjectInfo.GetOuterUObjectId();
+		ObjectId = ObjectInfo.GetOuterUObjectId();
 	}
 }
 
@@ -1015,10 +989,7 @@ void FRewindDebugger::Tick(float DeltaTime)
 
 	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
 	{
-		const IAnimationProvider* AnimationProvider = Session->ReadProvider<IAnimationProvider>("AnimationProvider");
-		const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
-
-		if (AnimationProvider && GameplayProvider)
+		if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider"))
 		{
 			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
 
@@ -1066,7 +1037,9 @@ void FRewindDebugger::Tick(float DeltaTime)
 					SetCurrentScrubTime(RecordingDurationValue);
 					TrackCursorDelegate.ExecuteIfBound(false);
 				}
-				bTargetActorPositionValid = false;
+
+				// The debug position is only expected to be set outside of PIE
+				RootObjectPosition.Reset();
 			}
 			else
 			{
@@ -1087,65 +1060,8 @@ void FRewindDebugger::Tick(float DeltaTime)
 						}
 					}
 
-					SetCurrentScrubTime(CurrentScrubTime);// update trace time
-
-					const double CurrentTraceTime = TraceTime.Get();
-					if (CurrentTraceTime != PreviousTraceTime)
-					{
-						TRACE_CPUPROFILER_EVENT_SCOPE(FRewindDebugger::Tick_UpdateActorPosition);
-						PreviousTraceTime = CurrentTraceTime;
-
-						const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*Session);
-						TraceServices::FFrame Frame;
-						if (FrameProvider.GetFrameFromTime(TraceFrameType_Game, CurrentTraceTime, Frame))
-						{
-							bool bNewActor = false;
-							if (!CandidateIds.Contains(RewindDebugger::FObjectId{TargetActorIdForMesh}))
-							{
-								AnimationProvider->EnumerateSkeletalMeshPoseTimelines([this, &bNewActor, GameplayProvider](uint64 ObjectId, const IAnimationProvider::SkeletalMeshPoseTimeline& TimelineData)
-									{
-										// until we have actor transforms traced out, the first (from a non-server) skeletal mesh component transform on the target actor be used as the actor position
-
-										if (const FWorldInfo* WorldInfo = GameplayProvider->FindWorldInfoFromObject(ObjectId))
-										{
-											if (WorldInfo->NetMode != FWorldInfo::ENetMode::DedicatedServer)
-											{
-												if (const FObjectInfo* ActorInfo = FindOwningActorInfo(GameplayProvider, ObjectId))
-												{
-													if (CandidateIds.Contains(ActorInfo->GetId()))
-													{
-														bNewActor = true;
-														TargetActorIdForMesh = ActorInfo->GetUObjectId();
-														TargetActorMeshId = ObjectId;
-													}
-												}
-											}
-										}
-									});
-							}
-
-							AnimationProvider->ReadSkeletalMeshPoseTimeline(TargetActorMeshId, [this, &Frame, bNewActor](const IAnimationProvider::SkeletalMeshPoseTimeline& TimelineData, bool bHasCurves)
-								{
-									const FSkeletalMeshPoseMessage* PoseMessage = nullptr;
-
-									// Get last pose in frame
-									TimelineData.EnumerateEvents(Frame.StartTime, Frame.EndTime,
-										[&PoseMessage](double InStartTime, double InEndTime, uint32 InDepth, const FSkeletalMeshPoseMessage& InPoseMessage)
-										{
-											PoseMessage = &InPoseMessage;
-											return TraceServices::EEventEnumerate::Continue;
-										});
-
-									// Update position based on pose
-									if (PoseMessage)
-									{
-										// mark the target position as invalid for a frame when the actor changes, so it will be treated as a teleport by the camera system
-										bTargetActorPositionValid = !bNewActor;
-										TargetActorPosition = PoseMessage->ComponentToWorld.GetTranslation();
-									}
-								});
-						}
-					}
+					// update trace time
+					SetCurrentScrubTime(CurrentScrubTime);
 				}
 			}
 		}

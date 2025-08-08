@@ -4,6 +4,7 @@
 
 #include "Chooser.h"
 #include "ChooserProvider.h"
+#include "GameFramework/Actor.h"
 #include "IGameplayProvider.h"
 
 FRewindDebuggerChooser::FRewindDebuggerChooser()
@@ -37,7 +38,7 @@ void FRewindDebuggerChooser::Update(float DeltaTime, IRewindDebugger* RewindDebu
 					const FObjectInfo& ContextObjectInfo = GameplayProvider->GetObjectInfo(OwnerId);
 					FString DebugName = ContextObjectInfo.Name;
 
-					if (const FObjectInfo* ActorInfo = RewindDebugger->FindOwningActorInfo(GameplayProvider, OwnerId))
+					if (const FObjectInfo* ActorInfo = RewindDebugger->FindTypedOuterInfo<AActor>(GameplayProvider, OwnerId))
 					{
 						DebugName += " in " + FString(ActorInfo->Name);
 					}

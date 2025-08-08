@@ -5,6 +5,7 @@
 #include "Chooser.h"
 #include "ChooserProvider.h"
 #include "Editor.h"
+#include "GameFramework/Actor.h"
 #include "IGameplayProvider.h"
 #include "IRewindDebugger.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -114,7 +115,7 @@ bool FChooserTrack::HandleDoubleClickInternal()
 			
 			const FObjectInfo& OwnerObjectInfo  = GameplayProvider->GetObjectInfo(ObjectId);
 			FString DebugName(OwnerObjectInfo.Name);
-			if (const FObjectInfo* ActorInfo = RewindDebugger->FindOwningActorInfo(GameplayProvider, ObjectId))
+			if (const FObjectInfo* ActorInfo = RewindDebugger->FindTypedOuterInfo<AActor>(GameplayProvider, ObjectId))
 			{
 				DebugName += " in " + FString(ActorInfo->Name);
 			}

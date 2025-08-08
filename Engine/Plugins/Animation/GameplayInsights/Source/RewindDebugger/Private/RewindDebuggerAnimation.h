@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "CoreMinimal.h"
 #include "IAnimationProvider.h"
 #include "IGameplayProvider.h"
 #include "IRewindDebuggerExtension.h"
@@ -79,6 +78,10 @@ private:
 
 	TMap<uint64, FMeshComponentResetData> MeshComponentsToReset;
 	double LastScrubTime = -1;
+
+	RewindDebugger::FObjectId TargetActorMeshId;
+	RewindDebugger::FObjectId TargetActorIdForMesh;
+	TOptional<FVector> TargetActorPosition;
 
 	static FRewindDebuggerAnimation* Instance;
 };

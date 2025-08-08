@@ -9,7 +9,7 @@
 class URewindDebuggerExtensionSettings;
 
 UENUM()
-enum class ERewindDebuggerCameraMode
+enum class ERewindDebuggerCameraMode : uint8
 {
 	Replay UMETA(Tooltip="Replay Recorded Camera"),
 	FollowTargetActor UMETA(Tooltip="Follow Target Actor"),

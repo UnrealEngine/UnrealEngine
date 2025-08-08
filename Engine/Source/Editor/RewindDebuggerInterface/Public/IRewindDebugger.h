@@ -96,10 +96,16 @@ public:
 	/** @return the current analysis session */
 	virtual const TraceServices::IAnalysisSession* GetAnalysisSession() const = 0;
 
-	/** @return insights id for the selected target actor */
-	virtual uint64 GetTargetActorId() const = 0;
+	/** @return insights id for the root object currently debugged */
+	virtual uint64 GetRootObjectId() const = 0;
 
-	/** @return list of all components of the selected target actor (with the actor as the first element in the list)*/
+	UE_DEPRECATED(5.7, "Use GetRootObjectId instead")
+	virtual uint64 GetTargetActorId() const final
+	{
+		return 0; //GetDebuggedObjectId();
+	}
+
+	/** @return list of all objects associated to the active tracks */
 	virtual TArray<TSharedPtr<FDebugObjectInfo>>& GetDebuggedObjects() = 0;
 
 	UE_DEPRECATED(5.7, "Use GetDebuggedObjects instead")
@@ -133,8 +139,17 @@ public:
 	/** Try selecting the track associated to a given object */
 	virtual void SelectTrack(RewindDebugger::FObjectId ObjectId) = 0;
 
-	/** @return position of the selected target actor (returns true if position is valid) */
-	virtual bool GetTargetActorPosition(FVector& OutPosition) const = 0;
+	/** @return position of the root object being debugged (returns true if position is valid) */
+	virtual bool GetRootObjectPosition(FVector& OutPosition) const = 0;
+
+	/** Stores position of the root object being debugged */
+	virtual void SetRootObjectPosition(const TOptional<FVector>& InPosition) = 0;
+
+	UE_DEPRECATED(5.7, "Use GetRootObjectPosition instead")
+	virtual bool GetTargetActorPosition(FVector& OutPosition) const final
+	{
+		return GetRootObjectPosition(OutPosition);
+	}
 
 	/** @return the world that the debugger is replaying in */
 	virtual UWorld* GetWorldToVisualize() const = 0;
@@ -154,8 +169,21 @@ public:
 	/** Opens the Rewind Debugger details panel tab */
 	virtual void OpenDetailsPanel() = 0;
 
-	/** @return the object information of the first object inheriting from AActor in the outer chain of ObjectId */
-	virtual const FObjectInfo* FindOwningActorInfo(const IGameplayProvider* GameplayProvider, uint64 ObjectId) const = 0;
+	/** @return the object information of the first object inheriting from the specified type in the outer chain of ObjectId */
+	template <typename T>
+	const FObjectInfo* FindTypedOuterInfo(TNotNull<const IGameplayProvider*> GameplayProvider, uint64 ObjectId) const
+	{
+		return FindTypedOuterInfo(T::StaticClass(), GameplayProvider, ObjectId);
+	}
+
+	/** @return the object information of the first object inheriting from the specified type in the outer chain of ObjectId */
+	virtual const FObjectInfo* FindTypedOuterInfo(TNotNull<const UStruct*> Type, TNotNull<const IGameplayProvider*> GameplayProvider, uint64 ObjectId) const = 0;
+
+	UE_DEPRECATED(5.7, "Use FindTypedOuterInfo instead")
+	virtual const FObjectInfo* FindOwningActorInfo(const IGameplayProvider* GameplayProvider, uint64 ObjectId) const final
+	{
+		return nullptr;
+	}
 
 	virtual bool ShouldDisplayWorld(uint64 WorldId) = 0;
 

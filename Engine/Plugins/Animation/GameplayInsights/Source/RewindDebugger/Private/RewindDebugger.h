@@ -57,8 +57,9 @@ public:
 	}
 
 	virtual const TraceServices::IAnalysisSession* GetAnalysisSession() const override;
-	virtual uint64 GetTargetActorId() const override;
-	virtual bool GetTargetActorPosition(FVector& OutPosition) const override;
+	virtual uint64 GetRootObjectId() const override;
+	virtual bool GetRootObjectPosition(FVector& OutPosition) const override;
+	virtual void SetRootObjectPosition(const TOptional<FVector>& InPosition) override;
 	virtual UWorld* GetWorldToVisualize() const override;
 	virtual bool IsRecording() const override;
 	virtual bool IsPIESimulating() const override
@@ -199,9 +200,15 @@ public:
 		return &RecordingDuration;
 	}
 
+	TBindableProperty<FString, BindingType_Out>* GetRootObjectNameProperty()
+	{
+		return &RootObjectName;
+	}
+
+	UE_DEPRECATED(5.7, "Use GetRootObjectNameProperty instead")
 	TBindableProperty<FString, BindingType_Out>* GetDebugTargetActorProperty()
 	{
-		return &SelectedObjectName;
+		return GetRootObjectNameProperty();
 	}
 
 	virtual void OpenDetailsPanel() override;
@@ -210,7 +217,7 @@ public:
 		bIsDetailsPanelOpen = bIsOpen;
 	}
 
-	virtual const FObjectInfo* FindOwningActorInfo(const IGameplayProvider* GameplayProvider, uint64 ObjectId) const override;
+	virtual const FObjectInfo* FindTypedOuterInfo(TNotNull<const UStruct*> InType, TNotNull<const IGameplayProvider*> InGameplayProvider, uint64 InObjectId) const override;
 
 	TArrayView<RewindDebugger::FRewindDebuggerTrackType> GetTrackTypes()
 	{
@@ -238,7 +245,7 @@ private:
 
 	TBindableProperty<double> TraceTime;
 	TBindableProperty<double> RecordingDuration;
-	TBindableProperty<FString, BindingType_Out> SelectedObjectName;
+	TBindableProperty<FString, BindingType_Out> RootObjectName;
 
 	enum class EControlState : int8
 	{
@@ -290,10 +297,7 @@ private:
 	mutable class IUnrealInsightsModule* UnrealInsightsModule = nullptr;
 	FTSTicker::FDelegateHandle TickerHandle;
 
-	bool bTargetActorPositionValid = false;
-	FVector TargetActorPosition;
-	uint64 TargetActorMeshId = 0;
-	uint64 TargetActorIdForMesh = 0;
+	TOptional<FVector> RootObjectPosition;
 
 	TArray<RewindDebugger::FRewindDebuggerTrackType> TrackTypes;
 
