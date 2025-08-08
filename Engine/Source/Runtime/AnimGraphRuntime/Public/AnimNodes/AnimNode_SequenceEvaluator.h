@@ -93,10 +93,6 @@ public:
 
 	// The start up position, it only applies when ReinitializationBehavior == StartPosition. Only used when bTeleportToExplicitTime is false.
 	virtual float GetStartPosition() const { return 0.0f; }
-
-	// Called after executing the input pins, split for subclass convenience.
-	ANIMGRAPHRUNTIME_API void PostExposedInputsUpdateAssetPlayer(const FAnimationUpdateContext& Context);
-
 };
 
 // Sequence evaluator node that can be used with constant folding
