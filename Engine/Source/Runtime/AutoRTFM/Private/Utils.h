@@ -51,15 +51,23 @@ std::string GetFunctionDescription(TReturnType (*FunctionPtr)(TParameterTypes...
 // the cost of calling this function (which is super unlikely to
 // be called because it is the asserting true codepath, EG. only
 // fatal process destroying explosions happen here).
-[[clang::preserve_most, noreturn]]
-UE_AUTORTFM_FORCENOINLINE void DoAssert(void(*Logger)());
+[[clang::preserve_most]]
+[[noreturn]]
+UE_AUTORTFM_FORCENOINLINE inline void DoAssert(void(*Logger)()) //-V1082 Silence PVS [[noreturn]] false positive warning
+{
+	Logger();
+	__builtin_unreachable();
+}
 
 // We use a special calling convention for this call to minimize
 // the cost of calling this function (which is super unlikely to
 // be called because it is the expecting true codepath, EG. only
 // things we don't expect to happen get here).
 [[clang::preserve_most]]
-UE_AUTORTFM_FORCENOINLINE void DoExpect(void(*Logger)());
+UE_AUTORTFM_FORCENOINLINE inline void DoExpect(void(*Logger)())
+{
+	Logger();
+}
 
 // Logs a message using a printf-style format string and va_list arguments.
 inline void LogV(const char* File, int Line, void* ProgramCounter, autortfm_log_severity Severity, const char* Format, va_list Args)

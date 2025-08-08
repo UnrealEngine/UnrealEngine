@@ -48,11 +48,6 @@ namespace AutoRTFM::Constants
 	// of an open function pointer address, we assume that we can find a closed
 	// variant pointer residing 8 bytes before the function address.
 	inline constexpr uint64_t MagicPrefix = 0xa273'0000'0000'0000;
-	// Similar to the above, but these constants indicate that the low 46 bits
-	// provide a relative addresses from the open function to the closed
-	// function.
-	inline constexpr uint64_t PosOffsetMagicPrefix = 0xa272'0000'0000'0000;
-	inline constexpr uint64_t NegOffsetMagicPrefix = 0xa271'0000'0000'0000;
 
 } // namespace AutoRTFM::Constants
 #endif
