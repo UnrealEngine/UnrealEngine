@@ -751,6 +751,9 @@ struct FActivity
 
 						FActivity(const FParams& Params);
 						~FActivity() = default;
+	void				Begin(FAnsiStringView Method, FAnsiStringView Path);
+	void				AddHeader(FAnsiStringView Key, FAnsiStringView Value);
+	void				End();
 	FOutcome			Tick(FHttpPeer& Peer, int32* MaxRecvSize=nullptr);
 	void				SetSink(FTicketSink&& InSink, UPTRINT Param);
 	void				SetDestination(FIoBuffer* InDest);
@@ -819,6 +822,25 @@ FActivity::FActivity(const FParams& Params)
 	uint32 Pow2 = FMath::FloorLog2(uint32(ContentEstKiB));
 	Pow2 = FMath::Min(Pow2, 15u);
 	LengthScore = uint8(Pow2);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FActivity::Begin(FAnsiStringView Method, FAnsiStringView Path)
+{
+	Transaction.Begin(Method, Path);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FActivity::AddHeader(FAnsiStringView Key, FAnsiStringView Value)
+{
+	Transaction.AddHeader(Key, Value);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FActivity::End()
+{
+	Transaction.End();
+	ChangeState(EState::Send);
 }
 
 ////////////////////////////////////////////////////////////////////////////////

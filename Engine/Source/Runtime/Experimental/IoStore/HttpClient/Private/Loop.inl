@@ -787,14 +787,13 @@ FRequest FEventLoop::FImpl::Request(
 
 	const FHost* Host = Activity->GetHost();
 
-	auto& Transaction = Activity->Transaction;
-	Transaction.Begin(Method, Path);
-	Transaction.AddHeader("Host", Host->GetHostName());
+	Activity->Begin(Method, Path);
+	Activity->AddHeader("Host", Host->GetHostName());
 
 	// HTTP/1.1 is persistent by default thus "Connection" header isn't required
 	if (!Host->IsPooled())
 	{
-		Transaction.AddHeader("Connection", "close");
+		Activity->AddHeader("Connection", "close");
 	}
 
 	FRequest Ret;
@@ -807,8 +806,7 @@ FTicket FEventLoop::FImpl::Send(FActivityNode* Activity)
 {
 	Trace(Activity, ETrace::RequestBegin);
 
-	Activity->Transaction.End();
-	Activity->ChangeState(FActivity::EState::Send);
+	Activity->End();
 
 	uint64 Slot;
 	{

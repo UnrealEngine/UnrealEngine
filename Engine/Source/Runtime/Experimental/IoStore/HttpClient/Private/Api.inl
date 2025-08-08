@@ -51,7 +51,7 @@ FRequest&& FRequest::Accept(FAnsiStringView MimeType)
 ////////////////////////////////////////////////////////////////////////////////
 FRequest&& FRequest::Header(FAnsiStringView Key, FAnsiStringView Value)
 {
-	Ptr->Transaction.AddHeader(Key, Value);
+	Ptr->AddHeader(Key, Value);
 	return MoveTemp(*this);
 }
 
