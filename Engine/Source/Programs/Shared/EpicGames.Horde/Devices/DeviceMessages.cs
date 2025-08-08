@@ -1099,5 +1099,11 @@ namespace EpicGames.Horde.Devices
 		/// </summary>
 		[Required]
 		public string DeviceData { get; set; } = null!;
+
+		/// <summary>
+		/// Any tags associated with the device
+		/// </summary>
+		[Required]
+		public List<string> Tags { get; set; } = null!;
 	}
 }

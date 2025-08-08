@@ -1062,6 +1062,7 @@ namespace HordeServer.Devices
 			response.Model = device.ModelId ?? "Base";
 			response.DeviceData = "";
 			response.PerfSpec = "Minimum";
+			response.Tags = device.Tags ?? new List<string>();
 
 			if (device.ModelId != null)
 			{
