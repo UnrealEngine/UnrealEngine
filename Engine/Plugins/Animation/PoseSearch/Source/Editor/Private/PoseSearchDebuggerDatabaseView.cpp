@@ -6,7 +6,9 @@
 #include "Animation/AnimComposite.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
+#include "IGameplayProvider.h"
 #include "Internationalization/Regex.h"
+#include "IRewindDebugger.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchDerivedData.h"
 #include "PoseSearch/PoseSearchFeatureChannel.h"
@@ -27,6 +29,23 @@
 
 namespace UE::PoseSearch
 {
+
+UPoseSearchDatabase* ResolveDatabaseFromId(uint64 DatabaseId)
+{
+	UPoseSearchDatabase* Database = nullptr;
+	if (const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession())
+	{
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+		if (const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider"))
+		{
+			if (const FObjectInfo* DatabaseInfo = GameplayProvider->FindObjectInfo(DatabaseId))
+			{
+				Database = TSoftObjectPtr<UPoseSearchDatabase>(FSoftObjectPath(DatabaseInfo->PathName)).LoadSynchronous();
+			}
+		}
+	}
+	return Database;
+}
 
 static FORCEINLINE float ArraySum(TConstArrayView<float> View, int32 StartIndex, int32 Offset)
 {
@@ -49,7 +68,7 @@ public:
 		FAsyncPoseSearchDatabasesManagementCache DatabasesManagementCache;
 		for (const FTraceMotionMatchingStateDatabaseEntry& DbEntry : DatabaseEntries)
 		{
-			const UPoseSearchDatabase* Database = FTraceMotionMatchingStateMessage::GetObjectFromId<UPoseSearchDatabase>(DbEntry.DatabaseId);
+			const UPoseSearchDatabase* Database = ResolveDatabaseFromId(DbEntry.DatabaseId);
 			if (EAsyncBuildIndexResult::Success == DatabasesManagementCache(Database))
 			{
 				for (const TObjectPtr<UPoseSearchFeatureChannel>& ChannelPtr : Database->Schema->GetChannels())
@@ -149,8 +168,6 @@ private:
 			}
 		}
 	}
-
-	
 
 	struct FLabelToChannels
 	{
@@ -259,7 +276,7 @@ void SDebuggerDatabaseView::Update(const FTraceMotionMatchingStateMessage& State
 	FAsyncPoseSearchDatabasesManagementCache DatabasesManagementCache;
 	for (const FTraceMotionMatchingStateDatabaseEntry& DbEntry : State.DatabaseEntries)
 	{
-		const UPoseSearchDatabase* Database = FTraceMotionMatchingStateMessage::GetObjectFromId<UPoseSearchDatabase>(DbEntry.DatabaseId);
+		UPoseSearchDatabase* Database = ResolveDatabaseFromId(DbEntry.DatabaseId);
 		if (EAsyncBuildIndexResult::Success == DatabasesManagementCache(Database))
 		{
 			const FSearchIndex& SearchIndex = Database->GetSearchIndex();
@@ -267,8 +284,6 @@ void SDebuggerDatabaseView::Update(const FTraceMotionMatchingStateMessage& State
 
 			TSharedRef<FDebuggerDatabaseSharedData> SharedData = MakeShared<FDebuggerDatabaseSharedData>();
 			SharedData->SourceDatabase = Database;
-			SharedData->DatabaseName = Database->GetName();
-			SharedData->DatabasePath = Database->GetPathName();
 			SharedData->QueryVector = DbEntry.QueryVector;
 
 			// checking for DbEntry.QueryVector.Num() == Database->Schema->SchemaCardinality to make sure the stored DbEntry data is still aligned with the Database->Schema
@@ -658,7 +673,7 @@ void SDebuggerDatabaseView::OnFilteredDatabaseViewMouseButtonClick(const TShared
 
 void SDebuggerDatabaseView::SortDatabaseRows()
 {
-	if (!UnfilteredDatabaseRows.IsEmpty())
+	if (!UnfilteredDatabaseRows.IsEmpty() && Columns.Contains(SortColumn))
 	{
 		if (SortMode == EColumnSortMode::Ascending)
 		{
@@ -709,13 +724,14 @@ void SDebuggerDatabaseView::PopulateViewRows()
 
 				if (RowDataA.SharedData->SourceDatabase != RowDataB.SharedData->SourceDatabase)
 				{
-					const int32 DatabasePathCompare = RowDataA.SharedData->DatabasePath.Compare(RowDataB.SharedData->DatabasePath);
-					if (DatabasePathCompare < 0)
+					const int32 DatabaseNameCompare = GetNameSafe(RowDataA.SharedData->SourceDatabase.Get()).Compare(GetNameSafe(RowDataB.SharedData->SourceDatabase.Get()));
+					if (DatabaseNameCompare < 0)
 					{
 						return true;
 					}
-					const int32 DatabaseNameCompare = RowDataA.SharedData->DatabaseName.Compare(RowDataB.SharedData->DatabaseName);
-					return DatabaseNameCompare < 0;
+
+					const int32 DatabasePathCompare = GetPathNameSafe(RowDataA.SharedData->SourceDatabase.Get()).Compare(GetPathNameSafe(RowDataB.SharedData->SourceDatabase.Get()));
+					return DatabasePathCompare < 0;
 				}
 
 				if (RowDataA.DbAssetIdx == RowDataB.DbAssetIdx)

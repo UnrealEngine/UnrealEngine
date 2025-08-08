@@ -12,10 +12,10 @@ struct FAnimCurveOverride
 {
 	GENERATED_BODY()
 	// Name of curve to override
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CurveValue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = CurveValue)
 	FName CurveName;
 	// Value to set to the curve
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CurveValue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = CurveValue)
 	float CurveValue = 0.0f;
 };
 
@@ -29,7 +29,7 @@ USTRUCT(BlueprintType)
 struct FAnimCurveOverrideList
 {
 	GENERATED_BODY()
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Values", meta = (ExpandByDefault = true))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Values, meta = (ExpandByDefault = true))
 	TArray<FAnimCurveOverride> Values;
 
 	UPROPERTY()
@@ -47,27 +47,27 @@ struct FChooserPlayerSettings
 	bool Serialize(FStructuredArchive::FSlot Slot);
 
 	// Set this value to mirror animations - the MirrorDataTable must also be set on the AnimNode
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
 	bool bMirror = false;
 
 	// Start offset when starting the Animation Asset
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (FrameTimeEditor))
-	float StartTime = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (FrameTimeEditor))
+	float StartTime = 0.f;
 
 	// Loop the animation asset, even if the asset is not set as looping
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
 	bool bForceLooping = false;
 
 	// playback rate modifier
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
-	float PlaybackRate = 1.0;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
+	float PlaybackRate = 1.f;
 
 	// List of curve values to set 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (ExpandByDefault = true))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (ExpandByDefault = true))
 	FAnimCurveOverrideList CurveOverrides;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blending", meta = (FrameTimeEditor))
-	float BlendTime = 0.2;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Blending, meta = (FrameTimeEditor))
+	float BlendTime = 0.2f;
 
 	// Set Blend Profiles (editable in the skeleton) to determine how the blending is distributed among your character's bones. It could be used to differentiate between upper body and lower body to blend timing.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Blending, meta = (UseAsBlendProfile = true))
@@ -79,6 +79,17 @@ struct FChooserPlayerSettings
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Blending)
 	bool bUseInertialBlend = false;
+
+	// Experimental, this feature might be removed without warning, not for production use
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Blending)
+	bool bForceBlendTo = false;
+
+	// Experimental, this feature might be removed without warning, not for production use
+	// the chooser player will continue playing an asset previously selected at time "PreviousStartTime", integrating it by the simulation "DeltaSeconds",
+	// unless the current "StartTime" is far away "MinDeltaTimeToForceBlendTo" from "PreviousStartTime":
+	// if |PreviousStartTime - StartTime| > MinDeltaTimeToForceBlendTo then bForceBlendTo = true and the chooser player will ask blend stack to blend to the same asset at a different "StartTime"
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Blending, meta = (FrameTimeEditor))
+	float MinDeltaTimeToForceBlendTo = 0.f;
 
 	// Experimental, this feature might be removed without warning, not for production use
 	// Currently playing animation

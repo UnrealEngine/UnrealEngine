@@ -64,7 +64,7 @@ UAnimationAsset* FAnimNode_ChooserPlayer::ChooseAsset(const FAnimationUpdateCont
 				{
 					if (!SearchResult.bIsFromContinuingPlaying)
 					{
-						bForceBlendTo = true;
+						Settings.bForceBlendTo = true;
 						Settings.StartTime = SearchResult.TimeOffsetSeconds;
 						Settings.bMirror = SearchResult.bMirrored;
 					}
@@ -147,14 +147,14 @@ void FAnimNode_ChooserPlayer::UpdateAssetPlayer(const FAnimationUpdateContext& C
 	// - if this node just became relevant
 	// - if we chose a new animation
 	// - if the mirror setting has changed
-	// - for playback rate of 0, when the start time changes - for choosing poses as frames of an animation sequence
+	// - for playback rate of 0, when the start time changes (within Settings.MinDeltaTimeToForceBlendTo seconds of tolerance) - for choosing poses as frames of an animation sequence - @todo: handle looping properly
 	// - if the curve values are different
-	if (bForceBlendTo || bJustBecameRelevant || NewAsset != CurrentAsset || AnimPlayers.IsEmpty() ||
+	if (Settings.bForceBlendTo || bJustBecameRelevant || NewAsset != CurrentAsset || AnimPlayers.IsEmpty() ||
 		CurrentMirror != Settings.bMirror ||
-		(CurrentStartTime != Settings.StartTime && Settings.PlaybackRate == 0.0f) ||
+		(!FMath::IsNearlyEqual(CurrentStartTime, Settings.StartTime, Settings.MinDeltaTimeToForceBlendTo) && Settings.PlaybackRate == 0.0f) ||
 		CurrentCurveOverridesHash != Settings.CurveOverrides.Hash)
 	{
-		bForceBlendTo = false;
+		Settings.bForceBlendTo = false;
 		CurrentCurveOverridesHash = Settings.CurveOverrides.Hash;
 		CurrentMirror = Settings.bMirror;
 		

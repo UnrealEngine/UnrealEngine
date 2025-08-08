@@ -182,7 +182,7 @@ struct FDatabaseName : IColumn
 
 	virtual FSortPredicate GetSortPredicate() const override
 	{
-		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool { return Row0->SharedData->DatabaseName < Row1->SharedData->DatabaseName; };
+		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool { return GetNameSafe(Row0->SharedData->SourceDatabase.Get()) < GetNameSafe(Row1->SharedData->SourceDatabase.Get()); };
 	}
 
 	virtual TSharedRef<SWidget> GenerateWidget(const FRowDataRef& RowData) const override
@@ -190,41 +190,25 @@ struct FDatabaseName : IColumn
 		return SNew(SHyperlink)
 		.Text_Lambda([RowData]() -> FText
 		{
-			return FText::FromString(RowData->SharedData->DatabaseName);
+			return FText::FromString(GetNameSafe(RowData->SharedData->SourceDatabase.Get()));
 		})
 		.TextStyle(&FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("SmallText"))
 		.ToolTipText_Lambda([RowData]() -> FText
 		{
 			return FText::Format(
 				LOCTEXT("DatabaseHyperlinkTooltipFormat", "Open database '{0}'"),
-				FText::FromString(RowData->SharedData->DatabasePath));
+				FText::FromString(GetPathNameSafe(RowData->SharedData->SourceDatabase.Get())));
 		})
 		.OnNavigate_Lambda([this, RowData]()
 		{
-			UObject* Asset = nullptr;
-
-			// Load asset
-			if (UPackage* Package = LoadPackage(NULL, *RowData->SharedData->DatabasePath, LOAD_NoRedirects))
-			{
-				Package->FullyLoad();
-
-				const FString AssetName = FPaths::GetBaseFilename(RowData->SharedData->DatabasePath);
-				Asset = FindObject<UObject>(Package, *AssetName);
-			}
-			else
-			{
-				// Fallback for unsaved assets
-				Asset = FindObject<UObject>(nullptr, *RowData->SharedData->DatabasePath);
-			}
-
 			// Open editor
-			if (Asset != nullptr)
+			if (UPoseSearchDatabase* Database = RowData->SharedData->SourceDatabase.Get())
 			{
 				if (UAssetEditorSubsystem* AssetEditorSS = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
 				{
-					AssetEditorSS->OpenEditorForAsset(Asset);
+					AssetEditorSS->OpenEditorForAsset(Database);
 								
-					if (IAssetEditorInstance* Editor = AssetEditorSS->FindEditorForAsset(Asset, true))
+					if (IAssetEditorInstance* Editor = AssetEditorSS->FindEditorForAsset(Database, true))
 					{
 						if (Editor->GetEditorName() == FName("PoseSearchDatabaseEditor"))
 						{
@@ -248,7 +232,7 @@ struct FDatabaseName : IColumn
 		
 		for (const TSharedRef<FDebuggerDatabaseRowData>& Row : Rows)
 		{
-			MinWidth = FMath::Max(FontMeasure->Measure(Row->SharedData->DatabaseName, CellTextStyle).X + ColumnWidthPadding, MinWidth);
+			MinWidth = FMath::Max(FontMeasure->Measure(GetNameSafe(Row->SharedData->SourceDatabase.Get()), CellTextStyle).X + ColumnWidthPadding, MinWidth);
 		}
 		
 		return MinWidth;

@@ -399,7 +399,7 @@ void SDebuggerView::Tick(const FGeometry& AllottedGeometry, const double InCurre
 		{
 			for (const FTraceMotionMatchingStateDatabaseEntry& DbEntry : State->DatabaseEntries)
 			{
-				const UPoseSearchDatabase* Database = FTraceMotionMatchingStateMessage::GetObjectFromId<UPoseSearchDatabase>(DbEntry.DatabaseId);
+				const UPoseSearchDatabase* Database = ResolveDatabaseFromId(DbEntry.DatabaseId);
 				if (Database &&
 					(SelectedRowsDatabases.IsEmpty() || SelectedRowsDatabases.Contains(Database)) &&
 					EAsyncBuildIndexResult::Success == DatabasesManagementCache(Database) &&

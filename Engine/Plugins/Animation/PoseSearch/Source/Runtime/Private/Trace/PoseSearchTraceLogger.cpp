@@ -4,11 +4,11 @@
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimNodeBase.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "PoseSearch/PoseSearchCustomVersion.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "Serialization/MemoryWriter.h"
 #include "Trace/Trace.inl"
 #include "TraceFilter.h"
-#include "PoseSearch/PoseSearchCustomVersion.h"
 
 UE_TRACE_CHANNEL_DEFINE(PoseSearchChannel);
 
@@ -30,7 +30,6 @@ UE_TRACE_EVENT_END()
 namespace UE::PoseSearch
 {
 
-// @todo: These should be deprecated. No need to expose them.
 const FName FTraceLogger::Name("PoseSearch");
 const FName FTraceMotionMatchingStateMessage::Name("MotionMatchingState3");
 
@@ -111,14 +110,8 @@ void FTraceMotionMatchingStateMessage::Output()
 
 const UPoseSearchDatabase* FTraceMotionMatchingStateMessage::GetCurrentDatabase() const
 {
-	const UPoseSearchDatabase* Database = nullptr;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (DatabaseEntries.IsValidIndex(CurrentDbEntryIdx))
-	{
-		Database = GetObjectFromId<UPoseSearchDatabase>(DatabaseEntries[CurrentDbEntryIdx].DatabaseId);
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	return Database;
+	unimplemented();
+	return nullptr;
 }
 
 int32 FTraceMotionMatchingStateMessage::GetCurrentDatabasePoseIndex() const
@@ -149,6 +142,7 @@ const FTraceMotionMatchingStatePoseEntry* FTraceMotionMatchingStateMessage::GetC
 
 FText FTraceMotionMatchingStateMessage::GenerateSearchName() const
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	TStringBuilder<256> StringBuilder;
 	bool bAddDatabasesSeparator = false;
 	for (const FTraceMotionMatchingStateDatabaseEntry& DbEntry : DatabaseEntries)
@@ -215,6 +209,7 @@ FText FTraceMotionMatchingStateMessage::GenerateSearchName() const
 			StringBuilder.Append("]");
 		}
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	return FText::FromString(StringBuilder.ToString());
 }

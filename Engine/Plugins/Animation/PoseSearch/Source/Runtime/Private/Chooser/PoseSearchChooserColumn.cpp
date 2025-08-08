@@ -388,6 +388,7 @@ void FPoseSearchColumn::SetOutputs(FChooserEvaluationContext& Context, int RowIn
 	float CostValue = 100.f;
 	float StartTimeValue = 0.f;
 	bool bMirrorValue = false;
+	bool bForceBlendToValue = false;
 
 	FPoseSearchColumnContextScratchArea& ScratchArea = FPoseSearchColumnContextScratchArea::Get();
 #if DO_CHECK
@@ -404,6 +405,7 @@ void FPoseSearchColumn::SetOutputs(FChooserEvaluationContext& Context, int RowIn
 				StartTimeValue = SearchResult.GetAssetTime();
 				CostValue = SearchResult.PoseCost;
 				bMirrorValue = SearchIndexAsset->IsMirrored();
+				bForceBlendToValue = SearchResult.bIsContinuingPoseSearch;
 
 				if (ScratchArea.PoseHistory)
 				{
@@ -444,6 +446,11 @@ void FPoseSearchColumn::SetOutputs(FChooserEvaluationContext& Context, int RowIn
 	if (const FChooserParameterBoolBase* Mirror = OutputMirror.GetPtr<FChooserParameterBoolBase>())
 	{
 		Mirror->SetValue(Context, bMirrorValue);
+	}
+
+	if (const FChooserParameterBoolBase* ForceBlendTo = OutputForceBlendTo.GetPtr<FChooserParameterBoolBase>())
+	{
+		ForceBlendTo->SetValue(Context, bForceBlendToValue);
 	}
 }
 

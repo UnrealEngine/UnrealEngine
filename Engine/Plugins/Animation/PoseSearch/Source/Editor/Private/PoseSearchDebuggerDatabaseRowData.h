@@ -12,9 +12,13 @@ namespace UE::PoseSearch
 class FDebuggerDatabaseSharedData : public TSharedFromThis<FDebuggerDatabaseSharedData>
 {
 public:
-	TWeakObjectPtr<const UPoseSearchDatabase> SourceDatabase;
+	TWeakObjectPtr<UPoseSearchDatabase> SourceDatabase;
+	
+	UE_DEPRECATED(5.7, "Use GetNameSafe(SourceDatabase.Get()) instead")
 	FString DatabaseName = "";
+	UE_DEPRECATED(5.7, "Use GetPathNameSafe(SourceDatabase.Get()) instead")
 	FString DatabasePath = "";
+	
 	TAlignedArray<float> QueryVector;
 	TAlignedArray<float> PCAQueryVector;
 };

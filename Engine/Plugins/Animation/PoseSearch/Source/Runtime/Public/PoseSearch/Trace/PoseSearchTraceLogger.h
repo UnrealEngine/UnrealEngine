@@ -16,7 +16,7 @@ UE_TRACE_CHANNEL_EXTERN(PoseSearchChannel, POSESEARCH_API);
 namespace UE::PoseSearch
 {
 
-struct FTraceLogger
+struct UE_DEPRECATED(5.7, "FTraceLogger is no longer necessary and it'll be removed") FTraceLogger
 {
 	/** Used for reading trace data */
     static UE_API const FName Name;
@@ -116,6 +116,7 @@ struct FTraceMotionMatchingStateMessage : public FTraceMessage
 	UE_API const FTraceMotionMatchingStatePoseEntry* GetCurrentPoseEntry() const;
 
 	template<typename T>
+	UE_DEPRECATED(5.7, "This API will soon be removed. Look for ResolveDatabaseFromId to resolve databases from ids")
 	static const T* GetObjectFromId(uint64 ObjectId)
 	{
 #if OBJECT_TRACE_ENABLED
@@ -145,6 +146,7 @@ struct FTraceMotionMatchingStateMessage : public FTraceMessage
 	UE_DEPRECATED(5.6, "Use FText GenerateSearchName(const FTraceMotionMatchingStateMessage&, const IGameplayProvider*) instead")
 	UE_API FText GenerateSearchName() const;
 
+	UE_DEPRECATED(5.7, "FTraceMotionMatchingStateMessage::Name is no longer necessary and it'll be removed")
 	static UE_API const FName Name;
 };
 
