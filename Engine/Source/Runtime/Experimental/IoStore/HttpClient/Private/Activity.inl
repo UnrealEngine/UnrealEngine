@@ -734,6 +734,8 @@ struct FActivity
 {
 	struct FParams
 	{
+		FAnsiStringView	Method;
+		FAnsiStringView	Path;
 		FHost*			Host = nullptr;
 		char*			Buffer = nullptr;
 		uint32			ContentSizeEst = 0;
@@ -751,7 +753,7 @@ struct FActivity
 
 						FActivity(const FParams& Params);
 						~FActivity() = default;
-	void				Begin(FAnsiStringView Method, FAnsiStringView Path);
+	void				Begin();
 	void				AddHeader(FAnsiStringView Key, FAnsiStringView Value);
 	void				End();
 	FOutcome			Tick(FHttpPeer& Peer, int32* MaxRecvSize=nullptr);
@@ -797,6 +799,9 @@ struct FActivity
 	uint8				bAllowChunked : 1;
 	uint8				_Unused : 3;
 	uint8				LengthScore : 4;
+	uint8				MethodOffset;
+	uint8				PathOffset;
+	uint16				PathLength;
 	uint32				StateParam = 0;
 #if IAS_HTTP_WITH_PERF
 	FStopwatch			Stopwatch;
@@ -818,6 +823,26 @@ FActivity::FActivity(const FParams& Params)
 , Transaction(Params.Buffer, Params.BufferSize)
 {
 	check(Host != nullptr);
+
+	// Make a copy of data.
+	FAnsiStringView Path = Params.Path.IsEmpty() ? "/" : Params.Path;
+	check(Path[0] == '/');
+
+	auto Copy = [this] (FAnsiStringView Value)
+	{
+		uint32 Length = uint32(Value.Len());
+		char* Ptr = Transaction.Alloc<char>(Length);
+		std::memcpy(Ptr, Value.GetData(), Length);
+		uint32 Ret = uint32(ptrdiff_t(Ptr - Transaction.GetData()));
+		check(Ret <= 255);
+		return uint8(Ret);
+	};
+
+	MethodOffset = Copy(Params.Method);
+	PathOffset = Copy(Path);
+	PathLength = uint16(Path.Len());
+
+	// Calculate a length score.
 	uint32 ContentEstKiB = (Params.ContentSizeEst + 1023) >> 10;
 	uint32 Pow2 = FMath::FloorLog2(uint32(ContentEstKiB));
 	Pow2 = FMath::Min(Pow2, 15u);
@@ -825,8 +850,10 @@ FActivity::FActivity(const FParams& Params)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void FActivity::Begin(FAnsiStringView Method, FAnsiStringView Path)
+void FActivity::Begin()
 {
+	FAnsiStringView Method(Transaction.GetData() + MethodOffset, PathOffset - MethodOffset);
+	FAnsiStringView Path(Transaction.GetData() + PathOffset, PathLength);
 	Transaction.Begin(Method, Path);
 }
 
