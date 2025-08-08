@@ -35,6 +35,7 @@ struct FPhysicsControlObjectVersion
 		ControlRigDetectExternalVelocityTurbulence,
 		ControlRigBodyIncludeInChecksForReset,
 		ControlRigWorldCollision,
+		ControlRigCentreOfMassNudge,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

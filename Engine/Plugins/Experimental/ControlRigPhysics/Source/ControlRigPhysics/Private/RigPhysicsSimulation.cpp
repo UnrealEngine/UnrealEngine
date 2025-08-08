@@ -562,16 +562,29 @@ ImmediatePhysics::FActorHandle* FRigPhysicsSimulation::CreateBody(
 	// We will have created with an arbitrary density - adjust to result in the desired mass.
 	ActorSetup.Mass = Mass;
 	ActorSetup.Inertia = Inertia;
-	if (Mass > 0.0f && Dynamics && Dynamics->MassOverride > 0.0f)
-	{
-		ActorSetup.Mass = Dynamics->MassOverride;
-		ActorSetup.Inertia = (Dynamics->MassOverride / Mass) * Inertia;
-	}
-
 	ActorSetup.Transform = BodyRelSimSpaceTM;
 	ActorSetup.CoMTransform = CoMTransform;
 	ActorSetup.Geometry = MoveTemp(BodyGeom);
 	ActorSetup.Shapes = MoveTemp(BodyShapes);
+
+	if (Dynamics)
+	{
+		if (Mass > 0.0f && Dynamics->MassOverride > 0.0f)
+		{
+			ActorSetup.Mass = Dynamics->MassOverride;
+			ActorSetup.Inertia = (Dynamics->MassOverride / Mass) * Inertia;
+		}
+		if (Dynamics->bOverrideMomentsOfInertia)
+		{
+			ActorSetup.Inertia = Dynamics->MomentsOfInertiaOverride;
+		}
+		if (Dynamics->bOverrideCentreOfMass)
+		{
+			ActorSetup.CoMTransform.SetLocation(Dynamics->CentreOfMassOverride);
+		}
+		ActorSetup.CoMTransform.AddToTranslation(Dynamics->CentreOfMassNudge);
+	}
+
 
 	ActorSetup.Material = MakeUnique<Chaos::FChaosPhysicsMaterial>();
 	ActorSetup.Material->Friction = Collision.Material.Friction;

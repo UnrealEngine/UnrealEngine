@@ -46,6 +46,9 @@ struct FRigPhysicsVisualizationSettings
 	bool bShowBodies = true;
 
 	UPROPERTY(EditAnywhere, Category = Visualization)
+	bool bShowCentreOfMass = false;
+
+	UPROPERTY(EditAnywhere, Category = Visualization)
 	bool bShowJoints = true;
 
 	UPROPERTY(EditAnywhere, Category = Visualization)
@@ -612,6 +615,10 @@ struct FRigPhysicsDynamics
 
 	UPROPERTY(EditAnywhere, Category = Dynamics, meta = (EditCondition = "bOverrideCentreOfMass"))
 	FVector CentreOfMassOverride = FVector::ZeroVector;
+
+	// Offset the centre of mass from the calculated (or overridden) position.
+	UPROPERTY(EditAnywhere, Category = Dynamics)
+	FVector CentreOfMassNudge = FVector::ZeroVector;
 
 	// Use this to specify the moments of inertia
 	UPROPERTY(EditAnywhere, Category = Dynamics)

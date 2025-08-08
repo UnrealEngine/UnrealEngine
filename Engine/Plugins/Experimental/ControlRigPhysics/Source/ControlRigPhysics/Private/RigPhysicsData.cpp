@@ -443,6 +443,10 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsDynamics& Data)
 	Ar << Data.MassOverride;
 	Ar << Data.bOverrideCentreOfMass;
 	Ar << Data.CentreOfMassOverride;
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigCentreOfMassNudge)
+	{
+		Ar << Data.CentreOfMassNudge;
+	}
 	Ar << Data.bOverrideMomentsOfInertia;
 	Ar << Data.MomentsOfInertiaOverride;
 	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigSupportBodyDamping)

@@ -410,6 +410,7 @@ FRigUnit_HierarchyInstantiateFromPhysicsAsset_Execute()
 		Dynamics.MassOverride = SkeletalBodySetup->CalculateMass();
 		Dynamics.LinearDamping = SkeletalBodySetup->DefaultInstance.LinearDamping;
 		Dynamics.AngularDamping = SkeletalBodySetup->DefaultInstance.AngularDamping;
+		Dynamics.CentreOfMassNudge = SkeletalBodySetup->DefaultInstance.COMNudge;
 
 		// Body Data
 		FPhysicsControlModifierData BodyData;

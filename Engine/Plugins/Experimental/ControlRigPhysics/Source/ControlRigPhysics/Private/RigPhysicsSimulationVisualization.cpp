@@ -153,6 +153,14 @@ static void DrawActor(
 			DI, VisualizationSettings, bIsKinematic, bCollides, GeometryParticleHandle,
 			ParticleTransform, ImplicitObject, ShapeInstance.Get());
 	}
+
+	if (VisualizationSettings.bShowCentreOfMass)
+	{
+		float Size = 1.0f * VisualizationSettings.ShapeSize;
+		DI.DrawAxes(
+			ActorHandle.GetWorldTransform(), ActorHandle.GetLocalCoMTransform(), 
+			Size, VisualizationSettings.LineThickness);
+	}
 }
 
 enum
