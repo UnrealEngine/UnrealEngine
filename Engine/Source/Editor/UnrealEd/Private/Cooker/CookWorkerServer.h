@@ -237,7 +237,7 @@ private:
 	FTickState TickState;
 	uint32 CookWorkerProcessId = 0;
 	int32 ProfileId = 0;
-	int32 LastReceivedHeartbeatNumber = 0;
+	int32 LastReceivedHeartbeatNumber = -1;
 	int32 PackagesAssignedFenceMarker = 0;
 	int32 PackagesRetiredFenceMarker = 0;
 	int32 LastAbortHeartbeatNumber = -1;
