@@ -88,6 +88,8 @@ namespace UE::Mass
 		 */
 		virtual bool IsValidHandle(FMassEntityHandle EntityHandle) const = 0;
 
+		virtual bool IsEntityActive(FMassEntityHandle EntityHandle) const = 0;
+
 		virtual SIZE_T GetAllocatedSize() const = 0;
 
 		/** Checks if entity at Index is built */
@@ -146,6 +148,7 @@ namespace UE::Mass
 		virtual int32 GetSerialNumber(int32 Index) const override;
 		virtual bool IsValidIndex(int32 Index) const override;
 		virtual bool IsValidHandle(FMassEntityHandle EntityHandle) const override;
+		virtual bool IsEntityActive(FMassEntityHandle EntityHandle) const override;
 		virtual SIZE_T GetAllocatedSize() const override;
 		virtual bool IsValid(int32 Index) const override;
 		virtual FMassEntityHandle AcquireOne() override;
@@ -209,6 +212,7 @@ namespace UE::Mass
 		virtual int32 GetSerialNumber(int32 Index) const override;
 		virtual bool IsValidIndex(int32 Index) const override;
 		virtual bool IsValidHandle(FMassEntityHandle EntityHandle) const override;
+		virtual bool IsEntityActive(FMassEntityHandle EntityHandle) const override;
 		virtual SIZE_T GetAllocatedSize() const override;
 		virtual bool IsValid(int32 Index) const override;
 		virtual FMassEntityHandle AcquireOne() override;
@@ -242,6 +246,8 @@ namespace UE::Mass
 
 			bool operator==(const FEntityData& Other) const;
 		};
+
+		EEntityState GetEntityStateInternal(const FEntityData& EntityData) const;
 
 		FEntityData& LookupEntity(int32 Index);
 		const FEntityData& LookupEntity(int32 Index) const;

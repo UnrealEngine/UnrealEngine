@@ -532,10 +532,7 @@ public:
 	 * @return whether the given handle represents a valid and built entity
 	 *	 (i.e., the handle is valid and the entity represent has been constructed already)
 	 */
-	bool IsEntityActive(FMassEntityHandle EntityHandle) const 
-	{
-		return IsEntityValid(EntityHandle) && IsEntityBuilt(EntityHandle);
-	}
+	UE_API bool IsEntityActive(FMassEntityHandle EntityHandle) const;
 
 	/**
 	 * @return whether the given entity handle is valid, i.e. it points
@@ -553,10 +550,17 @@ public:
 	UE_API bool IsEntityReserved(FMassEntityHandle EntityHandle) const;
 
 	/** Asserts that IsEntityValid */
-	UE_API void CheckIfEntityIsValid(FMassEntityHandle EntityHandle) const;
+	inline void CheckIfEntityIsValid(FMassEntityHandle EntityHandle) const
+	{
+		checkf(IsEntityValid(EntityHandle), TEXT("Invalid entity (ID: %d, SN:%d, %s)"), EntityHandle.Index, EntityHandle.SerialNumber,
+			   (EntityHandle.Index == 0) ? TEXT("was never initialized") : TEXT("already destroyed"));
+	}
 
 	/** Asserts that IsEntityBuilt */
-	UE_API void CheckIfEntityIsActive(FMassEntityHandle EntityHandle) const;
+	inline void CheckIfEntityIsActive(FMassEntityHandle EntityHandle) const
+	{
+		checkf(IsEntityBuilt(EntityHandle), TEXT("Entity not yet created(ID: %d, SN:%d)"), EntityHandle.Index, EntityHandle.SerialNumber);
+	}
 
 	/**
 	 * Generate valid, up-to-date entity handle for the entity at given index.

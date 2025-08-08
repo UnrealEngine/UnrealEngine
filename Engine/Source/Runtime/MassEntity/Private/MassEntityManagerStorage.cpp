@@ -99,6 +99,13 @@ namespace UE::Mass
 			&& Entities[EntityHandle.Index].SerialNumber == EntityHandle.SerialNumber;
 	}
 
+	bool FSingleThreadedEntityStorage::IsEntityActive(FMassEntityHandle EntityHandle) const
+	{
+		return IsValidIndex(EntityHandle.Index)
+			&& GetSerialNumber(EntityHandle.Index) == EntityHandle.SerialNumber
+			&& GetEntityState(EntityHandle.Index) == UE::Mass::IEntityStorageInterface::EEntityState::Created;
+	}
+
 	SIZE_T FSingleThreadedEntityStorage::GetAllocatedSize() const
 	{
 		return Entities.GetAllocatedSize() + EntityFreeIndexList.GetAllocatedSize();
@@ -299,23 +306,27 @@ namespace UE::Mass
 		LookupEntity(Index).CurrentArchetype = Archetype;
 	}
 
-	IEntityStorageInterface::EEntityState FConcurrentEntityStorage::GetEntityState(int32 Index) const
+	IEntityStorageInterface::EEntityState FConcurrentEntityStorage::GetEntityStateInternal(const FEntityData& EntityData) const
 	{
 		//
 		// || Archetype || bIsAllocated || Result    |
 		//  |  nullptr   |      0       |  Free     |
 		//  |  nullptr   |      1       |  Reserved |
 		//  | !nullptr   |      1       |  Created  |
-		//
-	
-		const FEntityData& EntityData = LookupEntity(Index);
+		//	
 		if (EntityData.CurrentArchetype != nullptr)
 		{
 			return EEntityState::Created;
 		}
+
 		return EntityData.bIsAllocated
 			? EEntityState::Reserved
 			: EEntityState::Free;
+	}
+
+	IEntityStorageInterface::EEntityState FConcurrentEntityStorage::GetEntityState(int32 Index) const
+	{
+		return GetEntityStateInternal(LookupEntity(Index));
 	}
 
 	int32 FConcurrentEntityStorage::GetSerialNumber(int32 Index) const
@@ -338,6 +349,17 @@ namespace UE::Mass
 	{
 		return IsValidIndex(EntityHandle.Index)
 			&& LookupEntity(EntityHandle.Index).GetSerialNumber() == EntityHandle.SerialNumber;
+	}
+
+	bool FConcurrentEntityStorage::IsEntityActive(FMassEntityHandle EntityHandle) const
+	{
+		if (IsValidIndex(EntityHandle.Index))
+		{
+			const FEntityData& EntityData = LookupEntity(EntityHandle.Index);
+			return EntityData.GetSerialNumber() == EntityHandle.SerialNumber
+				&& GetEntityStateInternal(EntityData) == UE::Mass::IEntityStorageInterface::EEntityState::Created;
+		}
+		return false;
 	}
 
 	SIZE_T FConcurrentEntityStorage::GetAllocatedSize() const
@@ -369,7 +391,7 @@ namespace UE::Mass
 
 		// Allocate new page
 		const uint32 NewPageIndex = PageCount;
-		checkf((NewPageIndex + 1) * MaxEntitiesPerPage < (1llu << MaximumEntityCountShift), TEXT("Exhausted number of entities"));
+		checkf(((NewPageIndex + 1) << MaxEntitiesPerPageShift) < (1u << MaximumEntityCountShift), TEXT("Exhausted number of entities"));
 
 		const uint64 PageSize = ComputePageSize();
 		FEntityData* Page = static_cast<FEntityData*>(FMemory::Malloc(PageSize, alignof(FEntityData)));
@@ -394,7 +416,7 @@ namespace UE::Mass
 		int32 NewEntityIndexStart;
 		if (LIKELY(NewPageIndex != 0))
 		{
-			NewEntityIndexStart = NewPageIndex * MaxEntitiesPerPage;
+			NewEntityIndexStart = NewPageIndex << MaxEntitiesPerPageShift;
 		}
 		else
 		{
@@ -405,7 +427,7 @@ namespace UE::Mass
 			++SentinelEntity->GenerationId;
 		}
 		
-		const int32 NewEntityIndexEnd = (NewPageIndex + 1) * MaxEntitiesPerPage;
+		const int32 NewEntityIndexEnd = (NewPageIndex + 1) << MaxEntitiesPerPageShift;
 
 		EntityFreeIndexList.Reserve(NewEntityIndexEnd - NewEntityIndexStart);
 
@@ -603,14 +625,14 @@ namespace UE::Mass
 
 	FConcurrentEntityStorage::FEntityData& FConcurrentEntityStorage::LookupEntity(int32 Index)
 	{
-		check(Index >= 0);
 		// PageIndex is which Page in the array of pages we need to access
 		const uint32 PageIndex = static_cast<uint32>(Index) >> MaxEntitiesPerPageShift;
 
 		// Convert the entity index into the index with respect to the page
-		const uint32 EntityOffset = (PageIndex * MaxEntitiesPerPage);
-		check(Index >= static_cast<int32>(EntityOffset)); // Check against negative values
+		const uint32 EntityOffset = (PageIndex << MaxEntitiesPerPageShift);
 		const uint32 InternalPageIndex = static_cast<uint32>(Index) - EntityOffset;
+
+		check((Index >= 0) && (Index >= static_cast<int32>(EntityOffset))); // Check against negative values;
 
 		// Pointer to start of page
 		FEntityData* PageStart = EntityPages[PageIndex];
@@ -625,7 +647,7 @@ namespace UE::Mass
 
 	uint64 FConcurrentEntityStorage::ComputePageSize() const
 	{
-		return sizeof(FEntityData) * MaxEntitiesPerPage;
+		return sizeof(FEntityData) << MaxEntitiesPerPageShift;
 	}
 
 #if WITH_MASSENTITY_DEBUG

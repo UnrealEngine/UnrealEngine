@@ -1901,7 +1901,6 @@ void* FMassEntityManager::InternalGetFragmentDataPtr(FMassEntityHandle Entity, c
 {
 	// note that FragmentType is guaranteed to be of valid type - it's either statically checked by the template versions
 	// or `checkf`ed by the non-template one
-	CheckIfEntityIsActive(Entity);
 	const FMassArchetypeData* CurrentArchetype = GetEntityStorageInterface().GetArchetype(Entity.Index);
 	check(CurrentArchetype);
 	return CurrentArchetype->GetFragmentDataForEntity(FragmentType, Entity.Index);
@@ -1911,7 +1910,6 @@ const FConstSharedStruct* FMassEntityManager::InternalGetConstSharedFragmentPtr(
 {
 	// note that ConstSharedFragmentType is guaranteed to be of valid type - it's either statically checked by the template versions
 	// or `checkf`ed by the non-template one
-	CheckIfEntityIsActive(Entity);
 	const FMassArchetypeData* CurrentArchetype = GetEntityStorageInterface().GetArchetype(Entity.Index);
 	check(CurrentArchetype);
 	const FConstSharedStruct* SharedFragment = CurrentArchetype->GetSharedFragmentValues(Entity).GetConstSharedFragments().FindByPredicate(FStructTypeEqualOperator(ConstSharedFragmentType));
@@ -1922,11 +1920,20 @@ const FSharedStruct* FMassEntityManager::InternalGetSharedFragmentPtr(FMassEntit
 {
 	// note that SharedFragmentType is guaranteed to be of valid type - it's either statically checked by the template versions
 	// or `checkf`ed by the non-template one
-	CheckIfEntityIsActive(Entity);
 	const FMassArchetypeData* CurrentArchetype = GetEntityStorageInterface().GetArchetype(Entity.Index);
 	check(CurrentArchetype);
 	const FSharedStruct* SharedFragment = CurrentArchetype->GetSharedFragmentValues(Entity).GetSharedFragments().FindByPredicate(FStructTypeEqualOperator(SharedFragmentType));
 	return SharedFragment;
+}
+
+bool FMassEntityManager::IsEntityActive(FMassEntityHandle Entity) const
+{
+	if (Entity.Index != UE::Mass::Private::InvalidEntityIndex)
+	{
+		const UE::Mass::FStorageType& EntityStorageInterface = GetEntityStorageInterface();
+		return EntityStorageInterface.IsEntityActive(Entity);
+	}
+	return false;
 }
 
 bool FMassEntityManager::IsEntityValid(FMassEntityHandle Entity) const
@@ -1947,17 +1954,6 @@ bool FMassEntityManager::IsEntityReserved(FMassEntityHandle EntityHandle) const
 {
 	CheckIfEntityIsValid(EntityHandle);
 	return GetEntityStorageInterface().GetEntityState(EntityHandle.Index) == UE::Mass::IEntityStorageInterface::EEntityState::Reserved;
-}
-
-void FMassEntityManager::CheckIfEntityIsValid(FMassEntityHandle Entity) const
-{
-	checkf(IsEntityValid(Entity), TEXT("Invalid entity (ID: %d, SN:%d, %s)"), Entity.Index, Entity.SerialNumber,
-		   (Entity.Index == 0) ? TEXT("was never initialized") : TEXT("already destroyed"));
-}
-
-void FMassEntityManager::CheckIfEntityIsActive(FMassEntityHandle Entity) const
-{
-	checkf(IsEntityBuilt(Entity), TEXT("Entity not yet created(ID: %d, SN:%d)"), Entity.Index, Entity.SerialNumber);
 }
 
 FMassEntityHandle FMassEntityManager::CreateEntityIndexHandle(const int32 EntityIndex) const
