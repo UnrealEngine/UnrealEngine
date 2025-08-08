@@ -2811,9 +2811,6 @@ bool UAssetRegistryImpl::GetInMemoryAssets(const FARCompiledFilter& CompiledFilt
 {
 	using namespace UE::AssetRegistry::Utils;
 
-	const UE::AssetRegistry::EEnumerateAssetsFlags Flags = bSkipARFilteredAssets ? UE::AssetRegistry::EEnumerateAssetsFlags::None : UE::AssetRegistry::EEnumerateAssetsFlags::AllowUnfilteredArAssets;
-	EnumerateAssetsEvent.Broadcast(CompiledFilter, Flags);
-
 	TSet<FName> PackagesToSkipUnused;
 	bool bStopIterationUnused;
 	EnumerateMemoryAssets(CompiledFilter, PackagesToSkipUnused, bStopIterationUnused,

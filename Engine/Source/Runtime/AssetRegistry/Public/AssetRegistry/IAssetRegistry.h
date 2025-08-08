@@ -1139,7 +1139,11 @@ public:
 		~FPauseBackgroundProcessingScope() { IAssetRegistry::GetChecked().RequestResumeBackgroundProcessing(); }
 	};
 
-	/** Event triggered when a query is made. The event is triggered only if the filter is valid. */
+	/**
+	 * Event triggered when a query of the AssetRegistry's on-disk assets is made.
+	 * The event is triggered only if the filter is valid.
+	 * The event is not triggered for queries of in-memory assets only, such as GetInMemoryAssets.
+	 */
 	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FEnumerateAssetsEvent, const FARCompiledFilter& /*Filter*/, UE::AssetRegistry::EEnumerateAssetsFlags /*Flag*/)
 	virtual FEnumerateAssetsEvent& OnEnumerateAssetsEvent() = 0;
 
