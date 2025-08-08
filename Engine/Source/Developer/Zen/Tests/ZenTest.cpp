@@ -23,6 +23,12 @@ TEST_CASE("Zen::ZenServerInterface", "[Zen][Basic]")
 	FString DefaultDataPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(DataPathRoot, "Default"));
 	IFileManager::Get().DeleteDirectory(*DataPathRoot, false, true);
 
+	Zen::Private::SetLocalInstallPathOverride(*DataPathRoot);
+	ON_SCOPE_EXIT
+	{
+		Zen::Private::SetLocalInstallPathOverride(TEXT(""));
+	};
+
 	SECTION("Basic AutoLaunch and Shutdown (copy)")
 	{
 		for (int Iteration = 0; Iteration < 4; ++Iteration)

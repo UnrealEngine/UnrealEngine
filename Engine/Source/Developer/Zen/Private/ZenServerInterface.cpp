@@ -208,10 +208,31 @@ GetSystemServiceVersionCachePath(const FSystemServiceSettings& InSettings)
 	return InstallVersionCache;
 }
 
+namespace Private
+{
+// For testing purposes. See comments on GetLocalInstallPathOverride() in ZenServerInterface.h.
+static FString LocalInstallPathOverride;
+
+void
+SetLocalInstallPathOverride(const FString& Path)
+{
+	checkf(LocalInstallPathOverride.IsEmpty() || Path.IsEmpty(), TEXT("Local Zen install path override already set to %s"), *LocalInstallPathOverride);
+	UE_LOG(LogZenServiceInstance, Display, TEXT("Setting local install path override to %s"), *Path);
+	LocalInstallPathOverride = Path;
+}
+
+FString
+GetLocalInstallPathOverride()
+{
+	return LocalInstallPathOverride;
+}
+
+}
+
 static FString
 GetLocalInstallPath()
 {
-	return FPaths::ConvertRelativePathToFull(FPaths::Combine(GetLocalZenRootPath(), TEXT("Zen\\Install")));
+	return Private::GetLocalInstallPathOverride().IsEmpty() ? FPaths::ConvertRelativePathToFull(FPaths::Combine(GetLocalZenRootPath(), TEXT("Zen\\Install"))) : Private::GetLocalInstallPathOverride();
 }
 
 static FString
@@ -2401,6 +2422,12 @@ FZenServiceInstance::Initialize()
 	const TCHAR* ConfigSection = TEXT("Zen");
 	bool bSystemService = false;
 	GConfig->GetBool(ConfigSection, TEXT("SystemService"), bSystemService, GEngineIni);
+
+	// Creating a FSystemWideCriticalSection can sometimes fail if we haven't created
+	// ApplicationSettingsDir, as it attempts to take a file lock on a file in that
+	// directory. So we ensure it's created here before using FSystemWideCriticalSection.
+	IFileManager& FileManager = IFileManager::Get();
+	FileManager.MakeDirectory(FPlatformProcess::ApplicationSettingsDir());
 
 	if (!bSystemService)
 	{
