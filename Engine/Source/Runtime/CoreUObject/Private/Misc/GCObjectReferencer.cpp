@@ -6,13 +6,15 @@
 
 #include "AutoRTFM.h"
 #include "CoreMinimal.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/ScopeLock.h"
+#include "Templates/Casts.h"
+#include "UObject/GarbageCollection.h"
+#include "UObject/GarbageCollectionVerification.h"
+#include "UObject/GCObject.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
-#include "Templates/Casts.h"
-#include "UObject/GCObject.h"
-#include "UObject/GarbageCollectionVerification.h"
-#include "HAL/IConsoleManager.h"
+#include "VerseVM/VVMHeap.h"
 
 #include <atomic>
 
@@ -77,10 +79,29 @@ void UGCObjectReferencer::AddReferencedObjects(UObject* InThis, FReferenceCollec
 	Super::AddReferencedObjects(This, Collector);
 }
 
+static bool IsUnrealGCMarkingPassInProgress()
+{
+	return !GObjUnhashUnreachableIsInProgress && !GObjIncrementalPurgeIsInProgress && IsGarbageCollectingAndLockingUObjectHashTables();
+}
+
+static bool IsFrankenGCDestroyingPassInProgress()
+{
+#if WITH_VERSE_VM
+	// The FrankenGC object-destruction pass occurs immediately after the marking 
+	// pass of both Verse and Unreal has finished and reached a steady-state. 
+	// Unfortunately `IsUnrealGCMarkingPassInProgress` still returns true at that 
+	// point, even though all marking has actually concluded. 
+	// We detect this case here.
+	return UE::GC::GIsFrankenGCCollecting && Verse::FHeap::IsDestroying();
+#else
+	return false;
+#endif
+}
+
 void UGCObjectReferencer::AddObject(FGCObject* Object)
 {
 	check(Object);
-	check(GObjUnhashUnreachableIsInProgress || GObjIncrementalPurgeIsInProgress || !IsGarbageCollectingAndLockingUObjectHashTables());
+	check(!IsUnrealGCMarkingPassInProgress() || IsFrankenGCDestroyingPassInProgress());
 
 	TArray<FGCObject*>* ReferencedObjects = Object->bCanMakeInitialReferences ? &Impl->InitialReferencedObjects : &Impl->RemainingReferencedObjects;
 
@@ -108,8 +129,8 @@ void UGCObjectReferencer::AddObject(FGCObject* Object)
 void UGCObjectReferencer::RemoveObject(FGCObject* Object)
 {
 	check(Object);
-	check(GObjUnhashUnreachableIsInProgress || GObjIncrementalPurgeIsInProgress || !IsGarbageCollectingAndLockingUObjectHashTables());
-	
+	check(!IsUnrealGCMarkingPassInProgress() || IsFrankenGCDestroyingPassInProgress());
+
 	TArray<FGCObject*>* ReferencedObjects = Object->bCanMakeInitialReferences ? &Impl->InitialReferencedObjects : &Impl->RemainingReferencedObjects;
 
 	UE_AUTORTFM_OPEN

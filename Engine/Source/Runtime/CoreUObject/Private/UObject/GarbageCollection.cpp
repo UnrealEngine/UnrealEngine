@@ -3924,7 +3924,7 @@ namespace UE::GC
 {
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 bool GIsFrankenGCCollecting = false;
-static bool bInFrankenGCStartStop = false; // This just tracks if we are in a StartVersGC/StopVerseGC call pair
+static bool bInFrankenGCStartStop = false; // This just tracks if we are in a StartVerseGC/StopVerseGC call pair
 static bool bFrankenGCEnabled = false;
 static Verse::FCollectionCycleRequest VerseCycleRequest;
 
@@ -3996,11 +3996,11 @@ static FORCEINLINE void StopVerseGC()
 	bInFrankenGCStartStop = false;
 	if (GIsFrankenGCCollecting)
 	{
-		GIsFrankenGCCollecting = false;
-
 		Verse::FIOContext Context = Verse::FIOContextPromise{};
 		Verse::FHeap::ExternallySynchronouslyTerminateGC(Context);
 		VerseCycleRequest.Wait(Context);
+
+		GIsFrankenGCCollecting = false;
 	}
 }
 #else
@@ -6458,14 +6458,12 @@ void UE::GC::MarkNativeStructAsReachable(Verse::VNativeStruct* NativeStruct)
 }
 #endif
 
+UE_AUTORTFM_ALWAYS_OPEN
 void UObjectBase::MarkAsReachable() const
 {
 	// It is safe to perform mark as reachable in the open - the worst case is that we'll mark an object reachable that
 	// should/would be destroyed, and so in the next GC iteration it will be destroyed instead of in this iteration.
-	UE_AUTORTFM_OPEN
-	{
-		::MarkAsReachable<false>(this);
-	};
+	::MarkAsReachable</*bIsVerse*/ false>(this);
 }
 
 void UObjectBase::AddRef() const
@@ -6481,14 +6479,14 @@ void UObjectBase::ReleaseRef() const
 }
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+
+UE_AUTORTFM_ALWAYS_OPEN
 void UObject::VerseMarkAsReachable() const
 {
-	UE_AUTORTFM_OPEN
-	{
-		::MarkAsReachable<true>(this);
-	};
+	::MarkAsReachable</*bIsVerse*/ true>(this);
 }
-#endif
+
+#endif // WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 /*-----------------------------------------------------------------------------
 	Implementation of realtime garbage collection helper functions in 
