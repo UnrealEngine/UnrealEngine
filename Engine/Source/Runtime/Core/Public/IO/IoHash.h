@@ -35,7 +35,7 @@ public:
 	using ByteArray = uint8[20];
 
 	/** Construct a zero hash. */
-	FIoHash() = default;
+	constexpr FIoHash() = default;
 
 	/** Construct a hash from an array of 20 bytes. */
 	inline explicit FIoHash(const ByteArray& Hash);

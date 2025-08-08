@@ -210,6 +210,12 @@ public:
 	/** Initialization constructor. */
 	[[nodiscard]] UE_FORCEINLINE_HINT TSet() = default;
 
+	[[nodiscard]] explicit consteval TSet(EConstEval)
+	: Elements(ConstEval)
+	, Hash(ConstEval)
+	{
+	}
+
 	/** Copy constructor. */
 	[[nodiscard]] UE_FORCEINLINE_HINT TSet(const TSet& Copy)
 	{
@@ -1784,7 +1790,7 @@ class TScriptSet
 	using DerivedType = std::conditional_t<std::is_void_v<InDerivedType>, TScriptSet, InDerivedType>;
 
 public:
-	[[nodiscard]] static FScriptSetLayout GetScriptLayout(int32 ElementSize, int32 ElementAlignment)
+	[[nodiscard]] static constexpr FScriptSetLayout GetScriptLayout(int32 ElementSize, int32 ElementAlignment)
 	{
 		FScriptSetLayout Result;
 

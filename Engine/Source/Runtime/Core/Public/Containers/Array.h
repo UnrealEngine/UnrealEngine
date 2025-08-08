@@ -680,6 +680,14 @@ public:
 	{
 	}
 
+	/** Explicit consteval constructor for allocators that require zero-initialization of members for constant initialization */
+	[[nodiscard]] explicit consteval TArray(EConstEval)
+		: AllocatorInstance(ConstEval)
+		, ArrayNum(0)
+		, ArrayMax(AllocatorInstance.GetInitialCapacity())
+	{
+	}
+
 	/**
 	 * Constructor from a raw array of elements.
 	 *

@@ -642,6 +642,11 @@ public:
 			: Data(nullptr)
 		{}
 
+		/** Explicitly consteval constructor. */
+		explicit consteval ForAnyElementType(EConstEval)
+			: Data(nullptr)
+		{}
+
 		/**
 		 * Moves the state of another allocator into this one.  The allocator can be different.
 		 *
@@ -781,7 +786,7 @@ public:
 			return !!Data;
 		}
 
-		SizeType GetInitialCapacity() const
+		constexpr SizeType GetInitialCapacity() const
 		{
 			return 0;
 		}
@@ -814,6 +819,10 @@ public:
 	public:
 		/** Default constructor. */
 		ForElementType() = default;
+		explicit consteval ForElementType(EConstEval) 
+			: ForAnyElementType(ConstEval) 
+		{
+		}
 
 		UE_FORCEINLINE_HINT ElementType* GetAllocation() const
 		{
@@ -870,6 +879,12 @@ public:
 
 		/** Default constructor. */
 		ForElementType()
+		{
+		}
+
+		explicit consteval ForElementType(EConstEval)
+			: InlineData() // Force value initialization
+			, SecondaryData(ConstEval)
 		{
 		}
 
@@ -974,7 +989,7 @@ public:
 			return SecondaryData.HasAllocation();
 		}
 
-		SizeType GetInitialCapacity() const
+		constexpr SizeType GetInitialCapacity() const
 		{
 			return NumInlineElements;
 		}
@@ -993,8 +1008,8 @@ public:
 		ForElementType(const ForElementType&);
 		ForElementType& operator=(const ForElementType&);
 
-		/** The data is stored in this array if less than NumInlineElements is needed. */
-		TTypeCompatibleBytes<ElementType> InlineData[NumInlineElements];
+		/** The data is stored in this array if less than NumInlineElements is needed. Uninitialized by default. */
+		alignas(ElementType) uint8 InlineData[sizeof(ElementType) * NumInlineElements];
 
 		/** The data is allocated through the indirect allocation policy if more than NumInlineElements is needed. */
 		typename SecondaryAllocator::template ForElementType<ElementType> SecondaryData;

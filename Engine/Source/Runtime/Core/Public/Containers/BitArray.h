@@ -377,6 +377,13 @@ public:
 		// ClearPartialSlackBits is already satisfied since final word does not exist when NumBits == 0
 	}
 
+	[[nodiscard]] explicit consteval TBitArray(EConstEval)
+	:	AllocatorInstance(ConstEval)
+	, 	NumBits(0)
+	,	MaxBits(AllocatorInstance.GetInitialCapacity() * NumBitsPerDWORD)
+	{
+	}
+
 	/**
 	 * Minimal initialization constructor.
 	 * @param Value - The value to initial the bits to.

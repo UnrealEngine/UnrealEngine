@@ -13,7 +13,7 @@
 class FStructBuilder
 {
 public:
-	FStructBuilder()
+	constexpr FStructBuilder()
 		: EndOfLastMember(0)
 		, Alignment      (0)
 	{
@@ -27,7 +27,7 @@ public:
 	 *
 	 * @return  The offset of the member from the start of the struct.
 	 */
-	int32 AddMember(int32 MemberSize, int32 MemberAlignment)
+	constexpr int32 AddMember(int32 MemberSize, int32 MemberAlignment)
 	{
 		int32 Result    = Align(EndOfLastMember, MemberAlignment);
 		EndOfLastMember = Result + MemberSize;
@@ -40,7 +40,7 @@ public:
 	 *
 	 * @return  The size of the struct.
 	 */
-	int32 GetSize() const
+	constexpr int32 GetSize() const
 	{
 		return Align(EndOfLastMember, Alignment);
 	}
@@ -50,7 +50,7 @@ public:
 	 *
 	 * @return  The alignment of the struct.
 	 */
-	int32 GetAlignment() const
+	constexpr int32 GetAlignment() const
 	{
 		return Alignment;
 	}

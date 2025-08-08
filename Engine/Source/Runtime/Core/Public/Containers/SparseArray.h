@@ -76,6 +76,15 @@ protected:
 	{
 	}
 
+	/** Explicitly consteval constructor. */
+	[[nodiscard]] explicit consteval TSparseArrayBase(EConstEval)
+		: Data(ConstEval)
+		, AllocationFlags(ConstEval)
+		, FirstFreeIndex(-1)
+		, NumFreeIndices(0)
+	{
+	}
+
 	/** Copy constructor. */
 	[[nodiscard]] TSparseArrayBase(const TSparseArrayBase& InCopy)
 		: FirstFreeIndex(-1)
@@ -853,6 +862,11 @@ public:
 	/** Default constructor. */
 	[[nodiscard]] TSparseArray() = default;
 
+	[[nodiscard]] explicit consteval TSparseArray(EConstEval)
+		: SuperType(ConstEval)
+	{
+	}
+
 	/** Move constructor. */
 	[[nodiscard]] TSparseArray(TSparseArray&& InCopy)
 	{
@@ -1449,7 +1463,7 @@ class TScriptSparseArray
 	using DerivedType = std::conditional_t<std::is_void_v<InDerivedType>, TScriptSparseArray, InDerivedType>;
 
 public:
-	[[nodiscard]] static FScriptSparseArrayLayout GetScriptLayout(int32 ElementSize, int32 ElementAlignment)
+	[[nodiscard]] static constexpr FScriptSparseArrayLayout GetScriptLayout(int32 ElementSize, int32 ElementAlignment)
 	{
 		FScriptSparseArrayLayout Result;
 		Result.Alignment     = FMath::Max(ElementAlignment, (int32)alignof(FFreeListLink));

@@ -47,7 +47,7 @@ template <typename KeyType, typename ValueType>
 using TPair = TTuple<KeyType, ValueType>;
 
 template <typename... Types>
-TTuple<std::decay_t<Types>...> MakeTuple(Types&&... Args);
+constexpr TTuple<std::decay_t<Types>...> MakeTuple(Types&&... Args);
 
 namespace UE::Core::Private::Tuple
 {
@@ -64,12 +64,12 @@ namespace UE::Core::Private::Tuple
 	struct TTupleBaseElement
 	{
 		template <typename ArgType>
-		explicit TTupleBaseElement(EForwardingConstructor, ArgType&& Arg)
+		constexpr explicit TTupleBaseElement(EForwardingConstructor, ArgType&& Arg)
 			: Value(Forward<ArgType>(Arg))
 		{
 		}
 
-		TTupleBaseElement()
+		constexpr TTupleBaseElement()
 			: Value()
 		{
 		}
@@ -86,12 +86,12 @@ namespace UE::Core::Private::Tuple
 	struct TTupleBaseElement<T, 0, 2>
 	{
 		template <typename ArgType>
-		explicit TTupleBaseElement(EForwardingConstructor, ArgType&& Arg)
+		constexpr explicit TTupleBaseElement(EForwardingConstructor, ArgType&& Arg)
 			: Key(Forward<ArgType>(Arg))
 		{
 		}
 
-		TTupleBaseElement()
+		constexpr TTupleBaseElement()
 			: Key()
 		{
 		}
@@ -260,7 +260,7 @@ namespace UE::Core::Private::Tuple
 	struct TTupleBase<TIntegerSequence<uint32, Indices...>, Types...> : TTupleBaseElement<Types, Indices, sizeof...(Types)>...
 	{
 		template <typename... ArgTypes>
-		explicit TTupleBase(EForwardingConstructor, ArgTypes&&... Args)
+		constexpr explicit TTupleBase(EForwardingConstructor, ArgTypes&&... Args)
 			: TTupleBaseElement<Types, Indices, sizeof...(Types)>(ForwardingConstructor, Forward<ArgTypes>(Args))...
 		{
 		}
@@ -271,7 +271,7 @@ namespace UE::Core::Private::Tuple
 		{
 		}
 
-		TTupleBase() = default;
+		constexpr TTupleBase() = default;
 		TTupleBase(TTupleBase&& Other) = default;
 		TTupleBase(const TTupleBase& Other) = default;
 		TTupleBase& operator=(TTupleBase&& Other) = default;
@@ -480,7 +480,7 @@ namespace UE::Core::Private::Tuple
 	}
 
 	template <typename... ElementTypes, typename... Types>
-	UE_FORCEINLINE_HINT TTuple<ElementTypes...> MakeTupleImpl(Types&&... Args)
+	UE_FORCEINLINE_HINT constexpr TTuple<ElementTypes...> MakeTupleImpl(Types&&... Args)
 	{
 		return TTuple<ElementTypes...>(Forward<Types>(Args)...);
 	}
@@ -629,7 +629,7 @@ private:
 public:
 	template <UE::CNotCVRefTo<TTuple>... ArgTypes>
 		requires (std::is_constructible_v<Types, ArgTypes&&> && ...)
-	explicit(!std::conjunction_v<std::is_convertible<ArgTypes&&, Types>...>) TTuple(ArgTypes&&... Args)
+	constexpr explicit(!std::conjunction_v<std::is_convertible<ArgTypes&&, Types>...>) TTuple(ArgTypes&&... Args)
 		: Super(UE::Core::Private::Tuple::ForwardingConstructor, Forward<ArgTypes>(Args)...)
 	{
 	}
@@ -648,7 +648,7 @@ public:
 	{
 	}
 
-	TTuple() requires (std::is_default_constructible_v<Types> && ...) = default;
+	constexpr TTuple() requires (std::is_default_constructible_v<Types> && ...) = default;
 	TTuple(TTuple&&) = default;
 	TTuple(const TTuple&) = default;
 	TTuple& operator=(TTuple&&) = default;
@@ -764,7 +764,7 @@ using TTupleElement = UE::Core::Private::Tuple::TCVTupleElement<Index, const vol
  * }
  */
 template <typename... Types>
-UE_FORCEINLINE_HINT TTuple<std::decay_t<Types>...> MakeTuple(Types&&... Args)
+UE_FORCEINLINE_HINT constexpr TTuple<std::decay_t<Types>...> MakeTuple(Types&&... Args)
 {
 	return UE::Core::Private::Tuple::MakeTupleImpl<std::decay_t<Types>...>(Forward<Types>(Args)...);
 }

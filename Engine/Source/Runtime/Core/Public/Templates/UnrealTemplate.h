@@ -740,7 +740,7 @@ T&& DeclVal();
  * @return The object converted to the specified type.
  */
 template <typename T>
-UE_REWRITE T ImplicitConv(typename TIdentity<T>::Type Obj)
+UE_REWRITE constexpr T ImplicitConv(typename TIdentity<T>::Type Obj)
 {
 	return Obj;
 }

@@ -91,7 +91,7 @@ public:
 	// Public API
 
 	/** Construct an empty PackagePath */
-	FPackagePath() = default;
+	constexpr FPackagePath() = default;
 
 	// Copy/Move constructors/assignment
 

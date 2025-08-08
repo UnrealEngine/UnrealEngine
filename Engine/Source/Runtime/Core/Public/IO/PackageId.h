@@ -23,7 +23,7 @@ class FPackageId
 	inline explicit FPackageId(uint64 InId): Id(InId) {}
 
 public:
-	FPackageId() = default;
+	constexpr FPackageId() = default;
 
 	CORE_API static FPackageId FromName(const FName& Name);
 

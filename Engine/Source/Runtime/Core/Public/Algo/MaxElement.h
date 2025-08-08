@@ -11,7 +11,7 @@
 namespace AlgoImpl
 {
 	template <typename RangeType, typename ProjectionType, typename PredicateType>
-	typename TRangePointerType<RangeType>::Type MaxElementBy(RangeType& Range, ProjectionType Proj, PredicateType Pred)
+	constexpr typename TRangePointerType<RangeType>::Type MaxElementBy(RangeType& Range, ProjectionType Proj, PredicateType Pred)
 	{
 		typename TRangePointerType<RangeType>::Type Result = nullptr;
 
@@ -37,7 +37,7 @@ namespace Algo
 	 * @return A pointer to the maximum element, or nullptr if the range was empty.
 	 */
 	template <typename RangeType>
-	[[nodiscard]] UE_REWRITE auto MaxElement(RangeType&& Range)
+	[[nodiscard]] UE_REWRITE constexpr auto MaxElement(RangeType&& Range)
 		-> decltype(AlgoImpl::MaxElementBy(Range, FIdentityFunctor(), TLess<>()))
 	{
 		return AlgoImpl::MaxElementBy(Range, FIdentityFunctor(), TLess<>());

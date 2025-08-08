@@ -144,7 +144,7 @@ public:
 	static_assert(std::is_signed_v<SizeType>, "TArrayView only supports signed index types");
 
 	// Defaulted object behavior - we want compiler-generated functions rather than going through the generic range constructor.
-	[[nodiscard]] TArrayView(const TArrayView&) = default;
+	[[nodiscard]] constexpr TArrayView(const TArrayView&) = default;
 	TArrayView& operator=(const TArrayView&) = default;
 	~TArrayView() = default;
 

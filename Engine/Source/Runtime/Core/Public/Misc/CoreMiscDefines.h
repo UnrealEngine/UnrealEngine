@@ -156,6 +156,9 @@ enum EForceInit
 	ForceInitToZero
 };
 enum ENoInit {NoInit};
+// Used to add an explicitly consteval constructor when the default constructor for a type cannot
+// be made constexpr (e.g. we are attempting to avoid zero-initialization when constructing at runtime)
+enum EConstEval {ConstEval};
 enum EInPlace {InPlace};
 enum EPerElement {PerElement};
 

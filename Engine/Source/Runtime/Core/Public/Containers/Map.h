@@ -142,6 +142,10 @@ public:
 
 protected:
 	[[nodiscard]] TMapBase() = default;
+	[[nodiscard]] explicit consteval TMapBase(EConstEval)
+	: Pairs(ConstEval)
+	{
+	} 
 	[[nodiscard]] TMapBase(TMapBase&&) = default;
 	[[nodiscard]] TMapBase(const TMapBase&) = default;
 	TMapBase& operator=(TMapBase&&) = default;
@@ -1149,6 +1153,10 @@ protected:
 	typedef TMapBase<KeyType, ValueType, SetAllocator, KeyFuncs> Super;
 
 	[[nodiscard]] TSortableMapBase() = default;
+	[[nodiscard]] explicit consteval TSortableMapBase(EConstEval)
+	: Super(ConstEval)
+	{
+	}
 	[[nodiscard]] TSortableMapBase(TSortableMapBase&&) = default;
 	[[nodiscard]] TSortableMapBase(const TSortableMapBase&) = default;
 	TSortableMapBase& operator=(TSortableMapBase&&) = default;
@@ -1321,6 +1329,11 @@ public:
 	[[nodiscard]] TMap(const TMap&) = default;
 	TMap& operator=(TMap&&) = default;
 	TMap& operator=(const TMap&) = default;
+
+	[[nodiscard]] explicit consteval TMap(EConstEval)
+	: Super(ConstEval)
+	{
+	}
 
 	/** Constructor for moving elements from a TMap with a different SetAllocator */
 	template<typename OtherSetAllocator>
@@ -1882,7 +1895,7 @@ class TScriptMap
 	using DerivedType = std::conditional_t<std::is_void_v<InDerivedType>, TScriptMap, InDerivedType>;
 
 public:
-	[[nodiscard]] static FScriptMapLayout GetScriptLayout(int32 KeySize, int32 KeyAlignment, int32 ValueSize, int32 ValueAlignment)
+	[[nodiscard]] static constexpr FScriptMapLayout GetScriptLayout(int32 KeySize, int32 KeyAlignment, int32 ValueSize, int32 ValueAlignment)
 	{
 		FScriptMapLayout Result;
 

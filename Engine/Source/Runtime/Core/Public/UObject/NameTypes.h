@@ -59,8 +59,8 @@ struct FNameEntryId
 	using IntrusiveUnsetOptionalStateType = FNameEntryId;
 	
 	// Default initialize to be equal to NAME_None
-	FNameEntryId() : Value(0) {}
-	FNameEntryId(ENoInit) {}
+	constexpr FNameEntryId() : Value(0) {}
+	constexpr FNameEntryId(ENoInit) {}
 	explicit FNameEntryId(FIntrusiveUnsetOptionalState) : Value(~0u) {}
 
 	bool IsNone() const
@@ -954,7 +954,7 @@ public:
 	/**
 	 * Default constructor, initialized to None
 	 */
-	FORCEINLINE FName()
+	FORCEINLINE constexpr FName()
 #if !UE_FNAME_OUTLINE_NUMBER
 		: Number(NAME_NO_NUMBER_INTERNAL)
 #endif //!UE_FNAME_OUTLINE_NUMBER
@@ -964,7 +964,7 @@ public:
 	/**
 	 * Scary no init constructor, used for something obscure in UObjectBase
 	 */
-	explicit FName(ENoInit)
+	explicit constexpr FName(ENoInit)
 		: ComparisonIndex(NoInit)
 #if WITH_CASE_PRESERVING_NAME
 		, DisplayIndex(NoInit)

@@ -70,6 +70,10 @@ private:
 
 public:
 	[[nodiscard]] UE_STRING_CLASS() = default;
+	[[nodiscard]] explicit consteval UE_STRING_CLASS(EConstEval) 
+		: Data(ConstEval)
+	{
+	}
 	[[nodiscard]] UE_STRING_CLASS(UE_STRING_CLASS&&) = default;
 	[[nodiscard]] UE_STRING_CLASS(const UE_STRING_CLASS&) = default;
 	UE_STRING_CLASS& operator=(UE_STRING_CLASS&&) = default;

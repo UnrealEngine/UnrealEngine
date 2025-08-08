@@ -120,7 +120,7 @@ public:
 	/**
 	 * Default constructor - initializes the TUniquePtr to null.
 	 */
-	inline TUniquePtr()
+	inline constexpr TUniquePtr()
 		: Deleter()
 		, Ptr    (nullptr)
 	{
@@ -511,7 +511,7 @@ public:
 	/**
 	 * Default constructor - initializes the TUniquePtr to null.
 	 */
-	inline TUniquePtr()
+	inline constexpr TUniquePtr()
 		: Deleter()
 		, Ptr    (nullptr)
 	{
@@ -565,7 +565,7 @@ public:
 	/**
 	 * nullptr constructor - initializes the TUniquePtr to null.
 	 */
-	inline TUniquePtr(TYPE_OF_NULLPTR)
+	inline constexpr TUniquePtr(TYPE_OF_NULLPTR)
 		: Deleter()
 		, Ptr    (nullptr)
 	{
