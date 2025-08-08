@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#define CHEAP_RECT	0
-
 #include "DeferredShadingCommon.ush"
 #include "MonteCarlo.ush"
 #include "AreaLightCommon.ush"
@@ -52,200 +50,27 @@ float IntegrateLight( FRect Rect )
 	float NoL;
 	float Falloff;
 
-#if !CHEAP_RECT	// Optimized Lambert
+	// Optimized Lambert
 	float3 L = RectIrradianceLambert( 0, Rect, Falloff, NoL );
-#elif 1	// Karis
-	float3 L = RectIrradianceApproxKaris( 0, Rect, Falloff, NoL );
-#elif 1	// Lagarde
-	float3 L = RectIrradianceApproxLagarde( 0, Rect, Falloff, NoL );
-#else	// Drobot
-	float3 L = RectIrradianceApproxDrobot( 0, Rect, Falloff, NoL );
-#endif
 	
 	return Falloff;
 }
 
-FAreaLightIntegrateContext CreateRectIntegrateContext( float Roughness, half3 N, half3 V, FRect Rect, FRectTexture SourceTexture )
+FAreaLight CreateAreaLight( float Roughness, half3 N, half3 V, FRect Rect, FRectTexture SourceTexture )
 {
-	float NoL = 0;
-	float Falloff = 0;
+	FAreaLight AreaLight = InitAreaLight();
+
+	AreaLight.DiffuseL = RectIrradianceLambert( N, Rect, AreaLight.Falloff, AreaLight.NoL );
+	AreaLight.SpecularL = AreaLight.DiffuseL;
+	AreaLight.FalloffColor = SampleSourceTexture( AreaLight.DiffuseL, Rect, SourceTexture );
 	
-	FAreaLightIntegrateContext Out = InitAreaLightIntegrateContext();
+	AreaLight.Rect = Rect;
+	AreaLight.Texture = SourceTexture;
 
-#if !CHEAP_RECT	// Optimized Lambert
-	float3 L = RectIrradianceLambert( N, Rect, Falloff, NoL );
-#elif 1	// Karis
-	float3 L = RectIrradianceApproxKaris( N, Rect, Falloff, NoL );
-#elif 1	// Lagarde
-	float3 L = RectIrradianceApproxLagarde( N, Rect, Falloff, NoL );
-#else	// Drobot
-	float3 L = RectIrradianceApproxDrobot( N, Rect, Falloff, NoL );
-#endif
+	SetIsRectLight(AreaLight, true);
+	SetAreaLightDiffuseMicroReflWeight(AreaLight, 0.0);
 
-#if CHEAP_RECT
-	float3 R = reflect( -V, N );
-
-#if 0
-	float NoV = saturate( dot( N, V ) );
-
-	L = lerp( L, R, saturate( -2*dot( Rect.Axis[2], R ) ) );
-	L = normalize( L );
-
-	UNROLL
-	for( int k = 0; k < 2; k++ )
-	{
-#if 1
-		float NoL = dot( N, L );
-		float NoV = dot( N, V );
-		float VoL = dot( V, L );
-		float NoHInvLenH = ( NoL + NoV ) / ( 2 + 2*VoL );
-		float3 Gradient = ( ( N - L*NoL ) - ( V - L*VoL ) * NoHInvLenH ) * (2*NoHInvLenH);
-#else
-		float RoL = dot( R, L );
-		float3 Gradient = 2 * RoL * ( R - L * RoL );
-#endif
-
-		Gradient -= Rect.Axis[2] * dot( Rect.Axis[2], Gradient );
-		Gradient = lerp( Gradient, 0, (1 - NoV) * saturate( 2*dot( Rect.Axis[2], L ) ) );
-
-		L = ClampToRect( L + Gradient * ( 2.0 / ( 2.0 + k ) ), Rect );
-	}
-#elif 1
-	float3 Ls = L;
-
-	float3 v[4];
-	v[0] = Rect.Origin - Rect.Axis[0] * Rect.Extent.x - Rect.Axis[1] * Rect.Extent.y;
-	v[1] = Rect.Origin + Rect.Axis[0] * Rect.Extent.x - Rect.Axis[1] * Rect.Extent.y;
-	v[2] = Rect.Origin + Rect.Axis[0] * Rect.Extent.x + Rect.Axis[1] * Rect.Extent.y;
-	v[3] = Rect.Origin - Rect.Axis[0] * Rect.Extent.x + Rect.Axis[1] * Rect.Extent.y;
-
-	float3 e0 = v[0];
-	float3 e1 = v[1];
-
-	float3 MinEdgeN = 0;
-	float  MinEdgeCos = 1;
-
-	UNROLL
-	for( uint i = 0; i < 4; i++ )
-	{
-		float3 v0 = v[i];
-		float3 v1 = v[ (i+1) % 4 ];
-
-		float3 EdgeN = normalize( cross( v0, v1 ) );
-		float  EdgeCos = dot( R, EdgeN );
-
-		if( EdgeCos < MinEdgeCos )
-		{
-			MinEdgeN   = EdgeN;
-			MinEdgeCos = EdgeCos;
-
-			e0 = v0;
-			e1 = v1;
-		}
-	}
-
-	if( MinEdgeCos > 0 )
-	{
-		Ls = R;
-	}
-	else
-	{
-#if 0
-		Ls = SmallestAnglePointOnLineToRay( e0, e1, length( e0 - e1 ), R );
-#else
-		float3 Rp = R - MinEdgeCos * MinEdgeN;
-		if(		dot( cross( Rp, e0 ), R ) < 0 )	Ls = e0;
-		else if(dot( cross( e1, Rp ), R ) < 0 )	Ls = e1;
-		else									Ls = Rp;
-#endif
-		Ls = normalize( Ls );
-	}
-
-	float a = Pow2( GBuffer.Roughness );
-	//L = lerp( Ls, L, a );
-	L = normalize( Ls );
-#else
-	L = R;
-	if( !RayHitRect( R, Rect ) )
-	{
-		float3 MaxL = R;
-		float  MaxNoH = -1;
-
-		uint NumSteps = 128;
-		for( uint i = 0; i < NumSteps; i++ )
-		{
-			float Theta = (2*PI) * i / (float)NumSteps;
-			float2 p;
-			p.x = cos( Theta );
-			p.y = sin( Theta );
-
-			p.xy /= dot( 1, abs(p) );
-			float2 PointInRect = float2( p.x + p.y, p.x - p.y ) * Rect.Extent;
-
-			//0.5 * sqrt( 2 + (2*sqrt(2.0)) * 
-
-			float3 ToRect = Rect.Origin;
-			ToRect += PointInRect.x * Rect.Axis[0];
-			ToRect += PointInRect.y * Rect.Axis[1];
-
-			L = normalize( ToRect );
-			
-			float RoL = dot( R, L );
-
-			BxDFContext Context;
-			Context.Init( N, V, L );
-
-			if( Context.NoH > MaxNoH )
-			{
-				MaxNoH = Context.NoH;
-				MaxL = L;
-			}
-		}
-
-		L = MaxL;
-	}
-
-	for( int k = 0; k < 0; k++ )
-	{
-		float NoL = dot( N, L );
-		float NoV = dot( N, V );
-		float VoL = dot( V, L );
-		float NoHInvLenH = ( NoL + NoV ) / ( 2 + 2*VoL );
-		float3 Gradient = ( ( N - L*NoL ) - ( V - L*VoL ) * NoHInvLenH ) * (2*NoHInvLenH);
-
-		L = ClampToRect( L + Gradient * ( 2.0 / ( 2.0 + k ) ), Rect );
-	}
-#endif
-	
-	Out.AreaLight.SphereSinAlpha = sqrt( Falloff * (1.0 / PI) );
-	Out.AreaLight.SphereSinAlphaSoft = 0;
-	Out.AreaLight.LineCosSubtended = 1;
-	Out.AreaLight.FalloffColor = 1;
-	Out.AreaLight.Rect = Rect;
-	Out.AreaLight.Texture = SourceTexture;
-	Out.AreaLight.IsRectAndDiffuseMicroReflWeight = 0;
-	SetIsRectLight(Out.AreaLight, false);
-	SetAreaLightDiffuseMicroReflWeight(Out.AreaLight, 0.0);
-	Out.L = L;
-	Out.NoL = NoL;
-	Out.Falloff = Falloff;
-#else
-	float3 FalloffColor = SampleSourceTexture( L, Rect, SourceTexture );
-
-	Out.AreaLight.SphereSinAlpha = 0;
-	Out.AreaLight.SphereSinAlphaSoft = 0;
-	Out.AreaLight.LineCosSubtended = 1;
-	Out.AreaLight.FalloffColor = FalloffColor;
-	Out.AreaLight.Rect = Rect;
-	Out.AreaLight.Texture = SourceTexture;
-	Out.AreaLight.IsRectAndDiffuseMicroReflWeight = 0;
-	SetIsRectLight(Out.AreaLight, true);
-	SetAreaLightDiffuseMicroReflWeight(Out.AreaLight, 0.0);
-	Out.L = L;
-	Out.NoL = NoL;
-	Out.Falloff = Falloff;
-#endif
-	return Out;
+	return AreaLight;
 }
 
 FDirectLighting IntegrateBxDF(FGBufferData GBuffer, half3 N, half3 V, FRect Rect, FShadowTerms Shadow, FRectTexture SourceTexture)
@@ -258,9 +83,9 @@ FDirectLighting IntegrateBxDF(FGBufferData GBuffer, half3 N, half3 V, FRect Rect
 	FDirectLighting Out = (FDirectLighting)0;
 	if (IsRectVisible(Rect) && Distance > 0.001f)
 	{
-		FAreaLightIntegrateContext Context = CreateRectIntegrateContext(GBuffer.Roughness, N, V, Rect, SourceTexture);
+		FAreaLight AreaLight = CreateAreaLight(GBuffer.Roughness, N, V, Rect, SourceTexture);
 		GBuffer.Roughness = max(GBuffer.Roughness, 0.02);
-		Out = IntegrateBxDF(GBuffer, N, V, Context.L, Context.Falloff, Context.NoL, Context.AreaLight, Shadow);
+		Out = IntegrateBxDF(GBuffer, N, V, AreaLight, Shadow);
 	}
 	return Out;
 }
@@ -342,7 +167,8 @@ FDirectLighting IntegrateBxDF( FGBufferData GBuffer, half3 N, half3 V, FRect Rec
 			float NoH = saturate( dot(N, H) );
 			float VoH = saturate( dot(V, H) );
 
-			if( NoL > 0 && VoH > 0 )
+			//if( NoL > 0 && VoH > 0 )
+			if( VoH > 0 )
 			{
 				// Intersect ray with plane
 				float t = dot( Rect.Axis[2], Rect.Origin ) / dot( Rect.Axis[2], L );

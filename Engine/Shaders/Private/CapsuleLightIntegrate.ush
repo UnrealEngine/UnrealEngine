@@ -10,7 +10,6 @@
 #include "CapsuleLightSampling.ush"
 #include "SobolRandom.ush"
 
-// Should this be SH instead?
 float IntegrateLight( FCapsuleLight Capsule, bool bInverseSquared )
 {
 	float Falloff;
@@ -18,9 +17,9 @@ float IntegrateLight( FCapsuleLight Capsule, bool bInverseSquared )
 	BRANCH
 	if( Capsule.Length > 0 )
 	{
-		float NoL;
 		float LineCosSubtended = 1;
-		LineIrradiance( 0, Capsule.LightPos[0], Capsule.LightPos[1], Capsule.DistBiasSqr, LineCosSubtended, Falloff, NoL );
+		half3 L;
+		LineIrradiance( Capsule.LightPos[0], Capsule.LightPos[1], Capsule.DistBiasSqr, LineCosSubtended, Falloff, L );
 	}
 	else
 	{
@@ -34,13 +33,9 @@ float IntegrateLight( FCapsuleLight Capsule, bool bInverseSquared )
 	return Falloff;
 }
 
-FAreaLightIntegrateContext CreateCapsuleIntegrateContext(float Roughness, half3 N, half3 V, FCapsuleLight Capsule, bool bInverseSquared )
+FAreaLight CreateAreaLight(float Roughness, half3 N, half3 V, FCapsuleLight Capsule, bool bInverseSquared )
 {
-	FAreaLightIntegrateContext Out = InitAreaLightIntegrateContext();
-
-	float NoL;
-	float Falloff;
-	float LineCosSubtended = 1;
+	FAreaLight AreaLight = InitAreaLight();
 
 	// Clip to horizon
 	//float NoP0 = dot( N, Capsule.LightPos[0] );
@@ -51,26 +46,28 @@ FAreaLightIntegrateContext CreateCapsuleIntegrateContext(float Roughness, half3 
 	BRANCH
 	if( Capsule.Length > 0 )
 	{
-		LineIrradiance( N, Capsule.LightPos[0], Capsule.LightPos[1], Capsule.DistBiasSqr, LineCosSubtended, Falloff, NoL );
+		LineIrradiance( Capsule.LightPos[0], Capsule.LightPos[1], Capsule.DistBiasSqr, AreaLight.LineCosSubtended, AreaLight.Falloff, AreaLight.DiffuseL );
+		AreaLight.NoL = dot( N, AreaLight.DiffuseL );
+		AreaLight.DiffuseL = normalize( AreaLight.DiffuseL );
 	}
 	else
 	{
 		float DistSqr = dot( Capsule.LightPos[0], Capsule.LightPos[0] );
-		Falloff = rcp( DistSqr + Capsule.DistBiasSqr );
+		AreaLight.Falloff = rcp( DistSqr + Capsule.DistBiasSqr );
 
-		float3 L = Capsule.LightPos[0] * rsqrt( DistSqr );
-		NoL = dot( N, L );
+		AreaLight.DiffuseL = Capsule.LightPos[0] * rsqrt( DistSqr );
+		AreaLight.NoL = dot( N, AreaLight.DiffuseL );
 	}
 
 	if( Capsule.Radius > 0 )
 	{
 		// TODO Use capsule area?
-		float SinAlphaSqr = saturate( Pow2( Capsule.Radius ) * Falloff );
-		NoL = SphereHorizonCosWrap( NoL, SinAlphaSqr );
+		float SinAlphaSqr = saturate( Pow2( Capsule.Radius ) * AreaLight.Falloff );
+		AreaLight.NoL = SphereHorizonCosWrap( AreaLight.NoL, SinAlphaSqr );
 	}
 
-	NoL = saturate( NoL );
-	Falloff = bInverseSquared ? Falloff : 1;
+	AreaLight.NoL = saturate( AreaLight.NoL );
+	AreaLight.Falloff = bInverseSquared ? AreaLight.Falloff : 1;
 
 	float3 ToLight = Capsule.LightPos[0];
 	if( Capsule.Length > 0 )
@@ -90,36 +87,29 @@ FAreaLightIntegrateContext CreateCapsuleIntegrateContext(float Roughness, half3 
 
 	float DistSqr = dot( ToLight, ToLight );
 	float InvDist = rsqrt( DistSqr );
-	float3 L = ToLight * InvDist;
+	AreaLight.SpecularL = ToLight * InvDist;
 	
-	Roughness = max( Roughness, View.MinRoughness );
 	float a = Pow2( Roughness );
     
-	// Diffuse micro refelction contribution will softly fade out when th light become an area light.
+	// Diffuse micro reflection contribution will softly fade out when th light become an area light.
 	// We only based this assumption based on the light size.
 	const float SizeFadesOutDiffuseMicroRefl = 20.0;
 
-	Out.AreaLight.SphereSinAlpha = saturate( Capsule.Radius * InvDist * (1 - a) );
-	Out.AreaLight.SphereSinAlphaSoft = saturate( Capsule.SoftRadius * InvDist );
-	Out.AreaLight.LineCosSubtended = LineCosSubtended;
-	Out.AreaLight.FalloffColor = 1;
-	Out.AreaLight.Rect = (FRect)0;
-	Out.AreaLight.Texture = InitRectTexture();
-	Out.AreaLight.IsRectAndDiffuseMicroReflWeight = 0;
-	SetIsRectLight(Out.AreaLight, false);
-	SetAreaLightDiffuseMicroReflWeight(Out.AreaLight, saturate(1.0f - max(Capsule.Length, Capsule.Radius) / SizeFadesOutDiffuseMicroRefl));
-	Out.NoL = NoL;
-	Out.Falloff = Falloff;	
-	Out.L = L;
-	return Out;
+	AreaLight.SphereSinAlpha = saturate( Capsule.Radius * InvDist * (1 - a) );
+	AreaLight.SphereSinAlphaSoft = saturate( Capsule.SoftRadius * InvDist );
+
+	SetIsRectLight(AreaLight, false);
+	SetAreaLightDiffuseMicroReflWeight(AreaLight, saturate(1.0f - max(Capsule.Length, Capsule.Radius) / SizeFadesOutDiffuseMicroRefl));
+
+	return AreaLight;
 }
 
 
 FDirectLighting IntegrateBxDF( FGBufferData GBuffer, half3 N, half3 V, FCapsuleLight Capsule, FShadowTerms Shadow, bool bInverseSquared )
 {
 	GBuffer.Roughness = max( GBuffer.Roughness, View.MinRoughness );
-	FAreaLightIntegrateContext Context = CreateCapsuleIntegrateContext(GBuffer.Roughness, N, V, Capsule, bInverseSquared);
-	return IntegrateBxDF( GBuffer, N, V, Context.L, Context.Falloff, Context.NoL, Context.AreaLight, Shadow );
+	FAreaLight AreaLight = CreateAreaLight(GBuffer.Roughness, N, V, Capsule, bInverseSquared);
+	return IntegrateBxDF( GBuffer, N, V, AreaLight, Shadow );
 }
 
 FDirectLighting IntegrateBxDF( FGBufferData GBuffer, half3 N, half3 V, FCapsuleLight Capsule, FShadowTerms Shadow, uint2 SVPos )
@@ -150,20 +140,16 @@ FDirectLighting IntegrateBxDF( FGBufferData GBuffer, half3 N, half3 V, FCapsuleL
 		16,	// Light area
 	};
 	
-	uint2 SobolBase = SobolPixel( SVPos );
-	uint2 SobolFrame = SobolIndex( SobolBase, View.StateFrameIndexMod8, 3 );
-	
 	UNROLL
 	for( uint Set = 0; Set < NumSets; Set++ )
 	{
 		LOOP
 		for( uint i = 0; i < NumSamples[ Set ]; i++ )
 		{
-			uint2 Random = Rand3DPCG16( uint3( SVPos.xy, View.Random ^ Set ) ).xy;
+			FRandomSequence RandSequence = RandomSequenceCreate( uint3( SVPos.xy, View.StateFrameIndex ), i, NumSamples[ Set ] );
+			RandSequence.SampleSeed = StrongIntegerHash( Set );
 
-			float2 E = float2( SobolIndex( SobolFrame, i << 3 ) ) / 0x10000;
-			//float2 E = Hammersley( i, NumSamples[ Set ], Random );
-			//float2 E = CorrelatedMultiJitter2D( i, NumSamples[ Set ], Random.x );
+			float2 E = RandSequence.Get2D();
 			
 			float3 L, H;
 			if( Set == 0 )
@@ -243,10 +229,13 @@ FDirectLighting IntegrateBxDF( FGBufferData GBuffer, half3 N, half3 V, FCapsuleL
 			float NoH = saturate( dot(N, H) );
 			float VoH = saturate( dot(V, H) );
 
-			if( NoL > 0 && VoH > 0 )
+			//if( NoL > 0 && VoH > 0 )
+			if( VoH > 0 )
 			{
 				{
-					if (CapsuleTest(L, ToLight, CapsuleAxis, Pow2(Capsule.Radius), Capsule.Length) > 0)
+					float3 ToSphere = ClosestPointLineToRay( Capsule.LightPos[0], Capsule.LightPos[1], Capsule.Length, L );
+
+					if( length2( cross( L, ToSphere ) ) > Pow2( Capsule.Radius ) )
 					{
 						// Ray misses sphere
 						continue;

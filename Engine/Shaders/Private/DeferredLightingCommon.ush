@@ -546,7 +546,7 @@ float3 GetIrradianceForLight(FDeferredLightData LightData, float3 WorldNormal,	f
 
 	if (LightData.bRadialLight)
 	{
-		FAreaLightIntegrateContext Context = (FAreaLightIntegrateContext) 0;
+		FAreaLight AreaLight = InitAreaLight();
 		float LightMask = GetLocalLightAttenuation(TranslatedWorldPosition, LightData, ToLight, L);
 
 		float Attenuation = 0.0f;
@@ -561,20 +561,20 @@ float3 GetIrradianceForLight(FDeferredLightData LightData, float3 WorldNormal,	f
 			if (IsRectVisible(Rect))
 			{
 				const FRectTexture SourceTexture = ConvertToRectTexture(LightData);
-				Context = CreateRectIntegrateContext(Roughness, WorldNormal, V, Rect, SourceTexture);
+				AreaLight = CreateAreaLight(Roughness, WorldNormal, V, Rect, SourceTexture);
 			}
 		}
 		else
 		{
 			FCapsuleLight Capsule = GetCapsule(ToLight, LightData);
 			Capsule.DistBiasSqr = 0;
-			Context = CreateCapsuleIntegrateContext(Roughness, WorldNormal, V, Capsule, LightData.bInverseSquared);
+			AreaLight = CreateAreaLight(Roughness, WorldNormal, V, Capsule, LightData.bInverseSquared);
 			Attenuation = IntegrateLight(Capsule, LightData.bInverseSquared);
 		}
 
 		CombinedAttenuation = Attenuation * LightMask;
-		AreaLightFalloffColor = Context.AreaLight.FalloffColor;
-		NoL = Context.NoL;
+		AreaLightFalloffColor = AreaLight.FalloffColor;
+		NoL = AreaLight.NoL;
 	}
 
 	return LightColor * AreaLightFalloffColor * (CombinedAttenuation * NoL * LightData.DiffuseScale);

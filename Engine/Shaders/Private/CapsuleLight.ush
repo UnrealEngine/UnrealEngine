@@ -2,23 +2,6 @@
 
 #pragma once
 
-float SmoothMin( float a, float b, float k )
-{
-	float h = saturate( 0.5 + (0.5 / k) * (b - a) );
-	return lerp( b, a, h ) - k * (h - h*h);
-}
-
-float SmoothMax( float a, float b, float k )
-{
-	return SmoothMin( a, b, -k );
-}
-
-float SmoothClamp( float x, float Min, float Max, float k )
-{
-	return SmoothMin( SmoothMax( x, Min, k ), Max, k );
-	//return min( max( x, Min ), Max );
-}
-
 struct FCapsuleLight
 {
 	float3	LightPos[2];
@@ -41,7 +24,6 @@ float3 ClosestPointLineToPoint( float3 Line0, float3 Line1, float Length )
 {
 	float3 Line01 = Line1 - Line0;
 	return Line0 + Line01 * saturate( -dot( Line01, Line0 ) / Pow2( Length ) );
-	//return Line0 + Line01 * SmoothClamp( -dot( Line01, Line0 ) / Pow2( Length ), 0, 1, 0.5 );
 }
 
 // Closest point on line segment to ray
@@ -75,7 +57,7 @@ float3 SmallestAnglePointOnLineToRay( float3 Line0, float3 Line1, float Length, 
 	return Line0 + t * Line01;
 }
 
-float3 LineIrradiance( float3 N, float3 Line0, float3 Line1, float DistanceBiasSqr, out float CosSubtended, out float BaseIrradiance, out float NoL )
+void LineIrradiance( float3 Line0, float3 Line1, float DistanceBiasSqr, out float CosSubtended, out float Falloff, out half3 L )
 {
 	float LengthSqr0 = dot( Line0, Line0 );
 	float LengthSqr1 = dot( Line1, Line1 );
@@ -84,11 +66,8 @@ float3 LineIrradiance( float3 N, float3 Line0, float3 Line1, float DistanceBiasS
 	float InvLength01 = InvLength0 * InvLength1;
 
 	CosSubtended = dot( Line0, Line1 ) * InvLength01;
-	BaseIrradiance = InvLength01 / ( CosSubtended * 0.5 + 0.5 + DistanceBiasSqr * InvLength01 );
-	NoL = 0.5 * ( dot(N, Line0) * InvLength0 + dot(N, Line1) * InvLength1 );
-	
-	float3 VectorIrradiance = ( BaseIrradiance * 0.5 ) * ( Line0 * InvLength0 + Line1 * InvLength1 );
-	return VectorIrradiance;
+	Falloff = InvLength01 / ( CosSubtended * 0.5 + 0.5 + DistanceBiasSqr * InvLength01 );
+	L = 0.5 * ( Line0 * InvLength0 + Line1 * InvLength1 );
 }
 
 // Alpha is half of angle of spherical cap
