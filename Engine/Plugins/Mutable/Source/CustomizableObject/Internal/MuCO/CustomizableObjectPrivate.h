@@ -281,6 +281,11 @@ public:
 
 		int32 SkippedMips = 0;
 
+#if WITH_EDITORONLY_DATA
+		// TODO: Remove this bool and make the actual generation of the textures a step prior to the build of the materials
+		bool bIsBake = false;
+#endif
+		
 		bool operator==(const FId&) const = default;
 
 		friend uint32 GetTypeHash(const FId& Key);

@@ -3323,15 +3323,18 @@ namespace impl
 		//
 		// If the program aborted, AreAnyLoadsPending may return true, as the program doesn't cancel
 		// its own loads on exit (maybe it should?)
-
-		// Do not update the CachedTextures during a bake as we do not want the instance update to use cached textures
-		if (!OperationData->bBake)
+		
 		{
 			FTextureCache& TextureCache = CustomizableObject->GetPrivate()->TextureCache;
 		
 			for (const FInstanceUpdateData::FImage& Image : OperationData->InstanceUpdateData.Images)
 			{
-				if (const UTexture2D* Texture = TextureCache.Get(FTextureCache::FId(Image.ImageID, OperationData->MipsToSkip)))
+#if	WITH_EDITOR
+				const FTextureCache::FId TextureCacheKey = FTextureCache::FId(Image.ImageID, OperationData->MipsToSkip, OperationData->bBake);
+#else
+				const FTextureCache::FId TextureCacheKey = FTextureCache::FId(Image.ImageID, OperationData->MipsToSkip);
+#endif
+				if (const UTexture2D* Texture = TextureCache.Get(TextureCacheKey))
 				{
 					OperationData->Objects.Add(TStrongObjectPtr(Texture));
 					OperationData->CachedTextures.Add(Image.ImageID);
