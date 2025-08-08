@@ -564,6 +564,15 @@ namespace UnrealBuildTool
 					return false;
 				}
 			}
+			else if (CompilerVersion.StartsWith('<') && VersionNumber.TryParse(CompilerVersion[1..], out VersionNumber? LessThanToolChainVersion))
+			{
+				ToolChain = SelectToolChain(ToolChains.Where(x => x.Version < LessThanToolChainVersion && x.Family < LessThanToolChainVersion), x => x, Architecture);
+				if (ToolChain == null || !(ToolChain.Version < LessThanToolChainVersion || ToolChain.Family < LessThanToolChainVersion))
+				{
+					DumpToolChains(ToolChains, x => x.ThenByDescending(x => x.Version < LessThanToolChainVersion).ThenByDescending(x => x.Family < LessThanToolChainVersion), Architecture, Logger);
+					throw new BuildException("Unable to find valid <{0} C++ toolchain for {1} {2}", LessThanToolChainVersion, Compiler, Architecture.ToString());
+				}
+			}
 			else if (VersionNumber.TryParse(CompilerVersion, out VersionNumber? ToolChainVersion))
 			{
 				ToolChain = SelectToolChain(ToolChains, x => x.ThenByDescending(x => x.Version == ToolChainVersion).ThenByDescending(x => x.Family == ToolChainVersion), Architecture);
