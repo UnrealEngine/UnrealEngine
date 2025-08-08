@@ -12,6 +12,11 @@ class IToolsContextRenderAPI;
 namespace UE {
 namespace Geometry {
 
+class FDynamicMesh3;
+template<typename T> class TMeshAABBTree3;
+typedef TMeshAABBTree3<FDynamicMesh3> FDynamicMeshAABBTree3;
+
+
 namespace SplineUtil {
 
 	// Used for DrawSpline()
@@ -32,6 +37,18 @@ namespace SplineUtil {
 	};
 
 	MODELINGCOMPONENTS_API void DrawSpline(const USplineComponent& SplineComp, IToolsContextRenderAPI& RenderAPI, const FDrawSplineSettings& Settings);
+
+	/**
+	* Iteratively subdivide and project a spline so that it lies on the given surface.
+	* NOTE: Point tangents for newly added points are computed using the spline derivative and local surface tangent plane. Rotations and Scales are not handled by this function.
+	*/
+	MODELINGCOMPONENTS_API void ProjectSplineToSurface(FInterpCurveVector& OutputSpline,
+		const FInterpCurveVector& InputSpline,
+		const UE::Geometry::FDynamicMeshAABBTree3& SurfaceAABBTree, 
+		const FTransform& SplineTransform, 
+		const FTransform& MeshTransform, 
+		double RelativeErrorThreshold = 0.1,
+		int32 MaxNewPoints = 100);
 
 }
 }
