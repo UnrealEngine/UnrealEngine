@@ -793,16 +793,21 @@ void FAssetFileContextMenu::MakeAssetLocalizationSubMenu(UToolMenu* Menu)
 				if (FPackageLocalizationUtil::ConvertSourceToLocalized(ObjectPath, CurrentCulture->GetName(), LocalizedObjectPath))
 				{
 					// Does this localized asset already exist?
-					FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-					FAssetData LocalizedAssetData = AssetRegistryModule.Get().GetAssetByObjectPath(FSoftObjectPath(LocalizedObjectPath));
+					// Need to check for both UE and Verse style identifiers, as both may be in use
+					FAssetData LocalizedAssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(LocalizedObjectPath));
+					if (!LocalizedAssetData.IsValid())
+					{
+						if (const FString VerseIdentifier = CurrentCulture->GetVerseIdentifier();
+							VerseIdentifier != CurrentCulture->GetName())
+						{
+							verify(FPackageLocalizationUtil::ConvertSourceToLocalized(ObjectPath, VerseIdentifier, LocalizedObjectPath));
+							LocalizedAssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(LocalizedObjectPath));
+						}
+					}
 
 					if (LocalizedAssetData.IsValid())
 					{
 						LocalizedAssetsStateForCulture.CurrentAssets.Add(FSoftObjectPath(LocalizedObjectPath));
-					}
-					else
-					{
-						LocalizedAssetsStateForCulture.NewAssets.Add(FSoftObjectPath(LocalizedObjectPath));
 					}
 				}
 			}
@@ -1016,8 +1021,9 @@ void FAssetFileContextMenu::ExecuteCreateLocalizedAsset(TSet<FSoftObjectPath> In
 			continue;
 		}
 
+		// Always create new assets using the preferred on-disk culture identifier for this project
 		FString LocalizedPackageName;
-		if (!FPackageLocalizationUtil::ConvertSourceToLocalized(SourceAssetObject->GetOutermost()->GetPathName(), InLocalizedAssetsStateForCulture.Culture->GetName(), LocalizedPackageName))
+		if (!FPackageLocalizationUtil::ConvertSourceToLocalized(SourceAssetObject->GetOutermost()->GetPathName(), InLocalizedAssetsStateForCulture.Culture->GetPreferredOnDiskIdentifier(), LocalizedPackageName))
 		{
 			continue;
 		}

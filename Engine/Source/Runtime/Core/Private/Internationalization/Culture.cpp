@@ -219,6 +219,33 @@ FString FCulture::CultureNameFromVerseIdentifier(const FString& VerseIdentifer)
 	return Result;
 }
 
+ECultureIdentifierType FCulture::GetPreferredOnDiskIdentifierType()
+{
+	checkf(GConfig && GConfig->IsReadyForUse(), TEXT("FCulture::GetPreferredOnDiskIdentifierType called before the config system was initialized!"));
+
+	static const ECultureIdentifierType IdentifierType = 
+		[]()
+		{
+			if (FString IdentifierTypeStr;
+				GConfig->GetString(TEXT("Internationalization"), TEXT("PreferredOnDiskCultureIdentifierType"), IdentifierTypeStr, GEngineIni))
+			{
+				if (IdentifierTypeStr == TEXTVIEW("Verse"))
+				{
+					return ECultureIdentifierType::Verse;
+				}
+			}
+			return ECultureIdentifierType::UE;
+		}();
+	return IdentifierType;
+}
+
+const FString& FCulture::GetPreferredOnDiskIdentifier() const
+{
+	return GetPreferredOnDiskIdentifierType() == ECultureIdentifierType::Verse
+		? GetVerseIdentifier()
+		: GetName();
+}
+
 const FString& FCulture::GetName() const
 {
 	return CachedName;

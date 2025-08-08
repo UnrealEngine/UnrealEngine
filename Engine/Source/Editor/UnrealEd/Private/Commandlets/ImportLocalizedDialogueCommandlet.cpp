@@ -1,21 +1,23 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Commandlets/ImportLocalizedDialogueCommandlet.h"
-#include "Modules/ModuleManager.h"
-#include "Misc/PackageName.h"
+
 #include "AssetRegistry/AssetData.h"
-#include "Sound/SoundWave.h"
-#include "Misc/Paths.h"
-#include "Misc/App.h"
-#include "UObject/MetaData.h"
-#include "EditorFramework/AssetImportData.h"
-#include "Sound/DialogueWave.h"
-#include "Utils.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AudioCompressionSettingsUtils.h"
+#include "AudioEditorModule.h"
+#include "EditorFramework/AssetImportData.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
-#include "AudioEditorModule.h"
-#include "AudioCompressionSettingsUtils.h"
+#include "Internationalization/Culture.h"
+#include "Misc/App.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
+#include "Sound/DialogueWave.h"
+#include "Sound/SoundWave.h"
+#include "UObject/MetaData.h"
+#include "Utils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ImportLocalizedDialogueCommandlet)
 
@@ -165,36 +167,45 @@ int32 UImportLocalizedDialogueCommandlet::Main(const FString& Params)
 		return -1;
 	}
 
+	// Paths to scan for existing localized dialogue and sound waves
+	TArray<FName> LocalizedDialogueWavePathsToSearch;
+	TArray<FName> LocalizedSoundWavePathsToSearch;
+
 	// Build up the culture specific import info
 	TMap<FString, FCultureImportInfo> CultureImportInfoMap;
 	for (const FString& CultureName : CulturesToGenerate)
 	{
+		FString PreferredCultureIdentifier = CultureName;
+		if (FCulture::GetPreferredOnDiskIdentifierType() == ECultureIdentifierType::Verse)
+		{
+			PreferredCultureIdentifier = FCulture::CultureNameToVerseIdentifier(CultureName);
+		}
+
 		FCultureImportInfo& CultureImportInfo = CultureImportInfoMap.Add(CultureName);
 		CultureImportInfo.Name = CultureName;
 		CultureImportInfo.AudioPath = RawAudioPath / CultureName;
 		CultureImportInfo.ArchiveFileName = SourcePath / CultureName / ArchiveName;
-		CultureImportInfo.LocalizedRootContentPath = RootContentDir / TEXT("L10N") / CultureName;
-		CultureImportInfo.LocalizedRootPackagePath = RootAssetPath / TEXT("L10N") / CultureName;
+		CultureImportInfo.LocalizedRootContentPath = RootContentDir / TEXT("L10N") / PreferredCultureIdentifier;
+		CultureImportInfo.LocalizedRootPackagePath = RootAssetPath / TEXT("L10N") / PreferredCultureIdentifier;
 		CultureImportInfo.LocalizedImportedDialoguePackagePath = CultureImportInfo.LocalizedRootPackagePath / ImportedDialogueFolder;
 		CultureImportInfo.bIsNativeCulture = CultureName == NativeCulture;
+
+		// Need to check for both UE and Verse style identifiers, as both may be in use
+		LocalizedDialogueWavePathsToSearch.Add(*CultureImportInfo.LocalizedRootPackagePath);
+		LocalizedSoundWavePathsToSearch.Add(*CultureImportInfo.LocalizedImportedDialoguePackagePath);
+		if (PreferredCultureIdentifier != CultureName)
+		{
+			LocalizedDialogueWavePathsToSearch.Add(*(RootAssetPath / TEXT("L10N") / CultureName));
+			LocalizedSoundWavePathsToSearch.Add(*(RootAssetPath / TEXT("L10N") / CultureName / ImportedDialogueFolder));
+		}
 	}
 
 	// Find all of the existing localized dialogue and sound waves - we'll keep track of which ones we process so we can delete any that are no longer needed
 	TArray<FAssetData> LocalizedAssetsToPotentiallyDelete;
 	{
-		TArray<FName> LocalizedDialogueWavePathsToSearch;
-		TArray<FName> LocalizedSoundWavePathsToSearch;
-
 		// We always add the source imported dialogue folder to ensure we clean it up correctly if we change the "import native as source" option
 		// This is also why we always add the native culture, even though only one will be in use at any one time
 		LocalizedSoundWavePathsToSearch.Add(*(RootAssetPath / ImportedDialogueFolder));
-
-		for (const auto& CultureImportInfoPair : CultureImportInfoMap)
-		{
-			const FCultureImportInfo& CultureImportInfo = CultureImportInfoPair.Value;
-			LocalizedDialogueWavePathsToSearch.Add(*CultureImportInfo.LocalizedRootPackagePath);
-			LocalizedSoundWavePathsToSearch.Add(*CultureImportInfo.LocalizedImportedDialoguePackagePath);
-		}
 
 		FLocalizedAssetUtil::GetAssetsByPathAndClass(AssetRegistry, LocalizedDialogueWavePathsToSearch, UDialogueWave::StaticClass()->GetClassPathName(), /*bIncludeLocalizedAssets*/true, LocalizedAssetsToPotentiallyDelete);
 		FLocalizedAssetUtil::GetAssetsByPathAndClass(AssetRegistry, LocalizedSoundWavePathsToSearch, USoundWave::StaticClass()->GetClassPathName(), /*bIncludeLocalizedAssets*/true, LocalizedAssetsToPotentiallyDelete);

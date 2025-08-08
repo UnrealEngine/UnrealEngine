@@ -19,6 +19,14 @@ class FLegacyCultureImplementation;
 typedef FLegacyCultureImplementation FCultureImplementation;
 #endif
 
+enum class ECultureIdentifierType : uint8
+{
+	/** UE culture name (eg, "en-US") */
+	UE,
+	/** Verse culture identifier (eg, "en_US") */
+	Verse,
+};
+
 class FCulture
 {
 #if UE_ENABLE_ICU
@@ -59,6 +67,18 @@ public:
 	 * @note GetCanonicalName will also perform this conversion, with additional validation.
 	 */
 	static CORE_API FString CultureNameFromVerseIdentifier(const FString& VerseIdentifer);
+
+	/**
+	 * Get the preferred on-disk identifier type (eg, "en-US" vs "en_US") to use when creating new localized content.
+	 * @note You should still assume both kinds of identifier may be used within a project.
+	 */
+	static CORE_API ECultureIdentifierType GetPreferredOnDiskIdentifierType();
+
+	/**
+	 * Get the preferred on-disk identifier of this culture (eg, "en-US" vs "en_US") to use when creating new localized content.
+	 * @note You should still assume both kinds of identifier may be used within a project.
+	 */
+	CORE_API const FString& GetPreferredOnDiskIdentifier() const;
 
 	/**
 	 * Get the name of this culture, eg, "en-US"

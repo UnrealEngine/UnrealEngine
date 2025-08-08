@@ -35,7 +35,6 @@ private:
 	struct FLocalizedAssetsState
 	{
 		FCulturePtr Culture;
-		TSet<FSoftObjectPath> NewAssets;
 		TSet<FSoftObjectPath> CurrentAssets;
 	};
 
