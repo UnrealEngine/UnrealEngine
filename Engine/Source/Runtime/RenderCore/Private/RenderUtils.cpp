@@ -2182,18 +2182,14 @@ namespace Substrate
 		return CVar.Get(InPlatform) > 0;
 	}
 
-	bool IsGlintEnabled()
-	{
-		return IsSubstrateEnabled() && CVarSubstrateGlints.GetValueOnAnyThread() > 0;
-	}
-
 	bool IsGlintEnabled(EShaderPlatform InPlatform)
 	{
 		static FShaderPlatformCachedIniValue<int32> CVar(TEXT("r.Substrate.Glints"));
 		// Force disable glint on ES31/SM4 platforms as it causes compilation error (e.g. too large local light unroll in forward shaders).
 		// Usually this effect is explicitly disabled in XXXPlatform.ini files. However when running preview (e.g. -featureleveles31), 
 		// these settings are not taken into account causing compilation issue.
-		const bool bSupported = FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(InPlatform) >= ERHIFeatureLevel::SM5;
+		// Also disable glint when blendable gbuffer is used as the data can't be stored
+		const bool bSupported = FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(InPlatform) >= ERHIFeatureLevel::SM5 && !Substrate::IsSubstrateBlendableGBufferEnabled(InPlatform);
 		return IsSubstrateEnabled() && CVar.Get(InPlatform) && bSupported;
 	}
 

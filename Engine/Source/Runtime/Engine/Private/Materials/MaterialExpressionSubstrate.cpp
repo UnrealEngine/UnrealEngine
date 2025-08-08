@@ -1211,11 +1211,11 @@ FName UMaterialExpressionSubstrateSlabBSDF::GetInputName(int32 InputIndex) const
 	}
 	else if (InputIndex == 16)
 	{
-		return Substrate::IsGlintEnabled() ? TEXT("Glint Density") : TEXT("Glint Density (Disabled)");
+		return Substrate::IsGlintEnabled(GMaxRHIShaderPlatform) ? TEXT("Glint Density") : TEXT("Glint Density (Disabled)");
 	}
 	else if (InputIndex == 17)
 	{
-		return Substrate::IsGlintEnabled() ? TEXT("Glint UVs") : TEXT("Glint UVs (Disabled)");
+		return Substrate::IsGlintEnabled(GMaxRHIShaderPlatform) ? TEXT("Glint UVs") : TEXT("Glint UVs (Disabled)");
 	}
 
 	return TEXT("Unknown");
@@ -1345,8 +1345,7 @@ bool UMaterialExpressionSubstrateSlabBSDF::HasGlint() const
 
 bool UMaterialExpressionSubstrateSlabBSDF::HasSpecularProfile() const
 {
-	// Use IsSpecularLUTEnabled to not promote to ComplexSpecial render path if glint rendering is not enabled and avoid registering such possibility at runtime.
-	return SpecularProfile != nullptr && Substrate::IsSpecularProfileEnabled();
+	return SpecularProfile != nullptr;
 }
 
 void UMaterialExpressionSubstrateSlabBSDF::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)

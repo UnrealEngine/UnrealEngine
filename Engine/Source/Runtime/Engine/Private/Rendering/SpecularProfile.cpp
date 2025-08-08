@@ -50,7 +50,7 @@ static bool ForceUpdateSpecularProfile()
 
 static bool IsSpecularProfileSupport(EShaderPlatform InShaderPlatform)
 {
-	return IsFeatureLevelSupported(InShaderPlatform, ERHIFeatureLevel::SM5);
+	return IsFeatureLevelSupported(InShaderPlatform, ERHIFeatureLevel::SM5) && Substrate::IsSpecularProfileEnabled(InShaderPlatform);
 }
 
 class FSpecularProfileCopyCS : public FGlobalShader
@@ -323,7 +323,7 @@ IPooledRenderTarget* FSpecularProfileTextureManager::GetAtlasTexture()
 
 IPooledRenderTarget* FSpecularProfileTextureManager::GetAtlasTexture(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform)
 {
-	if (!Substrate::IsSubstrateEnabled() || !Substrate::IsSpecularProfileEnabled() || !IsSpecularProfileSupport(ShaderPlatform))
+	if (!Substrate::IsSubstrateEnabled() || !IsSpecularProfileSupport(ShaderPlatform))
 	{
 		return nullptr;
 	}
