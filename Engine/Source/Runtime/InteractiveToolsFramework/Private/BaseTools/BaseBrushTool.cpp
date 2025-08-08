@@ -299,6 +299,10 @@ void UBaseBrushTool::Shutdown(EToolShutdownType ShutdownType)
 	ShutdownBrushStampIndicator();
 }
 
+void UBaseBrushTool::OnTick(float DeltaTime)
+{
+	ActivePressure = GetCurrentDevicePressure();
+}
 
 void UBaseBrushTool::OnPropertyModified(UObject* PropertySet, FProperty* Property)
 {
@@ -389,6 +393,16 @@ void UBaseBrushTool::DecreaseBrushFalloffAction()
 	float NewValue = OldValue - ChangeAmount;
 	BrushProperties->BrushFalloffAmount = FMath::Clamp(NewValue, 0.f, 1.f);
 	NotifyOfPropertyChangeByTool(BrushProperties);
+}
+
+double UBaseBrushTool::GetCurrentBrushRadius() const
+{
+	if (BrushProperties && BrushProperties->bToolSupportsPressureSensitivity 
+		&& BrushProperties->bEnablePressureSensitivity)
+	{
+		return CurrentBrushRadius * GetActivePressure();
+	}
+	return CurrentBrushRadius;
 }
 
 void UBaseBrushTool::SetBrushEnabled(bool bIsEnabled)
