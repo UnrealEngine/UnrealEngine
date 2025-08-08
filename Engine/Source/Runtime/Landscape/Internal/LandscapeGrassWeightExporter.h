@@ -87,13 +87,14 @@ private:
 	float PassOffsetX;
 	FVector ViewOrigin;
 
-	FLandscapeAsyncTextureReadback* AsyncReadbackPtr = nullptr;
+	// game thread synchronous, do not access directly from render thread
+	FLandscapeAsyncTextureReadback* GameThreadAsyncReadbackPtr = nullptr;
 
 	FMatrix ViewRotationMatrix;
 	FMatrix ProjectionMatrix;
 
 	/** Creates a texture and renders the component to it, and then and triggers a readback of the texture. */
-	void RenderLandscapeComponentToTexture_RenderThread(FRHICommandListImmediate& RHICmdList);
+	void RenderLandscapeComponentToTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FLandscapeAsyncTextureReadback* AsyncReadbackPtr);
 };
 
 class FLandscapeGrassWeightExporter : public FLandscapeGrassWeightExporter_RenderThread

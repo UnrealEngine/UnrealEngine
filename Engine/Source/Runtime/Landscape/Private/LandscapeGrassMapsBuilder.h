@@ -77,6 +77,12 @@ public:
 	// returns true if it successfully makes all LandscapeComponents have up to date Grass Maps.
 	bool BuildGrassMapsNowForComponents(TArrayView<TObjectPtr<ULandscapeComponent>> LandscapeComponents, FScopedSlowTask* SlowTask, bool bMarkDirty);
 
+#if !UE_BUILD_SHIPPING
+	// Force stream textures and issue draw calls for the specified components -- mainly for capturing the rendering behavior and debugging issues
+	// (this will evict existing populated grass maps on those components)
+	void DebugRenderComponents(TArrayView<TObjectPtr<ULandscapeComponent>> LandscapeComponents);
+#endif // !UE_BUILD_SHIPPING
+
 private:
 
 	// false if this program instance will never be able to render grass
@@ -90,7 +96,8 @@ private:
 	// MaxExpensiveUpdateChecksToPerform controls how many expensive component updates are performed (pass ComponentStates.Num() to process all)
 	// bCancelAndEvictAllImmediately will move all tracked component states to the pending state and block until any in-flight processing is cancelled and cleaned up
 	// bEvictWhenBeyondEvictionRange will evict any populated components that are beyond the eviction range distance (used to reclaim memory when using runtime generation)
-	bool UpdateTrackedComponents(const TArray<FVector>& Cameras, int32 LocalMaxRendering, int32 MaxExpensiveUpdateChecksToPerform, bool bCancelAndEvictAllImmediately, bool bEvictWhenBeyondEvictionRange);
+	// DeltaTicks specifies how many ticks to advance the tick counter on each tracked component.  In general 1 tick, though in some cases where we are iterating within a single frame, and don't need to trigger delayed-tick events (i.e. D3D11 readback), we can pass 0.
+	bool UpdateTrackedComponents(const TArray<FVector>& Cameras, int32 LocalMaxRendering, int32 MaxExpensiveUpdateChecksToPerform, bool bCancelAndEvictAllImmediately, bool bEvictWhenBeyondEvictionRange, int32 DeltaTicks);
 
 	// Start the grass map generation process on pending components in priority order
 	// (based on distance from the given Camera set) -- Cameras must not be empty.
@@ -259,7 +266,7 @@ private:
 	bool CancelAndEvict(FComponentState& State, bool bCancelImmediately);
 
 	// try to kick off the grass map generation pipeline -- returns true if it started the amortized update path, false otherwise.
-	bool StartGrassMapGeneration(FComponentState& State, bool bForceCompileShaders);
+	bool StartGrassMapGeneration(FComponentState& State, bool bForceCompileShaders, bool bTryFastPaths = true);
 
 	// try to apply fast path transitions to a pending component -- returns true if a fastpath was taken, and the component is no longer pending.
 	bool TryFastpathsFromPending(FComponentState& State, bool bRecalculateHashes);
