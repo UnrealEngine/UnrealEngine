@@ -5,13 +5,13 @@
 #include "CoreMinimal.h"
 #include "MovementMode.h"
 #include "MoverTypes.h"
-#include "SpringWalkingState.generated.h"
+#include "SmoothWalkingState.generated.h"
 
 /**
 * Internal state data for the SpringWalkingState
 */
 USTRUCT()
-struct FMoverSpringState : public FMoverDataStructBase
+struct FSmoothWalkingState : public FMoverDataStructBase
 {
 	GENERATED_BODY()
 	
@@ -23,13 +23,15 @@ struct FMoverSpringState : public FMoverDataStructBase
 	virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
 
 
-	// Velocity of internal spring model. Not necessarily the velocity of the character
-	UPROPERTY(BlueprintReadOnly, Category = "Mover|Experimental")
-	FVector CurrentVelocity = FVector::ZeroVector;
-
 	// Acceleration of internal spring model
 	UPROPERTY(BlueprintReadOnly, Category = "Mover|Experimental")
-	FVector CurrentAccel = FVector::ZeroVector;
+	FVector Accel = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Mover|Experimental")
+	FVector IntermediateVelocity = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Mover|Experimental")
+	FVector TurningAccel = FVector::ZeroVector;
 
 	// Angular velocity of internal spring model in radians per second
 	UPROPERTY(BlueprintReadOnly, Category = "Mover|Experimental")

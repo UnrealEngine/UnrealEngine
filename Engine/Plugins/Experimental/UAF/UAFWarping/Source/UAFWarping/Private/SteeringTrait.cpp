@@ -12,7 +12,7 @@
 #include "TraitInterfaces/IGraphFactory.h"
 #include "TraitInterfaces/ITimeline.h"
 #include "VisualLogger/VisualLogger.h"
-#include "Animation/AnimationMath.h"
+#include "Animation/SpringMath.h"
 
 bool bAnimNextSteeringTraitEnabled = true;
 static FAutoConsoleVariableRef CVarAnimNextSteeringTraitEnabled(
@@ -198,7 +198,7 @@ void FAnimNextSteeringTask::Execute(UE::UAF::FEvaluationVM& VM) const
 						{
 							// Apply linear correction
 							FQuat LinearCorrection = FQuat::Identity;
-							AnimationMath::SimpleSpringDamperQuat(LinearCorrection, InstanceData->AngularVelocity, DeltaToTargetOrientation, AnimationMath::SpringHalfLifeToSmoothingTime(SharedData->ProceduralTargetTime), InstanceData->DeltaTime);
+							SpringMath::SimpleSpringDamperQuat(LinearCorrection, InstanceData->AngularVelocity, DeltaToTargetOrientation, SpringMath::SpringHalfLifeToSmoothingTime(SharedData->ProceduralTargetTime), InstanceData->DeltaTime);
 
 #if ENABLE_ANIM_DEBUG
 							UE_VLOG_ARROW(InstanceData->HostObject, "Steering", Display,

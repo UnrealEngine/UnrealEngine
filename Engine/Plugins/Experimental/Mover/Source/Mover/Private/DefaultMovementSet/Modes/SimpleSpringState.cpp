@@ -1,18 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SpringWalkingState.h"
+#include "SimpleSpringState.h"
 
-UScriptStruct* FMoverSpringState::GetScriptStruct() const
+UScriptStruct* FSimpleSpringState::GetScriptStruct() const
 { 
 	return StaticStruct(); 
 }
 
-FMoverDataStructBase* FMoverSpringState::Clone() const
+FMoverDataStructBase* FSimpleSpringState::Clone() const
 { 
-	return new FMoverSpringState(*this); 
+	return new FSimpleSpringState(*this); 
 }
 
-bool FMoverSpringState::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
+bool FSimpleSpringState::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
 {
 	bool bSuccess = Super::NetSerialize(Ar, Map, bOutSuccess);
 
@@ -24,16 +24,16 @@ bool FMoverSpringState::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutS
 	return bSuccess;
 }
 
-void FMoverSpringState::ToString(FAnsiStringBuilderBase& Out) const
+void FSimpleSpringState::ToString(FAnsiStringBuilderBase& Out) const
 {
 	Super::ToString(Out);
 
 	Out.Appendf("Vel=%s Accel=%s AngVel=%s\n", *CurrentVelocity.ToCompactString(), *CurrentAccel.ToCompactString(), *CurrentAngularVelocity.ToCompactString());
 }
 
-bool FMoverSpringState::ShouldReconcile(const FMoverDataStructBase& AuthorityState) const
+bool FSimpleSpringState::ShouldReconcile(const FMoverDataStructBase& AuthorityState) const
 {
-	const FMoverSpringState* AuthoritySpringState = static_cast<const FMoverSpringState*>(&AuthorityState);
+	const FSimpleSpringState* AuthoritySpringState = static_cast<const FSimpleSpringState*>(&AuthorityState);
 
 	return (!(CurrentVelocity - AuthoritySpringState->CurrentVelocity).IsNearlyZero() ||
 			!(CurrentAccel - AuthoritySpringState->CurrentAccel).IsNearlyZero() ||
@@ -41,10 +41,10 @@ bool FMoverSpringState::ShouldReconcile(const FMoverDataStructBase& AuthoritySta
 }
 
 
-void FMoverSpringState::Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct)
+void FSimpleSpringState::Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct)
 {
-	const FMoverSpringState* FromState = static_cast<const FMoverSpringState*>(&From);
-	const FMoverSpringState* ToState   = static_cast<const FMoverSpringState*>(&To);
+	const FSimpleSpringState* FromState = static_cast<const FSimpleSpringState*>(&From);
+	const FSimpleSpringState* ToState   = static_cast<const FSimpleSpringState*>(&To);
 
 	CurrentVelocity        = FMath::Lerp(FromState->CurrentVelocity, ToState->CurrentVelocity, Pct);
 	CurrentAccel           = FMath::Lerp(FromState->CurrentAccel, ToState->CurrentAccel, Pct);

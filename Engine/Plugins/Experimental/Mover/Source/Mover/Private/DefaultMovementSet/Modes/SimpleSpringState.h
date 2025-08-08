@@ -1,0 +1,37 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "MovementMode.h"
+#include "MoverTypes.h"
+#include "SimpleSpringState.generated.h"
+
+/**
+* Internal state data for the SpringWalkingState
+*/
+USTRUCT()
+struct FSimpleSpringState : public FMoverDataStructBase
+{
+	GENERATED_BODY()
+	
+	virtual UScriptStruct* GetScriptStruct() const override;
+	virtual FMoverDataStructBase* Clone() const override;
+	virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
+	virtual void ToString(FAnsiStringBuilderBase& Out) const override;
+	virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
+	virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
+
+
+	// Velocity of internal spring model. Not necessarily the velocity of the character
+	UPROPERTY(BlueprintReadOnly, Category = "Mover|Experimental")
+	FVector CurrentVelocity = FVector::ZeroVector;
+
+	// Acceleration of internal spring model
+	UPROPERTY(BlueprintReadOnly, Category = "Mover|Experimental")
+	FVector CurrentAccel = FVector::ZeroVector;
+
+	// Angular velocity of internal spring model in radians per second
+	UPROPERTY(BlueprintReadOnly, Category = "Mover|Experimental")
+	FVector CurrentAngularVelocity = FVector::ZeroVector;
+};
