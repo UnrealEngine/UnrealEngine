@@ -548,14 +548,8 @@ public:
 	/** Initialize sharing data structures */
 	UE_API void Initialise(const UAnimationSharingSetup* InSetup);
 
-	/** Add an animation sharing setup to the manager */
-	UE_API void AddSetup(const UAnimationSharingSetup* InSetup);
-
-	/** Remove an animation sharing setup from the manager */
-	UE_API void RemoveSetup(const UAnimationSharingSetup* InSetup);
-
-	/** Returns current scalability settings, with optional setup parameter to return scalability settings specific to an animation sharing setup */
-	UE_API const FAnimationSharingScalability& GetScalabilitySettings(const UAnimationSharingSetup* InSetup = nullptr) const;
+	/** Returns current scalability settings */
+	UE_API const FAnimationSharingScalability& GetScalabilitySettings() const;
 
 	UE_API void Tick(float DeltaTime);
 	UE_API FTickAnimationSharingFunction& GetTickFunction();
@@ -569,7 +563,7 @@ public:
 protected:
 	
 	/** Populates all data required for a Skeleton setup */
-	UE_API void SetupPerSkeletonData(const FPerSkeletonAnimationSharingSetup& SkeletonSetup, const FAnimationSharingScalability* ScalabilitySettingsForSkeleton);
+	UE_API void SetupPerSkeletonData(const FPerSkeletonAnimationSharingSetup& SkeletonSetup);
 
 	UE_API virtual UAnimSharingInstance* CreateAnimSharingInstance();
 
@@ -587,20 +581,8 @@ protected:
 	UPROPERTY(VisibleAnywhere, Transient, Category = AnimationSharing)
 	TArray<TObjectPtr<UAnimSharingInstance>> PerSkeletonData;
 	
-	/** Pointers to animation sharing setups added to manager */
-	UPROPERTY(Transient)
-	TArray< TWeakObjectPtr<const UAnimationSharingSetup> > AnimationSharingSetups;
-
-	/** Platform specific scalability settings (default version, will be overridden by a setup) */
-	FAnimationSharingScalability DefaultScalabilitySettings;
-
-	using FAnimationSharingSkeletonDataRange = TPair < uint32, uint32 >;  // Key = StartIndex, Value = NumDatas
-
-	/** List of ranges for which perskeletondata and skeletons correspond to each animation sharing setup */
-	TArray<FAnimationSharingSkeletonDataRange> SetupSkeletonDataRanges;
-
-	/** List of scalability settings specific to each animation sharing setup */
-	TArray<FAnimationSharingScalability> ScalabilitySettingsPerSetup;
+	/** Platform specific scalability settings */
+	FAnimationSharingScalability ScalabilitySettings;
 
 	/** Tick function for this manager */
 	FTickAnimationSharingFunction TickFunction;
