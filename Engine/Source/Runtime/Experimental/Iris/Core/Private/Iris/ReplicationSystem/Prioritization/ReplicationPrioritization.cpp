@@ -173,7 +173,7 @@ public:
 				 * If any prioritizer has a full batch then return ProcessFull. This limits the memory footprint to a maximum of two chunks per prioritizer.
 				 * Else continue.
 				 */
-				if (ObjectCount < MaxObjectCountPerBatch)
+				if ((ObjectCount < MaxObjectCountPerBatch) || (BatchInfo.CurrentObjectIndex == Objects.GetNumBits()))
 				{
 					return EBatchProcessStatus::ProcessAllBatchesAndStop;
 				}
@@ -793,8 +793,7 @@ void FReplicationPrioritization::PrioritizeForConnection(uint32 ConnId, FPriorit
 			continue;
 		}
 
-		// Unhandled status
-		checkf(false, TEXT("Unexpected BatchProcessStatus %u"), ProcessStatus);
+		// We're done
 		break;
 	}
 
