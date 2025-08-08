@@ -47,6 +47,7 @@ void FRequestCloak::EnumerateHeaders(FResponse::FHeaderSink Sink) const
 void FRequestCloak::Begin(FAnsiStringView Method, FAnsiStringView Path)
 {
 	check(MethodLength < 0);
+	AlreadySent = uint16(GetSize());
 	*this << Method << " " << Path << " HTTP/1.1" "\r\n";
 	MethodLength = int8(Method.Len());
 	HeaderLeft = uint16(GetSize());
