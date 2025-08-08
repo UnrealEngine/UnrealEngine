@@ -16,7 +16,7 @@ class FName;
 class UScriptStruct;
 
 // The template struct that is used to generate the ValueTag column
-USTRUCT()
+USTRUCT(meta=(EditorDataStorage_DynamicColumnTemplate))
 struct FTedsValueTagColumn : public FTedsSharedColumn
 {
 	GENERATED_BODY()
