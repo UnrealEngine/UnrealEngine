@@ -143,7 +143,7 @@ UE_API EUnrealToMutableConversionError ConvertTextureUnrealSourceToMutable(mu::F
 class FMeshConversionContext
 {
 public:
-	UE_API FMeshConversionContext() = default;
+	FMeshConversionContext() = default;
 
 public:
 
