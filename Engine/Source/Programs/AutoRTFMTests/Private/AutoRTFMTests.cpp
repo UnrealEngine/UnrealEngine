@@ -139,7 +139,15 @@ int RunTests(int ArgC, const char* ArgV[])
 			return EPackageStoreEntryStatus::Ok;
 		}
 
-		bool GetPackageRedirectInfo(FPackageId PackageId, FName& OutSourcePackageName, FPackageId& OutRedirectedToPackageId) override { return false; }
+		bool GetPackageRedirectInfo(FPackageId PackageId, FName& OutSourcePackageName, FPackageId& OutRedirectedToPackageId) override
+		{
+			return false;
+		}
+		
+		EPackageLoader GetSupportedLoaders() override
+		{
+			return EPackageLoader::LinkerLoad;
+		}
 	};
 
 	TSharedPtr<MyPackageStoreBackend> PackageStoreBackend = MakeShared<MyPackageStoreBackend>();
