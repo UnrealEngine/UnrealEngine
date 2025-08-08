@@ -369,7 +369,6 @@ ESavePackageResult HarvestPackage(FSaveContext& SaveContext)
 		// if we are automatically generating an optional package output, re-harvest objects with that realm as the default
 		if (SaveContext.IsSaveAutoOptional())
 		{
-			//@todo: FH: the top level might have to be altered to use the editor one when auto harvesting optional data
 			FSaveContext::FSetSaveRealmToSaveScope RealmScope(SaveContext, ESaveRealm::Optional);
 			Harvester.TryHarvestExport(InRoot, ObjectStatus);
 		}
@@ -429,41 +428,18 @@ ESavePackageResult HarvestPackage(FSaveContext& SaveContext)
 		FHarvestedRealm& OptionalContext = SaveContext.GetHarvestedRealm(ESaveRealm::Optional);
 		for (auto It = OptionalContext.GetExports().CreateIterator(); It; ++It)
 		{
-			if (!FPackageHarvester::ShouldObjectBeHarvestedInOptionalRealm(It->Obj, SaveContext))
+			// If the export is found in the game context as well then remove the export from the optional realm
+			// and import it from the game realm.
+			if (FTaggedExport* GameExport = SaveContext.GetHarvestedRealm(ESaveRealm::Game).GetExports().Find(It->Obj))
 			{
-				// Make sure the export is found in the game context as well
-				if (FTaggedExport* GameExport = SaveContext.GetHarvestedRealm(ESaveRealm::Game).GetExports().Find(It->Obj))
-				{
-					// Flagging the export in the game context to generate it's public hash isn't necessary anymore
-					//GameExport->bGeneratePublicHash = true; 
+				// Flagging the export in the game context to generate it's public hash isn't necessary anymore
+				//GameExport->bGeneratePublicHash = true; 
 
-					// Transform the export as an import
-					OptionalContext.AddImport(It->Obj);
-					// Flag the package itself to be an import
-					bHasNonOptionalSelfReference = true;
-					It.RemoveCurrent();
-				}
-				// if not found in the game context and the reference directly came from an optional object, record an illegal reference
-				else if (It->bFromOptionalReference)
-				{
-					// TODO: Suppress this error and leave the object in the optional realm on Server builds, because it does not work in
-					// some cases on multiplatform cooks. EditorOptional is a global commandline setting that applies to all platforms in
-					// a multiplatform cook, but on some projects the project cooks Client and Server together and wants editoroptional
-					// only on client, so it cooks both of them as editoroptional. But then server doesn't support editoroptional for
-					// objects that are in ClassesExcludedOnDedicatedServer but that are referenced both from optional and from gamerealm
-					// objects; we get this error because the object is stripped from the game realm but remains in the optional realm.
-					// 
-					// Change EditorOptional to be specifiable per platform, and remove this suppression.
-					if (!SaveContext.GetTargetPlatform()->IsServerOnly())
-					{
-						SaveContext.RecordIllegalReference(nullptr, It->Obj, EIllegalRefReason::ReferenceFromOptionalToMissingGameExport);
-						It.RemoveCurrent();
-					}
-				}
-				else
-				{
-					It.RemoveCurrent();
-				}
+				// Transform the export as an import
+				OptionalContext.AddImport(It->Obj);
+				// Flag the package itself to be an import
+				bHasNonOptionalSelfReference = true;
+				It.RemoveCurrent();
 			}
 		}
 		// Also add the current package itself as an import if we are referencing any non optional export
@@ -474,7 +450,7 @@ ESavePackageResult HarvestPackage(FSaveContext& SaveContext)
 	}
 
 	{
-		FPackageHarvester::FHarvestScope RootReferenceScope = Harvester.EnterRootReferencesScope();
+		FPackageHarvester::FRootReferencesHarvestScope RootReferenceScope(Harvester);
 		// Trim PrestreamPackage list 
 		TSet<TObjectPtr<UPackage>>& PrestreamPackages = SaveContext.GetPrestreamPackages();
 		TSet<TObjectPtr<UPackage>> KeptPrestreamPackages;
@@ -546,12 +522,6 @@ ESavePackageResult ValidateRealms(FSaveContext& SaveContext)
 			{
 			case EIllegalRefReason::ReferenceToOptional:
 				ErrorMessage = FString::Printf(TEXT("Can't save %s: Non-optional object (%s) has a reference to optional object (%s). Only optional objects can refer to other optional objects."),
-					SaveContext.GetFilename(),
-					Reference.From ? *Reference.From->GetPathName() : TEXT("Unknown"),
-					Reference.To ? *Reference.To->GetPathName() : TEXT("Unknown"));
-				break;
-			case EIllegalRefReason::ReferenceFromOptionalToMissingGameExport:
-				ErrorMessage = FString::Printf(TEXT("Can't save %s: Optional object (%s) has a reference to cooked object (%s) which is missing. Non optional objects referenced by optional objects needs to be present in cooked data."),
 					SaveContext.GetFilename(),
 					Reference.From ? *Reference.From->GetPathName() : TEXT("Unknown"),
 					Reference.To ? *Reference.To->GetPathName() : TEXT("Unknown"));

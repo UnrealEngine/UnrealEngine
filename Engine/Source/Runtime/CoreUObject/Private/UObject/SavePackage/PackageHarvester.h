@@ -53,10 +53,18 @@ public:
 		FHarvestScope& operator=(const FHarvestScope& Other) = delete;
 		~FHarvestScope();
 		bool IsEmpty() const;
-	private:
+	protected:
 		FPackageHarvester& Harvester;
 		FExportingRealmsArray PreviousExportHarvestingRealms;
 		bool bActive;
+	};
+
+	/** Scope object constructed when harvesting references in the package's root context, outside of an Export. */
+	class FRootReferencesHarvestScope : public FHarvestScope
+	{
+	public:
+		FRootReferencesHarvestScope(FPackageHarvester& InHarvester);
+		~FRootReferencesHarvestScope();
 	};
 
 public:
@@ -71,7 +79,6 @@ public:
 	void TryHarvestCellExport(Verse::VCell* InCell);
 	void ProcessCellExport(const FExportWithContext& InProcessContext);
 #endif
-	FHarvestScope EnterRootReferencesScope();
 
 	void HarvestExportDataName(FName Name);
 	void HarvestPackageHeaderName(FName Name);
@@ -158,6 +165,16 @@ private:
 	void ProcessImport(TObjectPtr<UObject> InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus);
 	void SetInstigatorFromProcessingStack(UE::SavePackageUtilities::FObjectStatus& ObjectStatus,
 		ESaveRealm HarvestingRealm);
+	/**
+	 * Enforce the contract that Optional objects can not cause the harvesting of any new objects into the
+	 * non-optional realms of the package. When we find references while harvesting in the optional realm,
+	 * the references must remain in the optional realm.
+	 */
+	void ValidateNoOptionalRealmContamination(UObject* HarvestedObject
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		, Verse::VCell* HarvestedCell = nullptr
+#endif
+	);
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	void HarvestCellExport(Verse::VCell* InCell);
@@ -196,5 +213,17 @@ private:
 	TQueue<FExportWithContext> ExportsToProcess;
 	FExportDependencies CurrentExportDependencies;
 	TMap<UObject*, TSet<FProperty*>> TransientPropertyOverrides;
+	/**
+	 * Accumulated list of which HarvestingRealms we are collecting references into within the current scope.
+	 * This list starts at the default value for a root object or an export (e.g. Game+Editor when saving in editor)
+	 * but can be modified to drop some of those realms when following dependency edges that only apply to a single
+	 * realm, or can be modified to switch to a different set of realms (e.g. Optional) if specified by the
+	 * dependency edge or target object.
+	 */
 	FExportingRealmsArray CurrentExportHarvestingRealms;
+	/**
+	 * Snapshot of the CurrentExportHarvestingRealms that were present when we first started processing an export.
+         * These remain unchanged until we stop processing the export.
+	 */
+	FExportingRealmsArray RootExportHarvestingRealms;
 };

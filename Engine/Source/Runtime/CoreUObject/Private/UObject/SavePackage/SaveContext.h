@@ -43,24 +43,17 @@ struct FTaggedExport
 	 * This will artificially mark the object RF_Public in the linker tables so the iostore generates the public hash
 	 */
 	uint32 bGeneratePublicHash : 1;
-	/**
-	 * Indicate if the object that directly referenced this export was optional
-	 * Used to determine mandatory objects in the game save realm
-	 */
-	uint32 bFromOptionalReference : 1;
 
 	FTaggedExport()
 		: Obj(nullptr)
 		, bNotAlwaysLoadedForEditorGame(false)
 		, bGeneratePublicHash(false)
-		, bFromOptionalReference(false)
 	{}
 
-	FTaggedExport(TObjectPtr<UObject> InObj, bool bInNotAlwaysLoadedForEditorGame = true, bool bInFromOptionalReference = false)
+	FTaggedExport(TObjectPtr<UObject> InObj, bool bInNotAlwaysLoadedForEditorGame = true)
 		: Obj(InObj)
 		, bNotAlwaysLoadedForEditorGame(bInNotAlwaysLoadedForEditorGame)
 		, bGeneratePublicHash(false)
-		, bFromOptionalReference(bInFromOptionalReference)
 	{}
 
 	inline bool operator == (const FTaggedExport& Other) const
@@ -92,7 +85,6 @@ enum class EIllegalRefReason : uint8
 {
 	None = 0,
 	ReferenceToOptional,
-	ReferenceFromOptionalToMissingGameExport,
 	UnsaveableClass,
 	UnsaveableOuter,
 	ExternalPackage,
