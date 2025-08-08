@@ -2182,6 +2182,11 @@ namespace Substrate
 		return CVar.Get(InPlatform) > 0;
 	}
 
+	bool IsGlintEnabled()
+	{
+		return IsGlintEnabled(GMaxRHIShaderPlatform);
+	}
+
 	bool IsGlintEnabled(EShaderPlatform InPlatform)
 	{
 		static FShaderPlatformCachedIniValue<int32> CVar(TEXT("r.Substrate.Glints"));
