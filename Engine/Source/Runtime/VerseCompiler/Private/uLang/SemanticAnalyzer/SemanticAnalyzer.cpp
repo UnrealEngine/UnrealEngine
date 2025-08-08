@@ -4850,6 +4850,13 @@ private:
     // Figure out if our marked castability makes sense given our attributes, base-castability, etc
     void ValidateCastability(const CAstNode* ErrorNode, CNormalType* NormalType)
     {
+        // Don't enforce the castability check for code uploaded prior to making tag castable to keep
+        // the backwards compatibility snapshots for projects with parametric tags working.
+        if (!VerseFN::UploadedAtFNVersion::EnforceCastableTag(_Context._Package->_UploadedAtFNVersion))
+        {
+            return;
+        }
+
         // Parametric classes and interfaces are uncastable
         if (CClass* ClassType = NormalType->AsNullable<CClass>())
         {
