@@ -211,6 +211,8 @@ private:
 		FFixupChunk*	FixupChunk				= nullptr;
 		uint32			RuntimeResourceID		= INDEX_NONE;
 		uint32			VirtualPageRangeStart	= INDEX_NONE;
+		uint32			NumRootPages			= INDEX_NONE;
+		uint32			NumTotalPages			= INDEX_NONE;
 		uint8			MaxHierarchyDepth		= 0xFF;
 	};
 

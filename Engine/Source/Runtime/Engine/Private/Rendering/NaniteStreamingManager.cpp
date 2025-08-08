@@ -185,11 +185,11 @@ static FAutoConsoleVariableRef CVarNaniteStreamingReservedResourceGrowOnly(
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
-static int32 GNaniteStreamingVerify = 1;
-static FAutoConsoleVariableRef CVarNaniteStreamingVerify(
-	TEXT("r.Nanite.Streaming.Debug.Verify"),
-	GNaniteStreamingVerify,
-	TEXT("Do more expensive validation."),
+static int32 GNaniteStreamingVerificationLevel = 1;
+static FAutoConsoleVariableRef CVarNaniteStreamingVerificationLevel(
+	TEXT("r.Nanite.Streaming.Debug.VerificationLevel"),
+	GNaniteStreamingVerificationLevel,
+	TEXT("Additional debug verification. 0: Off, 1: Light, 2: Heavy."),
 	ECVF_RenderThreadSafe
 );
 
@@ -290,12 +290,12 @@ CSV_DEFINE_CATEGORY(NaniteStreamingDetail, false);
 namespace Nanite
 {
 
-FORCEINLINE bool VerificationEnabled()
+FORCEINLINE int32 VerificationLevel()
 {
 #if DO_CHECK
-	return GNaniteStreamingVerify != 0;
+	return GNaniteStreamingVerificationLevel;
 #else
-	return false;
+	return 0;
 #endif
 }
 
@@ -808,9 +808,11 @@ void FStreamingManager::Add( FResources* Resources )
 			RootPageInfo.Resources				= Resources;
 			RootPageInfo.RuntimeResourceID		= RuntimeResourceID;
 			RootPageInfo.VirtualPageRangeStart	= VirtualPageRangeStart + i;
+			RootPageInfo.NumRootPages			= Resources->NumRootPages;
+			RootPageInfo.NumTotalPages			= NumResourcePages;
 		}
 
-		if (VerificationEnabled())
+		if (VerificationLevel() >= 1)
 		{
 			for (uint32 i = 0; i < NumResourcePages; i++)
 			{
@@ -872,8 +874,10 @@ void FStreamingManager::Remove( FResources* Resources )
 			FMemory::Free(RootPageInfo.FixupChunk);
 			RootPageInfo.FixupChunk = nullptr;
 
-			RootPageInfo.RuntimeResourceID = INDEX_NONE;
-			RootPageInfo.VirtualPageRangeStart = INDEX_NONE;
+			RootPageInfo.RuntimeResourceID		= INDEX_NONE;
+			RootPageInfo.VirtualPageRangeStart	= INDEX_NONE;
+			RootPageInfo.NumRootPages			= INDEX_NONE;
+			RootPageInfo.NumTotalPages			= INDEX_NONE;
 
 			if (RootPageInfo.MaxHierarchyDepth != 0xFFu)
 			{
@@ -1073,19 +1077,23 @@ static uint32 GPUPageIndexToGPUOffset(uint32 MaxStreamingPages, uint32 PageIndex
 	return (FMath::Min(PageIndex, MaxStreamingPages) << NANITE_STREAMING_PAGE_GPU_SIZE_BITS) + ((uint32)FMath::Max((int32)PageIndex - (int32)MaxStreamingPages, 0) << NANITE_ROOT_PAGE_GPU_SIZE_BITS);
 }
 
+static const TCHAR* GetNaniteResourceName(const FResources& Resources)
+{
+#if WITH_EDITOR
+	return *Resources.ResourceName;
+#else
+	return TEXT("Unknown");
+#endif
+}
+
 static void ValidateFixupChunk(const FFixupChunk& FixupChunk, const FResources& Resources)
 {
 	const bool bValid =	FixupChunk.Header.Magic == NANITE_FIXUP_MAGIC;
 	if (!bValid)
-	{	
-	#if WITH_EDITOR
-		const TCHAR* ResourceName = *Resources.ResourceName;
-	#else
-		const TCHAR* ResourceName = TEXT("Unknown");
-	#endif
-
+	{
 		UE_LOG(LogNaniteStreaming, Error,
-			TEXT("Encountered a corrupt fixup chunk. Magic: %4X. This should never happen."),
+			TEXT("Encountered a corrupt fixup chunk for resource (%s). Magic: %4X. This should never happen."),
+			GetNaniteResourceName(Resources),
 			FixupChunk.Header.Magic
 		);
 	}
@@ -1730,7 +1738,7 @@ FRDGBuffer* FStreamingManager::ResizePoolAllocationIfNeeded(FRDGBuilder& GraphBu
 
 			check(ClusterScatterUpdates->Num() == NumClusterUpdates);	// Root page fixup shouldn't write to any page
 
-			const bool bVerify = VerificationEnabled();
+			const bool bVerify = VerificationLevel() >= 1;
 			ClusterScatterUpdates->ResolveOverwrites(bVerify);					// TODO: Probably not necessary yet, but might be in the future.
 			HierarchyScatterUpdates->ResolveOverwrites(bVerify);
 
@@ -2387,6 +2395,8 @@ void FStreamingManager::AddPendingGPURequests()
 #endif
 	const FGPUStreamingRequest* StreamingRequestsEndPtr = StreamingRequestsPtr + NumStreamingRequests;
 
+	const bool bVerify = VerificationLevel() >= 1;
+
 	do
 	{
 		const FGPUStreamingRequest& GPURequest = *StreamingRequestsPtr;
@@ -2407,12 +2417,22 @@ void FStreamingManager::AddPendingGPURequests()
 			const uint32 VirtualPageRangeStart = RootPageInfo->VirtualPageRangeStart;
 			if (!PageRangeKey.IsMultiRange())
 			{
-				// Fast path
+				// Fast single range path
 				const uint32 StartPage = PageRangeKey.GetStartIndex();
 				const uint32 EndPage = StartPage + PageRangeKey.GetNumPagesOrRanges();
 				
-				const uint32 ClampedStartPage = FMath::Max(StartPage, RootPageInfo->Resources->NumRootPages);	// TODO: We could potentially avoid this by having the builder trim the root pages from single ranges.
-				for (uint32 PageIndex = ClampedStartPage; PageIndex < EndPage; PageIndex++)
+				const uint32 ClampedStartPage	= FMath::Max(StartPage, RootPageInfo->NumRootPages);
+				const uint32 ClampedEndPage		= FMath::Min(EndPage, RootPageInfo->NumTotalPages);
+
+				if (bVerify && EndPage > RootPageInfo->NumTotalPages)
+				{
+					UE_LOG(LogNaniteStreaming, Warning, TEXT("Invalid page range request (%d-%d) for resource (%8X, %s) which has %d root pages and %d total pages."),
+						StartPage, EndPage - 1,
+						RuntimeResourceID, GetNaniteResourceName(*RootPageInfo->Resources),
+						RootPageInfo->NumRootPages, RootPageInfo->NumTotalPages);
+				}
+
+				for (uint32 PageIndex = ClampedStartPage; PageIndex < ClampedEndPage; PageIndex++)
 				{
 					UpdatePagePriority(*this, RuntimeResourceID, VirtualPageRangeStart, PageIndex, Priority);
 				}
@@ -2422,9 +2442,19 @@ void FStreamingManager::AddPendingGPURequests()
 				const FResources* Resources = RootPageInfo->Resources;
 				Resources->ForEachPage(
 					PageRangeKey,
-					[this, RuntimeResourceID, Priority, VirtualPageRangeStart, &UpdatePagePriority](uint32 PageIndex)
+					[this, RuntimeResourceID, Priority, VirtualPageRangeStart, &UpdatePagePriority, RootPageInfo, bVerify](uint32 PageIndex)
 					{
-						UpdatePagePriority(*this, RuntimeResourceID, VirtualPageRangeStart, PageIndex, Priority);
+						if (PageIndex >= RootPageInfo->NumRootPages && PageIndex < RootPageInfo->NumTotalPages)
+						{
+							UpdatePagePriority(*this, RuntimeResourceID, VirtualPageRangeStart, PageIndex, Priority);
+						}
+						else if (bVerify)
+						{
+							UE_LOG(LogNaniteStreaming, Warning, TEXT("Invalid page range request (%d) for resource (%8X, %s) which has %d root pages and %d total pages."),
+								PageIndex,
+								RuntimeResourceID, GetNaniteResourceName(*RootPageInfo->Resources),
+								RootPageInfo->NumRootPages, RootPageInfo->NumTotalPages);
+						}
 					},
 					true);
 			}
@@ -2561,7 +2591,7 @@ void FStreamingManager::CompactLRU()
 	check(WriteIndex == MaxStreamingPages);
 	LRUToRegisteredPageIndex.SetNum(WriteIndex);
 
-	if (VerificationEnabled())
+	if (VerificationLevel() >= 1)
 	{
 		VerifyLRU();
 	}
@@ -2646,7 +2676,7 @@ void FStreamingManager::SelectHighestPriorityPagesAndUpdateLRU(uint32 MaxSelecte
 	}
 
 
-	if (VerificationEnabled())
+	if (VerificationLevel() >= 1)
 	{
 		for (const FVirtualPage& Page : RegisteredVirtualPages)
 		{
@@ -2884,12 +2914,12 @@ void FStreamingManager::AsyncUpdate()
 
 	{
 		SCOPE_CYCLE_COUNTER(STAT_NaniteStreaming_ResolveOverwrites);
-		const bool bVerify = VerificationEnabled();
+		const bool bVerify = VerificationLevel() >= 1;
 		ClusterScatterUpdates->ResolveOverwrites(bVerify);
 		HierarchyScatterUpdates->ResolveOverwrites(bVerify);
 	}
 	
-	if (VerificationEnabled())
+	if (VerificationLevel() >= 2)
 	{
 		VerifyFixupState();
 	}
