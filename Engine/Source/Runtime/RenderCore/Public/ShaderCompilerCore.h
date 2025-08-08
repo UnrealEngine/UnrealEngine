@@ -39,9 +39,10 @@ inline const int32 ShaderCompileWorkerSingleJobHeader = 'S';
 // this is for the protocol, not the data.
 inline const int32 ShaderCompileWorkerPipelineJobHeader = 'P';
 
-// Modify this to invalidate _just_ the cache/DDC entries for individual shaders (will not cause shadermaps to rebuild if they are not otherwise out-of-date).
+// Modify this in ShaderCompilerCore.cpp to invalidate _just_ the cache/DDC entries for individual shaders (will not cause
+// shadermaps to rebuild if they are not otherwise out-of-date).
 // This should be bumped for changes to the FShaderCompilerOutput data structure (in addition to ShaderCompileWorkerOutputVersion)
-inline static const FGuid UE_SHADER_CACHE_VERSION = FGuid("B04528D6-1A2C-44C8-A742-E7D497D3562C");
+extern RENDERCORE_API const FGuid UE_SHADER_CACHE_VERSION;
 
 namespace UE::ShaderCompiler
 {
