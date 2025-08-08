@@ -59,8 +59,7 @@ UE::FConditionVariable FHeap::ConditionVariable;
 uint64 FHeap::RequestedCycleVersion;
 uint64 FHeap::CompletedMarkingCycleVersion;
 uint64 FHeap::CompletedCycleVersion;
-bool FHeap::bIsCollecting;
-bool FHeap::bIsMarking;
+FHeap::EState FHeap::State;
 EWeakBarrierState FHeap::WeakBarrierState = EWeakBarrierState::Inactive;
 size_t FHeap::LiveCellBytesAtStart;
 std::atomic<size_t> FHeap::LiveNativeBytes;
@@ -214,8 +213,7 @@ bool FHeap::NormalizeWithoutThreadingAtCollectionStart()
 
 	if (bWithoutThreading)
 	{
-		V_DIE_IF(bIsMarking);
-		V_DIE_IF(bIsCollecting);
+		V_DIE_UNLESS(State == EState::Idle);
 
 		// It's possible that we've forked but the GC thread hasn't actually started running yet (it has been started, but its body hasn't had a chance to execute).
 		// In that case, we need to ensure that we *don't* go into the GC cycle thinking that we are unthreaded. This logic forces the GC to realize that it's now
@@ -223,8 +221,7 @@ bool FHeap::NormalizeWithoutThreadingAtCollectionStart()
 		if (FForkProcessHelper::IsForkedMultithreadInstance())
 		{
 			TUniqueLock Lock(Mutex);
-			V_DIE_IF(bIsMarking);
-			V_DIE_IF(bIsCollecting);
+			V_DIE_UNLESS(State == EState::Idle);
 			if (bWithoutThreading)
 			{
 				pas_scavenger_resume();
@@ -250,8 +247,7 @@ void FHeap::CollectorThreadMain()
 
 void FHeap::CollectorThreadBody(FIOContext Context)
 {
-	V_DIE_IF(bIsMarking);
-	V_DIE_IF(bIsCollecting);
+	V_DIE_UNLESS(State == EState::Idle);
 
 	NormalizeWithoutThreadingAtCollectionStart();
 
@@ -268,8 +264,7 @@ void FHeap::WaitForTrigger(FIOContext Context)
 	using namespace UE;
 	TUniqueLock Lock(Mutex);
 	V_DIE_UNLESS(RequestedCycleVersion >= CompletedCycleVersion);
-	V_DIE_IF(bIsMarking);
-	V_DIE_IF(bIsCollecting);
+	V_DIE_UNLESS(State == EState::Idle);
 	V_DIE_IF(bIsGCReadyForExternalMarking);
 	V_DIE_IF(bIsGCTerminationWaitingForExternalSignal);
 	while (RequestedCycleVersion == CompletedCycleVersion)
@@ -280,27 +275,34 @@ void FHeap::WaitForTrigger(FIOContext Context)
 
 void FHeap::RunCollectionCycle(FIOContext Context)
 {
-	V_DIE_IF(bIsMarking);
-	V_DIE_IF(bIsCollecting);
+	V_DIE_UNLESS(State == EState::Idle);
 
 	RunPreMarking(Context);
 
 	do
 	{
+		V_DIE_UNLESS(State == EState::Marking);
+
 		Mark(Context);
 	}
 	while (!AttemptToTerminate(Context));
 
+	V_DIE_UNLESS(State == EState::PostMarking);
+
 	RunPostMarking(Context);
 
-	V_DIE_IF(bIsMarking);
-	V_DIE_IF(bIsCollecting);
+	V_DIE_UNLESS(State == EState::Idle);
 }
 
 void FHeap::RunPreMarking(FIOContext Context)
 {
+	V_DIE_UNLESS(State == EState::Idle);
+
 	TimeOfPreMarking = FPlatformTime::Seconds();
 	BeginCollection(Context);
+
+	V_DIE_UNLESS(State == EState::Marking);
+
 	MarkRoots(Context);
 	if (FSamplingProfiler* SamplingProfiler = GetSamplingProfiler())
 	{
@@ -316,10 +318,23 @@ void FHeap::RunPreMarking(FIOContext Context)
 void FHeap::RunPostMarking(FIOContext Context)
 {
 	UE_LOG(LogVerseGC, Verbose, TEXT("GC marking terminated!"));
+
+	V_DIE_UNLESS(State == EState::PostMarking);
+
+	State = EState::Census;
 	ConductCensus(Context);
+
+	State = EState::Destroying;
 	RunDestructors(Context);
+
+	State = EState::Sweeping;
 	Sweep(Context);
+
+	State = EState::Finishing;
 	EndCollection(Context);
+
+	V_DIE_UNLESS(State == EState::Idle);
+
 	TotalTimeSpentCollecting += FPlatformTime::Seconds() - TimeOfPreMarking;
 }
 
@@ -330,8 +345,7 @@ void FHeap::BeginCollection(FIOContext Context)
 	UE_LOG(LogVerseGC, Verbose, TEXT("GC received trigger for GC %llu"), CompletedCycleVersion + 1);
 
 	V_DIE_UNLESS(RequestedCycleVersion > CompletedCycleVersion);
-	V_DIE_IF(bIsMarking);
-	V_DIE_IF(bIsCollecting);
+	V_DIE_UNLESS(State == EState::Idle);
 	V_DIE_IF(bIsGCReadyForExternalMarking);
 	V_DIE_IF(bIsGCTerminationWaitingForExternalSignal);
 	V_DIE_UNLESS(WeakBarrierState == EWeakBarrierState::Inactive);
@@ -356,8 +370,7 @@ void FHeap::BeginCollection(FIOContext Context)
 
 	{
 		TUniqueLock Lock(Mutex);
-		bIsMarking = true;
-		bIsCollecting = true;
+		State = EState::Marking;
 	}
 
 	Context.SoftHandshake([](FHandshakeContext) {});
@@ -388,8 +401,7 @@ void FHeap::BeginCollection(FIOContext Context)
 void FHeap::MarkRoots(FIOContext Context)
 {
 	using namespace UE;
-	V_DIE_UNLESS(bIsMarking);
-	V_DIE_UNLESS(bIsCollecting);
+	V_DIE_UNLESS(State == EState::Marking);
 	V_DIE_UNLESS(WeakBarrierState == EWeakBarrierState::Inactive);
 	V_DIE_IF(bIsTerminated);
 	FMarkStack MyMarkStack;
@@ -422,8 +434,7 @@ void FHeap::MarkRoots(FIOContext Context)
 void FHeap::Mark(FIOContext Context)
 {
 	using namespace UE;
-	V_DIE_UNLESS(bIsMarking);
-	V_DIE_UNLESS(bIsCollecting);
+	V_DIE_UNLESS(State == EState::Marking);
 	V_DIE_UNLESS(WeakBarrierState == EWeakBarrierState::Inactive);
 	V_DIE_IF(bIsTerminated);
 	V_DIE_IF(bIsGCTerminationWaitingForExternalSignal);
@@ -459,7 +470,7 @@ void FHeap::Terminate()
 	V_DIE_UNLESS(WeakBarrierState == EWeakBarrierState::AttemptingToTerminate);
 	// NOTE: It's possible that bIsGCMarkingExternallySignalled is already set.
 
-	bIsMarking = false;
+	State = EState::PostMarking;
 	bIsGCTerminatingExternally = false;
 	WeakBarrierState = EWeakBarrierState::CheckMarkedOnRead;
 
@@ -483,8 +494,7 @@ bool FHeap::AttemptToTerminate(FIOContext Context)
 {
 	using namespace UE;
 	V_DIE_IF(bIsTerminated);
-	V_DIE_UNLESS(bIsMarking);
-	V_DIE_UNLESS(bIsCollecting);
+	V_DIE_UNLESS(State == EState::Marking);
 	V_DIE_IF(bIsGCTerminationWaitingForExternalSignal);
 
 	{
@@ -629,8 +639,7 @@ void FHeap::ConductCensus(FIOContext Context)
 {
 	using namespace UE;
 
-	V_DIE_IF(bIsMarking);
-	V_DIE_UNLESS(bIsCollecting);
+	V_DIE_UNLESS(State == EState::Census);
 	V_DIE_UNLESS(bIsTerminated);
 	V_DIE_UNLESS(WeakBarrierState == EWeakBarrierState::CheckMarkedOnRead);
 
@@ -681,8 +690,7 @@ void FHeap::ConductCensus(FIOContext Context)
 
 void FHeap::RunDestructors(FIOContext Context)
 {
-	V_DIE_IF(bIsMarking);
-	V_DIE_UNLESS(bIsCollecting);
+	V_DIE_UNLESS(State == EState::Destroying);
 	V_DIE_UNLESS(bIsTerminated);
 	V_DIE_UNLESS(WeakBarrierState == EWeakBarrierState::CheckMarkedOnRead);
 	DestructorIterationSet->StartIterateBeforeHandshake();
@@ -699,8 +707,7 @@ void FHeap::RunDestructors(FIOContext Context)
 void FHeap::Sweep(FIOContext Context)
 {
 	using namespace UE;
-	V_DIE_IF(bIsMarking);
-	V_DIE_UNLESS(bIsCollecting);
+	V_DIE_UNLESS(State == EState::Sweeping);
 	V_DIE_UNLESS(bIsTerminated);
 	{
 		TUniqueLock Lock(Mutex);
@@ -720,8 +727,7 @@ void FHeap::Sweep(FIOContext Context)
 void FHeap::EndCollection(FIOContext Context)
 {
 	using namespace UE;
-	V_DIE_IF(bIsMarking);
-	V_DIE_UNLESS(bIsCollecting);
+	V_DIE_UNLESS(State == EState::Finishing);
 	V_DIE_UNLESS(bIsTerminated);
 
 	// Make it possible for the libpas scavenger to decommit the mark bits.
@@ -778,7 +784,7 @@ void FHeap::EndCollection(FIOContext Context)
 			SweptBytes, MarkedNativeBytes.load(), SurvivingBytes, LiveBytes);
 	}
 	CheckCycleTriggerInvariants();
-	bIsCollecting = false;
+	State = EState::Idle;
 	ConditionVariable.NotifyAll();
 }
 
@@ -867,7 +873,7 @@ void FHeap::EnableExternalControl(FIOContext Context)
 	V_DIE_IF(bIsGCReadyForExternalMarking);
 	V_DIE_IF(bIsGCMarkingExternallySignaled);
 	V_DIE_IF(bIsGCTerminationWaitingForExternalSignal);
-	V_DIE_IF(bIsMarking);
+	V_DIE_IF(State == EState::Marking);
 }
 
 void FHeap::DisableExternalControl()
@@ -888,8 +894,7 @@ void FHeap::MarkForExternalControlWithoutThreading(FIOContext Context)
 {
 	V_DIE_UNLESS(bIsExternallyControlled);
 	V_DIE_UNLESS(IsWithoutThreadingDuringCollection());
-	V_DIE_UNLESS(bIsMarking);
-	V_DIE_UNLESS(bIsCollecting);
+	V_DIE_UNLESS(State == EState::Marking);
 
 	do
 	{
@@ -909,8 +914,7 @@ void FHeap::MarkForExternalControlWithoutThreading(FIOContext Context)
 
 	V_DIE_UNLESS(bIsExternallyControlled);
 	V_DIE_UNLESS(IsWithoutThreadingDuringCollection());
-	V_DIE_UNLESS(bIsMarking);
-	V_DIE_UNLESS(bIsCollecting);
+	V_DIE_UNLESS(State == EState::Marking);
 }
 
 bool FHeap::IsGCStartPendingExternalSignal()
@@ -1054,8 +1058,7 @@ void FHeap::AddExternalMarkStack(FMarkStack&& InMarkStack)
 	}
 
 	TUniqueLock Lock(Mutex);
-	V_DIE_UNLESS(bIsMarking);
-	V_DIE_UNLESS(bIsCollecting);
+	V_DIE_UNLESS(State == EState::Marking);
 	V_DIE_UNLESS(bIsExternallyControlled);
 
 	MarkStack->Append(MoveTemp(InMarkStack));
