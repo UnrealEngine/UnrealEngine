@@ -220,6 +220,8 @@ public class CameraPlayer14
 			return;
 		}
 
+		startBackgroundThread();
+
 		GameActivity.Log.debug("CameraPlayer14: frontId=" + CameraFrontId + ", backId=" + CameraBackId);
 	}
 
@@ -463,8 +465,6 @@ public class CameraPlayer14
 	public boolean openCamera()
 	{
 		reset();
-
-		startBackgroundThread();
 
 		try
 		{
@@ -867,8 +867,6 @@ public class CameraPlayer14
 		
 		audioTracks.clear();
 		videoTracks.clear();
-
-		stopBackgroundThread();
 
 		CameraState = CameraStates.RELEASED;
 	}

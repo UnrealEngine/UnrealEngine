@@ -267,6 +267,13 @@ bool FAndroidCameraPlayer::Open(const FString& Url, const IMediaOptions* /*Optio
 	// prepare media
 	MediaUrl = JavaCameraPlayer->GetDataSource();
 
+	// notify listeners
+	if (!bOpenWithoutEvents)
+	{
+		EventSink.ReceiveMediaEvent(EMediaEvent::TracksChanged);
+		EventSink.ReceiveMediaEvent(EMediaEvent::MediaOpened);
+	}
+
 	CurrentState = EMediaState::Preparing;
 	return true;
 }
@@ -1038,13 +1045,6 @@ bool FAndroidCameraPlayer::InitializePlayer()
 	}
 
 	CurrentState = EMediaState::Stopped;
-
-	// notify listeners
-	if (!bOpenWithoutEvents)
-	{
-		EventSink.ReceiveMediaEvent(EMediaEvent::TracksChanged);
-		EventSink.ReceiveMediaEvent(EMediaEvent::MediaOpened);
-	}
 
 	return true;
 }
