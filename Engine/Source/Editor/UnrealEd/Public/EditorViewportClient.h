@@ -58,19 +58,21 @@ namespace EDragTool
 	};
 }
 
+UE_DECLARE_TCOMMANDS(class FViewportNavigationCommands, UNREALED_API)
+
 /**
 * Unreal level editor actions
 */
-class UNREALED_API FViewportNavigationCommands : public TCommands<FViewportNavigationCommands>
+class FViewportNavigationCommands : public TCommands<FViewportNavigationCommands>
 {
 
 public:
-	FViewportNavigationCommands();
+	UNREALED_API FViewportNavigationCommands();
 
 	/**
 	* Initialize commands
 	*/
-	virtual void RegisterCommands() override;
+	UNREALED_API virtual void RegisterCommands() override;
 
 
 	TSharedPtr< FUICommandInfo > Forward;

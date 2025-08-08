@@ -7014,6 +7014,7 @@ void FEditorViewportStats::SendUsageData()
 	FMemory::Memzero(DataPoints);
 }
 
+UE_DEFINE_TCOMMANDS(FViewportNavigationCommands)
 
 FViewportNavigationCommands::FViewportNavigationCommands()
 	: TCommands<FViewportNavigationCommands>(
