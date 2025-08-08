@@ -415,6 +415,12 @@ bool UPCGComponent::IsAnyObjectManagedByResource(const TArrayView<const UObject*
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGComponent::IsAnyObjectManagedByResource);
 	
+	if (GeneratedResourcesInaccessible)
+	{
+		ensure(false);
+		return false;
+	}
+
 	bool bIsManagedByResource = false;
 	ForEachConstManagedResource([&bIsManagedByResource, &InObjects](const UPCGManagedResource* ManagedResource)
 	{

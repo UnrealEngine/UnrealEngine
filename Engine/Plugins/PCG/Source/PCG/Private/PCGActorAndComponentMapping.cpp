@@ -1901,7 +1901,7 @@ void FPCGActorAndComponentMapping::OnSelectionKeyChanged(const FPCGSelectionKey&
 		OuterActor->GetComponents<UPCGComponent>(OriginatingComponents);
 		for (UPCGComponent* OriginatingComponent : OriginatingComponents)
 		{
-			if (OriginatingComponent->IsAnyObjectManagedByResource(ChangedObjects))
+			if (!OriginatingComponent->IsCleaningUp() && OriginatingComponent->IsAnyObjectManagedByResource(ChangedObjects))
 			{
 				ChangedObjectDynamicTrackingPriority = OriginatingComponent->GetExecutionState().GetDynamicTrackingPriority();
 				break;
@@ -1921,6 +1921,7 @@ void FPCGActorAndComponentMapping::OnSelectionKeyChanged(const FPCGSelectionKey&
 		if (!InComponent
 			|| ChangedObjects.Contains(InComponent)
 			|| (bInNoRefreshOwner && ChangedObjects.Contains(InComponent->GetOwner()))
+			|| InComponent->IsCleaningUp()
 			|| InComponent->IsAnyObjectManagedByResource(ChangedObjects)
 			|| (ChangedObjectDynamicTrackingPriority.IsSet() && InComponent->GetExecutionState().GetDynamicTrackingPriority() > ChangedObjectDynamicTrackingPriority.GetValue()))
 		{
