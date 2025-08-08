@@ -120,7 +120,10 @@ namespace UnrealBuildTool
 				// this *shouldnt* cause issues as these compiler should ideally be the same version
 				if (Options.HasFlag(ClangToolChainOptions.UseAutoRTFMCompiler))
 				{
-					DirectoryReference AutoRTFMDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Restricted", "NotForLicensees", "Binaries", BuildHostPlatform.Current.Platform.ToString(), "AutoRTFM", "bin");
+					// Use the same clang version as the regular non-instrumented compiler.
+					LinuxToolChainInfo RegularClang = new LinuxToolChainInfo(BaseLinuxPath, MultiArchRoot, ClangPath, LlvmArPath, ObjcopyPath, Logger);
+					string MajorVersion = RegularClang.ClangVersion.Major.ToString();
+					DirectoryReference AutoRTFMDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Restricted", "NotForLicensees", "Binaries", BuildHostPlatform.Current.Platform.ToString(), "AutoRTFM", MajorVersion, "bin");
 					
 					// set up the path to our toolchain
 					if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux)

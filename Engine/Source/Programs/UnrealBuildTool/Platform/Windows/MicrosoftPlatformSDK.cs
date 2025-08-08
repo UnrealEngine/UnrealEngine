@@ -769,8 +769,11 @@ namespace UnrealBuildTool
 					else if (Compiler == WindowsCompiler.ClangRTFM)
 					{
 						// the AutoRTFM Clang compiler is in-tree
-						DirectoryReference AutoRTFMDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Restricted", "NotForLicensees", "Binaries", "Win64", "AutoRTFM");
-						AddClangToolChain(Compiler, AutoRTFMDir, ToolChains, IsAutoSdk: false, Logger);
+						DirectoryReference AutoRTFMBaseDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Restricted", "NotForLicensees", "Binaries", "Win64", "AutoRTFM");
+						foreach (DirectoryReference AutoRTFMDir in DirectoryReference.EnumerateDirectories(AutoRTFMBaseDir))
+						{
+							AddClangToolChain(Compiler, AutoRTFMDir, ToolChains, IsAutoSdk: false, Logger);
+						}
 
 						// Check for AutoSDK paths
 						DirectoryReference? AutoSdkDir;
