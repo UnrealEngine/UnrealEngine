@@ -122538,6 +122538,7 @@
     <File Name="Engine/Source/Programs/UnrealAndroidFileTool/UnrealAndroidFileTool.uprogram" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Detours/Lib/UbaAsmX64.asm" Hash="7327ae8911cd9940b9acc86de6cfde18c2ecef36" />
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Detours/Lib/UbaAsmX64.obj" Hash="1da079e411a5daae07f5fac25aa5f790a508c62b" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Project/.ubtignore" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Project/Uba.slnf" Hash="2a1f46082b983eac1cf9d2d02fc35d84022c4917" />
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Project/Uba_Linux.slnf" Hash="ec5ae07e331b01094b1b81bee85e34955c68f7fb" />
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Test/Private/Mac/UbaTest.entitlements" Hash="1b5fc59226423cca5c779aefa1c3c3a6096b6dca" />
@@ -122568,6 +122569,7 @@
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Resources/Windows/UbaVisualizer.ico" Hash="4bc9051c732a3e0a6a6e3543f78976e0fc06f254" />
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/cpp.hint" Hash="8e881d3b2d282a15255f61856f835e169cb7de6e" />
     <File Name="Engine/Source/Programs/UnrealBuildTool/.ubtignore" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
+    <File Name="Engine/Source/Programs/UnrealCloudDDC/.ubtignore" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Source/Programs/UnrealCloudDDC/Benchmarks/benchmark-suite/vegeta_12.8.4_linux_386.tar" Hash="70956949fbbd3ed42039aad85952ccb009ae0ebb" />
     <File Name="Engine/Source/Programs/UnrealCloudDDC/Composes/nginx.conf" Hash="6ca5cfd8e390eef69b5282d25e55f28434934cf1" />
     <File Name="Engine/Source/Programs/UnrealCloudDDC/Composes/nginx_dockerfile" Hash="049d3d134bc3b19b3245e00f8f27c9155000a186" />
@@ -122778,6 +122780,7 @@
     <File Name="Engine/Source/Programs/UnrealTraceServer/thirdparty/cxxopts/packaging/cxxopts-config.cmake.in" Hash="bf3a75a80a55b9845543576634a4bbb18be6fc5e" />
     <File Name="Engine/Source/Programs/UnrealTraceServer/thirdparty/cxxopts/packaging/pkgconfig.pc.in" Hash="a4453182079dec5e6407c7dbbf09a61bae78aa62" />
     <File Name="Engine/Source/Programs/UnrealTraceServer/xmake.lua" Hash="393bb9c5c6ec4f93f46e8202c4b3edbf8226e944" />
+    <File Name="Engine/Source/Programs/UnrealVS/.ubtignore" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Source/Programs/UnrealVS/UnrealVS.2022/Key.snk" Hash="b3e028112ea7686763ae3ee3bb5c9c8078beba78" />
     <File Name="Engine/Source/Programs/UnrealVS/UnrealVS.2022/Resources/BatchBuilder.png" Hash="ca6698f3cae3774b36dd46632a0d9a6a56e5ad35" />
     <File Name="Engine/Source/Programs/UnrealVS/UnrealVS.2022/Resources/BatchBuilderBackground.png" Hash="d4403dabd753a1ca49c1ece8d178422248307db0" />
@@ -122800,6 +122803,7 @@
     <File Name="Engine/Source/Programs/UnsyncUI/UnsyncUI/Icons/unsync_48px.kra" Hash="664de612ad4e7d754c0b484c8cdc884491cb902b" />
     <File Name="Engine/Source/Programs/UnsyncUI/UnsyncUI/Properties/PublishProfiles/FolderProfile.pubxml" Hash="3a184ccfa7943c143a198b5d4b8a9aa9425ba812" />
     <File Name="Engine/Source/Programs/UnsyncUI/UnsyncUI/unsync_48px.ico" Hash="b0fdf8ca198864383766f10c17431d2ccbf13246" />
+    <File Name="Engine/Source/Programs/WebTestsServer/.ubtignore" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Source/Programs/WebTestsServer/db.sqlite3" Hash="9b90b752b73cbed4c40aa555d2d1971e1e8c4a8d" />
     <File Name="Engine/Source/Programs/Windows/CompileTimeAnalyzer/CompileTimeAnalyzer/Default.ico" Hash="a07cea4765027bf6a883688903623d7363ef972e" />
     <File Name="Engine/Source/Programs/ZenDashboard/Resources/Linux/ZenDashboard.ico" Hash="b59ad0a83060252cde75ac9e7ccdc173eea792e4" />
@@ -123925,6 +123929,7 @@
     <File Name="Engine/Source/ThirdParty/Boost/Deploy/boost-1.85.0/include/boost/xpressive/detail/utility/chset/basic_chset.ipp" Hash="2fb1fa3e68610e499dda34590b4e9aea80762f7a" />
     <File Name="Engine/Source/ThirdParty/Boost/Deploy/boost-1.85.0/include/boost/xpressive/detail/utility/chset/range_run.ipp" Hash="8417c2f193ebf3f3ce861a77628cb114f41ee10e" />
     <File Name="Engine/Source/ThirdParty/Breakpad/.clang-format" Hash="f4d3f4e89bdc8d44f620fb5cd0098bcb8228251b" />
+    <File Name="Engine/Source/ThirdParty/Breakpad/.ubtignore" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Source/ThirdParty/Breakpad/DEPS" Hash="4e67dbf6569f8e195cd189e5e32b7544912735f7" />
     <File Name="Engine/Source/ThirdParty/Breakpad/DIR_METADATA" Hash="d0a28fb1423b5350972abd8d2cec8018aad55794" />
     <File Name="Engine/Source/ThirdParty/Breakpad/INSTALL" Hash="0d3ac5a8ec1e3fcf96e18a44c95139f218b9d3f3" />
@@ -125929,6 +125934,7 @@
     <File Name="Engine/Source/ThirdParty/GKlib/8bd6bad/lib/Win64/arm64/Release/GKlib.lib" Hash="70e0ac38a78f821c062c036ce17339b4a88bc0ca" />
     <File Name="Engine/Source/ThirdParty/GKlib/8bd6bad/lib/Win64/x64/Debug/GKlib.lib" Hash="803f3d3afd84809fde1c2bfad673c0d9e8f967f4" />
     <File Name="Engine/Source/ThirdParty/GKlib/8bd6bad/lib/Win64/x64/Release/GKlib.lib" Hash="08d55f4e392af531570153d888dacbe1f30bf77c" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/.ubtignore" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Source/ThirdParty/GPUReshape/Source/.clang-format" Hash="f96b189c976001801e56a673f15cd6f02b38f8d5" />
     <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Build/Utils/CCLNinja86.bat.in" Hash="0e4c320e38fbca9bcfdd29d0e873bee0553e7513" />
     <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Build/cs.configuration.props" Hash="7500bcc86bd811b4fa8db5ae4335c9d471cd76d2" />
@@ -130017,6 +130023,7 @@
     <File Name="Engine/Source/ThirdParty/Licenses/wheel_0.38.4.LICENSE" Hash="db9ca45e0e63ea46caebbf580101d165b970a134" />
     <File Name="Engine/Source/ThirdParty/Licenses/xatlas.LICENSE" Hash="737e886a0d06c5a3787d24a9d708b312d36d513b" />
     <File Name="Engine/Source/ThirdParty/Licenses/zstd_aec56a5.LICENSE" Hash="c4229780142ac76a6f739df12d36feb927aaf59b" />
+    <File Name="Engine/Source/ThirdParty/MaterialX/.ubtignore" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Source/ThirdParty/MaterialX/Deploy/MaterialX-1.39.3/Mac/lib/libMaterialXCore.a" Hash="b200909ece9f7987e9f9609336f9cd1b7c9915ca" />
     <File Name="Engine/Source/ThirdParty/MaterialX/Deploy/MaterialX-1.39.3/Mac/lib/libMaterialXCore_d.a" Hash="d367bc9c11b5f2e7fefb63b31a44d7f5f493ca15" />
     <File Name="Engine/Source/ThirdParty/MaterialX/Deploy/MaterialX-1.39.3/Mac/lib/libMaterialXFormat.a" Hash="55ddfb4415779a7588d07a5d480ea7daa1522832" />
