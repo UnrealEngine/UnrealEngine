@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -28,41 +28,24 @@ public:
 
 	bool CanEaseCurveKey(const FKeyHandle InKeyHandle) const
 	{
-		if (const TObjectPtr<UMovieSceneSection> Section = ObjectToModify.Get<TObjectPtr<UMovieSceneSection>>())
+		if (!ObjectToModify.TryGet<TObjectPtr<UMovieSceneSection>>() && !ObjectToModify.Get<FCurveModel*>())
 		{
-			const FName ChannelTypeName = ChannelHandle.GetChannelTypeName();
-			if (ChannelTypeName == FMovieSceneDoubleChannel::StaticStruct()->GetFName())
+			return false;
+		}
+		
+		const FName ChannelTypeName = ChannelHandle.GetChannelTypeName();
+		if (ChannelTypeName == FMovieSceneDoubleChannel::StaticStruct()->GetFName())
+		{
+			if (!HasWeightedBrokenTangents<FMovieSceneDoubleChannel, FMovieSceneDoubleValue>(InKeyHandle, ChannelHandle))
 			{
-				if (!HasWeightedBrokenTangents<FMovieSceneDoubleChannel, FMovieSceneDoubleValue>(InKeyHandle, ChannelHandle))
-				{
-					return false;
-				}
-			}
-			else if (ChannelTypeName == FMovieSceneFloatChannel::StaticStruct()->GetFName())
-			{
-				if (!HasWeightedBrokenTangents<FMovieSceneFloatChannel, FMovieSceneFloatValue>(InKeyHandle, ChannelHandle))
-				{
-					return false;
-				}
+				return false;
 			}
 		}
-		else if (const FCurveModel* CurveModel = ObjectToModify.Get<FCurveModel*>())
+		else if (ChannelTypeName == FMovieSceneFloatChannel::StaticStruct()->GetFName())
 		{
-			if (const FChannelCurveModel<FMovieSceneFloatChannel, float, float>* FloatChannelModel = 
-				static_cast<const FChannelCurveModel<FMovieSceneFloatChannel, float, float>*>(CurveModel))
+			if (!HasWeightedBrokenTangents<FMovieSceneFloatChannel, FMovieSceneFloatValue>(InKeyHandle, ChannelHandle))
 			{
-				if (!HasWeightedBrokenTangents<FMovieSceneDoubleChannel, FMovieSceneDoubleValue>(InKeyHandle, ChannelHandle))
-				{
-					return false;
-				}
-			}
-			else if (const FChannelCurveModel<FMovieSceneDoubleChannel, double, double>* DoubleChannelModel = 
-				static_cast<const FChannelCurveModel<FMovieSceneDoubleChannel, double, double>*>(CurveModel))
-			{
-				if (!HasWeightedBrokenTangents<FMovieSceneDoubleChannel, FMovieSceneDoubleValue>(InKeyHandle, ChannelHandle))
-				{
-					return false;
-				}
+				return false;
 			}
 		}
 
@@ -86,7 +69,7 @@ public:
 
 		const TArrayView<const InValueType> ChannelValues = Channel->GetValues();
 
-		if (!FEaseCurveTangents::CanEaseCurveKey(ChannelValues[KeyIndex]))
+		if (!ChannelValues.IsValidIndex(KeyIndex) || !FEaseCurveTangents::CanEaseCurveKey(ChannelValues[KeyIndex]))
 		{
 			return false;
 		}

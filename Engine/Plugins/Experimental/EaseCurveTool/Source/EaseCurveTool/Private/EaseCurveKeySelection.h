@@ -14,6 +14,7 @@ class UMovieSceneSection;
 struct FCurveEditorSelection;
 struct FEaseCurveTangents;
 struct FKeyHandle;
+struct FMovieSceneChannelHandle;
 
 namespace UE::Sequencer
 {
@@ -150,7 +151,7 @@ struct FEaseCurveKeySelection
 
 protected:
 	bool ProcessSequencerKeySelection(const TSharedPtr<Sequencer::FSequencerSelection>& InSequencerSelection, const FKeyHandle InKey);
-	bool ProcessCurveEditorKeySelection(FCurveModel* const CurveModel, const FKeyHandle InKey);
+	bool ProcessCurveEditorKeySelection(FCurveModel& CurveModel, const FMovieSceneChannelHandle& ChannelHandle, const FKeyHandle& InKey);
 
 	TMap<FName, FEaseCurveKeyCache> SequencerKeyData;
 	TMap<FCurveModelID, FEaseCurveKeyCache> CurveEditorKeyData;

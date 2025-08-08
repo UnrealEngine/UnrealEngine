@@ -161,7 +161,7 @@ FEaseCurveKeySelection::FEaseCurveKeySelection(const TSharedPtr<ISequencer>& InS
 	bAreAllEaseCurves = true;
 
 	bool bCurveEditorSelection = false;
-
+	
 	if (const TSharedPtr<FCurveEditor> CurveEditor = GetCurveEditorFromSequencer(InSequencer.ToSharedRef()))
 	{
 		const FCurveEditorSelection& CurveEditorSelection = CurveEditor->GetSelection();
@@ -172,21 +172,27 @@ FEaseCurveKeySelection::FEaseCurveKeySelection(const TSharedPtr<ISequencer>& InS
 
 			for (const TPair<FCurveModelID, FKeyHandleSet>& SelectedKeyPair : SelectedKeys)
 			{
+				const TUniquePtr<FCurveModel>* CurveModelPtr = Curves.Find(SelectedKeyPair.Key);
+				if (!CurveModelPtr)
+				{
+					continue;
+				}
+
 				for (const FKeyHandle& SelectedKey : SelectedKeyPair.Value.AsArray())
 				{
-					if (Curves.Contains(SelectedKeyPair.Key))
+					const TViewModelPtr<FChannelModel> ChannelModel = SequencerSelection->KeySelection.GetModelForKey(SelectedKey);
+					const TSharedPtr<IKeyArea> KeyArea = ChannelModel.IsValid() ? ChannelModel->GetKeyArea() : nullptr;
+					if (ChannelModel.IsValid() && KeyArea.IsValid())
 					{
-						if (FCurveModel* const CurveModel = Curves[SelectedKeyPair.Key].Get())
+						const FMovieSceneChannelHandle& ChannelHandle = KeyArea->GetChannel();
+						if (!ProcessCurveEditorKeySelection(*CurveModelPtr->Get(), ChannelHandle, SelectedKey))
 						{
-							if (!ProcessCurveEditorKeySelection(CurveModel, SelectedKey))
-							{
-								bAreAllEaseCurves = false;
-								break;
-							}
-							else
-							{
-								bCurveEditorSelection = true;
-							}
+							bAreAllEaseCurves = false;
+							break;
+						}
+						else
+						{
+							bCurveEditorSelection = true;
 						}
 					}
 				}
@@ -275,44 +281,35 @@ bool FEaseCurveKeySelection::ProcessSequencerKeySelection(const TSharedPtr<FSequ
 	return true;
 }
 
-bool FEaseCurveKeySelection::ProcessCurveEditorKeySelection(FCurveModel* const CurveModel, const FKeyHandle InKey)
+bool FEaseCurveKeySelection::ProcessCurveEditorKeySelection(FCurveModel& CurveModel, const FMovieSceneChannelHandle& ChannelHandle, const FKeyHandle& InKey)
 {
-	if (!CurveModel || InKey == FKeyHandle::Invalid())
-	{
-		return false;
-	}
-
-	FMovieSceneChannelHandle ChannelHandle;
-	bool bIsEaseCurve = true;
-
-	if (const FChannelCurveModel<FMovieSceneFloatChannel, float, float>* FloatChannelModel = 
-		static_cast<const FChannelCurveModel<FMovieSceneFloatChannel, float, float>*>(CurveModel))
-	{
-		ChannelHandle = FloatChannelModel->GetChannelHandle();
-		if (!FEaseCurveKeyCache::HasWeightedBrokenTangents<FMovieSceneDoubleChannel, FMovieSceneDoubleValue>(InKey, ChannelHandle))
-		{
-			bIsEaseCurve = false;
-		}
-	}
-	else if (const FChannelCurveModel<FMovieSceneDoubleChannel, double, double>* DoubleChannelModel = 
-		static_cast<const FChannelCurveModel<FMovieSceneDoubleChannel, double, double>*>(CurveModel))
-	{
-		ChannelHandle = DoubleChannelModel->GetChannelHandle();
-		if (!FEaseCurveKeyCache::HasWeightedBrokenTangents<FMovieSceneDoubleChannel, FMovieSceneDoubleValue>(InKey, ChannelHandle))
-		{
-			bIsEaseCurve = false;
-		}
-	}
-
 	if (!ChannelHandle.Get())
 	{
 		return false;
 	}
 
-	const FCurveModelID CurveId = CurveModel->GetId().GetValue();
+	bool bIsEaseCurve = true;
+
+	const FName ChannelTypeName = ChannelHandle.GetChannelTypeName();
+	if (ChannelTypeName == FMovieSceneDoubleChannel::StaticStruct()->GetFName())
+	{
+		if (!FEaseCurveKeyCache::HasWeightedBrokenTangents<FMovieSceneDoubleChannel, FMovieSceneDoubleValue>(InKey, ChannelHandle))
+		{
+			bIsEaseCurve = false;
+		}
+	}
+	else if (ChannelTypeName == FMovieSceneFloatChannel::StaticStruct()->GetFName())
+	{
+		if (!FEaseCurveKeyCache::HasWeightedBrokenTangents<FMovieSceneFloatChannel, FMovieSceneFloatValue>(InKey, ChannelHandle))
+		{
+			bIsEaseCurve = false;
+		}
+	}
+
+	const FCurveModelID CurveId = CurveModel.GetId().GetValue();
 
 	FEaseCurveKeyCache& Entry = CurveEditorKeyData.FindOrAdd(CurveId);
-	Entry.ObjectToModify.Emplace<FCurveModel*>(CurveModel);
+	Entry.ObjectToModify.Emplace<FCurveModel*>(&CurveModel);
 	Entry.ChannelHandle = ChannelHandle;
 	Entry.KeyHandles.Add(InKey);
 
