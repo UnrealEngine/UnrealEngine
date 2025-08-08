@@ -42,7 +42,7 @@ public class PerforceLoadBalancerTests : BuildTestSetup
 	public async Task StatusHealthyViaInfoAsync()
 	{
 		CheckPerforceServerIsSet();
-		GlobalConfig gc = GetConfig(PerforceHostname);
+		GlobalConfig gc = GetConfig([PerforceHostname]);
 		PerforceLoadBalancer plb = Create(gc, "");
 		await plb.UpdateHealthTestOnlyAsync("myCluster", PerforceHostname, null, CancellationToken.None);
 		IPerforceServer server = (await plb.GetServersAsync(CancellationToken.None)).First();
@@ -53,7 +53,7 @@ public class PerforceLoadBalancerTests : BuildTestSetup
 	public async Task StatusHealthyViaHttpAsync()
 	{
 		CheckPerforceServerIsSet();
-		GlobalConfig gc = GetConfig(PerforceHostname);
+		GlobalConfig gc = GetConfig([PerforceHostname]);
 		PerforceLoadBalancer plb = Create(gc, GetHealthCheckJsonForStatus(PerforceServerStatus.Healthy));
 		await plb.UpdateHealthTestOnlyAsync("myCluster", PerforceHostname, "http://stub-handler-is-used", CancellationToken.None);
 		IPerforceServer server = (await plb.GetServersAsync(CancellationToken.None)).First();
@@ -64,19 +64,59 @@ public class PerforceLoadBalancerTests : BuildTestSetup
 	public async Task StatusUnhealthyViaHttpAsync()
 	{
 		CheckPerforceServerIsSet();
-		GlobalConfig gc = GetConfig(PerforceHostname);
+		GlobalConfig gc = GetConfig([PerforceHostname]);
 		PerforceLoadBalancer plb = Create(gc, GetHealthCheckJsonForStatus(PerforceServerStatus.Unhealthy));
 		await plb.UpdateHealthTestOnlyAsync("myCluster", PerforceHostname, "http://stub-handler-is-used", CancellationToken.None);
 		IPerforceServer server = (await plb.GetServersAsync(CancellationToken.None)).First();
 		Assert.AreEqual(PerforceServerStatus.Unhealthy, server.Status);
 	}
-
-	private static GlobalConfig GetConfig(string perforceHost)
+	
+	[TestMethod]
+	[Ignore] // Needs better stubbing of health checks to not run for an excessively long time
+	public async Task ServersAddRemoveUpAsync()
 	{
-		PerforceCluster perforceCluster = new() { Servers = [new PerforceServer { ServerAndPort = perforceHost }] };
+		const string Server1 = "server1:1666";
+		const string Server2 = "server2:1666";
+		GlobalConfig gc = GetConfig([Server1]);
+		PerforceLoadBalancer plb = Create(gc, GetHealthCheckJsonForStatus(PerforceServerStatus.Healthy));
+		
+		// No servers before first tick
+		Assert.AreEqual(0, (await plb.GetServersAsync(CancellationToken.None)).Count);
+		
+		// Servers are updated after first tick
+		await plb.TickInternalTestOnlyAsync(CancellationToken.None);
+		List<IPerforceServer> servers = await plb.GetServersAsync(CancellationToken.None);
+		Assert.AreEqual(1, servers.Count);
+		Assert.AreEqual(Server1, servers[0].ServerAndPort);
+		
+		// Add another server
+		gc.Plugins.GetBuildConfig().PerforceClusters = [CreateCluster(Server1, Server2)];
+		await plb.TickInternalTestOnlyAsync(CancellationToken.None);
+		servers = await plb.GetServersAsync(CancellationToken.None);
+		Assert.AreEqual(2, servers.Count);
+		Assert.AreEqual(Server1, servers[0].ServerAndPort);
+		Assert.AreEqual(Server2, servers[1].ServerAndPort);
+		
+		// Remove a server
+		gc.Plugins.GetBuildConfig().PerforceClusters = [CreateCluster(Server2)];
+		await plb.TickInternalTestOnlyAsync(CancellationToken.None);
+		servers = await plb.GetServersAsync(CancellationToken.None);
+		Assert.AreEqual(1, servers.Count);
+		Assert.AreEqual(Server2, servers[0].ServerAndPort);
+	}
+
+	private static GlobalConfig GetConfig(params string[] perforceHosts)
+	{
+		PerforceCluster perforceCluster = CreateCluster(perforceHosts);
 		GlobalConfig gc = new();
+		gc.Plugins.AddBuildConfig(new BuildConfig());
 		gc.Plugins.GetBuildConfig().PerforceClusters = [perforceCluster];
 		return gc;
+	}
+	
+	private static PerforceCluster CreateCluster(params string[] perforceHosts)
+	{
+		return new PerforceCluster { Servers = perforceHosts.Select(x => new PerforceServer { ServerAndPort = x }).ToList() };
 	}
 
 	private static string GetHealthCheckJsonForStatus(PerforceServerStatus status)
