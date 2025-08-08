@@ -38,6 +38,7 @@ void URevLimiterMotorSimComponent::Update(FAudioMotorSimInputContext& Input, FAu
 {
 	if(bRevLimitOnClutchEngaged && Input.bClutchEngaged)
 	{
+		RuntimeInfo.Gear = bShiftBackToZero ? 0 : RuntimeInfo.Gear;
 		RevLimitToTarget(Input, RuntimeInfo, LimiterMaxRpm, ClutchedRecoverRPM);
 		Super::Update(Input, RuntimeInfo);
 		return;
