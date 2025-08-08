@@ -809,7 +809,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FEnqueueCopyTexturePass, )
 	RDG_TEXTURE_ACCESS(Texture, ERHIAccess::CopySrc)
 END_SHADER_PARAMETER_STRUCT()
 
-void AddEnqueueCopyPass(FRDGBuilder& GraphBuilder, FRHIGPUTextureReadback* Readback, FRDGTextureRef SourceTexture, FResolveRect Rect)
+void AddEnqueueCopyPass(FRDGBuilder& GraphBuilder, FRHIGPUTextureReadback* Readback, FRDGTextureRef SourceTexture, FResolveRect Rect, uint32 SourceSlice)
 {
 	FEnqueueCopyTexturePass* PassParameters = GraphBuilder.AllocParameters<FEnqueueCopyTexturePass>();
 	PassParameters->Texture = SourceTexture;
@@ -818,9 +818,9 @@ void AddEnqueueCopyPass(FRDGBuilder& GraphBuilder, FRHIGPUTextureReadback* Readb
 		RDG_EVENT_NAME("EnqueueCopy(%s)", SourceTexture->Name),
 		PassParameters,
 		ERDGPassFlags::Readback,
-		[Readback, SourceTexture, Rect](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[Readback, SourceTexture, Rect, SourceSlice](FRDGAsyncTask, FRHICommandList& RHICmdList)
 	{
-		Readback->EnqueueCopy(RHICmdList, SourceTexture->GetRHI(), Rect);
+		Readback->EnqueueCopy(RHICmdList, SourceTexture->GetRHI(), Rect, SourceSlice);
 	});
 }
 

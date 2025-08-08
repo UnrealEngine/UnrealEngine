@@ -64,7 +64,7 @@ public:
 		unimplemented();
 	}
 
-	void EnqueueCopy(FRHICommandList& RHICmdList, FRHITexture* SourceTexture, FResolveRect Rect = FResolveRect())
+	void EnqueueCopy(FRHICommandList& RHICmdList, FRHITexture* SourceTexture, FResolveRect Rect = FResolveRect(), uint32 SourceSlice = 0)
 	{
 		FIntVector SourcePosition, Size;
 
@@ -79,7 +79,7 @@ public:
 			Size = FIntVector::ZeroValue;
 		}
 		
-		EnqueueCopy(RHICmdList, SourceTexture, SourcePosition, 0, Size);
+		EnqueueCopy(RHICmdList, SourceTexture, SourcePosition, SourceSlice, Size);
 	}
 
 	/**
