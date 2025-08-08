@@ -472,12 +472,13 @@ private:
 
 	struct FWorldObject
 	{
-		FWorldObject() : ActorHandle(nullptr), LastSeenTick(0), bExpired(false) {}
+		FWorldObject() : ActorHandle(nullptr), LastSeenTick(0), bExpired(false), bNew(true) {}
 		FWorldObject(ImmediatePhysics::FActorHandle* InActorHandle, int32 InLastSeenTick) : ActorHandle(InActorHandle), LastSeenTick(InLastSeenTick), bExpired(false) {}
 
 		ImmediatePhysics::FActorHandle* ActorHandle;
 		int32 LastSeenTick;
-		bool bExpired;
+		uint8 bExpired : 1;
+		uint8 bNew : 1;
 	};
 
 	TArray<FOutputBoneData> OutputBoneData;
