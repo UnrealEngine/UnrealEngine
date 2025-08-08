@@ -45,6 +45,40 @@ static FAutoConsoleVariableRef CVarTransactionallySafeAsyncLoadingLegacyTrashedP
 // - When flushing a previous request-id, we check if the request-id was one
 //   that we know has already been flushed. If not, we need to abort and retry
 //   the transaction with the flush happening in between the abort and the retry.
+//
+// There is an additional issue we've had to address, dealing with trashing packages and
+// then issuing sync-loads for them in the same transaction. The problem is:
+// 
+// - `FindObject` returns `A`.
+// - We call `TrashPackage` on `A`.
+// - We do `LoadPackage` which does abort.
+// - We undo `TrashPackage` of `A`.
+// - We then issue the `LoadPackage`, which will return the pointer to `A` because there
+//   is already an object with the name.
+// - We retry.
+// - Repeat forever.
+// 
+// What we actually need to happen is:
+// 
+// - `FindObject` returns `A`.
+// - We call `TrashPackage` on `A`.
+// - We do `LoadPackage` which does abort.
+// - We undo `TrashPackage` of `A`.
+// - We then issue the `LoadPackage`, which needs to return a new package `B` that will
+//   eventually get the same name as `A`.
+// - We retry.
+// - `FindObject` returns `A`.
+// - We call `TrashPackage` on `A`.
+// - We do `LoadPackage` which returns `B`.
+//
+// To get this to work we detect the case where we are aborting-and-retrying to do a
+// sync-load for a package that already exists, and this case can *only* occur when
+// a package has been trashed and then a new sync-load has been issued in the same
+// transaction nest. We have to rename the old package temporarily, load a new package
+// that'll get a new object backing it, then rename the old package back to the original
+// package name. This ensures that we have both `A` (the original package we are going
+// to trash) and `B` (the new package ready to take over once `A` is trashed and we do
+// the sync-load) ready for the transactional retry.
 class FTransactionallySafeAsyncPackageLoader final : public IAsyncPackageLoader
 {
 public:
@@ -170,8 +204,23 @@ public:
 					(void)AutoRTFM::Close([&]
 					{
 						ensure(MapPayload->IsStillValid());
-						InCompletionDelegate.ExecuteIfBound(MapPayload->PackageName, MapPayload->LoadedPackage.Get(), MapPayload->Result);
+						
+						UPackage* const Package = MapPayload->GetPackage().Get();
+					
+						if (LIKELY(!CVar_TransactionallySafeAsyncLoadingLegacyTrashedPackages))
+						{
+							// Now that the package has come into actual use we rename it to the actual
+							// package name that it originally was conceived with, making it discoverable
+							// in `FindObject` calls.
+							if (Package)
+							{
+								Package->Rename(*(MapPayload->PackageName).ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+							}
+						}
+
+						InCompletionDelegate.ExecuteIfBound(MapPayload->PackageName, Package, MapPayload->Result);
 					});
+
 					return PackageCacheHit;
 				}
 			});
@@ -453,10 +502,10 @@ private:
 	{
 		FMapPayload() = default;
 		FMapPayload(FName PackageName, UPackage* const LoadedPackage, EAsyncLoadingResult::Type Result) :
-			PackageName(PackageName), LoadedPackage(MakeWeakObjectPtr(LoadedPackage)), Result(Result) {}
+			PackageName(PackageName), LoadedPackages({ MakeWeakObjectPtr(LoadedPackage) }), Result(Result) {}
 
 		FName PackageName;
-		TWeakObjectPtr<UPackage> LoadedPackage;
+		TArray<TWeakObjectPtr<UPackage>> LoadedPackages;
 		EAsyncLoadingResult::Type Result;
 
 		// Tells us whether a given map payload entry is still valid (EG. a cached loaded package didn't get GC'ed).
@@ -466,8 +515,10 @@ private:
 			// became null (meaning the GC did its thing).
 			if (EAsyncLoadingResult::Succeeded == Result)
 			{
+				TWeakObjectPtr<UPackage> Package = GetPackage();
+
 				// If the package has been GC'ed then it is not still valid.
-				if (!LoadedPackage.IsValid())
+				if (!Package.IsValid())
 				{
 					return false;
 				}
@@ -477,12 +528,15 @@ private:
 					return true;
 				}
 
-				if (LoadedPackage->GetFName() != PackageName)
+				static FString AutoRTFMUnusedPackage = FName(NAME_AutoRTFMUnusedPackage).ToString();
+				if (Package->GetFName().ToString().StartsWith(AutoRTFMUnusedPackage))
 				{
-					static FString TrashedPackage = FName(NAME_TrashedPackage).ToString();
-					check(LoadedPackage->GetFName().ToString().StartsWith(TrashedPackage));
-					return false;
+					// Unused packages are ones that have been created during a transaction
+					// retry, and thus are valid!
+					return true;
 				}
+
+				ensure(Package->GetFName() == PackageName);
 
 				return true;
 			}
@@ -490,6 +544,37 @@ private:
 			{
 				return true;
 			}
+		}
+
+		TWeakObjectPtr<UPackage> GetPackage() const
+		{
+			if (LoadedPackages.IsEmpty())
+			{
+				return nullptr;
+			}
+
+			if (UNLIKELY(CVar_TransactionallySafeAsyncLoadingLegacyTrashedPackages))
+			{
+				ensure(LoadedPackages.Num() <= 1);
+				return LoadedPackages[0].Get();
+			}
+
+			for (TWeakObjectPtr<UPackage> LoadedPackage : LoadedPackages)
+			{
+				if (LoadedPackage.IsValid())
+				{
+					// Skip trashed packages.
+					static FString TrashedPackage = FName(NAME_TrashedPackage).ToString();
+					if (LoadedPackage->GetFName().ToString().StartsWith(TrashedPackage))
+					{
+						continue;
+					}
+
+					return LoadedPackage;
+				}
+			}
+
+			return nullptr;
 		}
 	};
 
@@ -525,16 +610,97 @@ private:
 	{
 		AutoRTFM::UnreachableIfTransactional(UnreachableMessage);
 
+		FString PackagePathStr = PackagePath.GetDebugNameWithExtension();
+
+		UPackage* OldPackage = nullptr;
+
+		if (LIKELY(!CVar_TransactionallySafeAsyncLoadingLegacyTrashedPackages))
+		{
+			if (AutoRTFM::IsRetrying())
+			{
+				UE::TScopeLock _(Mutex);
+
+				if (FMapPayload* const Payload = PackageCache.Find(PackagePathStr))
+				{
+					for (int32 Index = 0; Index < Payload->LoadedPackages.Num(); Index++)
+					{
+						UPackage* const Package = Payload->LoadedPackages[Index].Get();
+
+						if (Package == nullptr)
+						{
+							continue;
+						}
+
+						// We should only find a single old-package with the original package name.
+						ensure(OldPackage == nullptr);
+
+						static FString AutoRTFMUnusedPackage = FName(NAME_AutoRTFMUnusedPackage).ToString();
+						static FString TrashedPackage = FName(NAME_TrashedPackage).ToString();
+
+						// Unused packages (transactionally created during a retry, but not yet in use) and
+						// trashed packages are both handled elsewhere and won't affect us creating a brand
+						// new package like we want, so skip them.
+						if (Package->GetFName().ToString().StartsWith(AutoRTFMUnusedPackage) ||
+							Package->GetFName().ToString().StartsWith(TrashedPackage))
+						{
+							continue;
+						}
+
+						// We need to rename the old package because we need to make a brand new object with
+						// the same name and have that be a unique object. This case can only occur when we've
+						// trashed a package in a transaction and then issued a sync-load in the same
+						// transaction to reload the object. When we abort-and-retry (and get to the current
+						// code location) any previously trashed packages will have had that trashing undone
+						// during the transaction abort, but we *know* that when we retry the transaction we
+						// are going to immediately trash the object and thus need a new unique object.
+						const FName NewName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), NAME_AutoRTFMUnusedPackage);
+						Package->Rename(*(NewName.ToString()), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+
+						OldPackage = Package;
+					}
+				}
+			}
+		}
+
 		FLoadPackageAsyncDelegate WrapperDelegate;
-		WrapperDelegate.BindLambda([this, PackagePathStr = PackagePath.GetDebugNameWithExtension(), CompletionDelegate = ::MoveTemp(InCompletionDelegate)](
+		WrapperDelegate.BindLambda([this, PackagePathStr = PackagePathStr, CompletionDelegate = ::MoveTemp(InCompletionDelegate), OldPackage = OldPackage](
 			const FName& Name, UPackage* const Package, EAsyncLoadingResult::Type Type)
 		{
 			if (EAsyncLoadingResult::Canceled != Type)
 			{
-				FMapPayload Payload(Name, Package, Type);
-
 				UE::TScopeLock _(Mutex);
-				PackageCache.FindOrAdd(PackagePathStr) = Payload;
+
+				if (FMapPayload* const Payload = PackageCache.Find(PackagePathStr))
+				{
+					Payload->LoadedPackages.Add(Package);
+				}
+				else
+				{
+					PackageCache.FindOrAdd(PackagePathStr) = FMapPayload(Name, Package, Type);
+				}
+
+				if (LIKELY(!CVar_TransactionallySafeAsyncLoadingLegacyTrashedPackages))
+				{
+					if (AutoRTFM::IsRetrying() && Package)
+					{
+						// If we are retrying and managed to load a package, we need to rename the package from the actual given
+						// name to our special unused-package name. This is to prevent it appearing in `FindObject` calls *before*
+						// the sync-load is performed on the retry within the transaction.
+						const FString CreatedPackageName = Package->GetFName().ToString();
+
+						const FName NewName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), NAME_AutoRTFMUnusedPackage);
+						Package->Rename(*(NewName.ToString()), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+
+						// If `OldPackage` is a valid object it means we renamed it for the purposes of creating a new
+						// unused-as-of-yet package above. So we need to rename it back to the actual package name here
+						// so that when we begin the retry of the transaction the object has its correct name back and
+						// can be found in `FindObject` searches.
+						if (OldPackage)
+						{
+							OldPackage->Rename(*CreatedPackageName, nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+						}
+					}
+				}
 			}
 
 			CompletionDelegate.ExecuteIfBound(Name, Package, Type);

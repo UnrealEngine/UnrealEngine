@@ -419,23 +419,126 @@ TEST_CASE("UPackage.AsyncLoading")
 			REQUIRE(ReloadedPackage->GetFName() == Name);
 
 			REQUIRE(Package != ReloadedPackage);
-			REQUIRE(!ReloadedPackage->GetFName().ToString().StartsWith(TEXT("TrashedPackage")));
+		});
+	}
+
+	SECTION("Find Package Loaded In Transaction")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			// Make sure the package doesn't exist.
+			REQUIRE(FindObject<UObject>(nullptr, *Name) == nullptr);
+
+			UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
+			REQUIRE(Package);
+
+			TArray<UObject*> Objects;
+
+			REQUIRE(StaticFindAllObjects(Objects, UObject::StaticClass(), *Name));
+			REQUIRE(Objects.Num() == 1);
+			REQUIRE(Objects[0] == Package);
 		});
 	}
 
 	SECTION("Trash Package that was created in same transaction as reloaded")
 	{
-		// #jira SOL-8376: Loading a package, trashing it, then reloading, causes infinite loops because
-		// the transactionally safe async loader will abort and retry for each package load that actually
-		// needs to hit the async loader (because it will fight us for locks).
-		static bool bSOL_8376 = false;
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
 
-		if (bSOL_8376)
+		AutoRTFM::Testing::Commit([&]
 		{
-			FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
-			FPackageScopedMaker _(Name);
+			UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
+			REQUIRE(Package);
+			
+			// TODO: If we could move the trashing logic into `UPackage` we could just call that here?
+			const FName NewName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), NAME_TrashedPackage);
+			Package->Rename(*NewName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+			Package->SetFlags(RF_Transient);
 
-			AutoRTFM::Testing::Commit([&]
+			UPackage* const ReloadedPackage = LoadPackage(nullptr, *Name, LOAD_None);
+			REQUIRE(ReloadedPackage);
+			REQUIRE(ReloadedPackage->GetFName() == Name);
+
+			REQUIRE(Package != ReloadedPackage);
+		});
+	}
+
+	SECTION("Trash Package that was found in the same transaction")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
+		UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
+		REQUIRE(Package);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			UPackage* const FoundPackage = FindObject<UPackage>(nullptr, *Name);
+			REQUIRE(Package == FoundPackage);
+			
+			// TODO: If we could move the trashing logic into `UPackage` we could just call that here?
+			const FName NewName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), NAME_TrashedPackage);
+			Package->Rename(*NewName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+			Package->SetFlags(RF_Transient);
+
+			UPackage* const ReloadedPackage = LoadPackage(nullptr, *Name, LOAD_None);
+			REQUIRE(ReloadedPackage);
+			REQUIRE(ReloadedPackage->GetFName() == Name);
+
+			REQUIRE(Package != ReloadedPackage);
+		});
+
+		UPackage* const FoundPackage = FindObject<UPackage>(nullptr, *Name);
+		REQUIRE(Package != FoundPackage);
+	}
+
+	SECTION("Multiple retries to load multiple packages")
+	{
+		FString Name1(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _1(Name1);
+
+		FString Name2(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _2(Name2);
+
+		FString Name3(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _3(Name3);
+
+		FString Name4(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _4(Name4);
+
+		TArray<FString> PackagesToLoad({Name1, Name2, Name3, Name4});
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			for (const FString& Name : PackagesToLoad)
+			{
+				UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
+				REQUIRE(Package);
+			}
+		});
+	}
+
+	SECTION("Multiple retries to load multiple packages with trashing")
+	{
+		FString Name1(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _1(Name1);
+
+		FString Name2(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _2(Name2);
+
+		FString Name3(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _3(Name3);
+
+		FString Name4(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _4(Name4);
+
+		TArray<FString> PackagesToLoad({Name1, Name2, Name3, Name4});
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			for (const FString& Name : PackagesToLoad)
 			{
 				UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
 				REQUIRE(Package);
@@ -450,8 +553,29 @@ TEST_CASE("UPackage.AsyncLoading")
 				REQUIRE(ReloadedPackage->GetFName() == Name);
 
 				REQUIRE(Package != ReloadedPackage);
-				REQUIRE(!ReloadedPackage->GetFName().ToString().StartsWith(TEXT("TrashedPackage")));
-			});
-		}
+			}
+		});
+	}
+
+	SECTION("Multiple async loads")
+	{
+		FString Name1(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _1(Name1);
+
+		FString Name2(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _2(Name2);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(FindObject<UPackage>(nullptr, *Name1) == nullptr);
+			REQUIRE(FindObject<UPackage>(nullptr, *Name2) == nullptr);
+
+			FLoadPackageAsyncDelegate Delegate;
+			const int32 Id1 = LoadPackageAsync(Name1, Delegate);
+			const int32 Id2 = LoadPackageAsync(Name2, Delegate);
+			FlushAsyncLoading(Id2);
+			
+			REQUIRE(FindObject<UPackage>(nullptr, *Name2) != nullptr);
+		});
 	}
 }
