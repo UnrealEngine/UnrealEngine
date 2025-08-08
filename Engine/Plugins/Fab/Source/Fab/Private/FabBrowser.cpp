@@ -295,6 +295,9 @@ TSharedRef<SDockTab> FFabBrowser::OpenTab(const FSpawnTabArgs&)
 	FString FinalUrl                = FPaths::Combine(TEXT("file:///"), IndexUrl);
 	WindowSettings.InitialURL       = FinalUrl;
 	WindowSettings.BrowserFrameRate = 60;
+#if PLATFORM_MAC
+	WindowSettings.bMobileJSReturnInDict = false;
+#endif
 
 	IWebBrowserSingleton* WebBrowserSingleton = WebBrowserModule.GetSingleton();
 	WebBrowserSingleton->SetDevToolsShortcutEnabled(true);
@@ -420,7 +423,7 @@ void FFabBrowser::Shutdown()
 
 void FFabBrowser::LoggedIn(const FString& InAccessToken)
 {
-	ExecuteJavascript(FString::Printf(TEXT("window.ue.fab.onLoginSuccessful('%s');"), *InAccessToken));
+	ExecuteJavascript(FString::Printf(TEXT("window.ue.fab.onLoginSuccessful('%s')"), *InAccessToken));
 }
 
 void FFabBrowser::GetSignedUrl(const FString& AssetId, const int32 Tier)
@@ -438,21 +441,24 @@ void FFabBrowser::LogEvent(const FFabAnalyticsPayload& Payload)
 
 void FFabBrowser::ShowSettings()
 {
-	const TSharedRef<SWindow> Window = SNew(SWindow)
-		.Title(LOCTEXT("FabSettingsLabel", "Fab Settings"))
-		.ClientSize(FVector2D(600.f, 300.f))
-		.SizingRule(ESizingRule::UserSized);
+	AsyncTask(ENamedThreads::Type::GameThread, []() 
+    {
+		const TSharedRef<SWindow> Window = SNew(SWindow)
+			.Title(LOCTEXT("FabSettingsLabel", "Fab Settings"))
+			.ClientSize(FVector2D(600.f, 300.f))
+			.SizingRule(ESizingRule::UserSized);
 
-	TSharedPtr<SFabSettingsWindow> SettingsWindow;
-	Window->SetContent(SAssignNew(SettingsWindow, SFabSettingsWindow).WidgetWindow(Window));
-	TSharedPtr<SWindow> ParentWindow;
-	if (FModuleManager::Get().IsModuleLoaded("MainFrame"))
-	{
-		const IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
-		ParentWindow                      = MainFrame.GetParentWindow();
-	}
+		TSharedPtr<SFabSettingsWindow> SettingsWindow;
+		Window->SetContent(SAssignNew(SettingsWindow, SFabSettingsWindow).WidgetWindow(Window));
+		TSharedPtr<SWindow> ParentWindow;
+		if (FModuleManager::Get().IsModuleLoaded("MainFrame"))
+		{
+			const IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
+			ParentWindow                      = MainFrame.GetParentWindow();
+		}
 
-	FSlateApplication::Get().AddModalWindow(Window, ParentWindow, false);
+		FSlateApplication::Get().AddModalWindow(Window, ParentWindow, false);
+	});
 }
 
 void FFabBrowser::OpenURL(const FString& InURL)

@@ -31,11 +31,14 @@ struct FFabFrontendSettings
 {
 	GENERATED_BODY()
 
+	// These two uproperties need to be in this case (NOT PascalCase)
+	// otherwise we will break compatibility with the engine plugin 
+	// Fab's JS on the macOS WebKit WebBrowser plugin backend.
 	UPROPERTY()
-	FString PreferredFormat;
+	FString preferredformat;
 
 	UPROPERTY()
-	FString PreferredQuality;
+	FString preferredquality;
 };
 
 UCLASS()

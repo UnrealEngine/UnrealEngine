@@ -916,10 +916,13 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 		
 		//NSLog(@"executejavascript %@", InJavaScript);
 		
-		[self.WebView evaluateJavaScript : InJavaScript completionHandler : ^(id Object, NSError* Error) {
-			if(Error != nil) {
-				UE_LOG(LogAppleWebBrowser, Error, TEXT("executeJavaScript(%s) errored with NSError %d!"), 
-					   *InJavaScriptFString, Error.code);
+		[self.WebView evaluateJavaScript : InJavaScript completionHandler : ^(id Object, NSError* Error) 
+		 {
+			if(Error != nil) 
+			{
+				const char *domainString = [Error.domain UTF8String];
+				UE_LOG(LogAppleWebBrowser, Error, TEXT("executeJavaScript(\"%s\") errored with NSError %d in domain %hs!"), 
+					   *InJavaScriptFString, Error.code, domainString);
 			}
 		}];
 	});
@@ -1226,7 +1229,7 @@ namespace {
 
 }
 
-FWebBrowserWindow::FWebBrowserWindow(FString InUrl, TOptional<FString> InContentsToLoad, bool InShowErrorMessage, bool InThumbMouseButtonNavigation, bool InUseTransparency, bool bInJSBindingToLoweringEnabled, FString InUserAgentApplication)
+FWebBrowserWindow::FWebBrowserWindow(FString InUrl, TOptional<FString> InContentsToLoad, bool InShowErrorMessage, bool InThumbMouseButtonNavigation, bool InUseTransparency, bool bInJSBindingToLoweringEnabled, FString InUserAgentApplication, bool bMobileJSReturnInDict)
 	: CurrentUrl(MoveTemp(InUrl))
 	, UserAgentApplication(MoveTemp(InUserAgentApplication))
 	, ContentsToLoad(MoveTemp(InContentsToLoad))
@@ -1240,7 +1243,8 @@ FWebBrowserWindow::FWebBrowserWindow(FString InUrl, TOptional<FString> InContent
 {
 	bool bInjectJSOnPageStarted = false;
 	GConfig->GetBool(TEXT("Browser"), TEXT("bInjectJSOnPageStarted"), bInjectJSOnPageStarted, GEngineIni);
-	Scripting = MakeShared<FMobileJSScripting>(bInJSBindingToLoweringEnabled, bInjectJSOnPageStarted);
+	
+	Scripting = MakeShared<FMobileJSScripting>(bInJSBindingToLoweringEnabled, bInjectJSOnPageStarted, bMobileJSReturnInDict);
 }
 
 FWebBrowserWindow::~FWebBrowserWindow()

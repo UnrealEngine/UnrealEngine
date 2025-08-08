@@ -17,6 +17,8 @@
 // For UrlDecode/Encode
 #include "Http.h"
 
+DEFINE_LOG_CATEGORY(LogMobileJSScripting);
+
 // Inseterted as a part of an URL to send a message to the front end.
 // Note, we can't use a custom protocol due to cross-domain issues.
 const FString FMobileJSScripting::JSMessageTag = TEXT("/!!com.epicgames.unreal.message/");
@@ -95,7 +97,7 @@ namespace
 			// encodes and sends a message to the host application
 			TEXT("sendMessage: function()")
 			TEXT("{")
-#if PLATFORM_IOS
+#if PLATFORM_IOS || PLATFORM_MAC
 			TEXT("	window.webkit.messageHandlers.") + FMobileJSScripting::JSMessageHandler + TEXT(".postMessage(Array.prototype.map.call(arguments,function(e){return encodeURIComponent(e)}).join('/'));")
 #else
 			TEXT("	var req=new XMLHttpRequest();")
@@ -324,7 +326,10 @@ void FMobileJSScripting::BindUObject(const TSharedRef<class IWebBrowserWindow>& 
 
 	InitializeScript(InWindow);
 	FString SetValueScript = FString::Printf(TEXT("window.ue['%s'] = %s;"), *ExposedName.ReplaceCharWithEscapedChar(), *Converted);
+	SetValueScript.Append(ScriptingPostInit);
+	
 	InWindow->ExecuteJavascript(SetValueScript);
+	InWindow->ExecuteJavascript(ScriptingPostInit);
 }
 
 void FMobileJSScripting::UnbindUObject(const TSharedRef<class IWebBrowserWindow>& InWindow, const FString& Name, UObject* Object, bool bIsPermanent)
@@ -347,6 +352,10 @@ bool FMobileJSScripting::OnJsMessageReceived(const FString& Command, const TArra
 	if (Command == ExecuteMethodCommand)
 	{
 		Result = HandleExecuteUObjectMethodMessage(Params);
+	} 
+	else 
+	{
+		UE_LOG(LogMobileJSScripting, Error, TEXT("Unknown JS message received: %s"), *Command);
 	}
 
 	return Result;
@@ -372,6 +381,7 @@ FString FMobileJSScripting::ConvertObject(UObject* Object)
 	RetainBinding(Object);
 	UClass* Class = Object->GetClass();
 
+	FString ObjectGuidString = *PtrToGuid(Object).ToString(EGuidFormats::Digits);
 	bool first = true;
 	FString Result = TEXT("(function(){ return Object.create({");
 	for (TFieldIterator<UFunction> FunctionIt(Class, EFieldIteratorFlags::IncludeSuper); FunctionIt; ++FunctionIt)
@@ -413,11 +423,13 @@ FString FMobileJSScripting::ConvertObject(UObject* Object)
 		}
 
 		Result.Append(TEXT(")"));
-		Result.Append(TEXT(" {return window.ue.$.executeMethod(this.$id, arguments)}"));
+		Result.Append(TEXT(" {return window.ue.$.executeMethod(\""));
+		Result.Append(ObjectGuidString);
+		Result.Append(TEXT("\", arguments)}"));
 	}
 	Result.Append(TEXT("},{"));
 	Result.Append(TEXT("$id: {writable: false, configurable:false, enumerable: false, value: '"));
- 	Result.Append(*PtrToGuid(Object).ToString(EGuidFormats::Digits));
+	Result.Append(ObjectGuidString);
 	Result.Append(TEXT("'}})})()"));
 	return Result;
 }
@@ -459,6 +471,7 @@ void FMobileJSScripting::InvokeJSFunctionRaw(FGuid FunctionId, const FString& Ra
 void FMobileJSScripting::InvokeJSErrorResult(FGuid FunctionId, const FString& Error)
 {
 	FWebJSParam Args[1] = {FWebJSParam(Error)};
+	UE_LOG(LogMobileJSScripting, Error, TEXT("JS Error %s"), *Error);
 	InvokeJSFunction(FunctionId, 1, Args, true);
 }
 
@@ -466,6 +479,7 @@ bool FMobileJSScripting::HandleExecuteUObjectMethodMessage(const TArray<FString>
 {
 	if (MessageArgs.Num() != 4)
 	{
+		UE_LOG(LogMobileJSScripting, Error, TEXT("insufficent num of args expected 4 got %d"), MessageArgs.Num());
 		return false;
 	}
 
@@ -473,6 +487,7 @@ bool FMobileJSScripting::HandleExecuteUObjectMethodMessage(const TArray<FString>
 	if (!FGuid::Parse(MessageArgs[0], ObjectKey))
 	{
 		// Invalid GUID
+		UE_LOG(LogMobileJSScripting, Error, TEXT("JS GUID %s was invalid"), *MessageArgs[0]);
 		return false;
 	}
 	// Get the promise callback and use that to report any results from executing this function.
@@ -480,6 +495,7 @@ bool FMobileJSScripting::HandleExecuteUObjectMethodMessage(const TArray<FString>
 	if (!FGuid::Parse(MessageArgs[1], ResultCallbackId))
 	{
 		// Invalid GUID
+		UE_LOG(LogMobileJSScripting, Error, TEXT("JS GUID %s was invalid"), *MessageArgs[1]);
 		return false;
 	}
 
@@ -564,12 +580,37 @@ bool FMobileJSScripting::HandleExecuteUObjectMethodMessage(const TArray<FString>
 
 			// Extract the result value from the serialized JSON object:
 			FString ResultJS = ReturnBackend.ToString();
-			/*
-			ResultJS.Append(TEXT("['"));
-			ResultJS.Append(GetBindingName(ReturnParam).ReplaceCharWithEscapedChar());
-			ResultJS.Append(TEXT("']"));
-			*/
-			InvokeJSFunctionRaw(ResultCallbackId, ResultJS, false);
+			
+			if(!bDefaultJSReturnInDict) 
+			{
+				FString ParsedJS;
+				TSharedPtr<FJsonObject> JsonObj = MakeShareable(new FJsonObject);
+							
+				TSharedPtr<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&ParsedJS); 
+				TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(ResultJS);
+
+				if (FJsonSerializer::Deserialize(Reader, JsonObj))
+				{
+					FString ReturnValueFieldName = TEXT("ReturnValue");
+					
+					TArray<TSharedPtr<FJsonValue>> ValuesArray;
+					TSharedPtr<FJsonValue> ReturnValueField = JsonObj->TryGetField(ReturnValueFieldName);
+					
+					ValuesArray.Add(ReturnValueField);
+					
+					FJsonSerializer::Serialize(ValuesArray, *Writer, true);
+				}
+				
+				ParsedJS.RemoveFromStart("[\n", ESearchCase::Type::CaseSensitive);
+				ParsedJS.RemoveFromEnd("\n]", ESearchCase::Type::CaseSensitive);
+				
+				ParsedJS.TrimStartInline();
+				ParsedJS.TrimEndInline();
+				
+				InvokeJSFunctionRaw(ResultCallbackId, ParsedJS, false);
+			} else {
+				InvokeJSFunctionRaw(ResultCallbackId, ResultJS, false);
+			}
 		}
 		else
 		{
@@ -598,9 +639,10 @@ void FMobileJSScripting::InitializeScript(const TSharedRef<class IWebBrowserWind
 		ScreenHeight = FCString::Atoi(**ScreenHeightVar);
 	}
 	Script.Append(TEXT("window.uePlatform = \"Android\";\n"));
-#endif
-#if PLATFORM_IOS
+#elif PLATFORM_IOS
 	Script.Append(TEXT("window.uePlatform = \"iOS\";\n"));
+#elif PLATFORM_MAC
+	Script.Append(TEXT("window.uePlatform = \"macOS\";\n"));
 #endif
 	Script.Append(*FString::Printf(TEXT(
 		"window.ueDeviceWidth = %d;\n"
@@ -650,12 +692,14 @@ void FMobileJSScripting::InjectJavascript(const TSharedRef<class IWebBrowserWind
 	{
 		Script.Append(*FString::Printf(TEXT("window.ue['%s'] = %s;"), *Item.Key.ReplaceCharWithEscapedChar(), *ConvertObject(Item.Value)));
 	}
+	Script.Append(ScriptingPostInit);
 	Window->ExecuteJavascript(Script);
 }
 
-FMobileJSScripting::FMobileJSScripting(bool bJSBindingToLoweringEnabled, bool bInjectJSOnPageStarted)
+FMobileJSScripting::FMobileJSScripting(bool bJSBindingToLoweringEnabled, bool bInjectJSOnPageStarted, bool bDefaultJSReturnInDict)
 	: FWebJSScripting(bJSBindingToLoweringEnabled)
 	, bInjectJSOnPageStarted(bInjectJSOnPageStarted)
+	, bDefaultJSReturnInDict(bDefaultJSReturnInDict)
 {
 }
 

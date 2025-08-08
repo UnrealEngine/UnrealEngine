@@ -3,10 +3,12 @@
 
 #include "CoreMinimal.h"
 
-#if PLATFORM_ANDROID  || PLATFORM_IOS  || PLATFORM_MAC
+#if PLATFORM_ANDROID  || PLATFORM_IOS  ||  PLATFORM_MAC
 
 #include "WebJSFunction.h"
 #include "WebJSScripting.h"
+
+DECLARE_LOG_CATEGORY_EXTERN(LogMobileJSScripting, Log, All);
 
 typedef TSharedRef<class FMobileJSScripting> FMobileJSScriptingRef;
 typedef TSharedPtr<class FMobileJSScripting> FMobileJSScriptingPtr;
@@ -22,7 +24,7 @@ public:
 	static const FString JSMessageTag;
 	static const FString JSMessageHandler;
 
-	FMobileJSScripting(bool bJSBindingToLoweringEnabled, bool bInjectJSOnPageStarted);
+	FMobileJSScripting(bool bJSBindingToLoweringEnabled, bool bInjectJSOnPageStarted, bool bDefaultJSReturnInDict);
 
 	virtual void BindUObject(const FString& Name, UObject* Object, bool bIsPermanent = true) override;
 	virtual void UnbindUObject(const FString& Name, UObject* Object = nullptr, bool bIsPermanent = true) override;
@@ -67,6 +69,7 @@ private:
 	
 	/** When to inject JS code */
 	bool bInjectJSOnPageStarted;
+	bool bDefaultJSReturnInDict;
 };
 
 #endif // PLATFORM_ANDROID  || PLATFORM_IOS  || PLATFORM_MAC

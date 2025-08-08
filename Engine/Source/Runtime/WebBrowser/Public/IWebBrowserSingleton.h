@@ -28,7 +28,8 @@ public:
 		bool InterceptLoadRequests = true,
 		TOptional<FString> ContentsToLoad = TOptional<FString>(),
 		bool ShowErrorMessage = true,
-		FColor BackgroundColor = FColor(255, 255, 255, 255)) = 0;
+		FColor BackgroundColor = FColor(255, 255, 255, 255),
+	    bool bMobileJSReturnInDict = true) = 0;
 };
 
 struct FBrowserContextSettings
@@ -67,6 +68,7 @@ struct FCreateBrowserWindowSettings
 		, BrowserFrameRate(24)
 		, Context()
 		, AltRetryDomains()
+		, bMobileJSReturnInDict(true)
 	{ }
 
 	void* OSWindowHandle;
@@ -80,6 +82,7 @@ struct FCreateBrowserWindowSettings
 	int BrowserFrameRate;
 	TOptional<FBrowserContextSettings> Context;
 	TArray<FString> AltRetryDomains;
+	bool bMobileJSReturnInDict;
 };
 
 /**

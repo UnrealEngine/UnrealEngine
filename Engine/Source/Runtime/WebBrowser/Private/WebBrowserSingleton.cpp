@@ -145,7 +145,8 @@ public:
 		bool bInterceptLoadRequests = true,
 		TOptional<FString> ContentsToLoad = TOptional<FString>(),
 		bool ShowErrorMessage = true,
-		FColor BackgroundColor = FColor(255, 255, 255, 255)) override
+		FColor BackgroundColor = FColor(255, 255, 255, 255),
+	    bool bMobileJSReturnInDict = true) override
 	{
 		FCreateBrowserWindowSettings Settings;
 		Settings.OSWindowHandle = OSWindowHandle;
@@ -156,6 +157,7 @@ public:
 		Settings.bShowErrorMessage = ShowErrorMessage;
 		Settings.BackgroundColor = BackgroundColor;
 		Settings.bInterceptLoadRequests = bInterceptLoadRequests;
+		Settings.bMobileJSReturnInDict = bMobileJSReturnInDict;
 
 		return IWebBrowserModule::Get().GetSingleton()->CreateBrowserWindow(Settings);
 	}
@@ -184,7 +186,8 @@ public:
 		bool bInterceptLoadRequests = true,
 		TOptional<FString> ContentsToLoad = TOptional<FString>(),
 		bool ShowErrorMessage = true,
-		FColor BackgroundColor = FColor(255, 255, 255, 255)) override
+		FColor BackgroundColor = FColor(255, 255, 255, 255),
+	    bool bMobileJSReturnInDict = true) override
 	{
 		return nullptr;
 	}
@@ -658,7 +661,8 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 		WindowSettings.bThumbMouseButtonNavigation,
 		WindowSettings.bUseTransparency,
 		bJSBindingsToLoweringEnabled,
-		UserAgentApplication));
+		UserAgentApplication,
+	    WindowSettings.bMobileJSReturnInDict));
 
 	{
 		FScopeLock Lock(&WindowInterfacesCS);
@@ -674,7 +678,8 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 		WindowSettings.bThumbMouseButtonNavigation, 
 		WindowSettings.bUseTransparency,
 		bJSBindingsToLoweringEnabled,
-		UserAgentApplication));
+		UserAgentApplication,
+	    WindowSettings.bMobileJSReturnInDict));
 
 	{
 		FScopeLock Lock(&WindowInterfacesCS);

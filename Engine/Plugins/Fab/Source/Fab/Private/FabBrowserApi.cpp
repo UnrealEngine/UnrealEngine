@@ -69,7 +69,12 @@ void UFabBrowserApi::AddToProject(const FString& DownloadUrl, const FFabAssetMet
 				CompleteWorkflow(AssetId);
 			}
 		);
-		PackImportWorkflow->Execute();
+		
+		AsyncTask(ENamedThreads::Type::GameThread, [PackImportWorkflow]() 
+	    {
+			PackImportWorkflow->Execute();
+		});
+		
 		this->ActiveWorkflows.Add(PackImportWorkflow);
 		return;
 	}
@@ -262,48 +267,48 @@ FFabFrontendSettings UFabBrowserApi::GetSettings()
 	FFabFrontendSettings FrontendSettings;
 	if (FabSettings->PreferredDefaultFormat == EFabPreferredFormats::GLTF)
 	{
-		FrontendSettings.PreferredFormat = "gltf";
+		FrontendSettings.preferredformat = "gltf";
 	}
 	else if (FabSettings->PreferredDefaultFormat == EFabPreferredFormats::FBX)
 	{
-		FrontendSettings.PreferredFormat = "fbx";
+		FrontendSettings.preferredformat = "fbx";
 	}
 	if (FabSettings->PreferredQualityTier == EFabPreferredQualityTier::Low)
 	{
-		FrontendSettings.PreferredQuality = "low";
+		FrontendSettings.preferredquality = "low";
 	}
 	else if (FabSettings->PreferredQualityTier == EFabPreferredQualityTier::Medium)
 	{
-		FrontendSettings.PreferredQuality = "medium";
+		FrontendSettings.preferredquality = "medium";
 	}
 	else if (FabSettings->PreferredQualityTier == EFabPreferredQualityTier::High)
 	{
-		FrontendSettings.PreferredQuality = "high";
+		FrontendSettings.preferredquality = "high";
 	}
 	else if (FabSettings->PreferredQualityTier == EFabPreferredQualityTier::Raw)
 	{
-		FrontendSettings.PreferredQuality = "raw";
+		FrontendSettings.preferredquality = "raw";
 	}
 
 	return FrontendSettings;
 }
 
-void UFabBrowserApi::SetPreferredQualityTier(const FString& PreferredQuality)
+void UFabBrowserApi::SetPreferredQualityTier(const FString& preferredquality)
 {
 	UFabSettings* FabSettings = GetMutableDefault<UFabSettings>();
-	if (PreferredQuality == "low")
+	if (preferredquality == "low")
 	{
 		FabSettings->PreferredQualityTier = EFabPreferredQualityTier::Low;
 	}
-	else if (PreferredQuality == "medium")
+	else if (preferredquality == "medium")
 	{
 		FabSettings->PreferredQualityTier = EFabPreferredQualityTier::Medium;
 	}
-	else if (PreferredQuality == "high")
+	else if (preferredquality == "high")
 	{
 		FabSettings->PreferredQualityTier = EFabPreferredQualityTier::High;
 	}
-	else if (PreferredQuality == "raw")
+	else if (preferredquality == "raw")
 	{
 		FabSettings->PreferredQualityTier = EFabPreferredQualityTier::Raw;
 	}
