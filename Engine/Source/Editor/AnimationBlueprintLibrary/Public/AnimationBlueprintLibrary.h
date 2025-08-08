@@ -241,16 +241,33 @@ public:
 	/** Adds an Animation Notify Event to Notify track in the given Animation with the given Notify creation data */
 	UFUNCTION(BlueprintCallable, Category = "AnimationBlueprintLibrary|NotifyEvents")
 	static UE_API UAnimNotify* AddAnimationNotifyEvent(UAnimSequenceBase* AnimationSequenceBase, FName NotifyTrackName, float StartTime, TSubclassOf<UAnimNotify> NotifyClass);
-
+	
+	UE_EXPERIMENTAL(5.7, "Adding a notify to an animation sequence from a FAnimNotifyEvent is expertimental.")
+	/**
+	 * Experimental: Adds a custom animation notify event to the specified animation sequence at the given time and on the specified notify track.
+	 * 
+	 * A new notify event will be created using relevant data copied from the provided NotifyEvent. The UAnimNotify is extracted from
+	 * NotifyEvent and, if it is not already owned by the animation sequence (not part of its outer), it will be automatically duplicated.
+	 * Only properties exposed to Blueprints in the NotifyEvent (such as TriggerWeightThreshold and NotifyTriggerChance) will be copied.
+	 * 
+	 * @param AnimationSequenceBase  The animation sequence to which the new notify event will be added.
+	 * @param StartTime              The time (in seconds) within the sequence where the notify should be placed.
+	 * @param NotifyEvent            The source notify event used to initialize the new one. Its UAnimNotify will be extracted and validated.
+	 * @param NotifyTrackName        The name of the notify track to add the notify to.
+	 * @return                       The UAnimNotify used in the new notify event (original or duplicated).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AnimationBlueprintLibrary|NotifyEvents")
+	static UAnimNotify* AddAnimationNotifyEventFromSource(UAnimSequenceBase* AnimationSequenceBase, float StartTime, FAnimNotifyEvent NotifyEvent, FName NotifyTrackName);
+	
 	/** Adds an Animation Notify State Event to Notify track in the given Animation with the given Notify State creation data */
 	UFUNCTION(BlueprintCallable, Category = "AnimationBlueprintLibrary|NotifyEvents")
 	static UE_API UAnimNotifyState* AddAnimationNotifyStateEvent(UAnimSequenceBase* AnimationSequenceBase, FName NotifyTrackName, float StartTime, float Duration, TSubclassOf<UAnimNotifyState> NotifyStateClass);
 
-	/** Adds an the specific Animation Notify to the Animation Sequence (requires Notify's outer to be the Animation Sequence) */
+	/** Adds the specific Animation Notify to the Animation Sequence (requires Notify's outer to be the Animation Sequence) */
 	UFUNCTION(BlueprintCallable, Category = "AnimationBlueprintLibrary|NotifyEvents")
 	static UE_API void AddAnimationNotifyEventObject(UAnimSequenceBase* AnimationSequenceBase, float StartTime, UAnimNotify* Notify, FName NotifyTrackName);
-
-	/** Adds an the specific Animation Notify State to the Animation Sequence (requires Notify State's outer to be the Animation Sequence) */
+	
+	/** Adds the specific Animation Notify State to the Animation Sequence (requires Notify State's outer to be the Animation Sequence) */
 	UFUNCTION(BlueprintCallable, Category = "AnimationBlueprintLibrary|NotifyEvents")
 	static UE_API void AddAnimationNotifyStateEventObject(UAnimSequenceBase* AnimationSequenceBase, float StartTime, float Duration, UAnimNotifyState* NotifyState, FName NotifyTrackName);
 

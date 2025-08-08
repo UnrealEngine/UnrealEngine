@@ -61,6 +61,7 @@
 #include "UObject/UnrealNames.h"
 #include "Animation/AnimData/IAnimationDataModel.h"
 #include "AnimPose.h"
+#include "UObject/UnrealTypePrivate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimationBlueprintLibrary)
 
@@ -708,6 +709,94 @@ UAnimNotify* UAnimationBlueprintLibrary::AddAnimationNotifyEvent(UAnimSequenceBa
 	}
 
 	return Notify;
+}
+
+UAnimNotify* UAnimationBlueprintLibrary::AddAnimationNotifyEventFromSource(UAnimSequenceBase* AnimationSequenceBase, float StartTime, FAnimNotifyEvent NotifyEvent, FName NotifyTrackName)
+{
+	UAnimNotify* ResNotify = nullptr;
+	
+	if (AnimationSequenceBase)
+	{
+		TObjectPtr<UAnimNotify> Notify = NotifyEvent.Notify;
+		const bool bValidNotify = Notify != nullptr;
+		const bool bValidNotifyState = NotifyEvent.NotifyStateClass != nullptr;
+		const bool bValidOuter = bValidNotify && Notify->GetOuter() == AnimationSequenceBase;
+		const bool bIsValidTrackName = IsValidAnimNotifyTrackName(AnimationSequenceBase, NotifyTrackName);
+		const bool bIsValidTime = IsValidTimeInternal(AnimationSequenceBase, StartTime);
+		
+		if (bValidNotify && bIsValidTrackName && bIsValidTime && !bValidNotifyState)
+		{
+			// Our actual new event we will copy.
+			FAnimNotifyEvent& NewEvent = AnimationSequenceBase->Notifies.AddDefaulted_GetRef();
+
+			// Copy over only blueprint exposed types (to support for adding info such as trigger weight threshold, filtering type, etc).
+			const UScriptStruct* ScriptStruct = FAnimNotifyEvent::StaticStruct();
+			for (TFieldIterator<FProperty> PropIt(ScriptStruct); PropIt; ++PropIt)
+			{
+				FProperty* Property = *PropIt;
+				if (Property->HasAnyPropertyFlags(CPF_BlueprintVisible | CPF_Edit))
+				{
+					Property->CopyCompleteValue_InContainer(&NewEvent, &NotifyEvent);
+				}
+			}
+
+			// Duplicate notify since its outer is not the target animation sequence.
+			if (!bValidOuter)
+			{
+				UAnimNotify* DuplicatedNotify = static_cast<UAnimNotify*>(StaticDuplicateObject(Notify, AnimationSequenceBase, NAME_None, RF_AllFlags, nullptr, EDuplicateMode::Normal, ~EInternalObjectFlags::RootSet));
+				check(DuplicatedNotify && DuplicatedNotify->CanBePlaced(AnimationSequenceBase));
+				
+				NewEvent.Notify = DuplicatedNotify;
+			}
+			else
+			{
+				NewEvent.Notify = Notify;
+			}
+
+			// Now we have our final notify instance.
+			ResNotify = NewEvent.Notify;
+			
+			// Update info on new notify.
+			NewEvent.NotifyName = NAME_None;
+			NewEvent.Link(AnimationSequenceBase, StartTime);
+			NewEvent.TriggerTimeOffset = GetTriggerTimeOffsetForType(AnimationSequenceBase->CalculateOffsetForNotify(StartTime));
+			NewEvent.TrackIndex = GetTrackIndexForAnimationNotifyTrackName(AnimationSequenceBase, NotifyTrackName);
+			NewEvent.NotifyStateClass = nullptr;
+			NewEvent.Guid = FGuid::NewGuid();		
+
+			// Refresh all cached data
+			AnimationSequenceBase->MarkPackageDirty();
+			AnimationSequenceBase->RefreshCacheData();
+		}
+		else
+		{
+			if (!bValidNotify)
+			{
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Notify in AddAnimationNotifyEventObject"));
+			}
+			
+			if (bValidNotifyState)
+			{
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Adding Animation Notify States is not supported yet."))
+			}
+			
+			if (!bIsValidTrackName)
+			{
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Animation Notify Track %s does not exist on Animation Sequence %s"), *NotifyTrackName.ToString(), *AnimationSequenceBase->GetName());
+			}
+
+			if (!bIsValidTime)
+			{
+				UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("%f is outside of Animation Sequence %s range"), StartTime, *AnimationSequenceBase->GetName());
+			}
+		}
+	}
+	else
+	{
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Animation Sequence for AddAnimationNotifyEventObject"));
+	}
+
+	return ResNotify;
 }
 
 UAnimNotifyState* UAnimationBlueprintLibrary::AddAnimationNotifyStateEvent(UAnimSequenceBase* AnimationSequenceBase, FName NotifyTrackName, float StartTime, float Duration, TSubclassOf<UAnimNotifyState> NotifyStateClass)
