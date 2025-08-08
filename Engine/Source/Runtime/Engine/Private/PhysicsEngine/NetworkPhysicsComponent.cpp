@@ -1462,11 +1462,12 @@ bool UNetworkPhysicsComponent::IsLocallyControlled() const
 	{
 		return true;
 	}
-
-	if (APlayerController* PlayerController = GetPlayerController())
+	
+	if (const AController* Controller = GetController())
 	{
-		return PlayerController->IsLocalController();
+		return Controller->IsLocalController();
 	}
+	
 	return false;
 }
 
@@ -1508,23 +1509,28 @@ void UNetworkPhysicsComponent::SetCompareInputToTriggerRewind(const bool bInComp
 
 APlayerController* UNetworkPhysicsComponent::GetPlayerController() const
 {
+	return Cast<APlayerController>(GetController());
+}
+
+AController* UNetworkPhysicsComponent::GetController() const
+{
 	Chaos::EnsureIsInGameThreadContext();
-	if (APlayerController* PC = Cast<APlayerController>(GetOwner()))
+	if (AController* Controller = Cast<AController>(GetOwner()))
 	{
-		return PC;
+		return Controller;
 	}
 
-	if (APawn* Pawn = Cast<APawn>(GetOwner()))
+	if (const APawn* Pawn = Cast<APawn>(GetOwner()))
 	{
-		if (APlayerController * PC = Pawn->GetController<APlayerController>())
+		if (AController* Controller = Pawn->GetController())
 		{
-			return PC;
+			return Controller;
 		}
 
-		// In this case the APlayerController can be found as the owner of the pawn
-		if (APlayerController* PC = Cast<APlayerController>(Pawn->GetOwner()))
+		// In this case the AController can be found as the owner of the pawn
+		if (AController* Controller = Cast<AController>(Pawn->GetOwner()))
 		{
-			return PC;
+			return Controller;
 		}
 	}
 

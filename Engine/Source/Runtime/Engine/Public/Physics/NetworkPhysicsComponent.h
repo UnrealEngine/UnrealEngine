@@ -1246,6 +1246,9 @@ public:
 	// Get the player controller
 	ENGINE_API virtual APlayerController* GetPlayerController() const;
 
+	// Get the controller for this pawn
+	ENGINE_API virtual AController* GetController() const;
+	
 	// Init the network physics component 
 	ENGINE_API void InitPhysics();
 
