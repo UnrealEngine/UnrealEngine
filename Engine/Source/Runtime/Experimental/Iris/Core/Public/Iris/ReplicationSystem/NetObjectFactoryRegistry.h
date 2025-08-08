@@ -51,10 +51,10 @@ public:
 	{
 		/** Name associated with this factory class */
 		FName Name;
-		/** Class representing a concrete UNetObjectFactory */
-		TWeakObjectPtr<UClass> NetFactoryClass;
 		/** FactoryId assigned to this factory */
 		FNetObjectFactoryId Id = InvalidNetObjectFactoryId;
+		/** Class representing a concrete UNetObjectFactory */
+		TWeakObjectPtr<UClass> NetFactoryClass;
 	};
 
 	/** The registered factories ready to be instantiated by the replication bridge */
