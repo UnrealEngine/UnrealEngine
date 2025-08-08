@@ -254,7 +254,7 @@ void SEaseCurvePresetList::UpdateGroupsContent()
 	UEaseCurveLibrary* const PresetLibrary = GetToolPresetLibrary(WeakTool);
 	if (!PresetLibrary)
 	{
-		GroupWidgetsParent->SetContent(GenerateNoPresetsWidget(LOCTEXT("NoPresetsLabel", "No library selected")));
+		GroupWidgetsParent->SetContent(GenerateNoPresetsWidget(LOCTEXT("NoLibrarySelected", "No library selected")));
 		return;
 	}
 
