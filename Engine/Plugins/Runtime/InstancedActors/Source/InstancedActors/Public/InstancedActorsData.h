@@ -16,6 +16,14 @@ struct FInstancedActorsSettings;
 
 namespace UE::InstancedActors
 {
+	namespace CVars
+	{
+		extern bool bFlagSharedFragmentInsteadOfNullify;
+	}
+}
+
+namespace UE::InstancedActors
+{
 struct FExemplarActorData
 {
 	~FExemplarActorData();

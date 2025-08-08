@@ -102,11 +102,13 @@ void UInstancedActorsVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildC
 	{
 		// this can happen when we unload data and then stream it back again - we end up with the same path object, but different pointer.
 		// The old instance should be garbage now
-		if (AsShared->InstanceData != InstanceData)
+		if (AsShared->bInstancedActorsDataDespawnedEntities || AsShared->InstanceData != InstanceData)
 		{
-			ensure(AsShared->InstanceData.IsValid() == false);
+			ensure(AsShared->bInstancedActorsDataDespawnedEntities || AsShared->InstanceData.IsValid() == false);
 			AsShared->InstanceData = InstanceData;
 		}
+
+		AsShared->bInstancedActorsDataDespawnedEntities = false;
 		
 		// we also need to make sure the bulk LOD is reset since the shared fragment can survive the death of the original 
 		// InstanceData while preserving the "runtime" value, which will mess up newly spawned entities.

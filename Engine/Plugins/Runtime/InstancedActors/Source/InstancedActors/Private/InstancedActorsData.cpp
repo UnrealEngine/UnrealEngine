@@ -169,6 +169,13 @@ namespace UE::InstancedActors
 			bCanHydrateLogicEnabled,
 			TEXT("Toggles special handling of instanced marked as non-hydrating via settings (MaxActorDistance ==0)"),
 			ECVF_Default);
+
+		bool bFlagSharedFragmentInsteadOfNullify = true;
+		FAutoConsoleVariableRef CVarFlagSharedFragmentInsteadOfNullify(
+			TEXT("IA.FlagSharedFragmentInsteadOfNullify"),
+			bFlagSharedFragmentInsteadOfNullify,
+			TEXT("Enables using the bInstancedActorsDataDespawnedEntities to mark the IAD shared fragment as deinitialized instead of nullifying the IAD reference."),
+			ECVF_Cheat);
 	} // CVars
 
 	namespace Helpers
@@ -534,7 +541,14 @@ void UInstancedActorsData::DespawnEntities()
 		// decrement the stats before resetting
 		Manager.UpdateInstanceStats(NumInstances, AsSharedManagerFragment->BulkLOD, /*Increment=*/false);
 
-		AsSharedManagerFragment->InstanceData = nullptr;
+		if (UE::InstancedActors::CVars::bFlagSharedFragmentInsteadOfNullify)
+		{
+			AsSharedManagerFragment->bInstancedActorsDataDespawnedEntities = true;
+		}
+		else
+		{
+			AsSharedManagerFragment->InstanceData = nullptr;
+		}
 		AsSharedManagerFragment->BulkLOD = EInstancedActorsBulkLOD::MAX;
 	}
 

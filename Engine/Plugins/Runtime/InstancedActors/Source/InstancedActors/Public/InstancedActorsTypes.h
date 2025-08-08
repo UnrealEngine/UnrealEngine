@@ -333,6 +333,9 @@ struct FInstancedActorsDataSharedFragment : public FMassSharedFragment
 
 	EInstancedActorsBulkLOD BulkLOD = EInstancedActorsBulkLOD::MAX;
 
+	// Set to true when the IAD has despawned its entities
+	bool bInstancedActorsDataDespawnedEntities = false;
+
 	double LastTickTime = 0.0;
 };
 

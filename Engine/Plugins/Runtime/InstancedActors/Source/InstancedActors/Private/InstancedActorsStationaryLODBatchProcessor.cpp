@@ -231,7 +231,17 @@ void UInstancedActorsStationaryLODBatchProcessor::Execute(FMassEntityManager& En
 			(FInstancedActorsDataSharedFragment& ManagerSharedFragment) -> double
 			{
 				double NextTickTime = CurrentTime + DelayPerBulkLOD[(int)EInstancedActorsBulkLOD::Off];
-				if (UInstancedActorsData* InstanceData = ManagerSharedFragment.InstanceData.Get())
+
+				UInstancedActorsData* InstanceData = ManagerSharedFragment.InstanceData.Get();
+				if (UE::InstancedActors::CVars::bFlagSharedFragmentInsteadOfNullify)
+				{
+					if (ManagerSharedFragment.bInstancedActorsDataDespawnedEntities)
+					{
+						InstanceData = nullptr;
+					}
+				}
+
+				if (InstanceData != nullptr)
 				{
 					const FInstancedActorsSettings& Settings = InstanceData->GetSettings<const FInstancedActorsSettings>();
 					
