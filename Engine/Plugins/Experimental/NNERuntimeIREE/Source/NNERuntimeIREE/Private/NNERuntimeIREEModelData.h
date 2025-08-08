@@ -71,7 +71,7 @@ struct FNNERuntimeIREEModelDataHeaderRDG
 	 * Current version of this IREE model data.
 	 */
 	UPROPERTY()
-	int32 Version;
+	int32 Version = 0;
 
 	/**
 	 * A Guid that uniquely identifies the model.
