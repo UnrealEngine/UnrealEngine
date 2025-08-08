@@ -616,7 +616,7 @@ void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 					DataSection.AddMenuEntry(DataCommands.TakeHighResScreenshot);
 
 					DataSection.AddMenuEntry(TEXT("CloudAuthentication"),
-						LOCTEXT("MhCloud", "Authentication"),
+						LOCTEXT("MetaHuman.Cloud.Authentication", "Authentication"),
 						FText::GetEmpty(),
 						FSlateIcon(),
 						FToolUIActionChoice(
@@ -628,19 +628,19 @@ void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 											if (bLoggedIn)
 											{
 												EAppReturnType::Type Result = UEditorDialogLibrary::ShowMessage(WindowTitle,
-													FText::Format(LOCTEXT("MhCloud", "Account ID {0} is logged in\nSign out?"), FText::FromString(InAccountIdString)), EAppMsgType::OkCancel);
+													FText::Format(LOCTEXT("MetaHuman.Cloud.Authentication.LoggedIn", "Account ID {0} is logged in\nSign out?"), FText::FromString(InAccountIdString)), EAppMsgType::OkCancel);
 												if (Result == EAppReturnType::Ok)
 												{
 													UE::MetaHuman::ServiceAuthentication::LogoutFromAuthEnvironment(UE::MetaHuman::ServiceAuthentication::FOnLogoutCompleteDelegate::CreateLambda([InAccountIdString] {
 														UEditorDialogLibrary::ShowMessage(WindowTitle,
-															FText::Format(LOCTEXT("MhCloud", "Account ID {0} signed out"), FText::FromString(InAccountIdString)), EAppMsgType::Ok);
+															FText::Format(LOCTEXT("MetaHuman.Cloud.Authentication.LoggedOut", "Account ID {0} signed out"), FText::FromString(InAccountIdString)), EAppMsgType::Ok);
 														}));
 												}
 											}
 											else
 											{
 												UEditorDialogLibrary::ShowMessage(WindowTitle,
-													LOCTEXT("MhCloud", "No user logged in, please autorig to trigger log-in flow"), EAppMsgType::Ok);
+													LOCTEXT("MetaHuman.Cloud.Authentication.NoUserLoggedIn", "No user logged in, please autorig to trigger log-in flow"), EAppMsgType::Ok);
 											}
 										}));
 								})));
