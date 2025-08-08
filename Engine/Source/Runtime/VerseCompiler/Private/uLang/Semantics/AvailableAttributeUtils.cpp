@@ -47,32 +47,35 @@ CSymbol GetArgumentName(TSPtr<CExprDefinition> ExprDefinition)
 
 } // namespace anonymous
 
+TOptional<uint64_t> GetAvailableAttributeVersion(const SAttribute& AvailableAttribute, CSemanticProgram& SemanticProgram)
+{
+    if (const CExprArchetypeInstantiation* AvailableArchInst = AsNullable<CExprArchetypeInstantiation>(AvailableAttribute._Expression))
+    {
+        for (TSRef<CExpressionBase> Argument : AvailableArchInst->Arguments())
+        {
+            if (TSPtr<CExprDefinition> ArgDefinition = AsNullable<CExprDefinition>(Argument))
+            {
+                if (GetArgumentName(ArgDefinition) == SemanticProgram._IntrinsicSymbols._MinUploadedAtFNVersion)
+                {
+                    return GetIntegerDefinitionValue(ArgDefinition, SemanticProgram);
+                }
+            }
+        }
+    }
+
+    // @available attribute is malformed
+    return TOptional<uint64_t>{};
+}
+
 TOptional<uint64_t> GetAvailableAttributeVersion(const CDefinition& Definition, CSemanticProgram& SemanticProgram)
 {
     ULANG_ASSERTF(SemanticProgram._availableClass, "Available class definition not found");
 
     if (const CClass* AvailableClass = SemanticProgram._availableClass)
     {
-        if (TOptional<SAttribute> AvailabieAttribute = Definition.FindAttribute(AvailableClass, SemanticProgram))
+        if (TOptional<SAttribute> AvailableAttribute = Definition.FindAttribute(AvailableClass, SemanticProgram))
         {
-            if (const CExprArchetypeInstantiation* AvailableArchInst = AsNullable<CExprArchetypeInstantiation>(AvailabieAttribute->_Expression))
-            {
-                TOptional<uint64_t> MinVersion;
-
-                for (TSRef<CExpressionBase> Argument : AvailableArchInst->Arguments())
-                {
-                    if (TSPtr<CExprDefinition> ArgDefinition = AsNullable<CExprDefinition>(Argument))
-                    {
-                        if (GetArgumentName(ArgDefinition) == SemanticProgram._IntrinsicSymbols._MinUploadedAtFNVersion)
-                        {
-                            MinVersion = GetIntegerDefinitionValue(ArgDefinition, SemanticProgram);
-                            break;
-                        }
-                    }
-                }
-
-                return MinVersion;
-            }
+            return GetAvailableAttributeVersion(*AvailableAttribute, SemanticProgram);
         }
     }
 

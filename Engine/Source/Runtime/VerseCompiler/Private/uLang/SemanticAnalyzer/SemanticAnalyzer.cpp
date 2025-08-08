@@ -19,6 +19,7 @@
 #include "uLang/Semantics/AccessLevel.h"
 #include "uLang/Semantics/AccessibilityScope.h"
 #include "uLang/Semantics/Attributable.h"
+#include "uLang/Semantics/AvailableAttributeUtils.h"
 #include "uLang/Semantics/Effects.h"
 #include "uLang/Semantics/MemberOrigin.h"
 #include "uLang/Semantics/ModuleAlias.h"
@@ -4063,20 +4064,11 @@ private:
         TArray<SAttribute> NameAttributes;
         SeparateAccessAttributes(AccessAttributes, NameAttributes, AllNameAttributes, ExprCtx, ExprArgs);
 
-        // For now, we only care that if a part has an @available attribute then it is the only part in
-        // the entire module. At some point, we'll need to track which parts are available at specific versions,
-        // but for now, we'll just mark the part has having the attribute for debugging purposes.
-        // The attribute is moved to the main module below.
-        if (GetBuiltInAttributeHack(DefAttributes, _Program->_availableClass, false) != nullptr)
-        {
-            Part->SetHasAvailableAttribute();
-
-            // Check that this part is the only part of the module
-            DeferredEnsureMultipartModulesDoNotUseAvailable(Part);
-        }
-
         if (!bOtherExplicitDefinitionExists)
         {
+            // Only queue up the matching @available-version on the first part
+            DeferredEnsureMultipartModulesHaveSameAvailableVersion(Module);
+
             DeferredAnalyzeAttributes(Deferred_AccessSpecifiers, Part->GetParentScope(), AccessAttributes,
                 [this, Module](TArray<SAttribute>& Attributes) {
                     DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Module, EAttributeSource::Name);
@@ -4095,9 +4087,23 @@ private:
                 });
 
             DeferredAnalyzeAttributes(Deferred_Attributes, Part->GetParentScope(), DefAttributes,
-                [this, Module](TArray<SAttribute>& Attributes) {
+                [this, Module, Part](TArray<SAttribute>& Attributes) {
                     DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Module, EAttributeSource::Definition);
                     Module->_Attributes += Move(Attributes);
+
+                    if (Module->HasAttributeClass(_Program->_availableClass, *_Program))
+                    {
+                        // We need to work with the available attribute only after the archetypes are analyzed
+                        EnqueueDeferredTask(Deferred_ValidateAttributes, [this, Module, Part]() {
+                            if (TOptional<SAttribute> AvailableAttribute = Module->FindAttribute(_Program->_availableClass, *_Program))
+                            {
+                                // record any versions in the part. We'll compare notes across all the parts later
+                                Part->SetAvailableVersion(GetAvailableAttributeVersion(*AvailableAttribute, *_Program));
+                            }
+
+                            });
+                    }
+
                 });
 
             DeferredValidateExperimentalAttribute(Deferred_Attributes, *Module);
@@ -4130,6 +4136,12 @@ private:
                 [this, Module, Part](TArray<SAttribute> Attributes) {
                     DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Module, EAttributeSource::Definition);
                     // Drop these processed attributes on the floor
+
+                    if (const SAttribute* AvailableAttribute = FindAttributeHack(Attributes.begin(), Attributes.end(), _Program->_availableClass, *_Program))
+                    {
+                        // record any versions in the part. We'll compare notes across all the parts later
+                        Part->SetAvailableVersion(GetAvailableAttributeVersion(*AvailableAttribute, *_Program));
+                    }
                 });
         }
 
@@ -4141,14 +4153,29 @@ private:
         return ReplaceMapping(MacroCallAst, Move(DefinitionAst));
     }
 
-    void DeferredEnsureMultipartModulesDoNotUseAvailable(const CModulePart* Part)
+    void DeferredEnsureMultipartModulesHaveSameAvailableVersion(const CModule* Module)
     {
-        EnqueueDeferredTask(Deferred_ValidateAttributes, [this, Part]()
+        // For now, we only care that if a part has an @available attribute then all the other parts
+        // have to match the same version. At some point, we'll need to track which parts are available
+        // at specific versions, but for now, we'll just make sure they match.
+        EnqueueDeferredTask(Deferred_FinalValidation, [this, Module]()
             {
-                const CModule* Module = Part->GetModule();
-                if (Module && Module->GetParts().Num() > 1)
+                TOptional<uint64_t> ModuleAvailableVersion;
+                if (TOptional<SAttribute> AvailableAttribute = Module->FindAttribute(_Program->_availableClass, *_Program))
                 {
-                    AppendGlitch(*Part->GetAstNode(), EDiagnostic::ErrSemantic_Unsupported, CUTF8String("The @available attribute is not supported on modules with multiple parts."));
+                    ModuleAvailableVersion = GetAvailableAttributeVersion(*AvailableAttribute, *_Program);
+                }
+
+                for (const CModulePart* Part : Module->GetParts())
+                {
+                    TOptional<uint64_t> PartAvailableVersion = Part->GetAvailableVersion();
+                    if (PartAvailableVersion != ModuleAvailableVersion)
+                    {
+                        // Only report a mismatched pair once. Other mismatched parts are left out to reduce spam
+                        AppendGlitch(*Module->GetAstNode(), EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Multi-part module `%s` has an @available attribute. All module parts must use the same version value.", Module->AsNameCString()));
+                        AppendGlitch(*Part->GetAstNode(), EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Multi-part module `%s` has an @available attribute. All module parts must use the same version value.", Module->AsNameCString()));
+                        break;
+                    }
                 }
             });
     }
