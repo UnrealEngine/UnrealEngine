@@ -184,6 +184,8 @@ private:
 	bool OnNewDirectoryTextChanged(const FText &InText, FText &ErrorMsg);
 	FReply OnNewDirectoryAcceptCancelClick(FSlateFileDlgWindow::EResult ButtonID);
 
+	void OnNewDirectoryClickPostTick(float);
+
 	FReply OnGoForwardClick();
 	FReply OnGoBackClick();
 
@@ -250,6 +252,8 @@ private:
 
 	TArray<FString> History;
 	int32 HistoryIndex;
+
+	FDelegateHandle PostTickHandle;
 };
 
 

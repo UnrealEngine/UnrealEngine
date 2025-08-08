@@ -1722,17 +1722,27 @@ void SSlateFileOpenDlg::OnNewDirectoryCommitted(const FText & InText, ETextCommi
 	}
 }
 
+void SSlateFileOpenDlg::OnNewDirectoryClickPostTick(float)
+{
+	if (FSlateApplication::Get().GetUserFocusedWidget(0) == NewDirectoryEditBox)
+	{
+		NewDirectoryEditBox->EnterEditingMode();
+
+		// The post tick event handler is not required anymore.
+		FSlateApplication::Get().OnPostTick().Remove(PostTickHandle);
+		PostTickHandle.Reset();
+	}
+}
 
 FReply SSlateFileOpenDlg::OnNewDirectoryClick()
 {
 	NewDirectorySizeBox->SetVisibility(EVisibility::Visible);
 	NewDirCancelButton->SetVisibility(EVisibility::Visible);
 	NewDirectoryEditBox->SetText(FString(""));
-	
-	FSlateApplication::Get().SetKeyboardFocus(NewDirectoryEditBox);	
-	NewDirectoryEditBox->EnterEditingMode();
-	
+	NewDirectoryEditBox->SetVisibility(EVisibility::Visible);
 	DirErrorMsg->SetVisibility(EVisibility::Collapsed);
+
+	PostTickHandle = FSlateApplication::Get().OnPostTick().AddSP(this, &SSlateFileOpenDlg::OnNewDirectoryClickPostTick);
 	
 	return FReply::Handled().SetUserFocus(NewDirectoryEditBox.ToSharedRef(), EFocusCause::SetDirectly);
 }
@@ -1769,7 +1779,7 @@ FReply SSlateFileOpenDlg::OnNewDirectoryAcceptCancelClick(FSlateFileDlgWindow::E
 	NewDirectorySizeBox->SetVisibility(EVisibility::Hidden);
 	NewDirCancelButton->SetVisibility(EVisibility::Hidden);
 	DirErrorMsg->SetVisibility(EVisibility::Collapsed);
-
+	NewDirectoryEditBox->SetVisibility(EVisibility::Hidden);
 	NewDirectoryEditBox->SetText(FString(""));
 
 	return FReply::Handled();
