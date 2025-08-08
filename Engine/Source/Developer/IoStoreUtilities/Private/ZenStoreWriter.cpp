@@ -1315,7 +1315,7 @@ void FZenStoreWriter::GetBaseGameOplogAttachments(TArrayView<FName> PackageNames
 		return;
 	}
 
-	TArray<FUtf8StringView> AttachmentKeysBuffer;
+	TArray<FUtf8String> AttachmentKeysBuffer;
 	for (FUtf8StringView AttachmentKey : AttachmentKeys)
 	{
 		AttachmentKeysBuffer.Emplace(AttachmentKey);

@@ -336,7 +336,7 @@ bool FBuildDependencySet::TryGetModifiedDependencies(FName PackageName, const IT
 				OutModifiedDependencies.Add(FString::Printf(TEXT("%s: %s: Could not get current ClassDigest"),
 					LexToString(Dependency.GetType()), *Dependency.GetDebugIdentifier()));
 			}
-			if (*CurrentValue != Dependency.GetHashValue())
+			else if (*CurrentValue != Dependency.GetHashValue())
 			{
 				OutModifiedDependencies.Add(FString::Printf(TEXT("%s: %s: %s -> %s"),
 					LexToString(Dependency.GetType()), *Dependency.GetDebugIdentifier(),
@@ -1367,7 +1367,9 @@ void FIncrementalCookAttachments::Fetch(TArrayView<FPackageIncrementalCookId> Pa
 	{
 		for (const FPackageIncrementalCookId& Id : PackageIds)
 		{
-			InProgressResults.FindOrAdd(Id.PackageName).WhereCooked = Id.WhereCooked;
+			// EditorDomainNames are called with AttachmentsForIncrementalSkipAndBuildDependencies
+			check(Id.WhereCooked == EWhereCooked::ThisSession);
+			InProgressResults.FindOrAdd(Id.PackageName).WhereCooked = EWhereCooked::ThisSession;
 			EditorDomainNames.Add(Id.PackageName);
 		}
 	}
