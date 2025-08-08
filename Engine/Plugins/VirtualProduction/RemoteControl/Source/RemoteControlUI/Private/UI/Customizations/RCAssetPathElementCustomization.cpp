@@ -136,13 +136,6 @@ void FRCAssetPathElementCustomization::OnPathChanged() const
 
 	bool bIsRCInput = false;
 	IsInputHandle->GetValue(bIsRCInput);
-
-	if (bIsRCInput)
-	{
-		return;
-	}
-
-	RemoveSlashFromPathEnd();
 }
 
 ECheckBoxState FRCAssetPathElementCustomization::IsChecked() const
@@ -168,11 +161,6 @@ void FRCAssetPathElementCustomization::OnCheckStateChanged(ECheckBoxState InNewS
 	}
 	const bool bIsInput = InNewState == ECheckBoxState::Checked;
 	IsInputHandle->SetValue(bIsInput);
-
-	if (!bIsInput)
-	{
-		RemoveSlashFromPathEnd();
-	}
 }
 
 FReply FRCAssetPathElementCustomization::OnGetAssetFromSelectionClicked() const
@@ -237,21 +225,6 @@ FReply FRCAssetPathElementCustomization::OnCreateControllerButtonClicked() const
 int32 FRCAssetPathElementCustomization::OnGetWidgetSwitcherIndex() const
 {
 	return IsChecked() == ECheckBoxState::Checked ? 1 : 0;
-}
-
-void FRCAssetPathElementCustomization::RemoveSlashFromPathEnd() const
-{
-	FString CurrentPath;
-	PathHandle->GetValue(CurrentPath);
-
-	// remove all / that are at the end of the path
-	bool bRemoved = false;
-	do
-	{
-		bRemoved = CurrentPath.RemoveFromEnd(TEXT("/"), 1);
-	} while (bRemoved);
-
-	PathHandle->SetValue(CurrentPath, EPropertyValueSetFlags::NotTransactable);
 }
 
 #undef LOCTEXT_NAMESPACE

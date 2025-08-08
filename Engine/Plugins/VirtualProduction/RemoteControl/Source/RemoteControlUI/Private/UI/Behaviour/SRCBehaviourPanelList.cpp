@@ -5,6 +5,7 @@
 #include "Behaviour/Builtin/Bind/RCBehaviourBind.h"
 #include "Behaviour/Builtin/Conditional/RCBehaviourConditional.h"
 #include "Behaviour/Builtin/Path/RCSetAssetByPathBehaviour.h"
+#include "Behaviour/Builtin/Path/RCSetAssetByPathBehaviorNew.h"
 #include "Controller/RCController.h"
 #include "RCBehaviourModel.h"
 #include "RemoteControlPreset.h"
@@ -14,6 +15,7 @@
 #include "UI/Action/SRCActionPanel.h"
 #include "UI/Behaviour/Builtin/Bind/RCBehaviourBindModel.h"
 #include "UI/Behaviour/Builtin/Conditional/RCBehaviourConditionalModel.h"
+#include "UI/Behaviour/Builtin/Path/RCBehaviorSetAssetByPathModelNew.h"
 #include "UI/Behaviour/Builtin/Path/RCBehaviourSetAssetByPathModel.h"
 #include "UI/Behaviour/Builtin/RangeMap/RCBehaviourRangeMapModel.h"
 #include "UI/Controller/RCControllerModel.h"
@@ -279,6 +281,10 @@ void SRCBehaviourPanelList::AddBehaviourToList(URCBehaviour* InBehaviour)
 	else if (URCRangeMapBehaviour* RangeMapBehaviour = Cast<URCRangeMapBehaviour>(InBehaviour))
 	{
 		BehaviourItems.Add(MakeShared<FRCRangeMapBehaviourModel>(RangeMapBehaviour));
+	}
+	else if (URCSetAssetByPathBehaviorNew* SetAssetByPathBehavior = Cast<URCSetAssetByPathBehaviorNew>(InBehaviour))
+	{
+		BehaviourItems.Add(MakeShared<FRCSetAssetByPathBehaviorModelNew>(SetAssetByPathBehavior, RemoteControlPanel));
 	}
 	else
 	{

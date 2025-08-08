@@ -1,0 +1,310 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "UI/Behaviour/Builtin/Path/RCBehaviorSetAssetByPathModelNew.h"
+
+#include "Behaviour/Builtin/Path/RCSetAssetByPathBehaviorNew.h"
+#include "Controller/RCController.h"
+#include "IDetailTreeNode.h"
+#include "IPropertyRowGenerator.h"
+#include "Modules/ModuleManager.h"
+#include "PropertyEditorModule.h"
+#include "RemoteControlPreset.h"
+#include "UI/Action/Path/RCActionSetAssetByPathModelNew.h"
+#include "UI/Action/SRCActionPanelList.h"
+#include "UI/Behaviour/Builtin/Path/SRCBehaviorSetAssetByPathNew.h"
+#include "UI/Controller/SRCControllerPanel.h"
+#include "UI/SRemoteControlPanel.h"
+#include "Widgets/SNullWidget.h"
+
+#define LOCTEXT_NAMESPACE "RCSetAssetByPathBehaviorModelNew"
+
+FRCSetAssetByPathBehaviorModelNew::FRCSetAssetByPathBehaviorModelNew(URCSetAssetByPathBehaviorNew* InSetAssetByPathBehavior, const TSharedPtr<SRemoteControlPanel> InRemoteControlPanel)
+	: FRCBehaviourModel(InSetAssetByPathBehavior, InRemoteControlPanel)
+{
+	SetAssetByPathBehaviorWeakPtr = InSetAssetByPathBehavior;
+
+	PreviewPathWidget = SNew(STextBlock)
+		.AutoWrapText(true);
+	PathArrayWidget = SNew(SBox);
+
+	FPropertyRowGeneratorArgs ArgsRowGeneratorArray;
+	ArgsRowGeneratorArray.NotifyHook = this;
+	PropertyRowGeneratorArray = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreatePropertyRowGenerator(ArgsRowGeneratorArray);
+
+	if (InSetAssetByPathBehavior)
+	{
+		PropertyRowGeneratorArray->SetStructure(MakeShareable(new FStructOnScope(FRCSetAssetPathNew::StaticStruct(), (uint8*)&InSetAssetByPathBehavior->PathStruct)));
+
+		PropertyRowGeneratorArray->OnFinishedChangingProperties().AddLambda([this](const FPropertyChangedEvent& InEvent)
+			{
+				OnAssetPathFinishedChangingProperties(InEvent);
+			});
+
+		PropertyRowGeneratorArray->OnRowsRefreshed().AddLambda([this]()
+			{
+				RefreshPathAndPreview();
+			});
+
+		DetailTreeNodeWeakPtrArray.Empty();
+
+		for (const TSharedRef<IDetailTreeNode>& CategoryNode : PropertyRowGeneratorArray->GetRootTreeNodes())
+		{
+			TArray<TSharedRef<IDetailTreeNode>> Children;
+			CategoryNode->GetChildren(Children);
+
+			for (const TSharedRef<IDetailTreeNode>& Child : Children)
+			{
+				DetailTreeNodeWeakPtrArray.Add(Child);
+			}
+		}
+	}
+
+	RefreshPathAndPreview();
+}
+
+bool FRCSetAssetByPathBehaviorModelNew::HasBehaviourDetailsWidget()
+{
+	return true;
+}
+
+TSharedRef<SWidget> FRCSetAssetByPathBehaviorModelNew::GetBehaviourDetailsWidget()
+{
+	return SNew(SRCBehaviorSetAssetByPathNew, SharedThis(this));
+}
+
+TSharedRef<SWidget> FRCSetAssetByPathBehaviorModelNew::GetPropertyWidget()
+{
+	TSharedRef<SVerticalBox> FieldWidget = SNew(SVerticalBox);
+
+	FieldWidget->AddSlot()
+		.Padding(FMargin(3.f, 3.f))
+		.AutoHeight()
+		[
+			SNew(SBox)
+			.MaxDesiredHeight(150.f)
+			[
+				SNew(SScrollBox)
+				+ SScrollBox::Slot()
+				[
+					PathArrayWidget->AsShared()
+				]
+			]
+		];
+
+	FieldWidget->AddSlot()
+		.Padding(FMargin(3.f, 3.f))
+		.AutoHeight()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString("Preview Path: "))
+			]
+			+ SHorizontalBox::Slot()
+			[
+				PreviewPathWidget->AsShared()
+			]
+		];
+
+	
+	return 	SNew(SHorizontalBox)
+		.Clipping(EWidgetClipping::OnDemand)
+		+ SHorizontalBox::Slot()
+		.VAlign(VAlign_Center)
+		.AutoWidth()
+		.FillWidth(1.0f)
+		[
+			FieldWidget
+		];
+}
+
+void FRCSetAssetByPathBehaviorModelNew::NotifyControllerValueChanged(TSharedPtr<FRCControllerModel> InControllerModel)
+{
+	// Update the preview when a controller change to always get the correct path
+	RefreshPreview();
+}
+
+TSharedPtr<SRCLogicPanelListBase> FRCSetAssetByPathBehaviorModelNew::GetActionsListWidget(TSharedRef<SRCActionPanel> InActionPanel)
+{
+	return SNew(SRCActionPanelList<FRCActionSetAssetByPathModelNew>, InActionPanel, SharedThis(this));
+}
+
+void FRCSetAssetByPathBehaviorModelNew::RefreshPreview() const
+{
+	FString PreviewText = TEXT("Path is invalid!");
+
+	if (URCSetAssetByPathBehaviorNew* SetAssetByPathBehavior = SetAssetByPathBehaviorWeakPtr.Get())
+	{
+		PreviewText = SetAssetByPathBehavior->GetCurrentPath();
+	}
+
+	PreviewPathWidget->SetText(FText::FromString(PreviewText));
+}
+
+void FRCSetAssetByPathBehaviorModelNew::NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FEditPropertyChain* InPropertyThatChanged)
+{
+	if (URCSetAssetByPathBehaviorNew* SetAssetByPath = SetAssetByPathBehaviorWeakPtr.Get())
+	{
+		SetAssetByPath->Execute();
+	}
+}
+
+void FRCSetAssetByPathBehaviorModelNew::OnAssetPathFinishedChangingProperties(const FPropertyChangedEvent& InEvent)
+{
+	if (InEvent.ChangeType == EPropertyChangeType::ValueSet)
+	{
+		// if the actual PropertyName is the AssetPath than it means that we want to add a controller since we force this in the Customization
+		if (InEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FRCSetAssetPathNew, AssetPath))
+		{
+			const int32 Index = InEvent.GetArrayIndex(InEvent.GetMemberPropertyName().ToString());
+
+			if (Index == INDEX_NONE)
+			{
+				return;
+			}
+
+			URCSetAssetByPathBehaviorNew* SetAssetByPathBehavior = SetAssetByPathBehaviorWeakPtr.Get();
+
+			if (!SetAssetByPathBehavior)
+			{
+				return;
+			}
+
+			TArray<FRCAssetPathElementNew>& AssetPath = SetAssetByPathBehavior->PathStruct.AssetPath;
+
+			if (!AssetPath.IsValidIndex(Index))
+			{
+				return;
+			}
+
+			FRCAssetPathElementNew& CurrentElement = AssetPath[Index];
+
+			if (const TSharedPtr<SRemoteControlPanel>& RCPanel = GetRemoteControlPanel())
+			{
+				if (URemoteControlPreset* Preset = RCPanel->GetPreset())
+				{
+					URCVirtualPropertyInContainer* NewController = Preset->AddController(URCController::StaticClass(), EPropertyBagPropertyType::String);
+					
+					if (NewController)
+					{
+						NewController->DisplayIndex = Preset->GetNextControllerDisplayIndex();
+
+						FName NewControllerName = TEXT("DefaultInput");
+						if (!CurrentElement.Path.IsEmpty())
+						{
+							NewControllerName = FName(CurrentElement.Path);
+						}
+
+						const FName NewUniqueName = Preset->SetControllerDisplayName(NewController->Id, NewControllerName);
+						if (CurrentElement.Path != NewUniqueName.ToString())
+						{
+							// Assign to the path the actual new name of the controller
+							CurrentElement.Path = NewUniqueName.ToString();
+						}
+
+						if (!Preset->NewControllerCategory.IsEmpty())
+						{
+							using namespace UE::RemoteControl::UI::Private;
+
+							NewController->SetMetadataValue(FRCControllerPropertyInfo::CategoryName, Preset->NewControllerCategory);
+						}
+
+						RCPanel->OnControllerAdded.Broadcast(NewController->PropertyName);
+					}
+				}
+			}
+		}
+		// Just refresh the preview without reconstructing the widget if we just set values
+		RefreshPreview();
+	}
+	else
+	{
+		RefreshPathAndPreview();
+	}
+}
+
+void FRCSetAssetByPathBehaviorModelNew::RegenerateWeakPtrInternal()
+{
+	DetailTreeNodeWeakPtrArray.Empty();
+
+	for (const TSharedRef<IDetailTreeNode>& CategoryNode : PropertyRowGeneratorArray->GetRootTreeNodes())
+	{
+		TArray<TSharedRef<IDetailTreeNode>> Children;
+		CategoryNode->GetChildren(Children);
+
+		for (const TSharedRef<IDetailTreeNode>& Child : Children)
+		{
+			DetailTreeNodeWeakPtrArray.Add(Child);
+		}
+	}
+}
+
+void FRCSetAssetByPathBehaviorModelNew::RefreshPathAndPreview()
+{
+	const TSharedPtr<SVerticalBox> FieldArrayWidget = SNew(SVerticalBox);
+
+	RegenerateWeakPtrInternal();
+
+	if (URCSetAssetByPathBehaviorNew* Behavior = Cast<URCSetAssetByPathBehaviorNew>(GetBehaviour()))
+	{
+		Behavior->RefreshPathArray();
+	}
+	
+	for (const TSharedPtr<IDetailTreeNode>& DetailTreeNodeArray : DetailTreeNodeWeakPtrArray)
+	{
+		const TSharedPtr<IDetailTreeNode> PinnedNode = DetailTreeNodeArray;
+
+		TArray<TSharedRef<IDetailTreeNode>> Children;
+		PinnedNode->GetChildren(Children);
+		Children.Insert(PinnedNode.ToSharedRef(), 0);
+		
+		for (uint8 Counter = 0; Counter < Children.Num(); Counter++)
+		{
+			const FNodeWidgets NodeWidgets = Children[Counter]->CreateNodeWidgets();
+
+			if (NodeWidgets.ValueWidget)
+			{
+				TSharedPtr<SHorizontalBox> CurrentHorizontalBox = SNew(SHorizontalBox);
+
+				if (Counter == 0)
+				{
+					// Add NameWidget only for the ArrayProperty not for its entries
+					CurrentHorizontalBox->AddSlot()
+					[
+						NodeWidgets.NameWidget.ToSharedRef()
+					];
+				}
+
+				CurrentHorizontalBox->AddSlot()
+					.FillWidth(1.f)
+					[
+						NodeWidgets.ValueWidget.ToSharedRef()
+					];
+
+				FieldArrayWidget->AddSlot()
+					.Padding(FMargin(3.0f, 2.0f))
+					.AutoHeight()
+					.VAlign(VAlign_Center)
+					[
+						CurrentHorizontalBox.ToSharedRef()
+					];
+			}
+			else if (NodeWidgets.WholeRowWidget)
+			{
+				FieldArrayWidget->AddSlot()
+					.Padding(FMargin(3.0f, 2.0f))
+					.AutoHeight()
+					[
+						NodeWidgets.WholeRowWidget.ToSharedRef()
+					];
+			}
+		}
+	}
+
+	RefreshPreview();
+	PathArrayWidget->SetContent(FieldArrayWidget.ToSharedRef());
+}
+
+#undef LOCTEXT_NAMESPACE

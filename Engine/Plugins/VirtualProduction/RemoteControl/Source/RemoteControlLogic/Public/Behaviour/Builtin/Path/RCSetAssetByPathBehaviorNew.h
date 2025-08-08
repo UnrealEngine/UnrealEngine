@@ -1,0 +1,108 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Behaviour/RCBehaviour.h"
+#include "Containers/UnrealString.h"
+#include "HttpModule.h"
+#include "RCVirtualProperty.h"
+#include "RemoteControlEntity.h"
+
+#include "RCSetAssetByPathBehaviorNew.generated.h"
+
+class URCSetAssetByPathActionNew;
+class URCUserDefinedStruct;
+class URCVirtualPropertyContainerBase;
+class UTexture;
+struct FRemoteControlProperty;
+
+namespace UE::RemoteControl::Logic
+{
+	namespace SetAssetByPathNew
+	{
+		const FString ContentFolder = FString(TEXT("/Game/"));
+		const FName SetAssetByPathBehaviour = FName(TEXT("Set Asset By Path"));
+	}
+}
+
+USTRUCT()
+struct FRCAssetPathElementNew
+{
+	GENERATED_BODY()
+
+	FRCAssetPathElementNew()
+		: bIsInput(false)
+		, Path(TEXT(""))
+	{}
+
+	FRCAssetPathElementNew(bool bInIsInput, const FString& InPath)
+		: bIsInput(bInIsInput)
+		, Path(InPath)
+	{}
+
+	UPROPERTY(EditAnywhere, Category="Path")
+	bool bIsInput;
+
+	UPROPERTY(EditAnywhere, Category="Path")
+	FString Path;
+};
+
+/** Struct to help generate Widgets for the DetailsPanel of the Behaviour */
+USTRUCT()
+struct FRCSetAssetPathNew
+{
+	GENERATED_BODY()
+
+	FRCSetAssetPathNew()
+	{
+		// Add Empty index 0 when creating
+		AssetPath.AddDefaulted();
+	}
+	~FRCSetAssetPathNew() = default;
+	FRCSetAssetPathNew(const FRCSetAssetPathNew&) = default;
+	FRCSetAssetPathNew(FRCSetAssetPathNew&&) = default;
+	FRCSetAssetPathNew& operator=(const FRCSetAssetPathNew&) = default;
+	FRCSetAssetPathNew& operator=(FRCSetAssetPathNew&&) = default;
+
+	/** An Array of Strings holding the Path of an Asset, seperated in several String. Will concatenated back together later. */
+	UPROPERTY(EditAnywhere, Category="Path")
+	TArray<FRCAssetPathElementNew> AssetPath;
+};
+
+/**
+ * Custom behaviour for Set Asset By Path
+ */
+UCLASS(MinimalAPI)
+class URCSetAssetByPathBehaviorNew : public URCBehaviour
+{
+	GENERATED_BODY()
+
+public:
+	//~ Begin URCBehaviour interface
+	/** Add a Logic action using a remote control field as input */
+	REMOTECONTROLLOGIC_API virtual URCAction* AddAction(const TSharedRef<const FRemoteControlField> InRemoteControlField) override;
+	REMOTECONTROLLOGIC_API virtual bool SupportPropertyId() const override { return false; }
+
+#if WITH_EDITOR
+	REMOTECONTROLLOGIC_API virtual bool CanHaveActionForField(const TSharedPtr<FRemoteControlField> InRemoteControlField) const override;
+#endif
+	//~ End URCBehaviour interface
+
+	/** Returns the Path as the completed version, including Token Inputs. */
+	REMOTECONTROLLOGIC_API FString GetCurrentPath() const;
+
+	/** Called whenever a change has occured in the Slate */
+	REMOTECONTROLLOGIC_API void RefreshPathArray();
+
+	/** Add an action specifically for Set Asset By Path Behaviour */
+	REMOTECONTROLLOGIC_API URCSetAssetByPathActionNew* AddPropertyBindAction(const TSharedRef<const FRemoteControlProperty> InRemoteControlProperty);
+	
+public:
+	/** Struct holding the Path Information to help load Assets. */
+	UPROPERTY()
+	FRCSetAssetPathNew PathStruct;
+
+	/** Bool used to help tell if the path given is an internal or external one. */
+	UPROPERTY() 
+	bool bInternal = true;
+};

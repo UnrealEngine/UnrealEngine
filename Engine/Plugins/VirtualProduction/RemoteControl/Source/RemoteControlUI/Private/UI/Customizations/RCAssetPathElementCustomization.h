@@ -39,9 +39,6 @@ private:
 	/** Retrieve the current widget switcher index */
 	int32 OnGetWidgetSwitcherIndex() const;
 
-	/** Remove all / at the end of the path */
-	void RemoveSlashFromPathEnd() const;
-
 private:
 	TSharedPtr<SWidget> PathWidget;
 	TSharedPtr<IPropertyUtilities> PropertyUtilities;

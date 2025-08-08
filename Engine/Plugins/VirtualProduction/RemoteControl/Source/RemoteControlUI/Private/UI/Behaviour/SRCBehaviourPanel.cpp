@@ -3,6 +3,7 @@
 #include "SRCBehaviourPanel.h"
 #include "SRCBehaviourPanelList.h"
 
+#include "Behaviour/Builtin/Path/RCBehaviourSetAssetByPathNode.h"
 #include "Behaviour/RCBehaviour.h"
 #include "Behaviour/RCBehaviourBlueprintNode.h"
 #include "Behaviour/RCBehaviourNode.h"
@@ -125,6 +126,11 @@ TSharedRef<SWidget> SRCBehaviourPanel::GetBehaviourMenuContentWidget()
 			for (TObjectIterator<UClass> It; It; ++It)
 			{
 				UClass* Class = *It;
+
+				if (Class == URCBehaviourSetAssetByPathNode::StaticClass())
+				{
+					continue;
+				}
 
 				if (Class->IsChildOf(URCBehaviourNode::StaticClass()))
 				{

@@ -178,8 +178,7 @@ void URCBehaviour::ExecuteInternal(const TSet<TObjectPtr<URCAction>>& InActionsT
 			Action->Execute();
 		}
 		BehaviourNode->OnPassed(this);
-	}
-	
+	}	
 }
 
 #if WITH_EDITOR
