@@ -4760,8 +4760,8 @@ void VerifyGlobalShaders(EShaderPlatform Platform, const ITargetPlatform* Target
 		int32 PermutationCountLimit = 832;	// Nanite culling as of today (2022-01-11) can go up to 832 permutations
 		if (Substrate::IsSubstrateEnabled())
 		{
-			// SUBSTRATE_TODO reduce the number of permutation of FDeferredLightPS.
-			PermutationCountLimit = 2200;	// FDeferredLightPS as of today (2025-06-13)
+			// FDeferredLightPS as of 2025-08-08 has 844 permutations.
+			PermutationCountLimit = 1024;	// FScreenProbeIntegrateCS as of 2025-08-08 has 1024 permutations.
 		}
 		ensureMsgf(
 			PermutationCountToCompile <= PermutationCountLimit,
