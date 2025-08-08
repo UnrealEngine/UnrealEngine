@@ -73,11 +73,44 @@ struct FChainDecoderFK
 	
 private:
 
+	FQuat RetargetRotation(
+		const int32 InChainIndex,
+		const FRetargetFKChainSettings& Settings,
+		const TArray<int32>& TargetBoneIndices,
+		FChainEncoderFK& SourceChain,
+		FTransform& OutSourceCurrentTransform,
+		FTransform& OutSourceInitialTransform) const;
+
+	FVector RetargetPosition(
+		const int32 InChainIndex,
+		const FQuat& NewRotation,
+		const FIKRetargetPelvisMotionOp* PelvisMotionOp,
+		const FRetargetFKChainSettings& Settings,
+		const TArray<int32>& TargetBoneIndices,
+		FChainEncoderFK& SourceChain,
+		const TArray<FTransform>& InSourceGlobalPose,
+		const FRetargetSkeleton& SourceSkeleton,
+		const FTargetSkeleton& TargetSkeleton,
+		TArray<FTransform>& InOutGlobalPose,
+		FTransform& OutSourceCurrentTransform,
+		FTransform& OutSourceInitialTransform);
+
+	FVector RetargetScale(
+		const int32 InChainIndex,
+		const FTransform& OutSourceCurrentTransform,
+		const FTransform& OutSourceInitialTransform) const;
+
 	void MatchChain(
 		const bool bScaleSourceChain,
 		const FChainEncoderFK& SourceChain,
 		const TArray<int32>& TargetBoneIndices,
 		const FVector& TargetChainOrigin,
+		TArray<FTransform>& InOutGlobalPose);
+
+	void BlendByAlpha(
+		const FRetargetFKChainSettings& Settings,
+		const TArray<int32>& TargetBoneIndices,
+		const FTargetSkeleton& TargetSkeleton,
 		TArray<FTransform>& InOutGlobalPose);
 
 	static FVector GetPointOnSplineFromIndexAndAlpha(const TArray<FVector>& InSplinePoints, const int32 InPointIndex, const double InSegmentAlpha);
@@ -131,12 +164,13 @@ enum class EFKChainTranslationMode : uint8
 UENUM(BlueprintType)
 enum class EFKChainRotationMode : uint8
 {
-	Interpolated		UMETA(DisplayName = "Interpolated"),
-	OneToOne			UMETA(DisplayName = "One to One"),
-	OneToOneReversed	UMETA(DisplayName = "One to One Reversed"),
-	MatchChain			UMETA(DisplayName = "Match Chain"),
-	MatchScaledChain	UMETA(DisplayName = "Match Scaled Chain"),
-	None				UMETA(DisplayName = "None"),
+	None				= 5 UMETA(DisplayName = "None"),
+	Interpolated		= 0 UMETA(DisplayName = "Interpolated"),
+	OneToOne			= 1 UMETA(DisplayName = "One to One"),
+	OneToOneReversed	= 2 UMETA(DisplayName = "One to One Reversed"),
+	MatchChain			= 3 UMETA(DisplayName = "Match Chain"),
+	MatchScaledChain	= 4 UMETA(DisplayName = "Match Scaled Chain"),
+	PlainCopy			= 6 UMETA(DisplayName = "Plain Copy"),
 };
 
 USTRUCT(BlueprintType)
