@@ -79,8 +79,9 @@ public:
 	 * Static
 	 * Load the visual layout state of the editor from an existing layout profile ini file, given its file path.
 	 * @param InLayoutPath File path associated with the desired layout profile ini file to be read/written.
+	 * @param bInSkipLayoutReload Prevents FLayoutsMenuLoad::ReloadCurrentLayout() from being called after loading the specified layout profile.
 	 */
-	static void LoadLayout(const FString& InLayoutPath);
+	static void LoadLayout(const FString& InLayoutPath, bool bInSkipLayoutReload = false);
 
 	/**
 	 * Static

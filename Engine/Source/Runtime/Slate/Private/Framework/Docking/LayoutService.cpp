@@ -350,16 +350,18 @@ TSharedRef<FTabManager::FLayout> FLayoutSaveRestore::LoadFromConfigPrivate(const
 
 void FLayoutSaveRestore::SaveSectionToConfig(const FString& InConfigFileName, const FString& InSectionName, const FText& InSectionValue)
 {
-	FString StrValue;
-	FTextStringHelper::WriteToBuffer(StrValue, InSectionValue);
+	SaveSectionToConfig(InConfigFileName, InSectionName, InSectionValue.ToString());
+}
 
-	GConfig->SetString(GetEditorLayoutsSectionName(), *InSectionName, *StrValue, InConfigFileName);
+void FLayoutSaveRestore::SaveSectionToConfig(const FString& InConfigFileName, const FString& InSectionName, const FString& InSectionValue)
+{
+	GConfig->SetString(GetEditorLayoutsSectionName(), *InSectionName, *InSectionValue, InConfigFileName);
 
 	const FString JsonFileName = GetLayoutJsonFileName(InConfigFileName);
 	TSharedPtr<FJsonObject> JsonObject = LoadJsonFile(JsonFileName);
 	if (JsonObject.IsValid())
 	{
-		JsonObject->SetStringField(InSectionName, *StrValue);
+		JsonObject->SetStringField(InSectionName, *InSectionValue);
 		SaveJsonFile(JsonFileName, JsonObject);
 	}
 }
@@ -401,11 +403,23 @@ bool FLayoutSaveRestore::DuplicateConfig(const FString& SourceConfigFileName, co
 		return false;
 	}
 
-	// convert this layout to a JSON file
-	TArray<FString> SectionPairs;
-	GetConfigSection(SectionPairs, TargetConfigFileName);
 
-	TSharedPtr<FJsonObject> RootObject = ConvertSectionToJson(SectionPairs);
+	TSharedPtr<FJsonObject> RootObject;
+
+	// The right layout config to be duplicated is already in a json file
+	// Let's load it and use that as source for duplication
+	if (TSharedPtr<FJsonObject> SourceJson = LoadJsonFile(GetLayoutJsonFileName(SourceConfigFileName)))
+	{
+		RootObject = SourceJson;
+	}
+	else
+	{
+		// If we end up here, there is no json file for the specified ini layout:
+		// convert this layout to a JSON file
+		TArray<FString> SectionPairs;
+		GetConfigSection(SectionPairs, TargetConfigFileName);
+		RootObject = ConvertSectionToJson(SectionPairs);
+	}
 
 	const FString TargetJsonFilename = GetLayoutJsonFileName(TargetConfigFileName);
 	SaveJsonFile(TargetJsonFilename, RootObject);

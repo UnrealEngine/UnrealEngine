@@ -38,7 +38,7 @@ struct FLayoutSaveRestore
 		const EOutputCanBeNullptr InPrimaryAreaOutputCanBeNullptr, TArray<FString>& OutRemovedOlderLayoutVersions);
 
 	/**
-	 * Write the desired FText value into the desired section of a named config file.
+	 * Write the desired value into the desired section of a named config file.
 	 * This function should only be used to save localization names (e.g., LayoutName, LayoutDescription).
 	 * For saving the FTabManager::FLayout, check SaveToConfig.
 	 *
@@ -46,6 +46,9 @@ struct FLayoutSaveRestore
 	 * @param InSectionName the section name where to save the value.
 	 * @param InSectionValue the value to save.
 	 */
+	static SLATE_API void SaveSectionToConfig(const FString& InConfigFileName, const FString& InSectionName, const FString& InSectionValue);
+
+	UE_DEPRECATED(5.7, "SaveSectionToConfig using FText value is deprecated. Please use the SaveSectionToConfig function using FString.")
 	static SLATE_API void SaveSectionToConfig(const FString& InConfigFileName, const FString& InSectionName, const FText& InSectionValue);
 
 	/**

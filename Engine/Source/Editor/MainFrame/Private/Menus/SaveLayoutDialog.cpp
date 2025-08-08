@@ -102,9 +102,9 @@ private:
 
 	FString FinalFilePath;
 
-	FText CurrentlyEnteredLayoutName;
+	FName CurrentlyEnteredLayoutName;
 
-	FText CurrentlyEnteredLayoutDescription;
+	FName CurrentlyEnteredLayoutDescription;
 
 	/** The error text from the last validity check */
 	FText LastInputValidityErrorText;
@@ -115,7 +115,7 @@ private:
 
 
 
-FSaveLayoutDialogParams::FSaveLayoutDialogParams(const FString& InDefaultDirectory, const FString& InFileExtension, const TArray<FText>& InLayoutNames, const TArray<FText>& InLayoutDescriptions)
+FSaveLayoutDialogParams::FSaveLayoutDialogParams(const FString& InDefaultDirectory, const FString& InFileExtension, const TArray<FName>& InLayoutNames, const TArray<FName>& InLayoutDescriptions)
 	: DefaultDirectory(InDefaultDirectory)
 	, FileExtension(InFileExtension)
 	, LayoutNames(InLayoutNames)
@@ -239,7 +239,7 @@ void SSaveLayoutDialog::Construct(const FArguments& InArgs, const TSharedRef<FSa
 					.Padding(0, 0, 0, 8)
 					[
 						SNew(SEditableTextBox)
-						.Text(CurrentlyEnteredLayoutName)
+						.Text(FText::FromString(CurrentlyEnteredLayoutName.ToString()))
 						.OnTextCommitted(this, &SSaveLayoutDialog::OnLayoutNameTextCommited)
 						.OnTextChanged(this, &SSaveLayoutDialog::OnLayoutNameTextCommited, ETextCommit::Default)
 						.SelectAllTextWhenFocused(true)
@@ -248,7 +248,7 @@ void SSaveLayoutDialog::Construct(const FArguments& InArgs, const TSharedRef<FSa
 					.Padding(0, 0, 0, 8)
 					[
 						SNew(SEditableTextBox)
-						.Text(CurrentlyEnteredLayoutDescription)
+						.Text(FText::FromString(CurrentlyEnteredLayoutDescription.ToString()))
 						.HintText(LOCTEXT("LayoutDescriptionInputBoxHintText", "Optional"))
 						.OnTextCommitted(this, &SSaveLayoutDialog::OnLayoutDescriptionTextCommited)
 						.OnTextChanged(this, &SSaveLayoutDialog::OnLayoutDescriptionTextCommited, ETextCommit::Default)
@@ -324,7 +324,7 @@ FText SSaveLayoutDialog::GetNameErrorLabelText() const
 
 void SSaveLayoutDialog::OnLayoutNameTextCommited(const FText& InText, ETextCommit::Type InCommitType)
 {
-	CurrentlyEnteredLayoutName = InText;
+	CurrentlyEnteredLayoutName = FName(InText.ToString());
 	UpdateInputValidity();
 
 	if (InCommitType == ETextCommit::OnEnter)
@@ -335,7 +335,7 @@ void SSaveLayoutDialog::OnLayoutNameTextCommited(const FText& InText, ETextCommi
 
 void SSaveLayoutDialog::OnLayoutDescriptionTextCommited(const FText& InText, ETextCommit::Type InCommitType)
 {
-	CurrentlyEnteredLayoutDescription = InText;
+	CurrentlyEnteredLayoutDescription = FName(InText.ToString());
 
 	if (InCommitType == ETextCommit::OnEnter)
 	{

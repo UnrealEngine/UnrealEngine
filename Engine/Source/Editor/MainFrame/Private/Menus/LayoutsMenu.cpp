@@ -104,8 +104,6 @@ public:
 	 */
 	static bool CheckAskUserToClosePIESIE(const FText& InitialMessage);
 
-	static FText GenerateLocalizedTextForFile(const FText& InText);
-
 	static void SaveExportLayoutCommon(const FString& InDefaultDirectory, const bool bMustBeSavedInDefaultDirectory, const FText& InWhatIsThis,
 		const bool bShouldAskBeforeCleaningLayoutNameAndDescriptionFields);
 
@@ -289,8 +287,8 @@ bool FPrivateLayoutsMenu::TrySaveLayoutOrWarnInternal(const FString& InSourceFil
 		if (bCleanLayoutNameAndDescriptionFields)
 		{
 			// Update fields
-			FLayoutSaveRestore::SaveSectionToConfig(GEditorLayoutIni, "LayoutName", FText::FromString(""));
-			FLayoutSaveRestore::SaveSectionToConfig(GEditorLayoutIni, "LayoutDescription", FText::FromString(""));
+			FLayoutSaveRestore::SaveSectionToConfig(GEditorLayoutIni, "LayoutName", TEXT(""));
+			FLayoutSaveRestore::SaveSectionToConfig(GEditorLayoutIni, "LayoutDescription", TEXT(""));
 
 			// Flush file
 			const bool bRead = true;
@@ -350,7 +348,7 @@ FText FPrivateLayoutsMenu::GetTooltipTextInternal(const FText& InDisplayName, co
 	}
 	else
 	{
-		Tooltip = FText::Format(LOCTEXT("LayoutNameFmt", "Description:\n{0}.\n\nFull file path:\n{1}"), InLayoutName, FText::FromString(InLayoutFilePath));
+		Tooltip = FText::Format(LOCTEXT("LayoutNameFmt", "Description:\n{0}\n\nFull file path:\n{1}"), InLayoutName, FText::FromString(InLayoutFilePath));
 	}
 	return Tooltip;
 }
@@ -584,32 +582,6 @@ bool FPrivateLayoutsMenu::CheckAskUserToClosePIESIE(const FText& InitialMessage)
 	return true;
 }
 
-FText FPrivateLayoutsMenu::GenerateLocalizedTextForFile(const FText& InText)
-{
-	// Proper FText to FString
-	FString StringSimulatingText;
-	FTextStringHelper::WriteToBuffer(StringSimulatingText, InText);
-	// Sanitize text (truncate if too big)
-	FString SanitazedTruncatedText = (StringSimulatingText.Len() < 100 ? StringSimulatingText : StringSimulatingText.Left(100));
-	FSaveLayoutDialogUtils::SanitizeText(SanitazedTruncatedText);
-	// Create full file path
-	if (StringSimulatingText.Len() < 10 || StringSimulatingText.Left(9) != TEXT("NSLOCTEXT"))
-	{
-		FString StringSimulatingTextRecreated =
-			// Namespace
-			TEXT("NSLOCTEXT(\"LayoutNamespace\", "
-			// Key
-			"\"") + SanitazedTruncatedText + TEXT("\", "
-			// Source string
-			"\"") + StringSimulatingText + TEXT("\")");
-		return FText::FromString(StringSimulatingTextRecreated);
-	}
-	else
-	{
-		return FText::FromString(StringSimulatingText);
-	}
-}
-
 void FPrivateLayoutsMenu::SaveExportLayoutCommon(const FString& InDefaultDirectory, const bool bMustBeSavedInDefaultDirectory, const FText& InWhatIsThis,
 	const bool bShouldAskBeforeCleaningLayoutNameAndDescriptionFields)
 {
@@ -623,19 +595,18 @@ void FPrivateLayoutsMenu::SaveExportLayoutCommon(const FString& InDefaultDirecto
 		// "Save Layout As..."
 		if (bMustBeSavedInDefaultDirectory)
 		{
-			TArray<FText> LayoutNames;
-			LayoutNames.Emplace(FLayoutSaveRestore::LoadSectionFromConfig(GEditorLayoutIni, "LayoutName"));
-			TArray<FText> LayoutDescriptions;
-			LayoutDescriptions.Emplace(FLayoutSaveRestore::LoadSectionFromConfig(GEditorLayoutIni, "LayoutDescription"));
+			TArray<FName> LayoutNames;
+			LayoutNames.Emplace(FLayoutSaveRestore::LoadSectionFromConfig(GEditorLayoutIni, "LayoutName").ToString());
+			TArray<FName> LayoutDescriptions;
+			LayoutDescriptions.Emplace(FLayoutSaveRestore::LoadSectionFromConfig(GEditorLayoutIni, "LayoutDescription").ToString());
 			// We want to avoid the duplication of the file/name/description fields, so we add "Copy of " at the beginning of the name and description fields
-			if (LayoutNames[0].ToString().Len() > 0)
-			{
-				LayoutNames[0] = FText::Format(LOCTEXT("CopyOfLayoutName", "Copy of {0}"), FText::FromString(LayoutNames[0].ToString()));
-			}
-			if (LayoutDescriptions[0].ToString().Len() > 0)
-			{
-				LayoutDescriptions[0] = FText::Format(LOCTEXT("CopyOfLayoutName", "Copy of {0}"), FText::FromString(LayoutDescriptions[0].ToString()));
-			}
+
+			const FText NewLayoutName = LOCTEXT("NewLayoutName", "My New Layout");
+			LayoutNames[0] = FName(NewLayoutName.ToString());
+
+			const FText NewLayoutDescription = LOCTEXT("NewLayoutDescription", "Tooltip for My New Layout");
+			LayoutDescriptions[0] = FName(NewLayoutDescription.ToString());
+
 			// Create SWidget for saving the layout in its own SWindow and block the thread until it is finished
 			const TSharedRef<FSaveLayoutDialogParams> SaveLayoutDialogParams = MakeShared<FSaveLayoutDialogParams>(InDefaultDirectory, TEXT(".ini"), LayoutNames, LayoutDescriptions);
 			bWasDialogOpened = FSaveLayoutDialogUtils::CreateSaveLayoutAsDialogInStandaloneWindow(SaveLayoutDialogParams);
@@ -650,11 +621,11 @@ void FPrivateLayoutsMenu::SaveExportLayoutCommon(const FString& InDefaultDirecto
 				checkf(LayoutNames.Num() == LayoutDescriptions.Num(), TEXT("There should be the same number of LayoutNames and LayoutDescriptions."));
 				for (int32 Index = 0; Index < LayoutNames.Num(); ++Index)
 				{
-					const FText& LayoutNameAsTextText = GenerateLocalizedTextForFile(LayoutNames[Index]);
-					const FText& LayoutDescriptionAsTextText = GenerateLocalizedTextForFile(LayoutDescriptions[Index]);
+					const FString LayoutName = LayoutNames[Index].ToString();
+					const FString LayoutDescription = LayoutDescriptions[Index].ToString();
 					// Update fields
-					FLayoutSaveRestore::SaveSectionToConfig(GEditorLayoutIni, "LayoutName", LayoutNameAsTextText);
-					FLayoutSaveRestore::SaveSectionToConfig(GEditorLayoutIni, "LayoutDescription", LayoutDescriptionAsTextText);
+					FLayoutSaveRestore::SaveSectionToConfig(GEditorLayoutIni, "LayoutName", LayoutName);
+					FLayoutSaveRestore::SaveSectionToConfig(GEditorLayoutIni, "LayoutDescription", LayoutDescription);
 					// Flush file
 					const bool bRead = true;
 					GConfig->Flush(bRead, GEditorLayoutIni);
@@ -826,7 +797,7 @@ void FLayoutsMenuLoad::ReloadCurrentLayout()
 	}
 }
 
-void FLayoutsMenuLoad::LoadLayout(const FString& InLayoutPath)
+void FLayoutsMenuLoad::LoadLayout(const FString& InLayoutPath, bool bInSkipLayoutReload)
 {
 	// Replace main layout with desired one
 	const FString& SourceFilePath = InLayoutPath;
@@ -836,7 +807,7 @@ void FLayoutsMenuLoad::LoadLayout(const FString& InLayoutPath)
 	const bool SucessfullySaved = FPrivateLayoutsMenu::TrySaveLayoutOrWarnInternal(SourceFilePath, TargetFilePath, LOCTEXT("LoadLayoutText", "loading the layout"),
 		bCleanLayoutNameAndDescriptionFieldsIfNoSameValues, bShouldAskBeforeCleaningLayoutNameAndDescriptionFields);
 	// Reload current layout
-	if (SucessfullySaved)
+	if (SucessfullySaved && !bInSkipLayoutReload)
 	{
 		FLayoutsMenuLoad::ReloadCurrentLayout();
 	}
@@ -983,6 +954,13 @@ void FLayoutsMenuSave::OverrideLayout(const int32 InLayoutIndex, const FLayoutsM
 	{
 		return;
 	}
+
+	// Loading the layout which is about to be overriden, so we can store its proper name.
+	// The code which overrides the current layout ends up using the Display Name and Description of the currently loaded layout.
+	// That's not always the desired one. Making sure of it by loading it.
+	constexpr bool bSkipReload = true;
+	FLayoutsMenuLoad::LoadLayout(DesiredLayoutFullPath, bSkipReload);
+
 	// Target and source files
 	const FString& SourceFilePath = GEditorLayoutIni;
 	const FString& TargetFilePath = DesiredLayoutFullPath;
@@ -1066,6 +1044,17 @@ bool FLayoutsMenuRemove::CanRemoveChooseLayout(const FLayoutsMenu::ELayoutsType 
 	return FPrivateLayoutsMenu::CanChooseLayoutWhenWriteInternal(InLayoutsType);
 }
 
+static FString GetLayoutJsonFileName(const FString& InConfigFileName)
+{
+	const FString JsonFileName = FPaths::GetBaseFilename(InConfigFileName) + TEXT(".json");
+#ifdef UE_SAVED_DIR_OVERRIDE
+	const FString UserSettingsPath = FPaths::Combine(FPlatformProcess::UserSettingsDir(), TEXT(PREPROCESSOR_TO_STRING(UE_SAVED_DIR_OVERRIDE)), TEXT("Editor"), JsonFileName);
+#else
+	const FString UserSettingsPath = FPaths::Combine(FPlatformProcess::UserSettingsDir(), FApp::GetEpicProductIdentifier(), TEXT("Editor"), JsonFileName);
+#endif
+	return UserSettingsPath;
+}
+
 void FLayoutsMenuRemove::RemoveLayout(const int32 InLayoutIndex, const FLayoutsMenu::ELayoutsType InLayoutsType)
 {
 	// Default layouts should never be modified, so this function should never be called
@@ -1086,6 +1075,13 @@ void FLayoutsMenuRemove::RemoveLayout(const int32 InLayoutIndex, const FLayoutsM
 	}
 	// Remove layout
 	FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*DesiredLayoutFullPath);
+
+	// Remove JSON layout as well
+	const FString TargetJsonFilepath = GetLayoutJsonFileName(LayoutIniFileNames[InLayoutIndex]);
+	if (FLayoutSaveRestore::IsValidConfig(TargetJsonFilepath))
+	{
+		FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*TargetJsonFilepath);
+	}
 }
 
 void FLayoutsMenuRemove::RemoveUserLayouts()
@@ -1115,6 +1111,13 @@ void FLayoutsMenuRemove::RemoveUserLayouts()
 			if (FLayoutSaveRestore::IsValidConfig(LayoutFilePath))
 			{
 				FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*LayoutFilePath);
+			}
+
+			// Remove JSON layout as well
+			const FString TargetJsonFilepath = GetLayoutJsonFileName(UserLayoutIniFileName);
+			if (FLayoutSaveRestore::IsValidConfig(TargetJsonFilepath))
+			{
+				FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*TargetJsonFilepath);
 			}
 		}
 	}

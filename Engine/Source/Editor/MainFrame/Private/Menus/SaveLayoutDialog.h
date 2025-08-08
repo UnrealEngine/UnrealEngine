@@ -16,8 +16,8 @@ public:
 	/**
 	 * The constructor only contains the variables that FSaveLayoutDialogUtils::CreateSaveLayoutAsDialogInStandaloneWindow will need. The rest will be overriden.
 	 */
-	FSaveLayoutDialogParams(const FString& InDefaultDirectory, const FString& InFileExtension, const TArray<FText>& LayoutNames = TArray<FText>(),
-		const TArray<FText>& LayoutDescriptions = TArray<FText>());
+	FSaveLayoutDialogParams(const FString& InDefaultDirectory, const FString& InFileExtension, const TArray<FName>& LayoutNames = TArray<FName>(),
+		const TArray<FName>& LayoutDescriptions = TArray<FName>());
 
 	/**
 	 * The directory where the layout will be saved.
@@ -42,12 +42,12 @@ public:
 	/**
 	 * The displayed layout name that will be visualized in Unreal. Its initial value will be used as default.
 	 */
-	TArray<FText> LayoutNames;
+	TArray<FName> LayoutNames;
 
 	/**
 	 * The displayed layout description that will be visualized in Unreal. Its initial value will be used as default.
 	 */
-	TArray<FText> LayoutDescriptions;
+	TArray<FName> LayoutDescriptions;
 };
 
 /**
