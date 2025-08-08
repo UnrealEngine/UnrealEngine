@@ -355,6 +355,8 @@ void UDataflowEditorWeightMapPaintTool::Setup()
 	if (ensure(MeshElementsDisplay->Settings))
 	{
 		MeshElementsDisplay->Settings->bShowNormalSeams = false;
+		MeshElementsDisplay->Settings->ThicknessScale = 0.5f;
+		MeshElementsDisplay->Settings->BoundaryEdgeColor = FColor(164, 73, 164);
 		MeshElementsDisplay->Settings->RestoreProperties(this, TEXT("DataflowEditorWeightMapPaintTool2"));
 		AddToolPropertySource(MeshElementsDisplay->Settings);
 	}
