@@ -1301,84 +1301,160 @@ FIncrementalCookAttachments FIncrementalCookAttachments::Collect(const UPackage*
 	return Result;
 }
 
-void FIncrementalCookAttachments::Fetch(TArrayView<FName> PackageNames, const ITargetPlatform* TargetPlatform,
-	ICookedPackageWriter* PackageWriter,
-	TUniqueFunction<void(FName PackageName, FIncrementalCookAttachments&& Result)>&& Callback)
+void FIncrementalCookAttachments::Fetch(TArrayView<FPackageIncrementalCookId> PackageIds,
+	const ITargetPlatform* TargetPlatform, ICookedPackageWriter* PackageWriter,
+	TFunction<void(FName PackageName, FIncrementalCookAttachments&& Result)>&& Callback)
 {
 	using namespace UE::TargetDomain;
+
+	if (!TargetPlatform && !GEditorDomainOplog)
+	{
+		for (const FPackageIncrementalCookId& Id : PackageIds)
+		{
+			Callback(Id.PackageName, FIncrementalCookAttachments());
+		}
+		return;
+	}
 
 	struct FInProgressResult
 	{
 		FIncrementalCookAttachments Result;
+		EWhereCooked WhereCooked = EWhereCooked::ThisSession;
 		int ReceivedAttachmentCount = 0;
 	};
 	TMap<FName, FInProgressResult> InProgressResults;
-	TArray<FUtf8StringView> RequestedAttachments = { PackageArtifactsAttachmentKey, BuildDefinitionsAttachmentKey,
-		ImportsCheckerAttachmentKey, LogMessagesAttachmentKey };
+	InProgressResults.Reserve(PackageIds.Num());
 
-	if (TargetPlatform || GEditorDomainOplog)
+	TArray<FName> SessionOplogNames;
+	TArray<FName> BaseGameOplogNames;
+	TArray<FName> EditorDomainNames;
+	if (TargetPlatform)
 	{
-		auto OnOplogAttachment =
-			[PackageWriter, Callback = MoveTemp(Callback), RequestedAttachmentNum = RequestedAttachments.Num(), InProgressResults = MoveTemp(InProgressResults)]
-			(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment) mutable
+		check(PackageWriter);
+		for (const FPackageIncrementalCookId& Id : PackageIds)
+		{
+			InProgressResults.FindOrAdd(Id.PackageName).WhereCooked = Id.WhereCooked;
+			switch (Id.WhereCooked)
 			{
-				FInProgressResult& InProgressResult = InProgressResults.FindOrAdd(PackageName);
-				InProgressResult.ReceivedAttachmentCount++;
-				if (AttachmentKey == PackageArtifactsAttachmentKey)
-				{
-					if (PackageWriter)
+			case EWhereCooked::ThisSession:
+				SessionOplogNames.Add(Id.PackageName);
+				break;
+			case EWhereCooked::BaseGame:
+				BaseGameOplogNames.Add(Id.PackageName);
+				break;
+			case EWhereCooked::ExtraReleaseVersionAssets:
+				UE_CALL_ONCE([&]
 					{
-						InProgressResult.Result.CommitStatus = PackageWriter->GetCommitStatus(PackageName);
-					}
-					else
+						UE_LOG(LogCook, Warning, TEXT("CookDependency fetch was requested for package %s with EWhereCooked::ExtraReleaseVersionAssets, which is not handled. ")
+							TEXT("TransitiveBuildDepencies will be missing and false positive incremental skips could result."),
+							*Id.PackageName.ToString(), Id.WhereCooked);
+					});
+				Callback(Id.PackageName, FIncrementalCookAttachments());
+				break;
+			default:
+				UE_CALL_ONCE([&]
 					{
-						InProgressResult.Result.CommitStatus = Attachment ? IPackageWriter::ECommitStatus::Success
-							: IPackageWriter::ECommitStatus::NotCommitted;
-					}
-
-					if (LoadFromCompactBinary(MoveTemp(Attachment), InProgressResult.Result.Artifacts))
-					{
-						InProgressResult.Result.Artifacts.PackageName = PackageName;
-					}
-				}
-				else if (AttachmentKey == BuildDefinitionsAttachmentKey)
-				{
-					LoadFromCompactBinary(MoveTemp(Attachment), InProgressResult.Result.BuildDefinitions);
-				}
-				else if (AttachmentKey == ImportsCheckerAttachmentKey)
-				{
-					LoadFromCompactBinary(Attachment.AsFieldView(), InProgressResult.Result.ImportsCheckerData);
-				}
-				else if (AttachmentKey == LogMessagesAttachmentKey)
-				{
-					FLogMessagesArray LogMessagesArray(InProgressResult.Result.LogMessages);
-					LoadFromCompactBinary(Attachment.AsFieldView(), LogMessagesArray);
-				}
-
-				if (InProgressResult.ReceivedAttachmentCount == RequestedAttachmentNum)
-				{
-					Callback(PackageName, MoveTemp(InProgressResult.Result));
-					InProgressResults.Remove(PackageName);
-				}
-			};
-
-		if (PackageWriter)
-		{
-			PackageWriter->GetOplogAttachments(PackageNames,
-				RequestedAttachments, MoveTemp(OnOplogAttachment));
-		}
-		else
-		{
-			GEditorDomainOplog->GetOplogAttachments(PackageNames,
-				RequestedAttachments, MoveTemp(OnOplogAttachment));
+						UE_LOG(LogCook, Warning, TEXT("CookDependency fetch was requested for package %s with EWhereCooked value %d, which is not handled. ")
+							TEXT("TransitiveBuildDepencies will be missing and false positive incremental skips could result."),
+							*Id.PackageName.ToString(), Id.WhereCooked);
+					});
+				Callback(Id.PackageName, FIncrementalCookAttachments());
+				break;
+			}
 		}
 	}
 	else
 	{
-		for (FName PackageName : PackageNames)
+		for (const FPackageIncrementalCookId& Id : PackageIds)
 		{
-			Callback(PackageName, FIncrementalCookAttachments());
+			InProgressResults.FindOrAdd(Id.PackageName).WhereCooked = Id.WhereCooked;
+			EditorDomainNames.Add(Id.PackageName);
 		}
+	}
+
+	FUtf8StringView AttachmentsForIncrementalSkipAndBuildDependenciesArray[] =
+	{ PackageArtifactsAttachmentKey, ImportsCheckerAttachmentKey, BuildDefinitionsAttachmentKey,
+		LogMessagesAttachmentKey };
+	TArrayView<FUtf8StringView> AttachmentsForIncrementalSkipAndBuildDependencies(
+		AttachmentsForIncrementalSkipAndBuildDependenciesArray);
+	FUtf8StringView AttachmentsForBuildDependenciesArray[] =
+	{ PackageArtifactsAttachmentKey, ImportsCheckerAttachmentKey };
+	TArrayView<FUtf8StringView> AttachmentsForBuildDependencies(AttachmentsForBuildDependenciesArray);
+
+	TFunction<void(FName , FUtf8StringView, FCbObject&&)> OnOplogAttachment =
+		[PackageWriter, Callback = MoveTemp(Callback), AttachmentsForIncrementalSkipAndBuildDependenciesNum = AttachmentsForIncrementalSkipAndBuildDependencies.Num(),
+		AttachmentsForBuildDependenciesNum = AttachmentsForBuildDependencies.Num(),
+		InProgressResults = MoveTemp(InProgressResults)]
+		(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment) mutable
+		{
+			FInProgressResult& InProgressResult = InProgressResults.FindOrAdd(PackageName);
+			InProgressResult.ReceivedAttachmentCount++;
+			if (AttachmentKey == PackageArtifactsAttachmentKey)
+			{
+				if (PackageWriter && InProgressResult.WhereCooked == EWhereCooked::ThisSession)
+				{
+					InProgressResult.Result.CommitStatus = PackageWriter->GetCommitStatus(PackageName);
+				}
+				else
+				{
+					InProgressResult.Result.CommitStatus = Attachment ? IPackageWriter::ECommitStatus::Success
+						: IPackageWriter::ECommitStatus::NotCommitted;
+				}
+
+				if (LoadFromCompactBinary(MoveTemp(Attachment), InProgressResult.Result.Artifacts))
+				{
+					InProgressResult.Result.Artifacts.PackageName = PackageName;
+				}
+			}
+			else if (AttachmentKey == BuildDefinitionsAttachmentKey)
+			{
+				LoadFromCompactBinary(MoveTemp(Attachment), InProgressResult.Result.BuildDefinitions);
+			}
+			else if (AttachmentKey == ImportsCheckerAttachmentKey)
+			{
+				LoadFromCompactBinary(Attachment.AsFieldView(), InProgressResult.Result.ImportsCheckerData);
+			}
+			else if (AttachmentKey == LogMessagesAttachmentKey)
+			{
+				FLogMessagesArray LogMessagesArray(InProgressResult.Result.LogMessages);
+				LoadFromCompactBinary(Attachment.AsFieldView(), LogMessagesArray);
+			}
+
+			int32 RequestedAttachmentNum = InProgressResult.WhereCooked == EWhereCooked::ThisSession
+				? AttachmentsForIncrementalSkipAndBuildDependenciesNum : AttachmentsForBuildDependenciesNum;
+			if (InProgressResult.ReceivedAttachmentCount == RequestedAttachmentNum)
+			{
+				Callback(PackageName, MoveTemp(InProgressResult.Result));
+			}
+		};
+	
+
+	if (!SessionOplogNames.IsEmpty())
+	{
+		auto UniqueCallback = [OnOplogAttachment](FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)
+			{
+				OnOplogAttachment(PackageName, AttachmentKey, MoveTemp(Attachment));
+			};
+		PackageWriter->GetOplogAttachments(SessionOplogNames,
+			AttachmentsForIncrementalSkipAndBuildDependencies, MoveTemp(UniqueCallback));
+	}
+	if (!BaseGameOplogNames.IsEmpty())
+	{
+		auto UniqueCallback = [OnOplogAttachment](FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)
+			{
+				OnOplogAttachment(PackageName, AttachmentKey, MoveTemp(Attachment));
+			};
+		PackageWriter->GetBaseGameOplogAttachments(BaseGameOplogNames, AttachmentsForBuildDependencies,
+			MoveTemp(UniqueCallback));
+	}
+	if (!EditorDomainNames.IsEmpty())
+	{
+		auto UniqueCallback = [OnOplogAttachment](FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)
+			{
+				OnOplogAttachment(PackageName, AttachmentKey, MoveTemp(Attachment));
+			};
+		GEditorDomainOplog->GetOplogAttachments(EditorDomainNames,
+			AttachmentsForIncrementalSkipAndBuildDependencies, MoveTemp(UniqueCallback));
 	}
 }
 

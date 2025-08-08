@@ -412,6 +412,16 @@ namespace UE::Cook
 		NumBits = FPlatformMath::ConstExprCeilLogTwo(EWhereCooked::Count),
 	};
 
+	/**
+	 * Data identifiying a package for fetching Metadata about the package recorded in an earlier cook
+	 * (e.g. FIncrementalCookAttachments).
+	 */
+	struct FPackageIncrementalCookId
+	{
+		FName PackageName;
+		EWhereCooked WhereCooked;
+	};
+
 	/* Thread Local Storage access to identify which thread is the SchedulerThread for cooking. */
 	void InitializeTls();
 	bool IsSchedulerThread();

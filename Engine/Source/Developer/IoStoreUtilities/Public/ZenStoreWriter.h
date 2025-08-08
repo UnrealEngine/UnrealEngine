@@ -159,6 +159,9 @@ public:
 	IOSTOREUTILITIES_API virtual void GetOplogAttachments(TArrayView<FName> PackageNames,
 		TArrayView<FUtf8StringView> AttachmentKeys,
 		TUniqueFunction<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)>&& Callback) override;
+	IOSTOREUTILITIES_API virtual void GetBaseGameOplogAttachments(TArrayView<FName> PackageNames,
+		TArrayView<FUtf8StringView> AttachmentKeys,
+		TUniqueFunction<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)>&& Callback) override;
 	IOSTOREUTILITIES_API virtual ECommitStatus GetCommitStatus(FName PackageName) override;
 
 	IOSTOREUTILITIES_API virtual void RemoveCookedPackages(TArrayView<const FName> PackageNamesToRemove) override;
@@ -259,6 +262,7 @@ private:
 	const ITargetPlatform&				TargetPlatform;
 	const FName							TargetPlatformFName;
 	FString								ProjectId;
+	FString								ParentProjectId;
 	FString								OplogId;
 	FString								OutputPath;
 	FString								MetadataDirectoryPath;

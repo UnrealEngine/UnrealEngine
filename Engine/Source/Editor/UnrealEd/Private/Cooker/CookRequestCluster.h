@@ -263,7 +263,7 @@ private:
 
 		struct FPlatformData
 		{
-			TArray<FName> PackageNames;
+			TArray<FPackageIncrementalCookId> PackageIds;
 		};
 
 		TArray<FPlatformData> PlatformDatas;
@@ -438,7 +438,7 @@ private:
 		/** Calculate and store the vertex's PackageData's cookability for the platform. */
 		void VisitVertexForPlatform(FVertexData& Vertex, const ITargetPlatform* Platform,
 			EReachability ClusterReachability, FPackagePlatformData& PlatformData,
-			ESuppressCookReason& AccumulatedSuppressCookReason);
+			ESuppressCookReason& OutSuppressCookReason);
 		void ResolveTransitiveBuildDependencyCycle();
 
 		/** Queue a vertex for visiting and dependency traversal */

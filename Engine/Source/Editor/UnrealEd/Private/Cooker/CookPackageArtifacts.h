@@ -7,6 +7,7 @@
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookImportsChecker.h"
 #include "Cooker/CookLogPrivate.h"
+#include "Cooker/CookTypes.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
@@ -357,9 +358,9 @@ struct FIncrementalCookAttachments
 	void Empty();
 	void AppendCommitAttachments(TArray<IPackageWriter::FCommitAttachmentInfo>& OutAttachments);
 
-	static void Fetch(TArrayView<FName> PackageNames, const ITargetPlatform* TargetPlatform,
+	static void Fetch(TArrayView<FPackageIncrementalCookId> PackageIds, const ITargetPlatform* TargetPlatform,
 		ICookedPackageWriter* PackageWriter,
-		TUniqueFunction<void(FName PackageName, FIncrementalCookAttachments&& Result)>&& Callback);
+		TFunction<void(FName PackageName, FIncrementalCookAttachments&& Result)>&& Callback);
 	static FIncrementalCookAttachments Collect(const UPackage* Package,
 		const ITargetPlatform* TargetPlatform, FBuildResultDependenciesMap&& InResultDependencies,
 		bool bHasSaveResult, TConstArrayView<FName> UntrackedSoftPackageReferences, FGenerationHelper* GenerationHelper,

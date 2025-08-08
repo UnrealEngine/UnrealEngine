@@ -459,6 +459,20 @@ void FLooseCookedPackageWriter::GetOplogAttachments(TArrayView<FName> PackageNam
 	}
 }
 
+void FLooseCookedPackageWriter::GetBaseGameOplogAttachments(TArrayView<FName> PackageNames,
+	TArrayView<FUtf8StringView> AttachmentKeys,
+	TUniqueFunction<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)>&& Callback)
+{
+	/** Oplog attachments are not implemented by FLooseCookedPackageWriter */
+	for (FName PackageName : PackageNames)
+	{
+		for (FUtf8StringView AttachmentKey : AttachmentKeys)
+		{
+			Callback(PackageName, AttachmentKey, FCbObject());
+		}
+	}
+}
+
 IPackageWriter::ECommitStatus FLooseCookedPackageWriter::GetCommitStatus(FName PackageName)
 {
 	// GetCommitStatus is not implemented by FLooseCookedPackageWriter

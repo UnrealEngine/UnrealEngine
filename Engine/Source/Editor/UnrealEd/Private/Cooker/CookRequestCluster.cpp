@@ -2590,7 +2590,7 @@ void FRequestCluster::FQueryVertexBatch::Reset()
 {
 	for (FPlatformData& PlatformData : PlatformDatas)
 	{
-		PlatformData.PackageNames.Reset();
+		PlatformData.PackageIds.Reset();
 	}
 	Vertices.Reset();
 }
@@ -2614,7 +2614,10 @@ void FRequestCluster::FQueryVertexBatch::Send()
 				if (PlatformData.CompareExchangeAsyncQueryStatus(ExpectedStatus,
 					EAsyncQueryStatus::AsyncRequested))
 				{
-					PlatformDatas[PlatformIndex].PackageNames.Add(Pair.Key);
+					FFetchPlatformData& FetchPlatformData = ThreadSafeOnlyVars.FetchPlatforms[PlatformIndex];
+					FPackagePlatformData& PackagePlatformData = Vertex->GetPackageData()->FindOrAddPlatformData(FetchPlatformData.Platform);
+
+					PlatformDatas[PlatformIndex].PackageIds.Add(FPackageIncrementalCookId{ Pair.Key, PackagePlatformData.GetWhereCooked() });
 					++NumAddedRequests;
 				}
 			}
@@ -2642,7 +2645,7 @@ void FRequestCluster::FQueryVertexBatch::Send()
 	for (int32 PlatformIndex = 0; PlatformIndex < PlatformDatas.Num(); ++PlatformIndex)
 	{
 		FPlatformData& PlatformData = PlatformDatas[PlatformIndex];
-		if (PlatformData.PackageNames.IsEmpty())
+		if (PlatformData.PackageIds.IsEmpty())
 		{
 			continue;
 		}
@@ -2656,12 +2659,12 @@ void FRequestCluster::FQueryVertexBatch::Send()
 															// always use empty
 			)
 		{
-			TUniqueFunction<void(FName PackageName, FIncrementalCookAttachments&& Result)> Callback =
+			TFunction<void(FName PackageName, FIncrementalCookAttachments&& Result)> Callback =
 				[this, PlatformIndex](FName PackageName, FIncrementalCookAttachments&& Attachments)
 			{
 				RecordCacheResults(PackageName, PlatformIndex, MoveTemp(Attachments));
 			};
-			FIncrementalCookAttachments::Fetch(PlatformData.PackageNames, FetchPlatformData.Platform,
+			FIncrementalCookAttachments::Fetch(PlatformData.PackageIds, FetchPlatformData.Platform,
 				FetchPlatformData.Writer, MoveTemp(Callback));
 		}
 		else
@@ -2671,13 +2674,13 @@ void FRequestCluster::FQueryVertexBatch::Send()
 
 			// Don't use a ranged-for, as we are not allowed to access this or this->PackageNames after the
 			// last index, and ranged-for != at the end of the final loop iteration can read from PackageNames
-			int32 NumPackageNames = PlatformData.PackageNames.Num();
-			FName* PackageNamesData = PlatformData.PackageNames.GetData();
-			for (int32 PackageNameIndex = 0; PackageNameIndex < NumPackageNames; ++PackageNameIndex)
+			int32 NumPackages = PlatformData.PackageIds.Num();
+			FPackageIncrementalCookId* PackageIdsData = PlatformData.PackageIds.GetData();
+			for (int32 PackageNameIndex = 0; PackageNameIndex < NumPackages; ++PackageNameIndex)
 			{
-				FName PackageName = PackageNamesData[PackageNameIndex];
+				const FPackageIncrementalCookId& PackageId = PackageIdsData[PackageNameIndex];
 				FIncrementalCookAttachments Attachments;
-				RecordCacheResults(PackageName, PlatformIndex, MoveTemp(Attachments));
+				RecordCacheResults(PackageId.PackageName, PlatformIndex, MoveTemp(Attachments));
 			}
 		}
 	}

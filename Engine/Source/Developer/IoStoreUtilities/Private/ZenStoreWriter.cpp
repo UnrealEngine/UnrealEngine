@@ -224,7 +224,6 @@ FZenStoreWriter::FZenStoreWriter(
 {
 	StaticInit();
 
-	FString ParentProjectId;
 	GetZenStoreProjectId(ProjectId, ParentProjectId);
 
 	if (FParse::Value(FCommandLine::Get(), TEXT("-ZenStorePlatform="), OplogId) == false)
@@ -1300,6 +1299,155 @@ void FZenStoreWriter::GetOplogAttachments(TArrayView<FName> PackageNames,
 	});
 }
 
+void FZenStoreWriter::GetBaseGameOplogAttachments(TArrayView<FName> PackageNames,
+	TArrayView<FUtf8StringView> AttachmentKeys,
+	TUniqueFunction<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)>&& Callback)
+{
+	if (ParentProjectId.IsEmpty())
+	{
+		for (FName PackageName : PackageNames)
+		{
+			for (FUtf8StringView AttachmentKey : AttachmentKeys)
+			{
+				Callback(PackageName, AttachmentKey, FCbObject());
+			}
+		}
+		return;
+	}
+
+	TArray<FUtf8StringView> AttachmentKeysBuffer;
+	for (FUtf8StringView AttachmentKey : AttachmentKeys)
+	{
+		AttachmentKeysBuffer.Emplace(AttachmentKey);
+	}
+	TArray<FName> PackageNamesBuffer(PackageNames);
+	TArray<FString> EntryKeys;
+	EntryKeys.Reserve(PackageNames.Num());
+	for (FName PackageName : PackageNames)
+	{
+		EntryKeys.Add(PackageName.ToString().ToLower());
+	}
+
+	HttpClient->GetOplogEntries(ParentProjectId, OplogId, MoveTemp(EntryKeys)).Next(
+		[HttpClient = this->HttpClient.Get(), AttachmentKeys = MoveTemp(AttachmentKeysBuffer), Callback = MoveTemp(Callback),
+		PackageNames = MoveTemp(PackageNamesBuffer)]
+		(TArray<TIoStatusOr<FCbObject>> Entries) mutable
+		{
+			const int MaximumHashCount = PackageNames.Num() * AttachmentKeys.Num();
+			TArray<FIoHash> AttachmentHashes;
+			AttachmentHashes.Reserve(MaximumHashCount);
+			struct FAttachmentHashParam
+			{
+				FName PackageName;
+				FUtf8StringView AttachmentKey;
+
+				FAttachmentHashParam(const FName& InPackageName, FUtf8StringView InAttachmentKey)
+					: PackageName(InPackageName), AttachmentKey(InAttachmentKey)
+				{
+				}
+			};
+			TMultiMap<FIoHash, FAttachmentHashParam> AttachmentHashParams;
+			AttachmentHashParams.Reserve(MaximumHashCount);
+
+			TArray<FAttachmentHashParam> InvalidAttachmentHashParams;
+			InvalidAttachmentHashParams.Reserve(MaximumHashCount);
+
+			TArray<const UTF8CHAR*, TInlineAllocator<2>> AttachmentIds;
+			for (FUtf8StringView AttachmentKey : AttachmentKeys)
+			{
+				AttachmentIds.Add(UE::FZenStoreHttpClient::FindAttachmentId(AttachmentKey));
+			}
+
+			TMap<FName, TMap<const UTF8CHAR*, FIoHash>> AttachmentsForPackage;
+			for (TIoStatusOr<FCbObject>& EntryStatus : Entries)
+			{
+				if (!EntryStatus.IsOk())
+				{
+					continue;
+				}
+
+				FCbObject QueryResultObj = EntryStatus.ConsumeValueOrDie();
+				FCbObjectView OplogObj = QueryResultObj["entry"].AsObjectView();
+				if (OplogObj["packagestoreentry"])
+				{
+					FPackageStoreEntryResource Entry = FPackageStoreEntryResource::FromCbObject(OplogObj["packagestoreentry"].AsObjectView());
+					const FName PackageName = Entry.PackageName;
+
+					TMap<const UTF8CHAR*, FIoHash>& Attachments = AttachmentsForPackage.FindOrAdd(PackageName);
+
+					for (FCbFieldView Field : OplogObj)
+					{
+						FUtf8StringView FieldName = Field.GetName();
+						if (IsReservedOplogKey(FieldName))
+						{
+							continue;
+						}
+						if (Field.IsHash())
+						{
+							const UTF8CHAR* AttachmentId = UE::FZenStoreHttpClient::FindOrAddAttachmentId(FieldName);
+							Attachments.Add(AttachmentId, Field.AsHash());
+						}
+					}
+				}
+			}
+
+			for (FName PackageName : PackageNames)
+			{
+				TMap<const UTF8CHAR*, FIoHash>* Attachments = AttachmentsForPackage.Find(PackageName);
+
+				for (int32 InputAttachmentIndex = 0; InputAttachmentIndex < AttachmentKeys.Num(); ++InputAttachmentIndex)
+				{
+					FUtf8StringView AttachmentKey = AttachmentKeys[InputAttachmentIndex];
+					const UTF8CHAR* AttachmentId = AttachmentIds[InputAttachmentIndex];
+					FIoHash* AttachmentHash = (Attachments && AttachmentId) ? Attachments->Find(AttachmentId) : nullptr;
+					if (AttachmentHash)
+					{
+						AttachmentHashes.Add(*AttachmentHash);
+						AttachmentHashParams.Emplace(*AttachmentHash, FAttachmentHashParam{ PackageName, AttachmentKey });
+					}
+					else
+					{
+						InvalidAttachmentHashParams.Emplace(PackageName, AttachmentKey);
+					}
+				}
+			}
+
+			// Invoke the callback for all invalid attachment hashes
+			for (FAttachmentHashParam& InvalidAttachmentHashParam : InvalidAttachmentHashParams)
+			{
+				Callback(InvalidAttachmentHashParam.PackageName, InvalidAttachmentHashParam.AttachmentKey, FCbObject());
+			}
+
+			if (AttachmentHashes.IsEmpty())
+			{
+				return;
+			}
+
+			HttpClient->ReadChunksAsync(AttachmentHashes,
+				[Callback = MoveTemp(Callback), AttachmentHashParams = MoveTemp(AttachmentHashParams)]
+				(const FIoHash& RawHash, TIoStatusOr<FIoBuffer> Result)
+				{
+					for (auto It(AttachmentHashParams.CreateConstKeyIterator(RawHash)); It; ++It)
+					{
+						const FAttachmentHashParam& Param = It.Value();
+						if (!Result.IsOk())
+						{
+							Callback(Param.PackageName, Param.AttachmentKey, FCbObject());
+							continue;
+						}
+
+						FIoBuffer Buffer = Result.ConsumeValueOrDie();
+						if (Buffer.DataSize() == 0)
+						{
+							Callback(Param.PackageName, Param.AttachmentKey, FCbObject());
+							continue;
+						}
+						FSharedBuffer SharedBuffer = IoBufferToSharedBuffer(Buffer);
+						Callback(Param.PackageName, Param.AttachmentKey, FCbObject(SharedBuffer));
+					}
+				});
+		});
+}
 IPackageWriter::ECommitStatus FZenStoreWriter::GetCommitStatus(FName PackageName)
 {
 	FReadScopeLock _(EntriesLock);

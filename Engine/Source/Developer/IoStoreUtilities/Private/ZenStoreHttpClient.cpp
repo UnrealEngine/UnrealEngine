@@ -946,6 +946,57 @@ TFuture<TIoStatusOr<FCbObject>> FZenStoreHttpClient::GetOplog(bool bTrimByRefere
 	});
 }
 
+TFuture<TArray<TIoStatusOr<FCbObject>>> FZenStoreHttpClient::GetOplogEntries(FStringView TargetProject, FStringView TargetOplog, TArray<FString> EntryKeys)
+{
+	FString TargetOplogPath;
+	checkf(TargetProject.IsEmpty() == TargetOplog.IsEmpty(), TEXT("TargetProject and TargetOplog must be either both valid or both empty"));
+	if (TargetProject.IsEmpty())
+	{
+		TargetOplogPath = OplogPath;
+	}
+	else
+	{
+		TargetOplogPath = WriteToString<128>("/prj/", TargetProject, "/oplog/", TargetOplog);
+	}
+
+#if WITH_EDITOR
+	EAsyncExecution ThreadPool = EAsyncExecution::LargeThreadPool;
+#else
+	EAsyncExecution ThreadPool = EAsyncExecution::ThreadPool;
+#endif
+	return Async(ThreadPool, [this, TargetOplogPath = MoveTemp(TargetOplogPath), EntryKeys = MoveTemp(EntryKeys)]
+		{
+			TArray<TIoStatusOr<FCbObject>> Results;
+			Results.Reserve(EntryKeys.Num());
+
+			for (const FString& EntryKey : EntryKeys)
+			{
+				if (EntryKey.IsEmpty())
+				{
+					Results.Add(TIoStatusOr<FCbObject>(FIoStatus(EIoErrorCode::NotFound)));
+					continue;
+				}
+				UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get());
+
+				TStringBuilder<128> Uri;
+				Uri << TargetOplogPath << TEXT("/entries");
+				Uri << TEXT("?") << TEXT("opkey=") << *EntryKey;
+
+				TArray64<uint8> GetBuffer;
+				if (Download(*Request, Uri, &GetBuffer, Zen::EContentType::CbObject) && Request->GetResponseCode() == 200)
+				{
+					FCbObjectView Response(GetBuffer.GetData());
+					Results.Add(TIoStatusOr<FCbObject>(FCbObject::Clone(Response)));
+				}
+				else
+				{
+					Results.Add(TIoStatusOr<FCbObject>(FIoStatus(EIoErrorCode::NotFound)));
+				}
+			}
+			return Results;
+		});
+}
+
 TFuture<TIoStatusOr<FCbObject>> FZenStoreHttpClient::GetFiles()
 {
 #if WITH_EDITOR

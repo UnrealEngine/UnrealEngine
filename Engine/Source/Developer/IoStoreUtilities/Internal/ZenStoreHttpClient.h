@@ -78,6 +78,7 @@ public:
 
 	UE_API TFuture<TIoStatusOr<FCbObject>> GetProjectInfo();
 	UE_API TFuture<TIoStatusOr<FCbObject>> GetOplog(bool bTrimByReferencedset = true);
+	UE_API TFuture<TArray<TIoStatusOr<FCbObject>>> GetOplogEntries(FStringView TargetProject, FStringView TargetOplog, TArray<FString> EntryKeys);
 	UE_API TFuture<TIoStatusOr<FCbObject>> GetFiles();
 	UE_API TFuture<TIoStatusOr<FCbObject>> GetChunkInfos();
 
