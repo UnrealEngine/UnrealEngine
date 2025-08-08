@@ -89,7 +89,8 @@ void FIKRigStretchLimbSolver::Solve(FIKRigSkeleton& InIKRigSkeleton, const FIKRi
 
 	// orient end bone to goal
 	FTransform& EndBoneGlobal = InIKRigSkeleton.CurrentPoseGlobal[BoneIndices.Last()];
-	const FQuat EndBoneGlobalRotation = FQuat::FastLerp(EndBoneGlobal.GetRotation(), Goal->FinalBlendedRotation, Settings.RotateEndBoneWithGoal);
+	FQuat EndBoneGlobalRotation = FQuat::FastLerp(EndBoneGlobal.GetRotation(), Goal->FinalBlendedRotation, Settings.RotateEndBoneWithGoal);
+	EndBoneGlobalRotation = EndBoneGlobalRotation.GetNormalized();
 	EndBoneGlobal.SetRotation(EndBoneGlobalRotation);
 
 	// update chain local transforms
