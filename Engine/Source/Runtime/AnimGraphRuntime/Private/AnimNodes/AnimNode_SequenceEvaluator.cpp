@@ -33,7 +33,12 @@ void FAnimNode_SequenceEvaluatorBase::CacheBones_AnyThread(const FAnimationCache
 void FAnimNode_SequenceEvaluatorBase::UpdateAssetPlayer(const FAnimationUpdateContext& Context)
 {
 	GetEvaluateGraphExposedInputs().Execute(Context);
+	// We split this off so subclasses can insert code between the two to set the explicit time.
+	PostExposedInputsUpdateAssetPlayer(Context);
+}
 
+void FAnimNode_SequenceEvaluatorBase::PostExposedInputsUpdateAssetPlayer(const FAnimationUpdateContext& Context)
+{
 	float CurrentExplicitTime = GetExplicitTime();
 
 	UAnimSequenceBase* CurrentSequence = GetSequence();
