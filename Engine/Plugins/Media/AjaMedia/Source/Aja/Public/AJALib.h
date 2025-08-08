@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "AjaCoreModule.h"
+#include "Async/Future.h"
 
 
 class FRHITexture;
@@ -525,7 +526,12 @@ namespace AJA
 
 	public:
 		bool Initialize(const AJADeviceOptions& InDevice, const AJAInputOutputChannelOptions& Options);
-		void Uninitialize();
+	
+		/** 
+		 * Clean up card connections for this channel. (Asynchronous)
+		 * @param Promise Used to inform when the uninitialization is complete.
+		 */
+		void Uninitialize(TPromise<void> Promise = {});
 
 		// Set a new buffer that will be copied to the AJA.
 		bool SetAncillaryFrameData(const AJAOutputFrameBufferData& InFrameData, uint8_t* AncillaryBuffer, uint32_t AncillaryBufferSize);

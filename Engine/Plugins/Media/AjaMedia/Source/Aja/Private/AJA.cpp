@@ -414,9 +414,9 @@ namespace AJA
 		return Channel->Initialize(InDevice, Options);
 	}
 
-	void AJAOutputChannel::Uninitialize()
+	void AJAOutputChannel::Uninitialize(TPromise<void> Promise)
 	{
-		Channel->Uninitialize();
+		Channel->Uninitialize(MoveTemp(Promise));
 	}
 
 	AJAOutputChannel::~AJAOutputChannel()

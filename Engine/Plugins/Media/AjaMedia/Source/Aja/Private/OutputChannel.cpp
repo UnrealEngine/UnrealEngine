@@ -2,8 +2,8 @@
 
 #include "OutputChannel.h"
 
-
 #include "GPUTextureTransfer.h"
+#include "RenderingThread.h"
 #include "SSE2MemCpy.h"
 #include <stdlib.h>
 
@@ -19,7 +19,8 @@ namespace AJA
 		*****************************************************************************/
 		bool OutputChannel::Initialize(const AJADeviceOptions& InDeviceOption, const AJAInputOutputChannelOptions& InOptions)
 		{
-			Uninitialize();
+			TPromise<void> CompletionPromise;
+			Uninitialize(MoveTemp(CompletionPromise));
 
 			ChannelThread.reset(new OutputChannelThread(InDeviceOption, InOptions));
 
@@ -35,7 +36,7 @@ namespace AJA
 			return bResult;
 		}
 
-		void OutputChannel::Uninitialize()
+		void OutputChannel::Uninitialize(TPromise<void> CompletionPromise)
 		{
 			if (ChannelThread)
 			{
@@ -56,9 +57,18 @@ namespace AJA
 				if (Device)
 				{
 					std::shared_ptr<IOChannelUninitialize_DeviceCommand> UninitializeCommand;
-					UninitializeCommand.reset(new IOChannelUninitialize_DeviceCommand(Device, ChannelThread));
+					UninitializeCommand.reset(new IOChannelUninitialize_DeviceCommand(Device, ChannelThread, MoveTemp(CompletionPromise)));
 					Device->AddCommand(std::static_pointer_cast<DeviceCommand>(UninitializeCommand));
 				}
+				else
+				{
+					// No need to wait in this case.
+					CompletionPromise.SetValue();
+				}
+			}
+			else
+			{
+				CompletionPromise.SetValue();
 			}
 
 			InitializeCommand.reset();
@@ -220,12 +230,25 @@ namespace AJA
 		void OutputChannelThread::Uninitialize()
 		{
 			ChannelThreadBase::Uninitialize();
+
 			if (TextureTransfer && GetOptions().bUseGPUDMA)
 			{
-				for (auto It = AllFrames.begin(); It!= AllFrames.end(); ++It)
+				std::vector<uint8_t*> BuffersToClear;
+				BuffersToClear.reserve(AllFrames.size());
+				std::transform(AllFrames.cbegin(), AllFrames.cend(), std::back_inserter(BuffersToClear), [](Frame* InFrame) { return InFrame->VideoBuffer; });
+
+				// Make sure to unregister those buffers on the render thread to avoid a crash in the GPUDirect SDK.
+				ENQUEUE_RENDER_COMMAND(ClearGPUDirectBuffers)(
+				[BuffersToClear = std::move(BuffersToClear), TextureTransferPtr = TextureTransfer](FRHICommandListImmediate& RHICmdList)
 				{
-					TextureTransfer->UnregisterBuffer((*It)->VideoBuffer);
-				}
+					if (TextureTransferPtr)
+					{
+						for (uint8* BufferAddress : BuffersToClear)
+						{
+							TextureTransferPtr->UnregisterBuffer(BufferAddress);
+						}
+					}
+				});
 			}
 		}
 
@@ -962,7 +985,7 @@ namespace AJA
 							Transfer.SetAudioBuffer(reinterpret_cast<ULWord*>(AvailableReadingFrame->AudioBuffer), AvailableReadingFrame->CopiedAudioBufferSize);
 						}
 
-						if (UseVideo() && AvailableReadingFrame->CopiedVideoBufferSize && TextureTransfer && GetOptions().bUseGPUDMA)
+						if (UseVideo() && AvailableReadingFrame->CopiedVideoBufferSize && TextureTransfer && GetOptions().bUseGPUDMA && !bStopRequested)
 						{
 							const UE::GPUTextureTransfer::ETransferDirection Direction = UE::GPUTextureTransfer::ETransferDirection::GPU_TO_CPU;
 							TextureTransfer->BeginSync(AvailableReadingFrame->VideoBuffer, Direction);
@@ -983,7 +1006,7 @@ namespace AJA
 						}
 
 						AJA_CHECK(GetDevice().AutoCirculateTransfer(Channel, Transfer));
-						if (UseVideo() && AvailableReadingFrame->CopiedVideoBufferSize && TextureTransfer && GetOptions().bUseGPUDMA)
+						if (UseVideo() && AvailableReadingFrame->CopiedVideoBufferSize && TextureTransfer && GetOptions().bUseGPUDMA && !bStopRequested)
 						{
 							TextureTransfer->EndSync(AvailableReadingFrame->VideoBuffer);
 						}
@@ -1205,7 +1228,7 @@ namespace AJA
 					if (AvailableReadingFrame->CopiedVideoBufferSize > 0)
 					{
 						BurnTimecode(AvailableReadingFrame->Timecode, AvailableReadingFrame->VideoBuffer);
-						if (TextureTransfer && GetOptions().bUseGPUDMA)
+						if (TextureTransfer && GetOptions().bUseGPUDMA && !bStopRequested)
 						{
 							const UE::GPUTextureTransfer::ETransferDirection Direction = UE::GPUTextureTransfer::ETransferDirection::GPU_TO_CPU;
 							TextureTransfer->BeginSync(AvailableReadingFrame->VideoBuffer, Direction);
@@ -1213,7 +1236,7 @@ namespace AJA
 
 						bRunning = bRunning && GetDevice().DMAWriteFrame(BaseFrameIndex + CurrentOutFrame, reinterpret_cast<ULWord*>(AvailableReadingFrame->VideoBuffer), AvailableReadingFrame->CopiedVideoBufferSize, Channel);
 
-						if (TextureTransfer && GetOptions().bUseGPUDMA)
+						if (TextureTransfer && GetOptions().bUseGPUDMA && !bStopRequested)
 						{
 							TextureTransfer->EndSync(AvailableReadingFrame->VideoBuffer);
 						}

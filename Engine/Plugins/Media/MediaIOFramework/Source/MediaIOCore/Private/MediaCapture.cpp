@@ -57,6 +57,19 @@ static TAutoConsoleVariable<int32> CVarMediaIOScheduleOnAnyThread(
 	TEXT("Whether to wait for resource readback in a separate thread. (Experimental)"),
 	ECVF_RenderThreadSafe);
 
+static bool bSimulateError = false;
+
+FAutoConsoleCommand FMediaIOSetErrorState
+(
+	TEXT("MediaIO.SimulateError"),
+	TEXT("Sets all media captures to the error state."),
+	FConsoleCommandDelegate::CreateLambda([]()
+		{
+			bSimulateError = true;
+		})
+);
+
+
 DECLARE_GPU_STAT(MediaCapture_ProcessCapture);
 DECLARE_CYCLE_STAT(TEXT("MediaCapture RenderThread LockResource"), STAT_MediaCapture_RenderThread_LockResource, STATGROUP_Media);
 DECLARE_CYCLE_STAT(TEXT("MediaCapture RenderThread CPU Capture Callback"), STAT_MediaCapture_RenderThread_CaptureCallback, STATGROUP_Media);
@@ -110,7 +123,6 @@ FMediaCaptureOptions::FMediaCaptureOptions()
 	, bAutostopOnCapture(false)
 	, NumberOfFramesToCapture(-1)
 {
-
 }
 
 void FMediaCaptureOptions::PostSerialize(const FArchive& Ar)
@@ -519,6 +531,12 @@ bool UMediaCapture::UpdateTextureRenderTarget2D(UTextureRenderTarget2D* InRender
 
 void UMediaCapture::StopCapture(bool bAllowPendingFrameToBeProcess)
 {
+	if (bWaitingForStopCapture)
+	{
+		// This capture is already in the process of stopping.
+		return;
+	}
+
 	if (!IsInGameThread())
 	{
 		TWeakObjectPtr<UMediaCapture> Self = this;
@@ -564,7 +582,17 @@ void UMediaCapture::StopCapture(bool bAllowPendingFrameToBeProcess)
 
 		if (GetState() != EMediaCaptureState::Stopped)
 		{
-			SetState(EMediaCaptureState::Stopped);
+			if (SupportsStopCapture_Future())
+			{
+				SetState(EMediaCaptureState::StopRequested);
+				// Prevent reentry and subsequent calls to StopCapture with bAllowPendingFrameToBeProcess = false to set the state to Stopped
+				// while the TFuture isn't ready.
+				bWaitingForStopCapture = true;
+			}
+			else
+			{
+				SetState(EMediaCaptureState::Stopped);
+			}
 
 			FCoreDelegates::OnBeginFrame.RemoveAll(this);
 			FCoreDelegates::OnEndFrame.RemoveAll(this);
@@ -574,29 +602,31 @@ void UMediaCapture::StopCapture(bool bAllowPendingFrameToBeProcess)
 				FlushRenderingCommands();
 			}
 			
-			StopCaptureImpl(bAllowPendingFrameToBeProcess);
-
-			SetCaptureAudioDevice(FAudioDeviceHandle());
-
-			if (CaptureSource)
+			if (SupportsStopCapture_Future())
 			{
-				constexpr bool bFlushRenderingCommands = false;
-				CaptureSource->ResetSourceBufferSize(bFlushRenderingCommands);
-				CaptureSource.Reset();
-			}
+				TWeakObjectPtr<UMediaCapture> Self = this;
 
-			DesiredSize = FIntPoint(1280, 720);
-			DesiredPixelFormat = EPixelFormat::PF_A2B10G10R10;
-			DesiredOutputSize = FIntPoint(1280, 720);
-			DesiredOutputPixelFormat = EPixelFormat::PF_A2B10G10R10;
-			DesiredCaptureOptions = FMediaCaptureOptions();
-			ConversionOperation = EMediaCaptureConversionOperation::NONE;
-			SyncPointWatcher.Reset();
-			ViewExtension.Reset();
-			CaptureRenderPipeline.Reset();
-			bLoggedOutputNotReady = false;
-			
-			MediaOutputName.Reset();
+				TRACE_BOOKMARK(TEXT("UMediaCapture::InitiateStopCapture"));
+				StopCapture_Future().Then([Self](TFuture<void>) mutable
+				{
+					AsyncTask(ENamedThreads::GameThread, [Self]
+					{
+						// Setting bEvenifPendingKill because this might be called as part of BeginDestroy,
+						// but we still want to cleanup card connections.
+						if (TStrongObjectPtr<UMediaCapture> Capture = Self.Pin(/*bEvenIfPendingKill=*/true)) 
+						{
+							Capture->SetState(EMediaCaptureState::Stopped);
+							Capture->PostCaptureCleanup();
+							TRACE_BOOKMARK(TEXT("UMediaCapture::CompleteStopCapture"));
+						}
+					});
+				});
+			}
+			else
+			{
+				StopCaptureImpl(false);
+				PostCaptureCleanup();
+			}
 		}
 	}
 }
@@ -1407,6 +1437,13 @@ bool UMediaCapture::ProcessCapture_RenderThread(const TSharedPtr<UE::MediaCaptur
 
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Process Capture Render Thread Frame %d"), FrameNumber % 10));
 
+	if (bSimulateError)
+	{
+		Args.MediaCapture->SetState(EMediaCaptureState::Error);
+		bSimulateError = false;
+		return false;
+	}
+
 	if (CapturingFrame)
 	{
 		bool bHasCaptureSuceeded = false;
@@ -1688,6 +1725,35 @@ int32 UMediaCapture::GetBytesPerPixel(EPixelFormat InPixelFormat)
 			return 0;
 		}
 	}
+}
+
+void UMediaCapture::PostCaptureCleanup()
+{
+	// Clean up implementation resources.
+	PostCaptureCleanupImpl();
+
+	SetCaptureAudioDevice(FAudioDeviceHandle());
+
+	if (CaptureSource)
+	{
+		constexpr bool bFlushRenderingCommands = false;
+		CaptureSource->ResetSourceBufferSize(bFlushRenderingCommands);
+		CaptureSource.Reset();
+	}
+
+	DesiredSize = FIntPoint(1280, 720);
+	DesiredPixelFormat = EPixelFormat::PF_A2B10G10R10;
+	DesiredOutputSize = FIntPoint(1280, 720);
+	DesiredOutputPixelFormat = EPixelFormat::PF_A2B10G10R10;
+	DesiredCaptureOptions = FMediaCaptureOptions();
+	ConversionOperation = EMediaCaptureConversionOperation::NONE;
+	SyncPointWatcher.Reset();
+	ViewExtension.Reset();
+	CaptureRenderPipeline.Reset();
+	bLoggedOutputNotReady = false;
+	MediaOutputName.Reset();
+
+	bWaitingForStopCapture = false;
 }
 
 /* namespace MediaCaptureDetails implementation

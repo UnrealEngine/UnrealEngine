@@ -14,7 +14,8 @@ public class AjaCore : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"GPUTextureTransfer"
+				"GPUTextureTransfer",
+				"RenderCore"
 			});
 			
 		

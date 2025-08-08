@@ -331,54 +331,47 @@ void UAjaMediaCapture::StopCaptureImpl(bool bAllowPendingFrameToBeProcess)
 {
 	if (!bAllowPendingFrameToBeProcess)
 	{
+		StopCapture_Future();
+	}
+}
+
+TFuture<void> UAjaMediaCapture::StopCapture_Future()
+{
+	FScopeLock ScopeLock(&CopyingCriticalSection);
+
+	TFuture<void> Future;
+
+	if (OutputChannel)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UAjaMediaCapture::StopCapture_Future);
+
+		TPromise<void> CompletionPromise;
+		Future = CompletionPromise.GetFuture();
+
+		if (TexturesToRelease.Num())
 		{
-			// Prevent the rendering thread from copying while we are stopping the capture.
-			FScopeLock ScopeLock(&CopyingCriticalSection);
-
 			ENQUEUE_RENDER_COMMAND(AjaMediaCaptureInitialize)(
-			[this](FRHICommandListImmediate& RHICmdList) mutable
+			[this, TexturesToUnregister = TexturesToRelease](FRHICommandListImmediate& RHICmdList) mutable
 			{
-				// Unregister texture before closing channel.
-				if (ShouldCaptureRHIResource())
+				// Unregistering them from the game thread would cause a crash in the GPUDirect SDK.
+				for (FTextureRHIRef& Texture : TexturesToUnregister)
 				{
-					for (FTextureRHIRef& Texture : TexturesToRelease)
-					{
-						TextureTransfer->UnregisterTexture(Texture->GetTexture2D());
-					}
-
-					TexturesToRelease.Reset();
-				}
-
-				if (OutputChannel)
-				{
-					// Close the aja channel in the another thread.
-					OutputChannel->Uninitialize();
-					OutputChannel.Reset();
-					OutputCallback.Reset();
+					TextureTransfer->UnregisterTexture(Texture->GetTexture2D());
 				}
 			});
-			
+
+			TexturesToRelease.Reset();
+		}
 		
-			if (WakeUpEvent)
-			{
-				FPlatformProcess::ReturnSynchEventToPool(WakeUpEvent);
-				WakeUpEvent = nullptr;
-			}
-		}
-
-		if (GEngine)
-		{
-			UMediaIOCoreSubsystem* SubSystem = GEngine->GetEngineSubsystem<UMediaIOCoreSubsystem>();
-			if (SubSystem)
-			{
-				SubSystem->OnBufferReceived_AudioThread().RemoveAll(this);
-			}
-		}
-
-		AudioOutput.Reset();
-
-		RestoreViewportTextureAlpha(GetCapturingSceneViewport());
+		OutputChannel->Uninitialize(MoveTemp(CompletionPromise));
 	}
+
+	if (!Future.IsValid())
+	{
+		Future = MakeFulfilledPromise<void>().GetFuture();
+	}
+
+	return Future;
 }
 
 bool UAjaMediaCapture::ShouldCaptureRHIResource() const
@@ -435,7 +428,6 @@ void UAjaMediaCapture::OnEnginePreExit()
 {
 	if (OutputChannel)
 	{
-		// Close the aja channel in the another thread.
 		OutputChannel->Uninitialize();
 		OutputChannel.Reset();
 		OutputCallback.Reset();
@@ -888,4 +880,29 @@ void UAjaMediaCapture::OnAudioBufferReceived_AudioThread(Audio::FDeviceId Device
 			OutputChannel->DMAWriteAudio(reinterpret_cast<const uint8*>(ConvertedSamples.GetData()), ConvertedSamples.Num() * sizeof(int32));
 		}
 	}
+}
+
+void UAjaMediaCapture::PostCaptureCleanupImpl()
+{
+	OutputChannel.Reset();
+	OutputCallback.Reset();
+
+	if (WakeUpEvent)
+	{
+		FPlatformProcess::ReturnSynchEventToPool(WakeUpEvent);
+		WakeUpEvent = nullptr;
+	}
+
+	if (GEngine)
+	{
+		UMediaIOCoreSubsystem* SubSystem = GEngine->GetEngineSubsystem<UMediaIOCoreSubsystem>();
+		if (SubSystem)
+		{
+			SubSystem->OnBufferReceived_AudioThread().RemoveAll(this);
+		}
+	}
+
+	AudioOutput.Reset();
+
+	RestoreViewportTextureAlpha(GetCapturingSceneViewport());
 }

@@ -31,11 +31,15 @@ namespace AJA
 		*****************************************************************************/
 		struct IOChannelUninitialize_DeviceCommand : DeviceCommand
 		{
-			IOChannelUninitialize_DeviceCommand(const std::shared_ptr<DeviceConnection>& InConnection, const std::weak_ptr<ChannelThreadBase>& InChannel);
+			IOChannelUninitialize_DeviceCommand(const std::shared_ptr<DeviceConnection>& InConnection, const std::weak_ptr<ChannelThreadBase>& InChannel, TPromise<void> InCompletionPromise = {});
 			
 			virtual void Execute(DeviceConnection::CommandList& InCommandList) override;
 
 			std::shared_ptr<ChannelThreadBase> ChannelThread;
+
+		private:
+			/** Completion promise fired when the uninitialized command is done. */
+			TPromise<void> CompletionPromise;
 		};
 
 		/* ChannelThreadBase OutputChannelThread

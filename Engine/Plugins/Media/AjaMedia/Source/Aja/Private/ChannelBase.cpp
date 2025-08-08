@@ -28,9 +28,10 @@ namespace AJA
 
 		/* IOChannelUninitialize_DeviceCommand implementation
 		*****************************************************************************/
-		IOChannelUninitialize_DeviceCommand::IOChannelUninitialize_DeviceCommand(const std::shared_ptr<DeviceConnection>& InConnection, const std::weak_ptr<ChannelThreadBase>& InChannel)
+		IOChannelUninitialize_DeviceCommand::IOChannelUninitialize_DeviceCommand(const std::shared_ptr<DeviceConnection>& InConnection, const std::weak_ptr<ChannelThreadBase>& InChannel, TPromise<void> InCompletionPromise)
 			: DeviceCommand(InConnection)
 			, ChannelThread(InChannel)
+			, CompletionPromise(MoveTemp(InCompletionPromise))
 		{}
 
 		void IOChannelUninitialize_DeviceCommand::Execute(DeviceConnection::CommandList& InCommandList)
@@ -41,6 +42,7 @@ namespace AJA
 			ChannelThread->FrameThread.Stop();
 			ChannelThread->DeviceThread_Destroy(InCommandList);
 			ChannelThread.reset();
+			CompletionPromise.SetValue();
 		}
 
 		/* ChannelThreadBase implementation

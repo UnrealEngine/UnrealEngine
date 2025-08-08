@@ -26,7 +26,7 @@ namespace AJA
 			OutputChannel& operator=(const OutputChannel&) = delete;
 
 			bool Initialize(const AJADeviceOptions& InDevice, const AJAInputOutputChannelOptions& Options);
-			void Uninitialize();
+			void Uninitialize(TPromise<void> CompletionPromise);
 
 			bool SetAncillaryFrameData(const AJAOutputFrameBufferData& InFrameData, uint8_t* AncillaryBuffer, uint32_t AncillaryBufferSize);
 			bool SetAudioFrameData(const AJAOutputFrameBufferData& InFrameData, uint8_t* InAudioBuffer, uint32_t InAudioBufferSize);

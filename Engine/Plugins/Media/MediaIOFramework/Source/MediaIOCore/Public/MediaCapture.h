@@ -459,6 +459,28 @@ protected:
 	
 	virtual void StopCaptureImpl(bool bAllowPendingFrameToBeProcess) { }
 
+	/** Returns whether the capture implementation supports immediate (blocking) StopCapture.*/
+	virtual bool SupportsStopCapture_Future() const { return false; }
+
+	/**
+	 * Version of StopCaptureImpl that returns a future.
+	 * Override this in your capture implementation to allow MediaCapture to wait on the StopCapture to complete.
+	 * @note: Must be called from Game thread.
+	 */
+	virtual TFuture<void> StopCapture_Future()
+	{
+		ensureMsgf(false, TEXT("Attempted to call StopCapture_Future without checking if the implementation supports it via SupportsImmediateStopCapture."));
+		return MakeFulfilledPromise<void>().GetFuture();
+	}
+
+	/**
+	 * Override this to cleanup resources in the capture implementation after StopCapture is done. 
+	 * @note: Will be invoked from the game thread.
+	 */
+	virtual void PostCaptureCleanupImpl()
+	{
+	}
+
 	//~ DMA Functions implemented in child classes, Temporary until AJA and BM middleman are migrated to a module.
 	virtual void LockDMATexture_RenderThread(FTextureRHIRef InTexture) {}
 	virtual void UnlockDMATexture_RenderThread(FTextureRHIRef InTexture) {}
@@ -678,6 +700,9 @@ private:
 	/** Returns bytes per pixel based on pixel format */
 	static UE_API int32 GetBytesPerPixel(EPixelFormat InPixelFormat);
 
+	/** Cleanup config and resources after StopCaptureImpl is invoked. */
+	void PostCaptureCleanup();
+
 protected:
 
 	/** MediaOutput associated with this capture */
@@ -719,6 +744,9 @@ private:
 	bool bUseRequestedTargetSize = false;
 	/** Used to avoid repeatedly logging while the underlying sdk is not ready to output. */
 	bool bLoggedOutputNotReady = false;
+
+	/** This indicates the capture is in the process of stopping and is waiting for StopCapture_Future's result to be ready. */
+	bool bWaitingForStopCapture = false;
 
 	bool bViewportHasFixedViewportSize = false;
 	std::atomic<bool> bPendingOutputResourcesInitialized;
