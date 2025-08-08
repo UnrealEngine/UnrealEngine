@@ -2969,6 +2969,15 @@ bool FPCGFetchInputElement::ExecuteInternal(FPCGContext* Context) const
 
 	check(Context->Node);
 
+	// Skip retrieval if the graph is marked as not providing default inputs
+	if (const UPCGGraph* Graph = Context->Node->GetGraph())
+	{
+		if (!Graph->HasDefaultConstructedInputs())
+		{
+			return true;
+		}
+	}
+
 	if (Context->Node->IsOutputPinConnected(PCGPinConstants::DefaultInputLabel))
 	{
 		if (UPCGData* PCGData = Component->GetPCGData())

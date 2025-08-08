@@ -293,6 +293,7 @@ public:
 	UE_API uint32 GetDefaultGridSize() const;
 	bool IsHierarchicalGenerationEnabled() const { return bUseHierarchicalGeneration; }
 	bool Use2DGrid() const { return bUse2DGrid; }
+	bool HasDefaultConstructedInputs() const { return bHasDefaultConstructedInputs; }
 
 	using FComputeGraphInstanceKey = TPair</*GridSize*/uint32, /*Compute graph index*/int32>;
 	using FComputeGraphInstancePool = TMap<FComputeGraphInstanceKey, TArray<TSharedPtr<FComputeGraphInstance>>>;
@@ -546,6 +547,10 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (DisplayName = "2D Grid"))
 	bool bUse2DGrid = true;
+
+	/** Controls whether the default pins (In, ...) are provided data on top-level graphs automatically. Note this will eventually change to be turned off by default. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	bool bHasDefaultConstructedInputs = true;
 
 	/** Execution grid size for nodes. */
 	mutable TMap<const UPCGNode*, uint32> NodeToGridSize;
