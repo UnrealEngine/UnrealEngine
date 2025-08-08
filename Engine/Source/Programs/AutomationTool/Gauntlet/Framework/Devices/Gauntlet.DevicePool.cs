@@ -14,6 +14,7 @@ using EpicGames.Core;
 using System.Data;
 using Gauntlet.Utils;
 using System.Reflection;
+using static AutomationTool.DeviceReservation.Reservation;
 
 namespace Gauntlet
 {
@@ -54,6 +55,8 @@ namespace Gauntlet
 
 		public bool RemoveOnShutdown { get; set; }
 
+		public List<string> Tags { get; set; } = new List<string>();
+
 		public override string ToString()
 		{
 			return string.Format("{0} @ {1}. Platform={2} Model={3}", Name, Address, Platform, string.IsNullOrEmpty(Model) ? "Unspecified" : Model);
@@ -69,13 +72,15 @@ namespace Gauntlet
 		public readonly EPerfSpec PerfSpec;
 		public readonly string Model;
 		public readonly string DeviceName;
+		public readonly Tags Tags;
 
-		public UnrealDeviceTargetConstraint(UnrealTargetPlatform? Platform, EPerfSpec PerfSpec = EPerfSpec.Unspecified, string Model = null, string DeviceName = null)
+		public UnrealDeviceTargetConstraint(UnrealTargetPlatform? Platform, EPerfSpec PerfSpec = EPerfSpec.Unspecified, string Model = null, string DeviceName = null, Tags Tags = null)
 		{
 			this.Platform = Platform;
 			this.PerfSpec = PerfSpec;
 			this.Model = Model == null ? string.Empty : Model;
 			this.DeviceName = DeviceName == null ? string.Empty : DeviceName;
+			this.Tags = Tags;
 		}
 
 		/// <summary>
@@ -128,7 +133,8 @@ namespace Gauntlet
 			return Other.Platform == Platform
 				&& Other.Model.Equals(Model, StringComparison.InvariantCultureIgnoreCase)
 				&& Other.DeviceName.Equals(DeviceName, StringComparison.InvariantCultureIgnoreCase)
-				&& Other.PerfSpec == PerfSpec;
+				&& Other.PerfSpec == PerfSpec
+				&& (Other.Tags == null && Tags == null) || (Other.Tags != null && Other.Tags.Equals(Tags));
 		}
 
 		public override bool Equals(object Obj)
