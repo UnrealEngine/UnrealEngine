@@ -783,6 +783,7 @@ FRequest FEventLoop::FImpl::Request(
 	{
 		Path = "/";
 	}
+	check(Path[0] == '/');
 
 	const FHost* Host = Activity->GetHost();
 
