@@ -7,9 +7,9 @@
 #include "MovieSceneNiagaraSystemTrackTemplate.generated.h"
 
 enum class ENiagaraAgeUpdateMode : uint8;
-enum class ENiagaraSystemSpawnSectionEndBehavior;
-enum class ENiagaraSystemSpawnSectionEvaluateBehavior;
-enum class ENiagaraSystemSpawnSectionStartBehavior;
+enum class ENiagaraSystemSpawnSectionEndBehavior : uint8;
+enum class ENiagaraSystemSpawnSectionEvaluateBehavior : uint8;
+enum class ENiagaraSystemSpawnSectionStartBehavior : uint8;
 
 USTRUCT()
 struct FMovieSceneNiagaraSystemTrackTemplate : public FMovieSceneEvalTemplate

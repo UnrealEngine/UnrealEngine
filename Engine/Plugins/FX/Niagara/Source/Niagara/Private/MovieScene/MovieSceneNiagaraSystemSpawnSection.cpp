@@ -20,9 +20,19 @@ ENiagaraSystemSpawnSectionStartBehavior UMovieSceneNiagaraSystemSpawnSection::Ge
 	return SectionStartBehavior;
 }
 
+void UMovieSceneNiagaraSystemSpawnSection::SetSectionStartBehavior(ENiagaraSystemSpawnSectionStartBehavior InBehavior)
+{
+	SectionStartBehavior = InBehavior;
+}
+
 ENiagaraSystemSpawnSectionEvaluateBehavior UMovieSceneNiagaraSystemSpawnSection::GetSectionEvaluateBehavior() const
 {
 	return SectionEvaluateBehavior;
+}
+
+void UMovieSceneNiagaraSystemSpawnSection::SetSectionEvaluateBehavior(ENiagaraSystemSpawnSectionEvaluateBehavior InBehavior)
+{
+	SectionEvaluateBehavior = InBehavior;
 }
 
 ENiagaraSystemSpawnSectionEndBehavior UMovieSceneNiagaraSystemSpawnSection::GetSectionEndBehavior() const
@@ -30,17 +40,28 @@ ENiagaraSystemSpawnSectionEndBehavior UMovieSceneNiagaraSystemSpawnSection::GetS
 	return SectionEndBehavior;
 }
 
+void UMovieSceneNiagaraSystemSpawnSection::SetSectionEndBehavior(ENiagaraSystemSpawnSectionEndBehavior InBehavior)
+{
+	SectionEndBehavior = InBehavior;
+}
+
+
 ENiagaraAgeUpdateMode UMovieSceneNiagaraSystemSpawnSection::GetAgeUpdateMode() const
 {
 	return AgeUpdateMode;
 }
 
-void UMovieSceneNiagaraSystemSpawnSection::SetAgeUpdateMode(ENiagaraAgeUpdateMode NewMode)
+void UMovieSceneNiagaraSystemSpawnSection::SetAgeUpdateMode(ENiagaraAgeUpdateMode InMode)
 {
-	AgeUpdateMode = NewMode;
+	AgeUpdateMode = InMode;
 }
 
-bool UMovieSceneNiagaraSystemSpawnSection::GetAllowScalability()const
+bool UMovieSceneNiagaraSystemSpawnSection::GetAllowScalability() const
 {
 	return bAllowScalability;
+}
+
+void UMovieSceneNiagaraSystemSpawnSection::SetAllowScalability(bool bInAllowScalability)
+{
+	bAllowScalability = bInAllowScalability;
 }
