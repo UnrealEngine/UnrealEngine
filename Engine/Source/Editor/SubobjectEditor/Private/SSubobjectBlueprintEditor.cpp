@@ -28,6 +28,8 @@
 #include "Kismet2/ChildActorComponentEditorUtils.h"
 #include "ObjectTools.h"						// ThumbnailTools::CacheEmptyThumbnail
 #include "K2Node_ComponentBoundEvent.h"
+#include "Widgets/Input/SMultiLineEditableTextBox.h"
+#include "Widgets/Text/SInlineEditableTextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SSubobjectBlueprintEditor"
 
@@ -293,17 +295,29 @@ void SSubobjectBlueprintEditor::OnDuplicateComponent()
 		return;
 	}
 
-	// Force the text box being edited (if any) to commit its text. The duplicate operation may trigger a regeneration of the tree view,
-	// releasing all row widgets. If one row was in edit mode (rename/rename on create), it was released before losing the focus and
-	// this would prevent the completion of the 'rename' or 'create + give initial name' transaction (occurring on focus lost).
-	FSlateApplication::Get().ClearKeyboardFocus();
-		
-	TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(SelectedNodes.Num() > 1 ? LOCTEXT("DuplicateComponents", "Duplicate Components") : LOCTEXT("DuplicateComponent", "Duplicate Component"));
 	USubobjectDataSubsystem* System = USubobjectDataSubsystem::Get();
 	if (!System)
 	{
 		return;
 	}
+
+	bool ClearedFocus = false;
+
+	// Check if the focus is currently in some sort of textbox
+	if (const TSharedPtr<SWidget> FocusedWidget = FSlateApplication::Get().GetKeyboardFocusedWidget())
+	{
+		if (ShouldClearFocusOnDuplicate(FocusedWidget))
+		{
+			// Force the text box being edited (if any) to commit its text. The duplicate operation may trigger a regeneration of the tree view,
+			// releasing all row widgets. If one row was in edit mode (rename/rename on create), it was released before losing the focus and
+			// this would prevent the completion of the 'rename' or 'create + give initial name' transaction (occurring on focus lost).
+			FSlateApplication::Get().ClearKeyboardFocus();
+
+			ClearedFocus = true;
+		}
+	}
+		
+	TUniquePtr<FScopedTransaction> Transaction = MakeUnique<FScopedTransaction>(SelectedNodes.Num() > 1 ? LOCTEXT("DuplicateComponents", "Duplicate Components") : LOCTEXT("DuplicateComponent", "Duplicate Component"));
 
 	TArray<FSubobjectDataHandle> DuplicatedHandles;
 	System->DuplicateSubobjects(GetObjectContextHandle(), SelectedNodes, GetBlueprint(), DuplicatedHandles);
@@ -342,6 +356,11 @@ void SSubobjectBlueprintEditor::OnDuplicateComponent()
 	else if (FirstNode)
 	{
 		TreeWidget->RequestScrollIntoView(FirstNode);
+		if (ClearedFocus)
+		{
+			// If focus had to be cleared, put it back on the tree widget so further interactions can be made with the new selection
+			FSlateApplication::Get().SetKeyboardFocus(TreeWidget, EFocusCause::SetDirectly);
+		}
 	}
 }
 

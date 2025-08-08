@@ -73,6 +73,7 @@ static const FName SubobjectTree_ColumnName_ComponentClass("ComponentClass");
 static const FName SubobjectTree_ColumnName_Asset("Asset");
 static const FName SubobjectTree_ColumnName_Mobility("Mobility"); 
 static const FName SubobjectTree_ContextMenuName("Kismet.SubobjectEditorContextMenu");
+static const FName SubobjectEditor_ClearFocusOnDuplicate("SubobjectEditor_ClearFocusOnDuplicate");
 
 ///////////////////////////////////////////////////////////
 // Util Functions
@@ -760,6 +761,7 @@ TSharedRef<SWidget> SSubobject_RowWidget::GenerateWidgetForColumn(const FName& C
 			.IsReadOnly(this, &SSubobject_RowWidget::IsReadOnly);
 
 		Node->SetRenameRequestedDelegate(FSubobjectEditorTreeNode::FOnRenameRequested::CreateSP(InlineWidget.Get(), &SInlineEditableTextBlock::EnterEditingMode));
+		InlineWidget->AddMetadata<FTagMetaData>(MakeShared<FTagMetaData>(SubobjectEditor_ClearFocusOnDuplicate));
 		
 		const bool IsRootActorNode = Data->IsRootActor();
 		
@@ -2854,6 +2856,25 @@ bool SSubobjectEditor::CanPasteNodes() const
 		{
 			return System->CanPasteSubobjects(SceneRoot->GetDataHandle());
 		}
+	}
+
+	return false;
+}
+
+bool SSubobjectEditor::ShouldClearFocusOnDuplicate(TSharedPtr<SWidget> InCurrentlyFocusedWidget)
+{
+	TSharedPtr<SWidget> CurrentWidget = InCurrentlyFocusedWidget;
+	while (CurrentWidget)
+	{
+		for (const TSharedRef<FTagMetaData>& TagMetaData : CurrentWidget->GetAllMetaData<FTagMetaData>())
+		{
+			if (TagMetaData->Tag == SubobjectEditor_ClearFocusOnDuplicate)
+			{
+				return true;
+			}
+		}
+
+		CurrentWidget = CurrentWidget->GetParentWidget();
 	}
 
 	return false;

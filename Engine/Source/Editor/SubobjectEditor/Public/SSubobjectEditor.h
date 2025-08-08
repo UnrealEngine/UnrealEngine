@@ -586,6 +586,9 @@ protected:
 	/** Pastes previously copied node(s) */
 	UE_API virtual bool CanPasteNodes() const;
 	virtual void PasteNodes() = 0;
+
+	/** Returns true if keyboard focus should be cleared in OnDuplicateComponent if the widget is currently focused */
+	UE_API static bool ShouldClearFocusOnDuplicate(TSharedPtr<SWidget> InCurrentlyFocusedWidget);
 	
 public:
 	/** Removes existing selected component nodes from the SCS */
