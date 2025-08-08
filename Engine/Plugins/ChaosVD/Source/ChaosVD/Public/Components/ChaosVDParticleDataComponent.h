@@ -93,6 +93,10 @@ protected:
 		const UE::Editor::DataStorage::ICompatibilityProvider* CompatibilityStorage,
 		UE::Editor::DataStorage::ICoreProvider* DataStorage);
 
+	void BatchTEDSCombinedSyncFromWorldAndActiveTag(FTedsHandlesForBatchArray& ParticlesPendingCombinedTEDSTagSync,
+	const UE::Editor::DataStorage::ICompatibilityProvider* CompatibilityStorage,
+	UE::Editor::DataStorage::ICoreProvider* DataStorage);
+
 	void BatchTEDSAddRemoveTags(UE::Editor::DataStorage::ICoreProvider* EditorDataStorage, FTedsHandlesForBatchArray& ParticlesPendingTEDSTagSync,
 		TConstArrayView<const UScriptStruct*> ColumnsToAdd, TConstArrayView<const UScriptStruct*> ColumnsToRemove);
 
