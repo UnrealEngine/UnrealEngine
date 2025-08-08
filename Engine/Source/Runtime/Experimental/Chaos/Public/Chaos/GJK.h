@@ -77,6 +77,64 @@ namespace Chaos
 		}
 	};
 
+	enum EGJKTestSpace
+	{
+		SameSpace,
+		ALocalSpace,
+	};
+
+	template <typename T, EGJKTestSpace TestSpace>
+	struct TGJKSupportHelperSIMD
+	{
+		static void Support(const FGeomGJKHelperSIMD& RESTRICT A, const FGeomGJKHelperSIMD& RESTRICT B, const T& SearchDir, const T& AToBRotation, const T& BToARotation, T& OutSupportA, T& OutSupportB)
+		{
+			OutSupportA = A.SupportFunction(TMakeVectorRegisterFloatFromDouble<T>(SearchDir));
+			OutSupportB = B.SupportFunction(TMakeVectorRegisterFloatFromDouble<T>(AToBRotation), TMakeVectorRegisterFloatFromDouble<T>(BToARotation), TMakeVectorRegisterFloatFromDouble<T>(VectorNegate(SearchDir)));
+		}
+	};
+
+	template <typename T>
+	struct TGJKSupportHelperSIMD<T, EGJKTestSpace::SameSpace>
+	{
+		static void Support(const FGeomGJKHelperSIMD& RESTRICT A, const FGeomGJKHelperSIMD& RESTRICT B, const T& SearchDir, const T& BToARotation, const T& AToBRotation, T& OutSupportA, T& OutSupportB)
+		{
+			OutSupportA = A.SupportFunction(TMakeVectorRegisterFloatFromDouble<T>(SearchDir));
+			OutSupportB = B.SupportFunction(TMakeVectorRegisterFloatFromDouble<T>(VectorNegate(SearchDir)));
+		}
+	};
+
+	template <EGJKTestSpace TestSpace>
+	struct TSupportBAtOriginHelperSIMD
+	{
+		const FGeomGJKHelperSIMD& B;
+		const VectorRegister4Float AToBRotation;
+		const VectorRegister4Float BToARotation;
+		const VectorRegister4Float StartPoint;
+
+		TSupportBAtOriginHelperSIMD(const FGeomGJKHelperSIMD& InB, const VectorRegister4Float& InAToBRotation, const VectorRegister4Float InBToARotation, const VectorRegister4Float& InStartPoint)
+			: B(InB)
+			, AToBRotation(InAToBRotation)
+			, BToARotation(InBToARotation)
+			, StartPoint(InStartPoint)
+		{
+		}
+
+		VectorRegister4Float operator()(const VectorRegister4Float& V) const { return VectorAdd(B.SupportFunction(AToBRotation, BToARotation, V), StartPoint); }
+	};
+
+	template <>
+	struct TSupportBAtOriginHelperSIMD<EGJKTestSpace::SameSpace>
+	{
+		const FGeomGJKHelperSIMD& B;
+		const VectorRegister4Float StartPoint;
+		TSupportBAtOriginHelperSIMD(const FGeomGJKHelperSIMD& InB, const VectorRegister4Float& InAToBRotation, const VectorRegister4Float InBToARotation, const VectorRegister4Float& InStartPoint)
+			: B(InB)
+			, StartPoint(InStartPoint)
+		{
+		}
+		VectorRegister4Float operator()(const VectorRegister4Float& V) const { return VectorAdd(B.SupportFunction(V), StartPoint); }
+	};
+
 	// Check the GJK iteration count against a limit to prevent infinite loops. We should never really hit the limit but 
 	// we are seeing it happen in some cases and more often on some platforms than others so for now we have a warning when it hits.
 	// @todo(chaos): track this issue down (see UE-156361)
@@ -1510,9 +1568,6 @@ namespace Chaos
 
 		return true;
 	}
-	
-
-
 	/** Sweeps one geometry against the other
 	 @A The first geometry
 	 @B The second geometry
@@ -1528,7 +1583,7 @@ namespace Chaos
 	 @return True if the geometries overlap during the sweep, False otherwise
 	 @note If A overlaps B at the start of the ray ("initial overlap" condition) then this function returns true, and sets OutTime = 0, but does not set any other output variables unless bComputeMTD is true.
 	 */
-	template<typename T>
+	template<typename T, EGJKTestSpace TestSpace = EGJKTestSpace::ALocalSpace>
 	bool GJKRaycast2ImplSimd(const FGeomGJKHelperSIMD& RESTRICT A, const FGeomGJKHelperSIMD& RESTRICT B, const T& BToARotation, const T& StartPoint, const T& RayDir,
 		FRealSingle RayLength, FRealSingle& OutTime, T& OutPosition, T& OutNormal, bool bComputeMTD, const T& InitialDir)
 	{
@@ -1573,10 +1628,9 @@ namespace Chaos
 
 		T AToBRotation = VectorQuaternionInverse(BToARotation);
 
-		T SupportA = A.SupportFunction(TMakeVectorRegisterFloatFromDouble<T>(InitialDir));
+		T SupportA, SupportB;
+		TGJKSupportHelperSIMD<T, TestSpace>::Support(A, B, InitialDir, AToBRotation, BToARotation, SupportA, SupportB);
 		As[0] = SupportA;
-
-		T SupportB = B.SupportFunction(TMakeVectorRegisterFloatFromDouble<T>(AToBRotation), TMakeVectorRegisterFloatFromDouble<T>(BToARotation), TMakeVectorRegisterFloatFromDouble<T>(VectorNegate(InitialDir)));
 		Bs[0] = SupportB;
 
 		T Lambda = TVectorZero<T>();
@@ -1612,8 +1666,7 @@ namespace Chaos
 
 			V = VectorNormalizeAccurate(V);
 
-			SupportA = A.SupportFunction(TMakeVectorRegisterFloatFromDouble<T>(V));
-			SupportB = B.SupportFunction(TMakeVectorRegisterFloatFromDouble<T>(AToBRotation), TMakeVectorRegisterFloatFromDouble<T>(BToARotation), TMakeVectorRegisterFloatFromDouble<T>(VectorNegate(V)));
+			TGJKSupportHelperSIMD<T, TestSpace>::Support(A, B, V, AToBRotation, BToARotation, SupportA, SupportB);
 			T P = VectorSubtract(SupportA, SupportB);
 			T W = VectorSubtract(X, P);
 
@@ -1807,17 +1860,7 @@ namespace Chaos
 						VertsB.Add(TMakeVectorRegisterFloatFromDouble<T>(VectorAdd(Bs[i], X)));
 					}
 
-					struct SupportBAtOriginHelper
-					{
-						const FGeomGJKHelperSIMD& B;
-						const VectorRegister4Float AToBRotation;
-						const VectorRegister4Float BToARotation;
-						const VectorRegister4Float StartPoint;
-
-						VectorRegister4Float operator()(const VectorRegister4Float& V) const { return VectorAdd(B.SupportFunction(AToBRotation, BToARotation, V), StartPoint); }
-					};
-
-					SupportBAtOriginHelper SupportBAtOrigin = { B, TMakeVectorRegisterFloatFromDouble<T>(AToBRotation), TMakeVectorRegisterFloatFromDouble<T>(BToARotation), TMakeVectorRegisterFloatFromDouble<T>(StartPoint) };
+					TSupportBAtOriginHelperSIMD<TestSpace> SupportBAtOrigin(B, TMakeVectorRegisterFloatFromDouble<T>(AToBRotation), TMakeVectorRegisterFloatFromDouble<T>(BToARotation), TMakeVectorRegisterFloatFromDouble<T>(StartPoint));
 					VectorRegister4Float Penetration;
 					VectorRegister4Float MTD, ClosestA, ClosestBInA;
 					const EEPAResult EPAResult = VectorEPA(VertsA, VertsB, A, SupportBAtOrigin, Penetration, MTD, ClosestA, ClosestBInA);
@@ -1911,6 +1954,42 @@ namespace Chaos
 		T& OutTime, TVector<T, 3>& OutPosition, TVector<T, 3>& OutNormal, const T GivenThicknessA = 0, bool bComputeMTD = false, const TVector<T, 3>& InitialDir = TVector<T, 3>(1, 0, 0), const T GivenThicknessB = 0)
 	{
 		return GJKRaycast2Impl(A, B, StartTM, RayDir, RayLength, OutTime, OutPosition, OutNormal, GivenThicknessA, bComputeMTD, InitialDir, GivenThicknessB);
+	}
+
+	inline bool GJKRaycast2SameSpaceImpl(const FGeomGJKHelperSIMD& A, const FGeomGJKHelperSIMD& B, const TVector<FReal, 3>& Start, const TVector<FReal, 3>& RayDir, const FReal RayLength,
+		FReal& OutTime, TVector<FReal, 3>& OutPosition, TVector<FReal, 3>& OutNormal, const FReal GivenThicknessA, bool bComputeMTD, const TVector<FReal, 3>& InitialDir, const FReal GivenThicknessB)
+	{
+		const VectorRegister4Float UnusedRotation = GlobalVectorConstants::Float0001;
+		const VectorRegister4Float Translation = MakeVectorRegisterFloatFromDouble(MakeVectorRegister(Start.X, Start.Y, Start.Z, 0.0));
+
+		const VectorRegister4Float InitialDirSimd = MakeVectorRegisterFloatFromDouble(MakeVectorRegister(InitialDir[0], InitialDir[1], InitialDir[2], 0.0));
+		const VectorRegister4Float RayDirSimd = MakeVectorRegisterFloatFromDouble(MakeVectorRegister(RayDir[0], RayDir[1], RayDir[2], 0.0));
+
+		FRealSingle OutTimeFloat = 0.0f;
+		VectorRegister4Float OutPositionSimd, OutNormalSimd;
+		const bool Result = GJKRaycast2ImplSimd<VectorRegister4Float, EGJKTestSpace::SameSpace>(A, B, UnusedRotation, Translation, RayDirSimd, static_cast<FRealSingle>(RayLength), OutTimeFloat, OutPositionSimd, OutNormalSimd, bComputeMTD, InitialDirSimd);
+
+		OutTime = static_cast<double>(OutTimeFloat);
+
+		alignas(16) FRealSingle OutFloat[4];
+		VectorStoreAligned(OutNormalSimd, OutFloat);
+		OutNormal.X = OutFloat[0];
+		OutNormal.Y = OutFloat[1];
+		OutNormal.Z = OutFloat[2];
+
+		VectorStoreAligned(OutPositionSimd, OutFloat);
+		OutPosition.X = OutFloat[0];
+		OutPosition.Y = OutFloat[1];
+		OutPosition.Z = OutFloat[2];
+
+		return Result;
+	}
+
+	template <typename T = FReal, typename TGeometryA, typename TGeometryB>
+	bool GJKRaycast2SameSpace(const TGeometryA& A, const TGeometryB& B, const TVector<T, 3>& Start, const TVector<T, 3>& RayDir, const T RayLength,
+		T& OutTime, TVector<T, 3>& OutPosition, TVector<T, 3>& OutNormal, const T GivenThicknessA = 0, bool bComputeMTD = false, const TVector<T, 3>& InitialDir = TVector<T, 3>(1, 0, 0), const T GivenThicknessB = 0)
+	{
+		return GJKRaycast2SameSpaceImpl(A, B, Start, RayDir, RayLength, OutTime, OutPosition, OutNormal, GivenThicknessA, bComputeMTD, InitialDir, GivenThicknessB);
 	}
 
 	template <typename T, typename TGeometryA, typename TGeometryB>

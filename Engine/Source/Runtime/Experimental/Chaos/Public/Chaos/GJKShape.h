@@ -293,6 +293,90 @@ namespace Chaos
 		FReal Radius;
 	};
 
+	class FGJKSphereSingleSIMD
+	{
+	public:
+		FGJKSphereSingleSIMD(const FVec3f& InCenter, FRealSingle InRadius)
+			: Radius(InRadius)
+		{
+			Center = MakeVectorRegisterFloat(InCenter.X, InCenter.Y, InCenter.Z, 0.0f);
+		}
+
+		VectorRegister4Float SupportCoreSimd(const VectorRegister4Float V, const FRealSingle InMargin) const
+		{
+			return Center;
+		}
+
+		FRealSingle GetRadius() const
+		{
+			return Radius;
+		}
+
+		FRealSingle GetRadiusf() const
+		{
+			return Radius;
+		}
+
+		FRealSingle GetMargin() const
+		{
+			return Radius;
+		}
+
+		FRealSingle GetMarginf() const
+		{
+			return Radius;
+		}
+
+	private:
+		VectorRegister4Float Center;
+		FRealSingle Radius;
+	};
+
+	class FGJKCapsuleSingleSIMD
+	{
+	public:
+		FGJKCapsuleSingleSIMD(const FVec3f& InPointA, const FVec3f& InPointB, const FVec3f& InAxis, const FRealSingle InRadius)
+			: Radius(InRadius)
+		{
+			Axis = MakeVectorRegisterFloat(InAxis.X, InAxis.Y, InAxis.Z, 0.0f);
+			PointA = MakeVectorRegisterFloat(InPointA.X, InPointA.Y, InPointA.Z, 0.0f);
+			PointB = MakeVectorRegisterFloat(InPointB.X, InPointB.Y, InPointB.Z, 0.0f);
+		}
+
+		VectorRegister4Float SupportCoreSimd(const VectorRegister4Float V, FRealSingle InMargin) const
+		{
+			const VectorRegister4Float Dot = VectorDot3(V, Axis);
+			// const bool bIsSecond = Dot >= 0;
+			const VectorRegister4Float Mask = VectorCompareGE(Dot, GlobalVectorConstants::FloatZero);
+			return VectorSelect(Mask, PointB, PointA);
+		}
+
+		FRealSingle GetRadius() const
+		{
+			return Radius;
+		}
+
+		FRealSingle GetRadiusf() const
+		{
+			return Radius;
+		}
+
+		FRealSingle GetMargin() const
+		{
+			return Radius;
+		}
+
+		FRealSingle GetMarginf() const
+		{
+			return Radius;
+		}
+
+	private:
+		VectorRegister4Float Axis;
+		VectorRegister4Float PointA;
+		VectorRegister4Float PointB;
+		FRealSingle Radius;
+	};
 
 	// Utility for creating TGJKShape objects using template parameter deduction
 	template<typename T_SHAPE>
