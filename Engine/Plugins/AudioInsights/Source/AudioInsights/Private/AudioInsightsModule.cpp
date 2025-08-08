@@ -15,6 +15,7 @@
 
 #if !WITH_EDITOR
 #include "AudioInsightsComponent.h"
+#include "Views/AudioBusDashboardViewFactory.h"
 #include "Views/AudioEventLogDashboardViewFactory.h"
 #include "Views/AudioMetersPanelDashboardViewFactory.h"
 #include "Views/SoundDashboardViewFactory.h"
@@ -60,6 +61,7 @@ namespace UE::Audio::Insights
 			DashboardFactory->RegisterViewFactory(MakeShared<FVirtualLoopDashboardViewFactory>());
 			DashboardFactory->RegisterViewFactory(PlotsDashboard);
 			DashboardFactory->RegisterViewFactory(MakeShared<FSubmixDashboardViewFactory>());
+			DashboardFactory->RegisterViewFactory(MakeShared<FAudioBusDashboardViewFactory>());
 			DashboardFactory->RegisterViewFactory(MakeShared<FAudioMetersPanelDashboardViewFactory>());
 
 			PlotsDashboard->InitPlots(SoundsDashboard);
