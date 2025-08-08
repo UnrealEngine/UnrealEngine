@@ -913,7 +913,7 @@ void SDockTab::SetTabLabelSuffix(const TAttribute<FText>& InTabLabelSuffix)
 	TabLabelSuffix = InTabLabelSuffix;
 }
 
-void SDockTab::SetTabLabelOverflowPolicy(ETextOverflowPolicy InOverflowPolicy) const
+void SDockTab::SetTabLabelOverflowPolicy(TOptional<ETextOverflowPolicy> InOverflowPolicy) const
 {
 	if (LabelWidget.IsValid())
 	{

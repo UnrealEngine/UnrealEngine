@@ -222,7 +222,7 @@ public:
 	SLATE_API void SetTabLabelSuffix(const TAttribute<FText>& InTabLabelSuffix);
 
 	/** Set the Label overflow policy */
-	SLATE_API void SetTabLabelOverflowPolicy(ETextOverflowPolicy InOverflowPolicy) const;
+	SLATE_API void SetTabLabelOverflowPolicy(TOptional<ETextOverflowPolicy> InOverflowPolicy) const;
 
 	/** The tooltip text that appears on the tab. */
 	SLATE_API void SetTabToolTipWidget(TSharedPtr<SToolTip> InTabToolTipWidget);
