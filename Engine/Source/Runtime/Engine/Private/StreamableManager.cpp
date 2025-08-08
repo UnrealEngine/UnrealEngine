@@ -462,13 +462,18 @@ namespace UE::StreamableManager::Private
 
 			InstallArgs.Priority = Priority;
 
+			
 			InstallRequest = IoStore->Install(MoveTemp(InstallArgs),
-				[WeakOwningHandle = OwningHandle.ToWeakPtr()](const UE::IoStore::FOnDemandInstallResult& OnDemandInstallResult)
+				[WeakOwningHandle = OwningHandle.ToWeakPtr(), DebugString = OwningHandle->GetDebugName()](const UE::IoStore::FOnDemandInstallResult& OnDemandInstallResult)
 				{
 					TSharedPtr<FStreamableHandle> OwningHandle = WeakOwningHandle.Pin();
 					if (OwningHandle && OwningHandle->DownloadContext)
 					{
 						OwningHandle->DownloadContext->OnInstallComplete(OwningHandle.ToSharedRef(), OnDemandInstallResult);
+					}
+					else
+					{
+						UE_LOG(LogStreamableManager, Warning, TEXT("Owning handle was cleaned up before completion event was run. Owning handle name %s"), *DebugString);
 					}
 				},
 				[WeakOwningHandle = OwningHandle.ToWeakPtr()](const UE::IoStore::FOnDemandInstallProgress& InProgress)
