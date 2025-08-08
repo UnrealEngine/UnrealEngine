@@ -64,10 +64,11 @@ void SDataflowSimulationTimeline::Construct(const FArguments& InArgs, const TSha
 		TimeSliderArgs.TickResolution = TickResolution;
 		TimeSliderArgs.OnViewRangeChanged = FOnViewRangeChanged::CreateSP(&InSimulationBinding.Get(), &FDataflowSimulationBinding::HandleViewRangeChanged);
 		TimeSliderArgs.OnClampRangeChanged = FOnTimeRangeChanged::CreateSP(&InSimulationBinding.Get(), &FDataflowSimulationBinding::HandleWorkingRangeChanged);
-		TimeSliderArgs.IsPlaybackRangeLocked = true;
+		TimeSliderArgs.IsPlaybackRangeLocked = false;
 		TimeSliderArgs.PlaybackStatus = EMovieScenePlayerStatus::Stopped;
 		TimeSliderArgs.NumericTypeInterface = NumericTypeInterface;
 		TimeSliderArgs.OnScrubPositionChanged = FOnScrubPositionChanged::CreateSP(this, &SDataflowSimulationTimeline::HandleScrubPositionChanged);
+		TimeSliderArgs.OnPlaybackRangeChanged = FOnFrameRangeChanged::CreateSP(this, &SDataflowSimulationTimeline::HandlePlaybackRangeChanged);
 	}
 	
 	TimeSliderController = MakeShareable(new FDataflowTimeSliderController(TimeSliderArgs, SharedThis(this)));
@@ -315,6 +316,14 @@ void SDataflowSimulationTimeline::HandleScrubPositionChanged(FFrameTime NewScrub
 	if (const TSharedPtr<FDataflowSimulationBinding> SharedBinding = SimulationBinding.Pin())
 	{
 		SharedBinding->SetScrubPosition(NewScrubPosition);
+	}
+}
+
+void SDataflowSimulationTimeline::HandlePlaybackRangeChanged(TRange<FFrameNumber> NewRange)
+{
+	if (const TSharedPtr<FDataflowSimulationBinding> SharedBinding = SimulationBinding.Pin())
+	{
+		SharedBinding->SetPlaybackRange(NewRange);
 	}
 }
 

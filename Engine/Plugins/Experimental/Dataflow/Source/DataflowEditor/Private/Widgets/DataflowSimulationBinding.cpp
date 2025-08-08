@@ -62,6 +62,22 @@ TRange<FFrameNumber> FDataflowSimulationBinding::GetPlaybackRange() const
 								FFrameNumber(FMath::RoundToInt32(PlaybackRange.GetUpperBoundValue() * TickResolution)));
 }
 
+
+void FDataflowSimulationBinding::SetPlaybackRange(const TRange<FFrameNumber>& NewRange)
+{
+	const double TickResolution = static_cast<double>(GetTickResolution());
+	if (TickResolution > 0)
+	{
+		PlaybackRange.SetLowerBoundValue((double)NewRange.GetLowerBoundValue().Value / TickResolution);
+		PlaybackRange.SetUpperBoundValue((double)NewRange.GetUpperBoundValue().Value / TickResolution);
+	}
+	if (const TSharedPtr<FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())
+	{
+		PreviewScene->SetTimeRange(FVector2f{ (float)PlaybackRange.GetLowerBoundValue(), (float)PlaybackRange.GetUpperBoundValue() });
+	}
+}
+
+
 FFrameNumber FDataflowSimulationBinding::GetScrubPosition() const
 {
 	if (const TSharedPtr<const FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())

@@ -347,6 +347,15 @@ void FDataflowSimulationScene::UpdateSimulationCache()
 	}
 }
 
+void FDataflowSimulationScene::SetTimeRange(const FVector2f& NewTimeRange)
+{
+	TimeRange = NewTimeRange;
+	if (SceneDescription)
+	{
+		SceneDescription->CacheParams.TimeRange = NewTimeRange;
+	}
+}
+
 void FDataflowSimulationScene::SetPreviewLOD(int32 InLOD)
 {
 	CurrentPreviewLOD = InLOD;

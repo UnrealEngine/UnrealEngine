@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -31,6 +31,8 @@ public:
 private:
 	/** Handle any changes to the scrub position */
 	void HandleScrubPositionChanged(FFrameTime NewScrubPosition, bool bIsScrubbing, bool bEvaluate) const;
+
+	void HandlePlaybackRangeChanged(TRange<FFrameNumber> NewRange);
 
 	/** Init track names from the simulation binding */
 	void InitTrackNames();

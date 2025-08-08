@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -35,6 +35,9 @@ public:
 
 	/** Get the playback range of the model's data */
 	TRange<FFrameNumber> GetPlaybackRange() const;
+
+	/** Set the playback range  */
+	void SetPlaybackRange(const TRange<FFrameNumber>& NewRange);
 
 	/** Get the current scrub position */
 	FFrameNumber GetScrubPosition() const;
