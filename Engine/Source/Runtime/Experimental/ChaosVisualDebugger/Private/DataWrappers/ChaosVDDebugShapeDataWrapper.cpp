@@ -9,7 +9,7 @@
 FStringView FChaosVDDebugDrawSphereDataWrapper::WrapperTypeName = TEXT("FChaosVDDebugDrawSphereDataWrapper");
 FStringView FChaosVDDebugDrawLineDataWrapper::WrapperTypeName = TEXT("FChaosVDDebugDrawLineDataWrapper");
 FStringView FChaosVDDebugDrawImplicitObjectDataWrapper::WrapperTypeName = TEXT("FChaosVDDebugDrawImplicitObjectDataWrapper");
-FStringView FChaosVDDebugDrawBoxDataWrapper::WrapperTypeName = TEXT("FChaosVDDebugDrawBoxDataWrapper");
+FStringView FChaosVDDebugDrawBoxDataWrapper::WrapperTypeName = TEXT("FChaosVDDDebugDrawBoxDataWrapper");
 
 void FChaosVDDebugDrawShapeBase::SerializeBase_Internal(FArchive& Ar)
 {
