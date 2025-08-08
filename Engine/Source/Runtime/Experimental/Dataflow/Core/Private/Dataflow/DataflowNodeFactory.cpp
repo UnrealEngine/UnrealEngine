@@ -47,11 +47,8 @@ namespace UE::Dataflow
 		{
 			.Guid = FGuid::NewGuid(),
 			.Type = FName{},
-			.NodeParams =
-			{
-				.Name = StaticType,
-				.OwningObject = GetTransientPackage()
-			}
+			.Name = StaticType,
+			.OwningObject = GetTransientPackage()
 		};
 
 		// Create a node and take over ownership temporarily...

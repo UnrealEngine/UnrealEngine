@@ -15,7 +15,8 @@ namespace UE::Dataflow
 	{
 		FGuid Guid;
 		FName Type;
-		FNodeParameters NodeParams;
+		FName Name;
+		UObject* OwningObject = nullptr;
 	};
 
 	struct FFactoryParameters
@@ -87,7 +88,7 @@ namespace UE::Dataflow
 		{
 			auto CreationFunction = [](const UE::Dataflow::FNewNodeParameters& InParam)
 			{
-				TUniquePtr<FDataflowNode> Val = MakeUnique<T>(InParam.NodeParams, InParam.Guid);
+				TUniquePtr<FDataflowNode> Val = MakeUnique<T>(FNodeParameters { InParam.Name, InParam.OwningObject }, InParam.Guid);
 				Val->ValidateProperties();
 				Val->ValidateConnections();
 				return Val;
@@ -132,7 +133,7 @@ namespace UE::Dataflow
 
 		template<class T> TSharedPtr<T> NewNode(FGraph& Graph, const FNewNodeParameters& Param)
 		{
-			return Graph.AddNode(new T(Param.NodeParams.Name, Param.Guid));
+			return Graph.AddNode(new T(Param.Name, Param.Guid));
 		}
 
 		DATAFLOWCORE_API void RegisterDefaultNodes();
