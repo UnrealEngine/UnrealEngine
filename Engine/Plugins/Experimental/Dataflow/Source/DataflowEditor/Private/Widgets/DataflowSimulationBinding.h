@@ -87,8 +87,4 @@ private:
 
 	/** Working simulation range */
 	FAnimatedRange WorkingRange;
-
-	/** Playback simulation range */
-	FAnimatedRange PlaybackRange;
-
 };

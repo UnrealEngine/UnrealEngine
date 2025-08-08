@@ -155,7 +155,7 @@ public:
 	/** Get the simulation time range */
 	const FVector2f& GetTimeRange() const {return TimeRange;}
 
-	/** Get the simulation time range */
+	/** Set the simulation time range */
 	void SetTimeRange(const FVector2f& NewTimeRange);
 
 	/** Get the number of frames */
