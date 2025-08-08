@@ -148,13 +148,13 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 			//NOTE: This is the same is done in GenerateMutableSourceSurface. 
 			if (const UEdGraphPin* SkeletalMeshPin = FindMeshBaseSource(*ConnectedMaterialPin, false, &GenerationContext.MacroNodesStack))
 			{
-				int32 MetadataLODIndex, MetadataSectionIndex, MetadataLayoutIndex;
-				MetadataLODIndex = MetadataSectionIndex = MetadataLayoutIndex = INDEX_NONE;
+				int32 MetadataLODIndex, MetadataSectionIndex;
+				MetadataLODIndex = MetadataSectionIndex = INDEX_NONE;
 
 				if (const UCustomizableObjectNodeSkeletalMesh* SkeletalMeshNode = Cast<UCustomizableObjectNodeSkeletalMesh>(SkeletalMeshPin->GetOwningNode()))
 				{
 					MeshData.Metadata.Mesh = SkeletalMeshNode->GetMesh().ToSoftObjectPath();
-					SkeletalMeshNode->GetPinSection(*SkeletalMeshPin, MetadataLODIndex, MetadataSectionIndex, MetadataLayoutIndex);
+					SkeletalMeshNode->GetPinSection(*SkeletalMeshPin, MetadataLODIndex, MetadataSectionIndex);
 				}
 				else if (const UCustomizableObjectNodeTable* TableNode = Cast<UCustomizableObjectNodeTable>(SkeletalMeshPin->GetOwningNode()))
 				{
@@ -364,7 +364,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 
 
 								// MaxTextureSize setting. Based on the ReferenceTexture and Platform settings.
-								const UTextureLODSettings& TextureLODSettings = GenerationContext.CompilationContext.Options.TargetPlatform->GetTextureLODSettings();
+								const UTextureLODSettings& TextureLODSettings = GenerationContext.CompilationContext->Options.TargetPlatform->GetTextureLODSettings();
 								Props.MaxTextureSize = GetMaxTextureSize(*ReferenceTexture, TextureLODSettings);
 
 								// ReferenceTexture source size. Textures contributing to this Image should be equal to or smaller than TextureSize. 
@@ -424,12 +424,12 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 										const uint32 MipsToSkip = ComputeLODBiasForTexture(GenerationContext, *Texture2D, nullptr, Props.TextureSize);
 										mu::Ptr<mu::NodeImage> Result =  ResizeTextureByNumMips(ConstImageNode, MipsToSkip);
 	
-										const UTextureLODSettings& TextureLODSettings = GenerationContext.CompilationContext.Options.TargetPlatform->GetTextureLODSettings();
+										const UTextureLODSettings& TextureLODSettings = GenerationContext.CompilationContext->Options.TargetPlatform->GetTextureLODSettings();
 										const FTextureLODGroup& LODGroupInfo = TextureLODSettings.GetTextureLODGroup(Texture2D->LODGroup);
 
 										ConstImageNode->SourceDataDescriptor.OptionalMaxLODSize = LODGroupInfo.OptionalMaxLODSize;
 										ConstImageNode->SourceDataDescriptor.OptionalLODBias = LODGroupInfo.OptionalLODBias;
-										ConstImageNode->SourceDataDescriptor.NumNonOptionalLODs = GenerationContext.CompilationContext.Options.MinDiskMips;
+										ConstImageNode->SourceDataDescriptor.NumNonOptionalLODs = GenerationContext.CompilationContext->Options.MinDiskMips;
 
 										const FString TextureName = GetNameSafe(Texture2D).ToLower();
 										ConstImageNode->SourceDataDescriptor.SourceId = CityHash32(reinterpret_cast<const char*>(*TextureName), TextureName.Len() * sizeof(FString::ElementType));
@@ -528,14 +528,14 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 									CompositedImage->Normal = NormalCompositeMipmapImage;
 
 									CompositeNormalImage->SourceDataDescriptor.OptionalMaxLODSize = 0;
-									if (GenerationContext.CompilationContext.Options.TargetPlatform)
+									if (GenerationContext.CompilationContext->Options.TargetPlatform)
 									{
-										const UTextureLODSettings& TextureLODSettings = GenerationContext.CompilationContext.Options.TargetPlatform->GetTextureLODSettings();
+										const UTextureLODSettings& TextureLODSettings = GenerationContext.CompilationContext->Options.TargetPlatform->GetTextureLODSettings();
 										const FTextureLODGroup& LODGroupInfo = TextureLODSettings.GetTextureLODGroup(ReferenceCompositeNormalTexture->LODGroup);
 
 										CompositeNormalImage->SourceDataDescriptor.OptionalMaxLODSize = LODGroupInfo.OptionalMaxLODSize;
 										CompositeNormalImage->SourceDataDescriptor.OptionalLODBias = LODGroupInfo.OptionalLODBias;
-										CompositeNormalImage->SourceDataDescriptor.NumNonOptionalLODs = GenerationContext.CompilationContext.Options.MinDiskMips;
+										CompositeNormalImage->SourceDataDescriptor.NumNonOptionalLODs = GenerationContext.CompilationContext->Options.MinDiskMips;
 									}
 
 									const FString TextureName = GetNameSafe(ReferenceCompositeNormalTexture).ToLower();
@@ -553,17 +553,17 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 							LastImage = FormatImage;
 
 							TArray<TArray<FTextureBuildSettings>> BuildSettingsPerFormatPerLayer;
-							if (GenerationContext.CompilationContext.Options.TargetPlatform)
+							if (GenerationContext.CompilationContext->Options.TargetPlatform)
 							{
-								ReferenceTexture->GetTargetPlatformBuildSettings(GenerationContext.CompilationContext.Options.TargetPlatform, BuildSettingsPerFormatPerLayer);
+								ReferenceTexture->GetTargetPlatformBuildSettings(GenerationContext.CompilationContext->Options.TargetPlatform, BuildSettingsPerFormatPerLayer);
 
-								bool bIsServerOnly = GenerationContext.CompilationContext.Options.TargetPlatform->IsServerOnly();
+								bool bIsServerOnly = GenerationContext.CompilationContext->Options.TargetPlatform->IsServerOnly();
 								// Suppress the message for server only platforms. Images are discarded is ServerOnly. 
 								if (!bIsServerOnly && BuildSettingsPerFormatPerLayer.IsEmpty())
 								{
 									const FString ReplacedImageFormatMsg = FString::Printf(TEXT("In object [%s] for platform [%s] the unsupported image format of texture [%s] is used, RGBA_UByte will be used instead."),
 										*GenerationContext.GetObjectName(),
-										*GenerationContext.CompilationContext.Options.TargetPlatform->PlatformName(),
+										*GenerationContext.CompilationContext->Options.TargetPlatform->PlatformName(),
 										*ReferenceTexture->GetName());
 									const FText ReplacedImageFormatText = FText::FromString(ReplacedImageFormatMsg);
 									GenerationContext.Log(ReplacedImageFormatText, Node, EMessageSeverity::Info);
@@ -573,7 +573,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 								{
 									const FString ReplacedImageFormatMsg = FString::Printf(TEXT("In object [%s] for platform [%s] the image format of texture [%s] has multiple target formats. Only one will be used.."),
 										*GenerationContext.GetObjectName(),
-										*GenerationContext.CompilationContext.Options.TargetPlatform->PlatformName(),
+										*GenerationContext.CompilationContext->Options.TargetPlatform->PlatformName(),
 										*ReferenceTexture->GetName());
 									const FText ReplacedImageFormatText = FText::FromString(ReplacedImageFormatMsg);
 									GenerationContext.Log(ReplacedImageFormatText, Node, EMessageSeverity::Info);
@@ -585,7 +585,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 							{
 								const TArray<FTextureBuildSettings>& BuildSettingsPerLayer = BuildSettingsPerFormatPerLayer[0];
 
-								if (GenerationContext.CompilationContext.Options.TextureCompression!=ECustomizableObjectTextureCompression::None)
+								if (GenerationContext.CompilationContext->Options.TextureCompression!=ECustomizableObjectTextureCompression::None)
 								{
 									static ITextureFormatManagerModule* TextureFormatManager = nullptr;
 									if (!TextureFormatManager)
@@ -603,9 +603,9 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 									mu::EImageFormat MutableFormatIfAlpha = QualityAndPerformanceFix(UnrealToMutablePixelFormat(UnrealTargetPlatformFormatAlpha,true));
 
 									// Temp hack to enable RG->LA 
-									if (GenerationContext.CompilationContext.Options.TargetPlatform)
+									if (GenerationContext.CompilationContext->Options.TargetPlatform)
 									{
-										bool bUseLA = GenerationContext.CompilationContext.Options.TargetPlatform->SupportsFeature(ETargetPlatformFeatures::NormalmapLAEncodingMode);
+										bool bUseLA = GenerationContext.CompilationContext->Options.TargetPlatform->SupportsFeature(ETargetPlatformFeatures::NormalmapLAEncodingMode);
 										if (bUseLA)
 										{
 											// We'll have to trust the reference texture because the actual internal settings are opaque.

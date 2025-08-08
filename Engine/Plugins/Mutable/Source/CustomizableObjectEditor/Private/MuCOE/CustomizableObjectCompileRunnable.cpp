@@ -20,9 +20,12 @@
 #include "Containers/Ticker.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "Trace/Trace.inl"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/SoftObjectPtr.h"
 #include "UObject/ICookInfo.h"
 #include "Engine/AssetUserData.h"
+#include "Engine/SkeletalMesh.h"
+#include "Animation/AnimInstance.h"
 
 #include "DerivedDataCacheInterface.h"
 #include "DerivedDataCache.h"
@@ -212,7 +215,17 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 					// Ensure we don't pull unwanted data into the package when cooking.
 					FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 
-					*ResolvedMesh = ConvertSkeletalMeshToMutable(MeshData, *Compiler->CompilationContext, MorphName);
+					TSharedRef<FMeshConversionContext> MeshConversionContext = MakeShared<FMeshConversionContext>();
+					MeshConversionContext->Source = MeshData;
+					MeshConversionContext->MorphName = MorphName;
+					MeshConversionContext->CompilationContext = Compiler->CompilationContext;
+
+					// Todo: Load assets async
+					MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(MutablePrivate::LoadObject(MeshData.Mesh)));
+					MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(MutablePrivate::LoadObject(MeshData.TableReferenceSkeletalMesh)));
+					MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(MutablePrivate::LoadClass(MeshData.AnimInstance)));
+
+					*ResolvedMesh = ConvertSkeletalMeshToMutable(MeshConversionContext);
 
 					CompletionEvent.Trigger();
 				};

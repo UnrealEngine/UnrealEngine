@@ -134,7 +134,7 @@ void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 
 	FCompilationOptions Options = Object->GetPrivate()->GetCompileOptions();
 
-	FMutableCompilationContext CompilationContext(Object, Compiler, Options);
+	TSharedPtr<FMutableCompilationContext> CompilationContext = MakeShared<FMutableCompilationContext>(Object, Compiler, Options);
 	FMutableGraphGenerationContext GenerationContext(CompilationContext);
 
 	mu::Ptr<mu::NodeLayout> LayoutNode = CreateMutableLayoutNode(GenerationContext, this, false);

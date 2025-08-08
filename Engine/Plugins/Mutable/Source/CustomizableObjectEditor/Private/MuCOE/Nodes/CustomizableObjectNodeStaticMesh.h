@@ -154,7 +154,7 @@ public:
 	UE_API virtual TArray<UCustomizableObjectLayout*> GetLayouts(const UEdGraphPin& OutPin) const override;
 	UE_API virtual TSoftObjectPtr<UStreamableRenderAsset> GetMesh() const override;
 	UE_API virtual UEdGraphPin* GetMeshPin(int32 LOD, int32 SectionIndex) const override;
-	UE_API virtual void GetPinSection(const UEdGraphPin& Pin, int32& OutLODIndex, int32& OutSectionIndex, int32& OutLayoutIndex) const override;
+	UE_API virtual void GetPinSection(const UEdGraphPin& Pin, int32& OutLODIndex, int32& OutSectionIndex) const override;
 
 	/** Returns the material associated to the given output pin. */
 	UE_API UMaterialInterface* GetMaterialFor(const UEdGraphPin* Pin) const;

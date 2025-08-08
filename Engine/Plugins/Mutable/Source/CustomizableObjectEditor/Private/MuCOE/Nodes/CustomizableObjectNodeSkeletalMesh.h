@@ -234,7 +234,7 @@ public:
 	UE_API virtual TArray<UCustomizableObjectLayout*> GetLayouts(const UEdGraphPin& MeshPin) const override;
 	UE_API virtual TSoftObjectPtr<UStreamableRenderAsset> GetMesh() const override;
 	UE_API virtual UEdGraphPin* GetMeshPin(int32 LOD, int32 SectionIndex) const override;
-	UE_API virtual void GetPinSection(const UEdGraphPin& Pin, int32& OutLODIndex, int32& OutSectionIndex, int32& OutLayoutIndex) const override;
+	UE_API virtual void GetPinSection(const UEdGraphPin& Pin, int32& OutLODIndex, int32& OutSectionIndex) const override;
 
 	// Own interface
 	
@@ -254,9 +254,6 @@ public:
 
 	// Creates the SGraph Node widget for the thumbnail
 	UE_API virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
-
-	/** Check if lower UV channels pins of the same LOD and Section are also linked to a Layout Node. */
-	UE_API bool CheckIsValidLayout(const UEdGraphPin* Pin, int32& LayoutIndex, FString& MaterialName);
 
 	// Determines if the Node is collapsed or not
 	bool bCollapsed = true;

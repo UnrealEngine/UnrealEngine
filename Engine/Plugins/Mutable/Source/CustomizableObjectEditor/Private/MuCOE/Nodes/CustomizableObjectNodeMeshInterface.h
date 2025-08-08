@@ -43,8 +43,7 @@ public:
 	 * 
 	 * @param Pin In. Node's owning pin.
 	 * @param LODIndex Out.
-	 * @param SectionIndex Out.
-	 * @param LayoutIndex Out. */
-	virtual void GetPinSection(const UEdGraphPin& Pin, int32& OutLODIndex, int32& OutSectionIndex, int32& OutLayoutIndex) const PURE_VIRTUAL(UCustomizableObjectNodeMesh::GetPinSection, );
+	 * @param SectionIndex Out. */
+	virtual void GetPinSection(const UEdGraphPin& Pin, int32& OutLODIndex, int32& OutSectionIndex) const PURE_VIRTUAL(UCustomizableObjectNodeMesh::GetPinSection, );
 };
 

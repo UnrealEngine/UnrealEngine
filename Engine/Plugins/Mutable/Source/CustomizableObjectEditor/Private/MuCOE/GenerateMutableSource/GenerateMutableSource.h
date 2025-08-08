@@ -569,9 +569,9 @@ uint32 GetTypeHash(const FSharedSurfaceKey& Key);
 */
 struct FMutableGraphGenerationContext
 {
-	FMutableGraphGenerationContext(FMutableCompilationContext& InCompilationContext);
+	FMutableGraphGenerationContext(const TSharedPtr<FMutableCompilationContext>& InCompilationContext);
 	
-	FMutableCompilationContext& CompilationContext;
+	TSharedPtr<FMutableCompilationContext> CompilationContext;
 
 	/** Full hierarchy root. */
 	UCustomizableObjectNodeObject* Root = nullptr;
@@ -1001,4 +1001,4 @@ uint32 AddUniqueSurfaceMetadata(const FMutableSourceSurfaceMetadata& MeshData, F
 
 /** Convert a mesh to Mutable format.
 */
-TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(const FMutableSourceMeshData& Source, FMutableCompilationContext& Context, const FString& MorphName);
+TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext> MeshConversionContext);

@@ -39,8 +39,8 @@ TSharedPtr<const mu::FExtensionData> FExtensionDataCompilerInterface::MakeAlways
 
 const UObject* FExtensionDataCompilerInterface::GetOuterForAlwaysLoadedObjects()
 {
-	check(GenerationContext.CompilationContext.Object);
-	return GenerationContext.CompilationContext.Object.Get();
+	check(GenerationContext.CompilationContext->Object);
+	return GenerationContext.CompilationContext->Object.Get();
 }
 
 void FExtensionDataCompilerInterface::AddGeneratedNode(const UCustomizableObjectNode* InNode)

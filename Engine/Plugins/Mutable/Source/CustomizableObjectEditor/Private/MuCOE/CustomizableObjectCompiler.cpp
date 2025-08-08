@@ -676,9 +676,9 @@ mu::Ptr<mu::NodeObject> GenerateMutableRoot(
 		GenerationContext.NoNameNodeObjectArray.AddUnique(LocalRootNodeObject);
 	}
 
-	if ((Object->GetPrivate()->GetMeshCompileType() == EMutableCompileMeshType::Full) || GenerationContext.CompilationContext.Options.bIsCooking)
+	if ((Object->GetPrivate()->GetMeshCompileType() == EMutableCompileMeshType::Full) || GenerationContext.CompilationContext->Options.bIsCooking)
 	{
-		if (LocalRootNodeObject->ParentObject!=nullptr && GenerationContext.CompilationContext.Options.bIsCooking)
+		if (LocalRootNodeObject->ParentObject!=nullptr && GenerationContext.CompilationContext->Options.bIsCooking)
 		{
 			// This happens while packaging.
 			return nullptr;
@@ -759,9 +759,9 @@ mu::Ptr<mu::NodeObject> GenerateMutableRoot(
 		}
 	}, &GenerationContext.GroupIdToExternalNodeMap, &GenerationContext.MacroNodesStack);
 	
-    GenerationContext.CompilationContext.RealTimeMorphTargetsOverrides = RootNodeObject->RealTimeMorphSelectionOverrides;
+    GenerationContext.CompilationContext->RealTimeMorphTargetsOverrides = RootNodeObject->RealTimeMorphSelectionOverrides;
 
-	if (!GenerationContext.CompilationContext.Options.ParamNamesToSelectedOptions.IsEmpty())
+	if (!GenerationContext.CompilationContext->Options.ParamNamesToSelectedOptions.IsEmpty())
 	{
 		if (const UModelResources* ModelResources = Object->GetPrivate()->GetModelResources())
 		{
@@ -905,7 +905,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 	}
 
 	CompilationContext = MakeShared<FMutableCompilationContext>(CurrentObject, SharedThis(this), CurrentOptions);
-	FMutableGraphGenerationContext GenerationContext(*CompilationContext);
+	FMutableGraphGenerationContext GenerationContext(CompilationContext);
 
 	// Perform a first participating objects pass
 	TMap<FName, FGuid> ParticipatingObjects = ICustomizableObjectEditorModule::GetChecked().GetParticipatingObjects(CurrentObject, &CurrentOptions);
@@ -1014,7 +1014,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 										ImageProp.AddressX, ImageProp.AddressY });
 		}
 
-		const TArray<FMutableComponentInfo>& ComponentInfos = GenerationContext.CompilationContext.ComponentInfos;
+		const TArray<FMutableComponentInfo>& ComponentInfos = GenerationContext.CompilationContext->ComponentInfos;
 		for (const FMutableComponentInfo& ComponentInfo : ComponentInfos)
 		{
 			if (!Cast<UCustomizableObjectNodeComponentMesh>(ComponentInfo.Node))
@@ -1632,7 +1632,7 @@ mu::Ptr<mu::Node> FCustomizableObjectCompiler::Export(UCustomizableObject* Objec
 	CompilerOptions.bAnimBpPhysicsManipulationEnabled = Object->GetPrivate()->IsEnabledAnimBpPhysicsAssetsManipulation();
 	
 	CompilationContext = MakeShared<FMutableCompilationContext>(Object, SharedThis(this), CompilerOptions);
-	FMutableGraphGenerationContext GenerationContext(*CompilationContext);
+	FMutableGraphGenerationContext GenerationContext(CompilationContext);
 	
 	// Generate the mutable node expression
 	mu::Ptr<mu::NodeObject> MutableRoot = GenerateMutableRoot(Object, GenerationContext);

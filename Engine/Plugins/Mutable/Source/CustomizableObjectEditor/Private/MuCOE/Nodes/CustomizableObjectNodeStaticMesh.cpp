@@ -380,10 +380,8 @@ FText UCustomizableObjectNodeStaticMesh::GetTooltipText() const
 }
 
 
-void UCustomizableObjectNodeStaticMesh::GetPinSection(const UEdGraphPin& Pin, int32& OutLODIndex, int32& OutSectionIndex, int32& OutLayoutIndex) const
+void UCustomizableObjectNodeStaticMesh::GetPinSection(const UEdGraphPin& Pin, int32& OutLODIndex, int32& OutSectionIndex) const
 {
-	OutLayoutIndex = 0; // Currently layouts different from 0 not supported for static mesh.
-	
 	for (OutLODIndex = 0; OutLODIndex < LODs.Num(); ++OutLODIndex)
 	{
 		const FCustomizableObjectNodeStaticMeshLOD& LOD = LODs[OutLODIndex];
@@ -426,8 +424,7 @@ UMaterialInterface* UCustomizableObjectNodeStaticMesh::GetMaterialFor(const UEdG
 		check(Pin);
 		int32 LODIndex;
 		int32 SectionIndex;
-		int32 LayoutIndex;
-		GetPinSection(*Pin, LODIndex, SectionIndex, LayoutIndex);
+		GetPinSection(*Pin, LODIndex, SectionIndex);
 
 		const int32 MaterialIndex = StaticMesh->GetRenderData()->LODResources[LODIndex].Sections[SectionIndex].MaterialIndex;
 

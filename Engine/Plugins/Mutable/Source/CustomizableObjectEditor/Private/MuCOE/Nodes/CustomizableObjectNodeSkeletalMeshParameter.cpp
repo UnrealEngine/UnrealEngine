@@ -164,11 +164,10 @@ UEdGraphPin* UCustomizableObjectNodeSkeletalMeshParameter::GetMeshPin(const int3
 }
 
 
-void UCustomizableObjectNodeSkeletalMeshParameter::GetPinSection(const UEdGraphPin& Pin, int32& OutLODIndex, int32& OutSectionIndex, int32& OutLayoutIndex) const
+void UCustomizableObjectNodeSkeletalMeshParameter::GetPinSection(const UEdGraphPin& Pin, int32& OutLODIndex, int32& OutSectionIndex) const
 {
 	OutLODIndex = -1;
 	OutSectionIndex = -1;
-	OutLayoutIndex = -1;
 
 	if (const UCustomizableObjectNodeSkeletalMeshParameterPinDataSection* PinData = Cast<UCustomizableObjectNodeSkeletalMeshParameterPinDataSection>(GetPinData(Pin)))
 	{

@@ -13,9 +13,12 @@
 class UTexture2D;
 class UAnimInstance;
 class USkeletalMesh;
+struct FMutableCompilationContext;
+
 namespace mu
 {
 	class FImage;
+	class FMesh;
 }
 
 struct FMutableSourceTextureData
@@ -58,8 +61,14 @@ enum class EMutableMeshConversionFlags : uint32
 	// Ignore Morphs
 	IgnoreMorphs = 1 << 2,
 
+	// Ignore Texture coordinates
+	IgnoreTexCoords = 1 << 3,
+
+	// Ignore AssetUserData
+	IgnoreAUD = 1 << 4,
+
 	// Prevent this mesh generation from adding per mesh metadata. 
-	DoNotCreateMeshMetadata = 1 << 3
+	DoNotCreateMeshMetadata = 1 << 5
 };
 
 ENUM_CLASS_FLAGS(EMutableMeshConversionFlags)
@@ -80,7 +89,7 @@ struct FMutableSourceMeshData
 	/** Assets involved in the conversion. */
 	TSoftObjectPtr<UStreamableRenderAsset> Mesh;
 	TSoftClassPtr<UAnimInstance> AnimInstance;
-	TSoftObjectPtr<const USkeletalMesh> TableReferenceSkeletalMesh;
+	TSoftObjectPtr<UStreamableRenderAsset> TableReferenceSkeletalMesh;
 	FName Component = NAME_None;
 
 	/** */
@@ -128,7 +137,27 @@ enum class EUnrealToMutableConversionError
     Unknown
 };
 
-CUSTOMIZABLEOBJECT_API EUnrealToMutableConversionError ConvertTextureUnrealSourceToMutable(mu::FImage* OutResult, FMutableSourceTextureData&, uint8 MipmapsToSkip);
+UE_API EUnrealToMutableConversionError ConvertTextureUnrealSourceToMutable(mu::FImage* OutResult, FMutableSourceTextureData&, uint8 MipmapsToSkip);
+
+/** Mesh conversion context. */
+class FMeshConversionContext
+{
+public:
+	UE_API FMeshConversionContext() = default;
+
+public:
+
+	// Source Data
+	FMutableSourceMeshData Source;
+	FString MorphName;
+
+	TSharedPtr<FMutableCompilationContext> CompilationContext;
+
+	// Keep strong references to meshes and other UObjects involved in the conversion
+	TArray<TStrongObjectPtr<UObject>> ReferencedObjects;
+
+	TSharedPtr<mu::FMesh> Result;
+};
 
 #endif
 

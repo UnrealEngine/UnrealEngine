@@ -589,6 +589,7 @@ TArray<TTuple<UPhysicsAsset*, int32>> GetPhysicsAssetsFromAnimInstance(const TSo
 		return Result;
 	}
 
+	// TODO: Get Physics Asset using AssetRegistry
 	UClass* AnimInstanceClass = MutablePrivate::LoadClass(AnimInstance);
 	UAnimBlueprintGeneratedClass* AnimClass = Cast<UAnimBlueprintGeneratedClass>(AnimInstanceClass);
 
@@ -861,16 +862,16 @@ namespace MutablePrivate
 }
 
 
-TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
-	const FMutableSourceMeshData& Source,
-	FMutableCompilationContext& Context,
-	const FString& MorphName
-)
+TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext> MeshConversionContext)
 {
+	const FMutableSourceMeshData& Source = MeshConversionContext->Source;
+	FMutableCompilationContext& Context = *MeshConversionContext->CompilationContext;
+	const FString& MorphName = MeshConversionContext->MorphName;
+
 	const FString MeshName = Source.Mesh.GetLongPackageName().ToLower();
 	const uint32 MeshId = CityHash32(reinterpret_cast<const char*>(*MeshName), MeshName.Len() * sizeof(FString::ElementType));
 
-	const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>( MutablePrivate::LoadObject(Source.Mesh) );
+	const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Source.Mesh.Get());
 	check(SkeletalMesh);
 	const FSkeletalMeshModel* ImportedModel = SkeletalMesh->GetImportedModel();
 	if (!ImportedModel)
@@ -1469,11 +1470,12 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 				}
 				else
 				{
+					USkeletalMesh* TableReferenceSkeletalMesh = Cast<USkeletalMesh>(Source.TableReferenceSkeletalMesh.Get());
 					for (const UMorphTarget* MorphTarget : SkeletalMeshMorphTargets)
 					{
-						check(MorphTarget);
+						check(MorphTarget && TableReferenceSkeletalMesh);
 
-						if (MutablePrivate::LoadObject(Source.TableReferenceSkeletalMesh)->FindMorphTarget(MorphTarget->GetFName()))
+						if (TableReferenceSkeletalMesh->FindMorphTarget(MorphTarget->GetFName()))
 						{
 							MorphTargetsNames.Add(MorphTarget->GetFName());
 						}
@@ -2601,7 +2603,7 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 		}
 
 		// Add clothing asset participating objects
-		if (GenerationContext.CompilationContext.Options.bClothingEnabled)
+		if (GenerationContext.CompilationContext->Options.bClothingEnabled)
 		{
 			for (const FAssetData& Dep : Assets)
 			{
@@ -2636,8 +2638,17 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 	else
 	{
 		// At some point this shouldn't happen anymore because all mesh conversion could be moved to the core compilation stage.
-		FString NoMorph;
-		MutableMesh = ConvertSkeletalMeshToMutable(Source, GenerationContext.CompilationContext, NoMorph);
+		TSharedRef<FMeshConversionContext> MeshConversionContext = MakeShared<FMeshConversionContext>();
+		MeshConversionContext->Source = Source;
+		//MeshConversionContext->MorphName = FString(); // NoMorph
+		MeshConversionContext->CompilationContext = GenerationContext.CompilationContext;
+
+		// Load assets sync
+		MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(MutablePrivate::LoadObject(Source.Mesh)));
+		MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(MutablePrivate::LoadObject(Source.TableReferenceSkeletalMesh)));
+		MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(MutablePrivate::LoadClass(Source.AnimInstance)));
+
+		MutableMesh = ConvertSkeletalMeshToMutable(MeshConversionContext);
 	}
 
 	return MutableMesh;
@@ -2935,8 +2946,7 @@ TSharedPtr<mu::FMesh> BuildMorphedMutableMesh(const UEdGraphPin* BaseSourcePin, 
 
 	else if (const ICustomizableObjectNodeMeshInterface* TypedNodeSkeletalMesh = Cast<ICustomizableObjectNodeMeshInterface>(Node))
 	{
-		int32 LayoutIndex;
-		TypedNodeSkeletalMesh->GetPinSection(*BaseSourcePin, LODIndexConnected, SectionIndexConnected, LayoutIndex);
+		TypedNodeSkeletalMesh->GetPinSection(*BaseSourcePin, LODIndexConnected, SectionIndexConnected);
 		SkeletalMesh = Cast<USkeletalMesh>(MutablePrivate::LoadObject(TypedNodeSkeletalMesh->GetMesh()));
 	}
 	
@@ -3269,7 +3279,7 @@ bool GetAndValidateReshapePhysicsToDeform(
 	{
 		TArray<PhysicsInfoType> PhysicsAssetsInfo;
 
-		const bool bAnimBpOverridePhysicsManipulationEnabled = GenerationContext.CompilationContext.Options.bAnimBpPhysicsManipulationEnabled;
+		const bool bAnimBpOverridePhysicsManipulationEnabled = GenerationContext.CompilationContext->Options.bAnimBpPhysicsManipulationEnabled;
 		for (const MeshInfoType& Mesh : SkeletalMeshesInfo)
 		{
 			const USkeletalMesh* SkeletalMesh = Mesh.Get<USkeletalMesh*>();
@@ -3624,7 +3634,7 @@ mu::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 
 						for (const FName BoneName : BonesToDeform)
 						{
-							Result->BonesToDeform.Add(GenerationContext.CompilationContext.GetBoneUnique(BoneName));
+							Result->BonesToDeform.Add(GenerationContext.CompilationContext->GetBoneUnique(BoneName));
 						}
 					}
 
@@ -3640,7 +3650,7 @@ mu::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 	
 						for (const FName& PhysicsBoneName : PhysicsToDeform)
 						{
-							Result->PhysicsToDeform.Add(GenerationContext.CompilationContext.GetBoneUnique(PhysicsBoneName));
+							Result->PhysicsToDeform.Add(GenerationContext.CompilationContext->GetBoneUnique(PhysicsBoneName));
 						}
 					}
 						
@@ -3808,8 +3818,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 				int32 SectionIndex = -1;
 
 				{
-					int32 LayoutIndex;
-					TypedNodeSkel->GetPinSection(*Pin, LODIndexConnected, SectionIndexConnected, LayoutIndex);
+					TypedNodeSkel->GetPinSection(*Pin, LODIndexConnected, SectionIndexConnected);
 				}
 
 
@@ -3840,7 +3849,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 
 				TArray<FCustomizableObjectStreameableResourceId> StreamedResources;
 
-				if (GenerationContext.CompilationContext.Object->GetPrivate()->IsAssetUserDataMergeEnabled())
+				if (GenerationContext.CompilationContext->Object->GetPrivate()->IsAssetUserDataMergeEnabled())
 				{
 					const TArray<UAssetUserData*>* AssetUserDataArray = SkeletalMesh->GetAssetUserDataArray();
 
@@ -4328,7 +4337,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 				
 				for (const FName& BoneName : BonesToDeform)
 				{
-					MeshNode->BonesToDeform.Add(GenerationContext.CompilationContext.GetBoneUnique(BoneName));
+					MeshNode->BonesToDeform.Add(GenerationContext.CompilationContext->GetBoneUnique(BoneName));
 				}
 			}
 
@@ -4343,7 +4352,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 
 				for (const FName& PhysicsBoneName : PhysicsToDeform)
 				{
-					MeshNode->PhysicsToDeform.Add(GenerationContext.CompilationContext.GetBoneUnique(PhysicsBoneName));
+					MeshNode->PhysicsToDeform.Add(GenerationContext.CompilationContext->GetBoneUnique(PhysicsBoneName));
 				}	
 			}
 			
@@ -4614,8 +4623,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 		int32 SectionIndex = 0;
 		
 		{
-			int32 LayoutIndex = 0;
-			TypedNodeParam->GetPinSection(*Pin, LODIndex, SectionIndex, LayoutIndex);
+			TypedNodeParam->GetPinSection(*Pin, LODIndex, SectionIndex);
 			ParameterNode->LODIndex = LODIndex;
 			ParameterNode->SectionIndex = SectionIndex;
 			ParameterNode->bAutomaticLODs = GenerationContext.CurrentAutoLODStrategy == ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh;
