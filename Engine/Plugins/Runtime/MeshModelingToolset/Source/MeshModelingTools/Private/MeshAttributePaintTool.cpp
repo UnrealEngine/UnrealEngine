@@ -244,15 +244,15 @@ void UMeshAttributePaintEditActions::PostAction(EMeshAttributePaintToolActions A
 
 UMeshSurfacePointTool* UMeshAttributePaintToolBuilder::CreateNewTool(const FToolBuilderState& SceneState) const
 {
-	UMeshAttributePaintTool* SelectionTool = NewObject<UMeshAttributePaintTool>(SceneState.ToolManager);
-	SelectionTool->SetWorld(SceneState.World);
+	UMeshAttributePaintTool* NewTool = NewObject<UMeshAttributePaintTool>(SceneState.ToolManager);
+	NewTool->SetWorld(SceneState.World);
 
 	if (ColorMapFactory)
 	{
-		SelectionTool->SetColorMap(ColorMapFactory());
+		NewTool->SetColorMap(ColorMapFactory());
 	}
 
-	return SelectionTool;
+	return NewTool;
 }
 
 // TODO: May want a base class for brush tools with selection?
@@ -311,6 +311,10 @@ void UMeshAttributePaintTool::Setup()
 	AddToolPropertySource(BrushActionProps);
 
 	UDynamicMeshBrushTool::Setup();
+	if (ensure(BrushProperties))
+	{
+		BrushProperties->bToolSupportsPressureSensitivity = true;
+	}
 
 	// hide strength and falloff
 	BrushProperties->RestoreProperties(this);
@@ -382,11 +386,11 @@ void UMeshAttributePaintTool::Setup()
 
 	ColorMapper = MakeUnique<FFloatAttributeColorMapper>();
 
-	if (Cast<IMeshDescriptionProvider>(Target) && Cast<IMeshDescriptionCommitter>(Target))
+	if (bPreferMeshDescription && Cast<IMeshDescriptionProvider>(Target) && Cast<IMeshDescriptionCommitter>(Target))
 	{
-		EditedMesh = MakeUnique<FMeshDescription>();
-		*EditedMesh = *UE::ToolTarget::GetMeshDescription(Target);
+		EditedMesh = MakeUnique<FMeshDescription>();			
 		AttributeSource = MakeUnique<FMeshDescriptionVertexAttributeSource>(EditedMesh.Get());
+		*EditedMesh = *UE::ToolTarget::GetMeshDescription(Target);
 	}
 	else
 	{
@@ -395,15 +399,6 @@ void UMeshAttributePaintTool::Setup()
 		Params.bWantMeshTangents = true;
 		*EditedDynamicMesh = UE::ToolTarget::GetDynamicMeshCopy(Target, Params);
 		AttributeSource = MakeUnique< FDynamicMeshVertexAttributeSource>(EditedDynamicMesh.Get());
-	}
-
-	AttribProps->Initialize(AttributeSource->GetAttributeList(), true);
-
-	if (AttribProps->Attributes.Num() == 0)
-	{
-		GetToolManager()->DisplayMessage(
-			LOCTEXT("StartAttribPaintFailed", "No Float attributes exist for this mesh. Use the Attribute Editor to create one."),
-			EToolMessageLevel::UserWarning);
 	}
 
 	InitializeAttributes();
@@ -422,8 +417,6 @@ void UMeshAttributePaintTool::Setup()
 		PreviewMesh->SetSecondaryBuffersVisibility(!BrushActionProps->bIsolateGeometrySelection);
 	});
 }
-
-
 
 void UMeshAttributePaintTool::RegisterActions(FInteractiveToolActionSet& ActionSet)
 {
@@ -592,6 +585,20 @@ void UMeshAttributePaintTool::CalculateVertexROI(const FBrushStampData& Stamp, T
 
 void UMeshAttributePaintTool::InitializeAttributes()
 {
+	AttribProps->Initialize(AttributeSource->GetAttributeList(), true);
+
+	if (AttribProps->Attributes.Num() == 0)
+	{
+		GetToolManager()->DisplayMessage(
+			LOCTEXT("StartAttribPaintFailed", "No Float attributes exist for this mesh. Use the Attribute Editor to create one."),
+			EToolMessageLevel::UserWarning);
+	}
+	else
+	{
+		// Clear any existing error messages.
+		GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserWarning);
+	}
+
 	AttributeBufferCount = AttributeSource->GetAttributeElementNum();
 	TArray<FName> AttributeNames = AttributeSource->GetAttributeList();
 
@@ -699,7 +706,9 @@ void UMeshAttributePaintTool::ApplyStamp(const FBrushStampData& Stamp)
 	FStampActionData ActionData;
 	CalculateVertexROI(Stamp, ActionData.ROIVertices);
 
-	if (BrushActionProps->BrushAction == EBrushActionMode::FloodFill)
+	switch (BrushActionProps->BrushAction)
+	{
+	case EBrushActionMode::FloodFill:
 	{
 		const bool bEmptyROIVertices = (ActionData.ROIVertices.Num() == 0);
 		if (bEmptyROIVertices) // append a vertex from the hit triangle to start the flood fill.
@@ -713,10 +722,19 @@ void UMeshAttributePaintTool::ApplyStamp(const FBrushStampData& Stamp)
 			}
 		}
 		ApplyStamp_FloodFill(Stamp, ActionData);
+		break;
 	}
-	else
-	{
-		ApplyStamp_Paint(Stamp, ActionData);
+	case EBrushActionMode::Paint:
+		ApplyStamp_Paint(Stamp, ActionData, bInSmoothStroke, bInRemoveStroke);
+		break;
+	case EBrushActionMode::Smooth:
+		ApplyStamp_Paint(Stamp, ActionData, true, bInRemoveStroke);
+		break;
+	case EBrushActionMode::Erase:
+		ApplyStamp_Paint(Stamp, ActionData, bInSmoothStroke, !bInRemoveStroke);
+		break;
+	default:
+		ensure(false);
 	}
 
 
@@ -750,8 +768,12 @@ void UMeshAttributePaintTool::ApplyStamp(const FBrushStampData& Stamp)
 	PreviewMesh->NotifyDeferredEditCompleted(UPreviewMesh::ERenderUpdateMode::FastUpdate, EMeshRenderAttributeFlags::VertexColors, false);
 }
 
-
 void UMeshAttributePaintTool::ApplyStamp_Paint(const FBrushStampData& Stamp, FStampActionData& ActionData)
+{
+	ApplyStamp_Paint(Stamp, ActionData, bInSmoothStroke, bInRemoveStroke);
+}
+
+void UMeshAttributePaintTool::ApplyStamp_Paint(const FBrushStampData& Stamp, FStampActionData& ActionData, bool bSmooth, bool bInvert)
 {
 	FTransform3d Transform(Cast<ISceneComponentBackedTarget>(Target)->GetWorldTransform());
 	FVector3d StampPosLocal = Transform.InverseTransformPosition((FVector3d)Stamp.WorldPosition);
@@ -764,7 +786,7 @@ void UMeshAttributePaintTool::ApplyStamp_Paint(const FBrushStampData& Stamp, FSt
 
 	const FDynamicMesh3* CurrentMesh = PreviewMesh->GetMesh();
 	FNonManifoldMappingSupport NonManifoldMappingSupport(*CurrentMesh);
-	if (bInSmoothStroke)
+	if (bSmooth)
 	{
 		float SmoothSpeed = 0.25f;
 
@@ -793,7 +815,6 @@ void UMeshAttributePaintTool::ApplyStamp_Paint(const FBrushStampData& Stamp, FSt
 	}
 	else
 	{
-		bool bInvert = bInRemoveStroke;
 		float Sign = (bInvert) ? -1.0f : 1.0f;
 		float UseStrength = Sign * BrushProperties->BrushStrength * CurrentValueRange.Length();
 		for (int32 k = 0; k < NumVertices; ++k)
@@ -1019,7 +1040,6 @@ bool UMeshAttributePaintTool::ShouldFilterTriangles() const
 		//  which will be nonempty if there was a selection, since that's what we'll actually use.
 		&& !SelectionTids.IsEmpty();
 }
-
 
 
 

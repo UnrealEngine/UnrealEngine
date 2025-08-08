@@ -106,8 +106,14 @@ protected:
 UENUM()
 enum class EBrushActionMode
 {
+	// Clicking adds to the weight, Ctrl subtracts, Shift smooths
 	Paint,
-	FloodFill
+	// Clicking sets the weight for the entire mesh component. Ctrl unsets the weight for the entire component, Shift is unused.
+	FloodFill,
+	// Clicking subtracts from the weight, Ctrl adds, Shift smooths
+	Erase,
+	// Clicking smooths values, Ctrl and Shift are unused
+	Smooth
 };
 
 
@@ -133,7 +139,6 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = Attribute)
 	EBrushActionMode BrushAction = EBrushActionMode::Paint;
-
 };
 
 
@@ -298,6 +303,10 @@ protected:
 
 	// Note: This is used if the target supports mesh description read/write; otherwise EditedDynamicMesh is used
 	TUniquePtr<FMeshDescription> EditedMesh;
+	// This is used if the target doesn't support mesh description read/write; otherwise EditedMesh is used
+	TUniquePtr<FDynamicMesh3> EditedDynamicMesh;
+	// Can be set by subclasses to determine which to use when both mesh description and dynamic mesh are options.
+	bool bPreferMeshDescription = true;
 
 	UE_API double CalculateBrushFalloff(double Distance);
 	UE::Geometry::TDynamicVerticesOctree3<FDynamicMesh3> VerticesOctree;
@@ -343,9 +352,8 @@ private:
 	TSet<int32> SelectionTids;
 	TSet<int32> SelectionVids;
 	UE_API bool ShouldFilterTriangles() const;
-
-	// Note: This is used if the target doesn't support mesh description read/write; otherwise EditedMesh is used
-	TUniquePtr<FDynamicMesh3> EditedDynamicMesh;
+	// bInvert is ignored if bSmooth is true
+	void ApplyStamp_Paint(const FBrushStampData& Stamp, FStampActionData& ActionData, bool bSmooth, bool bInvert);
 };
 
 
