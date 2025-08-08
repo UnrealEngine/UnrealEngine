@@ -1090,6 +1090,8 @@ public:
 
 	TArray<TRefCountPtr<FOpenGLPixelBuffer>> PixelBuffers;
 
+	bool bInStencilTextureMode = false;
+
 #if PLATFORM_ANDROID
 	// The image created from an external hardware buffer.
 	EGLImageKHR HardwareBufferImage;

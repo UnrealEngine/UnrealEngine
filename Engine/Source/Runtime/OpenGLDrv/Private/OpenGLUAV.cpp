@@ -136,6 +136,8 @@ void FOpenGLShaderResourceView::UpdateView()
 			glTexParameteri(Target, GL_TEXTURE_SWIZZLE_G, GL_RED);
 			glTexParameteri(Target, GL_TEXTURE_SWIZZLE_B, GL_ZERO);
 			glTexParameteri(Target, GL_TEXTURE_SWIZZLE_A, GL_ZERO);
+
+			Texture->bInStencilTextureMode = true;
 		}
 	}
 }
