@@ -555,6 +555,42 @@ float FPoseSearchDatabaseAnimationAsset::GetPlayLength(const FVector& BlendParam
 	return FPoseSearchDatabaseAnimationAssetBase::GetPlayLength(BlendParameters);
 }
 
+int32 FPoseSearchDatabaseAnimationAsset::GetNumRoles() const
+{
+	if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(AnimAsset))
+	{
+		return MultiAnimAsset->GetNumRoles();
+	}
+	return FPoseSearchDatabaseAnimationAssetBase::GetNumRoles();
+}
+
+UE::PoseSearch::FRole FPoseSearchDatabaseAnimationAsset::GetRole(int32 RoleIndex) const
+{
+	if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(AnimAsset))
+	{
+		return MultiAnimAsset->GetRole(RoleIndex);
+	}
+	return FPoseSearchDatabaseAnimationAssetBase::GetRole(RoleIndex);
+}
+
+UAnimationAsset* FPoseSearchDatabaseAnimationAsset::GetAnimationAssetForRole(const UE::PoseSearch::FRole& Role) const
+{
+	if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(AnimAsset))
+	{
+		return MultiAnimAsset->GetAnimationAsset(Role);
+	}
+	return FPoseSearchDatabaseAnimationAssetBase::GetAnimationAssetForRole(Role);
+}
+
+FTransform FPoseSearchDatabaseAnimationAsset::GetRootTransformOriginForRole(const UE::PoseSearch::FRole& Role) const
+{
+	if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(AnimAsset))
+	{
+		return MultiAnimAsset->GetOrigin(Role);
+	}
+	return FPoseSearchDatabaseAnimationAssetBase::GetRootTransformOriginForRole(Role);
+}
+
 #if WITH_EDITORONLY_DATA
 // @todo: Fix me!
 UClass* FPoseSearchDatabaseAnimationAsset::GetAnimationAssetStaticClass() const
@@ -693,7 +729,6 @@ USkeletalMesh* FPoseSearchDatabaseAnimationAsset::GetPreviewMeshForRole(const UE
 	{
 		return MultiAnimAsset->GetPreviewMesh(Role);
 	}
-
 	return FPoseSearchDatabaseAnimationAssetBase::GetPreviewMeshForRole(Role);
 }
 #endif // WITH_EDITOR

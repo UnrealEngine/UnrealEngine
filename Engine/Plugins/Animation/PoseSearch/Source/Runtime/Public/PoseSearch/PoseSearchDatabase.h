@@ -69,7 +69,7 @@ struct FPoseSearchDatabaseAnimationAssetBase
 	UE_API virtual float GetPlayLength(const FVector& BlendParameters) const;
 
 	virtual int32 GetNumRoles() const { return 1; }
-	virtual UE::PoseSearch::FRole GetRole(int32 RoleIndex) const { return UE::PoseSearch::DefaultRole; }
+	virtual UE::PoseSearch::FRole GetRole(int32 RoleIndex) const { check(GetNumRoles() == 1);  return UE::PoseSearch::DefaultRole; }
 	UE_API virtual UAnimationAsset* GetAnimationAssetForRole(const UE::PoseSearch::FRole& Role) const;
 	UE_API virtual FTransform GetRootTransformOriginForRole(const UE::PoseSearch::FRole& Role) const;
 #if WITH_EDITOR
@@ -208,6 +208,11 @@ struct FPoseSearchDatabaseAnimationAsset : public FPoseSearchDatabaseAnimationAs
 
 	UE_API virtual UObject* GetAnimationAsset() const override;
 	UE_API virtual float GetPlayLength(const FVector& BlendParameters) const override;
+
+	UE_API virtual int32 GetNumRoles() const override;
+	UE_API virtual UE::PoseSearch::FRole GetRole(int32 RoleIndex) const override;
+	UE_API virtual UAnimationAsset* GetAnimationAssetForRole(const UE::PoseSearch::FRole& Role) const override;
+	UE_API virtual FTransform GetRootTransformOriginForRole(const UE::PoseSearch::FRole& Role) const override;
 
 	friend bool operator==(const FPoseSearchDatabaseAnimationAsset& A, const FPoseSearchDatabaseAnimationAsset& B)
 	{
