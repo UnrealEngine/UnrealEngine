@@ -205,6 +205,9 @@ bool UAvaTickerComponent::QueueElement(FAvaTickerElement&& InElement, bool bInDe
 				QueuedElements.RemoveAt(0);
 			}
 			break;
+
+		default:
+			break;
 		}
 	}
 
