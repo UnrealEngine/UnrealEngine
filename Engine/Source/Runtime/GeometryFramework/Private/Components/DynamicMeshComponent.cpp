@@ -40,7 +40,7 @@ static TAutoConsoleVariable<int32> CVarDynamicMeshComponent_MaxComplexCollisionT
 static TAutoConsoleVariable<bool> CVarDynamicMeshComponent_AllowCollisionAsyncBuildInEditor(
 	TEXT("geometry.DynamicMesh.AllowAsyncCollisionBuildInEditor"),
 	false,
-	TEXT("If enabled, we allow async build of dynamic mesh component collision in Editor. Otherwise, async collision build will only happen at runtime.")
+	TEXT("If enabled, we allow async build of dynamic mesh component collision in (non-PIE) Editor. Otherwise, async collision build will only happen in game worlds (PIE/runtime).")
 );
 
 
