@@ -41,6 +41,7 @@ public class Composite : ModuleRules
 				{
 					"UnrealEd",
 					"Slate",
+					"SlateCore",
 				}
 			);
 		}

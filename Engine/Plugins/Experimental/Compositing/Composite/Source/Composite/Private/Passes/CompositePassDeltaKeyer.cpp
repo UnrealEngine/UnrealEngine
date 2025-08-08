@@ -7,6 +7,10 @@
 #include "PixelShaderUtils.h"
 #include "TextureResource.h"
 
+#if WITH_EDITOR
+#include "Application/ThrottleManager.h"
+#endif
+
 DECLARE_GPU_STAT_NAMED(FCompositeDeltaKeyer, TEXT("Composite.DeltaKeyer"));
 
 class FCompositePassDeltaKeyerShader : public FGlobalShader
@@ -70,8 +74,6 @@ namespace UE
 				{
 					Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Input.Texture->Desc, TEXT("DeltaKeyerCompositePass"));
 				}
-
-				//CleanPlateWeakPtr.get()
 
 				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
 				const FIntPoint TextureSize = Input.Texture->Desc.Extent;
@@ -160,4 +162,50 @@ bool UCompositePassDeltaKeyer::GetProxy(const UE::CompositeCore::FPassInputDecl&
 	OutProxy = Proxy;
 	return true;
 }
+
+#if WITH_EDITOR
+void UCompositePassDeltaKeyer::PreEditChange(FProperty* PropertyThatWillChange)
+{
+	Super::PreEditChange(PropertyThatWillChange);
+
+	if (!PropertyThatWillChange)
+	{
+		return;
+	}
+
+	const FName PropertyName = PropertyThatWillChange->GetFName();
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, ColorTolerance)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, EdgeSoftness)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, AlphaClipRange)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, DespillStrength)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bInvertAlpha)
+		)
+	{
+		/**
+		* For the above properties, we want to keep the editor ticking so that
+		* result from sliding their (SNumericEntryBox) values can be observed in real-time.
+		* 
+		* Unlike component transform customizations which prevent throttling explicitly
+		* (see .PreventThrottling(true)) we don't appear to have a metadata property for this.
+		* 
+		* As an alternative solution we directly disable throttling from the slate manager,
+		* and re-enable it once the value is set.
+		*/
+		FSlateThrottleManager::Get().DisableThrottle(true);
+		bEditorThrottleDisabled = true;
+	}
+}
+
+void UCompositePassDeltaKeyer::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (bEditorThrottleDisabled && PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
+	{
+		FSlateThrottleManager::Get().DisableThrottle(false);
+		bEditorThrottleDisabled = false;
+	}
+}
+#endif
 

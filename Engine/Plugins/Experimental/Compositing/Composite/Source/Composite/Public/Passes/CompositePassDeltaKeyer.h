@@ -35,9 +35,14 @@ public:
 
 	UE_API virtual bool GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
 
+#if WITH_EDITOR
+	UE_API virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+
 public:
 	/** Background key color. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (EditCondition = "CleanPlate == nullptr"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (OnlyUpdateOnInteractionEnd, EditCondition = "CleanPlate == nullptr"))
 	FLinearColor KeyColor;
 
 	/**
@@ -70,6 +75,11 @@ public:
 	/** Invert the alpha key. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
 	bool bInvertAlpha;
+
+#if WITH_EDITOR
+	/** Flag tracking whether we disabled throttling to later restore it. */
+	bool bEditorThrottleDisabled = false;
+#endif
 };
 
 #undef UE_API
