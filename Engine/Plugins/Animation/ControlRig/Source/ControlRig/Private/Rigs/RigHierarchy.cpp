@@ -4965,13 +4965,13 @@ FTransform URigHierarchy::GetTransform(FRigTransformElement* InTransformElement,
 			{
 				const FControlRigExecuteContext& PublicData = ExecuteContext->GetPublicData<FControlRigExecuteContext>();
 				const FName VMName = PublicData.GetRigModuleInstance() ? PublicData.GetRigModuleInstance()->Name : NAME_None;
-				PublicData.ReadRecords.Emplace(
-					PublicData.GetInstructionIndex(),
+
+				const FInstructionRecord Record(PublicData.GetInstructionIndex(),
 					ExecuteContext->GetSlice().GetIndex(),
 					InTransformElement->GetIndex(),
-					InTransformType,
-					VMName
-				);
+					VMName);
+
+				PublicData.AddReadInstructionRecord(Record);
 			}			
 		}
 	}
@@ -5129,13 +5129,8 @@ void URigHierarchy::SetTransform(FRigTransformElement* InTransformElement, const
 				const FControlRigExecuteContext& PublicData = ExecuteContext->GetPublicData<FControlRigExecuteContext>();
 				const FRigVMSlice& Slice = ExecuteContext->GetSlice();
 				const FName VMName = PublicData.GetRigModuleInstance() ? PublicData.GetRigModuleInstance()->Name : NAME_None;
-				PublicData.WrittenRecords.Emplace(
-					PublicData.GetInstructionIndex(),
-					Slice.GetIndex(),
-					InTransformElement->GetIndex(),
-					InTransformType,
-					VMName
-				);
+				const FInstructionRecord Record(PublicData.GetInstructionIndex(), Slice.GetIndex(), InTransformElement->GetIndex(), VMName);
+				PublicData.AddWrittenInstructionRecord(Record);
 
 				// if we are setting a control / null parent after a child here - let's let the user know
 				if(InTransformElement->IsA<FRigControlElement>() || InTransformElement->IsA<FRigNullElement>())
@@ -5147,7 +5142,7 @@ void URigHierarchy::SetTransform(FRigTransformElement* InTransformElement, const
 						{
 							for (FRigBaseElement* Child : GetChildren(InTransformElement))
 							{
-								const bool bChildFound = PublicData.WrittenRecords.ContainsByPredicate([Child](const FInstructionRecord& Record) -> bool
+								const bool bChildFound = PublicData.GetInstructionRecords().WrittenRecords.ContainsByPredicate([Child](const FInstructionRecord& Record) -> bool
 								{
 									return Record.ElementIndex == Child->GetIndex();
 								});
@@ -5314,13 +5309,12 @@ FTransform URigHierarchy::GetControlOffsetTransform(FRigControlElement* InContro
 				const FControlRigExecuteContext& PublicData = ExecuteContext->GetPublicData<FControlRigExecuteContext>();
 				const FName VMName = PublicData.GetRigModuleInstance() ? PublicData.GetRigModuleInstance()->Name : NAME_None;
 
-				PublicData.ReadRecords.Emplace(
-					PublicData.GetInstructionIndex(),
+				const FInstructionRecord Record(PublicData.GetInstructionIndex(),
 					ExecuteContext->GetSlice().GetIndex(),
 					InControlElement->GetIndex(),
-					InTransformType,
-					VMName
-				);
+					VMName);
+
+				PublicData.AddReadInstructionRecord(Record);
 			}
 		}
 	}
@@ -5410,13 +5404,8 @@ void URigHierarchy::SetControlOffsetTransform(FRigControlElement* InControlEleme
 			{
 				const FControlRigExecuteContext& PublicData = ExecuteContext->GetPublicData<FControlRigExecuteContext>();
 				const FName VMName = PublicData.GetRigModuleInstance() ? PublicData.GetRigModuleInstance()->Name : NAME_None;
-				PublicData.WrittenRecords.Emplace(
-					PublicData.GetInstructionIndex(),
-					ExecuteContext->GetSlice().GetIndex(),
-					InControlElement->GetIndex(),
-					InTransformType,
-					VMName
-				);
+				const FInstructionRecord Record(PublicData.GetInstructionIndex(), ExecuteContext->GetSlice().GetIndex(), InControlElement->GetIndex(), VMName);
+				PublicData.AddWrittenInstructionRecord(Record);
 			}
 		}
 	}
@@ -6390,29 +6379,59 @@ bool URigHierarchy::IsDependentOn(FRigBaseElement* InDependent, FRigBaseElement*
 		}
 	}
 
-	// check the optional dependency map
-	const TRigHierarchyDependencyMap& DependencyMap = InDependencyProvider.GetRigHierarchyDependencies();
-	if(const TArray<FRigHierarchyRecord>* DependentRecordsPtr = DependencyMap.Find(InDependent->GetIndex()))
+	struct Local
 	{
-		const TArray<FRigHierarchyRecord>& DependentRecords = *DependentRecordsPtr;
-		for(const FRigHierarchyRecord& DependentRecord : DependentRecords)
+		static bool FoundDependencyInProvider(
+			const URigHierarchy* InHierarchy,
+			FRigBaseElement* InDependency,
+			const IRigDependenciesProvider& InDependencyProvider,
+			bool bIsOnActualTopology,
+			const TTuple<int32,int32>& CacheKey,
+			const FRigHierarchyRecord& InDependentRecord)
 		{
-			if (!DependentRecord.IsElement())
-			{
-				continue;
-			}
+			const TRigHierarchyDependencyMap& DependencyMap = InDependencyProvider.GetRigHierarchyDependencies();
 			
-			ensure(Elements.IsValidIndex(DependentRecord.Index));
-			if(IsDependentOn(Elements[DependentRecord.Index], InDependency, InDependencyProvider, false))
+			if(const TSet<FRigHierarchyRecord>* DependentRecordsPtr = DependencyMap.Find(InDependentRecord))
 			{
-				// we'll only update the caches if we are following edges on the actual topology
-				if(bIsOnActualTopology)
+				const TSet<FRigHierarchyRecord>& DependentRecords = *DependentRecordsPtr;
+				for(const FRigHierarchyRecord& DependentRecord : DependentRecords)
 				{
-					ElementDependencyCache.Get().FindOrAdd(CacheKey, true);
+					if (DependentRecord.IsElement())
+					{
+						ensure(InHierarchy->Elements.IsValidIndex(DependentRecord.Index));
+						if(InHierarchy->IsDependentOn(InHierarchy->Elements[DependentRecord.Index], InDependency, InDependencyProvider, false))
+						{
+							// we'll only update the caches if we are following edges on the actual topology
+							if(bIsOnActualTopology)
+							{
+								InHierarchy->ElementDependencyCache.Get().FindOrAdd(CacheKey, true);
+							}
+							return true;
+						}
+					}
+					else if (DependentRecord.IsInstruction())
+					{
+						if (FoundDependencyInProvider(InHierarchy, InDependency, InDependencyProvider, bIsOnActualTopology, CacheKey, DependentRecord))
+						{
+							return true;
+						}
+					}
 				}
-				return true;
 			}
+			return false;
 		}
+	};
+
+	// check the optional dependency map
+	const FRigHierarchyRecord DependentRecord(FRigHierarchyRecord::EType_RigElement, InDependent->GetIndex(), NAME_None);
+	if (Local::FoundDependencyInProvider(this, InDependency, InDependencyProvider, bIsOnActualTopology, CacheKey, DependentRecord))
+	{
+		// we'll only update the caches if we are following edges on the actual topology
+		if(bIsOnActualTopology)
+		{
+			ElementDependencyCache.Get().FindOrAdd(CacheKey, true);
+		}
+		return true;		
 	}
 
 	// we'll only update the caches if we are following edges on the actual topology

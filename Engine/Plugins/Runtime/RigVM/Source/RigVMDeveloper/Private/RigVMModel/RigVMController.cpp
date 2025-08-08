@@ -20133,6 +20133,14 @@ void URigVMController::SendUserFacingNotification(const FString& InMessage, floa
 #endif
 }
 
+void URigVMController::RequestJumpToHyperLink(const URigVMNode* InSubject)
+{
+	if(RequestJumpToHyperlinkDelegate.IsBound())
+	{
+		RequestJumpToHyperlinkDelegate.Execute(InSubject);
+	}
+}
+
 void URigVMController::CreateDefaultValueForStructIfRequired(UScriptStruct* InStruct, FString& InOutDefaultValue)
 {
 	if (InStruct != nullptr)

@@ -133,6 +133,8 @@ public:
 		, ControlRig(nullptr)
 		, RigModulePrefix()
 		, RigModulePrefixHash(0)
+		, RigModuleInstance(nullptr)
+		, Records(&RecordsStorage)
 	{
 	}
 
@@ -242,8 +244,40 @@ public:
 	URigHierarchy* Hierarchy;
 	UControlRig* ControlRig;
 	
-	mutable TArray<FInstructionRecord> ReadRecords;
-	mutable TArray<FInstructionRecord> WrittenRecords;
+	void AddReadInstructionRecord(const FInstructionRecord& InRecord) const
+	{
+		check(Records);
+		Records->ReadRecords.Add(InRecord);
+		Records->ReadRecordsHash = HashCombine(Records->ReadRecordsHash, GetTypeHash(InRecord));
+	}
+
+	void AddWrittenInstructionRecord(const FInstructionRecord& InRecord) const
+	{
+		check(Records);
+		Records->WrittenRecords.Add(InRecord);
+		Records->WrittenRecordsHash = HashCombine(Records->WrittenRecordsHash, GetTypeHash(InRecord));
+	}
+
+	void ResetInstructionRecords() const
+	{
+		// only reset the memory we own.
+		// (ignore the Records pointer since it may point to unowned memory)
+		RecordsStorage.ReadRecords.Reset();
+		RecordsStorage.WrittenRecords.Reset();
+		RecordsStorage.ReadRecordsHash = RecordsStorage.WrittenRecordsHash = 0;
+	}
+
+	uint32 GetInstructionRecordsHash() const
+	{
+		check(Records);
+		return HashCombine(Records->ReadRecordsHash, Records->WrittenRecordsHash);
+	}
+
+	const FInstructionRecordContainer& GetInstructionRecords() const
+	{
+		check(Records);
+		return *Records;
+	}
 
 #if WITH_EDITOR
 	virtual void Report(const FRigVMLogSettings& InLogSettings, const FName& InFunctionName, int32 InInstructionIndex, const FString& InMessage) const override
@@ -267,6 +301,9 @@ private:
 	FString RigRootModulePrefix;
 	uint32 RigModulePrefixHash;
 	const FRigModuleInstance* RigModuleInstance;
+
+	mutable FInstructionRecordContainer RecordsStorage;
+	mutable FInstructionRecordContainer* Records;
 
 	friend class FControlRigExecuteContextRigModuleGuard;
 	friend class UModularRig;

@@ -115,19 +115,8 @@ void UControlRig::ResetRecordedTransforms(const FName& InEventName)
 	{
 		if(Hierarchy->bRecordInstructionsAtRuntime)
 		{
-			bool bResetRecordedTransforms = SupportsEvent(InEventName);
-			if(InEventName == FRigUnit_PostBeginExecution::EventName ||
-				InEventName == FRigUnit_PreBeginExecution::EventName)
-			{
-				bResetRecordedTransforms = false;
-			}
-			
-			if(bResetRecordedTransforms)
-			{
-				FControlRigExecuteContext& PublicData = GetRigVMExtendedExecuteContext().GetPublicData<FControlRigExecuteContext>();
-				PublicData.ReadRecords.Reset();
-				PublicData.WrittenRecords.Reset();
-			}
+			FControlRigExecuteContext& PublicData = GetRigVMExtendedExecuteContext().GetPublicData<FControlRigExecuteContext>();
+			PublicData.ResetInstructionRecords();
 		}
 	}
 }
@@ -1126,7 +1115,10 @@ bool UControlRig::Execute(const FName& InEventName)
 		}
 		
 		RecordTransformsPerInstructionGuard = MakeShared<TGuardValue<bool>>(Hierarchy->bRecordInstructionsAtRuntime, bRecordInstructionsAtRuntime);
-		ResetRecordedTransforms(InEventName);
+		if (!bIsEventInQueue || bIsEventFirstInQueue)
+		{
+			ResetRecordedTransforms(InEventName);
+		}
 #endif
 	}
 

@@ -644,6 +644,9 @@ void UModularRig::ExecuteQueue()
 				RigPublicContext.RuntimeSettings = PublicContext.RuntimeSettings;
 
 #if WITH_EDITOR
+				// redirect the records to be recorded to the top level context
+				const TGuardValue<FInstructionRecordContainer*> RecordsGuard(RigPublicContext.Records, PublicContext.Records);
+				
 				if (!FirstModuleEvent.Contains(ModuleInstance))
 				{
 					//ModuleRig->InstructionVisitInfo.FirstEntryEventInQueue = ExecutionElement.EventName;

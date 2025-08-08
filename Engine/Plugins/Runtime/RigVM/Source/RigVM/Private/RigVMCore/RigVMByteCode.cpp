@@ -1677,6 +1677,42 @@ TArray<int32> FRigVMByteCode::GetInstructionsForOperand(const FRigVMOperand& InO
 	return InstructionIndices;
 }
 
+#if WITH_EDITOR
+
+TArray<int32> FRigVMByteCode::GetInstructionsForInputOperand(const FRigVMOperand& InOperand) const
+{
+	TArray<int32> InstructionIndices;
+	
+	const FRigVMInstructionArray Instructions = GetInstructions();
+	for(int32 InstructionIndex = 0; InstructionIndex < GetNumInstructions(); InstructionIndex++)
+	{
+		if(InputOperandsPerInstruction[InstructionIndex].Contains(InOperand))
+		{
+			InstructionIndices.Add(InstructionIndex);
+		}
+
+	}
+	return InstructionIndices;
+}
+
+TArray<int32> FRigVMByteCode::GetInstructionsForOutputOperand(const FRigVMOperand& InOperand) const
+{
+	TArray<int32> InstructionIndices;
+	
+	const FRigVMInstructionArray Instructions = GetInstructions();
+	for(int32 InstructionIndex = 0; InstructionIndex < GetNumInstructions(); InstructionIndex++)
+	{
+		if(OutputOperandsPerInstruction[InstructionIndex].Contains(InOperand))
+		{
+			InstructionIndices.Add(InstructionIndex);
+		}
+
+	}
+	return InstructionIndices;
+}
+
+#endif
+
 int32 FRigVMByteCode::GetOpAlignment(ERigVMOpCode InOpCode)
 {
 	switch (InOpCode)

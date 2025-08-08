@@ -10,7 +10,13 @@ const TRigHierarchyDependencyMap& FEmptyRigDependenciesProvider::GetRigHierarchy
 	return Empty;
 }
 
-FRigDependenciesProviderForVM::FRigDependenciesProviderForVM(UControlRig* InControlRig, FName InEventName)
+const TRigHierarchyDependencyMap& FEmptyRigDependenciesProvider::GetReverseRigHierarchyDependencies() const
+{
+	static const TRigHierarchyDependencyMap Empty;
+	return Empty;
+}
+
+FRigDependenciesProviderForVM::FRigDependenciesProviderForVM(UControlRig* InControlRig, const FName& InEventName)
 	: WeakControlRig(InControlRig)
 	, EventName(InEventName)
 {}
@@ -40,186 +46,53 @@ const TRigHierarchyDependencyMap& FRigDependenciesProviderForVM::GetRigHierarchy
 		return Empty;
 	}
 
-	uint32 NewHash = 0; 
-	auto LazyGetTopologyHash = [Hierarchy, &NewHash]()
-	{
-		if (NewHash == 0)
-		{
-			// NOTE: GetTopologyVersion() is used to track simple topology changes (GetTopologyHash() is probably more complete but also slower)
-			NewHash = Hierarchy->GetTopologyVersion();
-		}
-		return NewHash;
-	};
-
 	const FRigVMExtendedExecuteContext& ExtendedExecuteContext = ControlRig->GetRigVMExtendedExecuteContext();
 	const FControlRigExecuteContext& Context = ExtendedExecuteContext.GetPublicData<FControlRigExecuteContext>();
-	
-	if (!CachedDependencies.IsEmpty() && TopologyHash == LazyGetTopologyHash())
+	const uint32 CurrentRecordsHash = Context.GetInstructionRecordsHash(); 
+	if (!CachedDependencies.IsEmpty() && RecordsHash == CurrentRecordsHash)
 	{
 		return CachedDependencies;
 	}
 	
-	FName EventNameToUse = EventName;
-	if(EventNameToUse.IsNone())
-	{
-		EventNameToUse = FRigUnit_BeginExecution().GetEventName();
-	}
-
 	CachedDependencies.Reset();
-	
-	const FRigVMInstructionArray Instructions = VM->GetByteCode().GetInstructions();
 
-	// if the VM doesn't implement the given event
-	if(!VM->ContainsEntry(EventNameToUse))
-	{
-		return Empty;
-	}
+	ComputeDependencies(Context, VM, NAME_None, CachedDependencies);
 
-	// only represent instruction for a given event
-	const int32 EntryIndex = VM->GetByteCode().FindEntryIndex(EventNameToUse);
-	const int32 EntryInstructionIndex = VM->GetByteCode().GetEntry(EntryIndex).InstructionIndex;
-
-	TMap<FRigVMOperand, TArray<int32>> OperandToInstructions;
-
-	for(int32 InstructionIndex = EntryInstructionIndex; InstructionIndex < Instructions.Num(); InstructionIndex++)
-	{
-		// early exit since following instructions belong to another event
-		if(Instructions[InstructionIndex].OpCode == ERigVMOpCode::Exit)
-		{
-			break;
-		}
-
-		const FRigVMOperandArray InputOperands = VM->GetByteCode().GetInputOperands(InstructionIndex);
-		for(const FRigVMOperand InputOperand : InputOperands)
-		{
-			const FRigVMOperand InputOperandNoRegisterOffset(InputOperand.GetMemoryType(), InputOperand.GetRegisterIndex());
-			OperandToInstructions.FindOrAdd(InputOperandNoRegisterOffset).Add(InstructionIndex);
-		}
-	}
-
-	TArray<TArray<FInstructionRecord>> ReadRecordsPerInstruction, WrittenRecordsPerInstruction;
-	
-	// Find the max instruction index
-	{
-		/** TODO: UE-207320
-		 * This function needs to be rewritten to account for modular rigs. Rig Hierarchies will have reads/writes coming from
-		 * different VMs, so we cannot depend on the algorithm used in this function to find dependencies. */
-		
-		int32 MaxInstructionIndex = Instructions.Num();
-		for(int32 RecordType = 0; RecordType < 2; RecordType++)
-		{
-			const TArray<FInstructionRecord>& Records = RecordType == 0 ? Context.ReadRecords : Context.WrittenRecords; 
-			for(int32 RecordIndex = 0; RecordIndex < Records.Num(); RecordIndex++)
-			{
-				const FInstructionRecord& Record = Records[RecordIndex];
-				MaxInstructionIndex = FMath::Max(MaxInstructionIndex, Record.InstructionIndex);
-			}
-		}
-		ReadRecordsPerInstruction.AddZeroed(MaxInstructionIndex+1);
-		WrittenRecordsPerInstruction.AddZeroed(MaxInstructionIndex+1);
-	}
-
-	// fill lookup tables per instruction / element
-	for(int32 RecordType = 0; RecordType < 2; RecordType++)
-	{
-		const TArray<FInstructionRecord>& Records = RecordType == 0 ? Context.ReadRecords : Context.WrittenRecords; 
-		TArray<TArray<FInstructionRecord>>& PerInstruction = RecordType == 0 ? ReadRecordsPerInstruction : WrittenRecordsPerInstruction;
-
-		for(int32 RecordIndex = 0; RecordIndex < Records.Num(); RecordIndex++)
-		{
-			const FInstructionRecord& Record = Records[RecordIndex];
-			PerInstruction[Record.InstructionIndex].Add(Record);
-		}
-	}
-
-	// for each read transform on an instruction
-	// follow the operands to the next instruction affected by it
-	TArray<FInstructionRecord> FilteredRecords;
-	TArray<int32> InstructionsToVisit;
-
-	for(int32 InstructionIndex = EntryInstructionIndex; InstructionIndex < Instructions.Num(); InstructionIndex++)
-	{
-		// early exit since following instructions belong to another event
-		if(Instructions[InstructionIndex].OpCode == ERigVMOpCode::Exit)
-		{
-			break;
-		}
-
-		const TArray<FInstructionRecord>& ReadRecords = ReadRecordsPerInstruction[InstructionIndex];
-		if(ReadRecords.IsEmpty())
-		{
-			continue;
-		}
-
-		FilteredRecords.Reset();
-
-		for(int32 ReadRecordIndex = 0; ReadRecordIndex < ReadRecords.Num(); ReadRecordIndex++)
-		{
-			InstructionsToVisit.Reset();
-			InstructionsToVisit.Add(InstructionIndex);
-
-			for(int32 InstructionToVisitIndex = 0; InstructionToVisitIndex < InstructionsToVisit.Num(); InstructionToVisitIndex++)
-			{
-				const int32 InstructionToVisit = InstructionsToVisit[InstructionToVisitIndex];
-
-				const TArray<FInstructionRecord>& WrittenRecords = WrittenRecordsPerInstruction[InstructionToVisit];
-				for(int32 WrittenRecordIndex = 0; WrittenRecordIndex < WrittenRecords.Num(); WrittenRecordIndex++)
-				{
-					const FInstructionRecord& WrittenRecord = WrittenRecords[WrittenRecordIndex];
-
-					// for the first instruction in this pass let's only care about
-					// written transforms which have not been read before
-					if(InstructionToVisitIndex == 0)
-					{
-						if(ReadRecords.Contains(WrittenRecord))
-						{
-							continue;
-						}
-					}
-
-					// store the filtered records for any instruction here
-					// by clearing the instruction index field.
-					FInstructionRecord SimplifiedRecord = WrittenRecord;
-					SimplifiedRecord.InstructionIndex = INDEX_NONE;
-					FilteredRecords.AddUnique(SimplifiedRecord);
-				}
-
-				FRigVMOperandArray OutputOperands = VM->GetByteCode().GetOutputOperands(InstructionToVisit);
-				for(const FRigVMOperand OutputOperand : OutputOperands)
-				{
-					const FRigVMOperand OutputOperandNoRegisterOffset(OutputOperand.GetMemoryType(), OutputOperand.GetRegisterIndex());
-
-					if(const TArray<int32>* InstructionsWithInputOperand = OperandToInstructions.Find(OutputOperandNoRegisterOffset))
-					{
-						for(int32 InstructionWithInputOperand : *InstructionsWithInputOperand)
-						{
-							InstructionsToVisit.AddUnique(InstructionWithInputOperand);
-						}
-					}
-				}
-			}
-		}
-		
-		for(const FInstructionRecord& ReadRecord : ReadRecords)
-		{
-			for(const FInstructionRecord& FilteredRecord : FilteredRecords)
-			{
-				// only create dependencies for reads and writes that are on the same slice
-				if(ReadRecord != FilteredRecord && ReadRecord.SliceIndex == FilteredRecord.SliceIndex)
-				{
-					const FRigHierarchyRecord SourceHierarchyRecord(ReadRecord.ElementIndex, ReadRecord.MetadataName);
-					const FRigHierarchyRecord TargetHierarchyRecord(FilteredRecord.ElementIndex, FilteredRecord.MetadataName);
-					CachedDependencies.FindOrAdd(TargetHierarchyRecord).AddUnique(SourceHierarchyRecord);
-				}
-			}
-		}
-	}
-
-	TopologyHash = NewHash;
+	RecordsHash = CurrentRecordsHash;
+	ReverseRecordsHash = UINT32_MAX;
 	
 #endif
 
 	return CachedDependencies;
+}
+
+const TRigHierarchyDependencyMap& FRigDependenciesProviderForVM::GetReverseRigHierarchyDependencies() const
+{
+	const TRigHierarchyDependencyMap& Dependencies = GetRigHierarchyDependencies();
+	if (ReverseRecordsHash == RecordsHash)
+	{
+		return CachedReverseDependencies;
+	}
+
+	CachedReverseDependencies.Reset();
+	CachedReverseDependencies.Reserve(Dependencies.Num());
+	for (const TPair<FRigHierarchyRecord, TSet<FRigHierarchyRecord>>& Pair : Dependencies)
+	{
+		for (const FRigHierarchyRecord& DependentRecord : Pair.Value)
+		{
+			CachedReverseDependencies.FindOrAdd(DependentRecord).Add(Pair.Key);
+		}
+	}
+
+	ReverseRecordsHash = RecordsHash;
+	return CachedReverseDependencies;
+}
+
+void FRigDependenciesProviderForVM::InvalidateCache()
+{
+	CachedDependencies.Reset();
+	CachedReverseDependencies.Reset();
+	RecordsHash = ReverseRecordsHash = UINT32_MAX;
 }
 
 UControlRig* FRigDependenciesProviderForVM::GetControlRig() const
@@ -231,26 +104,213 @@ UControlRig* FRigDependenciesProviderForVM::GetControlRig() const
 	return nullptr;
 }
 
-FRigDependenciesProviderForControlRig::FRigDependenciesProviderForControlRig(UControlRig* InControlRig, FName InEventName)
-	: FRigDependenciesProviderForVM(InControlRig, InEventName)
+void FRigDependenciesProviderForVM::ComputeDependencies(const FControlRigExecuteContext& InContext, const URigVM* InVM, const FName& InVMName, TRigHierarchyDependencyMap& OutDependencies) const
 {
-	if (const UControlRig* ControlRig = GetControlRig())
+#if WITH_EDITOR
+	
+	FName EventNameToUse = EventName;
+	if(EventNameToUse.IsNone())
 	{
-		if (ControlRig->IsA<UModularRig>())
+		EventNameToUse = FRigUnit_BeginExecution().GetEventName();
+	}
+
+	// if the VM doesn't implement the given event
+	if(!InVM->ContainsEntry(EventNameToUse))
+	{
+		return;
+	}
+
+	const FRigVMInstructionArray Instructions = InVM->GetByteCode().GetInstructions();
+	const FInstructionRecordContainer& InstructionRecords = InContext.GetInstructionRecords();
+	TArray<TArray<FInstructionRecord>> ReadRecordsPerInstruction, WrittenRecordsPerInstruction;
+	
+	// Find the max instruction index
+	{
+		int32 MaxInstructionIndex = 0;
+		for(int32 RecordType = 0; RecordType < 2; RecordType++)
 		{
-			// todo
+			const TArray<FInstructionRecord>& Records = RecordType == 0 ? InstructionRecords.ReadRecords : InstructionRecords.WrittenRecords; 
+			for(int32 RecordIndex = 0; RecordIndex < Records.Num(); RecordIndex++)
+			{
+				const FInstructionRecord& Record = Records[RecordIndex];
+				if (Record.VM != InVMName)
+				{
+					continue;
+				}
+				MaxInstructionIndex = FMath::Max(MaxInstructionIndex, Record.InstructionIndex);
+			}
+		}
+		ReadRecordsPerInstruction.AddZeroed(MaxInstructionIndex+1);
+		WrittenRecordsPerInstruction.AddZeroed(MaxInstructionIndex+1);
+	}
+
+	// fill lookup tables per instruction / element
+	for(int32 RecordType = 0; RecordType < 2; RecordType++)
+	{
+		const TArray<FInstructionRecord>& Records = RecordType == 0 ? InstructionRecords.ReadRecords : InstructionRecords.WrittenRecords; 
+		TArray<TArray<FInstructionRecord>>& PerInstruction = RecordType == 0 ? ReadRecordsPerInstruction : WrittenRecordsPerInstruction;
+
+		for(int32 RecordIndex = 0; RecordIndex < Records.Num(); RecordIndex++)
+		{
+			const FInstructionRecord& Record = Records[RecordIndex];
+			if (Record.VM != InVMName)
+			{
+				continue;
+			}
+			PerInstruction[Record.InstructionIndex].Add(Record);
 		}
 	}
+
+	// for each written transform / metadata on an instruction
+	TArray<int32> InstructionsToVisit;
+	TArray<FInstructionRecord> FilteredReadRecords;
+	TArray<TTuple<FRigHierarchyRecord,FRigHierarchyRecord>> ReadRecordsToAddAtEnd;
+	TMap<FRigVMOperand, TArray<int32>> OutputOperandToInstructions;
+
+	for(int32 InstructionIndex = 0; InstructionIndex < Instructions.Num(); InstructionIndex++)
+	{
+		FRigVMOperandArray Operands = InVM->GetByteCode().GetOutputOperands(InstructionIndex);
+		for (const FRigVMOperand& Operand : Operands)
+		{
+			const FRigVMOperand OperandNoRegisterOffset(Operand.GetMemoryType(), Operand.GetRegisterIndex());
+			OutputOperandToInstructions.FindOrAdd(OperandNoRegisterOffset).Add(InstructionIndex);
+		}
+	}
+
+	for(int32 InstructionIndex = 0; InstructionIndex < Instructions.Num(); InstructionIndex++)
+	{
+		if (!WrittenRecordsPerInstruction.IsValidIndex(InstructionIndex))
+		{
+			continue;
+		}
+
+		const TArray<FInstructionRecord>& WrittenRecords = WrittenRecordsPerInstruction[InstructionIndex];
+		if(WrittenRecords.IsEmpty())
+		{
+			continue;
+		}
+
+		FilteredReadRecords.Reset();
+
+		for(int32 WrittenRecordIndex = 0; WrittenRecordIndex < WrittenRecords.Num(); WrittenRecordIndex++)
+		{
+			InstructionsToVisit.Reset();
+			InstructionsToVisit.Add(InstructionIndex);
+
+			for(int32 InstructionToVisitIndex = 0; InstructionToVisitIndex < InstructionsToVisit.Num(); InstructionToVisitIndex++)
+			{
+				const int32 InstructionToVisit = InstructionsToVisit[InstructionToVisitIndex];
+
+				if (ReadRecordsPerInstruction.IsValidIndex(InstructionToVisit))
+				{
+					const TArray<FInstructionRecord>& ReadRecords = ReadRecordsPerInstruction[InstructionToVisit];
+					for(int32 ReadRecordIndex = 0; ReadRecordIndex < ReadRecords.Num(); ReadRecordIndex++)
+					{
+						const FInstructionRecord& ReadRecord = ReadRecords[ReadRecordIndex];
+						FilteredReadRecords.AddUnique(ReadRecord);
+					}
+				}
+
+				FRigVMOperandArray InputOperands = InVM->GetByteCode().GetInputOperands(InstructionToVisit);
+				for(const FRigVMOperand InputOperand : InputOperands)
+				{
+					const FRigVMOperand InputOperandNoRegisterOffset(InputOperand.GetMemoryType(), InputOperand.GetRegisterIndex());
+
+					if(const TArray<int32>* InstructionsWithOutputOperand = OutputOperandToInstructions.Find(InputOperandNoRegisterOffset))
+					{
+						for(int32 InstructionWithOutputOperand : *InstructionsWithOutputOperand)
+						{
+							InstructionsToVisit.AddUnique(InstructionWithOutputOperand);
+						}
+					}
+				}
+			}
+		}
+
+		for(const FInstructionRecord& WrittenRecord : WrittenRecords)
+		{
+			const FRigHierarchyRecord TargetRecord(
+				WrittenRecord.MetadataName.IsNone() ? FRigHierarchyRecord::EType_RigElement : FRigHierarchyRecord::EType_Metadata,
+				WrittenRecord.ElementIndex,
+				WrittenRecord.MetadataName);
+
+			const FRigHierarchyRecord InstructionRecord(
+				FRigHierarchyRecord::EType_Instruction,
+				WrittenRecord.InstructionIndex,
+				WrittenRecord.VM);
+
+			OutDependencies.FindOrAdd(TargetRecord).Add(InstructionRecord);
+
+			for(const FInstructionRecord& FilteredReadRecord : FilteredReadRecords)
+			{
+				const FRigHierarchyRecord SourceRecord(
+					FilteredReadRecord.MetadataName.IsNone() ? FRigHierarchyRecord::EType_RigElement : FRigHierarchyRecord::EType_Metadata,
+					FilteredReadRecord.ElementIndex,
+					FilteredReadRecord.MetadataName);
+
+				ReadRecordsToAddAtEnd.Emplace(InstructionRecord, SourceRecord);
+			}
+		}
+	}
+
+	for (const TTuple<FRigHierarchyRecord,FRigHierarchyRecord>& Pair : ReadRecordsToAddAtEnd)
+	{
+		const FRigHierarchyRecord& Target = Pair.Get<0>();
+		const FRigHierarchyRecord& Source = Pair.Get<1>();
+
+		if (Target.IsInstruction())
+		{
+			if (const TSet<FRigHierarchyRecord>* SourceToTarget = OutDependencies.Find(Source))
+			{
+				if (SourceToTarget->Contains(Target))
+				{
+					continue;
+				}
+			}
+		}
+		
+		OutDependencies.FindOrAdd(Pair.Get<0>()).Add(Pair.Get<1>());
+	}
+
+#endif
+}
+
+FRigDependenciesProviderForControlRig::FRigDependenciesProviderForControlRig(UControlRig* InControlRig, const FName& InEventName)
+	: FRigDependenciesProviderForVM(InControlRig, InEventName)
+{
 }
 
 const TRigHierarchyDependencyMap& FRigDependenciesProviderForControlRig::GetRigHierarchyDependencies() const
 {
-	if (const UControlRig* ControlRig = GetControlRig())
+	if (const UModularRig* ModularRig = Cast<UModularRig>(GetControlRig()))
 	{
-		if (ControlRig->IsA<UModularRig>())
+		const FRigVMExtendedExecuteContext& ExtendedExecuteContext = ModularRig->GetRigVMExtendedExecuteContext();
+		const FControlRigExecuteContext& Context = ExtendedExecuteContext.GetPublicData<FControlRigExecuteContext>();
+		const uint32 CurrentRecordsHash = Context.GetInstructionRecordsHash(); 
+	
+		if (!CachedDependencies.IsEmpty() && RecordsHash == CurrentRecordsHash)
 		{
-			// todo
+			return CachedDependencies;
 		}
+
+		CachedDependencies.Reset();
+		CachedReverseDependencies.Reset();
+		
+		ModularRig->ForEachModule([this, Context](const FRigModuleInstance* InModule) -> bool
+		{
+			if (UControlRig* ModularRig = InModule->GetRig())
+			{
+				if (const URigVM* VM = ModularRig->GetVM())
+				{
+					ComputeDependencies(Context, VM, InModule->Name, CachedDependencies);
+				}
+			}
+			return true;
+		});
+
+		RecordsHash = CurrentRecordsHash;
+		ReverseRecordsHash = UINT32_MAX;
+		return CachedDependencies;
 	}
 	return FRigDependenciesProviderForVM::GetRigHierarchyDependencies();
 }

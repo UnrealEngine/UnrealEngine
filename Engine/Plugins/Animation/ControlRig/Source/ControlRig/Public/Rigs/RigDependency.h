@@ -6,6 +6,7 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "RigDependencyRecords.h"
+#include "Units/RigUnitContext.h"
 
 #define UE_API CONTROLRIG_API
 
@@ -21,6 +22,8 @@ struct IRigDependenciesProvider
 {
 	virtual ~IRigDependenciesProvider() = default;
 	virtual const TRigHierarchyDependencyMap& GetRigHierarchyDependencies() const = 0;
+	virtual const TRigHierarchyDependencyMap& GetReverseRigHierarchyDependencies() const = 0;
+	virtual void InvalidateCache() = 0;
 };
 
 /**
@@ -31,6 +34,8 @@ struct FEmptyRigDependenciesProvider : public IRigDependenciesProvider
 {
 	virtual ~FEmptyRigDependenciesProvider() override = default;
 	UE_API virtual const TRigHierarchyDependencyMap& GetRigHierarchyDependencies() const override;
+	UE_API virtual const TRigHierarchyDependencyMap& GetReverseRigHierarchyDependencies() const;
+	UE_API virtual void InvalidateCache() {}
 };
 
 /**
@@ -40,20 +45,26 @@ struct FEmptyRigDependenciesProvider : public IRigDependenciesProvider
 struct FRigDependenciesProviderForVM : public IRigDependenciesProvider
 {
 	FRigDependenciesProviderForVM() = default;
-	UE_API FRigDependenciesProviderForVM(UControlRig* InControlRig, FName InEventName = NAME_None);
+	UE_API FRigDependenciesProviderForVM(UControlRig* InControlRig, const FName& InEventName = NAME_None);
 	virtual ~FRigDependenciesProviderForVM() override = default;
 	
 	UE_API virtual const TRigHierarchyDependencyMap& GetRigHierarchyDependencies() const override;
+	UE_API virtual const TRigHierarchyDependencyMap& GetReverseRigHierarchyDependencies() const override;
+	UE_API virtual void InvalidateCache() override;
 
 	UE_API UControlRig* GetControlRig() const;
 
 protected:
 
+	void ComputeDependencies(const FControlRigExecuteContext& InContext, const URigVM* InVM, const FName& InVMName, TRigHierarchyDependencyMap& OutDependencies) const;
+
 	TWeakObjectPtr<UControlRig> WeakControlRig = nullptr;
 	FName EventName = NAME_None;
 	
 	mutable TRigHierarchyDependencyMap CachedDependencies;
-	mutable uint32 TopologyHash = 0;
+	mutable TRigHierarchyDependencyMap CachedReverseDependencies;
+	mutable uint32 RecordsHash = 0;
+	mutable uint32 ReverseRecordsHash = 0;
 };
 
 /**
@@ -64,14 +75,10 @@ protected:
 struct FRigDependenciesProviderForControlRig : public FRigDependenciesProviderForVM
 {
 	FRigDependenciesProviderForControlRig() = default;
-	UE_API FRigDependenciesProviderForControlRig(UControlRig* InControlRig, FName InEventName = NAME_None);
+	UE_API FRigDependenciesProviderForControlRig(UControlRig* InControlRig, const FName& InEventName = NAME_None);
 	virtual ~FRigDependenciesProviderForControlRig() override = default;
 	
 	UE_API virtual const TRigHierarchyDependencyMap& GetRigHierarchyDependencies() const override;
-
-protected:
-
-	TMap<FName, TSharedPtr<FRigDependenciesProviderForVM>> ModuleDependencyProviders;
 };
 
 #undef UE_API

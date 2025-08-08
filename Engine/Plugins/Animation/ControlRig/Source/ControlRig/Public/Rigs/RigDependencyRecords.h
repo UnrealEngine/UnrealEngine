@@ -10,40 +10,63 @@
 
 struct FRigHierarchyRecord
 {
+	enum EType
+	{
+		EType_RigElement,
+		EType_Metadata,
+		EType_Instruction,
+		EType_Invalid
+	};
+
 	FRigHierarchyRecord()
-		: Index(INDEX_NONE)
-		, MetadataName(NAME_None)
+		: Type(EType_Invalid)
+		, Index(INDEX_NONE)
+		, Name(NAME_None)
 	{
 	}
 
-	FRigHierarchyRecord(int32 InIndex, const FName& InMetadataName = NAME_None)
-		: Index(InIndex)
-		, MetadataName(InMetadataName)
+	FRigHierarchyRecord(EType InType, int32 InIndex, const FName& InName)
+		: Type(InType)
+		, Index(InIndex)
+		, Name(InName)
 	{
 	}
 	
 	bool IsValid() const
 	{
-		return Index != INDEX_NONE;
+		return Type != EType_Invalid;
 	}
 
 	bool IsElement() const
 	{
-		return IsValid() && MetadataName.IsNone();
+		return Type == EType_RigElement;
 	}
 
 	bool IsMetadata() const
 	{
-		return IsValid() && !MetadataName.IsNone();
+		return Type == EType_Metadata;
+	}
+
+	bool IsInstruction() const
+	{
+		return Type == EType_Instruction;
 	}
 
 	bool operator==(const FRigHierarchyRecord& InRecord) const
 	{
-		return Index == InRecord.Index && MetadataName == InRecord.MetadataName;
+		return Type == InRecord.Type && Index == InRecord.Index && Name == InRecord.Name;
 	}
 
 	bool operator <(const FRigHierarchyRecord& InRecord) const
 	{
+		if (Type < InRecord.Type)
+		{
+			return true;
+		}
+		if (Type > InRecord.Type)
+		{
+			return false;
+		}
 		if (Index < InRecord.Index)
 		{
 			return true;
@@ -52,11 +75,19 @@ struct FRigHierarchyRecord
 		{
 			return false;
 		}
-		return MetadataName.Compare(InRecord.MetadataName) < 0;
+		return Name.Compare(InRecord.Name) < 0;
 	}
 
 	bool operator >(const FRigHierarchyRecord& InRecord) const
 	{
+		if (Type > InRecord.Type)
+		{
+			return true;
+		}
+		if (Type < InRecord.Type)
+		{
+			return false;
+		}
 		if (Index > InRecord.Index)
 		{
 			return true;
@@ -65,19 +96,21 @@ struct FRigHierarchyRecord
 		{
 			return false;
 		}
-		return MetadataName.Compare(InRecord.MetadataName) > 0;
+		return Name.Compare(InRecord.Name) > 0;
 	}
 
+	EType Type;
 	int32 Index;
-	FName MetadataName;
+	FName Name;
 };
 
-typedef TMap<FRigHierarchyRecord, TArray<FRigHierarchyRecord>> TRigHierarchyDependencyMap;
-typedef TPair<FRigHierarchyRecord, TArray<FRigHierarchyRecord>> TRigHierarchyDependencyMapPair;
+typedef TMap<FRigHierarchyRecord, TSet<FRigHierarchyRecord>> TRigHierarchyDependencyMap;
+typedef TPair<FRigHierarchyRecord, TSet<FRigHierarchyRecord>> TRigHierarchyDependencyMapPair;
 
 inline uint32 GetTypeHash(const FRigHierarchyRecord& InRecord)
 {
-	return HashCombine(GetTypeHash(InRecord.Index), GetTypeHash(InRecord.MetadataName));
+	return HashCombine(GetTypeHash(static_cast<int32>(InRecord.Type)),
+		HashCombine(GetTypeHash(InRecord.Index), GetTypeHash(InRecord.Name)));
 }
 
 struct FInstructionRecord
@@ -86,17 +119,15 @@ struct FInstructionRecord
 		: InstructionIndex(INDEX_NONE)
 		, SliceIndex(INDEX_NONE)
 		, ElementIndex(INDEX_NONE)
-		, TransformType(ERigTransformType::CurrentLocal)
 		, VM(NAME_None)
 		, MetadataName(NAME_None)
 	{
 	}
 
-	FInstructionRecord(int32 InInstructionIndex, int32 InSliceIndex, int32 InElementIndex, ERigTransformType::Type InTransformType, const FName& InVM = NAME_None, const FName& InMetadataName = NAME_None)
+	FInstructionRecord(int32 InInstructionIndex, int32 InSliceIndex, int32 InElementIndex, const FName& InVM = NAME_None, const FName& InMetadataName = NAME_None)
 		:InstructionIndex(InInstructionIndex)
 		, SliceIndex(InSliceIndex)
 		, ElementIndex(InElementIndex)
-		, TransformType(InTransformType)
 		, VM(InVM)
 		, MetadataName(InMetadataName)
 	{
@@ -107,7 +138,6 @@ struct FInstructionRecord
 		return InstructionIndex == InRecord.InstructionIndex &&
 			SliceIndex == InRecord.SliceIndex &&
 			ElementIndex == InRecord.ElementIndex &&
-			TransformType == InRecord.TransformType &&
 			VM == InRecord.VM &&
 			MetadataName == InRecord.MetadataName;
 	}
@@ -135,14 +165,6 @@ struct FInstructionRecord
 			return true;
 		}
 		if (ElementIndex > InRecord.ElementIndex)
-		{
-			return false;
-		}
-		if (TransformType < InRecord.TransformType)
-		{
-			return true;
-		}
-		if (TransformType > InRecord.TransformType)
 		{
 			return false;
 		}
@@ -184,14 +206,6 @@ struct FInstructionRecord
 		{
 			return false;
 		}
-		if (TransformType > InRecord.TransformType)
-		{
-			return true;
-		}
-		if (TransformType < InRecord.TransformType)
-		{
-			return false;
-		}
 		const int32 VMComp = VM.Compare(InRecord.VM);
 		if (VMComp > 0)
 		{
@@ -207,7 +221,6 @@ struct FInstructionRecord
 	int32 InstructionIndex;
 	int32 SliceIndex;
 	int32 ElementIndex;
-	ERigTransformType::Type TransformType;
 	FName VM;
 	FName MetadataName;
 };
@@ -216,7 +229,6 @@ inline uint32 GetTypeHash(const FInstructionRecord& InRecord)
 {
 	uint32 Hash = HashCombine(GetTypeHash(InRecord.InstructionIndex), GetTypeHash(InRecord.SliceIndex));
 	Hash = HashCombine(Hash, GetTypeHash(InRecord.ElementIndex));
-	Hash = HashCombine(Hash, GetTypeHash(static_cast<int32>(InRecord.TransformType)));
 	Hash = HashCombine(Hash, GetTypeHash(InRecord.VM));
 	Hash = HashCombine(Hash, GetTypeHash(InRecord.MetadataName));
 	return Hash;
@@ -224,5 +236,19 @@ inline uint32 GetTypeHash(const FInstructionRecord& InRecord)
 
 typedef TMap<FInstructionRecord, TArray<FInstructionRecord>> TInstructionRecordMap;
 typedef TPair<FInstructionRecord, TArray<FInstructionRecord>> TInstructionRecordMapPair;
+
+struct FInstructionRecordContainer
+{
+	FInstructionRecordContainer()
+		: ReadRecordsHash(UINT32_MAX)
+		, WrittenRecordsHash(UINT32_MAX)
+	{
+	}
+	
+	mutable TArray<FInstructionRecord> ReadRecords;
+	mutable TArray<FInstructionRecord> WrittenRecords;
+	mutable uint32 ReadRecordsHash;
+	mutable uint32 WrittenRecordsHash;
+};
 
 #undef UE_API

@@ -1262,6 +1262,7 @@ public:
 	UE_API void ReportAndNotifyError(const FString& InMessage) const;
 	UE_API void ReportPinTypeChange(URigVMPin* InPin, const FString& InNewCPPType);
 	UE_API void SendUserFacingNotification(const FString& InMessage, float InDuration = 0.f, const UObject* InSubject = nullptr, const FName& InBrushName = TEXT("MessageLog.Warning")) const;
+	UE_API void RequestJumpToHyperLink(const URigVMNode* InSubject);
 
 	template <typename... Types>
 	void ReportInfof(UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args) const
