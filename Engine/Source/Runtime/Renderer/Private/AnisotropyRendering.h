@@ -57,5 +57,6 @@ protected:
 		);
 };
 
-bool ShouldRenderAnisotropyPass(const FViewInfo& Views);
+bool ShouldRenderAnisotropicLighting(const FViewInfo& View);
+bool ShouldRenderAnisotropyPass(const FViewInfo& View);
 bool ShouldRenderAnisotropyPass(TArrayView<FViewInfo> Views);
