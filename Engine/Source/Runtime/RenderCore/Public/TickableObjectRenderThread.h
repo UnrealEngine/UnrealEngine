@@ -1,13 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-	TickableObjectRenderThread.h: Rendering thread tickable object definition.
-=============================================================================*/
-
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Stats/Stats.h"
+
+class FRHICommandListImmediate;
 
 /**
  * This class provides common registration for render thread tickable objects. It is an
@@ -43,9 +41,8 @@ public:
 	 *
 	 * @param bRegisterImmediately true if the object should be registered immediately.
 	 */
-	FTickableObjectRenderThread(bool bRegisterImmediately=true, bool bInHighFrequency=false) :
-		bRegistered(false),
-		bHighFrequency(bInHighFrequency)
+	FTickableObjectRenderThread(bool bRegisterImmediately=true, bool bInHighFrequency=false)
+		: bHighFrequency(bInHighFrequency)
 	{
 		if(bRegisterImmediately)
 		{
@@ -105,7 +102,7 @@ public:
 	 *
 	 * @param DeltaTime	Game time passed since the last call.
 	 */
-	virtual void Tick( float DeltaTime ) = 0;
+	virtual void Tick(FRHICommandListImmediate& RHICmdList, float DeltaTime) = 0;
 
 	/** return the stat id to use for this tickable **/
 	virtual TStatId GetStatId() const = 0;
@@ -132,7 +129,11 @@ public:
 	}
 
 private:
-	bool bRegistered;
-	bool bHighFrequency;
+	bool bRegistered = false;
+	const bool bHighFrequency;
 };
 
+extern RENDERCORE_API void TickRenderingTickables(FRHICommandListImmediate& RHICmdList);
+
+UE_DEPRECATED(5.7, "TickRenderingTickables needs a command list")
+extern RENDERCORE_API void TickRenderingTickables();

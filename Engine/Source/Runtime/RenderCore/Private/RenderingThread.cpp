@@ -151,61 +151,6 @@ FAutoConsoleVariable CVarRenderCommandPipeMode(
  * Tick all rendering thread tickable objects
  */
 
-/** Static array of tickable objects that are ticked from rendering thread*/
-FTickableObjectRenderThread::FRenderingThreadTickableObjectsArray FTickableObjectRenderThread::RenderingThreadTickableObjects;
-FTickableObjectRenderThread::FRenderingThreadTickableObjectsArray FTickableObjectRenderThread::RenderingThreadHighFrequencyTickableObjects;
-
-void TickHighFrequencyTickables(double CurTime)
-{
-	static double LastHighFreqTime = FPlatformTime::Seconds();
-	float DeltaSecondsHighFreq = float(CurTime - LastHighFreqTime);
-
-	// tick any high frequency rendering thread tickables.
-	for (int32 ObjectIndex = 0; ObjectIndex < FTickableObjectRenderThread::RenderingThreadHighFrequencyTickableObjects.Num(); ObjectIndex++)
-	{
-		FTickableObjectRenderThread* TickableObject = FTickableObjectRenderThread::RenderingThreadHighFrequencyTickableObjects[ObjectIndex];
-		// make sure it wants to be ticked and the rendering thread isn't suspended
-		if (TickableObject->IsTickable())
-		{
-			STAT(FScopeCycleCounter(TickableObject->GetStatId());)
-				TickableObject->Tick(DeltaSecondsHighFreq);
-		}
-	}
-
-	LastHighFreqTime = CurTime;
-}
-
-void TickRenderingTickables()
-{
-	static double LastTickTime = FPlatformTime::Seconds();
-	
-
-	// calc how long has passed since last tick
-	double CurTime = FPlatformTime::Seconds();
-	float DeltaSeconds = float(CurTime - LastTickTime);
-		
-	TickHighFrequencyTickables(CurTime);
-
-	if (DeltaSeconds < (1.f/GRenderingThreadMaxIdleTickFrequency))
-	{
-		return;
-	}
-
-	// tick any rendering thread tickables
-	for (int32 ObjectIndex = 0; ObjectIndex < FTickableObjectRenderThread::RenderingThreadTickableObjects.Num(); ObjectIndex++)
-	{
-		FTickableObjectRenderThread* TickableObject = FTickableObjectRenderThread::RenderingThreadTickableObjects[ObjectIndex];
-		// make sure it wants to be ticked and the rendering thread isn't suspended
-		if (TickableObject->IsTickable())
-		{
-			STAT(FScopeCycleCounter(TickableObject->GetStatId());)
-			TickableObject->Tick(DeltaSeconds);
-		}
-	}
-	// update the last time we ticked
-	LastTickTime = CurTime;
-}
-
 /** How many cycles the renderthread used (excluding idle time). It's set once per frame in FViewport::Draw. */
 uint32 GRenderThreadTime = 0;
 /** How many cycles of wait time renderthread used. It's set once per frame in FViewport::Draw. */
@@ -532,14 +477,14 @@ public:
 			{
 				OutstandingHeartbeats.Increment();
 				ENQUEUE_RENDER_COMMAND(HeartbeatTickTickables)(
-					[](FRHICommandList& RHICmdList)
+					[](FRHICommandListImmediate& RHICmdList)
 					{
 						OutstandingHeartbeats.Decrement();
 						// make sure that rendering thread tickables get a chance to tick, even if the render thread is starving
 						// but if GSuspendRenderingTickables is != 0 a flush is happening so don't tick during it
 						if (!GSuspendRenderingTickables.Load(EMemoryOrder::Relaxed))
 						{
-							TickRenderingTickables();
+							TickRenderingTickables(RHICmdList);
 						}
 					});
 			}

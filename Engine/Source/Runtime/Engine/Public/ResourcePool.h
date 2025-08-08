@@ -280,7 +280,7 @@ public:
 	}
 	
 public: // From FTickableObjectRenderThread
-	virtual void Tick( float DeltaTime ) override
+	virtual void Tick(FRHICommandListImmediate& RHICmdList,  float DeltaTime ) override
 	{
 		ensure(IsInRenderingThread());
 

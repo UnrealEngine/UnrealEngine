@@ -244,7 +244,7 @@ void FPreLoadScreenSlateSynchMechanism::RunMainLoop_SlateThread()
 						{
 							if (SyncMech->IsSlateMainLoopRunning_AnyThread())
 							{
-								FPreLoadScreenManager::StaticRenderTick_RenderThread();
+								FPreLoadScreenManager::StaticRenderTick_RenderThread(RHICmdList);
 							}
 
 							EnqueueRenderEvent->Trigger();

@@ -87,7 +87,7 @@ public:
 	virtual void ForceCompletion() = 0;
 
 	/** Code run every tick for any additional per tick handling of playing the movie. Returns true if done. */
-	virtual bool Tick(float DeltaTime) = 0;
+	virtual bool Tick(FRHICommandListBase& RHICmdList, float DeltaTime) = 0;
 
 	/** Gets a viewport interface which will be used to draw the movie. */
 	virtual TSharedPtr<class ISlateViewport> GetViewportInterface() = 0;

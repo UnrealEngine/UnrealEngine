@@ -377,18 +377,18 @@ void FPreLoadScreenManager::HandleCustomSplashScreenPlay()
 	}
 }
 
-void FPreLoadScreenManager::StaticRenderTick_RenderThread()
+void FPreLoadScreenManager::StaticRenderTick_RenderThread(FRHICommandListImmediate& RHICmdList)
 {
 	LLM_SCOPE(ELLMTag::RenderingThreadMemory);
 	check(IsInRenderingThread());
 
 	if (ensure(FPreLoadScreenManager::Get())) // The manager should clear the slate render thread before closing
 	{
-		FPreLoadScreenManager::Get()->RenderTick_RenderThread();
+		FPreLoadScreenManager::Get()->RenderTick_RenderThread(RHICmdList);
 	}
 }
 
-void FPreLoadScreenManager::RenderTick_RenderThread()
+void FPreLoadScreenManager::RenderTick_RenderThread(FRHICommandListImmediate& RHICmdList)
 {
 	//Calculate tick time
 	const double CurrentTime = FPlatformTime::Seconds();
@@ -404,9 +404,9 @@ void FPreLoadScreenManager::RenderTick_RenderThread()
 		if (MainWindow.IsValid() && VirtualRenderWindow.IsValid() && !PinnedActivePreloadScreen->IsDone())
 		{
 			GFrameNumberRenderThread++;
-			PinnedActivePreloadScreen->RenderTick(DeltaTime);
-			GRHICommandList.GetImmediateCommandList().EndFrame();
-			GRHICommandList.GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
+			PinnedActivePreloadScreen->RenderTick(RHICmdList, DeltaTime);
+			RHICmdList.EndFrame();
+			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 		}
 	}
 }
@@ -565,7 +565,7 @@ void FPreLoadScreenManager::EarlyPlayRenderFrameTick()
 						GFrameNumberRenderThread++;
 
 						bHasRenderPreLoadScreenFrame_RenderThread = true;
-						PinnedActivePreloadScreen->RenderTick(SlateDeltaTime);
+						PinnedActivePreloadScreen->RenderTick(RHICmdList, SlateDeltaTime);
 					}
 				});
 
@@ -579,8 +579,8 @@ void FPreLoadScreenManager::EarlyPlayRenderFrameTick()
 				{
 					// this is still valid because we do a FlushRenderingCommands in StopPreLoadScreen
 					bHasRenderPreLoadScreenFrame_RenderThread = false;
-					GRHICommandList.GetImmediateCommandList().EndFrame();
-					GRHICommandList.GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
+					RHICmdList.EndFrame();
+					RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 				});
 		}
 	}

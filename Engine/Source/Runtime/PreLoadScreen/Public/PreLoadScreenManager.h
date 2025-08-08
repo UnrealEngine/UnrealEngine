@@ -91,8 +91,8 @@ protected:
 	PRELOADSCREEN_API void PlatformSpecificGameLogicFrameTick();
 
 	//Creates a tick on the Render Thread that we run every
-	static PRELOADSCREEN_API void StaticRenderTick_RenderThread();
-	PRELOADSCREEN_API void RenderTick_RenderThread();
+	static PRELOADSCREEN_API void StaticRenderTick_RenderThread(FRHICommandListImmediate& RHICmdList);
+	PRELOADSCREEN_API void RenderTick_RenderThread(FRHICommandListImmediate& RHICmdList);
 
     /*** These functions describe how everything is handled during an non-Early PreLoadPlay. Everything is handled asynchronously in this case with a standalone renderer ***/
 	PRELOADSCREEN_API void HandleEngineLoadingPlay();

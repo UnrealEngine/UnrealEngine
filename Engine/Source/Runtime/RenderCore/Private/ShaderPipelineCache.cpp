@@ -1785,7 +1785,7 @@ bool FShaderPipelineCache::IsTickable() const
 		);
 }
 
-void FShaderPipelineCache::Tick(float DeltaTime)
+void FShaderPipelineCache::Tick(FRHICommandListImmediate& RHICmdList, float DeltaTime)
 {
 	LLM_SCOPE(ELLMTag::Shaders);
 	FScopeLock Lock(&Mutex);
@@ -1862,6 +1862,12 @@ void FShaderPipelineCache::Tick(float DeltaTime)
 	{
 		CurrentCacheTask->Tick(DeltaTime);
 	}
+}
+
+// DEPRECATED
+void FShaderPipelineCache::Tick(float DeltaTime)
+{
+	Tick(FRHICommandListImmediate::Get(), DeltaTime);
 }
 
 void FShaderPipelineCacheTask::Tick(float DeltaTime)

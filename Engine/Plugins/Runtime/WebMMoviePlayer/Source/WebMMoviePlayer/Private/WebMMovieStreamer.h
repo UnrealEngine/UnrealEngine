@@ -30,7 +30,7 @@ public:
 	//~ IMediaOutput interface
 	virtual bool Init(const TArray<FString>& InMoviePaths, TEnumAsByte<EMoviePlaybackType> InPlaybackType) override;
 	virtual void ForceCompletion() override;
-	virtual bool Tick(float InDeltaTime) override;
+	virtual bool Tick(FRHICommandListBase& RHICmdList, float InDeltaTime) override;
 	virtual TSharedPtr<class ISlateViewport> GetViewportInterface() override;
 	virtual float GetAspectRatio() const override;
 	virtual FString GetMovieName() override;

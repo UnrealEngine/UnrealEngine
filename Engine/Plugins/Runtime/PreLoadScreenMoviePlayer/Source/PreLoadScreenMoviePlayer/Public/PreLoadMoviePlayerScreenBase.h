@@ -19,7 +19,7 @@ public:
     virtual void OnPlay(TWeakPtr<SWindow> TargetWindow) override;
     virtual void OnStop() override;
     virtual void Tick(float DeltaTime) override;
-    virtual void RenderTick(float DeltaTime) override;
+    virtual void RenderTick(FRHICommandListImmediate& RHICmdList, float DeltaTime) override;
 
     virtual void Init() override;
 

@@ -16,7 +16,7 @@ public:
 
 	virtual bool Init(const TArray<FString>& MoviePaths, TEnumAsByte<EMoviePlaybackType> inPlaybackType) override;
 	virtual void ForceCompletion() override;
-	virtual bool Tick(float DeltaTime) override;
+	virtual bool Tick(FRHICommandListBase& RHICmdList, float DeltaTime) override;
 	virtual TSharedPtr<class ISlateViewport> GetViewportInterface() override;
 	virtual float GetAspectRatio() const override;
 	virtual void Cleanup() override;

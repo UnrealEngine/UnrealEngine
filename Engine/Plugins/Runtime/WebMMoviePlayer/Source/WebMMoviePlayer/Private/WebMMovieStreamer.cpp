@@ -156,7 +156,7 @@ bool FWebMMovieStreamer::IsLastMovieInPlaylist()
 	return MovieQueue.Num() == 0;
 }
 
-bool FWebMMovieStreamer::Tick(float InDeltaTime)
+bool FWebMMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float InDeltaTime)
 {
 	AudioBackend->Tick(InDeltaTime);
 

@@ -81,7 +81,7 @@ struct FRHICommandUpdateTextureMovieSample final : public FRHICommand<FRHIComman
 	}
 };
 
-bool FAndroidMediaPlayerStreamer::Tick(float DeltaTime)
+bool FAndroidMediaPlayerStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime)
 {
 	// Check the list of textures pending deletion and remove any that are no longer valid
 	for (int32 TextureIndex = 0; TextureIndex < TexturesPendingDeletion.Num();)

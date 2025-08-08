@@ -60,7 +60,7 @@ void FBinkMovieStreamer::ForceCompletion()
 	CloseMovie();
 }
 
-bool FBinkMovieStreamer::Tick(float DeltaTime) 
+bool FBinkMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime) 
 {
 	// Loops through all movies while not valid
 	if (!bnk) 
@@ -110,8 +110,6 @@ bool FBinkMovieStreamer::Tick(float DeltaTime)
 	{
 		FVector2D destUpperLeft = GetDefault<UBinkMoviePlayerSettings>()->BinkDestinationUpperLeft; 
 		FVector2D destLowerRight = GetDefault<UBinkMoviePlayerSettings>()->BinkDestinationLowerRight;
-
-		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 
 		if( !CurrentTexture->IsInitialized() ) 
 		{

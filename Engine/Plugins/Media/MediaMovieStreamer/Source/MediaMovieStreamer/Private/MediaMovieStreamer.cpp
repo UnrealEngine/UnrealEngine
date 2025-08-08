@@ -135,7 +135,7 @@ void FMediaMovieStreamer::ForceCompletion()
 {
 }
 
-bool FMediaMovieStreamer::Tick(float DeltaTime)
+bool FMediaMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime)
 {
 	check(IsInRenderingThread());
 
@@ -157,7 +157,7 @@ bool FMediaMovieStreamer::Tick(float DeltaTime)
 					{
 						if (!CurrentTexture->IsInitialized())
 						{
-							CurrentTexture->InitResource(FRHICommandListImmediate::Get());
+							CurrentTexture->InitResource(RHICmdList);
 						}
 
 						// Update the slate texture.

@@ -14,7 +14,7 @@ public:
     //We don't use these in the FPreLoadScreenBase, but they are useful for game-specific implementations
     virtual void Tick(float DeltaTime) override {}
 	virtual bool ShouldRender() const override { return true; }
-    virtual void RenderTick(float DeltaTime) override {};
+    virtual void RenderTick(FRHICommandListImmediate& RHICmdList, float DeltaTime) override {};
     virtual void OnStop() override {}
 
     //Store off TargetWindow

@@ -5508,7 +5508,7 @@ void FEngineLoop::Tick()
 	if (!GUseThreadedRendering)
 	{
 		SCOPED_NAMED_EVENT(Tick_RenderingTickables, SystemColor);
-		TickRenderingTickables();
+		TickRenderingTickables(FRHICommandListImmediate::Get());
 	}
 
 	// Ensure we aren't starting a frame while loading or playing a loading movie

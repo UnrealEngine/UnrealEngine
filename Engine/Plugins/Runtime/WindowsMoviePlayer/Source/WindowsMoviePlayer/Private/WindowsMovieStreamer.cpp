@@ -73,7 +73,7 @@ void FMediaFoundationMovieStreamer::ForceCompletion()
 	CloseMovie();
 }
 
-void FMediaFoundationMovieStreamer::ConvertSample(FRHICommandListImmediate& RHICmdList)
+void FMediaFoundationMovieStreamer::ConvertSample(FRHICommandList& RHICmdList)
 {
 	const bool SrgbOutput = false;
 	const bool bSampleIsOutputSrgb = false;
@@ -166,10 +166,9 @@ void FMediaFoundationMovieStreamer::ConvertSample(FRHICommandListImmediate& RHIC
 	RHICmdList.Transition(FRHITransitionInfo(RenderTarget, ERHIAccess::Unknown, ERHIAccess::SRVGraphics));
 }
 
-bool FMediaFoundationMovieStreamer::Tick(float DeltaTime)
+bool FMediaFoundationMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime)
 {
 	FSlateTexture2DRHIRef* CurrentTexture = Texture.Get();
-	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 
 	if (CurrentTexture && !CurrentTexture->IsInitialized())
 	{
@@ -182,13 +181,13 @@ bool FMediaFoundationMovieStreamer::Tick(float DeltaTime)
 		if (SourceFormat.SampleFormat == EMediaTextureSampleFormat::CharBGRA && SourceFormat.BufferDim == SourceFormat.OutputDim)
 		{
 			uint32 Stride;
-			uint8* DestTextureData = (uint8*)RHILockTexture2D( CurrentTexture->GetTypedResource(), 0, RLM_WriteOnly, Stride, false );
+			uint8* DestTextureData = (uint8*)RHICmdList.GetAsImmediate().LockTexture2D( CurrentTexture->GetTypedResource(), 0, RLM_WriteOnly, Stride, false );
 			FMemory::Memcpy( DestTextureData, TextureData.GetData(), TextureData.Num());
-			RHIUnlockTexture2D( CurrentTexture->GetTypedResource(), 0, false );
+			RHICmdList.GetAsImmediate().UnlockTexture2D( CurrentTexture->GetTypedResource(), 0, false );
 		}
 		else
 		{
-			ConvertSample(RHICmdList);
+			ConvertSample(RHICmdList.GetAsImmediate());
 		}
 
 		if (MovieViewport->GetViewportRenderTargetTexture() == nullptr)

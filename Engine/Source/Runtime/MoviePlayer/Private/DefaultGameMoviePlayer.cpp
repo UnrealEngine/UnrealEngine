@@ -537,7 +537,7 @@ void FDefaultGameMoviePlayer::WaitForMovieToFinish(bool bAllowEngineTick)
 					[InMoviePlayer, DeltaTime](FRHICommandListImmediate& RHICmdList)
 					{
 						GFrameNumberRenderThread++;				
-						InMoviePlayer->TickStreamer(DeltaTime);
+						InMoviePlayer->TickStreamer(RHICmdList, DeltaTime);
 					}
 				);
 				
@@ -554,8 +554,8 @@ void FDefaultGameMoviePlayer::WaitForMovieToFinish(bool bAllowEngineTick)
 				ENQUEUE_RENDER_COMMAND(FinishLoadingMovieFrame)(
 					[](FRHICommandListImmediate& RHICmdList)
 					{
-						GRHICommandList.GetImmediateCommandList().EndFrame();
-						GRHICommandList.GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
+						RHICmdList.EndFrame();
+						RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 					}
 				);
 				FlushRenderingCommands();
@@ -698,7 +698,7 @@ void FDefaultGameMoviePlayer::SetIsSlateThreadAllowed(bool bInIsSlateThreadAllow
 	}
 }
 
-void FDefaultGameMoviePlayer::Tick( float DeltaTime )
+void FDefaultGameMoviePlayer::Tick( FRHICommandListImmediate& RHICmdList, float DeltaTime )
 {
 	check(IsInRenderingThread());
 	if (MainWindow.IsValid() && VirtualRenderWindow.IsValid() && !IsLoadingFinished() && GDynamicRHI && !GDynamicRHI->RHIIsRenderingSuspended())
@@ -709,20 +709,20 @@ void FDefaultGameMoviePlayer::Tick( float DeltaTime )
 			if(SyncMechanism->IsSlateDrawPassEnqueued())
 			{
 				GFrameNumberRenderThread++;
-				TickStreamer(DeltaTime);
+				TickStreamer(RHICmdList, DeltaTime);
 				SyncMechanism->ResetSlateDrawPassEnqueued();
-				GRHICommandList.GetImmediateCommandList().EndFrame();
-				GRHICommandList.GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
+				RHICmdList.EndFrame();
+				RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 			}
 		}
 	}
 }
 
-void FDefaultGameMoviePlayer::TickStreamer(float DeltaTime)
+void FDefaultGameMoviePlayer::TickStreamer(FRHICommandListImmediate& RHICmdList, float DeltaTime)
 {	
 	if (MovieStreamingIsPrepared() && ActiveMovieStreamer.IsValid() && !IsMovieStreamingFinished())
 	{
-		const bool bMovieIsDone = ActiveMovieStreamer->Tick(DeltaTime);
+		const bool bMovieIsDone = ActiveMovieStreamer->Tick(RHICmdList, DeltaTime);
 		if (bMovieIsDone)
 		{
 			MovieStreamingIsDone.Set(1);

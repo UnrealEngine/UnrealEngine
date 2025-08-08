@@ -21,6 +21,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "TextureResource.h"
+#include "TickableObjectRenderThread.h"
 #include "Engine/BlendableInterface.h"
 #include "ImageUtils.h"
 #include "CoreMinimal.h"
@@ -1139,9 +1140,9 @@ void USceneCapturer::Tick( float DeltaTime )
         {
             //SetStartPosition();
             ENQUEUE_RENDER_COMMAND(SceneCapturer_HeartbeatTickTickables)(
-				[](FRHICommandList& RHICmdList)
+				[](FRHICommandListImmediate& RHICmdList)
 				{
-					TickRenderingTickables();
+					TickRenderingTickables(RHICmdList);
 				});
 
             FlushRenderingCommands();

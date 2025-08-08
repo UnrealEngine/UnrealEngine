@@ -138,6 +138,9 @@ public:
 
 	RENDERCORE_API bool IsTickable() const;
 
+	RENDERCORE_API void Tick( FRHICommandListImmediate& RHICmdList, float DeltaTime );
+
+	UE_DEPRECATED(5.7, "Tick needs a command list")
 	RENDERCORE_API void Tick( float DeltaTime );
 
 	RENDERCORE_API bool NeedsRenderingResumedForRenderingThreadTick() const;

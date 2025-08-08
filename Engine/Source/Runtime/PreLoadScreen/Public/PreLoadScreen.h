@@ -39,7 +39,7 @@ public:
 	 * This tick happens as part of the slate render tick during an EarlyStartupLoadScreen
 	 * @note Called on the render thread
 	 */
-	virtual void RenderTick(float DeltaTime) = 0;
+	virtual void RenderTick(FRHICommandListImmediate& RHICmdList, float DeltaTime) = 0;
 
 	/** Callback for when a PreLoadScreen starts being displayed. Provides a reference to the SWindow that will be used to display content */
 	virtual void OnPlay(TWeakPtr<SWindow> TargetWindow) = 0;

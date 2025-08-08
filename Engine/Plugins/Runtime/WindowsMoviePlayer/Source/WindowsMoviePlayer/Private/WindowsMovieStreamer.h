@@ -26,7 +26,7 @@ public:
 	/** IMovieStreamer interface */
 	virtual bool Init(const TArray<FString>& MoviePaths, TEnumAsByte<EMoviePlaybackType> inPlaybackType) override;
 	virtual void ForceCompletion() override;
-	virtual bool Tick(float DeltaTime) override;
+	virtual bool Tick(FRHICommandListBase& RHICmdList, float DeltaTime) override;
 	virtual TSharedPtr<class ISlateViewport> GetViewportInterface() override
 	{
 		return MovieViewport;
@@ -53,7 +53,7 @@ private:
 	/** Cleans up rendering resources once movies are done playing */
 	void CleanupRenderingResources();
 	/** Use shader to generate final image */
-	void ConvertSample(FRHICommandListImmediate& RHICmdList);
+	void ConvertSample(FRHICommandList& RHICmdList);
 
 private:
 	/** A list of all the stored movie paths we have enqueued for playing */

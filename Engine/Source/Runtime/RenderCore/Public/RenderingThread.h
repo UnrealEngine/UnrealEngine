@@ -114,8 +114,6 @@ extern RENDERCORE_API void FlushPendingDeleteRHIResources_GameThread();
 UE_DEPRECATED(5.6, "FlushPendingDeleteRHIResources_RenderThread is deprecated. Call ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources) on the immediate RHI command list instead.")
 extern RENDERCORE_API void FlushPendingDeleteRHIResources_RenderThread();
 
-extern RENDERCORE_API void TickRenderingTickables();
-
 extern RENDERCORE_API void StartRenderCommandFenceBundler();
 extern RENDERCORE_API void StopRenderCommandFenceBundler();
 

@@ -156,7 +156,7 @@ bool FAVPlayerMovieStreamer::Init(const TArray<FString>& MoviePaths, TEnumAsByte
 	return StartNextMovie();
 }
 
-bool FAVPlayerMovieStreamer::Tick(float DeltaTime)
+bool FAVPlayerMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime)
 {
 	FScopeLock LockVideoTracksLoading(&VideoTracksLoadingLock);
 
@@ -170,7 +170,7 @@ bool FAVPlayerMovieStreamer::Tick(float DeltaTime)
         // Remember that we were active. Used to edge detect active/not-active transitions
         bWasActive = true;
 
-		CheckForNextFrameAndCopy();
+		CheckForNextFrameAndCopy(RHICmdList);
 
         check(AVReader != nil);
         AVAssetReaderStatus Status = [AVReader status];
@@ -457,7 +457,7 @@ bool FAVPlayerMovieStreamer::FinishLoadingTracks()
     return bLoadedAndReading;
 }
 
-bool FAVPlayerMovieStreamer::CheckForNextFrameAndCopy()
+bool FAVPlayerMovieStreamer::CheckForNextFrameAndCopy(FRHICommandListBase& RHICmdList)
 {
     check( bVideoTracksLoaded );
 
