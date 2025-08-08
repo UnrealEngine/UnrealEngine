@@ -46,7 +46,7 @@ namespace UE::UnifiedError::IoStore
 
 		FAnsiString GetErrorCodeString(const UE::UnifiedError::FError& Error) const override
 		{
-			return TCHAR_TO_ANSI(GetIoErrorText(EIoErrorCode(Error.GetErrorCode())));
+			return FAnsiString(*GetErrorName(Error));
 		}
 
 		FAnsiString GetModuleIdString(const UE::UnifiedError::FError& Error) const override
