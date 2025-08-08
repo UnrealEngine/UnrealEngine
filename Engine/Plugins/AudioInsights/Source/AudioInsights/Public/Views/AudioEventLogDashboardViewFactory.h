@@ -74,6 +74,10 @@ namespace UE::Audio::Insights
 		UE_API virtual TSharedRef<SWidget> OnGetSettingsMenuContent() override;
 		UE_API virtual FText OnGetSettingsMenuToolTip() override;
 
+#if WITH_EDITOR
+		UE_API virtual TSharedPtr<SWidget> OnConstructContextMenu() override;
+#endif //WITH_EDITOR
+
 		UE_API virtual void OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo) override;
 		virtual bool ClearSelectionOnClick() const override { return true; }
 		UE_API virtual const FTableRowStyle* GetRowStyle() const override;
@@ -106,6 +110,8 @@ namespace UE::Audio::Insights
 
 		TSharedPtr<FUICommandList> CommandList;
 		TSharedPtr<FVisibleColumnsSettingsMenu<FAudioEventLogVisibleColumns>> VisibleColumnsSettingsMenu;
+
+		void BindCommands();
 	};
 } // namespace UE::Audio::Insights
 

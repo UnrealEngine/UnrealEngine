@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Views/AudioEventLogDashboardViewFactory.h"
 
+#include "AudioEventLogEditorCommands.h"
 #include "AudioInsightsModule.h"
 #include "AudioInsightsStyle.h"
 #include "AudioMixerTrace.h"
@@ -119,7 +120,8 @@ namespace UE::Audio::Insights
 		SortByColumn = TimestampColumnID;
 		SortMode = EColumnSortMode::Ascending;
 
-		CommandList = MakeShared<FUICommandList>();
+		FAudioEventLogEditorCommands::Register();
+		BindCommands();
 
 #if WITH_EDITOR
 		FAudioEventLogSettings::OnReadSettings.AddRaw(this, &FAudioEventLogDashboardViewFactory::OnReadEditorSettings);
@@ -132,6 +134,20 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 		FAudioEventLogSettings::OnReadSettings.RemoveAll(this);
 		FAudioEventLogSettings::OnWriteSettings.RemoveAll(this);
+#endif // WITH_EDITOR
+
+		FAudioEventLogEditorCommands::Unregister();
+	}
+
+	void FAudioEventLogDashboardViewFactory::BindCommands()
+	{
+		CommandList = MakeShared<FUICommandList>();
+
+		const FAudioEventLogEditorCommands& Commands = FAudioEventLogEditorCommands::Get();
+
+#if WITH_EDITOR
+		CommandList->MapAction(Commands.GetBrowseCommand(), FExecuteAction::CreateLambda([this]() { BrowseToAsset(); }));
+		CommandList->MapAction(Commands.GetEditCommand(), FExecuteAction::CreateLambda([this]() { OpenAsset(); }));
 #endif // WITH_EDITOR
 	}
 
@@ -472,6 +488,26 @@ namespace UE::Audio::Insights
 	{
 		return LOCTEXT("AudioEventLog_Settings_TooltipText", "Event log settings");
 	}
+
+#if WITH_EDITOR
+	TSharedPtr<SWidget> FAudioEventLogDashboardViewFactory::OnConstructContextMenu()
+	{
+		constexpr bool bShouldCloseWindowAfterMenuSelection = true;
+		FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, CommandList);
+
+		const FAudioEventLogEditorCommands& Commands = FAudioEventLogEditorCommands::Get();
+
+		MenuBuilder.BeginSection("EventLogDashboardActions", LOCTEXT("EventLogDashboard_Actions_HeaderText", "Editor Options"));
+		{
+			MenuBuilder.AddMenuEntry(Commands.GetBrowseCommand(), NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Browse"));
+			MenuBuilder.AddMenuEntry(Commands.GetEditCommand(), NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Edit"));
+		}
+
+		MenuBuilder.EndSection();
+
+		return MenuBuilder.MakeWidget();
+	}
+#endif // WITH_EDITOR
 
 	void FAudioEventLogDashboardViewFactory::OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo)
 	{
