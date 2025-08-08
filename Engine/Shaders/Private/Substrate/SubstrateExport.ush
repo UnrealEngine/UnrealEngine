@@ -943,6 +943,7 @@ FExportResult SubstrateMaterialExportOut(
 	in FSubstrateIntegrationSettings Settings,
 	in FSubstratePixelHeader SubstratePixelHeader,
 	in FSubstrateData SubstrateData,
+	in float3 V,
 	in float3 SurfaceWorldNormal,
 	in float3 WorldPosition_CamRelative,
 	in float MobileShadingPathCurvature)
@@ -951,18 +952,23 @@ FExportResult SubstrateMaterialExportOut(
 	Out.IndirectIrradianceScale = 1.0;
 	Out.SubsurfaceProfileRadiusScale = 1.0;
 
-	// Align V with N to not have any view dependent effect when exporting material data.
-	const float3 FakeV = SurfaceWorldNormal;
-	
 	if (SubstratePixelHeader.SubstrateTree.BSDFCount > 0)
 	{
 		// Update tree (coverage/transmittance/luminace weights)
-		SubstratePixelHeader.SubstrateUpdateTree(SubstrateData, FakeV, Settings, Out.Coverage, Out.TransmittancePreCoverage);
+		SubstratePixelHeader.SubstrateUpdateTree(SubstrateData, V, Settings, Out.Coverage, Out.TransmittancePreCoverage);
 
 		const int BSDFIdx = 0;
 		if(SubstratePixelHeader.SubstrateTree.BSDFCount > 0)
 		{
 		#define CurrentBSDF SubstratePixelHeader.SubstrateTree.BSDFs[BSDFIdx]
+
+			// Bake the Specular Profiles into F0/F90 of BSDFs to blend in order to retain some of the original look when using parameter blending or fully simplified materials.
+			// Disable for now until we have mean to enable this per material
+		#if 0 //SUBSTRATE_SPECPROFILE_ENABLED
+			const float NoV = saturate(dot(SurfaceWorldNormal, V));
+			CurrentBSDF.SubstrateBakeSpecularProfileToReflectivity(NoV);
+			BSDF_SETHASSPECPROFILE(CurrentBSDF, 0);
+		#endif
 
 			if (SubstrateIsBSDFVisible(CurrentBSDF))
 			{

@@ -134,10 +134,12 @@ void MainPixelShader(
 	FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(false /*bForceFullyRough*/, false /*SubstrateStruct.bRoughDiffuse*/, 0/*SubstrateStruct.PeelLayersAboveDepth*/, false/*SubstrateStruct.bRoughnessTracking*/);
 
 	const float3 SurfaceWorldNormal = MaterialParameters.TangentToWorld[2].xyz;
+	const float3 V = MaterialParameters.CameraVector;
 	FExportResult Export = SubstrateMaterialExportOut(
 		Settings,
 		SubstratePixelHeader,
 		SubstrateData,
+		V,
 		SurfaceWorldNormal,
 		MaterialParameters.WorldPosition_CamRelative,
 		0.0f // Curvature

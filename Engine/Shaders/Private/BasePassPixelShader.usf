@@ -1727,10 +1727,13 @@ void FPixelShaderInOut_MainPS(
 	FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(false /*bForceFullyRough*/, false /*SubstrateStruct.bRoughDiffuse*/, SubstrateStruct.PeelLayersAboveDepth, SubstrateStruct.bRoughnessTracking);
 
 	const float3 SurfaceWorldNormal = MaterialParameters.TangentToWorld[2].xyz;
+	// Align V with N to not have any view dependent effect when exporting material data.
+	const float3 FakeV = SurfaceWorldNormal;
 	FExportResult Export = SubstrateMaterialExportOut(
 		Settings,
 		SubstratePixelHeader,
 		SubstrateData,
+		FakeV,
 		SurfaceWorldNormal,
 		MaterialParameters.WorldPosition_CamRelative,
 		0.0f /*MobileShadingPathCurvature*/);
@@ -1866,10 +1869,12 @@ void FPixelShaderInOut_MainPS(
 		// GBuffer has been reset above already.
 
 		const float3 SurfaceWorldNormal = MaterialParameters.TangentToWorld[2].xyz;
+		const float3 V = MaterialParameters.CameraVector;
 		FExportResult Export = SubstrateMaterialExportOut(
 			Settings,
 			SubstratePixelHeader,
 			SubstrateData,
+			V,
 			SurfaceWorldNormal,
 			MaterialParameters.WorldPosition_CamRelative,
 			0.0f // Curvature

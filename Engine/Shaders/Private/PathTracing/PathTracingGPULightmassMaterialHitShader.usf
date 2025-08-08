@@ -90,10 +90,12 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(GPULightmassMaterialCHS,
 	FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(true /*bForceFullyRough*/, false /*SubstrateStruct.bRoughDiffuse*/, -1/*SubstrateStruct.PeelLayersAboveDepth*/, false/*SubstrateStruct.bRoughnessTracking*/);
 
 	const float3 SurfaceWorldNormal = GeoNormal;
+	const float3 V = MaterialParameters.CameraVector;
 	FExportResult Export = SubstrateMaterialExportOut(
 		Settings,
 		SubstratePixelHeader,
 		SubstrateData,
+		V,
 		SurfaceWorldNormal,
 		MaterialParameters.WorldPosition_CamRelative,
 		0.0f /*MobileShadingPathCurvature*/);
@@ -406,10 +408,12 @@ RAY_TRACING_ENTRY_ANY_HIT(GPULightmassMaterialAHS,
 	FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(true /*bForceFullyRough*/, false /*SubstrateStruct.bRoughDiffuse*/, -1/*SubstrateStruct.PeelLayersAboveDepth*/, false/*SubstrateStruct.bRoughnessTracking*/);
 
 	const float3 SurfaceWorldNormal = GeoNormal;
+	const float3 V = MaterialParameters.CameraVector;
 	FExportResult Export = SubstrateMaterialExportOut(
 		Settings,
 		SubstratePixelHeader,
 		SubstrateData,
+		V,
 		SurfaceWorldNormal,
 		MaterialParameters.WorldPosition_CamRelative,
 		0.0f /*MobileShadingPathCurvature*/);

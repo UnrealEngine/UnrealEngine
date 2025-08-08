@@ -158,10 +158,12 @@ void FPixelShaderInOut_MainPS(
 	{
 		const FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(false /*bForceFullyRough*/, false /*bRoughDiffuseEnabled*/, 0, false/*bRoughnessTracking*/);
 		const float3 SurfaceWorldNormal = MaterialParameters.TangentToWorld[2].xyz;
+		const float3 V = MaterialParameters.CameraVector;
 		FExportResult Export = SubstrateMaterialExportOut(
 			Settings,
 			SubstrateHeader,
 			PixelMaterialInputs.GetFrontSubstrateData(),
+			V,
 			SurfaceWorldNormal,
 			MaterialParameters.WorldPosition_CamRelative,
 			0.0f /*MobileShadingPathCurvature*/);

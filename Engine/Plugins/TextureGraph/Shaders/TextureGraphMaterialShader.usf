@@ -87,10 +87,12 @@ void TextureGraphMaterialShaderPS(
 	FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings();
 
 	const float3 SurfaceWorldNormal = MaterialParameters.TangentToWorld[2].xyz;
+	const float3 V = MaterialParameters.CameraVector;
 	FExportResult Export = SubstrateMaterialExportOut(
 		Settings,
 		SubstratePixelHeader,
 		SubstrateData,
+		V,
 		SurfaceWorldNormal,
 		MaterialParameters.WorldPosition_CamRelative,
 		0.0f // Curvature

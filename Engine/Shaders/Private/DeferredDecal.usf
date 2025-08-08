@@ -202,6 +202,7 @@ void FPixelShaderInOut_MainPS(inout FPixelShaderIn In, inout FPixelShaderOut Out
 			Settings,
 			SubstrateHeader,
 			PixelMaterialInputs.GetFrontSubstrateData(),
+			CameraVector,
 			SurfaceWorldNormal,
 			MaterialParameters.WorldPosition_CamRelative,
 			0.0f /*MobileShadingPathCurvature*/);
