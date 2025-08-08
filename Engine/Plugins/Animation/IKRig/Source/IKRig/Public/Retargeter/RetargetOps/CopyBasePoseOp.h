@@ -120,6 +120,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = ExcludedBones)
 	UE_API void AddBoneToExclude(const FName InBoneName) const;
 
+	/* Get an array of all the excluded bones. */
+	UFUNCTION(BlueprintCallable, Category = ExcludedBones)
+	UE_API TArray<FName> GetBonesToExclude() const;
+
 	/* Reset the array of Bones to Exclude */
 	UFUNCTION(BlueprintCallable, Category = ExcludedBones)
 	UE_API void ResetBonesToExclude() const;

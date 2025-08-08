@@ -243,6 +243,24 @@ void UIKRetargetCopyBasePoseController::AddBoneToExclude(const FName InBoneName)
 	Settings->BonesToExclude.Add(InBoneName);
 }
 
+TArray<FName> UIKRetargetCopyBasePoseController::GetBonesToExclude() const
+{
+	FIKRetargetCopyBasePoseOpSettings* Settings = reinterpret_cast<FIKRetargetCopyBasePoseOpSettings*>(OpSettingsToControl);
+	if (!Settings)
+	{
+		return TArray<FName>();
+	}
+
+	// convert to FNames (FBoneReference has no BP support)
+	TArray<FName> ExcludedBoneNames;
+	for (const FBoneReference& BoneToExclude : Settings->BonesToExclude)
+	{
+		ExcludedBoneNames.Add(BoneToExclude.BoneName);
+	}
+	
+	return ExcludedBoneNames;
+}
+
 void UIKRetargetCopyBasePoseController::ResetBonesToExclude() const
 {
 	FIKRetargetCopyBasePoseOpSettings* Settings = reinterpret_cast<FIKRetargetCopyBasePoseOpSettings*>(OpSettingsToControl);
