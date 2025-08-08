@@ -4521,7 +4521,8 @@ FString FRigVMEditorBase::GetCustomDebugObjectLabel(UObject* ObjectBeingDebugged
 
 	if (ObjectBeingDebugged == GetRigVMHost())
 	{
-		return TEXT("Editor Preview");
+		static const FString EditorPreviewStr = TEXT("Editor Preview");
+		return EditorPreviewStr;
 	}
 
 	if (const AActor* ParentActor = ObjectBeingDebugged->GetTypedOuter<AActor>())
