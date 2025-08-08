@@ -105,7 +105,7 @@ bool UE::RCCustomControllers::GetEntitiesControlledByController(const URemoteCon
 		return false;
 	}
 
-	for (const URCBehaviour* Behavior : Controller->Behaviours)
+	for (const URCBehaviour* Behavior : Controller->GetBehaviors())
 	{
 		if (!Behavior)
 		{
@@ -162,7 +162,7 @@ bool UE::RCCustomControllers::GetControllersOfEntity(const URemoteControlPreset*
 			{
 				bool bFoundEntity = false;
 
-				for (const URCBehaviour* Behavior : Controller->Behaviours)
+				for (const URCBehaviour* Behavior : Controller->GetBehaviors())
 				{
 					if (!Behavior)
 					{

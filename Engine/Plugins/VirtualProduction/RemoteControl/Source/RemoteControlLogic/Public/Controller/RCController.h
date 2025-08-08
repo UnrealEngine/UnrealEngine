@@ -59,6 +59,11 @@ public:
 	/** Handles modifications to controller value; evaluates all behaviours */
 	virtual void OnModifyPropertyValue() override;
 
+	TConstArrayView<TObjectPtr<URCBehaviour>> GetBehaviors() const
+	{
+		return Behaviors;
+	}
+
 	/** Duplicates an existing behaviour and adds it to the behaviour set of a given Controller */
 	static URCBehaviour* DuplicateBehaviour(URCController* InController, URCBehaviour* InBehaviour);
 
@@ -69,8 +74,18 @@ public:
 	virtual void UpdateEntityUsage(const URemoteControlPreset* InPreset, TMap<FGuid, TSet<UObject*>>& InEntityToBehavior) const override;
 	//~ End URCVirtualPropertyBase
 
+	//~ Begin UObject
+	virtual void PostLoad() override;
+	//~ End UObject
+
 public:
-	/** Set of the behaviours */
-	UPROPERTY()
+	/** Deprecated set of behaviors */
+	UE_DEPRECATED(5.7, "Please use the array Behaviors instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Please use the array Behaviors instead."))
 	TSet<TObjectPtr<URCBehaviour>> Behaviours;
+
+protected:
+	/** Array of the behaviors */
+	UPROPERTY()
+	TArray<TObjectPtr<URCBehaviour>> Behaviors;
 };

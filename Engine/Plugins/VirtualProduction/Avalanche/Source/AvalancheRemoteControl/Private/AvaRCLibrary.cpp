@@ -41,7 +41,7 @@ TArray<AActor*> UAvaRCLibrary::GetControlledActors(UObject* InWorldContextObject
 
 	TArray<AActor*> ControlledActors;
 
-	for (URCBehaviour* Behavior : Controller->Behaviours)
+	for (URCBehaviour* Behavior : Controller->GetBehaviors())
 	{
 		if (!Behavior || !Behavior->ActionContainer)
 		{

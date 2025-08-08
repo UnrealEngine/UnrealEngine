@@ -87,7 +87,7 @@ bool FRCSignatureControllerBindAction::ExecuteControllerAction(const FRCSignatur
 
 	URCBehaviourBind* BindBehavior = nullptr;
 
-	for (URCBehaviour* Behavior : InController->Behaviours)
+	for (URCBehaviour* Behavior : InController->GetBehaviors())
 	{
 		URCBehaviourBind* CurrentBindBehavior = Cast<URCBehaviourBind>(Behavior);
 

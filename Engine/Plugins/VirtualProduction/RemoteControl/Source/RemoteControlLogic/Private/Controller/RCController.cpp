@@ -12,7 +12,7 @@
 
 void URCController::UpdateEntityIds(const TMap<FGuid, FGuid>& InEntityIdMap)
 {
-	for (URCBehaviour* Behaviour : Behaviours)
+	for (URCBehaviour* Behaviour : Behaviors)
 	{
 		if (Behaviour)
 		{
@@ -42,7 +42,7 @@ URCBehaviour* URCController::AddBehaviour(TSubclassOf<URCBehaviourNode> InBehavi
 
 	NewBehaviour->Initialize();
 	
-	Behaviours.Add(NewBehaviour);
+	Behaviors.Add(NewBehaviour);
 
 	return NewBehaviour;
 }
@@ -80,14 +80,14 @@ URCBehaviour* URCController::CreateBehaviourWithoutCheck(TSubclassOf<URCBehaviou
 
 int32 URCController::RemoveBehaviour(URCBehaviour* InBehaviour)
 {
-	return Behaviours.Remove(InBehaviour);
+	return Behaviors.Remove(InBehaviour);
 }
 
 int32 URCController::RemoveBehaviour(const FGuid InBehaviourId)
 {
 	int32 RemovedCount = 0;
 
-	for (TSet<TObjectPtr<URCBehaviour>>::TIterator BehaviourIt(Behaviours); BehaviourIt; ++BehaviourIt)
+	for (TArray<TObjectPtr<URCBehaviour>>::TIterator BehaviourIt(Behaviors); BehaviourIt; ++BehaviourIt)
 	{
 		const URCBehaviour* Behaviour = *BehaviourIt;
 		if (Behaviour && Behaviour->Id == InBehaviourId)
@@ -102,17 +102,17 @@ int32 URCController::RemoveBehaviour(const FGuid InBehaviourId)
 
 bool URCController::HasBehavior(const URCBehaviour* InBehavior) const
 {
-	return InBehavior && Behaviours.Contains(InBehavior);
+	return InBehavior && Behaviors.Contains(InBehavior);
 }
 
 void URCController::EmptyBehaviours()
 {
-	Behaviours.Empty();
+	Behaviors.Empty();
 }
 
 void URCController::ExecuteBehaviours(const bool bIsPreChange/* = false*/)
 {
-	for (URCBehaviour* Behaviour : Behaviours)
+	for (URCBehaviour* Behaviour : Behaviors)
 	{
 		if (!Behaviour || !Behaviour->bIsEnabled)
 		{
@@ -146,7 +146,7 @@ URCBehaviour* URCController::DuplicateBehaviour(URCController* InController, URC
 
 	NewBehaviour->ControllerWeakPtr = InController;
 
-	InController->Behaviours.Add(NewBehaviour);
+	InController->Behaviors.Add(NewBehaviour);
 
 	return NewBehaviour;
 }
@@ -160,10 +160,28 @@ void URCController::UpdateEntityUsage(const URemoteControlPreset* InPreset, TMap
 		return;
 	}
 
-	for (URCBehaviour* Behaviour : Behaviours)
+	for (URCBehaviour* Behaviour : Behaviors)
 	{
-		Behaviour->UpdateEntityUsage(this, InEntityToBehavior);
+		if (Behaviour)
+		{
+			Behaviour->UpdateEntityUsage(this, InEntityToBehavior);
+		}
 	}
+}
+
+void URCController::PostLoad()
+{
+	Super::PostLoad();
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+	if (!Behaviours.IsEmpty())
+	{
+		Behaviors = Behaviours.Array();
+		Behaviours.Empty();
+	}
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #undef LOCTEXT_NAMESPACE /* RCController */ 

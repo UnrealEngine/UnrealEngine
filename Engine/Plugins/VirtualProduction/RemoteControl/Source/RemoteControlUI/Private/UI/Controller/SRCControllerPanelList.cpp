@@ -1586,7 +1586,7 @@ void SRCControllerPanelList::CreateBindBehaviourAndAssignTo(URCController* Contr
 		}
 	}
 
-	for (const URCBehaviour* Behaviour : Controller->Behaviours)
+	for (const URCBehaviour* Behaviour : Controller->GetBehaviors())
 	{
 		if (Behaviour && Behaviour->IsA(URCBehaviourBind::StaticClass()))
 		{

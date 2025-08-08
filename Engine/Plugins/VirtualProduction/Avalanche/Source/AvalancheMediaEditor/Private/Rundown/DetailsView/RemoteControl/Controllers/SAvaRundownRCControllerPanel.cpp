@@ -205,7 +205,7 @@ void SAvaRundownRCControllerPanel::RefreshForManagedInstance(int32 InInstanceInd
 
 				if (URCController* const Controller = Cast<URCController>(VirtualProperty))
 				{
-					for (URCBehaviour* const Behavior : Controller->Behaviours)
+					for (URCBehaviour* const Behavior : Controller->GetBehaviors())
 					{
 						if (URCSetAssetByPathBehaviour* const AssetByPathBehavior = Cast<URCSetAssetByPathBehaviour>(Behavior))
 						{

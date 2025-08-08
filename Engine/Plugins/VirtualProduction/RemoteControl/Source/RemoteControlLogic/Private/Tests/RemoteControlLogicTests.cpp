@@ -154,12 +154,12 @@ bool FRemoteControlLogicTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("After empty actions the count should be = 0"), StrControllerBehaviour->GetNumActions(), 0);
  
 	// 8. Remove Behaviour by ID and by Pointer
-	const int32 BehaviourNum = FloatController->Behaviours.Num();
+	const int32 BehaviourNum = FloatController->GetBehaviors().Num();
 	FloatController->RemoveBehaviour(FloatControllerBehaviour);
 	FloatController->RemoveBehaviour(IntControllerBehaviour->Id);
-	TestEqual(TEXT("After empty 2 behaviours the count should be =-2"), FloatController->Behaviours.Num(), BehaviourNum - 2);
+	TestEqual(TEXT("After empty 2 behaviours the count should be =-2"), FloatController->GetBehaviors().Num(), BehaviourNum - 2);
 	FloatController->EmptyBehaviours();
-	TestEqual(TEXT("After empty actions the count should be = 0"), FloatController->Behaviours.Num(), 0);
+	TestEqual(TEXT("After empty actions the count should be = 0"), FloatController->GetBehaviors().Num(), 0);
  
 	// 9. Remove Controllers
 	const int32 NumPropertiesBeforeRemove = Preset->GetNumControllers();

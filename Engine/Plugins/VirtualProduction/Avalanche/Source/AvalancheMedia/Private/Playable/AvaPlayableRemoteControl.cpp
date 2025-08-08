@@ -338,8 +338,8 @@ namespace UE::AvaPlayableRemoteControl
 	{
 		if (URCController* const Controller = Cast<URCController>(InVirtualProperty))
 		{
-			PreviousBehavioursEnabled.Reserve(Controller->Behaviours.Num());			
-			for (URCBehaviour* const Behavior : Controller->Behaviours)
+			PreviousBehavioursEnabled.Reserve(Controller->GetBehaviors().Num());
+			for (URCBehaviour* const Behavior : Controller->GetBehaviors())
 			{
 				if (Behavior)
 				{
@@ -355,7 +355,7 @@ namespace UE::AvaPlayableRemoteControl
 		if (URCController* const Controller = Cast<URCController>(VirtualProperty))
 		{
 			int32 BehaviourIndex = 0;
-			for (URCBehaviour* const Behavior : Controller->Behaviours)
+			for (URCBehaviour* const Behavior : Controller->GetBehaviors())
 			{
 				if (Behavior)
 				{
