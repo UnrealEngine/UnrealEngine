@@ -1082,7 +1082,7 @@ bool FEventLoop::Redirect(const FTicketStatus& Status, FTicketSink& OuterSink)
 	check(!Activity.Transaction.HasBody() || Response.GetContentLength() == 0); // should we ever hit this, we'll fix it
 
 	// Original method should remain unchanged
-	FAnsiStringView Method = Activity.Transaction.GetMethod();
+	FAnsiStringView Method = Activity.GetMethod();
 	check(!Method.IsEmpty());
 
 	FRequestParams RequestParams = {

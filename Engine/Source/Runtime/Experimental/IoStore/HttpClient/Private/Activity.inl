@@ -761,6 +761,8 @@ struct FActivity
 	void				Cancel();
 	void				Done();
 	void				Fail(const FOutcome& Outcome);
+	FAnsiStringView		GetMethod() const;
+	FAnsiStringView		GetPath() const;
 	FHost*				GetHost() const;
 	UPTRINT				GetSinkParam() const;
 	FIoBuffer&			GetContent() const;
@@ -944,6 +946,18 @@ void FActivity::CallSink()
 
 	FTicketStatus& SinkArg = *(FTicketStatus*)this;
 	Sink(SinkArg);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FAnsiStringView FActivity::GetMethod() const
+{
+	return { Transaction.GetData() + MethodOffset, PathOffset - MethodOffset };
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FAnsiStringView FActivity::GetPath() const
+{
+	return { Transaction.GetData() + PathOffset, PathLength };
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1215,9 +1229,7 @@ FOutcome FActivity::Tick(FHttpPeer& Peer, int32* MaxRecvSize)
 {
 	if (State == EState::Build)
 	{
-		FAnsiStringView Method(Transaction.GetData() + MethodOffset, PathOffset - MethodOffset);
-		FAnsiStringView Path(Transaction.GetData() + PathOffset, PathLength);
-		Transaction.Begin(Method, Path);
+		Transaction.Begin(GetMethod(), GetPath());
 
 		Transaction.AddHeader("Host", GetHost()->GetHostName());
 
