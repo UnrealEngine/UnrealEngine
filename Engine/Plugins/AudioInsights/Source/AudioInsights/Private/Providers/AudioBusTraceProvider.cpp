@@ -149,7 +149,6 @@ namespace UE::Audio::Insights
 	bool FAudioBusTraceProvider::ProcessMessages()
 	{
 		// Helper lambdas
-#if !WITH_EDITOR
 		auto CreateEntry = [this](const FAudioBusMessageBase& Msg)
 		{
 			TSharedPtr<FAudioBusDashboardEntry>* ToReturn = nullptr;
@@ -169,7 +168,6 @@ namespace UE::Audio::Insights
 
 			return ToReturn;
 		};
-#endif // !WITH_EDITOR
 
 		auto GetEntry = [this](const FAudioBusMessageBase& Msg)
 		{
@@ -177,23 +175,36 @@ namespace UE::Audio::Insights
 		};
 
 		// Process messages
-#if !WITH_EDITOR
 		ProcessMessageQueue<FAudioBusStartMessage>(TraceMessages.StartMessages, CreateEntry,
 		[this](const FAudioBusStartMessage& Msg, TSharedPtr<FAudioBusDashboardEntry>* OutEntry)
 		{
+#if !WITH_EDITOR
 			if (SessionCachedMessages.IsValid())
 			{
 				SessionCachedMessages->StartCachedMessages.EmplaceBack(Msg);
 			}
+#endif // !WITH_EDITOR
 
 			if (OutEntry)
 			{
 				FAudioBusDashboardEntry& EntryRef = *OutEntry->Get();
-				EntryRef.Name = Msg.Name;
-				EntryRef.AudioMeterInfo->NumChannels = Msg.NumChannels;
+
+				if (EntryRef.Name.IsEmpty())
+				{
+					EntryRef.Name = Msg.Name;
+				}
+
+				if (EntryRef.AudioMeterInfo->NumChannels == 0)
+				{
+					EntryRef.AudioMeterInfo->NumChannels = Msg.NumChannels;
+				}
+
+				if (EntryRef.AudioBusType == EAudioBusType::None)
+				{
+					EntryRef.AudioBusType = Msg.AudioBusType;
+				}
 			}
 		});
-#endif // !WITH_EDITOR
 
 		ProcessMessageQueue<FAudioBusHasActivityMessage>(TraceMessages.HasActivityMessages, GetEntry,
 		[this](const FAudioBusHasActivityMessage& Msg, TSharedPtr<FAudioBusDashboardEntry>* OutEntry)
@@ -225,21 +236,28 @@ namespace UE::Audio::Insights
 			}
 		});
 
-#if !WITH_EDITOR
 		ProcessMessageQueue<FAudioBusStopMessage>(TraceMessages.StopMessages, GetEntry,
 		[this](const FAudioBusStopMessage& Msg, TSharedPtr<FAudioBusDashboardEntry>* OutEntry)
 		{
+#if !WITH_EDITOR
 			if (SessionCachedMessages.IsValid())
 			{
 				SessionCachedMessages->StopCachedMessages.EmplaceBack(Msg);
 			}
+#endif // !WITH_EDITOR
 
 			if (OutEntry && (*OutEntry)->Timestamp < Msg.Timestamp)
 			{
-				RemoveDeviceEntry(Msg.DeviceId, Msg.AudioBusId);
+#if WITH_EDITOR
+				const FAudioBusDashboardEntry& EntryRef = *OutEntry->Get();
+				if (EntryRef.AudioBusType == EAudioBusType::CodeGenerated)
+#endif  // WITH_EDITOR
+				{
+					OnAudioBusRemoved.ExecuteIfBound(Msg.AudioBusId);
+					RemoveDeviceEntry(Msg.DeviceId, Msg.AudioBusId);
+				}
 			}
 		});
-#endif // !WITH_EDITOR
 
 		return true;
 	}
@@ -268,7 +286,7 @@ namespace UE::Audio::Insights
 						});
 					}
 
-					OnAudioBusAssetAdded.ExecuteIfBound();
+					OnAudioBusAdded.ExecuteIfBound(InAudioBusDashboardEntry->AudioBusId);
 				}
 			}
 		}
@@ -286,7 +304,7 @@ namespace UE::Audio::Insights
 				{
 					RemoveDeviceEntry(AudioDevice->DeviceID, InAudioBusId);
 
-					OnAudioBusAssetRemoved.ExecuteIfBound();
+					OnAudioBusRemoved.ExecuteIfBound(InAudioBusId);
 				}
 			}
 		}
@@ -327,16 +345,18 @@ namespace UE::Audio::Insights
 			}
 		}
 
-		OnAudioBusAssetListUpdated.ExecuteIfBound();
+		OnAudioBusListUpdated.ExecuteIfBound();
 	}
 #else
 	void FAudioBusTraceProvider::InitSessionCachedMessages(TraceServices::IAnalysisSession& InSession)
 	{
 		SessionCachedMessages = MakeUnique<FAudioBusSessionCachedMessages>(InSession);
 	}
+#endif // WITH_EDITOR
 
 	void FAudioBusTraceProvider::OnTimingViewTimeMarkerChanged(double TimeMarker)
 	{
+#if !WITH_EDITOR
 		using namespace FAudioBusTraceProviderPrivate;
 
 		if (!SessionCachedMessages.IsValid())
@@ -366,6 +386,7 @@ namespace UE::Audio::Insights
 
 				Entry->Name = *AudioBusStartCachedMessage.Name;
 				Entry->AudioMeterInfo->NumChannels = AudioBusStartCachedMessage.NumChannels;
+				Entry->AudioBusType = AudioBusStartCachedMessage.AudioBusType;
 			});
 		}
 
@@ -436,10 +457,10 @@ namespace UE::Audio::Insights
 				}
 			}
 		}
+#endif // !WITH_EDITOR
 
 		// Call parent method to update LastMessageId
 		FTraceProviderBase::OnTimingViewTimeMarkerChanged(TimeMarker);
 	}
-#endif // WITH_EDITOR
 
 } // namespace UE::Audio::Insights

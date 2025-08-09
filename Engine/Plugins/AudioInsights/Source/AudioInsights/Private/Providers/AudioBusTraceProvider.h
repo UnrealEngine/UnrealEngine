@@ -25,23 +25,25 @@ namespace UE::Audio::Insights
 
 #if !WITH_EDITOR
 		virtual void InitSessionCachedMessages(TraceServices::IAnalysisSession& InSession) override;
-#else
-		DECLARE_DELEGATE(FOnAudioBusAssetsUpdated);
-		FOnAudioBusAssetsUpdated OnAudioBusAssetAdded;
-		FOnAudioBusAssetsUpdated OnAudioBusAssetRemoved;
-		FOnAudioBusAssetsUpdated OnAudioBusAssetListUpdated;
 #endif // !WITH_EDITOR
+
+		DECLARE_DELEGATE_OneParam(FOnAudioBusChanged, const uint32 /*AudioBusId*/);
+		FOnAudioBusChanged OnAudioBusAdded;
+		FOnAudioBusChanged OnAudioBusRemoved;
+
+		DECLARE_DELEGATE(FOnAudioBusListUpdated);
+		FOnAudioBusListUpdated OnAudioBusListUpdated;
 
 	private:
 		virtual bool ProcessMessages() override;
+
+		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) override;
 
 #if WITH_EDITOR
 		void HandleOnAudioBusAssetAdded(const TSharedPtr<FAudioBusDashboardEntry>& InAudioBusDashboardEntry);
 		void HandleOnAudioBusAssetRemoved(const uint32 InAudioBusId);
 		void HandleOnAudioBusAssetListUpdated(const TArray<TSharedPtr<FAudioBusDashboardEntry>>& InAudioBusAssetEntries);
 #else
-		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) override;
-
 		TUniquePtr<FAudioBusSessionCachedMessages> SessionCachedMessages;
 #endif // WITH_EDITOR
 

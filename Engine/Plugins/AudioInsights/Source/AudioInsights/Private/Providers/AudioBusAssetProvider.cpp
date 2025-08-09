@@ -99,6 +99,7 @@ namespace UE::Audio::Insights
 			AudioBusDashboardEntry->AudioBusId = AudioBus ? AudioBus->GetUniqueID() : INDEX_NONE; //GetTypeHash(InAssetData.GetObjectPathString());
 			AudioBusDashboardEntry->Name = InAssetData.GetObjectPathString();
 			AudioBusDashboardEntry->AudioMeterInfo->NumChannels = AudioBus->GetNumChannels();
+			AudioBusDashboardEntry->AudioBusType = EAudioBusType::AssetBased;
 
 			if (bInShouldNotify)
 			{

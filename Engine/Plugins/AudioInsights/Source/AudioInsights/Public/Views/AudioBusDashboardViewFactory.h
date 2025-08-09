@@ -23,17 +23,35 @@ namespace UE::Audio::Insights
 		UE_API virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
 
 	protected:
+		UE_API enum class EAudioBusTypeComboboxSelection : uint8
+		{
+			AssetBased,
+			CodeGenerated,
+			All
+		};
+
+		UE_API TSharedRef<SWidget> MakeAudioBusTypeFilterWidget();
+
 		UE_API virtual TSharedRef<SWidget> GenerateWidgetForColumn(TSharedRef<IDashboardDataViewEntry> InRowData, const FName& InColumnName) override;
 		UE_API virtual void ProcessEntries(FTraceTableDashboardViewFactory::EProcessReason Reason) override;
 		UE_API virtual const TMap<FName, FTraceTableDashboardViewFactory::FColumnData>& GetColumns() const override;
 
 		UE_API virtual void SortTable() override;
 
+		UE_API void FilterByAudioBusName();
+		UE_API void FilterByAudioBusType();
+
+		UE_API void HandleOnAudioBusAdded(const uint32 InAudioBusId);
+		UE_API void HandleOnAudioBusRemoved(const uint32 InAudioBusId);
 		UE_API void RequestListRefresh();
 
 		TSharedPtr<FAudioBusTraceProvider> AudioBusProvider;
 
 		TMap<uint32, bool> AudioBusCheckboxCheckedStates;
+
+		using FComboboxSelectionItem = TPair<EAudioBusTypeComboboxSelection, FText>;
+		TArray<TSharedPtr<FComboboxSelectionItem>> AudioBusTypes;
+		TSharedPtr<FComboboxSelectionItem> SelectedAudioBusType;
 	};
 } // namespace UE::Audio::Insights
 

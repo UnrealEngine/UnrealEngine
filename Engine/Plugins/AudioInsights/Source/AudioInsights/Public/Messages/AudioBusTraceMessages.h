@@ -13,6 +13,13 @@
 
 namespace UE::Audio::Insights
 {
+	enum class EAudioBusType : uint8
+	{
+		AssetBased,
+		CodeGenerated,
+		None
+	};
+
 	struct FAudioBusMessageBase
 	{
 		FAudioBusMessageBase() = default;
@@ -42,10 +49,13 @@ namespace UE::Audio::Insights
 
 			EventData.GetString("Name", Name);
 			NumChannels = EventData.GetValue<int32>("NumChannels");
+
+			AudioBusType = FSoftObjectPath(Name).IsAsset() ? EAudioBusType::AssetBased : EAudioBusType::CodeGenerated;
 		}
 
 		FString Name;
 		int32 NumChannels = 0;
+		EAudioBusType AudioBusType = EAudioBusType::None;
 	};
 
 	struct FAudioBusHasActivityMessage : public FAudioBusMessageBase
@@ -122,7 +132,7 @@ namespace UE::Audio::Insights
 
 		virtual ~FAudioBusDashboardEntry() = default;
 
-		virtual FText GetDisplayName() const override { return FText::FromString(FSoftObjectPath(Name).GetAssetName()); }
+		virtual FText GetDisplayName() const override { return FText::FromString(AudioBusType == EAudioBusType::AssetBased ? FSoftObjectPath(Name).GetAssetName() : Name); }
 		virtual const UObject* GetObject() const override { return FSoftObjectPath(Name).ResolveObject(); }
 		virtual UObject* GetObject() override { return FSoftObjectPath(Name).ResolveObject(); }
 		virtual bool IsValid() const override { return AudioBusId != static_cast<uint32>(INDEX_NONE); }
@@ -134,5 +144,7 @@ namespace UE::Audio::Insights
 
 		FString Name;
 		bool bHasActivity = false;
+
+		EAudioBusType AudioBusType = EAudioBusType::None;
 	};
 } // namespace UE::Audio::Insights
