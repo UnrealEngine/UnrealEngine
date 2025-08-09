@@ -15,8 +15,6 @@ public:
 	void			Begin(FAnsiStringView Method, FAnsiStringView Path);
 	void			AddHeader(FAnsiStringView Key, FAnsiStringView Value);
 	void			End();
-	FAnsiStringView	GetMethod() const;
-	void			EnumerateHeaders(FResponse::FHeaderSink Sink) const;
 	FOutcome		TrySendRequest(FHttpPeer& Peer);
 
 protected:
@@ -36,22 +34,6 @@ private:
 bool FRequestCloak::IsHeadMethod() const
 {
 	return IsHead;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-FAnsiStringView FRequestCloak::GetMethod() const
-{
-	check(MethodLength > 0);
-	return FAnsiStringView(GetData() + Bias, MethodLength);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-void FRequestCloak::EnumerateHeaders(FResponse::FHeaderSink Sink) const
-{
-	check(HeaderRight >= 2);
-	int32 HeaderLength = HeaderRight - HeaderLeft;
-	FAnsiStringView Headers(GetData() + HeaderLeft, HeaderLength);
-	UE::IoStore::HTTP::EnumerateHeaders(Headers, Sink);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
