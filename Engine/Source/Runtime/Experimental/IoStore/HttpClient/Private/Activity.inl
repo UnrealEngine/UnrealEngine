@@ -764,6 +764,7 @@ struct FActivity
 	FAnsiStringView		GetMethod() const;
 	FAnsiStringView		GetPath() const;
 	FHost*				GetHost() const;
+	void				EnumerateHeaders(FResponse::FHeaderSink HeaderSink) const;
 	UPTRINT				GetSinkParam() const;
 	FIoBuffer&			GetContent() const;
 	uint32				GetRemainingKiB() const;
@@ -965,6 +966,23 @@ FHost* FActivity::GetHost() const
 {
 	check(State <= EState::RecvMessage);
 	return Host;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FActivity::EnumerateHeaders(FResponse::FHeaderSink HeaderSink) const
+{
+	UPTRINT RecordAddr = uint32(PathOffset) + uint32(PathLength);
+	for (uint32 i = 0, n = HeaderCount; i < n; ++i)
+	{
+		RecordAddr = (RecordAddr + alignof(FHeaderRecord) - 1) & ~(alignof(FHeaderRecord) - 1);
+		const auto* Record = (FHeaderRecord*)(Transaction.GetData() + RecordAddr);
+
+		FAnsiStringView Key(Record->Data, Record->Key);
+		FAnsiStringView Value(Record->Data + Record->Key, Record->ValueLength);
+		HeaderSink(Key, Value);
+
+		RecordAddr += sizeof(FHeaderRecord) + Record->Key + Record->ValueLength;
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1239,18 +1257,10 @@ FOutcome FActivity::Tick(FHttpPeer& Peer, int32* MaxRecvSize)
 			Transaction.AddHeader("Connection", "close");
 		}
 
-		UPTRINT RecordAddr = uint32(PathOffset) + uint32(PathLength);
-		for (uint32 i = 0, n = HeaderCount; i < n; ++i)
-		{
-			RecordAddr = (RecordAddr + alignof(FHeaderRecord) - 1) & ~(alignof(FHeaderRecord) - 1);
-			const auto* Record = (FHeaderRecord*)(Transaction.GetData() + RecordAddr);
-
-			FAnsiStringView Key(Record->Data, Record->Key);
-			FAnsiStringView Value(Record->Data + Record->Key, Record->ValueLength);
+		EnumerateHeaders([this] (FAnsiStringView Key, FAnsiStringView Value) {
 			Transaction.AddHeader(Key, Value);
-
-			RecordAddr += sizeof(FHeaderRecord) + Record->Key + Record->ValueLength;
-		}
+			return true;
+		});
 
 		Transaction.End();
 

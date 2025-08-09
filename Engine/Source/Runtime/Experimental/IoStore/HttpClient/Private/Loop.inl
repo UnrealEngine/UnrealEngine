@@ -1115,12 +1115,9 @@ bool FEventLoop::Redirect(const FTicketStatus& Status, FTicketSink& OuterSink)
 	}
 
 	// Transfer original request headers
-	Activity.Transaction.EnumerateHeaders([&ForwardRequest] (FAnsiStringView Name, FAnsiStringView Value)
+	Activity.EnumerateHeaders([&ForwardRequest] (FAnsiStringView Name, FAnsiStringView Value)
 	{
-		if (Name != "Host" && Name != "Connection")
-		{
-			ForwardRequest.Header(Name, Value);
-		}
+		ForwardRequest.Header(Name, Value);
 		return true;
 	});
 
