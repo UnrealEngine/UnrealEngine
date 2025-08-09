@@ -358,7 +358,8 @@ class FBodyCloak
 public:
 	using FResponseCloak::FResponseCloak;
 
-	FOutcome		TryRecv(FMutableMemoryView Dest, FHttpPeer& Peer);
+	int64				GetRemaining() const;
+	FOutcome			TryRecv(FMutableMemoryView Dest, FHttpPeer& Peer);
 
 private:
 	enum class EState : uint8 { Init, Recv, Prologue, Chunk, Epilogue, Done };
@@ -381,6 +382,12 @@ private:
 		EndOfXfer		= -1,
 	};
 };
+
+////////////////////////////////////////////////////////////////////////////////
+int64 FBodyCloak::GetRemaining() const
+{
+	return (State == EState::Recv) ? Remaining : -1;
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 FOutcome FBodyCloak::TryRecv(FMutableMemoryView Dest, FHttpPeer& Peer)
