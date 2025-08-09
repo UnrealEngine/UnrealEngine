@@ -859,6 +859,8 @@ FActivity::FActivity(const FParams& Params)
 ////////////////////////////////////////////////////////////////////////////////
 void FActivity::AddHeader(FAnsiStringView Key, FAnsiStringView Value)
 {
+	check(State == EState::Build);
+
 	check(HeaderCount < 0xffff);
 	HeaderCount++;
 
