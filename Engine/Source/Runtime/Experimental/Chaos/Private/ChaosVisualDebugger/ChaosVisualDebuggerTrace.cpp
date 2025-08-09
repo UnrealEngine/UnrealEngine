@@ -31,26 +31,28 @@
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Templates/UniquePtr.h"
 
-UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDSolverFrameStart)
+static_assert(CHAOS_VISUAL_DEBUGGER_WITHOUT_TRACE || UE_TRACE_MINIMAL_ENABLED || UE_TRACE_ENABLED, "Chaos Visual Debugger support requires Trace or Trace minimal support. Please enable trace support with the Unreal Build Tool flag bEnableTrace, disable cvd support with bCompileChaosVisualDebuggerSupport or allows CVD support without trace by defining CHAOS_VISUAL_DEBUGGER_WITHOUT_TRACE to 1");
 
-UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDSolverFrameEnd)
+UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDSolverFrameStart)
 
-UE_TRACE_CHANNEL_DEFINE(ChaosVDChannel);
-UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDParticle)
-UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDParticleDestroyed)
-UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDSolverStepStart)
-UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDSolverStepEnd)
-UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDBinaryDataStart)
-UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDBinaryDataContent)
-UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDBinaryDataEnd)
-UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDSolverSimulationSpace)
-UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDDummyEvent)
-UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDNonSolverLocation)
-UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDNonSolverTransform)
-UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDNetworkTickOffset)
-UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDRolledBackDataID)
-UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDUsesAutoRTFM)
-UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDTraceRelevancyVolume)
+UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDSolverFrameEnd)
+
+UE_TRACE_MINIMAL_CHANNEL_DEFINE(ChaosVDChannel);
+UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDParticle)
+UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDParticleDestroyed)
+UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDSolverStepStart)
+UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDSolverStepEnd)
+UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDBinaryDataStart)
+UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDBinaryDataContent)
+UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDBinaryDataEnd)
+UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDSolverSimulationSpace)
+UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDDummyEvent)
+UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDNonSolverLocation)
+UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDNonSolverTransform)
+UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDNetworkTickOffset)
+UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDRolledBackDataID)
+UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDUsesAutoRTFM)
+UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDTraceRelevancyVolume)
 
 namespace Chaos::VisualDebugger::Cvars
 {
@@ -208,7 +210,7 @@ void FChaosVisualDebuggerTrace::TraceParticleDestroyed(const Chaos::FGeometryPar
 
 	UE_AUTORTFM_ONCOMMIT(SolverID, Cycle, ParticleID)
 	{
-		UE_TRACE_LOG(ChaosVDLogger, ChaosVDParticleDestroyed, ChaosVDChannel)
+		UE_TRACE_MINIMAL_LOG(ChaosVDLogger, ChaosVDParticleDestroyed, ChaosVDChannel)
 			<< ChaosVDParticleDestroyed.SolverID(SolverID)
 			<< ChaosVDParticleDestroyed.Cycle(Cycle)
 			<< ChaosVDParticleDestroyed.ParticleID(ParticleID);
@@ -606,7 +608,7 @@ void FChaosVisualDebuggerTrace::TraceSolverFrameStart(const FChaosVDContext& Con
 
 	UE_AUTORTFM_OPEN
 	{
-		UE_TRACE_LOG(ChaosVDLogger, ChaosVDSolverFrameStart, ChaosVDChannel)
+		UE_TRACE_MINIMAL_LOG(ChaosVDLogger, ChaosVDSolverFrameStart, ChaosVDChannel)
 			<< ChaosVDSolverFrameStart.SolverID(ContextData.Id)
 			<< ChaosVDSolverFrameStart.Cycle(FPlatformTime::Cycles64())
 			<< ChaosVDSolverFrameStart.DebugName(*InDebugName, InDebugName.Len())
@@ -640,7 +642,7 @@ void FChaosVisualDebuggerTrace::TraceSolverFrameEnd(const FChaosVDContext& Conte
 
 	UE_AUTORTFM_OPEN
 	{
-		UE_TRACE_LOG(ChaosVDLogger, ChaosVDSolverFrameEnd, ChaosVDChannel)
+		UE_TRACE_MINIMAL_LOG(ChaosVDLogger, ChaosVDSolverFrameEnd, ChaosVDChannel)
 			<< ChaosVDSolverFrameEnd.SolverID(ContextData.Id)
 			<< ChaosVDSolverFrameEnd.Cycle(FPlatformTime::Cycles64());
 	};
@@ -663,7 +665,7 @@ void FChaosVisualDebuggerTrace::TraceSolverStepStart(FStringView StepName)
 
 	UE_AUTORTFM_OPEN
 	{
-		UE_TRACE_LOG(ChaosVDLogger, ChaosVDSolverStepStart, ChaosVDChannel)
+		UE_TRACE_MINIMAL_LOG(ChaosVDLogger, ChaosVDSolverStepStart, ChaosVDChannel)
 			<< ChaosVDSolverStepStart.Cycle(FPlatformTime::Cycles64())
 			<< ChaosVDSolverStepStart.SolverID(CVDContextData->Id)
 			<< ChaosVDSolverStepStart.StepName(StepName.GetData(), GetNum(StepName));
@@ -687,7 +689,7 @@ void FChaosVisualDebuggerTrace::TraceSolverStepEnd()
 
 	UE_AUTORTFM_OPEN
 	{
-		UE_TRACE_LOG(ChaosVDLogger, ChaosVDSolverStepEnd, ChaosVDChannel)
+		UE_TRACE_MINIMAL_LOG(ChaosVDLogger, ChaosVDSolverStepEnd, ChaosVDChannel)
 			<< ChaosVDSolverStepEnd.Cycle(FPlatformTime::Cycles64())
 			<< ChaosVDSolverStepEnd.SolverID(CVDContextData->Id);
 	};
@@ -710,7 +712,7 @@ void FChaosVisualDebuggerTrace::TraceSolverSimulationSpace(const Chaos::FRigidTr
 
 	UE_AUTORTFM_OPEN
 	{
-		UE_TRACE_LOG(ChaosVDLogger, ChaosVDSolverSimulationSpace, ChaosVDChannel)
+		UE_TRACE_MINIMAL_LOG(ChaosVDLogger, ChaosVDSolverSimulationSpace, ChaosVDChannel)
 			<< ChaosVDSolverSimulationSpace.Cycle(FPlatformTime::Cycles64())
 			<< ChaosVDSolverSimulationSpace.SolverID(CVDContextData->Id)
 			<< CVD_TRACE_VECTOR_ON_EVENT(ChaosVDSolverSimulationSpace, Position, Transform.GetLocation())
@@ -754,7 +756,7 @@ void FChaosVisualDebuggerTrace::TraceBinaryData(TConstArrayView<uint8> InData, F
 		constexpr uint32 MaxChunkSize = TNumericLimits<uint16>::Max();
 		const uint32 ChunkNum = (DataSize + MaxChunkSize - 1) / MaxChunkSize;
 
-		UE_TRACE_LOG(ChaosVDLogger, ChaosVDBinaryDataStart, ChaosVDChannel)
+		UE_TRACE_MINIMAL_LOG(ChaosVDLogger, ChaosVDBinaryDataStart, ChaosVDChannel)
 			<< ChaosVDBinaryDataStart.Cycle(FPlatformTime::Cycles64())
 			<< ChaosVDBinaryDataStart.TypeName(TypeName.GetData(), TypeName.Len())
 			<< ChaosVDBinaryDataStart.DataID(DataID)
@@ -768,7 +770,7 @@ void FChaosVisualDebuggerTrace::TraceBinaryData(TConstArrayView<uint8> InData, F
 			const uint16 Size = static_cast<uint16>(FMath::Min(RemainingSize, MaxChunkSize));
 			const uint8* ChunkData = DataViewToTrace.GetData() + MaxChunkSize * Index;
 
-			UE_TRACE_LOG(ChaosVDLogger, ChaosVDBinaryDataContent, ChaosVDChannel)
+			UE_TRACE_MINIMAL_LOG(ChaosVDLogger, ChaosVDBinaryDataContent, ChaosVDChannel)
 				<< ChaosVDBinaryDataContent.Cycle(FPlatformTime::Cycles64())
 				<< ChaosVDBinaryDataContent.DataID(DataID)
 				<< ChaosVDBinaryDataContent.RawData(ChunkData, Size);
@@ -789,14 +791,14 @@ void FChaosVisualDebuggerTrace::TraceBinaryData(TConstArrayView<uint8> InData, F
 	
 	UE_AUTORTFM_ONCOMMIT(DataID)
 	{
-		UE_TRACE_LOG(ChaosVDLogger, ChaosVDBinaryDataEnd, ChaosVDChannel)
+		UE_TRACE_MINIMAL_LOG(ChaosVDLogger, ChaosVDBinaryDataEnd, ChaosVDChannel)
 			<< ChaosVDBinaryDataEnd.Cycle(FPlatformTime::Cycles64())
 			<< ChaosVDBinaryDataEnd.DataID(DataID);
 	};
 
 	UE_AUTORTFM_ONABORT(DataID)
 	{
-		UE_TRACE_LOG(ChaosVDLogger, ChaosVDRolledBackDataID, ChaosVDChannel)
+		UE_TRACE_MINIMAL_LOG(ChaosVDLogger, ChaosVDRolledBackDataID, ChaosVDChannel)
 			<< ChaosVDRolledBackDataID.DataID(DataID);
 	};
 }
@@ -910,7 +912,7 @@ void FChaosVisualDebuggerTrace::TraceNonSolverLocation(const FVector& InLocation
 		return;
 	}
 
-	UE_TRACE_LOG(ChaosVDLogger, ChaosVDNonSolverLocation, ChaosVDChannel)
+	UE_TRACE_MINIMAL_LOG(ChaosVDLogger, ChaosVDNonSolverLocation, ChaosVDChannel)
 			<< ChaosVDNonSolverLocation.Cycle(FPlatformTime::Cycles64())
 			<< CVD_TRACE_VECTOR_ON_EVENT(ChaosVDNonSolverLocation, Position, InLocation)
 			<< ChaosVDNonSolverLocation.DebugName(DebugNameID.GetData(), DebugNameID.Len());
@@ -923,7 +925,7 @@ void FChaosVisualDebuggerTrace::TraceNonSolverTransform(const FTransform& InTran
 		return;
 	}
 
-	UE_TRACE_LOG(ChaosVDLogger, ChaosVDNonSolverTransform, ChaosVDChannel)
+	UE_TRACE_MINIMAL_LOG(ChaosVDLogger, ChaosVDNonSolverTransform, ChaosVDChannel)
 		<< ChaosVDNonSolverTransform.Cycle(FPlatformTime::Cycles64())
 		<< CVD_TRACE_VECTOR_ON_EVENT(ChaosVDNonSolverTransform, Position, InTransform.GetLocation())
 		<< CVD_TRACE_VECTOR_ON_EVENT(ChaosVDNonSolverTransform, Scale, InTransform.GetScale3D())
@@ -1078,7 +1080,7 @@ void FChaosVisualDebuggerTrace::TraceNetworkTickOffset(int32 TickOffset, int32 S
 
 	UE_AUTORTFM_OPEN
 	{
-		UE_TRACE_LOG(ChaosVDLogger, ChaosVDNetworkTickOffset, ChaosVDChannel)
+		UE_TRACE_MINIMAL_LOG(ChaosVDLogger, ChaosVDNetworkTickOffset, ChaosVDChannel)
 			<< ChaosVDNetworkTickOffset.Offset(TickOffset)
 			<< ChaosVDNetworkTickOffset.SolverID(SolverID);
 	};
@@ -1287,7 +1289,7 @@ void FChaosVisualDebuggerTrace::SetTraceRelevancyVolume(const FBox& InTraceRelev
 {
 	SessionState.TraceRelevancyVolume = InTraceRelevancyVolume;
 
-	UE_TRACE_LOG(ChaosVDLogger, ChaosVDTraceRelevancyVolume, ChaosVDChannel)
+	UE_TRACE_MINIMAL_LOG(ChaosVDLogger, ChaosVDTraceRelevancyVolume, ChaosVDChannel)
 		<< CVD_TRACE_VECTOR_ON_EVENT(ChaosVDTraceRelevancyVolume, BoxMin, InTraceRelevancyVolume.Min)
 		<< CVD_TRACE_VECTOR_ON_EVENT(ChaosVDTraceRelevancyVolume, BoxMax, InTraceRelevancyVolume.Max);
 }
@@ -1431,7 +1433,7 @@ void FChaosVisualDebuggerTrace::HandleRecordingStart()
 
 	TraceArchiveHeader();
 
-	UE_TRACE_LOG(ChaosVDLogger, ChaosVDUsesAutoRTFM, ChaosVDChannel)
+	UE_TRACE_MINIMAL_LOG(ChaosVDLogger, ChaosVDUsesAutoRTFM, ChaosVDChannel)
 			<< ChaosVDUsesAutoRTFM.bUsingAutoRTFM(static_cast<bool>(UE_AUTORTFM));
 
 	SessionState.bIsTracing = true;

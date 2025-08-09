@@ -1648,7 +1648,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected bool IsChaosVisualDebuggerSupported(ReadOnlyTargetRules target)
 		{
-			return target.bCompileChaosVisualDebuggerSupport && target.Configuration != UnrealTargetConfiguration.Shipping && target.bEnableTrace;
+			return target.bCompileChaosVisualDebuggerSupport;
 		}
 
 		/// <summary>

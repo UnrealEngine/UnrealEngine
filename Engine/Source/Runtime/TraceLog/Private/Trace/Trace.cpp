@@ -43,7 +43,7 @@ UE_TRACE_MINIMAL_EVENT_END()
 
 void LogStall(uint64 Start, uint64 End)
 {
-	UE_TRACE_LOG($Trace, TraceStall, true)
+	UE_TRACE_MINIMAL_LOG($Trace, TraceStall, true)
 		<< TraceStall.StartCycle(Start)
 		<< TraceStall.EndCycle(End);
 }

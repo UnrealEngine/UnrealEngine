@@ -38,6 +38,8 @@ public class ChaosVisualDebuggerTarget : TargetRules
 		bCompileNavmeshSegmentLinks = false;
 		bWithLiveCoding = false;
 		bIncludePluginsForTargetPlatforms = false;
+
+		bCompileChaosVisualDebuggerSupport = true;
 		
 		OptedInModulePlatforms = new UnrealTargetPlatform[] { UnrealTargetPlatform.Win64 };
 

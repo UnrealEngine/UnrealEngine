@@ -100,7 +100,7 @@ void FChaosVDRuntimeModule::StartupModule()
 	else
 	{
 		
-#if UE_TRACE_ENABLED
+#if UE_TRACE_ENABLED || UE_TRACE_MINIMAL_ENABLED
 		UE::Trace::ToggleChannel(TEXT("ChaosVDChannel"), false);
 #endif
 
@@ -219,7 +219,7 @@ void FChaosVDRuntimeModule::StartRecording(TConstArrayView<FString> Args)
 	// Start with a generic Failure reason
 	FText FailureReason = LOCTEXT("SeeLogsForErrorDetailsText","Please see the logs for more details...");
 
-#if UE_TRACE_ENABLED
+#if UE_TRACE_ENABLED || UE_TRACE_MINIMAL_ENABLED
 
 	// Other tools could bee using trace
 	// This is aggressive but until Trace supports multi-sessions, just take over.
@@ -312,7 +312,7 @@ void FChaosVDRuntimeModule::StopRecording()
 
 	FTraceAuxiliary::OnTraceStopped.RemoveAll(this);
 
-#if UE_TRACE_ENABLED
+#if UE_TRACE_ENABLED || UE_TRACE_MINIMAL_ENABLED
 	RestoreTraceChannelsToPreRecordingState();
 
 	StopTrace();
@@ -398,7 +398,7 @@ void FChaosVDRuntimeModule::SaveAndDisabledCurrentEnabledTraceChannels()
 	// Until we support allowing other channels, indicate in the logs that we are disabling everything else
 	UE_LOG(LogChaosVDRuntime, Log, TEXT("[%s] Disabling additional trace channels..."), ANSI_TO_TCHAR(__FUNCTION__));
 
-#if UE_TRACE_ENABLED
+#if UE_TRACE_ENABLED || UE_TRACE_MINIMAL_ENABLED
 	OriginalTraceChannelsState.Reset();
 
 	// Disable any enabled additional channel
@@ -418,7 +418,7 @@ void FChaosVDRuntimeModule::SaveAndDisabledCurrentEnabledTraceChannels()
 
 void FChaosVDRuntimeModule::RestoreTraceChannelsToPreRecordingState()
 {
-#if UE_TRACE_ENABLED
+#if UE_TRACE_ENABLED || UE_TRACE_MINIMAL_ENABLED
 	UE_LOG(LogChaosVDRuntime, Log, TEXT("[%s] Restoring trace channels state..."), ANSI_TO_TCHAR(__FUNCTION__));
 
 	for (const TPair<FString, bool>& ChannelWithState : OriginalTraceChannelsState)
@@ -432,9 +432,12 @@ void FChaosVDRuntimeModule::RestoreTraceChannelsToPreRecordingState()
 
 void FChaosVDRuntimeModule::EnableRequiredTraceChannels()
 {
-#if UE_TRACE_ENABLED
+#if UE_TRACE_ENABLED || UE_TRACE_MINIMAL_ENABLED
 	UE::Trace::ToggleChannel(TEXT("ChaosVDChannel"), true); 
 	UE::Trace::ToggleChannel(TEXT("Frame"), true);
+#endif
+
+#if UE_TRACE_ENABLED
 	UE::Trace::ToggleChannel(TEXT("Log"), true);
 #endif
 }

@@ -981,7 +981,21 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Name = "bCompileChaosVisualDebuggerSupport")]
 		[CommandLine("-CompileChaosVisualDebuggerSupport")]
 		[RequiresUniqueBuildEnvironment]
-		public bool bCompileChaosVisualDebuggerSupport { get; set; } = true;
+		public bool bCompileChaosVisualDebuggerSupport 
+		{
+			get 
+			{
+				if (bEnableChaosVisualDebuggerSupport.HasValue)
+				{
+					return bEnableChaosVisualDebuggerSupport.Value;
+				}
+
+				// By default, if we didn't explicitly ask for CVD support, we should only enable it in non-shipping builds and only if trace is enabled
+				return Configuration != UnrealTargetConfiguration.Shipping && bEnableTrace;
+			}  
+			set => bEnableChaosVisualDebuggerSupport = value;
+		}
+		private bool? bEnableChaosVisualDebuggerSupport;
 
 		/// <summary>
 		/// Whether to include ICU unicode/i18n support in Core.
