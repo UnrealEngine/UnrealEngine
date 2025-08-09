@@ -776,17 +776,6 @@ FRequest FEventLoop::FImpl::Request(FActivityNode* Activity)
 {
 	Trace(Activity, ETrace::ActivityCreate, 0);
 
-	const FHost* Host = Activity->GetHost();
-
-	Activity->Begin();
-	Activity->AddHeader("Host", Host->GetHostName());
-
-	// HTTP/1.1 is persistent by default thus "Connection" header isn't required
-	if (!Host->IsPooled())
-	{
-		Activity->AddHeader("Connection", "close");
-	}
-
 	FRequest Ret;
 	Ret.Ptr = Activity;
 	return Ret;
@@ -796,8 +785,6 @@ FRequest FEventLoop::FImpl::Request(FActivityNode* Activity)
 FTicket FEventLoop::FImpl::Send(FActivityNode* Activity)
 {
 	Trace(Activity, ETrace::RequestBegin);
-
-	Activity->End();
 
 	uint64 Slot;
 	{
