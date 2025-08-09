@@ -1147,7 +1147,6 @@ FOutcome FActivity::RecvContent(FHttpPeer& Peer, int32& MaxRecvSize)
 
 	FMutableMemoryView View = Dest->GetMutableView();
 	View = View.Right(View.GetSize() - StateParam).Left(MaxRecvSize);
-	MaxRecvSize -= int32(View.GetSize());
 
 	FOutcome Outcome = Transaction.TryRecv(View, Peer);
 	if (Outcome.IsError())
@@ -1155,6 +1154,8 @@ FOutcome FActivity::RecvContent(FHttpPeer& Peer, int32& MaxRecvSize)
 		Fail(Outcome);
 		return Outcome;
 	}
+
+	MaxRecvSize -= Outcome.GetResult();
 
 	if (Outcome.IsWaiting())
 	{
