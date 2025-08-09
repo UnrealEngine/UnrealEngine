@@ -67,6 +67,7 @@ namespace EpicGames.UBA.Impl
 		delegate void RemoteProcessReturnedCallback(nint handle);
 
 		nint _handle = IntPtr.Zero;
+		readonly ITrace _trace;
 		readonly ISessionServerCreateInfo _info;
 		readonly RemoteProcessSlotAvailableCallback _remoteProcessSlotAvailableCallbackDelegate;
 		readonly RemoteProcessReturnedCallback _remoteProcessReturnedCallbackDelegate;
@@ -101,9 +102,6 @@ namespace EpicGames.UBA.Impl
 		static extern void SessionServer_UpdateProgress(nint server, uint processesTotal, uint processesDone, uint errorCount);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern void SessionServer_UpdateStatus(nint server, uint statusRow, uint statusColumn, string statusText, byte statusType, string? statusLink);
-
-		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern nint SessionServer_RunProcess(nint server, nint info, bool async, bool enableDetour);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
@@ -114,6 +112,9 @@ namespace EpicGames.UBA.Impl
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern void SessionServer_SetMaxRemoteProcessCount(nint server, uint count);
+
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern void SessionServer_AddInfo(nint server, string info);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern void SessionServer_DisableRemoteExecution(nint server);
@@ -131,13 +132,7 @@ namespace EpicGames.UBA.Impl
 		static extern void SessionServer_CancelAll(nint server);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern uint SessionServer_TaskBegin(nint server, string description, string details);
-
-		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern void SessionServer_TaskHint(nint server, uint taskId, string hint);
-
-		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern void SessionServer_TaskEnd(nint server, uint taskId, bool success);
+		static extern nint SessionServer_GetTrace(nint server);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern void SessionServer_Destroy(nint server);
@@ -167,6 +162,8 @@ namespace EpicGames.UBA.Impl
 			_handle = SessionServer_Create(_info.GetHandle(), environmentMemory.GetBuffer(), (uint)environmentMemory.Position);
 			SessionServer_SetRemoteProcessAvailable(_handle, _remoteProcessSlotAvailableCallbackDelegate, 0);
 			SessionServer_SetRemoteProcessReturned(_handle, _remoteProcessReturnedCallbackDelegate);
+
+			_trace = new TraceImpl(SessionServer_GetTrace(_handle));
 
 			foreach (KeyValuePair<string, string> kv in Utils.CrossArchitecturePaths)
 			{
@@ -225,6 +222,8 @@ namespace EpicGames.UBA.Impl
 
 		public void DisableRemoteExecution() => SessionServer_DisableRemoteExecution(_handle);
 
+		public void AddInfo(string info) => SessionServer_AddInfo(_handle, info);
+
 		public void SetMaxRemoteProcessCount(uint count) => SessionServer_SetMaxRemoteProcessCount(_handle, count);
 
 		public void RefreshDirectories(params string[] directories) => Array.ForEach(directories, (directory) => SessionServer_RefreshDirectory(_handle, directory));
@@ -238,19 +237,13 @@ namespace EpicGames.UBA.Impl
 
 		public void UpdateProgress(uint processesTotal, uint processesDone, uint errorCount) => SessionServer_UpdateProgress(_handle, processesTotal, processesDone, errorCount);
 
-		public void UpdateStatus(uint statusRow, uint statusColumn, string statusText, LogEntryType statusType, string? statusLink) => SessionServer_UpdateStatus(_handle, statusRow, statusColumn, statusText, (byte)statusType, statusLink);
-
 		public void SetCustomCasKeyFromTrackedInputs(string file, string workingDirectory, IProcess process) => SessionServer_SetCustomCasKeyFromTrackedInputs(_handle, process.GetHandle(), file, workingDirectory);
 
 		public void PrintSummary() => SessionServer_PrintSummary(_handle);
 
 		public void CancelAll() => SessionServer_CancelAll(_handle);
 
-		public uint TaskBegin(string description, string details) => SessionServer_TaskBegin(_handle, description, details);
-
-		public void TaskHint(uint taskId, string hint) => SessionServer_TaskHint(_handle, taskId, hint);
-
-		public void TaskEnd(uint taskId) => SessionServer_TaskEnd(_handle, taskId, true);
+		public ITrace GetTrace() => _trace;
 
 		#endregion
 

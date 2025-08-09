@@ -145,6 +145,11 @@ namespace EpicGames.UBA
 		public abstract event RemoteProcessReturnedEventHandler? RemoteProcessReturned;
 
 		/// <summary>
+		/// Add more info about session that show in visualizer
+		/// </summary>
+		public abstract void AddInfo(string info);
+
+		/// <summary>
 		/// Will tell all remote machines that they can disconnect once their active processes are done
 		/// Will also stop listening for new remote machines
 		/// </summary>
@@ -230,16 +235,6 @@ namespace EpicGames.UBA
 		public abstract void UpdateProgress(uint processesTotal, uint processesDone, uint errorCount);
 
 		/// <summary>
-		/// Writes external status to the uba trace stream which can then be visualized by ubavisualizer
-		/// </summary>
-		/// <param name="statusRow">Row of status text. Reuse one index to show one line in visualizer</param>
-		/// <param name="statusColumn">The identation of status name that will be shown in visualizer</param>
-		/// <param name="statusText">The status text that will be shown in visualizer</param>
-		/// <param name="statusType">The status type</param>
-		/// <param name="statusLink">Optional hyperlink that can be used to make text clickable in visualizer</param>
-		public abstract void UpdateStatus(uint statusRow, uint statusColumn, string statusText, LogEntryType statusType, string? statusLink = null);
-
-		/// <summary>
 		/// Set a custom cas key for a process's tracked inputs
 		/// </summary>
 		/// <param name="file">The file to track</param>
@@ -258,25 +253,9 @@ namespace EpicGames.UBA
 		public abstract void PrintSummary();
 
 		/// <summary>
-		/// Begin task. Will create a bar in uba visualizer
+		/// Get the trace for this session
 		/// </summary>
-		/// <param name="description">Description showing on bar in visualizer</param>
-		/// <param name="details">Details showing when hovering over bar in visualizer</param>
-		/// <returns>Task id</returns>
-		public abstract uint TaskBegin(string description, string details);
-
-		/// <summary>
-		/// Add hint to task.. will show with milliseconds since start or previous hint
-		/// </summary>
-		/// <param name="taskId">Task id returned by TaskBegin</param>
-		/// <param name="hint">Hint text</param>
-		public abstract void TaskHint(uint taskId, string hint);
-
-		/// <summary>
-		/// End task.
-		/// </summary>
-		/// <param name="taskId">Task id returned by TaskBegin</param>
-		public abstract void TaskEnd(uint taskId);
+		public abstract ITrace GetTrace();
 
 		/// <summary>
 		/// Create a ISessionServer object
@@ -286,35 +265,6 @@ namespace EpicGames.UBA
 		public static ISessionServer CreateSessionServer(ISessionServerCreateInfo info)
 		{
 			return new SessionServerImpl(info);
-		}
-	}
-
-	/// <summary>
-	/// Helper type to track task in scope
-	/// </summary>
-	public readonly struct SessionTaskScope : IDisposable
-	{
-		private readonly ISessionServer _server;
-		private readonly uint _taskId;
-
-		/// <summary>
-		/// Will create a bar in uba visualizer
-		/// </summary>
-		/// <param name="server">Session used for this task scope</param>
-		/// <param name="description">Description showing on bar in visualizer</param>
-		/// <param name="details">Details showing when hovering over bar in visualizer</param>
-		public SessionTaskScope(ISessionServer server, string description, string details)
-		{
-			_server = server;
-			_taskId = server.TaskBegin(description, details);
-		}
-
-		/// <summary>
-		/// End task
-		/// </summary>
-		public void Dispose()
-		{
-			_server.TaskEnd(_taskId);
 		}
 	}
 }

@@ -175,7 +175,7 @@ namespace UnrealBuildTool
 		{
 			lock (_sessionLock)
 			{
-				_session?.UpdateStatus(statusRow, statusColumn, statusText, statusType, statusLink);
+				_session?.GetTrace().UpdateStatus(statusRow, statusColumn, statusText, statusType, statusLink);
 			}
 		}
 
@@ -392,6 +392,7 @@ namespace UnrealBuildTool
 						{
 							ISessionServer session = ISessionServer.CreateSessionServer(serverCreateInfo);
 							_session = session;
+							ITrace trace = session.GetTrace();
 
 							OnSessionCreated?.Invoke(session);
 
@@ -400,7 +401,7 @@ namespace UnrealBuildTool
 							{
 								if (!UBAConfig.bDisableRemote) // Need to match the InitAsync
 								{
-									using SessionTaskScope s = new(session, "Requesting Horde cache", "");
+									using TraceTaskScope s = new(trace, "Requesting Horde cache", "");
 									foreach (IUBAAgentCoordinator coordinator in _agentCoordinators)
 									{
 										UnrealBuildAcceleratorCacheConfig? cacheConfig = coordinator.RequestCacheServer(new CancellationToken());
@@ -414,10 +415,10 @@ namespace UnrealBuildTool
 
 							if (cacheConfigs.Count > 0)
 							{
-								session.UpdateStatus(1, 1, "Cache", LogEntryType.Info, null);
-								session.UpdateStatus(1, 6, "Connecting...", LogEntryType.Info);
+								trace.UpdateStatus(1, 1, "Cache", LogEntryType.Info, null);
+								trace.UpdateStatus(1, 6, "Connecting...", LogEntryType.Info);
 
-								using SessionTaskScope s = new(session, "Connecting to cache", "");
+								using TraceTaskScope s = new(trace, "Connecting to cache", "");
 								foreach (UnrealBuildAcceleratorCacheConfig cacheConfig in cacheConfigs)
 								{
 									ICacheClient cacheClient = ICacheClient.CreateCacheClient(session, UBAConfig.bReportCacheMissReason, cacheConfig.Crypto, GetCacheClientHint());
@@ -442,7 +443,7 @@ namespace UnrealBuildTool
 										cacheClient.Dispose();
 									}
 								}
-								session.UpdateStatus(1, 6, _cacheClients.Any() ? "Connected" : "Failed to connect", LogEntryType.Info);
+								trace.UpdateStatus(1, 6, _cacheClients.Any() ? "Connected" : "Failed to connect", LogEntryType.Info);
 							}
 
 							ubaStorage = ubaStorageServer;
