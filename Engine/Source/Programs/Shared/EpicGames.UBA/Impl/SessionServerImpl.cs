@@ -186,6 +186,8 @@ namespace EpicGames.UBA.Impl
 			{
 			}
 
+			_trace.Dispose();
+			
 			if (_handle != IntPtr.Zero)
 			{
 				SessionServer_Destroy(_handle);

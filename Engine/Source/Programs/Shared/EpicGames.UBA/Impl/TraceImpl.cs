@@ -57,9 +57,12 @@ namespace EpicGames.UBA
 			{
 			}
 
-			if (_ownsHandle && _handle != IntPtr.Zero)
+			if (_handle != IntPtr.Zero)
 			{
-				Trace_Destroy(_handle, null);
+				if (_ownsHandle)
+				{
+					Trace_Destroy(_handle, null);
+				}
 				_handle = IntPtr.Zero;
 			}
 		}
