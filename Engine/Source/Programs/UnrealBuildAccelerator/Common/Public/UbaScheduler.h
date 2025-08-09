@@ -144,7 +144,7 @@ namespace uba
 		void UpdateActiveProcessCounter(bool isLocal, int offset);
 		void FinishProcess(const ProcessHandle& handle);
 
-		void KillNewestLocalProcess();
+		void KillNewestLocalProcess(StringView reason);
 		void NativeProcessCreated(ProcessImpl& process);
 		void LocalProcessStart(ProcessStartInfo2& info);
 		bool LocalProcessOkToSpawn();
