@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MassEntityQuery.h"
 #include "MassEntityTypes.h"
 #include "MassEntityTraitBase.h"
 #include "MassProcessor.h"

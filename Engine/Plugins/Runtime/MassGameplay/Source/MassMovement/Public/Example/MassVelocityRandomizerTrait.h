@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MassEntityQuery.h"
 #include "MassEntityTraitBase.h"
 #include "MassObserverProcessor.h"
 #include "MassVelocityRandomizerTrait.generated.h"
