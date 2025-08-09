@@ -8,7 +8,7 @@
 #include "SmoothWalkingState.generated.h"
 
 /**
-* Internal state data for the SpringWalkingState
+* Internal state data for the SmoothWalkingMode
 */
 USTRUCT()
 struct FSmoothWalkingState : public FMoverDataStructBase

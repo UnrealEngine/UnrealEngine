@@ -29,7 +29,7 @@ void FSmoothWalkingState::ToString(FAnsiStringBuilderBase& Out) const
 {
 	Super::ToString(Out);
 
-	Out.Appendf("Accel=%s IntVel=%s TurningAccel=% AngVel=%s\n", *Accel.ToCompactString(), *IntermediateVelocity.ToCompactString(), *TurningAccel.ToCompactString(), *CurrentAngularVelocity.ToCompactString());
+	Out.Appendf("Accel=%s IntVel=%s TurningAccel=%s AngVel=%s\n", *Accel.ToCompactString(), *IntermediateVelocity.ToCompactString(), *TurningAccel.ToCompactString(), *CurrentAngularVelocity.ToCompactString());
 }
 
 bool FSmoothWalkingState::ShouldReconcile(const FMoverDataStructBase& AuthorityState) const

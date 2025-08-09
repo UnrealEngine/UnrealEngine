@@ -8,7 +8,7 @@
 #include "SimpleSpringState.generated.h"
 
 /**
-* Internal state data for the SpringWalkingState
+* Internal state data for the SimpleWalkingMode
 */
 USTRUCT()
 struct FSimpleSpringState : public FMoverDataStructBase

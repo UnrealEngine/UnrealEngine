@@ -63,7 +63,7 @@ void USimpleWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 		{
 			// Clamp to max move speed
 			DesiredVelocity = DesiredVelocity.GetClampedToMaxSize(MaxMoveSpeed);
-			OutProposedMove.DirectionIntent = DesiredVelocity / MaxMoveSpeed; // here, DesiredVelocity is converted to "intent space"
+			OutProposedMove.DirectionIntent = MaxMoveSpeed > UE_KINDA_SMALL_NUMBER ? DesiredVelocity / MaxMoveSpeed : FVector::ZeroVector; // here, DesiredVelocity is converted to "intent space"
 		}
 		break;
 	case EMoveInputType::None:
@@ -72,6 +72,7 @@ void USimpleWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 		{
 			UE_LOG(LogMover, Warning, TEXT("Unhandled MoveInputType %i in USpringWalkingMode"), MoveInputType);
 			DesiredVelocity = FVector::ZeroVector;
+			OutProposedMove.DirectionIntent = FVector::ZeroVector;
 		}
 	break;
 	}
