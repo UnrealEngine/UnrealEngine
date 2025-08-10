@@ -412,7 +412,7 @@ static int32 ParseUrl(FAnsiStringView Url, FUrlOffsets& Out)
 
 	bool Bad = false;
 	Bad |= (Out.HostName.Len() == 0);
-	Bad |= bool(Out.UserInfo) & (Out.UserInfo.Len() == 0);
+	Bad |= bool(int32(Out.UserInfo) & (Out.UserInfo.Len() == 0));
 
 	if (Out.Port.Left)
 	{
