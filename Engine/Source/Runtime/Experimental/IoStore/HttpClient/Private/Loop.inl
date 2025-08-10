@@ -428,12 +428,12 @@ void FPeerGroup::RecvInternal(FTickState& State)
 
 	// If an okay result is -1, then message recv is done and content is next
 	// and it is likely that we have it.
-	if (Outcome.GetResult() == FActivity::EStage::Response)
+	if (Outcome.GetResult() == uint32(FActivity::EStage::Response))
 	{
 		return RecvInternal(State);
 	}
 
-	check(Outcome.GetResult() == FActivity::EStage::Content);
+	check(Outcome.GetResult() == uint32(FActivity::EStage::Content));
 
 	Recv = Activity->Next;
 	Activity->Next = State.DoneList;
@@ -469,7 +469,7 @@ void FPeerGroup::SendInternal(FTickState& State)
 		return;
 	}
 
-	check(Outcome.GetResult() == FActivity::EStage::Request);
+	check(Outcome.GetResult() == uint32(FActivity::EStage::Request));
 	Send = nullptr;
 
 	// Pass along this send to be received
