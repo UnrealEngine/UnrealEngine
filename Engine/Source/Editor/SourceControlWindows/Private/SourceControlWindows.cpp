@@ -14,6 +14,7 @@
 #include "Logging/MessageLog.h"
 #include "Logging/TokenizedMessage.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/ScopedSlowTask.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "SourceControlSettings.h"
 #include "Bookmarks/BookmarkScoped.h"
@@ -440,7 +441,10 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 		const bool bSyncNeeded = FSourceControlWindows::CanSyncLatest();
 		if (bSyncNeeded)
 		{
-			FBookmarkScoped BookmarkScoped; // Preserve viewport camera orientation.
+			FBookmarkScoped BookmarkScoped;
+			FScopedSlowTask SlowTaskScoped(1.f, NSLOCTEXT("SourceControl", "RevertAll", "Reverting change(s)..."));
+			SlowTaskScoped.MakeDialog();
+			SlowTaskScoped.EnterProgressFrame(1.f);
 
 			if (!FSourceControlWindows::SyncLatest())
 			{

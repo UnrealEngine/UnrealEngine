@@ -675,6 +675,10 @@ void SSourceControlSubmitWidget::OnRevert()
 
 	{
 		FBookmarkScoped BookmarkScoped;
+		FScopedSlowTask SlowTaskScoped(1.f, NSLOCTEXT("SourceControl", "RevertAll", "Reverting change(s)..."));
+		SlowTaskScoped.MakeDialog();
+		SlowTaskScoped.EnterProgressFrame(1.f);
+
 		bool bAnyReverted = false;
 		if (PackagesToRevert.Num() > 0)
 		{
