@@ -25,6 +25,12 @@ namespace UE::MediaViewer::Private
 
 class FMediaViewerLibrary;
 
+struct FMediaImageViewerEventParams
+{
+	TSharedPtr<FMediaImageViewer> FromViewer;
+	FName EventName;
+};
+
 struct FMediaViewerDelegates
 {
 	DECLARE_DELEGATE_RetVal(FVector2D, FGetLocation)
@@ -49,6 +55,7 @@ struct FMediaViewerDelegates
 	DECLARE_DELEGATE_RetVal_OneParam(FIntPoint, FGetLocationForPosition, EMediaImageViewerPosition)
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FGetBoolForPosition, EMediaImageViewerPosition)
 	DECLARE_DELEGATE_RetVal_OneParam(TSharedPtr<FUICommandList>, FGetCommandListForPosition, EMediaImageViewerPosition)
+	DECLARE_MULTICAST_DELEGATE_OneParam(FImageViewerEvent, const FMediaImageViewerEventParams&)
 
 	//////////////////////////////
 	// General viewer delegates //
@@ -159,6 +166,9 @@ struct FMediaViewerDelegates
 
 	/** Gets the command list for image viewer in the given position. */
 	FGetCommandListForPosition GetCommandListForPosition;
+
+	/** Generic event that can be broadcast between image viewers and controls. */
+	FImageViewerEvent ImageViewerEvent;
 };
 
 } // UE::MediaViewer::Private

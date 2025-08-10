@@ -22,6 +22,7 @@ namespace UE::MediaViewer::Private
 {
 
 class FMediaSourceImageViewer;
+struct FMediaImageViewerEventParams;
 struct FMediaViewerDelegates;
 	
 class SMediaSourceOverlay : public SCompoundWidget
@@ -92,6 +93,18 @@ protected:
 
 	bool Forward_IsEnabled() const;
 	FReply Forward_OnClicked();
+
+	void SendEvent(FName InEventName);
+
+	void ReceiveEvent(const FMediaImageViewerEventParams& InEventParams);
+
+	static bool Command_Rewind(UMediaPlayer* InMediaPlayer);
+	static bool Command_Reverse(UMediaPlayer* InMediaPlayer);
+	static bool Command_StepBack(UMediaPlayer* InMediaPlayer);
+	static bool Command_Play(UMediaPlayer* InMediaPlayer);
+	static bool Command_Pause(UMediaPlayer* InMediaPlayer);
+	static bool Command_StepForward(UMediaPlayer* InMediaPlayer);
+	static bool Command_Forward(UMediaPlayer* InMediaPlayer);
 };
 
 } // UE::MediaViewer::Private
