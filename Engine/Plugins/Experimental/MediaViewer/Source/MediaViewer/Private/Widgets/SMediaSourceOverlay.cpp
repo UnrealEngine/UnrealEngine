@@ -721,7 +721,7 @@ void SMediaSourceOverlay::SendEvent(FName InEventName)
 		return;
 	}
 
-	if (!Delegates->AreTransformsLocked.Execute())
+	if (!Delegates->AreTransformsLocked.IsBound() || !Delegates->AreTransformsLocked.Execute())
 	{
 		return;
 	}
