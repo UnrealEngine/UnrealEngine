@@ -75,21 +75,21 @@ EStatusCodeClass FResponse::GetStatus() const
 uint32 FResponse::GetStatusCode() const
 {
 	const auto* Activity = (const FActivity*)this;
-	return Activity->Transaction.GetStatusCode();
+	return Activity->GetTransaction()->GetStatusCode();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 FAnsiStringView FResponse::GetStatusMessage() const
 {
 	const auto* Activity = (const FActivity*)this;
-	return Activity->Transaction.GetStatusMessage();
+	return Activity->GetTransaction()->GetStatusMessage();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 int64 FResponse::GetContentLength() const
 {
 	const auto* Activity = (const FActivity*)this;
-	return Activity->Transaction.GetContentLength();
+	return Activity->GetTransaction()->GetContentLength();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -142,7 +142,7 @@ FAnsiStringView FResponse::GetHeader(FAnsiStringView Name) const
 void FResponse::ReadHeaders(FHeaderSink Sink) const
 {
 	const auto* Activity = (const FActivity*)this;
-	Activity->Transaction.ReadHeaders(Sink);
+	Activity->GetTransaction()->ReadHeaders(Sink);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -205,7 +205,7 @@ uint32 FTicketStatus::GetContentLength() const
 {
 	check(GetId() <= EId::Content);
 	const auto* Activity = (FActivity*)this;
-	return uint32(Activity->Transaction.GetContentLength());
+	return uint32(Activity->GetTransaction()->GetContentLength());
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -263,7 +263,7 @@ FTicketPerf::FSample FTicketPerf::GetSample() const
 	uint32 Bps = ~0u;
 	if (Sample.RecvMs)
 	{
-		Bps = uint32((Activity.Transaction.GetContentLength() * 1000ull) / Sample.RecvMs);
+		Bps = uint32((Activity.GetTransaction()->GetContentLength() * 1000ull) / Sample.RecvMs);
 	}
 	Sample.RecvKiBps = Clamp(Bps >> 10);
 

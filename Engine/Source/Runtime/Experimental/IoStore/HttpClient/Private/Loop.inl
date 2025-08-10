@@ -392,7 +392,7 @@ void FPeerGroup::RecvInternal(FTickState& State)
 		return;
 	}
 
-	IsKeepAlive &= uint8(Activity->Transaction.IsKeepAlive() == true);
+	IsKeepAlive &= uint8(Activity->GetTransaction()->IsKeepAlive() == true);
 	LastUseMs = State.NowMs;
 	bWaiting |= Outcome.IsWaiting();
 
@@ -1079,7 +1079,7 @@ bool FEventLoop::Redirect(const FTicketStatus& Status, FTicketSink& OuterSink)
 
 	const auto& Activity = (FActivity&)Response; // todo: yuk
 
-	check(!Activity.Transaction.HasBody() || Response.GetContentLength() == 0); // should we ever hit this, we'll fix it
+	check(!Activity.GetTransaction()->HasBody() || Response.GetContentLength() == 0); // should we ever hit this, we'll fix it
 
 	// Original method should remain unchanged
 	FAnsiStringView Method = Activity.GetMethod();

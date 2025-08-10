@@ -765,6 +765,7 @@ struct FActivity
 	void				Done();
 	void				Fail(const FOutcome& Outcome);
 	EStage				GetStage() const;
+	const FBodyCloak*	GetTransaction() const;
 	FAnsiStringView		GetMethod() const;
 	FAnsiStringView		GetPath() const;
 	FHost*				GetHost() const;
@@ -967,6 +968,13 @@ FActivity::EStage FActivity::GetStage() const
 	default:					break;
 	}
 	return EStage::Failed;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+const FBodyCloak* FActivity::GetTransaction() const
+{
+	check(State >= EState::Send && State <= EState::Completed);
+	return &Transaction;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
