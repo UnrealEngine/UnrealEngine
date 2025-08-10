@@ -746,9 +746,13 @@ struct FActivity
 
 	enum class EStage : int32
 	{
-		Request			= -1,
-		Response		= -2,
-		Content			= -3,
+		Build			= -1,
+		Request			= -2,
+		Response		= -3,
+		Content			= -4,
+		Done			= -5,
+		Cancelled		= -6,
+		Failed			= -7,
 	};
 
 						FActivity(const FParams& Params);
@@ -760,6 +764,7 @@ struct FActivity
 	void				Cancel();
 	void				Done();
 	void				Fail(const FOutcome& Outcome);
+	EStage				GetStage() const;
 	FAnsiStringView		GetMethod() const;
 	FAnsiStringView		GetPath() const;
 	FHost*				GetHost() const;
@@ -943,6 +948,25 @@ void FActivity::CallSink()
 
 	FTicketStatus& SinkArg = *(FTicketStatus*)this;
 	Sink(SinkArg);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FActivity::EStage FActivity::GetStage() const
+{
+	switch (State)
+	{
+	case EState::Build:			return EStage::Build;
+	case EState::Send:
+	case EState::RecvMessage:	return EStage::Response;
+	case EState::RecvContent:
+	case EState::RecvStream:
+	case EState::RecvDone:		return EStage::Content;
+	case EState::Completed:		return EStage::Done;
+	case EState::Cancelled:		return EStage::Cancelled;
+	case EState::Failed:		return EStage::Failed;
+	default:					break;
+	}
+	return EStage::Failed;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

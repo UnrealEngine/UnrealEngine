@@ -160,14 +160,13 @@ void FResponse::SetDestination(FIoBuffer* Buffer)
 FTicketStatus::EId FTicketStatus::GetId() const
 {
 	const auto* Activity = (FActivity*)this;
-	switch (Activity->State)
+	switch (Activity->GetStage())
 	{
-	case FActivity::EState::RecvMessage:	return EId::Response;
-	case FActivity::EState::RecvStream:
-	case FActivity::EState::RecvDone:		return EId::Content;
-	case FActivity::EState::Cancelled:		return EId::Cancelled;
-	case FActivity::EState::Failed:			return EId::Error;
-	default:								check(false);
+	case FActivity::EStage::Response:	return EId::Response;
+	case FActivity::EStage::Content:	return EId::Content;
+	case FActivity::EStage::Cancelled:	return EId::Cancelled;
+	case FActivity::EStage::Failed:		return EId::Error;
+	default:							break;
 	}
 	return EId::Error;
 }
