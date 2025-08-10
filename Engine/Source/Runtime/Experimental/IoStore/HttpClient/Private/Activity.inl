@@ -1039,7 +1039,8 @@ uint32 FActivity::GetRemainingKiB() const
 FOutcome FActivity::GetError() const
 {
 	FOutcome Outcome = FOutcome::None();
-	std::memcpy(&Outcome, &Error, sizeof(Outcome));
+	void* Ptr = &Outcome;
+	std::memcpy(Ptr, &Error, sizeof(Outcome));
 	return Outcome;
 }
 
