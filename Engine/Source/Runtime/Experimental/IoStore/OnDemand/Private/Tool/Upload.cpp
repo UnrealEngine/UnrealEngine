@@ -438,7 +438,8 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 
 	if (ContainerFiles.Num() == 0)
 	{
-		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("No container file(s) specified"));
+		UE_LOG(LogIas, Warning, TEXT("No container file(s) found"));
+		return FIoStatus(EIoErrorCode::Ok);
 	}
 
 	TSet<FIoHash> ExistingChunks;
