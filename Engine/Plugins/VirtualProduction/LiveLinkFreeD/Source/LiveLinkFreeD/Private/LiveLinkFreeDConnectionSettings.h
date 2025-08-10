@@ -10,11 +10,15 @@ struct LIVELINKFREED_API FLiveLinkFreeDConnectionSettings
 	GENERATED_BODY()
 
 public:
-	/** Local interface IP address */
-	UPROPERTY(EditAnywhere, Category = "Connection Settings")
+	/** Local interface IP address. 0.0.0.0 binds to the default interface */
+	UPROPERTY(EditAnywhere, Category = "Connection Settings", meta = (DisplayName = "Local IP Address"))
 	FString IPAddress = TEXT("0.0.0.0");
 
 	/** UDP port number */
-	UPROPERTY(EditAnywhere, Category = "Connection Settings")
+	UPROPERTY(EditAnywhere, Category = "Connection Settings", meta = (DisplayName = "UDP Port Number"))
 	uint16 UDPPortNumber = 40000;
+
+	/** Custom subject name (if empty, defaults to "Camera <Camera ID>") */
+	UPROPERTY(EditAnywhere, Category = "Connection Settings", meta = (DisplayName = "Subject Name"))
+	FString SubjectName = TEXT("");
 };

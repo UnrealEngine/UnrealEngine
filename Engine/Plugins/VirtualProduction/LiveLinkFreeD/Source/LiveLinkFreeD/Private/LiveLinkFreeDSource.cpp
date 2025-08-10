@@ -34,6 +34,7 @@ FLiveLinkFreeDSource::FLiveLinkFreeDSource(const FLiveLinkFreeDConnectionSetting
 : Client(nullptr)
 , Stopping(false)
 , Thread(nullptr)
+, CustomSubjectName(ConnectionSettings.SubjectName)
 {
 	SourceStatus = LOCTEXT("SourceStatus_NoData", "No data");
 	SourceType = LOCTEXT("SourceType_FreeD", "FreeD");
@@ -341,7 +342,15 @@ uint32 FLiveLinkFreeDSource::Run()
 								CameraFrameData->Aperture = UserDefinedData;
 							}
 
-							CameraSubjectName = FString::Printf(TEXT("Camera %d"), CameraId);
+							if (CustomSubjectName.IsEmpty())
+							{
+								CameraSubjectName = FString::Printf(TEXT("Camera %d"), CameraId);
+							}
+							else
+							{
+								CameraSubjectName = CustomSubjectName;
+							}
+
 							Send(&FrameData, FName(CameraSubjectName));
 
 							FrameCounter++;

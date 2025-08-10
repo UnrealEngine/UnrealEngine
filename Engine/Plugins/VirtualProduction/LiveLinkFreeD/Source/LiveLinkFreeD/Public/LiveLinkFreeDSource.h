@@ -112,6 +112,9 @@ private:
 	// LiveLink subject name for this camera data
 	FString CameraSubjectName = TEXT("Camera");
 
+	// Custom subject name from connection settings
+	FString CustomSubjectName;
+
 	// Pointer to the settings for this source so we don't have to duplicate data
 	ULiveLinkFreeDSourceSettings* SavedSourceSettings = nullptr;
 };
