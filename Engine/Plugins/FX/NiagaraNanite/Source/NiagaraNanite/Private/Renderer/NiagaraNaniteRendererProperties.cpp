@@ -394,7 +394,14 @@ void UNiagaraNaniteRendererProperties::GetRendererWidgets(const FNiagaraEmitterI
 
 void UNiagaraNaniteRendererProperties::GetRendererTooltipWidgets(const FNiagaraEmitterInstance* InEmitter, TArray<TSharedPtr<SWidget>>& OutWidgets, TSharedPtr<FAssetThumbnailPool> InThumbnailPool) const
 {
-	OutWidgets.Add(SNew(STextBlock).Text(LOCTEXT("NaniteRenderer", "Nanite Renderer")));
+	for (const FNiagaraNaniteMeshRendererMeshProperties& MeshProperties : Meshes)
+	{
+		UStaticMesh* Mesh = MeshProperties.Mesh;
+		if(Mesh && Mesh->HasValidRenderData())
+		{
+			OutWidgets.Add(SNew(STextBlock).Text(LOCTEXT("NaniteRenderer", "Nanite Renderer")));
+		}
+	}
 }
 
 //const FSlateBrush* UNiagaraNaniteRendererProperties::GetStackIcon() const
