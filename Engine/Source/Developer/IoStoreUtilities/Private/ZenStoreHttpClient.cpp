@@ -396,12 +396,12 @@ void FZenStoreHttpClient::RpcAsync(FAnsiStringView Uri, FCbObject RpcRequestObje
 	// PackageReceiver will delete itself in the completion callback
 	Zen::FAsyncCbPackageReceiver* PackageReceiver = new Zen::FAsyncCbPackageReceiver(MoveTemp(Request), ZenService.GetInstance(),
 		[ResponseCallback = MoveTemp(ResponseCallback)]
-		(Zen::FAsyncCbPackageReceiver* Receiver, const THttpUniquePtr<IHttpResponse>& HttpResponse, const FCbPackage& Response) mutable
+		(Zen::FAsyncCbPackageReceiver* Receiver) mutable
 		{
 			// Launch a task for the completion function since it can execute arbitrary code.
-			Tasks::Launch(TEXT("FZenStoreHttpClient::RpcAsync"), [Receiver, &Response, InnerResponseCallback = MoveTemp(ResponseCallback)]
+			Tasks::Launch(TEXT("FZenStoreHttpClient::RpcAsync"), [Receiver, InnerResponseCallback = MoveTemp(ResponseCallback)]
 			{
-				InnerResponseCallback(Response);
+				InnerResponseCallback(Receiver->GetResponsePackage());
 				delete Receiver;
 			});
 		},

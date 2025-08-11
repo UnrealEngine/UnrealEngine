@@ -1632,7 +1632,7 @@ public:
 		FOnComplete&& InOnComplete)
 		: FAsyncCbPackageReceiver(MoveTemp(InRequest), InZenServiceInstance,
 		[Self = this, LocalOnComplete = MoveTemp(InOnComplete)]
-		(FAsyncCbPackageReceiver* Receiver, const THttpUniquePtr<IHttpResponse>& HttpResponse, const FCbPackage& InPackage) mutable
+		(FAsyncCbPackageReceiver* Receiver) mutable
 		{
 			Self->Owner->LaunchTask(TEXT("FRequestAsyncCbPackageReceiver::OnComplete"), [Self = TRefCountPtr(Self), InnerOnComplete = MoveTemp(LocalOnComplete)]
 			{

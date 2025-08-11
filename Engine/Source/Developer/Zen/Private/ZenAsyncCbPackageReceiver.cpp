@@ -52,7 +52,7 @@ IHttpReceiver* FAsyncCbPackageReceiver::OnComplete(IHttpResponse& LocalResponse)
 		FOnComplete LocalOnComplete = MoveTemp(OnCompleteCallback);
 
 		// Calling LocalOnComplete may result in "this" being deleted, so no further access can happen to anything on "this"
-		LocalOnComplete(this, Response, Package);
+		LocalOnComplete(this);
 	}
 	return nullptr;
 }

@@ -19,7 +19,7 @@ class FZenServiceInstance;
 class FAsyncCbPackageReceiver : public IHttpReceiver
 {
 public:
-	using FOnComplete = TUniqueFunction<void(FAsyncCbPackageReceiver* Receiver, const THttpUniquePtr<IHttpResponse>& HttpResponse, const FCbPackage& ResponsePackage)>;
+	using FOnComplete = TUniqueFunction<void(FAsyncCbPackageReceiver* Receiver)>;
 
 	FAsyncCbPackageReceiver(const FAsyncCbPackageReceiver&) = delete;
 	FAsyncCbPackageReceiver& operator=(const FAsyncCbPackageReceiver&) = delete;
@@ -29,6 +29,10 @@ public:
 		FZenServiceInstance& InZenServiceInstance,
 		FOnComplete&& InOnComplete,
 		int InMaxAttempts = 1);
+
+	ZEN_API const IHttpResponse& GetHttpResponse() { return *Response; }
+	ZEN_API const FCbPackage& GetResponsePackage() { return Package; }
+
 
 	ZEN_API void SendAsync();
 
