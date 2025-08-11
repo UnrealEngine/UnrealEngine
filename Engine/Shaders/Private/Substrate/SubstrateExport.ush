@@ -963,8 +963,7 @@ FExportResult SubstrateMaterialExportOut(
 		#define CurrentBSDF SubstratePixelHeader.SubstrateTree.BSDFs[BSDFIdx]
 
 			// Bake the Specular Profiles into F0/F90 of BSDFs to blend in order to retain some of the original look when using parameter blending or fully simplified materials.
-			// Disable for now until we have mean to enable this per material
-		#if 0 //SUBSTRATE_SPECPROFILE_ENABLED
+		#if SUBSTRATE_SPECPROFILE_ENABLED && MATERIAL_USES_SPECULAR_PROFILE
 			const float NoV = saturate(dot(SurfaceWorldNormal, V));
 			CurrentBSDF.SubstrateBakeSpecularProfileToReflectivity(NoV);
 			BSDF_SETHASSPECPROFILE(CurrentBSDF, 0);

@@ -265,6 +265,7 @@ struct FHLSLMaterialTranslator::FEnvironmentDefines
 	bool bMaterialComputeFogPerPixel;
 	bool bMaterialFullyRough;
 	bool bMaterialUsesAnisotropy;
+	bool bMaterialUsesSpecularProfile;
 	uint8 MaterialDecalReadMask;
 	int8 PixelDepthOffsetMode;
 	bool bMaterialUsesDecalLookup;
@@ -371,6 +372,7 @@ struct FHLSLMaterialTranslator::FEnvironmentDefines
 		Ar << bMaterialComputeFogPerPixel;
 		Ar << bMaterialFullyRough;
 		Ar << bMaterialUsesAnisotropy;
+		Ar << bMaterialUsesSpecularProfile;
 		Ar << MaterialDecalReadMask;
 		Ar << PixelDepthOffsetMode;
 		Ar << bMaterialUsesDecalLookup;
@@ -2780,6 +2782,7 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 	OutEnvironment.SetDefine(TEXT("MATERIAL_FULLY_ROUGH"), EnvironmentDefines->bMaterialFullyRough);
 
 	OutEnvironment.SetDefine(TEXT("MATERIAL_USES_ANISOTROPY"), EnvironmentDefines->bMaterialUsesAnisotropy);
+	OutEnvironment.SetDefine(TEXT("MATERIAL_USES_SPECULAR_PROFILE"), EnvironmentDefines->bMaterialUsesSpecularProfile);
 
 	OutEnvironment.SetDefine(TEXT("MATERIAL_DECAL_READ_MASK"), EnvironmentDefines->MaterialDecalReadMask);
 	OutEnvironment.SetDefine(TEXT("MATERIAL_USES_DECAL_LOOKUP"), EnvironmentDefines->bMaterialUsesDecalLookup);
@@ -16354,6 +16357,7 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 	EnvironmentDefines->bMaterialComputeFogPerPixel = Material->ComputeFogPerPixel();
 	EnvironmentDefines->bMaterialFullyRough = bIsFullyRough || Material->IsFullyRough();
 	EnvironmentDefines->bMaterialUsesAnisotropy = (bUsesAnisotropy || EnumHasAnyFlags(MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures, ESubstrateBsdfFeature::Anisotropy)) && FDataDrivenShaderPlatformInfo::GetSupportsAnisotropicMaterials(InPlatform);
+	EnvironmentDefines->bMaterialUsesSpecularProfile = EnumHasAnyFlags(MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures, ESubstrateBsdfFeature::SpecularProfile) && Substrate::IsSpecularProfileEnabled(InPlatform);
 	EnvironmentDefines->MaterialDecalReadMask = MaterialCompilationOutput.UsedDBufferTextures;
 	EnvironmentDefines->bMaterialUsesDecalLookup = MaterialCompilationOutput.bUsesDBufferTextureLookup;
 	EnvironmentDefines->MaterialPathTracingBufferRead = MaterialCompilationOutput.UsedPathTracingBufferTextures;
