@@ -8,6 +8,18 @@ using EpicGames.Core;
 
 public class Launch : ModuleRules
 {
+	[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings")]
+	bool bEnableIOSCrashDump = false;
+
+	protected virtual bool EnableIOSCrashDump
+	{
+		get
+		{
+			ConfigCache.ReadSettings(DirectoryReference.FromFile(Target.ProjectFile), Target.Platform, this);
+			return bEnableIOSCrashDump;
+		}
+	}
+	
 	protected virtual bool bAllowSwiftMain => Target.IsInPlatformGroup(UnrealPlatformGroup.Apple) && Target.Type != TargetType.Editor;
 	
 	public Launch(ReadOnlyTargetRules Target) : base(Target)
@@ -65,6 +77,8 @@ public class Launch : ModuleRules
 		{
 			PublicDefinitions.Add("WITH_LAUNCHERCHECK=0");
 		}
+		
+		PublicDefinitions.Add("UE_ENABLE_IOS_CRASHDUMP=" + (EnableIOSCrashDump ? "1" : "0"));
 
 		if (Target.Type != TargetType.Server)
 		{

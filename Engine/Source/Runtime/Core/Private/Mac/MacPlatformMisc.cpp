@@ -2235,7 +2235,7 @@ void FMacCrashContext::GenerateInfoInFolder(char const* const InfoFolder) const
 		// generate "minidump" (Apple crash log format)
 		FCStringAnsi::Strncpy(FilePath, CrashInfoFolder, PATH_MAX);
 		FCStringAnsi::StrncatTruncateDest(FilePath, PATH_MAX, "/minidump.dmp");
-		CopyMinidump(FilePath, GMacAppInfo.PLCrashReportPath);
+		ConvertMinidump(FilePath, GMacAppInfo.PLCrashReportPath);
 		
 		// generate "info.txt" custom data for our server
 		FCStringAnsi::Strncpy(FilePath, CrashInfoFolder, PATH_MAX);

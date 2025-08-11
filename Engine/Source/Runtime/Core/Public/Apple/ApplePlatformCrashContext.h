@@ -52,6 +52,9 @@ struct CORE_API FApplePlatformCrashContext : public FGenericCrashContext
 	/** Generates a string representation for the execption/signal Info. */
 	static void CreateExceptionInfoString(int32 Signal, siginfo_t* Info);
 	
+	/** Converts the PLCrashReporter minidump */
+	static void ConvertMinidump(char const* OutputPath, char const* InputPath);
+	
 	/** Write a line of UTF-8 to a file */
 	static void WriteLine(int ReportFile, const ANSICHAR* Line = NULL);
 	
@@ -69,7 +72,6 @@ struct CORE_API FApplePlatformCrashContext : public FGenericCrashContext
 	
 	/** Async-safe ItoT */
 	static TCHAR* ItoTCHAR(uint64 Val, uint64 Base, uint32 Len = 0);
-	
 
 protected:
 

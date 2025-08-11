@@ -29,6 +29,7 @@
 #include "Interfaces/IPv4/IPv4Endpoint.h"
 #include "Misc/EmbeddedCommunication.h"
 #include "Misc/CoreDelegates.h"
+#include "IOS/IOSPlatformCrashContext.h"
 
 #if PLATFORM_VISIONOS && UE_USE_SWIFT_UI_MAIN
 #include "../Apple/SwiftMainBridge.h"
@@ -607,6 +608,30 @@ int32	FAppEntry::gLaunchLocalNotificationFireDate;
 
 FString GSavedCommandLine;
 
+void EngineCrashHandler(const FGenericCrashContext& GenericContext)
+{
+	const FIOSCrashContext& Context = static_cast<const FIOSCrashContext&>(GenericContext);
+	Context.ReportCrash();
+	
+	if (GLog)
+	{
+		GLog->Panic();
+	}
+	
+	if (GWarn)
+	{
+		GWarn->Flush();
+	}
+	
+	if (GError)
+	{
+		GError->Flush();
+		GError->HandleError();
+	}
+	
+	return Context.GenerateCrashInfo();
+}
+
 #if !BUILD_EMBEDDED_APP && !UE_USE_SWIFT_UI_MAIN
 int main(int argc, char *argv[])
 {
@@ -632,7 +657,13 @@ int main(int argc, char *argv[])
         FPlatformMisc::LowLevelOutputDebugString(TEXT("Debugger attached.\n"));
     }
 #endif
-    
+	
+#if !UE_ENABLE_IOS_CRASHDUMP
+	if (FParse::Param(FCommandLine::Get(), TEXT("EnableIOSCrashDump")))
+#endif
+	{
+		FPlatformMisc::SetCrashHandler(EngineCrashHandler);
+	}
     
 	@autoreleasepool {
 	    return UIApplicationMain(argc, argv, nil, NSStringFromClass([IOSAppDelegate class]));

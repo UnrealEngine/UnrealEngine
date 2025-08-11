@@ -11,6 +11,14 @@
 #include "Misc/Paths.h"
 #include "CoreGlobals.h"
 
+THIRD_PARTY_INCLUDES_START
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+#include "PLCrashReporter.h"
+#include "PLCrashReport.h"
+#include "PLCrashReportTextFormatter.h"
+#endif
+THIRD_PARTY_INCLUDES_END
+
 /** Implement platform specific static cleanup function */
 void FGenericCrashContext::CleanupPlatformSpecificFiles()
 {
@@ -134,6 +142,61 @@ void FApplePlatformCrashContext::CreateExceptionInfoString(int32 Signal, siginfo
 			break;
 	}
 #undef HANDLE_CASE
+}
+
+void FApplePlatformCrashContext::ConvertMinidump(char const* OutputPath, char const* InputPath)
+{
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+	NSError* Error = nil;
+	NSString* Path = FString(ANSI_TO_TCHAR(InputPath)).GetNSString();
+	NSData* CrashData = [NSData dataWithContentsOfFile: Path options: NSMappedRead error: &Error];
+	if (CrashData && !Error)
+	{
+		PLCrashReport* CrashLog = [[PLCrashReport alloc] initWithData: CrashData error: &Error];
+		if (CrashLog && !Error)
+		{
+			NSString* Report = [PLCrashReportTextFormatter stringValueForCrashReport: CrashLog withTextFormat: PLCrashReportTextFormatiOS];
+			FString CrashDump = FString(Report);
+			[Report writeToFile: Path atomically: YES encoding: NSUTF8StringEncoding error: &Error];
+		}
+		else
+		{
+			NSLog(@"****UE5 %@", [Error localizedDescription]);
+		}
+		[CrashLog release];
+	}
+	else
+	{
+		NSLog(@"****UE5 %@", [Error localizedDescription]);
+	}
+	int ReportFile = open(OutputPath, O_CREAT|O_WRONLY, 0766);
+	int DumpFile = open(InputPath, O_RDONLY, 0766);
+	if (ReportFile != -1 && DumpFile != -1)
+	{
+		char Data[PATH_MAX];
+		
+		int Bytes = 0;
+		while((Bytes = read(DumpFile, Data, PATH_MAX)) > 0)
+		{
+			write(ReportFile, Data, Bytes);
+		}
+		
+		close(DumpFile);
+		close(ReportFile);
+		
+		unlink(InputPath);
+	}
+	
+	//Make sure we close file handles in case we couldn't open both above
+	if (DumpFile != -1)
+	{
+		close(DumpFile);
+	}
+	if (ReportFile != -1)
+	{
+		close(ReportFile);
+	}
+#endif
 }
 
 void FApplePlatformCrashContext::WriteLine(int ReportFile, const ANSICHAR* Line)
