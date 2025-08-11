@@ -2372,34 +2372,11 @@ void FNiagaraEditorModule::OnExecParticleInvoked(const TCHAR* Str)
 	// Very similar logic to UEditorEngine::Exec_Particle
 	if (FParse::Command(&Str, TEXT("RESET")))
 	{
-		TArray<AEmitter*> EmittersToReset;
-		if (FParse::Command(&Str, TEXT("SELECTED")))
-		{
-			// Reset any selected emitters in the level
-			for (FSelectionIterator It(GEditor->GetSelectedActorIterator()); It; ++It)
+		auto ReinitActorComponents =
+			[](AActor* Actor)
 			{
-				AActor* Actor = static_cast<AActor*>(*It);
-				checkSlow(Actor->IsA(AActor::StaticClass()));
-
+				TArray<UNiagaraComponent*, TInlineAllocator<1>> ComponentsToReset;
 				for (UActorComponent* AC : Actor->GetComponents())
-				{
-					UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(AC);
-					if (NiagaraComponent)
-					{
-						NiagaraComponent->Activate(true);
-						NiagaraComponent->ReregisterComponent();
-					}
-				}
-			}
-		}
-		else if (FParse::Command(&Str, TEXT("ALL")))
-		{
-			// Reset ALL emitters in the level
-			for (TObjectIterator<AActor> It; It; ++It)
-			{
-				// Note: Must gather then reset as the array we are iterating will be modified with the ReregisterComponent call
-				TArray<UNiagaraComponent*> ComponentsToReset;
-				for (UActorComponent* AC : It->GetComponents())
 				{
 					if (UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(AC))
 					{
@@ -2409,9 +2386,25 @@ void FNiagaraEditorModule::OnExecParticleInvoked(const TCHAR* Str)
 
 				for (UNiagaraComponent* NiagaraComponent : ComponentsToReset)
 				{
-					NiagaraComponent->Activate(true);
-					NiagaraComponent->ReregisterComponent();
+					NiagaraComponent->ReinitializeSystem();
 				}
+			};
+
+		if (FParse::Command(&Str, TEXT("SELECTED")))
+		{
+			// Reset any selected emitters in the level
+			for (FSelectionIterator It(GEditor->GetSelectedActorIterator()); It; ++It)
+			{
+				AActor* Actor = CastChecked<AActor>(*It);
+				ReinitActorComponents(Actor);
+			}
+		}
+		else if (FParse::Command(&Str, TEXT("ALL")))
+		{
+			// Reset ALL emitters in the level
+			for (TObjectIterator<AActor> It; It; ++It)
+			{
+				ReinitActorComponents(*It);
 			}
 		}
 	}
