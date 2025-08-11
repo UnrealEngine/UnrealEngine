@@ -576,7 +576,7 @@ namespace UE::Audio::Insights
 
 		const FName ActorLabelColumnName = "ActorLabel";
 		const FText ActorLabelColumnDisplayName = LOCTEXT("SoundDashboard_ActorLabelColumnDisplayName", "Actor Label");
-		const FText ActorLabelColumnTooltip = LOCTEXT("SoundDashboard_ActorLabelColumnTooltip", "The editor label of the Actor this sound is playing on (if applicable).");
+		const FText ActorLabelColumnTooltip = LOCTEXT("SoundDashboard_ActorLabelColumnTooltip", "The label or name of the Actor this sound is playing on (if applicable).");
 
 		const FName CategoryColumnName = "Category";
 		const FText CategoryColumnDisplayName = LOCTEXT("SoundDashboard_CategoryColumnDisplayName", "Category");

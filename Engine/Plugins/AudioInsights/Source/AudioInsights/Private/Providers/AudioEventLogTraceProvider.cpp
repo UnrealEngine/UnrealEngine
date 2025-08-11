@@ -136,8 +136,8 @@ namespace UE::Audio::Insights
 		Entry->EventName = Msg.EventName;
 		Entry->Name = Msg.AssetPath;
 
-		// If this message did not provide an actor name, the object may have been destroying when the message was sent
-		// Try to locate the actor name using the play order ID
+		// If this message did not provide an actor label, the object may have been destroying when the message was sent
+		// Try to locate the actor label using the play order ID
 		if (Msg.ActorLabel.IsEmpty())
 		{
 			if (const FActorInformation* FoundActorInfo = PlayOrderToActorInfoMap.Find(Entry->PlayOrder))
