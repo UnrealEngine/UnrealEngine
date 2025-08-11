@@ -126,6 +126,15 @@ void UClothEditorWeightMapPaintToolBuilder::GetSupportedViewModes(const UDataflo
 	}
 }
 
+bool UClothEditorWeightMapPaintToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
+{
+	if (UDataflowContextObject* const DataflowContextObject = SceneState.ToolManager->GetContextObjectStore()->FindContext<UDataflowContextObject>())
+	{
+		return (DataflowContextObject->GetSelectedNode() != nullptr);
+	}
+	return false;
+}
+
 UMeshSurfacePointTool* UClothEditorWeightMapPaintToolBuilder::CreateNewTool(const FToolBuilderState& SceneState) const
 {
 	UClothEditorWeightMapPaintTool* PaintTool = NewObject<UClothEditorWeightMapPaintTool>(SceneState.ToolManager);
@@ -330,8 +339,13 @@ namespace UE::Chaos::ClothAsset
 		}
 		else
 		{
-			check(ViewModeName == FName("ClothRenderView"));
-			return EClothPatternVertexType::Render;
+			// We should nromally expect ClothRenderView but in dataflow Editor this can be another mode 
+			ensure(ViewModeName == FName("ClothRenderView"));
+			if (DataflowViewMode->IsPerspective())
+			{
+				return EClothPatternVertexType::Render; // could be Sim3D but need to make a choice :)
+			}
+			return EClothPatternVertexType::Sim2D;
 		}
 	}
 

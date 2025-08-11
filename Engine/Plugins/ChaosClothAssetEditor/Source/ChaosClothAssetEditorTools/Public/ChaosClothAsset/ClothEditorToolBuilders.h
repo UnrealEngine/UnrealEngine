@@ -69,6 +69,8 @@ private:
 	virtual bool CanSetConstructionViewWireframeActive() const { return false; }
 
 	// UMeshSurfacePointMeshEditingToolBuilder
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+
 	UE_API virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 };
 
