@@ -89,10 +89,11 @@ namespace HordeServer.Devices
 		/// <param name="name">The name of the device (unique)</param>
 		/// <param name="platformId">The platform of the device</param>
 		/// <param name="poolId">Which pool to add it to</param>
-		/// <param name="enabled">Whather the device is enabled by default</param>
+		/// <param name="enabled">Whether the device is enabled by default</param>
 		/// <param name="address">The network address or hostname the device can be reached at</param>
 		/// <param name="modelId">The vendor model id of the device</param>
 		/// <param name="userId">The user adding the device</param>
+		/// <param name="tags">The metadata tags of the device</param>
 		Task<IDevice?> TryAddDeviceAsync(DeviceId id, string name, DevicePlatformId platformId, DevicePoolId poolId, bool? enabled, string? address, string? modelId, UserId? userId, List<string>? tags = null);
 
 		/// <summary>
@@ -109,6 +110,7 @@ namespace HordeServer.Devices
 		/// <param name="newMaintenance">Whether to set or clear maintenance state</param>
 		/// <param name="modifiedByUserId">The user who is updating the device</param>
 		/// <param name="message">Attached a message to the log of the device</param>
+		/// <param name="newTags">The new metadata tags to assign</param>
 		Task UpdateDeviceAsync(DeviceId deviceId, DevicePoolId? newPoolId, string? newName, string? newAddress, string? newModelId, string? newNotes, bool? newEnabled, bool? newProblem, bool? newMaintenance, UserId? modifiedByUserId = null, string? message = null, List<string>? newTags = null);
 
 		/// <summary>

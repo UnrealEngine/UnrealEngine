@@ -396,6 +396,7 @@ namespace HordeServer.Devices
 		/// <param name="address">Address or hostname of device</param>
 		/// <param name="modelId">Vendor model id</param>
 		/// <param name="userId">User adding the device</param>
+		/// <param name="tags">The metadata tags of the device</param>
 		/// <returns></returns>
 		public async Task<IDevice?> TryCreateDeviceAsync(DeviceId id, string name, DevicePlatformId platformId, DevicePoolId poolId, bool? enabled, string? address, string? modelId, UserId? userId = null, List<string>? tags = null)
 		{
