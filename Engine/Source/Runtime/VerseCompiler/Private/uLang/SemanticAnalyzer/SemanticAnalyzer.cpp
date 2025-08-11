@@ -3502,9 +3502,12 @@ public:
         // Process all tasks with priorities up to MaxPri in ascending priority order.
         const EDeferredPri MinPri = Deferred_Module;
         EDeferredPri Pri = MinPri;
+
+        // Back up the context before we stomp it for each task
+        TGuardValue<SContext> ContextGuard(_Context);
+        TGuardValue<EDeferredPri> CurrentPriGuard(_CurrentTaskPhase, Pri);
         while(Pri <= MaxPri)
         {
-            TGuardValue<EDeferredPri> CurrentPriGuard(_CurrentTaskPhase, Pri);
             if (SDeferredTask* Task = _DeferredTasks[Pri]._Head)
             {
                 _DeferredTasks[Pri]._Head = Task->NextTask; // Set it before invoking task as task can modify it
@@ -3512,15 +3515,16 @@ public:
                 {
                     _DeferredTasks[Pri]._Tail = nullptr;
                 }
-                TGuardValue<SContext> ContextGuard(_Context, Task->_Context);
+                _Context = Move(Task->_Context);
                 Task->Run();
                 DeleteDeferredTask(Task);
             }
             else
             {
                 Pri = EDeferredPri(size_t(Pri) +  1);
+                _CurrentTaskPhase = Pri;
             }
-        };
+        }
 
         // If equal, means that no new glitches have been generated
         return OriginalNumGlitches == _Diagnostics->GetGlitchNum();
