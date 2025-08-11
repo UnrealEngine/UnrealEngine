@@ -383,6 +383,15 @@ namespace AutomationTool.DeviceReservation
 				return ToString().GetHashCode();
 			}
 
+			/// <summary>
+			/// Does this Tag request have any tags associated with it
+			/// </summary>
+			/// <returns></returns>
+			public bool Any()
+			{
+				return RequiredTags?.Count > 0 || PreferredTags?.Count > 0 || Undesired?.Count > 0 || BlockedTags?.Count > 0;
+			}
+
 			private void Add(string Tag, List<string> TagList)
 			{
 				if (!string.IsNullOrWhiteSpace(Tag))

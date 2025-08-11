@@ -220,12 +220,26 @@ namespace Gauntlet.SelfTest
 				}
 
 				Device Device = Reservation.Devices[0];
+				DeviceDefinition DeviceDefinition = new DeviceDefinition()
+				{
+					Address = Device.IPOrHostName,
+					Name = Device.Name,
+					Platform = UnrealTargetPlatform.Parse(UnrealTargetPlatform.GetValidPlatformNames().FirstOrDefault(Entry => Entry == Device.Type.Replace("-DevKit", "", StringComparison.OrdinalIgnoreCase))),
+					DeviceData = Device.DeviceData,
+					Model = Device.Model,
+					Tags = Device.Tags
+				};
+
+				if (!Constraint.Check(DeviceDefinition))
+				{
+					Log.Error("{Constraint} failed check", Constraint.ToString());
+				}
 
 				switch (Type)
 				{
 					case TestConstraintType.Name:
 						string ExpectedDeviceName = Constraint.Platform.ToString() + "-TestDevice-Name";
-						string ActualDeviceName = Device.Name;
+						string ActualDeviceName = DeviceDefinition.Name;
 						if (!ActualDeviceName.Equals(ExpectedDeviceName, StringComparison.OrdinalIgnoreCase))
 						{
 							FailedReservations.Add(Constraint, $"Device name mismatch. Expected : {ExpectedDeviceName} | Actual: {ActualDeviceName}");
@@ -235,20 +249,20 @@ namespace Gauntlet.SelfTest
 
 					case TestConstraintType.Tag:
 						string ExpectedDeviceTags = "Required Tag";
-						if (Device.Tags == null || Device.Tags.Count == 0)
+						if (DeviceDefinition.Tags == null || DeviceDefinition.Tags.Count == 0)
 						{
-							string ActualTags = Device.Tags == null ? "<Null>" : "<Empty>";
+							string ActualTags = DeviceDefinition.Tags == null ? "<Null>" : "<Empty>";
 							FailedReservations.Add(Constraint, $"Device missing tags. Expected : {ExpectedDeviceTags} | Actual: {ActualTags}");
 							continue;
 						}
 
-						if (Device.Tags.Count > 1)
+						if (DeviceDefinition.Tags.Count > 1)
 						{
-							FailedReservations.Add(Constraint, $"Device unexpected tags. Expected : {ExpectedDeviceTags} | Actual: {string.Join(", ", Device.Tags)}");
+							FailedReservations.Add(Constraint, $"Device unexpected tags. Expected : {ExpectedDeviceTags} | Actual: {string.Join(", ", DeviceDefinition.Tags)}");
 							continue;
 						}
 
-						string ActualDeviceTags = Device.Tags[0];
+						string ActualDeviceTags = DeviceDefinition.Tags[0];
 						if (!ActualDeviceTags.Equals(ExpectedDeviceTags, StringComparison.OrdinalIgnoreCase))
 						{
 							FailedReservations.Add(Constraint, $"Device tag mismatch. Expected : {ExpectedDeviceTags} | Actual {ActualDeviceTags}");
@@ -258,7 +272,7 @@ namespace Gauntlet.SelfTest
 
 					case TestConstraintType.Platform:
 						UnrealTargetPlatform ExpectedPlatform = Constraint.Platform!.Value;
-						UnrealTargetPlatform ActualPlatform = UnrealTargetPlatform.Parse(Device.Type.Replace("-DevKit", "", StringComparison.OrdinalIgnoreCase));
+						UnrealTargetPlatform ActualPlatform = DeviceDefinition.Platform!.Value;
 						if (ExpectedPlatform != ActualPlatform)
 						{
 							FailedReservations.Add(Constraint, $"Platform mismatch. Expected : {ExpectedPlatform} | Actual {ActualPlatform}");

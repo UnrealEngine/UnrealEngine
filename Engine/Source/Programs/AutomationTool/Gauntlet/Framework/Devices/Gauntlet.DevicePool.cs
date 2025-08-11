@@ -88,7 +88,10 @@ namespace Gauntlet
 		/// </summary>
 		public bool IsIdentity()
 		{
-			return (PerfSpec == EPerfSpec.Unspecified) && (Model == string.Empty) && (DeviceName == string.Empty);
+			return (PerfSpec == EPerfSpec.Unspecified)
+				&& (Model == string.Empty)
+				&& (DeviceName == string.Empty)
+				&& (Tags == null || !Tags.Any());
 		}
 
 
@@ -114,8 +117,22 @@ namespace Gauntlet
 
 			bool ModelMatch = Model == string.Empty ? true : Model.Equals(DeviceDef.Model, StringComparison.InvariantCultureIgnoreCase);
 			bool PerfMatch = (PerfSpec == EPerfSpec.Unspecified) ? true : PerfSpec == DeviceDef.PerfSpec;
-			bool NameMatch = DeviceName == string.Empty? true : DeviceName.Equals(DeviceDef.Name, StringComparison.InvariantCultureIgnoreCase);
-			return ModelMatch && PerfMatch && NameMatch;
+			bool NameMatch = DeviceName == string.Empty ? true : DeviceName.Equals(DeviceDef.Name, StringComparison.InvariantCultureIgnoreCase);
+
+			// Tag matches if null or has no required/blocked tags
+			bool TagMatch = Tags == null
+				|| ((Tags.RequiredTags == null || Tags.RequiredTags.Count == 0)
+				&& (Tags.BlockedTags == null || Tags.BlockedTags.Count == 0));
+
+			if (!TagMatch)
+			{
+				// If there are tags, make sure it has the required tags but none of the blocked tags
+				bool bHasRequiredTags = Tags.RequiredTags == null || Tags.RequiredTags.All(Tag => DeviceDef.Tags.Contains(Tag, StringComparer.OrdinalIgnoreCase));
+				bool bHasNoBlockedTags = Tags.BlockedTags == null || !DeviceDef.Tags.Any(Tag => Tags.BlockedTags.Contains(Tag, StringComparer.OrdinalIgnoreCase));
+				TagMatch = bHasRequiredTags && bHasNoBlockedTags;
+			}
+
+			return ModelMatch && PerfMatch && NameMatch && TagMatch;
 		}
 
 		public bool Equals(UnrealDeviceTargetConstraint Other)

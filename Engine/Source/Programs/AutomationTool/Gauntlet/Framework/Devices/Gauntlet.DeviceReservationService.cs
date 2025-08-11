@@ -282,7 +282,8 @@ namespace Gauntlet
 					Name = Device.Name,
 					Platform = UnrealTargetPlatform.Parse(UnrealTargetPlatform.GetValidPlatformNames().FirstOrDefault(Entry => Entry == Device.Type.Replace("-DevKit", "", StringComparison.OrdinalIgnoreCase))),
 					DeviceData = Device.DeviceData,
-					Model = Device.Model
+					Model = Device.Model,
+					Tags = Device.Tags
 				};
 
 				EPerfSpec PerfSpec = EPerfSpec.Unspecified;
