@@ -2789,6 +2789,17 @@ namespace EpicGames.Serialization
 					writer.WriteStringValue(stringValue);
 				}
 			}
+			else if (field.IsFloat())
+			{
+				if (field._nameLen != 0)
+				{
+					writer.WriteNumber(field.Name.Span, field.AsDouble());
+				}
+				else
+				{
+					writer.WriteNumberValue(field.AsDouble());
+				}
+			}
 			else
 			{
 				throw new NotImplementedException($"Unhandled type {field.GetType()} when attempting to convert to json");
