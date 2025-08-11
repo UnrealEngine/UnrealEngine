@@ -827,9 +827,9 @@ SmallDefinitionArray CLogicalScope::FindDefinitions(const CSymbol& Name, EMember
 
     ULANG_ASSERTF(!Name.IsNull(), "Null names are reserved for anonymous variables");
 
-    for (CDefinition* Definition : _Definitions)
+    if (const TArray<CDefinition*>* DefinitionArray = _DefinitionNameMap.Find(Name))
     {
-        if (Definition->GetName() == Name)
+        for (CDefinition* Definition : *DefinitionArray)
         {
             if (Qualifier.IsUnspecified() || Qualifier == Definition->GetBaseOverriddenDefinition().GetPrototypeDefinition()->GetImplicitQualifier())
             {
@@ -888,13 +888,16 @@ SQualifier CLogicalScope::AsQualifier() const
     }
 }
 
-void CLogicalScope::AddDefinitionToLogicalScope(const TSRef<CDefinition>& NewDefinition)
+void CLogicalScope::AddDefinitionToLogicalScope(TSRef<CDefinition>&& NewDefinition)
 {
     if (const CLogicalScope* DefinitionLogicalScope = NewDefinition->DefinitionAsLogicalScopeNullable())
     {
         _LogicalSubScopes.Add(DefinitionLogicalScope);
     }
-    _Definitions.Add(NewDefinition);
+
+    _DefinitionNameMap.FindOrInsert(NewDefinition->GetName())._Value.Add(NewDefinition);
+
+    _Definitions.Emplace(NewDefinition);
 }
 
 } // namespace uLang

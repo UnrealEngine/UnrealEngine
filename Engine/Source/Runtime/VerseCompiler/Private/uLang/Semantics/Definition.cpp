@@ -181,4 +181,24 @@ SQualifier CDefinition::GetImplicitQualifier() const
     const CDefinition& BaseDefinition = GetBaseOverriddenDefinition();
     return BaseDefinition._EnclosingScope.GetLogicalScope().AsQualifier();
 }
+
+void CDefinition::SetName(const CSymbol& NewName)
+{
+    // Renaming a definition requires that we reindex it into the Name map.
+    if (CLogicalScope* EnclosingLogicalScope = _EnclosingScope.AsLogicalScopeNullable())
+    {
+        if (TArray<CDefinition*>* Definitions = EnclosingLogicalScope->GetDefinitionNameMap().Find(GetName()))
+        {
+            Definitions->Remove(this);
+            if (Definitions->IsEmpty())
+            {
+                EnclosingLogicalScope->GetDefinitionNameMap().Remove(GetName());
+            }
+        }
+        EnclosingLogicalScope->GetDefinitionNameMap().FindOrInsert(NewName)._Value.Add(this);
+    }
+
+    _Name = NewName;
+}
+
 }  // namespace uLang

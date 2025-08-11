@@ -313,6 +313,8 @@ public:
     /// Determines the qualifier for this definition, even if not explicitly specified (from the original source).
     UE_API SQualifier GetImplicitQualifier() const;
 
+    UE_API void SetName(const CSymbol& NewName);
+
 protected:
 
     // Setters that should be wrapped by a subclass to restrict the parameter type.

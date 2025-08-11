@@ -25,7 +25,7 @@ CUTF8String CEnumerator::AsCode() const
 
     Code.Append(_Enumeration->AsNameStringView());
     Code.Append(".");
-    Code.Append(_Name.AsStringView());
+    Code.Append(GetName().AsStringView());
     return Code.MoveToString();
 }
 

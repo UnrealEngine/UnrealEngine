@@ -251,6 +251,7 @@ public:
     UE_API EIterateResult IterateRecurseLogicalScopes(TFunction<EVisitResult(const CLogicalScope&)>&& Functor) const;
 
     const TArray<TSRef<CDefinition>>& GetDefinitions() const { return _Definitions; }
+    TMap<CSymbol, TArray<CDefinition*>>& GetDefinitionNameMap() { return _DefinitionNameMap; }
 
     template<typename FilterClass>
     TFilteredDefinitionRange<FilterClass> GetDefinitionsOfKind() const;
@@ -308,7 +309,7 @@ public:
 
     friend class CScope;
 
-    void AddDefinitionToLogicalScope(const TSRef<CDefinition>& NewDefinition);
+    void AddDefinitionToLogicalScope(TSRef<CDefinition>&& NewDefinition);
 
 protected:
     /// When anything in this class (methods, data members etc.) or its subclasses was last modified/deleted
@@ -321,7 +322,10 @@ private:
     // All definitions in this scope.
     TArray<TSRef<CDefinition>> _Definitions;
 
-    // These object references depend on the _Definitions array to manage lifetimes
+    // These definition references depend on the _Definitions array to manage lifetimes:
+    // All the definitions mapped by name since that's how we often look them up
+    TMap<CSymbol, TArray<CDefinition*>> _DefinitionNameMap;
+    // A collection of the _Definitions that are also logical scopes
     TArray<const CLogicalScope*> _LogicalSubScopes;
 
     // The next ordinal to assign to definitions within this scope.

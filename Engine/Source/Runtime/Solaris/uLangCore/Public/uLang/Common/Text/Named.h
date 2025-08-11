@@ -40,7 +40,6 @@ public:
 
     ULANG_FORCEINLINE const CSymbol& GetName() const                       { return _Name; }
     ULANG_FORCEINLINE SymbolId       GetNameId() const                     { return _Name.GetId(); }
-    ULANG_FORCEINLINE void           SetName(const CSymbol & Name)         { _Name = Name; }
 
     ULANG_FORCEINLINE CUTF8StringView AsNameStringView() const             { return _Name.AsStringView(); }
     ULANG_FORCEINLINE const char*     AsNameCString() const                { return _Name.AsCString(); }
