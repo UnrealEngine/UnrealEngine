@@ -408,6 +408,8 @@ void SIKRigSolverStack::DeleteSolver(TSharedPtr<FSolverStackElement> SolverToDel
 		return;
 	}
 
+	Controller->ShowAssetDetails();
+
 	const UIKRigController* AssetController = Controller->AssetController;
 	AssetController->RemoveSolver(SolverToDelete->IndexInStack);
 	RefreshStackView();
