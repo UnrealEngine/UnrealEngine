@@ -374,7 +374,7 @@ bool FMetadataFilterState::ApplyFilterToMetadata(TArrayView<const uint8>& Metada
 			}
 			ensure(ConvertedData.IsType<int64>());
 
-			int64 MetadataValue = static_cast<int64>(Context.AsUInt());
+			int64 MetadataValue = Context.AsInt();
 			int64 InputValue = ConvertedData.Get<int64>();
 
 			using FFilterOperatorInt64 = FFilterOperator<int64>;

@@ -106,6 +106,20 @@ static void AppendMetadataToTooltip(FTooltipDrawState& Tooltip, const TraceServi
 		switch (Context.MajorType())
 		{
 		case ECborCode::Int:
+			{
+				int64 Value = Context.AsInt();
+				FString ValueStr;
+				if (Value > 999'999'999LL)
+				{
+					ValueStr += FString::Printf(TEXT("0x%llX"), Value);
+				}
+				else
+				{
+					ValueStr += FString::Printf(TEXT("%lld"), Value);
+				}
+				Tooltip.AddNameValueTextLine(Key, ValueStr);
+				continue;
+			}
 		case ECborCode::Uint:
 			{
 				uint64 Value = Context.AsUInt();
@@ -217,6 +231,18 @@ static void AppendMetadataToString(FString& Str, TArrayView<const uint8>& Metada
 		switch (Context.MajorType())
 		{
 		case ECborCode::Int:
+		{
+			int64 Value = Context.AsInt();
+			if (Value > 999'999'999LL)
+			{
+				Str += FString::Printf(TEXT("0x%llX"), Value);
+			}
+			else
+			{
+				Str += FString::Printf(TEXT("%lld"), Value);
+			}
+			continue;
+		}
 		case ECborCode::Uint:
 		{
 			uint64 Value = Context.AsUInt();
@@ -362,11 +388,15 @@ static void AppendMetadataToString(FString& Str, const TraceServices::FMetadataS
 		switch (Context.MajorType())
 		{
 		case ECborCode::Int:
+			{
+				int64 Value = Context.AsInt();
+				AddValueToName(Data, MaxLength, GetNextFormatSection(), Value);
+				continue;
+			}
 		case ECborCode::Uint:
 			{
 				uint64 Value = Context.AsUInt();
 				AddValueToName(Data, MaxLength, GetNextFormatSection(), Value);
-
 				continue;
 			}
 
