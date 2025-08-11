@@ -2,6 +2,7 @@
 
 #include "ImageViewers/TextureRenderTarget2DImageViewer.h"
 
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Brushes/SlateImageBrush.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Math/Vector2D.h"
@@ -85,7 +86,15 @@ bool FTextureRenderTarget2DImageViewer::FFactory::SupportsItemType(FName InItemT
 
 TSharedPtr<FMediaViewerLibraryItem> FTextureRenderTarget2DImageViewer::FFactory::CreateLibraryItem(const FMediaViewerLibraryItem& InSavedItem) const
 {
-	return MakeShared<FTextureRenderTarget2DImageViewer::FItem>(FPrivateToken(), InSavedItem);
+	// While we support in-memory render targets, anything "saved" must be an asset.
+	FAssetData AssetData;
+
+	if (IAssetRegistry::Get()->TryGetAssetByObjectPath(InSavedItem.GetStringValue(), AssetData) == UE::AssetRegistry::EExists::Exists)
+	{
+		return MakeShared<FTextureRenderTarget2DImageViewer::FItem>(FPrivateToken(), InSavedItem);
+	}
+
+	return nullptr;
 }
 
 FTextureRenderTarget2DImageViewer::FItem::FItem(const FText& InName, const FText& InToolTip, bool bInTransient, TNotNull<UTextureRenderTarget2D*> InRenderTarget)

@@ -125,7 +125,14 @@ bool FMaterialInterfaceImageViewer::FFactory::SupportsItemType(FName InItemType)
 
 TSharedPtr<FMediaViewerLibraryItem> FMaterialInterfaceImageViewer::FFactory::CreateLibraryItem(const FMediaViewerLibraryItem& InSavedItem) const
 {
-	return MakeShared<FMaterialInterfaceImageViewer::FItem>(FPrivateToken(), InSavedItem);
+	FAssetData AssetData;
+
+	if (IAssetRegistry::Get()->TryGetAssetByObjectPath(InSavedItem.GetStringValue(), AssetData) == UE::AssetRegistry::EExists::Exists)
+	{
+		return MakeShared<FMaterialInterfaceImageViewer::FItem>(FPrivateToken(), InSavedItem);
+	}
+
+	return nullptr;
 }
 
 FMaterialInterfaceImageViewer::FItem::FItem(const FText& InName, const FText& InToolTip, bool bInTransient, TNotNull<UMaterialInterface*> InMaterial)

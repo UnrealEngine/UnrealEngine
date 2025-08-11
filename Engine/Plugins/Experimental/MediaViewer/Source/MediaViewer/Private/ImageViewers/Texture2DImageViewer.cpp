@@ -2,6 +2,7 @@
 
 #include "ImageViewers/Texture2DImageViewer.h"
 
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Brushes/SlateImageBrush.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
@@ -88,7 +89,14 @@ bool FTexture2DImageViewer::FFactory::SupportsItemType(FName InItemType) const
 
 TSharedPtr<FMediaViewerLibraryItem> FTexture2DImageViewer::FFactory::CreateLibraryItem(const FMediaViewerLibraryItem& InSavedItem) const
 {
-	return MakeShared<FTexture2DImageViewer::FItem>(FPrivateToken(), InSavedItem);
+	FAssetData AssetData;
+
+	if (IAssetRegistry::Get()->TryGetAssetByObjectPath(InSavedItem.GetStringValue(), AssetData) == UE::AssetRegistry::EExists::Exists)
+	{
+		return MakeShared<FTexture2DImageViewer::FItem>(FPrivateToken(), InSavedItem);
+	}
+
+	return nullptr;
 }
 
 FTexture2DImageViewer::FItem::FItem(const FText& InName, const FText& InToolTip, bool bInTransient, TNotNull<UTexture2D*> InTexture)
