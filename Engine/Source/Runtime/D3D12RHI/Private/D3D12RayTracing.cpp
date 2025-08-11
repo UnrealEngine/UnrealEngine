@@ -5533,7 +5533,7 @@ static void DispatchRays(FD3D12CommandContext& CommandContext,
 
 		CommandContext.AddBarrier(
 			ArgumentBuffer->GetResource(),
-			ED3D12Access::UAVCompute | ED3D12Access::IndirectArgs,
+			ED3D12Access::SRVGraphicsNonPixel | ED3D12Access::IndirectArgs,
 			ED3D12Access::CopySrc,
 			0);
 
@@ -5579,7 +5579,7 @@ static void DispatchRays(FD3D12CommandContext& CommandContext,
 		CommandContext.AddBarrier(
 			ArgumentBuffer->GetResource(),
 			ED3D12Access::CopySrc,
-			ED3D12Access::UAVCompute | ED3D12Access::IndirectArgs,
+			ED3D12Access::SRVGraphicsNonPixel | ED3D12Access::IndirectArgs,
 			0);
 
 		CommandContext.FlushResourceBarriers();
