@@ -1040,6 +1040,8 @@ void FRenderCommandFence::BeginFence(ESyncDepth SyncDepth)
 				// Subtracting 1 gives us the index of the frame that has *just* been presented.
 				RHITriggerTaskEventOnFlip(GRHIPresentCounter - 1, SwapchainEvent);
 			});
+
+			RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
 		}
 		else if (SyncDepth == ESyncDepth::RHIThread)
 		{
