@@ -43,8 +43,10 @@ public:
 };
 
 
-// FDelayUntilNextTickAction
-// A simple delay action; triggers on the next engine tick. See also @CVarLatentActionGuaranteeEngineTickDelay
+/** FDelayUntilNextTickAction
+ * A simple delay action; triggers on the object's next tick. This tick *may* occur in the current engine frame, depending on order of operations.
+ * See also @CVarLatentActionGuaranteeEngineTickDelay and FDelayUntilNextFrameTickAction for guaranteed delays until the next frame.
+ */
 class FDelayUntilNextTickAction : public FPendingLatentAction
 {
 public:
@@ -76,5 +78,27 @@ public:
 #endif
 };
 
+// A variant of the simple delay action that guarantees a delay until the next engine frame
+class FDelayUntilNextFrameAction : public FDelayUntilNextTickAction
+{
+public:
+	FDelayUntilNextFrameAction(const FLatentActionInfo& LatentInfo)
+		: FDelayUntilNextTickAction(LatentInfo)
+	{
+	}
 
+	virtual void UpdateOperation(FLatentResponse& Response) override
+	{
+		const bool bHasFrameAdvanced = ((uint8)GFrameCounter & 1) != InitialFrameParity;
+		Response.FinishAndTriggerIf(bHasFrameAdvanced, ExecutionFunction, OutputLink, CallbackTarget);
+	}
+
+#if WITH_EDITOR
+	// Returns a human readable description of the latent operation's current state
+	virtual FString GetDescription() const override
+	{
+		return NSLOCTEXT("DelayUntilNextFrameAction", "DelayUntilNextFrameActionFmt", "Delay for one engine frame").ToString();
+	}
+#endif
+};
 

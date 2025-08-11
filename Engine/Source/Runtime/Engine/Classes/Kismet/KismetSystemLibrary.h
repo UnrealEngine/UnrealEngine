@@ -656,13 +656,25 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 	static ENGINE_API void	Delay(const UObject* WorldContextObject, float Duration, struct FLatentActionInfo LatentInfo );
 
 	/**
-	 * Perform a latent action with a delay of one tick.  Calling again while it is counting down will be ignored.
+	 * Perform a latent action with a delay of one tick.  Calling again while it is pending will be ignored.
+	 * Note that this delay is until the object's next tick, which may occur subsequently during the current engine frame.
+	 * @see DelayUntilNextFrame for a guaranteed wait until next engine frame's tick.
+	 * Enabling the CVar 'LatentActions.GuaranteeNextTickDelay' will guarantee this delay waits until next frame's tick.
 	 *
 	 * @param WorldContext	World context.
 	 * @param LatentInfo 	The latent action.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Utilities|FlowControl", meta = (Latent, WorldContext = "WorldContextObject", LatentInfo = "LatentInfo", Keywords = "sleep"))
-	static ENGINE_API void	DelayUntilNextTick(const UObject* WorldContextObject, struct FLatentActionInfo LatentInfo);
+	static ENGINE_API void	DelayUntilNextTick(const UObject* WorldContextObject, FLatentActionInfo LatentInfo);
+
+	/**
+	 * Perform a latent action with a delay until the next engine frame.  Calling again while it is pending will be ignored.
+	 * @param WorldContext	World context.
+	 * @param LatentInfo 	The latent action.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Utilities|FlowControl", meta = (Latent, WorldContext = "WorldContextObject", LatentInfo = "LatentInfo", Keywords = "sleep"))
+	static ENGINE_API void	DelayUntilNextFrame(const UObject* WorldContextObject, FLatentActionInfo LatentInfo);
+
 
 	/** 
 	 * Perform a latent action with a retriggerable delay (specified in seconds).  Calling again while it is counting down will reset the countdown to Duration.
