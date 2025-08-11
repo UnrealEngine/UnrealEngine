@@ -358,6 +358,25 @@ MTL::Device* GMetalDevice = nullptr;
 #endif
 }
 
+/**
+ * This version always calls the OrientationChanged events. It's used when we change the ContentScaleFactor externally.
+ */
+- (void)forceLayoutSubviews
+{
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+	if(![IOSAppDelegate GetDelegate].bIsSuspended)
+	{
+		if (GIOSDelayRotationUntilPresent)
+		{
+			UIInterfaceOrientation CurrentOrientation = [self.window.windowScene interfaceOrientation];
+			FIOSApplication::OrientationChanged(CurrentOrientation);
+		}
+	}
+#endif
+	[self layoutSubviews];
+}
+
+
 -(void)UpdateRenderWidth:(uint32)Width andHeight:(uint32)Height
 {
 	if (MetalDevice != nullptr)

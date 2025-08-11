@@ -101,7 +101,7 @@ void FIOSWindow::OnScaleFactorChanged(IConsoleVariable* CVar)
 	// Force a re-layout of our views as the size has probably changed
 	CGRect Frame = [View frame];
 	[View CalculateContentScaleFactor:FMath::TruncToInt(Frame.size.width) ScreenHeight:FMath::TruncToInt(Frame.size.height)];
-	[View layoutSubviews];
+	[View forceLayoutSubviews];
 }
 
 void FIOSWindow::OnConsoleResolutionChanged(IConsoleVariable* CVar)
@@ -115,7 +115,7 @@ void FIOSWindow::OnConsoleResolutionChanged(IConsoleVariable* CVar)
 	// Force a re-layout of our views as the size has probably changed
 	CGRect Frame = [View frame];
 	[View CalculateContentScaleFactor:FMath::TruncToInt(Frame.size.width) ScreenHeight:FMath::TruncToInt(Frame.size.height)];
-	[View layoutSubviews];
+	[View forceLayoutSubviews];
 }
 
 FPlatformRect FIOSWindow::GetScreenRect()

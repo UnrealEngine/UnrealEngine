@@ -101,6 +101,7 @@ APPLICATIONCORE_API
 -(void)DestroyFramebuffer;
 -(void)UpdateRenderWidth:(unsigned int)Width andHeight:(unsigned int)Height;
 -(void)CalculateContentScaleFactor:(int)ScreenWidth ScreenHeight:(int)ScreenHeight;
+-(void)forceLayoutSubviews;
 
 - (void)SwapBuffers;
 
