@@ -1219,7 +1219,7 @@ void UMeshVertexPaintTool::ApplyVisibilityFilter(TSet<int32>& Triangles, TArray<
 	Triangles.Reset();
 	for (int32 tid : OutputBuffer)
 	{
-		TriangleROI.Add(tid);
+		Triangles.Add(tid);
 	}
 }
 
