@@ -2,6 +2,7 @@
 
 #include "VideoProducerViewportBase.h"
 
+#include "GlobalShader.h"
 #include "Layout/ArrangedChildren.h"
 #include "Layout/Geometry.h"
 #include "Layout/WidgetPath.h"
