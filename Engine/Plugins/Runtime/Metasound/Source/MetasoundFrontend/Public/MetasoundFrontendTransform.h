@@ -55,6 +55,9 @@ namespace Metasound::Frontend
 	public:
 		virtual ~IGraphTransform() = default;
 
+		UE_DEPRECATED(5.3, "Deprecated: unused function which encouraged breaking const behavior of transform state.")
+		virtual FMetasoundFrontendDocument& GetOwningDocument() const { static FMetasoundFrontendDocument BaseDoc; return BaseDoc; };
+
 		/** Return true if the graph was modified, false otherwise. */
 		virtual bool Transform(FMetasoundFrontendGraph& InOutGraph) const = 0;
 	};
@@ -67,6 +70,9 @@ namespace Metasound::Frontend
 
 		/** Return true if the node was modified, false otherwise. */
 		UE_API virtual bool Transform(const FGuid& InNodeID, FMetaSoundFrontendDocumentBuilder& OutBuilder) const;
+
+		UE_DEPRECATED(5.4, "Use transform overload with node ID and builder parameters to apply node transform to builder's underlying document")
+		UE_API virtual bool Transform(FMetasoundFrontendNode& InOutNode) const;
 	};
 
 	/** Adds or swaps document members (inputs, outputs) and removing any document members where necessary and adding those missing. */
@@ -140,59 +146,47 @@ namespace Metasound::Frontend
 		virtual bool Transform(FDocumentHandle InDocument) const override { return false; }
 	};
 
-	/** Completely rebuilds the graph connecting a preset's inputs to the reference (parent)
+	/** Completely rebuilds the graph connecting a preset's inputs to the reference
 		* document's root graph. It maintains previously set input values entered upon 
-		* the preset's wrapping graph. */
+		* the presets wrapping graph. */
 	class FRebuildPresetRootGraph : public IDocumentTransform
 	{
 	public:
 		/** Create transform.
 			* @param InReferenceDocument - The document containing the wrapped MetaSound graph.
 			*/
-		UE_DEPRECATED(5.7, "Use the constructor which takes a FMetaSoundFrontendDocumentBuilder")
 		FRebuildPresetRootGraph(FConstDocumentHandle InReferencedDocument)
-			: ParentBuilder(nullptr)
+			: ReferencedDocument(InReferencedDocument)
 		{
 		}
 
-		FRebuildPresetRootGraph(const FMetaSoundFrontendDocumentBuilder& InParentDocumentBuilder)
-			: ParentBuilder(&InParentDocumentBuilder)
-		{
-		}
-
-		UE_DEPRECATED(5.7, "Use Transform which takes in a document builder.")
 		UE_API FRebuildPresetRootGraph(const FMetasoundFrontendDocument& InReferencedDocument);
 
-		UE_DEPRECATED(5.7, "Use Transform which takes in a document builder.")
 		UE_API virtual bool Transform(FDocumentHandle InDocument) const override;
-
-		UE_DEPRECATED(5.7, "Use Transform which takes in a document builder.")
 		UE_API virtual bool Transform(FMetasoundFrontendDocument& InOutDocument) const override;
-
-		UE_API bool Transform(FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform) const;
 
 	private:
 
 		// Get the class inputs needed for this preset. Input literals set on 
 		// the preset graph will be used if they are set and are marked as inheriting
 		// the default from the referenced graph.
-		TArray<FMetasoundFrontendClassInput> GenerateRequiredClassInputs(FMetaSoundFrontendDocumentBuilder& InDocumentToTransformBuilder, TSet<FName>& OutInputsInheritingDefault) const;
+		UE_API TArray<FMetasoundFrontendClassInput> GenerateRequiredClassInputs(FDocumentHandle& InDocumentHandle, const FConstGraphHandle& InParentGraph, TSet<FName>& OutInputsInheritingDefault) const;
 
 		// Get the class Outputs needed for this preset.
-		TArray<FMetasoundFrontendClassOutput> GenerateRequiredClassOutputs(FMetaSoundFrontendDocumentBuilder& InDocumentToTransformBuilder) const;
-		
+		UE_API TArray<FMetasoundFrontendClassOutput> GenerateRequiredClassOutputs(FDocumentHandle& InDocumentHandle, const FConstGraphHandle& InParentGraph) const;
+
 		// Add inputs to parent graph and connect to wrapped graph node.
-		void AddAndConnectInputs(const TArray<FMetasoundFrontendClassInput>& InClassInputs, FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const FGuid& InReferencedNodeID) const;
+		UE_API void AddAndConnectInputs(const TArray<FMetasoundFrontendClassInput>& InClassInputs, FGraphHandle& InParentGraphHandle, FNodeHandle& InReferencedNode) const;
 
 		// Add outputs to parent graph and connect to wrapped graph node.
-		void AddAndConnectOutputs(const TArray<FMetasoundFrontendClassOutput>& InClassOutputs, FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const FGuid& InReferencedNodeID) const;
+		UE_API void AddAndConnectOutputs(const TArray<FMetasoundFrontendClassOutput>& InClassOutputs, FGraphHandle& InParentGraphHandle, FNodeHandle& InReferencedNode) const;
 
 #if WITH_EDITORONLY_DATA
 		using FMemberIDToMetadataMap = TMap<FGuid, TObjectPtr<UMetaSoundFrontendMemberMetadata>>;
-		void AddMemberMetadata(const FMemberIDToMetadataMap& InCachedMemberMetadata, FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform) const;
+		UE_API void AddMemberMetadata(const FMemberIDToMetadataMap& InCachedMemberMetadata, FGraphHandle& InPresetGraphHandle, FMemberIDToMetadataMap& InOutMemberMetadata) const;
 #endif // WITH_EDITORONLY_DATA
 
-		const FMetaSoundFrontendDocumentBuilder* ParentBuilder = nullptr;
+		FConstDocumentHandle ReferencedDocument = IDocumentController::GetInvalidHandle();
 	};
 
 #if WITH_EDITORONLY_DATA
@@ -213,10 +207,7 @@ namespace Metasound::Frontend
 		{
 		}
 
-		UE_DEPRECATED(5.7, "Use Transform which takes in a document builder.")
 		UE_API bool Transform(FDocumentHandle InDocument);
-		
-		UE_API bool Transform(FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform);
 
 	private:
 		// Keeps track of classes already updated so node check can be avoided.

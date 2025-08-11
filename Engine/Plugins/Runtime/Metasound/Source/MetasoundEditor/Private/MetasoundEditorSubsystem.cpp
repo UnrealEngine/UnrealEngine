@@ -370,8 +370,7 @@ void UMetaSoundEditorSubsystem::InitAsset(UObject& InNewMetaSound, UObject* InRe
 
 		// Initialize preset with referenced Metasound 
 		TScriptInterface<IMetaSoundDocumentInterface> ReferencedDocInterface = InReferencedMetaSound;
-		const FMetaSoundFrontendDocumentBuilder& ReferenceBuilder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(ReferencedDocInterface);
-		Builder.ConvertToPreset(ReferenceBuilder);
+		Builder.ConvertToPreset(ReferencedDocInterface->GetConstDocument());
 		
 		if (&DocInterface->GetBaseMetaSoundUClass() == UMetaSoundSource::StaticClass())
 		{

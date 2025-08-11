@@ -4,6 +4,7 @@
 
 #include "Algo/AnyOf.h"
 #include "Algo/Transform.h"
+#include "HAL/IConsoleManager.h"
 #include "MetasoundFrontendDocumentAccessPtr.h"
 #include "MetasoundFrontendDocumentVersioning.h"
 #include "MetasoundFrontendInputController.h"
@@ -14,6 +15,14 @@
 #include "MetasoundTrace.h"
 
 #define LOCTEXT_NAMESPACE "MetasoundFrontendNodeController"
+
+static int32 MetaSoundAutoUpdateNativeClassesOfEqualVersionCVar = 1;
+FAutoConsoleVariableRef CVarMetaSoundAutoUpdateNativeClass(
+	TEXT("au.MetaSound.AutoUpdate.NativeClassesOfEqualVersion"),
+	MetaSoundAutoUpdateNativeClassesOfEqualVersionCVar,
+	TEXT("If true, node references to native classes that share a version number will attempt to auto-update if the interface is different, which results in slower graph load times.\n")
+	TEXT("0: Don't auto-update native classes of the same version with interface discrepancies, !0: Auto-update native classes of the same version with interface discrepancies (default)"),
+	ECVF_Default);
 
 namespace Metasound
 {
@@ -747,6 +756,7 @@ namespace Metasound
 
 		FNodeHandle FBaseNodeController::ReplaceWithVersion(const FMetasoundFrontendVersionNumber& InNewVersion, TArray<FVertexNameAndType>* OutDisconnectedInputs, TArray<FVertexNameAndType>* OutDisconnectedOutputs)
 		{
+			// TODO: Need to deal with node configuration and class interface override here. 
 			const FMetasoundFrontendClassMetadata Metadata = GetClassMetadata();
 
 			// Lookup new version in node registry

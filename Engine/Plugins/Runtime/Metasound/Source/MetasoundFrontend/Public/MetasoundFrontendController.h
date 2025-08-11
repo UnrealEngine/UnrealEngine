@@ -536,7 +536,6 @@ namespace Metasound
 			  * differences (ex. DisplayName only used in editor) but no runtime
 			  * behavior has been modified.
 			  */
-			UE_DEPRECATED(5.7, "Moved to FMetaSoundFrontendDocumentBuilder")
 			virtual bool CanAutoUpdate(FClassInterfaceUpdates& OutInterfaceUpdates) const = 0;
 #endif // WITH_EDITORONLY_DATA
 

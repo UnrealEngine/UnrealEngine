@@ -922,8 +922,20 @@ bool FMetasoundAssetBase::VersionDependencies(FMetaSoundFrontendDocumentBuilder&
 	bool bDocumentModified = false;
 
 #if WITH_EDITORONLY_DATA
+	const FGuid InitBuildPageID = Builder.GetBuildPageID();
+	Metasound::Frontend::FDocumentHandle DocHandle = GetDocumentHandle();
+	const FMetasoundFrontendGraphClass& RootGraph = Builder.GetConstDocumentChecked().RootGraph;
+	constexpr bool bBroadcastPageIDDelegate = false;
+
 	FAutoUpdateRootGraph AutoUpdateTransform(GetOwningAssetName(), bInLogWarningsOnDroppedConnection);
-	bDocumentModified |= AutoUpdateTransform.Transform(Builder);
+	RootGraph.IterateGraphPages([&](const FMetasoundFrontendGraph& Graph)
+	{
+		// Set the build page ID to this graph as a hack to apply dependency versioning logic using
+		// the controller/handle API until auto-update is renamed & moved to use document builder API.
+		Builder.SetBuildPageID(Graph.PageID, bBroadcastPageIDDelegate);
+		bDocumentModified |= AutoUpdateTransform.Transform(DocHandle);
+	});
+	Builder.SetBuildPageID(InitBuildPageID, bBroadcastPageIDDelegate);
 #endif // WITH_EDITORONLY_DATA
 
 	return bDocumentModified;
