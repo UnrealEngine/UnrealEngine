@@ -3,7 +3,8 @@
 #pragma once
 
 #include "PCGDataVisualizationRegistry.h"
-#include "Data/PCGGetDataFunctionRegistry.h"
+#include "Data/Registry/PCGDataTypeRegistry.h"
+#include "Data/Registry/PCGGetDataFunctionRegistry.h"
 #include "Hash/PCGObjectHash.h"
 #include "Metadata/Accessors/PCGAttributeAccessorFactory.h"
 #include "Utils/PCGLogErrors.h"
@@ -41,10 +42,14 @@ public:
 	//~ End IModuleInterface implementation
 
 	void PreExit();
+	void OnPostInitEngine();
 
 	PCG_API static FPCGModule& GetPCGModuleChecked();
 	static const FPCGGetDataFunctionRegistry& ConstGetDataFunctionRegistry() { return GetPCGModuleChecked().GetDataFunctionRegistry; }
 	static FPCGGetDataFunctionRegistry& MutableGetDataFunctionRegistry() { return GetPCGModuleChecked().GetDataFunctionRegistry; }
+
+	PCG_API static const FPCGDataTypeRegistry& GetConstDataTypeRegistry();
+	PCG_API static FPCGDataTypeRegistry& GetMutableDataTypeRegistry();
 
 	static const FPCGAttributeAccessorFactory& GetConstAttributeAccessorFactory() { return GetPCGModuleChecked().AttributeAccessorFactory; }
 	static FPCGAttributeAccessorFactory& GetMutableAttributeAccessorFactory() { return GetPCGModuleChecked().AttributeAccessorFactory; }
@@ -72,6 +77,7 @@ private:
 
 	FPCGGetDataFunctionRegistry GetDataFunctionRegistry;
 	FPCGAttributeAccessorFactory AttributeAccessorFactory;
+	FPCGDataTypeRegistry DataTypeRegistry;
 
 #if WITH_EDITOR
 	FPCGObjectHashFactory ObjectHashFactory;

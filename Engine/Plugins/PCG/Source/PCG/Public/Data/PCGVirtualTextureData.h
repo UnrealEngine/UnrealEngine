@@ -9,6 +9,14 @@
 class URuntimeVirtualTexture;
 class URuntimeVirtualTextureComponent;
 
+USTRUCT()
+struct FPCGDataTypeInfoVirtualTexture : public FPCGDataTypeInfoSurface
+{
+	GENERATED_BODY()
+
+	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::VirtualTexture)
+};
+
 UCLASS()
 class UPCGVirtualTextureData : public UPCGSurfaceData
 {
@@ -18,7 +26,7 @@ public:
 	void Initialize(const URuntimeVirtualTextureComponent* InVirtualTextureComponent);
 
 	//~Begin UPCGData interface
-	virtual EPCGDataType GetDataType() const override { return EPCGDataType::VirtualTexture; }
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoVirtualTexture)
 	//~End UPCGData interface
 
 	//~Begin UPCGSpatialData interface

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "PCGPrimitiveData.h"
 #include "PCGSpatialData.h"
 
 #include "CollisionShape.h"
@@ -24,7 +25,7 @@ public:
 	PCG_API static bool IsSupported(UShapeComponent* InShape);
 
 	// ~Begin UPCGData interface
-	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Primitive; }
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoPrimitive)
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	// ~End UPCGData interface
 

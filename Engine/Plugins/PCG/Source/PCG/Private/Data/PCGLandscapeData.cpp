@@ -33,6 +33,8 @@ namespace PCGLandscapeDataConstants
 	const FName ComponentYAttribute = TEXT("ComponentY");
 }
 
+PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoLandscape, UPCGLandscapeData)
+
 void UPCGLandscapeData::Initialize(const TArray<TWeakObjectPtr<ALandscapeProxy>>& InLandscapes, const FBox& InBounds, const FPCGLandscapeDataProps& InDataProps)
 {
 	TSet<ALandscapeProxy*> LandscapesToIgnore;

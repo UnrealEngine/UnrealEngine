@@ -1,0 +1,312 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Data/Registry/PCGDataTypeIdentifier.h"
+
+#include "PCGContext.h"
+#include "PCGData.h"
+#include "PCGModule.h"
+
+#include "Algo/AnyOf.h"
+
+namespace PCGDataTypeIdentifier
+{
+	/**
+	* Sorted by hand, with the highest number of bits set first
+	* When we initialize an identifier from a EPCGDataType, we need to go in hierarchical order, by checking the highest in the hierarchy
+	* (aka. the ones with the most bits sets), to be sure to always have the most compact representation.
+	* (i.e. if there are EPCGDataType::Texture | EPCGDataType::RenderTarget, we have to make sure to check for EPCGDataType::BaseTexture first, as it is the parent)
+	*/
+	static constexpr const TStaticArray<EPCGDataType, 23>& HierarchyDataType{
+			EPCGDataType::Any,         // 30 bits
+			EPCGDataType::Spatial,     // 12 bits
+			EPCGDataType::Concrete,    // 11 bits
+			EPCGDataType::Surface,     // 4 bits
+			EPCGDataType::PolyLine,    // 3 bits
+			EPCGDataType::BaseTexture, // 2 bits
+		
+			EPCGDataType::Point,
+			EPCGDataType::Spline,
+			EPCGDataType::LandscapeSpline,
+			EPCGDataType::Polygon2D,
+			EPCGDataType::Landscape,
+			EPCGDataType::RenderTarget,
+			EPCGDataType::Texture,
+			EPCGDataType::VirtualTexture,
+			EPCGDataType::Volume,
+			EPCGDataType::Primitive,
+			EPCGDataType::DynamicMesh,
+			EPCGDataType::StaticMeshResource,
+			EPCGDataType::Composite,
+			EPCGDataType::ProxyForGPU,
+			EPCGDataType::Param,
+			EPCGDataType::Settings,
+			EPCGDataType::Other,
+		};
+}
+
+FPCGDataTypeIdentifier::FPCGDataTypeIdentifier(EPCGDataType LegacyType)
+{
+	FPCGDataTypeBaseId BaseId = FPCGDataTypeBaseId::MakeFromLegacyType(LegacyType);
+	if (BaseId.IsValid())
+	{
+		IDs.Emplace(BaseId);
+		return;
+	}
+
+	// Go through all the enum, from the root types to the child types.
+	for (EPCGDataType Type : PCGDataTypeIdentifier::HierarchyDataType)
+	{
+		if ((Type & LegacyType) == Type)
+		{
+			BaseId = FPCGDataTypeBaseId::MakeFromLegacyType(Type);
+			if (BaseId.IsValid())
+			{
+				IDs.Add(BaseId);
+				LegacyType &= ~Type;
+			}
+		}
+
+		if (!LegacyType)
+		{
+			break;
+		}
+	}
+}
+
+FPCGDataTypeIdentifier::FPCGDataTypeIdentifier(TSubclassOf<UPCGData> Class)
+	: FPCGDataTypeIdentifier(Class ? Class->GetDefaultObject<UPCGData>()->GetDataTypeId() : FPCGDataTypeBaseId{})
+{}
+
+FPCGDataTypeIdentifier::FPCGDataTypeIdentifier(TConstArrayView<FPCGDataTypeIdentifier> InIDs)
+{
+	for (const FPCGDataTypeIdentifier& ID : InIDs)
+	{
+		for (const FPCGDataTypeBaseId& BaseID : ID.GetIDs())
+		{
+			IDs.AddUnique(BaseID);
+		}
+	}
+}
+
+FPCGDataTypeIdentifier::FPCGDataTypeIdentifier(TConstArrayView<TSubclassOf<UPCGData>> Classes)
+{
+	for (TSubclassOf<UPCGData> Class : Classes)
+	{
+		IDs.AddUnique(Class->GetDefaultObject<UPCGData>()->GetDataTypeId());
+	}
+}
+
+FPCGDataTypeIdentifier::operator EPCGDataType() const
+{
+	EPCGDataType Result = EPCGDataType::None;
+	for (const FPCGDataTypeBaseId& ID : IDs)
+	{
+		Result |= ID.AsLegacyType();
+	}
+
+	return Result;
+}
+
+FPCGDataTypeIdentifier& FPCGDataTypeIdentifier::operator|=(EPCGDataType OtherLegacyType)
+{
+	*this = operator|(OtherLegacyType);
+	return *this;
+}
+
+FPCGDataTypeIdentifier& FPCGDataTypeIdentifier::operator|=(const FPCGDataTypeIdentifier& Other)
+{
+	for (const FPCGDataTypeBaseId& ID : Other.GetIDs())
+	{
+		if (ID.IsValid())
+		{
+			IDs.AddUnique(ID);
+		}
+	}
+	
+	return *this;
+}
+
+FPCGDataTypeIdentifier FPCGDataTypeIdentifier::operator|(EPCGDataType OtherLegacyType) const
+{
+	return *this | FPCGDataTypeIdentifier{OtherLegacyType};
+}
+
+FPCGDataTypeIdentifier FPCGDataTypeIdentifier::operator|(const FPCGDataTypeIdentifier& Other) const
+{
+	FPCGDataTypeIdentifier Result = *this;
+	Result |= Other;
+	return Result;
+}
+
+FPCGDataTypeIdentifier& FPCGDataTypeIdentifier::operator&=(EPCGDataType OtherLegacyType)
+{
+	*this = operator&(OtherLegacyType);
+	return *this;
+}
+
+FPCGDataTypeIdentifier& FPCGDataTypeIdentifier::operator&=(const FPCGDataTypeIdentifier& Other)
+{
+	TArray<FPCGDataTypeBaseId> CommonTypes;
+	
+	for (const FPCGDataTypeBaseId& ThisID : IDs)
+	{
+		if (!ensure(ThisID.IsValid()))
+		{
+			continue;
+		}
+		
+		for (const FPCGDataTypeBaseId& OtherID : Other.GetIDs())
+		{
+			if (!ensure(OtherID.IsValid()))
+			{
+				continue;
+			}
+			
+			if (ThisID.IsChildOf(OtherID))
+			{
+				CommonTypes.AddUnique(ThisID);
+			}
+			else if (OtherID.IsChildOf(ThisID))
+			{
+				CommonTypes.AddUnique(OtherID);
+			}
+		}
+	}
+
+	IDs = MoveTemp(CommonTypes);
+	
+	return *this;
+}
+
+FPCGDataTypeIdentifier FPCGDataTypeIdentifier::operator&(EPCGDataType OtherLegacyType) const
+{
+	return *this & FPCGDataTypeIdentifier{OtherLegacyType};
+}
+
+FPCGDataTypeIdentifier FPCGDataTypeIdentifier::operator&(const FPCGDataTypeIdentifier& Other) const
+{
+	FPCGDataTypeIdentifier Result = *this;
+	Result &= Other;
+	return Result;
+}
+
+FPCGDataTypeIdentifier FPCGDataTypeIdentifier::Compose(const FPCGDataTypeIdentifier& Other)
+{
+	return Compose({*this, Other});
+}
+
+FPCGDataTypeIdentifier FPCGDataTypeIdentifier::Compose(TConstArrayView<FPCGDataTypeIdentifier> IDs)
+{
+	return FPCGModule::GetConstDataTypeRegistry().GetIdentifiersComposition(IDs);
+}
+
+bool FPCGDataTypeIdentifier::operator!() const
+{
+	return !IsValid();
+}
+
+bool FPCGDataTypeIdentifier::SupportsType(EPCGDataType OtherLegacyType) const
+{
+	const FPCGDataTypeIdentifier OtherID(OtherLegacyType);
+	if (OtherID.IsComposition())
+	{
+		return Algo::AllOf(OtherID.GetIDs(), [this](const FPCGDataTypeBaseId& ID) { return IDs.Contains(ID); });
+	}
+	else
+	{
+		return SupportsType(FPCGDataTypeIdentifier(OtherLegacyType));
+	}
+}
+
+TConstArrayView<FPCGDataTypeBaseId> FPCGDataTypeIdentifier::GetIDs() const
+{
+	return IDs;
+};
+
+bool FPCGDataTypeIdentifier::IsSameType(const FPCGDataTypeIdentifier& Other) const
+{
+	return (!IsValid() && !Other.IsValid()) || (IDs.Num() == Other.IDs.Num() && SupportsType(Other));
+}
+
+bool FPCGDataTypeIdentifier::SupportsType(const FPCGDataTypeIdentifier& Other) const
+{
+	return IsValid() && Algo::AllOf(Other.GetIDs(), [this](const FPCGDataTypeBaseId& ID) { return IDs.Contains(ID); });
+}
+
+bool FPCGDataTypeIdentifier::IsWider(const FPCGDataTypeIdentifier& Other) const
+{
+	if (IsSameType(Other))
+	{
+		return false;
+	}
+	
+	const FPCGDataTypeIdentifier Intersection = *this & Other;
+	return Intersection != *this;
+}
+
+bool FPCGDataTypeIdentifier::IsIdentical(const FPCGDataTypeIdentifier& Other) const
+{
+	return IsSameType(Other) && CustomSubtype == Other.CustomSubtype;
+}
+
+bool FPCGDataTypeIdentifier::SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
+{
+	const UEnum* Enum = StaticEnum<EPCGDataType>();
+	check(Enum);
+	
+	if (Tag.GetType().IsEnum(Enum->GetFName()))
+	{
+		// Enum are serialized as FName (cf. TryLoadEnumValueByName)
+		FName EnumValueName;
+		Slot << EnumValueName;
+		
+		if (EnumValueName != NAME_None)
+        {
+        	int64 EnumValue = Enum->GetValueOrBitfieldFromString(*EnumValueName.ToString());
+        	if (EnumValue != INDEX_NONE)
+        	{
+        		FPCGDataTypeIdentifier Temp = FPCGDataTypeIdentifier(static_cast<EPCGDataType>(EnumValue));
+        		IDs = Temp.GetIDs();
+        	}
+        }
+
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+FString FPCGDataTypeIdentifier::ToString() const
+{
+	return IsValid() ? FString::JoinBy(IDs, TEXT(" | "), [](const FPCGDataTypeBaseId& ID) { return ID.ToString(); }) : TEXT("None");
+}
+
+FText FPCGDataTypeIdentifier::ToDisplayText() const
+{
+	return FText::FromString(ToString());
+}
+
+FPCGDataTypeIdentifier UPCGDataTypeIdentifierHelpers::GetIdentifierFromDefaultType(EPCGExclusiveDataType DataType)
+{
+	const UEnum* DataTypeEnum = StaticEnum<EPCGDataType>();
+	const UEnum* ExclusiveDataTypeEnum = StaticEnum<EPCGExclusiveDataType>();
+
+	EPCGDataType InternalDataType = EPCGDataType::Other;
+
+	if (DataTypeEnum && ExclusiveDataTypeEnum)
+	{
+		FName ExclusiveDataTypeName = ExclusiveDataTypeEnum->GetNameByValue(static_cast<__underlying_type(EPCGExclusiveDataType)>(DataType));
+		if (ensure(ExclusiveDataTypeName != NAME_None))
+		{
+			const int64 MatchingType = DataTypeEnum->GetValueByName(ExclusiveDataTypeName);
+			if (ensure(MatchingType != INDEX_NONE))
+			{
+				InternalDataType = static_cast<EPCGDataType>(MatchingType);
+			}
+		}
+	}
+
+	return FPCGDataTypeIdentifier(InternalDataType);
+}

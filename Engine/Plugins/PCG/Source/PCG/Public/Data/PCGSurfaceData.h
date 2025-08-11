@@ -8,6 +8,14 @@
 
 #define UE_API PCG_API
 
+USTRUCT()
+struct FPCGDataTypeInfoSurface : public FPCGDataTypeInfoConcrete
+{
+	GENERATED_BODY()
+
+	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::Surface)
+};
+
 UCLASS(MinimalAPI, Abstract, BlueprintType, ClassGroup = (Procedural))
 class UPCGSurfaceData : public UPCGSpatialDataWithPointCache
 {
@@ -15,7 +23,7 @@ class UPCGSurfaceData : public UPCGSpatialDataWithPointCache
 
 public:
 	// ~Begin UPCGData interface
-	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Surface; }
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoSurface)
 	// ~End UPCGData interface
 
 	//~Begin UPCGSpatialData interface

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "PCGPrimitiveData.h"
 #include "PCGSpatialData.h"
 #include "Data/PCGBasePointData.h"
 #include "Metadata/PCGAttributePropertySelector.h"
@@ -71,7 +72,7 @@ public:
 	void FinalizeInitializationEx(const TArray<FSoftObjectPath>& InMeshPaths);
 
 	// ~Begin UPCGData Interface
-	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Primitive; }
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoPrimitive)
 	virtual FPCGCrc ComputeCrc(bool bFullDataCrc) const override;
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;

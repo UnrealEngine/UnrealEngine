@@ -12,6 +12,14 @@
 
 struct FPCGContext;
 
+USTRUCT()
+struct FPCGDataTypeInfoProxyForGPU : public FPCGDataTypeInfo
+{
+	GENERATED_BODY()
+
+	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::ProxyForGPU)
+};
+
 /** A proxy for data residing on the GPU with functionality to read the data back to the CPU. */
 UCLASS(MinimalAPI, ClassGroup = (Procedural), DisplayName = "GPU Proxy")
 class UPCGProxyForGPUData : public UPCGData
@@ -22,13 +30,15 @@ public:
 	UE_API void Initialize(TSharedPtr<FPCGProxyForGPUDataCollection> InDataCollection, int InDataIndexInCollection);
 
 	//~Begin UPCGData interface
-	virtual EPCGDataType GetDataType() const override { return EPCGDataType::ProxyForGPU; }
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoProxyForGPU)
+
 	UE_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	virtual bool CanBeSerialized() const override { return false; }
 	virtual bool HoldsTransientResources() const override { return true; }
 	virtual bool IsCacheable() const override { return false; }
 	UE_API virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr);
 	UE_API virtual EPCGDataType GetUnderlyingDataType() const override;
+	UE_API virtual FPCGDataTypeBaseId GetUnderlyingDataTypeId() const override;
 	//~End UPCGData interface
 
 	/** Returns the GPU info. Returns null if the buffer has been discarded. */

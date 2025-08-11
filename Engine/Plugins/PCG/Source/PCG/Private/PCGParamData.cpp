@@ -2,7 +2,7 @@
 
 #include "PCGParamData.h"
 #include "PCGContext.h"
-
+#include "Elements/PCGCollapseElement.h"
 #include "Elements/PCGExecuteBlueprint.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
@@ -12,6 +12,26 @@
 #include "Serialization/ArchiveCrc32.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGParamData)
+
+PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoParam, UPCGParamData)
+
+bool FPCGDataTypeInfoParam::SupportsConversion(const FPCGDataTypeIdentifier& Other) const
+{
+	// Param can convert to points
+	return Other == EPCGDataType::Point || FPCGDataTypeInfo::SupportsConversion(Other);
+}
+
+TSubclassOf<UPCGSettings> FPCGDataTypeInfoParam::GetDefaultConversionSettings(const FPCGDataTypeIdentifier& Other) const
+{
+	if (Other == EPCGDataType::Point)
+	{
+		return UPCGConvertToPointDataSettings::StaticClass();
+	}
+	else
+	{
+		return FPCGDataTypeInfo::GetDefaultConversionSettings(Other);
+	}
+}
 
 UPCGParamData::UPCGParamData(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

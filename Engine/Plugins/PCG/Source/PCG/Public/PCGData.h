@@ -5,6 +5,7 @@
 #include "PCGCommon.h"
 #include "PCGCrc.h"
 #include "Data/PCGDataPtrWrapper.h"
+#include "Data/Registry/PCGDataType.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/PCGMetadataCommon.h"
 
@@ -53,7 +54,13 @@ class UPCGData : public UObject
 
 public:
 	UE_API UPCGData(const FObjectInitializer& ObjectInitializer);
-	virtual EPCGDataType GetDataType() const { return EPCGDataType::None; }
+
+	// @todo_pcg To be deprecated when we switch to the new type
+	//UE_DEPRECATED(5.7, "Use the new GetDataTypeId")
+	virtual EPCGDataType GetDataType() const { return EPCGDataType::Any; }
+
+	using TypeInfo = FPCGDataTypeInfo;
+	virtual FPCGDataTypeBaseId GetDataTypeId() const { return FPCGDataTypeBaseId::Construct<FPCGDataTypeInfo>(); }
 
 	/** Returns a Crc for this and any connected data. */
 	UE_API FPCGCrc GetOrComputeCrc(bool bFullDataCrc) const;
@@ -73,7 +80,14 @@ public:
 	virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr) {}
 
 	/** If this data is a proxy, returns the underlying data type, otherwise returns this data type. */
-	virtual EPCGDataType GetUnderlyingDataType() const { return GetDataType(); }
+	// @todo_pcg To be deprecated when we switch to the new type
+	// UE_DEPRECATED(5.7, "Use the new GetUnderlyingDataTypeInfo")
+	virtual EPCGDataType GetUnderlyingDataType() const
+	{
+		return GetUnderlyingDataTypeId().AsLegacyType();
+	}
+
+	virtual FPCGDataTypeBaseId GetUnderlyingDataTypeId() const { return GetDataTypeId(); }
 
 	/** Unique ID for this object instance. */
 	UPROPERTY(Transient)

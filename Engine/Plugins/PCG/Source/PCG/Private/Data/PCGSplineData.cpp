@@ -8,6 +8,7 @@
 #include "Data/PCGPolyLineData.h"
 #include "Data/PCGProjectionData.h"
 #include "Data/PCGSpatialData.h"
+#include "Elements/PCGCreateSurfaceFromSpline.h"
 #include "Elements/PCGSplineSampler.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/Accessors/PCGSplineAccessor.h"
@@ -18,6 +19,26 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSplineData)
 
 #define LOCTEXT_NAMESPACE "PCGSplineData"
+
+PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoSpline, UPCGSplineData)
+
+bool FPCGDataTypeInfoSpline::SupportsConversion(const FPCGDataTypeIdentifier& Other) const
+{
+	// Spline can convert to surface
+	return Other == EPCGDataType::Surface || FPCGDataTypeInfoPolyline::SupportsConversion(Other);
+}
+
+TSubclassOf<UPCGSettings> FPCGDataTypeInfoSpline::GetDefaultConversionSettings(const FPCGDataTypeIdentifier& Other) const
+{
+	if (Other == EPCGDataType::Surface)
+	{
+		return UPCGCreateSurfaceFromSplineSettings::StaticClass();
+	}
+	else
+	{
+		return FPCGDataTypeInfoPolyline::GetDefaultConversionSettings(Other);
+	}
+}
 
 UPCGSplineData::UPCGSplineData()
 {

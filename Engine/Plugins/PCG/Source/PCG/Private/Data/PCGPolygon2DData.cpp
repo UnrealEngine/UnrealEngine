@@ -6,15 +6,19 @@
 #include "PCGCustomVersion.h"
 #include "Data/PCGPointData.h"
 #include "Data/PCGPointArrayData.h"
+#include "Elements/Polygon/PCGSurfaceFromPolygon2D.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Metadata/Accessors/PCGPropertyAccessor.h"
 #include "Metadata/Accessors/PCGPolygon2DAccessor.h"
+
 
 #include "SegmentTypes.h"
 #include "Serialization/ArchiveCrc32.h"
 #include "UObject/Package.h"
 
 #define LOCTEXT_NAMESPACE "PCGPolygon2DData"
+
+PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoPolygon2D, UPCGPolygon2DData)
 
 namespace PCGPolygon2DData
 {
@@ -167,6 +171,24 @@ UPCGPolygon2DData::UPCGPolygon2DData(const FObjectInitializer& ObjectInitializer
 {
 	check(Metadata);
 	Metadata->SetupDomain(PCGMetadataDomainID::Elements, /*bIsDefault=*/true);
+}
+
+bool FPCGDataTypeInfoPolygon2D::SupportsConversion(const FPCGDataTypeIdentifier& Other) const
+{
+	// Polygon can convert to surface
+	return Other == EPCGDataType::Surface || FPCGDataTypeInfoPolyline::SupportsConversion(Other);
+}
+
+TSubclassOf<UPCGSettings> FPCGDataTypeInfoPolygon2D::GetDefaultConversionSettings(const FPCGDataTypeIdentifier& Other) const
+{
+	if (Other == EPCGDataType::Surface)
+	{
+		return UPCGCreateSurfaceFromPolygon2DSettings::StaticClass();
+	}
+	else
+	{
+		return FPCGDataTypeInfoPolyline::GetDefaultConversionSettings(Other);
+	}
 }
 
 void UPCGPolygon2DData::Serialize(FArchive& InArchive)

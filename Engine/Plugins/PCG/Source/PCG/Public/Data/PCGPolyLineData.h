@@ -8,6 +8,14 @@
 
 #define UE_API PCG_API
 
+USTRUCT()
+struct FPCGDataTypeInfoPolyline : public FPCGDataTypeInfoConcrete
+{
+	GENERATED_BODY()
+
+	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::PolyLine)
+};
+
 UCLASS(MinimalAPI, Abstract, BlueprintType, ClassGroup = (Procedural))
 class UPCGPolyLineData : public UPCGSpatialDataWithPointCache
 {
@@ -15,7 +23,7 @@ class UPCGPolyLineData : public UPCGSpatialDataWithPointCache
 
 public:
 	// ~Begin UPCGData interface
-	virtual EPCGDataType GetDataType() const override { return EPCGDataType::PolyLine; }
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoPolyline)
 	// ~End UPCGData interface
 
 	//~Begin UPCGSpatialData interface

@@ -52,6 +52,15 @@ struct FPCGLandscapeDataProps
 	bool bSampleVirtualTextureNormals = false;
 };
 
+
+USTRUCT()
+struct FPCGDataTypeInfoLandscape : public FPCGDataTypeInfoSurface
+{
+	GENERATED_BODY()
+
+	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::Landscape)
+};
+
 /**
 * Landscape data access abstraction for PCG. Supports multi-landscape access, but it assumes that they are not overlapping.
 */
@@ -68,7 +77,7 @@ public:
 	// ~End UObject interface
 
 	// ~Begin UPCGData interface
-	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Landscape; }
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoLandscape)
 	UE_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	// ~End UPCGData interface
 

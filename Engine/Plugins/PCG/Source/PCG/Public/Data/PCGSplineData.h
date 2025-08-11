@@ -22,6 +22,17 @@ namespace PCGSplineData
 	const FName ControlPointDomainName = "ControlPoints";
 }
 
+USTRUCT()
+struct FPCGDataTypeInfoSpline : public FPCGDataTypeInfoPolyline
+{
+	GENERATED_BODY()
+
+	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::Spline)
+
+	PCG_API virtual bool SupportsConversion(const FPCGDataTypeIdentifier& Other) const override;
+	PCG_API virtual TSubclassOf<UPCGSettings> GetDefaultConversionSettings(const FPCGDataTypeIdentifier& Other) const override;
+};
+
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGSplineData : public UPCGPolyLineData
 {
@@ -59,7 +70,7 @@ public:
 	UE_API void ApplyTo(USplineComponent* InSpline) const;
 
 	// ~Begin UPCGData interface
-	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Spline; }
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoSpline)
 	UE_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 
 	// To be enabled when we are sure Default translate well from Data to Elements (or we have a path for deprecation)

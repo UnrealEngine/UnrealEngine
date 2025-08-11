@@ -8,6 +8,14 @@
 
 #define UE_API PCG_API
 
+USTRUCT()
+struct FPCGDataTypeInfoPrimitive : public FPCGDataTypeInfoConcrete
+{
+	GENERATED_BODY()
+
+	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::Primitive)
+};
+
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGPrimitiveData : public UPCGSpatialDataWithPointCache
 {
@@ -17,7 +25,7 @@ public:
 	UE_API void Initialize(UPrimitiveComponent* InPrim);
 
 	// ~Begin UPCGData interface
-	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Primitive; }
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoPrimitive)
 	UE_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	// ~End UPCGData interface
 

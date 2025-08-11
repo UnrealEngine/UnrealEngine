@@ -16,6 +16,14 @@ class UDynamicMesh;
 class UDynamicMeshComponent;
 class UMaterialInterface;
 
+USTRUCT()
+struct FPCGDataTypeInfoDynamicMesh: public FPCGDataTypeInfo
+{
+	GENERATED_BODY()
+
+	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::DynamicMesh);
+};
+
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGDynamicMeshData : public UPCGSpatialData
 {
@@ -37,7 +45,7 @@ public:
 	void K2_Initialize(UDynamicMesh* InMesh, const TArray<UMaterialInterface*>& InMaterials, bool bCanTakeOwnership = false) { Initialize(InMesh, bCanTakeOwnership, InMaterials); }
 	
 	// ~Begin UPCGData interface
-	virtual EPCGDataType GetDataType() const override { return EPCGDataType::DynamicMesh; }
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoDynamicMesh)
 	PCG_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	// ~End UPCGData interface
 

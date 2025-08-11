@@ -16,6 +16,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDynamicMeshData)
 
+PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoDynamicMesh, UPCGDynamicMeshData)
+
 UPCGDynamicMeshData::UPCGDynamicMeshData(const FObjectInitializer& ObjectInitializer)
 	: UPCGSpatialData(ObjectInitializer)
 {
@@ -82,7 +84,10 @@ void UPCGDynamicMeshData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 
 	if (bFullDataCrc)
 	{
-		// Implementation note: metadata not supported at this point.
+		if (Metadata)
+		{
+			Metadata->Serialize(Ar);
+		}
 
 		FString ClassName = StaticClass()->GetPathName();
 		Ar << ClassName;
@@ -177,10 +182,10 @@ const UPCGBasePointData* UPCGDynamicMeshData::ToBasePointData(FPCGContext* Conte
 
 	DynamicMesh->ProcessMesh([&Vertices](const FDynamicMesh3& ReadMesh)
 		{
-			Vertices.Init(FVector::ZeroVector, ReadMesh.MaxVertexID());
+			Vertices.Reserve(ReadMesh.VertexCount());
 			for (int32 vid : ReadMesh.VertexIndicesItr())
 			{
-				Vertices[vid] = static_cast<FVector>(ReadMesh.GetVertex(vid));
+				Vertices.Add(ReadMesh.GetVertex(vid));
 			}
 		});
 

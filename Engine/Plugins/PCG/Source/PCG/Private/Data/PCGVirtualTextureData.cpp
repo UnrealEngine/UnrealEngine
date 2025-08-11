@@ -11,6 +11,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGVirtualTextureData)
 
+PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoVirtualTexture, UPCGVirtualTextureData)
+
 void UPCGVirtualTextureData::Initialize(const URuntimeVirtualTextureComponent* InVirtualTextureComponent)
 {
 	check(InVirtualTextureComponent);

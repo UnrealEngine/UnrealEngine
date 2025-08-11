@@ -18,6 +18,17 @@ namespace PCGPointDataConstants
 	const FName ElementsDomainName = "Points";
 }
 
+USTRUCT()
+struct FPCGDataTypeInfoPoint : public FPCGDataTypeInfoConcrete
+{
+	GENERATED_BODY()
+
+	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::Point)
+
+	PCG_API virtual bool SupportsConversion(const FPCGDataTypeIdentifier& Other) const override;
+	PCG_API virtual TSubclassOf<UPCGSettings> GetDefaultConversionSettings(const FPCGDataTypeIdentifier& Other) const override;
+};
+
 UCLASS(MinimalAPI, Abstract, BlueprintType, ClassGroup = (Procedural))
 class UPCGBasePointData : public UPCGSpatialData
 {
@@ -40,6 +51,7 @@ public:
 	// ~End UPCGSpatialData interface
 		
 	// ~Begin UPCGData Interface
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoPoint)
 	
 	/** Make a pass on Metadata to flatten parenting and only keep entries used by points. */
 	UE_API virtual void Flatten() override;
@@ -62,8 +74,6 @@ public:
 	UE_API void AddSinglePointFromActor(AActor* InActor, bool* bOutOptionalSanitizedTagAttributeName = nullptr);
 
 	virtual bool IsValidRef(const PCGPointOctree::FPointRef& InPointRef) const PURE_VIRTUAL(UPCGBasePointData::IsValidRef, return false;);
-	
-	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Point; }
 
 	virtual int32 GetNumPoints() const PURE_VIRTUAL(UPCGBasePointData::GetNumPoints, return 0;);
 	bool IsEmpty() const { return GetNumPoints() == 0; }

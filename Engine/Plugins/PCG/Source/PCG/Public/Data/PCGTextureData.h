@@ -63,6 +63,22 @@ namespace PCGTextureSamplingHelpers
 	TOptional<bool> CanGPUTextureBeCPUAccessed(UTexture2D* Texture);
 }
 
+USTRUCT()
+struct FPCGDataTypeInfoBaseTexture : public FPCGDataTypeInfoSurface
+{
+	GENERATED_BODY()
+
+	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::BaseTexture)
+};
+
+USTRUCT()
+struct FPCGDataTypeInfoTexture : public FPCGDataTypeInfoBaseTexture
+{
+	GENERATED_BODY()
+
+	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::Texture)
+};
+
 UCLASS(MinimalAPI, Abstract)
 class UPCGBaseTextureData : public UPCGSurfaceData
 {
@@ -74,7 +90,7 @@ public:
 	// ~End UObject interface
 
 	// ~Begin UPCGData interface
-	virtual EPCGDataType GetDataType() const override { return EPCGDataType::BaseTexture; }
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoBaseTexture)
 	// ~End UPCGData interface
 
 	//~Begin UPCGSpatialData interface
@@ -195,7 +211,7 @@ public:
 	EPCGTextureResourceType GetTextureResourceType() const override { return ResourceType; }
 
 	//~Begin UPCGData interface
-	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Texture; }
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoTexture)
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	// Don't hold onto exported buffers currently as graphics memory usage (and lifetimes) may cause issues.
 	virtual bool HoldsTransientResources() const override { return ResourceType == EPCGTextureResourceType::ExportedTexture; }

@@ -1,0 +1,132 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "PCGCommon.h"
+
+#include "PCGDataType.generated.h"
+
+struct FPCGDataTypeIdentifier;
+class UPCGData;
+class UPCGGraph;
+class UPCGNode;
+class UPCGPin;
+class UPCGSettings;
+
+/**
+ * To declare a new type:
+ * - Make a new UClass inheriting from UPCGData (or any of its children)
+ * - Make a new UStruct inheriting from FPCGDataTypeInfo, and use the PCG_DECLARE_TYPE_INFO(DLL_EXPORT_NAME) in the header, replacing the DLL_EXPORT_NAME by your lib dll export (ie. PCG_API). Leave it empty if you don't want to export it.
+ * - In the cpp, use the PCG_DEFINE_TYPE_INFO(PCGDataTypeInfoClass, PCGDataClass), replacing PCGDataClass by your new UClass and PCGDataTypeInfoClass by your new UStruct
+ * - In the UClass, use the PCG_ASSIGN_TYPE_INFO(PCGDataTypeInfoClass) replacing PCGDataTypeInfoClass by your new UStruct
+ * - Implement the virtual classes in the type info for any support for different colors/icons/conversions etc...
+ *
+ * If the new type doesn't have an associated PCGData class, use PCG_DEFINE_TYPE_INFO_WITHOUT_CLASS
+ */
+#define PCG_DECLARE_TYPE_INFO(DLL_EXPORT_NAME) \
+	DLL_EXPORT_NAME static TSubclassOf<UPCGData> GetStaticAssociatedClass(); \
+	DLL_EXPORT_NAME virtual TSubclassOf<UPCGData> GetAssociatedClass() const override; \
+	static FPCGDataTypeBaseId AsID() { return FPCGDataTypeBaseId(StaticStruct()); }
+
+#define PCG_DEFINE_TYPE_INFO(PCGDataTypeInfoClass, PCGDataClass) \
+	TSubclassOf<UPCGData> PCGDataTypeInfoClass::GetStaticAssociatedClass() { return PCGDataClass::StaticClass(); } \
+	TSubclassOf<UPCGData> PCGDataTypeInfoClass::GetAssociatedClass() const { return PCGDataClass::StaticClass(); };
+
+#define PCG_DEFINE_TYPE_INFO_WITHOUT_CLASS(PCGDataTypeInfoClass) \
+	TSubclassOf<UPCGData> PCGDataTypeInfoClass::GetStaticAssociatedClass() { return nullptr; } \
+	TSubclassOf<UPCGData> PCGDataTypeInfoClass::GetAssociatedClass() const { return nullptr; };
+
+#define PCG_ASSIGN_TYPE_INFO(PCGDataTypeInfoClass) \
+	using TypeInfo = PCGDataTypeInfoClass; \
+	virtual FPCGDataTypeBaseId GetDataTypeId() const override { return FPCGDataTypeBaseId::Construct<PCGDataTypeInfoClass>(); }
+
+// Convenient macro for default types in PCG (that are defined in EPCGDataType)
+#define PCG_DECLARE_LEGACY_TYPE_INFO(LegacyDataType) \
+	PCG_DECLARE_TYPE_INFO(PCG_API) \
+	virtual EPCGDataType GetAssociatedLegacyType() const override{ return LegacyDataType; } \
+	static EPCGDataType GetStaticAssociatedLegacyType() { return LegacyDataType; }
+
+#define PCG_ASSIGN_DEFAULT_TYPE_INFO(PCGDataTypeInfoClass) \
+	PCG_ASSIGN_TYPE_INFO(PCGDataTypeInfoClass); \
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS \
+	virtual EPCGDataType GetDataType() const { return PCGDataTypeInfoClass::GetStaticAssociatedLegacyType(); } \
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+/**
+ * Store the information about a type.
+ * Used by FPCGDataTypeBaseId as the UScriptStruct (the meta-struct) and will have a "default object" initialized in the registry for the virtual calls.
+ */
+USTRUCT()
+struct FPCGDataTypeInfo
+{
+	GENERATED_BODY()
+
+	virtual ~FPCGDataTypeInfo() = default;
+
+	PCG_API static TSubclassOf<UPCGData> GetStaticAssociatedClass();
+	PCG_API virtual TSubclassOf<UPCGData> GetAssociatedClass() const;
+
+	virtual EPCGDataType GetAssociatedLegacyType() const { return EPCGDataType::Any; }
+	static EPCGDataType GetStaticAssociatedLegacyType() { return EPCGDataType::Any; }
+	
+	PCG_API virtual bool SupportsConversion(const FPCGDataTypeIdentifier& Other) const;
+	PCG_API virtual UPCGNode* AddConversionNode(const FPCGDataTypeIdentifier& Other, UPCGGraph* InGraph, UPCGPin* InUpstreamPin, UPCGPin* InDownstreamPin) const;
+	PCG_API virtual TSubclassOf<UPCGSettings> GetDefaultConversionSettings(const FPCGDataTypeIdentifier& Other) const;
+};
+
+/**
+ * Wrapper around an object ptr of a UScriptStruct, that must be a child of FPCGDataTypeInfo
+ * Represent a single type, and is aggregated into a FPCGDataTypeIdentifier.
+ * Have a mapping from and to the EPCGDataType, for all legacy data types.
+ */
+USTRUCT(BlueprintType)
+struct FPCGDataTypeBaseId
+{
+	GENERATED_BODY()
+
+	PCG_API static FPCGDataTypeBaseId MakeFromLegacyType(EPCGDataType LegacyType);
+	PCG_API EPCGDataType AsLegacyType() const;
+
+	PCG_API FPCGDataTypeBaseId(const UScriptStruct* InStruct = nullptr);
+
+	template <typename T> requires std::is_base_of_v<FPCGDataTypeInfo, T>
+	static FPCGDataTypeBaseId Construct()
+	{
+		return FPCGDataTypeBaseId(T::StaticStruct());
+	}
+
+	friend int32 GetTypeHash(const FPCGDataTypeBaseId& This)
+	{
+		return GetTypeHash(This.Struct);
+	}
+
+	bool operator==(const FPCGDataTypeBaseId& Other) const
+	{
+		return Struct == Other.Struct;
+	}
+
+	PCG_API bool IsValid() const;
+	PCG_API bool IsChildOf(const FPCGDataTypeBaseId& Other) const;
+
+	template <typename T> requires std::is_base_of_v<FPCGDataTypeInfo, T>
+	bool IsChildOf()
+	{
+		return IsChildOf(FPCGDataTypeBaseId(T::StaticStruct()));
+	}
+
+	PCG_API FString ToString() const;
+
+	const UScriptStruct* GetStruct() const { return Struct; }
+
+private:
+	UPROPERTY()
+	TObjectPtr<const UScriptStruct> Struct = nullptr;
+};
+
+USTRUCT()
+struct FPCGDataTypeInfoOther: public FPCGDataTypeInfo
+{
+	GENERATED_BODY()
+
+	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::Other);
+};

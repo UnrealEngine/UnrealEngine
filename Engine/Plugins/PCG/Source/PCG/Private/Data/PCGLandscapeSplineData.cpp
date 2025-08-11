@@ -40,6 +40,8 @@ namespace PCGLandscapeDataHelpers
 	}
 }
 
+PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoLandscapeSpline, UPCGLandscapeSplineData)
+
 bool UPCGLandscapeSplineData::CheckSpline() const
 {
 	if (!Spline.IsValid())

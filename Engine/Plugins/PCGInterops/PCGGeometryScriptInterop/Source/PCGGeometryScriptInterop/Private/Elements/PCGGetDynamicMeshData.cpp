@@ -4,7 +4,7 @@
 
 #include "PCGContext.h"
 #include "Data/PCGDynamicMeshData.h"
-#include "Data/PCGGetDataFunctionRegistry.h"
+#include "Data/Registry/PCGGetDataFunctionRegistry.h"
 #include "Helpers/PCGGeometryHelpers.h"
 #include "Helpers/PCGHelpers.h"
 

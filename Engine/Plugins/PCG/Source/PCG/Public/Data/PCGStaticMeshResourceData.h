@@ -10,6 +10,14 @@
 
 class UStaticMesh;
 
+USTRUCT()
+struct FPCGDataTypeInfoStaticMeshResource : public FPCGDataTypeInfoResource
+{
+	GENERATED_BODY()
+
+	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::StaticMeshResource)
+};
+
 /** Data that wraps a Static Mesh soft object path. */
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGStaticMeshResourceData : public UPCGResourceData
@@ -20,7 +28,7 @@ public:
 	UE_API void Initialize(TSoftObjectPtr<UStaticMesh> InStaticMesh);
 
 	//~ Begin UPCGData interface
-	virtual EPCGDataType GetDataType() const override { return EPCGDataType::StaticMeshResource; }
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoStaticMeshResource)
 	//~ End UPCGData interface
 
 	//~ Begin UPCGResourceData interface

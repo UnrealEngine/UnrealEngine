@@ -5,6 +5,7 @@
 #include "PCGContext.h"
 #include "Data/PCGPointArrayData.h"
 #include "Data/PCGPointData.h"
+#include "Elements/PCGConvertToAttributeSet.h"
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGPointHelpers.h"
 #include "Helpers/PCGTagHelpers.h"
@@ -25,6 +26,8 @@ static TAutoConsoleVariable<bool> CVarCacheFullPointDataCrc(
 	TEXT("pcg.Cache.FullPointDataCrc"),
 	true,
 	TEXT("Enable fine-grained CRC of point data for change tracking on elements that request it, rather than using data UID."));
+
+PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoPoint, UPCGBasePointData)
 
 namespace PCGPointHelpers
 {
@@ -420,6 +423,24 @@ namespace PCGBasePointData
 		}
 
 		return Accessor;
+	}
+}
+
+bool FPCGDataTypeInfoPoint::SupportsConversion(const FPCGDataTypeIdentifier& Other) const
+{
+	// Point can convert to param
+	return Other == EPCGDataType::Param || FPCGDataTypeInfoConcrete::SupportsConversion(Other);
+}
+
+TSubclassOf<UPCGSettings> FPCGDataTypeInfoPoint::GetDefaultConversionSettings(const FPCGDataTypeIdentifier& Other) const
+{
+	if (Other == EPCGDataType::Param)
+	{
+		return UPCGConvertToAttributeSetSettings::StaticClass();
+	}
+	else
+	{
+		return FPCGDataTypeInfoConcrete::GetDefaultConversionSettings(Other);
 	}
 }
 

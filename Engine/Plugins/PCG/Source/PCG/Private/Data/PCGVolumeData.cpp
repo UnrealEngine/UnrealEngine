@@ -17,6 +17,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGVolumeData)
 
+PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoVolume, UPCGVolumeData)
+
 UPCGVolumeData::~UPCGVolumeData()
 {
 	ReleaseInternalBodyInstance();

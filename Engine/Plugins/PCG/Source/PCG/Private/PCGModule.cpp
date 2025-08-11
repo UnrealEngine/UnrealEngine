@@ -38,20 +38,40 @@ FPCGGraphChangedDelegate FPCGModule::OnGraphChangedDelegate;
 namespace PCGModule
 {
 	FPCGModule* PCGModulePtr = nullptr;
+
+	static const TCHAR* DataTypeRegistryError = TEXT("Data type operations like compatibility or intersection can't run before the module is loaded."
+		"The logic will not function in a CDO and must be deferred until after the load.");
 }
 
 FPCGModule& FPCGModule::GetPCGModuleChecked()
 {
-	return PCGModule::PCGModulePtr ? *PCGModule::PCGModulePtr : FModuleManager::GetModuleChecked<FPCGModule>(TEXT("PCG"));
+	check(PCGModule::PCGModulePtr);
+	return *PCGModule::PCGModulePtr;
+}
+
+const FPCGDataTypeRegistry& FPCGModule::GetConstDataTypeRegistry()
+{
+	checkf(IsPCGModuleLoaded(), TEXT("%s"), PCGModule::DataTypeRegistryError);
+	return GetPCGModuleChecked().DataTypeRegistry;
+}
+
+FPCGDataTypeRegistry& FPCGModule::GetMutableDataTypeRegistry()
+{
+	checkf(IsPCGModuleLoaded(), TEXT("%s"), PCGModule::DataTypeRegistryError);
+	return GetPCGModuleChecked().DataTypeRegistry;
 }
 
 bool FPCGModule::IsPCGModuleLoaded()
 {
-	return FModuleManager::Get().IsModuleLoaded(TEXT("PCG"));
+	return PCGModule::PCGModulePtr != nullptr;
 }
 
 void FPCGModule::StartupModule()
 {
+	// Cache for fast access
+	check(!PCGModule::PCGModulePtr);
+	PCGModule::PCGModulePtr = this;
+	
 #if WITH_EDITOR
 	PCGDeterminismTests::FNativeTestRegistry::Create();
 
@@ -64,10 +84,6 @@ void FPCGModule::StartupModule()
 
 	LoadAdditionalKernelSources();
 #endif // WITH_EDITOR
-
-	// Cache for fast access
-	check(!PCGModule::PCGModulePtr);
-	PCGModule::PCGModulePtr = this;
 
 	// Registering accessor methods
 	AttributeAccessorFactory.RegisterDefaultMethods();
@@ -84,6 +100,8 @@ void FPCGModule::StartupModule()
 
 	// Register onto the PreExit, because we need the class to be still valid to remove them from the mapping
 	FCoreDelegates::OnPreExit.AddRaw(this, &FPCGModule::PreExit);
+	// Also register on post init to gather all PCG types to register them
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FPCGModule::OnPostInitEngine);
 
 	TickDelegateHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FPCGModule::Tick));
 }
@@ -92,6 +110,7 @@ void FPCGModule::ShutdownModule()
 {
 	FTSTicker::RemoveTicker(TickDelegateHandle);
 
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 	FCoreDelegates::OnPreExit.RemoveAll(this);
 
 	PCGModule::PCGModulePtr = nullptr;
@@ -111,6 +130,11 @@ void FPCGModule::PreExit()
 
 	PCGDeterminismTests::FNativeTestRegistry::Destroy();
 #endif // WITH_EDITOR
+}
+
+void FPCGModule::OnPostInitEngine()
+{
+	DataTypeRegistry.RegisterKnownTypes();
 }
 
 void FPCGModule::ExecuteNextTick(TFunction<void()> TickFunction)

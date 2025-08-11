@@ -43,6 +43,17 @@ namespace PCGPolygon2DData
 	const FName VertexDomainName = "Vertices";
 }
 
+USTRUCT()
+struct FPCGDataTypeInfoPolygon2D : public FPCGDataTypeInfoPolyline
+{
+	GENERATED_BODY()
+
+	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::Polygon2D);
+
+	PCG_API virtual bool SupportsConversion(const FPCGDataTypeIdentifier& Other) const override;
+	PCG_API virtual TSubclassOf<UPCGSettings> GetDefaultConversionSettings(const FPCGDataTypeIdentifier& Other) const override;
+};
+
 /** Data representing a single 2D polygon with a 3D transform (for spatial operations). */
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGPolygon2DData : public UPCGPolyLineData
@@ -57,7 +68,7 @@ public:
 	// ~End UObject interface
 
 	// ~Begin UPCGData interface
-	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Polygon2D; }
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoPolygon2D)
 	PCG_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 
 	virtual FPCGMetadataDomainID GetDefaultMetadataDomainID() const override { return PCGMetadataDomainID::Elements; }

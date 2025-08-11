@@ -14,6 +14,17 @@ namespace PCGParamDataConstants
 	const FName ElementsDomainName = "Elements";
 }
 
+USTRUCT()
+struct FPCGDataTypeInfoParam : public FPCGDataTypeInfo
+{
+	GENERATED_BODY()
+
+	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::Param)
+
+	PCG_API virtual bool SupportsConversion(const FPCGDataTypeIdentifier& Other) const override;
+	PCG_API virtual TSubclassOf<UPCGSettings> GetDefaultConversionSettings(const FPCGDataTypeIdentifier& Other) const override;
+};
+
 /**
 * Class to hold execution parameters that will be consumed in nodes of the graph
 */
@@ -26,7 +37,7 @@ public:
 	UE_API UPCGParamData(const FObjectInitializer& ObjectInitializer);
 
 	// ~Begin UPCGData interface
-	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Param; }
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoParam)
 	UE_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 
 	UE_API virtual bool HasCachedLastSelector() const override;

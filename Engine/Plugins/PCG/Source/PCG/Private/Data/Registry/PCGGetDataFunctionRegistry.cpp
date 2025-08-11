@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Data/PCGGetDataFunctionRegistry.h"
+#include "Data/Registry/PCGGetDataFunctionRegistry.h"
 
 #include "PCGCommon.h"
 #include "PCGComponent.h"

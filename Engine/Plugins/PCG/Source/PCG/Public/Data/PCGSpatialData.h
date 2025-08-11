@@ -61,6 +61,34 @@ struct FPCGInitializeFromDataParams
 	FPCGMetadataInitializeParams MetadataInitializeParams;
 };
 
+USTRUCT()
+struct FPCGDataTypeInfoSpatial : public FPCGDataTypeInfo
+{
+	GENERATED_BODY()
+
+	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::Spatial)
+
+	PCG_API virtual bool SupportsConversion(const FPCGDataTypeIdentifier& Other) const override;
+	PCG_API virtual TSubclassOf<UPCGSettings> GetDefaultConversionSettings(const FPCGDataTypeIdentifier& Other) const override;
+};
+
+// Subclasses of UPCGSpatial
+USTRUCT()
+struct FPCGDataTypeInfoConcrete : public FPCGDataTypeInfoSpatial
+{
+	GENERATED_BODY()
+
+	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::Concrete)
+};
+
+USTRUCT()
+struct FPCGDataTypeInfoComposite : public FPCGDataTypeInfoSpatial
+{
+	GENERATED_BODY()
+
+	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::Composite)
+};
+
 /**
 * "Concrete" data base class for PCG generation
 * This will be the base class for data classes that actually represent
@@ -83,7 +111,8 @@ public:
 	//~End UObject Interface
 
 	// ~Begin UPCGData interface
-	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Spatial; }
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoSpatial)
+
 	UE_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 
 	UE_API virtual bool HasCachedLastSelector() const override;

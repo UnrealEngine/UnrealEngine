@@ -11,6 +11,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGPrimitiveData)
 
+PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoPrimitive, UPCGPrimitiveData)
+
 void UPCGPrimitiveData::Initialize(UPrimitiveComponent* InPrimitive)
 {
 	check(InPrimitive);

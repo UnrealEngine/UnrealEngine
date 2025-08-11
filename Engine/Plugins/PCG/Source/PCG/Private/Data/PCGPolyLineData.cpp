@@ -5,6 +5,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGPolyLineData)
 
+PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoPolyline, UPCGPolyLineData)
+
 FBox UPCGPolyLineData::GetBounds() const
 {
 	FBox Bounds(EForceInit::ForceInit);

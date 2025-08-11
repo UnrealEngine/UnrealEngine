@@ -9,6 +9,7 @@
 #include "Data/PCGPointArrayData.h"
 #include "Data/PCGProjectionData.h"
 #include "Data/PCGUnionData.h"
+#include "Elements/PCGCollapseElement.h"
 #include "Elements/PCGExecuteBlueprint.h"
 
 #include "Serialization/ArchiveCrc32.h"
@@ -33,6 +34,29 @@ FPCGInitializeFromDataParams::FPCGInitializeFromDataParams(const UPCGSpatialData
 	, MetadataInitializeParams(InSource ? InSource->ConstMetadata() : nullptr)
 {
 }
+
+PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoSpatial, UPCGSpatialData)
+
+bool FPCGDataTypeInfoSpatial::SupportsConversion(const FPCGDataTypeIdentifier& Other) const
+{
+	// Spatial can convert to points.
+	return Other == EPCGDataType::Point || FPCGDataTypeInfo::SupportsConversion(Other);
+}
+
+TSubclassOf<UPCGSettings> FPCGDataTypeInfoSpatial::GetDefaultConversionSettings(const FPCGDataTypeIdentifier& Other) const
+{
+	if (Other == EPCGDataType::Point)
+	{
+		return UPCGCollapseSettings::StaticClass();
+	}
+	else
+	{
+		return FPCGDataTypeInfo::GetDefaultConversionSettings(Other);
+	}
+}
+
+PCG_DEFINE_TYPE_INFO_WITHOUT_CLASS(FPCGDataTypeInfoConcrete)
+PCG_DEFINE_TYPE_INFO_WITHOUT_CLASS(FPCGDataTypeInfoComposite)
 
 UPCGSpatialData::UPCGSpatialData(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

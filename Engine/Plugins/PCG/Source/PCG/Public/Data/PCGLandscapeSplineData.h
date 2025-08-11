@@ -12,6 +12,14 @@ class UPCGSpatialData;
 
 class ULandscapeSplinesComponent;
 
+USTRUCT()
+struct FPCGDataTypeInfoLandscapeSpline : public FPCGDataTypeInfoPolyline
+{
+	GENERATED_BODY()
+
+	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::LandscapeSpline)
+};
+
 UCLASS(MinimalAPI, BlueprintType, ClassGroup=(Procedural))
 class UPCGLandscapeSplineData : public UPCGPolyLineData
 {
@@ -24,7 +32,7 @@ public:
 	// ~End UObject interface
 
 	// ~Begin UPCGData interface
-	virtual EPCGDataType GetDataType() const override { return EPCGDataType::LandscapeSpline; }
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoLandscapeSpline)
 	UE_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	// ~End UPCGData interface
 

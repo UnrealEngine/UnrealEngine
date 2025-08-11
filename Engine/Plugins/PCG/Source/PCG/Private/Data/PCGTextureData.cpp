@@ -17,6 +17,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGTextureData)
 
+PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoBaseTexture, UPCGBaseTextureData)
+PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoTexture, UPCGTextureData)
+
 namespace PCGTextureSamplingHelpers
 {
 	static int32 GTriggerReadbackCaptureDispatches = 0;

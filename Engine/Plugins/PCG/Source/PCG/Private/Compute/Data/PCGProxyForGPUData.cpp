@@ -6,6 +6,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGProxyForGPUData)
 
+PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoProxyForGPU, UPCGProxyForGPUData)
+
 void UPCGProxyForGPUData::Initialize(TSharedPtr<FPCGProxyForGPUDataCollection> InDataCollection, int InDataIndexInCollection)
 {
 	DataCollectionOnGPU = InDataCollection;
@@ -37,6 +39,12 @@ EPCGDataType UPCGProxyForGPUData::GetUnderlyingDataType() const
 	}
 
 	return EPCGDataType::None;
+}
+
+FPCGDataTypeBaseId UPCGProxyForGPUData::GetUnderlyingDataTypeId() const
+{
+	// @todo_pcg: Update GPU to use FPCGDataTypeBaseId instead of EPCGDataType
+	return FPCGDataTypeBaseId::MakeFromLegacyType(GetUnderlyingDataType());
 }
 
 TSharedPtr<const FPCGProxyForGPUDataCollection> UPCGProxyForGPUData::GetInputDataCollectionInfo() const

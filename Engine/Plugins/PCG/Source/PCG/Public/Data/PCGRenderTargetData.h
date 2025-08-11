@@ -11,6 +11,15 @@
 class UTexture;
 class UTextureRenderTarget2D;
 
+
+USTRUCT()
+struct FPCGDataTypeInfoRenderTarget : public FPCGDataTypeInfoBaseTexture
+{
+	GENERATED_BODY()
+
+	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::RenderTarget)
+};
+
 //TODO: It's possible that caching the result in this class is not as efficient as it could be
 // if we expect to sample in different ways (e.g. channel) in the same render target
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
@@ -20,7 +29,7 @@ class UPCGRenderTargetData : public UPCGBaseTextureData
 
 public:
 	// ~Begin UPCGData interface
-	virtual EPCGDataType GetDataType() const override { return EPCGDataType::RenderTarget; }
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoRenderTarget);
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	virtual bool HoldsTransientResources() const override { return bOwnsRenderTarget; }
 	virtual bool IsCacheable() const { return Super::IsCacheable() && !bOwnsRenderTarget; }

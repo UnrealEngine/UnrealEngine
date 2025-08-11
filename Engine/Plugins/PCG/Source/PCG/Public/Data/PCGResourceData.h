@@ -10,6 +10,14 @@
 
 #define UE_API PCG_API
 
+USTRUCT()
+struct FPCGDataTypeInfoResource : public FPCGDataTypeInfo
+{
+	GENERATED_BODY()
+
+	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::Resource)
+};
+
 /** Data that wrap/represent an asset, like a Static Mesh or Texture. */
 UCLASS(MinimalAPI, Abstract, BlueprintType, ClassGroup = (Procedural))
 class UPCGResourceData : public UPCGData
@@ -18,7 +26,7 @@ class UPCGResourceData : public UPCGData
 
 public:
 	//~ Begin UPCGData interface
-	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Resource; }
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoResource)
 	//~ End UPCGData interface
 
 	virtual FSoftObjectPath GetResourcePath() const PURE_VIRTUAL(UPCGResourceData::GetResourcePath, return FSoftObjectPath(););
