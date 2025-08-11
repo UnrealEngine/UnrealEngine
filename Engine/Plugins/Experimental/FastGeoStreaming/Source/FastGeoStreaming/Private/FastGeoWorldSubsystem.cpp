@@ -5,6 +5,7 @@
 #include "FastGeoPrimitiveComponent.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "Streaming/LevelStreamingDelegates.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Engine/Level.h"
 #include "Engine/LevelStreaming.h"
