@@ -32,6 +32,14 @@ namespace Metasound
 
 	namespace Frontend
 	{
+		int32 MetaSoundAutoUpdateNativeClassesOfEqualVersionCVar = 1;
+		FAutoConsoleVariableRef CVarMetaSoundAutoUpdateNativeClass(
+			TEXT("au.MetaSound.AutoUpdate.NativeClassesOfEqualVersion"),
+			MetaSoundAutoUpdateNativeClassesOfEqualVersionCVar,
+			TEXT("If true, node references to native classes that share a version number will attempt to auto-update if the interface is different, which results in slower graph load times.\n")
+			TEXT("0: Don't auto-update native classes of the same version with interface discrepancies, !0: Auto-update native classes of the same version with interface discrepancies (default)"),
+			ECVF_Default);
+
 		namespace DocumentPrivate
 		{
 			template <typename ResolveType>
@@ -1420,13 +1428,16 @@ bool FMetasoundFrontendClassInput::RemoveDefault(const FGuid& InPageID)
 	return Defaults.RemoveAllSwap(IsPage) > 0;
 }
 
-void FMetasoundFrontendClassInput::ResetDefaults()
+void FMetasoundFrontendClassInput::ResetDefaults(bool bInitializeDefaultPage)
 {
 	using namespace Metasound::Frontend;
 
 	Defaults.Reset();
-	InitDefault();
-	Defaults.Shrink();
+	if (bInitializeDefaultPage)
+	{
+		InitDefault();
+		Defaults.Shrink();
+	}
 }
 
 void FMetasoundFrontendClassInput::SetDefaults(TArray<FMetasoundFrontendClassInputDefault> InputDefaults)

@@ -633,12 +633,14 @@ void UMetaSoundBuilderBase::ConvertToPreset(const TScriptInterface<IMetaSoundDoc
 		RegOptions.PageOrder = UMetaSoundSettings::GetPageOrder();
 		ReferencedMetaSoundAsset->UpdateAndRegisterForExecution(RegOptions);
 	}
-
-	const FMetasoundFrontendDocument& ReferencedDocument = ReferencedInterface->GetConstDocument();
-
-	TSharedRef<FDocumentModifyDelegates> DocumentDelegates = MakeShared<FDocumentModifyDelegates>(ReferencedDocument);
+#if WITH_EDITORONLY_DATA
+	const FMetaSoundFrontendDocumentBuilder& ReferencedBuilder = Metasound::Frontend::IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(ReferencedObject);
+#else
+	const FMetaSoundFrontendDocumentBuilder& ReferencedBuilder = FMetaSoundFrontendDocumentBuilder(ReferencedObject);
+#endif // WITH_EDITORONLY_DATA
+	TSharedRef<FDocumentModifyDelegates> DocumentDelegates = MakeShared<FDocumentModifyDelegates>(ReferencedInterface->GetConstDocument());
 	InitDelegates(*DocumentDelegates);
-	const bool bConvertToPreset = Builder.ConvertToPreset(ReferencedDocument, DocumentDelegates);
+	const bool bConvertToPreset = Builder.ConvertToPreset(ReferencedBuilder, DocumentDelegates);
 	ConformObjectToDocument();
 	OutResult = bConvertToPreset ? EMetaSoundBuilderResult::Succeeded : EMetaSoundBuilderResult::Failed;
 }
