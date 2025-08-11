@@ -734,6 +734,13 @@ class DeviceUnreal(Device):
             show_ui=True if sys.platform in ('win32', 'linux') else False,  # Only available in select platforms
             category="GPU/CPU Settings",
         ),
+        'use_fast_sync': BoolSetting(
+            attr_name='use_fast_sync',
+            nice_name='Use Fast Sync',
+            value=False,
+            tool_tip='Controls whether Perforce sync operations use the revision range optimization',
+            category="Source Control Settings",
+        ),
         'use_sync_filters': BoolSetting(
             attr_name='use_sync_filters',
             nice_name='Use Sync Filters',
@@ -1737,6 +1744,9 @@ class DeviceUnreal(Device):
 
         if engine_cl:
             sync_args.append(f'--engine-dir="{engine_dir}"')
+
+        if not DeviceUnreal.csettings['use_fast_sync'].get_value():
+            sync_args.append('--no-fast-sync')
 
         sync_args = ' '.join(sync_args)
 
@@ -2831,6 +2841,8 @@ class DeviceUnreal(Device):
         stdout = stdoutbytes.decode()
         lines = list(filter(None, stdout.splitlines()))
 
+        already_logged = False
+
         # see if this is an update to the build
         #
         # example lines:
@@ -2863,6 +2875,17 @@ class DeviceUnreal(Device):
 
         elif process['name'] == UnrealJobs.Sync.value:
             for line in lines:
+                already_logged = True
+
+                if 'ERROR' in line:
+                    log_fn = LOGGER.error
+                elif 'WARNING' in line:
+                    log_fn = LOGGER.warning
+                else:
+                    log_fn = LOGGER.debug
+
+                log_fn(f"{self.name} {process['name']}: {line}")
+
                 if 'Progress:' not in line:
                     continue
 
@@ -2881,8 +2904,9 @@ class DeviceUnreal(Device):
             self.device_qt_handler.signal_device_package_update.emit(
                         self, step, sync_progress)
 
-        for line in lines:
-            LOGGER.debug(f"{self.name} {process['name']}: {line}")
+        if not already_logged:
+            for line in lines:
+                LOGGER.debug(f"{self.name} {process['name']}: {line}")
 
     @classmethod
     def devices(
