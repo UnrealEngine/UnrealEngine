@@ -635,7 +635,6 @@ namespace uba
 		{
 			return fileName.EndsWith(TCV(".c.d"))
 				|| fileName.EndsWith(TCV(".h.d"))
-				|| fileName.EndsWith(TCV(".h.d"))
 				|| fileName.EndsWith(TCV(".cc.d"))
 				|| fileName.EndsWith(TCV(".cpp.d"))
 				|| fileName.EndsWith(TCV(".iwyu"))
@@ -754,6 +753,7 @@ namespace uba
 			{ ApplicationHash(TC("instr-clang-cl.exe")),		new ApplicationRulesClangClExe() },
 			{ ApplicationHash(TC("include-what-you-use.exe")),	new ApplicationRulesIWYU() },
 			{ ApplicationHash(TC("ubatestapp.exe")),			new ApplicationRulesUbaTestApp() },
+			{ ApplicationHash(TC("pgocvt.exe")),				new ApplicationRulesLinkExe() },
 			//{ L"MSBuild.dll"),				new ApplicationRules() },
 			//{ L"BreakpadSymbolEncoder.exe"),	new ApplicationRulesClang() },
 			//{ L"cmd.exe"),		new ApplicationRules() },
