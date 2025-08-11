@@ -29,6 +29,7 @@
 #include "Interfaces/IPv4/IPv4Endpoint.h"
 #include "Misc/EmbeddedCommunication.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/FeedbackContext.h"
 #include "IOS/IOSPlatformCrashContext.h"
 
 #if PLATFORM_VISIONOS && UE_USE_SWIFT_UI_MAIN
