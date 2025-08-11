@@ -412,7 +412,7 @@ namespace EpicGames.Horde.Storage.Backends
 		{
 			HttpClient CreateClient()
 			{
-				HttpClient httpClient = _httpClientFactory.CreateClient(HordeHttpClient.HttpClientName);
+				HttpClient httpClient = _httpClientFactory.CreateClient(HordeHttpClient.StorageHttpClientName);
 				if (accessToken != null)
 				{
 					httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);

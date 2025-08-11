@@ -60,7 +60,12 @@ namespace EpicGames.Horde
 		/// Name of clients used for anonymous requests.
 		/// </summary>
 		public const string AnonymousHttpClientName = "HordeAnonymousHttpClient";
-
+		
+		/// <summary>
+		/// Name of clients created for storage operations
+		/// </summary>
+		public const string StorageHttpClientName = "HordeStorageHttpClient";
+		
 		/// <summary>
 		/// Name of clients created from the http client factory for handling upload redirects. Should not contain Horde auth headers.
 		/// </summary>
