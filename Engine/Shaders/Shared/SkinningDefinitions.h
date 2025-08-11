@@ -75,8 +75,11 @@ struct FCompressedBoneTransform
 #endif
 #endif
 
-#define SKINNING_BUFFER_OFFSET_BITS 20
+#define SKINNING_BUFFER_OFFSET_BITS 22
 #define SKINNING_BUFFER_OFFSET_MAX (1 << SKINNING_BUFFER_OFFSET_BITS)
+
+#define SKINNING_BUFFER_INFLUENCE_BITS 6
+#define SKINNING_BUFFER_INFLUENCE_MAX (1 << SKINNING_BUFFER_INFLUENCE_BITS)
 
 struct FSkinningHeader
 {
@@ -84,10 +87,9 @@ struct FSkinningHeader
 	UINT_TYPE TransformBufferOffset   : SKINNING_BUFFER_OFFSET_BITS;
 	UINT_TYPE ObjectSpaceBufferOffset : SKINNING_BUFFER_OFFSET_BITS;
 	UINT_TYPE MaxTransformCount       : 16;
-	UINT_TYPE MaxInfluenceCount       : 8;
+	UINT_TYPE MaxInfluenceCount       : SKINNING_BUFFER_INFLUENCE_BITS;
 	UINT_TYPE UniqueAnimationCount    : 7;
 	UINT_TYPE bHasScale               : 1;
-	UINT_TYPE Padding                 : 4;
 };
 
 #ifdef __cplusplus

@@ -112,11 +112,12 @@ private:
 
 		FSkinningHeader Pack() const
 		{
-			// Verify that the buffer offsets all fit within the encoded range prior to packing
+			// Verify that values all fit within the encoded range prior to packing
 			check(
 				HierarchyBufferOffset	<= SKINNING_BUFFER_OFFSET_MAX &&
 				TransformBufferOffset	<= SKINNING_BUFFER_OFFSET_MAX &&
-				ObjectSpaceBufferOffset	<= SKINNING_BUFFER_OFFSET_MAX
+				ObjectSpaceBufferOffset	<= SKINNING_BUFFER_OFFSET_MAX &&
+				MaxInfluenceCount		<= SKINNING_BUFFER_INFLUENCE_MAX
 			);
 
 			FSkinningHeader Output;
@@ -127,7 +128,6 @@ private:
 			Output.MaxInfluenceCount		= MaxInfluenceCount;
 			Output.UniqueAnimationCount		= UniqueAnimationCount;
 			Output.bHasScale				= bHasScale;
-			Output.Padding					= 0;
 			return Output;
 		}
 	};
