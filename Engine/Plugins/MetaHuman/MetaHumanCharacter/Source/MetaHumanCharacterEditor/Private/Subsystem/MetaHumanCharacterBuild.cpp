@@ -883,8 +883,22 @@ TSoftClassPtr<UMetaHumanCollectionPipeline> FMetaHumanCharacterEditorBuild::GetD
 		switch (InPipelineType)
 		{
 			case EMetaHumanDefaultPipelineType::Cinematic:
+			{
+				// When the pipeline type is cinematic, quality level is always cinematic
+				if (const TSoftClassPtr<UMetaHumanCollectionPipeline>* FoundPipeline = Settings->DefaultCharacterLegacyPipelines.Find(EMetaHumanQualityLevel::Cinematic))
+				{
+					OutPipelineClass = *FoundPipeline;
+				}
+				break;
+			}
 			case EMetaHumanDefaultPipelineType::Optimized:
 			{
+				// Make sure quality level is valid for the selected pipeline type
+				if (InQualityLevel == EMetaHumanQualityLevel::Cinematic)
+				{
+					InQualityLevel = EMetaHumanQualityLevel::High;
+				}
+
 				if (const TSoftClassPtr<UMetaHumanCollectionPipeline>* FoundPipeline = Settings->DefaultCharacterLegacyPipelines.Find(InQualityLevel))
 				{
 					OutPipelineClass = *FoundPipeline;
