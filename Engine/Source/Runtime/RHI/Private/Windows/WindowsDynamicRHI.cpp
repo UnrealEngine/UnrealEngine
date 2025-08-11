@@ -397,6 +397,12 @@ static TArray<EShaderPlatform> ParseShaderPlatformsConfig(const TCHAR* InSetting
 		ShaderPlatforms.AddUnique(ShaderFormatToLegacyShaderPlatform(FName(*ShaderFormat)));
 	}
 
+	ShaderPlatforms.RemoveAll(
+		[](EShaderPlatform ShaderPlatform)
+		{
+			return GIsEditor && (FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(ShaderPlatform) < ERHIFeatureLevel::SM5);
+		});
+
 	return ShaderPlatforms;
 }
 
