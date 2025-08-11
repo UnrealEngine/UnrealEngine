@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "PCGPropertyAccessor.h"
 #include "Data/PCGSplineStruct.h"
+#include "Metadata/Accessors/PCGPropertyAccessor.h"
 
 #include "Components/SplineComponent.h"
 

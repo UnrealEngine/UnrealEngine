@@ -32,6 +32,11 @@ FVector::FReal UPCGPolyLineData::GetLength() const
 	return Length;
 }
 
+int UPCGPolyLineData::GetNumVertices() const
+{
+	return GetNumSegments() + (IsClosed() ? 0 : 1);
+}
+
 FTransform UPCGPolyLineData::K2_GetTransformAtDistance(int SegmentIndex, double Distance, FBox& OutBounds, bool bWorldSpace) const
 {
 	return GetTransformAtDistance(SegmentIndex, Distance, bWorldSpace, &OutBounds);

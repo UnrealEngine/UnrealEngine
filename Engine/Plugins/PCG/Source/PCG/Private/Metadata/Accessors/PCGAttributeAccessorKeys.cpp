@@ -5,6 +5,7 @@
 #include "PCGPoint.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGPointData.h"
+#include "Data/PCGPolygon2DData.h"
 #include "Data/PCGSplineData.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/PCGMetadataAttribute.h"
@@ -354,23 +355,27 @@ bool FPCGAttributeAccessorKeysPointsSubset::GetMetadataEntryKeys(int32 InStart, 
 }
 
 /////////////////////////////////////////////////////////
-FPCGAttributeAccessorKeysSplineData::FPCGAttributeAccessorKeysSplineData()
-	: FPCGAttributeAccessorKeysSingleObjectPtr()
+template<typename PolyLineType>
+FPCGAttributeAccessorKeysPolyLineData<PolyLineType>::FPCGAttributeAccessorKeysPolyLineData()
+	: FPCGAttributeAccessorKeysSingleObjectPtr<PolyLineType>()
 {}
 
-FPCGAttributeAccessorKeysSplineData::FPCGAttributeAccessorKeysSplineData(UPCGSplineData* InPtr, bool bInGlobalData)
-	: FPCGAttributeAccessorKeysSingleObjectPtr(InPtr)
+template<typename PolyLineType>
+FPCGAttributeAccessorKeysPolyLineData<PolyLineType>::FPCGAttributeAccessorKeysPolyLineData(PolyLineType* InPtr, bool bInGlobalData)
+	: FPCGAttributeAccessorKeysSingleObjectPtr<PolyLineType>(InPtr)
 	, bGlobalData(bInGlobalData)
 {}
 
-FPCGAttributeAccessorKeysSplineData::FPCGAttributeAccessorKeysSplineData(const UPCGSplineData* InPtr, bool bInGlobalData)
-	: FPCGAttributeAccessorKeysSingleObjectPtr(InPtr)
+template<typename PolyLineType>
+FPCGAttributeAccessorKeysPolyLineData<PolyLineType>::FPCGAttributeAccessorKeysPolyLineData(const PolyLineType* InPtr, bool bInGlobalData)
+	: FPCGAttributeAccessorKeysSingleObjectPtr<PolyLineType>(InPtr)
 	, bGlobalData(bInGlobalData)
 {}
 
-int32 FPCGAttributeAccessorKeysSplineData::GetNum() const
+template<typename PolyLineType>
+int32 FPCGAttributeAccessorKeysPolyLineData<PolyLineType>::GetNum() const
 {
-	if (!Ptr)
+	if (!this->Ptr)
 	{
 		return 0; 
 	}
@@ -380,20 +385,24 @@ int32 FPCGAttributeAccessorKeysSplineData::GetNum() const
 	}
 	else
 	{
-		return Ptr->SplineStruct.GetSplinePointsPosition().Points.Num();
+		return this->Ptr->GetNumVertices();
 	}
 }
 
-/////////////////////////////////////////////////////////
+// Instantiate templated classes
+template class FPCGAttributeAccessorKeysPolyLineData<UPCGSplineData>;
+template class FPCGAttributeAccessorKeysPolyLineData<UPCGPolygon2DData>;
 
-FPCGAttributeAccessorKeysSplineDataEntries::FPCGAttributeAccessorKeysSplineDataEntries(const UPCGSplineData* InSplineData)
-	: Ptr(InSplineData)
+/////////////////////////////////////////////////////////
+template<typename PolyLineType>
+FPCGAttributeAccessorKeysPolyLineDataEntries<PolyLineType>::FPCGAttributeAccessorKeysPolyLineDataEntries(const PolyLineType* InPolyLineData)
+	: Ptr(InPolyLineData)
 {
-	check(InSplineData);
+	check(InPolyLineData);
 
 	bIsReadOnly = true;
 	// const_cast the view
-	TConstArrayView<PCGMetadataEntryKey> ConstEntries = InSplineData->SplineStruct.GetConstControlPointsEntryKeys();
+	TConstArrayView<PCGMetadataEntryKey> ConstEntries = InPolyLineData->GetConstVerticesEntryKeys();
 	Entries = MakeArrayView(const_cast<PCGMetadataEntryKey*>(ConstEntries.GetData()), ConstEntries.Num());
 	
 	if (Entries.IsEmpty())
@@ -403,17 +412,23 @@ FPCGAttributeAccessorKeysSplineDataEntries::FPCGAttributeAccessorKeysSplineDataE
 	}
 }
 
-FPCGAttributeAccessorKeysSplineDataEntries::FPCGAttributeAccessorKeysSplineDataEntries(UPCGSplineData* InSplineData)
-	: Ptr(InSplineData)
+template<typename PolyLineType>
+FPCGAttributeAccessorKeysPolyLineDataEntries<PolyLineType>::FPCGAttributeAccessorKeysPolyLineDataEntries(PolyLineType* InPolyLineData)
+	: Ptr(InPolyLineData)
 {
-	check(InSplineData);
+	check(InPolyLineData);
 	
 	bIsReadOnly = false;
-	InSplineData->SplineStruct.AllocateMetadataEntries();
-	Entries = InSplineData->SplineStruct.GetMutableControlPointsEntryKeys();
+	InPolyLineData->AllocateMetadataEntries();
+	Entries = InPolyLineData->GetMutableVerticesEntryKeys();
 }
 
-int32 FPCGAttributeAccessorKeysSplineDataEntries::GetNum() const
+template<typename PolyLineType>
+int32 FPCGAttributeAccessorKeysPolyLineDataEntries<PolyLineType>::GetNum() const
 {
-	return Ptr ? Ptr->SplineStruct.GetSplinePointsPosition().Points.Num() : 0;
+	return Ptr ? Ptr->GetNumVertices() : 0;
 }
+
+// Instantiate templated classes
+template class FPCGAttributeAccessorKeysPolyLineDataEntries<UPCGSplineData>;
+template class FPCGAttributeAccessorKeysPolyLineDataEntries<UPCGPolygon2DData>;

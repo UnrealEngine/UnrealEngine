@@ -3,9 +3,9 @@
 #pragma once
 
 #include "Math/InterpCurve.h"
-#include "PCGPolyLineData.h"
-#include "PCGProjectionData.h"
-#include "PCGSplineStruct.h"
+#include "Data/PCGPolyLineData.h"
+#include "Data/PCGProjectionData.h"
+#include "Data/PCGSplineStruct.h"
 #include "Elements/PCGProjectionParams.h"
 
 #include "PCGSplineData.generated.h"
@@ -87,7 +87,10 @@ public:
 	UE_API virtual FTransform GetTransformAtAlpha(float Alpha) const override;
 	virtual bool IsClosed() const override { return SplineStruct.bClosedLoop; }
 	UE_API virtual void WriteMetadataToPoint(float InputKey, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
+
+	virtual void AllocateMetadataEntries() override { SplineStruct.AllocateMetadataEntries(); }
 	virtual TConstArrayView<PCGMetadataEntryKey> GetConstVerticesEntryKeys() const override { return SplineStruct.GetConstControlPointsEntryKeys(); }
+	virtual TArrayView<PCGMetadataEntryKey> GetMutableVerticesEntryKeys() override { return SplineStruct.GetMutableControlPointsEntryKeys(); }
 	//~End UPCGPolyLineData interface
 	
 	/** Static helper to create an accessor on a data that doesn't yet exist, as accessors for spline data don't rely on existing data. */

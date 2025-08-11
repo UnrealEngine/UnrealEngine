@@ -47,6 +47,11 @@ bool FPCGCreatePolygonElement::ExecuteInternal(FPCGContext* Context) const
 			// @todo_pcg: this method doesn't allow proper metadata inheritance, we will need to update it.
 			const double ErrorTolerance = FMath::Max(Settings->SplineMaxDiscretizationError, 0.001);
 			SplineData->SplineStruct.ConvertSplineToPolyLine(ESplineCoordinateSpace::World, ErrorTolerance, Positions);
+
+			if (bInputFromClosedSpline && !Positions.IsEmpty())
+			{
+				Positions.Pop();
+			}
 		}
 		else if (const UPCGBasePointData* InputPointData = Cast<UPCGBasePointData>(Input.Data))
 		{

@@ -5,10 +5,43 @@
 #include "Data/PCGPolyLineData.h"
 
 #include "PCGPointData.h"
+#include "Metadata/PCGMetadataCommon.h"
 
 #include "Curve/GeneralPolygon2.h"
 
 #include "PCGPolygon2DData.generated.h"
+
+UENUM()
+enum class EPCGPolygon2DProperties : uint8
+{
+	Position UMETA(Tooltip = "Location of the vertex in world coordinates."),
+	Rotation UMETA(Tooltip = "Rotation of the vertex in world coordinates."),
+	SegmentIndex UMETA(Tooltip = "Segment index of the vertex in the current polygon (outer or hole)"),
+	HoleIndex UMETA(Tooltip = "Index of the hole the vertex is inside of. -1 on the Outer polygon."),
+	SegmentLength UMETA(Tooltip = "Length of the segment starting from the vertex."),
+	LocalPosition UMETA(Tooltip = "Location of the vertex in 2d coordinates."),
+	LocalRotation UMETA(Tooltip = "Rotation of the vertex in 2d coordinates.")
+};
+
+UENUM()
+enum class EPCGPolygon2DDataProperties : uint8
+{
+	Transform UMETA(Tooltip = "Transform of the 2d polygon.", PCG_MetadataDomain="Data"),
+	Area UMETA(Tooltip = "Area of the 2d polygon.", PCG_MetadataDomain = "Data"),
+	Perimeter UMETA(Tooltip = "Perimeter of the 2d polygon.", PCG_MetadataDomain = "Data"),
+	BoundsMin UMETA(Tooltip = "Minimum point of the bounds of the 2d polygon in 2d space.", PCG_MetadataDomain = "Data"),
+	BoundsMax UMETA(Tooltip = "Minimum point of the bounds of the 2d polygon in 2d space.", PCG_MetadataDomain = "Data"),
+	SegmentCount UMETA(Tooltip = "Number of segments in the 2d polygon (includes hole segments).", PCG_MetadataDomain = "Data"),
+	OuterSegmentCount UMETA(Tooltip = "Number of segments in the 2d polygon (only the outer polygon).", PCG_MetadataDomain = "Data"),
+	HoleCount UMETA(Tooltip = "Number of holes in the 2d polygon.", PCG_MetadataDomain = "Data"),
+	LongestOuterSegmentIndex UMETA(Tooltip = "Index of the longest segment in the polygon.", PCG_MetadataDomain = "Data"),
+	IsClockwise UMETA(Tooltip = "Returns whether the 2d polygon is clockwise or counter-clocwise.", PCG_MetadataDomain = "Data")
+};
+
+namespace PCGPolygon2DData
+{
+	const FName VertexDomainName = "Vertices";
+}
 
 /** Data representing a single 2D polygon with a 3D transform (for spatial operations). */
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
@@ -17,14 +50,20 @@ class UPCGPolygon2DData : public UPCGPolyLineData
 	GENERATED_BODY()
 
 public:
+	PCG_API UPCGPolygon2DData(const FObjectInitializer& ObjectInitializer);
+
 	// ~Begin UObject interface
 	PCG_API virtual void Serialize(FArchive& InArchive) override;
 	// ~End UObject interface
 
 	// ~Begin UPCGData interface
 	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Polygon2D; }
-	// @todo_pcg: supported domain ids.. elements?
 	PCG_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
+
+	virtual FPCGMetadataDomainID GetDefaultMetadataDomainID() const override { return PCGMetadataDomainID::Elements; }
+	virtual TArray<FPCGMetadataDomainID> GetAllSupportedMetadataDomainIDs() const override { return { PCGMetadataDomainID::Data, PCGMetadataDomainID::Elements }; }
+	PCG_API virtual FPCGMetadataDomainID GetMetadataDomainIDFromSelector(const FPCGAttributePropertySelector& InSelector) const override;
+	PCG_API virtual bool SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainID, FPCGAttributePropertySelector& InOutSelector) const;
 	// ~End UPCGData interface
 
 	// ~Begin UPCGSpatialData interface
@@ -33,9 +72,10 @@ public:
 	PCG_API virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
 	PCG_API virtual bool ProjectPoint(const FTransform& Transform, const FBox& Bounds, const FPCGProjectionParams& Params, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
 
+	PCG_API virtual void WriteMetadataToPoint(float InputKey, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
+
 protected:
 	virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
-	// @todo_pcg: initialize target metadata?
 	// ~End UPCGSpatialData interface
 
 public:
@@ -47,22 +87,39 @@ public:
 	// ~Begin UPCGPolyLineData interface - all these functions will return world space information (e.g. including scale, ...) unless specified
 	virtual FTransform GetTransform() const override { return Transform; }
 	PCG_API virtual int GetNumSegments() const override;
+	PCG_API virtual int GetNumVertices() const override { return GetNumSegments(); }
 	PCG_API virtual double GetSegmentLength(int SegmentIndex) const override;
 	PCG_API virtual FVector GetLocationAtAlpha(float Alpha) const override;
 	PCG_API virtual FTransform GetTransformAtAlpha(float Alpha) const override;
 	PCG_API virtual FTransform GetTransformAtDistance(int SegmentIndex, double Distance, bool bWorldSpace = true, FBox* OutBounds = nullptr) const override;
 	PCG_API virtual float GetInputKeyAtDistance(int SegmentIndex, double Distance) const override;
 	PCG_API virtual double GetDistanceAtSegmentStart(int SegmentIndex) const override;
-	// @todo_pcg: write metadata to point + get const vertices entry keys
+	virtual bool IsClosed() const { return true; }
+
+	virtual TConstArrayView<PCGMetadataEntryKey> GetConstVerticesEntryKeys() const override { return VertexEntryKeys; }
+	PCG_API virtual void AllocateMetadataEntries() override;
+	virtual TArrayView<PCGMetadataEntryKey> GetMutableVerticesEntryKeys() override { return VertexEntryKeys; }
 	// ~End UPCGPolyLineData interface
 
-	// @todo_pcg maybe static create attribute accessor methods if we support elements
+	/** Static helper to create an accessor on a data that doesn't yet exist, as accessors for spline data don't rely on existing data. */
+	static PCG_API TUniquePtr<IPCGAttributeAccessor> CreateStaticAccessor(const UPCGPolygon2DData* InData, const FPCGAttributePropertySelector& InSelector, bool bQuiet = false, bool bConst = false);
+
+	/** Helper to create an accessor keys for data that doesn't yet exist. */
+	PCG_API TUniquePtr<IPCGAttributeAccessorKeys> CreateAccessorKeys(const FPCGAttributePropertySelector& InSelector, bool bQuiet = false);
+	PCG_API TUniquePtr<const IPCGAttributeAccessorKeys> CreateConstAccessorKeys(const FPCGAttributePropertySelector& InSelector, bool bQuiet = false) const;
+
+	// Get the functions to the accessor factory
+	static PCG_API FPCGAttributeAccessorMethods GetPolygon2DAccessorMethods();
+
 public:
 	const UE::Geometry::FGeneralPolygon2d& GetPolygon() const { return Polygon; }
+	const TMap<int, TPair<int, int>>& GetSegmentIndexToSegmentAndHoleIndices() const { return SegmentIndexToSegmentAndHoleIndices; }
 
-	void SetPolygon(const UE::Geometry::FGeneralPolygon2d& InPolygon);
-	void SetPolygon(UE::Geometry::FGeneralPolygon2d&& InPolygon);
-	void SetTransform(const FTransform& InTransform, bool bCheckWinding = false);
+	PCG_API void SetPolygon(const UE::Geometry::FGeneralPolygon2d& InPolygon, TConstArrayView<PCGMetadataEntryKey>* InOptionalEntryKeys = nullptr);
+	PCG_API void SetPolygon(UE::Geometry::FGeneralPolygon2d&& InPolygon, TConstArrayView<PCGMetadataEntryKey>* InOptionalEntryKeys = nullptr);
+	PCG_API void SetTransform(const FTransform& InTransform, bool bCheckWinding = false);
+
+	PCG_API void WriteMetadataToEntry(float InputKey, PCGMetadataEntryKey& OutEntryKey, UPCGMetadata* OutMetadata) const;
 
 protected:
 	const UPCGBasePointData* CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const;
@@ -74,10 +131,15 @@ protected:
 	// Note: can't be a property
 	UE::Geometry::FGeneralPolygon2d Polygon;
 
+	// In order, outer then holes
+	UPROPERTY()
+	TArray<int64> VertexEntryKeys;
+
 	UPROPERTY()
 	FTransform Transform;
 
 private:
 	TMap<int, TPair<int, int>> SegmentIndexToSegmentAndHoleIndices;
+	TMap<TPair<int, int>, int> SegmentAndHoleIndicesToSegmentIndex;
 	int SegmentCount = 0;
 };

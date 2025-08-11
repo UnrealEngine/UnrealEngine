@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "PCGSpatialData.h"
+#include "Data/PCGSpatialData.h"
 
 #include "PCGPolyLineData.generated.h"
 
@@ -30,6 +30,9 @@ public:
 	/** Get the number of segments in this line. If the line is closed, this will be the same as the number of control points in the line. */
 	UFUNCTION(BlueprintCallable, Category = "PolylineData")
 	virtual int GetNumSegments() const PURE_VIRTUAL(UPCGPolyLineData::GetNumSegments, return 0;);
+
+	UFUNCTION(BlueprintCallable, Category = "PolylineData")
+	UE_API virtual int GetNumVertices() const;
 
 	/** Get the length of a specific segment of the line. */
 	UFUNCTION(BlueprintCallable, Category = "PolylineData")
@@ -96,6 +99,8 @@ public:
 	virtual void WriteMetadataToPoint(float InputKey, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const {}
 
 	virtual TConstArrayView<PCGMetadataEntryKey> GetConstVerticesEntryKeys() const { return {}; }
+	virtual void AllocateMetadataEntries() {}
+	virtual TArrayView<PCGMetadataEntryKey> GetMutableVerticesEntryKeys() { return {}; }
 };
 
 #undef UE_API

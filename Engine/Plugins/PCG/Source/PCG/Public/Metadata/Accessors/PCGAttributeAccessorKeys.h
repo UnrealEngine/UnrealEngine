@@ -11,6 +11,8 @@ class FPCGMetadataDomain;
 struct FPCGPoint;
 class UPCGMetadata;
 class UPCGSplineData;
+class UPCGPolygon2DData;
+class UPCGPolyLineData;
 class UPCGBasePointData;
 
 ///////////////////////////////////////////////////////////////////////
@@ -434,37 +436,50 @@ protected:
 };
 
 /////////////////////////////////////////////////////////////////
-
 /**
-* Unique Key around a single spline data.
+* Unique Key around a polyline data.
 */
-class FPCGAttributeAccessorKeysSplineData : public FPCGAttributeAccessorKeysSingleObjectPtr<UPCGSplineData>
+template<typename PolyLineType>
+class FPCGAttributeAccessorKeysPolyLineData : public FPCGAttributeAccessorKeysSingleObjectPtr<PolyLineType>
 {
 public:
-	FPCGAttributeAccessorKeysSplineData();
-	explicit FPCGAttributeAccessorKeysSplineData(UPCGSplineData* InPtr, bool bInGlobalData);
-	explicit FPCGAttributeAccessorKeysSplineData(const UPCGSplineData* InPtr, bool bInGlobalData);
-	
+	FPCGAttributeAccessorKeysPolyLineData();
+	explicit FPCGAttributeAccessorKeysPolyLineData(PolyLineType* InPtr, bool bInGlobalData);
+	explicit FPCGAttributeAccessorKeysPolyLineData(const PolyLineType* InPtr, bool bInGlobalData);
+
 	virtual int32 GetNum() const override;
-	
+
 private:
 	bool bGlobalData = false;
 };
 
 /**
+* Aliases for polyline keys
+*/
+typedef FPCGAttributeAccessorKeysPolyLineData<UPCGSplineData> FPCGAttributeAccessorKeysSplineData;
+typedef FPCGAttributeAccessorKeysPolyLineData<UPCGPolygon2DData> FPCGAttributeAccessorKeysPolygon2DData;
+
+/**
 * Keys for metadata on a spline data
 */
-class FPCGAttributeAccessorKeysSplineDataEntries : public FPCGAttributeAccessorKeysEntries
+template<typename PolyLineType>
+class FPCGAttributeAccessorKeysPolyLineDataEntries : public FPCGAttributeAccessorKeysEntries
 {
 public:
-	explicit FPCGAttributeAccessorKeysSplineDataEntries(const UPCGSplineData* InSplineData);
-	explicit FPCGAttributeAccessorKeysSplineDataEntries(UPCGSplineData* InSplineData);
+	explicit FPCGAttributeAccessorKeysPolyLineDataEntries(const PolyLineType* InPolyLineData);
+	explicit FPCGAttributeAccessorKeysPolyLineDataEntries(PolyLineType* InPolyLineData);
 
 	virtual int32 GetNum() const override;
 
 private:
-	const UPCGSplineData* Ptr = nullptr;
+	const PolyLineType* Ptr = nullptr;
 };
+
+/**
+* Aliases for polyline keys
+*/
+typedef FPCGAttributeAccessorKeysPolyLineDataEntries<UPCGSplineData> FPCGAttributeAccessorKeysSplineDataEntries;
+typedef FPCGAttributeAccessorKeysPolyLineDataEntries<UPCGPolygon2DData> FPCGAttributeAccessorKeysPolygon2DDataEntries;
 
 template <typename ObjectType>
 inline bool IPCGAttributeAccessorKeys::GetKeys(int32 InStart, TArrayView<ObjectType*> OutKeys)

@@ -8,7 +8,9 @@
 #include "Compute/PCGComputeKernel.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGPointData.h"
+#include "Data/PCGPolyLineData.h"
 #include "Data/PCGSplineData.h"
+#include "Data/PCGPolygon2DData.h"
 
 #include "Interfaces/IPluginManager.h"
 #include "Misc/CoreDelegates.h"
@@ -72,6 +74,7 @@ void FPCGModule::StartupModule()
 	AttributeAccessorFactory.RegisterMethods<UPCGBasePointData>(UPCGBasePointData::GetPointAccessorMethods());
 	// @todo_pcg: Eventually remove the UPCGPointData method registration because the UPCGBasePointData accessors are compatible
 	AttributeAccessorFactory.RegisterMethods<UPCGPointData>(UPCGPointData::GetPointAccessorMethods());
+	AttributeAccessorFactory.RegisterMethods<UPCGPolygon2DData>(UPCGPolygon2DData::GetPolygon2DAccessorMethods());
 	AttributeAccessorFactory.RegisterMethods<UPCGSplineData>(UPCGSplineData::GetSplineAccessorMethods());
 
 #if WITH_EDITOR
@@ -98,9 +101,10 @@ void FPCGModule::PreExit()
 {
 	// Unregistering accessor methods
 	AttributeAccessorFactory.UnregisterMethods<UPCGSplineData>();
+	AttributeAccessorFactory.UnregisterMethods<UPCGPolygon2DData>();
 	AttributeAccessorFactory.UnregisterMethods<UPCGPointData>();
-	AttributeAccessorFactory.UnregisterDefaultMethods();
 	AttributeAccessorFactory.UnregisterMethods<UPCGBasePointData>();
+	AttributeAccessorFactory.UnregisterDefaultMethods();
 
 #if WITH_EDITOR
 	DeregisterNativeElementDeterminismTests();

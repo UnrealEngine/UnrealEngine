@@ -6,10 +6,15 @@
 #include "PCGCustomVersion.h"
 #include "Data/PCGPointData.h"
 #include "Data/PCGPointArrayData.h"
+#include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
+#include "Metadata/Accessors/PCGPropertyAccessor.h"
+#include "Metadata/Accessors/PCGPolygon2DAccessor.h"
 
 #include "SegmentTypes.h"
 #include "Serialization/ArchiveCrc32.h"
 #include "UObject/Package.h"
+
+#define LOCTEXT_NAMESPACE "PCGPolygon2DData"
 
 namespace PCGPolygon2DData
 {
@@ -51,6 +56,117 @@ namespace PCGPolygon2DData
 			}
 		}
 	}
+
+	TUniquePtr<IPCGAttributeAccessor> CreatePropertyAccessor(EPCGPolygon2DProperties Property, bool bQuiet, bool bConst)
+	{
+		if (bConst)
+		{
+			switch (Property)
+			{
+			case EPCGPolygon2DProperties::Position:
+				return MakeUnique<FPCGPolygon2DVerticesAccessor<FVector, EPCGPolygon2DProperties::Position>>(bConst);
+			case EPCGPolygon2DProperties::Rotation:
+				return MakeUnique<FPCGPolygon2DVerticesAccessor<FQuat, EPCGPolygon2DProperties::Rotation>>(bConst);
+			case EPCGPolygon2DProperties::SegmentIndex:
+				return MakeUnique<FPCGPolygon2DVerticesAccessor<int32, EPCGPolygon2DProperties::SegmentIndex>>(bConst);
+			case EPCGPolygon2DProperties::HoleIndex:
+				return MakeUnique<FPCGPolygon2DVerticesAccessor<int32, EPCGPolygon2DProperties::HoleIndex>>(bConst);
+			case EPCGPolygon2DProperties::SegmentLength:
+				return MakeUnique<FPCGPolygon2DVerticesAccessor<double, EPCGPolygon2DProperties::SegmentLength>>(bConst);
+			case EPCGPolygon2DProperties::LocalPosition:
+				return MakeUnique<FPCGPolygon2DVerticesAccessor<FVector2d, EPCGPolygon2DProperties::LocalPosition>>(bConst);
+			case EPCGPolygon2DProperties::LocalRotation:
+				return MakeUnique<FPCGPolygon2DVerticesAccessor<FQuat, EPCGPolygon2DProperties::LocalRotation>>(bConst);
+			default:
+				if (!bQuiet)
+				{
+					UE_LOG(LogPCG, Error, TEXT("EPCGPolygon2DProperties value '%d' does not exist."), Property);
+				}
+				return TUniquePtr<IPCGAttributeAccessor>();
+			}
+		}
+		else
+		{
+			switch (Property)
+			{
+			case EPCGPolygon2DProperties::Position:
+				return MakeUnique<FPCGPolygon2DVerticesAccessor<FVector, EPCGPolygon2DProperties::Position>>(bConst);
+			case EPCGPolygon2DProperties::LocalPosition:
+				return MakeUnique<FPCGPolygon2DVerticesAccessor<FVector2d, EPCGPolygon2DProperties::LocalPosition>>(bConst);
+			case EPCGPolygon2DProperties::Rotation: //fall-through
+			case EPCGPolygon2DProperties::SegmentIndex: //fall-through
+			case EPCGPolygon2DProperties::HoleIndex: //fall-through
+			case EPCGPolygon2DProperties::SegmentLength:
+			case EPCGPolygon2DProperties::LocalRotation:
+				if (!bQuiet)
+				{
+					UE_LOG(LogPCG, Error, TEXT("EPCGPolygon2DProperties value '%d' is read-only."), Property);
+				}
+				return TUniquePtr<IPCGAttributeAccessor>();
+			default:
+				if (!bQuiet)
+				{
+					UE_LOG(LogPCG, Error, TEXT("EPCGPolygon2DProperties value '%d' does not exist."), Property);
+				}
+				return TUniquePtr<IPCGAttributeAccessor>();
+			}
+		}
+	}
+
+	TUniquePtr<IPCGAttributeAccessor> CreateDataPropertyAccessor(EPCGPolygon2DDataProperties DataProperty, bool bQuiet, bool bConst)
+	{
+		if (bConst)
+		{
+			switch(DataProperty)
+			{
+			case EPCGPolygon2DDataProperties::Transform:
+				return MakeUnique<FPCGPolygon2DDataAccessor<FTransform, EPCGPolygon2DDataProperties::Transform>>(bConst);
+			case EPCGPolygon2DDataProperties::Area:
+				return MakeUnique<FPCGPolygon2DDataAccessor<double, EPCGPolygon2DDataProperties::Area>>(bConst);
+			case EPCGPolygon2DDataProperties::Perimeter:
+				return MakeUnique<FPCGPolygon2DDataAccessor<double, EPCGPolygon2DDataProperties::Perimeter>>(bConst);
+			case EPCGPolygon2DDataProperties::BoundsMin:
+				return MakeUnique<FPCGPolygon2DDataAccessor<FVector2d, EPCGPolygon2DDataProperties::BoundsMin>>(bConst);
+			case EPCGPolygon2DDataProperties::BoundsMax:
+				return MakeUnique<FPCGPolygon2DDataAccessor<FVector2d, EPCGPolygon2DDataProperties::BoundsMax>>(bConst);
+			case EPCGPolygon2DDataProperties::SegmentCount:
+				return MakeUnique<FPCGPolygon2DDataAccessor<int32, EPCGPolygon2DDataProperties::SegmentCount>>(bConst);
+			case EPCGPolygon2DDataProperties::OuterSegmentCount:
+				return MakeUnique<FPCGPolygon2DDataAccessor<int32, EPCGPolygon2DDataProperties::OuterSegmentCount>>(bConst);
+			case EPCGPolygon2DDataProperties::HoleCount:
+				return MakeUnique<FPCGPolygon2DDataAccessor<int32, EPCGPolygon2DDataProperties::HoleCount>>(bConst);
+			case EPCGPolygon2DDataProperties::LongestOuterSegmentIndex:
+				return MakeUnique<FPCGPolygon2DDataAccessor<int32, EPCGPolygon2DDataProperties::LongestOuterSegmentIndex>>(bConst);
+			case EPCGPolygon2DDataProperties::IsClockwise:
+				return MakeUnique<FPCGPolygon2DDataAccessor<bool, EPCGPolygon2DDataProperties::IsClockwise>>(bConst);
+			default:
+				if (!bQuiet)
+				{
+					UE_LOG(LogPCG, Error, TEXT("EPCGPolygon2DDataProperties value '%d' does not exist."), DataProperty);
+				}
+				return TUniquePtr<IPCGAttributeAccessor>();
+			}
+		}
+		else
+		{
+			// Only the transform can be set at the data level.
+			if (DataProperty == EPCGPolygon2DDataProperties::Transform)
+			{
+				return MakeUnique<FPCGPolygon2DDataAccessor<FTransform, EPCGPolygon2DDataProperties::Transform>>(bConst);
+			}
+			else
+			{
+				return TUniquePtr<IPCGAttributeAccessor>();
+			}
+		}
+	}
+} // namespace PCGPolygon2DData
+
+UPCGPolygon2DData::UPCGPolygon2DData(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	check(Metadata);
+	Metadata->SetupDomain(PCGMetadataDomainID::Elements, /*bIsDefault=*/true);
 }
 
 void UPCGPolygon2DData::Serialize(FArchive& InArchive)
@@ -61,6 +177,7 @@ void UPCGPolygon2DData::Serialize(FArchive& InArchive)
 
 	PCGPolygon2DData::SerializePolygon(Polygon, InArchive);
 	InArchive << Transform;
+	InArchive << VertexEntryKeys;
 }
 
 void UPCGPolygon2DData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
@@ -88,6 +205,33 @@ void UPCGPolygon2DData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	}
 }
 
+FPCGMetadataDomainID UPCGPolygon2DData::GetMetadataDomainIDFromSelector(const FPCGAttributePropertySelector& InSelector) const
+{
+	const FName DomainName = InSelector.GetDomainName();
+
+	if (DomainName == PCGPolygon2DData::VertexDomainName)
+	{
+		return PCGMetadataDomainID::Elements;
+	}
+	else
+	{
+		return Super::GetMetadataDomainIDFromSelector(InSelector);
+	}
+}
+
+bool UPCGPolygon2DData::SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainID, FPCGAttributePropertySelector& InOutSelector) const
+{
+	if (InDomainID == PCGMetadataDomainID::Elements)
+	{
+		InOutSelector.SetDomainName(PCGPolygon2DData::VertexDomainName, /*bResetExtraNames=*/false);
+		return true;
+	}
+	else
+	{
+		return Super::SetDomainFromDomainID(InDomainID, InOutSelector);
+	}
+}
+
 bool UPCGPolygon2DData::SamplePoint(const FTransform& InTransform, const FBox& InBounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const
 {
 	// Project point down to the 2d plane.
@@ -99,16 +243,37 @@ bool UPCGPolygon2DData::SamplePoint(const FTransform& InTransform, const FBox& I
 		return false;
 	}
 
+	const FVector2D Center = FVector2D(BoundsInLocalSpace.GetCenter());
+
 	// @todo_pcg: Check if the bounds (as a polygon) overlap with the polygon.
 	// Note that the polygon class has an overlap test, but not at the general polygon level
 	// We'll test just the center until then.
-	if (!Polygon.Contains(FVector2D(BoundsInLocalSpace.GetCenter())))
+	if (!Polygon.Contains(Center))
 	{
 		return false;
 	}
 
 	new(&OutPoint) FPCGPoint(InTransform, /*Density=*/1.0f, /*Seed=*/0);
 	OutPoint.SetLocalBounds(InBounds);
+
+	// @todo_pcg: this could be done a bit more cleaner in conjunction with the contains test.
+	// The issue here is that the key should be driven by the closest segment where the point is "inside" not outside.
+	// In the mean time, this might be a reasonable approximation.
+	if (OutMetadata)
+	{
+		int HoleIndex = INDEX_NONE;
+		int SegmentIndex = INDEX_NONE;
+		double DistanceParameter = 0.0;
+
+		double NearestSegmentSquaredDistance = Polygon.DistanceSquared(Center, HoleIndex, SegmentIndex, DistanceParameter);
+		const double SegmentRatio = Polygon.Segment(SegmentIndex, HoleIndex).ConvertToUnitRange(DistanceParameter);
+
+		const int GlobalSegmentIndex = SegmentAndHoleIndicesToSegmentIndex[TPair<int, int>(SegmentIndex, HoleIndex)];
+		const double NearestKey = GlobalSegmentIndex + SegmentRatio;
+
+		WriteMetadataToPoint(NearestKey, OutPoint, OutMetadata);
+	}
+
 	return true;
 }
 
@@ -121,8 +286,8 @@ bool UPCGPolygon2DData::ProjectPoint(const FTransform& InTransform, const FBox& 
 	// @todo_pcg: Check if the bounds (as a polygon) overlap with the polygon.
 	// Note that the polygon class has an overlap test, but not at the general polygon level
 	// We'll test just the center until then.
-	const FVector Center = BoundsInLocalSpace.GetCenter();
-	if (!Polygon.Contains(FVector2D(Center)))
+	const FVector2D Center = FVector2D(BoundsInLocalSpace.GetCenter());
+	if (!Polygon.Contains(Center))
 	{
 		return false;
 	}
@@ -141,15 +306,106 @@ bool UPCGPolygon2DData::ProjectPoint(const FTransform& InTransform, const FBox& 
 		OutPoint.Transform.SetRotation(UpVectorRotation * InTransform.GetRotation());
 	}
 
+	// @todo_pcg: this could be done a bit more cleaner in conjunction with the contains test.
+	// The issue here is that the key should be driven by the closest segment where the point is "inside" not outside.
+	// In the mean time, this might be a reasonable approximation.
+	if (OutMetadata)
+	{
+		int HoleIndex = INDEX_NONE;
+		int SegmentIndex = INDEX_NONE;
+		double DistanceParameter = 0.0;
+
+		double NearestSegmentSquaredDistance = Polygon.DistanceSquared(Center, HoleIndex, SegmentIndex, DistanceParameter);
+		const double SegmentRatio = Polygon.Segment(SegmentIndex, HoleIndex).ConvertToUnitRange(DistanceParameter);
+
+		const int GlobalSegmentIndex = SegmentAndHoleIndicesToSegmentIndex[TPair<int, int>(SegmentIndex, HoleIndex)];
+		const double NearestKey = GlobalSegmentIndex + SegmentRatio;
+
+		WriteMetadataToPoint(NearestKey, OutPoint, OutMetadata);
+	}
+
 	// Implementation note - the polygon transform has always a unit scale, so there's nothing to project against.
 	return true;
+}
+
+void UPCGPolygon2DData::WriteMetadataToPoint(float InputKey, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const
+{
+	return WriteMetadataToEntry(InputKey, OutPoint.MetadataEntry, OutMetadata);
+}
+
+void UPCGPolygon2DData::WriteMetadataToEntry(float InputKey, PCGMetadataEntryKey& OutEntryKey, UPCGMetadata* OutMetadata) const
+{
+	if (!OutMetadata || !ensure(Metadata) || VertexEntryKeys.IsEmpty())
+	{
+		return;
+	}
+
+	const FPCGMetadataDomain* MetadataDomain = Metadata->GetConstMetadataDomain(PCGMetadataDomainID::Elements);
+	FPCGMetadataDomain* OutMetadataDomain = OutMetadata->GetMetadataDomain(PCGMetadataDomainID::Elements);
+
+	if (!MetadataDomain || !OutMetadataDomain)
+	{
+		return;
+	}
+
+	const double InterpolationRatio = FMath::Frac(InputKey);
+	const int CurrentVertexIndex = FMath::FloorToInt32(InputKey);
+
+	check(VertexEntryKeys.IsValidIndex(CurrentVertexIndex));
+	OutMetadataDomain->InitializeOnSet(OutEntryKey, VertexEntryKeys[CurrentVertexIndex], MetadataDomain);
+
+	// Implementation note: there's no need to compute property interpolation if we're directly on a vertex.
+	if (InterpolationRatio <= UE_DOUBLE_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	int NextVertexIndex = INDEX_NONE;
+	int CurrentSegmentIndex = INDEX_NONE;
+	int CurrentHoleIndex = INDEX_NONE;
+
+	if (const TPair<int, int>* CurrentPair = SegmentIndexToSegmentAndHoleIndices.Find(CurrentVertexIndex))
+	{
+		CurrentSegmentIndex = CurrentPair->Key;
+		CurrentHoleIndex = CurrentPair->Value;
+	}
+	else
+	{
+		// invalid index
+		return;
+	}
+
+	if (const int* TentativeNextVertex = SegmentAndHoleIndicesToSegmentIndex.Find(TPair<int, int>(CurrentSegmentIndex + 1, CurrentHoleIndex)))
+	{
+		NextVertexIndex = *TentativeNextVertex;
+	}
+	else if (const int* TentativeFirstVertex = SegmentAndHoleIndicesToSegmentIndex.Find(TPair<int, int>(0, CurrentHoleIndex)))
+	{
+		NextVertexIndex = *TentativeFirstVertex;
+	}
+	else
+	{
+		// Invalid index
+		return;
+	}
+
+	check(VertexEntryKeys.IsValidIndex(NextVertexIndex));
+
+	TStaticArray<TPair<PCGMetadataEntryKey, float>, 2> Coefficients;
+	Coefficients[0] = { VertexEntryKeys[CurrentVertexIndex], 1.0 - InterpolationRatio };
+	Coefficients[1] = { VertexEntryKeys[NextVertexIndex], InterpolationRatio };
+	OutMetadataDomain->ComputeWeightedAttribute(OutEntryKey, Coefficients, MetadataDomain);
 }
 
 UPCGSpatialData* UPCGPolygon2DData::CopyInternal(FPCGContext* Context) const
 {
 	UPCGPolygon2DData* NewPolygonData = FPCGContext::NewObject_AnyThread<UPCGPolygon2DData>(Context);
 	NewPolygonData->Polygon = Polygon;
+	NewPolygonData->VertexEntryKeys = VertexEntryKeys;
 	NewPolygonData->Transform = Transform;
+	NewPolygonData->SegmentIndexToSegmentAndHoleIndices = SegmentIndexToSegmentAndHoleIndices;
+	NewPolygonData->SegmentAndHoleIndicesToSegmentIndex = SegmentAndHoleIndicesToSegmentIndex;
+	NewPolygonData->SegmentCount = SegmentCount;
 	return NewPolygonData;
 }
 
@@ -181,19 +437,46 @@ const UPCGBasePointData* UPCGPolygon2DData::CreateBasePointData(FPCGContext* Con
 
 	PointData->InitializeFromDataWithParams(InitializeFromDataParams);
 
-	// Allocate properties & points
-	// @todo_pcg: add metadata entries if the vertices had entries
-	const EPCGPointNativeProperties PropertiesToAllocate = EPCGPointNativeProperties::Transform;
+	// Implementation note: since polygons can have holes, we will always export the hole index property as an attribute.
+	FName HoleIndexAttributeName = FName(StaticEnum<EPCGPolygon2DProperties>()->GetNameStringByValue(static_cast<int64>(EPCGPolygon2DProperties::HoleIndex)));
+	PointData->Metadata->FindOrCreateAttribute<int>(HoleIndexAttributeName, -1, /*bAllowsInterpolation=*/false);
 
-	const int NumPoints = GetNumSegments();
+	// Allocate properties & points.
+	const EPCGPointNativeProperties PropertiesToAllocate = EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::MetadataEntry;
+
+	const int NumPoints = GetNumVertices();
 	PointData->SetNumPoints(NumPoints);
 	PointData->AllocateProperties(PropertiesToAllocate);
 
+	const bool bHasVertexMetadata = !VertexEntryKeys.IsEmpty();
+	check(VertexEntryKeys.IsEmpty() || VertexEntryKeys.Num() == NumPoints);
+	
 	FPCGPointValueRanges OutRanges(PointData, /*bAllocate=*/false);
 
 	for (int PointIndex = 0; PointIndex < NumPoints; ++PointIndex)
 	{
 		OutRanges.TransformRange[PointIndex] = GetTransformAtDistance(PointIndex, 0.0, /*bWorldSpace=*/true);
+
+		if (bHasVertexMetadata)
+		{
+			OutRanges.MetadataEntryRange[PointIndex] = VertexEntryKeys[PointIndex];
+		}
+
+		PointData->Metadata->InitializeOnSet(OutRanges.MetadataEntryRange[PointIndex]);
+	}
+
+	// Write $HoleIndex to HoleIndex attribute
+	if(ensure(!SegmentIndexToSegmentAndHoleIndices.IsEmpty()))
+	{
+		TArray<int> HoleIndices;
+		HoleIndices.Reserve(SegmentIndexToSegmentAndHoleIndices.Num());
+		for (int VertexIndex = 0; VertexIndex < NumPoints; ++VertexIndex)
+		{
+			HoleIndices.Add(SegmentIndexToSegmentAndHoleIndices[VertexIndex].Value);
+		}
+
+		FPCGAttributePropertyOutputSelector HoleIndexSelector = FPCGAttributePropertySelector::CreateAttributeSelector<FPCGAttributePropertyOutputSelector>(HoleIndexAttributeName);
+		PCGAttributeAccessorHelpers::WriteAllValues<int>(PointData, HoleIndexSelector, HoleIndices, /*SourceSelector=*/nullptr, Context);
 	}
 
 	return PointData;
@@ -276,13 +559,14 @@ float UPCGPolygon2DData::GetInputKeyAtDistance(int SegmentIndex, double Distance
 	}
 	else if (SegmentIndex >= SegmentCount)
 	{
-		return 1.0;
+		return SegmentCount;
 	}
 	else
 	{
 		const TPair<int, int> SegmentMapping = SegmentIndexToSegmentAndHoleIndices[SegmentIndex];
 		const UE::Geometry::FSegment2d Segment = Polygon.Segment(SegmentMapping.Key, SegmentMapping.Value);
-		return (static_cast<double>(SegmentIndex) / SegmentCount) + (0.5 * Distance / Segment.Extent);
+		// @todo_pcg : clamp to 1 the distance/segment.length?
+		return SegmentIndex + (Distance / Segment.Length());
 	}
 }
 
@@ -296,23 +580,33 @@ double UPCGPolygon2DData::GetDistanceAtSegmentStart(int SegmentIndex) const
 	{
 		TPair<int, int> SegmentMapping = SegmentIndexToSegmentAndHoleIndices[CurrentSegmentIndex];
 		UE::Geometry::FSegment2d Segment = Polygon.Segment(SegmentMapping.Key, SegmentMapping.Value);
-		Distance += 2.0 * Segment.Extent;
+		Distance += Segment.Length();
 		++CurrentSegmentIndex;
 	}
 
 	return Distance;
 }
 
-void UPCGPolygon2DData::SetPolygon(const UE::Geometry::FGeneralPolygon2d& InPolygon)
+void UPCGPolygon2DData::SetPolygon(const UE::Geometry::FGeneralPolygon2d& InPolygon, TConstArrayView<PCGMetadataEntryKey>* InOptionalEntryKeys)
 {
 	Polygon = InPolygon;
 	UpdateMappings();
+
+	if (InOptionalEntryKeys && InOptionalEntryKeys->Num() == SegmentIndexToSegmentAndHoleIndices.Num())
+	{
+		VertexEntryKeys = *InOptionalEntryKeys;
+	}
 }
 
-void UPCGPolygon2DData::SetPolygon(UE::Geometry::FGeneralPolygon2d&& InPolygon)
+void UPCGPolygon2DData::SetPolygon(UE::Geometry::FGeneralPolygon2d&& InPolygon, TConstArrayView<PCGMetadataEntryKey>* InOptionalEntryKeys)
 {
 	Polygon = MoveTemp(InPolygon);
 	UpdateMappings();
+
+	if (InOptionalEntryKeys && InOptionalEntryKeys->Num() == SegmentIndexToSegmentAndHoleIndices.Num())
+	{
+		VertexEntryKeys = *InOptionalEntryKeys;
+	}
 }
 
 void UPCGPolygon2DData::SetTransform(const FTransform& InTransform, bool bCheckWinding)
@@ -336,12 +630,15 @@ void UPCGPolygon2DData::SetTransform(const FTransform& InTransform, bool bCheckW
 void UPCGPolygon2DData::UpdateMappings()
 {
 	SegmentIndexToSegmentAndHoleIndices.Reset();
+	SegmentAndHoleIndicesToSegmentIndex.Reset();
 	SegmentCount = 0;
 
 	const UE::Geometry::FPolygon2d& Outer = Polygon.GetOuter();
 	for (int VertexIndex = 0; VertexIndex < Outer.VertexCount(); ++VertexIndex)
 	{
-		SegmentIndexToSegmentAndHoleIndices.Add(SegmentCount++, TPair<int, int>(VertexIndex, -1));
+		SegmentIndexToSegmentAndHoleIndices.Add(SegmentCount, TPair<int, int>(VertexIndex, -1));
+		SegmentAndHoleIndicesToSegmentIndex.Add(TPair<int, int>(VertexIndex, -1), SegmentCount);
+		++SegmentCount;
 	}
 
 	const TArray<UE::Geometry::FPolygon2d>& Holes = Polygon.GetHoles();
@@ -350,7 +647,158 @@ void UPCGPolygon2DData::UpdateMappings()
 		const UE::Geometry::FPolygon2d& Hole = Holes[HoleIndex];
 		for (int VertexIndex = 0; VertexIndex < Hole.VertexCount(); ++VertexIndex)
 		{
-			SegmentIndexToSegmentAndHoleIndices.Add(SegmentCount++, TPair<int, int>(VertexIndex, HoleIndex));
+			SegmentIndexToSegmentAndHoleIndices.Add(SegmentCount, TPair<int, int>(VertexIndex, HoleIndex));
+			SegmentAndHoleIndicesToSegmentIndex.Add(TPair<int, int>(VertexIndex, HoleIndex), SegmentCount);
+			++SegmentCount;
 		}
 	}
 }
+
+void UPCGPolygon2DData::AllocateMetadataEntries()
+{
+	const int32 NumVertices = GetNumVertices();
+
+	if (VertexEntryKeys.Num() != NumVertices)
+	{
+		VertexEntryKeys.Empty(NumVertices);
+	}
+
+	if (VertexEntryKeys.IsEmpty())
+	{
+		VertexEntryKeys.Reserve(NumVertices);
+		for (int32 i = 0; i < NumVertices; ++i)
+		{
+			VertexEntryKeys.Add(PCGInvalidEntryKey);
+		}
+	}
+}
+
+TUniquePtr<IPCGAttributeAccessor> UPCGPolygon2DData::CreateStaticAccessor(const UPCGPolygon2DData* Data, const FPCGAttributePropertySelector& InSelector, bool bQuiet, bool bConst)
+{
+	const FName DomainName = InSelector.GetDomainName();
+	if (InSelector.GetSelection() == EPCGAttributePropertySelection::Property && (DomainName.IsNone() || DomainName == PCGPolygon2DData::VertexDomainName))
+	{
+		const FName PropertyName = InSelector.GetName();
+
+		if (const int64 EnumValue = StaticEnum<EPCGPolygon2DProperties>()->GetValueByName(PropertyName); EnumValue != INDEX_NONE)
+		{
+			const EPCGPolygon2DProperties NativeProperty = static_cast<EPCGPolygon2DProperties>(EnumValue);
+			return PCGPolygon2DData::CreatePropertyAccessor(NativeProperty, bQuiet, bConst);
+		}
+
+		if (!bQuiet)
+		{
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("FailCreateAccessor", "Property {0} is not valid for a polygon vertex."), FText::FromName(PropertyName)));
+		}
+	}
+	else if (InSelector.GetSelection() == EPCGAttributePropertySelection::Property && DomainName == PCGDataConstants::DataDomainName)
+	{
+		const FName PropertyName = InSelector.GetName();
+
+		if (const int64 EnumValue = StaticEnum<EPCGPolygon2DDataProperties>()->GetValueByName(PropertyName); EnumValue != INDEX_NONE)
+		{
+			const EPCGPolygon2DDataProperties NativeDataProperty = static_cast<EPCGPolygon2DDataProperties>(EnumValue);
+			return PCGPolygon2DData::CreateDataPropertyAccessor(NativeDataProperty, bQuiet, bConst);
+		}
+	}
+
+	return {};
+}
+
+TUniquePtr<IPCGAttributeAccessorKeys> UPCGPolygon2DData::CreateAccessorKeys(const FPCGAttributePropertySelector& InSelector, bool bQuiet)
+{
+	const EPCGAttributePropertySelection Selection = InSelector.GetSelection();
+	const FPCGMetadataDomainID DomainID = GetMetadataDomainIDFromSelector(InSelector);
+
+	// Global data
+	if (DomainID == PCGMetadataDomainID::Data && (Selection == EPCGAttributePropertySelection::Property || Selection == EPCGAttributePropertySelection::ExtraProperty))
+	{
+		return MakeUnique<FPCGAttributeAccessorKeysPolygon2DData>(this, /*bInGlobalData=*/true);
+	}
+
+	// Vertices data
+	if ((DomainID.IsDefault() || DomainID == PCGMetadataDomainID::Elements) && (Selection == EPCGAttributePropertySelection::Property || Selection == EPCGAttributePropertySelection::ExtraProperty))
+	{
+		return MakeUnique<FPCGAttributeAccessorKeysPolygon2DData>(this, /*bInGlobalData=*/false);
+	}
+
+	// Metadata in the vertices domain
+	if ((DomainID.IsDefault() || DomainID == PCGMetadataDomainID::Elements) && Selection == EPCGAttributePropertySelection::Attribute)
+	{
+		return MakeUnique<FPCGAttributeAccessorKeysPolygon2DDataEntries>(this);
+	}
+
+	return nullptr;
+}
+
+TUniquePtr<const IPCGAttributeAccessorKeys> UPCGPolygon2DData::CreateConstAccessorKeys(const FPCGAttributePropertySelector& InSelector, bool bQuiet) const
+{
+	const EPCGAttributePropertySelection Selection = InSelector.GetSelection();
+	const FPCGMetadataDomainID DomainID = GetMetadataDomainIDFromSelector(InSelector);
+
+	// Global data
+	if (DomainID == PCGMetadataDomainID::Data && (Selection == EPCGAttributePropertySelection::Property || Selection == EPCGAttributePropertySelection::ExtraProperty))
+	{
+		return MakeUnique<FPCGAttributeAccessorKeysPolygon2DData>(this, /*bInGlobalData=*/true);
+	}
+
+	// Vertices data
+	if ((DomainID.IsDefault() || DomainID == PCGMetadataDomainID::Elements) && (Selection == EPCGAttributePropertySelection::Property || Selection == EPCGAttributePropertySelection::ExtraProperty))
+	{
+		return MakeUnique<FPCGAttributeAccessorKeysPolygon2DData>(this, /*bInGlobalData=*/false);
+	}
+
+	// Metadata in the vertices domain
+	if ((DomainID.IsDefault() || DomainID == PCGMetadataDomainID::Elements) && Selection == EPCGAttributePropertySelection::Attribute)
+	{
+		return MakeUnique<FPCGAttributeAccessorKeysPolygon2DDataEntries>(this);
+	}
+
+	return nullptr;
+}
+
+FPCGAttributeAccessorMethods UPCGPolygon2DData::GetPolygon2DAccessorMethods()
+{
+	auto CreateAccessorFunc = [](UPCGData* InData, const FPCGAttributePropertySelector& InSelector, bool bQuiet) -> TUniquePtr<IPCGAttributeAccessor>
+		{
+			return CreateStaticAccessor(CastChecked<UPCGPolygon2DData>(InData), InSelector, bQuiet, /*bConst=*/false);
+		};
+
+	auto CreateConstAccessorFunc = [](const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, bool bQuiet) -> TUniquePtr<const IPCGAttributeAccessor>
+		{
+			return CreateStaticAccessor(CastChecked<UPCGPolygon2DData>(InData), InSelector, bQuiet, /*bConst=*/true);
+		};
+
+	auto CreateAccessorKeysFunc = [](UPCGData* InData, const FPCGAttributePropertySelector& InSelector, bool bQuiet) -> TUniquePtr<IPCGAttributeAccessorKeys>
+		{
+			return CastChecked<UPCGPolygon2DData>(InData)->CreateAccessorKeys(InSelector, bQuiet);
+		};
+
+	auto CreateConstAccessorKeysFunc = [](const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, bool bQuiet) -> TUniquePtr<const IPCGAttributeAccessorKeys>
+		{
+			return CastChecked<UPCGPolygon2DData>(InData)->CreateConstAccessorKeys(InSelector, bQuiet);
+		};
+
+	FPCGAttributeAccessorMethods Methods
+	{
+		.CreateAccessorFunc = CreateAccessorFunc,
+		.CreateConstAccessorFunc = CreateConstAccessorFunc,
+		.CreateAccessorKeysFunc = CreateAccessorKeysFunc,
+		.CreateConstAccessorKeysFunc = CreateConstAccessorKeysFunc
+	};
+
+#if WITH_EDITOR
+	TArray<FText, TInlineAllocator<2>> Menus = { LOCTEXT("Polygon2VerticesSelectorMenuEntry", "Polygon 2d") };
+	FText& SubMenu = Menus.Emplace_GetRef();
+
+	SubMenu = LOCTEXT("PolygonVerticesSelectorMenuEntryPoints", "Vertices");
+	Methods.FillSelectorMenuEntryFromEnum<EPCGPolygon2DProperties>(Menus);
+
+	SubMenu = LOCTEXT("PolygonSelectorMenuEntryGlobal", "Global");
+	Methods.FillSelectorMenuEntryFromEnum<EPCGPolygon2DDataProperties>(Menus);
+#endif // WITH_EDITOR
+
+	return Methods;
+}
+
+#undef LOCTEXT_NAMESPACE
