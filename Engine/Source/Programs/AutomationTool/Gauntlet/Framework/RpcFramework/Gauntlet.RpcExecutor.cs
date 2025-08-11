@@ -770,7 +770,7 @@ namespace Gauntlet
 			HttpRequestMessage RpcRequest = new HttpRequestMessage(MethodToUse, RpcUrl);
 			RpcRequest.Headers.Add("rpcname", RpcName);
 			RpcRequest.Headers.Connection.Add("keep-alive");
-			RpcRequest.Headers.Add("Keep-Alive", "600");
+			RpcRequest.Headers.Add("Keep-Alive", $"{Timeout}");
 			if (RpcEntry.Args != null && RpcEntry.Args.Count > 0)
 			{
 				foreach (RpcArgumentDesc ArgDesc in RpcEntry.Args)
