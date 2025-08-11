@@ -16,5 +16,8 @@ class FShaderCompileInternalUtilities
 public:
 	/** Execute the specified (single or pipeline) shader compile job. */
 	static ENGINE_API void ExecuteShaderCompileJob(FShaderCommonCompileJob& Job);
+
+	/** Ensures DumpDebugInfoPath is assigned and tracked by the shader compiling manager. */
+	static ENGINE_API void EnableDumpDebugInfoForRetry(FShaderCommonCompileJob& Job);
 };
 

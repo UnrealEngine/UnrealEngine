@@ -7,6 +7,7 @@
 #include "Misc/StringBuilder.h"
 #include "ShaderCompiler.h"
 #include "ShaderCompilerJobTypes.h"
+#include "ShaderCompiler/ShaderCompilerInternal.h"
 #include "ShaderCompileWorkerUtil.h"
 
 namespace DistributedShaderCompilerVariables
@@ -551,12 +552,17 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 				FString JobDiagnostics;
 				for (int32 JobIndex = 0; JobIndex < Task->ShaderJobs.Num(); ++JobIndex)
 				{
-					const FShaderCommonCompileJobPtr& Job = Task->ShaderJobs[JobIndex];
+					FShaderCommonCompileJobPtr& Job = Task->ShaderJobs[JobIndex];
 
 					// Rescheduling jobs after distributed readback failed should be rare, so display all job details with default verbosity
 					JobDiagnostics.Empty();
 					Job->AppendDiagnostics(JobDiagnostics, JobIndex, Task->ShaderJobs.Num());
 					UE_LOG(LogShaderCompilers, Display, TEXT("Executing %s"), *JobDiagnostics);
+
+					// Dumping debug info in case the compile job crashes the cooker
+					FShaderCompileInternalUtilities::EnableDumpDebugInfoForRetry(*Job);
+					FShaderDebugDataContext Ctx;
+					Job->OnComplete(Ctx);
 
 					FShaderCompileUtilities::ExecuteShaderCompileJob(*Job);
 				}

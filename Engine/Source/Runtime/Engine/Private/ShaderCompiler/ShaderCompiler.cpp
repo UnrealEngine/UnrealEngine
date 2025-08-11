@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "ShaderCompiler.h"
+#include "ShaderCompiler/ShaderCompilerInternal.h"
 #include "ShaderCompilerPrivate.h"
 #include "AsyncCompilationHelpers.h"
 #include "AssetCompilingManager.h"
@@ -2512,12 +2513,7 @@ bool FShaderCompilingManager::HandlePotentialRetry(TMap<int32, FShaderMapFinaliz
 		{
 			// if any stage of a pipeline job is reissued to dump debug info, we need to enable debug info on all stages of the job
 			// since the debug information relies on debug source files existing for every stage
-			DebugJob->ForEachSingleShaderJob([](FShaderCompileJob& SingleJob)
-				{
-					SingleJob.Input.DumpDebugInfoPath = GShaderCompilingManager->CreateShaderDebugInfoPath(SingleJob.Input);
-					// Any reissued jobs due to this condition will dump debug information, so increment the dump count here
-					GShaderCompilingManager->IncrementNumDumpedShaderSources();
-				});
+			FShaderCompileInternalUtilities::EnableDumpDebugInfoForRetry(*DebugJob);
 		}
 
 		ReissueJobs = MoveTemp(ReissueForDebugJobs);

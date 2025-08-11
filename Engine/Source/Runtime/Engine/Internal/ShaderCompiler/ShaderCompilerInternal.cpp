@@ -12,3 +12,18 @@ void FShaderCompileInternalUtilities::ExecuteShaderCompileJob(FShaderCommonCompi
 {
 	FShaderCompileUtilities::ExecuteShaderCompileJob(Job);
 }
+
+void FShaderCompileInternalUtilities::EnableDumpDebugInfoForRetry(FShaderCommonCompileJob& Job)
+{
+	Job.ForEachSingleShaderJob(
+		[](FShaderCompileJob& SingleJob)
+		{
+			if (SingleJob.Input.DumpDebugInfoPath.IsEmpty())
+			{
+				SingleJob.Input.DumpDebugInfoPath = GShaderCompilingManager->CreateShaderDebugInfoPath(SingleJob.Input);
+				// Any reissued jobs due to this condition will dump debug information, so increment the dump count here
+				GShaderCompilingManager->IncrementNumDumpedShaderSources();
+			}
+		}
+	);
+}
