@@ -436,11 +436,6 @@ namespace HordeServer
 		public int? GlobalThreadPoolMinSize { get; set; }
 
 		/// <summary>
-		/// Whether to enable Datadog integration for tracing
-		/// </summary>
-		public bool WithDatadog { get; set; }
-
-		/// <summary>
 		/// Path to the root config file. Relative to the server.json file by default.
 		/// </summary>
 		public string ConfigPath { get; set; } = "globals.json";
