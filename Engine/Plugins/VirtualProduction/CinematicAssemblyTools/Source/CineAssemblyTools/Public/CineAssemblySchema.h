@@ -43,6 +43,10 @@ struct FAssemblyMetadataDesc
 
 	/** The default value for this metadata field */
 	TVariant<FString, bool, int32, float> DefaultValue;
+
+	/** If string field types should be evaluated as template token strings. */
+	UPROPERTY(EditAnywhere, Category = "Metadata", meta = (EditCondition = "Type == ECineAssemblyMetadataType::String", EditConditionHides))
+	bool bEvaluateTokens = false;
 };
 
 /**

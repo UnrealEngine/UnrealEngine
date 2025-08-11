@@ -141,22 +141,7 @@ void FCineAssemblyCustomization::CustomizeMetadataCategory(IDetailLayoutBuilder&
 			ValueWidget = SNew(SBox)
 				.MaxDesiredHeight(120.0f)
 				[
-					SNew(SMultiLineEditableTextBox)
-						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-						.AutoWrapText(true)
-						.Text_Lambda([this, MetadataDesc]()
-							{
-								FString Value;
-								if (!CustomizedCineAssembly->GetMetadataAsString(MetadataDesc.Key, Value))
-								{
-									Value = MetadataDesc.DefaultValue.Get<FString>();
-								}
-								return FText::FromString(Value);
-							})
-						.OnTextCommitted_Lambda([this, MetadataDesc](const FText& InText, ETextCommit::Type InCommitType)
-							{
-								CustomizedCineAssembly->SetMetadataAsString(MetadataDesc.Key, InText.ToString());
-							})
+					MakeStringValueWidget(MetadataDesc)
 				];
 		}
 		else if (MetadataDesc.Type == ECineAssemblyMetadataType::Bool)
@@ -316,6 +301,60 @@ void FCineAssemblyCustomization::CustomizeSubsequenceCategory(IDetailLayoutBuild
 					.OnTextCommitted_Raw(this, &FCineAssemblyCustomization::OnTemplateTextCommitted, Index)
 			];
 	}
+}
+
+TSharedRef<SWidget> FCineAssemblyCustomization::MakeStringValueWidget(const FAssemblyMetadataDesc& MetadataDesc)
+{
+	TSharedPtr<SWidget> StringValueWidget;
+	if (!MetadataDesc.bEvaluateTokens)
+	{
+		StringValueWidget = SNew(SMultiLineEditableTextBox)
+			.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+			.AutoWrapText(true)
+			.Text_Lambda([this, MetadataDesc]()
+				{
+					FString Value;
+					if (!CustomizedCineAssembly->GetMetadataAsString(MetadataDesc.Key, Value))
+					{
+						Value = MetadataDesc.DefaultValue.Get<FString>();
+					}
+					return FText::FromString(Value);
+				})
+			.OnTextCommitted_Lambda([this, MetadataDesc](const FText& InText, ETextCommit::Type InCommitType)
+				{
+					CustomizedCineAssembly->SetMetadataAsString(MetadataDesc.Key, InText.ToString());
+				});
+	}
+	else
+	{
+		StringValueWidget = SNew(STemplateStringEditableTextBox)
+			.AllowMultiLine(true)
+			.Text_Lambda([this, MetadataDesc]() -> FText
+				{
+					FString Value;
+					const bool bEvaluateTokens = false;
+					if (!CustomizedCineAssembly->GetMetadataAsString(MetadataDesc.Key, Value, bEvaluateTokens))
+					{
+						Value = MetadataDesc.DefaultValue.Get<FString>();
+					}
+					return FText::FromString(Value);
+				})
+			.ResolvedText_Lambda([this, MetadataDesc]()
+				{
+					FString Value;
+					if (!CustomizedCineAssembly->GetMetadataAsString(MetadataDesc.Key, Value))
+					{
+						Value = MetadataDesc.DefaultValue.Get<FString>();
+					}
+					return FText::FromString(Value);
+				})
+			.OnTextCommitted_Lambda([this, MetadataDesc](const FText& InText, ETextCommit::Type InCommitType)
+				{
+					CustomizedCineAssembly->SetMetadataAsString(MetadataDesc.Key, InText.ToString());
+				});
+	}
+
+	return StringValueWidget.ToSharedRef();
 }
 
 bool FCineAssemblyCustomization::ShouldFilterAssetBySchema(const FAssetData& InAssetData, FSoftObjectPath Schema)

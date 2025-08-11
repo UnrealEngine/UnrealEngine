@@ -135,9 +135,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
 	CINEASSEMBLYTOOLS_API void SetMetadataAsFloat(FString InKey, float InValue);
 
-	/** Get the metadata value for the input key as a string (if it exists) */
+	/** Get the metadata value for the input key as a token evaluated string (if it exists) */
 	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools", meta = (ReturnDisplayName = "FoundKey"))
 	CINEASSEMBLYTOOLS_API bool GetMetadataAsString(FString InKey, FString& OutValue) const;
+
+	/** Get the metadata value for the input key as a string (if it exists), with tokens evaluated if requested. */
+	CINEASSEMBLYTOOLS_API bool GetMetadataAsString(FString InKey, FString& OutValue, bool bEvaluateTokens) const;
 
 	/** Get the metadata value for the input key as a boolean (if it exists) */
 	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools", meta = (ReturnDisplayName = "FoundKey"))

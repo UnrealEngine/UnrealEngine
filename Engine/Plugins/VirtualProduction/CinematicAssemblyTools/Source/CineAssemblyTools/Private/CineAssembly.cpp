@@ -465,11 +465,23 @@ void UCineAssembly::SetMetadataAsFloat(FString InKey, float InValue)
 
 bool UCineAssembly::GetMetadataAsString(FString InKey, FString& OutValue) const
 {
+	return GetMetadataAsString(InKey, OutValue, true /* bEvaluateTokens */);
+}
+
+bool UCineAssembly::GetMetadataAsString(FString InKey, FString& OutValue, bool bEvaluateTokens) const
+{
 	if (!MetadataJsonObject->TryGetStringField(InKey, OutValue))
 	{
 		OutValue = TEXT("");
 		return false;
 	}
+
+	if (bEvaluateTokens)
+	{
+		// Resolve any tokens in the returned string
+		OutValue = UCineAssemblyNamingTokens::GetResolvedText(OutValue, const_cast<UCineAssembly*>(this)).ToString();
+	}
+
 	return true;
 }
 
