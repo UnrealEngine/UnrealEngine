@@ -3743,9 +3743,11 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 		}
 
 		// These values are uniform (constant), thus their value is always zero.
+		// Custom HLSL calls are not derivative aware, so we also return constant zero for VK_Call.
 		case VK_Constant:
 		case VK_UniformParameter:
 		case VK_TextureRead:
+		case VK_Call:
 			return Cast(ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);
 
 		default:

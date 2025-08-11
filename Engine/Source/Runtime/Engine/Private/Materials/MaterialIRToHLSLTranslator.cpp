@@ -1583,23 +1583,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 	UTexture* GetTextureFromUniformParameter(const MIR::FUniformParameter* UniformParameter)
 	{
 		const FMaterialParameterValue& TextureParameter = Module->GetParameterMetadata(UniformParameter->ParameterIdInModule).Value;
-		switch (TextureParameter.Type)
-		{
-			case EMaterialParameterType::Texture:
-			{
-				return TextureParameter.Texture;
-			}
-			case EMaterialParameterType::Font:
-			{
-				UTexture2D* FontTexture = TextureParameter.Font.Value->Textures[TextureParameter.Font.Page].Get();
-				checkf(FontTexture, TEXT("Missing texture for font '%s' [page %d]"), *TextureParameter.Font.Value->GetName(), TextureParameter.Font.Page);
-				return FontTexture;
-			}
-			default:
-			{
-				UE_MIR_UNREACHABLE();
-			}
-		}
+		return Cast<UTexture>(TextureParameter.AsTextureObject());
 	}
 
 	void LowerTextureParameterType(const MIR::FUniformParameter* UniformParameter)

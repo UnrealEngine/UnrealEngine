@@ -492,10 +492,7 @@ static void AnalyzeTextureUniformParameter(FMaterialIRValueAnalyzer& Analyzer, M
 {
 	const FMaterialParameterValue& ParameterValue = Analyzer.Module->GetParameterMetadata(Parameter->ParameterIdInModule).Value;
 
-	UTexture* Texture =
-		ParameterValue.Type == EMaterialParameterType::Texture ? ParameterValue.Texture :
-		ParameterValue.Type == EMaterialParameterType::Font ? ParameterValue.Font.Value->Textures[ParameterValue.Font.Page].Get() :
-		nullptr;
+	UTexture* Texture = Cast<UTexture>(ParameterValue.AsTextureObject());
 	check(Texture);
 
 	FMaterialTextureParameterInfo ParamInfo {
