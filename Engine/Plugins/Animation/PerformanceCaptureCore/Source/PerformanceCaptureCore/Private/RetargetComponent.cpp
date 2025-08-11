@@ -271,7 +271,7 @@ void URetargetComponent::InitiateAnimation()
 
 		if (SourceMesh && SourceMesh->GetOwner())
 		{
-			ControlledMesh->AddTickPrerequisiteActor(SourceMesh->GetOwner());
+			ControlledMesh->AddTickPrerequisiteComponent(SourceMesh);
 		}
 		
 		if(AnimInstance)
