@@ -638,6 +638,13 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 
 	const TMap<int32, FString> PakChunkIdToStringOverride = GetPakChunkIdToStringOverrideMap();
 
+	static bool bIsDLCCook = []()
+		{
+			FString DLCNameReturn;
+			FParse::Value(FCommandLine::Get(), TEXT("DLCNAME="), DLCNameReturn);
+			return !DLCNameReturn.IsEmpty();
+		}();
+
 	// generate per-chunk pak list files
 	FDefaultPakFileRules DefaultPakFileRules;
 	bool bSucceeded = true;
@@ -687,6 +694,12 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 		// Do not create any files if the chunk is empty and is not referenced by rules applied during staging
 		if (ChunkFilenames.IsEmpty())
 		{
+			// During a chunk'd DLC cook ignore DefaultPakFile Rules. Those are handled during main cooks.
+			if (bIsDLCCook)
+			{
+				continue;
+			}
+
 			DefaultPakFileRules.InitializeFromConfig(TargetPlatform);
 			if (!DefaultPakFileRules.IsChunkReferenced(PakchunkIndex))
 			{
