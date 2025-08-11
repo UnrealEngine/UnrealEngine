@@ -48,6 +48,11 @@ public:
 		return ActualRequest->SizeRequest(CompleteCallback);
 	}
 	virtual IAsyncReadRequest* ReadRequest(int64 Offset, int64 BytesToRead, EAsyncIOPriorityAndFlags PriorityAndFlags = AIOP_Normal, FAsyncFileCallBack* CompleteCallback = nullptr, uint8* UserSuppliedMemory = nullptr) override;
+	
+	virtual bool UsesCache() override
+	{
+		return ActualRequest->UsesCache();
+	}
 };
 
 
