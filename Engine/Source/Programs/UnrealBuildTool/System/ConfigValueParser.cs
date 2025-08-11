@@ -241,7 +241,7 @@ namespace UnrealBuildTool
 						continue;
 					}
 
-					throw new Exception($"Cannot parse {Field.Name} for {T.Name} from {Line}");
+					// NB. We allow uninitialized values in structs/classes - it may be expected & ini saving omits empty strings etc.
 				}
 				return true;
 			}
