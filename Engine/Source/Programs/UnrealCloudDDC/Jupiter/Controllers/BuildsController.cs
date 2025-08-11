@@ -1068,41 +1068,52 @@ namespace Jupiter.Controllers
 			Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
 			Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
 
-			await foreach ((string _, CbObjectId foundPartId) in _buildStore.GetBuildPartsAsync(ns, bucket, buildId))
+			try
 			{
-				if (!CbObjectId.Equals(foundPartId, partId))
+				await foreach ((string _, CbObjectId foundPartId) in _buildStore.GetBuildPartsAsync(ns, bucket, buildId))
 				{
-					continue;
+					if (!CbObjectId.Equals(foundPartId, partId))
+					{
+						continue;
+					}
+
+					(RefRecord refRecord, BlobContents? contents)  = await _refService.GetAsync(ns, bucket, RefId.FromName($"{buildId}/{partId}"));
+					if (contents == null)
+					{
+						// large blob that was not inlined, fetch its content
+						contents = await _blobStore.GetObjectAsync(ns, refRecord.BlobIdentifier);
+					}
+
+					CbObject payloadObject = new CbObject(await contents.Stream.ReadAllBytesAsync());
+
+					ulong totalSize = payloadObject["totalSize"].AsUInt64();
+					CbObject files = payloadObject["files"].AsObject();
+					string[] paths = files["paths"].AsArray().Select(field => field.AsString()).ToArray();
+					IoHash[] hashes = files["rawhashes"].AsArray().Select(field => field.AsHash()).ToArray();
+					ulong[] rawSizes = files["rawSizes"].AsArray().Select(field => field.AsUInt64()).ToArray();
+					uint[] attr = files["attributes"].AsArray().Select(field => field.AsUInt32()).ToArray();
+					uint[] mode = files["mode"].AsArray().Select(field => field.AsUInt32()).ToArray();
+
+					FileList fileList = new FileList
+					{
+						TotalSize = totalSize,
+						Paths = paths,
+						RawHashes = hashes,
+						RawSizes = rawSizes,
+						Attributes = attr,
+						Modes = mode
+					};
+
+					return Ok(fileList);
 				}
-
-				(RefRecord refRecord, BlobContents? contents)  = await _refService.GetAsync(ns, bucket, RefId.FromName($"{buildId}/{partId}"));
-				if (contents == null)
-				{
-					// large blob that was not inlined, fetch its content
-					contents = await _blobStore.GetObjectAsync(ns, refRecord.BlobIdentifier);
-				}
-
-				CbObject payloadObject = new CbObject(await contents.Stream.ReadAllBytesAsync());
-
-				ulong totalSize = payloadObject["totalSize"].AsUInt64();
-				CbObject files = payloadObject["files"].AsObject();
-				string[] paths = files["paths"].AsArray().Select(field => field.AsString()).ToArray();
-				IoHash[] hashes = files["rawhashes"].AsArray().Select(field => field.AsHash()).ToArray();
-				ulong[] rawSizes = files["rawSizes"].AsArray().Select(field => field.AsUInt64()).ToArray();
-				uint[] attr = files["attributes"].AsArray().Select(field => field.AsUInt32()).ToArray();
-				uint[] mode = files["mode"].AsArray().Select(field => field.AsUInt32()).ToArray();
-
-				FileList fileList = new FileList
-				{
-					TotalSize = totalSize,
-					Paths = paths,
-					RawHashes = hashes,
-					RawSizes = rawSizes,
-					Attributes = attr,
-					Modes = mode
-				};
-
-				return Ok(fileList);
+			}
+			catch (RefNotFoundException e)
+			{
+				return NotFound(e.Message);
+			}
+			catch (BlobNotFoundException e)
+			{
+				return NotFound(e.Message);
 			}
 
 			return NotFound();

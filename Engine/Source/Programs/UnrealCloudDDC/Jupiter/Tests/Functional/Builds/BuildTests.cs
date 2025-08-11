@@ -3023,7 +3023,7 @@ namespace Jupiter.FunctionalTests.Builds
 			writer.WriteIntegerValue(2);
 			writer.WriteIntegerValue(3);
 			writer.EndArray(); // chunkRawSizes
-			writer.EndArray(); // chunkAttachments
+			writer.EndObject(); // chunkAttachments
 
 			writer.BeginObject("files");
 			writer.BeginArray("paths");
@@ -3092,7 +3092,7 @@ namespace Jupiter.FunctionalTests.Builds
 			writer.WriteIntegerValue(2);
 			writer.WriteIntegerValue(3);
 			writer.EndArray(); // chunkRawSizes
-			writer.EndArray(); // chunkAttachments
+			writer.EndObject(); // chunkAttachments
 
 			writer.BeginObject("files");
 			writer.BeginArray("paths");
