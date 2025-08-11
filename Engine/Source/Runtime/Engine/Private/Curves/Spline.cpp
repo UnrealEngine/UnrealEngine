@@ -850,6 +850,8 @@ FSpline& FSpline::operator=(const FSpline& Other)
 		break;
 	}
 	
+	Version++;
+	
 	return *this;
 }
 
@@ -866,6 +868,8 @@ FSpline& FSpline::operator=(const FSplineCurves& Other)
 		*NewData = FNewSpline(Other);
 		break;
 	}
+	
+	Version++;
 	
 	return *this;
 }
