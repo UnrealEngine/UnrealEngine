@@ -48,6 +48,8 @@ FExternalProfiler* FActiveExternalProfilerBase::ActiveProfiler = nullptr;
 
 std::atomic<bool> FActiveExternalProfilerBase::bIsRecording = false;
 
+std::atomic<bool> FActiveExternalProfilerBase::bEnableScopedEvents = true;
+
 static FExternalProfiler* FindProfilerByName(TArrayView<FExternalProfiler*> Profilers, FStringView Name)
 {
 	FExternalProfiler** Found = Algo::FindByPredicate(
@@ -142,6 +144,29 @@ bool FActiveExternalProfilerBase::SetActiveProfilerRecording(bool bRecording)
 bool FActiveExternalProfilerBase::IsActiveProfilerRecording()
 {
 	return bIsRecording.load(std::memory_order_relaxed);
+}
+
+void FActiveExternalProfilerBase::EnableScopedEvents(bool bEnable)
+{
+	bool bPreviousEnable = bEnableScopedEvents.exchange(bEnable, std::memory_order_relaxed);
+
+	if (bPreviousEnable == bEnable)
+	{
+		return;
+	}
+
+	FExternalProfiler* Profiler = GetActiveProfiler();
+	if (!Profiler)
+	{
+		return;
+	}
+	
+	Profiler->OnEnableScopedEventsChanged(bEnable);
+}
+
+bool FActiveExternalProfilerBase::AreScopedEventsEnabled()
+{
+	return bEnableScopedEvents.load(std::memory_order_relaxed);
 }
 
 void FScopedExternalProfilerBase::StartScopedTimer( const bool bWantPause )
