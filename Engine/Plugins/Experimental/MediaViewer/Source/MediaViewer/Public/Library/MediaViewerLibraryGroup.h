@@ -47,7 +47,8 @@ public:
 	
 	MEDIAVIEWER_API bool RemoveItemAt(int32 InIndex);
 
-	MEDIAVIEWER_API void Empty();
+	/** Returns the number of elements removed. */
+	MEDIAVIEWER_API int32 Empty();
 
 	/** 
 	 * If true the group's contents are generated dynamically and not saved.

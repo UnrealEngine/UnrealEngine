@@ -134,9 +134,7 @@ int32 FMediaViewerLibrary::EmptyGroup(const FGuid& InGroupId)
 		return 0;
 	}
 
-	const int32 Count = Group->GetItems().Num();
-
-	Group->Empty();
+	const int32 Count = Group->Empty();	
 
 	OnChanged(IMediaViewerLibrary::EChangeType::ItemRemoved);
 
