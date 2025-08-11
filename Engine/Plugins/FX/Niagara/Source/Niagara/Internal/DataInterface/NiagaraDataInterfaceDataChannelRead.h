@@ -90,7 +90,7 @@ public:
 	TObjectPtr<UNiagaraDataChannelAsset> Channel;
 
 	/** Access Context used when accessing NDC data. Controls which of the NDCs internal data it will return for this Interface to read. Can be empty for Systems using bAutoLinkToSpawningNDC. */
-	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (ShowOnlyInnerProperties, EditCondition="!bAutoLinkToSpawningNDC"))
 	FNDCAccessContextInst AccessContext;
 
 	/** If true this DI will attempt to automatically link itself to the NDC it's being spawned by. */

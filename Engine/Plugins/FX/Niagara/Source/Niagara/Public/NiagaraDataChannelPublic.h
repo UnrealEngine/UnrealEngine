@@ -603,11 +603,11 @@ struct FNiagaraDataChannelReference
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = DataChannel)
 	TObjectPtr<UNiagaraDataChannelAsset> DataChannel;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = DataChannel, meta = (ShowOnlyInnerProperties, ShowNDCAccessContextInput))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = DataChannel, meta = (EditCondition = "bCustomAccessContext" , ShowOnlyInnerProperties, ShowNDCAccessContextInput))
 	mutable FNDCAccessContextInst AccessContext;
 
 	/** If true this reference will provide a custom access context. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = DataChannel)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = DataChannel, meta = (InlineEditCondition))
 	bool bCustomAccessContext = false;
 
 private:
