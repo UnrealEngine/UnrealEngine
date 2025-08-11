@@ -4,7 +4,6 @@
 
 #include "DiffPackageWriter.h"
 
-class UCookOnTheFlyServer;
 class FIncrementalValidateMPCollector; 
 namespace UE::Cook { struct FWorkerId; }
 
@@ -126,7 +125,6 @@ protected:
 	TMap<FTopLevelAssetPath, TMap<EPackageStatus, TArray<FName>>> ClassStatusSummary; // Only populated on director
 	TSet<FName> PackageIgnoreList;
 	FString MetadataPath;
-	UCookOnTheFlyServer& COTFS;
 	int32 LoggingSoftMaximum = -1;
 	EPhase Phase = EPhase::AllInOnePhase;
 	ESaveAction SaveAction = ESaveAction::IgnoreResults;

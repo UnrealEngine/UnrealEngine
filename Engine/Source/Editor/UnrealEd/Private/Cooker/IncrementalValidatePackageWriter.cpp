@@ -320,9 +320,8 @@ void FIncrementalValidateMPCollector::ReadAndSyncPackageStatus(FCbObjectView Mes
 FIncrementalValidatePackageWriter::FIncrementalValidatePackageWriter(UCookOnTheFlyServer& InCOTFS,
 	TUniquePtr<ICookedPackageWriter>&& InInner, EPhase InPhase, const FString& ResolvedMetadataPath,
 	UE::Cook::FDeterminismManager* InDeterminismManager)
-	: FDiffPackageWriter(MoveTemp(InInner), InDeterminismManager)
+	: FDiffPackageWriter(InCOTFS, MoveTemp(InInner), InDeterminismManager, FDiffPackageWriter::EReportingMode::NoPackageSummary)
 	, MetadataPath(ResolvedMetadataPath)
-	, COTFS(InCOTFS)
 	, Phase(InPhase)
 {
 	COTFS.RegisterCollector(new FIncrementalValidateMPCollector(this));

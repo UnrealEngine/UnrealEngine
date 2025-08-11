@@ -21,6 +21,7 @@
 #include "ProfilingDebugging/CookStats.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "Serialization/JsonWriter.h"
+#include "Serialization/CompactBinarySerialization.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/LinkerSave.h"
@@ -340,12 +341,80 @@ protected:
 		return GetSanitizedPaths(Result);
 	}
 };
+
+// Responsible for replicating diff stats collected on workers to the director
+class FDiffPackageWriterMPCollector : public UE::Cook::IMPCollector
+{
+public:
+	FDiffPackageWriterMPCollector(FDiffPackageWriter* InOwner) : Owner(InOwner) {}
+
+	virtual FGuid GetMessageType() const { return MessageType; }
+	virtual const TCHAR* GetDebugName() const { return TEXT("DiffPackageWriterMPCollector"); }
+
+	virtual void ClientTickPackage(UE::Cook::FMPCollectorClientTickPackageContext& Context) override;
+	virtual void ServerReceiveMessage(UE::Cook::FMPCollectorServerMessageContext& Context, FCbObjectView Message) override;
+
+public:
+	static FGuid MessageType;
+
+private:
+	FDiffPackageWriter* Owner;
+};
+
+FGuid FDiffPackageWriterMPCollector::MessageType(0x0E2BA390, 0x2D574257, 0xBBD107D7, 0xB5930C79);
+
+// sends the diff stats for the current package to the director, if we have any 
+void FDiffPackageWriterMPCollector::ClientTickPackage(UE::Cook::FMPCollectorClientTickPackageContext& Context)
+{
+	const FDiffPackageWriter::FPackageDiffStats* FoundStats = Owner->PackageDiffStats.Find(Context.GetPackageName());
+	if (FoundStats != nullptr)
+	{
+		FCbWriter Writer;
+		Writer.BeginObject();
+		Writer << "Package" << Context.GetPackageName();
+		Writer << "AssetClass" << FoundStats->AssetClass;
+		Writer << "TotalDiffCount" << FoundStats->TotalDifferences;
+		Writer << "TotalDiffBytes" << FoundStats->TotalSizeDifferenceBytes;
+		Writer.EndObject();
+		Context.AddMessage(Writer.Save().AsObject());
+	}
+}
+
+// receives diff stats from a client
+void FDiffPackageWriterMPCollector::ServerReceiveMessage(UE::Cook::FMPCollectorServerMessageContext& Context, FCbObjectView Message)
+{
+	FDiffPackageWriter::FPackageDiffStats ReceivedStats;
+	FName ReceivedPackageName;
+	bool bReadOK = LoadFromCompactBinary(Message["Package"], ReceivedPackageName);
+	if (bReadOK)
+	{
+		bReadOK = LoadFromCompactBinary(Message["AssetClass"], ReceivedStats.AssetClass);
+	}
+	if (bReadOK)
+	{
+		bReadOK = LoadFromCompactBinary(Message["TotalDiffCount"], ReceivedStats.TotalDifferences);
+	}
+	if (bReadOK)
+	{
+		bReadOK = LoadFromCompactBinary(Message["TotalDiffBytes"], ReceivedStats.TotalSizeDifferenceBytes);
+	}
+	if (bReadOK)
+	{
+		Owner->PackageDiffStats.FindOrAdd(ReceivedPackageName, ReceivedStats);		// Duplicates can be received here, we ignore them
+	}
+	else
+	{
+		UE_LOG(LogCook, Error, TEXT("Failed to read diff status from MP collector"));
+	}
+}
+
 } // namespace UE::DiffWriter
 
 
-FDiffPackageWriter::FDiffPackageWriter(TUniquePtr<ICookedPackageWriter>&& InInner,
-	UE::Cook::FDeterminismManager* InDeterminismManager)
+FDiffPackageWriter::FDiffPackageWriter(UCookOnTheFlyServer& InCOTFS, TUniquePtr<ICookedPackageWriter>&& InInner,
+	UE::Cook::FDeterminismManager* InDeterminismManager, EReportingMode ReportMode)
 	: Inner(MoveTemp(InInner))
+	, COTFS(InCOTFS)
 {
 	AccumulatorGlobals.Reset(new UE::DiffWriter::FAccumulatorGlobals(Inner.Get()));
 
@@ -373,7 +442,6 @@ FDiffPackageWriter::FDiffPackageWriter(TUniquePtr<ICookedPackageWriter>&& InInne
 		AccumulatorGlobals->DetailRecorder = MakeUnique<UE::DiffWriter::FJsonDetailRecorder>(JsonFile);
 	}
 
-
 	ParseCmds();
 
 	Indent = FCString::Spc(FOutputDeviceHelper::FormatLogLine(ELogVerbosity::Warning,
@@ -382,6 +450,22 @@ FDiffPackageWriter::FDiffPackageWriter(TUniquePtr<ICookedPackageWriter>&& InInne
 
 	check(InDeterminismManager);
 	DeterminismManager = InDeterminismManager;
+
+	if (ReportMode == EReportingMode::OutputPackageSummary)
+	{
+		DiffStatCollector = new UE::DiffWriter::FDiffPackageWriterMPCollector(this);
+		COTFS.RegisterCollector(DiffStatCollector);
+		bCollectDiffStats = true;
+	}
+}
+
+FDiffPackageWriter::~FDiffPackageWriter()
+{
+	if (DiffStatCollector != nullptr)
+	{
+		COTFS.UnregisterCollector(DiffStatCollector);
+		DiffStatCollector.SafeRelease();
+	}
 }
 
 void FDiffPackageWriter::ParseCmds()
@@ -524,6 +608,16 @@ void FDiffPackageWriter::WritePackageData(const FPackageInfo& Info, FLargeMemory
 		{
 			bIsDifferent = false;
 		}
+
+		if (bCollectDiffStats)
+		{
+			FPackageDiffStats& DiffStats = PackageDiffStats.Add(Info.PackageName);
+			DiffStats = {
+				.AssetClass = Accumulator.GetAssetClass(),
+				.TotalSizeDifferenceBytes = 0,
+				.TotalDifferences = 0
+			};
+		}
 	}
 	else
 	{
@@ -533,15 +627,82 @@ void FDiffPackageWriter::WritePackageData(const FPackageInfo& Info, FLargeMemory
 
 		Accumulator.OnSecondSaveComplete(LocalInfo.HeaderSize);
 
-		TMap<FName, FArchiveDiffStats> PackageDiffStats;
+		TMap<FName, FArchiveDiffStats> DiffStats;
 		Accumulator.SetDeterminismManager(*DeterminismManager);
-		Accumulator.CompareWithPrevious(CallstackCutoffString, PackageDiffStats);
+		Accumulator.CompareWithPrevious(CallstackCutoffString, DiffStats);
+
+		if (bCollectDiffStats)
+		{
+			FPackageDiffStats* Stats = PackageDiffStats.Find(Info.PackageName);
+			if (Stats)
+			{
+				for (const TPair<FName, FArchiveDiffStats>& DiffStat : DiffStats)
+				{
+					Stats->TotalSizeDifferenceBytes += FMath::Abs(DiffStat.Value.DiffSize);
+					Stats->TotalDifferences += DiffStat.Value.NumDiffs;
+				}
+			}
+		}
+		
 
 		//COOK_STAT(FSavePackageStats::NumberOfDifferentPackages++);
 		//COOK_STAT(FSavePackageStats::MergeStats(PackageDiffStats));
 	}
 
 	Inner->WritePackageData(LocalInfo, ExportsArchive, FileRegions);
+}
+
+TMap<FName, FDiffPackageWriter::FPackageDiffAssetClassSummary> FDiffPackageWriter::GetAssetClassDifferenceSummaries() const
+{
+	TMap<FName, FPackageDiffAssetClassSummary> AllSummaries;
+	for (const TPair<FName, FPackageDiffStats>& PackageDiffStat : PackageDiffStats)
+	{
+		if (PackageDiffStat.Value.TotalDifferences != 0 || PackageDiffStat.Value.TotalSizeDifferenceBytes != 0)
+		{
+			FPackageDiffAssetClassSummary& Summary = AllSummaries.FindOrAdd(PackageDiffStat.Value.AssetClass);
+			Summary.TotalPackageCount++;
+			Summary.TotalPackagesWithDifferences += PackageDiffStat.Value.TotalDifferences > 0 ? 1 : 0;
+			Summary.TotalDifferenceCount += PackageDiffStat.Value.TotalDifferences;
+		}
+	}
+
+	// Sort by package differences + class name
+	AllSummaries.KeySort([](const FName& A, const FName& B) {
+		return A.LexicalLess(B);
+	});
+	AllSummaries.ValueStableSort([](const FPackageDiffAssetClassSummary& A, const FPackageDiffAssetClassSummary& B) {
+		return A.TotalPackagesWithDifferences > B.TotalPackagesWithDifferences;
+	});
+
+	return AllSummaries;
+}
+
+void FDiffPackageWriter::LogAssetClassDiffSummary() const
+{
+	const TMap<FName, FDiffPackageWriter::FPackageDiffAssetClassSummary> AllSummaries = GetAssetClassDifferenceSummaries();
+	if (AllSummaries.Num() > 0)
+	{
+		UE_LOG(LogDiff, Display, TEXT("Differences detected per asset class:"));
+		UE_LOG(LogDiff, Display, TEXT("\tAsset Class | Changed Packages | Avg. Differences per Package"));
+	}
+	for (const TPair<FName, FPackageDiffAssetClassSummary>& AssetClassDifferences : AllSummaries)
+	{
+		const FPackageDiffAssetClassSummary& Stats = AssetClassDifferences.Value;
+		const float AverageDifferenceCount = Stats.TotalDifferenceCount / static_cast<float>(Stats.TotalPackagesWithDifferences);
+		UE_LOG(LogDiff, Display, TEXT("\t%s | %d of %d | %.1f"), 
+			*AssetClassDifferences.Key.ToString(), Stats.TotalPackagesWithDifferences, Stats.TotalPackageCount, AverageDifferenceCount);
+	}
+}
+
+void FDiffPackageWriter::EndCook(const FCookInfo& Info)
+{
+	Inner->EndCook(Info);
+
+	const bool bShouldOutputClassDummary = COTFS.GetCookMode() != ECookMode::CookWorker;	// only the director or single process cook should output summary here
+	if (bShouldOutputClassDummary)
+	{
+		LogAssetClassDiffSummary();
+	}
 }
 
 bool FDiffPackageWriter::IsPackageDiffAllowed() const

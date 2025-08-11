@@ -5740,8 +5740,8 @@ public:
 		switch (DiffMode)
 		{
 		case EDiffMode::DiffOnly:
-			CookedPackageWriter = new FDiffPackageWriter(TUniquePtr<ICookedPackageWriter>(CookedPackageWriter),
-				InDeterminismManager);
+			CookedPackageWriter = new FDiffPackageWriter(COTFS, TUniquePtr<ICookedPackageWriter>(CookedPackageWriter),
+				InDeterminismManager, FDiffPackageWriter::EReportingMode::OutputPackageSummary);
 			bCurrentWriterAllowWrite = false;
 			break;
 		case EDiffMode::IncrementalValidate:
