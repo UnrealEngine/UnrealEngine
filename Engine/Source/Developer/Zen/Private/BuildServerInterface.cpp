@@ -338,7 +338,7 @@ FBuildServiceInstance::RefreshNamespacesAndBuckets(FOnRefreshNamespacesAndBucket
 }
 
 void
-FBuildServiceInstance::ListBuilds(FStringView Namespace, FStringView BucketPrefix, FOnListBuildsComplete&& InOnListBuildsComplete)
+FBuildServiceInstance::ListBuilds(FStringView Namespace, FStringView Bucket, FOnListBuildsComplete&& InOnListBuildsComplete)
 {
 	if (ConnectionState.load(std::memory_order_relaxed) != EConnectionState::ConnectionSucceeded)
 	{
@@ -355,19 +355,15 @@ FBuildServiceInstance::ListBuilds(FStringView Namespace, FStringView BucketPrefi
 	FString OutputFilePath = FPaths::CreateTempFilename(FPlatformProcess::UserTempDir(), TEXT("BuildList"), TEXT(".cbo"));
 	FPaths::MakePlatformFilename(OutputFilePath);
 
-	FString CommandLineArgs = FString::Printf(TEXT("builds list --namespace \"%s\" \"%s\" \"%s\""),
-		*WriteToString<64>(Namespace), *QueryFilePath, *OutputFilePath);
+	FString CommandLineArgs = FString::Printf(TEXT("builds list --namespace \"%s\" --bucket \"%s\" \"%s\" \"%s\""),
+		*WriteToString<64>(Namespace), *WriteToString<64>(Bucket), *QueryFilePath, *OutputFilePath);
 	CommandLineArgs = AddZenUtilityBuildServerArguments(*CommandLineArgs);
 
-	FString BucketRegex = FString::Printf(TEXT("%s.*"), *WriteToString<64>(BucketPrefix));
-
-	auto PreInvoke = [QueryFilePath, BucketRegex](FString& CommandLineArgs)
+	auto PreInvoke = [QueryFilePath](FString& CommandLineArgs)
 	{
 		TUniquePtr<FArchive> QueryFileArchive(IFileManager::Get().CreateFileWriter(*QueryFilePath, FILEWRITE_NoFail));
-
 		FCbWriter Writer;
 		Writer.BeginObject("query");
-		Writer << "bucketRegex" << *BucketRegex;
 		Writer.EndObject();
 		Writer.Save(*QueryFileArchive);
 	};
