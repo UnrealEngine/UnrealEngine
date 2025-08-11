@@ -24,6 +24,7 @@
 #include "UObject/ObjectSaveContext.h"
 
 #if WITH_EDITOR
+#include "ScopedTransaction.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #endif //WITH_EDITOR
 
@@ -44,6 +45,7 @@ DEFINE_STAT(STAT_PoseSearch_PCAKNN);
 DEFINE_STAT(STAT_PoseSearch_VPTree);
 DEFINE_STAT(STAT_PoseSearch_Event);
 
+#define LOCTEXT_NAMESPACE "PoseSearchDatabase"
 
 namespace UE::PoseSearch
 {
@@ -1381,16 +1383,16 @@ void UPoseSearchDatabase::SynchronizeWithExternalDependencies()
 void UPoseSearchDatabase::SynchronizeWithExternalDependencies(TConstArrayView<UAnimSequenceBase*> SequencesBase)
 {
 	// cannot use TSet since FInstancedStruct doesn't implement GetTypeHash
-	TArray<FPoseSearchDatabaseAnimationAsset> NewDatabaseAnimationAssets;
+	TArray<FPoseSearchDatabaseAnimationAsset> NewDatabaseAnimationAssets = DatabaseAnimationAssets;
+	TArray<FPoseSearchDatabaseAnimationAsset> TempDatabaseAnimationAssets;
 
 	// collecting all the database AnimationAsset(s) that don't require synchronization
-	
-	for (FPoseSearchDatabaseAnimationAsset& DatabaseAnimationAsset : DatabaseAnimationAssets)
+	for (FPoseSearchDatabaseAnimationAsset& DatabaseAnimationAsset : NewDatabaseAnimationAssets)
 	{
 		const bool bRequiresSynchronization = DatabaseAnimationAsset.IsSynchronizedWithExternalDependency() && SequencesBase.Contains(DatabaseAnimationAsset.GetAnimationAsset());
 		if (!bRequiresSynchronization)
 		{
-			NewDatabaseAnimationAssets.Add(DatabaseAnimationAsset);
+			TempDatabaseAnimationAssets.Add(DatabaseAnimationAsset);
 		}
 	}
 
@@ -1399,43 +1401,59 @@ void UPoseSearchDatabase::SynchronizeWithExternalDependencies(TConstArrayView<UA
 	{
 		if (SequenceBase)
 		{
-			for (const FAnimNotifyEvent& NotifyEvent : SequenceBase->Notifies)
+			UPackage* SequenceBasePackage = SequenceBase->GetPackage();
+			if (!SequenceBasePackage)
 			{
-				if (const UAnimNotifyState_PoseSearchBranchIn* PoseSearchBranchIn = Cast<UAnimNotifyState_PoseSearchBranchIn>(NotifyEvent.NotifyStateClass))
+				UE_LOG(LogPoseSearch, Warning, TEXT("AnimSequenceBase '%s' cannot be synchronized with PoseSearchDatabase '%s' because it's not in a package"), *SequenceBase->GetName(), *GetName());
+			}
+			else if (SequenceBasePackage->HasAnyFlags(RF_Transient | RF_DuplicateTransient | RF_MirroredGarbage))
+			{
+				UE_LOG(LogPoseSearch, Warning, TEXT("AnimSequenceBase '%s' cannot be synchronized with PoseSearchDatabase '%s' because it's in a package transient or garbaged package"), *SequenceBase->GetName(), *GetName());
+			}
+			else if (SequenceBase->HasAnyFlags(RF_Transient | RF_DuplicateTransient | RF_MirroredGarbage))
+			{
+				UE_LOG(LogPoseSearch, Warning, TEXT("AnimSequenceBase '%s' cannot be synchronized with PoseSearchDatabase '%s' because it's transient or garbaged"), *SequenceBase->GetName(), *GetName());
+			}
+			else
+			{
+				for (const FAnimNotifyEvent& NotifyEvent : SequenceBase->Notifies)
 				{
-					if (PoseSearchBranchIn->Database == this)
+					if (const UAnimNotifyState_PoseSearchBranchIn* PoseSearchBranchIn = Cast<UAnimNotifyState_PoseSearchBranchIn>(NotifyEvent.NotifyStateClass))
 					{
-						auto GetSamplingRange = [](const FAnimNotifyEvent& NotifyEvent, const UAnimSequenceBase* SequenceBase) -> FFloatInterval
+						if (PoseSearchBranchIn->Database == this)
 						{
-							FFloatInterval SamplingRange(NotifyEvent.GetTime(), NotifyEvent.GetTime() + NotifyEvent.GetDuration());
-							if (SamplingRange.Min <= NotifyEvent.TriggerTimeOffset && SamplingRange.Max >= SequenceBase->GetPlayLength() - NotifyEvent.TriggerTimeOffset)
+							auto GetSamplingRange = [](const FAnimNotifyEvent& NotifyEvent, const UAnimSequenceBase* SequenceBase) -> FFloatInterval
 							{
-								SamplingRange = FFloatInterval(0.f, 0.f);
-							}
-							return SamplingRange;
-						};
+								FFloatInterval SamplingRange(NotifyEvent.GetTime(), NotifyEvent.GetTime() + NotifyEvent.GetDuration());
+								if (SamplingRange.Min <= NotifyEvent.TriggerTimeOffset && SamplingRange.Max >= SequenceBase->GetPlayLength() - NotifyEvent.TriggerTimeOffset)
+								{
+									SamplingRange = FFloatInterval(0.f, 0.f);
+								}
+								return SamplingRange;
+							};
 
-						FPoseSearchDatabaseAnimationAsset DatabaseAnimationAsset;
-						DatabaseAnimationAsset.AnimAsset = SequenceBase;
-						DatabaseAnimationAsset.SamplingRange = GetSamplingRange(NotifyEvent, SequenceBase);
-						DatabaseAnimationAsset.BranchInId = PoseSearchBranchIn->GetBranchInId();
-						NewDatabaseAnimationAssets.Add(DatabaseAnimationAsset);
+							FPoseSearchDatabaseAnimationAsset DatabaseAnimationAsset;
+							DatabaseAnimationAsset.AnimAsset = SequenceBase;
+							DatabaseAnimationAsset.SamplingRange = GetSamplingRange(NotifyEvent, SequenceBase);
+							DatabaseAnimationAsset.BranchInId = PoseSearchBranchIn->GetBranchInId();
+							TempDatabaseAnimationAssets.Add(DatabaseAnimationAsset);
+						}
 					}
 				}
 			}
 		}
 	}
 
-	// updating DatabaseAnimationAssets from NewDatabaseAnimationAssets preserving the original sorting
+	// updating NewDatabaseAnimationAssets from TempDatabaseAnimationAssets preserving the original sorting
 	bool bModified = false;
 	for (int32 AnimationAssetIndex = GetNumAnimationAssets() - 1; AnimationAssetIndex >= 0; --AnimationAssetIndex)
 	{
-		FPoseSearchDatabaseAnimationAsset& DatabaseAnimationAsset = DatabaseAnimationAssets[AnimationAssetIndex];
+		FPoseSearchDatabaseAnimationAsset& DatabaseAnimationAsset = NewDatabaseAnimationAssets[AnimationAssetIndex];
 		
 		int32 FoundIndex = -1;
-		for(int i=0; i < NewDatabaseAnimationAssets.Num(); i++)
+		for(int i=0; i < TempDatabaseAnimationAssets.Num(); i++)
 		{
-			const FPoseSearchDatabaseAnimationAssetBase& NewDatabaseAnimationAsset = NewDatabaseAnimationAssets[i];
+			const FPoseSearchDatabaseAnimationAssetBase& NewDatabaseAnimationAsset = TempDatabaseAnimationAssets[i];
 			if (DatabaseAnimationAsset.UpdateFrom(NewDatabaseAnimationAsset))
 			{
 				FoundIndex = i;
@@ -1446,37 +1464,25 @@ void UPoseSearchDatabase::SynchronizeWithExternalDependencies(TConstArrayView<UA
 		
 		if (FoundIndex >= 0)
 		{
-			NewDatabaseAnimationAssets.RemoveAt(FoundIndex); 
+			TempDatabaseAnimationAssets.RemoveAt(FoundIndex); 
 		}
 		else
 		{
-			if (!bModified)
-			{
-				Modify();
-				bModified = true;
-			}
-
-			DatabaseAnimationAssets.RemoveAt(AnimationAssetIndex);
+			NewDatabaseAnimationAssets.RemoveAt(AnimationAssetIndex);
 		}
 	}
 
-	// adding the remaining NewDatabaseAnimationAsset(s) from NewDatabaseAnimationAssets
-	if (!NewDatabaseAnimationAssets.IsEmpty())
+	// adding the remaining TempDatabaseAnimationAsset(s) from TempDatabaseAnimationAssets
+	for (const FPoseSearchDatabaseAnimationAsset& TempDatabaseAnimationAsset : TempDatabaseAnimationAssets)
 	{
-		if (!bModified)
-		{
-			Modify();
-			bModified = true;
-		}
-
-		for (const FPoseSearchDatabaseAnimationAsset& NewDatabaseAnimationAsset : NewDatabaseAnimationAssets)
-		{
-			DatabaseAnimationAssets.Add(NewDatabaseAnimationAsset);
-		}
+		NewDatabaseAnimationAssets.Add(TempDatabaseAnimationAsset);
 	}
 
-	if (bModified)
+	if (DatabaseAnimationAssets != NewDatabaseAnimationAssets)
 	{
+		Modify();
+
+		DatabaseAnimationAssets = NewDatabaseAnimationAssets;
 		NotifySynchronizeWithExternalDependencies();
 	}
 }
@@ -1514,7 +1520,8 @@ void UPoseSearchDatabase::TestSynchronizeWithExternalDependencies()
 void UPoseSearchDatabase::PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext)
 {
 #if WITH_EDITOR
-	// in case the database desynchronized with the UAnimNotifyState_PoseSearchBranchIn referencing it, we need to resyncrhonize
+	FScopedTransaction ScopedTransaction(LOCTEXT("PoseSearchDatabaseSynchronizeWithExternalDependencies", "Pose Search Database Synchronize With External Dependencies"));
+	// in case the database desynchronized with the UAnimNotifyState_PoseSearchBranchIn referencing it, we need to resynchronize
 	SynchronizeWithExternalDependencies();
 #endif
 
@@ -2567,3 +2574,5 @@ void UPoseSearchDatabase::SearchEvent(UE::PoseSearch::FSearchContext& SearchCont
 	SearchContext.Track(this);
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 }
+
+#undef LOCTEXT_NAMESPACE

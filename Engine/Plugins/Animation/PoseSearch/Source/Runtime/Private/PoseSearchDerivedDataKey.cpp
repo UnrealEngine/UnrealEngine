@@ -171,6 +171,7 @@ FArchive& FKeyBuilder::operator<<(FName& Name)
 
 FArchive& FKeyBuilder::TryAddDependency(UObject* Object, bool bAddToPartialKeyHashes)
 {
+	// @todo: add RF_NeedPostLoadSubobjects, RF_NeedInitialization, RF_NeedLoad, RF_WillBeLoaded? 
 	if (Object->HasAnyFlags(RF_NeedPostLoad))
 	{
 		if (bPerformConditionalPostLoad)
@@ -221,19 +222,42 @@ FArchive& FKeyBuilder::operator<<(class UObject*& Object)
 		return *this;
 	}
 
-	if (Object->HasAnyFlags(RF_Transient))
+	if (Object->HasAnyFlags(RF_Transient | RF_MirroredGarbage | RF_NewerVersionExists | RF_BeginDestroyed | RF_FinishDestroyed | RF_DuplicateTransient | RF_NonPIEDuplicateTransient) || IsExcludedType(Object))
 	{
 #if UE_POSE_SEARCH_DERIVED_DATA_LOGGING
-		UE_LOG(LogPoseSearch, Log, TEXT("Transient '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
-#endif
-		return *this;
-	}
-
-	if (IsExcludedType(Object))
-	{
-#if UE_POSE_SEARCH_DERIVED_DATA_LOGGING
-		UE_LOG(LogPoseSearch, Log, TEXT("Excluded '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
-#endif
+		if (Object->HasAnyFlags(RF_Transient))
+		{
+			UE_LOG(LogPoseSearch, Log, TEXT("Transient '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
+		}
+		if (Object->HasAnyFlags(RF_MirroredGarbage))
+		{
+			UE_LOG(LogPoseSearch, Log, TEXT("MirroredGarbage '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
+		}
+		if (Object->HasAnyFlags(RF_NewerVersionExists))
+		{
+			UE_LOG(LogPoseSearch, Log, TEXT("NewerVersionExists '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
+		}
+		if (Object->HasAnyFlags(RF_BeginDestroyed))
+		{
+			UE_LOG(LogPoseSearch, Log, TEXT("BeginDestroyed '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
+		}
+		if (Object->HasAnyFlags(RF_FinishDestroyed))
+		{
+			UE_LOG(LogPoseSearch, Log, TEXT("FinishDestroyed '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
+		}
+		if (Object->HasAnyFlags(RF_DuplicateTransient))
+		{
+			UE_LOG(LogPoseSearch, Log, TEXT("DuplicateTransient '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
+		}
+		if (Object->HasAnyFlags(RF_NonPIEDuplicateTransient))
+		{
+			UE_LOG(LogPoseSearch, Log, TEXT("DuplicateTransient '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
+		}
+		if (IsExcludedType(Object))
+		{
+			UE_LOG(LogPoseSearch, Log, TEXT("Excluded '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
+		}
+#endif // UE_POSE_SEARCH_DERIVED_DATA_LOGGING
 		return *this;
 	}
 
