@@ -800,9 +800,7 @@ namespace
 
 bool AActor::ExecuteConstruction(const FTransform& Transform, const FRotationConversionCache* TransformRotationCache, const FComponentInstanceDataCache* InstanceDataCache, bool bIsDefaultTransform, ESpawnActorScaleMethod TransformScaleMethod)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	check(IsThisNotNull(this, "AActor::ExecuteConstruction") && IsValidChecked(this));
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	check(IsValidChecked(this));
 	check(!HasAnyFlags(RF_BeginDestroyed|RF_FinishDestroyed));
 
 #if WITH_EDITOR
