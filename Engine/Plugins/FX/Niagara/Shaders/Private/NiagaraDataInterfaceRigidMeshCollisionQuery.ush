@@ -54,6 +54,36 @@ void GetNumElements_{ParameterName}(out int OutNumElements)
 	OutNumElements = {ParameterName}_ElementOffsets[NUM_ELEMENTS_INDEX];
 }
 
+void GetBoxElementsStartIndex_{ParameterName}(out int OutStartIndex)
+{
+	OutStartIndex = {ParameterName}_ElementOffsets[BOX_INDEX];
+}
+
+void GetSphereElementsStartIndex_{ParameterName}(out int OutStartIndex)
+{
+	OutStartIndex = {ParameterName}_ElementOffsets[SPHERE_INDEX];
+}
+
+void GetCapsuleElementsStartIndex_{ParameterName}(out int OutStartIndex)
+{
+	OutStartIndex = {ParameterName}_ElementOffsets[CAPSULE_INDEX];
+}
+
+void GetSphereRadius_{ParameterName}(in int ElementIndex, out float OutRadius)
+{
+	OutRadius = {ParameterName}_ElementExtentBuffer[ElementIndex].x;
+}
+
+void GetCapsuleSize_{ParameterName}(in int ElementIndex, out float2 OutSize)
+{
+	OutSize = {ParameterName}_ElementExtentBuffer[ElementIndex].xy;
+}
+
+void GetBoxSize_{ParameterName}(in int ElementIndex, out float3 OutSize)
+{
+	OutSize = {ParameterName}_ElementExtentBuffer[ElementIndex].xyz;
+}
+
 /* -----------------------------------------------------------------
  * Position / Transform utils
  * -----------------------------------------------------------------
