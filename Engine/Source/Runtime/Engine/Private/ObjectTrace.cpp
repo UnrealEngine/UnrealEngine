@@ -433,6 +433,24 @@ void FObjectTrace::OutputView(const UObject* InPlayer, const FSceneView* InView)
 		<< View.AspectRatio(AspectRatio);
 }
 
+void OutputInstanceInternal(const UObject* InOuterObject, uint64 InInstanceId, uint64 InOuterId, UStruct* InType, const FString& InName, const FString& InPathName)
+{
+	// Trace the object's class first
+	TRACE_TYPE(InType);
+
+	UE_TRACE_LOG(Object, Object, ObjectChannel)
+		<< Object.Id(InInstanceId)
+		<< Object.ClassId(FObjectTrace::GetObjectId(InType))
+		<< Object.OuterId(InOuterId)
+		<< Object.Name(*InName, InName.Len())
+		<< Object.Path(*InPathName, InPathName.Len());
+		
+	UE_TRACE_LOG(Object, ObjectLifetimeBegin2, ObjectChannel)
+		<< ObjectLifetimeBegin2.Cycle(FPlatformTime::Cycles64())
+		<< ObjectLifetimeBegin2.RecordingTime(FObjectTrace::GetWorldElapsedTime(InOuterObject->GetWorld()))
+		<< ObjectLifetimeBegin2.Id(InInstanceId);
+}
+
 void FObjectTrace::OutputInstance(const UObject* InOuterObject, uint64 InInstanceId, uint64 InOuterId, UStruct* InType, const FString& InName, const FString& InPathName)
 {
 	if (UE::ObjectTrace::IsTracingDisabledForObject(InOuterObject))
@@ -444,30 +462,27 @@ void FObjectTrace::OutputInstance(const UObject* InOuterObject, uint64 InInstanc
 	{
 		return;
 	}
-
-	// Trace the object's class first
-	TRACE_TYPE(InType);
-
-	UE_TRACE_LOG(Object, Object, ObjectChannel)
-		<< Object.Id(InInstanceId)
-		<< Object.ClassId(GetObjectId(InType))
-		<< Object.OuterId(InOuterId)
-		<< Object.Name(*InName, InName.Len())
-		<< Object.Path(*InPathName, InPathName.Len());
-		
-	UE_TRACE_LOG(Object, ObjectLifetimeBegin2, ObjectChannel)
-		<< ObjectLifetimeBegin2.Cycle(FPlatformTime::Cycles64())
-		<< ObjectLifetimeBegin2.RecordingTime(FObjectTrace::GetWorldElapsedTime(InOuterObject->GetWorld()))
-		<< ObjectLifetimeBegin2.Id(InInstanceId);
+	
+	OutputInstanceInternal(InOuterObject, InInstanceId, InOuterId, InType, InName, InPathName);
 }
+
 
 void FObjectTrace::OutputObject(const UObject* InObject)
 {
-	if (InObject)
+	if (UE::ObjectTrace::IsTracingDisabledForObject(InObject))
+ 	{
+ 		return;
+ 	}
+
+	uint64 InstanceId = GetObjectId(InObject);
+	
+	if (!AddObjectToTracedSet(UE::ObjectTrace::FObjectId{InstanceId}))
 	{
-		OutputObject(InObject->GetOuter());
-		OutputInstance(InObject, GetObjectId(InObject), GetObjectId(InObject->GetOuter()), InObject->GetClass(), InObject->GetFName().ToString(), InObject->GetPathName());
+		return;
 	}
+ 	
+	OutputObject(InObject->GetOuter());
+	OutputInstanceInternal(InObject, InstanceId, GetObjectId(InObject->GetOuter()), InObject->GetClass(), InObject->GetFName().ToString(), InObject->GetPathName());
 }
 
 void FObjectTrace::OutputObjectTransform(const UObject* InObject, const FTransform& InTransform, ETeleportType InTeleportType)
