@@ -14,6 +14,7 @@
 #include "HAL/Thread.h"
 #include "Serialization/CompactBinary.h"
 #include "Templates/Function.h"
+#include "Templates/PimplPtr.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include <atomic>
@@ -21,6 +22,7 @@
 #define UE_API ZEN_API
 
 namespace UE { class IHttpClient; }
+namespace UE::Zen { class FScopeZenService; }
 namespace UE::Zen::Build::Private { class FAccessToken; }
 namespace UE::Zen::Build::Private { struct FBuildTransferState; }
 
@@ -138,6 +140,8 @@ private:
 
 	FRWLock NamespacesAndBucketsLock;
 	TMultiMap<FString, FString> NamespacesAndBuckets;
+
+	TPimplPtr<FScopeZenService> ZenService;
 
 	TMpscQueue<TSharedRef<Private::FBuildTransferState>> BuildTransferThreadStates;
 	FThread BuildTransferThread;

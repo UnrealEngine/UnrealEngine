@@ -31,6 +31,8 @@
 
 #define LOCTEXT_NAMESPACE "StorageServerBuild"
 
+const FString SBuildSelection::EmptyString;
+
 namespace UE::BuildSelection::Internal
 {
 	namespace FBuildGroupIds
@@ -61,9 +63,56 @@ namespace UE::BuildSelection::Internal
 	};
 }
 
+TPair<FRegexPattern, SBuildSelection::FKnownBuildType> SBuildSelection::MakeKnownBuildTypePattern(const FStringView InPattern, EBuildType Type, FText&& InText)
+{
+	FString Pattern(InPattern);
+	return TPair<FRegexPattern, FKnownBuildType>(Pattern, FKnownBuildType{Type, InText});
+}
+
 void SBuildSelection::Construct(const FArguments& InArgs)
 {
 	using namespace UE::BuildSelection::Internal;
+
+	KnownBuildTypePatterns = {
+		// These should be made more constinent and perhaps specified in INI
+		MakeKnownBuildTypePattern(TEXT(".*oplog-?(.*)"), EBuildType::Oplog, LOCTEXT("BuildSelection_BuildType_Oplog", "Cooked Data") ),
+		MakeKnownBuildTypePattern(TEXT(".*packaged-?build-?(.*)"), EBuildType::PackagedBuild, LOCTEXT("BuildSelection_BuildType_PackagedBuild", "Packaged Build")),
+		MakeKnownBuildTypePattern(TEXT(".*staged-?(.*?)-?build.*"), EBuildType::StagedBuild, LOCTEXT("BuildSelection_BuildType_StagedBuild", "Staged Build")),
+		MakeKnownBuildTypePattern(TEXT(".*ugs-?pcb-?(.*)"), EBuildType::EditorPreCompiledBinary, LOCTEXT("BuildSelection_BuildType_PreCompiledBinary", "Editor Pre-compiled Binary")),
+		MakeKnownBuildTypePattern(TEXT(".*installed-?build-?(.*)"), EBuildType::EditorPreCompiledBinary, LOCTEXT("BuildSelection_BuildType_PreCompiledBinary", "Editor Pre-compiled Binary"))
+	};
+
+	FString UserSelectedEngineInstallation;
+	if (ReadSetting(TEXT("UserSelectedEngineInstallation"), UserSelectedEngineInstallation))
+	{
+		if (IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get())
+		{
+			FString UserSelectedRootDir;
+			if (DesktopPlatform->GetEngineRootDirFromIdentifier(UserSelectedEngineInstallation, UserSelectedRootDir))
+			{
+				SetUserSelectedProjectDictionaryRoot(UserSelectedRootDir);
+			}
+		}
+	}
+
+	for (int32 BuildTypeIndex = 0; BuildTypeIndex < (int32)EBuildType::Count; ++BuildTypeIndex)
+	{
+		ReadSetting(LexToString((EBuildType)BuildTypeIndex), TEXT("UserSelectedDestination"), UserSelectedDestinations[BuildTypeIndex]);
+	}
+
+	if (EngineInstallations.IsEmpty())
+	{
+		if (IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get())
+		{
+			DesktopPlatform->EnumerateEngineInstallations(EngineInstallations);
+		}
+	}
+
+	for (const TPair<FString, FString>& EngineInstallation : EngineInstallations)
+	{
+		FallbackProjectDictionary = MakeUnique<FUProjectDictionary>(EngineInstallation.Value);
+		break;
+	}
 
 	ZenServiceInstance = InArgs._ZenServiceInstance;
 	BuildServiceInstance = InArgs._BuildServiceInstance;
@@ -78,10 +127,14 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 		BuildUrl = CurrentBuildVersion.BuildUrl;
 		BuildId = CurrentBuildVersion.BuildId;
 		BuildVersion = CurrentBuildVersion.BuildVersion;
-		BranchName = CurrentBuildVersion.BranchName;
-		BucketFormattedBranchName = SanitizeBucketSegment(BranchName);
+		BranchName = SanitizeBucketSegment(CurrentBuildVersion.BranchName);
 
 		EffectiveCompatibleChangelist = CurrentBuildVersion.GetEffectiveCompatibleChangelist();
+	}
+
+	if (BranchName.IsEmpty())
+	{
+		ReadSetting(TEXT("Branch"), BranchName);
 	}
 
 	for (bool& bAppendBuildNameToDestination : bAppendBuildNameToDestinations)
@@ -115,25 +168,13 @@ SBuildSelection::EBuildType SBuildSelection::GetSelectedBuildType() const
 	{
 		return EBuildType::Unknown;
 	}
-	else if (SelectedBuildType->Contains(TEXT("oplog")))
+	for (const TPair<FRegexPattern, FKnownBuildType>& KnownBuildTypeItem : KnownBuildTypePatterns)
 	{
-		return EBuildType::Oplog;
-	}
-	else if (SelectedBuildType->Contains(TEXT("stagedbuild")) || SelectedBuildType->Contains(TEXT("staged-build")))
-	{
-		return EBuildType::StagedBuild;
-	}
-	else if (SelectedBuildType->Contains(TEXT("packagedbuild")) || SelectedBuildType->Contains(TEXT("packaged-build")))
-	{
-		return EBuildType::PackagedBuild;
-	}
-	else if (SelectedBuildType->Contains(TEXT("ugs-pcb")))
-	{
-		return EBuildType::EditorPreCompiledBinary;
-	}
-	else if (SelectedBuildType->Contains(TEXT("installedbuild")) || SelectedBuildType->Contains(TEXT("installed-build")))
-	{
-		return EBuildType::EditorInstalledBuild;
+		FRegexMatcher Matcher(KnownBuildTypeItem.Key, *SelectedBuildType);
+		if (Matcher.FindNext())
+		{
+			return KnownBuildTypeItem.Value.Type;
+		}
 	}
 	return EBuildType::Unknown;
 }
@@ -222,7 +263,7 @@ void SBuildSelection::RebuildLists()
 			if (BucketSegmentViews.Num() == SegmentIndexNum)
 			{
 				int32 CurrentIndex = Streams.AddUnique(FString(BucketSegmentViews[SegmentIndexStream]));
-				if (!BranchName.IsEmpty() && (Streams[CurrentIndex] == BucketFormattedBranchName))
+				if (!BranchName.IsEmpty() && (Streams[CurrentIndex] == BranchName))
 				{
 					DefaultStreamIndex = CurrentIndex;
 				}
@@ -237,7 +278,7 @@ void SBuildSelection::RebuildLists()
 			});
 		if (!SelectedStream && DefaultStreamListItem)
 		{
-			SelectedStream = *DefaultStreamListItem;
+			SetSelectedStream(*DefaultStreamListItem);
 		}
 		ConformSelection(SelectedStream, StreamList);
 
@@ -253,6 +294,14 @@ void SBuildSelection::RebuildLists()
 				}
 
 				Projects.AddUnique(FString(BucketSegmentViews[SegmentIndexProject]));
+			}
+		}
+
+		if (!SelectedProject)
+		{
+			if (FString PastProject; ReadSetting(TEXT("Project"), PastProject))
+			{
+				SelectedProject = MakeShared<FString>(MoveTemp(PastProject));
 			}
 		}
 		ConvertToSharedPtrs(Projects, ProjectList);
@@ -275,6 +324,14 @@ void SBuildSelection::RebuildLists()
 				}
 
 				BuildTypes.AddUnique(FString(BucketSegmentViews[SegmentIndexBuildType]));
+			}
+		}
+
+		if (!SelectedBuildType)
+		{
+			if (FString PastBuildType; ReadSetting(TEXT("BuildType"), PastBuildType))
+			{
+				SelectedBuildType = MakeShared<FString>(MoveTemp(PastBuildType));
 			}
 		}
 		ConvertToSharedPtrs(BuildTypes, BuildTypeList);
@@ -676,6 +733,12 @@ TSharedRef<SWidget> SBuildSelection::OnGenerateTextBlockFromString(TSharedPtr<FS
 		.Text(FText::FromString(*Item));
 }
 
+TSharedRef<SWidget> SBuildSelection::OnGenerateBuildTypeTextBlockFromString(TSharedPtr<FString> Item)
+{
+	return SNew(STextBlock)
+		.Text(Item ? ConvertBuildTypeToText(*Item) : FText::GetEmpty());
+}
+
 bool SBuildSelection::BuildGroupIsSelectableOrNavigable(FBuildSelectionBuildGroupPtr InItem) const
 {
 	if (!InItem)
@@ -888,7 +951,7 @@ void SBuildSelection::BuildGroupSelectionChanged(FBuildSelectionBuildGroupPtr It
 				]
 			];
 
-		if (++Row > 2)
+		if (++Row > 3)
 		{
 			Column++;
 			Row = 0;
@@ -919,11 +982,53 @@ void SBuildSelection::OnColumnSortModeChanged(const EColumnSortPriority::Type So
 		});
 }
 
-FString& SBuildSelection::GetUserSelectedDestination()
+FText SBuildSelection::ConvertBuildTypeToText(const FString& InBuildType)
+{
+	for (const TPair<FRegexPattern, FKnownBuildType>& KnownBuildTypeItem : KnownBuildTypePatterns)
+	{
+		FRegexMatcher Matcher(KnownBuildTypeItem.Key, InBuildType);
+		if (Matcher.FindNext())
+		{
+			FString OptionalCaptureGroupString = Matcher.GetCaptureGroup(1);
+			if (OptionalCaptureGroupString.IsEmpty())
+			{
+				return KnownBuildTypeItem.Value.UserText;
+			}
+			return FText::Format(LOCTEXT("BuildSelection_KnownBuildTypeWithCaptureGroupFormat", "{0} ({1})"), KnownBuildTypeItem.Value.UserText, FText::FromString(OptionalCaptureGroupString));
+		}
+	}
+
+	return FText::FromString(InBuildType);
+}
+
+void SBuildSelection::SetUserSelectedDestination(const FStringView InDestination)
 {
 	EBuildType BuildType = GetSelectedBuildType();
 	int BuildTypeIndex = (int)BuildType;
-	return UserSelectedDestinations[BuildTypeIndex];
+	UserSelectedDestinations[BuildTypeIndex] = InDestination;
+
+	if (BuildType != EBuildType::Oplog)
+	{
+		if (EngineInstallations.IsEmpty())
+		{
+			if (IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get())
+			{
+				DesktopPlatform->EnumerateEngineInstallations(EngineInstallations);
+			}
+		}
+
+		for (const TPair<FString, FString>& EngineInstallation : EngineInstallations)
+		{
+			if (FPaths::IsUnderDirectory(UserSelectedDestinations[BuildTypeIndex], EngineInstallation.Value))
+			{
+				WriteSetting(TEXT("UserSelectedEngineInstallation"), EngineInstallation.Key);
+				SetUserSelectedProjectDictionaryRoot(EngineInstallation.Value);
+				break;
+			}
+		}
+	}
+
+	WriteSetting(LexToString(BuildType), TEXT("UserSelectedDestination"), InDestination);
 }
 
 FString SBuildSelection::GetUserSelectedDestination() const
@@ -939,6 +1044,12 @@ FString SBuildSelection::GetDefaultDestination() const
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
 	FString ProjectFilename = FUProjectDictionary::GetDefault().GetProjectPathForGame(**SelectedProject);
+
+	if (ProjectFilename.IsEmpty() && UserSelectedProjectDictionary)
+	{
+		ProjectFilename = UserSelectedProjectDictionary->GetProjectPathForGame(**SelectedProject);
+	}
+
 	if (ProjectFilename.IsEmpty())
 	{
 		if (BuildType == EBuildType::Oplog)
@@ -949,6 +1060,11 @@ FString SBuildSelection::GetDefaultDestination() const
 		return PlatformFile.ConvertToAbsolutePathForExternalAppForRead(
 				*FPaths::FPaths::Combine(FPaths::EngineSavedDir(), TEXT("DownloadedBuilds"))
 			);
+	}
+
+	if (ProjectFilename.IsEmpty() && FallbackProjectDictionary)
+	{
+		ProjectFilename = FallbackProjectDictionary->GetProjectPathForGame(**SelectedProject);
 	}
 
 	switch (BuildType)
@@ -973,6 +1089,69 @@ FString SBuildSelection::GetEffectiveDestination() const
 {
 	FString UserSelectedDestination = GetUserSelectedDestination();
 	return UserSelectedDestination.IsEmpty() ? GetDefaultDestination() : UserSelectedDestination;
+}
+
+void SBuildSelection::SetSelectedStream(const TSharedPtr<FString> InSelectedStream)
+{
+	SelectedStream = InSelectedStream;
+	WriteSetting(TEXT("Branch"), *SelectedStream);
+}
+
+void SBuildSelection::SetSelectedProject(const TSharedPtr<FString> InSelectedProject)
+{
+	SelectedProject = InSelectedProject;
+	WriteSetting(TEXT("Project"), *SelectedProject);
+}
+
+void SBuildSelection::SetSelectedBuildType(const TSharedPtr<FString> InBuildType)
+{
+	SelectedBuildType = InBuildType;
+	WriteSetting(TEXT("BuildType"), *SelectedBuildType);
+}
+
+bool SBuildSelection::WriteSetting(const FStringView InSectionName, const FStringView InKeyName, const FStringView InValue)
+{
+	static const FString StoreId = TEXT("Epic Games");
+	static const FString SectionName = TEXT("Unreal Engine/Build Storage");
+	const FString FinalSectionName = InSectionName.IsEmpty() ? SectionName : FPaths::Combine(SectionName, InSectionName);
+	const FString FinalKeyName(InKeyName);
+	FString Value(InValue);
+	return FPlatformMisc::SetStoredValue(TEXT("Epic Games"), FinalSectionName, FinalKeyName, Value);
+}
+
+bool SBuildSelection::WriteSetting(const FStringView InKeyName, const FStringView InValue)
+{
+	return WriteSetting(EmptyString, InKeyName, InValue);
+}
+
+bool SBuildSelection::ReadSetting(const FStringView InSectionName, const FStringView InKeyName, FString& OutValue)
+{
+	static const FString StoreId = TEXT("Epic Games");
+	static const FString SectionName = TEXT("Unreal Engine/Build Storage");
+	const FString FinalSectionName = InSectionName.IsEmpty() ? SectionName : FPaths::Combine(SectionName, InSectionName);
+	const FString FinalKeyName(InKeyName);
+	return FPlatformMisc::GetStoredValue(TEXT("Epic Games"), FinalSectionName, FinalKeyName, OutValue);
+}
+
+bool SBuildSelection::ReadSetting(const FStringView InKeyName, FString& OutValue)
+{
+	return ReadSetting(EmptyString, InKeyName, OutValue);
+}
+
+void SBuildSelection::SetUserSelectedProjectDictionaryRoot(const FStringView InRoot)
+{
+	if (InRoot.IsEmpty())
+	{
+		UserSelectedProjectDictionaryRootDir.Empty();
+		UserSelectedProjectDictionary.Reset();
+	}
+	FString Root(InRoot);
+	FString FullRoot = FPaths::ConvertRelativePathToFull(Root);
+	if (!FPaths::IsSamePath(FullRoot, UserSelectedProjectDictionaryRootDir))
+	{
+		UserSelectedProjectDictionaryRootDir = FullRoot;
+		UserSelectedProjectDictionary = MakeUnique<FUProjectDictionary>(UserSelectedProjectDictionaryRootDir);
+	}
 }
 
 FString SBuildSelection::SanitizeForPath(const FString& InString)
@@ -1035,6 +1214,22 @@ FString SBuildSelection::SanitizeBucketSegment(const FString& InString)
 	return OutString;
 }
 
+const TCHAR* SBuildSelection::LexToString(EBuildType BuildType)
+{
+	static const TCHAR* Strings[] =
+	{
+		TEXT("Oplog"),
+		TEXT("StagedBuild"),
+		TEXT("PackagedBuild"),
+		TEXT("EditorPreCompiledBinary"),
+		TEXT("EditorInstalledBuild"),
+		TEXT("Unknown")
+	};
+	static_assert((int32)(EBuildType::Count) == UE_ARRAY_COUNT(Strings), "SBuildSelection::LexToString must contain a string for each member of EBuildType");
+
+	return Strings[(int32)BuildType];
+}
+
 FReply SBuildSelection::ExploreDestination_OnClicked()
 {
 	if (GetSelectedBuildType() == EBuildType::Oplog)
@@ -1060,17 +1255,19 @@ FReply SBuildSelection::ExploreDestination_OnClicked()
 
 void SBuildSelection::OnOpenDestinationDirectoryClicked()
 {
-	bool bDirectorySelected = false;
-
 	if (IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get())
 	{
 		const FString Title = LOCTEXT("BuildSelection_DestinationDirectoryBrowserTitle", "Choose destination directory").ToString();
 
-		bDirectorySelected = DesktopPlatform->OpenDirectoryDialog(
+		FString NewDestination = GetUserSelectedDestination();
+		if (DesktopPlatform->OpenDirectoryDialog(
 			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
 			Title,
 			GetEffectiveDestination(),
-			GetUserSelectedDestination());
+			NewDestination))
+		{
+			SetUserSelectedDestination(NewDestination);
+		}
 	}
 }
 
@@ -1108,7 +1305,7 @@ TSharedRef<SWidget> SBuildSelection::GetBuildDestinationPanel()
 			})
 			.OnTextCommitted_Lambda([this](const FText& Text, const ETextCommit::Type CommitType)
 			{
-				GetUserSelectedDestination() = Text.ToString();
+				SetUserSelectedDestination(Text.ToString());
 			})
 		]
 		+ SHorizontalBox::Slot()
@@ -1157,7 +1354,7 @@ TSharedRef<SWidget> SBuildSelection::GetBuildDestinationPanel()
 			})
 			.OnTextCommitted_Lambda([this](const FText& Text, const ETextCommit::Type CommitType)
 			{
-				GetUserSelectedDestination() = Text.ToString();
+				SetUserSelectedDestination(Text.ToString());
 			})
 		]
 	]
@@ -1289,7 +1486,7 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 				{
 					if (Item.IsValid() && *Item != *SelectedStream)
 					{
-						SelectedStream = Item;
+						SetSelectedStream(Item);
 						RebuildLists();
 					}
 				})
@@ -1337,7 +1534,7 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 				{
 					if (Item.IsValid() && *Item != *SelectedProject)
 					{
-						SelectedProject = Item;
+						SetSelectedProject(Item);
 						RebuildLists();
 					}
 				})
@@ -1385,17 +1582,21 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 				{
 					if (Item.IsValid() && *Item != *SelectedBuildType)
 					{
-						SelectedBuildType = Item;
+						SetSelectedBuildType(Item);
 						RebuildLists();
 					}
 				})
-				.OnGenerateWidget(this, &SBuildSelection::OnGenerateTextBlockFromString)
+				.OnGenerateWidget(this, &SBuildSelection::OnGenerateBuildTypeTextBlockFromString)
 				[
 					SNew(STextBlock)
 						.MinDesiredWidth(MinDesiredWidth)
 						.Text_Lambda([this]()
 						{
-							return FText::FromString(SelectedBuildType ? **SelectedBuildType : TEXT(""));
+							if (!SelectedBuildType)
+							{
+								return FText::GetEmpty();
+							}
+							return ConvertBuildTypeToText(*SelectedBuildType);
 						})
 				]
 			]

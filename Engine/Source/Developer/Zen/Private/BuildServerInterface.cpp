@@ -597,6 +597,7 @@ FBuildServiceInstance::Initialize()
 #endif
 	ISocketSubsystem::Get();
 	FDesktopPlatformModule::TryGet();
+	ZenService = MakePimpl<FScopeZenService>();
 }
 
 bool

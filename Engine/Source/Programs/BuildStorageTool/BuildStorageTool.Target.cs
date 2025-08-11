@@ -21,7 +21,7 @@ public class BuildStorageToolTarget : TargetRules
 		bCompileNavmeshClusterLinks		= false;
 		bCompileNavmeshSegmentLinks		= false;
 		bCompileRecast					= false;
-		bCompileICU 					= false;
+		bCompileICU 					= true; // Required for regex support
 		bWithLiveCoding					= false;
 		bBuildDeveloperTools			= false;
 		bBuildWithEditorOnlyData		= false;

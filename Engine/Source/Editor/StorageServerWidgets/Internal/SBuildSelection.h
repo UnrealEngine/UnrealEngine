@@ -4,6 +4,7 @@
 
 #include "Experimental/BuildServerInterface.h"
 #include "Experimental/ZenServerInterface.h"
+#include "Internationalization/Regex.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SComboBox.h"
@@ -18,6 +19,7 @@
 
 #define UE_API STORAGESERVERWIDGETS_API
 
+class FUProjectDictionary;
 class SMultiSelectComboBox;
 
 namespace UE::BuildSelection::Internal{ struct FListBuildsState; }
@@ -64,6 +66,12 @@ private:
 		Unknown,
 		Count
 	};
+	struct FKnownBuildType
+	{
+		EBuildType Type;
+		FText UserText;
+	};
+	static TPair<FRegexPattern, FKnownBuildType> MakeKnownBuildTypePattern(const FStringView InPattern, EBuildType Type, FText&& InText);
 	UE_API EBuildType GetSelectedBuildType() const;
 	UE_API void RebuildLists();
 	UE_API void RegenerateBuildGroups(UE::BuildSelection::Internal::FListBuildsState& ListBuildsState);
@@ -71,6 +79,7 @@ private:
 	UE_API void RegenerateActivePlatformFilters();
 	UE_API void ValidateBuildGroupSelection();
 	UE_API TSharedRef<SWidget> OnGenerateTextBlockFromString(TSharedPtr<FString> Item);
+	UE_API TSharedRef<SWidget> OnGenerateBuildTypeTextBlockFromString(TSharedPtr<FString> Item);
 	UE_API bool BuildGroupIsSelectableOrNavigable(TSharedPtr<FBuildGroup> InItem) const;
 	UE_API TSharedRef<ITableRow> GenerateBuildGroupRow(TSharedPtr<FBuildGroup> InItem, const TSharedRef<STableViewBase>& InOwningTable);
 	UE_API TSharedPtr<SWidget> OnGetBuildGroupContextMenuContent() const;
@@ -81,23 +90,45 @@ private:
 	EColumnSortMode::Type GetColumnSortMode(const FName ColumnId) const;
 	void OnColumnSortModeChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode);
 
+	FText ConvertBuildTypeToText(const FString& InBuildType);
 
-	UE_API FString& GetUserSelectedDestination();
+	UE_API void SetUserSelectedDestination(const FStringView InDestination);
 	UE_API FString GetUserSelectedDestination() const;
 	UE_API FString GetDefaultDestination() const;
 	UE_API FString GetEffectiveDestination() const;
+
+	void SetSelectedStream(const TSharedPtr<FString> InSelectedStream);
+	void SetSelectedProject(const TSharedPtr<FString> InSelectedProject);
+	void SetSelectedBuildType(const TSharedPtr<FString> InBuildType);
+
+	bool WriteSetting(FStringView InSectionName, FStringView InKeyName, FStringView InValue);
+	bool WriteSetting(FStringView InKeyName, FStringView InValue);
+	bool ReadSetting(FStringView InSectionName, FStringView InKeyName, FString& OutValue);
+	bool ReadSetting(FStringView InKeyName, FString& OutValue);
+
+	void SetUserSelectedProjectDictionaryRoot(FStringView InRoot);
 
 	static UE_API FString SanitizeForPath(const FString& InString);
 	static UE_API FString SanitizeForZenId(const FString& InString);
 	static UE_API FString SanitizeBucketSegment(const FString& InString);
 
+	static const TCHAR* LexToString(EBuildType BuildType);
+
 	UE_API FReply ExploreDestination_OnClicked();
+
+	static const FString EmptyString;
+
+	TMap<FString, FString> EngineInstallations;
+
+	TUniquePtr<FUProjectDictionary> FallbackProjectDictionary;
+
+	FString UserSelectedProjectDictionaryRootDir;
+	TUniquePtr<FUProjectDictionary> UserSelectedProjectDictionary;
 
 	FString BuildUrl;
 	FString BuildId;
 	FString BuildVersion;
 	FString BranchName;
-	FString BucketFormattedBranchName;
 	int EffectiveCompatibleChangelist = 0;
 
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> ProjectWidget;
@@ -123,6 +154,8 @@ private:
 	TSharedPtr<FString> SelectedProject;
 	TSharedPtr<FString> SelectedBuildType;
 	FString SelectedCommitFilter;
+
+	TArray<TPair<FRegexPattern, FKnownBuildType>> KnownBuildTypePatterns;
 
 	TSharedPtr<SListView<TSharedPtr<SBuildSelection::FBuildGroup, ESPMode::ThreadSafe>>> BuildGroupListView;
 	FName BuildGroupSortByColumn;
