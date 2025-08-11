@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FastGeoStaticMeshComponent.h"
+
+#include "Engine/Engine.h"
 #include "FastGeoContainer.h"
 #include "FastGeoLog.h"
 #include "AI/Navigation/NavCollisionBase.h"
@@ -319,6 +321,11 @@ const TArray<TObjectPtr<UMaterialInterface>>& FFastGeoStaticMeshComponentBase::G
 UStaticMesh* FFastGeoStaticMeshComponentBase::GetStaticMesh() const
 {
 	return GetStaticMeshSceneProxyDesc().StaticMesh;
+}
+
+UObject const* FFastGeoStaticMeshComponentBase::AdditionalStatObject() const
+{
+	return GetStaticMesh();
 }
 
 UMaterialInterface* FFastGeoStaticMeshComponentBase::GetOverlayMaterial() const

@@ -5,6 +5,7 @@
 #include "SplineMeshSceneProxy.h"
 #include "StaticMeshResources.h"
 #include "Components/SplineMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "HAL/ConsoleManager.h"
 
 static TAutoConsoleVariable<bool> CVarSplineMeshFitToSourceMeshBounds(

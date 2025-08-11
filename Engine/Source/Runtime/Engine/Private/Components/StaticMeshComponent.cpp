@@ -2438,11 +2438,6 @@ bool UStaticMeshComponent::HasValidNaniteData() const
 	return Nanite::FNaniteResourcesHelper::HasValidNaniteData(*this);
 }
 
-bool FStaticMeshSceneProxyDesc::HasValidNaniteData() const
-{
-	return Nanite::FNaniteResourcesHelper::HasValidNaniteData(*this);
-}
-
 bool UStaticMeshComponent::UseNaniteOverrideMaterials(bool bDoingMaterialAudit) const
 {
 	return Nanite::FNaniteResourcesHelper::UseNaniteOverrideMaterials(*this, bDoingMaterialAudit);
@@ -2451,11 +2446,6 @@ bool UStaticMeshComponent::UseNaniteOverrideMaterials(bool bDoingMaterialAudit) 
 bool UStaticMeshComponent::UseNaniteOverrideMaterials() const
 {
 	return UseNaniteOverrideMaterials(false);
-}
-
-bool FStaticMeshSceneProxyDesc::UseNaniteOverrideMaterials(bool bDoingMaterialAudit) const
-{
-	return Nanite::FNaniteResourcesHelper::UseNaniteOverrideMaterials(*this, bDoingMaterialAudit);	
 }
 
 void UStaticMeshComponent::SetForcedLodModel(int32 NewForcedLodModel)
@@ -2909,27 +2899,6 @@ UMaterialInterface* UStaticMeshComponent::GetEditorMaterial(int32 MaterialIndex)
 void UStaticMeshComponent::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
 {
 	FStaticMeshComponentHelper::GetUsedMaterials(*this, OutMaterials, bGetDebugMaterials);
-}
-
-void FStaticMeshSceneProxyDesc::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
-{
-	FStaticMeshComponentHelper::GetUsedMaterials(*this, OutMaterials, bGetDebugMaterials);
-}
-
-// Deprecated in 5.7
-FMaterialRelevance FStaticMeshSceneProxyDesc::GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const
-{
-	return GetMaterialRelevance(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
-}
-
-FMaterialRelevance FStaticMeshSceneProxyDesc::GetMaterialRelevance(EShaderPlatform InShaderPlatform) const
-{
-	if (bUseProvidedMaterialRelevance)
-	{
-		return MaterialRelevance;
-	}
-
-	return FMeshComponentHelper::GetMaterialRelevance(*this, InShaderPlatform);
 }
 
 #if WITH_EDITOR

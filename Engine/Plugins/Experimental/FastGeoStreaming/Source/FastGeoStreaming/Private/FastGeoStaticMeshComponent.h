@@ -38,7 +38,7 @@ public:
 	bool HasValidNaniteData() const;
 	bool UseNaniteOverrideMaterials(bool bDoingMaterialAudit) const;
 	bool ShouldCreateNaniteProxy(Nanite::FMaterialAudit* OutNaniteMaterials) const;
-	virtual UObject const* AdditionalStatObject() const override { return GetStaticMesh(); }
+	virtual UObject const* AdditionalStatObject() const override;
 	bool IsReverseCulling() const;
 	bool IsDisallowNanite() const;
 	bool IsForceDisableNanite() const;

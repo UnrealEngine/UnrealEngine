@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StaticMeshStateStreamImpl.h"
+#include "Engine/StaticMesh.h"
 #include "ScenePrivate.h"
 #include "StateStreamCreator.h"
 #include "StaticMeshSceneProxy.h"
