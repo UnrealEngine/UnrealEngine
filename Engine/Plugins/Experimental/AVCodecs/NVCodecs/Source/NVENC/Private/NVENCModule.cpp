@@ -77,9 +77,6 @@ public:
 			::RegisterPermutationsOf<FVideoEncoderNVENCCUDA>
 			::With<
 				FVideoResourceCUDA,
-#if PLATFORM_WINDOWS
-				FVideoResourceD3D12,
-#endif
 				FVideoResourceVulkan>
 			::And<FVideoEncoderConfigNVENC, FVideoEncoderConfigH264>(
 				[CheckCodecSupport](TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance)
@@ -95,9 +92,6 @@ public:
 			::RegisterPermutationsOf<FVideoEncoderNVENCCUDA>
 			::With<
 				FVideoResourceCUDA,
-#if PLATFORM_WINDOWS
-				FVideoResourceD3D12,
-#endif
 				FVideoResourceVulkan>
 			::And<FVideoEncoderConfigNVENC, FVideoEncoderConfigH265>(
 				[CheckCodecSupport](TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance)
@@ -113,9 +107,6 @@ public:
 			::RegisterPermutationsOf<FVideoEncoderNVENCCUDA>
 			::With<
 				FVideoResourceCUDA,
-#if PLATFORM_WINDOWS
-				FVideoResourceD3D12,
-#endif
 				FVideoResourceVulkan>
 			::And<FVideoEncoderConfigNVENC, FVideoEncoderConfigAV1>(
 				[CheckCodecSupport](TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance)
@@ -164,6 +155,42 @@ public:
 					static bool bSupportsCodec = CheckCodecSupport(NewDevice, NV_ENC_CODEC_AV1_GUID);
 
 					return FAPI::Get<FNVENC>().IsValid() && NewDevice->HasContext<FVideoContextD3D11>() && bSupportsCodec;
+				});
+
+		FVideoEncoder
+			::RegisterPermutationsOf<FVideoEncoderNVENCD3D12>
+			::With<FVideoResourceD3D12>
+			::And<FVideoEncoderConfigNVENC, FVideoEncoderConfigH264>(
+				[CheckCodecSupport](TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance)
+				{
+					// static local because we don't want to constantly create new encoder sessions every time we query codec support
+					static bool bSupportsCodec = CheckCodecSupport(NewDevice, NV_ENC_CODEC_H264_GUID);
+
+					return FAPI::Get<FNVENC>().IsValid() && NewDevice->HasContext<FVideoContextD3D12>() && bSupportsCodec;
+				});
+
+		FVideoEncoder
+			::RegisterPermutationsOf<FVideoEncoderNVENCD3D12>
+			::With<FVideoResourceD3D12>
+			::And<FVideoEncoderConfigNVENC, FVideoEncoderConfigH265>(
+				[CheckCodecSupport](TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance)
+				{
+					// static local because we don't want to constantly create new encoder sessions every time we query codec support
+					static bool bSupportsCodec = CheckCodecSupport(NewDevice, NV_ENC_CODEC_HEVC_GUID);
+
+					return FAPI::Get<FNVENC>().IsValid() && NewDevice->HasContext<FVideoContextD3D12>() && bSupportsCodec;
+				});
+
+		FVideoEncoder
+			::RegisterPermutationsOf<FVideoEncoderNVENCD3D12>
+			::With<FVideoResourceD3D12>
+			::And<FVideoEncoderConfigNVENC, FVideoEncoderConfigAV1>(
+				[CheckCodecSupport](TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance)
+				{
+					// static local because we don't want to constantly create new encoder sessions every time we query codec support
+					static bool bSupportsCodec = CheckCodecSupport(NewDevice, NV_ENC_CODEC_AV1_GUID);
+
+					return FAPI::Get<FNVENC>().IsValid() && NewDevice->HasContext<FVideoContextD3D12>() && bSupportsCodec;
 				});
 #endif // PLATFORM_WINDOWS
 	

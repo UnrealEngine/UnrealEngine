@@ -1,15 +1,24 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Video/Encoders/VideoEncoderNVENC.h"
+#include "Templates/AlignmentTemplates.h"
 
-FEncoderNVENC::~FEncoderNVENC()
+FAVResult FEncoderNVENC::Open(TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance, NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS& SessionParams)
 {
 	Close();
-}
 
-bool FEncoderNVENC::IsOpen() const
-{
-	return Encoder != nullptr;
+	SessionDeviceType = SessionParams.deviceType;
+	SessionDevice = SessionParams.device;
+
+	NVENCSTATUS const Result = FAPI::Get<FNVENC>().nvEncOpenEncodeSessionEx(&const_cast<NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS&>(SessionParams), &Encoder);
+	if (Result != NV_ENC_SUCCESS)
+	{
+		Close();
+
+		return FAVResult(EAVResult::ErrorCreating, TEXT("Failed to create encoder"), TEXT("NVENC"), Result);
+	}
+
+	return EAVResult::Success;
 }
 
 FAVResult FEncoderNVENC::ReOpen()
@@ -27,69 +36,13 @@ FAVResult FEncoderNVENC::ReOpen()
 	{
 		Close();
 
-		return FAVResult(EAVResult::ErrorCreating, TEXT("Failed to re-create encoder"), TEXT("NVENC"), Result);
+		return FAVResult(EAVResult::ErrorCreating, TEXT("Failed to re-create encoder"), TEXT("NVENC-CUDA"), Result);
 	}
 
 	return EAVResult::Success;
 }
 
-FAVResult FEncoderNVENC::Open(TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance, TFunction<void(NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS&)> SetupEncoderSessionFunc)
-{
-	Close();
-
-	NV_ENC_STRUCT(NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS, SessionParams);
-	SessionParams.apiVersion = NVENCAPI_VERSION;
-
-	SetupEncoderSessionFunc(SessionParams);
-
-	SessionDeviceType = SessionParams.deviceType;
-	SessionDevice = SessionParams.device;
-
-	NVENCSTATUS const Result = FAPI::Get<FNVENC>().nvEncOpenEncodeSessionEx(&const_cast<NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS&>(SessionParams), &Encoder);
-	if (Result != NV_ENC_SUCCESS)
-	{
-		Close();
-
-		return FAVResult(EAVResult::ErrorCreating, TEXT("Failed to create encoder"), TEXT("NVENC"), Result);
-	}
-
-	return EAVResult::Success;
-}
-
-void FEncoderNVENC::Close()
-{
-	if (IsOpen())
-	{
-		if (Buffer != nullptr)
-		{
-			NVENCSTATUS const Result = FAPI::Get<FNVENC>().nvEncDestroyBitstreamBuffer(Encoder, Buffer);
-			if (Result != NV_ENC_SUCCESS)
-			{
-				FAVResult::Log(EAVResult::ErrorDestroying, TEXT("Failed to destroy output buffer"), TEXT("NVENC"), Result);
-			}
-
-			Buffer = nullptr;
-		}
-
-		if (Encoder != nullptr)
-		{
-			NVENCSTATUS const Result = FAPI::Get<FNVENC>().nvEncDestroyEncoder(Encoder);
-			if (Result != NV_ENC_SUCCESS)
-			{
-				FAVResult::Log(EAVResult::ErrorDestroying, TEXT("Failed to destroy encoder"), TEXT("NVENC"), Result);
-			}
-
-			Encoder = nullptr;
-		}
-	}
-}
-
-bool FEncoderNVENC::IsInitialized() const
-{
-	return IsOpen() && Buffer != nullptr;
-}
-
-FAVResult FEncoderNVENC::ApplyConfig(FVideoEncoderConfigNVENC const& AppliedConfig, FVideoEncoderConfigNVENC& PendingConfig, TFunction<FAVResult()> ApplyConfigFunc)
+FAVResult FEncoderNVENC::ApplyConfig(FVideoEncoderConfigNVENC const& AppliedConfig, FVideoEncoderConfigNVENC& PendingConfig)
 {
 	if (IsOpen())
 	{
@@ -145,25 +98,25 @@ FAVResult FEncoderNVENC::ApplyConfig(FVideoEncoderConfigNVENC const& AppliedConf
 
 			if (!IsInitialized())
 			{
-				NVENCSTATUS Result = FAPI::Get<FNVENC>().nvEncInitializeEncoder(Encoder, &const_cast<FVideoEncoderConfigNVENC&>(PendingConfig));
-				if (Result != NV_ENC_SUCCESS)
 				{
-					return FAVResult(EAVResult::ErrorCreating, TEXT("Failed to initialize encoder"), TEXT("NVENC"), Result);
+					NVENCSTATUS Result = FAPI::Get<FNVENC>().nvEncInitializeEncoder(Encoder, &const_cast<FVideoEncoderConfigNVENC&>(PendingConfig));
+					if (Result != NV_ENC_SUCCESS)
+					{
+						return FAVResult(EAVResult::ErrorCreating, TEXT("Failed to initialize encoder"), TEXT("NVENC"), Result);
+					}
 				}
 
-				NV_ENC_STRUCT(NV_ENC_CREATE_BITSTREAM_BUFFER, CreateBuffer);
-
-				Result = FAPI::Get<FNVENC>().nvEncCreateBitstreamBuffer(Encoder, &CreateBuffer);
-				if (Result != NV_ENC_SUCCESS)
 				{
-					return FAVResult(EAVResult::ErrorCreating, TEXT("Failed to create output buffer"), TEXT("NVENC"), Result);
+					FAVResult const Result = OnPostInitialization(PendingConfig);
+					if (Result.IsNotSuccess())
+					{
+						return Result;
+					}
 				}
-
-				Buffer = CreateBuffer.bitstreamBuffer;
 			}
 		}
 
-		return ApplyConfigFunc();
+		return EAVResult::Success;
 	}
 
 	return FAVResult(EAVResult::ErrorInvalidState, TEXT("Encoder not open"), TEXT("NVENC"));
@@ -211,132 +164,12 @@ void FEncoderNVENC::SetMaxResolution(FVideoEncoderConfigNVENC& PendingConfig)
 	{
 		GetMaxDeviceEncodeResolution(PendingConfig);
 
-		PendingConfig.maxEncodeWidth = FMath::Min(PendingConfig.maxEncodeWidth, MaxDeviceEncodeWidth);
-		PendingConfig.maxEncodeHeight = FMath::Min(PendingConfig.maxEncodeHeight, MaxDeviceEncodeHeight);
+		PendingConfig.maxEncodeWidth = bHasMaxDeviceResolution ? MaxDeviceEncodeWidth : PendingConfig.maxEncodeWidth;
+		PendingConfig.maxEncodeHeight = bHasMaxDeviceResolution ? MaxDeviceEncodeHeight : PendingConfig.maxEncodeHeight;
 	}
 }
 
-FAVResult FEncoderNVENC::SendFrame(TSharedPtr<FVideoResource> const& Resource, uint32 Timestamp, bool bForceKeyframe, TFunction<FAVResult()> ApplyConfigFunc, TFunction<void(NV_ENC_REGISTER_RESOURCE&)> SetResourceToRegisterFunc)
-{
-	if (IsOpen())
-	{
-		FAVResult AVResult = ApplyConfigFunc();
-		if (AVResult.IsNotSuccess())
-		{
-			return AVResult;
-		}
-
-		NV_ENC_STRUCT(NV_ENC_MAP_INPUT_RESOURCE, MapResource);
-		NV_ENC_STRUCT(NV_ENC_REGISTER_RESOURCE, RegisterResource);
-		NV_ENC_STRUCT(NV_ENC_PIC_PARAMS, Picture);
-
-		NVENCSTATUS Result;
-		if (Resource.IsValid())
-		{
-			TAVResult<NV_ENC_BUFFER_FORMAT> const ConvertedPixelFormat = FVideoEncoderConfigNVENC::ConvertFormat(Resource->GetFormat());
-			if (ConvertedPixelFormat.IsNotSuccess())
-			{
-				return ConvertedPixelFormat;
-			}
-
-			// START DEBUG
-#if DEBUG_DUMP_TO_DISK
-			{
-				TArray64<uint8> OutData;
-
-				Resource->ReadData(OutData);
-
-				FString SaveName = FString::Printf(TEXT("%s/DumpInput/image%05d.%s"), *FPaths::ProjectSavedDir(), Timestamp, ConvertedPixelFormat == NV_ENC_BUFFER_FORMAT_NV12 ? TEXT("nv12") : TEXT("p016"));
-
-				FFileHelper::SaveArrayToFile(OutData, *SaveName);
-			}
-#endif
-			// END DEBUG
-
-			SetResourceToRegisterFunc(RegisterResource);
-			RegisterResource.width = Resource->GetWidth();
-			RegisterResource.height = Resource->GetHeight();
-			RegisterResource.pitch = Resource->GetStride();
-			RegisterResource.bufferFormat = ConvertedPixelFormat;
-			RegisterResource.bufferUsage = NV_ENC_INPUT_IMAGE;
-
-			Result = FAPI::Get<FNVENC>().nvEncRegisterResource(Encoder, &RegisterResource);
-			if (Result != NV_ENC_SUCCESS)
-			{
-				return FAVResult(EAVResult::ErrorMapping, TEXT("Failed to register frame resource"), TEXT("NVENC"), Result);
-			}
-
-			MapResource.registeredResource = RegisterResource.registeredResource;
-
-			Result = FAPI::Get<FNVENC>().nvEncMapInputResource(Encoder, &MapResource);
-			if (Result != NV_ENC_SUCCESS)
-			{
-				return FAVResult(EAVResult::ErrorMapping, TEXT("Failed to map frame resource"), TEXT("NVENC"), Result);
-			}
-
-			Picture.inputWidth = RegisterResource.width;
-			Picture.inputHeight = RegisterResource.height;
-			Picture.inputPitch = RegisterResource.pitch;
-			Picture.inputBuffer = MapResource.mappedResource;
-			Picture.bufferFmt = MapResource.mappedBufferFmt;
-			Picture.pictureStruct = NV_ENC_PIC_STRUCT_FRAME;
-			Picture.inputTimeStamp = Timestamp;
-
-			if (bForceKeyframe)
-			{
-				Picture.encodePicFlags |= NV_ENC_PIC_FLAG_FORCEIDR;
-			}
-		}
-		else
-		{
-			Picture.encodePicFlags = NV_ENC_PIC_FLAG_EOS;
-		}
-
-		if (Resource.IsValid())
-		{
-			Resource->Lock();
-		}
-
-		AVResult = SendFrame(Picture);
-
-		if (Resource.IsValid())
-		{
-			Resource->Unlock();
-		}
-
-		if (MapResource.mappedResource != nullptr)
-		{
-			Result = FAPI::Get<FNVENC>().nvEncUnmapInputResource(Encoder, MapResource.mappedResource);
-			if (Result != NV_ENC_SUCCESS)
-			{
-				FAVResult const UnmapResult = FAVResult(EAVResult::ErrorUnmapping, TEXT("Failed to unmap frame resource"), TEXT("NVENC"), Result);
-				if (UnmapResult < AVResult)
-				{
-					AVResult = UnmapResult;
-				}
-			}
-		}
-
-		if (RegisterResource.registeredResource != nullptr)
-		{
-			Result = FAPI::Get<FNVENC>().nvEncUnregisterResource(Encoder, RegisterResource.registeredResource);
-			if (Result != NV_ENC_SUCCESS)
-			{
-				FAVResult const UnmapResult = FAVResult(EAVResult::ErrorUnmapping, TEXT("Failed to unregister frame resource"), TEXT("NVENC"), Result);
-				if (UnmapResult < AVResult)
-				{
-					AVResult = UnmapResult;
-				}
-			}
-		}
-
-		return AVResult;
-	}
-
-	return FAVResult(EAVResult::ErrorInvalidState, TEXT("Encoder not open"), TEXT("NVENC"));
-}
-
-FAVResult FEncoderNVENC::SendFrame(NV_ENC_PIC_PARAMS Input)
+FAVResult FEncoderNVENC::SendFrame(NV_ENC_PIC_PARAMS& Input, NV_ENC_LOCK_BITSTREAM& BitstreamLock)
 {
 	if (IsOpen())
 	{
@@ -352,19 +185,12 @@ FAVResult FEncoderNVENC::SendFrame(NV_ENC_PIC_PARAMS Input)
 		}
 		else
 		{
-			if (Input.outputBitstream == nullptr)
-			{
-				Input.outputBitstream = Buffer;
-			}
 
 			NVENCSTATUS Result = FAPI::Get<FNVENC>().nvEncEncodePicture(Encoder, &Input);
 			if (Result != NV_ENC_SUCCESS)
 			{
 				return FAVResult(EAVResult::Error, TEXT("Error encoding picture"), TEXT("NVENC"), Result);
 			}
-
-			NV_ENC_STRUCT(NV_ENC_LOCK_BITSTREAM, BitstreamLock);
-			BitstreamLock.outputBitstream = Buffer;
 
 			Result = FAPI::Get<FNVENC>().nvEncLockBitstream(Encoder, &BitstreamLock);
 			if (Result != NV_ENC_SUCCESS)
@@ -397,28 +223,86 @@ FAVResult FEncoderNVENC::SendFrame(NV_ENC_PIC_PARAMS Input)
 	return FAVResult(EAVResult::ErrorInvalidState, TEXT("Encoder not open"), TEXT("NVENC"));
 }
 
-#if PLATFORM_WINDOWS
-FAVResult FEncoderNVENC::SendFrameD3D11(TRefCountPtr<ID3D11Device> Device, TSharedPtr<FVideoResourceD3D11> const& Resource, uint32 Timestamp, bool bForceKeyframe, TFunction<FAVResult()> ApplyConfigFunc)
+FAVResult FEncoderNVENC::ReceivePacket(FVideoPacket& OutPacket)
 {
-	TRefCountPtr<ID3D11Texture2D>& Tex = const_cast<TRefCountPtr<ID3D11Texture2D>&>(Resource->GetRaw());
-
-	// Very important: We create a new device for NVENC - we must share out D3D11 texture with the new device by "Opening" it to that device.
-	HRESULT Result = Device->OpenSharedResource(Resource->GetSharedHandle(), __uuidof(ID3D11Texture2D), (void**)(Tex.GetInitReference()));
-	if (Result != S_OK)
+	if (IsOpen())
 	{
-		return FAVResult(EAVResult::Fatal, TEXT("Failed to open shared handle."), TEXT("NVENC"), Result);
+		if (Packets.Dequeue(OutPacket))
+		{
+			return EAVResult::Success;
+		}
+		
+		return EAVResult::PendingInput;
 	}
-
-	return SendFrame(Resource, Timestamp, bForceKeyframe, ApplyConfigFunc, [Resource](NV_ENC_REGISTER_RESOURCE& RegisterResource) {
-		RegisterResource.resourceType = NV_ENC_INPUT_RESOURCE_TYPE_DIRECTX;
-		RegisterResource.resourceToRegister = Resource->GetRaw();
-	});
+	
+	return FAVResult(EAVResult::ErrorInvalidState, TEXT("Encoder not open"), TEXT("NVENC"));
 }
 
+FAVResult FEncoderNVENC::RegisterResource(NV_ENC_REGISTER_RESOURCE& OutRegisterResource, NV_ENC_INPUT_RESOURCE_TYPE ResourceType, NV_ENC_BUFFER_FORMAT ResourceFormat, void* Resource, uint32 Width, uint32 Height, uint32 Stride, NV_ENC_BUFFER_USAGE BufferUsage)
+{
+	OutRegisterResource.resourceType = ResourceType;
+	OutRegisterResource.resourceToRegister = Resource;
+	OutRegisterResource.width = Width;
+	OutRegisterResource.height = Height;
+	OutRegisterResource.pitch = Stride;
+	OutRegisterResource.bufferFormat = ResourceFormat;
+	OutRegisterResource.bufferUsage = BufferUsage;
+
+	NVENCSTATUS Result = FAPI::Get<FNVENC>().nvEncRegisterResource(Encoder, &OutRegisterResource);
+	if (Result != NV_ENC_SUCCESS)
+	{
+		return FAVResult(EAVResult::ErrorMapping, TEXT("Failed to register frame resource"), TEXT("NVENC"), Result);
+	}
+
+	return EAVResult::Success;
+}
+
+FAVResult FEncoderNVENC::UnregisterResource(NV_ENC_REGISTERED_PTR RegisteredResource)
+{
+	if (RegisteredResource != nullptr)
+	{
+		NVENCSTATUS Result = FAPI::Get<FNVENC>().nvEncUnregisterResource(Encoder, RegisteredResource);
+		if (Result != NV_ENC_SUCCESS)
+		{
+			return FAVResult(EAVResult::ErrorUnmapping, TEXT("Failed to unregister frame resource"), TEXT("NVENC"), Result);
+		}
+	}
+
+	return EAVResult::Success;
+}
+
+FAVResult FEncoderNVENC::MapResource(NV_ENC_MAP_INPUT_RESOURCE& OutMapResource, NV_ENC_REGISTERED_PTR RegisteredResource)
+{
+	OutMapResource.registeredResource = RegisteredResource;
+
+	NVENCSTATUS Result = FAPI::Get<FNVENC>().nvEncMapInputResource(Encoder, &OutMapResource);
+	if (Result != NV_ENC_SUCCESS)
+	{
+		return FAVResult(EAVResult::ErrorMapping, TEXT("Failed to map frame resource"), TEXT("NVENC"), Result);
+	}
+
+	return EAVResult::Success;
+}
+
+FAVResult FEncoderNVENC::UnmapResource(NV_ENC_INPUT_PTR MappedResource)
+{
+	if (MappedResource != nullptr)
+	{
+		NVENCSTATUS Result = FAPI::Get<FNVENC>().nvEncUnmapInputResource(Encoder, MappedResource);
+		if (Result != NV_ENC_SUCCESS)
+		{
+			return FAVResult(EAVResult::ErrorUnmapping, TEXT("Failed to unmap frame resource"), TEXT("NVENC"), Result);
+		}
+	}
+
+	return EAVResult::Success;
+}
+
+#if PLATFORM_WINDOWS
 /**
  * @returns The FString version of HRESULT error message so we can log it.
  **/
-const FString AVGetComErrorDescription(HRESULT Res)
+const FString AVUtils::AVGetComErrorDescription(HRESULT Res)
 {
 	const uint32 BufSize = 4096;
 	WIDECHAR	 Buffer[4096];
@@ -437,73 +321,4 @@ const FString AVGetComErrorDescription(HRESULT Res)
 		return TEXT("[cannot find error description]");
 	}
 }
-
-/**
- * You may be asking yourself, why on Earth would we need to create a seperate D3D11 device when using NVENC?
- * Well, it basically comes down to the D3D11 device created by Unreal Engine is not compatible with NVENC due to sdk version changes (we think?)
- * and Unreal Engine is in no hurry to bump D3D11 version - so we create out own device. This works only because
- * the D3D11 textures we are using are created as shared resources and accessed through shared handles.
- * Without this chicainery the D3D11 device will be ejected and Unreal Engine and NVENC will crash.
- */
-FAVResult FEncoderNVENC::CreateD3D11Device(TSharedRef<FAVDevice> const& InDevice, TRefCountPtr<ID3D11Device>& OutEncoderDevice, TRefCountPtr<ID3D11DeviceContext>& OutEncoderDeviceContext)
-{
-	TRefCountPtr<IDXGIDevice>  DXGIDevice;
-	TRefCountPtr<IDXGIAdapter> Adapter;
-
-	HRESULT Result = InDevice->GetContext<FVideoContextD3D11>()->Device->QueryInterface(__uuidof(IDXGIDevice), (void**)DXGIDevice.GetInitReference());
-	if (Result != S_OK)
-	{
-		return FAVResult(EAVResult::Fatal, FString::Printf(TEXT("ID3D11Device::QueryInterface() failed 0x%X - %s."), (uint32)Result, *AVGetComErrorDescription(Result)), TEXT("D3D11"));
-	}
-	else if ((Result = DXGIDevice->GetAdapter(Adapter.GetInitReference())) != S_OK)
-	{
-		return FAVResult(EAVResult::Fatal, FString::Printf(TEXT("DXGIDevice::GetAdapter() failed 0x%X - %s."), (uint32)Result, *AVGetComErrorDescription(Result)), TEXT("D3D11"));
-	}
-
-	uint32			  DeviceFlags = 0;
-	D3D_FEATURE_LEVEL FeatureLevel = D3D_FEATURE_LEVEL_11_0;
-	D3D_FEATURE_LEVEL ActualFeatureLevel;
-
-	if ((Result = D3D11CreateDevice(
-			 Adapter,
-			 D3D_DRIVER_TYPE_UNKNOWN,
-			 NULL,
-			 DeviceFlags,
-			 &FeatureLevel,
-			 1,
-			 D3D11_SDK_VERSION,
-			 OutEncoderDevice.GetInitReference(),
-			 &ActualFeatureLevel,
-			 OutEncoderDeviceContext.GetInitReference()))
-		!= S_OK)
-	{
-		return FAVResult(EAVResult::Fatal, FString::Printf(TEXT("D3D11CreateDevice() failed 0x%X - %s."), (uint32)Result, *AVGetComErrorDescription(Result)), TEXT("D3D11"));
-	}
-
-	return FAVResult(EAVResult::Success, TEXT("Created D3D11 device for NVENC."), TEXT("D3D11"));
-}
-
-#endif // PLATFORM_WINDOWS
-
-FAVResult FEncoderNVENC::SendFrameCUDA(TSharedPtr<FVideoResourceCUDA> const& Resource, uint32 Timestamp, bool bForceKeyframe, TFunction<FAVResult()> ApplyConfigFunc)
-{
-	return SendFrame(Resource, Timestamp, bForceKeyframe, ApplyConfigFunc, [Resource](NV_ENC_REGISTER_RESOURCE& RegisterResource) {
-		RegisterResource.resourceType = NV_ENC_INPUT_RESOURCE_TYPE_CUDAARRAY;
-		RegisterResource.resourceToRegister = Resource->GetRaw();
-	});
-}
-
-FAVResult FEncoderNVENC::ReceivePacket(FVideoPacket& OutPacket)
-{
-	if (IsOpen())
-	{
-		if (Packets.Dequeue(OutPacket))
-		{
-			return EAVResult::Success;
-		}
-
-		return EAVResult::PendingInput;
-	}
-
-	return FAVResult(EAVResult::ErrorInvalidState, TEXT("Encoder not open"), TEXT("NVENC"));
-}
+#endif
