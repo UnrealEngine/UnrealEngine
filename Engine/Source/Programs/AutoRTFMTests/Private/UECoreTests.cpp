@@ -312,7 +312,7 @@ TEST_CASE("UECore.STATIC_FUNCTION_FNAME")
 	{
 		AutoRTFM::Testing::Abort([&]()
 		{
-			Name = STATIC_FUNCTION_FNAME(TEXT("WOWWEE"));
+			Name = STATIC_FUNCTION_FNAME("WOWWEE");
 			AutoRTFM::AbortTransaction();
 		});
 
@@ -323,7 +323,7 @@ TEST_CASE("UECore.STATIC_FUNCTION_FNAME")
 	{
 		AutoRTFM::Testing::Commit([&]()
 		{
-			Name = STATIC_FUNCTION_FNAME(TEXT("WOWWEE"));
+			Name = STATIC_FUNCTION_FNAME("WOWWEE");
 		});
 	}
 }
