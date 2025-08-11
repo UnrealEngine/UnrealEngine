@@ -228,7 +228,7 @@ TSharedRef<ITableRow> SAttributesList::ListView_OnGenerateRow(FListItemPtr Item,
 					const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
 					SetBinding->Modify();
 
-					SetBinding->AddAttributeToSet(TargetTreeItem->Attribute, DragDropOp->Item->Name);
+					SetBinding->AddAttributeToSet(TargetTreeItem->Attribute, DragDropOp->Item->Set.SetName);
 					
 					RepopulateListData();
 

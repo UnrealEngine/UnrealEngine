@@ -21,7 +21,7 @@ namespace UE::UAF::Sets
 			.BorderImage(FAppStyle::GetBrush("Menu.Background"))
 			[
 				SNew(STextBlock)
-					.Text(FText::FromName(Item->Name))
+					.Text(FText::FromName(Item->Set.SetName))
 			];
 	}
 }

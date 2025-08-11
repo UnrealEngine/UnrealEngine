@@ -36,6 +36,7 @@ public:
 
 	UE_API bool ReparentSet(const FName SetName, const FName NewParentName);
 
+	// Returns the sets in this set collection sorted topologically
 	UE_API const TArrayView<const FAbstractSkeletonSet> GetSetHierarchy() const;
 
 	FName GetParentSetName(const FName SetName) const;
