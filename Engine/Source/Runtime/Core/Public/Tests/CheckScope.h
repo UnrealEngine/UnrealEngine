@@ -8,14 +8,14 @@ class FCheckScopeOutputDeviceError;
 ///@brief Scope that captures failed `check` calls
 struct FCheckScope
 {
-	FCheckScope();
+	CORE_API FCheckScope();
 
 	///@brief Only catches failed `check` calls that contain Msg
 	///@param Msg string to look for in the `check` message
-	FCheckScope(const ANSICHAR* Msg);
-	~FCheckScope();
+	CORE_API explicit FCheckScope(const ANSICHAR* Msg);
+	CORE_API ~FCheckScope();
 
-	int GetCount();
+	CORE_API int GetCount();
 private:
 	FCheckScopeOutputDeviceError* DeviceError;
 	bool bIgnoreDebugger;
