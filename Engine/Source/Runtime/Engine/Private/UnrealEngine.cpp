@@ -13779,6 +13779,13 @@ void UEngine::GetDynamicResolutionCurrentStateInfos(FDynamicResolutionStateInfos
 			OutInfos.ResolutionFractionApproximations = DynamicResolutionState->GetResolutionFractionsApproximation();
 			OutInfos.ResolutionFractionApproximations[GDynamicPrimaryResolutionFraction] = ForceResolutionFraction;
 			OutInfos.ResolutionFractionUpperBounds = DynamicResolutionState->GetResolutionFractionsUpperBoundBudgetValue();
+
+			// If dynamic upper bound is enabled, set the upper bound to the forced resolution to properly simulate that resolution (otherwise clears/resolves may not be representative)
+			static auto CVarUpperBoundQuantization = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DynamicRes.UpperBoundQuantization"));
+			if (CVarUpperBoundQuantization && CVarUpperBoundQuantization->GetFloat() > 0.0f)
+			{
+				OutInfos.ResolutionFractionUpperBounds[GDynamicPrimaryResolutionFraction] = ForceResolutionFraction;
+			}
 		}
 		#endif
 		else if (!DynamicResolutionState->IsSupported())
