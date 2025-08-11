@@ -23,6 +23,71 @@ struct SToolchainInjections
     TSRefArray<IPreLinkInjection>          _PreLinkInjections;
 };
 
+/**
+* Abstraction for versioning objects used in compilation
+*/
+struct FSolFingerprint
+{
+    alignas(uint32_t) uint8_t Bytes[20]{};
+    static const FSolFingerprint Zero;
+
+    void Reset()
+    {
+        memset(Bytes, 0, sizeof(Bytes));
+    }
+
+    friend inline bool operator==(const FSolFingerprint& A, const FSolFingerprint& B)
+    {
+        return memcmp(A.Bytes, B.Bytes, sizeof(A.Bytes)) == 0;
+    }
+
+    friend inline bool operator!=(const FSolFingerprint& A, const FSolFingerprint& B)
+    {
+        return memcmp(A.Bytes, B.Bytes, sizeof(A.Bytes)) != 0;
+    }
+
+    CUTF8String ToCUTF8String() const
+    {
+        const auto NibbleToHex = [](uint8_t Value) { return char(Value + (Value > 9 ? 'A' - 10 : '0')); };
+
+        CUTF8String Output;
+        const uint64_t CharLength = sizeof(Bytes) * 2;
+        Output.Resize(CharLength + 1);
+
+        const uint8_t* Data = Bytes;
+        char* WriteHead = (char*) Output.begin().CurrentByte();
+        for (const uint8_t* DataEnd = Data + sizeof(Bytes); Data != DataEnd; ++Data)
+        {
+            *WriteHead++ = NibbleToHex(*Data >> 4);
+            *WriteHead++ = NibbleToHex(*Data & 15);
+        }
+        *WriteHead++ = 0;
+        return Output;
+    }
+};
+inline const FSolFingerprint FSolFingerprint::Zero;
+
+struct FSolFingerprintDiagnostics : public CSharedMix
+{
+    TArray<CUTF8String> _Updates;
+};
+
+/**
+* Abstraction for generating fingerprints
+*/
+class ISolFingerprintGenerator : public CSharedMix
+{
+public:
+    virtual ~ISolFingerprintGenerator() {}
+
+    /** Clears existing generator state. Useful when re-using generators. */
+    virtual void Reset() = 0;
+    /** Updates the generator state with a buffer of data to be used for fingerprint creation */
+    virtual void Update(const void* Data, uint64_t Size, const char* DebugContext = nullptr) = 0;
+    /** Generates a fingerprint from the generators current state. */
+    virtual FSolFingerprint Finalize(const char* DebugContext = nullptr) = 0;
+};
+
 /** */
 struct SCommandLine
 {

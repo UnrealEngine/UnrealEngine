@@ -115,6 +115,53 @@ public:
         {
             return _UploadedAtFNVersion.Get(Default);
         }
+
+        void GenerateFingerprint(TSRef<ISolFingerprintGenerator>& Generator) const
+        {
+            Generator->Update(_VersePath.AsCString(), _VersePath.ByteLen(), "SSettings::_VersePath");
+            Generator->Update(&_VerseScope, sizeof(_VerseScope), "SSettings::_VerseScope");
+
+            // Do not hash the Role as this changes before/after we compile when we mark packages as External
+            //Generator->Update(&_Role, sizeof(_Role), "SSettings::_Role");
+
+            if (_VerseVersion.IsSet())
+            {
+                uint32_t VerseVersion = *_VerseVersion;
+                Generator->Update(&VerseVersion, sizeof(VerseVersion), "SSettings::_VerseVersion");
+            }
+
+            if (_UploadedAtFNVersion.IsSet())
+            {
+               uint32_t UploadVersion = *_UploadedAtFNVersion;
+               Generator->Update(&UploadVersion, sizeof(UploadVersion), "SSettings::_UploadedAtFNVersion");
+            }
+
+            Generator->Update(&_bTreatModulesAsImplicit, sizeof(_bTreatModulesAsImplicit), "SSettings::_bTreatModulesAsImplicit");
+
+            TArray<const uLang::CUTF8String*> Dependencies;
+            for (const uLang::CUTF8String& Dependency : _DependencyPackages)
+            {
+                Dependencies.Add(&Dependency);
+            }
+            Algo::Sort(Dependencies, [](const uLang::CUTF8String* LHS, const uLang::CUTF8String* RHS) -> bool
+                {
+                    return strcmp(LHS->AsCString(), RHS->AsCString()) < 0;
+                });
+
+            for (const uLang::CUTF8String* Dependency : Dependencies)
+            {
+                Generator->Update(Dependency->AsCString(), Dependency->ByteLen(), "SSettings::_DependencyPackages[]");
+            }
+
+            if (_VniDestDir.IsSet())
+            {
+                const CUTF8String& VniDestDir = *_VniDestDir;
+                Generator->Update(VniDestDir.AsCString(), VniDestDir.ByteLen(), "SSettings::_VniDestDir");
+            }
+            Generator->Update(&_bAllowExperimental, sizeof(_bAllowExperimental), "SSettings::_bAllowExperimental");
+            Generator->Update(&_bEnableSceneGraph, sizeof(_bEnableSceneGraph), "SSettings::_bEnableSceneGraph");
+            Generator->Update(&_bDefsInClassesInAssetManifests, sizeof(_bDefsInClassesInAssetManifests), "SSettings::_bDefsInClassesInAssetManifests");
+        }
     };
 
     struct SVersionedDigest
@@ -122,6 +169,35 @@ public:
         TSRef<ISourceSnippet> _Snippet;
         uint32_t _EffectiveVerseVersion;
         TArray<CUTF8String> _DependencyPackages;
+
+        void GenerateFingerprint(TSRef<ISolFingerprintGenerator>& Generator) const
+        {
+            if (_Snippet.IsValid())
+            {
+                uLang::TOptional<uLang::CUTF8String> Text = _Snippet->GetText();
+                if (Text.IsSet())
+                {
+                    Generator->Update(Text->AsCString(), Text->ByteLen(), uLang::CUTF8String("SVersionedDigest::_Snippet - %s", _Snippet->GetPath().AsCString()).AsCString());
+                }
+            }
+
+            Generator->Update(&_EffectiveVerseVersion, sizeof(_EffectiveVerseVersion), "SVersionedDigest::_EffectiveVerseVersion");
+
+            TArray<const uLang::CUTF8String*> Dependencies;
+            for (const uLang::CUTF8String& Dependency : _DependencyPackages)
+            {
+                Dependencies.Add(&Dependency);
+            }
+            Algo::Sort(Dependencies, [](const uLang::CUTF8String* LHS, const uLang::CUTF8String* RHS) -> bool
+                {
+                    return strcmp(LHS->AsCString(), RHS->AsCString()) < 0;
+                });
+            
+            for (const uLang::CUTF8String* Dependency : Dependencies)
+            {
+                Generator->Update(Dependency->AsCString(), Dependency->ByteLen(), "SVersionedDigest::_DependencyPackages[]");
+            }
+        }
     };
 
     /// Where the source code of this package originates
@@ -152,6 +228,9 @@ public:
     virtual const CUTF8String& GetDirPath() const { return CUTF8String::GetEmpty(); }
     virtual const CUTF8String& GetFilePath() const { return CUTF8String::GetEmpty(); }
     VERSECOMPILER_API int32_t GetNumSnippets() const;
+    const FSolFingerprint& GetFingerprint() const { return _Fingerprint; }
+
+    VERSECOMPILER_API void GenerateFingerprint(TSRef<ISolFingerprintGenerator>& Generator) const;
 
     void SetName(const CUTF8StringView& NewName) { _Name = NewName; }
     void SetVersePath(const CUTF8StringView& VersePath) { _Settings._VersePath = VersePath; }
@@ -160,6 +239,7 @@ public:
     void SetAllowExperimental(const bool bAllowExperimental) { _Settings._bAllowExperimental = bAllowExperimental; }
     void SetRole(const EPackageRole Role) { _Settings._Role = Role; }
     void SetTreatDefinitionsAsImplicit(bool bTreatAsImplicit) { _Settings._bTreatModulesAsImplicit = bTreatAsImplicit; }
+    void SetFingerprint(FSolFingerprint Fingerprint) { _Fingerprint = Fingerprint; }
     VERSECOMPILER_API void SetDependencyPackages(TArray<CUTF8String>&& PackageNames);
     VERSECOMPILER_API void AddDependencyPackage(const CUTF8StringView& PackageName);
     VERSECOMPILER_API void TruncateVniDestDir(); // Strip parent path from VniDestDir
@@ -170,6 +250,9 @@ private:
 
     /// Name of this package
     CUTF8String _Name;
+
+    /// Fingerprint of this package
+    FSolFingerprint _Fingerprint;
 
 protected:
 

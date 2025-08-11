@@ -91,6 +91,46 @@ bool CSourcePackage::RemoveSnippet(const uLang::TSRef<ISourceSnippet>& Snippet)
     return _RootModule->RemoveSnippet(Snippet, true);
 }
 
+void CSourcePackage::GenerateFingerprint(uLang::TSRef<uLang::ISolFingerprintGenerator>& Generator) const
+{
+    // Hash Package Settings
+    _Settings.GenerateFingerprint(Generator);
+   
+    // This package might be meant to be compiled from source or is a package that was already built and we have a digest for it.
+    // Generate the fingerprint appropriately so that we are only fingerprinting data that will be an input to the compilation
+    // process and not any data that ends up as an output artifact.
+    if (_Settings._Role == ExternalPackageRole && _Digest.IsSet())
+    {
+        _Digest->GenerateFingerprint(Generator);
+    }
+    else
+    {
+        // Gather all snippets recursively across all submodules, sort them, and hash
+        TArray<const uLang::ISourceSnippet*> Snippets;
+        _RootModule->VisitAll([&Snippets](const uLang::CSourceModule& Module)
+            {
+                for (const uLang::TSRef<uLang::ISourceSnippet>& SourceSnippet : Module._SourceSnippets)
+                {
+                    Snippets.Add(SourceSnippet.Get());
+                }
+                return true;
+            });
+
+        Algo::Sort(Snippets, [](const uLang::ISourceSnippet* LHS, const uLang::ISourceSnippet* RHS)
+            {
+                return LHS->GetPath().ToStringView() < RHS->GetPath().ToStringView();
+            });
+        for (const uLang::ISourceSnippet* SourceSnippet : Snippets)
+        {
+            uLang::TOptional<uLang::CUTF8String> Text = SourceSnippet->GetText();
+            if (Text.IsSet())
+            {
+                Generator->Update(Text->AsCString(), Text->ByteLen(), CUTF8String("Snippet - %s", *SourceSnippet->GetPath()).AsCString());
+            }
+        }
+    }
+}
+
 CSourceProject::CSourceProject(const CSourceProject& Other)
     : _Packages(Other._Packages)
     , _Name(Other._Name)
