@@ -98,6 +98,12 @@ public:
 	virtual TSharedPtr<FMediaViewerLibraryGroup> GetGroup(const FGuid& InGroupId) const = 0;
 
 	/**
+	 * Removes all items from a group. 
+	 * @returns The number of items removed.
+	 */
+	virtual int32 EmptyGroup(const FGuid& InGroupId) = 0;
+
+	/**
 	 * Scans the group and removes invalid entries.
 	 */
 	virtual void RemoveInvalidGroupItems(const FGuid& InGroup) = 0;

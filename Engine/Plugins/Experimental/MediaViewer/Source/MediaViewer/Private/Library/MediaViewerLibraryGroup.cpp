@@ -95,6 +95,11 @@ bool FMediaViewerLibraryGroup::RemoveItemAt(int32 InIndex)
 	return true;
 }
 
+void FMediaViewerLibraryGroup::Empty()
+{
+	Items.Empty();
+}
+
 bool FMediaViewerLibraryGroup::IsDynamic() const
 {
 	return bDynamic;

@@ -47,6 +47,8 @@ public:
 	
 	MEDIAVIEWER_API bool RemoveItemAt(int32 InIndex);
 
+	MEDIAVIEWER_API void Empty();
+
 	/** 
 	 * If true the group's contents are generated dynamically and not saved.
 	 * Its contents can be saved to the history group or copied to other groups.

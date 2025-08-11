@@ -125,6 +125,24 @@ TSharedPtr<FMediaViewerLibraryGroup> FMediaViewerLibrary::GetGroup(const FGuid& 
 	return nullptr;
 }
 
+int32 FMediaViewerLibrary::EmptyGroup(const FGuid& InGroupId)
+{
+	TSharedPtr<FMediaViewerLibraryGroup> Group = GetGroup(InGroupId);
+
+	if (!Group.IsValid())
+	{
+		return 0;
+	}
+
+	const int32 Count = Group->GetItems().Num();
+
+	Group->Empty();
+
+	OnChanged(IMediaViewerLibrary::EChangeType::ItemRemoved);
+
+	return Count;
+}
+
 bool FMediaViewerLibrary::CanRemoveGroup(const FGuid& InGroupIdToRemove) const
 {
 	if (InGroupIdToRemove == GetDefaultGroupId() || InGroupIdToRemove == GetHistoryGroupId() || InGroupIdToRemove == GetSnapshotsGroupId())

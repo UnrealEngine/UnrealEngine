@@ -105,6 +105,28 @@ void SMediaViewerLibraryGroup::Construct(const FArguments& InArgs, const TShared
 					SNew(SImage)
 					.Image(FAppStyle::Get().GetBrush("Icons.Delete"))
 					.DesiredSizeOverride(FVector2D(12))
+					.ToolTipText(LOCTEXT("DeleteGroupTooltip", "Remove this group."))
+				]
+			];
+	}
+	else if (Group->GetId() == InLibrary->GetHistoryGroupId())
+	{
+		const FButtonStyle& ButtonStyle = FMediaViewerStyle::Get().GetWidgetStyle<FButtonStyle>("LibraryButtons");
+
+		Inner->AddSlot()
+			.AutoWidth()
+			.Padding(0.f, 4.f, 5.f, 4.f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SButton)
+				.ContentPadding(FMargin(1.f, 3.f))
+				.OnClicked(this, &SMediaViewerLibraryGroup::OnRemoveButtonClicked)
+				.ButtonStyle(&ButtonStyle)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Icons.Delete"))
+					.DesiredSizeOverride(FVector2D(12))
+					.ToolTipText(LOCTEXT("EmptyHistoryGroup", "Remove all items from the history."))
 				]
 			];
 	}
@@ -228,7 +250,11 @@ FReply SMediaViewerLibraryGroup::OnRemoveButtonClicked()
 		return FReply::Handled();
 	}
 
-	if (Library->CanRemoveGroup(Group->GetId()))
+	if (Group->GetId() == Library->GetHistoryGroupId())
+	{
+		Library->EmptyGroup(Group->GetId());
+	}
+	else if (Library->CanRemoveGroup(Group->GetId()))
 	{
 		Library->RemoveGroup(Group->GetId());
 	}
