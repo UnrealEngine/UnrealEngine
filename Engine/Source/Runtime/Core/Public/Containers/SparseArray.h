@@ -625,8 +625,11 @@ public:
 		}
 		else
 		{
+			FElementOrFreeListLink* Elem = (FElementOrFreeListLink*)Data.GetData() + Index;
+			((ElementType&)Elem->ElementData).~ElementType();
+
 			Allocation.Index = Index;
-			Allocation.Pointer = &((FElementOrFreeListLink*)Data.GetData())[Allocation.Index].ElementData;
+			Allocation.Pointer = &Elem->ElementData;
 		}
 
 		new(Allocation) ElementType(Forward<ArgsType>(Args)...);
