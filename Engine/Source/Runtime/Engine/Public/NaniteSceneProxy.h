@@ -840,7 +840,7 @@ protected:
 #endif
 };
 
-struct FSkinnedSceneProxyDelegates
+struct ENGINE_API FSkinnedSceneProxyDelegates
 {
 	static inline TMulticastDelegate<void(const FSkinnedSceneProxy*)> OnCreateRenderThreadResources{};
 	static inline TMulticastDelegate<void(const FSkinnedSceneProxy*)> OnDestroyRenderThreadResources{};
