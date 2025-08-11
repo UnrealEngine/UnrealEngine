@@ -152,17 +152,17 @@ protected:
 	// Stores differences found for a particular package
 	struct FPackageDiffStats
 	{
-		FName AssetClass;					// Top-level asset class for this package
-		int64 TotalSizeDifferenceBytes;		// Total size difference between old + new asset
-		int64 TotalDifferences;				// Total count of data differences in this asset 
+		FName AssetClass;						// Top-level asset class for this package
+		int64 TotalSizeDifferenceBytes = 0;		// Total size difference between old + new asset
+		int64 TotalDifferences = 0;				// Total count of data differences in this asset 
 	};
 
 	// Accumulated diff stats for an entire asset class
 	struct FPackageDiffAssetClassSummary
 	{
-		int64 TotalPackageCount;				// Total packages saved of this asset class
-		int64 TotalPackagesWithDifferences;		// Total packages with detected differences
-		int64 TotalDifferenceCount;				// Total detected differences across all packages
+		int64 TotalPackageCount = 0;				// Total packages saved of this asset class
+		int64 TotalPackagesWithDifferences = 0;		// Total packages with detected differences
+		int64 TotalDifferenceCount = 0;				// Total detected differences across all packages
 	};
 
 	void ParseCmds();

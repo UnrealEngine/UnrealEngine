@@ -688,9 +688,12 @@ void FDiffPackageWriter::LogAssetClassDiffSummary() const
 	for (const TPair<FName, FPackageDiffAssetClassSummary>& AssetClassDifferences : AllSummaries)
 	{
 		const FPackageDiffAssetClassSummary& Stats = AssetClassDifferences.Value;
-		const float AverageDifferenceCount = Stats.TotalDifferenceCount / static_cast<float>(Stats.TotalPackagesWithDifferences);
-		UE_LOG(LogDiff, Display, TEXT("\t%s | %d of %d | %.1f"), 
-			*AssetClassDifferences.Key.ToString(), Stats.TotalPackagesWithDifferences, Stats.TotalPackageCount, AverageDifferenceCount);
+		if (Stats.TotalPackagesWithDifferences > 0)
+		{
+			const float AverageDifferenceCount = Stats.TotalDifferenceCount / static_cast<float>(Stats.TotalPackagesWithDifferences);
+			UE_LOG(LogDiff, Display, TEXT("\t%s | %d of %d | %.1f"),
+				*AssetClassDifferences.Key.ToString(), Stats.TotalPackagesWithDifferences, Stats.TotalPackageCount, AverageDifferenceCount);
+		}
 	}
 }
 
