@@ -263,31 +263,7 @@ void FVRestValueProperty::CopyValuesInternal(void* Dest, const void* Src, int32 
 		{
 			Verse::VRestValue& DestSlot = TTypeFundamentals::GetPropertyValuePtr(Dest)[Index];
 			Verse::VRestValue& SrcSlot = TTypeFundamentals::GetPropertyValuePtr(const_cast<void*>(Src))[Index];
-
-			// We only support this path during UE-style object construction from an archetype UObject.
-			// In that case, the destination is always a root and the source is either VValue() or concrete.
-			V_DIE_UNLESS(DestSlot.CanDefQuickly());
-
-			if (UNLIKELY(SrcSlot.IsRoot()))
-			{
-#if WITH_EDITORONLY_DATA
-				// IDOs do not run the Verse CDO constructor, so they see placeholders rather than VValue().
-				UClass* OwnerClass = GetOwnerClass();
-				if (OwnerClass && UE::StructIsInstanceDataObjectStruct(OwnerClass))
-				{
-					if (bWasClosed)
-					{
-						DestSlot.ResetTransactionally(Context, 0);
-					}
-					else
-					{
-						DestSlot.Reset(0);
-					}
-					continue;
-				}
-#endif
-				VERSE_UNREACHABLE();
-			}
+			V_DIE_IF(DestSlot.CanDefQuickly() || SrcSlot.CanDefQuickly());
 
 			Verse::VValue SrcValue = SrcSlot.Get(Context);
 			if (Verse::VVar* SrcVar = SrcValue.DynamicCast<Verse::VVar>())

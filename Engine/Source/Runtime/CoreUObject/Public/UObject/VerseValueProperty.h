@@ -35,13 +35,17 @@ inline const TCHAR* TPropertyTypeFundamentals<Verse::VRestValue>::GetTypeName()
 template <>
 inline Verse::VRestValue TPropertyTypeFundamentals<Verse::VRestValue>::GetDefaultPropertyValue()
 {
-	return Verse::VRestValue(0);
+	Verse::VRestValue Value(0);
+	Value.SetNonCellNorPlaceholder(Verse::VValue());
+	return Value;
 }
 
 template <>
 inline Verse::VRestValue* TPropertyTypeFundamentals<Verse::VRestValue>::InitializePropertyValue(void* A)
 {
-	return new (A) Verse::VRestValue(0);
+	Verse::VRestValue* Value = new (A) Verse::VRestValue(0);
+	Value->SetNonCellNorPlaceholder(Verse::VValue());
+	return Value;
 }
 
 // Template base class for the verse property types

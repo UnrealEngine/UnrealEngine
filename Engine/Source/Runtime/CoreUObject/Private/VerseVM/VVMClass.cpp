@@ -1067,17 +1067,6 @@ void VClass::ConstructNativeDefaultObject(FRunningContext Context, bool bRequire
 	UObject* CDO = VerseClass->GetDefaultObject();
 	V_DIE_UNLESS(CDO);
 
-	// VRestValue fields are initialized to root placeholders, but placeholders cannot be serialized.
-	// To support serializing the CDO, overwrite these fields with uninitialized VValues instead.
-	// TODO: This should iterate over the VArchetype, not ChildProperties, to support <override>
-	for (FField* Field = VerseClass->ChildProperties; Field != nullptr; Field = Field->Next)
-	{
-		if (FVRestValueProperty* Property = CastField<FVRestValueProperty>(Field))
-		{
-			Property->ContainerPtrToValuePtr<VRestValue>(CDO)->SetNonCellNorPlaceholder(VValue());
-		}
-	}
-
 	VNativeConstructorWrapper& Self = VNativeConstructorWrapper::New(Context, *CDO);
 	VFunction::Args Arguments{/*CreateFieldToken = */ VValue::EffectDoneMarker(), /*SkipSupers = */ GlobalTrue(), /*SkipBlocks = */ GlobalTrue()};
 	FOpResult Result = Constructor->InvokeWithSelf(Context, Self, MoveTemp(Arguments), nullptr, nullptr, bRequireConcreteEffectToken);

@@ -27,7 +27,12 @@ inline bool VNativeConstructorWrapper::CreateFieldCached(FAllocationContext Cont
 				SetEmergentType(Context, FHeap::EmergentTypeOffsetToPtr(Cache.NextEmergentTypeOffset));
 				if (Field.IsProperty())
 				{
-					Field.UProperty->InitializeValue_InContainer(NativeStruct.GetData(*NativeStruct.GetEmergentType()->CppClassInfo));
+					void* Data = NativeStruct.GetData(*NativeStruct.GetEmergentType()->CppClassInfo);
+					Field.UProperty->InitializeValue_InContainer(Data);
+					if (Field.Type == EFieldType::FVerseProperty)
+					{
+						Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Reset(0);
+					}
 				}
 			}
 			break;
@@ -44,6 +49,10 @@ inline bool VNativeConstructorWrapper::CreateFieldCached(FAllocationContext Cont
 				if (Field.IsProperty())
 				{
 					Field.UProperty->InitializeValue_InContainer(UEObject);
+					if (Field.Type == EFieldType::FVerseProperty)
+					{
+						Field.UProperty->ContainerPtrToValuePtr<VRestValue>(UEObject)->Reset(0);
+					}
 				}
 			}
 			break;
@@ -83,7 +92,12 @@ inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, V
 
 				if (Field.IsProperty())
 				{
-					Field.UProperty->InitializeValue_InContainer(NativeStruct->GetData(*NativeStruct->GetEmergentType()->CppClassInfo));
+					void* Data = NativeStruct->GetData(*NativeStruct->GetEmergentType()->CppClassInfo);
+					Field.UProperty->InitializeValue_InContainer(Data);
+					if (Field.Type == EFieldType::FVerseProperty)
+					{
+						Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Reset(0);
+					}
 				}
 				return true;
 			}
@@ -120,6 +134,10 @@ inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, V
 				if (Field.IsProperty())
 				{
 					Field.UProperty->InitializeValue_InContainer(UEObject);
+					if (Field.Type == EFieldType::FVerseProperty)
+					{
+						Field.UProperty->ContainerPtrToValuePtr<VRestValue>(UEObject)->Reset(0);
+					}
 				}
 				return true;
 			}
