@@ -20,6 +20,17 @@
 namespace AutoRTFM
 {
 
+void DoAssert(void(*Logger)()) //-V1082 Silence PVS [[noreturn]] false positive warning
+{
+	Logger();
+	__builtin_unreachable();
+}
+
+void DoExpect(void(*Logger)())
+{
+	Logger();
+}
+
 std::string GetFunctionDescription(void* FunctionPtr)
 {
 #if AUTORTFM_PLATFORM_WINDOWS
