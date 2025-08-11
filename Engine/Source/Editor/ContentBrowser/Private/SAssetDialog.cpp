@@ -961,6 +961,11 @@ void SAssetDialog::OnApplyHistoryData(const FHistoryData& History)
 
 void SAssetDialog::OnUpdateHistoryData(FHistoryData& HistoryData) const
 {
+	if (!AssetPicker)
+	{
+		return;
+	}
+
 	const FAssetViewContentSources& ContentSources = AssetPicker->GetAssetView()->GetContentSources();
 	const TArray<FContentBrowserItem> SelectedItems = AssetPicker->GetAssetView()->GetSelectedItems();
 
