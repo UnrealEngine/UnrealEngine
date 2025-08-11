@@ -192,11 +192,12 @@ namespace UE::UAF::Sets
 					}
 					return FReply::Unhandled();
 				})
-			.OnDragDetected_Lambda([Item](const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+			.OnDragDetected_Lambda([this](const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 				{
 					if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 					{
-						const TSharedRef<FSkeletonTreeDragDropOp> DragDropOp = FSkeletonTreeDragDropOp::New(Item);
+						TArray<TSharedPtr<FTreeItem>> Selection = TreeView->GetSelectedItems();
+						const TSharedRef<FSkeletonTreeDragDropOp> DragDropOp = FSkeletonTreeDragDropOp::New(MoveTemp(Selection));
 						return FReply::Handled().BeginDragDrop(DragDropOp);
 					}
 

@@ -178,8 +178,15 @@ void SSetBinding::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSk
 									const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
 									SetBinding->Modify();
 
-									const bool bSuccess = SetBinding->AddBoneToSet(DragDropOp->Item->BoneName, TargetSetTreeItem->Name);
-									if (bSuccess)
+									bool bTreeDirty = false;
+									
+									for (const TSharedPtr<SSetsSkeletonTree::FTreeItem>& Item : DragDropOp->Items)
+									{
+										bTreeDirty |= SetBinding->RemoveBoneFromSet(Item->BoneName);
+										bTreeDirty |= SetBinding->AddBoneToSet(Item->BoneName, TargetSetTreeItem->Name);
+									}
+									
+									if (bTreeDirty)
 									{
 										RepopulateTreeData();
 									}

@@ -13,10 +13,10 @@ namespace UE::UAF::Sets
 	public:
 		DRAG_DROP_OPERATOR_TYPE(FSkeletonTreeDragDropOp, FDecoratedDragDropOp)
 
-		static TSharedRef<FSkeletonTreeDragDropOp> New(TSharedPtr<SSetsSkeletonTree::FTreeItem> InItem)
+		static TSharedRef<FSkeletonTreeDragDropOp> New(TArray<TSharedPtr<SSetsSkeletonTree::FTreeItem>>&& InItems)
 		{
 			TSharedRef<FSkeletonTreeDragDropOp> Operation = MakeShared<FSkeletonTreeDragDropOp>();
-			Operation->Item = InItem;
+			Operation->Items = MoveTemp(InItems);
 
 			Operation->Construct();
 
@@ -30,10 +30,10 @@ namespace UE::UAF::Sets
 				.BorderImage(FAppStyle::GetBrush("Menu.Background"))
 				[
 					SNew(STextBlock)
-						.Text(FText::FromName(Item->BoneName))
+						.Text(Items.Num() == 1 ? FText::FromName(Items[0]->BoneName) :	FText::Format(NSLOCTEXT("UE::UAF::Sets::FSkeletonTreeDragDropOp", "MultipleBonesTooltip", "{0} bones"), FText::AsNumber(Items.Num())))
 				];
 		}
 
-		TSharedPtr<SSetsSkeletonTree::FTreeItem> Item;
+		TArray<TSharedPtr<SSetsSkeletonTree::FTreeItem>> Items;
 	};
 }
