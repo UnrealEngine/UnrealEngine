@@ -138,11 +138,11 @@ namespace UE::Audio::Insights
 
 		// If this message did not provide an actor name, the object may have been destroying when the message was sent
 		// Try to locate the actor name using the play order ID
-		if (Msg.ActorName.IsEmpty())
+		if (Msg.ActorLabel.IsEmpty())
 		{
 			if (const FActorInformation* FoundActorInfo = PlayOrderToActorInfoMap.Find(Entry->PlayOrder))
 			{
-				Entry->ActorName = *FoundActorInfo->ActorName;
+				Entry->ActorLabel = *FoundActorInfo->ActorLabel;
 #if WITH_EDITOR
 				Entry->ActorIconName = FoundActorInfo->ActorIconName;
 #else
@@ -151,13 +151,13 @@ namespace UE::Audio::Insights
 			}
 			else
 			{
-				Entry->ActorName = LOCTEXT("AudioEventLog_None", "None").ToString();
+				Entry->ActorLabel = LOCTEXT("AudioEventLog_None", "None").ToString();
 				Entry->ActorIconName = NAME_None;
 			}
 		}
 		else
 		{
-			Entry->ActorName = Msg.ActorName;
+			Entry->ActorLabel = Msg.ActorLabel;
 
 #if WITH_EDITOR
 			Entry->ActorIconName = FName(Msg.ActorIconName);
@@ -166,7 +166,7 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 			
 			// Cache the actor information associated with this PlayOrder ID so we can look it up later
-			PlayOrderToActorInfoMap.Add(Entry->PlayOrder, FActorInformation{ Msg.ActorName, FName(Msg.ActorIconName) });
+			PlayOrderToActorInfoMap.Add(Entry->PlayOrder, FActorInformation{ Msg.ActorLabel, FName(Msg.ActorIconName) });
 		}
 
 		return Entry;

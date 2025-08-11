@@ -247,7 +247,6 @@ UE_TRACE_EVENT_BEGIN(Audio, SoundStart)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AssetPath)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, EventLogName)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorName)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorLabel)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorIconName)
 UE_TRACE_EVENT_END()
@@ -268,7 +267,7 @@ UE_TRACE_EVENT_BEGIN(Audio, SoundStop)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AssetPath)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, EventLogName)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorName)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorLabel)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorIconName)
 UE_TRACE_EVENT_END()
 
@@ -5117,7 +5116,6 @@ void FAudioDevice::SendSoundStartedTraceMessage(const FActiveSound& InActiveSoun
 			<< SoundStart.AssetPath(*SoundObjectPtr->GetPathName())
 			<< SoundStart.EventLogName(*Audio::Trace::EventLog::ID::SoundStart)
 			<< SoundStart.SoundClassName(*Audio::Trace::Util::GetSoundBaseAssetName(SoundObjectPtr->GetClass()))
-			<< SoundStart.ActorName(*Audio::Trace::Util::GetOwnerActorName(InActiveSound))
 			<< SoundStart.ActorLabel(*Audio::Trace::Util::GetOwnerActorLabel(InActiveSound))
 			<< SoundStart.ActorIconName(*Audio::Trace::Util::GetOwnerActorIconName(InActiveSound).ToString());
 	}
@@ -6093,7 +6091,7 @@ void FAudioDevice::RemoveActiveSound(FActiveSound* ActiveSound)
 				<< SoundStop.AssetPath(*SoundObjectPtr->GetPathName())
 				<< SoundStop.EventLogName(*Audio::Trace::EventLog::ID::SoundStop)
 				<< SoundStop.SoundClassName(*Audio::Trace::Util::GetSoundBaseAssetName(SoundObjectPtr->GetClass()))
-				<< SoundStop.ActorName(*Audio::Trace::Util::GetOwnerActorName(*ActiveSound))
+				<< SoundStop.ActorLabel(*Audio::Trace::Util::GetOwnerActorLabel(*ActiveSound))
 				<< SoundStop.ActorIconName(*Audio::Trace::Util::GetOwnerActorIconName(*ActiveSound).ToString());
 		}
 	}

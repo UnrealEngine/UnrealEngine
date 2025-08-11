@@ -68,10 +68,7 @@ namespace UE::Audio::Insights
 
 		FString Name;
 		ESoundDashboardEntryType EntryType;
-
-#if WITH_EDITOR
 		FString ActorLabel;
-#endif // WITH_EDITOR
 	};
 
 	struct FSoundWaveStartMessage : public FSoundStartMessage
@@ -261,9 +258,7 @@ namespace UE::Audio::Insights
 		::Audio::TCircularAudioBuffer<FDataPoint> PitchDataPoints;
 		::Audio::TCircularAudioBuffer<FDataPoint> RelativeRenderCostDataPoints;
 
-#if WITH_EDITOR
 		FText ActorLabel;
-#endif // WITH_EDITOR
 
 	private:
 		FString FullName;

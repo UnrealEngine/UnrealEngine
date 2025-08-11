@@ -241,7 +241,7 @@ namespace UE::Audio::Insights
 
 			if (bPassesEventTypeFilter)
 			{
-				if (EventLogEntry.GetDisplayName().ToString().Contains(FilterString) || EventLogEntry.ActorName.Contains(FilterString))
+				if (EventLogEntry.GetDisplayName().ToString().Contains(FilterString) || EventLogEntry.ActorLabel.Contains(FilterString))
 				{
 					return true;
 				}
@@ -357,7 +357,7 @@ namespace UE::Audio::Insights
 					ActorColumnID,
 					{
 						LOCTEXT("AudioEventLog_ActorColumnDisplayName", "Actor"),
-						[](const IDashboardDataViewEntry& InData) { return FText::FromString(AudioEventLogPrivate::CastEntry(InData).ActorName); },
+						[](const IDashboardDataViewEntry& InData) { return FText::FromString(AudioEventLogPrivate::CastEntry(InData).ActorLabel); },
 						[this](const IDashboardDataViewEntry& InData) -> FName
 						{
 							return CastEntry(InData).ActorIconName;

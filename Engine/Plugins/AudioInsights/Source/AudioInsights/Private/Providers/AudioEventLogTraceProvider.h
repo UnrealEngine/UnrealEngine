@@ -30,7 +30,7 @@ namespace UE::Audio::Insights
 
 		struct FActorInformation
 		{
-			const FString ActorName;
+			const FString ActorLabel;
 			const FName ActorIconName;
 		};
 

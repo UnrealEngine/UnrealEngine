@@ -1894,7 +1894,6 @@ namespace UE::Audio::Insights
 					.Alignment		  = EHorizontalAlignment::HAlign_Left
 				}
 			},
-#if WITH_EDITOR
 			{
 				ActorLabelColumnName,
 				{
@@ -1907,7 +1906,6 @@ namespace UE::Audio::Insights
 					.Alignment		  = EHorizontalAlignment::HAlign_Left
 				}
 			},
-#endif // WITH_EDITOR
 			{
 				CategoryColumnName,
 				{
@@ -2165,7 +2163,6 @@ namespace UE::Audio::Insights
 					}
 				}
 			},
-#if WITH_EDITOR
 			{
 				ActorLabelColumnName,
 				{
@@ -2177,7 +2174,6 @@ namespace UE::Audio::Insights
 					}
 				}
 			},
-#endif // WITH_EDITOR
 			{
 				CategoryColumnName,
 				{
@@ -2317,7 +2313,6 @@ namespace UE::Audio::Insights
 			return ComparisonDiff < 0.0f;
 		};
 
-#if WITH_EDITOR
 		auto SortByActor = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
 		{
 			const int32 Comparison = First.ActorLabel.CompareToCaseIgnored(Second.ActorLabel);
@@ -2328,7 +2323,6 @@ namespace UE::Audio::Insights
 			
 			return Comparison < 0;
 		};
-#endif // WITH_EDITOR
 
 		auto SortByCategory = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
 		{
@@ -2385,12 +2379,10 @@ namespace UE::Audio::Insights
 		{
 			SortByPredicate(SortByRelativeRenderCost);
 		}
-#if WITH_EDITOR
 		else if (SortByColumn == ActorLabelColumnName)
 		{
 			SortByPredicate(SortByActor);
 		}
-#endif // WITH_EDITOR
 		else if (SortByColumn == CategoryColumnName)
 		{
 			SortByPredicate(SortByCategory);

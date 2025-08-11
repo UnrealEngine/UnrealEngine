@@ -47,9 +47,7 @@ namespace UE::Audio::Insights
 			EntryType = ESoundDashboardEntryType::None;
 		}
 
-#if WITH_EDITOR
 		EventData.GetString("ActorLabel", ActorLabel);
-#endif // WITH_EDITOR
 	}
 
 	FSoundDashboardEntry::FSoundDashboardEntry()

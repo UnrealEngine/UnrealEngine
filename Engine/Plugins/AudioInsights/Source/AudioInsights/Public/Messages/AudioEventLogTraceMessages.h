@@ -35,7 +35,7 @@ namespace UE::Audio::Insights
 
 		FString EventName;
 		FString AssetPath;
-		FString ActorName;
+		FString ActorLabel;
 		FString ActorIconName;
 		FString CategoryName;
 
@@ -58,7 +58,7 @@ namespace UE::Audio::Insights
 		uint32 MessageID = INDEX_NONE;
 
 		FString EventName;
-		FString ActorName;
+		FString ActorLabel;
 		FName ActorIconName;
 		FString CategoryName;
 

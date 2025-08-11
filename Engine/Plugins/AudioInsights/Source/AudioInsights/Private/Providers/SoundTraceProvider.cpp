@@ -423,9 +423,7 @@ namespace UE::Audio::Insights
 				ActiveSoundEntryRef.bIsPlotActive = true;
 			}
 
-#if WITH_EDITOR
 			ActiveSoundEntryRef.ActorLabel = FText::FromString(*Msg.ActorLabel);
-#endif // WITH_EDITOR
 		};
 
 
@@ -460,10 +458,7 @@ namespace UE::Audio::Insights
 			SoundWaveEntry->EntryType = Msg.EntryType;
 			SoundWaveEntry->CategoryName = FText::FromString(FSoundTraceProviderPrivate::GetEntryTypeDisplayName(Msg.EntryType));
 			SoundWaveEntry->PinnedEntryType = (*OutActiveSoundEntry)->PinnedEntryType;
-
-#if WITH_EDITOR
 			SoundWaveEntry->ActorLabel = FText::FromString(*Msg.ActorLabel);
-#endif // WITH_EDITOR
 
 			(*OutActiveSoundEntry)->Children.Add(SoundWaveEntry);
 		};
@@ -1075,6 +1070,7 @@ namespace UE::Audio::Insights
 			OutActiveSoundEntry.SetName(*Msg.Name);
 			OutActiveSoundEntry.EntryType = Msg.EntryType;
 			OutActiveSoundEntry.bForceKeepEntryAlive = false;
+			OutActiveSoundEntry.ActorLabel = FText::FromString(*Msg.ActorLabel);
 
 			if (!OutActiveSoundEntry.bIsPlotActive)
 			{
@@ -1089,6 +1085,7 @@ namespace UE::Audio::Insights
 			ChildEntry->PlayOrder = Msg.PlayOrder;
 			ChildEntry->Timestamp = Msg.Timestamp;
 			ChildEntry->SetName(*Msg.Name);
+			ChildEntry->ActorLabel = FText::FromString(*Msg.ActorLabel);
 			ChildEntry->EntryType = Msg.EntryType;
 			ChildEntry->bForceKeepEntryAlive = false;
 

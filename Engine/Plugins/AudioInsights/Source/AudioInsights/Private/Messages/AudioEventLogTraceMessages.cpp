@@ -16,7 +16,7 @@ namespace UE::Audio::Insights
 
 		EventData.GetString("EventLogName", EventName);
 		EventData.GetString("AssetPath", AssetPath);
-		EventData.GetString("ActorName", ActorName);
+		EventData.GetString("ActorLabel", ActorLabel);
 		EventData.GetString("ActorIconName", ActorIconName);
 		EventData.GetString("SoundClassName", CategoryName);
 
