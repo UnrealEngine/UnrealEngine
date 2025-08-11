@@ -2363,6 +2363,25 @@ FIntPoint FLumenSceneData::GetCardCaptureAtlasSizeInPages() const
 	FIntPoint CaptureAtlasSizeInPages;
 	CaptureAtlasSizeInPages.X = FMath::DivideAndRoundUp<uint32>(PhysicalAtlasSize.X * MultPerComponent + 0.5f, Lumen::PhysicalPageSize);
 	CaptureAtlasSizeInPages.Y = FMath::DivideAndRoundUp<uint32>(PhysicalAtlasSize.Y * MultPerComponent + 0.5f, Lumen::PhysicalPageSize);
+
+	const int32 CardMaxResolution = GetCardMaxResolution();
+	const int32 CardMaxSizeInPages = FMath::DivideAndRoundUp<int32>(CardMaxResolution, Lumen::PhysicalPageSize);
+
+	check(PhysicalAtlasSize.X % Lumen::PhysicalPageSize == 0 && PhysicalAtlasSize.Y % Lumen::PhysicalPageSize == 0);
+	const FIntPoint PhysicalAtlasSizeInPages = PhysicalAtlasSize / Lumen::PhysicalPageSize;
+
+	// Make sure there is enough space to capture a single max res card
+	if (CaptureAtlasSizeInPages.X * CaptureAtlasSizeInPages.Y < CardMaxSizeInPages * CardMaxSizeInPages)
+	{
+		CaptureAtlasSizeInPages = CardMaxSizeInPages;
+	}
+
+	// However, don't make it larger than the physical atlas
+	if (CaptureAtlasSizeInPages.X * CaptureAtlasSizeInPages.Y > PhysicalAtlasSizeInPages.X * PhysicalAtlasSizeInPages.Y)
+	{
+		CaptureAtlasSizeInPages = PhysicalAtlasSizeInPages;
+	}
+
 	return CaptureAtlasSizeInPages;
 }
 
