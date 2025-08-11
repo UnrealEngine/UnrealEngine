@@ -5,8 +5,6 @@
 #include "D3D12Resources.h"
 #include "RHICoreTransientResourceAllocator.h"
 
-extern D3D12_RESOURCE_STATES GetInitialResourceState(const D3D12_RESOURCE_DESC& InDesc, ED3D12QueueType QueueType);
-
 class FD3D12TransientHeap final
 	: public FRHITransientHeap
 	, public FRefCountBase
@@ -71,8 +69,17 @@ private:
 		{}
 
 		void AllocateResource(
-			uint32 GPUIndex, D3D12_HEAP_TYPE InHeapType, const FD3D12ResourceDesc& InDesc, uint64 InSize, uint32 InAllocationAlignment, ED3D12ResourceStateMode InResourceStateMode,
-			D3D12_RESOURCE_STATES InCreateState, const D3D12_CLEAR_VALUE* InClearValue, const TCHAR* InName, FD3D12ResourceLocation& ResourceLocation) override;
+			uint32 GPUIndex,
+			D3D12_HEAP_TYPE InHeapType,
+			const FD3D12ResourceDesc& InDesc,
+			uint64 InSize,
+			uint32 InAllocationAlignment,
+			ED3D12Access InInitialD3D12Access,
+			ED3D12ResourceStateMode InResourceStateMode,
+			ED3D12Access InDefaultD3D12Access,
+			const D3D12_CLEAR_VALUE* InClearValue,
+			const TCHAR* InName,
+			FD3D12ResourceLocation& ResourceLocation) override;
 
 		FD3D12TransientHeap& Heap;
 		const FRHITransientHeapAllocation& Allocation;

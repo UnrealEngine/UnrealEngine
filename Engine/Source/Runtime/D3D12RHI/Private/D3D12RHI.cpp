@@ -51,6 +51,7 @@ static FAutoConsoleVariableRef CVarPSOPrecacheD3D12DriverCacheAware(
 	ECVF_ReadOnly);
 
 FD3D12DynamicRHI* FD3D12DynamicRHI::SingleD3DRHI = nullptr;
+bool FD3D12DynamicRHI::bFormatAliasedTexturesMustBeCreatedUsingCommonLayout = false;
 
 FD3D12WorkaroundFlags GD3D12WorkaroundFlags;
 
@@ -99,9 +100,6 @@ FD3D12DynamicRHI::FD3D12DynamicRHI(const TArray<TSharedPtr<FD3D12Adapter>>& Chos
 	GPoolSizeVRAMPercentage = 0;
 	GTexturePoolSize = 0;
 	GConfig->GetInt(TEXT("TextureStreaming"), TEXT("PoolSizeVRAMPercentage"), GPoolSizeVRAMPercentage, GEngineIni);
-
-	GRHITransitionPrivateData_SizeInBytes = sizeof(FD3D12TransitionData);
-	GRHITransitionPrivateData_AlignInBytes = alignof(FD3D12TransitionData);
 
 	// Initialize the platform pixel format map.
 	GPixelFormats[PF_Unknown		].PlatformFormat = DXGI_FORMAT_UNKNOWN;
@@ -254,8 +252,6 @@ FD3D12DynamicRHI::FD3D12DynamicRHI(const TArray<TSharedPtr<FD3D12Adapter>>& Chos
 	GRHIGlobals.SupportsVertexShaderUAVs = true;
 
 	GRHIGlobals.NeedsExtraTransitions = true;
-	GRHIGlobals.NeedsTransientDiscardStateTracking = true;
-	GRHIGlobals.NeedsTransientDiscardOnGraphicsWorkaround = true;
 }
 
 void FD3D12DynamicRHI::PostInit()
@@ -756,9 +752,7 @@ void FD3D12DynamicRHI::RHIFinishExternalComputeWork(FRHICommandListBase& Executi
 
 void FD3D12DynamicRHI::RHITransitionResource(FRHICommandList& RHICmdList, FRHITexture* InTexture, D3D12_RESOURCE_STATES InState, uint32 InSubResource)
 {
-	FString StateString = ConvertToResourceStateString(InState);
-
-	UE_LOG(LogD3D12RHI, Error, TEXT("RHITransitionResource cannot transition from Unknown state to %s state on Texture %s subresource %d. Use RHICmdList.Transition() instead."), *StateString, *InTexture->GetName().GetPlainNameString(), InSubResource);
+	UE_LOG(LogD3D12RHI, Error, TEXT("RHITransitionResource is no longer functional. Please use RHICmdList.Transition() instead."));
 }
 
 void FD3D12DynamicRHI::RHISignalManualFence(FRHICommandList& RHICmdList, ID3D12Fence* Fence, uint64 Value)

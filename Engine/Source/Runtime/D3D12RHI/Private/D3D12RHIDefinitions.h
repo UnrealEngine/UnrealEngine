@@ -17,6 +17,9 @@
 #define DEBUG_RESOURCE_STATES	0
 #define DX12_RESOURCE_NAME_TO_LOG	""
 
+// Useful for debugging. Only flushes the default context though.
+#define D3D12RHI_IDLE_AFTER_EVERY_GPU_EVENT 0
+
 #define D3D12_RHI_RAYTRACING (RHI_RAYTRACING)
 
 #if D3D12_MAX_COMMANDLIST_INTERFACE >= 10
@@ -26,6 +29,22 @@
 	#define D3D12_RHI_WORKGRAPHS 0
 	#define D3D12_RHI_WORKGRAPHS_GRAPHICS 0
 #endif
+
+#ifndef D3D12RHI_ALLOW_ENHANCED_BARRIERS
+	#error "Please define D3D12RHI_ALLOW_ENHANCED_BARRIERS in <Platform>D3D12RHIDefinitions.h!"
+#endif
+
+#ifndef D3D12RHI_ALLOW_LEGACY_BARRIERS
+	#error "Please define D3D12RHI_ALLOW_LEGACY_BARRIERS in <Platform>D3D12RHIDefinitions.h!"
+#endif
+
+#if D3D12_MAX_DEVICE_INTERFACE >= 11
+	#define D3D12RHI_SUPPORTS_ENHANCED_BARRIERS (D3D12RHI_ALLOW_ENHANCED_BARRIERS)
+#else
+	#define D3D12RHI_SUPPORTS_ENHANCED_BARRIERS 0
+#endif
+
+#define D3D12RHI_SUPPORTS_LEGACY_BARRIERS (D3D12RHI_ALLOW_LEGACY_BARRIERS)
 
 #if D3D12_MAX_DEVICE_INTERFACE >= 12
 	#define D3D12RHI_SUPPORTS_UNCOMPRESSED_UAV 1
@@ -66,9 +85,9 @@
 #endif
 
 #if EXECUTE_DEBUG_COMMAND_LISTS
-	#define DEBUG_EXECUTE_COMMAND_LIST(scope) if (scope##->ActiveQueries == 0) { scope##->FlushCommands(ED3D12FlushFlags::WaitForCompletion); }
-	#define DEBUG_EXECUTE_COMMAND_CONTEXT(context) if (context.ActiveQueries == 0) { context##.FlushCommands(ED3D12FlushFlags::WaitForCompletion); }
-	#define DEBUG_RHI_EXECUTE_COMMAND_LIST(scope) if (scope##->GetRHIDevice(0)->GetDefaultCommandContext().ActiveQueries == 0) { scope##->GetRHIDevice(0)->GetDefaultCommandContext().FlushCommands(ED3D12FlushFlags::WaitForCompletion); }
+	#define DEBUG_EXECUTE_COMMAND_LIST(scope) if ((scope)->ActiveQueries == 0) { (scope)->FlushCommands(ED3D12FlushFlags::WaitForCompletion); }
+	#define DEBUG_EXECUTE_COMMAND_CONTEXT(context) if ((context).ActiveQueries == 0) { (context).FlushCommands(ED3D12FlushFlags::WaitForCompletion); }
+	#define DEBUG_RHI_EXECUTE_COMMAND_LIST(scope) if ((scope)->GetRHIDevice(0)->GetDefaultCommandContext().ActiveQueries == 0) { (scope)->GetRHIDevice(0)->GetDefaultCommandContext().FlushCommands(ED3D12FlushFlags::WaitForCompletion); }
 #else
 	#define DEBUG_EXECUTE_COMMAND_LIST(scope) 
 	#define DEBUG_EXECUTE_COMMAND_CONTEXT(context) 

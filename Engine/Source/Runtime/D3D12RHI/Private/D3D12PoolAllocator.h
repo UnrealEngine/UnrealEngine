@@ -28,7 +28,7 @@ struct FD3D12ResourceInitConfig
 		Config.HeapType = D3D12_HEAP_TYPE_UPLOAD;
 		Config.HeapFlags = D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS;
 		Config.ResourceFlags = D3D12_RESOURCE_FLAG_NONE;
-		Config.InitialResourceState = D3D12_RESOURCE_STATE_GENERIC_READ;
+		Config.InitialD3D12Access = ED3D12Access::GenericRead;
 		return Config;
 	}
 
@@ -37,13 +37,13 @@ struct FD3D12ResourceInitConfig
 		return HeapType == InOther.HeapType &&
 			HeapFlags == InOther.HeapFlags &&
 			ResourceFlags == InOther.ResourceFlags &&
-			InitialResourceState == InOther.InitialResourceState;
+			InitialD3D12Access   == InOther.InitialD3D12Access;
 	}
 
 	D3D12_HEAP_TYPE HeapType;
 	D3D12_HEAP_FLAGS HeapFlags;
 	D3D12_RESOURCE_FLAGS ResourceFlags;
-	D3D12_RESOURCE_STATES InitialResourceState;
+	ED3D12Access InitialD3D12Access;
 };
 
 
@@ -58,12 +58,12 @@ struct FD3D12VRAMCopyOperation
 		Resource,
 	};
 
-	FD3D12Resource* SourceResource;
-	D3D12_RESOURCE_STATES SourceResourceState;
-	uint32 SourceOffset;
-	FD3D12Resource* DestResource;
-	D3D12_RESOURCE_STATES DestResourceState;
-	uint32 DestOffset;
+	FD3D12Resource* SrcResource;
+	ED3D12Access SrcResourcED3D12Access;
+	uint32 SrcOffset;
+	FD3D12Resource* DstResource;
+	ED3D12Access DstResourcED3D12Access;
+	uint32 DstOffset;
 	uint32 Size;
 	ECopyType CopyType;
 };
@@ -137,13 +137,30 @@ public:
 	
 	// Function names currently have to match with FD3D12DefaultBufferPool until we can make full replacement of the allocator
 	bool SupportsAllocation(D3D12_HEAP_TYPE InHeapType, D3D12_RESOURCE_FLAGS InResourceFlags, EBufferUsageFlags InBufferUsage, ED3D12ResourceStateMode InResourceStateMode, uint32 Alignment) const;
-	void AllocDefaultResource(D3D12_HEAP_TYPE InHeapType, const FD3D12ResourceDesc& InDesc, EBufferUsageFlags InBufferUsage, ED3D12ResourceStateMode InResourceStateMode,
-		D3D12_RESOURCE_STATES InCreateState, uint32 InAlignment, const TCHAR* InName, FD3D12ResourceLocation& ResourceLocation);
+	void AllocDefaultResource(
+		D3D12_HEAP_TYPE InHeapType,
+		const FD3D12ResourceDesc& InDesc,
+		EBufferUsageFlags InBufferUsage,
+		ED3D12ResourceStateMode InResourceStateMode,
+		ED3D12Access InCreateD3D12Access,
+		uint32 InAlignment,
+		const TCHAR* InName,
+		FD3D12ResourceLocation& ResourceLocation);
 	virtual void DeallocateResource(FD3D12ResourceLocation& ResourceLocation, bool bDefragFree = false);
 
 	// Implementation of ID3D12ResourceAllocator
-	virtual void AllocateResource(uint32 GPUIndex, D3D12_HEAP_TYPE InHeapType, const FD3D12ResourceDesc& InDesc, uint64 InSize, uint32 InAllocationAlignment, ED3D12ResourceStateMode InResourceStateMode,
-		D3D12_RESOURCE_STATES InCreateState, const D3D12_CLEAR_VALUE* InClearValue, const TCHAR* InName, FD3D12ResourceLocation& ResourceLocation) override;
+	virtual void AllocateResource(
+		uint32 GPUIndex,
+		D3D12_HEAP_TYPE InHeapType,
+		const FD3D12ResourceDesc& InDesc,
+		uint64 InSize,
+		uint32 InAllocationAlignment,
+		ED3D12Access InInitialD3D12Access,
+		ED3D12ResourceStateMode InResourceStateMode,
+		ED3D12Access InDefaultD3D12Access,
+		const D3D12_CLEAR_VALUE* InClearValue,
+		const TCHAR* InName,
+		FD3D12ResourceLocation& ResourceLocation) override;
 
 	void CleanUpAllocations(uint64 InFrameLag, bool bForceFree = false);
 	void FlushPendingCopyOps(FD3D12CommandContext& InCommandContext);
@@ -167,7 +184,14 @@ protected:
 	virtual bool HandleDefragRequest(FRHIContextArray const& Contexts, FRHIPoolAllocationData* InSourceBlock, FRHIPoolAllocationData& InTmpTargetBlock) override;
 	
 	// Placed resource allocation helper function which can be overriden
-	virtual FD3D12Resource* CreatePlacedResource(const FRHIPoolAllocationData& InAllocationData, const FD3D12ResourceDesc& InDesc, D3D12_RESOURCE_STATES InCreateState, ED3D12ResourceStateMode InResourceStateMode, const D3D12_CLEAR_VALUE* InClearValue, const TCHAR* InName);
+	virtual FD3D12Resource* CreatePlacedResource(
+		const FRHIPoolAllocationData& InAllocationData,
+		const FD3D12ResourceDesc& InDesc,
+		ED3D12Access InInitialD3D12Access,
+		ED3D12ResourceStateMode InResourceStateMode,
+		ED3D12Access InDefaultD3D12Access,
+		const D3D12_CLEAR_VALUE* InClearValue,
+		const TCHAR* InName);
 	
 	// Track the allocation
 	enum class EAllocationType

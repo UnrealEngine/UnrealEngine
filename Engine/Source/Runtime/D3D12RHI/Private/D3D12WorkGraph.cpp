@@ -983,12 +983,12 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 			16,
 			CreateDesc,
 			ED3D12ResourceStateMode::MultiState,
-			D3D12_RESOURCE_STATE_COPY_DEST,
+			ED3D12Access::CopyDest,
 			true
 		);
 
 		BatchedSyncPoints.ToWait.Emplace(RootArgBuffer->UploadResourceDataViaCopyQueue(*this, &LocalRootArgs));
-		TransitionResource(RootArgBuffer->GetResource(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON, 0);
+		AddBarrier(RootArgBuffer->GetResource(), ED3D12Access::CopyDest, ED3D12Access::Common, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
 
 		NodeLocalRootArgumentsTable.StartAddress = RootArgBuffer->ResourceLocation.GetGPUVirtualAddress();
 		NodeLocalRootArgumentsTable.SizeInBytes = RootArgBuffer->ResourceLocation.GetSize();
@@ -1342,12 +1342,12 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 			16,
 			CreateDesc,
 			ED3D12ResourceStateMode::MultiState,
-			D3D12_RESOURCE_STATE_COPY_DEST,
+			ED3D12Access::CopyDest,
 			true
 		);
 
 		BatchedSyncPoints.ToWait.Emplace(RootArgBuffer->UploadResourceDataViaCopyQueue(*this, &LocalRootArgs));
-		TransitionResource(RootArgBuffer->GetResource(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON, 0);
+		AddBarrier(RootArgBuffer->GetResource(), ED3D12Access::CopyDest, ED3D12Access::Common, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
 
 		NodeLocalRootArgumentsTable.StartAddress = RootArgBuffer->ResourceLocation.GetGPUVirtualAddress();
 		NodeLocalRootArgumentsTable.SizeInBytes = RootArgBuffer->ResourceLocation.GetSize();

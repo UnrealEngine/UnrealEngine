@@ -739,7 +739,7 @@ FD3D12RayTracingCompactionRequestHandler::FD3D12RayTracingCompactionRequestHandl
 
 	const FRHIBufferCreateDesc CreateDesc =
 		FRHIBufferCreateDesc::Create(TEXT("PostBuildInfoBuffer"), BufferSize, 0, BUF_UnorderedAccess | BUF_SourceCopy)
-		.SetInitialState(ERHIAccess::UAVMask)
+		.SetInitialState(ERHIAccess::UAVCompute)
 		.SetGPUMask(FRHIGPUMask::FromIndex(GetParentDevice()->GetGPUIndex()));
 
 	PostBuildInfoBuffer = GetParentDevice()->GetParentAdapter()->CreateRHIBuffer(
@@ -747,7 +747,7 @@ FD3D12RayTracingCompactionRequestHandler::FD3D12RayTracingCompactionRequestHandl
 		8,
 		CreateDesc,
 		ED3D12ResourceStateMode::MultiState,
-		D3D12_RESOURCE_STATE_UNORDERED_ACCESS
+		ED3D12Access::UAVCompute
 	);
 	SetD3D12ResourceName(PostBuildInfoBuffer->GetResource(), TEXT("PostBuildInfoBuffer"));
 
@@ -855,19 +855,32 @@ void FD3D12RayTracingCompactionRequestHandler::Update(FD3D12CommandContext& Cont
 		//PostBuildInfoBuffer enters in D3D12_RESOURCE_STATE_UNORDERED_ACCESS
 		//Context.TransitionResource(PostBuildInfoBuffer->GetResource(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, 0);
 
+		// @TODO - Might do better if we had a way to say "BVHPostBuildInfoRead"
 		// Force UAV barrier to make sure all previous builds ops are finished
-		Context.AddUAVBarrier();
+		Context.AddGlobalBarrier(
+			ED3D12Access::BVHWrite,
+			ED3D12Access::BVHRead);
+
+		// Must flush barriers before making a direct call to a D3D API
 		Context.FlushResourceBarriers();
 
 		// Emit the RT post build info from the selected requests
 		Context.RayTracingCommandList()->EmitRaytracingAccelerationStructurePostbuildInfo(&PostBuildInfoDesc, ActiveBLASGPUAddresses.Num(), ActiveBLASGPUAddresses.GetData());
 
 		// Transition to copy source and perform the copy to readback
-		Context.TransitionResource(PostBuildInfoBuffer->GetResource(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE, 0);
-		Context.FlushResourceBarriers();
+		Context.AddBarrier(
+			PostBuildInfoBuffer->GetResource(),
+			ED3D12Access::UAVCompute,
+			ED3D12Access::CopySrc,
+			0);
 
 		Context.RHICopyToStagingBuffer(PostBuildInfoBuffer, PostBuildInfoStagingBuffer, 0, sizeof(uint64) * ActiveBLASGPUAddresses.Num());
-		Context.TransitionResource(PostBuildInfoBuffer->GetResource(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, 0);
+
+		Context.AddBarrier(
+			PostBuildInfoBuffer->GetResource(),
+			ED3D12Access::CopySrc,
+			ED3D12Access::UAVCompute,
+			0);
 
 		// Update the sync point
 		PostBuildInfoBufferReadbackSyncPoint = Context.GetContextSyncPoint();
@@ -1703,7 +1716,7 @@ public:
 				BufferDesc.Alignment,
 				CreateDesc,
 				ED3D12ResourceStateMode::MultiState,
-				D3D12_RESOURCE_STATE_COPY_DEST,
+				ED3D12Access::CopyDest,
 				/*bHasInitialData*/ true
 			);
 
@@ -1711,10 +1724,10 @@ public:
 			Context.BatchedSyncPoints.ToWait.Emplace(Buffer->UploadResourceDataViaCopyQueue(Context, &Data));
 
 			// Enqueue transition to SRV
-			Context.TransitionResource(
+			Context.AddBarrier(
 				Buffer->GetResource(),
-				D3D12_RESOURCE_STATE_COPY_DEST,
-				D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+				ED3D12Access::CopyDest,
+				ED3D12Access::SRVCompute,
 				0);
 		}
 
@@ -3523,28 +3536,30 @@ static TRefCountPtr<FD3D12Buffer> CreateRayTracingBuffer(FD3D12Adapter* Adapter,
 
 	if (Type == ERayTracingBufferType::AccelerationStructure)
 	{
-		const D3D12_RESOURCE_DESC ResourceDesc = CD3DX12_RESOURCE_DESC::Buffer(Size, D3D12_RESOURCE_FLAG_NONE);
+		const D3D12_RESOURCE_DESC ResourceDesc = CD3DX12_RESOURCE_DESC::Buffer(Size, D3D12_RESOURCE_FLAG_RAYTRACING_ACCELERATION_STRUCTURE);
 		const FRHIBufferCreateDesc CreateDesc =
 			FRHIBufferCreateDesc::Create(*DebugNameString, Size, 0, BUF_AccelerationStructure)
 			.SetInitialState(ERHIAccess::BVHWrite)
 			.SetGPUMask(GPUMask);
 
+		// TODO: Manage switching between RAS_READ and RAS_WRITE?
 		Result = Adapter->CreateRHIBuffer(
 			ResourceDesc,
 			D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT,
 			CreateDesc,
 			ED3D12ResourceStateMode::SingleState,
-			D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE
+			ED3D12Access::BVHRead | ED3D12Access::BVHWrite
 		);
 	}
 	else if (Type == ERayTracingBufferType::Scratch)
 	{
+		// 
 		// Scratch doesn't need single state anymore because there are only a few scratch allocations left and allocating a 
 		// dedicated single state heap for it wastes memory - ideally all scratch allocations should be transient
 		const D3D12_RESOURCE_DESC ResourceDesc = CD3DX12_RESOURCE_DESC::Buffer(Size, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
 		const FRHIBufferCreateDesc CreateDesc =
 			FRHIBufferCreateDesc::Create(*DebugNameString, Size, 0, BUF_UnorderedAccess)
-			.SetInitialState(ERHIAccess::BVHWrite)
+			.SetInitialState(ERHIAccess::UAVCompute)
 			.SetGPUMask(GPUMask);
 
 		Result = Adapter->CreateRHIBuffer(
@@ -3552,7 +3567,7 @@ static TRefCountPtr<FD3D12Buffer> CreateRayTracingBuffer(FD3D12Adapter* Adapter,
 			D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT,
 			CreateDesc,
 			ED3D12ResourceStateMode::Default,
-			D3D12_RESOURCE_STATE_UNORDERED_ACCESS
+			ED3D12Access::UAVCompute
 		);
 
 		// Elevates the scratch buffer heap priority, which may help performance / stability in low memory conditions 
@@ -4535,7 +4550,7 @@ void PrepareAccelerationStructureBuild(
 		uint32 InstanceBufferStride = GRHIRayTracingInstanceDescriptorSize;
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		// TODO: Validation related to SBT needs to be done somewhere else since SBT is not known when in BuildAccelerationStructure
-			uint32 TotalHitGroupSlots = Scene.Initializer.NumTotalSegments;
+		uint32 TotalHitGroupSlots = Scene.Initializer.NumTotalSegments;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FRayTracingValidateSceneBuildParamsCS::Dispatch(RHICmdList,
 			TotalHitGroupSlots, NumInstances,
@@ -4763,8 +4778,11 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 	// This is required because there are currently no explicit read/write barriers
 	// for acceleration structures, but we need to ensure that all commands
 	// are complete before BLAS is used again on the GPU.
+	//
+	// @TODO - EBs let us express those R/W barriers so we should do that
+	//		   Also could use the postbuild flags here if added (see CreateAccelerationStructureBuildDesc())
 
-	AddUAVBarrier();
+	AddGlobalBarrier(ED3D12Access::BVHWrite, ED3D12Access::BVHRead);
 }
 
 void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params)
@@ -4801,15 +4819,16 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 		);
 	}
 
-	// UAV barrier is used here to ensure that all bottom level acceleration structures are built
-	AddUAVBarrier();
+	// Barrier is used here to ensure that all bottom level acceleration structures are built
+	AddGlobalBarrier(ED3D12Access::BVHWrite, ED3D12Access::BVHRead);
+
 	FlushResourceBarriers();
 
 	BuildAccelerationStructuresInternal(BuildDescs);
 
-	// UAV barrier is used here to ensure that the acceleration structure build is complete before any rays are traced
+	// Barrier is used here to ensure that the acceleration structure build is complete before any rays are traced
 	// #dxr_todo: these barriers should ideally be inserted by the high level code to allow more overlapped execution
-	AddUAVBarrier();
+	AddGlobalBarrier(ED3D12Access::BVHWrite, ED3D12Access::BVHRead);
 
 	for (const FRayTracingSceneBuildParams& SceneBuildParams : Params)
 	{
@@ -5506,8 +5525,18 @@ static void DispatchRays(FD3D12CommandContext& CommandContext,
 		DispatchRaysDescBuffer = Device->GetRayTracingDispatchRaysDescBuffer(QueueType);
 		FD3D12Resource* DispatchRaysDescBufferResource = DispatchRaysDescBuffer->GetResource();
 
-		CommandContext.TransitionResource(DispatchRaysDescBufferResource, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, D3D12_RESOURCE_STATE_COPY_DEST, 0);
-		CommandContext.TransitionResource(ArgumentBuffer->GetResource(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE|D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, D3D12_RESOURCE_STATE_COPY_SOURCE, 0);
+		CommandContext.AddBarrier(
+			DispatchRaysDescBufferResource,
+			ED3D12Access::IndirectArgs,
+			ED3D12Access::CopyDest,
+			0);
+
+		CommandContext.AddBarrier(
+			ArgumentBuffer->GetResource(),
+			ED3D12Access::UAVCompute | ED3D12Access::IndirectArgs,
+			ED3D12Access::CopySrc,
+			0);
+
 		CommandContext.FlushResourceBarriers();
 
 		// Compute the allocation & copy sizes
@@ -5541,18 +5570,17 @@ static void DispatchRays(FD3D12CommandContext& CommandContext,
 			IndirectDimensionSize
 		);
 
-		CommandContext.TransitionResource(
+		CommandContext.AddBarrier(
 			DispatchRaysDescBufferResource,
-			D3D12_RESOURCE_STATE_COPY_DEST,
-			D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT,
-			0
-		);
+			ED3D12Access::CopyDest,
+			ED3D12Access::IndirectArgs,
+			0);
 
-		CommandContext.TransitionResource(ArgumentBuffer->GetResource(), 
-			D3D12_RESOURCE_STATE_COPY_SOURCE,
-			D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, 
-			0
-		);
+		CommandContext.AddBarrier(
+			ArgumentBuffer->GetResource(),
+			ED3D12Access::CopySrc,
+			ED3D12Access::UAVCompute | ED3D12Access::IndirectArgs,
+			0);
 
 		CommandContext.FlushResourceBarriers();
 	}
@@ -6378,7 +6406,8 @@ void FD3D12CommandContext::RHIExecuteMultiIndirectClusterOperation(const FRayTra
 	check(Result == NVAPI_OK);
 
 	// Wait for the cluster ops to finish
-	AddUAVBarrier();
+	AddGlobalBarrier(ED3D12Access::UAVCompute, ED3D12Access::UAVCompute);
+
 #else
 	checkNoEntry();
 #endif // WITH_NVAPI

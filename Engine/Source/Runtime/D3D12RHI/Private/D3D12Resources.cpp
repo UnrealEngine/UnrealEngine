@@ -26,8 +26,17 @@ static TAutoConsoleVariable<int32> CVarD3D12ReservedResourceHeapSizeMB(
 /////////////////////////////////////////////////////////////////////
 
 
-void ID3D12ResourceAllocator::AllocateTexture(uint32 GPUIndex, D3D12_HEAP_TYPE InHeapType, const FD3D12ResourceDesc& InDesc, EPixelFormat InUEFormat, ED3D12ResourceStateMode InResourceStateMode,
-	D3D12_RESOURCE_STATES InCreateState, const D3D12_CLEAR_VALUE* InClearValue, const TCHAR* InName, FD3D12ResourceLocation& ResourceLocation)
+void ID3D12ResourceAllocator::AllocateTexture(
+	uint32 GPUIndex,
+	D3D12_HEAP_TYPE InHeapType,
+	const FD3D12ResourceDesc& InDesc,
+	EPixelFormat InUEFormat,
+	ED3D12Access InInitialD3D12Access,
+	ED3D12ResourceStateMode InResourceStateMode,
+	ED3D12Access InDefaultD3D12Access,
+	const D3D12_CLEAR_VALUE* InClearValue,
+	const TCHAR* InName,
+	FD3D12ResourceLocation& ResourceLocation)
 {
 	// Check if texture can be 4K aligned
 	FD3D12ResourceDesc Desc = InDesc;
@@ -36,7 +45,18 @@ void ID3D12ResourceAllocator::AllocateTexture(uint32 GPUIndex, D3D12_HEAP_TYPE I
 
 	// Get the size and alignment for the allocation
 	D3D12_RESOURCE_ALLOCATION_INFO Info = FD3D12DynamicRHI::GetD3DRHI()->GetAdapter().GetDevice(GPUIndex)->GetResourceAllocationInfo(Desc);
-	AllocateResource(GPUIndex, InHeapType, Desc, Info.SizeInBytes, Info.Alignment, InResourceStateMode, InCreateState, InClearValue, InName, ResourceLocation);
+	AllocateResource(
+		GPUIndex,
+		InHeapType,
+		Desc,
+		Info.SizeInBytes,
+		Info.Alignment,
+		InInitialD3D12Access,
+		InResourceStateMode,
+		InDefaultD3D12Access,
+		InClearValue,
+		InName,
+		ResourceLocation);
 }
 
 #if D3D12RHI_SUPPORTS_UNCOMPRESSED_UAV
@@ -44,12 +64,12 @@ TArray<DXGI_FORMAT, TInlineAllocator<4>> FD3D12ResourceDesc::GetCastableFormats(
 {
 	TArray<DXGI_FORMAT, TInlineAllocator<4>> Result;
 
-	// We have to add the 'implied' castable formats for SRVs. Since we don't have any sRGB flags here, just add both formats.
-	Result.Emplace(UE::DXGIUtilities::FindShaderResourceFormat(Format, true));
-	Result.Emplace(UE::DXGIUtilities::FindShaderResourceFormat(Format, false));
-
 	if (UAVPixelFormat != PF_Unknown)
 	{
+		// We have to add the 'implied' castable formats for SRVs. Since we don't have any sRGB flags here, just add both formats.
+		Result.Emplace(UE::DXGIUtilities::FindShaderResourceFormat(Format, true));
+		Result.Emplace(UE::DXGIUtilities::FindShaderResourceFormat(Format, false));
+
 		// Add the uncompressed UAV format we want
 		Result.Emplace((DXGI_FORMAT)GPixelFormats[UAVPixelFormat].PlatformFormat);
 	}
@@ -70,21 +90,30 @@ int64 FD3D12Resource::NoStateTrackingResourceCount = 0;
 FD3D12Resource::FD3D12Resource(FD3D12Device* ParentDevice,
 	FRHIGPUMask VisibleNodes,
 	ID3D12Resource* InResource,
-	D3D12_RESOURCE_STATES InInitialState,
+	ED3D12Access InInitialD3D12Access,
 	const FD3D12ResourceDesc& InDesc,
 	FD3D12Heap* InHeap,
 	D3D12_HEAP_TYPE InHeapType) : 
-	FD3D12Resource(ParentDevice, VisibleNodes, InResource, InInitialState, ED3D12ResourceStateMode::Default, D3D12_RESOURCE_STATE_TBD, InDesc, InHeap, InHeapType)
+	FD3D12Resource(
+		ParentDevice,
+		VisibleNodes,
+		InResource,
+		InInitialD3D12Access,
+		ED3D12ResourceStateMode::Default,
+		ED3D12Access::Unknown,
+		InDesc,
+		InHeap,
+		InHeapType)
 {
 }
 
 FD3D12Resource::FD3D12Resource(FD3D12Device* ParentDevice,
 	FRHIGPUMask VisibleNodes,
 	ID3D12Resource* InResource,
-	D3D12_RESOURCE_STATES InInitialState,
+	ED3D12Access InInitialD3D12Access,
 	ED3D12ResourceStateMode InResourceStateMode,
-	D3D12_RESOURCE_STATES InDefaultResourceState,
-	const FD3D12ResourceDesc& InDesc,
+	ED3D12Access InDefaultD3D12Access,
+	FD3D12ResourceDesc const& InDesc,
 	FD3D12Heap* InHeap,
 	D3D12_HEAP_TYPE InHeapType)
 	: FD3D12DeviceChild(ParentDevice)
@@ -129,7 +158,11 @@ FD3D12Resource::FD3D12Resource(FD3D12Device* ParentDevice,
 		GPUVirtualAddress = Resource->GetGPUVirtualAddress();
 	}
 
-	InitalizeResourceState(InInitialState, InResourceStateMode, InDefaultResourceState);
+	InitializeResourceState(
+		HeapProps,
+		InInitialD3D12Access,
+		InResourceStateMode,
+		InDefaultD3D12Access);
 
 #if NV_AFTERMATH
 	AftermathHandle = UE::RHICore::Nvidia::Aftermath::D3D12::RegisterResource(InResource);
@@ -736,8 +769,29 @@ void FD3D12Heap::BeginTrackingResidency(uint64 Size)
 //	FD3D12 Adapter
 /////////////////////////////////////////////////////////////////////
 
-HRESULT FD3D12Adapter::CreateCommittedResource(const FD3D12ResourceDesc& InDesc, FRHIGPUMask CreationNode, const D3D12_HEAP_PROPERTIES& HeapProps, D3D12_RESOURCE_STATES InInitialState,
-	ED3D12ResourceStateMode InResourceStateMode, D3D12_RESOURCE_STATES InDefaultState, const D3D12_CLEAR_VALUE* ClearValue, FD3D12Resource** ppOutResource, const TCHAR* Name, bool bVerifyHResult)
+static D3D12_RESOURCE_FLAGS GetRayTracingResourceFlags(ED3D12Access InDefaultD3D12Access)
+{
+#if D3D12_RHI_RAYTRACING
+	if (EnumHasAnyFlags(InDefaultD3D12Access, ED3D12Access::BVHRead | ED3D12Access::BVHWrite))
+	{
+		return D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS | 
+		       D3D12_RESOURCE_FLAG_RAYTRACING_ACCELERATION_STRUCTURE;
+	}
+#endif // D3D12_RHI_RAYTRACING
+	return D3D12_RESOURCE_FLAG_NONE;
+}
+
+HRESULT FD3D12Adapter::CreateCommittedResource(
+	const FD3D12ResourceDesc& InDesc,
+	FRHIGPUMask CreationNode,
+	const D3D12_HEAP_PROPERTIES& HeapProps,
+	ED3D12Access InInitialD3D12Access,
+	ED3D12ResourceStateMode InResourceStateMode,
+	ED3D12Access InDefaultD3D12Access,
+	const D3D12_CLEAR_VALUE* ClearValue,
+	FD3D12Resource** ppOutResource,
+	const TCHAR* Name,
+	bool bVerifyHResult)
 {
 	if (!ppOutResource)
 	{
@@ -763,64 +817,35 @@ HRESULT FD3D12Adapter::CreateCommittedResource(const FD3D12ResourceDesc& InDesc,
 		}
 	}
 
-#if D3D12_RHI_RAYTRACING
-	if (InDefaultState == D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE)
-	{
-		LocalDesc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-	}
-#endif // D3D12_RHI_RAYTRACING
+	LocalDesc.Flags |= GetRayTracingResourceFlags(InDefaultD3D12Access);
 
 #if D3D12_WITH_CUSTOM_TEXTURE_LAYOUT
 	ApplyCustomTextureLayout(LocalDesc, *this);
 #endif
 
-	HRESULT hr = S_OK;
-#if INTEL_EXTENSIONS
-	if (InDesc.bRequires64BitAtomicSupport && IsRHIDeviceIntel() && GDX12INTCAtomicUInt64Emulation)
-	{
-		INTC_D3D12_RESOURCE_DESC_0001 IntelLocalDesc{};
-		IntelLocalDesc.pD3D12Desc = &LocalDesc;
-		IntelLocalDesc.EmulatedTyped64bitAtomics = true;
-
-		hr = INTC_D3D12_CreateCommittedResource(FD3D12DynamicRHI::GetD3DRHI()->GetIntelExtensionContext(), &HeapProps, HeapFlags, &IntelLocalDesc, InInitialState, ClearValue, IID_PPV_ARGS(pResource.GetInitReference()));
-	}
-	else
-#endif
-#if D3D12RHI_SUPPORTS_UNCOMPRESSED_UAV
-	if (InDesc.SupportsUncompressedUAV())
-	{
-		// Convert the desc to the version required by CreateCommittedResource3
-		const CD3DX12_RESOURCE_DESC1 LocalDesc1(LocalDesc);
-
-		// Common layout is the required starting state for any "legacy" transitions
-		const D3D12_BARRIER_LAYOUT InitialLayout = D3D12_BARRIER_LAYOUT_COMMON;
-
-		checkf(InInitialState == D3D12_RESOURCE_STATE_COMMON, TEXT("RESOURCE_STATE_COMMON is required for castable resources (Given: %d)"), InInitialState);
-
-		ID3D12ProtectedResourceSession* ProtectedSession = nullptr;
-
-		const TArray<DXGI_FORMAT, TInlineAllocator<4>> CastableFormats = InDesc.GetCastableFormats();
-
-		hr = RootDevice12->CreateCommittedResource3(
-			&HeapProps,
+	HRESULT hr =
+		Barriers->CreateCommittedResource(
+			*this,
+			HeapProps, 
 			HeapFlags,
-			&LocalDesc1,
-			InitialLayout,
+			LocalDesc,
+			InInitialD3D12Access,
 			ClearValue,
-			ProtectedSession,
-			CastableFormats.Num(),
-			CastableFormats.GetData(),
-			IID_PPV_ARGS(pResource.GetInitReference()));
-	}
-	else
-#endif
-	{
-		hr = RootDevice->CreateCommittedResource(&HeapProps, HeapFlags, &LocalDesc, InInitialState, ClearValue, IID_PPV_ARGS(pResource.GetInitReference()));
-	}
+			pResource);
+
 	if (SUCCEEDED(hr))
 	{
 		// Set the output pointer
-		*ppOutResource = new FD3D12Resource(GetDevice(CreationNode.ToIndex()), CreationNode, pResource, InInitialState, InResourceStateMode, InDefaultState, LocalDesc, nullptr, HeapProps.Type);
+		*ppOutResource = new FD3D12Resource(
+			GetDevice(CreationNode.ToIndex()),
+			CreationNode,
+			pResource,
+			InInitialD3D12Access,
+			InResourceStateMode,
+			InDefaultD3D12Access,
+			LocalDesc,
+			nullptr,
+			HeapProps.Type);
 		(*ppOutResource)->AddRef();
 
 		// Set a default name (can override later).
@@ -845,8 +870,16 @@ HRESULT FD3D12Adapter::CreateCommittedResource(const FD3D12ResourceDesc& InDesc,
 	return hr;
 }
 
-HRESULT FD3D12Adapter::CreateReservedResource(const FD3D12ResourceDesc& InDesc, FRHIGPUMask CreationNode, D3D12_RESOURCE_STATES InInitialState,
-	ED3D12ResourceStateMode InResourceStateMode, D3D12_RESOURCE_STATES InDefaultState, const D3D12_CLEAR_VALUE* ClearValue, FD3D12Resource** ppOutResource, const TCHAR* Name, bool bVerifyHResult)
+HRESULT FD3D12Adapter::CreateReservedResource(
+	const FD3D12ResourceDesc& InDesc,
+	FRHIGPUMask CreationNode,
+	ED3D12Access InInitialD3D12Access,
+	ED3D12ResourceStateMode InResourceStateMode,
+	ED3D12Access InDefaultD3D12Access,
+	const D3D12_CLEAR_VALUE* ClearValue,
+	FD3D12Resource** ppOutResource,
+	const TCHAR* Name,
+	bool bVerifyHResult)
 {
 	if (!ppOutResource)
 	{
@@ -877,45 +910,29 @@ HRESULT FD3D12Adapter::CreateReservedResource(const FD3D12ResourceDesc& InDesc, 
 		TEXT("Reserved resources must use either 64KB alignment or 0 (unspecified/default), but have %d. See FD3D12DynamicRHI::GetResourceDesc()."),
 			uint32(LocalDesc.Alignment));
 
-#if D3D12_RHI_RAYTRACING
-	if (InDefaultState == D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE)
-	{
-		LocalDesc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-	}
-#endif // D3D12_RHI_RAYTRACING
+	LocalDesc.Flags |= GetRayTracingResourceFlags(InDefaultD3D12Access);
 
-	HRESULT hr = S_OK;
-	
-#if D3D12RHI_SUPPORTS_UNCOMPRESSED_UAV
-	if (InDesc.SupportsUncompressedUAV())
-	{
-		checkf(InInitialState == D3D12_RESOURCE_STATE_COMMON, TEXT("RESOURCE_STATE_COMMON is required for castable resources (Given: %d)"), InInitialState);
-
-		// Common layout is the require starting state for any "legacy" transitions
-		const D3D12_BARRIER_LAYOUT InitialLayout = D3D12_BARRIER_LAYOUT_COMMON;
-
-		ID3D12ProtectedResourceSession* ProtectedSession = nullptr;
-		const TArray<DXGI_FORMAT, TInlineAllocator<4>> CastableFormats = InDesc.GetCastableFormats();
-
-		hr = RootDevice12->CreateReservedResource2(
-			&LocalDesc,
-			InitialLayout,
+	HRESULT hr = 
+		Barriers->CreateReservedResource(
+			*this,
+			LocalDesc, 
+			InInitialD3D12Access,
 			ClearValue,
-			ProtectedSession,
-			CastableFormats.Num(),
-			CastableFormats.GetData(),
-			IID_PPV_ARGS(pResource.GetInitReference()));
-	}
-	else
-#endif
-	{
-		hr = RootDevice->CreateReservedResource(&LocalDesc, InInitialState, ClearValue, IID_PPV_ARGS(pResource.GetInitReference()));
-	}
+			pResource);
 
 	if (SUCCEEDED(hr))
 	{
 		// Set the output pointer
-		*ppOutResource = new FD3D12Resource(GetDevice(CreationNode.ToIndex()), CreationNode, pResource, InInitialState, InResourceStateMode, InDefaultState, LocalDesc, nullptr /*Heap*/, D3D12_HEAP_TYPE_DEFAULT);
+		*ppOutResource = new FD3D12Resource(
+			GetDevice(CreationNode.ToIndex()),
+			CreationNode,
+			pResource,
+			InInitialD3D12Access,
+			InResourceStateMode,
+			InDefaultD3D12Access,
+			LocalDesc,
+			nullptr /*Heap*/,
+			D3D12_HEAP_TYPE_DEFAULT);
 		(*ppOutResource)->AddRef();
 
 		// Set a default name (can override later).
@@ -937,8 +954,17 @@ HRESULT FD3D12Adapter::CreateReservedResource(const FD3D12ResourceDesc& InDesc, 
 	return hr;
 }
 
-HRESULT FD3D12Adapter::CreatePlacedResource(const FD3D12ResourceDesc& InDesc, FD3D12Heap* BackingHeap, uint64 HeapOffset, D3D12_RESOURCE_STATES InInitialState, ED3D12ResourceStateMode InResourceStateMode,
-	D3D12_RESOURCE_STATES InDefaultState, const D3D12_CLEAR_VALUE* ClearValue, FD3D12Resource** ppOutResource, const TCHAR* Name, bool bVerifyHResult)
+HRESULT FD3D12Adapter::CreatePlacedResource(
+	const FD3D12ResourceDesc& InDesc,
+	FD3D12Heap* BackingHeap,
+	uint64 HeapOffset,
+	ED3D12Access InInitialD3D12Access,
+	ED3D12ResourceStateMode InResourceStateMode,
+	ED3D12Access InDefaultD3D12Access,
+	const D3D12_CLEAR_VALUE* ClearValue,
+	FD3D12Resource** ppOutResource,
+	const TCHAR* Name,
+	bool bVerifyHResult)
 {
 	if (!ppOutResource)
 	{
@@ -948,47 +974,16 @@ HRESULT FD3D12Adapter::CreatePlacedResource(const FD3D12ResourceDesc& InDesc, FD
 	ID3D12Heap* Heap = BackingHeap->GetHeap();
 
 	TRefCountPtr<ID3D12Resource> pResource;
-	HRESULT hr = S_OK;
-#if INTEL_EXTENSIONS
-	if (InDesc.bRequires64BitAtomicSupport && IsRHIDeviceIntel() && GDX12INTCAtomicUInt64Emulation)
-	{
-		FD3D12ResourceDesc LocalDesc = InDesc;
-		INTC_D3D12_RESOURCE_DESC_0001 IntelLocalDesc{};
-		IntelLocalDesc.pD3D12Desc = &LocalDesc;
-		IntelLocalDesc.EmulatedTyped64bitAtomics = true;
-
-		hr = INTC_D3D12_CreatePlacedResource(FD3D12DynamicRHI::GetD3DRHI()->GetIntelExtensionContext(), Heap, HeapOffset, &IntelLocalDesc, InInitialState, ClearValue, IID_PPV_ARGS(pResource.GetInitReference()));
-	}
-	else
-#endif
-#if D3D12RHI_SUPPORTS_UNCOMPRESSED_UAV
-	if (InDesc.SupportsUncompressedUAV())
-	{
-		checkf(InInitialState == D3D12_RESOURCE_STATE_COMMON, TEXT("RESOURCE_STATE_COMMON is required for castable resources (Given: %d)"), InInitialState);
-
-		// Convert the desc to the version required by CreatePlacedResource2
-		const CD3DX12_RESOURCE_DESC1 LocalDesc(InDesc);
-
-		// Common layout is the required starting state for any "legacy" transitions
-		const D3D12_BARRIER_LAYOUT InitialLayout = D3D12_BARRIER_LAYOUT_COMMON;
-		
-		const TArray<DXGI_FORMAT, TInlineAllocator<4>> CastableFormats = InDesc.GetCastableFormats();
-
-		hr = RootDevice10->CreatePlacedResource2(
+	HRESULT hr =
+		Barriers->CreatePlacedResource(
+			*this,
 			Heap,
 			HeapOffset,
-			&LocalDesc,
-			InitialLayout,
+			InDesc,
+			InInitialD3D12Access,
 			ClearValue,
-			CastableFormats.Num(),
-			CastableFormats.GetData(),
-			IID_PPV_ARGS(pResource.GetInitReference()));
-	}
-	else
-#endif
-	{
-		hr = RootDevice->CreatePlacedResource(Heap, HeapOffset, &InDesc, InInitialState, ClearValue, IID_PPV_ARGS(pResource.GetInitReference()));
-	}
+			pResource);
+
 	if (SUCCEEDED(hr))
 	{
 		FD3D12Device* Device = BackingHeap->GetParentDevice();
@@ -998,9 +993,9 @@ HRESULT FD3D12Adapter::CreatePlacedResource(const FD3D12ResourceDesc& InDesc, FD
 		*ppOutResource = new FD3D12Resource(Device,
 			Device->GetVisibilityMask(),
 			pResource,
-			InInitialState,
+			InInitialD3D12Access,
 			InResourceStateMode,
-			InDefaultState,
+			InDefaultD3D12Access,
 			InDesc,
 			BackingHeap,
 			HeapDesc.Properties.Type);
@@ -1063,24 +1058,60 @@ void FD3D12Adapter::TraceMemoryAllocation(FD3D12Resource* Resource)
 #endif
 }
 
-HRESULT FD3D12Adapter::CreateBuffer(D3D12_HEAP_TYPE HeapType, FRHIGPUMask CreationNode, FRHIGPUMask VisibleNodes, uint64 HeapSize, FD3D12Resource** ppOutResource, const TCHAR* Name, D3D12_RESOURCE_FLAGS Flags)
-{
-	const D3D12_HEAP_PROPERTIES HeapProps = CD3DX12_HEAP_PROPERTIES(HeapType, CreationNode.GetNative(), VisibleNodes.GetNative());
-	const D3D12_RESOURCE_STATES InitialState = DetermineInitialResourceState(HeapProps.Type, &HeapProps);
-	return CreateBuffer(HeapProps, CreationNode, InitialState, ED3D12ResourceStateMode::Default, D3D12_RESOURCE_STATE_TBD, HeapSize, ppOutResource, Name, Flags);
-}
-
-HRESULT FD3D12Adapter::CreateBuffer(D3D12_HEAP_TYPE HeapType, FRHIGPUMask CreationNode, FRHIGPUMask VisibleNodes, D3D12_RESOURCE_STATES InitialState, ED3D12ResourceStateMode ResourceStateMode, uint64 HeapSize, FD3D12Resource** ppOutResource, const TCHAR* Name, D3D12_RESOURCE_FLAGS Flags)
-{
-	const D3D12_HEAP_PROPERTIES HeapProps = CD3DX12_HEAP_PROPERTIES(HeapType, CreationNode.GetNative(), VisibleNodes.GetNative());
-	return CreateBuffer(HeapProps, CreationNode, InitialState, ResourceStateMode, InitialState, HeapSize, ppOutResource, Name, Flags);
-}
-
-HRESULT FD3D12Adapter::CreateBuffer(const D3D12_HEAP_PROPERTIES& HeapProps,
+HRESULT FD3D12Adapter::CreateBuffer(
+	D3D12_HEAP_TYPE HeapType,
 	FRHIGPUMask CreationNode,
-	D3D12_RESOURCE_STATES InitialState,
+	FRHIGPUMask VisibleNodes,
+	uint64 HeapSize,
+	FD3D12Resource** ppOutResource,
+	const TCHAR* Name,
+	D3D12_RESOURCE_FLAGS Flags)
+{
+	const D3D12_HEAP_PROPERTIES HeapProps = CD3DX12_HEAP_PROPERTIES(HeapType, CreationNode.GetNative(), VisibleNodes.GetNative());
+	const ED3D12Access InitialD3D12Access = DetermineInitialBufferD3D12Access(HeapProps.Type, &HeapProps);
+	return CreateBuffer(
+		HeapProps,
+		CreationNode,
+		InitialD3D12Access,
+		ED3D12ResourceStateMode::Default,
+		ED3D12Access::Unknown,
+		HeapSize,
+		ppOutResource,
+		Name,
+		Flags);
+}
+
+HRESULT FD3D12Adapter::CreateBuffer(
+	D3D12_HEAP_TYPE HeapType,
+	FRHIGPUMask CreationNode,
+	FRHIGPUMask VisibleNodes,
+	ED3D12Access InInitialD3D12Access,
 	ED3D12ResourceStateMode ResourceStateMode,
-	D3D12_RESOURCE_STATES InDefaultState,
+	ED3D12Access InDefaultD3D12Access,
+	uint64 HeapSize,
+	FD3D12Resource** ppOutResource,
+	const TCHAR* Name,
+	D3D12_RESOURCE_FLAGS Flags)
+{
+	const D3D12_HEAP_PROPERTIES HeapProps = CD3DX12_HEAP_PROPERTIES(HeapType, CreationNode.GetNative(), VisibleNodes.GetNative());
+	return CreateBuffer(
+		HeapProps,
+		CreationNode,
+		InInitialD3D12Access,
+		ResourceStateMode,
+		InDefaultD3D12Access,
+		HeapSize,
+		ppOutResource,
+		Name,
+		Flags);
+}
+
+HRESULT FD3D12Adapter::CreateBuffer(
+	const D3D12_HEAP_PROPERTIES& HeapProps,
+	FRHIGPUMask CreationNode,
+	ED3D12Access InInitialD3D12Access,
+	ED3D12ResourceStateMode ResourceStateMode,
+	ED3D12Access InDefaultD3D12Access,
 	uint64 HeapSize,
 	FD3D12Resource** ppOutResource,
 	const TCHAR* Name,
@@ -1092,14 +1123,16 @@ HRESULT FD3D12Adapter::CreateBuffer(const D3D12_HEAP_PROPERTIES& HeapProps,
 	}
 
 	const D3D12_RESOURCE_DESC BufDesc = CD3DX12_RESOURCE_DESC::Buffer(HeapSize, Flags);
-	return CreateCommittedResource(BufDesc,
+	return CreateCommittedResource(
+		BufDesc,
 		CreationNode,
 		HeapProps,
-		InitialState,
+		InInitialD3D12Access,
 		ResourceStateMode,
-		InDefaultState,
+		InDefaultD3D12Access,
 		nullptr,
-		ppOutResource, Name);
+		ppOutResource,
+		Name);
 }
 
 #if !D3D12RHI_SUPPORTS_UNCOMPRESSED_UAV
@@ -1108,7 +1141,6 @@ void FD3D12Adapter::CreateUAVAliasResourceDesc(const FD3D12ResourceLocation& Loc
 	FD3D12Resource* SourceResource = Location.GetResource();
 
 	const FD3D12ResourceDesc& SourceDesc = SourceResource->GetDesc();
-
 	const EPixelFormat SourceFormat = SourceDesc.PixelFormat;
 	const EPixelFormat AliasTextureFormat = SourceDesc.UAVPixelFormat;
 
@@ -1451,7 +1483,10 @@ void FD3D12ResourceLocation::AsStandAlone(FD3D12Resource* Resource, uint64 InSiz
 }
 
 
-bool FD3D12ResourceLocation::OnAllocationMoved(FD3D12ContextArray const& Contexts, FRHIPoolAllocationData* InNewData, D3D12_RESOURCE_STATES& OutCreateState)
+bool FD3D12ResourceLocation::OnAllocationMoved(
+	FD3D12ContextArray const& Contexts,
+	FRHIPoolAllocationData* InNewData,
+	ED3D12Access& OutD3D12Access)
 {
 	// Assume linked list allocated for now - only defragging allocator
 	FRHIPoolAllocationData& AllocationData = GetPoolAllocatorPrivateData().PoolData;
@@ -1503,18 +1538,18 @@ bool FD3D12ResourceLocation::OnAllocationMoved(FD3D12ContextArray const& Context
 		// recreate the placed resource (ownership of current resource is already handled during the internal move)
 		FD3D12HeapAndOffset HeapAndOffset = NewAllocator->GetBackingHeapAndAllocationOffsetInBytes(*this);
 
-		D3D12_RESOURCE_STATES CreateState;
+		OutD3D12Access = ED3D12Access::Unknown;
 		ED3D12ResourceStateMode ResourceStateMode;
 		if (CurrentResource->RequiresResourceStateTracking())
 		{
 			// The newly created placed resource will be copied into by the defragger. Create it in the COPY_DEST to avoid an additional transition.
 			// Standard resource state tracking will handle transitioning the resource out of this state as required.
-			CreateState = D3D12_RESOURCE_STATE_COPY_DEST;
+			OutD3D12Access = ED3D12Access::CopyDest;
 			ResourceStateMode = ED3D12ResourceStateMode::MultiState;
 		}
 		else
 		{
-			CreateState = CurrentResource->GetDefaultResourceState();
+			OutD3D12Access = CurrentResource->GetDefaultAccess();
 			ResourceStateMode = ED3D12ResourceStateMode::Default;
 		}
 
@@ -1524,11 +1559,21 @@ bool FD3D12ResourceLocation::OnAllocationMoved(FD3D12ContextArray const& Context
 		FName Name = CurrentResource->GetName();
 
 		FD3D12Resource* NewResource = nullptr;
-		VERIFYD3D12RESULT(CurrentResource->GetParentDevice()->GetParentAdapter()->CreatePlacedResource(CurrentResource->GetDesc(), HeapAndOffset.Heap, HeapAndOffset.Offset, CreateState, ResourceStateMode, D3D12_RESOURCE_STATE_TBD, ClearValue, &NewResource, *Name.ToString()));
+		FD3D12Adapter* const Adapter = CurrentResource->GetParentDevice()->GetParentAdapter();
+		VERIFYD3D12RESULT(
+			Adapter->CreatePlacedResource(
+				CurrentResource->GetDesc(),
+				HeapAndOffset.Heap,
+				HeapAndOffset.Offset,
+				OutD3D12Access,
+				ResourceStateMode,
+				OutD3D12Access,
+				ClearValue,
+				&NewResource,
+				*Name.ToString()));
+
 		UnderlyingResource = NewResource;
 		GPUVirtualAddress = UnderlyingResource->GetGPUVirtualAddress() + OffsetFromBaseOfResource;
-		
-		OutCreateState = CreateState == D3D12_RESOURCE_STATE_TBD ? CurrentResource->GetWritableState() : CreateState;
 	}
 
 	// Refresh aliases
@@ -1544,24 +1589,24 @@ bool FD3D12ResourceLocation::OnAllocationMoved(FD3D12ContextArray const& Context
 	// Notify all the dependent resources about the change
 	Owner->ResourceRenamed(Contexts);
 
-	if (OutCreateState == D3D12_RESOURCE_STATE_TBD)
+	if (OutD3D12Access == ED3D12Access::Unknown)
 	{
-		ERHIAccess ResourceAccess = ERHIAccess::Unknown;
 		FD3D12Texture* CurrentResourceRHITexture = nullptr;
 
 		if (CurrentResource->GetDesc().Dimension == D3D12_RESOURCE_DIMENSION_BUFFER)
 		{
 			FD3D12Buffer* CurrentResourceRHIBuffer = (FD3D12Buffer*)Owner;
-			ResourceAccess = CurrentResourceRHIBuffer->GetTrackedAccess_Unsafe();
+			OutD3D12Access = ConvertToD3D12Access(CurrentResourceRHIBuffer->GetTrackedAccess_Unsafe());
 		}
 		else
 		{
 			CurrentResourceRHITexture = (FD3D12Texture*)Owner;
-			ResourceAccess = CurrentResourceRHITexture->GetTrackedAccess_Unsafe();
+			OutD3D12Access = ConvertToD3D12Access(CurrentResourceRHITexture->GetTrackedAccess_Unsafe());
 		}
-
-		OutCreateState = ResourceAccess == ERHIAccess::Unknown ? CurrentResource->GetInitialResourceState() : GetD3D12ResourceState(ResourceAccess, ED3D12QueueType::Direct, CurrentResourceRHITexture);
 	}
+
+	check(IsValidAccess(OutD3D12Access));
+	check(OutD3D12Access != ED3D12Access::Unknown);
 
 	return true;
 }
@@ -1580,130 +1625,6 @@ bool FD3D12ResourceLocation::IsStandaloneOrPooledPlacedResource() const
 	bool bStandalone = Type == ResourceLocationType::eStandAlone;
 	bool bPoolPlacedResource = (!bStandalone && AllocatorType == AT_Pool) ? PoolAllocator->GetAllocationStrategy() == EResourceAllocationStrategy::kPlacedResource : false;
 	return bStandalone || bPoolPlacedResource;
-}
-
-/////////////////////////////////////////////////////////////////////
-//	FD3D12 Resource Barrier Batcher
-/////////////////////////////////////////////////////////////////////
-
-// Add a UAV barrier to the batch. Ignoring the actual resource for now.
-void FD3D12ResourceBarrierBatcher::AddUAV()
-{
-	FD3D12ResourceBarrier& Barrier = Barriers.Emplace_GetRef();
-	Barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
-	Barrier.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
-	Barrier.UAV.pResource = nullptr;	// Ignore the resource ptr for now. HW doesn't do anything with it.
-}
-
-// Add a transition resource barrier to the batch. Returns the number of barriers added, which may be negative if an existing barrier was cancelled.
-int32 FD3D12ResourceBarrierBatcher::AddTransition(FD3D12Resource* pResource, D3D12_RESOURCE_STATES Before, D3D12_RESOURCE_STATES After, uint32 Subresource)
-{
-	check(Before != After);
-
-	if (Barriers.Num())
-	{
-		// Check if we are simply reverting the last transition. In that case, we can just remove both transitions.
-		// This happens fairly frequently due to resource pooling since different RHI buffers can point to the same underlying D3D buffer.
-		// Instead of ping-ponging that underlying resource between COPY_DEST and GENERIC_READ, several copies can happen without a ResourceBarrier() in between.
-		// Doing this check also eliminates a D3D debug layer warning about multiple transitions of the same subresource.
-		const FD3D12ResourceBarrier& Last = Barriers.Last();
-
-		if (Last.Type == D3D12_RESOURCE_BARRIER_TYPE_TRANSITION
-			&& pResource->GetResource() == Last.Transition.pResource
-			&& Subresource == Last.Transition.Subresource
-			&& Before      == Last.Transition.StateAfter
-			&& After       == Last.Transition.StateBefore
-			)
-		{
-			Barriers.RemoveAt(Barriers.Num() - 1);
-			return -1;
-		}
-	}
-
-	check(IsValidD3D12ResourceState(Before) && IsValidD3D12ResourceState(After));
-
-	FD3D12ResourceBarrier& Barrier = Barriers.Emplace_GetRef(CD3DX12_RESOURCE_BARRIER::Transition(pResource->GetResource(), Before, After, Subresource));
-	if (pResource->IsBackBuffer() && EnumHasAnyFlags(After, BackBufferBarrierWriteTransitionTargets))
-	{
-		Barrier.Flags |= BarrierFlag_CountAsIdleTime;
-	}
-
-	return 1;
-}
-
-void FD3D12ResourceBarrierBatcher::AddAliasingBarrier(ID3D12Resource* InResourceBefore, ID3D12Resource* InResourceAfter)
-{
-	FD3D12ResourceBarrier& Barrier = Barriers.Emplace_GetRef();
-	Barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_ALIASING;
-	Barrier.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
-	Barrier.Aliasing.pResourceBefore = InResourceBefore;
-	Barrier.Aliasing.pResourceAfter = InResourceAfter;
-}
-
-void FD3D12ResourceBarrierBatcher::FlushIntoCommandList(FD3D12CommandList& CommandList, FD3D12QueryAllocator& TimestampAllocator)
-{
-	auto InsertTimestamp = [&](bool bBegin)
-	{
-#if RHI_NEW_GPU_PROFILER
-		if (bBegin)
-		{
-			auto& Event = CommandList.EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndWork>();
-			CommandList.EndQuery(TimestampAllocator.Allocate(ED3D12QueryType::ProfilerTimestampBOP, &Event.GPUTimestampBOP));
-		}
-		else
-		{
-			// CPUTimestamp is filled in at submission time in FlushProfilerEvents
-			auto& Event = CommandList.EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginWork>(0);
-			CommandList.EndQuery(TimestampAllocator.Allocate(ED3D12QueryType::ProfilerTimestampTOP, &Event.GPUTimestampTOP));
-		}
-#else
-		ED3D12QueryType Type = bBegin
-			? ED3D12QueryType::IdleBegin
-			: ED3D12QueryType::IdleEnd;
-
-		CommandList.EndQuery(TimestampAllocator.Allocate(Type, nullptr));
-#endif
-	};
-
-	for (int32 BatchStart = 0, BatchEnd = 0; BatchStart < Barriers.Num(); BatchStart = BatchEnd)
-	{
-		// Gather a range of barriers that all have the same idle flag
-		bool const bIdle = Barriers[BatchEnd].HasIdleFlag();
-
-		while (BatchEnd < Barriers.Num() 
-			&& bIdle == Barriers[BatchEnd].HasIdleFlag())
-		{
-			// Clear the idle flag since its not a valid D3D bit.
-			Barriers[BatchEnd++].ClearIdleFlag();
-		}
-
-		// Insert an idle begin/end timestamp around the barrier batch if required.
-		if (bIdle)
-		{
-			InsertTimestamp(true);
-		}
-
-#if DEBUG_RESOURCE_STATES
-   		TArrayView<FD3D12ResourceBarrier> SubsetBarriers(Barriers.GetData() + BatchStart, BatchEnd - BatchStart);
-   		TConstArrayView<D3D12_RESOURCE_BARRIER> ConstArrayView(	reinterpret_cast<const D3D12_RESOURCE_BARRIER*>(SubsetBarriers.GetData()), SubsetBarriers.Num());
-		LogResourceBarriers(ConstArrayView, CommandList.Interfaces.CommandList.GetReference(), CommandList.QueueType, FString(DX12_RESOURCE_NAME_TO_LOG));
-#endif
-		CommandList.GraphicsCommandList()->ResourceBarrier(BatchEnd - BatchStart, &Barriers[BatchStart]);
-#if DEBUG_RESOURCE_STATES
-		// Keep track of all the resource barriers that have been submitted to the current command list.
-		for(int i = BatchStart; i < BatchEnd - BatchStart - 1; i++)
-		{
-			CommandList.State.ResourceBarriers.Emplace(Barriers[i]);
-		}
-#endif // #if DEBUG_RESOURCE_STATES
-
-		if (bIdle)
-		{
-			InsertTimestamp(false);
-		}
-	}
-
-	Barriers.Reset();
 }
 
 void FD3D12DynamicRHI::RHIReplaceResources(FRHICommandListBase& RHICmdList, TArray<FRHIResourceReplaceInfo>&& ReplaceInfos)

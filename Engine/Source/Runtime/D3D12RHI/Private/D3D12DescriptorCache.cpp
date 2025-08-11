@@ -452,8 +452,6 @@ D3D12_GPU_DESCRIPTOR_HANDLE FD3D12DescriptorCache::BuildSRVTable(EShaderFrequenc
 	D3D12_CPU_DESCRIPTOR_HANDLE DestDescriptor = CurrentViewHeap->GetCPUSlotHandle(FirstSlotIndex);
 	D3D12_CPU_DESCRIPTOR_HANDLE SrcDescriptors[MAX_SRVS];
 
-	const D3D12_RESOURCE_STATES ValidResourceStates = Context.ValidResourceStates;
-
 	for (uint32 SlotIndex = 0; SlotIndex < SlotsNeeded; SlotIndex++)
 	{
 		if (FD3D12ShaderResourceView* SRV = SRVs[SlotIndex])
@@ -513,8 +511,6 @@ void FD3D12DescriptorCache::SetSRVTable(EShaderFrequency ShaderStage, const FD3D
 
 void FD3D12DescriptorCache::PrepareBindlessViews(EShaderFrequency ShaderStage, TConstArrayView<FD3D12ShaderResourceView*> SRVs, TConstArrayView<FD3D12UnorderedAccessView*> UAVs)
 {
-	const D3D12_RESOURCE_STATES ValidResourceStates = Context.ValidResourceStates;
-
 	for (FD3D12ShaderResourceView* SRV : SRVs)
 	{
 		if (ensure(SRV))

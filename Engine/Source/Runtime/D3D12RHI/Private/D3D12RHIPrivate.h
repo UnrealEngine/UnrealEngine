@@ -62,6 +62,7 @@
 #include "D3D12Stats.h"
 #include "D3D12Device.h"
 #include "D3D12Adapter.h"
+#include "D3D12Access.h"
 
 template< typename t_A, typename t_B >
 inline t_A RoundUpToNextMultiple(const t_A& a, const t_B& b)
@@ -160,6 +161,7 @@ class FD3D12DynamicRHI : public ID3D12PlatformDynamicRHI
 	friend class FD3D12CommandContext;
 
 	static FD3D12DynamicRHI* SingleD3DRHI;
+	static bool bFormatAliasedTexturesMustBeCreatedUsingCommonLayout;
 
 public:
 
@@ -518,7 +520,13 @@ public:
 public:
 
 #if	PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
-	virtual void* CreateVirtualTexture(ETextureCreateFlags InFlags, D3D12_RESOURCE_DESC& ResourceDesc, const struct FD3D12TextureLayout& TextureLayout, FD3D12Resource** ppResource, FPlatformMemory::FPlatformVirtualMemoryBlock& RawTextureBlock, D3D12_RESOURCE_STATES InitialUsage = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE) = 0;
+	virtual void* CreateVirtualTexture(
+		ETextureCreateFlags InFlags,
+		D3D12_RESOURCE_DESC& ResourceDesc,
+		const struct FD3D12TextureLayout& TextureLayout,
+		FD3D12Resource** ppResource,
+		FPlatformMemory::FPlatformVirtualMemoryBlock& RawTextureBlock,
+		ED3D12Access InitialD3D12Access) = 0;
 	virtual void DestroyVirtualTexture(ETextureCreateFlags InFlags, void* RawTextureMemory, FPlatformMemory::FPlatformVirtualMemoryBlock& RawTextureBlock, uint64 CommittedTextureSize) = 0;
 #endif
 	virtual bool HandleSpecialLock(FRHILockTextureResult& Result, FD3D12Texture* InTexture, const FRHILockTextureArgs& Arguments) { return false; }
@@ -579,13 +587,15 @@ protected:
 
 public:
 
+	static void SetFormatAliasedTexturesMustBeCreatedUsingCommonLayout(bool bValue);
+
 	virtual FD3D12ResourceDesc GetResourceDesc(const FRHITextureDesc& CreateInfo) const;
 
 	struct FCreateTextureInternalResult
 	{
 		FD3D12Texture* Texture{};
-		D3D12_RESOURCE_STATES CreateState{};
-		D3D12_RESOURCE_STATES DesiredState{};
+		ED3D12Access CreateD3D12Access{};
+		ED3D12Access DesiredD3D12Access{};
 	};
 
 	// Per-platform D3D12Texture creation.
@@ -597,7 +607,7 @@ public:
 		check(CreateDesc.BulkData == nullptr);
 
 		FCreateTextureInternalResult CreateResult = CreateTextureInternal(CreateDesc, ResourceAllocator);
-		checkSlow(CreateResult.CreateState == CreateResult.DesiredState);
+		checkSlow(CreateResult.CreateD3D12Access == CreateResult.DesiredD3D12Access);
 		return CreateResult.Texture;
 	}
 
@@ -606,7 +616,7 @@ public:
 	struct FCreateBufferInternalResult
 	{
 		FD3D12Buffer* Buffer{};
-		D3D12_RESOURCE_STATES DesiredState{};
+		ED3D12Access DesiredD3D12Access{};
 	};
 
 	FCreateBufferInternalResult CreateBufferInternal(const FRHIBufferCreateDesc& CreateDesc, bool bHasInitialData, ID3D12ResourceAllocator* ResourceAllocator);
@@ -707,45 +717,60 @@ private:
 class FScopedResourceBarrier
 {
 private:
-	FD3D12ContextCommon&        Context;
-	FD3D12Resource* const Resource;
-	FD3D12ResourceLocation* const ResourceLocation;
-	D3D12_RESOURCE_STATES const DesiredState;
-	D3D12_RESOURCE_STATES  BeforeState;
-	uint32                const Subresource;
-
-	bool bRestoreState = false;
+	FD3D12ContextCommon&  Context;
+	const FD3D12Resource* pResource;
+	ED3D12Access BeforeD3D12Access;
+	const ED3D12Access DesiredD3D12Access;
+	const uint32 Subresource;
+	bool bRestoreState;
 
 public:
-	FScopedResourceBarrier(FD3D12ContextCommon& Context, FD3D12Resource* Resource, FD3D12ResourceLocation* InResourceLocation, D3D12_RESOURCE_STATES DesiredState, uint32 Subresource, D3D12_RESOURCE_STATES BeforeState = D3D12_RESOURCE_STATE_TBD)
-		: Context     (Context)
-		, Resource(Resource)
-		, ResourceLocation(InResourceLocation)
-		, DesiredState(DesiredState)
-		, BeforeState(BeforeState)
-		, Subresource (Subresource)
+	FScopedResourceBarrier(
+		FD3D12ContextCommon& InContext,
+		const FD3D12Resource* InResource,
+		ED3D12Access InBeforeD3D12Access,
+		ED3D12Access InDesiredD3D12Access,
+		uint32 InSubresource)
+	: Context(InContext)
+	, pResource(InResource)
+	, BeforeD3D12Access(InBeforeD3D12Access)
+	, DesiredD3D12Access(InDesiredD3D12Access)
+	, Subresource (InSubresource)
+	, bRestoreState(false)
 	{
-		if ((!Resource->RequiresResourceStateTracking()) || (BeforeState != D3D12_RESOURCE_STATE_TBD))
+		check(IsValidAccess(DesiredD3D12Access));
+		check(DesiredD3D12Access != ED3D12Access::Unknown);
+
+		const bool bBeforED3D12AccessIsKnown = BeforeD3D12Access != ED3D12Access::Unknown;
+		if (!pResource->RequiresResourceStateTracking() || bBeforED3D12AccessIsKnown)
 		{
-			// Resources that do not require state tracking are kept in a default state, meaning the previous state for the transition is known.
-			D3D12_RESOURCE_STATES CurrentState = (BeforeState != D3D12_RESOURCE_STATE_TBD) ? BeforeState : Resource->GetDefaultResourceState();
+			BeforeD3D12Access = bBeforED3D12AccessIsKnown ? BeforeD3D12Access : pResource->GetDefaultAccess();
+			check(IsValidAccess(BeforeD3D12Access));
+			check(BeforeD3D12Access != ED3D12Access::Unknown);
 
-			// Some states such as D3D12_RESOURCE_STATE_GENERIC_READ already includes D3D12_RESOURCE_STATE_COPY_SOURCE as well as other states, therefore transition isn't required.
-			if (CurrentState != DesiredState && !EnumHasAllFlags(CurrentState, DesiredState))
-			{
-				Context.AddTransitionBarrier(Resource, CurrentState, DesiredState, Subresource);
-
-				// We will add a transition, we need to transition back to the default state when the scoped object dies.
-				bRestoreState = true;
-			}
+			Context.AddBarrier(pResource, BeforeD3D12Access, DesiredD3D12Access, Subresource);
+			bRestoreState = true;
 		}
 	}
+
+	FScopedResourceBarrier(
+		FD3D12ContextCommon& InContext,
+		const FD3D12Resource* InResource,
+		ED3D12Access InDesiredD3D12Access,
+		uint32 InSubresource)
+	: FScopedResourceBarrier(
+		InContext,
+		InResource,
+		ED3D12Access::Unknown,
+		InDesiredD3D12Access,
+		InSubresource)
+	{}
 
 	~FScopedResourceBarrier()
 	{
 		if (bRestoreState)
 		{
-			Context.AddTransitionBarrier(Resource, DesiredState, (BeforeState != D3D12_RESOURCE_STATE_TBD) ? BeforeState : Resource->GetDefaultResourceState(), Subresource);
+			Context.AddBarrier(pResource, DesiredD3D12Access, BeforeD3D12Access, Subresource);
 		}
 	}
 };

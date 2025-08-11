@@ -78,6 +78,52 @@ bool D3D12_ShouldBreakOnD3DDebugWarnings()
 	return GD3D12DebugCvar.GetValueOnAnyThread() == 3;
 }
 
+// 1 for now (e.g. EBs only on platforms where that's the only available implementation type)
+// There's a hole in the EB API that means we have to do some hacking to make it "work" and that's
+// not guaranteed to do the right thing on a wide range of drivers so we can't use them by default
+int32 GPreferredBarrierImplementation = 1;
+static FAutoConsoleVariableRef CVarPreferredBarrierImplementation(
+	TEXT("r.D3D12.PreferredBarrierImplementation"),
+	GPreferredBarrierImplementation,
+	TEXT("The preferred barrier implementation to use\n")
+	TEXT("0 Default\n")
+	TEXT("1 Legacy Barriers\n")
+	TEXT("2 Enhanced Barriers\n")
+	TEXT("All other values treated as Default"),
+	ECVF_ReadOnly);
+
+static ED3D12BarrierImplementationType GetImplementationTypeFromCVarValue(
+	int32 CVarValue)
+{
+	switch (CVarValue)
+	{
+	default:
+	case 0:
+		return ED3D12BarrierImplementationType::Invalid;
+	case 1:
+		return ED3D12BarrierImplementationType::Legacy;
+	case 2:
+		return ED3D12BarrierImplementationType::Enhanced;
+	}
+}
+
+static const TCHAR* GetImplementationTypeString(ED3D12BarrierImplementationType ImplType)
+{
+	switch (ImplType)
+	{
+	case ED3D12BarrierImplementationType::Legacy:
+		return TEXT("Legacy");
+	case ED3D12BarrierImplementationType::Enhanced:
+		return TEXT("Enhanced");
+	default:
+		checkNoEntry();
+		return TEXT("Unknown");
+	}
+}
+
+ED3D12BarrierImplementationType FD3D12Adapter::PreferredBarrierImplType = ED3D12BarrierImplementationType::Invalid;
+TUniquePtr<const FD3D12BarriersFactory::BarriersForAdapterType> FD3D12Adapter::Barriers = nullptr;
+
 #if PLATFORM_WINDOWS
 
 enum class ED3D12DredMode
@@ -1121,6 +1167,51 @@ void FD3D12Adapter::InitializeDevices()
 				GRHIGlobals.SupportsNative16BitOps = Features.Native16BitShaderOpsSupported;
 			}
 
+			bool bEnhancedBarriersSupported = false;
+#if D3D12RHI_SUPPORTS_ENHANCED_BARRIERS
+			{
+				D3D12_FEATURE_DATA_D3D12_OPTIONS12 options12 = {};
+				if (SUCCEEDED(RootDevice->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS12, &options12, sizeof(options12))))
+				{
+					bEnhancedBarriersSupported = options12.EnhancedBarriersSupported;
+				}
+			}
+#endif
+			PreferredBarrierImplType =
+				[bEnhancedBarriersSupported]()
+				{
+					const ED3D12BarrierImplementationType CVarImplType =
+						GetImplementationTypeFromCVarValue(GPreferredBarrierImplementation);
+					switch (CVarImplType)
+					{
+					case ED3D12BarrierImplementationType::Invalid:
+						return bEnhancedBarriersSupported ?
+								ED3D12BarrierImplementationType::Enhanced :
+								ED3D12BarrierImplementationType::Legacy;
+					default:
+						return CVarImplType;
+					}
+				}();
+
+			const auto BoolToYesNo = [](bool bValue) { return bValue ? TEXT("Yes") : TEXT("No"); };
+			UE_LOG(LogD3D12RHI, Log, TEXT("     Legacy Barriers Present in Build: %s"), BoolToYesNo(!!D3D12RHI_SUPPORTS_LEGACY_BARRIERS));
+			UE_LOG(LogD3D12RHI, Log, TEXT("   Enhanced Barriers Present in Build: %s"), BoolToYesNo(!!D3D12RHI_SUPPORTS_ENHANCED_BARRIERS));
+			UE_LOG(LogD3D12RHI, Log, TEXT("     Enhanced Barriers Driver Support: %s"), BoolToYesNo(bEnhancedBarriersSupported));
+			UE_LOG(LogD3D12RHI, Log, TEXT("Preferred Barrier Implementation Type: %s"), GetImplementationTypeString(PreferredBarrierImplType));
+
+			check(!Barriers);
+			Barriers = TUniquePtr<FD3D12BarriersFactory::BarriersForAdapterType>(FD3D12BarriersFactory::CreateBarriersForAdapter(PreferredBarrierImplType));
+			check(Barriers);
+			if (!Barriers)
+			{
+				UE_LOG(LogD3D12RHI, Fatal, TEXT("Unable to find a D3D12 barrier implementation!"));
+			}
+			UE_LOG(LogD3D12RHI, Log, TEXT("        Chosen Barrier Implementation: %s"), Barriers->GetImplementationName());
+
+			GRHITransitionPrivateData_SizeInBytes = Barriers->GetTransitionDataSizeBytes();
+			GRHITransitionPrivateData_AlignInBytes = Barriers->GetTransitionDataAlignmentBytes();
+			Barriers->ConfigureDevice(RootDevice, bWithD3DDebug);
+
 #if D3D12_RHI_RAYTRACING
 #if PLATFORM_WINDOWS
 			D3D12_FEATURE_DATA_D3D12_OPTIONS5 D3D12Caps5 = {};
@@ -2098,4 +2189,22 @@ void FD3D12Adapter::SetResidencyPriority(ID3D12Pageable* Pageable, D3D12_RESIDEN
 #endif // D3D12_RHI_RAYTRACING
 }
 
+void FD3D12Adapter::CreateTransition(
+	FRHITransition* Transition,
+	const FRHITransitionCreateInfo& CreateInfo)
+{
+	check(Barriers);
+	return Barriers->CreateTransition(Transition, CreateInfo);
+}
 
+void FD3D12Adapter::ReleaseTransition(FRHITransition* Transition)
+{
+	check(Barriers);
+	return Barriers->ReleaseTransition(Transition);
+}
+
+TUniquePtr<FD3D12BarriersFactory::BarriersForContextType> FD3D12Adapter::CreateBarriersForContext()
+{
+	return TUniquePtr<FD3D12BarriersFactory::BarriersForContextType>(
+		FD3D12BarriersFactory::CreateBarriersForContext(PreferredBarrierImplType));
+}

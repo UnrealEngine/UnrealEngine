@@ -17,7 +17,6 @@ class FD3D12Device;
 class FD3D12DynamicRHI;
 class FD3D12QueryAllocator;
 class FD3D12Queue;
-class FD3D12ResourceBarrierBatcher;
 
 struct FD3D12ResidencyHandle;
 
@@ -67,7 +66,6 @@ private:
 	friend FD3D12ContextCommon;
 	friend FD3D12DynamicRHI;
 	friend FD3D12Queue;
-	friend FD3D12ResourceBarrierBatcher;
 
 	FD3D12CommandList(FD3D12CommandList const&) = delete;
 	FD3D12CommandList(FD3D12CommandList&&) = delete;

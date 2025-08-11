@@ -188,7 +188,7 @@ void FD3D12StateCache::FlushComputeShaderCache(bool bForce)
 {
 	if (bForce)
 	{
-		CmdContext.AddUAVBarrier();
+		CmdContext.AddGlobalBarrier(ED3D12Access::UAVCompute, ED3D12Access::UAVCompute);
 		INC_DWORD_STAT(STAT_D3D12UAVBarriers);
 	}
 }

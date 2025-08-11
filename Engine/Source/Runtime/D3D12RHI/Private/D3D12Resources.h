@@ -16,13 +16,6 @@
 #include "RHIPoolAllocator.h"
 #include "Templates/UniquePtr.h"
 
-constexpr D3D12_RESOURCE_STATES BackBufferBarrierWriteTransitionTargets = D3D12_RESOURCE_STATES(
-	uint32(D3D12_RESOURCE_STATE_RENDER_TARGET) |
-	uint32(D3D12_RESOURCE_STATE_UNORDERED_ACCESS) |
-	uint32(D3D12_RESOURCE_STATE_STREAM_OUT) |
-	uint32(D3D12_RESOURCE_STATE_COPY_DEST) |
-	uint32(D3D12_RESOURCE_STATE_RESOLVE_DEST));
-
 // Forward Decls
 class FD3D12CommandList;
 class FD3D12Resource;
@@ -189,12 +182,13 @@ class FD3D12Resource : public FThreadSafeRefCountedObject, public FD3D12DeviceCh
 	friend class FD3D12Buffer;
 private:
 	TRefCountPtr<ID3D12Resource> Resource;
+	TRefCountPtr<FD3D12Heap> Heap;
+
 #if !D3D12RHI_SUPPORTS_UNCOMPRESSED_UAV
 	// Since certain formats cannot be aliased in D3D12, we create a placed UAV
 	// that aliases them. This resource description is used to create that UAV.
 	TUniquePtr<D3D12_RESOURCE_DESC> UAVAccessResourceDesc;
 #endif
-	TRefCountPtr<FD3D12Heap> Heap;
 
 	FD3D12ResidencyHandle* ResidencyHandle = nullptr; // Residency handle owned by this object
 
@@ -204,12 +198,9 @@ private:
 #if NV_AFTERMATH
 	UE::RHICore::Nvidia::Aftermath::D3D12::FResource AftermathHandle{};
 #endif
-
 	const FD3D12ResourceDesc Desc;
-	D3D12_RESOURCE_STATES InitialResourceState{ D3D12_RESOURCE_STATE_TBD };
-	D3D12_RESOURCE_STATES DefaultResourceState{ D3D12_RESOURCE_STATE_TBD };
-	D3D12_RESOURCE_STATES ReadableState{ D3D12_RESOURCE_STATE_CORRUPT };
-	D3D12_RESOURCE_STATES WritableState{ D3D12_RESOURCE_STATE_CORRUPT };
+	ED3D12Access InitialD3D12Access = ED3D12Access::Unknown;
+	ED3D12Access DefaultD3D12Access = ED3D12Access::Unknown;
 #ifdef PLATFORM_SUPPORTS_RESOURCE_COMPRESSION
 	D3D12_RESOURCE_STATES CompressedState{ D3D12_RESOURCE_STATE_CORRUPT };
 #endif
@@ -251,7 +242,7 @@ public:
 	explicit FD3D12Resource(FD3D12Device* ParentDevice,
 		FRHIGPUMask VisibleNodes,
 		ID3D12Resource* InResource,
-		D3D12_RESOURCE_STATES InInitialResourceState,
+		ED3D12Access InInitialD3D12Access,
 		FD3D12ResourceDesc const& InDesc,
 		FD3D12Heap* InHeap = nullptr,
 		D3D12_HEAP_TYPE InHeapType = D3D12_HEAP_TYPE_DEFAULT);
@@ -259,9 +250,9 @@ public:
 	explicit FD3D12Resource(FD3D12Device* ParentDevice,
 		FRHIGPUMask VisibleNodes,
 		ID3D12Resource* InResource,
-		D3D12_RESOURCE_STATES InInitialResourceState,
+		ED3D12Access InInitialD3D12Access,
 		ED3D12ResourceStateMode InResourceStateMode,
-		D3D12_RESOURCE_STATES InDefaultResourceState,
+		ED3D12Access InDefaultD3D12Access,
 		FD3D12ResourceDesc const& InDesc,
 		FD3D12Heap* InHeap,
 		D3D12_HEAP_TYPE InHeapType);
@@ -325,10 +316,8 @@ public:
 	uint16 GetArraySize() const { return (Desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D) ? 1 : Desc.DepthOrArraySize; }
 	uint8 GetPlaneCount() const { return PlaneCount; }
 	uint16 GetSubresourceCount() const { return SubresourceCount; }
-	D3D12_RESOURCE_STATES GetInitialResourceState() const { return InitialResourceState; }
-	D3D12_RESOURCE_STATES GetDefaultResourceState() const { check(!bRequiresResourceStateTracking); return DefaultResourceState; }
-	D3D12_RESOURCE_STATES GetWritableState() const { return WritableState; }
-	D3D12_RESOURCE_STATES GetReadableState() const { return ReadableState; }
+	ED3D12Access GetInitialAccess() const { return InitialD3D12Access; }
+	ED3D12Access GetDefaultAccess() const { return DefaultD3D12Access; }
 #ifdef PLATFORM_SUPPORTS_RESOURCE_COMPRESSION
 	D3D12_RESOURCE_STATES GetCompressedState() const { return CompressedState; }
 	void SetCompressedState(D3D12_RESOURCE_STATES State) { CompressedState = State; }
@@ -459,50 +448,41 @@ public:
 			bReadBackResource(HeapType == D3D12_HEAP_TYPE_READBACK)
 		{}
 
-		const D3D12_RESOURCE_STATES GetOptimalInitialState(ERHIAccess InResourceState, bool bAccurateWriteableStates) const
+		ED3D12Access GetOptimalInitialD3D12Access(ED3D12Access InD3D12Access, bool bAccurateWriteableStates) const
 		{
 			// Ignore the requested resource state for non tracked resource because RHI will assume it's always in default resource 
 			// state then when a transition is required (will transition via scoped push/pop to requested state)
-			if (!bSRVOnly && InResourceState != ERHIAccess::Unknown && InResourceState != ERHIAccess::Discard)
+			if (!bSRVOnly && InD3D12Access != ED3D12Access::Unknown)
 			{
-				return GetD3D12ResourceState(InResourceState, ED3D12QueueType::Direct, nullptr);
+				return InD3D12Access;
 			}
-			else
-			{
-				if (bSRVOnly)
-				{
-					return D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-				}
-				else if (bBuffer && !bUAV)
-				{
-					return (bReadBackResource) ? D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_GENERIC_READ;
-				}
-				else if (bWritable)
-				{
-					if (bAccurateWriteableStates)
-					{
-						if (bDSV)
-						{
-							return D3D12_RESOURCE_STATE_DEPTH_WRITE;
-						}
-						else if (bRTV)
-						{
-							return D3D12_RESOURCE_STATE_RENDER_TARGET;
-						}
-						else if (bUAV)
-						{
-							return D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-						}
-					}
-					else
-					{
-						// This things require tracking anyway
-						return D3D12_RESOURCE_STATE_COMMON;
-					}
-				}
 
-				return D3D12_RESOURCE_STATE_COMMON;
+			if (bSRVOnly)
+			{
+				return ED3D12Access::SRVGraphics;
 			}
+			else if (bBuffer && !bUAV)
+			{
+				return (bReadBackResource) ? ED3D12Access::CopyDest : ED3D12Access::GenericRead;
+			}
+			else if (bWritable && bAccurateWriteableStates)
+			{
+				if (bDSV)
+				{
+					return ED3D12Access::DSVWrite;
+				}
+				else if (bRTV)
+				{
+					return ED3D12Access::RTV;
+				}
+				else if (bUAV)
+				{
+					check(InD3D12Access != ED3D12Access::Unknown);
+					return ED3D12Access::UAVMask;
+				}
+			}
+
+			return ED3D12Access::Common;
 		}
 
 		const uint32 bSRV : 1;
@@ -520,40 +500,53 @@ public:
 	void CommitReservedResource(ID3D12CommandQueue* D3DCommandQueue, uint64 RequiredCommitSizeInBytes);
 
 private:
-	void InitalizeResourceState(D3D12_RESOURCE_STATES InInitialState, ED3D12ResourceStateMode InResourceStateMode, D3D12_RESOURCE_STATES InDefaultState)
+	void InitializeResourceState(
+		const D3D12_HEAP_PROPERTIES* InHeapProps,
+		ED3D12Access InInitialD3D12Access,
+		ED3D12ResourceStateMode InResourceStateMode,
+		ED3D12Access InDefaultD3D12Access)
 	{
+		check(IsValidAccess(InDefaultD3D12Access));
+		check(IsValidAccess(InInitialD3D12Access));
+
 		SubresourceCount = GetMipLevels() * GetArraySize() * GetPlaneCount();
 
 		if (InResourceStateMode == ED3D12ResourceStateMode::SingleState)
 		{
 			// make sure a valid default state is set
-			check(IsValidD3D12ResourceState(InDefaultState));
+			check(InInitialD3D12Access != ED3D12Access::Unknown);
+			check(InDefaultD3D12Access != ED3D12Access::Unknown);
 
 #if UE_BUILD_DEBUG
 			FPlatformAtomics::InterlockedIncrement(&NoStateTrackingResourceCount);
 #endif
-			DefaultResourceState = InDefaultState;
-			WritableState = D3D12_RESOURCE_STATE_CORRUPT;
-			ReadableState = D3D12_RESOURCE_STATE_CORRUPT;
+			InitialD3D12Access = InInitialD3D12Access;
+			DefaultD3D12Access = InDefaultD3D12Access;
 			bRequiresResourceStateTracking = false;
 		}
 		else
 		{
-			DetermineResourceStates(InDefaultState, InResourceStateMode);
+			DetermineResourceStates(InHeapProps, InInitialD3D12Access, InResourceStateMode, InDefaultD3D12Access);
 		}
 
 		if (bRequiresResourceStateTracking)
 		{
 #if D3D12_RHI_RAYTRACING
 			// No state tracking for acceleration structures because they can't have another state
-			check(InDefaultState != D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE && InInitialState != D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE);
+			check(!EnumHasAnyFlags(InInitialD3D12Access, ED3D12Access::BVHRead | ED3D12Access::BVHWrite) ||
+		          !EnumHasAnyFlags(InDefaultD3D12Access, ED3D12Access::BVHRead | ED3D12Access::BVHWrite));
 #endif // D3D12_RHI_RAYTRACING
 
-			InitialResourceState = InInitialState;
+			check(InInitialD3D12Access != ED3D12Access::Unknown);
+			InitialD3D12Access = InInitialD3D12Access;
 		}
 	}
 
-	void DetermineResourceStates(D3D12_RESOURCE_STATES InDefaultState, ED3D12ResourceStateMode InResourceStateMode)
+	void DetermineResourceStates(
+		const D3D12_HEAP_PROPERTIES* InHeapProps,
+		ED3D12Access InInitialD3D12Access,
+		ED3D12ResourceStateMode InResourceStateMode,
+		ED3D12Access InDefaultD3D12Access)
 	{
 		const FD3D12ResourceTypeHelper Type(Desc, HeapType);
 
@@ -563,48 +556,29 @@ private:
 		SetCompressedState(D3D12_RESOURCE_STATE_COMMON);
 #endif
 
-		if (Type.bWritable || InResourceStateMode == ED3D12ResourceStateMode::MultiState)
-		{
-			// Determine the resource's write/read states.
-			if (Type.bRTV)
-			{
-				// Note: The resource could also be used as a UAV however we don't store that writable state. UAV's are handled in a separate RHITransitionResources() specially for UAVs so we know the writeable state in that case should be UAV.
-				check(!Type.bDSV && !Type.bBuffer);
-				WritableState = D3D12_RESOURCE_STATE_RENDER_TARGET;
-				ReadableState = Type.bSRV ? D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE : D3D12_RESOURCE_STATE_CORRUPT;
-			}
-			else if (Type.bDSV)
-			{
-				check(!Type.bRTV && (!Type.bUAV || GRHISupportsDepthUAV) && !Type.bBuffer);
-				WritableState = D3D12_RESOURCE_STATE_DEPTH_WRITE;
-				ReadableState = Type.bSRV ? D3D12_RESOURCE_STATE_DEPTH_READ | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE : D3D12_RESOURCE_STATE_DEPTH_READ;
-			}
-			else
-			{
-				WritableState = Type.bUAV ? D3D12_RESOURCE_STATE_UNORDERED_ACCESS : D3D12_RESOURCE_STATE_CORRUPT;
-				ReadableState = Type.bSRV ? D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE : D3D12_RESOURCE_STATE_CORRUPT;
-			}
-		}
-		else
+		if (!Type.bWritable && InResourceStateMode != ED3D12ResourceStateMode::MultiState)
 		{
 			bRequiresResourceStateTracking = false;
 						
 #if UE_BUILD_DEBUG
 			FPlatformAtomics::InterlockedIncrement(&NoStateTrackingResourceCount);
 #endif
-			if (InDefaultState != D3D12_RESOURCE_STATE_TBD)
+			if (InDefaultD3D12Access != ED3D12Access::Unknown)
 			{
-				DefaultResourceState = InDefaultState;
+				DefaultD3D12Access = InDefaultD3D12Access;
 			}
 			else if (Type.bBuffer)
 			{
-				DefaultResourceState = (HeapType == D3D12_HEAP_TYPE_READBACK) ? D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_GENERIC_READ;
+				DefaultD3D12Access = DetermineInitialBufferD3D12Access(HeapType, InHeapProps);
 			}
 			else
 			{
 				check(Type.bSRVOnly);
-				DefaultResourceState = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+				DefaultD3D12Access = ED3D12Access::SRVGraphics;
 			}
+
+			check(InInitialD3D12Access != ED3D12Access::Unknown);
+			InitialD3D12Access = InInitialD3D12Access;
 		}
 	}
 };
@@ -734,7 +708,7 @@ public:
 	FD3D12PoolAllocatorPrivateData&    GetPoolAllocatorPrivateData   ()       { return AllocatorData.PoolAllocatorPrivateData;               }
 
 	// Pool allocation specific functions
-	bool OnAllocationMoved(FD3D12ContextArray const& Contexts, FRHIPoolAllocationData* InNewData, D3D12_RESOURCE_STATES& OutCreateState);
+	bool OnAllocationMoved(FD3D12ContextArray const& Contexts, FRHIPoolAllocationData* InNewData, ED3D12Access& OutRHIAccess);
 	void UnlockPoolData();
 
 	bool IsValid() const { return Type != ResourceLocationType::eUndefined; }
@@ -852,12 +826,31 @@ private:
 struct ID3D12ResourceAllocator
 {
 	// Helper function for textures to compute the correct size and alignment
-	void AllocateTexture(uint32 GPUIndex, D3D12_HEAP_TYPE InHeapType, const FD3D12ResourceDesc& InDesc, EPixelFormat InUEFormat, ED3D12ResourceStateMode InResourceStateMode,
-		D3D12_RESOURCE_STATES InCreateState, const D3D12_CLEAR_VALUE* InClearValue, const TCHAR* InName, FD3D12ResourceLocation& ResourceLocation);
+	void AllocateTexture(
+		uint32 GPUIndex,
+		D3D12_HEAP_TYPE InHeapType,
+		const FD3D12ResourceDesc& InDesc,
+		EPixelFormat InUEFormat,
+		ED3D12Access InInitialD3D12Access,
+		ED3D12ResourceStateMode InResourceStateMode,
+		ED3D12Access InDefaultD3D12Access,
+		const D3D12_CLEAR_VALUE* InClearValue,
+		const TCHAR* InName,
+		FD3D12ResourceLocation& ResourceLocation);
 
 	// Actual pure virtual resource allocation function
-	virtual void AllocateResource(uint32 GPUIndex, D3D12_HEAP_TYPE InHeapType, const FD3D12ResourceDesc& InDesc, uint64 InSize, uint32 InAllocationAlignment, ED3D12ResourceStateMode InResourceStateMode,
-		D3D12_RESOURCE_STATES InCreateState, const D3D12_CLEAR_VALUE* InClearValue, const TCHAR* InName, FD3D12ResourceLocation& ResourceLocation) = 0;
+	virtual void AllocateResource(
+		uint32 GPUIndex,
+		D3D12_HEAP_TYPE InHeapType,
+		const FD3D12ResourceDesc& InDesc,
+		uint64 InSize,
+		uint32 InAllocationAlignment,
+		ED3D12Access InInitialD3D12Access,
+		ED3D12ResourceStateMode InResourceStateMode,
+		ED3D12Access InDefaultD3D12Access,
+		const D3D12_CLEAR_VALUE* InClearValue,
+		const TCHAR* InName,
+		FD3D12ResourceLocation& ResourceLocation) = 0;
 };
 
 struct FD3D12LockedResource : public FD3D12DeviceChild
@@ -1032,7 +1025,12 @@ public:
 
 	virtual ~FD3D12Buffer();
 
-	static void UploadResourceData(FD3D12CommandContext& CommandContext, D3D12_RESOURCE_STATES InDestinationState, FD3D12ResourceLocation& DestinationResourceLocation, const FD3D12ResourceLocation& SourceResourceLocation, uint32 Size);
+	static void UploadResourceData(
+		FD3D12CommandContext& CommandContext,
+		ED3D12Access DestinationD3D12Access,
+		FD3D12ResourceLocation& DestinationResourceLocation,
+		const FD3D12ResourceLocation& SourceResourceLocation,
+		uint32 Size);
 
 	FD3D12SyncPointRef UploadResourceDataViaCopyQueue(FD3D12CommandContext& OwningContext, FResourceArrayUploadInterface* InResourceArray);
 
@@ -1093,40 +1091,6 @@ namespace D3D12BufferStats
 {
 	void UpdateBufferStats(FD3D12Buffer& Buffer, bool bAllocating);
 }
-
-class FD3D12ResourceBarrierBatcher
-{
-	PRAGMA_DISABLE_ENUM_CONSTEXPR_CONVERSION_WARNINGS
-	// Use the top bit of the flags enum to mark transitions as "idle" time (used to remove the swapchain wait time for back buffers).
-	static const D3D12_RESOURCE_BARRIER_FLAGS BarrierFlag_CountAsIdleTime = D3D12_RESOURCE_BARRIER_FLAGS(1ull << ((sizeof(D3D12_RESOURCE_BARRIER_FLAGS) * 8) - 1));
-	PRAGMA_ENABLE_ENUM_CONSTEXPR_CONVERSION_WARNINGS
-
-	struct FD3D12ResourceBarrier : public D3D12_RESOURCE_BARRIER
-	{
-		FD3D12ResourceBarrier() = default;
-		FD3D12ResourceBarrier(D3D12_RESOURCE_BARRIER&& Barrier) : D3D12_RESOURCE_BARRIER(MoveTemp(Barrier)) {}
-
-		bool HasIdleFlag() const { return !!(Flags & BarrierFlag_CountAsIdleTime); }
-		void ClearIdleFlag() { Flags &= ~BarrierFlag_CountAsIdleTime; }
-	};
-	static_assert(sizeof(FD3D12ResourceBarrier) == sizeof(D3D12_RESOURCE_BARRIER), "FD3D12ResourceBarrier is a wrapper to add helper functions. Do not add members.");
-
-public:
-	// Add a UAV barrier to the batch. Ignoring the actual resource for now.
-	void AddUAV();
-
-	// Add a transition resource barrier to the batch. Returns the number of barriers added, which may be negative if an existing barrier was cancelled.
-	int32 AddTransition(FD3D12Resource* pResource, D3D12_RESOURCE_STATES Before, D3D12_RESOURCE_STATES After, uint32 Subresource);
-
-	void AddAliasingBarrier(ID3D12Resource* InResourceBefore, ID3D12Resource* InResourceAfter);
-
-	void FlushIntoCommandList(FD3D12CommandList& CommandList, class FD3D12QueryAllocator& TimestampAllocator);
-
-	int32 Num() const { return Barriers.Num(); }
-
-private:
-	TArray<FD3D12ResourceBarrier> Barriers;
-};
 
 class FD3D12StagingBuffer final : public FRHIStagingBuffer
 {

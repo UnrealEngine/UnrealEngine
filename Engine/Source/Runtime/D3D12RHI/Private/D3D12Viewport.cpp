@@ -86,7 +86,13 @@ FD3D12Texture* GetSwapChainSurface(FD3D12Device* Parent, EPixelFormat PixelForma
 		TextureDesc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
 		TextureDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
 
-		Parent->GetDevice()->CreateCommittedResource(&HeapProps, D3D12_HEAP_FLAG_NONE, &TextureDesc, D3D12_RESOURCE_STATE_PRESENT, nullptr, IID_PPV_ARGS(BackBufferResource.GetInitReference()));
+		Parent->GetParentAdapter()->CreateCommittedResourceRaw(
+			HeapProps,
+			D3D12_HEAP_FLAG_NONE,
+			TextureDesc,
+			ED3D12Access::Present,
+			nullptr,
+			BackBufferResource);
 	}
 
 	FD3D12ResourceDesc BackBufferDesc = BackBufferResource->GetDesc();
@@ -123,11 +129,15 @@ FD3D12Texture* GetSwapChainSurface(FD3D12Device* Parent, EPixelFormat PixelForma
 	{
 		FD3D12Texture* NewTexture = DynamicRHI->CreateNewD3D12Texture(CreateDesc, Device);
 
-		const D3D12_RESOURCE_STATES InitialState = D3D12_RESOURCE_STATE_COMMON;
-
 		if (Device->GetGPUIndex() == Parent->GetGPUIndex())
 		{
-			FD3D12Resource* NewResourceWrapper = new FD3D12Resource(Device, FRHIGPUMask::All(), BackBufferResource, InitialState, BackBufferDesc);
+			FD3D12Resource* NewResourceWrapper =
+				new FD3D12Resource(
+					Device,
+					FRHIGPUMask::All(),
+					BackBufferResource,
+					ED3D12Access::Common,
+					BackBufferDesc);
 			NewResourceWrapper->AddRef();
 			NewTexture->ResourceLocation.AsStandAlone(NewResourceWrapper);
 		}
@@ -142,7 +152,8 @@ FD3D12Texture* GetSwapChainSurface(FD3D12Device* Parent, EPixelFormat PixelForma
 				NewTexture,
 				PixelFormat,
 				TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_Presentable,
-				InitialState,
+				ED3D12Access::Common,
+				ED3D12Access::Common,
 				*Name);
 		}
 

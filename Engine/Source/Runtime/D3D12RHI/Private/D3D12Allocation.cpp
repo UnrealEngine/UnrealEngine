@@ -7,6 +7,7 @@
 //-----------------------------------------------------------------------------
 #include "D3D12Allocation.h"
 #include "D3D12RHIPrivate.h"
+#include "D3D12Util.h"
 #include "Misc/BufferedOutputDevice.h"
 #include "HAL/PlatformStackWalk.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -308,11 +309,31 @@ void FD3D12BuddyAllocator::Initialize()
 			const D3D12_HEAP_PROPERTIES HeapProps = CD3DX12_HEAP_PROPERTIES(InitConfig.HeapType, GetGPUMask().GetNative(), GetVisibilityMask().GetNative());
 #if PLATFORM_WINDOWS
 			LLM_SCOPED_PAUSE_TRACKING_FOR_TRACKER(ELLMTracker::Default, ELLMAllocType::System);
-			VERIFYD3D12RESULT(Adapter->CreateBuffer(HeapProps, GetGPUMask(), InitConfig.InitialResourceState, ED3D12ResourceStateMode::SingleState, InitConfig.InitialResourceState, MaxBlockSize, BackingResource.GetInitReference(), TEXT("Resource Allocator Underlying Buffer"), InitConfig.ResourceFlags));
+			VERIFYD3D12RESULT(
+				Adapter->CreateBuffer(
+					HeapProps,
+					GetGPUMask(),
+					InitConfig.InitialD3D12Access,
+					ED3D12ResourceStateMode::SingleState,
+					InitConfig.InitialD3D12Access,
+					MaxBlockSize,
+					BackingResource.GetInitReference(),
+					TEXT("Resource Allocator Underlying Buffer"),
+					InitConfig.ResourceFlags));
 			LLM_SCOPED_PAUSE_TRACKING_WITH_ENUM_AND_AMOUNT_BYTAG(D3D12AllocatorUnused, MaxBlockSize, ELLMTracker::Platform, ELLMAllocType::System);
 #else
 			LLM_SCOPE_BYTAG(D3D12AllocatorUnused);
-			VERIFYD3D12RESULT(Adapter->CreateBuffer(HeapProps, GetGPUMask(), InitConfig.InitialResourceState, ED3D12ResourceStateMode::SingleState, InitConfig.InitialResourceState, MaxBlockSize, BackingResource.GetInitReference(), TEXT("Resource Allocator Underlying Buffer"), InitConfig.ResourceFlags));
+			VERIFYD3D12RESULT(
+				Adapter->CreateBuffer(
+					HeapProps,
+					GetGPUMask(),
+					InitConfig.InitialD3D12Access,
+					ED3D12ResourceStateMode::SingleState,
+					InitConfig.InitialD3D12Access,
+					MaxBlockSize,
+					BackingResource.GetInitReference(),
+					TEXT("Resource Allocator Underlying Buffer"),
+					InitConfig.ResourceFlags));
 #endif
 #if UE_MEMORY_TRACE_ENABLED
 			MemoryTrace_MarkAllocAsHeap(BackingResource->GetGPUVirtualAddress(), TraceHeapId);
@@ -1144,7 +1165,18 @@ void* FD3D12UploadHeapAllocator::AllocUploadResource(uint32 InSize, uint32 InAli
 
 		// Forward to the big block allocator
 		const D3D12_RESOURCE_DESC ResourceDesc = CD3DX12_RESOURCE_DESC::Buffer(InSize, D3D12_RESOURCE_FLAG_NONE);
-		BigBlockAllocator.AllocateResource(GetParentDevice()->GetGPUIndex(), D3D12_HEAP_TYPE_UPLOAD, ResourceDesc, InSize, InAlignment, ED3D12ResourceStateMode::SingleState, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, nullptr, ResourceLocation);
+		BigBlockAllocator.AllocateResource(
+			GetParentDevice()->GetGPUIndex(),
+			D3D12_HEAP_TYPE_UPLOAD,
+			ResourceDesc,
+			InSize,
+			InAlignment,
+			ED3D12Access::GenericRead,
+			ED3D12ResourceStateMode::SingleState,
+			ED3D12Access::GenericRead,
+			nullptr,
+			nullptr,
+			ResourceLocation);
 		ResourceLocation.UnlockPoolData();		
 	}
 	
@@ -1216,24 +1248,26 @@ FD3D12ResourceInitConfig FD3D12DefaultBufferPool::GetResourceAllocatorInitConfig
 	// Setup initial resource state depending on the requested buffer flags
 	if (EnumHasAnyFlags(InBufferUsage, BUF_AccelerationStructure))
 	{
+		// TODO: Can we do better than READ + WRITE all the time?
 		// should only have this flag and no other flags
 		check(InBufferUsage == BUF_AccelerationStructure);
-		InitConfig.InitialResourceState = D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE;
+		check(EnumHasAnyFlags(InResourceFlags, D3D12_RESOURCE_FLAG_RAYTRACING_ACCELERATION_STRUCTURE));
+		InitConfig.InitialD3D12Access = ED3D12Access::BVHRead | ED3D12Access::BVHWrite;
 	}
 	else 
 #endif // D3D12_RHI_RAYTRACING
 	if (InitConfig.HeapType == D3D12_HEAP_TYPE_READBACK)
 	{
-		InitConfig.InitialResourceState = D3D12_RESOURCE_STATE_COPY_DEST;
+		InitConfig.InitialD3D12Access = ED3D12Access::CopyDest;
 	}
 	else if (EnumHasAnyFlags(InBufferUsage, BUF_UnorderedAccess))
 	{
 		check(InResourceFlags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-		InitConfig.InitialResourceState = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+		InitConfig.InitialD3D12Access = ED3D12Access::UAVMask;
 	}
 	else
 	{
-		InitConfig.InitialResourceState = D3D12_RESOURCE_STATE_GENERIC_READ;
+		InitConfig.InitialD3D12Access = ED3D12Access::GenericRead;
 	}
 
 	InitConfig.HeapFlags = D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS;
@@ -1293,8 +1327,15 @@ void FD3D12DefaultBufferPool::CleanUpAllocations(uint64 FrameLag)
 }
 
 // Grab a buffer from the available buffers or create a new buffer if none are available
-void FD3D12DefaultBufferPool::AllocDefaultResource(D3D12_HEAP_TYPE InHeapType, const D3D12_RESOURCE_DESC& Desc, EBufferUsageFlags InUsage, ED3D12ResourceStateMode InResourceStateMode,
-	D3D12_RESOURCE_STATES InCreateState, uint32 Alignment, const TCHAR* Name, FD3D12ResourceLocation& ResourceLocation)
+void FD3D12DefaultBufferPool::AllocDefaultResource(
+	D3D12_HEAP_TYPE InHeapType,
+	const D3D12_RESOURCE_DESC& Desc,
+	EBufferUsageFlags InUsage,
+	ED3D12ResourceStateMode InResourceStateMode,
+	ED3D12Access InCreateD3D12Access,
+	uint32 Alignment,
+	const TCHAR* Name,
+	FD3D12ResourceLocation& ResourceLocation)
 {
 	FD3D12Device* Device = GetParentDevice();
 	FD3D12Adapter* Adapter = Device->GetParentAdapter();
@@ -1311,18 +1352,21 @@ void FD3D12DefaultBufferPool::AllocDefaultResource(D3D12_HEAP_TYPE InHeapType, c
 	// Validate the create state
 	if (InHeapType == D3D12_HEAP_TYPE_READBACK)
 	{
-		check(InCreateState == D3D12_RESOURCE_STATE_COPY_DEST);
+		check(InCreateD3D12Access == ED3D12Access::CopyDest);
 	}
 	else if (InHeapType == D3D12_HEAP_TYPE_UPLOAD)
 	{
-		check(InCreateState == D3D12_RESOURCE_STATE_GENERIC_READ);
+		check(InCreateD3D12Access == ED3D12Access::GenericRead);
 	}
 #if D3D12_RHI_RAYTRACING
 	else if (EnumHasAnyFlags(InUsage, BUF_AccelerationStructure))
 	{
+		// @TODO - This isn't true anymore when using enhanced barriers and when using legacy barriers, it's the 
+		// implementations responsibility now to deal with the API restriction. This can be re-written to use
+		// BVHRead and BVHWrite as appropriate so that barriers implementations that can do better, will.
 		// RayTracing acceleration structures must be created in a particular state and may never transition out of it.
 		check(InResourceStateMode == ED3D12ResourceStateMode::SingleState);
-		check(InCreateState == D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE);
+		check(EnumHasAnyFlags(InCreateD3D12Access, ED3D12Access::BVHRead | ED3D12Access::BVHWrite));
 	}
 #endif // D3D12_RHI_RAYTRACING
 #endif  // DO_CHECK
@@ -1355,7 +1399,17 @@ void FD3D12DefaultBufferPool::AllocDefaultResource(D3D12_HEAP_TYPE InHeapType, c
 				uint64 HeapOffset = ResourceLocation.GetAllocator()->GetAllocationOffsetInBytes(ResourceLocation.GetBuddyAllocatorPrivateData());
 
 				FD3D12Resource* NewResource = nullptr;
-				VERIFYD3D12RESULT(Adapter->CreatePlacedResource(Desc, BackingHeap, HeapOffset, InCreateState, ED3D12ResourceStateMode::MultiState, D3D12_RESOURCE_STATE_TBD, nullptr, &NewResource, Name));
+				VERIFYD3D12RESULT(Adapter->CreatePlacedResource(
+					Desc,
+					BackingHeap,
+					HeapOffset,
+					InCreateD3D12Access,
+					// @TODO - Is this right? We're ignoring InResourceStateMode
+					ED3D12ResourceStateMode::MultiState,
+					ED3D12Access::Unknown,
+					nullptr,
+					&NewResource,
+					Name));
 
 				ResourceLocation.SetResource(NewResource);
 			}
@@ -1372,7 +1426,17 @@ void FD3D12DefaultBufferPool::AllocDefaultResource(D3D12_HEAP_TYPE InHeapType, c
 	// Allocate Standalone
 	// Todo: track stand alone allocations and see how much memory we use by this and how many we have
 	FD3D12Resource* NewResource = nullptr;
-	VERIFYD3D12RESULT(Adapter->CreateBuffer(InHeapType, GetGPUMask(), GetVisibilityMask(), InCreateState, InResourceStateMode, Desc.Width, &NewResource, Name, Desc.Flags));
+	VERIFYD3D12RESULT(Adapter->CreateBuffer(
+		InHeapType,
+		GetGPUMask(),
+		GetVisibilityMask(),
+		InCreateD3D12Access,
+		InResourceStateMode,
+		InCreateD3D12Access,
+		Desc.Width,
+		&NewResource,
+		Name,
+		Desc.Flags));
 
 	ResourceLocation.AsStandAlone(NewResource, Desc.Width);
 }
@@ -1423,7 +1487,7 @@ FD3D12BufferPool* FD3D12DefaultBufferAllocator::CreateBufferPool(D3D12_HEAP_TYPE
 	// Disable defrag on the RT Acceleration pool - #kenzo_todo
 	// Acceleration structure buffers may be created, but not built immediately.
 	// If CopyRaytracingAccelerationStructure is called on such buffer, the GPU will crash.
-	if (InitConfig.InitialResourceState == D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE)
+	if (EnumHasAnyFlags(InitConfig.InitialD3D12Access, ED3D12Access::BVHRead | ED3D12Access::BVHWrite))
 	{
 		bDefragEnabled = false;
 
@@ -1470,38 +1534,49 @@ bool FD3D12DefaultBufferAllocator::IsPlacedResource(D3D12_RESOURCE_FLAGS InResou
 }
 
 
-D3D12_RESOURCE_STATES FD3D12DefaultBufferAllocator::GetDefaultInitialResourceState(D3D12_HEAP_TYPE InHeapType, EBufferUsageFlags InBufferFlags, ED3D12ResourceStateMode InResourceStateMode)
+ED3D12Access FD3D12DefaultBufferAllocator::GetDefaultInitialD3D12Access(
+	D3D12_HEAP_TYPE InHeapType,
+	EBufferUsageFlags InBufferFlags,
+	ED3D12ResourceStateMode InResourceStateMode)
 {
 	// Validate the create state
 	if (InHeapType == D3D12_HEAP_TYPE_READBACK)
 	{
-		return D3D12_RESOURCE_STATE_COPY_DEST;
+		return ED3D12Access::CopyDest;
 	}
 	else if (InHeapType == D3D12_HEAP_TYPE_UPLOAD)
 	{
-		return D3D12_RESOURCE_STATE_GENERIC_READ;
+		return ED3D12Access::GenericRead;
 	}
 	else if (InBufferFlags == BUF_UnorderedAccess && InResourceStateMode == ED3D12ResourceStateMode::SingleState)
 	{
 		check(InHeapType == D3D12_HEAP_TYPE_DEFAULT);
-		return D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+		return ED3D12Access::UAVMask;
 	}
 #if D3D12_RHI_RAYTRACING
 	else if (EnumHasAnyFlags(InBufferFlags, BUF_AccelerationStructure))
 	{
 		check(InHeapType == D3D12_HEAP_TYPE_DEFAULT);
-		return D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE;
+		return ED3D12Access::BVHRead | ED3D12Access::BVHWrite;
 	}
 #endif // D3D12_RHI_RAYTRACING
 	else
 	{
-		return D3D12_RESOURCE_STATE_GENERIC_READ;
+		return ED3D12Access::GenericRead;
 	}
 }
 
 
 // Grab a buffer from the available buffers or create a new buffer if none are available
-void FD3D12DefaultBufferAllocator::AllocDefaultResource(D3D12_HEAP_TYPE InHeapType, const D3D12_RESOURCE_DESC& InResourceDesc, EBufferUsageFlags InBufferUsage, ED3D12ResourceStateMode InResourceStateMode, D3D12_RESOURCE_STATES InCreateState, FD3D12ResourceLocation& ResourceLocation, uint32 Alignment, const TCHAR* Name)
+void FD3D12DefaultBufferAllocator::AllocDefaultResource(
+	D3D12_HEAP_TYPE InHeapType,
+	const D3D12_RESOURCE_DESC& InResourceDesc,
+	EBufferUsageFlags InBufferUsage,
+	ED3D12ResourceStateMode InResourceStateMode,
+	ED3D12Access InCreateD3D12Access,
+	FD3D12ResourceLocation& ResourceLocation,
+	uint32 Alignment,
+	const TCHAR* Name)
 {
 	FD3D12Adapter* Adapter = GetParentDevice()->GetParentAdapter();
 
@@ -1515,7 +1590,17 @@ void FD3D12DefaultBufferAllocator::AllocDefaultResource(D3D12_HEAP_TYPE InHeapTy
 		const D3D12_HEAP_PROPERTIES HeapProps = CD3DX12_HEAP_PROPERTIES(InHeapType, GetGPUMask().GetNative(), EnumHasAnyFlags(InBufferUsage, EBufferUsageFlags::NNE) ? FRHIGPUMask::GPU0().GetNative() : GetVisibilityMask().GetNative());
 		D3D12_RESOURCE_DESC Desc = InResourceDesc;
 		Desc.Alignment = 0;
-		VERIFYD3D12RESULT(Adapter->CreateCommittedResource(Desc, GetGPUMask(), HeapProps, InCreateState, InResourceStateMode, InCreateState, nullptr, &NewResource, Name, false));
+		VERIFYD3D12RESULT(Adapter->CreateCommittedResource(
+			Desc,
+			GetGPUMask(),
+			HeapProps,
+			InCreateD3D12Access,
+			InResourceStateMode,
+			InCreateD3D12Access,
+			nullptr,
+			&NewResource,
+			Name,
+			false));
 
 		ResourceLocation.AsStandAlone(NewResource, InResourceDesc.Width);
 
@@ -1532,7 +1617,16 @@ void FD3D12DefaultBufferAllocator::AllocDefaultResource(D3D12_HEAP_TYPE InHeapTy
 		FD3D12ResourceDesc Desc = InResourceDesc;
 		Desc.Alignment = Alignment;
 		Desc.bReservedResource = true;
-		VERIFYD3D12RESULT(Adapter->CreateReservedResource(Desc, GetGPUMask(), InCreateState, InResourceStateMode, InCreateState, nullptr, &NewResource, Name, false));
+		VERIFYD3D12RESULT(Adapter->CreateReservedResource(
+			Desc,
+			GetGPUMask(),
+			InCreateD3D12Access,
+			InResourceStateMode,
+			InCreateD3D12Access,
+			nullptr,
+			&NewResource,
+			Name,
+			false));
 
 		ResourceLocation.AsStandAlone(NewResource, InResourceDesc.Width);
 
@@ -1564,7 +1658,15 @@ void FD3D12DefaultBufferAllocator::AllocDefaultResource(D3D12_HEAP_TYPE InHeapTy
 	}
 
 	// Perform actual allocation
-	BufferPool->AllocDefaultResource(InHeapType, ResourceDesc, InBufferUsage, InResourceStateMode, InCreateState, Alignment, Name, ResourceLocation);
+	BufferPool->AllocDefaultResource(
+		InHeapType,
+		ResourceDesc,
+		InBufferUsage,
+		InResourceStateMode,
+		InCreateD3D12Access,
+		Alignment,
+		Name,
+		ResourceLocation);
 }
 
 
@@ -1700,7 +1802,7 @@ FD3D12TextureAllocatorPool::FD3D12TextureAllocatorPool(FD3D12Device* Device, FRH
 
 	// unused for textures because placed and not suballocated
 	SharedInitConfig.ResourceFlags = D3D12_RESOURCE_FLAG_NONE;
-	SharedInitConfig.InitialResourceState = D3D12_RESOURCE_STATE_COMMON;
+	SharedInitConfig.InitialD3D12Access = ED3D12Access::Common;
 
 	EResourceAllocationStrategy AllocationStrategy = EResourceAllocationStrategy::kPlacedResource;
 	FRHIMemoryPool::EFreeListOrder FreeListOrder = FRHIMemoryPool::EFreeListOrder::SortBySize;
@@ -1779,7 +1881,8 @@ HRESULT FD3D12TextureAllocatorPool::AllocateTexture(
 	const D3D12_CLEAR_VALUE* ClearValue,
 	EPixelFormat UEFormat,
 	FD3D12ResourceLocation& TextureLocation,
-	const D3D12_RESOURCE_STATES InitialState,
+	ED3D12Access InInitialD3D12Access,
+	ED3D12Access InDefaultD3D12Access,
 	const TCHAR* Name)
 {
 	// The top mip level must be less than 64 KB to use 4 KB alignment
@@ -1793,7 +1896,19 @@ HRESULT FD3D12TextureAllocatorPool::AllocateTexture(
 
 	ED3D12ResourceStateMode ResourceStateMode = bIsReadOnly ? ED3D12ResourceStateMode::Default : ED3D12ResourceStateMode::MultiState;
 	EPoolType PoolType = bIsReadOnly ? (b4KAligment ? EPoolType::ReadOnly4K : EPoolType::ReadOnly) : (bIsRenderTarget ? EPoolType::RenderTarget : EPoolType::UAV);
-	PoolAllocators[(int)PoolType]->AllocateResource(GetParentDevice()->GetGPUIndex(), D3D12_HEAP_TYPE_DEFAULT, Desc, Info.SizeInBytes, Info.Alignment, ResourceStateMode, InitialState, ClearValue, Name, TextureLocation);
+
+	PoolAllocators[(int)PoolType]->AllocateResource(
+		GetParentDevice()->GetGPUIndex(),
+		D3D12_HEAP_TYPE_DEFAULT,
+		Desc,
+		Info.SizeInBytes,
+		Info.Alignment,
+		InInitialD3D12Access,
+		ResourceStateMode,
+		InDefaultD3D12Access,
+		ClearValue,
+		Name,
+		TextureLocation);
 
 	return S_OK;
 }
@@ -1943,7 +2058,7 @@ FD3D12TextureAllocator::FD3D12TextureAllocator(FD3D12Device* Device,
 			D3D12_HEAP_TYPE_DEFAULT,
 			Flags | D3D12_HEAP_FLAG_DENY_BUFFERS,
 			D3D12_RESOURCE_FLAG_NONE,
-			D3D12_RESOURCE_STATE_GENERIC_READ
+			ED3D12Access::GenericRead,
 		},
 		Name,
 		EResourceAllocationStrategy::kPlacedResource,
@@ -1958,7 +2073,13 @@ FD3D12TextureAllocator::~FD3D12TextureAllocator()
 {
 }
 
-HRESULT FD3D12TextureAllocator::AllocateTexture(FD3D12ResourceDesc Desc, const D3D12_CLEAR_VALUE* ClearValue, FD3D12ResourceLocation& TextureLocation, const D3D12_RESOURCE_STATES InitialState, const TCHAR* Name)
+HRESULT FD3D12TextureAllocator::AllocateTexture(
+	FD3D12ResourceDesc Desc,
+	const D3D12_CLEAR_VALUE* ClearValue,
+	FD3D12ResourceLocation& TextureLocation,
+	ED3D12Access InInitialD3D12Access,
+	ED3D12Access InDefaultD3D12Access,
+	const TCHAR* Name)
 {
 	FD3D12Device* Device = GetParentDevice();
 	FD3D12Adapter* Adapter = Device->GetParentAdapter();
@@ -1977,7 +2098,17 @@ HRESULT FD3D12TextureAllocator::AllocateTexture(FD3D12ResourceDesc Desc, const D
 			FD3D12Heap* BackingHeap = ((FD3D12BuddyAllocator*)TextureLocation.GetAllocator())->GetBackingHeap();
 			uint64 HeapOffset = TextureLocation.GetAllocator()->GetAllocationOffsetInBytes(TextureLocation.GetBuddyAllocatorPrivateData());
 
-			hr = Adapter->CreatePlacedResource(Desc, BackingHeap, HeapOffset, InitialState, ClearValue, &NewResource, Name, false);
+			hr = Adapter->CreatePlacedResource(
+				Desc,
+				BackingHeap,
+				HeapOffset,
+				InInitialD3D12Access,
+				ED3D12ResourceStateMode::Default,
+				InDefaultD3D12Access,
+				ClearValue,
+				&NewResource,
+				Name,
+				false);
 	
 			TextureLocation.SetType(FD3D12ResourceLocation::ResourceLocationType::eSubAllocation);
 			TextureLocation.SetResource(NewResource);
@@ -1990,7 +2121,15 @@ HRESULT FD3D12TextureAllocator::AllocateTexture(FD3D12ResourceDesc Desc, const D
 	Desc.Alignment = 0;
 	const D3D12_HEAP_PROPERTIES HeapProps = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_DEFAULT, GetGPUMask().GetNative(), (uint32)GetVisibilityMask().GetNative());
 
-	hr = Adapter->CreateCommittedResource(Desc, GetGPUMask(), HeapProps, InitialState, ClearValue, &NewResource, Name, false);
+	hr = Adapter->CreateCommittedResource(
+		Desc,
+		GetGPUMask(),
+		HeapProps,
+		InInitialD3D12Access,
+		ClearValue,
+		&NewResource,
+		Name,
+		false);
 
 	TextureLocation.AsStandAlone(NewResource, Info.SizeInBytes);
 
@@ -2004,12 +2143,25 @@ FD3D12TextureAllocatorPool::FD3D12TextureAllocatorPool(FD3D12Device* Device, FRH
 	ReadOnlyTexturePool(Device, VisibilityNode, FString(L"Small Non-DS/RT Texture allocator"), TEXTURE_POOL_SIZE, D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES, TraceHeapId)
 {};
 
-HRESULT FD3D12TextureAllocatorPool::AllocateTexture(FD3D12ResourceDesc Desc, const D3D12_CLEAR_VALUE* ClearValue, EPixelFormat UEFormat, FD3D12ResourceLocation& TextureLocation, const D3D12_RESOURCE_STATES InitialState, const TCHAR* Name)
+HRESULT FD3D12TextureAllocatorPool::AllocateTexture(
+	FD3D12ResourceDesc Desc,
+	const D3D12_CLEAR_VALUE* ClearValue,
+	EPixelFormat UEFormat,
+	FD3D12ResourceLocation& TextureLocation, 
+	ED3D12Access InInitialD3D12Access,
+	ED3D12Access InDefaultD3D12Access,
+	const TCHAR* Name)
 {
 	if (FD3D12Texture::CanBe4KAligned(Desc, (EPixelFormat)UEFormat))
 	{
 		Desc.Alignment = D3D12_SMALL_RESOURCE_PLACEMENT_ALIGNMENT; // request 4k alignment
-		return ReadOnlyTexturePool.AllocateTexture(Desc, ClearValue, TextureLocation, InitialState, Name);
+			return ReadOnlyTexturePool.AllocateTexture(
+				Desc,
+				ClearValue,
+				TextureLocation,
+				InInitialD3D12Access,
+				InDefaultD3D12Access,
+				Name);
 	}
 
 	FD3D12Adapter* Adapter = GetParentDevice()->GetParentAdapter();
@@ -2018,7 +2170,7 @@ HRESULT FD3D12TextureAllocatorPool::AllocateTexture(FD3D12ResourceDesc Desc, con
 	const D3D12_HEAP_PROPERTIES HeapProps = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_DEFAULT, GetGPUMask().GetNative(), GetVisibilityMask().GetNative());
 	const D3D12_RESOURCE_ALLOCATION_INFO Info = GetParentDevice()->GetResourceAllocationInfoUncached(Desc);
 
-	HRESULT hr = Adapter->CreateCommittedResource(Desc, GetGPUMask(), HeapProps, InitialState, ClearValue, &Resource, Name, false);
+	HRESULT hr = Adapter->CreateCommittedResource(Desc, GetGPUMask(), HeapProps, InInitialD3D12Access, ClearValue, &Resource, Name, false);
 
 	if (SUCCEEDED(hr))
 	{
@@ -2173,8 +2325,16 @@ FD3D12FastAllocatorPage* FD3D12FastAllocatorPagePool::RequestFastAllocatorPage()
 
 	FD3D12FastAllocatorPage* Page = new FD3D12FastAllocatorPage(PageSize);
 
-	const D3D12_RESOURCE_STATES InitialState = DetermineInitialResourceState(HeapProperties.Type, &HeapProperties);
-	VERIFYD3D12RESULT(Adapter->CreateBuffer(HeapProperties, GetGPUMask(), InitialState, ED3D12ResourceStateMode::SingleState, InitialState, PageSize, Page->FastAllocBuffer.GetInitReference(), TEXT("Fast Allocator Page")));
+	const ED3D12Access InitialD3D12Access = DetermineInitialBufferD3D12Access(HeapProperties.Type, &HeapProperties);
+	VERIFYD3D12RESULT(Adapter->CreateBuffer(
+		HeapProperties,
+		GetGPUMask(),
+		InitialD3D12Access,
+		ED3D12ResourceStateMode::SingleState,
+		InitialD3D12Access,
+		PageSize,
+		Page->FastAllocBuffer.GetInitReference(),
+		TEXT("Fast Allocator Page")));
 	Page->FastAllocBuffer->DoNotDeferDelete();
 
 	Page->FastAllocData = Page->FastAllocBuffer->Map();

@@ -527,7 +527,8 @@ public:
 	inline ERHIPipeline GetTrackedPipelines(const FRHIViewableResource* Resource) const
 	{
 		check(Resource);
-		return Resource->TrackedAccess.Pipelines != ERHIPipeline::None ? Resource->TrackedAccess.Pipelines : GetPipeline();
+		// The assumption is that all resources begin life on the gfx pipe
+		return Resource->TrackedAccess.Pipelines != ERHIPipeline::None ? Resource->TrackedAccess.Pipelines : ERHIPipeline::Graphics;
 	}
 
 	virtual void* RHIGetNativeCommandBuffer() { return nullptr; }

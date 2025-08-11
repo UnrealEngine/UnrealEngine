@@ -6,25 +6,6 @@
 #include "ProfilingDebugging/MemoryTrace.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 
-D3D12_RESOURCE_STATES GetInitialResourceState(const D3D12_RESOURCE_DESC& InDesc, ED3D12QueueType QueueType)
-{
-	// Validate the creation state
-	D3D12_RESOURCE_STATES State = D3D12_RESOURCE_STATE_COMMON;
-	if (EnumHasAnyFlags(InDesc.Flags, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) && QueueType == ED3D12QueueType::Direct)
-	{
-		State = D3D12_RESOURCE_STATE_RENDER_TARGET;
-	}
-	else if (EnumHasAnyFlags(InDesc.Flags, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL) && QueueType == ED3D12QueueType::Direct)
-	{
-		State = D3D12_RESOURCE_STATE_DEPTH_WRITE;
-	}
-	else if (EnumHasAnyFlags(InDesc.Flags, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS))
-	{
-		State = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-	}
-	return State;
-}
-
 FD3D12TransientHeap::FD3D12TransientHeap(const FInitializer& Initializer, FD3D12Adapter* Adapter, FD3D12Device* Device, FRHIGPUMask VisibleNodeMask)
 	: FRHITransientHeap(Initializer)
 {
@@ -186,8 +167,17 @@ FRHITransientTexture* FD3D12TransientResourceHeapAllocator::CreateTexture(const 
 }
 
 void FD3D12TransientResourceHeapAllocator::FResourceAllocatorAdapter::AllocateResource(
-	uint32 GPUIndex, D3D12_HEAP_TYPE, const FD3D12ResourceDesc& InDesc, uint64 InSize, uint32, ED3D12ResourceStateMode InResourceStateMode,
-	D3D12_RESOURCE_STATES InCreateState, const D3D12_CLEAR_VALUE* InClearValue, const TCHAR* InName, FD3D12ResourceLocation& ResourceLocation)
+	uint32 GPUIndex,
+	D3D12_HEAP_TYPE,
+	const FD3D12ResourceDesc& InDesc,
+	uint64 InSize,
+	uint32 /*InAllocationAlignment*/,
+	ED3D12Access InInitialD3D12Access,
+	ED3D12ResourceStateMode InResourceStateMode,
+	ED3D12Access InDefaultD3D12Access,
+	const D3D12_CLEAR_VALUE* InClearValue,
+	const TCHAR* InName,
+	FD3D12ResourceLocation& ResourceLocation)
 {
 	// The D3D12_RESOURCE_DESC's are built in two different functions right now. This checks that they actually match what we expect.
 #if DO_CHECK
@@ -200,7 +190,16 @@ void FD3D12TransientResourceHeapAllocator::FResourceAllocatorAdapter::AllocateRe
 
 	FD3D12Resource* NewResource = nullptr;
 	FD3D12Adapter* Adapter = GetParentAdapter();
-	VERIFYD3D12RESULT(Adapter->CreatePlacedResource(InDesc, Heap.GetLinkedObject(GPUIndex)->Get(), Allocation.Offset, InCreateState, InResourceStateMode, D3D12_RESOURCE_STATE_TBD, InClearValue, &NewResource, InName));
+	VERIFYD3D12RESULT(Adapter->CreatePlacedResource(
+		InDesc,
+		Heap.GetLinkedObject(GPUIndex)->Get(), 
+		Allocation.Offset,
+		InInitialD3D12Access,
+		InResourceStateMode,
+		InDefaultD3D12Access,
+		InClearValue,
+		&NewResource,
+		InName));
 
 	check(!ResourceLocation.IsValid());
 	ResourceLocation.AsHeapAliased(NewResource);

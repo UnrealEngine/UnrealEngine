@@ -356,13 +356,23 @@ void FD3D12CommandContext::ResolveTexture(UE::RHICore::FResolveTextureInfo Info)
 			int32 DestSubresource   = CalcSubresource(Info.MipLevel, ArraySlice, DestDesc.NumMips);
 			int32 SourceSubresource = CalcSubresource(Info.MipLevel, ArraySlice, SourceDesc.NumMips);
 
+			// TODO: Is this taken care of now that we're paying attention to the RHI states?
+
 			// Source resource is in RTV, transition to D3D12_RESOURCE_STATE_RESOLVE_SOURCE and go back to D3D12_RESOURCE_STATE_RENDER_TARGET
 			// TODO: high level setting to D3D12_RESOURCE_STATE_RESOLVE_SOURCE
-			FScopedResourceBarrier ConditionalScopeResourceBarrierSrc(*this, SourceTexture->GetResource(), &SourceTexture->ResourceLocation, D3D12_RESOURCE_STATE_RESOLVE_SOURCE, SourceSubresource, D3D12_RESOURCE_STATE_RENDER_TARGET);
+			FScopedResourceBarrier ConditionalScopeResourceBarrierSrc(
+				*this,
+				SourceTexture->GetResource(),
+				ED3D12Access::RTV,
+				ED3D12Access::ResolveSrc,
+				SourceSubresource);
 
 			// Dest resource is already in D3D12_RESOURCE_STATE_RESOLVE_DEST, leave the FScopedResourceBarrier in case of using single state resources
-			FScopedResourceBarrier ConditionalScopeResourceBarrierDst(*this, DestTexture->GetResource(), &DestTexture->ResourceLocation, D3D12_RESOURCE_STATE_RESOLVE_DEST, DestSubresource);
-
+			FScopedResourceBarrier ConditionalScopeResourceBarrierDst(
+				*this,
+				DestTexture->GetResource(),
+				ED3D12Access::ResolveDst,
+				DestSubresource);
 
 			FlushResourceBarriers();
 			GraphicsCommandList()->ResolveSubresource(DestResource->GetResource(), DestSubresource, SourceTexture->GetResource()->GetResource(), SourceSubresource, DestFormatTypeless);
@@ -718,7 +728,15 @@ void FD3D12DynamicRHI::ReadSurfaceDataMSAARaw(FRHITexture* TextureRHI, FIntRect 
 	TRefCountPtr<FD3D12Resource> NonMSAATexture2D;
 
 	const D3D12_HEAP_PROPERTIES HeapProps = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_DEFAULT, NodeMask.GetNative(), NodeMask.GetNative());
-	VERIFYD3D12RESULT(Adapter->CreateCommittedResource(NonMSAADesc, NodeMask, HeapProps, D3D12_RESOURCE_STATE_RENDER_TARGET, nullptr, NonMSAATexture2D.GetInitReference(), nullptr));
+	VERIFYD3D12RESULT(
+		Adapter->CreateCommittedResource(
+			NonMSAADesc,
+			NodeMask,
+			HeapProps,
+			ED3D12Access::RTV,
+			nullptr,
+			NonMSAATexture2D.GetInitReference(),
+			nullptr));
 
 	FD3D12ResourceLocation ResourceLocation(Device);
 	ResourceLocation.AsStandAlone(NonMSAATexture2D);
@@ -795,7 +813,11 @@ void FD3D12DynamicRHI::ReadSurfaceDataMSAARaw(FRHITexture* TextureRHI, FIntRect 
 				SampleIndex
 				);
 
-			FScopedResourceBarrier ScopeResourceBarrierSource(Context, NonMSAATexture2D, nullptr, D3D12_RESOURCE_STATE_COPY_SOURCE, SourceCopyLocation.SubresourceIndex);
+			FScopedResourceBarrier ScopeResourceBarrierSource(
+				Context,
+				NonMSAATexture2D,
+				ED3D12Access::CopySrc,
+				SourceCopyLocation.SubresourceIndex);
 			// Upload heap doesn't need to transition
 
 			// Copy the resolved sample data to the staging texture.
@@ -974,7 +996,11 @@ void FD3D12DynamicRHI::RHIReadSurfaceFloatData(FRHITexture* TextureRHI, FIntRect
 	{
 		FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, GPUIndex);
 
-		FScopedResourceBarrier ConditionalScopeResourceBarrier(Context, Texture->GetResource(), &Texture->ResourceLocation, D3D12_RESOURCE_STATE_COPY_SOURCE, SourceCopyLocation.SubresourceIndex);
+		FScopedResourceBarrier ConditionalScopeResourceBarrier(
+			Context,
+			Texture->GetResource(),
+			ED3D12Access::CopySrc,
+			SourceCopyLocation.SubresourceIndex);
 		// Don't need to transition upload heaps
 
 		Context.FlushResourceBarriers();
@@ -1089,7 +1115,11 @@ void FD3D12DynamicRHI::RHIRead3DSurfaceFloatData(FRHITexture* TextureRHI, FIntRe
 	{
 		FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, GPUIndex);
 
-		FScopedResourceBarrier ConditionalScopeResourceBarrier(Context, Texture->GetResource(), &Texture->ResourceLocation, D3D12_RESOURCE_STATE_COPY_SOURCE, SourceCopyLocation.SubresourceIndex);
+		FScopedResourceBarrier ConditionalScopeResourceBarrier(
+			Context,
+			Texture->GetResource(),
+			ED3D12Access::CopySrc,
+			SourceCopyLocation.SubresourceIndex);
 		// Don't need to transition upload heaps
 
 		Context.FlushResourceBarriers();

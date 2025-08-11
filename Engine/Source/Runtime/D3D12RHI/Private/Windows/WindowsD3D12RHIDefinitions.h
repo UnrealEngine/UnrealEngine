@@ -33,3 +33,6 @@ typedef ID3D12GraphicsCommandList ID3D12CopyCommandList;
 
 // Only enable pipeline statistics if we've got the stats system enabled to display them
 #define D3D12RHI_ENABLE_PIPELINE_STATISTICS (1 && STATS)
+
+#define D3D12RHI_ALLOW_ENHANCED_BARRIERS 1
+#define D3D12RHI_ALLOW_LEGACY_BARRIERS   1

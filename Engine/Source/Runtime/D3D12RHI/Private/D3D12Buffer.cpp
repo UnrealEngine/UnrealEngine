@@ -27,16 +27,25 @@ FD3D12Buffer::~FD3D12Buffer()
 	}
 }
 
-void FD3D12Buffer::UploadResourceData(FD3D12CommandContext& CommandContext, D3D12_RESOURCE_STATES InDestinationState, FD3D12ResourceLocation& DestinationResourceLocation, const FD3D12ResourceLocation& SourceResourceLocation, uint32 Size)
+void FD3D12Buffer::UploadResourceData(
+	FD3D12CommandContext& CommandContext,
+	ED3D12Access InDestinationD3D12Access,
+	FD3D12ResourceLocation& DestinationResourceLocation,
+	const FD3D12ResourceLocation& SourceResourceLocation,
+	uint32 Size)
 {
 	FD3D12Resource* Destination = DestinationResourceLocation.GetResource();
+	check(Destination->GetDesc().Dimension == D3D12_RESOURCE_DIMENSION_BUFFER);
 
 	// Copy from the temporary upload heap to the default resource
+
+	const ERHIPipeline Pipe = CommandContext.GetPipeline();
+	const ED3D12Access InitialAccess = Destination->GetInitialAccess();
 
 	// if resource doesn't require state tracking then transition to copy dest here (could have been suballocated from shared resource) - not very optimal and should be batched
 	if (!Destination->RequiresResourceStateTracking())
 	{
-		CommandContext.AddTransitionBarrier(Destination, Destination->GetDefaultResourceState(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
+		CommandContext.AddBarrier(Destination, InitialAccess, ED3D12Access::CopyDest, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
 	}
 
 	CommandContext.FlushResourceBarriers();
@@ -49,9 +58,9 @@ void FD3D12Buffer::UploadResourceData(FD3D12CommandContext& CommandContext, D3D1
 		Size);
 
 	// Update the resource state after the copy has been done (will take care of updating the residency as well)
-	if (InDestinationState != D3D12_RESOURCE_STATE_COPY_DEST)
+	if (InDestinationD3D12Access != ED3D12Access::CopyDest)
 	{
-		CommandContext.AddTransitionBarrier(Destination, D3D12_RESOURCE_STATE_COPY_DEST, InDestinationState, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
+		CommandContext.AddBarrier(Destination, ED3D12Access::CopyDest, InDestinationD3D12Access, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
 	}
 
 	CommandContext.UpdateResidency(SourceResourceLocation.GetResource());
@@ -59,7 +68,7 @@ void FD3D12Buffer::UploadResourceData(FD3D12CommandContext& CommandContext, D3D1
 	CommandContext.ConditionalSplitCommandList();
 
 	// If the resource is untracked, the destination state must match the default state of the resource.
-	check(Destination->RequiresResourceStateTracking() || (Destination->GetDefaultResourceState() == InDestinationState));
+	check(Destination->RequiresResourceStateTracking() || (Destination->GetDefaultAccess() == InDestinationD3D12Access));
 
 	// Buffer is now written and ready, so unlock the block (locked after creation and can be defragmented if needed)
 	DestinationResourceLocation.UnlockPoolData();
@@ -159,7 +168,7 @@ void FD3D12Adapter::AllocateBuffer(FD3D12Device* Device,
 	uint32 Size,
 	EBufferUsageFlags InUsage,
 	ED3D12ResourceStateMode InResourceStateMode,
-	D3D12_RESOURCE_STATES InCreateState,
+	ED3D12Access InCreateD3D12Access,
 	uint32 Alignment,
 	FD3D12Buffer* Buffer,
 	FD3D12ResourceLocation& ResourceLocation,
@@ -183,7 +192,7 @@ void FD3D12Adapter::AllocateBuffer(FD3D12Device* Device,
 	{
 		check(ResourceAllocator == nullptr);
 		check(InResourceStateMode != ED3D12ResourceStateMode::MultiState);
-		check(InCreateState == D3D12_RESOURCE_STATE_GENERIC_READ);
+		check(InCreateD3D12Access == ED3D12Access::GenericRead);
 		GetUploadHeapAllocator(Device->GetGPUIndex()).AllocUploadResource(Size, Alignment, ResourceLocation);
 		check(ResourceLocation.GetSize() >= Size);
 	}
@@ -191,23 +200,48 @@ void FD3D12Adapter::AllocateBuffer(FD3D12Device* Device,
 	{
 		if (ResourceAllocator)
 		{
-			ResourceAllocator->AllocateResource(Device->GetGPUIndex(), D3D12_HEAP_TYPE_DEFAULT, InDesc, InDesc.Width, Alignment, InResourceStateMode, InCreateState, nullptr, InDebugName, ResourceLocation);
+			ResourceAllocator->AllocateResource(
+				Device->GetGPUIndex(),
+				D3D12_HEAP_TYPE_DEFAULT,
+				InDesc,
+				InDesc.Width,
+				Alignment,
+				InCreateD3D12Access,
+				InResourceStateMode,
+				InCreateD3D12Access,
+				nullptr,
+				InDebugName,
+				ResourceLocation);
 		}
 		else
 		{
-			Device->GetDefaultBufferAllocator().AllocDefaultResource(D3D12_HEAP_TYPE_DEFAULT, InDesc, InUsage, InResourceStateMode, InCreateState, ResourceLocation, Alignment, InDebugName);
+			Device->GetDefaultBufferAllocator().AllocDefaultResource(
+				D3D12_HEAP_TYPE_DEFAULT,
+				InDesc,
+				InUsage,
+				InResourceStateMode,
+				InCreateD3D12Access,
+				ResourceLocation,
+				Alignment,
+				InDebugName);
 		}
 		ResourceLocation.SetOwner(Buffer);
 		check(ResourceLocation.GetSize() >= Size);
 	}
 }
 
+//
+// @TODO - This function is awkward and ambiguous because the CreateDesc includes an initial state
+// But it also takes a separate create state. Right now the value in CreateDesc is completely ignored
+// but that seems wrong... suggest removing InCreatED3D12Access argument in favor of using the value
+// in CreateDesc
+//
 FD3D12Buffer* FD3D12Adapter::CreateRHIBuffer(
 	const D3D12_RESOURCE_DESC& InDesc,
 	uint32 Alignment,
 	const FRHIBufferCreateDesc& CreateDesc,
 	ED3D12ResourceStateMode InResourceStateMode,
-	D3D12_RESOURCE_STATES InCreateState,
+	ED3D12Access InCreateD3D12Access,
 	bool bKeepUnlocked,
 	ID3D12ResourceAllocator* ResourceAllocator)
 {
@@ -240,7 +274,20 @@ FD3D12Buffer* FD3D12Adapter::CreateRHIBuffer(
 
 		if (!bDynamic || (Device->GetGPUIndex() == FirstGPUIndex) || EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::MultiGPUAllocate))
 		{
-			AllocateBuffer(Device, InDesc, CreateDesc.Size, CreateDesc.Usage, InResourceStateMode, InCreateState, Alignment, NewBuffer, NewBuffer->ResourceLocation, ResourceAllocator, CreateDesc.DebugName, CreateDesc.OwnerName);
+			AllocateBuffer(
+				Device,
+				InDesc,
+				CreateDesc.Size,
+				CreateDesc.Usage,
+				InResourceStateMode,
+				InCreateD3D12Access,
+				Alignment,
+				NewBuffer,
+				NewBuffer->ResourceLocation,
+				ResourceAllocator,
+				CreateDesc.DebugName,
+				CreateDesc.OwnerName);
+
 			NewBuffer0 = NewBuffer;
 		}
 		else
@@ -352,6 +399,13 @@ void FD3D12Buffer::GetResourceDescAndAlignment(const FRHIBufferCreateDesc& Creat
 		ResourceDesc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
 	}
 
+#if D3D12_RHI_RAYTRACING
+	if (EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::AccelerationStructure))
+	{
+		ResourceDesc.Flags |= D3D12_RESOURCE_FLAG_RAYTRACING_ACCELERATION_STRUCTURE;
+	}
+#endif
+
 	if (EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::ReservedResource))
 	{
 		checkf(CreateDesc.Stride <= GRHIGlobals.ReservedResources.TileSizeInBytes,
@@ -441,22 +495,31 @@ FD3D12DynamicRHI::FCreateBufferInternalResult FD3D12DynamicRHI::CreateBufferInte
 	const bool bSupportResourceStateTracking = !bIsDynamic && FD3D12DefaultBufferAllocator::IsPlacedResource(Desc.Flags, StateMode, Alignment) && Type.bWritable;
 
 	// Initial state is derived from the InResourceState if it supports tracking
-	const D3D12_RESOURCE_STATES DesiredState = bSupportResourceStateTracking ? Type.GetOptimalInitialState(CreateDesc.InitialState, false) :
-		FD3D12DefaultBufferAllocator::GetDefaultInitialResourceState(HeapType, CreateDesc.Usage, StateMode);
+	const ED3D12Access DesiredD3D12Access = bSupportResourceStateTracking ? 
+		Type.GetOptimalInitialD3D12Access(ConvertToD3D12Access(CreateDesc.InitialState), false) :
+		FD3D12DefaultBufferAllocator::GetDefaultInitialD3D12Access(HeapType, CreateDesc.Usage, StateMode);
 
 	// Setup the state at which the resource needs to be created - copy dest only supported for placed resources
-	const D3D12_RESOURCE_STATES CreateState = (bHasInitialData && bSupportResourceStateTracking) ? D3D12_RESOURCE_STATE_COPY_DEST : DesiredState;
+	const ED3D12Access CreatED3D12Access =
+		(bHasInitialData && bSupportResourceStateTracking) ? ED3D12Access::CopyDest : DesiredD3D12Access;
 
-	FD3D12Buffer* Buffer = GetAdapter().CreateRHIBuffer(Desc, Alignment, CreateDesc, StateMode, CreateState, bHasInitialData, ResourceAllocator);
+	FD3D12Buffer* Buffer = GetAdapter().CreateRHIBuffer(
+		Desc,
+		Alignment,
+		CreateDesc,
+		StateMode,
+		CreatED3D12Access,
+		bHasInitialData,
+		ResourceAllocator);
 	check(Buffer->ResourceLocation.IsValid());
 
-	return FCreateBufferInternalResult{ Buffer, DesiredState };
+	return FCreateBufferInternalResult{ Buffer, DesiredD3D12Access };
 }
 
 static FRHIBufferInitializer CreateBufferInitializerForWriting(FRHICommandListBase& RHICmdList, const FD3D12DynamicRHI::FCreateBufferInternalResult& CreateResult, const FRHIBufferCreateDesc& CreateDesc)
 {
 	FD3D12Buffer* Buffer = CreateResult.Buffer;
-	D3D12_RESOURCE_STATES DesiredState = CreateResult.DesiredState;
+	ED3D12Access DesiredD3D12Access = CreateResult.DesiredD3D12Access;
 
 	if (EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::AnyDynamic))
 	{
@@ -471,10 +534,10 @@ static FRHIBufferInitializer CreateBufferInitializerForWriting(FRHICommandListBa
 	void* WritableData = UploadLocation.GetMappedBaseAddress();
 
 	return UE::RHICore::FCustomBufferInitializer(RHICmdList, Buffer, WritableData, CreateDesc.Size,
-		[Buffer = TRefCountPtr<FD3D12Buffer>(Buffer), DesiredState, UploadLocation = MoveTemp(UploadLocation)](FRHICommandListBase& RHICmdList) mutable
+		[Buffer = TRefCountPtr<FD3D12Buffer>(Buffer), DesiredD3D12Access, UploadLocation = MoveTemp(UploadLocation)](FRHICommandListBase& RHICmdList) mutable
 		{
 			RHICmdList.EnqueueLambda(
-				[Buffer = Buffer.GetReference(), DesiredState, UploadLocation = MoveTemp(UploadLocation)](FRHICommandListBase& ExecutingCmdList)
+				[Buffer = Buffer.GetReference(), DesiredD3D12Access, UploadLocation = MoveTemp(UploadLocation)](FRHICommandListBase& ExecutingCmdList)
 				{
 					const FRHIGPUMask EffectiveMask = ExecutingCmdList.GetGPUMask();
 					for (uint32 GPUIndex : EffectiveMask)
@@ -482,7 +545,12 @@ static FRHIBufferInitializer CreateBufferInitializerForWriting(FRHICommandListBa
 						FD3D12CommandContext& CommandContext = FD3D12CommandContext::Get(ExecutingCmdList, GPUIndex);
 						FD3D12Buffer* DeviceBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(Buffer, GPUIndex);
 
-						Buffer->UploadResourceData(CommandContext, DesiredState, DeviceBuffer->ResourceLocation, UploadLocation, Buffer->GetSize());
+						Buffer->UploadResourceData(
+							CommandContext,
+							DesiredD3D12Access,
+							DeviceBuffer->ResourceLocation,
+							UploadLocation,
+							Buffer->GetSize());
 					}
 				});
 
@@ -650,7 +718,12 @@ void* FD3D12DynamicRHI::LockBuffer(FRHICommandListBase& RHICmdList, FD3D12Buffer
 				FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, Node.GetFirstIndex());
 				uint64 SubAllocOffset = Buffer->ResourceLocation.GetOffsetFromBaseOfResource();
 
-				FScopedResourceBarrier ScopeResourceBarrierSource(Context, pResource, &Buffer->ResourceLocation, D3D12_RESOURCE_STATE_COPY_SOURCE, 0);
+				FScopedResourceBarrier ScopeResourceBarrierSource(
+					Context,
+					pResource,
+					ED3D12Access::CopySrc,
+					0);
+
 				// Don't need to transition upload heaps
 				Context.FlushResourceBarriers(); // Must flush so the desired state is actually set.
 
@@ -708,6 +781,9 @@ void FD3D12DynamicRHI::UnlockBuffer(FRHICommandListBase& RHICmdList, FD3D12Buffe
 		check(Buffer->IsHeadLink());
 
 		RHICmdList.EnqueueLambda([
+#if EXECUTE_DEBUG_COMMAND_LISTS
+			this,
+#endif
 			RootBuffer = Buffer,
 			LockedData = MoveTemp(LockedData)
 		](FRHICommandListBase& ExecutingCmdList)
@@ -725,7 +801,12 @@ void FD3D12DynamicRHI::UnlockBuffer(FRHICommandListBase& RHICmdList, FD3D12Buffe
 				// Clear the resource if still bound to make sure the SRVs are rebound again on next operation (and get correct resource transitions enqueued)
 				Context.ConditionalClearShaderResource(&Buffer.ResourceLocation, EShaderParameterTypeMask::SRVMask);
 
-				FScopedResourceBarrier ScopeResourceBarrierDest(Context, DestResource, &Buffer.ResourceLocation, D3D12_RESOURCE_STATE_COPY_DEST, 0);
+				FScopedResourceBarrier ScopeResourceBarrierDest(
+					Context,
+					DestResource,
+					ED3D12Access::CopyDest,
+					0);
+
 				// Don't need to transition upload heaps
 				Context.FlushResourceBarriers();
 
@@ -889,8 +970,16 @@ void FD3D12CommandContext::RHICopyBufferRegion(FRHIBuffer* DestBufferRHI, uint64
 	check(DstOffset + NumBytes <= DestBufferDesc.Width);
 	check(SrcOffset + NumBytes <= SourceBufferDesc.Width);
 
-	FScopedResourceBarrier ScopeResourceBarrierSrc(*this, pSourceResource, &SourceBuffer->ResourceLocation, D3D12_RESOURCE_STATE_COPY_SOURCE, 0);
-	FScopedResourceBarrier ScopeResourceBarrierDst(*this, pDestResource  , &DestBuffer->ResourceLocation, D3D12_RESOURCE_STATE_COPY_DEST  , 0);
+	FScopedResourceBarrier ScopeResourceBarrierSrc(
+		*this,
+		pSourceResource,
+		ED3D12Access::CopySrc,
+		0);
+	FScopedResourceBarrier ScopeResourceBarrierDst(
+		*this,
+		pDestResource,
+		ED3D12Access::CopyDest,
+		0);
 	FlushResourceBarriers();
 
 	CopyBufferRegionChecked(
@@ -900,9 +989,6 @@ void FD3D12CommandContext::RHICopyBufferRegion(FRHIBuffer* DestBufferRHI, uint64
 		SourceBuffer->ResourceLocation.GetOffsetFromBaseOfResource() + SrcOffset,
 		NumBytes
 	);
-	
-	UpdateResidency(pDestResource);
-	UpdateResidency(pSourceResource);
 
 	ConditionalSplitCommandList();
 

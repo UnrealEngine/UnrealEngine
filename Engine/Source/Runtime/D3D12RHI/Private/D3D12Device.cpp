@@ -424,8 +424,7 @@ void FD3D12Device::SetupAfterDeviceCreation()
 			256,
 			CreateDesc,
 			ED3D12ResourceStateMode::MultiState,
-			D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT
-		);
+			ED3D12Access::IndirectArgs);
 	}
 #endif // D3D12_RHI_RAYTRACING
 

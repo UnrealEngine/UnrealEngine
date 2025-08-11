@@ -409,8 +409,15 @@ public:
 	~FD3D12DefaultBufferPool() { delete Allocator; }
 
 	bool SupportsAllocation(D3D12_HEAP_TYPE InHeapType, D3D12_RESOURCE_FLAGS InResourceFlags, EBufferUsageFlags InBufferUsage, ED3D12ResourceStateMode InResourceStateMode, uint32 Alignment) const;
-	void AllocDefaultResource(D3D12_HEAP_TYPE InHeapType, const D3D12_RESOURCE_DESC& InDesc, EBufferUsageFlags InBufferUsage, ED3D12ResourceStateMode InResourceStateMode,
-		D3D12_RESOURCE_STATES InCreateState, uint32 InAlignment, const TCHAR* InName, FD3D12ResourceLocation& ResourceLocation);
+	void AllocDefaultResource(
+		D3D12_HEAP_TYPE InHeapType,
+		const D3D12_RESOURCE_DESC& InDesc,
+		EBufferUsageFlags InBufferUsage,
+		ED3D12ResourceStateMode InResourceStateMode,
+		ED3D12Access InCreateD3D12Access,
+		uint32 InAlignment,
+		const TCHAR* InName,
+		FD3D12ResourceLocation& ResourceLocation);
 	void CleanUpAllocations(uint64 InFrameLag);
 	void UpdateMemoryStats(uint32& IOMemoryAllocated, uint32& IOMemoryUsed, uint32& IOMemoryFree, uint32& IOMemoryEndFree, uint32& IOAlignmentWaste, uint32& IOAllocatedPageCount, uint32& IOFullPageCount);
 
@@ -435,14 +442,23 @@ public:
 	FD3D12DefaultBufferAllocator(FD3D12Device* InParent, FRHIGPUMask VisibleNodes);
 
 	// Grab a buffer from the available buffers or create a new buffer if none are available
-	void AllocDefaultResource(D3D12_HEAP_TYPE InHeapType, const D3D12_RESOURCE_DESC& pDesc, EBufferUsageFlags InBufferUsage, ED3D12ResourceStateMode InResourceStateMode, D3D12_RESOURCE_STATES InCreateState, FD3D12ResourceLocation& ResourceLocation, uint32 Alignment, const TCHAR* Name);
+	void AllocDefaultResource(
+		D3D12_HEAP_TYPE InHeapType,
+		const D3D12_RESOURCE_DESC& pDesc,
+		EBufferUsageFlags InBufferUsage,
+		ED3D12ResourceStateMode InResourceStateMode,
+		ED3D12Access InCreateD3D12Access,
+		FD3D12ResourceLocation& ResourceLocation,
+		uint32 Alignment,
+		const TCHAR* Name);
+
 	void FreeDefaultBufferPools();
 	void BeginFrame(FD3D12ContextArray const& Contexts);
 	void CleanupFreeBlocks(uint64 InFrameLag);	
 	void UpdateMemoryStats();
 
 	static bool IsPlacedResource(D3D12_RESOURCE_FLAGS InResourceFlags, ED3D12ResourceStateMode InResourceStateMode, uint32 Alignment);
-	static D3D12_RESOURCE_STATES GetDefaultInitialResourceState(D3D12_HEAP_TYPE InHeapType, EBufferUsageFlags InBufferFlags, ED3D12ResourceStateMode InResourceStateMode);
+	static ED3D12Access GetDefaultInitialD3D12Access(D3D12_HEAP_TYPE InHeapType, EBufferUsageFlags InBufferFlags, ED3D12ResourceStateMode InResourceStateMode);
 
 private:
 
@@ -921,7 +937,14 @@ class FD3D12TextureAllocatorPool : public FD3D12DeviceChild, public FD3D12MultiN
 public:
 	FD3D12TextureAllocatorPool(FD3D12Device* Device, FRHIGPUMask VisibilityNode);
 
-	HRESULT AllocateTexture(FD3D12ResourceDesc Desc, const D3D12_CLEAR_VALUE* ClearValue, EPixelFormat UEFormat, FD3D12ResourceLocation& TextureLocation, const D3D12_RESOURCE_STATES InitialState, const TCHAR* Name);
+	HRESULT AllocateTexture(
+		FD3D12ResourceDesc Desc,
+		const D3D12_CLEAR_VALUE* ClearValue,
+		EPixelFormat UEFormat,
+		FD3D12ResourceLocation& TextureLocation,
+		ED3D12Access InInitialD3D12Access,
+		ED3D12Access InDefaultD3D12Access,
+		const TCHAR* Name);
 	
 	void BeginFrame(FD3D12ContextArray const& Contexts);
 	void CleanUpAllocations();
@@ -977,7 +1000,13 @@ public:
 
 	~FD3D12TextureAllocator();
 
-	HRESULT AllocateTexture(FD3D12ResourceDesc Desc, const D3D12_CLEAR_VALUE* ClearValue, FD3D12ResourceLocation& TextureLocation, const D3D12_RESOURCE_STATES InitialState, const TCHAR* Name);
+	HRESULT AllocateTexture(
+		FD3D12ResourceDesc Desc,
+		const D3D12_CLEAR_VALUE* ClearValue,
+		FD3D12ResourceLocation& TextureLocation,
+		ED3D12Access InInitialD3D12Access,
+		ED3D12Access InDefaultD3D12Access,
+		const TCHAR* Name);
 };
 
 class FD3D12TextureAllocatorPool : public FD3D12DeviceChild, public FD3D12MultiNodeGPUObject
@@ -985,7 +1014,14 @@ class FD3D12TextureAllocatorPool : public FD3D12DeviceChild, public FD3D12MultiN
 public:
 	FD3D12TextureAllocatorPool(FD3D12Device* Device, FRHIGPUMask VisibilityNode);
 
-	HRESULT AllocateTexture(FD3D12ResourceDesc Desc, const D3D12_CLEAR_VALUE* ClearValue, EPixelFormat UEFormat, FD3D12ResourceLocation& TextureLocation, const D3D12_RESOURCE_STATES InitialState, const TCHAR* Name);
+	HRESULT AllocateTexture(
+		FD3D12ResourceDesc Desc,
+		const D3D12_CLEAR_VALUE* ClearValue,
+		EPixelFormat UEFormat,
+		FD3D12ResourceLocation& TextureLocation,
+		ED3D12Access InInitialD3D12Access,
+		ED3D12Access InDefaultD3D12Access,
+		const TCHAR* Name);
 	
 	void BeginFrame(FD3D12ContextArray const& Contexts) {}
 	void CleanUpAllocations() { ReadOnlyTexturePool.CleanUpAllocations(0); }

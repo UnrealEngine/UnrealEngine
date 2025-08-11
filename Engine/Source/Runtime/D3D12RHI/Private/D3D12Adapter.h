@@ -38,6 +38,8 @@
 #include "D3D12RootSignature.h"
 #include "D3D12BindlessDescriptors.h"
 
+#include COMPILED_PLATFORM_HEADER(D3D12BarriersFactory.h)
+
 class FD3D12TransientHeapCache;
 class IRHITransientMemoryCache;
 
@@ -294,44 +296,82 @@ public:
 	HRESULT CreateCommittedResource(const FD3D12ResourceDesc& InDesc,
 		FRHIGPUMask CreationNode,
 		const D3D12_HEAP_PROPERTIES& HeapProps,
-		D3D12_RESOURCE_STATES InInitialState,
+		ED3D12Access InInitialD3D12Access,
 		const D3D12_CLEAR_VALUE* ClearValue,
 		FD3D12Resource** ppOutResource,
 		const TCHAR* Name,
 		bool bVerifyHResult = true)
 	{
-		return CreateCommittedResource(InDesc, CreationNode, HeapProps, InInitialState, ED3D12ResourceStateMode::Default, D3D12_RESOURCE_STATE_TBD, ClearValue, ppOutResource, Name, bVerifyHResult);
+		return CreateCommittedResource(
+			InDesc,
+			CreationNode,
+			HeapProps,
+			InInitialD3D12Access,
+			ED3D12ResourceStateMode::Default,
+			ED3D12Access::Unknown,
+			ClearValue,
+			ppOutResource,
+			Name,
+			bVerifyHResult);
 	}
 
 	HRESULT CreateCommittedResource(const FD3D12ResourceDesc& Desc,
 		FRHIGPUMask CreationNode,
 		const D3D12_HEAP_PROPERTIES& HeapProps,
-		D3D12_RESOURCE_STATES InInitialState,
+		ED3D12Access InInitialD3D12Access,
 		ED3D12ResourceStateMode InResourceStateMode,
-		D3D12_RESOURCE_STATES InDefaultState,
+		ED3D12Access InDefaultD3D12Access,
 		const D3D12_CLEAR_VALUE* ClearValue,
 		FD3D12Resource** ppOutResource,
 		const TCHAR* Name,
 		bool bVerifyHResult = true);
 
+	HRESULT CreateCommittedResourceRaw(
+		const D3D12_HEAP_PROPERTIES& InHeapProps,
+		D3D12_HEAP_FLAGS InHeapFlags,
+		const FD3D12ResourceDesc& InDesc,
+		ED3D12Access InInitialD3D12Access,
+		const D3D12_CLEAR_VALUE* InClearValue,
+		TRefCountPtr<ID3D12Resource>& OutResource)
+	{
+		return Barriers->CreateCommittedResource(
+			*this,
+			InHeapProps,
+			InHeapFlags,
+			InDesc,
+			InInitialD3D12Access,
+			InClearValue,
+			OutResource);
+	}
+
 	HRESULT CreatePlacedResource(const FD3D12ResourceDesc& InDesc,
 		FD3D12Heap* BackingHeap,
 		uint64 HeapOffset,
-		D3D12_RESOURCE_STATES InInitialState,
+		ED3D12Access InInitialD3D12Access,
 		const D3D12_CLEAR_VALUE* ClearValue,
 		FD3D12Resource** ppOutResource,
 		const TCHAR* Name,
 		bool bVerifyHResult = true)
 	{
-		return CreatePlacedResource(InDesc, BackingHeap, HeapOffset, InInitialState, ED3D12ResourceStateMode::Default, D3D12_RESOURCE_STATE_TBD, ClearValue, ppOutResource, Name, bVerifyHResult);
+		return CreatePlacedResource(
+			InDesc,
+			BackingHeap,
+			HeapOffset,
+			InInitialD3D12Access,
+			ED3D12ResourceStateMode::Default,
+			InInitialD3D12Access,
+			ClearValue,
+			ppOutResource,
+			Name,
+			bVerifyHResult);
 	}
 
 	HRESULT CreatePlacedResource(const FD3D12ResourceDesc& Desc,
 		FD3D12Heap* BackingHeap,
 		uint64 HeapOffset,
-		D3D12_RESOURCE_STATES InInitialState,
+		ED3D12Access InInitialD3D12Access,
 		ED3D12ResourceStateMode InResourceStateMode,
-		D3D12_RESOURCE_STATES InDefaultState,
+		ED3D12Access InDefaultD3D12Access,
 		const D3D12_CLEAR_VALUE* ClearValue,
 		FD3D12Resource** ppOutResource,
 		const TCHAR* Name,
@@ -339,9 +379,9 @@ public:
 
 	HRESULT CreateReservedResource(const FD3D12ResourceDesc& Desc,
 		FRHIGPUMask CreationNode,
-		D3D12_RESOURCE_STATES InInitialState,
+		ED3D12Access InInitialD3D12Access,
 		ED3D12ResourceStateMode InResourceStateMode,
-		D3D12_RESOURCE_STATES InDefaultState,
+		ED3D12Access InDefaultD3D12Access,
 		const D3D12_CLEAR_VALUE* ClearValue,
 		FD3D12Resource** ppOutResource,
 		const TCHAR* Name,
@@ -358,8 +398,9 @@ public:
 	HRESULT CreateBuffer(D3D12_HEAP_TYPE HeapType,
 		FRHIGPUMask CreationNode,
 		FRHIGPUMask VisibleNodes,
-		D3D12_RESOURCE_STATES InitialState,
+		ED3D12Access InInitialD3D12Access,
 		ED3D12ResourceStateMode InResourceStateMode,
+		ED3D12Access InDefaultD3D12Access,
 		uint64 HeapSize,
 		FD3D12Resource** ppOutResource,
 		const TCHAR* Name,
@@ -367,9 +408,9 @@ public:
 
 	HRESULT CreateBuffer(const D3D12_HEAP_PROPERTIES& HeapProps,
 		FRHIGPUMask CreationNode,
-		D3D12_RESOURCE_STATES InInitialState,
+		ED3D12Access InInitialD3D12Access,
 		ED3D12ResourceStateMode InResourceStateMode,
-		D3D12_RESOURCE_STATES InDefaultState,
+		ED3D12Access InDefaultD3D12Access,
 		uint64 HeapSize,
 		FD3D12Resource** ppOutResource,
 		const TCHAR* Name,
@@ -380,7 +421,7 @@ public:
 		uint32 Alignment,
 		const FRHIBufferCreateDesc& CreateDesc,
 		ED3D12ResourceStateMode InResourceStateMode,
-		D3D12_RESOURCE_STATES InCreateState,
+		ED3D12Access InCreateD3D12Access,
 		bool bKeepUnlocked = false,
 		ID3D12ResourceAllocator* ResourceAllocator = nullptr
 	);
@@ -451,6 +492,14 @@ public:
 	FD3D12BindlessDescriptorAllocator& GetBindlessDescriptorAllocator() { return BindlessDescriptorAllocator; }
 #endif
 
+	void CreateTransition(
+		FRHITransition* Transition,
+		const FRHITransitionCreateInfo& CreateInfo);
+	void ReleaseTransition(FRHITransition* Transition);
+
+	[[nodiscard]]
+	static TUniquePtr<FD3D12BarriersFactory::BarriersForContextType> CreateBarriersForContext();
+
 protected:
 
 	virtual void CreateRootDevice(bool bWithDebug);
@@ -462,13 +511,16 @@ protected:
 		uint32 Size,
 		EBufferUsageFlags InUsage,
 		ED3D12ResourceStateMode InResourceStateMode,
-		D3D12_RESOURCE_STATES InCreateState,
+		ED3D12Access InCreatED3D12Access,
 		uint32 Alignment,
 		FD3D12Buffer* Buffer,
 		FD3D12ResourceLocation& ResourceLocation,
 		ID3D12ResourceAllocator* ResourceAllocator,
 		const TCHAR* InDebugName,
 		const FName& OwnerName);
+
+	static ED3D12BarrierImplementationType PreferredBarrierImplType;
+	static TUniquePtr<const FD3D12BarriersFactory::BarriersForAdapterType> Barriers;
 
 	// Creates default root and execute indirect signatures
 	virtual void CreateCommandSignatures();

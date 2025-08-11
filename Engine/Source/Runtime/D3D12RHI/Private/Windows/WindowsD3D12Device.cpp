@@ -2214,7 +2214,16 @@ FD3D12DiagnosticBuffer::FD3D12DiagnosticBuffer(FD3D12Queue& Queue)
 	Heap = new FD3D12Heap(Queue.Device, Queue.Device->GetGPUMask());
 	Heap->SetHeap(D3D12Heap, TEXT("DiagnosticBuffer"));
 
-	hr = Queue.Device->GetParentAdapter()->CreatePlacedResource(Desc, Heap.GetReference(), 0, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, Resource.GetInitReference(), *Name, false);
+	hr = Queue.Device->GetParentAdapter()->CreatePlacedResource(
+		Desc,
+		Heap.GetReference(),
+		0,
+		ED3D12Access::CopyDest,
+		nullptr,
+		Resource.GetInitReference(),
+		*Name,
+		false);
+
 	if (FAILED(hr))
 	{
 		Heap.SafeRelease();

@@ -106,14 +106,15 @@ FD3D12QueryHeap::FD3D12QueryHeap(FD3D12Device* Device, D3D12_QUERY_TYPE QueryTyp
 		D3D12_RESOURCE_DESC BufferDesc = CD3DX12_RESOURCE_DESC::Buffer(GetResultSize() * NumQueries);
 
 		// Create the readback heap
-		VERIFYD3D12RESULT(Device->GetParentAdapter()->CreateCommittedResource(
-			BufferDesc,
-			GetGPUMask(),
-			HeapProps,
-			D3D12_RESOURCE_STATE_COPY_DEST,
-			nullptr,
-			ResultBuffer.GetInitReference(),
-			ResultBufferName
+		VERIFYD3D12RESULT(
+			Device->GetParentAdapter()->CreateCommittedResource(
+				BufferDesc,
+				GetGPUMask(),
+				HeapProps,
+				ED3D12Access::CopyDest,
+				nullptr,
+				ResultBuffer.GetInitReference(),
+				ResultBufferName
 		));
 		SetD3D12ResourceName(ResultBuffer, ResultBufferName);
 	}

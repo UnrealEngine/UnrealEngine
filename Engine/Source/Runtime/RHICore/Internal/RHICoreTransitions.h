@@ -18,7 +18,7 @@ struct FResourceState
 	{
 		if (FRHIViewableResource* ViewableResource = GetViewableResource(Info))
 		{
-			if (AccessBefore == ERHIAccess::Unknown || AccessBefore == ERHIAccess::Discard)
+			if (NeedToReplaceBeforeInfo())
 			{
 				SrcPipelines = Context.GetTrackedPipelines(ViewableResource);
 				AccessBefore = Context.GetTrackedAccess(ViewableResource);
@@ -40,6 +40,21 @@ struct FResourceState
 	// SrcPipeline may differ from the declared RHI SrcPipeline when CollapseToSinglePipeline is used, in which case this will be ERHIPipeline::All.
 	ERHIPipeline SrcPipelines;
 	ERHIPipeline DstPipelines;
+
+private:
+	bool NeedToReplaceBeforeInfo() const
+	{
+		if (AccessBefore == ERHIAccess::Unknown)
+		{
+			return true;
+		}
+		if (AccessBefore == ERHIAccess::Discard
+			&& GRHIGlobals.NeedsTransientDiscardStateTracking)
+		{
+			return true;
+		}
+		return false;
+	}
 };
 
 } //! UE::RHICore

@@ -42,9 +42,9 @@ void FD3D12UnorderedAccessView::UpdateResourceInfo(const FResourceInfo& InResour
 		Device->GetParentAdapter()->CreateBuffer(
 			CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_DEFAULT, Node.GetNative(), Node.GetNative())
 			, Node
-			, D3D12_RESOURCE_STATE_UNORDERED_ACCESS
+			, ED3D12Access::UAVMask
 			, ED3D12ResourceStateMode::MultiState
-			, D3D12_RESOURCE_STATE_UNORDERED_ACCESS
+			, ED3D12Access::UAVMask
 			, 4
 			, CounterResource.GetInitReference()
 			, TEXT("Counter")
