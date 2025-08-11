@@ -3,6 +3,7 @@
 #include "VirtualizationUtilities.h"
 #include "VirtualizationExperimentalUtilities.h"
 
+#include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "IO/IoHash.h"
@@ -185,7 +186,43 @@ EPayloadFilterReason FixFilterFlags(FStringView PackagePath, uint64 SizeOnDisk, 
 	return CurrentFilterFlags;
 }
 
-bool TryFindProject(const FString& PackagePath, const FString& Extension, FString& ProjectFilePath, FString& PluginFilePath)
+bool TryFindProject(const FString& PackagePath, const FString& ProjectExtension, FString& OutProjectFilePath, FString& OutPluginFilePath)
+{
+	return TryFindProject(PackagePath, MakeConstArrayView(&ProjectExtension, 1), OutProjectFilePath, OutPluginFilePath);
+}
+
+class FProjectFileVistitor : public IPlatformFile::FDirectoryVisitor
+{
+public:
+	FProjectFileVistitor(TConstArrayView<FString> InProjectExtensions, TArray<FString>& OutProjectFiles)
+		: ProjectExtensions(InProjectExtensions)
+		, ProjectFiles(OutProjectFiles)
+	{
+	}
+
+	virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
+	{
+		if (!bIsDirectory)
+		{
+			for (const FString& Extension : ProjectExtensions)
+			{
+				if (FStringView(FilenameOrDirectory).EndsWith(Extension))
+				{
+					ProjectFiles.Add(FilenameOrDirectory);
+					return true;
+				}
+			}
+		}
+
+		return true;
+	}
+
+private:
+	TConstArrayView<FString> ProjectExtensions;
+	TArray<FString>& ProjectFiles;
+};
+
+bool TryFindProject(const FString& PackagePath, TConstArrayView<FString> ProjectExtensions, FString& ProjectFilePath, FString& PluginFilePath)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UE::Virtualization::Utils::TryFindProject);
 
@@ -210,7 +247,9 @@ bool TryFindProject(const FString& PackagePath, const FString& Extension, FStrin
 		TArray<FString> ProjectFile;
 		TArray<FString> PluginFile;
 
-		IFileManager::Get().FindFiles(ProjectFile, *ProjectDirectory, *Extension);
+		FProjectFileVistitor ProjectFileVistitor(ProjectExtensions, ProjectFile);
+
+		IFileManager::Get().IterateDirectory(*ProjectDirectory, ProjectFileVistitor);
 
 		if (ProjectFile.IsEmpty())
 		{
@@ -228,7 +267,7 @@ bool TryFindProject(const FString& PackagePath, const FString& Extension, FStrin
 				{
 					// We found the plugin root directory so the one above it should be the project directory
 					ProjectDirectory = PluginDirectory.Left(PluginIndex);
-					IFileManager::Get().FindFiles(ProjectFile, *ProjectDirectory, *Extension);
+					IFileManager::Get().IterateDirectory(*ProjectDirectory, ProjectFileVistitor);
 				}
 			}
 			else if (PluginFile.Num() > 1)
@@ -240,7 +279,7 @@ bool TryFindProject(const FString& PackagePath, const FString& Extension, FStrin
 
 		if (ProjectFile.Num() == 1)
 		{
-			ProjectFilePath = ProjectDirectory / ProjectFile[0];
+			ProjectFilePath = ProjectFile[0];
 			return true;
 		}
 		else if (!ProjectFile.IsEmpty())
