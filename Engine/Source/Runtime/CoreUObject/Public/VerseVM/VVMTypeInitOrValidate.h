@@ -6,7 +6,6 @@
 
 #include "CoreTypes.h"
 #include "VerseVM/VVMVerseClass.h"
-#include "VerseVM/VVMVerseClassFlags.h"
 #include "VerseVM/VVMVerseEnum.h"
 #include "VerseVM/VVMVerseStruct.h"
 #include <type_traits>
@@ -222,8 +221,8 @@ struct FInitOrValidateUVerseStruct : FInitOrValidateUScriptStruct
 
 	virtual const FInitOrValidateUVerseStruct* AsUVerseStruct() const override { return this; }
 
-	COREUOBJECT_API void SetVerseClassFlags(EVerseClassFlags ClassFlags, bool bSetFlags, const TCHAR* What) const;
-	COREUOBJECT_API void ForceVerseClassFlags(EVerseClassFlags ClassFlags, bool bSetFlags) const;
+	COREUOBJECT_API void SetVerseClassFlags(uint32 ClassFlags, bool bSetFlags, const TCHAR* What) const;
+	COREUOBJECT_API void ForceVerseClassFlags(uint32 ClassFlags, bool bSetFlags) const;
 
 	UVerseStruct* GetUVerseStruct() const { return static_cast<UVerseStruct*>(Field.Get()); }
 };
@@ -252,8 +251,8 @@ struct FInitOrValidateUVerseClass : FInitOrValidateUClass
 
 	virtual const FInitOrValidateUVerseClass* AsUVerseClass() const override { return this; }
 
-	COREUOBJECT_API void SetVerseClassFlags(EVerseClassFlags ClassFlags, bool bSetFlags, const TCHAR* What) const;
-	COREUOBJECT_API void ForceVerseClassFlags(EVerseClassFlags ClassFlags, bool bSetFlags) const;
+	COREUOBJECT_API void SetVerseClassFlags(uint32 ClassFlags, bool bSetFlags, const TCHAR* What) const;
+	COREUOBJECT_API void ForceVerseClassFlags(uint32 ClassFlags, bool bSetFlags) const;
 
 	UVerseClass* GetUVerseClass() const { return static_cast<UVerseClass*>(Field.Get()); }
 

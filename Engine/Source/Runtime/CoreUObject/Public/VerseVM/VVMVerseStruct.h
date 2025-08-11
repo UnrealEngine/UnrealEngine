@@ -52,8 +52,9 @@ public:
 		SIZE_T ExplicitAlignment = 0);
 	COREUOBJECT_API explicit UVerseStruct(const FObjectInitializer& ObjectInitializer);
 
+	/** EVerseClassFlags */
 	UPROPERTY()
-	EVerseClassFlags VerseClassFlags = EVerseClassFlags::None;
+	uint32 VerseClassFlags = 0;
 
 	UPROPERTY()
 	FUtf8String QualifiedName;
@@ -110,13 +111,12 @@ public:
 
 	COREUOBJECT_API void InvokeDefaultFactoryFunction(uint8* InStructData) const;
 
-	bool IsVNINative() const { return EnumHasAnyFlags(VerseClassFlags, EVerseClassFlags::VNINative); }
-	bool IsUHTNative() const { return EnumHasAnyFlags(VerseClassFlags, EVerseClassFlags::UHTNative); }
-	bool IsNative() const { return EnumHasAnyFlags(VerseClassFlags, EVerseClassFlags::UHTNative | EVerseClassFlags::VNINative); }
-	bool IsTuple() const { return EnumHasAnyFlags(VerseClassFlags, EVerseClassFlags::Tuple); }
-	bool IsParametric() const { return EnumHasAnyFlags(VerseClassFlags, EVerseClassFlags::Parametric); }
+	bool IsUHTNative() const { return (VerseClassFlags & VCLASS_UHTNative) != VCLASS_None; }
 
-	void SetVNINative() { VerseClassFlags |= EVerseClassFlags::VNINative; }
+	void SetNativeBound()
+	{
+		VerseClassFlags |= VCLASS_NativeBound;
+	}
 
 	const FVniTypeDesc* GetNativeTypeDesc() { return NativeTypeDesc; }
 	void SetNativeTypeDesc(const FVniTypeDesc* InNativeTypeDesc) { NativeTypeDesc = InNativeTypeDesc; }

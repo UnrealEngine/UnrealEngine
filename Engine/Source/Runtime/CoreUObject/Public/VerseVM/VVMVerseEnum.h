@@ -26,7 +26,7 @@ UENUM(Flags)
 enum class EVerseEnumFlags : uint32
 {
 	None = 0x00000000u,
-	VNINative = 0x00000001u,
+	NativeBound = 0x00000001u,
 	UHTNative = 0x00000002u,
 };
 ENUM_CLASS_FLAGS(EVerseEnumFlags)
@@ -48,11 +48,15 @@ public:
 	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
 	COREUOBJECT_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 
-	bool IsVNINative() const { return EnumHasAnyFlags(VerseEnumFlags, EVerseEnumFlags::VNINative); }
-	bool IsUHTNative() const { return EnumHasAnyFlags(VerseEnumFlags, EVerseEnumFlags::UHTNative); }
-	bool IsNative() const { return EnumHasAnyFlags(VerseEnumFlags, EVerseEnumFlags::UHTNative | EVerseEnumFlags::VNINative); }
+	bool IsUHTNative() const
+	{
+		return EnumHasAnyFlags(VerseEnumFlags, EVerseEnumFlags::UHTNative);
+	}
 
-	void SetVNINative() { VerseEnumFlags |= EVerseEnumFlags::VNINative; }
+	void SetNativeBound()
+	{
+		VerseEnumFlags |= EVerseEnumFlags::NativeBound;
+	}
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	Verse::TWriteBarrier<Verse::VEnumeration> Enumeration;

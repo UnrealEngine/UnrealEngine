@@ -44,7 +44,7 @@ void ConstructUVerseClassNoInit(
 		InSuperClassFn,
 		InWithinClassFn,
 		[](UVerseClass* VerseClass) {
-			VerseClass->VerseClassFlags |= EVerseClassFlags::UHTNative;
+			VerseClass->SolClassFlags |= VCLASS_UHTNative;
 		});
 }
 
@@ -59,7 +59,7 @@ void ConstructUVerseEnum(UEnum*& OutEnum, const UECodeGen_Private::FVerseEnumPar
 void ConstructUVerseStruct(UScriptStruct*& OutStruct, const UECodeGen_Private::FVerseStructParams& Params)
 {
 	UECodeGen_Private::ConstructUScriptStructHelper<UVerseStruct>(OutStruct, Params, [](UVerseStruct* VerseStruct, const UECodeGen_Private::FVerseStructParams& Params) {
-		VerseStruct->VerseClassFlags |= EVerseClassFlags::UHTNative;
+		VerseStruct->VerseClassFlags |= VCLASS_UHTNative;
 		VerseStruct->Guid = FGuid(FCrc::Strihash_DEPRECATED(*VerseStruct->GetName()), GetTypeHash(VerseStruct->GetPackage()->GetName()), 0, 0);
 		VerseStruct->QualifiedName = Params.QaulifiedName;
 	});
@@ -102,7 +102,7 @@ void ConstructUVerseClass(UClass*& OutClass, const UECodeGen_Private::FVerseClas
 
 		VerseClass->PackageRelativeVersePath = UTF8_TO_TCHAR(Params.PackageRelativeVersePath);
 		VerseClass->MangledPackageVersePath = FName(UTF8_TO_TCHAR(Params.MangledPackageVersePath));
-		VerseClass->VerseClassFlags |= (EVerseClassFlags)Params.VerseClassFlags;
+		VerseClass->SolClassFlags |= Params.VerseClassFlags;
 	});
 }
 

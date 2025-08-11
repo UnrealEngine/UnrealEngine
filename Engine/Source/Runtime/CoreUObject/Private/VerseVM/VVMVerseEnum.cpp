@@ -25,7 +25,7 @@ void UVerseEnum::Serialize(FArchive& Ar)
 	if (Ar.IsLoading())
 	{
 		// Try to bind native enums to their C++/VNI definitions.
-		if (IsVNINative())
+		if (!!(VerseEnumFlags & EVerseEnumFlags::NativeBound))
 		{
 			Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
 			ensure(Environment);

@@ -853,7 +853,7 @@ void WriteUField(const UField* Field, FJsonUETypeWriter& Writer)
 			{
 				Writer.WriteObjectStart(TEXT("UVerseClass"));
 
-				Writer.WriteValue(TEXT("VerseClassFlags"), FindUsedBits(VerseClass->VerseClassFlags));
+				Writer.WriteValue(TEXT("SolClassFlags"), FindUsedBits(VerseClass->SolClassFlags));
 
 				Writer.WriteArrayStart(TEXT("TaskClasses"));
 				for (const TObjectPtr<UVerseClass>& TaskClass : VerseClass->TaskClasses)

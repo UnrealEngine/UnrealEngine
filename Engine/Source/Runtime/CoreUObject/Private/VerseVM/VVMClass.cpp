@@ -689,7 +689,7 @@ void VClass::Prepare(FAllocationContext Context, FInitOrValidateUVerseStruct& In
 
 	if (IsNativeBound() && InitOrValidate.IsInitializing())
 	{
-		Type->SetVNINative();
+		Type->SetNativeBound();
 	}
 
 	TUtf8StringBuilder<Names::DefaultNameLength> QualifiedName;
@@ -709,7 +709,7 @@ void VClass::Prepare(FRunningContext Context, FInitOrValidateUVerseClass& InitOr
 
 	if (IsNativeBound() && InitOrValidate.IsInitializing())
 	{
-		Type->SetVNINative();
+		Type->SetNativeBound();
 	}
 
 	checkf(Type->GetDefaultObject(false) == nullptr || InitOrValidate.IsValidating(), TEXT("Class `%s` instantiated twice!"), *Type->GetName());
@@ -723,18 +723,16 @@ void VClass::Prepare(FRunningContext Context, FInitOrValidateUVerseClass& InitOr
 	InitOrValidate.SetClassFlagsNoValidate(CLASS_CompiledFromBlueprint, true);
 
 	InitOrValidate.SetClassFlags(CLASS_Interface, GetKind() == VClass::EKind::Interface, TEXT("Interface"));
-	InitOrValidate.ForceVerseClassFlags(EVerseClassFlags::Concrete, EnumHasAllFlags(Flags, EFlags::Concrete));
-	InitOrValidate.ForceVerseClassFlags(EVerseClassFlags::Castable, EnumHasAllFlags(Flags, EFlags::ExplicitlyCastable));
-	InitOrValidate.ForceVerseClassFlags(EVerseClassFlags::FinalSuper, EnumHasAllFlags(Flags, EFlags::FinalSuper));
-	InitOrValidate.ForceVerseClassFlags(EVerseClassFlags::Parametric, EnumHasAllFlags(Flags, EFlags::Parametric));
-	InitOrValidate.ForceVerseClassFlags(EVerseClassFlags::UniversallyAccessible, EnumHasAllFlags(Flags, EFlags::UniversallyAccessible));
-	InitOrValidate.ForceVerseClassFlags(EVerseClassFlags::EpicInternal, EnumHasAllFlags(Flags, EFlags::EpicInternal));
-	InitOrValidate.ForceVerseClassFlags(EVerseClassFlags::VNIEpicInternal, EnumHasAllFlags(Flags, EFlags::VNIEpicInternal));
+	InitOrValidate.ForceVerseClassFlags(VCLASS_Concrete, EnumHasAllFlags(Flags, EFlags::Concrete));
+	InitOrValidate.ForceVerseClassFlags(VCLASS_Castable, EnumHasAllFlags(Flags, EFlags::ExplicitlyCastable));
+	InitOrValidate.ForceVerseClassFlags(VCLASS_FinalSuper, EnumHasAllFlags(Flags, EFlags::FinalSuper));
+	// InitOrValidate.ForceVerseClassFlags(VCLASS_UniversallyAccessible, bIsUniversal && bIsPublicScope);
+	// InitOrValidate.ForceVerseClassFlags(VCLASS_EpicInternal, bIsEpicInternal || !bIsPublicScope);
 
 	if (GetKind() == VClass::EKind::Class)
 	{
 		// const bool bIsConstructorEpicInternal = GetConstructorAccessibilityScope(*SemanticType->_Definition).IsEpicInternal();
-		// InitOrValidate.ForceVerseClassFlags(EVerseClassFlags::EpicInternalConstructor, bIsConstructorEpicInternal || !bIsPublicScope);
+		// InitOrValidate.ForceVerseClassFlags(VCLASS_EpicInternalConstructor, bIsConstructorEpicInternal || !bIsPublicScope);
 		// InitOrValidate.ForceValue(VerseClass->ConstructorEffects, MakeEffectSet(SemanticType->_ConstructorEffects));
 
 #if WITH_EDITOR

@@ -36,4 +36,5 @@ struct FVniTypeDesc
 	const TCHAR* VersePackageName{nullptr};
 	const TCHAR* VerseModulePath{nullptr};
 	const TCHAR* VerseScopeName{nullptr};
+	const bool bEpicInternal;
 };

@@ -199,7 +199,7 @@ private:
 
 public:
 	UPROPERTY()
-	EVerseClassFlags VerseClassFlags = EVerseClassFlags::None;
+	uint32 SolClassFlags = VCLASS_None;
 
 	// All coroutine task classes belonging to this class (one for each coroutine in this class)
 	UPROPERTY()
@@ -316,37 +316,18 @@ public:
 	COREUOBJECT_API void EnableDynamicInstancedReferenceSupport();
 	COREUOBJECT_API void DisableDynamicInstancedReferenceSupport();
 
-	bool IsVNINative() const { return EnumHasAnyFlags(VerseClassFlags, EVerseClassFlags::VNINative); }
-	bool IsUHTNative() const { return EnumHasAnyFlags(VerseClassFlags, EVerseClassFlags::UHTNative); }
-	bool IsNative() const { return EnumHasAnyFlags(VerseClassFlags, EVerseClassFlags::UHTNative | EVerseClassFlags::VNINative); }
+	bool IsUniversallyAccessible() const { return (SolClassFlags & VCLASS_UniversallyAccessible) != VCLASS_None; }
+	bool IsConcrete() const { return (SolClassFlags & VCLASS_Concrete) != VCLASS_None; }
+	bool IsVerseModule() const { return (SolClassFlags & VCLASS_Module) != VCLASS_None; }
+	bool IsUHTNative() const { return (SolClassFlags & VCLASS_UHTNative) != VCLASS_None; }
+	bool IsEpicInternal() const { return (SolClassFlags & VCLASS_EpicInternal) != VCLASS_None; }
+	bool HasInstancedSemantics() const { return (SolClassFlags & VCLASS_HasInstancedSemantics) != VCLASS_None; }
+	bool IsFinalSuper() const { return (SolClassFlags & VCLASS_FinalSuper) != VCLASS_None; }
+	bool IsExplicitlyCastable() const { return (SolClassFlags & VCLASS_Castable) != VCLASS_None; }
+	bool IsConstructorEpicInternal() const { return (SolClassFlags & VCLASS_EpicInternalConstructor) != VCLASS_None; }
+	bool IsPersistable() const { return (SolClassFlags & VCLASS_Persistable) != VCLASS_None; }
 
-	bool IsUniversallyAccessible() const { return EnumHasAnyFlags(VerseClassFlags, EVerseClassFlags::UniversallyAccessible); }
-	bool IsEpicInternal() const { return EnumHasAnyFlags(VerseClassFlags, EVerseClassFlags::EpicInternal); }
-	bool IsConstructorEpicInternal() const { return EnumHasAnyFlags(VerseClassFlags, EVerseClassFlags::EpicInternalConstructor); }
-	bool IsVNIEpicInternal() const { return EnumHasAnyFlags(VerseClassFlags, EVerseClassFlags::VNIEpicInternal); }
-
-	bool IsConcrete() const { return EnumHasAnyFlags(VerseClassFlags, EVerseClassFlags::Concrete); }
-	bool IsFinalSuper() const { return EnumHasAnyFlags(VerseClassFlags, EVerseClassFlags::FinalSuper); }
-	bool IsExplicitlyCastable() const { return EnumHasAnyFlags(VerseClassFlags, EVerseClassFlags::Castable); }
-	bool IsTuple() const { return EnumHasAnyFlags(VerseClassFlags, EVerseClassFlags::Tuple); }
-	bool HasInstancedSemantics() const { return EnumHasAnyFlags(VerseClassFlags, EVerseClassFlags::HasInstancedSemantics); }
-	bool IsParametric() const { return EnumHasAnyFlags(VerseClassFlags, EVerseClassFlags::Parametric); }
-
-#if WITH_VERSE_BPVM
-	bool IsVerseModule() const
-	{
-		return EnumHasAnyFlags(VerseClassFlags, EVerseClassFlags::Module);
-	}
-	bool IsPersistable() const { return EnumHasAnyFlags(VerseClassFlags, EVerseClassFlags::Persistable); }
-	bool IsErrInoperable() const { return EnumHasAnyFlags(VerseClassFlags, EVerseClassFlags::Err_Inoperable); }
-	bool IsErrIncomplete() const { return EnumHasAnyFlags(VerseClassFlags, EVerseClassFlags::Err_Incomplete); }
-	bool IsErr() const { return EnumHasAnyFlags(VerseClassFlags, EVerseClassFlags::Err_Inoperable | EVerseClassFlags::Err_Incomplete); }
-#endif
-
-	void SetVNINative()
-	{
-		VerseClassFlags |= EVerseClassFlags::VNINative;
-	}
+	void SetNativeBound() { SolClassFlags |= VCLASS_NativeBound; }
 
 	const FName* FindPredictsVarPropertyName(const FAnsiString& VarName)
 	{
