@@ -803,6 +803,8 @@ static void EndOcclusionScope(FRDGBuilder& GraphBuilder, TArray<FViewInfo>& View
 			View.ViewState->OcclusionFeedback.EndOcclusionScope(GraphBuilder);
 		}
 	}
+
+	GraphBuilder.AddDispatchHint();
 }
 
 /*
@@ -919,7 +921,6 @@ void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TAr
 	if (DoOcclusionQueries() && !bIsSceneCaptureRenderPass)
 	{
 		EndOcclusionScope(GraphBuilder, Views);
-		FenceOcclusionTests(GraphBuilder);
 	}
 }
 
@@ -1509,7 +1510,6 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		if (DoOcclusionQueries() && !bIsFullDepthPrepassEnabled)
 		{
 			EndOcclusionScope(GraphBuilder, Views);
-		    FenceOcclusionTests(GraphBuilder);
 		}
 
 		SceneTextures.MobileSetupMode = EMobileSceneTextureSetupMode::All;

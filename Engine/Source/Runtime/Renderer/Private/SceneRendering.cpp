@@ -482,17 +482,6 @@ static TAutoConsoleVariable<float> CVarSkyLightRealTimeReflectionCapturePreExpos
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-FOcclusionSubmittedFenceState FSceneRenderer::OcclusionSubmittedFence[FOcclusionQueryHelpers::MaxBufferedOcclusionFrames];
-
-// cleanup OcclusionSubmittedFence to avoid undefined order of destruction that can destroy it after its allocator
-void CleanupOcclusionSubmittedFence()
-{
-	for (FOcclusionSubmittedFenceState& FenceState : FSceneRenderer::OcclusionSubmittedFence)
-	{
-		FenceState.Fence = nullptr;
-	}
-}
-
 extern int32 GetTranslucencyLightingVolumeDim();
 extern bool GetSubstrateEnabledUseRoughRefraction();
 
