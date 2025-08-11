@@ -104,6 +104,7 @@ struct FMaterialIRModuleBuilderImpl
 	{
 		Module->Empty();
 		Module->ShaderPlatform = Builder->ShaderPlatform;
+		Module->TargetPlatform = Builder->TargetPlatform;
 		Module->FeatureLevel = Builder->FeatureLevel;
 		Module->QualityLevel = Builder->QualityLevel;
 		

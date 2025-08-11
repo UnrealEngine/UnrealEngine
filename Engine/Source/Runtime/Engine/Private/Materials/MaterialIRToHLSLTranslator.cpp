@@ -2,7 +2,9 @@
 
 #include "Materials/MaterialIRToHLSLTranslator.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "Engine/Font.h"
 #include "Engine/Texture.h"
+#include "Engine/Texture2D.h"
 #include "MaterialDomain.h"
 #include "MaterialIRInternal.h"
 #include "Materials/Material.h"
@@ -1586,6 +1588,12 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			case EMaterialParameterType::Texture:
 			{
 				return TextureParameter.Texture;
+			}
+			case EMaterialParameterType::Font:
+			{
+				UTexture2D* FontTexture = TextureParameter.Font.Value->Textures[TextureParameter.Font.Page].Get();
+				checkf(FontTexture, TEXT("Missing texture for font '%s' [page %d]"), *TextureParameter.Font.Value->GetName(), TextureParameter.Font.Page);
+				return FontTexture;
 			}
 			default:
 			{

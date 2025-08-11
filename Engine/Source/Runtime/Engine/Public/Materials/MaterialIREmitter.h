@@ -40,6 +40,9 @@ struct FSwizzleMask
 	// Pushes a component to this swizzle mask.
 	void Append(EVectorComponent Component);
 
+	// Returns true if this is an identity swizzle mask XYZW, which implies i.e. it's a redundant swizzle mask.
+	bool IsXYZW() const;
+
 	const EVectorComponent* begin() const { return Components; }
 	const EVectorComponent* end() const { return Components + NumComponents; }
 };
@@ -312,8 +315,11 @@ public:
 	// Flows given `Value` out of the expression output with given `OutputIndex`.
 	FEmitter& Output(int32 OutputIndex, FValueRef Value);
 
-	// Flows given `Value` out of given expression `Output`.
-	FEmitter& Output(const FExpressionOutput* Output, FValueRef Value);
+	// Flows given `Value` out of given expression `ExpressionOutput`.
+	FEmitter& Output(const FExpressionOutput* ExpressionOutput, FValueRef Value);
+
+	// Flows given `Value` out of given expression output list. Each output applies its respective mask.
+	FEmitter& Outputs(const TConstArrayView<FExpressionOutput>& ExpressionOutputs, FValueRef Value);
 	
 	/*------------------------------- Constants emission -------------------------------*/
 
@@ -684,6 +690,7 @@ public:
 
 	/*-------------------------- Pass through accessors ---------------------------*/
 	EShaderPlatform GetShaderPlatform() const;
+	const ITargetPlatform* GetTargetPlatform() const;
 	ERHIFeatureLevel::Type GetFeatureLevel() const;
 	EMaterialQualityLevel::Type GetQualityLevel() const;
 

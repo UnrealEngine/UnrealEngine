@@ -75,6 +75,17 @@ void FSwizzleMask::Append(EVectorComponent Component)
 	Components[NumComponents++] = Component;
 }
 
+bool FSwizzleMask::IsXYZW() const
+{
+	return
+		NumComponents == 4 &&
+		Components[0] == EVectorComponent::X &&
+		Components[1] == EVectorComponent::Y &&
+		Components[2] == EVectorComponent::Z &&
+		Components[3] == EVectorComponent::W
+		;
+}
+
 struct FEmitter::FPrivate
 {
 	// Searches the emitter’s value set for an existing FValue matching Prototype, or returns nullptr.
@@ -674,11 +685,44 @@ FEmitter& FEmitter::Output(int32 OutputIndex, FValueRef Value)
 	return *this;
 }
 
-FEmitter& FEmitter::Output(const FExpressionOutput* Output, FValueRef Value)
+FEmitter& FEmitter::Output(const FExpressionOutput* ExpressionOutput, FValueRef Value)
 {
 	if (Value)
 	{
-		Internal::BindValueToExpressionOutput(BuilderImpl, Output, Value);
+		Internal::BindValueToExpressionOutput(BuilderImpl, ExpressionOutput, Value);
+	}
+	return *this;
+}
+
+static MIR::FSwizzleMask GetSwizzleMaskFromExpressionOutputMask(const FExpressionOutput& ExpressionOutput)
+{
+	MIR::FSwizzleMask SwizzleMask;
+	if (ExpressionOutput.MaskR)
+	{
+		SwizzleMask.Append(MIR::EVectorComponent::X);
+	}
+	if (ExpressionOutput.MaskG)
+	{
+		SwizzleMask.Append(MIR::EVectorComponent::Y);
+	}
+	if (ExpressionOutput.MaskB)
+	{
+		SwizzleMask.Append(MIR::EVectorComponent::Z);
+	}
+	if (ExpressionOutput.MaskA)
+	{
+		SwizzleMask.Append(MIR::EVectorComponent::W);
+	}
+	return SwizzleMask;
+}
+
+FEmitter& FEmitter::Outputs(const TConstArrayView<FExpressionOutput>& ExpressionOutputs, FValueRef Value)
+{
+	for (const FExpressionOutput& CurrentOutput : ExpressionOutputs)
+	{
+		// Apply component swizzling for each expression output but use unmodified input value if swizzling is redundant (i.e. XYZW vector)
+		const MIR::FSwizzleMask SwizzleMask = GetSwizzleMaskFromExpressionOutputMask(CurrentOutput);
+		Output(&CurrentOutput, SwizzleMask.IsXYZW() ? Value : Swizzle(Value, SwizzleMask));
 	}
 	return *this;
 }
@@ -984,26 +1028,12 @@ FValueRef FEmitter::Parameter(FName Name, FMaterialParameterMetadata& Metadata, 
 		}
 
 		case EMaterialParameterType::Texture:
+		case EMaterialParameterType::Font:
 		{
-			switch (Metadata.Value.Texture->GetMaterialType())
-			{
-				case MCT_Texture2D:
-				case MCT_TextureVirtual:
-				{
-					FUniformParameter Prototype = MakePrototype<FUniformParameter>(FType::MakeTexture2D());
-					Prototype.ParameterIdInModule = RegisterParameter(Module, Info, Metadata);
-					Prototype.SamplerType = SamplerType;
-					return EmitPrototype(*this, Prototype);
-				}
-				break;
-
-				default:
-				{
-					Errorf(TEXT("Unsupported texture type"));
-				}
-				break;
-			}
-			return FPoison::Get();
+			FUniformParameter Prototype = MakePrototype<FUniformParameter>(FType::MakeTexture2D());
+			Prototype.ParameterIdInModule = RegisterParameter(Module, Info, Metadata);
+			Prototype.SamplerType = SamplerType;
+			return EmitPrototype(*this, Prototype);
 		}
 
 		case EMaterialParameterType::StaticSwitch:
@@ -3892,6 +3922,11 @@ void FEmitter::Initialize()
 EShaderPlatform FEmitter::GetShaderPlatform() const
 {
 	return Module->GetShaderPlatform();
+}
+
+const ITargetPlatform* FEmitter::GetTargetPlatform() const
+{
+	return Module->GetTargetPlatform();
 }
 
 ERHIFeatureLevel::Type FEmitter::GetFeatureLevel() const

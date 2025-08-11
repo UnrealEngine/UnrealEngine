@@ -12127,28 +12127,10 @@ int32 UMaterialExpressionFontSample::Compile(class FMaterialCompiler* Compiler, 
 	}
 	else
 	{
-		UTexture* Texture = Font->Textures[FontTexturePage];
-		if( !Texture )
+		auto [bSuccess, Texture, ExpectedSamplerType, ErrorOutput] = ValidateAndGetTextureSampler(Compiler->GetShaderPlatform(), Compiler->GetTargetPlatform());
+		if (!bSuccess)
 		{
-			UE_LOG(LogMaterial, Log, TEXT("Invalid font texture. Using default texture"));
-			Texture = GEngine->DefaultTexture;
-		}
-		check(Texture);
-
-		EMaterialSamplerType ExpectedSamplerType;
-		if (Texture->CompressionSettings == TC_DistanceFieldFont)
-		{
-			ExpectedSamplerType = SAMPLERTYPE_DistanceFieldFont;
-		}
-		else
-		{
-			ExpectedSamplerType = Texture->SRGB ? SAMPLERTYPE_Color : SAMPLERTYPE_LinearColor;
-		}
-
-		FString SamplerTypeError;
-		if (!UMaterialExpressionTextureBase::VerifySamplerType(Compiler->GetShaderPlatform(), Compiler->GetTargetPlatform(), Texture, ExpectedSamplerType, SamplerTypeError))
-		{
-			return Compiler->Errorf(TEXT("%s"), *SamplerTypeError);
+			return Compiler->Error(*ErrorOutput);
 		}
 
 		int32 TextureCodeIndex = Compiler->Texture(Texture, ExpectedSamplerType);
@@ -12159,6 +12141,35 @@ int32 UMaterialExpressionFontSample::Compile(class FMaterialCompiler* Compiler, 
 		);
 	}
 	return Result;
+}
+
+TTuple<bool, UTexture*, EMaterialSamplerType, FString> UMaterialExpressionFontSample::ValidateAndGetTextureSampler(EShaderPlatform ShaderPlatform, const ITargetPlatform* TargetPlatform)
+{
+	UTexture* Texture = Font->Textures[FontTexturePage];
+	if (!Texture)
+	{
+		UE_LOG(LogMaterial, Log, TEXT("Invalid font texture. Using default texture"));
+		Texture = GEngine->DefaultTexture;
+	}
+	check(Texture);
+
+	EMaterialSamplerType ExpectedSamplerType;
+	if (Texture->CompressionSettings == TC_DistanceFieldFont)
+	{
+		ExpectedSamplerType = SAMPLERTYPE_DistanceFieldFont;
+	}
+	else
+	{
+		ExpectedSamplerType = Texture->SRGB ? SAMPLERTYPE_Color : SAMPLERTYPE_LinearColor;
+	}
+
+	FString SamplerTypeError;
+	if (!UMaterialExpressionTextureBase::VerifySamplerType(ShaderPlatform, TargetPlatform, Texture, ExpectedSamplerType, SamplerTypeError))
+	{
+		return { false, nullptr, SAMPLERTYPE_MAX, SamplerTypeError };
+	}
+
+	return { true, Texture, ExpectedSamplerType, FString() };
 }
 
 int32 UMaterialExpressionFontSample::GetWidth() const
@@ -12215,31 +12226,13 @@ int32 UMaterialExpressionFontSampleParameter::Compile(class FMaterialCompiler* C
 	}
 	else 
 	{
-		UTexture* Texture = Font->Textures[FontTexturePage];
-		if( !Texture )
+		auto [bSuccess, Texture, ExpectedSamplerType, ErrorOutput] = ValidateAndGetTextureSampler(Compiler->GetShaderPlatform(), Compiler->GetTargetPlatform());
+		if (!bSuccess)
 		{
-			UE_LOG(LogMaterial, Log, TEXT("Invalid font texture. Using default texture"));
-			Texture = GEngine->DefaultTexture;
-		}
-		check(Texture);
-
-		EMaterialSamplerType ExpectedSamplerType;
-		if (Texture->CompressionSettings == TC_DistanceFieldFont)
-		{
-			ExpectedSamplerType = SAMPLERTYPE_DistanceFieldFont;
-		}
-		else
-		{
-			ExpectedSamplerType = Texture->SRGB ? SAMPLERTYPE_Color : SAMPLERTYPE_LinearColor;
+			return Compiler->Error(*ErrorOutput);
 		}
 
-		FString SamplerTypeError;
-		if (!UMaterialExpressionTextureBase::VerifySamplerType(Compiler->GetShaderPlatform(), Compiler->GetTargetPlatform(), Texture, ExpectedSamplerType, SamplerTypeError))
-		{
-			return Compiler->Errorf(TEXT("%s"), *SamplerTypeError);
-		}
-
-		int32 TextureCodeIndex = Compiler->TextureParameter(ParameterName,Texture, ExpectedSamplerType);
+		int32 TextureCodeIndex = Compiler->TextureParameter(ParameterName, Texture, ExpectedSamplerType);
 		Result = Compiler->TextureSample(
 			TextureCodeIndex,
 			Compiler->TextureCoordinate(0, false, false),

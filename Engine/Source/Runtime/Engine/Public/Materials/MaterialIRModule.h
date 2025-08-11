@@ -53,6 +53,9 @@ public:
 	// Returns the shader platform associated with this module.
 	EShaderPlatform GetShaderPlatform() const { return ShaderPlatform; }
 
+	// Returns the target platform interface associated with this module.
+	const ITargetPlatform* GetTargetPlatform() const { return TargetPlatform; };
+
 	// Returns the feature level associated with this module.
 	ERHIFeatureLevel::Type GetFeatureLevel() const { return FeatureLevel; }
 
@@ -119,6 +122,9 @@ private:
 
 	// Target shader platform.
 	EShaderPlatform ShaderPlatform;
+
+	// Target platform interface.
+	const ITargetPlatform* TargetPlatform;
 
 	// Target feature level.
 	ERHIFeatureLevel::Type FeatureLevel;

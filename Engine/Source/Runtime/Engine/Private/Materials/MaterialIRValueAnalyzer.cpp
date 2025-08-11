@@ -18,7 +18,9 @@
 #include "MaterialDomain.h"
 #include "MaterialShared.h"
 #include "ParameterCollection.h"
+#include "Engine/Font.h"
 #include "Engine/Texture.h"
+#include "Engine/Texture2D.h"
 #include "UObject/Package.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 
@@ -488,7 +490,13 @@ static void AnalyzeTextureObject(FMaterialIRValueAnalyzer& Analyzer, MIR::FTextu
 
 static void AnalyzeTextureUniformParameter(FMaterialIRValueAnalyzer& Analyzer, MIR::FUniformParameter* Parameter)
 {
-	UTexture* Texture = Analyzer.Module->GetParameterMetadata(Parameter->ParameterIdInModule).Value.Texture;
+	const FMaterialParameterValue& ParameterValue = Analyzer.Module->GetParameterMetadata(Parameter->ParameterIdInModule).Value;
+
+	UTexture* Texture =
+		ParameterValue.Type == EMaterialParameterType::Texture ? ParameterValue.Texture :
+		ParameterValue.Type == EMaterialParameterType::Font ? ParameterValue.Font.Value->Textures[ParameterValue.Font.Page].Get() :
+		nullptr;
+	check(Texture);
 
 	FMaterialTextureParameterInfo ParamInfo {
 		.ParameterInfo = Analyzer.Module->GetParameterInfo(Parameter->ParameterIdInModule),

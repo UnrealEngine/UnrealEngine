@@ -85,6 +85,7 @@
 #include "Materials/MaterialExpressionFmod.h"
 #include "Materials/MaterialExpressionAtmosphericFogColor.h"
 #include "Materials/MaterialExpressionFontSample.h"
+#include "Materials/MaterialExpressionFontSampleParameter.h"
 #include "Materials/MaterialExpressionFrac.h"
 #include "Materials/MaterialExpressionFresnel.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
@@ -925,9 +926,18 @@ static FValueRef EmitInlineHLSL(MIR::FEmitter& Em, const UMaterialExpressionExte
 
 static void BuildInlineHLSLOutput(MIR::FEmitter& Em, const UMaterialExpressionExternalCodeBase& InExternalCodeExpression, TConstArrayView<FValueRef> InArguments)
 {
-	for (int32 OutputIndex = 0; OutputIndex < InExternalCodeExpression.ExternalCodeIdentifiers.Num(); ++OutputIndex)
+	// If there are multiple output pins but only one external code identifier, use it for all outputs and let the emitter handle the swizzling.
+	// This is used for output pins that map to component swizzling, e.g. R, G, B, RGB, RGBA
+	if (InExternalCodeExpression.Outputs.Num() > 1 && InExternalCodeExpression.ExternalCodeIdentifiers.Num() == 1)
 	{
-		Em.Output(OutputIndex, EmitInlineHLSL(Em, InExternalCodeExpression, OutputIndex, InArguments));
+		Em.Outputs(InExternalCodeExpression.Outputs, EmitInlineHLSL(Em, InExternalCodeExpression, 0, InArguments));
+	}
+	else
+	{
+		for (int32 OutputIndex = 0; OutputIndex < InExternalCodeExpression.ExternalCodeIdentifiers.Num(); ++OutputIndex)
+		{
+			Em.Output(OutputIndex, EmitInlineHLSL(Em, InExternalCodeExpression, OutputIndex, InArguments));
+		}
 	}
 }
 
@@ -1416,6 +1426,99 @@ void UMaterialExpressionTextureCoordinate::Build(MIR::FEmitter& Em)
 	
 	Em.Output(GetOutput(0), OutputValue);
 }
+
+#if WITH_EDITOR
+void UMaterialExpressionFontSample::Build(MIR::FEmitter& Em)
+{
+#if PLATFORM_EXCEPTIONS_DISABLED
+	// if we can't throw the error below, attempt to thwart the error by using the default font
+	if (!Font)
+	{
+		UE_LOG(LogMaterial, Log, TEXT("Using default font instead of real font!"));
+		Font = GEngine->GetMediumFont();
+		FontTexturePage = 0;
+	}
+	else if (!Font->Textures.IsValidIndex(FontTexturePage))
+	{
+		UE_LOG(LogMaterial, Log, TEXT("Invalid font page %d. Max allowed is %d"), FontTexturePage, Font->Textures.Num());
+		FontTexturePage = 0;
+	}
+#endif
+	if (!Font)
+	{
+		Em.Error(TEXT("Missing input Font"));
+	}
+	else if (Font->FontCacheType == EFontCacheType::Runtime)
+	{
+		Em.Errorf(TEXT("Font '%s' is runtime cached, but only offline cached fonts can be sampled"), *Font->GetName());
+	}
+	else if (!Font->Textures.IsValidIndex(FontTexturePage))
+	{
+		Em.Errorf(TEXT("Invalid font page %d. Max allowed is %d"), FontTexturePage, Font->Textures.Num());
+	}
+	else
+	{
+		auto [bSuccess, Texture, ExpectedSamplerType, ErrorOutput] = ValidateAndGetTextureSampler(Em.GetShaderPlatform(), Em.GetTargetPlatform());
+		if (!bSuccess)
+		{
+			Em.Error(*ErrorOutput);
+			return;
+		}
+
+		Em.Outputs(Outputs,
+			Em.TextureSample(
+				Em.TextureObject(Texture, ExpectedSamplerType),
+				Em.ExternalInput(MIR::TexCoordIndexToExternalInput(0)),
+				false,
+				SSM_FromTextureAsset,
+				ExpectedSamplerType
+			)
+		);
+	}
+}
+#endif
+
+#if WITH_EDITOR
+void UMaterialExpressionFontSampleParameter::Build(MIR::FEmitter& Em)
+{
+	if (!ParameterName.IsValid() ||
+		ParameterName.IsNone() ||
+		!Font ||
+		!Font->Textures.IsValidIndex(FontTexturePage))
+	{
+		UMaterialExpressionFontSample::Build(Em);
+	}
+	else
+	{
+		auto [bSuccess, Texture, ExpectedSamplerType, ErrorOutput] = ValidateAndGetTextureSampler(Em.GetShaderPlatform(), Em.GetTargetPlatform());
+		if (!bSuccess)
+		{
+			Em.Error(*ErrorOutput);
+			return;
+		}
+
+		FMaterialParameterMetadata ParameterMetaData;
+		GetParameterValue(ParameterMetaData);
+
+		FValueRef TextureParameter = Em.Parameter(ParameterName, ParameterMetaData, ExpectedSamplerType);
+		if (!TextureParameter->Type.IsTexture2D())
+		{
+			Em.Error(TEXT("Parameter is not a texture"));
+			return;
+		}
+
+		Em.Outputs(Outputs,
+			Em.TextureSample(
+				TextureParameter,
+				Em.ExternalInput(MIR::TexCoordIndexToExternalInput(0)),
+				false,
+				SSM_FromTextureAsset,
+				ExpectedSamplerType
+			)
+		);
+	}
+}
+#endif
 
 void UMaterialExpressionTime::Build(MIR::FEmitter& Em)
 {
