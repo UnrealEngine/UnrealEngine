@@ -809,12 +809,20 @@ void STimingView::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 
 	// Tick plugin extenders.
 	// Each extender can add/remove tracks and/or change order of tracks.
+	Timing::FTimingViewExtenderTickParams TickParams(*this, Session.Get());
+	TickParams.DeltaTime = InDeltaTime;
+	TickParams.CurrentTime = InCurrentTime;
+
 	for (Timing::ITimingViewExtender* Extender : GetExtenders())
 	{
-		if (Session || Extender->ShouldAlwaysTick())
+		if (Session)
 		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			Extender->Tick(*this, *Session.Get());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
+		// New Tick version.
+		Extender->Tick(TickParams);
 	}
 
 	if (Session)
