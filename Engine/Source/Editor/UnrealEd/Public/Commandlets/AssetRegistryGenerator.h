@@ -470,8 +470,12 @@ private:
 	/** Initialize ChunkIdPakchunkIndexMapping and PakchunkIndexChunkIdMapping. */
 	void InitializeChunkIdPakchunkIndexMapping();
 
-	/** If InState records PackageName is generated, return the name of the Generator, otherwise return NAME_None. */
-	static FName GetGeneratorPackage(FName PackageName, const FAssetRegistryState& InState);
+	/**
+	 * If InState records PackageName is generated, return the name of the Generator and the property flags of the Generator's
+	 * AssetRegistry dependency upon the generated package, otherwise return NAME_None and EDependencyProperty::None.
+	 */
+	static FName GetGeneratorPackage(FName PackageName, const FAssetRegistryState& InState,
+		UE::AssetRegistry::EDependencyProperty& OutDependencyPropertyOfGenerator);
 
 	friend class UE::Cook::FAssetRegistryReporterRemote;
 };

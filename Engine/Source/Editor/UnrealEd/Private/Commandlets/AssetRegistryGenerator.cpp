@@ -923,35 +923,39 @@ void FAssetRegistryGenerator::CalculateChunkIdsAndAssignToManifest(const FName& 
 	}
 	else
 	{
-		FName PackageNameThatDefinesChunks = PackageFName;
-
 		UAssetManager& AssetManager = UAssetManager::Get();
 
-		TArray<int32> PackageChunkIDs;
-		
-		for (int32 ChunkID : AssetManager.GetEncryptedChunkIDsForPackage(PackageFName))
+		// Handle encrypted packages. Encrypted packages specified by GetEncryptedChunkIDsForPackage
+		// use those specific chunks and nothing else.
+		TArray<int32> EncryptedPackageChunkIDs = AssetManager.GetEncryptedChunkIDsForPackage(PackageFName).Array();
+		if (EncryptedPackageChunkIDs.Num() != 0)
 		{
-			PackageChunkIDs.Add(ChunkID);
-		}
-
-		// We only want to override the package name 
-		if (PackageChunkIDs.Num() == 0)
-		{
-			// Generated packages use the chunks defined by their Generator
-			FName GeneratorName = GetGeneratorPackage(PackageFName, this->State);
-			if (!GeneratorName.IsNone())
-			{
-				PackageNameThatDefinesChunks = GeneratorName;
-			}
-
-			PackageChunkIDs = GetExplicitChunkIDs(PackageNameThatDefinesChunks);
-			ExistingChunkIDs = GetExistingPackageChunkAssignments(PackageNameThatDefinesChunks, StartupPackages);
-			PackageChunkIDs.Append(ExistingChunkIDs);
-			AssetManager.GetPackageChunkIds(PackageNameThatDefinesChunks, TargetPlatform, PackageChunkIDs, TargetChunks);
+			TargetChunks.Append(EncryptedPackageChunkIDs);
 		}
 		else
 		{
-			TargetChunks.Append(PackageChunkIDs);
+			// Handle propagation of chunk assignments of Generated packages.
+			// Generated packages by default use the chunks assigned to their Generator (unless encrypted, see above).
+			// But generated packages for which the generator said it does not want chunk assignment from the generator
+			// get their chunk assignment separately from the AssetManager.
+			FName PackageNameThatDefinesChunks = PackageFName;
+			UE::AssetRegistry::EDependencyProperty DependencyPropertyOfGenerator;
+			FName GeneratorName = GetGeneratorPackage(PackageFName, this->State, DependencyPropertyOfGenerator);
+			if (!GeneratorName.IsNone())
+			{
+				// CookGenerationHelper sets the Game flag on the dependency property if and only if it wants
+				// the generated package to receive chunks from the generator,
+				// see FGenerationHelper::FinishGeneratorPlatformSave.
+				if (EnumHasAnyFlags(DependencyPropertyOfGenerator, UE::AssetRegistry::EDependencyProperty::Game))
+				{
+					PackageNameThatDefinesChunks = GeneratorName;
+				}
+			}
+
+			TArray<int32> PackageChunkIDs = GetExplicitChunkIDs(PackageNameThatDefinesChunks);
+			ExistingChunkIDs = GetExistingPackageChunkAssignments(PackageNameThatDefinesChunks, StartupPackages);
+			PackageChunkIDs.Append(ExistingChunkIDs);
+			AssetManager.GetPackageChunkIds(PackageNameThatDefinesChunks, TargetPlatform, PackageChunkIDs, TargetChunks);
 		}
 	}
 
@@ -1425,7 +1429,8 @@ void FAssetRegistryGenerator::ComputePackageDifferences(const FComputeDifference
 			// If it's a generated package, exclude it from the results list and do not remove it.
 			// It will be evaluated for identical/modified/removed only if the generator package is cooked,
 			// during the generator's process step.
-			FName GeneratorName = GetGeneratorPackage(PackageName, PreviousState);
+			UE::AssetRegistry::EDependencyProperty UnusedGeneratorProperty;
+			FName GeneratorName = GetGeneratorPackage(PackageName, PreviousState, UnusedGeneratorProperty);
 			if (!GeneratorName.IsNone())
 			{
 				// Keep track of all generators and their list of generated
@@ -1636,8 +1641,10 @@ FAssetPackageData FAssetRegistryGenerator::CopyAssetPackageDataForIncrementalCoo
 	return Result;
 }
 
-FName FAssetRegistryGenerator::GetGeneratorPackage(FName PackageName, const FAssetRegistryState& InState)
+FName FAssetRegistryGenerator::GetGeneratorPackage(FName PackageName, const FAssetRegistryState& InState,
+	UE::AssetRegistry::EDependencyProperty& OutDependencyPropertyOfGenerator)
 {
+	OutDependencyPropertyOfGenerator = UE::AssetRegistry::EDependencyProperty::None;
 	bool bGenerated = false;
 	InState.EnumerateAssetsByPackageName(PackageName, [&bGenerated](const FAssetData* Asset)
 		{
@@ -1649,10 +1656,15 @@ FName FAssetRegistryGenerator::GetGeneratorPackage(FName PackageName, const FAss
 		return NAME_None;
 	}
 
-	TArray<FAssetIdentifier> Referencers;
+	TArray<FAssetDependency> Referencers;
 	InState.GetReferencers(FAssetIdentifier(PackageName), Referencers, UE::AssetRegistry::EDependencyCategory::Package);
-	FName GeneratorName = Referencers.Num() == 1 ? Referencers[0].PackageName : NAME_None;
-	return GeneratorName;
+	if (Referencers.Num() != 1)
+	{
+		return NAME_None;
+	}
+	FAssetDependency& Dependency = Referencers[0];
+	OutDependencyPropertyOfGenerator = Dependency.Properties;
+	return Dependency.AssetId.PackageName;
 }
 
 void FAssetRegistryGenerator::ComputePackageRemovals(const FAssetRegistryState& PreviousState, TArray<FName>& OutRemovedPackages,

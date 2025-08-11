@@ -96,6 +96,8 @@ public:
 	void SetIsGenerator(bool bValue);
 	bool HasCalledPopulate() const;
 	void SetHasCalledPopulate(bool bValue);
+	bool IsCopyChunkAssignmentFromGenerator() const;
+	void SetCopyChunkAssignmentFromGenerator(bool bValue);
 
 	/**
 	 * Steal the list of cached objects to call BeginCacheForCookedPlatformData on from the PackageData,
@@ -178,6 +180,7 @@ private:
 	bool bIssuedUndeclaredMovedObjectsWarning : 1;
 	bool bGenerator : 1;
 	bool bHasCalledPopulate : 1;
+	bool bCopyChunkAssignmentFromGenerator : 1;
 
 	friend UE::Cook::FGenerationHelper;
 };
@@ -691,6 +694,16 @@ inline bool FCookGenerationInfo::HasCalledPopulate() const
 inline void FCookGenerationInfo::SetHasCalledPopulate(bool bValue)
 {
 	bHasCalledPopulate = bValue;
+}
+
+inline bool FCookGenerationInfo::IsCopyChunkAssignmentFromGenerator() const
+{
+	return bCopyChunkAssignmentFromGenerator;
+}
+
+inline void FCookGenerationInfo::SetCopyChunkAssignmentFromGenerator(bool bValue)
+{
+	bCopyChunkAssignmentFromGenerator = bValue;
 }
 
 inline TConstArrayView<FAssetDependency> FCookGenerationInfo::GetDependencies() const

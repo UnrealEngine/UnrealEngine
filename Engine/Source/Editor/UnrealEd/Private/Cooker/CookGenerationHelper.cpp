@@ -1084,6 +1084,8 @@ bool FGenerationHelper::TryGenerateList()
 		// Copy hash from package splitter so it can partcipate in the package hash
 		GeneratedInfo->GenerationHash = SplitterData.GenerationHash;
 
+		GeneratedInfo->SetCopyChunkAssignmentFromGenerator(SplitterData.bCopyChunkAssignmentFromGenerator);
+
 		// Create the Hash from the GenerationHash and Dependencies
 		GeneratedInfo->CreatePackageHash();
 
@@ -1624,7 +1626,21 @@ void FGenerationHelper::FinishGeneratorPlatformSave(FPackageData& PackageData, b
 		FAssetDependency& Dependency = OutPackageDependencies.Emplace_GetRef();
 		Dependency.AssetId = FAssetIdentifier(GeneratedInfo.PackageData->GetPackageName());
 		Dependency.Category = UE::AssetRegistry::EDependencyCategory::Package;
-		Dependency.Properties = UE::AssetRegistry::EDependencyProperty::Game;
+		// The dependencies we write on the generated packages should be soft, not build, and
+		// game by default but optionally editor-only.
+		// Soft because they're not necessarily hard imports and the generator's package does not need to load them
+		// before it loads. The generator may have added them as imports, but we don't need to record that in the AR.
+		// Not build because they they don't affect whether the generator package needs to be recooked.
+		// Game by default because usually they are needed at runtime (and therefore mounted in the same chunk),
+		// but some Generator classes may want to override that behavior for some generated packages
+		// e.g. world partition may want streaming cells for a content bundle to be chunked with the content bundle).
+		// See the comment on bCopyChunkAssignmentFromGenerator in ICookPackageSplitter, and see the use of this
+		// dependency in FAssetRegistryGenerator::CalculateChunkIdsAndAssignToManifest.
+		Dependency.Properties = UE::AssetRegistry::EDependencyProperty::None;
+		if (GeneratedInfo.IsCopyChunkAssignmentFromGenerator())
+		{
+			Dependency.Properties |= UE::AssetRegistry::EDependencyProperty::Game;
+		}
 	}
 
 	if (bFirstPlatform)
@@ -2552,6 +2568,7 @@ FCookGenerationInfo::FCookGenerationInfo(FGenerationHelper& GenerationHelper, FP
 	: PackageData(&InPackageData)
 	, bCreateAsMap(false), bHasCreatedPackage(false), bTakenOverCachedCookedPlatformData(false)
 	, bIssuedUndeclaredMovedObjectsWarning(false), bGenerator(bInGenerator), bHasCalledPopulate(false)
+	, bCopyChunkAssignmentFromGenerator(true)
 {
 	// The Info for the generator is created in the constructor of the GenerationHelper, and PlatformDatas is not yet readable.
 	// The GenerationHelper constructor will set the PlatformDatas on this Info later on in its constructor.

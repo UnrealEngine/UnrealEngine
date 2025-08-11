@@ -164,6 +164,20 @@ public:
 		/* GetGenerateList must specify true if the package will be a map (.umap, contains a UWorld or ULevel), else false */
 		void SetCreateAsMap(bool bInCreateAsMap) { bCreateAsMap = bInCreateAsMap; }
 		const TOptional<bool>& GetCreateAsMap() const { return bCreateAsMap; }
+
+		/**
+		 * This flag affects both the presence of a runtime dependency and the calculation of chunk assignments.
+		 * The runtime dependency is only relevant if the project's runtime or tools is reading data from the
+		 * generated AssetRegistry, for e.g. validation that all dependencies are staged.
+		 * The calculation of chunk assignments is only relevant if the project is using streaming manifests
+		 * (multiple pak and iostore files in the staged project).
+		 * If true, the generator's chunk assignment will be copied onto this generated package's chunk assignment, AND
+		 * the generated package will be marked as a runtime dependency of the generator.
+		 * If false, the generator's chunk assignment will instead be read from UAssetManager::GetPackageChunkIds for the
+		 * name of the generated package, and the generated package will be marked as an editoronly dependency of the
+		 * generator.
+		 */
+		bool bCopyChunkAssignmentFromGenerator = true;
 	private:
 		TOptional<bool> bCreateAsMap;
 	};
