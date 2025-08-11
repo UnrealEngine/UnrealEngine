@@ -400,6 +400,9 @@ public:
 
 protected:
 
+	static bool IsNoTimeouts();
+	friend class FStateGraphNode;
+
 	/** Set status and fire delegate if needed. */
 	UE_API void SetStatus(EStatus NewStatus);
 

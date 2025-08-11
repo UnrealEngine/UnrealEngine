@@ -2,6 +2,7 @@
 
 #include "StateGraph.h"
 
+#include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Parse.h"
@@ -46,6 +47,10 @@ const TCHAR* FStateGraphNode::GetStatusName(EStatus Status)
 
 void FStateGraphNode::SetTimeout(double InTimeout)
 {
+	if (FStateGraph::IsNoTimeouts())
+	{
+		return;
+	}
 	Timeout = InTimeout;
 }
 
@@ -131,7 +136,9 @@ void FStateGraphNode::Reset()
 
 void FStateGraphNode::UpdateConfig()
 {
-	GConfig->GetDouble(*ConfigSectionName, TEXT("Timeout"), Timeout, GEngineIni);
+	double RequestedTimeout = 0.;
+	GConfig->GetDouble(*ConfigSectionName, TEXT("Timeout"), RequestedTimeout, GEngineIni);
+	SetTimeout(RequestedTimeout);
 }
 
 void FStateGraphNode::SetStatus(EStatus NewStatus)
@@ -241,6 +248,10 @@ const TCHAR* FStateGraph::GetStatusName(EStatus Status)
 
 void FStateGraph::SetTimeout(double InTimeout)
 {
+	if (FStateGraph::IsNoTimeouts())
+	{
+		return;
+	}
 	Timeout = InTimeout;
 }
 
@@ -723,7 +734,9 @@ void FStateGraph::SetStatus(EStatus NewStatus)
 
 void FStateGraph::UpdateConfig()
 {
-	GConfig->GetDouble(*ConfigSectionName, TEXT("Timeout"), Timeout, GEngineIni);
+	double RequestedTimeout = 0.;
+	GConfig->GetDouble(*ConfigSectionName, TEXT("Timeout"), RequestedTimeout, GEngineIni);
+	SetTimeout(RequestedTimeout);
 }
 
 void FStateGraph::OnConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionNames)
@@ -769,6 +782,12 @@ void FStateGraph::OnConfigSectionsChanged(const FString& IniFilename, const TSet
 			}
 		}
 	}
+}
+
+bool FStateGraph::IsNoTimeouts()
+{
+	static bool NeverTimeout = FParse::Param(FCommandLine::Get(), TEXT("NoTimeouts"));
+	return NeverTimeout;
 }
 
 } // UE
