@@ -50,6 +50,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Movement Settings", meta = (ClampMin = "0", UIMin = "0", ClampMax = "1", UIMax = "1"))
 	float FractionalDownwardVelocityToTarget = 1.0f;
 
+	/**
+	 * If true, walking movement always maintains horizontal velocity when moving up ramps, which causes movement up ramps to be faster parallel to the ramp surface.
+	 * If false, then walking movement maintains velocity magnitude parallel to the ramp surface.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Movement Settings")
+	uint8 bMaintainHorizontalGroundVelocity : 1 = 0;
+
 	UE_API virtual void UpdateConstraintSettings(Chaos::FCharacterGroundConstraintSettings& ConstraintSettings) const override;
 
 	UE_API virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
