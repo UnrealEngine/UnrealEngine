@@ -1055,6 +1055,59 @@ namespace Jupiter.Controllers
 			});
 		}
 
+		[HttpGet("{ns}/{bucket}/{buildId}/parts/{partId}/fileList")]
+		[ProducesDefaultResponseType]
+		public async Task<IActionResult> GetBuildPartFileListAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, CbObjectId partId)
+		{
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.ReadObject });
+			if (accessResult != null)
+			{
+				return accessResult;
+			}
+
+			Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
+			Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
+
+			await foreach ((string _, CbObjectId foundPartId) in _buildStore.GetBuildPartsAsync(ns, bucket, buildId))
+			{
+				if (!CbObjectId.Equals(foundPartId, partId))
+				{
+					continue;
+				}
+
+				(RefRecord refRecord, BlobContents? contents)  = await _refService.GetAsync(ns, bucket, RefId.FromName($"{buildId}/{partId}"));
+				if (contents == null)
+				{
+					// large blob that was not inlined, fetch its content
+					contents = await _blobStore.GetObjectAsync(ns, refRecord.BlobIdentifier);
+				}
+
+				CbObject payloadObject = new CbObject(await contents.Stream.ReadAllBytesAsync());
+
+				ulong totalSize = payloadObject["totalSize"].AsUInt64();
+				CbObject files = payloadObject["files"].AsObject();
+				string[] paths = files["paths"].AsArray().Select(field => field.AsString()).ToArray();
+				IoHash[] hashes = files["rawhashes"].AsArray().Select(field => field.AsHash()).ToArray();
+				ulong[] rawSizes = files["rawSizes"].AsArray().Select(field => field.AsUInt64()).ToArray();
+				uint[] attr = files["attributes"].AsArray().Select(field => field.AsUInt32()).ToArray();
+				uint[] mode = files["mode"].AsArray().Select(field => field.AsUInt32()).ToArray();
+
+				FileList fileList = new FileList
+				{
+					TotalSize = totalSize,
+					Paths = paths,
+					RawHashes = hashes,
+					RawSizes = rawSizes,
+					Attributes = attr,
+					Modes = mode
+				};
+
+				return Ok(fileList);
+			}
+
+			return NotFound();
+		}
+
 		
 		[HttpPut("{ns}/{bucket}/{buildId}/parts/{partId}/stats")]
 		[RequiredContentType(CustomMediaTypeNames.UnrealCompactBinary, MediaTypeNames.Application.Json)]
@@ -1751,6 +1804,25 @@ namespace Jupiter.Controllers
 			
 			_auditLogger?.Information("{HttpMethod} {Endpoint} '{Namespace}/{BucketId}:{BuildId}' Part:{PartId} IP:{IP} User:{Username} UserAgent:\"{Useragent}\" SessionId: {SessionId} Jti:{Jti}", method, endpoint, ns, bucketId, buildId, partId, Request.HttpContext.Connection.RemoteIpAddress, User?.Identity?.Name ?? "Unknown-user", string.Join(' ', Request.Headers.UserAgent.ToArray()), sessionHeader, jti);
 		}
+	}
+
+	public class FileList
+	{
+		[CbField("totalSize")]
+		public ulong TotalSize { get;set; }
+
+		[CbField("paths")] 
+		public string[] Paths { get; set; } = Array.Empty<string>();
+
+		[CbField("rawHashes")]
+		public IoHash[] RawHashes { get; set; } = Array.Empty<IoHash>();
+
+		[CbField("rawSizes")]
+		public ulong[] RawSizes { get;set; } = Array.Empty<ulong>();
+		[CbField("paths")]
+		public uint[] Attributes { get; set; } = Array.Empty<uint>();
+		[CbField("modes")]
+		public uint[] Modes { get; set; } = Array.Empty<uint>();
 	}
 
 	public class BuildsSettings

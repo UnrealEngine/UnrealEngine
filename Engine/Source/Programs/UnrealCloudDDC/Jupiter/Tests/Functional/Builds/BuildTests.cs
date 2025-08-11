@@ -481,6 +481,23 @@ namespace Jupiter.FunctionalTests.Builds
 				CollectionAssert.AreEqual(o.ToList(), sampleBuildPartObject.ToList());
 			}
 
+			
+			// fetch the submitted build parts file list
+			{
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/fileList", UriKind.Relative));
+				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
+
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+
+				FileList? response = await result.Content.ReadFromJsonAsync<FileList>();
+				Assert.IsNotNull(response);
+
+				Assert.AreEqual(10ul, response.TotalSize);
+				Assert.AreEqual(3, response.Paths.Length);
+				CollectionAssert.AreEqual(new [] {"looseFile", "block0", "largeFile"}, response.Paths);
+			}
+
 			// copy the build
 			BucketId copyBuildBucketId = new BucketId("project.type.copy-branch.platform");
 			CbObjectId copyBuildId;
@@ -881,6 +898,22 @@ namespace Jupiter.FunctionalTests.Builds
 				CbObject o = new CbObject(response);
 
 				CollectionAssert.AreEqual(o.ToList(), sampleBuildPartObject.ToList());
+			}
+
+			// fetch the submitted build parts file list
+			{
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/fileList", UriKind.Relative));
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+
+				FileList? response = await result.Content.ReadAsCompactBinaryAsync<FileList>();
+				Assert.IsNotNull(response);
+
+				Assert.AreEqual(10ul, response.TotalSize);
+				Assert.AreEqual(3, response.Paths.Length);
+				CollectionAssert.AreEqual(new [] {"looseFile", "block1", "largeFile"}, response.Paths);
 			}
 
 			// delete the build
@@ -2972,12 +3005,55 @@ namespace Jupiter.FunctionalTests.Builds
 
 		CbObject GetSampleBuildPartObject()
 		{
+			// emulate a zen uploaded build of 3 loose files
 			CbWriter writer = new CbWriter();
 			writer.BeginObject();
-			writer.WriteBinaryAttachment("looseFile", _looseFileHash.AsIoHash());
-			writer.WriteBinaryAttachment("block0", _block0Hash.AsIoHash());
-			writer.WriteBinaryAttachment("largeFile", _largeFileHash.AsIoHash());
-			writer.EndObject();
+
+			writer.WriteInteger("totalSize", 10ul);
+
+			writer.BeginObject("chunkAttachments");
+			writer.BeginArray("rawHashes");
+			writer.WriteBinaryAttachmentValue(_looseFileHash.AsIoHash());
+			// this should technically be in a blockAttachments section but emulating that is to complicated so treating it as a loose file
+			writer.WriteBinaryAttachmentValue(_block0Hash.AsIoHash()); 
+			writer.WriteBinaryAttachmentValue(_largeFileHash.AsIoHash());
+			writer.EndArray(); // rawHashes
+			writer.BeginArray("chunkRawSizes");
+			writer.WriteIntegerValue(5);
+			writer.WriteIntegerValue(2);
+			writer.WriteIntegerValue(3);
+			writer.EndArray(); // chunkRawSizes
+			writer.EndArray(); // chunkAttachments
+
+			writer.BeginObject("files");
+			writer.BeginArray("paths");
+			writer.WriteStringValue("looseFile");
+			writer.WriteStringValue("block0");
+			writer.WriteStringValue("largeFile");
+			writer.EndArray();
+			writer.BeginArray("rawHashes");
+			writer.WriteHashValue(_looseFileHash.AsIoHash());
+			writer.WriteHashValue(_block0Hash.AsIoHash());
+			writer.WriteHashValue(_largeFileHash.AsIoHash());
+			writer.EndArray();
+			// not the correct sizes, just random values
+			writer.BeginArray("rawSizes");
+			writer.WriteIntegerValue(5);
+			writer.WriteIntegerValue(2);
+			writer.WriteIntegerValue(3);
+			writer.EndArray();
+			writer.BeginArray("mode");
+			writer.WriteIntegerValue(0);
+			writer.WriteIntegerValue(0);
+			writer.WriteIntegerValue(0);
+			writer.EndArray();
+			writer.BeginArray("attributes");
+			writer.WriteIntegerValue(0);
+			writer.WriteIntegerValue(0);
+			writer.WriteIntegerValue(0);
+			writer.EndArray();
+			writer.EndObject();// files
+			writer.EndObject();// root object
 
 			return writer.ToObject();
 		}
@@ -2998,12 +3074,55 @@ namespace Jupiter.FunctionalTests.Builds
 
 		CbObject GetSampleCompressedBufferBuildPartObject()
 		{
+			// emulate a zen uploaded build of 3 loose files
+
 			CbWriter writer = new CbWriter();
 			writer.BeginObject();
-			writer.WriteBinaryAttachment("looseFile", _looseFileHash.AsIoHash());
-			writer.WriteBinaryAttachment("block1", _block1Hash.AsIoHash());
-			writer.WriteBinaryAttachment("largeFile", _largeFileHash.AsIoHash());
-			writer.EndObject();
+			writer.WriteInteger("totalSize", 10ul);
+
+			writer.BeginObject("chunkAttachments");
+			writer.BeginArray("rawHashes");
+			writer.WriteBinaryAttachmentValue(_looseFileHash.AsIoHash());
+			// this should technically be in a blockAttachments section but emulating that is to complicated so treating it as a loose file
+			writer.WriteBinaryAttachmentValue(_block1Hash.AsIoHash());
+			writer.WriteBinaryAttachmentValue(_largeFileHash.AsIoHash());
+			writer.EndArray(); // rawHashes
+			writer.BeginArray("chunkRawSizes");
+			writer.WriteIntegerValue(5);
+			writer.WriteIntegerValue(2);
+			writer.WriteIntegerValue(3);
+			writer.EndArray(); // chunkRawSizes
+			writer.EndArray(); // chunkAttachments
+
+			writer.BeginObject("files");
+			writer.BeginArray("paths");
+			writer.WriteStringValue("looseFile");
+			writer.WriteStringValue("block1");
+			writer.WriteStringValue("largeFile");
+			writer.EndArray();
+			writer.BeginArray("rawHashes");
+			writer.WriteHashValue(_looseFileHash.AsIoHash());
+			writer.WriteHashValue(_block1Hash.AsIoHash());
+			writer.WriteHashValue(_largeFileHash.AsIoHash());
+			writer.EndArray();
+			// not the correct sizes, just random values
+			writer.BeginArray("rawSizes");
+			writer.WriteIntegerValue(5);
+			writer.WriteIntegerValue(2);
+			writer.WriteIntegerValue(3);
+			writer.EndArray();
+			writer.BeginArray("mode");
+			writer.WriteIntegerValue(0);
+			writer.WriteIntegerValue(0);
+			writer.WriteIntegerValue(0);
+			writer.EndArray();
+			writer.BeginArray("attributes");
+			writer.WriteIntegerValue(0);
+			writer.WriteIntegerValue(0);
+			writer.WriteIntegerValue(0);
+			writer.EndArray();
+			writer.EndObject();// files
+			writer.EndObject();// root object
 
 			return writer.ToObject();
 		}
