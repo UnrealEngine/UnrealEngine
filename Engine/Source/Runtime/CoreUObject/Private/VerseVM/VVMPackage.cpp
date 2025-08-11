@@ -103,7 +103,6 @@ void VPackage::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisit
 		}
 	});
 
-	Visitor.Visit(AssociatedUPackage, TEXT("AssociatedUPackage"));
 	if (Visitor.IsLoading())
 	{
 		GetOrCreateUPackage(Context);
