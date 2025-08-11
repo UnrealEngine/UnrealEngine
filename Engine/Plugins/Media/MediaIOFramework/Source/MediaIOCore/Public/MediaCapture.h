@@ -459,7 +459,7 @@ protected:
 	
 	virtual void StopCaptureImpl(bool bAllowPendingFrameToBeProcess) { }
 
-	/** Returns whether the capture implementation supports immediate (blocking) StopCapture.*/
+	/** Returns whether the capture implementation supports the implementation of StopCapture that returns a future.*/
 	virtual bool SupportsStopCapture_Future() const { return false; }
 
 	/**
@@ -469,7 +469,7 @@ protected:
 	 */
 	virtual TFuture<void> StopCapture_Future()
 	{
-		ensureMsgf(false, TEXT("Attempted to call StopCapture_Future without checking if the implementation supports it via SupportsImmediateStopCapture."));
+		ensureMsgf(false, TEXT("Attempted to call StopCapture_Future without checking if the implementation supports it via SupportsStopCapture_Future."));
 		return MakeFulfilledPromise<void>().GetFuture();
 	}
 

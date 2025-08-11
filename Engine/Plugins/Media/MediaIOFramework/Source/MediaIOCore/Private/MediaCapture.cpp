@@ -62,7 +62,7 @@ static bool bSimulateError = false;
 FAutoConsoleCommand FMediaIOSetErrorState
 (
 	TEXT("MediaIO.SimulateError"),
-	TEXT("Sets all media captures to the error state."),
+	TEXT("Causes the next call to ProcessCapture_RenderThread to fail."),
 	FConsoleCommandDelegate::CreateLambda([]()
 		{
 			bSimulateError = true;
