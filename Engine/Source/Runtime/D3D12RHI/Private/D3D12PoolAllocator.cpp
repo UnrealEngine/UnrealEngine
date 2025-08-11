@@ -442,7 +442,7 @@ void FD3D12PoolAllocator::AllocateResource(
 			FD3D12Resource* NewResource =
 				CreatePlacedResource(
 					AllocationData,
-					InDesc,
+					Desc,
 					InInitialD3D12Access,
 					InResourceStateMode,
 					InDefaultD3D12Access,
