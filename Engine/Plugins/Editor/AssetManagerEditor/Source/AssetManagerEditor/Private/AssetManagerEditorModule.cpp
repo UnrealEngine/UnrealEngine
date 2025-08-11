@@ -69,6 +69,7 @@
 #include "ContentBrowserDataSubsystem.h"
 #include "TreeView/AssetTable.h"
 #include "TreeView/SAssetTableTreeView.h"
+#include "ISourceControlModule.h"
 
 #define LOCTEXT_NAMESPACE "AssetManagerEditor"
 
@@ -486,6 +487,9 @@ void FAssetManagerEditorModule::StartupModule()
 	CookedSandbox = nullptr;
 	EditorCookedSandbox = nullptr;
 	CurrentRegistrySource = nullptr;
+
+	// Load the source control module to ensure that it outlives our use of it.
+	FModuleManager::Get().LoadModuleChecked<ISourceControlModule>(TEXT("SourceControl"));
 
 	// Load the tree map module so we can use it for size map
 	FModuleManager::Get().LoadModule(TEXT("TreeMap"));
