@@ -51,6 +51,10 @@ void SAttributesList::Construct(const FArguments& InArgs)
 							.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
 							.Text(LOCTEXT("AddAttributeButton_Label", "Add"))
 							.OnGetMenuContent( this, &SAttributesList::CreateAddAttributeWidget)
+							.IsEnabled_Lambda([this]()
+							{
+								return SetBinding.IsValid() && SetBinding->GetSetCollection() && SetBinding->GetSkeleton();
+							})
 					]
 					+ SHorizontalBox::Slot()
 					.FillWidth(1.0f)

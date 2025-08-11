@@ -78,6 +78,11 @@ const TConstArrayView<FAbstractSkeleton_BoneBinding> UAbstractSkeletonSetBinding
 
 bool UAbstractSkeletonSetBinding::AddAttributeToSet(const FAnimationAttributeIdentifier Attribute, const FName SetName)
 {
+	if (!SetCollection)
+	{
+		return false;
+	}
+
 	if (!SetCollection->HasSet(SetName) && SetName != NAME_None)
 	{
 		return false; // Set does not exist
