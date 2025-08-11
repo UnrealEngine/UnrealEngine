@@ -17,6 +17,9 @@
 #include "Sculpting/MeshSculptToolBase.h"
 #include "Sculpting/MeshBrushOpBase.h"
 
+// TODO: Refactor UMeshSymmetryProperties out of MeshVertexSculptTool
+#include "MeshVertexSculptTool.h" // For UMeshSymmetryProperties
+
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
 #include "DynamicMesh/DynamicMeshOctree3.h"
 #include "DynamicMesh/MeshNormals.h"
@@ -503,6 +506,7 @@ public:
 
 	UE_API virtual void OnTick(float DeltaTime) override;
 	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
@@ -534,6 +538,8 @@ public:
 	UPROPERTY()
 	TObjectPtr<UVertexPaintBrushFilterProperties> FilterProperties;
 
+	UPROPERTY()
+	TObjectPtr<UMeshSymmetryProperties> SymmetryProperties;
 
 private:
 	// This will be of type UVertexPaintBrushOpProps, we keep a ref so we can change active color on pick
@@ -572,7 +578,7 @@ protected:
 	UE_API virtual TUniquePtr<FMeshSculptBrushOp>& GetActiveBrushOp();
 	// end UMeshSculptToolBase API
 
-
+	UE_API virtual FString GetPropertyCacheIdentifier() const;
 
 	//
 	// Action support
@@ -725,6 +731,15 @@ private:
 	TOptional<UE::Geometry::FGeometrySelection> GeometrySelection;
 	TSet<int32> SelectionTids;
 	UE_API bool ShouldFilterTrianglesBySelection() const;
+
+	TPimplPtr<UE::Geometry::FMeshPlanarSymmetry> Symmetry;
+	bool bMeshSymmetryIsValid = false;
+	UE_API void TryToInitializeSymmetry();
+
+	bool bApplySymmetry = false;
+	TArray<int> SymmetricVertexROI;
+	TSet<int> SymmetricTriangleROI;
+	TArray<int32> SymmetricROITriangleBuffer;
 };
 
 
