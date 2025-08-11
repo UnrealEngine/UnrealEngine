@@ -12,9 +12,9 @@ UENUM(BlueprintType)
 enum class ECompositeDeltaKeyerDespillMethod : uint8
 {
 	None = 0,
-	GreenAverage = 1,
-	BlueAverage = 2,
-	Edge = 3,
+	Default = 1,
+	GreenAverage = 2,
+	BlueAverage = 3,
 };
 
 /**
@@ -52,17 +52,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
 	TObjectPtr<UTexture> CleanPlate;
 
-	/**  A threshold for how similar a pixel’s color must be to the Key Color before it is keyed out. */
+	/**
+	 * A color tolerance range for keying, measured as the distance between the input & key color.
+	 * The minimum tolerance will be fully keyed, while the maximum fully opaque.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 2.0f))
-	float ColorTolerance;
-	
-	/** Controls how gradually the transition between keyed and non-keyed areas occurs at the edges. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 2.0f))
-	float EdgeSoftness;
+	FVector2f ColorTolerance;
 
-	/** Clips any alpha value outside the specified range to zero or one respectively. */
+	/** Thresholds any alpha value outside the specified range to zero or one respectively, with linear interpolation in-between. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.0f))
-	FVector2f AlphaClipRange;
+	FVector2f AlphaThreshold;
+
+	/** Whether or not to include lightness/luminance in the color tolerance calculation. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.0f))
+	float ChromaticityOnly;
 
 	/** Despill method, to remove/neutralize the residual key color spill on the subject. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
@@ -71,6 +74,14 @@ public:
 	/** Strength of the spill reduction, 0.0: none, 1.0: full. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.0f))
 	float DespillStrength;
+
+	/** Gamma adjustment for the edge fringe between full translucency & full opacity. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (ClampMin = 0.1f, ClampMax = 4.0))
+	float FringeGamma;
+
+	/** Vizualize the alpha key. */
+	UPROPERTY(EditAnywhere, Transient, Category = "")
+	bool bVisualizeAlpha;
 
 	/** Invert the alpha key. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")

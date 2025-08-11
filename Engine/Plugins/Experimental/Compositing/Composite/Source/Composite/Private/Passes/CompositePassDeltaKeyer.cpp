@@ -33,8 +33,9 @@ class FCompositePassDeltaKeyerShader : public FGlobalShader
 		SHADER_PARAMETER(FVector3f, KeyColor)
 		SHADER_PARAMETER(FVector4f, Params0)
 		SHADER_PARAMETER(FVector4f, Params1)
-		SHADER_PARAMETER(uint32, DespillMethod)
+		SHADER_PARAMETER(uint32, bVisualizeAlpha)
 		SHADER_PARAMETER(uint32, bInvertAlpha)
+		SHADER_PARAMETER(uint32, DespillMethod)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static inline void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -92,6 +93,7 @@ namespace UE
 				PassParameters->Params0 = Params0;
 				PassParameters->Params1 = Params1;
 				PassParameters->DespillMethod = DespillMethod;
+				PassParameters->bVisualizeAlpha = static_cast<uint32>(bVisualizeAlpha);
 				PassParameters->bInvertAlpha = static_cast<uint32>(bInvertAlpha);
 	
 				bool bUseCleanPlate = false;
@@ -127,6 +129,8 @@ namespace UE
 			FVector4f Params0 = FVector4f::Zero();
 			FVector4f Params1 = FVector4f::Zero();
 			uint32 DespillMethod = 0;
+			FLinearColor DespillColor = FLinearColor::White;
+			bool bVisualizeAlpha = false;
 			bool bInvertAlpha = false;
 			TWeakObjectPtr<UTexture> CleanPlateWeakPtr;
 		};
@@ -136,11 +140,13 @@ namespace UE
 UCompositePassDeltaKeyer::UCompositePassDeltaKeyer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, KeyColor(FLinearColor::Green)
-	, ColorTolerance(1.0f)
-	, EdgeSoftness(1.0f)
-	, AlphaClipRange(0.0f, 1.0f)
-	, DespillMethod(ECompositeDeltaKeyerDespillMethod::None)
+	, ColorTolerance(0.08f, 1.0f)
+	, AlphaThreshold(0.0f, 1.0f)
+	, ChromaticityOnly(1.0f)
+	, DespillMethod(ECompositeDeltaKeyerDespillMethod::Default)
 	, DespillStrength(1.0f)
+	, FringeGamma(2.2f)
+	, bVisualizeAlpha(false)
 	, bInvertAlpha(false)
 {
 }
@@ -153,10 +159,11 @@ bool UCompositePassDeltaKeyer::GetProxy(const UE::CompositeCore::FPassInputDecl&
 
 	FCompositePassDeltaKeyerProxy* Proxy = InFrameAllocator.Create<FCompositePassDeltaKeyerProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
 	Proxy->KeyColor = KeyColor;
-	Proxy->Params0 = FVector4f(ColorTolerance, EdgeSoftness, AlphaClipRange.X, AlphaClipRange.Y);
-	Proxy->Params1 = FVector4f(DespillStrength, 0.0f, 0.0f, 0.0f);
+	Proxy->Params0 = FVector4f(ColorTolerance.X, ColorTolerance.Y, AlphaThreshold.X, AlphaThreshold.Y);
+	Proxy->Params1 = FVector4f(DespillStrength, FringeGamma, FMath::Clamp(ChromaticityOnly, 0.0f, 1.0f), 0.0f);
 	Proxy->DespillMethod = static_cast<uint32>(DespillMethod);
 	Proxy->bInvertAlpha = bInvertAlpha;
+	Proxy->bVisualizeAlpha = bVisualizeAlpha;
 	Proxy->CleanPlateWeakPtr = CleanPlate;
 
 	OutProxy = Proxy;
@@ -174,16 +181,16 @@ void UCompositePassDeltaKeyer::PreEditChange(FProperty* PropertyThatWillChange)
 	}
 
 	const FName PropertyName = PropertyThatWillChange->GetFName();
+	const bool bIsBooleanProperty = CastField<const FBoolProperty>(PropertyThatWillChange) != nullptr;
 
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, ColorTolerance)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, EdgeSoftness)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, AlphaClipRange)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, DespillStrength)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bInvertAlpha)
+	if (PropertyName != GET_MEMBER_NAME_CHECKED(ThisClass, bIsEnabled)
+		&& PropertyName != GET_MEMBER_NAME_CHECKED(ThisClass, KeyColor)
+		&& PropertyName != GET_MEMBER_NAME_CHECKED(ThisClass, CleanPlate)
+		&& !bIsBooleanProperty
 		)
 	{
 		/**
-		* For the above properties, we want to keep the editor ticking so that
+		* For properties not included in the list above, we want to keep the editor ticking so that
 		* result from sliding their (SNumericEntryBox) values can be observed in real-time.
 		* 
 		* Unlike component transform customizations which prevent throttling explicitly
