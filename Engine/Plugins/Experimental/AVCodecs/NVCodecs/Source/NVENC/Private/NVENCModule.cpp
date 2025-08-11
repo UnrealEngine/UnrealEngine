@@ -16,6 +16,15 @@ public:
 	virtual void StartupModule() override
 	{
 		TFunction<bool(TSharedRef<FAVDevice> const&, GUID)> CheckCodecSupport = [](TSharedRef<FAVDevice> const& Device, GUID CodecGUID) {
+			void* Encoder = nullptr;
+			ON_SCOPE_EXIT
+			{
+				if (Encoder)
+				{
+					FAPI::Get<FNVENC>().nvEncDestroyEncoder(Encoder);
+				}
+			};
+
 			if(!Device->HasContext<FVideoContextCUDA>())
 			{
 				return false;
@@ -31,7 +40,6 @@ public:
 			SessionParams.deviceType = NV_ENC_DEVICE_TYPE_CUDA;
 			SessionParams.device = Device->GetContext<FVideoContextCUDA>()->Raw;
 
-			void* Encoder = nullptr;
 			NVENCSTATUS Result = FAPI::Get<FNVENC>().nvEncOpenEncodeSessionEx(&const_cast<NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS&>(SessionParams), &Encoder);
 			if (Result != NV_ENC_SUCCESS)
 			{
@@ -61,12 +69,6 @@ public:
 	        		bSupported = true;
 					break;
          		}
-			}
-
-			Result = FAPI::Get<FNVENC>().nvEncDestroyEncoder(Encoder);
-			if (Result != NV_ENC_SUCCESS)
-			{
-				return false;
 			}
 
 			return bSupported;

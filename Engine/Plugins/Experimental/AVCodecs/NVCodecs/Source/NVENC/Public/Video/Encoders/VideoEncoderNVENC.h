@@ -2,14 +2,15 @@
 
 #pragma once
 
-#include "Video/VideoEncoder.h"
-#include "Video/Resources/VideoResourceCUDA.h"
-#include "Video/VideoResource.h"
+#include "Containers/Queue.h"
+#include "Misc/ScopeExit.h"
 #include "NVENC.h"
-#include "Video/Encoders/Configs/VideoEncoderConfigNVENC.h"
 #include "Templates/AlignmentTemplates.h"
 #include "Templates/RefCounting.h"
-#include "Containers/Queue.h"
+#include "Video/Encoders/Configs/VideoEncoderConfigNVENC.h"
+#include "Video/Resources/VideoResourceCUDA.h"
+#include "Video/VideoEncoder.h"
+#include "Video/VideoResource.h"
 
 #if PLATFORM_WINDOWS
 	#include "Video/Resources/D3D/VideoResourceD3D.h"
@@ -23,8 +24,7 @@ namespace AVUtils
 #endif
 
 /**
- * This class is the core of the NVENC encoder logic.
- * It is embedded inside NVCodecEncoders using composition instead of inheritance because templates + inheritance was bit messy here where we need concrete types.
+ * This class is the core of the NVENC encoder logic. Specialisations should inherit from this class to reduce duplicated logic
  **/
 class NVENC_API FEncoderNVENC
 {

@@ -81,17 +81,6 @@ void FVideoEncoderNVENCD3D11::Close()
 {
 	if (IsOpen())
 	{
-		if (Encoder != nullptr)
-		{
-			NVENCSTATUS const Result = FAPI::Get<FNVENC>().nvEncDestroyEncoder(Encoder);
-			if (Result != NV_ENC_SUCCESS)
-			{
-				FAVResult::Log(EAVResult::ErrorDestroying, TEXT("Failed to destroy encoder"), TEXT("NVENC-D3D11"), Result);
-			}
-
-			Encoder = nullptr;
-		}
-
 		if (Buffer != nullptr)
 		{
 			NVENCSTATUS const Result = FAPI::Get<FNVENC>().nvEncDestroyBitstreamBuffer(Encoder, Buffer);
@@ -101,6 +90,17 @@ void FVideoEncoderNVENCD3D11::Close()
 			}
 
 			Buffer = nullptr;
+		}
+
+		if (Encoder != nullptr)
+		{
+			NVENCSTATUS const Result = FAPI::Get<FNVENC>().nvEncDestroyEncoder(Encoder);
+			if (Result != NV_ENC_SUCCESS)
+			{
+				FAVResult::Log(EAVResult::ErrorDestroying, TEXT("Failed to destroy encoder"), TEXT("NVENC-D3D11"), Result);
+			}
+
+			Encoder = nullptr;
 		}
 	}
 }
@@ -148,94 +148,91 @@ FAVResult FVideoEncoderNVENCD3D11::SendFrame(TSharedPtr<FVideoResourceD3D11> con
 		return FAVResult(EAVResult::Fatal, TEXT("Failed to open shared handle."), TEXT("NVENC-D3D11"), HResult);
 	}
 
-	NV_ENC_STRUCT(NV_ENC_REGISTER_RESOURCE, InputRegisterResource);
-	NV_ENC_STRUCT(NV_ENC_MAP_INPUT_RESOURCE, InputMapResource);
-	NV_ENC_STRUCT(NV_ENC_PIC_PARAMS, Picture);
-
-	NV_ENC_STRUCT(NV_ENC_LOCK_BITSTREAM, BitstreamLock);
-	BitstreamLock.outputBitstream = Buffer;
-
-	if (Resource.IsValid())
 	{
-		TAVResult<NV_ENC_BUFFER_FORMAT> const ConvertedPixelFormat = FVideoEncoderConfigNVENC::ConvertFormat(Resource->GetFormat());
-		if (ConvertedPixelFormat.IsNotSuccess())
+		NV_ENC_STRUCT(NV_ENC_REGISTER_RESOURCE, InputRegisterResource);
+		NV_ENC_STRUCT(NV_ENC_MAP_INPUT_RESOURCE, InputMapResource);
+		NV_ENC_STRUCT(NV_ENC_PIC_PARAMS, Picture);
+
+		ON_SCOPE_EXIT
 		{
-			return ConvertedPixelFormat;
+			if (FAVResult UnmapResult = UnmapResource(InputMapResource.mappedResource); UnmapResult.IsNotSuccess())
+			{
+				UnmapResult.Log();
+			}
+		
+			if (FAVResult UnregisterResult = UnregisterResource(InputRegisterResource.registeredResource); UnregisterResult.IsNotSuccess())
+			{
+				UnregisterResult.Log();
+			}
+		};
+
+		NV_ENC_STRUCT(NV_ENC_LOCK_BITSTREAM, BitstreamLock);
+		BitstreamLock.outputBitstream = Buffer;
+
+		if (Resource.IsValid())
+		{
+			TAVResult<NV_ENC_BUFFER_FORMAT> const ConvertedPixelFormat = FVideoEncoderConfigNVENC::ConvertFormat(Resource->GetFormat());
+			if (ConvertedPixelFormat.IsNotSuccess())
+			{
+				return ConvertedPixelFormat;
+			}
+
+			AVResult = RegisterResource(
+				InputRegisterResource,
+				NV_ENC_INPUT_RESOURCE_TYPE_DIRECTX, // ResourceType
+				ConvertedPixelFormat,				// ResourceFormat
+				Resource->GetRaw(),					// Resource
+				Resource->GetWidth(),				// Width
+				Resource->GetHeight(),				// Height
+				Resource->GetStride(),				// Stride
+				NV_ENC_INPUT_IMAGE					// BufferUsage
+			);
+			if (AVResult.IsNotSuccess())
+			{
+				return AVResult;
+			}
+
+			AVResult = MapResource(InputMapResource, InputRegisterResource.registeredResource);
+    	    if (AVResult.IsNotSuccess())
+			{
+				return AVResult;
+			}
+
+			Picture.inputWidth = InputRegisterResource.width;
+			Picture.inputHeight = InputRegisterResource.height;
+			Picture.inputPitch = InputRegisterResource.pitch;
+			Picture.inputBuffer = InputMapResource.mappedResource;
+			Picture.bufferFmt = InputMapResource.mappedBufferFmt;
+			Picture.pictureStruct = NV_ENC_PIC_STRUCT_FRAME;
+			Picture.inputTimeStamp = Timestamp;
+			Picture.outputBitstream = Buffer;
+
+			if (bForceKeyframe)
+			{
+				Picture.encodePicFlags |= NV_ENC_PIC_FLAG_FORCEIDR;
+			}
+		}
+		else
+		{
+			Picture.encodePicFlags = NV_ENC_PIC_FLAG_EOS;
 		}
 
-		AVResult = RegisterResource(
-			InputRegisterResource,
-			NV_ENC_INPUT_RESOURCE_TYPE_DIRECTX, // ResourceType
-			ConvertedPixelFormat,				// ResourceFormat
-			Resource->GetRaw(),					// Resource
-			Resource->GetWidth(),				// Width
-			Resource->GetHeight(),				// Height
-			Resource->GetStride(),				// Stride
-			NV_ENC_INPUT_IMAGE					// BufferUsage
-		);
+		if (Resource.IsValid())
+		{
+			Resource->Lock();
+		}
+
+		AVResult = FEncoderNVENC::SendFrame(Picture, BitstreamLock);
+
+		if (Resource.IsValid())
+		{
+			Resource->Unlock();
+		}
+
 		if (AVResult.IsNotSuccess())
 		{
-			return AVResult;
-		}
-
-		AVResult = MapResource(InputMapResource, InputRegisterResource.registeredResource);
-        if (AVResult.IsNotSuccess())
-		{
-			return AVResult;
-		}
-
-		Picture.inputWidth = InputRegisterResource.width;
-		Picture.inputHeight = InputRegisterResource.height;
-		Picture.inputPitch = InputRegisterResource.pitch;
-		Picture.inputBuffer = InputMapResource.mappedResource;
-		Picture.bufferFmt = InputMapResource.mappedBufferFmt;
-		Picture.pictureStruct = NV_ENC_PIC_STRUCT_FRAME;
-		Picture.inputTimeStamp = Timestamp;
-		Picture.outputBitstream = Buffer;
-
-		if (bForceKeyframe)
-		{
-			Picture.encodePicFlags |= NV_ENC_PIC_FLAG_FORCEIDR;
-		}
-	}
-	else
-	{
-		Picture.encodePicFlags = NV_ENC_PIC_FLAG_EOS;
-	}
-
-	if (Resource.IsValid())
-	{
-		Resource->Lock();
-	}
-
-	AVResult = FEncoderNVENC::SendFrame(Picture, BitstreamLock);
-
-	if (Resource.IsValid())
-	{
-		Resource->Unlock();
-	}
-
-	if (AVResult.IsNotSuccess())
-	{
-		// Here we just log the error instead of returning so that we ensure we unmap and unregister the input resources
-		AVResult.Log();
-	}
-
-	if (FAVResult UnmapResult = UnmapResource(InputMapResource.mappedResource); UnmapResult.IsNotSuccess())
-	{
-		UnmapResult.Log();
-		if(UnmapResult < AVResult)
-		{
-			AVResult = UnmapResult;
-		}
-	}
-
-	if (FAVResult UnregisterResult = UnregisterResource(InputRegisterResource.registeredResource); UnregisterResult.IsNotSuccess())
-	{
-		UnregisterResult.Log();
-		if (UnregisterResult < AVResult)
-		{
-			AVResult = UnregisterResult;
+			// Here we just log the error instead of returning so that we ensure we unmap and unregister the input resources
+			AVResult.Log();
 		}
 	}
 
