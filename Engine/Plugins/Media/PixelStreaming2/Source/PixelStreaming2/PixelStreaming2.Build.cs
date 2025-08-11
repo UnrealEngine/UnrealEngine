@@ -40,6 +40,15 @@ namespace UnrealBuildTool.Rules
                 "PixelStreaming2Settings"
             });
 
+            if (Target.bBuildEditor)
+			{
+				PrivateDependencyModuleNames.AddRange(new string[]
+				{
+                    // Needed for the PIE viewport video producer
+					"UnrealEd",
+				});
+			}
+
             if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) || Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))
             {
                 PrivateDependencyModuleNames.Add("VulkanRHI");

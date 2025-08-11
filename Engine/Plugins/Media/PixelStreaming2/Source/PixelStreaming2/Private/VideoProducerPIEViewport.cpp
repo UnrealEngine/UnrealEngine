@@ -2,15 +2,20 @@
 
 #include "VideoProducerPIEViewport.h"
 
-#include "Engine/GameViewportClient.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Layout/ArrangedChildren.h"
+#include "Layout/Geometry.h"
+#include "Layout/WidgetPath.h"
 #include "PixelCaptureInputFrameRHI.h"
-#include "UtilsAsync.h"
 #include "Rendering/SlateRenderer.h"
-#include "UnrealClient.h"
+#include "UtilsAsync.h"
+
+#if WITH_EDITOR
+#include "Editor.h"
+#endif
 
 namespace UE::PixelStreaming2
 {
-
 	TSharedPtr<FVideoProducerPIEViewport> FVideoProducerPIEViewport::Create()
 	{
 		TSharedPtr<FVideoProducerPIEViewport> NewInput = TSharedPtr<FVideoProducerPIEViewport>(new FVideoProducerPIEViewport());
@@ -19,43 +24,18 @@ namespace UE::PixelStreaming2
 		UE::PixelStreaming2::DoOnGameThread([WeakInput]() {
 			if (TSharedPtr<FVideoProducerPIEViewport> Input = WeakInput.Pin())
 			{
-				Input->DelegateHandle = UGameViewportClient::OnViewportRendered().AddSP(Input.ToSharedRef(), &FVideoProducerPIEViewport::OnViewportRendered);
+				FSlateRenderer* Renderer = FSlateApplication::Get().GetRenderer();
+				if(!Renderer)
+				{
+					return;
+				}
+ 
+				Renderer->OnBackBufferReadyToPresent().AddSP(Input.ToSharedRef(), &FVideoProducerPIEViewport::OnBackBufferReadyToPresent);
+				FSlateApplication::Get().OnPreTick().AddSP(Input.ToSharedRef(), &FVideoProducerPIEViewport::OnPreTick);
 			}
 		});
 
 		return NewInput;
-	}
-
-	FVideoProducerPIEViewport::~FVideoProducerPIEViewport()
-	{
-		if (!IsEngineExitRequested())
-		{
-			UGameViewportClient::OnViewportRendered().Remove(DelegateHandle);
-		}
-	}
-
-	void FVideoProducerPIEViewport::OnViewportRendered(FViewport* InViewport)
-	{
-		if (!InViewport->IsPlayInEditorViewport())
-		{
-			return;
-		}
-
-		const FTextureRHIRef& FrameBuffer = InViewport->GetRenderTargetTexture();
-		if (!FrameBuffer)
-		{
-			return;
-		}
-
-		TSharedPtr<FVideoProducerUserData> UserData = MakeShared<FVideoProducerUserData>();
-		UserData->ProducerName = TEXT("FVideoProducerPIEViewport");
-		UserData->ProductionBeginCycles = FPlatformTime::Cycles64();
-
-		ENQUEUE_RENDER_COMMAND(StreamViewportTextureCommand)
-		([&, FrameBuffer, UserData](FRHICommandList& RHICmdList) {
-			UserData->ProductionEndCycles = FPlatformTime::Cycles64();
-			PushFrame(FPixelCaptureInputFrameRHI(FrameBuffer, UserData));
-		});
 	}
 
 	FString FVideoProducerPIEViewport::ToString()
@@ -63,4 +43,30 @@ namespace UE::PixelStreaming2
 		return VideoProducerIdentifiers::FVideoProducerPIEViewport;
 	}
 
+	bool FVideoProducerPIEViewport::ShouldCaptureViewport()
+	{
+#if WITH_EDITOR
+		return GEditor && GEditor->PlayWorld && GEditor->PlayWorld->WorldType == EWorldType::PIE;
+#else
+		return false;
+#endif
+	}
+	
+	void FVideoProducerPIEViewport::OnPreTick(float DeltaTime)
+	{
+		if (!ShouldCaptureViewport())
+		{
+			return;
+		}
+	
+		TargetViewport = FSlateApplication::Get().GetGameViewport();
+		if (TargetViewport.IsValid())
+		{
+			TargetWindow = FSlateApplication::Get().FindWidgetWindow(TargetViewport.Pin().ToSharedRef());
+			if (TargetWindow.IsValid())
+			{
+				CalculateCaptureRegion(TargetViewport.Pin().ToSharedRef(), TargetWindow.Pin().ToSharedRef());
+			}
+		}
+	}
 } // namespace UE::PixelStreaming2

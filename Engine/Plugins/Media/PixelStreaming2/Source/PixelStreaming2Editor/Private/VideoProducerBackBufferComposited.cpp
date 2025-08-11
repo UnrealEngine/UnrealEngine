@@ -15,21 +15,6 @@ namespace UE::EditorPixelStreaming2
 	DECLARE_LOG_CATEGORY_EXTERN(LogPixelStreaming2BackBufferComposited, Log, VeryVerbose);
 	DEFINE_LOG_CATEGORY(LogPixelStreaming2BackBufferComposited);
 
-	ETextureCreateFlags GetTexCreateFlags()
-	{
-		ETextureCreateFlags TexCreateFlags = ETextureCreateFlags::RenderTargetable;
-		if (RHIGetInterfaceType() == ERHIInterfaceType::Vulkan)
-		{
-			TexCreateFlags |= ETextureCreateFlags::External;
-		}
-		else
-		{
-			TexCreateFlags |= ETextureCreateFlags::Shared;
-		}
-		
-		return TexCreateFlags;
-	}
-
 	TSharedPtr<FVideoProducerBackBufferComposited> FVideoProducerBackBufferComposited::Create()
 	{
 		TSharedPtr<FVideoProducerBackBufferComposited> NewInput = TSharedPtr<FVideoProducerBackBufferComposited>(new FVideoProducerBackBufferComposited());

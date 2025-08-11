@@ -10,7 +10,7 @@
 #include "Editor/EditorPerformanceSettings.h"
 #include "VideoProducerBackBufferComposited.h"
 #include "VideoProducerPIEViewport.h"
-#include "VideoProducerViewport.h"
+#include "VideoProducerLevelEditor.h"
 #include "PixelStreaming2PluginSettings.h"
 #include "UnrealEngine.h"
 #include "Engine/Engine.h"
@@ -272,7 +272,7 @@ namespace UE::EditorPixelStreaming2
 				InputHandler->SetTargetViewport(SceneViewport->GetViewportWidget());
 				InputHandler->SetTargetWindow(SceneViewport->FindWindow());
 				InputHandler->SetInputType(EPixelStreaming2InputType::RouteToWindow);
-				EditorStreamer->SetVideoProducer(FVideoProducerViewport::Create(EditorStreamer));
+				EditorStreamer->SetVideoProducer(FVideoProducerLevelEditor::Create());
 			}
 			break;
 			case EPixelStreaming2EditorStreamTypes::Editor:

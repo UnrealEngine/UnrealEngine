@@ -2,29 +2,28 @@
 
 #pragma once
 
-#include "VideoProducer.h"
-
-class FViewport;
+#include "RHIFwd.h"
+#include "VideoProducerViewportBase.h"
 
 namespace UE::PixelStreaming2
 {
 	/**
 	 * An extension of the back buffer input that can handle PIE sessions. Primarily to be used in blueprints
 	 */
-	class PIXELSTREAMING2_API FVideoProducerPIEViewport : public FVideoProducer
+	class PIXELSTREAMING2_API FVideoProducerPIEViewport : public FVideoProducerViewportBase
 	{
 	public:
 		static TSharedPtr<FVideoProducerPIEViewport> Create();
-		virtual ~FVideoProducerPIEViewport();
+		virtual ~FVideoProducerPIEViewport() = default;
 
 		virtual FString ToString() override;
 
+	protected:
+		virtual bool ShouldCaptureViewport() override;
+
 	private:
 		FVideoProducerPIEViewport() = default;
-
-		void OnViewportRendered(FViewport* InViewport);
-
-		FDelegateHandle DelegateHandle;
+ 
+		void OnPreTick(float DeltaTime);
 	};
-
 } // namespace UE::PixelStreaming2

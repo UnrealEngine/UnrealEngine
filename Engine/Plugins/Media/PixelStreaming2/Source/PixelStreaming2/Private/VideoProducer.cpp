@@ -28,4 +28,19 @@ namespace UE::PixelStreaming2
 		return VideoProducerIdentifiers::FVideoProducer;
 	}
 
+	ETextureCreateFlags FVideoProducer::GetTexCreateFlags()
+	{
+		ETextureCreateFlags Flags = TexCreate_RenderTargetable | TexCreate_UAV;
+
+		if (RHIGetInterfaceType() == ERHIInterfaceType::Vulkan)
+		{
+			Flags |= TexCreate_External;
+		}
+		else if (RHIGetInterfaceType() == ERHIInterfaceType::D3D11 || RHIGetInterfaceType() == ERHIInterfaceType::D3D12)
+		{
+			Flags |= TexCreate_Shared;
+		}
+
+		return Flags;
+	}
 } // namespace UE::PixelStreaming2

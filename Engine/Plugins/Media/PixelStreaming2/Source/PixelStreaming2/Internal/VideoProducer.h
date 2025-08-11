@@ -43,6 +43,8 @@ namespace UE::PixelStreaming2
 
 	protected:
 		FVideoProducer() = default;
+
+		virtual ETextureCreateFlags GetTexCreateFlags();
 	};
 
 } // namespace UE::PixelStreaming2
