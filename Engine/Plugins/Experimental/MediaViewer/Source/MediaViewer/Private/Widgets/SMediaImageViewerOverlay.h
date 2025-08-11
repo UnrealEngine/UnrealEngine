@@ -79,18 +79,28 @@ public:
 	//~ End SWidget
 
 protected:
+	enum class EDragType : uint8
+	{
+		/** No drag operatio is active. */
+		None,
+		/** Whether the widget is performing an internal offset drag operation. */
+		Offset,
+		/** Whether the widget is performing an internal scale drag operation. */
+		Scale,
+		/** Whether an image viewer is performing its own drag operation. */
+		External
+	};
+
 	EMediaImageViewerPosition Position;
 	TSharedPtr<FMediaViewerDelegates> Delegates;
 	TSharedPtr<FMediaViewerLibraryItem> CachedItem;
 	TSharedRef<FUICommandList> CommandList;
 	/** Name of the button which is currently performing a drag operation. */
 	FName DragButtonName;
-	/** Whether the widget is performing an "internal" drag operation. */
-	bool bDragging;
-	/** Whether an image viewer is performing its own drag operation. */
-	bool bExternalDragging;
+	EDragType DragType;
 	FVector2D DragStartCursor;
 	FVector DragStartOffset;
+	float LastDragScaleValue;
 	/** For moving the image based on cursor location. */
 	FIntPoint LastCursorPosition;
 	TSharedPtr<SMediaImageViewerStatusBar> StatusBar;
@@ -108,6 +118,8 @@ protected:
 
 	void OnDragButtonUp(FName InKeyName);
 	void UpdateDragPosition();
+	void UpdateDragScale();
+	void UpdateDragExternal();
 
 	EVisibility GetDragDescriptionVisibility() const;
 

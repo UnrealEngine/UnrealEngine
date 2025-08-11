@@ -884,7 +884,7 @@ void SMediaViewer::MultiplyScaleToAll(float InMultiple)
 	{
 		if (ImageViewer.IsValid())
 		{
-			ImageViewer->GetPaintSettings().Scale *= InMultiple;
+			ImageViewer->GetPaintSettings().Scale = FMath::Clamp(ImageViewer->GetPaintSettings().Scale * InMultiple, SMediaViewer::MinScale, SMediaViewer::MaxScale);
 		}
 	}
 }

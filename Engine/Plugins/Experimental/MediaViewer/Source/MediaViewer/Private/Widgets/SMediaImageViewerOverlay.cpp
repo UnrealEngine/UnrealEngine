@@ -34,8 +34,7 @@ const FName DropTargetName = TEXT("DropTarget");
 SMediaImageViewerOverlay::SMediaImageViewerOverlay()
 	: CommandList(MakeShared<FUICommandList>())
 	, DragButtonName(NAME_None)
-	, bDragging(false)
-	, bExternalDragging(false)
+	, DragType(EDragType::None)
 	, bOverlayEnabled(true)
 {	
 }
@@ -161,7 +160,7 @@ bool SMediaImageViewerOverlay::IsCursorOverImageViewer() const
 
 FCursorReply SMediaImageViewerOverlay::OnCursorQuery(const FGeometry& InMyGeometry, const FPointerEvent& InCursorEvent) const
 {
-	if (bDragging || bExternalDragging)
+	if (DragType != EDragType::None)
 	{
 		return FCursorReply::Cursor(EMouseCursor::GrabHandClosed);
 	}
@@ -186,16 +185,25 @@ FReply SMediaImageViewerOverlay::OnKeyDown(const FGeometry& InMyGeometry, const 
 
 FReply SMediaImageViewerOverlay::OnMouseButtonDown(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
 {
-	if (!bDragging && !bExternalDragging)
+	if (DragType == EDragType::None)
 	{
 		const FVector2D CursorLocation = Delegates->GetCursorLocation.Execute();
 
-		if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+		if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton
+			|| (InMouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton && InMouseEvent.IsAltDown()))
 		{
 			DragStartCursor = CursorLocation;
 			DragStartOffset = GetOffset();
 			DragButtonName = InMouseEvent.GetEffectingButton().GetFName();
-			bDragging = true;
+			DragType = EDragType::Offset;
+			return FReply::Handled();
+		}
+		else if (InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton && InMouseEvent.IsAltDown())
+		{
+			DragStartCursor = CursorLocation;
+			LastDragScaleValue = GetScale();
+			DragButtonName = InMouseEvent.GetEffectingButton().GetFName();
+			DragType = EDragType::Scale;
 			return FReply::Handled();
 		}
 
@@ -206,7 +214,7 @@ FReply SMediaImageViewerOverlay::OnMouseButtonDown(const FGeometry& InMyGeometry
 			if (ImageViewer->OnTrackingStarted(EventState, FIntPoint(FMath::RoundToInt(CursorLocation.X), FMath::RoundToInt(CursorLocation.Y))))
 			{
 				DragButtonName = InMouseEvent.GetEffectingButton().GetFName();
-				bExternalDragging = true;
+				DragType = EDragType::External;
 				return FReply::Handled();
 			}
 		}
@@ -217,7 +225,7 @@ FReply SMediaImageViewerOverlay::OnMouseButtonDown(const FGeometry& InMyGeometry
 
 FReply SMediaImageViewerOverlay::OnMouseButtonUp(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
 {
-	if (!bDragging && !bExternalDragging)
+	if (DragType == EDragType::None)
 	{
 		if (InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 		{
@@ -247,17 +255,16 @@ FReply SMediaImageViewerOverlay::OnMouseWheel(const FGeometry& InMyGeometry, con
 	static const float SlowMultiplier = FMath::Pow(2.0, 0.03125);
 
 	const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
-	
-	const float ModifierMultiplier = 
-		ModifierKeys.IsLeftShiftDown() 
+
+	const float ModifierScale = ModifierKeys.IsLeftShiftDown()
 		? FastMultiplier
 		: ((ModifierKeys.IsLeftControlDown() || ModifierKeys.IsLeftCommandDown())
 			? SlowMultiplier
 			: NormalMultiplier);
-	
+
 	const float ScaleMultiplier = InMouseEvent.GetWheelDelta() > 0
-		? ModifierMultiplier
-		: (1.f / ModifierMultiplier);
+		? ModifierScale
+		: (1.f / ModifierScale);
 
 	if (Delegates->AreTransformsLocked.Execute())
 	{
@@ -309,9 +316,19 @@ void SMediaImageViewerOverlay::UpdateMouse(const TOptional<FVector2D>& InMousePo
 		}
 	}
 
-	if (bDragging)
+	switch (DragType)
 	{
-		UpdateDragPosition();
+		case EDragType::Offset:
+			UpdateDragPosition();
+			break;
+
+		case EDragType::Scale:
+			UpdateDragScale();
+			break;
+
+		case EDragType::External:
+			UpdateDragExternal();
+			break;
 	}
 
 	if (InMousePosition.IsSet())
@@ -330,23 +347,23 @@ void SMediaImageViewerOverlay::OnDragButtonUp(FName InKeyName)
 		return;
 	}
 
-	if (bDragging)
+	switch (DragType)
 	{
-		UpdateDragPosition();
-		DragButtonName = NAME_None;
-		bDragging = false;
-	}
-	else if (bExternalDragging)
-	{
-		if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
-		{
-			const FVector2D CursorLocation = Delegates->GetCursorLocation.Execute();
-			ImageViewer->OnTrackingStopped(FIntPoint(FMath::RoundToInt(CursorLocation.X), FMath::RoundToInt(CursorLocation.Y)));
-		}
+		case EDragType::Offset:
+			UpdateDragPosition();
+			break;
 
-		DragButtonName = NAME_None;
-		bExternalDragging = false;
+		case EDragType::Scale:
+			UpdateDragScale();
+			break;
+
+		case EDragType::External:
+			UpdateDragExternal();
+			break;
 	}
+
+	DragType = EDragType::None;
+	DragButtonName = NAME_None;
 }
 
 void SMediaImageViewerOverlay::UpdateDragPosition()
@@ -358,6 +375,41 @@ void SMediaImageViewerOverlay::UpdateDragPosition()
 	NewOffset.Y += CursorLocation.Y - DragStartCursor.Y;
 
 	Try_AddOffset(NewOffset - GetOffset());
+}
+
+void SMediaImageViewerOverlay::UpdateDragScale()
+{
+	static const float DragMultiplier = 0.001f;
+	static const float NormalMultiplier = 1.f;
+	static const float FastMultiplier = 4.f;
+	static const float SlowMultiplier = 0.25f;
+
+	const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
+
+	const float ModifierScale = ModifierKeys.IsLeftShiftDown()
+		? FastMultiplier
+		: ((ModifierKeys.IsLeftControlDown() || ModifierKeys.IsLeftCommandDown())
+			? SlowMultiplier
+			: NormalMultiplier);
+
+	const FVector2D CursorLocation = Delegates->GetCursorLocation.Execute();
+	const float Difference = (CursorLocation - DragStartCursor).Y;
+	const float NewScale = LastDragScaleValue - Difference * ModifierScale * DragMultiplier;
+	
+	// Since we can change speed of the scale change mid operation, reset this each update.
+	DragStartCursor = CursorLocation;
+	LastDragScaleValue = NewScale;
+
+	Try_SetScale(NewScale);
+}
+
+void SMediaImageViewerOverlay::UpdateDragExternal()
+{
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
+	{
+		const FVector2D CursorLocation = Delegates->GetCursorLocation.Execute();
+		ImageViewer->OnTrackingStopped(FIntPoint(FMath::RoundToInt(CursorLocation.X), FMath::RoundToInt(CursorLocation.Y)));
+	}
 }
 
 EVisibility SMediaImageViewerOverlay::GetDragDescriptionVisibility() const
@@ -708,7 +760,7 @@ void SMediaImageViewerOverlay::SetScale(float InScale)
 {
 	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
 	{
-		ImageViewer->GetPaintSettings().Scale = InScale;
+		ImageViewer->GetPaintSettings().Scale = FMath::Clamp(InScale, SMediaViewer::MinScale, SMediaViewer::MaxScale);
 	}
 }
 
