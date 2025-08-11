@@ -374,6 +374,16 @@ void FAvaEditorCommands::RegisterToolsCommands()
 		, EUserInterfaceActionType::ToggleButton
 		, FInputChord());
 
+	FUICommandInfo::MakeCommandInfo(AsShared()
+		, TickerTool
+		, TEXT("TickerTool")
+		, LOCTEXT("TickerTool", "Ticker")
+		, LOCTEXT("TickerTool_Tooltip", "Create a Motion Design Ticker actor in the viewport.")
+		, FSlateIconFinder::FindIconForClass(AActor::StaticClass())
+		, EUserInterfaceActionType::ToggleButton
+		, FInputChord()
+	);
+
 	UI_COMMAND(PointLightTool
 		, "Point Light"
 		, "Create a point light actor in the viewport."

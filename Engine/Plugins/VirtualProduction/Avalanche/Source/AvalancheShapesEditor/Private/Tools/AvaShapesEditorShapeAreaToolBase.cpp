@@ -76,16 +76,7 @@ void UAvaShapesEditorShapeAreaToolBase::OnViewportPlannerComplete()
 		SpawnedActor = SpawnActor(ActorClass, EAvaViewportStatus::Focused, AreaPlanner->GetCenterPosition(), /* Preview */ false);
 	}
 
-	SelectActor(SpawnedActor);
-
 	Super::OnViewportPlannerComplete();
-}
-
-void UAvaShapesEditorShapeAreaToolBase::DefaultAction()
-{
-	Super::DefaultAction();
-
-	SelectActor(SpawnedActor);
 }
 
 void UAvaShapesEditorShapeAreaToolBase::UpdateShapeSize(AAvaShapeActor* InShapeActor) const
@@ -101,23 +92,5 @@ void UAvaShapesEditorShapeAreaToolBase::UpdateShapeSize(AAvaShapeActor* InShapeA
 		{
 			SetShapeSize(InShapeActor, AreaPlanner->GetWorldSize());
 		}
-	}
-}
-
-void UAvaShapesEditorShapeAreaToolBase::SelectActor(AActor* InActor) const
-{
-	if (InActor)
-	{
-		// Delay to select shape after setup completed
-		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(InActor, [InActor](float InDelta)
-		{
-			if (GEditor && InActor)
-			{
-				GEditor->SelectNone(true, true);
-				GEditor->SelectActor(InActor, true, true, false, true);
-			}
-
-			return false;
-		}));
 	}
 }

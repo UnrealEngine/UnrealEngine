@@ -21,12 +21,10 @@ public:
 	//~ Begin UAvaInteractiveToolsToolBase
 	virtual void OnViewportPlannerUpdate() override;
 	virtual void OnViewportPlannerComplete() override;
-	virtual void DefaultAction() override;
 	//~ End UAvaInteractiveToolsToolBase
 
 protected:
 	void UpdateShapeSize(AAvaShapeActor* InShapeActor) const;
-	void SelectActor(AActor* InActor) const;
 
 	//~ Begin UAvaInteractiveToolsToolBase
 	virtual AActor* SpawnActor(TSubclassOf<AActor> InActorClass, EAvaViewportStatus InViewportStatus, const FVector2f& InViewportPosition, bool bInPreview, FString* InActorLabelOverride = nullptr) override;

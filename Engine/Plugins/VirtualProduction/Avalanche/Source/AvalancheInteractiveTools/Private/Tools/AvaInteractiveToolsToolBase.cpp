@@ -463,6 +463,26 @@ void UAvaInteractiveToolsToolBase::OnViewportPlannerComplete()
 	RequestShutdown(EToolShutdownType::Completed);
 }
 
+void UAvaInteractiveToolsToolBase::OnActorSpawned(AActor* InActor)
+{
+	if (!InActor || InActor->bIsEditorPreviewActor)
+	{
+		return;
+	}
+
+	// Delay to select actor after setup completed
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(InActor,
+		[InActor](float InDelta)
+		{
+			if (GEditor)
+			{
+				GEditor->SelectNone(true, true);
+				GEditor->SelectActor(InActor, true, true, false, true);
+			}
+			return false;
+		}));
+}
+
 FInputRayHit UAvaInteractiveToolsToolBase::CanBeginSingleClickAndDragSequence(const FInputDeviceRay& InPressPos)
 {
 	// Always hits every place in the viewport
@@ -580,7 +600,7 @@ void UAvaInteractiveToolsToolBase::Activate(const FString& InToolIdentifier, boo
 	{
 		if (bForceDefaultAction)
 		{
-			UE_LOG(LogAvaInteractiveTools, Warning, TEXT("Alt used to force a tool into using the default action, but it does not support the default action."));
+			UE_LOG(LogAvaInteractiveTools, Warning, TEXT("Tool forced into using the default action, but it does not support default action."));
 		}
 
 		RequestShutdown(EToolShutdownType::Cancel);

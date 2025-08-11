@@ -85,6 +85,7 @@ public:
 	TSharedPtr<FUICommandInfo> CameraRigRailTool;
 	TSharedPtr<FUICommandInfo> CameraShakeSourceTool;
 	TSharedPtr<FUICommandInfo> AvaPostProcessVolumeTool;
+	TSharedPtr<FUICommandInfo> TickerTool;
 
 	TSharedPtr<FUICommandInfo> PointLightTool;
 	TSharedPtr<FUICommandInfo> DirectionalLightTool;

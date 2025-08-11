@@ -12,12 +12,15 @@ public class AvalancheDataLinkEditor : ModuleRules
             new string[]
             {
                 "AvalancheDataLink",
+                "AvalancheInteractiveTools",
                 "Core",
                 "CoreUObject",
                 "Engine",
+                "InteractiveToolsFramework",
                 "PropertyEditor",
                 "Slate",
-                "SlateCore", 
+                "SlateCore",
+                "UnrealEd",
             }
         );
     }

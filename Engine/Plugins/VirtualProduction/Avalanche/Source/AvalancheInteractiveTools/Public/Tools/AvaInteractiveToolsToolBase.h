@@ -91,7 +91,7 @@ public:
 
 	virtual void OnViewportPlannerUpdate() {}
 	virtual void OnViewportPlannerComplete();
-	virtual void OnActorSpawned(AActor* InActor) {}
+	virtual void OnActorSpawned(AActor* InActor);
 
 	/** Calls the below function with the default camera distance. */
 	bool ViewportPositionToWorldPositionAndOrientation(EAvaViewportStatus InViewportStatus, const FVector2f& InViewportPosition,
@@ -192,5 +192,5 @@ protected:
 
 	bool IsMotionDesignViewport() const;
 
-	bool ShouldForceDefaultAction() const;
+	virtual bool ShouldForceDefaultAction() const;
 };
