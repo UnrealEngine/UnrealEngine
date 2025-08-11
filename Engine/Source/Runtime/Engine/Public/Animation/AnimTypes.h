@@ -359,7 +359,7 @@ struct FAnimNotifyEvent : public FAnimLinkableElement
 	FColor NotifyColor;
 
 	/** Guid for tracking notifies in editor */
-	UPROPERTY()
+	UPROPERTY(meta = (ExcludeFromHash))
 	FGuid Guid;
 #endif // WITH_EDITORONLY_DATA
 
