@@ -263,7 +263,7 @@ namespace AutomationTool.DeviceReservation
 			public string DeviceName { get; set; }
 			public Tags Tags { get; set; }
 		}
-		
+
 		public class Tags
 		{
 			public enum Type
@@ -339,7 +339,7 @@ namespace AutomationTool.DeviceReservation
 			/// Devices that do not have this tag will not be reserved
 			/// </summary>
 			private List<string> Required { get; set; } = new List<string>();
-			
+
 			/// <summary>
 			/// Devices that have this tag will be selected over devices that do not, provided at least one is available
 			/// </summary>
@@ -362,19 +362,19 @@ namespace AutomationTool.DeviceReservation
 				       $"Undesired: {(UndesiredTags == null ? string.Empty : string.Join(", ", UndesiredTags))}\n" +
 				       $"Blocked: {(BlockedTags == null ? string.Empty : string.Join(", ", BlockedTags))}";
 			}
-			
+
 			public override bool Equals(object OtherObj)
 			{
 				if (ReferenceEquals(OtherObj, null))
 				{
 					return false;
 				}
-				
+
 				if (ReferenceEquals(this, OtherObj))
 				{
 					return true;
 				}
-				
+
 				return OtherObj is Tags Other && Other.ToString().Equals(ToString(), StringComparison.OrdinalIgnoreCase);
 			}
 
@@ -385,7 +385,7 @@ namespace AutomationTool.DeviceReservation
 
 			private void Add(string Tag, List<string> TagList)
 			{
-				if (!string.IsNullOrEmpty(Tag))
+				if (!string.IsNullOrWhiteSpace(Tag))
 				{
 					TagList.Add(FormatTag(Tag));
 				}

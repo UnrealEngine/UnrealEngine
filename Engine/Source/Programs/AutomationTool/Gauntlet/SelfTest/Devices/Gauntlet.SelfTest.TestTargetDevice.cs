@@ -18,7 +18,7 @@ namespace Gauntlet.SelfTest
 
 			// Device should reboot (or pretend it did)
 			CheckResult(TestDevice.Reboot(), "Failed to reboot device");
-		
+
 			// Device should connect
 			CheckResult(TestDevice.Connect() && TestDevice.IsConnected, "Failed to connect to device");
 
@@ -239,11 +239,13 @@ namespace Gauntlet.SelfTest
 						{
 							string ActualTags = Device.Tags == null ? "<Null>" : "<Empty>";
 							FailedReservations.Add(Constraint, $"Device missing tags. Expected : {ExpectedDeviceTags} | Actual: {ActualTags}");
+							continue;
 						}
 
 						if (Device.Tags.Count > 1)
 						{
 							FailedReservations.Add(Constraint, $"Device unexpected tags. Expected : {ExpectedDeviceTags} | Actual: {string.Join(", ", Device.Tags)}");
+							continue;
 						}
 
 						string ActualDeviceTags = Device.Tags[0];

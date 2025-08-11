@@ -134,7 +134,7 @@ namespace Gauntlet
 				&& Other.Model.Equals(Model, StringComparison.InvariantCultureIgnoreCase)
 				&& Other.DeviceName.Equals(DeviceName, StringComparison.InvariantCultureIgnoreCase)
 				&& Other.PerfSpec == PerfSpec
-				&& (Other.Tags == null && Tags == null) || (Other.Tags != null && Other.Tags.Equals(Tags));
+				&& ((Other.Tags == null && Tags == null) || (Other.Tags != null && Other.Tags.Equals(Tags)));
 		}
 
 		public override bool Equals(object Obj)
@@ -186,6 +186,10 @@ namespace Gauntlet
 			if (DeviceName != string.Empty)
 			{
 				Value = string.Format("{0}:{1}", Value, DeviceName);
+			}
+			if (Tags != null)
+			{
+				Value = string.Format("{0}:{1}", Value, Tags.ToString());
 			}
 			return Value;
 		}
