@@ -100,14 +100,14 @@ void FInitOrValidateUStruct::SetSuperStruct(UClass* SuperStruct) const
 	}
 }
 
-void FInitOrValidateUVerseStruct::SetVerseClassFlags(uint32 ClassFlags, bool bSetFlags, const TCHAR* What) const
+void FInitOrValidateUVerseStruct::SetVerseClassFlags(EVerseClassFlags ClassFlags, bool bSetFlags, const TCHAR* What) const
 {
 	UVerseStruct* VerseStruct = GetUVerseStruct();
-	uint32 Value = bSetFlags ? ClassFlags : 0;
+	EVerseClassFlags Value = bSetFlags ? ClassFlags : EVerseClassFlags::None;
 
 	if (bIsValidating)
 	{
-		CheckValueMismatch((VerseStruct->VerseClassFlags & ClassFlags) != 0, Value != 0, TEXT("VerseStructFlag"), What);
+		CheckValueMismatch((VerseStruct->VerseClassFlags & ClassFlags) != EVerseClassFlags::None, Value != EVerseClassFlags::None, TEXT("VerseClassFlag"), What);
 	}
 	else
 	{
@@ -115,10 +115,10 @@ void FInitOrValidateUVerseStruct::SetVerseClassFlags(uint32 ClassFlags, bool bSe
 	}
 }
 
-void FInitOrValidateUVerseStruct::ForceVerseClassFlags(uint32 ClassFlags, bool bSetFlags) const
+void FInitOrValidateUVerseStruct::ForceVerseClassFlags(EVerseClassFlags ClassFlags, bool bSetFlags) const
 {
 	UVerseStruct* VerseStruct = GetUVerseStruct();
-	uint32 Value = bSetFlags ? ClassFlags : 0;
+	EVerseClassFlags Value = bSetFlags ? ClassFlags : EVerseClassFlags::None;
 	VerseStruct->VerseClassFlags = (VerseStruct->VerseClassFlags & ~ClassFlags) | Value;
 }
 
@@ -147,26 +147,26 @@ void FInitOrValidateUClass::SetClassFlagsNoValidate(EClassFlags ClassFlags, bool
 	}
 }
 
-void FInitOrValidateUVerseClass::SetVerseClassFlags(uint32 ClassFlags, bool bSetFlags, const TCHAR* What) const
+void FInitOrValidateUVerseClass::SetVerseClassFlags(EVerseClassFlags ClassFlags, bool bSetFlags, const TCHAR* What) const
 {
 	UVerseClass* VerseClass = GetUVerseClass();
-	uint32 Value = bSetFlags ? ClassFlags : 0;
+	EVerseClassFlags Value = bSetFlags ? ClassFlags : EVerseClassFlags::None;
 
 	if (bIsValidating)
 	{
-		CheckValueMismatch((VerseClass->SolClassFlags & ClassFlags) != 0, Value != 0, TEXT("VerseClassFlag"), What);
+		CheckValueMismatch((VerseClass->VerseClassFlags & ClassFlags) != EVerseClassFlags::None, Value != EVerseClassFlags::None, TEXT("VerseClassFlag"), What);
 	}
 	else
 	{
-		VerseClass->SolClassFlags = (VerseClass->SolClassFlags & ~ClassFlags) | Value;
+		VerseClass->VerseClassFlags = (VerseClass->VerseClassFlags & ~ClassFlags) | Value;
 	}
 }
 
-void FInitOrValidateUVerseClass::ForceVerseClassFlags(uint32 ClassFlags, bool bSetFlags) const
+void FInitOrValidateUVerseClass::ForceVerseClassFlags(EVerseClassFlags ClassFlags, bool bSetFlags) const
 {
 	UVerseClass* VerseClass = GetUVerseClass();
-	uint32 Value = bSetFlags ? ClassFlags : 0;
-	VerseClass->SolClassFlags = (VerseClass->SolClassFlags & ~ClassFlags) | Value;
+	EVerseClassFlags Value = bSetFlags ? ClassFlags : EVerseClassFlags::None;
+	VerseClass->VerseClassFlags = (VerseClass->VerseClassFlags & ~ClassFlags) | Value;
 }
 
 bool FInitOrValidateUVerseClass::AddInterface(UClass* InterfaceClass, EAddInterfaceType InterfaceType)

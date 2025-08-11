@@ -58,6 +58,11 @@ void FStructuredArchiveVisitor::Visit(uint8& Value, const TCHAR* ElementName)
 	Slot(ElementName) << Value;
 }
 
+void FStructuredArchiveVisitor::Visit(uint16& Value, const TCHAR* ElementName)
+{
+	Slot(ElementName) << Value;
+}
+
 void FStructuredArchiveVisitor::Visit(int32& Value, const TCHAR* ElementName)
 {
 	Slot(ElementName) << Value;

@@ -85,7 +85,7 @@ UVerseStruct* VTupleType::CreateUStruct(FRunningContext Context, UPackage* Packa
 	UVerseStruct* UeStruct = NewObject<UVerseStruct>(Package, FName(MangledName->AsStringView()), RF_Public /* | RF_Transient*/);
 	AddUStruct(Context, Package, UeStruct);
 
-	UeStruct->VerseClassFlags |= VCLASS_Tuple;
+	UeStruct->VerseClassFlags |= EVerseClassFlags::Tuple;
 
 #if WITH_EDITOR
 	UeStruct->SetMetaData(TEXT("IsBlueprintBase"), TEXT("false"));
