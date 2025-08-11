@@ -193,6 +193,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UAF", meta=(DisplayName = "Get Module Handle"))
 	UAF_API FAnimNextModuleHandle BlueprintGetModuleHandle() const;
 
+	UAF_API TObjectPtr<UAnimNextModule> GetModule() const;
+
 private:
 	UAF_API void SetModule(TObjectPtr<UAnimNextModule> InModule);
 

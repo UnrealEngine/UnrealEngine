@@ -490,3 +490,8 @@ bool UAnimNextComponent::IsModuleValid()
 {
 	return ModuleHandle.IsValid();
 }
+
+TObjectPtr<UAnimNextModule> UAnimNextComponent::GetModule() const
+{
+	return Module;
+}
