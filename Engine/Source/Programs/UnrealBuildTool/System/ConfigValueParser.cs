@@ -54,11 +54,6 @@ namespace UnrealBuildTool
 						Result = DoubleValue;
 						return true;
 					}
-					else if (T == typeof(Guid) && TryParse(Line, out Guid GuidValue))
-					{
-						Result = GuidValue;
-						return true;
-					}
 
 					throw new Exception($"Cannot parse \"{Line}\" for primitive type {T}");
 				}
@@ -100,6 +95,16 @@ namespace UnrealBuildTool
 						Result = ResultArray;
 						return true;
 					}
+				}
+				else if (T == typeof(Guid))
+				{
+					if (TryParse(Line, out Guid GuidValue))
+					{
+						Result = GuidValue;
+						return true;
+					}
+
+					throw new Exception($"Cannot parse Guid from {Line}");
 				}
 				else if (T.IsGenericType)
 				{
@@ -234,11 +239,6 @@ namespace UnrealBuildTool
 							Result = null;
 							return false;
 						}
-					}
-					else if (Field.Attributes.HasFlag(System.Reflection.FieldAttributes.HasDefault))
-					{
-						// value has a default
-						continue;
 					}
 
 					// NB. We allow uninitialized values in structs/classes - it may be expected & ini saving omits empty strings etc.
