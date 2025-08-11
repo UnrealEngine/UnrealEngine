@@ -190,7 +190,7 @@ namespace AlgoImpl
 		Handle = 0;
 		for (const ElementType& Element : UniqueRange)
 		{
-			const auto& DependenciesInput = Invoke(GetElementDependencies, Element);
+			const auto& DependenciesInput = ::Invoke(GetElementDependencies, Element);
 			TArray<FKahnHandle>& UniqueElementDependencies = Dependencies[Handle];
 
 			for (const ElementType& Dependency : DependenciesInput)
