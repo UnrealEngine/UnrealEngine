@@ -26,6 +26,11 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "BodyIntersectIKOp",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "RelativeBodyAnimUtils",
 			"Type": "Editor",
 			"LoadingPhase": "Default"

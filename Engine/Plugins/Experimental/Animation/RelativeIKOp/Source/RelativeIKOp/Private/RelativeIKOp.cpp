@@ -29,7 +29,7 @@ const UClass* FIKRetargetRelativeIKOpSettings::GetControllerType() const
 
 void FIKRetargetRelativeIKOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
-	static TArray<FName> PropertiesToIgnore = {"SourcePhysicsAsset", "TargetPhysicsAsset", "DomainBodies", "ContactBodies", "IntersectBodies"};
+	static TArray<FName> PropertiesToIgnore = {"SourcePhysicsAssetOverride", "TargetPhysicsAssetOverride", "DomainBodies", "ContactBodies"};
 	FIKRetargetOpBase::CopyStructProperties(
 		FIKRetargetRelativeIKOpSettings::StaticStruct(),
 		InSettingsToCopyFrom,
@@ -57,7 +57,7 @@ bool FIKRetargetRelativeIKOp::Initialize(
 	if (!ParentRigOp || ParentRigOp->Settings.IKRigAsset == nullptr)
 	{
 		InLog.LogWarning( FText::Format(
-		LOCTEXT("MissingIKRig", "{0}, is missing an IK rig. No chains can be retargeted. "), FText::FromName(GetName())));
+		LOCTEXT("MissingIKRig", "{0}, is missing an IK rig. No goals can be updated. "), FText::FromName(GetName())));
 		return false;
 	}
 
@@ -359,59 +359,6 @@ void FIKRetargetRelativeIKOp::Run(
 				IKGoal->PositionAlpha = 1.0;
 				IKGoal->PositionSpace = EIKRigGoalSpace::Component;
 			}
-
-			// Sphere-capsule intersection goal deltas
-			if (Settings.bTestIntersectionFixup)
-			{
-				FKShapeElem* BodyShape = FindBodyShape(TargetPhysicsAsset, TargetBoneName);
-				double BodyRadius = CalcShapeSmallRadius(BodyShape);
-				FVector LocalOffset = BodyShape->GetTransform().GetLocation();
-				FVector BodyOffset = OutTargetGlobalPose[TargetBoneIdx].TransformVector(LocalOffset);
-				FVector BodyLocation = IKGoal->Position + BodyOffset;
-				if (FMath::IsNearlyZero(BodyRadius))
-				{
-					continue;
-				}
-				
-				for (FName BodyName : Settings.IntersectBodies)
-				{
-					if (TargetBoneName == BodyName)
-					{
-						continue;
-					}
-					
-					if (!CacheTargetSkelIndices.Contains(BodyName))
-					{
-						continue;
-					}
-					
-					int32 BodyPoseIdx = CacheTargetSkelIndices[BodyName];
-					FTransform BodyTfm = OutTargetGlobalPose[BodyPoseIdx];
-					FKShapeElem* ShapeElem = FindBodyShape(TargetPhysicsAsset, BodyName);
-					if (!ShapeElem)
-					{
-						continue;
-					}
-
-					FVector DeltaDir = FVector::ZeroVector;
-					double Dist = CalcIntersectionDelta(BodyLocation, BodyRadius, BodyTfm, ShapeElem, DeltaDir);
-					if (Dist > 0.0)
-					{
-						BodyLocation += Dist * DeltaDir;
-					}
-				}
-				IKGoal->Position = BodyLocation - BodyOffset;
-			}
-#if WITH_EDITOR
-			if (Settings.bEnableDebugDraw)
-			{
-				FKShapeElem* BodyShape = FindBodyShape(TargetPhysicsAsset, TargetBoneName);
-				double BodyRadius = CalcShapeSmallRadius(BodyShape);
-				FVector LocalOffset = BodyShape->GetTransform().GetLocation();
-				FVector BodyOffset = OutTargetGlobalPose[TargetBoneIdx].TransformVector(LocalOffset);
-				LocalDebugInfo.TestSpheres.Emplace(IKGoal->Position+BodyOffset, BodyRadius);
-			}
-#endif //WITH_EDITOR
 		}
 	}
 
@@ -424,7 +371,6 @@ void FIKRetargetRelativeIKOp::Run(
 		DebugDrawInfo.PairRetargetInfo = LocalDebugInfo.PairRetargetInfo;
 		DebugDrawInfo.SourcePairVerts = LocalDebugInfo.SourcePairVerts;
 		DebugDrawInfo.TargetPairVerts = LocalDebugInfo.TargetPairVerts;
-		DebugDrawInfo.TestSpheres = LocalDebugInfo.TestSpheres;
 
 		// Cache debug info for source bodies
 		DebugDrawInfo.SourceBodyInfo.Reset(CacheSourceEffectBones.Num());
@@ -548,93 +494,6 @@ double FIKRetargetRelativeIKOp::CalcLineSphereIntersect(const FVector& Center, d
 	double c = LocPt.SquaredLength() - Radius*Radius;
 
 	return (-b + FMath::Sqrt(b*b - a*c)) / a;
-}
-
-double FIKRetargetRelativeIKOp::CalcIntersectionDelta(const FVector& TargetPoint, double TargetRadius, const FTransform& ShapeTfm, FKShapeElem* ShapeElem, FVector& OutDeltaDir)
-{
-	if (!ShapeElem)
-	{
-		return -1.0;
-	}
-
-	float Dist = 0.0f;
-	FVector ClosestPoint;
-	switch (ShapeElem->GetShapeType())
-	{
-	case EAggCollisionShape::Sphere:
-		{
-			FKSphereElem* SphereElem = static_cast<FKSphereElem*>(ShapeElem);
-			Dist = SphereElem->GetClosestPointAndNormal(TargetPoint, ShapeTfm, ClosestPoint, OutDeltaDir);
-			break;
-		}
-
-	case EAggCollisionShape::Sphyl:
-		{
-			FKSphylElem* CapsuleElem = static_cast<FKSphylElem*>(ShapeElem);
-			Dist = CapsuleElem->GetClosestPointAndNormal(TargetPoint, ShapeTfm, ClosestPoint, OutDeltaDir);
-			break;
-		}
-
-	// case EAggCollisionShape::Box:
-	// 	{
-	// 		const FKBoxElem* BoxElem = static_cast<const FKBoxElem*>(ShapeElem);
-	// 		Dist = BoxElem->GetClosestPointAndNormal(TargetPoint, ShapeTfm, ClosestPoint, OutDeltaDir);
-	// 		break;
-	// 	}
-
-	default:
-		{
-			return -1.0;
-		}
-	}
-
-	return TargetRadius - Dist;
-}
-
-double FIKRetargetRelativeIKOp::CalcShapeSmallRadius(FKShapeElem* ShapeElem)
-{
-	switch (ShapeElem->GetShapeType())
-	{
-	case EAggCollisionShape::Sphere:
-		{
-			FKSphereElem* SphereElem = static_cast<FKSphereElem*>(ShapeElem);
-			return SphereElem->Radius;
-		}
-
-	case EAggCollisionShape::Sphyl:
-		{
-			FKSphylElem* CapsuleElem = static_cast<FKSphylElem*>(ShapeElem);
-			return CapsuleElem->Radius;
-		}
-
-	default:
-		{
-			return 0.0;
-		}
-	}
-}
-
-double FIKRetargetRelativeIKOp::CalcShapeAvgRadius(FKShapeElem* ShapeElem)
-{
-	switch (ShapeElem->GetShapeType())
-	{
-	case EAggCollisionShape::Sphere:
-		{
-			FKSphereElem* SphereElem = static_cast<FKSphereElem*>(ShapeElem);
-			return SphereElem->Radius;
-		}
-
-	case EAggCollisionShape::Sphyl:
-		{
-			FKSphylElem* CapsuleElem = static_cast<FKSphylElem*>(ShapeElem);
-			return CapsuleElem->Radius + 0.25*CapsuleElem->Length;
-		}
-
-	default:
-		{
-			return 0.0;
-		}
-	}
 }
 
 FTransform FIKRetargetRelativeIKOp::CalcReferenceShapeScale3D(FKShapeElem* ShapeElem)
@@ -811,11 +670,6 @@ void FIKRetargetRelativeIKOp::UpdateCacheSkelInfo(const FRetargetSkeleton& InSou
 	{
 		UpdateAllBoneMaps(SourceBodyName);
 	}
-
-	for (FName TargetBodyName : Settings.IntersectBodies)
-	{
-		UpdateTargetBoneMap(TargetBodyName);
-	}
 }
 
 
@@ -991,7 +845,7 @@ void FIKRetargetRelativeIKOp::DebugDraw(
 		{
 			DebugDrawBodies(InPDI, SourceNoScaleTfm, SourceScale, Settings.SourcePhysicsAssetOverride, DebugDrawInfo.SourceBodyInfo);
 		}
-		if (Settings.SourcePhysicsAssetOverride)
+		if (Settings.TargetPhysicsAssetOverride)
 		{
 			DebugDrawBodies(InPDI, InComponentTransform, InComponentScale, Settings.TargetPhysicsAssetOverride, DebugDrawInfo.TargetBodyInfo);
 		}
@@ -1007,15 +861,6 @@ void FIKRetargetRelativeIKOp::DebugDraw(
 	{
 		// Show IK Goals (and contribs)
 		DebugDrawGoalContributions(InPDI, InComponentTransform, InComponentScale, DebugDrawInfo.TargetGoals);
-	}
-
-	if (Settings.bDebugDrawIntersectionSpheres)
-	{
-		for ( const auto& Sphere : DebugDrawInfo.TestSpheres )
-		{
-			FVector Center = InComponentTransform.TransformVector(Sphere.Get<0>());
-			DrawWireSphere(InPDI, Center, FLinearColor::Red, Sphere.Get<1>()*InComponentScale, 25, SDPG_Foreground);
-		}
 	}
 }
 
@@ -1183,8 +1028,6 @@ void FIKRetargetRelativeIKOp::ResetDebugInfo()
 	
 	DebugDrawInfo.SourceBodyInfo.Reset();
 	DebugDrawInfo.TargetBodyInfo.Reset();
-	
-	DebugDrawInfo.TestSpheres.Reset();
 	
 	DebugDrawInfo.PairRetargetInfo.Reset();
 	DebugDrawInfo.TargetGoals.Reset();

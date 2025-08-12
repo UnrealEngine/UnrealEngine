@@ -64,10 +64,6 @@ struct FDebugRelativeIKDrawInfo
 	TArray<FDebugDrawBodyInfo> SourceBodyInfo;
 	TArray<FDebugDrawBodyInfo> TargetBodyInfo;
 
-	// Intersect info
-	// TArray<FTransform> TargetIntersectTfms;
-	TArray<TTuple<FVector,double>> TestSpheres;
-
 	// Debug info for retarget pairs
 	TArray<FDebugRelativeTargetPairSpace> PairRetargetInfo;
 	// Final goal points with contributions
@@ -102,10 +98,6 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// Physics body names that should be moved (IK goals) to maintain relative spatial relationships
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Pairs", meta=(ReinitializeOnEdit))
 	TArray<FName> ContactBodies;
-
-	// Physics body names to do trivial intersection against Contact Bodies
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Pairs", meta=(ReinitializeOnEdit))
-	TArray<FName> IntersectBodies;
 	
 	// Maximum distance for which body pair info is baked
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0.1"))
@@ -159,10 +151,6 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDebugDrawPhysicsBodies = false;
 
-	// Display source and target physics bodies for baked data
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
-	bool bDebugDrawIntersectionSpheres = false;
-
 	// Run op and display debug info but DON'T update IK Goals
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDryRun = false;
@@ -174,10 +162,6 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// Dial back distance weighting based on feasibility length of target bone chain
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
 	bool bTestFeasibilityWeight = true;
-
-	// Move goals to avoid intersection with bodies in Intersect Bodies list
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
-	bool bTestIntersectionFixup = true;
 
 	// Use rotation-invariant space for physics body components on source/target
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
@@ -234,13 +218,8 @@ private:
 	FName ApplyBodyMap(FName BodyName);
 	void UpdateCacheChainInfo(const TArray<FTransform>& TargetPose, FName BoneName);
 	void ComputeFeasibilityRange(FDoubleInterval& OutFeasibleRange, FName BoneName, FVector BoneChainOffset, FVector TargetRelativeToBoneV, FVector TargetRelativeToOpposeBoneV);
-	// void FixupSphereIntersections();
 
 	static double CalcLineSphereIntersect(const FVector& Center, double Radius, const FVector& StartPoint, const FVector& EndPoint);
-	static double CalcIntersectionDelta(const FVector&  TargetPoint, double TargetRadius, const FTransform& ShapeTfm, FKShapeElem* ShapeElem, FVector& OutDeltaDir);
-	
-	static double CalcShapeSmallRadius(FKShapeElem* ShapeElem);
-	static double CalcShapeAvgRadius(FKShapeElem* ShapeElem);
 
 	static FTransform CalcReferenceShapeScale3D(FKShapeElem* ShapeElem);
 	static FTransform GetBodyRotation(const UPhysicsAsset* PhysAsset, FName BoneName);
