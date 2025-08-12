@@ -208,8 +208,8 @@ void CDefinition::SetName(const CSymbol& NewName)
         {
             _EnclosingScope.GetProgram()._SymbolMap.Remove(OldName);
         }
-        _EnclosingScope.GetProgram()._SymbolMap.FindOrInsert(NewName)._Value.Add(this);
     }
+    _EnclosingScope.GetProgram()._SymbolMap.FindOrInsert(NewName)._Value.Add(this);
 
     _Name = NewName;
 }
