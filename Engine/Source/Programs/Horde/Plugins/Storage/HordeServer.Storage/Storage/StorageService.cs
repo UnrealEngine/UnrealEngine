@@ -783,29 +783,30 @@ namespace HordeServer.Storage
 
 		#region Blobs
 
-		/// <inheritdoc/>
 		internal async Task<BlobInfo> AddBlobAsync(NamespaceId namespaceId, BlobLocator locator, IReadOnlyCollection<BlobLocator> imports, List<AliasInfo>? exports = null, CancellationToken cancellationToken = default)
 		{
 			List<ObjectId> importIds = await FindOrAddShadowBlobsAsync(namespaceId, imports, cancellationToken);
 
 			FilterDefinition<BlobInfo> insertFilter =
 				Builders<BlobInfo>.Filter.Eq(x => x.NamespaceId, namespaceId) &
-				Builders<BlobInfo>.Filter.Eq(x => x.Path, locator.ToString()) &
-				Builders<BlobInfo>.Filter.Eq(x => x.Shadow, true);
-
+				Builders<BlobInfo>.Filter.Eq(x => x.Path, locator.ToString());
+			
 			UpdateDefinition<BlobInfo> insertUpdate = Builders<BlobInfo>.Update
-				.Unset(x => x.Shadow);
+				.Unset(x => x.Shadow)
+				.SetOnInsert(x => x.NamespaceId, namespaceId)  // Set these only on insert
+				.SetOnInsert(x => x.Path, locator.ToString());
 
 			if (importIds.Count > 0)
 			{
 				insertUpdate = insertUpdate.Set(x => x.Imports, importIds);
 			}
-			if (exports != null && exports.Count > 0)
+			if (exports is { Count: > 0 })
 			{
 				insertUpdate = insertUpdate.Set(x => x.Aliases, exports);
 			}
-
-			BlobInfo blobInfo = await _blobCollection.FindOneAndUpdateAsync(insertFilter, insertUpdate, new FindOneAndUpdateOptions<BlobInfo, BlobInfo> { IsUpsert = true, ReturnDocument = ReturnDocument.After }, cancellationToken);
+			
+			FindOneAndUpdateOptions<BlobInfo,BlobInfo> options = new () { IsUpsert = true, ReturnDocument = ReturnDocument.After };
+			BlobInfo blobInfo = await _blobCollection.FindOneAndUpdateAsync(insertFilter, insertUpdate, options, cancellationToken);
 			_logger.LogDebug("Created blob {BlobId} at {Path} ({NumImports} imports)", blobInfo.Id, blobInfo.Path, imports.Count);
 			return blobInfo;
 		}
