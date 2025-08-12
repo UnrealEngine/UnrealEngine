@@ -231,6 +231,7 @@ public:
 	bool DisableFileWrite = false;
 	bool KeepInput = false;
 	TArray<FString> DebugSourceFiles;
+	FString DumpDebugInfoPathOverride;
 
 	FWorkLoop(const TCHAR* ParentProcessIdText,const TCHAR* InWorkingDirectory,const TCHAR* InInputFilename,const TCHAR* InOutputFilename, TMap<FName, uint32>& InFormatVersionMap)
 	:	ParentProcessId(FCString::Atoi(ParentProcessIdText))
@@ -270,6 +271,10 @@ public:
 					// debug source files are given as relative paths from working directory, make them absolute here and normalize
 					DebugSourceFile = InWorkingDirectory / DebugSourceFile;
 				}
+			}
+			else if (Switch.StartsWith(TEXT("DumpDebugInfoPath=")))
+			{
+				DumpDebugInfoPathOverride = FString(Switch.RightChop(18));
 			}
 		}
 	}
@@ -715,6 +720,11 @@ private:
 				Job.Input.DebugInfoFlags &= EShaderDebugInfoFlags::CompileFromDebugUSF;
 				FString DebugSource;
 				bool bSuccess = FFileHelper::LoadFileToString(DebugSource, SourcePath);
+
+				if (!DumpDebugInfoPathOverride.IsEmpty())
+				{
+					Job.Input.DumpDebugInfoPath = DumpDebugInfoPathOverride;
+				}
 
 				if (bSuccess)
 				{
