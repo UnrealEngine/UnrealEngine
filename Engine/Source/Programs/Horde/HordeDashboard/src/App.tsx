@@ -46,6 +46,7 @@ import { preloadFonts } from './styles/Styles';
 import { darkTheme } from './styles/darkTheme';
 import { lightTheme } from './styles/lightTheme';
 import { ErrorBar } from './components/error/ErrorBar';
+import { BuildHealthView } from './components/buildhealth/BuildhealthView';
 
 let router: any;
 
@@ -165,6 +166,7 @@ const Main: React.FC = () => {
                { path: "audit/job/:jobId", element: <AuditLogView /> },
                { path: "audit/template/:streamId/:templateId", element: <AuditLogView /> },
                { path: "automation", element: <AutomationView /> },
+               { path: "buildhealth", element: <BuildHealthView/> },
                { path: "tools", element: <ToolView /> },
                { path: "lease/:leaseId", element: <DebugView /> },
                { path: "docs", element: <DocView /> },

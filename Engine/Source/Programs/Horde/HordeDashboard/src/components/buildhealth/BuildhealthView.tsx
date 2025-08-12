@@ -1,0 +1,516 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+import { Dropdown, DropdownMenuItemType, IDropdownOption, Label, Slider, Stack, TooltipHost } from "@fluentui/react";
+import { useWindowSize } from "../../base/utilities/hooks";
+import { getHordeStyling } from "../../styles/Styles";
+import { Breadcrumbs } from "../Breadcrumbs";
+import { TopNav } from "../TopNav";
+import { StepOutcomeView } from "../buildhealth/stepoutcome/StepOutcome";
+import { useEffect, useMemo, useState } from "react";
+import { GetProjectResponse, GetStreamResponse } from "horde/backend/Api";
+import { observer } from "mobx-react-lite";
+import { useLocation, useNavigate } from "react-router";
+import { Text } from '@fluentui/react';
+import { BuildHealthDataHandler, DataHandlerRefreshRequest, expandRefreshRequest } from "./BuildHealthDataHandler";
+import { BuildHealthOptionsController, BuildHealthOptionsState, loadBuildHealthOptionsFromParams, parseBuildHealthQueryParams } from "./BuildHealthOptions";
+import { encodeStepKey, encodeTemplateKey } from "./BuildHealthUtilities";
+import { KEY_SEPARATOR, PARAMETER_KEY_PREFIX, StepRefData, TemplateRefData } from "./BuildHealthDataTypes";
+
+// #region -- Dropdown Components --
+
+// #region -- Dropdown Data Types --
+
+type BuildHealthOptionData = {
+    id: string,
+    text: string,
+    group?: string
+}
+
+type BuildHealthOptionList = {
+    items: BuildHealthOptionData[]
+    label: string,
+    toolTip: string
+}
+
+// #endregion -- Dropdown Data Types --
+
+
+// #region -- Base Dropdown Components --
+
+/**
+ * React Component that is a single select drop down.
+ * @returns React Component.
+ */
+const BasicListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController, param: BuildHealthOptionList, disabled?: boolean, selectedKey?: string, request: DataHandlerRefreshRequest, onChange: (option: IDropdownOption<BuildHealthOptionData>) => void }> = function ConstructBasicListParamater({ param, buildHealthOptions, selectedKey, request, onChange }) {
+    const key = `${PARAMETER_KEY_PREFIX}${KEY_SEPARATOR}${param.label}`;
+    const changeVersion = buildHealthOptions.optionsChangeVersion;
+    const doptions: IDropdownOption<BuildHealthOptionData>[] = [];
+
+    param.items.forEach((item) => {
+        doptions.push({
+            key: item.id,
+            text: item.text,
+        });
+    });
+
+    return (<Dropdown id={changeVersion.toString() + key}
+        key={key}
+        label={param.label}
+        options={doptions}
+        dropdownWidth={200}
+        selectedKey={selectedKey}
+        placeholder={"Select option"}
+        onChange={(_ev, option) => {
+            let castedOption = option as IDropdownOption<BuildHealthOptionData>;
+            if (!castedOption) {
+                return;
+            }
+            onChange(castedOption as IDropdownOption<BuildHealthOptionData>);
+        }}
+        onDismiss={() => {
+            handler.requestHierarchicalRefresh(request);
+            buildHealthOptions.synchronizeDerivedKeys();
+        }}
+    />);
+};
+
+/**
+ * React Component that is a multi select drop down.
+ * @returns React Component.
+ */
+const MultiListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController, param: BuildHealthOptionList, disabled?: boolean, selectedKeys: string[], request: DataHandlerRefreshRequest, onChange: (option: IDropdownOption<BuildHealthOptionData>) => void }> = function ConstructMultilistParamter({ param, buildHealthOptions, selectedKeys, request, onChange }) {
+    const changeVersion = buildHealthOptions.optionsChangeVersion;
+    const { modeColors } = getHordeStyling();
+    const key = `${PARAMETER_KEY_PREFIX}${KEY_SEPARATOR}${param.label}`;// + `_${options.currentRenderKey}`;
+    const gset: Set<string> = new Set();
+
+    param.items.forEach(item => {
+        if (!item.group) {
+            item.group = "__nogroup";
+        }
+        if (item.group) {
+            gset.add(item.group);
+        }
+    });
+
+    const groups = Array.from(gset).sort((a, b) => a.localeCompare(b));
+
+    const doptions: IDropdownOption[] = [];
+
+    groups.forEach(group => {
+
+        if (group !== "__nogroup") {
+            doptions.push({
+                key: `group_${group}`,
+                text: group,
+                itemType: DropdownMenuItemType.Header
+            });
+        }
+
+        const dupes = new Map<string, number>();
+
+        param.items.forEach(item => {
+            const v = dupes.get(item.text);
+            dupes.set(item.text, !v ? 1 : v + 1);
+        });
+
+        param.items.forEach(item => {
+            if (item.group === group) {
+                const key = item.id;
+                doptions.push({
+                    key: key,
+                    data: item,
+                    text: (item.group !== "__nogroup" && dupes.get(item.text)! > 1) ? `${item.text} - ${item.group}` : item.text,
+                });
+            }
+        });
+    });
+
+    return (
+        <Dropdown id={changeVersion.toString() + key}
+            key={key}
+            placeholder={"Select options"}
+            dropdownWidth={300}
+            styles={{
+                callout: {
+                    selectors: {
+                        ".ms-Callout-main": {
+                            padding: "4px 4px 12px 12px",
+                            overflow: "auto",
+                        }
+                    }
+                },
+                dropdownItemHeader: { fontSize: 12, color: modeColors.text },
+                dropdownOptionText: { fontSize: 12 },
+                dropdownItem: {
+                    minHeight: 18, lineHeight: 18, selectors: {
+                        '.ms-Checkbox-checkbox': {
+                            width: 14,
+                            height: 14,
+                            fontSize: 11
+                        }
+                    }
+                },
+                dropdownItemSelected: {
+                    minHeight: 18, lineHeight: 18, backgroundColor: "inherit",
+                    selectors: {
+                        '.ms-Checkbox-checkbox': {
+                            width: 14,
+                            height: 14,
+                            fontSize: 11
+                        }
+                    }
+                }
+            }}
+            label={param.label}
+            selectedKeys={selectedKeys}
+            onChange={(_ev, option) => {
+                let castedOption = option as IDropdownOption<BuildHealthOptionData>;
+                if (!castedOption) {
+                    return;
+                }
+                onChange(castedOption);
+            }}
+            onDismiss={() => {
+                handler.requestHierarchicalRefresh(request);
+                buildHealthOptions.synchronizeDerivedKeys();
+            }}
+            multiSelect
+            options={doptions}
+        />);
+};
+
+// #endregion -- Base Dropdown Components --
+
+// #region -- Option Specific Dropdown Components --
+
+const ProjectDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController }> = observer(function ConstructProjectDropdownSingle({ handler, buildHealthOptions }) {
+    const projectDropdownParams: BuildHealthOptionList = {
+        label: "Select Project",
+        items: [
+        ],
+        toolTip: "Select an option from the dropdown."
+    };
+    projectDropdownParams.items = handler.projectsData.map((project: GetProjectResponse) => {
+        let listParam: BuildHealthOptionData = {
+            id: `${project.id}`,
+            text: project.name,
+        };
+
+        return listParam;
+    }).sort((a, b) => a.text.localeCompare(b.text));
+
+    let selectedProjectKey = Object.keys(buildHealthOptions.state.enabledProjects)[0] ?? undefined;
+
+    // Note: This may look odd, but there is really no reason to force a full hierarchy of project refresh; we just want to pulse streams
+    let request: DataHandlerRefreshRequest = expandRefreshRequest({ streams: true });
+
+    return (
+        <Stack>
+            <BasicListParameter handler={handler} buildHealthOptions={buildHealthOptions} param={projectDropdownParams} selectedKey={selectedProjectKey} request={request} onChange={(option: IDropdownOption<BuildHealthOptionData>) => {
+                const key = option.key as string;
+                buildHealthOptions.toggleSingleProject(key, option.text);
+            }} />
+        </Stack>
+    );
+});
+
+const ProjectDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController }> = observer(function ConstructProjectDropdown({ handler, buildHealthOptions }) {
+    const projectDropdownParams: BuildHealthOptionList = {
+        label: "Select Project",
+        items: [
+        ],
+        toolTip: "Select an option from the dropdown."
+    };
+
+    projectDropdownParams.items = handler.projectsData.map((project: GetProjectResponse) => {
+        let listParam: BuildHealthOptionData = {
+            id: `${PARAMETER_KEY_PREFIX}${KEY_SEPARATOR}${projectDropdownParams.label}${KEY_SEPARATOR}${project.id}`,
+            text: project.name,
+        };
+
+        return listParam;
+    }).sort((a, b) => a.text.localeCompare(b.text));
+
+    let selectedProjectKeys: string[] = Object.keys(buildHealthOptions.state.enabledProjects);
+    let request: DataHandlerRefreshRequest = expandRefreshRequest({ streams: true });
+
+    return (
+        <Stack>
+            <MultiListParameter handler={handler} buildHealthOptions={buildHealthOptions} param={projectDropdownParams} selectedKeys={selectedProjectKeys} request={request} onChange={(option: IDropdownOption<BuildHealthOptionData>) => {
+                const key = option.key as string;
+                const isSelected = !!option.selected;
+                buildHealthOptions.toggleProject(key, option.text, isSelected);
+            }} />
+        </Stack>
+    );
+});
+
+const StreamDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController }> = observer(function ConstructProjectDropdownSingle({ handler, buildHealthOptions }) {
+    const streamDropdownParams: BuildHealthOptionList = {
+        label: "Select Stream",
+        items: [
+        ],
+        toolTip: "Select an option from the dropdown."
+    };
+
+    streamDropdownParams.items = handler.streamsData.map((stream: GetStreamResponse) => {
+        let listParam: BuildHealthOptionData = {
+            id: stream.id,
+            text: stream.name,
+            group: stream.projectId,
+        };
+        return listParam;
+    }).sort((a, b) => a.text.localeCompare(b.text));
+
+    let selectedStreamKey: string = Object.keys(buildHealthOptions.state.enabledStreams)[0]!;
+    let request: DataHandlerRefreshRequest = expandRefreshRequest({ streams: true });
+    {
+        return streamDropdownParams.items.length > 0 && (
+            <Stack >
+                <BasicListParameter handler={handler} buildHealthOptions={buildHealthOptions} param={streamDropdownParams} selectedKey={selectedStreamKey} request={request} onChange={(option: IDropdownOption<BuildHealthOptionData>) => {
+                    const key = option.key as string;
+                    buildHealthOptions.toggleSingleStream(key, option.text);
+                }} />
+            </Stack>
+        );
+    }
+});
+
+const StreamDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController }> = observer(function ConstructProjectDropdown({ handler, buildHealthOptions }) {
+    const streamDropdownParams: BuildHealthOptionList = {
+        label: "Select Stream(s)",
+        items: [
+        ],
+        toolTip: "Select an option from the dropdown."
+    };
+
+    streamDropdownParams.items = handler.streamsData.map((stream: GetStreamResponse) => {
+        let listParam: BuildHealthOptionData = {
+            id: stream.id,
+            text: stream.name,
+            group: stream.projectId,
+        };
+        return listParam;
+    }).sort((a, b) => a.text.localeCompare(b.text));
+
+    let selectedStreamKeys: string[] = Object.keys(buildHealthOptions.state.enabledStreams);
+    let request: DataHandlerRefreshRequest = expandRefreshRequest({ streams: true });
+    {
+        return streamDropdownParams.items.length > 0 && (
+            <Stack>
+                <MultiListParameter handler={handler} buildHealthOptions={buildHealthOptions} param={streamDropdownParams} selectedKeys={selectedStreamKeys} request={request} onChange={(option: IDropdownOption<BuildHealthOptionData>) => {
+                    const key = option.key as string;
+                    const isSelected = !!option.selected;
+
+                    buildHealthOptions.toggleStream(key, option.text, isSelected);
+                }} />
+            </Stack>
+        );
+    }
+});
+
+const TemplateDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController }> = observer(function ConstructProjectDropdown({ handler, buildHealthOptions }) {
+    const templateDropdownParams: BuildHealthOptionList = {
+        label: "Select Template(s)",
+        items: [
+        ],
+        toolTip: "Select an option from the dropdown."
+    };
+
+    templateDropdownParams.items = handler.templatesData.map((template: TemplateRefData) => {
+        let listParam: BuildHealthOptionData = {
+            id: encodeTemplateKey(template),
+            text: template.name,
+            group: template.streamId,
+        };
+        return listParam;
+    }).sort((a, b) => a.text.localeCompare(b.text));
+
+    let selectedTemplateKeys: string[] = Object.keys(buildHealthOptions.state.enabledTemplates);
+    let request: DataHandlerRefreshRequest = expandRefreshRequest({ jobs: true });
+    {
+        return templateDropdownParams.items.length > 0 && (
+            <Stack id={`job_dropdown`}>
+                <MultiListParameter handler={handler} buildHealthOptions={buildHealthOptions} param={templateDropdownParams} selectedKeys={selectedTemplateKeys} request={request} onChange={(option: IDropdownOption<BuildHealthOptionData>) => {
+                    const key = option.key as string;
+                    const isSelected = !!option.selected;
+
+                    buildHealthOptions.toggleTemplate(key, option.text, isSelected);
+                }} />
+            </Stack>
+        );
+    }
+});
+
+const StepDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController }> = observer(function ConstructProjectDropdown({ handler, buildHealthOptions }) {
+    const stepDropdownParams: BuildHealthOptionList = {
+        label: "Select Step(s)",
+        items: [
+        ],
+        toolTip: "Select an option from the dropdown."
+    };
+
+    stepDropdownParams.items = handler.stepData.map((step: StepRefData) => {
+        let listParam: BuildHealthOptionData = {
+            id: encodeStepKey(step),
+            text: step.name,
+            group: step.templateId
+        };
+        return listParam;
+    }).sort((a, b) => a.text.localeCompare(b.text));
+
+    let selectedStepKeys: string[] = Object.keys(buildHealthOptions.state.enabledSteps);
+    let request: DataHandlerRefreshRequest = { steps: true };
+    {
+        return stepDropdownParams.items.length > 0 && (
+            <Stack id={`step_dropdown`}>
+                <MultiListParameter handler={handler} buildHealthOptions={buildHealthOptions} param={stepDropdownParams} selectedKeys={selectedStepKeys} request={request} onChange={(option: IDropdownOption<BuildHealthOptionData>) => {
+                    const key = option.key as string;
+                    const isSelected = !!option.selected;
+
+                    buildHealthOptions.toggleStep(key, option.text, isSelected);
+                }} />
+            </Stack>
+        );
+    }
+});
+
+// #endregion -- Option Specific Dropdown Components --
+
+// #endregion -- Dropdown Components --
+
+// #region -- Primary View Components --
+
+/**
+ * React Component used to manage the URL query params, and refresh it based on build health options. This is separate from the main component to scope rerenders to solely this component.
+ * @returns React Component.
+ */
+const BuildHealthUrlSync: React.FC<{ buildHealthController: BuildHealthOptionsController }> = function ConstrucBuildHealthSidebar({ buildHealthController }) {
+    const location = useLocation();
+    const navigate = useNavigate();
+
+    useEffect(() => {
+        const initializeFromUrl = async () => {
+            const params = parseBuildHealthQueryParams(location);
+            await loadBuildHealthOptionsFromParams(params, buildHealthController, handler);
+        };
+
+        initializeFromUrl();
+    }, []);
+    useEffect(() => {
+        const desiredSearch = buildHealthController.toNavigationQuery().toString();
+        if (desiredSearch && location.search !== `?${desiredSearch}`) {
+            navigate(`${location.pathname}?${desiredSearch}`, { replace: true });
+        }
+    }, [navigate, buildHealthController.optionsChangeVersion, location.pathname, location.search]);
+
+    return null;
+};
+
+/**
+ * React Component that represents the Build Health sidebar. All filters are present here.
+ * @returns React Component.
+ */
+const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController }> = function ConstrucBuildHealthSidebar({ handler, buildHealthOptions }) {
+    const { hordeClasses } = getHordeStyling();
+    const [jobCountFilter, setJobCountFilter] = useState<BuildCountFilter>({ numberBuilds: buildHealthOptions.state.stepOutcomeTotalJobs });
+
+    const updateJobCount = (value: number) => {
+        setJobCountFilter(prev => ({ ...prev, numberBuilds: value }));
+    };
+
+    const updateJobCountCommitted = (_event: any, value: number, _range?) => {
+        buildHealthOptions.setJobCount(value);
+    };
+
+    useEffect(() => {
+        if (buildHealthOptions.state.stepOutcomeTotalJobs) {
+            setJobCountFilter(prev => ({
+                ...prev,
+                numberBuilds: buildHealthOptions.state.stepOutcomeTotalJobs
+            }));
+        }
+    }, [buildHealthOptions.state.stepOutcomeTotalJobs]);
+
+    return (
+        <Stack style={{ minWidth: 300, maxWidth: 450, paddingRight: 18 }}>
+            <Stack className={hordeClasses.modal}>
+                <Stack>
+                    <Stack style={{ paddingTop: 0, paddingBottom: 4 }}>
+                        <Label>Step Outcome Filter</Label>
+                    </Stack>
+                    <ProjectDropdownSingle handler={handler} buildHealthOptions={buildHealthOptions} />
+                    <StreamDropdownSingle handler={handler} buildHealthOptions={buildHealthOptions} />
+                    <TemplateDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
+                    <StepDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
+                    <Stack>
+                        <Stack horizontal verticalAlign="center" tokens={{ childrenGap: 8 }}>
+                            <TooltipHost content="Adjust the maximum number of jobs per template to show.">
+                                <Label>Max Jobs:</Label>
+                            </TooltipHost>
+                            <Text>{jobCountFilter.numberBuilds}</Text>
+                        </Stack>
+                        <Slider min={0} max={90} value={jobCountFilter.numberBuilds} showValue={false} onChange={updateJobCount} onChanged={updateJobCountCommitted} styles={{ root: { width: 300 }, slideBox: { paddingLeft: 2 } }} />
+                    </Stack>
+                </Stack>
+            </Stack>
+        </Stack>
+    );
+};
+
+type BuildCountFilter = {
+    numberBuilds: number;
+}
+
+/**
+ * React Component representing the entire Build Health view.
+ * @returns React Component.
+ */
+export const BuildHealthView: React.FC = observer(function ConstructBuildHealthView() {
+    const windowSize = useWindowSize();
+    const { hordeClasses, modeColors } = getHordeStyling();
+
+    const filter = useMemo(() => ({
+        streams: buildHealthState.stepOutcomeEnabledStreamKeys,
+        jobs: buildHealthState.stepOutcomeEnabledJobKeys,
+        steps: buildHealthState.stepOutcomeEnabledStepKeys,
+        changelistCount: buildHealthState.stepOutcomeTotalJobs,
+    }), [
+        buildHealthState.stepOutcomeEnabledStreamKeys,
+        buildHealthState.stepOutcomeEnabledJobKeys,
+        buildHealthState.stepOutcomeEnabledStepKeys,
+        buildHealthState.stepOutcomeTotalJobs,
+    ]);
+
+    return (
+        <Stack className={hordeClasses.horde}>
+            <BuildHealthUrlSync buildHealthController={buildHealthController} />
+            <TopNav />
+            <Breadcrumbs items={[{ text: 'Build Health' }]} />
+            <Stack horizontal>
+                <div key={`windowsize_automationview_${windowSize.width}_${windowSize.height}`} style={{ width: 0, flexShrink: 0, backgroundColor: modeColors.background }} />
+                <Stack horizontalAlign="center" grow styles={{ root: { width: "100%", padding: 12, backgroundColor: modeColors.background } }}>
+                    <Stack styles={{ root: { width: "100%" } }}>
+                        <Stack horizontal styles={{ root: { minHeight: '85vh' } }} >
+                            <BuildHealthSidebar handler={handler} buildHealthOptions={buildHealthController} />
+                            <Stack id="parent-buildhealth-stepoutcome" grow style={{ overflowX: "auto", overflowY: "visible", minWidth: "1128px", position: "relative" }}>
+                                <StepOutcomeView filter={filter} />
+                            </Stack>
+                        </Stack>
+                    </Stack>
+                </Stack>
+            </Stack>
+        </Stack>
+    );
+});
+
+// #endregion -- Primary View Components --
+
+// #region -- Script --
+
+const buildHealthState = new BuildHealthOptionsState();
+const buildHealthController = new BuildHealthOptionsController(buildHealthState);
+const handler = new BuildHealthDataHandler(buildHealthState, buildHealthController);
+
+// #endregion -- Script --
