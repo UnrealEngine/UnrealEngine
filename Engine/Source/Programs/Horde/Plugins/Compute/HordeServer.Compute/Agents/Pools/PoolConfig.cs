@@ -127,11 +127,6 @@ namespace HordeServer.Agents.Pools
 		/// Settings for job queue pool sizing strategy (if used)
 		/// </summary>
 		JobQueueSettings? JobQueueSettings { get; }
-
-		/// <summary>
-		/// Settings for job queue pool sizing strategy (if used)
-		/// </summary>
-		ComputeQueueAwsMetricSettings? ComputeQueueAwsMetricSettings { get; }
 	}
 
 	/// <summary>

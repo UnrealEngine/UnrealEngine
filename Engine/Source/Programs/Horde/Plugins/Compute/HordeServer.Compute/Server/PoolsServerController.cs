@@ -108,7 +108,6 @@ namespace HordeServer.Server
 				}
 				config.LeaseUtilizationSettings = currentConfig.LeaseUtilizationSettings;
 				config.JobQueueSettings = currentConfig.JobQueueSettings;
-				config.ComputeQueueAwsMetricSettings = currentConfig.ComputeQueueAwsMetricSettings;
 				configs.Add(config);
 			}
 

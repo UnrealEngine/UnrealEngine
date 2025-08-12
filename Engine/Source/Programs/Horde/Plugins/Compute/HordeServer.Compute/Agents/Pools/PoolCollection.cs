@@ -132,7 +132,6 @@ namespace HordeServer.Agents.Pools
 				}
 				LeaseUtilizationSettings = other.LeaseUtilizationSettings;
 				JobQueueSettings = other.JobQueueSettings;
-				ComputeQueueAwsMetricSettings = other.ComputeQueueAwsMetricSettings;
 				Revision = otherRevision;
 			}
 		}
@@ -204,7 +203,6 @@ namespace HordeServer.Agents.Pools
 			public IReadOnlyList<FleetManagerInfo>? FleetManagers => _config.FleetManagers;
 			public LeaseUtilizationSettings? LeaseUtilizationSettings => _config.LeaseUtilizationSettings;
 			public JobQueueSettings? JobQueueSettings => _config.JobQueueSettings;
-			public ComputeQueueAwsMetricSettings? ComputeQueueAwsMetricSettings => _config.ComputeQueueAwsMetricSettings;
 
 			#endregion
 
