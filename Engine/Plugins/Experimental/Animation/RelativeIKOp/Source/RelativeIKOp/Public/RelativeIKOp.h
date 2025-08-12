@@ -219,6 +219,8 @@ private:
 	void UpdateCacheChainInfo(const TArray<FTransform>& TargetPose, FName BoneName);
 	void ComputeFeasibilityRange(FDoubleInterval& OutFeasibleRange, FName BoneName, FVector BoneChainOffset, FVector TargetRelativeToBoneV, FVector TargetRelativeToOpposeBoneV);
 
+	FVector CalcCompSpaceBlendLocation(const FIKRigGoal* InGoal, const FTransform& InCompBoneTfm) const;
+
 	static double CalcLineSphereIntersect(const FVector& Center, double Radius, const FVector& StartPoint, const FVector& EndPoint);
 
 	static FTransform CalcReferenceShapeScale3D(FKShapeElem* ShapeElem);

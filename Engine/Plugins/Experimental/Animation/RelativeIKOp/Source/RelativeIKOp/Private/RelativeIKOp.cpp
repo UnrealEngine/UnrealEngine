@@ -347,9 +347,9 @@ void FIKRetargetRelativeIKOp::Run(
 			
 			// TODO: Play with total weight functions to alpha goal
 			float GoalAlpha = FMath::Min(1.0f, static_cast<float>(TotalWeight*FMath::Clamp(Settings.ContributionSumWeight, 0.0f, 1.0f)));
-			// TODO: Blend from old goal value (or target bone)
 			int32 TargetBoneIdx = CacheTargetSkelIndices[TargetBoneName];
-			FVector BlendGoal = FMath::Lerp(OutTargetGlobalPose[TargetBoneIdx].GetLocation(), GoalPoint, GoalAlpha);
+			FVector PrevGoal = CalcCompSpaceBlendLocation(IKGoal, OutTargetGlobalPose[TargetBoneIdx]);
+			FVector BlendGoal = FMath::Lerp(PrevGoal, GoalPoint, GoalAlpha);
 
 			bool bSetGoals = !Settings.bEnableDebugDraw || !Settings.bDryRun;
 			if (bSetGoals)
@@ -563,6 +563,30 @@ FTransform FIKRetargetRelativeIKOp::GetBodyTransformInvariant(const UPhysicsAsse
 	FTransform BodyRotInv(BodyTransform.GetRotation().Inverse());
 	FTransform ElementScale3D = CalcReferenceShapeScale3D(ShapeElem);
 	return BodyRotInv * ElementScale3D * BodyTransform;
+}
+
+FVector FIKRetargetRelativeIKOp::CalcCompSpaceBlendLocation(const FIKRigGoal* InGoal, const FTransform& InCompBoneTfm) const
+{
+	if (!InGoal->bEnabled)
+	{
+		return InCompBoneTfm.GetLocation();
+	}
+
+	switch (InGoal->PositionSpace)
+	{
+		case EIKRigGoalSpace::Additive:
+		{
+			return FMath::Lerp(FVector::ZeroVector, InGoal->Position, InGoal->PositionAlpha) + InCompBoneTfm.GetLocation();
+		}
+		case EIKRigGoalSpace::Component:
+		{
+			return FMath::Lerp(InCompBoneTfm.GetLocation(), InGoal->Position, InGoal->PositionAlpha);
+		}
+		case EIKRigGoalSpace::World:
+		// TODO: How to support world-space goal blend?
+		default:
+		return InCompBoneTfm.GetLocation();
+	}
 }
 
 FKShapeElem* FIKRetargetRelativeIKOp::FindBodyShape(const UPhysicsAsset* PhysAsset, FName BoneName)
