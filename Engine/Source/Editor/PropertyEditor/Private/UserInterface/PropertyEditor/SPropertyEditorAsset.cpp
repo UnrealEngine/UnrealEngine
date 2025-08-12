@@ -369,6 +369,7 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 	OnShouldFilterActor = InArgs._OnShouldFilterActor;
 	ObjectPath = InArgs._ObjectPath;
 	bDisplayUseSelected = InArgs._DisplayUseSelected;
+	NewAssetFactoriesOverride = InArgs._NewAssetFactories;
 
 	// Override this as we stole the value to use as OnIsEnabled for the inner widgets
 	SetEnabled(true);
@@ -502,19 +503,6 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 
 	bIsActor = ObjectClass->IsChildOf(AActor::StaticClass());
 
-	if (bAllowCreate)
-	{
-		if (InArgs._NewAssetFactories.IsSet())
-		{
-			NewAssetFactories = InArgs._NewAssetFactories.GetValue();
-		}
-		// If there are more allowed classes than just UObject 
-		else if (AllowedClassFilters.Num() > 1 || !AllowedClassFilters.Contains(UObject::StaticClass()))
-		{
-			NewAssetFactories = PropertyCustomizationHelpers::GetNewAssetFactoriesForClasses(AllowedClassFilters, DisallowedClassFilters);
-		}
-	}
-	
 	TSharedPtr<SHorizontalBox> ValueContentBox = nullptr;
 	ChildSlot
 	[
@@ -1096,6 +1084,20 @@ TSharedRef<SWidget> SPropertyEditorAsset::OnGetMenuContent()
 	}
 	else
 	{
+		TArray<UFactory*> NewAssetFactories;
+		if (bAllowCreate)
+		{
+			if (NewAssetFactoriesOverride.IsSet())
+			{
+				NewAssetFactories = NewAssetFactoriesOverride.GetValue();
+			}
+			// If there are more allowed classes than just UObject
+			else if (AllowedClassFilters.Num() > 1 || !AllowedClassFilters.Contains(UObject::StaticClass()))
+			{
+				NewAssetFactories = PropertyCustomizationHelpers::GetNewAssetFactoriesForClasses(AllowedClassFilters, DisallowedClassFilters);
+			}
+		}
+
 		return PropertyCustomizationHelpers::MakeAssetPickerWithMenu(Value.AssetData,
 																	 bAllowClear,
 																	 AllowedClassFilters,

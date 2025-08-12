@@ -416,7 +416,7 @@ private:
 	TArray<const UClass*> DisallowedClassFilters;
 
 	/** A list of the factories we can use to create new assets */
-	TArray<UFactory*> NewAssetFactories;
+	TOptional<TArray<UFactory*>> NewAssetFactoriesOverride;
 
 	/** Tags (and eventually values) that can NOT be used with this property */
 	TSharedPtr<FAssetDataTagMap> DisallowedAssetDataTags;
