@@ -18,9 +18,10 @@ public:
 
 	static FEOSSharedModule* Get();
 
-	const TArray<FString>& GetSuppressedLogStrings() const { return SuppressedLogStrings; }
-	const TArray<FString>& GetSuppressedLogCategories() const { return SuppressedLogCategories; }
-
+	const TArray<FString>& GetSuppressedLogStrings_Log() const { return SuppressedLogStrings_Log; }
+	const TArray<FString>& GetSuppressedLogCategories_Log() const { return SuppressedLogCategories_Log; }
+	const TArray<FString>& GetSuppressedLogStrings_VeryVerbose() const { return SuppressedLogStrings_VeryVerbose; }
+	const TArray<FString>& GetSuppressedLogCategories_VeryVerbose() const { return SuppressedLogCategories_VeryVerbose; }
 private:
 	// ~Begin IModuleInterface
 	virtual void StartupModule() override;
@@ -34,7 +35,9 @@ private:
 #if WITH_EOS_SDK
 	TUniquePtr<FEOSSDKManager> SDKManager;
 #endif
-	TArray<FString> SuppressedLogStrings;
-	TArray<FString> SuppressedLogCategories;
+	TArray<FString> SuppressedLogStrings_Log;
+	TArray<FString> SuppressedLogCategories_Log;
+	TArray<FString> SuppressedLogStrings_VeryVerbose;
+	TArray<FString> SuppressedLogCategories_VeryVerbose;
 	FDelegateHandle OnPostForkDelegateHandle;
 };
