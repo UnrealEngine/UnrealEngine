@@ -6,6 +6,7 @@
 #include "FastGeoInstancedStaticMeshComponent.h"
 #include "FastGeoWorldSubsystem.h"
 #include "Modules/ModuleManager.h"
+#include "Engine/World.h"
 
 IMPLEMENT_MODULE(FFastGeoStreamingModule, FastGeoStreaming);
 
