@@ -28,14 +28,14 @@ struct FDisplayClusterViewport_CustomFrustumRuntimeSettings
 	
 	/** Update projection angles by custom frustum
 	*
-	* @param InOverscanRuntimeSettings - the CustomFrustum runtime settings.
+	* @param InCustomFrustumSettings   - the CustomFrustum runtime settings.
 	* @param InOutLeft                 - the value of the left projection plane that you want to change
 	* @param InOutRight                - the value of the right projection plane that you want to change
 	* @param InOutTop                  - the value of the top projection plane that you want to change
-	* @parma InOutBottom               - the value of the bottom projection plane that you want to change
+	* @param InOutBottom               - the value of the bottom projection plane that you want to change
 	*/
 	static bool UpdateProjectionAngles(
-		const FDisplayClusterViewport_CustomFrustumRuntimeSettings& InRuntimeSettings,
+		const FDisplayClusterViewport_CustomFrustumRuntimeSettings& InCustomFrustumSettings,
 		double& InOutLeft,
 		double& InOutRight,
 		double& InOutTop,
