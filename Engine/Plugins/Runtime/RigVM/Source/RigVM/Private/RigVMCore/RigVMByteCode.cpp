@@ -237,7 +237,8 @@ FRigVMInstructionArray::FRigVMInstructionArray(const FRigVMByteCode& InByteCode,
 			}
 		}
 
-		Instructions.Add(FRigVMInstruction(OpCode, ByteIndex, OperandAlignment));
+		const int32 InstructionIndex = Instructions.Num(); 
+		Instructions.Add(FRigVMInstruction(OpCode, InstructionIndex, ByteIndex, OperandAlignment));
 		ByteIndex += InByteCode.GetOpNumBytesAt(ByteIndex, true);
 	}
 }
@@ -309,10 +310,9 @@ void FRigVMByteCode::Save(FArchive& Ar)
 
 	for (int32 InstructionIndex = 0; InstructionIndex < InstructionCount; InstructionIndex++)
 	{
-		FRigVMInstruction Instruction;
+		const FRigVMInstruction& Instruction = Instructions[InstructionIndex];
 		ERigVMOpCode OpCode = ERigVMOpCode::Invalid;
-
-		Instruction = Instructions[InstructionIndex];
+		
 		OpCode = Instruction.OpCode;
 		Ar << OpCode;
 
@@ -1126,9 +1126,10 @@ int32 FRigVMByteCode::AddCopyOp(const FRigVMOperand& InSource, const FRigVMOpera
 	const int32 ByteIndex = AddOp(Op);
 
 #if WITH_EDITORONLY_DATA
+	const FRigVMInstruction Instruction(Op.OpCode, NumInstructions - 1, ByteIndex);
 	const FRigVMOperandArray InputOperands(&InSource, 1);
 	const FRigVMOperandArray OutputOperands(&InTarget, 1);
-	SetOperandsForInstruction(GetNumInstructions() - 1, InputOperands, OutputOperands);
+	SetOperandsForInstruction(Instruction, InputOperands, OutputOperands);
 #endif
 	
 	return ByteIndex;
@@ -1159,12 +1160,13 @@ int32 FRigVMByteCode::AddEqualsOp(const FRigVMOperand& InA, const FRigVMOperand&
 	const int32 ByteIndex = AddOp(Op);
 	
 #if WITH_EDITORONLY_DATA
+	const FRigVMInstruction Instruction(Op.OpCode, NumInstructions - 1, ByteIndex);
 	TArray<FRigVMOperand> Inputs;
 	Inputs.Add(InA);
 	Inputs.Add(InB);
 	const FRigVMOperandArray InputOperands(&Inputs[0], Inputs.Num());
 	const FRigVMOperandArray OutputOperands(&InResult, 1);
-	SetOperandsForInstruction(GetNumInstructions() - 1, InputOperands, OutputOperands);
+	SetOperandsForInstruction(Instruction, InputOperands, OutputOperands);
 #endif
 
 	return ByteIndex;
@@ -1176,12 +1178,13 @@ int32 FRigVMByteCode::AddNotEqualsOp(const FRigVMOperand& InA, const FRigVMOpera
 	const int32 ByteIndex = AddOp(Op);
 
 #if WITH_EDITORONLY_DATA
+	const FRigVMInstruction Instruction(Op.OpCode, NumInstructions - 1, ByteIndex);
 	TArray<FRigVMOperand> Inputs;
 	Inputs.Add(InA);
 	Inputs.Add(InB);
 	const FRigVMOperandArray InputOperands(&Inputs[0], Inputs.Num());
 	const FRigVMOperandArray OutputOperands(&InResult, 1);
-	SetOperandsForInstruction(GetNumInstructions() - 1, InputOperands, OutputOperands);
+	SetOperandsForInstruction(Instruction, InputOperands, OutputOperands);
 #endif
 
 	return ByteIndex;
@@ -2134,15 +2137,18 @@ uint32 FRigVMByteCode::GetCallstackHash(const TArrayView<TWeakObjectPtr<UObject>
 	return Hash;
 }
 
-void FRigVMByteCode::SetOperandsForInstruction(int32 InInstructionIndex, const FRigVMOperandArray& InputOperands,
+void FRigVMByteCode::SetOperandsForInstruction(const FRigVMInstruction& InInstruction, const FRigVMOperandArray& InputOperands,
 	const FRigVMOperandArray& OutputOperands)
 {
-	if (InputOperandsPerInstruction.Num() <= InInstructionIndex)
+	const FRigVMOperandArray OperandsForInstruction = GetOperandsForOp(InInstruction);
+	const int32 InstructionIndex = InInstruction.Index;
+	
+	if (InputOperandsPerInstruction.Num() <= InstructionIndex)
 	{
-		InputOperandsPerInstruction.AddZeroed(1 + InInstructionIndex - InputOperandsPerInstruction.Num());
+		InputOperandsPerInstruction.AddZeroed(1 + InstructionIndex - InputOperandsPerInstruction.Num());
 	}
-	InputOperandsPerInstruction[InInstructionIndex].Reset();
-	InputOperandsPerInstruction[InInstructionIndex].Reserve(InputOperands.Num());
+	InputOperandsPerInstruction[InstructionIndex].Reset();
+	InputOperandsPerInstruction[InstructionIndex].Reserve(InputOperands.Num());
 
 	for(int32 OperandIndex = 0; OperandIndex < InputOperands.Num(); OperandIndex++)
 	{
@@ -2151,15 +2157,16 @@ void FRigVMByteCode::SetOperandsForInstruction(int32 InInstructionIndex, const F
 		{
 			continue;;
 		}
-		InputOperandsPerInstruction[InInstructionIndex].Add(InputOperands[OperandIndex]);
+		check(OperandsForInstruction.Contains(InputOperands[OperandIndex]));
+		InputOperandsPerInstruction[InstructionIndex].Add(InputOperands[OperandIndex]);
 	}
 
-	if (OutputOperandsPerInstruction.Num() <= InInstructionIndex)
+	if (OutputOperandsPerInstruction.Num() <= InstructionIndex)
 	{
-		OutputOperandsPerInstruction.AddZeroed(1 + InInstructionIndex - OutputOperandsPerInstruction.Num());
+		OutputOperandsPerInstruction.AddZeroed(1 + InstructionIndex - OutputOperandsPerInstruction.Num());
 	}
-	OutputOperandsPerInstruction[InInstructionIndex].Reset();
-	OutputOperandsPerInstruction[InInstructionIndex].Reserve(OutputOperands.Num());
+	OutputOperandsPerInstruction[InstructionIndex].Reset();
+	OutputOperandsPerInstruction[InstructionIndex].Reserve(OutputOperands.Num());
 
 	for(int32 OperandIndex = 0; OperandIndex < OutputOperands.Num(); OperandIndex++)
 	{
@@ -2168,7 +2175,8 @@ void FRigVMByteCode::SetOperandsForInstruction(int32 InInstructionIndex, const F
 		{
 			continue;;
 		}
-		OutputOperandsPerInstruction[InInstructionIndex].Add(OutputOperands[OperandIndex]);
+		check(OperandsForInstruction.Contains(OutputOperands[OperandIndex]));
+		OutputOperandsPerInstruction[InstructionIndex].Add(OutputOperands[OperandIndex]);
 	}
 }
 

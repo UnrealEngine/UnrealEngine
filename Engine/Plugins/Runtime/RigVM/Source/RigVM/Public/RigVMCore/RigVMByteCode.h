@@ -1038,12 +1038,16 @@ struct FRigVMInstruction
 {
 	GENERATED_USTRUCT_BODY()
 
-	FRigVMInstruction(ERigVMOpCode InOpCode = ERigVMOpCode::Invalid, int32 InByteCodeIndex = INDEX_NONE, uint8 InOperandAlignment = 0)
-		: ByteCodeIndex(InByteCodeIndex)
+	FRigVMInstruction(ERigVMOpCode InOpCode = ERigVMOpCode::Invalid, int32 InIndex = INDEX_NONE, int32 InByteCodeIndex = INDEX_NONE, uint8 InOperandAlignment = 0)
+		: Index(InIndex)
+		, ByteCodeIndex(InByteCodeIndex)
 		, OpCode(InOpCode)
 		, OperandAlignment(InOperandAlignment)
 	{
 	}
+
+	UPROPERTY()
+	int32 Index;
 
 	UPROPERTY()
 	int32 ByteCodeIndex;
@@ -1434,7 +1438,7 @@ public:
 		return FRigVMOperandArray();
 	}
 
-	UE_API void SetOperandsForInstruction(int32 InInstructionIndex, const FRigVMOperandArray& InputOperands, const FRigVMOperandArray& OutputOperands);
+	UE_API void SetOperandsForInstruction(const FRigVMInstruction& InInstruction, const FRigVMOperandArray& InputOperands, const FRigVMOperandArray& OutputOperands);
 
 #endif
 
@@ -1558,6 +1562,7 @@ private:
 	friend class FRigVMInvokeEntryTest;
 	friend class URigVM;
 	friend struct FRigVMCodeGenerator;
+	friend struct FRigVMGraphFunctionData;
 };
 
 #undef UE_API
