@@ -5,7 +5,7 @@
 #include "IRewindDebuggerExtension.h"
 #include "VLogRenderingActor.h"
 #include "ToolMenu.h"
-// Needed for TStrongObjecPtr which requires complete type
+// Needed for TStrongObjectPtr which requires complete type
 #include "Engine/Font.h"
 
 // Rewind debugger extension for Visual Logger support
