@@ -17981,20 +17981,6 @@ private:
                                                  DataType->AsCode().AsCString()));
                         return;
                     }
-
-                    if (const auto* Class = DataType->GetNormalType().AsNullable<CClass>())
-                    {
-                        ULANG_ASSERT(Class->_Definition);
-                        if (Class->_Definition->FindMembersWithPredictsAttribute(/* bIncludeSupers = */ true).IsEmpty())
-                        {
-                            AppendGlitch(*DataDefAst,
-                                         EDiagnostic::ErrSemantic_AttributeNotAllowed,
-                                         CUTF8String("`%s` (or its super(s)) must have at least one <predicts> field before it can be "
-                                                     "used as the type of another <predicts> field.",
-                                                     DataType->AsCode().AsCString()));
-                            return;
-                        }
-                    }
                 });
 
                 if (DataDefAst->_DataMember->_OptionalAccessors)
