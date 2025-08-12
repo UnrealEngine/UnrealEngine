@@ -114,7 +114,9 @@ void SDetailsView::Construct(const FArguments& InArgs, const FDetailsViewArgs& I
 	const TSharedRef<SScrollBar> ExternalScrollbar = InDetailsViewArgs.ExternalScrollbar ? InDetailsViewArgs.ExternalScrollbar.ToSharedRef() : SNew(SScrollBar);
 	ExternalScrollbar->SetVisibility( TAttribute<EVisibility>( this, &SDetailsView::GetScrollBarVisibility ) );
 
-	FMenuBuilder DetailViewOptions( true, nullptr);
+	FMenuBuilder DetailViewOptions(true, nullptr, InDetailsViewArgs.OptionsExtender);
+
+	DetailViewOptions.BeginSection("DetailsViewShowOptions");
 
 	if (DetailsViewArgs.bShowModifiedPropertiesOption)
 	{
@@ -253,6 +255,9 @@ void SDetailsView::Construct(const FArguments& InArgs, const FDetailsViewArgs& I
 		EUserInterfaceActionType::Check
 	);		
 
+	DetailViewOptions.EndSection();
+	DetailViewOptions.BeginSection("DetailsViewCategories");
+
 	DetailViewOptions.AddMenuEntry(
 		LOCTEXT("CollapseAll", "Collapse All Categories"),
 		LOCTEXT("CollapseAll_ToolTip", "Collapses all root level categories"),
@@ -267,6 +272,8 @@ void SDetailsView::Construct(const FArguments& InArgs, const FDetailsViewArgs& I
 
 	TSharedRef<SVerticalBox> VerticalBox = SNew(SVerticalBox);
 		
+	DetailViewOptions.EndSection();
+
 	// Create the name area which does not change when selection changes
 	SAssignNew(NameArea, SDetailNameArea, &SelectedObjects)
 		// the name area is only for actors

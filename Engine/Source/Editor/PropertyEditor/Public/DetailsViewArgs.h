@@ -8,6 +8,7 @@
 
 class FDetailsNameWidgetOverrideCustomization;
 class FDetailsViewObjectFilter;
+class FExtender;
 class FNotifyHook;
 class FTabManager;
 class FUICommandList;
@@ -61,6 +62,8 @@ struct FDetailsViewArgs
 	TSharedPtr<FDetailsViewStyleKey> StyleKey;
 	/** A Customization that can be applied to all name widgets */
 	TSharedPtr<FDetailsNameWidgetOverrideCustomization> DetailsNameWidgetOverrideCustomization;
+	/** If bShowOptions menu is available, adds support for user defined menu options*/
+	TSharedPtr<FExtender> OptionsExtender;
 	/** Identifier for this details view; NAME_None if this view is anonymous */
 	FName ViewIdentifier;
 	/** Notify hook to call when properties are changed */
