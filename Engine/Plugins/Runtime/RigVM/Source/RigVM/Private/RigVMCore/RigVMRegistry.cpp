@@ -7,6 +7,7 @@
 #include "RigVMTypeUtils.h"
 #include "RigVMStringUtils.h"
 #include "RigVMModule.h"
+#include "Async/ParallelFor.h"
 #include "Animation/AttributeTypes.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/UserDefinedEnum.h"
@@ -926,7 +927,10 @@ bool FRigVMRegistry_NoLock::OnModulesUnloaded_NoLock(TConstArrayView<FName> Modu
 
 bool FRigVMRegistry_NoLock::OnModulesUnloadedInternal(const TArray<FString>& ModulePrefixes)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FRigVMRegistry_NoLock::OnModulesUnloadedInternal);
+
 	bool bRegistryChanged = false;
+	FCriticalSection ParallelForDataLock;
 
 	// remove the dispatch factories defined in the plugin
 	TArray<UScriptStruct*> FactoriesToRemove;
@@ -983,46 +987,68 @@ bool FRigVMRegistry_NoLock::OnModulesUnloadedInternal(const TArray<FString>& Mod
 		}
 	}
 
-	// remove the functions defined in the plugin
-	for (int32 Index = 0; Index < Functions.Num(); Index++)
+	// remove the functions defined in the plugin - parellize the search as it can last for a significant time
 	{
-		if (!Functions[Index].IsValid())
-		{
-			continue;
-		}
+		TRACE_CPUPROFILER_EVENT_SCOPE(FRigVMRegistry_NoLock::OnModulesUnloadedInternal::Functions);
 
-		if (Functions[Index].Struct == nullptr)
+		TArray<int32> FunctionIndicesToRemove;
+		ParallelFor(Functions.Num(), [this, &ModulePrefixes, &ParallelForDataLock, &FunctionIndicesToRemove](int32 Index)
 		{
-			continue;
-		}
+			if (!Functions[Index].IsValid())
+			{
+				return;
+			}
 
-		if (!IsWithinPlugin(ModulePrefixes, Functions[Index].Struct))
+			if (Functions[Index].Struct == nullptr)
+			{
+				return;
+			}
+
+			if (!IsWithinPlugin(ModulePrefixes, Functions[Index].Struct))
+			{
+				return;
+			}
+
+			FScopeLock Lock(&ParallelForDataLock);
+			FunctionIndicesToRemove.Add(Index);
+		});
+
+		for (int32 Index : FunctionIndicesToRemove)
 		{
-			continue;
+			if (RemoveFunction_NoLock(Index))
+			{
+				bRegistryChanged = true;
+			}
 		}
+	}
 
-		if (RemoveFunction_NoLock(Index))
-		{
-			bRegistryChanged = true;
-		}
-	}	
-
-	// remove the types defined in the plugin
-	for (int32 Index = 0; Index < Types.Num(); Index++)
+	// remove the types defined in the plugin - parellize the search as it can last for a very significant time
 	{
-		if (Types[Index].IsUnknownType())
-		{
-			continue;
-		}
+		TRACE_CPUPROFILER_EVENT_SCOPE(FRigVMRegistry_NoLock::OnModulesUnloadedInternal::Types);
 
-		if (!IsWithinPlugin(ModulePrefixes, Types[Index].Type.CPPTypeObject))
+		TArray<int32> TypeIndicesToRemove;
+		ParallelFor(Types.Num(), [this, &ModulePrefixes, &ParallelForDataLock, &TypeIndicesToRemove](int32 Index)
 		{
-			continue;
-		}
-		
-		if (RemoveType_NoLock(Index))
+			if (Types[Index].IsUnknownType())
+			{
+				return;
+			}
+			
+			if (!IsWithinPlugin(ModulePrefixes, Types[Index].Type.CPPTypeObject))
+			{
+				return;
+			}
+
+			FScopeLock Lock(&ParallelForDataLock);
+			TypeIndicesToRemove.Add(Index);
+		});
+
+		for (int32 Index : TypeIndicesToRemove)
 		{
-			bRegistryChanged = true;
+			if (RemoveType_NoLock(Index))
+			{
+				bRegistryChanged = true;
+			}
 		}
 	}
 
