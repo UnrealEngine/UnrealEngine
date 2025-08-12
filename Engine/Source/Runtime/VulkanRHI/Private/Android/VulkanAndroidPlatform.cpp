@@ -39,16 +39,14 @@ namespace AndroidVulkan
 		GetDynamicRHI<FVulkanDynamicRHI>()->ExternalGPUTime = Cycles;
 	}
 
-	static bool GSwappyRegistered = false;
 	void SetSwappyPostWaitCallback()
 	{
-		if (!GSwappyRegistered)
+		UE_CALL_ONCE([]
 		{
 			SwappyTracer Tracer = { 0 };
 			Tracer.postWait = VKSwappyPostWaitCallback;
 			SwappyVk_injectTracer(&Tracer);
-			GSwappyRegistered = true;
-		}
+		});
 
 		int32 FrameTimeFenceInMillis = FAndroidPlatformRHIFramePacer::CVarSwappyGPUFrameTimeFence.GetValueOnAnyThread();
 
