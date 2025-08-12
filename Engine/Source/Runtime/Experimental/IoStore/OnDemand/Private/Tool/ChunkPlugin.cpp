@@ -241,8 +241,8 @@ static int32 ChunkContainer(const FString& ContainerUTocPath, const FChunkPlugin
 		FIoStatus Status = ContainerFileReader.Initialize(*FPaths::ChangeExtension(ContainerUTocPath, TEXT("")), EncryptionKeys);
 		if (!Status.IsOk())
 		{
-			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to open container '%s' for reading"), *ContainerUTocPath);
-			return 0; // TODO - Should this be -1 and stop execution?
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to open container '%s' for reading due to: %s"), *ContainerUTocPath, *Status.ToString());
+			return -1;
 		}
 	}
 
