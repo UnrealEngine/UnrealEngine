@@ -642,7 +642,15 @@ public:
 	template<class T>
 	bool IsA() const
 	{
-		return IsA(T::StaticClass());
+		// If the class is final, then there's no point in checking for child classes
+		if constexpr (std::is_final_v<T>)
+		{
+			return GetClass() == T::StaticClass();
+		}
+		else
+		{
+			return IsA(T::StaticClass());
+		}
 	}
 
 	/**
