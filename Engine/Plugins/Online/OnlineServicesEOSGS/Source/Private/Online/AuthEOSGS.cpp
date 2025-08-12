@@ -1510,9 +1510,12 @@ void FAuthEOSGS::InitializeConnectLoginRecoveryTimer(const TSharedRef<FAccountIn
 	}
 
 	AccountInfoEOS->RestoreLoginTimer = FTSBackgroundableTicker::GetCoreTicker().AddTicker(
-		FTickerDelegate::CreateLambda([this, EpicAccountId = AccountInfoEOS->EpicAccountId](float) -> bool
+		FTickerDelegate::CreateLambda([this, WeakThis = AsWeak(), EpicAccountId = AccountInfoEOS->EpicAccountId](float) -> bool
 		{
-			ConnectLoginRecoveryImplOp(FAuthConnectLoginRecoveryImpl::Params{ EpicAccountId });
+			if (WeakThis.IsValid())
+			{
+				ConnectLoginRecoveryImplOp(FAuthConnectLoginRecoveryImpl::Params { EpicAccountId });
+			}
 
 			// One-shot timer.
 			return false;
