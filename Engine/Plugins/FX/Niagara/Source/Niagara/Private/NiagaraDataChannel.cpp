@@ -1603,7 +1603,7 @@ FNDCAccessContextInst UNiagaraDataChannelLibrary::MakeNDCAccessContextInstance(U
 	return FNDCAccessContextInst();
 }
 
-void UNiagaraDataChannelLibrary::SetMembersInNDCAccessContextInstance(UPARAM(Ref) const FNDCAccessContextInst& AccessContext, UScriptStruct* ContextStruct)
+void UNiagaraDataChannelLibrary::SetMembersInNDCAccessContextInstance(FNDCAccessContextInst& AccessContext, UScriptStruct* ContextStruct)
 {
 	// We should never hit this! stubs to avoid NoExport on the class.
 	checkNoEntry();
@@ -1621,7 +1621,7 @@ void UNiagaraDataChannelLibrary::GetSinglePropertyInNDCAccessContextInstance(con
 	checkNoEntry();
 }
 
-void UNiagaraDataChannelLibrary::SetSinglePropertyInNDCAccessContextInstance(UPARAM(Ref) const FNDCAccessContextInst& AccessContext, UScriptStruct* ContextStruct, FName PropertyName, const int32& Value)
+void UNiagaraDataChannelLibrary::SetSinglePropertyInNDCAccessContextInstance(FNDCAccessContextInst& AccessContext, UScriptStruct* ContextStruct, FName PropertyName, const int32& Value)
 {
 	// We should never hit this! stubs to avoid NoExport on the class.
 	checkNoEntry();
@@ -1879,6 +1879,13 @@ FNDCAccessContextInst& UNiagaraDataChannelLibrary::GetUsableAccessContextFromNDC
 FNDCAccessContextInst& UNiagaraDataChannelLibrary::GetUsableAccessContextFromNDCRef(const FNiagaraDataChannelReference& NDCRef)
 {
 	return NDCRef.GetUsableAccessContext();
+}
+
+FNDCAccessContextInst& UNiagaraDataChannelLibrary::PrepareAccessContextFromNDCRef(FNiagaraDataChannelReference& NDCRef)
+{
+	check(0);//Dummy function replaced by BP compiler. We should not get here.
+	static FNDCAccessContextInst Dummy;
+	return Dummy;
 }
 
 //////////////////////////////////////////////////////////////////////////

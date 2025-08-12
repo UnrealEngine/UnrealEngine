@@ -249,7 +249,6 @@ void UK2Node_DataChannelAccessContextOperation::PreloadRequiredAssets()
 
 void UK2Node_DataChannelAccessContextOperation::ExpandNodeOptionalPins(class FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph, UEdGraphPin* AccessContextSourcePin, UEdGraphPin* CurrThen, FName PerPropertyFuncName)
 {
-	UEdGraphPin* NextExecPin = CurrThen->LinkedTo.Num() > 0 ? CurrThen->LinkedTo[0] : nullptr;
 	check(CurrThen);
 
 	//For all of our optional property pins, create shunt the pin to a new function call to perform the operation on that property only.
@@ -286,9 +285,9 @@ void UK2Node_DataChannelAccessContextOperation::ExpandNodeOptionalPins(class FKi
 				//AutoCreateRefTerm on the function meta will ensure unconnected pins are auto generated a reference property.
 				PropertyValuePin->PinType.bIsReference = true;
 
-				//Connect exec and then pins
+				//Connect exec and then pins				
+				CompilerContext.MovePinLinksToIntermediate(*CurrThen, *PropertyFuncCallNode->GetThenPin());
 				Schema->TryCreateConnection(CurrThen, PropertyFuncCallNode->GetExecPin());
-
 				CurrThen = PropertyFuncCallNode->GetThenPin();
 
 				Schema->TryCreateConnection(PropertyAccessContextPin, AccessContextSourcePin);
@@ -310,12 +309,6 @@ void UK2Node_DataChannelAccessContextOperation::ExpandNodeOptionalPins(class FKi
 				}
 			}
 		}
-	}
-
-	//Once we're done, connect our final then to the next exec pin from the original connection.
-	if (NextExecPin)
-	{
-		Schema->TryCreateConnection(CurrThen, NextExecPin);
 	}
 
 	//Remove our optional property pins from the main function call.
@@ -500,6 +493,68 @@ FText UK2Node_DataChannelAccessContext_SetMembers::GetNodeTitleForContext(UScrip
 FText UK2Node_DataChannelAccessContext_SetMembers::GetTooltipTextForContext(UScriptStruct* Struct)const
 {
 	return FText::Format(LOCTEXT("UK2Node_DataChannelAccessContext_SetMembers_TooltipFmt", "Sets the internal members of an Access Contecxt Instance with an internal type of {0}. "), Struct ? Struct->GetDisplayNameText() : FText::GetEmpty());
+}
+
+//////////////////////////////////////////////////////////////////////////
+
+UK2Node_DataChannelAccessContext_Prepare::UK2Node_DataChannelAccessContext_Prepare(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	FunctionReference.SetExternalMember(GET_FUNCTION_NAME_CHECKED(UNiagaraDataChannelLibrary, PrepareAccessContextFromNDCRef), UNiagaraDataChannelLibrary::StaticClass());
+}
+
+void UK2Node_DataChannelAccessContext_Prepare::AllocateDefaultPins()
+{
+	Super::AllocateDefaultPins();
+	if (ContextStruct)
+	{
+		FStructOnScope StructOnScope(ContextStruct);
+		FK2Node_SetMembersInNDCAccessContext_OptionalPinManager OptionalPinManager(StructOnScope.GetStructMemory(), GetBlueprint());
+		OptionalPinManager.RebuildPropertyList(ShowPinForProperties, ContextStruct);
+		OptionalPinManager.CreateVisiblePins(ShowPinForProperties, ContextStruct, EGPD_Input, this);
+	}
+}
+
+void UK2Node_DataChannelAccessContext_Prepare::ExpandNode(class FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph)
+{
+	Super::ExpandNode(CompilerContext, SourceGraph);
+
+	if (!ContextStruct)
+	{
+		CompilerContext.MessageLog.Error(*LOCTEXT("NoValidAccessContextStruct", "Access Context Struct is null! - @@").ToString(), this);
+		return;
+	}
+
+	UEdGraphPin* RefInputPin = FindPinChecked(TEXT("NDCRef"));
+	UEdGraphPin* ResultPin = FindPinChecked(TEXT("ReturnValue"));
+
+	//First get a usable access context from the input ref.
+	UK2Node_CallFunction* GetAccessContextFuncCallNode = CompilerContext.SpawnIntermediateNode<UK2Node_CallFunction>(this, SourceGraph);
+	GetAccessContextFuncCallNode->SetFromFunction(UNiagaraDataChannelLibrary::StaticClass()->FindFunctionByName(TEXT("GetUsableAccessContextFromNDCRef")));
+	GetAccessContextFuncCallNode->AllocateDefaultPins();
+	CompilerContext.MovePinLinksToIntermediate(*GetExecPin(), *GetAccessContextFuncCallNode->GetExecPin());
+	CompilerContext.MovePinLinksToIntermediate(*GetThenPin(), *GetAccessContextFuncCallNode->GetThenPin());
+
+	UEdGraphPin* GetAccessContextFuncCallNode_RefInputPin = GetAccessContextFuncCallNode->FindPinChecked(TEXT("NDCRef"));
+	UEdGraphPin* GetAccessContextFuncCallNode_ResultPin = GetAccessContextFuncCallNode->FindPinChecked(TEXT("ReturnValue"));
+
+	CompilerContext.MovePinLinksToIntermediate(*RefInputPin, *GetAccessContextFuncCallNode_RefInputPin);
+	CompilerContext.MovePinLinksToIntermediate(*ResultPin, *GetAccessContextFuncCallNode_ResultPin);
+
+	ExpandNodeOptionalPins(CompilerContext, SourceGraph, GetAccessContextFuncCallNode_ResultPin, GetAccessContextFuncCallNode->GetThenPin(), GET_FUNCTION_NAME_CHECKED(UNiagaraDataChannelLibrary, SetSinglePropertyInNDCAccessContextInstance));
+
+	//This node is fully expanded way so clear out any remaining links
+	BreakAllNodeLinks();
+}
+
+FText UK2Node_DataChannelAccessContext_Prepare::GetNodeTitleForContext(UScriptStruct* Struct)const
+{
+	return FText::Format(LOCTEXT("UK2Node_DataChannelAccessContext_Prepare_TitleFmt", "Prepare ({0}) Instance"), Struct ? Struct->GetDisplayNameText() : FText::GetEmpty());
+}
+
+FText UK2Node_DataChannelAccessContext_Prepare::GetTooltipTextForContext(UScriptStruct* Struct)const
+{
+	return FText::Format(LOCTEXT("UK2Node_DataChannelAccessContext_Prepare_TooltipFmt", "Prepares an NDC Access Contecxt Instance with an internal type of {0}. Allows setting of its members before use. By default exposes transient inputs that will typically be set before each NDC access. "), Struct ? Struct->GetDisplayNameText() : FText::GetEmpty());
 }
 
 #undef LOCTEXT_NAMESPACE

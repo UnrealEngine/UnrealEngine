@@ -493,12 +493,20 @@ class UNiagaraDataChannelLibrary : public UBlueprintFunctionLibrary
 
 
 	/** Returns the access context for use when accessing a Niagara Data channel. */
-	UFUNCTION(BlueprintCallable, Category = "Niagara Data Channel")
+	UFUNCTION(BlueprintCallable, BlueprintInternalUseOnly, Category = "Niagara Data Channel")
 	static UE_API FNDCAccessContextInst& GetUsableAccessContextFromNDC(const UNiagaraDataChannelAsset* DataChannel);
 
 	/** Returns the access context for use when accessing a Niagara Data channel. */
-	UFUNCTION(BlueprintCallable, Category = "Niagara Data Channel")
+	UFUNCTION(BlueprintCallable, BlueprintInternalUseOnly, Category = "Niagara Data Channel")
 	static UE_API FNDCAccessContextInst& GetUsableAccessContextFromNDCRef(const FNiagaraDataChannelReference& NDCRef);
+
+	/** 
+	Prepares an Access Context ready for accessing a Niagara Data Channel. 
+	If the passed Data Channel Reference has a valid custom AccessContext then it's values will be applied. Otherwise the defaults will be used.
+	Allows optional setting for the members of the Access Context. Transient properties are shown by default but properties to modify can be selected in the details panel.
+	*/
+	UFUNCTION(BlueprintInternalUseOnly, BlueprintCallable, Category = "Niagara Data Channel")
+	static UE_API FNDCAccessContextInst& PrepareAccessContextFromNDCRef(UPARAM(Ref) FNiagaraDataChannelReference& NDCRef);
 
 	/** Creates a new NDCAccessContext with a specified internal struct type. Struct must be a child of FNDCAccessContextBase. */
 	UFUNCTION(BlueprintInternalUseOnly, BlueprintCallable, CustomThunk, Category = "Niagara Data Channel", meta = (HidePin = "ContextStruct"))
@@ -514,7 +522,7 @@ class UNiagaraDataChannelLibrary : public UBlueprintFunctionLibrary
 	Sets the members in the internal Struct of an FNDCAccessContextIns. Expanded on compile into individual per property calls to SetSinglePropertyInNDCAccessContextInstance.
 	*/
 	UFUNCTION(BlueprintInternalUseOnly, BlueprintCallable, Category = "Niagara Data Channel", meta = (HidePin = "ContextStruct"))
-	static UE_API void SetMembersInNDCAccessContextInstance(UPARAM(Ref) const FNDCAccessContextInst& AccessContext, UScriptStruct* ContextStruct);
+	static UE_API void SetMembersInNDCAccessContextInstance(UPARAM(Ref) FNDCAccessContextInst& AccessContext, UScriptStruct* ContextStruct);
 	
 	/** 
 	Gets a specific property within the internal data of an FNDCAccessContextInst.
@@ -526,7 +534,7 @@ class UNiagaraDataChannelLibrary : public UBlueprintFunctionLibrary
 	Sets a specific property within the internal data of an FNDCAccessContextInst.
 	*/
 	UFUNCTION(BlueprintInternalUseOnly, BlueprintCallable, CustomThunk, Category = "Niagara Data Channel", meta = (CustomStructureParam = "Value", AutoCreateRefTerm="Value"))
-	static UE_API void SetSinglePropertyInNDCAccessContextInstance(const FNDCAccessContextInst& AccessContext, UScriptStruct* ContextStruct, FName PropertyName, const int32& Value);
+	static UE_API void SetSinglePropertyInNDCAccessContextInstance(UPARAM(Ref) FNDCAccessContextInst& AccessContext, UScriptStruct* ContextStruct, FName PropertyName, const int32& Value);
 
 private:
 	DECLARE_FUNCTION(execMakeNDCAccessContextInstance);

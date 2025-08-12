@@ -204,6 +204,27 @@ protected:
 	[[nodiscard]] virtual FText GetTooltipTextForContext(UScriptStruct* Struct) const override;
 };
 
+/** Prepares a usable access context ready for accessing an NDC. */
+UCLASS()
+class UK2Node_DataChannelAccessContext_Prepare : public UK2Node_DataChannelAccessContextOperation
+{
+	GENERATED_BODY()
+public:
 
+	UK2Node_DataChannelAccessContext_Prepare(const FObjectInitializer& ObjectInitializer);
+
+	//~ Begin UEdGraphNode Interface
+	virtual void AllocateDefaultPins() override;
+	//End UEdGraphNode Interface.
+
+	//Begin UK2Node Interface
+	virtual void ExpandNode(class FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
+	//END UK2Node Interface
+
+protected:
+
+	[[nodiscard]] virtual FText GetNodeTitleForContext(UScriptStruct* Struct) const override;
+	[[nodiscard]] virtual FText GetTooltipTextForContext(UScriptStruct* Struct) const override;
+};
 
 //////////////////////////////////////////////////////////////////////////
