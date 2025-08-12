@@ -1052,8 +1052,8 @@ namespace PropertyEditorHelpers
 				FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property);
 				if (ArrayProperty)
 				{
-					FString ArrayString;
-					FPropertyAccess::Result GetValResult = PropertyEditor->GetPropertyHandle()->GetValueAsDisplayString(ArrayString);
+					void* ValueAddress;
+					FPropertyAccess::Result GetValResult = PropertyEditor->GetPropertyHandle()->GetValueData(ValueAddress);
 					return IsPropertyButtonEnabled(WeakPropertyNode) && GetValResult == FPropertyAccess::Success;
 				}
 			}

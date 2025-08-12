@@ -59,8 +59,8 @@ void SPropertyEditorArray::GetDesiredWidth(float& OutMinDesiredWidth, float& Out
 
 FText SPropertyEditorArray::GetArrayTextValue() const
 {
-	FString ArrayString;
-	FPropertyAccess::Result GetValResult = PropertyEditor->GetPropertyHandle()->GetValueAsDisplayString(ArrayString);
+	void* ValueAddress;
+	FPropertyAccess::Result GetValResult = PropertyEditor->GetPropertyHandle()->GetValueData(ValueAddress);
 
 	if (GetValResult == FPropertyAccess::MultipleValues)
 	{
