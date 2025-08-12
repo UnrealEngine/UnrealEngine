@@ -2016,6 +2016,52 @@ EPropertyBagAlterationResult FInstancedPropertyBag::AddProperty(const FName InNa
 	return AddProperties({ FPropertyBagPropertyDesc(InName, InSourceProperty ) }, bOverwrite);
 }
 
+EPropertyBagAlterationResult FInstancedPropertyBag::DuplicateProperty(const FName InName, FName* InOutNewName)
+{
+	if (const FPropertyBagPropertyDesc* Desc = FindPropertyDescByName(InName))
+	{
+		FName NewName = InOutNewName ? *InOutNewName : NAME_None;
+		if (NewName.IsNone())
+		{
+			NewName = InName;
+
+			do
+			{
+				// We start from _2 (so Number=3)
+				NewName.SetNumber(FMath::Max(NewName.GetNumber() + 1, 3));
+			}
+			while (FindPropertyDescByName(NewName));
+
+			if (InOutNewName)
+			{
+				*InOutNewName = NewName;
+			}
+		}
+
+		FPropertyBagPropertyDesc NewDesc = *Desc;
+		NewDesc.ID = FGuid();
+		NewDesc.Name = NewName;
+
+		const EPropertyBagAlterationResult Result = AddProperties({ NewDesc }, false);
+		if (Result != EPropertyBagAlterationResult::Success)
+		{
+			return Result;
+		}
+
+		const FPropertyBagPropertyDesc* OriginalDesc = FindPropertyDescByName(InName);
+		const FPropertyBagPropertyDesc* AddedDesc = FindPropertyDescByName(NewName);
+		check(OriginalDesc && AddedDesc && OriginalDesc->CachedProperty && AddedDesc->CachedProperty);
+
+		void* TargetAddress = Value.GetMutableMemory() + AddedDesc->CachedProperty->GetOffset_ForInternal();
+		void const* SourceAddress = Value.GetMemory() + OriginalDesc->CachedProperty->GetOffset_ForInternal();
+		AddedDesc->CachedProperty->CopyCompleteValue(TargetAddress, SourceAddress);
+
+		return EPropertyBagAlterationResult::Success;
+	}
+
+	return EPropertyBagAlterationResult::SourcePropertyNotFound;
+}
+
 EPropertyBagResult FInstancedPropertyBag::ReplaceAllPropertiesAndValues(const TConstArrayView<FPropertyBagPropertyDesc> InDescs, const TConstArrayView<TConstArrayView<uint8>> InValues)
 {
 	if (InDescs.Num() != InValues.Num())

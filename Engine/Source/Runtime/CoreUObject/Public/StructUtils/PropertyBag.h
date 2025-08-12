@@ -507,6 +507,13 @@ struct FInstancedPropertyBag
 	UE_API EPropertyBagAlterationResult AddProperty(const FName InName, const FProperty* InSourceProperty, bool bOverwrite = true);
 
 	/**
+	 * Duplicates the given property in the bag if it exists.
+	 * @param InName Name of the existing property
+	 * @param InOutNewName Name of the new property
+	 */
+	UE_API EPropertyBagAlterationResult DuplicateProperty(FName InName, FName* InOutNewName = nullptr);
+
+	/**
 	 * Clears all properties, then adds the supplied properties to the bag and sets their respective values.
 	 * Numeric property values will be converted if possible, when a property's type changes.
 	 * @param InDescs Descriptors of new properties to add. Must be the same size as InValues.
