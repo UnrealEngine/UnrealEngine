@@ -85,8 +85,6 @@ FD3D12TransientHeap::FD3D12TransientHeap(const FInitializer& Initializer, FD3D12
 	//Heap->BeginTrackingResidency(Desc.SizeInBytes);
 	Heap->DisallowTrackingResidency(); // Remove this when the above workaround is not needed
 
-	SetGpuVirtualAddress(Heap->GetGPUVirtualAddress());
-
 	INC_MEMORY_STAT_BY(STAT_D3D12TransientHeaps, Desc.SizeInBytes);
 	INC_MEMORY_STAT_BY(STAT_D3D12MemoryCurrentTotal, Desc.SizeInBytes);
 }
