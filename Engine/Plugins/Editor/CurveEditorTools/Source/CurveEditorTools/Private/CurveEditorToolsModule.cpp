@@ -8,7 +8,7 @@
 #include "Extensions/Tweening/TweenEditorExtension.h"
 #include "CurveEditorToolCommands.h"
 #include "Tools/CurveEditorTransformTool.h"
-#include "Tools/CurveEditorRetimeTool.h"
+#include "Tools/Retime/CurveEditorRetimeTool.h"
 #include "Tools/CurveEditorMultiScaleTool.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Tools/Lattice/CurveEditorLatticeTool.h"
@@ -126,7 +126,7 @@ TUniquePtr<ICurveEditorToolExtension> FCurveEditorToolsModule::CreateTransformTo
 
 TUniquePtr<ICurveEditorToolExtension> FCurveEditorToolsModule::CreateRetimeToolExtension(TWeakPtr<FCurveEditor> InCurveEditor)
 {
-	return MakeUnique<FCurveEditorRetimeTool>(InCurveEditor);
+	return MakeUnique<UE::CurveEditorTools::FCurveEditorRetimeTool>(InCurveEditor);
 }
 
 TUniquePtr<ICurveEditorToolExtension> FCurveEditorToolsModule::CreateMultiScaleToolExtension(TWeakPtr<FCurveEditor> InCurveEditor)

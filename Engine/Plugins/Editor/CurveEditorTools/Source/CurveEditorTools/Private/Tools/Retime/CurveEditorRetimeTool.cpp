@@ -19,33 +19,8 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CurveEditorRetimeTool)
 
 #define LOCTEXT_NAMESPACE "CurveEditorToolCommands"
-namespace CurveEditorRetimeTool
+namespace UE::CurveEditorTools
 {
-	constexpr double AnchorWidth = 5.0;
-	constexpr double CloseButtonWidth = 18.0;
-	constexpr double CloseButtonPadding = 2.0;
-	constexpr double HighlightOpacity = 0.75;
-}
-
-void FCurveEditorRetimeAnchor::GetGeometry(const FGeometry& InWidgetGeometry, TSharedRef<FCurveEditor> InCurveEditor, FGeometry& OutBarGeometry, FGeometry& OutCloseButtonGeometry) const
-{
-	FCurveEditorScreenSpaceH HorizontalTransform = InCurveEditor->GetPanelInputSpace();
-
-	double AnchorPosition = HorizontalTransform.SecondsToScreen(ValueInSeconds);
-	double BarHeight = InWidgetGeometry.GetLocalSize().Y - (CurveEditorRetimeTool::CloseButtonWidth + CurveEditorRetimeTool::CloseButtonPadding);
-
-	// Vertical Bar
-	FVector2D BarSize = FVector2D(CurveEditorRetimeTool::AnchorWidth, BarHeight);
-	FVector2D BarOffset = FVector2D(AnchorPosition, 0);
-
-	// Close Button
-	FVector2D ButtonSize = FVector2D(CurveEditorRetimeTool::CloseButtonWidth, CurveEditorRetimeTool::CloseButtonWidth);
-	FVector2D ButtonOffset = FVector2D(AnchorPosition, BarHeight + CurveEditorRetimeTool::CloseButtonPadding);
-
-	OutBarGeometry = InWidgetGeometry.MakeChild(BarSize, FSlateLayoutTransform(BarOffset));
-	OutCloseButtonGeometry = InWidgetGeometry.MakeChild(ButtonSize, FSlateLayoutTransform(ButtonOffset));
-}
-
 FCurveEditorRetimeTool::FCurveEditorRetimeTool(TWeakPtr<FCurveEditor> InCurveEditor)
 	: WeakCurveEditor(InCurveEditor)
 	, RetimeData(nullptr)
@@ -77,9 +52,9 @@ FReply FCurveEditorRetimeTool::OnKeyUp(TSharedRef<SWidget> OwningWidget, const F
 
 FReply FCurveEditorRetimeTool::OnMouseButtonDown(TSharedRef<SWidget> OwningWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	// UE_LOG(LogTemp, Log, TEXT("FCurveEditorRetimeTool::OnMouseButtonDown"));
-	DelayedDrag.Reset();
-	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
+	using namespace Retime;
+	
+	const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
 
 	if (CurveEditor.IsValid() && MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
@@ -92,10 +67,11 @@ FReply FCurveEditorRetimeTool::OnMouseButtonDown(TSharedRef<SWidget> OwningWidge
 		for(int32 AnchorIndex = 0; AnchorIndex < RetimeData->RetimingAnchors.Num(); AnchorIndex++)
 		{
 			FCurveEditorRetimeAnchor& Anchor = RetimeData->RetimingAnchors[AnchorIndex];
-			FGeometry BarGeometry, CloseButtonGeometry;
-			Anchor.GetGeometry(MyGeometry, CurveEditor.ToSharedRef(), BarGeometry, CloseButtonGeometry);
 
-			bHitSelectedAnchor = BarGeometry.IsUnderLocation(MouseEvent.GetScreenSpacePosition()) && Anchor.bIsSelected;
+			FGeometry MoveOnlyBarGeometry, RetimeBarGeometry, CloseButtonGeometry;
+			Anchor.GetHitGeometry(MyGeometry, *CurveEditor, MoveOnlyBarGeometry, RetimeBarGeometry, CloseButtonGeometry);
+
+			bHitSelectedAnchor = (MoveOnlyBarGeometry.IsUnderLocation(MouseEvent.GetScreenSpacePosition()) && Anchor.bIsSelected) || (RetimeBarGeometry.IsUnderLocation(MouseEvent.GetScreenSpacePosition()) && Anchor.bIsSelected);
 			bool bHitCloseButton = CloseButtonGeometry.IsUnderLocation(MouseEvent.GetScreenSpacePosition());
 
 			// We do an early out if they're trying to remove an anchor.
@@ -119,13 +95,16 @@ FReply FCurveEditorRetimeTool::OnMouseButtonDown(TSharedRef<SWidget> OwningWidge
 				Anchor.bIsSelected = false;
 			}
 		}
-		 
+
+		EDragMode DragMode;
 		for (FCurveEditorRetimeAnchor& Anchor : RetimeData->RetimingAnchors)
 		{
-			FGeometry BarGeometry, CloseButtonGeometry;
-			Anchor.GetGeometry(MyGeometry, CurveEditor.ToSharedRef(), BarGeometry, CloseButtonGeometry);
-			const bool bHitAnchor = BarGeometry.IsUnderLocation(MouseEvent.GetScreenSpacePosition());
-			if (bHitAnchor)
+			FGeometry MoveOnlyBarGeometry, RetimeBarGeometry, CloseButtonGeometry;
+			Anchor.GetHitGeometry(MyGeometry, *CurveEditor, MoveOnlyBarGeometry, RetimeBarGeometry, CloseButtonGeometry);
+			const FVector2D MouseLocation = MouseEvent.GetScreenSpacePosition();
+			const bool bHitMoveSection = MoveOnlyBarGeometry.IsUnderLocation(MouseLocation);
+			const bool bHitRetimeSection = RetimeBarGeometry.IsUnderLocation(MouseLocation);
+			if (bHitMoveSection || bHitRetimeSection)
 			{
 				// Holding shift to add takes precedence over holding Alt to remove.
 				if (bRemoveFromSelection && !bAddToSelection)
@@ -138,6 +117,8 @@ FReply FCurveEditorRetimeTool::OnMouseButtonDown(TSharedRef<SWidget> OwningWidge
 				}
 
 				bChangedState = true;
+				DragMode = bHitRetimeSection ? EDragMode::RetimeMode : EDragMode::MoveAnchorMode;
+
 				break;
 			}
 		}
@@ -145,7 +126,10 @@ FReply FCurveEditorRetimeTool::OnMouseButtonDown(TSharedRef<SWidget> OwningWidge
 		// Don't start a drag operation if we didn't click on anything.
 		if (bChangedState)
 		{
-			DelayedDrag = FDelayedDrag(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()), MouseEvent.GetEffectingButton());
+			MouseDownOp.Emplace(
+				FDelayedDrag(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()), MouseEvent.GetEffectingButton()),
+				DragMode 
+			);
 		}
 
 		// Let scrubbing bubble through to the parent widget
@@ -162,9 +146,8 @@ FReply FCurveEditorRetimeTool::OnMouseButtonDown(TSharedRef<SWidget> OwningWidge
 
 FReply FCurveEditorRetimeTool::OnMouseMove(TSharedRef<SWidget> OwningWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	// UE_LOG(LogTemp, Log, TEXT("OnMouseMove"));
 	// Update Hover States
-	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
+	const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
 	if (!CurveEditor)
 	{
 		return FReply::Unhandled();
@@ -172,23 +155,23 @@ FReply FCurveEditorRetimeTool::OnMouseMove(TSharedRef<SWidget> OwningWidget, con
 
 	for (FCurveEditorRetimeAnchor& Anchor : RetimeData->RetimingAnchors)
 	{
-		FGeometry BarGeometry, CloseButtonGeometry;
-		Anchor.GetGeometry(MyGeometry, CurveEditor.ToSharedRef(), BarGeometry, CloseButtonGeometry);
+		FGeometry MoveOnlyBarGeometry, RetimeBarGeometry, CloseButtonGeometry;
+		Anchor.GetHitGeometry(MyGeometry, *CurveEditor, MoveOnlyBarGeometry, RetimeBarGeometry, CloseButtonGeometry);
 
-		Anchor.bIsHighlighted = BarGeometry.IsUnderLocation(MouseEvent.GetScreenSpacePosition());	
+		Anchor.bIsHighlighted = MoveOnlyBarGeometry.IsUnderLocation(MouseEvent.GetScreenSpacePosition()) || RetimeBarGeometry.IsUnderLocation(MouseEvent.GetScreenSpacePosition());	
 		Anchor.bIsCloseBtnHighlighted = CloseButtonGeometry.IsUnderLocation(MouseEvent.GetScreenSpacePosition());
 	}
 
-	if (DelayedDrag.IsSet())
+	if (MouseDownOp.IsSet())
 	{
 		FReply Reply = FReply::Handled();
 
-		if (DelayedDrag->IsDragging())
+		if (MouseDownOp->DelayedDrag.IsDragging())
 		{
 			// FVector2D MouseDelta = MouseEvent.GetCursorDelta();
-			OnDrag(DelayedDrag->GetInitialPosition(), MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
+			OnDrag(MouseDownOp->DelayedDrag.GetInitialPosition(), MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 		}
-		else if (DelayedDrag->AttemptDragStart(MouseEvent))
+		else if (MouseDownOp->DelayedDrag.AttemptDragStart(MouseEvent))
 		{
 			OnDragStart();
 			// Steal the capture, as we're now the authoritative widget in charge of a mouse-drag operation
@@ -203,11 +186,10 @@ FReply FCurveEditorRetimeTool::OnMouseMove(TSharedRef<SWidget> OwningWidget, con
 
 FReply FCurveEditorRetimeTool::OnMouseButtonUp(TSharedRef<SWidget> OwningWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	// UE_LOG(LogTemp, Log, TEXT("OnMouseButtonUp"));
 	FReply Reply = FReply::Handled();
-	if (DelayedDrag.IsSet())
+	if (MouseDownOp.IsSet())
 	{
-		if (DelayedDrag->IsDragging())
+		if (MouseDownOp->DelayedDrag.IsDragging())
 		{
 			OnDragEnd();
 			
@@ -215,7 +197,7 @@ FReply FCurveEditorRetimeTool::OnMouseButtonUp(TSharedRef<SWidget> OwningWidget,
 			Reply.ReleaseMouseCapture();
 		}
 
-		DelayedDrag.Reset();
+		MouseDownOp.Reset();
 		return Reply;
 	}
 
@@ -238,8 +220,8 @@ FReply FCurveEditorRetimeTool::OnMouseButtonDoubleClick(TSharedRef<SWidget> Owni
 			RetimeData->Modify();
 			RetimeData->RetimingAnchors.Add(FCurveEditorRetimeAnchor(NewAnchorTime));
 
-			// Sort to ensure they're always sorted from least to greatest as drawing and between segments counts on this behavior.
-			Algo::SortBy(RetimeData->RetimingAnchors, &FCurveEditorRetimeAnchor::ValueInSeconds);
+			// Sort anchors to include the new one in right order.
+			SortAnchorsByTime();
 			return FReply::Handled();
 		}
 	}
@@ -249,7 +231,6 @@ FReply FCurveEditorRetimeTool::OnMouseButtonDoubleClick(TSharedRef<SWidget> Owni
 
 void FCurveEditorRetimeTool::OnFocusLost(const FFocusEvent& InFocusEvent)
 {
-	// UE_LOG(LogTemp, Log, TEXT("OnFocusLost."));
 	// We need to end our drag if we lose Window focus to close the transaction, otherwise alt-tabbing while dragging
 	// can cause a transaction to get stuck open.
 	StopDragIfPossible();
@@ -313,8 +294,8 @@ void FCurveEditorRetimeTool::DrawAnchor(const FCurveEditorRetimeAnchor& InAnchor
 		return;
 	}
 
-	FGeometry BarGeometry, CloseButtonGeometry;
-	InAnchor.GetGeometry(AllottedGeometry, CurveEditor.ToSharedRef(), BarGeometry, CloseButtonGeometry);
+	FGeometry MoveOnlyBarGeometry, RetimeBarGeometry, CloseButtonGeometry;
+	InAnchor.GetPaintGeometry(AllottedGeometry, *CurveEditor, MoveOnlyBarGeometry, RetimeBarGeometry, CloseButtonGeometry);
 
 	// A selected anchor is solid while a non-selected one is partially transparent
 	FLinearColor AnchorColor = InAnchor.bIsSelected ? FLinearColor::Green : FLinearColor::Green.CopyWithNewOpacity(0.75f);
@@ -330,7 +311,17 @@ void FCurveEditorRetimeTool::DrawAnchor(const FCurveEditorRetimeAnchor& InAnchor
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
 		PaintOnLayerId + 2,
-		BarGeometry.ToPaintGeometry(),
+		MoveOnlyBarGeometry.ToPaintGeometry(),
+		FAppStyle::GetBrush("WhiteBrush"),
+		ESlateDrawEffect::None,
+		AnchorColor
+	);
+
+	// Draw the thicker middle handle.
+	FSlateDrawElement::MakeBox(
+		OutDrawElements,
+		PaintOnLayerId + 2,
+		RetimeBarGeometry.ToPaintGeometry(),
 		FAppStyle::GetBrush("WhiteBrush"),
 		ESlateDrawEffect::None,
 		AnchorColor
@@ -364,14 +355,13 @@ void FCurveEditorRetimeTool::DrawAnchor(const FCurveEditorRetimeAnchor& InAnchor
 		const FLinearColor SelectedGradientColor = FLinearColor::Green.CopyWithNewOpacity(0.25f);
 		const FLinearColor UnselectedGradientColor = FLinearColor::Gray.CopyWithNewOpacity(0.25f);
 
-		FGeometry NextBarGeometry, NextCloseButtonGeometry;
-		OptionalNextAnchor->GetGeometry(AllottedGeometry, CurveEditor.ToSharedRef(), NextBarGeometry, NextCloseButtonGeometry);
-
+		FGeometry NextMoveOnlyBarGeometry, NextRetimeBarGeometry, NextCloseButtonGeometry;
+		OptionalNextAnchor->GetPaintGeometry(AllottedGeometry, *CurveEditor, NextMoveOnlyBarGeometry, NextRetimeBarGeometry, NextCloseButtonGeometry);
 
 		// The width is measured from the top left corners. We subtract the width of one anchor (and then offset by that much) to not overlap the anchors.
-		const double GradientWidth = (NextBarGeometry.GetLocalPositionAtCoordinates(FVector2D(0,0)) - BarGeometry.GetLocalPositionAtCoordinates(FVector2D(0,0))).X - CurveEditorRetimeTool::AnchorWidth;
-		const FVector2D GradientSize = FVector2D(GradientWidth, NextBarGeometry.GetLocalSize().Y);
-		const FVector2D GradientOffset = FVector2D(BarGeometry.GetLocalPositionAtCoordinates(FVector2D::ZeroVector) + FVector2D(CurveEditorRetimeTool::AnchorWidth, 0));
+		const double GradientWidth = (NextMoveOnlyBarGeometry.GetLocalPositionAtCoordinates(FVector2D(0,0)) - MoveOnlyBarGeometry.GetLocalPositionAtCoordinates(FVector2D(0,0))).X - AnchorMoveOnlyBarWidth;
+		const FVector2D GradientSize = FVector2D(GradientWidth, NextMoveOnlyBarGeometry.GetLocalSize().Y);
+		const FVector2D GradientOffset = FVector2D(MoveOnlyBarGeometry.GetLocalPositionAtCoordinates(FVector2D::ZeroVector) + FVector2D(AnchorMoveOnlyBarWidth, 0));
 		
 		const FGeometry GradientGeometry = AllottedGeometry.MakeChild(GradientSize, FSlateLayoutTransform(GradientOffset));
 
@@ -390,7 +380,6 @@ void FCurveEditorRetimeTool::DrawAnchor(const FCurveEditorRetimeAnchor& InAnchor
 
 void FCurveEditorRetimeTool::OnToolActivated()
 {
-	// UE_LOG(LogTemp, Log, TEXT("RetimeTool Activated."));
 	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
 	if (!CurveEditor.IsValid())
 	{
@@ -433,8 +422,6 @@ void FCurveEditorRetimeTool::OnToolActivated()
 
 void FCurveEditorRetimeTool::OnToolDeactivated()
 {
-	// UE_LOG(LogTemp, Log, TEXT("RetimeTool Deactivated."));
-
 	// Close our transaction if they switch away from the tool mid drag.
 	StopDragIfPossible();
 
@@ -480,6 +467,9 @@ FSlateIcon FCurveEditorRetimeTool::GetIcon() const
 
 void FCurveEditorRetimeTool::OnDragStart()
 {
+
+	using namespace Retime;
+
 	if (const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin())
 	{
 		ActiveTransaction.Emplace(CurveEditor, LOCTEXT("CurveEditorRetimeToolTransaction", "Retime Key(s)"));
@@ -489,7 +479,6 @@ void FCurveEditorRetimeTool::OnDragStart()
 		// We need to store a lot of information about the current state of the editor so that when we do our transforms,
 		// we can continually base information off of the starting state. Without this, you end up creating a tool which
 		// isn't communicative within a click, drag, release session.
-		PreDragCurveData.Reset();
 		FPreDragCurveData ResizeData;
 		for (FCurveEditorRetimeAnchor& Anchor : RetimeData->RetimingAnchors)
 		{
@@ -516,34 +505,34 @@ void FCurveEditorRetimeTool::OnDragStart()
 		}
 
 		// Store our new data for use in OnDrag
-		PreDragCurveData = ResizeData;
+		MouseDownOp->PreDragCurveData = ResizeData;
 	}
 }
 
 void FCurveEditorRetimeTool::OnDrag(const FVector2D& InStartPosition, const FVector2D& InMousePosition)
 {
-	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
+	using namespace Retime;
 	const double DragDeltaFromStartPx = InMousePosition.X - InStartPosition.X;
-	
+
+	switch (MouseDownOp->CurrentDragMode)
+	{
+		// Anchors are sorted once on mouse up to avoid unnecessary operations since it has no effect during drag.
+		case EDragMode::MoveAnchorMode: OnDrag_MoveAnchors(DragDeltaFromStartPx); break;
+		// Anchors are sorted during drag because key positions depend on their current order.
+		case EDragMode::RetimeMode: OnDrag_RetimeKeysAndAnchors(DragDeltaFromStartPx); break;
+		default: checkNoEntry(); break;
+	}
+}
+
+void FCurveEditorRetimeTool::OnDrag_RetimeKeysAndAnchors(const double DragDeltaFromStartPx)
+{
+	OnDrag_MoveAnchors(DragDeltaFromStartPx);
+
+	const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
 	if (CurveEditor)
 	{
-		const FCurveEditorScreenSpaceH HorizontalTransform = CurveEditor->GetPanelInputSpace();
-		const double InputSpaceDelta = DragDeltaFromStartPx / HorizontalTransform.PixelsPerInput();
-
-		// Move all of our selected anchors by the delta value.
-		for (int32 AnchorIndex = 0; AnchorIndex < RetimeData->RetimingAnchors.Num(); AnchorIndex++)
-		{
-			FCurveEditorRetimeAnchor& Anchor = RetimeData->RetimingAnchors[AnchorIndex];
-			if (Anchor.bIsSelected)
-			{
-				// Anchors don't respect snap settings because the individual keys below do, and because of the linear scaling on the keys
-				// you might need a non-snapped anchor to get them to jump over as you expect.
-				Anchor.ValueInSeconds = PreDragCurveData->RetimeAnchorStartTimes[AnchorIndex] + InputSpaceDelta;
-			}
-		}
-
 		// For each curve we're affecting.
-		for (FPreDragChannelData& ChannelData : PreDragCurveData->CurveChannels)
+		for (Retime::FPreDragChannelData& ChannelData : MouseDownOp->PreDragCurveData->CurveChannels)
 		{
 			const SCurveEditorView* View = CurveEditor->FindFirstInteractiveView(ChannelData.CurveID);
 			if (!View)
@@ -571,9 +560,9 @@ void FCurveEditorRetimeTool::OnDrag(const FVector2D& InStartPosition, const FVec
 				int32 LeftAnchorIndex = -1, RightAnchorIndex = -1;
 
 				double OriginalKeyTime = Position.InputValue;
-				for (int32 AnchorIndex = 0; AnchorIndex < PreDragCurveData->RetimeAnchorStartTimes.Num(); AnchorIndex++)
+				for (int32 AnchorIndex = 0; AnchorIndex < MouseDownOp->PreDragCurveData->RetimeAnchorStartTimes.Num(); AnchorIndex++)
 				{
-					double OriginalAnchorTime = PreDragCurveData->RetimeAnchorStartTimes[AnchorIndex];
+					double OriginalAnchorTime = MouseDownOp->PreDragCurveData->RetimeAnchorStartTimes[AnchorIndex];
 
 					// We know anchors are sorted from lowest value to highest value, so we need to find the highest anchor that doesn't go past our key time to find the left one.
 					if (OriginalAnchorTime < OriginalKeyTime)
@@ -608,8 +597,8 @@ void FCurveEditorRetimeTool::OnDrag(const FVector2D& InStartPosition, const FVec
 				// Okay, now we know both Left and Right indexes are valid. They may point to the same anchor, but that's okay. Now we need to calculate the amount of influence on this key.
 				// If they do point to the same key, the math below doesn't actually end up mattering because the lerp goes between the same value, which is either full on or full off based on whether or not
 				// the nearest key was selected.
-				const double OriginalLeftAnchorTime = PreDragCurveData->RetimeAnchorStartTimes[LeftAnchorIndex];
-				const double OriginalRightAnchorTime = PreDragCurveData->RetimeAnchorStartTimes[RightAnchorIndex];
+				const double OriginalLeftAnchorTime = MouseDownOp->PreDragCurveData->RetimeAnchorStartTimes[LeftAnchorIndex];
+				const double OriginalRightAnchorTime = MouseDownOp->PreDragCurveData->RetimeAnchorStartTimes[RightAnchorIndex];
 				const double LeftAnchorInfluence = RetimeData->RetimingAnchors[LeftAnchorIndex].bIsSelected ? 1.0 : 0;
 				const double RightAnchorInfluence = RetimeData->RetimingAnchors[RightAnchorIndex].bIsSelected ? 1.0 : 0;
 
@@ -631,17 +620,43 @@ void FCurveEditorRetimeTool::OnDrag(const FVector2D& InStartPosition, const FVec
 			}
 		}
 	}
+	
+	// Sort to ensure anchors are always sorted from least to greatest as drawing and between segments counts on this behavior.
+	SortAnchorsByTime();
+}
 
-	// Sort to ensure they're always sorted from least to greatest as drawing and between segments counts on this behavior.
-	Algo::SortBy(RetimeData->RetimingAnchors, &FCurveEditorRetimeAnchor::ValueInSeconds);
+void FCurveEditorRetimeTool::OnDrag_MoveAnchors(const double DragDeltaFromStartPx)
+{
+	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();	
+	if (!CurveEditor)
+	{
+		return;
+	}
+	
+	const FCurveEditorScreenSpaceH HorizontalTransform = CurveEditor->GetPanelInputSpace();
+	const double InputSpaceDelta = DragDeltaFromStartPx / HorizontalTransform.PixelsPerInput();
+
+	// Move all of our selected anchors by the delta value.
+	for (int32 AnchorIndex = 0; AnchorIndex < RetimeData->RetimingAnchors.Num(); AnchorIndex++)
+	{
+		FCurveEditorRetimeAnchor& Anchor = RetimeData->RetimingAnchors[AnchorIndex];
+		if (Anchor.bIsSelected)
+		{
+			// Anchors don't respect snap settings because the individual keys below do, and because of the linear scaling on the keys
+			// you might need a non-snapped anchor to get them to jump over as you expect.
+			Anchor.ValueInSeconds = MouseDownOp->PreDragCurveData->RetimeAnchorStartTimes[AnchorIndex] + InputSpaceDelta;
+		}
+	}	
 }
 
 void FCurveEditorRetimeTool::OnDragEnd()
 {
+	using namespace Retime;
+	
 	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
 
 	// For each curve we're affecting.
-	for (FPreDragChannelData& ChannelData : PreDragCurveData->CurveChannels)
+	for (FPreDragChannelData& ChannelData : MouseDownOp->PreDragCurveData->CurveChannels)
 	{
 		for (int32 KeyIndex = 0; KeyIndex < ChannelData.Handles.Num(); KeyIndex++)
 		{
@@ -655,21 +670,26 @@ void FCurveEditorRetimeTool::OnDragEnd()
 			}
 		}
 	}
+	if (MouseDownOp->CurrentDragMode == EDragMode::MoveAnchorMode)
+	{
+		// When adjusting anchor position only sort anchors at the end of a drag to avoid unnecessary operations during anchor movement.
+		SortAnchorsByTime();
+	}
 	// This finalizes the transaction
 	ActiveTransaction.Reset();
-	PreDragCurveData.Reset();
+	MouseDownOp.Reset();
 }
 
 void FCurveEditorRetimeTool::StopDragIfPossible()
 {
-	if (DelayedDrag.IsSet())
+	if (MouseDownOp.IsSet())
 	{
-		if (DelayedDrag->IsDragging())
+		if (MouseDownOp->DelayedDrag.IsDragging())
 		{
 			OnDragEnd();
 		}
 
-		DelayedDrag.Reset();
+		MouseDownOp.Reset();
 	}
 }
 
@@ -690,5 +710,9 @@ bool FCurveEditorRetimeTool::IsScrubTimeKeyEvent(const FKeyEvent& InKeyEvent) co
 	return false;
 }
 
+void FCurveEditorRetimeTool::SortAnchorsByTime()
+{
+	Algo::SortBy(RetimeData->RetimingAnchors, &FCurveEditorRetimeAnchor::ValueInSeconds);
+}
+}
 #undef LOCTEXT_NAMESPACE // "CurveEditorToolCommands"
-
