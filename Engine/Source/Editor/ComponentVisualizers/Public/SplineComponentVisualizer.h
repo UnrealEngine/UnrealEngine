@@ -26,6 +26,7 @@
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectGlobals.h"
+#include "Features/IModularFeature.h"
 
 #include "SplineComponentVisualizer.generated.h"
 
@@ -551,5 +552,22 @@ private:
 	TSharedPtr<SSplineGeneratorPanel> SplineGeneratorPanel;
 	static UE_API TWeakPtr<SWindow> WeakExistingWindow;
 };
+
+/** This class could be changed or removed without deprecation, use at your own risk. */
+class UE_INTERNAL ISplineComponentVisualizerSuppressor;
+
+PRAGMA_DISABLE_INTERNAL_WARNINGS
+/** Allows implements to suppress the visualizer (disabling rendering, input capture, etc.) for a particular spline component. */
+class ISplineComponentVisualizerSuppressor : public IModularFeature
+{
+public:
+
+	virtual ~ISplineComponentVisualizerSuppressor() = default;
+	
+	static FName GetModularFeatureName() { return "SplineComponentVisualizerSuppressor"; }
+	
+	virtual bool ShouldSuppress(const USplineComponent* SplineComponent) const = 0;
+};
+PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 #undef UE_API
