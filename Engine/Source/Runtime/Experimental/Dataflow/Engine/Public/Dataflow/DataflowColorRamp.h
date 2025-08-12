@@ -13,19 +13,12 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnColorCurveChanged, TArray<FRichCurve*> /* ChangedCurves */);
 
 public:
-	FDataflowColorCurveOwner() 
-	{ 
-		ConstCurves.SetNum(4);
-		Curves.SetNum(4);
+	DATAFLOWENGINE_API FDataflowColorCurveOwner();
+	DATAFLOWENGINE_API FDataflowColorCurveOwner(const FDataflowColorCurveOwner& Other);
+	DATAFLOWENGINE_API FDataflowColorCurveOwner& operator=(const FDataflowColorCurveOwner& Other);
 
-		RichCurves.SetNum(4);
-
-		for (int32 Idx = 0; Idx < 4; ++Idx)
-		{
-			Curves[Idx].CurveToEdit = &RichCurves[Idx];
-			ConstCurves[Idx].CurveToEdit = &RichCurves[Idx];
-		}
-	}
+	FDataflowColorCurveOwner(FDataflowColorCurveOwner&& Other) = delete;
+	FDataflowColorCurveOwner& operator=(FDataflowColorCurveOwner&& Other) = delete;
 
 	/** implemenmt all the necessary virtual function from FCurveOwnerInterface */
 	DATAFLOWENGINE_API virtual TArray<FRichCurveEditInfoConst> GetCurves() const override;

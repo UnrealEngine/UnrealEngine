@@ -4,6 +4,44 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowColorRamp)
 
+FDataflowColorCurveOwner::FDataflowColorCurveOwner()
+{
+	ConstCurves.SetNum(4);
+	Curves.SetNum(4);
+
+	RichCurves.SetNum(4);
+
+	for (int32 Idx = 0; Idx < 4; ++Idx)
+	{
+		Curves[Idx].CurveToEdit = &RichCurves[Idx];
+		ConstCurves[Idx].CurveToEdit = &RichCurves[Idx];
+	}
+}
+
+FDataflowColorCurveOwner::FDataflowColorCurveOwner(const FDataflowColorCurveOwner& Other)
+{
+	this->operator=(Other);
+}
+
+FDataflowColorCurveOwner& FDataflowColorCurveOwner::operator=(const FDataflowColorCurveOwner& Other)
+{
+	ConstCurves.SetNum(4);
+	Curves.SetNum(4);
+
+	RichCurves.SetNum(4);
+
+	for (int32 Idx = 0; Idx < 4; ++Idx)
+	{
+		if (Other.RichCurves.IsValidIndex(Idx))
+		{
+			RichCurves[Idx] = Other.RichCurves[Idx];
+		}
+		Curves[Idx].CurveToEdit = &RichCurves[Idx];
+		ConstCurves[Idx].CurveToEdit = &RichCurves[Idx];
+	}
+	return *this;
+}
+
 TArray<FRichCurveEditInfoConst> FDataflowColorCurveOwner::GetCurves() const
 {
 	return ConstCurves;
