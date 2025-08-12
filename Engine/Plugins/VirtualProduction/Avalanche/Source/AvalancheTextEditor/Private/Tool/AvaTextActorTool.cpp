@@ -17,19 +17,10 @@ void UAvaTextActorTool::OnRegisterTool(IAvalancheInteractiveToolsModule* InAITMo
 {
 	Super::OnRegisterTool(InAITModule);
 
-	FAvaInteractiveToolsToolParameters ToolParameters =
-	{
-		FAvaTextEditorCommands::Get().Tool_Actor_Text3D,
-		TEXT("Text Actor Tool"),
-		1000,
-		FAvalancheInteractiveToolsCreateBuilder::CreateLambda(
-			[](UEdMode* InEdMode)
-			{
-				return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaTextActorTool>(InEdMode);
-			}),
-		ActorClass,
-		CreateActorFactory<UAvaTextActorFactory>()
-	};
+	FAvaInteractiveToolsToolParameters ToolParameters = CreateDefaultToolParameters();
+	ToolParameters.UICommand = FAvaTextEditorCommands::Get().Tool_Actor_Text3D;
+	ToolParameters.Priority = 1000;
+	ToolParameters.ActorFactory.Set<TObjectPtr<UActorFactory>>(CreateActorFactory<UAvaTextActorFactory>());
 
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryNameActor, MoveTemp(ToolParameters));
 }

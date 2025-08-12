@@ -25,20 +25,11 @@ void UAvaEffectorActorTool::OnRegisterTool(IAvalancheInteractiveToolsModule* InA
 		UCEEffectorActorFactory* EffectorActorFactory = CreateActorFactory<UCEEffectorActorFactory>();
 		EffectorActorFactory->SetEffectorTypeName(EffectorCommandPair.Key);
 
-		FAvaInteractiveToolsToolParameters ToolParameters =
-		{
-			EffectorCommandPair.Value,
-			ToolIdentifier + EffectorCommandPair.Key.ToString(),
-			4000,
-			FAvalancheInteractiveToolsCreateBuilder::CreateLambda(
-				[](UEdMode* InEdMode)
-				{
-					return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaEffectorActorTool>(InEdMode);
-				}),
-			ActorClass,
-			EffectorActorFactory,
-			FText::FromString(EffectorCommandPair.Key.ToString()),
-		};
+		FAvaInteractiveToolsToolParameters ToolParameters = CreateDefaultToolParameters();
+		ToolParameters.ToolIdentifier = ToolIdentifier + EffectorCommandPair.Key.ToString();
+		ToolParameters.UICommand = EffectorCommandPair.Value;
+		ToolParameters.Priority = 4000;
+		ToolParameters.ActorFactory.Set<TObjectPtr<UActorFactory>>(EffectorActorFactory);
 
 		InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryNameEffector, MoveTemp(ToolParameters));
 	}

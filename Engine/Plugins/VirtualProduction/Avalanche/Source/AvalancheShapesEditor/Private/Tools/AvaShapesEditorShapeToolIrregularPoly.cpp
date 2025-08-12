@@ -25,19 +25,10 @@ void UAvaShapesEditorShapeToolIrregularPoly::OnRegisterTool(IAvalancheInteractiv
 {
 	Super::OnRegisterTool(InAITModule);
 
-	FAvaInteractiveToolsToolParameters ToolParameters =
-	{
-		FAvaShapesEditorCommands::Get().Tool_Shape_IrregularPoly,
-		TEXT("Parametric Freehand Polygon Tool"),
-		4000,
-		FAvalancheInteractiveToolsCreateBuilder::CreateLambda(
-			[](UEdMode* InEdMode)
-			{
-				return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaShapesEditorShapeToolIrregularPoly>(InEdMode);
-			}),
-		nullptr,
-		CreateFactory<UAvaShapeIrregularPolygonDynamicMesh>()
-	};
+	FAvaInteractiveToolsToolParameters ToolParameters = CreateDefaultToolParameters();
+	ToolParameters.UICommand = FAvaShapesEditorCommands::Get().Tool_Shape_IrregularPoly;
+	ToolParameters.Priority = 4000;
+	ToolParameters.ActorFactory.Set<TObjectPtr<UActorFactory>>(CreateFactory<UAvaShapeIrregularPolygonDynamicMesh>());
 
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(ToolParameters));
 }

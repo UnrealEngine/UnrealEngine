@@ -33,15 +33,8 @@ void UAvaDataLinkActorTool::OnRegisterTool(IAvalancheInteractiveToolsModule* InA
 {
 	Super::OnRegisterTool(InAITModule);
 
-	FAvaInteractiveToolsToolParameters ToolParameters;
+	FAvaInteractiveToolsToolParameters ToolParameters = CreateDefaultToolParameters();
 	ToolParameters.UICommand = UE::AvaDataLink::FEditorCommands::Get().DataLinkActorTool;
-	ToolParameters.ToolIdentifier = TEXT("Motion Design Data Link Actor Tool");
-	ToolParameters.FactoryClass = ActorClass;
-	ToolParameters.CreateBuilder.BindLambda(
-		[](UEdMode* InEdMode)
-		{
-			return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaDataLinkActorTool>(InEdMode);
-		});
 
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryNameActor, MoveTemp(ToolParameters));
 }

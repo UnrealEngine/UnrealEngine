@@ -15,18 +15,9 @@ void UAvaInteractiveToolsActorToolNull::OnRegisterTool(IAvalancheInteractiveTool
 {
 	Super::OnRegisterTool(InAITModule);
 
-	FAvaInteractiveToolsToolParameters ToolParameters =
-	{
-		FAvaInteractiveToolsCommands::Get().Tool_Actor_Null,
-		TEXT("Null Actor Tool"),
-		2000,
-		FAvalancheInteractiveToolsCreateBuilder::CreateLambda(
-			[](UEdMode* InEdMode)
-			{
-				return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaInteractiveToolsActorToolNull>(InEdMode);
-			}),
-		ActorClass
-	};
+	FAvaInteractiveToolsToolParameters ToolParameters = CreateDefaultToolParameters();
+	ToolParameters.UICommand = FAvaInteractiveToolsCommands::Get().Tool_Actor_Null;
+	ToolParameters.Priority = 2000;
 
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryNameActor, MoveTemp(ToolParameters));
 }

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tools/AvaInteractiveToolsActorToolBase.h"
+
+#include "Builders/AvaInteractiveToolsToolBuilder.h"
 #include "GameFramework/Actor.h"
 
 bool UAvaInteractiveToolsActorToolBase::OnBegin()
@@ -28,4 +30,17 @@ void UAvaInteractiveToolsActorToolBase::DefaultAction()
 bool UAvaInteractiveToolsActorToolBase::UseIdentityRotation() const
 {
 	return ConditionalIdentityRotation();
+}
+
+FAvaInteractiveToolsToolParameters UAvaInteractiveToolsActorToolBase::CreateDefaultToolParameters() const
+{
+	FAvaInteractiveToolsToolParameters Parameters;
+	Parameters.ToolIdentifier = GetClass()->GetName();
+	Parameters.CreateBuilder = FAvalancheInteractiveToolsCreateBuilder::CreateLambda(
+		[this](UEdMode* InEdMode)
+		{
+			return UAvaInteractiveToolsToolBuilder::CreateToolBuilder(InEdMode, GetClass());
+		});
+	Parameters.ActorFactory.Set<TSubclassOf<AActor>>(ActorClass);
+	return Parameters;
 }

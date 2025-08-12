@@ -75,10 +75,7 @@ void SAvaInteractiveToolsToolbarCategoryButton::CreateActiveCommandWidget()
 
 		if (Tool && Tool->UICommand.IsValid())
 		{
-			TAttribute<FText> LabelAttribute = Tool->Label.IsSet() ? Tool->Label.GetValue() : TAttribute<FText>();
-			TAttribute<FText> TooltipAttribute = Tool->Tooltip.IsSet() ? Tool->Tooltip.GetValue() : TAttribute<FText>();
-			TAttribute<FSlateIcon> IconAttribute = Tool->Icon.IsSet() ? Tool->Icon.GetValue() : TAttribute<FSlateIcon>();
-			CategoryToolbarBuilder.AddToolBarButton(Tool->UICommand, NAME_None, LabelAttribute, TooltipAttribute, IconAttribute);
+			CategoryToolbarBuilder.AddToolBarButton(Tool->UICommand);
 		}
 	}
 	else
@@ -152,11 +149,7 @@ void SAvaInteractiveToolsToolbarCategoryButton::ShowCommandsContextMenu()
 	{
 		if (Tool.UICommand.IsValid())
 		{
-			TAttribute<FText> LabelAttribute = Tool.Label.IsSet() ? Tool.Label.GetValue() : TAttribute<FText>();
-			TAttribute<FText> TooltipAttribute = Tool.Tooltip.IsSet() ? Tool.Tooltip.GetValue() : TAttribute<FText>();
-			TAttribute<FSlateIcon> IconAttribute = Tool.Icon.IsSet() ? Tool.Icon.GetValue() : TAttribute<FSlateIcon>();
-
-			CategoryToolbarBuilder.AddMenuEntry(Tool.UICommand, NAME_None, LabelAttribute, TooltipAttribute, IconAttribute.Get());
+			CategoryToolbarBuilder.AddMenuEntry(Tool.UICommand);
 		}
 	}
 

@@ -15,19 +15,11 @@ void UAvaShapesEditorShapeToolCube::OnRegisterTool(IAvalancheInteractiveToolsMod
 {
 	Super::OnRegisterTool(InAITModule);
 
-	FAvaInteractiveToolsToolParameters ToolParameters = 
-	{
-		FAvaShapesEditorCommands::Get().Tool_Shape_Cube,
-		TEXT("Parametric Cube Tool"),
-		1000,
-		FAvalancheInteractiveToolsCreateBuilder::CreateLambda(
-			[](UEdMode* InEdMode)
-			{
-				return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaShapesEditorShapeToolCube>(InEdMode);
-			}),
-		nullptr,
-		CreateFactory<UAvaShapeCubeDynamicMesh>()
-	};
+	FAvaInteractiveToolsToolParameters ToolParameters = CreateDefaultToolParameters();
+	ToolParameters.UICommand = FAvaShapesEditorCommands::Get().Tool_Shape_Cube;
+	ToolParameters.Priority = 1000;
+	ToolParameters.ActorFactory.Set<TObjectPtr<UActorFactory>>(CreateFactory<UAvaShapeCubeDynamicMesh>());
+	ToolParameters.ToolIdentifier = TEXT("Parametric Cube Tool");
 
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName3D, MoveTemp(ToolParameters));
 }

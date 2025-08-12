@@ -15,18 +15,9 @@ void UAvaInteractiveToolsActorToolSpline::OnRegisterTool(IAvalancheInteractiveTo
 {
 	Super::OnRegisterTool(InAITModule);
 
-	FAvaInteractiveToolsToolParameters ToolParameters =
-	{
-		FAvaInteractiveToolsCommands::Get().Tool_Actor_Spline,
-		TEXT("Spline Actor Tool"),
-		5000,
-		FAvalancheInteractiveToolsCreateBuilder::CreateLambda(
-			[](UEdMode* InEdMode)
-			{
-				return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaInteractiveToolsActorToolSpline>(InEdMode);
-			}),
-		ActorClass
-	};
+	FAvaInteractiveToolsToolParameters ToolParameters = CreateDefaultToolParameters();
+	ToolParameters.UICommand = FAvaInteractiveToolsCommands::Get().Tool_Actor_Spline;
+	ToolParameters.Priority = 5000;
 
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryNameActor, MoveTemp(ToolParameters));
 }

@@ -15,19 +15,10 @@ void UAvaShapesEditorShapeTool2DArrow::OnRegisterTool(IAvalancheInteractiveTools
 {
 	Super::OnRegisterTool(InAITModule);
 
-	FAvaInteractiveToolsToolParameters ToolParameters = 
-	{
-		FAvaShapesEditorCommands::Get().Tool_Shape_2DArrow,
-		TEXT("Parametric 2D Arrow Tool"),
-		7000,
-		FAvalancheInteractiveToolsCreateBuilder::CreateLambda(
-			[](UEdMode* InEdMode)
-			{
-				return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaShapesEditorShapeTool2DArrow>(InEdMode);
-			}),
-		nullptr,
-		CreateFactory<UAvaShape2DArrowDynamicMesh>()
-	};
+	FAvaInteractiveToolsToolParameters ToolParameters = CreateDefaultToolParameters();
+	ToolParameters.UICommand = FAvaShapesEditorCommands::Get().Tool_Shape_2DArrow;
+	ToolParameters.Priority = 7000;
+	ToolParameters.ActorFactory.Set<TObjectPtr<UActorFactory>>(CreateFactory<UAvaShape2DArrowDynamicMesh>());
 
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(ToolParameters));
 }

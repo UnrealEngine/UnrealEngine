@@ -15,19 +15,11 @@ void UAvaShapesEditorShapeToolCone::OnRegisterTool(IAvalancheInteractiveToolsMod
 {
 	Super::OnRegisterTool(InAITModule);
 
-	FAvaInteractiveToolsToolParameters ConeToolParameters = 
-	{
-		FAvaShapesEditorCommands::Get().Tool_Shape_Cone,
-		TEXT("Parametric Cone Tool"),
-		3000,
-		FAvalancheInteractiveToolsCreateBuilder::CreateLambda(
-			[](UEdMode* InEdMode)
-			{
-				return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaShapesEditorShapeToolCone>(InEdMode);
-			}),
-		nullptr,
-		CreateFactory<UAvaShapeConeDynamicMesh>()
-	};
+	FAvaInteractiveToolsToolParameters ConeToolParameters = CreateDefaultToolParameters();
+	ConeToolParameters.UICommand = FAvaShapesEditorCommands::Get().Tool_Shape_Cone;
+	ConeToolParameters.Priority = 3000;
+	ConeToolParameters.ActorFactory.Set<TObjectPtr<UActorFactory>>(CreateFactory<UAvaShapeConeDynamicMesh>());
+	ConeToolParameters.ToolIdentifier = TEXT("Parametric Cone Tool");
 
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName3D, MoveTemp(ConeToolParameters));
 
@@ -41,19 +33,11 @@ void UAvaShapesEditorShapeToolCone::OnRegisterTool(IAvalancheInteractiveToolsMod
 		.NameOverride = FString("Cylinder"),
 	};
 
-	FAvaInteractiveToolsToolParameters CylinderToolParameters = 
-	{
-		FAvaShapesEditorCommands::Get().Tool_Shape_Cylinder,
-		TEXT("Parametric Cylinder Tool"),
-		3000,
-		FAvalancheInteractiveToolsCreateBuilder::CreateLambda(
-			[](UEdMode* InEdMode)
-			{
-				return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaShapesEditorShapeToolCone>(InEdMode);
-			}),
-		nullptr,
-		CreateFactory<UAvaShapeConeDynamicMesh>(CylinderFactoryParameters)
-	};
+	FAvaInteractiveToolsToolParameters CylinderToolParameters = CreateDefaultToolParameters();
+	CylinderToolParameters.UICommand = FAvaShapesEditorCommands::Get().Tool_Shape_Cylinder;
+	CylinderToolParameters.Priority = 3000;
+	CylinderToolParameters.ActorFactory.Set<TObjectPtr<UActorFactory>>(CreateFactory<UAvaShapeConeDynamicMesh>(CylinderFactoryParameters));
+	CylinderToolParameters.ToolIdentifier = TEXT("Parametric Cylinder Tool");
 
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName3D, MoveTemp(CylinderToolParameters));
 }

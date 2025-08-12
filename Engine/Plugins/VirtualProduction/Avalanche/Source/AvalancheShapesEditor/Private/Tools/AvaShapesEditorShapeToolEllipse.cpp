@@ -15,19 +15,10 @@ void UAvaShapesEditorShapeToolEllipse::OnRegisterTool(IAvalancheInteractiveTools
 {
 	Super::OnRegisterTool(InAITModule);
 
-	FAvaInteractiveToolsToolParameters ToolParameters = 
-	{
-		FAvaShapesEditorCommands::Get().Tool_Shape_Ellipse,
-		TEXT("Parametric Ellipse Tool"),
-		2000,
-		FAvalancheInteractiveToolsCreateBuilder::CreateLambda(
-			[](UEdMode* InEdMode)
-			{
-				return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaShapesEditorShapeToolEllipse>(InEdMode);
-			}),
-		nullptr,
-		CreateFactory<UAvaShapeEllipseDynamicMesh>()
-	};
+	FAvaInteractiveToolsToolParameters ToolParameters = CreateDefaultToolParameters();
+	ToolParameters.UICommand = FAvaShapesEditorCommands::Get().Tool_Shape_Ellipse;
+	ToolParameters.Priority = 2000;
+	ToolParameters.ActorFactory.Set<TObjectPtr<UActorFactory>>(CreateFactory<UAvaShapeEllipseDynamicMesh>());
 	
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(ToolParameters));
 }

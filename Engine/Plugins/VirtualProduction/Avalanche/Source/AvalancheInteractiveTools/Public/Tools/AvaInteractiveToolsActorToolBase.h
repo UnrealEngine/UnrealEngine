@@ -23,4 +23,6 @@ protected:
 	virtual bool UseIdentityLocation() const override { return bPerformingDefaultAction; }
 	virtual bool UseIdentityRotation() const override;
 	//~ End UAvaInteractiveToolsToolBase
+
+	FAvaInteractiveToolsToolParameters CreateDefaultToolParameters() const;
 };

@@ -15,19 +15,10 @@ void UAvaShapesEditorShapeToolSphere::OnRegisterTool(IAvalancheInteractiveToolsM
 {
 	Super::OnRegisterTool(InAITModule);
 
-	FAvaInteractiveToolsToolParameters ToolParameters = 
-	{
-		FAvaShapesEditorCommands::Get().Tool_Shape_Sphere,
-		TEXT("Parametric Sphere Tool"),
-		2000,
-		FAvalancheInteractiveToolsCreateBuilder::CreateLambda(
-			[](UEdMode* InEdMode)
-			{
-				return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaShapesEditorShapeToolSphere>(InEdMode);
-			}),
-		nullptr,
-		CreateFactory<UAvaShapeSphereDynamicMesh>()
-	};
+	FAvaInteractiveToolsToolParameters ToolParameters = CreateDefaultToolParameters();
+	ToolParameters.UICommand = FAvaShapesEditorCommands::Get().Tool_Shape_Sphere;
+	ToolParameters.Priority = 2000;
+	ToolParameters.ActorFactory.Set<TObjectPtr<UActorFactory>>(CreateFactory<UAvaShapeSphereDynamicMesh>());
 	
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName3D, MoveTemp(ToolParameters));
 }

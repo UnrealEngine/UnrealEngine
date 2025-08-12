@@ -14,15 +14,8 @@ void UAvaTickerActorTool::OnRegisterTool(IAvalancheInteractiveToolsModule* InAIT
 {
 	Super::OnRegisterTool(InAITModule);
 
-	FAvaInteractiveToolsToolParameters ToolParameters;
+	FAvaInteractiveToolsToolParameters ToolParameters = CreateDefaultToolParameters();
 	ToolParameters.UICommand = FAvaEditorCommands::Get().TickerTool;
-	ToolParameters.ToolIdentifier = TEXT("Motion Design Ticker Tool");
-	ToolParameters.FactoryClass = ActorClass;
-	ToolParameters.CreateBuilder.BindLambda(
-		[](UEdMode* InEdMode)
-		{
-			return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaTickerActorTool>(InEdMode);
-		});
 
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryNameActor, MoveTemp(ToolParameters));
 }

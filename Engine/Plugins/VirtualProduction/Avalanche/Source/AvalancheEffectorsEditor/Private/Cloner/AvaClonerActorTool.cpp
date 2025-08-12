@@ -24,20 +24,11 @@ void UAvaClonerActorTool::OnRegisterTool(IAvalancheInteractiveToolsModule* InAIT
 		UCEClonerActorFactory* ClonerActorFactory = CreateActorFactory<UCEClonerActorFactory>();
 		ClonerActorFactory->SetClonerLayout(ClonerCommandPair.Key);
 		
-		FAvaInteractiveToolsToolParameters ToolParameters =
-		{
-			ClonerCommandPair.Value,
-			ToolIdentifier + ClonerCommandPair.Key.ToString(),
-			3000,
-			FAvalancheInteractiveToolsCreateBuilder::CreateLambda(
-				[](UEdMode* InEdMode)
-				{
-					return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaClonerActorTool>(InEdMode);
-				}),
-			ActorClass,
-			ClonerActorFactory,
-			FText::FromString(ClonerCommandPair.Key.ToString()),
-		};
+		FAvaInteractiveToolsToolParameters ToolParameters = CreateDefaultToolParameters();
+		ToolParameters.UICommand = ClonerCommandPair.Value;
+		ToolParameters.ToolIdentifier = ToolIdentifier + ClonerCommandPair.Key.ToString();
+		ToolParameters.Priority = 3000;
+		ToolParameters.ActorFactory.Set<TObjectPtr<UActorFactory>>(ClonerActorFactory);
 
 		InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryNameCloner, MoveTemp(ToolParameters));
 	}

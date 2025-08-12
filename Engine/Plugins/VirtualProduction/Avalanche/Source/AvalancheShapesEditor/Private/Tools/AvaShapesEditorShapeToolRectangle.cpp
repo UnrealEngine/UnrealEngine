@@ -26,19 +26,11 @@ void UAvaShapesEditorShapeToolRectangle::OnRegisterTool(IAvalancheInteractiveToo
 		}
 	};
 
-	FAvaInteractiveToolsToolParameters RectangleToolParameters = 
-	{
-		FAvaShapesEditorCommands::Get().Tool_Shape_Rectangle,
-		TEXT("Parametric Rectangle Tool"),
-		1000,
-		FAvalancheInteractiveToolsCreateBuilder::CreateLambda(
-			[](UEdMode* InEdMode)
-			{
-				return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaShapesEditorShapeToolRectangle>(InEdMode);
-			}),
-		nullptr,
-		CreateFactory<UAvaShapeRectangleDynamicMesh>(RectangleFactoryParameters)
-	};
+	FAvaInteractiveToolsToolParameters RectangleToolParameters = CreateDefaultToolParameters();
+	RectangleToolParameters.UICommand = FAvaShapesEditorCommands::Get().Tool_Shape_Rectangle;
+	RectangleToolParameters.Priority = 1000;
+	RectangleToolParameters.ActorFactory.Set<TObjectPtr<UActorFactory>>(CreateFactory<UAvaShapeRectangleDynamicMesh>(RectangleFactoryParameters));
+	RectangleToolParameters.ToolIdentifier = TEXT("Parametric Rectangle Tool");
 
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(RectangleToolParameters));
 
@@ -47,19 +39,11 @@ void UAvaShapesEditorShapeToolRectangle::OnRegisterTool(IAvalancheInteractiveToo
 		.NameOverride = FString("Square")
 	};
 
-	FAvaInteractiveToolsToolParameters SquareToolParameters = 
-	{
-		FAvaShapesEditorCommands::Get().Tool_Shape_Square,
-		TEXT("Parametric Square Tool"),
-		1001,
-		FAvalancheInteractiveToolsCreateBuilder::CreateLambda(
-			[](UEdMode* InEdMode)
-			{
-				return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaShapesEditorShapeToolRectangle>(InEdMode);
-			}),
-		nullptr,
-		CreateFactory<UAvaShapeRectangleDynamicMesh>(SquareFactoryParameters)
-	};
+	FAvaInteractiveToolsToolParameters SquareToolParameters = CreateDefaultToolParameters();
+	SquareToolParameters.UICommand = FAvaShapesEditorCommands::Get().Tool_Shape_Square;
+	SquareToolParameters.Priority = 1100;
+	SquareToolParameters.ActorFactory.Set<TObjectPtr<UActorFactory>>(CreateFactory<UAvaShapeRectangleDynamicMesh>(SquareFactoryParameters));
+	SquareToolParameters.ToolIdentifier = TEXT("Parametric Square Tool");
 
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(SquareToolParameters));
 }

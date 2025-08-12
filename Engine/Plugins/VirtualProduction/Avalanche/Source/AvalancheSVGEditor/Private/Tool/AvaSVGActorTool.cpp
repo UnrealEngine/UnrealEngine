@@ -20,19 +20,10 @@ void UAvaSVGActorTool::OnRegisterTool(IAvalancheInteractiveToolsModule* InAITMod
 	// Load svg module
 	FSVGImporterModule::Get();
 
-	FAvaInteractiveToolsToolParameters ToolParameters =
-	{
-		FSVGImporterEditorCommands::GetExternal().SpawnSVGActor,
-		TEXT("SVG Actor Tool"),
-		6000,
-		FAvalancheInteractiveToolsCreateBuilder::CreateLambda(
-			[](UEdMode* InEdMode)
-			{
-				return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaSVGActorTool>(InEdMode);
-			}),
-		ActorClass,
-		CreateActorFactory<USVGActorFactory>()
-	};
+	FAvaInteractiveToolsToolParameters ToolParameters = CreateDefaultToolParameters();
+	ToolParameters.UICommand = FSVGImporterEditorCommands::GetExternal().SpawnSVGActor;
+	ToolParameters.Priority = 6000;
+	ToolParameters.ActorFactory.Set<TObjectPtr<UActorFactory>>(CreateActorFactory<USVGActorFactory>());
 
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryNameActor, MoveTemp(ToolParameters));
 }

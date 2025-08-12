@@ -6,6 +6,7 @@
 #include "Containers/UnrealString.h"
 #include "Editor.h"
 #include "Misc/Optional.h"
+#include "Misc/TVariant.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "Templates/SharedPointer.h"
@@ -27,11 +28,7 @@ struct FAvaInteractiveToolsToolParameters
 	FString ToolIdentifier = "";
 	int32 Priority = 0;
 	FAvalancheInteractiveToolsCreateBuilder CreateBuilder;
-	TSubclassOf<AActor> FactoryClass = nullptr;
-	TObjectPtr<UActorFactory> Factory = nullptr;
-	TOptional<FText> Label;
-	TOptional<FText> Tooltip;
-	TOptional<FSlateIcon> Icon;
+	TVariant<TSubclassOf<AActor>, TObjectPtr<UActorFactory>> ActorFactory;
 };
 
 namespace UE::AvaInteractiveTools

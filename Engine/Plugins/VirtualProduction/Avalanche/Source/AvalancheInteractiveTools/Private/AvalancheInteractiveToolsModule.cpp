@@ -167,9 +167,9 @@ void FAvalancheInteractiveToolsModule::AddReferencedObjects(FReferenceCollector&
 	{
 		for (FAvaInteractiveToolsToolParameters& ToolParams : CategoryPair.Value)
 		{
-			if (ToolParams.Factory)
+			if (ToolParams.ActorFactory.IsType<TObjectPtr<UActorFactory>>())
 			{
-				InCollector.AddReferencedObject<UActorFactory>(ToolParams.Factory);
+				InCollector.AddReferencedObject<UActorFactory>(ToolParams.ActorFactory.Get<TObjectPtr<UActorFactory>>());
 			}
 		}
 	}
@@ -295,7 +295,14 @@ void FAvalancheInteractiveToolsModule::OnPlacementCategoryRefreshed(FName InCate
 
 	for (const FAvaInteractiveToolsToolParameters& Tool : Tools[InCategory])
 	{
-		if (!(Tool.Factory && Tool.Factory->NewActorClass) && !Tool.FactoryClass)
+		const bool bHasActorClass = Tool.ActorFactory.IsType<TSubclassOf<AActor>>()
+			&& Tool.ActorFactory.Get<TSubclassOf<AActor>>().Get() != nullptr;
+
+		const bool bHasActorFactory = Tool.ActorFactory.IsType<TObjectPtr<UActorFactory>>()
+			&& Tool.ActorFactory.Get<TObjectPtr<UActorFactory>>() != nullptr
+			&& Tool.ActorFactory.Get<TObjectPtr<UActorFactory>>()->NewActorClass.Get() != nullptr;
+
+		if (!bHasActorFactory && !bHasActorClass)
 		{
 			continue;
 		}
@@ -314,19 +321,23 @@ void FAvalancheInteractiveToolsModule::OnPlacementCategoryRefreshed(FName InCate
 
 		TSharedPtr<FPlaceableItem> PlaceableItem;
 
-		if (Tool.Factory)
+		if (bHasActorFactory)
 		{
+			UActorFactory* ActorFactory = Tool.ActorFactory.Get<TObjectPtr<UActorFactory>>();
+
 			PlaceableItem = MakeShared<FPlaceableItem>(
-				Tool.Factory.Get(),
-				FAssetData(Tool.Factory->NewActorClass.GetDefaultObject()),
+				ActorFactory,
+				FAssetData(ActorFactory->NewActorClass.GetDefaultObject()),
 				Tool.Priority
 			);
 		}
 		else
 		{
+			UClass* ActorClass = Tool.ActorFactory.Get<TSubclassOf<AActor>>();
+
 			PlaceableItem = MakeShared<FPlaceableItem>(
-				*Tool.FactoryClass.Get(),
-				FAssetData(Tool.FactoryClass.Get()->GetDefaultObject()),
+				*ActorClass,
+				FAssetData(ActorClass->GetDefaultObject()),
 				NAME_None,
 				NAME_None,
 				TOptional<FLinearColor>(),

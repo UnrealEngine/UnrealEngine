@@ -193,4 +193,9 @@ protected:
 	bool IsMotionDesignViewport() const;
 
 	virtual bool ShouldForceDefaultAction() const;
+
+	void DestroyPreviewActor();
+
+	UFUNCTION()
+	void OnPreviewActorDestroyed(AActor* InDestroyedActor);
 };
