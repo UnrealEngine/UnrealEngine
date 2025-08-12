@@ -14,22 +14,20 @@ UScriptStruct* FMoverSimulationEventData::GetScriptStruct() const
 	return FMoverSimulationEventData::StaticStruct();
 }
 
-FScheduledInstantMovementEffect FScheduledInstantMovementEffect::ScheduleEffect_External(UWorld* World, TSharedPtr<FInstantMovementEffect> InstantMovementEffect, float SchedulingDelaySeconds)
+FScheduledInstantMovementEffect FScheduledInstantMovementEffect::ScheduleEffect(UWorld* World, const FMoverTimeStep& TimeStep, TSharedPtr<FInstantMovementEffect> InstantMovementEffect, float SchedulingDelaySeconds)
 {
-	ensure(IsInGameThread());
 	FPhysScene* Scene = World ? World->GetPhysicsScene() : nullptr;
 	Chaos::FPhysicsSolver* Solver = Scene ? Scene->GetSolver() : nullptr;
 	bool bIsFixedDt = Solver ? Solver->IsUsingFixedDt() : false;
 	if (bIsFixedDt)
 	{
-		int32 ServerFrame = UE::NetworkPhysicsUtils::GetUpcomingServerFrame_External(World);
+		int32 ServerFrame = TimeStep.ServerFrame;
 		if (SchedulingDelaySeconds != 0.0f)
 		{
-			const double AsyncDeltaTime = Solver->GetAsyncDeltaTime();
-			const int32 DelayFrames = (AsyncDeltaTime > UE_SMALL_NUMBER) ? FMath::CeilToInt32(SchedulingDelaySeconds / AsyncDeltaTime) : 0;
+			const double DeltaTime = Solver->GetAsyncDeltaTime();
+			const int32 DelayFrames = (DeltaTime > UE_SMALL_NUMBER) ? FMath::CeilToInt32(SchedulingDelaySeconds / DeltaTime) : 0;
 			ServerFrame += DelayFrames;
 		}
-
 		return FScheduledInstantMovementEffect(/* ExecutionServerFrame = */ ServerFrame, /* ExecutionServerTime = */ 0.0, /* bIsFixedDt = */ true, InstantMovementEffect);
 	}
 	else
@@ -38,33 +36,6 @@ FScheduledInstantMovementEffect FScheduledInstantMovementEffect::ScheduleEffect_
 		double ServerTime = GameState ? GameState->GetServerWorldTimeSeconds() : 0.0;
 		ServerTime += SchedulingDelaySeconds;
 		
-		return FScheduledInstantMovementEffect(/* ExecutionServerFrame = */ INDEX_NONE, /* ExecutionServerTime = */ ServerTime, /* bIsFixedDt = */ false, InstantMovementEffect);
-	}
-}
-
-FScheduledInstantMovementEffect FScheduledInstantMovementEffect::ScheduleEffect_Internal(UWorld* World, const FMoverTimeStep& TimeStep, TSharedPtr<FInstantMovementEffect> InstantMovementEffect, float SchedulingDelaySeconds)
-{
-	ensure(!IsInGameThread());
-	FPhysScene* Scene = World ? World->GetPhysicsScene() : nullptr;
-	Chaos::FPhysicsSolver* Solver = Scene ? Scene->GetSolver() : nullptr;
-	bool bIsFixedDt = Solver ? Solver->IsUsingFixedDt() : false;
-	
-	if (bIsFixedDt)
-	{
-		int32 ServerFrame = TimeStep.ServerFrame;
-		if (SchedulingDelaySeconds != 0.0f)
-		{
-			const double AsyncDeltaTime = Solver->GetAsyncDeltaTime();
-			const int32 DelayFrames = (AsyncDeltaTime > UE_SMALL_NUMBER) ? FMath::CeilToInt32(SchedulingDelaySeconds / AsyncDeltaTime) : 0;
-			ServerFrame += DelayFrames;
-		}
-		return FScheduledInstantMovementEffect(/* ExecutionServerFrame = */ ServerFrame, /* ExecutionServerTime = */ 0.0, /* bIsFixedDt = */ true, InstantMovementEffect);
-	}
-	else
-	{
-		AGameStateBase* GameState = World ? World->GetGameState() : nullptr;
-		double ServerTime = GameState ? GameState->GetServerWorldTimeSeconds() : 0.0;
-		ServerTime += SchedulingDelaySeconds;
 		return FScheduledInstantMovementEffect(/* ExecutionServerFrame = */ INDEX_NONE, /* ExecutionServerTime = */ ServerTime, /* bIsFixedDt = */ false, InstantMovementEffect);
 	}
 }

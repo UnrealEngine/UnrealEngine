@@ -76,22 +76,13 @@ struct FScheduledInstantMovementEffect
 
 	/** Turns a FInstantMovementEffect into a scheduled one (FScheduledInstantMovementEffect)
 	*	The effect can be scheduled to apply immediately, or scheduled to apply with a delay
-	*   This function can only be called on the game thread
-	*   @param World The world, used to retrieve the current server frame in async mode, or the sim time otherwise
-	*   @param InstantMovementEffect the effect to schedule
-	*   @param SchedulingDelaySeconds Scheduling delay to ensure it applies on all end points on the same frame (this is only perfectly accurate when simulation dt is fixed)
-	*/
-	static FScheduledInstantMovementEffect ScheduleEffect_External(UWorld* World, TSharedPtr<FInstantMovementEffect> InstantMovementEffect, float SchedulingDelaySeconds = 0.0f);
-
-	/** Turns a FInstantMovementEffect into a scheduled one (FScheduledInstantMovementEffect)
-	*	The effect can be scheduled to apply immediately, or scheduled to apply with a delay
 	*   This function should not be called on the game thread
 	*   @param World The world, used to retrieve the current server frame in async mode, or the sim time otherwise
-	*   @param TimeStep the time step used in the async update which this function should be called from
+	*   @param TimeStep the time step of the current or upcoming tick
 	*   @param InstantMovementEffect the effect to schedule
 	*   @param SchedulingDelaySeconds Scheduling delay to ensure it applies on all end points on the same frame (this is only perfectly accurate when simulation dt is fixed)
 	*/
-	static FScheduledInstantMovementEffect ScheduleEffect_Internal(UWorld* World, const FMoverTimeStep& TimeStep, TSharedPtr<FInstantMovementEffect> InstantMovementEffect, float SchedulingDelaySeconds = 0.0f);
+	static FScheduledInstantMovementEffect ScheduleEffect(UWorld* World, const FMoverTimeStep& TimeStep, TSharedPtr<FInstantMovementEffect> InstantMovementEffect, float SchedulingDelaySeconds = 0.0f);
 
 	bool ShouldExecuteAtFrame(int32 CurrentServerFrame) const
 	{

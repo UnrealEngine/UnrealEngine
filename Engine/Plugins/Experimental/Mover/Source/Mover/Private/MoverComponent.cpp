@@ -1584,23 +1584,39 @@ DEFINE_FUNCTION(UMoverComponent::execK2_ScheduleInstantMovementEffect)
 
 void UMoverComponent::ScheduleInstantMovementEffect(TSharedPtr<FInstantMovementEffect> InstantMovementEffect)
 {
+	ensureMsgf(IsInGameThread(), TEXT("UMoverComponent::ScheduleInstantMovementEffect should only be called from the game thread. Inspect code for incorrect calls."));
 	ensure(IsInGameThread());
-	QueueInstantMovementEffect(FScheduledInstantMovementEffect::ScheduleEffect_External(GetWorld(), InstantMovementEffect, /* SchedulingDelaySeconds = */ EventSchedulingMinDelaySeconds));
+	FMoverTimeStep TimeStep;
+	if (ensureMsgf(BackendLiaisonComp, TEXT("UMoverComponent::ScheduleInstantMovementEffect was unexpectedly called with a null backend liaison component. The instant movement effect will be ignored.")))
+	{
+		TimeStep.BaseSimTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
+		TimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
+		// TimeStep.StepMs is not used by FScheduledInstantMovementEffect::ScheduleEffect
+		QueueInstantMovementEffect(FScheduledInstantMovementEffect::ScheduleEffect(GetWorld(), TimeStep, InstantMovementEffect, /* SchedulingDelaySeconds = */ EventSchedulingMinDelaySeconds));
+	}
 }
 
 void UMoverComponent::QueueInstantMovementEffect_Internal(const FMoverTimeStep& TimeStep, TSharedPtr<FInstantMovementEffect> InstantMovementEffect)
 {
-	QueueInstantMovementEffect(FScheduledInstantMovementEffect::ScheduleEffect_Internal(GetWorld(), TimeStep, InstantMovementEffect, /* SchedulingDelaySeconds = */ 0.0f));
+	QueueInstantMovementEffect(FScheduledInstantMovementEffect::ScheduleEffect(GetWorld(), TimeStep, InstantMovementEffect, /* SchedulingDelaySeconds = */ 0.0f));
 }
 
 void UMoverComponent::QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> InstantMovementEffect)
 {
-	ensure(IsInGameThread());
-	QueueInstantMovementEffect(FScheduledInstantMovementEffect::ScheduleEffect_External(GetWorld(), InstantMovementEffect, /* SchedulingDelaySeconds = */ 0.0f));
+	ensureMsgf(IsInGameThread(), TEXT("UMoverComponent::QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect>) should only be called from the game thread. Inspect code for incorrect calls."));
+	FMoverTimeStep TimeStep;
+	if (ensureMsgf(BackendLiaisonComp, TEXT("UMoverComponent::ScheduleInstantMovementEffect was unexpectedly called with a null backend liaison component. The instant movement effect will be ignored.")))
+	{
+		TimeStep.BaseSimTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
+		TimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
+		// TimeStep.StepMs is not used by FScheduledInstantMovementEffect::ScheduleEffect
+		QueueInstantMovementEffect(FScheduledInstantMovementEffect::ScheduleEffect(GetWorld(), TimeStep, InstantMovementEffect, /* SchedulingDelaySeconds = */ 0.0f));
+	}
 }
 
 void UMoverComponent::QueueInstantMovementEffect(const FScheduledInstantMovementEffect& InstantMovementEffect)
 {
+	// TODO Move QueueInstantMovementEffect to UMoverSimulation and implement differently in sync or async mode
 	if (IsInGameThread())
 	{
 		QueuedInstantMovementEffects.Add(InstantMovementEffect);
