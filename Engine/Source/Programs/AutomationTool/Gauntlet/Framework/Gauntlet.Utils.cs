@@ -1729,7 +1729,7 @@ namespace Gauntlet
 
 				if (Files.Count() == 0)
 				{
-					Log.Warning("Could not find files at {0} to resize", InDirectory);
+					Log.Verbose("Could not find files at {0} to resize", InDirectory);
 					return false;
 				}
 
@@ -1765,7 +1765,7 @@ namespace Gauntlet
 
 				if (Files.Count() == 0)
 				{
-					Log.Warning("Could not find files at {0} to resize", InDirectory);
+					Log.Verbose("Could not find files at {0} to convert", InDirectory);
 					return false;
 				}
 
