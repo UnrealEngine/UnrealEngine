@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#pragma once
-
 #include "EditorMode/Tools/Helpers/PCGEdModeSplineHelpers.h"
 
 #include "Components/SplineComponent.h"
