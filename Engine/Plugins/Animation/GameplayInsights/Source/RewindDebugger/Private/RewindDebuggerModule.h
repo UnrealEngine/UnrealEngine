@@ -2,23 +2,25 @@
 
 #pragma once
 
-#include "Modules/ModuleInterface.h"
-#include "Framework/Docking/TabManager.h"
+#include "IRewindDebuggerModule.h"
 #include "RewindDebuggerCamera.h"
 #include "RewindDebuggerAnimation.h"
 
+class SDockTab;
 class SRewindDebugger;
 class SRewindDebuggerDetails;
 
-class FRewindDebuggerModule : public IModuleInterface
+class FRewindDebuggerModule : public IRewindDebuggerModule
 {
 public:
 	// IModuleInterface interface
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 
-	TSharedRef<SDockTab> SpawnRewindDebuggerTab(const FSpawnTabArgs& SpawnTabArgs);
-	static TSharedRef<SDockTab> SpawnRewindDebuggerDetailsTab(const FSpawnTabArgs& SpawnTabArgs);
+	virtual FName GetMainTabName() const override;
+	virtual FName GetDetailsTabName() const override;
+	virtual TSharedRef<SDockTab> SpawnRewindDebuggerTab(const FSpawnTabArgs& SpawnTabArgs) override;
+	virtual TSharedRef<SDockTab> SpawnRewindDebuggerDetailsTab(const FSpawnTabArgs& SpawnTabArgs) override;
 
 	static const FName MainTabName;
 	static const FName DetailsTabName;
@@ -31,4 +33,7 @@ private:
 
 	FRewindDebuggerCamera RewindDebuggerCameraExtension;
 	FRewindDebuggerAnimation RewindDebuggerAnimationExtension;
+
+	FDelegateHandle LevelEditorTabManagerChangedHandle;
+	FDelegateHandle LevelEditorLayoutExtensionHandle;
 };

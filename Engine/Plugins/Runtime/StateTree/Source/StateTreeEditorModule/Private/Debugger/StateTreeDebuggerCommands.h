@@ -25,7 +25,7 @@ public:
 	TSharedPtr<FUICommandInfo> NextFrameWithStateChange;
 	TSharedPtr<FUICommandInfo> ResumeDebuggerAnalysis;
 	TSharedPtr<FUICommandInfo> ResetTracks;
-	TSharedPtr<FUICommandInfo> StartRewindDebugger;
+	TSharedPtr<FUICommandInfo> OpenRewindDebugger;
 };
 
 #endif // WITH_STATETREE_TRACE_DEBUGGER

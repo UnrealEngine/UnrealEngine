@@ -105,18 +105,13 @@ public:
 		return static_cast<FRewindDebugger*>(InternalInstance);
 	}
 
-	virtual FName GetMainTabName() const override;
-	virtual FName GetDetailsTabName() const override;
+	virtual bool CanStartRecording() const override;
 
-	/** Start a new Recording:  Start tracing Object + Animation data, increment the current recording index, and reset the recording elapsed time to 0 */
+	/** Start a new Recording:  Start tracing Objects, increment the current recording index, and reset the recording elapsed time to 0 */
 	virtual void StartRecording() const override;
 	void OnClearRecording();
 	void OnRecordingStarted();
 	void OnRecordingStopped();
-	bool CanStartRecording() const
-	{
-		return !IsRecording() && bPIESimulating;
-	}
 
 	bool CanOpenTrace() const;
 	void OpenTrace(const FString& FilePath);

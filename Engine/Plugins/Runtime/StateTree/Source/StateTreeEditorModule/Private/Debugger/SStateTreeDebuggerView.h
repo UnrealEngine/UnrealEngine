@@ -86,8 +86,8 @@ private:
 	/** RewindDebugger sync commands */
 	void BindDebuggingToolbarCommands(const TSharedRef<FUICommandList> ToolkitCommands);
 
-	bool CanStartRewindDebugger() const;
-	void StartRewindDebugger();
+	static bool CanOpenRewindDebugger();
+	static void OpenRewindDebugger();
 
 	bool CanUseScrubButtons() const;
 

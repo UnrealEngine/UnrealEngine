@@ -72,11 +72,8 @@ public:
 
 	REWINDDEBUGGERINTERFACE_API virtual ~IRewindDebugger();
 
-	/** @return the name of the main RewindDebugger window that could be used to invoke the associated tab in the Editor. */
-	virtual FName GetMainTabName() const = 0;
-
-	/** @return the name of the RewindDebugger details window that could be used to invoke the associated tab in the Editor. */
-	virtual FName GetDetailsTabName() const = 0;
+	/** Whether the recording can be started. */
+	virtual bool CanStartRecording() const = 0;
 
 	/** Start traces recording if not already started. */
 	virtual void StartRecording() const = 0;

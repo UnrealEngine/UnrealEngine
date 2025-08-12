@@ -152,16 +152,6 @@ void FRewindDebugger::Shutdown()
 	delete InternalInstance;
 }
 
-FName FRewindDebugger::GetMainTabName() const
-{
-	return FRewindDebuggerModule::MainTabName;
-}
-
-FName FRewindDebugger::GetDetailsTabName() const
-{
-	return FRewindDebuggerModule::DetailsTabName;
-}
-
 void FRewindDebugger::SetTrackListChangedDelegate(const FOnTrackListChanged& InTrackListChangedDelegate)
 {
 	TrackListChangedDelegate = InTrackListChangedDelegate;
@@ -383,6 +373,11 @@ void FRewindDebugger::OnConnection()
 	// queue up some operations to happen on the game thread next tick
 	bTraceJustConnected = true;
 	FTraceAuxiliary::OnConnection.RemoveAll(this);
+}
+
+bool FRewindDebugger::CanStartRecording() const
+{
+	return !IsRecording() && bPIESimulating;
 }
 
 void FRewindDebugger::StartRecording() const

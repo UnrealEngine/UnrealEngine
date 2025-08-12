@@ -5,10 +5,12 @@
 #include "SStateTreeDebuggerView.h"
 #include "Debugger/SStateTreeFrameEventsView.h"
 #include "Editor.h"
-#include "IGameplayProvider.h"
-#include "LevelEditor.h"
+#include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "IGameplayProvider.h"
+#include "IRewindDebuggerModule.h"
 #include "Kismet2/DebuggerCommands.h"
+#include "LevelEditor.h"
 #include "Modules/ModuleManager.h"
 #include "SStateTreeDebuggerInstanceTree.h"
 #include "SStateTreeDebuggerTimelines.h"
@@ -20,7 +22,7 @@
 #include "StateTreeEditorStyle.h"
 #include "StateTreeModule.h"
 #include "StateTreeViewModel.h"
-#include "Framework/Docking/TabManager.h"
+#include "SWarningOrErrorBox.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SScrollBox.h"
 
@@ -537,7 +539,11 @@ void SStateTreeDebuggerView::ConstructView(const TSharedRef<FUICommandList>& InC
 	LeftToolbar.BeginSection(TEXT("Debugging"));
 	{
 		const FStateTreeDebuggerCommands& DebuggerCommands = FStateTreeDebuggerCommands::Get();
-		LeftToolbar.AddToolBarButton(DebuggerCommands.StartRewindDebugger);
+
+		LeftToolbar.SetLabelVisibility(EVisibility::Visible);
+		LeftToolbar.AddToolBarButton(DebuggerCommands.OpenRewindDebugger);
+		LeftToolbar.SetLabelVisibility(EVisibility::Hidden);
+
 		LeftToolbar.AddToolBarButton(DebuggerCommands.ResumeDebuggerAnalysis);
 	}
 	LeftToolbar.EndSection();
@@ -615,32 +621,42 @@ void SStateTreeDebuggerView::ConstructView(const TSharedRef<FUICommandList>& InC
 		];
 
 	ChildSlot
+	[
+		SNew(SBorder)
+		.Padding(4.0f)
+		.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 		[
-			SNew(SBorder)
-				.Padding(4.0f)
-				.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-				[
-					SNew(SVerticalBox)
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						.MinHeight(48.f)
-						[
-							SNew(SHorizontalBox)
-								+ SHorizontalBox::Slot()
-								.AutoWidth()
-								.VAlign(VAlign_Center)
-								[
-									LeftToolbar.MakeWidget()
-								]
-								+ SHorizontalBox::Slot()
-								.AutoWidth()
-								.VAlign(VAlign_Center)
-								[
-									InstanceSelectionBox
-								]
-						]
-				]
-		];
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.MinHeight(48.f)
+			[
+				SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						LeftToolbar.MakeWidget()
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						InstanceSelectionBox
+					]
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SWarningOrErrorBox)
+				.MessageStyle(EMessageStyle::Warning)
+				.Message(LOCTEXT("MigrationToRewindDebugger",
+					"Note that recording and visualization of the recorded data has been migrated to RewindDebugger.\n"
+					"It is still possible to use the previous visualization by using 'Enable Legacy Debugger Window'"
+					" under the StateTree Editor plugin section of the Editor Preferences."))
+			]
+		]
+	];
 }
 
 FReply SStateTreeDebuggerView::OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
@@ -790,9 +806,9 @@ void SStateTreeDebuggerView::BindDebuggingToolbarCommands(const TSharedRef<FUICo
 	const FStateTreeDebuggerCommands& Commands = FStateTreeDebuggerCommands::Get();
 
 	ToolkitCommands->MapAction(
-		Commands.StartRewindDebugger,
-		FExecuteAction::CreateSP(this, &SStateTreeDebuggerView::StartRewindDebugger),
-		FCanExecuteAction::CreateSP(this, &SStateTreeDebuggerView::CanStartRewindDebugger));
+		Commands.OpenRewindDebugger,
+		FExecuteAction::CreateStatic(&SStateTreeDebuggerView::OpenRewindDebugger),
+		FCanExecuteAction::CreateStatic(&SStateTreeDebuggerView::CanOpenRewindDebugger));
 
 	ToolkitCommands->MapAction(
 		Commands.ResumeDebuggerAnalysis,
@@ -800,33 +816,33 @@ void SStateTreeDebuggerView::BindDebuggingToolbarCommands(const TSharedRef<FUICo
 		FCanExecuteAction::CreateSP(this, &SStateTreeDebuggerView::CanResumeDebuggerAnalysis));
 }
 
-bool SStateTreeDebuggerView::CanStartRewindDebugger() const
+bool SStateTreeDebuggerView::CanOpenRewindDebugger()
 {
-	if (!IsRecording())
+	if (const FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
 	{
-		return true;
+		if (const TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule->GetLevelEditorTabManager())
+		{
+			if (const IRewindDebuggerModule* RewindDebuggerModule = FModuleManager::GetModulePtr<IRewindDebuggerModule>("RewindDebugger"))
+			{
+				return LevelEditorTabManager->FindTabSpawnerFor(RewindDebuggerModule->GetMainTabName()).IsValid();
+			}
+		}
 	}
-
-	if (const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance())
-	{
-		const FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
-		const TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager();
-		return !LevelEditorTabManager->FindExistingLiveTab(RewindDebugger->GetMainTabName()).IsValid();
-	}
-
 	return false;
 }
 
-void SStateTreeDebuggerView::StartRewindDebugger()
+void SStateTreeDebuggerView::OpenRewindDebugger()
 {
-	if (const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance())
+	if (const FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
 	{
-		const FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
-		const TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager();
-		LevelEditorTabManager->TryInvokeTab(RewindDebugger->GetMainTabName());
-		LevelEditorTabManager->TryInvokeTab(RewindDebugger->GetDetailsTabName());
-
-		RewindDebugger->StartRecording();
+		if (const TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule->GetLevelEditorTabManager())
+		{
+			if (const IRewindDebuggerModule* RewindDebuggerModule = FModuleManager::GetModulePtr<IRewindDebuggerModule>("RewindDebugger"))
+			{
+				LevelEditorTabManager->TryInvokeTab(RewindDebuggerModule->GetMainTabName());
+				LevelEditorTabManager->TryInvokeTab(RewindDebuggerModule->GetDetailsTabName());
+			}
+		}
 	}
 }
 
