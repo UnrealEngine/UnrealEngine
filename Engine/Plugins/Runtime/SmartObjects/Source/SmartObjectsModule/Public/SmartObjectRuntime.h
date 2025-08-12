@@ -638,6 +638,16 @@ public:
 		return SlotHandle.GetSmartObjectHandle();
 	}
 
+	/**
+	 * Returns a struct view of the Slot's UserData
+	 * Method will fail a check if called on an invalid SlotView
+	 */
+	FConstStructView GetUserData() const
+	{
+		checkf(Slot, TEXT("UserData can only be accessed through a valid SlotView"));
+		return Slot->GetUserData();
+	}
+
 protected:
 	friend class USmartObjectSubsystem;
 
