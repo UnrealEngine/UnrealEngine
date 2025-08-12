@@ -544,7 +544,7 @@ static TAutoConsoleVariable<int32> CVarMegaLightsEnableHairStrands(
 
 static TAutoConsoleVariable<int32> CVarMegaLightsDownsampleFactorHairStrands(
 	TEXT("r.MegaLights.HairStrands.DownsampleFactor"),
-	2,
+	1,
 	TEXT("Downsample factor from the main viewport to trace rays for hair strands."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
@@ -2622,7 +2622,7 @@ static void InternalRenderMegaLights(
 				PassParameters->MegaLightsParameters = MegaLightsParameters;
 				PassParameters->RWTileAllocator = GraphBuilder.CreateUAV(DownsampledTileAllocator);
 				PassParameters->RWTileData = GraphBuilder.CreateUAV(DownsampledTileData);
-				PassParameters->MegaLightsTileBitmask = FrameTemporaries.MegaLightsTileBitmask.GetRenderTarget();
+				PassParameters->MegaLightsTileBitmask = MegaLightsTileBitmask;
 				PassParameters->ViewSizeInTiles = ViewSizeInTiles;
 				PassParameters->ViewMinInTiles = FMath::DivideAndRoundUp<FIntPoint>(View.ViewRect.Min, MegaLights::TileSize);
 				PassParameters->DownsampledViewSizeInTiles = DownsampledViewSizeInTiles;
