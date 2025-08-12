@@ -34,9 +34,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Location)
 	EChaosPointMovementLocationBasis Basis = EChaosPointMovementLocationBasis::PreviousPoint;
 	
-	/** The location to move toward, relative to the path origin (i.e. root component location by default) */
+	/** The location to move toward (i.e. root component location by default) */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Location, meta = (MakeEditWidget = true))
-	FVector Location = FVector::Zero();
+	FVector Location = FVector::ZeroVector;
+
+	/** Basis that the rotation at this point is relative to */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Location)
+	EChaosPointMovementLocationBasis RotationBasis = EChaosPointMovementLocationBasis::PreviousPoint;
+
+	/** The rotation to rotate toward */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Location, meta = (MakeEditWidget = true))
+	FRotator Rotation = FRotator::ZeroRotator;
 
 	/**
 	 * The progress along the path that this point corresponds to.
@@ -47,9 +55,10 @@ public:
 	
 	/** Distance from the start of the path to this point. Read-only. */
 	// UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category = Location)
-	mutable float DistanceFromStart = 0.f;
+	mutable float PathDistanceFromStart = 0.f;
 
-	mutable FVector WorldLoc = FVector::Zero();
+	mutable FVector WorldLoc = FVector::ZeroVector;
+	mutable FQuat WorldRot = FQuat::Identity;
 };
 
 /** Movement pattern that moves between explicitly defined points */
