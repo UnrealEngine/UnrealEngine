@@ -412,7 +412,7 @@ void FDisplayClusterViewportProxy::ImplResolveTileResource_RenderThread(FRHIComm
 				{
 					if (!RenderSettings.TileSettings.HasAnyTileFlags(EDisplayClusterViewportTileFlags::UseEntireOverscanForEdgeBlend))
 					{
-						// Use minimal margins from EdgeBlendWidth (ExtraPixels)
+						// Use minimal margins from OverscanBlendWidth (ExtraPixels)
 						InputRectMargins = InputRectMargins.GetMinPerSide(OverscanRuntimeSettings.ExtraPixels);
 						OutputRectMargins = OutputRectMargins.GetMinPerSide(OverscanRuntimeSettings.BaseExtraPixels);
 					}

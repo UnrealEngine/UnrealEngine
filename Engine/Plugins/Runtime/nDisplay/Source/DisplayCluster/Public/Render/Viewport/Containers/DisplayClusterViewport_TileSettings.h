@@ -69,7 +69,7 @@ enum class EDisplayClusterViewportTileFlags : uint8
 	ApplyTileEdgeBlend = 1 << 2,
 
 	// When enabled, uses the full overscan width/height for tile edge blending,
-	// ignoring the EdgeBlendWidth setting. Requires ApplyTileEdgeBlend to be active.
+	// ignoring the OverscanBlendWidth setting. Requires ApplyTileEdgeBlend to be active.
 	UseEntireOverscanForEdgeBlend = 1 << 3,
 };
 ENUM_CLASS_FLAGS(EDisplayClusterViewportTileFlags);

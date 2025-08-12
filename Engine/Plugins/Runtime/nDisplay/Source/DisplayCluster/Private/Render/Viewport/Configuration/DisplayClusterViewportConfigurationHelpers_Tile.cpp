@@ -306,11 +306,8 @@ FDisplayClusterViewport_OverscanSettings FDisplayClusterViewportConfigurationHel
 	// Set the minimum overscan values in pixels for tile blending
 	else if (InTileOverscan.OverscanBlendWidth > 0)
 	{
-		// The number of pixels in the blending area cannot be greater than this number.
-		constexpr int32 MaxPixelsToBlend = 512;
-
-		// Limit CVar value to safe range.
-		const int32 PixelsToBlend = FMath::Clamp(InTileOverscan.OverscanBlendWidth, 0, MaxPixelsToBlend);
+		// Get width of the blended edge region, in pixels.
+		const int32 PixelsToBlend = FMath::Max(0, InTileOverscan.OverscanBlendWidth);
 
 		// Apply tile edge blending only when OverscanBlendWidth > 0.
 		if(PixelsToBlend > 0)

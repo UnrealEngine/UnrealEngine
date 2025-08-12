@@ -27,7 +27,6 @@ static FAutoConsoleVariableRef CVarDisplayClusterRenderOverscanMaxValue(
 ///////////////////////////////////////////////////////////////////////////////////////////
 bool FDisplayClusterViewport_OverscanRuntimeSettings::UpdateProjectionAngles(
 	const FDisplayClusterViewport_OverscanRuntimeSettings& InOverscanRuntimeSettings,
-	const FIntPoint& InRenderTargetSize,
 	double& InOutLeft,
 	double& InOutRight,
 	double& InOutTop,

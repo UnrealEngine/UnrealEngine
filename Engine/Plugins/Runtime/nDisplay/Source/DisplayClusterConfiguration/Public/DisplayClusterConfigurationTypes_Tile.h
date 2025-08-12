@@ -69,9 +69,8 @@ public:
 
 	/** Width of the blended edge region, in pixels.
 	 * Used to smooth seams by blending the overscan areas where adjacent tiles meet.
-	 * This value should be less than or equal to the overscan size to prevent artifacts.
 	 * 
-	 * Note: Values larger than the actual overscan size (in pixels) will be clamped to the overscan size.
+	 * Note: Values exceeding the actual overscan size (in pixels) will be used as the new overscan size.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tile Overscan", meta = (DisplayName = "Blend Width", EditCondition = "bBlendEntireOverscan == false && bEnabled == true", ClampMin = "0", ClampMax = "512", UIMin = "0", UIMax = "512"))
 	int32 OverscanBlendWidth = 16;

@@ -546,19 +546,19 @@ public:
 	}
 
 	/**
-	 * Multiplies each margin of a TMarginSet<T> by the corresponding axis of a TIntVector2<IntType>.
-	 * - Left and Right are multiplied by Divisor.X
-	 * - Top and Bottom are multiplied by Divisor.Y
+	 * Divides each margin of a TMarginSet<T> by the corresponding axis of an TIntVector2<IntType>.
+	 * - Left/Right are divided by Divisor.X
+	 * - Top/Bottom are divided by Divisor.Y
 	 *
-	 * @param Divisor  The TIntVector2<IntType> factors (X for horizontal, Y for vertical).
-	 * @return         A TMarginSet<T> where each margin is multiplied by the corresponding factor.
+	 * @param Divisor       The TIntVector2<IntType> divisor (X for horizontal, Y for vertical).
+	 * @return              A TMarginSet<T> where each margin is divided by the corresponding divisor.
 	 */
 	template <typename IntType>
 	requires (std::is_floating_point_v<T> && 
 		std::is_integral_v<IntType> &&
 		std::is_convertible_v<IntType, T>)
 	[[nodiscard]]
-	inline TMarginSet<T> operator*(const TIntVector2<IntType>& Divisor) const
+	inline TMarginSet<T> operator/(const TIntVector2<IntType>& Divisor) const
 	{
 		const T DivisorX = static_cast<T>(Divisor.X);
 		const T DivisorY = static_cast<T>(Divisor.Y);
@@ -575,11 +575,11 @@ public:
 	}
 
 	/**
-	 * Divides each margin of a TMarginSet<T> by the corresponding axis of an FIntPoint.
+	 * Divides each margin of a TMarginSet<T> by the corresponding axis of an TVector2<U>.
 	 * - Left/Right are divided by Divisor.X
 	 * - Top/Bottom are divided by Divisor.Y
 	 *
-	 * @param Divisor       The FIntPoint divisor (X for horizontal, Y for vertical).
+	 * @param Divisor       The TVector2<U> divisor (X for horizontal, Y for vertical).
 	 * @return              A TMarginSet<T> where each margin is divided by the corresponding divisor.
 	 */
 	template <typename U>
@@ -724,7 +724,7 @@ public:
 	 * Provides indexed access to a margin side value by numeric index.
 	 *
 	 * @param Index  Zero-based index of the side to access:
-	 *               0 = Left, 1 = Top, 2 = Right, 3 = Bottom.
+	 *               0 = Left, 1 = Right, 2 = Top, 3 = Bottom.
 	 * @return       Reference to the corresponding side value.
 	 */
 	[[nodiscard]] inline T& operator[](int32 Index)
@@ -739,7 +739,7 @@ public:
 	 * Provides  read-only indexed access to a margin side value by numeric index.
 	 *
 	 * @param Index  Zero-based index of the side to access:
-	 *               0 = Left, 1 = Top, 2 = Right, 3 = Bottom.
+	 *               0 = Left, 1 = Right, 2 = Top, 3 = Bottom.
 	 * @return       Const reference to the corresponding side value.
 	 */
 	[[nodiscard]] inline const T& operator[](int32 Index) const

@@ -81,7 +81,6 @@ namespace UE::DisplayCluster::Viewport::CustomFrustumHelpers
 ///////////////////////////////////////////////////////////////////////////////////////////
 bool FDisplayClusterViewport_CustomFrustumRuntimeSettings::UpdateProjectionAngles(
 	const FDisplayClusterViewport_CustomFrustumRuntimeSettings& InRuntimeSettings,
-	const FIntPoint& InRenderTargetSize,
 	double& InOutLeft,
 	double& InOutRight,
 	double& InOutTop,

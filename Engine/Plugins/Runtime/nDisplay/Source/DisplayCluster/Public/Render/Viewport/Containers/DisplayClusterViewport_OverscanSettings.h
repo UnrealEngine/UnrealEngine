@@ -25,7 +25,7 @@ struct FDisplayClusterViewport_OverscanSettings
 	uint8 bApplyTileEdgeBlend : 1 = 0;
 
 	// When enabled, uses the full overscan width/height for tile edge blending,
-	// ignoring the EdgeBlendWidth setting. Requires ApplyTileEdgeBlend to be active.
+	// ignoring the OverscanBlendWidth setting. Requires ApplyTileEdgeBlend to be active.
 	uint8 bUseEntireOverscanForEdgeBlend : 1 = 0;
 
 	// Units type of overscan values
