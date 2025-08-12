@@ -10,7 +10,7 @@
 
 #define LOCTEXT_NAMESPACE "AudioInsights"
 
-/** FAudioEventLogCustomEventType
+/** FAudioEventLogCustomEvents
  *
  * Custom event types that can be filtered by in the Event Log
  */
@@ -20,7 +20,7 @@ struct FAudioEventLogCustomEvents
 	GENERATED_BODY()
 
 	/** 
-	* The names of any custom events associated with the above category.
+	* The names of any custom events that can be sent to the Event Log.
 	* This should match the event name used to send the event to the Event Log.
 	*/
 	UPROPERTY(EditAnywhere, config, Category = EventLog, meta = (DisplayName = "Custom event names"))

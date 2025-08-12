@@ -203,7 +203,7 @@ bool UAudioInsightsEditorSettings::VerifyCategoryEdit()
 	{
 		if (FilterCategory.IsEmpty())
 		{
-			// Create a unique event name if the category is empty
+			// Create a unique category name if the category is empty
 			const FString NewCategoryName = CreateUniqueName(TEXT("New Category"), [this](const FString& NameToCheck)
 			{
 				return !EventLogSettings.CustomCategoriesToEvents.Contains(NameToCheck);
