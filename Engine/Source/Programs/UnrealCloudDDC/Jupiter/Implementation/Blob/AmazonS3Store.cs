@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -465,6 +466,20 @@ namespace Jupiter.Implementation
 						throw new ResourceHasToManyRequestsException(e);
 					}
 
+					throw;
+				}
+				catch (HttpIOException)
+				{
+					// just log these to make sure we are correctly capturing when these exceptions happen within the s3 sdk
+					// TODO: Add retry
+					_logger.LogWarning("Http IO exception when writing multipart blob to S3");
+					throw;
+				}
+				catch (IOException)
+				{
+					// just log these to make sure we are correctly capturing when these exceptions happen within the s3 sdk
+					// TODO: Add retry
+					_logger.LogWarning("IO exception when writing multipart blob to S3");
 					throw;
 				}
 			}
