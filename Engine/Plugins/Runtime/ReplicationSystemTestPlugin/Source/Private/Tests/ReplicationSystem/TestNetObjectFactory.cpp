@@ -95,7 +95,17 @@ UE_NET_TEST_FIXTURE(FNetObjectFactoryTestFixture, NetFactoryRegistration)
 		UE_NET_ASSERT_TRUE(FNetObjectFactoryRegistry::GetFactoryIdFromName(FactoryB) == InvalidNetObjectFactoryId);
 	}
 
+	// Create a replication system to test the factory spawning path
 	TUniquePtr<FReplicationSystemTestServer> Server(new FReplicationSystemTestServer(GetName()));
+
+	// Destroy the server
+	Server.Reset();
+
+	// Unregister all the factories registered in this unit test
+	FNetObjectFactoryRegistry::UnregisterFactory(FactoryA);
+	//B is already unregistered FNetObjectFactoryRegistry::UnregisterFactory(FactoryB);
+	FNetObjectFactoryRegistry::UnregisterFactory(FactoryC);
+	FNetObjectFactoryRegistry::UnregisterFactory(FactoryD);
 }
 
 } // end namespace UE::Net::Private

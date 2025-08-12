@@ -92,7 +92,7 @@ void FNetObjectFactoryRegistry::RegisterFactory(UClass* FactoryClass, FName Fact
 		NetFactories[Index].Id = IntCastChecked<FNetObjectFactoryId>(Index);
 	}
 
-	UE_LOG(LogIris, Log, TEXT("FNetObjectFactoryRegistry::UnregisterFactory is unregistering factory: %s name: %s id: %u"), *GetNameSafe(NetFactories[Index].NetFactoryClass.Get()), *NetFactories[Index].Name.ToString(), NetFactories[Index].Id);
+	UE_LOG(LogIris, Verbose, TEXT("FNetObjectFactoryRegistry::RegisterFactory has registered factory: %s name: %s id: %u"), *GetNameSafe(NetFactories[Index].NetFactoryClass.Get()), *NetFactories[Index].Name.ToString(), NetFactories[Index].Id);
 #endif
 }
 
@@ -114,7 +114,7 @@ void FNetObjectFactoryRegistry::UnregisterFactory(FName FactoryName)
 		const FFactoryData& Data = NetFactories[Index];
 		if (Data.Name == FactoryName)
 		{
-			UE_LOG(LogIris, Log, TEXT("FNetObjectFactoryRegistry::UnregisterFactory is unregistering factory: %s name: %s id: %u"), *GetNameSafe(Data.NetFactoryClass.Get()), *Data.Name.ToString(), Data.Id);
+			UE_LOG(LogIris, Verbose, TEXT("FNetObjectFactoryRegistry::UnregisterFactory is unregistering factory: %s name: %s id: %u"), *GetNameSafe(Data.NetFactoryClass.Get()), *Data.Name.ToString(), Data.Id);
 			
 			// Reset the entry to keep the Id's mapped to their index
 			NetFactories[Index] = FFactoryData{};
