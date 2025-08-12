@@ -1004,7 +1004,7 @@ uint PackSSSProfile(float InProfileId, float InRadius, half InThickness)
 
 void UnpackSSSProfile(uint In, inout float OutProfileId, inout float OutRadius, inout half OutThickness)
 {
-	OutProfileId = BitFieldExtractU32(In, 8, 0);
+	OutProfileId = float(BitFieldExtractU32(In, 8, 0));
 	OutRadius = UnpackG8(In);
 	OutThickness = Unpack10F((In >> 16) & 0x3FF);
 }
@@ -1681,7 +1681,7 @@ FSubstrateData InternalGetSubstrateSlabBSDF(
 
 	if (SSSType == SSS_TYPE_DIFFUSION_PROFILE)
 	{
-		SLAB_SSSPROFILEID	(SubstrateData.InlinedBSDF)			= SSSProfileID;
+		SLAB_SSSPROFILEID	(SubstrateData.InlinedBSDF)			= float(SSSProfileID);
 		SLAB_SSSPROFILERADIUSSCALE(SubstrateData.InlinedBSDF)	= SSSMFPScale;
 		SLAB_SSSPROFILETHICKNESSCM(SubstrateData.InlinedBSDF)	= ThicknessCm;
 	}
@@ -1892,7 +1892,7 @@ FSubstrateData GetSubstrateEyeBSDF(float3 DiffuseAlbedo, float3 F0, float Roughn
 	EYE_IRISMASK					(SubstrateData.InlinedBSDF) = IrisMask;
 	EYE_IRISNORMAL					(SubstrateData.InlinedBSDF) = IrisNormal;
 	EYE_IRISPLANENORMAL				(SubstrateData.InlinedBSDF) = IrisPlaneNormal;
-	EYE_SSSPROFILEID				(SubstrateData.InlinedBSDF) = SSSProfileId;
+	EYE_SSSPROFILEID				(SubstrateData.InlinedBSDF) = float(SSSProfileId);
 	EYE_F0							(SubstrateData.InlinedBSDF) = F0;
 	EYE_F90							(SubstrateData.InlinedBSDF) = saturate(F0 * 50.f);
 
@@ -3492,7 +3492,7 @@ void FSubstrateBSDF::SubstrateBakeSpecularProfileToReflectivity(in float NoV)
 	if (BSDF_GETHASSPECPROFILE(this))
 	{
 		// Evaluate the spec lut
-		const uint SpecProfileID = SLAB_SPECPROFILEID(this);
+		const float SpecProfileID = SLAB_SPECPROFILEID(this);
 		const float3 SpecLUTSample = EvaluateSpecularProfile(SpecProfileID, NoV, 1.0f/*NoL*/, 1.0f/*VoH*/, 1.0f/*NoH*/);
 		SLAB_F0(this) *= SpecLUTSample;
 		SLAB_F90(this) *= SpecLUTSample;
@@ -4582,7 +4582,7 @@ FSubstrateBSDF UnpackSubstrateBSDFIn(FSubstrateMaterialContainer SubstrateBuffer
 				SLAB_F0(OutBSDF)			= OutF0;
 				SLAB_ROUGHNESS(OutBSDF)		= SubstrateUnpackTopLayerData(SubstrateHeader.PackedTopLayerData).Roughness;
 
-				SLAB_SSSPROFILEID(OutBSDF)			= BitFieldExtractU32(Data2, 8, 0);
+				SLAB_SSSPROFILEID(OutBSDF)			= float(BitFieldExtractU32(Data2, 8, 0));
 				SLAB_SSSPROFILERADIUSSCALE(OutBSDF)	= UnpackG8(Data2);
 				SLAB_HAZINESS(OutBSDF)				= BitFieldExtractU32(Data2, 16, 16);
 

@@ -598,7 +598,7 @@ FSubstratePixelDebugData ConvertToSerializableSubstratePixelDebugData(uint2 InCo
 				Data.Closures[i].GlintValue = 1.0;	// No glint
 			}
 
-			Data.Closures[i].SpecProfileID = -1.0f;
+			Data.Closures[i].SpecProfileID = -1;
 			if (BSDF_GETHASSPECPROFILE(BSDF))
 			{
 				Data.Closures[i].SpecProfileID = GetSpecularProfileId(SLAB_SPECPROFILEID(BSDF));
@@ -681,10 +681,6 @@ FSubstratePixelDebugData ConvertToSerializableSubstratePixelDebugData(uint2 InCo
 		const bool bHasSSSData = SUBSTRATE_GBUFFER_FORMAT == 1 && SubstrateSubSurfaceHeaderGetIsValid(SSSHeader);
 		const uint TopLayerDataBytes = SUBSTRATE_GBUFFER_FORMAT == 1 ? 4 : 0;
 		const uint SSSDataBytes = 8;
-
-		const bool bSubstrateMaterial = Header.ClosureCount > 0;
-		const bool bIsSimpleMaterial  = Header.IsSimpleMaterial() || Header.ClosureCount == 0;
-		const bool bIsSingleMaterial  = !Header.IsSimpleMaterial() && Header.IsSingleMaterial();
 
 		const uint HeaderSize = FootPrint_PostHeader - FootPrint_Start;
 		const uint BSDFsSize  = FootPrint_PostBSDFs  - FootPrint_PostHeader;

@@ -4,7 +4,7 @@
 
 uint GetSpecularProfileId(float In)
 {
-	return abs(In);
+	return uint(abs(In));
 }
 
 // Return 0: View/Light angles, 1: Half angles

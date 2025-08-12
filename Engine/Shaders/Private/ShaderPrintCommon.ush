@@ -269,7 +269,7 @@ struct FPackedShaderPrintItem
 
 FPackedShaderPrintItem PackShaderPrintItem(FShaderPrintItem In)
 {
-	const uint3 Color8bits = saturate(In.Color) * 0xFF;
+	const uint3 Color8bits = uint3(saturate(In.Color) * 255.0f);
 	const uint2 ScreenPos16bit = f32tof16(In.ScreenPos);
 
 	FPackedShaderPrintItem Out;
