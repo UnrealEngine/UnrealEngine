@@ -229,6 +229,48 @@ struct FStateTreeCompareDistanceCondition : public FStateTreeConditionCommonBase
 	EGenericAICheck Operator = EGenericAICheck::Equal;
 };
 
+USTRUCT()
+struct FStateTreeCompareNameConditionInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Input")
+	FName Left = NAME_None;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	FName Right = NAME_None;
+};
+STATETREE_POD_INSTANCEDATA(FStateTreeCompareNameConditionInstanceData);
+
+/**
+ * Condition comparing two FNames.
+ */
+USTRUCT(DisplayName = "Name Compare")
+struct FStateTreeCompareNameCondition : public FStateTreeConditionCommonBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FStateTreeCompareNameConditionInstanceData;
+
+	FStateTreeCompareNameCondition() = default;
+	explicit FStateTreeCompareNameCondition(const EStateTreeCompare InInverts)
+	: bInvert(InInverts == EStateTreeCompare::Invert)
+	{}
+
+	FStateTreeCompareNameCondition(const bool bInInverts)
+	: bInvert(bInInverts)
+	{}
+
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	UE_API virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+#if WITH_EDITOR
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+#endif
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	bool bInvert = false;
+};
+
 
 USTRUCT()
 struct FStateTreeRandomConditionInstanceData

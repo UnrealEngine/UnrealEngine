@@ -366,6 +366,53 @@ FText FStateTreeCompareDistanceCondition::GetDescription(const FGuid& ID, FState
 #endif
 
 //----------------------------------------------------------------------//
+//  FStateTreeCompareNameCondition
+//----------------------------------------------------------------------//
+
+bool FStateTreeCompareNameCondition::TestCondition(FStateTreeExecutionContext& Context) const
+{
+	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+
+	SET_NODE_CUSTOM_TRACE_TEXT(Context, Override, TEXT("%s%s is %s")
+							   , *UE::StateTree::DescHelpers::GetInvertText(bInvert, EStateTreeNodeFormatting::Text).ToString()
+							   , *InstanceData.Left.ToString()
+							   , *InstanceData.Right.ToString());
+
+	return InstanceData.Left.IsEqual(InstanceData.Right) ^ bInvert;
+}
+
+#if WITH_EDITOR
+FText FStateTreeCompareNameCondition::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const
+{
+	const FInstanceDataType* InstanceData = InstanceDataView.GetPtr<FInstanceDataType>();
+	check(InstanceData);
+
+	FText LeftValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Left)), Formatting);
+	if (LeftValue.IsEmpty())
+	{
+		LeftValue = FText::FromName(InstanceData->Left);
+	}
+
+	FText RightValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Right)), Formatting);
+	if (RightValue.IsEmpty())
+	{
+		RightValue = FText::FromName(InstanceData->Right);
+	}
+
+	const FText InvertText = UE::StateTree::DescHelpers::GetInvertText(bInvert, Formatting);
+
+	const FText Format = (Formatting == EStateTreeNodeFormatting::RichText)
+		? LOCTEXT("CompareNameRich", "{EmptyOrNot}{Left} <s>is</> {Right}")
+	: LOCTEXT("CompareName", "{EmptyOrNot}{Left} is {Right}");
+
+	return FText::FormatNamed(Format,
+							  TEXT("EmptyOrNot"), InvertText,
+							  TEXT("Left"),LeftValue,
+							  TEXT("Right"),RightValue);
+}
+#endif
+
+//----------------------------------------------------------------------//
 //  FStateTreeRandomCondition
 //----------------------------------------------------------------------//
 
