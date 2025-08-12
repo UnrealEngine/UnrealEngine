@@ -1979,6 +1979,11 @@ const TCHAR *FModuleManager::GetUBTConfiguration()
 	return LexToString(FApp::GetBuildConfiguration());
 }
 
+void FModuleManager::RegisterStaticallyLinkedModule(const FLazyName InModuleName, FInitializeStaticallyLinkedModuleRaw* InInitializer)
+{
+	Get().PendingStaticallyLinkedModuleInitializers.Emplace(InModuleName, FInitializeStaticallyLinkedModule::CreateStatic(InInitializer));
+}
+
 void FModuleManager::StartProcessingNewlyLoadedObjects()
 {
 	// Only supposed to be called once
