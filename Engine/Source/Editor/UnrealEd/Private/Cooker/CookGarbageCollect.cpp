@@ -971,7 +971,7 @@ void UCookOnTheFlyServer::PostGarbageCollect()
 
 	// Whenever we collect garbage, reset the counter for how many busy reports with an
 	// idle shadercompiler we need before we issue a warning
-	bShaderCompilerWasActiveeOnPreviousBusyReport = true;
+	bShaderCompilerWasActiveOnPreviousBusyReport = true;
 }
 
 bool UCookOnTheFlyServer::NeedsDiagnosticSecondGC() const

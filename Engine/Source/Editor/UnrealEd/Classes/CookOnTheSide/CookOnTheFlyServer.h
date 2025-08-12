@@ -495,7 +495,7 @@ private:
 
 	/** Execute operations that need to be done after each Scheduler task, such as checking for new external requests. */
 	void TickCookStatus(UE::Cook::FTickStackData& StackData);
-	void SetSaveBusy(bool bInSaveBusy);
+	void SetSaveBusy(bool bInSaveBusy, int32 NumAsyncWorkRetired);
 	void SetLoadBusy(bool bInLoadBusy);
 	enum class EIdleStatus
 	{
@@ -558,9 +558,12 @@ private:
 	 * Try to save all packages in the SaveQueue until it's time to break.
 	 * Report the number of requests that were completed (either skipped or successfully saved or failed to save)
 	 */
-	void PumpSaves(UE::Cook::FTickStackData& StackData, uint32 DesiredQueueLength, int32& OutNumPushed, bool& bOutBusy);
-	void PumpRuntimeSaves(UE::Cook::FTickStackData& StackData, uint32 DesiredQueueLength, int32& OutNumPushed, bool& bOutBusy);
-	void PumpBuildDependencySaves(UE::Cook::FTickStackData& StackData, uint32 DesiredQueueLength, int32& OutNumPushed, bool& bOutBusy);
+	void PumpSaves(UE::Cook::FTickStackData& StackData, uint32 DesiredQueueLength, int32& OutNumPushed,
+		bool& bOutBusy, int32& OutNumAsyncWorkRetired);
+	void PumpRuntimeSaves(UE::Cook::FTickStackData& StackData, uint32 DesiredQueueLength, int32& OutNumPushed,
+		bool& bOutBusy, int32& OutNumAsyncWorkRetired);
+	void PumpBuildDependencySaves(UE::Cook::FTickStackData& StackData, uint32 DesiredQueueLength, int32& OutNumPushed,
+		bool& bOutBusy, int32& OutNumAsyncWorkRetired);
 
 	/** Find all packages that are build dependencies and request them for cook. */
 	void KickBuildDependencies(UE::Cook::FTickStackData& StackData);
@@ -1570,7 +1573,7 @@ private:
 	/** True when PumpSaves has detected it is blocked on async work and CookOnTheFlyServer should do work elsewhere. */
 	bool bSaveBusy = false;
 	/** We need to track whether the compiler has been inactive for a long time before issuing a warning about it. */
-	bool bShaderCompilerWasActiveeOnPreviousBusyReport = true;
+	bool bShaderCompilerWasActiveOnPreviousBusyReport = true;
 	/**
 	 * After cooking all requested packages in CookByTheBook we need to search for any build dependencies and request them
 	 * for commit as build dependencies. This bool records whether we have done that for the current session.

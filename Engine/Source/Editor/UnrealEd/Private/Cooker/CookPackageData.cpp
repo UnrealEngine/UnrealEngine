@@ -2860,8 +2860,10 @@ void FPackageDatas::AddPendingCookedPlatformData(FPendingCookedPlatformData&& Da
 	++PendingCookedPlatformDataNum;
 }
 
-void FPackageDatas::PollPendingCookedPlatformDatas(bool bForce, double& LastCookableObjectTickTime)
+void FPackageDatas::PollPendingCookedPlatformDatas(bool bForce, double& LastCookableObjectTickTime,
+	int32& OutNumRetired)
 {
+	OutNumRetired = 0;
 	if (PendingCookedPlatformDataNum == 0)
 	{
 		return;
@@ -2942,6 +2944,7 @@ void FPackageDatas::PollPendingCookedPlatformDatas(bool bForce, double& LastCook
 				// We are destructing all elements of List after the for loop is done; we leave
 				// the completed Data on List to be destructed.
 				--PendingCookedPlatformDataNum;
+				++OutNumRetired;
 			}
 			else
 			{
@@ -2971,6 +2974,7 @@ void FPackageDatas::PollPendingCookedPlatformDatas(bool bForce, double& LastCook
 				{
 					ForceList.RemoveAtSwap(Index, EAllowShrinking::No);
 					--PendingCookedPlatformDataNum;
+					++OutNumRetired;
 				}
 				else
 				{

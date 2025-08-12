@@ -1437,7 +1437,7 @@ public:
 	 * Iterate over all elements in PendingCookedPlatformDatas and check whether they have completed,
 	 * releasing their resources and pending count if so.
 	 */
-	void PollPendingCookedPlatformDatas(bool bForce, double& LastCookableObjectTickTime);
+	void PollPendingCookedPlatformDatas(bool bForce, double& LastCookableObjectTickTime, int32& OutNumRetired);
 	void ClearCancelManager(FPackageData& PackageData);
 
 	/** Swap all ITargetPlatform* stored on this instance according to the mapping in @param Remap. */
