@@ -93,6 +93,12 @@ void FRewindDebuggerVLog::Initialize()
 	TraceDevice.ImmediateRenderDelegate.BindRaw(this, &FRewindDebuggerVLog::ImmediateRender);
 
 	DelegateHandle = UDebugDrawService::Register(TEXT("VirtualTextureResidency")/*TEXT("VisLog")*/, FDebugDrawDelegate::CreateRaw(this, &FRewindDebuggerVLog::OnShowDebugInfo));
+
+	MonospaceFont = TStrongObjectPtr<UFont>(NewObject<UFont>(GetTransientPackage(), NAME_None, RF_Transient));
+	MonospaceFont->FontCacheType = EFontCacheType::Runtime;
+	MonospaceFont->RuntimeFontSource = ERuntimeFontSource::CoreStyleDefault;
+	MonospaceFont->LegacyFontName = FName("Mono");
+	MonospaceFont->LegacyFontSize = 9;
 }
 
 bool MatchCategoryFilters(const FName& CategoryName, ELogVerbosity::Type Verbosity)
@@ -114,7 +120,7 @@ void FRewindDebuggerVLog::RenderLogEntry(const FVisualLogEntry& Entry, UCanvas* 
 	else
 	{
 		UWorld* World = IRewindDebugger::Instance()->GetWorldToVisualize();
-		FVisualLogEntryRenderer::RenderLogEntry(World, Entry, &MatchCategoryFilters, Canvas, GEngine->GetMediumFont(), GEngine->GetMonospaceFont(), ScreenTextY);
+		FVisualLogEntryRenderer::RenderLogEntry(World, Entry, &MatchCategoryFilters, Canvas, GEngine->GetMediumFont(), MonospaceFont.Get(), ScreenTextY);
 
 	}
 }
