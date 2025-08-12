@@ -167,6 +167,9 @@ private:
 	/** Update the underlying json object whenever keys/values in the instance metadata map are added/removed/modified */
 	void UpdateInstanceMetadata();
 
+	/** Get the created FDateTime in local time. If no metadata found, returns false. */
+	TOptional<FDateTime> TryGetCreatedAsLocalTime() const;
+
 public:
 	/** The assembly name, which supports tokens */
 	UPROPERTY()
