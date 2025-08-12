@@ -153,6 +153,9 @@ namespace Audio
 		{
 			float SendLevel = 0.0f;
 			uint32 BusId = 0;
+#if ENABLE_AUDIO_DEBUG
+			FString BusName;
+#endif // ENABLE_AUDIO_DEBUG
 			ESourceBusSendLevelControlMethod BusSendLevelControlMethod = ESourceBusSendLevelControlMethod::Manual;
 			EBusSendType BusSendType = EBusSendType::PreEffect;
 			float MinSendLevel = 0.0f;

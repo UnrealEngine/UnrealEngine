@@ -119,6 +119,9 @@ namespace Audio
 		uint32 AudioBusId = INDEX_NONE;
 		float SendLevel = 0.0f;
 		int32 BusChannels = 0;
+#if ENABLE_AUDIO_DEBUG
+		FString AudioBusName;
+#endif // ENABLE_AUDIO_DEBUG
 	};
 
 	struct FMixerSourceVoiceInitParams
@@ -129,6 +132,9 @@ namespace Audio
 		TArray<FInitAudioBusSend> AudioBusSends[(int32)EBusSendType::Count];
 		uint32 AudioBusId = INDEX_NONE;
 		int32 AudioBusChannels = 0;
+#if ENABLE_AUDIO_DEBUG
+		FString AudioBusName;
+#endif // ENABLE_AUDIO_DEBUG
 		float SourceBusDuration = 0.0f;
 		uint32 SourceEffectChainId = INDEX_NONE;
 		TArray<FSourceEffectChainEntry> SourceEffectChain;
@@ -280,7 +286,7 @@ namespace Audio
 		void SetSubmixSendInfo(const int32 SourceId, const FMixerSourceSubmixSend& SubmixSend);
 		void ClearSubmixSendInfo(const int32 SourceId, const FMixerSourceSubmixSend& SubmixSend);
 
-		void SetBusSendInfo(const int32 SourceId, EBusSendType InAudioBusSendType, uint32 AudiobusId, float BusSendLevel);
+		void SetBusSendInfo(const int32 SourceId, EBusSendType InAudioBusSendType, uint32 AudiobusId, float BusSendLevel, const FString& InBusName);
 
 		void UpdateDeviceChannelCount(const int32 InNumOutputChannels);
 

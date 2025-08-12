@@ -406,11 +406,17 @@ namespace Audio
 					{
 						InitParams.AudioBusId = SoundSourceBus->AudioBus->GetUniqueID();
 						InitParams.AudioBusChannels = (int32)SoundSourceBus->AudioBus->GetNumChannels();
+#if ENABLE_AUDIO_DEBUG
+						InitParams.AudioBusName = SoundSourceBus->AudioBus->GetPathName();
+#endif // ENABLE_AUDIO_DEBUG
 					}
 					else
 					{
 						InitParams.AudioBusId = WaveData->GetUniqueID();
 						InitParams.AudioBusChannels = WaveData->NumChannels;
+#if ENABLE_AUDIO_DEBUG
+						InitParams.AudioBusName = WaveData->GetPathName();
+#endif // ENABLE_AUDIO_DEBUG
 					}
 
 					if (!WaveData->IsLooping())
@@ -629,11 +635,14 @@ namespace Audio
 			for (FSoundSourceBusSendInfo& SendInfo : WaveInstance->BusSends[BusSendType])
 			{
 				// Avoid redoing duplicate code for sending audio to source bus or audio bus. Most of it is the same other than the bus id.
-				auto SetupBusSend = [this](TArray<FInitAudioBusSend>* AudioBusSends, const FSoundSourceBusSendInfo& InSendInfo, int32 InBusSendType, uint32 InBusId, bool bEnableBusSends, int32 InBusChannels)
+				auto SetupBusSend = [this](TArray<FInitAudioBusSend>* AudioBusSends, const FSoundSourceBusSendInfo& InSendInfo, int32 InBusSendType, uint32 InBusId, bool bEnableBusSends, int32 InBusChannels, const FString& InBusName)
 				{
 					FInitAudioBusSend BusSend;
 					BusSend.AudioBusId = InBusId;
 					BusSend.BusChannels = InBusChannels;
+#if ENABLE_AUDIO_DEBUG
+					BusSend.AudioBusName = InBusName;
+#endif // ENABLE_AUDIO_DEBUG
 					
 					if(bEnableBusSends)
 					{
@@ -652,6 +661,9 @@ namespace Audio
 					FDynamicBusSendInfo NewDynamicBusSendInfo;
 					NewDynamicBusSendInfo.SendLevel = InSendInfo.SendLevel;
 					NewDynamicBusSendInfo.BusId = BusSend.AudioBusId;
+#if ENABLE_AUDIO_DEBUG
+					NewDynamicBusSendInfo.BusName = BusSend.AudioBusName;
+#endif // ENABLE_AUDIO_DEBUG
 					NewDynamicBusSendInfo.BusSendLevelControlMethod = InSendInfo.SourceBusSendLevelControlMethod;
 					NewDynamicBusSendInfo.BusSendType = (EBusSendType)InBusSendType;
 					NewDynamicBusSendInfo.MinSendLevel = InSendInfo.MinSendLevel;
@@ -687,22 +699,29 @@ namespace Audio
 				{						
 					uint32 BusId;
 					int32 BusChannels;
+					FString BusName;
 
 					// Either use the bus id of the source bus's audio bus id if it was specified
 					if (SendInfo.SoundSourceBus->AudioBus)
 					{
 						BusId = SendInfo.SoundSourceBus->AudioBus->GetUniqueID();
 						BusChannels = (int32)SendInfo.SoundSourceBus->AudioBus->GetNumChannels();
+#if ENABLE_AUDIO_DEBUG
+						BusName = SendInfo.SoundSourceBus->AudioBus.GetPathName();
+#endif // ENABLE_AUDIO_DEBUG
 					}
 					else
 					{
 						// otherwise, use the id of the source bus itself (for an automatic source bus)
 						BusId = SendInfo.SoundSourceBus->GetUniqueID();
 						BusChannels = SendInfo.SoundSourceBus->NumChannels;
+#if ENABLE_AUDIO_DEBUG
+						BusName = SendInfo.SoundSourceBus->GetPathName();
+#endif // ENABLE_AUDIO_DEBUG
 					}
 
 					// Call lambda w/ the correctly derived bus id
-					SetupBusSend(OutAudioBusSends, SendInfo, BusSendType, BusId, bEnableBusSends, BusChannels);
+					SetupBusSend(OutAudioBusSends, SendInfo, BusSendType, BusId, bEnableBusSends, BusChannels, BusName);
 				}
 
 				if (SendInfo.AudioBus)
@@ -710,9 +729,14 @@ namespace Audio
 					// Only need to send audio to just the specified audio bus
 					uint32 BusId = SendInfo.AudioBus->GetUniqueID();
 					int32 BusChannels = (int32)SendInfo.AudioBus->AudioBusChannels + 1;
+					FString BusName;
+
+#if ENABLE_AUDIO_DEBUG
+					BusName = SendInfo.AudioBus->GetPathName();
+#endif // ENABLE_AUDIO_DEBUG
 
 					// Note we will be sending audio to both the specified source bus and the audio bus with the same send level
-					SetupBusSend(OutAudioBusSends, SendInfo, BusSendType, BusId, bEnableBusSends, BusChannels);
+					SetupBusSend(OutAudioBusSends, SendInfo, BusSendType, BusId, bEnableBusSends, BusChannels, BusName);
 				}
 			}
 		}
@@ -1671,13 +1695,25 @@ namespace Audio
 			{
 				if (NewSend.Value.SoundSourceBus)
 				{
-					MixerSourceVoice->SetAudioBusSendInfo(NewSend.Key, NewSend.Value.SoundSourceBus->GetUniqueID(), NewSend.Value.SendLevel);
+					FString BusName;
+
+#if ENABLE_AUDIO_DEBUG
+					BusName = NewSend.Value.SoundSourceBus->GetPathName();
+#endif // if ENABLE_AUDIO_DEBUG
+
+					MixerSourceVoice->SetAudioBusSendInfo(NewSend.Key, NewSend.Value.SoundSourceBus->GetUniqueID(), NewSend.Value.SendLevel, BusName);
 					bSendingAudioToBuses = true;
 				}
 
 				if (NewSend.Value.AudioBus)
 				{
-					MixerSourceVoice->SetAudioBusSendInfo(NewSend.Key, NewSend.Value.AudioBus->GetUniqueID(), NewSend.Value.SendLevel);
+					FString BusName;
+
+#if ENABLE_AUDIO_DEBUG
+					BusName = NewSend.Value.AudioBus->GetPathName();
+#endif // if ENABLE_AUDIO_DEBUG
+
+					MixerSourceVoice->SetAudioBusSendInfo(NewSend.Key, NewSend.Value.AudioBus->GetUniqueID(), NewSend.Value.SendLevel, BusName);
 					bSendingAudioToBuses = true;
 				}
 			}
@@ -1721,7 +1757,13 @@ namespace Audio
 				DynamicBusSendInfo.SendLevel = SendLevel;
 				DynamicBusSendInfo.bIsInit = false;
 
-				MixerSourceVoice->SetAudioBusSendInfo(DynamicBusSendInfo.BusSendType, DynamicBusSendInfo.BusId, SendLevel);
+				FString BusName;
+
+#if ENABLE_AUDIO_DEBUG
+				BusName = DynamicBusSendInfo.BusName;
+#endif // if ENABLE_AUDIO_DEBUG
+
+				MixerSourceVoice->SetAudioBusSendInfo(DynamicBusSendInfo.BusSendType, DynamicBusSendInfo.BusId, SendLevel, BusName);
 
 				bPreviousBusEnablement = WaveInstance->bEnableBusSends;
 			}
