@@ -747,6 +747,11 @@ void FMovieSceneDirectorBlueprintEndpointCustomization::SetWellKnownParameterPin
 {
 	FScopedTransaction Transaction(LOCTEXT("SetWellKnownParameterPinTransaction", "Set Bound Object Pin"));
 
+	if (PropertyHandle.IsValid())
+	{
+		PropertyHandle->NotifyPreChange();
+	}
+
 	TArray<UObject*> EditObjects;
 	GetEditObjects(EditObjects);
 
@@ -764,6 +769,7 @@ void FMovieSceneDirectorBlueprintEndpointCustomization::SetWellKnownParameterPin
 	if (PropertyHandle.IsValid())
 	{
 		// Ensure that anything listening for property changed notifications are notified of the new binding
+		PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 		PropertyHandle->NotifyFinishedChangingProperties();
 	}
 
@@ -1349,6 +1355,11 @@ void FMovieSceneDirectorBlueprintEndpointCustomization::SetEndpoint(const FMovie
 		return;
 	}
 
+	if (PropertyHandle.IsValid())
+	{
+		PropertyHandle->NotifyPreChange();
+	}
+
 	UEdGraphPin* CallTargetPin = FMovieSceneDirectorBlueprintUtils::FindCallTargetPin(NewEndpoint, EndpointDefinition.PossibleCallTargetClass);
 
 	// Map of the Payload Variable Names to their Default Values as Strings
@@ -1449,6 +1460,7 @@ void FMovieSceneDirectorBlueprintEndpointCustomization::SetEndpoint(const FMovie
 	if (PropertyHandle.IsValid())
 	{
 		// Ensure that anything listening for property changed notifications are notified of the new binding
+		PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 		PropertyHandle->NotifyFinishedChangingProperties();
 	}
 
@@ -1498,6 +1510,11 @@ void FMovieSceneDirectorBlueprintEndpointCustomization::CreateEndpoint()
 	// Create user facing endpoint
 	FScopedTransaction Transaction(LOCTEXT("CreateEndpoint", "Create Endpoint"));
 
+	if (PropertyHandle.IsValid())
+	{
+		PropertyHandle->NotifyPreChange();
+	}
+
 	UK2Node* LastNewEndpoint = nullptr;
 	TArray<UBlueprint*> BlueprintsToRecompile;
 
@@ -1536,6 +1553,7 @@ void FMovieSceneDirectorBlueprintEndpointCustomization::CreateEndpoint()
 	if (PropertyHandle.IsValid())
 	{
 		// Ensure that anything listening for property changed notifications are notified of the new binding
+		PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 		PropertyHandle->NotifyFinishedChangingProperties();
 	}
 

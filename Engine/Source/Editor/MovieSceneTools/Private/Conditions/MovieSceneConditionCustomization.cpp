@@ -329,11 +329,13 @@ void FMovieSceneConditionCustomization::FillDirectorBlueprintConditionSubMenu(FM
 						const FScopedTransaction Transaction(LOCTEXT("CreateNewConditionEndpoint", "Create New Condition Endpoint"));
 
 						ThisSequence->Modify();
+						SharedThis->ConditionPropertyHandle->NotifyPreChange();
 						// Create a new director blueprint condition and set it in the details view. Use 'interactive change' so we don't early fire the property finished changing event and reset the details view mid-change
 						PropertyCustomizationHelpers::CreateNewInstanceOfEditInlineObjectClass(SharedThis->ConditionPropertyHandle.ToSharedRef(), UMovieSceneDirectorBlueprintCondition::StaticClass(), EPropertyValueSetFlags::InteractiveChange);
 						TSharedPtr<IPropertyHandle> DirectorBlueprintConditionHandle = SharedThis->ConditionPropertyHandle->GetChildHandle(TEXT("DirectorBlueprintConditionData"));
 						TSharedPtr<FMovieSceneDirectorBlueprintConditionCustomization> BlueprintConditionCustomization = FMovieSceneDirectorBlueprintConditionCustomization::MakeInstance(ThisSequence->GetMovieScene(), DirectorBlueprintConditionHandle, SharedThis->PropertyUtilities);
 						BlueprintConditionCustomization->CreateEndpoint();
+						SharedThis->ConditionPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 						SharedThis->PropertyUtilities->NotifyFinishedChangingProperties(FPropertyChangedEvent(SharedThis->ConditionPropertyHandle->GetProperty()));
 						// Extra end transaction because we use 'Interactive Change' in the CreateNewInstance call
 						GEditor->EndTransaction();
@@ -407,7 +409,9 @@ void FMovieSceneConditionCustomization::OnUseSelected()
 				const FScopedTransaction Transaction(LOCTEXT("SetConditionClass", "Set Condition Class"));
 
 				Sequence->Modify();
+				ConditionPropertyHandle->NotifyPreChange();
 				PropertyCustomizationHelpers::CreateNewInstanceOfEditInlineObjectClass(ConditionPropertyHandle.ToSharedRef(), SelectedBlueprint->GeneratedClass, EPropertyValueSetFlags::InteractiveChange);
+				ConditionPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 				PropertyUtilities->NotifyFinishedChangingProperties(FPropertyChangedEvent(ConditionPropertyHandle->GetProperty()));
 				// Extra end transaction because we use 'Interactive Change' in the CreateNewInstance call
 				GEditor->EndTransaction();
