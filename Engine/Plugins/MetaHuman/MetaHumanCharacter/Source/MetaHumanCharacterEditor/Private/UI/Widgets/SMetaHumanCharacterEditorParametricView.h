@@ -60,6 +60,7 @@ public:
 private:
 	float GetSliderValue() const;
 	void OnSliderValueChanged(float NewValue, bool bCommit) const;
+	void OnSliderValueCommitted(float NewValue, ETextCommit::Type CommitType) const;
 	FText GetOutputValueText() const;
 	TOptional<FText> GetDisplayText(float Value) const;
 

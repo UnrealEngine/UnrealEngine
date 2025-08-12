@@ -65,6 +65,7 @@ void SMetaHumanCharacterEditorParametricSpinBox<NumericType>::Construct(const FA
 		.Font(InArgs._Font)
 		.Value(this, &SMetaHumanCharacterEditorParametricSpinBox::GetSliderValue)
 		.OnValueChanged(this, &SMetaHumanCharacterEditorParametricSpinBox::OnSliderValueChanged, false)
+		.OnValueCommitted(this, &SMetaHumanCharacterEditorParametricSpinBox::OnSliderValueCommitted)
 		.MaxFractionalDigits(2)
 		.MaxValue(SliderMaxValue)
 		.MinValue(SliderMinValue)
@@ -94,6 +95,12 @@ void SMetaHumanCharacterEditorParametricSpinBox<NumericType>::OnSliderValueChang
 		NumericType OutValue = Fraction * (MaxValue - MinValue) + MinValue;
 		OnValueChanged.ExecuteIfBound(OutValue, bCommit);
 	}	
+}
+
+template<typename NumericType>
+void SMetaHumanCharacterEditorParametricSpinBox<NumericType>::OnSliderValueCommitted(float NewValue, ETextCommit::Type CommitType) const
+{
+	OnSliderValueChanged(NewValue, true);
 }
 
 template<typename NumericType>
