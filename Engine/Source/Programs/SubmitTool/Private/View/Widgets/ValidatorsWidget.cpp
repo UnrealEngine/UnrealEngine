@@ -412,7 +412,7 @@ public:
 						}
 						else
 						{
-							ModelInterface->ValidateSingle(Node.Pin()->GetValidatorNameId(), FSlateApplication::Get().GetModifierKeys().IsLeftAltDown());
+							ModelInterface->ValidateSingle(Node.Pin()->GetValidatorNameId(), FSlateApplication::Get().GetModifierKeys().IsControlDown());
 						}
 						return FReply::Handled();
 					})
