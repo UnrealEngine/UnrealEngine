@@ -382,7 +382,7 @@ namespace UE
 		TEXT("When enabled, IDOs will be constructed using an archetype chain")
 	);
 
-	bool bEnableIDOPlaceholderObjects = false;
+	bool bEnableIDOPlaceholderObjects = true;
 	FAutoConsoleVariableRef EnableIDOPlaceholderObjectsCVar(
 		TEXT("IDO.Placeholder.Enable"),
 		bEnableIDOPlaceholderObjects,
@@ -651,7 +651,7 @@ namespace UE
 
 	bool IsInstanceDataObjectPlaceholderObjectSupportEnabled()
 	{
-		return bEnableIDOPlaceholderObjects;
+		return bEnableIDOPlaceholderObjects && !IsRunningCookCommandlet(); // don't create placeholders when running a cook process
 	}
 
 	bool IsInstanceDataObjectOuterChainEnabled()
