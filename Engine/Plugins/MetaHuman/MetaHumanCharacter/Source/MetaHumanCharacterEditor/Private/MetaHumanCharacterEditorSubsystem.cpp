@@ -4649,11 +4649,21 @@ void UMetaHumanCharacterEditorSubsystem::OnCharacterInstanceUpdated(TNotNull<con
 	TObjectPtr<UTexture2D> BodyHiddenFacesMask = nullptr;
 
 	TArray<TNotNull<UTexture2D*>> BodyHiddenFaceMaps;
-	for (const FMetaHumanOutfitPipelineAssemblyOutput& ClothOutput : AssemblyStruct->ClothData)
 	{
-		if (ClothOutput.BodyHiddenFaceMap)
+		for (const FMetaHumanOutfitPipelineAssemblyOutput& ClothOutput : AssemblyStruct->ClothData)
 		{
-			BodyHiddenFaceMaps.Add(ClothOutput.BodyHiddenFaceMap);
+			if (ClothOutput.BodyHiddenFaceMap)
+			{
+				BodyHiddenFaceMaps.Add(ClothOutput.BodyHiddenFaceMap);
+			}
+		}
+
+		for (const FMetaHumanSkeletalMeshPipelineAssemblyOutput& SkelMeshOutput : AssemblyStruct->SkeletalMeshData)
+		{
+			if (SkelMeshOutput.BodyHiddenFaceMap)
+			{
+				BodyHiddenFaceMaps.Add(SkelMeshOutput.BodyHiddenFaceMap);
+			}
 		}
 	}
 

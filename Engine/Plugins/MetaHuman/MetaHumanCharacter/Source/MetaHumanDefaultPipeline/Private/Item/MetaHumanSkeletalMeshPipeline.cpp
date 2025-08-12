@@ -74,6 +74,7 @@ void UMetaHumanSkeletalMeshPipeline::AssembleItem(
 	const FOnAssemblyComplete& OnComplete) const
 {
 	const FInstancedStruct& BuildOutput = ItemBuiltData.ItemBuiltData[BaseItemPath].BuildOutput;
+	const FMetaHumanSkeletalMeshPipelineBuildOutput& SkelMeshBuildOutput = BuildOutput.Get<FMetaHumanSkeletalMeshPipelineBuildOutput>();
 
 	if (!AssemblyInput.GetPtr<FMetaHumanSkeletalMeshPipelineAssemblyInput>())
 	{
@@ -85,7 +86,7 @@ void UMetaHumanSkeletalMeshPipeline::AssembleItem(
 
 	const FMetaHumanSkeletalMeshPipelineAssemblyInput& SkeletalMeshAssemblyInput = AssemblyInput.Get<FMetaHumanSkeletalMeshPipelineAssemblyInput>();
 
-	if (!SkeletalMeshAssemblyInput.TargetMesh)
+	if (!SkelMeshBuildOutput.Mesh)
 	{
 		UE_LOGFMT(LogMetaHumanDefaultPipeline, Error, "The requested skeletal mesh is missing");
 		OnComplete.ExecuteIfBound(FMetaHumanAssemblyOutput());
@@ -94,13 +95,14 @@ void UMetaHumanSkeletalMeshPipeline::AssembleItem(
 
 	FMetaHumanAssemblyOutput AssemblyOutput;
 	FMetaHumanSkeletalMeshPipelineAssemblyOutput& SkeletalMeshAssemblyOutput = AssemblyOutput.PipelineAssemblyOutput.InitializeAs<FMetaHumanSkeletalMeshPipelineAssemblyOutput>();
-	SkeletalMeshAssemblyOutput.SkelMesh = SkeletalMeshAssemblyInput.TargetMesh;
+	SkeletalMeshAssemblyOutput.SkelMesh = SkelMeshBuildOutput.Mesh;
 	SkeletalMeshAssemblyOutput.AnimBlueprintToUse = AnimBlueprintToUse;
+	SkeletalMeshAssemblyOutput.BodyHiddenFaceMap = SkelMeshBuildOutput.BodyHiddenFaceMap;
 
 	FMetaHumanInstanceParameterOutput InstanceParameterOutput;
 	FMetaHumanSkeletalMeshPipelineParameterContext& ParameterContext = InstanceParameterOutput.ParameterContext.InitializeAs<FMetaHumanSkeletalMeshPipelineParameterContext>();
 
-	const TArray<FSkeletalMaterial>& MaterialSections = SkeletalMeshAssemblyInput.TargetMesh->GetMaterials();
+	const TArray<FSkeletalMaterial>& MaterialSections = SkelMeshBuildOutput.Mesh->GetMaterials();
 
 	for (int32 SlotIndex = 0; SlotIndex < MaterialSections.Num(); SlotIndex++)
 	{

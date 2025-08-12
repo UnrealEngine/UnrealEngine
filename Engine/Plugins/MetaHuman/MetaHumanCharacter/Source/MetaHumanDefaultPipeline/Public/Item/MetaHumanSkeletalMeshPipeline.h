@@ -19,6 +19,12 @@ struct FMetaHumanSkeletalMeshPipelineBuildOutput
 {
 	GENERATED_BODY()
 
+public:
+	UPROPERTY()
+	TObjectPtr<USkeletalMesh> Mesh;
+
+	UPROPERTY()
+	TObjectPtr<UTexture2D> BodyHiddenFaceMap;
 };
 
 USTRUCT()
@@ -26,9 +32,6 @@ struct FMetaHumanSkeletalMeshPipelineAssemblyInput
 {
 	GENERATED_BODY()
 
-public:
-	UPROPERTY()
-	TObjectPtr<USkeletalMesh> TargetMesh;
 };
 
 USTRUCT(BlueprintType)
@@ -42,6 +45,9 @@ public:
 
 	UPROPERTY()
 	TSoftObjectPtr<UAnimBlueprint> AnimBlueprintToUse;
+
+	UPROPERTY()
+	TObjectPtr<UTexture2D> BodyHiddenFaceMap;
 
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UMaterialInterface>> OverrideMaterials;

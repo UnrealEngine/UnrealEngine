@@ -21,24 +21,6 @@ class ITargetPlatform;
 class UMetaHumanCharacterInstance;
 class UMetaHumanCharacterPalette;
 
-USTRUCT(BlueprintType)
-struct FMetaHumanMeshPartOutput
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TObjectPtr<class USkeletalMesh> Mesh;
-
-	// TODO: For now these additional materials are not used.
-	// They're here as an example of additional data that may go alongside a mesh.
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TArray<TObjectPtr<class UMaterialInterface>> OverrideMaterials;
-	
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TArray<TObjectPtr<class UMaterialInterface>> BakedMaterials;
-};
-
 USTRUCT()
 struct FMetaHumanCharacterPartOutput
 {

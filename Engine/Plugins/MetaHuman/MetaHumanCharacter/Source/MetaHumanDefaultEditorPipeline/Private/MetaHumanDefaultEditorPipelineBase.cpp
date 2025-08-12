@@ -7,6 +7,7 @@
 #include "Item/MetaHumanGroomPipeline.h"
 #include "Item/MetaHumanOutfitEditorPipeline.h"
 #include "Item/MetaHumanOutfitPipeline.h"
+#include "Item/MetaHumanSkeletalMeshEditorPipeline.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterPaletteUnpackHelpers.h"
@@ -470,7 +471,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 	// A temporary texture that is used to store the result of combining multiple hidden face maps
 	TStrongObjectPtr<UTexture2D> CombinedHiddenFaceMap;
 
-	// Process Character and skel mesh slots
+	// Process Character slots
 	for (const FMetaHumanCharacterPaletteItem& Item : CharacterPalette->GetItems())
 	{
 		UObject* PrincipalAsset = Item.LoadPrincipalAssetSynchronous();
@@ -716,11 +717,6 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 				FMetaHumanCharacterPartOutput& OutputStruct = BuildOutput.InitializeAs<FMetaHumanCharacterPartOutput>();
 				OutputStruct.GeneratedAssets = GeneratedAssets;
 			}
-		}
-		else if (USkeletalMesh* Mesh = Cast<USkeletalMesh>(PrincipalAsset))
-		{
-			FMetaHumanMeshPartOutput& OutputStruct = BuildOutput.InitializeAs<FMetaHumanMeshPartOutput>();
-			OutputStruct.Mesh = Mesh;
 		}
 
 		if (BuildOutput.IsValid())
@@ -1350,6 +1346,59 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 									OutfitEditorPipeline->BodyHiddenFaceMap->GetPathName(), Item.WardrobeItem->GetPathName());
 							}
 						}
+					}
+				}
+			}
+
+			FMetaHumanPipelineBuiltData& ItemBuildOutput = BuiltData->PaletteBuiltData.ItemBuiltData.Add(FMetaHumanPaletteItemPath(Item.GetItemKey()));
+			ItemBuildOutput.SlotName = Item.SlotName;
+			ItemBuildOutput.BuildOutput = MoveTemp(PartOutput);
+		}
+		else if (USkeletalMesh* MeshAsset = Cast<USkeletalMesh>(PrincipalAsset))
+		{
+			// Handle hidden face maps, etc, for skeletal mesh clothing. In future this will be done by the Skeletal Mesh Pipeline.
+
+			FInstancedStruct PartOutput;
+			FMetaHumanSkeletalMeshPipelineBuildOutput& SkelMeshOutputStruct = PartOutput.InitializeAs<FMetaHumanSkeletalMeshPipelineBuildOutput>();
+			SkelMeshOutputStruct.Mesh = MeshAsset;
+
+			if (!ItemPipeline)
+			{
+				ItemPipeline = GetDefault<UMetaHumanSkeletalMeshPipeline>();
+			}
+
+			const UMetaHumanItemEditorPipeline* ItemEditorPipeline = ItemPipeline->GetEditorPipeline();
+			if (!ItemEditorPipeline)
+			{
+				// Can't build this item without an editor pipeline
+				UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Failed to build item containing {PrincipalAsset}: No item editor pipeline found for {ItemPipeline}", 
+					GetFullNameSafe(PrincipalAsset), GetFullNameSafe(ItemPipeline));
+
+				continue;
+			}
+
+			if (const UMetaHumanSkeletalMeshEditorPipeline* SkelMeshEditorPipeline = Cast<UMetaHumanSkeletalMeshEditorPipeline>(ItemEditorPipeline))
+			{
+				if (SkelMeshEditorPipeline->BodyHiddenFaceMap
+					&& FMetaHumanPinnedSlotSelection::IsItemPinned(SortedPinnedSlotSelections, ItemPath))
+				{
+					if (SkelMeshEditorPipeline->BodyHiddenFaceMap->Source.IsValid())
+					{
+						for (TPair<FMetaHumanPaletteItemKey, FCharacterPipelineData>& Pair : CharacterPipelineData)
+						{
+							Pair.Value.BodyHiddenFaceMaps.Add(SkelMeshEditorPipeline->BodyHiddenFaceMap);
+						}
+
+						if (Quality == EMetaHumanCharacterPaletteBuildQuality::Preview)
+						{
+							// Set the hidden face mask for the preview only
+							SkelMeshOutputStruct.BodyHiddenFaceMap = SkelMeshEditorPipeline->BodyHiddenFaceMap;
+						}
+					}
+					else
+					{
+						UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Warning, "Hidden face map {Texture} from Wardrobe Item {WardrobeItem} has no source data and can't be used",
+							SkelMeshEditorPipeline->BodyHiddenFaceMap->GetPathName(), Item.WardrobeItem->GetPathName());
 					}
 				}
 			}

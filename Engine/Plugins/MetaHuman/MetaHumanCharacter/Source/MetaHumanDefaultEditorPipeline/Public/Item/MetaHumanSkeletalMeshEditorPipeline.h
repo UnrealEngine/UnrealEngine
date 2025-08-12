@@ -21,6 +21,7 @@ class METAHUMANDEFAULTEDITORPIPELINE_API UMetaHumanSkeletalMeshEditorPipeline : 
 {
 	GENERATED_BODY()
 
+public:
 	UMetaHumanSkeletalMeshEditorPipeline();
 
 	virtual void BuildItem(
@@ -36,6 +37,9 @@ class METAHUMANDEFAULTEDITORPIPELINE_API UMetaHumanSkeletalMeshEditorPipeline : 
 		const FOnBuildComplete& OnComplete) const override;
 
 	virtual TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
+
+	UPROPERTY(EditAnywhere, Category = "Outfit")
+	TObjectPtr<UTexture2D> BodyHiddenFaceMap;
 
 private:
 	UPROPERTY()

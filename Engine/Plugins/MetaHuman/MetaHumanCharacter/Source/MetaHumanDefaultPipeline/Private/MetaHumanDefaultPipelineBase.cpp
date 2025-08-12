@@ -91,7 +91,7 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 			{
 				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("SkeletalMesh");
 				Slot.SupportedPrincipalAssetTypes.Add(USkeletalMesh::StaticClass());
-				Slot.BuildOutputStruct = FMetaHumanMeshPartOutput::StaticStruct();
+				Slot.BuildOutputStruct = FMetaHumanSkeletalMeshPipelineBuildOutput::StaticStruct();
 				Slot.bAllowsMultipleSelection = true;
 			}
 		}
@@ -292,9 +292,9 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 				return;
 			}
 
-			if (const FMetaHumanMeshPartOutput* MeshPartOutput = BuildOutputForSlot->BuildOutput.GetPtr<FMetaHumanMeshPartOutput>())
+			if (const FMetaHumanSkeletalMeshPipelineBuildOutput* MeshBuildOutput = BuildOutputForSlot->BuildOutput.GetPtr<FMetaHumanSkeletalMeshPipelineBuildOutput>())
 			{
-				if (!MeshPartOutput->Mesh)
+				if (!MeshBuildOutput->Mesh)
 				{
 					return;
 				}
@@ -307,7 +307,6 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 
 				FInstancedStruct ItemAssemblyInput;
 				FMetaHumanSkeletalMeshPipelineAssemblyInput& SkeletalMeshAssemblyInput = ItemAssemblyInput.InitializeAs<FMetaHumanSkeletalMeshPipelineAssemblyInput>();
-				SkeletalMeshAssemblyInput.TargetMesh = MeshPartOutput->Mesh;
 
 				// TODO: Check that slot and item struct types match
 
