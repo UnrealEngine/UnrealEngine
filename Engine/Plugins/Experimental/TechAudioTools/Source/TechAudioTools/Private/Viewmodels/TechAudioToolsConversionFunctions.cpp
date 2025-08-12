@@ -2,47 +2,53 @@
 
 #include "Viewmodels/TechAudioToolsConversionFunctions.h"
 
-#include "TechAudioToolsStyle.h"
+#include "CommonNumericTextBlock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TechAudioToolsConversionFunctions)
 
-FText UTechAudioToolsConversionFunctions::GetFloatValueFormatted(const float InValue, const ETechAudioToolsFloatUnit DisplayUnit)
+FText UTechAudioToolsConversionFunctions::GetFloatValueFormatted(const float InValue, const ETechAudioToolsFloatUnit DisplayUnit, const FCommonNumberFormattingOptions InFormat)
 {
-	using namespace TechAudioTools;
-
 	FText FormattedFloat;
 	FText FloatUnitLabel;
+
+	FNumberFormattingOptions Format;
+	Format.RoundingMode = InFormat.RoundingMode;
+	Format.AlwaysSign = InFormat.AlwaysSign;
+	Format.UseGrouping = InFormat.UseGrouping;
+	Format.MinimumIntegralDigits = InFormat.MinimumIntegralDigits;
+	Format.MinimumFractionalDigits = InFormat.MinimumFractionalDigits;
+	Format.MaximumFractionalDigits = InFormat.MaximumFractionalDigits;
 
 	switch (DisplayUnit)
 	{
 	case ETechAudioToolsFloatUnit::None:
-		FormattedFloat = FText::AsNumber(InValue, GetDefaultFloatFormat());
+		FormattedFloat = FText::AsNumber(InValue, &Format);
 		break;
 	case ETechAudioToolsFloatUnit::Decibels:
-		FormattedFloat = FText::AsNumber(InValue, GetDecibelsFloatFormat());
+		FormattedFloat = FText::AsNumber(InValue, &Format);
 		FloatUnitLabel = FText::FromString(TEXT(" dB"));
 		break;
 	case ETechAudioToolsFloatUnit::Hertz:
-		FormattedFloat = FText::AsNumber(InValue, GetFrequencyFloatFormat());
+		FormattedFloat = FText::AsNumber(InValue, &Format);
 		FloatUnitLabel = FText::FromString(TEXT(" Hz"));
 		break;
 	case ETechAudioToolsFloatUnit::Semitones:
-		FormattedFloat = FText::AsNumber(InValue, GetSemitonesFloatFormat());
+		FormattedFloat = FText::AsNumber(InValue, &Format);
 		break;
 	case ETechAudioToolsFloatUnit::TimeSeconds:
-		FormattedFloat = FText::AsNumber(InValue, GetSecondsFloatFormat());
+		FormattedFloat = FText::AsNumber(InValue, &Format);
 		FloatUnitLabel = FText::FromString(TEXT("s"));
 		break;
 	case ETechAudioToolsFloatUnit::TimeMilliseconds:
-		FormattedFloat = FText::AsNumber(InValue, GetMillisecondsFloatFormat());
+		FormattedFloat = FText::AsNumber(InValue, &Format);
 		FloatUnitLabel = FText::FromString(TEXT("ms"));
 		break;
 	case ETechAudioToolsFloatUnit::Degrees:
-		FormattedFloat = FText::AsNumber(InValue, GetDegreesFloatFormat());
+		FormattedFloat = FText::AsNumber(InValue, &Format);
 		FloatUnitLabel = FText::FromString(TEXT("°"));
 		break;
 	case ETechAudioToolsFloatUnit::Multiplier:
-		FormattedFloat = FText::AsNumber(InValue, GetMultiplierFloatFormat());
+		FormattedFloat = FText::AsNumber(InValue, &Format);
 		FloatUnitLabel = FText::FromString(TEXT("x"));
 		break;
 	case ETechAudioToolsFloatUnit::Pan:
@@ -54,12 +60,12 @@ FText UTechAudioToolsConversionFunctions::GetFloatValueFormatted(const float InV
 		}
 		else if (InValue < 0.f)
 		{
-			FormattedFloat  = FText::AsNumber(FMath::Abs(InValue), GetPanFloatFormat());
+			FormattedFloat  = FText::AsNumber(FMath::Abs(InValue), &Format);
 			FloatUnitLabel  = FText::FromString(TEXT(" L"));
 		}
 		else
 		{
-			FormattedFloat  = FText::AsNumber(FMath::Abs(InValue), GetPanFloatFormat());
+			FormattedFloat  = FText::AsNumber(FMath::Abs(InValue), &Format);
 			FloatUnitLabel  = FText::FromString(TEXT(" R"));
 		}
 		break;

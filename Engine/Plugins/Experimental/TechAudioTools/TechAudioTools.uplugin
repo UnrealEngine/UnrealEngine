@@ -16,6 +16,11 @@
 	"Installed": false,
 	"Modules": [
 		{
+			"Name": "TechAudioTools",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "TechAudioToolsMetaSound",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
@@ -24,14 +29,13 @@
 			"Name": "TechAudioToolsMetaSoundEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
-		},
-		{
-			"Name": "TechAudioTools",
-			"Type": "Runtime",
-			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [
+		{
+			"Name": "CommonUI",
+			"Enabled": true
+		},
 		{
 			"Name": "Metasound",
 			"Enabled": true
