@@ -184,18 +184,31 @@ SQualifier CDefinition::GetImplicitQualifier() const
 
 void CDefinition::SetName(const CSymbol& NewName)
 {
-    // Renaming a definition requires that we reindex it into the Name map.
+    const CSymbol& OldName = GetName();
+
     if (CLogicalScope* EnclosingLogicalScope = _EnclosingScope.AsLogicalScopeNullable())
     {
-        if (TArray<CDefinition*>* Definitions = EnclosingLogicalScope->GetDefinitionNameMap().Find(GetName()))
+        // Renaming a definition requires that we reindex it into the Name map.
+        if (SmallDefinitionArray* ScopeDefinitions = EnclosingLogicalScope->GetDefinitionNameMap().Find(OldName))
         {
-            Definitions->Remove(this);
-            if (Definitions->IsEmpty())
+            ScopeDefinitions->Remove(this);
+            if (ScopeDefinitions->IsEmpty())
             {
-                EnclosingLogicalScope->GetDefinitionNameMap().Remove(GetName());
+                EnclosingLogicalScope->GetDefinitionNameMap().Remove(OldName);
             }
         }
         EnclosingLogicalScope->GetDefinitionNameMap().FindOrInsert(NewName)._Value.Add(this);
+    }
+
+    // Update the program-wide CSymbol->Definition map
+    if (SSymbolDefinitionArray* SymbolDefinitions = _EnclosingScope.GetProgram()._SymbolMap.Find(OldName))
+    {
+        SymbolDefinitions->Remove(this);
+        if (SymbolDefinitions->IsEmpty())
+        {
+            _EnclosingScope.GetProgram()._SymbolMap.Remove(OldName);
+        }
+        _EnclosingScope.GetProgram()._SymbolMap.FindOrInsert(NewName)._Value.Add(this);
     }
 
     _Name = NewName;

@@ -251,7 +251,7 @@ public:
     UE_API EIterateResult IterateRecurseLogicalScopes(TFunction<EVisitResult(const CLogicalScope&)>&& Functor) const;
 
     const TArray<TSRef<CDefinition>>& GetDefinitions() const { return _Definitions; }
-    TMap<CSymbol, TArray<CDefinition*>>& GetDefinitionNameMap() { return _DefinitionNameMap; }
+    TMap<CSymbol, SmallDefinitionArray>& GetDefinitionNameMap() { return _DefinitionNameMap; }
 
     template<typename FilterClass>
     TFilteredDefinitionRange<FilterClass> GetDefinitionsOfKind() const;
@@ -324,7 +324,7 @@ private:
 
     // These definition references depend on the _Definitions array to manage lifetimes:
     // All the definitions mapped by name since that's how we often look them up
-    TMap<CSymbol, TArray<CDefinition*>> _DefinitionNameMap;
+    TMap<CSymbol, SmallDefinitionArray> _DefinitionNameMap;
     // A collection of the _Definitions that are also logical scopes
     TArray<const CLogicalScope*> _LogicalSubScopes;
 

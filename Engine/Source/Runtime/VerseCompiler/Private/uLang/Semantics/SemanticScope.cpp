@@ -827,7 +827,7 @@ SmallDefinitionArray CLogicalScope::FindDefinitions(const CSymbol& Name, EMember
 
     ULANG_ASSERTF(!Name.IsNull(), "Null names are reserved for anonymous variables");
 
-    if (const TArray<CDefinition*>* DefinitionArray = _DefinitionNameMap.Find(Name))
+    if (const SmallDefinitionArray* DefinitionArray = _DefinitionNameMap.Find(Name))
     {
         for (CDefinition* Definition : *DefinitionArray)
         {
