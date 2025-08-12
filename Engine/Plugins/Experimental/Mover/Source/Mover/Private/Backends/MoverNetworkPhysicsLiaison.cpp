@@ -417,13 +417,16 @@ void UMoverNetworkPhysicsLiaisonComponent::PerformPreSimulate_Internal(const FPh
 		// Set the ground particle on the constraint
 		Chaos::FGeometryParticleHandle* GroundParticle = nullptr;
 
-		if (Chaos::FPhysicsObjectHandle PhysicsObject = Output.FloorResult.HitResult.PhysicsObject)
+		if (IPhysicsComponent* PhysicsComp = Cast<IPhysicsComponent>(Output.FloorResult.HitResult.Component))
 		{
-			Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-			if (!Interface.AreAllDisabled({ PhysicsObject }))
+			if (Chaos::FPhysicsObjectHandle PhysicsObject = PhysicsComp->GetPhysicsObjectById(0))
 			{
-				GroundParticle = Interface.GetParticle(PhysicsObject);
-				WakeParticleIfSleeping(GroundParticle);
+				Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+				if (!Interface.AreAllDisabled({ PhysicsObject }))
+				{
+					GroundParticle = Interface.GetParticle(PhysicsObject);
+					WakeParticleIfSleeping(GroundParticle);
+				}
 			}
 		}
 		ConstraintHandle->SetGroundParticle(GroundParticle);

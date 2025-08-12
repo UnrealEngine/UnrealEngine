@@ -278,6 +278,7 @@ void UMoverNetworkPhysicsLiaisonComponentBase::HandleComponentPhysicsStateChange
 		if (UMoverComponent& MoverComp = GetMoverComponent(); MoverComp.ModeFSM)
 		{
 			MoverComp.ModeFSM->SetModeImmediately(MoverComp.StartingMovementMode);
+			MoverComp.SimBlackboard->InvalidateAll();
 		}
 
 		InitializeSimOutputData();
