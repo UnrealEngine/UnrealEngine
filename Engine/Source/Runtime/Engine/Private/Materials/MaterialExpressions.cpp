@@ -24431,6 +24431,13 @@ int32 UMaterialExpressionRecordTextureStreamingInfo::Compile(class FMaterialComp
 	}
 	const int32 CoordinatesCodeIndex = Coordinates.Compile(Compiler);
 
+	// Streaming stat collection for texture collections and mesh paint textures are not supported.
+	EMaterialValueType TextureType = Compiler->GetParameterType(TextureCodeIndex);
+	if (TextureType & (MCT_TextureCollection | MCT_TextureMeshPaint))
+	{
+		return TextureCodeIndex;
+	}
+
 	int32 TextureReferenceIndex = INDEX_NONE;
 	EMaterialSamplerType EffectiveSamplerType = SAMPLERTYPE_Color;
 	TOptional<FName> EffectiveParameterName;
