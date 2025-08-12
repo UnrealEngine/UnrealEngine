@@ -580,10 +580,14 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 
 					if (!ServerPath.IsEmpty())
 					{
-						FIoChunkId FileChunkId;
-						FileChunkId.Set(FileId.GetView());
+						const FString AbsPath = ZenFileSystemManifest->ServerRootPath() / ServerPath;
+						if (FPaths::FileExists(AbsPath))
+						{
+							FIoChunkId FileChunkId;
+							FileChunkId.Set(FileId.GetView());
 
-						ZenFileSystemManifest->AddManifestEntry(FileChunkId, MoveTemp(ServerPath), MoveTemp(ClientPath));
+							ZenFileSystemManifest->AddManifestEntry(FileChunkId, MoveTemp(ServerPath), MoveTemp(ClientPath));
+						}
 					}
 				}
 
