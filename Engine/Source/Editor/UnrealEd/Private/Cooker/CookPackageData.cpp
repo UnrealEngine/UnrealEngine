@@ -1507,7 +1507,9 @@ void FPackageData::RemapTargetPlatforms(const TMap<ITargetPlatform*, ITargetPlat
 	NewPlatformDatas.Reserve(PlatformDatas.Num());
 	for (TPair<const ITargetPlatform*, FPackagePlatformData>& ExistingPair : PlatformDatas)
 	{
-		ITargetPlatform* NewKey = Remap[ExistingPair.Key];
+		ITargetPlatform*const* NewKeyPtr = Remap.Find(ExistingPair.Key);
+		ITargetPlatform* NewKey = NewKeyPtr ? *NewKeyPtr : const_cast<ITargetPlatform*>(ExistingPair.Key);
+		check(NewKey);
 		NewPlatformDatas.FindOrAdd(NewKey) = MoveTemp(ExistingPair.Value);
 
 		if (DiscoveredDependencies)
