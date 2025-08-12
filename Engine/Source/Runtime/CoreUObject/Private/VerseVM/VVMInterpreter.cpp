@@ -2464,6 +2464,16 @@ class FInterpreter
 		return {FOpResult::Return};
 	}
 
+	template <typename OpType>
+	FOpResult LoadConstructorImpl(OpType& Op)
+	{
+		VValue ClassOperand = GetOperand(Op.Class);
+		REQUIRE_CONCRETE(ClassOperand);
+		VClass& Class = ClassOperand.StaticCast<VClass>();
+		DEF(Op.Dest, Class.GetConstructor());
+		return {FOpResult::Return};
+	}
+
 	template <typename OpType, typename GetFailureContextType>
 	FOpResult NewObjectImpl(OpType& Op, FOp*& NextPC, VValue& IncomingEffectToken, GetFailureContextType GetFailureContext, VTask* CurrentTask, FOp* CurrentAwaitPC)
 	{
@@ -2471,18 +2481,17 @@ class FInterpreter
 		REQUIRE_CONCRETE(ArchetypeOperand);
 		VArchetype& Archetype = ArchetypeOperand.StaticCast<VArchetype>();
 
-		// This should have been set previously when the `VClass` constructor was run.
-		VValue ClassValue = Archetype.Class.Get(Context);
-		REQUIRE_CONCRETE(ClassValue);
-		VClass& ObjectClass = ClassValue.StaticCast<VClass>();
+		VValue ClassOperand = GetOperand(Op.Class);
+		REQUIRE_CONCRETE(ClassOperand);
+		VClass& Class = ClassOperand.StaticCast<VClass>();
 
 		// TODO: (yiliang.siew) We also need the delegating archetype to be concrete here, but we'll get
 		// into a suspension loop if we do so because the class isn't yet concrete.
 		REQUIRE_CONCRETE(Archetype.NextArchetype.Get(Context));
 
 		// UObject/VNativeStruct or VObject?
-		bool bNativeRepresentation = ObjectClass.IsNativeRepresentation();
-		if (!ObjectClass.IsStruct())
+		bool bNativeRepresentation = Class.IsNativeRepresentation();
+		if (!Class.IsStruct())
 		{
 			// CDO subobjects use traditional UE object construction, which also requires they be UObjects.
 			bNativeRepresentation |= EnumHasAnyFlags(FInstantiationScope::Context.Flags, RF_DefaultSubObject);
@@ -2496,12 +2505,12 @@ class FInterpreter
 			}
 		}
 
-		if constexpr (std::is_same_v<OpType, FOpNewObjectICArchetype>)
+		if constexpr (std::is_same_v<OpType, FOpNewObjectICClass>)
 		{
 			// If we fail, take the slow path and swap the cache (LRU).
-			if (Op.CachedArchetype == &Archetype && !bNativeRepresentation)
+			if (Op.CachedClass == &Class && !bNativeRepresentation)
 			{
-				VValue NewObject = ObjectClass.NewVObjectOfEmergentType(Context, *FHeap::EmergentTypeOffsetToPtr(Op.EmergentTypeOffset));
+				VValue NewObject = Class.NewVObjectOfEmergentType(Context, *FHeap::EmergentTypeOffsetToPtr(Op.EmergentTypeOffset));
 				DEF(Op.Dest, NewObject);
 				return {FOpResult::Return};
 			}
@@ -2510,20 +2519,20 @@ class FInterpreter
 		VValue NewObject;
 		if (bNativeRepresentation)
 		{
-			if (ObjectClass.IsStruct())
+			if (Class.IsStruct())
 			{
-				if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(ObjectClass.GetOrCreateNativeType(Context)))
+				if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(Class.GetOrCreateNativeType(Context)))
 				{
 					REQUIRE_CONCRETE(VerseStruct->Shape.Get(Context));
 				}
 
-				NewObject = ObjectClass.NewNativeStruct(Context);
+				NewObject = Class.NewNativeStruct(Context);
 			}
 			else
 			{
 				UStruct* Struct = Context.PushNativeFrame(
 					GetFailureContext(), CurrentTask, CurrentAwaitPC, IncomingEffectToken, nullptr, State.PC, State.Frame,
-					[&] { return ObjectClass.GetOrCreateNativeType(Context); });
+					[&] { return Class.GetOrCreateNativeType(Context); });
 				if (UVerseClass* VerseClass = Cast<UVerseClass>(Struct))
 				{
 					REQUIRE_CONCRETE(VerseClass->Shape.Get(Context));
@@ -2535,23 +2544,23 @@ class FInterpreter
 
 				if (!verse::CanAllocateUObjects())
 				{
-					RAISE_RUNTIME_ERROR_FORMAT(Context, ERuntimeDiagnostic::ErrRuntime_MemoryLimitExceeded, TEXT("Ran out of memory for allocating `UObject`s while attempting to construct a Verse object of type %s!"), *ObjectClass.GetBaseName().AsString());
+					RAISE_RUNTIME_ERROR_FORMAT(Context, ERuntimeDiagnostic::ErrRuntime_MemoryLimitExceeded, TEXT("Ran out of memory for allocating `UObject`s while attempting to construct a Verse object of type %s!"), *Class.GetBaseName().AsString());
 					return {FOpResult::Error};
 				}
 
-				NewObject = ObjectClass.NewUObject(Context, Archetype);
+				NewObject = Class.NewUObject(Context, Archetype);
 			}
 		}
 		else
 		{
-			VEmergentType& EmergentType = ObjectClass.GetOrCreateEmergentTypeForVObject(Context, &VValueObject::StaticCppClassInfo, Archetype);
-			NewObject = ObjectClass.NewVObjectOfEmergentType(Context, EmergentType);
-			if constexpr (!std::is_same_v<OpType, FNewObjectSuspensionCaptures> && !std::is_same_v<OpType, FNewObjectICArchetypeSuspensionCaptures>)
+			VEmergentType& EmergentType = Class.GetOrCreateEmergentTypeForVObject(Context, &VValueObject::StaticCppClassInfo, Archetype);
+			NewObject = Class.NewVObjectOfEmergentType(Context, EmergentType);
+			if constexpr (!std::is_same_v<OpType, FNewObjectSuspensionCaptures> && !std::is_same_v<OpType, FNewObjectICClassSuspensionCaptures>)
 			{
 				Op.EmergentTypeOffset = FHeap::EmergentTypePtrToOffset(&EmergentType);
-				Op.CachedArchetype = &Archetype;
+				Op.CachedClass = &Class;
 				StoreStoreFence();
-				Op.Opcode = EOpcode::NewObjectICArchetype;
+				Op.Opcode = EOpcode::NewObjectICClass;
 			}
 		}
 		DEF(Op.Dest, NewObject);
@@ -3827,8 +3836,9 @@ class FInterpreter
 
 	OP(RequireConcreteDefaultField)
 
+	OP(LoadConstructor)
 	OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(NewObject, NewObjectImpl)
-	OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(NewObjectICArchetype, NewObjectImpl)
+	OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(NewObjectICClass, NewObjectImpl)
 	OP_WITH_IMPL(CreateField, CreateFieldImpl)
 	OP_WITH_IMPL(CreateFieldICValueObjectConstant, CreateFieldImpl)
 	OP_WITH_IMPL(CreateFieldICValueObjectField, CreateFieldImpl)
@@ -4456,8 +4466,9 @@ class FInterpreter
 						OP(EndDefaultConstructor)
 						OP(RequireConcreteDefaultField)
 
+						OP(LoadConstructor)
 						OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(NewObject, NewObjectImpl)
-						OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(NewObjectICArchetype, NewObjectImpl)
+						OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(NewObjectICClass, NewObjectImpl)
 						OP_WITH_IMPL(CreateField, CreateFieldImpl)
 						OP_WITH_IMPL(CreateFieldICValueObjectConstant, CreateFieldImpl)
 						OP_WITH_IMPL(CreateFieldICValueObjectField, CreateFieldImpl)

@@ -1024,13 +1024,14 @@ namespace UnrealBuildTool
 				.Arg("FieldValue", Role.Use)
 				.Suspends();
 
-			string[] NewObjectOps = ["NewObject", "NewObjectICArchetype"];
+			string[] NewObjectOps = ["NewObject", "NewObjectICClass"];
 			foreach (string Op in NewObjectOps)
 			{
 				Inst(Op)
 					.Arg("Dest", Role.UnifyDef)
 					.Arg("Archetype", Role.Use)
-					.Const("CachedArchetype", "VArchetype*", "nullptr")
+					.Arg("Class", Role.Use)
+					.Const("CachedClass", "VClass*", "nullptr")
 					.Const("EmergentTypeOffset", "uint32", "0")
 					.CapturesEffectToken()
 					.CreatesNewReturnEffectToken()
@@ -1141,6 +1142,10 @@ namespace UnrealBuildTool
 				.Arg("BeginColumn", Role.Use)
 				.Arg("EndRow", Role.Use)
 				.Arg("EndColumn", Role.Use)
+				.Suspends();
+			Inst("LoadConstructor")
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("Class", Role.Use)
 				.Suspends();
 
 			string[] ComparisonOps =

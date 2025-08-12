@@ -53,12 +53,12 @@ void VProcedure::ConductCensusImpl()
 				Op.Opcode = EOpcode::LoadField;
 			}
 		}
-		else if constexpr (std::is_same_v<OpType, FOpNewObjectICArchetype>)
+		else if constexpr (std::is_same_v<OpType, FOpNewObjectICClass>)
 		{
 			LoadLoadFence();
 			// If the archetype is not alive, the IC can never be hit.
 			// We need to clear it before some other archetype happens to be allocated with the same pointer.
-			if (!FHeap::IsMarked(Op.CachedArchetype))
+			if (Op.CachedClass != nullptr && !FHeap::IsMarked(Op.CachedClass))
 			{
 				Op.Opcode = EOpcode::NewObject;
 			}

@@ -338,6 +338,8 @@ VNativeConstructorWrapper& VClass::NewUObject(FAllocationContext Context, VArche
 void VClass::WalkArchetypeFields(
 	FAllocationContext Context,
 	VArchetype& InArchetype,
+	VClass& InClass,
+	VArchetype* InNextArchetype,
 	int32 BaseIndex,
 	bool bConstructBases,
 	TFunction<void(VArchetype::VEntry&, int32)> FieldCallbackProc)
@@ -377,6 +379,13 @@ void VClass::WalkArchetypeFields(
 
 	  For a subclass's archetype - the delegating archetype should be set to the base class's archetype.
 	  For a base class's archetype - there is no next constructor to be called, and thus we can finish walking at this point.
+
+	  The `InClass/InNextArchetype` param allows us to pass in a dynamically evaluated class which is what we are actually walking.
+	   ie:
+		 Type<public>:concrete_subtype(base_type) = sub_type1{}
+		 MakeType():base_type = Type{}
+		 ^-- this archetype will statically have a type of 'base_type' but dynamically will have any possible concrete subtype of `base_type`
+			 that dynamic concrete subtype is what `InClass` will be in this situation when we go to walk archetypes
 	 */
 	for (int32 Index = 0; Index < InArchetype.NumEntries; ++Index)
 	{
@@ -384,33 +393,45 @@ void VClass::WalkArchetypeFields(
 	}
 	BaseIndex += InArchetype.NumEntries;
 
-	VClass& InArchetypeClass = InArchetype.Class.Get(Context).StaticCast<VClass>();
-	VArchetype* NextArchetype = InArchetype.NextArchetype.Get(Context).DynamicCast<VArchetype>();
-	if (NextArchetype)
+	if (InNextArchetype)
 	{
-		VClass& NextArchetypeClass = NextArchetype->Class.Get(Context).StaticCast<VClass>();
+		VClass& NextArchetypeClass = InNextArchetype->Class.Get(Context).StaticCast<VClass>();
 		// If NextArchetype corresponds to a constructor function for a base class, finish constructing the current class first.
-		bool bNextArchetypeForConstructor = NextArchetype != &NextArchetypeClass.GetArchetype();
-		bool bNextArchetypeForBase = &InArchetypeClass != &NextArchetypeClass;
+		bool bNextArchetypeForConstructor = InNextArchetype != &NextArchetypeClass.GetArchetype();
+		bool bNextArchetypeForBase = &InClass != &NextArchetypeClass;
 		if (bNextArchetypeForConstructor && bNextArchetypeForBase)
 		{
-			WalkArchetypeFields(Context, InArchetypeClass.GetArchetype(), BaseIndex, /*bConstructBases*/ false, FieldCallbackProc);
-			BaseIndex += NextArchetype->NumEntries;
+			VArchetype& ClassArchetype = InClass.GetArchetype();
+			WalkArchetypeFields(Context, ClassArchetype, InClass, ClassArchetype.NextArchetype.Get(Context).DynamicCast<VArchetype>(), BaseIndex, /*bConstructBases*/ false, FieldCallbackProc);
+			BaseIndex += InNextArchetype->NumEntries;
 		}
 
 		if (bConstructBases)
 		{
-			WalkArchetypeFields(Context, *NextArchetype, BaseIndex, /*bConstructBases*/ true, FieldCallbackProc);
+			WalkArchetypeFields(Context,
+				*InNextArchetype,
+				InNextArchetype->Class.Get(Context).StaticCast<VClass>(),
+				InNextArchetype->NextArchetype.Get(Context).DynamicCast<VArchetype>(),
+				BaseIndex,
+				/*bConstructBases*/ true,
+				FieldCallbackProc);
 		}
 	}
 
-	bool bIsClassArchetype = &InArchetype == &InArchetypeClass.GetArchetype();
-	if (bConstructBases && bIsClassArchetype && InArchetypeClass.NumInherited > 0)
+	bool bIsClassArchetype = &InArchetype == &InClass.GetArchetype();
+	if (bConstructBases && bIsClassArchetype && InClass.NumInherited > 0)
 	{
-		int32 Index = InArchetypeClass.Inherited[0]->GetKind() == VClass::EKind::Class;
-		for (; Index < InArchetypeClass.NumInherited; ++Index)
+		int32 Index = InClass.Inherited[0]->GetKind() == VClass::EKind::Class;
+		for (; Index < InClass.NumInherited; ++Index)
 		{
-			WalkArchetypeFields(Context, InArchetypeClass.Inherited[Index]->GetArchetype(), BaseIndex, /*bConstructBases*/ true, FieldCallbackProc);
+			VArchetype& ClassArchetype = InClass.Inherited[Index]->GetArchetype();
+			WalkArchetypeFields(Context,
+				ClassArchetype,
+				*InClass.Inherited[Index],
+				ClassArchetype.NextArchetype.Get(Context).DynamicCast<VArchetype>(),
+				BaseIndex,
+				/*bConstructBases*/ true,
+				FieldCallbackProc);
 		}
 	}
 }
@@ -419,10 +440,12 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForVObject(FAllocationContext Cont
 {
 	V_DIE_IF_MSG(IsNativeRepresentation(), "This code path for archetype instantiation should only be executed for non-native Verse objects!");
 
+	VArchetype* NextArchetype = InArchetype.NextArchetype.IsUninitialized() ? Archetype.Get() : InArchetype.NextArchetype.Get(Context).DynamicCast<VArchetype>();
+
 	// TODO: This in the future shouldn't even require a hash table lookup when we introduce inline caching for this.
 	VShape::FieldsMap ShapeFields;
 	ShapeFields.Reserve(InArchetype.NumEntries);
-	WalkArchetypeFields(Context, InArchetype, 0, /*bConstructBases*/ true,
+	WalkArchetypeFields(Context, InArchetype, *this, NextArchetype, 0, /*bConstructBases*/ true,
 		[&ShapeFields, &Context](VArchetype::VEntry& Entry, int32) {
 			// e.g. for `c := class { var X:int = 0 }`, `X`'s data is stored in the object, not the shape.
 			if (!Entry.IsConstant())
@@ -523,7 +546,7 @@ VShape* VClass::CreateShapeForUStruct(
 
 	VShape::FieldsMap ShapeFields;
 	ShapeFields.Reserve(Archetype->NumEntries);
-	WalkArchetypeFields(Context, *Archetype.Get(), 0, /*bConstructBases*/ true,
+	WalkArchetypeFields(Context, *Archetype.Get(), *this, Archetype->NextArchetype.Get(Context).DynamicCast<VArchetype>(), 0, /*bConstructBases*/ true,
 		[this, Context, &CreateProperty, &CreateFunction, SuperShape, &ShapeFields](VArchetype::VEntry& Entry, int32 Index) {
 			if (ShapeFields.Contains({Context, *Entry.Name}))
 			{

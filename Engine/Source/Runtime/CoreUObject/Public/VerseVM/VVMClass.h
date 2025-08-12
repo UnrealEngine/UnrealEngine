@@ -245,6 +245,8 @@ private:
 	static void WalkArchetypeFields(
 		FAllocationContext Context,
 		VArchetype& InArchetype,
+		VClass& InClass,
+		VArchetype* InNextArchetype,
 		int32 BaseIndex,
 		bool bConstructBases,
 		TFunction<void(VArchetype::VEntry&, int32)> FieldCallbackProc);
