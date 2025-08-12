@@ -7,6 +7,8 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
 
+#include "SAttributesList.generated.h"
+
 class UAbstractSkeletonSetBinding;
 
 namespace UE::UAF::Sets
@@ -68,3 +70,12 @@ namespace UE::UAF::Sets
 	};
 
 }
+
+UCLASS()
+class UAttributesListMenuContext : public UObject
+{
+	GENERATED_BODY()
+	
+public:
+	TWeakPtr<UE::UAF::Sets::SAttributesList> SetBindingWidget;
+};

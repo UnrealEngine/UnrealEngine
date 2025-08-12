@@ -257,38 +257,46 @@ void SAttributesList::RegisterMenus()
 
 		AttributeWidgetSection.AddDynamicEntry(
 			"AttributePicker",
-			FNewToolMenuSectionDelegate::CreateLambda([this](FToolMenuSection& Section)
+			FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
 			{
-				FPersonaModule& PersonaModule = FModuleManager::LoadModuleChecked<FPersonaModule>("Persona");
-				
-				if (SetBinding.IsValid())
-				{	
-					FToolMenuEntry WidgetEntry = FToolMenuEntry::InitWidget(
-						"AttributePicker",
-						PersonaModule.CreateAttributePicker(
-							SetBinding->GetSkeleton(),
-							FOnAttributesPicked::CreateLambda([this](const TConstArrayView<FAnimationAttributeIdentifier> InSelectedAttributes)
-								{
-									const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
-									SetBinding->Modify();
+				if (const UAttributesListMenuContext* Context = Section.FindContext<UAttributesListMenuContext>())
+				{
+					FPersonaModule& PersonaModule = FModuleManager::LoadModuleChecked<FPersonaModule>("Persona");
 
-									for (const FAnimationAttributeIdentifier& Attribute : InSelectedAttributes)
+					TSharedPtr<SAttributesList> SetBindingWidget = Context->SetBindingWidget.Pin();
+					ensure(SetBindingWidget);
+					
+					const TWeakObjectPtr<UAbstractSkeletonSetBinding> SetBinding = SetBindingWidget->SetBinding;
+					
+					if (SetBinding.IsValid())
+					{	
+						FToolMenuEntry WidgetEntry = FToolMenuEntry::InitWidget(
+							"AttributePicker",
+							PersonaModule.CreateAttributePicker(
+								SetBinding->GetSkeleton(),
+								FOnAttributesPicked::CreateLambda([SetBinding, WeakSetBindingWidget = Context->SetBindingWidget](const TConstArrayView<FAnimationAttributeIdentifier> InSelectedAttributes)
 									{
-										SetBinding->AddAttributeToSet(Attribute, NAME_None);
-									}
+										const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
+										SetBinding->Modify();
 
-									FSlateApplication::Get().DismissAllMenus();
-									RepopulateListData();
-								}),
+										for (const FAnimationAttributeIdentifier& Attribute : InSelectedAttributes)
+										{
+											SetBinding->AddAttributeToSet(Attribute, NAME_None);
+										}
+
+										FSlateApplication::Get().DismissAllMenus();
+										WeakSetBindingWidget.Pin()->RepopulateListData();
+									}),
+								true,
+								false),
+							FText(),
 							true,
-							false),
-						FText(),
-						true,
-						false,
-						true
-					);
+							false,
+							true
+						);
 
-					Section.AddEntry(WidgetEntry);
+						Section.AddEntry(WidgetEntry);
+					}
 				}
 			}));
 	}
@@ -298,34 +306,42 @@ void SAttributesList::RegisterMenus()
 
 		CurveWidgetSection.AddDynamicEntry(
 			"CurvePicker",
-			FNewToolMenuSectionDelegate::CreateLambda([this](FToolMenuSection& Section)
+			FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
 			{
-				FPersonaModule& PersonaModule = FModuleManager::LoadModuleChecked<FPersonaModule>("Persona");
-						
-				if (SetBinding.IsValid())
+				if (const UAttributesListMenuContext* Context = Section.FindContext<UAttributesListMenuContext>())
 				{
-					FToolMenuEntry WidgetEntry = FToolMenuEntry::InitWidget(
-						"CurvePicker",
-						PersonaModule.CreateCurvePicker(
-							SetBinding->GetSkeleton(),
-							FOnCurvePicked::CreateLambda([this](const FName& InCurve)
-								{
-									const FScopedTransaction Transaction(LOCTEXT("AddCurvesToSet", "Add Curve to Set"));
-									SetBinding->Modify();
+					FPersonaModule& PersonaModule = FModuleManager::LoadModuleChecked<FPersonaModule>("Persona");
 
-									FAnimationAttributeIdentifier CurveAttrId(InCurve, INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct());
-									SetBinding->AddAttributeToSet(CurveAttrId, NAME_None);
+					TSharedPtr<SAttributesList> SetBindingWidget = Context->SetBindingWidget.Pin();
+					ensure(SetBindingWidget);
+					
+					const TWeakObjectPtr<UAbstractSkeletonSetBinding> SetBinding = SetBindingWidget->SetBinding;
 
-									FSlateApplication::Get().DismissAllMenus();
-									RepopulateListData();
-								})),
-						FText(),
-						true,
-						false,
-						true
-					);
+					if (SetBinding.IsValid())
+					{
+						FToolMenuEntry WidgetEntry = FToolMenuEntry::InitWidget(
+							"CurvePicker",
+							PersonaModule.CreateCurvePicker(
+								SetBinding->GetSkeleton(),
+								FOnCurvePicked::CreateLambda([SetBinding, SetBindingWidget = Context->SetBindingWidget](const FName& InCurve)
+									{
+										const FScopedTransaction Transaction(LOCTEXT("AddCurvesToSet", "Add Curve to Set"));
+										SetBinding->Modify();
 
-					Section.AddEntry(WidgetEntry);
+										FAnimationAttributeIdentifier CurveAttrId(InCurve, INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct());
+										SetBinding->AddAttributeToSet(CurveAttrId, NAME_None);
+
+										FSlateApplication::Get().DismissAllMenus();
+										SetBindingWidget.Pin()->RepopulateListData();
+									})),
+							FText(),
+							true,
+							false,
+							true
+						);
+
+						Section.AddEntry(WidgetEntry);
+					}
 				}
 			}));
 	}
@@ -333,7 +349,11 @@ void SAttributesList::RegisterMenus()
 
 TSharedRef<SWidget> SAttributesList::CreateAddAttributeWidget()
 {
+	UAttributesListMenuContext* ListContext = NewObject<UAttributesListMenuContext>();
+	ListContext->SetBindingWidget = SharedThis(this);
+	
 	FToolMenuContext MenuContext;
+	MenuContext.AddObject(ListContext);
 
 	return UToolMenus::Get()->GenerateWidget(FMenus::AddAttributeId, MenuContext);
 }
