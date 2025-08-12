@@ -22,6 +22,14 @@ void SMediaViewerTab::PrivateRegisterAttributes(FSlateAttributeDescriptor::FInit
 {
 }
 
+SMediaViewerTab::~SMediaViewerTab()
+{
+	if (FEngineAnalytics::IsAvailable())
+	{
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.MediaViewer"), TEXT("Action"), TEXT("ClosedTab"));
+	}
+}
+
 void SMediaViewerTab::Construct(const FArguments& InArgs, const FMediaViewerArgs& InMediaViewerArgs)
 {
 	TSharedPtr<FMediaImageViewer> ImageViewerLeft = InArgs._ImageViewerLeft;

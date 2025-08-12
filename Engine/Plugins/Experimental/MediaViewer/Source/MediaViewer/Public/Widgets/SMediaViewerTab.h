@@ -32,7 +32,7 @@ class SMediaViewerTab : public SCompoundWidget
 public:
 	MEDIAVIEWER_API SMediaViewerTab();
 
-	virtual ~SMediaViewerTab() override = default;
+	virtual ~SMediaViewerTab() override;
 
 	MEDIAVIEWER_API void Construct(const FArguments& InArgs, const FMediaViewerArgs& InMediaViewerArgs);
 
