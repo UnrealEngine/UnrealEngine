@@ -145,6 +145,13 @@ namespace Audio
 
 		// Send the mix to the patch splitter's outputs
 		PatchSplitter.PushAudio(BusDataBufferPtr, NumSamples);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		if (bIsEnvelopeFollowing)
+		{
+			ProcessEnvelopeFollower(BusDataBufferPtr);
+		}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	}
 
 	void FMixerAudioBus::CopyCurrentBuffer(Audio::FAlignedFloatBuffer& InChannelMap, int32 InNumOutputChannels, FAlignedFloatBuffer& OutBuffer, int32 NumOutputFrames) const
@@ -186,4 +193,59 @@ namespace Audio
 	{
 		return PatchMixer.RemovePatch(PatchInput);
 	}
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	void FMixerAudioBus::StartEnvelopeFollower(const float InAttackTime, const float InReleaseTime, const float InSampleRate)
+	{
+		if (!bIsEnvelopeFollowing)
+		{
+			FEnvelopeFollowerInitParams EnvelopeFollowerInitParams;
+
+			EnvelopeFollowerInitParams.SampleRate = InSampleRate;
+			EnvelopeFollowerInitParams.NumChannels = NumChannels;
+			EnvelopeFollowerInitParams.AttackTimeMsec = InAttackTime;
+			EnvelopeFollowerInitParams.ReleaseTimeMsec = InReleaseTime;
+
+			EnvelopeFollower.Init(EnvelopeFollowerInitParams);
+
+			// Zero out any previous envelope values which may have been in the array before starting up
+			for (int32 ChannelIndex = 0; ChannelIndex < AUDIO_MIXER_MAX_OUTPUT_CHANNELS; ++ChannelIndex)
+			{
+				EnvelopeValues[ChannelIndex] = 0.0f;
+			}
+
+			bIsEnvelopeFollowing = true;
+		}
+	}
+
+	void FMixerAudioBus::StopEnvelopeFollower()
+	{
+		bIsEnvelopeFollowing = false;
+	}
+
+	void FMixerAudioBus::ProcessEnvelopeFollower(const float* InBuffer)
+	{
+		FMemory::Memset(EnvelopeValues, sizeof(float) * AUDIO_MIXER_MAX_OUTPUT_CHANNELS);
+
+		if (NumChannels > 0)
+		{
+			if (EnvelopeFollower.GetNumChannels() != NumChannels)
+			{
+				EnvelopeFollower.SetNumChannels(NumChannels);
+			}
+
+			EnvelopeFollower.ProcessAudio(InBuffer, NumFrames);
+
+			const TArray<float>& EnvValues = EnvelopeFollower.GetEnvelopeValues();
+
+			check(EnvValues.Num() == NumChannels);
+
+			FMemory::Memcpy(EnvelopeValues, EnvValues.GetData(), sizeof(float) * NumChannels);
+
+			Audio::ArrayClampInPlace(MakeArrayView(EnvelopeValues, NumChannels), 0.0f, 1.0f);
+		}
+
+		EnvelopeNumChannels = NumChannels;
+	}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 }

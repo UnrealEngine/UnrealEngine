@@ -4,8 +4,13 @@
 
 #include "CoreMinimal.h"
 #include "Audio.h"
+#include "AudioMixerTrace.h"
 #include "DSP/MultithreadedPatching.h"
 #include "Sound/AudioSettings.h"
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+#include "DSP/EnvelopeFollower.h"
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 namespace Audio
 {
@@ -80,6 +85,12 @@ namespace Audio
 		// If this bus was constructed before
 		void SetNumOutputChannels(int32 InNumOutputChannels);
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		void StartEnvelopeFollower(const float InAttackTime, const float InReleaseTime, const float InSampleRate);
+		void StopEnvelopeFollower();
+		void ProcessEnvelopeFollower(const float* InBuffer);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 		// Array of instance ids. These are sources which are instances of this.
 		// It's possible for this data to have bus sends but no instance ids.
 		// This means a source would send its audio to the bus if the bus had an instance.
@@ -111,6 +122,13 @@ namespace Audio
 
 		// Was created manually, not via source buses.
 		bool bIsAutomatic;
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		Audio::FEnvelopeFollower EnvelopeFollower;
+		float EnvelopeValues[AUDIO_MIXER_MAX_OUTPUT_CHANNELS];
+		int32 EnvelopeNumChannels = 0;
+		bool bIsEnvelopeFollowing = false;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		friend FMixerSourceManager;
 		friend FMixerSubmix;
