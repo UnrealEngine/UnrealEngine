@@ -642,9 +642,9 @@ USocialUser::FSubsystemUserInfo& USocialUser::FindOrCreateSubsystemInfo(const FU
 	return *SubsystemInfo;
 }
 
-bool USocialUser::IsOnlineServicesPresenceEnabled() const
+bool USocialUser::ShouldReadUserInfoFromOnlineServices() const
 {
-	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("onlineframework.party.isonlineservicespresenceenabled")))
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("onlineframework.party.shouldreaduserinfofromonlineservices")))
 	{
 		return CVar->GetBool();
 	}
@@ -671,7 +671,7 @@ FString USocialUser::GetDisplayName() const
 			DisplayName = GetDisplayName(ESocialSubsystem::Platform);
 		}
 
-		if (IsOnlineServicesPresenceEnabled())
+		if (ShouldReadUserInfoFromOnlineServices())
 		{
 			using namespace UE::Online;
 			using namespace UE::OnlineFramework;
@@ -705,7 +705,6 @@ FString USocialUser::GetDisplayName() const
 								// We don't have primary user info (so we're not even initialized yet!), but a good-faith effort is to see if we have a platform name
 								DisplayNameV2 = GetDisplayName(ESocialSubsystem::Platform);
 							}
-
 #if !UE_BUILD_SHIPPING
 							// Temporary redundancy check
 							if (DisplayName != DisplayNameV2)
@@ -735,13 +734,9 @@ FString USocialUser::GetDisplayName(ESocialSubsystem SubsystemType) const
 	{
 		if (TSharedPtr<FOnlineUser> PrimaryUserInfo = SubsystemInfo->UserInfo.Pin())
 		{
-			// Temporary redundancy check
-			FString DisplayNameV1, DisplayNameV2;
+			DisplayName = PrimaryUserInfo->GetDisplayName();
 
-			DisplayNameV1 = PrimaryUserInfo->GetDisplayName();
-			DisplayName = DisplayNameV1;
-
-			if (IsOnlineServicesPresenceEnabled() && SubsystemType == ESocialSubsystem::Primary) // We don't want V2 functionality in Platform for now
+			if (ShouldReadUserInfoFromOnlineServices() && SubsystemType == ESocialSubsystem::Primary) // We don't want V2 functionality in Platform for now
 			{
 				using namespace UE::Online;
 				using namespace UE::OnlineFramework;
@@ -766,12 +761,12 @@ FString USocialUser::GetDisplayName(ESocialSubsystem SubsystemType) const
 								TOnlineResult<FGetUserInfo> GetUserInfoResult = UserInfo->GetUserInfo({ LocalUserAccountId, SocialUserAccountId });
 								if (GetUserInfoResult.IsOk())
 								{
-									DisplayNameV2 = GetUserInfoResult.GetOkValue().UserInfo->DisplayName;
+									FString DisplayNameV2 = GetUserInfoResult.GetOkValue().UserInfo->DisplayName;
 #if !UE_BUILD_SHIPPING
 									// Temporary redundancy check
-									if (DisplayNameV1 != DisplayNameV2)
+									if (DisplayName != DisplayNameV2)
 									{
-										UE_LOG(LogParty, Warning, TEXT("DisplayName disparity: DisplayNameV1: %s. DisplayNameV2: %s"), *DisplayNameV1, *DisplayNameV2);
+										UE_LOG(LogParty, Warning, TEXT("DisplayName disparity: DisplayNameV1: %s. DisplayNameV2: %s"), *DisplayName, *DisplayNameV2);
 									}
 #endif
 									if (!DisplayNameV2.IsEmpty())
@@ -1875,7 +1870,7 @@ void USocialUser::HandleQueryUserInfoComplete(ESocialSubsystem SubsystemType, bo
 		SetUserInfo(SubsystemType, UserInfo.ToSharedRef());
 	}
 
-	if (IsOnlineServicesPresenceEnabled())
+	if (ShouldReadUserInfoFromOnlineServices())
 	{
 		SetupCommonAccount()
 		.Then([WeakThis = TWeakObjectPtr<USocialUser>(this), SubsystemType](TFuture<void> Result)

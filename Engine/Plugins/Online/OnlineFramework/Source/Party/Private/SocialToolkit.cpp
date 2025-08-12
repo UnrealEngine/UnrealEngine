@@ -651,9 +651,9 @@ bool USocialToolkit::IsFriendshipRestricted(const USocialUser& SocialUser, ESoci
 	return false;
 }
 
-bool USocialToolkit::IsOnlineServicesPresenceEnabled() const
+bool USocialToolkit::ShouldReadPresenceFromOnlineServices() const
 {
-	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("onlineframework.party.isonlineservicespresenceenabled")))
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("onlineframework.party.shouldreadpresencefromonlineservices")))
 	{
 		return CVar->GetBool();
 	}
@@ -701,12 +701,7 @@ void USocialToolkit::OnOwnerLoggedIn()
 				PartyInterface->AddOnPartyRequestToJoinRemovedDelegate_Handle(FOnPartyRequestToJoinRemovedDelegate::CreateUObject(this, &USocialToolkit::HandlePartyRequestToJoinRemoved));
 			}
 
-			if (IOnlinePresencePtr PresenceInterface = OSS->GetPresenceInterface())
-			{
-				PresenceInterface->AddOnPresenceReceivedDelegate_Handle(FOnPresenceReceivedDelegate::CreateUObject(this, &USocialToolkit::HandlePresenceReceived, SubsystemType));
-			}
-
-			if (IsOnlineServicesPresenceEnabled())
+			if (ShouldReadPresenceFromOnlineServices())
 			{
 				UE::OnlineFramework::FCommonConfig CommonConfig(this);
 				if (UE::Online::IOnlineServicesPtr OnlineServices = CommonConfig.GetServices(PresenceFrameworkInstance))
@@ -715,6 +710,13 @@ void USocialToolkit::OnOwnerLoggedIn()
 					{
 						OnPresenceUpdatedHandle = Presence->OnPresenceUpdated().Add(this, &USocialToolkit::HandleServicesPresenceUpdated, SubsystemType);
 					}
+				}
+			}
+			else
+			{
+				if (IOnlinePresencePtr PresenceInterface = OSS->GetPresenceInterface())
+				{
+					PresenceInterface->AddOnPresenceReceivedDelegate_Handle(FOnPresenceReceivedDelegate::CreateUObject(this, &USocialToolkit::HandlePresenceReceived, SubsystemType));
 				}
 			}
 		}

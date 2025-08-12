@@ -324,7 +324,7 @@ protected:
 	TObjectPtr<USocialChatManager> SocialChatManager;
 
 private:
-	bool IsOnlineServicesPresenceEnabled() const;
+	bool ShouldReadPresenceFromOnlineServices() const;
 
 	UPROPERTY(Config)
 	FName PresenceFrameworkInstance;

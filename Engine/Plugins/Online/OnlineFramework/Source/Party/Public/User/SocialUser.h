@@ -251,6 +251,8 @@ protected:
 	// This method should be extended in derived classes to asynchronously set up the correct CommonAccount state for the given social user.
 	UE_API virtual TFuture<void> SetupCommonAccount();
 
+	UE_API bool ShouldReadUserInfoFromOnlineServices() const;
+
 	UPROPERTY(Config)
 	FName PresenceFrameworkInstance;
 
@@ -261,7 +263,6 @@ private:
 	UE_API virtual FString SanitizePresenceString(FString InString) const;
 
 private:
-	bool IsOnlineServicesPresenceEnabled() const;
 
 	UE_API FSubsystemUserInfo& FindOrCreateSubsystemInfo(const FUniqueNetIdRepl& SubsystemId, ESocialSubsystem SubsystemType);
 
