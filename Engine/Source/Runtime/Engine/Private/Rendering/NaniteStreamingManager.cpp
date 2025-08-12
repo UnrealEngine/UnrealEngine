@@ -257,6 +257,9 @@ DECLARE_DWORD_COUNTER_STAT(		TEXT("Readback Size"),						STAT_NaniteStreaming41_
 DECLARE_DWORD_COUNTER_STAT(		TEXT("Readback Buffer Size"),				STAT_NaniteStreaming42_ReadbackBufferSize,				STATGROUP_NaniteStreaming);
 
 
+DECLARE_CYCLE_STAT(				TEXT("AddResource"),						STAT_NaniteStreaming_AddResource,						STATGROUP_NaniteStreaming);
+DECLARE_CYCLE_STAT(				TEXT("RemoveResource"),						STAT_NaniteStreaming_RemoveResource,					STATGROUP_NaniteStreaming);
+
 DECLARE_CYCLE_STAT(				TEXT("BeginAsyncUpdate"),					STAT_NaniteStreaming_BeginAsyncUpdate,					STATGROUP_NaniteStreaming);
 DECLARE_CYCLE_STAT(				TEXT("AsyncUpdate"),						STAT_NaniteStreaming_AsyncUpdate,						STATGROUP_NaniteStreaming);
 DECLARE_CYCLE_STAT(				TEXT("ProcessRequests"),					STAT_NaniteStreaming_ProcessRequests,					STATGROUP_NaniteStreaming);
@@ -623,7 +626,8 @@ void FStreamingManager::ResetStreamingStateCPU()
 	ResidentPageFixupChunks.Empty();
 	ResidentPageFixupChunks.SetNum(MaxStreamingPages);
 
-	ResidentPageMap.Empty();
+	ResidentVirtualPages.Empty();
+	ResidentVirtualPages.SetNum(VirtualPageAllocator.GetMaxSize());
 
 	PendingPages.Empty();
 	PendingPages.SetNum(MaxPendingPages);
@@ -707,6 +711,7 @@ void FStreamingManager::ReleaseRHI()
 
 void FStreamingManager::Add( FResources* Resources )
 {
+	SCOPE_CYCLE_COUNTER(STAT_NaniteStreaming_AddResource);
 	check(Resources != nullptr);	// Needed to make static analysis happy
 	check(IsInRenderingThread());
 	check(!AsyncState.bUpdateActive);
@@ -783,6 +788,7 @@ void FStreamingManager::Add( FResources* Resources )
 		const uint32 VirtualPageRangeStart = VirtualPageAllocator.Allocate(NumResourcePages);
 
 		RegisteredVirtualPages.SetNum(VirtualPageAllocator.GetMaxSize());
+		ResidentVirtualPages.SetNum(VirtualPageAllocator.GetMaxSize());
 
 		INC_DWORD_STAT_BY(STAT_NaniteStreaming0B_TotalStreamingPages, NumResourcePages - Resources->NumRootPages);
 
@@ -800,11 +806,8 @@ void FStreamingManager::Add( FResources* Resources )
 		for (uint32 i = 0; i < Resources->NumRootPages; i++)
 		{
 			FRootPageInfo& RootPageInfo			= RootPageInfos[Resources->RootPageIndex + i];
-			check(RootPageInfo.Resources == nullptr);
-			check(RootPageInfo.FixupChunk == nullptr);
-			check(RootPageInfo.RuntimeResourceID == INDEX_NONE);
-			check(RootPageInfo.VirtualPageRangeStart == INDEX_NONE);
-			
+			check(RootPageInfo == FRootPageInfo());
+
 			RootPageInfo.Resources				= Resources;
 			RootPageInfo.RuntimeResourceID		= RuntimeResourceID;
 			RootPageInfo.VirtualPageRangeStart	= VirtualPageRangeStart + i;
@@ -816,7 +819,8 @@ void FStreamingManager::Add( FResources* Resources )
 		{
 			for (uint32 i = 0; i < NumResourcePages; i++)
 			{
-				check(RegisteredVirtualPages[VirtualPageRangeStart + i] == FVirtualPage());
+				check(RegisteredVirtualPages[VirtualPageRangeStart + i] == FRegisteredVirtualPage());
+				check(ResidentVirtualPages[VirtualPageRangeStart + i] == FResidentVirtualPage());
 			}
 		}
 
@@ -830,6 +834,7 @@ void FStreamingManager::Add( FResources* Resources )
 
 void FStreamingManager::Remove( FResources* Resources )
 {
+	SCOPE_CYCLE_COUNTER(STAT_NaniteStreaming_RemoveResource);
 	check(IsInRenderingThread());
 	check(!AsyncState.bUpdateActive);
 
@@ -867,25 +872,7 @@ void FStreamingManager::Remove( FResources* Resources )
 		StatNumRootPages -= NumRootPages;
 		
 		const uint32 VirtualPageRangeStart = RootPageInfos[RootPageIndex].VirtualPageRangeStart;
-		for (uint32 i = 0; i < NumRootPages; i++)
-		{
-			FRootPageInfo& RootPageInfo = RootPageInfos[RootPageIndex + i];
-			RootPageInfo.Resources = nullptr;
-			FMemory::Free(RootPageInfo.FixupChunk);
-			RootPageInfo.FixupChunk = nullptr;
-
-			RootPageInfo.RuntimeResourceID		= INDEX_NONE;
-			RootPageInfo.VirtualPageRangeStart	= INDEX_NONE;
-			RootPageInfo.NumRootPages			= INDEX_NONE;
-			RootPageInfo.NumTotalPages			= INDEX_NONE;
-
-			if (RootPageInfo.MaxHierarchyDepth != 0xFFu)
-			{
-				HierarchyDepthManager->Remove(RootPageInfo.MaxHierarchyDepth);
-				RootPageInfo.MaxHierarchyDepth = 0xFFu;
-			}
-		}
-
+		
 		// Move all registered pages to the free list. No need to properly uninstall them as they are no longer referenced from the hierarchy.
 		for( uint32 PageIndex = NumRootPages; PageIndex < NumResourcePages; PageIndex++ )
 		{
@@ -896,7 +883,27 @@ void FStreamingManager::Remove( FResources* Resources )
 				RegisteredPages[RegisteredPageIndex] = FRegisteredPage();
 				RegisteredPageDependencies[RegisteredPageIndex].Reset();
 			}
-			RegisteredVirtualPages[VirtualPageIndex] = FVirtualPage();
+			RegisteredVirtualPages[VirtualPageIndex] = FRegisteredVirtualPage();
+
+			const uint32 ResidentPageIndex = ResidentVirtualPages[VirtualPageIndex].ResidentPageIndex;
+			if (ResidentPageIndex != INVALID_RESIDENT_PAGE_INDEX)
+			{
+				UninstallResidentPage(ResidentPageIndex, MaxStreamingPages, nullptr, false);
+				check(ResidentVirtualPages[VirtualPageIndex] == FResidentVirtualPage());
+			}
+		}
+
+		for (uint32 i = 0; i < NumRootPages; i++)
+		{
+			FRootPageInfo& RootPageInfo = RootPageInfos[RootPageIndex + i];
+			FMemory::Free(RootPageInfo.FixupChunk);
+
+			if (RootPageInfo.MaxHierarchyDepth != 0xFFu)
+			{
+				HierarchyDepthManager->Remove(RootPageInfo.MaxHierarchyDepth);
+			}
+
+			RootPageInfo = FRootPageInfo();
 		}
 
 		VirtualPageAllocator.Free(VirtualPageRangeStart, NumResourcePages);
@@ -1043,28 +1050,31 @@ void FStreamingManager::UnregisterStreamingPage( const FPageKey& Key )
 	}
 	check(RegisteredPage.RefCount == 0);
 
-	RegisteredVirtualPages[RegisteredPage.VirtualPageIndex] = FVirtualPage();
+	RegisteredVirtualPages[RegisteredPage.VirtualPageIndex] = FRegisteredVirtualPage();
 	RegisteredPage = FRegisteredPage();
 	RegisteredPageDependencies[RegisteredPageIndex].Reset();
 }
 
-bool FStreamingManager::ArePageDependenciesCommitted(const FResources& Resources, FPageRangeKey PageRangeKey, uint32 PageToExclude)
+bool FStreamingManager::ArePageDependenciesCommitted(const FResources& Resources, FPageRangeKey PageRangeKey, uint32 PageToExclude, uint32 VirtualPageRangeStart)
 {
 	const uint32 RuntimeResourceID = Resources.RuntimeResourceID;
 	const bool bAllCommitted = Resources.TrueForAllPages(
 		PageRangeKey,
-		[this, PageToExclude, RuntimeResourceID](uint32 PageIndex)
+		[this, PageToExclude, RuntimeResourceID, VirtualPageRangeStart](uint32 PageIndex)
 		{
 			if (PageIndex == PageToExclude)
 			{
 				return false;
 			}
 
-			const FPageKey DependencyKey = { RuntimeResourceID, PageIndex };
-			const uint32* DependencyStreamingPageIndex = ResidentPageMap.Find(DependencyKey);
+			const uint32 ResidentPageIndex = ResidentVirtualPages[VirtualPageRangeStart + PageIndex].ResidentPageIndex;
+			if (ResidentPageIndex != INVALID_RESIDENT_PAGE_INDEX)
+			{
+				check(ResidentPages[ResidentPageIndex].Key == FPageKey(RuntimeResourceID, PageIndex))
+				return true;
+			}
 
-			// Is the page going to be committed after this batch and does it already have its fixupchunk loaded?
-			return (DependencyStreamingPageIndex != nullptr && ResidentPages[*DependencyStreamingPageIndex].Key == DependencyKey);
+			return false;
 		},
 		true // bStreamingPagesOnly
 	);
@@ -1101,7 +1111,7 @@ static void ValidateFixupChunk(const FFixupChunk& FixupChunk, const FResources& 
 
 // Applies the fixups required to install/uninstall a page.
 // Hierarchy references are patched up and leaf flags of parent clusters are set accordingly.
-void FStreamingManager::ApplyFixups( const FFixupChunk& FixupChunk, FResources& Resources, const TSet<uint32>* NoWriteGPUPages, uint32 NumStreamingPages, uint32 PageToExclude, bool bUninstall, bool bAllowReconsider, bool bAllowReinstall )
+void FStreamingManager::ApplyFixups( const FFixupChunk& FixupChunk, const FResources& Resources, const TSet<uint32>* NoWriteGPUPages, uint32 NumStreamingPages, uint32 PageToExclude, uint32 VirtualPageRangeStart, bool bUninstall, bool bAllowReconsider, bool bAllowReinstall )
 {
 	LLM_SCOPE_BYTAG(Nanite);
 	SCOPE_CYCLE_COUNTER(STAT_NaniteStreaming_ApplyFixup);
@@ -1118,7 +1128,7 @@ void FStreamingManager::ApplyFixups( const FFixupChunk& FixupChunk, FResources& 
 		if (!bAllowReinstall && bUninstall == ((GroupFixup.Flags & NANITE_FIXUP_FLAG_INSTALLED) == 0u))
 			continue;
 
-		const bool bPageDependenciesSatisfied = ArePageDependenciesCommitted(Resources, GroupFixup.PageDependencies, PageToExclude);
+		const bool bPageDependenciesSatisfied = ArePageDependenciesCommitted(Resources, GroupFixup.PageDependencies, PageToExclude, VirtualPageRangeStart);
 		
 		if (bUninstall == bPageDependenciesSatisfied)
 			continue;
@@ -1147,11 +1157,10 @@ void FStreamingManager::ApplyFixups( const FFixupChunk& FixupChunk, FResources& 
 				}
 				else
 				{
-					uint32* TargetResidentPageIndex = ResidentPageMap.Find(TargetKey);
-					check(TargetResidentPageIndex);
-					FResidentPage& TargetPage = ResidentPages[*TargetResidentPageIndex];
+					TargetGPUPageIndex = ResidentVirtualPages[VirtualPageRangeStart + TargetKey.PageIndex].ResidentPageIndex;
+					check(TargetGPUPageIndex != INVALID_RESIDENT_PAGE_INDEX);
+					const FResidentPage& TargetPage = ResidentPages[TargetGPUPageIndex];
 					check(TargetPage.Key == TargetKey);
-					TargetGPUPageIndex = *TargetResidentPageIndex;
 				}
 			}
 
@@ -1185,7 +1194,8 @@ void FStreamingManager::ApplyFixups( const FFixupChunk& FixupChunk, FResources& 
 				}
 				else
 				{
-					const uint32 GPUPageIndex = ResidentPageMap.FindChecked(PartFixupKey);
+					const uint32 GPUPageIndex = ResidentVirtualPages[VirtualPageRangeStart + PartFixupKey.PageIndex].ResidentPageIndex;
+					check(GPUPageIndex != INVALID_RESIDENT_PAGE_INDEX);
 					ParentFixupChunk = ResidentPageFixupChunks[GPUPageIndex];
 				}
 
@@ -1246,7 +1256,7 @@ void FStreamingManager::ApplyFixups( const FFixupChunk& FixupChunk, FResources& 
 				}
 				else
 				{
-					TargetGPUPageIndex = ResidentPageMap.FindChecked(TargetKey);
+					TargetGPUPageIndex = ResidentVirtualPages[VirtualPageRangeStart + TargetKey.PageIndex].ResidentPageIndex;
 					TargetFixupChunk = ResidentPageFixupChunks[TargetGPUPageIndex];
 					check(ResidentPages[TargetGPUPageIndex].Key == TargetKey);
 				}
@@ -1280,11 +1290,10 @@ void FStreamingManager::ApplyFixups( const FFixupChunk& FixupChunk, FResources& 
 	// Reconsider other pages
 	for (uint32 i = 0; i < FixupChunk.Header.NumReconsiderPages; i++)
 	{
-		const FPageKey PageKey = { RuntimeResourceID, FixupChunk.GetReconsiderPageIndex(i) };
-		uint32* ReconsiderPageIndex = ResidentPageMap.Find(PageKey);
-		if (ReconsiderPageIndex)
+		const uint32 ReconsiderPageIndex = ResidentVirtualPages[VirtualPageRangeStart + FixupChunk.GetReconsiderPageIndex(i)].ResidentPageIndex;
+		if (ReconsiderPageIndex != INVALID_RESIDENT_PAGE_INDEX)
 		{
-			ApplyFixups(*ResidentPageFixupChunks[*ReconsiderPageIndex], Resources, NoWriteGPUPages, NumStreamingPages, PageToExclude, bUninstall, false, false);
+			ApplyFixups(*ResidentPageFixupChunks[ReconsiderPageIndex], Resources, NoWriteGPUPages, NumStreamingPages, PageToExclude, VirtualPageRangeStart, bUninstall, false, false);
 		}
 	}
 }
@@ -1297,41 +1306,43 @@ void FStreamingManager::VerifyFixupState()
 		const FResidentPage& ResidentPage = ResidentPages[GPUPageIndex];
 		if (ResidentPage.Key.RuntimeResourceID != INDEX_NONE)
 		{
-			const FResources* Resources = GetResources(ResidentPage.Key.RuntimeResourceID);
-			if (Resources)
+			const FRootPageInfo* RootPageInfo = GetRootPage(ResidentPage.Key.RuntimeResourceID);
+			check(RootPageInfo);
+
+			const FFixupChunk& FixupChunk = *ResidentPageFixupChunks[GPUPageIndex];
+			const uint32 VirtualPageRangeStart = RootPageInfo->VirtualPageRangeStart;
+			const FResources& Resources = *RootPageInfo->Resources;
+
+			for (uint32 i = 0; i < FixupChunk.Header.NumGroupFixups; i++)
 			{
-				const FFixupChunk& FixupChunk = *ResidentPageFixupChunks[GPUPageIndex];
-				for (uint32 i = 0; i < FixupChunk.Header.NumGroupFixups; i++)
-				{
-					const FFixupChunk::FGroupFixup& GroupFixup = FixupChunk.GetGroupFixup(i);
+				const FFixupChunk::FGroupFixup& GroupFixup = FixupChunk.GetGroupFixup(i);
 
-					const bool bInstalled = ((GroupFixup.Flags & NANITE_FIXUP_FLAG_INSTALLED) != 0u);
-					const bool bSatisfied = ArePageDependenciesCommitted(*Resources, GroupFixup.PageDependencies, MAX_uint32);
+				const bool bInstalled = ((GroupFixup.Flags & NANITE_FIXUP_FLAG_INSTALLED) != 0u);
+				const bool bSatisfied = ArePageDependenciesCommitted(Resources, GroupFixup.PageDependencies, MAX_uint32, VirtualPageRangeStart);
 					
-					if (bInstalled != bSatisfied)
-					{
-						FString PageDependenciesStr;
-						Resources->ForEachPage(
-							GroupFixup.PageDependencies,
-							[&PageDependenciesStr](uint32 PageIndex)
-							{
-								PageDependenciesStr += FString::FromInt(PageIndex) + TEXT(", ");
-							},
-							true);
+				if (bInstalled != bSatisfied)
+				{
+					FString PageDependenciesStr;
+					Resources.ForEachPage(
+						GroupFixup.PageDependencies,
+						[&PageDependenciesStr](uint32 PageIndex)
+						{
+							PageDependenciesStr += FString::FromInt(PageIndex) + TEXT(", ");
+						},
+						true);
 
-						UE_LOG(LogNaniteStreaming, Verbose, TEXT("FixupVerifyState failed for page GPUpage %u: Key: (%x, %u) Group: %u, Installed: %u, Satisfied: %u, PageDependencies: %s"),
-															GPUPageIndex, ResidentPage.Key.RuntimeResourceID, ResidentPage.Key.PageIndex, i,
-															uint32(bInstalled), uint32(bSatisfied), *PageDependenciesStr);
+					UE_LOG(LogNaniteStreaming, Verbose, TEXT("FixupVerifyState failed for page GPUpage %u: Key: (%x, %u) Group: %u, Installed: %u, Satisfied: %u, PageDependencies: %s"),
+														GPUPageIndex, ResidentPage.Key.RuntimeResourceID, ResidentPage.Key.PageIndex, i,
+														uint32(bInstalled), uint32(bSatisfied), *PageDependenciesStr);
 						
-						check(bInstalled == bSatisfied);
-					}
+					check(bInstalled == bSatisfied);
 				}
 			}
 		}
 	}
 }
 
-void FStreamingManager::UninstallResidentPage(uint32 GPUPageIndex, uint32 NumStreamingPages, const TSet<uint32>* NoWriteGPUPages)
+void FStreamingManager::UninstallResidentPage(uint32 GPUPageIndex, uint32 NumStreamingPages, const TSet<uint32>* NoWriteGPUPages, bool bApplyFixup)
 {
 	FResidentPage& ResidentPage = ResidentPages[GPUPageIndex];
 
@@ -1339,16 +1350,20 @@ void FStreamingManager::UninstallResidentPage(uint32 GPUPageIndex, uint32 NumStr
 	if (ResidentPage.Key.RuntimeResourceID != INDEX_NONE)
 	{
 		// Apply fixups to uninstall page. No need to fix up anything if resource is gone.
-		FResources* Resources = GetResources(ResidentPage.Key.RuntimeResourceID);
-		if (Resources)
-		{
-			ApplyFixups(*ResidentPageFixupChunks[GPUPageIndex], *Resources, NoWriteGPUPages, NumStreamingPages, ResidentPage.Key.PageIndex, true, true, false);
+		FRootPageInfo* RootPageInfo = GetRootPage(ResidentPage.Key.RuntimeResourceID);
+		check(RootPageInfo);
 
-			Resources->NumResidentClusters -= ResidentPageFixupChunks[GPUPageIndex]->Header.NumClusters;
-			check(Resources->NumResidentClusters > 0);
-			check(Resources->NumResidentClusters <= Resources->NumClusters);
-			ModifiedResources.Add(ResidentPage.Key.RuntimeResourceID, Resources->NumResidentClusters);
+		FResources& Resources = *RootPageInfo->Resources;
+
+		if (bApplyFixup)
+		{
+			ApplyFixups(*ResidentPageFixupChunks[GPUPageIndex], Resources, NoWriteGPUPages, NumStreamingPages, ResidentPage.Key.PageIndex, RootPageInfo->VirtualPageRangeStart, true, true, false);
 		}
+
+		Resources.NumResidentClusters -= ResidentPageFixupChunks[GPUPageIndex]->Header.NumClusters;
+		check(Resources.NumResidentClusters > 0);
+		check(Resources.NumResidentClusters <= Resources.NumClusters);
+		ModifiedResources.Add(ResidentPage.Key.RuntimeResourceID, Resources.NumResidentClusters);
 
 		if (ResidentPageFixupChunks[GPUPageIndex]->GetSize() <= 1024)
 		{
@@ -1363,7 +1378,8 @@ void FStreamingManager::UninstallResidentPage(uint32 GPUPageIndex, uint32 NumStr
 		}
 
 		HierarchyDepthManager->Remove(ResidentPage.MaxHierarchyDepth);
-		ResidentPageMap.Remove(ResidentPage.Key);
+
+		ResidentVirtualPages[RootPageInfo->VirtualPageRangeStart + ResidentPage.Key.PageIndex].ResidentPageIndex = INVALID_RESIDENT_PAGE_INDEX;
 	}
 
 	ResidentPage.Key.RuntimeResourceID = INDEX_NONE;
@@ -1400,24 +1416,27 @@ void FStreamingManager::UninstallAllResidentPages(uint32 NumStreamingPages)
 			{
 				if (!bFirstIteration && DependencyCounters[GPUPageIndex] == 0)
 				{
-					UninstallResidentPage(GPUPageIndex, NumStreamingPages, &NoWriteGPUPages);
+					UninstallResidentPage(GPUPageIndex, NumStreamingPages, &NoWriteGPUPages, true);
 				}
 				else
 				{
-					const FResources* Resources = GetResources(ResidentPage.Key.RuntimeResourceID);
-					if (Resources)
-					{
-						const FPageStreamingState& PageStreamingState = Resources->PageStreamingStates[ResidentPage.Key.PageIndex];
-						for (uint32 i = 0; i < PageStreamingState.DependenciesNum; i++)
-						{
-							const uint32 DependencyPageIndex = Resources->PageDependencies[PageStreamingState.DependenciesStart + i];
-							check(DependencyPageIndex != ResidentPage.Key.PageIndex);
+					const FRootPageInfo* RootPageInfo = GetRootPage(ResidentPage.Key.RuntimeResourceID);
+					check(RootPageInfo);
 
-							if(!Resources->IsRootPage(DependencyPageIndex))
-							{
-								const uint32 DependencyGPUPageIndex = ResidentPageMap.FindChecked(FPageKey{ ResidentPage.Key.RuntimeResourceID, DependencyPageIndex });
-								NewDependencyCounters[DependencyGPUPageIndex]++;
-							}
+					const FResources& Resources = *RootPageInfo->Resources;
+					const uint32 VirtualPageRangeStart = RootPageInfo->VirtualPageRangeStart;
+
+					const FPageStreamingState& PageStreamingState = Resources.PageStreamingStates[ResidentPage.Key.PageIndex];
+					for (uint32 i = 0; i < PageStreamingState.DependenciesNum; i++)
+					{
+						const uint32 DependencyPageIndex = Resources.PageDependencies[PageStreamingState.DependenciesStart + i];
+						check(DependencyPageIndex != ResidentPage.Key.PageIndex);
+
+						if(!Resources.IsRootPage(DependencyPageIndex))
+						{
+							const uint32 DependencyGPUPageIndex = ResidentVirtualPages[VirtualPageRangeStart + DependencyPageIndex].ResidentPageIndex;
+							check(DependencyGPUPageIndex != INVALID_RESIDENT_PAGE_INDEX);
+							NewDependencyCounters[DependencyGPUPageIndex]++;
 						}
 					}
 					NumRemaining++;
@@ -1500,41 +1519,45 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyPages )
 
 			const uint32 PageOffset = GPUPageIndexToGPUOffset(MaxStreamingPages, PendingPage.GPUPageIndex);
 
-			UninstallResidentPage(PendingPage.GPUPageIndex, MaxStreamingPages, &NoWriteGPUPages);
+			UninstallResidentPage(PendingPage.GPUPageIndex, MaxStreamingPages, &NoWriteGPUPages, true);
 
-			FResources* Resources = GetResources(PendingPage.InstallKey.RuntimeResourceID);
-			if (!Resources)
+			FRootPageInfo* RootPageInfo = GetRootPage(PendingPage.InstallKey.RuntimeResourceID);
+			if (!RootPageInfo)
 			{
 				UE_LOG(LogNaniteStreaming, Verbose, TEXT("Skip install. Resource no longer exists."));
 				continue;	// Resource no longer exists. Skip resource install.
 			}
 
-			const TArray< FPageStreamingState >& PageStreamingStates = Resources->PageStreamingStates;
-			const FPageStreamingState& PageStreamingState = PageStreamingStates[ PendingPage.InstallKey.PageIndex ];
 
-			ResidentPageMap.Add(PendingPage.InstallKey, PendingPage.GPUPageIndex);
+			FResources& Resources = *RootPageInfo->Resources;
+			const uint32 VirtualPageRangeStart = RootPageInfo->VirtualPageRangeStart;
+
+			ResidentVirtualPages[VirtualPageRangeStart + PendingPage.InstallKey.PageIndex].ResidentPageIndex = PendingPage.GPUPageIndex;
+
+			const TArray< FPageStreamingState >& PageStreamingStates = Resources.PageStreamingStates;
+			const FPageStreamingState& PageStreamingState = PageStreamingStates[ PendingPage.InstallKey.PageIndex ];
 
 			const uint8* SrcPtr;
 		#if WITH_EDITOR
 			if(PendingPage.State == FPendingPage::EState::DDC_Ready)
 			{
-				check(Resources->ResourceFlags & NANITE_RESOURCE_FLAG_STREAMING_DATA_IN_DDC);
+				check(Resources.ResourceFlags & NANITE_RESOURCE_FLAG_STREAMING_DATA_IN_DDC);
 				SrcPtr = (const uint8*)PendingPage.SharedBuffer.GetData();
 			}
 			else if(PendingPage.State == FPendingPage::EState::Memory)
 			{
 				// Make sure we only lock each resource BulkData once.
-				const uint8* BulkDataPtr = ResourceToBulkPointer.FindRef(Resources);
+				const uint8* BulkDataPtr = ResourceToBulkPointer.FindRef(&Resources);
 				if (BulkDataPtr)
 				{
 					SrcPtr = BulkDataPtr + PageStreamingState.BulkOffset;
 				}
 				else
 				{
-					FByteBulkData& BulkData = Resources->StreamablePages;
+					FByteBulkData& BulkData = Resources.StreamablePages;
 					check(BulkData.IsBulkDataLoaded() && BulkData.GetBulkDataSize() > 0);
 					BulkDataPtr = (const uint8*)BulkData.LockReadOnly();
-					ResourceToBulkPointer.Add(Resources, BulkDataPtr);
+					ResourceToBulkPointer.Add(&Resources, BulkDataPtr);
 					SrcPtr = BulkDataPtr + PageStreamingState.BulkOffset;
 				}
 			}
@@ -1547,7 +1570,7 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyPages )
 				SrcPtr = PendingPage.RequestBuffer.GetData();
 			}
 
-			ValidateFixupChunk(*(const FFixupChunk*)SrcPtr, *Resources);
+			ValidateFixupChunk(*(const FFixupChunk*)SrcPtr, Resources);
 			const uint32 FixupChunkSize = ((const FFixupChunk*)SrcPtr)->GetSize();
 			FFixupChunk* FixupChunk = (FFixupChunk*)FMemory::Realloc(ResidentPageFixupChunks[PendingPage.GPUPageIndex], FixupChunkSize, sizeof(uint16));	// TODO: Get rid of this alloc. Can we come up with a tight conservative bound, so we could preallocate?
 			ResidentPageFixupChunks[PendingPage.GPUPageIndex] = FixupChunk;
@@ -1556,10 +1579,10 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyPages )
 
 			FMemory::Memcpy(FixupChunk, SrcPtr, FixupChunkSize);
 
-			Resources->NumResidentClusters += FixupChunk->Header.NumClusters;
-			check(Resources->NumResidentClusters > 0);
-			check(Resources->NumResidentClusters <= Resources->NumClusters);
-			ModifiedResources.Add(PendingPage.InstallKey.RuntimeResourceID, Resources->NumResidentClusters);
+			Resources.NumResidentClusters += FixupChunk->Header.NumClusters;
+			check(Resources.NumResidentClusters > 0);
+			check(Resources.NumResidentClusters <= Resources.NumClusters);
+			ModifiedResources.Add(PendingPage.InstallKey.RuntimeResourceID, Resources.NumResidentClusters);
 
 			// Build list of GPU page dependencies
 			GPUPageDependencies.Reset();
@@ -1567,17 +1590,17 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyPages )
 			{
 				for (uint32 i = 0; i < PageStreamingState.DependenciesNum; i++)
 				{
-					const uint32 DependencyPageIndex = Resources->PageDependencies[PageStreamingState.DependenciesStart + i];
-					if (Resources->IsRootPage(DependencyPageIndex))
+					const uint32 DependencyPageIndex = Resources.PageDependencies[PageStreamingState.DependenciesStart + i];
+					if (Resources.IsRootPage(DependencyPageIndex))
 					{
-						GPUPageDependencies.Add(MaxStreamingPages + Resources->RootPageIndex + DependencyPageIndex);
+						GPUPageDependencies.Add(MaxStreamingPages + Resources.RootPageIndex + DependencyPageIndex);
 					}
 					else
 					{
 						const FPageKey DependencyKey = { PendingPage.InstallKey.RuntimeResourceID, DependencyPageIndex };
-						const uint32* DependencyStreamingPageIndex = ResidentPageMap.Find(DependencyKey);
-						check(DependencyStreamingPageIndex != nullptr);
-						GPUPageDependencies.Add(*DependencyStreamingPageIndex);
+						const uint32 DependencyStreamingPageIndex = ResidentVirtualPages[VirtualPageRangeStart + DependencyPageIndex].ResidentPageIndex;
+						check(DependencyStreamingPageIndex != INVALID_RESIDENT_PAGE_INDEX);
+						GPUPageDependencies.Add(DependencyStreamingPageIndex);
 					}
 				}
 			}
@@ -1606,7 +1629,7 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyPages )
 
 			// Apply fixups to install page
 			ResidentPage.Key = PendingPage.InstallKey;
-			ApplyFixups( *FixupChunk, *Resources, &NoWriteGPUPages, MaxStreamingPages, MAX_uint32, false, true, false );
+			ApplyFixups( *FixupChunk, Resources, &NoWriteGPUPages, MaxStreamingPages, MAX_uint32, VirtualPageRangeStart, false, true, false );
 		}
 	}
 
@@ -1732,7 +1755,7 @@ FRDGBuffer* FStreamingManager::ResizePoolAllocationIfNeeded(FRDGBuilder& GraphBu
 			{
 				if (RootPageInfos[i].RuntimeResourceID != INDEX_NONE && RootPageInfos[i].FixupChunk)	// FixupChunk when the resource has been added, but ProcessNewResources hasn't run yet
 				{
-					ApplyFixups(*RootPageInfos[i].FixupChunk, *RootPageInfos[i].Resources, nullptr, MaxStreamingPages, MAX_uint32, false, false, true);
+					ApplyFixups(*RootPageInfos[i].FixupChunk, *RootPageInfos[i].Resources, nullptr, MaxStreamingPages, MAX_uint32, RootPageInfos[i].VirtualPageRangeStart, false, false, true);
 				}
 			}
 
@@ -2226,6 +2249,7 @@ void FStreamingManager::BeginAsyncUpdate(FRDGBuilder& GraphBuilder)
 
 	VirtualPageAllocator.Consolidate();
 	RegisteredVirtualPages.SetNum(VirtualPageAllocator.GetMaxSize());
+	ResidentVirtualPages.SetNum(VirtualPageAllocator.GetMaxSize());
 
 	FRDGBuffer* ClusterPageDataBuffer = ResizePoolAllocationIfNeeded(GraphBuilder);
 	ProcessNewResources(GraphBuilder, ClusterPageDataBuffer);
@@ -2319,7 +2343,7 @@ bool FStreamingManager::AddRequest(uint32 RuntimeResourceID, uint32 PageIndex, u
 {
 	check(Priority != 0u);
 
-	FVirtualPage& VirtualPage = RegisteredVirtualPages[VirtualPageIndex];
+	FRegisteredVirtualPage& VirtualPage = RegisteredVirtualPages[VirtualPageIndex];
 	if (VirtualPage.RegisteredPageIndex != INDEX_NONE)
 	{
 		if (VirtualPage.Priority == 0u)
@@ -2369,7 +2393,7 @@ void FStreamingManager::AddPendingGPURequests()
 		FORCEINLINE void operator()(FStreamingManager& StreamingManager, uint32 RuntimeResourceID, uint32 VirtualPageRangeStart, uint32 PageIndex, uint32 Priority)
 		{
 			const uint32 VirtualPageIndex = VirtualPageRangeStart + PageIndex;
-			FVirtualPage& VirtualPage = StreamingManager.RegisteredVirtualPages[VirtualPageIndex];
+			FRegisteredVirtualPage& VirtualPage = StreamingManager.RegisteredVirtualPages[VirtualPageIndex];
 			if (VirtualPage.RegisteredPageIndex != INDEX_NONE)
 			{
 				if (VirtualPage.Priority == 0u)
@@ -2492,7 +2516,7 @@ void FStreamingManager::AddParentRegisteredRequestsRecursive(uint32 RegisteredPa
 	const FRegisteredPageDependencies& Dependencies = RegisteredPageDependencies[RegisteredPageIndex];
 	for (uint32 DependencyVirtualPageIndex : Dependencies)
 	{
-		FVirtualPage& DependencyVirtualPage = RegisteredVirtualPages[DependencyVirtualPageIndex];
+		FRegisteredVirtualPage& DependencyVirtualPage = RegisteredVirtualPages[DependencyVirtualPageIndex];
 
 		if (DependencyVirtualPage.Priority == 0u)
 		{
@@ -2536,14 +2560,14 @@ void FStreamingManager::AddParentRequests()
 		for (uint32 i = 0; i < NumInitialRequests; i++)
 		{
 			const uint32 VirtualPageIndex = RequestedRegisteredPages[i];
-			const FVirtualPage& VirtualPage = RegisteredVirtualPages[VirtualPageIndex];
+			const FRegisteredVirtualPage& VirtualPage = RegisteredVirtualPages[VirtualPageIndex];
 
 			checkSlow(VirtualPage.Priority <= NANITE_MAX_PRIORITY_BEFORE_PARENTS);
 			const uint32 NextPriority = VirtualPage.Priority + 1u;
 			const FRegisteredPageDependencies& Dependencies = RegisteredPageDependencies[VirtualPage.RegisteredPageIndex];
 			for (uint32 DependencyVirtualPageIndex : Dependencies)
 			{
-				FVirtualPage& DependencyVirtualPage = RegisteredVirtualPages[DependencyVirtualPageIndex];
+				FRegisteredVirtualPage& DependencyVirtualPage = RegisteredVirtualPages[DependencyVirtualPageIndex];
 
 				if (DependencyVirtualPage.Priority == 0u)
 				{
@@ -2678,7 +2702,7 @@ void FStreamingManager::SelectHighestPriorityPagesAndUpdateLRU(uint32 MaxSelecte
 
 	if (VerificationLevel() >= 1)
 	{
-		for (const FVirtualPage& Page : RegisteredVirtualPages)
+		for (const FRegisteredVirtualPage& Page : RegisteredVirtualPages)
 		{
 			check(Page.Priority == 0);
 		}
@@ -3143,14 +3167,14 @@ void FStreamingManager::RecordGPURequests()
 
 		for (uint32 VirtualPageIndex : RequestedRegisteredPages)
 		{
-			const FVirtualPage& VirtualPage = RegisteredVirtualPages[VirtualPageIndex];
+			const FRegisteredVirtualPage& VirtualPage = RegisteredVirtualPages[VirtualPageIndex];
 			const FRegisteredPage& RegisteredPage = RegisteredPages[VirtualPage.RegisteredPageIndex];
 			UpdateKeyPriority(RegisteredPage.Key, VirtualPage.Priority);
 		}
 
 		for (const FNewPageRequest& Request : RequestedNewPages)
 		{
-			const FVirtualPage& VirtualPage = RegisteredVirtualPages[Request.VirtualPageIndex];
+			const FRegisteredVirtualPage& VirtualPage = RegisteredVirtualPages[Request.VirtualPageIndex];
 			UpdateKeyPriority(Request.Key, VirtualPage.Priority);
 		}
 	}

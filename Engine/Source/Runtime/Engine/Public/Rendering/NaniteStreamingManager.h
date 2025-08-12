@@ -122,6 +122,8 @@ public:
 
 private:
 	friend class FStreamingUpdateTask;
+	
+	static constexpr uint16 INVALID_RESIDENT_PAGE_INDEX = 0xFFFFu;
 
 	struct FResourcePrefetch
 	{
@@ -175,15 +177,19 @@ private:
 		}
 	};
 
-	struct FVirtualPage
+	struct FRegisteredVirtualPage
 	{
 		uint32 Priority				= 0u;						// Priority != 0u means referenced this frame
 		uint32 RegisteredPageIndex	= INDEX_NONE;
 
-		inline bool operator==(const FVirtualPage& Other) const
-		{
-			return Priority == Other.Priority && RegisteredPageIndex == Other.RegisteredPageIndex;
-		}
+		bool operator==(const FRegisteredVirtualPage&) const = default;
+	};
+
+	struct FResidentVirtualPage
+	{
+		uint16 ResidentPageIndex = INVALID_RESIDENT_PAGE_INDEX;
+
+		bool operator==(const FResidentVirtualPage&) const = default;
 	};
 
 	struct FNewPageRequest
@@ -207,13 +213,18 @@ private:
 
 	struct FRootPageInfo
 	{
-		FResources*		Resources				= nullptr;
 		FFixupChunk*	FixupChunk				= nullptr;
+		uint8			MaxHierarchyDepth		= 0xFF;
+
+		// Per-resource properties.
+		// This could be moved to a separate struct, but probably isn't worth the indirection as there is typically one root page per resource.
+		FResources*		Resources				= nullptr;
 		uint32			RuntimeResourceID		= INDEX_NONE;
-		uint32			VirtualPageRangeStart	= INDEX_NONE;
+		uint32			VirtualPageRangeStart	= INDEX_NONE;	// Points to virtual address of this root page, not the first one
 		uint32			NumRootPages			= INDEX_NONE;
 		uint32			NumTotalPages			= INDEX_NONE;
-		uint8			MaxHierarchyDepth		= 0xFF;
+
+		bool operator==(const FRootPageInfo&) const = default;
 	};
 
 	TArray<FRootPageInfo>	RootPageInfos;
@@ -260,7 +271,7 @@ private:
 	TMap<uint32, uint32>				ModifiedResources;					// Key = RuntimeResourceID, Value = NumResidentClusters
 
 	FSpanAllocator						VirtualPageAllocator;
-	TArray<FVirtualPage>				RegisteredVirtualPages;
+	TArray<FRegisteredVirtualPage>		RegisteredVirtualPages;
 
 	typedef TArray<uint32, TInlineAllocator<16>> FRegisteredPageDependencies;
 	TArray<FRegisteredPage>				RegisteredPages;
@@ -271,7 +282,7 @@ private:
 
 	TArray<FResidentPage>				ResidentPages;
 	TArray<FFixupChunk*>				ResidentPageFixupChunks;			// Fixup information for resident streaming pages. We need to keep this around to be able to uninstall pages.
-	TMap<FPageKey, uint32>				ResidentPageMap;					// This update is deferred to the point where the page has been loaded and committed to memory.
+	TArray<FResidentVirtualPage>		ResidentVirtualPages;
 
 	TArray<FNewPageRequest>				RequestedNewPages;
 	TArray<uint32>						RequestedRegisteredPages;
@@ -323,10 +334,10 @@ private:
 	void CompactLRU();
 	void VerifyLRU();
 
-	void ApplyFixups(const FFixupChunk& FixupChunk, FResources& Resources, const TSet<uint32>* NoWriteGPUPages, uint32 NumStreamingPages, uint32 PageToExclude, bool bUninstall, bool bAllowReconsider, bool bAllowReinstall);
+	void ApplyFixups(const FFixupChunk& FixupChunk, const FResources& Resources, const TSet<uint32>* NoWriteGPUPages, uint32 NumStreamingPages, uint32 PageToExclude, uint32 VirtualPageRangeStart, bool bUninstall, bool bAllowReconsider, bool bAllowReinstall);
 	void VerifyFixupState();
 
-	bool ArePageDependenciesCommitted(const FResources& Resources, FPageRangeKey PageRangeKey, uint32 PageToExclude);
+	bool ArePageDependenciesCommitted(const FResources& Resources, FPageRangeKey PageRangeKey, uint32 PageToExclude, uint32 VirtualPageRangeStart);
 
 	void ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffer* ClusterPageDataBuffer);
 	FRDGBuffer* ResizePoolAllocationIfNeeded(FRDGBuilder& GraphBuilder);
@@ -334,7 +345,7 @@ private:
 	uint32 DetermineReadyPages(uint32& TotalPageSize);
 	void InstallReadyPages(uint32 NumReadyPages);
 	
-	void UninstallResidentPage(uint32 GPUPageIndex, uint32 NumStreamingPages, const TSet<uint32>* NoWriteGPUPages);
+	void UninstallResidentPage(uint32 GPUPageIndex, uint32 NumStreamingPages, const TSet<uint32>* NoWriteGPUPages, bool bApplyFixup);
 	void UninstallAllResidentPages(uint32 NumStreamingPages);
 	
 	void ResetStreamingStateCPU();
