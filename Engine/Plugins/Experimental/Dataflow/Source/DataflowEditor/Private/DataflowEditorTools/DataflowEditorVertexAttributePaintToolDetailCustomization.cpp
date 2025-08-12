@@ -205,7 +205,6 @@ namespace UE::Dataflow::Editor
 		HideProperty(DetailBuilder, GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, BrushAreaMode));
 		HideProperty(DetailBuilder, GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, ValueAtBrush));
 		HideProperty(DetailBuilder, GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, AttributeValue));
-		HideProperty(DetailBuilder, GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, Strength));
 		HideProperty(DetailBuilder, GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolDisplayProperties, ColorMode));
 
 		HideProperty(DetailBuilder, GET_MEMBER_NAME_CHECKED(UMeshElementsVisualizerProperties, bVisible));
@@ -346,49 +345,6 @@ namespace UE::Dataflow::Editor
 
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	void FVertexAttributePaintToolDetailCustomization::AddBrushStrengthRow(IDetailCategoryBuilder& BrushCategory) const
-	{
-		BrushCategory.AddCustomRow(LOCTEXT("BrushStrengthCategory", "Brush Strength"), false)
-		.NameContent()
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("BrushStrengthLabel", "Strength"))
-			.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-			.ToolTipText(LOCTEXT("BrushStrengthTooltip", "The strength of the effect on the weights. Exact effect depends on the Brush mode."))
-		]
-		.ValueContent()
-		[
-			SNew(SSpinBox<float>)
-			.MinValue(0.f)
-			.MaxValue(2.0f)
-			.MaxSliderValue(1.f)
-			.Value(1.0f)
-			.SupportDynamicSliderMaxValue(true)
-			.Value_Lambda([this]()
-				{
-					return ToolProperties.IsValid() ? ToolProperties->BrushProperties.Strength : 1.f;
-				})
-			.OnValueChanged_Lambda([this](float NewValue)
-				{
-					if (ToolProperties.IsValid())
-					{
-						ToolProperties->BrushProperties.Strength = NewValue;
-						FPropertyChangedEvent PropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, Strength)));
-						ToolProperties->PostEditChangeProperty(PropertyChangedEvent);
-					}
-				})
-			.OnValueCommitted_Lambda([this](float NewValue, ETextCommit::Type CommitType)
-				{
-					if (ToolProperties.IsValid())
-					{
-						// TODO(ccaillaud) ==>> ToolProperties->SaveConfig();
-					}
-				})
-		];
-	}
-
-	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
 	void FVertexAttributePaintToolDetailCustomization::AddBrushValueRow(IDetailCategoryBuilder& BrushCategory) const
 	{
 		BrushCategory.AddCustomRow(LOCTEXT("AttributeValueCategory", "Attribute Value"), false)
@@ -447,9 +403,6 @@ namespace UE::Dataflow::Editor
 
 			// Brush value field
 			AddBrushValueRow(BrushCategory);
-
-			// Brush strength field
-			AddBrushStrengthRow(BrushCategory);
 		}
 	}
 

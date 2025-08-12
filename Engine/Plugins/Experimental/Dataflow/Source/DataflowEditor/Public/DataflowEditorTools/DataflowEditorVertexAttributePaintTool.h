@@ -100,14 +100,9 @@ struct FDataflowEditorVertexAttributePaintToolBrushProperties
 	UPROPERTY()
 	float AttributeValue = 1.0;
 
-	/** How quickly each brush stroke will drive mesh values towards the desired value */
-	UPROPERTY()
-	float Strength = 1.0;
-
 	/** Area Mode specifies the shape of the brush and which triangles will be included relative to the cursor */
 	UPROPERTY(EditAnywhere, Category = Filters, meta = (DisplayName = "Brush Area Mode"))
 	EMeshVertexPaintBrushAreaType BrushAreaMode = EMeshVertexPaintBrushAreaType::Connected;
-
 
 	/** The Region affected by the current operation will be bounded by edge angles larger than this threshold */
 	UPROPERTY(EditAnywhere, Category = Filters, meta = (UIMin = "0.0", ClampMin = "0.0", UIMax = "180.0", ClampMax = "180.0"))
