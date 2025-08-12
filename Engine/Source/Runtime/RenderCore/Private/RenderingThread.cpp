@@ -147,10 +147,6 @@ FAutoConsoleVariable CVarRenderCommandPipeMode(
 		GRenderCommandPipeMode = GetValidatedRenderCommandPipeMode(Variable->GetInt());
 	}));
 
-/**
- * Tick all rendering thread tickable objects
- */
-
 /** How many cycles the renderthread used (excluding idle time). It's set once per frame in FViewport::Draw. */
 uint32 GRenderThreadTime = 0;
 /** How many cycles of wait time renderthread used. It's set once per frame in FViewport::Draw. */
