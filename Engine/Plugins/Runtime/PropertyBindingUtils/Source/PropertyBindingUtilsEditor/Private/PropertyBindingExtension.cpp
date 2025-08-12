@@ -837,11 +837,7 @@ void FCachedBindingData::PromoteToParameter(const FName InPropertyName, TConstSt
 			PropertyCreationDesc.PropertyDesc = FPropertyBagPropertyDesc(InPropertyName, Property);
 		}
 
-		// Create desc based on the Target Property, but without the meta-data.
-		// This functionality mirrors the user action of adding a new property from the UI, where meta-data is not available.
-		// Additionally, meta-data like EditCondition is not desirable here
-		PropertyCreationDesc.PropertyDesc.MetaClass = nullptr;
-		PropertyCreationDesc.PropertyDesc.MetaData.Reset();
+		BindingsOwner->OnPromotingToParameter(PropertyCreationDesc.PropertyDesc);
 
 		// Set the Property & Container Address to copy
 		if (TargetProperty && TargetContainerAddress)
