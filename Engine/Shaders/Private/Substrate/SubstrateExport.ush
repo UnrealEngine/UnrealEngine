@@ -1048,7 +1048,7 @@ FExportResult SubstrateMaterialExportOut(
 					Out.Metallic = IrisDistance;
 
 					#if NUM_MATERIAL_OUTPUTS_GETTANGENTOUTPUT > 0
-						float3 Tangent = T /*GetTangentOutput0(MaterialParameters)*/;
+						float3 Tangent = IrisNormal;
 						Out.CustomData.yz = UnitVectorToOctahedron( normalize(Tangent) ) * 0.5 + 0.5;
 					#endif
 				#endif

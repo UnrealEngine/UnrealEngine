@@ -1818,7 +1818,8 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 					return UMaterialExpressionSubstrateConvertMaterialAttributes::CompileCommon(this, 0,
 						FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask(BaseMaterial->GetExpressions()), EditorOnlyData->MaterialAttributes, MaterialInterface->GetShadingModels().GetFirstShadingModel(),
 						*WaterScatteringCoefficients, *WaterAbsorptionCoefficients, *WaterPhaseG, *ColorScaleBehindWater,
-						bHasSSS, bHasSSS ? MaterialInterface->SubsurfaceProfile : nullptr);
+						bHasSSS, bHasSSS ? MaterialInterface->SubsurfaceProfile : nullptr,
+						*ClearCoatNormal, *CustomTangent);
 
 				}
 				else if ((Material->GetMaterialDomain() == MD_Surface || Material->GetMaterialDomain() == MD_RuntimeVirtualTexture || Material->GetMaterialDomain() == MD_DeferredDecal) && EditorOnlyData)

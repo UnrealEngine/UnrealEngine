@@ -11,23 +11,20 @@
 #error SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE needs to be defined
 #endif
 
-void DrawReferentialTWS(float3 P /*In Translated World Space*/, float3 X, float3 Y, float3 N, float3 InColor)
+void AddTipLineTWS(inout FShaderPrintContext Ctx, float3 TWSPos, float3 In, float4 InTipColor, float4 InCoreColor=ColorYellow, float Scale=1.0f)
+{
+	const float CoreSize = 0.8f * Scale;
+	const float TipSize  = 1.0f * Scale;
+	AddLineTWS(Ctx, TWSPos,                 TWSPos + In * CoreSize, InCoreColor, InCoreColor);
+	AddLineTWS(Ctx, TWSPos + In * CoreSize, TWSPos + In * TipSize,  InTipColor,  InTipColor);
+}
+
+void DrawReferentialTWS(inout FShaderPrintContext Ctx, float3 P /*In Translated World Space*/, float3 X, float3 Y, float3 N, float4 InColor)
 {
 	const float Size = 10.f;
-	const float SizeWithTip = 12.0f;
-	const float4 Color = float4(InColor, 1);
-	const float4 ColorX = float4(1, 0, 0, 1);
-	const float4 ColorY = float4(0, 1, 0, 1);
-	const float4 ColorZ = float4(0, 0, 1, 1);
-
-	// Core
-	AddLineTWS(P, P + X * Size, Color, Color);
-	AddLineTWS(P, P + Y * Size, Color, Color);
-	AddLineTWS(P, P + N * Size, Color, Color);
-	// Tips
-	AddLineTWS(P + X * Size, P + X * SizeWithTip, ColorX, ColorX);
-	AddLineTWS(P + Y * Size, P + Y * SizeWithTip, ColorY, ColorY);
-	AddLineTWS(P + N * Size, P + N * SizeWithTip, ColorZ, ColorZ);
+	AddTipLineTWS(Ctx, P, X, ColorRed, InColor, Size);
+	AddTipLineTWS(Ctx, P, Y, ColorBlue, InColor, Size);
+	AddTipLineTWS(Ctx, P, N, ColorGreen, InColor, Size);
 }
 
 void AddDrawPixelFootprint(float3 P, float3 dPdx, float3 dPdy, float2 Scale, bool bNormalize, float4 Color)
@@ -128,7 +125,10 @@ void SubstratePrintBSDF(
 	const float3 WorldNormal = BSDFContext.N;
 
 	// Draw Referential
-	DrawReferentialTWS(WorldPosition, BSDFContext.X, BSDFContext.Y, BSDFContext.N, float3(1, 1, 0));
+	if (BSDF_GETTYPE(BSDFContext.BSDF) != SUBSTRATE_BSDF_TYPE_EYE)
+	{
+		DrawReferentialTWS(Context, WorldPosition, BSDFContext.X, BSDFContext.Y, BSDFContext.N, ColorYellow);
+	}
 
 	switch (BSDF_GETTYPE(BSDFContext.BSDF))
 	{
@@ -144,8 +144,7 @@ void SubstratePrintBSDF(
 				if (Haziness.HasBottomNormal())
 				{
 					const float3 BottomNormal = SubstrateGetSimpleCoatBottomNormal(Haziness.BottomNormalOct, WorldNormal);
-					AddLineTWS(WorldPosition, WorldPosition + BottomNormal * 10.0f, ColorYellow, ColorYellow);							// Core
-					AddLineTWS(WorldPosition + BottomNormal * 10.f, WorldPosition + BottomNormal * 12.0f, ColorPurple, ColorPurple);	// Tip				
+					AddTipLineTWS(Context, WorldPosition, BottomNormal, ColorPurple, ColorYellow, 10.f);
 				}
 			#endif
 			}
@@ -160,14 +159,10 @@ void SubstratePrintBSDF(
 		case SUBSTRATE_BSDF_TYPE_EYE:
 		{
 			// Tangent basis for the iris
-			const float3x3 IrisTangentBasis = GetTangentBasis(EYE_IRISNORMAL(BSDFContext.BSDF));
-			//DrawReferentialTWS(WorldPosition, IrisTangentBasis[0], IrisTangentBasis[1], IrisTangentBasis[2], float3(0, 1, 1));
-			AddLineTWS(WorldPosition, WorldPosition + EYE_IRISNORMAL(BSDFContext.BSDF) * LineSize, float4(0, 1, 1, 1));
-
-			// Tangent basis for the iris plane
-			const float3x3 IrisPlaneTangentBasis = GetTangentBasis(EYE_IRISPLANENORMAL(BSDFContext.BSDF));
-			//DrawReferentialTWS(WorldPosition, IrisPlaneTangentBasis[0], IrisPlaneTangentBasis[1], IrisPlaneTangentBasis[2], float3(1, 0, 1));
-			AddLineTWS(WorldPosition, WorldPosition + EYE_IRISPLANENORMAL(BSDFContext.BSDF) * LineSize, float4(1, 0, 1, 1));
+			const float EyeLineSize = 1.f;
+			AddTipLineTWS(Context, WorldPosition, BSDFContext.N, ColorBlue, ColorYellow, EyeLineSize);
+			AddTipLineTWS(Context, WorldPosition, EYE_IRISNORMAL(BSDFContext.BSDF), ColorRed, ColorYellow, EyeLineSize);
+			AddTipLineTWS(Context, WorldPosition, EYE_IRISPLANENORMAL(BSDFContext.BSDF), ColorGreen, ColorYellow, EyeLineSize);
 
 		}
 		break;

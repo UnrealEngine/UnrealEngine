@@ -988,7 +988,8 @@ class UMaterialExpressionSubstrateConvertMaterialAttributes : public UMaterialEx
 	static int32 CompileCommon(class FMaterialCompiler* Compiler, int32 OutputIndex,
 		const uint64 CachedConnectedMaterialAttributesInputs, FMaterialAttributesInput& MaterialAttributes, enum EMaterialShadingModel ShadingModelOverride,
 		FExpressionInput& WaterScatteringCoefficients, FExpressionInput& WaterAbsorptionCoefficients, FExpressionInput& WaterPhaseG, FExpressionInput& ColorScaleBehindWater,
-		const bool bHasSSS, USubsurfaceProfile* SSSProfile);
+		const bool bHasSSS, USubsurfaceProfile* SSSProfile,
+		FExpressionInput& ClearCoatNormal, FExpressionInput& CustomTangent);
 
 #endif // WITH_EDITOR
 	//~ End UMaterialExpression Interface

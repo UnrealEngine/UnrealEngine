@@ -99,6 +99,7 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 			const float2 IrisNormalDelta = float2(GBuffer.CustomData.y, GBuffer.CustomData.z) * 2 - (256.0 / 255.0);
 			const float2 WorldNormalOct = UnitVectorToOctahedron(GBuffer.WorldNormal);
 			IrisNormal = OctahedronToUnitVector(WorldNormalOct + IrisNormalDelta);
+			IrisDistance = 1.0; // Set at 1 in order to let's the mask drive the interpolation. See SubstrateEvaluation.ush.
 		#else
 			IrisNormal = OctahedronToUnitVector(GBuffer.CustomData.yz * 2 - 1);
 			IrisDistance = GBuffer.StoredMetallic;
