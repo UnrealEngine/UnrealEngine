@@ -2205,7 +2205,7 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 				const FLumenCard& Card = LumenSceneData.Cards[CardPageRenderData.CardIndex];
 				ensure(Card.bVisible);
 
-				if (PrimitiveGroup.bHeightfield)
+				if (PrimitiveGroup.bLandscape)
 				{
 					LumenScene::AddCardCaptureDraws(
 						Scene,

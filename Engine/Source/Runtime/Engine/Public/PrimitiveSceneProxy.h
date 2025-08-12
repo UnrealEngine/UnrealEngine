@@ -873,6 +873,8 @@ public:
 	inline bool HasValidSettingsForStaticLighting() const { return bHasValidSettingsForStaticLighting; }
 	inline bool SupportsDistanceFieldRepresentation() const { return bSupportsDistanceFieldRepresentation; }
 	inline bool SupportsHeightfieldRepresentation() const { return bSupportsHeightfieldRepresentation; }
+	inline bool IsLumenHeightfield() const { return bLumenHeightfield; }
+	inline bool IsLandscapeProxy() const { return bIsLandscapeProxy; }
 	inline bool IsLandscapeNaniteProxy() const { return bIsLandscapeNaniteProxy; }
 	inline bool IsCompatibleWithLumenCardSharing() const { return bCompatibleWithLumenCardSharing; }
 	inline bool SupportsInstanceDataBuffer() const { return InstanceSceneDataBuffersInternal != nullptr; }
@@ -1544,6 +1546,12 @@ protected:
 	/** Whether the primitive implements GetHeightfieldRepresentation() */
 	uint8 bSupportsHeightfieldRepresentation : 1;
 
+	/** If true, a single top-down Lumen card is allocated */
+	uint8 bLumenHeightfield : 1;
+
+	/** Whether this is a landscape proxy */
+	uint8 bIsLandscapeProxy : 1;
+	
 	/** Whether this is FLandscapeNaniteSceneProxy and implements GetSourceLandscapeComponentIds(). */
 	uint8 bIsLandscapeNaniteProxy : 1;
 

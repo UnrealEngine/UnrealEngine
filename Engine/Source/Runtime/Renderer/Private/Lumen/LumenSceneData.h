@@ -391,6 +391,9 @@ public:
 	uint8 bEmissiveLightSource : 1 = false;
 	uint8 bOpaqueOrMasked : 1 = true;
 
+	/** Note that non-landscape proxies may be represented through a "heightfield"-like projection */
+	uint8 bLandscape : 1 = false;
+
 	uint8 LightingChannelMask = MAX_uint8;
 
 	bool HasMergedInstances() const;

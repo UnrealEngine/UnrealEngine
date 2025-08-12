@@ -894,7 +894,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 					FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData->PrimitiveGroups[PrimitiveGroupIndex];
 					bool bPrimitiveRemoved = false;
 
-					if (PrimitiveGroup.bHeightfield)
+					if (PrimitiveGroup.bLandscape)
 					{
 						LumenSceneData->LandscapePrimitives.RemoveSingleSwap(RemoveInfo.Primitive);
 					}
@@ -1216,10 +1216,11 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 						PrimitiveGroup.HeightfieldIndex = -1;
 						PrimitiveGroup.bValidMeshCards = true;
 						PrimitiveGroup.bFarField = SceneProxy->IsRayTracingFarField();
-						PrimitiveGroup.bHeightfield = SceneProxy->SupportsHeightfieldRepresentation();
+						PrimitiveGroup.bHeightfield = SceneProxy->SupportsHeightfieldRepresentation() || SceneProxy->IsLumenHeightfield();
 						PrimitiveGroup.LightingChannelMask = SceneProxy->GetLightingChannelMask();
 						PrimitiveGroup.bEmissiveLightSource = SceneProxy->IsEmissiveLightSource();
 						PrimitiveGroup.bOpaqueOrMasked = SceneProxy->IsOpaqueOrMasked();
+						PrimitiveGroup.bLandscape = SceneProxy->IsLandscapeProxy();
 						PrimitiveGroup.Primitives.Reset();
 						PrimitiveGroup.Primitives.Add(ScenePrimitiveInfo);
 						PrimitiveGroup.CustomId = GetCustomId();
@@ -1229,7 +1230,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 						PrimitiveGroup.PrimitiveCullingInfoIndex = AllocInfo.Index;
 						new (AllocInfo.Pointer) FLumenPrimitiveGroupCullingInfo(WorldSpaceBoundingBox, PrimitiveGroup, PrimitiveGroupIndex);
 
-						if (PrimitiveGroup.bHeightfield)
+						if (PrimitiveGroup.bLandscape)
 						{
 							LumenSceneData->LandscapePrimitives.Add(ScenePrimitiveInfo);
 						}

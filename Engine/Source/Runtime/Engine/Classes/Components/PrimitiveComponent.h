@@ -667,6 +667,10 @@ public:
 	UPROPERTY()
 	uint8 bRayTracingFarField : 1;
 
+	/** If true, a single top-down Lumen card is allocated */
+	UPROPERTY(Experimental)
+	uint8 bLumenHeightfield : 1;
+
 	/** If this is set to FirstPerson, the camera FirstPersonFieldOfView and FirstPersonScale parameters will be used on this component. These parameters can be used to render the component with a different field of view and a smaller depth range such that clipping with the scene can be avoided. This is useful for rendering first person view geometry. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Rendering)
 	EFirstPersonPrimitiveType FirstPersonPrimitiveType;

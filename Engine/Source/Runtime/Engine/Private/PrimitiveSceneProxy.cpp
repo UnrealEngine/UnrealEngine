@@ -327,6 +327,7 @@ void FPrimitiveSceneProxyDesc::InitializeFromPrimitiveComponent(const UPrimitive
 	bWantsEditorEffects = InComponent->bWantsEditorEffects;
 	bIsFirstPerson = InComponent->FirstPersonPrimitiveType == EFirstPersonPrimitiveType::FirstPerson;
 	bIsFirstPersonWorldSpaceRepresentation = InComponent->FirstPersonPrimitiveType == EFirstPersonPrimitiveType::WorldSpaceRepresentation;
+	bLumenHeightfield = InComponent->bLumenHeightfield;
 	
 	bIsVisible = InComponent->IsVisible();
 	bIsVisibleEditor = InComponent->GetVisibleFlag();
@@ -510,6 +511,8 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 ,	bAnyMaterialHasPixelAnimation(false)	
 ,	bSupportsDistanceFieldRepresentation(false)
 ,	bSupportsHeightfieldRepresentation(false)
+,	bLumenHeightfield(InProxyDesc.bLumenHeightfield)
+,   bIsLandscapeProxy(false)
 ,	bIsLandscapeNaniteProxy(false)
 ,	bCompatibleWithLumenCardSharing(false)
 ,	bSupportsSortedTriangles(false)

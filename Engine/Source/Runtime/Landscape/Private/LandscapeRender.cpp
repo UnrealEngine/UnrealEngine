@@ -1425,6 +1425,8 @@ FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(ULandscapeComponent
 	, LightMapResolution(InComponent->GetStaticLightMapResolution())
 #endif
 {
+	bIsLandscapeProxy = true;
+	
 	// Landscape meshes do not deform internally (save by material effects such as WPO and PDO, which is allowed).
 	// They do however have continuous LOD which is problematic, considered static as the LODs (are intended to) represent the same static surface.
 	bHasDeformableMesh = false;
@@ -4917,6 +4919,7 @@ public:
 
 	FLandscapeNaniteSceneProxy(const ::Nanite::FMaterialAudit& MaterialAudit, ULandscapeNaniteComponent* Component) : Super(MaterialAudit, Component)
 	{
+		bIsLandscapeProxy = true;
 		bIsLandscapeNaniteProxy = true;
 
 		// Disable Nanite landscape representation for Lumen, distance fields, and ray tracing

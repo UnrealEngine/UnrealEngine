@@ -64,6 +64,7 @@ struct FPrimitiveSceneProxyDesc
 		bHoldout = false;
 		bIsFirstPerson = false;
 		bIsFirstPersonWorldSpaceRepresentation = false;
+		bLumenHeightfield = false;
 
 		bHasStaticLighting = false;
 		bHasValidSettingsForStaticLighting = false;
@@ -129,6 +130,7 @@ struct FPrimitiveSceneProxyDesc
 	uint32 bHoldout : 1;
 	uint32 bIsFirstPerson : 1;
 	uint32 bIsFirstPersonWorldSpaceRepresentation : 1;
+	uint32 bLumenHeightfield : 1;
 
 	// not mirrored from UPrimitiveComponent
 	uint32 bIsVisible : 1;

@@ -364,6 +364,7 @@ UPrimitiveComponent::UPrimitiveComponent(const FObjectInitializer& ObjectInitial
 	RayTracingGroupId = FPrimitiveSceneProxy::InvalidRayTracingGroupId;
 	RayTracingGroupCullingPriority = ERayTracingGroupCullingPriority::CP_4_DEFAULT;
 	bRayTracingFarField = false;
+	bLumenHeightfield = false;
 
 	LDMaxDrawDistance = 0.f;
 	CachedMaxDrawDistance = 0.f;
