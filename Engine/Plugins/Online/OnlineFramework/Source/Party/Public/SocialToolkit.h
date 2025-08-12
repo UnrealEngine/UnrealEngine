@@ -317,7 +317,7 @@ private:	// Handlers
 	FTSTicker::FDelegateHandle Debug_PresenceTickerHandle;
 #endif
 
-	UE::Online::FOnlineEventDelegateHandle OnPresenceUpdatedHandle;
+	TMap<ESocialSubsystem, UE::Online::FOnlineEventDelegateHandle> OnPresenceUpdatedHandles;
 
 protected:
 	UPROPERTY()

@@ -708,7 +708,8 @@ void USocialToolkit::OnOwnerLoggedIn()
 				{
 					if (UE::Online::IPresencePtr Presence = OnlineServices->GetPresenceInterface())
 					{
-						OnPresenceUpdatedHandle = Presence->OnPresenceUpdated().Add(this, &USocialToolkit::HandleServicesPresenceUpdated, SubsystemType);
+						UE::Online::FOnlineEventDelegateHandle OnPresenceUpdatedHandle = Presence->OnPresenceUpdated().Add(this, &USocialToolkit::HandleServicesPresenceUpdated, SubsystemType);
+						OnPresenceUpdatedHandles.Emplace(SubsystemType, MoveTemp(OnPresenceUpdatedHandle));
 					}
 				}
 			}
@@ -783,7 +784,10 @@ void USocialToolkit::OnOwnerLoggedOut()
 				PresenceInterface->ClearOnPresenceReceivedDelegates(this);
 			}
 
-			OnPresenceUpdatedHandle.Unbind();
+			if (UE::Online::FOnlineEventDelegateHandle* Handle = OnPresenceUpdatedHandles.Find(SubsystemType))
+			{
+				Handle->Unbind();
+			}
 		}
 	}
 
