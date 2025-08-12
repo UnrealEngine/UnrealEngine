@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/DataflowContextCache.h"
+#include "UObject/StructOnScope.h"
 
 namespace UE::Dataflow
 {
@@ -137,6 +138,16 @@ namespace UE::Dataflow
 		return MakeUnique<FContextCacheElementUStruct>(*this);
 	}
 
+	void FContextCacheElementUStruct::AddReferencedObjects(FReferenceCollector& Collector)
+	{
+		InstancedStruct.AddStructReferencedObjects(Collector);
+	}
+
+	FString FContextCacheElementUStruct::GetReferencerName() const
+	{
+		return TEXT("FContextCacheElementUStruct");
+	}
+
 	//////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	const void* FContextCacheElementUStructArray::GetUntypedData(const IContextCacheStore& /*Context*/, const FProperty* /*PropertyIn*/) const
@@ -172,6 +183,16 @@ namespace UE::Dataflow
 	TUniquePtr<FContextCacheElementBase> FContextCacheElementUStructArray::Clone(const IContextCacheStore& Context) const
 	{
 		return MakeUnique<FContextCacheElementUStructArray>(*this);
+	}
+
+	void FContextCacheElementUStructArray::AddReferencedObjects(FReferenceCollector& Collector)
+	{
+		InstancedStructArray.AddReferencedObjects(Collector);
+	}
+
+	FString FContextCacheElementUStructArray::GetReferencerName() const
+	{
+		return TEXT("FContextCacheElementUStructArray");
 	}
 
 	FConstStructArrayView FContextCacheElementUStructArray::GetStructArrayView() const
@@ -241,6 +262,15 @@ namespace UE::Dataflow
 			GetAllocatorInstance().ResizeAllocation(0, Num, GetStructureSize(), ScriptStruct->GetMinAlignment());
 			ScriptStruct->InitializeStruct(GetData(), Num);
 			ScriptStruct->CopyScriptStruct(GetData(), Data, Num);
+		}
+	}
+
+	void FContextCacheElementUStructArray::FInstancedStructArray::AddReferencedObjects(FReferenceCollector& Collector)
+	{
+		for(int32 Index = 0; IsValidIndex(Index); ++Index)
+		{
+			FStructOnScope ScopeStruct(ScriptStruct, GetData() + (GetStructureSize() * Index));
+			ScopeStruct.AddReferencedObjects(Collector);
 		}
 	}
 

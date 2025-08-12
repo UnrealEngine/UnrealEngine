@@ -392,7 +392,7 @@ namespace UE::Dataflow
 	//--------------------------------------------------------------------
 	// UStruct cache element
 	//--------------------------------------------------------------------
-	struct FContextCacheElementUStruct : public FContextCacheElementBase
+	struct FContextCacheElementUStruct : public FContextCacheElementBase, public FGCObject
 	{
 		explicit FContextCacheElementUStruct(FGuid InNodeGuid, const FProperty* InProperty, const FConstStructView& StructView, uint32 InNodeHash, FTimestamp Timestamp);
 
@@ -420,6 +420,11 @@ namespace UE::Dataflow
 
 		DATAFLOWCORE_API virtual TUniquePtr<FContextCacheElementBase> Clone(const IContextCacheStore& Context) const override;
 
+		//~ Begin FGCObject interface
+		DATAFLOWCORE_API void AddReferencedObjects(FReferenceCollector& Collector) override;
+		DATAFLOWCORE_API FString GetReferencerName() const override;
+		//~ End FGCObject interface
+
 	private:
 		FInstancedStruct InstancedStruct;
 	};
@@ -427,7 +432,7 @@ namespace UE::Dataflow
 	//--------------------------------------------------------------------
 	// UStruct array cache element
 	//--------------------------------------------------------------------
-	struct FContextCacheElementUStructArray : public FContextCacheElementBase
+	struct FContextCacheElementUStructArray : public FContextCacheElementBase, public FGCObject
 	{
 		explicit FContextCacheElementUStructArray(FGuid InNodeGuid, const FProperty* InProperty, const FConstStructArrayView& InStructArrayView, uint32 InNodeHash, FTimestamp Timestamp)
 			: FContextCacheElementBase(EType::CacheElementUStructArray, InNodeGuid, InProperty, InNodeHash, Timestamp)
@@ -469,6 +474,11 @@ namespace UE::Dataflow
 
 		virtual TUniquePtr<FContextCacheElementBase> Clone(const IContextCacheStore& Context) const override;
 
+		//~ Begin FGCObject interface
+		DATAFLOWCORE_API void AddReferencedObjects(FReferenceCollector& Collector) override;
+		DATAFLOWCORE_API FString GetReferencerName() const override;
+		//~ End FGCObject interface
+
 	private:
 		FConstStructArrayView GetStructArrayView() const;
 
@@ -493,6 +503,8 @@ namespace UE::Dataflow
 			FConstStructView GetScriptViewAt(int32 Index) const;
 
 			const void* GetMemory() const;
+
+			void AddReferencedObjects(FReferenceCollector& Collector);
 
 			template<typename T>
 			const TArray<T>& Get() const
