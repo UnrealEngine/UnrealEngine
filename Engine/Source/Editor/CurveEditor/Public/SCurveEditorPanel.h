@@ -227,12 +227,9 @@ private:
 	UE_API FText GetTangentModeLabel() const;
 	UE_API FText GetTangentModeTooltip() const;
 	UE_API FSlateIcon GetTangentModeIcon() const;
-	UE_API bool IsTangentModeComboEnabled() const;
 	
 	enum class ETangentModeComboState : uint8
 	{
-		NoSelection,
-
 		// All keys in selection share the following mode:
 		Constant,
 		Linear,
@@ -242,7 +239,9 @@ private:
 		CubicBreak,
 
 		// The keys are mixed
-		Mixed
+		Mixed,
+		// There are no keys in view so nothing can be set.
+		NoKeys
 	};
 	UE_API ETangentModeComboState DetermineTangentMode() const;
 	
@@ -256,7 +255,6 @@ private:
 	/*~ Event bindings */
 	UE_API void UpdateTime();
 	UE_API void UpdateEditBox();
-	UE_API void UpdateCommonCurveInfo();
 
 	/** Creates the drop-down list you see when changing Curve View options. */
 	UE_API TSharedRef<SWidget> MakeCurveEditorCurveViewOptionsMenu(TSharedPtr<FExtender> InExtender);
@@ -275,17 +273,19 @@ private:
 	/**
 	 * Bind command mappings for this widget
 	 */
-	UE_API void BindCommands();
+	void BindCommands();
 	
-	/**
-	 * Assign new attributes to the currently selected keys
-	 */
-	UE_API void SetKeyAttributes(FKeyAttributes KeyAttributes, FText Description);
+	/** Assign new attributes to the currently selected keys*/
+	void HandleSetKeyAttributesCommand(FKeyAttributes InKeyAttributes, FText InDescription);
+	/** Sets the key attributes on all selected keys. */
+	void SetKeyAttributesOnSelection(const FKeyAttributes& InKeyAttributes, const FText& InDescription) const;
+	/** Sets the key attributes on all keys. */
+	void SetKeyAttributesOnAllCurves(const FKeyAttributes& InKeyAttributes, const FText& InDescription) const;
 
 	/**
 	 * Assign new curve attributes to all visible curves
 	 */
-	UE_API void SetCurveAttributes(FCurveAttributes CurveAttributes, FText Description);
+	void SetCurveAttributes(FCurveAttributes CurveAttributes, FText Description);
 
 	/** Compare all the currently selected keys' interp modes against the specified interp mode */
 	bool CompareCommonInterpolationMode(ERichCurveInterpMode InterpMode) const

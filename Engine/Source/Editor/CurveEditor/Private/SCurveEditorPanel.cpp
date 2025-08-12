@@ -64,8 +64,10 @@
 #include "SGridLineSpacingList.h"
 #include "ScopedTransaction.h"
 #include "SlotBase.h"
+#include "Algo/AnyOf.h"
 #include "Filters/CurveEditorEulerFilter.h"
 #include "Filters/PromotedFilterContainer.h"
+#include "Misc/AttributeAccumulationUtils.h"
 #include "Misc/ResizeParamUtils.h"
 #include "Modification/Utils/ScopedCurveChange.h"
 #include "Modification/Utils/ScopedSelectionChange.h"
@@ -347,12 +349,12 @@ void SCurveEditorPanel::BindCommands()
 {
 	// Interpolation and tangents
 	{
-		FExecuteAction SetConstant   = FExecuteAction::CreateSP(this, &SCurveEditorPanel::SetKeyAttributes, FKeyAttributes().SetInterpMode(RCIM_Constant).SetTangentMode(RCTM_Auto), LOCTEXT("SetInterpConstant", "Set Interp Constant"));
-		FExecuteAction SetLinear     = FExecuteAction::CreateSP(this, &SCurveEditorPanel::SetKeyAttributes, FKeyAttributes().SetInterpMode(RCIM_Linear).SetTangentMode(RCTM_Auto),   LOCTEXT("SetInterpLinear",   "Set Interp Linear"));
-		FExecuteAction SetCubicAuto  = FExecuteAction::CreateSP(this, &SCurveEditorPanel::SetKeyAttributes, FKeyAttributes().SetInterpMode(RCIM_Cubic).SetTangentMode(RCTM_Auto),    LOCTEXT("SetInterpCubic",    "Set Interp Auto"));
-		FExecuteAction SetCubicSmartAuto = FExecuteAction::CreateSP(this, &SCurveEditorPanel::SetKeyAttributes, FKeyAttributes().SetInterpMode(RCIM_Cubic).SetTangentMode(RCTM_SmartAuto),	LOCTEXT("SetInterpSmartAuto", "Set Interp Smart Auto"));
-		FExecuteAction SetCubicUser  = FExecuteAction::CreateSP(this, &SCurveEditorPanel::SetKeyAttributes, FKeyAttributes().SetInterpMode(RCIM_Cubic).SetTangentMode(RCTM_User),    LOCTEXT("SetInterpUser",     "Set Interp User"));
-		FExecuteAction SetCubicBreak = FExecuteAction::CreateSP(this, &SCurveEditorPanel::SetKeyAttributes, FKeyAttributes().SetInterpMode(RCIM_Cubic).SetTangentMode(RCTM_Break),   LOCTEXT("SetInterpBreak",    "Set Interp Break"));
+		FExecuteAction SetConstant   = FExecuteAction::CreateSP(this, &SCurveEditorPanel::HandleSetKeyAttributesCommand, FKeyAttributes().SetInterpMode(RCIM_Constant).SetTangentMode(RCTM_Auto), LOCTEXT("SetInterpConstant", "Set Interp Constant"));
+		FExecuteAction SetLinear     = FExecuteAction::CreateSP(this, &SCurveEditorPanel::HandleSetKeyAttributesCommand, FKeyAttributes().SetInterpMode(RCIM_Linear).SetTangentMode(RCTM_Auto),   LOCTEXT("SetInterpLinear",   "Set Interp Linear"));
+		FExecuteAction SetCubicAuto  = FExecuteAction::CreateSP(this, &SCurveEditorPanel::HandleSetKeyAttributesCommand, FKeyAttributes().SetInterpMode(RCIM_Cubic).SetTangentMode(RCTM_Auto),    LOCTEXT("SetInterpCubic",    "Set Interp Auto"));
+		FExecuteAction SetCubicSmartAuto = FExecuteAction::CreateSP(this, &SCurveEditorPanel::HandleSetKeyAttributesCommand, FKeyAttributes().SetInterpMode(RCIM_Cubic).SetTangentMode(RCTM_SmartAuto),	LOCTEXT("SetInterpSmartAuto", "Set Interp Smart Auto"));
+		FExecuteAction SetCubicUser  = FExecuteAction::CreateSP(this, &SCurveEditorPanel::HandleSetKeyAttributesCommand, FKeyAttributes().SetInterpMode(RCIM_Cubic).SetTangentMode(RCTM_User),    LOCTEXT("SetInterpUser",     "Set Interp User"));
+		FExecuteAction SetCubicBreak = FExecuteAction::CreateSP(this, &SCurveEditorPanel::HandleSetKeyAttributesCommand, FKeyAttributes().SetInterpMode(RCIM_Cubic).SetTangentMode(RCTM_Break),   LOCTEXT("SetInterpBreak",    "Set Interp Break"));
 
 		FExecuteAction    ToggleWeighted    = FExecuteAction::CreateSP(this, &SCurveEditorPanel::ToggleWeightedTangents);
 		FCanExecuteAction CanToggleWeighted = FCanExecuteAction::CreateSP(this, &SCurveEditorPanel::CanToggleWeightedTangents);
@@ -527,7 +529,7 @@ void SCurveEditorPanel::Tick(const FGeometry& AllottedGeometry, const double InC
 		CachedActiveCurvesSerialNumber = CurveEditor->GetActiveCurvesSerialNumber();
 	}
 
-	UpdateCommonCurveInfo();
+	UE::CurveEditor::UpdateCommonCurveInfo(*CurveEditor, bSelectionSupportsWeightedTangents, CachedCommonCurveAttributes, CachedCommonKeyAttributes);
 	UpdateEditBox();
 	UpdateTime();
 
@@ -746,75 +748,6 @@ void SCurveEditorPanel::RebuildCurveViews()
 	OnPostRebuildCurveViewsDelegate.Broadcast();
 }
 
-void SCurveEditorPanel::UpdateCommonCurveInfo()
-{
-	// Gather up common extended curve info for the current set of curves
-	TOptional<FCurveAttributes> AccumulatedCurveAttributes;
-	for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : CurveEditor->Selection.GetAll())
-	{
-		FCurveAttributes Attributes;
-		
-		FCurveModel* Curve = CurveEditor->FindCurve(Pair.Key);
-		if (Curve)
-		{
-			Curve->GetCurveAttributes(Attributes);
-
-			// Some curves don't support extrapolation. We don't count them for determine the accumulated state.
-			if (Attributes.HasPreExtrapolation() && Attributes.GetPreExtrapolation() == RCCE_None && Attributes.HasPostExtrapolation() && Attributes.GetPostExtrapolation() == RCCE_None)
-			{
-				continue;
-			}
-
-			if (!AccumulatedCurveAttributes.IsSet())
-			{
-				AccumulatedCurveAttributes = Attributes;
-			}
-			else
-			{
-				AccumulatedCurveAttributes = FCurveAttributes::MaskCommon(AccumulatedCurveAttributes.GetValue(), Attributes);
-			}
-		}
-	}
-
-	// Reset the common curve and key info
-	bSelectionSupportsWeightedTangents = false;
-	CachedCommonCurveAttributes = AccumulatedCurveAttributes.Get(FCurveAttributes());
-
-	TOptional<FKeyAttributes> AccumulatedKeyAttributes;
-	TArray<FKeyAttributes> AllKeyAttributes;
-
-	for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : CurveEditor->Selection.GetAll())
-	{
-		FCurveModel* Curve = CurveEditor->FindCurve(Pair.Key);
-		if (Curve)
-		{
-			AllKeyAttributes.Reset();
-			AllKeyAttributes.SetNum(Pair.Value.Num());
-
-			Curve->GetKeyAttributes(Pair.Value.AsArray(), AllKeyAttributes);
-			for (const FKeyAttributes& Attributes : AllKeyAttributes)
-			{
-				if (Attributes.HasTangentWeightMode())
-				{
-					bSelectionSupportsWeightedTangents = true;
-				}
-
-				if (!AccumulatedKeyAttributes.IsSet())
-				{
-					AccumulatedKeyAttributes = Attributes;
-				}
-				else
-				{
-					AccumulatedKeyAttributes = FKeyAttributes::MaskCommon(AccumulatedKeyAttributes.GetValue(), Attributes);
-				}
-			}
-		}
-	}
-
-	// Reset the common curve and key info
-	CachedCommonKeyAttributes = AccumulatedKeyAttributes.Get(FKeyAttributes());
-}
-
 void SCurveEditorPanel::OnCurveEditorToolChanged(FCurveEditorToolID InToolId)
 {
 	ToolPropertiesPanel->OnToolChanged(InToolId);
@@ -947,7 +880,6 @@ FText SCurveEditorPanel::GetTangentModeLabel() const
 {
 	switch (DetermineTangentMode())
 	{
-	case ETangentModeComboState::NoSelection: return LOCTEXT("TangentMode.NoSelection.Label", "Mode");
 	case ETangentModeComboState::Constant: return LOCTEXT("TangentMode.Constant.Label", "Constant");
 	case ETangentModeComboState::Linear: return LOCTEXT("TangentMode.Linear.Label", "Linear");
 	case ETangentModeComboState::CubicAuto: return LOCTEXT("TangentMode.CubicAuto.Label", "Cubic (auto)");
@@ -955,6 +887,7 @@ FText SCurveEditorPanel::GetTangentModeLabel() const
 	case ETangentModeComboState::CubicUser: return LOCTEXT("TangentMode.CubicUser.Label", "Cubic (flat)");
 	case ETangentModeComboState::CubicBreak: return LOCTEXT("TangentMode.CubicBreak.Label", "Cubic (broken)");
 	case ETangentModeComboState::Mixed: return LOCTEXT("TangentMode.Mixed.Label", "Mixed");
+	case ETangentModeComboState::NoKeys: return LOCTEXT("TangentMode.NoKeys.Label", "No keys");
 	default: checkNoEntry(); return FText::GetEmpty();
 	}
 }
@@ -963,7 +896,6 @@ FText SCurveEditorPanel::GetTangentModeTooltip() const
 {
 	switch (DetermineTangentMode())
 	{
-	case ETangentModeComboState::NoSelection: return LOCTEXT("TangentMode.NoSelection.Tooltip", "Select keys to set tangent mode");
 	case ETangentModeComboState::Constant: return FCurveEditorCommands::Get().InterpolationConstant->GetDescription();
 	case ETangentModeComboState::Linear: return FCurveEditorCommands::Get().InterpolationLinear->GetDescription();
 	case ETangentModeComboState::CubicAuto: return FCurveEditorCommands::Get().InterpolationCubicAuto->GetDescription();
@@ -971,6 +903,7 @@ FText SCurveEditorPanel::GetTangentModeTooltip() const
 	case ETangentModeComboState::CubicUser: return FCurveEditorCommands::Get().InterpolationCubicUser->GetDescription();
 	case ETangentModeComboState::CubicBreak: return FCurveEditorCommands::Get().InterpolationCubicBreak->GetDescription();
 	case ETangentModeComboState::Mixed: return LOCTEXT("TangentMode.Mixed.Tooltip", "The selected keys have different tangent modes.");
+	case ETangentModeComboState::NoKeys: return LOCTEXT("TangentMode.Mixed.Tooltip", "Add some keys to the curve to set their tangent modes.");
 	default: checkNoEntry(); return FText::GetEmpty();
 	}
 }
@@ -979,7 +912,6 @@ FSlateIcon SCurveEditorPanel::GetTangentModeIcon() const
 {
 	switch (DetermineTangentMode())
 	{
-	case ETangentModeComboState::NoSelection: return FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCurveEditor.InterpolationNoSelection");
 	case ETangentModeComboState::Constant: return FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCurveEditor.InterpolationConstant");
 	case ETangentModeComboState::Linear: return FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCurveEditor.InterpolationLinear");
 	case ETangentModeComboState::CubicAuto: return FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCurveEditor.InterpolationCubicAuto");
@@ -987,21 +919,16 @@ FSlateIcon SCurveEditorPanel::GetTangentModeIcon() const
 	case ETangentModeComboState::CubicUser: return FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCurveEditor.InterpolationCubicUser");
 	case ETangentModeComboState::CubicBreak: return FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCurveEditor.InterpolationCubicBreak");
 	case ETangentModeComboState::Mixed: return FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCurveEditor.InterpolationMixed");
+	case ETangentModeComboState::NoKeys: return FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCurveEditor.InterpolationMixed");
 	default: checkNoEntry(); return FSlateIcon();
 	}
 }
 
-bool SCurveEditorPanel::IsTangentModeComboEnabled() const
-{
-	const ETangentModeComboState ComboState = DetermineTangentMode();
-	return ComboState != ETangentModeComboState::NoSelection;
-}
-
 SCurveEditorPanel::ETangentModeComboState SCurveEditorPanel::DetermineTangentMode() const
 {
-	if (CurveEditor->Selection.IsEmpty())
+	if (!CanSetKeyInterpolation())
 	{
-		return ETangentModeComboState::NoSelection;
+		return ETangentModeComboState::NoKeys;
 	}
 	
 	const bool bIsConstantCommon		= CompareCommonInterpolationMode(RCIM_Constant);
@@ -1044,19 +971,47 @@ EVisibility SCurveEditorPanel::GetSplitterVisibility() const
 	return EVisibility::Visible;
 }
 
-void SCurveEditorPanel::SetKeyAttributes(FKeyAttributes KeyAttributes, FText Description)
+void SCurveEditorPanel::HandleSetKeyAttributesCommand(FKeyAttributes InKeyAttributes, FText InDescription)
+{
+	if (CurveEditor->Selection.IsEmpty())
+	{
+		SetKeyAttributesOnAllCurves(InKeyAttributes, InDescription);
+	}
+	else
+	{
+		SetKeyAttributesOnSelection(InKeyAttributes, InDescription);
+	}
+}
+
+void SCurveEditorPanel::SetKeyAttributesOnSelection(const FKeyAttributes& InKeyAttributes, const FText& InDescription) const
 {
 	using namespace UE::CurveEditor;
 	const FScopedCurveChange KeyChange(
-		FCurvesSnapshotBuilder(GetCurveEditor(), ECurveChangeFlags::KeyAttributes).TrackSelectedCurves(),
-		Description
-		);
+		FCurvesSnapshotBuilder(GetCurveEditor(), ECurveChangeFlags::KeyAttributes).TrackSelectedCurves(), InDescription
+	);
 	
 	for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : CurveEditor->Selection.GetAll())
 	{
 		if (FCurveModel* Curve = CurveEditor->FindCurve(Pair.Key))
 		{
-			Curve->SetKeyAttributes(Pair.Value.AsArray(), KeyAttributes);
+			Curve->SetKeyAttributes(Pair.Value.AsArray(), InKeyAttributes);
+		}
+	}
+}
+
+void SCurveEditorPanel::SetKeyAttributesOnAllCurves(const FKeyAttributes& InKeyAttributes, const FText& InDescription) const
+{
+	using namespace UE::CurveEditor;
+	const FScopedCurveChange KeyChange(
+		FCurvesSnapshotBuilder(GetCurveEditor(), ECurveChangeFlags::KeyAttributes).TrackAllCurves(), InDescription
+	);
+	
+	for (const TPair<FCurveModelID, TUniquePtr<FCurveModel>>& Pair : CurveEditor->GetCurves())
+	{
+		if (FCurveModel* Curve = Pair.Value.Get())
+		{
+			const TArray<FKeyHandle> KeyHandles = Curve->GetAllKeys();
+			Curve->SetKeyAttributes(KeyHandles, InKeyAttributes);
 		}
 	}
 }
@@ -1139,7 +1094,12 @@ bool SCurveEditorPanel::CanToggleWeightedTangents() const
 
 bool SCurveEditorPanel::CanSetKeyInterpolation() const
 {
-	return CurveEditor->GetSelection().Count() > 0;
+	// Basically, return false if there are no keys... if user has selected something, we can set.
+	// If the user has nothing selected, we can set all the keys in view. But if there are no keys, we want to disable the combo button.
+	return Algo::AnyOf(CurveEditor->GetCurves(), [](const TPair<FCurveModelID, TUniquePtr<FCurveModel>>& Pair)
+	{
+		return Pair.Value && Pair.Value->GetNumKeys() > 0;
+	});
 }
 
 FReply SCurveEditorPanel::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
@@ -1524,7 +1484,7 @@ void SCurveEditorPanel::BuildToolbar(FToolBarBuilder& InToolBarBuilder, TSharedP
 		InToolBarBuilder.BeginStyleOverride("CurveEditorToolBar.TangentMode"); // Min size for combo button so size stays consistent independent of label size
 		InToolBarBuilder.SetLabelVisibility(EVisibility::Visible); // Show label...
 		InToolBarBuilder.AddComboButton(
-			FUIAction(FExecuteAction(), FCanExecuteAction::CreateSP(this, &SCurveEditorPanel::IsTangentModeComboEnabled)),
+			FUIAction(),
 			FOnGetContent::CreateSP(this, &SCurveEditorPanel::MakeTangentModeMenu),
 			TAttribute<FText>::CreateSP(this, &SCurveEditorPanel::GetTangentModeLabel),
 			TAttribute<FText>::CreateSP(this, &SCurveEditorPanel::GetTangentModeTooltip),
