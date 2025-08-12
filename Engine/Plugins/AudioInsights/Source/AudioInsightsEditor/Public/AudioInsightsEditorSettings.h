@@ -18,6 +18,8 @@ class UAudioInsightsEditorSettings : public UDeveloperSettings
 	GENERATED_BODY()
 	
 public:
+	UE_API UAudioInsightsEditorSettings();
+
 	UE_API virtual FName GetCategoryName() const override;
 	UE_API virtual FText GetSectionText() const override;
 	UE_API virtual FText GetSectionDescription() const override;
@@ -47,11 +49,31 @@ public:
 	FSoundDashboardSettings SoundDashboardSettings;
 
 private:
+	struct EditedEvent
+	{
+		FString* EventName = nullptr;
+		int32 LogicalIndex = INDEX_NONE;
+	};
+
+	bool VerifyEventLogInput(const TDoubleLinkedList<FProperty*>::TDoubleLinkedListNode& ActiveMemberNode, FPropertyChangedChainEvent& PropertyChangedEvent);
+	
+	void RefreshEventFilter();
+	bool VerifyCategoryEdit();
+	bool VerifyCustomEventNameEdit(const FPropertyChangedChainEvent& PropertyChangedEvent, const FMapProperty* CategoryToEventMapProperty, const FSetProperty* EventNamesSetProperty);
+
+	FString* GetEditedCategoryKey(const FPropertyChangedChainEvent& PropertyChangedEvent, const FMapProperty* CategoryToEventMapProperty) const;
+	EditedEvent GetEditedEvent(const FPropertyChangedChainEvent& PropertyChangedEvent, const FSetProperty* EditedEventsSetProperty, const FAudioEventLogCustomEvents& Events) const;
+	bool IsEventNameUnique(const FString& EditedEventName, const FString& EditedFilterCategory, const int32 EditedLogicalIndex) const;
+
+	void ShowNotification(const FText& TitleText, const FText& SubText) const;
+
 	FDelegateHandle OnRequestReadEventLogSettingsHandle;
 	FDelegateHandle OnRequestWriteEventLogSettingsHandle;
 
 	FDelegateHandle OnRequestReadSoundDashboardSettingsHandle;
 	FDelegateHandle OnRequestWriteSoundDashboardSettingsHandle;
+
+	const TMap<FString, TSet<FString>> InBuiltAudioLogEventTypes;
 };
 
 #undef UE_API

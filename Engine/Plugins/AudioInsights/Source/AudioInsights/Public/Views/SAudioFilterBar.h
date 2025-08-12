@@ -34,6 +34,17 @@ namespace UE::Audio::Insights
 			);
 		}
 
+		void DeleteCategory(const TSharedRef<FFilterCategory> InCategory)
+		{
+			SBasicFilterBar<EnumType>::AllFilterCategories.Remove(InCategory);
+		}
+
+		void DeleteFromFilter(const TSharedRef<FFilterBase<EnumType>> InFilter)
+		{
+			SBasicFilterBar<EnumType>::SetFilterCheckState(InFilter, ECheckBoxState::Unchecked);
+			SBasicFilterBar<EnumType>::AllFrontendFilters.Remove(InFilter);
+		}
+
 	protected:
 		virtual TSharedRef<SWidget> MakeAddFilterMenu() override
 		{

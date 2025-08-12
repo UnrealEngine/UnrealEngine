@@ -52,6 +52,8 @@ namespace UE::Audio::Insights
 		UE_API FAudioEventLogDashboardViewFactory();
 		UE_API virtual ~FAudioEventLogDashboardViewFactory();
 
+		UE_API static const TMap<FString, TSet<FString>> GetInitEventTypeFilters();
+
 		UE_API virtual FName GetName() const override;
 		UE_API virtual FText GetDisplayName() const override;
 		UE_API virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
@@ -98,6 +100,11 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 		void OnReadEditorSettings(const FAudioEventLogSettings& InSettings);
 		void OnWriteEditorSettings(FAudioEventLogSettings& OutSettings);
+
+		void RemoveDeletedCustomEvents(const TMap<FString, FAudioEventLogCustomEvents>& CustomEventsFromSettings);
+		void AddNewCustomEvents(const TMap<FString, FAudioEventLogCustomEvents>& CustomEventsFromSettings);
+
+		void RefreshFilterBarFromSettings(const TSet<FString>& EventFilters);
 #endif // WITH_EDITOR
 
 		void OnTimingViewTimeMarkerChanged(double InTimeMarker);
@@ -112,6 +119,8 @@ namespace UE::Audio::Insights
 		TSharedPtr<FVisibleColumnsSettingsMenu<FAudioEventLogVisibleColumns>> VisibleColumnsSettingsMenu;
 
 		void BindCommands();
+		const TMap<FString, TSet<FString>> InitEventTypeFilters;
+		TMap<FString, FAudioEventLogCustomEvents> CachedCustomEventSettings;
 	};
 } // namespace UE::Audio::Insights
 

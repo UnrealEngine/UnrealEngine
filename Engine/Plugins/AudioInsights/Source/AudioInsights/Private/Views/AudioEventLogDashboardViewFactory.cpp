@@ -28,68 +28,6 @@ namespace UE::Audio::Insights
 		const FString CategoryMessages = LOCTEXT("EventLogCategory_Messages", "Messages").ToString();
 		const FString CategoryCustom = LOCTEXT("EventLogCategory_Custom", "Custom").ToString();
 
-		const TMap<FString, TArray<FString>> GetInitEventTypeFilters()
-		{
-			using namespace ::Audio::Trace::EventLog;
-			return 
-			{
-				{ 
-					CategorySoundActivity,
-					{
-						ID::SoundStart,
-						ID::SoundStop,
-						ID::PauseSoundRequested,
-						ID::ResumeSoundRequested
-					}
-				},
-				
-				{
-					CategoryVirtualization,
-					{
-						ID::SoundVirtualized,
-						ID::SoundRealized
-					}
-				},
-				
-				{
-					CategoryPlayRequests,
-					{
-						ID::PlayRequestSoundHandle,
-						ID::PlayRequestAudioComponent,
-						ID::PlayRequestOneShot,
-						ID::PlayRequestSoundAtLocation,
-						ID::PlayRequestSound2D,
-						ID::PlayRequestSlateSound
-					}
-				},
-
-				{
-					CategoryStopRequests,
-					{
-						ID::StopAllRequested,
-						ID::StopRequestedSoundHandle,
-						ID::StopRequestAudioComponent,
-						ID::StopRequestActiveSound,
-						ID::StopRequestSoundsUsingResource,
-						ID::StopRequestConcurrency
-					}
-				},
-
-				{
-					CategoryMessages,
-					{
-						ID::FlushAudioDeviceRequested
-					}
-				},
-
-				{
-					CategoryCustom,
-					{
-						// Auto-populates with custom events from users which haven't been categorized 
-					}
-				}
-			};
-		}
 
 		const FName MessageIDColumnID = "MessageID";
 		const FName TimestampColumnID = "Timestamp";
@@ -100,9 +38,75 @@ namespace UE::Audio::Insights
 		const FName CategoryColumnID = "Category";
 	} // namespace AudioEventLogPrivate
 
+	const TMap<FString, TSet<FString>> FAudioEventLogDashboardViewFactory::GetInitEventTypeFilters()
+	{
+		using namespace AudioEventLogPrivate;
+		using namespace ::Audio::Trace::EventLog;
+
+		return
+		{
+			{
+				CategorySoundActivity,
+				{
+					ID::SoundStart,
+					ID::SoundStop,
+					ID::PauseSoundRequested,
+					ID::ResumeSoundRequested
+				}
+			},
+
+			{
+				CategoryVirtualization,
+				{
+					ID::SoundVirtualized,
+					ID::SoundRealized
+				}
+			},
+
+			{
+				CategoryPlayRequests,
+				{
+					ID::PlayRequestSoundHandle,
+					ID::PlayRequestAudioComponent,
+					ID::PlayRequestOneShot,
+					ID::PlayRequestSoundAtLocation,
+					ID::PlayRequestSound2D,
+					ID::PlayRequestSlateSound
+				}
+			},
+
+			{
+				CategoryStopRequests,
+				{
+					ID::StopAllRequested,
+					ID::StopRequestedSoundHandle,
+					ID::StopRequestAudioComponent,
+					ID::StopRequestActiveSound,
+					ID::StopRequestSoundsUsingResource,
+					ID::StopRequestConcurrency
+				}
+			},
+
+			{
+				CategoryMessages,
+				{
+					ID::FlushAudioDeviceRequested
+				}
+			},
+
+			{
+				CategoryCustom,
+				{
+					// Auto-populates with custom events from users which haven't been categorized 
+				}
+			}
+		};
+	}
+
 	/////////////////////////////////////////////////////////////////////////////////////////
 	// FAudioEventLogDashboardViewFactory
 	FAudioEventLogDashboardViewFactory::FAudioEventLogDashboardViewFactory()
+		: InitEventTypeFilters(GetInitEventTypeFilters())
 	{
 		using namespace AudioEventLogPrivate;
 
@@ -439,8 +443,6 @@ namespace UE::Audio::Insights
 
 		if (!FilterBar.IsValid())
 		{
-			const TMap<FString, TArray<FString>> InitEventTypeFilters = GetInitEventTypeFilters();
-
 			TArray<TSharedRef<FFilterBase<FEventLogFilterID>>> Filters;
 
 			for (const auto& [Category, EventTypes] : InitEventTypeFilters)
@@ -647,18 +649,12 @@ namespace UE::Audio::Insights
 	{
 		if (FilterBar.IsValid())
 		{
-			if (InSettings.EventFilters.IsEmpty())
-			{
-				FilterBar->RemoveAllFilters();
-			}
-			else
-			{
-				for (const auto& [EventName, FilterID] : EventFilterTypes)
-				{
-					const bool bFilterIsActive = InSettings.EventFilters.Contains(EventName);
-					FilterBar->SetFilterCheckState(FilterBar->GetFilter(EventName), bFilterIsActive ? ECheckBoxState::Checked : ECheckBoxState::Unchecked);
-				}
-			}
+			RemoveDeletedCustomEvents(InSettings.CustomCategoriesToEvents);
+			AddNewCustomEvents(InSettings.CustomCategoriesToEvents);
+
+			CachedCustomEventSettings = InSettings.CustomCategoriesToEvents;
+			
+			RefreshFilterBarFromSettings(InSettings.EventFilters);
 		}
 
 		if (VisibleColumnsSettingsMenu.IsValid())
@@ -696,6 +692,101 @@ namespace UE::Audio::Insights
 		if (VisibleColumnsSettingsMenu.IsValid())
 		{
 			VisibleColumnsSettingsMenu->WriteToSettings(OutSettings.VisibleColumns);
+		}
+	}
+
+	void FAudioEventLogDashboardViewFactory::RemoveDeletedCustomEvents(const TMap<FString, FAudioEventLogCustomEvents>& CustomEventsFromSettings)
+	{
+		if (!FilterBar.IsValid())
+		{
+			return;
+		}
+
+		// Run through our cached custom events, remove any that are not in the settings
+		for (const auto& [CachedCategory, CachedEventTypes] : CachedCustomEventSettings)
+		{
+			// Can be null if the category has been deleted
+			const FAudioEventLogCustomEvents* FoundEventTypesFromSettingsCategory = CustomEventsFromSettings.Find(CachedCategory);
+
+			int32 NumRemoved = 0;
+			for (const FString& CachedEvent : CachedEventTypes.EventNames)
+			{
+				if (FoundEventTypesFromSettingsCategory == nullptr || !FoundEventTypesFromSettingsCategory->EventNames.Contains(CachedEvent))
+				{
+					// The category or event has been destroyed, remove it here
+					EventFilterTypes.Remove(CachedEvent);
+					NumRemoved++;
+
+					if (const TSharedPtr<FFilterBase<FEventLogFilterID>> Filter = FilterBar->GetFilter(CachedEvent))
+					{
+						FilterBar->DeleteFromFilter(Filter.ToSharedRef());
+					}
+				}
+			}
+
+			// If every event in this category has been deleted, remove the category too
+			if (NumRemoved == CachedEventTypes.EventNames.Num())
+			{
+				if (const TSharedPtr<FFilterCategory>* FilterCategory = FilterCategories.Find(CachedCategory))
+				{
+					FilterBar->DeleteCategory(FilterCategory->ToSharedRef());
+					FilterCategories.Remove(CachedCategory);
+				}
+			}
+		}
+	}
+
+	void FAudioEventLogDashboardViewFactory::AddNewCustomEvents(const TMap<FString, FAudioEventLogCustomEvents>& CustomEventsFromSettings)
+	{
+		if (!FilterBar.IsValid())
+		{
+			return;
+		}
+
+		// Run through all of the events in the settings - detect any new ones and add them to the filter
+		for (const auto& [SettingsCategoryName, SettingsEventTypes] : CustomEventsFromSettings)
+		{
+			if (SettingsEventTypes.EventNames.IsEmpty())
+			{
+				// Do not re-add the category if the event name collection is empty
+				continue;
+			}
+
+			// Can be null if the category does not exist yet
+			const FAudioEventLogCustomEvents* FoundEventTypesFromCachedCategory = CachedCustomEventSettings.Find(SettingsCategoryName);
+
+			// Find the category if it exists, or create a new one if it doesn't
+			const TSharedPtr<FFilterCategory>& FilterCategory = FilterCategories.FindOrAdd(SettingsCategoryName, MakeShared<FFilterCategory>(FText::FromString(SettingsCategoryName), FText::GetEmpty()));
+
+			for (const FString& SettingsEvent : SettingsEventTypes.EventNames)
+			{
+				if (FoundEventTypesFromCachedCategory == nullptr || !FoundEventTypesFromCachedCategory->EventNames.Contains(SettingsEvent))
+				{
+					// This is a new category or event, add the event to the filter
+					FilterBar->AddFilter(CreateNewEventFilterType(FilterCategory, SettingsEvent));
+				}
+			}
+		}
+	}
+
+	void FAudioEventLogDashboardViewFactory::RefreshFilterBarFromSettings(const TSet<FString>& EventFilters)
+	{
+		if (!FilterBar.IsValid())
+		{
+			return;
+		}
+
+		if (EventFilters.IsEmpty())
+		{
+			FilterBar->RemoveAllFilters();
+		}
+		else
+		{
+			for (const auto& [EventName, FilterID] : EventFilterTypes)
+			{
+				const bool bFilterIsActive = EventFilters.Contains(EventName);
+				FilterBar->SetFilterCheckState(FilterBar->GetFilter(EventName), bFilterIsActive ? ECheckBoxState::Checked : ECheckBoxState::Unchecked);
+			}
 		}
 	}
 #endif // WITH_EDITOR

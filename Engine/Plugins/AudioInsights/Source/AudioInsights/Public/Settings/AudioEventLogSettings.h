@@ -10,6 +10,23 @@
 
 #define LOCTEXT_NAMESPACE "AudioInsights"
 
+/** FAudioEventLogCustomEventType
+ *
+ * Custom event types that can be filtered by in the Event Log
+ */
+USTRUCT()
+struct FAudioEventLogCustomEvents
+{
+	GENERATED_BODY()
+
+	/** 
+	* The names of any custom events associated with the above category.
+	* This should match the event name used to send the event to the Event Log.
+	*/
+	UPROPERTY(EditAnywhere, config, Category = EventLog, meta = (DisplayName = "Custom event names"))
+	TSet<FString> EventNames;
+};
+
 /** FAudioEventLogVisibleColumns
  *
  * Control which columns are visible in the Audio Event Log tab.
@@ -54,6 +71,13 @@ struct FAudioEventLogSettings
 	/** Which event types are being filtered by in the Event Log - hidden in the Editor Preferences */
 	UPROPERTY(config, meta = (HideInDetailPanel))
 	TSet<FString> EventFilters;
+
+	/** 
+	* Categories for custom events being sent to the Audio Insights Event Log.
+	* These categories and events will appear in the event filter menu.
+	*/
+	UPROPERTY(EditAnywhere, config, Category = EventLog, meta = (DisplayName = "Custom Event Log categories"))
+	TMap<FString, FAudioEventLogCustomEvents> CustomCategoriesToEvents;
 
 	/** Visibility of columns in the Event Log tab */
 	UPROPERTY(EditAnywhere, config, Category = EventLog)
