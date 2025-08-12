@@ -153,6 +153,18 @@ TSharedPtr<SWidget> SBuildActivity::OnGetBuildActivityContextMenuContent()
 	);
 
 	MenuBuilder.AddMenuEntry(
+		LOCTEXT("BuildActivity_Retry", "Retry"),
+		LOCTEXT("BuildActivity_RetryTooltip", "Retry the failed or canceled activity"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateRaw(this, &SBuildActivity::RetryBuildActivity),
+			FCanExecuteAction::CreateRaw(this, &SBuildActivity::CanRetryBuildActivity)
+		),
+		NAME_None,
+		EUserInterfaceActionType::Button
+	);
+
+	MenuBuilder.AddMenuEntry(
 		LOCTEXT("BuildActivity_Clear", "Clear"),
 		LOCTEXT("BuildActivity_ClearTooltip", "Clear this activity if it is completed"),
 		FSlateIcon(),
@@ -201,6 +213,35 @@ void SBuildActivity::CancelBuildActivity() const
 		return;
 	}
 	SelectedItems[0]->Transfer.RequestCancel();
+}
+
+bool SBuildActivity::CanRetryBuildActivity() const
+{
+	using namespace UE::Zen::Build;
+
+	TArray<FBuildActivityPtr> SelectedItems = BuildActivityListView->GetSelectedItems();
+	if (SelectedItems.Num() != 1)
+	{
+		return false;
+	}
+	FBuildServiceInstance::EBuildTransferStatus Status = SelectedItems[0]->Transfer.GetStatus();
+	return (Status == FBuildServiceInstance::EBuildTransferStatus::Canceled) || (Status == FBuildServiceInstance::EBuildTransferStatus::Failed);
+}
+
+void SBuildActivity::RetryBuildActivity()
+{
+	using namespace UE::Zen::Build;
+
+	TArray<FBuildActivityPtr> SelectedItems = BuildActivityListView->GetSelectedItems();
+	if (SelectedItems.Num() != 1)
+	{
+		return;
+	}
+	if (TSharedPtr<FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
+	{
+		AddBuildTransfer(ServiceInstance->RepeatBuildTransfer(SelectedItems[0]->Transfer),
+			SelectedItems[0]->Name, SelectedItems[0]->Platform);
+	}
 }
 
 bool SBuildActivity::CanClearBuildActivity() const

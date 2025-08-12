@@ -53,6 +53,8 @@ private:
 
 	UE_API bool CanCancelBuildActivity() const;
 	UE_API void CancelBuildActivity() const;
+	UE_API bool CanRetryBuildActivity() const;
+	UE_API void RetryBuildActivity();
 	UE_API bool CanClearBuildActivity() const;
 	UE_API void ClearBuildActivity();
 	UE_API bool CanViewLogForBuildActivity() const;

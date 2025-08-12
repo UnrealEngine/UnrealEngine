@@ -412,7 +412,6 @@ FBuildServiceInstance::ListBuilds(FStringView Namespace, FStringView Bucket, FOn
 FBuildServiceInstance::FBuildTransfer
 FBuildServiceInstance::StartBuildTransfer(const FCbObjectId& BuildId, FStringView Name, FStringView DestinationFolder, FStringView Namespace, FStringView Bucket)
 {
-	const FString ZenUtility = UE::Zen::GetLocalInstallUtilityPath();
 	TSharedPtr<Private::FBuildTransferState> NewState = MakeShared<Private::FBuildTransferState>();
 	NewState->Type = Private::EBuildTransferType::Files;
 	NewState->BuildId = BuildId;
@@ -431,7 +430,6 @@ FBuildServiceInstance::StartBuildTransfer(const FCbObjectId& BuildId, FStringVie
 FBuildServiceInstance::FBuildTransfer
 FBuildServiceInstance::StartOplogBuildTransfer(const FCbObjectId& BuildId, FStringView Name, FStringView DestinationProjectId, FStringView DestinationOplogId, FStringView ProjectFilePath, FStringView Namespace, FStringView Bucket, FName TargetPlatformName)
 {
-	const FString ZenUtility = UE::Zen::GetLocalInstallUtilityPath();
 	TSharedPtr<Private::FBuildTransferState> NewState = MakeShared<Private::FBuildTransferState>();
 	NewState->Type = Private::EBuildTransferType::Oplog;
 	NewState->BuildId = BuildId;
@@ -441,6 +439,31 @@ FBuildServiceInstance::StartOplogBuildTransfer(const FCbObjectId& BuildId, FStri
 	NewState->Destination = *WriteToString<64>(DestinationProjectId, TEXT("/"), DestinationOplogId);
 	NewState->ProjectFilePath = ProjectFilePath;
 	NewState->TargetPlatformName = TargetPlatformName;
+	BuildTransferThreadStates.Enqueue(NewState.ToSharedRef());
+	KickBuildTransferThread();
+
+	FBuildTransfer NewTransfer;
+	NewTransfer.State = NewState;
+	return NewTransfer;
+}
+
+FBuildServiceInstance::FBuildTransfer
+FBuildServiceInstance::RepeatBuildTransfer(FBuildTransfer BuildTransfer)
+{
+	TSharedPtr<Private::FBuildTransferState> NewState = MakeShared<Private::FBuildTransferState>();
+
+	{
+		FReadScopeLock _(BuildTransfer.State->Lock);
+		NewState->Type = BuildTransfer.State->Type;
+		NewState->BuildId = BuildTransfer.State->BuildId;
+		NewState->Name = BuildTransfer.State->Name;
+		NewState->Namespace = BuildTransfer.State->Namespace;
+		NewState->Bucket = BuildTransfer.State->Bucket;
+		NewState->Destination = BuildTransfer.State->Destination;
+		NewState->ProjectFilePath = BuildTransfer.State->ProjectFilePath;
+		NewState->TargetPlatformName = BuildTransfer.State->TargetPlatformName;
+	}
+	
 	BuildTransferThreadStates.Enqueue(NewState.ToSharedRef());
 	KickBuildTransferThread();
 
