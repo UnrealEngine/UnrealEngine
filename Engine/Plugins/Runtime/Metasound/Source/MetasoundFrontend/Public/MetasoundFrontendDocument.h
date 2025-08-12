@@ -4,6 +4,7 @@
 #include "Algo/Transform.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "HAL/IConsoleManager.h"
 #include "IAudioParameterInterfaceRegistry.h"
 #include "Internationalization/Text.h"
 #include "MetasoundAccessPtr.h"
@@ -47,6 +48,8 @@ namespace Metasound
 
 	namespace Frontend
 	{
+		extern int32 MetaSoundAutoUpdateNativeClassesOfEqualVersionCVar;
+
 		constexpr FGuid DefaultPageID(0, 0, 0, 0);
 		constexpr TCHAR DefaultPageName[] = TEXT("Default");
 
@@ -1042,7 +1045,7 @@ public:
 	UE_API void IterateDefaults(TFunctionRef<void(const FGuid&, FMetasoundFrontendLiteral&)> IterFunc);
 	UE_API void IterateDefaults(TFunctionRef<void(const FGuid&, const FMetasoundFrontendLiteral&)> IterFunc) const;
 	UE_API bool RemoveDefault(const FGuid& InPageID);
-	UE_API void ResetDefaults();
+	UE_API void ResetDefaults(bool bInitializeDefaultPage = true);
 	UE_API void SetDefaults(TArray<FMetasoundFrontendClassInputDefault> InputDefaults);
 };
 

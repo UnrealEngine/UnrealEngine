@@ -67,6 +67,7 @@ namespace Metasound
 			UE_DEPRECATED(5.6, "Moved to FMetaSoundFrontendDocumentBuilder")
 			virtual bool DiffAgainstRegistryInterface(FClassInterfaceUpdates& OutInterfaceUpdates, bool bInUseHighestMinorVersion, bool bInForceRegenerateClassInterfaceOverride) const override;
 
+			UE_DEPRECATED(5.7, "Moved to FMetaSoundFrontendDocumentBuilder")
 			virtual bool CanAutoUpdate(FClassInterfaceUpdates& OutInterfaceUpdates) const override;
 #endif // WITH_EDITORONLY_DATA
 
