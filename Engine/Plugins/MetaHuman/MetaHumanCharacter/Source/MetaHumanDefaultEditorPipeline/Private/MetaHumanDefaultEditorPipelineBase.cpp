@@ -23,6 +23,7 @@
 
 #include "ChaosClothAsset/ClothAssetBase.h"
 #include "ChaosOutfitAsset/BodyUserData.h"
+#include "ChaosOutfitAsset/CollectionOutfitFacade.h"
 #include "Dataflow/DataflowObject.h"
 #include "Engine/SkeletalMesh.h"
 #include "GroomAsset.h"
@@ -1219,6 +1220,9 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 			// Generate a fitted version of this cloth for each Character
 			for (TPair<FMetaHumanPaletteItemKey, FCharacterPipelineData>& Pair : CharacterPipelineData)
 			{
+				FName AutoSelectedSourceSize;
+				TArray<FName> AvailableSourceSizes;
+
 				// Try to fit this cloth to the Character's body
 				UChaosOutfitAsset* ClothForCharacter = nullptr;
 				if (bCanResizeOutfits
@@ -1255,9 +1259,37 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 						OverrideBoolVariable(TEXT("NormalizeSkinWeights"));
 						OverrideBoolVariable(TEXT("ResizeUVs"));
 						OverrideBoolVariable(TEXT("CustomRegionResizing"));
+												
+						{
+							// Important: Result must be stored in a local variable here to keep 
+							// the FString alive.
+							//
+							// Chaining TryGetValue directly onto GetValueString will result in the
+							// FString being deleted and a dangling pointer being returned.
+							TValueOrError<FString, EPropertyBagResult> Result = PinnedSelection->InstanceParameters.GetValueString("SourceSizeOverride");
+							const FString* VarPtr = Result.TryGetValue();
+							if (VarPtr != nullptr)
+							{
+								FittedOutfitVariableOverrides.OverrideVariableName("OverrideBodySizeName", **VarPtr);
+							}
+						}
 					}
 
 					FittedOutfit->GetDataflowInstance().UpdateOwnerAsset(true);
+
+					{
+						const UE::Chaos::OutfitAsset::FCollectionOutfitConstFacade OutfitFacade(ClothAsset->GetOutfitCollection());
+						if (OutfitFacade.IsValid())
+						{
+							const int32 ClosestBodySize = OutfitFacade.FindClosestBodySize(*Pair.Value.MergedHeadAndBody);
+							AutoSelectedSourceSize = *OutfitFacade.GetBodySizeName(ClosestBodySize);
+						}
+
+						for (int32 BodySizeIndex = 0; BodySizeIndex < OutfitFacade.GetNumBodySizes(); BodySizeIndex++)
+						{
+							AvailableSourceSizes.Add(*OutfitFacade.GetBodySizeName(BodySizeIndex));
+						}
+					}
 
 					ClothForCharacter = FittedOutfit;
 				}
@@ -1292,6 +1324,9 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 
 				if (OutfitGeneratedAssets)
 				{
+					OutfitGeneratedAssets->AvailableSourceSizes = AvailableSourceSizes;
+					OutfitGeneratedAssets->AutoSelectedSourceSize = AutoSelectedSourceSize;
+
 					if (const UMetaHumanOutfitEditorPipeline* OutfitEditorPipeline = Cast<UMetaHumanOutfitEditorPipeline>(ItemEditorPipeline))
 					{
 						// When we move this code to the outfit editor pipeline, BodyHiddenFaceMap should come from the build output,

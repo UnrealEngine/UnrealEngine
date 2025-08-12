@@ -29,6 +29,14 @@ public:
 
 	UPROPERTY()
 	TObjectPtr<UTexture2D> BodyHiddenFaceMap;
+
+	// The source sizes of the outfit that were available
+	UPROPERTY()
+	TArray<FName> AvailableSourceSizes;
+
+	// The source size of the outfit that was auto-selected by the resizing graph
+	UPROPERTY()
+	FName AutoSelectedSourceSize;
 };
 
 USTRUCT()

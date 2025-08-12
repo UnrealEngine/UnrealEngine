@@ -208,7 +208,54 @@ void UMetaHumanOutfitPipeline::AssembleItem(
 		SetBoolParameters(InstanceParameterOutput.Parameters, TEXT("NormalizeSkinWeights"), true);
 		SetBoolParameters(InstanceParameterOutput.Parameters, TEXT("ResizeUVs"), true);
 		SetBoolParameters(InstanceParameterOutput.Parameters, TEXT("CustomRegionResizing"), true);
-		
+
+		{
+			const FName PropertyName = "AutoSelectedSourceSize";
+			const FPropertyBagPropertyDesc PropertyDesc(PropertyName, EPropertyBagContainerType::None, EPropertyBagPropertyType::Name, nullptr, CPF_Edit | CPF_EditConst);
+			InstanceParameterOutput.Parameters.AddProperties({ PropertyDesc });
+			InstanceParameterOutput.Parameters.SetValueName(PropertyName, SelectedCharacterOutfit->AutoSelectedSourceSize);
+		}
+
+		{
+			const FName SourceSizeOverrideName = "SourceSizeOverride";
+			FPropertyBagPropertyDesc SourceSizeOverrideDesc(SourceSizeOverrideName, EPropertyBagContainerType::None, EPropertyBagPropertyType::String, nullptr, CPF_Edit);
+
+#if WITH_EDITOR
+			{
+				// Generate a temporary enum to hold the names of the available sizes for display to the user
+				TArray<TPair<FName, int64>> AvailableSizes;
+				AvailableSizes.Reserve(SelectedCharacterOutfit->AvailableSourceSizes.Num());
+				for (FName AvailableSize : SelectedCharacterOutfit->AvailableSourceSizes)
+				{
+					AvailableSizes.Add(TPair<FName, int64>(AvailableSize, AvailableSizes.Num()));
+				}
+
+				UEnum* SourceSizesEnum = NewObject<UEnum>(OuterForGeneratedObjects);
+				const bool bAddMaxKeyIfMissing = false;
+				SourceSizesEnum->SetEnums(AvailableSizes, UEnum::ECppForm::Regular, EEnumFlags::None, bAddMaxKeyIfMissing);
+
+				// Ensure the editor displays the exact names and not generated friendly names
+				for (const TPair<FName, int64>& AvailableSize : AvailableSizes)
+				{
+					SourceSizesEnum->SetMetaData(TEXT("DisplayName"), *AvailableSize.Key.ToString(), static_cast<int32>(AvailableSize.Value));
+				}
+				 
+				// Use the generated enum as the entries of a dropdown, instead of making this a free text field
+				SourceSizeOverrideDesc.SetMetaData("Enum", SourceSizesEnum->GetPathName());
+
+				// Add a hidden property to hold a hard reference to the generated enum
+				{
+					const FName PropertyName = "SourceSizeOverrideEnum_Hidden";
+					const FPropertyBagPropertyDesc PropertyDesc(PropertyName, EPropertyBagContainerType::None, EPropertyBagPropertyType::Object, UEnum::StaticClass(), CPF_None);
+					InstanceParameterOutput.Parameters.AddProperties({ PropertyDesc });
+					InstanceParameterOutput.Parameters.SetValueObject(PropertyName, SourceSizesEnum);
+				}
+			}
+#endif // WITH_EDITOR
+
+			InstanceParameterOutput.Parameters.AddProperties({ SourceSizeOverrideDesc });
+		}
+
 		AssemblyOutput.InstanceParameters.Add(BaseItemPath, MoveTemp(InstanceParameterOutput));
 	}
 
