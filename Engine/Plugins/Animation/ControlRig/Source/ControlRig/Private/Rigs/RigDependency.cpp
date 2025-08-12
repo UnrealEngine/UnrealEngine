@@ -162,22 +162,15 @@ void FRigDependenciesProviderForVM::ComputeDependencies(const FControlRigExecute
 	}
 
 	// for each written transform / metadata on an instruction
-	TArray<TTuple<int32,FRigHierarchyRecord>> InstructionsToVisit;
-	TArray<FRigHierarchyRecord> ReadVariables, WrittenVariables;
-	TMap<FRigVMOperand, TArray<int32>> InputOperandToInstructions;
+	TArray<int32> InstructionsToVisit;
+	TArray<FInstructionRecord> FilteredReadRecords;
+	TArray<TTuple<FRigHierarchyRecord,FRigHierarchyRecord>> ReadRecordsToAddAtEnd;
 	TMap<FRigVMOperand, TArray<int32>> OutputOperandToInstructions;
 
 	for(int32 InstructionIndex = 0; InstructionIndex < Instructions.Num(); InstructionIndex++)
 	{
-		FRigVMOperandArray InputOperands = InVM->GetByteCode().GetInputOperands(InstructionIndex);
-		for (const FRigVMOperand& Operand : InputOperands)
-		{
-			const FRigVMOperand OperandNoRegisterOffset(Operand.GetMemoryType(), Operand.GetRegisterIndex());
-			InputOperandToInstructions.FindOrAdd(OperandNoRegisterOffset).Add(InstructionIndex);
-		}
-
-		FRigVMOperandArray OutputOperands = InVM->GetByteCode().GetOutputOperands(InstructionIndex);
-		for (const FRigVMOperand& Operand : OutputOperands)
+		FRigVMOperandArray Operands = InVM->GetByteCode().GetOutputOperands(InstructionIndex);
+		for (const FRigVMOperand& Operand : Operands)
 		{
 			const FRigVMOperand OperandNoRegisterOffset(Operand.GetMemoryType(), Operand.GetRegisterIndex());
 			OutputOperandToInstructions.FindOrAdd(OperandNoRegisterOffset).Add(InstructionIndex);
@@ -186,134 +179,99 @@ void FRigDependenciesProviderForVM::ComputeDependencies(const FControlRigExecute
 
 	for(int32 InstructionIndex = 0; InstructionIndex < Instructions.Num(); InstructionIndex++)
 	{
-		ReadVariables.Reset();
-		WrittenVariables.Reset();
-
-		if (ReadRecordsPerInstruction.IsValidIndex(InstructionIndex))
+		if (!WrittenRecordsPerInstruction.IsValidIndex(InstructionIndex))
 		{
-			const TArray<FInstructionRecord>& ReadRecords = ReadRecordsPerInstruction[InstructionIndex];
-			for(int32 ReadRecordIndex = 0; ReadRecordIndex < ReadRecords.Num(); ReadRecordIndex++)
+			continue;
+		}
+
+		const TArray<FInstructionRecord>& WrittenRecords = WrittenRecordsPerInstruction[InstructionIndex];
+		if(WrittenRecords.IsEmpty())
+		{
+			continue;
+		}
+
+		FilteredReadRecords.Reset();
+
+		for(int32 WrittenRecordIndex = 0; WrittenRecordIndex < WrittenRecords.Num(); WrittenRecordIndex++)
+		{
+			InstructionsToVisit.Reset();
+			InstructionsToVisit.Add(InstructionIndex);
+
+			for(int32 InstructionToVisitIndex = 0; InstructionToVisitIndex < InstructionsToVisit.Num(); InstructionToVisitIndex++)
 			{
-				const FInstructionRecord& ReadRecord = ReadRecords[ReadRecordIndex];
+				const int32 InstructionToVisit = InstructionsToVisit[InstructionToVisitIndex];
 
-				const FRigHierarchyRecord ReadElementRecord(
-					ReadRecord.MetadataName.IsNone() ? FRigHierarchyRecord::EType_RigElement : FRigHierarchyRecord::EType_Metadata,
-					ReadRecord.ElementIndex,
-					ReadRecord.MetadataName);
-
-				InstructionsToVisit.Reset();
-				InstructionsToVisit.Emplace(InstructionIndex, ReadElementRecord);
-
-				// follow the output operands through the bytecode to determine variable writes of this instruction
-				for(int32 InstructionToVisitIndex = 0; InstructionToVisitIndex < InstructionsToVisit.Num(); InstructionToVisitIndex++)
+				if (ReadRecordsPerInstruction.IsValidIndex(InstructionToVisit))
 				{
-					const int32 InstructionToVisit = InstructionsToVisit[InstructionToVisitIndex].Get<0>();
-
-					FRigVMOperandArray OutputOperands = InVM->GetByteCode().GetOutputOperands(InstructionToVisit);
-					for(const FRigVMOperand OutputOperand : OutputOperands)
+					const TArray<FInstructionRecord>& ReadRecords = ReadRecordsPerInstruction[InstructionToVisit];
+					for(int32 ReadRecordIndex = 0; ReadRecordIndex < ReadRecords.Num(); ReadRecordIndex++)
 					{
-						FRigHierarchyRecord LastRecord = InstructionsToVisit[InstructionToVisitIndex].Get<1>();
-
-						if (OutputOperand.GetMemoryType() == ERigVMMemoryType::External)
-						{
-							const FRigHierarchyRecord VariableRecord(FRigHierarchyRecord::EType_Variable, OutputOperand.GetRegisterIndex(), ReadRecord.VM);
-							WrittenVariables.AddUnique(VariableRecord);
-							LastRecord = VariableRecord;
-						}
-						
-						const FRigVMOperand OutputOperandNoRegisterOffset(OutputOperand.GetMemoryType(), OutputOperand.GetRegisterIndex());
-
-						if(const TArray<int32>* InstructionsWithOutputOperand = InputOperandToInstructions.Find(OutputOperandNoRegisterOffset))
-						{
-							for(int32 InstructionWithOutputOperand : *InstructionsWithOutputOperand)
-							{
-								const TTuple<int32,FRigHierarchyRecord> Tuple(InstructionWithOutputOperand, LastRecord);
-								InstructionsToVisit.AddUnique(Tuple);
-							}
-						}
+						const FInstructionRecord& ReadRecord = ReadRecords[ReadRecordIndex];
+						FilteredReadRecords.AddUnique(ReadRecord);
 					}
 				}
 
-				const FRigHierarchyRecord ElementRecord(
-					ReadRecord.MetadataName.IsNone() ? FRigHierarchyRecord::EType_RigElement : FRigHierarchyRecord::EType_Metadata,
-					ReadRecord.ElementIndex,
-					ReadRecord.MetadataName);
-
-				for (const FRigHierarchyRecord& WrittenVariableRecord : WrittenVariables)
+				FRigVMOperandArray InputOperands = InVM->GetByteCode().GetInputOperands(InstructionToVisit);
+				for(const FRigVMOperand InputOperand : InputOperands)
 				{
-					OutDependencies.FindOrAdd(WrittenVariableRecord).Add(ElementRecord);
+					const FRigVMOperand InputOperandNoRegisterOffset(InputOperand.GetMemoryType(), InputOperand.GetRegisterIndex());
+
+					if(const TArray<int32>* InstructionsWithOutputOperand = OutputOperandToInstructions.Find(InputOperandNoRegisterOffset))
+					{
+						for(int32 InstructionWithOutputOperand : *InstructionsWithOutputOperand)
+						{
+							InstructionsToVisit.AddUnique(InstructionWithOutputOperand);
+						}
+					}
 				}
 			}
 		}
 
-		if (WrittenRecordsPerInstruction.IsValidIndex(InstructionIndex))
+		for(const FInstructionRecord& WrittenRecord : WrittenRecords)
 		{
-			const TArray<FInstructionRecord>& WrittenRecords = WrittenRecordsPerInstruction[InstructionIndex];
-			for(int32 WrittenRecordIndex = 0; WrittenRecordIndex < WrittenRecords.Num(); WrittenRecordIndex++)
+			const FRigHierarchyRecord TargetRecord(
+				WrittenRecord.MetadataName.IsNone() ? FRigHierarchyRecord::EType_RigElement : FRigHierarchyRecord::EType_Metadata,
+				WrittenRecord.ElementIndex,
+				WrittenRecord.MetadataName);
+
+			const FRigHierarchyRecord InstructionRecord(
+				FRigHierarchyRecord::EType_Instruction,
+				WrittenRecord.InstructionIndex,
+				WrittenRecord.VM);
+
+			OutDependencies.FindOrAdd(TargetRecord).Add(InstructionRecord);
+
+			for(const FInstructionRecord& FilteredReadRecord : FilteredReadRecords)
 			{
-				const FInstructionRecord& WrittenRecord = WrittenRecords[WrittenRecordIndex];
+				const FRigHierarchyRecord SourceRecord(
+					FilteredReadRecord.MetadataName.IsNone() ? FRigHierarchyRecord::EType_RigElement : FRigHierarchyRecord::EType_Metadata,
+					FilteredReadRecord.ElementIndex,
+					FilteredReadRecord.MetadataName);
 
-				const FRigHierarchyRecord InstructionRecord(
-					FRigHierarchyRecord::EType_Instruction,
-					WrittenRecord.InstructionIndex,
-					WrittenRecord.VM);
-
-				const FRigHierarchyRecord TargetRecord(
-					WrittenRecord.MetadataName.IsNone() ? FRigHierarchyRecord::EType_RigElement : FRigHierarchyRecord::EType_Metadata,
-					WrittenRecord.ElementIndex,
-					WrittenRecord.MetadataName);
-
-				OutDependencies.FindOrAdd(TargetRecord).Add(InstructionRecord);
-
-				InstructionsToVisit.Reset();
-				InstructionsToVisit.Emplace(InstructionIndex, InstructionRecord);
-
-				// follow the input operands through the bytecode to determine inputs of this instruction
-				for(int32 InstructionToVisitIndex = 0; InstructionToVisitIndex < InstructionsToVisit.Num(); InstructionToVisitIndex++)
-				{
-					const int32 InstructionToVisit = InstructionsToVisit[InstructionToVisitIndex].Get<0>();
-
-					if (ReadRecordsPerInstruction.IsValidIndex(InstructionToVisit))
-					{
-						const TArray<FInstructionRecord>& ReadRecords = ReadRecordsPerInstruction[InstructionToVisit];
-						for(int32 ReadRecordIndex = 0; ReadRecordIndex < ReadRecords.Num(); ReadRecordIndex++)
-						{
-							const FInstructionRecord& ReadRecord = ReadRecords[ReadRecordIndex];
-							const FRigHierarchyRecord SourceRecord(
-								ReadRecord.MetadataName.IsNone() ? FRigHierarchyRecord::EType_RigElement : FRigHierarchyRecord::EType_Metadata,
-								ReadRecord.ElementIndex,
-								ReadRecord.MetadataName);
-							OutDependencies.FindOrAdd(InstructionsToVisit[InstructionToVisitIndex].Get<1>()).Add(SourceRecord);
-						}
-					}
-
-					FRigVMOperandArray InputOperands = InVM->GetByteCode().GetInputOperands(InstructionToVisit);
-					for(const FRigVMOperand InputOperand : InputOperands)
-					{
-						FRigHierarchyRecord LastRecord = InstructionsToVisit[InstructionToVisitIndex].Get<1>();
-
-						if (InputOperand.GetMemoryType() == ERigVMMemoryType::External)
-						{
-							const FRigHierarchyRecord VariableRecord(FRigHierarchyRecord::EType_Variable, InputOperand.GetRegisterIndex(), WrittenRecord.VM);
-							OutDependencies.FindOrAdd(InstructionsToVisit[InstructionToVisitIndex].Get<1>()).Add(VariableRecord);
-							LastRecord = VariableRecord;
-						}
-						
-						const FRigVMOperand InputOperandNoRegisterOffset(InputOperand.GetMemoryType(), InputOperand.GetRegisterIndex());
-
-						if(const TArray<int32>* InstructionsWithOutputOperand = OutputOperandToInstructions.Find(InputOperandNoRegisterOffset))
-						{
-							for(int32 InstructionWithOutputOperand : *InstructionsWithOutputOperand)
-							{
-								const TTuple<int32,FRigHierarchyRecord> Tuple(InstructionWithOutputOperand, LastRecord);
-								InstructionsToVisit.AddUnique(Tuple);
-							}
-						}
-					}
-				}
+				ReadRecordsToAddAtEnd.Emplace(InstructionRecord, SourceRecord);
 			}
 		}
 	}
+
+	for (const TTuple<FRigHierarchyRecord,FRigHierarchyRecord>& Pair : ReadRecordsToAddAtEnd)
+	{
+		const FRigHierarchyRecord& Target = Pair.Get<0>();
+		const FRigHierarchyRecord& Source = Pair.Get<1>();
+
+		if (Target.IsInstruction())
+		{
+			if (const TSet<FRigHierarchyRecord>* SourceToTarget = OutDependencies.Find(Source))
+			{
+				if (SourceToTarget->Contains(Target))
+				{
+					continue;
+				}
+			}
+		}
+		
+		OutDependencies.FindOrAdd(Pair.Get<0>()).Add(Pair.Get<1>());
+	}
+
 #endif
 }
 

@@ -15,7 +15,6 @@ struct FRigHierarchyRecord
 		EType_RigElement,
 		EType_Metadata,
 		EType_Instruction,
-		EType_Variable,
 		EType_Invalid
 	};
 
@@ -51,11 +50,6 @@ struct FRigHierarchyRecord
 	bool IsInstruction() const
 	{
 		return Type == EType_Instruction;
-	}
-
-	bool IsVariable() const
-	{
-		return Type == EType_Variable;
 	}
 
 	bool operator==(const FRigHierarchyRecord& InRecord) const

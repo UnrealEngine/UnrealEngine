@@ -4,8 +4,6 @@
 
 #include "Units/RigDispatchFactory.h"
 #include "Units/RigUnit.h"
-#include "ModularRig.h"
-#include "Rigs/RigDependencyRecords.h"
 #include "RigUnit_Metadata.generated.h"
 
 #define UE_API CONTROLRIG_API
@@ -237,16 +235,6 @@ protected:
 		{
 			Value = Md->GetValue();
 			Found = true;
-
-#if WITH_EDITOR
-			const FControlRigExecuteContext& ExecuteContext = InContext.GetPublicData<FControlRigExecuteContext>();
-			if (ExecuteContext.Hierarchy->bRecordInstructionsAtRuntime)
-			{
-				const FName VMName = ExecuteContext.GetRigModuleInstance() ? ExecuteContext.GetRigModuleInstance()->Name : NAME_None;
-				const FInstructionRecord Record(ExecuteContext.GetInstructionIndex(), InContext.GetSlice().GetIndex(), Cache.GetIndex(), VMName, Md->GetName());
-				ExecuteContext.AddReadInstructionRecord(Record);
-			}
-#endif			
 		}
 		else
 		{
@@ -310,15 +298,6 @@ protected:
 		// extract the metadata
 		if (MetadataType* Md = Cast<MetadataType>(FindOrAddMetadata(ExecuteContext, Item, Name, EnumValue, NameSpace, Cache)))
 		{
-#if WITH_EDITOR
-			if (ExecuteContext.Hierarchy->bRecordInstructionsAtRuntime)
-			{
-				const FName VMName = ExecuteContext.GetRigModuleInstance() ? ExecuteContext.GetRigModuleInstance()->Name : NAME_None;
-				const FInstructionRecord Record(ExecuteContext.GetInstructionIndex(), InContext.GetSlice().GetIndex(), Cache.GetIndex(), VMName, Md->GetName());
-				ExecuteContext.AddWrittenInstructionRecord(Record);
-			}
-#endif
-
 			if(!Equals<ValueType>(Md->GetValue(), Value))
 			{
 				Md->GetValue() = Value;
