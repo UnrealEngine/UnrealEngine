@@ -13,6 +13,7 @@
 #include "Dataflow/DataflowEditorCollectionComponent.h"
 #include "Dataflow/DataflowEditorMode.h"
 #include "Dataflow/DataflowNode.h"
+#include "Dataflow/DataflowRenderingViewMode.h"
 #include "DataflowEditorTools/DataflowEditorWeightMapPaintBrushOps.h"
 #include "DataflowEditorTools/DataflowEditorWeightMapPaintTool.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
@@ -37,6 +38,7 @@
 #include "ToolSetupUtil.h"
 #include "Util/BufferUtil.h"
 #include "Widgets/Notifications/SNotificationList.h"
+
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowEditorVertexAttributePaintTool)
 
@@ -156,13 +158,30 @@ void UDataflowEditorVertexAttributePaintToolBuilder::GetSupportedConstructionVie
 {
 	if (!UE::DataflowEditorVertexAttributePaintTool::CVars::DataflowEditorUseNewWeightMapTool && FallbackToolBuilder)
 	{
-		if (const IDataflowEditorToolBuilder* DataflowFallbackToolBuilder = Cast<IDataflowEditorToolBuilder>(FallbackToolBuilder))
+		if (const IDataflowEditorToolBuilder* FallbackDataflowToolBuilder = Cast<IDataflowEditorToolBuilder>(FallbackToolBuilder))
 		{
-			DataflowFallbackToolBuilder->GetSupportedConstructionViewModes(ContextObject, Modes);
+			FallbackDataflowToolBuilder->GetSupportedConstructionViewModes(ContextObject, Modes);
+			return;
 		}
 	}
-	//Modes.Add(UE::Dataflow::EDataflowPatternVertexType::Sim3D);
-	//Modes.Add(UE::Dataflow::EDataflowPatternVertexType::Sim2D);
+
+	if (const FDataflowVertexAttributeEditableNode* SelectedNode = ContextObject.GetSelectedNodeOfType<FDataflowVertexAttributeEditableNode>())
+	{
+		if (const TSharedPtr<UE::Dataflow::FEngineContext>& EvalContext = ContextObject.GetDataflowContext())
+		{
+			TArray<FName> ViewModeNames;
+			SelectedNode->GetSupportedViewModes(*EvalContext, ViewModeNames);
+
+			const UE::Dataflow::FRenderingViewModeFactory& Factory = UE::Dataflow::FRenderingViewModeFactory::GetInstance();
+			for (FName ViewModeName : ViewModeNames)
+			{
+				if (const UE::Dataflow::IDataflowConstructionViewMode* ViewMode = Factory.GetViewMode(ViewModeName))
+				{
+					Modes.Add(ViewMode);
+				}
+			}
+		}
+	}
 }
 
 bool UDataflowEditorVertexAttributePaintToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
@@ -597,6 +616,8 @@ void UDataflowEditorVertexAttributePaintTool::Setup()
 	if (ensure(MeshElementsDisplay->Settings))
 	{
 		MeshElementsDisplay->Settings->bShowNormalSeams = false;
+		MeshElementsDisplay->Settings->ThicknessScale = 0.5f;
+		MeshElementsDisplay->Settings->BoundaryEdgeColor = FColor(164, 73, 164);
 		MeshElementsDisplay->Settings->RestoreProperties(this, TEXT("DataflowEditorVertexAttributePaintTool"));
 		AddToolPropertySource(MeshElementsDisplay->Settings);
 	}

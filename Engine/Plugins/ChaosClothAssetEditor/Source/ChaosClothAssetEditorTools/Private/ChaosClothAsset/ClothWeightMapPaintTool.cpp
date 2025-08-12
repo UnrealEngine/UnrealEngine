@@ -480,8 +480,7 @@ void UClothEditorWeightMapPaintTool::InitializeSculptMeshFromTarget()
 				WeightToDynamicMesh = Cloth.GetSimVertex2DLookup();
 			}
 
-			const EClothPatternVertexType ViewMode = UE::Chaos::ClothAsset::DataflowViewModeToClothViewMode(DataflowContextObject->GetConstructionViewMode());
-			const bool bIsRenderMode = ViewMode == EClothPatternVertexType::Render;
+			const bool bIsRenderMode = (WeightMapNodeToUpdate->MeshTarget == EChaosClothAssetWeightMapMeshTarget::Render);
 
 			// Find the map if it exists.
 			if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = DataflowContextObject->GetDataflowContext())
@@ -535,8 +534,9 @@ void UClothEditorWeightMapPaintTool::UpdateShowHideProperties()
 			FCollectionClothConstFacade Cloth(ClothCollection.ToSharedRef());
 			check(Cloth.IsValid());
 
-			const EClothPatternVertexType ViewMode = UE::Chaos::ClothAsset::DataflowViewModeToClothViewMode(DataflowContextObject->GetConstructionViewMode());
-			const bool bIsRenderMode = ViewMode == EClothPatternVertexType::Render;
+			const bool bIsRenderMode = WeightMapNodeToUpdate
+				? (WeightMapNodeToUpdate->MeshTarget == EChaosClothAssetWeightMapMeshTarget::Render)
+				: true;
 
 			const int32 NumPatterns = bIsRenderMode ? Cloth.GetNumRenderPatterns() : Cloth.GetNumSimPatterns();
 

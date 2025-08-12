@@ -100,6 +100,7 @@ private:
 	//~ End FDataflowNode interface
 
 	//~ Begin - FDataflowVertexAttributeEditableNode API
+	virtual void GetSupportedViewModes(UE::Dataflow::FContext& Context, TArray<FName>& OutViewModeNames) const override;
 	virtual void GetVertexAttributeValues(UE::Dataflow::FContext& Context, TArray<float>& OutValues) const override;
 	virtual void SetVertexAttributeValues(UE::Dataflow::FContext& Context, const TArray<float>& InValues) override;
 	//~ End - FDataflowVertexAttributeEditableNode API

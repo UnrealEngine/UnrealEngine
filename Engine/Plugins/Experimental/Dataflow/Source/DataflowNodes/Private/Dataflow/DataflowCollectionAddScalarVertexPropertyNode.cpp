@@ -232,6 +232,13 @@ FCollectionAttributeKey FDataflowCollectionAddScalarVertexPropertyNode::GetWeigh
 	return Key;
 }
 
+void FDataflowCollectionAddScalarVertexPropertyNode::GetSupportedViewModes(UE::Dataflow::FContext& Context, TArray<FName>& OutViewModeNames) const
+{
+	// matches UE::Dataflow::FDataflowConstruction3DViewMode::Name - but we cannot include the module to get it directly 
+	static const FName DataflowConstruction3DViewModeName = TEXT("3DView");
+	OutViewModeNames.Add(DataflowConstruction3DViewModeName);
+}
+
 void FDataflowCollectionAddScalarVertexPropertyNode::GetVertexAttributeValues(UE::Dataflow::FContext& Context, TArray<float>& OutValues) const
 {
 	const FCollectionAttributeKey InKey = GetWeightAttributeKey(Context);

@@ -4,6 +4,7 @@
 #include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosClothAsset/ClothCollectionGroup.h"
 #include "ChaosClothAsset/ClothDataflowTools.h"
+#include "ChaosClothAsset/ClothDataflowViewModes.h"
 #include "ChaosClothAsset/ClothGeometryTools.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "ChaosClothAsset/WeightedValue.h"
@@ -243,6 +244,20 @@ FName FChaosClothAssetWeightMapNode::GetInputName(UE::Dataflow::FContext& Contex
 	UE::Chaos::ClothAsset::FWeightMapTools::MakeWeightMapName(InputNameString);
 	const FName InInputName(*InputNameString);
 	return InInputName != NAME_None ? InInputName : FName(OutputName.StringValue);
+}
+
+void FChaosClothAssetWeightMapNode::GetSupportedViewModes(UE::Dataflow::FContext& Context, TArray<FName>& OutViewModeNames) const
+{
+	switch (MeshTarget)
+	{
+	case EChaosClothAssetWeightMapMeshTarget::Simulation:
+		OutViewModeNames.Add(UE::Chaos::ClothAsset::FCloth2DSimViewMode::Name);
+		OutViewModeNames.Add(UE::Chaos::ClothAsset::FCloth3DSimViewMode::Name);
+		break;
+	case EChaosClothAssetWeightMapMeshTarget::Render:
+		OutViewModeNames.Add(UE::Chaos::ClothAsset::FClothRenderViewMode::Name);
+		break;
+	} 
 }
 
 void FChaosClothAssetWeightMapNode::GetVertexAttributeValues(UE::Dataflow::FContext& Context, TArray<float>& OutValues) const
