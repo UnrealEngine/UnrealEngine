@@ -676,6 +676,21 @@ namespace Gauntlet
 			}
 		}
 
+		public static bool EnableExposureCapture(this RpcTarget RpcTarget)
+		{
+			const string RPCName = "EnableExposureCapture";
+			using (HttpResponseMessage RpcResponse = RpcExecutor.CallRpc(RpcTarget, RPCName))
+			{
+				RpcLibrary.SimpleResponse Response = RpcLibrary.GetSimpleResponse(RpcResponse);
+				if (!Response.Succeeded)
+				{
+					throw new TestException($"RPC '{RPCName}' failed: {Response.Value}");
+				}
+
+				return true;
+			}
+		}
+
 		public static bool AutomationControllerClearReports(this RpcTarget InTarget)
 		{
 			const string RPCName = "AutomationControllerClearReports";

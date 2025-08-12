@@ -2886,6 +2886,16 @@ float FSceneView::GetLastEyeAdaptationExposure() const
 	return 0.0f;
 }
 
+/** Returns the eye adaptation luminance or 0.0f if it doesn't exist. */
+float FSceneView::GetLastAverageSceneLuminance() const
+{
+	if (EyeAdaptationViewState)
+	{
+		return EyeAdaptationViewState->GetLastAverageSceneLuminance();
+	}
+	return 0.0f;
+}
+
 const FSceneView* FSceneView::GetPrimarySceneView() const
 {
 	// It is valid for this function to return itself if it's already the primary view.

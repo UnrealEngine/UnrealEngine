@@ -206,6 +206,9 @@ public:
 	/** Returns the eye adaptation exposure. */
 	virtual float GetLastEyeAdaptationExposure() const = 0;
 
+	/** Returns the average scene luminance. */
+	virtual float GetLastAverageSceneLuminance() const = 0;
+
 	virtual void SetExposureCompensationCurve(class UCurveFloat* NewCurve) {}
 
 	virtual void SetSequencerState(ESequencerState InSequencerState) = 0;

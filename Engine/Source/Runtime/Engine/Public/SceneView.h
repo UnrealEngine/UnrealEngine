@@ -2036,6 +2036,9 @@ public:
 	/** Returns the eye adaptation exposure or 0.0f if it doesn't exist. */
 	ENGINE_API float GetLastEyeAdaptationExposure() const;
 
+	/** Returns the average luminance or 0.0f if it doesn't exist. */
+	ENGINE_API float GetLastAverageSceneLuminance() const;
+
 	/** Get the primary view associated with the secondary view. */
 	ENGINE_API const FSceneView* GetPrimarySceneView() const;
 
