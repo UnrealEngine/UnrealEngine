@@ -738,11 +738,12 @@ namespace UnrealBuildTool
 				{
 					if (ProducedItem.Exists)
 					{
-						Logger.LogDebug("{StatusDescription}: Produced item \"{ProducedItem}\" was produced by outdated attributes.", RootAction.StatusDescription, ProducedItem.Location);
-						Logger.LogDebug("  New attributes: {NewProducingAttributes}", NewProducingAttributes);
+						Logger.LogTrace("{StatusDescription}: Produced item \"{ProducedItem}\" was produced by outdated attributes.", RootAction.StatusDescription, ProducedItem.Location);
+						Logger.LogTrace("  New attributes: {NewProducingAttributes}", NewProducingAttributes);
 					}
 
 					bIsOutdated = true;
+					break;
 				}
 
 				// If the produced file doesn't exist or has zero size, consider it outdated.  The zero size check is to detect cases
@@ -762,8 +763,9 @@ namespace UnrealBuildTool
 				else
 				{
 					// If any of the produced items doesn't exist, the action is outdated.
-					Logger.LogDebug("{StatusDescription}: Produced item \"{ProducedItem}\" doesn't exist.", RootAction.StatusDescription, ProducedItem.Location);
+					Logger.LogTrace("{StatusDescription}: Produced item \"{ProducedItem}\" doesn't exist.", RootAction.StatusDescription, ProducedItem.Location);
 					bIsOutdated = true;
+					break;
 				}
 			}
 
@@ -785,7 +787,7 @@ namespace UnrealBuildTool
 						bool bPrerequisiteItemIsNewerThanLastExecution = TimeDifference.TotalSeconds > 1;
 						if (bPrerequisiteItemIsNewerThanLastExecution)
 						{
-							Logger.LogDebug("{StatusDescription}: Prerequisite {PrerequisiteItem} is newer than the last execution of the action: {Message}", RootAction.StatusDescription, PrerequisiteItem.Location,
+							Logger.LogTrace("{StatusDescription}: Prerequisite {PrerequisiteItem} is newer than the last execution of the action: {Message}", RootAction.StatusDescription, PrerequisiteItem.Location,
 									$"{PrerequisiteItem.LastWriteTimeUtc.ToLocalTime().ToString(CultureInfo.CurrentCulture)} vs {LastExecutionTimeUtc.LocalDateTime.ToString(CultureInfo.CurrentCulture)}");
 							bIsOutdated = true;
 							break;
@@ -795,7 +797,7 @@ namespace UnrealBuildTool
 					{
 						// If the PrerequisiteItem doesn't exist, it means it's being produced right now and we need to update the ProducedItem that
 						// depends on it
-						Logger.LogDebug("{StatusDescription}: Prerequisite {PrerequisiteItem} doesn't exist.", RootAction.StatusDescription, PrerequisiteItem.Location);
+						Logger.LogTrace("{StatusDescription}: Prerequisite {PrerequisiteItem} doesn't exist.", RootAction.StatusDescription, PrerequisiteItem.Location);
 						bIsOutdated = true;
 						break;
 					}
@@ -807,22 +809,22 @@ namespace UnrealBuildTool
 			{
 				if (!CppDependencies.TryGetDependencies(RootAction.DependencyListFile, Logger, out List<FileItem>? DependencyFiles))
 				{
-					Logger.LogDebug("{StatusDescription}: Missing dependency list file \"{DependencyListFile}\"", RootAction.StatusDescription, RootAction.DependencyListFile);
+					Logger.LogTrace("{StatusDescription}: Missing dependency list file \"{DependencyListFile}\"", RootAction.StatusDescription, RootAction.DependencyListFile);
 					bIsOutdated = true;
 				}
 				else
 				{
-					foreach (FileItem DependencyFile in DependencyFiles)
+					foreach (FileItem DependencyFile in DependencyFiles.Except(RootAction.PrerequisiteItems))
 					{
 						if (!DependencyFile.Exists)
 						{
-							Logger.LogDebug("{RootAction.StatusDescription}: Dependency {DependencyFile} doesn't exist", RootAction.StatusDescription, DependencyFile.AbsolutePath);
+							Logger.LogTrace("{StatusDescription}: Dependency {DependencyFile} doesn't exist", RootAction.StatusDescription, DependencyFile.AbsolutePath);
 							bIsOutdated = true;
 							break;
 						}
 						else if (DependencyFile.LastWriteTimeUtc > LastExecutionTimeUtc)
 						{
-							Logger.LogDebug("{RootAction.StatusDescription}: Dependency {DependencyFile} is newer than the last execution of the action: {Message}", RootAction.StatusDescription, DependencyFile.AbsolutePath,
+							Logger.LogTrace("{StatusDescription}: Dependency {DependencyFile} is newer than the last execution of the action: {Message}", RootAction.StatusDescription, DependencyFile.AbsolutePath,
 								$"{DependencyFile.LastWriteTimeUtc.ToLocalTime().ToString(CultureInfo.CurrentCulture)} vs {LastExecutionTimeUtc.LocalDateTime.ToString(CultureInfo.CurrentCulture)}");
 							bIsOutdated = true;
 							break;
@@ -867,7 +869,7 @@ namespace UnrealBuildTool
 					// won't have to wait for dependent targets to be relinked after each change.
 					if (!bIgnoreOutdatedImportLibraries || !IsImportLibraryDependency(RootAction, PrerequisiteAction))
 					{
-						Logger.LogDebug("{StatusDescription}: Prerequisite {PrereqStatusDescription} is produced by outdated action.", RootAction.StatusDescription, PrerequisiteAction.StatusDescription);
+						Logger.LogTrace("{StatusDescription}: Prerequisite {PrereqStatusDescription} is produced by outdated action.", RootAction.StatusDescription, PrerequisiteAction.StatusDescription);
 						bIsOutdated = true;
 						break;
 					}

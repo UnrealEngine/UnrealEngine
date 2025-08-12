@@ -340,7 +340,7 @@ namespace EpicGames.MsBuild
 				// write all build records
 				if (FileReference.WriteAllTextIfDifferent(entry.BuildRecordFile, JsonSerializer.Serialize(entry.BuildRecord, jsonOptions)))
 				{
-					logger.LogDebug("Wrote script module build record to {BuildRecordPath}", entry.BuildRecordFile);
+					logger.LogTrace("Wrote script module build record to {BuildRecordPath}", entry.BuildRecordFile);
 				}
 			});
 
