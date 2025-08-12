@@ -440,6 +440,8 @@ void FAIGraphEditor::PasteNodesHere(const FVector2D& Location)
 		UAIGraphNode* PasteNode = Cast<UAIGraphNode>(*It);
 		if (PasteNode && PasteNode->IsSubNode())
 		{
+			const FGuid OldGuid = PasteNode->NodeGuid;
+
 			PasteNode->NodePosX = 0;
 			PasteNode->NodePosY = 0;
 
@@ -456,6 +458,10 @@ void FAIGraphEditor::PasteNodesHere(const FVector2D& Location)
 				PasteNode->ParentNode = SelectedParent;
 				SelectedParent->AddSubNode(PasteNode, EdGraph);
 			}
+
+			// Adding the sub-node will assign it a new GUID
+			const FGuid NewGuid = PasteNode->NodeGuid;
+			NewToOldNodeMapping.Add(NewGuid, OldGuid);
 		}
 	}
 
