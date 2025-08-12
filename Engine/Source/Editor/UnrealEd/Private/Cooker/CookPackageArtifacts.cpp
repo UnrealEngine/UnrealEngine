@@ -217,7 +217,6 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 				KeyBuilder.Update(&Hash, sizeof(Hash));
 			}
 
-			FCoreRedirects::AppendHashOfGlobalRedirects(KeyBuilder);
 			break;
 		}
 

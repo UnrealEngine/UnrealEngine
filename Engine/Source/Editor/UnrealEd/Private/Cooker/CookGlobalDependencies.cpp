@@ -10,6 +10,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Guid.h"
 #include "Serialization/UnversionedPropertySerializationInternal.h"
+#include "UObject/CoreRedirects.h"
 
 namespace UE::Cook
 {
@@ -61,6 +62,17 @@ namespace UE::Cook
 			bool bIsUnversioned = COTFS.IsCookFlagSet(ECookInitializationFlags::Unversioned);
 			Hasher.Update(&bIsUnversioned, sizeof(bIsUnversioned));
 			UE_LOG(LogCook, Display, TEXT("\tIsCookFlagSet(ECookInitializationFlags::Unversioned) = %s"), bIsUnversioned ? TEXT("True") : TEXT("False"));
+		}
+
+		{
+			FBlake3 GlobalRedirectHasher;
+			FCoreRedirects::AppendHashOfGlobalRedirects(GlobalRedirectHasher);
+
+			FBlake3Hash GlobalRedirectHash = GlobalRedirectHasher.Finalize();
+			Hasher.Update(&GlobalRedirectHash, sizeof(GlobalRedirectHash));
+
+			FString GlobalRedirectHashString = LexToString(GlobalRedirectHash);
+			UE_LOG(LogCook, Display, TEXT("\tFCoreRedirects::AppendHashOfGlobalRedirects = %s"), *GlobalRedirectHashString);
 		}
 
 		FBlake3Hash Hash = Hasher.Finalize();
