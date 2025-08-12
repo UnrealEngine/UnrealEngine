@@ -27,7 +27,7 @@ namespace UnrealBuildTool.Modes
 			Arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
-			BuildConfiguration BuildConfiguration = new BuildConfiguration();
+			BuildConfiguration BuildConfiguration = new();
 			XmlConfig.ApplyTo(BuildConfiguration);
 			Arguments.ApplyTo(BuildConfiguration);
 
@@ -38,7 +38,7 @@ namespace UnrealBuildTool.Modes
 			using (ISourceFileWorkingSet WorkingSet = new EmptySourceFileWorkingSet())
 			{
 				// Find the compile commands for each file in the target
-				Dictionary<FileReference, string> FileToCommand = new Dictionary<FileReference, string>();
+				Dictionary<FileReference, string> FileToCommand = [];
 				foreach (TargetDescriptor TargetDescriptor in TargetDescriptors)
 				{
 					AnalyzeTarget(TargetDescriptor, BuildConfiguration, Logger);
@@ -51,15 +51,15 @@ namespace UnrealBuildTool.Modes
 		class ModuleInfo
 		{
 			public UEBuildModule Module;
-			public IReadOnlyList<string> IncludeChain;
-			public HashSet<UEBuildModule> InwardRefs = new HashSet<UEBuildModule>();
-			public HashSet<UEBuildModule> UniqueInwardRefs = new HashSet<UEBuildModule>();
-			public HashSet<UEBuildModule> OutwardRefs = new HashSet<UEBuildModule>();
-			public HashSet<UEBuildModule> UniqueOutwardRefs = new HashSet<UEBuildModule>();
+			public string[] IncludeChain;
+			public HashSet<UEBuildModule> InwardRefs = [];
+			public HashSet<UEBuildModule> UniqueInwardRefs = [];
+			public HashSet<UEBuildModule> OutwardRefs = [];
+			public HashSet<UEBuildModule> UniqueOutwardRefs = [];
 
-			public List<FileReference> ObjectFiles = new List<FileReference>();
+			public List<FileReference> ObjectFiles = [];
 			public long ObjSize = 0;
-			public List<FileReference> BinaryFiles = new List<FileReference>();
+			public List<FileReference> BinaryFiles = [];
 			public long BinSize = 0;
 
 			public ModuleInfo(UEBuildModule Module, params string[] IncludeChain)
@@ -81,22 +81,22 @@ namespace UnrealBuildTool.Modes
 
 			UEBuildModule Module = Target.GetModuleByName(ModuleName);
 
-			List<string> CurrentChain = new(ParentChain);
-			CurrentChain.Add(Module.Name);
+			List<string> CurrentChain = [.. ParentChain, Module.Name];
 
-			if (!ModuleToInfo.ContainsKey(Module))
+			if (!ModuleToInfo.TryGetValue(Module, out ModuleInfo? moduleInfo))
 			{
-				ModuleToInfo[Module] = new ModuleInfo(Module, CurrentChain.ToArray());
+				moduleInfo = new ModuleInfo(Module, [.. CurrentChain]);
+				ModuleToInfo[Module] = moduleInfo;
 			}
 
-			if (ModuleToInfo[Module].IncludeChain.Count > CurrentChain.Count)
+			if (moduleInfo.IncludeChain.Length > CurrentChain.Count)
 			{
 				// Now we need to recheck all downstream dependencies again because the chain may be shorter
-				List<UEBuildModule> RecheckModules = new();
-				Module.GetAllDependencyModules(RecheckModules, new(), true, false, true);
+				List<UEBuildModule> RecheckModules = [];
+				Module.GetAllDependencyModules(RecheckModules, [], true, false, true);
 				Visited.ExceptWith(RecheckModules);
-				Logger.LogDebug("Found shorter chain for {Module} {Prev} -> {New}, rechecking {Count} already visited dependencies", Module.Name, ModuleToInfo[Module].IncludeChain.Count, CurrentChain.Count, RecheckModules.Count);
-				ModuleToInfo[Module].IncludeChain = CurrentChain.ToArray();
+				Logger.LogDebug("Found shorter chain for {Module} {Prev} -> {New}, rechecking {Count} already visited dependencies", Module.Name, moduleInfo.IncludeChain.Length, CurrentChain.Count, RecheckModules.Count);
+				moduleInfo.IncludeChain = [.. CurrentChain];
 			}
 			else if (Visited.Contains(Module))
 			{
@@ -105,8 +105,8 @@ namespace UnrealBuildTool.Modes
 
 			Visited.Add(Module);
 
-			List<UEBuildModule> TargetModules = new();
-			Module.GetAllDependencyModules(TargetModules, new(), true, false, true);
+			List<UEBuildModule> TargetModules = [];
+			Module.GetAllDependencyModules(TargetModules, [], true, false, true);
 			TargetModules.ForEach(x => AnalyzeModuleChains(x.Name, CurrentChain, Target, ModuleToInfo, Visited, Logger));
 		}
 
@@ -117,17 +117,17 @@ namespace UnrealBuildTool.Modes
 			DirectoryReference.CreateDirectory(Target.ReceiptFileName.Directory);
 
 			// Find the shortest path from the target to each module
-			HashSet<UEBuildModule> Visited = new();
-			Dictionary<UEBuildModule, ModuleInfo> ModuleToInfo = new Dictionary<UEBuildModule, ModuleInfo>();
+			HashSet<UEBuildModule> Visited = [];
+			Dictionary<UEBuildModule, ModuleInfo> ModuleToInfo = [];
 
 			if (Target.Rules.LaunchModuleName != null)
 			{
-				AnalyzeModuleChains(Target.Rules.LaunchModuleName, new List<string>() { "target" }, Target, ModuleToInfo, Visited, Logger);
+				AnalyzeModuleChains(Target.Rules.LaunchModuleName, ["target"], Target, ModuleToInfo, Visited, Logger);
 			}
 
 			foreach (string RootModuleName in Target.Rules.ExtraModuleNames)
 			{
-				AnalyzeModuleChains(RootModuleName, new List<string>() { "target" }, Target, ModuleToInfo, Visited, Logger);
+				AnalyzeModuleChains(RootModuleName, ["target"], Target, ModuleToInfo, Visited, Logger);
 			}
 
 			// Also enable all the plugin modules
@@ -137,7 +137,7 @@ namespace UnrealBuildTool.Modes
 				{
 					if (!ModuleToInfo.ContainsKey(Module))
 					{
-						AnalyzeModuleChains(Module.Name, new List<string>() { "target", Plugin.ReferenceChain, Plugin.File.GetFileName() }, Target, ModuleToInfo, Visited, Logger);
+						AnalyzeModuleChains(Module.Name, ["target", Plugin.ReferenceChain, Plugin.File.GetFileName()], Target, ModuleToInfo, Visited, Logger);
 					}
 				}
 			}
@@ -151,7 +151,7 @@ namespace UnrealBuildTool.Modes
 						if (!ModuleToInfo.ContainsKey(Module))
 						{
 							// quick hack to make allmodules always worse (empty entries are ignored when writing)
-							List<string> IncludeChain = Enumerable.Repeat(String.Empty, 1000).ToList();
+							List<string> IncludeChain = [.. Enumerable.Repeat(String.Empty, 1000)];
 							IncludeChain.Add("allmodules option");
 							if (Module.Rules.Plugin != null)
 							{
@@ -171,21 +171,20 @@ namespace UnrealBuildTool.Modes
 			foreach ((UEBuildModule SourceModule, ModuleInfo SourceModuleInfo) in ModuleToInfo)
 			{
 				SourceModuleInfo.OutwardRefs.Add(SourceModule);
-				SourceModule.GetAllDependencyModules(new List<UEBuildModule>(), SourceModuleInfo.OutwardRefs, false, false, false);
+				SourceModule.GetAllDependencyModules([], SourceModuleInfo.OutwardRefs, false, false, false);
 				SourceModuleInfo.OutwardRefs.Remove(SourceModule);
 			}
 
 			// Find the direct output dependencies of each module
 			foreach ((UEBuildModule SourceModule, ModuleInfo SourceModuleInfo) in ModuleToInfo)
 			{
-				SourceModuleInfo.UniqueOutwardRefs = new HashSet<UEBuildModule>(SourceModuleInfo.OutwardRefs);
+				SourceModuleInfo.UniqueOutwardRefs = [.. SourceModuleInfo.OutwardRefs];
 
 				foreach (UEBuildModule TargetModule in SourceModuleInfo.OutwardRefs)
 				{
-					HashSet<UEBuildModule> VisitedTargetModules = new HashSet<UEBuildModule>();
-					VisitedTargetModules.Add(SourceModule);
+					HashSet<UEBuildModule> VisitedTargetModules = [SourceModule];
 
-					List<UEBuildModule> DependencyModules = new List<UEBuildModule>();
+					List<UEBuildModule> DependencyModules = [];
 					TargetModule.GetAllDependencyModules(DependencyModules, VisitedTargetModules, false, false, false);
 					DependencyModules.Remove(TargetModule);
 
@@ -222,7 +221,7 @@ namespace UnrealBuildTool.Modes
 				}
 			}
 
-			HashSet<UEBuildModule> MissingModules = new HashSet<UEBuildModule>();
+			HashSet<UEBuildModule> MissingModules = [];
 			foreach (UEBuildBinary Binary in Target.Binaries)
 			{
 				long BinSize = 0;
@@ -236,8 +235,7 @@ namespace UnrealBuildTool.Modes
 				}
 				foreach (UEBuildModule Module in Binary.Modules)
 				{
-					ModuleInfo? ModuleInfo;
-					if (!ModuleToInfo.TryGetValue(Module, out ModuleInfo))
+					if (!ModuleToInfo.TryGetValue(Module, out ModuleInfo? ModuleInfo))
 					{
 						MissingModules.Add(Module);
 						continue;
@@ -254,7 +252,7 @@ namespace UnrealBuildTool.Modes
 				Logger.LogInformation("Missing module '{MissingModuleName}'", MissingModule.Name);
 			}
 
-			List<KeyValuePair<FileReference, BuildProductType>> AnalyzeProducts = new();
+			List<KeyValuePair<FileReference, BuildProductType>> AnalyzeProducts = [];
 
 			// Generate the dependency graph between modules
 			FileReference DependencyGraphFile = Target.ReceiptFileName.ChangeExtension(".Dependencies.gexf");
@@ -271,7 +269,7 @@ namespace UnrealBuildTool.Modes
 			// Write all the target stats as a text file
 			FileReference TextFile = Target.ReceiptFileName.ChangeExtension(".txt");
 			Logger.LogInformation("Writing module information to {TextFile}", TextFile);
-			using (StreamWriter Writer = new StreamWriter(TextFile.FullName))
+			using (StreamWriter Writer = new(TextFile.FullName))
 			{
 				Writer.WriteLine("All modules in {0}, ordered by number of indirect references", Target.TargetName);
 
@@ -295,23 +293,25 @@ namespace UnrealBuildTool.Modes
 			// Write all the target stats as a CSV file
 			FileReference CsvFile = Target.ReceiptFileName.ChangeExtension(".csv");
 			Logger.LogInformation("Writing module information to {CsvFile}", CsvFile);
-			using (StreamWriter Writer = new StreamWriter(CsvFile.FullName))
+			using (StreamWriter Writer = new(CsvFile.FullName))
 			{
-				List<string> Columns = new List<string>();
-				Columns.Add("Module");
-				Columns.Add("ShortestPath");
-				Columns.Add("NumUniqueInwardRefs");
-				Columns.Add("UniqueInwardRefs");
-				Columns.Add("NumRecursiveInwardRefs");
-				Columns.Add("RecursiveInwardRefs");
-				Columns.Add("NumUniqueOutwardRefs");
-				Columns.Add("UniqueOutwardRefs");
-				Columns.Add("NumRecursiveOutwardRefs");
-				Columns.Add("RecursiveOutwardRefs");
-				Columns.Add("ObjSize");
-				Columns.Add("ObjFiles");
-				Columns.Add("BinSize");
-				Columns.Add("BinFiles");
+				List<string> Columns =
+				[
+					"Module",
+					"ShortestPath",
+					"NumUniqueInwardRefs",
+					"UniqueInwardRefs",
+					"NumRecursiveInwardRefs",
+					"RecursiveInwardRefs",
+					"NumUniqueOutwardRefs",
+					"UniqueOutwardRefs",
+					"NumRecursiveOutwardRefs",
+					"RecursiveOutwardRefs",
+					"ObjSize",
+					"ObjFiles",
+					"BinSize",
+					"BinFiles",
+				];
 				Writer.WriteLine(String.Join(",", Columns));
 
 				foreach (ModuleInfo ModuleInfo in ModuleToInfo.Values.OrderByDescending(x => x.InwardRefs.Count).ThenBy(x => x.BinSize))
@@ -356,29 +356,20 @@ namespace UnrealBuildTool.Modes
 
 		private static void WriteDependencyGraph(UEBuildTarget Target, Dictionary<UEBuildModule, ModuleInfo> ModuleToInfo, FileReference FileName)
 		{
-			List<GraphNode> Nodes = new List<GraphNode>();
+			List<GraphNode> Nodes = [];
 
-			Dictionary<UEBuildModule, GraphNode> ModuleToNode = new Dictionary<UEBuildModule, GraphNode>();
+			Dictionary<UEBuildModule, GraphNode> ModuleToNode = [];
 			foreach (ModuleInfo ModuleInfo in ModuleToInfo.Values)
 			{
-				GraphNode Node = new GraphNode(ModuleInfo.Module.Name);
+				GraphNode Node = new(ModuleInfo.Module.Name);
 
-				long Size;
-				if (Target.ShouldCompileMonolithic())
-				{
-					Size = ModuleInfo.ObjSize;
-				}
-				else
-				{
-					Size = ModuleInfo.BinSize;
-				}
-
+				long Size = Target.ShouldCompileMonolithic() ? ModuleInfo.ObjSize : ModuleInfo.BinSize;
 				Node.Size = 1.0f + (Size / (50.0f * 1024.0f * 1024.0f));
 				Nodes.Add(Node);
 				ModuleToNode[ModuleInfo.Module] = Node;
 			}
 
-			List<GraphEdge> Edges = new List<GraphEdge>();
+			List<GraphEdge> Edges = [];
 			foreach ((UEBuildModule SourceModule, ModuleInfo SourceModuleInfo) in ModuleToInfo)
 			{
 				GraphNode SourceNode = ModuleToNode[SourceModule];
@@ -386,12 +377,12 @@ namespace UnrealBuildTool.Modes
 				{
 					ModuleInfo TargetModuleInfo = ModuleToInfo[TargetModule];
 
-					GraphNode? TargetNode;
-					if (ModuleToNode.TryGetValue(TargetModule, out TargetNode))
+					if (ModuleToNode.TryGetValue(TargetModule, out GraphNode? TargetNode))
 					{
-						GraphEdge Edge = new GraphEdge(SourceNode, TargetNode);
-						Edge.Thickness = TargetModuleInfo.InwardRefs.Count;
-						Edges.Add(Edge);
+						Edges.Add(new(SourceNode, TargetNode)
+						{
+							Thickness = TargetModuleInfo.InwardRefs.Count
+						});
 					}
 				}
 			}
@@ -401,10 +392,10 @@ namespace UnrealBuildTool.Modes
 
 		private static void WriteShortestPathGraph(UEBuildTarget Target, Dictionary<UEBuildModule, ModuleInfo> ModuleToInfo, FileReference FileName)
 		{
-			Dictionary<string, GraphNode> NameToNode = new Dictionary<string, GraphNode>(StringComparer.Ordinal);
+			Dictionary<string, GraphNode> NameToNode = new(StringComparer.Ordinal);
 
-			HashSet<(GraphNode, GraphNode)> EdgesSet = new HashSet<(GraphNode, GraphNode)>();
-			List<GraphEdge> Edges = new List<GraphEdge>();
+			HashSet<(GraphNode, GraphNode)> EdgesSet = [];
+			List<GraphEdge> Edges = [];
 
 			foreach ((UEBuildModule Module, ModuleInfo ModuleInfo) in ModuleToInfo)
 			{
@@ -413,30 +404,28 @@ namespace UnrealBuildTool.Modes
 				GraphNode? PrevNode = null;
 				foreach (string Part in Parts)
 				{
-					GraphNode? NextNode;
-					if (!NameToNode.TryGetValue(Part, out NextNode))
+					if (!NameToNode.TryGetValue(Part, out GraphNode? NextNode))
 					{
 						NextNode = new GraphNode(Part);
 						NameToNode[Part] = NextNode;
 					}
 					if (PrevNode != null && EdgesSet.Add((PrevNode, NextNode)))
 					{
-						GraphEdge Edge = new GraphEdge(PrevNode, NextNode);
-						Edges.Add(Edge);
+						Edges.Add(new(PrevNode, NextNode));
 					}
 					PrevNode = NextNode;
 				}
 			}
 
-			GraphVisualization.WriteGraphFile(FileName, $"Module dependency graph for {Target.TargetName}", NameToNode.Values.ToList(), Edges);
+			GraphVisualization.WriteGraphFile(FileName, $"Module dependency graph for {Target.TargetName}", [.. NameToNode.Values], Edges);
 		}
 
 		private static HashSet<UEBuildModule> GetDirectDependencyModules(UEBuildModule Module)
 		{
-			HashSet<UEBuildModule> ReferencedModules = new HashSet<UEBuildModule>();
-			Module.GetAllDependencyModules(new List<UEBuildModule>(), ReferencedModules, true, false, false);
+			HashSet<UEBuildModule> ReferencedModules = [];
+			Module.GetAllDependencyModules([], ReferencedModules, true, false, false);
 
-			HashSet<UEBuildModule> Modules = new HashSet<UEBuildModule>(Module.GetDirectDependencyModules());
+			HashSet<UEBuildModule> Modules = [.. Module.GetDirectDependencyModules()];
 			Modules.ExceptWith(ReferencedModules);
 			return Modules;
 		}
