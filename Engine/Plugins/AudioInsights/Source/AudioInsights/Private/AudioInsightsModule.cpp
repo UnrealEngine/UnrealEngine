@@ -99,7 +99,10 @@ namespace UE::Audio::Insights
 			DashboardFactory.Reset();
 
 			IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, TraceModule.Get());
+			TraceModule.Reset();
+
 			IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, RewindDebuggerExtension.Get());
+			RewindDebuggerExtension.Reset();
 		}
 	}
 
