@@ -119,7 +119,7 @@ public:
 	UWorld* GetWorld() const;
 	float GetWorldTime() const;
 	ERHIFeatureLevel::Type GetFeatureLevel() const;
-	UNiagaraComponent* GetPreviewComponent() const { return PreviewComponent; }
+	UNiagaraComponent* GetPreviewComponent() const;
 	UNiagaraSystem* GetNiagaraSystem() const;
 	UNiagaraBakerSettings* GetBakerSettings() const { return NiagaraSystem->GetBakerSettings(); }
 	const UNiagaraBakerSettings* GetBakerGeneratedSettings() const { return NiagaraSystem->GetBakerGeneratedSettings(); }
@@ -139,9 +139,9 @@ public:
 
 private:
 	TObjectPtr<UNiagaraSystem> NiagaraSystem = nullptr;
-	TObjectPtr<UNiagaraComponent> PreviewComponent = nullptr;
-	TSharedPtr<FAdvancedPreviewScene> AdvancedPreviewScene;
-	TObjectPtr<USceneCaptureComponent2D> SceneCaptureComponent = nullptr;
+	mutable TObjectPtr<UNiagaraComponent> PreviewComponent = nullptr;
+	mutable TSharedPtr<FAdvancedPreviewScene> AdvancedPreviewScene;
+	mutable TObjectPtr<USceneCaptureComponent2D> SceneCaptureComponent = nullptr;
 
 	mutable TObjectPtr<UNiagaraComponent> SimCachePreviewComponent = nullptr;
 	mutable TSharedPtr<FAdvancedPreviewScene> SimCacheAdvancedPreviewScene;

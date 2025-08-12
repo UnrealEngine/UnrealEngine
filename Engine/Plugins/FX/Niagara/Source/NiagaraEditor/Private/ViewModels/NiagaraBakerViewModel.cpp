@@ -40,9 +40,6 @@ void FNiagaraBakerViewModel::Initialize(TWeakPtr<FNiagaraSystemViewModel> InWeak
 
 	UNiagaraSystem* NiagaraSystem = WeakSystemViewModel.Pin()->GetPreviewComponent()->GetAsset();
 	BakerRenderer.Reset(new FNiagaraBakerRenderer(NiagaraSystem));
-
-	Widget = SNew(SNiagaraBakerWidget)
-		.WeakViewModel(this->AsShared());
 }
 
 void FNiagaraBakerViewModel::SetDisplayTimeFromNormalized(float NormalizeTime)
@@ -64,6 +61,12 @@ void FNiagaraBakerViewModel::SetDisplayTimeFromNormalized(float NormalizeTime)
 
 TSharedPtr<class SWidget> FNiagaraBakerViewModel::GetWidget()
 {
+	if (!Widget.IsValid())
+	{
+		Widget = SNew(SNiagaraBakerWidget)
+			.WeakViewModel(this->AsShared());
+	}
+
 	return Widget;
 }
 
