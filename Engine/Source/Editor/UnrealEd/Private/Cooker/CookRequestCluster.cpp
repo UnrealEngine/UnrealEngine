@@ -2615,9 +2615,14 @@ void FRequestCluster::FQueryVertexBatch::Send()
 					EAsyncQueryStatus::AsyncRequested))
 				{
 					FFetchPlatformData& FetchPlatformData = ThreadSafeOnlyVars.FetchPlatforms[PlatformIndex];
-					FPackagePlatformData& PackagePlatformData = Vertex->GetPackageData()->FindOrAddPlatformData(FetchPlatformData.Platform);
+					EWhereCooked WhereCooked = EWhereCooked::ThisSession;
+					if (FetchPlatformData.Platform)
+					{
+						FPackagePlatformData& PackagePlatformData = Vertex->GetPackageData()->FindOrAddPlatformData(FetchPlatformData.Platform);
+						WhereCooked = PackagePlatformData.GetWhereCooked();
+					}
 
-					PlatformDatas[PlatformIndex].PackageIds.Add(FPackageIncrementalCookId{ Pair.Key, PackagePlatformData.GetWhereCooked() });
+					PlatformDatas[PlatformIndex].PackageIds.Add(FPackageIncrementalCookId{ Pair.Key, WhereCooked });
 					++NumAddedRequests;
 				}
 			}
