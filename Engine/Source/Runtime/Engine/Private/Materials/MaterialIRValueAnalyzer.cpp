@@ -614,7 +614,7 @@ static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer,
 
 static void AnalyzeUniformParameter(FMaterialIRValueAnalyzer& Analyzer, MIR::FUniformParameter* Parameter)
 {
-	if (Parameter->Type.IsTexture2D())
+	if (Parameter->Type.IsTexture())
 	{
 		AnalyzeTextureUniformParameter(Analyzer, Parameter);
 	}

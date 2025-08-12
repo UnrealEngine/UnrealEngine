@@ -17,7 +17,7 @@ const TCHAR* TypeKindToString(ETypeKind Kind)
 		case ETypeKind::Primitive: return TEXT("Primitive");
 		case ETypeKind::Aggregate: return TEXT("Aggregate");
 		case ETypeKind::ShadingModel: return TEXT("ShadingModel");
-		case ETypeKind::Texture2D: return TEXT("Texture2D");
+		case ETypeKind::Texture: return TEXT("Texture");
 		case ETypeKind::ParameterCollection: return TEXT("ParameterCollection");
 		case ETypeKind::SubstrateData: return TEXT("SubstrateData");
 		case ETypeKind::VTPageTableResult: return TEXT("VTPageTableResult");
@@ -96,7 +96,11 @@ FType FType::FromMaterialValueType(EMaterialValueType Type)
 		case MCT_Float2: return FType::MakeFloatVector(2);
 		case MCT_Float3: return FType::MakeFloatVector(3);
 		case MCT_Float4: return FType::MakeFloatVector(4);
-		case MCT_Texture2D: return FType::MakeTexture2D();
+		case MCT_Texture2D: return FType::MakeTexture();
+		case MCT_TextureCube: return FType::MakeTexture();
+		case MCT_Texture2DArray: return FType::MakeTexture();
+		case MCT_TextureCubeArray: return FType::MakeTexture();
+		case MCT_VolumeTexture: return FType::MakeTexture();
 		case MCT_StaticBool: return FType::MakeBoolScalar();
 		case MCT_UInt1: return FType::MakeIntScalar();
 		case MCT_UInt2: return FType::MakeIntVector(2);
@@ -122,7 +126,7 @@ FType FType::FromMaterialParameterType(EMaterialParameterType Type)
 		case EMaterialParameterType::Scalar: return FType::MakeFloatScalar();
 		case EMaterialParameterType::Vector: return FType::MakeFloatVector(4);
 		case EMaterialParameterType::DoubleVector: return FType::MakeDoubleVector(4);
-		case EMaterialParameterType::Texture: return FType::MakeTexture2D();
+		case EMaterialParameterType::Texture: return FType::MakeTexture();
 		case EMaterialParameterType::TextureCollection: UE_MIR_TODO();
 		case EMaterialParameterType::ParameterCollection: UE_MIR_TODO();
 		case EMaterialParameterType::Font: UE_MIR_TODO();
@@ -183,10 +187,10 @@ FType FType::MakeShadingModel()
 	return Type;
 }
 
-FType FType::MakeTexture2D()
+FType FType::MakeTexture()
 {
 	FType Type{};
-	Type.Kind = ETypeKind::Texture2D;
+	Type.Kind = ETypeKind::Texture;
 	return Type;
 }
 
@@ -201,7 +205,8 @@ FType FType::MakeVTPageTableResult()
 {
 	FType Type{};
 	Type.Kind = ETypeKind::VTPageTableResult;
-	return Type;}
+	return Type;
+}
 
 FString FType::GetSpelling() const
 {

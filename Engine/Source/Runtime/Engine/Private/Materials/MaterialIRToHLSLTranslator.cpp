@@ -712,7 +712,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 
 	void LowerUniformParameter(const MIR::FUniformParameter* UniformParameter)
 	{
-		if (UniformParameter->Type.IsTexture2D())
+		if (UniformParameter->Type.IsTexture())
 		{
 			UTexture* TextureObject = GetTextureFromUniformParameter(UniformParameter);
 			check(TextureObject);
@@ -1679,7 +1679,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			Printer << TEXTVIEW("(");
 		}
 
-		checkf(TextureRead->TextureObject->Type.IsTexture2D(), TEXT("Invalid texture object type"));
+		checkf(TextureRead->TextureObject->Type.IsTexture(), TEXT("Invalid texture object type"));
 
 		if (IsVirtualSamplerType(TextureRead->SamplerType))
 		{

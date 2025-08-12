@@ -630,7 +630,7 @@ FValueRef FEmitter::CheckIsMatrix(FValueRef Value)
 
 FValueRef FEmitter::CheckIsTexture(FValueRef Value)
 {
-	if (Value.IsValid() && !Value->Type.IsTexture2D())
+	if (Value.IsValid() && !Value->Type.IsTexture())
 	{
 		Errorf(Value, TEXT("Expected a texture value, got a '%s' instead."), *Value->Type.GetSpelling());
 		return Value.ToPoison();
@@ -969,7 +969,7 @@ FValueRef FEmitter::ShadingModel(EMaterialShadingModel Id)
 
 FValueRef FEmitter::TextureObject(UTexture* Texture, EMaterialSamplerType SamplerType)
 {
-	FTextureObject Proto = MakePrototype<FTextureObject>(FType::MakeTexture2D());
+	FTextureObject Proto = MakePrototype<FTextureObject>(FType::MakeTexture());
 	Proto.Texture = Texture;
 	Proto.SamplerType = SamplerType;
 	return EmitPrototype(*this, Proto);
@@ -1030,7 +1030,7 @@ FValueRef FEmitter::Parameter(FName Name, FMaterialParameterMetadata& Metadata, 
 		case EMaterialParameterType::Texture:
 		case EMaterialParameterType::Font:
 		{
-			FUniformParameter Prototype = MakePrototype<FUniformParameter>(FType::MakeTexture2D());
+			FUniformParameter Prototype = MakePrototype<FUniformParameter>(FType::MakeTexture());
 			Prototype.ParameterIdInModule = RegisterParameter(Module, Info, Metadata);
 			Prototype.SamplerType = SamplerType;
 			return EmitPrototype(*this, Prototype);

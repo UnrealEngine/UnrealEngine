@@ -1379,7 +1379,7 @@ static FValueRef BuildTextureObjectParameter(MIR::FEmitter& Em, UMaterialExpress
 	}
 
 	FValueRef ParameterValue = Em.Parameter(Expr->GetParameterName(), Param, Expr->SamplerType);
-	if (!ParameterValue->Type.IsTexture2D())
+	if (!ParameterValue->Type.IsTexture())
 	{
 		Em.Error(TEXT("Parameter is not a texture"));
 		return nullptr;
@@ -1523,7 +1523,7 @@ void UMaterialExpressionFontSampleParameter::Build(MIR::FEmitter& Em)
 		GetParameterValue(ParameterMetaData);
 
 		FValueRef TextureParameter = Em.Parameter(ParameterName, ParameterMetaData, ExpectedSamplerType);
-		if (!TextureParameter->Type.IsTexture2D())
+		if (!TextureParameter->Type.IsTexture())
 		{
 			Em.Error(TEXT("Parameter is not a texture"));
 			return;
