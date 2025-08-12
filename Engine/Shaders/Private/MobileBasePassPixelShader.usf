@@ -767,7 +767,7 @@ void Main(
 			Export.Roughness,
 			Export.Anisotropy,
 			Export.SubsurfaceColor,
-			Export.SubsurfaceProfileID,
+			Export.SubsurfaceProfileIDFloat,
 			0.0f,					// Dither
 			Export.ShadingModelID
 		);
