@@ -301,12 +301,13 @@ bool APlayerController::IsLocalController() const
 		checkSlow(!bIsLocalPlayerController);
 		return false;
 	}
-	
+
 	// Fast path if we have this bool set.
 	if (bIsLocalPlayerController)
 	{
 		return true;
 	}
+
 
 	ENetMode NetMode = GetNetMode();
 	if (NetMode == NM_DedicatedServer)
@@ -315,6 +316,22 @@ bool APlayerController::IsLocalController() const
 		checkSlow(!bIsLocalPlayerController);
 		return false;
 	}
+
+		
+	// If the NetDriver is already gone (e.g., seamless travel back to standalone/PIE teardown),
+	// classify "local" by presence of a ULocalPlayer on this machine. Remote clients' PCs on a listen
+	// server do NOT have a ULocalPlayer, but true clients and the listen host do.
+	if (GetNetDriver() == nullptr)
+	{
+		const bool bHasLocalPlayer = Cast<ULocalPlayer>(Player) != nullptr;
+		if (bHasLocalPlayer)
+		{
+			bIsLocalPlayerController = true;
+			return true;
+		}
+		return false;
+	}
+
 
 	if (NetMode == NM_Client || NetMode == NM_Standalone)
 	{
@@ -325,7 +342,6 @@ bool APlayerController::IsLocalController() const
 
 	return bIsLocalPlayerController;
 }
-
 
 void APlayerController::FailedToSpawnPawn()
 {
