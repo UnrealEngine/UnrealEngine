@@ -20,12 +20,9 @@ namespace UE::Editor::DataStorage
 {
 	void SHierarchyViewer::Construct(
 		const FArguments& InArgs,
-		const UScriptStruct* InHierarchyDataColumnType,
-		TFunction<RowHandle(const void*, const UScriptStruct*)> InGetRowHandleFn)
+		TSharedPtr<IHierarchyViewerDataInterface> InHierarchyInterface)
 	{
-		checkf(InHierarchyDataColumnType != nullptr, TEXT("Nullptr ParentColumnType"));
-		HierarchyColumnType = InHierarchyDataColumnType;
-		GetParentFromColumnFn = MoveTemp(InGetRowHandleFn);
+		HierarchyInterface = MoveTemp(InHierarchyInterface);
 		OnSelectionChanged = InArgs._OnSelectionChanged;
 		EmptyRowsMessage = InArgs._EmptyRowsMessage;
 		DefaultExpansionState = InArgs._DefaultExpansionState;
@@ -125,13 +122,14 @@ namespace UE::Editor::DataStorage
 
 	TableViewerItemPtr SHierarchyViewer::GetParentRow(TableViewerItemPtr InItem) const
 	{
-		if (const void* ParentColumn = Model->GetDataStorageInterface()->GetColumnData(InItem, HierarchyColumnType))
+		// To work around unreliable query stack update timings, in case the widget queries parents before the top level rows node has updated
+		// but after the hierarchies themselves have updated since HierarchyInterface directly queries TEDS. 
+		if (TopLevelRows.Contains(InItem) || !HierarchyInterface)
 		{
-			RowHandle ParentRow = GetParentFromColumnFn(ParentColumn, HierarchyColumnType);
-			return FTedsRowHandle(ParentRow);
+			return FTedsRowHandle(InvalidRowHandle);
 		}
-
-		return FTedsRowHandle(InvalidRowHandle);
+		
+		return FTedsRowHandle(HierarchyInterface->GetParent(*Model->GetDataStorageInterface(), InItem));
 	}
 
 	void SHierarchyViewer::CreateInternalWidget()
@@ -194,9 +192,9 @@ namespace UE::Editor::DataStorage
 		RefreshColumnWidgets();
 	}
 
-	void SHierarchyViewer::AddCustomColumn(const TSharedRef<FTedsTableViewerColumn>& InColumn)
+	void SHierarchyViewer::AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn)
 	{
-		Model->AddCustomColumn(InColumn);
+		Model->AddCustomRowWidget(InColumn);
 		RefreshColumnWidgets();
 	}
 
@@ -259,6 +257,7 @@ namespace UE::Editor::DataStorage
 		TreeView->SetItemExpansion(InItem, DefaultExpansionState.Get() == EExpansionState::Expanded);
 
 		return SNew(SHierarchyViewerRow, OwnerTable, Model.ToSharedRef())
+				.Padding(FMargin(0))
 				.Item(InItem);
 	}
 } // namespace UE::Editor::DataStorage

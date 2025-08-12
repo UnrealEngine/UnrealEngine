@@ -83,6 +83,9 @@ namespace UE::Editor::DataStorage
 
 	void STedsTileViewer::CreateTileWidgetConstructor()
 	{
+		// Empty the Model's columns
+		Model->SetColumns(TArray<TWeakObjectPtr<const UScriptStruct>>());
+
 		// We're going to use a custom column to represent our tile so we can use FTedsTableViewerModel with STileView which doesn't have the concept
 		// of columns
 		TSharedPtr<FTedsTableViewerColumn> Column;
@@ -111,7 +114,7 @@ namespace UE::Editor::DataStorage
 
 		if (Column)
 		{
-			Model->AddCustomColumn(Column.ToSharedRef());
+			Model->AddCustomRowWidget(Column.ToSharedRef());
 		}
 	}
 
@@ -163,6 +166,19 @@ namespace UE::Editor::DataStorage
 	bool STedsTileViewer::IsSelectedExclusively(RowHandle InRow) const
 	{
 		return IsSelected(InRow) && TileView->GetNumItemsSelected() == 1;
+	}
+
+	void STedsTileViewer::SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns)
+	{
+		// We aren't using columns in the traditional way, so all we have to do is update our columns list and re-create the tile constructor
+		Columns = InColumns;
+		CreateTileWidgetConstructor();
+	}
+
+	void STedsTileViewer::AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn)
+	{
+		// The Tile Viewer doesn't have traditional columns, so adding a custom column is ambiguous (where should the column be placed?)
+		ensureMsgf(false, TEXT("Adding custom columns is currently not supported in the Tile Viewer!"));
 	}
 
 	TSharedRef<ITableRow> STedsTileViewer::MakeTileWidget(TableViewerItemPtr InItem,

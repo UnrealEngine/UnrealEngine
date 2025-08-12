@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "HierarchyViewerIntefaces.h"
 #include "ITedsTableViewer.h"
 #include "DataStorage/Handles.h"
 #include "TedsRowFilterNode.h"
@@ -90,14 +91,13 @@ namespace UE::Editor::DataStorage
 		
 		TEDSTABLEVIEWER_API void Construct(
 			const FArguments& InArgs,
-			const UScriptStruct* InHierarchyDataColumnType,
-			TFunction<RowHandle(const void*, const UScriptStruct*)> InGetRowHandleFn);
+			TSharedPtr<IHierarchyViewerDataInterface> InHierarchyInterface);
 
 		// Clear the current list of columns being displayed and set it to the given list
-		TEDSTABLEVIEWER_API void SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& Columns);
+		TEDSTABLEVIEWER_API virtual void SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& Columns) override;
 
 		// Add a custom column to display in the table viewer, that doesn't necessarily map to a Teds column
-		TEDSTABLEVIEWER_API void AddCustomColumn(const TSharedRef<FTedsTableViewerColumn>& InColumn);
+		TEDSTABLEVIEWER_API virtual void AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn) override;
 
 		// Execute the given callback for each row that is selected in the table viewer
 		TEDSTABLEVIEWER_API virtual void ForEachSelectedRow(TFunctionRef<void(RowHandle)> InCallback) const override;
@@ -168,11 +168,8 @@ namespace UE::Editor::DataStorage
 		// The cached list of top level rows
 		TArray<TableViewerItemPtr> TopLevelRows;
 
-		// Column type that holds hierarchy information for the row
-		const UScriptStruct* HierarchyColumnType = nullptr;
-
-		// Function to get the parent from a the HierarchyColumnType of the row
-		TFunction<RowHandle(const void*, const UScriptStruct*)> GetParentFromColumnFn;
+		// Hierarchy data that is used to extract information about the parent of a row
+		TSharedPtr<IHierarchyViewerDataInterface> HierarchyInterface;
 
 	};
 }

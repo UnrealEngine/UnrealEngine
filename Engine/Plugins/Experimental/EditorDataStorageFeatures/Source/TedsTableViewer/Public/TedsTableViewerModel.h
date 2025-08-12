@@ -70,7 +70,7 @@ namespace UE::Editor::DataStorage
 		TEDSTABLEVIEWER_API void SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns);
 
 		// Add a custom column to display in the table viewer, that doesn't necessarily map to a Teds column
-		TEDSTABLEVIEWER_API void AddCustomColumn(const TSharedRef<FTedsTableViewerColumn>& InColumn);
+		TEDSTABLEVIEWER_API void AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn);
 
 		TEDSTABLEVIEWER_API ICoreProvider* GetDataStorageInterface() const;
 

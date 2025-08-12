@@ -39,11 +39,12 @@ void SActorComponentTreeWidget::Construct(
 		FHierarchyRowNode::ESyncFlags::IncrementWhenDifferent);
 	
 	TSharedPtr<QueryStack::IRowNode> HierarchyRowNodePtr = HierarchyRowNode.ToSharedPtr();
+
+	TSharedPtr<FHierarchyViewerLegacyData> HierarchyData = MakeShared<FHierarchyViewerLegacyData>(HierarchyStruct, MoveTemp(GetParentRowFromColumnPredicate));
 	
 	TSharedRef<SHierarchyViewer> HierarchyViewer =
 		SNew(SHierarchyViewer,
-			HierarchyStruct,
-			MoveTemp(GetParentRowFromColumnPredicate))
+			MoveTemp(HierarchyData))
 			.AllNodeProvider(HierarchyRowNode)
 			.TopLevelNodeProvider(TopLevelRowProvider)
 			.EmptyRowsMessage(LOCTEXT("EmptyRowsMessage", "The provided query has no results."))

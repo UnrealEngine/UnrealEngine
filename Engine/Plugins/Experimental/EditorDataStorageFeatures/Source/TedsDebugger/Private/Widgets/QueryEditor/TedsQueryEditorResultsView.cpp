@@ -108,7 +108,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 
 		if(RowHandleColumn)
 		{
-			TableViewer->AddCustomColumn(RowHandleColumn.ToSharedRef());
+			TableViewer->AddCustomRowWidget(RowHandleColumn.ToSharedRef());
 		}
 	}
 
@@ -150,7 +150,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 				// Since setting the columns clears all columns, we are going to re-add the custom column back
 				if(RowHandleColumn)
 				{
-					TableViewer->AddCustomColumn(RowHandleColumn.ToSharedRef());
+					TableViewer->AddCustomRowWidget(RowHandleColumn.ToSharedRef());
 				}
 		
 				// Mass doesn't like empty queries, so we only set it if there are actual conditions

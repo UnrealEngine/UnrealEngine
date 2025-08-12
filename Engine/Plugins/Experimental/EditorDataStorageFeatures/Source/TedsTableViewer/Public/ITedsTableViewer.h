@@ -8,6 +8,8 @@ namespace ESelectInfo { enum Type : int; }
 
 namespace UE::Editor::DataStorage
 {
+	class FTedsTableViewerColumn;
+
 	// Interface for all types of TEDS table viewers
     class ITableViewer
     {
@@ -36,6 +38,13 @@ namespace UE::Editor::DataStorage
 
     	// Get if a specific row is selected exclusively
     	virtual bool IsSelectedExclusively(RowHandle InRow) const = 0;
+
+    	// Add a custom per-row widget to the table viewer (that doesn't necessarily map to a TEDS column)
+    	// This usually means a new column for column-based views
+    	virtual void AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InRowWidgetFactory) = 0;
+
+    	// Clear the current list of columns being displayed and set it to the given list
+    	virtual void SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& Columns) = 0;
    
     	virtual ~ITableViewer() = default;
     };

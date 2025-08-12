@@ -166,9 +166,9 @@ namespace UE::Editor::DataStorage
 		RefreshColumnWidgets();
 	}
 
-	void STedsTableViewer::AddCustomColumn(const TSharedRef<FTedsTableViewerColumn>& InColumn)
+	void STedsTableViewer::AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn)
 	{
-		Model->AddCustomColumn(InColumn);
+		Model->AddCustomRowWidget(InColumn);
 		RefreshColumnWidgets();
 	}
 
