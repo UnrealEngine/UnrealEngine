@@ -1087,15 +1087,25 @@ void FSpline::SetOrientation(int32 Index, const FQuat& InOrientation)
 		return;
 	}
 	
+	// Work backwards to compute the rotation that is currently being applied.
+	const FQuat RelativeRotation = InOrientation * GetOrientation(Index).Inverse();
+	
 	// Store rotation which transforms the world up vector to the local up vector.
 	SetRotation(Index, FQuat::FindBetween(FVector::UpVector, InOrientation.GetUpVector()));
 
 	// Align tangents with rotation, preserving magnitude.
-	const float InTangentMag = GetInTangent(Index).Length();
-	const float OutTangentMag = GetOutTangent(Index).Length();
-	const FVector NewTangent = InOrientation.GetForwardVector().GetSafeNormal();
-	SetInTangent(Index, InTangentMag * NewTangent);
-	SetOutTangent(Index, OutTangentMag * NewTangent);
+	const FVector OldInTangent = GetInTangent(Index);
+	const FVector OldInTangentDirection = OldInTangent.GetSafeNormal();
+	const float InTangentMag = OldInTangent.Length();
+	const FVector NewInTangentDirection = RelativeRotation.RotateVector(OldInTangentDirection);
+	
+	const FVector OldOutTangent = GetOutTangent(Index);
+	const FVector OldOutTangentDirection = OldOutTangent.GetSafeNormal();
+	const float OutTangentMag = OldOutTangent.Length();
+	const FVector NewOutTangentDirection = RelativeRotation.RotateVector(OldOutTangentDirection);
+	
+	SetInTangent(Index, InTangentMag * NewInTangentDirection);
+	SetOutTangent(Index, OutTangentMag * NewOutTangentDirection);
 }
 
 FVector FSpline::Evaluate(float Param) const

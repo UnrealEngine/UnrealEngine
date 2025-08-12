@@ -1270,15 +1270,24 @@ void USplineComponent::SetQuaternionAtSplinePoint(int32 PointIndex, const FQuat&
 		const FQuat Quat = (CoordinateSpace == ESplineCoordinateSpace::World) ?
 			GetComponentTransform().InverseTransformRotation(InQuaternion) : InQuaternion;
 
+		// Work backwards to compute the rotation that is currently being applied.
+		const FQuat RelativeQuat = InQuaternion * GetQuaternionAtSplinePoint(PointIndex, ESplineCoordinateSpace::Local).Inverse();
+
 		// Align up vector with rotation
-		FVector UpVector = Quat.GetUpVector();
-		SetUpVectorAtSplinePoint(PointIndex, UpVector, ESplineCoordinateSpace::Local, false);
+		SetUpVectorAtSplinePoint(PointIndex, Quat.GetUpVector(), ESplineCoordinateSpace::Local, false);
 
 		// Align tangents with rotation, preserving magnitude.
-		const float ArriveTangentMag = GetArriveTangentAtSplinePoint(PointIndex, ESplineCoordinateSpace::Local).Length();
-		const float LeaveTangentMag = GetLeaveTangentAtSplinePoint(PointIndex, ESplineCoordinateSpace::Local).Length();
-		const FVector NewTangent = Quat.GetForwardVector().GetSafeNormal();
-		SetTangentsAtSplinePoint(PointIndex, ArriveTangentMag * NewTangent, LeaveTangentMag * NewTangent, ESplineCoordinateSpace::Local, false);
+		const FVector OldArriveTangent = GetArriveTangentAtSplinePoint(PointIndex, ESplineCoordinateSpace::Local);
+		const FVector OldArriveTangentDirection = OldArriveTangent.GetSafeNormal();
+		const float ArriveTangentMag = OldArriveTangent.Length();
+		const FVector NewArriveTangent = ArriveTangentMag * RelativeQuat.RotateVector(OldArriveTangentDirection);
+		
+		const FVector OldLeaveTangent = GetLeaveTangentAtSplinePoint(PointIndex, ESplineCoordinateSpace::Local);
+		const FVector OldLeaveTangentDirection = OldLeaveTangent.GetSafeNormal();
+		const float LeaveTangentMag = OldLeaveTangent.Length();
+		const FVector NewLeaveTangent = LeaveTangentMag * RelativeQuat.RotateVector(OldLeaveTangentDirection);
+				
+		SetTangentsAtSplinePoint(PointIndex, NewArriveTangent, NewLeaveTangent, ESplineCoordinateSpace::Local, false);
 
 		if (bUpdateSpline)
 		{
