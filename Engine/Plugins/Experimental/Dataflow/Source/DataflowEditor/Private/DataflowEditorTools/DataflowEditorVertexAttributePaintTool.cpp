@@ -819,11 +819,11 @@ void UDataflowEditorVertexAttributePaintTool::OnBeginStroke(const FRay& WorldRay
 
 	UpdateBrushPosition(WorldRay);
 
-	PaintBrushOpProperties->Strength = 1.0f; // Attribute painting only need the attribute value 
 	if (PaintBrushOpProperties)
 	{
 		PaintBrushOpProperties->AttributeValue = ToolProperties->BrushProperties.AttributeValue;
 		PaintBrushOpProperties->EditOperation = ToolProperties->BrushProperties.BrushMode;
+		PaintBrushOpProperties->Strength = 1.0f; // Attribute painting only need the attribute value 
 	}
 	if (EraseBrushOpProperties)
 	{
