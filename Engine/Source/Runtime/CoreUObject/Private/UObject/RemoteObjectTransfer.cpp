@@ -916,6 +916,9 @@ UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, const FUObje
 	}
 #endif
 
+	// Notify that objects have been migrated from a remote server
+	OnObjectsReceivedDelegate.Broadcast(ReceivedObjects, MigrationContext);
+
 	// Set the ownership to the correct server id
 	for (UObject* ReceivedObject : ReceivedObjects)
 	{
@@ -930,9 +933,6 @@ UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, const FUObje
 			IsBorrowed(ReceivedObject) ? TEXT("") : TEXT("not"));
 #endif
 	}
-
-	// Notify that objects have been migrated from a remote server
-	OnObjectsReceivedDelegate.Broadcast(ReceivedObjects, MigrationContext);
 
 	// do any existing requests require any of the objects in this hierarchy?
 	// if so, we can now update the canonical root id
