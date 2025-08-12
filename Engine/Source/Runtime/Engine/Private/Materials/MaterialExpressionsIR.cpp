@@ -219,7 +219,9 @@
 #include "Materials/MaterialExpressionTextureProperty.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
+#include "Materials/MaterialExpressionTextureSampleParameter2DArray.h"
 #include "Materials/MaterialExpressionTextureSampleParameterCube.h"
+#include "Materials/MaterialExpressionTextureSampleParameterVolume.h"
 #include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
 #include "Materials/MaterialExpressionTime.h"
 #include "Materials/MaterialExpressionTransform.h"
@@ -1386,24 +1388,44 @@ static FValueRef BuildTextureObjectParameter(MIR::FEmitter& Em, UMaterialExpress
 	return ParameterValue;
 }
 
-void UMaterialExpressionTextureSampleParameter::Build(MIR::FEmitter& Em)
+static void BuildTextureSampleParameter(MIR::FEmitter& Em, UMaterialExpressionTextureSampleParameter* Expr)
 {
 	FString ErrorMessage;
-	if (!TextureIsValid(Texture, ErrorMessage))
+	if (!Expr->TextureIsValid(Expr->Texture, ErrorMessage))
 	{
 		Em.Error(ErrorMessage);
 		return;
 	}
-	FValueRef ParameterValue = BuildTextureObjectParameter(Em, this);
+	FValueRef ParameterValue = BuildTextureObjectParameter(Em, Expr);
 	UE_MIR_CHECKPOINT(Em);
-	BuildTextureSampleExpression(Em, this, ParameterValue, Texture->GetMaterialType());
+	BuildTextureSampleExpression(Em, Expr, ParameterValue, Expr->Texture->GetMaterialType());
+}
+
+void UMaterialExpressionTextureSampleParameter::Build(MIR::FEmitter& Em)
+{
+	BuildTextureSampleParameter(Em, this);
+}
+
+static void BuildTextureSampleParameterWithCoordinatesInput(MIR::FEmitter& Em, UMaterialExpressionTextureSampleParameter* Expr)
+{
+	Em.Input(&Expr->Coordinates); // Cubemap, 2DArray, and Volume sampling requires coordinates input specified
+	UE_MIR_CHECKPOINT(Em);
+	BuildTextureSampleParameter(Em, Expr);
 }
 
 void UMaterialExpressionTextureSampleParameterCube::Build(MIR::FEmitter& Em)
 {
-	Em.Input(&Coordinates); // Cubemap sampling requires coordinates input specified
-	UE_MIR_CHECKPOINT(Em);
-	UMaterialExpressionTextureSampleParameter::Build(Em);
+	BuildTextureSampleParameterWithCoordinatesInput(Em, this);
+}
+
+void UMaterialExpressionTextureSampleParameter2DArray::Build(MIR::FEmitter& Em)
+{
+	BuildTextureSampleParameterWithCoordinatesInput(Em, this);
+}
+
+void UMaterialExpressionTextureSampleParameterVolume::Build(MIR::FEmitter& Em)
+{
+	BuildTextureSampleParameterWithCoordinatesInput(Em, this);
 }
 
 void UMaterialExpressionTextureObjectParameter::Build(MIR::FEmitter& Em)
