@@ -31,6 +31,7 @@ class FAndroidCameraPlayer
 	, protected IMediaControls
 	, protected IMediaTracks
 	, protected IMediaView
+	, public TSharedFromThis<FAndroidCameraPlayer>
 {
 public:
 	
@@ -63,9 +64,6 @@ public:
 	virtual void SetGuid(const FGuid& Guid) override;
 	virtual void TickFetch(FTimespan DeltaTime, FTimespan Timecode) override;
 	virtual void TickInput(FTimespan DeltaTime, FTimespan Timecode) override;
-
-	bool IsStoppingSetRateThread() { return StopSetRateThread; }
-	void SetSetRateThreadStatus(bool IsRunning) { IsSetRateThreadRunning = IsRunning; }
 
 protected:
 
@@ -131,7 +129,7 @@ private:
 private:
 
 	/** Current player state. */
-	EMediaState CurrentState;
+	TAtomic<EMediaState> CurrentState;
 
 	/** The current time of the playback. */
 	FTimespan CurrentTime;
@@ -180,6 +178,13 @@ private:
 
 	/** Identify the game is in background */
 	bool IsInBackground;
+
+private:
+	/** The struct to pass a shared pointer of this object to DeferredSetRateThread */
+	struct SetRateThreadArg
+	{
+		TSharedPtr<FAndroidCameraPlayer> ThisPtr;
+	};
 
 	/** The thread of delaying the SetRate until the camera is prepared */
 	pthread_t DeferredSetRateThread;
