@@ -1395,7 +1395,6 @@ namespace UnrealBuildTool
 		/// <param name="Receipt">Receipt for the target being deployed</param>
 		public abstract void Deploy(TargetReceipt Receipt);
 
-
 		/// <summary>
 		/// Struct used to add platform static shaders
 		/// </summary>
@@ -1405,6 +1404,7 @@ namespace UnrealBuildTool
 			/// Name of shader
 			/// </summary>
 			public string Name { set; get; }
+
 			/// <summary>
 			/// Index of shader
 			/// </summary>
@@ -1419,24 +1419,21 @@ namespace UnrealBuildTool
 		/// <param name="StaticShaders">Static shaders supported by current platform</param>
 		public void AddPlatformStaticShaders(ReadOnlyTargetRules Target, ModuleRules Rules, IEnumerable<StaticShader> StaticShaders)
 		{
-			if (Rules.Name == "BuildSettings") // Put list of platforms in BuildSettings since this array will vary depending on what platforms machine has installed
+			if (Target.bNeedsExtraShaderFormats || Target.Platform == Platform)
 			{
-				if (Target.bNeedsExtraShaderFormats || Target.Platform == Platform)
+				if (Rules.Name == "BuildSettings") // Put list of platforms in BuildSettings since this array will vary depending on what platforms machine has installed
 				{
-					List<string> content2 = (List<string>)Rules.FilesToGenerate["RHIStaticShaderPlatformNames.gen.cpp"];
-					content2.InsertRange(content2.Count - 2, StaticShaders.Select(shader =>
+					List<string> content = [.. Rules.FilesToGenerate["RHIStaticShaderPlatformNames.gen.cpp"]];
+					content.InsertRange(content.Count - 2, StaticShaders.Select(shader =>
 						$"	{{ TEXT(\"{shader.Name}\"), TEXT(\"{Platform}\"), {shader.Index} }},"));
+					Rules.FilesToGenerate["RHIStaticShaderPlatformNames.gen.cpp"] = [.. content];
 				}
-			}
-			else if (Rules.Name == "RHI") // Add one file per platform with EShaderPlatform entries
-			{
-				if (Target.bNeedsExtraShaderFormats || Target.Platform == Platform)
+				else if (Rules.Name == "RHI") // Add one file per platform with EShaderPlatform entries
 				{
-					List<string> content = ["#pragma once", "#include \"HAL/Platform.h\"", "enum EShaderPlatform : uint16;"];
-					foreach (StaticShader shader in StaticShaders)
-					{
-						content.Add($"inline constexpr EShaderPlatform SP_{shader.Name} = EShaderPlatform({shader.Index});");
-					}
+					IEnumerable<string> content = [
+						"#pragma once", "#include \"HAL/Platform.h\"", "enum EShaderPlatform : uint16;",
+						.. StaticShaders.Select(shader => $"inline constexpr EShaderPlatform SP_{shader.Name} = EShaderPlatform({shader.Index});")
+					];
 					Rules.FilesToGenerate.Add($"{Platform}RHIShaderPlatform.h", content);
 				}
 			}
