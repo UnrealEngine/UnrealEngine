@@ -2262,6 +2262,8 @@ FCookDirector::FRetractionHandler::ReassignPackages(const FWorkerId& FromWorker,
 	TConstArrayView<FPackageData*> Packages)
 {
 	TArray<TRefCountPtr<FCookWorkerServer>> LocalRemoteWorkers = Director.CopyRemoteWorkers();
+	ECookPhase CookPhase = Director.COTFS.GetCookPhase();
+	TConstArrayView<const ITargetPlatform*> SessionPlatforms = Director.COTFS.PlatformManager->GetSessionPlatforms();
 
 	TArray<FWorkerId> WorkersRequiredByConstraint;
 	TArray<FPackageData*> AssignmentPackages;
@@ -2272,6 +2274,38 @@ FCookDirector::FRetractionHandler::ReassignPackages(const FWorkerId& FromWorker,
 		{
 			continue;
 		}
+
+		// Handle and log diagnostics for an unexpected edge case we have seen: retracted packages already have been
+		// committed. Demote them to idle now rather than reassigning.
+		int32 NumNeedCommitPlatforms = 0;
+		for (const ITargetPlatform* SessionPlatform : SessionPlatforms)
+		{
+			FPackagePlatformData* PlatformData = PackageData->FindPlatformData(SessionPlatform);
+			if (PlatformData && PlatformData->NeedsCommit(SessionPlatform, CookPhase))
+			{
+				++NumNeedCommitPlatforms;
+			}
+		}
+		if (NumNeedCommitPlatforms == 0)
+		{
+			TStringBuilder<256> PlatformDataText;
+			for (const TPair<const ITargetPlatform*, FPackagePlatformData>& PlatformPair : PackageData->GetPlatformDatas())
+			{
+				PlatformDataText.Appendf(TEXT("{ %s: Reachable=%s, Committed=%s }, "),
+					PlatformPair.Key == CookerLoadingPlatformKey ? TEXT("CookerLoadingPlatform") : *PlatformPair.Key->PlatformName(),
+					PlatformPair.Value.IsReachable(CookPhase == ECookPhase::Cook
+						? EReachability::Runtime : EReachability::Build) ? TEXT("true") : TEXT("false"),
+					PlatformPair.Value.IsCommitted() ? TEXT("true") : TEXT("false"));
+			}
+			UE_LOG(LogCook, Warning,
+				TEXT("Package %s was retracted from %s, but already has no platforms needing commit. Demoting the package to idle instead of reassinging. State = %s. CookPhase = %s. WorkerAssignment = %s. [ %s ]"),
+				*PackageData->GetPackageName().ToString(), *Director.GetDisplayName(FromWorker), LexToString(PackageData->GetState()),
+				LexToString(CookPhase), *Director.GetDisplayName(PackageData->GetWorkerAssignment()), *PlatformDataText);
+			PackageData->SetWorkerAssignment(FWorkerId::Invalid());
+			Director.COTFS.DemoteToIdle(*PackageData, ESendFlags::QueueAddAndRemove, ESuppressCookReason::AlreadyCooked);
+			continue;
+		}
+
 		FWorkerId WorkerConstraint = PackageData->GetWorkerAssignmentConstraint();
 		if (WorkerConstraint.IsValid())
 		{

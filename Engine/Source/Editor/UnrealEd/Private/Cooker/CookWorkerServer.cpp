@@ -706,15 +706,7 @@ void FCookWorkerServer::SendPendingPackages()
 
 	for (FPackageData* PackageData : PackagesToAssign)
 	{
-		FAssignPackageData& AssignData = AssignDatas.Emplace_GetRef();
-		AssignData.ConstructData = PackageData->CreateConstructData();
-		AssignData.ParentGenerator = PackageData->GetParentGenerator();
-		AssignData.DoesGeneratedRequireGenerator = PackageData->DoesGeneratedRequireGenerator();
-		AssignData.Reachability = Reachability;
-		AssignData.Instigator = PackageData->GetInstigator(Reachability);
-		AssignData.Urgency = PackageData->GetUrgency();
 		SessionPlatformNeedsCommit.Init(false, OrderedSessionPlatforms.Num());
-
 		int32 PlatformIndex = 0;
 		int32 NumNeedCommitPlatforms = 0;
 		for (const ITargetPlatform* SessionPlatform : OrderedSessionPlatforms)
@@ -739,11 +731,29 @@ void FCookWorkerServer::SendPendingPackages()
 						? EReachability::Runtime : EReachability::Build) ? TEXT("true") : TEXT("false"),
 					PlatformPair.Value.IsCommitted() ? TEXT("true") : TEXT("false"));
 			}
-			checkf(false,
-				TEXT("Package %s was assigned to worker, but at sendmessage time it has no platforms needing commit. State = %s. CookPhase = %s. [ %s ]"),
+			UE_LOG(LogCook, Warning, TEXT("Package %s was assigned to worker, but at sendmessage time it has no platforms needing commit. State = %s. CookPhase = %s. [ %s ]"),
 				*PackageData->GetPackageName().ToString(), LexToString(PackageData->GetState()),
 					LexToString(CookPhase), *PlatformDataText);
+			// SendPendingMessages is called from the communication thread, so we cannot demote this package to idle
+			// immediately; that has to be done on the scheduler thread. To avoid adding special case code to handle
+			// this edge case, instead add a received message for it.
+			FPackageResultsMessage DemoteMessage;
+			FPackageRemoteResult& DemoteResult = DemoteMessage.Results.Emplace_GetRef();
+			DemoteResult.SetPackageName(PackageData->GetPackageName());
+			DemoteResult.SetSuppressCookReason(ESuppressCookReason::AlreadyCooked);
+			DemoteResult.SetPlatforms(OrderedSessionPlatforms);
+			ReceiveMessages.Add(MarshalToCompactBinaryTCP(DemoteMessage));
+			continue;
 		}
+
+		FAssignPackageData& AssignData = AssignDatas.Emplace_GetRef();
+		AssignData.ConstructData = PackageData->CreateConstructData();
+		AssignData.ParentGenerator = PackageData->GetParentGenerator();
+		AssignData.DoesGeneratedRequireGenerator = PackageData->DoesGeneratedRequireGenerator();
+		AssignData.Reachability = Reachability;
+		AssignData.Instigator = PackageData->GetInstigator(Reachability);
+		AssignData.Urgency = PackageData->GetUrgency();
+
 		AssignData.NeedCommitPlatforms = FDiscoveredPlatformSet(SessionPlatformNeedsCommit);
 		FAssignPackageExtraData* ExtraData = PackagesToAssignExtraDatas.Find(PackageData);
 		if (ExtraData)
