@@ -52,6 +52,11 @@
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // LUT Lookups
 
+float2 GGXEnergyLookupEnv(float Roughness, float NoV)
+{
+	return View.ShadingEnergyGGXSpecTexture.SampleLevel(SharedShadingEnergySampler, float2(NoV, Roughness), 0);
+}
+
 float2 GGXEnergyLookup(float Roughness, float NoV)
 {
 #if USE_ENERGY_CONSERVATION == 1
