@@ -77,3 +77,5 @@ namespace PCG::EditorMode
 		}
 	} // namespace PCG::EditorMode::PCGComponent
 } // namespace PCG::EditorMode
+
+#undef LOCTEXT_NAMESPACE

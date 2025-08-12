@@ -415,7 +415,6 @@ FVector UPCGDrawSplineTool::GetNewPointNormal(const FVector& HitNormal) const
 	{
 		case EPCGToolDrawTargetNormal::AlignToPrevious:
 		{
-			check(NumSplinePoints > 0);
 			if (NumSplinePoints == 1)
 			{
 				/*
@@ -430,9 +429,11 @@ FVector UPCGDrawSplineTool::GetNewPointNormal(const FVector& HitNormal) const
 			{
 				return WorkingSpline->GetUpVectorAtSplinePoint(NumSplinePoints - 1, ESplineCoordinateSpace::World);
 			}
-
-			checkNoEntry();
-			return HitNormal;
+			else // NumSplinePoints is negative, which should never happen.
+			{
+				ensure(false);
+				return HitNormal;
+			}
 		}
 		case EPCGToolDrawTargetNormal::WorldUp:
 			return FVector::UnitZ();
