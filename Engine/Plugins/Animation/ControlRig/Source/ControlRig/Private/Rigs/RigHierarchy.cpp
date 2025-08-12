@@ -6409,7 +6409,7 @@ bool URigHierarchy::IsDependentOn(FRigBaseElement* InDependent, FRigBaseElement*
 							return true;
 						}
 					}
-					else if (DependentRecord.IsInstruction())
+					else if (DependentRecord.IsInstruction() || DependentRecord.IsVariable())
 					{
 						if (FoundDependencyInProvider(InHierarchy, InDependency, InDependencyProvider, bIsOnActualTopology, CacheKey, DependentRecord))
 						{
