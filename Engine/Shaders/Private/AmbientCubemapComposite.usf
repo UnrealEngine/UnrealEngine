@@ -19,7 +19,7 @@
 Texture2D AmbientOcclusionTexture;
 SamplerState AmbientOcclusionSampler;
 
-#if SUBSTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_ENABLED
 
 // Override the default lighting input used for the env. lighting to sample the 'custom composite env. lighting'
 float3 GetEnvDiffuseLighting(float3 InBentNormal)
