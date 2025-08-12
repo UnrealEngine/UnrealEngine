@@ -3031,13 +3031,13 @@ namespace Jupiter.FunctionalTests.Builds
 			writer.WriteStringValue("block0");
 			writer.WriteStringValue("largeFile");
 			writer.EndArray();
-			writer.BeginArray("rawHashes");
+			writer.BeginArray("rawhashes");
 			writer.WriteHashValue(_looseFileHash.AsIoHash());
 			writer.WriteHashValue(_block0Hash.AsIoHash());
 			writer.WriteHashValue(_largeFileHash.AsIoHash());
 			writer.EndArray();
 			// not the correct sizes, just random values
-			writer.BeginArray("rawSizes");
+			writer.BeginArray("rawsizes");
 			writer.WriteIntegerValue(5);
 			writer.WriteIntegerValue(2);
 			writer.WriteIntegerValue(3);
@@ -3100,13 +3100,13 @@ namespace Jupiter.FunctionalTests.Builds
 			writer.WriteStringValue("block1");
 			writer.WriteStringValue("largeFile");
 			writer.EndArray();
-			writer.BeginArray("rawHashes");
+			writer.BeginArray("rawhashes");
 			writer.WriteHashValue(_looseFileHash.AsIoHash());
 			writer.WriteHashValue(_block1Hash.AsIoHash());
 			writer.WriteHashValue(_largeFileHash.AsIoHash());
 			writer.EndArray();
 			// not the correct sizes, just random values
-			writer.BeginArray("rawSizes");
+			writer.BeginArray("rawsizes");
 			writer.WriteIntegerValue(5);
 			writer.WriteIntegerValue(2);
 			writer.WriteIntegerValue(3);

@@ -1084,13 +1084,14 @@ namespace Jupiter.Controllers
 						contents = await _blobStore.GetObjectAsync(ns, refRecord.BlobIdentifier);
 					}
 
-					CbObject payloadObject = new CbObject(await contents.Stream.ReadAllBytesAsync());
+					await using BlobContents blobContents = contents;
+					CbObject payloadObject = new CbObject(await blobContents.Stream.ReadAllBytesAsync());
 
 					ulong totalSize = payloadObject["totalSize"].AsUInt64();
 					CbObject files = payloadObject["files"].AsObject();
 					string[] paths = files["paths"].AsArray().Select(field => field.AsString()).ToArray();
 					IoHash[] hashes = files["rawhashes"].AsArray().Select(field => field.AsHash()).ToArray();
-					ulong[] rawSizes = files["rawSizes"].AsArray().Select(field => field.AsUInt64()).ToArray();
+					ulong[] rawSizes = files["rawsizes"].AsArray().Select(field => field.AsUInt64()).ToArray();
 					uint[] attr = files["attributes"].AsArray().Select(field => field.AsUInt32()).ToArray();
 					uint[] mode = files["mode"].AsArray().Select(field => field.AsUInt32()).ToArray();
 
