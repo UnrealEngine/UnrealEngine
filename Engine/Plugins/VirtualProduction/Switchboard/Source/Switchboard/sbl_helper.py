@@ -1016,7 +1016,8 @@ class SbListenerHelper:
             return SbListenerHelper.EngineSyncState(
                 changelist=int(fields['changelist']),
                 sync_time=datetime.datetime.fromisoformat(fields['sync_time']),
-                last_synced_project=pathlib.Path(fields['last_synced_project']),
+                last_synced_project=(pathlib.Path(fields['last_synced_project'])
+                                     if 'last_synced_project' in fields else None),
             )
 
         def _get_fields(self) -> dict[str, Any]:
