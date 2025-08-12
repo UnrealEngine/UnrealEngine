@@ -687,17 +687,19 @@ export const PhaseArtifactsModal: React.FC<{ phase: TestPhaseStatus, artifactPat
         if (column.name === "Name") {
 
             const path = (item.name as string).split("/");
+            const start_index = path.length > 5? path.length - 5 : 0;
 
-            const pathElements = path.map((t, index) => {
-                const last = index === (path.length - 1);
+            const pathElements = path.slice(start_index).map((t, index) => {
+                const last = (index + start_index) === (path.length - 1);
                 let color = last ? (dashboard.darktheme ? "#FFFFFF" : "#605E5C") : undefined;
                 const font = last ? undefined : "Horde Open Sans Light";
                 const sep = last ? undefined : "/"
                 return <Text key={`p-${item.name}-${index}`} styles={{ root: { fontFamily: font } }} style={{ color: color }}>{t}{sep}</Text>
-            })
+            });
+            if (start_index !== 0) pathElements.splice(0, 0, <Text key={`p-${item.name}`} >... /</Text>);
 
             return <Stack verticalFill verticalAlign="center" style={{ cursor: "pointer" }}>
-                        <Stack horizontal tokens={{ childrenGap: 8 }}>
+                        <Stack horizontal tokens={{ childrenGap: 8 }} title={item.name}>
                             <Stack>
                                 <FontIcon style={{ paddingTop: 1, fontSize: 16 }} iconName="Document" />
                             </Stack>
