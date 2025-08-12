@@ -1,11 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Iris/Serialization/NetBitStreamUtil.h"
+
+#include "Iris/Core/BitTwiddling.h"
+#include "Iris/Core/IrisLog.h"
+
 #include "Iris/Serialization/NetSerializers.h"
 #include "Iris/Serialization/StringNetSerializerUtils.h"
-#include "Iris/Core/BitTwiddling.h"
+
+#include "Math/Vector.h"
+
 #include "Net/Core/NetBitArray.h"
-#include "Iris/Core/IrisLog.h"
 
 namespace UE::Net
 {
@@ -973,4 +978,75 @@ void WriteBytes(FNetBitStreamWriter* Writer, const uint8* Src, uint32 BytesToWri
 	}
 }
 
+void WriteConditionallyQuantizedVector(UE::Net::FNetBitStreamWriter* Writer, const FVector& Vector, const FVector& DefaultValue, bool bQuantize)
+{
+	using namespace UE::Net::Private;
+
+	// We use 0.01f for comparing when using quantization, because we will only send a single point of precision anyway.
+	// We could probably get away with 0.1f, but that may introduce edge cases for rounding.
+	static constexpr float Epsilon_Quantized = 0.01f;
+				
+	// We use KINDA_SMALL_NUMBER for comparing when not using quantization, because that's the default for FVector::Equals.
+	const float Epsilon = bQuantize ? Epsilon_Quantized : UE_KINDA_SMALL_NUMBER;
+	
+	if (Writer->WriteBool(!Vector.Equals(DefaultValue, Epsilon)))
+	{
+		Writer->WriteBool(bQuantize);
+
+		const FNetSerializer& Serializer = bQuantize ? UE_NET_GET_SERIALIZER(FVectorNetQuantize10NetSerializer) : UE_NET_GET_SERIALIZER(FVectorNetSerializer);
+
+		FNetSerializationContext Context(Writer);
+
+		alignas(16) uint8 QuantizedState[32] = {};
+		checkSlow(sizeof(QuantizedState) >= Serializer.QuantizedTypeSize);
+
+		FNetQuantizeArgs QuantizeArgs;
+		QuantizeArgs.Version = Serializer.Version;
+		QuantizeArgs.Source = NetSerializerValuePointer(&Vector);
+		QuantizeArgs.Target = NetSerializerValuePointer(&QuantizedState[0]);
+		QuantizeArgs.NetSerializerConfig = NetSerializerConfigParam(Serializer.DefaultConfig);
+		Serializer.Quantize(Context, QuantizeArgs);
+
+		FNetSerializeArgs SerializeArgs;
+		SerializeArgs.Version = Serializer.Version;
+		SerializeArgs.Source = QuantizeArgs.Target;
+		SerializeArgs.NetSerializerConfig = NetSerializerConfigParam(Serializer.DefaultConfig);
+		Serializer.Serialize(Context, SerializeArgs);
+	}
 }
+
+void ReadConditionallyQuantizedVector(UE::Net::FNetBitStreamReader* Reader, FVector& OutVector, const FVector& DefaultValue)
+{
+	using namespace UE::Net::Private;
+
+	if (Reader->ReadBool())
+	{
+		const bool bIsQuantized = Reader->ReadBool();
+
+		const FNetSerializer& Serializer = bIsQuantized ? UE_NET_GET_SERIALIZER(FVectorNetQuantize10NetSerializer) : UE_NET_GET_SERIALIZER(FVectorNetSerializer);
+
+		FNetSerializationContext Context(Reader);
+
+		alignas(16) uint8 QuantizedState[32] = {};
+		checkSlow(sizeof(QuantizedState) >= Serializer.QuantizedTypeSize);
+
+		FNetDeserializeArgs DeserializeArgs;
+		DeserializeArgs.Version = Serializer.Version;
+		DeserializeArgs.Target = NetSerializerValuePointer(&QuantizedState[0]);
+		DeserializeArgs.NetSerializerConfig = NetSerializerConfigParam(Serializer.DefaultConfig);
+		Serializer.Deserialize(Context, DeserializeArgs);
+
+		FNetDequantizeArgs DequantizeArgs;
+		DequantizeArgs.Version = Serializer.Version;
+		DequantizeArgs.Source = DeserializeArgs.Target;
+		DequantizeArgs.Target = NetSerializerValuePointer(&OutVector);
+		DequantizeArgs.NetSerializerConfig = NetSerializerConfigParam(Serializer.DefaultConfig);
+		Serializer.Dequantize(Context, DequantizeArgs);
+	}
+	else
+	{
+		OutVector = DefaultValue;
+	}
+}
+
+} // end namespace UE::Net

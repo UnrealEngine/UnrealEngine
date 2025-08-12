@@ -229,4 +229,10 @@ IRISCORE_API void WriteBytes(FNetBitStreamWriter* Writer, const uint8* Src, uint
  */
 IRISCORE_API void ReadBytes(FNetBitStreamReader* Reader, uint8* Destination, uint32 BytesToRead);
 
-}
+/** Send 1 bit if the vector equals the DefaultValue, otherwise write a compressed vector using Quantize10 */
+IRISCORE_API void WriteConditionallyQuantizedVector(FNetBitStreamWriter* Writer, const FVector& Vector, const FVector& DefaultValue, bool bQuantize);
+
+/** Read a vector serialized using WriteConditionallyQuantizedVector. DefaultValue must be identical in both Read and Write calls. */
+IRISCORE_API void ReadConditionallyQuantizedVector(FNetBitStreamReader* Reader, FVector& OutVector, const FVector& DefaultValue);
+
+} // end namespace UE::Net

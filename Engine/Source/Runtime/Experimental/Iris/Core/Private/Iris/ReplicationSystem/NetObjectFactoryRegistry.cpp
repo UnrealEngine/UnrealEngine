@@ -66,14 +66,31 @@ void FNetObjectFactoryRegistry::RegisterFactory(UClass* FactoryClass, FName Fact
 		checkf(FactoryClass->IsChildOf<UNetObjectFactory>(), TEXT("FNetObjectFactoryRegistry::RegisterFactory factory: %s name: %s is not derived from UNetObjectFactory."), *GetNameSafe(FactoryClass), *FactoryName.ToString());
 		return;
 	}
-	
-	const int32 Index = NetFactories.Emplace( 
-		FFactoryData 
+
+	// Find an invalid factory entry
+	int32 Index = NetFactories.IndexOfByPredicate([](const FFactoryData& rhs)
+	{
+		return rhs.Name == NAME_None;
+	});
+
+	if (Index != INDEX_NONE)
+	{
+		NetFactories[Index] = FFactoryData
 		{
 			.Name = FactoryName,
-			.NetFactoryClass = FactoryClass
+			.Id = IntCastChecked<FNetObjectFactoryId>(Index),
+			.NetFactoryClass = FactoryClass,
+		};
+	}
+	else
+	{
+		Index = NetFactories.Emplace(FFactoryData
+		{
+			.Name = FactoryName,
+			.NetFactoryClass = FactoryClass,
 		});
-	NetFactories[Index].Id = IntCastChecked<FNetObjectFactoryId>(Index);
+		NetFactories[Index].Id = IntCastChecked<FNetObjectFactoryId>(Index);
+	}
 
 	UE_LOG(LogIris, Log, TEXT("FNetObjectFactoryRegistry::UnregisterFactory is unregistering factory: %s name: %s id: %u"), *GetNameSafe(NetFactories[Index].NetFactoryClass.Get()), *NetFactories[Index].Name.ToString(), NetFactories[Index].Id);
 #endif
@@ -98,7 +115,9 @@ void FNetObjectFactoryRegistry::UnregisterFactory(FName FactoryName)
 		if (Data.Name == FactoryName)
 		{
 			UE_LOG(LogIris, Log, TEXT("FNetObjectFactoryRegistry::UnregisterFactory is unregistering factory: %s name: %s id: %u"), *GetNameSafe(Data.NetFactoryClass.Get()), *Data.Name.ToString(), Data.Id);
-			NetFactories.RemoveAt(Index, EAllowShrinking::No);
+			
+			// Reset the entry to keep the Id's mapped to their index
+			NetFactories[Index] = FFactoryData{};
 			return;
 		}
 	}
@@ -125,7 +144,12 @@ FNetObjectFactoryId FNetObjectFactoryRegistry::GetFactoryIdFromName(FName Factor
 
 bool FNetObjectFactoryRegistry::IsValidFactoryId(FNetObjectFactoryId Id)
 {
-	return NetFactories.IsValidIndex(Id);
+	if (NetFactories.IsValidIndex(Id))
+	{
+		return !NetFactories[Id].Name.IsNone();
+	}
+
+	return false;
 }
 
 } // end namespace UE::Net

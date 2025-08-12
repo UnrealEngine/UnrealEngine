@@ -228,7 +228,7 @@ void UObjectReplicationBridge::Deinitialize()
 void UObjectReplicationBridge::InitNetObjectFactories()
 {
 	using namespace UE::Net;
-	TConstArrayView<FNetObjectFactoryRegistry::FFactoryData> RegisteredFactories = FNetObjectFactoryRegistry::GetRegisteredFactories();
+	const TConstArrayView<FNetObjectFactoryRegistry::FFactoryData> RegisteredFactories = FNetObjectFactoryRegistry::GetRegisteredFactories();
 
 	check(NetObjectFactories.IsEmpty());
 

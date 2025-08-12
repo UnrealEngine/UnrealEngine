@@ -121,6 +121,9 @@ UEngineReplicationBridge::UEngineReplicationBridge()
 , SubObjectFactoryId(UE::Net::InvalidNetObjectFactoryId)
 {
 	SetInstancePreUpdateFunction(UE::Net::Private::ActorReplicationBridgePreUpdateFunction);
+
+	ActorFactoryName = UNetActorFactory::GetFactoryName();
+	SubObjectFactoryName = UNetSubObjectFactory::GetFactoryName();
 }
 
 void UEngineReplicationBridge::Initialize(UReplicationSystem* InReplicationSystem)
@@ -131,11 +134,11 @@ void UEngineReplicationBridge::Initialize(UReplicationSystem* InReplicationSyste
 
 	ensureMsgf(GDefaultUseSubObjectReplicationList, TEXT("Iris requires replicated actors to use registered subobjectslists. Add \n[SystemSettings]\nnet.SubObjects.DefaultUseSubObjectReplicationList=1\n to your DefaultEngine.ini"));
 
-	ActorFactoryId = FNetObjectFactoryRegistry::GetFactoryIdFromName(UNetActorFactory::GetFactoryName());
-	checkf(ActorFactoryId != InvalidNetObjectFactoryId, TEXT("UNetActorFactory with name %s was not registered"), ToCStr(UNetActorFactory::GetFactoryName().ToString()));
+	ActorFactoryId = FNetObjectFactoryRegistry::GetFactoryIdFromName(ActorFactoryName);
+	checkf(ActorFactoryId != InvalidNetObjectFactoryId, TEXT("UNetActorFactory with name %s was not registered"), ToCStr(ActorFactoryName.ToString()));
 
-	SubObjectFactoryId = FNetObjectFactoryRegistry::GetFactoryIdFromName(UNetSubObjectFactory::GetFactoryName());
-	checkf(SubObjectFactoryId != InvalidNetObjectFactoryId, TEXT("UNetSubObjectFactory with name %s was not registered"), ToCStr(UNetSubObjectFactory::GetFactoryName().ToString()));
+	SubObjectFactoryId = FNetObjectFactoryRegistry::GetFactoryIdFromName(SubObjectFactoryName);
+	checkf(SubObjectFactoryId != InvalidNetObjectFactoryId, TEXT("UNetSubObjectFactory with name %s was not registered"), ToCStr(SubObjectFactoryName.ToString()));
 
 	{
 		auto ShouldSpatialize = [](const UClass* Class)

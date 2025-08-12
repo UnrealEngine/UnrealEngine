@@ -90,7 +90,7 @@ class UNetSubObjectFactory : public UNetObjectFactory
 
 public:
 
-	static FName GetFactoryName();
+	ENGINE_API static FName GetFactoryName();
 	
 	ENGINE_API virtual FInstantiateResult InstantiateReplicatedObjectFromHeader(const FInstantiateContext& Context, const UE::Net::FNetObjectCreationHeader* Header) override;
 

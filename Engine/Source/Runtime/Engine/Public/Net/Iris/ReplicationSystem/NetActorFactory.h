@@ -50,7 +50,7 @@ public:
 	bool Serialize(const FCreationHeaderContext& Context) const;
 	bool Deserialize(const FCreationHeaderContext& Context);
 
-	virtual FString ToString() const override;
+	ENGINE_API virtual FString ToString() const override;
 };
 
 
@@ -66,7 +66,7 @@ public:
 		return true;
 	}
 
-	virtual FString ToString() const override;
+	ENGINE_API virtual FString ToString() const override;
 
 	struct FActorNetSpawnInfo
 	{
@@ -102,7 +102,7 @@ public:
 /**
  * Responsible for creating headers allowing remote factories to spawn replicated actors
  */
-UCLASS()
+UCLASS(MinimalAPI)
 class UNetActorFactory : public UNetObjectFactory
 {
 	GENERATED_BODY()
@@ -111,36 +111,36 @@ class UNetActorFactory : public UNetObjectFactory
 
 public:
 
-	static FName GetFactoryName()
-	{ 
-		return TEXT("NetActorFactory"); 
-	}
+	ENGINE_API static FName GetFactoryName();
 
-	virtual void OnInit() override;
+public:
 
-	virtual FInstantiateResult InstantiateReplicatedObjectFromHeader(const FInstantiateContext& Context, const UE::Net::FNetObjectCreationHeader* Header) override;
+	ENGINE_API virtual void OnInit() override;
 
-	virtual void PostInstantiation(const FPostInstantiationContext& Context) override;
+	ENGINE_API virtual FInstantiateResult InstantiateReplicatedObjectFromHeader(const FInstantiateContext& Context, const UE::Net::FNetObjectCreationHeader* Header) override;
 
-	virtual void PostInit(const FPostInitContext& Context) override;
+	ENGINE_API virtual void PostInstantiation(const FPostInstantiationContext& Context) override;
 
-	virtual void SubObjectCreatedFromReplication(UE::Net::FNetRefHandle RootObject, UE::Net::FNetRefHandle SubObjectCreated) override;
+	ENGINE_API virtual void PostInit(const FPostInitContext& Context) override;
 
-	virtual void DestroyReplicatedObject(const FDestroyedContext& Context) override;
+	ENGINE_API virtual void SubObjectCreatedFromReplication(UE::Net::FNetRefHandle RootObject, UE::Net::FNetRefHandle SubObjectCreated) override;
 
-	virtual TOptional<FWorldInfoData> GetWorldInfo(const FWorldInfoContext& Context) const override;
+	ENGINE_API virtual void DestroyReplicatedObject(const FDestroyedContext& Context) override;
 
-	virtual float GetPollFrequency(UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObjectInstance) override;
+	ENGINE_API virtual TOptional<FWorldInfoData> GetWorldInfo(const FWorldInfoContext& Context) const override;
+
+	ENGINE_API virtual float GetPollFrequency(UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObjectInstance) override;
 
 protected:
 
-	virtual TUniquePtr<UE::Net::FNetObjectCreationHeader> CreateAndFillHeader(UE::Net::FNetRefHandle Handle) override;
-	virtual TUniquePtr<UE::Net::FNetObjectCreationHeader> CreateAndDeserializeHeader(const UE::Net::FCreationHeaderContext& Context) override;
+	ENGINE_API virtual TUniquePtr<UE::Net::FNetObjectCreationHeader> CreateAndFillHeader(UE::Net::FNetRefHandle Handle) override;
+	ENGINE_API virtual TUniquePtr<UE::Net::FNetObjectCreationHeader> CreateAndDeserializeHeader(const UE::Net::FCreationHeaderContext& Context) override;
 
-	virtual bool SerializeHeader(const UE::Net::FCreationHeaderContext& Context, const UE::Net::FNetObjectCreationHeader* Header)  override;
+	ENGINE_API virtual bool SerializeHeader(const UE::Net::FCreationHeaderContext& Context, const UE::Net::FNetObjectCreationHeader* Header)  override;
 
 private:
 
+	/** Cache of the spawn info flags created from the net.QuantizeActor cvars */
 	UE::Net::Private::EActorNetSpawnInfoFlags SpawnInfoFlags;
 
 	const UE::Net::FDynamicActorNetCreationHeader::FActorNetSpawnInfo DefaultSpawnInfo;

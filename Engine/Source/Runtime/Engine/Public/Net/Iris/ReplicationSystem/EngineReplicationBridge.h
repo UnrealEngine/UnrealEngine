@@ -56,7 +56,7 @@ struct FActorReplicationParams
 
 #endif // UE_WITH_IRIS
 
-UCLASS(Transient, MinimalAPI)
+UCLASS(Transient, MinimalAPI, config=Engine)
 class UEngineReplicationBridge final : public UObjectReplicationBridge
 {
 	GENERATED_BODY()
@@ -162,5 +162,14 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UIrisObjectReferencePackageMap> ObjectReferencePackageMap = nullptr;
+
+	UPROPERTY(Config)
+	/** Name of the NetObjectFactory to use for default replicated actors */
+	FName ActorFactoryName;
+
+	UPROPERTY(Config)
+	/** Name of the NetObjectFactory to use for default replicated subobjects */
+	FName SubObjectFactoryName;
+
 
 };
