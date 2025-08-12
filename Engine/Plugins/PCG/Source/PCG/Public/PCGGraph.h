@@ -174,6 +174,10 @@ public:
 	/** Override of the color for the subgraph node for this graph. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, meta = (EditCondition = "AreOverridesEnabled && bOverrideColor", EditConditionHides, PCGNoHash))
 	FLinearColor Color = FLinearColor::White;
+
+	/** Signifies the graph has compatibility with the annotated tags. Multiple tags may be comma separated. Ex. "PCGTool1, PCGTool2, PCGTool3" */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta=(EditCondition = "bExposeToLibrary", EditConditionHides, PCGNoHash))
+	FString CompatibleToolTags;
 #endif
 
 	template <typename T>

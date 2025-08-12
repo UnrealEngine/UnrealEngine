@@ -1,0 +1,57 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Engine/DeveloperSettings.h"
+
+#include "PCGEdModeSettings.generated.h"
+
+/** User preferences related to the PCG Editor Mode. */
+UCLASS(Config = EditorPerProjectUserSettings, DisplayName = "PCG Editor Mode Settings")
+class UPCGEditorModeSettings : public UDeveloperSettings
+{
+	GENERATED_BODY()
+
+public:
+	UPCGEditorModeSettings(const FObjectInitializer& ObjectInitializer)
+		: UDeveloperSettings(ObjectInitializer)
+		, bEnableEditorMode(false) // @todo_pcg: Added to the constructor to avoid false as default. Remove when permanently enabling toolkit.
+	{}
+
+	virtual FName GetContainerName() const override { return FName("Editor"); }
+	virtual FName GetCategoryName() const override { return FName("Plugins"); }
+	virtual FName GetSectionName() const override { return FName("PCGEditorMode"); }
+
+	/** Editor Mode user configurations. */
+	UPROPERTY(EditAnywhere, Config, Category = "General", meta = (DisplayName = "Enable the PCG Editor Mode Toolkit (requires restart)", ConfigRestartRequired = true))
+	bool bEnableEditorMode = true;
+
+	/** The rate at which PCG Graphs will be refreshed while actively editing with a tool. */
+	UPROPERTY(EditAnywhere, Category = "Component", meta = (
+		ForceUnits = "Seconds",
+		ConsoleVariable = "pcg.editormode.GraphRefreshRate"))
+	float GraphRefreshRate = 1.5f;
+
+	/** Hide the tool buttons from the UI when a tool is actively being used. */
+	UPROPERTY(EditAnywhere, Config, Category = "Tools", meta = (
+		EditCondition = "bEnableEditorMode",
+		EditConditionHides,
+		ConsoleVariable = "pcg.editormode.HideToolButtonsDuringActiveTool"))
+	bool bHideToolButtonsDuringActiveTool = false;
+
+	/** Enable an editor toast issued when an Editor Mode tool has an error. */
+	UPROPERTY(EditAnywhere, Config, Category = "Tools", meta = (
+		EditCondition = "bEnableEditorMode",
+		EditConditionHides,
+		ConsoleVariable = "pcg.editormode.ShowEditorToastOnToolErrors"))
+	bool bShowEditorToastOnToolErrors = true;
+
+	UPROPERTY(EditAnywhere, Category = "Tools|Output", meta = (EditCondition = "bEnableEditorMode", EditConditionHides))
+	FName DefaultNewActorName = "PCG Tool Actor";
+
+	UPROPERTY(EditAnywhere, Category = "Tools|Output", meta = (EditCondition = "bEnableEditorMode", EditConditionHides))
+	FName DefaultNewPCGComponentName = "PCG Tool Component";
+
+	UPROPERTY(EditAnywhere, Category = "Tools|Output|Spline", meta = (EditCondition = "bEnableEditorMode", EditConditionHides))
+	FName DefaultNewSplineComponentName = "PCG Tool Spline Component";
+};

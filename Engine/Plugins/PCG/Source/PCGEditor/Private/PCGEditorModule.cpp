@@ -66,6 +66,7 @@
 #include "ToolMenus.h"
 #include "Details/EnumSelectorDetails.h"
 #include "Editor/SceneOutliner/Public/ISceneOutliner.h"
+#include "EditorMode/PCGEdMode.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "UObject/ObjectSaveContext.h"
@@ -90,6 +91,8 @@ void FPCGEditorModule::StartupModule()
 	FPCGEditorCommands::Register();
 	FPCGEditorSpawnNodeCommands::Register();
 	FPCGNodeSourceEditorTextBoxCommands::Register();
+
+	UPCGEditorMode::RegisterEditorMode();
 
 	GraphNodeFactory = MakeShareable(new FPCGEditorGraphNodeFactory());
 	FEdGraphUtilities::RegisterVisualNodeFactory(GraphNodeFactory);
@@ -123,6 +126,8 @@ void FPCGEditorModule::ShutdownModule()
 	UnregisterSettings();
 	UnregisterDetailsCustomizations();
 	UnregisterMenuExtensions();
+
+	UPCGEditorMode::UnregisterEditorMode();
 
 	FPCGNodeSourceEditorTextBoxCommands::Unregister();
 	FPCGEditorSpawnNodeCommands::Unregister();
