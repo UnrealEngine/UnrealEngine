@@ -23,9 +23,15 @@ public:
 	static LOCALIZABLEMESSAGEBLUEPRINT_API FText Conv_LocalizableMessageToText(UObject* WorldContextObject, UPARAM(ref) const FLocalizableMessage& Message);
 
 	/**
+	 * Returns true if the Localizable Messages are equal (A == B)
+	 */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Localizable Message", meta = (DisplayName = "Equal (LocalizableMessage)", CompactNodeTitle = "==", BlueprintThreadSafe))
+	static LOCALIZABLEMESSAGEBLUEPRINT_API bool EqualEqual_LocalizableMessage(UPARAM(ref) const FLocalizableMessage& A, UPARAM(ref) const FLocalizableMessage& B);
+
+	/**
 	 * Returns true if the message is empty
 	 */
-	UFUNCTION(BlueprintPure, Category = "Localizable Message")
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Localizable Message")
 	static LOCALIZABLEMESSAGEBLUEPRINT_API bool IsEmpty_LocalizableMessage(UPARAM(ref) const FLocalizableMessage& Message);
 
 	/**

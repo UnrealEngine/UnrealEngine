@@ -17,6 +17,11 @@ FText ULocalizableMessageLibrary::Conv_LocalizableMessageToText(UObject* WorldCo
 	return Processor.Localize(Message, LocContext);
 }
 
+bool ULocalizableMessageLibrary::EqualEqual_LocalizableMessage(const FLocalizableMessage& A, const FLocalizableMessage& B)
+{
+	return A == B;
+}
+
 bool ULocalizableMessageLibrary::IsEmpty_LocalizableMessage(const FLocalizableMessage& Message)
 {
 	return Message.IsEmpty();
