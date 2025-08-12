@@ -180,12 +180,23 @@ bool FChaosVDRuntimeModule::RecordingTimerTick(float DeltaTime)
 
 void FChaosVDRuntimeModule::HandleTraceConnectionEstablished()
 {
+	UE_LOG(LogChaosVDRuntime, Log, TEXT("Trace connection established."));
+
+	if (OnConnectionDelegateHandle.IsValid())
+	{
+		FTraceAuxiliary::OnConnection.RemoveAll(this);
+		OnConnectionDelegateHandle.Reset();
+	}
+
+	if (!ensureAlwaysMsgf(bIsRecording, TEXT("Received a trace connection established callback but no CVD trace is active. This should not happen.")))
+	{
+		return;
+	}
+
 	{
 		UE::TReadScopeLock ReadLock(DelegatesRWLock);
 		RecordingStartedDelegate.Broadcast();
 	}
-
-	FTraceAuxiliary::OnConnection.RemoveAll(this);
 	
 	constexpr int32 MinAllowedTimeInSecondsBetweenCaptures = 1;
 	int32 ConfiguredTimeBetweenCaptures = CVarChaosVDGTimeBetweenFullCaptures->GetInt();
@@ -208,13 +219,11 @@ void FChaosVDRuntimeModule::HandleTraceConnectionEstablished()
 
 void FChaosVDRuntimeModule::StartRecording(TConstArrayView<FString> Args)
 {
-	if (bIsRecording)
+	if (!ensureAlwaysMsgf(!bIsRecording, TEXT("Received a recording start command while a recording is already active")))
 	{
-		return;
+		UE_LOG(LogChaosVDRuntime, Log, TEXT("[%hs] There is an active CVD recording. Attempting to stop it..."), __func__)
+		StopRecording();
 	}
-
-	// Start Listening for Trace Stopped events, in case Trace is stopped outside our control so we can gracefully stop CVD recording and log a warning 
-	FTraceAuxiliary::OnTraceStopped.AddRaw(this, &FChaosVDRuntimeModule::HandleTraceStopRequest);
 
 	// Start with a generic Failure reason
 	FText FailureReason = LOCTEXT("SeeLogsForErrorDetailsText","Please see the logs for more details...");
@@ -279,9 +288,18 @@ void FChaosVDRuntimeModule::StartRecording(TConstArrayView<FString> Args)
 	
 	AccumulatedRecordingTime = 0.0f;
 
-	if (ensure(bIsRecording))
+	if (ensureMsgf(bIsRecording, TEXT("Failed to start CVD recording | Reason [%s]"), *FailureReason.ToString()))
 	{
-		FTraceAuxiliary::OnConnection.AddRaw(this, &FChaosVDRuntimeModule::HandleTraceConnectionEstablished);
+		if (ensureMsgf(!OnConnectionDelegateHandle.IsValid(), TEXT("Starting a trace while we are waiting for a pending connection")))
+		{
+			OnConnectionDelegateHandle = FTraceAuxiliary::OnConnection.AddRaw(this, &FChaosVDRuntimeModule::HandleTraceConnectionEstablished);
+		}
+
+		// Start Listening for Trace Stopped events, in case Trace is stopped outside our control so we can gracefully stop CVD recording and log a warning
+		if (ensureMsgf(!OnTraceStoppedDelegateHandle.IsValid(), TEXT("Starting a trace while we are waiting for a trace session to stop.")))
+		{
+			OnTraceStoppedDelegateHandle = FTraceAuxiliary::OnTraceStopped.AddRaw(this, &FChaosVDRuntimeModule::HandleTraceStopRequest);
+		}
 	}
 	else
 	{
@@ -303,14 +321,16 @@ void FChaosVDRuntimeModule::StartRecording(TConstArrayView<FString> Args)
 void FChaosVDRuntimeModule::StopRecording()
 {
 	FTraceAuxiliary::OnConnection.RemoveAll(this);
+	OnConnectionDelegateHandle = FDelegateHandle();
+
+	FTraceAuxiliary::OnTraceStopped.RemoveAll(this);
+	OnTraceStoppedDelegateHandle = FDelegateHandle();
 
 	if (!bIsRecording)
 	{
 		UE_LOG(LogChaosVDRuntime, Warning, TEXT("[%s] Attempted to stop recorded when there is no CVD recording active."), ANSI_TO_TCHAR(__FUNCTION__));
 		return;
 	}
-
-	FTraceAuxiliary::OnTraceStopped.RemoveAll(this);
 
 #if UE_TRACE_ENABLED || UE_TRACE_MINIMAL_ENABLED
 	RestoreTraceChannelsToPreRecordingState();

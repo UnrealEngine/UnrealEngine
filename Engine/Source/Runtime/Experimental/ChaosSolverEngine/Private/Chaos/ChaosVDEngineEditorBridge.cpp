@@ -20,13 +20,25 @@
 #include "Serialization/MemoryWriter.h"
 #include "UObject/Package.h"
 
-
-void FChaosVDEngineEditorBridge::AddOnScreenRecordingMessage()
+bool FChaosVDEngineEditorBridge::AddOnScreenRecordingMessage(float DummyDeltaTime)
 {
+	constexpr bool bContinueLooping = false;
 	if (!GEngine)
 	{
-		return;
+		return bContinueLooping;
 	}
+
+	if (!IsInGameThread())
+	{
+		if (!DeferredShowMessageOnScreenHandle.IsValid())
+		{
+			DeferredShowMessageOnScreenHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FChaosVDEngineEditorBridge::AddOnScreenRecordingMessage));
+		}
+
+		return bContinueLooping;
+	}
+
+	DeferredShowMessageOnScreenHandle.Reset();
 
 	static FText ChaosVDRecordingStartedMessage = NSLOCTEXT("ChaosVisualDebugger", "OnScreenChaosVDRecordingStartedMessage", "Chaos Visual Debugger recording in progress...");
 
@@ -34,20 +46,29 @@ void FChaosVDEngineEditorBridge::AddOnScreenRecordingMessage()
 	{
 		CVDRecordingMessageKey = GetTypeHash(ChaosVDRecordingStartedMessage.ToString());
 	}
-	
+
 	// Add a long duration value, we will remove the message manually when the recording stops
 	constexpr float MessageDurationSeconds = 3600.0f;
 	GEngine->AddOnScreenDebugMessage(CVDRecordingMessageKey, MessageDurationSeconds, FColor::Red,ChaosVDRecordingStartedMessage.ToString());
+
+	return bContinueLooping;
 }
 
 void FChaosVDEngineEditorBridge::RemoveOnScreenRecordingMessage()
 {
+	ensure(IsInGameThread());
+	
 	if (!GEngine)
 	{
 		return;
 	}
 
-	if (CVDRecordingMessageKey != 0)
+	if (DeferredShowMessageOnScreenHandle.IsValid())
+	{
+		FTSTicker::RemoveTicker(DeferredShowMessageOnScreenHandle);
+		DeferredShowMessageOnScreenHandle.Reset();
+	}
+	else if (CVDRecordingMessageKey != 0)
 	{
 		GEngine->RemoveOnScreenDebugMessage(CVDRecordingMessageKey);
 	}
@@ -59,8 +80,11 @@ void FChaosVDEngineEditorBridge::HandleCVDRecordingStarted()
 
 	BroadcastSessionStatus(FApp::GetDeltaTime());
 
-	constexpr float UpdateInterval = 0.5f;
-	RecordingStatusUpdateHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FChaosVDEngineEditorBridge::BroadcastSessionStatus), UpdateInterval);
+	if (!RecordingStatusUpdateHandle.IsValid())
+	{
+		constexpr float UpdateInterval = 0.5f;
+		RecordingStatusUpdateHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FChaosVDEngineEditorBridge::BroadcastSessionStatus), UpdateInterval);
+	}
 }
 
 void FChaosVDEngineEditorBridge::HandleCVDPostRecordingStarted()
@@ -73,6 +97,7 @@ void FChaosVDEngineEditorBridge::HandleCVDRecordingStopped()
 	RemoveOnScreenRecordingMessage();
 
 	FTSTicker::RemoveTicker(RecordingStatusUpdateHandle);
+	RecordingStatusUpdateHandle.Reset();
 	BroadcastSessionStatus(FApp::GetDeltaTime());
 }
 
@@ -92,8 +117,7 @@ void FChaosVDEngineEditorBridge::HandlePIEStarted(UGameInstance* GameInstance)
 	// If we were already recording, show the message
 	if (FChaosVDRuntimeModule::Get().IsRecording())
 	{
-		HandleCVDRecordingStarted();
-		HandleCVDPostRecordingStarted();
+		AddOnScreenRecordingMessage();
 	}
 }
 
@@ -256,7 +280,8 @@ void FChaosVDEngineEditorBridge::Initialize()
 	PIEStartedHandle = FWorldDelegates::OnPIEStarted.AddRaw(this, &FChaosVDEngineEditorBridge::HandlePIEStarted);
 #endif
 
-	// If we were already recording, show the message
+	// If we were already recording, we need to make sure we run the initialization step to setup the session broadcast ticker
+	// and the collision channel serialization
 	if (FChaosVDRuntimeModule::Get().IsRecording())
 	{
 		HandleCVDRecordingStarted();
@@ -266,6 +291,13 @@ void FChaosVDEngineEditorBridge::Initialize()
 
 void FChaosVDEngineEditorBridge::TearDown()
 {
+#if WITH_EDITOR
+	FWorldDelegates::OnPIEStarted.Remove(PIEStartedHandle);
+	PIEStartedHandle.Reset();
+#endif
+	FTSTicker::RemoveTicker(DeferredShowMessageOnScreenHandle);
+	DeferredShowMessageOnScreenHandle.Reset();
+	
 	FTSTicker::RemoveTicker(RecordingStatusUpdateHandle);
 
 	// Note: This works during engine shutdown because the Module Manager doesn't free the dll on module unload to account for use cases like this
@@ -274,12 +306,11 @@ void FChaosVDEngineEditorBridge::TearDown()
 	if (FChaosVDRuntimeModule::IsLoaded())
 	{
 		FChaosVDRuntimeModule::Get().RemoveRecordingStartedCallback(RecordingStartedHandle);
+		RecordingStartedHandle.Reset();
 		FChaosVDRuntimeModule::Get().RemovePostRecordingStartedCallback(PostRecordingStartedHandle);
+		PostRecordingStartedHandle.Reset();
 		FChaosVDRuntimeModule::Get().RemoveRecordingStopCallback(RecordingStoppedHandle);
-
-#if WITH_EDITOR
-		 FWorldDelegates::OnPIEStarted.Remove(PIEStartedHandle);
-#endif
+		RecordingStoppedHandle.Reset();
 
 		// Make sure of removing the message from the screen in case the recording didn't quite stopped yet
 		if (FChaosVDRuntimeModule::Get().IsRecording())

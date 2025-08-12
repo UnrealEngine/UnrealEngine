@@ -48,7 +48,7 @@ public:
 	using FChaosVDDataDataChannel = Chaos::VisualDebugger::FChaosVDOptionalDataChannel;
 
 private:
-	void AddOnScreenRecordingMessage();
+	bool AddOnScreenRecordingMessage(float DummyDeltaTime = 0.1f);
 	void RemoveOnScreenRecordingMessage();
 	void HandleCVDRecordingStarted();
 	void HandleCVDPostRecordingStarted();
@@ -77,6 +77,7 @@ private:
 	TSharedRef<FChaosVDRemoteSessionsManager> RemoteSessionsManager;
 	
 	FTSTicker::FDelegateHandle RecordingStatusUpdateHandle;
+	FTSTicker::FDelegateHandle DeferredShowMessageOnScreenHandle;
 };
 #else
 

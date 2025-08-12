@@ -161,6 +161,9 @@ private:
 	FTSTicker::FDelegateHandle FullCaptureRequesterHandle;
 	FTSTicker::FDelegateHandle RecordingTimerHandle;
 
+	FDelegateHandle OnConnectionDelegateHandle;
+	FDelegateHandle OnTraceStoppedDelegateHandle;
+
 	static UE_API FChaosVDRecordingStateChangedDelegate RecordingStartedDelegate;
 	static UE_API FChaosVDRecordingStateChangedDelegate PostRecordingStartedDelegate;
 	static UE_API FChaosVDRecordingStateChangedDelegate RecordingStopDelegate;
