@@ -15,7 +15,7 @@ FCPSFileStream::FCPSFileStream(FString InBaseDir, uint64 InSize)
 {
 }
 
-bool FCPSFileStream::StartFile(const FString& InTakeName, const FString& InFileName)
+TProtocolResult<void> FCPSFileStream::StartFile(const FString& InTakeName, const FString& InFileName)
 {
 	FString FilePathToBeSaved = FPaths::Combine(BaseDir, InTakeName, InFileName);
 
@@ -25,26 +25,26 @@ bool FCPSFileStream::StartFile(const FString& InTakeName, const FString& InFileN
 	if (!Writer)
 	{
 		// If writer has not been assigned it is likely another writer is writing to FilePathToBeSaved
-		return false;
+		return FCaptureProtocolError(TEXT("Unable to create a writer for file"));
 	}
 
 	checkf(!MD5Generator, TEXT("MD5 generator must be nullptr when new file arrives"));
 	MD5Generator = MakeUnique<FMD5>();
 
-	return true;
+	return ResultOk;
 }
 
-bool FCPSFileStream::ProcessData(const FString& InTakeName, const FString& InFileName, const TConstArrayView<uint8>& InData)
+TProtocolResult<void> FCPSFileStream::ProcessData(const FString& InTakeName, const FString& InFileName, const TConstArrayView<uint8>& InData)
 {
 	Writer->Serialize(const_cast<uint8*>(InData.GetData()), InData.Num());
 	ReportProgressStep(InFileName, InData.Num());
 
 	MD5Generator->Update(InData.GetData(), InData.Num());
 
-	return true;
+	return ResultOk;
 }
 
-bool FCPSFileStream::FinishFile(const FString& InTakeName, const FString& InFileName, const TStaticArray<uint8, 16>& InHash)
+TProtocolResult<void> FCPSFileStream::FinishFile(const FString& InTakeName, const FString& InFileName, const TStaticArray<uint8, 16>& InHash)
 {
 	checkf(Writer, TEXT("Writer must be valid when file has arrived"));
 	Writer->Close();
@@ -60,12 +60,10 @@ bool FCPSFileStream::FinishFile(const FString& InTakeName, const FString& InFile
 
 	if (FMemory::Memcmp(Hash.GetData(), InHash.GetData(), Hash.Num()) != 0)
 	{
-		Finalize(UE::CaptureManager::FCaptureProtocolError(TEXT("Invalid hash file")));
-
-		return false;
+		return FCaptureProtocolError(TEXT("Invalid hash file"));
 	}
 
-	return true;
+	return ResultOk;
 }
 
 void FCPSFileStream::Finalize(UE::CaptureManager::TProtocolResult<void> InResult)

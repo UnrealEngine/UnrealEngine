@@ -245,10 +245,10 @@ TProtocolResult<void> FExportClient::ReceiveResponses(TMap<uint32, TPair<FString
 		const TPair<FString, FTakeFile>& TakeFile = InResponseMap[ResponseTransactionId];
 
 		const FTakeFile& File = TakeFile.Value;
-		if (!InBaseStream.StartFile(TakeFile.Key, File.FileName))
+		TProtocolResult<void> StartFileResult = InBaseStream.StartFile(TakeFile.Key, File.FileName);
+		if (StartFileResult.HasError())
 		{
-			// Error is already handled
-			return FCaptureProtocolError(TEXT("Stream error"));
+			return StartFileResult;
 		}
 
 		uint64 BytesLeft = File.Length;
@@ -273,10 +273,10 @@ TProtocolResult<void> FExportClient::ReceiveResponses(TMap<uint32, TPair<FString
 
 			TArray<uint8> FileData = FileDataResult.StealValue();
 
-			if (!InBaseStream.ProcessData(TakeFile.Key, File.FileName, FileData))
+			TProtocolResult<void> ProcessDataResult = InBaseStream.ProcessData(TakeFile.Key, File.FileName, FileData);
+			if (ProcessDataResult.HasError())
 			{
-				// Error is already handled
-				return FCaptureProtocolError(TEXT("Stream error"));
+				return ProcessDataResult;
 			}
 
 			BytesLeft -= FileData.Num();
@@ -288,9 +288,10 @@ TProtocolResult<void> FExportClient::ReceiveResponses(TMap<uint32, TPair<FString
 			return FileHashResult.StealError();
 		}
 
-		if (!InBaseStream.FinishFile(TakeFile.Key, File.FileName, FileHashResult.StealValue()))
+		TProtocolResult<void> FinishStream = InBaseStream.FinishFile(TakeFile.Key, File.FileName, FileHashResult.StealValue());
+		if (FinishStream.HasError())
 		{
-			return FCaptureProtocolError(TEXT("Stream error"));
+			return FinishStream;
 		}
 
 		InResponseMap.Remove(ResponseTransactionId);

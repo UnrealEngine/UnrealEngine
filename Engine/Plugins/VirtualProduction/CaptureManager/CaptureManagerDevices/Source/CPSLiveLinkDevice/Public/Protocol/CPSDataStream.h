@@ -18,9 +18,9 @@ public:
 
 	FCPSDataStream(FFileExportFinished InFileExportFinished);
 
-	bool StartFile(const FString& InTakeName, const FString& InFileName) override;
-	bool ProcessData(const FString& InTakeName, const FString& InFileName, const TConstArrayView<uint8>& InData) override;
-	bool FinishFile(const FString& InTakeName, const FString& InFileName, const TStaticArray<uint8, 16>& InHash) override;
+	TProtocolResult<void> StartFile(const FString& InTakeName, const FString& InFileName) override;
+	TProtocolResult<void> ProcessData(const FString& InTakeName, const FString& InFileName, const TConstArrayView<uint8>& InData) override;
+	TProtocolResult<void> FinishFile(const FString& InTakeName, const FString& InFileName, const TStaticArray<uint8, 16>& InHash) override;
 
 	void Finalize(UE::CaptureManager::TProtocolResult<void> InResult) override;
 

@@ -12,19 +12,19 @@ FCPSDataStream::FCPSDataStream(FFileExportFinished InFileExportFinished)
 {
 }
 
-bool FCPSDataStream::StartFile(const FString& InTakeName, const FString& InFileName)
+TProtocolResult<void> FCPSDataStream::StartFile(const FString& InTakeName, const FString& InFileName)
 {
 	checkf(Data.IsEmpty(), TEXT("Data buffer must be empty"));
-	return true;
+	return ResultOk;
 }
 
-bool FCPSDataStream::ProcessData(const FString& InTakeName, const FString& InFileName, const TConstArrayView<uint8>& InData)
+TProtocolResult<void> FCPSDataStream::ProcessData(const FString& InTakeName, const FString& InFileName, const TConstArrayView<uint8>& InData)
 {
 	Data.Append(InData);
-	return true;
+	return ResultOk;
 }
 
-bool FCPSDataStream::FinishFile(const FString& InTakeName, const FString& InFileName, const TStaticArray<uint8, 16>& InHash)
+TProtocolResult<void> FCPSDataStream::FinishFile(const FString& InTakeName, const FString& InFileName, const TStaticArray<uint8, 16>& InHash)
 {
 	using namespace UE::CaptureManager;
 
@@ -38,13 +38,15 @@ bool FCPSDataStream::FinishFile(const FString& InTakeName, const FString& InFile
 	{
 		TMap<FString, UE::CaptureManager::TProtocolResult<FData>>& TakeEntry = ExportResults.FindOrAdd(InTakeName);
 		TakeEntry.Add(InFileName, FCaptureProtocolError(TEXT("Invalid file hash")));
-		return true;
+
+		// Continue sending the data regardless of the error
+		return ResultOk;
 	}
 
 	TMap<FString, UE::CaptureManager::TProtocolResult<FData>>& TakeEntry = ExportResults.FindOrAdd(InTakeName);
 	TakeEntry.Add(InFileName, MoveTemp(Data));
 
-	return true;
+	return ResultOk;
 }
 
 void FCPSDataStream::Finalize(UE::CaptureManager::TProtocolResult<void> InResult)

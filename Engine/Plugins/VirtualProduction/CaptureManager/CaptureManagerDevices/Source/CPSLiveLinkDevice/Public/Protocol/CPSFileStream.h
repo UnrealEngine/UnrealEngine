@@ -16,10 +16,10 @@ public:
 
 	FCPSFileStream(FString InBaseDir, uint64 InSize);
 
-	virtual bool StartFile(const FString& InTakeName, const FString& InFileName) override;
+	virtual TProtocolResult<void> StartFile(const FString& InTakeName, const FString& InFileName) override;
 
-	virtual bool ProcessData(const FString& InTakeName, const FString& InFileName, const TConstArrayView<uint8>& InData) override;
-	virtual bool FinishFile(const FString& InTakeName, const FString& InFileName, const TStaticArray<uint8, 16>& InHash) override;
+	virtual TProtocolResult<void> ProcessData(const FString& InTakeName, const FString& InFileName, const TConstArrayView<uint8>& InData) override;
+	virtual TProtocolResult<void> FinishFile(const FString& InTakeName, const FString& InFileName, const TStaticArray<uint8, 16>& InHash) override;
 
 	virtual void Finalize(UE::CaptureManager::TProtocolResult<void> InResult) override;
 

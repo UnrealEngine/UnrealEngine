@@ -103,9 +103,9 @@ public:
 	FBaseStream() = default;
 	virtual ~FBaseStream() = default;
 
-	virtual bool StartFile(const FString& InTakeName, const FString& InFileName) = 0;
-	virtual bool ProcessData(const FString& InTakeName, const FString& InFileName, const TConstArrayView<uint8>& InData) = 0;
-	virtual bool FinishFile(const FString& InTakeName, const FString& InFileName, const TStaticArray<uint8, 16>& InHash) = 0;
+	virtual TProtocolResult<void> StartFile(const FString& InTakeName, const FString& InFileName) = 0;
+	virtual TProtocolResult<void> ProcessData(const FString& InTakeName, const FString& InFileName, const TConstArrayView<uint8>& InData) = 0;
+	virtual TProtocolResult<void> FinishFile(const FString& InTakeName, const FString& InFileName, const TStaticArray<uint8, 16>& InHash) = 0;
 
 	virtual void Finalize(TProtocolResult<void> InResult) = 0;
 };
