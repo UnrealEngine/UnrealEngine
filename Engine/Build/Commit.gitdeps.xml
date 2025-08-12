@@ -114369,6 +114369,12 @@
     <File Name="Engine/Plugins/PCG/Content/GraphTemplates/_Default_EmptyGraph.uasset" Hash="8f767973c82f3857a3fc5204a6d5e653318b4e4f" />
     <File Name="Engine/Plugins/PCG/Content/GraphTemplates/_Default_Loop.uasset" Hash="32dc7ed33b99c41e57cf0afa22372a48a070b224" />
     <File Name="Engine/Plugins/PCG/Content/GraphTemplates/_Default_LoopFeedback.uasset" Hash="bb6149b18a60461520428073b0ac4521f0e9e7d4" />
+    <File Name="Engine/Plugins/PCG/Content/Icons/EdMode/DrawSpline.svg" Hash="177edcc6998a6f13824862646433c55209408d3f" />
+    <File Name="Engine/Plugins/PCG/Content/Icons/EdMode/DrawSurface.svg" Hash="177edcc6998a6f13824862646433c55209408d3f" />
+    <File Name="Engine/Plugins/PCG/Content/Icons/EdMode/Paint.svg" Hash="bd847f544d9a9230d7e2e073045d8f66c53b77d4" />
+    <File Name="Engine/Plugins/PCG/Content/Icons/EdMode/Placeholder.svg" Hash="b95d126ce67a65981653fba8f7ce217449b35592" />
+    <File Name="Engine/Plugins/PCG/Content/Icons/EdMode/Volume.svg" Hash="e50add92ab8ab83fe31d3d1440811da1e3b599a2" />
+    <File Name="Engine/Plugins/PCG/Content/Icons/EdMode/Warning.svg" Hash="36a9d3b6ff597f4908fa59aaa4e6d6e414ba2c9e" />
     <File Name="Engine/Plugins/PCG/Content/Icons/PCGAsset_16.svg" Hash="fd2d0a4addbd8332d3aa6e9677389532a17a5742" />
     <File Name="Engine/Plugins/PCG/Content/Icons/PCGAsset_64.svg" Hash="f95cb03d4c7e9a1dd14d53dd071f4e09126aeea4" />
     <File Name="Engine/Plugins/PCG/Content/Icons/PCGGraphInstance_16.svg" Hash="6d7630ec279856ec3362fb06d8966a9a90b7e22e" />
