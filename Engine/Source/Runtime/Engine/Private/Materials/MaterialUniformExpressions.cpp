@@ -911,7 +911,7 @@ static void CopyValueToUniformBuffer(const UE::Shader::FValue& Value, float* Pre
 		}
 
 		uint32 BufferOffsetAdjusted = BufferOffset / 32u;
-		uint32 BufferBitOffset = BufferOffsetAdjusted % 32u;
+		uint32 BufferBitOffset = BufferOffset % 32u;
 		check(BufferBitOffset + Value.GetNumComponents ()<= 32u);
 
 		uint32* DestAddress = (uint32*)PreshaderBuffer + BufferOffsetAdjusted;
