@@ -319,6 +319,7 @@ public:
 	// FPrimitiveSceneProxy interface.
 	virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override;
 	virtual void DestroyRenderThreadResources() override;
+	virtual void GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const override;
 	virtual SIZE_T GetTypeHash() const override;
 	virtual FPrimitiveViewRelevance	GetViewRelevance(const FSceneView* View) const override;
 	virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override;
@@ -375,6 +376,8 @@ protected:
 		uint32 HierarchyOffset;
 	};
 	TArray<FGeometryNaniteData> GeometryNaniteData;
+
+	FBoxSphereBounds CachedPreSkinnedBounds;
 
 	uint32 bCastShadow : 1;
 	uint32 bReverseCulling : 1;
