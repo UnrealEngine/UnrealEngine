@@ -1831,7 +1831,7 @@ namespace Jupiter.Controllers
 
 		[CbField("rawSizes")]
 		public ulong[] RawSizes { get;set; } = Array.Empty<ulong>();
-		[CbField("paths")]
+		[CbField("attributes")]
 		public uint[] Attributes { get; set; } = Array.Empty<uint>();
 		[CbField("modes")]
 		public uint[] Modes { get; set; } = Array.Empty<uint>();
