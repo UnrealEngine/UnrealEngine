@@ -215,6 +215,9 @@ void UNiagaraDataChannelHandler::VerifyAccessContext(FNDCAccessContextInst& Acce
 
 FNiagaraDataChannelDataPtr UNiagaraDataChannelHandler::FindData(FNiagaraDataChannelSearchParameters SearchParams, ENiagaraResourceAccess AccessType)
 {
+	UE_LOGFMT(LogNiagara, Error, 
+	"Using legacy SearchParams API when accessing Niagara Data Channel that does not support the legacy path.\nPlease update access code to use the newer Access Context based access path.\nData Channel: {DataChannel}",
+	DataChannel->GetAsset() ? DataChannel->GetAsset()->GetPathName() : TEXT(""));
 	return nullptr;
 }
 
