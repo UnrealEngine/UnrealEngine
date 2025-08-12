@@ -21,11 +21,22 @@ public:
 	{ }
 
 public:
+	/**
+	* Declare all bitfields together to avoid alignment and padding.
+	*/
+
 	// True if this ViewData have a valid data.
-	bool bValidData : 1 = 0;
+	uint8 bValidData : 1 = 0;
 
 	// Is this data have been calculated.
-	bool bCalculated : 1 = 0;
+	uint8 bCalculated : 1 = 0;
+
+	// Enables nDisplay's native implementation of cross-GPU transfer.
+	// This disables cross-GPU transfer by default for nDisplay viewports in FSceneViewFamily structure.
+	uint8 bOverrideCrossGPUTransfer : 1 = 0;
+
+	// Disable render for this viewport (Overlay)
+	uint8 bDisableRender : 1 = 0;
 
 public:
 	// Index of context (eye #)
@@ -138,10 +149,6 @@ public:
 	// GPU index for this context render target
 	int32 GPUIndex = INDEX_NONE;
 
-	// Enables nDisplay's native implementation of cross-GPU transfer.
-	// This disables cross-GPU transfer by default for nDisplay viewports in FSceneViewFamily structure.
-	bool bOverrideCrossGPUTransfer : 1 = 0;
-
 	// Location and size on a render target texture
 	FIntRect RenderTargetRect;
 
@@ -159,9 +166,6 @@ public:
 
 	// Mips number for additional MipsShader resources
 	int32 NumMips = 1;
-
-	// Disable render for this viewport (Overlay)
-	bool bDisableRender : 1 = 0;
 
 	/**
 	* Viewport context data for rendering thread

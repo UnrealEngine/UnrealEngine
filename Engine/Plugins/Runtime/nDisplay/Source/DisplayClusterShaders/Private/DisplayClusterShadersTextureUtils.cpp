@@ -526,7 +526,7 @@ void FDisplayClusterShadersTextureUtils::ImplForEachContextByPredicate(
 			if (InitializeTextureViewportForRenderPass(Output, TEXT("nDisplay.Output")))
 			{
 				FDisplayClusterShadersTextureViewportContext Input;
-				if(CloneTextureViewportResourceForRenderPass(Input, Output, TEXT("nDisplay.OutputClone")))
+				if (CloneTextureViewportResourceForRenderPass(Input, Output, TEXT("nDisplay.OutputClone")))
 				{
 					// Use input color encoding
 					Input.ColorEncoding = InputTextureParameters.ColorEncoding;
@@ -566,7 +566,7 @@ void FDisplayClusterShadersTextureUtils::ImplForEachContextByPredicate(
 		if (const FDisplayClusterShadersTextureViewport* InputTexturePtr = InputTextureParameters.TextureViewports.Find(InputContextNum))
 		{
 			FDisplayClusterShadersTextureViewportContext Output(OutputTextureIt.Value, OutputTextureParameters.ColorEncoding, OutputContextNum);
-			FDisplayClusterShadersTextureViewportContext Input(*InputTexturePtr,       InputTextureParameters.ColorEncoding,  InputContextNum);
+			FDisplayClusterShadersTextureViewportContext Input(*InputTexturePtr, InputTextureParameters.ColorEncoding, InputContextNum);
 
 			if (UpdateResourcesRectsForResolve(Input, Output, Settings)
 				&& InitializeTextureViewportForRenderPass(Input, TEXT("nDisplay.Input"))
@@ -620,6 +620,14 @@ bool FDisplayClusterShadersTextureUtils::ShouldUseResampleShader(
 	const FDisplayClusterShadersTextureUtilsSettings& Settings) const
 {
 	using namespace UE::DisplayClusterShaders::Private;
+
+	if (Settings.HasAnyFlags(
+	    EDisplayClusterShaderTextureUtilsFlags::EnableLinearAlphaFeather
+	  | EDisplayClusterShaderTextureUtilsFlags::EnableSmoothAlphaFeather))
+	{
+		// Alpha blending and alpha feathering require a shader.
+		return true;
+	}
 
 	if (Settings.ColorMask != EColorWriteMask::CW_RGBA)
 	{

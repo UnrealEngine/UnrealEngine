@@ -4,24 +4,20 @@
 
 #include "CoreMinimal.h"
 #include "DisplayClusterViewport_Enums.h"
+#include "Math/MarginSet.h"
 
 /**
 * Custom frustum settings of viewport
 */
 struct FDisplayClusterViewport_CustomFrustumSettings
+	: public FMarginSet
 {
 	// Enable custom frustum
-	bool bEnabled = false;
+	uint8 bEnabled : 1 = 0;
 
 	// Enable adaptive resolution
-	bool bAdaptResolution = false;
+	uint8 bAdaptResolution : 1 = 0;
 
 	// Units type of values
 	EDisplayClusterViewport_FrustumUnit Unit = EDisplayClusterViewport_FrustumUnit::Pixels;
-
-	// custum frustum values
-	float Left = 0;
-	float Right = 0;
-	float Top = 0;
-	float Bottom = 0;
 };

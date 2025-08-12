@@ -90,11 +90,12 @@ bool FDisplayClusterViewport_CustomFrustumRuntimeSettings::UpdateProjectionAngle
 	if (InRuntimeSettings.bIsEnabled)
 	{
 		const FVector2D SizeFOV(InOutRight - InOutLeft, InOutTop - InOutBottom);
+		const FMarginSet FovMargins = InRuntimeSettings.CustomFrustumPercent * SizeFOV;
 
-		InOutLeft   -= SizeFOV.X * InRuntimeSettings.CustomFrustumPercent.Left;
-		InOutRight  += SizeFOV.X * InRuntimeSettings.CustomFrustumPercent.Right;
-		InOutBottom -= SizeFOV.Y * InRuntimeSettings.CustomFrustumPercent.Bottom;
-		InOutTop    += SizeFOV.Y * InRuntimeSettings.CustomFrustumPercent.Top;
+		InOutLeft   -= FovMargins.Left;
+		InOutRight  += FovMargins.Right;
+		InOutBottom -= FovMargins.Bottom;
+		InOutTop    += FovMargins.Top;
 
 		return true;
 	}
@@ -119,28 +120,20 @@ void FDisplayClusterViewport_CustomFrustumRuntimeSettings::UpdateCustomFrustumSe
 		return;
 	}
 
+	const double MaxCustomFrustumValue = double(GDisplayClusterRenderCustomFrustumMaxValue) / 100;
 	switch (InCustomFrustumSettings.Unit)
 	{
 	case EDisplayClusterViewport_FrustumUnit::Percent:
 	{
 		InOutRuntimeSettings.bIsEnabled = true;
-
-		InOutRuntimeSettings.CustomFrustumPercent.Left   = CustomFrustumHelpers::ClampPercent(InCustomFrustumSettings.Left);
-		InOutRuntimeSettings.CustomFrustumPercent.Right  = CustomFrustumHelpers::ClampPercent(InCustomFrustumSettings.Right);
-		InOutRuntimeSettings.CustomFrustumPercent.Top    = CustomFrustumHelpers::ClampPercent(InCustomFrustumSettings.Top);
-		InOutRuntimeSettings.CustomFrustumPercent.Bottom = CustomFrustumHelpers::ClampPercent(InCustomFrustumSettings.Bottom);
+		InOutRuntimeSettings.CustomFrustumPercent.AssignMargins(InCustomFrustumSettings.GetClamped(-MaxCustomFrustumValue, MaxCustomFrustumValue));
 		break;
 	}
 
 	case EDisplayClusterViewport_FrustumUnit::Pixels:
 	{
 		InOutRuntimeSettings.bIsEnabled = true;
-
-		InOutRuntimeSettings.CustomFrustumPercent.Left   = CustomFrustumHelpers::ClampPercent(InCustomFrustumSettings.Left   / Size.X);
-		InOutRuntimeSettings.CustomFrustumPercent.Right  = CustomFrustumHelpers::ClampPercent(InCustomFrustumSettings.Right  / Size.X);
-		InOutRuntimeSettings.CustomFrustumPercent.Top    = CustomFrustumHelpers::ClampPercent(InCustomFrustumSettings.Top    / Size.Y);
-		InOutRuntimeSettings.CustomFrustumPercent.Bottom = CustomFrustumHelpers::ClampPercent(InCustomFrustumSettings.Bottom / Size.Y);
-
+		InOutRuntimeSettings.CustomFrustumPercent.AssignMargins((InCustomFrustumSettings / Size).GetClamped(-MaxCustomFrustumValue, MaxCustomFrustumValue));
 		break;
 	}
 
@@ -153,16 +146,10 @@ void FDisplayClusterViewport_CustomFrustumRuntimeSettings::UpdateCustomFrustumSe
 	CustomFrustumHelpers::AdjustOverscanValuesToEnforceMinimumSize(InOutRuntimeSettings.CustomFrustumPercent.Bottom, InOutRuntimeSettings.CustomFrustumPercent.Top);
 
 	// Calc pixels from percent
-	InOutRuntimeSettings.CustomFrustumPixels.Left   = FMath::RoundToInt(Size.X * InOutRuntimeSettings.CustomFrustumPercent.Left);
-	InOutRuntimeSettings.CustomFrustumPixels.Right  = FMath::RoundToInt(Size.X * InOutRuntimeSettings.CustomFrustumPercent.Right);
-	InOutRuntimeSettings.CustomFrustumPixels.Top    = FMath::RoundToInt(Size.Y * InOutRuntimeSettings.CustomFrustumPercent.Top);
-	InOutRuntimeSettings.CustomFrustumPixels.Bottom = FMath::RoundToInt(Size.Y * InOutRuntimeSettings.CustomFrustumPercent.Bottom);
-
+		InOutRuntimeSettings.CustomFrustumPixels.AssignMargins((InOutRuntimeSettings.CustomFrustumPercent * Size).GetRoundToInt());
+	
 	// Quantize the percentage to exactly fit the number of pixels.
-	InOutRuntimeSettings.CustomFrustumPercent.Left   = double(InOutRuntimeSettings.CustomFrustumPixels.Left)   / double(Size.X);
-	InOutRuntimeSettings.CustomFrustumPercent.Right  = double(InOutRuntimeSettings.CustomFrustumPixels.Right)  / double(Size.X);
-	InOutRuntimeSettings.CustomFrustumPercent.Top    = double(InOutRuntimeSettings.CustomFrustumPixels.Top)    / double(Size.Y);
-	InOutRuntimeSettings.CustomFrustumPercent.Bottom = double(InOutRuntimeSettings.CustomFrustumPixels.Bottom) / double(Size.Y);
+	InOutRuntimeSettings.CustomFrustumPercent.AssignMargins(FMarginSet(InOutRuntimeSettings.CustomFrustumPixels) / Size);
 
 	// Update RTT size for CustomFrustum when we need to scale target resolution
 	if (InCustomFrustumSettings.bAdaptResolution)

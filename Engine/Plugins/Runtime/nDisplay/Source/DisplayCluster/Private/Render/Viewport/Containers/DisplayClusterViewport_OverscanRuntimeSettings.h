@@ -5,10 +5,13 @@
 #include "CoreMinimal.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_OverscanSettings.h"
 
+#include "Math/MarginSet.h"
+
 /**
 * Runtime overscan settings
 */
 struct FDisplayClusterViewport_OverscanRuntimeSettings
+	: public FMarginSet
 {
 	/** Update overscan settings
 	* 
@@ -30,20 +33,31 @@ struct FDisplayClusterViewport_OverscanRuntimeSettings
 	static bool UpdateProjectionAngles(const FDisplayClusterViewport_OverscanRuntimeSettings& InOverscanRuntimeSettings, const FIntPoint& InRenderTargetSize, double& InOutLeft, double& InOutRight, double& InOutTop, double& InOutBottom);
 
 	/**
-	* Overscan values in percent
-	*/
-	struct FOverscanPercent
-	{
-		double Left = 0;
-		double Right = 0;
-		double Top = 0;
-		double Bottom = 0;
-	};
-
-	/**
-	* Overscan values in pixels
+	* Overscan values in pixels:
+	*    +--------------------------+
+	*    |           Top            |
+	*    |        +-------+         |
+	*    |   Left |       |  Right  |
+	*    |        +-------+         |
+	*    |         Bottom           |
+	*    +--------------------------+
+	* 
+	* Logic:
+	*   OverscanPixels = OverscanPixels.MaxPerSideIfDefined(ExtraPixels)
+	* 
+	* This ensures each overscan side is at least as large as the corresponding
+	* ExtraPixels value, but only if ExtraPixels is positive.
+	* 
+	* Example (horizontal layout):
+	* 
+	*  Current OverscanPixels:   |<---- 8 px ---->|
+	*  ExtraPixels:              |<-------- 12 px -------->|
+	* 
+	* Since ExtraPixels (12) > OverscanPixels (8) and ExtraPixels > 0,
+	* OverscanPixels will be increased to 12 px on this side.
 	*/
 	struct FOverscanPixels
+		: public FIntMarginSet
 	{
 		inline FIntRect GetInnerRect(const FIntRect& InRect) const
 		{
@@ -57,19 +71,35 @@ struct FDisplayClusterViewport_OverscanRuntimeSettings
 		{
 			return FIntPoint(Left + Right, Top + Bottom);
 		}
-
-		int32 Left = 0;
-		int32 Right = 0;
-		int32 Top = 0;
-		int32 Bottom = 0;
 	};
 
+public:
 	// Enable overscan
-	bool bIsEnabled = false;
+	uint8 bIsEnabled : 1 = 0;
 
-	// Overscan sides in percent
-	FOverscanPercent OverscanPercent;
+	// Set to True to render at the overscan resolution, set to false to render at the resolution in the configuration and scale for overscan
+	uint8 bOversize : 1 = 0;
 
-	// Overscan sides in pixels
-	FOverscanPixels  OverscanPixels;
+public:
+	// Overscan size per side, expressed as a percentage of the viewport size.
+	// 0.0 = no overscan, 1.0 = 100% overscan (equal to the full viewport dimension).
+	FMarginSet OverscanPercent;
+
+	// Overscan size per side (in pixels) after applying resolution adjustments to match the overscan settings.
+	// See bOversize for details on how resolution adjustments are applied.
+	FOverscanPixels OverscanPixels;
+
+	// Runtime overscan values for FDisplayClusterViewport_OverscanSettings::ExtraPixels.
+	// Used for blending between adjacent tiles in the viewport.
+	FOverscanPixels ExtraPixels;
+
+public:
+	// The tile viewport may render at a lower resolution but will be stretched to its final size in the original viewport.
+	// Stores the original values before any size adjustments, serving as the reference for overscan size modifiers.
+
+	// Original overscan size per side (in pixels) before any resolution adjustments.
+	FOverscanPixels BaseOverscanPixels;
+
+	// Original (pre–resolution-adjustment) overscan values for FDisplayClusterViewport_OverscanSettings::ExtraPixels.
+	FOverscanPixels BaseExtraPixels;
 };

@@ -77,6 +77,14 @@ namespace UE::DisplayClusterShaders::Private
 		Zero   = 3, // #define EOverrideAlpha_Zero   3
 	};
 
+	/** Enumerations that cover definitions in the shader. */
+	enum class ESideFeather : uint32
+	{
+		None   = 0,  // #define ESideFeather_None     0
+		Linear = 1,  // #define ESideFeather_Linear   1
+		Smooth = 2,  // #define ESideFeather_Smooth   2
+	};
+
 	namespace FColorEncodingCopyRectPSPermutation
 	{
 		// Shared permutation for picp warp
@@ -119,6 +127,8 @@ namespace UE::DisplayClusterShaders::Private
 		SHADER_PARAMETER(FUint32Vector, ColorPremultiply)
 		SHADER_PARAMETER(FUint32Vector, Encodings)
 		SHADER_PARAMETER(FVector3f, DisplayGamma)
+		SHADER_PARAMETER(FVector4f, InnerFeatherMargins)
+		SHADER_PARAMETER(FVector4f, OuterFeatherMargins)
 	END_SHADER_PARAMETER_STRUCT()
 
 	/**
@@ -141,6 +151,7 @@ namespace UE::DisplayClusterShaders::Private
 		/** Initialize shader parameters. */
 		static bool InitializeShaderParameters(
 			const FDisplayClusterShadersTextureViewportContext& Input,
+			const FIntPoint& InputTextureSize,
 			const FDisplayClusterShadersTextureViewportContext& Output,
 			const FDisplayClusterShadersTextureUtilsSettings& Settings,
 			FParameters& OutParameters,
@@ -155,6 +166,10 @@ namespace UE::DisplayClusterShaders::Private
 			// Also linear encoding is used for HoldoutComposite input
 			OutParameters.Encodings = FUint32Vector::ZeroValue;
 			OutParameters.DisplayGamma = FVector3f(1.f, 1.f, 1.f);
+
+			// Default values
+			OutParameters.InnerFeatherMargins =
+				OutParameters.OuterFeatherMargins = FVector4f::Zero();
 
 			const bool UseGammaEncoding = (Settings.ColorMask & EColorWriteMask::CW_RGB)
 				&& !Input.ColorEncoding.IsEqualsGammaEncoding(Output.ColorEncoding);
@@ -276,7 +291,70 @@ namespace UE::DisplayClusterShaders::Private
 				OutParameters.Encodings.Z = static_cast<uint32>(EOverrideAlpha::Zero);
 				OutPermutationVector.Set<FColorEncodingCopyRectPSPermutation::FPermutationOverrideAlpha>(true);
 				break;
-			}	
+			}
+
+			// Side Feather
+			if (Settings.HasAnyFlags(
+				  EDisplayClusterShaderTextureUtilsFlags::EnableLinearAlphaFeather
+				| EDisplayClusterShaderTextureUtilsFlags::EnableSmoothAlphaFeather))
+			{
+				// Feathering logic is enabled in the pixel shader under this permutation.
+				OutPermutationVector.Set<FColorEncodingCopyRectPSPermutation::FPermutationOverrideAlpha>(true);
+
+				// Only one alpha feathering mode(linear or smooth) should be enabled at a time.
+				if (Settings.HasAnyFlags(EDisplayClusterShaderTextureUtilsFlags::EnableLinearAlphaFeather))
+				{
+					// ColorPremultiply.Z = SideFeather method
+					OutParameters.ColorPremultiply.Z = static_cast<uint32>(ESideFeather::Linear);
+				}
+				else if (Settings.HasAnyFlags(EDisplayClusterShaderTextureUtilsFlags::EnableSmoothAlphaFeather))
+				{
+					// ColorPremultiply.Z = SideFeather method
+					OutParameters.ColorPremultiply.Z = static_cast<uint32>(ESideFeather::Smooth);
+				}
+
+				// Feather margins
+				//
+				//  Outer LT              RT
+				//  +---------------------+
+				//  |                     |
+				//  |  Inner LT      RT   |
+				//  |     +----------+    |
+				//  |     |          |    |
+				//  |     +----------+    |
+				//  |     LB         RB   |
+				//  +---------------------+
+				//  LB                    RB
+				//
+				// L,R,T,B = Left, Right, Top, Bottom
+				//
+				// InnerFeatherMargins = <InnerL, 1-InnerR, InnerT, 1-InnerB>  // Fully opaque region
+				// OuterFeatherMargins = <OuterL, 1-OuterR, OuterT, 1-OuterB>  // Fully transparent region
+
+				FIntRect InnerRect = Input.Rect;
+				Settings.SideMargins.ApplyClampedInsetToRect(InnerRect);
+
+				const FIntRect OuterRect = Input.Rect;
+
+				const float Width  = static_cast<float>(InputTextureSize.X);
+				const float Height = static_cast<float>(InputTextureSize.Y);
+
+				// Left
+				OutParameters.InnerFeatherMargins.X = float(InnerRect.Min.X) / Width;
+				OutParameters.OuterFeatherMargins.X = float(OuterRect.Min.X) / Width;
+
+				// Right
+				OutParameters.InnerFeatherMargins.Y = 1.0f - (float(InnerRect.Max.X) / Width);
+				OutParameters.OuterFeatherMargins.Y = 1.0f - (float(OuterRect.Max.X) / Width);
+
+				// Top
+				OutParameters.InnerFeatherMargins.Z = float(InnerRect.Min.Y) / Height;
+				OutParameters.OuterFeatherMargins.Z = float(OuterRect.Min.Y) / Height;
+
+				// Bottom
+				OutParameters.InnerFeatherMargins.W = 1.0f - (float(InnerRect.Max.Y) / Height);
+				OutParameters.OuterFeatherMargins.W = 1.0f - (float(OuterRect.Max.Y) / Height);
+			}
 
 			// Check the permutation vectors. This should prevent a crash when no shader permutation is found.
 			if (!FColorEncodingCopyRectPSPermutation::ShouldCompileCommonPSPermutation(OutPermutationVector))
@@ -303,10 +381,13 @@ namespace UE::DisplayClusterShaders::Private
 				return false;
 			}
 
+			const FIntPoint& SrcTextureSize = SrcTexture->GetDesc().Extent;
+			const FIntPoint& DestTextureSize = DestTexture->GetDesc().Extent;
+
 			// Initialize shader parameters and permutation vectors
 			FParameters PixelShaderParameters;
 			FColorEncodingCopyRectPSPermutation::FCommonPSDomain PermutationVector;
-			if (!InitializeShaderParameters(InputContext, OutputContext, Settings, PixelShaderParameters, PermutationVector))
+			if (!InitializeShaderParameters(InputContext, SrcTextureSize, OutputContext, Settings, PixelShaderParameters, PermutationVector))
 			{
 				return false;
 			}
@@ -321,8 +402,6 @@ namespace UE::DisplayClusterShaders::Private
 				return false;
 			}
 
-			const FIntPoint& SrcTextureSize = SrcTexture->GetDesc().Extent;
-			const FIntPoint& DestTextureSize = DestTexture->GetDesc().Extent;
 			const FIntRect& SrcRect = InputContext.Rect;
 			const FIntRect& DestRect = OutputContext.Rect;
 
@@ -335,7 +414,18 @@ namespace UE::DisplayClusterShaders::Private
 				FGraphicsPipelineStateInitializer GraphicsPSOInit;
 				RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
 
-				GraphicsPSOInit.BlendState = GetBlendStateRHI(Settings.ColorMask);
+				if (Settings.HasAnyFlags(
+					EDisplayClusterShaderTextureUtilsFlags::EnableLinearAlphaFeather
+				| EDisplayClusterShaderTextureUtilsFlags::EnableSmoothAlphaFeather))
+				{
+					// Special blending mode for feather
+					GraphicsPSOInit.BlendState = TStaticBlendState <CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
+				}
+				else
+				{
+					GraphicsPSOInit.BlendState = GetBlendStateRHI(Settings.ColorMask);
+				}
+
 				GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
 				GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
 

@@ -26,17 +26,53 @@ enum class EDisplayClusterViewportTileType: uint8
 };
 
 /**
- * Additional tile settings represetned as a bitmask
+ * Additional tile settings represented as a bitmask
  */
 enum class EDisplayClusterViewportTileFlags : uint8
 {
 	None = 0,
 
-	// Allow this tile to render when unbound
+	// [Media]  Allow this tile to render when unbound 
+	// 
+	// This flag is passed directly from the FDisplayClusterConfigurationMediaICVFX::ClusterNodesToRenderUnboundTiles.
+	// 
+	// Controls if current node was explicitly allowed to render unbound tiles.
+	// `Unbound tiles` are tile viewports that are not connected to MediaIO.
+	// 
+	// Here are comments on this logic from FDisplayClusterViewport::IsRenderEnabledByMedia()
+	//
+	// In | Out | Render (offscreen) | Render (onscreen)
+	// ------------------------------------------------------------------
+	//  0 |  0  |        0           | EDisplayClusterViewportTileFlags::AllowUnboundRender
+	//  0 |  1  |        1           | 1
+	//  1 |  0  |        0           | 0
+	//  1 |  1  |        0           | 0
 	AllowUnboundRender = 1 << 0,
+
+	// Optimize overscan values for edge tiles.
+	// 
+	// Overscan is not applied on the outer edges of the image — only where tiles meet.
+	// Example layout (tiles with overscan overlap marked as "++"):
+	//
+	//  +------------+-----------+
+	//  | Tile0_0  ++|++ Tile1_0 |
+	//  |     ++     |     ++    |
+	//  +------------+-----------+
+	//  |     ++     |     ++    |
+	//  | Tile0_1  ++|++ Tile1_1 |
+	//  +------------+-----------+
+	OptimizeTileOverscan = 1 << 1,
+
+	// Blends the overlapping (overscan) regions between adjacent tiles.
+	// The size (in pixels) must be less than or equal to the overscan size,
+	// ensuring a smooth transition with no visible seams.
+	ApplyTileEdgeBlend = 1 << 2,
+
+	// When enabled, uses the full overscan width/height for tile edge blending,
+	// ignoring the EdgeBlendWidth setting. Requires ApplyTileEdgeBlend to be active.
+	UseEntireOverscanForEdgeBlend = 1 << 3,
 };
 ENUM_CLASS_FLAGS(EDisplayClusterViewportTileFlags);
-
 
 /**
  * nDisplay viewport tile settings.
@@ -125,10 +161,6 @@ public:
 			Type = EDisplayClusterViewportTileType::UnusedTile;
 		}
 	}
-
-public:
-	// Optimize overscan values for edge tiles.
-	bool bOptimizeTileOverscan = false;
 
 private:
 	// Define the viewport type for tile rendering.

@@ -53,27 +53,29 @@ FDisplayClusterViewport_OverscanSettings FDisplayClusterViewportConfigurationHel
 
 	if (InOverscan.bEnabled)
 	{
+		const FMarginSet OverscanMargins(
+			InOverscan.Left,
+			InOverscan.Right,
+			InOverscan.Top,
+			InOverscan.Bottom
+		);
+
 		switch (InOverscan.Mode)
 		{
 		case EDisplayClusterConfigurationViewportOverscanMode::Percent:
 			OutOverscanSettings.bEnabled = InOverscan.bEnabled;
 			OutOverscanSettings.Unit = EDisplayClusterViewport_FrustumUnit::Percent;
-
+			
 			// Scale 0..100% to 0..1 range
-			OutOverscanSettings.Left = .01f * InOverscan.Left;
-			OutOverscanSettings.Right = .01f * InOverscan.Right;
-			OutOverscanSettings.Top = .01f * InOverscan.Top;
-			OutOverscanSettings.Bottom = .01f * InOverscan.Bottom;
+			OutOverscanSettings.AssignMargins(OverscanMargins * .01f);
+
 			break;
 
 		case EDisplayClusterConfigurationViewportOverscanMode::Pixels:
 			OutOverscanSettings.bEnabled = InOverscan.bEnabled;
 			OutOverscanSettings.Unit = EDisplayClusterViewport_FrustumUnit::Pixels;
 
-			OutOverscanSettings.Left = InOverscan.Left;
-			OutOverscanSettings.Right = InOverscan.Right;
-			OutOverscanSettings.Top = InOverscan.Top;
-			OutOverscanSettings.Bottom = InOverscan.Bottom;
+			OutOverscanSettings.AssignMargins(OverscanMargins);
 			break;
 
 		default:

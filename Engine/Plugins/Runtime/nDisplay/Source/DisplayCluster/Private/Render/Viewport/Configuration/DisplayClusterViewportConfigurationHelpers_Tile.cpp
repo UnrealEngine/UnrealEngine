@@ -18,10 +18,6 @@
 #include "DisplayClusterConfigurationTypes_Tile.h"
 #include "DisplayClusterProjectionStrings.h"
 
-////////////////////////////////////////////////////////////////////////
-// FDisplayClusterViewportConfigurationHelpers_Tile
-////////////////////////////////////////////////////////////////////////
-
 void FDisplayClusterViewportConfigurationHelpers_Tile::UpdateICVFXCameraViewportTileSettings(FDisplayClusterViewport& InSourceViewport, const FDisplayClusterConfigurationMediaICVFX& InCameraMediaSettings)
 {
 	if (!InSourceViewport.CanSplitIntoTiles() || !InCameraMediaSettings.ShouldMediaICVFXSplitIntoTiles())
@@ -31,16 +27,30 @@ void FDisplayClusterViewportConfigurationHelpers_Tile::UpdateICVFXCameraViewport
 		return;
 	}
 
-	// Get additional tile flags
-	const EDisplayClusterViewportTileFlags TileFlags = InCameraMediaSettings.GetMediaICVFXTileFlags(InSourceViewport.GetClusterNodeId());
-
 	// Generate overscan settings
 	const FDisplayClusterViewport_OverscanSettings OverscanSettings = FDisplayClusterViewportConfigurationHelpers_Tile::GetTileOverscanSettings(InCameraMediaSettings.TileOverscan);
+
+	// Get additional tile flags
+	EDisplayClusterViewportTileFlags TileFlags = InCameraMediaSettings.GetMediaICVFXTileFlags(InSourceViewport.GetClusterNodeId());
+
+	if (InCameraMediaSettings.TileOverscan.bOptimizeTileOverscan)
+	{
+		TileFlags |= EDisplayClusterViewportTileFlags::OptimizeTileOverscan;
+	}
+
+	if (OverscanSettings.bApplyTileEdgeBlend)
+	{
+		TileFlags |= EDisplayClusterViewportTileFlags::ApplyTileEdgeBlend;
+
+		if (OverscanSettings.bUseEntireOverscanForEdgeBlend)
+		{
+			TileFlags |= EDisplayClusterViewportTileFlags::UseEntireOverscanForEdgeBlend;
+		}
+	}
 
 	// Set this viewport as a source for tile rendering.
 	FDisplayClusterViewport_TileSettings& OutTileSettings = InSourceViewport.GetRenderSettingsImpl().TileSettings;
 	OutTileSettings = FDisplayClusterViewport_TileSettings(InCameraMediaSettings.TiledSplitLayout, OverscanSettings, TileFlags);
-	OutTileSettings.bOptimizeTileOverscan = InCameraMediaSettings.TileOverscan.bOptimizeTileOverscan;
 }
 
 FIntRect FDisplayClusterViewportConfigurationHelpers_Tile::GetDestRect(const FDisplayClusterViewport_TileSettings& InTileSettings, const FIntRect& InSourceRect)
@@ -165,28 +175,48 @@ FDisplayClusterViewport* FDisplayClusterViewportConfigurationHelpers_Tile::GetOr
 		// Disables the custom frustum for the tile viewport (it has already been applied to the original viewport).
 		InOutRenderSettings.CustomFrustumSettings = FDisplayClusterViewport_CustomFrustumSettings();
 
-		// Disables the overscan for the tile viewport (it has already been applied to the original viewport).
-		// Override by the overscan settings obtained by splitting the tile.
+		// Initialize from the original viewport tile overscan settings, then apply per-tile adjustments.
 		InOutRenderSettings.OverscanSettings = SourceRenderSettings.TileSettings.GetOverscanSettings();
 
-		// Optimize overscan values for edge tiles
-		if (SourceRenderSettings.TileSettings.bOptimizeTileOverscan)
+		// OverscanSettings Per-tile adjustments: Optimize overscan values for edge tiles.
+		// Overscan is not applied on the outer edges of the image — only where tiles meet.
+		// Example layout (tiles with overscan overlap marked as "++"):
+		//
+		//  +------------+-----------+
+		//  | Tile0_0  ++|++ Tile1_0 |
+		//  |     ++     |     ++    |
+		//  +------------+-----------+
+		//  |     ++     |     ++    |
+		//  | Tile0_1  ++|++ Tile1_1 |
+		//  +------------+-----------+
 		{
+			using EMarginSide = UE::Math::EMarginSetSideIndex;
+			auto OptimizeSize = [&](const EMarginSide InSideIndex)
+				{
+					if (SourceRenderSettings.TileSettings.HasAnyTileFlags(EDisplayClusterViewportTileFlags::OptimizeTileOverscan))
+					{
+						InOutRenderSettings.OverscanSettings[InSideIndex] = 0;
+					}
+
+					// Always optimize ExtraPixels
+					InOutRenderSettings.OverscanSettings.ExtraPixels[InSideIndex] = 0;
+				};
+
 			if (InTilePos.X == 0)
 			{
-				InOutRenderSettings.OverscanSettings.Left = 0;
+				OptimizeSize(EMarginSide::Left);
 			}
 			if (InTilePos.Y == 0)
 			{
-				InOutRenderSettings.OverscanSettings.Top = 0;
+				OptimizeSize(EMarginSide::Top);
 			}
 			if (InTilePos.X == (InTileSize.X - 1))
 			{
-				InOutRenderSettings.OverscanSettings.Right = 0;
+				OptimizeSize(EMarginSide::Right);
 			}
 			if (InTilePos.Y == (InTileSize.Y - 1))
 			{
-				InOutRenderSettings.OverscanSettings.Bottom = 0;
+				OptimizeSize(EMarginSide::Bottom);
 			}
 		}
 
@@ -229,36 +259,66 @@ FDisplayClusterViewport_OverscanSettings FDisplayClusterViewportConfigurationHel
 {
 	FDisplayClusterViewport_OverscanSettings OutOverscanSettings;
 
-	OutOverscanSettings.bEnabled = false;
-	OutOverscanSettings.bOversize = InTileOverscan.bOversize;
+	if (InTileOverscan.bOversize)
+	{
+		OutOverscanSettings.bOversize = true;
+	}
 
 	if (InTileOverscan.bEnabled)
 	{
 		switch (InTileOverscan.Mode)
 		{
 		case EDisplayClusterConfigurationViewportOverscanMode::Percent:
-			OutOverscanSettings.bEnabled = InTileOverscan.bEnabled;
+			OutOverscanSettings.bEnabled = true;
 			OutOverscanSettings.Unit = EDisplayClusterViewport_FrustumUnit::Percent;
 
 			// Scale 0..100% to 0..1 range
-			OutOverscanSettings.Left =
-			OutOverscanSettings.Right = 
-			OutOverscanSettings.Top = 
-			OutOverscanSettings.Bottom = .01f * InTileOverscan.AllSides;
+			OutOverscanSettings.AssignMargins(FMarginSet(.01f * InTileOverscan.AllSides));
+
 			break;
 
 		case EDisplayClusterConfigurationViewportOverscanMode::Pixels:
-			OutOverscanSettings.bEnabled = InTileOverscan.bEnabled;
+			OutOverscanSettings.bEnabled = true;
 			OutOverscanSettings.Unit = EDisplayClusterViewport_FrustumUnit::Pixels;
 
-			OutOverscanSettings.Left =
-			OutOverscanSettings.Right =
-			OutOverscanSettings.Top =
-			OutOverscanSettings.Bottom = InTileOverscan.AllSides;
+			OutOverscanSettings.AssignMargins(FMarginSet(InTileOverscan.AllSides));
+
 			break;
 
 		default:
 			break;
+		}
+	}
+
+	// The tile edge blending feature now requires overscan to be enabled.
+	// This logic should be updated if FDisplayClusterConfigurationTile_Overscan rules change.
+	if (!OutOverscanSettings.bEnabled)
+	{
+		return OutOverscanSettings;
+	}
+
+	// Configure tile edge blending feature
+	if (InTileOverscan.bBlendEntireOverscan)
+	{
+		OutOverscanSettings.bApplyTileEdgeBlend = true;
+		OutOverscanSettings.bUseEntireOverscanForEdgeBlend = true;
+	}
+	// Set the minimum overscan values in pixels for tile blending
+	else if (InTileOverscan.OverscanBlendWidth > 0)
+	{
+		// The number of pixels in the blending area cannot be greater than this number.
+		constexpr int32 MaxPixelsToBlend = 512;
+
+		// Limit CVar value to safe range.
+		const int32 PixelsToBlend = FMath::Clamp(InTileOverscan.OverscanBlendWidth, 0, MaxPixelsToBlend);
+
+		// Apply tile edge blending only when OverscanBlendWidth > 0.
+		if(PixelsToBlend > 0)
+		{
+			OutOverscanSettings.bApplyTileEdgeBlend = true;
+
+			// Set ExtraPixels 
+			OutOverscanSettings.ExtraPixels = FIntMarginSet(PixelsToBlend);
 		}
 	}
 

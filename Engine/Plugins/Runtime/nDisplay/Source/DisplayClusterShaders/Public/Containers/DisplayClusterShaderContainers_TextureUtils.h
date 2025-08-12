@@ -9,8 +9,10 @@
 #include "RenderGraphFwd.h"
 #include "ScreenPass.h"
 
+#include "Math/MarginSet.h"
+
 /** Texture utiles flags. */
-enum class EDisplayClusterShaderTextureUtilsFlags : uint8
+enum class EDisplayClusterShaderTextureUtilsFlags : uint16
 {
 	None = 0,
 
@@ -33,11 +35,40 @@ enum class EDisplayClusterShaderTextureUtilsFlags : uint8
 	*/
 	DisableResize = 1 << 4,
 
-	/** Disable the use of the shader for resizing, color coding, etc. */
+	/**
+	* When enabled, bypasses all shader processing and performs a simple texture copy only.
+	*/
 	DisableResampleShader = 1 << 5,
 
-	/** Dont update resource rects, they are expected to be user defined. */
-	DisableUpdateResourcesRectsForResolve = 1 << 6
+	/**
+	* Dont update resource rects, they are expected to be user defined.
+	*/
+	DisableUpdateResourcesRectsForResolve = 1 << 6,
+
+	/**
+	* Applies a linear alpha fade (feathering) to all edges of the rectangle.
+	* Requires specifying the feather (attenuation) width in pixels per side.
+	* 
+	* NOTE: Only one alpha feathering mode(linear or smooth) should be enabled at a time.
+	*       Although these are bit flags, do not combine multiple alpha feather modes.
+	* 
+	* Note: Enabling this flag disables the use of EColorWriteMask,
+	*       so all color channels will be written regardless of mask settings.
+	*/
+	EnableLinearAlphaFeather = 1 << 8,
+
+	/**
+	* Enables smooth (cubic Hermite) alpha feathering (fade-out) on all sides of the rectangle.
+	* When set, alpha transitions smoothly from opaque to transparent along each edge using a smoothstep (S-curve) function.
+	* Requires additional parameters specifying the feather (attenuation) width in pixels for each side.
+	* 
+	* NOTE: Only one alpha feathering mode(linear or smooth) should be enabled at a time.
+	*       Although these are bit flags, do not combine multiple alpha feather modes.
+	* 
+	* Note: Enabling this flag disables the use of EColorWriteMask,
+	*       so all color channels will be written regardless of mask settings.
+	*/
+	EnableSmoothAlphaFeather = 1 << 9,
 };
 ENUM_CLASS_FLAGS(EDisplayClusterShaderTextureUtilsFlags);
 
@@ -182,8 +213,14 @@ struct FDisplayClusterShadersTextureUtilsSettings
 
 	FDisplayClusterShadersTextureUtilsSettings(
 		const EDisplayClusterShaderTextureUtilsFlags InFlags,
+		const FIntMarginSet& InSideMargins)
+		: Flags(InFlags), SideMargins(InSideMargins) { }
+
+	FDisplayClusterShadersTextureUtilsSettings(
+		const EDisplayClusterShaderTextureUtilsFlags InFlags,
 		const uint32 InDestSliceIndex = 0)
-		: Flags(InFlags), DestSliceIndex(InDestSliceIndex) { }
+		: Flags(InFlags), DestSliceIndex(InDestSliceIndex) {
+	}
 
 	inline bool HasAnyFlags(const EDisplayClusterShaderTextureUtilsFlags InFlags) const
 	{
@@ -208,6 +245,9 @@ public:
 	/** Additional parameters for the FRHICopyTextureInfo. */
 	uint32 SourceSliceIndex = 0;
 	uint32 DestSliceIndex = 0;
+
+	/** Per-side margins in pixels. */
+	FIntMarginSet SideMargins;
 };
 
 /** This container is used for IDisplayClusterShadersTextureUtils::ForEachContextByPredicate() */

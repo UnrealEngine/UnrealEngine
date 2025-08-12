@@ -53,6 +53,7 @@ struct FDisplayClusterViewport_CustomFrustumRuntimeSettings
 	*   FrustumAngles.Bottom -= FrustumAngles.Height * Bottom.
 	*/
 	struct FCustomFrustumPercent
+		: public FMarginSet
 	{
 		/** Returns the aspect ratio multiplier. */
 		inline double GetAspectRatioMult() const
@@ -69,17 +70,13 @@ struct FDisplayClusterViewport_CustomFrustumRuntimeSettings
 
 			return WidthMult / HeightMult;
 		}
-
-		double Left = 0;
-		double Right = 0;
-		double Top = 0;
-		double Bottom = 0;
 	};
 
 	/**
 	* Values in pixels
 	*/
 	struct FCustomFrustumPixels
+		: public FIntMarginSet
 	{
 		inline FIntRect GetInnerRect(const FIntRect& InRect) const
 		{
@@ -93,11 +90,6 @@ struct FDisplayClusterViewport_CustomFrustumRuntimeSettings
 		{
 			return FIntPoint(Left + Right, Top + Bottom);
 		}
-
-		int32 Left = 0;
-		int32 Right = 0;
-		int32 Top = 0;
-		int32 Bottom = 0;
 	};
 
 	// Enable custom frustum
