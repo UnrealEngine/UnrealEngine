@@ -197,6 +197,34 @@ public:
 			
 			Set("ConstraintManager.ComboButton", ConstraintComboButton);
 		}
+
+		// Dependency Graph
+		{
+ 			const FTextBlockStyle NormalText = FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText");
+			Set("ControlRig.DependencyGraph.TextStyle", FTextBlockStyle(NormalText)
+				.SetColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 1.0f))
+				.SetFont(DEFAULT_FONT("Regular", 8)));
+
+			Set( "ControlRig.DependencyGraph.NodeBody", new BOX_BRUSH( "Slate/DependencyGraphNode_Body", FMargin(16.f/64.f, 25.f/64.f, 16.f/64.f, 16.f/64.f) ) );
+
+			Set("ControlRig.DependencyGraph.Colors.Instruction", FLinearColor(FColor::FromHex(TEXT("#00AAAA"))));
+			Set("ControlRig.DependencyGraph.Colors.Bone", FLinearColor(FColor::FromHex(TEXT("#E166B6"))));
+			Set("ControlRig.DependencyGraph.Colors.Control", FLinearColor(FColor::FromHex(TEXT("#45C761"))));
+			Set("ControlRig.DependencyGraph.Colors.AnimationChannel", FLinearColor(FColor::FromHex(TEXT("#FE8539"))));
+			Set("ControlRig.DependencyGraph.Colors.Null", FLinearColor(FColor::FromHex(TEXT("#C7C8FE"))));
+			Set("ControlRig.DependencyGraph.Colors.Socket", FLinearColor(FColor::FromHex(TEXT("#F9E264"))));
+			Set("ControlRig.DependencyGraph.Colors.Connector", FLinearColor(FColor::FromHex(TEXT("#FE8989"))));
+			Set("ControlRig.DependencyGraph.Colors.Metadata", FLinearColor(FColor::FromHex(TEXT("#BB6BF0"))));
+			Set("ControlRig.DependencyGraph.Colors.Variable", FLinearColor(FColor::FromHex(TEXT("#CCCC00"))));
+
+			Set("ControlRig.DependencyGraph.SyncContent", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Undo", Icon16x16));
+			{
+				FContentRootBracket Bracket(this, EngineEditorSlateDir);
+ 				Set( "ControlRig.DependencyGraph.HideUnrelated", new IMAGE_BRUSH_SVG( "Starship/GraphEditors/HideUnrelated", Icon16x16 ) );
+ 				Set( "ControlRig.DependencyGraph.IsolateSelection", new IMAGE_BRUSH_SVG( "Sequencer/TrackIsolate", Icon16x16 ) );
+			}
+
+		}
 		
 		FSlateStyleRegistry::RegisterSlateStyle(*this);
 	}

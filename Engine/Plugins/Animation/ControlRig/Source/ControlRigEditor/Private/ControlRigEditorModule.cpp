@@ -42,6 +42,7 @@
 #include "ControlRigHierarchyCommands.h"
 #include "ControlRigModularRigCommands.h"
 #include "Editor/ModularRigEventQueueCommands.h"
+#include "RigDependencyGraph/RigDependencyGraphCommands.h"
 #include "Animation/AnimSequence.h"
 #include "Editor/ControlRigEditorEditMode.h"
 #include "ControlRigElementDetails.h"
@@ -125,6 +126,7 @@ void FControlRigEditorModule::StartupModule()
 	FControlRigHierarchyCommands::Register();
 	FControlRigModularRigCommands::Register();
 	FModularRigEventQueueCommands::Register();
+	FRigDependencyGraphCommands::Register();
 	FControlRigEditorStyle::Get();
 
 	EdGraphPanelPinFactory = MakeShared<FControlRigGraphPanelPinFactory>();
@@ -255,6 +257,9 @@ void FControlRigEditorModule::StartupModule()
 	FRigVMUserWorkflowProvider Provider;
 	Provider.BindUFunction(UControlRigTransformWorkflowOptions::StaticClass()->GetDefaultObject(), TEXT("ProvideWorkflows"));
 	WorkflowHandles.Add(WorkflowRegistry->RegisterProvider(nullptr, Provider));
+
+	RigDependencyGraphPanelNodeFactory = MakeShareable(new FRigDependencyGraphPanelNodeFactory());
+	FEdGraphUtilities::RegisterVisualNodeFactory(RigDependencyGraphPanelNodeFactory);
 }
 
 void FControlRigEditorModule::ShutdownModule()
@@ -317,6 +322,12 @@ void FControlRigEditorModule::ShutdownModule()
 	WorkflowHandles.Reset();
 
 	UnregisterPropertySectionMappings();
+
+	if (RigDependencyGraphPanelNodeFactory.IsValid())
+	{
+		FEdGraphUtilities::UnregisterVisualNodeFactory(RigDependencyGraphPanelNodeFactory);
+		RigDependencyGraphPanelNodeFactory.Reset();
+	}
 }
 
 UClass* FControlRigEditorModule::GetRigVMAssetClass() const

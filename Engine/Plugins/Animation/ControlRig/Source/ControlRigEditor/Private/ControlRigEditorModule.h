@@ -8,6 +8,7 @@
 #include "IControlRigModule.h"
 #include "IAnimationEditor.h"
 #include "IAnimationEditorModule.h"
+#include "RigDependencyGraph/RigDependencyGraphPanelNodeFactory.h"
 
 class IControlRigBaseEditor;
 class UBlueprint;
@@ -77,4 +78,6 @@ private:
 
 	/** Handles for all registered workflows */
 	TArray<int32> WorkflowHandles;
+	
+	TSharedPtr<FRigDependencyGraphPanelNodeFactory> RigDependencyGraphPanelNodeFactory;
 };
