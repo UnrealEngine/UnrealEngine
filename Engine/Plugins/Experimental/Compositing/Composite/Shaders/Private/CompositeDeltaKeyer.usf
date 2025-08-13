@@ -65,7 +65,7 @@ void MainCS(
     uint GroupThreadIndex : SV_GroupIndex,
     uint2 DispatchThreadId : SV_DispatchThreadID)
 {
-	float4 SvPosition = float4((float2)DispatchThreadId + Input_ViewportMin + 0.5f, 0.0f, 1.0f);
+	float4 SvPosition = float4((float2)DispatchThreadId + Output_ViewportMin + 0.5f, 0.0f, 1.0f);
 	float2 UV = (SvPosition.xy) * Output_ExtentInverse;
 
 	if (IsComputeUVOutOfBounds(UV))

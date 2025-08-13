@@ -77,7 +77,6 @@ namespace UE
 				}
 
 				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
-				const FIntPoint TextureSize = Input.Texture->Desc.Extent;
 
 				const bool bSameSize = Output.ViewRect.Size() == Input.ViewRect.Size();
 				const FScreenPassTextureViewportParameters InputParameters = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Input));
@@ -112,14 +111,15 @@ namespace UE
 				FCompositePassDeltaKeyerShader::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FCompositePassDeltaKeyerShader::FUseCleanPlate>(bUseCleanPlate);
 
+				const FIntPoint OutputSize = Output.ViewRect.Size();
 				TShaderMapRef<FCompositePassDeltaKeyerShader> ComputeShader(GlobalShaderMap, PermutationVector);
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
-					RDG_EVENT_NAME("Composite.DeltaKeyer (%dx%d)", TextureSize.X, TextureSize.Y),
+					RDG_EVENT_NAME("Composite.DeltaKeyer (%dx%d)", OutputSize.X, OutputSize.Y),
 					ERDGPassFlags::Compute,
 					ComputeShader,
 					PassParameters,
-					FComputeShaderUtils::GetGroupCount(TextureSize, FCompositePassDeltaKeyerShader::ThreadGroupSize)
+					FComputeShaderUtils::GetGroupCount(OutputSize, FCompositePassDeltaKeyerShader::ThreadGroupSize)
 				);
 
 				return UE::CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };
