@@ -183,6 +183,10 @@ namespace UnrealBuildTool
 			// REALLY UGLY. Remove this loop. We know InitAsync has been called before this one so right now it is a hack to just loop.
 			while (_client == null)
 			{
+				if (cancellationToken.IsCancellationRequested)
+				{
+					return null;
+				}
 				Thread.Sleep(10);
 			}
 
@@ -929,7 +933,7 @@ namespace UnrealBuildTool
 
 						bool isSatisfied = queueWeight <= queueThreshold || (activeCores + queuedCores) >= _hordeConfig.HordeMaxCores || _cancellationSource!.IsCancellationRequested;
 
-						hordeSession.UpdateHordeStatus(isSatisfied ? " - Requests paused" : $" - Requesting agent{("....".Substring(0, (requestCounter++ % 4)))}");
+						hordeSession.UpdateHordeStatus(isSatisfied ? " - Requests paused" : $" - Requesting agent{("...."[..(requestCounter++ % 4)])}");
 
 						if (isSatisfied)
 						{

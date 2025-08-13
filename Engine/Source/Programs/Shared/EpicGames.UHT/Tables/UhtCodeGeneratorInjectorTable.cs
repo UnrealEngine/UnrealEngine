@@ -130,7 +130,7 @@ namespace EpicGames.UHT.Tables
 					MethodInfo methodRhs = rhs.Method;
 					
 					// Sort by module
-					int moduleComparison = String.Compare(methodLhs.Module.Name, methodLhs.Module.Name, StringComparison.Ordinal);
+					int moduleComparison = String.Compare(methodLhs.Module.Name, methodRhs.Module.Name, StringComparison.Ordinal);
 					if (moduleComparison != 0)
 					{
 						return moduleComparison;
