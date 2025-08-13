@@ -512,6 +512,7 @@ public:
 					FHttpPeer(FSocket InSocket, FCertRootsRef Certs=ECertRootsRefType::None, const char* HostName=nullptr);
 	FOutcome		Handshake();
 	FTransaction*	Transact(FBuffer& Buffer);
+	FOutcome		GetPendingTransactId();
 
 private:
 	void			AssignProto();
@@ -566,6 +567,17 @@ FTransaction* FHttpPeer::Transact(FBuffer& Buffer)
 
 	check(!"unsupported");
 	return nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FOutcome FHttpPeer::GetPendingTransactId()
+{
+	if (Proto == 1)
+	{
+		return FOutcome::Ok(1);
+	}
+
+	return FOutcome::Error("unsupported");
 }
 
 } // namespace UE::IoStore::HTTP
