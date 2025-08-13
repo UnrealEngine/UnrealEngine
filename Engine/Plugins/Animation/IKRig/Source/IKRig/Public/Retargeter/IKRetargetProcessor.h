@@ -245,7 +245,7 @@ struct FResolvedBoneChain
 	
 	TArray<FTransform> RefPoseGlobalTransforms;
 	TArray<FTransform> RefPoseLocalTransforms;
-	TArray<FTransform> CurrentLocalTransforms;
+	mutable TArray<FTransform> CurrentLocalTransforms; // reusable scratch space when op needs it
 
 	TArray<float> Params;
 	TArray<int32> BoneIndices;

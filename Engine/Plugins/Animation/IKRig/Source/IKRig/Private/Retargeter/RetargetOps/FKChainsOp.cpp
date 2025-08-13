@@ -22,7 +22,7 @@ void FChainEncoderFK::Initialize(const FResolvedBoneChain* InBoneChain)
 	check(InBoneChain);
 	BoneChain = InBoneChain;
 	CurrentGlobalTransforms = BoneChain->RefPoseGlobalTransforms;
-	CurrentLocalTransforms = BoneChain->RefPoseLocalTransforms;
+	InBoneChain->CurrentLocalTransforms = BoneChain->RefPoseLocalTransforms;
 }
 
 void FChainEncoderFK::EncodePose(
@@ -38,9 +38,8 @@ void FChainEncoderFK::EncodePose(
 		const int32 BoneIndex = SourceBoneIndices[ChainIndex];
 		CurrentGlobalTransforms[ChainIndex] = InSourceGlobalPose[BoneIndex];
 	}
-
-	CurrentLocalTransforms.SetNum(SourceBoneIndices.Num());
-	FResolvedBoneChain::FillTransformsWithLocalSpaceOfChain(SourceSkeleton, InSourceGlobalPose, SourceBoneIndices, CurrentLocalTransforms);
+	
+	FResolvedBoneChain::FillTransformsWithLocalSpaceOfChain(SourceSkeleton, InSourceGlobalPose, SourceBoneIndices, BoneChain->CurrentLocalTransforms);
 	
 	ChainParentCurrentGlobalTransform = BoneChain->ChainParentBoneIndex != INDEX_NONE ? InSourceGlobalPose[BoneChain->ChainParentBoneIndex] : FTransform::Identity;
 }
@@ -51,11 +50,11 @@ void FChainEncoderFK::TransformCurrentChainTransforms(const FTransform& NewParen
 	{
 		if (ChainIndex == 0)
 		{
-			CurrentGlobalTransforms[ChainIndex] = CurrentLocalTransforms[ChainIndex] * NewParentTransform;
+			CurrentGlobalTransforms[ChainIndex] = BoneChain->CurrentLocalTransforms[ChainIndex] * NewParentTransform;
 		}
 		else
 		{
-			CurrentGlobalTransforms[ChainIndex] = CurrentLocalTransforms[ChainIndex] * CurrentGlobalTransforms[ChainIndex-1];
+			CurrentGlobalTransforms[ChainIndex] = BoneChain->CurrentLocalTransforms[ChainIndex] * CurrentGlobalTransforms[ChainIndex-1];
 		}
 	}
 }
@@ -198,6 +197,8 @@ void FChainDecoderFK::DecodePose(
 			ChainIndex,
 			Settings,
 			TargetBoneIndices,
+			TargetSkeleton,
+			InOutGlobalPose,
 			SourceChain,
 			SourceCurrentTransform,
 			SourceInitialTransform);
@@ -214,8 +215,7 @@ void FChainDecoderFK::DecodePose(
 			SourceSkeleton,
 			TargetSkeleton,
 			InOutGlobalPose,
-			SourceCurrentTransform,
-			SourceInitialTransform);
+			SourceCurrentTransform);
 
 		// retarget scale
 		const FVector OutScale = RetargetScale(ChainIndex, SourceCurrentTransform, SourceInitialTransform);
@@ -242,10 +242,33 @@ FQuat FChainDecoderFK::RetargetRotation(
 	const int32 InChainIndex,
 	const FRetargetFKChainSettings& Settings,
 	const TArray<int32>& TargetBoneIndices,
+	const FTargetSkeleton& TargetSkeleton,
+	const TArray<FTransform>& InOutGlobalPose,
 	FChainEncoderFK& SourceChain,
 	FTransform& OutSourceCurrentTransform,
 	FTransform& OutSourceInitialTransform) const
 {
+	// special case, copy in local space (assumes user knows the local axes are desirable)
+	if (Settings.RotationMode == EFKChainRotationMode::CopyLocal)
+	{
+		// use the closest bone transform, cannot reliably interpolate local rotations
+		const float Param = BoneChain->Params[InChainIndex];
+		int32 ClosestBoneChainIndex = SourceChain.BoneChain->GetBoneClosestToParam(Param);
+		OutSourceCurrentTransform = SourceChain.CurrentGlobalTransforms[ClosestBoneChainIndex];
+		OutSourceInitialTransform = SourceChain.BoneChain->RefPoseGlobalTransforms[ClosestBoneChainIndex];
+
+		// apply the local rotation relative to the target parent's global pose
+		const int32 BoneIndex = TargetBoneIndices[InChainIndex];
+		FQuat ParentGlobalRotation = FQuat::Identity;
+		const int32 ParentIndex = TargetSkeleton.ParentIndices[BoneIndex];
+		if (ParentIndex != INDEX_NONE)
+		{
+			ParentGlobalRotation = InOutGlobalPose[ParentIndex].GetRotation();
+		}
+		
+		FQuat OutRotation = ParentGlobalRotation * SourceChain.BoneChain->CurrentLocalTransforms[ClosestBoneChainIndex].GetRotation();
+		return MoveTemp(OutRotation);
+	}
 	
 	// get source current / initial transforms for this bone
 	switch (Settings.RotationMode)
@@ -303,7 +326,7 @@ FQuat FChainDecoderFK::RetargetRotation(
 			OutSourceCurrentTransform = SourceChain.BoneChain->RefPoseLocalTransforms[0] * SourceChain.ChainParentCurrentGlobalTransform;
 			break;
 		}
-	case EFKChainRotationMode::PlainCopy:
+		case EFKChainRotationMode::CopyLocal:
 		default:
 			checkNoEntry();
 		break;
@@ -332,8 +355,7 @@ FVector FChainDecoderFK::RetargetPosition(
 	const FRetargetSkeleton& SourceSkeleton,
 	const FTargetSkeleton& TargetSkeleton,
 	TArray<FTransform>& InOutGlobalPose,
-	FTransform& OutSourceCurrentTransform,
-	FTransform& OutSourceInitialTransform)
+	const FTransform& InCurrentSourceGlobal)
 {
 	// the position this function generates
 	FVector OutPosition;
@@ -359,12 +381,12 @@ FVector FChainDecoderFK::RetargetPosition(
 	case EFKChainTranslationMode::GloballyScaled:
 		{
 			FVector GlobalScale = PelvisMotionOp ? PelvisMotionOp->GetGlobalScaleVector() : FVector::OneVector;
-			OutPosition = OutSourceCurrentTransform.GetTranslation() * GlobalScale;
+			OutPosition = InCurrentSourceGlobal.GetTranslation() * GlobalScale;
 			break;
 		}
 	case EFKChainTranslationMode::Absolute:
 		{
-			OutPosition = OutSourceCurrentTransform.GetTranslation();
+			OutPosition = InCurrentSourceGlobal.GetTranslation();
 			break;	
 		}
 	case EFKChainTranslationMode::StretchBoneLengthUniformly:
@@ -574,15 +596,13 @@ void FChainDecoderFK::BlendByAlpha(
 	}
 
 	// generate local space pose of chain
-	TArray<FTransform> NewLocalTransforms;
-	NewLocalTransforms.SetNum(BoneChain->RefPoseLocalTransforms.Num());
-	BoneChain->FillTransformsWithLocalSpaceOfChain(TargetSkeleton, InOutGlobalPose, TargetBoneIndices, NewLocalTransforms);
+	BoneChain->FillTransformsWithLocalSpaceOfChain(TargetSkeleton, InOutGlobalPose, TargetBoneIndices, BoneChain->CurrentLocalTransforms);
 
 	// blend each bone in chain with the retarget pose
 	for (int32 ChainIndex=0; ChainIndex<BoneChain->RefPoseLocalTransforms.Num(); ++ChainIndex)
 	{
 		// blend between current local pose and initial local pose
-		FTransform& NewLocalTransform = NewLocalTransforms[ChainIndex];
+		FTransform& NewLocalTransform = BoneChain->CurrentLocalTransforms[ChainIndex];
 		const FTransform& RefPoseLocalTransform = BoneChain->RefPoseLocalTransforms[ChainIndex];
 		NewLocalTransform.SetTranslation(FMath::Lerp(RefPoseLocalTransform.GetTranslation(), NewLocalTransform.GetTranslation(), Settings.TranslationAlpha));
 		NewLocalTransform.SetRotation(FQuat::FastLerp(RefPoseLocalTransform.GetRotation(), NewLocalTransform.GetRotation(), Settings.RotationAlpha).GetNormalized());
