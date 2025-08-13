@@ -957,13 +957,6 @@ FAssetRegistryImpl::FAssetRegistryImpl()
 {
 }
 
-FAssetRegistryImpl::~FAssetRegistryImpl()
-{
-#if WITH_EDITOR
-	FCoreUObjectDelegates::PreGarbageCollectConditionalBeginDestroy.RemoveAll(this);
-#endif
-}
-
 void FAssetRegistryImpl::LoadPremadeAssetRegistry(Impl::FEventContext& EventContext,
 	Premade::ELoadResult LoadResult, FAssetRegistryState&& ARState)
 {
@@ -1175,39 +1168,11 @@ void FAssetRegistryImpl::Initialize(UE::AssetRegistry::FInterfaceWriteScopeLock&
 #if WITH_EDITOR
 	// Make sure first call to LoadCalculatedDependencies builds the Gatherer list. At that point Classes should be loaded.
 	bRegisteredDependencyGathererClassesDirty = true;
-
-	// On GC, clean unloaded objects from the AssetDataObjectPathsUpdatedOnLoad set
-	if (GIsEditor && !IsRunningCommandlet())
-	{
-		FCoreUObjectDelegates::PreGarbageCollectConditionalBeginDestroy.AddRaw(this, &UE::AssetRegistry::FAssetRegistryImpl::CleanupAssetDataObjectPathsUpdatedOnLoad);
-	}
 #endif
 
 	bInitializationComplete = true;
 }
 
-}
-
-void UE::AssetRegistry::FAssetRegistryImpl::CleanupAssetDataObjectPathsUpdatedOnLoad()
-{
-#if WITH_EDITOR
-	TRACE_CPUPROFILER_EVENT_SCOPE(FAssetRegistryImpl::CleanupAssetDataObjectPathsUpdatedOnLoad);
-
-	// Iterate over all entries of AssetDataObjectPathsUpdatedOnLoad
-	// Retrieve the object associated with the FSoftObjectPath
-	// If it can't be retrieved, or is Unreachable, remove the entry from the set
-	for (TSet<FSoftObjectPath>::TIterator It = AssetDataObjectPathsUpdatedOnLoad.CreateIterator(); It; ++It)
-	{
-		const FSoftObjectPath& SoftPath = *It;
-		UObject* ResolvedObject = SoftPath.ResolveObject();
-
-		// Remove if the object doesn't exist or is unreachable
-		if (!ResolvedObject || ResolvedObject->IsUnreachable())
-		{
-			It.RemoveCurrent();
-		}
-	}
-#endif
 }
 
 IAssetRegistry::FAssetCollisionEvent& UE::AssetRegistry::FAssetRegistryImpl::OnAssetCollision_Private()
