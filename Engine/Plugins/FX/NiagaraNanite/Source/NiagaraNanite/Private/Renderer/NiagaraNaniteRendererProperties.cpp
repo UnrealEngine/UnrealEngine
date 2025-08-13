@@ -48,7 +48,7 @@ namespace NiagaraNaniteRendererPropertiesLocal
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FNiagaraManiteMaterialOverride::FNiagaraManiteMaterialOverride()
+FNiagaraNaniteMaterialOverride::FNiagaraNaniteMaterialOverride()
 	: UserParamBinding(FNiagaraTypeDefinition(UMaterialInterface::StaticClass()))
 {
 }

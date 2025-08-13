@@ -74,11 +74,11 @@ struct FNiagaraNaniteMICOverride
 };
 
 USTRUCT()
-struct FNiagaraManiteMaterialOverride
+struct FNiagaraNaniteMaterialOverride
 {
 	GENERATED_USTRUCT_BODY()
 public:
-	FNiagaraManiteMaterialOverride();
+	FNiagaraNaniteMaterialOverride();
 
 	/** Use this UMaterialInterface if set to a valid value. This will be subordinate to UserParamBinding if it is set to a valid user variable.*/
 	UPROPERTY(EditAnywhere, Category = "Material", meta = (EditCondition = "bOverrideMaterials"))
@@ -88,7 +88,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Material", meta = (EditCondition = "bOverrideMaterials"))
 	FNiagaraUserParameterBinding UserParamBinding;
 
-	bool operator==(const FNiagaraManiteMaterialOverride& Other)const
+	bool operator==(const FNiagaraNaniteMaterialOverride& Other)const
 	{
 		return UserParamBinding == Other.UserParamBinding && ExplicitMat == Other.ExplicitMat;
 	}
@@ -163,7 +163,7 @@ public:
 	If the ParticleMesh	requires more materials than exist in this array or any entry in this array is set to None, we will use the ParticleMesh's existing Material instead.
 	*/
 	UPROPERTY(EditAnywhere, Category = "Mesh Rendering", meta = (EditCondition = "bOverrideMaterials", EditConditionHides))
-	TArray<FNiagaraManiteMaterialOverride> OverrideMaterials;
+	TArray<FNiagaraNaniteMaterialOverride> OverrideMaterials;
 
 	UPROPERTY()
 	TArray<FNiagaraNaniteMICOverride> MICOverrideMaterials;
