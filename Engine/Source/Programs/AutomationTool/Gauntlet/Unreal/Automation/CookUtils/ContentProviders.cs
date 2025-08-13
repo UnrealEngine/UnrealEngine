@@ -16,9 +16,10 @@ namespace Gauntlet
 		public UnrealTargetPlatform TargetPlatform { get; set; }
 		public string TargetPlatformName { get; set; }
 		public string ProjectName { get; set; }
+		public bool IsZenStoreUsed { get; set; }
 	}
 
-	internal class BaseCookedContentProvider(ContentProviderConfig Config)
+	internal class BaseCookedContentProvider(ContentProviderConfig Config) : ICookedContentProvider
 	{
 		protected ContentProviderConfig Config = Config;
 
@@ -32,8 +33,7 @@ namespace Gauntlet
 					{
 						SubFolders = new List<ContentFolder>
 						{
-							new("Content"),
-							new("Plugins")
+							new("Content")
 						}
 					},
 					new ContentFolder(Config.ProjectName)
@@ -41,19 +41,30 @@ namespace Gauntlet
 						SubFolders = new List<ContentFolder>
 						{
 							new("Content"),
-							new("Metadata"),
-							new("Plugins")
+							new("Metadata")
 						},
 						Files = new List<string> { "AssetRegistry.bin" }
 					}
 				]
 			};
 
+			if (Config.IsZenStoreUsed)
+			{
+				CookedContent.Files.Add("ue.projectstore");
+			}
+			else
+			{
+				foreach (ContentFolder Folder in CookedContent.SubFolders)
+				{
+					Folder.SubFolders.Add(new("Plugins"));
+				}
+			}
+
 			return CookedContent;
 		}
 	}
 
-	internal class WindowsCookedContentProvider(ContentProviderConfig Config) : BaseCookedContentProvider(Config), ICookedContentProvider
+	internal class WindowsCookedContentProvider(ContentProviderConfig Config) : BaseCookedContentProvider(Config)
 	{
 		public override ContentFolder GetCookedContent()
 		{
@@ -64,7 +75,7 @@ namespace Gauntlet
 		}
 	}
 
-	internal class LinuxCookedContentProvider(ContentProviderConfig Config) : BaseCookedContentProvider(Config), ICookedContentProvider
+	internal class LinuxCookedContentProvider(ContentProviderConfig Config) : BaseCookedContentProvider(Config)
 	{
 		public override ContentFolder GetCookedContent()
 		{
@@ -75,7 +86,7 @@ namespace Gauntlet
 		}
 	}
 
-	internal class MacCookedContentProvider(ContentProviderConfig Config) : BaseCookedContentProvider(Config), ICookedContentProvider
+	internal class MacCookedContentProvider(ContentProviderConfig Config) : BaseCookedContentProvider(Config)
 	{
 		public override ContentFolder GetCookedContent()
 		{

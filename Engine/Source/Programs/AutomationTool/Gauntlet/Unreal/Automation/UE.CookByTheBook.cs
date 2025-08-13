@@ -60,12 +60,12 @@ namespace UE
 			UnrealTestRole ClientRole = Config.RequireRole(UnrealTargetRole.Client);
 			ClientRole.DeferredLaunch = true;
 
-			ClientRole.CommandLine += " -log";
+			ClientRole.CommandLine += @" -log -ExecCmds=""Automation SoftQuit""";
 		}
 
 		private void ReadClientLogStream()
 		{
-			IAppInstance ClientApp = TestInstance.ClientApps.FirstOrDefault();
+			IAppInstance ClientApp = CookHelpers.GetRunningInstance(UnrealApp, UnrealTargetRole.Client);
 
 			if (ClientApp is null)
 			{

@@ -20,26 +20,22 @@ namespace UE
 		public override void CleanupTest()
 		{
 			IsEditorRestarted = false;
-			CleanContentDir();
 		}
 
-		protected override void SetEditorRole(UnrealTestConfiguration Config)
+		public override UnrealTestConfiguration GetConfiguration()
 		{
-			UnrealTestRole[] EditorRoles = Config.RequireRoles(UnrealTargetRole.Editor, 2).ToArray();
+			UnrealTestConfiguration Config = base.GetConfiguration();
 
-			string TargetPlatformName = GetTargetPlatformName();
-			string CommandLine = $@" {BaseEditorCommandLine} -targetplatform={TargetPlatformName}";
+			SetEditorRole(Config, true);
 
-			EditorRoles[0].CommandLine += CommandLine;
-			EditorRoles[1].CommandLine += CommandLine;
-			EditorRoles[1].DeferredLaunch = true;
+			return Config;
 		}
 
 		protected void RestartEditorRole()
 		{
 			Log.Info("Restart the editor");
 
-			StopRunningEditor();
+			StopRunningRoles();
 			MarkTestStarted(); // to prevent the test from being marked as completed and continue to run
 
 			if (!CookHelpers.TryLaunchDeferredRole(UnrealApp.SessionInstance, UnrealTargetRole.Editor))
@@ -48,20 +44,27 @@ namespace UE
 				return;
 			}
 
-			InitTest();
 			IsEditorRestarted = true;
+			InitTest();
 		}
 
-		private void StopRunningEditor()
+		private void StopRunningRoles()
 		{
-			if (GetRunningEditor() is not { } EditorRole)
+			IAppInstance[] RunningInstances = CookHelpers.GetRunningInstances(UnrealApp);
+
+			if (!RunningInstances.Any())
 			{
-				Log.Error("Couldn't stop the Editor");
+				Log.Error("Couldn't stop the running roles");
 				CompleteTest(TestResult.Failed);
 				return;
 			}
 
-			EditorRole.Kill();
+			Log.Info("Shutting down the running roles");
+
+			foreach (IAppInstance RunningInstance in RunningInstances)
+			{
+				RunningInstance.Kill();
+			}
 		}
 	}
 }
