@@ -3,7 +3,7 @@
 #pragma once
  
 #include "Interfaces/OnlineIdentityInterface.h"
-#include "OnlineJsonSerializer.h"
+#include "Serialization/JsonSerializerMacros.h"
 #include "OnlineSubsystemNames.h"
 
 class FOnlineSubsystemAmazon;
@@ -16,7 +16,7 @@ TEMP_UNIQUENETIDSTRING_SUBCLASS(FUniqueNetIdAmazon, AMAZON_SUBSYSTEM);
  */
 class FUserOnlineAccountAmazon : 
 	public FUserOnlineAccount,
-	public FOnlineJsonSerializable
+	public FJsonSerializable
 {
 public:
 
@@ -59,12 +59,12 @@ public:
 
 	// FJsonSerializable
 
-	BEGIN_ONLINE_JSON_SERIALIZER
-		ONLINE_JSON_SERIALIZE("gameAccountId", UserId);
-		ONLINE_JSON_SERIALIZE("internalToken", SecretKey);
-		ONLINE_JSON_SERIALIZE("authTicket", AuthTicket);
-		ONLINE_JSON_SERIALIZE_MAP("additionalAuthData", AdditionalAuthData);
-	END_ONLINE_JSON_SERIALIZER
+	BEGIN_JSON_SERIALIZER
+		JSON_SERIALIZE("gameAccountId", UserId);
+		JSON_SERIALIZE("internalToken", SecretKey);
+		JSON_SERIALIZE("authTicket", AuthTicket);
+		JSON_SERIALIZE_MAP("additionalAuthData", AdditionalAuthData);
+	END_JSON_SERIALIZER
 };
 /** Mapping from user id to internal online account info (only one per user) */
 typedef TMap<FString, TSharedRef<FUserOnlineAccountAmazon> > FUserOnlineAccountAmazonMap;

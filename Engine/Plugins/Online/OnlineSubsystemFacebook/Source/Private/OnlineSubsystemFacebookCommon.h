@@ -5,7 +5,7 @@
 #include "OnlineSubsystem.h"
 #include "OnlineSubsystemImpl.h"
 #include "OnlineSubsystemFacebookPackage.h"
-#include "OnlineJsonSerializer.h"
+#include "Serialization/JsonSerializerMacros.h"
 
 /** Forward declarations of all interface classes */
 typedef TSharedPtr<class FOnlineIdentityFacebookCommon, ESPMode::ThreadSafe> FOnlineIdentityFacebookCommonPtr;

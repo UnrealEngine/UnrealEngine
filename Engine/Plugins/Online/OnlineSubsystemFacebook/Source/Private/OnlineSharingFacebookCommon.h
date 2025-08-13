@@ -7,7 +7,7 @@
 #include "Interfaces/OnlineSharingInterface.h"
 #include "Interfaces/OnlineIdentityInterface.h"
 #include "Interfaces/IHttpRequest.h"
-#include "OnlineJsonSerializer.h"
+#include "Serialization/JsonSerializerMacros.h"
 #include "OnlineSubsystemFacebookPackage.h"
 
 class FOnlineSubsystemFacebook;
@@ -41,11 +41,11 @@ private:
 	typedef TMap<EOnlineSharingCategory, TArray<FString>> FSharingPermissionsMap;
 	FSharingPermissionsMap SharingPermissionsMap;
 
-	class FFacebookPermissionsJson : public FOnlineJsonSerializable
+	class FFacebookPermissionsJson : public FJsonSerializable
 	{
 		public:
 			class FFacebookPermissionJson :
-				public FOnlineJsonSerializable
+				public FJsonSerializable
 			{
 
 			public:
@@ -57,19 +57,19 @@ private:
 				FFacebookPermissionJson() {}
 
 				// FJsonSerializable
-				BEGIN_ONLINE_JSON_SERIALIZER
-					ONLINE_JSON_SERIALIZE(PERM_JSON_PERMISSION_NAME, Name);
-					ONLINE_JSON_SERIALIZE(PERM_JSON_PERMISSION_STATUS, Status);
-				END_ONLINE_JSON_SERIALIZER
+				BEGIN_JSON_SERIALIZER
+					JSON_SERIALIZE(PERM_JSON_PERMISSION_NAME, Name);
+					JSON_SERIALIZE(PERM_JSON_PERMISSION_STATUS, Status);
+				END_JSON_SERIALIZER
 			};
 
 
 			/** Main error body */
 			TArray<FFacebookPermissionJson> Permissions;
 
-			BEGIN_ONLINE_JSON_SERIALIZER
-				ONLINE_JSON_SERIALIZE_ARRAY_SERIALIZABLE(PERM_JSON_PERMISSIONS, Permissions, FFacebookPermissionJson);
-			END_ONLINE_JSON_SERIALIZER
+			BEGIN_JSON_SERIALIZER
+				JSON_SERIALIZE_ARRAY_SERIALIZABLE(PERM_JSON_PERMISSIONS, Permissions, FFacebookPermissionJson);
+			END_JSON_SERIALIZER
 	};
 
 	EOnlineSharingCategory GetCategoryFromFacebookPermission(const FString& FacebookPermission) const;

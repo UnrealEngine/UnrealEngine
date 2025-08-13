@@ -3,7 +3,7 @@
 #pragma once
  
 #include "OnlineSubsystemGoogleTypes.h"
-#include "OnlineJsonSerializer.h"
+#include "Serialization/JsonSerializerMacros.h"
 #include "OnlineSubsystemGooglePackage.h"
 #include "Interfaces/IHttpRequest.h"
 
@@ -12,7 +12,7 @@
  */
 class FUserOnlineAccountGoogleCommon : 
 	public FUserOnlineAccount,
-	public FOnlineJsonSerializable
+	public FJsonSerializable
 {
 public:
 
@@ -116,14 +116,14 @@ protected:
 private:
 
 	// FJsonSerializable
-	BEGIN_ONLINE_JSON_SERIALIZER
-		ONLINE_JSON_SERIALIZE("id", UserId); //v2
-		ONLINE_JSON_SERIALIZE("sub", UserId); //v3
-		ONLINE_JSON_SERIALIZE("given_name", FirstName);
-		ONLINE_JSON_SERIALIZE("family_name", LastName);
-		ONLINE_JSON_SERIALIZE("name", RealName);
-		ONLINE_JSON_SERIALIZE_SIMPLE_COPY(AccountData);
-	END_ONLINE_JSON_SERIALIZER
+	BEGIN_JSON_SERIALIZER
+		JSON_SERIALIZE("id", UserId); //v2
+		JSON_SERIALIZE("sub", UserId); //v3
+		JSON_SERIALIZE("given_name", FirstName);
+		JSON_SERIALIZE("family_name", LastName);
+		JSON_SERIALIZE("name", RealName);
+		JSON_SERIALIZE_SIMPLECOPY(AccountData);
+	END_JSON_SERIALIZER
 
 	/** Allow the Google identity to fill in our private members from it's callbacks */
 	friend class FOnlineIdentityGoogle;

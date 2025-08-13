@@ -4,7 +4,7 @@
 
 #include "OnlineSubsystem.h"
 #include "OnlineSubsystemImpl.h"
-#include "OnlineJsonSerializer.h"
+#include "Serialization/JsonSerializerMacros.h"
 #include "OnlineSubsystemGooglePackage.h"
 
 /** Forward declarations of all interface classes */

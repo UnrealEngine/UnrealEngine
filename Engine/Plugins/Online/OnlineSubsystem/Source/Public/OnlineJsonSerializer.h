@@ -2,7 +2,10 @@
 
 #pragma once
 
+#include "Misc/CoreMiscDefines.h"
 #include "Serialization/JsonSerializerMacros.h"
+
+UE_DEPRECATED_HEADER(5.7, "OnlineJsonSerializer.h is deprecated, please use the regular JSON functionality in Serialization/JsonSerializerMacros.h");
 
 class FVariantData;
 

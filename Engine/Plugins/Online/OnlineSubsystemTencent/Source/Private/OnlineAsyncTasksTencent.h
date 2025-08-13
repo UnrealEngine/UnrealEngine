@@ -12,7 +12,7 @@
 #include "Interfaces/OnlinePurchaseInterface.h"
 #include "OnlineSubsystemTencentTypes.h"
 #include "OnlineError.h"
-#include "OnlineJsonSerializer.h"
+#include "Serialization/JsonSerializerMacros.h"
 
 class FOnlineSubsystemTencent;
 class FUniqueNetIdRail;
@@ -756,7 +756,7 @@ protected:
 };
 
 struct FOnlineAsyncEventRailShowFloatingNotifyWindowPayload
-	: public FOnlineJsonSerializable
+	: public FJsonSerializable
 {
 public:
 	/** Title of dialog to display*/
@@ -767,11 +767,11 @@ public:
 	FString ButtonText;
 
 public:
-	BEGIN_ONLINE_JSON_SERIALIZER
-	ONLINE_JSON_SERIALIZE("title", DialogTitle);
-	ONLINE_JSON_SERIALIZE("desc", DialogText);
-	ONLINE_JSON_SERIALIZE("confirm_button", ButtonText);
-	END_ONLINE_JSON_SERIALIZER
+	BEGIN_JSON_SERIALIZER
+	JSON_SERIALIZE("title", DialogTitle);
+	JSON_SERIALIZE("desc", DialogText);
+	JSON_SERIALIZE("confirm_button", ButtonText);
+	END_JSON_SERIALIZER
 };
 
 class FOnlineAsyncEventRailShowFloatingNotifyWindow

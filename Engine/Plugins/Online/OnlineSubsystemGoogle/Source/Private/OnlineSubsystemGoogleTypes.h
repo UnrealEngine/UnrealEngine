@@ -3,7 +3,7 @@
 #pragma once
 
 #include "OnlineSubsystemTypes.h"
-#include "OnlineJsonSerializer.h"
+#include "Serialization/JsonSerializerMacros.h"
 #include "OnlineSubsystemGooglePackage.h"
 
 class FAuthTokenGoogle;
@@ -43,7 +43,7 @@ public:
 
 private:
 
-	class FHeader : public FOnlineJsonSerializable
+	class FHeader : public FJsonSerializable
 	{
 
 	public:
@@ -51,13 +51,13 @@ private:
 		FString Alg;
 		/** Key Id */
 		FString Kid;
-		BEGIN_ONLINE_JSON_SERIALIZER
-			ONLINE_JSON_SERIALIZE("alg", Alg);
-			ONLINE_JSON_SERIALIZE("kid", Kid);
-		END_ONLINE_JSON_SERIALIZER
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE("alg", Alg);
+			JSON_SERIALIZE("kid", Kid);
+		END_JSON_SERIALIZER
 	};
 
-	class FPayload : public FOnlineJsonSerializable
+	class FPayload : public FJsonSerializable
 	{
 
 	public:
@@ -89,22 +89,22 @@ private:
 		/** User locale */
 		FString Locale;
 
-		BEGIN_ONLINE_JSON_SERIALIZER
-			ONLINE_JSON_SERIALIZE("sub", Sub);
-			ONLINE_JSON_SERIALIZE("given_name", FirstName);
-			ONLINE_JSON_SERIALIZE("family_name", LastName);
-			ONLINE_JSON_SERIALIZE("name", RealName);
-			ONLINE_JSON_SERIALIZE("iss", ISS);
-			ONLINE_JSON_SERIALIZE("iat", IAT);
-			ONLINE_JSON_SERIALIZE("exp", EXP);
-			ONLINE_JSON_SERIALIZE("at_hash", ATHash);
-			ONLINE_JSON_SERIALIZE("aud", Aud);
-			ONLINE_JSON_SERIALIZE("email_verified", bEmailVerified);
-			ONLINE_JSON_SERIALIZE("azp", AZP);
-			ONLINE_JSON_SERIALIZE("email", Email);
-			ONLINE_JSON_SERIALIZE("picture", Picture);
-			ONLINE_JSON_SERIALIZE("locale", Locale);
-		END_ONLINE_JSON_SERIALIZER
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE("sub", Sub);
+			JSON_SERIALIZE("given_name", FirstName);
+			JSON_SERIALIZE("family_name", LastName);
+			JSON_SERIALIZE("name", RealName);
+			JSON_SERIALIZE("iss", ISS);
+			JSON_SERIALIZE("iat", IAT);
+			JSON_SERIALIZE("exp", EXP);
+			JSON_SERIALIZE("at_hash", ATHash);
+			JSON_SERIALIZE("aud", Aud);
+			JSON_SERIALIZE("email_verified", bEmailVerified);
+			JSON_SERIALIZE("azp", AZP);
+			JSON_SERIALIZE("email", Email);
+			JSON_SERIALIZE("picture", Picture);
+			JSON_SERIALIZE("locale", Locale);
+		END_JSON_SERIALIZER
 	};
 
 	/** JWT header */
@@ -120,7 +120,7 @@ enum EGoogleRefreshToken : uint8 { GoogleRefreshToken };
  * Google auth token representation, both exchange and access tokens
  */
 class FAuthTokenGoogle :
-	public FOnlineJsonSerializable
+	public FJsonSerializable
 {
 public:
 
@@ -249,20 +249,20 @@ private:
 	/** Any addition auth data associated with the token */
 	FJsonSerializableKeyValueMap AuthData;
 
-	BEGIN_ONLINE_JSON_SERIALIZER
-		ONLINE_JSON_SERIALIZE("access_token", AccessToken);
-		ONLINE_JSON_SERIALIZE("token_type", TokenType);
-		ONLINE_JSON_SERIALIZE("expires_in", ExpiresIn);
-		ONLINE_JSON_SERIALIZE("refresh_token", RefreshToken);
-		ONLINE_JSON_SERIALIZE("id_token", IdToken);
-	END_ONLINE_JSON_SERIALIZER
+	BEGIN_JSON_SERIALIZER
+		JSON_SERIALIZE("access_token", AccessToken);
+		JSON_SERIALIZE("token_type", TokenType);
+		JSON_SERIALIZE("expires_in", ExpiresIn);
+		JSON_SERIALIZE("refresh_token", RefreshToken);
+		JSON_SERIALIZE("id_token", IdToken);
+	END_JSON_SERIALIZER
 };
 
 /**
  * Container for configuration info related to all Google API services
  */
 class FGoogleOpenIDConfiguration :
-	public FOnlineJsonSerializable
+	public FJsonSerializable
 {
 public:
 
@@ -313,21 +313,21 @@ public:
 
 private:
 
-	BEGIN_ONLINE_JSON_SERIALIZER
-		ONLINE_JSON_SERIALIZE("issuer", Issuer);
-		ONLINE_JSON_SERIALIZE("authorization_endpoint", AuthEndpoint);
-		ONLINE_JSON_SERIALIZE("token_endpoint", TokenEndpoint);
-		ONLINE_JSON_SERIALIZE("userinfo_endpoint", UserInfoEndpoint);
-		ONLINE_JSON_SERIALIZE("revocation_endpoint", RevocationEndpoint);
-		ONLINE_JSON_SERIALIZE("jwks_uri", JWKSURI);
-	END_ONLINE_JSON_SERIALIZER
+	BEGIN_JSON_SERIALIZER
+		JSON_SERIALIZE("issuer", Issuer);
+		JSON_SERIALIZE("authorization_endpoint", AuthEndpoint);
+		JSON_SERIALIZE("token_endpoint", TokenEndpoint);
+		JSON_SERIALIZE("userinfo_endpoint", UserInfoEndpoint);
+		JSON_SERIALIZE("revocation_endpoint", RevocationEndpoint);
+		JSON_SERIALIZE("jwks_uri", JWKSURI);
+	END_JSON_SERIALIZER
 };
 
 /**
  * Google error from JSON payload
  */
 class FErrorGoogle :
-	public FOnlineJsonSerializable
+	public FJsonSerializable
 {
 public:
 
@@ -345,8 +345,8 @@ public:
 
 	FString ToDebugString() const { return FString::Printf(TEXT("%s [Desc:%s]"), *Error, *Error_Description); }
 
-	BEGIN_ONLINE_JSON_SERIALIZER
-		ONLINE_JSON_SERIALIZE("error", Error);
-		ONLINE_JSON_SERIALIZE("error_description", Error_Description);
-	END_ONLINE_JSON_SERIALIZER
+	BEGIN_JSON_SERIALIZER
+		JSON_SERIALIZE("error", Error);
+		JSON_SERIALIZE("error_description", Error_Description);
+	END_JSON_SERIALIZER
 };

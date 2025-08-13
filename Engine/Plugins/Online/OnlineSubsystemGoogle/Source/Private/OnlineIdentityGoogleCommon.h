@@ -4,7 +4,7 @@
  
 #include "Interfaces/OnlineIdentityInterface.h"
 #include "OnlineSubsystemGoogleTypes.h"
-#include "OnlineJsonSerializer.h"
+#include "Serialization/JsonSerializerMacros.h"
 #include "Interfaces/IHttpRequest.h"
 #include "OnlineSubsystemGooglePackage.h"
 

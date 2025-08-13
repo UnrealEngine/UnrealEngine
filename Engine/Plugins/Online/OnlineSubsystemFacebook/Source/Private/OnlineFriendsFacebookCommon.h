@@ -6,7 +6,7 @@
 #include "Interfaces/OnlineFriendsInterface.h"
 #include "Interfaces/OnlinePresenceInterface.h"
 #include "OnlineSubsystemFacebookTypes.h"
-#include "OnlineJsonSerializer.h"
+#include "Serialization/JsonSerializerMacros.h"
 #include "Http.h"
 #include "OnlineSubsystemFacebookPackage.h"
 
@@ -97,11 +97,11 @@ private:
 	FOnlineUserPresence Presence;
 
 	// FJsonSerializable
-	BEGIN_ONLINE_JSON_SERIALIZER
-		ONLINE_JSON_SERIALIZE(FRIEND_FIELD_ID, UserIdStr);
-		ONLINE_JSON_SERIALIZE_OBJECT_SERIALIZABLE(FRIEND_FIELD_PICTURE, Picture);
-		ONLINE_JSON_SERIALIZE_SIMPLE_COPY(AccountData);
-	END_ONLINE_JSON_SERIALIZER
+	BEGIN_JSON_SERIALIZER
+		JSON_SERIALIZE(FRIEND_FIELD_ID, UserIdStr);
+		JSON_SERIALIZE_OBJECT_SERIALIZABLE(FRIEND_FIELD_PICTURE, Picture);
+		JSON_SERIALIZE_SIMPLECOPY(AccountData);
+	END_JSON_SERIALIZER
 
 	/** Allow the FB friends to fill in our private members from it's callbacks */
 	friend class FOnlineFriendsFacebookCommon;

@@ -3,7 +3,7 @@
 #pragma once
  
 #include "OnlineSubsystemFacebookTypes.h"
-#include "OnlineJsonSerializer.h"
+#include "Serialization/JsonSerializerMacros.h"
 #include "OnlineSubsystemFacebookPackage.h"
 #include "Interfaces/IHttpRequest.h"
 
@@ -19,7 +19,7 @@
  */
 class FUserOnlineAccountFacebookCommon : 
 	public FUserOnlineAccount,
-	public FOnlineJsonSerializable
+	public FJsonSerializable
 {
 public:
 
@@ -120,14 +120,14 @@ private:
 
 	// FJsonSerializable
 
-	BEGIN_ONLINE_JSON_SERIALIZER
-		ONLINE_JSON_SERIALIZE(ME_FIELD_ID, UserId);
-		ONLINE_JSON_SERIALIZE(ME_FIELD_NAME, RealName);
-		ONLINE_JSON_SERIALIZE(ME_FIELD_FIRSTNAME, FirstName);
-		ONLINE_JSON_SERIALIZE(ME_FIELD_LASTNAME, LastName);
-		ONLINE_JSON_SERIALIZE_OBJECT_SERIALIZABLE(ME_FIELD_PICTURE, Picture);
-		ONLINE_JSON_SERIALIZE_SIMPLE_COPY(AccountData);
-	END_ONLINE_JSON_SERIALIZER
+	BEGIN_JSON_SERIALIZER
+		JSON_SERIALIZE(ME_FIELD_ID, UserId);
+		JSON_SERIALIZE(ME_FIELD_NAME, RealName);
+		JSON_SERIALIZE(ME_FIELD_FIRSTNAME, FirstName);
+		JSON_SERIALIZE(ME_FIELD_LASTNAME, LastName);
+		JSON_SERIALIZE_OBJECT_SERIALIZABLE(ME_FIELD_PICTURE, Picture);
+		JSON_SERIALIZE_SIMPLECOPY(AccountData);
+	END_JSON_SERIALIZER
 
 	/** Allow the FB identity to fill in our private members from it's callbacks */
 	friend class FOnlineIdentityFacebook;

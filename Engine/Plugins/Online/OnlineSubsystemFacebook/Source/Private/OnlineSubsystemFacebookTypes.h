@@ -3,7 +3,7 @@
 #pragma once
 
 #include "OnlineSubsystemTypes.h"
-#include "OnlineJsonSerializer.h"
+#include "Serialization/JsonSerializerMacros.h"
 #include "OnlineSubsystemFacebookPackage.h"
 
 #define PICTURE_DATA "data"
@@ -115,7 +115,7 @@ private:
  * Facebook error from JSON payload
  */
 class FErrorFacebook :
-	public FOnlineJsonSerializable
+	public FJsonSerializable
 {
 public:
 
@@ -127,7 +127,7 @@ public:
 	}
 
 	class FErrorBody :
-		public FOnlineJsonSerializable
+		public FJsonSerializable
 	{
 
 	public:
@@ -145,13 +145,13 @@ public:
 		FErrorBody() {}
 
 		// FJsonSerializable
-		BEGIN_ONLINE_JSON_SERIALIZER
-			ONLINE_JSON_SERIALIZE("message", Message);
-			ONLINE_JSON_SERIALIZE("type", Type);
-			ONLINE_JSON_SERIALIZE("code", Code);
-			ONLINE_JSON_SERIALIZE("error_subcode", ErrorSubCode);
-			ONLINE_JSON_SERIALIZE("fbtrace_id", FBTraceId);
-		END_ONLINE_JSON_SERIALIZER
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE("message", Message);
+			JSON_SERIALIZE("type", Type);
+			JSON_SERIALIZE("code", Code);
+			JSON_SERIALIZE("error_subcode", ErrorSubCode);
+			JSON_SERIALIZE("fbtrace_id", FBTraceId);
+		END_JSON_SERIALIZER
 	};
 
 	/** Main error body */
@@ -160,36 +160,36 @@ public:
 	/** @return debug output for logs */
 	FString ToDebugString() const { return FString::Printf(TEXT("%s [Type:%s Code:%d SubCode:%d Trace:%s]"), *Error.Message, *Error.Type, Error.Code, Error.ErrorSubCode, *Error.FBTraceId); }
 
-	BEGIN_ONLINE_JSON_SERIALIZER
-		ONLINE_JSON_SERIALIZE_OBJECT_SERIALIZABLE("error", Error);
-	END_ONLINE_JSON_SERIALIZER
+	BEGIN_JSON_SERIALIZER
+		JSON_SERIALIZE_OBJECT_SERIALIZABLE("error", Error);
+	END_JSON_SERIALIZER
 };
 
 /** Facebook profile picture */
 class FUserOnlineFacebookPicture :
-	public FOnlineJsonSerializable
+	public FJsonSerializable
 {
 public:
 
 	struct FPictureData :
-		public FOnlineJsonSerializable
+		public FJsonSerializable
 	{
 		/** Is this picture the default silhouette */
 		bool bIsSilhouette;
 		/** URL to picture content */
 		FString PictureURL;
 
-		BEGIN_ONLINE_JSON_SERIALIZER
-			ONLINE_JSON_SERIALIZE(PICTURE_DATA_SILHOUETTE, bIsSilhouette);
-			ONLINE_JSON_SERIALIZE(PICTURE_DATA_URL, PictureURL);
-		END_ONLINE_JSON_SERIALIZER
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE(PICTURE_DATA_SILHOUETTE, bIsSilhouette);
+			JSON_SERIALIZE(PICTURE_DATA_URL, PictureURL);
+		END_JSON_SERIALIZER
 	};
 
 	/** User picture */
 	FPictureData PictureData;
 
 	// FJsonSerializable
-	BEGIN_ONLINE_JSON_SERIALIZER
-		ONLINE_JSON_SERIALIZE_OBJECT_SERIALIZABLE(PICTURE_DATA, PictureData);
-	END_ONLINE_JSON_SERIALIZER
+	BEGIN_JSON_SERIALIZER
+		JSON_SERIALIZE_OBJECT_SERIALIZABLE(PICTURE_DATA, PictureData);
+	END_JSON_SERIALIZER
 };

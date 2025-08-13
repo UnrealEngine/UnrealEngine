@@ -4,7 +4,7 @@
 
 #include "Interfaces/OnlineEntitlementsInterface.h"
 #include "Interfaces/OnlineStoreInterfaceV2.h"
-#include "OnlineJsonSerializer.h"
+#include "Serialization/JsonSerializerMacros.h"
 
 struct FOnlineError;
 
@@ -100,7 +100,7 @@ enum class EPurchaseTransactionState : uint8
  * Receipt result from checkout
  */
 class FPurchaseReceipt
-	: public FOnlineJsonSerializable
+	: public FJsonSerializable
 {
 public:
 	FPurchaseReceipt()
@@ -109,7 +109,7 @@ public:
 	}
 
 	struct FLineItemInfo
-		: public FOnlineJsonSerializable
+		: public FJsonSerializable
 	{
 		/** The platform identifier of this purchase type */
 		FString ItemName;
@@ -122,18 +122,18 @@ public:
 
 		inline bool IsRedeemable() const { return !ValidationInfo.IsEmpty(); }
 
-		BEGIN_ONLINE_JSON_SERIALIZER
-			ONLINE_JSON_SERIALIZE("itemName", ItemName);
-			ONLINE_JSON_SERIALIZE("uniqueItemId", UniqueId);
-			ONLINE_JSON_SERIALIZE("validationInfo", ValidationInfo);
-		END_ONLINE_JSON_SERIALIZER
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE("itemName", ItemName);
+			JSON_SERIALIZE("uniqueItemId", UniqueId);
+			JSON_SERIALIZE("validationInfo", ValidationInfo);
+		END_JSON_SERIALIZER
 	};
 
 	/**
 	 * Single purchased offer offer
 	 */
 	struct FReceiptOfferEntry
-		: public FOnlineJsonSerializable
+		: public FJsonSerializable
 	{
 		FReceiptOfferEntry()
 			: Quantity(0)
@@ -154,12 +154,12 @@ public:
 		/** Information about the individual items purchased */
 		TArray<FLineItemInfo> LineItems;
 
-		BEGIN_ONLINE_JSON_SERIALIZER
-			ONLINE_JSON_SERIALIZE("namespace", Namespace);
-			ONLINE_JSON_SERIALIZE("offerId", OfferId);
-			ONLINE_JSON_SERIALIZE("quantity", Quantity);
-			ONLINE_JSON_SERIALIZE_ARRAY_SERIALIZABLE("items", LineItems, FLineItemInfo);
-		END_ONLINE_JSON_SERIALIZER
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE("namespace", Namespace);
+			JSON_SERIALIZE("offerId", OfferId);
+			JSON_SERIALIZE("quantity", Quantity);
+			JSON_SERIALIZE_ARRAY_SERIALIZABLE("items", LineItems, FLineItemInfo);
+		END_JSON_SERIALIZER
 	};
 
 	/**
@@ -184,10 +184,10 @@ public:
 		ReceiptOffers.Add(MoveTemp(ReceiptOffer));
 	}
 
-	BEGIN_ONLINE_JSON_SERIALIZER
-		ONLINE_JSON_SERIALIZE("transactionId", TransactionId);
-		ONLINE_JSON_SERIALIZE_ARRAY_SERIALIZABLE("receiptList", ReceiptOffers, FReceiptOfferEntry);
-	END_ONLINE_JSON_SERIALIZER
+	BEGIN_JSON_SERIALIZER
+		JSON_SERIALIZE("transactionId", TransactionId);
+		JSON_SERIALIZE_ARRAY_SERIALIZABLE("receiptList", ReceiptOffers, FReceiptOfferEntry);
+	END_JSON_SERIALIZER
 
 public:
 	/** Unique Id for this transaction/order */
