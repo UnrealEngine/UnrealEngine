@@ -448,7 +448,17 @@ public:
 	static UE_API TSharedPtr<FStreamableHandle> LoadGameFeatureData(const FString& GameFeatureToLoad, bool bStartStalled = false);
 	static UE_API void UnloadGameFeatureData(const UGameFeatureData* GameFeatureToUnload);
 
+	UE_DEPRECATED(5.7, "Use AddObserver with EObserverPluginStateUpdateMode parameter")
 	UE_API void AddObserver(UObject* Observer);
+
+	enum class EObserverPluginStateUpdateMode
+	{
+		FutureOnly, //Only call the observer with future plugin state changes
+		CurrentAndFuture, //Also update the observer with the current plugin state at add time - note, if project has a lot of plugins this can be expensive
+	};
+
+	//Add Observer to be notified when plugin states change. Observer must implement IGameFeatureStateChangeObserver and be non-null
+	UE_API void AddObserver(UObject* Observer, const EObserverPluginStateUpdateMode UpdateMode);
 	UE_API void RemoveObserver(UObject* Observer);
 
 	UE_API void ForEachGameFeature(TFunctionRef<void(FGameFeatureInfo&&)> Visitor) const;

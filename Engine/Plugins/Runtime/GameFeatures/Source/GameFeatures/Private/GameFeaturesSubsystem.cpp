@@ -835,33 +835,44 @@ void UGameFeaturesSubsystem::ForEachGameFeature(TFunctionRef<void(FGameFeatureIn
 
 void UGameFeaturesSubsystem::AddObserver(UObject* Observer)
 {
+	//deprecated, previous default behaviour
+	AddObserver(Observer, EObserverPluginStateUpdateMode::CurrentAndFuture);
+}
+
+void UGameFeaturesSubsystem::AddObserver(UObject* Observer, EObserverPluginStateUpdateMode UpdateMode)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(UGameFeaturesSubsystem_AddObserver);
+
 	check(Observer);
 	IGameFeatureStateChangeObserver* Interface = Cast<IGameFeatureStateChangeObserver>(Observer);
 	if (ensureAlwaysMsgf(Interface != nullptr, TEXT("Observers must implement the IGameFeatureStateChangeObserver interface.")))
 	{
 		Observers.AddUnique(Observer);
 
-		// Push the current state of all known game features to the new observer
-		for (auto StateMachineIt = GameFeaturePluginStateMachines.CreateConstIterator(); StateMachineIt; ++StateMachineIt)
+		if (UpdateMode == EObserverPluginStateUpdateMode::CurrentAndFuture)
 		{
-			if (UGameFeaturePluginStateMachine* GFSM = StateMachineIt.Value())
+			// Push the current state of all known game features to the new observer
+			for (auto StateMachineIt = GameFeaturePluginStateMachines.CreateConstIterator(); StateMachineIt; ++StateMachineIt)
 			{
-				if (const UGameFeatureData* GameFeatureData = GFSM->GetGameFeatureDataForRegisteredPlugin(false))
+				if (UGameFeaturePluginStateMachine* GFSM = StateMachineIt.Value())
 				{
-					FString PluginName = GFSM->GetPluginName();
-					FString PluginURL = GFSM->GetPluginURL();
-
-					Interface->OnGameFeatureRegistering(GameFeatureData, *PluginName, PluginURL);
-
-					if (GFSM->GetCurrentState() >= EGameFeaturePluginState::Loaded)
+					if (const UGameFeatureData* GameFeatureData = GFSM->GetGameFeatureDataForRegisteredPlugin(false))
 					{
-						Interface->OnGameFeatureLoading(GameFeatureData, PluginURL);
-					}
+						const FString& PluginName = GFSM->GetPluginName();
+						const FString& PluginURL = GFSM->GetPluginURL();
 
-					if (GFSM->GetCurrentState() >= EGameFeaturePluginState::Active)
-					{
-						Interface->OnGameFeatureActivating(GameFeatureData, PluginURL);
-						Interface->OnGameFeatureActivated(GameFeatureData, PluginURL);
+						Interface->OnGameFeatureRegistering(GameFeatureData, PluginName, PluginURL);
+
+						if (GFSM->GetCurrentState() >= EGameFeaturePluginState::Loaded)
+						{
+							Interface->OnGameFeatureLoading(GameFeatureData, PluginURL);
+						}
+
+						if (GFSM->GetCurrentState() >= EGameFeaturePluginState::Active)
+						{
+							Interface->OnGameFeatureActivating(GameFeatureData, PluginURL);
+							Interface->OnGameFeatureActivated(GameFeatureData, PluginURL);
+						}
 					}
 				}
 			}

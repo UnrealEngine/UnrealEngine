@@ -162,7 +162,8 @@ void UConversationRegistry::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 
-	UGameFeaturesSubsystem::Get().AddObserver(this);
+	UGameFeaturesSubsystem::Get().AddObserver(this, UGameFeaturesSubsystem::EObserverPluginStateUpdateMode::FutureOnly);
+	GameFeatureStateModified();
 }
 
 void UConversationRegistry::Deinitialize()
