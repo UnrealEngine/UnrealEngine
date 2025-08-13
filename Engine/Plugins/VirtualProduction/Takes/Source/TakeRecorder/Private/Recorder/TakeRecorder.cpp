@@ -1041,6 +1041,7 @@ void UTakeRecorder::Start()
 
 		// Record immediately so that there's a key on the first frame of recording
 		Sources->TickRecording(SequenceAsset, RecordTime, 0.1f);
+		OnTickRecordingEvent.Broadcast(this, RecordTime);
 	}
 
 	if (!ShouldShowNotifications())

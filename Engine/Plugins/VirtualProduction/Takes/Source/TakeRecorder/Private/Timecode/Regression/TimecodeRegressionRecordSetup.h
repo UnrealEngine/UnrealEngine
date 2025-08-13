@@ -19,8 +19,16 @@ class FTimecodeRegressionRecordSetup : public FNoncopyable
 {
 public:
 
-	FTimecodeRegressionRecordSetup();
-	~FTimecodeRegressionRecordSetup();
+	/**
+	 * Sets up timecode and optionally the custom time step.
+	 * @param InRegressionFramesInSeconds Determines size of the linear regression buffer. This is the number of seconds worth of frames we should use.
+	 *	Example: 1s worth of frames means a buffer size of 24 timecode samples if the UTakeRecorder is set to record at 24 FPS.
+	 * @return The real timecode provider that we will be estimating. Unset if initialization failed.
+	 */
+	TOptional<TNonNullPtr<UTimecodeProvider>> SetupEngineEnvironmentForRecording(float InRegressionFramesInSeconds);
+
+	/** Clears the time step and timecode provider overrides. */
+	void CleanupRecording() { RecordData.Reset(); }
 
 private:
 
@@ -40,18 +48,6 @@ private:
 	};
 	/** Set while the recording and if the user did not disable this feature. */
 	TOptional<FRecordOverrides> RecordData;
-	
-	/** Sets the hitchless systems once all global state is set up (specifically UTakeRecorderSubsystem) */
-	void OnPostEngineInit();
-	/** Deinits the systems; */
-	void CleanUp();
-
-	void OnInitializeRecording(UTakeRecorder* TakeRecorder) { SetupEngineEnvironmentForRecording(); }
-	void OnFinishRecording(UTakeRecorder* TakeRecorder) { RecordData.Reset(); }
-	void OnCancelRecording(UTakeRecorder* TakeRecorder) { RecordData.Reset(); }
-
-	/** Sets up timecode and optionally the custom time step. */
-	void SetupEngineEnvironmentForRecording();
 };
 }
 

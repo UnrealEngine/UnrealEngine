@@ -30,70 +30,14 @@ void ProcessRecordedTimes(ULevelSequence* InSequence, UMovieSceneTakeTrack* Take
 
 	if (FrameRange.IsSet())
 	{
-		TArray<int32> Hours, Minutes, Seconds, Frames;
-		TArray<FMovieSceneFloatValue> SubFrames;
-		TArray<FFrameNumber> Times;
-
-		Hours.Reserve(RecordedTimes.Num());
-		Minutes.Reserve(RecordedTimes.Num());
-		Seconds.Reserve(RecordedTimes.Num());
-		Frames.Reserve(RecordedTimes.Num());
-		SubFrames.Reserve(RecordedTimes.Num());
-		Times.Reserve(RecordedTimes.Num());
-
-		FFrameRate TickResolution = MovieScene->GetTickResolution();
-		FFrameRate DisplayRate = MovieScene->GetDisplayRate();
-
-		FFrameRate TCRate = TickResolution;
-		for (const TPair<FQualifiedFrameTime, FQualifiedFrameTime>& RecordedTimePair : RecordedTimes)
-		{
-			FFrameNumber FrameNumber = RecordedTimePair.Key.Time.FrameNumber;
-			if (!FrameRange.GetValue().Contains(FrameNumber))
-			{
-				continue;
-			}
-
-			FTimecode Timecode = RecordedTimePair.Value.ToTimecode();
-			TCRate = RecordedTimePair.Value.Rate;
-			Hours.Add(Timecode.Hours);
-			Minutes.Add(Timecode.Minutes);
-			Seconds.Add(Timecode.Seconds);
-			Frames.Add(Timecode.Frames);
-
-			FMovieSceneFloatValue SubFrame;
-			if (RecordedTimePair.Value.Time.GetSubFrame() > 0)
-			{
-				// If the Timecode provided gave us a subframe value then we should use that value.  Otherwise, we should compute
-				// the most appropriate value based on the timecode rate.
-				SubFrame.Value = RecordedTimePair.Value.Time.GetSubFrame();
-			}
-			else
-			{
-				FFrameTime FrameTime = FFrameRate::TransformTime(RecordedTimePair.Key.Time, TickResolution, DisplayRate);
-				FQualifiedFrameTime FrameTimeAsTimeCodeRate(FrameTime, TCRate);
-
-				SubFrame.Value = FrameTimeAsTimeCodeRate.Time.GetSubFrame();
-			}
-
-			SubFrame.InterpMode = ERichCurveInterpMode::RCIM_Linear;
-			SubFrames.Add(SubFrame);
-
-			Times.Add(FrameNumber);
-		}
-
-		Hours.Shrink();
-		Minutes.Shrink();
-		Seconds.Shrink();
-		Frames.Shrink();
-		SubFrames.Shrink();
-		Times.Shrink();
-
-		TakeSection->HoursCurve.Set(Times, Hours);
-		TakeSection->MinutesCurve.Set(Times, Minutes);
-		TakeSection->SecondsCurve.Set(Times, Seconds);
-		TakeSection->FramesCurve.Set(Times, Frames);
-		TakeSection->SubFramesCurve.Set(Times, SubFrames);
-		TakeSection->RateCurve.SetDefault(TCRate.AsDecimal());
+		FTimecodeExtractionData Data = ExtractIntoTimecodeArrays(MovieScene, *FrameRange, RecordedTimes);
+		TakeSection->HoursCurve.Set(Data.Times, MoveTemp(Data.Hours));
+		TakeSection->MinutesCurve.Set(Data.Times, MoveTemp(Data.Minutes));
+		TakeSection->SecondsCurve.Set(Data.Times, MoveTemp(Data.Seconds));
+		TakeSection->FramesCurve.Set(Data.Times, MoveTemp(Data.Frames));
+		// On the last use of Data.Times, we can move.
+		TakeSection->SubFramesCurve.Set(MoveTemp(Data.Times), MoveTemp(Data.SubFrames));
+		TakeSection->RateCurve.SetDefault(Data.TCRate.AsDecimal());
 	}
 
 	// Since the take section was created post recording here in this
@@ -128,5 +72,85 @@ void ProcessRecordedTimes(ULevelSequence* InSequence, UMovieSceneTakeTrack* Take
 	{
 		TakeSection->SetRange(TakeSection->GetAutoSizeRange().GetValue());
 	}
+}
+
+FTimecodeExtractionData ExtractIntoTimecodeArrays(
+	UMovieScene* InMovieScene, const TRange<FFrameNumber>& InRange, const FArrayOfRecordedTimePairs& InRecordedTimes,
+	ETimecodeExtractionFlags InFlags
+	)
+{
+	const int32 Num = InRecordedTimes.Num();
+	const auto Reserve = [InFlags, Num](auto& Array, ETimecodeExtractionFlags RequiredFlag)
+	{
+		if (EnumHasAnyFlags(InFlags, RequiredFlag))
+		{
+			Array.Reserve(Num);
+		}
+	};
+	const auto AddItem = [InFlags](auto& Array, const auto& Value, ETimecodeExtractionFlags RequiredFlag)
+	{
+		if (EnumHasAnyFlags(InFlags, RequiredFlag))
+		{
+			Array.Add(Value);
+		}
+	};
+	
+	TArray<int32> Hours, Minutes, Seconds, Frames;
+	TArray<FMovieSceneFloatValue> SubFrames;
+	TArray<FFrameNumber> Times;
+	Reserve(Hours, ETimecodeExtractionFlags::Hours);
+	Reserve(Minutes, ETimecodeExtractionFlags::Minutes);
+	Reserve(Seconds, ETimecodeExtractionFlags::Seconds);
+	Reserve(Frames, ETimecodeExtractionFlags::Frames);
+	Reserve(SubFrames, ETimecodeExtractionFlags::Subframes);
+	Reserve(Times, ETimecodeExtractionFlags::Times);
+	
+	const FFrameRate TickResolution = InMovieScene->GetTickResolution();
+	const FFrameRate DisplayRate = InMovieScene->GetDisplayRate();
+	FFrameRate TCRate = TickResolution;
+	for (const TPair<FQualifiedFrameTime, FQualifiedFrameTime>& RecordedTimePair : InRecordedTimes)
+	{
+		const FFrameNumber FrameNumber = RecordedTimePair.Key.Time.FrameNumber;
+		if (!InRange.Contains(FrameNumber))
+		{
+			continue;
+		}
+
+		const FTimecode Timecode = RecordedTimePair.Value.ToTimecode();
+		TCRate = RecordedTimePair.Value.Rate;
+		AddItem(Hours, Timecode.Hours, ETimecodeExtractionFlags::Hours);
+		AddItem(Minutes, Timecode.Minutes, ETimecodeExtractionFlags::Minutes);
+		AddItem(Seconds, Timecode.Seconds, ETimecodeExtractionFlags::Seconds);
+		AddItem(Frames, Timecode.Frames, ETimecodeExtractionFlags::Frames);
+
+		FMovieSceneFloatValue SubFrame;
+		if (RecordedTimePair.Value.Time.GetSubFrame() > 0)
+		{
+			// If the Timecode provided gave us a subframe value then we should use that value.  Otherwise, we should compute
+			// the most appropriate value based on the timecode rate.
+			SubFrame.Value = RecordedTimePair.Value.Time.GetSubFrame();
+		}
+		else
+		{
+			const FFrameTime FrameTime = FFrameRate::TransformTime(RecordedTimePair.Key.Time, TickResolution, DisplayRate);
+			const FQualifiedFrameTime FrameTimeAsTimeCodeRate(FrameTime, TCRate);
+			SubFrame.Value = FrameTimeAsTimeCodeRate.Time.GetSubFrame();
+		}
+
+		SubFrame.InterpMode = ERichCurveInterpMode::RCIM_Linear;
+		AddItem(SubFrames, SubFrame, ETimecodeExtractionFlags::Subframes);
+		AddItem(Times, FrameNumber, ETimecodeExtractionFlags::Times);
+	}
+
+	Hours.Shrink();
+	Minutes.Shrink();
+	Seconds.Shrink();
+	Frames.Shrink();
+	SubFrames.Shrink();
+	Times.Shrink();
+	return FTimecodeExtractionData
+	{
+		MoveTemp(Hours), MoveTemp(Minutes), MoveTemp(Seconds), MoveTemp(Frames), MoveTemp(SubFrames), MoveTemp(Times), TCRate
+	};
 }
 }

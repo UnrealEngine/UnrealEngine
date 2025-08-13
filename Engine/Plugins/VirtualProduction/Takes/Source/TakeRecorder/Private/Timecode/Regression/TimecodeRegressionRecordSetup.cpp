@@ -17,19 +17,8 @@ namespace UE::TakeRecorder
 {
 namespace Private
 {
-static TAutoConsoleVariable<bool> CVarEnableHitchlessTimecodeProvider(
-	TEXT("TakeRecorder.EnableHitchlessTimecode"),
-	false,
-	TEXT("If true, we'll try to handle engine hitching. This requires that the UEngineCustomTimestep implements the IClockedTimeStep interface.")
-	);
-static TAutoConsoleVariable<float> CVarTimecodeLinearRegressionSeconds(
-	TEXT("TakeRecorder.TimecodeLinearRegressionSeconds"),
-	1.0f,
-	TEXT("When using linear regression to predict timecode, how many seconds worth of frames to sample.")
-	);
-
 /** @return The timecode estimator instance we'll use to estimate timecode - effectively handling any engine hitches. */
-static UTimecodeRegressionProvider* CreateTimecodeEstimator(UTimecodeProvider* InActualImplementation)
+static UTimecodeRegressionProvider* CreateTimecodeEstimator(UTimecodeProvider* InActualImplementation, float InRegressionFramesInSeconds)
 {
 	UTimecodeRegressionProvider* TimecodeRegression = NewObject<UTimecodeRegressionProvider>(GetTransientPackage());
 	TimecodeRegression->SetTimecodeImplementation(InActualImplementation);
@@ -38,79 +27,38 @@ static UTimecodeRegressionProvider* CreateTimecodeEstimator(UTimecodeProvider* I
 	// E.g. if FrameRate is 60 FPS of 60 frames, then Numerator = 60 meaning 60 / 1 = 60. We want
 	const FFrameRate FrameRate = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>()->GetFrameRate();
 	TimecodeRegression->NumSampledFrames = FrameRate.Denominator == 0
-		? 1 : CVarTimecodeLinearRegressionSeconds.GetValueOnAnyThread() * FrameRate.Numerator / FrameRate.Denominator;
+		? 1 : InRegressionFramesInSeconds * FrameRate.Numerator / FrameRate.Denominator;
 	
 	return TimecodeRegression;
 }
 }
-	
-FTimecodeRegressionRecordSetup::FTimecodeRegressionRecordSetup()
-{
-	if (IsEngineStartupModuleLoadingComplete())
-	{
-		OnPostEngineInit();
-	}
-	else
-	{
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FTimecodeRegressionRecordSetup::OnPostEngineInit);
-	}
-}
 
-FTimecodeRegressionRecordSetup::~FTimecodeRegressionRecordSetup()
-{
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
-	
-	CleanUp();
-}
-
-void FTimecodeRegressionRecordSetup::OnPostEngineInit()
-{
-	UTakeRecorderSubsystem* TakeRecorderSubsystem = GEngine ? GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>() : nullptr;
-	if (ensure(TakeRecorderSubsystem))
-	{
-		TakeRecorderSubsystem->GetOnRecordingInitializedEvent().AddRaw(this, &FTimecodeRegressionRecordSetup::OnInitializeRecording);
-		TakeRecorderSubsystem->GetOnRecordingFinishedEvent().AddRaw(this, &FTimecodeRegressionRecordSetup::OnFinishRecording);
-		TakeRecorderSubsystem->GetOnRecordingCancelledEvent().AddRaw(this, &FTimecodeRegressionRecordSetup::OnCancelRecording);
-	}
-}
-
-void FTimecodeRegressionRecordSetup::CleanUp()
-{
-	if (UTakeRecorderSubsystem* TakeRecorderSubsystem = GEngine ? GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>() : nullptr)
-	{
-		TakeRecorderSubsystem->GetOnRecordingInitializedEvent().RemoveAll(this);
-		TakeRecorderSubsystem->GetOnRecordingFinishedEvent().RemoveAll(this);
-		TakeRecorderSubsystem->GetOnRecordingCancelledEvent().RemoveAll(this);
-		
-		RecordData.Reset();
-	}
-}
-
-void FTimecodeRegressionRecordSetup::SetupEngineEnvironmentForRecording()
+TOptional<TNonNullPtr<UTimecodeProvider>> FTimecodeRegressionRecordSetup::SetupEngineEnvironmentForRecording(float InRegressionFramesInSeconds)
 {
 	UTimecodeProvider* CurrentTimecodeProvider = GEngine ? GEngine->GetTimecodeProvider() : nullptr;
-	if (!Private::CVarEnableHitchlessTimecodeProvider.GetValueOnAnyThread()
-		|| !CurrentTimecodeProvider)
+	if (!CurrentTimecodeProvider)
 	{
-		return;
+		return {};
 	}
 
 	UEngineCustomTimeStep* PreexistingTimestep = GEngine->GetCustomTimeStep();
 	if (PreexistingTimestep && !UTimecodeRegressionProvider::SupportsTimestep(PreexistingTimestep))
 	{
 		ShowIncompatibleTimestepNotification(PreexistingTimestep);
-		return;
+		return {};
 	}
 
 	if (PreexistingTimestep)
 	{
 		// Use pre-configured custom timestep
-		RecordData.Emplace(Private::CreateTimecodeEstimator(CurrentTimecodeProvider));
+		RecordData.Emplace(Private::CreateTimecodeEstimator(CurrentTimecodeProvider, InRegressionFramesInSeconds));
 	}
 	else if (UEngineCustomTimeStep* DefaultTimestep = AskUserToCreateFallbackTimestep())
 	{
 		// There was no pre-configured custom timestep... clean it up when recording finishes.
-		RecordData.Emplace(DefaultTimestep, Private::CreateTimecodeEstimator(CurrentTimecodeProvider));
+		RecordData.Emplace(DefaultTimestep, Private::CreateTimecodeEstimator(CurrentTimecodeProvider, InRegressionFramesInSeconds));
 	}
+
+	return TNonNullPtr<UTimecodeProvider>(CurrentTimecodeProvider);
 }
 }
