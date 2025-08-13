@@ -273,10 +273,13 @@ void UInputRouter::CheckForMouseCaptures(const FInputDeviceState& Input)
 
 void UInputRouter::HandleCapturedMouseInput(const FInputDeviceState& Input)
 {
-	// Calling this to make sure behaviors treating mouse buttons as modifiers are always updated,
-	// even if there is some drag-based behavior currently capturing
-	TArray<FInputCaptureRequest> CaptureRequests;
-	ActiveInputBehaviors->CollectWantsCapture(Input, CaptureRequests);
+	if (Input.IsFromDevice(EInputDevices::Mouse))
+	{
+		// Calling this to make sure behaviors treating mouse buttons as modifiers are always updated,
+		// even if there is some drag-based behavior currently capturing
+		TArray<FInputCaptureRequest> CaptureRequests;
+		ActiveInputBehaviors->CollectWantsCapture(Input, CaptureRequests);
+	}
 
 	if (ActiveLeftCapture == nullptr)
 	{
