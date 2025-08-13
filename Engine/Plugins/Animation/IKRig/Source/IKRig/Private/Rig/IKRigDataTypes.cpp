@@ -26,6 +26,11 @@ void FIKRigGoalContainer::SetIKGoal(const FIKRigGoal& InGoal)
 
 void FIKRigGoalContainer::SetIKGoal(const UIKRigEffectorGoal* InEffectorGoal)
 {
+	if (!InEffectorGoal)
+	{
+		return;
+	}
+	
 	FIKRigGoal* Goal = FindGoalWriteable(InEffectorGoal->GoalName);
 	if (!Goal)
 	{
