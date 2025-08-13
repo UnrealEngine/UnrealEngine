@@ -1252,6 +1252,7 @@ public:
 	/** Checks the command line whether we want to enable collecting startup stats. */
 	static CORE_API void CheckForCollectingStartupStats();
 
+	UE_AUTORTFM_ALWAYS_OPEN
 	inline void AddStatMessage(const FStatMessage& StatMessage)
 	{
 		LLM_SCOPE(ELLMTag::Stats);
@@ -1287,6 +1288,7 @@ protected:
 	}
 
 	/** Clock operation. **/
+	UE_AUTORTFM_ALWAYS_OPEN
 	inline void AddMessageInner(FName InStatName, EStatOperation::Type InStatOperation)
 	{
 		checkStats((InStatOperation == EStatOperation::CycleScopeStart || InStatOperation == EStatOperation::CycleScopeEnd));
@@ -1529,6 +1531,7 @@ public:
 	 * Pushes the specified stat onto the hierarchy for this thread. Starts
 	 * the timing of the cycles used
 	 */
+	UE_AUTORTFM_ALWAYS_OPEN
 	inline void Start(TStatId InStatId, EStatFlags InStatFlags, bool bAlways = false, UE::FSourceLocation SourceLocation = UE::FSourceLocation::Current())
 	{
 		FMinimalName StatMinimalName = InStatId.GetMinimalName(EMemoryOrder::Relaxed);
@@ -1567,11 +1570,13 @@ public:
 		}
 	}
 
+	UE_AUTORTFM_ALWAYS_OPEN
 	UE_FORCEINLINE_HINT void Start(TStatId InStatId, bool bAlways = false, UE::FSourceLocation SourceLocation = UE::FSourceLocation::Current())
 	{
 		Start(InStatId, EStatFlags::None, bAlways, SourceLocation);
 	}
 
+	UE_AUTORTFM_ALWAYS_OPEN
 	inline void StartTrace(const FName Name)
 	{
 #if CPUPROFILERTRACE_ENABLED
@@ -1583,6 +1588,7 @@ public:
 #endif
 	}
 
+	UE_AUTORTFM_ALWAYS_OPEN
 	inline void StartTrace(const FName Name, const TCHAR* Desc)
 	{
 #if CPUPROFILERTRACE_ENABLED
@@ -1597,6 +1603,7 @@ public:
 	/**
 	 * Stops the capturing and stores the result
 	 */
+	UE_AUTORTFM_ALWAYS_OPEN
 	inline void Stop()
 	{
 		if (EmittedEvent & NamedEvent)
@@ -1622,6 +1629,7 @@ public:
 	/**
 	 * Stops the capturing and stores the result and resets the stat id.
 	 */
+	UE_AUTORTFM_ALWAYS_OPEN
 	inline void StopAndResetStatId()
 	{
 		Stop();
@@ -1643,10 +1651,7 @@ public:
 	 */
 	inline FScopeCycleCounter(TStatId StatId, EStatFlags StatFlags, bool bAlways = false, UE::FSourceLocation SourceLocation = UE::FSourceLocation::Current())
 	{
-		UE_AUTORTFM_OPEN
-		{
-			Start(StatId, StatFlags, bAlways, SourceLocation);
-		};
+		Start(StatId, StatFlags, bAlways, SourceLocation);
 		AutoRTFM::PushOnAbortHandler(this, [this]() { this->Stop(); });
 	}
 
@@ -1661,10 +1666,7 @@ public:
 	inline ~FScopeCycleCounter()
 	{
 		AutoRTFM::PopOnAbortHandler(this);
-		UE_AUTORTFM_OPEN
-		{
-			Stop();
-		};
+		Stop();
 	}
 
 };
