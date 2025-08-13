@@ -4,6 +4,7 @@
 #include "ActiveSoundUpdateInterface.h"
 #include "AudioCompressionSettingsUtils.h"
 #include "AudioDecompress.h"
+#include "AudioDeviceTrace.h"
 #include "AudioEffect.h"
 #include "AudioPluginUtilities.h"
 #include "Audio/AudioDebug.h"
@@ -276,6 +277,16 @@ UE_TRACE_EVENT_BEGIN(Audio, VirtualLoopStopOrRealize)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
 UE_TRACE_EVENT_END()
+
+// Audio Insights Event Log built-in event types
+namespace Audio::Trace::EventLog::ID
+{
+	const FString PlayFailedNotPlayable = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PlayFailedNotPlayable", "Play Failed : Not playable").ToString();
+	const FString PlayFailedOutOfRange = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PlayFailedOutOfRange", "Play Failed : Out of range").ToString();
+	const FString PlayFailedDebugFiltered = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PlayFailedDebugFiltered", "Play Failed : Debug filtered").ToString();
+	const FString PlayFailedConcurrency = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PlayFailedConcurrency", "Play Failed : Concurrency").ToString();
+}
+
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 namespace Audio
@@ -5368,6 +5379,11 @@ void FAudioDevice::AddNewActiveSoundInternal(const FActiveSound& InNewActiveSoun
 	if (Sound == nullptr || !Sound->IsPlayable())
 	{
 		ReportSoundFailedToStart(InNewActiveSound.AudioComponentID, InVirtualLoopToRetrigger);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		Audio::Trace::EventLog::SendActiveSoundEvent(*this, InNewActiveSound, Audio::Trace::EventLog::ID::PlayFailedNotPlayable);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 		return;
 	}
 
@@ -5380,6 +5396,11 @@ void FAudioDevice::AddNewActiveSoundInternal(const FActiveSound& InNewActiveSoun
 			UE_LOG(LogAudio, Log, TEXT("New ActiveSound not created for out of range Sound %s"), *InNewActiveSound.Sound->GetName());
 
 			ReportSoundFailedToStart(InNewActiveSound.AudioComponentID, InVirtualLoopToRetrigger);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+			Audio::Trace::EventLog::SendActiveSoundEvent(*this, InNewActiveSound, Audio::Trace::EventLog::ID::PlayFailedOutOfRange);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 			return;
 		}
 	}
@@ -5398,6 +5419,11 @@ void FAudioDevice::AddNewActiveSoundInternal(const FActiveSound& InNewActiveSoun
 			if (!SoundName.Contains(DebugSound))
 			{
 				ReportSoundFailedToStart(InNewActiveSound.AudioComponentID, InVirtualLoopToRetrigger);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+				Audio::Trace::EventLog::SendActiveSoundEvent(*this, InNewActiveSound, Audio::Trace::EventLog::ID::PlayFailedDebugFiltered);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 				return;
 			}
 		}
@@ -5446,6 +5472,10 @@ void FAudioDevice::AddNewActiveSoundInternal(const FActiveSound& InNewActiveSoun
 			else
 			{
 				ReportSoundFailedToStart(InNewActiveSound.GetAudioComponentID(), InVirtualLoopToRetrigger);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+				Audio::Trace::EventLog::SendActiveSoundEvent(*this, InNewActiveSound, Audio::Trace::EventLog::ID::PlayFailedConcurrency);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 			}
 		}
 		return;

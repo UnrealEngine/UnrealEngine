@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Views/AudioEventLogDashboardViewFactory.h"
 
+#include "AudioDeviceTrace.h"
 #include "AudioEventLogEditorCommands.h"
 #include "AudioInsightsModule.h"
 #include "AudioInsightsStyle.h"
@@ -25,6 +26,7 @@ namespace UE::Audio::Insights
 		const FString CategoryVirtualization = LOCTEXT("EventLogCategory_Virtualization", "Virtualization").ToString();
 		const FString CategoryPlayRequests = LOCTEXT("EventLogCategory_PlayRequests", "Play Requests").ToString();
 		const FString CategoryStopRequests = LOCTEXT("EventLogCategory_StopRequests", "Stop Requests").ToString();
+		const FString CategoryPlayErrors = LOCTEXT("EventLogCategory_PlayErrors", "Play Errors").ToString();
 		const FString CategoryMessages = LOCTEXT("EventLogCategory_Messages", "Messages").ToString();
 		const FString CategoryCustom = LOCTEXT("EventLogCategory_Custom", "Custom").ToString();
 
@@ -84,6 +86,16 @@ namespace UE::Audio::Insights
 					ID::StopRequestActiveSound,
 					ID::StopRequestSoundsUsingResource,
 					ID::StopRequestConcurrency
+				}
+			},
+
+			{
+				CategoryPlayErrors,
+				{
+					ID::PlayFailedNotPlayable,
+					ID::PlayFailedOutOfRange,
+					ID::PlayFailedDebugFiltered,
+					ID::PlayFailedConcurrency,
 				}
 			},
 
