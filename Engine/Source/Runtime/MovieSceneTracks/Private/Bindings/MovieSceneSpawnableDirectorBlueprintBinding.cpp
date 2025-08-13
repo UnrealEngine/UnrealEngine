@@ -16,7 +16,14 @@ UObject* UMovieSceneSpawnableDirectorBlueprintBinding::SpawnObjectInternal(UWorl
 {
 	FMovieSceneDynamicBindingResolveResult ResolveResult = FMovieSceneDynamicBindingInvoker::ResolveDynamicBinding(SharedPlaybackState, MovieScene.GetTypedOuter<UMovieSceneSequence>(), TemplateID, BindingId, DynamicBinding);
 
-	return ResolveResult.Objects.Num() > 0 ? ResolveResult.Objects[0].Get() : nullptr;
+	for (TObjectPtr<UObject> Object : ResolveResult.Objects)
+	{
+		if (Object.Get())
+		{
+			return Object.Get();
+		}
+	}
+	return nullptr;
 }
 
 void UMovieSceneSpawnableDirectorBlueprintBinding::DestroySpawnedObjectInternal(UObject* Object)

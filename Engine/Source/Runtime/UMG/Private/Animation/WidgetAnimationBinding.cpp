@@ -22,9 +22,12 @@ UObject* FWidgetAnimationBinding::FindRuntimeObject(const UWidgetTree& WidgetTre
 	if (Sequence && SharedPlaybackState && DynamicBinding.Function)
 	{
 		FMovieSceneDynamicBindingResolveResult ResolveResult = FMovieSceneDynamicBindingInvoker::ResolveDynamicBinding(SharedPlaybackState.ToSharedRef(), const_cast<UMovieSceneSequence*>(Sequence), MovieSceneSequenceID::Root, AnimationGuid, DynamicBinding);
-		if (ResolveResult.Objects.Num())
+		for (TObjectPtr<UObject> Object : ResolveResult.Objects)
 		{
-			return ResolveResult.Objects[0];
+			if (Object.Get())
+			{
+				return Object.Get();
+			}
 		}
 	}
 
