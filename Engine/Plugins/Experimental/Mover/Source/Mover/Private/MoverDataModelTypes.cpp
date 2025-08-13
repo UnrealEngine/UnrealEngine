@@ -142,7 +142,7 @@ void FCharacterDefaultInputs::Merge(const FMoverDataStructBase& From)
 	bIsJumpPressed |= TypedFrom.bIsJumpPressed;
 }
 
-static float CharacterDefaultInputsDecayAmountMultiplier = 0.25f;
+static float CharacterDefaultInputsDecayAmountMultiplier = 1.f;
 FAutoConsoleVariableRef CVarCharacterDefaultInputsDecayAmountMultiplier(
 	TEXT("Mover.Input.CharacterDefaultInputsDecayAmountMultiplier"),
 	CharacterDefaultInputsDecayAmountMultiplier,

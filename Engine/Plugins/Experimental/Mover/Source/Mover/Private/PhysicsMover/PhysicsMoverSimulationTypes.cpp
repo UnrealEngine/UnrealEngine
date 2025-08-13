@@ -96,7 +96,7 @@ void FMovementSettingsInputs::Merge(const FMoverDataStructBase& From)
 {
 }
 
-static float MovementSettingsInputsDecayAmountMultiplier = 0.25f;
+static float MovementSettingsInputsDecayAmountMultiplier = 1.f;
 FAutoConsoleVariableRef CVarMovementSettingsInputsDecayAmountMultiplier(
 	TEXT("Mover.Input.MovementSettingsInputsDecayAmountMultiplier"),
 	MovementSettingsInputsDecayAmountMultiplier,
