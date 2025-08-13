@@ -56,7 +56,7 @@ public:
 	static UNREALED_API void BindGlobalPlayWorldCommands();
 
 	/** Populates a toolbar with the menu commands for play-world control (pause/resume/stop/possess/eject/step/show current loc) */
-	static UNREALED_API void BuildToolbar( FToolMenuSection& InSection, bool bIncludeLaunchButtonAndOptions = false );
+	static UNREALED_API void BuildToolbar(FToolMenuSection& InSection);
 
 	/**
 	* Return the active widget that processes play world actions for PIE

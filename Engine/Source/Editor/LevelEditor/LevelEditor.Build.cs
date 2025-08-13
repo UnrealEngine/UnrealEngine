@@ -22,6 +22,7 @@ public class LevelEditor : ModuleRules
 				"WorldBrowser",
 				"NewLevelDialog",
 				"LocalizationDashboard",
+				"TurnkeySupport",
 			}
 		);
 

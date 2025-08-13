@@ -639,7 +639,7 @@ void FPlayWorldCommands::AddPIEPreviewDeviceActions(const FPlayWorldCommands &Co
 	}
 }
 
-void FPlayWorldCommands::BuildToolbar(FToolMenuSection& InSection, bool bIncludeLaunchButtonAndOptions)
+void FPlayWorldCommands::BuildToolbar(FToolMenuSection& InSection)
 {
 	FToolMenuEntry PlayMenuEntry =
 		FToolMenuEntry::InitToolBarButton(
@@ -756,8 +756,6 @@ void FPlayWorldCommands::BuildToolbar(FToolMenuSection& InSection, bool bInclude
 	InSection.AddEntry(PIEComboEntry);
 
 	// Single-stepping only buttons
-
-	InSection.AddSeparator(NAME_None).StyleNameOverride = FName("Toolbar.BackplateRight");
 	
 	FToolMenuEntry ShowCurrentStatementEntry = FToolMenuEntry::InitToolBarButton(FPlayWorldCommands::Get().ShowCurrentStatement, TAttribute<FText>(), TAttribute<FText>(), TAttribute<FSlateIcon>(), FName(TEXT("ShowCurrentStatement")));
 	ShowCurrentStatementEntry.StyleNameOverride = FName("Toolbar.BackplateLeft");
@@ -783,13 +781,6 @@ void FPlayWorldCommands::BuildToolbar(FToolMenuSection& InSection, bool bInclude
 	InSection.AddEntry(StepIntoEntry);	
 	InSection.AddEntry(StepOverEntry);	
 	InSection.AddEntry(StepOutEntry);
-
-#if UE_WITH_TURNKEY_SUPPORT
-	if (bIncludeLaunchButtonAndOptions)
-	{
-		ITurnkeySupportModule::Get().MakeTurnkeyMenu(InSection);
-	}
-#endif
 }
 
 static void MakePreviewDeviceMenu(FMenuBuilder& MenuBuilder)

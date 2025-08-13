@@ -2240,9 +2240,7 @@ TSharedRef<SWidget> FTurnkeySupportModule::MakeTurnkeyMenuWidget() const
 	FTurnkeySupportCommands::Register();
 	const FTurnkeySupportCommands& Commands = FTurnkeySupportCommands::Get();
 
-	const bool bShouldCloseWindowAfterMenuSelection = true;
-
-	static const FName MenuName("UnrealEd.PlayWorldCommands.PlatformsMenu");
+	static const FName MenuName("LevelEditor.MainMenu.Platforms");
 
 	if (!UToolMenus::Get()->IsMenuRegistered(MenuName))
 	{
@@ -2415,35 +2413,20 @@ TSharedRef<SWidget> FTurnkeySupportModule::MakeTurnkeyMenuWidget() const
 
 }
 
-void FTurnkeySupportModule::MakeTurnkeyMenu(FToolMenuSection& MenuSection) const
+void FTurnkeySupportModule::MakeTurnkeyMenu(FToolMenuSection& MenuSection, const FToolMenuInsert& InsertPosition) const
 {
 	// make sure the DeviceProxyManager is going _before_ we create the menu contents dynamically, so that devices will show up
 	ITargetDeviceServicesModule* TargetDeviceServicesModule = static_cast<ITargetDeviceServicesModule*>(FModuleManager::Get().LoadModule(TEXT("TargetDeviceServices")));
 	TargetDeviceServicesModule->GetDeviceProxyManager();
 
-	// hide during PIE
-	FUIAction PlatformMenuShownDelegate;
-	if (FSlateApplication::IsInitialized())
-	{
-		PlatformMenuShownDelegate.CanExecuteAction = FCanExecuteAction::CreateRaw(&FSlateApplication::Get(), &FSlateApplication::IsNormalExecution);
-	}
-	PlatformMenuShownDelegate.IsActionVisibleDelegate = FIsActionButtonVisible::CreateLambda([]() 
-	{
-		return !FTurnkeyEditorSupport::IsPIERunning();
-	});
-
-	FToolMenuEntry Entry = FToolMenuEntry::InitComboButton(
-		"PlatformsMenu",
-		PlatformMenuShownDelegate,
-		FOnGetContent::CreateLambda([this] { return MakeTurnkeyMenuWidget(); }),
+	FToolMenuEntry& PlatformsEntry = MenuSection.AddSubMenu(
+		"Platforms",
 		LOCTEXT("PlatformMenu", "Platforms"),
 		LOCTEXT("PlatformMenu_Tooltip", "Platform related actions and settings (Launching, Packaging, custom builds, etc)"),
-		FSlateIcon(FAppStyle::Get().GetStyleSetName(), "PlayWorld.RepeatLastLaunch"), // not great name for a good "platforms" icon
-		false,
-		"PlatformsMenu");
-	Entry.StyleNameOverride = "CalloutToolbar";
+		FOnGetContent::CreateLambda([this]{ return MakeTurnkeyMenuWidget(); })
+	);
 
-	MenuSection.AddEntry(Entry);
+	PlatformsEntry.InsertPosition = InsertPosition;
 }
 
 // some shared functionality

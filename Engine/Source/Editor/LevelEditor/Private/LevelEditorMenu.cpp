@@ -34,6 +34,7 @@
 #include "LevelViewportActions.h"
 #include "Styling/SlateIconFinder.h"
 #include "Toolkits/GlobalEditorCommonCommands.h"
+#include "Interfaces/ITurnkeySupportModule.h"
 
 #define LOCTEXT_NAMESPACE "LevelEditorMenu"
 
@@ -354,6 +355,10 @@ void FLevelEditorMenu::RegisterLevelEditorMenus()
 					}));
 			
 			ActionsEntry.InsertPosition = FToolMenuInsert("Help", EToolMenuInsertType::Before);
+
+#if UE_WITH_TURNKEY_SUPPORT
+			ITurnkeySupportModule::Get().MakeTurnkeyMenu(Section, FToolMenuInsert("Select", EToolMenuInsertType::Before));
+#endif
 		}
 
 	};

@@ -1517,7 +1517,7 @@ void FLevelEditorToolBar::RegisterLevelEditorToolBar( const TSharedRef<FUIComman
 		PreviewModeFunctionality::AddPreviewToggleButton(PlaySection);
 
 		// Add the shared play-world commands that will be shown on the Kismet toolbar as well
-		FPlayWorldCommands::BuildToolbar(PlaySection, true);
+		FPlayWorldCommands::BuildToolbar(PlaySection);
 
 
 	}
