@@ -429,7 +429,7 @@ FVector UPCGDrawSplineTool::GetNewPointNormal(const FVector& HitNormal) const
 			{
 				return WorkingSpline->GetUpVectorAtSplinePoint(NumSplinePoints - 1, ESplineCoordinateSpace::World);
 			}
-			else // NumSplinePoints is negative, which should never happen.
+			else // NumSplinePoints is zero or negative, which should never happen.
 			{
 				ensure(false);
 				return HitNormal;
@@ -639,6 +639,8 @@ void UPCGDrawSplineTool::OnTerminateDragSequence()
 
 	const int32 NumSplinePoints = WorkingSpline->GetNumberOfSplinePoints();
 	const int32 PreviousSplinePoint = NumSplinePoints - 1;
+
+	check(PreviousSplinePoint >= 0);
 
 	const UPCGDrawSplineToolSettings* Settings = CastChecked<UPCGDrawSplineToolSettings>(ToolSettings);
 	// Emit the appropriate undo transaction

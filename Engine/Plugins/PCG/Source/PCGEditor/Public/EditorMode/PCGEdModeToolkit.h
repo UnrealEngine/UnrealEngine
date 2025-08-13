@@ -82,5 +82,3 @@ private:
 	FText ActiveWarning{};
 	FInteractiveToolInfo CachedActiveToolInfo;
 };
-
-#undef LOCTEXT_NAMESPACE

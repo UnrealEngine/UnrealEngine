@@ -109,7 +109,7 @@ void FPCGEditorModeToolkit::OnToolEnded(UInteractiveToolManager* Manager, UInter
 	ClearToolNotification();
 	ClearToolWarning();
 
-	if (UPCGInteractiveTool* CurrentTool = CastChecked<UPCGInteractiveTool>(GetScriptableEditorMode()->GetToolManager(EToolsContextScope::EdMode)->GetActiveTool(EToolSide::Left), ECastCheckedType::NullAllowed))
+	if (UPCGInteractiveTool* CurrentTool = CastChecked<UPCGInteractiveTool>(Tool, ECastCheckedType::NullAllowed))
 	{
 		UnregisterToolCallbacks(CurrentTool);
 	}
@@ -216,7 +216,7 @@ FReply FPCGEditorModeToolkit::OnAcceptButtonClicked() const
 FReply FPCGEditorModeToolkit::OnCancelButtonClicked() const
 {
 	GetScriptableEditorMode()->GetInteractiveToolsContext()->EndTool(EToolShutdownType::Cancel);
-	return FReply::Unhandled();
+	return FReply::Handled();
 }
 
 void FPCGEditorModeToolkit::RegisterToolkitCallbacks()

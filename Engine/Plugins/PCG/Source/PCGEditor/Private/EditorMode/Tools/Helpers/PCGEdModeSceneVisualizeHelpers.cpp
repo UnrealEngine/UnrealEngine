@@ -10,6 +10,7 @@
 namespace PCG::EditorMode::Scene::Visualize
 {
 	// Taken in large directly from SplineComponentVisualizer::DrawVisualization in SplineComponentVisualizer.h
+	// Note: this currently overdraws the new spline visualizer, but can be used for additional things like scale, normals, etc.
 	void Spline(const USplineComponent& Spline, IToolsContextRenderAPI& RenderAPI, int32 LatestIndex, bool bShouldVisualizeScale, bool bShouldVisualizeTangents)
 	{
 		FPrimitiveDrawInterface* PDI = RenderAPI.GetPrimitiveDrawInterface();
@@ -101,6 +102,11 @@ namespace PCG::EditorMode::Scene::Visualize
 					const float StepRatio = static_cast<float>(StepIndex) / static_cast<float>(NumSteps);
 					const float Key = PreviousIndex + StepRatio;
 
+					// Find the step position
+					const FVector StepPosition = Spline.GetLocationAtSplinePoint(Key, ESplineCoordinateSpace::World);
+					const FVector StepRightVector = Spline.GetRightVectorAtSplinePoint(Key, ESplineCoordinateSpace::World);
+					const FVector StepScale = Spline.GetScaleAtSplinePoint(Key);
+
 					FColor StepColor;
 					// Grade the lerp to full over 80%, then clamp.
 					constexpr float PartialGradientProportion = 0.8f;
@@ -108,23 +114,23 @@ namespace PCG::EditorMode::Scene::Visualize
 					StepColor = FMath::Lerp(BeginColor.ReinterpretAsLinear(), EndColor.ReinterpretAsLinear(), LerpRatio).ToFColor(false);
 
 					// Draw the segment.
-					PDI->DrawLine(PreviousPosition, KeyPosition, StepColor, SDPG_Foreground, SegmentLineThickness);
+					PDI->DrawLine(PreviousPosition, StepPosition, StepColor, SDPG_Foreground, SegmentLineThickness);
 
 					if (bShouldVisualizeScale)
 					{
-						PDI->DrawLine(PreviousPosition - PreviousRightVector * PreviousScale.Y, KeyPosition - KeyRightVector * KeyScale.Y, LineColor, SDPG_Foreground);
-						PDI->DrawLine(PreviousPosition + PreviousRightVector * PreviousScale.Y, KeyPosition + KeyRightVector * KeyScale.Y, LineColor, SDPG_Foreground);
+						PDI->DrawLine(PreviousPosition - PreviousRightVector * PreviousScale.Y, StepPosition - StepRightVector * StepScale.Y, LineColor, SDPG_Foreground);
+						PDI->DrawLine(PreviousPosition + PreviousRightVector * PreviousScale.Y, StepPosition + StepRightVector * StepScale.Y, LineColor, SDPG_Foreground);
 					}
 
 					// Visualize Up Vector
 					const float HalfVisualizationWidthScale = VisualizationWidthScale * 0.5f;
-					const FVector NewUpVector = Spline.GetUpVectorAtSplineInputKey(Key, ESplineCoordinateSpace::World);
-					PDI->DrawLine(KeyPosition, KeyPosition + NewUpVector * HalfVisualizationWidthScale, LineColor, SDPG_Foreground);
-					PDI->DrawLine(KeyPosition, KeyPosition + KeyRightVector * HalfVisualizationWidthScale, LineColor, SDPG_Foreground);
+					const FVector StepUpVector = Spline.GetUpVectorAtSplineInputKey(Key, ESplineCoordinateSpace::World);
+					PDI->DrawLine(StepPosition, StepPosition + StepUpVector * HalfVisualizationWidthScale, LineColor, SDPG_Foreground);
+					PDI->DrawLine(StepPosition, StepPosition + StepRightVector * HalfVisualizationWidthScale, LineColor, SDPG_Foreground);
 
-					PreviousKeyPosition = KeyPosition;
-					PreviousKeyRightVector = KeyRightVector;
-					PreviousKeyScale = KeyScale;
+					PreviousKeyPosition = StepPosition;
+					PreviousKeyRightVector = StepRightVector;
+					PreviousKeyScale = StepUpVector;
 				}
 			}
 		}

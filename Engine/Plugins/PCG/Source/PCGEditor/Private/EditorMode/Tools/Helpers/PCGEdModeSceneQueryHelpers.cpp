@@ -106,7 +106,7 @@ namespace PCG::EditorMode::Scene
 	TOptional<FViewHitResult> ViewportRayAgainstCameraPlane(const FInputDeviceRay& Ray, const FViewRayParams& Params, const FViewCameraState& CameraState)
 	{
 		const FVector PlaneOrigin = CameraState.Position + CameraState.Forward() * Params.Distance;
-		const FVector PlaneNormal = CameraState.bIsOrthographic ? -Ray.WorldRay.Direction : FVector::UnitZ();
+		const FVector PlaneNormal = -CameraState.Forward();
 		return ViewportRayAgainstPlane(Ray, Params, FPlane(PlaneOrigin, PlaneNormal));
 	}
 } // namespace PCG::EditorMode::Scene
