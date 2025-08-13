@@ -893,7 +893,7 @@ void FRigVMEditorModule::GetNodeDebugContextMenuActions(TScriptInterface<IRigVMC
 	if(TRigVMAssetInterfacePtr RigVMBlueprint = RigVMClientHost.GetObject())
 	{
 		FToolMenuSection& DebugSection = Menu->AddSection("RigVMEditorContextMenuDebug", LOCTEXT("DebugHeader", "Debug"));
-		bool bNoneHasBreakpoint = true;
+		bool bAnyNodeIsEarlyExit = false;
 
 		const URigVMGraph* Model = ModelNode->GetGraph();
 		URigVMController* Controller = RigVMBlueprint->GetController(Model);
@@ -907,48 +907,44 @@ void FRigVMEditorModule::GetNodeDebugContextMenuActions(TScriptInterface<IRigVMC
 			if (URigVMNode* FoundNode = Model->FindNodeByName(SelectedNodeName))
 			{
 				SelectedNodes.Add(FoundNode);
-				if (FoundNode->HasBreakpoint())
+				if (FoundNode->HasEarlyExitMarker())
 				{
-					bNoneHasBreakpoint = false;
+					bAnyNodeIsEarlyExit = true;
 				}
 			}
 		}
 	
-		if (bNoneHasBreakpoint)
+		if (SelectedNodeNames.Num() == 1)
 		{
 			DebugSection.AddMenuEntry(
-			"Add Breakpoint",
-			LOCTEXT("AddBreakpoint", "Add Breakpoint"),
-			LOCTEXT("AddBreakpoint_Tooltip", "Adds a breakpoint to the graph at this node"),
+			"Preview Here",
+			LOCTEXT("PreviewHere", "Preview Here"),
+			LOCTEXT("PreviewHere_Tooltip", "Preview the result of the node here"),
 			FSlateIcon(),
 			FUIAction(FExecuteAction::CreateLambda([Controller, SelectedNodes, RigVMBlueprint]()
 			{
 				for (URigVMNode* SelectedNode : SelectedNodes)
 				{
-					if (RigVMBlueprint->AddBreakpoint(SelectedNode))
-					{
-						SelectedNode->SetHasBreakpoint(true);
-					}
+					// todooooo
+					//if (RigVMBlueprint->AddBreakpoint(SelectedNode))
 				}
 			})));
 		}
-		else
+		else if (bAnyNodeIsEarlyExit)
 		{						
 			DebugSection.AddMenuEntry(
-			"Remove Breakpoint",
-			LOCTEXT("RemoveBreakpoint", "Remove Breakpoint"),
-			LOCTEXT("RemoveBreakpoint_Tooltip", "Removes a breakpoint to the graph at this node"),
+			"Stop Preview",
+			LOCTEXT("StopPreview", "Stop Preview Here"),
+			LOCTEXT("StopPreview_Tooltip", "Stops the preview from here functionality and runs the whole graph"),
 			FSlateIcon(),
 			FUIAction(FExecuteAction::CreateLambda([Controller, SelectedNodes, RigVMBlueprint]()
 			{
 				for (URigVMNode* SelectedNode : SelectedNodes)
 				{
-					if (SelectedNode->HasBreakpoint())
+					if (SelectedNode->HasEarlyExitMarker())
 					{
-						if (RigVMBlueprint->RemoveBreakpoint(SelectedNode))
-						{
-							SelectedNode->SetHasBreakpoint(false);
-						}
+						// todooooo
+						//if (RigVMBlueprint->RemoveBreakpoint(SelectedNode))
 					}
 				}                            
 			})));

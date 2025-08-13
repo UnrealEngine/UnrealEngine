@@ -343,17 +343,27 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
 	UE_API virtual TArray<FRigVMUserWorkflow> GetSupportedWorkflows(ERigVMUserWorkflowType InType, const UObject* InSubject) const;
 
+	UE_DEPRECATED(5.7, "Please, use HasEarlyExitMarker")
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
-	bool HasBreakpoint() const { return bHasBreakpoint; }
+	bool HasBreakpoint() const { return false; }
+
+	UE_DEPRECATED(5.7, "Please, use SetHasEarlyExitMarker")
+	UFUNCTION(BlueprintCallable, Category = RigVMNode)
+	void SetHasBreakpoint(const bool bValue) {}
 
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
-	void SetHasBreakpoint(const bool bValue) { bHasBreakpoint = bValue; }
+	bool HasEarlyExitMarker() const { return bHasEarlyExitMarker; }
 
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
-	bool ExecutionIsHaltedAtThisNode() const { return bHaltedAtThisNode; }
+	void SetHasEarlyExitMarker(const bool bValue) { bHasEarlyExitMarker = bValue; }
 
+	UE_DEPRECATED(5.7, "Please, use HasEarlyExitMarker")
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
-	void SetExecutionIsHaltedAtThisNode(const bool bValue) { bHaltedAtThisNode = bValue; }
+	bool ExecutionIsHaltedAtThisNode() const { return HasEarlyExitMarker(); }
+
+	UE_DEPRECATED(5.7, "Please, use SetHasEarlyExitMarker")
+	UFUNCTION(BlueprintCallable, Category = RigVMNode)
+	void SetExecutionIsHaltedAtThisNode(const bool bValue) { SetHasEarlyExitMarker(bValue); }
 
 	UFUNCTION(BlueprintPure, Category = RigVMNode)
 	UE_API virtual bool IsAggregate() const;
@@ -486,10 +496,7 @@ protected:
 	FName PreviousName;
 
 	UPROPERTY(transient)
-	bool bHasBreakpoint;
-
-	UPROPERTY(transient)
-	bool bHaltedAtThisNode;
+	bool bHasEarlyExitMarker;
 
 	UPROPERTY()
 	TArray<FString> TraitRootPinNames;

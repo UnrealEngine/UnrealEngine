@@ -925,6 +925,68 @@ const FLazyName& IRigVMAssetInterface::GetPanelPinFactoryName() const
 	return RigVMPanelPinFactoryName;
 }
 
+bool IRigVMAssetInterface::SetEarlyExitInstruction(int32 InInstructionIndex)
+{
+	if (InInstructionIndex == INDEX_NONE)
+	{
+		return ResetEarlyExitInstruction();
+	}
+
+	const FRigVMByteCode* ByteCode = GetController()->GetCurrentByteCode();
+	if (ByteCode == nullptr)
+	{
+		return false;
+	}
+
+	if (InInstructionIndex < 0 || InInstructionIndex >= ByteCode->GetNumInstructions())
+	{
+		return false;
+	}
+
+	GetDebugInfo().SetInstructionForEarlyExit(InInstructionIndex);
+
+	if (URigVMHost* DebuggedHost = GetDebuggedRigVMHost())
+	{
+		DebuggedHost->GetDebugInfo().CopyFrom(GetDebugInfo());
+	}
+	
+	return true;
+}
+
+bool IRigVMAssetInterface::SetEarlyExitInstruction(URigVMNode* InNodeToExitEarlyAfter)
+{
+	if (InNodeToExitEarlyAfter == nullptr)
+	{
+		return ResetEarlyExitInstruction();
+	}
+
+	const FRigVMByteCode* ByteCode = GetController()->GetCurrentByteCode();
+	if (ByteCode == nullptr)
+	{
+		return false;
+	}
+
+	const TArray<int32>& InstructionIndices = ByteCode->GetAllInstructionIndicesForSubject(InNodeToExitEarlyAfter);
+	if (InstructionIndices.IsEmpty())
+	{
+		return false;
+	}
+
+	return SetEarlyExitInstruction(InstructionIndices.Last());
+}
+
+bool IRigVMAssetInterface::ResetEarlyExitInstruction()
+{
+	GetDebugInfo().Reset();
+
+	if (URigVMHost* DebuggedHost = GetDebuggedRigVMHost())
+	{
+		DebuggedHost->GetDebugInfo().CopyFrom(GetDebugInfo());
+	}
+
+	return true;
+}
+
 IRigVMEditorModule* IRigVMAssetInterface::GetEditorModule() const
 {
 	return &IRigVMEditorModule::Get();
@@ -1487,7 +1549,7 @@ void IRigVMAssetInterface::RecompileVM()
 		URigVMCompiler* Compiler = URigVMCompiler::StaticClass()->GetDefaultObject<URigVMCompiler>();
 		GetVMCompileSettings().SetExecuteContextStruct(RigVMClient->GetDefaultExecuteContextStruct());
 
-		const FRigVMCompileSettings Settings = (bCompileInDebugMode) ? FRigVMCompileSettings::Fast(GetVMCompileSettings().GetExecuteContextStruct()) : GetVMCompileSettings();
+		const FRigVMCompileSettings Settings = GetVMCompileSettings();
 		Compiler->Compile(Settings, RigVMClient->GetAllModels(false, false), GetOrCreateController(), VM, *Context, GetExternalVariables(false), &PinToOperandMap);
 		
 
@@ -1513,10 +1575,6 @@ void IRigVMAssetInterface::RecompileVM()
 
 		bVMRecompilationRequired = false;
 		VMCompiledEvent.Broadcast(GetObject(), VM, *Context);
-
-#if WITH_EDITOR
-		RefreshBreakpoints();
-#endif
 	}
 }
 
@@ -1713,233 +1771,6 @@ TArray<IRigVMGraphFunctionHost*> IRigVMAssetInterface::GetReferencedFunctionHost
 }
 
 #if WITH_EDITOR
-
-void IRigVMAssetInterface::SetDebugMode(const bool bValue)
-{
-	bCompileInDebugMode = bValue;
-}
-
-void IRigVMAssetInterface::ClearBreakpoints()
-{
-	for(URigVMNode* Node : GetRigVMBreakpointNodes())
-	{
-		Node->SetHasBreakpoint(false);		
-	}
-	
-	GetRigVMBreakpointNodes().Empty();
-	RefreshBreakpoints();
-}
-
-bool IRigVMAssetInterface::AddBreakpoint(const FString& InBreakpointNodePath)
-{
-	URigVMLibraryNode* FunctionNode = nullptr;
-	
-	// Find the node in the graph
-	FRigVMClient* RigVMClient = GetRigVMClientHost()->GetRigVMClient();
-	for(const URigVMGraph* Model : *RigVMClient)
-	{
-		URigVMNode* BreakpointNode = Model->FindNode(InBreakpointNodePath);
-		if (BreakpointNode == nullptr)
-		{
-			// If we cannot find the node, it might be because it is inside a function
-			FString FunctionName = InBreakpointNodePath, Right;
-			URigVMNode::SplitNodePathAtStart(InBreakpointNodePath, FunctionName, Right);
-
-			// Look inside the local function library
-			if (URigVMLibraryNode* LibraryNode = GetLocalFunctionLibrary()->FindFunction(FName(FunctionName)))
-			{
-				BreakpointNode = LibraryNode->GetContainedGraph()->FindNode(Right);
-				FunctionNode = LibraryNode;
-			}
-		}
-
-		if(BreakpointNode)
-		{
-			return AddBreakpoint(BreakpointNode, FunctionNode);
-		}
-	}
-	return false;
-}
-
-bool IRigVMAssetInterface::AddBreakpoint(URigVMNode* InBreakpointNode, URigVMLibraryNode* LibraryNode)
-{
-	if (InBreakpointNode == nullptr)
-	{
-		return false;
-	}
-
-	bool bSuccess = true;
-	if (LibraryNode)
-	{
-		// If the breakpoint node is inside a library node, find all references to the library node
-		TArray<TSoftObjectPtr<URigVMFunctionReferenceNode>> References = LibraryNode->GetLibrary()->GetReferencesForFunction(LibraryNode->GetFName());
-		for (TSoftObjectPtr<URigVMFunctionReferenceNode> Reference : References)
-		{
-			if (!Reference.IsValid())
-			{
-				continue;
-			}
-
-			IRigVMAssetInterface* ReferenceBlueprint = Reference->GetImplementingOuter<IRigVMAssetInterface>();
-
-			// If the reference is not inside another function, add a breakpoint in the blueprint containing the
-			// reference, without a function specified
-			bool bIsInsideFunction = Reference->GetRootGraph()->IsA<URigVMFunctionLibrary>();
-			if(!bIsInsideFunction)
-			{
-				bSuccess &= ReferenceBlueprint->AddBreakpoint(InBreakpointNode);
-			}
-			else
-			{
-				// Otherwise, we need to add breakpoints to all the blueprints that reference this
-				// function (when the blueprint graph is flattened)
-				
-				// Get all the functions containing this reference
-				URigVMNode* Node = Reference.Get();
-				while (Node->GetGraph() != ReferenceBlueprint->GetLocalFunctionLibrary())
-				{
-					if (URigVMLibraryNode* ParentLibraryNode = Cast<URigVMLibraryNode>(Node->GetGraph()->GetOuter()))
-					{
-						// Recursively add breakpoints to the reference blueprint, specifying the parent function
-						bSuccess &= ReferenceBlueprint->AddBreakpoint(InBreakpointNode, ParentLibraryNode);
-					}
-
-					Node = Cast<URigVMNode>(Node->GetGraph()->GetOuter());
-				}
-			}
-		}
-	}
-	else
-	{
-		if (!GetRigVMBreakpointNodes().Contains(InBreakpointNode))
-		{
-			// Add the breakpoint to the VM
-			bSuccess = AddBreakpointToHost(InBreakpointNode);
-			BreakpointAddedEvent.Broadcast();
-		}
-	}
-
-	return bSuccess;
-}
-
-bool IRigVMAssetInterface::AddBreakpointToHost(URigVMNode* InBreakpointNode)
-{
-	const FRigVMByteCode* ByteCode = GetController()->GetCurrentByteCode();
-	FRigVMClient* RigVMClient = GetRigVMClientHost()->GetRigVMClient();
-	TSet<FString> AddedCallpaths;
-
-	if (ByteCode)
-	{
-		FRigVMInstructionArray Instructions = ByteCode->GetInstructions();	
-		
-		// For each instruction, see if the node is in the callpath
-		// Only add one breakpoint for each callpath related to this node (i.e. if a node produces multiple
-		// instructions, only add a breakpoint to the first instruction)
-		for (int32 i = 0; i< Instructions.Num(); ++i)
-		{
-			for(URigVMGraph* Model : *RigVMClient)
-			{
-				const FRigVMASTProxy Proxy = FRigVMASTProxy::MakeFromCallPath(ByteCode->GetCallPathForInstruction(i), Model);
-				if (Proxy.GetCallstack().Contains(InBreakpointNode))
-				{
-					// Find the callpath related to the breakpoint node
-					FRigVMASTProxy BreakpointProxy = Proxy;
-					while(BreakpointProxy.GetSubject() != InBreakpointNode)
-					{
-						BreakpointProxy = BreakpointProxy.GetParent();
-					}
-					const FString& BreakpointCallPath = BreakpointProxy.GetCallstack().GetCallPath();
-
-					// Only add this callpath breakpoint once
-					if (!AddedCallpaths.Contains(BreakpointCallPath))
-					{
-						AddedCallpaths.Add(BreakpointCallPath);
-						GetDebugInfo().AddBreakpoint(i, InBreakpointNode, static_cast<uint16>(BreakpointProxy.GetCallstack().Num()));
-					}
-				}
-			}
-		}
-	}
-
-	if (AddedCallpaths.Num() > 0)
-	{
-		GetRigVMBreakpointNodes().AddUnique(InBreakpointNode);
-		return true;
-	}
-	
-	return false;
-}
-
-bool IRigVMAssetInterface::RemoveBreakpoint(const FString& InBreakpointNodePath)
-{
-	// Find the node in the graph
-	URigVMNode* BreakpointNode = nullptr;
-	FRigVMClient* RigVMClient = GetRigVMClientHost()->GetRigVMClient();
-	
-	for(URigVMGraph* Model : *RigVMClient)
-	{
-		BreakpointNode = Model->FindNode(InBreakpointNodePath);
-		if (BreakpointNode == nullptr)
-		{
-			// If we cannot find the node, it might be because it is inside a function
-			FString FunctionName = InBreakpointNodePath, Right;
-			URigVMNode::SplitNodePathAtStart(InBreakpointNodePath, FunctionName, Right);
-
-			// Look inside the local function library
-			if (URigVMLibraryNode* LibraryNode = GetLocalFunctionLibrary()->FindFunction(FName(FunctionName)))
-			{
-				BreakpointNode = LibraryNode->GetContainedGraph()->FindNode(Right);
-			}
-		}
-		if(BreakpointNode)
-		{
-			break;
-		}
-	}
-
-	if(BreakpointNode)
-	{
-		bool bSuccess = RemoveBreakpoint(BreakpointNode);
-
-		// Remove the breakpoint from all the loaded dependent blueprints
-		TArray<IRigVMAssetInterface*> DependentBlueprints = GetDependentResolvedAssets(true, true);
-		DependentBlueprints.Remove(this);
-		for (IRigVMAssetInterface* Dependent : DependentBlueprints)
-		{
-			bSuccess &= Dependent->RemoveBreakpoint(BreakpointNode);
-		}
-		return bSuccess;
-	}
-
-	return false;
-}
-
-bool IRigVMAssetInterface::RemoveBreakpoint(URigVMNode* InBreakpointNode)
-{
-	if (GetRigVMBreakpointNodes().Contains(InBreakpointNode))
-	{
-		GetRigVMBreakpointNodes().Remove(InBreakpointNode);
-
-		// Multiple breakpoint nodes might set a breakpoint to the same instruction. When we remove
-		// one of the breakpoint nodes, we do not want to remove the instruction breakpoint if there
-		// is another breakpoint node addressing it. For that reason, we just recompute all the
-		// breakpoint instructions.
-		// Refreshing breakpoints in the control rig will keep the state it had before.
-		RefreshBreakpoints();
-		return true;
-	}
-
-	return false;
-}
-
-void IRigVMAssetInterface::RefreshBreakpoints()
-{
-	GetDebugInfo().Reset();
-	for (URigVMNode* Node : GetRigVMBreakpointNodes())
-	{
-		AddBreakpointToHost(Node);
-	}
-}
 
 TArray<FRigVMReferenceNodeData> IRigVMAssetInterface::GetReferenceNodeData() const
 {
@@ -3132,14 +2963,7 @@ void IRigVMAssetInterface::HandleModifiedEvent(ERigVMGraphNotifType InNotifType,
 			case ERigVMGraphNotifType::NodeAdded:
 			case ERigVMGraphNotifType::NodeRemoved:
 			{
-				bool bAdded = InNotifType == ERigVMGraphNotifType::NodeAdded;
-				if (!bAdded)
-				{
-					if (URigVMNode* RigVMNode = Cast<URigVMNode>(InSubject))
-					{
-						RemoveBreakpoint(RigVMNode);
-					}
-				}
+				const bool bAdded = InNotifType == ERigVMGraphNotifType::NodeAdded;
 
 				if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(InSubject))
 				{

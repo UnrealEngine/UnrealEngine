@@ -940,13 +940,7 @@ bool UControlRig::Execute(const FName& InEventName)
 		if (UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>())
 		{
 			// Copy the breakpoints. This will not override the state of the breakpoints
-			DebugInfo.SetBreakpoints(CDO->DebugInfo.GetBreakpoints());
-
-			// If there are any breakpoints, create the Snapshot VM if it hasn't been created yet
-			if (DebugInfo.GetBreakpoints().Num() > 0)
-			{
-				GetSnapshotVM();
-			}
+			DebugInfo.CopyFrom(CDO->DebugInfo);
 		}
 
 		ExtendedExecuteContext.SetDebugInfo(&DebugInfo);
@@ -954,7 +948,6 @@ bool UControlRig::Execute(const FName& InEventName)
 	else
 	{
 		ExtendedExecuteContext.SetDebugInfo(nullptr);
-		GetSnapshotContext().Reset();
 	}
 	
 	if (IsProfilingEnabled())
@@ -1746,31 +1739,6 @@ bool UControlRig::Execute_Internal(const FName& InEventName)
 		}
 #endif
 		
-		const bool bUseDebuggingSnapshots = !VM->IsNativized();
-		
-#if WITH_EDITOR
-		if(bUseDebuggingSnapshots)
-		{
-			if(URigVM* SnapShotVM = GetSnapshotVM(false)) // don't create it for normal runs
-			{
-				const bool bIsEventFirstInQueue = !LocalEventQueueToRun.IsEmpty() && LocalEventQueueToRun[0] == InEventName; 
-				const bool bIsEventLastInQueue = !LocalEventQueueToRun.IsEmpty() && LocalEventQueueToRun.Last() == InEventName;
-
-				if (GetHaltedAtBreakpoint().IsValid())
-				{
-					if(bIsEventFirstInQueue)
-					{
-						CopyVMMemory(GetRigVMExtendedExecuteContext(), GetSnapshotContext());
-					}
-				}
-				else if(bIsEventLastInQueue)
-				{
-					CopyVMMemory(GetSnapshotContext(), GetRigVMExtendedExecuteContext());
-				}
-			}
-		}
-#endif
-
 		URigHierarchy* Hierarchy = GetHierarchy();
 		FRigHierarchyExecuteContextBracket HierarchyContextGuard(Hierarchy, &Context);
 

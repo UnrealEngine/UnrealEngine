@@ -490,11 +490,6 @@ private:
 
 #if WITH_EDITORONLY_DATA
 
-	UPROPERTY(transient)
-	TObjectPtr<URigVM> VMSnapshotBeforeExecution;
-	UPROPERTY(transient)
-	FRigVMExtendedExecuteContext SnapshotContext;
-
 	/** The current execution mode */
 	UPROPERTY(transient)
 	bool bIsInDebugMode;
@@ -520,32 +515,11 @@ public:
 		return IsInDebugMode() || VMRuntimeSettings.bEnableProfiling;
 	}
 	
-	/** Adds a breakpoint in the VM at the InstructionIndex for the Node / Subject */
-	UE_API void AddBreakpoint(int32 InstructionIndex, UObject* InSubject, uint16 InDepth);
-
-	/** If the VM is halted at a breakpoint, it sets a breakpoint action so that
-	 *  it is applied on the next VM execution */
-	UE_API bool ExecuteBreakpointAction(const ERigVMBreakpointAction BreakpointAction);
-
-	const FRigVMBreakpoint& GetHaltedAtBreakpoint() const
-	{
-		return GetDebugInfo().GetHaltedAtBreakpoint();
-	}
-
-	void SetBreakpointAction(const ERigVMBreakpointAction& Action)
-	{
-		GetDebugInfo().SetCurrentBreakpointAction(Action);
-	}
-	
 	FRigVMDebugInfo& GetDebugInfo() { return DebugInfo; }
 	const FRigVMDebugInfo& GetDebugInfo() const { return DebugInfo; }
 
 	FRigVMProfilingInfo& GetProfilingInfo() { return ProfilingInfo; }
 	const FRigVMProfilingInfo& GetProfilingInfo() const { return ProfilingInfo; }
-
-	/** Creates the snapshot VM if required and returns it */
-	UE_API URigVM* GetSnapshotVM(bool bCreateIfNeeded = true);
-	UE_API FRigVMExtendedExecuteContext& GetSnapshotContext();
 
 #endif	
 

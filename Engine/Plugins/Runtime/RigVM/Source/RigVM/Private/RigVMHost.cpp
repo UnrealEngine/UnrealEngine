@@ -44,9 +44,6 @@ URigVMHost::URigVMHost(const FObjectInitializer& ObjectInitializer)
 	, bRequiresInitExecution(false)
 	, InitBracket(0)
 	, ExecuteBracket(0)
-#if WITH_EDITORONLY_DATA
-	, VMSnapshotBeforeExecution(nullptr)
-#endif
 #if UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM
 	, ProfilingRunsLeft(0)
 	, AccumulatedCycles(0)
@@ -181,16 +178,6 @@ void URigVMHost::PostLoad()
 			}
 		}
 	}
-
-#if WITH_EDITORONLY_DATA
-	if (VMSnapshotBeforeExecution)
-	{
-		// Some VMSnapshots might have been created without the Transient flag.
-		// Assets from that version require the snapshot to be flagged as below.
-		VMSnapshotBeforeExecution->SetFlags(VMSnapshotBeforeExecution->GetFlags() | RF_Transient);
-	}
-#endif
-
 }
 
 void URigVMHost::PreSave(FObjectPreSaveContext SaveContext)
@@ -208,13 +195,6 @@ void URigVMHost::BeginDestroy()
 	ExecutedEvent.Clear();
 #if WITH_EDITOR
 	DebugInfo.Reset();
-#endif
-
-#if WITH_EDITORONLY_DATA
-	if (VMSnapshotBeforeExecution)
-	{
-		VMSnapshotBeforeExecution = nullptr;
-	}
 #endif
 
 	TRACE_OBJECT_LIFETIME_END(this);
@@ -360,42 +340,6 @@ void URigVMHost::Evaluate_AnyThread()
 	for (const FName& EventName : EventQueueToRun)
 	{
 		Execute(EventName);
-
-#if WITH_EDITOR
-		if (VM)
-		{
-			const FRigVMBreakpoint& Breakpoint = GetHaltedAtBreakpoint(); 
-			if (Breakpoint.IsValid())
-			{
-				// make sure that the instruction index for the breakpoint is part
-				// of the current entry.
-				const FRigVMByteCode& ByteCode = VM->GetByteCode();
-				const int32 CurrentEntryIndex = ByteCode.FindEntryIndex(EventName);
-				if(CurrentEntryIndex != INDEX_NONE)
-				{
-					const FRigVMByteCodeEntry& CurrentEntry = ByteCode.GetEntry(CurrentEntryIndex);
-					if(Breakpoint.InstructionIndex >= CurrentEntry.InstructionIndex)
-					{
-						int32 LastInstructionIndexInEntry;
-						if(CurrentEntryIndex == ByteCode.NumEntries() - 1)
-						{
-							LastInstructionIndexInEntry = ByteCode.GetNumInstructions();
-						}
-						else
-						{
-							const int32 NextEntryIndex = CurrentEntryIndex + 1;
-							LastInstructionIndexInEntry = ByteCode.GetEntry(NextEntryIndex).InstructionIndex - 1;
-						}
-
-						if(Breakpoint.InstructionIndex <= LastInstructionIndexInEntry)
-						{
-							break;
-						}
-					}
-				}
-			}
-		}
-#endif
 	}
 }
 
@@ -544,14 +488,7 @@ bool URigVMHost::Execute(const FName& InEventName)
 	{
 		if (CDO)
 		{
-			// Copy the breakpoints. This will not override the state of the breakpoints
-			DebugInfo.SetBreakpoints(CDO->DebugInfo.GetBreakpoints());
-
-			// If there are any breakpoints, create the Snapshot VM if it hasn't been created yet
-			if (DebugInfo.GetBreakpoints().Num() > 0)
-			{
-				GetSnapshotVM();
-			}
+			DebugInfo.CopyFrom(CDO->DebugInfo);
 		}
 
 		ExtendedExecuteContext.SetDebugInfo(&DebugInfo);
@@ -713,31 +650,6 @@ bool URigVMHost::Execute_Internal(const FName& InEventName)
 	}
 #endif
 	
-	const bool bUseDebuggingSnapshots = !VM->IsNativized();
-	
-#if WITH_EDITOR
-	if(bUseDebuggingSnapshots)
-	{
-		if(URigVM* SnapShotVM = GetSnapshotVM(false)) // don't create it for normal runs
-		{
-			const bool bIsEventFirstInQueue = !EventQueueToRun.IsEmpty() && EventQueueToRun[0] == InEventName; 
-			const bool bIsEventLastInQueue = !EventQueueToRun.IsEmpty() && EventQueueToRun.Last() == InEventName;
-
-			if (GetHaltedAtBreakpoint().IsValid())
-			{
-				if(bIsEventFirstInQueue)
-				{
-					CopyVMMemory(GetRigVMExtendedExecuteContext(), GetSnapshotContext());
-				}
-			}
-			else if(bIsEventLastInQueue)
-			{
-				CopyVMMemory(GetSnapshotContext(), GetRigVMExtendedExecuteContext());
-			}
-		}
-	}
-#endif
-
 	const bool bSuccess = VM->ExecuteVM(ExtendedExecuteContext, InEventName) != ERigVMExecuteResult::Failed;
 
 #if UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM
@@ -1189,18 +1101,6 @@ TArray<const UObject*> URigVMHost::GetUserDefinedDependencies(const TArray<const
 
 void URigVMHost::HandleExecutionReachedExit(const FName& InEventName)
 {
-#if WITH_EDITOR
-	if (EventQueueToRun.IsEmpty() || EventQueueToRun.Last() == InEventName)
-	{
-		if(URigVM* SnapShotVM = GetSnapshotVM(false))
-		{
-			CopyVMMemory(GetSnapshotContext(), GetRigVMExtendedExecuteContext());
-		}
-		DebugInfo.ResetState();
-		SetBreakpointAction(ERigVMBreakpointAction::None);
-	}
-#endif
-	
 	if (bAccumulateTime)
 	{
 		AbsoluteTime += DeltaTime;
@@ -1302,11 +1202,6 @@ void URigVMHost::InstantiateVMFromCDO()
 				ExtendedExecuteContext.WorkMemoryStorage = CDO->VM->GetDefaultWorkMemory();
 				ExtendedExecuteContext.DebugMemoryStorage = CDO->VM->GetDefaultDebugMemory();
 				ExtendedExecuteContext.VMHash = CDO->VM->GetVMHash();
-
-#if WITH_EDITOR
-				// Fix AutoCompile while stopped in a breakpoint
-				CopyVMMemory(GetSnapshotContext(), ExtendedExecuteContext);
-#endif // WITH_EDITOR
 			}
 		}
 		else if (VM)
@@ -1475,34 +1370,6 @@ void URigVMHost::LogOnce(EMessageSeverity::Type InSeverity, int32 InInstructionI
 	LoggedMessages.Add(InMessage, true);
 }
 
-void URigVMHost::AddBreakpoint(int32 InstructionIndex, UObject* InSubject, uint16 InDepth)
-{
-	DebugInfo.AddBreakpoint(InstructionIndex, InSubject, InDepth);
-}
-
-bool URigVMHost::ExecuteBreakpointAction(const ERigVMBreakpointAction BreakpointAction)
-{
-	if (GetHaltedAtBreakpoint().IsValid())
-	{
-		SetBreakpointAction(BreakpointAction);
-		return true;
-	}
-	return false;
-}
-
-URigVM* URigVMHost::GetSnapshotVM(bool bCreateIfNeeded)
-{
-	if ((VMSnapshotBeforeExecution == nullptr) && bCreateIfNeeded)
-	{
-		VMSnapshotBeforeExecution = NewObject<URigVM>(GetTransientPackage(), NAME_None, RF_Transient);
-	}
-	return VMSnapshotBeforeExecution;
-}
-
-FRigVMExtendedExecuteContext& URigVMHost::GetSnapshotContext()
-{
-	return SnapshotContext;
-}
 #endif
 
 #undef LOCTEXT_NAMESPACE

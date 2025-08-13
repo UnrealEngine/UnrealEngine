@@ -1078,48 +1078,6 @@ FReply SRigVMGraphNode::HandleAddArrayElement(FString InModelPinPath)
 	return FReply::Handled();
 }
 
-/** Populate the brushes array with any overlay brushes to render */
-void SRigVMGraphNode::GetOverlayBrushes(bool bSelected, const FVector2f& WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const
-{
-	URigVMEdGraphNode* RigGraphNode = Cast<URigVMEdGraphNode>(GraphNode);
-
-	if (const URigVMNode* VMNode = RigGraphNode->GetModelNode())
-	{
-		const bool bHasBreakpoint = VMNode->HasBreakpoint();
-		if (bHasBreakpoint)
-		{
-			FOverlayBrushInfo BreakpointOverlayInfo;
-
-			BreakpointOverlayInfo.Brush = FAppStyle::GetBrush(TEXT("Kismet.DebuggerOverlay.Breakpoint.EnabledAndValid"));
-			if (BreakpointOverlayInfo.Brush != NULL)
-			{
-				BreakpointOverlayInfo.OverlayOffset -= BreakpointOverlayInfo.Brush->ImageSize / 2.f;
-			}
-
-			Brushes.Add(BreakpointOverlayInfo);
-		}
-
-		// Paint red arrow pointing at breakpoint node that caused a halt in execution
-		{
-			FOverlayBrushInfo IPOverlayInfo;
-			if (VMNode->ExecutionIsHaltedAtThisNode())
-			{
-				IPOverlayInfo.Brush = FAppStyle::GetBrush( TEXT("Kismet.DebuggerOverlay.InstructionPointerBreakpoint") );
-				if (IPOverlayInfo.Brush != NULL)
-				{
-					float Overlap = 10.f;
-					IPOverlayInfo.OverlayOffset.X = (WidgetSize.X/2.f) - (IPOverlayInfo.Brush->ImageSize.X/2.f);
-					IPOverlayInfo.OverlayOffset.Y = (Overlap - IPOverlayInfo.Brush->ImageSize.Y);
-				}
-
-				IPOverlayInfo.AnimationEnvelope = FVector2f(0.f, 10.f);
-
-				Brushes.Add(IPOverlayInfo);
-			}
-		}
-	}
-}
-
 void SRigVMGraphNode::GetNodeInfoPopups(FNodeInfoContext* Context, TArray<FGraphInformationPopupInfo>& Popups) const
 {
 	FKismetNodeInfoContext* K2Context = (FKismetNodeInfoContext*)Context;

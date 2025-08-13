@@ -56,7 +56,6 @@
 FRigVMEditorBase::FRigVMEditorBase()
 	: bAnyErrorsLeft(false)
 	, KnownInstructionLimitWarnings()
-	, HaltedAtNode(nullptr)
 	, LastDebuggedHost()
 	, bSuspendDetailsPanelRefresh(false)
 	, bDetailsPanelRequiresClear(false)
@@ -65,7 +64,6 @@ FRigVMEditorBase::FRigVMEditorBase()
 	, bRigVMEditorInitialized(false)
 	, bIsCompilingThroughUI(false)
 	, WrapperObjects()
-	, ExecutionMode(ERigVMEditorExecutionModeType_Release)
 	, LastEventQueue()
 
 {
@@ -97,7 +95,6 @@ void FRigVMEditorBase::UnbindEditor()
 
 		RigVMBlueprint->OnRefreshEditor().RemoveAll(this);
 		RigVMBlueprint->OnVariableDropped().RemoveAll(this);
-		RigVMBlueprint->OnBreakpointAdded().RemoveAll(this);
 		RigVMBlueprint->OnNodeDoubleClicked().RemoveAll(this);
 		RigVMBlueprint->OnGraphImported().RemoveAll(this);
 		RigVMBlueprint->OnRequestLocalizeFunctionDialog().RemoveAll(this);
@@ -121,9 +118,6 @@ void FRigVMEditorBase::UnbindEditor()
 		}
 
 #if WITH_EDITOR
-		RigVMBlueprint->SetDebugMode(false);
-		RigVMBlueprint->ClearBreakpoints();
-		SetHaltedNode(nullptr);
 		RigVMBlueprint->OnGetFocusedGraph().Unbind();
 #endif
 
@@ -358,7 +352,6 @@ void FRigVMEditorBase::InitRigVMEditor(const EToolkitMode::Type Mode, const TSha
 
 		InRigVMBlueprint->OnRefreshEditor().AddSP(StaticCastSharedRef<FRigVMEditorBase>(SharedRef()), &FRigVMEditorBase::HandleRefreshEditorFromBlueprint);
 		InRigVMBlueprint->OnVariableDropped().AddSP(StaticCastSharedRef<FRigVMEditorBase>(SharedRef()), &FRigVMEditorBase::HandleVariableDroppedFromBlueprint);
-		InRigVMBlueprint->OnBreakpointAdded().AddSP(StaticCastSharedRef<FRigVMEditorBase>(SharedRef()), &FRigVMEditorBase::HandleBreakpointAdded);
 
 		InRigVMBlueprint->OnNodeDoubleClicked().AddSP(StaticCastSharedRef<FRigVMEditorBase>(SharedRef()), &FRigVMEditorBase::OnNodeDoubleClicked);
 		InRigVMBlueprint->OnGraphImported().AddSP(StaticCastSharedRef<FRigVMEditorBase>(SharedRef()), &FRigVMEditorBase::OnGraphImported);
@@ -1424,56 +1417,6 @@ void FRigVMEditorBase::BindCommands()
 		FCanExecuteAction());
 
 	ToolkitCommands->MapAction(
-		EditorCommands.ToggleExecutionMode,
-		FExecuteAction::CreateSP(ThisRef, &FRigVMEditorBase::ToggleExecutionMode),
-		FCanExecuteAction());
-
-	ToolkitCommands->MapAction(
-		EditorCommands.ReleaseMode,
-		FExecuteAction::CreateSP(ThisRef, &FRigVMEditorBase::SetExecutionMode, ERigVMEditorExecutionModeType_Release),
-		FCanExecuteAction());
-
-	ToolkitCommands->MapAction(
-		EditorCommands.DebugMode,
-		FExecuteAction::CreateSP(ThisRef, &FRigVMEditorBase::SetExecutionMode, ERigVMEditorExecutionModeType_Debug),
-		FCanExecuteAction());
-
-	ToolkitCommands->MapAction(
-		EditorCommands.ResumeExecution,
-		FExecuteAction::CreateSP(ThisRef, &FRigVMEditorBase::HandleBreakpointActionRequested, ERigVMBreakpointAction::Resume),			
-		FIsActionChecked::CreateSP(ThisRef, &FRigVMEditorBase::IsHaltedAtBreakpoint),
-		FIsActionChecked(),
-		FIsActionButtonVisible::CreateSP(ThisRef, &FRigVMEditorBase::IsHaltedAtBreakpoint));
-
-	ToolkitCommands->MapAction(
-		EditorCommands.ShowCurrentStatement,
-		FExecuteAction::CreateSP(ThisRef, &FRigVMEditorBase::HandleShowCurrentStatement),
-		FIsActionChecked::CreateSP(ThisRef, &FRigVMEditorBase::IsHaltedAtBreakpoint),
-		FIsActionChecked(),
-		FIsActionButtonVisible::CreateSP(ThisRef, &FRigVMEditorBase::IsHaltedAtBreakpoint));
-
-	ToolkitCommands->MapAction(
-		EditorCommands.StepOver,
-		FExecuteAction::CreateSP(ThisRef, &FRigVMEditorBase::HandleBreakpointActionRequested, ERigVMBreakpointAction::StepOver),
-		FIsActionChecked::CreateSP(ThisRef, &FRigVMEditorBase::IsHaltedAtBreakpoint),
-		FIsActionChecked(),
-		FIsActionButtonVisible::CreateSP(ThisRef, &FRigVMEditorBase::IsHaltedAtBreakpoint));
-
-	ToolkitCommands->MapAction(
-		EditorCommands.StepInto,
-		FExecuteAction::CreateSP(ThisRef, &FRigVMEditorBase::HandleBreakpointActionRequested, ERigVMBreakpointAction::StepInto),
-		FIsActionChecked::CreateSP(ThisRef, &FRigVMEditorBase::IsHaltedAtBreakpoint),
-		FIsActionChecked(),
-		FIsActionButtonVisible::CreateSP(ThisRef, &FRigVMEditorBase::IsHaltedAtBreakpoint));
-
-	ToolkitCommands->MapAction(
-		EditorCommands.StepOut,
-		FExecuteAction::CreateSP(ThisRef, &FRigVMEditorBase::HandleBreakpointActionRequested, ERigVMBreakpointAction::StepOut),
-		FIsActionChecked::CreateSP(ThisRef, &FRigVMEditorBase::IsHaltedAtBreakpoint),
-		FIsActionChecked(),
-		FIsActionButtonVisible::CreateSP(ThisRef, &FRigVMEditorBase::IsHaltedAtBreakpoint));
-
-	ToolkitCommands->MapAction(
 		EditorCommands.FrameSelection,
 		FExecuteAction::CreateSP(ThisRef, &FRigVMEditorBase::FrameSelection),
 		FCanExecuteAction());
@@ -1520,13 +1463,6 @@ void FRigVMEditorBase::ToggleEventQueue()
 	SetEventQueue(LastEventQueue);
 }
 
-void FRigVMEditorBase::ToggleExecutionMode()
-{
-	SetExecutionMode((ExecutionMode == ERigVMEditorExecutionModeType_Debug) ?
-		ERigVMEditorExecutionModeType_Release
-		: ERigVMEditorExecutionModeType_Debug);
-}
-
 TSharedRef<SWidget> FRigVMEditorBase::GenerateEventQueueMenuContent()
 {
 	FMenuBuilder MenuBuilder(true, GetToolkitCommands());
@@ -1536,16 +1472,6 @@ TSharedRef<SWidget> FRigVMEditorBase::GenerateEventQueueMenuContent()
 
 void FRigVMEditorBase::GenerateEventQueueMenuContent(FMenuBuilder& MenuBuilder)
 {
-}
-
-TSharedRef<SWidget> FRigVMEditorBase::GenerateExecutionModeMenuContent()
-{
-	FMenuBuilder MenuBuilder(true, GetToolkitCommands());
-	MenuBuilder.BeginSection(TEXT("Events"));
-	MenuBuilder.AddMenuEntry(FRigVMEditorCommands::Get().ReleaseMode, TEXT("Release"), TAttribute<FText>(), TAttribute<FText>(), GetExecutionModeIcon(ERigVMEditorExecutionModeType_Release));
-	MenuBuilder.AddMenuEntry(FRigVMEditorCommands::Get().DebugMode, TEXT("Debug"), TAttribute<FText>(), TAttribute<FText>(), GetExecutionModeIcon(ERigVMEditorExecutionModeType_Debug));
-	MenuBuilder.EndSection();
-	return MenuBuilder.MakeWidget();
 }
 
 FMenuBuilder FRigVMEditorBase::GenerateBulkEditMenu()
@@ -2036,63 +1962,6 @@ void FRigVMEditorBase::HandleVMExecutedEvent(URigVMHost* InHost, const FName& In
 	}
 
 	UpdateGraphCompilerErrors();
-}
-
-void FRigVMEditorBase::HandleVMExecutionHalted(const int32 InstructionIndex, UObject* InNodeObject, const FName& InEntryName)
-{
-	if (HaltedAtNode == InNodeObject)
-	{
-		return;
-	}
-		
-	if (URigVMNode* InNode = Cast<URigVMNode>(InNodeObject))
-	{
-		SetHaltedNode(InNode);
-		
-		if (TRigVMAssetInterfacePtr RigVMBlueprint = GetRigVMAsset())
-		{
-			if (RigVMBlueprint->GetAllModels().Contains(InNode->GetGraph()))
-			{
-				if(URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(RigVMBlueprint->GetEdGraph(InNode->GetGraph())))
-				{
-					if(UEdGraphNode* EdNode = EdGraph->FindNodeForModelNodeName(InNode->GetFName()))
-					{
-						FFunctionGraphTask::CreateAndDispatchWhenReady([this, EdNode]()
-						{
-							JumpToHyperlink(EdNode, false);
-						}, TStatId(), nullptr, ENamedThreads::GameThread);
-					}
-				}
-			}
-		}
-	}
-	else 
-	{
-		if (URigVMHost* RigVMHost = GetRigVMHost())
-		{
-			const TArray<FName>& EventQueue = RigVMHost->GetEventQueue();
-			if (!EventQueue.IsEmpty())
-			{
-				if (InEntryName == EventQueue.Last())
-				{
-					SetHaltedNode(nullptr);
-				}
-			}
-		}
-	}
-}
-
-void FRigVMEditorBase::SetHaltedNode(URigVMNode* Node)
-{
-	if (HaltedAtNode)
-	{
-		HaltedAtNode->SetExecutionIsHaltedAtThisNode(false);
-	}
-	HaltedAtNode = Node;
-	if (HaltedAtNode)
-	{
-		HaltedAtNode->SetExecutionIsHaltedAtThisNode(true);
-	}
 }
 
 void FRigVMEditorBase::NotifyPreChange(FProperty* PropertyAboutToChange)
@@ -2679,10 +2548,6 @@ void FRigVMEditorBase::UpdateRigVMHost()
  		}
 		check(IsValid(RigVMHost));
 
-#if WITH_EDITOR
-		RigVMHost->SetIsInDebugMode(ExecutionMode == ERigVMEditorExecutionModeType_Debug);
-#endif
-
 		CacheNameLists();
 
 		// Make sure the object being debugged is the preview instance
@@ -2698,7 +2563,6 @@ void FRigVMEditorBase::UpdateRigVMHost()
 		RigVMHost->OnInitialized_AnyThread().AddSP(StaticCastSharedRef<FRigVMEditorBase>(SharedRef()), &FRigVMEditorBase::HandleVMExecutedEvent);
 		RigVMHost->OnExecuted_AnyThread().AddSP(StaticCastSharedRef<FRigVMEditorBase>(SharedRef()), &FRigVMEditorBase::HandleVMExecutedEvent);
 		RigVMHost->RequestInit();
-		RigVMHost->GetDebugInfo().ExecutionHalted().AddSP(StaticCastSharedRef<FRigVMEditorBase>(SharedRef()), &FRigVMEditorBase::HandleVMExecutionHalted);
 	}
 }
 
@@ -3630,43 +3494,6 @@ void FRigVMEditorBase::FillToolbar(FToolBarBuilder& ToolbarBuilder, bool bEndSec
 		AddSelectedDebugObjectWidget(ToolbarBuilder);
 
 		ToolbarBuilder.AddSeparator();
-		ToolbarBuilder.AddToolBarButton(
-			FRigVMEditorCommands::Get().ToggleExecutionMode,
-			NAME_None, 
-			TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(StaticCastSharedRef<FRigVMEditorBase>(SharedRef()), &FRigVMEditorBase::GetExecutionModeLabel)),
-			TAttribute<FText>(), 
-			TAttribute<FSlateIcon>::Create(TAttribute<FSlateIcon>::FGetter::CreateSP(StaticCastSharedRef<FRigVMEditorBase>(SharedRef()), &FRigVMEditorBase::GetExecutionModeIcon))
-		);
-		
-		FUIAction DefaultExecutionMode;
-		ToolbarBuilder.AddComboButton(
-			DefaultExecutionMode,
-			FOnGetContent::CreateSP(StaticCastSharedRef<FRigVMEditorBase>(SharedRef()), &FRigVMEditorBase::GenerateExecutionModeMenuContent),
-			LOCTEXT("ExecutionMode_Label", "Execution Modes"),
-			LOCTEXT("ExecutionMode_ToolTip", "Pick between different execution modes for testing the Control Rig"),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Recompile"),
-			true);
-
-		ToolbarBuilder.BeginStyleOverride(FName("Toolbar.BackplateLeftPlay"));
-		ToolbarBuilder.AddToolBarButton(FRigVMEditorCommands::Get().ResumeExecution,
-			NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "PlayWorld.ResumePlaySession"));
-
-		ToolbarBuilder.BeginStyleOverride(FName("Toolbar.BackplateLeft"));
-		ToolbarBuilder.AddToolBarButton(FRigVMEditorCommands::Get().ShowCurrentStatement,
-			NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "PlayWorld.ShowCurrentStatement"));
-
-		ToolbarBuilder.BeginStyleOverride(FName("Toolbar.BackplateCenter"));
-		ToolbarBuilder.AddToolBarButton(FRigVMEditorCommands::Get().StepOver,
-			NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "PlayWorld.StepOver"));
-		ToolbarBuilder.AddToolBarButton(FRigVMEditorCommands::Get().StepInto,
-			NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "PlayWorld.StepInto"));
-
-		ToolbarBuilder.BeginStyleOverride(FName("Toolbar.BackplateRight"));
-		ToolbarBuilder.AddToolBarButton(FRigVMEditorCommands::Get().StepOut,
-			NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "PlayWorld.StepOut"));
-
-		ToolbarBuilder.EndStyleOverride();
-
 
 		FUIAction DefaultBulkEditAction;
 		ToolbarBuilder.AddComboButton(
@@ -3824,11 +3651,6 @@ void FRigVMEditorBase::HandleVariableDroppedFromBlueprint(UObject* InSubject, FP
 	);
 }
 
-void FRigVMEditorBase::HandleBreakpointAdded()
-{
-	SetExecutionMode(ERigVMEditorExecutionModeType_Debug);
-}
-
 void FRigVMEditorBase::OnGraphNodeClicked(URigVMEdGraphNode* InNode)
 {
 	if (InNode)
@@ -3883,36 +3705,6 @@ bool FRigVMEditorBase::OnActionMatchesName(FEdGraphSchemaAction* InAction, const
 		return true;
 	}
 	return false;
-}
-
-void FRigVMEditorBase::HandleShowCurrentStatement()
-{
-	if(HaltedAtNode)
-	{
-		if(TRigVMAssetInterfacePtr Blueprint = GetRigVMAsset())
-		{
-			if(URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(Blueprint->GetEdGraph(HaltedAtNode->GetGraph())))
-			{
-				if(UEdGraphNode* EdNode = EdGraph->FindNodeForModelNodeName(HaltedAtNode->GetFName()))
-				{
-					JumpToHyperlink(EdNode, false);
-				}
-			}
-		}
-	}
-}
-
-void FRigVMEditorBase::HandleBreakpointActionRequested(const ERigVMBreakpointAction BreakpointAction)
-{
-	if(URigVMHost* DebuggedHost = Cast<URigVMHost>(GetRigVMAsset()->GetObjectBeingDebugged()))
-	{
-		DebuggedHost->ExecuteBreakpointAction(BreakpointAction);
-	}
-}
-
-bool FRigVMEditorBase::IsHaltedAtBreakpoint() const
-{
-	return HaltedAtNode != nullptr;
 }
 
 void FRigVMEditorBase::FrameSelection()
@@ -4284,8 +4076,6 @@ void FRigVMEditorBase::SetEventQueue(TArray<FName> InEventQueue, bool bCompile)
 
 	LastEventQueue = GetEventQueue();
 
-	SetHaltedNode(nullptr);
-
 	if (URigVMHost* CurrentHost = GetRigVMHost())
 	{
 		if (InEventQueue.Num() > 0)
@@ -4303,55 +4093,6 @@ FSlateIcon FRigVMEditorBase::GetEventQueueIcon(const TArray<FName>& InEventQueue
 FSlateIcon FRigVMEditorBase::GetEventQueueIcon() const
 {
 	return GetEventQueueIcon(GetEventQueue());
-}
-
-void FRigVMEditorBase::SetExecutionMode(const ERigVMEditorExecutionModeType InExecutionMode)
-{
-	if (ExecutionMode == InExecutionMode)
-	{
-		return;
-	}
-
-	ExecutionMode = InExecutionMode;
-	GetRigVMAsset()->SetDebugMode(InExecutionMode == ERigVMEditorExecutionModeType_Debug);
-	Compile();
-	
-	if (URigVMHost* CurrentHost = GetRigVMHost())
-	{
-		CurrentHost->SetIsInDebugMode(InExecutionMode == ERigVMEditorExecutionModeType_Debug);
-	}
-
-	SetHaltedNode(nullptr);
-	
-	RefreshDetailView();
-}
-
-int32 FRigVMEditorBase::GetExecutionModeComboValue() const
-{
-	return (int32) ExecutionMode;
-}
-
-FText FRigVMEditorBase::GetExecutionModeLabel() const
-{
-	if (ExecutionMode == ERigVMEditorExecutionModeType_Debug)
-	{
-		return FText::FromString(TEXT("DebugMode"));
-	}
-	return FText::FromString(TEXT("ReleaseMode"));
-}
-
-FSlateIcon FRigVMEditorBase::GetExecutionModeIcon(ERigVMEditorExecutionModeType InExecutionMode)
-{
-	if (InExecutionMode == ERigVMEditorExecutionModeType_Debug)
-	{
-		return FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Debug");
-	}
-	return FSlateIcon(FRigVMEditorStyle::Get().GetStyleSetName(), "RigVM.ReleaseMode");
-}
-
-FSlateIcon FRigVMEditorBase::GetExecutionModeIcon() const
-{
-	return GetExecutionModeIcon(ExecutionMode);
 }
 
 void FRigVMEditorBase::GetDebugObjects(TArray<FRigVMCustomDebugObject>& DebugList) const
@@ -4502,10 +4243,6 @@ void FRigVMEditorBase::HandleSetObjectBeingDebugged(UObject* InObject)
 	{
 		DebuggedHost->SetLog(&RigVMLog);
 		DebuggedHost->OnExecuted_AnyThread().AddSP(StaticCastSharedRef<FRigVMEditorBase>(SharedRef()), &FRigVMEditorBase::HandleVMExecutedEvent);
-#if WITH_EDITOR
-		DebuggedHost->GetDebugInfo().ExecutionHalted().AddSP(StaticCastSharedRef<FRigVMEditorBase>(SharedRef()), &FRigVMEditorBase::HandleVMExecutionHalted);
-		DebuggedHost->SetIsInDebugMode(ExecutionMode == ERigVMEditorExecutionModeType_Debug);	
-#endif
 	}
 
 	RefreshDetailView();

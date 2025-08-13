@@ -157,13 +157,6 @@ class URigVM : public UObject
 	GENERATED_BODY()
 
 public:
-
-	/** Bindable event for external objects to be notified when the VM reaches an Exit Operation */
-	DECLARE_EVENT_OneParam(URigVM, FExecutionReachedExitEvent, const FName&);
-#if WITH_EDITOR
-	DECLARE_EVENT_ThreeParams(URigVM, FExecutionHaltedEvent, int32, UObject*, const FName&);
-#endif
-
 	RIGVM_API URigVM();
 	RIGVM_API virtual ~URigVM();
 
@@ -528,16 +521,8 @@ public:
 		return TArray<int32>();
 	}
 
+	UE_DEPRECATED(5.7, "ResumeExecution is no longer supported.")
 	RIGVM_API bool ResumeExecution(FRigVMExtendedExecuteContext& Context, const FName& InEntryName = NAME_None);
-
-	UE_DEPRECATED(5.3, "Please, use ResumeExecution with Context param")
-	bool ResumeExecution() { return false; }
-	UE_DEPRECATED(5.3, "Please, use ResumeExecution with Context param")
-	bool ResumeExecution(TArrayView<URigVMMemoryStorage*> Memory, const FName& InEntryName = NAME_None) { return false; }
-	UE_DEPRECATED(5.4, "Please, use ResumeExecution with Context param and entry name")
-	bool ResumeExecution(FRigVMExtendedExecuteContext& Context, TArrayView<URigVMMemoryStorage*> Memory, const FName& InEntryName = NAME_None) { return false; }
-	UE_DEPRECATED(5.4, "Please, use ResumeExecution in the Host RigVMDebugInfo")
-	bool ResumeExecution(FRigVMExtendedExecuteContext& Context) { return false; }
 
 #endif // WITH_EDITOR
 
@@ -923,30 +908,9 @@ public:
 	RIGVM_API FString GetOperandLabel(FRigVMExtendedExecuteContext& Context, const FRigVMOperand & InOperand, TFunction<FString(const FString& RegisterName, const FString& RegisterOffsetName)> FormatFunction = nullptr);
 #endif
 
-	UE_DEPRECATED(5.3, "Please use ExecutionReachedExit in the ExtendedExecuteContext.")
-	FExecutionReachedExitEvent& ExecutionReachedExit() 
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return OnExecutionReachedExit;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
 #if WITH_EDITOR
-	UE_DEPRECATED(5.3, "Please use ExecutionHalted in the ExtendedExecuteContext.")
-	FExecutionHaltedEvent& ExecutionHalted()
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return OnExecutionHalted;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
 	UE_DEPRECATED(5.3, "Please use SetDebugInfo in the ExtendedExecuteContext.")
 	void SetDebugInfo(FRigVMDebugInfo* InDebugInfo) { }
-
-	UE_DEPRECATED(5.3, "Please use GetHaltedAtBreakpoint in the RigVMHost.")
-	const FRigVMBreakpoint& GetHaltedAtBreakpoint() const { static FRigVMBreakpoint Dummy; return Dummy; }
-
-	UE_DEPRECATED(5.3, "Please use SetBreakpointAction in the RigVMHost.")
-	void SetBreakpointAction(const ERigVMBreakpointAction& Action) { }
 #endif
 
 	UE_DEPRECATED(5.3, "Please use GetNumExecutions() in the ExtendedExecuteContext.")
@@ -1034,10 +998,6 @@ public:
 	RIGVM_API TArray<const UObject*> GetUserDefinedDependencies(const TArray<const FRigVMMemoryStorageStruct*> InMemory);
 
 private:
-
-#if WITH_EDITOR
-	RIGVM_API bool ShouldHaltAtInstruction(FRigVMExtendedExecuteContext& Context, const FName& InEventName, const int32 InstructionIndex);
-#endif
 
 	UPROPERTY()
 	TArray<FName> FunctionNamesStorage;
@@ -1169,14 +1129,6 @@ private:
 
 	mutable TArray<FName> EntryNames;
 
-	UE_DEPRECATED(5.3, "Please use OnExecutionReachedExit in the ExtendedExecuteContext.")
-	FExecutionReachedExitEvent OnExecutionReachedExit;
-
-#if WITH_EDITOR
-	UE_DEPRECATED(5.3, "Please use OnExecutionHalted in the ExtendedExecuteContext.")
-	FExecutionHaltedEvent OnExecutionHalted;
-#endif
-
 protected:
 	RIGVM_API const URigVMHost* GetHostCDO() const;
 
@@ -1189,6 +1141,7 @@ protected:
 	RIGVM_API void StopProfiling(FRigVMExtendedExecuteContext& Context);
 
 	FTransactionallySafeCriticalSection ResolveFunctionsMutex;
+	FTransactionallySafeCriticalSection CreateLocalizedRegistryMutex;
 
 	friend class URigVMCompiler;
 	friend struct FRigVMCompilerWorkData;

@@ -454,11 +454,6 @@ protected:
 	TObjectPtr<URigVMHost> EditorHost = nullptr;
 	virtual TObjectPtr<URigVMHost>& GetEditorHost() override { return EditorHost; }
 
-	// Declaring these transient properties here instead of the IRigVMAssetInterface class in order to have them as UPROPERTY, to avoid having stale pointers when GC happens
-	UPROPERTY(transient)
-	TArray<TObjectPtr<URigVMNode>> RigVMBreakpointNodes;
-	virtual TArray<TObjectPtr<URigVMNode>>& GetRigVMBreakpointNodes() override { return RigVMBreakpointNodes; }
-	
 	static FName FindHostMemberVariableUniqueName(TSharedPtr<FKismetNameValidator> InNameValidator, const FString& InBaseName);
 	static int32 AddHostMemberVariable(URigVMBlueprint* InBlueprint, const FName& InVarName, FEdGraphPinType InVarType, bool bIsPublic, bool bIsReadOnly, FString InDefaultValue);
 	virtual FName AddHostMemberVariableFromExternal(FRigVMExternalVariable InVariableToCreate, FString InDefaultValue = FString()) override;

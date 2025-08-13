@@ -402,13 +402,6 @@ protected:
 
 	UE_API virtual bool SelectLocalVariable(const UEdGraph* Graph, const FName& VariableName) override;
 
-
-	enum ERigVMEditorExecutionModeType
-	{
-		ERigVMEditorExecutionModeType_Release,
-		ERigVMEditorExecutionModeType_Debug
-	};
-
 	// FBlueprintEditor Interface
 	UE_API void CreateDefaultCommandsImpl();
 	UE_API void OnCreateGraphEditorCommands(TSharedPtr<FUICommandList> GraphEditorCommandsList);
@@ -435,8 +428,6 @@ protected:
 	virtual void HandleVMCompiledEvent(UObject* InCompiledObject, URigVM* InVM) {}
 	UE_API virtual void HandleVMCompiledEvent(UObject* InCompiledObject, URigVM* InVM, FRigVMExtendedExecuteContext& InContext);
 	UE_API virtual void HandleVMExecutedEvent(URigVMHost* InHost, const FName& InEventName);
-	UE_API void HandleVMExecutionHalted(const int32 InstructionIndex, UObject* InNode, const FName& InEntryName);
-	UE_API void SetHaltedNode(URigVMNode* Node);
 	
 	// FNotifyHook Interface
 	UE_API void NotifyPreChange(FProperty* PropertyAboutToChange);
@@ -470,9 +461,7 @@ protected:
 	UE_API bool IsAutoCompileGraphOn() const;
 	bool CanAutoCompileGraph() const { return true; }
 	UE_API void ToggleEventQueue();
-	UE_API void ToggleExecutionMode();
 	UE_API TSharedRef<SWidget> GenerateEventQueueMenuContent();
-	UE_API TSharedRef<SWidget> GenerateExecutionModeMenuContent();
 	UE_API virtual FMenuBuilder GenerateBulkEditMenu();
 	UE_API TSharedRef<SWidget> GenerateBulkEditMenuContent();
 	UE_API virtual void GenerateEventQueueMenuContent(FMenuBuilder& MenuBuilder);
@@ -531,12 +520,6 @@ protected:
 	UE_API virtual FSlateIcon GetEventQueueIcon(const TArray<FName>& InEventQueue) const;
 	UE_API FSlateIcon GetEventQueueIcon() const;
 
-	UE_API void SetExecutionMode(const ERigVMEditorExecutionModeType InExecutionMode);
-	UE_API int32 GetExecutionModeComboValue() const;
-	UE_API FText GetExecutionModeLabel() const;
-	static UE_API FSlateIcon GetExecutionModeIcon(const ERigVMEditorExecutionModeType InExecutionMode);
-	UE_API FSlateIcon GetExecutionModeIcon() const;
-	
 	UE_API virtual void GetDebugObjects(TArray<FRigVMCustomDebugObject>& DebugList) const override;
 	virtual bool OnlyShowCustomDebugObjects() const override { return true; }
 	UE_API void HandleSetObjectBeingDebugged(UObject* InObject);
@@ -547,14 +530,10 @@ protected:
 	
 	UE_API virtual void HandleRefreshEditorFromBlueprint(TRigVMAssetInterfacePtr InBlueprint);
 	UE_API void HandleVariableDroppedFromBlueprint(UObject* InSubject, FProperty* InVariableToDrop, const FVector2D& InDropPosition, const FVector2D& InScreenPosition);
-	UE_API void HandleBreakpointAdded();
 	UE_API void OnGraphNodeClicked(URigVMEdGraphNode* InNode);
 	UE_API void OnNodeDoubleClicked(TRigVMAssetInterfacePtr InBlueprint, URigVMNode* InNode);
 	UE_API void OnGraphImported(UEdGraph* InEdGraph);
 	UE_API bool OnActionMatchesName(FEdGraphSchemaAction* InAction, const FName& InName) const;
-	UE_API void HandleShowCurrentStatement();
-	UE_API void HandleBreakpointActionRequested(const ERigVMBreakpointAction BreakpointAction);
-	UE_API bool IsHaltedAtBreakpoint() const;
 	UE_API void FrameSelection();
 	UE_API void SwapFunctionWithinAsset();
 	UE_API void SwapFunctionAcrossProject();
@@ -592,7 +571,6 @@ protected:
 protected:
 	bool bAnyErrorsLeft;
 	TMap<FString, FString> KnownInstructionLimitWarnings;
-	URigVMNode* HaltedAtNode;
 	FString LastDebuggedHost;
 
 	bool bSuspendDetailsPanelRefresh;
@@ -606,8 +584,6 @@ protected:
 	bool bIsCompilingThroughUI;
 
 	TArray<TStrongObjectPtr<URigVMDetailsViewWrapperObject>> WrapperObjects;
-
-	ERigVMEditorExecutionModeType ExecutionMode;
 
 	/** The log to use for errors resulting from the init phase of the units */
 	FRigVMLog RigVMLog;
