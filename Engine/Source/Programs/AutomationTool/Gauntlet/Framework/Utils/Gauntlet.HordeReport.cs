@@ -1312,7 +1312,10 @@ namespace Gauntlet
 					tags = null;
 					errorFingerprint = null;
 					eventStream = new TestEventStream(session?.report, this);
-					AttachToSession(InSession);
+					if (InSession != null)
+					{
+						AttachToSession(InSession);
+					}
 				}
 
 				/// <summary>
@@ -1528,7 +1531,7 @@ namespace Gauntlet
 					if (Device != null)
 					{
 						string LogPathForHorde = Path.GetRelativePath(Globals.UnrealRootDir, Path.Combine(OutputArtifactPath, LogName));
-						Device.appInstanceLogPath = FileUtils.ConvertPathToUri(LogPathForHorde);
+						Device.appInstanceLogPath = FileUtils.ConvertPathToUnix(LogPathForHorde);
 						return true;
 					}
 				}
@@ -1674,6 +1677,7 @@ namespace Gauntlet
 					stream.Add(Event);
 					switch (Event.Level)
 					{
+						case Logging.LogLevel.Critical:
 						case Logging.LogLevel.Error:
 							phase.errorFingerprint = (phase.errorFingerprint ?? "") + GenerateHash(Event.Message);
 							break;
@@ -1895,7 +1899,7 @@ namespace Gauntlet
 				if (AttachArtifact(FilePath, Name))
 				{
 					FilePath = Path.Combine(OutputArtifactPath, Name ?? Path.GetFileName(FilePath));
-					FilePath = FileUtils.ConvertPathToUri(Path.GetRelativePath(Globals.UnrealRootDir, FilePath));
+					FilePath = FileUtils.ConvertPathToUnix(Path.GetRelativePath(Globals.UnrealRootDir, FilePath));
 					return true;
 				}
 				return false;
