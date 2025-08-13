@@ -97,7 +97,8 @@ namespace UE::Editor::DataStorage
 				.ChildTag = ChildTag,
 				.ParentTag = ParentTag,
 				.HierarchyData = HierarchyData,
-				.UnresolvedParentColumn = UnresolvedParentColumn
+				.UnresolvedParentColumn = UnresolvedParentColumn,
+				.ParentChangedColumn = RegistrationParams.ParentChangedColumn
 			};
 			return MakeUnique<FTedsHierarchyAccessInterface>(Params);
 		}();
@@ -109,6 +110,7 @@ namespace UE::Editor::DataStorage
 			.ParentTag = ParentTag,
 			.HierarchyData = HierarchyData,
 			.UnresolvedParentColumn = UnresolvedParentColumn,
+			.ParentChangedColumn = RegistrationParams.ParentChangedColumn,
 			.AccessInterface = MoveTemp(AccessInterface)
 		};
 
@@ -260,6 +262,25 @@ namespace UE::Editor::DataStorage
 		.ReadWrite(Hierarchy->HierarchyData)
 		.DependsOn().SubQuery(Subquery)
 		.Compile());
+
+		if (Hierarchy->ParentChangedColumn)
+		{
+			DataStorage.RegisterQuery(
+				Select(
+					TEXT("Remove Parent Changed Tag at the end of the frame"),
+					FPhaseAmble(FPhaseAmble::ELocation::Postamble, EQueryTickPhase::FrameEnd),
+					[this, Handle](IQueryContext& Context, const RowHandle* Rows)
+					{
+						if (const FRegisteredHierarchy* Hierarchy = FindRegisteredHierarchy(Handle))
+						{
+							Context.RemoveColumns(TConstArrayView<RowHandle>(Rows, Context.GetRowCount()), {Hierarchy->ParentChangedColumn});
+						}
+					}
+				)
+				.Where()
+					.All(Hierarchy->ParentChangedColumn)
+				.Compile());
+		}
 	}
 
 	void FTedsHierarchyRegistrar::RegisterProcessors(ICoreProvider& CoreProvider, const FHierarchyHandle& Handle)
@@ -313,6 +334,7 @@ namespace UE::Editor::DataStorage
 		, ParentTag(Params.ParentTag)
 		, HierarchyDataColumnType(Params.HierarchyData)
 		, UnresolvedParentColumnType(Params.UnresolvedParentColumn)
+		, ParentChangedColumn(Params.ParentChangedColumn)
 	{
 		check(HierarchyDataColumnType->IsChildOf(FEditorDataHierarchyData_Template::StaticStruct()));
 	}
@@ -408,7 +430,8 @@ namespace UE::Editor::DataStorage
 		{
 			HierarchyDataColumn_Parent = static_cast<FEditorDataHierarchyData_Template*>(ParentHierarchyDataColumnAddress);
 		}
-		
+
+		RowHandle PreviousParent = InvalidRowHandle;
 		FEditorDataHierarchyData_Template* HierarchyDataColumn_Target;
 		if (void* TargetHierarchyDataColumnAddress = CoreProvider->GetColumnData(Target, HierarchyDataColumnType); TargetHierarchyDataColumnAddress == nullptr)
 		{
@@ -420,6 +443,7 @@ namespace UE::Editor::DataStorage
 		else
 		{
 			HierarchyDataColumn_Target = static_cast<FEditorDataHierarchyData_Template*>(TargetHierarchyDataColumnAddress);
+			PreviousParent = HierarchyDataColumn_Target->Parent;
 		}
 		
 		if (Parent != InvalidRowHandle)
@@ -442,6 +466,11 @@ namespace UE::Editor::DataStorage
 			// {
 			// 	CoreProvider->RemoveColumns(Parent, {ParentTag});
 			// }
+		}
+
+		if (ParentChangedColumn && Parent != PreviousParent)
+		{
+			CoreProvider->AddColumn(Target, ParentChangedColumn);
 		}
 	}
 

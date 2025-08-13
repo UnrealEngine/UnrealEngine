@@ -36,6 +36,7 @@ namespace UE::Editor::DataStorage
 			const UScriptStruct* ParentTag;
 			const UScriptStruct* HierarchyData;
 			const UScriptStruct* UnresolvedParentColumn;
+			const UScriptStruct* ParentChangedColumn;
 			TUniquePtr<FTedsHierarchyAccessInterface> AccessInterface;
 		};
 
@@ -54,6 +55,7 @@ namespace UE::Editor::DataStorage
 			const UScriptStruct* ParentTag;
 			const UScriptStruct* HierarchyData;
 			const UScriptStruct* UnresolvedParentColumn;
+			const UScriptStruct* ParentChangedColumn;
 		};
 		
 		explicit FTedsHierarchyAccessInterface(const FConstructParams& Params);
@@ -95,5 +97,6 @@ namespace UE::Editor::DataStorage
 		const UScriptStruct* ParentTag;
 		const UScriptStruct* HierarchyDataColumnType;
 		const UScriptStruct* UnresolvedParentColumnType;
+		const UScriptStruct* ParentChangedColumn;
 	};
 }

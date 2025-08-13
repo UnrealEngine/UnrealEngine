@@ -54,6 +54,10 @@ struct TTypedElementColumnTypeList
 struct FHierarchyRegistrationParams
 {
 	FName Name;
+
+	// Optional column that is added to a row when the parent changes (useful for change detection).
+	// This behaves similar to the sync tags and is removed at the end of the frame
+	const UScriptStruct* ParentChangedColumn = nullptr;
 };
 	
 class ICoreProvider : public IModularFeature
