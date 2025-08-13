@@ -158,22 +158,19 @@ float4 BlueScreenKeyer(
 	float  AlphaGain = 1.0f)
 {
 	// Blue suppression: remove blue proportionally to the size of other channels
-	float PlateB = max(Plate.b - RedInfluence * Plate.r
-		- GreenInfluence * Plate.g, 0.0);
-	float ScreenB = max(ScreenColor.b - RedInfluence * ScreenColor.r
-		- GreenInfluence * ScreenColor.g, 0.0);
+	float PlateB = max(Plate.b - RedInfluence * Plate.r - GreenInfluence * Plate.g, 0.0);
+	float ScreenB = max(ScreenColor.b - RedInfluence * ScreenColor.r - GreenInfluence * ScreenColor.g, 0.0);
 
 	// Ratio of how much blue is left on the plate over the screen
 	float BlueRatio = saturate(PlateB * SafeRcp(ScreenB));
-	float3 ScreenAdj = float3(ScreenColor.r, ScreenColor.g, ScreenB);
-	float3 BlueSpill = clamp(ScreenAdj * BlueRatio, 0.0, 32.0);
 
-	// Final color
+	// Despill
+	float3 ScreenAdj = float3(ScreenColor.r, ScreenColor.g, ScreenB);
+	float3 BlueSpill = ScreenAdj * BlueRatio;
 	float3 ResultRGB = clamp(Plate - BlueSpill, 0.0, 1024.0);
 
 	// Alpha matte
-	float LumaDiff = Luminance(Plate - ScreenColor);
-	float Alpha = saturate(max(LumaDiff, 1.0 - BlueRatio) * AlphaGain);
+	float Alpha = saturate(1.0 - BlueRatio) * AlphaGain;
 
 	return float4(ResultRGB, Alpha);
 }

@@ -63,7 +63,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.0f))
 	FVector2f AlphaThreshold;
 
-	/** Whether or not to include lightness/luminance in the color tolerance calculation. */
+	/** Use chromaticity only, or include luminance in the color tolerance calculation. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.0f))
 	float ChromaticityOnly;
 
@@ -74,10 +74,6 @@ public:
 	/** Strength of the spill reduction, 0.0: none, 1.0: full. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.0f))
 	float DespillStrength;
-
-	/** Gamma adjustment for the edge fringe between full translucency & full opacity. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (ClampMin = 0.1f, ClampMax = 4.0))
-	float FringeGamma;
 
 	/** Vizualize the alpha key. */
 	UPROPERTY(EditAnywhere, Transient, Category = "")

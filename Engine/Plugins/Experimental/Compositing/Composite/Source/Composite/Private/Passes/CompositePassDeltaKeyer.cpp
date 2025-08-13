@@ -145,7 +145,6 @@ UCompositePassDeltaKeyer::UCompositePassDeltaKeyer(const FObjectInitializer& Obj
 	, ChromaticityOnly(1.0f)
 	, DespillMethod(ECompositeDeltaKeyerDespillMethod::Default)
 	, DespillStrength(1.0f)
-	, FringeGamma(2.2f)
 	, bVisualizeAlpha(false)
 	, bInvertAlpha(false)
 {
@@ -160,7 +159,7 @@ bool UCompositePassDeltaKeyer::GetProxy(const UE::CompositeCore::FPassInputDecl&
 	FCompositePassDeltaKeyerProxy* Proxy = InFrameAllocator.Create<FCompositePassDeltaKeyerProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
 	Proxy->KeyColor = KeyColor;
 	Proxy->Params0 = FVector4f(ColorTolerance.X, ColorTolerance.Y, AlphaThreshold.X, AlphaThreshold.Y);
-	Proxy->Params1 = FVector4f(DespillStrength, FringeGamma, FMath::Clamp(ChromaticityOnly, 0.0f, 1.0f), 0.0f);
+	Proxy->Params1 = FVector4f(DespillStrength, 0.0f, FMath::Clamp(ChromaticityOnly, 0.0f, 1.0f), 0.0f);
 	Proxy->DespillMethod = static_cast<uint32>(DespillMethod);
 	Proxy->bInvertAlpha = bInvertAlpha;
 	Proxy->bVisualizeAlpha = bVisualizeAlpha;

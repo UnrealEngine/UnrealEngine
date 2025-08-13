@@ -45,7 +45,7 @@ float4 Output(float4 Color)
 	if(bVisualizeAlpha > 0)
 	{
 		// Optionally show the alpha key matte
-		Color.rgb = sRGBToLinear(float3(Color.a, Color.a, Color.a));
+		Color.rgb = Color.a;
 		Color.a = 1.0f;
 	}
 	else
@@ -78,7 +78,6 @@ void MainCS(
 	const float AlphaMin = Params0.z;
 	const float AlphaMax = Params0.w;
 	const float DespillStrength = Params1.x;
-	const float FringeGamma = Params1.y;
 	const float ChromaticityOnly = Params1.z;
 	
 	float4 SourceColor = InputTexture.SampleLevel(InputSampler, UV, 0);
@@ -123,9 +122,6 @@ void MainCS(
 	{
 		FinalColor.rgb = BlueDespillAvg(FinalColor.rgb);
 	}
-	
-	// Darken fringe
-	FinalColor.rgb = FinalColor.rgb * pow(Alpha, FringeGamma);
 	
 	const uint2 PixelPos = DispatchThreadId + Output_ViewportMin;
 	RWOutputTexture[PixelPos] = Output(FinalColor);
