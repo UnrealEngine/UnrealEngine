@@ -143,6 +143,15 @@ namespace UE::RemoteObject::Handle
 		Weak = 1
 	};
 
+	enum class ERemoteObjectGetClassBehavior
+	{
+		/** If the object was never local, then simply return a null class */
+		ReturnNullIfNeverLocal,
+
+		/** If the object was never local, force a migration to enforce a correct return value */
+		MigrateIfNeverLocal,
+	};
+
 	/**
 	* Resolves a remote object given its stub, aborting the active transaction if the object is unavailable
 	* @param Stub Basic data required to migrate a remote object
@@ -161,6 +170,11 @@ namespace UE::RemoteObject::Handle
 	
 	COREUOBJECT_API void TouchResidentObject(UObject* Object);
 
+	/**
+	 * Attempts to Get the Class of a given ObjectId without performing a migration.  This will succeed if the ObjectId has ever been local.
+	 * If the RemoteObjectId has never been local, you can decide if a Migration will occur or Null should be returned.
+	 */
+	COREUOBJECT_API UClass* GetClass(FRemoteObjectId ObjectId, ERemoteObjectGetClassBehavior GetClassBehavior);
 
 	/**
 	* Resolves a remote object

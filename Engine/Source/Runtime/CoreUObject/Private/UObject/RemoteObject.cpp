@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UObject/RemoteObject.h"
+
 #include "UObject/RemoteExecutor.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/Class.h"
@@ -20,6 +21,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "String/LexFromString.h"
+#include "Templates/Casts.h"
 #include "Hash/CityHash.h"
 #include "Modules/VisualizerDebuggingState.h"
 #include <atomic>
@@ -772,6 +774,29 @@ bool CanResolveObject(FRemoteObjectId ObjectId)
 	// ObjectId is local or represents an object that has never been migrated
 	return false;
 }
+
+UClass* GetClass(FRemoteObjectId ObjectId, ERemoteObjectGetClassBehavior GetClassBehavior)
+{
+	if (FRemoteObjectStub* Stub = Private::FindRemoteObjectStub(ObjectId))
+	{
+		if (Stub->Class.IsValid())
+		{
+			return Stub->Class.GetClass();
+		}
+		else if (GetClassBehavior == ERemoteObjectGetClassBehavior::ReturnNullIfNeverLocal)
+		{
+			return nullptr;
+		}
+		else if (GetClassBehavior == ERemoteObjectGetClassBehavior::MigrateIfNeverLocal)
+		{
+			UObject* ResolvedObject = ResolveObject(Stub, ERemoteReferenceType::Strong);
+			return ResolvedObject->GetClass();
+		}
+	}
+
+	return nullptr;
+}
+
 
 } // namespace UE::RemoteObject::Handle
 
