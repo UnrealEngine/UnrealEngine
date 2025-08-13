@@ -73,6 +73,8 @@ namespace UE::UAF
 		
 		void TreeView_OnMouseButtonDoubleClick(TSharedPtr<FTreeItem> InItem);
 
+		void OnRenameSet();
+		
 		void OnRemoveSet();
 
 		void RepopulateTreeData();
