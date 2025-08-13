@@ -135,61 +135,6 @@ FOutcome FOutcome::Error(const char* Message, int32 Code)
 
 
 ////////////////////////////////////////////////////////////////////////////////
-template <typename LambdaType>
-static void EnumerateHeaders(FAnsiStringView Headers, LambdaType&& Lambda)
-{
-	// NB. here we are assuming that we will be dealing with servers that will
-	// not be returning headers with "obsolete line folding".
-
-	auto IsOws = [] (int32 c) { return (c == ' ') | (c == '\t'); };
-
-	const char* Cursor = Headers.GetData();
-	const char* End = Cursor + Headers.Len();
-	do
-	{
-		int32 ColonIndex = 0;
-		for (; Cursor + ColonIndex < End; ++ColonIndex)
-		{
-			if (Cursor[ColonIndex] == ':')
-			{
-				break;
-			}
-		}
-
-		Cursor += ColonIndex;
-
-		const char* Right = Cursor + 1;
-		while (Right < End)
-		{
-			if (Right[0] != '\r' || Right[1] != '\n')
-			{
-				Right += 1 + (Right[1] != '\r');
-				continue;
-			}
-
-			FAnsiStringView Name(Cursor - ColonIndex, ColonIndex);
-
-			const char* Left = Cursor + 1;
-			for (; IsOws(Left[0]); ++Left);
-
-			Cursor = Right;
-			for (; Cursor > Left + 1 && IsOws(Cursor[-1]); --Cursor);
-
-			FAnsiStringView Value (Left, int32(ptrdiff_t(Cursor - Left)));
-
-			if (!Lambda(Name, Value))
-			{
-				Right = End;
-			}
-
-			break;
-		}
-
-		Cursor = Right + 2;
-	} while (Cursor < End);
-}
-
-////////////////////////////////////////////////////////////////////////////////
 template <uint32 Base=10>
 static int64 CrudeToInt(FAnsiStringView View)
 {
@@ -225,71 +170,6 @@ static int64 CrudeToInt(FAnsiStringView View)
 };
 
 template <uint32 Base=10> static int64 CrudeToInt(const char*) = delete;
-
-////////////////////////////////////////////////////////////////////////////////
-struct FMessageOffsets
-{
-	uint8	StatusCode;
-	uint8	Message;
-	uint16	Headers;
-};
-
-static int32 ParseMessage(FAnsiStringView Message, FMessageOffsets& Out)
-{
-	const FAnsiStringView Protocol("HTTP/1.1 ");
-
-	// Check there's enough data
-	if (Message.Len() < Protocol.Len() + 1) // "+1" accounts for at least one digit
-	{
-		return -1;
-	}
-
-	const char* Cursor = Message.GetData();
-
-	// Check for the expected protocol
-	if (FAnsiStringView(Cursor, 9) != Protocol)
-	{
-		return -1;
-	}
-	int32 i = Protocol.Len();
-
-	// Trim left and tightly reject anything adventurous
-	for (int n = 32; i < n && Cursor[i] == ' '; ++i);
-	Out.StatusCode = uint8(i);
-
-	// At least one status line digit. (Note to self; expect exactly three)
-	for (int n = 32; i < n && uint32(Cursor[i] - 0x30) <= 9; ++i);
-	if (uint32(i - Out.StatusCode - 1) > 32)
-	{
-		return -1;
-	}
-
-	// Trim left
-	for (int n = 32; i < n && Cursor[i] == ' '; ++i);
-	Out.Message = uint8(i);
-
-	// Extra conservative length allowance
-	if (i > 32)
-	{
-		return -1;
-	}
-
-	// Find \r\n
-	for (; Cursor[i] != '\r'; ++i)
-	{
-		if (i >= 2048)
-		{
-			return -1;
-		}
-	}
-	if (Cursor[i + 1] != '\n')
-	{
-		return -1;
-	}
-	Out.Headers = uint16(i + 2);
-
-	return 1;
-}
 
 ////////////////////////////////////////////////////////////////////////////////
 struct FUrlOffsets

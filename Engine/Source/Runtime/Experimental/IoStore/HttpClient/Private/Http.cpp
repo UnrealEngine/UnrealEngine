@@ -24,6 +24,7 @@
 #include "Misc.inl"
 #include "Socket.inl"
 #include "Peer.inl"
+#include "TransactionOne.inl"
 #include "Socks.inl"
 #include "ConnectionPool.inl"
 #include "Activity.inl"
