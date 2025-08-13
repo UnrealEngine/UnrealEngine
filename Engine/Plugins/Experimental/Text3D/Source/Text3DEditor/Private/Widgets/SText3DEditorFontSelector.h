@@ -43,7 +43,7 @@ protected:
 	void OnProjectFontItemSelectionChanged(TSharedPtr<FString> InItem, ESelectInfo::Type InSelectInfo);
 	void OnSystemFontItemSelectionChanged(TSharedPtr<FString> InItem, ESelectInfo::Type InSelectInfo);
 
-	void OnFontItemSelectionChanged(TSharedPtr<FString> InItem, ESelectInfo::Type InSelectInfo);
+	TEXT3DEDITOR_API void OnFontItemSelectionChanged(TSharedPtr<FString> InItem, ESelectInfo::Type InSelectInfo);
 	void OnPropertyResetToDefault();
 	void UpdateSelectedItem();
 
@@ -78,4 +78,6 @@ protected:
 	TSharedPtr<SComboButton> ComboButton;
 
 	TSharedPtr<IPropertyHandle> FontPropertyHandle;
+
+	friend class UText3DEditorAccessHelper;
 };
