@@ -178,7 +178,7 @@ bool FPluginDescriptor::Read(const FString& Text, FText& OutFailReason)
 TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FPluginDescriptor& Result)
 {
 	// Read the file version
-	int32 FileVersionInt32;
+	int32 FileVersionInt32 = (int32)EPluginDescriptorVersion::Invalid;
 	if(!TryGetNumberField(Object, TEXT("FileVersion"), FileVersionInt32))
 	{
 		if(!TryGetNumberField(Object, TEXT("PluginFileVersion"), FileVersionInt32))
@@ -191,8 +191,8 @@ TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FPlu
 	EPluginDescriptorVersion PluginFileVersion = (EPluginDescriptorVersion)FileVersionInt32;
 	if ((PluginFileVersion <= EPluginDescriptorVersion::Invalid) || (PluginFileVersion > EPluginDescriptorVersion::Latest))
 	{
-			const FText ReadVersionText = FText::FromString(FString::Printf(TEXT("%d"), (int32)PluginFileVersion));
-			const FText LatestVersionText = FText::FromString(FString::Printf(TEXT("%d"), (int32)EPluginDescriptorVersion::Latest));
+		const FText ReadVersionText = FText::FromString(FString::Printf(TEXT("%d"), (int32)PluginFileVersion));
+		const FText LatestVersionText = FText::FromString(FString::Printf(TEXT("%d"), (int32)EPluginDescriptorVersion::Latest));
 		return FText::Format(LOCTEXT("ProjectFileVersionTooLarge", "File appears to be in a newer version ({0}) of the file format that we can load (max version: {1})."), ReadVersionText, LatestVersionText);
 	}
 

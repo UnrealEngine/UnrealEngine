@@ -101,7 +101,7 @@ bool FProjectDescriptor::Read(const UE::Json::FConstObject Object, const FString
 	using namespace UE::Projects::Private;
 
 	// Read the file version
-	int32 FileVersionInt32;
+	int32 FileVersionInt32 = (int32)EProjectDescriptorVersion::Invalid;
 	if(!TryGetNumberField(Object, TEXT("FileVersion"), FileVersionInt32))
 	{
 		if(!TryGetNumberField(Object, TEXT("ProjectFileVersion"), FileVersionInt32))
