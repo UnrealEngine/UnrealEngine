@@ -1347,6 +1347,17 @@ public:
 
 	bool IsForceBrokenForCustomRenderer() const { return bForceBrokenForCustomRenderer; }
 
+	/**
+	* Find a leaf transform from a line trace
+	* @param Start Start position for the line trace
+	* @param End position for the line trace
+	* @param LeafTransformIndex the index of leaf transform found by the line trace
+	* @param LeafTransformName the name of leaf transform found by the line trace
+	* @return true if a leaf was found
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Physics")
+	bool FindLeafTransformByLineTrace(const FVector Start, const FVector End, int32& LeafTransformIndex, FName& LeafTransformName) const;
+
 	/** 
 	* blueprint function to set a specific root proxy local transform 
 	* warning: when called from C++ and calling it on multiple root proxies it is recommended to use SetRootProxyLocalTransform instead and then call RefreshCustomRenderer

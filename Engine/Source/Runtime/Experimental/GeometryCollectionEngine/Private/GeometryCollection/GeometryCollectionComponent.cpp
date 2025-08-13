@@ -6,6 +6,7 @@
 #include "Async/ParallelFor.h"
 #include "Chaos/ChaosPhysicalMaterial.h"
 #include "Chaos/ChaosScene.h"
+#include "Chaos/PhysicsObjectCollisionInterface.h"
 #include "ChaosSolversModule.h"
 #include "ChaosStats.h"
 #include "ComponentRecreateRenderStateContext.h"
@@ -1406,6 +1407,46 @@ void UGeometryCollectionComponent::AddTorqueInRadians(FVector Torque, FName Bone
 bool UGeometryCollectionComponent::IsFullyDecayed() const
 {
 	return bAlreadyFullyDecayed;
+}
+
+bool UGeometryCollectionComponent::FindLeafTransformByLineTrace(const FVector Start, const FVector End, int32& OutLeafTransformIndex, FName& OutLeafTransformName) const
+{
+	OutLeafTransformIndex = INDEX_NONE;
+	OutLeafTransformName = NAME_None;
+
+	if (!PhysicsProxy)
+	{
+		return false;
+	}
+
+	TArray<Chaos::FPhysicsObjectHandle> Objects = GetAllPhysicsObjects();
+	FLockedReadPhysicsObjectExternalInterface Interface = FPhysicsObjectExternalInterface::LockRead(Objects);
+	Objects = Objects.FilterByPredicate(
+		[&Interface](Chaos::FPhysicsObjectHandle Handle)
+		{
+
+			return !Interface->HasChildren(Handle);
+		}
+	);
+
+	bool bHaveHit = false;
+
+	Chaos::FPhysicsObjectCollisionInterface_External CollisionInterface{ Interface.GetInterface() };
+	ChaosInterface::FRaycastHit BestHit;
+	if (CollisionInterface.LineTrace(Objects, Start, End, /*bTraceComplex*/false, BestHit))
+	{
+		if (BestHit.Actor)
+		{
+			if (const Chaos::FPBDRigidParticle* RigiParticle = BestHit.Actor->CastToRigidParticle())
+			{
+				const FGeometryCollectionItemIndex ItemIndex = PhysicsProxy->GetItemIndexFromGTParticleNoInternalCluster_External(RigiParticle);
+				OutLeafTransformIndex = ItemIndex.GetItemIndex();
+				OutLeafTransformName = PhysicsProxy->GetTransformName_External(ItemIndex);
+				bHaveHit = true;
+			}
+		}
+	}
+	return bHaveHit;
 }
 
 void UGeometryCollectionComponent::DispatchBreakEvent(const FChaosBreakEvent& Event)
