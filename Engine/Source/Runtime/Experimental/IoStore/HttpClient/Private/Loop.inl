@@ -480,9 +480,34 @@ void FPeerGroup::RecvInternal(FTickState& State)
 	check(bNegotiating == false);
 	check(!Recv.IsEmpty());
 
-	FActivityNode* Activity = Recv.GetHead();
+	FActivityNode* Activity = nullptr;
 
-	FOutcome Outcome = Activity->Tick(Peer, &State.RecvAllowance);
+	FOutcome Outcome = Peer.GetPendingTransactId();
+	if (Outcome.IsWaiting())
+	{
+		bWaiting |= true;
+		return;
+	}
+
+	while (Outcome.IsOk())
+	{
+		uint32 TransactId = Outcome.GetResult();
+		Activity = Recv.FindFirst(
+			[TransactId] (FActivityNode* Activity)
+			{
+				return Activity->GetTransactId() == TransactId;
+			}
+		);
+
+		if (Activity == nullptr)
+		{
+			Outcome = FOutcome::Error("could not find work for transact id", TransactId);
+			break;
+		}
+
+		Outcome = Activity->Tick(Peer, &State.RecvAllowance);
+		break;
+	}
 
 	// Any sort of error here is unrecoverable
 	if (Outcome.IsError())
@@ -490,6 +515,8 @@ void FPeerGroup::RecvInternal(FTickState& State)
 		Fail(State, Outcome);
 		return;
 	}
+
+	check(Activity != nullptr);
 
 	IsKeepAlive &= uint8(Activity->GetTransaction()->IsKeepAlive() == true);
 	LastUseMs = State.NowMs;
