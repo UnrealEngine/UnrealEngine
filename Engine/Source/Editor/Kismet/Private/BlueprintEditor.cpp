@@ -182,6 +182,7 @@
 #include "Algo/MinElement.h"
 #include "Editor/EditorEngine.h"
 #include "EditorViewportSelectabilityBridge.h"
+#include "IBlueprintSelectionNotifier.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogBlueprintEditor, Log, All);
 
@@ -1298,6 +1299,36 @@ void FBlueprintEditor::OnSelectionUpdated(const TArray<TSharedPtr<FSubobjectEdit
 		SKismetInspector::FShowDetailsOptions Options(InspectorTitle, true);
 		Options.bShowComponents = bShowComponents;
 		Inspector->ShowDetailsForObjects(InspectorObjects, Options);
+	}
+
+	// Get all registered Blueprint Selection Notifiers
+	TArray<IBlueprintSelectionNotifier*> Notifiers = IModularFeatures::Get().GetModularFeatureImplementations<IBlueprintSelectionNotifier>(
+		IBlueprintSelectionNotifier::GetModularFeatureName());
+
+	// Notify each registered implementation
+	TArray<FTypedElementHandle> SelectedElements;
+	for (const FSubobjectEditorTreeNodePtrType& SelectedNode : SelectedNodes)
+	{
+		if (const FSubobjectData* const Data = SelectedNode->GetDataSource())
+		{
+			if (const UActorComponent* Component = Data->FindComponentInstanceInActor(GetPreviewActor()))
+			{
+				// Convert component to TypedElementHandle
+				FTypedElementHandle ElementHandle = UEngineElementsLibrary::AcquireEditorComponentElementHandle(Component);
+				if (ElementHandle.IsSet())
+				{
+					SelectedElements.Add(ElementHandle);
+				}
+			}
+		}
+	}
+
+	for (IBlueprintSelectionNotifier* Notifier : Notifiers)
+	{
+		if (Notifier)
+		{
+			Notifier->OnBlueprintSelectionUpdated(this, Blueprint, SelectedElements);
+		}
 	}
 }
 
