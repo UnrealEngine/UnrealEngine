@@ -262,6 +262,10 @@ namespace Electra
 		PendingOutputSamplesLock.Lock();
 		int32 NumPendingOutputSamples = PendingOutputSamples.Num();
 		PendingOutputSamplesLock.Unlock();
+		if (1 + NumPendingOutputSamples > NumOutputSamples)
+		{
+			return false;
+		}
 		CanOutputQueueReceiveDelegate().ExecuteIfBound(bCanRcv, 1 + NumPendingOutputSamples);
 		return bCanRcv;
 	}
