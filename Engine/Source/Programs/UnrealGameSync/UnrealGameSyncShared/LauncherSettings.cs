@@ -39,6 +39,8 @@ namespace UnrealGameSync
 
 		public LauncherSettings(LauncherSettings other)
 		{
+			UpdateSource = other.UpdateSource;
+			HordeServer = other.HordeServer;
 			PerforceServerAndPort = other.PerforceServerAndPort;
 			PerforceUserName = other.PerforceUserName;
 			PerforceDepotPath = other.PerforceDepotPath;
