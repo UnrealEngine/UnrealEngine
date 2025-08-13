@@ -19,7 +19,6 @@ namespace UnrealBuildTool.Tests
 			}
 		}
 
-
 		[TestMethod]
 		public void TestWindowsCompletelyDefined()
 		{

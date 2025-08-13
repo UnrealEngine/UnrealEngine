@@ -83,7 +83,6 @@ namespace EpicGames.UHT.Parsers
 				topScope.TokenReader.Optional(';');
 			}
 
-
 			// Remove the namespaces from the active namespace
 			topScope.HeaderParser.PopNamespaces(namespaceCount);
 			return UhtParseResult.Handled;
@@ -95,12 +94,12 @@ namespace EpicGames.UHT.Parsers
 			classObj.ClassType = UhtClassType.VModule;
 
 			using UhtParsingScope topScope = new(parentScope, classObj, parentScope.Session.GetKeywordTable(UhtTableNames.VModule), UhtAccessSpecifier.Public);
-			const string scopeName = "VMODULE";
-			using UhtMessageContext tokenContext = new(scopeName);
+			const string ScopeName = "VMODULE";
+			using UhtMessageContext tokenContext = new(ScopeName);
 
 			// Parse the specifiers
 			UhtSpecifierContext specifierContext = new(topScope, topScope.TokenReader, classObj.MetaData);
-			UhtSpecifierParser specifiers = UhtSpecifierParser.GetThreadInstance(specifierContext, scopeName, parentScope.Session.GetSpecifierTable(UhtTableNames.Class));
+			UhtSpecifierParser specifiers = UhtSpecifierParser.GetThreadInstance(specifierContext, ScopeName, parentScope.Session.GetSpecifierTable(UhtTableNames.Class));
 			specifiers.ParseSpecifiers();
 			classObj.GeneratedBodyLineNumber = classObj.LineNumber;
 			classObj.GeneratedBodyAccessSpecifier = UhtAccessSpecifier.Public;

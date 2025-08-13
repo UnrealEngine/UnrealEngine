@@ -978,7 +978,7 @@ namespace UnrealBuildTool
 							if (fixedPath.StartsWith(Dir.FullName))
 							{
 								string printable = value.File.Substring(Dir.FullName.Length + 1);
-								var entry = new IWYUIncludeEntry() { Full = MissingInclude.Full, Printable = printable, System = false, Resolved = value, };
+								IWYUIncludeEntry entry = new IWYUIncludeEntry() { Full = MissingInclude.Full, Printable = printable, System = false, Resolved = value, };
 								Info.Includes.Add(entry);
 								break;
 							}

@@ -749,7 +749,7 @@ namespace UnrealBuildTool
 
 					HashSet<DirectoryReference> UsedDestDirs = new();
 					HashSet<FileReference> UsedSourceLibs = new();
-					var ProcessLib = (FileReference SourceLib, FileReference DestLib, FileReference ReferencingFile) => 
+					Action<FileReference, FileReference, FileReference> ProcessLib = (FileReference SourceLib, FileReference DestLib, FileReference ReferencingFile) => 
 					{
 						if (string.Equals(SourceLib.GetExtension(), ".dylib", StringComparison.InvariantCultureIgnoreCase))
 						{

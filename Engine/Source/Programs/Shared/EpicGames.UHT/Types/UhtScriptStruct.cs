@@ -963,7 +963,6 @@ namespace EpicGames.UHT.Types
 		}
 		#endregion
 
-
 		/// <inheritdoc/>
 		protected override void AppendVerseMyScope(StringBuilder builder, UhtVerseNameMode mode, bool isTopLevel)
 		{

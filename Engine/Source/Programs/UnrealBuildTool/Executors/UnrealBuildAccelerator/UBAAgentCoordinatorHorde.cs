@@ -186,7 +186,7 @@ namespace UnrealBuildTool
 				Thread.Sleep(10);
 			}
 
-			var clusterId = new ClusterId(UnrealBuildAcceleratorHordeConfig.ClusterDefault);
+			ClusterId clusterId = new ClusterId(UnrealBuildAcceleratorHordeConfig.ClusterDefault);
 			UbaConfig ubaConfig = _client.AllocateUbaCacheServerAsync(clusterId, cancellationToken).Result;
 			if (String.IsNullOrEmpty(ubaConfig.CacheEndpoint))
 			{
@@ -889,7 +889,7 @@ namespace UnrealBuildTool
 					return;
 				}
 
-				var (hordeSession, reason) = await _hordeSessionTask;
+				(UBAHordeSession? hordeSession, string reason) = await _hordeSessionTask;
 
 				if (hordeSession == null)
 				{
@@ -982,7 +982,7 @@ namespace UnrealBuildTool
 				return;
 			}
 
-			var (hordeSession, reason) = await _hordeSessionTask;
+			(UBAHordeSession? hordeSession, string reason) = await _hordeSessionTask;
 			_hordeSessionTask = null;
 			if (hordeSession != null)
 			{

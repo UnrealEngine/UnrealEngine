@@ -2627,7 +2627,7 @@ namespace UnrealBuildTool
 				Result.Definitions.Add(String.Format("UE_WITH_DEBUG_INFO={0}", BaseCompileEnvironment.bCreateDebugInfo ? "1" : "0"));
 
 				StringBuilder sb = new();
-				foreach (var (id, vfs, local) in BaseCompileEnvironment.RootPaths)
+				foreach ((uint id, DirectoryReference vfs, DirectoryReference local) in BaseCompileEnvironment.RootPaths)
 				{
 					sb.Append(vfs.FullName.Replace("\\", "\\\\")).Append(';');
 					sb.Append(local.FullName.Replace("\\", "\\\\")).Append(';');
