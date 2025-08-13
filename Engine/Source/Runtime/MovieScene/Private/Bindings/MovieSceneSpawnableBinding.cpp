@@ -198,7 +198,7 @@ FMovieSceneBindingResolveResult UMovieSceneSpawnableBindingBase::ResolveBinding(
 	UObject* SpawnedObject = SpawnRegister ? SpawnRegister->FindSpawnedObject(ResolveParams.ObjectBindingID, ResolveParams.SequenceID, BindingIndex).Get() : nullptr;
 	if (SpawnedObject)
 	{
-		Result.Object = SpawnedObject;
+		Result.Objects.Add(SpawnedObject);
 	}
 	return Result;
 }

@@ -112,10 +112,13 @@ FMovieSceneBindingResolveResult UMovieSceneReplaceableBindingBase::ResolveBindin
 			if (World->WorldType == EWorldType::Editor && PreviewSpawnable)
 			{
 				FMovieSceneBindingResolveResult Result = PreviewSpawnable->ResolveBinding(ResolveParams, BindingIndex, SharedPlaybackState);
-				if (AActor* Actor = Cast<AActor>(Result.Object.Get()))
+				for (TObjectPtr<UObject> Object : Result.Objects)
 				{
-					// In addition to the spawnable tag (which the spawnable will have added), we add a replaceable tag
-					Actor->Tags.AddUnique(UE::MovieScene::ReplaceableBinding::SequencerPreviewActorTag);
+					if (AActor* Actor = Cast<AActor>(Object.Get()))
+					{
+						// In addition to the spawnable tag (which the spawnable will have added), we add a replaceable tag
+						Actor->Tags.AddUnique(UE::MovieScene::ReplaceableBinding::SequencerPreviewActorTag);
+					}
 				}
 				return Result;
 			}

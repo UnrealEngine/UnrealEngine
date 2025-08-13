@@ -179,8 +179,15 @@ UObject* FMovieSceneBindingReferences::ResolveBindingInternal(const FMovieSceneB
 	// If a custom binding is present and we have valid shared playback state, resolve the custom binding
 	if (SortedReferences[InternalIndex].CustomBinding && SharedPlaybackState.IsValid())
 	{
-		UObject* ResolvedObject = SortedReferences[InternalIndex].CustomBinding->ResolveBinding(BindingResolveParams, BindingIndex, SharedPlaybackState.ToSharedRef()).Object;
-		return UE::MovieScene::FindBoundObjectProxy(ResolvedObject);
+		FMovieSceneBindingResolveResult Result = SortedReferences[InternalIndex].CustomBinding->ResolveBinding(BindingResolveParams, BindingIndex, SharedPlaybackState.ToSharedRef());
+		for (TObjectPtr<UObject> ResolvedObject : Result.Objects)
+		{
+			if (ResolvedObject.Get())
+			{
+				return UE::MovieScene::FindBoundObjectProxy(ResolvedObject.Get());
+			}
+		}
+		return nullptr;
 	}
 	else
 	{

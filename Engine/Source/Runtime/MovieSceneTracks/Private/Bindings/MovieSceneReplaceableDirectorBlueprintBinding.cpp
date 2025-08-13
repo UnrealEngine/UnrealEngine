@@ -90,7 +90,7 @@ FMovieSceneBindingResolveResult UMovieSceneReplaceableDirectorBlueprintBinding::
 {
 	FMovieSceneBindingResolveResult ResolveResult;
 	FMovieSceneDynamicBindingResolveResult DynamicResolveResult = FMovieSceneDynamicBindingInvoker::ResolveDynamicBinding(SharedPlaybackState, ResolveParams.Sequence, ResolveParams.SequenceID, ResolveParams.ObjectBindingID, DynamicBinding);
-	ResolveResult.Object = DynamicResolveResult.Object;
+	ResolveResult.Objects = DynamicResolveResult.Objects;
 	return ResolveResult;
 }
 

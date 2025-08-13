@@ -91,9 +91,14 @@ struct FMovieSceneDynamicBindingResolveResult
 {
 	GENERATED_BODY()
 
-	/** The resolved object */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="General")
-	TObjectPtr<UObject> Object = nullptr;
+	/** The resolved objects */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "General")
+	TArray<TObjectPtr<UObject>> Objects;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This property is deprecated, please use the array of Objects instead."))
+	TObjectPtr<UObject> Object_DEPRECATED = nullptr;
+#endif // WITH_EDITORONLY_DATA
 
 	/**
 	 * Whether the resolved object is external to the sequence

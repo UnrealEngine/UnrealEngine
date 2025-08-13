@@ -57,11 +57,11 @@ FMovieSceneDynamicBindingResolveResult UUsdDynamicBindingResolverLibrary::Resolv
 					{
 						if (bIsActorBinding)
 						{
-							Result.Object = FoundComponent->GetOwner();
+							Result.Objects.Add(FoundComponent->GetOwner());
 						}
 						else
 						{
-							Result.Object = FoundComponent;
+							Result.Objects.Add(FoundComponent);
 						}
 						break;
 					}

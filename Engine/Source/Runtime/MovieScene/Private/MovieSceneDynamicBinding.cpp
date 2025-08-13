@@ -31,7 +31,7 @@ FMovieSceneDynamicBindingResolveResult UBuiltInDynamicBindingResolverLibrary::Re
 			{
 				APawn* Pawn = PlayerController->GetPawn();
 				FMovieSceneDynamicBindingResolveResult Result;
-				Result.Object = Pawn;
+				Result.Objects.Add(Pawn);
 				Result.bIsPossessedObject = true;
 				return Result;
 			}
