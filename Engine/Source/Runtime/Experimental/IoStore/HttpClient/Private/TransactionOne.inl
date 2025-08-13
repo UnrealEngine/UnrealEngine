@@ -477,7 +477,7 @@ FOutcome FStatusHeaders::Parse()
 
 			else if (Name.Equals("Connection", ESearchCase::IgnoreCase))
 			{
-				bKeepAlive = !Value.Equals("close");
+				bKeepAlive = !Value.Equals("close", ESearchCase::IgnoreCase);
 				Flags |= Flag_Connection;
 			}
 
