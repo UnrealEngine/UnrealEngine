@@ -854,8 +854,9 @@ void FVersionedNiagaraEmitterData::PostLoad(UNiagaraEmitter& Emitter, int32 Niag
 	//Temporarily disabling interpolated spawn if the script type and flag don't match.
 	if (SpawnScriptProps.Script)
 	{
-		bool bActualInterpolatedSpawning = SpawnScriptProps.Script->IsInterpolatedParticleSpawnScript();
-		if (UsesInterpolatedSpawning() != bActualInterpolatedSpawning)
+		const bool bActualInterpolatedSpawning = SpawnScriptProps.Script->IsInterpolatedParticleSpawnScript();
+		const bool bUsesInterpolatedSpawning = InterpolatedSpawnMode != ENiagaraInterpolatedSpawnMode::NoInterpolation;
+		if (bActualInterpolatedSpawning != bUsesInterpolatedSpawning)
 		{
 			InterpolatedSpawnMode = ENiagaraInterpolatedSpawnMode::NoInterpolation;
 			if (bActualInterpolatedSpawning)
