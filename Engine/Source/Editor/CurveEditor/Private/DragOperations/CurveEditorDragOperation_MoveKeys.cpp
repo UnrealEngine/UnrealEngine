@@ -34,17 +34,8 @@ void FCurveEditorDragOperation_MoveKeys::OnInitialize(FCurveEditor* InCurveEdito
 void FCurveEditorDragOperation_MoveKeys::OnBeginDrag(FVector2D InitialPosition, FVector2D CurrentPosition, const FPointerEvent& MouseEvent)
 {
 	using namespace UE::CurveEditor;
-
-	// In OnBeginDrag, we should already be in a transaction. Setting "Transaction" will extend that transaction until the user lets go.
-	const int32 NumKeys = CurveEditor->GetSelection().Count();
-	Transaction = MakeUnique<FScopedTransaction>(
-		FText::Format(NSLOCTEXT("CurveEditor", "MoveKeysFormat", "Move {0}|plural(one=Key, other=Keys)"), NumKeys)
-		);
 	
-	TSharedRef<FCurveEditor> CurveEditorPin = CurveEditor->AsShared();
-	ScopedKeyChange.Emplace(
-		FCurvesSnapshotBuilder(CurveEditorPin, ECurveChangeFlags::MoveKeys).TrackSelectedKeys()
-		);
+	ScopedKeyChange.Emplace(FCurvesSnapshotBuilder(CurveEditor->AsShared(), ECurveChangeFlags::MoveKeys).TrackSelectedKeys());
 
 	KeysByCurve.Reset();
 	CurveEditor->SuppressBoundTransformUpdates(true);
@@ -114,7 +105,6 @@ void FCurveEditorDragOperation_MoveKeys::OnCancelDrag()
 	
 	ScopedKeyChange->Cancel();
 	ScopedKeyChange.Reset();
-	Transaction.Reset();
 }
 
 void FCurveEditorDragOperation_MoveKeys::OnEndDrag(FVector2D InitialPosition, FVector2D CurrentPosition, const FPointerEvent& MouseEvent)
@@ -132,7 +122,6 @@ void FCurveEditorDragOperation_MoveKeys::OnEndDrag(FVector2D InitialPosition, FV
 	CurveEditor->SuppressBoundTransformUpdates(false);
 	
 	ScopedKeyChange.Reset();
-	Transaction.Reset();
 }
 
 FCurveEditorDragOperation_MoveKeys::FAccumulatedMouseMovement& FCurveEditorDragOperation_MoveKeys::GetOrAddAccumulatedMouseMovement(

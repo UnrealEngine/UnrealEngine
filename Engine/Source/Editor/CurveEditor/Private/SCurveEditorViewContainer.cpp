@@ -200,7 +200,7 @@ FReply SCurveEditorViewContainer::OnKeyDown(const FGeometry& MyGeometry, const F
 	if (!ToolReply.IsEventHandled() &&
 		InKeyEvent.GetKey() == EKeys::Escape && DragOperation.IsSet())
 	{
-		DragOperation->DragImpl->CancelDrag();
+		DragOperation->Cancel();
 		DragOperation.Reset();
 		return FReply::Handled();
 	}
@@ -229,7 +229,7 @@ FReply SCurveEditorViewContainer::OnKeyUp(const FGeometry& MyGeometry, const FKe
 		bIsScrubbingTime = false;
 		if (DragOperation.IsSet())
 		{
-			DragOperation->DragImpl->CancelDrag();
+			DragOperation->Cancel();
 			DragOperation.Reset();
 			return FReply::Handled();
 		}
@@ -414,7 +414,7 @@ void SCurveEditorViewContainer::OnMouseCaptureLost(const FCaptureLostEvent& Capt
 		{
 			if (!HasMouseCapture())
 			{
-				DragOperation->DragImpl->CancelDrag();
+				DragOperation->Cancel();
 				DragOperation.Reset();
 			}
 		});
@@ -437,7 +437,7 @@ void SCurveEditorViewContainer::OnFocusLost(const FFocusEvent& InFocusEvent)
 {
 	if (DragOperation.IsSet())
 	{
-		DragOperation->DragImpl->CancelDrag();
+		DragOperation->Cancel();
 		DragOperation.Reset();
 	}
 
@@ -457,7 +457,7 @@ void SCurveEditorViewContainer::OnCurveEditorToolChanged(FCurveEditorToolID InTo
 	if (DragOperation.IsSet())
 	{
 		// We have to cancel it instead of ending it because ending it needs mouse position and some other stuff.
-		DragOperation->DragImpl->CancelDrag();
+		DragOperation->Cancel();
 		DragOperation.Reset();
 	}
 }

@@ -126,7 +126,6 @@ public:
 
 	/**
 	 * Initialize this drag operation using the specified curve editor pointer and an optional cardinal point
-
 	 * @param InCurveEditor       Curve editor pointer. Guaranteed to persist for the lifetime of this drag.
 	 * @param CardinalPoint       The point that should be considered the origin of this drag.
 	 */
@@ -135,19 +134,7 @@ public:
 protected:
 
 	/** Implementation method for derived types to initialize a drag */
-	virtual void OnInitialize(FCurveEditor* InCurveEditor, const TOptional<FCurvePointHandle>& CardinalPoint)
-	{}
-
-	virtual void OnCancelDrag() override
-	{
-		if (Transaction.IsValid())
-		{
-			Transaction->Cancel();
-		}
-	}
-
-	/** Scoped transaction pointer */
-	TUniquePtr<FScopedTransaction> Transaction;
+	virtual void OnInitialize(FCurveEditor* InCurveEditor, const TOptional<FCurvePointHandle>& CardinalPoint) {}
 };
 
 /**
@@ -155,10 +142,18 @@ protected:
  */
 struct FCurveEditorDelayedDrag : FDelayedDrag
 {
-	/**
-	 * The drag implementation to use once the drag has started
-	 */
+	/** The drag implementation to use once the drag has started */
 	TUniquePtr<ICurveEditorDragOperation> DragImpl;
+
+	/**
+	 * Transaction associated with the operation. Only created for certain operations as not all operations need to transact.
+	 * 
+	 * Depending on the operation, this transaction may contain more changes than those created by the drag operation.
+	 * For example, when clicking a curve with middle mouse button, we may insert a key first and then start moving that key using the drag operation;
+	 * the transaction would contain the key insertion and selection change and the drag operation may append a change for moving the inserted key.
+	 * This is the reason that the ICurveEditorDragOperation is not responsible for creating the FScopedTransaction.
+	 */
+	TUniquePtr<FScopedTransaction> Transaction;
 
 	/**
 	 * Start a delayed drag operation at the specified position and effective key
@@ -167,5 +162,21 @@ struct FCurveEditorDelayedDrag : FDelayedDrag
 		: FDelayedDrag(InInitialPosition, InEffectiveKey)
 	{
 		SetTriggerScaleFactor(0.1f);
+	}
+
+	/** Cancels the drag operation and transaction. */
+	void Cancel()
+	{
+		if (DragImpl)
+		{
+			DragImpl->CancelDrag();
+			DragImpl.Reset();
+		}
+
+		if (Transaction)
+		{
+			Transaction->Cancel();
+			Transaction.Reset();
+		}
 	}
 };

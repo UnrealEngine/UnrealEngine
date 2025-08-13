@@ -230,17 +230,8 @@ void FCurveEditorDragOperation_Tangent::OnInitialize(FCurveEditor* InCurveEditor
 void FCurveEditorDragOperation_Tangent::OnBeginDrag(FVector2D InitialPosition, FVector2D CurrentPosition, const FPointerEvent& MouseEvent)
 {
 	using namespace UE::CurveEditor;
-
-	// In OnBeginDrag, we should already be in a transaction. Setting "Transaction" will extend that transaction until the user lets go.
-	const int32 NumKeys = CurveEditor->GetSelection().Count();
-	Transaction = MakeUnique<FScopedTransaction>(
-		FText::Format(NSLOCTEXT("CurveEditor", "DragTangentsFormat", "Drag {0}|plural(one=Tangent, other=Tangents)"), NumKeys)
-		);
 	
-	TSharedRef<FCurveEditor> CurveEditorPin = CurveEditor->AsShared();
-	ScopedKeyChange.Emplace(
-		FCurvesSnapshotBuilder(CurveEditorPin, ECurveChangeFlags::KeyAttributes).TrackSelectedCurves()
-		);
+	ScopedKeyChange.Emplace(FCurvesSnapshotBuilder(CurveEditor->AsShared(), ECurveChangeFlags::KeyAttributes).TrackSelectedCurves());
 	CurveEditor->SuppressBoundTransformUpdates(true);
 
 	KeysByCurve.Reset();
@@ -329,7 +320,6 @@ void FCurveEditorDragOperation_Tangent::OnCancelDrag()
 	
 	ScopedKeyChange->Cancel();
 	ScopedKeyChange.Reset();
-	Transaction.Reset();
 }
 
 void FCurveEditorDragOperation_Tangent::OnEndDrag(FVector2D InitialPosition, FVector2D CurrentPosition, const FPointerEvent& MouseEvent)
@@ -350,5 +340,4 @@ void FCurveEditorDragOperation_Tangent::OnEndDrag(FVector2D InitialPosition, FVe
 	
 	CurveEditor->SuppressBoundTransformUpdates(false);
 	ScopedKeyChange.Reset();
-	Transaction.Reset();
 }
