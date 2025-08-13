@@ -29,7 +29,8 @@
 			"Name": "AudioMotorSimDebug",
 			"Type": "Runtime",
 			"LoadingPhase": "Default",
-			"TargetConfigurationDenyList": [ "Shipping" ]
+			"TargetConfigurationDenyList": [ "Shipping" ],
+			"TargetDenyList": [ "Server" ]
 		}
 	],
 	"Plugins": [
