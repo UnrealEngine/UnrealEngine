@@ -4,6 +4,7 @@
 
 #include "MetaHumanSDKEditor.h"
 
+#include "Misc/UObjectToken.h"
 #include "JsonObjectConverter.h"
 #include "Logging/StructuredLog.h"
 
@@ -188,6 +189,45 @@ FText UMetaHumanAssetReport::GenerateRichTextReport() const
 		RichTextReport.AppendLine(FormatAsRichText(Info));
 	}
 	return RichTextReport.ToText();
+}
+
+TArray<TSharedRef<FTokenizedMessage>> UMetaHumanAssetReport::GenerateTokenizedMessageReport() const
+{
+	TArray<TSharedRef<FTokenizedMessage>> TokenizedMessages;
+
+	auto AddTokenizedMessage = [&TokenizedMessages](EMessageSeverity::Type Severity, const FMetaHumanAssetReportItem& ReportItem)
+	{
+		TSharedRef<FTokenizedMessage> Message = TokenizedMessages.Add_GetRef(FTokenizedMessage::Create(Severity));
+
+		if (IsValid(ReportItem.ProjectItem))
+		{
+			Message->AddToken(FUObjectToken::Create(ReportItem.ProjectItem));
+		}
+		
+		Message->AddText(ReportItem.Message);
+
+		if (!ReportItem.SourceItem.IsEmpty())
+		{
+			Message->AddText(FText::FromString(ReportItem.SourceItem));
+		}
+	};
+
+	for (const FMetaHumanAssetReportItem& ReportItem : Infos)
+	{
+		AddTokenizedMessage(EMessageSeverity::Info, ReportItem);
+	}
+
+	for (const FMetaHumanAssetReportItem& ReportItem : Errors)
+	{
+		AddTokenizedMessage(EMessageSeverity::Error, ReportItem);
+	}
+
+	for (const FMetaHumanAssetReportItem& ReportItem : Warnings)
+	{
+		AddTokenizedMessage(EMessageSeverity::Warning, ReportItem);
+	}
+
+	return TokenizedMessages;
 }
 
 FString UMetaHumanAssetReport::GenerateJsonReport() const

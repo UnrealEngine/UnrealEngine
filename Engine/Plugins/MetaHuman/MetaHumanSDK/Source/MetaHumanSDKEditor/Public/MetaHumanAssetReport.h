@@ -101,6 +101,9 @@ public:
 	/** Generates a representation of the report suitable for use in an SRichText control */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman SDK | Reports ")
 	UE_API FText GenerateRichTextReport() const;
+	
+	/** Generates a representation of the report suitable for use with the MessageLog */
+	UE_API TArray<TSharedRef<class FTokenizedMessage>> GenerateTokenizedMessageReport() const;
 
 	/** Determine whether the report represents a successful operation or not */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman SDK | Reports ")
@@ -123,7 +126,7 @@ public:
 	UE_API void SetVerbose(const bool Value);
 
 	/**
-	 * Supress logging of messages from the report
+	 * Suppress logging of messages from the report
 	 */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman SDK | Reports ")
 	UE_API void SetSilent(const bool Value);
