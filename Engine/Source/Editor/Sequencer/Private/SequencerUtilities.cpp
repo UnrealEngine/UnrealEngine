@@ -4402,6 +4402,7 @@ bool FSequencerUtilities::BakeTransform(TSharedRef<ISequencer> Sequencer, const 
 	ensure(PlaybackContext);
 	const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(PlaybackContext);
 
+	TArray<FFrameNumber> RemappedTimes;
 	for (FFrameNumber KeyTime : AllFrames)
 	{
 		TOptional<FFrameTime> NewGlobalTime = LocalToRootTransform.TryTransformTime(KeyTime);
@@ -4412,6 +4413,16 @@ bool FSequencerUtilities::BakeTransform(TSharedRef<ISequencer> Sequencer, const 
 
 		Sequencer->SetGlobalTime(NewGlobalTime.GetValue());
 		Controller.EvaluateAllConstraints();
+
+		if (InSettings.bTimeWarp)
+		{
+			FQualifiedFrameTime RemappedTime = Sequencer->GetUnwarpedLocalTime();
+			RemappedTimes.Add(RemappedTime.Time.FrameNumber);
+		}
+		else
+		{
+			RemappedTimes.Add(KeyTime);
+		}
 
 		for (const FMovieSceneBindingProxy& ObjectBinding : ObjectBindings)
 		{
@@ -4501,8 +4512,8 @@ bool FSequencerUtilities::BakeTransform(TSharedRef<ISequencer> Sequencer, const 
 	for (TPair<FGuid, FBakeData>& BakeData : BakeDataMap)
 	{
 		FGuid Guid = BakeData.Key;
-		TArray<FFrameNumber> KeyTimes;
-		BakeData.Value.KeyTimes.GenerateKeyArray(KeyTimes);
+		TArray<FFrameNumber> KeyTimes = RemappedTimes;
+		
 		// Disable or delete any constraint (attach/path) tracks
 		AActor* AttachParentActor = nullptr;
 		for (UMovieSceneTrack* Track : FocusedMovieScene->FindTracks(UMovieScene3DConstraintTrack::StaticClass(), Guid))
