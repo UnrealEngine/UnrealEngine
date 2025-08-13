@@ -288,6 +288,14 @@ static FAutoConsoleVariableRef CVarCameraCutTranslationThreshold(
 	ECVF_RenderThreadSafe
 );
 
+float GOverlayMaterialMaxDrawDistanceOverride = 0.0f;
+static FAutoConsoleVariableRef CVarGMaterialOverlayMaxDistanceOverride(
+	TEXT("r.OverlayMaterialMaxDrawDistanceOverride"),
+	GOverlayMaterialMaxDrawDistanceOverride,
+	TEXT("Override the max draw distance for an Overlay Material. Any value greater than 0 will trigger the override."),
+	ECVF_RenderThreadSafe
+);
+
 /** Distance fade cvars */
 static int32 GDisableLODFade = false;
 static FAutoConsoleVariableRef CVarDisableLODFade( TEXT("r.DisableLODFade"), GDisableLODFade, TEXT("Disable fading for distance culling"), ECVF_RenderThreadSafe );
@@ -1538,7 +1546,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 				if (StaticMeshRelevance.bOverlayMaterial && !View.Family->EngineShowFlags.DistanceCulledPrimitives)
 				{
 					// Overlay mesh can have its own cull distance that is shorter than primitive cull distance
-					float OverlayMaterialMaxDrawDistance = StaticMeshRelevance.ScreenSize;
+					float OverlayMaterialMaxDrawDistance = GOverlayMaterialMaxDrawDistanceOverride > 0.0f ? GOverlayMaterialMaxDrawDistanceOverride : StaticMeshRelevance.ScreenSize;
 					if (OverlayMaterialMaxDrawDistance > 0.f && OverlayMaterialMaxDrawDistance != FLT_MAX)
 					{
 						if (DistanceSquared > FMath::Square(OverlayMaterialMaxDrawDistance * MaxDrawDistanceScale))

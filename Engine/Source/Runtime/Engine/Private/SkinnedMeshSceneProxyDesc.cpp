@@ -57,7 +57,7 @@ void FSkinnedMeshSceneProxyDesc::InitializeFromSkinnedMeshComponent(const USkinn
 	StreamingDistanceMultiplier = InComponent->StreamingDistanceMultiplier;
 	NanitePixelProgrammableDistance = InComponent->NanitePixelProgrammableDistance;
 	CapsuleIndirectShadowMinVisibility = InComponent->CapsuleIndirectShadowMinVisibility;
-	OverlayMaterialMaxDrawDistance = InComponent->OverlayMaterialMaxDrawDistance;
+	OverlayMaterialMaxDrawDistance = InComponent->GetOverlayMaterialMaxDrawDistance();
 	PredictedLODLevel = InComponent->GetPredictedLODLevel();
 	MaxDistanceFactor = InComponent->MaxDistanceFactor;
 	ComponentScale = InComponent->GetComponentScale();
