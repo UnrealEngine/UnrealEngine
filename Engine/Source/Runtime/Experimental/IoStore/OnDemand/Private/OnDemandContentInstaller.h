@@ -120,7 +120,15 @@ class FOnDemandContentInstaller
 			FOnDemandVerifyCacheCompleted	OnCompleted;
 		};
 
-		using FRequestVariant = TVariant<FEmptyVariantState, FInstall, FPurge, FDefrag, FVerify>;
+		struct FFlushLastAccess
+		{
+			FFlushLastAccess(FOnDemandFlushLastAccessCompleted&& InOnCompleted)
+				: OnCompleted(MoveTemp(InOnCompleted)) { }
+
+			FOnDemandFlushLastAccessCompleted	OnCompleted;
+		};
+
+		using FRequestVariant = TVariant<FEmptyVariantState, FInstall, FPurge, FDefrag, FVerify, FFlushLastAccess>;
 
 		FRequest(FOnDemandInstallArgs&& Args, FOnDemandInstallCompleted&& OnCompleted, FOnDemandInstallProgressed&& OnProgress)
 		{
@@ -142,15 +150,22 @@ class FOnDemandContentInstaller
 			Variant.Emplace<FVerify>(MoveTemp(OnCompleted));
 		}
 
-		bool			IsInstall() const	{ return Variant.IsType<FInstall>(); }
-		bool			IsPurge() const		{ return Variant.IsType<FPurge>(); }
-		bool			IsDefrag() const	{ return Variant.IsType<FDefrag>(); }
-		bool			IsVerify() const	{ return Variant.IsType<FVerify>(); }
+		FRequest(FOnDemandFlushLastAccessCompleted&& OnCompleted)
+		{
+			Variant.Emplace<FFlushLastAccess>(MoveTemp(OnCompleted));
+		}
 
-		FInstall&		AsInstall()			{ return Variant.Get<FInstall>(); }
-		FPurge&			AsPurge()			{ return Variant.Get<FPurge>(); }
-		FDefrag&		AsDefrag()			{ return Variant.Get<FDefrag>(); }
-		FVerify&		AsVerify()			{ return Variant.Get<FVerify>(); }
+		bool				IsInstall() const			{ return Variant.IsType<FInstall>(); }
+		bool				IsPurge() const				{ return Variant.IsType<FPurge>(); }
+		bool				IsDefrag() const			{ return Variant.IsType<FDefrag>(); }
+		bool				IsVerify() const			{ return Variant.IsType<FVerify>(); }
+		bool				IsFlushLastAccess() const	{ return Variant.IsType<FFlushLastAccess>(); }
+
+		FInstall&			AsInstall()			{ return Variant.Get<FInstall>(); }
+		FPurge&				AsPurge()			{ return Variant.Get<FPurge>(); }
+		FDefrag&			AsDefrag()			{ return Variant.Get<FDefrag>(); }
+		FVerify&			AsVerify()			{ return Variant.Get<FVerify>(); }
+		FFlushLastAccess&	AsFlushLastAccess()	{ return Variant.Get<FFlushLastAccess>(); }
 
 		static uint32	NextSeqNo;
 
@@ -190,6 +205,7 @@ public:
 	void							EnqueuePurgeRequest(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted);
 	void							EnqueueDefragRequest(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted);
 	void							EnqueueVerifyRequest(FOnDemandVerifyCacheCompleted&& OnCompleted);
+	void							EnqueueFlushLastAccessRequest(FOnDemandFlushLastAccessCompleted&& OnCompleted);
 	void							CancelInstallRequest(FSharedInternalInstallRequest InstallRequest);
 	void							UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, int32 NewPriority);
 	void							ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const;
@@ -202,6 +218,7 @@ private:
 	void							ExecutePurgeRequest(FRequest& Request);
 	void							ExecuteDefragRequest(FRequest& Request);
 	void							ExecuteVerifyRequest(FRequest& Request);
+	void							ExectuteFlushLastAccessRequest(FRequest& Request);
 	void							ProcessDownloadedChunk(
 										FRequest& Request,
 										FChunkHttpRequestHandle& HttpRequest,
@@ -213,6 +230,7 @@ private:
 	void							CompletePurgeRequest(FRequest& Request);
 	void							CompleteDefragRequest(FRequest& Request);
 	void							CompleteVerifyRequest(FRequest& Request);
+	void							CompleteFlushLastAccessRequest(FRequest& Request);
 	void							Shutdown();
 
 	FOnDemandIoStore&				IoStore;

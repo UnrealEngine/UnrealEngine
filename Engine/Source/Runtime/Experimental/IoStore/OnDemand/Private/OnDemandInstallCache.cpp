@@ -164,48 +164,92 @@ struct FCasBlockInfo
 using FCasBlockInfoMap = TMap<FCasBlockId, FCasBlockInfo>;
 
 ///////////////////////////////////////////////////////////////////////////////
+enum class ECasTrackAccessType : uint8
+{
+	Always,
+	Newer,
+	Granular
+};
+
+///////////////////////////////////////////////////////////////////////////////
+struct FCasSnapshot;
 struct FCas
 {
 	static constexpr uint32		DeleteBlockMaxWaitTimeMs = 10000;
+	static constexpr int64		DirtyTimestampMask = std::numeric_limits<int64>::lowest(); // sign bit
 
 	using FLookup				= TMap<FCasAddr, FCasLocation>;
 	using FReadHandles			= TMap<FCasBlockId, FWeakAsyncFileHandle>;
 	using FLastAccess			= TMap<FCasBlockId, int64>;
 	using FBlockIdHandleCounts	= TMap<FCasBlockId, int32>;
 
+	FCas(const FOnDemandInstallCacheConfig& Config);
+
 	void						Lock()		{ Mutex.Lock(); }
 	void						Unlock()	{ Mutex.Unlock(); }
 
 	FIoStatus					Initialize(FStringView Directory, bool bDeleteExisting = false);
 	FCasLocation				FindChunk(const FIoHash& Hash) const;
-	FCasBlockId					CreateBlock(int64 UtcTicks);
-	FCasBlockId					CreateBlock() { return CreateBlock(FDateTime::UtcNow().GetTicks()); }
+	FCasBlockId					CreateBlock();
 	FIoStatus					DeleteBlock(FCasBlockId BlockId, TArray<FCasAddr>& OutAddrs);
 	FString						GetBlockFilename(FCasBlockId BlockId) const;
 	FSharedFileOpenResult		OpenRead(FCasBlockId BlockId);
 	FSharedFileOpenAsyncResult	OpenAsyncRead(FCasBlockId BlockId);
 	void						OnFileHandleDeleted(FCasBlockId BlockId);
 	FUniqueFileHandle			OpenWrite(FCasBlockId BlockId) const;
-	void						TrackAccess(FCasBlockId BlockId, int64 UtcTicks);
-	void						TrackAccess(FCasBlockId BlockId) { TrackAccess(BlockId, FDateTime::UtcNow().GetTicks()); }
-	bool						TrackAccessIfNewer(FCasBlockId BlockId, int64 UtcTicks);
+	bool						TrackAccessIf(ECasTrackAccessType Type, FCasBlockId BlockId, int64 UtcTicks, bool bDirty);
+	bool						TrackAccessIf(ECasTrackAccessType Type, FCasBlockId BlockId, bool bDirty)
+	{
+		return TrackAccessIf(Type, BlockId, FDateTime::UtcNow().GetTicks(), bDirty);
+	};
 	uint64						GetBlockInfo(FCasBlockInfoMap& OutBlockInfo);
 	void						Compact();
 	FIoStatus					Verify(TArray<FCasAddr>& OutAddrs);
+	void						ReplaySnapshot(FCasSnapshot&& Snapshot);
+	FLastAccess					ConsumeLastAcccess()
+	{
+		FLastAccess Temp;
+		{
+			TUniqueLock Lock(Mutex);
+			Temp = MoveTemp(LastAccess);
+		}
+		return Temp;
+	}
+	// Returns the timestamps that are "dirty" and need to be flushed to disk and clears dirty flag
+	FCas::FLastAccess			GetAndClearDirtyLastAccess();
 
 	// Returns the place holder timestamp to use if a timestamp is not found in the LastAccess table
 	static int64			GetTimestampForMissingLastAccess();
+	static uint32			GetMaxBlockSize()
+	{
+		const uint32 MaxBlockSize = 32 << 20; //TODO: Make configurable	
+		return MaxBlockSize;
+	}
 
+	static uint32			GetMinBlockSize()
+	{
+		const uint32 MinBlockSize = 32 << 19; //TODO: Make configurable	
+		return MinBlockSize;
+	}
+
+private:
 	FStringView				RootDirectory;
+public: // TODO: FIXME: encapsulate these members
 	FLookup					Lookup;
 	FBlockIdHandleCounts	BlockIds;
+private:
 	FLastAccess				LastAccess;
 	FReadHandles			ReadHandles;
 	FEventRef				BlockReadsDoneEvent;
-	const uint32			MaxBlockSize = 32 << 20; //TODO: Make configurable	
-	const uint32			MinBlockSize = MaxBlockSize >> 1; //TODO: Make configurable	
+	const int64				LastAccessGranularityTicks;
 	mutable UE::FMutex		Mutex;
 };
+
+///////////////////////////////////////////////////////////////////////////////
+FCas::FCas(const FOnDemandInstallCacheConfig& Config)
+	: LastAccessGranularityTicks(FTimespan::FromSeconds(Config.LastAccessGranularitySeconds).GetTicks())
+{
+}
 
 ///////////////////////////////////////////////////////////////////////////////
 FIoStatus FCas::Initialize(FStringView Directory, bool bDeleteExisting)
@@ -266,7 +310,7 @@ FCasLocation FCas::FindChunk(const FIoHash& Hash) const
 	return FCasLocation{};
 }
 
-FCasBlockId FCas::CreateBlock(int64 UtcTicks)
+FCasBlockId FCas::CreateBlock()
 {
 	IPlatformFile&	Ipf = FPlatformFileManager::Get().GetPlatformFile();
 	FCasBlockId		Out = FCasBlockId::Invalid;
@@ -289,7 +333,6 @@ FCasBlockId FCas::CreateBlock(int64 UtcTicks)
 		}
 
 		BlockIds.Add(BlockId, 0);
-		LastAccess.FindOrAdd(BlockId, UtcTicks);
 		Out = BlockId;
 	}
 
@@ -449,20 +492,50 @@ FUniqueFileHandle FCas::OpenWrite(FCasBlockId BlockId) const
 	return FUniqueFileHandle(Ipf.OpenWrite(*Filename, bAppend, bAllowRead));
 }
 
-void FCas::TrackAccess(FCasBlockId BlockId, int64 UtcTicks)
+bool FCas::TrackAccessIf(const ECasTrackAccessType Type, const FCasBlockId BlockId, int64 UtcTicks, bool bDirty)
 {
 	check(BlockId.IsValid());
-	UE::TUniqueLock Lock(Mutex);
-	LastAccess.FindOrAdd(BlockId, UtcTicks);
-}
 
-bool FCas::TrackAccessIfNewer(FCasBlockId BlockId, int64 UtcTicks)
-{
-	check(BlockId.IsValid());
+	const uint32 BlockIdHash = GetTypeHash(BlockId);
+
 	UE::TUniqueLock Lock(Mutex);
-	int64& FoundTicks = LastAccess.FindOrAdd(BlockId, FDateTime::MinValue().GetTicks());
-	if (FoundTicks < UtcTicks)
+
+	int64* MaybeFoundTicks = LastAccess.FindByHash(BlockIdHash, BlockId);
+	if (MaybeFoundTicks == nullptr)
 	{
+		if (bDirty)
+		{
+			UtcTicks |= DirtyTimestampMask;
+		}
+
+		LastAccess.AddByHash(BlockIdHash, BlockId, UtcTicks);
+
+		return true;
+	}
+
+	int64& FoundTicks = *MaybeFoundTicks;
+	const int64 PrevTicks = (FoundTicks & ~DirtyTimestampMask);
+	bDirty = bDirty || (FoundTicks & DirtyTimestampMask); // Don't clear dirty flag if already set
+
+	bool bUpdate = true;
+	switch (Type)
+	{
+	case ECasTrackAccessType::Newer:
+		bUpdate = PrevTicks < UtcTicks;
+		break;
+
+	case ECasTrackAccessType::Granular:
+		bUpdate = PrevTicks < UtcTicks && (UtcTicks - PrevTicks > LastAccessGranularityTicks);
+		break;
+	}
+
+	if (bUpdate)
+	{
+		if (bDirty)
+		{
+			UtcTicks |= DirtyTimestampMask;
+		}
+
 		FoundTicks = UtcTicks;
 		return true;
 	}
@@ -662,6 +735,25 @@ FIoStatus FCas::Verify(TArray<FCasAddr>& OutAddrs)
 	return Status; 
 }
 
+FCas::FLastAccess FCas::GetAndClearDirtyLastAccess()
+{
+	FCas::FLastAccess DirtyLastAccess;
+	{
+		TUniqueLock Lock(Mutex);
+		for (TPair<FCasBlockId, int64>& Kv : LastAccess)
+		{
+			int64& Timestamp = Kv.Value;
+			if (Timestamp & FCas::DirtyTimestampMask)
+			{
+				DirtyLastAccess.Add(Kv.Key, Timestamp);
+				Timestamp &= ~FCas::DirtyTimestampMask;
+			}
+		}
+	}
+
+	return DirtyLastAccess;
+}
+
 int64 FCas::GetTimestampForMissingLastAccess()
 {
 	const FDateTime Now = FDateTime::UtcNow();
@@ -783,7 +875,20 @@ struct FCasJournal
 };
 
 ///////////////////////////////////////////////////////////////////////////////
-const TCHAR* GetErrorText(FCasJournal::EErrorCode ErrorCode)
+static void JournalLastAccess(FCasJournal::FTransaction& Transaction, const FCas::FLastAccess& LastAccess)
+{
+	for (const TPair<FCasBlockId, int64>& Kv : LastAccess)
+	{
+		int64 Timestamp = Kv.Value;
+		if (Timestamp & FCas::DirtyTimestampMask)
+		{
+			Transaction.BlockAccess(Kv.Key, Timestamp & ~FCas::DirtyTimestampMask);
+		}
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////
+static const TCHAR* GetErrorText(FCasJournal::EErrorCode ErrorCode)
 {
 	switch (ErrorCode)
 	{
@@ -1414,6 +1519,26 @@ TIoStatusOr<int64> FCasSnapshot::TryCreateAndResetJournal(const FString& Snapsho
 }
 
 ///////////////////////////////////////////////////////////////////////////////
+void FCas::ReplaySnapshot(FCasSnapshot&& Snapshot)
+{
+	TUniqueLock Lock(Mutex);
+
+	Lookup.Reserve(Snapshot.ChunkLocations.Num());
+	for (TPair<FCasAddr, FCasLocation>& Kv : Snapshot.ChunkLocations)
+	{
+		Lookup.Add(MoveTemp(Kv));
+	}
+
+	BlockIds.Reserve(Snapshot.Blocks.Num());
+	LastAccess.Reserve(Snapshot.Blocks.Num());
+	for (const FCasSnapshot::FBlock& Block : Snapshot.Blocks)
+	{
+		BlockIds.Add(Block.BlockId, 0);
+		LastAccess.Add(Block.BlockId, Block.LastAccess);
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////
 class FOnDemandInstallCache final
 	: public IOnDemandInstallCache 
 {
@@ -1547,6 +1672,7 @@ public:
 	virtual FIoStatus							DefragAll(const uint64* BytesToFree = nullptr) override;
 	virtual FIoStatus							Verify() override;
 	virtual FIoStatus							Flush() override;
+	virtual FIoStatus							FlushLastAccess() override;
 	virtual FOnDemandInstallCacheUsage			GetCacheUsage() override;
 
 private:
@@ -1597,13 +1723,14 @@ private:
 FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& Config, FOnDemandIoStore& InIoStore)
 	: IoStore(InIoStore)
 	, CacheDirectory(Config.RootDirectory)
+	, Cas(Config)
 	, MaxCacheSize(Config.DiskQuota)
 	, MaxJournalSize(Config.JournalMaxSize)
 {
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Initializing install cache, MaxCacheSize=%.2lf MiB, MaxJournalSize=%.2lf KiB"),
 		ToMiB(MaxCacheSize), ToKiB(MaxJournalSize));
 
-	const uint64 MinDiskQuota = 2 * Cas.MaxBlockSize;
+	const uint64 MinDiskQuota = 2 * Cas.GetMaxBlockSize();
 	if (MaxCacheSize < MinDiskQuota)
 	{
 		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to initialize install cache - disk quota must be at least %.2lf MiB"), ToMiB(MinDiskQuota));
@@ -1611,7 +1738,7 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 	}
 
 	// Reserve one block of space for defragmentation overhead
-	MaxCacheSize -= Cas.MaxBlockSize;
+	MaxCacheSize -= Cas.GetMaxBlockSize();
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Effective MaxCacheSize without defragmentation space is MaxCacheSize=%.2lf MiB"), ToMiB(MaxCacheSize));
 
 	FIoStatus Status = Cas.Initialize(CacheDirectory);
@@ -1632,65 +1759,61 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 			UE_LOG(LogIoStoreOnDemand, Log, TEXT("Loaded CAS snapshot '%s' %.2lf KiB with %d blocks and %d chunk locations"),
 					*SnapshotFile, ToKiB(SnapshotSize), Snapshot.Blocks.Num(), Snapshot.ChunkLocations.Num());
 
-			Cas.Lookup.Reserve(Snapshot.ChunkLocations.Num());
-			for (TPair<FCasAddr, FCasLocation>& Kv : Snapshot.ChunkLocations)
-			{
-				Cas.Lookup.Add(MoveTemp(Kv));
-			}
-
-			Cas.BlockIds.Reserve(Snapshot.Blocks.Num());
-			Cas.LastAccess.Reserve(Snapshot.Blocks.Num());
-			for (const FCasSnapshot::FBlock& Block : Snapshot.Blocks)
-			{
-				Cas.BlockIds.Add(Block.BlockId, 0);
-				Cas.LastAccess.Add(Block.BlockId, Block.LastAccess);
-			}
+			Cas.ReplaySnapshot(MoveTemp(Snapshot));
+		}
+		else if (SnapshotStatus.Status().GetErrorCode() != EIoErrorCode::NotFound) // Its ok for the snapshot to not exist, other errors are significant
+		{
+			Status = SnapshotStatus.Status();
 		}
 	}
 
-	// Replay the journal 
 	const FString JournalFile = GetJournalFilename();
-	Status = FCasJournal::Replay(JournalFile, [this](const FCasJournal::FEntry& JournalEntry)
+	if (Status.IsOk())
 	{
-		switch(JournalEntry.Type())
+		// Replay the journal 
+		Status = FCasJournal::Replay(JournalFile, [this](const FCasJournal::FEntry& JournalEntry)
 		{
-		case FCasJournal::FEntry::EType::ChunkLocation:
-		{
-			const FCasJournal::FEntry::FChunkLocation& ChunkLocation = JournalEntry.ChunkLocation;
-			if (ChunkLocation.CasLocation.IsValid())
+			switch(JournalEntry.Type())
 			{
-				FCasLocation& Loc = Cas.Lookup.FindOrAdd(ChunkLocation.CasAddr);
-				Loc = ChunkLocation.CasLocation;
-			}
-			else
+			case FCasJournal::FEntry::EType::ChunkLocation:
 			{
-				Cas.Lookup.Remove(ChunkLocation.CasAddr);
+				const FCasJournal::FEntry::FChunkLocation& ChunkLocation = JournalEntry.ChunkLocation;
+				if (ChunkLocation.CasLocation.IsValid())
+				{
+					FCasLocation& Loc = Cas.Lookup.FindOrAdd(ChunkLocation.CasAddr);
+					Loc = ChunkLocation.CasLocation;
+				}
+				else
+				{
+					Cas.Lookup.Remove(ChunkLocation.CasAddr);
+				}
+				break;
 			}
-			break;
-		}
-		case FCasJournal::FEntry::EType::BlockCreated:
-		{
-			const FCasJournal::FEntry::FBlockOperation& Op = JournalEntry.BlockOperation;
-			CurrentBlock = Op.BlockId;
-			Cas.BlockIds.Add(Op.BlockId, 0);
-			break;
-		}
-		case FCasJournal::FEntry::EType::BlockDeleted:
-		{
-			const FCasJournal::FEntry::FBlockOperation& Op = JournalEntry.BlockOperation;
-			Cas.BlockIds.Remove(Op.BlockId);
-			FCasBlockId MaybeCurrentBlock = Op.BlockId;
-			CurrentBlock.compare_exchange_strong(MaybeCurrentBlock, FCasBlockId::Invalid);
-			break;
-		}
-		case FCasJournal::FEntry::EType::BlockAccess:
-		{
-			const FCasJournal::FEntry::FBlockOperation& Op = JournalEntry.BlockOperation;
-			Cas.TrackAccess(Op.BlockId, Op.UtcTicks);
-			break;
-		}
-		};
-	});
+			case FCasJournal::FEntry::EType::BlockCreated:
+			{
+				const FCasJournal::FEntry::FBlockOperation& Op = JournalEntry.BlockOperation;
+				CurrentBlock = Op.BlockId;
+				Cas.BlockIds.Add(Op.BlockId, 0);
+				break;
+			}
+			case FCasJournal::FEntry::EType::BlockDeleted:
+			{
+				const FCasJournal::FEntry::FBlockOperation& Op = JournalEntry.BlockOperation;
+				Cas.BlockIds.Remove(Op.BlockId);
+				FCasBlockId MaybeCurrentBlock = Op.BlockId;
+				CurrentBlock.compare_exchange_strong(MaybeCurrentBlock, FCasBlockId::Invalid);
+				break;
+			}
+			case FCasJournal::FEntry::EType::BlockAccess:
+			{
+				const FCasJournal::FEntry::FBlockOperation& Op = JournalEntry.BlockOperation;
+				constexpr const bool bDirty = false;
+				check(Cas.TrackAccessIf(ECasTrackAccessType::Always, Op.BlockId, Op.UtcTicks, bDirty));
+				break;
+			}
+			};
+		});
+	}
 
 	// Initializing the cache for the first time
 	if (Status.GetErrorCode() == EIoErrorCode::NotFound)
@@ -1749,19 +1872,11 @@ void FOnDemandInstallCache::Initialize(FSharedBackendContextRef Context)
 
 void FOnDemandInstallCache::Shutdown()
 {
-	FCas::FLastAccess LastAccess;
-	{
-		TUniqueLock Lock(Cas.Mutex);
-		LastAccess = MoveTemp(Cas.LastAccess);
-	}
+	FCas::FLastAccess LastAccess = Cas.ConsumeLastAcccess();
 
 	const FString JournalFile = GetJournalFilename();
 	FCasJournal::FTransaction Transaction = FCasJournal::Begin(JournalFile);
-	for (const TPair<FCasBlockId, int64>& Kv : LastAccess)
-	{
-		// TODO: this is only set on shutdown so if we crash we won't have good timestamps
-		Transaction.BlockAccess(Kv.Key, Kv.Value);
-	}
+	JournalLastAccess(Transaction, LastAccess);
 
 	if (FIoStatus Status = FCasJournal::Commit(MoveTemp(Transaction)); !Status.IsOk())
 	{
@@ -1913,7 +2028,11 @@ bool FOnDemandInstallCache::Resolve(FIoRequestImpl* Request)
 	}
 
 	TRACE_IOSTORE_BACKEND_REQUEST_STARTED(Request, this);
-	Cas.TrackAccess(CasLoc.BlockId);
+	constexpr const bool bDirty = true;
+	if (Cas.TrackAccessIf(ECasTrackAccessType::Granular, CasLoc.BlockId, bDirty))
+	{
+		IoStore.FlushLastAccess(nullptr);
+	}
 
 #if UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
 	const bool bIsLocationInCurrentBlock = CasLoc.BlockId == CurrentBlock;
@@ -2308,7 +2427,7 @@ FIoStatus FOnDemandInstallCache::Verify()
 	TArray<FChunkLookup>				ChunkLookups;
 
 	{
-		TUniqueLock Lock(Cas.Mutex);
+		TUniqueLock Lock(Cas);
 		ChunkLocations.Reserve(Cas.Lookup.Num());
 		for (const TPair<FCasAddr, FCasLocation>& Kv : Cas.Lookup)
 		{
@@ -2800,7 +2919,7 @@ FIoStatus FOnDemandInstallCache::Defrag(
 					bPossibleToFreeBytes = true;
 				}
 			}
-			else if (Info.FileSize < Cas.MinBlockSize)
+			else if (Info.FileSize < Cas.GetMinBlockSize())
 			{
 				// Block is too small whether or not its fragmented
 				if (ensure(Info.RefSize <= Info.FileSize))
@@ -2837,7 +2956,7 @@ FIoStatus FOnDemandInstallCache::Defrag(
 
 				BlocksToDefrag.Add(FDefragBlock{ .BlockId = BlockId, .LastAccess = Info.LastAccess });
 			}
-			else if (Info.FileSize < Cas.MinBlockSize)
+			else if (Info.FileSize < Cas.GetMinBlockSize())
 			{
 				// Block is too small whether or not its fragmented
 				if (ensure(Info.RefSize <= Info.FileSize))
@@ -3021,6 +3140,30 @@ FIoStatus FOnDemandInstallCache::Flush()
 	return InstallCacheStatusBuilder(EIoErrorCode::Ok);
 }
 
+FIoStatus FOnDemandInstallCache::FlushLastAccess()
+{
+	const FCas::FLastAccess DirtyLastAccess = Cas.GetAndClearDirtyLastAccess();
+
+	if (DirtyLastAccess.IsEmpty())
+	{
+		return InstallCacheStatusBuilder(EIoErrorCode::Ok);
+	}
+
+	const FString JournalFile = GetJournalFilename();
+	FCasJournal::FTransaction Transaction = FCasJournal::Begin(JournalFile);
+	JournalLastAccess(Transaction, DirtyLastAccess);
+
+	if (FIoStatus Status = FCasJournal::Commit(MoveTemp(Transaction)); !Status.IsOk())
+	{
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to update CAS journal '%s' with block timestamp(s), reason '%s'"),
+			*JournalFile, *Status.ToString());
+
+		return Status;
+	}
+
+	return InstallCacheStatusBuilder(EIoErrorCode::Ok);
+}
+
 FOnDemandInstallCacheUsage FOnDemandInstallCache::GetCacheUsage()
 {
 	// If this is called from a thread other than the OnDemandIoStore tick thread
@@ -3102,14 +3245,7 @@ FIoStatus FOnDemandInstallCache::FlushPendingChunksImpl(FPendingChunks& Chunks, 
 		
 		if (CurrentBlockId.IsValid() == false)
 		{
-			if (UtcAccessTicks)
-			{
-				CurrentBlockId = Cas.CreateBlock(UtcAccessTicks);
-			}
-			else
-			{
-				CurrentBlockId = Cas.CreateBlock();
-			}
+			CurrentBlockId = Cas.CreateBlock();
 			ensure(CurrentBlockId.IsValid());
 			CurrentBlock = CurrentBlockId;
 			Transaction.BlockCreated(CurrentBlockId);
@@ -3130,7 +3266,7 @@ FIoStatus FOnDemandInstallCache::FlushPendingChunksImpl(FPendingChunks& Chunks, 
 
 		while (Chunks.IsEmpty() == false)
 		{
-			if (CasBlockOffset > 0 && CasBlockOffset + Ar.Tell() + Chunks.Chunks[0].GetSize() > Cas.MaxBlockSize)
+			if (CasBlockOffset > 0 && CasBlockOffset + Ar.Tell() + Chunks.Chunks[0].GetSize() > Cas.GetMaxBlockSize())
 			{
 				break;
 			}
@@ -3150,9 +3286,10 @@ FIoStatus FOnDemandInstallCache::FlushPendingChunksImpl(FPendingChunks& Chunks, 
 					<< TEXT("Failed to serialize chunks to cache block");
 			}
 
+			constexpr const bool bDirty = false;
 			if (UtcAccessTicks)
 			{
-				if (Cas.TrackAccessIfNewer(CurrentBlockId, UtcAccessTicks))
+				if (Cas.TrackAccessIf(ECasTrackAccessType::Newer, CurrentBlockId, UtcAccessTicks, bDirty))
 				{
 					Transaction.BlockAccess(CurrentBlockId, UtcAccessTicks);
 				}
@@ -3160,7 +3297,7 @@ FIoStatus FOnDemandInstallCache::FlushPendingChunksImpl(FPendingChunks& Chunks, 
 			else
 			{
 				const int64 Now = FDateTime::UtcNow().GetTicks();
-				Cas.TrackAccess(CurrentBlockId, Now);
+				check(Cas.TrackAccessIf(ECasTrackAccessType::Always, CurrentBlockId, Now, bDirty));
 				Transaction.BlockAccess(CurrentBlockId, Now);
 			}
 

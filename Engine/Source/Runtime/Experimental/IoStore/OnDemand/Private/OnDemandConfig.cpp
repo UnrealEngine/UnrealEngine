@@ -436,6 +436,24 @@ TIoStatusOr<FOnDemandInstallCacheConfig> TryParseInstallCacheConfig(const TCHAR*
 		OutConfig.JournalMaxSize = JournalMaxSize;
 	}
 
+	const double LastAccessGranularitySeconds = [CommandLine]
+	{
+		if (double ParamValue; FParse::Value(CommandLine, TEXT("-Iad.FileCache.LastAccessGranularitySeconds="), ParamValue))
+		{
+			return ParamValue;
+		}
+		else if (GConfig->GetDouble(TEXT("OnDemandInstall"), TEXT("FileCache.LastAccessGranularitySeconds"), ParamValue, GEngineIni))
+		{
+			return ParamValue;
+		}
+		return double(-1.0);
+	}();
+
+	if (LastAccessGranularitySeconds >= 0)
+	{
+		OutConfig.LastAccessGranularitySeconds = LastAccessGranularitySeconds;
+	}
+
 	OutConfig.RootDirectory = Config::GetInstallCacheDirectory(CommandLine);
 #if !UE_BUILD_SHIPPING
 	OutConfig.bDropCache = FParse::Param(CommandLine, TEXT("Iad.DropCache"));

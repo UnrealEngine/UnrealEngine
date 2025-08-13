@@ -40,6 +40,7 @@ public:
 	virtual FIoStatus							DefragAll(const uint64* BytesToFree = nullptr) = 0;
 	virtual FIoStatus							Verify() = 0;
 	virtual FIoStatus							Flush() = 0;
+	virtual FIoStatus							FlushLastAccess() = 0;
 	virtual FOnDemandInstallCacheUsage			GetCacheUsage() = 0;
 };
 
@@ -48,6 +49,7 @@ struct FOnDemandInstallCacheConfig
 	FString RootDirectory;
 	uint64	DiskQuota		= 1ull << 30;
 	uint64	JournalMaxSize	= 2ull << 20;
+	double	LastAccessGranularitySeconds = 60 * 60;
 	bool	bDropCache		= false;
 };
 

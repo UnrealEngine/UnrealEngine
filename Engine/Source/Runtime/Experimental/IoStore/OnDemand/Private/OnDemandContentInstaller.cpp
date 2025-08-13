@@ -289,6 +289,16 @@ void FOnDemandContentInstaller::EnqueueVerifyRequest(FOnDemandVerifyCacheComplet
 	TryExecuteNextRequest();
 }
 
+void FOnDemandContentInstaller::EnqueueFlushLastAccessRequest(FOnDemandFlushLastAccessCompleted&& OnCompleted)
+{
+	{
+		TUniqueLock Lock(Mutex);
+		RequestQueue.HeapPush(RequestAllocator.Construct(MoveTemp(OnCompleted)), RequestSortPredicate);
+	}
+
+	TryExecuteNextRequest();
+}
+
 void FOnDemandContentInstaller::CancelInstallRequest(FSharedInternalInstallRequest InstallRequest)
 {
 	InstallerPipe.Launch(
@@ -421,14 +431,19 @@ void FOnDemandContentInstaller::ExecuteRequest(FRequest& Request)
 			Installer.ExecutePurgeRequest(Request);
 		}
 
-		void operator()(FRequest::FDefrag& Defrag)
+		void operator()(FRequest::FDefrag&)
 		{
 			Installer.ExecuteDefragRequest(Request);
 		}
 
-		void operator()(FRequest::FVerify& Verify)
+		void operator()(FRequest::FVerify&)
 		{
 			Installer.ExecuteVerifyRequest(Request);
+		}
+
+		void operator()(FRequest::FFlushLastAccess&)
+		{
+			Installer.ExectuteFlushLastAccessRequest(Request);
 		}
 
 		FOnDemandContentInstaller&	Installer;
@@ -832,7 +847,7 @@ void FOnDemandContentInstaller::ExecuteVerifyRequest(FRequest& Request)
 	check(Request.IsVerify());
 	check(&Request == CurrentRequest);
 
-	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Executing verify cache request"));	
+	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Executing verify cache request"));
 
 	if (Request.ErrorCode.load(std::memory_order_relaxed) == EIoErrorCode::Cancelled)
 	{
@@ -848,6 +863,30 @@ void FOnDemandContentInstaller::ExecuteVerifyRequest(FRequest& Request)
 	}
 
 	CompleteVerifyRequest(Request); 
+}
+
+void FOnDemandContentInstaller::ExectuteFlushLastAccessRequest(FRequest& Request)
+{
+	check(Request.IsFlushLastAccess());
+	check(&Request == CurrentRequest);
+
+	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Executing flush last access request"));
+
+	if (Request.ErrorCode.load(std::memory_order_relaxed) == EIoErrorCode::Cancelled)
+	{
+		CompleteFlushLastAccessRequest(Request);
+		return;
+	}
+
+	const FIoStatus Status	= IoStore.InstallCache->FlushLastAccess();
+	Request.ErrorCode		= Status.GetErrorCode();
+
+	if (!Status.IsOk())
+	{
+		Request.ErrorReason = Status.ToString();
+	}
+
+	CompleteFlushLastAccessRequest(Request);
 }
 
 void FOnDemandContentInstaller::ProcessDownloadedChunk(
@@ -1232,6 +1271,35 @@ void FOnDemandContentInstaller::CompleteVerifyRequest(FRequest& Request)
 	}
 
 	OnCompleted(MoveTemp(VerifyResult));
+}
+
+void FOnDemandContentInstaller::CompleteFlushLastAccessRequest(FRequest& Request)
+{
+	const uint64 DurationCycles = FPlatformTime::Cycles64() - Request.StartTimeCycles;
+
+	FOnDemandFlushLastAccessResult Result;
+	Result.Status = Request.ErrorCode == EIoErrorCode::Ok ? FIoStatus::Ok : FIoStatus(Request.ErrorCode, Request.ErrorReason);
+	Result.DurationInSeconds = FPlatformTime::ToSeconds64(DurationCycles);
+
+	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Flush last access request completed, Result='%s', Duration=%d ms"),
+		GetIoErrorText(Result.Status.GetErrorCode()), int32(Result.DurationInSeconds * 1000));
+
+	FOnDemandFlushLastAccessCompleted OnCompleted = MoveTemp(Request.AsFlushLastAccess().OnCompleted);
+	{
+		UE::TUniqueLock Lock(Mutex);
+		if (&Request == CurrentRequest)
+		{
+			CurrentRequest = nullptr;
+		}
+		RequestAllocator.Destroy(&Request);
+	}
+
+	if (!OnCompleted)
+	{
+		return;
+	}
+
+	OnCompleted(MoveTemp(Result));
 }
 
 void FOnDemandContentInstaller::Shutdown()
