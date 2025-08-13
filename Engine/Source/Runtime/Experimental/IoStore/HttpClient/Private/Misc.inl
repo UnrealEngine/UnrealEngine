@@ -431,7 +431,7 @@ static int32 ParseUrl(FAnsiStringView Url, FUrlOffsets& Out)
 // {{{1 buffer .................................................................
 
 ////////////////////////////////////////////////////////////////////////////////
-class alignas(16) FBuffer
+class FBuffer
 {
 public:
 	struct FMutableSection
