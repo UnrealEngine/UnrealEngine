@@ -501,17 +501,21 @@ FOutcome FTlsPeer::Recv(char* Out, int32 MaxSize)
 
 
 ////////////////////////////////////////////////////////////////////////////////
+class FTransaction* CreateTransactOne(FBuffer&);
+
+////////////////////////////////////////////////////////////////////////////////
 class FHttpPeer
 	: public FTlsPeer
 {
 public:
-				FHttpPeer() = default;
-				FHttpPeer(FSocket InSocket, FCertRootsRef Certs=ECertRootsRefType::None, const char* HostName=nullptr);
-	FOutcome	Handshake();
+					FHttpPeer() = default;
+					FHttpPeer(FSocket InSocket, FCertRootsRef Certs=ECertRootsRefType::None, const char* HostName=nullptr);
+	FOutcome		Handshake();
+	FTransaction*	Transact(FBuffer& Buffer);
 
 private:
-	void		AssignProto();
-	int32		Proto = 0;
+	void			AssignProto();
+	int32			Proto = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -550,6 +554,18 @@ void FHttpPeer::AssignProto()
 	{
 		Proto = Negotiated;
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FTransaction* FHttpPeer::Transact(FBuffer& Buffer)
+{
+	if (Proto == 1)
+	{
+		return CreateTransactOne(Buffer);
+	}
+
+	check(!"unsupported");
+	return nullptr;
 }
 
 } // namespace UE::IoStore::HTTP

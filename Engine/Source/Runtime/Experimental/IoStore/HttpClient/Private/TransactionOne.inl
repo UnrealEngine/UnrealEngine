@@ -864,6 +864,15 @@ public:
 	using DetailOne::FBody::FBody;
 };
 
-using FTransaction = FTransactionOne;
+class FTransaction
+	: public FTransactionOne
+{
+	using FTransactionOne::FTransactionOne;
+};
+
+FTransaction* CreateTransactOne(FBuffer& Buffer)
+{
+	return new FTransaction(Buffer);
+}
 
 } // namespace UE::IoStore::HTTP
