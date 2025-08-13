@@ -123,6 +123,10 @@ namespace Audio
 		// Was created manually, not via source buses.
 		bool bIsAutomatic;
 
+#if ENABLE_AUDIO_DEBUG
+		FString BusName;
+#endif // if ENABLE_AUDIO_DEBUG
+
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 		Audio::FEnvelopeFollower EnvelopeFollower;
 		float EnvelopeValues[AUDIO_MIXER_MAX_OUTPUT_CHANNELS];

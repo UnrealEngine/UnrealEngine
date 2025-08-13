@@ -22,6 +22,10 @@
 #include "Sound/QuartzQuantizationUtilities.h"
 #include "Stats/Stats.h"
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+#include "ProfilingDebugging/TraceAuxiliary.h"
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 #include "AudioMixerSourceManager.generated.h"
 
 // Default this to on (it's quite a small memory footprint).
@@ -372,6 +376,22 @@ namespace Audio
 		};
 
 		void AudioMixerThreadCommand(TFunction<void()>&& InFunction, const char* InDebugString = nullptr, bool bInDeferExecution = false);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
+
+		void RegisterAudioBusEnvelopeFollowerCVars();
+		void UnregisterAudioBusEnvelopeFollowerCVars();
+
+		void OnStartAudioBusEnvelopeFollowerCVarChanged(IConsoleVariable* InStartAudioBusEnvelopeFollowerCVar);
+		void OnStopAudioBusEnvelopeFollowerCVarChanged(IConsoleVariable* InStopAudioBusEnvelopeFollowerCVar);
+
+		void StartAudioBusEnvelopeFollowerFromCVar(const uint32 InAudioBusId);
+		void StopAudioBusEnvelopeFollowerFromCVar(const uint32 InAudioBusId);
+
+		IConsoleVariable* StartAudioBusEnvelopeFollowerCVar = nullptr;
+		IConsoleVariable* StopAudioBusEnvelopeFollowerCVar  = nullptr;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		// Critical section to ensure mutating effect chains is thread-safe
 		FCriticalSection EffectChainMutationCriticalSection;
