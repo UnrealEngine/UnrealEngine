@@ -157,6 +157,13 @@ void UMovieGraphBurnInNode::FMovieGraphBurnInPass::Setup(TWeakObjectPtr<UMovieGr
 		return;
 	}
 	CachedBurnInWidgetClass = ParentNodeOnInitialization->BurnInClass.TryLoadClass<UMovieGraphBurnInWidget>();
+
+	// Output-specific burn-ins keep track of what their parent node's instance name is. There can be multiple output-specific burn-ins
+	// on any given branch, so this is needed in order to disambiguate.
+	if (ParentNodeOnInitialization->IsA<UMovieGraphOutputBurnInNode>())
+	{
+		RendererNodeInstanceName = ParentNodeOnInitialization->GetNodeInstanceName();
+	}
 }
 
 TSharedPtr<SWidget> UMovieGraphBurnInNode::FMovieGraphBurnInPass::GetWidget(UMovieGraphWidgetRendererBaseNode* InNodeThisFrame)
@@ -218,6 +225,30 @@ int32 UMovieGraphBurnInNode::FMovieGraphBurnInPass::GetCompositingSortOrder() co
 {
 	// Burn-ins should always appear over all other passes
 	return 100;
+}
+
+UMovieGraphWidgetRendererBaseNode* UMovieGraphBurnInNode::FMovieGraphBurnInPass::GetParentNode(UMovieGraphEvaluatedConfig* InConfig) const
+{
+	// If there's no instance name, fall back to the default behavior.
+	if (RendererNodeInstanceName.IsEmpty())
+	{
+		return FMovieGraphWidgetPass::GetParentNode(InConfig);
+	}
+	
+	constexpr bool bIncludeCDOs = false;
+	TArray<UMovieGraphOutputBurnInNode*> BurnInNodes = InConfig->GetSettingsForBranch<UMovieGraphOutputBurnInNode>(RenderDataIdentifier.RootBranchName, bIncludeCDOs);
+
+	// Find the output-specific burn-in node assigned to this pass.
+	for (UMovieGraphOutputBurnInNode* BurnInNode : BurnInNodes)
+	{
+		if (BurnInNode->GetNodeInstanceName() == RendererNodeInstanceName)
+		{
+			return BurnInNode;
+		}
+	}
+
+	ensureMsgf(false, TEXT("FMovieGraphBurnInPass should not exist without parent node in graph."));
+	return nullptr;
 }
 
 UClass* UMovieGraphBurnInNode::FMovieGraphBurnInPass::GetBurnInClass() const

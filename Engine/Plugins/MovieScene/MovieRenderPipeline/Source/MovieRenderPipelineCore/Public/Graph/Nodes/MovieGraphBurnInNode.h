@@ -60,6 +60,7 @@ protected:
 		virtual TSharedPtr<SWidget> GetWidget(UMovieGraphWidgetRendererBaseNode* InNodeThisFrame) override;
 		virtual void Render(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData) override;
 		virtual int32 GetCompositingSortOrder() const override;
+		virtual UMovieGraphWidgetRendererBaseNode* GetParentNode(UMovieGraphEvaluatedConfig* InConfig) const override;
 
 		/** Gets the burn-in class that this pass will be using. */
 		UClass* GetBurnInClass() const;
@@ -67,6 +68,13 @@ protected:
 	private:
 		TObjectPtr<UMovieGraphBurnInWidget> GetBurnInWidget(UMovieGraphWidgetRendererBaseNode* InNodeThisFrame) const;
 		TSubclassOf<UMovieGraphBurnInWidget> CachedBurnInWidgetClass;
+
+		/**
+		 * If this is an output-specific burn-in (eg, just for JPG), the burn-in renderer node will have a specific instance name. That will
+		 * identify it amongst all of the other output-specific burn-in nodes on the branch (if there are any others). If this is empty, then this
+		 * pass doesn't represent an output-specific burn-in, and is for the legacy burn-in node.
+		 */
+		FString RendererNodeInstanceName;
 	};
 
 private:
