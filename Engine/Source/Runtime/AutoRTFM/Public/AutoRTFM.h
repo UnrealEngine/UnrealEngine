@@ -2,6 +2,12 @@
 
 #pragma once
 
+/**
+ *  AutoRTFM is designed to make it easy to take existing C++ code--even if it was never designed 
+ *  to have any transactional semantics--and make it transactional just by using an alternate compiler.
+ *  For details, see `Engine/Source/Runtime/AutoRTFM/Documentation/README.md`.
+ */ 
+
 // HEADER_UNIT_SKIP - unused warnings
 
 #include "AutoRTFMConstants.h"
