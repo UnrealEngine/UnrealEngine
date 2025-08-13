@@ -1065,7 +1065,8 @@ const UScriptStruct* FIKRetargetFKChainsOp::GetType() const
 
 void FIKRetargetFKChainsOp::PostLoad(const FIKRigObjectVersion::Type InVersion)
 {
-	if (InVersion < FIKRigObjectVersion::MovedChainMappingToFKChainOpSettings)
+	if (InVersion >= FIKRigObjectVersion::OpsOwnChainMapping
+		&& InVersion < FIKRigObjectVersion::MovedChainMappingToFKChainOpSettings)
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		Settings.ChainMapping = ChainMapping_DEPRECATED;
