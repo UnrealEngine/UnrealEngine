@@ -55,7 +55,7 @@ void URevLimiterMotorSimComponent::Update(FAudioMotorSimInputContext& Input, FAu
 			if(bHoldRPMInReverse)
 			{
 				//Force RPM only if throttle is actually being held down
-				if(Input.Throttle < 0)
+				if(Input.Throttle < 0 && RuntimeInfo.Rpm > ReverseMaxRPM)
 				{
 					RuntimeInfo.Rpm = ReverseMaxRPM;
 				}
