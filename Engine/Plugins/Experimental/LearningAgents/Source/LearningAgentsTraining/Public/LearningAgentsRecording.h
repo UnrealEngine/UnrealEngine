@@ -78,6 +78,10 @@ public:
 	UFUNCTION(CallInEditor, Category = "LearningAgents")
 	UE_API void AppendRecording();
 
+	/** Appends all .record files from the specified folder to this recording asset */
+	UFUNCTION(CallInEditor, Category = "LearningAgents", meta = (DisplayName = "Append All Recordings From Folder"))
+	UE_API void AppendAllRecordingsFromFolder();
+
 	/** Load this recording from a file. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (RelativePath))
 	UE_API void LoadRecordingFromFile(const FFilePath& File, const FFilePath& Schema);
@@ -146,6 +150,10 @@ public:
 	/** A schema file. Used in combination with the "AppendRecording" button in the editor. */
 	UPROPERTY(EditInstanceOnly, Category = "LearningAgents")
 	FFilePath SchemaFile;
+
+	/** A folder containing .record files to load. Used in combination with the "Append All Recordings From Folder" button in the editor.*/
+	UPROPERTY(EditInstanceOnly, Category = "LearningAgents")
+	FDirectoryPath RecordingFolder;
 
 	/** Set of records. */
 	UPROPERTY(EditInstanceOnly, Category = "LearningAgents")

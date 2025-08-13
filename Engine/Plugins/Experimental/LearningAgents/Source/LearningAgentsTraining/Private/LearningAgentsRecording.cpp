@@ -6,6 +6,7 @@
 
 #include "UObject/Package.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
@@ -125,6 +126,39 @@ void ULearningAgentsRecording::LoadRecordingFromFile(const FFilePath& File, cons
 	{
 		UE_LOG(LogLearning, Error, TEXT("%s: Failed to load recording. File not found: \"%s\""), *GetName(), *File.FilePath);
 	}
+}
+
+void ULearningAgentsRecording::AppendAllRecordingsFromFolder()
+{
+	if (RecordingFolder.Path.IsEmpty())
+	{
+		UE_LOG(LogLearning, Error, TEXT("%s: RecordingFolder path is empty."), *GetName());
+		return;
+	}
+
+	IFileManager& FileManager = IFileManager::Get();
+	TArray<FString> FileNames;
+	const FString SearchPath = FPaths::ConvertRelativePathToFull(RecordingFolder.Path) / TEXT("*.record");
+	FileManager.FindFiles(FileNames, *SearchPath, true, false); // only record files
+
+	if (FileNames.Num() == 0)
+	{
+		UE_LOG(LogLearning, Warning, TEXT("%s: No .record files found in folder: %s"), *GetName(), *RecordingFolder.Path);
+		return;
+	}
+
+	for (const FString& FileName : FileNames)
+	{
+		const FString FullPath = FPaths::Combine(RecordingFolder.Path, FileName);
+		ULearningAgentsRecording* TempRecording = NewObject<ULearningAgentsRecording>(this);
+		FFilePath FilePath;
+		FilePath.FilePath = FullPath;
+
+		TempRecording->LoadRecordingFromFile(FilePath, SchemaFile);
+		Records.Append(TempRecording->Records);
+	}
+
+	ForceMarkDirty();
 }
 
 void ULearningAgentsRecording::SaveRecordingToFile(const FFilePath& File) const
