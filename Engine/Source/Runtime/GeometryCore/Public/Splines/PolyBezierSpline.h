@@ -1927,11 +1927,15 @@ private:
 		}
 		else if (bAppendToEnd)
 		{
-			this->InsertKnot( FKnot(Base::PairKnots.Last().Value + SegmentLength, this->bClampEnds ? this->GetDegree() : 1));
+			const float LastParameter = Base::PairKnots.Last().Value;
+			const float NextParameter = FMath::Max(LastParameter + SegmentLength, std::nextafter(LastParameter, std::numeric_limits<float>::infinity()));
+			this->InsertKnot( FKnot(NextParameter, this->bClampEnds ? this->GetDegree() : 1));
 		}
 		else if (bPrependToStart)
 		{
-			this->InsertKnot( FKnot(Base::PairKnots[SegmentIndex].Value - SegmentLength, this->bClampEnds ? this->GetDegree() : 1));
+			const float FirstParameter = Base::PairKnots[0].Value;
+			const float NextParameter = FMath::Min(FirstParameter - SegmentLength, std::nextafter(FirstParameter, -std::numeric_limits<float>::infinity()));
+			this->InsertKnot( FKnot(NextParameter, this->bClampEnds ? this->GetDegree() : 1));
 		}
 	
 		this->ApplyClampedKnotsMultiplicity();
