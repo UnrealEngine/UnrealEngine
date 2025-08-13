@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <type_traits>
 #include "Containers/ContainersFwd.h"
 #include "Elements/Framework/TypedElementQueryCapabilities.h"
 #include "Elements/Framework/TypedElementQueryFunctionArgumentTypes.h"
@@ -33,6 +34,12 @@ namespace UE::Editor::DataStorage::Queries
 		VerifyColumns = 1 << 0,
 	};
 	ENUM_CLASS_FLAGS(EFunctionCallConfig);
+
+	template<typename T>
+	concept FunctionType =
+		requires { &std::remove_reference_t<T>::operator(); }			// non-generic lambdas & single-operator() functors
+		|| std::is_function_v<std::remove_pointer_t<std::decay_t<T>>>	// functions, function pointers & function references
+		|| std::is_member_function_pointer_v<std::decay_t<T>>;			// member function pointers
 
 	/** Storage for a function that can be used as part of a query.  */
 	template<typename ReturnType>
@@ -94,8 +101,12 @@ namespace UE::Editor::DataStorage::Queries
 		}
 	};
 
-	template<typename ReturnType, typename FunctionType>
-	TQueryFunction<ReturnType> BuildQueryFunction(FunctionType&& Function);
+	template<typename Return, FunctionType Function>
+	TQueryFunction<Return> BuildQueryFunction(Function&& Callback);
+
+	template<typename Return, FunctionType Function>
+	TQueryFunction<void> BuildQueryFunction(TResult<Return>& Result, Function&& Callback);
+
 } // namespace UE::Editor::DataStorage::Queries
 
 #include "Elements/Framework/TypedElementQueryFunctions.inl"

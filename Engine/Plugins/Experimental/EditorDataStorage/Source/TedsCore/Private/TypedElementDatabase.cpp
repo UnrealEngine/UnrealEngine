@@ -1280,6 +1280,26 @@ UE::Editor::DataStorage::FQueryResult UEditorDataStorage::RunQuery(
 	}
 }
 
+UE::Editor::DataStorage::FQueryResult UEditorDataStorage::RunQuery(
+	UE::Editor::DataStorage::QueryHandle Query,
+	UE::Editor::DataStorage::ERunQueryFlags Flags,
+	const UE::Editor::DataStorage::Queries::TQueryFunction<void>& Callback)
+{
+	using namespace UE::Editor::DataStorage;
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(TEDS.RunQuery);
+
+	if (ActiveEditorEntityManager)
+	{
+		return Environment->GetQueryStore().RunQuery(*ActiveEditorEntityManager, *Environment, 
+			FExtendedQueryStore::Handle(Query), Flags, Callback);
+	}
+	else
+	{
+		return FQueryResult();
+	}
+}
+
 void UEditorDataStorage::ActivateQueries(FName ActivationName)
 {
 	if (ActiveEditorEntityManager)

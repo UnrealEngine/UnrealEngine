@@ -126,6 +126,11 @@ namespace UE::Editor::DataStorage
 			Unsupported,
 			/** The provided query is no longer available. */
 			Unavailable,
+			/** 
+			 * The provided callback is not compatible with the query. This can be due to missing columns in the selection or the access
+			 * to a column is more restricted than the callback requests.
+			 */
+			Incompatible,
 			/** One or more dependencies declared on the query could not be retrieved. */
 			MissingDependency
 		};

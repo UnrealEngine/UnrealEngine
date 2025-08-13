@@ -7,6 +7,7 @@
 #include "MassEntityView.h"
 #include "MassExecutionContext.h"
 #include "Queries/TypedElementExtendedQueryStore.h"
+#include "Queries/TypedElementQueryContext_MassForwarder.h"
 #include "StructUtils/StructTypeBitSet.h"
 #include "TypedElementDatabase.h"
 #include "TypedElementDatabaseEnvironment.h"
@@ -1613,6 +1614,53 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 				// No need to cache any subsystem dependencies as these are not accessible from a direct query.
 				FMassDirectContextForwarder QueryContext(Context, Environment, Description);
 				Callback(Description, QueryContext);
+				Result.Count += Context.GetNumEntities();
+			};
+		if (EnumHasAnyFlags(ExecutionFlags, EDirectQueryExecutionFlags::ParallelizeChunks))
+		{
+			FMassEntityQuery::EParallelExecutionFlags Mode =
+				EnumHasAnyFlags(ExecutionFlags, EDirectQueryExecutionFlags::AutoBalanceParallelChunkProcessing)
+				? FMassEntityQuery::EParallelExecutionFlags::AutoBalance
+				: FMassEntityQuery::EParallelExecutionFlags::Default;
+			NativeQuery.ParallelForEachEntityChunk(Context, ExecuteFunction, Mode);
+		}
+		else
+		{
+			NativeQuery.ForEachEntityChunk(Context, ExecuteFunction);
+		}
+		Context.FlushDeferred();
+	}
+	else
+	{
+		Result.Completed = FQueryResult::ECompletion::Unsupported;
+	}
+	return Result;
+}
+
+UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
+	UE::Editor::DataStorage::Queries::TQueryFunction<void>& Callback,
+	UE::Editor::DataStorage::FQueryDescription& Description,
+	FMassEntityQuery& NativeQuery,
+	FMassEntityManager& EntityManager,
+	UE::Editor::DataStorage::FEnvironment& Environment,
+	UE::Editor::DataStorage::EDirectQueryExecutionFlags ExecutionFlags)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	FQueryResult Result;
+	Result.Completed = FQueryResult::ECompletion::Fully;
+
+	if (EnumHasAnyFlags(ExecutionFlags, EDirectQueryExecutionFlags::AllowBoundQueries) || !Description.Callback.Function)
+	{
+		FMassExecutionContext Context(EntityManager);
+		auto ExecuteFunction = [&Result, &Callback, &Description, &Environment](FMassExecutionContext& Context)
+			{
+				using namespace Processors::Private;
+				// No need to cache any subsystem dependencies as these are not accessible from a direct query.
+				QueryContext_MassForwarder QueryContext(Context);
+				// This assumes that there already has been a check that the provided function is compatible with the query.
+				Callback.Call(QueryContext, QueryContext.GetContextImplementation());
 				Result.Count += Context.GetNumEntities();
 			};
 		if (EnumHasAnyFlags(ExecutionFlags, EDirectQueryExecutionFlags::ParallelizeChunks))

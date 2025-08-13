@@ -176,6 +176,8 @@ public:
 	UE_API virtual UE::Editor::DataStorage::FQueryResult RunQuery(UE::Editor::DataStorage::QueryHandle Query, UE::Editor::DataStorage::DirectQueryCallbackRef Callback) override;
 	UE_API virtual UE::Editor::DataStorage::FQueryResult RunQuery(UE::Editor::DataStorage::QueryHandle Query, UE::Editor::DataStorage::EDirectQueryExecutionFlags Flags,
 		UE::Editor::DataStorage::DirectQueryCallbackRef Callback) override;
+	UE_API virtual UE::Editor::DataStorage::FQueryResult RunQuery(UE::Editor::DataStorage::QueryHandle Query, UE::Editor::DataStorage::ERunQueryFlags Flags,
+		const UE::Editor::DataStorage::Queries::TQueryFunction<void>& Callback) override;
 	UE_API virtual void ActivateQueries(FName ActivationName) override;
 	
 	UE_API virtual UE::Editor::DataStorage::RowHandle LookupMappedRow(

@@ -388,6 +388,18 @@ namespace UE::Editor::DataStorage
 						Result = FTypedElementQueryProcessorData::Execute(
 							Callback, QueryData->Description, QueryData->NativeQuery, EntityManager, Environment, DirectExecutionFlags);
 					}
+					else if constexpr (std::is_same_v<CallbackReference, Queries::TQueryFunction<void>>)
+					{
+						if (CheckCompatibility(QueryData->Description, Callback))
+						{
+							Result = FTypedElementQueryProcessorData::Execute(
+								Callback, QueryData->Description, QueryData->NativeQuery, EntityManager, Environment, DirectExecutionFlags);
+						}
+						else
+						{
+							Result.Completed = FQueryResult::ECompletion::Incompatible;
+						}	
+					}
 					else
 					{
 						Result = FTypedElementQueryProcessorData::Execute(
@@ -422,6 +434,13 @@ namespace UE::Editor::DataStorage
 		DirectQueryCallbackRef Callback)
 	{
 		return RunQueryCallbackCommon(EntityManager, Environment, nullptr, Query, DirectExecutionFlags, Callback);
+	}
+
+	FQueryResult FExtendedQueryStore::RunQuery(FMassEntityManager& EntityManager,
+		FEnvironment& Environment, Handle Query, ERunQueryFlags Flags,
+		const Queries::TQueryFunction<void>& Callback)
+	{
+		return RunQueryCallbackCommon(EntityManager, Environment, nullptr, Query, static_cast<EDirectQueryExecutionFlags>(Flags), Callback);
 	}
 	
 	FQueryResult FExtendedQueryStore::RunQuery(FMassEntityManager& EntityManager,
@@ -1282,5 +1301,27 @@ namespace UE::Editor::DataStorage
 		{
 			QueryData.NativeQuery.Clear();
 		}
+	}
+
+	bool FExtendedQueryStore::CheckCompatibility(const FQueryDescription& QueryDescription, const Queries::TQueryFunction<void> QueryCallback) const
+	{
+		for (const UScriptStruct* Column : QueryCallback.ConstColumnTypes)
+		{
+			if (int32 Index = QueryDescription.SelectionTypes.Find(Column);
+				Index == INDEX_NONE || QueryDescription.SelectionAccessTypes[Index] == EQueryAccessType::OptionalReadOnly)
+			{
+				return false;
+			}
+		}
+
+		for (const UScriptStruct* Column : QueryCallback.MutableColumnTypes)
+		{
+			if (int32 Index = QueryDescription.SelectionTypes.Find(Column);
+				Index == INDEX_NONE || QueryDescription.SelectionAccessTypes[Index] != EQueryAccessType::ReadWrite)
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 } // namespace UE::Editor::DataStorage

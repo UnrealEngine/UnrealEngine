@@ -349,6 +349,23 @@ namespace UE::Editor::DataStorage
 	};
 	ENUM_CLASS_FLAGS(EDirectQueryExecutionFlags);
 
+	// For now this is an exact mirror of EDirectQueryExecutionFlags (except deprecated flags) in order to separate the old and the new 
+	// query callbacks/context. Please keep both in sync until the old query callbacks/context has been fully deprecated.
+	enum class ERunQueryFlags : uint32
+	{
+		Default = 0, //< No settings, use the default behavior.
+		ParallelizeChunks = 1 << 0, //< If set, each chunk is processed on a separate thread.
+		/*
+		 * Requires ParallelizeChunks to be set.
+		 * If set together with ParallelizeChunks, each chunk will be scheduled individually. This allows work to be better
+		 * distributed among threads, but comes at additional scheduling cost. Add this flag if the processing time per chunk varies.
+		 */
+		AutoBalanceParallelChunkProcessing = 1 << 1,
+		IgnoreActiveState = 1 << 2, //< If set, a direct call will not check activatable queries if they're set.
+		AllowBoundQueries = 1 << 3, //< Stops checking if queries are bound when set, otherwise bound queries will assert.
+	};
+	ENUM_CLASS_FLAGS(ERunQueryFlags);
+
 	/**
 	 * Interface to be provided to query callbacks that are directly called through RunQuery from outside a query callback.
 	 */
