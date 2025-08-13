@@ -408,6 +408,7 @@ uint32 GetTypeHash(const FGeneratedKey& Key)
 	//Hash = HashCombine(Hash, GetTypeHash(Key.MeshMorphStack)); // Does not support array
 	Hash = HashCombine(Hash, GetTypeHash(Key.bOnlyConnectedLOD));
 	Hash = HashCombine(Hash, GetTypeHash(Key.CurrentMeshComponent));
+	Hash = HashCombine(Hash, GetTypeHash(Key.ReferenceTextureSize));
 
 	for (int32 MacroIndex = 0; MacroIndex < Key.MacroContext.Num(); ++MacroIndex)
 	{

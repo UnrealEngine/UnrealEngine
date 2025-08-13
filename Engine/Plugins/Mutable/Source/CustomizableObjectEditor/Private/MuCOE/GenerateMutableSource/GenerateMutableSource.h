@@ -164,6 +164,8 @@ public:
 
 	/** Pointer to control if this is a node inside a Mutable Macro. */
 	TArray<const UCustomizableObjectNodeMacroInstance*> MacroContext;
+
+	int32 ReferenceTextureSize = -1;
 };
 
 
