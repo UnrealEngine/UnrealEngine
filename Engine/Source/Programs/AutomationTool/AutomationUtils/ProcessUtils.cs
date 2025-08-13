@@ -544,7 +544,7 @@ namespace AutomationTool
 
 				if (bProcTerminated)
 				{
-					Proc?.WaitForExit();
+					Proc?.WaitForExit(30000);
 				}
 
 				if (!bProcTerminated)
@@ -567,7 +567,7 @@ namespace AutomationTool
 			}
 
 			// wait until the process terminates
-			Proc?.WaitForExit();
+			Proc?.WaitForExit(30000);
 
 			lock (ProcSyncObject)
 			{
