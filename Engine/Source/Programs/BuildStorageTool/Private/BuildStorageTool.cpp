@@ -31,6 +31,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "ZenServiceInstanceManager.h"
 #include "BuildServiceInstanceManager.h"
+#include "Version/AppVersionDefines.h"
 
 #if PLATFORM_WINDOWS
 #include "Runtime/Launch/Resources/Windows/Resource.h"
@@ -242,11 +243,13 @@ private:
 	FText GetWindowTitle()
 	{
 		FText ToolName = LOCTEXT("WindowTitle", "Unreal Build Storage Tool");
+#if defined(BUILD_STORAGE_TOOL_CHANGELIST_STRING)
 		FBuildVersion CurrentBuildVersion;
 		if (FBuildVersion::TryRead(FBuildVersion::GetDefaultFileName(), CurrentBuildVersion))
 		{
-			return FText::Format(LOCTEXT("WindowTitle_VersionFormat", "{0} ({1})"), ToolName, FText::AsNumber(CurrentBuildVersion.Changelist, &FNumberFormattingOptions::DefaultNoGrouping()));
+			return FText::Format(LOCTEXT("WindowTitle_VersionFormat", "{0} ({1})"), ToolName, FText::FromString(BUILD_STORAGE_TOOL_CHANGELIST_STRING));
 		}
+#endif
 		return ToolName;
 	}
 
