@@ -310,6 +310,9 @@ public:
 	//UObject Interface Begin
 	NIAGARA_API virtual void PostInitProperties() override;
 	NIAGARA_API virtual void PostLoad() override;
+#if WITH_EDITOR
+	NIAGARA_API virtual bool CanEditChange(const FProperty* InProperty) const override;
+#endif //WITH_EDITOR
 #if WITH_EDITORONLY_DATA
 	NIAGARA_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
@@ -406,6 +409,9 @@ public:
 
 	// The text to display in the niagara stack widget under the renderer section
 	NIAGARA_API virtual FText GetWidgetDisplayName() const;
+
+	NIAGARA_API bool SupportsEmitterMode() const;
+	NIAGARA_API ENiagaraRendererSourceDataMode ValidateSourceMode(ENiagaraRendererSourceDataMode InSourceMode) const;
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_NIAGARA_RENDERER_DEBUGDRAW

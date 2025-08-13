@@ -160,6 +160,8 @@ void UNiagaraSpriteRendererProperties::PostLoad()
 	}
 
 #if WITH_EDITORONLY_DATA
+	SourceMode = ValidateSourceMode(SourceMode);
+
 	if (MaterialUserParamBinding.Parameter.GetType().GetClass() != UMaterialInterface::StaticClass())
 	{
 		FNiagaraTypeDefinition MaterialDef(UMaterialInterface::StaticClass());

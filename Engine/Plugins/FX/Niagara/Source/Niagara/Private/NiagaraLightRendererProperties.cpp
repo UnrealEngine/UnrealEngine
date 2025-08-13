@@ -64,6 +64,7 @@ void UNiagaraLightRendererProperties::PostLoad()
 	Super::PostLoad();
 	
 #if WITH_EDITORONLY_DATA
+	SourceMode = ValidateSourceMode(SourceMode);
 	ChangeToPositionBinding(PositionBinding);
 #endif
 	PostLoadBindings(ENiagaraRendererSourceDataMode::Particles);

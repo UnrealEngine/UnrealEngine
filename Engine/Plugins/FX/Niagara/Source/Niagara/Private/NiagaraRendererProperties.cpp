@@ -959,6 +959,17 @@ FText UNiagaraRendererProperties::GetWidgetDisplayName() const
 	return GetClass()->GetDisplayNameText();
 }
 
+bool UNiagaraRendererProperties::SupportsEmitterMode() const
+{
+	FVersionedNiagaraEmitter VersionedEmitter = GetOuterEmitter();
+	return VersionedEmitter.Emitter != nullptr;
+}
+
+ENiagaraRendererSourceDataMode UNiagaraRendererProperties::ValidateSourceMode(ENiagaraRendererSourceDataMode InSourceMode) const
+{
+	return SupportsEmitterMode() ? InSourceMode : ENiagaraRendererSourceDataMode::Particles;
+}
+
 #if WITH_NIAGARA_RENDERER_DEBUGDRAW
 bool UNiagaraRendererProperties::SupportsDebugDraw() const
 {
@@ -1256,6 +1267,31 @@ void UNiagaraRendererProperties::PostLoad()
 	}
 #endif
 }
+
+#if WITH_EDITOR
+bool UNiagaraRendererProperties::CanEditChange(const FProperty* InProperty) const
+{
+	if (!Super::CanEditChange(InProperty))
+	{
+		return false;
+	}
+
+	if (InProperty != nullptr)
+	{
+		static const FName NAME_SourceMode("SourceMode");
+		if (InProperty->GetFName() == NAME_SourceMode)
+		{
+			const FEnumProperty* EnumProperty = CastField<const FEnumProperty>(InProperty);
+			if (EnumProperty && EnumProperty->GetEnum() == StaticEnum<ENiagaraRendererSourceDataMode>())
+			{
+				return SupportsEmitterMode();
+			}
+		}
+	}
+
+	return true;
+}
+#endif //WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
 
