@@ -4,7 +4,6 @@
 #include "ActiveSoundUpdateInterface.h"
 #include "AudioCompressionSettingsUtils.h"
 #include "AudioDecompress.h"
-#include "AudioDeviceTrace.h"
 #include "AudioEffect.h"
 #include "AudioPluginUtilities.h"
 #include "Audio/AudioDebug.h"
@@ -277,15 +276,6 @@ UE_TRACE_EVENT_BEGIN(Audio, VirtualLoopStopOrRealize)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
 UE_TRACE_EVENT_END()
-
-// Audio Insights Event Log built-in event types
-namespace Audio::Trace::EventLog::ID
-{
-	const FString PlayFailedNotPlayable = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PlayFailedNotPlayable", "Play Failed : Not playable").ToString();
-	const FString PlayFailedOutOfRange = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PlayFailedOutOfRange", "Play Failed : Out of range").ToString();
-	const FString PlayFailedDebugFiltered = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PlayFailedDebugFiltered", "Play Failed : Debug filtered").ToString();
-	const FString PlayFailedConcurrency = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PlayFailedConcurrency", "Play Failed : Concurrency").ToString();
-}
 
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 

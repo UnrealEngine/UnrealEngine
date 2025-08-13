@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Views/AudioEventLogDashboardViewFactory.h"
 
-//#include "AudioDeviceTrace.h"
 #include "AudioEventLogEditorCommands.h"
 #include "AudioInsightsModule.h"
 #include "AudioInsightsStyle.h"
@@ -92,10 +91,10 @@ namespace UE::Audio::Insights
 			{
 				CategoryPlayErrors,
 				{
-					//ID::PlayFailedNotPlayable,
-					//ID::PlayFailedOutOfRange,
-					//ID::PlayFailedDebugFiltered,
-					//ID::PlayFailedConcurrency,
+					ID::PlayFailedNotPlayable,
+					ID::PlayFailedOutOfRange,
+					ID::PlayFailedDebugFiltered,
+					ID::PlayFailedConcurrency,
 				}
 			},
 

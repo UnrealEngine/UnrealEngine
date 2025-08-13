@@ -48,6 +48,12 @@ namespace Audio::Trace::EventLog::ID
 	extern AUDIOMIXERCORE_API const FString PlayRequestSound2D;
 	extern AUDIOMIXERCORE_API const FString PlayRequestSlateSound;
 	
+	// Active Sound : Playing Audio Failures
+	extern AUDIOMIXERCORE_API const FString PlayFailedNotPlayable;
+	extern AUDIOMIXERCORE_API const FString PlayFailedOutOfRange;
+	extern AUDIOMIXERCORE_API const FString PlayFailedDebugFiltered;
+	extern AUDIOMIXERCORE_API const FString PlayFailedConcurrency;
+
 	extern AUDIOMIXERCORE_API const FString StopRequestActiveSound;
 	extern AUDIOMIXERCORE_API const FString StopRequestSoundsUsingResource;
 	extern AUDIOMIXERCORE_API const FString StopRequestConcurrency;
