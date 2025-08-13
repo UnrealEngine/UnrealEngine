@@ -2557,6 +2557,10 @@ void USmartObjectSubsystem::FindSlotsInternal(const FSmartObjectHandle Handle, c
 	// This could be improved to cache results between a single query against multiple instances of the same definition
 	TArray<int32> ValidSlotIndices;
 	FindMatchingSlotDefinitionIndicesInternal(Definition, Filter, ValidSlotIndices);
+	if (ValidSlotIndices.IsEmpty())
+	{
+		return;
+	}
 
 	FWorldConditionContextData ConditionContextData;
 	ConditionContextData.SetSchema(*Definition.GetWorldConditionSchema());
