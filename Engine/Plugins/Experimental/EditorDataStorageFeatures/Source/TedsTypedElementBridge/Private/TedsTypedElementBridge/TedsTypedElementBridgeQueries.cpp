@@ -3,7 +3,7 @@
 #include "TedsTypedElementBridge/TedsTypedElementBridgeQueries.h"
 
 #include "TedsTypedElementBridge/TedsTypedElementBridgeCapabilities.h"
-#include "TedsTypedElementBridge/TedsTypedElementBridgeColumns.h"
+#include "Elements/Columns/TypedElementHandleColumn.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
@@ -16,7 +16,7 @@
 
 namespace UE::Editor::DataStorage::Compatibility::Private
 {
-	bool bBridgeEnabled = false;
+	bool bBridgeEnabled = true;
 	FAutoConsoleVariableRef CVarBridgeEnabled(
 		TEXT("TEDS.TypedElementBridge.Enable"),
 		bBridgeEnabled,
@@ -106,7 +106,7 @@ void UTypedElementBridgeDataStorageFactory::HandleOnEnabled(IConsoleVariable* CV
 	else
 	{
 		Compatibility::OnTypedElementBridgeEnabled().Broadcast(bIsEnabled);
-		UnregisterQuery_NewUObject(*DataStorage);
 		CleanupTypedElementColumns(*DataStorage);
+		UnregisterQuery_NewUObject(*DataStorage);
 	}
 }

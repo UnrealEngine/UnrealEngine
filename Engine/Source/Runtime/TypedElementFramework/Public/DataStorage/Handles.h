@@ -47,6 +47,11 @@ struct FTedsRowHandle
 		RowHandle = InRowHandle;
 		return *this;
 	}
+
+	bool IsValid() const
+	{
+		return RowHandle != UE::Editor::DataStorage::InvalidRowHandle;
+	}
 		
 	friend uint32 GetTypeHash(const FTedsRowHandle& Key)
 	{

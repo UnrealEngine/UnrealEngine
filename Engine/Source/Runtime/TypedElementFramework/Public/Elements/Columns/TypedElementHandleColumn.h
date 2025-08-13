@@ -1,11 +1,11 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "DataStorage/CommonTypes.h"
 #include "Elements/Framework/TypedElementHandle.h"
 
-#include "TedsTypedElementBridgeColumns.generated.h"
+#include "TypedElementHandleColumn.generated.h"
 
 // A column which contains a TypedElementHandle from the TypedElementFramework
 // Prefer to use the namespaced alias when referencing in code - UE::Editor::DataStorage::Compatibility::FTypedElementColumn

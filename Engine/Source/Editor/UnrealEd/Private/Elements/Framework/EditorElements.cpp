@@ -31,6 +31,8 @@
 #include "Logging/LogMacros.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectNameEditSinkRegistry.h"
+#include "Elements/Actor/ActorElementTedsTypedElementBridgeInterface.h"
+#include "Elements/Interfaces/TedsTypedElementBridgeInterface.h"
 #include "Templates/SharedPointer.h"
 #include "Trace/Detail/Channel.h"
 #include "UObject/UObjectGlobals.h"
@@ -54,6 +56,7 @@ void RegisterEditorActorElements()
 	Registry->RegisterElementInterface<ITypedElementWorldInterface>(NAME_Actor, NewObject<UActorElementEditorWorldInterface>(), /*bAllowOverride*/true);
 	Registry->RegisterElementInterface<ITypedElementSelectionInterface>(NAME_Actor, NewObject<UActorElementEditorSelectionInterface>(), /*bAllowOverride*/true);
 	Registry->RegisterElementInterface<ITypedElementAssetDataInterface>(NAME_Actor, NewObject<UActorElementEditorAssetDataInterface>(), /*bAllowOverride*/true);
+	Registry->RegisterElementInterface<ITedsTypedElementBridgeInterface>(NAME_Actor, NewObject<UActorElementTedsTypedElementBridgeInterface>());
 }
 
 void RegisterEditorComponentElements()
