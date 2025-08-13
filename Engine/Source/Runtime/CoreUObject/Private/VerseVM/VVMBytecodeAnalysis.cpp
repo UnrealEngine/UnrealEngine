@@ -872,33 +872,11 @@ struct FFact
 {
 	ReachingResumptions::FFact ReachingResumptions;
 
-	const TArray<FBitArray>& GetRegisters() const
-	{
-		return Registers;
-	}
+	// Indexed by failure context `Id`.  The `FBitArray` represents registers
+	// from dominating `Reset`s.
+	mutable TArray<FBitArray> Registers;
 
 	TArray<FBitArray>& GetRegisters(int32 Num)
-	{
-		return GetRegistersImpl(Num);
-	}
-
-	const FBitArray& GetRegisters(FFailureContextId Id) const
-	{
-		return GetRegistersImpl(Id);
-	}
-
-	FBitArray& GetRegisters(const FFailureContext* FailureContext)
-	{
-		return GetRegistersImpl(FailureContext);
-	}
-
-	const FBitArray& GetRegisters(const FFailureContext* FailureContext) const
-	{
-		return GetRegistersImpl(FailureContext);
-	}
-
-private:
-	TArray<FBitArray>& GetRegistersImpl(int32 Num) const
 	{
 		if (Num > Registers.Num())
 		{
@@ -907,17 +885,17 @@ private:
 		return Registers;
 	}
 
-	FBitArray& GetRegistersImpl(FFailureContextId Id) const
+	int32 GetRegistersIndex(FFailureContextId Id) const
 	{
 		auto Index = Id.Id + 1;
 		if (Index >= Registers.Num())
 		{
 			Registers.SetNum(Index + 1);
 		}
-		return Registers[Index];
+		return Index;
 	}
 
-	FBitArray& GetRegistersImpl(const FFailureContext* FailureContext) const
+	int32 GetRegistersIndex(const FFailureContext* FailureContext) const
 	{
 		uint32 Index;
 		if (FailureContext)
@@ -932,12 +910,8 @@ private:
 		{
 			Registers.SetNum(Index + 1);
 		}
-		return Registers[Index];
+		return Index;
 	}
-
-	// Indexed by failure context `Id`.  The `FBitArray` represents registers
-	// from dominating `Reset`s.
-	mutable TArray<FBitArray> Registers;
 };
 
 static bool Intersection(FBitArray& Left, const FBitArray& Right)
@@ -974,7 +948,7 @@ static bool Join(FFact& Left, const FFact& Right)
 {
 	bool bChanged = false;
 	bChanged |= Join(Left.ReachingResumptions, Right.ReachingResumptions);
-	const auto& RightRegisters = Right.GetRegisters();
+	const auto& RightRegisters = Right.Registers;
 	auto Last = RightRegisters.Num();
 	auto& LeftRegisters = Left.GetRegisters(Last);
 	for (decltype(Last) I = 0; I != Last; ++I)
@@ -986,22 +960,23 @@ static bool Join(FFact& Left, const FFact& Right)
 
 static void Analyze(VProcedure& Procedure, FCFG& CFG, FOp& Op, FFact& Fact)
 {
-	FBitArray& Registers = Fact.GetRegisters(CFG.FindCurrentFailureContext(Procedure.BytecodeOffset(Op)));
+	int32 FailureContextIndex = Fact.GetRegistersIndex(CFG.FindCurrentFailureContext(Procedure.BytecodeOffset(Op)));
 	if (Analyze(Procedure, CFG, Op, Fact.ReachingResumptions))
 	{
 		// The following instruction represents a resumption point.
-		Registers.Empty();
+		Fact.Registers[FailureContextIndex].Empty();
 	}
 	auto HandleOp = [](FOp&) {
 	};
 	// Add `Op.Dest` to this failure context's dominance information.
 	auto HandleOpReset = [&](FOpReset& Op) {
-		Add(Registers, Op.Dest.Index);
+		Add(Fact.Registers[FailureContextIndex], Op.Dest.Index);
 	};
 	// Commit out the dominance information from the ending failure context to
 	// the enclosing failure context.
 	auto HandleOpEndFailureContext = [&](FOpEndFailureContext& Op) {
-		Registers = Fact.GetRegisters(Op.Id);
+		int32 EndingFailureContextIndex = Fact.GetRegistersIndex(Op.Id);
+		Fact.Registers[FailureContextIndex] = Fact.Registers[EndingFailureContextIndex];
 	};
 	DispatchOp(Op, FOverloaded{HandleOp, HandleOpReset, HandleOpEndFailureContext});
 }
@@ -1024,7 +999,9 @@ static bool Transform(VProcedure& Procedure, FCFG& CFG, FOp& Op, const FFact& Fa
 		return false;
 	};
 	auto HandleOpReset = [&](FOpReset& Op) {
-		if (!Contains(Fact.GetRegisters(CFG.FindCurrentFailureContext(Procedure.BytecodeOffset(Op))), Op.Dest.Index))
+		FFailureContext* FailureContext = CFG.FindCurrentFailureContext(Procedure.BytecodeOffset(Op));
+		int32 FailureContextIndex = Fact.GetRegistersIndex(FailureContext);
+		if (!Contains(Fact.Registers[FailureContextIndex], Op.Dest.Index))
 		{
 			for (uint32 BytecodeOffset : Fact.ReachingResumptions.BytecodeOffsets)
 			{
