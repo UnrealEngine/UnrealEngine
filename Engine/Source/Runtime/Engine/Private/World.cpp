@@ -331,6 +331,25 @@ namespace UE::Private::World
 			}
 		}
 	}
+
+	int32 GetLocalPlayerIdentifier(FURL& InUrl)
+	{
+		if (const TCHAR* LocalPlayerIdStr = InUrl.GetOption(TEXT("LocalPlayerId="), nullptr))
+		{
+			TCHAR* EndStr = nullptr;
+			uint32 LocalPlayerId = FCString::Strtoi(LocalPlayerIdStr, &EndStr, 10);
+			if (LocalPlayerIdStr != EndStr)
+			{
+				return LocalPlayerId;
+			}
+			else
+			{
+				UE_LOG(LogNet, Warning, TEXT("Invalid local player id."));
+			}
+		}
+
+		return 0;
+	}
 }
 
 namespace UE::Gameplay::CVars
@@ -7057,6 +7076,26 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 #endif
 		switch (MessageType)
 		{
+			case NMT_CloseChildConnection:
+			{
+				int32 NetPlayerIndexToClose;
+				if (FNetControlMessage<NMT_CloseChildConnection>::Receive(Bunch, NetPlayerIndexToClose))
+				{
+					UE_LOG(LogNet, Log, TEXT("Received NMT_CloseChildConnection with NetPlayerIndex %d on the client"), NetPlayerIndexToClose);
+
+					if (UChildConnection* ChildConnection = Connection->GetChildConnectionWithNetPlayerIndex(NetPlayerIndexToClose))
+					{		
+						// The client shouldn't destroy actors as it will be done by the server.
+						ChildConnection->CloseAndRemoveChild(UE::Net::ECloseChildFlags::None);
+					}
+					else
+					{
+						UE_LOG(LogNet, Warning, TEXT("Unable to find a child connection matching NetPlayerIndex %d"), NetPlayerIndexToClose);
+					}
+				}
+				break;
+			}
+
 			case NMT_Failure:
 			{
 				// our connection attempt failed for some reason, for example a synchronization mismatch (bad GUID, etc) or because the server rejected our join attempt (too many players, etc)
@@ -7132,6 +7171,25 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 		
 		switch (MessageType)
 		{
+			case NMT_CloseChildConnection:
+			{
+				int32 NetPlayerIndexToClose;
+				if (FNetControlMessage<NMT_CloseChildConnection>::Receive(Bunch, NetPlayerIndexToClose))
+				{
+					UE_LOG(LogNet, Log, TEXT("Received NMT_CloseChildConnection with NetPlayerIndex %d on the server"), NetPlayerIndexToClose);
+
+					if (UChildConnection* ChildConnection = Connection->GetChildConnectionWithNetPlayerIndex(NetPlayerIndexToClose))
+					{		
+						ChildConnection->CloseAndRemoveChild(UE::Net::ECloseChildFlags::DestroyActors);
+					}
+					else
+					{
+						UE_LOG(LogNet, Warning, TEXT("Unable to find a child connection matching NetPlayerIndex %d"), NetPlayerIndexToClose);
+					}
+				}
+				break;
+			}
+
 			case NMT_Hello:
 			{
 				uint8 IsLittleEndian = 0;
@@ -7526,20 +7584,24 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 						FActorSpawnParameters SpawnInfo;
 						SpawnInfo.ObjectFlags |= RF_Transient;
 						SpawnInfo.bDeferConstruction = true;
-					
-						UChildConnection* ChildConnection = NetDriver->CreateChild(Connection);
+
+						int32 NetPlayerIndex = 0;
+						UChildConnection* ChildConnection = Connection->CreateChild(&NetPlayerIndex);
 						ChildConnection->PlayerId = UniqueIdRepl;
 						
 						UE::Private::World::ParseAndSetClientHandshakeId(InURL, ChildConnection);
+						
+						const int32 LocalPlayerIdentifier = UE::Private::World::GetLocalPlayerIdentifier(InURL);
 
 						ChildConnection->PlayerController = GetWorld()->SpawnActor<APlayerController>(ANoPawnPlayerController::StaticClass(), FVector(), FRotator(), SpawnInfo);
 						ChildConnection->PlayerController->SetRole(ROLE_Authority);
 						ChildConnection->PlayerController->SetReplicates(true);
 						ChildConnection->PlayerController->SetAutonomousProxy(true);
 						ChildConnection->PlayerController->FinishSpawning(FTransform());
-						ChildConnection->PlayerController->NetPlayerIndex = Connection->Children.Num();
+						ChildConnection->PlayerController->NetPlayerIndex = NetPlayerIndex;
 						ChildConnection->PlayerController->NetConnection = ChildConnection;
 						ChildConnection->PlayerController->SetClientHandshakeId(ChildConnection->GetClientHandshakeId());
+						ChildConnection->PlayerController->SetLocalPlayerConnectionIdentifier(LocalPlayerIdentifier);
 
 						ChildConnection->OwningActor = ChildConnection->PlayerController;
 
@@ -7661,7 +7723,8 @@ void UWorld::PreLoginCompleteSplit(const FString& ErrorMsg, TWeakObjectPtr<UNetC
 	ULevel* CurrentLevel = PersistentLevel;
 #endif
 
-	UChildConnection* ChildConn = NetDriver->CreateChild(Connection);
+	int32 NetPlayerIndex = 0;
+	UChildConnection* ChildConn = Connection->CreateChild(&NetPlayerIndex);
 	ChildConn->PlayerId = SplitRequestUniqueIdRepl;
 	ChildConn->SetPlayerOnlinePlatformName(Connection->GetPlayerOnlinePlatformName());
 	ChildConn->RequestURL = SplitRequestURL;
@@ -7672,9 +7735,11 @@ void UWorld::PreLoginCompleteSplit(const FString& ErrorMsg, TWeakObjectPtr<UNetC
 
 	UE::Private::World::ParseAndSetClientHandshakeId(JoinSplitURL, ChildConn);
 
+	const int32 LocalPlayerIdentifier = UE::Private::World::GetLocalPlayerIdentifier(JoinSplitURL);
+
 	UE_LOG(LogNet, Log, TEXT("JOINSPLIT: Join request: URL=%s"), *JoinSplitURL.ToString());
 	FString SpawnErrorMsg;
-	APlayerController* PC = SpawnPlayActor(ChildConn, ROLE_AutonomousProxy, JoinSplitURL, ChildConn->PlayerId, SpawnErrorMsg, uint8(Connection->Children.Num()));
+	APlayerController* PC = SpawnPlayActor(ChildConn, ROLE_AutonomousProxy, JoinSplitURL, ChildConn->PlayerId, SpawnErrorMsg, NetPlayerIndex, LocalPlayerIdentifier);
 	if (PC == NULL)
 	{
 		// Failed to connect.

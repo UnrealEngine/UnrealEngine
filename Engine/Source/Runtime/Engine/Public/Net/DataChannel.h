@@ -232,3 +232,11 @@ DEFINE_CONTROL_CHANNEL_MESSAGE(IrisNetRefHandleError, 30, UE::Net::ENetRefHandle
 // UNetDriver::SetSupportForNoPawnConnection() directly.
 DEFINE_CONTROL_CHANNEL_MESSAGE(JoinNoPawn, 31);
 DEFINE_CONTROL_CHANNEL_MESSAGE(JoinNoPawnSplit, 32, FString, FUniqueNetIdRepl);
+
+// Close a child connection remotely without closing all other child and parent connections.
+//
+// The argument to this message is the value of NetPlayerIndex associated with the child connection that must be closed.
+//
+// It is expected that the local child connection will be cleaned up manually and does not depend on this message being 
+// successfully processed by the remote server.
+DEFINE_CONTROL_CHANNEL_MESSAGE(CloseChildConnection, 34, int32);

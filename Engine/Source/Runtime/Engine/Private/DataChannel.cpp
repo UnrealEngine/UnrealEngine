@@ -2100,6 +2100,9 @@ void UControlChannel::ReceivedBunch( FInBunch& Bunch )
 				case NMT_JoinNoPawnSplit:
 					FNetControlMessage<NMT_JoinNoPawnSplit>::Discard(Bunch);
 					break;
+				case NMT_CloseChildConnection:
+					FNetControlMessage<NMT_CloseChildConnection>::Discard(Bunch);
+					break;
 				default:
 					// if this fails, a case is missing above for an implemented message type
 					// or the connection is being sent potentially malformed packets

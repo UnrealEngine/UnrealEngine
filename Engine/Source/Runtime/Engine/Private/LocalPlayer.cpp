@@ -376,6 +376,8 @@ void ULocalPlayer::SendSplitJoin(TArray<FString>& Options, UNetDriver* NetDriver
 				URL.AddOption(*FString::Printf(TEXT("Name=%s"), *PlayerName));
 			}
 
+			URL.AddOption(*FString::Printf(TEXT("LocalPlayerId=%d"), ConnectionIdentifier));
+
 			// Send any game-specific url options for this player
 			FString GameUrlOptions = GetGameLoginOptions();
 			if (GameUrlOptions.Len() > 0)
@@ -1811,4 +1813,12 @@ void ULocalPlayer::CleanupViewState(FStringView MidParentRootPath /*= {}*/)
 	}
 }
 
-
+void ULocalPlayer::SetConnectionIdentifier(const int32 Id)
+{
+	ConnectionIdentifier = Id;
+}
+	
+int32 ULocalPlayer::GetConnectionIdentifier() const
+{
+	return ConnectionIdentifier;
+}

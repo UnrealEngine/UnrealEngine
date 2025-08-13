@@ -2329,6 +2329,12 @@ public:
 	/** Associate this player controller with a connection using it's handshake cookie. */
 	ENGINE_API void SetClientHandshakeId(uint32 InClientHandshakeId);
 
+	/** Set the connection identifier of the local user on the client that will be using this player controller. */
+	ENGINE_API void SetLocalPlayerConnectionIdentifier(int32 Identifier);
+	
+	/** Get the connection identifier of the local user on the client that will be using this player controller. */
+	ENGINE_API int32 GetLocalPlayerConnectionIdentifier() const;
+
 private:
 
 	/** The player id associated with this player controller. */
@@ -2338,6 +2344,8 @@ private:
 	/** An optional client handshake id used by the connection associated with this player controller. */
 	UPROPERTY(DuplicateTransient)
 	uint32 ClientHandshakeId = 0;
+
+	int32 LocalPlayerConnectionIdentifier;
 };
 
 /** 

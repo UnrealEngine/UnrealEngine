@@ -8,6 +8,17 @@
 #include "Net/Core/Connection/NetCloseResult.h"
 #include "ChildConnection.generated.h"
 
+namespace UE::Net
+{
+	enum class ECloseChildFlags
+	{
+		None 				= 0,
+		SendCloseMessage	= (1 << 0),	/* Send the NMT_CloseChildConnection control message to the remote endpoint (client/server). */
+		DestroyActors		= (1 << 1)	/* Destroy all actors associated with the child connection. */
+	};
+	ENUM_CLASS_FLAGS(ECloseChildFlags);
+}
+
 /**
  * Represents a secondary split screen connection that reroutes calls to the parent connection.
  */
@@ -85,6 +96,9 @@ public:
 	ENGINE_API virtual void GracefulClose(FNetCloseResult&& CloseReason) override;
 	ENGINE_API virtual void HandleClientPlayer(class APlayerController* PC, class UNetConnection* NetConnection) override;
 	ENGINE_API virtual void CleanUp() override;
+	
+	/** Close the child connection without closing the parent and any other child connections and remove it from it's parent. */
+	ENGINE_API void CloseAndRemoveChild(UE::Net::ECloseChildFlags Flags);
 
 	virtual void InitRemoteConnection(UNetDriver* InDriver, class FSocket* InSocket, const FURL& InURL, const class FInternetAddr& InRemoteAddr, EConnectionState InState, int32 InMaxPacket = 0, int32 InPacketOverhead = 0) override {}
 	virtual void InitLocalConnection(UNetDriver* InDriver, class FSocket* InSocket, const FURL& InURL, EConnectionState InState, int32 InMaxPacket = 0, int32 InPacketOverhead = 0) override {}

@@ -1002,6 +1002,9 @@ public:
 	TObjectPtr<UClass> NetConnectionClass;
 
 	UPROPERTY()
+	TObjectPtr<UClass> ChildNetConnectionClass;
+
+	UPROPERTY()
 	TObjectPtr<UClass> ReplicationDriverClass;
 
 	UPROPERTY(transient)

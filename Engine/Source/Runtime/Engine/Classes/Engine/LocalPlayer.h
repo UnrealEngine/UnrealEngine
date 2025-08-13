@@ -213,6 +213,27 @@ public:
 	DECLARE_EVENT_OneParam(ULocalPlayer, FOnPlayerControllerChanged, APlayerController* /*NewPC*/);
 	FOnPlayerControllerChanged& OnPlayerControllerChanged() { return OnPlayerControllerChangedEvent; }
 	
+	/** 
+	 * Set the connection identifier for this local user. 
+	 *
+	 * The connection identifier is a unique identifier for this local user on a client and is used to 
+	 * associate the local player that began a connection handshake with a player controller replicated
+	 * to the client when the connection handshake is complete.
+	 *
+	 * Only set this if you are connecting to a game server outside of the normal connection flow in the 
+	 * engine (e.g. you are sending NMT_Join manually to initiate a connection).
+	 * 
+	 * This is the expected flow for how the connection identifier should be used:
+	 *	* (Client) Set the connection identifier before sending NMT_Join, NMT_JoinSplit, NMT_JoinNoPawnSplit or NMT_JoinNoPawn.
+	 * 	* (Client) The connection identifier is sent with the join message as a URL argument.
+	 *	* (Server) Set the connection identifier on the player controller spawned on the game server.
+	 *	* (Client) Match the player controller connection identifier to the correct local user connection identifier.
+	 */
+	void SetConnectionIdentifier(const int32 Id);
+
+	/** Get the client connection identifier for this local user. */
+	int32 GetConnectionIdentifier() const;
+
 private:
 	TArray<FSceneViewStateReference> ViewStates;
 
@@ -221,6 +242,8 @@ private:
 	int32 ControllerId = INVALID_CONTROLLERID;
 
 	mutable FOnControllerIdChanged OnControllerIdChangedEvent;
+
+	int32 ConnectionIdentifier = 0;
 
 	/** The platform user this player is assigned to, could correspond to multiple input devices */
 	FPlatformUserId PlatformUserId;

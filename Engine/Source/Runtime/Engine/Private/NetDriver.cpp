@@ -532,6 +532,13 @@ static FAutoConsoleVariableRef CVarEnableSupportForNoPawnConnection(
 	TEXT("Enable server support for NMT_JoinNoPawn and NMT_JoinNoPawnSplit control messages."),
 	ECVF_Default);
 
+static bool GbEnableActorCountInStats = false;
+static FAutoConsoleVariableRef CVarEnableActorCountInStats(
+	TEXT("net.EnableActorCountInStats"),
+	GbEnableActorCountInStats,
+	TEXT("Enable the tracking of pawns and player controller counts in the network metrics database."),
+	ECVF_Default);
+
 namespace UE::Net
 {
 	static FString GRequiredEncryptionNetDriverDefNames_Internal = TEXT("all");
@@ -1634,6 +1641,9 @@ bool UNetDriver::InitConnectionClass(void)
 			UE_LOG(LogNet, Error,TEXT("Failed to load class '%s'"),*NetConnectionClassName);
 		}
 	}
+
+	ChildNetConnectionClass = UChildConnection::StaticClass();
+
 	return NetConnectionClass != NULL;
 }
 
@@ -2024,6 +2034,15 @@ void UNetDriver::SetupNetworkMetrics()
 
 	// (Server only) The average RawPing from among all client connections each frame.
 	GetMetrics()->CreateFloat(UE::Net::Metric::RawPingClientAvg, 0.0f);
+
+	// The number of instances of APlayerController registered for replication, excluding ANoPawnPlayerController.
+	GetMetrics()->CreateInt(UE::Net::Metric::NumPlayerControllersForReplication, 0);
+
+	// The number of instances of ANoPawnPlayerController registered for replication.
+	GetMetrics()->CreateInt(UE::Net::Metric::NumNoPawnPlayerControllersForReplication, 0);
+
+	// The number of instances of APawn registered for replication.
+	GetMetrics()->CreateInt(UE::Net::Metric::NumPawnsForReplication, 0);
 }
 
 void UNetDriver::SetupNetworkMetricsListeners(bool bIsClient)
@@ -4755,12 +4774,7 @@ void UNetDriver::ForceActorRelevantNextUpdate(AActor* Actor)
 
 UChildConnection* UNetDriver::CreateChild(UNetConnection* Parent)
 {
-	UE_LOG(LogNet, Log, TEXT("Creating child connection with %s parent"), *Parent->GetName());
-	UChildConnection* Child = NewObject<UChildConnection>();
-	Child->InitChildConnection(this, Parent);
-	Parent->Children.Add(Child);
-
-	return Child;
+	return Parent->CreateChild(nullptr);
 }
 
 void UNetDriver::PostGarbageCollect()
@@ -8749,6 +8763,36 @@ void UNetDriver::UpdateNetworkStats()
 			NumFramesOverIncomingBunchTimeLimit = 0;
 			StatUpdateTime = CurrentRealtimeSeconds;
 			StatUpdateFrames = 0;
+
+			// Record the number of player controllers in the world and registered for replication.
+			if (GbEnableActorCountInStats)
+			{
+				int32 NumPlayerControllersForReplication = 0;
+				int32 NumNoPawnPlayerControllersForReplication = 0;
+				int32 NumPawnsForReplication = 0;
+
+				for (const TSharedPtr<FNetworkObjectInfo>& ObjectInfo : GetNetworkObjectList().GetActiveObjects())
+				{
+					AActor* Actor = ObjectInfo->Actor;
+
+					if (Actor->IsA(ANoPawnPlayerController::StaticClass()))
+					{
+						NumNoPawnPlayerControllersForReplication++;
+					}
+					else if (Actor->IsA(APlayerController::StaticClass()))
+					{
+						NumPlayerControllersForReplication++;
+					}
+					else if (Actor->IsA(APawn::StaticClass()))
+					{
+						NumPawnsForReplication++;
+					}
+				}
+
+				GetMetrics()->SetInt(UE::Net::Metric::NumPlayerControllersForReplication, NumPlayerControllersForReplication);
+				GetMetrics()->SetInt(UE::Net::Metric::NumNoPawnPlayerControllersForReplication, NumNoPawnPlayerControllersForReplication);
+				GetMetrics()->SetInt(UE::Net::Metric::NumPawnsForReplication, NumPawnsForReplication);
+			}
 		}
 		else
 		{

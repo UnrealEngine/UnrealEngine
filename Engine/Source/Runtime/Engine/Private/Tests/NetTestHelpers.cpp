@@ -4,6 +4,8 @@
 
 #include "CoreGlobals.h"
 #include "Engine/NetworkObjectList.h"
+#include "Engine/NetConnection.h"
+#include "Engine/ChildConnection.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -32,6 +34,55 @@
 
 namespace UE::Net
 {
+
+bool IsClientConnected(FTestWorldInstance& Instance)
+{
+	UNetDriver* NetDriver = Instance.GetNetDriver();
+	if (NetDriver && NetDriver->ServerConnection)
+	{
+		if (NetDriver->ServerConnection->GetConnectionState() == USOCK_Open)
+		{
+			return true;
+		}
+
+		for (UChildConnection* ChildConnection : NetDriver->ServerConnection->Children)
+		{
+			if (ChildConnection->GetConnectionState() != USOCK_Open)
+			{
+				return false;
+			}
+		}
+	}
+
+	return false;
+}
+
+bool IsServerConnected(FTestWorldInstance& Instance)
+{
+	UNetDriver* NetDriver = Instance.GetNetDriver();
+	if (NetDriver)
+	{
+		for (UNetConnection* Connection : NetDriver->ClientConnections)
+		{
+			if (Connection->GetConnectionState() != USOCK_Open)
+			{
+				return false;
+			}
+
+			for (UChildConnection* ChildConnection : Connection->Children)
+			{
+				if (ChildConnection->GetConnectionState() != USOCK_Open)
+				{
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	return false;
+}
 
 FTestWorldInstance FTestWorldInstance::CreateServer(const TCHAR* InURL, const EReplicationSystem ReplicationSystem)
 {
@@ -70,7 +121,7 @@ FTestWorldInstance FTestWorldInstance::CreateServer(const TCHAR* InURL, const ER
 	return NewInstance;
 }
 
-FTestWorldInstance FTestWorldInstance::CreateClient(int32 ServerPort)
+FTestWorldInstance FTestWorldInstance::CreateClient(int32 ServerPort, int32 NumLocalPlayers)
 {
 	FGameInstancePIEParameters ClientParams;
 	ClientParams.bSimulateInEditor = false;
@@ -99,6 +150,12 @@ FTestWorldInstance FTestWorldInstance::CreateClient(int32 ServerPort)
 	FURL ClientURL(nullptr, *ClientURLString, TRAVEL_Absolute);
 	FString ClientBrowseError;
 	GEngine->Browse(*ClientWorldContext, ClientURL, ClientBrowseError);
+
+	for (int32 LocalPlayerIndex = 1; LocalPlayerIndex < NumLocalPlayers; LocalPlayerIndex++)
+	{
+		FString Error;
+		NewInstance.GameInstance->CreateLocalPlayer(LocalPlayerIndex, Error, true);
+	}
 
 	return NewInstance;
 }

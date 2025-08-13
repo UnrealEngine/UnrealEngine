@@ -5,11 +5,12 @@
 #include "HAL/Platform.h"
 #include "Engine/NetDriver.h"
 
+#include "Containers/Array.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 
 class IConsoleVariable;
 class UGameInstance;
-class UWorld;
 class UReplicationSystem;
 class UObjectReplicationBridge;
 
@@ -19,6 +20,14 @@ struct FGameInstancePIEParameters;
 
 namespace UE::Net
 {
+
+template<class T>
+int32 NumActors(UWorld* World)
+{
+	TArray<AActor*> Actors;
+	UGameplayStatics::GetAllActorsOfClass(Cast<UObject>(World), T::StaticClass(), Actors);
+	return Actors.Num();
+}
 
 /*
  * Used to set a cvar and restore it to it's original value when destroyed
@@ -111,7 +120,7 @@ struct FTestWorldInstance
 
 public:
 	ENGINE_API static FTestWorldInstance CreateServer(const TCHAR* InURL, const EReplicationSystem ReplicationSystem = EReplicationSystem::Default);
-	ENGINE_API static FTestWorldInstance CreateClient(int32 ServerPort);
+	ENGINE_API static FTestWorldInstance CreateClient(int32 ServerPort, int32 NumLocalPlayers = 1);
 	ENGINE_API static FTestWorldInstance CreateProxy();
 
 	ENGINE_API ~FTestWorldInstance();
@@ -313,6 +322,9 @@ inline bool FTestWorlds::TickAllUntil(const PredicateT& Predicate, float DeltaSe
 
 	return bPredicateResult;
 }
+
+ENGINE_API bool IsClientConnected(FTestWorldInstance& Instance);
+ENGINE_API bool IsServerConnected(FTestWorldInstance& Instance);
 
 } // end namespace UE::Net
 

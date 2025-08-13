@@ -1068,7 +1068,7 @@ bool UWorld::DestroyActor( AActor* ThisActor, bool bNetForce, bool bShouldModify
 	Player spawning.
 -----------------------------------------------------------------------------*/
 
-APlayerController* UWorld::SpawnPlayActor(UPlayer* NewPlayer, ENetRole RemoteRole, const FURL& InURL, const FUniqueNetIdRepl& UniqueId, FString& Error, uint8 InNetPlayerIndex)
+APlayerController* UWorld::SpawnPlayActor(UPlayer* NewPlayer, ENetRole RemoteRole, const FURL& InURL, const FUniqueNetIdRepl& UniqueId, FString& Error, uint8 InNetPlayerIndex, int32 InLocalPlayerIdentifier)
 {
 	Error = TEXT("");
 
@@ -1101,6 +1101,7 @@ APlayerController* UWorld::SpawnPlayActor(UPlayer* NewPlayer, ENetRole RemoteRol
 		NewPlayerController->NetPlayerIndex = InNetPlayerIndex;
 		NewPlayerController->SetRole(ROLE_Authority);
 		NewPlayerController->SetReplicates(RemoteRole != ROLE_None);
+		NewPlayerController->SetLocalPlayerConnectionIdentifier(InLocalPlayerIdentifier);
 		if (RemoteRole == ROLE_AutonomousProxy)
 		{
 			NewPlayerController->SetAutonomousProxy(true);

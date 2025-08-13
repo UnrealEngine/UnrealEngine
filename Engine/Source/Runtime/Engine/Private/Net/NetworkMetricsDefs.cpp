@@ -104,6 +104,9 @@ const FName RawPing("RawPing");
 const FName RawPingClientMin("RawPingClientMin");
 const FName RawPingClientMax("RawPingClientMax");
 const FName RawPingClientAvg("RawPingClientAvg");
+const FName NumPlayerControllersForReplication("NumPlayerControllersForReplication");
+const FName NumNoPawnPlayerControllersForReplication("NumNoPawnPlayerControllersForReplication");
+const FName NumPawnsForReplication("NumPawnsForReplication");
 
 }
 

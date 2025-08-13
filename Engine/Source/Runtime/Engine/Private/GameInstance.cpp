@@ -883,6 +883,11 @@ ULocalPlayer* UGameInstance::CreateLocalPlayer(FPlatformUserId UserId, FString& 
 		}
 
 		NewPlayer = NewObject<ULocalPlayer>(GetEngine(), GetEngine()->LocalPlayerClass);
+		
+		static int32 NextLocalPlayerIdentifier = 0;
+		NewPlayer->SetConnectionIdentifier(NextLocalPlayerIdentifier);
+		NextLocalPlayerIdentifier++;
+		
 		InsertIndex = AddLocalPlayer(NewPlayer, UserId);
 		UWorld* CurrentWorld = GetWorld();
 		if (bSpawnPlayerController && InsertIndex != INDEX_NONE && CurrentWorld != nullptr)

@@ -1409,6 +1409,11 @@ void APlayerController::OnActorChannelOpen(FInBunch& InBunch, UNetConnection* Co
 	{
 		InBunch << ClientHandshakeId;
 	}
+
+	if (InBunch.EngineNetVer() >= FEngineNetworkCustomVersion::CloseChildConnection)
+	{
+		InBunch << LocalPlayerConnectionIdentifier;
+	}
 	
 	if (Connection->Driver != NULL && Connection == Connection->Driver->ServerConnection)
 	{
@@ -1423,21 +1428,19 @@ void APlayerController::OnActorChannelOpen(FInBunch& InBunch, UNetConnection* Co
 		}
 		else
 		{
-			ensure(NetPlayerIndex > 0);
-			
-			int32 ChildIndex = int32(NetPlayerIndex) - 1;
-
-			// NetPlayerIndex represents an index UNetConnection::Children on both the client
-			// and server. This loop will support cases where two player controllers are processed
-			// by the client out of order (e.g. NetPlayerIndex=2 before NetPlayerIndex=1).
-			for (int32 Index = Connection->Children.Num(); Index < (ChildIndex + 1); Index++)
+			// Only create a new child connection if there isn't alreayd one associated with a NetPlayerIndex.
+			UChildConnection* ChildConnection = Connection->GetChildConnectionWithNetPlayerIndex(NetPlayerIndex);
+			if (!ChildConnection)
 			{
-				Connection->Driver->CreateChild(Connection);
+				ChildConnection = Connection->CreateChildWithNetPlayerIndex(NetPlayerIndex);
 			}
 
-			if (ensure(Connection->Children.IsValidIndex(ChildIndex)))
+			if (ensure(ChildConnection))
 			{
-				Connection->Children[ChildIndex]->HandleClientPlayer(this, Connection);
+				UE_LOG(LogNet, Log, TEXT("[%s:%s] Binding player controller %s to child connection %s"), 
+					   *GetNameSafe(Connection->GetDriver()), *GetNameSafe(Connection), *GetName(), *GetNameSafe(ChildConnection));
+
+				ChildConnection->HandleClientPlayer(this, Connection);
 			}
 		}
 	}
@@ -1453,6 +1456,7 @@ void APlayerController::OnSerializeNewActor(FOutBunch& OutBunch)
 	// serialize PlayerIndex as part of the initial bunch for PlayerControllers so they can be matched to the correct client-side viewport
 	OutBunch << NetPlayerIndex;
 	OutBunch << ClientHandshakeId;
+	OutBunch << LocalPlayerConnectionIdentifier;
 }
 
 void APlayerController::OnNetCleanup(UNetConnection* Connection)
@@ -1662,6 +1666,35 @@ void APlayerController::Destroyed()
 
 	PlayerInput = NULL;
 	CheatManager = NULL;
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	// Find any instances of ANoPawnPlayerController that were created when this player controller was migrated to a different server.
+	TArray<ANoPawnPlayerController*> NoPawnPlayerControllersDep;
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		const TWeakObjectPtr<APlayerController>& Ptr = *It;
+		if (!Ptr.IsRemote())
+		{
+			ANoPawnPlayerController* Controller = Cast<ANoPawnPlayerController>(It->Get());
+			if (Controller && 
+				Controller != this &&
+				Controller->CachedConnectionPlayerId == CachedConnectionPlayerId &&
+				Controller->GetClientHandshakeId() == GetClientHandshakeId())
+			{
+				NoPawnPlayerControllersDep.Add(Controller);
+			}
+		}
+	}
+
+	// Remove and destroy any identifier instances of ANoPawnPlayerController.
+	for (ANoPawnPlayerController* Controller : NoPawnPlayerControllersDep)
+	{
+		UE_LOG(LogPlayerController, Log, TEXT("Destroying player controller %s which was used when %s was migrated away from this server."), *GetNameSafe(Controller), *GetName());
+
+		GetWorld()->RemoveController(Controller);
+		GetWorld()->DestroyActor(Controller, true);
+	}
+#endif
 
 	Super::Destroyed();
 }
@@ -5015,11 +5048,10 @@ void APlayerController::PostMigrate(const FUObjectMigrationContext& MigrationCon
 		{
 			if (UNetConnection* ParentConnection = ChildConnection->GetParentConnection())
 			{
-				int32 ConnectionNetPlayerIndex = ParentConnection->Children.Find(ChildConnection);
-				if (ensure(ConnectionNetPlayerIndex != INDEX_NONE))
-				{
-					return ConnectionNetPlayerIndex + 1;
-				}
+				int32 NetPlayerIndex = 0;
+				const bool bFoundNetPlayerIndex = ParentConnection->GetNetPlayerIndex(ChildConnection, &NetPlayerIndex);
+				ensure(bFoundNetPlayerIndex);
+				return NetPlayerIndex;
 			}
 		}
 
@@ -5070,6 +5102,10 @@ void APlayerController::PostMigrate(const FUObjectMigrationContext& MigrationCon
 				// The ANoPawnPlayerController actor has a low NetUpdateFrequency, so ForceNetUpdate() must be called because
 				// it's going to be detached from a connection.
 				NetConnection->PlayerController->ForceNetUpdate();
+
+				// Detach the previous player controller from the network connection so that any attempts to send an RPC
+				// on that controller to the client will not succeed.
+				NetConnection->PlayerController->NetConnection = nullptr;
 				
 				const int32 PrevNetPlayerIndex = NetConnection->PlayerController->NetPlayerIndex;
 				const int32 PrevHandshakeTransactionId = NetConnection->PlayerController->GetClientHandshakeId();
@@ -6654,6 +6690,16 @@ void APlayerController::ClientAckTimeDilation_Implementation(float TimeDilation,
 	{
 		World->GetPhysicsScene()->SetNetworkDeltaTimeScale(TimeDilation);
 	}
+}
+
+void APlayerController::SetLocalPlayerConnectionIdentifier(int32 Identifier)
+{
+	LocalPlayerConnectionIdentifier = Identifier;
+}
+
+int32 APlayerController::GetLocalPlayerConnectionIdentifier() const
+{
+	return LocalPlayerConnectionIdentifier;
 }
 
 ANoPawnPlayerController::ANoPawnPlayerController(const FObjectInitializer& ObjectInitializer)

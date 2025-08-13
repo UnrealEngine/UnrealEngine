@@ -327,6 +327,11 @@ private:
 	UPROPERTY()
 	uint32 InternalAck:1;					// Internally ack all packets, for 100% reliable connections.
 
+	UPROPERTY(transient)
+	TMap<int32, TObjectPtr<class UChildConnection>> ChildrenLookup;
+
+	int32 NextServerNetPlayerIndex = 1;
+
 public:
 	bool IsInternalAck() const { return bInternalAck; }
 	void SetInternalAck(bool bValue) 
@@ -1094,6 +1099,32 @@ public:
 		}
 		return 0;
 	}
+
+	/** Return the child connection that uses the provided NetPlayerIndex. */
+	ENGINE_API UChildConnection* GetChildConnectionWithNetPlayerIndex(const int32 NetPlayerIndex);
+
+	/** Return true if the provided child connection belongs to the parent and the NetPlayerIndex output to OutNetPlayerIndex. */
+	ENGINE_API bool GetNetPlayerIndex(UChildConnection* ChildConnection, int32* OutNetPlayerIndex);
+
+	/** 
+	 * Create and return a child connection and assign it a new NetPlayerIndex.
+	 *
+	 * The new NetPlayerIndex is output in the argument OutNetPlayerIndex.
+	 */
+	ENGINE_API UChildConnection* CreateChild(int32* OutNetPlayerIndex);
+
+	/**
+	 * Create and return a child connection and assign it a NetPlayerIndex provided as an argument.
+	 */
+	ENGINE_API UChildConnection* CreateChildWithNetPlayerIndex(int32 NetPlayerIndex);
+
+	/** 
+	 * Remove a child connection from internal data structures.
+	 *
+	 * This function won't actually close the child connection or perform any other clean-up. To close
+	 * the child connection call UChildConnection::CloseAndRemoveChild().
+	 */
+	ENGINE_API void RemoveChild(UChildConnection* ChildConnection);
 
 	/**
 	 * Return the platform specific FInternetAddr type, containing this connections address.

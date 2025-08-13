@@ -95,6 +95,7 @@ struct FEngineNetworkCustomVersion
 		JoinNoPawn = 40,						// Bump version to support NMT_JoinNoPawn and NMT_JoinNoPawnSplit control messages.
 		ClientHandshakeId = 41,					// Bump version to support serialization of APlayerController::ClientHandeshakeId.
 		PawnRemoteViewPitchTo16Bit = 42,		// Bump version to support higher precision PawnRemoteViewPitch
+		CloseChildConnection = 43,				// Bump version to support closing child connections with NMT_CloseChildConnection.
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

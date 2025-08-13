@@ -17,7 +17,8 @@ enum class EProxyConnectionState : uint8
 	ConnectingPrimary,
 	Connected,
 	ConnectedPrimary,
-	PendingReassign
+	PendingReassign,
+	PendingClose
 };
 
 /** 
@@ -280,7 +281,6 @@ public:
 	virtual bool InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FURL& URL, bool bReuseAddressAndPort, FString& Error);
 	virtual void ForwardRemoteFunction(UObject* RootObject, UObject* SubObject, UFunction* Function, void* Parms) override;
 	virtual bool ShouldSkipRepNotifies() const override;
-	virtual UChildConnection* CreateChild(UNetConnection* Parent) override;
 	virtual void InternalProcessRemoteFunction(class AActor* Actor, class UObject* SubObject, class UNetConnection* Connection, class UFunction* Function, void* Parms, FOutParmRec* OutParms, FFrame* Stack, bool bIsServer) override;
 	virtual bool ShouldClientDestroyActor(AActor* Actor, EChannelCloseReason CloseReason) const;
 
@@ -337,6 +337,9 @@ public:
 	int32 GetGameServerConnectionCount() const;
 	FGameServerConnectionState* GetGameServerConnection(int32 Index);
 
+	/** Return the number of child connections to the game servers. */
+	int32 GetGameServerChildConnectionCount() const;
+
 	/** UNetDriver interface function. */
 	virtual bool InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FURL& URL, bool bReuseAddressAndPort, FString& Error) override;
 	virtual void SetupNetworkMetrics() override;
@@ -364,16 +367,26 @@ public:
 
 	/** Return a pointer to the shared NetGUID cache used by backend network connections. */
 	TSharedPtr<FNetGUIDCache> GetSharedBackendNetGuidCache();
+	
+	/** Called when an incoming proxy connection has been closed and closes connections to backend servers. */
+	void HandleClosedProxyConnection(UNetConnection* ProxyConnection);
+	
+	/** Send any split join requests that have been queued up to the game server. */
+	void FlushSplitJoinRequests(FGameServerConnectionState* GameServerConnectionState);
 
 private:
 
 	friend class UProxyListenerNotify;
 
-	// Classes in EngineTest that test the behavior of UMultiServerProxy.
-	friend class FNetTestProxyRPCRouting;
+	// Classes in EngineTest that test the behavior of UProxyNetDriver.
 	friend class FNetTestProxyConnectionRouting;
+	friend class FNetTestProxyCloseSecondClientBeforeConnectedToBackend;
+	friend class FNetTestProxyCloseFirstClientBeforeBackendParentConnected;
 	
 	friend class UProxyBackendNetDriver;
+
+	/** Close a route's connection and perform any clean up. */
+	void CloseAndCleanUpConnectionRoute(const FMultiServerProxyInternalConnectionRoute* Route);
 
 	/** Called when the connection handshake to a game server is completed (i.e. the first player controller has been replicated on that connection). */
 	void FinalizeGameServerConnection(FMultiServerProxyInternalConnectionRoute* Route, UNetConnection* GameServerConnection, APlayerController* PlayerController);
@@ -386,6 +399,7 @@ private:
 	void ProcessConnectionState_Connected(const FMultiServerProxyInternalConnectionRoute* Route, UNetConnection* GameServerConnection, APlayerController* PlayerController);
 	void ProcessConnectionState_ConnectedPrimary(const FMultiServerProxyInternalConnectionRoute* Route, UNetConnection* GameServerConnection, APlayerController* PlayerController);
 	void ProcessConnectionState_Reassign(const FMultiServerProxyInternalConnectionRoute* Route, UNetConnection* GameServerConnection, APlayerController* PlayerController);
+	void ProcessConnectionState_PendingClose(FMultiServerProxyInternalConnectionRoute* Route, UNetConnection* GameServerConnection, APlayerController* PlayerController);
 
 	void UpdateProxyNetworkMetrics();
 	void AggregateBackendNetDriverMetrics();
@@ -410,9 +424,6 @@ private:
 
 	/** Set all of the configuration options that disable executing actor functionality or game specific code. */
 	void DisableActorLogicAndGameCode();
-	
-	/** Send any split join requests that have been queued up to the game server. */
-	void FlushSplitJoinRequests(FGameServerConnectionState* GameServerConnectionState);
 
 	/** Prepare state on the proxy to be used for relevancy when replicating to proxy connections. */
 	void PrepareStateForRelevancy();
@@ -473,4 +484,17 @@ private:
 
 	// As a client connects to the proxy, randomize PrimaryGameServerForNextClient to one of the known game servers.
 	bool bRandomizePrimaryGameServerForNextClient = false;
+};
+
+/** 
+* A network connection used by UProxyNetDriver.
+*/
+UCLASS()
+class MULTISERVERREPLICATION_API UProxyNetConnection : public UIpConnection
+{
+	GENERATED_BODY()
+
+public:
+
+	virtual void CleanUp() override;
 };

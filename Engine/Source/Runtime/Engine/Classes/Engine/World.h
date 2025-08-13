@@ -3801,9 +3801,10 @@ public:
 	 * @param UniqueId - unique net ID of the player (may be zeroed if no online subsystem or not logged in, e.g. a local game or LAN match)
 	 * @param Error (out) - if set, indicates that there was an error - usually is set to a property from which the calling code can look up the actual message
 	 * @param InNetPlayerIndex (optional) - the NetPlayerIndex to set on the PlayerController
+	 * @param InLocalPlayerIdentifier (optional) - the identifier of the local player on the client associated with this player controller.
 	 * @return the PlayerController that was spawned (may fail and return NULL)
 	 */
-	UE_API APlayerController* SpawnPlayActor(class UPlayer* Player, ENetRole RemoteRole, const FURL& InURL, const FUniqueNetIdRepl& UniqueId, FString& Error, uint8 InNetPlayerIndex = 0);
+	UE_API APlayerController* SpawnPlayActor(class UPlayer* Player, ENetRole RemoteRole, const FURL& InURL, const FUniqueNetIdRepl& UniqueId, FString& Error, uint8 InNetPlayerIndex = 0, int32 InLocalPlayerIdentifier = 0);
 	
 	/**
 	 * Try to find an acceptable non-colliding location to place TestActor as close to possible to PlaceLocation. Expects PlaceLocation to be a valid location inside the level.

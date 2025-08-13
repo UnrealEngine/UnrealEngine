@@ -6,6 +6,7 @@
 
 #include "Engine/NetConnection.h"
 #include "Engine/ReplicationDriver.h"
+#include "Engine/GameInstance.h"
 #include "EngineStats.h"
 #include "Net/Core/Trace/Private/NetTraceInternal.h"
 #include "UObject/Package.h"
@@ -1518,6 +1519,61 @@ void UChildConnection::CleanUp()
 	}
 	PackageMap = NULL;
 	Driver = NULL;
+}
+
+void UChildConnection::CloseAndRemoveChild(UE::Net::ECloseChildFlags Flags)
+{
+	UE_LOG(LogNet, Log, TEXT("[%s:%s] Closing child connection %s."), *GetNameSafe(GetDriver()), *GetNameSafe(Parent), *GetName());
+	
+	if (EnumHasAnyFlags(Flags, UE::Net::ECloseChildFlags::SendCloseMessage))
+	{
+		if (PlayerController)
+		{
+			int32 NetPlayerIndexParam = static_cast<int32>(PlayerController->NetPlayerIndex);
+			FNetControlMessage<NMT_CloseChildConnection>::Send(Parent, NetPlayerIndexParam);
+
+			UE_LOG(LogNet, Log, TEXT("[%s:%s] Sending NMT_CloseChildConnection with NetPlayerIndex %d."), 
+				   *GetNameSafe(GetDriver()), *GetNameSafe(Parent), NetPlayerIndexParam);
+		}
+		else
+		{
+			UE_LOG(LogNet, Warning, TEXT("[%s:%s] Cannot send NMT_CloseChildConnection because there's no valid player controller."), 
+				   *GetNameSafe(GetDriver()), *GetNameSafe(Parent));
+		}
+	}
+
+	if (PlayerController)
+	{
+		if (ULocalPlayer* LocalPlayer = PlayerController->GetLocalPlayer())
+		{
+			if (UWorld* World = GetWorld())
+			{
+				if (UGameInstance* GameInstance = World->GetGameInstance())
+				{
+					// A local player may be removed from the game before the proxy driver is cleaned up in the case where the
+					// game is shutting down or closing.
+					const bool bIsRegisteredLocalPlayer = GameInstance->GetLocalPlayers().Find(LocalPlayer) != INDEX_NONE;
+
+					if (bIsRegisteredLocalPlayer)
+					{
+						UE_LOG(LogNet, Log, TEXT("[%s:%s] Remove local player %s."), *GetNameSafe(GetDriver()), *GetNameSafe(Parent), *GetNameSafe(LocalPlayer));
+
+						GameInstance->RemoveLocalPlayer(LocalPlayer);
+					}
+				}
+			}
+		}
+	}
+
+	if (Parent)
+	{
+		Parent->RemoveChild(this);
+		
+		if (EnumHasAnyFlags(Flags, UE::Net::ECloseChildFlags::DestroyActors))
+		{
+			CleanUp();
+		}
+	}
 }
 
 void UChildConnection::InitChildConnection(UNetDriver* InDriver, UNetConnection* InParent)
@@ -5139,6 +5195,112 @@ void UNetConnection::HandleClientPlayer( APlayerController *PC, UNetConnection* 
 	NotifyConnectionUpdated();
 }
 
+UChildConnection* UNetConnection::GetChildConnectionWithNetPlayerIndex(const int32 NetPlayerIndex)
+{
+	TObjectPtr<UChildConnection>* ChildConnectionPtr = ChildrenLookup.Find(NetPlayerIndex);
+	if (!ChildConnectionPtr)
+	{
+		return nullptr;
+	}
+
+	UChildConnection* ChildConnection = *ChildConnectionPtr;
+
+	ensure(!ChildConnection->PlayerController || (ChildConnection->PlayerController && ChildConnection->PlayerController->NetPlayerIndex == NetPlayerIndex));
+	return ChildConnection;
+}
+
+bool UNetConnection::GetNetPlayerIndex(UChildConnection* ChildConnection, int32* OutNetPlayerIndex)
+{
+	if (OutNetPlayerIndex == nullptr)
+	{
+		return false;
+	}
+
+	for (TPair<int32, TObjectPtr<UChildConnection>>& Pair : ChildrenLookup)
+	{
+		if (Pair.Value == ChildConnection)
+		{
+			*OutNetPlayerIndex = Pair.Key;
+			return true;
+		}
+	}
+
+	return false;
+}
+
+UChildConnection* UNetConnection::CreateChild(int32* OutNetPlayerIndex)
+{
+	const int32 NetPlayerIndex = NextServerNetPlayerIndex;
+	NextServerNetPlayerIndex++;
+
+	UE_LOG(LogNet, Log, TEXT("[%s:%s] Assigning NetPlayerIndex %d to a new child connection."), *GetNameSafe(GetDriver()), *GetName(), NetPlayerIndex);
+
+	UChildConnection* ChildConnection = CreateChildWithNetPlayerIndex(NetPlayerIndex);
+
+	if (OutNetPlayerIndex)
+	{
+		*OutNetPlayerIndex = NetPlayerIndex;
+	}
+
+	return ChildConnection;
+}
+
+UChildConnection* UNetConnection::CreateChildWithNetPlayerIndex(int32 NetPlayerIndex)
+{
+	// A NetPlayerIndex of 0 is reserved for the parent connection so the NetPlayerIndex for
+	// child connections should always begin at 1.
+	ensure(NetPlayerIndex > 0);
+
+	UChildConnection* ChildConnection = NewObject<UChildConnection>(GetTransientPackage(), GetDriver()->ChildNetConnectionClass);
+	ChildConnection->InitChildConnection(GetDriver(), this);
+	
+	UE_LOG(LogNet, Log, TEXT("[%s:%s] Creating child connection %s NetPlayerIndex %d"), *GetNameSafe(GetDriver()), *GetName(), *GetNameSafe(ChildConnection), NetPlayerIndex);
+	
+	ensure(Children.Find(ChildConnection) == INDEX_NONE);
+	Children.Add(ChildConnection);
+
+	ensure(!ChildrenLookup.Contains(NetPlayerIndex));
+	ChildrenLookup.Add(NetPlayerIndex, ChildConnection);
+
+	return ChildConnection;
+}
+
+void UNetConnection::RemoveChild(UChildConnection* ChildConnection)
+{
+	ensure(Children.Find(ChildConnection) != INDEX_NONE);
+
+	Children.Remove(ChildConnection);
+		
+	int32 NetPlayerIndexToRemove = -1;
+
+	if (PlayerController && ChildConnection->PlayerController)
+	{
+		NetPlayerIndexToRemove = ChildConnection->PlayerController->NetPlayerIndex;
+	}
+	else
+	{
+		for (TPair<int32, TObjectPtr<UChildConnection>>& Pair : ChildrenLookup)
+		{
+			if (Pair.Value == ChildConnection)
+			{
+				NetPlayerIndexToRemove = Pair.Key;
+				break;
+			}
+		}
+	}
+	
+	UE_LOG(LogNet, Log, TEXT("Removing child connection %s from parent connection %s using NetPlayerIndex %d."), *GetNameSafe(ChildConnection), *GetNameSafe(this), NetPlayerIndexToRemove);
+
+	if (NetPlayerIndexToRemove >= 0)
+	{
+		// A NetPlayerIndex of 0 is reserved for the parent connection so it should never be found in the lookup table.
+		ensure(NetPlayerIndexToRemove > 0);
+
+		ensure(ChildrenLookup.Contains(NetPlayerIndexToRemove) && *ChildrenLookup.Find(NetPlayerIndexToRemove) == ChildConnection);
+		ChildrenLookup.Remove(NetPlayerIndexToRemove);
+	}
+}
+
 void UChildConnection::HandleClientPlayer(APlayerController* PC, UNetConnection* NetConnection)
 {
 	ULocalPlayer* NewPlayer = NULL;
@@ -5148,11 +5310,11 @@ void UChildConnection::HandleClientPlayer(APlayerController* PC, UNetConnection*
 	}
 	else
 	{
-		// find the first player that doesn't already have a connection
-		uint8 CurrentIndex = 0;
-		for (FLocalPlayerIterator It(GEngine, Driver->GetWorld()); It; ++It, CurrentIndex++)
+		// Find the local player with the same split screen identifier as the new player controller.
+		for (FLocalPlayerIterator It(GEngine, Driver->GetWorld()); It; ++It)
 		{
-			if (CurrentIndex == PC->NetPlayerIndex)
+			ULocalPlayer* LocalPlayer = *It;
+			if (PC->GetLocalPlayerConnectionIdentifier() == LocalPlayer->GetConnectionIdentifier())
 			{
 				NewPlayer = *It;
 				break;
