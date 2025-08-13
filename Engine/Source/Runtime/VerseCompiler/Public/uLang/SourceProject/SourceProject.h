@@ -296,6 +296,9 @@ public:
 
     VERSECOMPILER_API void TruncateVniDestDirs(); // Strip parent path from all VniDestDirs
 
+    void PopulateTransitiveDependencyMap(uLang::TMap<const CSourcePackage*, uLang::TArray<const CSourcePackage*>>& OutMap); // Only exposed for testing purposes
+    VERSECOMPILER_API void GeneratePackageFingerprints(TSRef<ISolFingerprintGenerator>& Generator);
+
 private:
 
     /// Name of this project

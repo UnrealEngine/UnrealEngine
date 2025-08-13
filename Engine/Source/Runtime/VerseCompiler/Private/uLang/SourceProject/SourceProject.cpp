@@ -196,4 +196,138 @@ void CSourceProject::TruncateVniDestDirs()
     }
 }
 
+void CSourceProject::PopulateTransitiveDependencyMap(uLang::TMap<const CSourcePackage*, uLang::TArray<const CSourcePackage*>>& OutPackageToSortedDependencies)
+{
+    // Mapping used when walking dependencies
+    uLang::TMap<CUTF8String, const CSourcePackage*> PackageNameMap;
+    for (int32_t Index = 0; Index < _Packages.Num(); ++Index)
+    {
+        CSourcePackage* SourcePackage = _Packages[Index]._Package;
+        PackageNameMap.Insert(SourcePackage->GetName(), SourcePackage);
+    }
+
+    uLang::TSet<const CSourcePackage*> Visited;
+    auto PopulateDependencyMapRecursive = [&OutPackageToSortedDependencies, &PackageNameMap, &Visited](
+        const CSourcePackage* Package,
+        uLang::TSet<const CSourcePackage*>& TransitiveDependencies,
+        auto& PopulateDependencyMapRecursiveFn) -> void 
+        {
+            // Don't follow possible cycles in the graph
+            if (Visited.Contains(Package))
+            {
+                return;
+            }
+            Visited.Insert(Package);
+
+            // If we already found all transitive dependencies, append them here
+            if (OutPackageToSortedDependencies.Contains(Package))
+            {
+                const uLang::TArray<const CSourcePackage*>& SortedDeps = *OutPackageToSortedDependencies.Find(Package);
+                for (const CSourcePackage* Dependency : SortedDeps)
+                {
+                    TransitiveDependencies.Insert(Dependency);
+                }
+                return;
+            }
+
+            // This is a package we haven't walked before, append its dependencies recursively
+            for (const CUTF8String& DependencyName : Package->GetSettings()._DependencyPackages)
+            {
+                const CSourcePackage** DependentPackage = PackageNameMap.Find(DependencyName);
+                ULANG_ASSERTF(DependentPackage, "Cannot find Package for Dependency %s", DependencyName.AsCString());
+                TransitiveDependencies.Insert(*DependentPackage);
+                PopulateDependencyMapRecursiveFn(
+                    *DependentPackage, TransitiveDependencies, PopulateDependencyMapRecursiveFn);
+            }
+
+            // Now that recursive calls are complete, remove ourselves from visited in 
+            // case the same dependency is shared by multiple parts of the graph.
+            Visited.Remove(Package);
+        };
+
+    for (int32_t Index = 0; Index < _Packages.Num(); ++Index)
+    {
+        CSourcePackage* SourcePackage = _Packages[Index]._Package;
+
+        Visited.Empty();
+        TSet<const CSourcePackage*> TransitiveDependencies;
+        PopulateDependencyMapRecursive(SourcePackage, TransitiveDependencies, PopulateDependencyMapRecursive);
+
+        uLang::TArray<const CSourcePackage*> SortedDeps;
+        SortedDeps.Reserve(TransitiveDependencies.Num());
+        for (const CSourcePackage* Dependency : TransitiveDependencies)
+        {
+            TransitiveDependencies.Insert(Dependency);
+            SortedDeps.Add(Dependency);
+        }
+        SortedDeps.StableSort([](const CSourcePackage& A, const CSourcePackage& B) -> bool 
+            {
+                return A.GetName().ToStringView() < B.GetName().ToStringView();
+            });
+
+        // Store this package's transitive dependencies now that we have seen them all.
+        // This will accelerate future lookups referring to the same node
+        OutPackageToSortedDependencies.Insert(SourcePackage, SortedDeps);
+    }
+}
+
+void CSourceProject::GeneratePackageFingerprints(TSRef<ISolFingerprintGenerator>& Generator)
+{
+    // To ensure we generate fingerprints that will be invalidated when a dependent package changes, while also handling cycles within the dependency graph, we do the following:
+    // 1) Generate a fingerprint for each package that doesn't account for its dependencies
+    // 2) Find the sorted set of transitive dependencies a package has
+    // 3) Generate a fingerprint for a package based on the fingerprint generated in step 1) plus all dependent fingerprints found in step 2)
+    // 
+    // Note, there is an optimization opportunity here we are avoiding. We are generating fingerprints using the fingerprint of the dependencies
+    // directly which implies that a whitespace change in a dependent package will cause a rebuild of dependees which is unnecessary. Follow-up work should
+    // look to move fingerprints of dependencies to be more careful about the actual relationship dependencies have for package invalidation.
+     
+    // Step 1) Generate initial fingerprint for all packages (doesn't account for dependency fingerprints)
+    TMap<const CSourcePackage*, FSolFingerprint> PackageInitialFingerprints;
+    for (int32_t Index = 0; Index < _Packages.Num(); ++Index)
+    {
+        CSourcePackage* SourcePackage = _Packages[Index]._Package;
+
+        FSolFingerprint Fingerprint = SourcePackage->GetFingerprint();
+        if (Fingerprint == FSolFingerprint::Zero)
+        {
+            // We haven't set the fingerprint before so do so now
+            Generator->Reset();
+            SourcePackage->GenerateFingerprint(Generator);
+            Fingerprint = Generator->Finalize(CUTF8String("GeneratePackageFingerprints_InitialPackageFingerprint - %s", SourcePackage->GetName().AsCString()).AsCString());
+        }
+
+        PackageInitialFingerprints.Insert(SourcePackage, Fingerprint);
+    }
+
+    // Step 2) Find transitive dependencies
+    uLang::TMap<const CSourcePackage*, uLang::TArray<const CSourcePackage*>> PackageToSortedDependencies;
+    PopulateTransitiveDependencyMap(PackageToSortedDependencies);
+
+    // Step 3) Accumulate initial fingerprints for the package and its transitive dependencies
+    for (int32_t Index = 0; Index < _Packages.Num(); ++Index)
+    {
+        CSourcePackage* SourcePackage = _Packages[Index]._Package;
+        
+        Generator->Reset();
+
+        const FSolFingerprint& InitialPackageFingerprint = *PackageInitialFingerprints.Find(SourcePackage);
+        ULANG_ASSERT(InitialPackageFingerprint != FSolFingerprint::Zero);
+
+        Generator->Update(&InitialPackageFingerprint, sizeof(InitialPackageFingerprint),
+            CUTF8String("PackageFingerprint (%s : %s)", SourcePackage->GetName().AsCString(), InitialPackageFingerprint.ToCUTF8String().AsCString()).AsCString());
+
+        TArray<const CSourcePackage*>& SortedTransitiveDependencies = *PackageToSortedDependencies.Find(SourcePackage);
+        for (const CSourcePackage* DependencyPackage : SortedTransitiveDependencies)
+        {
+            const FSolFingerprint& DependencyPackageFingerprint = *PackageInitialFingerprints.Find(DependencyPackage);
+            Generator->Update(&DependencyPackageFingerprint, sizeof(DependencyPackageFingerprint),
+                CUTF8String("\tDependencyFingerprint (%s : %s)", DependencyPackage->GetName().AsCString(), DependencyPackageFingerprint.ToCUTF8String().AsCString()).AsCString());
+        }
+
+        const FSolFingerprint CompletePackageFingerprint = Generator->Finalize(CUTF8String("GeneratePackageFingerprints - %s", SourcePackage->GetName().AsCString()).AsCString());
+        SourcePackage->SetFingerprint(CompletePackageFingerprint);
+    }
+}
+
 }
