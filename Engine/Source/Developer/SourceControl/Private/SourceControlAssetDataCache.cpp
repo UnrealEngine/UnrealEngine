@@ -59,6 +59,7 @@ void FSourceControlAssetDataCache::Startup()
 #endif
 
 	bIsSourceControlDialogShown = false;
+	bIsUpdateHistoryInFlight = false;
 }
 
 void FSourceControlAssetDataCache::Shutdown()
@@ -167,29 +168,48 @@ void FSourceControlAssetDataCache::OnSourceControlDialogClosed()
 
 void FSourceControlAssetDataCache::GetFileHistory()
 {
+	if (bIsUpdateHistoryInFlight)
+	{
+		return;
+	}
+
 	if (FileHistoryToUpdate.Num() == 0)
 	{
 		return;
 	}
 
-	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
+	const int32 MaxStatusDispatchesPerRequest = 100; // Use a conservative number, SetUpdateHistory(true) could be expensive.
+	const int32 NumItemsAvailable = FileHistoryToUpdate.Num();
+	const int32 NumItemsToDispatch = FMath::Min(MaxStatusDispatchesPerRequest, NumItemsAvailable);
+
+	TArray<FString> FilesToDispatch;
+	FilesToDispatch.Reserve(NumItemsToDispatch);
+	for (int32 Index = 0; Index < NumItemsToDispatch; ++Index)
+	{
+		FilesToDispatch.Add(FileHistoryToUpdate[Index]);
+	}
+	FileHistoryToUpdate.RemoveAt(0, NumItemsToDispatch);
+
+	bIsUpdateHistoryInFlight = true;
+
 	TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> UpdateStatusOperation = ISourceControlOperation::Create<FUpdateStatus>();
 	UpdateStatusOperation->SetUpdateHistory(true);
 	UpdateStatusOperation->SetQuiet(true);
 
-	SourceControlProvider.Execute(UpdateStatusOperation,
-								  FileHistoryToUpdate,
-								  EConcurrency::Asynchronous,
-								  FSourceControlOperationComplete::CreateLambda([FileHistoryToUpdateCopy = FileHistoryToUpdate](const FSourceControlOperationRef& Operation, ECommandResult::Type InResult)
-	{
-		ISourceControlModule::Get().GetAssetDataCache().OnUpdateHistoryComplete(FileHistoryToUpdateCopy, Operation, InResult);
-	}));
-
-	FileHistoryToUpdate.Reset();
+	ISourceControlModule::Get().GetProvider().Execute(UpdateStatusOperation, FilesToDispatch, EConcurrency::Asynchronous,
+		FSourceControlOperationComplete::CreateLambda(
+			[FilesToDispatch](const FSourceControlOperationRef& Operation, ECommandResult::Type InResult)
+			{
+				ISourceControlModule::Get().GetAssetDataCache().OnUpdateHistoryComplete(FilesToDispatch, Operation, InResult);
+			}
+		)
+	);
 }
 
 void FSourceControlAssetDataCache::OnUpdateHistoryComplete(const TArray<FString>& InUpdatedFiles, const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult)
 {
+	bIsUpdateHistoryInFlight = false;
+
 	if (InResult == ECommandResult::Failed)
 	{
 		UE_LOG(LogSourceControl, Warning, TEXT("UpdateHistory Failed."));

@@ -116,4 +116,5 @@ private:
 	FDelegateHandle										AssetUpdatedDelegateHandle;
 	std::atomic<uint32>									CurrentAsyncTask = 0;
 	bool												bIsSourceControlDialogShown;
+	bool												bIsUpdateHistoryInFlight;
 };
