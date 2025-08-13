@@ -21,7 +21,8 @@ public:
 
 	explicit FGenericCurveChangeCommand(TSharedPtr<FCurveEditor> InCurveEditor, FGenericCurveChangeData InDeltaChange)
 		: FCurveEditorCommandChange(MoveTemp(InCurveEditor))
-		, DeltaChange(MoveTemp(InDeltaChange))
+		// Make sure to Shrink() whatever is passed to us so it takes up as little memory as possible.
+		, DeltaChange([InDeltaChange = MoveTemp(InDeltaChange)]() mutable { InDeltaChange.Shrink(); return InDeltaChange; }())
 	{}
 
 	//~ Begin FChange Interface

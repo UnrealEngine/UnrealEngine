@@ -25,6 +25,13 @@ struct FMoveKeysChangeData_PerCurve
 	bool HasChanges() const { return !Handles.IsEmpty(); }
 	operator bool() const { return HasChanges(); }
 	SIZE_T GetAllocatedSize() const { return Handles.GetAllocatedSize() + Translations.GetAllocatedSize(); }
+
+	/** Shrinks the containers' used memory to smallest possible to store elements currently in it. */
+	void Shrink()
+	{
+		Handles.Shrink();
+		Translations.Shrink();
+	}
 };
 
 /**
@@ -45,6 +52,16 @@ struct FMoveKeysChangeData
 			{
 				return Pair.Value.GetAllocatedSize();
 			}, 0);
+	}
+
+	/** Shrinks the containers' used memory to smallest possible to store elements currently in it. */
+	void Shrink()
+	{
+		ChangedCurves.Shrink();
+		for (TPair<FCurveModelID, FMoveKeysChangeData_PerCurve>& Pair : ChangedCurves)
+		{
+			Pair.Value.Shrink();
+		}
 	}
 };
 }

@@ -19,5 +19,15 @@ struct FRemoveKeysChangeData
 	bool HasChanges() const { return !SavedCurveState.IsEmpty(); }
 	operator bool() const { return HasChanges(); }
 	SIZE_T GetAllocatedSize() const { return FCurveKeyData::GetAllocatedSize(SavedCurveState); }
+
+	/** Shrinks the containers' used memory to smallest possible to store elements currently in it. */
+	void Shrink()
+	{
+		SavedCurveState.Shrink();
+		for (TPair<FCurveModelID, FCurveKeyData>& Pair : SavedCurveState)
+		{
+			Pair.Value.Shrink();
+		}
+	}
 };
 }

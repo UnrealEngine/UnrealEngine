@@ -14,7 +14,7 @@ public:
 
 	explicit FSelectionChangeCommand(TSharedPtr<FCurveEditor> InCurveEditor, FSelectionDeltaChange InDeltaChange)
 		: FCurveEditorCommandChange(MoveTemp(InCurveEditor))
-		, DeltaChange(MoveTemp(InDeltaChange))
+		, DeltaChange([InDeltaChange = MoveTemp(InDeltaChange)]() mutable { InDeltaChange.Shrink(); return InDeltaChange; }())
 	{}
 	
 	//~ Begin FChange Interface

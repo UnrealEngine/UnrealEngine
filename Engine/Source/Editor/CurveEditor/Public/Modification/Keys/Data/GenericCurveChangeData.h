@@ -39,5 +39,14 @@ struct FGenericCurveChangeData
 			+ KeyAttributeData.GetAllocatedSize()
 			+ CurveAttributeData.GetAllocatedSize();
 	}
+	
+	/** Shrinks the containers' used memory to smallest possible to store elements currently in it. */
+	void Shrink()
+	{
+		MoveKeysData.Shrink();
+		AddKeysData.Shrink();
+		RemoveKeysData.Shrink();
+		KeyAttributeData.Shrink();
+	}
 };
 }

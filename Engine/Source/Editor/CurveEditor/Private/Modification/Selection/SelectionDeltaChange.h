@@ -27,6 +27,13 @@ struct FCurveSelectionDeltaChange
 	{
 		return AddedKeys.GetAllocatedSize() + RemovedKeys.GetAllocatedSize();
 	}
+
+	/** Shrinks the containers' used memory to smallest possible to store elements currently in it. */
+	void Shrink()
+	{
+		AddedKeys.Shrink();
+		RemovedKeys.Shrink();
+	}
 };
 
 /** Changes made to the curve editor selection */
@@ -50,6 +57,16 @@ struct FSelectionDeltaChange
 			{
 				return Pair.Value.GetAllocatedSize();
 			}, 0);
+	}
+
+	/** Shrinks the containers' used memory to smallest possible to store elements currently in it. */
+	void Shrink()
+	{
+		ChangedCurves.Shrink();
+		for (TPair<FCurveModelID, FCurveSelectionDeltaChange>& Pair : ChangedCurves)
+		{
+			ChangedCurves.Shrink();
+		}
 	}
 };
 }

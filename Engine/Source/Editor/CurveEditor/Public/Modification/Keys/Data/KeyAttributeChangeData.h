@@ -29,6 +29,14 @@ struct FKeyAttributeChangeData_PerCurve
 	bool HasChanges() const { return !Handles.IsEmpty(); }
 	operator bool() const { return HasChanges(); }
 	SIZE_T GetAllocatedSize() const { return Handles.GetAllocatedSize() + BeforeChange.GetAllocatedSize() + AfterChange.GetAllocatedSize(); }
+
+	/** Shrinks the containers' used memory to smallest possible to store elements currently in it. */
+	void Shrink()
+	{
+		Handles.Shrink();
+		BeforeChange.Shrink();
+		AfterChange.Shrink();
+	}
 };
 
 /** Stores data for restoring key attributes of multiple curves. */
@@ -45,6 +53,16 @@ struct FKeyAttributeChangeData
 			{
 				return Pair.Value.GetAllocatedSize();
 			}, 0);
+	}
+
+	/** Shrinks the containers' used memory to smallest possible to store elements currently in it. */
+	void Shrink()
+	{
+		ChangedCurves.Shrink();
+		for (TPair<FCurveModelID, FKeyAttributeChangeData_PerCurve>& Pair : ChangedCurves)
+		{
+			Pair.Value.Shrink();
+		}
 	}
 };
 }

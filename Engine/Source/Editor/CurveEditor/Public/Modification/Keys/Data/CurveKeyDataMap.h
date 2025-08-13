@@ -50,6 +50,14 @@ struct FCurveKeyData
 			return Pair.Value.GetAllocatedSize();
 		}, 0);
 	}
+
+	/** Shrinks the containers' used memory to smallest possible to store elements currently in it. */
+	void Shrink()
+	{
+		KeyHandles.Shrink();
+		KeyPositions.Shrink();
+		KeyAttributes.Shrink();
+	}
 };
 
 /** Snapshot of curve editor content. */
