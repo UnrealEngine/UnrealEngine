@@ -3944,6 +3944,12 @@ void FRenderer::AddPass_PrimitiveFilter()
 	LLM_SCOPE_BYTAG(Nanite);
 	
 	const uint32 PrimitiveCount = uint32(Scene.GetMaxPersistentPrimitiveIndex());
+
+	if (PrimitiveCount == 0)
+	{
+		return;
+	}
+
 	const bool bHLODActive = Scene.SceneLODHierarchy.IsActive();
 	const uint32 HiddenHLODPrimitiveCount = bHLODActive && SceneView.ViewState ? SceneView.ViewState->HLODVisibilityState.ForcedHiddenPrimitiveMap.CountSetBits() : 0;
 	const uint32 HiddenPrimitiveCount = SceneView.HiddenPrimitives.Num() + HiddenHLODPrimitiveCount;
@@ -3977,11 +3983,10 @@ void FRenderer::AddPass_PrimitiveFilter()
 	}
 
 	const bool bAnyPrimitiveFilter = (HiddenPrimitiveCount + ShowOnlyPrimitiveCount) > 0;
-	const bool bAnyFilterFlags = PrimitiveCount > 0 && HiddenFilterFlags != EFilterFlags::None;
+	const bool bAnyFilterFlags = HiddenFilterFlags != EFilterFlags::None;
 	
 	if (CVarNaniteFilterPrimitives.GetValueOnRenderThread() != 0 && (bAnyPrimitiveFilter || bAnyFilterFlags))
 	{
-		check(PrimitiveCount > 0);
 		const uint32 DWordCount = FMath::DivideAndRoundUp(PrimitiveCount, 32u); // 32 primitive bits per uint32
 		const uint32 PrimitiveFilterBufferElements = FMath::RoundUpToPowerOfTwo(DWordCount);
 
