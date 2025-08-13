@@ -7,6 +7,7 @@
 
 #include "CustomTextFilters.generated.h"
 
+#define LOCTEXT_NAMESPACE "CustomTextFilters"
 
 /* Struct containing the data that SCustomTextFilterDialog is currently editing */
 USTRUCT()
@@ -92,7 +93,7 @@ public:
 	/** Returns the tooltip for this filter, shown in the filters menu */
 	virtual FText GetToolTipText() const override
 	{
-		return TextFilter->GetRawFilterText(); // The tooltip will display the filter string
+		return FText::Format(LOCTEXT("CustomTextFiltersTooltip", "Filter by string \"{0}\""), TextFilter->GetRawFilterText()); // The tooltip will display the filter string
 	}
 
 	/** Returns the color this filter button will be when displayed as a button */
@@ -206,3 +207,5 @@ protected:
 	/* The Color of this filter pill */
 	FLinearColor Color;
 };
+
+#undef LOCTEXT_NAMESPACE

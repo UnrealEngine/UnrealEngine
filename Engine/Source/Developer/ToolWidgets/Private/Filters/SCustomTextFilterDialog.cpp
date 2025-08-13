@@ -15,6 +15,7 @@ void SCustomTextFilterDialog::Construct( const FArguments& InArgs )
 	FilterData = InArgs._FilterData;
 	InitialFilterData = FilterData;
 	bInEditMode = InArgs._InEditMode;
+	bEnableColorEditing = InArgs._InEnableColorEditing;
 	OnCreateFilter = InArgs._OnCreateFilter;
 	OnDeleteFilter = InArgs._OnDeleteFilter;
 	OnCancelClicked = InArgs._OnCancelClicked;
@@ -107,6 +108,7 @@ void SCustomTextFilterDialog::Construct( const FArguments& InArgs )
 				[
 					SNew(STextBlock)
 					.Text(LOCTEXT("FilterLabelText", "Filter Label"))
+					.ToolTipText(LOCTEXT("FilterLabelTooltip", "Display name of the filter"))
 				]
 				// Filter Name Input Box
 				+ SHorizontalBox::Slot()
@@ -114,7 +116,7 @@ void SCustomTextFilterDialog::Construct( const FArguments& InArgs )
 				.Padding(21.f, 0.f, 0.f, 0.f)
 				[
 					SNew(SBox)
-					.WidthOverride(254.f)
+					.WidthOverride(bEnableColorEditing ? 254.f : 556.f)
 					[
 						SAssignNew(FilterLabelTextBox, SEditableTextBox)
 						.Text_Lambda([this] ()
@@ -126,7 +128,6 @@ void SCustomTextFilterDialog::Construct( const FArguments& InArgs )
 							this->FilterData.FilterLabel = InText;
 						})
 					]
-					
 				]
 
 				// Filter Color Text
@@ -136,7 +137,9 @@ void SCustomTextFilterDialog::Construct( const FArguments& InArgs )
 				.Padding(21.f, 0.f, 0.f, 0.f)
 				[
 					SNew(STextBlock)
+					.Visibility(bEnableColorEditing ? EVisibility::Visible : EVisibility::Collapsed)
 					.Text(LOCTEXT("FilterColorText", "Color"))
+					.ToolTipText(LOCTEXT("FilterColorTooltip", "Display color of the filter button"))
 				]
 				// Filter Color
 				+ SHorizontalBox::Slot()
@@ -144,6 +147,7 @@ void SCustomTextFilterDialog::Construct( const FArguments& InArgs )
 				.Padding(21.f, 0.f, 0.f, 0.f)
 				[
 					SAssignNew(ColorBlock, SColorBlock )
+					.Visibility(bEnableColorEditing ? EVisibility::Visible : EVisibility::Collapsed)
 					.Color_Lambda([this] ()
 					{
 						return this->FilterData.FilterColor;
@@ -153,8 +157,8 @@ void SCustomTextFilterDialog::Construct( const FArguments& InArgs )
 					.AlphaDisplayMode(EColorBlockAlphaDisplayMode::Ignore)
 					.OnMouseButtonDown( this, &SCustomTextFilterDialog::ColorBlock_OnMouseButtonDown )
 				]
-				
 			]
+
 			// Filter String
 			+ SVerticalBox::Slot()
 			.AutoHeight()
@@ -169,6 +173,7 @@ void SCustomTextFilterDialog::Construct( const FArguments& InArgs )
 				[
 					SNew(STextBlock)
 					.Text(LOCTEXT("FilterStringText", "Filter String"))
+					.ToolTipText(LOCTEXT("FilterStringTooltip", "String literal to query for"))
 				]
 				// Filter Name Input Box
 				+ SHorizontalBox::Slot()
@@ -188,9 +193,9 @@ void SCustomTextFilterDialog::Construct( const FArguments& InArgs )
 							this->FilterData.FilterString = InText;
 						})
 					]
-					
 				]
 			]
+
 			// Buttons
 			+ SVerticalBox::Slot()
 			.VAlign(VAlign_Bottom)

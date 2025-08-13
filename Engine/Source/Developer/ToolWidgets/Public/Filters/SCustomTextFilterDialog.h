@@ -20,13 +20,18 @@ public:
 	DECLARE_DELEGATE(FOnCancelClicked);
 	DECLARE_DELEGATE_OneParam(FOnGetFilterLabels, TArray<FText> & /* FilterNames */);
 
-	SLATE_BEGIN_ARGS(SCustomTextFilterDialog) {}
+	SLATE_BEGIN_ARGS(SCustomTextFilterDialog)
+		: _InEnableColorEditing(true)
+		{}
 	
     	/** The filter that this dialog is creating/editing */
     	SLATE_ARGUMENT(FCustomTextFilterData, FilterData)
 
 		/** True if we are editing an existing filter, false if we are creating a new one */
 		SLATE_ARGUMENT(bool, InEditMode)
+
+		/** True if we allow editing the filter color, mainly used to disable color editing on the basic pill style as it has no effect */
+		SLATE_ARGUMENT(bool, InEnableColorEditing)
 		
 		/** Delegate for when the Create button is clicked */
 		SLATE_EVENT(FOnCreateFilter, OnCreateFilter)
@@ -69,6 +74,9 @@ protected:
 
 	/* True if we are editing a filter, false if we are creating a new filter */
 	bool bInEditMode;
+
+	/* True if we want to give the user the ability to pick a color for the filter in the edit/create menu */
+	bool bEnableColorEditing;
 
 	/* The current filter data we are editing */
 	FCustomTextFilterData FilterData;

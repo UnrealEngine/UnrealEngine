@@ -299,9 +299,9 @@ private:
 			OnFilterCtrlClicked = NewFilterCtrlClicked;
 		}
 
-		void SetOnFilterAltClicked(const FOnClicked& NewFilteAltClicked)
+		void SetOnFilterAltClicked(const FOnClicked& NewFilterAltClicked)
 		{
-			OnFilterAltClicked = NewFilteAltClicked;
+			OnFilterAltClicked = NewFilterAltClicked;
 		}
 
 		void SetOnFilterDoubleClicked( const FOnClicked& NewFilterDoubleClicked )
@@ -328,23 +328,26 @@ private:
 
 		virtual FReply OnMouseButtonUp( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent ) override
 		{
+			FReply EventReply = FReply::Handled();
 			if (InMouseEvent.IsControlDown() && OnFilterCtrlClicked.IsBound())
 			{
-				return OnFilterCtrlClicked.Execute();
+				EventReply = OnFilterCtrlClicked.Execute();
 			}
 			else if (InMouseEvent.IsAltDown() && OnFilterAltClicked.IsBound())
 			{
-				return OnFilterAltClicked.Execute();
+				EventReply = OnFilterAltClicked.Execute();
 			}
 			else if( InMouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton && OnFilterMiddleButtonClicked.IsBound() )
 			{
-				return OnFilterMiddleButtonClicked.Execute();
+				EventReply = OnFilterMiddleButtonClicked.Execute();
 			}
 			else
 			{
 				SCheckBox::OnMouseButtonUp(InMyGeometry, InMouseEvent);
-				return FReply::Handled().ReleaseMouseCapture();
 			}
+
+			bIsPressed = false;
+			return EventReply.ReleaseMouseCapture();
 		}
 
 	private:
@@ -1408,6 +1411,7 @@ protected:
 			SNew(SCustomTextFilterDialog)
 			.FilterData(CustomTextFilterData)
 			.InEditMode(bInEditMode)
+			.InEnableColorEditing(FilterPillStyle != EFilterPillStyle::Basic)
 			.OnCreateFilter(this, &SBasicFilterBar<FilterType>::OnCreateCustomTextFilter)
 			.OnDeleteFilter(this, &SBasicFilterBar<FilterType>::OnDeleteCustomTextFilter, InFilter)
 			.OnModifyFilter(this, &SBasicFilterBar<FilterType>::OnModifyCustomTextFilter, InFilter)
@@ -1471,50 +1475,55 @@ protected:
 			const TSharedRef<FFilterBase<FilterType>>& FrontendFilter = Filter->GetFilter().ToSharedRef();
 			
 			bool bIsFilterChecked = IsFrontendFilterInUse(FrontendFilter);
-			
-			TSharedPtr<SHorizontalBox> CustomTextFilterWidget = SNew(SHorizontalBox);
-			
-			// Checkbox for the filter
-			CustomTextFilterWidget->AddSlot()
-			.AutoWidth()
-			.Padding(16, 0, 0, 0)
-			[
-				SNew(SCheckBox)
-				.Style(FAppStyle::Get(), "Menu.CheckBox")
-				.OnCheckStateChanged(FOnCheckStateChanged::CreateSP(this, &SBasicFilterBar<FilterType>::CustomTextFilterClicked, Filter))
-				.IsChecked(bIsFilterChecked)
-			];
 
-			// A button showing the filter name, that checks it when clicked on
-			CustomTextFilterWidget->AddSlot()
-			.FillWidth(1.0)
-			[
+			TSharedPtr<SButton> CustomTextFilterWidget = 
 				SNew(SButton)
-				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-				.ForegroundColor(FStyleColors::White)
-				.Text(FrontendFilter->GetDisplayName())
+				.ButtonStyle(FAppStyle::Get(), "Menu.Button")
+				.ContentPadding(0.0f)
 				.OnClicked_Lambda([this, &Filter]()
 				{
 					this->FrontendFilterClicked(Filter->GetFilter().ToSharedRef());
 					FSlateApplication::Get().DismissAllMenus();
 					return FReply::Handled();
 				})
-			];
+				[
+					SNew(SHorizontalBox)
 
-			// An edit button to open the edit custom text filter dialog
-			CustomTextFilterWidget->AddSlot()
-			.AutoWidth()
-			.HAlign(HAlign_Right)
-			.Padding(0, 0, 16, 0)
-			[
-				SNew(SSimpleButton)
-				.Icon(FAppStyle::GetBrush("Icons.Edit"))
-				.OnClicked_Lambda([this, &Filter]()
-				{
-					this->CreateEditCustomTextFilterWindow(Filter);
-					return FReply::Handled();
-				})
-			];
+					// Checkbox for the filter
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(16, 0, 0, 0)
+					[
+						SNew(SCheckBox)
+						.Style(FAppStyle::Get(), "Menu.CheckBox")
+						.OnCheckStateChanged(FOnCheckStateChanged::CreateSP(this, &SBasicFilterBar<FilterType>::CustomTextFilterClicked, Filter))
+						.IsChecked(bIsFilterChecked)
+					]
+
+					// A text block showing the filter name
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.0)
+					.Padding(4, 0, 0, 0)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(FrontendFilter->GetDisplayName())
+					]
+
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.HAlign(HAlign_Right)
+					.Padding(0, 0, 16, 0)
+					[
+						SNew(SSimpleButton)
+						.Icon(FAppStyle::GetBrush("Icons.Edit"))
+						.OnClicked_Lambda([this, &Filter]()
+						{
+							this->CreateEditCustomTextFilterWindow(Filter);
+							return FReply::Handled();
+						})
+					]
+				];
 
 			CustomFiltersSection.AddEntry(
 			FToolMenuEntry::InitWidget(
