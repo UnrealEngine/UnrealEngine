@@ -1938,6 +1938,12 @@ struct FSortedShadowMaps
 	}
 };
 
+struct FOcclusionSubmittedFenceState
+{
+	FGraphEventRef	Fence;
+	uint32			ViewStateUniqueID;
+};
+
 /**
  * View family plus associated transient scene textures.
  */
@@ -2201,6 +2207,12 @@ public:
 	void FlushCrossGPUFences(FRDGBuilder& GraphBuilder);
 
 	bool DoOcclusionQueries() const;
+
+	void FenceOcclusionTests(FRDGBuilder& GraphBuilder);
+	void WaitOcclusionTests(FRHICommandListImmediate& RHICmdList);
+
+	// fences to make sure the rhi thread has digested the occlusion query renders before we attempt to read them back async
+	static FOcclusionSubmittedFenceState OcclusionSubmittedFence[FOcclusionQueryHelpers::MaxBufferedOcclusionFrames];
 
 	bool ShouldDumpMeshDrawCommandInstancingStats() const { return bDumpMeshDrawCommandInstancingStats; }
 

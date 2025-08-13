@@ -4485,8 +4485,7 @@ void FVisibilityTaskData::LaunchVisibilityTasks(const UE::Tasks::FTask& BeginIni
 
 	if (TaskConfig.Schedule == EVisibilityTaskSchedule::Parallel)
 	{
-		// Sync the BeginOcclusionTests RDG pass so that it's safe to wait on the occlusion queries.
-		FRDGBuilder::WaitForAsyncExecuteTask();
+		SceneRenderer.WaitOcclusionTests(RHICmdList);
 
 		// Parallel occlusion culling is not supported on mobile
 		check(!Views.IsEmpty())
@@ -4754,8 +4753,7 @@ void FVisibilityTaskData::ProcessRenderThreadTasks()
 			UpdatePrimitiveFading(Scene, ViewPacket.View, ViewPacket.ViewState, PrimitiveRange);
 		}
 
-		// Sync the BeginOcclusionTests RDG pass so that it's safe to wait on the occlusion queries.
-		FRDGBuilder::WaitForAsyncExecuteTask();
+		SceneRenderer.WaitOcclusionTests(RHICmdList);
 
 		for (FVisibilityViewPacket& ViewPacket : ViewPackets)
 		{
