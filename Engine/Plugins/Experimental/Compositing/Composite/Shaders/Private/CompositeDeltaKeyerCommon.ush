@@ -8,7 +8,6 @@
 
 // CIE 1931 D65 white point
 static const float3 XYZ_n = xyY_2_XYZ(float3(0.3127, 0.3290, 1.0));
-
 static const float ZeroEpsilon = 1.0e-6;
 static const float DeltaE_JND = 1.0;
 static const float Lstar_CIELUV = 100.0;
@@ -33,27 +32,27 @@ float Linearstep(float MinValue, float MaxValue, float X)
 
 float2 Project(float2 VecA, float2 VecB)
 {
-	float Dot = max(0.0f, dot(VecA, VecB));
-	float LengthSquaredB = dot(VecB, VecB);
+	float AdotB = dot(VecA, VecB);
+	float BdotB = dot(VecB, VecB);
 	
-	return VecB * (Dot / LengthSquaredB);
+	return select(BdotB < ZeroEpsilon, float2(0, 0), VecB * (AdotB / BdotB));
 }
 
 // Project vector A onto B, and return 0 if the projection was negative
 float2 ProjectClamped(float2 VecA, float2 VecB)
 {
-	float Dot = max(0.0f, dot(VecA, VecB));
-	float LengthSquaredB = dot(VecB, VecB);
+	float AdotB = max(0.0f, dot(VecA, VecB));
+	float BdotB = dot(VecB, VecB);
 	
-	return select(LengthSquaredB < ZeroEpsilon, float2(0, 0), VecB * (Dot / LengthSquaredB));
+	return select(BdotB < ZeroEpsilon, float2(0, 0), VecB * (AdotB / BdotB));
 }
 
 float3 ProjectClamped(float3 VecA, float3 VecB)
 {
-	float Dot = max(0.0f, dot(VecA, VecB));
-	float LengthSquaredB = dot(VecB, VecB);
+	float AdotB = max(0.0f, dot(VecA, VecB));
+	float BdotB = dot(VecB, VecB);
 
-	return select(LengthSquaredB < ZeroEpsilon, float3(0, 0, 0), VecB * (Dot / LengthSquaredB));
+	return select(BdotB < ZeroEpsilon, float3(0, 0, 0), VecB * (AdotB / BdotB));
 }
 
 // Convert color from XYZ to CIE 1976 L*, u*, v* color space.
@@ -149,45 +148,50 @@ float3 BlueDespillAvg(float3 Color)
 	);
 }
 
-// --- Unused but kept for testing ---
-float4 BlueScreenKeyer(
-	float3 Plate,
-	float3 ScreenColor,
+float4 GreenScreenKeyer(
+	float3 Foreground,
+	float3 Background,
 	float  RedInfluence,
-	float  GreenInfluence,
-	float  AlphaGain = 1.0f)
+	float  BlueInfluence)
 {
-	// Blue suppression: remove blue proportionally to the size of other channels
-	float PlateB = max(Plate.b - RedInfluence * Plate.r - GreenInfluence * Plate.g, 0.0);
-	float ScreenB = max(ScreenColor.b - RedInfluence * ScreenColor.r - GreenInfluence * ScreenColor.g, 0.0);
+	float ForegroundG = max(Foreground.g - RedInfluence * Foreground.r - BlueInfluence * Foreground.b, 0.0);
+	float BackgroundG = max(Background.g - RedInfluence * Background.r - BlueInfluence * Background.b, 0.0);
+	float GreenRatio  = saturate(ForegroundG * SafeRcp(BackgroundG));
 
-	// Ratio of how much blue is left on the plate over the screen
-	float BlueRatio = saturate(PlateB * SafeRcp(ScreenB));
+	float3 BackgroundAdj  = float3(Background.r, BackgroundG, Background.b);
+	float3 GreenSpill     = BackgroundAdj * GreenRatio;
+	float3 Fill           = max(Foreground - GreenSpill, 0.0);
+	float Alpha           = saturate(1.0 - GreenRatio);
 
-	// Despill
-	float3 ScreenAdj = float3(ScreenColor.r, ScreenColor.g, ScreenB);
-	float3 BlueSpill = ScreenAdj * BlueRatio;
-	float3 ResultRGB = clamp(Plate - BlueSpill, 0.0, 1024.0);
-
-	// Alpha matte
-	float Alpha = saturate(1.0 - BlueRatio) * AlphaGain;
-
-	return float4(ResultRGB, Alpha);
+	return float4(Fill, Alpha);
 }
 
-float3 SwizzleGreenBlue(float3 InColor)
+float3 SwizzleRG(float3 InColor)
+{
+	return float3(InColor.g, InColor.r, InColor.b);
+}
+
+float3 SwizzleGB(float3 InColor)
 {
 	return float3(InColor.r, InColor.b, InColor.g);
 }
 
-float4 GreenScreenKeyer(float3 Plate, float3 ScreenColor, float RedInfluence, float BlueInfluence, float AlphaGain = 1.0f)
+float4 RedScreenKeyer(float3 Foreground, float3 Background, float GreenInfluence, float BlueInfluence)
 {
-	float3 SwizzledPlate = SwizzleGreenBlue(Plate);
-	float3 SizzledScreenColor = SwizzleGreenBlue(ScreenColor);
-	
-	float4 Output = BlueScreenKeyer(SwizzledPlate, SizzledScreenColor, RedInfluence, BlueInfluence, AlphaGain);
-	Output.rgb = SwizzleGreenBlue(Output.rgb);
+	float3 SwizzledForeground = SwizzleRG(Foreground);
+	float3 SizzledBackground = SwizzleRG(Background);
+	float4 Output = GreenScreenKeyer(SwizzledForeground, SizzledBackground, GreenInfluence, BlueInfluence);
+	Output.rgb = SwizzleRG(Output.rgb);
 
 	return Output;
 }
-// --- End Unused ---
+
+float4 BlueScreenKeyer(float3 Foreground, float3 Background, float RedInfluence, float GreenInfluence)
+{
+	float3 SwizzledForeground = SwizzleGB(Foreground);
+	float3 SizzledBackground = SwizzleGB(Background);
+	float4 Output = GreenScreenKeyer(SwizzledForeground, SizzledBackground, RedInfluence, GreenInfluence);
+	Output.rgb = SwizzleGB(Output.rgb);
+
+	return Output;
+}

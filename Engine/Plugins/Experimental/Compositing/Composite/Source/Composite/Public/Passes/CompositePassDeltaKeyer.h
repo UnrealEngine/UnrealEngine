@@ -9,17 +9,16 @@
 #define UE_API COMPOSITE_API
 
 UENUM(BlueprintType)
-enum class ECompositeDeltaKeyerDespillMethod : uint8
+enum class ECompositeDeltaKeyerVisualization : uint8
 {
 	None = 0,
-	Default = 1,
-	GreenAverage = 2,
-	BlueAverage = 3,
+	Alpha = 1,
+	Fill = 2,
+	NoPremult = 3,
 };
 
 /**
- * Chromaticity color keyer based on color distances in (L)UV color space, with spill removal support.
- * Assumes input is in linear working color space.
+ * Color keyer with clean plate & spill removal support.
 */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Delta Keyer Pass"))
 class UCompositePassDeltaKeyer : public UCompositePassBase
@@ -41,43 +40,32 @@ public:
 #endif
 
 public:
-	/** Background key color. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (OnlyUpdateOnInteractionEnd, EditCondition = "CleanPlate == nullptr"))
+	/** Background key color. Always set as we currently determine R/G/B backing type from its maximum channel. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (OnlyUpdateOnInteractionEnd))
 	FLinearColor KeyColor;
 
 	/**
-	 * Clean plate background for calculating color differences, replacing the static key color.
+	 * Clean plate background for calculating color differences, refining the static key color.
 	 * Resolution must match the composite actor render resolution.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
 	TObjectPtr<UTexture> CleanPlate;
 
-	/**
-	 * A color tolerance range for keying, measured as the distance between the input & key color.
-	 * The minimum tolerance will be fully keyed, while the maximum fully opaque.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 2.0f))
-	FVector2f ColorTolerance;
+	/** Weights of the non-backing channels affecting the keying matte hardness. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.5f))
+	FVector3f ChannelWeights;
 
 	/** Thresholds any alpha value outside the specified range to zero or one respectively, with linear interpolation in-between. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.0f))
 	FVector2f AlphaThreshold;
 
-	/** Use chromaticity only, or include luminance in the color tolerance calculation. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.0f))
-	float ChromaticityOnly;
-
-	/** Despill method, to remove/neutralize the residual key color spill on the subject. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
-	ECompositeDeltaKeyerDespillMethod DespillMethod;
-
 	/** Strength of the spill reduction, 0.0: none, 1.0: full. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.0f))
 	float DespillStrength;
 
-	/** Vizualize the alpha key. */
-	UPROPERTY(EditAnywhere, Transient, Category = "")
-	bool bVisualizeAlpha;
+	/** Vizualize the alpha key or fill. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
+	ECompositeDeltaKeyerVisualization Visualization;
 
 	/** Invert the alpha key. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")

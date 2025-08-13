@@ -10,14 +10,6 @@
     #error TILE_SIZE must be defined
 #endif
 
-// Hand-picked scale factor used to adjust LUV color delta range
-static const float kDistanceScaleFactor_CIELUV = 2.0 * DeltaE_JND / Lstar_CIELUV;
-
-#define DESPILL_METHOD_NONE 0
-#define DESPILL_METHOD_DEFAULT 1
-#define DESPILL_METHOD_GREEN_AVG 2
-#define DESPILL_METHOD_BLUE_AVG 3
-
 Texture2D InputTexture;
 SamplerState InputSampler;
 
@@ -32,8 +24,8 @@ SCREEN_PASS_TEXTURE_VIEWPORT(Output)
 float3 KeyColor;
 float4 Params0;
 float4 Params1;
-uint DespillMethod;
-uint bVisualizeAlpha;
+uint BackingChannel;
+uint Visualization;
 uint bInvertAlpha;
 
 // Output color function with debug convenience
@@ -42,15 +34,24 @@ float4 Output(float4 Color)
 	// Optionally invert alpha
 	Color.a = select(bInvertAlpha > 0, 1.0f - Color.a, Color.a);
 
-	if(bVisualizeAlpha > 0)
+	if(Visualization == 1)
 	{
 		// Optionally show the alpha key matte
-		Color.rgb = Color.a;
+		Color.rgb = sRGBToLinear(Color.a);
 		Color.a = 1.0f;
+	}
+	else if(Visualization == 2)
+	{
+		// Opaque alpha to show fill
+		Color.a = 1.0f;
+	}
+	else if(Visualization == 3)
+	{
+		// no-premult
 	}
 	else
 	{
-		// Return premultiplied alpha
+		// Return premultiplied alpha for composite marge passes
 		Color.rgb *= Color.a;
 	}
 
@@ -73,56 +74,55 @@ void MainCS(
 	}
 
 	// Input parameters
-	const float DeltaThresholdMin = Params0.x;
-	const float DeltaThresholdMax = Params0.y;
-	const float AlphaMin = Params0.z;
-	const float AlphaMax = Params0.w;
-	const float DespillStrength = Params1.x;
-	const float ChromaticityOnly = Params1.z;
+	const float3 ChannelWeights = Params0.xyz;
+	const float DespillStrength = Params0.w;
+	const float AlphaMin = Params1.x;
+	const float AlphaMax = Params1.y;
 	
-	float4 SourceColor = InputTexture.SampleLevel(InputSampler, UV, 0);
+	float4 Foreground = InputTexture.SampleLevel(InputSampler, UV, 0);
 #if USE_CLEAN_PLATE
 	float3 Background = CleanPlateTexture.SampleLevel(CleanPlateSampler, UV, 0).rgb;
 #else
 	float3 Background = KeyColor;
 #endif
 
-	// Map the source color onto what we call the "foreground".
-	// Convert both to Luv color space
-	float3 Foreground_Luv = RGB_to_Luv(SourceColor.rgb);
-	float3 Background_Luv = RGB_to_Luv(Background);
+	float4 Result = Foreground;
 
-	// Optionally preserve or discard the lightness contribution by shrinking its component distance
-	Background_Luv[0] = lerp(Background_Luv[0], Foreground_Luv[0], ChromaticityOnly);
-	
-    // Calculate chromaticity difference & alpha
-    float Delta = kDistanceScaleFactor_CIELUV * distance(Foreground_Luv, Background_Luv);
-    float Alpha = Linearstep(DeltaThresholdMin, DeltaThresholdMax, Delta);
-	
-	// Project the foreground color onto the background in uv-space
-	float2 ProjectedDiff = ProjectClamped(Foreground_Luv.yz, Background_Luv.yz);
-
-	if(DespillMethod == DESPILL_METHOD_DEFAULT)
+	BRANCH
+	if(BackingChannel == 0)
 	{
+		Result = RedScreenKeyer(Foreground.rgb, Background, ChannelWeights[1], ChannelWeights[2]);
+	}
+	else if(BackingChannel == 1)
+	{
+		Result = GreenScreenKeyer(Foreground.rgb, Background, ChannelWeights[0], ChannelWeights[2]);
+	}
+	else if(BackingChannel == 2)
+	{
+		Result = BlueScreenKeyer(Foreground.rgb, Background, ChannelWeights[0], ChannelWeights[1]);
+	}
+
+	BRANCH
+	if(DespillStrength > 0.0f)
+	{
+		// Map the source color onto what we call the "foreground".
+		// Convert both to Luv color space
+		float3 Foreground_Luv = RGB_to_Luv(Result.rgb);
+		float3 Background_Luv = RGB_to_Luv(Background);
+
+		// Project the foreground color onto the background in uv-space
+		float2 ProjectedDiff = ProjectClamped(Foreground_Luv.yz, Background_Luv.yz);
+
 		// Despill the foreground
 		Foreground_Luv.yz -= DespillStrength * ProjectedDiff;
+
+    	// Convert back to RGB
+		Result = float4(Luv_to_RGB(Foreground_Luv), Result.a);
 	}
 
-	// Apply alpha threshold range
-	float AdjustedAlpha = Linearstep(AlphaMin, AlphaMax, Alpha);
-
-    // Convert back to RGB
-	float4 FinalColor = float4(Luv_to_RGB(Foreground_Luv), AdjustedAlpha);
-
-	if(DespillMethod == DESPILL_METHOD_GREEN_AVG)
-	{
-		FinalColor.rgb = GreenDespillAvg(FinalColor.rgb);
-	}
-	else if(DespillMethod == DESPILL_METHOD_BLUE_AVG)
-	{
-		FinalColor.rgb = BlueDespillAvg(FinalColor.rgb);
-	}
+	// Apply final alpha threshold
+	Result.a = Linearstep(AlphaMin, AlphaMax, Result.a);
 	
 	const uint2 PixelPos = DispatchThreadId + Output_ViewportMin;
-	RWOutputTexture[PixelPos] = Output(FinalColor);
+	RWOutputTexture[PixelPos] = Output(Result);
 }
