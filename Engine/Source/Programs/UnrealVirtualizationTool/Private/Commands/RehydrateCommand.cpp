@@ -115,6 +115,12 @@ void FRehydrateCommand::Serialize(FJsonSerializerBase& Serializer)
 	Serializer.Serialize(TEXT("ShouldCheckout"), bShouldCheckout);
 }
 
+bool FRehydrateCommand::IsProjectValidForCommand(const FProject& Project) const
+{
+	// Currently all project types can be rehydrated but a valid project path is required.
+	return !Project.GetProjectFilePath().IsEmpty();
+}
+
 bool FRehydrateCommand::ProcessProject(const FProject& Project, TUniquePtr<FCommandOutput>& Output)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRehydrateCommand::ProcessProject);

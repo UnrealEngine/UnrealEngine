@@ -19,6 +19,8 @@ private:
 
 	virtual void Serialize(FJsonSerializerBase& Serializer) override;
 
+	virtual bool IsProjectValidForCommand(const FProject& Project) const final;
+
 	virtual bool ProcessProject(const FProject& Project, TUniquePtr<FCommandOutput>& Output) override;
 	virtual bool ProcessOutput(const TArray<TUniquePtr<FCommandOutput>>& OutputArray) override;
 

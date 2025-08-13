@@ -77,6 +77,8 @@ private:
 	EInitResult CreateCommandFromString(const FString& CommandName, const TCHAR* Cmdline);
 
 	bool TrySortFilesByProject(const TArray<FString>& Packages);
+	void FilterProjectsForCommand();
+
 	bool TryFindProject(const FString& PackagePath, FString& ProjectFilePath, FString& PluginFilePath) const;
 	FProject& FindOrAddProject(FString&& ProjectFilePath);
 

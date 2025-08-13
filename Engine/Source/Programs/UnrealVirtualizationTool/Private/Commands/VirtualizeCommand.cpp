@@ -142,6 +142,12 @@ void FVirtualizeCommand::Serialize(FJsonSerializerBase& Serializer)
 	Serializer.Serialize(TEXT("ShouldCheckout"), bShouldCheckout);
 }
 
+bool FVirtualizeCommand::IsProjectValidForCommand(const FProject& Project) const
+{
+	// Only virtualize content in game projects with a valid project path
+	return Project.GetProjectType() == EProjectType::GameProject && !Project.GetProjectFilePath().IsEmpty();
+}
+
 bool FVirtualizeCommand::ProcessProject(const FProject& Project, TUniquePtr<FCommandOutput>& Output)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVirtualizeCommand::ProcessProject);

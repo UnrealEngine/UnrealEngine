@@ -116,10 +116,10 @@ bool FCommand::TryConnectToSourceControl(FStringView ClientSpecName)
 		return true;
 	}
 
-	UE_LOG(LogVirtualizationTool, Log, TEXT("Trying to connect to source control..."));
-
 	if (FPaths::IsProjectFilePathSet())
 	{
+		UE_LOG(LogVirtualizationTool, Log, TEXT("\t\tTrying to connect to source control with project settings..."));
+
 		// If the project has been set then we can use the default source control provider
 		if (!ISourceControlModule::Get().GetProvider().IsEnabled())
 		{
@@ -131,6 +131,8 @@ bool FCommand::TryConnectToSourceControl(FStringView ClientSpecName)
 	}
 	else
 	{
+		UE_LOG(LogVirtualizationTool, Log, TEXT("\t\tTrying to connect to source control with default settings..."));
+
 		// If we do not have a project set we need to create our own provider. We make the assumption that
 		// we should use perforce since the only reason we should need a provider without a project is if
 		// we are parsing a perforce changelist for files to operate on.
@@ -147,7 +149,7 @@ bool FCommand::TryConnectToSourceControl(FStringView ClientSpecName)
 		}
 		else
 		{
-			UE_LOG(LogVirtualizationTool, Error, TEXT("\tFailed to instantiate a perforce revision control connection"));
+			UE_LOG(LogVirtualizationTool, Error, TEXT("\t\tFailed to instantiate a perforce revision control connection"));
 			return false;
 		}
 	}
@@ -158,7 +160,7 @@ bool FCommand::TryConnectToSourceControl(FStringView ClientSpecName)
 
 		if (FString* Server = StatusMap.Find(ISourceControlProvider::EStatus::Port))
 		{
-			UE_LOG(LogVirtualizationTool, Display, TEXT("\tSuccessfully connected to server '%s'"), **Server);
+			UE_LOG(LogVirtualizationTool, Log, TEXT("\t\tSuccessfully connected to server '%s'"), **Server);
 		}
 		
 		return true;

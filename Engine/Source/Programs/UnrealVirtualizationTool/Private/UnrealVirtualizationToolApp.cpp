@@ -2,6 +2,7 @@
 
 #include "UnrealVirtualizationToolApp.h"
 
+#include "Algo/RemoveIf.h"
 #include "Commands/CommandBase.h"
 #include "Commands/RehydrateCommand.h"
 #include "Commands/VirtualizeCommand.h"
@@ -16,14 +17,14 @@
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
-#include "Misc/Paths.h"
 #include "Misc/PathViews.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "ProcessUtilities.h"
 #include "UnrealVirtualizationTool.h"
-#include "VirtualizationUtilities.h"
 #include "Virtualization/VirtualizationSystem.h"
+#include "VirtualizationUtilities.h"
 
 namespace UE::Virtualization
 {
@@ -154,9 +155,11 @@ EInitResult FUnrealVirtualizationToolApp::Initialize()
 		{
 			return EInitResult::Error;
 		}
+
+		FilterProjectsForCommand();
 	}
 
-	UE_LOG(LogVirtualizationTool, Display, TEXT("Initialization complete!"));
+	UE_LOG(LogVirtualizationTool, Display, TEXT("Initialization complete"));
 
 	return EInitResult::Success;
 }
@@ -199,6 +202,12 @@ EProcessResult FUnrealVirtualizationToolApp::Run()
 EProcessResult FUnrealVirtualizationToolApp::ProcessProjects(TArray<TUniquePtr<FCommandOutput>>& OutputArray)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ProcessProjects);
+
+	if (Projects.IsEmpty())
+	{
+		UE_LOG(LogVirtualizationTool, Display, TEXT("No projects requiring processing were found for the '%s' command"), *CurrentCommand->GetName());
+		return EProcessResult::Success;
+	}
 
 	UE_LOG(LogVirtualizationTool, Display, TEXT("Running the '%s' command..."), *CurrentCommand->GetName());
 
@@ -420,14 +429,20 @@ bool FUnrealVirtualizationToolApp::TrySortFilesByProject(const TArray<FString>& 
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(TrySortFilesByProject);
 
+	if (Packages.IsEmpty())
+	{
+		return true;
+	}
+
 	UE_LOG(LogVirtualizationTool, Display, TEXT("\tSorting files by project..."));
 
+	TArray<FString> ProjectExtensions = { TEXT(".uproject"), TEXT(".uefnproject") };
 	for (const FString& PackagePath : Packages)
 	{
 		FString ProjectFilePath;
 		FString PluginFilePath;
 
-		if (Utils::TryFindProject(PackagePath, TEXT(".uproject"), ProjectFilePath, PluginFilePath))
+		if (Utils::TryFindProject(PackagePath, ProjectExtensions, ProjectFilePath, PluginFilePath))
 		{
 			FProject& Project = FindOrAddProject(MoveTemp(ProjectFilePath));
 			if (PluginFilePath.IsEmpty())
@@ -447,7 +462,7 @@ bool FUnrealVirtualizationToolApp::TrySortFilesByProject(const TArray<FString>& 
 	for (const FProject& Project : Projects)
 	{
 		TotalPackagesAssigned += Project.GetNumPackages();
-		UE_LOGFMT(LogVirtualizationTool, Display, "\t\t{ProjectName}: {NumPackages} package(s)", Project.GetProjectName(), Project.GetNumPackages());
+		UE_LOGFMT(LogVirtualizationTool, Display, "\t\t{ProjectName} ({ProjectType}): {NumPackages} package(s)", Project.GetProjectName(), LexToString(Project.GetProjectType()), Project.GetNumPackages());
 	}
 
 	if (TotalPackagesAssigned != Packages.Num())
@@ -458,11 +473,34 @@ bool FUnrealVirtualizationToolApp::TrySortFilesByProject(const TArray<FString>& 
 	return true;
 }
 
+void FUnrealVirtualizationToolApp::FilterProjectsForCommand()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FilterProjectsForCommand);
+
+	if (Projects.IsEmpty())
+	{
+		return;
+	}
+
+	UE_LOGFMT(LogVirtualizationTool, Display, "\tFiltering projects for current command...");
+
+	const int32 OriginalSize = Projects.Num();
+	Projects.SetNum(
+		Algo::RemoveIf(Projects, [this](const FProject& Project)
+		{
+			return !CurrentCommand->IsProjectValidForCommand(Project);
+		}));
+
+	const int32 NumProjectsDiscarded = OriginalSize - Projects.Num();
+	UE_CLOGFMT(NumProjectsDiscarded == 0, LogVirtualizationTool, Display, "\t\tAll project(s) were valid for the current command");
+	UE_CLOGFMT(NumProjectsDiscarded >  0, LogVirtualizationTool, Display, "\t\t{Num} project(s) were not valid for the current command and were discarded", NumProjectsDiscarded);
+}
+
 FProject& FUnrealVirtualizationToolApp::FindOrAddProject(FString&& ProjectFilePath)
 {
 	FProject* Project = Projects.FindByPredicate([&ProjectFilePath](const FProject& Project)->bool
 	{
-		return Project.GetProjectFilePath() == ProjectFilePath;
+		return Project.DoesMatchProjectPath(ProjectFilePath);
 	});
 
 	if (Project != nullptr)

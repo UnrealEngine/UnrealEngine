@@ -3,15 +3,18 @@
 #include "ProjectFiles.h"
 
 #include "Containers/StringView.h"
+#include "HAL/FileManager.h"
+#include "Logging/StructuredLog.h"
+#include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageName.h"
-#include "Misc/Paths.h"
 #include "Misc/PathViews.h"
-#include "UnrealVirtualizationTool.h"
+#include "Misc/Paths.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectHash.h"
+#include "UnrealVirtualizationTool.h"
 
-namespace
+namespace UE::Virtualization
 {
 
 /** Utility to find the two string values we need for a mount point based on the project file path */
@@ -99,18 +102,105 @@ void ReloadConfigs(FConfigFile& PluginConfig)
 	}
 }
 
-} // namespace
-
-namespace UE::Virtualization
+bool TryFindProjectInPathHierarchy(FString DirectoryOrPath, const FString& ProjectExtension, FString& OutProjectFilePath)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(TryFindProjectInPathHierarchy);
 
+	DirectoryOrPath = FPaths::GetPath(DirectoryOrPath);
+	FPaths::NormalizeDirectoryName(DirectoryOrPath);
+
+	int32 Index = DirectoryOrPath.Len();
+
+	while (Index != INDEX_NONE)
+	{
+		// Assume that the project directory is the parent of the /content/ directory
+		DirectoryOrPath = DirectoryOrPath.Left(Index);
+
+		TArray<FString> ProjectFile;
+		IFileManager::Get().FindFiles(ProjectFile, *DirectoryOrPath, *ProjectExtension);
+
+		if (ProjectFile.Num() == 1)
+		{
+			OutProjectFilePath = DirectoryOrPath / ProjectFile[0];
+			return true;
+		}
+		else if (!ProjectFile.IsEmpty())
+		{
+			UE_LOG(LogVirtualization, Warning, TEXT("Found multiple .uproject files for '%s' at '%s'"), *ProjectExtension, *DirectoryOrPath);
+			return false;
+		}
+
+		Index = DirectoryOrPath.Find(TEXT("/"), ESearchCase::IgnoreCase, ESearchDir::FromEnd, Index);
+	}
+
+	return false;
+}
+
+EProjectType FindTypeFromPath(FStringView Path)
+{
+	FStringView Extension = FPathViews::GetExtension(Path);
+
+	if (Extension == TEXTVIEW("uproject"))
+	{
+		return EProjectType::GameProject;
+	}
+	else if (Extension == TEXTVIEW("uefnproject"))
+	{
+		return EProjectType::UEFNProject;
+	}
+	else
+	{
+		return EProjectType::Unknown;
+	}
+}
+
+const TCHAR* LexToString(EProjectType Type)
+{
+	switch (Type)
+	{
+		case EProjectType::Unknown:
+			return TEXT("Unknown");
+		case EProjectType::GameProject:
+			return TEXT("GameProject");
+		case UEFNProject:
+			return TEXT("UEFNProject");
+		default:
+			checkNoEntry();
+			return TEXT("");
+	}
+}
+
+void LexFromString(EProjectType& OutType, const TCHAR* InString)
+{
+	FStringView StringView(InString);
+
+	if (StringView == TEXTVIEW("Unknown"))
+	{
+		OutType = EProjectType::Unknown;
+	}
+	else if (StringView == TEXTVIEW("GameProject"))
+	{
+		OutType = EProjectType::GameProject;
+	}
+	else if (StringView == TEXTVIEW("UEFNProject"))
+	{
+		OutType = EProjectType::UEFNProject;
+	}
+	else
+	{
+		checkNoEntry();
+		OutType = EProjectType::Unknown;
+	}
+}
 
 FProject::FProject(FString&& InProjectFilePath)
 	: ProjectFilePath(MoveTemp(InProjectFilePath))
 {
-
-
+	ProjectType = FindTypeFromPath(ProjectFilePath);
+	
+	ProcessProjectPath();
 }
+
 void FProject::AddFile(const FString& PackagePath)
 {
 	PackagePaths.Add(PackagePath);
@@ -135,7 +225,7 @@ void FProject::AddPluginFile(const FString& PackagePath, FString&& PluginFilePat
 
 const FString& FProject::GetProjectFilePath() const
 {
-	return ProjectFilePath;
+	return OverridenProjectFilePath;
 }
 
 FStringView FProject::GetProjectName() const
@@ -143,9 +233,14 @@ FStringView FProject::GetProjectName() const
 	return FPathViews::GetBaseFilename(ProjectFilePath);
 }
 
-FStringView FProject::GetProjectRoot() const
+EProjectType FProject::GetProjectType() const
 {
-	return FPathViews::GetPath(ProjectFilePath);
+	return ProjectType;
+}
+
+bool FProject::DoesMatchProjectPath(FStringView Path) const
+{
+	return ProjectFilePath == Path;
 }
 
 TArray<FString> FProject::GetAllPackages() const
@@ -215,7 +310,7 @@ bool FProject::TryLoadConfig(FConfigFile& OutConfig) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FProject::TryLoadConfig);
 
-	const FString ProjectPath = FPaths::GetPath(ProjectFilePath);
+	const FString ProjectPath = FPaths::GetPath(OverridenProjectFilePath);
 	const FString EngineConfigPath = FPaths::Combine(FPaths::EngineDir(), TEXT("Config/"));
 	const FString ProjectConfigPath = FPaths::Combine(ProjectPath, TEXT("Config/"));
 
@@ -223,7 +318,7 @@ bool FProject::TryLoadConfig(FConfigFile& OutConfig) const
 
 	if (!FConfigCacheIni::LoadExternalIniFile(OutConfig, TEXT("Engine"), *EngineConfigPath, *ProjectConfigPath, true))
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("Failed to load config files for the project '%s"), *ProjectFilePath);
+		UE_LOGFMT(LogVirtualizationTool, Error, "Failed to load config files for '{ProjName}' from '{ProjPath}'", GetProjectName(), GetProjectFilePath());
 		return false;
 	}
 
@@ -255,6 +350,38 @@ bool FProject::TryLoadConfig(FConfigFile& OutConfig) const
 	}
 
 	return true;
+}
+
+void FProject::ProcessProjectPath()
+{
+	// The commandline takes priority and can be applied to any project type
+	if (FParse::Value(FCommandLine::Get(), TEXT("-SourceProject="), OverridenProjectFilePath))
+	{
+		FPaths::NormalizeDirectoryName(OverridenProjectFilePath);
+
+		if (!IFileManager::Get().FileExists(*OverridenProjectFilePath))
+		{
+			// TODO Give Error
+			OverridenProjectFilePath = ProjectFilePath;
+			return;
+		}
+
+		return;
+	}
+
+	// Only UEFN projects need to try and find a GameProject for use
+	if (ProjectType != EProjectType::UEFNProject)
+	{
+		OverridenProjectFilePath = ProjectFilePath;
+		return;
+	}
+
+	if (TryFindProjectInPathHierarchy(ProjectFilePath, TEXT(".uproject"), OverridenProjectFilePath))
+	{
+		return;
+	}
+
+	UE_LOGFMT(LogVirtualization, Error, "Unable to find a valid GameProject for {ProjectFilePath}", ProjectFilePath);
 }
 
 } // namespace UE::Virtualization

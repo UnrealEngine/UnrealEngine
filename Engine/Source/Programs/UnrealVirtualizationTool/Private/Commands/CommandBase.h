@@ -73,6 +73,14 @@ public:
 
 	virtual void Serialize(FJsonSerializerBase& Serializer) = 0;
 
+	/**
+	 * Check to see if the provided project can be run with the current command.
+	 * 
+	 * @Project	The project to be validated
+	 * @return	True if the project is allowed to be processed by the command and false if it is not.
+	 */
+	virtual bool IsProjectValidForCommand(const FProject& Project) const = 0;
+
 	/** 
 	* Called when a project needs to be processed by the command. The output parameter is used to
 	* return output that will eventually be passed to ::ProcessOutput. If the command does not 
