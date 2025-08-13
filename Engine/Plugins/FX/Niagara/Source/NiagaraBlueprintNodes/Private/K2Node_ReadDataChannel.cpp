@@ -50,6 +50,11 @@ void UK2Node_ReadDataChannel::AddNDCDerivedPins()
 void UK2Node_ReadDataChannel::ExpandNode(FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph)
 {
 	Super::ExpandNode(CompilerContext, SourceGraph);
+	
+	if (!HasValidDataChannel() && !SupportsDynamicDataChannel())
+	{
+		return;
+	}
 
 	const UEdGraphSchema_K2* Schema = CompilerContext.GetSchema();
 	UEdGraphPin* SuccessPin = FindPinChecked(FName("Success"), EGPD_Output);

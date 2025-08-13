@@ -46,6 +46,11 @@ void UK2Node_WriteDataChannel::AddNDCDerivedPins()
 void UK2Node_WriteDataChannel::ExpandNode(FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph)
 {
 	Super::ExpandNode(CompilerContext, SourceGraph);
+	
+	if (!HasValidDataChannel() && !SupportsDynamicDataChannel())
+	{
+		return;
+	}
 
 	// create function call node to init the writer object 
 	UK2Node_CallFunction* CreateWriterNode = CompilerContext.SpawnIntermediateNode<UK2Node_CallFunction>(this, SourceGraph);
