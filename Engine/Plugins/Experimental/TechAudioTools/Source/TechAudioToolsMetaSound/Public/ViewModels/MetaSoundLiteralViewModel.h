@@ -45,7 +45,10 @@ protected:
 	UPROPERTY(BlueprintReadWrite, FieldNotify, Getter, Setter, Category = "Float Literal", meta = (AllowPrivateAccess))
 	float SourceValue = 0.f;
 
-	// The value of the DisplayValue in normalized (0-1) space. Used for knob/slider visual appearance.
+	/**
+	 * The normalized (0-1) representation of the value currently surfaced to the UI. If bShowDisplayValues is true, this is DisplayValue mapped into
+	 * 0-1 space. Otherwise, it's SourceValue mapped into 0-1 space. Used by knobs/sliders purely for visual feedback.
+	 */
 	UPROPERTY(BlueprintReadWrite, FieldNotify, Getter, Setter, Category = "Float Literal", meta = (AllowPrivateAccess))
 	float NormalizedValue = 0.f;
 

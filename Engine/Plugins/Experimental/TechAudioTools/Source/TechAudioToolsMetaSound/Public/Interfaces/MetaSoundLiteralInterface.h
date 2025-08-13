@@ -40,7 +40,7 @@ public:
 	TArray<FName> GetInputViewModelNames() const;
 	virtual TArray<FName> GetInputViewModelNames_Implementation() const { return TArray<FName>(); }
 
-	// Returns the InputViewModels required for this widget.
+	// Sets the MetaSound input viewmodels this widget binds to.
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, DisplayName = "Set Input Viewmodels", Category = "MetaSound Literal")
 	void SetInputViewModels(UPARAM(DisplayName = "Input Viewmodels") const TMap<FName, UMetaSoundInputViewModel*>& InputViewModels);
 	virtual void SetInputViewModels_Implementation(const TMap<FName, UMetaSoundInputViewModel*>& InputViewModels) {}
