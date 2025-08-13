@@ -133,11 +133,61 @@ namespace DetailOne
 {
 
 ////////////////////////////////////////////////////////////////////////////////
-class FRequest
-	: public FBuffer
+class FBase
 {
 public:
-	using FBuffer::FBuffer;
+					FBase(FBuffer& InBuffer);
+
+protected:
+	using FMutableSection = FBuffer::FMutableSection;
+
+	const char*		GetData() const;
+	uint32			GetSize() const;
+	FMutableSection	GetMutableFree(uint32 MinSize, uint32 PageSize=256);
+	void			AdvanceUsed(uint32 Delta);
+
+private:
+	FBuffer&		Buffer;
+};
+
+////////////////////////////////////////////////////////////////////////////////
+FBase::FBase(FBuffer& InBuffer)
+: Buffer(InBuffer)
+{
+}
+
+////////////////////////////////////////////////////////////////////////////////
+const char* FBase::GetData() const
+{
+	return Buffer.GetData();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+uint32 FBase::GetSize() const
+{
+	return Buffer.GetSize();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FBase::FMutableSection FBase::GetMutableFree(uint32 MinSize, uint32 PageSize)
+{
+	return Buffer.GetMutableFree(MinSize, PageSize);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FBase::AdvanceUsed(uint32 Delta)
+{
+	return Buffer.AdvanceUsed(Delta);
+}
+
+
+
+////////////////////////////////////////////////////////////////////////////////
+class FRequest
+	: public FBase
+{
+public:
+	using FBase::FBase;
 
 	void			Begin(FAnsiStringView Method, FAnsiStringView Path);
 	void			AddHeader(FAnsiStringView Key, FAnsiStringView Value);
