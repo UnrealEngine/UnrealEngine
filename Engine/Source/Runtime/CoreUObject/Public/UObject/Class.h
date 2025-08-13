@@ -686,7 +686,7 @@ public:
 		PropertiesSize = NewSize;
 	}
 
-	/** Returns true if this struct either is class T, or is a child of class T. This will not crash on null structs */
+	/** Returns true if this struct either is class T, or is a child of class T. */
 	template<class T>
 	bool IsChildOf() const
 	{
@@ -705,7 +705,7 @@ public:
 		}
 	}
 
-	/** Returns true if this struct either is SomeBase, or is a child of SomeBase. This will not crash on null structs */
+	/** Returns true if this struct either is SomeBase, or is a child of SomeBase. */
 #if USTRUCT_FAST_ISCHILDOF_COMPARE_WITH_OUTERWALK || USTRUCT_FAST_ISCHILDOF_IMPL == USTRUCT_ISCHILDOF_OUTERWALK
 	COREUOBJECT_API bool IsChildOf( const UStruct* SomeBase ) const;
 #else
