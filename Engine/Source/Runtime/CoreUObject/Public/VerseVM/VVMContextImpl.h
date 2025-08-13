@@ -41,6 +41,7 @@ struct FOp;
 struct FRunningContext;
 struct FStoppedWorld;
 struct FThreadLocalContextHolder;
+struct FTrail;
 struct FTransaction;
 struct VCell;
 struct VFailureContext;
@@ -145,6 +146,7 @@ struct FContextImpl
 
 	void AcquireAccess()
 	{
+		checkSlow(!CurrentTrail());
 		// Changing whether or not you have access can only happen while not in conservative stack.
 		// That's to ensure that changes to the conservative stack data structures can only happen
 		// when you do have access, and changes to access can only happen when you don't have
@@ -165,6 +167,7 @@ struct FContextImpl
 		{
 			RelinquishAccessSlow();
 		}
+		checkSlow(!CurrentTrail());
 	}
 
 	template <typename IfDebuggerOrProfilerCallback>
@@ -432,6 +435,16 @@ struct FContextImpl
 		_CurrentTransaction = Transaction;
 	}
 
+	FTrail* CurrentTrail() const
+	{
+		return _CurrentTrail;
+	}
+
+	void SetCurrentTrail(FTrail* Trail)
+	{
+		_CurrentTrail = Trail;
+	}
+
 	FNativeFrame* NativeFrame() const
 	{
 		return _NativeFrame;
@@ -619,6 +632,7 @@ private:
 	FConservativeStackEntryFrame* TopEntryFrame = nullptr;
 	FConservativeStackExitFrame* TopExitFrame = nullptr;
 
+	FTrail* _CurrentTrail = nullptr;
 	FTransaction* _CurrentTransaction = nullptr;
 	FNativeFrame* _NativeFrame = nullptr;
 

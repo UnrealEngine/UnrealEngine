@@ -49,6 +49,7 @@ struct VFailureContext : VCell
 	uint32 SuspensionCount{0};
 	bool bFailed{false};
 	bool bExecutedEndFailureContextOpcode{false};
+	FTrail Trail;
 	FTransaction Transaction;
 
 	static VFailureContext& New(FAllocationContext Context, VTask* Task, VFailureContext* Parent, VFrame& Frame, VValue IncomingEffectToken, FOp* FailurePC)
@@ -92,6 +93,7 @@ struct VFailureContext : VCell
 			{
 				FailureContext.Transaction.Abort(Context);
 			}
+			FailureContext.Trail.Backtrack(Context);
 			FailureContext.bFailed = true;
 		});
 
@@ -99,6 +101,8 @@ struct VFailureContext : VCell
 		{
 			Context.CurrentTransaction()->Abort(Context);
 		}
+
+		Context.SetCurrentTrail(Trail.GetParent());
 	}
 
 	VFailureContext(FAllocationContext Context, VTask* Task, VFailureContext* Parent, VFrame& Frame, VValue IncomingEffectToken, FOp* FailurePC)

@@ -1,13 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+
 #include "VerseVM/VVMBytecodeEmitter.h"
 #include "VerseVM/VVMBytecodeAnalysis.h"
 #include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMDebugger.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMValue.h"
-#include <string.h>
+
+#include <cstring>
 
 Verse::VProcedure& Verse::FOpEmitter::MakeProcedure(FAllocationContext Context)
 {
@@ -40,7 +42,7 @@ Verse::VProcedure& Verse::FOpEmitter::MakeProcedure(FAllocationContext Context)
 	}
 
 	check(OpBytes.Num());
-	memcpy(Procedure.GetOpsBegin(), OpBytes.GetData(), OpBytes.Num());
+	std::memcpy(Procedure.GetOpsBegin(), OpBytes.GetData(), OpBytes.Num());
 
 	FValueOperand* ProcOperands = Procedure.GetOperandsBegin();
 	for (int32 I = 0; I < Operands.Num(); ++I)
@@ -107,33 +109,44 @@ Verse::VProcedure& Verse::FOpEmitter::MakeProcedure(FAllocationContext Context)
 		FixupLabel(UnwindEdge->OnUnwind, LabelOffsetOffset);
 	}
 
+	TUniquePtr<BytecodeAnalysis::FCFG> CFG = BytecodeAnalysis::MakeBytecodeCFG(Procedure);
+
 	if (bEnableRegisterAllocation && CVarBytecodeRegisterAllocation.GetValueOnAnyThread() == BytecodeRegisterAllocation::AllocateRegisters)
 	{
-		BytecodeAnalysis::AllocateRegisters(Procedure);
+		BytecodeAnalysis::AllocateRegisters(Procedure, *CFG);
 	}
 	else
 	{
-		uint32 LastBytecodeOffset = Procedure.BytecodeOffset(BitCast<uint8*>(Procedure.GetOpsEnd()) - 1);
-		BytecodeAnalysis::FLiveRange TopLiveRange{0, LastBytecodeOffset};
+		using BytecodeAnalysis::FLiveRange;
 		if (CVarBytecodeRegisterAllocation.GetValueOnAnyThread() == BytecodeRegisterAllocation::SetLiveRanges)
 		{
-			TUniquePtr<BytecodeAnalysis::FCFG> CFG = BytecodeAnalysis::MakeBytecodeCFG(Procedure);
 			TUniquePtr<BytecodeAnalysis::FLiveness> Liveness = BytecodeAnalysis::ComputeBytecodeLiveness(*CFG, Procedure);
-			TArray<BytecodeAnalysis::FLiveRange> LiveRanges = BytecodeAnalysis::ComputeLiveRanges(Procedure, *Liveness);
+			TArray<FLiveRange> LiveRanges = BytecodeAnalysis::ComputeLiveRanges(Procedure, *Liveness);
 			FRegisterIndex PinnedEnd = FRegisterIndex{FRegisterIndex::PARAMETER_START + Procedure.NumPositionalParameters + Procedure.NumNamedParameters};
 			for (FRegisterName* RegisterName = Procedure.GetRegisterNamesBegin(); RegisterName != Procedure.GetRegisterNamesEnd(); ++RegisterName)
 			{
-				RegisterName->LiveRange = RegisterName->Index < PinnedEnd ? TopLiveRange : LiveRanges[RegisterName->Index.Index];
+				RegisterName->LiveRange = RegisterName->Index < PinnedEnd ? FLiveRange::Top() : LiveRanges[RegisterName->Index.Index];
+			}
+			for (uint32 ResetOffset : ResetOffsets)
+			{
+				FOpReset* ResetOp = BitCast<FOpReset*>(Procedure.GetPCForOffset(ResetOffset));
+				ResetOp->LiveRange = LiveRanges[ResetOp->Dest.Index];
 			}
 		}
 		else
 		{
 			for (FRegisterName* RegisterName = Procedure.GetRegisterNamesBegin(); RegisterName != Procedure.GetRegisterNamesEnd(); ++RegisterName)
 			{
-				RegisterName->LiveRange = TopLiveRange;
+				RegisterName->LiveRange = FLiveRange::Top();
+			}
+			for (uint32 ResetOffset : ResetOffsets)
+			{
+				BitCast<FOpReset*>(Procedure.GetPCForOffset(ResetOffset))->LiveRange = FLiveRange::Top();
 			}
 		}
 	}
+
+	BytecodeAnalysis::AnalyzeAndTransformResets(Procedure, *CFG);
 
 	return Procedure;
 }

@@ -42,6 +42,27 @@ auto TWriteBarrier<T>::SetNonCellNorPlaceholderTransactionally(FAllocationContex
 	Transaction->LogBeforeWrite(Context, *this);
 	SetNonCellNorPlaceholder(NewValue);
 }
+
+template <typename T>
+inline void TWriteBarrier<T>::SetTrailed(FAllocationContext Context, TValue NewValue)
+{
+	if (FTrail* Trail = Context.CurrentTrail())
+	{
+		Trail->LogBeforeWrite(Context, *this);
+	}
+	Set(Context, NewValue);
+}
+
+template <typename T>
+template <typename TResult>
+auto TWriteBarrier<T>::SetNonCellNorPlaceholderTrailed(FAllocationContext Context, VValue NewValue) -> std::enable_if_t<bIsVValue, TResult>
+{
+	if (FTrail* Trail = Context.CurrentTrail())
+	{
+		Trail->LogBeforeWrite(Context, *this);
+	}
+	SetNonCellNorPlaceholder(NewValue);
+}
 } // namespace Verse
 
 #endif

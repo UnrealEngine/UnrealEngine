@@ -808,8 +808,15 @@ namespace UnrealBuildTool
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Source", Role.Use);
 
+			// Reset and ResetNonTrailed must have identical layout.  See
+			// AnalyzeAndTransformResets.
 			Inst("Reset")
-				.Arg("Dest", Role.ClobberDef);
+				.Arg("Dest", Role.ClobberDef)
+				.Const("LiveRange", "BytecodeAnalysis::FLiveRange", "{}");
+			Inst("ResetNonTrailed")
+				.Arg("Dest", Role.ClobberDef)
+				.Const("LiveRange", "BytecodeAnalysis::FLiveRange", "{}");
+
 
 			Inst("Jump")
 				.Jump("JumpOffset");
@@ -862,6 +869,7 @@ namespace UnrealBuildTool
 				.Arg("Arguments", Role.Use, Arity.Variadic)
 				.Arg("NamedArguments", Role.Immediate, Arity.Variadic, "VUniqueString")
 				.Arg("NamedArgumentValues", Role.Use, Arity.Variadic)
+				.Const("bSuspends", "bool", "true")
 				.CapturesEffectToken()
 				.CreatesNewReturnEffectToken()
 				.Suspends();
@@ -873,6 +881,7 @@ namespace UnrealBuildTool
 				.Arg("Arguments", Role.Use, Arity.Variadic)
 				.Arg("NamedArguments", Role.Immediate, Arity.Variadic, "VUniqueString")
 				.Arg("NamedArgumentValues", Role.Use, Arity.Variadic)
+				.Const("bSuspends", "bool")
 				.CapturesEffectToken()
 				.CreatesNewReturnEffectToken()
 				.Suspends();

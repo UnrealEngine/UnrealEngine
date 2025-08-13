@@ -17,6 +17,12 @@ inline void VRestValue::SetTransactionally(FAllocationContext Context, VValue Ne
 	Value.SetTransactionally(Context, NewValue);
 }
 
+inline void VRestValue::SetTrailed(FAllocationContext Context, VValue NewValue)
+{
+	checkSlow(!NewValue.IsRoot());
+	Value.SetTrailed(Context, NewValue);
+}
+
 template <typename UnaryFunction>
 inline bool VVarRareData::AnyAwaitTask(UnaryFunction F) const
 {

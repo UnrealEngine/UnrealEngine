@@ -14,20 +14,19 @@
 namespace Verse
 {
 template <typename HandlerType>
-FOp* DispatchOp(FOp* Op, HandlerType&& Handler)
+decltype(auto) DispatchOp(FOp& Op, HandlerType&& Handler)
 {
-	switch (Op->Opcode)
+	switch (Op.Opcode)
 	{
-#define VISIT_OP(Name)                         \
-	case EOpcode::Name:                        \
-		Handler(*static_cast<FOp##Name*>(Op)); \
-		return static_cast<FOp##Name*>(Op) + 1;
+#define VISIT_OP(Name)  \
+	case EOpcode::Name: \
+		return Handler(static_cast<FOp##Name&>(Op));
 
 		VERSE_ENUM_OPS(VISIT_OP)
 
 #undef VISIT_OP
 	}
-	V_DIE("Invalid opcode: %u", static_cast<FOpcodeInt>(Op->Opcode));
+	V_DIE("Invalid opcode: %u", static_cast<FOpcodeInt>(Op.Opcode));
 }
 
 template <typename HandlerType>
@@ -36,7 +35,10 @@ void DispatchOps(FOp* OpsBegin, FOp* OpsEnd, HandlerType&& Handler)
 	FOp* Op = OpsBegin;
 	while (Op < OpsEnd)
 	{
-		Op = DispatchOp(Op, Forward<HandlerType>(Handler));
+		Op = DispatchOp(*Op, [&](auto&& Op) -> FOp* {
+			Handler(Op);
+			return &Op + 1;
+		});
 	}
 }
 

@@ -142,6 +142,8 @@ struct TWriteBarrier
 		}
 	}
 
+	void SetTrailed(FAllocationContext, TValue);
+
 	template <typename TResult = void>
 	std::enable_if_t<bIsVValue, TResult> SetNonCellNorPlaceholder(VValue NewValue)
 	{
@@ -152,6 +154,9 @@ struct TWriteBarrier
 
 	template <typename TResult = void>
 	std::enable_if_t<bIsVValue, TResult> SetNonCellNorPlaceholderTransactionally(FAllocationContext, VValue);
+
+	template <typename TResult = void>
+	std::enable_if_t<bIsVValue, TResult> SetNonCellNorPlaceholderTrailed(FAllocationContext, VValue);
 
 	TValue Get() const { return Value; }
 	template <typename TResult = TValue>

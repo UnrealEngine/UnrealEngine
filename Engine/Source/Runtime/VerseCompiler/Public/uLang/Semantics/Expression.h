@@ -1471,7 +1471,7 @@ public:
                     TArgument&& Argument,
                     const CFunctionType* ResolvedCalleeType,
                     const CTypeBase* ResultType)
-     : CExprInvocation(CallsiteBracketStyle, ForwardArg<TCallee>(Callee), ForwardArg<TArgument>(Argument))
+        : CExprInvocation(CallsiteBracketStyle, ForwardArg<TCallee>(Callee), ForwardArg<TArgument>(Argument))
     {
         SetResolvedCalleeType(ResolvedCalleeType);
         SetResultType(ResultType);

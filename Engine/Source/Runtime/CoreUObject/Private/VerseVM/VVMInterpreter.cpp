@@ -1,14 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+
 #include "AutoRTFM.h"
+
 #include "Containers/StringConv.h"
 #include "Containers/Utf8String.h"
+
 #include "HAL/Platform.h"
 #include "HAL/PlatformMisc.h"
+
 #include "UObject/OverridableManager.h"
 #include "UObject/UnrealType.h"
 #include "UObject/VerseValueProperty.h"
+
 #include "VerseVM/Inline/VVMArrayBaseInline.h"
 #include "VerseVM/Inline/VVMClassInline.h"
 #include "VerseVM/Inline/VVMEqualInline.h"
@@ -16,6 +21,7 @@
 #include "VerseVM/Inline/VVMMapInline.h"
 #include "VerseVM/Inline/VVMMutableArrayInline.h"
 #include "VerseVM/Inline/VVMNativeConstructorWrapperInline.h"
+#include "VerseVM/Inline/VVMPlaceholderInline.h"
 #include "VerseVM/Inline/VVMScopeInline.h"
 #include "VerseVM/Inline/VVMUniqueStringInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
@@ -62,7 +68,8 @@
 #include "VerseVM/VVMVar.h"
 #include "VerseVM/VVMVerse.h"
 #include "VerseVM/VVMVerseException.h"
-#include <stdio.h>
+
+#include <cstdio>
 
 static_assert(UE_AUTORTFM, "New VM depends on AutoRTFM.");
 
@@ -804,6 +811,8 @@ class FInterpreter
 		// TODO: This needs to consider split depth eventually.
 		if (LIKELY(ResultSlot.CanDefQuickly()))
 		{
+			// Note: once `Move` no longer immediately follows `Reset`, this
+			// `Set` will need to be `SetTrailed`.
 			ResultSlot.Set(Context, Value);
 			return true;
 		}
@@ -876,6 +885,7 @@ class FInterpreter
 			// caller at the time of creation of the failure context. It should return back here.
 			V_DIE_IF(Frame->CallerFrame || Frame->CallerPC);
 
+			bool bParentTrailEntered = EnterTrail(ParentFailure->Trail);
 			FInterpreter Interpreter(
 				Context,
 				FExecutionState(StartPC, Frame),
@@ -889,6 +899,7 @@ class FInterpreter
 			{
 				return Result;
 			}
+			ExitTrail(ParentFailure->Trail, bParentTrailEntered);
 
 			// TODO: We need to think through exactly what control flow inside
 			// of the then/else of a failure context means. For example, then/else
@@ -914,6 +925,24 @@ class FInterpreter
 			return FinishedExecutingSuspensionIn(*ParentFailure);
 		}
 		return FOpResult::Return;
+	}
+
+	[[nodiscard]] bool EnterTrail(FTrail& Trail)
+	{
+		if (&Trail == Context.CurrentTrail())
+		{
+			return false;
+		}
+		Trail.Enter(Context);
+		return true;
+	}
+
+	void ExitTrail(FTrail& Trail, bool bTrailEntered)
+	{
+		if (bTrailEntered)
+		{
+			Trail.Exit(Context);
+		}
 	}
 
 	FOpResult::EKind FinishedExecutingSuspensionIn(VFailureContext& FailureContext)
@@ -1051,7 +1080,7 @@ class FInterpreter
 	void Suspend(VTask& SuspendingTask, ReturnSlotType ResumeSlot)
 	{
 		SuspendingTask.Suspend(Context);
-		SuspendingTask.ResumeSlot.Set(Context, ResumeSlot);
+		SuspendingTask.ResumeSlot.SetTransactionally(Context, ResumeSlot);
 	}
 
 	// Returns true if yielding succeeded. False if we are trying to yield past
@@ -1130,7 +1159,7 @@ class FInterpreter
 			for (
 				FUnwindEdge* UnwindEdge = Procedure->GetUnwindEdgesBegin();
 				UnwindEdge != Procedure->GetUnwindEdgesEnd() && UnwindEdge->Begin < Offset;
-				UnwindEdge++)
+				++UnwindEdge)
 			{
 				if (Offset <= UnwindEdge->End)
 				{
@@ -3895,9 +3924,15 @@ class FInterpreter
 	}
 	END_OP_CASE(Move)
 
-	BEGIN_OP_CASE(Reset)
+	BEGIN_OP_CASE(ResetNonTrailed)
 	{
 		State.Frame->Registers[Op.Dest.Index].Reset(0);
+	}
+	END_OP_CASE(ResetNonTrailed)
+
+	BEGIN_OP_CASE(Reset)
+	{
+		State.Frame->Registers[Op.Dest.Index].ResetTrailed(Context, 0);
 	}
 	END_OP_CASE(Reset)
 
@@ -3941,6 +3976,8 @@ class FInterpreter
 			Allocation = FAllocationContext(Context).AllocateFastCell(sizeof(VFailureContext));
 		}
 		_FailureContext = new (Allocation) VFailureContext(Context, Task, _FailureContext, *State.Frame, IncomingEffectToken, Op.OnFailure.GetLabeledPC());
+
+		_FailureContext->Trail.Enter(Context);
 
 		if (IncomingEffectToken.IsPlaceholder())
 		{
@@ -4003,6 +4040,8 @@ class FInterpreter
 				_FailureContext->Transaction.Commit(Context);
 			}
 		}
+
+		_FailureContext->Trail.Exit(Context);
 
 		_FailureContext = _FailureContext->Parent.Get();
 	}
@@ -4298,12 +4337,12 @@ class FInterpreter
 		DEF(State.Frame->ReturnSlot.EffectToken, IncomingEffectToken); // This can't fail.
 
 		VValue Value = GetOperand(Op.Value);
-		VFrame& Frame = *State.Frame;
+		VFrame* Frame = State.Frame;
 
-		RETURN_TO(Frame.CallerPC, Frame.CallerFrame.Get());
+		RETURN_TO(Frame->CallerPC, Frame->CallerFrame.Get());
 
 		// TODO: Add a test where this unification fails at the top level with no return continuation.
-		DEF(Frame.ReturnSlot, Value);
+		DEF(Frame->ReturnSlot, Value);
 	}
 	END_OP_CASE(Return)
 
@@ -4347,27 +4386,30 @@ class FInterpreter
 #define BEGIN_OP_CASE(Name)                                                                              \
 	case EOpcode::Name:                                                                                  \
 	{                                                                                                    \
+		bool bTrailEntered = EnterTrail(BytecodeSuspension.FailureContext->Trail);                       \
 		F##Name##SuspensionCaptures& Op = BytecodeSuspension.GetCaptures<F##Name##SuspensionCaptures>(); \
 		if constexpr (bPrintTrace)                                                                       \
 		{                                                                                                \
 			BeginTrace(Op, BytecodeSuspension);                                                          \
 		}
 
-#define END_OP_CASE(Name)                                              \
-	FinishedExecutingSuspensionIn(*BytecodeSuspension.FailureContext); \
-	if constexpr (bPrintTrace)                                         \
-	{                                                                  \
-		EndTraceWithCaptures(Op, false, false);                        \
-	}                                                                  \
-	break;                                                             \
+#define END_OP_CASE(Name)                                               \
+	ExitTrail(BytecodeSuspension.FailureContext->Trail, bTrailEntered); \
+	FinishedExecutingSuspensionIn(*BytecodeSuspension.FailureContext);  \
+	if constexpr (bPrintTrace)                                          \
+	{                                                                   \
+		EndTraceWithCaptures(Op, false, false);                         \
+	}                                                                   \
+	break;                                                              \
 	}
 
-#define ENQUEUE_SUSPENSION(Value)                         \
-	Value.EnqueueSuspension(Context, *CurrentSuspension); \
-	if constexpr (bPrintTrace)                            \
-	{                                                     \
-		EndTraceWithCaptures(Op, true, false);            \
-	}                                                     \
+#define ENQUEUE_SUSPENSION(Value)                                       \
+	ExitTrail(CurrentSuspension->FailureContext->Trail, bTrailEntered); \
+	Value.EnqueueSuspension(Context, *CurrentSuspension);               \
+	if constexpr (bPrintTrace)                                          \
+	{                                                                   \
+		EndTraceWithCaptures(Op, true, false);                          \
+	}                                                                   \
 	break
 
 #define FAIL()                                                        \
@@ -4381,13 +4423,14 @@ class FInterpreter
 	}                                                                 \
 	break
 
-#define YIELD()                                                        \
-	FinishedExecutingSuspensionIn(*BytecodeSuspension.FailureContext); \
-	if constexpr (bPrintTrace)                                         \
-	{                                                                  \
-		EndTraceWithCaptures(Op, false, false);                        \
-	}                                                                  \
-	Suspend(*BytecodeSuspension.Task, MakeReturnSlot(Op));             \
+#define YIELD()                                                         \
+	ExitTrail(BytecodeSuspension.FailureContext->Trail, bTrailEntered); \
+	FinishedExecutingSuspensionIn(*BytecodeSuspension.FailureContext);  \
+	if constexpr (bPrintTrace)                                          \
+	{                                                                   \
+		EndTraceWithCaptures(Op, false, false);                         \
+	}                                                                   \
+	Suspend(*BytecodeSuspension.Task, MakeReturnSlot(Op));              \
 	break
 
 	// Don't inline to keep suspension handling from bloating the icache when not needed.
@@ -4919,7 +4962,7 @@ public:
 		V_DIE_IF(Result == FOpResult::Fail);
 		return Result;
 	}
-}; // namespace Verse
+};
 
 FOpResult VFunction::InvokeWithSelf(FRunningContext Context, VValue InSelf, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs, Args* NamedArgVals, bool bRequireConcreteEffectToken)
 {

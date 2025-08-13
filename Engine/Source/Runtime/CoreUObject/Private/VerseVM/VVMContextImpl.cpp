@@ -806,6 +806,7 @@ void FContextImpl::DetachedDebugger()
 
 void FNativeFrame::Start(FRunningContext Context) const
 {
+	FailureContext->Trail.Enter(Context);
 	FailureContext->Transaction.Start(Context);
 }
 
@@ -819,6 +820,7 @@ void FNativeFrame::CommitIfNoAbort(FRunningContext Context) const
 	if (!FailureContext->Transaction.bHasAborted)
 	{
 		FailureContext->Transaction.Commit(Context);
+		FailureContext->Trail.Exit(Context);
 	}
 }
 

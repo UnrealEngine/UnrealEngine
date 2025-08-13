@@ -457,6 +457,16 @@ struct FAccessContext : FContext
 		GetImpl()->SetCurrentTransaction(Transaction);
 	}
 
+	FTrail* CurrentTrail() const
+	{
+		return GetImpl()->CurrentTrail();
+	}
+
+	void SetCurrentTrail(FTrail* Trail) const
+	{
+		return GetImpl()->SetCurrentTrail(Trail);
+	}
+
 	FNativeFrame* NativeFrame() const
 	{
 		return GetImpl()->NativeFrame();

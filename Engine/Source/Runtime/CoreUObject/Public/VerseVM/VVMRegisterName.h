@@ -25,6 +25,28 @@ struct FRegisterName
 	{
 	}
 
+	friend bool operator<(const FRegisterName& Left, const FRegisterName& Right)
+	{
+		if (Left.Index < Right.Index)
+		{
+			return true;
+		}
+		if (Right.Index < Left.Index)
+		{
+			return false;
+		}
+		if (Left.LiveRange < Right.LiveRange)
+		{
+			return true;
+		}
+		if (Right.LiveRange < Left.LiveRange)
+		{
+			return false;
+		}
+		// Nondeterministic, so do last.
+		return Left.Name.Get() < Right.Name.Get();
+	}
+
 	template <typename TVisitor>
 	friend void Visit(TVisitor& Visitor, FRegisterName& Value)
 	{

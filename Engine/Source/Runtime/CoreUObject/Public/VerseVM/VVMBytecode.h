@@ -73,8 +73,8 @@ inline bool MightFallThrough(EOpcode Opcode)
 	switch (Opcode)
 	{
 		case EOpcode::Jump:
-		case EOpcode::EndTask:
 		case EOpcode::Switch:
+		case EOpcode::EndTask:
 		case EOpcode::Yield:
 			return false;
 		case EOpcode::JumpIfInitialized:
@@ -293,8 +293,8 @@ struct FLabelOffset
 // VProcedure holds a sorted array of non-overlapping unwind edges.
 struct FUnwindEdge
 {
-	int32 Begin;
-	int32 End;
+	int32 Begin; // Exclusive
+	int32 End;   // Inclusive
 	FLabelOffset OnUnwind;
 
 	template <typename TVisitor>
@@ -347,29 +347,19 @@ COREUOBJECT_API const FLocation* GetLocation(FOpLocation* First, FOpLocation* La
 
 struct FFailureContextId
 {
-private:
 	uint32 Id;
 
-public:
-	FFailureContextId(uint32 Id)
-		: Id(Id)
+	friend bool operator==(FFailureContextId Left, FFailureContextId Right)
 	{
+		return Left.Id == Right.Id;
 	}
-	bool operator==(const FFailureContextId& Other) const
-	{
-		return Id == Other.Id;
-	}
-	uint32 GetTypeHash() const
+
+	friend uint32 GetTypeHash(FFailureContextId Arg)
 	{
 		using ::GetTypeHash;
-		return GetTypeHash(Id);
+		return GetTypeHash(Arg.Id);
 	}
 };
-
-inline uint32 GetTypeHash(const FFailureContextId& Id)
-{
-	return Id.GetTypeHash();
-}
-
 } // namespace Verse
+
 #endif // WITH_VERSE_VM

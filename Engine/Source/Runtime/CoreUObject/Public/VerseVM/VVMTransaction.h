@@ -5,90 +5,78 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "AutoRTFM.h"
+#include "Containers/Array.h"
 #include "Templates/TypeHash.h"
 #include "VVMCell.h"
 #include "VVMContext.h"
 #include "VVMLog.h"
+#include "VVMPlaceholder.h"
 #include "VVMPtrVariant.h"
 #include "VVMVerse.h"
 #include "VVMWriteBarrier.h"
-#include <Containers/Array.h>
-#include <Containers/Set.h>
 
 namespace Verse
 {
-
-struct FMarkStack;
-
-struct FTransactionLog
+template <typename T>
+struct FWriteLog
 {
-	struct FEntry
+	FWriteLog(const FWriteLog&) = delete;
+
+	FWriteLog(FWriteLog&&) = delete;
+
+	FWriteLog& operator=(const FWriteLog&) = delete;
+
+	FWriteLog& operator=(FWriteLog&&) = delete;
+
+	~FWriteLog() = default;
+
+	FWriteLog()
 	{
-		uintptr_t Key() { return Slot.RawPtr(); }
+		checkSlow(IsInline());
+		std::memset(Table, 0, InitialCapacity * sizeof(uint64));
+	}
 
-		using FSlot = TPtrVariant<TWriteBarrier<VValue>*, TWriteBarrier<TAux<void>>*, TWriteBarrier<VCell>*>;
-
-		FSlot Slot;      // The memory location we write OldValue into on abort.
-		uint64 OldValue; // VValue or TAux<void> depending on how Slot is encoded.
-		static_assert(sizeof(OldValue) == sizeof(VValue));
-		static_assert(sizeof(OldValue) == sizeof(VCell*));
-		static_assert(sizeof(OldValue) == sizeof(TAux<void>));
-
-		FEntry(TWriteBarrier<VValue>& InSlot, VValue OldValue)
-			: Slot(&InSlot)
-			, OldValue(OldValue.GetEncodedBits())
+	void Append(FAllocationContext Context, FWriteLog& Child)
+	{
+		for (uint32 I = 0, Last = Child.Num; I != Last; ++I)
 		{
+			AddImpl(Context, Child.Log[I]);
 		}
+	}
 
-		template <typename T, typename = std::enable_if_t<std::is_convertible_v<T*, VCell*>>>
-		FEntry(TWriteBarrier<T>& InSlot, T* OldValue)
-			: Slot(reinterpret_cast<TWriteBarrier<VCell>*>(&InSlot))
-			, OldValue(BitCast<uint64>(OldValue))
+	void Backtrack(FAccessContext Context)
+	{
+		for (uint32 I = 0, Last = Num; I != Last; ++I)
 		{
+			Log[I].Backtrack(Context);
 		}
+	}
 
-		FEntry(TWriteBarrier<TAux<void>>& InSlot, TAux<void> OldValue)
-			: Slot(&InSlot)
-			, OldValue(BitCast<uint64>(OldValue.GetPtr()))
+	void Empty()
+	{
+		if (IsInline())
 		{
+			EmptyInlineHashTable();
 		}
-
-		void Abort(FAccessContext Context)
+		else
 		{
-			if (Slot.Is<TWriteBarrier<VValue>*>())
-			{
-				TWriteBarrier<VValue>* ValueSlot = Slot.As<TWriteBarrier<VValue>*>();
-				ValueSlot->Set(Context, VValue::Decode(OldValue));
-			}
-			else if (Slot.Is<TWriteBarrier<TAux<void>>*>())
-			{
-				TWriteBarrier<TAux<void>>* AuxSlot = Slot.As<TWriteBarrier<TAux<void>>*>();
-				AuxSlot->Set(Context, TAux<void>(BitCast<void*>(OldValue)));
-			}
-			else
-			{
-				TWriteBarrier<VCell>* ValueSlot = Slot.As<TWriteBarrier<VCell>*>();
-				ValueSlot->Set(Context, BitCast<VCell*>(OldValue));
-			}
+			EmptyHashTable();
 		}
-	};
+	}
 
-	FTransactionLog(const FTransactionLog&) = delete;
-	FTransactionLog& operator=(const FTransactionLog&) = delete;
-
-	static constexpr uint32 InitialCapacity = 4;
-
-	uint64* Table = InlineTable;
-	FEntry* Log = BitCast<FEntry*>(static_cast<char*>(InlineLog));
-
-	uint64 InlineTable[InitialCapacity];
-	alignas(alignof(FEntry)) char InlineLog[InitialCapacity * sizeof(FEntry)];
-
-	uint32 Num = 0;
-	uint32 TableCapacity = InitialCapacity;
-	// TODO: It's conceivable we could make LogCapacity a function of TableCapacity.
-	// But we're just doing the simple thing for now.
-	uint32 LogCapacity = InitialCapacity;
+protected:
+	void AddImpl(FAllocationContext Context, T Entry)
+	{
+		checkSlow(Entry.Key() != 0);
+		if (IsInline())
+		{
+			AddToInlineHashTable(Context, Entry);
+		}
+		else
+		{
+			AddToHashTable(Context, Entry);
+		}
+	}
 
 private:
 	V_FORCEINLINE bool IsInline() { return Table == InlineTable; }
@@ -98,19 +86,18 @@ private:
 		return 2 * Num > TableCapacity;
 	}
 
-	static uint64* FindBucket(uint64 Entry, uint64* Table, uint32 Capacity, bool& bIsNewEntry)
+	static uint64& FindBucket(uint64 Entry, uint64* Table, uint32 Capacity, bool& bIsNewEntry)
 	{
-		checkSlow(Capacity
-				  && (Capacity & (Capacity - 1)) == 0);
+		checkSlow(Capacity && (Capacity & (Capacity - 1)) == 0);
 		// We use a simple linear probing hash table.
 		uint32 Mask = Capacity - 1;
 		uint32 Index = ::GetTypeHash(Entry) & Mask;
-		while (1)
+		for (;;)
 		{
 			if (!Table[Index] || Table[Index] == Entry)
 			{
 				bIsNewEntry = !Table[Index];
-				return &Table[Index];
+				return Table[Index];
 			}
 			Index = (Index + 1) & Mask;
 		}
@@ -124,23 +111,23 @@ private:
 			NewCapacity *= 2;
 		}
 
-		size_t AllocationSize = sizeof(uint64) * NewCapacity;
+		std::size_t AllocationSize = sizeof(uint64) * NewCapacity;
 		uint64* NewTable = BitCast<uint64*>(Context.AllocateAuxCell(AllocationSize));
-		memset(NewTable, 0, AllocationSize);
+		std::memset(NewTable, 0, AllocationSize);
 
-		for (uint32 I = 0; I < Num; ++I)
+		for (uint32 I = 0, Last = Num; I != Last; ++I)
 		{
 			bool bIsNewEntry;
-			*FindBucket(Log[I].Key(), NewTable, NewCapacity, bIsNewEntry) = Log[I].Key();
+			FindBucket(Log[I].Key(), NewTable, NewCapacity, bIsNewEntry) = Log[I].Key();
 		}
 
 		TableCapacity = NewCapacity;
 		Table = NewTable;
 	}
 
-	void AddToInlineHashTable(FAllocationContext Context, FEntry Entry)
+	void AddToInlineHashTable(FAllocationContext Context, T Entry)
 	{
-		for (uint32 I = 0; I < InitialCapacity; ++I)
+		for (uint32 I = 0, Last = InitialCapacity; I != Last; ++I)
 		{
 			if (!Table[I])
 			{
@@ -158,13 +145,13 @@ private:
 		AddToHashTable(Context, Entry);
 	}
 
-	void AddToHashTable(FAllocationContext Context, FEntry Entry)
+	void AddToHashTable(FAllocationContext Context, T Entry)
 	{
 		bool bIsNewEntry;
-		uint64* Bucket = FindBucket(Entry.Key(), Table, TableCapacity, bIsNewEntry);
+		uint64& Bucket = FindBucket(Entry.Key(), Table, TableCapacity, bIsNewEntry);
 		if (bIsNewEntry)
 		{
-			*Bucket = Entry.Key();
+			Bucket = Entry.Key();
 			AppendToLog(Context, Entry);
 			if (ShouldGrowTable())
 			{
@@ -173,61 +160,208 @@ private:
 		}
 	}
 
-	void AppendToLog(FAllocationContext Context, FEntry Entry)
+	void EmptyInlineHashTable()
+	{
+		std::memset(Table, 0, InitialCapacity * sizeof(uint64));
+		Num = 0;
+		TableCapacity = InitialCapacity;
+		LogCapacity = InitialCapacity;
+	}
+
+	void EmptyHashTable()
+	{
+		Table = InlineTable;
+		Log = BitCast<T*>(static_cast<char*>(InlineLog));
+		EmptyInlineHashTable();
+	}
+
+	void AppendToLog(FAllocationContext Context, T Entry)
 	{
 		if (Num == LogCapacity)
 		{
 			uint32 NewCapacity = LogCapacity * 2;
-			FEntry* NewLog = BitCast<FEntry*>(Context.AllocateAuxCell(NewCapacity * sizeof(FEntry)));
-			memcpy(NewLog, Log, Num * sizeof(FEntry));
+			T* NewLog = BitCast<T*>(Context.AllocateAuxCell(NewCapacity * sizeof(T)));
+			std::memcpy(NewLog, Log, Num * sizeof(T));
 			LogCapacity = NewCapacity;
 			Log = NewLog;
 		}
 
-		Log[Num] = Entry;
+		new (Log + Num) T{::MoveTemp(Entry)};
 		++Num;
 	}
 
-	void AddImpl(FAllocationContext Context, FEntry Entry)
+private:
+	static constexpr uint32 InitialCapacity = 4;
+
+	uint64* Table = InlineTable;
+	T* Log = BitCast<T*>(static_cast<char*>(InlineLog));
+
+	uint64 InlineTable[InitialCapacity];
+	alignas(alignof(T)) char InlineLog[InitialCapacity * sizeof(T)];
+
+	uint32 Num = 0;
+	uint32 TableCapacity = InitialCapacity;
+	// TODO: It's conceivable we could make LogCapacity a function of TableCapacity.
+	// But we're just doing the simple thing for now.
+	uint32 LogCapacity = InitialCapacity;
+};
+
+struct FTrailLogEntry
+{
+	explicit FTrailLogEntry(VPlaceholder::EMode& Mode)
+		: Ptr{&Mode}
+		, Value{static_cast<uint64>(Mode)}
+		, bMode{true}
 	{
-		checkSlow(Entry.Key() != 0);
-		if (IsInline())
+	}
+
+	explicit FTrailLogEntry(TWriteBarrier<VValue>& InValue)
+		: Ptr{&InValue}
+		, Value{InValue.Get().GetEncodedBits()}
+		, bMode{false}
+	{
+	}
+
+	uint64 Key() const
+	{
+		return reinterpret_cast<uint64>(Ptr);
+	}
+
+	void Backtrack(FAccessContext Context)
+	{
+		if (bMode)
 		{
-			AddToInlineHashTable(Context, Entry);
+			*static_cast<EMode*>(Ptr) = static_cast<EMode>(Value);
 		}
 		else
 		{
-			AddToHashTable(Context, Entry);
+			static_cast<TWriteBarrier<VValue>*>(Ptr)->Set(Context, VValue::Decode(Value));
 		}
 	}
 
-public:
-	FTransactionLog()
+private:
+	using EMode = VPlaceholder::EMode;
+
+	void* Ptr; // VPlaceholder::Mode() is byte-aligned, leaving no bits for TPtrVariant.
+	uint64 Value;
+	bool bMode;
+};
+
+struct FTrailLog : FWriteLog<FTrailLogEntry>
+{
+	void Add(FAllocationContext Context, VPlaceholder::EMode& Mode)
 	{
-		checkSlow(IsInline());
-		memset(Table, 0, InitialCapacity * sizeof(uint64));
+		AddImpl(Context, FTrailLogEntry{Mode});
 	}
 
+	void Add(FAllocationContext Context, TWriteBarrier<VValue>& Value)
+	{
+		AddImpl(Context, FTrailLogEntry{Value});
+	}
+};
+
+struct FTrail
+{
+	FTrail* GetParent() const
+	{
+		return Parent;
+	}
+
+	void Enter(FAllocationContext Context)
+	{
+		FTrail* CurrentTrail = Context.CurrentTrail();
+		V_DIE_IF(CurrentTrail == this);
+		Parent = CurrentTrail;
+		Context.SetCurrentTrail(this);
+	}
+
+	void Exit(FAllocationContext Context)
+	{
+		if (Parent)
+		{
+			Parent->Log.Append(Context, Log);
+		}
+		Log.Empty();
+		Context.SetCurrentTrail(Parent);
+	}
+
+	void Backtrack(FAccessContext Context)
+	{
+		Log.Backtrack(Context);
+	}
+
+	void LogBeforeWrite(FAllocationContext Context, VPlaceholder::EMode& Mode)
+	{
+		Log.Add(Context, Mode);
+	}
+
+	void LogBeforeWrite(FAllocationContext Context, TWriteBarrier<VValue>& Value)
+	{
+		Log.Add(Context, Value);
+	}
+
+private:
+	FTrailLog Log;
+	FTrail* Parent{nullptr};
+};
+
+struct FTransactionLogEntry
+{
+	uintptr_t Key() { return Slot.RawPtr(); }
+
+	using FSlot = TPtrVariant<TWriteBarrier<VValue>*, TWriteBarrier<TAux<void>>*, TWriteBarrier<VCell>*>;
+
+	FSlot Slot;      // The memory location we write OldValue into on abort.
+	uint64 OldValue; // VValue or TAux<void> depending on how Slot is encoded.
+	static_assert(sizeof(OldValue) == sizeof(VValue));
+	static_assert(sizeof(OldValue) == sizeof(VCell*));
+	static_assert(sizeof(OldValue) == sizeof(TAux<void>));
+
+	FTransactionLogEntry(TWriteBarrier<VValue>& InSlot, VValue OldValue)
+		: Slot(&InSlot)
+		, OldValue(OldValue.GetEncodedBits())
+	{
+	}
+
+	template <typename T, typename = std::enable_if_t<std::is_convertible_v<T*, VCell*>>>
+	FTransactionLogEntry(TWriteBarrier<T>& InSlot, T* OldValue)
+		: Slot(reinterpret_cast<TWriteBarrier<VCell>*>(&InSlot))
+		, OldValue(BitCast<uint64>(OldValue))
+	{
+	}
+
+	FTransactionLogEntry(TWriteBarrier<TAux<void>>& InSlot, TAux<void> OldValue)
+		: Slot(&InSlot)
+		, OldValue(BitCast<uint64>(OldValue.GetPtr()))
+	{
+	}
+
+	void Backtrack(FAccessContext Context)
+	{
+		if (Slot.Is<TWriteBarrier<VValue>*>())
+		{
+			TWriteBarrier<VValue>* ValueSlot = Slot.As<TWriteBarrier<VValue>*>();
+			ValueSlot->Set(Context, VValue::Decode(OldValue));
+		}
+		else if (Slot.Is<TWriteBarrier<TAux<void>>*>())
+		{
+			TWriteBarrier<TAux<void>>* AuxSlot = Slot.As<TWriteBarrier<TAux<void>>*>();
+			AuxSlot->Set(Context, TAux<void>(BitCast<void*>(OldValue)));
+		}
+		else
+		{
+			TWriteBarrier<VCell>* ValueSlot = Slot.As<TWriteBarrier<VCell>*>();
+			ValueSlot->Set(Context, BitCast<VCell*>(OldValue));
+		}
+	}
+};
+
+struct FTransactionLog : FWriteLog<FTransactionLogEntry>
+{
 	template <typename T>
 	void Add(FAllocationContext Context, TWriteBarrier<T>& Slot)
 	{
-		AddImpl(Context, FEntry{Slot, Slot.Get()});
-	}
-
-	void Join(FAllocationContext Context, FTransactionLog& Child)
-	{
-		for (uint32 I = 0; I < Child.Num; ++I)
-		{
-			AddImpl(Context, Child.Log[I]);
-		}
-	}
-
-	void Abort(FAccessContext Context)
-	{
-		for (uint32 I = 0; I < Num; ++I)
-		{
-			Log[I].Abort(Context);
-		}
+		AddImpl(Context, FTransactionLogEntry{Slot, Slot.Get()});
 	}
 };
 
@@ -267,7 +401,7 @@ struct FTransaction
 		AutoRTFM::ForTheRuntime::CommitTransaction();
 		if (Parent)
 		{
-			Parent->Log.Join(Context, Log);
+			Parent->Log.Append(Context, Log);
 		}
 		Context.SetCurrentTransaction(Parent);
 	}
@@ -283,7 +417,7 @@ struct FTransaction
 			V_DIE_UNLESS(Context.CurrentTransaction() == this);
 			AutoRTFM::ForTheRuntime::RollbackTransaction();
 			AutoRTFM::ForTheRuntime::ClearTransactionStatus();
-			Log.Abort(Context);
+			Log.Backtrack(Context);
 			Context.SetCurrentTransaction(Parent);
 		}
 		else

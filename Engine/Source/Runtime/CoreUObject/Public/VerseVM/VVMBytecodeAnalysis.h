@@ -10,12 +10,10 @@
 
 namespace Verse
 {
-
 struct VProcedure;
 
 namespace BytecodeAnalysis
 {
-
 using FBlockIndex = uint32;
 
 // A basic block is a list of bytecode instructions with a set of predecessors and successors.
@@ -75,11 +73,16 @@ struct FCFG
 	// EndTask, might.
 	TMap<uint32, FTask> BytecodeOffsetToTask;
 
+	FUnwindEdge* FirstUnwindEdge{nullptr};
+	FUnwindEdge* LastUnwindEdge{nullptr};
+
 	FBasicBlock& GetJumpTarget(uint32 BytecodeOffset);
 	// Returns the innermost failure context we're in, if we're in one.
 	FFailureContext* FindCurrentFailureContext(uint32 BytecodeOffset);
 	// Returns the innermost task we're in, if we're in one.
 	FTask* FindCurrentTask(uint32 BytecodeOffset);
+	// Returns the unwind edge, if one exists.
+	FOp* FindCurrentUnwindPC(uint32 BytecodeOffset);
 
 	uint32 NumBlocks() const
 	{
@@ -153,7 +156,7 @@ struct FLiveness
 		VProcedure& Procedure;
 	};
 
-	FCFG& CFG;
+	FCFG* CFG;
 	TArray<FLiveSet> LiveOut;
 	TArray<FLiveSet> LiveIn;
 };
@@ -165,10 +168,16 @@ struct FLiveRange
 		return Begin > End;
 	}
 
-	void Update(uint32 BytecodeOffset)
+	void Join(uint32 BytecodeOffset)
 	{
 		Begin = std::min(Begin, BytecodeOffset);
 		End = std::max(End, BytecodeOffset);
+	}
+
+	void Join(FLiveRange Right)
+	{
+		Begin = std::min(Begin, Right.Begin);
+		End = std::max(End, Right.End);
 	}
 
 	bool Contains(uint32 BytecodeOffset) const
@@ -176,11 +185,29 @@ struct FLiveRange
 		return Begin <= BytecodeOffset && BytecodeOffset <= End;
 	}
 
+	friend bool operator<(const FLiveRange& Left, const FLiveRange& Right)
+	{
+		if (Left.Begin < Right.Begin)
+		{
+			return true;
+		}
+		if (Right.Begin < Left.Begin)
+		{
+			return false;
+		}
+		return Left.End < Right.End;
+	}
+
 	template <typename TVisitor>
 	friend void Visit(TVisitor& Visitor, FLiveRange& Value)
 	{
 		Visitor.Visit(Value.Begin, TEXT("Begin"));
 		Visitor.Visit(Value.End, TEXT("End"));
+	}
+
+	static FLiveRange Top()
+	{
+		return {0, std::numeric_limits<uint32>::max()};
 	}
 
 	// Range is inclusive, [Begin, End], as bytecode offsets. If you're a bytecode
@@ -192,8 +219,8 @@ struct FLiveRange
 COREUOBJECT_API TUniquePtr<FCFG> MakeBytecodeCFG(VProcedure&);
 COREUOBJECT_API TUniquePtr<FLiveness> ComputeBytecodeLiveness(FCFG&, VProcedure&);
 COREUOBJECT_API TArray<FLiveRange> ComputeLiveRanges(VProcedure& Procedure, FLiveness& Liveness);
-void AllocateRegisters(VProcedure&);
-
+void AllocateRegisters(VProcedure&, FCFG&);
+void AnalyzeAndTransformResets(VProcedure&, FCFG&);
 } // namespace BytecodeAnalysis
 
 } // namespace Verse

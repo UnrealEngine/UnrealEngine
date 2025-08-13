@@ -37,13 +37,20 @@ struct VRestValue
 		SetNonCellNorPlaceholderTransactionally(Context, VValue::Root(SplitDepth));
 	}
 
+	void ResetTrailed(FAllocationContext Context, uint16 SplitDepth)
+	{
+		SetNonCellNorPlaceholderTrailed(Context, VValue::Root(SplitDepth));
+	}
+
 	void Set(FAccessContext Context, VValue NewValue)
 	{
 		checkSlow(!NewValue.IsRoot());
 		Value.Set(Context, NewValue);
 	}
 
-	void SetTransactionally(FAllocationContext Context, VValue NewValue);
+	void SetTransactionally(FAllocationContext, VValue);
+
+	void SetTrailed(FAllocationContext, VValue);
 
 	void SetNonCellNorPlaceholder(VValue NewValue)
 	{
@@ -53,6 +60,11 @@ struct VRestValue
 	void SetNonCellNorPlaceholderTransactionally(FAllocationContext Context, VValue NewValue)
 	{
 		Value.SetNonCellNorPlaceholderTransactionally(Context, NewValue);
+	}
+
+	void SetNonCellNorPlaceholderTrailed(FAllocationContext Context, VValue NewValue)
+	{
+		Value.SetNonCellNorPlaceholderTrailed(Context, NewValue);
 	}
 
 	bool IsRoot() const

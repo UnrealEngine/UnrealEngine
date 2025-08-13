@@ -848,6 +848,9 @@ private:
 	SizeType ArrayNum;
 };
 
+template <typename T>
+TArrayView(T*, int32) -> TArrayView<T>;
+
 template <typename InElementType>
 struct TIsZeroConstructType<TArrayView<InElementType>>
 {

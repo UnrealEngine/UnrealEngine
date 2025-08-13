@@ -196,6 +196,10 @@ struct FOpEmitter
 		}
 		Opcode* NewOp = new (std::launder(OpBytes.GetData() + Offset)) Opcode(CoerceOperand(Forward<ArgumentTypes>(Arguments))...);
 		checkSlow((BitCast<uint64>(NewOp) % alignof(Opcode)) == 0);
+		if constexpr (std::is_same_v<Opcode, FOpReset>)
+		{
+			ResetOffsets.Add(Offset);
+		}
 		RegisterJumpRelocation(*NewOp);
 		return Offset;
 	}
@@ -240,6 +244,8 @@ private:
 
 	// Elements are not guaranteed to be unique and should not be relied on outside of debugging purposes.
 	TArray<FRegisterName> RegisterNames;
+
+	TArray<uint32> ResetOffsets;
 
 	template <typename ArgumentType>
 	decltype(auto) CoerceOperand(ArgumentType&& Operand)

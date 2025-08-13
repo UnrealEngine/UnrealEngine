@@ -1273,14 +1273,34 @@ struct TGuardConsoleVariable
 	IConsoleVariable* ConsoleVariable;
 
 	TGuardConsoleVariable(const TCHAR* ConsoleVariableName, const T& NewValue)
-		: ConsoleVariable(IConsoleManager::Get().FindConsoleVariable(ConsoleVariableName))
+		: TGuardConsoleVariable(IConsoleManager::Get().FindConsoleVariable(ConsoleVariableName), NewValue)
 	{
-		if (ensureMsgf(ConsoleVariable, TEXT("TGuardConsoleVariable: Trying to set console variable \"%s\" but it doesn't exist"), ConsoleVariableName))
+		ensureMsgf(ConsoleVariable, TEXT("TGuardConsoleVariable: Trying to set console variable \"%s\" but it doesn't exist"), ConsoleVariableName);
+	}
+
+	TGuardConsoleVariable(IConsoleVariable* ConsoleVariable, const T& NewValue)
+		: ConsoleVariable(ConsoleVariable)
+	{
+		if (ConsoleVariable)
 		{
 			ConsoleVariable->GetValue(PreviousValue);
 			ConsoleVariable->Set(NewValue);
 		}
 	}
+
+	TGuardConsoleVariable(const TGuardConsoleVariable&) = delete;
+
+	TGuardConsoleVariable(TGuardConsoleVariable&& Right)
+		: PreviousValue(::MoveTemp(Right.PreviousValue))
+		, ConsoleVariable(Right.ConsoleVariable)
+	{
+		Right.ConsoleVariable = nullptr;
+	}
+
+	TGuardConsoleVariable& operator=(const TGuardConsoleVariable&) = delete;
+
+	TGuardConsoleVariable& operator=(TGuardConsoleVariable&&) = delete;
+
 	~TGuardConsoleVariable()
 	{
 		if (ConsoleVariable)
