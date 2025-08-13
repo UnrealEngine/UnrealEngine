@@ -41,6 +41,9 @@ struct FIKRigObjectVersion
 		// changed default behavior of BlendToSource on IK Goals to not be affected by Pelvis motion
 		RemovedPelvisMotionFromSourceGoals,
 
+		// moved chain mapping in FKChainsOp from Op to Op-settings for read-only API access
+		MovedChainMappingToFKChainOpSettings,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

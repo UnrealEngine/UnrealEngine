@@ -254,9 +254,16 @@ struct FIKRetargetFKChainsOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, Category = Debug)
 	double ChainDrawSize = 1.0f;
 
+	/* This op maintains its own chain mapping table to allow per-op mapping.
+	 * NOTE: this is only editable through a custom UI in the details panel or the C++ API. */
+	UPROPERTY()
+	FRetargetChainMapping ChainMapping;
+
 	IKRIG_API virtual const UClass* GetControllerType() const override;
 
 	IKRIG_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
+
+	friend FIKRetargetFKChainsOp;
 };
 
 #if WITH_EDITOR
@@ -312,12 +319,10 @@ struct FIKRetargetFKChainsOp : public FIKRetargetOpBase
 
 	IKRIG_API virtual void OnReinitPropertyEdited(const FPropertyChangedEvent* InPropertyChangedEvent) override;
 
+	IKRIG_API virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) override;
+
 	UPROPERTY()
 	FIKRetargetFKChainsOpSettings Settings;
-
-	/* This op maintains its own chain mapping table to allow per-op mapping */
-	UPROPERTY()
-	FRetargetChainMapping ChainMapping;
 
 #if WITH_EDITOR
 public:
@@ -347,6 +352,10 @@ private:
 	/** Children of the FK chains that need updated after the chains are retargeted */
 	TArray<int32> NonRetargetedChildrenToUpdate;
 	TArray<FTransform> ChildrenToUpdateLocalTransforms;
+	
+	/* Deprecated storage for chain mapping (now on settings for API access)*/
+	UPROPERTY(meta = (DeprecatedProperty))
+	FRetargetChainMapping ChainMapping_DEPRECATED;
 };
 
 /* The blueprint/python API for editing a FK Chains Op */

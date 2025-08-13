@@ -2,6 +2,7 @@
 
 #include "Retargeter/RetargetOps/FKChainsOp.h"
 
+#include "IKRigObjectVersion.h"
 #include "Retargeter/RetargetOps/PelvisMotionOp.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FKChainsOp)
@@ -802,7 +803,7 @@ bool FIKRetargetFKChainsOp::Initialize(
 		}
 
 		// which source chain was this target chain mapped to?
-		const FName SourceChainName = ChainMapping.GetChainMappedTo(ChainSettings.TargetChainName, ERetargetSourceOrTarget::Target);
+		const FName SourceChainName = Settings.ChainMapping.GetChainMappedTo(ChainSettings.TargetChainName, ERetargetSourceOrTarget::Target);
 		const FResolvedBoneChain* SourceBoneChain = BoneChains.GetResolvedBoneChainByName(SourceChainName, ERetargetSourceOrTarget::Source);
 		if (SourceBoneChain == nullptr)
 		{
@@ -970,7 +971,7 @@ void FIKRetargetFKChainsOp::OnAddedToStack(const UIKRetargeter* InRetargetAsset,
 
 	// auto map
 	static bool bForceRemap = true;
-	ChainMapping.AutoMapChains(EAutoMapChainType::Fuzzy, bForceRemap);
+	Settings.ChainMapping.AutoMapChains(EAutoMapChainType::Fuzzy, bForceRemap);
 }
 
 void FIKRetargetFKChainsOp::OnAssignIKRig(
@@ -980,14 +981,14 @@ void FIKRetargetFKChainsOp::OnAssignIKRig(
 {
 	// get the newly assigned IK Rig
 	const bool bAssignedSource = SourceOrTarget == ERetargetSourceOrTarget::Source;
-	const UIKRigDefinition* SourceIKRig = bAssignedSource ? InIKRig : ChainMapping.GetIKRig(ERetargetSourceOrTarget::Source);
+	const UIKRigDefinition* SourceIKRig = bAssignedSource ? InIKRig : Settings.ChainMapping.GetIKRig(ERetargetSourceOrTarget::Source);
 	const bool bAssignedTarget = SourceOrTarget == ERetargetSourceOrTarget::Target;
-	const UIKRigDefinition* TargetIKRig = bAssignedTarget ? InIKRig : ChainMapping.GetIKRig(ERetargetSourceOrTarget::Target);
+	const UIKRigDefinition* TargetIKRig = bAssignedTarget ? InIKRig : Settings.ChainMapping.GetIKRig(ERetargetSourceOrTarget::Target);
 	ApplyIKRigs(SourceIKRig, TargetIKRig);
 
 	// auto map, but don't force it (leave existing mappings alone)
 	static bool bForceRemap = false;
-	ChainMapping.AutoMapChains(EAutoMapChainType::Fuzzy, bForceRemap);
+	Settings.ChainMapping.AutoMapChains(EAutoMapChainType::Fuzzy, bForceRemap);
 }
 
 void FIKRetargetFKChainsOp::CollectRetargetedBones(TSet<int32>& OutRetargetedBones) const
@@ -1006,7 +1007,7 @@ const UIKRigDefinition* FIKRetargetFKChainsOp::GetCustomTargetIKRig() const
 
 FRetargetChainMapping* FIKRetargetFKChainsOp::GetChainMapping()
 {
-	return &ChainMapping;
+	return &Settings.ChainMapping;
 }
 
 void FIKRetargetFKChainsOp::OnTargetChainRenamed(const FName InOldChainName, const FName InNewChainName)
@@ -1022,7 +1023,7 @@ void FIKRetargetFKChainsOp::OnTargetChainRenamed(const FName InOldChainName, con
 
 void FIKRetargetFKChainsOp::OnReinitPropertyEdited(const FPropertyChangedEvent* InPropertyChangedEvent)
 {
-	const UIKRigDefinition* SourceIKRig = ChainMapping.GetIKRig(ERetargetSourceOrTarget::Source);
+	const UIKRigDefinition* SourceIKRig = Settings.ChainMapping.GetIKRig(ERetargetSourceOrTarget::Source);
 	const UIKRigDefinition* TargetIKRig = Settings.IKRigAsset;
 	ApplyIKRigs(SourceIKRig, TargetIKRig);
 }
@@ -1040,6 +1041,16 @@ const UScriptStruct* FIKRetargetFKChainsOp::GetSettingsType() const
 const UScriptStruct* FIKRetargetFKChainsOp::GetType() const
 {
 	return FIKRetargetFKChainsOp::StaticStruct();
+}
+
+void FIKRetargetFKChainsOp::PostLoad(const FIKRigObjectVersion::Type InVersion)
+{
+	if (InVersion < FIKRigObjectVersion::MovedChainMappingToFKChainOpSettings)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		Settings.ChainMapping = ChainMapping_DEPRECATED;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 }
 
 #if WITH_EDITOR
@@ -1149,10 +1160,10 @@ void FIKRetargetFKChainsOp::ApplyIKRigs(const UIKRigDefinition* InSourceIKRig, c
 	Settings.IKRigAsset = InTargetIKRig;
 	
 	// update chain mapping
-	ChainMapping.ReinitializeWithIKRigs(InSourceIKRig, InTargetIKRig);
+	Settings.ChainMapping.ReinitializeWithIKRigs(InSourceIKRig, InTargetIKRig);
 
 	// update settings only if we have a valid mapping
-	if (!ChainMapping.IsReady())
+	if (!Settings.ChainMapping.IsReady())
 	{
 		// don't remove settings, instead we want to preserve existing settings at least until the next valid rig is loaded
 		return;

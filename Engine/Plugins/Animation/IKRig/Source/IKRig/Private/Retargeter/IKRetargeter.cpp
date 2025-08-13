@@ -470,7 +470,7 @@ void UIKRetargeter::PostLoadPutChainMappingInOps()
 	for (FIKRetargetFKChainsOp* Op : FKChainOps)
 	{
 		Op->Settings.IKRigAsset = TargetIKRigAsset;
-		Op->ChainMapping = ChainMap_DEPRECATED;
+		Op->Settings.ChainMapping = ChainMap_DEPRECATED;
 	}
 
 	TArray<FIKRetargetAlignPoleVectorOp*> PoleVectorOps = GetAllRetargetOpsOfType<FIKRetargetAlignPoleVectorOp>();

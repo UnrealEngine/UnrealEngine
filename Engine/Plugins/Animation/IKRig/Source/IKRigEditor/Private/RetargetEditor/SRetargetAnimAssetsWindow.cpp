@@ -681,7 +681,7 @@ void FProceduralRetargetAssets::AutoGenerateIKRetargetAsset()
 	// use only exact chain mapping in the auto-retarget (default is fuzzy which can map toes to fingers and other chaos)
 	FIKRetargetFKChainsOp* FKChainOp = RetargetController->GetFirstRetargetOpOfType<FIKRetargetFKChainsOp>();
 	constexpr bool bForceRemap = true;
-	FKChainOp->ChainMapping.AutoMapChains(EAutoMapChainType::Exact, bForceRemap);
+	FKChainOp->Settings.ChainMapping.AutoMapChains(EAutoMapChainType::Exact, bForceRemap);
 
 	// reset and regenerate the target retarget pose
 	const FName TargetRetargetPoseName = RetargetController->GetCurrentRetargetPoseName(ERetargetSourceOrTarget::Target);
