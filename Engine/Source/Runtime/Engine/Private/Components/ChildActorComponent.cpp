@@ -573,6 +573,13 @@ void UChildActorComponent::SetChildActorClass(TSubclassOf<AActor> Class, AActor*
 				// Now set the actual name and outer to the BPGC.
 				const FString TemplateName = FString::Printf(TEXT("%s_%s_CAT"), *GetName(), *ChildActorClass->GetName());
 
+				// If the CAC's package is ever reloaded, there's a chance that any serialized template with the same class might've also been reloaded.
+				// In order to avoid any collisions, we'll move the reloaded one to the transient package.
+				if (AActor* ExistingChildActorTemplate = FindObject<AActor>(this, *TemplateName, EFindObjectFlags::None))
+				{
+					ExistingChildActorTemplate->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+				}
+
 				ChildActorTemplate->Rename(*TemplateName, this, REN_DoNotDirty | REN_DontCreateRedirectors);
 			}
 		}
