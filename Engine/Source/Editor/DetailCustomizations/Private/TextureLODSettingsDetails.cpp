@@ -244,7 +244,6 @@ void FTextureLODGroupLayout::GenerateChildContent(IDetailChildrenBuilder& Childr
 				.OptionsSource(&FilterComboList)
 				.OnGenerateWidget(this, &FTextureLODGroupLayout::MakeMinMagFilterComboWidget)
 				.OnSelectionChanged(this, &FTextureLODGroupLayout::OnMinMagFilterChanged)
-				.InitiallySelectedItem(FilterComboList[0])
 				.ContentPadding(0.f)
 				.Content()
 				[
@@ -270,7 +269,6 @@ void FTextureLODGroupLayout::GenerateChildContent(IDetailChildrenBuilder& Childr
 				.OptionsSource(&FilterComboList)
 				.OnGenerateWidget(this, &FTextureLODGroupLayout::MakeMipFilterComboWidget)
 				.OnSelectionChanged(this, &FTextureLODGroupLayout::OnMipFilterChanged)
-				.InitiallySelectedItem(FilterComboList[0])
 				.ContentPadding(0.f)
 				.Content()
 				[
@@ -298,7 +296,6 @@ void FTextureLODGroupLayout::GenerateChildContent(IDetailChildrenBuilder& Childr
 				.OptionsSource(&MipGenSettingsComboList)
 				.OnGenerateWidget(this, &FTextureLODGroupLayout::MakeMipGenSettingsComboWidget)
 				.OnSelectionChanged(this, &FTextureLODGroupLayout::OnMipGenSettingsChanged)
-				.InitiallySelectedItem(MipGenSettingsComboList[0])
 				.ContentPadding(0.f)
 				.Content()
 				[
@@ -460,7 +457,7 @@ FText FTextureLODGroupLayout::GetMipFilterComboBoxContent() const
 TSharedRef<SWidget> FTextureLODGroupLayout::MakeMipGenSettingsComboWidget(TSharedPtr<TextureMipGenSettings> InItem)
 {
 	UEnum* TextureGroupEnum = StaticEnum<TextureMipGenSettings>();
-	const FString& MipGenSettingsName = TextureGroupEnum->GetMetaData(TEXT("DisplayName"), *InItem.Get());
+	const FString& MipGenSettingsName = TextureGroupEnum->GetMetaData(TEXT("DisplayName"), TextureGroupEnum->GetIndexByValue(*InItem.Get()));
 
 	return SNew(STextBlock).Text(FText::FromString(MipGenSettingsName)).Font(IDetailLayoutBuilder::GetDetailFont());
 }
@@ -483,7 +480,7 @@ FText FTextureLODGroupLayout::GetMipGenSettingsComboBoxToolTip() const
 FText FTextureLODGroupLayout::GetMipGenSettingsComboBoxContent() const
 {
 	UEnum* TextureGroupEnum = StaticEnum<TextureMipGenSettings>();
-	const FString& MipGenSettingsName = TextureGroupEnum->GetMetaData(TEXT("DisplayName"), LodGroup->MipGenSettings);
+	const FString& MipGenSettingsName = TextureGroupEnum->GetMetaData(TEXT("DisplayName"), TextureGroupEnum->GetIndexByValue(LodGroup->MipGenSettings));
 	
 	return FText::FromString(MipGenSettingsName);
 }
