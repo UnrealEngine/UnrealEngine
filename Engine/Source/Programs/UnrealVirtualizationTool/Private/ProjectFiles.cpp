@@ -357,13 +357,17 @@ void FProject::ProcessProjectPath()
 	// The commandline takes priority and can be applied to any project type
 	if (FParse::Value(FCommandLine::Get(), TEXT("-SourceProject="), OverridenProjectFilePath))
 	{
-		FPaths::NormalizeDirectoryName(OverridenProjectFilePath);
+		FPaths::NormalizeFilename(OverridenProjectFilePath);
+		FPaths::RemoveDuplicateSlashes(OverridenProjectFilePath);
 
-		if (!IFileManager::Get().FileExists(*OverridenProjectFilePath))
+		if (IFileManager::Get().FileExists(*OverridenProjectFilePath))
 		{
-			// TODO Give Error
+			UE_LOGFMT(LogVirtualizationTool, Display, "\t\t({ProjectName}) Overriding project path with '{ProjectFilePath}' due to command arg '-SourceProject'", GetProjectName(), OverridenProjectFilePath);
+		}
+		else
+		{
+			UE_LOGFMT(LogVirtualizationTool, Error, "Unable to find project file {ProjectFilePath} from command arg '-SourceProject'", OverridenProjectFilePath);
 			OverridenProjectFilePath = ProjectFilePath;
-			return;
 		}
 
 		return;
@@ -381,7 +385,7 @@ void FProject::ProcessProjectPath()
 		return;
 	}
 
-	UE_LOGFMT(LogVirtualization, Error, "Unable to find a valid GameProject for {ProjectFilePath}", ProjectFilePath);
+	UE_LOGFMT(LogVirtualizationTool, Error, "Unable to find a valid GameProject for {ProjectFilePath}", ProjectFilePath);
 }
 
 } // namespace UE::Virtualization
