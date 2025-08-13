@@ -399,6 +399,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 		break;
 		
 		case EVisualLoggerShapeElement::Circle:
+		case EVisualLoggerShapeElement::WireCircle:
 		{
 			const bool bDrawLabel = (ElementToDraw->Description.IsEmpty() == false);
 				
