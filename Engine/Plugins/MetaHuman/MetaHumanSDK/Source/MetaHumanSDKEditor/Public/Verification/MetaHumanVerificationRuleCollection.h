@@ -22,6 +22,9 @@ struct FMetaHumansVerificationOptions
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = " MetaHuman SDK | Verification ")
 	bool bTreatWarningsAsErrors = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = " MetaHuman SDK | Verification ")
+	bool bVerifyPackagingRules = true;
 };
 
 /**

@@ -55,11 +55,14 @@ void UVerifyMetaHumanOutfitClothing::Verify_Implementation(const UObject* ToVeri
 	// Verify the structure of the OutfitAsset itself (need to defer implementation to another module due to dependencies)
 	UE::MetaHuman::FMetaHumanCharacterVerification::Get().VerifyOutfitAsset(ToVerify, Report);
 
-	// Check any wardrobe items that are present
-	VerifyWardrobeItem(ToVerify, Report);
+	if (Options.bVerifyPackagingRules)
+	{
+		// Check any wardrobe items that are present
+		VerifyWardrobeItem(ToVerify, Report);
 
-	// Verify that all clothing assets in the package are compatible
-	UVerifyMetaHumanSkeletalClothing::VerifyClothingCompatibleAssets(ToVerify, Report);
+		// Verify that all clothing assets in the package are compatible
+		UVerifyMetaHumanSkeletalClothing::VerifyClothingCompatibleAssets(ToVerify, Report);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

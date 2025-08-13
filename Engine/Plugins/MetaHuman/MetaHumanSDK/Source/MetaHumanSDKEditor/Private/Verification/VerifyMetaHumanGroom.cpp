@@ -453,10 +453,6 @@ void UVerifyMetaHumanGroom::Verify_Implementation(const UObject* ToVerify, UMeta
 	const UGroomBindingAsset* GroomBindingAsset = Cast<UGroomBindingAsset>(ToVerify);
 	if (!GroomBindingAsset)
 	{
-		Report->AddError({
-			FText::Format(LOCTEXT("ObjectNotAGroomBinding", "The UObject {AssetName} is not a GroomBinding"), Args),
-			GroomBindingAsset
-		});
 		return;
 	}
 
@@ -499,8 +495,11 @@ void UVerifyMetaHumanGroom::Verify_Implementation(const UObject* ToVerify, UMeta
 		return;
 	}
 
-	//Check that any WardrobeItems present are correct
-	VerifyWardrobeItem(GroomBindingAsset, Report);
+	if (Options.bVerifyPackagingRules)
+	{
+		//Check that any WardrobeItems present are correct
+		VerifyWardrobeItem(GroomBindingAsset, Report);
+	}
 
 	// Checks for global properties that affect strands
 	VerifyGlobalStrandsInfoValid(GroomAsset, Args, Report);

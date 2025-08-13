@@ -45,7 +45,80 @@ void VerifyWardrobeItem(const USkeletalMesh* SkeletalMeshAsset, UMetaHumanAssetR
 		Report->AddWarning({LOCTEXT("MissingWardrobeItem", "The package does not contain a Wardrobe Item. Certain features will not work or will be at default values")});
 	}
 }
+
+void VerifySkeletalMeshClothing(TNotNull<const USkeletalMesh*> InSkeletalMesh, TNotNull<UMetaHumanAssetReport*> InReport)
+{
+	FFormatNamedArguments Args;
+	Args.Add(TEXT("SkelMeshName"), FText::FromName(InSkeletalMesh->GetFName()));
+
+	// 2000 Missing face culling map - Defined in the wardrobe item and by naming convention  "T_assetname_bmask"
+
+	// 2001 LODS Incomplete:
+	if (InSkeletalMesh->GetLODNum() < 4)
+	{
+		InReport->AddWarning(FMetaHumanAssetReportItem{ FText::Format(LOCTEXT("SkelMeshMissingLods", "{SkelMeshName} does not have at least 4 levels of detail"), Args), InSkeletalMesh });
+	}
+
+	// 2002 Contains correct skeleton
+	if (const USkeleton* TargetSkeleton = InSkeletalMesh->GetSkeleton())
+	{
+		Args.Add(TEXT("SkeletonName"), FText::FromName(TargetSkeleton->GetFName()));
+		if (!UMetaHumanAssetManager::IsMetaHumanBodyCompatibleSkeleton(TargetSkeleton))
+		{
+			InReport->AddError(FMetaHumanAssetReportItem{ FText::Format(LOCTEXT("SkeletonMissmatch", "The Skeleton {SkeletonName} used by {SkelMeshName} is not compatible with the MetaHuman Body Skeleton"), Args), InSkeletalMesh });
+		}
+	}
+	else
+	{
+		InReport->AddError(FMetaHumanAssetReportItem{ FText::Format(LOCTEXT("SkeletonMissing", "The SkelMesh {SkelMeshName} does not have a skeleton correctly assigned"), Args), InSkeletalMesh });
+	}
+
+	// 2003 Contains appropriate vertex count
+	if (InSkeletalMesh->GetLODNum() && InSkeletalMesh->GetMeshDescription(0)->Vertices().Num() > 100000)
+	{
+		InReport->AddWarning({ FText::Format(LOCTEXT("SkelMeshVertexCountHigh", "{SkelMeshName} has more than 100000 vertices"), Args), InSkeletalMesh });
+	}
+
+	// 2005 Has Materials
+	if (Algo::AllOf(InSkeletalMesh->GetMaterials(), [](const FSkeletalMaterial& Material)
+		{
+			return Material.MaterialInterface == nullptr;
+		}))
+	{
+		InReport->AddWarning({ FText::Format(LOCTEXT("SkelMeshMissingMaterials", "{SkelMeshName} has not got any Materials assigned"), Args), InSkeletalMesh });
+	}
 }
+
+void VerifyStaticMeshClothing(TNotNull<const UStaticMesh*> InStaticMesh, TNotNull<UMetaHumanAssetReport*> InReport)
+{
+	FFormatNamedArguments Args;
+	Args.Add(TEXT("StaticMeshName"), FText::FromName(InStaticMesh->GetFName()));
+
+	// 2000 Missing face culling map - blocked pending discussion with tech artists
+
+	// 2001 LODS Incomplete:
+	if (InStaticMesh->GetNumLODs() < 4)
+	{
+		InReport->AddWarning(FMetaHumanAssetReportItem{ FText::Format(LOCTEXT("StaticMeshMissingLods", "{StaticMeshName} does not have at least 4 levels of detail"), Args), InStaticMesh });
+	}
+
+	// 2003 Contains appropriate vertex count
+	if (InStaticMesh->GetNumLODs() && InStaticMesh->GetMeshDescription(0)->Vertices().Num() > 100000)
+	{
+		InReport->AddWarning(FMetaHumanAssetReportItem{ FText::Format(LOCTEXT("StaticMeshVertexCountHigh", "{StaticMeshName} has more than 100000 vertices"), Args), InStaticMesh });
+	}
+
+	// 2005 Has Materials
+	if (Algo::AllOf(InStaticMesh->GetStaticMaterials(), [](const FStaticMaterial& Material)
+		{
+			return Material.MaterialInterface == nullptr;
+		}))
+	{
+		InReport->AddWarning(FMetaHumanAssetReportItem{ FText::Format(LOCTEXT("StaticMeshMissingMaterials", "{StaticMeshName} has not got any Materials assigned"), Args), InStaticMesh });
+	}
+}
+
+} // namespace UE::MetaHuman::Private
 
 void UVerifyMetaHumanSkeletalClothing::Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const
 {
@@ -64,18 +137,19 @@ void UVerifyMetaHumanSkeletalClothing::Verify_Implementation(const UObject* ToVe
 	const USkeletalMesh* SkeletalMeshAsset = Cast<USkeletalMesh>(ToVerify);
 	if (!SkeletalMeshAsset)
 	{
-		Report->AddError({
-			FText::Format(LOCTEXT("ObjectNotASkeletalMesh", "The UObject {AssetName} is not a Skeletal Mesh"), Args),
-			SkeletalMeshAsset
-		});
 		return;
 	}
 
-	// Check any wardrobe items that are present
-	VerifyWardrobeItem(SkeletalMeshAsset, Report);
+	if (Options.bVerifyPackagingRules)
+	{
+		// Check any wardrobe items that are present
+		VerifyWardrobeItem(SkeletalMeshAsset, Report);
 
-	// Verify that all clothing assets in the package are compatible
-	VerifyClothingCompatibleAssets(ToVerify, Report);
+		// Verify that all clothing assets in the package are compatible
+		VerifyClothingCompatibleAssets(ToVerify, Report);
+	}
+	
+	UE::MetaHuman::Private::VerifySkeletalMeshClothing(SkeletalMeshAsset, Report);
 }
 
 void UVerifyMetaHumanSkeletalClothing::VerifyClothingCompatibleAssets(const UObject* ToVerify, UMetaHumanAssetReport* Report)
@@ -107,66 +181,13 @@ void UVerifyMetaHumanSkeletalClothing::VerifyClothingCompatibleAssets(const UObj
 				continue;
 			}
 
-			Args.Add(TEXT("SkelMeshName"), FText::FromName(SkelMesh->GetFName()));
-
-			// 2000 Missing face culling map - Defined in the wardrobe item and by naming convention  "T_assetname_bmask"
-
-			// 2001 LODS Incomplete:
-			if (SkelMesh->GetLODNum() < 3)
-			{
-				Report->AddWarning({FText::Format(LOCTEXT("SkelMeshMissingLods", "{SkelMeshName} does not have at least 4 levels of detail"), Args), SkelMesh});
-			}
-
-			// 2002 Contains correct skeleton
-			if (USkeleton* TargetSkeleton = SkelMesh->GetSkeleton())
-			{
-				Args.Add(TEXT("SkeletonName"), FText::FromName(TargetSkeleton->GetFName()));
-				if (!UMetaHumanAssetManager::IsMetaHumanBodyCompatibleSkeleton(TargetSkeleton))
-				{
-					Report->AddError({FText::Format(LOCTEXT("SkeletonMissmatch", "The Skeleton {SkeletonName} used by {SkelMeshName} is not compatible with the MetaHuman Body Skeleton"), Args), SkelMesh});
-				}
-			}
-			else
-			{
-				Report->AddError({FText::Format(LOCTEXT("SkeletonMissing", "The SkelMesh {SkelMeshName} does not have a skeleton correctly assigned"), Args), SkelMesh});
-			}
-
-			// 2003 Contains appropriate vertex count
-			if (SkelMesh->GetLODNum() && SkelMesh->GetMeshDescription(0)->Vertices().Num() > 100000)
-			{
-				Report->AddWarning({FText::Format(LOCTEXT("SkelMeshVertexCountHigh", "{SkelMeshName} has more than 100000 vertices"), Args), SkelMesh});
-			}
-
-			// 2005 Has Materials
-			if (Algo::AllOf(SkelMesh->GetMaterials(), [](const FSkeletalMaterial& Material) { return Material.MaterialInterface == nullptr; }))
-			{
-				Report->AddWarning({FText::Format(LOCTEXT("SkelMeshMissingMaterials", "{SkelMeshName} has not got any Materials assigned"), Args), SkelMesh});
-			}
+			UE::MetaHuman::Private::VerifySkeletalMeshClothing(SkelMesh, Report);
 		}
 		else
 		{
-			UStaticMesh* StaticMesh = Cast<UStaticMesh>(Asset);
-			check(StaticMesh);
-			Args.Add(TEXT("StaticMeshName"), FText::FromName(StaticMesh->GetFName()));
-
-			// 2000 Missing face culling map - blocked pending discussion with tech artists
-
-			// 2001 LODS Incomplete:
-			if (StaticMesh->GetNumLODs() < 3)
+			if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Asset))
 			{
-				Report->AddWarning({FText::Format(LOCTEXT("StaticMeshMissingLods", "{StaticMeshName} does not have at least 4 levels of detail"), Args), StaticMesh});
-			}
-
-			// 2003 Contains appropriate vertex count
-			if (StaticMesh->GetNumLODs() && StaticMesh->GetMeshDescription(0)->Vertices().Num() > 100000)
-			{
-				Report->AddWarning({FText::Format(LOCTEXT("StaticMeshVertexCountHigh", "{StaticMeshName} has more than 100000 vertices"), Args), StaticMesh});
-			}
-
-			// 2005 Has Materials
-			if (Algo::AllOf(StaticMesh->GetStaticMaterials(), [](const FStaticMaterial& Material) { return Material.MaterialInterface == nullptr; }))
-			{
-				Report->AddWarning({FText::Format(LOCTEXT("StaticMeshMissingMaterials", "{StaticMeshName} has not got any Materials assigned"), Args), StaticMesh});
+				UE::MetaHuman::Private::VerifyStaticMeshClothing(StaticMesh, Report);
 			}
 		}
 	}
