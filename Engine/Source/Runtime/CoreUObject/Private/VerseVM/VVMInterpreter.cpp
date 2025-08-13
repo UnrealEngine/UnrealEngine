@@ -884,7 +884,7 @@ class FInterpreter
 			// isn't set because when this is done executing, it should not return to the
 			// caller at the time of creation of the failure context. It should return back here.
 			V_DIE_IF(Frame->CallerFrame || Frame->CallerPC);
-			
+
 			V_DIE_UNLESS(ParentFailure);
 			bool bParentTrailEntered = EnterTrail(ParentFailure->Trail);
 			FInterpreter Interpreter(
