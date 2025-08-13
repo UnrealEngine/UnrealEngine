@@ -74,6 +74,16 @@ public:
 	struct FBuildTransfer
 	{
 	public:
+		enum class EType
+		{
+			Files,
+			Oplog,
+			Count
+		};
+
+		UE_API EType GetType() const;
+		UE_API FString GetDestination() const;
+
 		UE_API FString GetDescription() const;
 		UE_API FString GetRecentOutput() const;
 		UE_API EBuildTransferStatus GetStatus() const;

@@ -49,12 +49,15 @@ class SBuildActivity : public SCompoundWidget
 private:
 	UE_API TSharedRef<ITableRow> GenerateBuildActivityRow(TSharedPtr<FBuildActivity> InItem, const TSharedRef<STableViewBase>& InOwningTable);
 	UE_API TSharedRef<SWidget> GetGridPanel();
+	void OnItemDoubleClicked(TSharedPtr<FBuildActivity, ESPMode::ThreadSafe> Item);
 	UE_API TSharedPtr<SWidget> OnGetBuildActivityContextMenuContent();
 
 	UE_API bool CanCancelBuildActivity() const;
 	UE_API void CancelBuildActivity() const;
 	UE_API bool CanRetryBuildActivity() const;
 	UE_API void RetryBuildActivity();
+	UE_API void OpenDestinationForBuildActivity();
+	UE_API void OpenDestinationForBuildActivity(TSharedPtr<FBuildActivity> Item);
 	UE_API bool CanClearBuildActivity() const;
 	UE_API void ClearBuildActivity();
 	UE_API bool CanViewLogForBuildActivity() const;

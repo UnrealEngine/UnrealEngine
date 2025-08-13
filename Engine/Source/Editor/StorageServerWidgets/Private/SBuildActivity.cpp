@@ -86,6 +86,7 @@ TSharedRef<SWidget> SBuildActivity::GetGridPanel()
 		SAssignNew(BuildActivityListView, SListView<FBuildActivityPtr>)
 			.ListItemsSource(&BuildActivities)
 			.OnGenerateRow(this, &SBuildActivity::GenerateBuildActivityRow)
+			.OnMouseButtonDoubleClick(this, &SBuildActivity::OnItemDoubleClicked)
 			.OnContextMenuOpening(this, &SBuildActivity::OnGetBuildActivityContextMenuContent)
 			.HeaderRow
 			(
@@ -104,6 +105,11 @@ TSharedRef<SWidget> SBuildActivity::GetGridPanel()
 
 
 	return Panel;
+}
+
+void SBuildActivity::OnItemDoubleClicked(TSharedPtr<FBuildActivity, ESPMode::ThreadSafe> Item)
+{
+	OpenDestinationForBuildActivity(Item);
 }
 
 TSharedPtr<SWidget> SBuildActivity::OnGetBuildActivityContextMenuContent()
@@ -127,6 +133,17 @@ TSharedPtr<SWidget> SBuildActivity::OnGetBuildActivityContextMenuContent()
 		bSearchable,
 		NAME_None,
 		bRecursivelySearchable);
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("BuildActivity_OpenDestination", "Open destination"),
+		LOCTEXT("BuildActivity_OpenDestinationTooltip", "Open the destination directory or page for the activity"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateRaw(this, &SBuildActivity::OpenDestinationForBuildActivity)
+		),
+		NAME_None,
+		EUserInterfaceActionType::Button
+	);
 
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("BuildActivity_ViewLog", "View log"),
@@ -241,6 +258,62 @@ void SBuildActivity::RetryBuildActivity()
 	{
 		AddBuildTransfer(ServiceInstance->RepeatBuildTransfer(SelectedItems[0]->Transfer),
 			SelectedItems[0]->Name, SelectedItems[0]->Platform);
+	}
+}
+
+void SBuildActivity::OpenDestinationForBuildActivity()
+{
+	TArray<FBuildActivityPtr> SelectedItems = BuildActivityListView->GetSelectedItems();
+	if (SelectedItems.Num() != 1)
+	{
+		return;
+	}
+	OpenDestinationForBuildActivity(SelectedItems[0]);
+}
+
+void SBuildActivity::OpenDestinationForBuildActivity(TSharedPtr<FBuildActivity> Item)
+{
+	using namespace UE::Zen::Build;
+
+	if (TSharedPtr<FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
+	{
+		switch (Item->Transfer.GetType())
+		{
+		case FBuildServiceInstance::FBuildTransfer::EType::Oplog:
+			{
+				const FString Separator(TEXT("/"));
+				FString ProjectId;
+				FString OplogId;
+				if (Item->Transfer.GetDestination().Split(Separator, &ProjectId, &OplogId, ESearchCase::IgnoreCase, ESearchDir::FromEnd))
+				{
+					UE::Zen::FZenLocalServiceRunContext RunContext;
+					uint16 LocalPort = 8558;
+					if (UE::Zen::TryGetLocalServiceRunContext(RunContext))
+					{
+						if (!UE::Zen::IsLocalServiceRunning(*RunContext.GetDataPath(), &LocalPort))
+						{
+							UE::Zen::StartLocalService(RunContext);
+							UE::Zen::IsLocalServiceRunning(*RunContext.GetDataPath(), &LocalPort);
+						}
+					}
+					FPlatformProcess::LaunchURL(*FString::Printf(TEXT("http://localhost:%d/dashboard/?page=oplog&project=%s&oplog=%s"), LocalPort, *ProjectId, *OplogId), nullptr, nullptr);
+				}
+			}
+			break;
+		case FBuildServiceInstance::FBuildTransfer::EType::Files:
+			{
+				FString DestinationFolder = Item->Transfer.GetDestination();
+				if (FPaths::DirectoryExists(DestinationFolder))
+				{
+					FPlatformProcess::ExploreFolder(*DestinationFolder);
+				}
+				else
+				{
+					FPlatformProcess::ExploreFolder(*FPaths::GetPath(DestinationFolder));
+				}
+			}
+			break;
+		}
 	}
 }
 

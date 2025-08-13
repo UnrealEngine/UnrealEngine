@@ -46,12 +46,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogBuildServiceInstance, Log, All);
 namespace Private
 {
 
-enum class EBuildTransferType
-{
-	Files,
-	Oplog
-};
-
 struct FProgressState
 {
 	FString Label;
@@ -61,7 +55,7 @@ struct FProgressState
 
 struct FBuildTransferState : public TSharedFromThis<FBuildTransferState, ESPMode::ThreadSafe>
 {
-	EBuildTransferType Type;
+	FBuildServiceInstance::FBuildTransfer::EType Type;
 	FCbObjectId BuildId;
 	FString Name;
 	FString Namespace;
@@ -413,7 +407,7 @@ FBuildServiceInstance::FBuildTransfer
 FBuildServiceInstance::StartBuildTransfer(const FCbObjectId& BuildId, FStringView Name, FStringView DestinationFolder, FStringView Namespace, FStringView Bucket)
 {
 	TSharedPtr<Private::FBuildTransferState> NewState = MakeShared<Private::FBuildTransferState>();
-	NewState->Type = Private::EBuildTransferType::Files;
+	NewState->Type = FBuildTransfer::EType::Files;
 	NewState->BuildId = BuildId;
 	NewState->Name = Name;
 	NewState->Namespace = Namespace;
@@ -431,7 +425,7 @@ FBuildServiceInstance::FBuildTransfer
 FBuildServiceInstance::StartOplogBuildTransfer(const FCbObjectId& BuildId, FStringView Name, FStringView DestinationProjectId, FStringView DestinationOplogId, FStringView ProjectFilePath, FStringView Namespace, FStringView Bucket, FName TargetPlatformName)
 {
 	TSharedPtr<Private::FBuildTransferState> NewState = MakeShared<Private::FBuildTransferState>();
-	NewState->Type = Private::EBuildTransferType::Oplog;
+	NewState->Type = FBuildTransfer::EType::Oplog;
 	NewState->BuildId = BuildId;
 	NewState->Name = Name;
 	NewState->Namespace = Namespace;
@@ -470,6 +464,25 @@ FBuildServiceInstance::RepeatBuildTransfer(FBuildTransfer BuildTransfer)
 	FBuildTransfer NewTransfer;
 	NewTransfer.State = NewState;
 	return NewTransfer;
+}
+
+FBuildServiceInstance::FBuildTransfer::EType
+FBuildServiceInstance::FBuildTransfer::GetType() const
+{
+	if (!State)
+	{
+		return EType::Count;
+	}
+	return State->Type;
+}
+
+FString FBuildServiceInstance::FBuildTransfer::GetDestination() const
+{
+	if (!State)
+	{
+		return FString();
+	}
+	return State->Destination;
 }
 
 FString
@@ -871,13 +884,13 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 		FString CommandLineArgs;
 		switch (State->Type)
 		{
-		case Private::EBuildTransferType::Files:
+		case FBuildTransfer::EType::Files:
 			DestinationDirectory = FPaths::ConvertRelativePathToFull(State->Destination);
 			CommandLineArgs = FString::Printf(TEXT("builds download --log-progress --host %s --local-path \"%s\" --namespace %s --bucket %s --build-id %s --oidctoken-exe-path \"%s\""),
 				*WriteToString<64>(EffectiveDomain), *DestinationDirectory, *State->Namespace, *State->Bucket,
 				*WriteToString<64>(State->BuildId), *OidcTokenExecutableFilename);
 			break;
-		case Private::EBuildTransferType::Oplog:
+		case FBuildTransfer::EType::Oplog:
 			{
 				FString DestinationProjectId, DestinationOplogId;
 				FString SplitDelim(TEXT("/"));
@@ -1075,7 +1088,7 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 		{
 			FReadScopeLock _(State->Lock);
 			bCleanDestination = (State->Status == EBuildTransferStatus::Succeeded) &&
-				(State->Type == Private::EBuildTransferType::Oplog) &&
+				(State->Type == FBuildTransfer::EType::Oplog) &&
 				!DestinationDirectory.IsEmpty();
 		}
 
