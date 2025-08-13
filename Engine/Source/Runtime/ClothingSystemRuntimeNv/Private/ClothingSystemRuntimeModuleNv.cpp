@@ -19,12 +19,10 @@ FClothingSystemRuntimeModuleNv::FClothingSystemRuntimeModuleNv()
 
 void FClothingSystemRuntimeModuleNv::StartupModule()
 {
-	IModularFeatures::Get().RegisterModularFeature(IClothingSimulationFactoryClassProvider::FeatureName, this);
 }
 
 void FClothingSystemRuntimeModuleNv::ShutdownModule()
 {
-	IModularFeatures::Get().UnregisterModularFeature(IClothingSimulationFactoryClassProvider::FeatureName, this);
 }
 
 nv::cloth::Factory* FClothingSystemRuntimeModuleNv::GetSoftwareFactory()
