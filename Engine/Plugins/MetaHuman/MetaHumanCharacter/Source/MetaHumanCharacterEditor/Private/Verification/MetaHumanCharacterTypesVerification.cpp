@@ -87,7 +87,8 @@ void UMetaHumanCharacterTypesVerification::VerifyGroomWardrobeItem(TNotNull<cons
 	CheckPrincipalItem(WardrobeItem, GroomBindingAsset, Report);
 
 	const TObjectPtr<const UMetaHumanItemPipeline> Pipeline = WardrobeItem->GetPipeline();
-	if (Pipeline != nullptr && !Pipeline->GetClass()->IsChildOf(UMetaHumanGroomPipeline::StaticClass()))
+
+	if (!IsValid(Pipeline) || !Pipeline->GetClass()->IsChildOf(UMetaHumanGroomPipeline::StaticClass()))
 	{
 		Report->AddError({FText::Format(LOCTEXT("IncorrectGroomPipeline", "The WardrobeItem {0} should use a pipeline derived from UMetaHumanGroomPipeline or the default pipeline."), FText::FromName(WardrobeItem->GetFName()))});
 	}
@@ -107,7 +108,8 @@ void UMetaHumanCharacterTypesVerification::VerifySkelMeshClothingWardrobeItem(TN
 	CheckPrincipalItem(WardrobeItem, SkeletalMesh, Report);
 
 	const TObjectPtr<const UMetaHumanItemPipeline> Pipeline = WardrobeItem->GetPipeline();
-	if (Pipeline != nullptr && !Pipeline->GetClass()->IsChildOf(UMetaHumanSkeletalMeshPipeline::StaticClass()))
+
+	if (!IsValid(Pipeline) || !Pipeline->GetClass()->IsChildOf(UMetaHumanSkeletalMeshPipeline::StaticClass()))
 	{
 		Report->AddError({FText::Format(LOCTEXT("IncorrectSkelMeshPipeline", "The WardrobeItem {0} should use a pipeline derived from UMetaHumanSkeletalMeshPipeline or the default pipeline."), FText::FromName(WardrobeItem->GetFName()))});
 	}
@@ -128,7 +130,7 @@ void UMetaHumanCharacterTypesVerification::VerifyOutfitWardrobeItem(TNotNull<con
 	CheckClothingMask(WardrobeItem, Report);
 
 	const TObjectPtr<const UMetaHumanItemPipeline> Pipeline = WardrobeItem->GetPipeline();
-	if (Pipeline != nullptr && !Pipeline->GetClass()->IsChildOf(UMetaHumanOutfitPipeline::StaticClass()))
+	if (!IsValid(Pipeline) || !Pipeline->GetClass()->IsChildOf(UMetaHumanOutfitPipeline::StaticClass()))
 	{
 		Report->AddError({FText::Format(LOCTEXT("IncorrectOutfitPipeline", "The WardrobeItem {0} should use a pipeline derived from UMetaHumanOutfitPipeline or the default pipeline."), FText::FromName(WardrobeItem->GetFName()))});
 	}
@@ -142,7 +144,6 @@ void UMetaHumanCharacterTypesVerification::VerifyOutfitAsset(TNotNull<const UObj
 	const UChaosOutfitAsset* OutfitAsset = Cast<UChaosOutfitAsset>(Target);
 	if (!OutfitAsset)
 	{
-		Report->AddError({FText::Format(LOCTEXT("AssetIsNotAnOutfitAsset", "The Asset {TargetName} is not a valid Outfit Asset."), Args)});
 		return;
 	}
 
