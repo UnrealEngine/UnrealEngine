@@ -115,6 +115,22 @@ void SMetaHumanCharacterEditorWardrobeToolView::NotifyPostChange(const FProperty
 	OnPostEditChangeProperty(PropertyThatChanged, bIsInteractive);
 }
 
+void SMetaHumanCharacterEditorWardrobeToolView::PostUndo(bool bSuccess)
+{
+	if(bSuccess)
+	{
+		BuildCollection();
+	}
+}
+
+void SMetaHumanCharacterEditorWardrobeToolView::PostRedo(bool bSuccess)
+{
+	if (bSuccess)
+	{
+		BuildCollection();
+	}
+}
+
 TSharedRef<SWidget> SMetaHumanCharacterEditorWardrobeToolView::CreateWardrobeToolViewAssetViewsPanelSection()
 {
 	UMetaHumanCharacterEditorWardrobeTool* WardrobeTool = Cast<UMetaHumanCharacterEditorWardrobeTool>(Tool);
@@ -1169,6 +1185,9 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 
 	TNotNull<UMetaHumanCharacterInstance*> Instance = Collection->GetMutableDefaultInstance();
 	bool bCollectionUpdated = false;
+	
+	const FScopedTransaction WearRequestTransaction(LOCTEXT("ApplyWearRequest", "Apply Wardrobe Wear"));
+	Instance->Modify();
 
 #define RECORD_WARDROBE_ITEM_WORN_EVENT()\
 	UE::MetaHuman::Analytics::RecordWardrobeItemWornEvent(SlotName, Item->AssetData.GetAsset()->GetFName())

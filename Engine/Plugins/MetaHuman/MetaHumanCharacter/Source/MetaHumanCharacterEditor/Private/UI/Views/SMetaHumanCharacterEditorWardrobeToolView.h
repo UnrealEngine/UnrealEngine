@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Misc/NotifyHook.h"
+#include "EditorUndoClient.h"
 #include "SMetaHumanCharacterEditorToolView.h"
 
 struct FContentBrowserItem;
@@ -21,6 +22,7 @@ class UMetaHumanCharacterPipelineSpecification;
 class SMetaHumanCharacterEditorWardrobeToolView
 	: public SMetaHumanCharacterEditorToolView
 	, public FNotifyHook
+	, public FSelfRegisteringEditorUndoClient
 {
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorWardrobeToolView)
@@ -41,6 +43,11 @@ protected:
 	virtual void NotifyPreChange(FProperty* PropertyAboutToChange) override;
 	virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
 	//~ End of FNotifyHook interface
+
+	//~ Begin FSelfRegisteringEditorUndoClient interface
+	virtual void PostUndo(bool bSuccess) override;
+	virtual void PostRedo(bool bSuccess) override;
+	//~ End FSelfRegisteringEditorUndoClient interface
 
 private:
 	/** Creates the section widget for showing the Asset Views panel. */
