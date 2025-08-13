@@ -599,8 +599,6 @@ public:
 
 	RIGVM_API void UpdateTypesHashToPermutation(const int32 InPermutation, const FRigVMRegistryHandle& InRegistry);
 
-	RIGVM_API void UpdateTypesIndicesToPermutationIndices(const int32 InPermutation, const FRigVMRegistryHandle& InRegistry);
-
 	RIGVM_API friend uint32 GetTypeHash(const FRigVMTemplate& InTemplate);
 	RIGVM_API friend uint32 GetTypeHash_NoLock(const FRigVMTemplate& InTemplate, const FRigVMRegistryHandle& InRegistry);
 
@@ -643,7 +641,6 @@ private:
 	mutable TArray<FRigVMExecuteArgument> ExecuteArguments;
 	TArray<int32> Permutations;
 	TMap<uint32, int32> TypesHashToPermutation;
-	TMap<TRigVMTypeIndex, TArray<int32>> TypesIndicesToPermutationIndices;
 	mutable uint32 Hash;
 	FRigVMRegistry_NoLock* OwnerRegistry;
 
