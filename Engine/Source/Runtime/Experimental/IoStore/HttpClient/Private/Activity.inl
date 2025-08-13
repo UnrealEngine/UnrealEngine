@@ -832,7 +832,9 @@ private:
 		char			Data[];
 	};
 
-    friend void Trace(const FActivity*, ETrace, uint32);
+	friend void Trace(const FActivity*, ETrace, uint32);
+
+	UE_NONCOPYABLE(FActivity);
 };
 
 ////////////////////////////////////////////////////////////////////////////////
