@@ -497,10 +497,11 @@ namespace mu
     		for (const TPair<FName, TObjectPtr<UTexture>>& Pair : *ImageDefaults)
     		{
     			int32 Index = pRes->GetPrivate()->Find(Pair.Key.ToString());
-				check(Index != INDEX_NONE);
-    			check(pRes->GetType(Index) == EParameterType::Image);
-    			
-    			pRes->SetImageValue(Index, Pair.Value);
+    			if (Index != INDEX_NONE)
+    			{
+    				check(pRes->GetType(Index) == EParameterType::Image);
+    				pRes->SetImageValue(Index, Pair.Value);
+    			}
     		}
     	}
     	
@@ -509,10 +510,11 @@ namespace mu
     		for (const TPair<FName, TObjectPtr<USkeletalMesh>>& Pair : *MeshDefaults)
     		{
     			int32 Index = pRes->GetPrivate()->Find(Pair.Key.ToString());
-    			check(Index != INDEX_NONE);
-    			check(pRes->GetType(Index) == EParameterType::Mesh);
-    			
-    			pRes->SetMeshValue(Index, Pair.Value);
+    			if (Index != INDEX_NONE)
+    			{
+    				check(pRes->GetType(Index) == EParameterType::Mesh);
+    				pRes->SetMeshValue(Index, Pair.Value);
+    			}
     		}
     	}
 
@@ -521,10 +523,11 @@ namespace mu
 			for (const TPair<FName, TObjectPtr<UMaterialInterface>>& Pair : *MaterialDefaults)
 			{
 				int32 Index = pRes->GetPrivate()->Find(Pair.Key.ToString());
-				check(Index != INDEX_NONE);
-				check(pRes->GetType(Index) == EParameterType::Material);
-
-				pRes->SetMaterialValue(Index, Pair.Value);
+				if (Index != INDEX_NONE)
+				{
+					check(pRes->GetType(Index) == EParameterType::Material);
+					pRes->SetMaterialValue(Index, Pair.Value);
+				}
 			}
 		}
 

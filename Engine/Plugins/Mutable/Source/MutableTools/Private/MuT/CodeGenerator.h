@@ -494,6 +494,7 @@ namespace mu
 		struct FImageGenerationResult
 		{
 			Ptr<ASTOp> op;
+			bool Parameter = false;
 		};
 
 		/** */
@@ -551,6 +552,8 @@ namespace mu
 		void GenerateImage_Variation(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageVariation*);
 		void GenerateImage_NormalComposite(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageNormalComposite*);
 		void GenerateImage_Transform(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageTransform*);
+
+    	void GenerateCrop(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImage&);
 
 		/** */
 		TSharedPtr<FImage> GenerateMissingImage(EImageFormat);

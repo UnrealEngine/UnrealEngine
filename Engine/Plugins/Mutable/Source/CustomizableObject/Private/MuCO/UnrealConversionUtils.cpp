@@ -1354,6 +1354,11 @@ namespace UnrealConversionUtils
 				
 					for (const FMorphTargetLODModel* MorphModel : MorphTargetLODs)
 					{
+						if (!MorphModel)
+						{
+							continue;
+						}
+						
 						uint32 BatchStartOffset = BatchHeaders.Num();
 
 						float MaximumValues[4] = { -FLT_MAX, -FLT_MAX, -FLT_MAX, -FLT_MAX };
@@ -1409,6 +1414,7 @@ namespace UnrealConversionUtils
 						? TConstArrayView<uint32>(RuntimeCompressedMorphData)
 						: TConstArrayView<uint32>(MorphTargetBuffers.GetData(), MorphTargetBuffers.GetMorphDataSizeInBytes()/sizeof(uint32));
 
+				if (SourceMorphDataView.GetData())
 				{	
 					MUTABLE_CPUPROFILER_SCOPE(ExtractSectionMorphs)
 					mu::FMeshMorph& Morph = Result->Morph;
@@ -1557,7 +1563,7 @@ namespace UnrealConversionUtils
 						}
 
 						TArrayView<uint32> MorphBatchHeadersView(
-								Result->MorphDataBuffer.GetData() + BatchOffset*NumBatchHeaderDwords,
+								Result->MorphDataBuffer.GetData() + BatchOffset * NumBatchHeaderDwords,
 								MorphNumBatches * NumBatchHeaderDwords);
 
 						// Batches still point to the source data.

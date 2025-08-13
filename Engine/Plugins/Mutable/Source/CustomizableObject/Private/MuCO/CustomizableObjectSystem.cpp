@@ -2252,6 +2252,11 @@ namespace impl
 					const mu::FMeshSurface& Surface = LOD.Mesh->Surfaces[SectionIndex];
 					for (const mu::FSurfaceSubMesh& SubMesh : Surface.SubMeshes)
 					{
+						if (SubMesh.ExternalId == 0)
+						{
+							continue;	
+						}
+						
 						const uint32 MorphMetadataId = ModelResources->MeshMetadata[SubMesh.ExternalId].MorphMetadataId;
 
 						FRealTimeMorphStreamable* Result = ModelStreamableBulkData->RealTimeMorphStreamables.Find(MorphMetadataId);

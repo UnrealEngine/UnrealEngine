@@ -2892,7 +2892,20 @@ void FCustomizableObjectInstanceDescriptor::SetDefaultValue(int32 ParamIndex)
 		}
 		break;
 	}
- 
+
+	case EMutableParameterType::Material:
+	{
+		UMaterialInterface* DefaultValue = CustomizableObject->GetMaterialParameterDefaultValue(ParamName);
+
+		if (ensure(MaterialParameters.IsValidIndex(TypedIndex)))
+		{
+			FCustomizableObjectMaterialParameterValue& MaterialParameter = MaterialParameters[TypedIndex];
+			MaterialParameter.ParameterValue = DefaultValue;
+			MaterialParameter.ParameterRangeValues.Empty();
+		}
+		break;
+	}
+		
 	default:
 		// Parameter type replication not implemented.
 		unimplemented();
