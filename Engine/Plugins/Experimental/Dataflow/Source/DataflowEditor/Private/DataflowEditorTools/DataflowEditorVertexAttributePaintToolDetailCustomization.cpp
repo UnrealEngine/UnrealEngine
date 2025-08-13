@@ -234,11 +234,9 @@ namespace UE::Dataflow::Editor
 					})
 				.OnValueChanged_Lambda([this](EDataflowEditorToolEditOperation Mode)
 					{
-						if (ToolProperties.IsValid())
+						if (Tool.IsValid())
 						{
-							ToolProperties->BrushProperties.BrushMode = Mode;
-							FPropertyChangedEvent PropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, BrushMode)));
-							ToolProperties->PostEditChangeProperty(PropertyChangedEvent);
+							Tool->SetBrushMode(Mode);
 						}
 					})
 				+ SSegmentedControl<EDataflowEditorToolEditOperation>::Slot(EDataflowEditorToolEditOperation::Add)
@@ -347,13 +345,13 @@ namespace UE::Dataflow::Editor
 
 	void FVertexAttributePaintToolDetailCustomization::AddBrushValueRow(IDetailCategoryBuilder& BrushCategory) const
 	{
-		BrushCategory.AddCustomRow(LOCTEXT("AttributeValueCategory", "Attribute Value"), false)
+		BrushCategory.AddCustomRow(LOCTEXT("ValueCategory", "Value"), false)
 		.NameContent()
 		[
 			SNew(STextBlock)
-			.Text(LOCTEXT("AttributeValueLabel", "Attribute Value"))
+			.Text(LOCTEXT("ValueLabel", "Value"))
 			.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-			.ToolTipText(LOCTEXT("AttributeValueTooltip", "The value of the attribute to be applied. Exact effect depends on the Brush strength and mode."))
+			.ToolTipText(LOCTEXT("ValueTooltip", "The value of the attribute to be applied. Exact effect depends on the selected brush mode."))
 		]
 		.ValueContent()
 		[

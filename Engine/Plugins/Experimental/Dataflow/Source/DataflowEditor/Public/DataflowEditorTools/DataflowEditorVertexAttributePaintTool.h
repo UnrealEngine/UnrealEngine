@@ -125,6 +125,21 @@ struct FDataflowEditorVertexAttributePaintToolBrushProperties
 	double ValueAtBrush = 0;
 };
 
+USTRUCT()
+struct FDataflowEditorVertexAttributePaintToolBrushConfig
+{
+	GENERATED_BODY()
+
+public:
+	/** Adaptive size of brush - Relative to the model size */
+	UPROPERTY(Config)
+	float BrushSize = 0.25f;
+
+	/** Value to paint on the mesh (dependent on the BrushMode) */
+	UPROPERTY(Config)
+	float Value = 1.0;
+};
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 USTRUCT()
@@ -172,7 +187,7 @@ struct FDataflowEditorVertexAttributePaintToolDisplayProperties
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, config = EditorSettings)
 class UDataflowEditorVertexAttributePaintToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
@@ -192,8 +207,24 @@ public:
 	UPROPERTY()
 	FDataflowEditorVertexAttributePaintToolSelectionProperties SelectionProperties;
 
-	UPROPERTY()
+	UPROPERTY(config)
 	FDataflowEditorVertexAttributePaintToolDisplayProperties DisplayProperties;
+
+	const FDataflowEditorVertexAttributePaintToolBrushConfig& GetBrushConfig(EDataflowEditorToolEditOperation BrushMode) const;
+	void SetBrushConfig(EDataflowEditorToolEditOperation BrushMode, const FDataflowEditorVertexAttributePaintToolBrushConfig& BrushConfig);
+
+	UPROPERTY(config)
+	FDataflowEditorVertexAttributePaintToolBrushConfig BrushConfigAdd;
+
+	UPROPERTY(config)
+	FDataflowEditorVertexAttributePaintToolBrushConfig BrushConfigReplace;
+
+	UPROPERTY(config)
+	FDataflowEditorVertexAttributePaintToolBrushConfig BrushConfigMultiply;
+
+	UPROPERTY(config)
+	FDataflowEditorVertexAttributePaintToolBrushConfig BrushConfigRelax;
+
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -280,7 +311,8 @@ public:
 
 	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
-	UE_API bool IsInBrushSubMode() const;
+	UE_API void SetBrushMode(EDataflowEditorToolEditOperation BrushMode);
+	UE_API bool IsInBrushMode() const;
 	UE_API bool IsVolumetricBrush() const;
 
 	UE_API virtual void CommitResult(UBaseDynamicMeshComponent* Component, bool bModifiedTopology) override;
@@ -348,6 +380,7 @@ protected:
 
 	UE_API virtual void OnBeginStroke(const FRay& WorldRay) override;
 	UE_API virtual void OnEndStroke() override;
+	UE_API virtual void OnCancelStroke() override;
 
 	UE_API void OnColorRampChanged(TArray<FRichCurve*> Curves);
 
