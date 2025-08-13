@@ -485,6 +485,43 @@ FString FBuildServiceInstance::FBuildTransfer::GetDestination() const
 	return State->Destination;
 }
 
+FString FBuildServiceInstance::FBuildRecord::GetCommitIdentifier() const
+{
+	FString CommitIdentifier;
+	if (FCbFieldView ChangelistField = Metadata["changelist"]; ChangelistField.HasValue() && !ChangelistField.HasError())
+	{
+		if (ChangelistField.IsString())
+		{
+			CommitIdentifier = FUTF8ToTCHAR(ChangelistField.AsString());
+		}
+		else if (ChangelistField.IsInteger())
+		{
+			CommitIdentifier = *WriteToString<64>(ChangelistField.AsUInt64());
+		}
+		else if (ChangelistField.IsFloat())
+		{
+			CommitIdentifier = *WriteToString<64>((uint64)ChangelistField.AsDouble());
+		}
+	}
+	else if (FCbFieldView CommitField = Metadata["commit"]; CommitField.HasValue() && !CommitField.HasError())
+	{
+		if (CommitField.IsString())
+		{
+			CommitIdentifier = FUTF8ToTCHAR(CommitField.AsString());
+		}
+		else if (CommitField.IsInteger())
+		{
+			CommitIdentifier = *WriteToString<64>(CommitField.AsUInt64());
+		}
+		else if (CommitField.IsFloat())
+		{
+			CommitIdentifier = *WriteToString<64>((uint64)CommitField.AsDouble());
+		}
+	}
+
+	return CommitIdentifier;
+}
+
 FString
 FBuildServiceInstance::FBuildTransfer::GetDescription() const
 {

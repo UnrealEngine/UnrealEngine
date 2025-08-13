@@ -76,5 +76,80 @@ FString LexToStringLocalized(ELauncherProfileValidationErrors::Type Value)
 	};
 }
 
+TSharedPtr<UE::Zen::Build::FBuildListRetriever> FLauncherProfile::BuildListRetriever;
+TMap<FString, FLauncherProfile::FPlatformToBuildsMap> FLauncherProfile::PerProjectBuilds;
+
+void FLauncherProfile::QueryZenSnapshotsForProject()
+{
+	FString BuildType = TEXT("oplog");
+	FString Branch = FEngineVersion::Current().GetBranch();
+	Branch = Branch.Replace(TEXT("//"), TEXT("")).Replace(TEXT("/"), TEXT("-")).ToLower();
+
+	TSharedPtr<UE::Zen::Build::FBuildListRetriever> BuildRetriever = FLauncherProfile::GetBuildListRetriever();
+	BuildRetriever->QueryBuilds(GetProjectName(), BuildType, Branch,
+		[this](const TMap<FString, TArray<int32>>& PerPlatformBuilds) mutable
+		{
+			check(IsInGameThread());
+
+			FPlatformToBuildsMap& PlatformConfigToBuildMap = PerProjectBuilds.FindOrAdd(GetProjectName().ToLower());
+			PlatformConfigToBuildMap.Reset();
+
+			for (auto& Pair : PerPlatformBuilds)
+			{
+				// Find the closest changelist that is before the synced changelist
+				int32 ClosestBuild = -1;
+				const int32 ChangeListToMatch = FEngineVersion::Current().GetChangelist();
+				for (int32 Build : Pair.Value)
+				{
+					if (Build <= ChangeListToMatch)
+					{
+						ClosestBuild = Build;
+					}
+					else
+					{
+						break;
+					}
+				}
+
+				PlatformConfigToBuildMap.Add(Pair.Key, ClosestBuild);
+			}
+		}
+	);
+}
+
+int32 FLauncherProfile::GetZenSnapshot()
+{
+	FString ProjectName = GetProjectName().ToLower();
+	if (PerProjectBuilds.Contains(ProjectName))
+	{
+		TArray<FString> Platforms = GetCookedPlatforms();
+		if (Platforms.Num() > 0)
+		{
+			FString Platform = Platforms[0].ToLower();
+			FPlatformToBuildsMap& Builds = PerProjectBuilds[ProjectName];
+			if (Builds.Contains(Platform))
+			{
+				return Builds[Platform];
+			}
+		}
+	}
+	else
+	{
+		QueryZenSnapshotsForProject();
+	}
+
+	return 0;
+}
+
+TSharedPtr<UE::Zen::Build::FBuildListRetriever> FLauncherProfile::GetBuildListRetriever()
+{
+	if (!BuildListRetriever)
+	{
+		BuildListRetriever = MakeShared<UE::Zen::Build::FBuildListRetriever>();
+		BuildListRetriever->ConnectToBuildService();
+	}
+	return BuildListRetriever;
+}
+
 #undef LOCTEXT_NAMESPACE
 

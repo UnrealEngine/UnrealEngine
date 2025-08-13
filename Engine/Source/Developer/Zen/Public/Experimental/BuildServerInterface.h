@@ -69,6 +69,8 @@ public:
 	{
 		FCbObjectId BuildId;
 		FCbObject Metadata;
+
+		UE_API FString GetCommitIdentifier() const;
 	};
 
 	struct FBuildTransfer

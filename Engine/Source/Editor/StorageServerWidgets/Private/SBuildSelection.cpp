@@ -43,26 +43,6 @@ namespace UE::BuildSelection::Internal
 		const FName ColCategory = TEXT("Category");
 		const FName ColCreated = TEXT("Created");
 	}
-
-	struct FNamespacePlatformBucketTuple
-	{
-		FString Namespace;
-		FString Platform;
-		FString Bucket;
-	};
-
-	struct FBuildState
-	{
-		FString Namespace;
-		FString Platform;
-		TArray<UE::Zen::Build::FBuildServiceInstance::FBuildRecord> Results;
-	};
-
-	struct FListBuildsState
-	{
-		std::atomic<uint32> PendingQueries;
-		TArray<FBuildState> QueryState;
-	};
 }
 
 TPair<FRegexPattern, SBuildSelection::FKnownBuildType> SBuildSelection::MakeKnownBuildTypePattern(const FStringView InPattern, EBuildType Type, FText&& InText)
@@ -452,7 +432,7 @@ void SBuildSelection::RebuildLists()
 	}
 }
 
-void SBuildSelection::RegenerateBuildGroups(UE::BuildSelection::Internal::FListBuildsState& ListBuildsState)
+void SBuildSelection::RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& ListBuildsState)
 {
 	using namespace UE::Zen::Build;
 	using namespace UE::BuildSelection::Internal;
@@ -477,37 +457,8 @@ void SBuildSelection::RegenerateBuildGroups(UE::BuildSelection::Internal::FListB
 	{
 		for (FBuildServiceInstance::FBuildRecord& BuildRecord : BuildState.Results)
 		{
-			FString CommitIdentifier;
-			if (FCbFieldView ChangelistField = BuildRecord.Metadata["changelist"]; ChangelistField.HasValue() && !ChangelistField.HasError())
-			{
-				if (ChangelistField.IsString())
-				{
-					CommitIdentifier = FUTF8ToTCHAR(ChangelistField.AsString());
-				}
-				else if (ChangelistField.IsInteger())
-				{
-					CommitIdentifier = *WriteToString<64>(ChangelistField.AsUInt64());
-				}
-				else if (ChangelistField.IsFloat())
-				{
-					CommitIdentifier = *WriteToString<64>((uint64)ChangelistField.AsDouble());
-				}
-			}
-			else if (FCbFieldView CommitField = BuildRecord.Metadata["commit"]; CommitField.HasValue() && !CommitField.HasError())
-			{
-				if (CommitField.IsString())
-				{
-					CommitIdentifier = FUTF8ToTCHAR(CommitField.AsString());
-				}
-				else if (CommitField.IsInteger())
-				{
-					CommitIdentifier = *WriteToString<64>(CommitField.AsUInt64());
-				}
-				else if (CommitField.IsFloat())
-				{
-					CommitIdentifier = *WriteToString<64>((uint64)CommitField.AsDouble());
-				}
-			}
+			FString CommitIdentifier = BuildRecord.GetCommitIdentifier();
+
 			FString GroupKey = MakeGroupKey(BuildState.Namespace, CommitIdentifier, BuildRecord);
 			TSharedPtr<FBuildGroup>& BuildGroup = KeyedGroups.FindOrAdd(GroupKey);
 			if (!BuildGroup)

@@ -272,6 +272,23 @@ namespace ProjectLauncher
 		);
 	}
 
+	void FGenericProfileTreeBuilder::AddZenSnapshotProperty(FLaunchProfileTreeNode& HeadingNode)
+	{
+		HeadingNode.AddWidget(LOCTEXT("ZenSnapshotLabel", "Closest Zen Snapshot"),
+			{
+				.IsVisible = [this]() { return ForContent(); }
+			},
+			SNew(STextBlock)
+			.Text(this, &FGenericProfileTreeBuilder::GetZenSnapshotText)
+			.Font(FCoreStyle::Get().GetFontStyle("SmallFont")));
+	}
+
+	FText FGenericProfileTreeBuilder::GetZenSnapshotText() const
+	{
+		int32 Build = Profile->GetZenSnapshot();
+		return FText::FromString(FString::FromInt(Build));
+	}
+
 	void FGenericProfileTreeBuilder::AddImportZenSnapshotProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		HeadingNode.AddBoolean( LOCTEXT("ImportZenSnapshotLabel", "Import Best Match Zen Snapshot"),

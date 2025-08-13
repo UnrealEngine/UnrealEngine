@@ -1506,6 +1506,13 @@ public:
 	virtual bool IsUsingZenStore() const = 0;
 
 	/**
+	 * Get the Zen snapshot build number used for import.
+	 *
+	 * @return Zen snapshot build number
+	 */
+	virtual int32 GetZenSnapshot() = 0;
+
+	/**
 	 * Set whether to import a Zen snapshot before cooking.
 	 * 
 	 * @param Import Whether to import a Zen snapshot

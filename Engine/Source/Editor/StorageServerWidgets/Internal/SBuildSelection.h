@@ -16,13 +16,17 @@
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STableViewBase.h"
+#include "ZenBuildUtils.h"
 
 #define UE_API STORAGESERVERWIDGETS_API
 
 class FUProjectDictionary;
 class SMultiSelectComboBox;
 
-namespace UE::BuildSelection::Internal{ struct FListBuildsState; }
+namespace UE::Zen::Build
+{ 
+	struct FListBuildsState;
+}
 
 DECLARE_DELEGATE_ThreeParams(FOnBuildTransferStarted, UE::Zen::Build::FBuildServiceInstance::FBuildTransfer /*Transfer*/,
 	FStringView /*Name*/,
@@ -74,7 +78,7 @@ private:
 	static TPair<FRegexPattern, FKnownBuildType> MakeKnownBuildTypePattern(const FStringView InPattern, EBuildType Type, FText&& InText);
 	UE_API EBuildType GetSelectedBuildType() const;
 	UE_API void RebuildLists();
-	UE_API void RegenerateBuildGroups(UE::BuildSelection::Internal::FListBuildsState& ListBuildsState);
+	UE_API void RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& ListBuildsState);
 	UE_API void ConditionalSortBuildGroups();
 	UE_API void RegenerateActivePlatformFilters();
 	UE_API void ValidateBuildGroupSelection();

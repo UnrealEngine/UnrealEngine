@@ -52,6 +52,7 @@ namespace ProjectLauncher
 		UE_API void AddCompressPakFilesProperty( FLaunchProfileTreeNode& HeadingNode );
 		UE_API void AddUseIoStoreProperty( FLaunchProfileTreeNode& HeadingNode );
 		UE_API void AddGenerateChunksProperty( FLaunchProfileTreeNode& HeadingNode );
+		UE_API void AddZenSnapshotProperty(FLaunchProfileTreeNode& HeadingNode);
 		UE_API void AddImportZenSnapshotProperty( FLaunchProfileTreeNode& HeadingNode );
 		UE_API void AddZenPakStreamingPathProperty( FLaunchProfileTreeNode& HeadingNode );
 		UE_API void AddIncrementalCookProperty( FLaunchProfileTreeNode& HeadingNode );
@@ -176,7 +177,7 @@ namespace ProjectLauncher
 		UE_API void CacheStartupMapList() const;
 		UE_API void CacheArchitectures();
 		UE_API TSharedRef<SWidget> OnGenerateComboWidget( TSharedPtr<FString> InComboString );
-
+		FText GetZenSnapshotText() const;
 
 		FLaunchProfileTreeDataRef TreeData;
 		const ILauncherProfileRef Profile;

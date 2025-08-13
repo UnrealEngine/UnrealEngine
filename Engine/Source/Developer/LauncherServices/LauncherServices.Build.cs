@@ -26,6 +26,7 @@ namespace UnrealBuildTool.Rules
 					"UnrealEdMessages",
 					"Json",
 					"TurnkeyIO",
+					"Zen"
 				});
 
 			PrivateIncludePathModuleNames.AddRange(

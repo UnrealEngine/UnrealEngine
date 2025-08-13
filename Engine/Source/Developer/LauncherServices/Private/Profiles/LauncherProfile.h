@@ -23,6 +23,7 @@
 #include "TargetReceipt.h"
 #include "DesktopPlatformModule.h"
 #include "GameProjectHelper.h"
+#include "Experimental/BuildListRetriever.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogLauncherProfile, Log, All);
 
@@ -232,6 +233,7 @@ private:
  */
 class FLauncherProfile final
 	: public ILauncherProfile
+	, public TSharedFromThis<FLauncherProfile>
 {
 public:
 
@@ -2874,6 +2876,8 @@ public:
 		return bUseZenStore;
 	}
 
+	virtual int32 GetZenSnapshot() override;
+
 	virtual void SetImportingZenSnapshot( bool Import ) override
 	{
 		if (bImportingZenSnapshot != Import)
@@ -3460,6 +3464,8 @@ protected:
 	}
 
 private:
+	void QueryZenSnapshotsForProject();
+	TSharedPtr<UE::Zen::Build::FBuildListRetriever> GetBuildListRetriever();
 
 	//  Holds a reference to the launcher profile manager.
 	ILauncherProfileManagerRef LauncherProfileManager;
@@ -3722,4 +3728,11 @@ private:
 
 	// Cached build target options (not serialized)
 	TArray<FString> ExplictBuildTargetNames;
+
+	// Utility class instance used to query build list
+	static TSharedPtr<UE::Zen::Build::FBuildListRetriever> BuildListRetriever;
+
+	// Cache all builds for projects and platforms, shared between profiles
+	typedef TMap<FString, int32> FPlatformToBuildsMap;
+	static TMap<FString, FPlatformToBuildsMap> PerProjectBuilds;
 };

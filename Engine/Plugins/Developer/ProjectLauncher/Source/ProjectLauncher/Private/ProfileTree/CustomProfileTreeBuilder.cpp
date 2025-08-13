@@ -27,6 +27,7 @@ namespace ProjectLauncher
 		AddCompressPakFilesProperty(ContentSchemeHeader);
 		AddUseIoStoreProperty(ContentSchemeHeader);
 		AddGenerateChunksProperty(ContentSchemeHeader);
+		AddZenSnapshotProperty(ContentSchemeHeader);
 		AddImportZenSnapshotProperty(ContentSchemeHeader);
 		AddZenPakStreamingPathProperty(ContentSchemeHeader);
 
