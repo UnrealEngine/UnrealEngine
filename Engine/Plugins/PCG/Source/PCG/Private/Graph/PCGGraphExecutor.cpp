@@ -1925,6 +1925,14 @@ void FPCGGraphExecutor::Execute(double& InOutEndTime)
 	bool bContinueExecute = GetNonScheduledRemainingTaskCount() > 0;
 	bool bFirstLoop = true;
 
+#if WITH_EDITOR
+	bool bOnWorldGenerationProcessBroadcasted = bContinueExecute && World;
+	if (bOnWorldGenerationProcessBroadcasted)
+	{
+		FEditorDelegates::OnPreWorldGenerationProcess.Broadcast(World);
+	}
+#endif // WITH_EDITOR
+
 	while ((bFirstLoop || (FPlatformTime::Seconds() < InOutEndTime)) && bContinueExecute)
 	{
 		TSharedPtr<FPCGGraphActiveTask> MainThreadTask;
@@ -1944,6 +1952,13 @@ void FPCGGraphExecutor::Execute(double& InOutEndTime)
 	}
 
 	ExecuteTasksEnded();
+
+#if WITH_EDITOR
+	if (bOnWorldGenerationProcessBroadcasted)
+	{
+		FEditorDelegates::OnPostWorldGenerationProcess.Broadcast(World);
+	}
+#endif // WITH_EDITOR
 }
 
 void FPCGGraphExecutor::ClearAllTasks()

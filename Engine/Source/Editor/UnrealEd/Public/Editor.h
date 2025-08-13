@@ -186,6 +186,8 @@ struct FEditorDelegates
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnEditorInitialized, double Duration);
 	/** delegate when external content resolves and can replace placeholder data */
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnExternalContentResolved, const FGuid&, const FAssetData& /*PlaceholderAsset*/, const FAssetData& /*ResolvedAsset*/);
+	/** delegate for an editor process is generating a large set of actors */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnWorldGenerationProcess, UWorld*);
 
 	/** Called when the CurrentLevel is switched to a new level.  Note that this event won't be fired for temporary
 		changes to the current level, such as when copying/pasting actors. */
@@ -388,6 +390,10 @@ struct FEditorDelegates
 	static UNREALED_API FSimpleMulticastDelegate OnEditorPreExit;
 	/** Called when external content gets resolved */
 	static UNREALED_API FOnExternalContentResolved OnExternalContentResolved;
+	/** Called when an editor process is about to generate a large set of actors */
+	static UNREALED_API FOnWorldGenerationProcess OnPreWorldGenerationProcess;
+	/** Called when an editor process is done generating a large set of actors */
+	static UNREALED_API FOnWorldGenerationProcess OnPostWorldGenerationProcess;
 };
 
 /**

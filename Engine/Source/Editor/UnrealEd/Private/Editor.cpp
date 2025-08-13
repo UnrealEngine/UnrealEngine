@@ -184,6 +184,9 @@ FEditorDelegates::FOnEditorLoadDefaultStartupMap		FEditorDelegates::OnEditorLoad
 FEditorDelegates::FOnEditorInitialized					FEditorDelegates::OnEditorInitialized;
 FSimpleMulticastDelegate								FEditorDelegates::OnEditorPreExit;
 FEditorDelegates::FOnExternalContentResolved			FEditorDelegates::OnExternalContentResolved;
+FEditorDelegates::FOnWorldGenerationProcess				FEditorDelegates::OnPreWorldGenerationProcess;
+FEditorDelegates::FOnWorldGenerationProcess				FEditorDelegates::OnPostWorldGenerationProcess;
+
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
