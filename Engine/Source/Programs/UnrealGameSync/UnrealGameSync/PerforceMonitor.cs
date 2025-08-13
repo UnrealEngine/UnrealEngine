@@ -34,6 +34,7 @@ namespace UnrealGameSync
 		public bool ShowChangesForAllProjects { get; set; } = true;
 
 		readonly IPerforceSettings _perforceSettings;
+		readonly Workspace _workspace;
 		readonly string _branchClientPath;
 		readonly string _selectedClientFileName;
 		readonly string _selectedProjectIdentifier;
@@ -56,7 +57,6 @@ namespace UnrealGameSync
 		readonly IHordeClient? _hordeClient;
 #pragma warning restore CA2213
 		private readonly ICloudStorage? _cloudStorage;
-
 		string[] prevCodeRules = Array.Empty<string>();
 
 		readonly SynchronizationContext _synchronizationContext;
@@ -73,9 +73,10 @@ namespace UnrealGameSync
 			private set;
 		}
 
-		public PerforceMonitor(IPerforceSettings perforceSettings, ProjectInfo projectInfo, ConfigFile projectConfigFile, DirectoryReference cacheFolder, List<KeyValuePair<FileReference, DateTime>> localConfigFiles, IServiceProvider serviceProvider)
+		public PerforceMonitor(IPerforceSettings perforceSettings, ProjectInfo projectInfo, Workspace workspace, ConfigFile projectConfigFile, DirectoryReference cacheFolder, List<KeyValuePair<FileReference, DateTime>> localConfigFiles, IServiceProvider serviceProvider)
 		{
 			_perforceSettings = perforceSettings;
+			_workspace = workspace;
 			_branchClientPath = projectInfo.ClientRootPath;
 			_selectedClientFileName = projectInfo.ClientFileName;
 			_selectedProjectIdentifier = projectInfo.ProjectIdentifier;
@@ -217,6 +218,57 @@ namespace UnrealGameSync
 						if (newStreamName != streamName)
 						{
 							_synchronizationContext.Post(_ => OnStreamChange?.Invoke(), null);
+						}
+
+						if (!String.IsNullOrWhiteSpace(streamName))
+						{
+							Dictionary<string, DateTime> currentStreamUpdate = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+
+							StreamRecord record = await perforce.GetStreamAsync(streamName, true, cancellationToken);
+
+							if (record != null)
+							{
+								currentStreamUpdate.Add(streamName, record.Update);
+
+								string? parentStream = record.Parent;
+								while (!String.IsNullOrWhiteSpace(parentStream) && !parentStream.Equals("none", StringComparison.OrdinalIgnoreCase))
+								{
+									StreamRecord parentRecord = await perforce.GetStreamAsync(parentStream, true, cancellationToken);
+									currentStreamUpdate.Add(parentStream, parentRecord.Update);
+									parentStream = parentRecord.Parent;
+								}
+							}
+
+
+							bool streamHasChanged = false;
+							foreach (KeyValuePair<string, DateTime> kvp in currentStreamUpdate)
+							{
+								if (_workspace.State.Streams.TryGetValue(kvp.Key, out DateTime value))
+								{
+									if (DateTime.Compare(kvp.Value, value) != 0)
+									{
+										streamHasChanged = true;
+										break;
+									}
+								}
+							}
+
+							streamHasChanged |= currentStreamUpdate.Keys.Any(k => !_workspace.State.Streams.ContainsKey(k));
+							streamHasChanged |= _workspace.State.Streams.Keys.Any(k => !currentStreamUpdate.ContainsKey(k));
+
+							if(streamHasChanged)
+							{
+								_workspace.ModifyState((state) =>
+								{
+									state.Streams.Clear();
+									foreach (KeyValuePair<string, DateTime> item in currentStreamUpdate)
+									{
+										state.Streams.Add(item.Key, item.Value);
+									}
+								});
+								_synchronizationContext.Post(_ => OnStreamChange?.Invoke(), null);
+							}
+							
 						}
 
 						// Check for any p4 changes

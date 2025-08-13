@@ -426,7 +426,14 @@ namespace UnrealGameSync
 
 			FileReference projectLogBaseName = FileReference.Combine(_workspaceDataFolder, "sync.log");
 
-			_perforceMonitor = new PerforceMonitor(perforceClientSettings, openProjectInfo.ProjectInfo, openProjectInfo.LatestProjectConfigFile, openProjectInfo.ProjectInfo.CacheFolder, openProjectInfo.LocalConfigFiles, _serviceProvider);
+			_perforceMonitor = new PerforceMonitor(
+				perforceClientSettings,
+				openProjectInfo.ProjectInfo,
+				_workspace,
+				openProjectInfo.LatestProjectConfigFile,
+				openProjectInfo.ProjectInfo.CacheFolder,
+				openProjectInfo.LocalConfigFiles,
+				_serviceProvider);
 
 			_perforceMonitor.OnUpdate += UpdateBuildListCallback;
 			_perforceMonitor.OnUpdateMetadata += UpdateBuildMetadataCallback;
