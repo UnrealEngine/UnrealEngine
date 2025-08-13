@@ -496,7 +496,7 @@ namespace UE::Cook
 		void CopyFromLocal(const UCookOnTheFlyServer& COTFS);
 
 		FString CookShowInstigator;
-		bool bCookIncremental = true;
+		bool bLegacyBuildDependencies = false;
 		bool bCookIncrementalAllowAllClasses = false;
 		TArray<FName> NeverCookPackageList;
 		TMap<const ITargetPlatform*, TSet<FName>> PlatformSpecificNeverCookPackages;

@@ -1585,10 +1585,20 @@ private:
 	 */
 	bool bPreloadingEnabled = false;
 	/**
-	 * If enabled, we load/save TargetDomainKey hashes and use those to test whether packages have already been
-	 * cooked, in every cook. This can be disabled with commandline -forcerecook or by bumping the CookIncrementalVersion.
+	 * By default (aka CookIncremental system), we load/save TargetDomainKey hashes and tweak behavior throughout the
+	 * cooker to support that. We decide whether to cook incrementally based on config/commandline options that specify
+	 * forcerecook; if cooking incrementally we decide whether packages have been cooked based on an unchanged
+	 * TargetDomainKey hash present in oplog.
+	 * 
+	 * This can be disabled and we use the old system instead - now called legacy iterative - which detects workspace
+	 * domain package changes by a change in their recorded PackageSaveHash, and propagates changed packages out to
+	 * AssetRegistry referencers. Legacy iterative is a simpler model that has more false positive and false negative
+	 * incremental skips. We do not collect TargetDomainKey hashes when running in legacy iterative.
+	 * 
+	 * This field specifies which dependency handling mode we are in, and is orthogonal to whether we are cooking
+	 * incrementally in the current mode; see PlatformManager.GetPlatformData().bFullCook for that property.
 	 */
-	bool bCookIncremental = true;
+	bool bLegacyBuildDependencies = false;
 	bool bCookIncrementalAllowAllClasses = false;
 	bool bHiddenDependenciesDebug = false;
 	bool bIncrementallyModifiedDiagnostics = false;

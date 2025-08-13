@@ -807,109 +807,113 @@ private:
 void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* GenerationHelper, bool bGenerated,
 	const TArray<FAssetDependency>* ExtraArDependencies, FBuildResultDependenciesMap* ExtraBuildResultDependencies)
 {
-	if (COTFS.bCookIncremental)
+	if (COTFS.bLegacyBuildDependencies)
 	{
-		UE_SCOPED_HIERARCHICAL_COOKTIMER(TargetDomainDependencies);
-		FBuildResultDependenciesMap BuildResultDependencies;
-		TArray<FName> PlatformRuntimeDependencies;
-		TConstArrayView<FName> UntrackedSoftPackageReferences;
-		TConstArrayView<UObject*> Imports;
-		TConstArrayView<UObject*> Exports;
-		TConstArrayView<UE::SavePackageUtilities::FPreloadDependency> PreloadDependencies;
-
-		PlatformRuntimeDependencies = GetPlatformRuntimeDependencies();
-		if (ExtraArDependencies)
-		{
-			PlatformRuntimeDependencies.Reserve(PlatformRuntimeDependencies.Num() + ExtraArDependencies->Num());
-			for (const FAssetDependency& Dependency : *ExtraArDependencies)
-			{
-				PlatformRuntimeDependencies.Add(Dependency.AssetId.PackageName);
-			}
-		}
-		if (ExtraBuildResultDependencies)
-		{
-			BuildResultDependencies.Append(MoveTemp(*ExtraBuildResultDependencies));
-		}
-		bool bHasSavePackageResult = HasSavePackageResult();
-		FSavePackageResultStruct* LocalSavePackageResult = bHasSavePackageResult ? &SavePackageResult : nullptr;
-
-		if (!bHasSavePackageResult)
-		{
-			// During cook saves of a Package, SavePackage is responsible for collecting BuildResultDependencies from
-			// objects, but if this SaveCookedPackage call is instead for the recording of a BuildDependency package,
-			// we need to collect them here.
-			// Call OnCookEvent(ECookEvent::LoadDependencies) on every UObject in the package, and to support UStructs,
-			// also serialize each object into an FArchive that identifies as a SavePackage archive and contains an
-			// FArchiveCookContext.
-			// Pass the reported BuildResult dependencies into FIncrementalCookAttachments::Collect.
-			FObjectSaveContextData ObjectSaveContextData;
-			ObjectSaveContextData.Set(Package, TargetPlatform, FPackagePath(), SaveFlags);
-			ObjectSaveContextData.CookType = COTFS.GetCookType();
-			ObjectSaveContextData.CookingDLC = COTFS.GetCookingDLC();
-			ObjectSaveContextData.CookInfo = &COTFS;
-			ObjectSaveContextData.ObjectSaveContextPhase = EObjectSaveContextPhase::CookDependencyHarvest;
-
-			UE::Cook::FCookEventContext CookEventContext(ObjectSaveContextData);
-			FBuildDependencyHarvestArchive Harvester(Package, *ArchiveCookContext, ObjectSaveContextData);
-
-			for (FCachedObjectInOuter& CachedObjectInOuter : PackageData.GetCachedObjectsInOuter())
-			{
-				UObject* Object = CachedObjectInOuter.Object.Get();;
-				ObjectSaveContextData.Object = Object;
-				if (Object)
-				{
-					Object->OnCookEvent(ECookEvent::PlatformCookDependencies, CookEventContext);
-					Object->Serialize(Harvester);
-				}
-			}
-
-			BuildResultDependencies = MoveTemp(ObjectSaveContextData.BuildResultDependencies);
-			for (FSoftObjectPath& RuntimeDependency : ObjectSaveContextData.CookRuntimeDependencies)
-			{
-				FName PackageDependency = RuntimeDependency.GetLongPackageFName();
-				if (!PackageDependency.IsNone())
-				{
-					PlatformRuntimeDependencies.Add(PackageDependency);
-				}
-			}
-		}
-
-		if (bHasSavePackageResult)
-		{
-			BuildResultDependencies.Append(MoveTemp(LocalSavePackageResult->BuildResultDependencies));
-			PlatformRuntimeDependencies.Append(MoveTemp(LocalSavePackageResult->SoftPackageReferences));
-			UntrackedSoftPackageReferences = LocalSavePackageResult->UntrackedSoftPackageReferences;
-			Imports = LocalSavePackageResult->Imports;
-			Exports = LocalSavePackageResult->Exports;
-			PreloadDependencies = LocalSavePackageResult->PreloadDependencies;
-		}
-		const FBuildResultDependenciesMap* LoadDependencies = PackageData.GetLoadDependencies();
-		checkf(LoadDependencies,
-			TEXT("LoadDependencies not found during save of package %s. LoadDependencies are supposted to be created by LoadPackageInQueue before entering the Save state."),
-			*PackageData.GetPackageName().ToString());
-		BuildResultDependencies.Append(*LoadDependencies);
-
-		PlatformCookAttachments = FIncrementalCookAttachments::Collect(Package, TargetPlatform,
-			MoveTemp(BuildResultDependencies), bHasSavePackageResult, UntrackedSoftPackageReferences, GenerationHelper,
-			bGenerated, MoveTemp(PlatformRuntimeDependencies), Imports, Exports, PreloadDependencies,
-			PackageData.GetLogMessages());
+		return;
 	}
+
+	UE_SCOPED_HIERARCHICAL_COOKTIMER(TargetDomainDependencies);
+	FBuildResultDependenciesMap BuildResultDependencies;
+	TArray<FName> PlatformRuntimeDependencies;
+	TConstArrayView<FName> UntrackedSoftPackageReferences;
+	TConstArrayView<UObject*> Imports;
+	TConstArrayView<UObject*> Exports;
+	TConstArrayView<UE::SavePackageUtilities::FPreloadDependency> PreloadDependencies;
+
+	PlatformRuntimeDependencies = GetPlatformRuntimeDependencies();
+	if (ExtraArDependencies)
+	{
+		PlatformRuntimeDependencies.Reserve(PlatformRuntimeDependencies.Num() + ExtraArDependencies->Num());
+		for (const FAssetDependency& Dependency : *ExtraArDependencies)
+		{
+			PlatformRuntimeDependencies.Add(Dependency.AssetId.PackageName);
+		}
+	}
+	if (ExtraBuildResultDependencies)
+	{
+		BuildResultDependencies.Append(MoveTemp(*ExtraBuildResultDependencies));
+	}
+	bool bHasSavePackageResult = HasSavePackageResult();
+	FSavePackageResultStruct* LocalSavePackageResult = bHasSavePackageResult ? &SavePackageResult : nullptr;
+
+	if (!bHasSavePackageResult)
+	{
+		// During cook saves of a Package, SavePackage is responsible for collecting BuildResultDependencies from
+		// objects, but if this SaveCookedPackage call is instead for the recording of a BuildDependency package,
+		// we need to collect them here.
+		// Call OnCookEvent(ECookEvent::LoadDependencies) on every UObject in the package, and to support UStructs,
+		// also serialize each object into an FArchive that identifies as a SavePackage archive and contains an
+		// FArchiveCookContext.
+		// Pass the reported BuildResult dependencies into FIncrementalCookAttachments::Collect.
+		FObjectSaveContextData ObjectSaveContextData;
+		ObjectSaveContextData.Set(Package, TargetPlatform, FPackagePath(), SaveFlags);
+		ObjectSaveContextData.CookType = COTFS.GetCookType();
+		ObjectSaveContextData.CookingDLC = COTFS.GetCookingDLC();
+		ObjectSaveContextData.CookInfo = &COTFS;
+		ObjectSaveContextData.ObjectSaveContextPhase = EObjectSaveContextPhase::CookDependencyHarvest;
+
+		UE::Cook::FCookEventContext CookEventContext(ObjectSaveContextData);
+		FBuildDependencyHarvestArchive Harvester(Package, *ArchiveCookContext, ObjectSaveContextData);
+
+		for (FCachedObjectInOuter& CachedObjectInOuter : PackageData.GetCachedObjectsInOuter())
+		{
+			UObject* Object = CachedObjectInOuter.Object.Get();;
+			ObjectSaveContextData.Object = Object;
+			if (Object)
+			{
+				Object->OnCookEvent(ECookEvent::PlatformCookDependencies, CookEventContext);
+				Object->Serialize(Harvester);
+			}
+		}
+
+		BuildResultDependencies = MoveTemp(ObjectSaveContextData.BuildResultDependencies);
+		for (FSoftObjectPath& RuntimeDependency : ObjectSaveContextData.CookRuntimeDependencies)
+		{
+			FName PackageDependency = RuntimeDependency.GetLongPackageFName();
+			if (!PackageDependency.IsNone())
+			{
+				PlatformRuntimeDependencies.Add(PackageDependency);
+			}
+		}
+	}
+
+	if (bHasSavePackageResult)
+	{
+		BuildResultDependencies.Append(MoveTemp(LocalSavePackageResult->BuildResultDependencies));
+		PlatformRuntimeDependencies.Append(MoveTemp(LocalSavePackageResult->SoftPackageReferences));
+		UntrackedSoftPackageReferences = LocalSavePackageResult->UntrackedSoftPackageReferences;
+		Imports = LocalSavePackageResult->Imports;
+		Exports = LocalSavePackageResult->Exports;
+		PreloadDependencies = LocalSavePackageResult->PreloadDependencies;
+	}
+	const FBuildResultDependenciesMap* LoadDependencies = PackageData.GetLoadDependencies();
+	checkf(LoadDependencies,
+		TEXT("LoadDependencies not found during save of package %s. LoadDependencies are supposted to be created by LoadPackageInQueue before entering the Save state."),
+		*PackageData.GetPackageName().ToString());
+	BuildResultDependencies.Append(*LoadDependencies);
+
+	PlatformCookAttachments = FIncrementalCookAttachments::Collect(Package, TargetPlatform,
+		MoveTemp(BuildResultDependencies), bHasSavePackageResult, UntrackedSoftPackageReferences, GenerationHelper,
+		bGenerated, MoveTemp(PlatformRuntimeDependencies), Imports, Exports, PreloadDependencies,
+		PackageData.GetLogMessages());
 }
 
 void FSaveCookedPackageContext::RecordPlatformBuildDependencies()
 {
-	if (COTFS.bCookIncremental)
+	if (COTFS.bLegacyBuildDependencies)
 	{
-		TSet<FPackageData*>& CurrentDependencies = PlatformDependencies[PlatformIndex].BuildDependencies;
-		TArray<FName, TInlineAllocator<10>> TransitiveBuildDependencies;
-		PlatformCookAttachments.Artifacts.GetTransitiveBuildDependencies(TransitiveBuildDependencies);
-		for (FName TransitivePackageName : TransitiveBuildDependencies)
+		return;
+	}
+
+	TSet<FPackageData*>& CurrentDependencies = PlatformDependencies[PlatformIndex].BuildDependencies;
+	TArray<FName, TInlineAllocator<10>> TransitiveBuildDependencies;
+	PlatformCookAttachments.Artifacts.GetTransitiveBuildDependencies(TransitiveBuildDependencies);
+	for (FName TransitivePackageName : TransitiveBuildDependencies)
+	{
+		FPackageData* BuildPackageData = COTFS.PackageDatas->TryAddPackageDataByPackageName(TransitivePackageName);
+		if (BuildPackageData)
 		{
-			FPackageData* BuildPackageData = COTFS.PackageDatas->TryAddPackageDataByPackageName(TransitivePackageName);
-			if (BuildPackageData)
-			{
-				CurrentDependencies.Add(BuildPackageData);
-			}
+			CurrentDependencies.Add(BuildPackageData);
 		}
 	}
 }
@@ -938,7 +942,7 @@ void FSaveCookedPackageContext::RecordCookImportsCheckerData()
 TArray<IPackageWriter::FCommitAttachmentInfo> FSaveCookedPackageContext::GetCommitAttachments()
 {
 	TArray<IPackageWriter::FCommitAttachmentInfo> Result;
-	if (COTFS.bCookIncremental)
+	if (!COTFS.bLegacyBuildDependencies)
 	{
 		PlatformCookAttachments.AppendCommitAttachments(Result);
 	}

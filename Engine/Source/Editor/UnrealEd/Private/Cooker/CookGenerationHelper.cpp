@@ -1322,7 +1322,7 @@ void FGenerationHelper::StartQueueGeneratedPackages(UCookOnTheFlyServer& COTFS)
 
 	NotifyStartQueueGeneratedPackages(COTFS, FWorkerId::Local());
 
-	bool bCookIncremental = COTFS.bCookIncremental;
+	bool bLegacyBuildDependencies = COTFS.bLegacyBuildDependencies;
 	bool bHasPreviousResultsForSomePlatform = false;
 	for (TPair<const ITargetPlatform*, FPlatformData>& PlatformPair : PlatformDatas)
 	{
@@ -1369,7 +1369,7 @@ void FGenerationHelper::StartQueueGeneratedPackages(UCookOnTheFlyServer& COTFS)
 				RemainingPreviousPackages.Remove(GeneratedPackageName);
 				if (PreviousAssetData)
 				{
-					if (!bCookIncremental)
+					if (bLegacyBuildDependencies)
 					{
 						bool bLegacyIterativeUnmodified;
 						GeneratedInfo.LegacyIterativeCookValidateOrClear(*this, TargetPlatform,
@@ -1393,7 +1393,7 @@ void FGenerationHelper::StartQueueGeneratedPackages(UCookOnTheFlyServer& COTFS)
 				}
 			}
 
-			if (!bCookIncremental)
+			if (bLegacyBuildDependencies)
 			{
 				UE_LOG(LogCook, Display,
 					TEXT("Found %d cooked package(s) in package store for generator package %s."),

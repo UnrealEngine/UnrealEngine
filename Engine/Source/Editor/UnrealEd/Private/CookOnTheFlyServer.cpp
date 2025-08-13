@@ -5274,7 +5274,7 @@ void UCookOnTheFlyServer::KickBuildDependencies(UE::Cook::FTickStackData& StackD
 	}
 	bKickedBuildDependencies = true;
 
-	if (!bCookIncremental)
+	if (bLegacyBuildDependencies)
 	{
 		// Uncooked BuildDependencies are not committed in legacy cooks that are not using IncrementalCook
 		return;
@@ -7499,9 +7499,9 @@ TMap<FName, FString> UCookOnTheFlyServer::CalculateCookSettingStrings(const FCoo
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
 	CookSettingStrings.Add(FName(TEXT("Version")), TEXT("21F52B9EDD4D456AB1AF381CA172BD28"));
-	CookSettingStrings.Add(FName(TEXT("CookIncremental")), *LexToString(bCookIncremental));
+	CookSettingStrings.Add(FName(TEXT("LegacyBuildDependencies")), *LexToString(bLegacyBuildDependencies));
 
-	if (bCookIncremental)
+	if (!bLegacyBuildDependencies)
 	{
 		// Store the CookIncrementalVersion in the global settings, so that it will cause deletion of all artifacts
 		// when it changes, in addition to invalidating all cooked packages.
@@ -7624,14 +7624,14 @@ bool UCookOnTheFlyServer::ArePreviousCookSettingsCompatible(const TMap<FName, FS
 		}
 	}
 
-	if (!bLegacyIterativeIgnoreIni && !bCookIncremental && IniSettingsOutOfDate(TargetPlatform))
+	if (!bLegacyIterativeIgnoreIni && bLegacyBuildDependencies && IniSettingsOutOfDate(TargetPlatform))
 	{
 		UE_LOG(LogCook, Display, TEXT("Cook invalidated for platform %s because ini settings have changed. Clearing previously cooked packages."),
 			*TargetPlatform->PlatformName());
 		return false;
 	}
 
-	if (!bLegacyIterativeIgnoreExe)
+	if (!bLegacyIterativeIgnoreExe && bLegacyBuildDependencies)
 	{
 		const FString* CurrentHash = CurrentCookSettings.Find(ExecutableHashName);
 		if (!CurrentHash)
@@ -7932,7 +7932,7 @@ void UCookOnTheFlyServer::PopulateCookedPackages(TArrayView<const ITargetPlatfor
 		}
 
 		TMap<FName, FAssetRegistryGenerator::FGeneratorPackageInfo> PreviousGeneratorPackages;
-		if (bCookIncremental)
+		if (!bLegacyBuildDependencies)
 		{
 			// Incremental cook does the equivalent operation of bRecurseModifications=true and bRecurseScriptModifications=true,
 			// but checks for out-of-datedness are done by FRequestCluster using the TargetDomainKey (which is built
@@ -10617,31 +10617,30 @@ namespace UE::Cook
 void FBeginCookConfigSettings::LoadLocal(FBeginCookContext& BeginContext)
 {
 	const TCHAR* CommandLine = FCommandLine::Get();
-	bool bLegacyIterative = false;
-	GConfig->GetBool(TEXT("CookSettings"), TEXT("LegacyIterative"), bLegacyIterative, GEditorIni);
-	bCookIncremental = !bLegacyIterative;
+	bLegacyBuildDependencies = false;
+	GConfig->GetBool(TEXT("CookSettings"), TEXT("LegacyIterative"), bLegacyBuildDependencies, GEditorIni);
 
-	if (bCookIncremental && FParse::Param(CommandLine, TEXT("ODSC")))
+	if (!bLegacyBuildDependencies && FParse::Param(CommandLine, TEXT("ODSC")))
 	{
-		// INCREMENTALCOOK_TODO: implement incremental cook for DLC
+		// INCREMENTALCOOK_TODO: implement incremental cook for ODSC
 		UE_LOG(LogCook, Display,
 			TEXT("INCREMENTAL COOK DEPENDENCIES: Disabled. The cooker is running as ODSC which forces use of legacyiterative."));
-		bCookIncremental = false;
+		bLegacyBuildDependencies = true;
 	}
-	else if (bCookIncremental && !BeginContext.COTFS.IsUsingZenStore())
+	else if (!bLegacyBuildDependencies && !BeginContext.COTFS.IsUsingZenStore())
 	{
 		// Incremental cook uses TargetDomain storage of dependencies which is only implemented in ZenStore
 		UE_LOG(LogCook, Display,
 			TEXT("INCREMENTAL COOK DEPENDENCIES: Disabled. Incremental Cook Dependencies are disabled because the cooker is not using ZenStore, ")
 			TEXT("and we do not yet support storage of Incremental Cook dependency data with loose cooked packages. ")
 			TEXT("Falling back to legacy iterative cook mode."));
-		bCookIncremental = false;
+		bLegacyBuildDependencies = true;
 	}
 	else
 	{
-		UE_CLOG(bCookIncremental, LogCook, Display,
+		UE_CLOG(!bLegacyBuildDependencies, LogCook, Display,
 			TEXT("INCREMENTAL COOK DEPENDENCIES: Enabled. Incremental Cook Dependencies are enabled in Editor.ini:[CookSettings]:LegacyIterative=false."));
-		UE_CLOG(!bCookIncremental, LogCook, Display,
+		UE_CLOG(bLegacyBuildDependencies, LogCook, Display,
 			TEXT("INCREMENTAL COOK DEPENDENCIES: Disabled. Incremental Cook Dependencies are disabled in Editor.ini:[CookSettings]:LegacyIterative=true."));
 	}
 		 
@@ -10668,7 +10667,7 @@ void FBeginCookConfigSettings::LoadLocal(FBeginCookContext& BeginContext)
 
 void UCookOnTheFlyServer::SetBeginCookConfigSettings(FBeginCookContext& BeginContext, UE::Cook::FBeginCookConfigSettings&& Settings)
 {
-	bCookIncremental = Settings.bCookIncremental;
+	bLegacyBuildDependencies = Settings.bLegacyBuildDependencies;
 	bCookIncrementalAllowAllClasses = Settings.bCookIncrementalAllowAllClasses;
 	PackageDatas->SetBeginCookConfigSettings(Settings.CookShowInstigator);
 	UE::Cook::FGenerationHelper::SetBeginCookConfigSettings();
@@ -10738,7 +10737,7 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 	const bool bFullBuildAllowed = DiffModeHelper->IsFullBuildAllowed();
 
 	bool bDefaultIncremental = true;
-	if (bCookIncremental)
+	if (!bLegacyBuildDependencies)
 	{
 		GConfig->GetBool(TEXT("CookSettings"), TEXT("CookIncrementalDefaultIncremental"), bDefaultIncremental, GEditorIni);
 	}
@@ -10778,8 +10777,10 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 		bForceRecookCommandLineArgPresent = true;
 	}
 
-	const bool bIncrementalOrLegacyIterative = !bForceRecook && (bCookIncremental || IsCookFlagSet(ECookInitializationFlags::LegacyIterative));
-	const bool bIsSharedLegacyIterativeCook = !bCookIncremental && IsCookFlagSet(ECookInitializationFlags::LegacyIterativeSharedBuild);
+	const bool bIncrementalOrLegacyIterative = !bForceRecook &&
+		(!bLegacyBuildDependencies || IsCookFlagSet(ECookInitializationFlags::LegacyIterative));
+	const bool bIsSharedLegacyIterativeCook = bLegacyBuildDependencies &&
+		IsCookFlagSet(ECookInitializationFlags::LegacyIterativeSharedBuild);
 
 	for (FBeginCookContextPlatform& PlatformContext : BeginContext.PlatformContexts)
 	{
@@ -10836,7 +10837,7 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 			bool bIncrementalOrLegacyIterativeAllowed = true;
 			if (!bIncrementalOrLegacyIterative && !PlatformData->bIsSandboxInitialized)
 			{
-				if (bCookIncremental)
+				if (!bLegacyBuildDependencies)
 				{
 					if (!bDefaultIncremental && !bForceRecookCommandLineArgPresent)
 					{
@@ -10869,8 +10870,8 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 			else if (!ArePreviousCookSettingsCompatible(PlatformContext.CurrentCookSettings, TargetPlatform))
 			{
 				UE_LOG(LogCook, Display,
-					TEXT("FULL COOK: %s was specified, but global settings have changed and all previously cook packages are invalidated. Deleting previously cooked packages for platform %s and recooking all packages discovered in the current cook."),
-					bCookIncremental ? TEXT("-cookincremental") : TEXT("-legacyiterative"),
+					TEXT("FULL COOK: %s was specified, but global settings have changed and all previously cooked packages are invalidated. Deleting previously cooked packages for platform %s and recooking all packages discovered in the current cook."),
+					bLegacyBuildDependencies ? TEXT("-legacyiterative") : TEXT("-cookincremental"),
 					*TargetPlatform->PlatformName());
 				if (bRunningAsShaderServer)
 				{
@@ -10885,7 +10886,7 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 			{
 				UE_LOG(LogCook, Display,
 					TEXT("INCREMENTAL COOK: %s settings are still valid. Keeping previously cooked packages for platform %s and cooking only packages that have been modified."),
-					bCookIncremental ? TEXT("Global") : TEXT("-legacyiterative was specified and global"),
+					bLegacyBuildDependencies ? TEXT("-legacyiterative was specified and global") : TEXT("Global"),
 					*TargetPlatform->PlatformName());
 				PlatformContext.bFullBuild = false;
 				PlatformContext.bAllowIncrementalResults = true;
