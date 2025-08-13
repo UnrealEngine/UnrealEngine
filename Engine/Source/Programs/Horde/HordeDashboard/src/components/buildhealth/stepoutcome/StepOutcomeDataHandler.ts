@@ -12,10 +12,10 @@ import backend from "horde/backend";
  */
 export interface StepOutcomeFilters {
     streams: string[];
+    jobHistorySpan: { start: Date; end?: Date };
     jobs?: string[];
     steps?: string[];
-    dateRange?: { start: Date; end: Date };
-    changelistCount?: number;
+    maxJobCount? : number;
 }
 
 // #endregion -- API Data Types & Utilities --
@@ -26,9 +26,11 @@ export interface StepOutcomeFilters {
  */
 export class StepOutcomeDataHandler extends PollBase {
     private readonly STREAM_JOBS_FILTER = "id,streamId,name,change,templateId,state,createTime,updateTime,batches,preflightDescription,cancellationReason";
+    private readonly MAX_JOB_COUNT_DEFAULT = 150;
 
     // #region -- Private Members -- 
 
+    activeRefresh : boolean = false;
     activeFilter: StepOutcomeFilters;
     jobData: GetJobResponse[] = [];
     stepOutcomeTableData: StepOutcomeTable = new StepOutcomeTable();
@@ -50,29 +52,33 @@ export class StepOutcomeDataHandler extends PollBase {
     // #region -- Interface --
 
     async poll(): Promise<void> {
-        if (
+        if (this.activeRefresh || 
             this.activeFilter === undefined ||
             !this.activeFilter.streams?.length ||
             !this.activeFilter.jobs?.length
         ) {
             this.stepOutcomeTableData.reset();
+            this.setUpdated();
             return;
         }
 
+        this.activeRefresh = true;
         this.stepOutcomeTableData.reset();
 
         const stepSet = new Set(this.activeFilter.steps?.map(s => s.toLowerCase()));
         const jobList = this.activeFilter.jobs ?? [];
         const streamList = this.activeFilter.streams ?? [];
-        const changelistCount = this.activeFilter.changelistCount ?? 90;
         const queries: { streamId: string; query: JobStreamQuery }[] = [];
+        const modifiedAfter = this.activeFilter.jobHistorySpan.start.toISOString();
+        const jobCount = this.activeFilter.maxJobCount ?? this.MAX_JOB_COUNT_DEFAULT;
 
         for (const streamId of streamList) {
             for (const job of jobList) {
                 const query: JobStreamQuery = {
                     template: [job],
-                    count: changelistCount,
-                    filter: this.STREAM_JOBS_FILTER
+                    count: jobCount,
+                    filter: this.STREAM_JOBS_FILTER,
+                    modifiedAfter: modifiedAfter
                 };
                 queries.push({ streamId, query });
             }
@@ -103,9 +109,12 @@ export class StepOutcomeDataHandler extends PollBase {
             }
         }
 
+        console.info(`Retrieved ${this.jobData.length} results for StepOutcome query.`);
+
         this.stepOutcomeTableData.orderTableDataByChange(true);
         this.setUpdated();
-
+        
+        this.activeRefresh = false;
         return Promise.resolve();
     }
 

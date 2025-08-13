@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Dropdown, DropdownMenuItemType, IDropdownOption, Label, Slider, Stack, TooltipHost } from "@fluentui/react";
+import { ComboBox, Dropdown, DropdownMenuItemType, IDropdownOption, Label, Slider, Stack, TooltipHost } from "@fluentui/react";
 import { useWindowSize } from "../../base/utilities/hooks";
 import { getHordeStyling } from "../../styles/Styles";
 import { Breadcrumbs } from "../Breadcrumbs";
@@ -10,9 +10,8 @@ import { useEffect, useMemo, useState } from "react";
 import { GetProjectResponse, GetStreamResponse } from "horde/backend/Api";
 import { observer } from "mobx-react-lite";
 import { useLocation, useNavigate } from "react-router";
-import { Text } from '@fluentui/react';
 import { BuildHealthDataHandler, DataHandlerRefreshRequest, expandRefreshRequest } from "./BuildHealthDataHandler";
-import { BuildHealthOptionsController, BuildHealthOptionsState, loadBuildHealthOptionsFromParams, parseBuildHealthQueryParams } from "./BuildHealthOptions";
+import { BuildHealthOptionsController, BuildHealthOptionsState, loadBuildHealthOptionsFromParams, parseBuildHealthQueryParams, TimeSpan, JobHistoryTimeSpans } from "./BuildHealthOptions";
 import { encodeStepKey, encodeTemplateKey } from "./BuildHealthUtilities";
 import { KEY_SEPARATOR, PARAMETER_KEY_PREFIX, StepRefData, TemplateRefData } from "./BuildHealthDataTypes";
 
@@ -33,7 +32,6 @@ type BuildHealthOptionList = {
 }
 
 // #endregion -- Dropdown Data Types --
-
 
 // #region -- Base Dropdown Components --
 
@@ -414,24 +412,19 @@ const BuildHealthUrlSync: React.FC<{ buildHealthController: BuildHealthOptionsCo
  */
 const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController }> = function ConstrucBuildHealthSidebar({ handler, buildHealthOptions }) {
     const { hordeClasses } = getHordeStyling();
-    const [jobCountFilter, setJobCountFilter] = useState<BuildCountFilter>({ numberBuilds: buildHealthOptions.state.stepOutcomeTotalJobs });
+    const [timeSpanKey, setTimeSpanKey] = useState(() => buildHealthOptions.state.jobHistoryTimeSpan.key);
 
-    const updateJobCount = (value: number) => {
-        setJobCountFilter(prev => ({ ...prev, numberBuilds: value }));
-    };
-
-    const updateJobCountCommitted = (_event: any, value: number, _range?) => {
-        buildHealthOptions.setJobCount(value);
+    const updateJobHistoryTimeSpan = (_ev, option) => {
+        const select = option as TimeSpan;
+        setTimeSpanKey(select.key);
+        buildHealthOptions.setJobHistoryTimeSpan(select);
     };
 
     useEffect(() => {
-        if (buildHealthOptions.state.stepOutcomeTotalJobs) {
-            setJobCountFilter(prev => ({
-                ...prev,
-                numberBuilds: buildHealthOptions.state.stepOutcomeTotalJobs
-            }));
-        }
-    }, [buildHealthOptions.state.stepOutcomeTotalJobs]);
+        setTimeSpanKey(buildHealthOptions.state.jobHistoryTimeSpan.key);
+    }, [buildHealthOptions.state.jobHistoryTimeSpan.key]);
+
+    let timeComboWidth = 180;
 
     return (
         <Stack style={{ minWidth: 300, maxWidth: 450, paddingRight: 18 }}>
@@ -445,23 +438,24 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                     <TemplateDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
                     <StepDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
                     <Stack>
-                        <Stack horizontal verticalAlign="center" tokens={{ childrenGap: 8 }}>
-                            <TooltipHost content="Adjust the maximum number of jobs per template to show.">
-                                <Label>Max Jobs:</Label>
-                            </TooltipHost>
-                            <Text>{jobCountFilter.numberBuilds}</Text>
-                        </Stack>
-                        <Slider min={0} max={90} value={jobCountFilter.numberBuilds} showValue={false} onChange={updateJobCount} onChanged={updateJobCountCommitted} styles={{ root: { width: 300 }, slideBox: { paddingLeft: 2 } }} />
+                        <TooltipHost content="Adjust the historical job history time span.">
+                            <Label>Jobs Since:</Label>
+                        </TooltipHost>
+                        <ComboBox
+                            styles={{ root: { width: timeComboWidth } }}
+                            options={JobHistoryTimeSpans}
+                            selectedKey={timeSpanKey}
+                            onChange={(ev, option, index, value) => {
+                                updateJobHistoryTimeSpan(ev, option);
+                                buildHealthOptions.synchronizeDerivedKeys();
+                            }}
+                        />
                     </Stack>
                 </Stack>
             </Stack>
         </Stack>
     );
 };
-
-type BuildCountFilter = {
-    numberBuilds: number;
-}
 
 /**
  * React Component representing the entire Build Health view.
@@ -475,12 +469,12 @@ export const BuildHealthView: React.FC = observer(function ConstructBuildHealthV
         streams: buildHealthState.stepOutcomeEnabledStreamKeys,
         jobs: buildHealthState.stepOutcomeEnabledJobKeys,
         steps: buildHealthState.stepOutcomeEnabledStepKeys,
-        changelistCount: buildHealthState.stepOutcomeTotalJobs,
+        jobHistorySpan: { start: buildHealthState.startDate, end: buildHealthState.endDate }
     }), [
         buildHealthState.stepOutcomeEnabledStreamKeys,
         buildHealthState.stepOutcomeEnabledJobKeys,
         buildHealthState.stepOutcomeEnabledStepKeys,
-        buildHealthState.stepOutcomeTotalJobs,
+        { start: buildHealthState.startDate, end: buildHealthState.endDate }
     ]);
 
     return (

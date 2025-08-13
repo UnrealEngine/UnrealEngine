@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { action, makeObservable, observable, runInAction } from "mobx";
-import { JOBCOUNT_URL_PARAM_NAME, PROJECTS_URL_PARAM_NAME, STEPS_URL_PARAM_NAME, STREAMS_URL_PARAM_NAME, TemplateRefData, TEMPLATES_URL_PARAM_NAME } from "../buildhealth/BuildHealthDataTypes";
+import { PROJECTS_URL_PARAM_NAME, STEPS_URL_PARAM_NAME, STREAMS_URL_PARAM_NAME, TemplateRefData, TEMPLATES_URL_PARAM_NAME, TIME_SPAN_URL_PARAM } from "../buildhealth/BuildHealthDataTypes";
 import { BuildHealthDataHandler } from "./BuildHealthDataHandler";
 import { decodeStepKey, decodeTemplateKey, encodeStepKey, encodeTemplateKey } from "./BuildHealthUtilities";
 import { Location } from 'react-router-dom';
@@ -16,8 +16,46 @@ type BuildHealthQueryParams = {
     streamIds: string[];
     templateIds: string[];
     stepNames: string[];
-    jobCount?: number;
+    timeSpanKey: string;
 };
+
+/**
+ * Data type used to specify time span from now to consider for jobs.
+ */
+export type TimeSpan = {
+    text: string;
+    key: string;
+    minutes: number;
+}
+
+/**
+* List of currently supported time spans.
+*/ 
+export const JobHistoryTimeSpans: TimeSpan[] = [
+    {
+        text: "Past 15 Minutes", key: "time_15_minutes", minutes: 15
+    },
+    {
+        text: "Past 1 Hour", key: "time_1_hour", minutes: 60
+    },
+    {
+        text: "Past 4 Hours", key: "time_4_hours", minutes: 60 * 4
+    },
+    {
+        text: "Past 1 Day", key: "time_1_day", minutes: 60 * 24
+    },
+    {
+        text: "Past 2 Days", key: "time_2_days", minutes: 60 * 24 * 2
+    },
+    {
+        text: "Past 1 Week", key: "time_1_week", minutes: 60 * 24 * 7
+    },
+    {
+        text: "Past 1 Month", key: "time_1_month", minutes: 60 * 24 * 31
+    }
+]
+
+export const DEFAULT_JOB_HISTORY_TIME_SPAN: TimeSpan = JobHistoryTimeSpans[1];
 
 /**
  * Parses the Build Health options from the query params.
@@ -33,18 +71,12 @@ export function parseBuildHealthQueryParams(location: Location): BuildHealthQuer
     const templateIds = getList(TEMPLATES_URL_PARAM_NAME);
     const stepNames = getList(STEPS_URL_PARAM_NAME);
 
-    let jobCount: number | undefined;
-    const jobCountRaw = searchParams.get(JOBCOUNT_URL_PARAM_NAME);
-
-    if (jobCountRaw !== null) {
-        const parsed = Number(jobCountRaw);
-        if (Number.isFinite(parsed) && parsed >= 0) {
-            jobCount = parsed;
-        }
+    let timeSpanKey: string = searchParams.get(TIME_SPAN_URL_PARAM) ?? "";
+    if (!JobHistoryTimeSpans.some(ts => ts.key === timeSpanKey)) {
+        timeSpanKey = DEFAULT_JOB_HISTORY_TIME_SPAN.key;
     }
 
-
-    return { projectIds, streamIds, templateIds: templateIds, stepNames, jobCount };
+    return { projectIds, streamIds, templateIds: templateIds, stepNames, timeSpanKey };
 }
 
 /**
@@ -57,9 +89,10 @@ export async function loadBuildHealthOptionsFromParams(
     params: BuildHealthQueryParams,
     options: BuildHealthOptionsController,
     handler: BuildHealthDataHandler) {
-    if (params.jobCount) {
+
+    if (params.timeSpanKey) {
         runInAction(() => {
-            options.setJobCount(params.jobCount!);
+            options.setJobHistoryTimeSpan(JobHistoryTimeSpans.find(ts => ts.key === params.timeSpanKey)!);
         });
     }
 
@@ -139,7 +172,8 @@ export class BuildHealthOptionsState {
     @observable stepOutcomeEnabledStreamKeys: string[] = [];
     @observable stepOutcomeEnabledJobKeys: string[] = [];
     @observable stepOutcomeEnabledStepKeys: string[] = [];
-    @observable stepOutcomeTotalJobs: number = 25;
+    @observable startDate!: Date;
+    @observable endDate?: Date;
 
     // #endregion -- Published Options --
 
@@ -149,6 +183,7 @@ export class BuildHealthOptionsState {
     @observable enabledStreams: Record<string, string> = {};
     @observable enabledTemplates: Record<string, string> = {};
     @observable enabledSteps: Record<string, string> = {};
+    @observable jobHistoryTimeSpan: TimeSpan = DEFAULT_JOB_HISTORY_TIME_SPAN;
 
     // #endregion -- User Selected Options --
 
@@ -156,6 +191,11 @@ export class BuildHealthOptionsState {
 
     constructor() {
         makeObservable(this);
+        this.endDate = new Date();
+
+        const d = new Date();
+        d.setDate(d.getDate() - 1);
+        this.startDate = d;
     }
 
     // #endregion -- Constructor --
@@ -286,12 +326,12 @@ export class BuildHealthOptionsController {
     }
 
     /**
-     * Changes the Job Count on the options.
-     * @param newJobCount The new job count.
+     * Sets the current job history time span to utilize.
+     * @param time The time span to utilize.
      */
     @action
-    setJobCount(newJobCount: number) {
-        this.state.stepOutcomeTotalJobs = newJobCount;
+    setJobHistoryTimeSpan(time: TimeSpan) {
+        this.state.jobHistoryTimeSpan = time;
         this.setOptionsChanged();
     }
 
@@ -355,6 +395,9 @@ export class BuildHealthOptionsController {
             this.state.stepOutcomeEnabledStreamKeys = Object.keys(this.state.enabledStreams);
             this.state.stepOutcomeEnabledJobKeys = Object.keys(this.state.enabledTemplates).map(key => decodeTemplateKey(key).templateId);
             this.state.stepOutcomeEnabledStepKeys = Object.keys(this.state.enabledSteps).map(key => decodeStepKey(key).stepName);
+            this.state.startDate = new Date(new Date().valueOf() - (this.state.jobHistoryTimeSpan.minutes * 60000));
+            this.state.endDate = new Date();
+
             this.lastSynchronize = this.optionsChangeVersion;
         }
     }
@@ -370,7 +413,7 @@ export class BuildHealthOptionsController {
         const streams = this.state.stepOutcomeEnabledStreamKeys.join(",");
         const jobs = this.state.stepOutcomeEnabledJobKeys.join(",");
         const steps = this.state.stepOutcomeEnabledStepKeys.join(",");
-        const jobCount = this.state.stepOutcomeTotalJobs.toString();
+        const lastTimeRange = this.state.jobHistoryTimeSpan.key.toString();
 
         if (!projects.length) return params;
 
@@ -378,7 +421,7 @@ export class BuildHealthOptionsController {
         params.set(STREAMS_URL_PARAM_NAME, streams);
         params.set(TEMPLATES_URL_PARAM_NAME, jobs);
         params.set(STEPS_URL_PARAM_NAME, steps);
-        params.set(JOBCOUNT_URL_PARAM_NAME, jobCount);
+        params.set(TIME_SPAN_URL_PARAM, lastTimeRange);
 
         return params;
     }

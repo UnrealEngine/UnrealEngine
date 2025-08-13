@@ -113,6 +113,12 @@ export class StepOutcomeTable {
             insertionCol = this.changeColHeaders.length;
             this.changeColLookup.set(tableEntry.change, insertionCol);
             this.changeColHeaders.push(tableEntry.change);
+
+            for (const row of this.tableEntries) {
+                if (row) {
+                    this.ensureRow(row, this.changeColHeaders.length);
+                }
+            }
         }
 
         // Ensure the row exists and is padded
@@ -124,7 +130,7 @@ export class StepOutcomeTable {
 
         const existingEntry = this.tableEntries[insertionRow][insertionCol];
         if (existingEntry !== null) {
-            console.warn(`Duplicate entry for step "${tableEntry.stepResponse.name}" and change "${tableEntry.change}". Ambiguous selector needed.`, {
+            console.warn(`Duplicate entry for step new (${tableEntry.jobName}::${tableEntry.jobId}::${tableEntry.stepResponse.name} (pre-existing: ${existingEntry.jobName}::${existingEntry.jobId}::${existingEntry.stepResponse.name})) and change ("${tableEntry.change}" (${existingEntry.change})). Ambiguous selector needed.`, {
                 existingEntry,
                 newEntry: tableEntry
             });

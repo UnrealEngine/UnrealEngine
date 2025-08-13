@@ -6,8 +6,8 @@ export const PROJECTS_URL_PARAM_NAME: string = "projects";
 export const STREAMS_URL_PARAM_NAME: string = "streams";
 export const TEMPLATES_URL_PARAM_NAME: string = "templates";
 export const STEPS_URL_PARAM_NAME: string = "stepNames";
-export const JOBCOUNT_URL_PARAM_NAME: string = "jobCount";
 export const PARAMETER_KEY_PREFIX: string = "parameter_key";
+export const TIME_SPAN_URL_PARAM: string = "lastTimeRange";
 export const KEY_SEPARATOR: string = "::";
 
 /**
