@@ -458,7 +458,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			if (Module.Module.AlwaysExportEnums)
 			{
-				builder.Append("template<> ").Append(Module.Api).Append("UEnum* StaticEnum<").Append(enumObj.CppType).Append(">()\r\n");
+				builder.Append("template<> ").Append(Module.NonAttributedApi).Append("UEnum* StaticEnum<").Append(enumObj.CppType).Append(">()\r\n");
 			}
 			else
 			{

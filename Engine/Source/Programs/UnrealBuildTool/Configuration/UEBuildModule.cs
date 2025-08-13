@@ -61,9 +61,14 @@ namespace UnrealBuildTool
 		public UEBuildBinary Binary = null!;
 
 		/// <summary>
-		/// The name of the _API define for this module
+		/// The name of the _API define for this module (for functions)
 		/// </summary>
 		protected readonly string ModuleApiDefine;
+
+		/// <summary>
+		/// The name of the _NON_ATTRIBUTED_API define for this module (for variables)
+		/// </summary>
+		protected readonly string ModuleNonAttributedDefine;
 
 		/// <summary>
 		/// Set of all the public definitions
@@ -224,6 +229,7 @@ namespace UnrealBuildTool
 			this.IntermediateDirectoryNoArch = IntermediateDirectoryNoArch;
 
 			ModuleApiDefine = Name.ToUpperInvariant() + "_API";
+			ModuleNonAttributedDefine = Name.ToUpperInvariant() + "_NON_ATTRIBUTED_API";
 
 			HashSet<string> PublicPreBuildLibraries = HashSetFromOptionalEnumerableStringParameter(Rules.PublicPreBuildLibraries);
 			PublicDefinitions = [.. HashSetFromOptionalEnumerableStringParameter(Rules.PublicDefinitions).Select(TrimDefinition)];
@@ -678,32 +684,42 @@ namespace UnrealBuildTool
 			// Add this module's public definitions
 			AddDefinitions(Definitions, PublicDefinitions);
 
-			// Add the import or export declaration for the module
 			if (Rules.Type == ModuleRules.ModuleType.CPlusPlus)
 			{
+				String ApiDefinition = String.Empty;
+
 				if (Rules.Target.LinkType == TargetLinkType.Monolithic)
 				{
 					if (Rules.Target.bShouldCompileAsDLL && (Rules.Target.bHasExports || Rules.ModuleSymbolVisibility == ModuleRules.SymbolVisibility.VisibileForDll))
 					{
-						Definitions.Add(ModuleApiDefine + "=DLLEXPORT");
-					}
-					else
-					{
-						Definitions.Add(ModuleApiDefine + "=");
+						ApiDefinition = "DLLEXPORT";
 					}
 				}
 				else if (Binary == null || (Rules.Target.bMergeModules ? (SourceBinary == null || SourceModule != this) : SourceBinary != Binary))
 				{
-					Definitions.Add(ModuleApiDefine + "=DLLIMPORT");
+					ApiDefinition = "DLLIMPORT";
 				}
-				else if (!Binary.bAllowExports || Rules.Target.bMergeModules)
+				else if (!(!Binary.bAllowExports || Rules.Target.bMergeModules))
 				{
-					Definitions.Add(ModuleApiDefine + "=");
+					ApiDefinition = "DLLEXPORT";
 				}
-				else
-				{
-					Definitions.Add(ModuleApiDefine + "=DLLEXPORT");
-				}
+
+				// We use a C-style attribute here because of where these macros are defined in UE. C++ attributes must come at the beginning of the function
+				// definition, like `[[my_attr]] void Foo();`, but these macros are used like `void FOO_API Foo();`, and if we used the C++ attribute name to
+				// disable AutoRTFM on this function the compiler would spit nails. But it'll happily consume the C-style attribute at that location and do
+				// the right thing, so we use that instead.
+				String AutoRTFMDisable = (Rules.Target.bUseAutoRTFMCompiler && Rules.bDisableAutoRTFMInstrumentation && Rules.bInjectAutoRTFMAttributeDisables) ?
+					"__attribute__((autortfm(disable)))" : String.Empty;
+
+				// Add a spacer if and only if we've actually used import/export above.
+				String Spacer = ApiDefinition.Length == 0 ? String.Empty : " ";
+
+				// Add the import or export declaration for the module
+				String ModuleApiDefinitionString = $"{ModuleApiDefine}={ApiDefinition}{Spacer}{AutoRTFMDisable}";
+				Definitions.Add(ModuleApiDefinitionString);
+
+				String ModuleNonAttributedApiDefinitionString = $"{ModuleNonAttributedDefine}={ApiDefinition}";
+				Definitions.Add(ModuleNonAttributedApiDefinitionString);
 			}
 
 			// Add the additional frameworks so that the compiler can know about their #include paths

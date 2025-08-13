@@ -48,6 +48,12 @@ namespace EpicGames.UHT.Types
 		public string Api { get; }
 
 		/// <summary>
+		/// C++ API non-attributed name for the module with a trailing space
+		/// </summary>
+		[JsonIgnore]
+		public string NonAttributedApi { get; }
+
+		/// <summary>
 		/// Enumeration of all the packages in the module.
 		/// </summary>
 		public IEnumerable<UhtPackage> Packages
@@ -170,6 +176,7 @@ namespace EpicGames.UHT.Types
 			}
 
 			Api = $"{ShortName.ToUpper()}_API ";
+			NonAttributedApi = $"{ShortName.ToUpper()}_NON_ATTRIBUTED_API ";
 
 			ScriptPackage = new(this, packageName, packageFlags);
 		}
