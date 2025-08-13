@@ -105,3 +105,18 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Pipeline")
 	TMap<TSoftClassPtr<UObject>, TSubclassOf<UMetaHumanItemPipeline>> DefaultAssetPipelines;
 };
+
+/**
+ * Pipeline functionality extender.
+ * Extenders can e.g. be registered from external plugins, modifying the blueprint after the base pipeline
+ * depending on if the plugin is enabled or not.
+ */
+class IMetaHumanCharacterPipelineExtender : public IModularFeature
+{
+public:
+	virtual ~IMetaHumanCharacterPipelineExtender() = default;
+	static inline const FName FeatureName = TEXT("MetaHumanCharacterPipelineExtender");
+
+	/** Additional modifications called after the base pipeline blueprint modification. */
+	virtual void ModifyBlueprint(TNotNull<UBlueprint*> InBlueprint) {}
+};

@@ -60,8 +60,6 @@
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterBuild"
 
-const FName IMetaHumanCreatorBuildExtender::FeatureName = TEXT("MetaHumanCreatorBuildExtender");
-
 namespace UE::MetaHuman::Build
 {
 	static TSharedPtr<SNotificationItem> ShowNotification(const FText& InMessage, SNotificationItem::ECompletionState InState)
@@ -656,10 +654,10 @@ void FMetaHumanCharacterEditorBuild::CollectDependencies(const TArray<UObject*>&
 	AllowedMountPoints.Add(TEXT("Game"));
 	AllowedMountPoints.Append(InAllowedMountPoints);
 	
-	if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanCreatorBuildExtender::FeatureName))
+	if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanCharacterBuildExtender::FeatureName))
 	{
-		TArray<IMetaHumanCreatorBuildExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanCreatorBuildExtender>(IMetaHumanCreatorBuildExtender::FeatureName);
-		for (IMetaHumanCreatorBuildExtender* Extender : Extenders)
+		TArray<IMetaHumanCharacterBuildExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanCharacterBuildExtender>(IMetaHumanCharacterBuildExtender::FeatureName);
+		for (IMetaHumanCharacterBuildExtender* Extender : Extenders)
 		{
 			AllowedMountPoints.Append(Extender->GetMountPoints());
 		}
@@ -1152,10 +1150,10 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 								RootObjects.Add(GeneratedBlueprint);
 
 								// Gather additional root objects required by the registered extenders. 
-								if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanCreatorBuildExtender::FeatureName))
+								if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanCharacterBuildExtender::FeatureName))
 								{
-									TArray<IMetaHumanCreatorBuildExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanCreatorBuildExtender>(IMetaHumanCreatorBuildExtender::FeatureName);
-									for (IMetaHumanCreatorBuildExtender* Extender : Extenders)
+									TArray<IMetaHumanCharacterBuildExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanCharacterBuildExtender>(IMetaHumanCharacterBuildExtender::FeatureName);
+									for (IMetaHumanCharacterBuildExtender* Extender : Extenders)
 									{
 										RootObjects.Append(Extender->GetRootObjects());
 									}
@@ -1169,10 +1167,10 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 
 								// Collect package root paths to copy assets from.
 								TSet<FName> PackageRootsToCopyFrom = { UE_PLUGIN_NAME };
-								if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanCreatorBuildExtender::FeatureName))
+								if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanCharacterBuildExtender::FeatureName))
 								{
-									TArray<IMetaHumanCreatorBuildExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanCreatorBuildExtender>(IMetaHumanCreatorBuildExtender::FeatureName);
-									for (IMetaHumanCreatorBuildExtender* Extender : Extenders)
+									TArray<IMetaHumanCharacterBuildExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanCharacterBuildExtender>(IMetaHumanCharacterBuildExtender::FeatureName);
+									for (IMetaHumanCharacterBuildExtender* Extender : Extenders)
 									{
 										PackageRootsToCopyFrom.Append(Extender->GetPackageRootsToCopyFrom());
 									}

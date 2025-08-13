@@ -90,11 +90,11 @@ struct METAHUMANCHARACTEREDITOR_API FMetaHumanCharacterEditorBuildParameters
 	TObjectPtr<class UMetaHumanCollectionPipeline> PipelineOverride;
 };
 
-class IMetaHumanCreatorBuildExtender : public IModularFeature
+class IMetaHumanCharacterBuildExtender : public IModularFeature
 {
 public:
-	virtual ~IMetaHumanCreatorBuildExtender() = default;
-	static METAHUMANCHARACTEREDITOR_API const FName FeatureName;
+	virtual ~IMetaHumanCharacterBuildExtender() = default;
+	static inline const FName FeatureName = TEXT("MetaHumanCharacterBuildExtender");
 
 	// Additional mount points so assets get considered by assembly.
 	virtual TSet<FString> GetMountPoints() const { return {}; }

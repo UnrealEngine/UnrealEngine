@@ -394,6 +394,18 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 			});
 	}
 
+	// Additional modifications from extenders.	
+	if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanCharacterPipelineExtender::FeatureName))
+	{
+		TArray<IMetaHumanCharacterPipelineExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanCharacterPipelineExtender>(IMetaHumanCharacterPipelineExtender::FeatureName);
+		for (IMetaHumanCharacterPipelineExtender* Extender : Extenders)
+		{
+			Extender->ModifyBlueprint(InBlueprint);
+		}
+	}
+
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(InBlueprint);
+
 	const FBPCompileRequest Request(InBlueprint, EBlueprintCompileOptions::None, nullptr);
 	FBlueprintCompilationManager::CompileSynchronously(Request);
 
