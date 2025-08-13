@@ -116,6 +116,8 @@ public:
 	const UE::PoseSearch::FPoseHistory& GetPoseHistory() const { check(PoseHistoryPtr.IsValid()); return *PoseHistoryPtr.Get(); }
 	UE::PoseSearch::FPoseHistory& GetPoseHistory() { check(PoseHistoryPtr.IsValid()); return *PoseHistoryPtr.Get(); }
 	
+	FPoseHistoryReference GetPoseHistoryReference() const { check(PoseHistoryPtr.IsValid()); return FPoseHistoryReference {PoseHistoryPtr}; }
+	
 	UE_DEPRECATED(5.6, "Use this::IPoseHistory::GenerateTrajectory interface instead")
 	UE_API void GenerateTrajectory(const UAnimInstance* InAnimInstance);
 

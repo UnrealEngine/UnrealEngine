@@ -17,6 +17,17 @@ void UPoseSearchHistoryCollectorAnimNodeLibrary::ConvertToPoseHistoryNodePure(co
 	Result = (ConversionResult == EAnimNodeReferenceConversionResult::Succeeded);
 }
 
+
+FPoseHistoryReference UPoseSearchHistoryCollectorAnimNodeLibrary::GetPoseHistoryReference(const FPoseSearchHistoryCollectorAnimNodeReference& Node)
+{
+	if (const FAnimNode_PoseSearchHistoryCollector* PoseSearchHistoryCollectorNodePtr = Node.GetAnimNodePtr<FAnimNode_PoseSearchHistoryCollector>())
+	{
+		return PoseSearchHistoryCollectorNodePtr->GetPoseHistoryReference();
+	}
+	return FPoseHistoryReference();
+}
+
+
 void UPoseSearchHistoryCollectorAnimNodeLibrary::GetPoseHistoryNodeTransformTrajectory(const FPoseSearchHistoryCollectorAnimNodeReference& PoseSearchHistoryCollectorNode, FTransformTrajectory& Trajectory)
 {
 	if (FAnimNode_PoseSearchHistoryCollector* PoseSearchHistoryCollectorNodePtr = PoseSearchHistoryCollectorNode.GetAnimNodePtr<FAnimNode_PoseSearchHistoryCollector>())
