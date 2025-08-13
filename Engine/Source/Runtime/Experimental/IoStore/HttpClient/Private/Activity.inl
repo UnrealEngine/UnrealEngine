@@ -95,6 +95,7 @@ struct FActivity
 	void				Done();
 	void				Fail(const FOutcome& Outcome);
 	EStage				GetStage() const;
+	FTransactId			GetTransactId() const;
 	const FTransaction*	GetTransaction() const;
 	FAnsiStringView		GetMethod() const;
 	FAnsiStringView		GetPath() const;
@@ -141,6 +142,7 @@ private:
 	uint8				PathOffset;
 	uint16				PathLength;
 	uint16				HeaderCount = 0;
+	FTransactId			TransactId = 0;
 #if IAS_HTTP_WITH_PERF
 	FStopwatch			Stopwatch;
 #endif
@@ -317,6 +319,13 @@ FActivity::EStage FActivity::GetStage() const
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+FTransactId FActivity::GetTransactId() const
+{
+	check(TransactId != 0);
+	return TransactId;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 const FTransaction* FActivity::GetTransaction() const
 {
 	check(State >= EState::Send && State <= EState::Completed);
@@ -420,7 +429,7 @@ FOutcome FActivity::Transact(FHttpPeer& Peer)
 		return true;
 	});
 
-	Transaction->End();
+	TransactId = Transaction->End();
 	ChangeState(EState::Send);
 	return FOutcome::Ok();
 }

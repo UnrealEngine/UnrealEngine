@@ -6,6 +6,9 @@ namespace UE::IoStore::HTTP
 {
 
 ////////////////////////////////////////////////////////////////////////////////
+using FTransactId = uint32;
+
+////////////////////////////////////////////////////////////////////////////////
 struct FMessageOffsets
 {
 	uint8	StatusCode;
@@ -191,7 +194,7 @@ public:
 
 	void			Begin(FAnsiStringView Method, FAnsiStringView Path);
 	void			AddHeader(FAnsiStringView Key, FAnsiStringView Value);
-	void			End();
+	FTransactId		End();
 	FOutcome		TrySendRequest(FHttpPeer& Peer);
 
 protected:
@@ -231,10 +234,11 @@ void FRequest::AddHeader(FAnsiStringView Key, FAnsiStringView Value)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void FRequest::End()
+FTransactId FRequest::End()
 {
 	*this << "\r\n";
 	HeaderRight = int16(GetSize());
+	return 1;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
