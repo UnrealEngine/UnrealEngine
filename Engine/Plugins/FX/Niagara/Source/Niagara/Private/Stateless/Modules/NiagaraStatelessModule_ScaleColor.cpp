@@ -26,11 +26,9 @@ namespace NSMScaleColorPrivate
 
 		for (uint32 i = 0; i < ParticleSimulationContext.GetNumInstances(); ++i)
 		{
-			FStatelessDistributionSampler<FLinearColor> ColorSampler(ParticleSimulationContext, ModuleBuiltData->DistributionParameters, i, 0);
-
 			FLinearColor Color = ParticleSimulationContext.ReadParticleVariable(ModuleBuiltData->ColorVariableOffset, i, FLinearColor::White);
 
-			Color *= ColorSampler.GetValue(ParticleSimulationContext, NormalizedAgeData[i]);
+			Color *= ParticleSimulationContext.SampleDistributionValue<FLinearColor>(ModuleBuiltData->DistributionParameters, i, 0, NormalizedAgeData[i]);
 
 			ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->ColorVariableOffset, i, Color);
 		}

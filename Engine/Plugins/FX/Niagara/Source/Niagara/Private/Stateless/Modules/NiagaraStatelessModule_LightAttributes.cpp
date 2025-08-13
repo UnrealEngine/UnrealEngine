@@ -84,8 +84,7 @@ namespace NSMLightAttributesPrivate
 			{
 				if (ModuleBuiltData->AttributeOffset[a] != INDEX_NONE)
 				{
-					FStatelessDistributionSampler<float> DistributionSampler(ParticleSimulationContext, ModuleBuiltData->AttributeDistributionParameters[a], i, 0);
-					const float Value = DistributionSampler.GetValue(ParticleSimulationContext, NormalizedAgeData[i]);
+					const float Value = ParticleSimulationContext.SampleDistributionValue<float>(ModuleBuiltData->AttributeDistributionParameters[a], i, 0, NormalizedAgeData[i]);
 					ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->AttributeOffset[a], i, Value);
 				}
 			}

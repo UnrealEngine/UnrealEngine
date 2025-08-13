@@ -72,11 +72,11 @@ void UNiagaraStatelessModule_MeshRotationRate::BuildEmitterData(const FNiagaraSt
 		BuiltData->RotationRange.Max *= 1.0f / 360.0f;
 		if (bUseRateScale)
 		{
-			BuiltData->RateScaleParameters = BuildContext.AddDistributionAsCurve(RateScaleDistribution, 1.0f);
+			BuiltData->RateScaleParameters = BuildContext.AddDistributionAsCurve(RateScaleDistribution, FVector3f::OneVector);
 		}
 		else
 		{
-			BuiltData->RateScaleParameters = BuildContext.AddDistributionAsCurve(FNiagaraDistributionCurveVector3(ENiagaraDistributionCurveLUTMode::Accumulate), 1.0f);
+			BuiltData->RateScaleParameters = BuildContext.AddDistributionAsCurve(FNiagaraDistributionCurveVector3(ENiagaraDistributionCurveLUTMode::Accumulate), FVector3f::OneVector);
 		}
 
 		BuildContext.AddParticleSimulationExecSimulate(&ParticleSimulate);

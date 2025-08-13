@@ -12,6 +12,8 @@ FText FNiagaraDistributionEditorUtilities::DistributionModeToDisplayName(ENiagar
 {
 	switch (InMode)
 	{
+	case ENiagaraDistributionEditorMode::Array:
+		return LOCTEXT("ArrayDisplayName", "Array");
 	case ENiagaraDistributionEditorMode::Binding:
 		return LOCTEXT("BindingDisplayName", "Binding");
 	case ENiagaraDistributionEditorMode::Expression:
@@ -52,6 +54,8 @@ FText FNiagaraDistributionEditorUtilities::DistributionModeToToolTipText(ENiagar
 {
 	switch (InMode)
 	{
+	case ENiagaraDistributionEditorMode::Array:
+		return LOCTEXT("ArrayToolTip", "Value driven by an array of values.");
 	case ENiagaraDistributionEditorMode::Binding:
 		return LOCTEXT("BindingToolTip", "Value bound to an attribute.");
 	case ENiagaraDistributionEditorMode::Expression:
@@ -92,6 +96,8 @@ FName FNiagaraDistributionEditorUtilities::DistributionModeToIconBrushName(ENiag
 {
 	switch (InMode)
 	{
+	case ENiagaraDistributionEditorMode::Array:
+		return "NiagaraEditor.DistributionEditor.Array";
 	case ENiagaraDistributionEditorMode::Binding:
 		return "NiagaraEditor.DistributionEditor.Binding";
 	case ENiagaraDistributionEditorMode::Expression:
@@ -133,6 +139,12 @@ const FSlateBrush* FNiagaraDistributionEditorUtilities::DistributionModeToIconBr
 FSlateIcon FNiagaraDistributionEditorUtilities::DistributionModeToIcon(ENiagaraDistributionEditorMode InMode)
 {
 	return FSlateIcon(FNiagaraEditorStyle::Get().GetStyleSetName(), DistributionModeToIconBrushName(InMode));
+}
+
+bool FNiagaraDistributionEditorUtilities::IsArray(ENiagaraDistributionEditorMode InMode)
+{
+	return
+		InMode == ENiagaraDistributionEditorMode::Array;
 }
 
 bool FNiagaraDistributionEditorUtilities::IsBinding(ENiagaraDistributionEditorMode InMode)

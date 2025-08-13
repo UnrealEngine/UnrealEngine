@@ -4,11 +4,10 @@ FNiagaraStatelessBuiltDistributionType CameraOffset_Distribution;
 
 void CameraOffset_Simulate(inout FStatelessParticle Particle)
 {
-	FStatelessDistributionSamplerFloat OffsetSampler;
-	OffsetSampler.Init(0, CameraOffset_Distribution);
-	if (OffsetSampler.IsValid())
+	if (FNiagaraStatelessBuiltDistribution::IsValid(CameraOffset_Distribution))
 	{
-		Particle.CameraOffset			= OffsetSampler.GetValue(Particle.NormalizedAge);
-		Particle.PreviousCameraOffset	= OffsetSampler.GetValue(Particle.PreviousNormalizedAge);
+		const float2 CameraOffsets = SampleDistributionValuesFloat(CameraOffset_Distribution, 0, Particle.NormalizedAge, Particle.PreviousNormalizedAge);
+		Particle.CameraOffset			= CameraOffsets[0];
+		Particle.PreviousCameraOffset	= CameraOffsets[1];
 	}
 }

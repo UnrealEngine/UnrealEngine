@@ -5,14 +5,12 @@ float	ScaleRibbonWidth_CurveScale;
 
 void ScaleRibbonWidth_Simulate(inout FStatelessParticle Particle)
 {
-	FStatelessDistributionSamplerFloat ScaleDistribution;
-	ScaleDistribution.Init(0, ScaleRibbonWidth_Distribution);
-
-	if (ScaleDistribution.IsValid())
+	if (FNiagaraStatelessBuiltDistribution::IsValid(ScaleRibbonWidth_Distribution))
 	{
 		const float ScaleFactor = ScaleRibbonWidth_CurveScale;
-
-		Particle.RibbonWidth			*= ScaleDistribution.GetValue(Particle.NormalizedAge) * ScaleFactor;
-		Particle.PreviousRibbonWidth	*= ScaleDistribution.GetValue(Particle.PreviousNormalizedAge) * ScaleFactor;
+		const float2 Scales = SampleDistributionValuesFloat(ScaleRibbonWidth_Distribution, 0, Particle.NormalizedAge, Particle.PreviousNormalizedAge);
+	
+		Particle.RibbonWidth			*= Scales[0] * ScaleFactor;
+		Particle.PreviousRibbonWidth	*= Scales[1] * ScaleFactor;
 	}
 }

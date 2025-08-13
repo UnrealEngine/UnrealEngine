@@ -72,6 +72,7 @@ bool FNiagaraDistributionPropertyEditorUtilities::TryUpdateClipboardPortableValu
 				InTargetClipboardPortableValue = FNiagaraClipboardPortableValue::CreateFromStructValue(*CurveCollectionStruct, (uint8*)&CurveCollectionValue);
 				return true;
 			}
+			//-TODO: Support for Array & Range
 		}
 	}
 	return false;

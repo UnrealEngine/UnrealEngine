@@ -1,50 +1,83 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#define DefineStatelessDistributionSampler(HLSLTYPE, NAMETYPE) \
-	struct FStatelessDistributionSampler##NAMETYPE \
+#define SAMPLEFUNC(HLSLTYPE, HLSLPAIRTYPE, NAMETYPE) \
+	HLSLPAIRTYPE Private_GetDistributionTableValues##NAMETYPE##(FNiagaraStatelessBuiltDistributionType BuiltData, uint IndexA, uint IndexB) \
 	{ \
-		void Init(uint RandomSeedOffset, FNiagaraStatelessBuiltDistributionType InBuildDistribution) \
+		const uint BaseOffset = FNiagaraStatelessBuiltDistribution::GetBufferOffset(BuiltData); \
+		if (FNiagaraStatelessBuiltDistribution::IsBufferReadModeStatic(BuiltData)) \
 		{ \
-			BuildDistribution = InBuildDistribution; \
-			RandomOffset = 0.0f; \
-			if ( FNiagaraStatelessBuiltDistribution::IsRandom(BuildDistribution) != 0) \
-			{ \
-				RandomOffset = Random##NAMETYPE##(RandomSeedOffset); \
-			} \
+			return HLSLPAIRTYPE(GetStatic##NAMETYPE##(BaseOffset, IndexA), GetStatic##NAMETYPE##(BaseOffset, IndexB)); \
 		} \
-		\
-		bool IsValid() { return FNiagaraStatelessBuiltDistribution::IsValid(BuildDistribution); } \
-		\
-		HLSLTYPE GetValue(float Time) \
+		else \
 		{ \
-			const uint DataOffset = FNiagaraStatelessBuiltDistribution::GetDataOffset(BuildDistribution); \
-			if (FNiagaraStatelessBuiltDistribution::IsBinding(BuildDistribution)) \
-			{ \
-				return GetParameterBuffer##NAMETYPE##(DataOffset, 0); \
-			} \
-			else if (FNiagaraStatelessBuiltDistribution::IsRandom(BuildDistribution)) \
-			{ \
-				const HLSLTYPE Value0 = GetStatic##NAMETYPE##(DataOffset, 0); \
-				const HLSLTYPE Value1 = GetStatic##NAMETYPE##(DataOffset, 1); \
-				return StatelessLerp(Value0, Value1, RandomOffset, FNiagaraStatelessBuiltDistribution::IsUniform(BuildDistribution)); \
-			} \
-			else \
-			{ \
-				const float Offset = FNiagaraStatelessBuiltDistribution::ConvertTimeToLookup(BuildDistribution, Time); \
-				const HLSLTYPE Value0 = GetStatic##NAMETYPE##(DataOffset, floor(Offset)); \
-				const HLSLTYPE Value1 = GetStatic##NAMETYPE##(DataOffset, ceil(Offset)); \
-				return lerp(Value0, Value1, frac(Offset)); \
-			} \
+			return HLSLPAIRTYPE(GetParameterBuffer##NAMETYPE##(BaseOffset, IndexA), GetParameterBuffer##NAMETYPE##(BaseOffset, IndexB)); \
 		} \
-		\
-		FNiagaraStatelessBuiltDistributionType		BuildDistribution; \
-		HLSLTYPE									RandomOffset; \
-	}
+	} \
+	\
+	HLSLTYPE Private_GetDistributionRandomValue##NAMETYPE##(FNiagaraStatelessBuiltDistributionType BuiltData, uint RandomSeedOffset) \
+	{ \
+		const float Random = RandomFloat(RandomSeedOffset); \
+		uint Indicies[2]; \
+		float Interp; \
+		FNiagaraStatelessBuiltDistribution::ConvertRandomToLookup(BuiltData, Random, Indicies[0], Indicies[1], Interp); \
+		HLSLPAIRTYPE Values = Private_GetDistributionTableValues##NAMETYPE##(BuiltData, Indicies[0], Indicies[1]); \
+		if (FNiagaraStatelessBuiltDistribution::IsInterpolationModeLinear(BuiltData)) \
+		{ \
+			const bool bUniformRandom = FNiagaraStatelessBuiltDistribution::IsUniformRandomEnabled(BuiltData); \
+			return StatelessLerp(Values[0], Values[1], Random##NAMETYPE##(RandomSeedOffset), bUniformRandom); \
+		} \
+		else \
+		{ \
+			return Values[0]; \
+		} \
+	} \
+	HLSLTYPE Private_GetDistributionTimeValue##NAMETYPE##(FNiagaraStatelessBuiltDistributionType BuiltData, float Time) \
+	{ \
+		uint Indicies[2]; \
+		float Interp; \
+		FNiagaraStatelessBuiltDistribution::ConvertTimeToLookup(BuiltData, Time, Indicies[0], Indicies[1], Interp); \
+		HLSLPAIRTYPE Values = Private_GetDistributionTableValues##NAMETYPE##(BuiltData, Indicies[0], Indicies[1]); \
+		return lerp(Values[0], Values[1], Interp); \
+	} \
+	\
+	HLSLTYPE SampleDistributionValue##NAMETYPE##(FNiagaraStatelessBuiltDistributionType BuiltData, uint RandomSeedOffset, float Time) \
+	{ \
+		if (FNiagaraStatelessBuiltDistribution::IsLookupValueModeRandom(BuiltData)) \
+		{ \
+			return Private_GetDistributionRandomValue##NAMETYPE##(BuiltData, RandomSeedOffset); \
+		} \
+		else \
+		{ \
+			return Private_GetDistributionTimeValue##NAMETYPE##(BuiltData, Time); \
+		} \
+	} \
+	HLSLPAIRTYPE SampleDistributionValues##NAMETYPE##(FNiagaraStatelessBuiltDistributionType BuiltData, uint RandomSeedOffset, float TimeA, float TimeB) \
+	{ \
+		if (FNiagaraStatelessBuiltDistribution::IsLookupValueModeRandom(BuiltData)) \
+		{ \
+			HLSLTYPE Value = Private_GetDistributionRandomValue##NAMETYPE##(BuiltData, RandomSeedOffset); \
+			return HLSLPAIRTYPE(Value, Value); \
+		} \
+		else \
+		{ \
+			return HLSLPAIRTYPE(Private_GetDistributionTimeValue##NAMETYPE##(BuiltData, TimeA), Private_GetDistributionTimeValue##NAMETYPE##(BuiltData, TimeB)); \
+		} \
+	}\
+    HLSLTYPE SampleCurve##NAMETYPE##(FNiagaraStatelessBuiltDistributionType Distribution, float Time) \
+    { \
+	    uint Indicies[2]; \
+	    float Interp; \
+	    FNiagaraStatelessBuiltDistribution::ConvertTimeToLookup(Distribution, Time, Indicies[0], Indicies[1], Interp); \
+	    const uint DataOffset = FNiagaraStatelessBuiltDistribution::GetBufferOffset(Distribution); \
+	    const HLSLTYPE Value0 = GetStatic##NAMETYPE##(DataOffset, Indicies[0]); \
+	    const HLSLTYPE Value1 = GetStatic##NAMETYPE##(DataOffset, Indicies[1]); \
+	    return lerp(Value0, Value1, Interp); \
+    }
 
-DefineStatelessDistributionSampler(float,  Float);
-DefineStatelessDistributionSampler(float2, Float2);
-DefineStatelessDistributionSampler(float3, Float3);
-DefineStatelessDistributionSampler(float4, Float4);
+	SAMPLEFUNC(float,  float2,   Float)
+	SAMPLEFUNC(float2, float2x2, Float2)
+	SAMPLEFUNC(float3, float2x3, Float3)
+	SAMPLEFUNC(float4, float2x4, Float4)
 
-#undef DefineStatelessDistributionSampler
+#undef READFUNCS

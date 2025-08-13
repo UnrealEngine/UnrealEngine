@@ -58,8 +58,8 @@ struct FNiagaraStatelessEmitterData
 	const UNiagaraStatelessEmitterTemplate*			EmitterTemplate = nullptr;	// Used to access shader information
 
 	TArray<uint8>									BuiltData;					// Built data, generally allocated by modules if any
-	TArray<float>									StaticFloatData;			// Used with CPU generation, must be valid if ParticleSimExecData is also valid
-	FReadBuffer										StaticFloatBuffer;
+	TArray<uint8>									StaticDataBufferCpu;		// Used with CPU generation, must be valid if ParticleSimExecData is also valid
+	FByteAddressBuffer								StaticDataBufferGpu;		// Used with GPU generation, guaranteed to be minimum safe size
 
 	NiagaraStateless::FParticleSimulationExecData*	ParticleSimExecData = nullptr;	// CPU simulation execution data, when null we don't provide a CPU path
 

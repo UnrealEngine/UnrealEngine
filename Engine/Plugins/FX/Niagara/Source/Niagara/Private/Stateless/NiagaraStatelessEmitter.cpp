@@ -445,7 +445,7 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 			StatelessEmitterData->RendererBindings,
 			StatelessEmitterData->Expressions,
 			StatelessEmitterData->BuiltData,
-			StatelessEmitterData->StaticFloatData,
+			StatelessEmitterData->StaticDataBufferCpu,
 			StatelessEmitterData->ParticleSimExecData
 		);
 
@@ -460,9 +460,11 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 		}
 		StatelessEmitterData->bModulesHaveRendererBindings = StatelessEmitterData->RendererBindings.Num() > 0;
 
-		if (StatelessEmitterData->StaticFloatData.Num() == 0)
+		// Make sure our static data buffer allows us to sample the max size in one chunk without having to worry about overflow
+		constexpr int MinSafeBufferSize = 16;
+		if (StatelessEmitterData->StaticDataBufferCpu.Num() < MinSafeBufferSize)
 		{
-			StatelessEmitterData->StaticFloatData.Emplace(0.0f);
+			StatelessEmitterData->StaticDataBufferCpu.AddZeroed(MinSafeBufferSize - StatelessEmitterData->StaticDataBufferCpu.Num());
 		}
 		StatelessEmitterData->InitRenderResources();
 

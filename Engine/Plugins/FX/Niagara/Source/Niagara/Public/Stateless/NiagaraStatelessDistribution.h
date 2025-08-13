@@ -10,8 +10,9 @@
 #include "NiagaraStatelessDistribution.generated.h"
 
 UENUM()
-enum class ENiagaraDistributionMode
+enum class ENiagaraDistributionMode : uint8
 {
+	Array,
 	Binding,
 	Expression,
 	UniformConstant,
@@ -21,6 +22,44 @@ enum class ENiagaraDistributionMode
 	UniformCurve,
 	NonUniformCurve,
 	ColorGradient,
+};
+
+UENUM()
+enum class ENiagaraDistributionInterpolationMode : uint8
+{
+	// Values sampled will be linearly interpolated
+	Linear,
+	// No interpolation is applied, fractional indexes will be rounded to nearest
+	None,
+};
+
+UENUM()
+enum class ENiagaraDistributionAddressMode : uint8
+{
+	// Index will be clamped, i.e. Clamp(Index, 0, Num)
+	Clamp,
+	// Index will wrap around, i.e. Modulo(Index, Num)
+	Wrap,
+};
+
+UENUM()
+enum class ENiagaraDistributionTimeRangeMode : uint8
+{
+	Direct,			// The lookup value is used directly to look into the data
+	Normalized,		// The lookup value is normalized so should expand over the data
+	Custom,			// A custom time range will be applied to the lookup value
+};
+
+// Default distribution LookupValueMode the enumeration used can be overridden using metadata on the property, i.e. DistributionLookupValueEnumPath="/Script/Niagara.ENiagaraDistributionLookupValueMode"
+// Random is a special value discovered when packing the distribution data, the max number of potential values is based on EFlags::LookupValueModeMask - 1
+// Meta data TimeRangeMode is used to drive how the time range will be calculated when not overriden by the user, see ENiagaraDistributionTimeRangeMode
+UENUM()
+enum class ENiagaraDistributionLookupValueMode : uint8
+{
+	// Use a randomly generated value, generally evaluated at spawn
+	Random = 0xff UMETA(TimeRangeMode = "Normalized"),
+	// Bound to the variable Particles.NormalizedAge
+	ParticlesNormalizedAge = 0 UMETA(TimeRangeMode = "Normalized", DisplayName = "Particles.NormalizedAge"),
 };
 
 enum class ENiagaraDistributionCurveLUTMode
@@ -39,12 +78,25 @@ struct FNiagaraDistributionBase
 	UPROPERTY(EditAnywhere, Category = "Parameters")
 	ENiagaraDistributionMode Mode = ENiagaraDistributionMode::UniformConstant;
 
+	// Maps to ENiagaraDistributionInterpolationMode
+	UPROPERTY(EditAnywhere, Category = "Parameters")
+	uint8 InterpolationMode : 1 = uint8(ENiagaraDistributionInterpolationMode::Linear);
+
+	// Maps to ENiagaraDistributionAddressMode
+	UPROPERTY(EditAnywhere, Category = "Parameters")
+	uint8 AddressMode : 1 = uint8(ENiagaraDistributionAddressMode::Clamp);
+
+	// Custom per property, the default is to use ENiagaraDistributionLookupValueMode, check the metadata for exact binding
+	UPROPERTY(EditAnywhere, Category = "Parameters")
+	uint8 LookupValueMode = uint8(ENiagaraDistributionLookupValueMode::ParticlesNormalizedAge);
+
 	UPROPERTY(EditAnywhere, Category = "Parameters")
 	FNiagaraVariableBase ParameterBinding;
 
 	UPROPERTY(EditAnywhere, Category = "Parameters")
 	FInstancedStruct ParameterExpression;
 
+	bool IsArray() const { return Mode == ENiagaraDistributionMode::Array; }
 	bool IsBinding() const { return Mode == ENiagaraDistributionMode::Binding; }
 	bool IsExpression() const { return Mode == ENiagaraDistributionMode::Expression; }
 	bool IsConstant() const { return Mode == ENiagaraDistributionMode::UniformConstant || Mode == ENiagaraDistributionMode::NonUniformConstant; }
@@ -53,7 +105,15 @@ struct FNiagaraDistributionBase
 	bool IsGradient() const { return Mode == ENiagaraDistributionMode::ColorGradient; }
 	bool IsRange() const { return Mode == ENiagaraDistributionMode::UniformRange || Mode == ENiagaraDistributionMode::NonUniformRange; }
 
+	ENiagaraDistributionInterpolationMode GetInterpolationMode() const { return ENiagaraDistributionInterpolationMode(InterpolationMode); }
+	ENiagaraDistributionAddressMode GetAddressMode() const { return ENiagaraDistributionAddressMode(AddressMode); }
+	uint8 GetLookupValueMode() const { return LookupValueMode; }
+
 #if WITH_EDITORONLY_DATA
+	void SetInterpolationMode(ENiagaraDistributionInterpolationMode InMode) { check(uint8(InMode) >= 0 && uint8(InMode) <= 1); InterpolationMode = uint8(InMode); }
+	void SetAddressMode(ENiagaraDistributionAddressMode InMode) { check(uint8(InMode) >= 0 && uint8(InMode) <= 1); AddressMode = uint8(InMode); }
+	void SetLookupValueMode(uint8 InMode) { LookupValueMode = InMode; }
+
 	UPROPERTY(EditAnywhere, Category = "Parameters")
 	TArray<float> ChannelConstantsAndRanges;
 
@@ -67,16 +127,20 @@ struct FNiagaraDistributionBase
 
 	void ForEachParameterBinding(TFunction<void(const FNiagaraVariableBase&)> Delegate) const;
 
+	virtual bool AllowArray() const { return true; }
 	virtual bool AllowBinding() const { return true; }
 	virtual bool AllowConstant() const { return true; }
 	virtual bool AllowCurves() const { return true; }
 	virtual bool DisplayAsColor() const { return false; }
 	virtual int32 GetBaseNumberOfChannels() const { return 0; }
 	virtual void UpdateValuesFromDistribution() { }
+	virtual void UpdateTimeRangeFromDistribution(ENiagaraDistributionTimeRangeMode TimeRangeMode, const FVector2f& CustomTimeRange = FVector2f::ZeroVector) {}
 
 	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition(); }
 
 	static void PostEditChangeProperty(UObject* OwnerObject, FPropertyChangedEvent& PropertyChangedEvent);
+
+	NIAGARA_API static const UEnum* GetLookupValueModeEnum(FProperty* Property);
 #endif
 };
 
@@ -108,6 +172,7 @@ struct FNiagaraDistributionRangeInt
 	NIAGARA_API void InitConstant(int32 Value);
 	NIAGARA_API FNiagaraStatelessRangeInt CalculateRange(const int32 Default = GetDefaultValue()) const;
 
+	bool IsArray() const { return Mode == ENiagaraDistributionMode::Array; }
 	bool IsBinding() const { return Mode == ENiagaraDistributionMode::Binding; }
 	bool IsExpression() const { return Mode == ENiagaraDistributionMode::Expression; }
 	bool IsConstant() const { return Mode == ENiagaraDistributionMode::UniformConstant || Mode == ENiagaraDistributionMode::NonUniformConstant; }
@@ -143,6 +208,7 @@ struct FNiagaraDistributionRangeFloat : public FNiagaraDistributionBase
 	NIAGARA_API FNiagaraStatelessRangeFloat CalculateRange(const float Default = GetDefaultValue()) const;
 
 #if WITH_EDITORONLY_DATA
+	virtual bool AllowArray() const override { return false; }
 	virtual bool AllowCurves() const override { return false; }
 	virtual int32 GetBaseNumberOfChannels() const override { return 1; }
 	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
@@ -171,6 +237,7 @@ struct FNiagaraDistributionRangeVector2 : public FNiagaraDistributionBase
 	NIAGARA_API FNiagaraStatelessRangeVector2 CalculateRange(const FVector2f& Default = GetDefaultValue()) const;
 
 #if WITH_EDITORONLY_DATA
+	virtual bool AllowArray() const override { return false; }
 	virtual bool AllowCurves() const override { return false; }
 	virtual int32 GetBaseNumberOfChannels() const override { return 2; }
 	virtual void UpdateValuesFromDistribution() override;
@@ -199,6 +266,7 @@ struct FNiagaraDistributionRangeVector3 : public FNiagaraDistributionBase
 	NIAGARA_API FNiagaraStatelessRangeVector3 CalculateRange(const FVector3f& Default = GetDefaultValue()) const;
 
 #if WITH_EDITORONLY_DATA
+	virtual bool AllowArray() const override { return false; }
 	virtual bool AllowCurves() const override { return false; }
 	virtual int32 GetBaseNumberOfChannels() const override { return 3; }
 	virtual void UpdateValuesFromDistribution() override;
@@ -227,6 +295,7 @@ struct FNiagaraDistributionRangeColor : public FNiagaraDistributionBase
 	NIAGARA_API FNiagaraStatelessRangeColor CalculateRange(const FLinearColor& Default = GetDefaultValue()) const;
 
 #if WITH_EDITORONLY_DATA
+	virtual bool AllowArray() const override { return false; }
 	virtual bool AllowCurves() const override { return false; }
 	virtual bool DisplayAsColor() const { return true; }
 	virtual int32 GetBaseNumberOfChannels() const override { return 4; }
@@ -253,6 +322,7 @@ struct FNiagaraDistributionRangeRotator : public FNiagaraDistributionBase
 	NIAGARA_API FNiagaraStatelessRangeRotator CalculateRange(const FRotator3f& Default = FRotator3f::ZeroRotator) const;
 
 #if WITH_EDITORONLY_DATA
+	virtual bool AllowArray() const override { return false; }
 	virtual bool AllowCurves() const override { return false; }
 	virtual int32 GetBaseNumberOfChannels() const override { return 3; }
 	virtual void UpdateValuesFromDistribution() override;
@@ -292,6 +362,7 @@ struct FNiagaraDistributionFloat : public FNiagaraDistributionBase
 	}
 	virtual int32 GetBaseNumberOfChannels() const override { return 1; }
 	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
+	NIAGARA_API virtual void UpdateTimeRangeFromDistribution(ENiagaraDistributionTimeRangeMode TimeRangeMode, const FVector2f& CustomTimeRange) override;
 	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetFloatDef(); }
 #endif
 };
@@ -320,6 +391,7 @@ struct FNiagaraDistributionVector2 : public FNiagaraDistributionBase
 #if WITH_EDITORONLY_DATA
 	virtual int32 GetBaseNumberOfChannels() const override { return 2; }
 	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
+	NIAGARA_API virtual void UpdateTimeRangeFromDistribution(ENiagaraDistributionTimeRangeMode TimeRangeMode, const FVector2f& CustomTimeRange) override;
 	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetVec2Def(); }
 #endif
 };
@@ -352,6 +424,7 @@ struct FNiagaraDistributionVector3 : public FNiagaraDistributionBase
 #if WITH_EDITORONLY_DATA
 	virtual int32 GetBaseNumberOfChannels() const override { return 3; }
 	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
+	NIAGARA_API virtual void UpdateTimeRangeFromDistribution(ENiagaraDistributionTimeRangeMode TimeRangeMode, const FVector2f& CustomTimeRange) override;
 	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetVec3Def(); }
 #endif
 };
@@ -393,6 +466,7 @@ struct FNiagaraDistributionColor : public FNiagaraDistributionBase
 	virtual bool DisplayAsColor() const override { return true; }
 	virtual int32 GetBaseNumberOfChannels() const override { return 4; }
 	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
+	NIAGARA_API virtual void UpdateTimeRangeFromDistribution(ENiagaraDistributionTimeRangeMode TimeRangeMode, const FVector2f& CustomTimeRange) override;
 	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetColorDef(); }
 #endif
 };
@@ -417,6 +491,7 @@ struct FNiagaraDistributionCurveFloat : public FNiagaraDistributionBase
 		return (FNiagaraDistributionBase)*this == (FNiagaraDistributionBase)Other && Values == Other.Values;
 	}
 
+	virtual bool AllowArray() const override { return false; }
 	virtual bool AllowBinding() const override { return false; }
 	virtual bool AllowConstant() const override { return false; }
 	virtual int32 GetBaseNumberOfChannels() const override { return 1; }
@@ -447,6 +522,7 @@ struct FNiagaraDistributionCurveVector3 : public FNiagaraDistributionBase
 		return (FNiagaraDistributionBase)*this == (FNiagaraDistributionBase)Other && Values == Other.Values;
 	}
 
+	virtual bool AllowArray() const override { return false; }
 	virtual bool AllowBinding() const override { return false; }
 	virtual bool AllowConstant() const override { return false; }
 	virtual int32 GetBaseNumberOfChannels() const override { return 3; }

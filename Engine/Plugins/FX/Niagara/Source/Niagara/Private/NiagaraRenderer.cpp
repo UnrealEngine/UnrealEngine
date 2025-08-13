@@ -160,6 +160,41 @@ public:
 	}
 };
 
+class FNiagaraEmptyByteAddressBufferSRV : public FRenderResource
+{
+public:
+	FNiagaraEmptyByteAddressBufferSRV(const FString& InDebugName) : DebugName(InDebugName) {}
+
+	FString DebugName;
+	FBufferRHIRef Buffer;
+	FShaderResourceViewRHIRef SRV;
+
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
+	{
+		constexpr int32 NumBytes = sizeof(FUintVector4);
+
+		FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateByteAddress(*DebugName, NumBytes, 0)
+			.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+			.SetInitialState(ERHIAccess::SRVMask)
+			.SetInitActionZeroData();
+
+		Buffer = RHICmdList.CreateBuffer(CreateDesc);
+
+		SRV = RHICmdList.CreateShaderResourceView(
+			Buffer,
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Raw)
+		);
+	}
+
+	virtual void ReleaseRHI() override
+	{
+		SRV.SafeRelease();
+		Buffer.SafeRelease();
+	}
+};
+
 static TGlobalResource<FNiagaraEmptyBufferSRV> DummyFloatBuffer(PF_R32_FLOAT, TEXT("NiagaraRenderer::DummyFloat"));
 static TGlobalResource<FNiagaraEmptyBufferSRV> DummyFloat2Buffer(PF_G16R16F, TEXT("NiagaraRenderer::DummyFloat2"));
 static TGlobalResource<FNiagaraEmptyBufferSRV> DummyFloat4Buffer(PF_A32B32G32R32F, TEXT("NiagaraRenderer::DummyFloat4"));
@@ -169,6 +204,7 @@ static TGlobalResource<FNiagaraEmptyBufferSRV> DummyUIntBuffer(PF_R32_UINT, TEXT
 static TGlobalResource<FNiagaraEmptyBufferSRV> DummyUInt2Buffer(PF_R32G32_UINT, TEXT("NiagaraRenderer::DummyUInt2"));
 static TGlobalResource<FNiagaraEmptyBufferSRV> DummyUInt4Buffer(PF_R32G32B32A32_UINT, TEXT("NiagaraRenderer::DummyUInt4"));
 static TGlobalResource<FNiagaraEmptyBufferSRV> DummyHalfBuffer(PF_R16F, TEXT("NiagaraRenderer::DummyHalf"));
+static TGlobalResource<FNiagaraEmptyByteAddressBufferSRV> DummyByteAddressBuffer(TEXT("NiagaraRenderer::DummyByteAddressBuffer"));
 
 FRHIShaderResourceView* FNiagaraRenderer::GetDummyFloatBuffer()
 {
@@ -213,6 +249,11 @@ FRHIShaderResourceView* FNiagaraRenderer::GetDummyUInt4Buffer()
 FRHIShaderResourceView* FNiagaraRenderer::GetDummyHalfBuffer()
 {
 	return DummyHalfBuffer.SRV;
+}
+
+FRHIShaderResourceView* FNiagaraRenderer::GetDummyByteAddressBuffer()
+{
+	return DummyByteAddressBuffer.SRV;
 }
 
 FParticleRenderData FNiagaraRenderer::TransferDataToGPU(FRHICommandListBase& RHICmdList, FGlobalDynamicReadBuffer& DynamicReadBuffer, const FNiagaraRendererLayout* RendererLayout, TConstArrayView<uint32> IntComponents, const FNiagaraDataBuffer* SrcData)

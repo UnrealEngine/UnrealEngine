@@ -53,18 +53,17 @@ namespace NSMDynamicMaterialParametersPrivate
 				}
 
 				const int32 FirstChannel = iParameter * NumChannelPerParameter;
-				const FStatelessDistributionSampler<float> XChannelSampler(ParticleSimulationContext, ModuleBuiltData->ParameterDistributions[FirstChannel + 0], i, FirstChannel + 0);
-				const FStatelessDistributionSampler<float> YChannelSampler(ParticleSimulationContext, ModuleBuiltData->ParameterDistributions[FirstChannel + 1], i, FirstChannel + 1);
-				const FStatelessDistributionSampler<float> ZChannelSampler(ParticleSimulationContext, ModuleBuiltData->ParameterDistributions[FirstChannel + 2], i, FirstChannel + 2);
-				const FStatelessDistributionSampler<float> WChannelSampler(ParticleSimulationContext, ModuleBuiltData->ParameterDistributions[FirstChannel + 3], i, FirstChannel + 3);
-
 				const float NormalizedAge = NormalizedAgeData[i];
-				const FVector4f DynamicParameter(
-					((ChannelMask & 0x1) != 0) ? XChannelSampler.GetValue(ParticleSimulationContext, NormalizedAge) : 0.0f,
-					((ChannelMask & 0x2) != 0) ? YChannelSampler.GetValue(ParticleSimulationContext, NormalizedAge) : 0.0f,
-					((ChannelMask & 0x4) != 0) ? ZChannelSampler.GetValue(ParticleSimulationContext, NormalizedAge) : 0.0f,
-					((ChannelMask & 0x8) != 0) ? WChannelSampler.GetValue(ParticleSimulationContext, NormalizedAge) : 0.0f
-				);
+
+				FVector4f DynamicParameter;
+				for (int32 iChannel = 0; iChannel < NumChannelPerParameter; ++iChannel)
+				{
+					DynamicParameter[iChannel] = 0.0f;
+					if ((ChannelMask & (1 << iChannel)) != 0 )
+					{
+						DynamicParameter[iChannel] = ParticleSimulationContext.SampleDistributionValue<float>(ModuleBuiltData->ParameterDistributions[FirstChannel + iChannel], i, FirstChannel + iChannel, NormalizedAge);
+					}
+				}
 
 				ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->ParameterVariableOffsets[iParameter], i, DynamicParameter);
 			}
@@ -169,7 +168,15 @@ void UNiagaraStatelessModule_DynamicMaterialParameters::BuildEmitterData(const F
 			BuiltData->ChannelMask |= ParameterChannelMask << (iParameter * NumChannelPerParameter);
 			for (int32 iChannel = 0; iChannel < NumChannelPerParameter; ++iChannel)
 			{
-				BuiltData->ParameterDistributions[(iParameter * NumChannelPerParameter) + iChannel] = BuildContext.AddDistribution(GetParameterChannelDistribution(iParameter, iChannel));
+				FUintVector3& BuiltDistribution = BuiltData->ParameterDistributions[(iParameter * NumChannelPerParameter) + iChannel];
+				if ((ParameterChannelMask & (1 << iChannel)) != 0)
+				{
+					BuiltDistribution = BuildContext.AddDistribution(GetParameterChannelDistribution(iParameter, iChannel));
+				}
+				else
+				{
+					BuiltDistribution = BuildContext.AddDistribution(FNiagaraDistributionFloat(0.0f));
+				}
 			}
 		}
 

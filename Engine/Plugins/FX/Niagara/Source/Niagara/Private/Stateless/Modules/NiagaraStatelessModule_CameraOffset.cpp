@@ -29,16 +29,11 @@ namespace NSMCameraOffsetPrivate
 
 		for (uint32 i = 0; i < ParticleSimulationContext.GetNumInstances(); ++i)
 		{
-			const FStatelessDistributionSampler<float> CameraOffsetSampler(ParticleSimulationContext, ModuleBuiltData->DistributionParameters, i, 0);
+			float CameraOffsets[2];
+			ParticleSimulationContext.SampleDistributionValues(ModuleBuiltData->DistributionParameters, i, 0, NormalizedAgeData[i], PreviousNormalizedAgeData[i], CameraOffsets[0], CameraOffsets[1]);
 
-			const float NormalizedAge = NormalizedAgeData[i];
-			const float PreviousNormalizedAge = PreviousNormalizedAgeData[i];
-
-			const float CameraOffset = CameraOffsetSampler.GetValue(ParticleSimulationContext, NormalizedAge);
-			const float PreviousCameraOffset = CameraOffsetSampler.GetValue(ParticleSimulationContext, PreviousNormalizedAge);
-
-			ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->CameraVariableOffset, i, CameraOffset);
-			ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->PreviousCameraVariableOffset, i, PreviousCameraOffset);
+			ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->CameraVariableOffset, i, CameraOffsets[0]);
+			ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->PreviousCameraVariableOffset, i, CameraOffsets[1]);
 		}
 	}
 }

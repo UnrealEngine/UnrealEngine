@@ -67,22 +67,19 @@ namespace NSMDecalAttributesPrivate
 		{
 			if (ModuleBuiltData->AttributeOffset[int(EModuleAttribute::Orientation)] != INDEX_NONE)
 			{
-				FStatelessDistributionSampler<FVector3f> DistributionSampler(ParticleSimulationContext, ModuleBuiltData->AttributeDistributionParameters[int(EModuleAttribute::Orientation)], i, 0);
-				const FVector3f Rotation = DistributionSampler.GetValue(ParticleSimulationContext, NormalizedAgeData[i]);
+				const FVector3f Rotation = ParticleSimulationContext.SampleDistributionValue<FVector3f>(ModuleBuiltData->AttributeDistributionParameters[int(EModuleAttribute::Orientation)], i, 0, NormalizedAgeData[i]);
 				const FQuat4f SourceValue = FRotator3f(Rotation.X, Rotation.Y, Rotation.Z).Quaternion();
 				const FQuat4f Value = OrientationRotation * SourceValue;
 				ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->AttributeOffset[int(EModuleAttribute::Orientation)], i, Value);
 			}
 			if (ModuleBuiltData->AttributeOffset[int(EModuleAttribute::Size)] != INDEX_NONE)
 			{
-				FStatelessDistributionSampler<FVector3f> DistributionSampler(ParticleSimulationContext, ModuleBuiltData->AttributeDistributionParameters[int(EModuleAttribute::Size)], i, 0);
-				const FVector3f Value = DistributionSampler.GetValue(ParticleSimulationContext, NormalizedAgeData[i]);
+				const FVector3f Value = ParticleSimulationContext.SampleDistributionValue<FVector3f>(ModuleBuiltData->AttributeDistributionParameters[int(EModuleAttribute::Size)], i, 0, NormalizedAgeData[i]);
 				ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->AttributeOffset[int(EModuleAttribute::Size)], i, Value);
 			}
 			if (ModuleBuiltData->AttributeOffset[int(EModuleAttribute::Fade)] != INDEX_NONE)
 			{
-				FStatelessDistributionSampler<float> DistributionSampler(ParticleSimulationContext, ModuleBuiltData->AttributeDistributionParameters[int(EModuleAttribute::Fade)], i, 0);
-				const float Value = DistributionSampler.GetValue(ParticleSimulationContext, NormalizedAgeData[i]);
+				const float Value = ParticleSimulationContext.SampleDistributionValue<float>(ModuleBuiltData->AttributeDistributionParameters[int(EModuleAttribute::Fade)], i, 0, NormalizedAgeData[i]);
 				ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->AttributeOffset[int(EModuleAttribute::Fade)], i, Value);
 			}
 		}

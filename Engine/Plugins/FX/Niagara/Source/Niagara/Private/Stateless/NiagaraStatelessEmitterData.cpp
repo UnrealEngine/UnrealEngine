@@ -10,7 +10,7 @@
 FNiagaraStatelessEmitterData::~FNiagaraStatelessEmitterData()
 {
 	check(IsInRenderingThread());
-	StaticFloatBuffer.Release();
+	StaticDataBufferGpu.Release();
 
 	if (ParticleSimExecData)
 	{
@@ -25,10 +25,10 @@ void FNiagaraStatelessEmitterData::InitRenderResources()
 	(
 		[this](FRHICommandListImmediate& RHICmdList)
 		{
-			StaticFloatBuffer.Initialize(RHICmdList, TEXT("NiagaraStatelessEmitterData_StaticFloatBuffer"), sizeof(float), StaticFloatData.Num(), PF_R32_FLOAT, EBufferUsageFlags::Static);
-			void* BufferData = RHICmdList.LockBuffer(StaticFloatBuffer.Buffer, 0, StaticFloatBuffer.NumBytes, RLM_WriteOnly);
-			FMemory::Memcpy(BufferData, StaticFloatData.GetData(), StaticFloatBuffer.NumBytes);
-			RHICmdList.UnlockBuffer(StaticFloatBuffer.Buffer);
+			StaticDataBufferGpu.Initialize(RHICmdList, TEXT("NiagaraStatelessEmitterData_StaticDataBuffer"), StaticDataBufferCpu.Num(), EBufferUsageFlags::Static);
+			void* BufferData = RHICmdList.LockBuffer(StaticDataBufferGpu.Buffer, 0, StaticDataBufferGpu.NumBytes, RLM_WriteOnly);
+			FMemory::Memcpy(BufferData, StaticDataBufferCpu.GetData(), StaticDataBufferGpu.NumBytes);
+			RHICmdList.UnlockBuffer(StaticDataBufferGpu.Buffer);
 		}
 	);
 }

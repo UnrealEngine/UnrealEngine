@@ -9,6 +9,37 @@
 #include "NiagaraParameterStore.h"
 #include "NiagaraParameterStore.h"
 
+namespace NiagaraStatelessEmitterDataBuildContextPrivate
+{
+	uint32 AddStaticData(TArray<uint8>& Buffer, const void* Data, uint32 DataSize)
+	{
+		if (DataSize == 0)
+		{
+			return 0;
+		}
+
+		constexpr uint32 BlockSize = 4;
+		check((DataSize % BlockSize) == 0);
+
+		constexpr bool bDeduplicateData = true;
+		if (bDeduplicateData)
+		{
+			const uint32 iEndOffset = Buffer.Num();
+			for (uint32 iOffset = 0; iOffset + DataSize <= iEndOffset; iOffset += BlockSize)
+			{
+				if (FMemory::Memcmp(&Buffer[iOffset], Data, DataSize) == 0)
+				{
+					return iOffset / BlockSize;
+				}
+			}
+		}
+
+		const uint32 OutIndex = Buffer.AddUninitialized(DataSize);
+		FMemory::Memcpy(&Buffer[OutIndex], Data, DataSize);
+		return OutIndex / BlockSize;
+	}
+};
+
 void FNiagaraStatelessEmitterDataBuildContext::PreModuleBuild(int32 InShaderParameterOffset)
 {
 	ModuleBuiltDataOffset = BuiltData.Num();
@@ -16,40 +47,39 @@ void FNiagaraStatelessEmitterDataBuildContext::PreModuleBuild(int32 InShaderPara
 	++RandomSeedOffest;
 }
 
-uint32 FNiagaraStatelessEmitterDataBuildContext::AddStaticData(TConstArrayView<float> FloatData) const
+uint32 FNiagaraStatelessEmitterDataBuildContext::AddStaticData(TConstArrayView<uint32> StaticData) const
 {
-	for (int32 i=0; i <= StaticFloatData.Num() - FloatData.Num(); ++i)
-	{
-		if (FMemory::Memcmp(StaticFloatData.GetData() + i, FloatData.GetData(), FloatData.Num() * sizeof(float)) == 0)
-		{
-			return i;
-		}
-	}
-
-	// Add new
-	const uint32 OutIndex = StaticFloatData.AddUninitialized(FloatData.Num());
-	FMemory::Memcpy(StaticFloatData.GetData() + OutIndex, FloatData.GetData(), FloatData.Num() * sizeof(float));
-	return OutIndex;
+	return NiagaraStatelessEmitterDataBuildContextPrivate::AddStaticData(StaticDataBuffer, StaticData.GetData(), StaticData.GetTypeSize() * StaticData.Num());
 }
 
-uint32 FNiagaraStatelessEmitterDataBuildContext::AddStaticData(TConstArrayView<FVector2f> FloatData) const
+uint32 FNiagaraStatelessEmitterDataBuildContext::AddStaticData(TConstArrayView<int32> StaticData) const
 {
-	return AddStaticData(MakeArrayView(reinterpret_cast<const float*>(FloatData.GetData()), FloatData.Num() * 2));
+	return NiagaraStatelessEmitterDataBuildContextPrivate::AddStaticData(StaticDataBuffer, StaticData.GetData(), StaticData.GetTypeSize() * StaticData.Num());
 }
 
-uint32 FNiagaraStatelessEmitterDataBuildContext::AddStaticData(TConstArrayView<FVector3f> FloatData) const
+uint32 FNiagaraStatelessEmitterDataBuildContext::AddStaticData(TConstArrayView<float> StaticData) const
 {
-	return AddStaticData(MakeArrayView(reinterpret_cast<const float*>(FloatData.GetData()), FloatData.Num() * 3));
+	return NiagaraStatelessEmitterDataBuildContextPrivate::AddStaticData(StaticDataBuffer, StaticData.GetData(), StaticData.GetTypeSize() * StaticData.Num());
 }
 
-uint32 FNiagaraStatelessEmitterDataBuildContext::AddStaticData(TConstArrayView<FVector4f> FloatData) const
+uint32 FNiagaraStatelessEmitterDataBuildContext::AddStaticData(TConstArrayView<FVector2f> StaticData) const
 {
-	return AddStaticData(MakeArrayView(reinterpret_cast<const float*>(FloatData.GetData()), FloatData.Num() * 4));
+	return NiagaraStatelessEmitterDataBuildContextPrivate::AddStaticData(StaticDataBuffer, StaticData.GetData(), StaticData.GetTypeSize() * StaticData.Num());
 }
 
-uint32 FNiagaraStatelessEmitterDataBuildContext::AddStaticData(TConstArrayView<FLinearColor> FloatData) const
+uint32 FNiagaraStatelessEmitterDataBuildContext::AddStaticData(TConstArrayView<FVector3f> StaticData) const
 {
-	return AddStaticData(MakeArrayView(reinterpret_cast<const float*>(FloatData.GetData()), FloatData.Num() * 4));
+	return NiagaraStatelessEmitterDataBuildContextPrivate::AddStaticData(StaticDataBuffer, StaticData.GetData(), StaticData.GetTypeSize() * StaticData.Num());
+}
+
+uint32 FNiagaraStatelessEmitterDataBuildContext::AddStaticData(TConstArrayView<FVector4f> StaticData) const
+{
+	return NiagaraStatelessEmitterDataBuildContextPrivate::AddStaticData(StaticDataBuffer, StaticData.GetData(), StaticData.GetTypeSize() * StaticData.Num());
+}
+
+uint32 FNiagaraStatelessEmitterDataBuildContext::AddStaticData(TConstArrayView<FLinearColor> StaticData) const
+{
+	return NiagaraStatelessEmitterDataBuildContextPrivate::AddStaticData(StaticDataBuffer, StaticData.GetData(), StaticData.GetTypeSize() * StaticData.Num());
 }
 
 int32 FNiagaraStatelessEmitterDataBuildContext::AddRendererBinding(const FNiagaraVariableBase& Variable) const

@@ -6,6 +6,7 @@
 #include "HAL/Platform.h"
 #include "Internationalization/Text.h"
 #include "Styling/SlateColor.h"
+#include "Stateless/NiagaraStatelessDistribution.h"
 #include "NiagaraCommon.h"
 #include "NiagaraVariableMetaData.h"
 
@@ -14,6 +15,8 @@ struct FRichCurve;
 /** Defines different edit modes for a niagara distribution */
 enum class ENiagaraDistributionEditorMode
 {
+	/* A multi-channel value which is mapped to an array of values. */
+	Array,
 	/* Bound to an script attribute. */
 	Binding,
 	/** Bound to an expression chain */
@@ -30,6 +33,7 @@ enum class ENiagaraDistributionEditorMode
 	Range,
 	/** A multi-channel value which is distributed between a single range of values. */
 	UniformRange,
+	/** A multi-channel value which is distributed between ranges of values, one range per channel. */
 	/** A multi-channel value which is distributed between ranges of values, one range per channel. */
 	NonUniformRange,
 	/** A multi-channel value which is distributed between a single range of colors. */
@@ -52,6 +56,9 @@ public:
 
 	/** Returns whether or not this adapter valid for use */
 	virtual bool IsValid() const = 0;
+
+	/** Get the underlying property we are modifying. */
+	virtual TSharedPtr<class IPropertyHandle> GetPropertyHandle() const = 0;
 
 	/** Gets the number of channels currently supported by this adapter. This can change with different distribution modes. */
 	virtual int32 GetNumChannels() const = 0;
@@ -102,6 +109,11 @@ public:
 	*/
 	virtual void SetConstantOrRangeValues(int32 ValueIndex, const TArray<float>& InValues) = 0;
 
+	/** Returns a view into the flat float array data. */
+	virtual TConstArrayView<float> GetArrayValues() const = 0;
+	/** Sets the array values. */
+	virtual void SetArrayValues(TConstArrayView<float> EntryData) = 0;
+
 	/** Get the type used when generating an expression to run */
 	virtual FNiagaraTypeDefinition GetExpressionTypeDef() const = 0;
 	/** Get the root expression struct. */
@@ -121,6 +133,21 @@ public:
 
 	/** Set a curve value for the specified channel */
 	virtual void SetCurveValue(int32 ChannelIndex, const FRichCurve& InValue) = 0;
+
+	/** Get the interpolation mode from the distribution */
+	virtual ENiagaraDistributionInterpolationMode GetInterpolationMode() const = 0;
+	/** Set the interpolation mode on the distribution */
+	virtual void SetInterpolationMode(ENiagaraDistributionInterpolationMode Mode) = 0;
+
+	/** Get the address mode from the distribution */
+	virtual ENiagaraDistributionAddressMode GetAddressMode() const = 0;
+	/** Set the address mode on the distribution */
+	virtual void SetAddressMode(ENiagaraDistributionAddressMode Mode) = 0;
+
+	/** Get the lookup value mode from the distribution */
+	virtual uint8 GetLookupValueMode() const = 0;
+	/** Set the lookup value mode on the distribution */
+	virtual void SetLookupValueMode(uint8 Mode) = 0;
 
 	/** Called to notify the distribution that a continuous change has begun. */
 	virtual void BeginContinuousChange() = 0;

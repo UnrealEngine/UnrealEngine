@@ -6,14 +6,12 @@ int		ScaleMeshSize_CurveScaleOffset;
 	
 void ScaleMeshSize_Simulate(inout FStatelessParticle Particle)
 {
-	FStatelessDistributionSamplerFloat3 MeshSizeDistribution;
-	MeshSizeDistribution.Init(0, ScaleMeshSize_Distribution);
-
-	if (MeshSizeDistribution.IsValid())
+	if (FNiagaraStatelessBuiltDistribution::IsValid(ScaleMeshSize_Distribution))
 	{
 		const float3 ScaleFactor = GetParameterBufferFloat3(ScaleMeshSize_CurveScaleOffset, 0, ScaleMeshSize_CurveScale);
-			
-		Particle.Scale			*= MeshSizeDistribution.GetValue(Particle.NormalizedAge) * ScaleFactor;
-		Particle.PreviousScale	*= MeshSizeDistribution.GetValue(Particle.PreviousNormalizedAge) * ScaleFactor;
+		const float2x3 Scales = SampleDistributionValuesFloat3(ScaleMeshSize_Distribution, 0, Particle.NormalizedAge, Particle.PreviousNormalizedAge);
+
+		Particle.Scale			*= Scales[0] * ScaleFactor;
+		Particle.PreviousScale	*= Scales[1] * ScaleFactor;
 	}
 }

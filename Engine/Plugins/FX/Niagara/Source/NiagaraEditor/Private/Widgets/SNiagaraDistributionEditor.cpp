@@ -16,6 +16,7 @@
 #include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/NiagaraDistributionEditorUtilities.h"
 #include "Widgets/SNiagaraColorEditor.h"
+#include "Widgets/SNiagaraDistributionArrayEditor.h"
 #include "Widgets/SNiagaraDistributionCurveEditor.h"
 #include "Widgets/SNiagaraParameterName.h"
 
@@ -719,7 +720,11 @@ void  SNiagaraDistributionEditor::OnDistributionModeChanged()
 TSharedRef<SWidget> SNiagaraDistributionEditor::ConstructContentForMode()
 {
 	ENiagaraDistributionEditorMode Mode = DistributionAdapter->GetDistributionMode();
-	if (FNiagaraDistributionEditorUtilities::IsBinding(Mode))
+	if (FNiagaraDistributionEditorUtilities::IsArray(Mode))
+	{
+		return SNew(SNiagaraDistributionArrayEditor, DistributionAdapter.ToSharedRef());
+	}
+	else if (FNiagaraDistributionEditorUtilities::IsBinding(Mode))
 	{
 		return SNew(SNiagaraDistributionBindingEditor, DistributionAdapter.ToSharedRef());
 	}

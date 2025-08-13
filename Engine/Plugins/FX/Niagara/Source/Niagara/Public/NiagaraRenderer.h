@@ -130,6 +130,7 @@ public:
 	inline static FRHIShaderResourceView* GetSrvOrDefaultFloat4(FRHIShaderResourceView* InSRV) { return InSRV ? InSRV : GetDummyFloat4Buffer(); }
 	inline static FRHIShaderResourceView* GetSrvOrDefaultUInt(FRHIShaderResourceView* InSRV) { return InSRV ? InSRV : GetDummyUIntBuffer(); }
 	inline static FRHIShaderResourceView* GetSrvOrDefaultInt(FRHIShaderResourceView* InSRV) { return InSRV ? InSRV : GetDummyIntBuffer(); }
+	inline static FRHIShaderResourceView* GetSrvOrDefaultByteAddress(FRHIShaderResourceView* InSRV) { return InSRV ? InSRV : GetDummyByteAddressBuffer(); }
 
 	static NIAGARA_API FRHIShaderResourceView* GetDummyFloatBuffer();
 	static NIAGARA_API FRHIShaderResourceView* GetDummyFloat2Buffer();
@@ -140,6 +141,7 @@ public:
 	static NIAGARA_API FRHIShaderResourceView* GetDummyUInt2Buffer();
 	static NIAGARA_API FRHIShaderResourceView* GetDummyUInt4Buffer();
 	static NIAGARA_API FRHIShaderResourceView* GetDummyHalfBuffer();
+	static NIAGARA_API FRHIShaderResourceView* GetDummyByteAddressBuffer();
 
 	static inline int SelectVFComponent(const TConstArrayView<FNiagaraRendererVariableInfo>& Variables, int Variable, int Fallback)
 	{

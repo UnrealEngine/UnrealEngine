@@ -4,10 +4,8 @@ FNiagaraStatelessBuiltDistributionType	ScaleColor_Distribution;
 
 void ScaleColor_Simulate(inout FStatelessParticle Particle)
 {
-	FStatelessDistributionSamplerFloat4 ScaleDistribution;
-	ScaleDistribution.Init(0, ScaleColor_Distribution);
-	if (ScaleDistribution.IsValid())
+	if (FNiagaraStatelessBuiltDistribution::IsValid(ScaleColor_Distribution))
 	{
-		Particle.Color *= ScaleDistribution.GetValue(Particle.NormalizedAge);
+		Particle.Color *= SampleDistributionValueFloat4(ScaleColor_Distribution, 0, Particle.NormalizedAge);
 	}
 }

@@ -92,6 +92,7 @@ class SNiagaraDistributionIntPropertyWidget : public SCompoundWidget
 		{
 			switch (Distribution->Mode)
 			{
+				case ENiagaraDistributionMode::Array:			return ENiagaraDistributionEditorMode::Array;
 				case ENiagaraDistributionMode::Binding:			return ENiagaraDistributionEditorMode::Binding;
 				//case ENiagaraDistributionMode::Expression:		return ENiagaraDistributionEditorMode::Expression;
 				case ENiagaraDistributionMode::UniformConstant: return ENiagaraDistributionEditorMode::UniformConstant;
@@ -114,6 +115,7 @@ class SNiagaraDistributionIntPropertyWidget : public SCompoundWidget
 
 			switch (NewMode)
 			{
+				case ENiagaraDistributionEditorMode::Array:				Distribution->Mode = ENiagaraDistributionMode::Array; break;
 				case ENiagaraDistributionEditorMode::Binding:			Distribution->Mode = ENiagaraDistributionMode::Binding; break;
 				//case ENiagaraDistributionEditorMode::Expression:		Distribution->Mode = ENiagaraDistributionMode::Expression; break;
 				case ENiagaraDistributionEditorMode::UniformConstant:	Distribution->Mode = ENiagaraDistributionMode::UniformConstant; break;
@@ -149,6 +151,12 @@ class SNiagaraDistributionIntPropertyWidget : public SCompoundWidget
 				//{
 				//	SupportedModes.Add(ENiagaraDistributionEditorMode::Expression);
 				//}
+			}
+			const FName ArrayBindingDistributionName("DisableArrayDistribution");
+			if (!PropertyHandle->HasMetaData(ArrayBindingDistributionName))
+			{
+				//-TODO: Array support for ints
+				//SupportedModes.Add(ENiagaraDistributionEditorMode::Array);
 			}
 			SupportedModes.Add(ENiagaraDistributionEditorMode::UniformConstant);
 			SupportedModes.Add(ENiagaraDistributionEditorMode::UniformRange);
@@ -194,6 +202,15 @@ class SNiagaraDistributionIntPropertyWidget : public SCompoundWidget
 					ConstructBindingWidget()
 				];
 		}
+		//-TODO: Support ints
+		//else if (Mode == ENiagaraDistributionEditorMode::Array)
+		//{
+			//return SNew(SHorizontalBox)
+			//	+ SHorizontalBox::Slot()
+			//	[
+			//		ConstructBindingWidget()
+			//	];
+		//}
 		//else if (Mode == ENiagaraDistributionEditorMode::Expression)
 		//{
 		//	return SNew(SHorizontalBox)

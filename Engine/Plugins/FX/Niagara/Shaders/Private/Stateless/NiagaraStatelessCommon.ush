@@ -29,8 +29,8 @@ float4				Common_ToSimulationRotations[3];
 uint				Common_OutputBufferStride;
 RWBuffer<float>		Common_FloatOutputBuffer;
 RWBuffer<int>		Common_IntOutputBuffer;
-Buffer<float>		Common_StaticFloatBuffer;
-Buffer<uint>		Common_ParameterBuffer;
+ByteAddressBuffer	Common_StaticDataBuffer;
+ByteAddressBuffer	Common_DynamicDataBuffer;
 
 ////////////////////////////////////////////////////////////////////////////////////
 
@@ -108,24 +108,26 @@ float4 RandomScaleBiasFloat(uint RandomSeedOffset, float4 Scale, float4 Bias, bo
 float2 RandomUnitFloat2(uint RandomSeedOffset) { return SafeNormalize(RandomFloat2(RandomSeedOffset) - 0.5f); }
 float3 RandomUnitFloat3(uint RandomSeedOffset) { return SafeNormalize(RandomFloat3(RandomSeedOffset) - 0.5f); }
 
-float  GetStaticFloat (int BaseOffset, int Element)	{ return Common_StaticFloatBuffer[BaseOffset + Element]; }
-float2 GetStaticFloat2(int BaseOffset, int Element)	{ return float2(Common_StaticFloatBuffer[BaseOffset + Element*2], Common_StaticFloatBuffer[BaseOffset + 1 + Element*2]); }
-float3 GetStaticFloat3(int BaseOffset, int Element)	{ return float3(Common_StaticFloatBuffer[BaseOffset + Element*3], Common_StaticFloatBuffer[BaseOffset + 1 + Element*3], Common_StaticFloatBuffer[BaseOffset + 2 + Element*3]); }
-float4 GetStaticFloat4(int BaseOffset, int Element)	{ return float4(Common_StaticFloatBuffer[BaseOffset + Element*4], Common_StaticFloatBuffer[BaseOffset + 1 + Element*4], Common_StaticFloatBuffer[BaseOffset + 2 + Element*4], Common_StaticFloatBuffer[BaseOffset + 3 + Element*4]); }
+uint   GetStaticUInt  (int BaseOffset, int Element)	{ return asuint (Common_StaticDataBuffer.Load ((BaseOffset + Element) * 4)); }
+int    GetStaticInt   (int BaseOffset, int Element)	{ return asint  (Common_StaticDataBuffer.Load ((BaseOffset + Element) * 4)); }
+float  GetStaticFloat (int BaseOffset, int Element)	{ return asfloat(Common_StaticDataBuffer.Load ((BaseOffset + Element) * 4)); }
+float2 GetStaticFloat2(int BaseOffset, int Element)	{ return asfloat(Common_StaticDataBuffer.Load2((BaseOffset + Element*2) * 4)); }
+float3 GetStaticFloat3(int BaseOffset, int Element)	{ return asfloat(Common_StaticDataBuffer.Load3((BaseOffset + Element*3) * 4)); }
+float4 GetStaticFloat4(int BaseOffset, int Element)	{ return asfloat(Common_StaticDataBuffer.Load4((BaseOffset + Element*4) * 4)); }
 
-uint   GetParameterBufferUint  (int BaseOffset, int Element) { return Common_ParameterBuffer[BaseOffset + Element]; }
-int    GetParameterBufferInt   (int BaseOffset, int Element) { return asint(Common_ParameterBuffer[BaseOffset + Element]); }
-float  GetParameterBufferFloat (int BaseOffset, int Element) { return asfloat(Common_ParameterBuffer[BaseOffset + Element]); }
-float2 GetParameterBufferFloat2(int BaseOffset, int Element) { return float2(asfloat(Common_ParameterBuffer[BaseOffset + Element*2]), asfloat(Common_ParameterBuffer[BaseOffset + 1 + Element*2])); }
-float3 GetParameterBufferFloat3(int BaseOffset, int Element) { return float3(asfloat(Common_ParameterBuffer[BaseOffset + Element*3]), asfloat(Common_ParameterBuffer[BaseOffset + 1 + Element*3]), asfloat(Common_ParameterBuffer[BaseOffset + 2 + Element*3])); }
-float4 GetParameterBufferFloat4(int BaseOffset, int Element) { return float4(asfloat(Common_ParameterBuffer[BaseOffset + Element*4]), asfloat(Common_ParameterBuffer[BaseOffset + 1 + Element*4]), asfloat(Common_ParameterBuffer[BaseOffset + 2 + Element*4]), asfloat(Common_ParameterBuffer[BaseOffset + 3 + Element*4])); }
+uint   GetParameterBufferUint  (int BaseOffset, int Element) { return asuint (Common_DynamicDataBuffer.Load ((BaseOffset + Element) * 4)); }
+int    GetParameterBufferInt   (int BaseOffset, int Element) { return asint  (Common_DynamicDataBuffer.Load ((BaseOffset + Element) * 4)); }
+float  GetParameterBufferFloat (int BaseOffset, int Element) { return asfloat(Common_DynamicDataBuffer.Load ((BaseOffset + Element) * 4)); }
+float2 GetParameterBufferFloat2(int BaseOffset, int Element) { return asfloat(Common_DynamicDataBuffer.Load2((BaseOffset + Element*2) * 4)); }
+float3 GetParameterBufferFloat3(int BaseOffset, int Element) { return asfloat(Common_DynamicDataBuffer.Load3((BaseOffset + Element*3) * 4)); }
+float4 GetParameterBufferFloat4(int BaseOffset, int Element) { return asfloat(Common_DynamicDataBuffer.Load4((BaseOffset + Element*4) * 4)); }
 
-uint   GetParameterBufferUint  (int BaseOffset, int Element, uint DefaultValue)   { return BaseOffset >= 0 ? Common_ParameterBuffer[BaseOffset + Element] : DefaultValue; }
-int    GetParameterBufferInt   (int BaseOffset, int Element, int DefaultValue)    { return BaseOffset >= 0 ? asint(Common_ParameterBuffer[BaseOffset + Element]) : DefaultValue; }
-float  GetParameterBufferFloat (int BaseOffset, int Element, float  DefaultValue) { return BaseOffset >= 0 ? asfloat(Common_ParameterBuffer[BaseOffset + Element]) : DefaultValue; }
-float2 GetParameterBufferFloat2(int BaseOffset, int Element, float2 DefaultValue) { return BaseOffset >= 0 ? float2(asfloat(Common_ParameterBuffer[BaseOffset + Element*2]), asfloat(Common_ParameterBuffer[BaseOffset + 1 + Element*2])) : DefaultValue; }
-float3 GetParameterBufferFloat3(int BaseOffset, int Element, float3 DefaultValue) { return BaseOffset >= 0 ? float3(asfloat(Common_ParameterBuffer[BaseOffset + Element*3]), asfloat(Common_ParameterBuffer[BaseOffset + 1 + Element*3]), asfloat(Common_ParameterBuffer[BaseOffset + 2 + Element*3])) : DefaultValue; }
-float4 GetParameterBufferFloat4(int BaseOffset, int Element, float4 DefaultValue) { return BaseOffset >= 0 ? float4(asfloat(Common_ParameterBuffer[BaseOffset + Element*4]), asfloat(Common_ParameterBuffer[BaseOffset + 1 + Element*4]), asfloat(Common_ParameterBuffer[BaseOffset + 2 + Element*4]), asfloat(Common_ParameterBuffer[BaseOffset + 3 + Element*4])) : DefaultValue; }
+uint   GetParameterBufferUint  (int BaseOffset, int Element, uint  DefaultValue)  { return BaseOffset >= 0 ? asuint (Common_DynamicDataBuffer.Load ((BaseOffset + Element) * 4)) : DefaultValue; }
+int    GetParameterBufferInt   (int BaseOffset, int Element, int    DefaultValue) { return BaseOffset >= 0 ? asint  (Common_DynamicDataBuffer.Load ((BaseOffset + Element) * 4)) : DefaultValue; }
+float  GetParameterBufferFloat (int BaseOffset, int Element, float  DefaultValue) { return BaseOffset >= 0 ? asfloat(Common_DynamicDataBuffer.Load ((BaseOffset + Element) * 4)) : DefaultValue; }
+float2 GetParameterBufferFloat2(int BaseOffset, int Element, float2 DefaultValue) { return BaseOffset >= 0 ? asfloat(Common_DynamicDataBuffer.Load2((BaseOffset + Element*2) * 4)) : DefaultValue; }
+float3 GetParameterBufferFloat3(int BaseOffset, int Element, float3 DefaultValue) { return BaseOffset >= 0 ? asfloat(Common_DynamicDataBuffer.Load3((BaseOffset + Element*3) * 4)) : DefaultValue; }
+float4 GetParameterBufferFloat4(int BaseOffset, int Element, float4 DefaultValue) { return BaseOffset >= 0 ? asfloat(Common_DynamicDataBuffer.Load4((BaseOffset + Element*4) * 4)) : DefaultValue; }
 	
 float LerpStaticFloat (uint2 Parameters, float U)
 {
@@ -152,27 +154,9 @@ float3 LerpStaticFloat3(uint2 Parameters, float U)
 }
 
 float  StatelessLerp(float  lhs, float  rhs, float  u, bool bUniform) { return lerp(lhs, rhs, u); }
-float2 StatelessLerp(float2 lhs, float2 rhs, float2 u, bool bUniform) { return bUniform ? lerp(lhs.x, rhs.x, u.x).xx   : lerp(lhs, rhs, u); }
-float3 StatelessLerp(float3 lhs, float3 rhs, float3 u, bool bUniform) { return bUniform ? lerp(lhs.x, rhs.x, u.x).xxx  : lerp(lhs, rhs, u); }
-float4 StatelessLerp(float4 lhs, float4 rhs, float4 u, bool bUniform) { return bUniform ? lerp(lhs.x, rhs.x, u.x).xxxx : lerp(lhs, rhs, u); }
-
-float SampleCurveFloat (FNiagaraStatelessBuiltDistributionType Distribution, float Time)
-{
-	const uint DataOffset = FNiagaraStatelessBuiltDistribution::GetDataOffset(Distribution);
-	const float Offset = FNiagaraStatelessBuiltDistribution::ConvertTimeToLookup(Distribution, Time);
-	const float Value0 = GetStaticFloat(DataOffset, floor(Offset));
-	const float Value1 = GetStaticFloat(DataOffset, ceil(Offset));
-	return lerp(Value0, Value1, frac(Offset));
-}
-
-float3 SampleCurveFloat3(FNiagaraStatelessBuiltDistributionType Distribution, float Time)
-{
-	const uint DataOffset = FNiagaraStatelessBuiltDistribution::GetDataOffset(Distribution);
-	const float Offset = FNiagaraStatelessBuiltDistribution::ConvertTimeToLookup(Distribution, Time);
-	const float3 Value0 = GetStaticFloat3(DataOffset, floor(Offset));
-	const float3 Value1 = GetStaticFloat3(DataOffset, ceil(Offset));
-	return lerp(Value0, Value1, frac(Offset));
-}
+float2 StatelessLerp(float2 lhs, float2 rhs, float2 u, bool bUniform) { return lerp(lhs, rhs, bUniform ? u.xx : u); }
+float3 StatelessLerp(float3 lhs, float3 rhs, float3 u, bool bUniform) { return lerp(lhs, rhs, bUniform ? u.xxx : u); }
+float4 StatelessLerp(float4 lhs, float4 rhs, float4 u, bool bUniform) { return lerp(lhs, rhs, bUniform ? u.xxxx : u); }
 
 uint GetComponentOffset(uint OutputIndex, int ComponentOffset)
 {

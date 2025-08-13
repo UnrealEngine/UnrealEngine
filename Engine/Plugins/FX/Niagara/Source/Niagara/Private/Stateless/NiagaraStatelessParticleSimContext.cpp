@@ -41,7 +41,7 @@ namespace NiagaraStateless
 		: EmitterData(InEmitterData)
 		, BuiltData(EmitterData->BuiltData)
 		, ShaderParametersData(static_cast<const uint8*>(InShaderParametersData))
-		, StaticFloatData(EmitterData->StaticFloatData)
+		, StaticFloatData(MakeConstArrayView(reinterpret_cast<const float*>(EmitterData->StaticDataBufferCpu.GetData()), EmitterData->StaticDataBufferCpu.Num() / sizeof(float)))
 		, DynamicBufferData(InDynamicBufferData)
 	{
 		check(EmitterData->ParticleSimExecData);

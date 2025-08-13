@@ -230,6 +230,22 @@ namespace NiagaraStatelessDistributionPrivate
 		const ENiagaraDistributionCurveLUTMode LUTMode = ENiagaraDistributionCurveLUTMode::Sample;
 		switch(InMode)
 		{
+			case ENiagaraDistributionMode::Array:
+				if ((InChannelConstantsAndRanges.Num() % InChannelCount) == 0)
+				{
+					const int32 NumEntries = InChannelConstantsAndRanges.Num() / InChannelCount;
+
+					InContainerNum(NumEntries);
+					OutTimeRange = FVector2f(0.0f, 1.0f);
+					for (int32 iEntry=0; iEntry < NumEntries; ++iEntry)
+					{
+						for (int32 iChannel=0; iChannel < InChannelCount; ++iChannel)
+						{
+							InValueAndChannelAccessor(iEntry, iChannel) = InChannelConstantsAndRanges[(iEntry * InChannelCount) + iChannel];
+						}
+					}
+				}
+				break;
 			case ENiagaraDistributionMode::UniformConstant:
 				if (InChannelConstantsAndRanges.Num() >= 1)
 				{
@@ -329,6 +345,37 @@ namespace NiagaraStatelessDistributionPrivate
 			}
 		}
 	}
+
+	void UpdateDistributionTimeRange(ENiagaraDistributionTimeRangeMode TimeRangeMode, const FVector2f& CustomTimeRange, int32 NumEntries, FVector2f& OutTimeRange)
+	{
+		switch (TimeRangeMode)
+		{
+			// The 'time' value passed in maps directly into the array
+			// i.e. Index = (Time * 1) + 0
+			case ENiagaraDistributionTimeRangeMode::Direct:
+				OutTimeRange.X = 1.0f;
+				OutTimeRange.Y = 0.0f;
+				break;
+
+			// The 'time' value passed in needs to expand to the array range
+			// i.e. Index = (Time * (NumEntries - 1) + 0
+			case ENiagaraDistributionTimeRangeMode::Normalized:
+				OutTimeRange.X = float(NumEntries - 1);
+				OutTimeRange.Y = 0.0f;
+				break;
+
+			// The 'time' value passed in covers a user defined range, copy directly
+			case ENiagaraDistributionTimeRangeMode::Custom:
+				OutTimeRange = CustomTimeRange;
+				break;
+
+			default:
+				checkNoEntry();
+				OutTimeRange = FVector2f::ZeroVector;
+				break;
+		}
+	}
+
 #endif
 } //NiagaraStatelessCommon
 
@@ -684,17 +731,35 @@ void FNiagaraDistributionBase::ForEachParameterBinding(TFunction<void(const FNia
 	}
 }
 
+const UEnum* FNiagaraDistributionBase::GetLookupValueModeEnum(FProperty* Property)
+{
+	const UEnum* LookupEnum = nullptr;
+	if (ensure(Property))
+	{
+		const FName NAME_DistributionLookupValueEnumPath("DistributionLookupValueEnumPath");
+		const FString& EnumPath = Property->GetMetaData(NAME_DistributionLookupValueEnumPath);
+		if (!EnumPath.IsEmpty())
+		{
+			LookupEnum = FindObject<const UEnum>(FTopLevelAssetPath(EnumPath));
+			checkf(LookupEnum != nullptr, TEXT("Failed to find enum '%s' from property"), *EnumPath);
+		}
+	}
+	return LookupEnum ? LookupEnum : StaticEnum<ENiagaraDistributionLookupValueMode>();
+}
+
 void FNiagaraDistributionBase::PostEditChangeProperty(UObject* OwnerObject, FPropertyChangedEvent& PropertyChangedEvent)
 {
 	FStructProperty* StructProperty = CastField<FStructProperty>(PropertyChangedEvent.Property);
 	if (StructProperty && StructProperty->Struct && StructProperty->Struct->IsChildOf(FNiagaraDistributionBase::StaticStruct()))
 	{
+		FProperty* ValueProperty = StructProperty;
 		FNiagaraDistributionBase* ValuePtr = nullptr;
 		if (PropertyChangedEvent.Property != PropertyChangedEvent.MemberProperty)
 		{
 			// Properties stored in a UStruct inside a UObject need to first offset from UObject -> UStruct then UStruct -> Property
 			FStructProperty* MemberStructProperty = CastField<FStructProperty>(PropertyChangedEvent.MemberProperty);
 			void* StructPtr = MemberStructProperty->ContainerPtrToValuePtr<void>(OwnerObject);
+			ValueProperty = MemberStructProperty;
 			ValuePtr = StructProperty->ContainerPtrToValuePtr<FNiagaraDistributionBase>(StructPtr);
 		}
 		else
@@ -705,6 +770,36 @@ void FNiagaraDistributionBase::PostEditChangeProperty(UObject* OwnerObject, FPro
 		if (ValuePtr != nullptr)
 		{
 			ValuePtr->UpdateValuesFromDistribution();
+
+			// Arrays can modify the time range packed inside the distribution, ensure we update that information here.
+			// Some of this will be extended to curves in the future.
+			if (ValuePtr->Mode == ENiagaraDistributionMode::Array)
+			{
+				ENiagaraDistributionTimeRangeMode TimeRangeMode = ENiagaraDistributionTimeRangeMode::Normalized;
+
+				if (const UEnum* LookupEnum = FNiagaraDistributionBase::GetLookupValueModeEnum(ValueProperty))
+				{
+					const int32 ValueIndex = LookupEnum->GetIndexByValue(ValuePtr->GetLookupValueMode());
+					const FString TimeRangeModeStr = ValueIndex != INDEX_NONE ? LookupEnum->GetMetaData(TEXT("TimeRangeMode"), ValueIndex) : FString();
+					if (!TimeRangeModeStr.IsEmpty())
+					{
+						const int64 TimeRangeModeValue = StaticEnum<ENiagaraDistributionTimeRangeMode>()->GetValueByNameString(TimeRangeModeStr);
+						if (ensureMsgf(TimeRangeModeValue != INDEX_NONE, TEXT("Time Range metadata(%s) on Enum(%s) is invalid."), *TimeRangeModeStr, *LookupEnum->GetName()))
+						{
+							TimeRangeMode = ENiagaraDistributionTimeRangeMode(TimeRangeModeValue);
+						}
+					}
+				}
+				ValuePtr->UpdateTimeRangeFromDistribution(TimeRangeMode);
+			}
+			else
+			{
+				// Set back to defaults if the mode is not an array
+				// If/when we support some of this with curves, i.e. address mode / lookup value mode, we can remove this but we don't want value to leak from one mode to the next
+				ValuePtr->SetInterpolationMode(ENiagaraDistributionInterpolationMode::Linear);
+				ValuePtr->SetAddressMode(ENiagaraDistributionAddressMode::Clamp);
+				ValuePtr->SetLookupValueMode(uint8(ENiagaraDistributionLookupValueMode::ParticlesNormalizedAge));
+			}
 		}
 	}
 }
@@ -808,6 +903,16 @@ void FNiagaraDistributionFloat::UpdateValuesFromDistribution()
 	);
 }
 
+void FNiagaraDistributionFloat::UpdateTimeRangeFromDistribution(ENiagaraDistributionTimeRangeMode TimeRangeMode, const FVector2f& CustomTimeRange)
+{
+	NiagaraStatelessDistributionPrivate::UpdateDistributionTimeRange(
+		TimeRangeMode,
+		CustomTimeRange,
+		Values.Num(),
+		ValuesTimeRange
+	);
+}
+
 void FNiagaraDistributionVector2::UpdateValuesFromDistribution()
 {
 	NiagaraStatelessDistributionPrivate::UpdateDistributionValues(
@@ -819,6 +924,16 @@ void FNiagaraDistributionVector2::UpdateValuesFromDistribution()
 		[this](int32 NumValues) { Values.SetNum(NumValues); },
 		[this](int32 ValueIndex, int32 ChannelIndex) -> float& { return Values[ValueIndex][ChannelIndex]; },
 		MaxLutSampleCount
+	);
+}
+
+void FNiagaraDistributionVector2::UpdateTimeRangeFromDistribution(ENiagaraDistributionTimeRangeMode TimeRangeMode, const FVector2f& CustomTimeRange)
+{
+	NiagaraStatelessDistributionPrivate::UpdateDistributionTimeRange(
+		TimeRangeMode,
+		CustomTimeRange,
+		Values.Num(),
+		ValuesTimeRange
 	);
 }
 
@@ -836,6 +951,16 @@ void FNiagaraDistributionVector3::UpdateValuesFromDistribution()
 	);
 }
 
+void FNiagaraDistributionVector3::UpdateTimeRangeFromDistribution(ENiagaraDistributionTimeRangeMode TimeRangeMode, const FVector2f& CustomTimeRange)
+{
+	NiagaraStatelessDistributionPrivate::UpdateDistributionTimeRange(
+		TimeRangeMode,
+		CustomTimeRange,
+		Values.Num(),
+		ValuesTimeRange
+	);
+}
+
 void FNiagaraDistributionColor::UpdateValuesFromDistribution()
 {
 	NiagaraStatelessDistributionPrivate::UpdateDistributionValues(
@@ -847,6 +972,16 @@ void FNiagaraDistributionColor::UpdateValuesFromDistribution()
 		[this](int32 NumValues) { Values.SetNum(NumValues); },
 		[this](int32 ValueIndex, int32 ChannelIndex) -> float& { return Values[ValueIndex].Component(ChannelIndex); },
 		MaxLutSampleCount
+	);
+}
+
+void FNiagaraDistributionColor::UpdateTimeRangeFromDistribution(ENiagaraDistributionTimeRangeMode TimeRangeMode, const FVector2f& CustomTimeRange)
+{
+	NiagaraStatelessDistributionPrivate::UpdateDistributionTimeRange(
+		TimeRangeMode,
+		CustomTimeRange,
+		Values.Num(),
+		ValuesTimeRange
 	);
 }
 

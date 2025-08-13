@@ -44,11 +44,13 @@ public:
 		SourceNumChannels = InNumChannels;
 		if (IsValid())
 		{
+			const FName DisableArrayDistributionName("DisableArrayDistribution");
 			const FName DisableBindingDistributionName("DisableBindingDistribution");
 			const FName DisableCurveDistributionName("DisableCurveDistribution");
 			const FName DisableUniformDistributionName("DisableUniformDistribution");
 			const FName DisableNonUniformDistributionName("DisableNonUniformDistribution");
 			const FName DisableRangeDistributionName("DisableRangeDistribution");
+			bAllowArray = InDistribution->AllowArray() && InDistribution->GetBindingTypeDef().IsValid() && (PropertyHandle ? PropertyHandle->HasMetaData(DisableArrayDistributionName) == false : false);
 			bAllowBinding = InDistribution->AllowBinding() && InDistribution->GetBindingTypeDef().IsValid() && (PropertyHandle ? PropertyHandle->HasMetaData(DisableBindingDistributionName) == false : false);
 			bAllowUniform = InDistribution->AllowConstant() && PropertyHandle->HasMetaData(DisableUniformDistributionName) == false;
 			bAllowNonUniform = InDistribution->AllowConstant() && PropertyHandle->HasMetaData(DisableNonUniformDistributionName) == false;
@@ -71,6 +73,8 @@ public:
 	}
 
 	virtual bool IsValid() const override { return PropertyHandle.IsValid() && SourceDistribution != nullptr; }
+
+	virtual TSharedPtr<IPropertyHandle> GetPropertyHandle() const override { return PropertyHandle; }
 
 	virtual int32 GetNumChannels() const override { return EditorNumChannels; }
 
@@ -150,6 +154,10 @@ public:
 
 	virtual void GetSupportedDistributionModes(TArray<ENiagaraDistributionEditorMode>& OutSupportedModes) const override
 	{
+		if (bAllowArray)
+		{
+			OutSupportedModes.Add(ENiagaraDistributionEditorMode::Array);
+		}
 		if (bAllowBinding)
 		{
 			OutSupportedModes.Add(ENiagaraDistributionEditorMode::Binding);
@@ -217,6 +225,8 @@ public:
 		{
 			switch (InSourceMode)
 			{
+			case ENiagaraDistributionMode::Array:
+				return ENiagaraDistributionEditorMode::Array;
 			case ENiagaraDistributionMode::Binding:
 				return ENiagaraDistributionEditorMode::Binding;
 			case ENiagaraDistributionMode::Expression:
@@ -237,6 +247,8 @@ public:
 		{
 			switch (InSourceMode)
 			{
+			case ENiagaraDistributionMode::Array:
+				return ENiagaraDistributionEditorMode::Array;
 			case ENiagaraDistributionMode::Binding:
 				return ENiagaraDistributionEditorMode::Binding;
 			case ENiagaraDistributionMode::Expression:
@@ -255,6 +267,8 @@ public:
 		{
 			switch (InSourceMode)
 			{
+			case ENiagaraDistributionMode::Array:
+				return ENiagaraDistributionEditorMode::Array;
 			case ENiagaraDistributionMode::Binding:
 				return ENiagaraDistributionEditorMode::Binding;
 			case ENiagaraDistributionMode::Expression:
@@ -283,6 +297,8 @@ public:
 	{
 		switch (InEditorMode)
 		{
+		case ENiagaraDistributionEditorMode::Array:
+			return ENiagaraDistributionMode::Array;
 		case ENiagaraDistributionEditorMode::Binding:
 			return ENiagaraDistributionMode::Binding;
 		case ENiagaraDistributionEditorMode::Expression:
@@ -495,6 +511,25 @@ public:
 		PropertyHandle->NotifyPostChange(bContinuousChangeActive ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet);
 	}
 
+	virtual TConstArrayView<float> GetArrayValues() const override
+	{
+		return MakeArrayView(SourceDistribution->ChannelConstantsAndRanges);
+	}
+
+	virtual void SetArrayValues(TConstArrayView<float> ArrayData) override
+	{
+		check((ArrayData.Num() % GetNumChannels()) == 0);
+
+		FText TransactionText = LOCTEXT("SetArrayValues", "Set Array Value");
+		ExecuteTransaction(
+			LOCTEXT("SetArrayValues", "Set Array Value"),
+			[&]()
+			{
+				SourceDistribution->ChannelConstantsAndRanges = ArrayData;
+			}
+		);
+	}
+
 	virtual FNiagaraTypeDefinition GetExpressionTypeDef() const override
 	{
 		return SourceDistribution->GetBindingTypeDef();
@@ -636,6 +671,54 @@ public:
 			SourceDistribution->ChannelCurves[ChannelIndex] = InValue;
 			PropertyHandle->NotifyPostChange(bContinuousChangeActive ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet);
 		}
+	}
+
+	virtual ENiagaraDistributionInterpolationMode GetInterpolationMode() const override
+	{
+		return SourceDistribution->GetInterpolationMode();
+	}
+
+	virtual void SetInterpolationMode(ENiagaraDistributionInterpolationMode Mode) override
+	{
+		ExecuteTransaction(
+			LOCTEXT("SetInterpolationMode", "Set Interpolation Mode"),
+			[&]()
+			{
+				SourceDistribution->SetInterpolationMode(Mode);
+			}
+		);
+	}
+
+	virtual ENiagaraDistributionAddressMode GetAddressMode() const override
+	{
+		return SourceDistribution->GetAddressMode();
+	}
+
+	virtual void SetAddressMode(ENiagaraDistributionAddressMode Mode) override
+	{
+		ExecuteTransaction(
+			LOCTEXT("SetAddressMode", "Set Address Mode"),
+			[&]()
+			{
+				SourceDistribution->SetAddressMode(Mode);
+			}
+		);
+	}
+
+	virtual uint8 GetLookupValueMode() const override
+	{
+		return SourceDistribution->GetLookupValueMode();
+	}
+
+	virtual void SetLookupValueMode(uint8 Mode) override
+	{
+		ExecuteTransaction(
+			LOCTEXT("SetLookupValueMode", "Set Lookup Value Mode"),
+			[&]()
+			{
+				SourceDistribution->SetLookupValueMode(Mode);
+			}
+		);
 	}
 
 	virtual void BeginContinuousChange() override
@@ -929,6 +1012,7 @@ private:
 	TOptional<int32> ContinuousTransactionIndex;
 	bool bContinuousChangeActive = false;
 
+	bool bAllowArray = true;
 	bool bAllowBinding = true;
 	bool bAllowUniform = true;
 	bool bAllowNonUniform = true;
