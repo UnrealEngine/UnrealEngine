@@ -280,27 +280,6 @@ void UChaosClothSharedSimConfig::PostEditChangeChainProperty(FPropertyChangedCha
 	{
 		MaxIterationCount = FMath::Max(MaxIterationCount, IterationCount);
 	}
-
-	// Update the simulation if there is any interactor attached to the skeletal mesh component
-	if (ChainEvent.ChangeType != EPropertyChangeType::Interactive)
-	{
-		if (USkeletalMesh* const OwnerMesh = Cast<USkeletalMesh>(GetOuter()))
-		{
-			for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
-			{
-				if (const USkeletalMeshComponent* const Component = *It)
-				{
-					if (Component->GetSkeletalMeshAsset() == OwnerMesh)
-					{
-						if (UClothingSimulationInteractor* const CurInteractor = Component->GetClothingSimulationInteractor())
-						{
-							CurInteractor->ClothConfigUpdated();
-						}
-					}
-				}
-			}
-		}
-	}
 }
 #endif  // #if WITH_EDITOR
 
