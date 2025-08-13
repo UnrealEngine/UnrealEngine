@@ -51,6 +51,13 @@ enum class EToolShutdownType : uint8
 	Cancel = 2
 };
 
+/** Used in various ways by the tool manager and some optional tool interfaces to make shutdown responses configurable. */
+enum class EToolShutdownReason : uint8
+{
+	/** Another tool is being activated without the user having explicitly shut down this one. */
+	SwitchTool = 1
+};
+
 /**
  * FInteractiveToolInfo provides information about a tool (name, tooltip, etc)
  */

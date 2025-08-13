@@ -179,8 +179,7 @@ bool UInteractiveToolManager::ActivateTool(EToolSide Side)
 		{
 			if (IInteractiveToolShutdownQueryAPI* ShutdownQueryAPI = Cast<IInteractiveToolShutdownQueryAPI>(ActiveLeftTool))
 			{
-				ShutdownType = ShutdownQueryAPI->GetPreferredShutdownType(
-					IInteractiveToolShutdownQueryAPI::EShutdownReason::SwitchTool, ShutdownType);
+				ShutdownType = ShutdownQueryAPI->GetPreferredShutdownType(EToolShutdownReason::SwitchTool, ShutdownType);
 			}
 		}
 
