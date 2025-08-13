@@ -761,7 +761,7 @@ namespace UnrealBuildTool
 				}
 
 				// Extract the variable name from the string
-				string Name = Result.Substring(Idx + 3, EndIdx - (Idx + 3));
+				string Name = Result[(Idx + 3)..EndIdx];
 
 				// Find the value for it, either from the dictionary or the environment block
 				bool Value;
@@ -775,7 +775,7 @@ namespace UnrealBuildTool
 				}
 
 				// Replace the variable, or skip past it
-				Result = Result.Substring(0, Idx) + Value.ToString().ToLower() + Result.Substring(EndIdx + 1);
+				Result = Result[..Idx] + Value.ToString().ToLower() + Result[(EndIdx + 1)..];
 			}
 			for (int Idx = Result.IndexOf("$I("); Idx != -1; Idx = Result.IndexOf("$I(", Idx))
 			{
@@ -787,7 +787,7 @@ namespace UnrealBuildTool
 				}
 
 				// Extract the variable name from the string
-				string Name = Result.Substring(Idx + 3, EndIdx - (Idx + 3));
+				string Name = Result[(Idx + 3)..EndIdx];
 
 				// Find the value for it, either from the dictionary or the environment block
 				int Value;
@@ -801,7 +801,7 @@ namespace UnrealBuildTool
 				}
 
 				// Replace the variable, or skip past it
-				Result = Result.Substring(0, Idx) + Value.ToString() + Result.Substring(EndIdx + 1);
+				Result = Result[..Idx] + Value.ToString() + Result[(EndIdx + 1)..];
 			}
 			for (int Idx = Result.IndexOf("$S("); Idx != -1; Idx = Result.IndexOf("$S(", Idx))
 			{
@@ -813,7 +813,7 @@ namespace UnrealBuildTool
 				}
 
 				// Extract the variable name from the string
-				string Name = Result.Substring(Idx + 3, EndIdx - (Idx + 3));
+				string Name = Result[(Idx + 3)..EndIdx];
 
 				// Find the value for it, either from the dictionary or the environment block
 				string? Value;
@@ -827,7 +827,7 @@ namespace UnrealBuildTool
 				}
 
 				// Replace the variable, or skip past it
-				Result = Result.Substring(0, Idx) + Value + Result.Substring(EndIdx + 1);
+				Result = Result[..Idx] + Value + Result[(EndIdx + 1)..];
 			}
 			for (int Idx = Result.IndexOf("$E("); Idx != -1; Idx = Result.IndexOf("$E(", Idx))
 			{
@@ -839,7 +839,7 @@ namespace UnrealBuildTool
 				}
 
 				// Extract the variable name from the string
-				string Name = Result.Substring(Idx + 3, EndIdx - (Idx + 3));
+				string Name = Result[(Idx + 3)..EndIdx];
 
 				// Find the value for it, either from the dictionary or the environment block
 				XElement? Value;
@@ -853,7 +853,7 @@ namespace UnrealBuildTool
 				}
 
 				// Replace the variable, or skip past it
-				Result = Result.Substring(0, Idx) + Value + Result.Substring(EndIdx + 1);
+				Result = Result[..Idx] + Value + Result[(EndIdx + 1)..];
 			}
 			return Result;
 		}
@@ -1051,12 +1051,12 @@ namespace UnrealBuildTool
 			if (Index >= 0)
 			{
 				XNamespace? Namespace;
-				string NamespaceAlias = Name.Substring(0, Index);
+				string NamespaceAlias = Name[..Index];
 				if (!XMLNameSpaceAliases.TryGetValue(NamespaceAlias, out Namespace))
 				{
 					Namespace = XMLDefaultNameSpace;
 				}
-				Name = Name.Substring(Index + 1);
+				Name = Name[(Index + 1)..];
 				return Namespace;
 			}
 			else
@@ -1347,9 +1347,9 @@ namespace UnrealBuildTool
 									XElement? Target = CurrentElement;
 									if (Tag.Length > 1)
 									{
-										if (!CurrentContext.ElementVariables.TryGetValue(Tag.Substring(1), out Target))
+										if (!CurrentContext.ElementVariables.TryGetValue(Tag[1..], out Target))
 										{
-											if (!GlobalContext.ElementVariables.TryGetValue(Tag.Substring(1), out Target))
+											if (!GlobalContext.ElementVariables.TryGetValue(Tag[1..], out Target))
 											{
 												Logger.LogWarning("Missing element variable '{Tag}' in '{Node}' (skipping instruction)", Tag, TraceNodeString(CurrentContext, Node));
 												continue;
@@ -1384,9 +1384,9 @@ namespace UnrealBuildTool
 									XElement? Target = CurrentElement;
 									if (Tag.Length > 1)
 									{
-										if (!CurrentContext.ElementVariables.TryGetValue(Tag.Substring(1), out Target))
+										if (!CurrentContext.ElementVariables.TryGetValue(Tag[1..], out Target))
 										{
-											if (!GlobalContext.ElementVariables.TryGetValue(Tag.Substring(1), out Target))
+											if (!GlobalContext.ElementVariables.TryGetValue(Tag[1..], out Target))
 											{
 												Logger.LogInformation("\nMissing element variable '{Tag}' in '{Node}' (skipping instruction)", Tag, TraceNodeString(CurrentContext, Node));
 												continue;
@@ -1633,9 +1633,9 @@ namespace UnrealBuildTool
 									XElement? Target = CurrentElement;
 									if (Tag.Length > 1)
 									{
-										if (!CurrentContext.ElementVariables.TryGetValue(Tag.Substring(1), out Target))
+										if (!CurrentContext.ElementVariables.TryGetValue(Tag[1..], out Target))
 										{
-											if (!GlobalContext.ElementVariables.TryGetValue(Tag.Substring(1), out Target))
+											if (!GlobalContext.ElementVariables.TryGetValue(Tag[1..], out Target))
 											{
 												Logger.LogWarning("Missing element variable '{Name}' in '{Node}' (skipping instruction)", Tag, TraceNodeString(CurrentContext, Node));
 												continue;
@@ -1681,9 +1681,9 @@ namespace UnrealBuildTool
 									XElement? Target = CurrentElement;
 									if (Tag.Length > 1)
 									{
-										if (!CurrentContext.ElementVariables.TryGetValue(Tag.Substring(1), out Target))
+										if (!CurrentContext.ElementVariables.TryGetValue(Tag[1..], out Target))
 										{
-											if (!GlobalContext.ElementVariables.TryGetValue(Tag.Substring(1), out Target))
+											if (!GlobalContext.ElementVariables.TryGetValue(Tag[1..], out Target))
 											{
 												Logger.LogWarning("Missing element variable '{Tag}' in '{Node}' (skipping instruction)", Tag, TraceNodeString(CurrentContext, Node));
 												continue;
@@ -1740,7 +1740,7 @@ namespace UnrealBuildTool
 								}
 								if (Index < Value.Length)
 								{
-									Value = Value.Substring(0, Index);
+									Value = Value[..Index];
 								}
 
 								// trim leading newlines
@@ -1752,7 +1752,7 @@ namespace UnrealBuildTool
 
 								if (Index < Value.Length)
 								{
-									GlobalContext.StringVariables["Output"] += Value.Substring(Index);
+									GlobalContext.StringVariables["Output"] += Value[Index..];
 								}
 							}
 						}
@@ -2309,9 +2309,9 @@ namespace UnrealBuildTool
 								{
 									if (Tag.Length > 1)
 									{
-										if (!CurrentContext.ElementVariables.TryGetValue(Tag.Substring(1), out Element))
+										if (!CurrentContext.ElementVariables.TryGetValue(Tag[1..], out Element))
 										{
-											if (!GlobalContext.ElementVariables.TryGetValue(Tag.Substring(1), out Element))
+											if (!GlobalContext.ElementVariables.TryGetValue(Tag[1..], out Element))
 											{
 												Logger.LogWarning("Missing element variable '{Tag}' in '{Node}' (skipping instruction)", Tag, TraceNodeString(CurrentContext, Node));
 												continue;
@@ -2336,9 +2336,9 @@ namespace UnrealBuildTool
 								{
 									if (Tag.Length > 1)
 									{
-										if (!CurrentContext.ElementVariables.TryGetValue(Tag.Substring(1), out Element))
+										if (!CurrentContext.ElementVariables.TryGetValue(Tag[1..], out Element))
 										{
-											if (!GlobalContext.ElementVariables.TryGetValue(Tag.Substring(1), out Element))
+											if (!GlobalContext.ElementVariables.TryGetValue(Tag[1..], out Element))
 											{
 												Logger.LogWarning("Missing element variable '{Tag}' in '{Node}' (skipping instruction)", Tag, TraceNodeString(CurrentContext, Node));
 												continue;
@@ -2366,9 +2366,9 @@ namespace UnrealBuildTool
 								{
 									if (Tag.Length > 1)
 									{
-										if (!CurrentContext.ElementVariables.TryGetValue(Tag.Substring(1), out Element))
+										if (!CurrentContext.ElementVariables.TryGetValue(Tag[1..], out Element))
 										{
-											if (!GlobalContext.ElementVariables.TryGetValue(Tag.Substring(1), out Element))
+											if (!GlobalContext.ElementVariables.TryGetValue(Tag[1..], out Element))
 											{
 												Logger.LogWarning("Missing element variable '{Tag}' in '{Node}' (skipping instruction)", Tag, TraceNodeString(CurrentContext, Node));
 												continue;
@@ -3166,7 +3166,7 @@ namespace UnrealBuildTool
 			if (start != 1 && end != -1 && start < end)
 			{
 				++start;
-				Path = Source.Substring(start, end - start);
+				Path = Source[start..end];
 				return true;
 			}
 			else
@@ -3214,12 +3214,12 @@ namespace UnrealBuildTool
 			}
 			else if (Line.StartsWith("-"))
 			{
-				Line = Line.Substring(1).TrimStart();
+				Line = Line[1..].TrimStart();
 				return ParseAction.Remove;
 			}
 			else if (Line.StartsWith("+"))
 			{
-				Line = Line.Substring(1).TrimStart();
+				Line = Line[1..].TrimStart();
 				return ParseAction.Add;
 			}
 			else
@@ -3274,7 +3274,7 @@ namespace UnrealBuildTool
 					bMultiLine = TrimmedLine.EndsWith("\\");
 					if (bMultiLine)
 					{
-						TrimmedLine = TrimmedLine.Substring(0, TrimmedLine.Length - 1).TrimEnd();
+						TrimmedLine = TrimmedLine[..^1].TrimEnd();
 					}
 					if (!bWasMultiLine)
 					{
@@ -3362,12 +3362,12 @@ namespace UnrealBuildTool
 			{
 				throw new IniParsingException("Failed to find value when parsing {0}, line {1}: {2}", Filename, LineIndex, TrimmedLine);
 			}
-			Key = TrimmedLine.Substring(0, AssignIndex).Trim();
+			Key = TrimmedLine[..AssignIndex].Trim();
 			if (String.IsNullOrEmpty(Key))
 			{
 				throw new IniParsingException("Empty key when parsing {0}, line {1}: {2}", Filename, LineIndex, TrimmedLine);
 			}
-			Value = TrimmedLine.Substring(AssignIndex + 1).Trim();
+			Value = TrimmedLine[(AssignIndex + 1)..].Trim();
 			if (Value.StartsWith("\""))
 			{
 				// Remove quotes
@@ -3376,7 +3376,7 @@ namespace UnrealBuildTool
 				{
 					throw new IniParsingException("Mismatched quotes when parsing {0}, line {1}: {2}", Filename, LineIndex, TrimmedLine);
 				}
-				Value = Value.Substring(1, Value.Length - 2);
+				Value = Value[1..^1];
 			}
 		}
 
@@ -3439,7 +3439,7 @@ namespace UnrealBuildTool
 			}
 
 			// comment could follow the ] but will just be trimmed out
-			string SectionName = TrimmedLine.Substring(1, SectionEndIndex - 1);
+			string SectionName = TrimmedLine[1..SectionEndIndex];
 			if (String.IsNullOrEmpty(SectionName))
 			{
 				throw new IniParsingException("Empty section name when parsing {0}, line {1}: {2}", Filename, LineIndex, TrimmedLine);

@@ -245,13 +245,13 @@ namespace UnrealBuildTool
 				int ArrowIdx = Args.Data.IndexOf(" -> ", MinIdx, MaxIdx - MinIdx);
 				if (ArrowIdx == -1)
 				{
-					AddPath(Args.Data.Substring(MinIdx, MaxIdx - MinIdx));
+					AddPath(Args.Data[MinIdx..MaxIdx]);
 				}
 				else
 				{
-					AddPath(Args.Data.Substring(MinIdx, ArrowIdx - MinIdx));
+					AddPath(Args.Data[MinIdx..ArrowIdx]);
 					int ArrowEndIdx = ArrowIdx + 4;
-					AddPath(Args.Data.Substring(ArrowEndIdx, MaxIdx - ArrowEndIdx));
+					AddPath(Args.Data[ArrowEndIdx..MaxIdx]);
 				}
 			}
 		}

@@ -187,7 +187,7 @@ namespace UnrealBuildTool
 				{
 					throw new BuildException("Unable to get xcode version");
 				}
-				if (Int32.Parse(InstalledSdkVersion.Substring(0, 2)) < 13)
+				if (Int32.Parse(InstalledSdkVersion[..2]) < 13)
 				{
 					throw new BuildException("Building for macOS, iOS and tvOS requires Xcode 13.4.1 or newer, Xcode " + InstalledSdkVersion + " detected");
 				}

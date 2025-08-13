@@ -192,7 +192,7 @@ namespace UnrealBuildTool
 			public void EndObject()
 			{
 				Lines[^1] = Lines[^1].TrimEnd(',');
-				TabString = TabString.Remove(TabString.Length - 1);
+				TabString = TabString[..^1];
 				Lines.Add(TabString + "},");
 			}
 
@@ -206,7 +206,7 @@ namespace UnrealBuildTool
 			public void EndArray()
 			{
 				Lines[^1] = Lines[^1].TrimEnd(',');
-				TabString = TabString.Remove(TabString.Length - 1);
+				TabString = TabString[..^1];
 				Lines.Add(TabString + "],");
 			}
 

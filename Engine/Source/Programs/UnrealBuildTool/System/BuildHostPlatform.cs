@@ -303,10 +303,10 @@ namespace UnrealBuildTool
 				{
 					string Line = FileLine.Trim();
 					int PIDEnd = Line.IndexOf(' ');
-					string PIDString = Line.Substring(0, PIDEnd);
+					string PIDString = Line[..PIDEnd];
 					if (PIDString != "PID")
 					{
-						string Filename = Line.Substring(PIDEnd + 1);
+						string Filename = Line[(PIDEnd + 1)..];
 						int Pid = Int32.Parse(PIDString);
 						try
 						{
@@ -371,7 +371,7 @@ namespace UnrealBuildTool
 					const int SharingModeLength = 6;
 					int SMStart = Line.IndexOf("SM=");
 					int PathStart = SMStart + SharingModeLength;
-					string Module = Line.Substring(PathStart).Trim();
+					string Module = Line[PathStart..].Trim();
 					if (!Modules.Contains(Module))
 					{
 						Modules.Add(Module);

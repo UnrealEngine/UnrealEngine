@@ -789,44 +789,44 @@ namespace UnrealBuildTool
 					{
 						if (MatchVariableName(Path, StartIdx, EndIdx, "EngineDir"))
 						{
-							Path = Unreal.EngineDirectory + Path.Substring(EndIdx + 1);
+							Path = Unreal.EngineDirectory + Path[(EndIdx + 1)..];
 						}
 						else if (MatchVariableName(Path, StartIdx, EndIdx, "ProjectDir"))
 						{
 							if (Rules.Target.ProjectFile == null)
 							{
-								Path = Unreal.EngineDirectory + Path.Substring(EndIdx + 1);
+								Path = Unreal.EngineDirectory + Path[(EndIdx + 1)..];
 							}
 							else
 							{
-								Path = Rules.Target.ProjectFile.Directory + Path.Substring(EndIdx + 1);
+								Path = Rules.Target.ProjectFile.Directory + Path[(EndIdx + 1)..];
 							}
 						}
 						else if (MatchVariableName(Path, StartIdx, EndIdx, "ModuleDir"))
 						{
-							Path = Rules.ModuleDirectory + Path.Substring(EndIdx + 1);
+							Path = Rules.ModuleDirectory + Path[(EndIdx + 1)..];
 						}
 						else if (MatchVariableName(Path, StartIdx, EndIdx, "PluginDir"))
 						{
-							Path = Rules.PluginDirectory + Path.Substring(EndIdx + 1);
+							Path = Rules.PluginDirectory + Path[(EndIdx + 1)..];
 						}
 						else if (BinaryOutputDir != null && MatchVariableName(Path, StartIdx, EndIdx, "BinaryOutputDir"))
 						{
-							Path = BinaryOutputDir.FullName + Path.Substring(EndIdx + 1);
+							Path = BinaryOutputDir.FullName + Path[(EndIdx + 1)..];
 						}
 						else if (TargetOutputDir != null && MatchVariableName(Path, StartIdx, EndIdx, "TargetOutputDir"))
 						{
-							Path = TargetOutputDir.FullName + Path.Substring(EndIdx + 1);
+							Path = TargetOutputDir.FullName + Path[(EndIdx + 1)..];
 						}
 						else
 						{
-							string Name = Path.Substring(StartIdx, EndIdx - StartIdx);
+							string Name = Path[StartIdx..EndIdx];
 							string? Value = Environment.GetEnvironmentVariable(Name);
 							if (String.IsNullOrEmpty(Value))
 							{
 								throw new BuildException("Environment variable '{0}' is not defined (referenced by {1})", Name, Rules.File);
 							}
-							Path = Value + Path.Substring(EndIdx + 1);
+							Path = Value + Path[(EndIdx + 1)..];
 						}
 						break;
 					}

@@ -38,7 +38,7 @@ namespace UnrealBuildTool.Modes
 			try
 			{
 				string root = Path.GetPathRoot(path)?.ToUpperInvariant() ?? String.Empty;
-				foreach (string name in path.Substring(root.Length).Split(System.IO.Path.DirectorySeparatorChar))
+				foreach (string name in path[root.Length..].Split(System.IO.Path.DirectorySeparatorChar))
 				{
 					root = System.IO.Directory.GetFileSystemEntries(root, name).First();
 				}

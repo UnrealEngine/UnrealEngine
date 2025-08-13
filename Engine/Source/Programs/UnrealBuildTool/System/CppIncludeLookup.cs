@@ -343,7 +343,7 @@ namespace UnrealBuildTool
 		static byte[]? ParseIncludeName(ReadOnlySpan<byte> Span, int Idx)
 		{
 			ReadOnlySpan<byte> IncludeSpan = IncludeBytes.Span;
-			if (!Span.Slice(Idx).StartsWith(IncludeSpan))
+			if (!Span[Idx..].StartsWith(IncludeSpan))
 			{
 				return null;
 			}
@@ -423,7 +423,7 @@ namespace UnrealBuildTool
 
 			// Normalize the filename
 			byte[] Name = new byte[MaxNameIdx - MinNameIdx];
-			Span.Slice(MinNameIdx, MaxNameIdx - MinNameIdx).CopyTo(Name);
+			Span[MinNameIdx..MaxNameIdx].CopyTo(Name);
 			return Name;
 		}
 	}

@@ -334,7 +334,7 @@ namespace EpicGames.UHT.Utils
 				{
 					if (relativePath == null || (filePath.Length - includePath.Length - 1) < relativePath.Length)
 					{
-						relativePath = filePath.Substring(includePath.Length + 1);
+						relativePath = filePath[(includePath.Length + 1)..];
 					}
 				}
 			}
@@ -1740,7 +1740,7 @@ namespace EpicGames.UHT.Utils
 			{
 				if (namespaceElements[index - 1].Namespace == null)
 				{
-					GetNamespace(namespaceElements, index - 1, fullName.Substring(0, fullName.Length - 2 - namespaceElements[index].Name.Length), headerNamespaceLookupCache);
+					GetNamespace(namespaceElements, index - 1, fullName[..(fullName.Length - 2 - namespaceElements[index].Name.Length)], headerNamespaceLookupCache);
 				}
 				namespaceObj = _namespaces.GetOrAdd(fullName, (x) =>
 				{

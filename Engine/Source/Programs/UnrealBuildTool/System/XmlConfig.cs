@@ -815,7 +815,7 @@ namespace UnrealBuildTool
 				{
 					continue;
 				}
-				string[] split = key.Substring("UnrealBuildTool_".Length).Split("__");
+				string[] split = key["UnrealBuildTool_".Length..].Split("__");
 				string category = split.First();
 				string field = split.Last();
 				if (!contents.TryGetValue(category, out Dictionary<string, string>? fields))
@@ -1049,7 +1049,7 @@ namespace UnrealBuildTool
 						{
 							if (lines[idx].StartsWith("*", StringComparison.OrdinalIgnoreCase) || lines[idx].StartsWith("-", StringComparison.OrdinalIgnoreCase))
 							{
-								writer.WriteLine("        * {0}", lines[idx].Substring(1).TrimStart());
+								writer.WriteLine("        * {0}", lines[idx][1..].TrimStart());
 							}
 							else
 							{
@@ -1109,7 +1109,7 @@ namespace UnrealBuildTool
 									writer.WriteLine("        <ul>");
 									for (; idx < lines.Count && (lines[idx].StartsWith("*", StringComparison.OrdinalIgnoreCase) || lines[idx].StartsWith("-", StringComparison.OrdinalIgnoreCase)); idx++)
 									{
-										writer.WriteLine("          <li>{0}</li>", lines[idx].Substring(1).TrimStart());
+										writer.WriteLine("          <li>{0}</li>", lines[idx][1..].TrimStart());
 									}
 									writer.WriteLine("        </ul>");
 								}

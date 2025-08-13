@@ -270,7 +270,7 @@ namespace UnrealBuildTool
 					string? Line = Reader.ReadLine();
 					if (Line != null)
 					{
-						CorrectFilePathPch = Line.Substring("// PCH for ".Length).Trim();
+						CorrectFilePathPch = Line["// PCH for ".Length..].Trim();
 						return true;
 					}
 				}

@@ -173,7 +173,7 @@ namespace UnrealBuildTool
 				int EqualsIndex = RevisionString.IndexOf('=');
 				if (EqualsIndex > 0)
 				{
-					string[] RevisionParts = RevisionString.Substring(EqualsIndex + 1).Trim().Split('.');
+					string[] RevisionParts = RevisionString[(EqualsIndex + 1)..].Trim().Split('.');
 					int RevisionMinor = Int32.Parse(RevisionParts.Length > 1 ? RevisionParts[1] : "0");
 					char RevisionLetter = Convert.ToChar('a' + RevisionMinor);
 					NDKToolchainVersion = "r" + RevisionParts[0] + (RevisionMinor > 0 ? Char.ToString(RevisionLetter) : "");
@@ -363,7 +363,7 @@ namespace UnrealBuildTool
 			if (start != 1 && end != -1 && start < end)
 			{
 				++start;
-				Path = Source.Substring(start, end - start);
+				Path = Source[start..end];
 				return true;
 			}
 			else
@@ -453,7 +453,7 @@ namespace UnrealBuildTool
 					// JAVA_VERSION="17.0.6"
 					int VersionStartIndex = LineContents.IndexOf("\"");
 					int VersionStopIndex = LineContents.IndexOf(".");
-					Int32.TryParse(LineContents.Substring(VersionStartIndex, VersionStopIndex - VersionStartIndex), out JavaVersion);
+					Int32.TryParse(LineContents[VersionStartIndex..VersionStopIndex], out JavaVersion);
 					break;
 				}
 			}

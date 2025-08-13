@@ -68,7 +68,7 @@ namespace UnrealBuildTool
 			string UniqueDummyName = Filename;
 
 			int FileNameIndex = CommandArguments.IndexOf(DummyName);
-			string DummyPath = CommandArguments.Substring(2, FileNameIndex + DummyName.Length - 2);
+			string DummyPath = CommandArguments[2..(FileNameIndex + DummyName.Length)];
 
 			List<string> NewRspLines = new();
 
@@ -122,7 +122,7 @@ namespace UnrealBuildTool
 				Action.ProducedItems.Add(PreprocessedItem);
 			}
 
-			FileReference ResponseFile = RootPaths.GetLocalPath(FileReference.FromString(Action.CommandArguments.Substring(1).Trim('"')));
+			FileReference ResponseFile = RootPaths.GetLocalPath(FileReference.FromString(Action.CommandArguments[1..].Trim('"')));
 			File.WriteAllLines(ResponseFile.FullName, NewRspLines);
 
 			return Action;

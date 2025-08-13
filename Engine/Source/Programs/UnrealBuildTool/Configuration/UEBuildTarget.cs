@@ -3446,7 +3446,7 @@ namespace UnrealBuildTool
 					}
 					else
 					{
-						Writer.WriteLine(String.Format("#define {0} {1}", Definition.Substring(0, EqualsIdx), Definition.Substring(EqualsIdx + 1)));
+						Writer.WriteLine(String.Format("#define {0} {1}", Definition[..EqualsIdx], Definition[(EqualsIdx + 1)..]));
 					}
 				}
 			}
@@ -6083,7 +6083,7 @@ namespace UnrealBuildTool
 					string OutputFilePath = ExecutableBinary.OutputFilePath.FullName;
 					if (Platform == UnrealTargetPlatform.Mac && OutputFilePath.Contains(".app/Contents/MacOS"))
 					{
-						OutputFilePath = OutputFilePath.Substring(0, OutputFilePath.LastIndexOf(".app/Contents/MacOS") + 4);
+						OutputFilePath = OutputFilePath[..(OutputFilePath.LastIndexOf(".app/Contents/MacOS") + 4)];
 					}
 
 					DirectoryReference OutputDir = new DirectoryReference(OutputFilePath).ParentDirectory!;

@@ -391,11 +391,11 @@ namespace UnrealBuildTool
 				int PluginFolderIndex = ModuleDirectory.IndexOf("Plugins");
 				if (PluginFolderIndex >= 0)
 				{
-					return ModuleDirectory.Substring(0, PluginFolderIndex) + "Binaries";
+					return ModuleDirectory[..PluginFolderIndex] + "Binaries";
 				}
 				throw new Exception("Could not detect source folder path for module from directory " + ModuleDirectory);
 			}
-			return ModuleDirectory.Substring(0, SourceFolderIndex) + "Binaries";
+			return ModuleDirectory[..SourceFolderIndex] + "Binaries";
 		}
 
 		private static void AppendOrUpdateRunAllTestsNode(XElement Root, string MacroName, string Platform, Dictionary<string, string> ExpandArguments)

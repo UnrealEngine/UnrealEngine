@@ -53,8 +53,8 @@ namespace UnrealBuildTool
 		public static Subnet Parse(string Text)
 		{
 			int SlashIdx = Text.IndexOf('/');
-			IPAddress Address = IPAddress.Parse(Text.Substring(0, SlashIdx));
-			return new Subnet(Address, Int32.Parse(Text.Substring(SlashIdx + 1)));
+			IPAddress Address = IPAddress.Parse(Text[..SlashIdx]);
+			return new Subnet(Address, Int32.Parse(Text[(SlashIdx + 1)..]));
 		}
 
 		/// <summary>

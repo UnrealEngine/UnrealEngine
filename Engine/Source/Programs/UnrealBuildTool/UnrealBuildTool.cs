@@ -588,7 +588,7 @@ namespace UnrealBuildTool
 							}
 						}
 
-						OverrideTempDirectory = DirectoryReference.Combine(OverrideTempDirectory, ContentHash.MD5(Encoding.UTF8.GetBytes(Unreal.UnrealBuildToolDllPath.FullName)).ToString().Substring(0, 8));
+						OverrideTempDirectory = DirectoryReference.Combine(OverrideTempDirectory, ContentHash.MD5(Encoding.UTF8.GetBytes(Unreal.UnrealBuildToolDllPath.FullName)).ToString()[..8]);
 						DirectoryReference.CreateDirectory(OverrideTempDirectory);
 
 						Logger.LogDebug("Setting temp directory to '{Path}'", OverrideTempDirectory);

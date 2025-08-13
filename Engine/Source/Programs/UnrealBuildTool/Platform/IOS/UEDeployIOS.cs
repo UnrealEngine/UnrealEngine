@@ -158,7 +158,7 @@ namespace UnrealBuildTool
 					if (Index != -1)
 					{
 						int Start = OldPList.IndexOf("<string>", Index) + ("<string>").Length;
-						CFBundleVersion = OldPList.Substring(Start, OldPList.IndexOf("</string>", Index) - Start);
+						CFBundleVersion = OldPList[Start..OldPList.IndexOf("</string>", Index)];
 						CFBundleVersion = CalculateUpdatedMinorVersionString(CFBundleVersion);
 					}
 					else

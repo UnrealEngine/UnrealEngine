@@ -345,7 +345,7 @@ namespace UnrealBuildTool
 				string NameWithoutTarget = Name;
 				if (NameWithoutTarget.EndsWith("Target"))
 				{
-					NameWithoutTarget = NameWithoutTarget.Substring(0, NameWithoutTarget.Length - 6);
+					NameWithoutTarget = NameWithoutTarget[..^6];
 				}
 				if (TargetNameToTargetFile.TryGetValue(NameWithoutTarget, out File))
 				{

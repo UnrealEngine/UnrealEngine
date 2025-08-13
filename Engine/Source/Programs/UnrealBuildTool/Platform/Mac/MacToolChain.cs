@@ -375,7 +375,7 @@ namespace UnrealBuildTool
 						int EngineDirStrIndex = LibraryDir.IndexOf("Engine");
 						if (EngineDirStrIndex >= 0)
 						{
-							LinkArguments.Add("-rpath \"@executable_path/../../../../../../" + LibraryDir.Substring(EngineDirStrIndex) + "\"");
+							LinkArguments.Add("-rpath \"@executable_path/../../../../../../" + LibraryDir[EngineDirStrIndex..] + "\"");
 						}
 					}
 				}
@@ -514,7 +514,7 @@ namespace UnrealBuildTool
 				StreamWriter FinalizeAppBundleScript = File.CreateText(FinalizeAppBundleScriptPath.FullName);
 				AppendMacLine(FinalizeAppBundleScript, "#!/bin/sh");
 				string BinariesPath = Path.GetDirectoryName(OutputFiles[0].AbsolutePath)!;
-				BinariesPath = Path.GetDirectoryName(BinariesPath.Substring(0, BinariesPath.IndexOf(".app")))!;
+				BinariesPath = Path.GetDirectoryName(BinariesPath[..BinariesPath.IndexOf(".app")])!;
 				AppendMacLine(FinalizeAppBundleScript, "cd \"{0}\"", BinariesPath.Replace("$", "\\$"));
 
 				string BundleVersion = LinkEnvironment.BundleVersion!;
@@ -889,7 +889,7 @@ namespace UnrealBuildTool
 					int AppIdx = MapFileBaseName.IndexOf(".app/Contents/MacOS");
 					if (AppIdx != -1)
 					{
-						MapFileBaseName = MapFileBaseName.Substring(0, AppIdx);
+						MapFileBaseName = MapFileBaseName[..AppIdx];
 					}
 
 					FileReference MapFilePath = new FileReference(MapFileBaseName + ".map");
@@ -1054,7 +1054,7 @@ namespace UnrealBuildTool
 		FileItem FinalizeAppBundle(ReadOnlyTargetRules Target, LinkEnvironment LinkEnvironment, FileItem Executable, IActionGraphBuilder Graph)
 		{
 			// Make a file item for the source and destination files
-			string FullDestPath = Executable.AbsolutePath.Substring(0, Executable.AbsolutePath.IndexOf(".app") + 4);
+			string FullDestPath = Executable.AbsolutePath[..(Executable.AbsolutePath.IndexOf(".app") + 4)];
 			FileItem DestFile = FileItem.GetItemByPath(FullDestPath);
 
 			// Make the compile action
@@ -1174,7 +1174,7 @@ namespace UnrealBuildTool
 					{
 						foreach (string ResourceFile in Directory.GetFiles(Resource.ResourcePath, "*", SearchOption.AllDirectories))
 						{
-							BuildProducts.Add(FileReference.Combine(BundleContentsDirectory!, Resource.BundleContentsSubdir!, ResourceFile.Substring(Path.GetDirectoryName(Resource.ResourcePath)!.Length + 1)), BuildProductType.RequiredResource);
+							BuildProducts.Add(FileReference.Combine(BundleContentsDirectory!, Resource.BundleContentsSubdir!, ResourceFile[(Path.GetDirectoryName(Resource.ResourcePath)!.Length + 1)..]), BuildProductType.RequiredResource);
 						}
 					}
 					else if (BundleContentsDirectory != null)

@@ -247,7 +247,7 @@ namespace UnrealBuildTool
 														if (FoundPreferredPath != null)
 														{
 															int end = FullPath.LastIndexOf(FoundPreferredPath) + FoundPreferredPath.Length;
-															PreferredInclude = FullPath.Substring(end);
+															PreferredInclude = FullPath[end..];
 
 															// Is the current include a shortened version of the preferred include path?
 															if (PreferredInclude != Include && PreferredInclude.Contains(Include))
@@ -278,7 +278,7 @@ namespace UnrealBuildTool
 
 															if (FoundDirectory != null)
 															{
-																PreferredInclude = FullPath.Substring(FoundDirectory.FullName.Length + 1);
+																PreferredInclude = FullPath[(FoundDirectory.FullName.Length + 1)..];
 															}
 														}
 													}

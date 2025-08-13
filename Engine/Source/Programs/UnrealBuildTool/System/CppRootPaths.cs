@@ -244,7 +244,7 @@ namespace UnrealBuildTool
 			{
 				if (reference.IsUnderDirectory(item.Value.local))
 				{
-					vfsPath = item.Value.vfs.FullName + reference.FullName.Substring(item.Value.local.FullName.Length);
+					vfsPath = item.Value.vfs.FullName + reference.FullName[item.Value.local.FullName.Length..];
 					if (OperatingSystem.IsWindows())
 					{
 						vfsPath = vfsPath.Replace('\\', '/');
@@ -257,7 +257,7 @@ namespace UnrealBuildTool
 			{
 				if (reference.IsUnderDirectory(item.Value.local))
 				{
-					vfsPath = item.Value.vfs.FullName + reference.FullName.Substring(item.Value.local.FullName.Length);
+					vfsPath = item.Value.vfs.FullName + reference.FullName[item.Value.local.FullName.Length..];
 					if (OperatingSystem.IsWindows())
 					{
 						vfsPath = vfsPath.Replace('\\', '/');
@@ -283,7 +283,7 @@ namespace UnrealBuildTool
 			{
 				if (reference.IsUnderDirectory(item.Value.vfs))
 				{
-					return FileReference.FromString(item.Value.local.FullName + reference.FullName.Substring(item.Value.vfs.FullName.Length));
+					return FileReference.FromString(item.Value.local.FullName + reference.FullName[item.Value.vfs.FullName.Length..]);
 				}
 			}
 
@@ -291,7 +291,7 @@ namespace UnrealBuildTool
 			{
 				if (reference.IsUnderDirectory(item.Value.vfs))
 				{
-					return FileReference.FromString(item.Value.local.FullName + reference.FullName.Substring(item.Value.vfs.FullName.Length));
+					return FileReference.FromString(item.Value.local.FullName + reference.FullName[item.Value.vfs.FullName.Length..]);
 				}
 			}
 

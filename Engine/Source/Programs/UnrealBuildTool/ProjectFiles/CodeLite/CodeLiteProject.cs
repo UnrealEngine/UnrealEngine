@@ -131,12 +131,12 @@ namespace UnrealBuildTool
 							TargetName.Equals("UnrealEditor"))
 						{
 							int Idx = Unreal.EngineDirectory.FullName.Length;
-							CurrentFilePath = Path.GetDirectoryName(Path.GetFullPath(CurrentFile.Reference.FullName))!.Substring(Idx);
+							CurrentFilePath = Path.GetDirectoryName(Path.GetFullPath(CurrentFile.Reference.FullName))![Idx..];
 						}
 						else
 						{
 							int Idx = Path.GetDirectoryName(CurrentFile.Reference.FullName)!.IndexOf(ProjectNameRaw) + ProjectNameRaw.Length;
-							CurrentFilePath = Path.GetDirectoryName(CurrentFile.Reference.FullName)!.Substring(Idx);
+							CurrentFilePath = Path.GetDirectoryName(CurrentFile.Reference.FullName)![Idx..];
 						}
 					}
 					else if (ProjectTargetType == TargetType.Program)
@@ -145,7 +145,7 @@ namespace UnrealBuildTool
 						// We do not need all the editors subfolders to show the content. Find the correct programs subfolder.
 						//
 						int Idx = Path.GetDirectoryName(CurrentFile.Reference.FullName)!.IndexOf(TargetName) + TargetName.Length;
-						CurrentFilePath = Path.GetDirectoryName(CurrentFile.Reference.FullName)!.Substring(Idx);
+						CurrentFilePath = Path.GetDirectoryName(CurrentFile.Reference.FullName)![Idx..];
 					}
 
 					char[] Delimiters = new char[] { '/', '\\' };

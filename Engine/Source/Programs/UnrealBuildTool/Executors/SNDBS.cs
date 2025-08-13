@@ -352,7 +352,7 @@ namespace UnrealBuildTool
 						{
 							Writer.Write(++NumCompletedActions, NumActions);
 
-							Text = Args.Data.Substring(ProgressMarkupPrefix.Length).Trim();
+							Text = Args.Data[ProgressMarkupPrefix.Length..].Trim();
 							string[] ActionInfo = Text.Split(':');
 							Logger.LogInformation("[{NumCompletedActions}/{NumActions}] {ActionInfo0} {ActionInfo1}", NumCompletedActions, NumActions, ActionInfo[0], ActionInfo[1]);
 							CurrentStatus = ActionInfo[1];

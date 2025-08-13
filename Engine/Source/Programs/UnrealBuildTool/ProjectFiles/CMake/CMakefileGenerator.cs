@@ -142,7 +142,7 @@ namespace UnrealBuildTool
 			{
 				if (String.IsNullOrEmpty(GameProjectName))
 				{
-					EngineFiles.Append("\t\"" + Utils.CleanDirectorySeparators(SourceFileRelativeToRoot, '/').Substring(3) + "\"\n");
+					EngineFiles.Append("\t\"" + Utils.CleanDirectorySeparators(SourceFileRelativeToRoot, '/')[3..] + "\"\n");
 				}
 				else
 				{
@@ -344,8 +344,8 @@ namespace UnrealBuildTool
 				int EqPos = PreprocessorDefinition.IndexOf("=");
 				if (EqPos >= 0)
 				{
-					string Key = PreprocessorDefinition.Substring(0, EqPos);
-					string Value = PreprocessorDefinition.Substring(EqPos).Replace("\"", "\\\"");
+					string Key = PreprocessorDefinition[..EqPos];
+					string Value = PreprocessorDefinition[EqPos..].Replace("\"", "\\\"");
 					PreprocessorDefinitionsList.Append("\t\"-D" + Key + Value + "\"\n");
 				}
 				else

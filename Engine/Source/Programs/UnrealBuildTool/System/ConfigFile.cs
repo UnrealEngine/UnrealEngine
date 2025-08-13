@@ -341,7 +341,7 @@ namespace UnrealBuildTool
 			foreach (string Setting in SettingLines)
 			{
 				// Locate and break off the section name
-				string SectionName = Setting.Remove(Setting.IndexOf(':')).Trim(new char[] { '[', ']' });
+				string SectionName = Setting[..Setting.IndexOf(':')].Trim(new char[] { '[', ']' });
 				// lookup remaps
 				RemapSectionOrKey(SectionNameRemap, SectionName, $"which is a config section (found in a string in code - search your .ini files for it, the source file is unknown)");
 				SectionKeyRemap.TryGetValue(SectionName, out CurrentRemap);
@@ -357,7 +357,7 @@ namespace UnrealBuildTool
 
 					if (CurrentSection != null)
 					{
-						string IniKeyValue = Setting.Substring(Setting.IndexOf(':') + 1);
+						string IniKeyValue = Setting[(Setting.IndexOf(':') + 1)..];
 						TryAddConfigLine(CurrentSection, CurrentRemap, "unknown source file", IniKeyValue, 0, IniKeyValue.Length, DefaultAction, Sections);
 					}
 				}
@@ -403,7 +403,7 @@ namespace UnrealBuildTool
 			// RemoveKey actions do not require a value
 			if (Action == ConfigLineAction.RemoveKey && EqualsIdx == -1)
 			{
-				Section.Lines.Add(new ConfigLine(Action, Line.Substring(KeyStartIdx).Trim(), ""));
+				Section.Lines.Add(new ConfigLine(Action, Line[KeyStartIdx..].Trim(), ""));
 				return true;
 			}
 
@@ -445,8 +445,8 @@ namespace UnrealBuildTool
 			}
 
 			// Add it to the config section
-			string Key = Line.Substring(KeyStartIdx, KeyEndIdx - KeyStartIdx);
-			string Value = Line.Substring(ValueStartIdx, ValueEndIdx - ValueStartIdx);
+			string Key = Line[KeyStartIdx..KeyEndIdx];
+			string Value = Line[ValueStartIdx..ValueEndIdx];
 
 			// remap the key if needed
 			string NewKey = RemapSectionOrKey(KeyRemap, Key, $"which is a config key in section [{Section.Name}], in '{Filename}'");
@@ -454,7 +454,7 @@ namespace UnrealBuildTool
 			// look for a section:name remap
 			if (!NewKey.Equals(Key) && NewKey.Contains(":", StringComparison.CurrentCulture))
 			{
-				string SectionName = NewKey.Substring(0, NewKey.IndexOf(':'));
+				string SectionName = NewKey[..NewKey.IndexOf(':')];
 				ConfigFileSection? CurrentSection;
 				if (!Sections.TryGetValue(SectionName, out CurrentSection))
 				{
@@ -462,7 +462,7 @@ namespace UnrealBuildTool
 					Sections.Add(SectionName, CurrentSection);
 				}
 
-				string KeyName = NewKey.Substring(NewKey.IndexOf(':') + 1);
+				string KeyName = NewKey[(NewKey.IndexOf(':') + 1)..];
 
 				CurrentSection.Lines.Add(new ConfigLine(Action, KeyName, Value, HasStrippedValueQuotes));
 

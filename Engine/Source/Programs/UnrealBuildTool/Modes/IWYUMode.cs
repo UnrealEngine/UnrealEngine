@@ -735,7 +735,7 @@ namespace UnrealBuildTool
 							{
 								if (Entry.Printable[0] == '<')
 								{
-									Entry.Printable = Entry.Printable.Substring(1, Entry.Printable.Length - 2);
+									Entry.Printable = Entry.Printable[1..^1];
 									Entry.System = true;
 								}
 							}
@@ -977,7 +977,7 @@ namespace UnrealBuildTool
 						{
 							if (fixedPath.StartsWith(Dir.FullName))
 							{
-								string printable = value.File.Substring(Dir.FullName.Length + 1);
+								string printable = value.File[(Dir.FullName.Length + 1)..];
 								IWYUIncludeEntry entry = new IWYUIncludeEntry() { Full = MissingInclude.Full, Printable = printable, System = false, Resolved = value, };
 								Info.Includes.Add(entry);
 								break;
@@ -1047,7 +1047,7 @@ namespace UnrealBuildTool
 					foreach (IWYUIncludeEntry Include in GeneratedCpp.Includes)
 					{
 						NameStart = Include.Full.LastIndexOf('/');
-						string IncludeName = Include.Full.Substring(NameStart + 1);
+						string IncludeName = Include.Full[(NameStart + 1)..];
 						if (HeaderName == IncludeName)
 						{
 							Infos.TryGetValue(Include.Full, out IncluderInfo);
@@ -1114,7 +1114,7 @@ namespace UnrealBuildTool
 					break;
 				}
 
-				FilePath = FilePath.Substring(0, LastIndexOfSlash);
+				FilePath = FilePath[..LastIndexOfSlash];
 				UEBuildModule? Module;
 				if (PathToModule.TryGetValue(FilePath, out Module))
 				{
@@ -1208,7 +1208,7 @@ namespace UnrealBuildTool
 						{
 							continue;
 						}
-						LineSpan = LineSpan.Slice(1).TrimStart();
+						LineSpan = LineSpan[1..].TrimStart();
 						if (LineSpan.StartsWith("if"))
 						{
 							// Include guards are special
@@ -1228,13 +1228,13 @@ namespace UnrealBuildTool
 						}
 						else if (LineSpan.StartsWith("include"))
 						{
-							ReadOnlySpan<char> IncludeSpan = LineSpan.Slice("include".Length).TrimStart();
+							ReadOnlySpan<char> IncludeSpan = LineSpan["include".Length..].TrimStart();
 							char LeadingIncludeChar = IncludeSpan[0];
 							if (LeadingIncludeChar == '"' || LeadingIncludeChar == '<')
 							{
-								ReadOnlySpan<char> Start = IncludeSpan.Slice(1);
+								ReadOnlySpan<char> Start = IncludeSpan[1..];
 								int EndIndex = Start.IndexOf(LeadingIncludeChar == '"' ? '"' : '>');
-								ReadOnlySpan<char> FileSpan = Start.Slice(0, EndIndex);
+								ReadOnlySpan<char> FileSpan = Start[..EndIndex];
 								string Include = FileSpan.ToString();
 								string? File = GetFullName(Include, Info.File, Info.Module, NameToModule);
 								if (File != null)
@@ -1356,7 +1356,7 @@ namespace UnrealBuildTool
 					int LastSlash = NameWithoutPath.LastIndexOf("/");
 					if (LastSlash != -1)
 					{
-						NameWithoutPath = NameWithoutPath.Substring(LastSlash + 1);
+						NameWithoutPath = NameWithoutPath[(LastSlash + 1)..];
 					}
 
 					string QuotedPrintable = Include.System ? $"<{Include.Printable}>" : $"\"{Include.Printable}\"";
@@ -1481,7 +1481,7 @@ namespace UnrealBuildTool
 					bool StartsWithHash = LineSpan.Length > 0 && LineSpan[0] == '#';
 					if (StartsWithHash)
 					{
-						LineSpan = LineSpan.Slice(1).TrimStart();
+						LineSpan = LineSpan[1..].TrimStart();
 					}
 
 					if (!StartsWithHash || !LineSpan.StartsWith("include"))
@@ -1529,7 +1529,7 @@ namespace UnrealBuildTool
 
 					bool ForceKeep = false;
 
-					ReadOnlySpan<char> IncludeSpan = LineSpan.Slice("include".Length).TrimStart();
+					ReadOnlySpan<char> IncludeSpan = LineSpan["include".Length..].TrimStart();
 					char LeadingIncludeChar = IncludeSpan[0];
 					if (LeadingIncludeChar != '"' && LeadingIncludeChar != '<')
 					{
@@ -1537,14 +1537,14 @@ namespace UnrealBuildTool
 						{
 							int Open = IncludeSpan.IndexOf('(') + 1;
 							int Close = IncludeSpan.IndexOf(')');
-							string ActualInclude = $"\"{IncludeSpan.Slice(Open, Close - Open).ToString()}.gen.cpp\"";
+							string ActualInclude = $"\"{IncludeSpan[Open..Close].ToString()}.gen.cpp\"";
 							IncludesToAdd.Remove(ActualInclude);
 						}
 						else if (IncludeSpan.IndexOf("COMPILED_PLATFORM_HEADER") != -1)
 						{
 							int Open = IncludeSpan.IndexOf('(') + 1;
 							int Close = IncludeSpan.IndexOf(')');
-							string ActualInclude = $"\"Linux/Linux{IncludeSpan.Slice(Open, Close - Open).ToString()}\"";
+							string ActualInclude = $"\"Linux/Linux{IncludeSpan[Open..Close].ToString()}\"";
 							IncludesToAdd.Remove(ActualInclude);
 						}
 						else
@@ -1562,10 +1562,10 @@ namespace UnrealBuildTool
 					}
 					else
 					{
-						int Index = IncludeSpan.Slice(1).IndexOf(LeadingIncludeChar == '"' ? '"' : '>');
+						int Index = IncludeSpan[1..].IndexOf(LeadingIncludeChar == '"' ? '"' : '>');
 						if (Index != -1)
 						{
-							IncludeSpan = IncludeSpan.Slice(0, Index + 2);
+							IncludeSpan = IncludeSpan[..(Index + 2)];
 						}
 
 						if (Line.Contains("IWYU pragma: ", StringComparison.Ordinal))
@@ -1696,7 +1696,7 @@ namespace UnrealBuildTool
 						bool StartsWithHash = OldLineSpan.Length > 0 && OldLineSpan[0] == '#';
 						if (StartsWithHash)
 						{
-							OldLineSpan = OldLineSpan.Slice(1).TrimStart();
+							OldLineSpan = OldLineSpan[1..].TrimStart();
 						}
 
 						bool IsInclude = StartsWithHash && OldLineSpan.StartsWith("include");
@@ -1825,7 +1825,7 @@ namespace UnrealBuildTool
 						{
 							return false;
 						}
-						int Index = IncludeSpan.Slice(1).IndexOf(LeadingIncludeChar == '"' ? '"' : '>');
+						int Index = IncludeSpan[1..].IndexOf(LeadingIncludeChar == '"' ? '"' : '>');
 						if (Index == -1)
 						{
 							return false;

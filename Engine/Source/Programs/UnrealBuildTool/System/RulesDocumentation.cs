@@ -290,7 +290,7 @@ namespace UnrealBuildTool
 			{
 				if (Lines[Idx].StartsWith("*") || Lines[Idx].StartsWith("-"))
 				{
-					Writer.WriteLine("        * {0}", Lines[Idx].Substring(1).TrimStart());
+					Writer.WriteLine("        * {0}", Lines[Idx][1..].TrimStart());
 				}
 				else
 				{
@@ -364,7 +364,7 @@ namespace UnrealBuildTool
 							Writer.WriteLine("        <ul>");
 							for (; Idx < Lines.Count && (Lines[Idx].StartsWith("*") || Lines[Idx].StartsWith("-")); Idx++)
 							{
-								Writer.WriteLine("          <li>{0}</li>", Lines[Idx].Substring(1).TrimStart());
+								Writer.WriteLine("          <li>{0}</li>", Lines[Idx][1..].TrimStart());
 							}
 							Writer.WriteLine("        </ul>");
 						}
@@ -382,7 +382,7 @@ namespace UnrealBuildTool
 		{
 			if (FieldType.IsGenericType)
 			{
-				return String.Format("{0}&lt;{1}&gt;", FieldType.Name.Substring(0, FieldType.Name.IndexOf('`')), String.Join(", ", FieldType.GenericTypeArguments.Select(x => GetPrettyTypeName(x))));
+				return String.Format("{0}&lt;{1}&gt;", FieldType.Name[..FieldType.Name.IndexOf('`')], String.Join(", ", FieldType.GenericTypeArguments.Select(x => GetPrettyTypeName(x))));
 			}
 			else
 			{

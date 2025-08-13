@@ -27,7 +27,7 @@ namespace UnrealBuildTool.Matchers
 			Match? match;
 			if (cursor.TryMatch(s_warningCodePattern, out match))
 			{
-				string prefix = cursor.CurrentLine!.Substring(0, match.Index);
+				string prefix = cursor.CurrentLine![..match.Index];
 
 				Match fileOrToolMatch = s_fileOrToolPattern.Match(prefix);
 				if (fileOrToolMatch.Success)

@@ -295,7 +295,7 @@ namespace UnrealBuildTool
 					int PlatformEndOffset = Location.FullName.IndexOf(Path.DirectorySeparatorChar, PlatformOffset);
 					if (PlatformEndOffset != -1)
 					{
-						string PlatformName = Location.FullName.Substring(PlatformOffset, PlatformEndOffset - PlatformOffset);
+						string PlatformName = Location.FullName[PlatformOffset..PlatformEndOffset];
 						return FileReference.Combine(BaseDir, "Intermediate", "Build", PlatformName, "ActionHistory.bin");
 					}
 				}
@@ -318,7 +318,7 @@ namespace UnrealBuildTool
 							}
 							if (Idx == 2)
 							{
-								return FileReference.Combine(BaseDir, Location.FullName.Substring(NameOffset, EndOffset - NameOffset), "ActionHistory.bin");
+								return FileReference.Combine(BaseDir, Location.FullName[NameOffset..EndOffset], "ActionHistory.bin");
 							}
 						}
 					}

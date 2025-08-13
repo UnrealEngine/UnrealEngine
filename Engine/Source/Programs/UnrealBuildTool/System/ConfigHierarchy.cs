@@ -584,7 +584,7 @@ namespace UnrealBuildTool
 		{
 			if (Text.EndsWith("f"))
 			{
-				return Single.TryParse(Text.Substring(0, Text.Length - 1), out Value);
+				return Single.TryParse(Text[..^1], out Value);
 			}
 			else
 			{
@@ -602,7 +602,7 @@ namespace UnrealBuildTool
 		{
 			if (Text.EndsWith("f"))
 			{
-				return Double.TryParse(Text.Substring(0, Text.Length - 1), out Value);
+				return Double.TryParse(Text[..^1], out Value);
 			}
 			else
 			{
@@ -1458,7 +1458,7 @@ namespace UnrealBuildTool
 				return new Dictionary<string, string>();
 			}
 			// strip ()
-			Input = Input.Substring(1, Input.Length - 2);
+			Input = Input[1..^1];
 
 			List<string> Props = new List<string>();
 
@@ -1472,19 +1472,19 @@ namespace UnrealBuildTool
 				// comma first? easy
 				if (NextComma != -1 && NextComma < NextQuote)
 				{
-					Props.Add(Input.Substring(TokenStart, NextComma - TokenStart));
+					Props.Add(Input[TokenStart..NextComma]);
 					TokenStart = NextComma + 1;
 				}
 				// comma but no quotes
 				else if (NextComma != -1 && NextQuote == -1)
 				{
-					Props.Add(Input.Substring(TokenStart, NextComma - TokenStart));
+					Props.Add(Input[TokenStart..NextComma]);
 					TokenStart = NextComma + 1;
 				}
 				// neither found, use the rest
 				else if (NextComma == -1 && NextQuote == -1)
 				{
-					Props.Add(Input.Substring(TokenStart));
+					Props.Add(Input[TokenStart..]);
 					break;
 				}
 				// quote first? look for quote after
@@ -1495,7 +1495,7 @@ namespace UnrealBuildTool
 					if (NextQuote + 1 == StrLen)
 					{
 						// use the rest of the string
-						Props.Add(Input.Substring(TokenStart));
+						Props.Add(Input[TokenStart..]);
 						break;
 					}
 					// it's expected that the following character is a comma, if not, give up
@@ -1523,8 +1523,8 @@ namespace UnrealBuildTool
 					continue;
 				}
 
-				string Key = Prop.Substring(0, Equals);
-				string Value = Prop.Substring(Equals + 1);
+				string Key = Prop[..Equals];
+				string Value = Prop[(Equals + 1)..];
 				// trim off any quotes around the entire value
 				Value = Value.Trim(" \"".ToCharArray());
 				Key = Key.Trim(" ".ToCharArray());
