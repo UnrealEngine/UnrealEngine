@@ -90,7 +90,7 @@ mu::Ptr<mu::NodeImage> GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutab
 
 	UCustomizableObjectNode* Node = CastChecked<UCustomizableObjectNode>(Pin->GetOwningNode());
 
-	FGeneratedKey Key(static_cast<void*>(&GenerateMutableSourceImage), *Pin, *Node, GenerationContext, true); // Static cast to void required on some compilers.
+	FGeneratedKey Key(reinterpret_cast<void*>(&GenerateMutableSourceImage), *Pin, *Node, GenerationContext, true); // Reinterpret cast to void required on some compilers.
 	Key.ReferenceTextureSize = ReferenceTextureSize;
 	
 	if (const FGeneratedData* Generated = GenerationContext.Generated.Find(Key))
