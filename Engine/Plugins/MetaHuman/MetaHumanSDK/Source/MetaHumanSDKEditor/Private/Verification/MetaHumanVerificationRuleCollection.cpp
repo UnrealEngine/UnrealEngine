@@ -30,7 +30,8 @@ UMetaHumanAssetReport* UMetaHumanVerificationRuleCollection::ApplyAllRules(const
 		if (Target)
 		{
 			FScopedSlowTask RulesTask(Rules.Num(), LOCTEXT("RulesProgressMessage", "Applying verification rules."));
-			RulesTask.MakeDialog();
+			const float Delay = 2.0f;
+			RulesTask.MakeDialogDelayed(Delay);
 			Report->SetSubject(Target->GetName());
 			for (const TObjectPtr<UMetaHumanVerificationRuleBase>& Rule : Rules)
 			{
