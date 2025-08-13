@@ -65,7 +65,7 @@ struct FSelectionDeltaChange
 		ChangedCurves.Shrink();
 		for (TPair<FCurveModelID, FCurveSelectionDeltaChange>& Pair : ChangedCurves)
 		{
-			ChangedCurves.Shrink();
+			Pair.Value.Shrink();
 		}
 	}
 };
