@@ -311,7 +311,10 @@ void FMediaProfileEditor::CloseAllMediaSources()
 {
 	for (int32 Index = 0; Index < MediaProfileBeingEdited->NumMediaSources(); ++Index)
 	{
-		MediaProfileBeingEdited->GetPlaybackManager()->CloseSourceFromIndex(Index);
+		UMediaProfilePlaybackManager::FCloseSourceArgs Args;
+		Args.Consumer = this;
+		
+		MediaProfileBeingEdited->GetPlaybackManager()->CloseSourceFromIndex(Index, Args);
 	}
 }
 
@@ -606,8 +609,12 @@ void FMediaProfileEditor::OnMediaItemDeleted(UClass* InMediaType, int32 InMediaI
 {
 	if (InMediaType->IsChildOf<UMediaSource>())
 	{
-		constexpr bool bDestroyMediaPlayer = true;
-		MediaProfileBeingEdited->GetPlaybackManager()->CloseSourceFromIndex(InMediaItemIndex, bDestroyMediaPlayer);
+		UMediaProfilePlaybackManager::FCloseSourceArgs Args;
+		Args.Consumer = this;
+		Args.bDestroyMediaPlayer = true;
+		Args.bForceClose = true;
+		
+		MediaProfileBeingEdited->GetPlaybackManager()->CloseSourceFromIndex(InMediaItemIndex, Args);
 	}
 	else if (InMediaType->IsChildOf<UMediaOutput>())
 	{

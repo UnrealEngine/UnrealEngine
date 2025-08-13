@@ -53,14 +53,7 @@ void UCameraImageCenterAlgoManual::Activate()
 		return;
 	}
 
-	// Cache the render target size to use when calculating the fine adjustments
-	UTextureRenderTarget2D* RenderTarget = StepsController->GetRenderTarget();
-	if (!RenderTarget)
-	{
-		return;
-	}
-
-	RenderTargetSize = FIntPoint(RenderTarget->SizeX, RenderTarget->SizeY);
+	RenderTargetSize = StepsController->GetMediaOverlayResolution();
 
 	const FLensFileEvaluationInputs EvalInputs = StepsController->GetLensFileEvaluationInputs();
 	if (!EvalInputs.bIsValid)

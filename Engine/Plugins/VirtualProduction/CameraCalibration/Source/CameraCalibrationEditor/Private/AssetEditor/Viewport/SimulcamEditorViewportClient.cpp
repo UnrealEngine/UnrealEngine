@@ -1,133 +1,167 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AssetEditor/Viewport/SimulcamEditorViewportClient.h"
-#include "AssetEditor/SSimulcamViewport.h"
-#include "AssetEditor/Viewport/SSimulcamEditorViewport.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
-#include "Engine/Texture2D.h"
 #include "Editor/UnrealEdEngine.h"
-#include "EngineModule.h"
-#include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ImageUtils.h"
+#include "SceneView.h"
 #include "Slate/SceneViewport.h"
-#include "Texture2DPreview.h"
 #include "TextureResource.h"
-#include "UnrealEdGlobals.h"
+#include "Camera/CameraActor.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
-
-FSimulcamEditorViewportClient::FSimulcamEditorViewportClient(const TSharedRef<SSimulcamViewport>& InSimulcamViewport, const TSharedRef<SSimulcamEditorViewport>& InSimulcamEditorViewport, const bool bInWithZoom, const bool bInWithPan)
-	: SimulcamViewportWeakPtr(InSimulcamViewport)
-	, SimulcamEditorViewportWeakPtr(InSimulcamEditorViewport)
+FSimulcamEditorViewportClient::FSimulcamEditorViewportClient(TSharedPtr<FSimulcamViewportElementsProvider> InElementsProvider, const bool bInWithZoom, const bool bInWithPan)
+	: FLevelEditorViewportClient(nullptr)
+	, ElementsProvider(InElementsProvider)
 	, bWithZoom(bInWithZoom)
 	, bWithPan(bInWithPan)
 {
+	bIsRealtime = true;
+
+	VisibilityDelegate.BindLambda([] {return true; });
+
+	EngineShowFlags = ESFIM_Game;
+	EngineShowFlags.SetFog(false);
+	
+	FSoftObjectPath CropToViewRectMaterialPath("/CameraCalibration/Materials/M_CropToViewRect.M_CropToViewRect");
+	if (UMaterialInterface* CropToViewRectMaterial = Cast<UMaterialInterface>(CropToViewRectMaterialPath.TryLoad()))
+	{
+		CropToViewRectMaterialInstance = TStrongObjectPtr<UMaterialInstanceDynamic>(UMaterialInstanceDynamic::Create(CropToViewRectMaterial, nullptr));
+	}
 }
 
-void FSimulcamEditorViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
+void FSimulcamEditorViewportClient::Tick(float DeltaSeconds)
 {
-	if (!SimulcamViewportWeakPtr.IsValid() || !SimulcamEditorViewportWeakPtr.IsValid())
+	ACameraActor* ViewActor = ElementsProvider.IsValid() ? ElementsProvider.Pin()->GetCameraActor() : nullptr;
+	SetActorLock(ViewActor);
+	
+	FLevelEditorViewportClient::Tick(DeltaSeconds);
+
+	// FLevelEditorViewportClient will update the post-process blends from the controlling actor every tick,
+	// so append the crop to view rect pass afterward
+	FPostProcessSettings CropToViewRectPPSettings;
+	CropToViewRectPPSettings.AddBlendable(CropToViewRectMaterialInstance.Get(), 1.0f);
+	
+	ControllingActorExtraPostProcessBlends.Add(CropToViewRectPPSettings);
+	ControllingActorExtraPostProcessBlendWeights.Add(1.0f);
+}
+
+void FSimulcamEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
+{	
+	UTexture* OverrideTexture = ElementsProvider.IsValid() ? ElementsProvider.Pin()->GetOverrideTexture() : nullptr;
+	if (OverrideTexture && OverrideTexture->GetResource())
 	{
-		return;
-	}
-
-	Canvas->Clear(FLinearColor::Black);
-
-	UTexture* Texture = SimulcamViewportWeakPtr.Pin()->GetTexture();
-	if (!Texture)
-	{
-		return;
-	}
-
-	SimulcamEditorViewportWeakPtr.Pin()->CacheEffectiveTextureSize();
-
-	if (SimulcamEditorViewportWeakPtr.Pin()->GetCustomZoomLevel() <= 0)
-	{
-		SimulcamEditorViewportWeakPtr.Pin()->SetCustomZoomLevel(-1);
-	}
-
-	// Figure out the size we need
-	FVector2D TextureSize = SimulcamEditorViewportWeakPtr.Pin()->CalculateTextureDimensions();
-
-	constexpr float MipLevel = 0;
-	constexpr float LayerIndex = 0;
-	constexpr float SliceIndex = 0;
-
-	TRefCountPtr<FBatchedElementParameters> BatchedElementParameters;
-	BatchedElementParameters = new FBatchedElementTexture2DPreviewParameters(MipLevel, LayerIndex, SliceIndex, false, false, false, false, false, false);
-
-	if (Texture->GetResource() != nullptr)
-	{
-		FCanvasTileItem TileItem(CurrentTexturePosition, Texture->GetResource(), TextureSize, FLinearColor::White);
-		TileItem.BlendMode = ESimpleElementBlendMode::SE_BLEND_Opaque;
-		TileItem.BatchedElementParameters = BatchedElementParameters;
+		ViewportSize = FVector2D(InViewport->GetSizeXY());
+		
+		const FVector2D TextureSize(OverrideTexture->GetSurfaceWidth(), OverrideTexture->GetSurfaceHeight());
+		const float RawZoom = GetCurrentZoom();
+		const float TextureScale = FMath::Min(ViewportSize.X / TextureSize.X, ViewportSize.Y / TextureSize.Y);
+		const FVector2D TextureOffset = 0.5 * (ViewportSize - TextureSize * TextureScale);
+		
+		FCanvasTileItem TileItem(TextureOffset * RawZoom - ViewportSize * RawZoom * ViewRect.Min, OverrideTexture->GetResource(), TextureSize * TextureScale * RawZoom, FLinearColor::White);
+		TileItem.BlendMode = ESimpleElementBlendMode::SE_BLEND_Translucent;
 		Canvas->DrawItem(TileItem);
+		return;
+	}
+	
+	PreDraw(InViewport, Canvas);
+	FEditorViewportClient::Draw(InViewport, Canvas);
+}
+
+void FSimulcamEditorViewportClient::Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI)
+{
+	FLevelEditorViewportClient::Draw(View, PDI);
+}
+
+void FSimulcamEditorViewportClient::DrawCanvas(FViewport& InViewport, FSceneView& View, FCanvas& Canvas)
+{
+	TSharedPtr<FSimulcamViewportElementsProvider> PinnedElementsProvider = ElementsProvider.Pin();
+	if (!PinnedElementsProvider.IsValid())
+	{
+		return;
 	}
 
+	const FBox2D ConstrainedRect(FVector2D(View.UnscaledViewRect.Min), FVector2D(View.UnscaledViewRect.Max));
+	const float RawZoom = GetCurrentZoom();
+	
+	UTexture* MediaOverlayTexture = PinnedElementsProvider->GetMediaOverlayTexture();
+	if (MediaOverlayTexture && MediaOverlayTexture->GetResource())
+	{
+		const FLinearColor Color = FLinearColor::White * PinnedElementsProvider->GetMediaOverlayOpacity();
+
+		MediaOverlayTexturePosition = ConstrainedRect.Min * (1.0 - RawZoom) + MediaOverlayTextureOffset * RawZoom - ConstrainedRect.GetSize() * RawZoom * ViewRect.Min;
+		
+		FCanvasTileItem TileItem(MediaOverlayTexturePosition, MediaOverlayTexture->GetResource(), MediaOverlayTextureScaledSize * RawZoom, Color);
+		TileItem.BlendMode = ESimpleElementBlendMode::SE_BLEND_Translucent;
+		Canvas.DrawItem(TileItem);
+	}
+	
+	UMaterialInterface* ToolOverlayMaterial = PinnedElementsProvider->GetToolOverlayMaterial();
+	if (ToolOverlayMaterial && ToolOverlayMaterial->GetRenderProxy())
+	{
+		FCanvasTileItem TileItem(MediaOverlayTexturePosition, ToolOverlayMaterial->GetRenderProxy(), MediaOverlayTextureScaledSize * RawZoom);
+		TileItem.BlendMode = ESimpleElementBlendMode::SE_BLEND_Translucent;
+		Canvas.DrawItem(TileItem);
+	}
+
+	UMaterialInterface* UserOverlayMaterial = PinnedElementsProvider->GetUserOverlayMaterial();
+	if (UserOverlayMaterial && UserOverlayMaterial->GetRenderProxy())
+	{
+		FCanvasTileItem TileItem(MediaOverlayTexturePosition, UserOverlayMaterial->GetRenderProxy(), MediaOverlayTextureScaledSize * RawZoom);
+		TileItem.BlendMode = ESimpleElementBlendMode::SE_BLEND_Translucent;
+		Canvas.DrawItem(TileItem);
+	}
+
+	// Draw black bars to cover up areas of the overlay textures that extend beyond the bounds of the unscaled view rect
+	if (ConstrainedRect.Min.X > 0.0)
+	{
+		FCanvasTileItem LeftBar(FVector2D::ZeroVector, GBlackTexture, FVector2D(ConstrainedRect.Min.X, ViewportSize.Y), FLinearColor::White);
+		Canvas.DrawItem(LeftBar);
+	}
+	
+	if (ConstrainedRect.Max.X < ViewportSize.X)
+	{
+		FCanvasTileItem RightBar(FVector2D(ConstrainedRect.Max.X, 0.0), GBlackTexture, FVector2D(ViewportSize.X - ConstrainedRect.Max.X, ViewportSize.Y), FLinearColor::White);
+		Canvas.DrawItem(RightBar);
+	}
+		
+	if (ConstrainedRect.Min.Y > 0.0)
+	{
+		FCanvasTileItem TopBar(FVector2D::ZeroVector, GBlackTexture, FVector2D(ViewportSize.X, ConstrainedRect.Min.Y), FLinearColor::White);
+		Canvas.DrawItem(TopBar);
+	}
+	
+	if (ConstrainedRect.Max.Y < ViewportSize.Y)
+	{
+		FCanvasTileItem BottomBar(FVector2D(0.0, ConstrainedRect.Max.Y), GBlackTexture, FVector2D(ViewportSize.X, ViewportSize.Y - ConstrainedRect.Max.Y), FLinearColor::White);
+		Canvas.DrawItem(BottomBar);
+	}
+	
 	// If the user is current doing a marquee select, draw the marquee selection box
 	if (bIsMarqueeSelecting)
 	{
 		FCanvasBoxItem BoxItem(SelectionStartCanvas, SelectionBoxSize);
-		Canvas->DrawItem(BoxItem);
+		Canvas.DrawItem(BoxItem);
 	}
 }
 
-void FSimulcamEditorViewportClient::MouseMove(FViewport* Viewport, int32 X, int32 Y)
+void FSimulcamEditorViewportClient::MouseMove(FViewport* InViewport, int32 X, int32 Y)
 {
 	MousePosition = FIntPoint(X, Y);
 }
 
-void FSimulcamEditorViewportClient::ZoomOnPoint(FViewport* Viewport, FIntPoint InPoint, TFunction<void()> ZoomFunction)
-{
-	double CurrentZoom = SimulcamEditorViewportWeakPtr.Pin()->GetCustomZoomLevel();
-
-	ZoomFunction();
-
-	double NewZoom = SimulcamEditorViewportWeakPtr.Pin()->GetCustomZoomLevel();
-	FIntPoint ViewportSize = Viewport->GetSizeXY();
-
-	FVector2D TextureSize = SimulcamEditorViewportWeakPtr.Pin()->CalculateTextureDimensions();
-
-	if (TextureSize.IsNearlyZero())
-	{
-		return;
-	}
-
-	float XPercent = (InPoint.X - CurrentTexturePosition.X) / TextureSize.X;
-	float YPercent = (InPoint.Y - CurrentTexturePosition.Y) / TextureSize.Y;
-
-	CurrentTexturePosition.X = InPoint.X - (XPercent * (TextureSize.X * NewZoom / CurrentZoom));
-	CurrentTexturePosition.Y = InPoint.Y - (YPercent * (TextureSize.Y * NewZoom / CurrentZoom));
-}
-
-void FSimulcamEditorViewportClient::ZoomTowardsFit(FViewport* Viewport)
-{
-	double MinZoomLevel = SimulcamEditorViewportWeakPtr.Pin()->GetMinZoomLevel();
-
-	SimulcamEditorViewportWeakPtr.Pin()->ZoomOut();
-
-	double CurrentZoom = SimulcamEditorViewportWeakPtr.Pin()->GetCustomZoomLevel();
-	FIntPoint ViewportSize = Viewport->GetSizeXY();
-
-	FVector2D WantedTexturePosition = SimulcamEditorViewportWeakPtr.Pin()->GetFitPosition();
-
-	if (CurrentZoom >= MinZoomLevel)
-	{
-		double Gradient = 1.0f / ((CurrentZoom - MinZoomLevel) / SSimulcamEditorViewport::ZoomStep);
-		CurrentTexturePosition = FMath::Lerp(CurrentTexturePosition, WantedTexturePosition, FMath::Clamp(Gradient, 0.0, 1.0));
-	}
-}
-
 bool FSimulcamEditorViewportClient::InputKey(const FInputKeyEventArgs& InEventArgs)
 {
+	TSharedPtr<FSimulcamViewportElementsProvider> PinnedElementsProvider = ElementsProvider.Pin();
+	if (!PinnedElementsProvider.IsValid())
+	{
+		return false;
+	}
+	
 	if (InEventArgs.Event == IE_Pressed)
 	{
-		if (!SimulcamEditorViewportWeakPtr.IsValid())
-		{
-			return false;
-		}
-
 		const bool bIsCtrlDown = FSlateApplication::Get().GetPlatformApplication()->GetModifierKeys().IsControlDown();
 		const bool bIsAltDown = FSlateApplication::Get().GetPlatformApplication()->GetModifierKeys().IsAltDown();
 
@@ -137,14 +171,13 @@ bool FSimulcamEditorViewportClient::InputKey(const FInputKeyEventArgs& InEventAr
 
 		if (InEventArgs.Key == EKeys::LeftMouseButton || InEventArgs.Key == EKeys::MiddleMouseButton || InEventArgs.Key == EKeys::RightMouseButton)
 		{
-			const FGeometry& MyGeometry = SimulcamEditorViewportWeakPtr.Pin()->GetTickSpaceGeometry();
 			// check if we are under the viewport, otherwise the capture system will blindly trigger the PointerEvent
 			if (LocalMouse.ComponentwiseAllGreaterOrEqual(FVector2D(0, 0)) &&
-				LocalMouse.ComponentwiseAllLessThan(MyGeometry.GetAbsoluteSize()))
+				LocalMouse.ComponentwiseAllLessThan(InEventArgs.Viewport->GetSizeXY()))
 			{
 				// create fake geometry and mouseposition
-				const FVector2D FakeMousePosition = GetTexturePosition();
-				const FIntPoint TextureSize = GetTextureSize();
+				const FVector2D FakeMousePosition = GetMousePositionInMediaOverlaySpace();
+				const FIntPoint TextureSize = MediaOverlayTextureRawSize;
 
 				// check for meaningful position
 				if (FakeMousePosition.X >= 0 && FakeMousePosition.Y >= 0 && FakeMousePosition.X < TextureSize.X && FakeMousePosition.Y < TextureSize.Y)
@@ -170,7 +203,7 @@ bool FSimulcamEditorViewportClient::InputKey(const FInputKeyEventArgs& InEventAr
 							0,
 							FSlateApplication::Get().GetPlatformApplication()->GetModifierKeys());
 
-						SimulcamEditorViewportWeakPtr.Pin()->OnViewportClicked(FakeGeometry, PointerEvent);
+						PinnedElementsProvider->OnViewportClicked(FakeGeometry, PointerEvent);
 					}
 				}
 			}
@@ -180,32 +213,24 @@ bool FSimulcamEditorViewportClient::InputKey(const FInputKeyEventArgs& InEventAr
 		{
 			if (InEventArgs.Key == EKeys::MouseScrollUp || (InEventArgs.Key == EKeys::Add && bIsCtrlDown))
 			{
-				ZoomOnPoint(InEventArgs.Viewport, MousePosition, [this] {SimulcamEditorViewportWeakPtr.Pin()->ZoomIn(); });
+				ChangeZoom(InEventArgs.Viewport, MousePosition, ZoomIncrement);
 				return true;
 			}
 
 			if (InEventArgs.Key == EKeys::MouseScrollDown || (InEventArgs.Key == EKeys::Subtract && bIsCtrlDown))
-			{	
-				FVector2D TextureSize = SimulcamEditorViewportWeakPtr.Pin()->CalculateTextureDimensions();
-				if (!bIsCtrlDown && (CurrentTexturePosition.X > 0 || (TextureSize.X + CurrentTexturePosition.X) < InEventArgs.Viewport->GetSizeXY().X || CurrentTexturePosition.Y > 0 || (TextureSize.Y + CurrentTexturePosition.Y) < InEventArgs.Viewport->GetSizeXY().Y))
-				{
-					ZoomTowardsFit(InEventArgs.Viewport);
-				}
-				else
-				{
-					ZoomOnPoint(InEventArgs.Viewport, MousePosition, [this] {SimulcamEditorViewportWeakPtr.Pin()->ZoomOut(); });
-				}
+			{
+				ChangeZoom(InEventArgs.Viewport, MousePosition, -ZoomIncrement);
 				return true;
 			}
 
 			if ((InEventArgs.Key == EKeys::Zero || InEventArgs.Key == EKeys::NumPadZero) && bIsCtrlDown)
 			{
-				ZoomToFit(InEventArgs.Viewport);
+				ResetZoom();
 				return true;
 			}
 		}
 
-		return SimulcamViewportWeakPtr.Pin()->OnViewportInputKey(InEventArgs.Key, InEventArgs.Event);
+		return PinnedElementsProvider->OnViewportInputKey(InEventArgs.Key, InEventArgs.Event);
 	}
 	else if (InEventArgs.Event == IE_Released)
 	{
@@ -215,80 +240,180 @@ bool FSimulcamEditorViewportClient::InputKey(const FInputKeyEventArgs& InEventAr
 			bIsMarqueeSelecting = false;
 
 			// Calculate where the selection ended in texture coordinates based on the latest selection box size
-			const double CurrentZoom = SimulcamEditorViewportWeakPtr.Pin()->GetCustomZoomLevel();
+			const double CurrentZoom = GetCurrentZoom() * MediaOverlayTextureScale;
 			FVector2D SelectionEndTexture = (SelectionStartTexture + (SelectionBoxSize / CurrentZoom));
 
 			// Clamp end position to the texture size
-			const FIntPoint TextureSize = GetTextureSize();
+			const FIntPoint TextureSize = MediaOverlayTextureRawSize;
 			SelectionEndTexture.X = FMath::Clamp(SelectionEndTexture.X, 0, TextureSize.X);
 			SelectionEndTexture.Y = FMath::Clamp(SelectionEndTexture.Y, 0, TextureSize.Y);
 
 			const FVector2D TopLeftPoint = FIntPoint(FMath::Min(SelectionStartTexture.X, SelectionEndTexture.X), FMath::Min(SelectionStartTexture.Y, SelectionEndTexture.Y));
 			const FVector2D BottomRightPoint = FIntPoint(FMath::Max(SelectionStartTexture.X, SelectionEndTexture.X), FMath::Max(SelectionStartTexture.Y, SelectionEndTexture.Y));
 
-			SimulcamViewportWeakPtr.Pin()->OnMarqueeSelect(TopLeftPoint, BottomRightPoint);
+			PinnedElementsProvider->OnMarqueeSelect(TopLeftPoint, BottomRightPoint);
 		}
 
-		return SimulcamViewportWeakPtr.Pin()->OnViewportInputKey(InEventArgs.Key, InEventArgs.Event);
+		return PinnedElementsProvider->OnViewportInputKey(InEventArgs.Key, InEventArgs.Event);
 	}
 	else if (InEventArgs.Event == IE_Repeat)
 	{
-		return SimulcamViewportWeakPtr.Pin()->OnViewportInputKey(InEventArgs.Key, InEventArgs.Event);
+		return PinnedElementsProvider->OnViewportInputKey(InEventArgs.Key, InEventArgs.Event);
 	}
 
 	return false;
 }
 
-void FSimulcamEditorViewportClient::OnViewportResized(FViewport* InViewport, uint32 InParams)
+float FSimulcamEditorViewportClient::GetCurrentZoom() const
 {
-	if (!SimulcamEditorViewportWeakPtr.IsValid())
+	return 1.0 / GetCurrentInvZoom();
+}
+
+float FSimulcamEditorViewportClient::GetCurrentInvZoom() const
+{
+	return ViewRect.Max.X - ViewRect.Min.X;
+}
+
+float FSimulcamEditorViewportClient::GetMediaOverlayScale() const
+{
+	return GetCurrentZoom() * MediaOverlayTextureScale;
+}
+
+#define SAFE_DIVIDE(Dividend, Divisor, Default) (Divisor != 0.0f) ? (Dividend / Divisor) : Default
+
+void FSimulcamEditorViewportClient::PreDraw(FViewport* InViewport, FCanvas* Canvas)
+{
+	TSharedPtr<FSimulcamViewportElementsProvider> PinnedElementsProvider = ElementsProvider.Pin();
+	if (!PinnedElementsProvider.IsValid())
 	{
 		return;
 	}
 
-	if (SimulcamEditorViewportWeakPtr.Pin()->GetViewport()->GetViewport() == InViewport)
+	bool bViewportSizeChanged = false;
+	if (ViewportSize != InViewport->GetSizeXY())
 	{
-		FIntPoint NewViewportSize = InViewport->GetSizeXY();
-		if (NewViewportSize != CurrentViewportSize)
+		ViewportSize = InViewport->GetSizeXY();
+		bViewportSizeChanged = true;
+	}
+	
+	if (UTexture* MediaOverlayTexture = PinnedElementsProvider->GetMediaOverlayTexture())
+	{
+		const FIntPoint TextureSize = FIntPoint(MediaOverlayTexture->GetSurfaceWidth(), MediaOverlayTexture->GetSurfaceHeight());
+		bool bOverlayTextureSizeChanged = false;
+		if (TextureSize != MediaOverlayTextureRawSize)
 		{
-			ZoomToFit(InViewport);
-			CurrentViewportSize = NewViewportSize;
+			MediaOverlayTextureRawSize = TextureSize;
+			bOverlayTextureSizeChanged = true;
 		}
+
+		if (bViewportSizeChanged || bOverlayTextureSizeChanged)
+		{
+			MediaOverlayTextureScale = FMath::Min(SAFE_DIVIDE(ViewportSize.X, MediaOverlayTextureRawSize.X, 1.0f), SAFE_DIVIDE(ViewportSize.Y, MediaOverlayTextureRawSize.Y, 1.0f));
+			MediaOverlayTextureScaledSize = FVector2D(MediaOverlayTextureRawSize) * MediaOverlayTextureScale;
+			MediaOverlayTextureOffset = 0.5 * (ViewportSize - MediaOverlayTextureScaledSize);
+
+			ResetZoom();
+		}
+	}
+	else
+	{
+		MediaOverlayTextureRawSize = FIntPoint::ZeroValue;
+		MediaOverlayTextureScale = 1.0f;
+		MediaOverlayTextureScaledSize = FVector2D::ZeroVector;
+		MediaOverlayTextureOffset = FVector2D::ZeroVector;
+	}
+	
+	const float ViewportAspectRatio = SAFE_DIVIDE(ViewportSize.X, ViewportSize.Y, 1.0f);
+	const float CGAspectRatio = bUseControllingActorViewInfo ? ControllingActorViewInfo.AspectRatio : ViewportAspectRatio;
+	const float FilmbackAspectRatio = PinnedElementsProvider->GetCameraFeedAspectRatio();
+	const float MediaOverlayAspectRatio = SAFE_DIVIDE(MediaOverlayTextureScaledSize.X, MediaOverlayTextureScaledSize.Y, 1.0f);
+
+	// Compute the rectangle that the CG layer is intended to inhabit within the full viewport, as it will be aspect ratio constrained inside the media overlay texture
+	CGViewportSize = CGAspectRatio > MediaOverlayAspectRatio ?
+		FVector2D(MediaOverlayTextureScaledSize.X, SAFE_DIVIDE(MediaOverlayTextureScaledSize.X, CGAspectRatio, 0.0f)) :
+		FVector2D(MediaOverlayTextureScaledSize.Y * CGAspectRatio, MediaOverlayTextureScaledSize.Y);
+
+	// Need to modify the CG viewport size to match the aspect ratio of the viewport being rendered, as the viewport size is what determines the backbuffer
+	// size of the render
+	if (ViewportAspectRatio > CGAspectRatio)
+	{
+		CGViewportSize.X = CGViewportSize.Y * ViewportAspectRatio;
+	}
+	else
+	{
+		CGViewportSize.Y = SAFE_DIVIDE(CGViewportSize.X, ViewportAspectRatio, 0.0f);
+	}
+
+	if (FilmbackAspectRatio < CGAspectRatio)
+	{
+		CGViewportSize.X *= SAFE_DIVIDE(FilmbackAspectRatio, CGAspectRatio, 0.0f);
+	}
+	else
+	{
+		CGViewportSize.Y *= SAFE_DIVIDE(CGAspectRatio, FilmbackAspectRatio, 0.0f);
+	}
+	
+	// TODO: Ideally we would want to unconstrain the aspect ratio so that we can make full use of the viewport's space. However, any change to the aspect ratio
+	// here will change how lens distortion gets applied to the CG image, as the UV coordinates will change as the aspect ratio changes. In theory, this could be
+	// mitigated by something like asymmetric overscan, but the lens distortion scene view extension has not been updated to account for asymmetric overscan yet.
+	//ControllingActorViewInfo.bConstrainAspectRatio = false;
+	//ControllingActorViewInfo.AspectRatioAxisConstraint = ViewportAspectRatio > CGAspectRatio ? EAspectRatioAxisConstraint::AspectRatio_MaintainYFOV : EAspectRatioAxisConstraint::AspectRatio_MaintainXFOV;
+	
+	if (CropToViewRectMaterialInstance.IsValid())
+	{
+		// If the CG viewport size is zero, assume that either the media texture size is zero/invalid or an aspect ratio is invalid. Either way, skip
+		// setting the view rect and bounds in the crop material so that a normal viewport is rendered
+		if (CGViewportSize.IsNearlyZero())
+		{
+			CropToViewRectMaterialInstance->ClearParameterValues();
+			return;
+		}
+		
+		float Overscan = 1.0f;
+		if (ElementsProvider.IsValid())
+		{
+			if (ACameraActor* Camera = ElementsProvider.Pin()->GetCameraActor())
+			{
+				Overscan = Camera->GetCameraComponent()->Overscan + 1.0f;
+			}
+		}
+
+		// Compute the view rect from the CG viewport size and the current zoom/pan
+		const FBox2D CGViewRect((ViewRect.Min - 0.5) * ViewportSize / CGViewportSize + 0.5, (ViewRect.Max - 0.5) * ViewportSize / CGViewportSize + 0.5);
+		
+		// In order to crop and scale a distorted camera render that includes overscan, we must convert the view rect to overscanned coordinates,
+		// and also add a bit of overscan since the render pipeline will crop the overscan as the very last thing after post process materials are processed.
+		// For posterity, the equation below is derived from combining the overscan scaling equation (rect = (rect - center) * overscan + center) with
+		// the equation to transform to overscanned coordinate space (rect = (rect - 0.5) / overscan + 0.5)
+		const FBox2D OverscannedViewRect = CGViewRect.ShiftBy((CGViewRect.GetCenter() - 0.5) * (1.0 / Overscan - 1.0));
+		
+		// Similarly to above, if the CG viewport is being inset at a smaller size than the whole viewport, we need to manually crop out the overscan as it will be too inset
+		// for the crop post process pass to crop it out
+		const FBox2D OverscanBounds(-FVector2D(0.5, 0.5) / Overscan + 0.5, FVector2D(0.5, 0.5) / Overscan + 0.5);
+		
+		CropToViewRectMaterialInstance->SetVectorParameterValue("ViewRect", FVector4(OverscannedViewRect.Min.X, OverscannedViewRect.Min.Y, OverscannedViewRect.Max.X, OverscannedViewRect.Max.Y));
+		CropToViewRectMaterialInstance->SetVectorParameterValue("ViewBounds", FVector4(OverscanBounds.Min.X, OverscanBounds.Min.Y, OverscanBounds.Max.X, OverscanBounds.Max.Y));
 	}
 }
 
-void FSimulcamEditorViewportClient::OnTextureResized()
+FVector2D FSimulcamEditorViewportClient::GetMousePositionInMediaOverlaySpace() const
 {
-	if (TSharedPtr<SSimulcamEditorViewport> SimulcamEditorViewport = SimulcamEditorViewportWeakPtr.Pin())
-	{
-		if (FViewport* Viewport = SimulcamEditorViewport->GetViewport()->GetViewport())
-		{
-			ZoomToFit(Viewport);
-		}
-	}
+	return (FVector2D(MousePosition) - MediaOverlayTexturePosition) * GetCurrentInvZoom() / MediaOverlayTextureScale;
 }
 
-void FSimulcamEditorViewportClient::ZoomToFit(FViewport* InViewport)
+FVector2D FSimulcamEditorViewportClient::GetScaledMediaOverlayTextureSize() const
 {
-	if (SimulcamEditorViewportWeakPtr.IsValid())
-	{
-		SimulcamEditorViewportWeakPtr.Pin()->SetCustomZoomLevel(-1);
-		FVector2D TextureSize = SimulcamEditorViewportWeakPtr.Pin()->CalculateTextureDimensions();
-		if (!TextureSize.IsNearlyZero())
-		{
-			CurrentTexturePosition = FVector2D((InViewport->GetSizeXY().X - TextureSize.X) / 2.0f, (InViewport->GetSizeXY().Y - TextureSize.Y) / 2.0f);
-		}
-	}
+	return MediaOverlayTextureScaledSize * GetCurrentZoom();
 }
 
-bool FSimulcamEditorViewportClient::InputChar(FViewport* Viewport, int32 ControllerId, TCHAR Character)
+void FSimulcamEditorViewportClient::ResetZoom()
+{
+	ViewRect = FBox2D(FVector2D(0.0, 0.0), FVector2D(1.0, 1.0));
+}
+
+bool FSimulcamEditorViewportClient::InputChar(FViewport* InViewport, int32 ControllerId, TCHAR Character)
 {
 	if (!bWithZoom)
-	{
-		return false;
-	}
-
-	if (!SimulcamViewportWeakPtr.IsValid())
 	{
 		return false;
 	}
@@ -297,13 +422,13 @@ bool FSimulcamEditorViewportClient::InputChar(FViewport* Viewport, int32 Control
 
 	if (Character == TCHAR('+') && bIsCtrlDown)
 	{
-		ZoomOnPoint(Viewport, MousePosition, [this] {SimulcamEditorViewportWeakPtr.Pin()->ZoomIn(); });
+		ChangeZoom(InViewport, MousePosition, ZoomIncrement);
 		return true;
 	}
 
 	if (Character == TCHAR('-') && bIsCtrlDown)
 	{
-		ZoomOnPoint(Viewport, MousePosition, [this] {SimulcamEditorViewportWeakPtr.Pin()->ZoomOut(); });
+		ChangeZoom(InViewport, MousePosition, -ZoomIncrement);
 		return true;
 	}
 
@@ -313,35 +438,27 @@ bool FSimulcamEditorViewportClient::InputChar(FViewport* Viewport, int32 Control
 bool FSimulcamEditorViewportClient::InputAxis(const FInputKeyEventArgs& InEventArgs)
 {
 	const FKey& Key = InEventArgs.Key;
-	const float Delta = InEventArgs.AmountDepressed;
-	FViewport* Viewport = InEventArgs.Viewport;
+	const float MouseDelta = InEventArgs.AmountDepressed;
+	FViewport* InViewport = InEventArgs.Viewport;
 	
 	if (Key == EKeys::MouseX || Key == EKeys::MouseY)
 	{
-		if (ShouldUseMousePanning(Viewport))
+		if (ShouldUseMousePanning(InViewport))
 		{
-			if (Key == EKeys::MouseY && CanPanVertically(Viewport, Delta))
+			if (Key == EKeys::MouseY)
 			{
-				CurrentTexturePosition.Y -= Delta;
-
-				FVector2D TextureSize = SimulcamEditorViewportWeakPtr.Pin()->CalculateTextureDimensions();
-
-				CurrentTexturePosition.Y = FMath::Clamp(CurrentTexturePosition.Y, Viewport->GetSizeXY().Y - TextureSize.Y, 0.0f);
+				ViewRect = ViewRect.ShiftBy(FVector2D(0.0, GetClampedVerticalPanDelta(MouseDelta)));
 			}
-			else if (Key == EKeys::MouseX && CanPanHorizontally(Viewport, Delta))
+			else if (Key == EKeys::MouseX)
 			{
-				CurrentTexturePosition.X += Delta;
-
-				FVector2D TextureSize = SimulcamEditorViewportWeakPtr.Pin()->CalculateTextureDimensions();
-
-				CurrentTexturePosition.X = FMath::Clamp(CurrentTexturePosition.X, Viewport->GetSizeXY().X - TextureSize.X, 0.0f);
+				ViewRect = ViewRect.ShiftBy(FVector2D(GetClampedHorizontalPanDelta(MouseDelta), 0.0));
 			}
 		}
 
 		// Update the marquee selection box size based on the current mouse position
 		if (bIsMarqueeSelecting)
 		{
-			FVector2D LocalMouse = FVector2D(Viewport->GetMouseX(), Viewport->GetMouseY());
+			FVector2D LocalMouse = FVector2D(InViewport->GetMouseX(), InViewport->GetMouseY());
 			SelectionBoxSize = LocalMouse - SelectionStartCanvas;
 			ClampSelectionBoxSizeToTextureSize();
 		}
@@ -354,8 +471,8 @@ bool FSimulcamEditorViewportClient::InputAxis(const FInputKeyEventArgs& InEventA
 
 void FSimulcamEditorViewportClient::ClampSelectionBoxSizeToTextureSize()
 {
-	const FIntPoint TextureSize = GetTextureSize();
-	const double CurrentZoom = SimulcamEditorViewportWeakPtr.Pin()->GetCustomZoomLevel();
+	const FIntPoint TextureSize = MediaOverlayTextureRawSize;
+	const double CurrentZoom = GetCurrentZoom() * MediaOverlayTextureScale;
 
 	const FVector2D MinBoxSize = (FVector2D(0.0f, 0.0f) - SelectionStartTexture) * CurrentZoom;
 	const FVector2D MaxBoxSize = (FVector2D(TextureSize) - SelectionStartTexture) * CurrentZoom;
@@ -364,108 +481,144 @@ void FSimulcamEditorViewportClient::ClampSelectionBoxSizeToTextureSize()
 	SelectionBoxSize.Y = FMath::Clamp(SelectionBoxSize.Y, MinBoxSize.Y, MaxBoxSize.Y);
 }
 
-bool FSimulcamEditorViewportClient::ShouldUseMousePanning(FViewport* Viewport) const
+bool FSimulcamEditorViewportClient::ShouldUseMousePanning(FViewport* InViewport) const
 {
-	return bWithPan && SimulcamViewportWeakPtr.IsValid() && SimulcamViewportWeakPtr.Pin()->GetTexture() && Viewport->KeyState(EKeys::RightMouseButton);
+	return bWithPan && InViewport->KeyState(EKeys::RightMouseButton);
 }
 
-bool FSimulcamEditorViewportClient::CanPanHorizontally(FViewport* Viewport, float Direction) const
+float FSimulcamEditorViewportClient::GetClampedHorizontalPanDelta(float MouseDelta)
 {
-	FVector2D TextureSize = SimulcamEditorViewportWeakPtr.Pin()->CalculateTextureDimensions();
-	if (Direction < 0)
+	const float ViewportWidth = Viewport->GetSizeXY().X;
+	const float ScaledMouseDelta = MouseDelta / ViewportWidth;
+
+	// Mouse moved left, which means a pan to the right
+	if (MouseDelta < 0)
 	{
-		return (TextureSize.X + CurrentTexturePosition.X) > Viewport->GetSizeXY().X;
+		return FMath::Min(-ScaledMouseDelta, 1.0 - ViewRect.Max.X);
 	}
-	return CurrentTexturePosition.X < 0;
+
+	// Otherwise, mouse moved right, which means pan left
+	return FMath::Max(-ScaledMouseDelta, -ViewRect.Min.X);
 }
 
-bool FSimulcamEditorViewportClient::CanPanVertically(FViewport* Viewport, float Direction) const
+float FSimulcamEditorViewportClient::GetClampedVerticalPanDelta(float MouseDelta)
 {
-	FVector2D TextureSize = SimulcamEditorViewportWeakPtr.Pin()->CalculateTextureDimensions();
-	if (Direction > 0)
+	const float ViewportHeight = Viewport->GetSizeXY().Y;
+	const float ScaledMouseDelta = MouseDelta / ViewportHeight;
+
+	// Mouse moved up, which means a pan down
+	if (MouseDelta > 0)
 	{
-		return (TextureSize.Y + CurrentTexturePosition.Y) > Viewport->GetSizeXY().Y;
+		return FMath::Min(ScaledMouseDelta, 1.0 - ViewRect.Max.Y);
 	}
-	return CurrentTexturePosition.Y < 0;
+
+	// Otherwise, mouse moved down, which means pan up
+	return FMath::Max(ScaledMouseDelta, -ViewRect.Min.Y);
 }
 
-EMouseCursor::Type FSimulcamEditorViewportClient::GetCursor(FViewport* Viewport, int32 X, int32 Y)
+void FSimulcamEditorViewportClient::ChangeZoom(FViewport* InViewport, const FIntPoint& InMousePosition, float ZoomDelta)
 {
-	return ShouldUseMousePanning(Viewport) ? EMouseCursor::GrabHandClosed : EMouseCursor::Default;
+	const float CurrentZoom = GetCurrentZoom();
+	const float NewZoom = FMath::Clamp(CurrentZoom + ZoomDelta, 1.0, MaxZoom);
+	
+	ViewRect.Min = ViewRect.Min + FVector2D(InMousePosition) / FVector2D(InViewport->GetSizeXY()) * ( 1.0 / CurrentZoom - 1.0 / NewZoom);
+	ViewRect.Max = ViewRect.Min + 1.0 / NewZoom;
+
+	// Correct zoom rect back towards the 0-1 range in case the zoom change caused an overshoot
+	FVector2D Correction = FVector2D::ZeroVector;
+	if (ViewRect.Max.X > 1.0)
+	{
+		Correction.X = 1.0 - ViewRect.Max.X;
+	}
+	else if (ViewRect.Min.X < 0.0)
+	{
+		Correction.X = -ViewRect.Min.X;
+	}
+
+	if (ViewRect.Max.Y > 1.0)
+	{
+		Correction.Y = 1.0 - ViewRect.Max.Y;
+	}
+	else if (ViewRect.Min.Y < 0.0)
+	{
+		Correction.Y = -ViewRect.Min.Y;
+	}
+
+	ViewRect = ViewRect.ShiftBy(Correction);
+}
+
+EMouseCursor::Type FSimulcamEditorViewportClient::GetCursor(FViewport* InViewport, int32 X, int32 Y)
+{
+	return ShouldUseMousePanning(InViewport) ? EMouseCursor::GrabHandClosed : EMouseCursor::Default;
 }
 
 FText FSimulcamEditorViewportClient::GetDisplayedResolution() const
 {
-	if (!SimulcamEditorViewportWeakPtr.IsValid() || !SimulcamViewportWeakPtr.IsValid() || !SimulcamViewportWeakPtr.Pin()->HasValidTextureResource())
+	TSharedPtr<FSimulcamViewportElementsProvider> PinnedElementsProvider = ElementsProvider.Pin();
+	if (!PinnedElementsProvider.IsValid())
 	{
 		return FText::GetEmpty();
 	}
 
-	FVector2D TextureSize = SimulcamEditorViewportWeakPtr.Pin()->CalculateTextureDimensions();
-
-	const FVector2D TexturePosition = GetTexturePosition();
-	const double CurrentZoom = SimulcamEditorViewportWeakPtr.Pin()->GetCustomZoomLevel();
-
-	uint32 TextureHeight = 1;
-	uint32 TextureWidth = 1;
-	UTexture* Texture = SimulcamViewportWeakPtr.Pin()->GetTexture();
-
-	if (Texture && Texture->GetResource())
+	UTexture* Texture = PinnedElementsProvider->GetOverrideTexture();
+	const bool bIsOverrideTexture = Texture != nullptr;
+	
+	if (!bIsOverrideTexture)
 	{
-		TextureWidth = Texture->GetResource()->GetSizeX();
-		TextureHeight = Texture->GetResource()->GetSizeY();
+		Texture = PinnedElementsProvider->GetMediaOverlayTexture();
 	}
 
-	int32 TexturePositionX = TexturePosition.X;
-	if (TexturePositionX < 0)
+	if (!Texture)
 	{
-		TexturePositionX = 0;
-	}
-	else if (TexturePositionX > static_cast<int32>(TextureWidth))
-	{
-		TexturePositionX = TextureWidth;
+		return FText::GetEmpty();
 	}
 
-	int32 TexturePositionY = TexturePosition.Y;
-	if (TexturePositionY < 0)
+	FVector2D TextureSize;
+	FVector2D ScaledTextureSize;
+	float Zoom;
+	FVector2D MouseTexturePosition;
+
+	if (bIsOverrideTexture)
 	{
-		TexturePositionY = 0;
+		TextureSize = FVector2D(Texture->GetSurfaceWidth(), Texture->GetSurfaceHeight());
+		Zoom = GetCurrentZoom() * FMath::Min(ViewportSize.X / TextureSize.X, ViewportSize.Y / TextureSize.Y);
+		ScaledTextureSize = TextureSize * Zoom;
+		MouseTexturePosition = (FVector2D(MousePosition) - 0.5 * (ViewportSize - ScaledTextureSize * GetCurrentInvZoom())) / Zoom;
 	}
-	else if (TexturePositionY > static_cast<int32>(TextureHeight))
+	else
 	{
-		TexturePositionY = TextureHeight;
+		TextureSize = MediaOverlayTextureRawSize;
+		Zoom = GetCurrentZoom() * MediaOverlayTextureScale;
+		ScaledTextureSize = GetScaledMediaOverlayTextureSize();
+		MouseTexturePosition = GetMousePositionInMediaOverlaySpace();
+	}
+
+	if (MouseTexturePosition.X < 0)
+	{
+		MouseTexturePosition.X = 0.0;
+	}
+	else if (MouseTexturePosition.X > TextureSize.X)
+	{
+		MouseTexturePosition.X = TextureSize.X;
+	}
+
+	if (MouseTexturePosition.Y < 0)
+	{
+		MouseTexturePosition.Y = 0.0;
+	}
+	else if (MouseTexturePosition.Y > TextureSize.Y)
+	{
+		MouseTexturePosition.Y = TextureSize.Y;
 	}
 
 	return FText::Format(
 		FText::FromString("Displayed: {0}x{1}\nTextureSize: {2}x{3}\nTexturePosition: {4}x{5}\nZoom: {6}"),
-		FText::AsNumber(FMath::Max(1.0f, TextureSize.X)),
-		FText::AsNumber(FMath::Max(1.0f, TextureSize.Y)),
-		FText::AsNumber(TextureWidth),
-		FText::AsNumber(TextureHeight),
-		FText::AsNumber(TexturePositionX),
-		FText::AsNumber(TexturePositionY),
-		FText::AsNumber(CurrentZoom)
+		FText::AsNumber(ScaledTextureSize.X),
+		FText::AsNumber(ScaledTextureSize.Y),
+		FText::AsNumber(TextureSize.X),
+		FText::AsNumber(TextureSize.Y),
+		FText::AsNumber((int32)MouseTexturePosition.X),
+		FText::AsNumber((int32)MouseTexturePosition.Y),
+		FText::AsNumber(Zoom)
 	);
-}
-
-FVector2D FSimulcamEditorViewportClient::GetTexturePosition() const
-{
-	const double CurrentZoom = SimulcamEditorViewportWeakPtr.Pin()->GetCustomZoomLevel();
-	return FVector2D((MousePosition.X - CurrentTexturePosition.X) / CurrentZoom, (MousePosition.Y - CurrentTexturePosition.Y) / CurrentZoom);
-}
-
-FIntPoint FSimulcamEditorViewportClient::GetTextureSize() const 
-{
-	FIntPoint TextureSize = FIntPoint(1);
-
-	if (UTexture* Texture = SimulcamViewportWeakPtr.Pin()->GetTexture())
-	{
-		if (Texture->GetResource())
-		{
-			TextureSize.X = Texture->GetResource()->GetSizeX();
-			TextureSize.Y = Texture->GetResource()->GetSizeY();
-		}
-	}
-
-	return TextureSize;
 }

@@ -37,7 +37,12 @@ void UCameraNodalOffsetAlgoOpticalAxis::Initialize(UNodalOffsetTool* InNodalOffs
 	}
 
 	// Create the render target for the crosshair overlay
-	const FIntPoint OverlaySize = StepsController->GetCompRenderResolution();
+	FIntPoint OverlaySize = StepsController->GetMediaOverlayResolution();
+	if (OverlaySize.SizeSquared() == 0)
+	{
+		// If the media overlay does not have a valid resolution yet, use a default size
+		OverlaySize = FIntPoint(1920, 1080);
+	}
 
 	OverlayTexture = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UTextureRenderTarget2D::StaticClass()));
 
@@ -119,7 +124,6 @@ void UCameraNodalOffsetAlgoOpticalAxis::Tick(float DeltaTime)
 		FCrosshairOverlayParams OverlayParams;
 		OverlayParams.PrincipalPoint = FVector2f(DistortionState.ImageCenter.PrincipalPoint);
 		OverlayRendering::DrawCrosshairOverlay(OverlayTexture, OverlayParams);
-		StepsController->RefreshOverlay();
 
 		LastPrincipalPoint = DistortionState.ImageCenter.PrincipalPoint;
 	}

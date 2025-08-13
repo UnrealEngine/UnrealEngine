@@ -16,8 +16,6 @@ namespace UnrealBuildTool.Rules
 					"AssetTools",
 					"CameraCalibrationCore",
 					"CinematicCamera",
-					"Composure",
-					"ComposureLayersEditor",
 					"ContentBrowserData",
 					"Core",
 					"CoreUObject",

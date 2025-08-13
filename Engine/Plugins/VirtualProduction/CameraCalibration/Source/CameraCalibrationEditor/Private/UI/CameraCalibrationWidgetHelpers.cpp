@@ -77,7 +77,8 @@ void FCameraCalibrationWidgetHelpers::DisplayTextureInWindowAlmostFullScreen(UTe
 			.MinDesiredWidth(DetectionWindowMaxWidth)
 			.MinDesiredHeight(DetectionWindowMaxHeight)
 			[
-				SNew(SSimulcamViewport, Texture)
+				SNew(SSimulcamViewport)
+				.OverrideTexture(Texture)
 			]
 		]
 		.Buttons

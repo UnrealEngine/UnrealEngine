@@ -81,7 +81,8 @@ void SMediaProfileMediaSourceDisplay::ConfigureMediaImage()
 		return;
 	}
 	
-	UMediaTexture* MediaTexture = MediaProfile->GetPlaybackManager()->OpenSourceFromIndex(MediaItemIndex);
+	// Open the media source, registering the media profile editor as a consumer
+	UMediaTexture* MediaTexture = MediaProfile->GetPlaybackManager()->OpenSourceFromIndex(MediaItemIndex, MediaProfileEditor.Pin().Get());
 
 	if (!MediaTexture)
 	{

@@ -2,7 +2,6 @@
 
 #include "CameraCalibrationStepsController.h"
 
-#include "AssetRegistry/AssetData.h"
 #include "Camera/CameraActor.h"
 #include "CameraCalibrationEditorLog.h"
 #include "CameraCalibrationSettings.h"
@@ -11,23 +10,14 @@
 #include "CameraCalibrationToolkit.h"
 #include "CameraCalibrationTypes.h"
 #include "CineCameraActor.h"
-#include "CompElementEditorModule.h"
-#include "Components/SceneCaptureComponent2D.h"
-#include "CompositingCaptureBase.h"
-#include "CompositingElement.h"
 #include "ContentBrowserDataSubsystem.h"
-#include "CompositingElements/CompositingElementInputs.h"
-#include "CompositingElements/CompositingElementOutputs.h"
-#include "CompositingElements/CompositingElementPasses.h"
-#include "CompositingElements/CompositingElementTransforms.h"
 #include "Containers/Ticker.h"
 #include "Editor.h"
-#include "Engine/TextureRenderTarget2D.h"
 #include "Engine/UserDefinedEnum.h"
 #include "EngineUtils.h"
-#include "ICompElementManager.h"
 #include "IContentBrowserDataModule.h"
 #include "Input/Events.h"
+#include "Engine/Canvas.h"
 #include "Kismet/KismetRenderingLibrary.h"
 #include "LensComponent.h"
 #include "LensFile.h"
@@ -38,16 +28,15 @@
 #include "MediaSource.h"
 #include "MediaTexture.h"
 #include "Misc/MessageDialog.h"
-#include "Modules/ModuleManager.h"
 #include "Profile/IMediaProfileManager.h"
 #include "Profile/MediaProfile.h"
 #include "SCameraCalibrationSteps.h"
 #include "TextureResource.h"
 #include "TimeSynchronizableMediaSource.h"
 #include "UnrealClient.h"
+#include "Profile/MediaProfilePlaybackManager.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectGlobals.h"
-#include "UObject/UnrealType.h"
 #include "Widgets/SWidget.h"
 
 
@@ -55,20 +44,6 @@
 
 namespace CameraCalibrationStepsController
 {
-	/** Returns the ICompElementManager object */
-	ICompElementManager* GetCompElementManager()
-	{
-		static ICompElementEditorModule* EditorModule = FModuleManager::Get().GetModulePtr<ICompElementEditorModule>("ComposureLayersEditor");
-
-		TSharedPtr<ICompElementManager> CompElementManager;
-
-		if (EditorModule && (CompElementManager = EditorModule->GetCompElementManager()).IsValid())
-		{
-			return CompElementManager.Get();
-		}
-		return nullptr;
-	}
-
 	/** Gets all assets of type TObject from the content browser */
 	template<typename TObject>
 	TArray<TSoftObjectPtr<TObject>> GetUObjectAssets()
@@ -212,11 +187,35 @@ bool FCameraCalibrationStepsController::OnTick(float DeltaTime)
 		LensFileEvaluationInputs = LensComponent->GetLensFileEvaluationInputs();
 	}
 
-	// Update the output resolution of the comp to match the resolution of the media source (if it has changed)
-	const bool bCompResized = UpdateCompResolution();
+	const FIntPoint MediaOverlayResolution = GetMediaOverlayResolution();
+	bool bMediaOverlayResolutionChanged = false;
+	if (MediaOverlayResolution != LastMediaOverlayResolution)
+	{
+		LastMediaOverlayResolution = MediaOverlayResolution;
+		bMediaOverlayResolutionChanged = true;
+	}
+	
+	// Update the LensFile SimulcamInfo if the Media Dimensions have changed
+	if (ULensFile* const LensFilePtr = GetLensFile())
+	{
+		const FIntPoint CameraFeedResolution = LensFilePtr->CameraFeedInfo.GetDimensions();
 
-	// Update the output resolution of the CG Layer if either the Comp was resized or if the camera's aspect ratio has changed
-	UpdateCGResolution(bCompResized);
+		// Camera feed is not allowed to be larger than media resolution, so if this is detected, reset the camera feed dimensions
+		const bool bIsCameraFeedLargerThanMedia = CameraFeedResolution.X > MediaOverlayResolution.X || CameraFeedResolution.Y > MediaOverlayResolution.Y;
+		if (bIsCameraFeedLargerThanMedia || bMediaOverlayResolutionChanged)
+		{
+			ResetCameraFeedDimensions();
+		}
+		
+		LensFilePtr->SimulcamInfo.MediaResolution = MediaOverlayResolution;
+		LensFilePtr->SimulcamInfo.MediaPlateAspectRatio = (MediaOverlayResolution.Y != 0) ? (float)MediaOverlayResolution.X / (float)MediaOverlayResolution.Y : 0.0f;
+		
+		if (CineCameraComponent.IsValid())
+		{
+			const float FilmbackAspectRatio = CineCameraComponent.Pin()->AspectRatio;
+			LensFilePtr->SimulcamInfo.CGLayerAspectRatio = FilmbackAspectRatio;
+		}
+	}
 
 	// Tick each of the calibration steps
 	for (TStrongObjectPtr<UCameraCalibrationStep>& Step : CalibrationSteps)
@@ -230,141 +229,15 @@ bool FCameraCalibrationStepsController::OnTick(float DeltaTime)
 	return true;
 }
 
-bool FCameraCalibrationStepsController::UpdateCompResolution()
-{
-	const UMediaPlayer* const MediaPlayerPtr = MediaPlayer.Get();
-
-	if (!MediaPlayerPtr)
-	{
-		return false;
-	}
-
-	const FIntPoint MediaDimensions = MediaPlayerPtr->GetVideoTrackDimensions(INDEX_NONE, INDEX_NONE);
-	const FIntPoint CompRenderResolution = GetCompRenderResolution();
-
-	bool bCompResized = false;
-
-	// If no track was found, the dimensions might be (0, 0)
-	if (MediaDimensions.X != 0 && MediaDimensions.Y != 0)
-	{
-		if (MediaDimensions != CompRenderResolution)
-		{
-			// Resize the output resolution of the top-level comp to match the incoming media dimensions
-			if (ACompositingElement* CompPtr = Comp.Get())
-			{
-				Comp->SetRenderResolution(MediaDimensions);
-			}
-
-			// Resize the output render targets to match the incoming media dimensions
-			if (UTextureRenderTarget2D* RenderTargetPtr = RenderTarget.Get())
-			{
-				RenderTargetPtr->ResizeTarget(MediaDimensions.X, MediaDimensions.Y);
-			}
-
-			if (UTextureRenderTarget2D* MediaPlateRenderTargetPtr = MediaPlateRenderTarget.Get())
-			{
-				MediaPlateRenderTargetPtr->ResizeTarget(MediaDimensions.X, MediaDimensions.Y);
-			}
-
-			if (UTextureRenderTarget2D* ToolOverlayRenderTargetPtr = ToolOverlayRenderTarget.Get())
-			{
-				ToolOverlayRenderTargetPtr->ResizeTarget(MediaDimensions.X, MediaDimensions.Y);
-			}
-
-			if (UTextureRenderTarget2D* UserOverlayRenderTargetPtr = UserOverlayRenderTarget.Get())
-			{
-				UserOverlayRenderTargetPtr->ResizeTarget(MediaDimensions.X, MediaDimensions.Y);
-			}
-
-			bCompResized = true;
-		}
-	}
-
-	// Update the LensFile SimulcamInfo if the Media Dimensions have changed
-	if (ULensFile* const LensFilePtr = GetLensFile())
-	{
-		if (LensFilePtr->SimulcamInfo.MediaResolution != MediaDimensions)
-		{
-			LensFilePtr->SimulcamInfo.MediaResolution = MediaDimensions;
-			LensFilePtr->SimulcamInfo.MediaPlateAspectRatio = (MediaDimensions.Y != 0) ? (float)MediaDimensions.X / (float)MediaDimensions.Y : 0.0f;
-		}
-	}
-
-	return bCompResized;
-}
-
-void FCameraCalibrationStepsController::UpdateCGResolution(bool bCompResized)
-{
-	const UCineCameraComponent* const CineCameraComponentPtr = CineCameraComponent.Get();
-	const ACompositingElement* const CompPtr = Comp.Get();
-	ACompositingElement* const CGLayerPtr = CGLayer.Get();
-	ULensFile* const LensFilePtr = GetLensFile();
-
-	if (!CineCameraComponentPtr || !CompPtr || !CGLayerPtr || !LensFilePtr)
-	{
-		return;
-	}
-
-	// There are two cases where the CG Layer's output resolution might need to be resized:
-	// 1) If the aspect ratio of the camera source's filmback changed, to avoid any stretching of the CG
-	// 2) If the Comp's output resolution changed, to ensure that the CG layer's resolution is not larger than the Comp, and not unnecessarily smaller
-
-	const FIntPoint CGResolution = CGLayerPtr->GetRenderResolution();
-	const float CGLayerAspectRatio = (CGResolution.Y != 0) ? (float)CGResolution.X / (float)CGResolution.Y : 0.0f;
-	const float FilmbackAspectRatio = CineCameraComponentPtr->AspectRatio;
-
-	// Early-out if the filmback is somehow 0.0f (which shouldn't be possible)
-	if (FMath::IsNearlyEqual(FilmbackAspectRatio, 0.0f))
-	{
-		return;
-	}
-
-	constexpr float Tolerance = 0.01f;
-	const bool bFilmbackAspectRatioChanged = !FMath::IsNearlyEqual(FilmbackAspectRatio, CGLayerAspectRatio, Tolerance);
-
-	if (bFilmbackAspectRatioChanged || bCompResized)
-	{
-		const FIntPoint CompResolution = GetCompRenderResolution();
-		const float CompAspectRatio = (CompResolution.Y != 0) ? (float)CompResolution.X / (float)CompResolution.Y : 0.0f;
-
-		// Compute the camera feed dimensions that would fit the aspect ratio of the camera within the comp
-		// If the filmback aspect ratio is wider than the comp, then the width of the camera feed will equal the width of the comp, and the height will be scaled
-		// If the filmback aspect ratio is narrower than the comp, then the height of the camera feed will equal the height of the comp, and the width will be scaled
-
-		FIntPoint NewCGResolution = CompResolution;
-
-		if (FilmbackAspectRatio > CompAspectRatio)
-		{
-			NewCGResolution.Y = CompResolution.X / FilmbackAspectRatio;
-		}
-		else if (CompAspectRatio > FilmbackAspectRatio)
-		{
-			NewCGResolution.X = CompResolution.Y * FilmbackAspectRatio;
-		}
-
-		CGLayerPtr->SetRenderResolution(NewCGResolution);
-
-		LensFilePtr->SimulcamInfo.CGLayerAspectRatio = FilmbackAspectRatio;
-
-		if (!LensFilePtr->CameraFeedInfo.IsOverridden())
-		{
-			constexpr bool bMarkAsOverridden = false;
-			LensFilePtr->CameraFeedInfo.SetDimensions(NewCGResolution, bMarkAsOverridden);
-		}
-
-		UpdateAspectRatioCorrection();
-	}
-}
-
 void FCameraCalibrationStepsController::SetCameraFeedDimensionsFromMousePosition(FVector2D MousePosition)
 {
 	// Compute the size of the camera feed, using the MousePosition as one of its corners.
 	// We assume that the camera feed will always be centered in the media. If that assumption proves false, this math should be updated in the future.
-	const FIntPoint CompRenderResolution = GetCompRenderResolution();
+	const FIntPoint MediaOverlayResolution = GetMediaOverlayResolution();
 
 	FIntPoint CameraFeedDimensions = FIntPoint(0, 0);
-	CameraFeedDimensions.X = FMath::Abs((CompRenderResolution.X / 2) - FMath::Floor(MousePosition.X)) * 2;
-	CameraFeedDimensions.Y = FMath::Abs((CompRenderResolution.Y / 2) - FMath::Floor(MousePosition.Y)) * 2;
+	CameraFeedDimensions.X = FMath::Abs((MediaOverlayResolution.X / 2) - FMath::Floor(MousePosition.X)) * 2;
+	CameraFeedDimensions.Y = FMath::Abs((MediaOverlayResolution.Y / 2) - FMath::Floor(MousePosition.Y)) * 2;
 
 	// Early-out if the dimensions are invalid
 	if ((CameraFeedDimensions.X == 0) || (CameraFeedDimensions.Y == 0))
@@ -374,7 +247,7 @@ void FCameraCalibrationStepsController::SetCameraFeedDimensionsFromMousePosition
 
 	if (ULensFile* const LensFilePtr = GetLensFile())
 	{
-		// Compare the aspect ratio of the selected camera to the cg layer's aspect ratio to determine if the cg layer needs to be resized
+		// Compare the aspect ratio of the selected camera to the feed aspect ratio to determine if we should attempt to minimize the aspect ratio difference
 		if (CineCameraComponent.IsValid())
 		{
 			const float CameraFeedAspectRatio = CameraFeedDimensions.X / (float)CameraFeedDimensions.Y;
@@ -390,8 +263,6 @@ void FCameraCalibrationStepsController::SetCameraFeedDimensionsFromMousePosition
 			// Update the camera feed dimensions and mark as overridden because it was changed as the result of user interaction
 			constexpr bool bMarkAsOverridden = true;
 			LensFilePtr->CameraFeedInfo.SetDimensions(CameraFeedDimensions, bMarkAsOverridden);
-
-			UpdateAspectRatioCorrection();
 		}
 	}
 }
@@ -400,38 +271,51 @@ void FCameraCalibrationStepsController::SetCameraFeedDimensions(FIntPoint Dimens
 {
 	if (ULensFile* const LensFilePtr = GetLensFile())
 	{
-		LensFile->CameraFeedInfo.SetDimensions(Dimensions, bMarkAsOverridden);
-		UpdateAspectRatioCorrection();
+		LensFilePtr->CameraFeedInfo.SetDimensions(Dimensions, bMarkAsOverridden);
 	}
 }
 
-void FCameraCalibrationStepsController::UpdateAspectRatioCorrection()
+void FCameraCalibrationStepsController::ResetCameraFeedDimensions()
 {
-	const ULensFile* const LensFilePtr = LensFile.Get();
-	const ACompositingElement* const CompPtr = Comp.Get();
-	UCompositingElementMaterialPass* const MaterialPassPtr = MaterialPass.Get();
+	TStrongObjectPtr<ULensFile> PinnedLensFile = LensFile.Pin();
+	if (!PinnedLensFile.IsValid())
+	{
+		return;
+	}
+	
+	float CameraAspectRatio = 0.0f;
+	if (CineCameraComponent.IsValid())
+	{
+		CameraAspectRatio = CineCameraComponent->AspectRatio;
+	}
+	else if (Camera.IsValid())
+	{
+		CameraAspectRatio = Camera->GetCameraComponent()->AspectRatio;
+	}
 
-	if (!MaterialPassPtr || !CompPtr || !LensFilePtr)
+	if (FMath::IsNearlyZero(CameraAspectRatio))
 	{
 		return;
 	}
 
-	float AspectRatioCorrectionX = 1.0f;
-	float AspectRatioCorrectionY = 1.0f;
+	// Update the camera feed dimensions to match with the media resolution, corrected for the camera's aspect ratio
+	const FIntPoint MediaResolution = GetMediaOverlayResolution();
+	const float MediaAspectRatio = MediaResolution.Y != 0 ? MediaResolution.X / (float)MediaResolution.Y : 0.0f;
 
-	// If the camera feed dimensions are valid, use them and the dimensions of the media to set the aspect ratio correction material parameters
-	if (LensFilePtr->CameraFeedInfo.IsValid())
+	FIntPoint CameraFeedDimensions = MediaResolution;
+	if (CameraAspectRatio > MediaAspectRatio)
 	{
-		const FIntPoint CompRenderResolution = CompPtr->GetRenderResolution();
-		const FIntPoint CameraFeedDimensions = LensFilePtr->CameraFeedInfo.GetDimensions();
-
-		AspectRatioCorrectionX = CompRenderResolution.X / (float)CameraFeedDimensions.X;
-		AspectRatioCorrectionY = CompRenderResolution.Y / (float)CameraFeedDimensions.Y;
+		CameraFeedDimensions.Y = CameraFeedDimensions.X / CameraAspectRatio;
 	}
-
-	// If the camera feed dimensions are invalid, reset the correction parameters
-	MaterialPassPtr->Material.SetScalarOverride(TEXT("AspectRatioCorrection_H"), AspectRatioCorrectionX);
-	MaterialPassPtr->Material.SetScalarOverride(TEXT("AspectRatioCorrection_V"), AspectRatioCorrectionY);
+	else
+	{
+		CameraFeedDimensions.X = CameraFeedDimensions.Y * CameraAspectRatio;
+	}
+	
+	PinnedLensFile->SimulcamInfo.CGLayerAspectRatio = CameraAspectRatio;
+	
+	constexpr bool bMarkAsOverridden = false;
+	PinnedLensFile->CameraFeedInfo.SetDimensions(CameraFeedDimensions, bMarkAsOverridden);
 }
 
 void FCameraCalibrationStepsController::MinimizeAspectRatioError(FIntPoint& CameraFeedDimensions, float CameraAspectRatio)
@@ -477,61 +361,6 @@ void FCameraCalibrationStepsController::MinimizeAspectRatioError(FIntPoint& Came
 	}
 }
 
-TWeakObjectPtr<ACompositingElement> FCameraCalibrationStepsController::AddElement(ACompositingElement* Parent, FString& ClassPath, FString& ElementName) const
-{
-	UClass* ElementClass = StaticLoadClass(ACompositingElement::StaticClass(), nullptr, *ClassPath, nullptr, LOAD_None, nullptr);
-
-	if (!ElementClass)
-	{
-		return nullptr;
-	}
-
-	ICompElementManager* CompElementManager = CameraCalibrationStepsController::GetCompElementManager();
-
-	if (!CompElementManager)
-	{
-		return nullptr;
-	}
-
-	TWeakObjectPtr<ACompositingElement> Element = CompElementManager->CreateElement(
-		*ElementName, ElementClass, nullptr, EObjectFlags::RF_Transient | EObjectFlags::RF_DuplicateTransient);
-
-	if (!Element.IsValid())
-	{
-		return nullptr;
-	}
-
-	if (Parent)
-	{
-		// Attach layer to parent
-		Parent->AttachAsChildLayer(Element.Get());
-
-		// Place element under Parent to keep things organized.
-		Element->AttachToActor(Parent, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-	}
-
-	return Element;
-}
-
-
-ACompositingElement* FCameraCalibrationStepsController::FindElement(const FString& Name) const
-{
-	// The motivation of finding them is if the level was saved with these objects.
-	// A side effect is that we'll destroy them when closing the calibrator.
-
-	const EActorIteratorFlags Flags = EActorIteratorFlags::SkipPendingKill;
-
-	for (TActorIterator<AActor> It(GetWorld(), ACompositingElement::StaticClass(), Flags); It; ++It)
-	{
-		if (It->GetName() == Name)
-		{
-			return CastChecked<ACompositingElement>(*It);
-		}
-	}
-
-	return nullptr;
-}
-
 void FCameraCalibrationStepsController::Cleanup()
 {
 	for (TStrongObjectPtr<UCameraCalibrationStep>& Step : CalibrationSteps)
@@ -543,67 +372,22 @@ void FCameraCalibrationStepsController::Cleanup()
 		}
 	}
 
-	if (MediaPlayer.IsValid())
-	{
-		MediaPlayer->Close();
-		MediaPlayer.Reset();
-	}
+	ClearMedia();
 
-	if (Comp.IsValid()) // It may have been destroyed manually by the user.
+	if (InternalMediaPlayer.IsValid())
 	{
-		Comp->Destroy();
-		Comp.Reset();
+		InternalMediaPlayer->Close();
+		InternalMediaPlayer.Reset();
 	}
-
-	if (CGLayer.IsValid())
-	{
-		CGLayer->Destroy();
-		CGLayer.Reset();
-	}
-
-	if (MediaPlate.IsValid())
-	{
-		MediaPlate->Destroy();
-		MediaPlate.Reset();
-	}
-
-	MaterialPass.Reset();
+	
 	Camera.Reset();
-
-	MediaPlateRenderTarget.Reset();
-}
-
-FString FCameraCalibrationStepsController::NamespacedName(const FString&& Name) const
-{
-	return FString::Printf(TEXT("CameraCalib_%s_%s"), *LensFile->GetName(), *Name);
+	
+	IMediaProfileManager::Get().OnMediaProfileChanged().RemoveAll(this);
 }
 
 UWorld* FCameraCalibrationStepsController::GetWorld() const
 {
 	return GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
-}
-
-UTextureRenderTarget2D* FCameraCalibrationStepsController::GetRenderTarget() const
-{
-	return RenderTarget.Get();
-}
-
-FIntPoint FCameraCalibrationStepsController::GetCompRenderResolution() const
-{
-	if (ACompositingElement* CompPtr = Comp.Get())
-	{
-		return CompPtr->GetRenderResolution();
-	}
-	return FIntPoint(0, 0);
-}
-
-FIntPoint FCameraCalibrationStepsController::GetCGRenderResolution() const
-{
-	if (ACompositingElement* CGLayerPtr = CGLayer.Get())
-	{
-		return CGLayerPtr->GetRenderResolution();
-	}
-	return FIntPoint(0, 0);
 }
 
 FIntPoint FCameraCalibrationStepsController::GetCameraFeedSize() const
@@ -616,322 +400,109 @@ FIntPoint FCameraCalibrationStepsController::GetCameraFeedSize() const
 	return FIntPoint(0, 0);
 }
 
-void FCameraCalibrationStepsController::CreateComp()
+void FCameraCalibrationStepsController::InitializeMediaPlayer()
 {
-	// Don't do anything if we already created it.
-	if (Comp.IsValid())
-	{
-		// Some items are exposed in the World Outliner, and they will get cleaned up and re-created
-		// when the configurator is closed and re-opened.
-
-		UE_LOG(LogCameraCalibrationEditor, Warning, TEXT("Tried to create Comp that already existed"));
-		return;
-	}
-
-	ICompElementManager* CompElementManager = CameraCalibrationStepsController::GetCompElementManager();
-
-	if (!CompElementManager)
-	{
-		UE_LOG(LogCameraCalibrationEditor, Warning, TEXT("Could not find ICompElementManager"));
-		return;
-	}
-
-	// Create Comp parent
-	{
-		const FString CompName = NamespacedName(TEXT("Comp"));
-
-		Comp = FindElement(CompName);
-
-		if (!Comp.IsValid())
-		{
-			Comp = CompElementManager->CreateElement(
-				*CompName, ACompositingElement::StaticClass(), nullptr, EObjectFlags::RF_Transient | EObjectFlags::RF_DuplicateTransient);
-		}
-
-		if (!Comp.IsValid())
-		{
-			UE_LOG(LogCameraCalibrationEditor, Warning, TEXT("Failed to create 'Comp'"));
-			Cleanup();
-			return;
-		}
-	}
-
-	// Convenience function to add comp elements
-	auto FindOrAddElementToComp = [&](
-		TWeakObjectPtr<ACompositingElement>& Element,
-		FString&& ElementClassPath,
-		FString&& ElementName) -> bool
-	{
-		if (Element.IsValid())
-		{
-			return true;
-		}
-
-		Element = FindElement(ElementName);
-
-		if (!Element.IsValid())
-		{
-			Element = AddElement(Comp.Get(), ElementClassPath, ElementName);
-		}
-
-		return Element.IsValid();
-	};
-
-	if (!FindOrAddElementToComp(
-		CGLayer,
-		TEXT("/Composure/Blueprints/CompositingElements/BP_CgCaptureCompElement.BP_CgCaptureCompElement_C"),
-		NamespacedName(TEXT("CG"))))
-	{
-		UE_LOG(LogCameraCalibrationEditor, Warning, TEXT("Failed to create 'CG' Layer"));
-		Cleanup();
-		return;
-	}
-
-	if (!FindOrAddElementToComp(
-		MediaPlate,
-		TEXT("/Composure/Blueprints/CompositingElements/BP_MediaPlateCompElement.BP_MediaPlateCompElement_C"),
-		NamespacedName(TEXT("MediaPlate"))))
-	{
-		UE_LOG(LogCameraCalibrationEditor, Warning, TEXT("Failed to create 'MediaPlate'"));
-		Cleanup();
-		return;
-	}
-
-	// The CG Layer's resolution will be tied to the aspect ratio of the camera's filmback, not the resolution of the top-level comp
-	CGLayer->ResolutionSource = EInheritedSourceType::Override;
-
-	// This updates the Composure panel view
-	CompElementManager->RefreshElementsList();
-
-	// Disable fog on scene capture component of CGLayer
-	{
-		TArray<USceneCaptureComponent2D*> CaptureComponents;
-		CGLayer->GetComponents(CaptureComponents);
-
-		for (USceneCaptureComponent2D* CaptureComponent : CaptureComponents)
-		{
-			// We need to disable Fog via the ShowFlagSettings property instead of directly in ShowFlags,
-			// because it will likely be overwritten since they are often replaced by the archetype defaults
-			// and then updated by the ShowFlagSettings.
-
-			FEngineShowFlagsSetting NewFlagSetting;
-			NewFlagSetting.ShowFlagName = FEngineShowFlags::FindNameByIndex(FEngineShowFlags::EShowFlag::SF_Fog);
-			NewFlagSetting.Enabled = false;
-
-			CaptureComponent->SetShowFlagSettings({ NewFlagSetting });
-		}
-	}
-
 	// Create media player and media texture and assign it to the media input of the media plate layer.
-	//
-	for (UCompositingElementInput* Input : MediaPlate->GetInputsList())
+	// Create MediaPlayer
+
+	// Using a strong reference prevents the MediaPlayer from going stale when the level is saved.
+	InternalMediaPlayer = TStrongObjectPtr<UMediaPlayer>(NewObject<UMediaPlayer>(
+		GetTransientPackage(),
+		MakeUniqueObjectName(GetTransientPackage(), UMediaPlayer::StaticClass())
+		));
+
+	if (!InternalMediaPlayer.IsValid())
 	{
-		UMediaTextureCompositingInput* MediaInput = Cast<UMediaTextureCompositingInput>(Input);
+		UE_LOG(LogCameraCalibrationEditor, Warning, TEXT("Failed to create MediaPlayer"));
+		Cleanup();
+		return;
+	}
 
-		if (!MediaInput)
+	InternalMediaPlayer->PlayOnOpen = true;
+	InternalMediaPlayer->SetLooping(true);
+	
+	// Create MediaTexture
+	MediaTexture = NewObject<UMediaTexture>(GetTransientPackage(), NAME_None, RF_Transient);
+
+	if (MediaTexture.IsValid())
+	{
+		MediaTexture->AutoClear = true;
+		MediaTexture->SetMediaPlayer(InternalMediaPlayer.Get());
+		MediaTexture->UpdateResource();
+	}
+
+	// Play the media source, preferring time-synchronizable sources.
+	if (const UMediaProfile* MediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile())
+	{
+		bool bFoundPreferredMediaSource = false;
+
+		for (int32 MediaSourceIdx = 0; MediaSourceIdx < MediaProfile->NumMediaSources(); ++MediaSourceIdx)
 		{
-			continue;
+			UMediaSource* MediaSource = MediaProfile->GetMediaSource(MediaSourceIdx);
+
+			if (Cast<UTimeSynchronizableMediaSource>(MediaSource))
+			{
+				MediaProfileSourceIndex = MediaSourceIdx;
+				ExternalMediaTexture = MediaProfile->GetPlaybackManager()->OpenSourceFromIndex(MediaProfileSourceIndex, this);
+				bFoundPreferredMediaSource = true;
+
+				// Break since we don't need to look for more MediaSources.
+				break;
+			}
 		}
 
-		// Create MediaPlayer
-
-		// Using a strong reference prevents the MediaPlayer from going stale when the level is saved.
-		MediaPlayer = TStrongObjectPtr<UMediaPlayer>(NewObject<UMediaPlayer>(
-			GetTransientPackage(),
-			MakeUniqueObjectName(GetTransientPackage(), UMediaPlayer::StaticClass())
-			));
-
-		if (!MediaPlayer.IsValid())
+		if (!bFoundPreferredMediaSource)
 		{
-			UE_LOG(LogCameraCalibrationEditor, Warning, TEXT("Failed to create MediaPlayer"));
-			Cleanup();
-			return;
-		}
-
-		MediaPlayer->PlayOnOpen = true;
-		MediaPlayer->SetLooping(true);
-		// Create MediaTexture
-
-		MediaTexture = NewObject<UMediaTexture>(GetTransientPackage(), NAME_None, RF_Transient);
-
-		if (MediaTexture.IsValid())
-		{
-			MediaTexture->AutoClear = true;
-			MediaTexture->SetMediaPlayer(MediaPlayer.Get());
-			MediaTexture->UpdateResource();
-
-			MediaInput->MediaSource = MediaTexture.Get();
-		}
-
-		// Play the media source, preferring time-synchronizable sources.
-		if (const UMediaProfile* MediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile())
-		{
-			bool bFoundPreferredMediaSource = false;
-
 			for (int32 MediaSourceIdx = 0; MediaSourceIdx < MediaProfile->NumMediaSources(); ++MediaSourceIdx)
 			{
-				UMediaSource* MediaSource = MediaProfile->GetMediaSource(MediaSourceIdx);
-
-				if (Cast<UTimeSynchronizableMediaSource>(MediaSource))
+				if (UMediaSource* MediaSource = MediaProfile->GetMediaSource(MediaSourceIdx))
 				{
-					MediaPlayer->OpenSource(MediaSource);
-					MediaPlayer->Play();
-
-					bFoundPreferredMediaSource = true;
+					MediaProfileSourceIndex = MediaSourceIdx;
+					ExternalMediaTexture = MediaProfile->GetPlaybackManager()->OpenSourceFromIndex(MediaProfileSourceIndex, this);
 
 					// Break since we don't need to look for more MediaSources.
 					break;
 				}
 			}
-
-			if (!bFoundPreferredMediaSource)
-			{
-				for (int32 MediaSourceIdx = 0; MediaSourceIdx < MediaProfile->NumMediaSources(); ++MediaSourceIdx)
-				{
-					if (UMediaSource* MediaSource = MediaProfile->GetMediaSource(MediaSourceIdx))
-					{
-						MediaPlayer->OpenSource(MediaSource);
-						MediaPlayer->Play();
-
-						// Break since we don't need to look for more MediaSources.
-						break;
-					}
-				}
-			}
 		}
-
-		// Break since don't need to look at more UMediaTextureCompositingInputs.
-		break;
 	}
 
-	// Create material pass that blends MediaPlate with CG.
-	//@todo Make this material selectable by the user.
-
-	MaterialPass = CastChecked<UCompositingElementMaterialPass>(
-		Comp->CreateNewTransformPass(TEXT("CGOverMedia"), UCompositingElementMaterialPass::StaticClass())
-		);
-
-	if (!MaterialPass.IsValid())
-	{
-		UE_LOG(LogCameraCalibrationEditor, Warning, TEXT("Failed to create 'CGOverMedia' UCompositingElementMaterialPass"));
-		Cleanup();
-		return;
-	}
-
-	// Create Material
-	const FString MaterialPath = TEXT("/CameraCalibration/Materials/M_SimulcamCalib.M_SimulcamCalib");
-	UMaterial* Material = Cast<UMaterial>(FSoftObjectPath(MaterialPath).TryLoad());
-
-	if (!Material)
-	{
-		UE_LOG(LogCameraCalibrationEditor, Warning, TEXT("Failed to load %s"), *MaterialPath);
-		Cleanup();
-		return;
-	}
-
-	MaterialPass->SetMaterialInterface(Material);
-
-	// ActorLabel should coincide with ElementName. Name may not.
-	MaterialPass->SetParameterMapping(TEXT("CG"), *CGLayer->GetActorLabel());
-	MaterialPass->SetParameterMapping(TEXT("MediaPlate"), *MediaPlate->GetActorLabel());
-
-	// Create new overlay transform passes
-	CreateOverlayPass(TEXT("Calibration Step Overlay"), ToolOverlayPass, ToolOverlayRenderTarget);
-	CreateOverlayPass(TEXT("User Selected Overlay"), UserOverlayPass, UserOverlayRenderTarget);
-
-	const FIntPoint InitialCompRenderResolution = Comp->GetRenderResolution();
-
+	const FIntPoint DefaultResolution(1920, 1080);
 	if (ULensFile* LensFilePtr = LensFile.Get())
 	{
 		// Initialize the simulcam info of the LensFile to match the initial render resolution of the comp
-		const float CompAspectRatio = (InitialCompRenderResolution.Y != 0) ? InitialCompRenderResolution.X / (float)InitialCompRenderResolution.Y : 1.0f;
-		LensFilePtr->SimulcamInfo.CGLayerAspectRatio = CompAspectRatio;
-		LensFilePtr->SimulcamInfo.MediaPlateAspectRatio = CompAspectRatio;
+		const float AspectRatio = (DefaultResolution.Y != 0) ? DefaultResolution.X / (float)DefaultResolution.Y : 1.0f;
+		LensFilePtr->SimulcamInfo.CGLayerAspectRatio = AspectRatio;
+		LensFilePtr->SimulcamInfo.MediaPlateAspectRatio = AspectRatio;
 
 		// If the Camera Feed is not specifically overriden by the user, initialize it to the initial dimensions of the comp as well
 		// If the camera feed exactly matches the comp's resolution, then no aspect ratio correction is needed
 		if (!LensFilePtr->CameraFeedInfo.IsOverridden())
 		{
-			LensFilePtr->CameraFeedInfo.SetDimensions(InitialCompRenderResolution);
-		}
-		else
-		{
-			// If the Camera Feed has been overridden by the user, update the aspect ratio correction material parameters
-			UpdateAspectRatioCorrection();
+			LensFilePtr->CameraFeedInfo.SetDimensions(DefaultResolution);
 		}
 	}
 
-	URenderTargetCompositingOutput* RTOutput = Cast<URenderTargetCompositingOutput>(Comp->CreateNewOutputPass(
-		TEXT("SimulcamCalOutput"),
-		URenderTargetCompositingOutput::StaticClass())
-		);
-
-	if (!RTOutput)
-	{
-		UE_LOG(LogCameraCalibrationEditor, Warning, TEXT("Failed to create URenderTargetCompositingOutput"));
-		Cleanup();
-		return;
-	}
-
-	// Create RenderTarget
-	RenderTarget = NewObject<UTextureRenderTarget2D>(
-		GetTransientPackage(),
-		MakeUniqueObjectName(GetTransientPackage(), UTextureRenderTarget2D::StaticClass())
-		);
-
-	if (!RenderTarget.IsValid())
-	{
-		UE_LOG(LogCameraCalibrationEditor, Warning, TEXT("Failed to create UTextureRenderTarget2D"));
-		Cleanup();
-		return;
-	}
-
-	RenderTarget->RenderTargetFormat = RTF_RGBA16f;
-	RenderTarget->ClearColor = FLinearColor::Black;
-	RenderTarget->bAutoGenerateMips = false;
-	RenderTarget->InitAutoFormat(InitialCompRenderResolution.X, InitialCompRenderResolution.Y);
-	RenderTarget->UpdateResourceImmediate(true);
-
-	// Assign the RT to the compositing output
-	RTOutput->RenderTarget = RenderTarget.Get();
-
-	// By default, use a camera with our lens. If not found, let composure pick one.
+	// By default, use a camera with our lens. If not found, use the first camera found in the level
 	if (ACameraActor* CameraGuess = FindFirstCameraWithCurrentLens())
 	{
 		SetCamera(CameraGuess);
 	}
 	else
 	{
-		SetCamera(Comp->FindTargetCamera());
-	}
-}
-
-UCompositingElementMaterialPass* FCameraCalibrationStepsController::GetOverlayMaterialPass(EOverlayPassType OverlayPassType) const
-{
-	if (OverlayPassType == EOverlayPassType::ToolOverlay)
-	{
-		return ToolOverlayPass.Get();
-	}
-	else if (OverlayPassType == EOverlayPassType::UserOverlay)
-	{
-		return UserOverlayPass.Get();
+		SetCamera(FindDefaultCamera());
 	}
 
-	return nullptr;
-}
-
-UTextureRenderTarget2D* FCameraCalibrationStepsController::GetOverlayRenderTarget(EOverlayPassType OverlayPassType) const
-{
-	if (OverlayPassType == EOverlayPassType::ToolOverlay)
-	{
-		return ToolOverlayRenderTarget.Get();
-	}
-	else if (OverlayPassType == EOverlayPassType::UserOverlay)
-	{
-		return UserOverlayRenderTarget.Get();
-	}
-
-	return nullptr;
+	// Create a render target that can be used to extract media texture pixels
+	CachedMediaRenderTarget = TStrongObjectPtr<UTextureRenderTarget2D>(NewObject<UTextureRenderTarget2D>(
+		GetTransientPackage(),
+		MakeUniqueObjectName(GetTransientPackage(), UTextureRenderTarget2D::StaticClass())));
+	
+	CachedMediaRenderTarget->RenderTargetFormat = ETextureRenderTargetFormat::RTF_RGBA8;
+	CachedMediaRenderTarget->ClearColor = FLinearColor::Black;
+	CachedMediaRenderTarget->bAutoGenerateMips = false;
+	CachedMediaRenderTarget->InitAutoFormat(DefaultResolution.X, DefaultResolution.Y);
+	CachedMediaRenderTarget->UpdateResourceImmediate(true);
 }
 
 UMaterialInterface* FCameraCalibrationStepsController::GetOverlayMaterial(EOverlayPassType OverlayPassType) const
@@ -950,19 +521,29 @@ UMaterialInterface* FCameraCalibrationStepsController::GetOverlayMaterial(EOverl
 
 bool FCameraCalibrationStepsController::IsOverlayEnabled(EOverlayPassType OverlayPassType) const
 {
-	if (UCompositingElementMaterialPass* OverlayPass = GetOverlayMaterialPass(OverlayPassType))
+	switch (OverlayPassType)
 	{
-		return OverlayPass->IsPassEnabled();
-	}
+	case EOverlayPassType::ToolOverlay:
+		return bToolOverlayEnabled;
 
+	case EOverlayPassType::UserOverlay:
+		return bUserOverlayEnabled;
+	}
+	
 	return false;
 }
 
 void FCameraCalibrationStepsController::SetOverlayEnabled(const bool bEnabled, EOverlayPassType OverlayPassType)
 {
-	if (UCompositingElementMaterialPass* OverlayPass = GetOverlayMaterialPass(OverlayPassType))
+	switch (OverlayPassType)
 	{
-		OverlayPass->SetPassEnabled(bEnabled);
+	case EOverlayPassType::ToolOverlay:
+		bToolOverlayEnabled = bEnabled;
+		break;
+
+	case EOverlayPassType::UserOverlay:
+		bUserOverlayEnabled = bEnabled;
+		break;
 	}
 }
 
@@ -980,7 +561,6 @@ void FCameraCalibrationStepsController::SetOverlayMaterial(UMaterialInterface* I
 	// If the overlay is non-null, refresh the overlay and enable/disable the overlay as necessary
 	if (InOverlay)
 	{
-		RefreshOverlay(OverlayPassType);
 		SetOverlayEnabled(bShowOverlay, OverlayPassType);
 	}
 	else
@@ -990,129 +570,14 @@ void FCameraCalibrationStepsController::SetOverlayMaterial(UMaterialInterface* I
 	}
 }
 
-void FCameraCalibrationStepsController::RefreshOverlay(EOverlayPassType OverlayPassType)
-{
-	if (UCompositingElementMaterialPass* OverlayPass = GetOverlayMaterialPass(OverlayPassType))
-	{
-		if (UTextureRenderTarget2D* OverlayRenderTarget = GetOverlayRenderTarget(OverlayPassType))
-		{
-			if (UMaterialInterface* OverlayMaterial = GetOverlayMaterial(OverlayPassType))
-			{
-				// Clear the overlay render target and draw to it again using the current overlay material
-				UKismetRenderingLibrary::ClearRenderTarget2D(OverlayPass, OverlayRenderTarget, FLinearColor::Transparent);
-				UKismetRenderingLibrary::DrawMaterialToRenderTarget(OverlayPass, OverlayRenderTarget, OverlayMaterial);
-			}
-		}
-	}
-}
-
-void FCameraCalibrationStepsController::CreateMediaPlateOutput()
-{
-	if (!MediaPlate.IsValid())
-	{
-		return;
-	}
-
-	URenderTargetCompositingOutput* RTOutput = Cast<URenderTargetCompositingOutput>(MediaPlate->CreateNewOutputPass(
-		TEXT("MediaPlateOutput"),
-		URenderTargetCompositingOutput::StaticClass())
-		);
-
-	if (!RTOutput)
-	{
-		UE_LOG(LogCameraCalibrationEditor, Warning, TEXT("Failed to create URenderTargetCompositingOutput for the MediaPlateOutput"));
-		Cleanup();
-		return;
-	}
-
-	// Create RenderTarget
-	MediaPlateRenderTarget = NewObject<UTextureRenderTarget2D>(
-		GetTransientPackage(),
-		MakeUniqueObjectName(GetTransientPackage(), UTextureRenderTarget2D::StaticClass())
-		);
-
-	if (!MediaPlateRenderTarget.IsValid())
-	{
-		UE_LOG(LogCameraCalibrationEditor, Warning, TEXT("Failed to create UTextureRenderTarget2D for the MediaPlateOutput"));
-		Cleanup();
-		return;
-	}
-
-	const FIntPoint InitialCompRenderResolution = GetCompRenderResolution();
-
-	MediaPlateRenderTarget->RenderTargetFormat = ETextureRenderTargetFormat::RTF_RGBA8;
-	MediaPlateRenderTarget->ClearColor = FLinearColor::Black;
-	MediaPlateRenderTarget->bAutoGenerateMips = false;
-	MediaPlateRenderTarget->InitAutoFormat(InitialCompRenderResolution.X, InitialCompRenderResolution.Y);
-	MediaPlateRenderTarget->UpdateResourceImmediate(true);
-
-	// Assign the RT to the compositing output
-	RTOutput->RenderTarget = MediaPlateRenderTarget.Get();
-}
-
-void FCameraCalibrationStepsController::CreateOverlayPass(FName PassName, TWeakObjectPtr<UCompositingElementMaterialPass>& OverlayPass, TWeakObjectPtr<UTextureRenderTarget2D>& OverlayRenderTarget)
-{
-	// Create new overlay transform pass
-	OverlayPass = CastChecked<UCompositingElementMaterialPass>(
-		Comp->CreateNewTransformPass(PassName, UCompositingElementMaterialPass::StaticClass())
-		);
-
-	if (!OverlayPass.IsValid())
-	{
-		UE_LOG(LogCameraCalibrationEditor, Warning, TEXT("Failed to create 'Overlay' UCompositingElementMaterialPass"));
-		Cleanup();
-		return;
-	}
-
-	if (UMaterialInterface* OverlayBaseMaterial = Cast<UMaterialInterface>(StaticLoadObject(UMaterialInterface::StaticClass(), NULL, TEXT("/CameraCalibration/Materials/M_OverlayBase.M_OverlayBase"))))
-	{
-		OverlayPass->SetMaterialInterface(OverlayBaseMaterial);
-	}
-
-	OverlayPass->SetPassEnabled(false);
-
-	OverlayRenderTarget = NewObject<UTextureRenderTarget2D>(
-		GetTransientPackage(),
-		MakeUniqueObjectName(GetTransientPackage(), UTextureRenderTarget2D::StaticClass())
-		);
-
-	if (!OverlayRenderTarget.IsValid())
-	{
-		UE_LOG(LogCameraCalibrationEditor, Warning, TEXT("Failed to create UTextureRenderTarget2D for the OverlayPass"));
-		Cleanup();
-		return;
-	}
-
-	const FIntPoint InitialCompRenderResolution = GetCompRenderResolution();
-
-	OverlayRenderTarget->RenderTargetFormat = ETextureRenderTargetFormat::RTF_RGBA8;
-	OverlayRenderTarget->ClearColor = FLinearColor::Transparent;
-	OverlayRenderTarget->bAutoGenerateMips = false;
-	OverlayRenderTarget->InitAutoFormat(InitialCompRenderResolution.X, InitialCompRenderResolution.Y);
-	OverlayRenderTarget->UpdateResourceImmediate(true);
-
-	OverlayPass->Material.SetTextureOverride(FName(TEXT("OverlayTexture")), OverlayRenderTarget.Get());
-}
-
 float FCameraCalibrationStepsController::GetWiperWeight() const
 {
-	float Weight = 0.5f;
-
-	if (!MaterialPass.IsValid())
-	{
-		return Weight;
-	}
-
-	MaterialPass->Material.GetScalarOverride(TEXT("WiperWeight"), Weight);
-	return Weight;
+	return WiperWeight;
 }
 
 void FCameraCalibrationStepsController::SetWiperWeight(float InWeight)
 {
-	if (MaterialPass.IsValid())
-	{
-		MaterialPass->Material.SetScalarOverride(TEXT("WiperWeight"), InWeight);
-	}
+	WiperWeight = InWeight;
 }
 
 void FCameraCalibrationStepsController::SetCamera(ACameraActor* InCamera)
@@ -1131,48 +596,28 @@ void FCameraCalibrationStepsController::SetCamera(ACameraActor* InCamera)
 	{
 		CineCameraComponent = CameraComponents[0];
 	}
-
-	// Update the Comp with this camera
-	if (Comp.IsValid())
-	{
-		Comp->SetTargetCamera(InCamera);
-		EnableDistortionInCG();
-	}
-}
-
-void FCameraCalibrationStepsController::EnableDistortionInCG()
-{
-	if (!Comp.IsValid())
-	{
-		return;
-	}
-
-	for (ACompositingElement* Element : Comp->GetChildElements())
-	{
-		ACompositingCaptureBase* CaptureBase = Cast<ACompositingCaptureBase>(Element);
-
-		if (!CaptureBase)
-		{
-			continue;
-		}
-
-		// Set the LensComponent used by the CG layer to match the LensComponent in use by our target camera
-		if (ACameraActor* const TargetCamera = Camera.Get())
-		{
-			if (ULensComponent* const TargetLens = FindLensComponentOnCamera(TargetCamera))
-			{
-				CaptureBase->SetLens(TargetLens);
-			}
-		}
-
-		// Enable distortion on the CG compositing layer
-		CaptureBase->SetApplyDistortion(true);
-	}
 }
 
 ACameraActor* FCameraCalibrationStepsController::GetCamera() const
 {
 	return Camera.Get();
+}
+
+float FCameraCalibrationStepsController::GetCameraFeedAspectRatio() const
+{
+	TStrongObjectPtr<ULensFile> PinnedLensFile = LensFile.Pin();
+	if (!PinnedLensFile)
+	{
+		return 1.0f;
+	}
+
+	if (PinnedLensFile->CameraFeedInfo.IsValid())
+	{
+		const FVector2D CameraFeedDimensions(PinnedLensFile->CameraFeedInfo.GetDimensions());
+		return CameraFeedDimensions.X / CameraFeedDimensions.Y;
+	}
+
+	return 1.0f;
 }
 
 void FCameraCalibrationStepsController::OnSimulcamViewportClicked(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -1233,7 +678,7 @@ void FCameraCalibrationStepsController::OnSimulcamViewportMarqueeSelect(FVector2
 FReply FCameraCalibrationStepsController::OnRewindButtonClicked()
 {
 	// Rewind to the beginning of the media
-	if (MediaPlayer.IsValid())
+	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
 	{
 		MediaPlayer->Rewind();
 	}
@@ -1244,7 +689,7 @@ FReply FCameraCalibrationStepsController::OnRewindButtonClicked()
 FReply FCameraCalibrationStepsController::OnReverseButtonClicked()
 {
 	// Increase the reverse media playback rate
-	if (MediaPlayer.IsValid())
+	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
 	{
 		MediaPlayer->SetRate(GetFasterReverseRate());
 	}
@@ -1254,7 +699,7 @@ FReply FCameraCalibrationStepsController::OnReverseButtonClicked()
 
 FReply FCameraCalibrationStepsController::OnStepBackButtonClicked() 
 {
-	if (MediaPlayer.IsValid())
+	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
 	{
 		const float DefaultStepRateInMilliseconds = GetDefault<UCameraCalibrationEditorSettings>()->DefaultMediaStepRateInMilliseconds;
 		const bool bForceDefaultStepRate = GetDefault<UCameraCalibrationEditorSettings>()->bForceDefaultMediaStepRate;
@@ -1290,7 +735,7 @@ FReply FCameraCalibrationStepsController::OnStepBackButtonClicked()
 
 FReply FCameraCalibrationStepsController::OnPlayButtonClicked() 
 {
-	if (MediaPlayer.IsValid())
+	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
 	{
 		MediaPlayer->Play();
 	}
@@ -1300,7 +745,7 @@ FReply FCameraCalibrationStepsController::OnPlayButtonClicked()
 
 FReply FCameraCalibrationStepsController::OnPauseButtonClicked() 
 {
-	if (MediaPlayer.IsValid())
+	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
 	{
 		MediaPlayer->Pause();
 	}
@@ -1310,7 +755,7 @@ FReply FCameraCalibrationStepsController::OnPauseButtonClicked()
 
 FReply FCameraCalibrationStepsController::OnStepForwardButtonClicked()
 {
-	if (MediaPlayer.IsValid())
+	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
 	{
 		const float DefaultStepRateInMilliseconds = GetDefault<UCameraCalibrationEditorSettings>()->DefaultMediaStepRateInMilliseconds;
 		const bool bForceDefaultStepRate = GetDefault<UCameraCalibrationEditorSettings>()->bForceDefaultMediaStepRate;
@@ -1349,7 +794,7 @@ FReply FCameraCalibrationStepsController::OnStepForwardButtonClicked()
 FReply FCameraCalibrationStepsController::OnForwardButtonClicked() 
 {
 	// Increase the forward media playback rate
-	if (MediaPlayer.IsValid())
+	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
 	{
 		MediaPlayer->SetRate(GetFasterForwardRate());
 	}
@@ -1359,7 +804,7 @@ FReply FCameraCalibrationStepsController::OnForwardButtonClicked()
 
 bool FCameraCalibrationStepsController::DoesMediaSupportSeeking() const
 {
-	if (MediaPlayer.IsValid())
+	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
 	{
 		return MediaPlayer->SupportsSeeking();
 	}
@@ -1369,7 +814,7 @@ bool FCameraCalibrationStepsController::DoesMediaSupportSeeking() const
 
 bool FCameraCalibrationStepsController::DoesMediaSupportNextReverseRate() const
 {
-	if (MediaPlayer.IsValid())
+	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
 	{
 		constexpr bool Unthinned = false;
 		return MediaPlayer->SupportsRate(GetFasterReverseRate(), Unthinned);
@@ -1380,7 +825,7 @@ bool FCameraCalibrationStepsController::DoesMediaSupportNextReverseRate() const
 
 bool FCameraCalibrationStepsController::DoesMediaSupportNextForwardRate() const
 {
-	if (MediaPlayer.IsValid())
+	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
 	{
 		constexpr bool Unthinned = false;
 		return MediaPlayer->SupportsRate(GetFasterForwardRate(), Unthinned);
@@ -1391,7 +836,7 @@ bool FCameraCalibrationStepsController::DoesMediaSupportNextForwardRate() const
 
 float FCameraCalibrationStepsController::GetFasterReverseRate() const
 {
-	if (MediaPlayer.IsValid())
+	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
 	{
 		// Get the current playback rate of the media player
 		float Rate = MediaPlayer->GetRate();
@@ -1411,7 +856,7 @@ float FCameraCalibrationStepsController::GetFasterReverseRate() const
 
 float FCameraCalibrationStepsController::GetFasterForwardRate() const
 {
-	if (MediaPlayer.IsValid())
+	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
 	{
 		// Get the current playback rate of the media player
 		float Rate = MediaPlayer->GetRate();
@@ -1465,49 +910,66 @@ ACameraActor* FCameraCalibrationStepsController::FindFirstCameraWithCurrentLens(
 	return FirstCamera;
 }
 
+ACameraActor* FCameraCalibrationStepsController::FindDefaultCamera() const
+{
+	for (TActorIterator<ACineCameraActor> CamActorIt(GetWorld()); CamActorIt; ++CamActorIt)
+	{
+		ACineCameraActor* FoundActor = *CamActorIt;
+		if (IsValid(FoundActor))
+		{
+			return FoundActor;
+		}
+	}
+
+	for (TActorIterator<ACameraActor> CamActorIt(GetWorld()); CamActorIt; ++CamActorIt)
+	{
+		ACameraActor* FoundActor = *CamActorIt;
+		if (IsValid(FoundActor))
+		{
+			return FoundActor;
+		}
+	}
+
+	return nullptr;
+}
+
 void FCameraCalibrationStepsController::TogglePlay()
 {
-	if (!MediaPlayer.IsValid())
-	{
-		return;
-	}
-
 	//@todo Eventually pause should cache the texture instead of relying on player play/pause support.
 
-	if (IsPaused())
+	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
 	{
-		MediaPlayer->Play();
-	}
-	else
-	{
-		// TODO: Trigger the current step (and ultimately the algo) to cache any data it cares about (like 3D scene data)
-		MediaPlayer->Pause();
+		if (MediaPlayer->IsPaused())
+		{
+			MediaPlayer->Play();
+		}
+		else
+		{
+			// TODO: Trigger the current step (and ultimately the algo) to cache any data it cares about (like 3D scene data)
+			MediaPlayer->Pause();
+		}
 	}
 }
 
 void FCameraCalibrationStepsController::Play()
 {
-	if (!MediaPlayer.IsValid())
+	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
 	{
-		return;
+		MediaPlayer->Play();
 	}
-
-	MediaPlayer->Play();
 }
 
 void FCameraCalibrationStepsController::Pause()
 {
-	if (!MediaPlayer.IsValid())
+	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
 	{
-		return;
+		MediaPlayer->Pause();
 	}
-
-	MediaPlayer->Pause();
 }
 
 bool FCameraCalibrationStepsController::IsPaused() const
 {
-	if (MediaPlayer.IsValid())
+	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
 	{
 		return MediaPlayer->IsPaused();
 	}
@@ -1569,7 +1031,7 @@ bool FCameraCalibrationStepsController::SetMediaSource(UMediaSource* InMediaSour
 {
 	ClearMedia();
 	
-	if (!MediaPlayer.IsValid())
+	if (!InternalMediaPlayer.IsValid())
 	{
 		return false;
 	}
@@ -1579,8 +1041,8 @@ bool FCameraCalibrationStepsController::SetMediaSource(UMediaSource* InMediaSour
 		return true;
 	}
 	
-	MediaPlayer->OpenSource(InMediaSource);
-	MediaPlayer->Play();
+	InternalMediaPlayer->OpenSource(InMediaSource);
+	InternalMediaPlayer->Play();
 	return false;
 }
 
@@ -1588,67 +1050,45 @@ bool FCameraCalibrationStepsController::SetMediaTexture(UMediaTexture* InMediaTe
 {
 	ClearMedia();
 	
-	if (!MediaPlate.IsValid())
-	{
-		return false;
-	}
-	
 	ExternalMediaTexture = InMediaTexture;
-
-	UMediaTexture* Texture = nullptr;
-	if (ExternalMediaTexture.IsValid())
-	{
-		Texture = ExternalMediaTexture.Get();
-	}
-	else
-	{
-		Texture = MediaTexture.Get();
-	}
-
-	if (Texture)
-	{
-		for (UCompositingElementInput* Input : MediaPlate->GetInputsList())
-		{
-			UMediaTextureCompositingInput* MediaInput = Cast<UMediaTextureCompositingInput>(Input);
-
-			if (!MediaInput)
-			{
-				continue;
-			}
-
-			MediaInput->MediaSource = Texture;
-			break;
-		}
-	}
-	
 	return true;
+}
+
+bool FCameraCalibrationStepsController::SetMediaProfileSource(UMediaSource* InMediaProfileSource)
+{
+	ClearMedia();
+	
+	if (UMediaProfile* MediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile())
+	{
+		MediaProfileSourceIndex = MediaProfile->FindMediaSourceIndex(InMediaProfileSource);
+		if (MediaProfileSourceIndex == INDEX_NONE)
+		{
+			return false;
+		}
+
+		ExternalMediaTexture = MediaProfile->GetPlaybackManager()->OpenSourceFromIndex(MediaProfileSourceIndex, this);
+		return ExternalMediaTexture.IsValid();
+	}
+
+	return false;
 }
 
 void FCameraCalibrationStepsController::ClearMedia()
 {
-	if (!MediaPlate.IsValid())
+	if (MediaProfileSourceIndex != INDEX_NONE)
 	{
-		return;
-	}
-
-	MediaPlayer->Close();
-
-	ExternalMediaTexture = nullptr;
-	if (MediaTexture.IsValid())
-	{
-		for (UCompositingElementInput* Input : MediaPlate->GetInputsList())
+		if (UMediaProfile* MediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile())
 		{
-			UMediaTextureCompositingInput* MediaInput = Cast<UMediaTextureCompositingInput>(Input);
-
-			if (!MediaInput)
-			{
-				continue;
-			}
-
-			MediaInput->MediaSource = MediaTexture.Get();
-			break;
+			UMediaProfilePlaybackManager::FCloseSourceArgs Args;
+			Args.Consumer = this;
+			
+			MediaProfile->GetPlaybackManager()->CloseSourceFromIndex(MediaProfileSourceIndex, Args);
 		}
 	}
+	
+	MediaProfileSourceIndex = INDEX_NONE;
+	InternalMediaPlayer->Close();
+	ExternalMediaTexture = nullptr;
 }
 
 void FCameraCalibrationStepsController::GetMediaProfileSources(TArray<TWeakObjectPtr<UMediaSource>>& OutSources) const
@@ -1685,27 +1125,55 @@ TArray<TSoftObjectPtr<UMediaTexture>> FCameraCalibrationStepsController::GetMedi
 /** Gets the current media source url being played. Empty if None */
 FString FCameraCalibrationStepsController::GetMediaSourceUrl() const
 {
-	if (!MediaPlayer.IsValid())
+	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
 	{
-		return TEXT("");
+		return MediaPlayer->GetUrl();
 	}
 
-	return MediaPlayer->GetUrl();
+	return TEXT("");
 }
 
 UMediaSource* FCameraCalibrationStepsController::GetMediaSource() const
 {
-	if (!MediaPlayer.IsValid())
+	if (!InternalMediaPlayer.IsValid())
 	{
 		return nullptr;
 	}
 
-	return MediaPlayer->GetPlaylist()->Get(MediaPlayer->GetPlaylistIndex());
+	return InternalMediaPlayer->GetPlaylist()->Get(InternalMediaPlayer->GetPlaylistIndex());
+}
+
+UMediaSource* FCameraCalibrationStepsController::GetMediaProfileSource() const
+{
+	if (MediaProfileSourceIndex != INDEX_NONE)
+	{
+		if (UMediaProfile* MediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile())
+		{
+			return MediaProfile->GetMediaSource(MediaProfileSourceIndex);
+		}
+	}
+
+	return nullptr;
 }
 
 UMediaTexture* FCameraCalibrationStepsController::GetMediaTexture() const
 {
 	return ExternalMediaTexture.Get();
+}
+
+UMediaPlayer* FCameraCalibrationStepsController::GetMediaPlayer() const
+{
+	if (ExternalMediaTexture.IsValid())
+	{
+		return ExternalMediaTexture->GetMediaPlayer();
+	}
+
+	if (InternalMediaPlayer.IsValid())
+	{
+		return InternalMediaPlayer.Get();
+	}
+
+	return nullptr;
 }
 
 const TConstArrayView<TStrongObjectPtr<UCameraCalibrationStep>> FCameraCalibrationStepsController::GetCalibrationSteps() const
@@ -1738,14 +1206,40 @@ void FCameraCalibrationStepsController::Initialize()
 {
 	// Not doing these in the constructor so that SharedThis can be used.
 
-	CreateComp();
-	CreateMediaPlateOutput();
+	InitializeMediaPlayer();
 	CreateSteps();
+	
+	IMediaProfileManager::Get().OnMediaProfileChanged().AddSP(this, &FCameraCalibrationStepsController::OnActiveMediaProfileChanged);
 }
 
-UTextureRenderTarget2D* FCameraCalibrationStepsController::GetMediaPlateRenderTarget() const
+UMediaTexture* FCameraCalibrationStepsController::GetMediaOverlayTexture() const
 {
-	return MediaPlateRenderTarget.Get();
+	if (ExternalMediaTexture.IsValid())
+	{
+		return ExternalMediaTexture.Get();
+	}
+
+	if (InternalMediaPlayer->IsReady())
+	{
+		return MediaTexture.IsValid() ? MediaTexture.Get() : nullptr;
+	}
+
+	return nullptr;
+}
+
+FIntPoint FCameraCalibrationStepsController::GetMediaOverlayResolution() const
+{
+	if (ExternalMediaTexture.IsValid())
+	{
+		return FIntPoint(ExternalMediaTexture.Get()->GetSurfaceWidth(), ExternalMediaTexture.Get()->GetSurfaceHeight());
+	}
+
+	if (InternalMediaPlayer->IsReady())
+	{
+		return MediaTexture.IsValid() ? FIntPoint(MediaTexture.Get()->GetSurfaceWidth(), MediaTexture.Get()->GetSurfaceHeight()) : FIntPoint::ZeroValue;
+	}
+
+	return FIntPoint::ZeroValue;
 }
 
 bool FCameraCalibrationStepsController::CalculateNormalizedMouseClickPosition(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, FVector2f& OutPosition, ESimulcamViewportPortion ViewportPortion) const
@@ -1777,10 +1271,10 @@ bool FCameraCalibrationStepsController::CalculateNormalizedMouseClickPosition(co
 		}
 
 		const FIntPoint CameraFeedDimensions = LensFilePtr->CameraFeedInfo.GetDimensions();
-		const FIntPoint CompRenderResolution = GetCompRenderResolution();
+		const FIntPoint MediaOverlayResolution = GetMediaOverlayResolution();
 
-		const float AspectRatioCorrectionX = CompRenderResolution.X / (float)CameraFeedDimensions.X;
-		const float AspectRatioCorrectionY = CompRenderResolution.Y / (float)CameraFeedDimensions.Y;
+		const float AspectRatioCorrectionX = MediaOverlayResolution.X / (float)CameraFeedDimensions.X;
+		const float AspectRatioCorrectionY = MediaOverlayResolution.Y / (float)CameraFeedDimensions.Y;
 
 		XNormalized = ((XNormalized - 0.5f) * AspectRatioCorrectionX) + 0.5f;
 		YNormalized = ((YNormalized - 0.5f) * AspectRatioCorrectionY) + 0.5f;
@@ -1800,26 +1294,39 @@ bool FCameraCalibrationStepsController::CalculateNormalizedMouseClickPosition(co
 
 bool FCameraCalibrationStepsController::ReadMediaPixels(TArray<FColor>& Pixels, FIntPoint& Size, FText& OutErrorMessage, ESimulcamViewportPortion ViewportPortion) const
 {
-	// Get the media plate texture render target 2d
-
-	if (!MediaPlateRenderTarget.IsValid())
+	// Renders a media texture to a render target (via canvas rendering) and reads those textures to the output pixel array
+	// NOTE: UMediaTexture's texture resource is both an FTextureResource and an FRenderTarget, so in theory we could read the media texture directly,
+	// but such functionality is not exposed, nor is it likely the pixels are currently configured for CPU read access. As such, we must output to an
+	// intermediate render target to access the pixels
+	UMediaTexture* MediaOverlayTexture = GetMediaOverlayTexture();
+	if (!MediaOverlayTexture)
 	{
-		OutErrorMessage = LOCTEXT("InvalidMediaPlateRenderTarget", "Invalid MediaPlateRenderTarget");
+		OutErrorMessage = LOCTEXT("InvalidMediaTexture", "Invalid MediaTexture");
 		return false;
 	}
 
-	// Extract its render target resource
-	FRenderTarget* MediaRenderTarget = MediaPlateRenderTarget->GameThread_GetRenderTargetResource();
+	const FIntPoint MediaTextureSize(MediaOverlayTexture->GetSurfaceWidth(), MediaOverlayTexture->GetSurfaceHeight());
+	if (CachedMediaRenderTarget->SizeX != MediaTextureSize.X || CachedMediaRenderTarget->SizeY != MediaTextureSize.Y)
+	{
+		CachedMediaRenderTarget->ResizeTarget(MediaTextureSize.X, MediaTextureSize.Y);
+		FlushRenderingCommands();
+	}
+	
+	UKismetRenderingLibrary::ClearRenderTarget2D(GetWorld(), CachedMediaRenderTarget.Get(), FLinearColor::Black);
 
+	UCanvas* Canvas;
+	FVector2D CanvasToRenderTargetSize;
+	FDrawToRenderTargetContext RenderTargetContext;
+	UKismetRenderingLibrary::BeginDrawCanvasToRenderTarget(GetWorld(), CachedMediaRenderTarget.Get(), /*out*/ Canvas, /*out*/ CanvasToRenderTargetSize, /*out*/ RenderTargetContext);
+	{
+		Canvas->K2_DrawTexture(MediaOverlayTexture, FVector2D::ZeroVector, MediaTextureSize, FVector2D::ZeroVector);
+	}
+	UKismetRenderingLibrary::EndDrawCanvasToRenderTarget(GetWorld(), RenderTargetContext);
+	
+	FTextureRenderTargetResource* MediaRenderTarget = CachedMediaRenderTarget->GameThread_GetRenderTargetResource();
 	if (!MediaRenderTarget)
 	{
-		OutErrorMessage = LOCTEXT("InvalidRenderTargetResource", "MediaPlateRenderTarget did not have a RenderTarget resource");
-		return false;
-	}
-
-	if (MediaPlateRenderTarget->RenderTargetFormat != ETextureRenderTargetFormat::RTF_RGBA8)
-	{
-		OutErrorMessage = LOCTEXT("InvalidFormat", "MediaPlateRenderTarget did not have the expected RTF_RGBA8 format");
+		OutErrorMessage = LOCTEXT("InvalidRenderTargetResource", "Media render target did not have a RenderTarget resource");
 		return false;
 	}
 
@@ -1871,6 +1378,23 @@ bool FCameraCalibrationStepsController::ReadMediaPixels(TArray<FColor>& Pixels, 
 	check(Pixels.Num() == Size.X * Size.Y);
 
 	return true;
+}
+
+void FCameraCalibrationStepsController::OnActiveMediaProfileChanged(UMediaProfile* PreviousMediaProfile, UMediaProfile* NewMediaProfile)
+{
+	if (MediaProfileSourceIndex != INDEX_NONE)
+	{
+		if (PreviousMediaProfile)
+		{
+			UMediaProfilePlaybackManager::FCloseSourceArgs Args;
+			Args.Consumer = this;
+			
+			PreviousMediaProfile->GetPlaybackManager()->CloseSourceFromIndex(MediaProfileSourceIndex, Args);
+		}
+		MediaProfileSourceIndex = INDEX_NONE;
+	}
+
+	ClearMedia();
 }
 
 #undef LOCTEXT_NAMESPACE

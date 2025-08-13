@@ -38,30 +38,50 @@ public:
 	/**
 	 * Opens and begins playing the specified media source 
 	 * @param InMediaSourceIndex The index of the media source within the media profile
+	 * @param InConsumer If not null, this consumer will be added to the list of consumers using the open media source
 	 * @return The media texture that is outputting the media source, or null if no media source exists at the specified index
 	 */
-	UMediaTexture* OpenSourceFromIndex(int32 InMediaSourceIndex);
+	UMediaTexture* OpenSourceFromIndex(int32 InMediaSourceIndex, void* InConsumer = nullptr);
 
 	/**
 	 * Opens and begins playing the specified media source 
 	 * @param InMediaSource The media source within the media profile
+	 * @param InConsumer If not null, this consumer will be added to the list of consumers using the open media source
 	 * @return The media texture that is outputting the media source, or null if the media source is not a valid member of the media profile
 	 */
-	UMediaTexture* OpenSource(UMediaSource* InMediaSource);
+	UMediaTexture* OpenSource(UMediaSource* InMediaSource, void* InConsumer = nullptr);
 
+	/** Arguments that control what happens when a media source is closed */
+	struct FCloseSourceArgs
+	{
+		/** The consumer requesting the media source be closed */
+		void* Consumer = nullptr;
+
+		/** Indicates that the media player should be destroyed after closing */
+		bool bDestroyMediaPlayer = false;
+
+		/** Indicates that the media source should be closed even if it still has active consumers */
+		bool bForceClose = false;
+
+		/** Indicates that the media source should stay open even if there are no active consumers */
+		bool bSoftClose = false;
+
+		FCloseSourceArgs() { }
+	};
+	
 	/**
 	 * Closes the specified media source, and optionally destroys the media player that was playing the source
 	 * @param InMediaSourceIndex The index of the media source within the media profile
-	 * @param bDestroyMediaPlayer Optional parameter to destroy the media player playing the source or not
+	 * @param InArgs Arguments that control what happens when the media source is closed
 	 */
-	void CloseSourceFromIndex(int32 InMediaSourceIndex, bool bDestroyMediaPlayer = false);
+	void CloseSourceFromIndex(int32 InMediaSourceIndex, const FCloseSourceArgs& InArgs = FCloseSourceArgs());
 	
 	/**
 	 * Closes the specified media source, and optionally destroys the media player that was playing the source
 	 * @param InMediaSource The media source within the media profile
-	 * @param bDestroyMediaPlayer Optional parameter to destroy the media player playing the source or not
+	 * @param InArgs Arguments that control what happens when the media source is closed
 	 */
-	void CloseSource(UMediaSource* InMediaSource, bool bDestroyMediaPlayer = false);
+	void CloseSource(UMediaSource* InMediaSource, const FCloseSourceArgs& InArgs = FCloseSourceArgs());
 
 private:
 	/**
@@ -80,6 +100,15 @@ private:
 	
 	/** Gets the media profile that owns this playback manager */
 	UMediaProfile* GetOwningMediaProfile() const;
+
+	/** Registers a consumer with a specific media player */ 
+	void RegisterMediaSourceConsumer(UMediaPlayer* InMediaPlayer, void* InConsumer);
+
+	/** Unregisters a consumer with a sepcific media player */
+	void UnregisterMediaSourceConsumer(UMediaPlayer* InMediaPlayer, void* InConsumer);
+
+	/** Gets the number of consumers that have registered as using the specified media player */
+	int32 GetMediaSourceConsumerCount(UMediaPlayer* InMediaPlayer) const;
 	
 private:
 	/** A map of media players, where the hash key is the index of the media source the player is playing */
@@ -90,5 +119,8 @@ private:
 	UPROPERTY(Transient)
 	TArray<TSoftObjectPtr<UMediaTexture>> MediaSourceTextures;
 
+	/** Keeps track of registered consumers that are actively using an open media source */
+	TMap<TObjectPtr<UMediaPlayer>, TSet<void*>> SourceConsumers;
+	
 	friend class UMediaProfile;
 };

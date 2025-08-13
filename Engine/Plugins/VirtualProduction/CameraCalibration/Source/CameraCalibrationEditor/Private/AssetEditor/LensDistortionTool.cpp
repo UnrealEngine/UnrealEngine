@@ -84,9 +84,15 @@ void ULensDistortionTool::Initialize(TWeakPtr<FCameraCalibrationStepsController>
 		UMaterialInterface* OverlayParent = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/CameraCalibration/Materials/M_Coverage.M_Coverage"))).LoadSynchronous();
 		OverlayMID = UMaterialInstanceDynamic::Create(OverlayParent, GetTransientPackage());
 
-		const FIntPoint CompResolution = StepsController->GetCompRenderResolution();
-
-		OverlayTexture = UTexture2D::CreateTransient(CompResolution.X, CompResolution.Y, EPixelFormat::PF_B8G8R8A8);
+		FIntPoint OverlayResolution = StepsController->GetMediaOverlayResolution();
+		if (OverlayResolution == FIntPoint::ZeroValue)
+		{
+			// If the media overlay hasn't been initialized yet, it could return a zero size, in which case we will use a default size to initialize the texture
+			static const FIntPoint DefaultSize(1920, 1080);
+			OverlayResolution = DefaultSize;
+		}
+		
+		OverlayTexture = UTexture2D::CreateTransient(OverlayResolution.X, OverlayResolution.Y, EPixelFormat::PF_B8G8R8A8);
 		UE::CameraCalibration::Private::ClearTexture(OverlayTexture);
 
 		OverlayMID->SetTextureParameterValue(FName(TEXT("CoverageTexture")), OverlayTexture);
@@ -115,13 +121,14 @@ TSharedRef<SWidget> ULensDistortionTool::BuildUI()
 
 void ULensDistortionTool::Tick(float DeltaTime)
 {
-	// If the resolution of the simulcam comp has changed, update the coverage texture to be the correct size
+	// If the resolution of the media overlay texture has changed, update the coverage texture to be the correct size
 	if (TSharedPtr<FCameraCalibrationStepsController> StepsController = WeakStepsController.Pin())
 	{
-		const FIntPoint Size = StepsController->GetCompRenderResolution();
-		if (OverlayTexture && ((OverlayTexture->GetSizeX() != Size.X) || (OverlayTexture->GetSizeY() != Size.Y)))
+		const FIntPoint MediaOverlayResolution = StepsController->GetMediaOverlayResolution();
+		const FIntPoint TextureResolution = OverlayTexture ? FIntPoint(OverlayTexture->GetSizeX(), OverlayTexture->GetSizeY()) : FIntPoint::ZeroValue;
+		if (MediaOverlayResolution != TextureResolution)
 		{
-			OverlayTexture = UTexture2D::CreateTransient(Size.X, Size.Y, EPixelFormat::PF_B8G8R8A8);
+			OverlayTexture = UTexture2D::CreateTransient(MediaOverlayResolution.X, MediaOverlayResolution.Y, EPixelFormat::PF_B8G8R8A8);
 			RefreshCoverage();
 		}
 	}
@@ -373,11 +380,6 @@ bool ULensDistortionTool::DetectCheckerboardPattern(TArray<FColor>& Pixels, FInt
 
 	FOpenCVHelper::DrawCheckerboardCorners(CameraFeedAdjustedCorners, OutRow->CheckerboardDimensions, OverlayTexture);
 
-	if (TSharedPtr<FCameraCalibrationStepsController> StepsController = WeakStepsController.Pin())
-	{
-		StepsController->RefreshOverlay();
-	}
-
 	OutRow->TargetPose.SetLocation(TopLeft);
 
 	FRotator BoardRotation = FRotationMatrix::MakeFromYZ(TopRight - TopLeft, TopLeft - BottomLeft).Rotator();
@@ -457,11 +459,6 @@ bool ULensDistortionTool::DetectArucoPattern(TArray<FColor>& Pixels, FIntPoint S
 	}
 
 	FOpenCVHelper::DrawArucoMarkers(IdentifiedMarkers, OverlayTexture);
-
-	if (TSharedPtr<FCameraCalibrationStepsController> StepsController = WeakStepsController.Pin())
-	{
-		StepsController->RefreshOverlay();
-	}
 
 	return true;
 }
@@ -868,11 +865,6 @@ void ULensDistortionTool::RefreshCoverage()
 	if (OverlayTexture)
 	{
 		OverlayMID->SetTextureParameterValue(FName(TEXT("CoverageTexture")), OverlayTexture);
-	}
-
-	if (TSharedPtr<FCameraCalibrationStepsController> StepsController = WeakStepsController.Pin())
-	{
-		StepsController->RefreshOverlay();
 	}
 }
 

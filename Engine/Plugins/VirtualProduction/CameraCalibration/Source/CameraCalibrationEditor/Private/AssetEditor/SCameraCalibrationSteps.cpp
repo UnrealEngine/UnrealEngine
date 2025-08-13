@@ -239,7 +239,67 @@ void SCameraCalibrationSteps::Construct(const FArguments& InArgs, TWeakPtr<FCame
 			+ SVerticalBox::Slot() // Simulcam Viewport
 			.VAlign(EVerticalAlignment::VAlign_Fill)
 			[
-				SNew(SSimulcamViewport, CalibrationStepsController.Pin()->GetRenderTarget())
+				SNew(SSimulcamViewport)
+				.ViewActor_Lambda([WeakStepsController = CalibrationStepsController]()->ACameraActor*
+				{
+					if (TSharedPtr<FCameraCalibrationStepsController> PinnedStepsController = WeakStepsController.Pin())
+					{
+						return PinnedStepsController->GetCamera();
+					}
+
+					return nullptr;
+				})
+				.FilmbackAspectRatio_Lambda([WeakStepsController = CalibrationStepsController]
+				{
+					if (TSharedPtr<FCameraCalibrationStepsController> PinnedStepsController = WeakStepsController.Pin())
+					{
+						return PinnedStepsController->GetCameraFeedAspectRatio();
+					}
+
+					return 1.0f;
+				})
+				.MediaOverlayTexture_Lambda([WeakStepsController = CalibrationStepsController]()->UTexture*
+				{
+					if (TSharedPtr<FCameraCalibrationStepsController> PinnedStepsController = WeakStepsController.Pin())
+					{
+						return PinnedStepsController->GetMediaOverlayTexture();
+					}
+
+					return nullptr;
+				})
+				.MediaOverlayOpacity_Lambda([WeakStepsController = CalibrationStepsController]
+				{
+					if (TSharedPtr<FCameraCalibrationStepsController> PinnedStepsController = WeakStepsController.Pin())
+					{
+						return 1.0f - PinnedStepsController->GetWiperWeight();
+					}
+
+					return 0.0f;
+				})
+				.ToolOverlayMaterial_Lambda([WeakStepsController = CalibrationStepsController]()->UMaterialInterface*
+				{
+					if (TSharedPtr<FCameraCalibrationStepsController> PinnedStepsController = WeakStepsController.Pin())
+					{
+						if (PinnedStepsController->IsOverlayEnabled(EOverlayPassType::ToolOverlay))
+						{
+							return PinnedStepsController->GetOverlayMaterial(EOverlayPassType::ToolOverlay);
+						}
+					}
+
+					return nullptr;
+				})
+				.UserOverlayMaterial_Lambda([WeakStepsController = CalibrationStepsController]()->UMaterialInterface*
+				{
+					if (TSharedPtr<FCameraCalibrationStepsController> PinnedStepsController = WeakStepsController.Pin())
+					{
+						if (PinnedStepsController->IsOverlayEnabled(EOverlayPassType::UserOverlay))
+						{
+							return PinnedStepsController->GetOverlayMaterial(EOverlayPassType::UserOverlay);
+						}
+					}
+
+					return nullptr;
+				})
 				.OnSimulcamViewportClicked_Raw(CalibrationStepsController.Pin().Get(), &FCameraCalibrationStepsController::OnSimulcamViewportClicked)
 				.OnSimulcamViewportInputKey_Raw(CalibrationStepsController.Pin().Get(), &FCameraCalibrationStepsController::OnSimulcamViewportInputKey)
 				.OnSimulcamViewportMarqueeSelect_Raw(CalibrationStepsController.Pin().Get(), &FCameraCalibrationStepsController::OnSimulcamViewportMarqueeSelect)
@@ -616,7 +676,7 @@ TSharedRef<SWidget> SCameraCalibrationSteps::BuildMediaProfileSourcePicker()
 				return;
 			}
 
-			CalibrationStepsController.Pin()->SetMediaSource(NewValue.Get());
+			CalibrationStepsController.Pin()->SetMediaProfileSource(NewValue.Get());
 		})
 		.OnGenerateWidget_Lambda([&](TWeakObjectPtr<UMediaSource> InMediaSource) -> TSharedRef<SWidget>
 		{
@@ -638,7 +698,7 @@ TSharedRef<SWidget> SCameraCalibrationSteps::BuildMediaProfileSourcePicker()
 					return None;
 				}
 
-				UMediaSource* MediaSource = CalibrationStepsController.Pin()->GetMediaSource();
+				UMediaSource* MediaSource = CalibrationStepsController.Pin()->GetMediaProfileSource();
 				if (!MediaSource)
 				{
 					return None;
@@ -796,11 +856,6 @@ void SCameraCalibrationSteps::UpdateOverlayMaterialParameterWidget()
 							if (UMaterialInstanceDynamic* Overlay = CurrentOverlayMID.Get())
 							{
 								Overlay->SetScalarParameterValue(ParameterInfo.Name, NewValue);
-
-								if (CalibrationStepsController.IsValid())
-								{
-									CalibrationStepsController.Pin()->RefreshOverlay(EOverlayPassType::UserOverlay);
-								}
 							}
 						})
 						.OnValueCommitted_Lambda([this, ParameterInfo](float NewValue, ETextCommit::Type)
@@ -808,11 +863,6 @@ void SCameraCalibrationSteps::UpdateOverlayMaterialParameterWidget()
 							if (UMaterialInstanceDynamic* Overlay = CurrentOverlayMID.Get())
 							{
 								Overlay->SetScalarParameterValue(ParameterInfo.Name, NewValue);
-
-								if (CalibrationStepsController.IsValid())
-								{
-									CalibrationStepsController.Pin()->RefreshOverlay(EOverlayPassType::UserOverlay);
-								}
 							}
 						})
 					]
@@ -864,11 +914,6 @@ void SCameraCalibrationSteps::UpdateOverlayMaterialParameterWidget()
 									if (UMaterialInstanceDynamic* Overlay = CurrentOverlayMID.Get())
 									{
 										Overlay->SetVectorParameterValue(ParameterInfo.Name, NewColor);
-
-										if (CalibrationStepsController.IsValid())
-										{
-											CalibrationStepsController.Pin()->RefreshOverlay(EOverlayPassType::UserOverlay);
-										}
 									}
 								});
 						})

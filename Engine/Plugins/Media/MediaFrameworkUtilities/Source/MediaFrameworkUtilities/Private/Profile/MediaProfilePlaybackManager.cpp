@@ -66,7 +66,7 @@ UMediaTexture* UMediaProfilePlaybackManager::GetSourceMediaTexture(UMediaSource*
 	return GetSourceMediaTextureFromIndex(MediaSourceIndex);
 }
 
-UMediaTexture* UMediaProfilePlaybackManager::OpenSourceFromIndex(int32 InMediaSourceIndex)
+UMediaTexture* UMediaProfilePlaybackManager::OpenSourceFromIndex(int32 InMediaSourceIndex, void* InConsumer)
 {
 	if (!MediaSourceTextures.IsValidIndex(InMediaSourceIndex))
 	{
@@ -95,11 +95,12 @@ UMediaTexture* UMediaProfilePlaybackManager::OpenSourceFromIndex(int32 InMediaSo
 
 	MediaTexture->SetMediaPlayer(MediaSourcePlayer);
 	
-	if (MediaSourcePlayer->IsPlaying())
+	if (!MediaSourcePlayer->IsClosed())
 	{
-		// If the media source is already being played, simply return the media texture
+		// If the media source is already open, simply return the media texture
 		if (MediaSourcePlayer->GetUrl() == MediaSource->GetUrl())
 		{
+			RegisterMediaSourceConsumer(MediaSourcePlayer, InConsumer);
 			return MediaTexture;
 		}
 	}
@@ -110,6 +111,7 @@ UMediaTexture* UMediaProfilePlaybackManager::OpenSourceFromIndex(int32 InMediaSo
 	
 	if (MediaSourcePlayer->OpenSourceWithOptions(MediaSource, Options))
 	{
+		RegisterMediaSourceConsumer(MediaSourcePlayer, InConsumer);
 		return MediaTexture;
 	}
 	
@@ -117,7 +119,7 @@ UMediaTexture* UMediaProfilePlaybackManager::OpenSourceFromIndex(int32 InMediaSo
 	return nullptr;
 }
 
-UMediaTexture* UMediaProfilePlaybackManager::OpenSource(UMediaSource* InMediaSource)
+UMediaTexture* UMediaProfilePlaybackManager::OpenSource(UMediaSource* InMediaSource, void* InConsumer)
 {
 	UMediaProfile* MediaProfile = GetOwningMediaProfile();
 	if (!MediaProfile)
@@ -126,29 +128,37 @@ UMediaTexture* UMediaProfilePlaybackManager::OpenSource(UMediaSource* InMediaSou
 	}
 	
 	int32 MediaSourceIndex = MediaProfile->FindMediaSourceIndex(InMediaSource);
-	return OpenSourceFromIndex(MediaSourceIndex);
+	return OpenSourceFromIndex(MediaSourceIndex, InConsumer);
 }
 
-void UMediaProfilePlaybackManager::CloseSourceFromIndex(int32 InMediaSourceIndex, bool bDestroyMediaPlayer)
+void UMediaProfilePlaybackManager::CloseSourceFromIndex(int32 InMediaSourceIndex, const FCloseSourceArgs& InArgs)
 {
 	if (!MediaSourcePlayers.Contains(InMediaSourceIndex))
 	{
 		return;
 	}
 
-	MediaSourcePlayers[InMediaSourceIndex]->Close();
-	if (UMediaTexture* MediaTexture = GetSourceMediaTextureFromIndex(InMediaSourceIndex))
-	{
-		MediaTexture->SetMediaPlayer(nullptr);
-	}
+	UMediaPlayer* MediaPlayer = MediaSourcePlayers[InMediaSourceIndex];
+	UnregisterMediaSourceConsumer(MediaPlayer, InArgs.Consumer);
 	
-	if (bDestroyMediaPlayer)
+	const bool bStillHasConsumers = GetMediaSourceConsumerCount(MediaPlayer) > 0;
+	if ((!bStillHasConsumers && !InArgs.bSoftClose) || InArgs.bForceClose)
 	{
-		MediaSourcePlayers.Remove(InMediaSourceIndex);
+		MediaPlayer->Close();
+		if (UMediaTexture* MediaTexture = GetSourceMediaTextureFromIndex(InMediaSourceIndex))
+		{
+			MediaTexture->SetMediaPlayer(nullptr);
+		}
+	
+		if (InArgs.bDestroyMediaPlayer)
+		{
+			SourceConsumers.Remove(MediaSourcePlayers[InMediaSourceIndex]);
+			MediaSourcePlayers.Remove(InMediaSourceIndex);
+		}
 	}
 }
 
-void UMediaProfilePlaybackManager::CloseSource(UMediaSource* InMediaSource, bool bDestroyMediaPlayer)
+void UMediaProfilePlaybackManager::CloseSource(UMediaSource* InMediaSource, const FCloseSourceArgs& InArgs)
 {
 	UMediaProfile* MediaProfile = GetOwningMediaProfile();
 	if (!MediaProfile)
@@ -157,7 +167,7 @@ void UMediaProfilePlaybackManager::CloseSource(UMediaSource* InMediaSource, bool
 	}
 	
 	int32 MediaSourceIndex = MediaProfile->FindMediaSourceIndex(InMediaSource);
-	CloseSourceFromIndex(MediaSourceIndex, bDestroyMediaPlayer);
+	CloseSourceFromIndex(MediaSourceIndex, InArgs);
 }
 
 UMediaPlayer* UMediaProfilePlaybackManager::FindOrCreateMediaPlayerForIndex(int32 InMediaSourceIndex)
@@ -232,6 +242,10 @@ void UMediaProfilePlaybackManager::ChangeMediaSourceIndex(int32 InOriginalMediaS
 			MediaSourcePlayers.Add(InNewMediaSourceIndex, MediaPlayer);
 		}
 	}
+	else
+	{
+		SourceConsumers.Remove(MediaPlayer);
+	}
 
 	// Finally, refresh all media textures to have the correct media player attached
 	for (int32 Index = 0; Index < MediaSourceTextures.Num(); ++Index)
@@ -253,4 +267,40 @@ void UMediaProfilePlaybackManager::ChangeMediaSourceIndex(int32 InOriginalMediaS
 UMediaProfile* UMediaProfilePlaybackManager::GetOwningMediaProfile() const
 {
 	return GetTypedOuter<UMediaProfile>();
+}
+
+void UMediaProfilePlaybackManager::RegisterMediaSourceConsumer(UMediaPlayer* InMediaPlayer, void* InConsumer)
+{
+	if (InConsumer)
+	{
+		if (SourceConsumers.Contains(InMediaPlayer))
+		{
+			SourceConsumers[InMediaPlayer].Add(InConsumer);
+		}
+		else
+		{
+			SourceConsumers.Add(InMediaPlayer, TSet<void*> { InConsumer });
+		}
+	}
+}
+
+void UMediaProfilePlaybackManager::UnregisterMediaSourceConsumer(UMediaPlayer* InMediaPlayer, void* InConsumer)
+{
+	if (InConsumer)
+	{
+		if (SourceConsumers.Contains(InMediaPlayer))
+		{
+			SourceConsumers[InMediaPlayer].Remove(InConsumer);
+		}
+	}
+}
+
+int32 UMediaProfilePlaybackManager::GetMediaSourceConsumerCount(UMediaPlayer* InMediaPlayer) const
+{
+	if (SourceConsumers.Contains(InMediaPlayer))
+	{
+		return SourceConsumers[InMediaPlayer].Num();
+	}
+
+	return 0;
 }

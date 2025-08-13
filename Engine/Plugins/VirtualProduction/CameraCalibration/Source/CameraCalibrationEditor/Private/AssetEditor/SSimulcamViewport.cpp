@@ -5,13 +5,18 @@
 #include "Viewport/SSimulcamEditorViewport.h"
 
 
-void SSimulcamViewport::Construct(const FArguments& InArgs, UTexture* InTexture)
+void SSimulcamViewport::Construct(const FArguments& InArgs)
 {
+	ViewActor = InArgs._ViewActor;
+	FilmbackAspectRatio = InArgs._FilmbackAspectRatio;
+	MediaOverlayTexture = InArgs._MediaOverlayTexture;
+	MediaOverlayOpacity = InArgs._MediaOverlayOpacity;
+	ToolOverlayMaterial = InArgs._ToolOverlayMaterial;
+	UserOverlayMaterial = InArgs._UserOverlayMaterial;
+	OverrideTexture = TStrongObjectPtr<UTexture>(InArgs._OverrideTexture);
 	OnSimulcamViewportClicked = InArgs._OnSimulcamViewportClicked;
 	OnSimulcamViewportInputKey = InArgs._OnSimulcamViewportInputKey;
 	OnSimulcamViewportMarqueeSelect = InArgs._OnSimulcamViewportMarqueeSelect;
-
-	Texture = TStrongObjectPtr<UTexture>(InTexture);
 
 	TextureViewport = SNew(SSimulcamEditorViewport, SharedThis(this), InArgs._WithZoom.Get(), InArgs._WithPan.Get());
 
@@ -21,15 +26,39 @@ void SSimulcamViewport::Construct(const FArguments& InArgs, UTexture* InTexture)
 		];
 }
 
-UTexture* SSimulcamViewport::GetTexture() const
+ACameraActor* SSimulcamViewport::GetCameraActor() const
 {
-	return Texture.Get();
+	return ViewActor.Get(nullptr);
 }
 
-bool SSimulcamViewport::HasValidTextureResource() const
+float SSimulcamViewport::GetCameraFeedAspectRatio() const
 {
-	UTexture* CurrentTexture = GetTexture();
-	return CurrentTexture != nullptr && CurrentTexture->GetResource() != nullptr;
+	return FilmbackAspectRatio.Get(1.0f);
+}
+
+UTexture* SSimulcamViewport::GetMediaOverlayTexture() const
+{
+	return MediaOverlayTexture.Get(nullptr);
+}
+
+float SSimulcamViewport::GetMediaOverlayOpacity() const
+{
+	return MediaOverlayOpacity.Get(1.0f);
+}
+
+UMaterialInterface* SSimulcamViewport::GetToolOverlayMaterial() const
+{
+	return ToolOverlayMaterial.Get(nullptr);
+}
+
+UMaterialInterface* SSimulcamViewport::GetUserOverlayMaterial() const
+{
+	return UserOverlayMaterial.Get(nullptr);
+}
+
+UTexture* SSimulcamViewport::GetOverrideTexture() const
+{
+	return OverrideTexture.Get();
 }
 
 bool SSimulcamViewport::OnViewportInputKey(const FKey& Key, const EInputEvent& Event)

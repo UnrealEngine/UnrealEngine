@@ -19,6 +19,7 @@ class SWidget;
 class UMediaPlayer;
 class UMediaSource;
 class UMediaTexture;
+class UMediaProfile;
 class UCameraCalibrationStep;
 class UCompositingElementMaterialPass;
 class ULensComponent;
@@ -58,26 +59,20 @@ public:
 	/** Returns the UI that this object controls */
 	TSharedPtr<SWidget> BuildUI();
 
-	/** Creates composite with CG and selected media source */
-	void CreateComp();
+	/** Creates the media player and media texture used to play the media source */
+	void InitializeMediaPlayer();
 
-	/** Returns the render target of the Comp */
-	UTextureRenderTarget2D* GetRenderTarget() const;
+	/** Gets the texture used to display the media overlay */
+	UMediaTexture* GetMediaOverlayTexture() const;
 
-	/** Returns the render target of the Media Plate */
-	UTextureRenderTarget2D* GetMediaPlateRenderTarget() const;
+	/** Gets the resolution of the media overlay */
+	FIntPoint GetMediaOverlayResolution() const;
 
-	/** Returns the output resolution of the top-level Comp */
-	FIntPoint GetCompRenderResolution() const;
-
-	/** Returns the output resolution of the CG Layer */
-	FIntPoint GetCGRenderResolution() const;
-
-	/** Returns the size of the camera feed (which may be smaller than the top-level Comp and CG Layer) */
+	/** Returns the size of the camera feed (which may be smaller than the media overlay or the CG render) */
 	FIntPoint GetCameraFeedSize() const;
 
-	/** Creates a way to read the media plate pixels for processing by any calibration step */
-	void CreateMediaPlateOutput();
+	/** Returns the aspect ratio of the camera feed */
+	float GetCameraFeedAspectRatio() const;
 
 	/** Returns the CG weight that is composited on top of the media */
 	float GetWiperWeight() const;
@@ -121,6 +116,9 @@ public:
 	/** Sets the current media to a media texture being used in the calibration */
 	bool SetMediaTexture(UMediaTexture* InMediaTexture);
 
+	/** Sets the current media to a media source in the active media profile */
+	bool SetMediaProfileSource(UMediaSource* InMediaProfileSource);
+	
 	/** Clears out any media source or media texture currently being played */
 	void ClearMedia();
 
@@ -139,8 +137,17 @@ public:
 	/** Gets the current media source being played, or nullptr if nothing is being played */
 	UMediaSource* GetMediaSource() const;
 
+	/** Gets the media source from the active media profile currently being played, or nullptr if no media profile source is being played */
+	UMediaSource* GetMediaProfileSource() const;
+	
 	/** Gets the current media texture being displayed, or nullptr if the media texture is not being overridden */
 	UMediaTexture* GetMediaTexture() const;
+
+	/**
+	 * Gets the active media player being used; if an external media texture is being used,
+	 * this returns the player that texture is linked to, otherwise, the internal media player is returned
+	 */
+	UMediaPlayer* GetMediaPlayer() const;
 	
 	/** Returns the calibration steps */
 	const TConstArrayView<TStrongObjectPtr<UCameraCalibrationStep>> GetCalibrationSteps() const;
@@ -154,7 +161,7 @@ public:
 	/** Finds the world being used by the tool for finding and spawning objects */
 	UWorld* GetWorld() const;
 
-	/** Reads the pixels in the media plate */
+	/** Reads the pixels from the open media source */
 	bool ReadMediaPixels(TArray<FColor>& Pixels, FIntPoint& Size, FText& OutErrorMessage, ESimulcamViewportPortion ViewportPortion = ESimulcamViewportPortion::FullViewport) const;
 
 	/** Returns true if the overlay transform pass is currently enabled */
@@ -163,17 +170,20 @@ public:
 	/** Sets the enabled state of the overlay transform pass */
 	void SetOverlayEnabled(const bool bEnabled = true, EOverlayPassType OverlayPass = EOverlayPassType::ToolOverlay);
 
+	/** Returns the overlay material used by the input overlay pass type */
+	UMaterialInterface* GetOverlayMaterial(EOverlayPassType OverlayPass) const;
+	
 	/** Sets the overlay material to be used by the overlay transform pass */
 	void SetOverlayMaterial(UMaterialInterface* OverlayMaterial, bool bShowOverlay = true, EOverlayPassType OverlayPass = EOverlayPassType::ToolOverlay);
-
-	/** Redraw the overlay material used by the input overlay pass */
-	void RefreshOverlay(EOverlayPassType OverlayPass = EOverlayPassType::ToolOverlay);
 
 	/** Use the input mouse position (representing any corner of the camera feed) and the dimensions of the media source to calculate the new size of the camera feed */
 	void SetCameraFeedDimensionsFromMousePosition(FVector2D MousePosition);
 
 	/** Set the camera feed dimensions info of the LensFile being edited */
 	void SetCameraFeedDimensions(FIntPoint Dimensions, bool bMarkAsOverridden);
+
+	/** Resets the camera feed dimensions by fitting it within the currently playing media source */
+	void ResetCameraFeedDimensions();
 
 public:
 
@@ -233,23 +243,14 @@ private:
 	/** Returns the first lens component with a matching LensFile found on the input camera, or nullptr if none exists */
 	ULensComponent* FindLensComponentOnCamera(ACameraActor* CineCamera) const;
 
-	/** Returns a namespaced version of the given name. Useful to generate names unique to this lens file */
-	FString NamespacedName(const FString&& Name) const;
-
-	/** Finds an existing comp element based on its name. */
-	ACompositingElement* FindElement(const FString& Name) const;
-
-	/** Spawns a new compositing element of the given class and parent element */
-	TWeakObjectPtr<ACompositingElement> AddElement(ACompositingElement* Parent, FString& ClassPath, FString& ElementName) const;
-
 	/** Releases resources used by the tool */
 	void Cleanup();
 
 	/** Convenience function that returns the first camera it finds that is using the lens associated with this object. */
 	ACameraActor* FindFirstCameraWithCurrentLens() const;
 
-	/** Enables distortion in the CG comp */
-	void EnableDistortionInCG();
+	/** When no camera can be found using the current lens file, this function finds a default camera in the level to use */
+	ACameraActor* FindDefaultCamera() const;
 
 	/** Called by the core ticker */
 	bool OnTick(float DeltaTime);
@@ -257,29 +258,11 @@ private:
 	/** Finds and creates the available calibration steps */
 	void CreateSteps();
 
-	/** Create a new material transform pass to represent an overlay and add it to the comp */
-	void CreateOverlayPass(FName PassName, TWeakObjectPtr<UCompositingElementMaterialPass>& OverlayPass, TWeakObjectPtr<UTextureRenderTarget2D>& OverlayRenderTarget);
-
-	/** Returns the overlay material pass associated with the input overlay pass type */
-	UCompositingElementMaterialPass* GetOverlayMaterialPass(EOverlayPassType OverlayPassType) const;
-
-	/** Returns the overlay render target used by the input overlay pass type */
-	UTextureRenderTarget2D* GetOverlayRenderTarget(EOverlayPassType OverlayPassType) const;
-
-	/** Returns the overlay material used by the input overlay pass type */
-	UMaterialInterface* GetOverlayMaterial(EOverlayPassType OverlayPass) const;
-
 	/** Iteratively attempt to resize the camera feed until its aspect ratio matches the input camera aspect ratio */
 	void MinimizeAspectRatioError(FIntPoint& CameraFeedDimensions, float CameraAspectRatio);
 
-	/** Resizes the resolution of the top-level comp match the resolution of the media source */
-	bool UpdateCompResolution();
-
-	/** Resizes the resolution of the CG layer to match the aspect resolution of the source camera and fit within the comp */
-	void UpdateCGResolution(bool bCompResized);
-
-	/** Update the aspect ratio correction material parameters based on the ratio of the camera feed dimensions to the comp dimensions */
-	void UpdateAspectRatioCorrection();
+	/** Raised when the active media profile is changed */
+	void OnActiveMediaProfileChanged(UMediaProfile* PreviousMediaProfile, UMediaProfile* NewMediaProfile);
 
 private:
 
@@ -292,20 +275,8 @@ private:
 	/** The lens asset */
 	TWeakObjectPtr<class ULensFile> LensFile;
 
-	/** The parent comp element */
-	TWeakObjectPtr<ACompositingElement> Comp;
-
-	/** The CG layer comp element */
-	TWeakObjectPtr<ACompositingElement> CGLayer;
-
-	/** The MediaPlate comp element*/
-	TWeakObjectPtr<ACompositingElement> MediaPlate;
-
-	/** The output render target of the comp */
-	TWeakObjectPtr<UTextureRenderTarget2D> RenderTarget;
-
-	/** The output render target of the media plate */
-	TWeakObjectPtr<UTextureRenderTarget2D> MediaPlateRenderTarget;
+	/** The index of the media source in the active media profile being played */
+	int32 MediaProfileSourceIndex = INDEX_NONE;
 
 	/** The media texture used by the media plate */
 	TWeakObjectPtr<UMediaTexture> MediaTexture;
@@ -314,29 +285,29 @@ private:
 	TWeakObjectPtr<UMediaTexture> ExternalMediaTexture;
 	
 	/** The media player that is playing the selected media source */
-	TStrongObjectPtr<UMediaPlayer> MediaPlayer;
+	TStrongObjectPtr<UMediaPlayer> InternalMediaPlayer;
 
-	/** The material pass the does the CG + MediaPlate composite with a wiper weight */
-	TWeakObjectPtr<UCompositingElementMaterialPass> MaterialPass;
-
-	/** A material pass set by one of the calibration steps that renders an overlay on top of the composite */
-	TWeakObjectPtr<UCompositingElementMaterialPass> ToolOverlayPass;
-
-	/** A material pass set by the user (via the editor UI) that renders an overlay on top of the composite */
-	TWeakObjectPtr<UCompositingElementMaterialPass> UserOverlayPass;
+	/** Used to extract pixel data from the media texture, cached to avoid having to recreate it every time */
+	TStrongObjectPtr<UTextureRenderTarget2D> CachedMediaRenderTarget;
 
 	/** The material used to render the overlay for the tool overlay pass */
 	TWeakObjectPtr<UMaterialInterface> ToolOverlayMaterial;
 
+	/** Whether the tool overlay is enabled */
+	bool bToolOverlayEnabled = false;
+	
 	/** The material used to render the overlay for the user overlay pass */
 	TWeakObjectPtr<UMaterialInterface> UserOverlayMaterial;
 
-	/** The render target used as input to the tool overlay material */
-	TWeakObjectPtr<UTextureRenderTarget2D> ToolOverlayRenderTarget;
+	/** Whether the user overlay is enabled */
+	bool bUserOverlayEnabled = false;
 
-	/** The render target used as input to the user overlay material */
-	TWeakObjectPtr<UTextureRenderTarget2D> UserOverlayRenderTarget;
+	/** Wiper weight for overlaying the media texture on the CG render */
+	float WiperWeight = 0.5f;
 
+	/** Keeps track of the last read media overlay resolution so that resolution changes can be detected */
+	FIntPoint LastMediaOverlayResolution;
+	
 	/** The currently selected camera */
 	TWeakObjectPtr<ACameraActor> Camera;
 

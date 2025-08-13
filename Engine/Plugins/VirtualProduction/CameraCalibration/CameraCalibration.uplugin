@@ -26,10 +26,6 @@
 			"Enabled": true
 		},
 		{
-			"Name": "Composure",
-			"Enabled": true
-		},
-		{
 			"Name": "LensComponent",
 			"Enabled": true
 		},
