@@ -310,6 +310,7 @@ private:
 #endif
 	UE_API void CleanRetargetPoses();
 	UE_API void CleanOpStack();
+	UE_API void PostLoadOpStack();
 	
 	// make the provided op name valid and unique
 	// NOTE: if InIndexOfOp is INDEX_None, then it assumes this is a new op

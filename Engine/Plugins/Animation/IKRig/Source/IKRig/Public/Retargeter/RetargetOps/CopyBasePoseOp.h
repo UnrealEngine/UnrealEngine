@@ -28,26 +28,13 @@ struct FIKRetargetCopyBasePoseOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, Category = RetargetPhases, meta = (ReinitializeOnEdit, EditCondition = "bCopyBasePose"))
 	TArray<FBoneReference> BonesToExclude;
 
+	/** converted on PostLoad */
+	UPROPERTY(meta = (DeprecatedProperty))
+	FName CopyBasePoseRoot_DEPRECATED = NAME_None;
+
 	UE_API virtual const UClass* GetControllerType() const override;
 
 	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
-
-	/** Custom serialization to handle conversion from deprecated CopyBasePoseRoot to CopyFromStart */
-	void PostSerialize(const FArchive& Ar);
-
-private:
-	/** converted on PoseSerialize */
-	UPROPERTY(meta = (DeprecatedProperty))
-	FName CopyBasePoseRoot_DEPRECATED = NAME_None;
-};
-
-// Custom serialization to load deprecated settings
-template<> struct TStructOpsTypeTraits<FIKRetargetCopyBasePoseOpSettings> : public TStructOpsTypeTraitsBase2<FIKRetargetCopyBasePoseOpSettings>
-{
-	enum
-	{
-		WithPostSerialize = true,
-	};
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Copy Base Pose"))
@@ -78,6 +65,8 @@ struct FIKRetargetCopyBasePoseOp : public FIKRetargetOpBase
 	UE_API virtual const UScriptStruct* GetType() const override;
 
 	virtual bool IsSingleton() const override { return true; };
+
+	UE_API virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) override;
 
 	UPROPERTY()
 	FIKRetargetCopyBasePoseOpSettings Settings;

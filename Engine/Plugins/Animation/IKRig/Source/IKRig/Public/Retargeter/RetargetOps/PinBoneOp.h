@@ -24,8 +24,6 @@ USTRUCT(BlueprintType)
 struct FPinBoneData
 {
 	GENERATED_BODY()
-
-	void PostSerialize(const FArchive& Ar);
 	
 	void CachePinData(ERetargetSourceOrTarget InSkeletonToCopyFrom, const FIKRetargetProcessor& Processor);
 
@@ -50,15 +48,6 @@ struct FPinBoneData
 	FName BoneToPin_DEPRECATED;
 	UPROPERTY(meta=(DeprecatedProperty))
 	FName BoneToPinTo_DEPRECATED;
-};
-
-template<>
-struct TStructOpsTypeTraits<FPinBoneData> : public TStructOpsTypeTraitsBase2<FPinBoneData>
-{
-	enum
-	{
-		WithPostSerialize = true,
-	};
 };
 
 UENUM()
@@ -162,6 +151,8 @@ struct FIKRetargetPinBoneOp : public FIKRetargetOpBase
 	UE_API virtual const UScriptStruct* GetSettingsType() const override;
 	
 	UE_API virtual const UScriptStruct* GetType() const override;
+
+	UE_API virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) override;
 
 	UPROPERTY()
 	FIKRetargetPinBoneOpSettings Settings;

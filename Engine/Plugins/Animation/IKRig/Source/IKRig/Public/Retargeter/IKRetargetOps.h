@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+#include "IKRigObjectVersion.h"
 
 #include "IKRetargetOps.generated.h"
 
@@ -122,6 +123,9 @@ public:
 		const FRetargetSkeleton& InSourceSkeleton,
 		const FTargetSkeleton& InTargetSkeleton,
 		FIKRigLogger& InLog) {};
+
+	/** (optional) called during the PostLoad of the owning asset. Can be used to apply patches to the data for backwards compatibility. */
+	virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) {};
 	
 	/** (optional) override to automate initial setup after being added to the stack */
 	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) {};

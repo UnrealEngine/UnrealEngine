@@ -202,17 +202,6 @@ bool FRetargetIKChainSettings::operator==(const FRetargetIKChainSettings& Other)
 		&& FMath::IsNearlyEqualByULP(Extension, Other.Extension);
 }
 
-void FRetargetIKChainSettings::PostSerialize(const FArchive& Ar)
-{
-	if (Ar.IsLoading())
-	{
-		if (Ar.CustomVer(FIKRigObjectVersion::GUID) < FIKRigObjectVersion::RemovedPelvisMotionFromSourceGoals)
-		{
-			ApplyPelvisOffsetToSourceGoals = true;
-		}
-	}
-}
-
 const UClass* FIKRetargetIKChainsOpSettings::GetControllerType() const
 {
 	return UIKRetargetIKChainsController::StaticClass();
@@ -463,6 +452,17 @@ void FIKRetargetIKChainsOp::OnParentReinitPropertyEdited(
 	const FPropertyChangedEvent* InPropertyChangedEvent)
 {
 	RegenerateChainSettings(&InParentOp);
+}
+
+void FIKRetargetIKChainsOp::PostLoad(const FIKRigObjectVersion::Type InVersion)
+{
+	if (InVersion < FIKRigObjectVersion::RemovedPelvisMotionFromSourceGoals)
+	{
+		for (FRetargetIKChainSettings& ChainSettings : Settings.ChainsToRetarget)
+		{
+			ChainSettings.ApplyPelvisOffsetToSourceGoals = true;
+		}
+	}
 }
 
 #if WITH_EDITOR

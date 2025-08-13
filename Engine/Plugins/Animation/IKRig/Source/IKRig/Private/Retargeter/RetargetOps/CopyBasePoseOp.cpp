@@ -26,23 +26,6 @@ void FIKRetargetCopyBasePoseOpSettings::CopySettingsAtRuntime(const FIKRetargetO
 		PropertiesToIgnore);
 }
 
-void FIKRetargetCopyBasePoseOpSettings::PostSerialize(const FArchive& Ar)
-{
-#if WITH_EDITORONLY_DATA
-	
-	if (Ar.IsLoading())
-	{
-		if (Ar.CustomVer(FIKRigObjectVersion::GUID) < FIKRigObjectVersion::CopyBasePoseConvertedToBoneReference)
-		{
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			CopyFromStart.BoneName = CopyBasePoseRoot_DEPRECATED;
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		}
-	}
-	
-#endif // WITH_EDITORONLY_DATA
-}
-
 bool FIKRetargetCopyBasePoseOp::Initialize(
 	const FIKRetargetProcessor& InProcessor,
 	const FRetargetSkeleton& InSourceSkeleton,
@@ -198,6 +181,17 @@ const UScriptStruct* FIKRetargetCopyBasePoseOp::GetSettingsType() const
 const UScriptStruct* FIKRetargetCopyBasePoseOp::GetType() const
 {
 	return FIKRetargetCopyBasePoseOp::StaticStruct();
+}
+
+void FIKRetargetCopyBasePoseOp::PostLoad(const FIKRigObjectVersion::Type InVersion)
+{
+	// custom serialization to handle conversion from deprecated CopyBasePoseRoot to CopyFromStart
+	if (InVersion < FIKRigObjectVersion::CopyBasePoseConvertedToBoneReference)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		Settings.CopyFromStart.BoneName = Settings.CopyBasePoseRoot_DEPRECATED;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 }
 
 FIKRetargetCopyBasePoseOpSettings UIKRetargetCopyBasePoseController::GetSettings()

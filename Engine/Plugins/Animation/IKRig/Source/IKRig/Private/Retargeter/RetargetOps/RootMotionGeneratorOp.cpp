@@ -56,25 +56,6 @@ USkeleton* FIKRetargetRootMotionOpSettings::GetSkeleton(const FName InPropertyNa
 }
 #endif
 
-void FIKRetargetRootMotionOpSettings::PostSerialize(const FArchive& Ar)
-{
-#if WITH_EDITORONLY_DATA
-	
-	if (Ar.IsLoading())
-	{
-		if (Ar.CustomVer(FIKRigObjectVersion::GUID) < FIKRigObjectVersion::ModularRetargeterOps)
-		{
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			SourceRoot.BoneName = SourceRootBone_DEPRECATED;
-			TargetRoot.BoneName = TargetRootBone_DEPRECATED;
-			TargetPelvis.BoneName = TargetPelvisBone_DEPRECATED;
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		}
-	}
-	
-#endif // WITH_EDITORONLY_DATA
-}
-
 bool FIKRetargetRootMotionOp::Initialize(
 	const FIKRetargetProcessor& Processor,
 	const FRetargetSkeleton& SourceSkeleton,
@@ -229,6 +210,19 @@ const UScriptStruct* FIKRetargetRootMotionOp::GetSettingsType() const
 const UScriptStruct* FIKRetargetRootMotionOp::GetType() const
 {
 	return FIKRetargetRootMotionOp::StaticStruct();
+}
+
+void FIKRetargetRootMotionOp::PostLoad(const FIKRigObjectVersion::Type InVersion)
+{
+	// load old FNames into new FBoneReference
+	if (InVersion < FIKRigObjectVersion::ModularRetargeterOps)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		Settings.SourceRoot.BoneName = Settings.SourceRootBone_DEPRECATED;
+		Settings.TargetRoot.BoneName = Settings.TargetRootBone_DEPRECATED;
+		Settings.TargetPelvis.BoneName = Settings.TargetPelvisBone_DEPRECATED;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 }
 
 void FIKRetargetRootMotionOp::Reset()

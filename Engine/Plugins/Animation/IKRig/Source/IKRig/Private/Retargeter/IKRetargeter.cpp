@@ -132,6 +132,8 @@ void UIKRetargeter::PostLoad()
 	CleanRetargetPoses();
 	
 	CleanOpStack();
+
+	PostLoadOpStack();
 }
 
 #if WITH_EDITOR
@@ -734,6 +736,17 @@ void UIKRetargeter::CleanOpStack()
 	}
 	
 	ensureAlwaysMsgf(RetargetOps.Num() == TempOps.Num(), TEXT("Retarget ops were lost during cleaning."));
+}
+
+void UIKRetargeter::PostLoadOpStack()
+{
+	// this is required because TStructOpsTypeTraits PostSerialize() is not called if the struct data is at default values
+	const FIKRigObjectVersion::Type CustomVersion = static_cast<FIKRigObjectVersion::Type>(GetLinkerCustomVersion(FIKRigObjectVersion::GUID));
+	for (FInstancedStruct& OpStruct : RetargetOps)
+	{
+		FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();
+		Op.PostLoad(CustomVersion);
+	}
 };
 
 #if WITH_EDITORONLY_DATA

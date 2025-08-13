@@ -11,24 +11,6 @@
 #define LOCTEXT_NAMESPACE "PinBoneOp"
 
 
-void FPinBoneData::PostSerialize(const FArchive& Ar)
-{
-#if WITH_EDITORONLY_DATA
-	
-	if (Ar.IsLoading())
-	{
-		if (Ar.CustomVer(FIKRigObjectVersion::GUID) < FIKRigObjectVersion::PinBoneTypeAndOffsetsUpgraded)
-		{
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			BoneToCopyTo.BoneName = BoneToPin_DEPRECATED;
-			BoneToCopyFrom.BoneName = BoneToPinTo_DEPRECATED;
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		}
-	}
-	
-#endif // WITH_EDITORONLY_DATA
-}
-
 void FPinBoneData::CachePinData(ERetargetSourceOrTarget InSkeletonToCopyFrom, const FIKRetargetProcessor& Processor)
 {
 	SourceScaleFactor = Processor.GetSourceScaleFactor();
@@ -212,6 +194,21 @@ const UScriptStruct* FIKRetargetPinBoneOp::GetSettingsType() const
 const UScriptStruct* FIKRetargetPinBoneOp::GetType() const
 {
 	return FIKRetargetPinBoneOp::StaticStruct();
+}
+
+void FIKRetargetPinBoneOp::PostLoad(const FIKRigObjectVersion::Type InVersion)
+{
+	// patch old versions to use FBoneReference instead of FName
+	if (InVersion < FIKRigObjectVersion::PinBoneTypeAndOffsetsUpgraded)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		for (FPinBoneData& PinBoneData : Settings.BonesToPin)
+		{
+			PinBoneData.BoneToCopyTo.BoneName = PinBoneData.BoneToPin_DEPRECATED;
+			PinBoneData.BoneToCopyFrom.BoneName = PinBoneData.BoneToPinTo_DEPRECATED;
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 }
 
 #if WITH_EDITOR
