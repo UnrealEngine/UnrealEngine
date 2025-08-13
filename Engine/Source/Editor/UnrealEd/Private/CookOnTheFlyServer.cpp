@@ -1697,7 +1697,11 @@ void UCookOnTheFlyServer::SetSaveBusy(bool bInBusy, int32 NumAsyncWorkRetired)
 		TArray<UObject*> ExpectedObjects;
 		TSet<UPackage*> ExpectedPackages;
 		FPackageDataQueue& SaveQueue = PackageDatas->GetSaveQueue();
-		TArray<UClass*> CompilationUsers({ UMaterialInterface::StaticClass(), FindObject<UClass>(nullptr, TEXT("/Script/Niagara.NiagaraScript")) });
+		TArray<UClass*> CompilationUsers({
+			UMaterialInterface::StaticClass(),
+			FindObject<UClass>(nullptr, TEXT("/Script/Niagara.NiagaraScript")),
+			FindObject<UClass>(nullptr, TEXT("/Script/Niagara.NiagaraSystem"))
+		});
 
 		PackageDatas->ForEachPendingCookedPlatformData(
 		[&CompilationUsers, &ExpectedObjects, &ExpectedPackages, &NonExpectedObjects, &NonExpectedPackages, bBusyCompilationUsersAreExpected]
