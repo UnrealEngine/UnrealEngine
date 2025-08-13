@@ -25,6 +25,7 @@
 /** EWeightmapTargetLayerFlags enum */
 #define EWEIGHTMAPTARGETLAYERFLAGS_ISVISIBILITYLAYER (1 << 0)
 #define EWEIGHTMAPTARGETLAYERFLAGS_ISWEIGHTBLENDED (1 << 1)
+#define EWEIGHTMAPTARGETLAYERFLAGS_SKIP (1 << 2)
 
 #if MERGE_EDIT_LAYER
 // MergeEditLayerPS inputs/outputs :
@@ -81,9 +82,12 @@ Texture2D<float4> InSourceWeightmap; // Source weightmap (containing the current
 #if PERFORM_LEGACY_WEIGHT_BLENDING
 bool IsWeightBlendedTargetLayer(FWeightmapTargetLayerInfo InTargetLayerInfo)
 {
-	// For the visibility layer, deactivate weight blending altogether : 
-	return (((InTargetLayerInfo.Flags & EWEIGHTMAPTARGETLAYERFLAGS_ISVISIBILITYLAYER) == 0)
-		&& (InTargetLayerInfo.Flags & EWEIGHTMAPTARGETLAYERFLAGS_ISWEIGHTBLENDED));
+	
+	return (InTargetLayerInfo.Flags & EWEIGHTMAPTARGETLAYERFLAGS_ISWEIGHTBLENDED)
+		// For the visibility layer, deactivate weight blending altogether : 
+		&& ((InTargetLayerInfo.Flags & EWEIGHTMAPTARGETLAYERFLAGS_ISVISIBILITYLAYER) == 0)
+		// Some layers are absent from the batch, they should be skipped from blending too :
+		&& ((InTargetLayerInfo.Flags & EWEIGHTMAPTARGETLAYERFLAGS_SKIP) == 0); 
 }
 #endif // PERFORM_LEGACY_WEIGHT_BLENDING
 

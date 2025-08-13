@@ -72,6 +72,7 @@ enum class EWeightmapTargetLayerFlags : uint32
 {
 	IsVisibilityLayer = (1 << 0), // This target layer is the visibility layer
 	IsWeightBlended = (1 << 1), // Blend the target layer's value with all the other target layers weights
+	Skip = (1 << 2), // This layer should be skipped from blending because it has not been rendered in this batch
 
 	None = 0
 };
