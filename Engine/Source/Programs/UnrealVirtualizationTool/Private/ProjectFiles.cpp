@@ -360,17 +360,25 @@ void FProject::ProcessProjectPath()
 		FPaths::NormalizeFilename(OverridenProjectFilePath);
 		FPaths::RemoveDuplicateSlashes(OverridenProjectFilePath);
 
+		if (FindTypeFromPath(OverridenProjectFilePath) != EProjectType::GameProject)
+		{
+			UE_LOGFMT(LogVirtualizationTool, Error, "CmdArg '-SourceProject' - '{ProjectFilePath}' has incorrect file type, expected .uproject ({ProjectName})", OverridenProjectFilePath, GetProjectName());
+			return;
+		}
+
 		if (IFileManager::Get().FileExists(*OverridenProjectFilePath))
 		{
-			UE_LOGFMT(LogVirtualizationTool, Display, "\t\t({ProjectName}) Overriding project path with '{ProjectFilePath}' due to command arg '-SourceProject'", GetProjectName(), OverridenProjectFilePath);
+			UE_LOGFMT(LogVirtualizationTool, Display, "\t\tCmdArg '-SourceProject' - Overriding project path with '{ProjectFilePath}' ({ProjectName})", OverridenProjectFilePath, GetProjectName());
+			return;
 		}
 		else
 		{
-			UE_LOGFMT(LogVirtualizationTool, Error, "Unable to find project file {ProjectFilePath} from command arg '-SourceProject'", OverridenProjectFilePath);
-			OverridenProjectFilePath = ProjectFilePath;
-		}
+			UE_LOGFMT(LogVirtualizationTool, Error, "CmdArg '-SourceProject' - 'Unable to find {ProjectFilePath}' ({ProjectName})", OverridenProjectFilePath, GetProjectName());
 
-		return;
+			OverridenProjectFilePath = ProjectFilePath;
+
+			return;
+		}
 	}
 
 	// Only UEFN projects need to try and find a GameProject for use
