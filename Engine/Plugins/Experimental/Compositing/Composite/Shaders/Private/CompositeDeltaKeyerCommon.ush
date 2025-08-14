@@ -25,9 +25,9 @@ float LuminanceSRGB(float3 InColor)
 }
 
 // Linear equivalent of smoothstep
-float Linearstep(float MinValue, float MaxValue, float X)
+float Linearstep(float Edge0, float Edge1, float X)
 {
-	return saturate((X - MinValue) / (MaxValue - MinValue));
+	return saturate((X - Edge0) / (Edge1 - Edge0));
 }
 
 float2 Project(float2 VecA, float2 VecB)

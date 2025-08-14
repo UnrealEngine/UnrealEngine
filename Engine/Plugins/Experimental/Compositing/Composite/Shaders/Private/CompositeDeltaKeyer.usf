@@ -117,7 +117,7 @@ void MainCS(
 		Foreground_Luv.yz -= DespillStrength * ProjectedDiff;
 
     	// Convert back to RGB
-		Result = float4(Luv_to_RGB(Foreground_Luv), Result.a);
+		Result.rgb = Luv_to_RGB(Foreground_Luv);
 	}
 
 	// Apply final alpha threshold
