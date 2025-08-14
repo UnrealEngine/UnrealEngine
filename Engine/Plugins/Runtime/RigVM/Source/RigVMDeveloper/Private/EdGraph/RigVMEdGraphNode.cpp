@@ -1668,7 +1668,6 @@ UClass* URigVMEdGraphNode::GetRigVMGeneratedClass() const
 
 FLinearColor URigVMEdGraphNode::GetNodeTitleColor() const
 {
-	// return a darkened version of the default node's color
 	return CachedTitleColor;
 }
 
