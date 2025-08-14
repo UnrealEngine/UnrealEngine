@@ -308,75 +308,76 @@ bool UPCapPropActorFactory::CanCreateActorFrom(const FAssetData& AssetData, FTex
 
 void UPCapPropActorFactory::PostSpawnActor(UObject* Asset, AActor* NewActor)
 {
-	Super::PostSpawnActor(Asset, NewActor);	
+	Super::PostSpawnActor(Asset, NewActor);
 	
-	if(UPCapPropDataAsset* PropDataAsset = Cast<UPCapPropDataAsset>(Asset))
+	if(NewActor)
 	{
-		if(AStaticMeshActor* NewStaticMeshProp = Cast<AStaticMeshActor>(NewActor))
-		{		
-			if(UStaticMesh* StaticMesh = PropDataAsset->PropStaticMesh.LoadSynchronous())
-			{
-				NewStaticMeshProp->GetStaticMeshComponent()->SetStaticMesh(PropDataAsset->PropStaticMesh.LoadSynchronous());
-				NewStaticMeshProp->GetStaticMeshComponent()->SetReceivesDecals(false);
-				if(PropDataAsset->PropName.IsValid()) //If the user has filled out a valid FName use that for the actor label
-				{
-					NewStaticMeshProp->SetActorLabel(PropDataAsset->PropName.ToString(), false);
-				}
-				else //Otherwise use the name of the DataAsset
-				{
-					NewStaticMeshProp->SetActorLabel(PropDataAsset->GetName(), false);
-				}
-			}
-			NewStaticMeshProp->SetActorHiddenInGame(PropDataAsset->bHiddenInGame);
-		}
-		
-		if(ASkeletalMeshActor* NewSkeletalMeshProp = Cast<ASkeletalMeshActor>(NewActor))
+		if(UPCapPropDataAsset* PropDataAsset = Cast<UPCapPropDataAsset>(Asset))
 		{
-			if(USkeletalMesh* SkeletalMesh = PropDataAsset->PropSkeletalMesh.LoadSynchronous())
-			{
-				NewSkeletalMeshProp->GetSkeletalMeshComponent()->SetSkeletalMeshAsset(PropDataAsset->PropSkeletalMesh.LoadSynchronous());
-				NewSkeletalMeshProp->GetSkeletalMeshComponent()->SetReceivesDecals(false);
-				if(PropDataAsset->PropName.IsValid()) //If the user has filled out a valid FName use that for the actor label
+			if(AStaticMeshActor* NewStaticMeshProp = Cast<AStaticMeshActor>(NewActor))
+			{		
+				if(UStaticMesh* StaticMesh = PropDataAsset->PropStaticMesh.LoadSynchronous())
 				{
-					NewSkeletalMeshProp->SetActorLabel(PropDataAsset->PropName.ToString(), false);
+					NewStaticMeshProp->GetStaticMeshComponent()->SetStaticMesh(PropDataAsset->PropStaticMesh.LoadSynchronous());
+					NewStaticMeshProp->GetStaticMeshComponent()->SetReceivesDecals(false);
+					if(PropDataAsset->PropName.IsValid()) //If the user has filled out a valid FName use that for the actor label
+					{
+						NewStaticMeshProp->SetActorLabel(PropDataAsset->PropName.ToString(), false);
+					}
+					else //Otherwise use the name of the DataAsset
+					{
+						NewStaticMeshProp->SetActorLabel(PropDataAsset->GetName(), false);
+					}
 				}
-				else //Otherwise use the name of the DataAsset
-				{
-					NewSkeletalMeshProp->SetActorLabel(PropDataAsset->GetName(), false);
-				}
-				
-			}
-			NewSkeletalMeshProp->SetActorHiddenInGame(PropDataAsset->bHiddenInGame);
-		}
-		//Only add Subcomponents for the non-transient actor because transient means it is still being placed. Also, don't add the prop component for custom classes
-		if(NewActor->HasAnyFlags(RF_Transient) != true && NewActor->GetClass()!= (PropDataAsset->CustomPropClass.Get())) 
-		{
-			USubobjectDataSubsystem* SubSystem = GEngine->GetEngineSubsystem<USubobjectDataSubsystem>();
-			TObjectPtr<UPCapPropComponent> NewPropComponent =  Cast<UPCapPropComponent>(NewActor->GetComponentByClass(UPCapPropComponent::StaticClass()));
-			if(!NewPropComponent)
-			{
-				TArray<FSubobjectDataHandle> Handles;
-				SubSystem->GatherSubobjectData(NewActor, Handles);
-
-				FSubobjectDataHandle Handle = Handles[0]; //Root Component is always first entry in handles array
-
-				FAddNewSubobjectParams NewObjectParams;
-
-				NewObjectParams.ParentHandle = Handle;
-				NewObjectParams.NewClass = UPCapPropComponent::StaticClass();
-				NewObjectParams.bConformTransformToParent = true;
-
-				FText FailureReason;
-				FSubobjectDataHandle NewPropComponentHandle = SubSystem->AddNewSubobject(NewObjectParams, FailureReason);
+				NewStaticMeshProp->SetActorHiddenInGame(PropDataAsset->bHiddenInGame);
 			}
 			
-			UE_LOG(LogPCap, Display, TEXT("New PCap Prop Component added to %s"), *NewActor->GetActorLabel())
-		}
+			if(ASkeletalMeshActor* NewSkeletalMeshProp = Cast<ASkeletalMeshActor>(NewActor))
+			{
+				if(USkeletalMesh* SkeletalMesh = PropDataAsset->PropSkeletalMesh.LoadSynchronous())
+				{
+					NewSkeletalMeshProp->GetSkeletalMeshComponent()->SetSkeletalMeshAsset(PropDataAsset->PropSkeletalMesh.LoadSynchronous());
+					NewSkeletalMeshProp->GetSkeletalMeshComponent()->SetReceivesDecals(false);
+					if(PropDataAsset->PropName.IsValid()) //If the user has filled out a valid FName use that for the actor label
+					{
+						NewSkeletalMeshProp->SetActorLabel(PropDataAsset->PropName.ToString(), false);
+					}
+					else //Otherwise use the name of the DataAsset
+					{
+						NewSkeletalMeshProp->SetActorLabel(PropDataAsset->GetName(), false);
+					}
+					
+				}
+				NewSkeletalMeshProp->SetActorHiddenInGame(PropDataAsset->bHiddenInGame);
+			}
+			//Only add Subcomponents for the non-transient actor because transient means it is still being placed. Also, don't add the prop component for custom classes
+			if(NewActor->HasAnyFlags(RF_Transient) != true && NewActor->GetClass()!= (PropDataAsset->CustomPropClass.Get())) 
+			{
+				USubobjectDataSubsystem* SubSystem = GEngine->GetEngineSubsystem<USubobjectDataSubsystem>();
+				TObjectPtr<UPCapPropComponent> NewPropComponent =  Cast<UPCapPropComponent>(NewActor->GetComponentByClass(UPCapPropComponent::StaticClass()));
+				if(!NewPropComponent)
+				{
+					TArray<FSubobjectDataHandle> Handles;
+					SubSystem->GatherSubobjectData(NewActor, Handles);
 
-		//If the new actor has been spawned from a BP class, check it has a Prop component and set the Live Link Subject
-		//Or, if a new prop component has just been added above set the subject, offset and spawning data asset for later retrieval. 
-		if(NewActor)
-		{
+					FSubobjectDataHandle Handle = Handles[0]; //Root Component is always first entry in handles array
+
+					FAddNewSubobjectParams NewObjectParams;
+
+					NewObjectParams.ParentHandle = Handle;
+					NewObjectParams.NewClass = UPCapPropComponent::StaticClass();
+					NewObjectParams.bConformTransformToParent = true;
+
+					FText FailureReason;
+					FSubobjectDataHandle NewPropComponentHandle = SubSystem->AddNewSubobject(NewObjectParams, FailureReason);
+				}
+				
+				UE_LOG(LogPCap, Display, TEXT("New PCap Prop Component added to %s"), *NewActor->GetActorLabel())
+			}
+
+			//If the new actor has been spawned from a BP class, check it has a Prop component and set the Live Link Subject
+			//Or, if a new prop component has just been added above set the subject, offset and spawning data asset for later retrieval. 
+			
 			NewActor->SetActorLabel(PropDataAsset->PropName.ToString(), false);
 			
 			if(UPCapPropComponent* PropComponent = Cast<UPCapPropComponent>(NewActor->GetComponentByClass(UPCapPropComponent::StaticClass())))

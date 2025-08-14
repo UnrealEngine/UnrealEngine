@@ -79,6 +79,7 @@ FName UPCapWorkflowRuntimeFunctionLibrary::GetChainFromBone(const UIKRigDefiniti
 			if (InBoneName == Chain.StartBone.BoneName || InBoneName == Chain.EndBone.BoneName)
 			{
 				ChainName = Chain.ChainName;
+				return ChainName;
 			}
 		}
 	}

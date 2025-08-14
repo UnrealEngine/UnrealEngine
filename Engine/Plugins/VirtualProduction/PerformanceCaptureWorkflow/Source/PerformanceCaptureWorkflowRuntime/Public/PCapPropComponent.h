@@ -142,7 +142,7 @@ public:
 	/**
 	 * Blueprint implementable event to enable calculation of a location offset before applying it to
 	 * the controlled component's transform.
-	 * @return World-space location offset to apply to the prop's transform
+	 * @return Parent-space location offset to apply to the prop's transform
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "Performance Capture|Dynamic Constraint")
 	FVector CalculateDynamicOffset();
