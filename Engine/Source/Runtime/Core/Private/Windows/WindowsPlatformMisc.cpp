@@ -1180,6 +1180,11 @@ FString FWindowsPlatformMisc::GetEnvironmentVariable(const TCHAR* VariableName)
 
 void FWindowsPlatformMisc::SetEnvironmentVar(const TCHAR* VariableName, const TCHAR* Value)
 {
+	if (Value != nullptr && Value[0] == TEXT('\0'))
+	{
+		Value = nullptr;
+	}
+	
 	uint32 Error = ::SetEnvironmentVariable(VariableName, Value);
 	if (Error == 0)
 	{
