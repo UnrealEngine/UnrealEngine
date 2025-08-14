@@ -17,6 +17,7 @@
 #include "MuT/ASTOpScalarCurve.h"
 #include "MuT/ASTOpScalarArithmetic.h"
 #include "MuT/ASTOpConstantScalar.h"
+#include "MuT/ASTOpMaterialBreak.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/CodeGenerator.h"
 #include "MuT/CodeGenerator_FirstPass.h"
@@ -29,6 +30,7 @@
 #include "MuT/NodeScalarConstant.h"
 #include "MuT/NodeScalarCurve.h"
 #include "MuT/NodeScalarEnumParameter.h"
+#include "MuT/NodeScalarMaterialBreak.h"
 #include "MuT/NodeScalarParameter.h"
 #include "MuT/NodeScalarSwitch.h"
 #include "MuT/NodeScalarTable.h"
@@ -102,6 +104,11 @@ namespace mu
 		{
 			const NodeScalarTable* Table = static_cast<const NodeScalarTable*>(Untyped.get());
 			GenerateScalar_Table(result, Options, Table);
+		}
+		else if (Untyped->GetType() == NodeScalarMaterialBreak::GetStaticType())
+		{
+			const NodeScalarMaterialBreak* Table = static_cast<const NodeScalarMaterialBreak*>(Untyped.get());
+			GenerateScalar_MaterialBreak(result, Options, Table);
 		}
 		else
 		{
@@ -419,6 +426,25 @@ namespace mu
 			});
 
 		result.op = Op;
+	}
+
+
+	void CodeGenerator::GenerateScalar_MaterialBreak(FScalarGenerationResult& Result, const FGenericGenerationOptions& Options, const Ptr<const NodeScalarMaterialBreak>& Node)
+	{
+		Ptr<ASTOpMaterialBreak> MaterialOp = new ASTOpMaterialBreak();
+
+		// Set the parameter name that this break node will generate
+		MaterialOp->ParameterName = Node->ParameterName;
+
+		// Generate Material Source
+		FMaterialGenerationOptions MaterialSourceOptions;
+		FMaterialGenerationResult MaterialSourceResult;
+
+		GenerateMaterial(MaterialSourceOptions, MaterialSourceResult, Node->MaterialSource);
+		MaterialOp->Material = MaterialSourceResult.op;
+		MaterialOp->Type = EOpType::SC_MATERIAL_BREAK;
+
+		Result.op = MaterialOp;
 	}
 
 

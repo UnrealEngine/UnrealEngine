@@ -2,10 +2,13 @@
 
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMaterial.h"
 
+#include "Engine/TextureLODSettings.h"
+#include "Interfaces/ITargetPlatform.h"
 #include "MuCOE/CustomizableObjectCompiler.h"
 #include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceFloat.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceImage.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMacro.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceTable.h"
 #include "MuCOE/GraphTraversal.h"
@@ -14,10 +17,14 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
+#include "MuCOE/Nodes/CONodeMaterialBreak.h"
 #include "MuCOE/Nodes/CONodeMaterialConstant.h"
 #include "MuCOE/Nodes/CONodeMaterialSwitch.h"
 #include "MuCOE/Nodes/CONodeMaterialVariation.h"
 #include "MuCO/LoadUtils.h"
+#include "MuT/NodeImageFormat.h"
+#include "MuT/NodeImageFromMaterialParameter.h"
+#include "MuT/NodeImageResize.h"
 #include "MuT/NodeMaterialConstant.h"
 #include "MuT/NodeMaterialSwitch.h"
 #include "MuT/NodeMaterialTable.h"
@@ -61,14 +68,99 @@ mu::Ptr<mu::NodeMaterial> GenerateMutableSourceMaterial(const UEdGraphPin* Pin, 
 	
 	if (const UCONodeMaterialConstant* TypedNodeMaterialConstant = Cast<UCONodeMaterialConstant>(Node))
 	{
-		mu::Ptr<mu::NodeMaterialConstant> MaterialNode = new mu::NodeMaterialConstant();
-		Result = MaterialNode;
+		mu::Ptr<mu::NodeMaterialConstant> MaterialNode;
+		bCacheNode = false; //custom node cache
 
 		if (UMaterialInterface* Material = GenerationContext.LoadObject(TypedNodeMaterialConstant->Material))
 		{
-			GenerationContext.CurrentReferencedMaterialIndex = GenerationContext.ReferencedMaterials.AddUnique(Material);
-			MaterialNode->MaterialId = GenerationContext.CurrentReferencedMaterialIndex;
+			if (GenerationContext.MaterialConstantNodesCache.Contains(TypedNodeMaterialConstant))
+			{
+				MaterialNode = GenerationContext.MaterialConstantNodesCache[TypedNodeMaterialConstant];
+			}
+			else
+			{
+				MaterialNode = new mu::NodeMaterialConstant();
+
+				GenerationContext.CurrentReferencedMaterialIndex = GenerationContext.ReferencedMaterials.AddUnique(Material);
+				MaterialNode->MaterialId = GenerationContext.CurrentReferencedMaterialIndex;
+
+				GenerationContext.MaterialConstantNodesCache.Add(TypedNodeMaterialConstant, MaterialNode);
+			}
+
+			// Store the parameter that needs to be processed
+			if (GenerationContext.CurrentMaterialBreakParameter.ParameterType != EMaterialParameterType::None)
+			{
+				if (!TypedNodeMaterialConstant->Material)
+				{
+					GenerationContext.Log(LOCTEXT("NoRefernceMaterialToBreak", "Could not find a Reference Material to break."), TypedNodeMaterialConstant);
+				}
+				else
+				{
+					switch (GenerationContext.CurrentMaterialBreakParameter.ParameterType)
+					{
+					case EMaterialParameterType::Texture:
+					{
+						UTexture* Texture = nullptr;
+						bool bParameterFound = Material->GetTextureParameterValue(GenerationContext.CurrentMaterialBreakParameter.ParameterName, Texture);
+						UTexture2D* BaseTexture = Cast<UTexture2D>(Texture);
+
+						if (bParameterFound && BaseTexture)
+						{
+							TSharedPtr<mu::FImage> ImageConstant = GenerateImageConstant(BaseTexture, GenerationContext, false);
+							const uint32 MipsToSkip = ComputeLODBiasForTexture(GenerationContext, *BaseTexture);
+
+							mu::Ptr<mu::NodeImageConstant> ConstantImageNode = new mu::NodeImageConstant;
+							ConstantImageNode->SetValue(ImageConstant);
+
+							const UTextureLODSettings& TextureLODSettings = GenerationContext.CompilationContext->Options.TargetPlatform->GetTextureLODSettings();
+							const FTextureLODGroup& LODGroupInfo = TextureLODSettings.GetTextureLODGroup(BaseTexture->LODGroup);
+							const FCompilationOptions& CompilationOptions = GenerationContext.CompilationContext->Options;
+
+							ConstantImageNode->SourceDataDescriptor.OptionalMaxLODSize = LODGroupInfo.OptionalMaxLODSize;
+							ConstantImageNode->SourceDataDescriptor.OptionalLODBias = LODGroupInfo.OptionalLODBias;
+							ConstantImageNode->SourceDataDescriptor.NumNonOptionalLODs = CompilationOptions.MinDiskMips;
+
+							const FString TextureName = GetNameSafe(BaseTexture).ToLower();
+							ConstantImageNode->SourceDataDescriptor.SourceId = CityHash32(reinterpret_cast<const char*>(*TextureName), TextureName.Len() * sizeof(FString::ElementType));
+
+							mu::Ptr<mu::NodeImage> FinalNodeImag = ResizeTextureByNumMips(ConstantImageNode, MipsToSkip);
+
+							if (FinalNodeImag)
+							{
+								MaterialNode->ImageValues.Add(GenerationContext.CurrentMaterialBreakParameter.ParameterName, FinalNodeImag);
+							}
+						}
+
+						break;
+					}
+					case EMaterialParameterType::Vector:
+					{
+						FLinearColor Color;
+						if (Material->GetVectorParameterValue(GenerationContext.CurrentMaterialBreakParameter.ParameterName, Color))
+						{
+							MaterialNode->ColorValues.Add(GenerationContext.CurrentMaterialBreakParameter.ParameterName, Color);
+						}
+
+						break;
+					}
+					case EMaterialParameterType::Scalar:
+					{
+						float Scalar;
+						if (Material->GetScalarParameterValue(GenerationContext.CurrentMaterialBreakParameter.ParameterName, Scalar))
+						{
+							MaterialNode->ScalarValues.Add(GenerationContext.CurrentMaterialBreakParameter.ParameterName, Scalar);
+						}
+
+						break;
+					}
+					default:
+						break;
+					}
+				}
+			}
 		}
+
+		Result = MaterialNode;
 	}
 
 	else if (const UCONodeMaterialSwitch* TypedNodeMaterialSwitch = Cast<UCONodeMaterialSwitch>(Node))
@@ -171,26 +263,103 @@ mu::Ptr<mu::NodeMaterial> GenerateMutableSourceMaterial(const UEdGraphPin* Pin, 
 			}
 		}
 	}
-	
+
 	else if (const UCustomizableObjectNodeMaterialParameter* MaterialParameterNode = Cast<UCustomizableObjectNodeMaterialParameter>(Node))
 	{
-		mu::Ptr<mu::NodeMaterialParameter> MaterialNode = new mu::NodeMaterialParameter();
-		Result = MaterialNode;
+		bCacheNode = false;
+		mu::Ptr<mu::NodeMaterialParameter> MaterialNode;
 
-		MaterialNode->Name = MaterialParameterNode->GetParameterName(&GenerationContext.MacroNodesStack);
-		MaterialNode->UID = GenerationContext.GetNodeIdUnique(Node).ToString();
-
-		if (MaterialParameterNode->DefaultValue)
+		if (GenerationContext.MaterialParameterNodesCache.Contains(MaterialParameterNode))
 		{
-			GenerationContext.MaterialParameterDefaultValues.Add(FName(MaterialParameterNode->GetParameterName()), MutablePrivate::LoadObject(MaterialParameterNode->DefaultValue));
+			MaterialNode = GenerationContext.MaterialParameterNodesCache[MaterialParameterNode];
+		}
+		else
+		{
+			MaterialNode = new mu::NodeMaterialParameter();
+			MaterialNode->Name = MaterialParameterNode->GetParameterName(&GenerationContext.MacroNodesStack);
+			MaterialNode->UID = GenerationContext.GetNodeIdUnique(Node).ToString();
+
+			if (MaterialParameterNode->DefaultValue)
+			{
+				GenerationContext.MaterialParameterDefaultValues.Add(FName(MaterialParameterNode->GetParameterName()), MutablePrivate::LoadObject(MaterialParameterNode->DefaultValue));
+			}
+
+			GenerationContext.ParameterUIDataMap.Add(MaterialParameterNode->GetParameterName(&GenerationContext.MacroNodesStack), FMutableParameterData(
+				MaterialParameterNode->ParamUIMetadata,
+				EMutableParameterType::Material));
+
+			GenerationContext.MaterialParameterNodesCache.Add(MaterialParameterNode, MaterialNode);
 		}
 
-		GenerationContext.ParameterUIDataMap.Add(MaterialParameterNode->GetParameterName(&GenerationContext.MacroNodesStack), FMutableParameterData(
-			MaterialParameterNode->ParamUIMetadata,
-			EMutableParameterType::Material));
+		// Store the parameter that needs to be processed
+		if (GenerationContext.CurrentMaterialBreakParameter.ParameterType != EMaterialParameterType::None)
+		{
+			if (!MaterialParameterNode->ReferenceValue)
+			{
+				GenerationContext.Log(LOCTEXT("NoRefernceMaterialToBreak", "Could not find a Reference Material to break."), MaterialParameterNode);
+			}
+			else
+			{
+				switch (GenerationContext.CurrentMaterialBreakParameter.ParameterType)
+				{
+				case EMaterialParameterType::Texture:
+				{
+					//TODO(Max): Move this to the generatemutablesourceimage:
+					mu::Ptr<mu::NodeImageFromMaterialParameter> TextureNode = new mu::NodeImageFromMaterialParameter();
+					TextureNode->ImageParameterName = GenerationContext.CurrentMaterialBreakParameter.ParameterName;
+
+					// Force the same format that the default texture if any.
+					mu::Ptr<mu::NodeImageFormat> FormatNode = new mu::NodeImageFormat();
+
+					// Force an "easy format" on the texture.
+					FormatNode->Format = mu::EImageFormat::RGBA_UByte;
+					FormatNode->Source = TextureNode;
+
+					// Resize image node.
+					mu::Ptr<mu::NodeImageResize> ResizeNode = new mu::NodeImageResize();
+					ResizeNode->Base = FormatNode;
+					ResizeNode->bRelative = false;
+
+					mu::FImageSize TextureSize(1);
+
+					//Find reference Texture
+					UTexture* Texture = nullptr;
+					bool bParameterFound = MaterialParameterNode->ReferenceValue->GetTextureParameterValue(GenerationContext.CurrentMaterialBreakParameter.ParameterName, Texture);
+					UTexture2D* ReferenceTexture = Cast<UTexture2D>(Texture);
+
+					if (bParameterFound && ReferenceTexture)
+					{
+						const uint32 LODBias = ComputeLODBiasForTexture(GenerationContext, *ReferenceTexture);
+						TextureSize.X = FMath::Max(ReferenceTexture->Source.GetSizeX() >> LODBias, 1);
+						TextureSize.Y = FMath::Max(ReferenceTexture->Source.GetSizeY() >> LODBias, 1);
+					}
+
+					ResizeNode->SizeX = TextureSize.X;
+					ResizeNode->SizeY = TextureSize.Y;
+
+					MaterialNode->ImageParameterNodes.Add(GenerationContext.CurrentMaterialBreakParameter.ParameterName.ToString(), ResizeNode);
+
+					break;
+				}
+				case EMaterialParameterType::Vector:
+				{
+					MaterialNode->ColorParameterNames.Add(GenerationContext.CurrentMaterialBreakParameter.ParameterName.ToString());
+					break;
+				}
+				case EMaterialParameterType::Scalar:
+				{
+					MaterialNode->ScalarParameterNames.Add(GenerationContext.CurrentMaterialBreakParameter.ParameterName.ToString());
+					break;
+				}
+				default:
+					break;
+				}
+			}
+		}
+
+		Result = MaterialNode;
 	}
 
-	
 	else if (const UCustomizableObjectNodeTable* TypedNodeTable = Cast<UCustomizableObjectNodeTable>(Node))
 	{
 		//This node will add a default value in case of error

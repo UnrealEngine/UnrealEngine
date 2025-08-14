@@ -2,11 +2,14 @@
 
 #pragma once
 
+#include "Containers/Map.h"
 #include "HAL/Platform.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuT/NodeRange.h"
 #include "MuT/NodeMaterial.h"
+#include "MuT/NodeImage.h"
+
 
 #define UE_API MUTABLETOOLS_API
 
@@ -26,6 +29,10 @@ namespace mu
 
 		/** Ranges for the parameter in case it is multidimensional. */
 		TArray<Ptr<NodeRange>> Ranges;
+
+		TArray<FString> ColorParameterNames;
+		TArray<FString> ScalarParameterNames;
+		TMap<FString, Ptr<NodeImage>> ImageParameterNodes;
 
 	public:
 

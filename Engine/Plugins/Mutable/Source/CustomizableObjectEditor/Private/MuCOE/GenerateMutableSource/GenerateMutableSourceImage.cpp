@@ -9,10 +9,12 @@
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceColor.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceFloat.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceMaterial.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMesh.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceProjector.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceTable.h"
 #include "MuCOE/GraphTraversal.h"
+#include "MuCOE/Nodes/CONodeMaterialBreak.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshInterface.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
@@ -1216,6 +1218,42 @@ mu::Ptr<mu::NodeImage> GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutab
 
 		// Push the Macro again even if the result is null
 		GenerationContext.MacroNodesStack.Push(MacroInstanceNode);
+	}
+
+	else if (const UCONodeMaterialBreak* TypedNodeMaterialBreak = Cast<UCONodeMaterialBreak>(Node))
+	{
+		Result = new mu::NodeImageConstant();
+		check(TypedNodeMaterialBreak->MaterialPinRef.Get());
+
+		if (const UEdGraphPin* LinkedMaterial = FollowInputPin(*TypedNodeMaterialBreak->MaterialPinRef.Get()))
+		{
+			mu::Ptr<mu::NodeImageMaterialBreak> MaterialBreak = new mu::NodeImageMaterialBreak();
+
+			FName ParameterName = TypedNodeMaterialBreak->GetPinParameterName(*Pin);
+			check(!ParameterName.IsNone());
+
+			// Set the name of the parameter that represents the pin
+			MaterialBreak->ParameterName = ParameterName;
+
+			// Generate the material that is going to be broken into parameters
+			GenerationContext.CurrentMaterialBreakParameter = FMutableGraphGenerationContext::FMaterialBreakParameter{ ParameterName, EMaterialParameterType::Texture };
+			mu::Ptr<mu::NodeMaterial> LinkedNode = GenerateMutableSourceMaterial(LinkedMaterial, GenerationContext);
+			MaterialBreak->MaterialSource = LinkedNode;
+			GenerationContext.CurrentMaterialBreakParameter = FMutableGraphGenerationContext::FMaterialBreakParameter{ };
+
+			if (LinkedNode)
+			{
+				Result = MaterialBreak;
+			}
+			else
+			{
+				GenerationContext.Log(LOCTEXT("MaterialBreakNodeError", "Something went wrong generation the Material Node linked to the Material Break Node."), Node);
+			}
+		}
+		else
+		{
+			GenerationContext.Log(LOCTEXT("MaterialBreakPinError", "Material Break Nodes must be linked to an input Material Node."), Node);
+		}
 	}
 
 	else

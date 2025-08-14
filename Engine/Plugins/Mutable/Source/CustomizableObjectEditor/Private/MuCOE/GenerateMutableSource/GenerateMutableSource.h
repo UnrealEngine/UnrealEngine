@@ -18,6 +18,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuT/NodeComponentNew.h"
 #include "MuT/NodeImageConstant.h"
+#include "MuT/NodeImageMaterialBreak.h"
 #include "MuT/NodeMeshConstant.h"
 #include "MuT/NodeMeshApplyPose.h"
 #include "MuT/NodeModifierMeshClipWithMesh.h"
@@ -26,6 +27,8 @@
 #include "MuT/NodeScalarEnumParameter.h"
 #include "MuT/NodeScalarParameter.h"
 #include "MuT/NodeSurfaceNew.h"
+#include "MuT/NodeMaterialConstant.h"
+#include "MuT/NodeMaterialParameter.h"
 #include "MuT/Table.h"
 #include "MuR/Skeleton.h"
 #include "MuR/Mesh.h"
@@ -42,8 +45,10 @@ class FCustomizableObjectCompiler;
 class UTextureLODSettings;
 class UAnimInstance;
 class UCompositeDataTable;
+class UCONodeMaterialConstant;
 class UCustomizableObjectNodeMacroInstance;
 class UCustomizableObjectNodeMaterial;
+class UCustomizableObjectNodeMaterialParameter;
 class UCustomizableObjectNodeMeshMorph;
 class UCustomizableObjectNodeMeshMorphStackDefinition;
 class UCustomizableObjectNodeObjectGroup;
@@ -890,6 +895,19 @@ struct FMutableGraphGenerationContext
 	TMap<FName, TObjectPtr<UTexture>> TextureParameterDefaultValues;
 	TMap<FName, TObjectPtr<USkeletalMesh>> SkeletalMeshParameterDefaultValues;
 	TMap<FName, TObjectPtr<UMaterialInterface>> MaterialParameterDefaultValues;
+
+	
+	struct FMaterialBreakParameter {
+		FName ParameterName;
+		EMaterialParameterType ParameterType = EMaterialParameterType::None;
+	};
+
+	/** Name of the material break Node that is being compiled.
+	NOTE: This is set when the material pin of a material breake node is compiled and then it must be reset to null. */
+	FMaterialBreakParameter CurrentMaterialBreakParameter;
+
+	TMap<const UCustomizableObjectNodeMaterialParameter*, mu::Ptr<mu::NodeMaterialParameter>> MaterialParameterNodesCache;
+	TMap<const UCONodeMaterialConstant*, mu::Ptr<mu::NodeMaterialConstant>> MaterialConstantNodesCache;
 };
 
 

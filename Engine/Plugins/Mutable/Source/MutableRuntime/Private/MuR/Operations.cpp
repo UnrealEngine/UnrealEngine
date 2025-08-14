@@ -3,6 +3,7 @@
 
 #include "MuR/Operations.h"
 
+#include "MuR/Image.h"
 #include "MuR/ModelPrivate.h"
 
 
@@ -63,6 +64,11 @@ namespace mu
 		{ EDataType::Instance,		},	// IN_SWITCH
 		{ EDataType::ExtensionData,	},	// ED_SWITCH
 		{ EDataType::Material,		},	// MI_SWITCH
+
+		{ EDataType::Scalar,		},	// SC_MATERIAL_BREAK
+		{ EDataType::Color,			},	// CO_MATERIAL_BREAK
+		{ EDataType::Image,			},	// IM_MATERIAL_BREAK
+		{ EDataType::Image,			},	// IM_PARAMETER_FROM_MATERIAL
 
 		{ EDataType::Bool,			},	// BO_EQUAL_SC_CONST
 		{ EDataType::Bool,			},	// BO_AND
@@ -187,6 +193,7 @@ namespace mu
 		case EOpType::MI_PARAMETER:
 		case EOpType::IM_REFERENCE:
 		case EOpType::ME_REFERENCE:
+		case EOpType::IM_PARAMETER_FROM_MATERIAL:
 			break;
 
         case EOpType::SC_CURVE:
@@ -277,6 +284,16 @@ namespace mu
 
             break;
         }
+
+		case EOpType::SC_MATERIAL_BREAK:
+		case EOpType::CO_MATERIAL_BREAK:
+		case EOpType::IM_MATERIAL_BREAK:
+		{
+			OP::MaterialBreakArgs Args = program.GetOpArgs<OP::MaterialBreakArgs>(at);
+			f(Args.Material);
+			f(Args.ParameterName);
+			break;
+		}
 
         //-------------------------------------------------------------------------------------
         case EOpType::BO_EQUAL_INT_CONST:

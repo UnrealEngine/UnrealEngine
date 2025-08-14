@@ -1689,6 +1689,8 @@ enum class ECustomizableObjectVersions : int32
 
 	CacheReferenceTextureSize,
 
+	MaterialBreak,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

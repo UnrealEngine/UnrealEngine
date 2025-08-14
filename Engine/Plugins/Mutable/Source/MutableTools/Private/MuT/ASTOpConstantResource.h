@@ -38,6 +38,9 @@ namespace mu
 		/** Source data descriptor. */
 		FSourceDataDescriptor SourceDataDescriptor;
 
+		/** Image Parameters are evaluated at runtime. */
+		TMap<FName, ASTChild> ImageOperations;
+
 	public:
 
 		~ASTOpConstantResource() override;

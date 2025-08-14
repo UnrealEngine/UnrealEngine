@@ -53,16 +53,19 @@ namespace mu
 	class NodeColourTable;
 	class NodeColourVariation;
 	class NodeColorToSRGB;
+	class NodeColourMaterialBreak;
 	class NodeImageBinarise;
 	class NodeImageColourMap;
 	class NodeImageConditional;
 	class NodeImageConstant;
 	class NodeImageFormat;
+	class NodeImageFromMaterialParameter;
 	class NodeImageInterpolate;
 	class NodeImageInvert;
 	class NodeImageLayer;
 	class NodeImageLayerColour;
 	class NodeImageLuminance;
+	class NodeImageMaterialBreak;
 	class NodeImageMipmap;
 	class NodeImageMultiLayer;
 	class NodeImageNormalComposite;
@@ -76,6 +79,7 @@ namespace mu
 	class NodeImageTransform;
 	class NodeImageVariation;
 	class NodeMaterial;
+	class NodeMaterialBreak;
 	class NodeMaterialConstant;
 	class NodeMaterialTable;
 	class NodeMaterialSwitch;
@@ -104,6 +108,7 @@ namespace mu
 	class NodeScalarSwitch;
 	class NodeScalarTable;
 	class NodeScalarVariation;
+	class NodeScalarMaterialBreak;
 	class NodeStringConstant;
 	class NodeStringParameter;
 	class NodeMatrix;
@@ -425,28 +430,6 @@ namespace mu
 
 
 		//-----------------------------------------------------------------------------------------
-		// Materials
-
-		/** Options that affect the generation of Materials. It is like list of what required data we want while parsing down the material node graph. */
-		struct FMaterialGenerationOptions : public FGenericGenerationOptions
-		{
-			
-		};
-
-		/** */
-		struct FMaterialGenerationResult
-		{
-			Ptr<ASTOp> op;
-		};
-
-		void GenerateMaterial(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const Ptr<const NodeMaterial>& node);
-		void GenerateMaterial_Constant(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialConstant* node);
-		void GenerateMaterial_Switch(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialSwitch* node);
-		void GenerateMaterial_Table(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialTable* node);
-		void GenerateMaterial_Variation(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialVariation* node);
-		void GenerateMaterial_Parameter(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialParameter* node);
-
-		//-----------------------------------------------------------------------------------------
 		// Images
 		
 		/** Options that affect the generation of images. It is like list of what required data we want while parsing down the image node graph. */
@@ -474,6 +457,9 @@ namespace mu
 			/** Layout block that we are trying to generate if any. */
 			uint64 LayoutBlockId = FLayoutBlock::InvalidBlockId;
 			TSharedPtr<const FLayout> LayoutToApply;
+
+			/**(Optional) Parameter Descriptor of the material where this image belongs. */
+			FParameterDesc MaterialParameter;
 
 			friend FORCEINLINE uint32 GetTypeHash(const FImageGenerationOptions& InKey)
 			{
@@ -552,6 +538,8 @@ namespace mu
 		void GenerateImage_Variation(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageVariation*);
 		void GenerateImage_NormalComposite(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageNormalComposite*);
 		void GenerateImage_Transform(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageTransform*);
+		void GenerateImage_MaterialBreak(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageMaterialBreak*);
+		void GenerateImage_FromMaterialParameter(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageFromMaterialParameter*);
 
     	void GenerateCrop(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImage&);
 
@@ -581,6 +569,50 @@ namespace mu
 
 		/** Generate all the operations to apply the block patching on top of the BlockOp, and masking with PatchMask. */
 		Ptr<ASTOp> GenerateImageBlockPatch(Ptr<ASTOp> BlockOp, const NodeModifierSurfaceEdit::FTexture&, TSharedPtr<FImage> PatchMask, Ptr<ASTOp> ConditionOp, const FImageGenerationOptions&);
+
+		//-----------------------------------------------------------------------------------------
+		// Materials	
+
+		/** Options that affect the generation of Materials. It is like list of what required data we want while parsing down the material node graph. */
+		struct FMaterialGenerationOptions : public FGenericGenerationOptions
+		{
+			/** The id of the component that we are currently generating. */
+			int32 ComponentId = -1;
+
+			/** The LOD being generated. */
+			int32 LODIndex = -1;
+
+			/** */
+			CompilerOptions::TextureLayoutStrategy ImageLayoutStrategy = CompilerOptions::TextureLayoutStrategy::None;
+
+			/** If different than {0,0} this is the mandatory size of the image that needs to be generated. */
+			UE::Math::TIntVector2<int32> RectSize = { 0, 0 };
+
+			/** Layout block that we are trying to generate if any. */
+			uint64 LayoutBlockId = FLayoutBlock::InvalidBlockId;
+			TSharedPtr<const FLayout> LayoutToApply;
+		};
+
+		/** */
+		struct FMaterialGenerationResult
+		{
+			Ptr<ASTOp> op;
+		};
+
+		typedef TMap<FGeneratedCacheKey, FMaterialGenerationResult> FGeneratedMaterialsMap;
+		struct FGeneratedMaterials
+		{
+			UE::FMutex Mutex;
+			FGeneratedMaterialsMap Map;
+		};
+		FGeneratedMaterials GeneratedMaterials;
+
+		void GenerateMaterial(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const Ptr<const NodeMaterial>& node);
+		void GenerateMaterial_Constant(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialConstant* node);
+		void GenerateMaterial_Switch(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialSwitch* node);
+		void GenerateMaterial_Table(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialTable* node);
+		void GenerateMaterial_Variation(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialVariation* node);
+		void GenerateMaterial_Parameter(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialParameter* node);
 
         //-----------------------------------------------------------------------------------------
         // Meshes
@@ -853,6 +885,7 @@ namespace mu
 		void GenerateScalar_Arithmetic(FScalarGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeScalarArithmeticOperation>&);
 		void GenerateScalar_Variation(FScalarGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeScalarVariation>&);
 		void GenerateScalar_Table(FScalarGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeScalarTable>&);
+		void GenerateScalar_MaterialBreak(FScalarGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeScalarMaterialBreak>&);
 		Ptr<ASTOp> GenerateMissingScalarCode(const TCHAR* strWhere, float value, const void* errorContext);
 
 		//-----------------------------------------------------------------------------------------
@@ -880,6 +913,7 @@ namespace mu
 		void GenerateColor_Variation(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColourVariation>&);
 		void GenerateColor_ToSRGB(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColorToSRGB>&);
 		void GenerateColor_Table(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColourTable>&);
+		void GenerateColor_MaterialBreak(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColourMaterialBreak>&);
 		Ptr<ASTOp> GenerateMissingColourCode(const TCHAR* strWhere, const void* errorContext);
 
 		//-----------------------------------------------------------------------------------------

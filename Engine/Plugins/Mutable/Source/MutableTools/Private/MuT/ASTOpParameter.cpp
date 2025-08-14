@@ -28,6 +28,11 @@ namespace mu
 		{
 			f(c.rangeSize);
 		}
+		
+		for (TPair<FString, ASTChild>& Element : ImageOperations)
+		{
+			f(Element.Value);
+		}
 	}
 
 
@@ -41,7 +46,10 @@ namespace mu
 				LODIndex == Other->LODIndex &&
 				SectionIndex == Other->SectionIndex &&
 				MeshID == Other->MeshID &&
-				Ranges == Other->Ranges;
+				Ranges == Other->Ranges &&
+				ColorParameterNames == Other->ColorParameterNames &&
+				ScalarParameterNames == Other->ScalarParameterNames &&
+				ImageOperations == Other->ImageOperations;
 		}
 		return false;
 	}
@@ -59,6 +67,15 @@ namespace mu
 		{
 			n->Ranges.Emplace(n.get(), MapChild(c.rangeSize.child()), c.rangeName, c.rangeUID);
 		}
+
+		n->ColorParameterNames = ColorParameterNames;
+		n->ScalarParameterNames = ScalarParameterNames;
+		
+		for (const TPair<FString, ASTChild>& ImageOperation : ImageOperations)
+		{
+			n->ImageOperations.Add(ImageOperation.Key, ASTChild(n, MapChild(ImageOperation.Value.child())));
+		}
+
 		return n;
 	}
 
@@ -76,6 +93,7 @@ namespace mu
 		hash_combine(res, LODIndex);
 		hash_combine(res, SectionIndex);
 		hash_combine(res, Parameter.Name.Len());
+
 		return res;
 	}
 
@@ -111,7 +129,7 @@ namespace mu
 				Args.Section = SectionIndex;
 				Args.MeshID = MeshID;
 
-				for (const auto& d : Ranges)
+				for (const FRangeData& d : Ranges)
 				{
 					OP::ADDRESS sizeAt = 0;
 					uint16 rangeId = 0;
@@ -121,13 +139,48 @@ namespace mu
 
 				AppendCode(Program.ByteCode, Args);
 			}
+
+			else if (Type == EOpType::MI_PARAMETER)
+			{
+				OP::MaterialParameterArgs Args;
+				FMemory::Memzero(Args);
+				Args.Variable = (OP::ADDRESS)LinkedParameterIndex;
+				
+				// Material Parameters
+				Args.ScalarParameterNames = Program.AddConstant(ScalarParameterNames);
+				Args.ColorParameterNames = Program.AddConstant(ColorParameterNames);
+
+				TArray<FString> ImageParameterNames;
+				TArray<uint32> ImageParameterOperations;
+
+				for (const TPair<FString, ASTChild>& Element : ImageOperations)
+				{
+					ImageParameterNames.Add(Element.Key);
+					ImageParameterOperations.Add(Element.Value->linkedAddress);
+				}
+
+				Args.ImageParameterNames = Program.AddConstant(ImageParameterNames);
+				Args.ImageParameterAddress = Program.AddConstant(ImageParameterOperations);
+
+				// Ranges
+				for (const FRangeData& d : Ranges)
+				{
+					OP::ADDRESS sizeAt = 0;
+					uint16 rangeId = 0;
+					LinkRange(Program, d, sizeAt, rangeId);
+					Program.Parameters[LinkedParameterIndex].Ranges.Add(rangeId);
+				}
+
+				AppendCode(Program.ByteCode, Args);
+			}
+
 			else
 			{
 				OP::ParameterArgs Args;
 				FMemory::Memzero(Args);
 				Args.variable = (OP::ADDRESS)LinkedParameterIndex;
 
-				for (const auto& d : Ranges)
+				for (const FRangeData& d : Ranges)
 				{
 					OP::ADDRESS sizeAt = 0;
 					uint16 rangeId = 0;
@@ -179,8 +232,17 @@ namespace mu
 
 	FImageDesc ASTOpParameter::GetImageDesc(bool, FGetImageDescContext*) const
 	{
-		check(Type == EOpType::IM_PARAMETER);
-		return FImageDesc();
+		FImageDesc Result;
+
+		if (Type == EOpType::MI_PARAMETER)
+		{
+			if (TMap<FString, ASTChild>::TConstIterator Iterator = ImageOperations.CreateConstIterator())
+			{
+				Result = Iterator.Value()->GetImageDesc();
+			}
+		}
+		
+		return Result;
 	}
 
 

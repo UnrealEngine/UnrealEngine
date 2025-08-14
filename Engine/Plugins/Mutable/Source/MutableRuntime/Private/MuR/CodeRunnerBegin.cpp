@@ -384,6 +384,7 @@ namespace mu
 			case EOpType::ME_PARAMETER:
 			case EOpType::IM_PARAMETER:
 			case EOpType::MI_PARAMETER:
+			case EOpType::IM_PARAMETER_FROM_MATERIAL:
 				{
 					StoreNone(Item);
 					break;
@@ -2331,7 +2332,19 @@ namespace mu
 			case EOpType::MI_CONSTANT:
 				{
 					OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
-					MI_REFERENCE_ID.Push(Args.value);
+					TSharedPtr<const FMaterial> SourceConst = Program.ConstantMaterials[Args.value];
+					MI_REFERENCE_ID.Add(SourceConst->ReferenceID);
+
+					StoreNone(Item);
+					break;
+				}
+
+			case EOpType::IM_MATERIAL_BREAK:
+			case EOpType::SC_MATERIAL_BREAK:
+			case EOpType::CO_MATERIAL_BREAK:
+				{
+					OP::MaterialBreakArgs Args = Program.GetOpArgs<OP::MaterialBreakArgs>(Item.At);
+					PushOp(FScheduledOpInline(Args.Material, Item));
 
 					StoreNone(Item);
 					break;
