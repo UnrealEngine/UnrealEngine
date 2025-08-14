@@ -1419,7 +1419,8 @@ struct op_external_func : public op_base
 
 		emit_byte((uint8)EVectorVMOp::external_func_call, bytecode);
 
-		emit_byte(function_index, bytecode);
+		check(function_index < std::numeric_limits<uint16>::max());
+		emit_short(function_index, bytecode);
 
 		for (variable_info_node* input : inputs)
 		{
@@ -1461,6 +1462,15 @@ struct op_external_func : public op_base
 
 		//We also add this call to the compiler output here as we're now sure it's been called.
 		function_index = CompilationOutput.CalledVMFunctionTable.AddDefaulted();
+
+		// we're also reserving one slot for -1 as an invalid index
+		constexpr unsigned int MaxExternalFunctionCount = std::numeric_limits<uint16>::max() - 1;
+		if (function_index >= MaxExternalFunctionCount)
+		{
+			_mesa_glsl_error(parse_state, "Exceeded maximum number (%d) of available external function calls.", MaxExternalFunctionCount);
+			return false;
+		}
+
 		check(function_index != INDEX_NONE);
 		FCalledVMFunction& CalledFunc = CompilationOutput.CalledVMFunctionTable[function_index];
 		CalledFunc.Name = sig->function_name();
@@ -2335,7 +2345,7 @@ class ir_gen_vvm_visitor : public ir_hierarchical_visitor
 				ordered_ops[i]->validate(parse_state, i);
 			}
 		}
-		
+
 		if (!parse_state->error)
 		{
 			//Now emit the bytecode
@@ -2354,7 +2364,6 @@ class ir_gen_vvm_visitor : public ir_hierarchical_visitor
 	{
 		FString OpStr;
 		OutNumOps = ordered_ops.Num();
-
 
 		//First go through all the parameters.
 		FString OpsConstantTable;

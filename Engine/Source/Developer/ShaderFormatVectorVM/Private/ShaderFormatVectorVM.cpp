@@ -21,6 +21,7 @@ extern bool CompileVectorVMShader(
 	const FString& WorkingDirectory);
 
 static FName NAME_VVM_1_0(TEXT("VVM_1_0"));
+static const FGuid UE_SHADER_VECTORVM_VER = FGuid("51C3EC95-421E-43B1-8AA9-61B6D4EDC1BF");
 
 class FShaderFormatVectorVM : public UE::ShaderCompilerCommon::FBaseShaderFormat
 {
@@ -47,8 +48,14 @@ public:
 		{
 			check(0);
 		}
+
 		const uint16 Version = ((HLSLCC_VersionMinor & 0xff) << 8) | (VVMVersion & 0xff);
-		return Version;
+
+		uint32 Result = GetTypeHash(HLSLCC_VersionMinor);
+		Result = HashCombine(Result, GetTypeHash(VVMVersion));
+		Result = HashCombine(Result, GetTypeHash(UE_SHADER_VECTORVM_VER));
+
+		return Result;
 	}
 	virtual void GetSupportedFormats(TArray<FName>& OutFormats) const override
 	{

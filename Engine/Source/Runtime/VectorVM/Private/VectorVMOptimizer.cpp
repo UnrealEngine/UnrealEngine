@@ -912,8 +912,10 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 			break;
 			case EVectorVMOp::external_func_call:
 			{
-				uint8 ExtFnIdx = *OpPtrIn;
+				uint16 ExtFnIdx = *reinterpret_cast<const uint16*>(OpPtrIn);
 				check(ExtFnIdx < NumExtFns);
+
+				const uint16* ExtFuncVecIndices = reinterpret_cast<const uint16*>(OpPtrIn + sizeof(ExtFnIdx));
 
 				Instruction->RegPtrOffset           = OptContext->Intermediate.NumRegistersUsed;
 				Instruction->ExtFnCall.ExtFnIdx     = ExtFnIdx;
@@ -922,31 +924,31 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 				
 				for (int i = 0; i < ExtFnIOData[ExtFnIdx].NumInputs; ++i)
 				{
-					if (VecIndices[i] == 0xFFFF)
+					if (ExtFuncVecIndices[i] == 0xFFFF)
 					{
 						VVMPushRegUsage(0xFFFF, VVM_RT_INVALID, 0);
 					}
 					else
 					{
-						if (VecIndices[i] & 0x8000) //register: high bit means input is a register in the original bytecode
+						if (ExtFuncVecIndices[i] & 0x8000) //register: high bit means input is a register in the original bytecode
 						{ 
-							VVMPushRegUsage(VecIndices[i] & 0x7FFF, VVM_RT_TEMPREG, 0);
+							VVMPushRegUsage(ExtFuncVecIndices[i] & 0x7FFF, VVM_RT_TEMPREG, 0);
 						}
 						else //constant
 						{
-							VVMPushRegUsage(VecIndices[i], VVM_RT_CONST, 0);
+							VVMPushRegUsage(ExtFuncVecIndices[i], VVM_RT_CONST, 0);
 						}
 					}
 				}
 				for (int i = 0; i < ExtFnIOData[ExtFnIdx].NumOutputs; ++i)
 				{
 					int Idx = ExtFnIOData[ExtFnIdx].NumInputs + i;
-					check((VecIndices[Idx] & 0x8000) == 0 || VecIndices[Idx] == 0xFFFF); //can't output to a const... 0xFFFF is invalid
-					VVMPushRegUsage(VecIndices[Idx], VVM_RT_TEMPREG, 1);
+					check((ExtFuncVecIndices[Idx] & 0x8000) == 0 || ExtFuncVecIndices[Idx] == 0xFFFF); //can't output to a const... 0xFFFF is invalid
+					VVMPushRegUsage(ExtFuncVecIndices[Idx], VVM_RT_TEMPREG, 1);
 				}
 				OptContext->MaxExtFnUsed      = FMath::Max(OptContext->MaxExtFnUsed, (int32)ExtFnIdx);
 				OptContext->MaxExtFnRegisters = FMath::Max(OptContext->MaxExtFnRegisters, (uint32)(ExtFnIOData[ExtFnIdx].NumInputs + ExtFnIOData[ExtFnIdx].NumOutputs));
-				OpPtrIn += 1 + (ExtFnIOData[ExtFnIdx].NumInputs + ExtFnIOData[ExtFnIdx].NumOutputs) * 2;
+				OpPtrIn += sizeof(ExtFnIdx) + (ExtFnIOData[ExtFnIdx].NumInputs + ExtFnIOData[ExtFnIdx].NumOutputs) * 2;
 			}
 			break;
 			case EVectorVMOp::exec_index:
