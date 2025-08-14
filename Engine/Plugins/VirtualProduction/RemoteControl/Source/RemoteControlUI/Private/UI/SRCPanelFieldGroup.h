@@ -123,6 +123,8 @@ public:
 	FFieldGroupDragDropOp(TSharedPtr<SRCPanelGroup> InWidget, FGuid InId)
 		: Id(MoveTemp(InId))
 	{
+		MouseCursor = EMouseCursor::GrabHandClosed;
+
 		DecoratorWidget = SNew(SBorder)
 			.Padding(0.f)
 			.BorderImage(FAppStyle::Get().GetBrush("Graph.ConnectorFeedback.Border"))

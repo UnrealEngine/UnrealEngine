@@ -151,6 +151,54 @@ URCBehaviour* URCController::DuplicateBehaviour(URCController* InController, URC
 	return NewBehaviour;
 }
 
+bool URCController::ReorderBehaviorItems(URCBehaviour* InDroppedOnBehavior, bool bInBelowItem, TArray<URCBehaviour*> InDroppedBehaviors)
+{
+	if (!Behaviors.Contains(InDroppedOnBehavior) || InDroppedBehaviors.IsEmpty())
+	{
+		return false;
+	}
+
+	TArray<URCBehaviour*> NewBehaviors;
+
+	auto AddDroppedItems = [this, &InDroppedBehaviors, &NewBehaviors]
+		{
+			for (URCBehaviour* Behavior : InDroppedBehaviors)
+			{
+				if (Behavior)
+				{
+					if (Behaviors.Contains(Behavior))
+					{
+						NewBehaviors.Add(Behavior);
+					}
+				}
+			}
+		};
+
+	for (URCBehaviour* Behavior : Behaviors)
+	{
+		if (Behavior == InDroppedOnBehavior && !bInBelowItem)
+		{
+			AddDroppedItems();
+		}
+
+		if (!InDroppedBehaviors.Contains(Behavior))
+		{
+			NewBehaviors.Add(Behavior);
+		}
+
+		if (Behavior == InDroppedOnBehavior && bInBelowItem)
+		{
+			AddDroppedItems();
+		}
+	}
+
+	Behaviors = NewBehaviors;
+
+	OnBehaviourListModified.Broadcast();
+
+	return true;
+}
+
 void URCController::UpdateEntityUsage(const URemoteControlPreset* InPreset, TMap<FGuid, TSet<UObject*>>& InEntityToBehavior) const
 {
 	URemoteControlPreset* Preset = PresetWeakPtr.Get();

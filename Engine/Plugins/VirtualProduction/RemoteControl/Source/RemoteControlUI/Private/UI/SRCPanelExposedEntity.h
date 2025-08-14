@@ -144,6 +144,8 @@ public:
 		: NodeId(InNodeId)
 		, SelectedEntities(InSelectedEntities)
 	{
+		MouseCursor = EMouseCursor::GrabHandClosed;
+
 		Algo::TransformIf(SelectedEntities, SelectedFieldsIds,
 			[] (const TSharedPtr<SRCPanelTreeNode>& InNode)
 			{

@@ -15,6 +15,7 @@ class SRCBehaviourPanel;
 class SRemoteControlPanel;
 class STableViewBase;
 class URemoteControlPreset;
+enum class EItemDropZone;
 template <typename ItemType> class SListView;
 
 /*
@@ -84,10 +85,16 @@ public:
 	/** Set a new controller item to update the behavior view based on the new controller */
 	void SetControllerItem(const TSharedPtr<FRCControllerModel>& InNewControllerItem);
 
-private:
-
 	/** Enables or Disables the currently selected behaviour */
-	void SetIsBehaviourEnabled(const bool bIsEnabled);
+	void SetAreSelectedBehaviorsEnabled(const bool bIsEnabled);
+
+	/** Enables or Disables the given behaviour */
+	void SetIsBehaviourEnabled(TSharedRef<FRCBehaviourModel> InBehaviorModel, const bool bIsEnabled);
+
+	/** Rearranges the behaviors based on the dropped behaviours. */
+	void ReorderBehaviorItems(TSharedRef<FRCBehaviourModel> InDroppedOnModel, EItemDropZone InDropZone, TArray<TSharedPtr<FRCBehaviourModel>> InDroppedModels);
+
+private:
 
 	/** Enables or Disables the passed behaviour */
 	void SetIsBehaviourEnabled(const TSharedPtr<FRCBehaviourModel>& InBehaviourModel, const bool bIsEnabled);
@@ -95,13 +102,7 @@ private:
 	void AddBehaviourToList(URCBehaviour* InBehaviour);
 
 	/** OnGenerateRow delegate for the Behaviours List View */
-	TSharedRef<ITableRow> OnGenerateWidgetForList( TSharedPtr<FRCBehaviourModel> InItem, const TSharedRef<STableViewBase>& OwnerTable );
-
-	/** Return whether or not the given behaviour is checked */
-	ECheckBoxState IsBehaviourChecked(const TSharedPtr<FRCBehaviourModel> InBehaviourModel) const;
-
-	/** Executed when toggling the behaviour state */
-	void OnToggleEnableBehaviour(ECheckBoxState State, TSharedPtr<FRCBehaviourModel> InBehaviourModel);
+	TSharedRef<ITableRow> OnGenerateWidgetForList(TSharedPtr<FRCBehaviourModel> InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/** OnSelectionChanged delegate for Behaviours List View */
 	void OnTreeSelectionChanged(TSharedPtr<FRCBehaviourModel> InItem , ESelectInfo::Type);

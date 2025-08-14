@@ -43,6 +43,7 @@ public:
 	explicit FRCControllerPanelDragDrop(const TArray<FRCControllerPanelListItem>& InItems)
 		: Items(InItems)
 	{
+		MouseCursor = EMouseCursor::GrabHandClosed;
 	}
 
 	TArray<FRCControllerPanelListItem> GetItems() const

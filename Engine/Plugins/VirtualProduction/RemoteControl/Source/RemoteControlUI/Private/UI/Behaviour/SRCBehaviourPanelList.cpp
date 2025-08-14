@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SRCBehaviourPanelList.h"
+#include "UI/Behaviour/SRCBehaviourPanelList.h"
 
 #include "Behaviour/Builtin/Bind/RCBehaviourBind.h"
 #include "Behaviour/Builtin/Conditional/RCBehaviourConditional.h"
@@ -9,6 +9,7 @@
 #include "Controller/RCController.h"
 #include "RCBehaviourModel.h"
 #include "RemoteControlPreset.h"
+#include "ScopedTransaction.h"
 #include "SlateOptMacros.h"
 #include "SRCBehaviourPanel.h"
 #include "Styling/RemoteControlStyles.h"
@@ -18,6 +19,7 @@
 #include "UI/Behaviour/Builtin/Path/RCBehaviorSetAssetByPathModelNew.h"
 #include "UI/Behaviour/Builtin/Path/RCBehaviourSetAssetByPathModel.h"
 #include "UI/Behaviour/Builtin/RangeMap/RCBehaviourRangeMapModel.h"
+#include "UI/Behaviour/SRCBehaviorPanelRow.h"
 #include "UI/Controller/RCControllerModel.h"
 #include "UI/RemoteControlPanelStyle.h"
 #include "UI/SRCPanelExposedEntitiesList.h"
@@ -107,8 +109,8 @@ void SRCBehaviourPanelList::AddNewLogicItem(UObject* InLogicItem)
 
 void SRCBehaviourPanelList::AddSpecialContextMenuOptions(FMenuBuilder& MenuBuilder)
 {
-	const FUIAction EnableAction(FExecuteAction::CreateSP(this, &SRCBehaviourPanelList::SetIsBehaviourEnabled, true));
-	const FUIAction DisableAction(FExecuteAction::CreateSP(this, &SRCBehaviourPanelList::SetIsBehaviourEnabled, false));
+	const FUIAction EnableAction(FExecuteAction::CreateSP(this, &SRCBehaviourPanelList::SetAreSelectedBehaviorsEnabled, true));
+	const FUIAction DisableAction(FExecuteAction::CreateSP(this, &SRCBehaviourPanelList::SetAreSelectedBehaviorsEnabled, false));
 
 	static const FText EnableLabel = LOCTEXT("LabelEnableBehaviour", "Enable");
 	static const FText EnableTooltip = LOCTEXT("TooltipEnableBehaviour", "Enables the current behaviours. Restores functioning of Actions associated with these behaviours.");
@@ -213,7 +215,7 @@ void SRCBehaviourPanelList::SetControllerItem(const TSharedPtr<FRCControllerMode
 	Reset();
 }
 
-void SRCBehaviourPanelList::SetIsBehaviourEnabled(const bool bIsEnabled)
+void SRCBehaviourPanelList::SetAreSelectedBehaviorsEnabled(const bool bIsEnabled)
 {
 	// Disable all selected behaviour here
 	for (const TSharedPtr<FRCLogicModeBase>& LogicItem : GetSelectedLogicItems())
@@ -234,6 +236,63 @@ void SRCBehaviourPanelList::SetIsBehaviourEnabled(const bool bIsEnabled)
 			ActionPanel->RefreshIsBehaviourEnabled(bIsEnabled);
 		}
 	}
+}
+
+void SRCBehaviourPanelList::SetIsBehaviourEnabled(TSharedRef<FRCBehaviourModel> InBehaviorModel, const bool bIsEnabled)
+{
+	// Disable all selected behaviour here
+	InBehaviorModel->SetIsBehaviourEnabled(bIsEnabled);
+
+	// Disable only the ActionPanel of the currently selected behaviour.
+	// When selecting a different behaviour the ActionPanel will be re-constructed,
+	// it will get the current status of the behaviour (enabled or disabled) and will match it for the ActionPanel as well
+	if (const TSharedPtr<SRemoteControlPanel> RemoteControlPanel = GetRemoteControlPanel())
+	{
+		if (const TSharedPtr<SRCActionPanel> ActionPanel = RemoteControlPanel->GetLogicActionPanel())
+		{
+			ActionPanel->RefreshIsBehaviourEnabled(bIsEnabled);
+		}
+	}
+}
+
+void SRCBehaviourPanelList::ReorderBehaviorItems(TSharedRef<FRCBehaviourModel> InDroppedOnModel, EItemDropZone InDropZone, TArray<TSharedPtr<FRCBehaviourModel>> InDroppedModels)
+{
+	TSharedPtr<FRCControllerModel> ControllerMoel = ControllerItemWeakPtr.Pin();
+
+	if (!ControllerMoel.IsValid())
+	{
+		return;
+	}
+
+	URCController* Controller = Cast<URCController>(ControllerMoel->GetVirtualProperty());
+
+	if (!Controller)
+	{
+		return;
+	}
+
+	URCBehaviour* DroppedOnBehavior = InDroppedOnModel->GetBehaviour();
+
+	if (!DroppedOnBehavior)
+	{
+		return;
+	}
+
+	TArray<URCBehaviour*> Behaviors;
+	Behaviors.Reserve(InDroppedModels.Num());
+
+	for (const TSharedPtr<FRCBehaviourModel>& BehaviorModel : InDroppedModels)
+	{
+		if (URCBehaviour* Behavior = BehaviorModel->GetBehaviour())
+		{
+			Behaviors.Add(Behavior);
+		}
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("ReorderBehaviors", "Reorder Behaviors"));
+	Controller->Modify();
+
+	Controller->ReorderBehaviorItems(DroppedOnBehavior, InDropZone != EItemDropZone::AboveItem, Behaviors);
 }
 
 void SRCBehaviourPanelList::SetIsBehaviourEnabled(const TSharedPtr<FRCBehaviourModel>& InBehaviourModel, const bool bIsEnabled)
@@ -318,41 +377,8 @@ void SRCBehaviourPanelList::Reset()
 TSharedRef<ITableRow> SRCBehaviourPanelList::OnGenerateWidgetForList(TSharedPtr<FRCBehaviourModel> InItem,
 	const TSharedRef<STableViewBase>& OwnerTable)
 {
-	return SNew(STableRow<TSharedPtr<FString>>, OwnerTable)
-		.Style(&RCPanelStyle->TableRowStyle)
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			[
-				InItem->GetWidget()
-			]
-
-			// Toggle Behaviour Button
-			+ SHorizontalBox::Slot()
-			.VAlign(VAlign_Center)
-			.AutoWidth()
-			.Padding(4.f, 0.f)
-			[
-				SNew(SCheckBox)
-				.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("Toggle Behaviour")))
-				.ToolTipText(LOCTEXT("EditModeTooltip", "Enable/Disable this Behaviour.\nWhen a behaviour is disabled its Actions will not be processed when the Controller value changes"))
-				.HAlign(HAlign_Center)
-				.ForegroundColor(FLinearColor::White)
-				.Style(&RCPanelStyle->ToggleButtonStyle)
-				.IsChecked(this, &SRCBehaviourPanelList::IsBehaviourChecked, InItem)
-				.OnCheckStateChanged(this, &SRCBehaviourPanelList::OnToggleEnableBehaviour, InItem)
-			]
-		];
-}
-
-ECheckBoxState SRCBehaviourPanelList::IsBehaviourChecked(const TSharedPtr<FRCBehaviourModel> InBehaviourModel) const
-{
-	return InBehaviourModel.IsValid() && InBehaviourModel->IsBehaviourEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-}
-
-void SRCBehaviourPanelList::OnToggleEnableBehaviour(ECheckBoxState State, const TSharedPtr<FRCBehaviourModel> InBehaviourModel)
-{
-	SetIsBehaviourEnabled(InBehaviourModel, State == ECheckBoxState::Checked);
+	return SNew(SRCBehaviorPanelRow, OwnerTable, SharedThis(this), InItem)
+		.Style(&RCPanelStyle->TableRowStyle);
 }
 
 void SRCBehaviourPanelList::OnTreeSelectionChanged(TSharedPtr<FRCBehaviourModel> InItem, ESelectInfo::Type)

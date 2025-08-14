@@ -225,7 +225,9 @@ public:
 
 	FCustomStringListControllerEnumEditorRowDragDropOp(FName InEntry)
 		: Entry(InEntry)
-	{}
+	{
+		MouseCursor = EMouseCursor::GrabHandClosed;
+	}
 
 	virtual ~FCustomStringListControllerEnumEditorRowDragDropOp() = default;
 
