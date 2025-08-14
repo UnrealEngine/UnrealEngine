@@ -171,7 +171,7 @@ bool FPCGCreatePolygonElement::ExecuteInternal(FPCGContext* Context) const
 
 					if (bInputHasMetadata)
 					{
-						PCGPolygon2DProcessingHelpers::ComputeEntryKeysByNearestSegmentSampling(SpatialData, Settings->OpenPolygonWidth, Poly, PlaneTransform, Polygon->MutableMetadata());
+						EntryKeys = PCGPolygon2DProcessingHelpers::ComputeEntryKeysByNearestSegmentSampling(SpatialData, Settings->OpenPolygonWidth, Poly, PlaneTransform, Polygon->MutableMetadata());
 					}
 
 					TConstArrayView<PCGMetadataEntryKey> EntryKeysView(EntryKeys);

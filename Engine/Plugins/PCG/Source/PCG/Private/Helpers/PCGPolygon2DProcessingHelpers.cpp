@@ -176,9 +176,13 @@ TArray<PCGMetadataEntryKey> ComputeEntryKeysAndInitializeAttributes(UPCGMetadata
 	for (int VertexIndex = 0; VertexIndex < InVertexMapping.Num(); ++VertexIndex)
 	{
 		const VertexToSourcePolygonMapping& VertexMapping = InVertexMapping[VertexIndex];
+		PCGMetadataEntryKey& NewKey = EntryKeys.Add_GetRef(PCGInvalidEntryKey);
 
 		const UE::Geometry::FGeneralPolygon2d* SourcePolygon = VertexMapping.Poly;
-		check(SourcePolygon);
+		if (!SourcePolygon)
+		{
+			continue;
+		}
 
 		const auto [SourceMetadata, SourceEntryKeys] = InInfoMap[SourcePolygon];
 
@@ -188,8 +192,6 @@ TArray<PCGMetadataEntryKey> ComputeEntryKeysAndInitializeAttributes(UPCGMetadata
 			VisitedMetadata.Add(SourceMetadata);
 			OutMetadata->AddAttributes(SourceMetadata);
 		}
-
-		PCGMetadataEntryKey& NewKey = EntryKeys.Add_GetRef(PCGInvalidEntryKey);
 
 		if (SourceEntryKeys->IsEmpty())
 		{
