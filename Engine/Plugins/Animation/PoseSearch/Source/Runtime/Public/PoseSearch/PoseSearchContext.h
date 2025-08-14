@@ -142,6 +142,22 @@ private:
 	const UPoseSearchSchema* Schema;
 };
 
+// Experimental, this feature might be removed without warning, not for production use
+struct FCachedPCAQuery
+{
+public:
+	explicit FCachedPCAQuery(const UPoseSearchDatabase* InDatabase);
+	const UPoseSearchDatabase* GetDatabase() const { return Database; }
+	TArrayView<float> EditValues() { return Values; }
+	TConstArrayView<float> GetValues() const { return Values; }
+
+private:
+	TStackAlignedArray<float> Values;
+	
+	// no need for a TWeakObjectPtr since it doesn't persist across multiple frames (same lifespan as FSearchContext)
+	const UPoseSearchDatabase* Database;
+};
+
 // CachedChannels uses hashed unique identifiers to determine channels that can share feature vector data during the building of the query
 struct FCachedChannel
 {
@@ -201,8 +217,10 @@ struct FSearchContext
 	UE_DEPRECATED(5.7, "No longer necessary API. Use the FSearchResult::PoseCost from UPoseSearchDatabase::Search if a search cost is needed")
 	float GetCurrentBestTotalCost() const { return MAX_FLT; }
 
-	UE_API TConstArrayView<float> GetOrBuildQuery(const UPoseSearchSchema* Schema);
 	UE_API TConstArrayView<float> GetCachedQuery(const UPoseSearchSchema* Schema) const;
+	UE_API TConstArrayView<float> GetOrBuildQuery(const UPoseSearchSchema* Schema);
+	// Experimental, this feature might be removed without warning, not for production use
+	UE_API TConstArrayView<float> GetOrBuildPCAQuery(const UPoseSearchDatabase* Database);
 
 	UE_DEPRECATED(5.7, "compare Database against GetContinuingPoseSearchResult().Database instead (the internal replacement IsContinuingPoseDatabase is not going to be dll exported)")
 	UE_API bool IsCurrentResultFromDatabase(const UPoseSearchDatabase* Database) const;
@@ -340,6 +358,7 @@ private:
 	TMap<uint32, FTransform, TInlineSetAllocator<64, TMemStackSetAllocator<>>> CachedTransforms;
 
 	TArray<FCachedQuery, TInlineAllocator<PreallocatedCachedQueriesNum, TMemStackAllocator<>>> CachedQueries;
+	TArray<FCachedPCAQuery, TInlineAllocator<PreallocatedCachedQueriesNum, TMemStackAllocator<>>> CachedPCAQueries;
 
 	// mapping channel unique identifier (hash) to FCachedChannel
 	TMap<uint32, FCachedChannel, TInlineSetAllocator<PreallocatedCachedChannelDataNum, TMemStackSetAllocator<>>> CachedChannels;
@@ -406,15 +425,8 @@ public:
 		TSet<FPoseCandidate, FPoseCandidatePoseIdxKeyFunc> PermanentPoseCandidates;
 	};
 	
-	void Track(const UPoseSearchDatabase* Database, int32 PoseIdx = INDEX_NONE, EPoseCandidateFlags PoseCandidateFlags = EPoseCandidateFlags::None, const FPoseSearchCost& Cost = FPoseSearchCost())
-	{
-		check(Database);
-		FBestPoseCandidates& BestPoseCandidates = BestPoseCandidatesMap.FindOrAdd(Database);
-		if (PoseIdx != INDEX_NONE)
-		{
-			BestPoseCandidates.Add(PoseIdx, PoseCandidateFlags, Cost);
-		}
-	}
+	UE_API void Track(const UPoseSearchDatabase* Database, int32 PoseIdx = INDEX_NONE, EPoseCandidateFlags PoseCandidateFlags = EPoseCandidateFlags::None, const FPoseSearchCost& Cost = FPoseSearchCost());
+	UE_API void Track(const UPoseSearchDatabase* Database, int32 PoseIdx, EPoseCandidateFlags PoseCandidateFlags, TConstArrayView<float> DynamicWeightsSqrt, float ContinuingPoseCostAddend, float ContinuingInteractionCostAddend);
 
 	const TMap<const UPoseSearchDatabase*, FBestPoseCandidates>& GetBestPoseCandidatesMap() const
 	{

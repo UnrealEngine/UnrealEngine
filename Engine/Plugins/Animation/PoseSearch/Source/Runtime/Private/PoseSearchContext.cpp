@@ -12,6 +12,7 @@
 #include "PoseSearch/PoseSearchFeatureChannel_Position.h"
 #include "PoseSearch/PoseSearchHistory.h"
 #include "PoseSearch/PoseSearchSchema.h"
+#include "PoseSearchIndex.inl"
 
 namespace UE::PoseSearch
 {
@@ -759,6 +760,15 @@ FCachedQuery::FCachedQuery(const UPoseSearchSchema* InSchema)
 	Values.SetNumZeroed(Schema->SchemaCardinality);
 }
 
+//////////////////////////////////////////////////////////////////////////
+// FCachedPCAQuery
+FCachedPCAQuery::FCachedPCAQuery(const UPoseSearchDatabase* InDatabase)
+{
+	check(InDatabase);
+	Database = InDatabase;
+	Values.SetNumZeroed(Database->GetSearchIndex().GetNumberOfPrincipalComponents());
+}
+
 #if UE_POSE_SEARCH_TRACE_ENABLED
 //////////////////////////////////////////////////////////////////////////
 // FSearchContext::FBestPoseCandidates
@@ -915,7 +925,7 @@ void FSearchContext::UpdateContinuingPoseValues()
 		{
 			const int32 NumDimensions = ContinuingPoseValuesDatabasePoseIdx.Database->Schema->SchemaCardinality;
 			ContinuingPoseValuesData.SetNumUninitialized(NumDimensions, EAllowShrinking::No);
-			ContinuingPoseValues = SearchIndex.GetReconstructedPoseValues(ContinuingPoseValuesDatabasePoseIdx.PoseIdx, MakeArrayView(ContinuingPoseValuesData).Slice(NumDimensions, NumDimensions));
+			ContinuingPoseValues = SearchIndex.GetReconstructedPoseValues(ContinuingPoseValuesDatabasePoseIdx.PoseIdx, ContinuingPoseValuesData);
 		}
 		else
 		{
@@ -1307,6 +1317,28 @@ TConstArrayView<float> FSearchContext::GetOrBuildQuery(const UPoseSearchSchema* 
 	return Schema->BuildQuery(*this);
 }
 
+TConstArrayView<float> FSearchContext::GetOrBuildPCAQuery(const UPoseSearchDatabase* Database)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_PoseSearch_GetOrBuildPCAQuery);
+
+	check(Database);
+	if (const FCachedPCAQuery* FoundCachedPCAQuery = CachedPCAQueries.FindByPredicate(
+		[Database](const FCachedPCAQuery& CachedPCAQuery)
+		{
+			return CachedPCAQuery.GetDatabase() == Database;
+		}))
+	{
+		return FoundCachedPCAQuery->GetValues();
+	}
+	
+	// building the query for the database schema
+	TConstArrayView<float> QueryValues = GetOrBuildQuery(Database->Schema);
+
+	// converting it into PCA space
+	FCachedPCAQuery& NewCachedPCAQuery = CachedPCAQueries.Emplace_GetRef(Database);
+	return Database->GetSearchIndex().PCAProject(QueryValues, NewCachedPCAQuery.EditValues());
+}
+
 bool FSearchContext::IsCurrentResultFromDatabase(const UPoseSearchDatabase* Database) const
 {
 	return IsContinuingPoseDatabase(Database);
@@ -1330,5 +1362,50 @@ bool FSearchContext::CanUseContinuingPoseValues() const
 	check(!bCanUseContinuingPoseValues || ContinuingPoseValues.Num() == ContinuingPoseSearchResult.Database->Schema->SchemaCardinality);
 	return bCanUseContinuingPoseValues;
 }
+
+#if UE_POSE_SEARCH_TRACE_ENABLED
+void FSearchContext::Track(const UPoseSearchDatabase* Database, int32 PoseIdx, EPoseCandidateFlags PoseCandidateFlags, const FPoseSearchCost& Cost)
+{
+	check(Database);
+	FBestPoseCandidates& BestPoseCandidates = BestPoseCandidatesMap.FindOrAdd(Database);
+	if (PoseIdx != INDEX_NONE)
+	{
+		BestPoseCandidates.Add(PoseIdx, PoseCandidateFlags, Cost);
+	}
+}
+
+void FSearchContext::Track(const UPoseSearchDatabase* Database, int32 PoseIdx, EPoseCandidateFlags PoseCandidateFlags, TConstArrayView<float> DynamicWeightsSqrt, float ContinuingPoseCostAddend, float ContinuingInteractionCostAddend)
+{
+	check(PoseIdx >= 0 && Database && Database->Schema);
+
+	// if we're editing the database and removing assets it's possible that the PoseIndicesHistory contains invalid pose indexes
+	const FSearchIndex& SearchIndex = Database->GetSearchIndex();
+	if (PoseIdx < SearchIndex.GetNumPoses())
+	{
+		float DissimilarityCost = 0.f;
+		if (SearchIndex.IsValuesEmpty())
+		{
+			const int32 PCAValueIdx = SearchIndex.GetPCAValueIndex(PoseIdx);
+			if (PCAValueIdx != INDEX_NONE)
+			{
+				TConstArrayView<float> PCAQueryValues = GetOrBuildPCAQuery(Database);
+				// estimating the cost with the PCAVAlues rather than the Values
+				DissimilarityCost = CompareFeatureVectors(SearchIndex.GetPCAPoseValues(PCAValueIdx), PCAQueryValues);
+			}
+			else
+			{
+				DissimilarityCost = 100.f;
+			}
+		}
+		else
+		{
+			TConstArrayView<float> QueryValues = GetOrBuildQuery(Database->Schema);
+			DissimilarityCost = CompareFeatureVectors<false>(SearchIndex.GetPoseValues(PoseIdx), QueryValues, DynamicWeightsSqrt);
+		}
+		const FPoseSearchCost PoseCost(DissimilarityCost, SearchIndex.PoseMetadata[PoseIdx].GetCostAddend(), ContinuingPoseCostAddend, ContinuingInteractionCostAddend);
+		Track(Database, PoseIdx, PoseCandidateFlags, PoseCost);
+	}
+}
+#endif // UE_POSE_SEARCH_TRACE_ENABLED
 
 } // namespace UE::PoseSearch

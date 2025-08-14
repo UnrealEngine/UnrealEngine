@@ -314,17 +314,40 @@ struct FSparsePoseMultiMap
 	FSparsePoseMultiMap& operator=(FSparsePoseMultiMap&& Other) = default;
 
 	FSparsePoseMultiMap(Type InMaxKey, Type InMaxValue)
-	: MaxKey(InMaxKey)
-	, MaxValue(InMaxValue)
-	, DeltaKeyValue(InMaxValue >= InMaxKey ? InMaxValue - InMaxKey + 1 : 0)
 	{
+		Init(InMaxKey, InMaxValue);
+	}
+
+	FSparsePoseMultiMap(TConstArrayView<TPair<Type, TArray<Type>>> Pairs, Type InMaxValue)
+	{
+		Init(Pairs, InMaxValue);
+	}
+
+	void Init(Type InMaxKey, Type InMaxValue)
+	{
+		MaxKey = InMaxKey;
+		MaxValue = InMaxValue;
+		DeltaKeyValue = InMaxValue >= InMaxKey ? InMaxValue - InMaxKey + 1 : 0;
+	
+		DataValues.Reset();
 		DataValues.Reserve(InMaxKey * 2);
+		
 		for (Type Index = 0; Index < InMaxKey; ++Index)
 		{
 			DataValues.Add(Type(INDEX_NONE));
 		}
 	}
 
+	void Init(TConstArrayView<TPair<Type, TArray<Type>>> Pairs, Type InMaxValue)
+	{
+		Init(Pairs.Num(), InMaxValue);
+		
+		for (const TPair<Type, TArray<Type>>& Pair : Pairs)
+		{
+			Insert(Pair.Key, Pair.Value);
+		}
+	}
+	
 	void Insert(Type Key, TConstArrayView<Type> Values)
 	{
 #if DO_CHECK
@@ -555,6 +578,11 @@ struct FSearchIndex : public FSearchIndexBase
 	// ((VA - VB).square() * VW).sum()
 	// since (VA - VB).square() could lead to big numbers, and VW being multiplied by the variance of the dataset
 	TAlignedArray<float> WeightsSqrt;
+
+	// array containing the data of FSearchIndexBase::Values encoded in PCA space. used to create the kdtree.
+	// Not all the poses have a related PCAValue(s) array since, for instance, poses marked as block transition 
+	// don't have to be searchable via kdtree, but only via continuing pose search, so method like 
+	// GetPCAValueIndex or GetPoseToPCAValuesVectorIndexes could not find the respective PCAValueIndex of a requested pose
 	TAlignedArray<float> PCAValues;
 	FSparsePoseMultiMap<int32> PCAValuesVectorToPoseIndexes;
 	TAlignedArray<float> PCAProjectionMatrix;
@@ -610,6 +638,9 @@ struct FSearchIndex : public FSearchIndexBase
 
 	// returns the inverse mapping of PCAValuesVectorToPoseIndexes
 	POSESEARCH_API void GetPoseToPCAValuesVectorIndexes(TArray<uint32>& PoseToPCAValuesVectorIndexes) const;
+	
+	// returns the PCAValueIndex from the pose index. the method is very slow. consider calling GetPoseToPCAValuesVectorIndexes to cache ALL the PCAValueIndex from the pose index mapping
+	int32 GetPCAValueIndex(int32 PoseIdx) const;
 
 	bool operator==(const FSearchIndex& Other) const;
 	friend FArchive& operator<<(FArchive& Ar, FSearchIndex& Index);

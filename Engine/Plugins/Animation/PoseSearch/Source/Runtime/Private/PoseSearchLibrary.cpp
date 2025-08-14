@@ -460,10 +460,38 @@ namespace UE::PoseSearch
 				{
 					if (const UPoseSearchFeatureChannel_Trajectory* TrajectoryChannel = SearchResult.Database->Schema->FindFirstChannelOfType<UPoseSearchFeatureChannel_Trajectory>())
 					{
-						TConstArrayView<float> ResultData = SearchResult.Database->GetSearchIndex().GetPoseValues(SearchResult.PoseIdx);
-						const float EstimatedSpeedRatio = TrajectoryChannel->GetEstimatedSpeedRatio(QueryData, ResultData);
+						const FSearchIndex& SearchIndex = SearchResult.Database->GetSearchIndex();
+						const bool bReconstructPoseValues = SearchIndex.IsValuesEmpty();
 
-						WantedPlayRate = FMath::Clamp(EstimatedSpeedRatio, PlayRate.Min, PlayRate.Max);
+						if (bReconstructPoseValues)
+						{
+							const int32 NumDimensions = SearchIndex.GetNumDimensions();
+
+							// FMemory_Alloca is forced 16 bytes aligned and its allocated memory is in scope until the end of the function scope,
+							// not the statement scope, so it's safe to use it in GetEstimatedSpeedRatio
+							TArrayView<float> ReconstructedPoseValuesBuffer((float*)FMemory_Alloca(NumDimensions * sizeof(float)), NumDimensions);
+							check(IsAligned(ReconstructedPoseValuesBuffer.GetData(), alignof(VectorRegister4Float)));
+
+							const TConstArrayView<float> ResultData = SearchIndex.GetReconstructedPoseValues(SearchResult.PoseIdx, ReconstructedPoseValuesBuffer);
+							if (ResultData.IsEmpty())
+							{
+								UE_LOG(LogPoseSearch, Warning,
+									TEXT("Couldn't update the WantedPlayRate in CalculateWantedPlayRate, because couldn't reconstruct the pose value in GetReconstructedPoseValues for pose %d"),
+									SearchResult.PoseIdx);
+								WantedPlayRate = FMath::Clamp(1.f, PlayRate.Min, PlayRate.Max);
+							}
+							else
+							{
+								const float EstimatedSpeedRatio = TrajectoryChannel->GetEstimatedSpeedRatio(QueryData, ResultData);
+								WantedPlayRate = FMath::Clamp(EstimatedSpeedRatio, PlayRate.Min, PlayRate.Max);
+							}
+						}
+						else
+						{
+							const TConstArrayView<float> ResultData = SearchIndex.GetPoseValues(SearchResult.PoseIdx);
+							const float EstimatedSpeedRatio = TrajectoryChannel->GetEstimatedSpeedRatio(QueryData, ResultData);
+							WantedPlayRate = FMath::Clamp(EstimatedSpeedRatio, PlayRate.Min, PlayRate.Max);
+						}
 					}
 					else
 					{

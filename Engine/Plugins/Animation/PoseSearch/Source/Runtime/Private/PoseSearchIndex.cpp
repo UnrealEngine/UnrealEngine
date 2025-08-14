@@ -670,33 +670,38 @@ TConstArrayView<float> FSearchIndex::GetReconstructedPoseValues(int32 PoseIdx, T
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_PoseSearch_PCAReconstruct);
 
-	// @todo: reconstruction is not yet supported with pruned PCAValues
-	check(PCAValuesVectorToPoseIndexes.Num() == 0);
+	const bool bArePCAValuesPruned = PCAValuesVectorToPoseIndexes.Num() > 0;
 
 	const int32 NumDimensions = GetNumDimensions();
 	const int32 NumPoses = GetNumPoses();
+	const int32 NumberOfPrincipalComponents = GetNumberOfPrincipalComponents();
+
 	check(PoseIdx >= 0 && PoseIdx < NumPoses && NumDimensions > 0);
 	check(BufferUsedForReconstruction.Num() == NumDimensions);
 
-	const int32 NumberOfPrincipalComponents = PCAValues.Num() / NumPoses;
-	
-	// NoTe: if one of these checks trigger, most likely PCAValuesPruningSimilarityThreshold > 0.f and we pruned some PCAValues.
-	// currently GetReconstructedPoseValues is not supported with PCAValues pruning
-	check(NumPoses * NumberOfPrincipalComponents == PCAValues.Num());
-	check(PCAProjectionMatrix.Num() == NumDimensions * NumberOfPrincipalComponents);
-
-	const RowMajorVectorMapConst MapWeightsSqrt(WeightsSqrt.GetData(), 1, NumDimensions);
 	const ColMajorMatrixMapConst MapPCAProjectionMatrix(PCAProjectionMatrix.GetData(), NumDimensions, NumberOfPrincipalComponents);
 	const RowMajorVectorMapConst MapMean(Mean.GetData(), 1, NumDimensions);
-	const RowMajorMatrixMapConst MapPCAValues(PCAValues.GetData(), NumPoses, NumberOfPrincipalComponents);
 
-	const RowMajorVector ReciprocalWeightsSqrt = MapWeightsSqrt.cwiseInverse();
-	const RowMajorVector WeightedReconstructedValues = MapPCAValues.row(PoseIdx) * MapPCAProjectionMatrix.transpose() + MapMean;
+	check(PCAValues.Num() % NumberOfPrincipalComponents == 0);
+	const int32 NumPCAValuesVectors = PCAValues.Num() / NumberOfPrincipalComponents;
+	const RowMajorMatrixMapConst MapPCAValues(PCAValues.GetData(), NumPCAValuesVectors, NumberOfPrincipalComponents);
 
-	RowMajorVectorMap ReconstructedPoseValues(BufferUsedForReconstruction.GetData(), 1, NumDimensions);
-	ReconstructedPoseValues = WeightedReconstructedValues.array() * ReciprocalWeightsSqrt.array();
+	const int32 PCAValueIdx = GetPCAValueIndex(PoseIdx);
+	if (PCAValueIdx != INDEX_NONE)
+	{
+		check(PCAValueIdx >= 0 && PCAValueIdx < NumPCAValuesVectors);
+		const RowMajorVector WeightedReconstructedValues = MapPCAValues.row(PCAValueIdx) * MapPCAProjectionMatrix.transpose() + MapMean;
 
-	return BufferUsedForReconstruction;
+		const RowMajorVectorMapConst MapWeightsSqrt(WeightsSqrt.GetData(), 1, NumDimensions);
+		const RowMajorVector ReciprocalWeightsSqrt = MapWeightsSqrt.cwiseInverse();
+
+		RowMajorVectorMap ReconstructedPoseValues(BufferUsedForReconstruction.GetData(), 1, NumDimensions);
+		ReconstructedPoseValues = WeightedReconstructedValues.array() * ReciprocalWeightsSqrt.array();
+
+		return BufferUsedForReconstruction;
+	}
+
+	return TConstArrayView<float>();
 }
 
 int32 FSearchIndex::GetNumDimensions() const
@@ -791,11 +796,7 @@ void FSearchIndex::PrunePCAValuesFromBlockTransitionPoses(int32 NumberOfPrincipa
 	}
 
 	PCAValues = PrunedPCAValues;
-	PCAValuesVectorToPoseIndexes = FSparsePoseMultiMap<int32>(PrunedPCAValuesVectorToPoseIndexes.Num(), GetNumPoses() - 1);
-	for (const TPair<int32, TArray<int32>>& Pair : PrunedPCAValuesVectorToPoseIndexes)
-	{
-		PCAValuesVectorToPoseIndexes.Insert(Pair.Key, Pair.Value);
-	}
+	PCAValuesVectorToPoseIndexes.Init(PrunedPCAValuesVectorToPoseIndexes, GetNumPoses() - 1);
 }
 
 void FSearchIndex::PruneDuplicatePCAValues(float SimilarityThreshold, int32 NumberOfPrincipalComponents)
@@ -946,14 +947,32 @@ void FSearchIndex::GetPoseToPCAValuesVectorIndexes(TArray<uint32>& PoseToPCAValu
 				PoseToPCAValuesVectorIndexes[PoseIdx] = PCAValuesVectorIdx;
 			}
 		}
-
-		// if block transition pruning is enabled we could have poses without their PCAValuesVectorIdx counterpart
-		// check(!PoseToPCAValuesVectorIndexes.Contains(INDEX_NONE));
 	}
 	else
 	{
 		PoseToPCAValuesVectorIndexes.Reset();
 	}
+}
+
+int32 FSearchIndex::GetPCAValueIndex(int32 PoseIdx) const
+{
+	if (PCAValuesVectorToPoseIndexes.Num() > 0)
+	{
+		for (int32 PCAValuesVectorIdx = 0; PCAValuesVectorIdx < PCAValuesVectorToPoseIndexes.Num(); ++PCAValuesVectorIdx)
+		{
+			for (int32 PoseIdxForPCAValuesVectorIdx : PCAValuesVectorToPoseIndexes[PCAValuesVectorIdx])
+			{
+				if (PoseIdxForPCAValuesVectorIdx == PoseIdx)
+				{
+					return PCAValuesVectorIdx;
+				}
+			}
+		}
+
+		return INDEX_NONE;
+	}
+	
+	return PoseIdx;
 }
 
 bool FSearchIndex::operator==(const FSearchIndex& Other) const
