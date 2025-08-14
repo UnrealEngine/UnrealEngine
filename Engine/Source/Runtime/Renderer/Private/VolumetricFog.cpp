@@ -176,6 +176,11 @@ static int32 GetVolumetricFogGridSizeZ()
 	return FMath::Max(1, GVolumetricFogGridSizeZ);
 }
 
+static bool IsMobileVolumetricFog(const FStaticShaderPlatform Platform)
+{
+	return IsMobilePlatform(Platform) && !MobileSupportsSM5MaterialNodes(Platform);
+}
+
 static FIntPoint GetVolumetricFogTextureResourceRes(const FViewInfo& View)
 {
 	// Allocate texture using scene render targets size so we do not reallocate every frame when dynamic resolution is used in order to avoid resources allocation hitches.
@@ -1076,7 +1081,7 @@ class FVolumetricFogLightScatteringCS : public FGlobalShader
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector, EShaderPlatform ShaderPlatform)
 	{
-		if (IsMobilePlatform(ShaderPlatform))
+		if (IsMobileVolumetricFog(FStaticShaderPlatform(ShaderPlatform)))
 		{
 			PermutationVector.Set<FDistanceFieldSkyOcclusion>(false);
 			PermutationVector.Set<FTemporalReprojection>(false);
@@ -1188,7 +1193,7 @@ bool DoesPlatformSupportVolumetricFogVoxelization(const FStaticShaderPlatform Pl
 	// Substrate requires HLSL2021 which must be cross-compiled for D3D11 and Vulkan to be consumed by FXC compiler.
 	// This cross-compilation toolchain does not support geometry shaders.
 	const bool bCanRHICompileGeometryShaders =!Substrate::IsSubstrateEnabled() || GetMaxSupportedFeatureLevel(Platform) > ERHIFeatureLevel::SM5;
-	return !IsMobilePlatform(Platform) && bCanRHICompileGeometryShaders;
+	return !IsMobileVolumetricFog(Platform) && bCanRHICompileGeometryShaders;
 }
 bool ShouldRenderVolumetricFog(const FScene* Scene, const FSceneViewFamily& ViewFamily)
 {
@@ -1496,7 +1501,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 			IntegrationData.FrameJitterOffsetValues[FrameOffsetIndex] = VolumetricFogTemporalRandom(View.Family->FrameNumber - FrameOffsetIndex);
 		}
 
-		const bool bIsMobilePlatform = IsMobilePlatform(View.GetShaderPlatform());
+		const bool bIsMobilePlatform = IsMobileVolumetricFog(View.GetShaderPlatform());
 
 		// Mobile has limited capacities with SRV binding so do not enable atlas sampling on there.
 		const bool bUseLightFunctionAtlasEnabledAndSupported = LightFunctionAtlas::IsEnabled(*Scene, ELightFunctionAtlasSystem::VolumetricFog) && !bIsMobilePlatform;
@@ -1814,7 +1819,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 				&& bUseGlobalDistanceField
 				&& Views.Num() == 1
 				&& View.IsPerspectiveProjection()
-				&& !IsMobilePlatform(View.GetShaderPlatform());
+				&& !IsMobileVolumetricFog(View.GetShaderPlatform());
 
 			const int32 SuperSampleCount = FVolumetricFogLightScatteringCS::GetSuperSampleCount(GVolumetricFogHistoryMissSupersampleCount);
 

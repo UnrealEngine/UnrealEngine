@@ -761,6 +761,7 @@ FMobileBasePassMeshProcessor::FMobileBasePassMeshProcessor(
 
 bool FMobileBasePassMeshProcessor::ShouldDraw(const FMaterial& Material) const
 {
+	bool bShouldDraw = ShouldIncludeDomainInMeshPass(Material.GetMaterialDomain());
 	const FMaterialShadingModelField ShadingModels = Material.GetShadingModels();
 	const bool bIsSLW = ShadingModels.HasShadingModel(MSM_SingleLayerWater);
 	const bool bIsTranslucentSLW = bIsSLW && !MobileSupportsSM5MaterialNodes(GetFeatureLevelShaderPlatform(ERHIFeatureLevel::ES3_1));
@@ -768,18 +769,18 @@ bool FMobileBasePassMeshProcessor::ShouldDraw(const FMaterial& Material) const
 	if (bTranslucentBasePass)
 	{
 		// Skipping TPT_TranslucencyAfterDOFModulate. That pass is only needed for Dual Blending, which is not supported on Mobile.
-		bool bShouldDraw = bIsTranslucent && !Material.IsDeferredDecal() &&
+		bShouldDraw &= bIsTranslucent && !Material.IsDeferredDecal() &&
 			(TranslucencyPassType == ETranslucencyPass::TPT_AllTranslucency
 				|| (TranslucencyPassType == ETranslucencyPass::TPT_TranslucencyStandard && !Material.IsMobileSeparateTranslucencyEnabled())
 				|| (TranslucencyPassType == ETranslucencyPass::TPT_TranslucencyAfterDOF && Material.IsMobileSeparateTranslucencyEnabled()));
 
-		return bShouldDraw;
 	}
 	else
 	{
 		// opaque materials.
-		return !bIsTranslucent && !bIsSLW;
+		bShouldDraw &= !bIsTranslucent && !bIsSLW;
 	}
+	return bShouldDraw;
 }
 static bool MaterialCanReceiveCSM(const FMaterial& Material)
 {
