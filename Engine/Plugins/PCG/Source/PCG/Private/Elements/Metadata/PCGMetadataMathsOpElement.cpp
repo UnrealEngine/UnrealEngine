@@ -38,7 +38,8 @@ namespace PCGMetadataMathsSettings
 
 		if (PCGMetadataMathsSettings::IsBinaryOp(Operation)
 			|| Operation == EPCGMetadataMathsOperation::Lerp
-			|| Operation == EPCGMetadataMathsOperation::MulAdd)
+			|| Operation == EPCGMetadataMathsOperation::MulAdd
+			|| Operation == EPCGMetadataMathsOperation::AddModulo)
 		{
 			return PCGMetadataSettingsBaseConstants::DoubleInputFirstLabel;
 		}
