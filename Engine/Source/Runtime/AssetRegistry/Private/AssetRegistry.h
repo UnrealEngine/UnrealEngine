@@ -237,6 +237,7 @@ private:
 #endif
 	void InitializeEvents(UE::AssetRegistry::Impl::FInitializeContext& Context);
 	void Broadcast(UE::AssetRegistry::Impl::FEventContext& EventContext, bool bAllowFileLoadedEvent = false);
+	bool CanBroadcastEvents() const;
 
 	bool OnResolveRedirect(const FString& InPackageName, FString& OutPackageName);
 
