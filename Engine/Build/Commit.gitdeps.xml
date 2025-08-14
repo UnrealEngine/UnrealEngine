@@ -115032,7 +115032,7 @@
     <File Name="Engine/Plugins/Runtime/HairStrands/Content/DG_DefaultSolver.uasset" Hash="32c7373f555474f90b5ac1badac7eebedb6ddbcb" />
     <File Name="Engine/Plugins/Runtime/HairStrands/Content/DG_GroomSolver.uasset" Hash="62d34f7fa0ef05c476bf430540ad2c29ced4c34e" />
     <File Name="Engine/Plugins/Runtime/HairStrands/Content/DG_GuidesBinding.uasset" Hash="e930f61d73e7f4d5aa6ecf4878908e2a806ae99f" />
-    <File Name="Engine/Plugins/Runtime/HairStrands/Content/DG_GuidesSkinning.uasset" Hash="ff8906708f8bbb7bc15438d804bb872641bea528" />
+    <File Name="Engine/Plugins/Runtime/HairStrands/Content/DG_GuidesSkinning.uasset" Hash="3c80347e7a5acd292796c3662a9d7db05f66ee5c" />
     <File Name="Engine/Plugins/Runtime/HairStrands/Content/DG_StrandsBinding.uasset" Hash="0974c914e78ada51f9bafeb815bc359622933207" />
     <File Name="Engine/Plugins/Runtime/HairStrands/Content/DG_StrandsSkinning.uasset" Hash="9fc03e8331696adbf9f095b10b9f4beeb1aace06" />
     <File Name="Engine/Plugins/Runtime/HairStrands/Content/Dataflow/DF_GroomEmptyTemplate.uasset" Hash="bdd02f9348d3f06b8b626da00745b7bf18510574" />
@@ -164920,6 +164920,7 @@
     <Blob Hash="3c7dbd2c05493c462bdaf678ed37c399c4ff852f" Size="79536" PackHash="b1305c1efa6366304e1de7fd885bcf4a662512f0" PackOffset="799064" />
     <Blob Hash="3c7e21018803e992ab5582543232f5ade62da5f3" Size="1247" PackHash="c4b15be0266ba35ace5ba147609548b8c8783ddb" PackOffset="1869172" />
     <Blob Hash="3c7eebc2f1e430f6ae586e2328d3e430244a65a7" Size="1154" PackHash="f9ef753e823feb16b2050195f44765bd8f7aeb07" PackOffset="549936" />
+    <Blob Hash="3c80347e7a5acd292796c3662a9d7db05f66ee5c" Size="75960" PackHash="f2a5938fc6b775f53b023622acd0376755b5c17e" PackOffset="8" />
     <Blob Hash="3c80ce17bd2ec81a40923c03a914a93d73ae8ba4" Size="104" PackHash="0ccd492cfbb896cad3c6f4a248652badfd7a1c7c" PackOffset="1797852" />
     <Blob Hash="3c815e539dcb83f452d8a51fb300aa919d056f74" Size="67880" PackHash="82355a198bb1595db8dd6fe962e61378485d5294" PackOffset="1524504" />
     <Blob Hash="3c821aa23abf8f1de8ebe064d22616a0934ce8ae" Size="108808" PackHash="e8bc9cedf88904d95cc9ae1d0ca504f36f47969b" PackOffset="1915696" />
@@ -226370,7 +226371,6 @@
     <Blob Hash="ff881ebe4624c05bf30eb2ef48928b8101f1079c" Size="5394" PackHash="82b776cf6d101c996d7b5e172953784b921c9fa6" PackOffset="612845" />
     <Blob Hash="ff8874cdf360961b570edcfc0bbb2c8b264a2c61" Size="7733" PackHash="3b2acf18a573189ae22ca52f01fd59c3f1f95dbd" PackOffset="1868363" />
     <Blob Hash="ff889f57fe4482f3365d69460fb26c131a4ff319" Size="79625" PackHash="83af8686e757ee93fc0c79138f0fbfcd63ee35a6" PackOffset="732292" />
-    <Blob Hash="ff8906708f8bbb7bc15438d804bb872641bea528" Size="78836" PackHash="5c87a538c923cabe20b2317b69795dd231ee62cb" PackOffset="71798" />
     <Blob Hash="ff8b0bf3abde9cf6d9bcb0990d5d4c09f708495d" Size="1389" PackHash="17d3be16b60191607d082ca4a800c0366585de0d" PackOffset="525200" />
     <Blob Hash="ff8bbebc72c1ac64b41a6a335f03f4dbe280d789" Size="520" PackHash="6801255a6d3629934d1fbfac1e5443c2ee2b1c3c" PackOffset="1344325" />
     <Blob Hash="ff8cdd9916bbc7454d4cb94866e035f707b57540" Size="3016" PackHash="b15c814f9f9140bdfd5bcf0f64cf736eb70e6818" PackOffset="1943721" />
@@ -236811,6 +236811,7 @@
     <Pack Hash="f29f8e2b772b8df9172eae49f72faea0b8fb9a19" Size="13560096" CompressedSize="4786388" RemotePath="UnrealEngine-33808901" />
     <Pack Hash="f2a20c5ac3916d9fcd1bd37c642a151963dfa415" Size="2095220" CompressedSize="627306" RemotePath="UnrealEngine-43345467" />
     <Pack Hash="f2a2cb2d4a660a604ba4a48fe1f7419e38935139" Size="4386" CompressedSize="4052" RemotePath="UnrealEngine-25357016" />
+    <Pack Hash="f2a5938fc6b775f53b023622acd0376755b5c17e" Size="75968" CompressedSize="10667" RemotePath="UnrealEngine-44844790" />
     <Pack Hash="f2a898e7680a4febe6021e792ebff815eb2823af" Size="2097155" CompressedSize="350366" RemotePath="UnrealEngine-31090618" />
     <Pack Hash="f2ad338a0b299c015bea9286cedbc5f68477170c" Size="2632712" CompressedSize="1311204" RemotePath="UnrealEngine-42233293" />
     <Pack Hash="f2baafce1ebbab707b293e570eac00aa06481101" Size="2096939" CompressedSize="383796" RemotePath="UnrealEngine-32566973" />
