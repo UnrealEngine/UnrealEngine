@@ -501,7 +501,7 @@ void SAvaLevelViewport::LoadGuides()
 
 		if (NewGuide.IsValid())
 		{
-			NewGuide->SetState(GuideInfo.State);
+			NewGuide->SetState(GuideInfo.State, /* Save Guides */ false);
 		}
 	}
 }

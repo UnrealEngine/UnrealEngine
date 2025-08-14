@@ -59,7 +59,7 @@ public:
 	void Construct(const FArguments& InArgs, TSharedPtr<SAvaLevelViewportFrame> InViewportFrame, int32 InIndex);
 
 	const FAvaViewportGuideInfo& GetGuideInfo() const { return Info; }
-	void SetState(EAvaViewportGuideState InNewState);
+	void SetState(EAvaViewportGuideState InNewState, bool bInSaveGuides = true);
 	void SetLocked(bool bInLocked) { Info.bLocked = bInLocked; }
 	bool IsBeingDragged() const { return bBeingDragged; }
 	EVisibility GetGuideVisibility() const;

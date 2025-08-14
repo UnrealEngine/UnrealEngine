@@ -894,9 +894,14 @@ void SAvaLevelViewportGuide::ToggleEnabled()
 	}
 }
 
-void SAvaLevelViewportGuide::SetState(EAvaViewportGuideState InNewState)
+void SAvaLevelViewportGuide::SetState(EAvaViewportGuideState InNewState, bool bInSaveGuides)
 {
 	Info.State = InNewState;
+
+	if (!bInSaveGuides)
+	{
+		return;
+	}
 
 	TSharedPtr<SAvaLevelViewportFrame> ViewportFrame = GetViewportFrame();
 
