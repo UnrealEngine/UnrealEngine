@@ -404,8 +404,6 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 		}
 	}
 
-	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(InBlueprint);
-
 	const FBPCompileRequest Request(InBlueprint, EBlueprintCompileOptions::None, nullptr);
 	FBlueprintCompilationManager::CompileSynchronously(Request);
 
