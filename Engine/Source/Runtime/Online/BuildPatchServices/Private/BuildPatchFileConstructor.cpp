@@ -1467,6 +1467,12 @@ FBuildPatchFileConstructor::FBuildPatchFileConstructor(
 
 			// We need to set up a dependency chain so that files can know when they can start. We can't start constructing a file
 			// that needs parts from a file that isn't done as the patch authoring tool expects the file to be done.
+			//
+			// There are a couple major concerns here:
+			//	1. If a later file requires a chunk from an earlier file, the file will have been deleted, so we Harvest the
+			//		chunks. We can't start the file until that harvest completes. This dependency checking prevents this.
+			//	2. When harvesting chunks from a single file, the chunk we harvest could come from multiple files, including ones
+			//		in flight. Rather than track such dependencies here we provide file access locking inside the install source.
 			TMap<FStringView, int32> FileToIndexMap;
 			FileToIndexMap.Reserve(Configuration.ConstructList.Num());
 			for (int32 FileConstructIndex = 0; FileConstructIndex < Configuration.ConstructList.Num(); FileConstructIndex++)
@@ -1653,8 +1659,14 @@ void FBuildPatchFileConstructor::Abort()
 
 void FBuildPatchFileConstructor::SetChunkLocation(const FGuid& InGuid, EConstructorChunkLocation InNewLocation)
 {
-	// NOTE - reentrant. We assume a) that ChunkLocations is filled before threading
+	// This is almost always called on the constructor thread, but on error conditions gets
+	// called in completion handlers to set chunk locations to the cloud.
+	// We assume a) that ChunkLocations is filled before threading
 	// and that b) no guids are used across concurrent actions.
+	//
+	// This might be too complicated for its own good - if the only reason we touch this on other threads
+	// is for error handling, maybe we move errors to sideband info and only touch ChunkLocations on the
+	// constructor thread.
 	FRWScopeLock ChunkLock(ChunkLocationsLock, SLT_Write);
 	EConstructorChunkLocation* Location = ChunkLocations.Find(InGuid);
 	if (!Location)

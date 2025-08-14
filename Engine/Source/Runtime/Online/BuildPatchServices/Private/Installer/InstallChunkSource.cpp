@@ -8,6 +8,7 @@
 #include "Common/FileSystem.h"
 #include "Common/StatsCollector.h"
 #include "Core/BlockStructure.h"
+#include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "Serialization/MemoryReader.h"
 #include "Tasks/Task.h"
@@ -40,13 +41,26 @@ namespace BuildPatchServices
 			// Make sure we close our handle before the deletion occurs.
 			// With multiple files in flight in the constructor we can be deleting a file at the same time as we are
 			// reading chunks for other files, which means we can hit OpenedFileHandles from multiple threads.
-			UE::TUniqueLock _(FileHandleLock);
-			TUniquePtr<FOpenedFile>* File = OpenedFileHandles.Find(FilePath);
-			if (File && (*File)->UsageCount != 0)
+			UE::TUniqueLock _(OpenedFileHandlesLock);
 			{
-				UE_LOG(LogInstallChunkSource, Error, TEXT("Tried to delete a file we're reading from! %s"), *FilePath);
+				TUniquePtr<FOpenedFile>* File = OpenedFileHandles.Find(FilePath);
+				if (File)
+				{
+					if ((*File)->FileHandleLock.TryLock() == false)
+					{
+						// We can't ever be trying to delete a file when a read is active on it,
+						// as this means that a file is trying to read from it after harvesting has
+						// completed, which should ensure no chunks are read.
+						UE_LOG(LogInstallChunkSource, Error, TEXT("Critical error: trying to delete %s while read lock is held."), *FilePath);
+
+						// We don't want to just crash, so take the lock in order to wait for the
+						// other thread to finish. Then we hope that nothing else is queued :grimacing:
+						(*File)->FileHandleLock.Lock();
+					}
+
+					OpenedFileHandles.Remove(FilePath);
+				}
 			}
-			OpenedFileHandles.Remove(FilePath);
 		}
 		virtual int32 GetChunkUnavailableAt(const FGuid& DataId) const override;
 		virtual void SetFileRetirementPositions(TMap<FString, int32>&& InFileRetirementPositions) override
@@ -80,7 +94,7 @@ namespace BuildPatchServices
 				// afaict the file manifest filename is normalized because in the manifest builder it
 				// generates it from file spans, which are created in directorybuildstreamer which makes them
 				// relative, and internal to that function they are normalized.
-				Callback(NormalizedInstallDirectory, ChunkDetails.FileManifest->Filename);
+				Callback(NormalizedInstallDirectory, ChunkDetails.InstalledFileManifest->Filename);
 			}
 		}
 
@@ -96,29 +110,31 @@ namespace BuildPatchServices
 		TSet<FGuid> AvailableInBuilds;
 		TArray<TPair<FString, FBuildPatchAppManifestRef>> InstallationSources;
 
-		// This is here to try and track down an unexplained crash where it looks like maybe we're hitting the
-		// same file during delete as we are during read (which shouldn't happen).
 		struct FOpenedFile
 		{
 			FOpenedFile(TUniquePtr<FArchive>&& InFileHandle) : FileHandle(MoveTemp(InFileHandle)) {}
 
 			TUniquePtr<FArchive> FileHandle;
-			std::atomic_int32_t UsageCount;
+			UE::FMutex FileHandleLock;
 		};
-		UE::FMutex FileHandleLock; // Protects OpenedFileHandles
+
+		UE::FMutex OpenedFileHandlesLock; 
 		TMap<FString, TUniquePtr<FOpenedFile>> OpenedFileHandles;
 
 		// The index (ChunkReferenceTracker->GetCurrentUsageIndex) at which our files will get deleted due to destructive install to make room for
 		// the new file. 
 		TMap<FString, int32> FileRetirementPositions;
 
+		// Contains the info to build the chunk from various pieces strewn across the installation.
 		struct FChunkSourceDetails
 		{
-			const FFileManifest* FileManifest;
-			const FChunkPart* ChunkPart;
-			uint64 FileOffset;
+			const FFileManifest* InstalledFileManifest;
+			uint32 OffsetInChunk;
+			uint32 SizeOfChunkPart;
+			uint64 OffsetInInstalledFile;
 		};
 
+		// Contains the list of pieces to assemble chunks from, for each chunk.
 		TMap<FGuid, TArray<FChunkSourceDetails>> ChunkSources;
 	};
 
@@ -129,41 +145,171 @@ namespace BuildPatchServices
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(InstallChunkSource_ctor);
 
-		// Cache faster lookup information.		
-		for (const TPair<FString, FBuildPatchAppManifestRef>& Pair : InInstallationSources)
+		// InstallationSources is a map of installation directory to the manifest that was installed there.
+		for (const TPair<FString, FBuildPatchAppManifestRef>& InstallationSourcePair : InInstallationSources)
 		{
-			if (Pair.Value->EnumerateProducibleChunks(Pair.Key, ChunksThatWillBeNeeded, AvailableInBuilds) > 0)
+			const FString& InstallationDirectory = InstallationSourcePair.Key;
+			const FBuildPatchAppManifestRef& InstalledManifest = InstallationSourcePair.Value;
+
+			// Patches are only allowed to pull chunks from the install of the same tags, otherwise they must be
+			// supplied via another source. However we can't get the tag list at this point; all we have is a list of
+			// "registered installations" from the caller, so we get the full list of files and filter based on chunks we care
+			// about. This may result in us attempting to pull chunks from files outside our tag if it can be serviced
+			// by a file in a different install tag, however if the file doesn't exist, we'll continue to check other
+			// files until we presumably find the correct file in our own tag.
+			TSet<FString> InstalledFiles;
+			InstalledManifest->GetFileList(InstalledFiles);
+
+			struct FChunkAssemblyInfo
 			{
-				InstallationSources.Add(Pair);
-			}
-		}
-		UE_LOG(LogInstallChunkSource, Log, TEXT("Useful Sources:%d. Available Chunks:%d."), InstallationSources.Num(), AvailableInBuilds.Num());
+				TArray<FChunkSourceDetails> SourceDetails;
+				bool bComplete;
+			};
 
-		// Cache what file we get everything from so we aren't linearly looking over this every request
-		for (const TPair<FString, FBuildPatchAppManifestRef>& InstallationSource : InstallationSources)
-		{
-			FBuildPatchAppManifestRef Manifest = InstallationSource.Value;
+			// Find the chunks we can get from these files.
+			TMap<FGuid, FBlockStructure> ChunkStructures;
+			TMap<FGuid, FChunkAssemblyInfo> ChunkAssemblyInfos;
 
-			TSet<FString> FilesInManifest;
-			Manifest->GetFileList(FilesInManifest);
+			int32 MaxChunkStructures = 0;
 
-			for (const FString& FileName : FilesInManifest)
+			for (const FString& InstalledFileName : InstalledFiles)
 			{
-				const FFileManifest* FileManifest = Manifest->GetFileManifest(FileName);
-
-				uint64 FileOffset = 0;
-				for (const FChunkPart& ChunkPart : FileManifest->ChunkParts)
+				const FFileManifest* InstalledFileManifest = InstalledManifest->GetFileManifest(InstalledFileName);
+				if (!InstalledFileManifest)
 				{
-					if (AvailableInBuilds.Contains(ChunkPart.Guid))
+					// Should never happen?
+					UE_LOG(LogInstallChunkSource, Error, TEXT("Missing file manifest from file provided from manifest? %s"), *InstalledFileName);
+					continue;
+				}
+
+				bool bExistenceCheckPassed = false;
+
+				uint32 ChunkPartSize = 0;
+				uint64 FileOffset = 0;
+				for (int32 ChunkPartIndex = 0; ChunkPartIndex < InstalledFileManifest->ChunkParts.Num(); ChunkPartIndex++, FileOffset += ChunkPartSize)
+				{
+					const FChunkPart& ChunkPart = InstalledFileManifest->ChunkParts[ChunkPartIndex];
+					ChunkPartSize = ChunkPart.Size;
+
+					if (!ChunksThatWillBeNeeded.Contains(ChunkPart.Guid))
 					{
-						TArray<FChunkSourceDetails>& ChunkSource = ChunkSources.FindOrAdd(ChunkPart.Guid);
-						ChunkSource.Add({FileManifest, &ChunkPart, FileOffset});
+						continue;
 					}
 
-					FileOffset += ChunkPart.Size;
+					// We do the file existence check _after_ we know we need the chunk so that we avoid
+					// hitting the disk for every single file in the manifest when the tag might only be installing
+					// 5 of them.
+					if (!bExistenceCheckPassed)
+					{
+						uint64 SizeOnDisk = IFileManager::Get().FileSize(*(InstallationDirectory / InstalledFileName));
+						uint64 ExpectedSize = InstalledManifest->GetFileSize(InstalledFileName);
+						if (SizeOnDisk == ExpectedSize)
+						{
+							bExistenceCheckPassed = true;
+						}
+						else
+						{
+							// We can't get any chunks from this file, so bail.
+							break;
+						}
+					}
+					
+
+					// If we get the full chunk here, we don't need to assemble anything.
+					FChunkAssemblyInfo& ChunkAssemblyInfo = ChunkAssemblyInfos.FindOrAdd(ChunkPart.Guid);
+					if (ChunkAssemblyInfo.SourceDetails.Num() == 0)
+					{
+						// First time we've seen this chunk - check if we are getting it all at once (often)
+						const FChunkInfo* ChunkInfoPtr = InstalledManifest->GetChunkInfo(ChunkPart.Guid);
+						if (!ChunkInfoPtr)
+						{
+							UE_LOG(LogInstallChunkSource, Display, TEXT("Missing chunk info for guid: %s"), *LexToString(ChunkPart.Guid));
+							continue;
+						}
+
+						if (ChunkPart.Offset == 0 &&
+							ChunkInfoPtr->WindowSize == ChunkPart.Size)
+						{
+							// Got the whole thing, don't need to fill out the chunk parts.
+							FChunkSourceDetails NewInfo;
+							NewInfo.InstalledFileManifest = InstalledFileManifest;
+							NewInfo.OffsetInInstalledFile = FileOffset;
+							NewInfo.OffsetInChunk = ChunkPart.Offset;
+							NewInfo.SizeOfChunkPart = ChunkPart.Size;
+							ChunkAssemblyInfo.SourceDetails.Add(NewInfo);
+							ChunkAssemblyInfo.bComplete = true;
+							continue;
+						}
+
+						// If it's just a part of the chunk we fall through
+					}
+
+					if (ChunkAssemblyInfo.bComplete)
+					{
+						// We already have all we need to make this chunk, anything else is redundant.
+						continue;
+					}
+
+					FBlockStructure& PartialStructure = ChunkStructures.FindOrAdd(ChunkPart.Guid);
+					PartialStructure.Add(ChunkPart.Offset, ChunkPart.Size, ESearchDir::FromEnd);
+					
+					if (ChunkStructures.Num() > MaxChunkStructures)
+					{
+						MaxChunkStructures = ChunkStructures.Num();
+					}
+
+					FChunkSourceDetails PartInfo;
+					PartInfo.InstalledFileManifest = InstalledFileManifest;
+					PartInfo.OffsetInInstalledFile = FileOffset;
+					PartInfo.OffsetInChunk = ChunkPart.Offset;
+					PartInfo.SizeOfChunkPart = ChunkPart.Size;
+					ChunkAssemblyInfo.SourceDetails.Add(PartInfo);
+
+					const FChunkInfo* ChunkInfoPtr = InstalledManifest->GetChunkInfo(ChunkPart.Guid);
+
+					if (PartialStructure.GetHead() == PartialStructure.GetTail() &&
+						PartialStructure.GetHead()->GetSize() == ChunkInfoPtr->WindowSize)
+					{
+						// Done with this chunk, free the structures space.
+						ChunkAssemblyInfo.bComplete = true;
+						ChunkStructures.Remove(ChunkPart.Guid);
+					}					
 				}
 			}
+
+			// Move the full chunks we have available over to our internal structures.
+			uint32 IncompleteChunks = 0;
+			uint32 ChunksInAnotherSource = 0;
+			uint32 CompleteChunks = 0;
+			for (TPair<FGuid, FChunkAssemblyInfo>& ChunkAssemblyPair : ChunkAssemblyInfos)
+			{
+				if (!ChunkAssemblyPair.Value.bComplete)
+				{
+					IncompleteChunks++;
+					continue;
+				}
+
+				TArray<FChunkSourceDetails>& ChunkSource = ChunkSources.FindOrAdd(ChunkAssemblyPair.Key);
+				if (ChunkSource.Num())
+				{
+					ChunksInAnotherSource++;
+					continue;
+				}
+
+				ChunkSource = MoveTemp(ChunkAssemblyPair.Value.SourceDetails);
+				CompleteChunks++;
+
+				AvailableInBuilds.Add(ChunkAssemblyPair.Key);
+			}
+
+			UE_LOG(LogInstallChunkSource, Verbose, TEXT("Got %llu complete chunks, %llu incomplete chunks, %llu repeat chunks"), CompleteChunks, IncompleteChunks, ChunksInAnotherSource);
+			if (CompleteChunks)
+			{
+				InstallationSources.Add(InstallationSourcePair);
+			}
+
 		}
+		UE_LOG(LogInstallChunkSource, Log, TEXT("Useful Sources:%d. Available Chunks:%d."), InstallationSources.Num(), AvailableInBuilds.Num());
 	}
 
 	FInstallChunkSource::~FInstallChunkSource()
@@ -186,7 +332,23 @@ namespace BuildPatchServices
 		}
 		if (FileManifest != nullptr)
 		{
-			Algo::Transform(FileManifest->ChunkParts, OutChunks, &FChunkPart::Guid);
+			for (const TPair<FGuid, TArray<FChunkSourceDetails>>& ChunkSource : ChunkSources)
+			{
+				bool bNeedsThisFile = false;
+				for (const FChunkSourceDetails& Details : ChunkSource.Value)
+				{
+					if (Details.InstalledFileManifest == FileManifest)
+					{
+						bNeedsThisFile = true;
+						break;
+					}
+				}
+
+				if (bNeedsThisFile)
+				{
+					OutChunks.Add(ChunkSource.Key);
+				}
+			}
 		}
 	}
 
@@ -201,8 +363,7 @@ namespace BuildPatchServices
 			return [](bool) {return;};
 		}
 
-		// Must be run sequentially! No threaded protection provided. The expectation is that all process functions
-		// returned here must be run sequentially, and that the underlying file must not be deleted.
+		// This request can be called from multiple threads, including on the same source file.
 		return [this, FoundInstallManifest, FoundInstallDirectory = *FoundInstallDirectory, DataId, DestinationBuffer, UserPtr, CompleteFn](bool bIsAborted)
 		{
 			ISpeedRecorder::FRecord ActivityRecord;
@@ -248,7 +409,7 @@ namespace BuildPatchServices
 				const FChunkSourceDetails& FileChunkPart = ChunkSource->operator[](FileChunkPartsIdx);
 
 				// Validate the chunk can load into the destination.
-				uint32 ChunkEndLocation = FileChunkPart.ChunkPart->Offset + FileChunkPart.ChunkPart->Size;
+				uint32 ChunkEndLocation = FileChunkPart.OffsetInChunk + FileChunkPart.SizeOfChunkPart;
 				if (ChunkEndLocation > DestinationBuffer.GetSize())
 				{
 					// The chunk metadata tried to assemble larger than the chunk itself - error
@@ -257,24 +418,22 @@ namespace BuildPatchServices
 					break;
 				}
 
-				FString FullFilename = FoundInstallDirectory / FileChunkPart.FileManifest->Filename;
+				FString FullFilename = FoundInstallDirectory / FileChunkPart.InstalledFileManifest->Filename;
+
 
 				// We use the internal FArchive pointer so that we don't have to hold the file handle
 				// lock over the read - the uniqueptr might move around, but the managed pointer will not.
-				// We do know that our specific file won't get deleted until we are done.
+				// We do know that our specific file won't get deleted until we are done, but it's possible that
+				// multiple threads are here looking for the same file.
 				FOpenedFile* OpenedFile = nullptr;
 				{
-					FileHandleLock.Lock();
+					OpenedFileHandlesLock.Lock();
 					TUniquePtr<FOpenedFile>* OpenedFilePtr = OpenedFileHandles.Find(FullFilename);
 					if (OpenedFilePtr == nullptr)
 					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(Install_OpenSource);
 
-						// Don't lock over the file open since that could take a while.
-						FileHandleLock.Unlock();
 						TUniquePtr<FArchive> NewReader = FileSystem->CreateFileReader(*FullFilename);
-						FileHandleLock.Lock();
-
 						if (NewReader.IsValid())
 						{
 							TUniquePtr<FOpenedFile> NewOpenedFile = MakeUnique<FOpenedFile>(MoveTemp(NewReader));
@@ -287,53 +446,38 @@ namespace BuildPatchServices
 					{
 						OpenedFile = OpenedFilePtr->Get();
 					}
-					FileHandleLock.Unlock();
+					OpenedFileHandlesLock.Unlock();
 				}
 
 				if (OpenedFile == nullptr)
 				{
+					UE_LOG(LogInstallChunkSource, Error, TEXT("Failed to open: %s on chunk %s"), *FileChunkPart.InstalledFileManifest->Filename, *LexToString(DataId));
 					Result = IInstallChunkSourceStat::ELoadResult::OpenFileFail;
 					break;
 				}
 
-				// Should only ever be one thread hitting files.
-				if (OpenedFile->UsageCount.fetch_add(1, std::memory_order_acq_rel) != 0)
 				{
-					UE_LOG(LogInstallChunkSource, Warning, TEXT("Invalid usage count in install source! %s"), *FileChunkPart.FileManifest->Filename);
-				}
+					UE::TUniqueLock HandleLock(OpenedFile->FileHandleLock);
 
-				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(Install_Serialize);
-					OpenedFile->FileHandle->Seek(FileChunkPart.FileOffset);
 
-					// We're hunting down some weird crashes where we can't tell if it's because our dest pointer is invalid or not,
-					// so do a silly check here to try and catch it if so.
-					{
-						uint8* BasePtr = (uint8*)DestinationBuffer.GetData() + FileChunkPart.ChunkPart->Offset;
-						BasePtr[0] = 0;
-						BasePtr[FileChunkPart.ChunkPart->Size-1] = 0;
-					}
-					OpenedFile->FileHandle->Serialize((uint8*)DestinationBuffer.GetData() + FileChunkPart.ChunkPart->Offset, FileChunkPart.ChunkPart->Size);
+					OpenedFile->FileHandle->Seek(FileChunkPart.OffsetInInstalledFile);
+					OpenedFile->FileHandle->Serialize((uint8*)DestinationBuffer.GetData() + FileChunkPart.OffsetInChunk, FileChunkPart.SizeOfChunkPart);
 
-					ActivityRecord.Size += FileChunkPart.ChunkPart->Size;
+					ActivityRecord.Size += FileChunkPart.SizeOfChunkPart;
 
 					FBlockStructure NewChunk;
-					NewChunk.Add(FileChunkPart.ChunkPart->Offset, FileChunkPart.ChunkPart->Size);
+					NewChunk.Add(FileChunkPart.OffsetInChunk, FileChunkPart.SizeOfChunkPart);
 					if (NewChunk.Intersect(ChunkBlocks).GetHead() != nullptr)
 					{
 						// This used to be allowed but in advance of multi threaded reading we want to make sure this
 						// doesn't happen anymore (already shouldn't be...)
+						OpenedFile->FileHandleLock.Unlock();
 						UE_LOG(LogInstallChunkSource, Error, TEXT("Chunk %s had overlapping chunk parts"), *WriteToString<40>(DataId));
 						Result = IInstallChunkSourceStat::ELoadResult::InvalidChunkParts;
 						break;
 					}
-					ChunkBlocks.Add(FileChunkPart.ChunkPart->Offset, FileChunkPart.ChunkPart->Size);
-				}
-
-				// Should only ever be one thread hitting files.
-				if (OpenedFile->UsageCount.fetch_add(-1, std::memory_order_acq_rel) != 1)
-				{
-					UE_LOG(LogInstallChunkSource, Warning, TEXT("Invalid usage count in install source post read! %s"), *FileChunkPart.FileManifest->Filename);
+					ChunkBlocks.Add(FileChunkPart.OffsetInChunk, FileChunkPart.SizeOfChunkPart);
 				}
 
 				// The expectation is that we get the full chunk only once we've assembled all of the parts
@@ -425,7 +569,7 @@ namespace BuildPatchServices
 		{
 			for (const FChunkSourceDetails& Part : *ChunkSource)
 			{
-				const int32* FirstIndexAfterFile = FileRetirementPositions.Find(Part.FileManifest->Filename);
+				const int32* FirstIndexAfterFile = FileRetirementPositions.Find(Part.InstalledFileManifest->Filename);
 				if (FirstIndexAfterFile &&
 					*FirstIndexAfterFile < ChunkUnavailableAt)
 				{

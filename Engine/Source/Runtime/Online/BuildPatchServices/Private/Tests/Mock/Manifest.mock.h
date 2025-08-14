@@ -350,13 +350,6 @@ namespace BuildPatchServices
 			return false;
 		}
 
-		virtual int32 EnumerateProducibleChunks(const FString& InstallDirectory, const TSet<FGuid>& ChunksRequired, TSet<FGuid>& ChunksAvailable) const override
-		{
-			int32 RetVal = ProducibleChunks.Difference(ChunksAvailable).Num();
-			ChunksAvailable.Append(ProducibleChunks);
-			return RetVal;
-		}
-
 		virtual void GetOutdatedFiles(const IBuildManifestRef& OldManifest, TSet<FString>& OutOutdatedFiles) const override { GetOutdatedFiles(FBuildPatchAppManifestPtr(StaticCastSharedRef<FBuildPatchAppManifest>(OldManifest)), TEXT(""), OutOutdatedFiles); }
 		virtual void GetOutdatedFiles(const FBuildPatchAppManifestPtr& OldManifest, const FString& InstallDirectory, TSet<FString>& OutOutdatedFiles) const override { GetOutdatedFiles(OldManifest.Get(), InstallDirectory, OutOutdatedFiles); }
 		virtual void GetOutdatedFiles(const FBuildPatchAppManifest*    OldManifest, const FString& InstallDirectory, TSet<FString>& OutOutdatedFiles) const override { GetOutdatedFiles(OldManifest, InstallDirectory, TSet<FString>(), OutOutdatedFiles); }
@@ -368,12 +361,6 @@ namespace BuildPatchServices
 		virtual bool IsFileOutdated(const FBuildPatchAppManifestRef& OldManifest, const FString& Filename) const override
 		{
 			return true;
-		}
-
-		virtual TArray<FFileChunkPart> GetFilePartsForChunk(const FGuid& ChunkId) const override
-		{
-			checkNoEntry(); // AFAICT this function is deprecated and never used.
-			return TArray<FFileChunkPart>();
 		}
 
 		virtual bool HasFileAttributes() const override

@@ -292,14 +292,6 @@ public:
 	 */
 	virtual bool GetFilePartHash(const FGuid& FilePartGuid, uint64& OutHash) const;
 
-	/**
-	 * Populates an array of chunks that should be producible from this local build, given the list of chunks needed. Also checks source files exist and match size.
-	 * @param InstallDirectory	IN		The directory of the build where chunks would be sourced from.
-	 * @param ChunksRequired	IN		A list of chunks that are needed.
-	 * @param ChunksAvailable	OUT		A list to receive the chunks that could be constructed locally.
-	 * @return the number of chunks added to the ChunksAvailable set.
-	 */
-	virtual int32 EnumerateProducibleChunks(const FString& InstallDirectory, const TSet<FGuid>& ChunksRequired, TSet<FGuid>& ChunksAvailable) const;
 
 	/**
 	 * Populates an array of chunks that should be producible from a local build, given the tagset that is expected to be installed.
@@ -335,12 +327,6 @@ public:
 	 */
 	virtual void GetRemovableFiles(const FBuildPatchAppManifest& OldManifest, TArray<FString>& RemovableFiles) const;
 
-	/**
-	 * Gets a list of file parts that can be used to recreate a chunk from this installation.
-	 * @param ChunkId       The guid for the desired chunk.
-	 * @return The array of file parts that can produce this chunk. Array is empty if the chunk cannot be produced.
-	 */
-	virtual TArray<BuildPatchServices::FFileChunkPart> GetFilePartsForChunk(const FGuid& ChunkId) const;
 
 	/** @return True if any files in this manifest have file attributes to be set */
 	virtual bool HasFileAttributes() const;

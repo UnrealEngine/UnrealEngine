@@ -1205,18 +1205,6 @@ void FBuildPatchAppManifest::RemoveCustomField(const FString& FieldName)
 	CustomFields.Fields.Remove(FieldName);
 }
 
-int32 FBuildPatchAppManifest::EnumerateProducibleChunks(const FString& InstallDirectory, const TSet<FGuid>& ChunksRequired, TSet<FGuid>& ChunksAvailable) const
-{
-	TMap<FString, int64> InstallationFileSizes;
-	return EnumerateProducibleChunks_Internal([&](const FString& Filename)
-	{
-		if (InstallationFileSizes.Contains(Filename) == false)
-		{
-			InstallationFileSizes.Add(Filename, IFileManager::Get().FileSize(*(InstallDirectory / Filename)));
-		}
-		return GetFileSize(Filename) == InstallationFileSizes[Filename];
-	}, ChunksRequired, ChunksAvailable);
-}
 
 int32 FBuildPatchAppManifest::EnumerateProducibleChunks(const TSet<FString>& TagSet, const TSet<FGuid>& ChunksRequired, TSet<FGuid>& ChunksAvailable) const
 {
@@ -1259,35 +1247,6 @@ int32 FBuildPatchAppManifest::EnumerateProducibleChunks_Internal(const TFunction
 	return Count;
 }
 
-TArray<FFileChunkPart> FBuildPatchAppManifest::GetFilePartsForChunk(const FGuid& ChunkId) const
-{
-	TArray<FFileChunkPart> FileParts;
-	FBlockStructure FoundParts;
-	for (const FFileManifest& FileManifest: FileManifestList.FileList)
-	{
-		uint64 FileOffset = 0;
-		for (const FChunkPart& ChunkPart : FileManifest.ChunkParts)
-		{
-			if (ChunkId == ChunkPart.Guid)
-			{
-				FFileChunkPart FileChunkPart;
-				FileChunkPart.Filename = FileManifest.Filename;
-				FileChunkPart.ChunkPart = ChunkPart;
-				FileChunkPart.FileOffset = FileOffset;
-				FileParts.Add(FileChunkPart);
-				FoundParts.Add(ChunkPart.Offset, ChunkPart.Size, ESearchDir::FromEnd);
-			}
-			FileOffset += ChunkPart.Size;
-		}
-	}
-
-	// If the structure is not a single complete block, then the chunk is not recoverable.
-	if (FoundParts.GetHead() == nullptr || FoundParts.GetHead() != FoundParts.GetTail() /* || @TODO Possible to check FoundParts.GetHead()->GetSize() != UncompressedDataSize here? */)
-	{
-		FileParts.Empty();
-	}
-	return FileParts;
-}
 
 bool FBuildPatchAppManifest::HasFileAttributes() const
 {
