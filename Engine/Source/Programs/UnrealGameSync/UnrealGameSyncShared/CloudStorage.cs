@@ -210,7 +210,7 @@ namespace UnrealGameSync
 
 		public async IAsyncEnumerable<FoundBuildResponse> FindBuildAsync(string host, string namespaceId, string bucketId, CbObject query, [EnumeratorCancellation] CancellationToken cancellationToken)
 		{
-			string? accessToken = await GetAccessToken(new Uri(host));
+			string? accessToken = await GetAccessToken(new Uri(host), allowInteractiveLogin: false);
 
 			if (accessToken == null)
 			{
