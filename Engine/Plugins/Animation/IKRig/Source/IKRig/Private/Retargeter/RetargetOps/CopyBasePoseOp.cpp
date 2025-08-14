@@ -165,7 +165,7 @@ void FIKRetargetCopyBasePoseOp::Run(
 	// (this local pose is used when updating intermediate bones in subsequent retargeting ops)
 	const int32 TargetRootBoneToCopyIndex = TargetSkeleton.FindBoneIndexByName(Settings.CopyFromStart.BoneName);
 	const int32 ParentOfCopyRootIndex = TargetSkeleton.GetParentIndex(TargetRootBoneToCopyIndex);
-	TargetSkeleton.UpdateLocalTransformsBelowBone(ParentOfCopyRootIndex, TargetSkeleton.InputLocalPose, TargetSkeleton.OutputGlobalPose);
+	TargetSkeleton.UpdateLocalTransformsBelowBone(ParentOfCopyRootIndex, TargetSkeleton.InputLocalPose, OutTargetGlobalPose);
 }
 
 FIKRetargetOpSettingsBase* FIKRetargetCopyBasePoseOp::GetSettings()

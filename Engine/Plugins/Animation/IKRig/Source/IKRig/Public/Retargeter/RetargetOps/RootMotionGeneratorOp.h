@@ -217,7 +217,7 @@ private:
 // BEGIN DEPRECATED UOBJECT-based OP
 //
 
-// NOTE: This type has been replaced with FIKRetargetCurveRemapOp.
+// NOTE: This type has been replaced with FIKRetargetRootMotionOp.
 UCLASS(MinimalAPI)
 class URootMotionGeneratorOp : public URetargetOpBase
 {

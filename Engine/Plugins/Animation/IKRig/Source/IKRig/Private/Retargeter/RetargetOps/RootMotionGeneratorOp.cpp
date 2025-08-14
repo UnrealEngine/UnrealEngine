@@ -313,7 +313,7 @@ FText FIKRetargetRootMotionOp::GetWarningMessage() const
 {
 	if (SourceRootIndex == INDEX_NONE || TargetRootIndex == INDEX_NONE)
 	{
-		return FText::Format(LOCTEXT("MissingAPelvisBone", "Missing a pelvis bone."), FText::FromName(Settings.TargetRoot.BoneName));
+		return FText::Format(LOCTEXT("MissingARootBone", "Missing a root bone."), FText::FromName(Settings.TargetRoot.BoneName));
 	}
 
 	if (Settings.RootMotionSource == ERootMotionSource::GenerateFromTargetPelvis && TargetPelvisIndex == INDEX_NONE)
