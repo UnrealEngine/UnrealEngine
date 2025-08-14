@@ -84,13 +84,28 @@ namespace UE::Chaos::ClothAsset
 		}
 	}
 
+	void FCollisionSources::AddExternalCollisions(const FClothCollisionData& InExternalCollisions)
+	{
+		ExternalCollisions = InExternalCollisions;
+	}
+
+	void FCollisionSources::ClearExternalCollisions()
+	{
+		ExternalCollisions.Reset();
+	}
+
 	void FCollisionSources::Reset()
 	{
 		CollisionSources.Reset();
 		++Version;
 	}
 
-	void FCollisionSources::ExtractNonEnvironmentalCollisionData(FClothCollisionData& CollisionData)
+	void FCollisionSources::SetOwnerComponent(USkinnedMeshComponent* InOwnerComponent)
+	{
+		OwnerComponent = MakeWeakObjectPtr(InOwnerComponent);
+	}
+
+	void FCollisionSources::ExtractSkinnedMeshCollisionData(FClothCollisionData& CollisionData)
 	{
 		CollisionData.Reset();
 		if (OwnerComponent.IsValid())
@@ -157,6 +172,11 @@ namespace UE::Chaos::ClothAsset
 		}
 	}
 
+	void FCollisionSources::ExtractExternalCollisionData(FClothCollisionData& CollisionData)
+	{
+		CollisionData = ExternalCollisions;
+	}
+
 	void FCollisionSourcesProxy::ExtractCollisionData()
 	{
 		bool bCollisionDataChanged = false;
@@ -165,7 +185,7 @@ namespace UE::Chaos::ClothAsset
 
 		if (!CollisionSources.IsCollisionDataUpToDate(Version))
 		{
-			CollisionSources.ExtractNonEnvironmentalCollisionData(NonEnvironmentalCollisionData);
+			CollisionSources.ExtractSkinnedMeshCollisionData(SkinnedMeshCollisionData);
 			CollisionSources.MarkCollisionDataUpToDate(Version);
 			bCollisionDataChanged = true;
 		}
@@ -176,10 +196,17 @@ namespace UE::Chaos::ClothAsset
 		CollisionSources.ExtractEnvironmentalCollisionData(EnvironmentalCollisionData);
 		bCollisionDataChanged |= !EnvironmentalCollisionData.IsEmpty();
 
+		// ExternalCollisionData changes every frame, so if we had some before, it's now stale.
+		bCollisionDataChanged |= !ExternalCollisionData.IsEmpty();
+
+		CollisionSources.ExtractExternalCollisionData(ExternalCollisionData);
+		bCollisionDataChanged |= !ExternalCollisionData.IsEmpty();
+
 		if (bCollisionDataChanged)
 		{
-			CollisionData = NonEnvironmentalCollisionData;
+			CollisionData = SkinnedMeshCollisionData;
 			CollisionData.Append(EnvironmentalCollisionData);
+			CollisionData.Append(ExternalCollisionData);
 		}
 	}
 

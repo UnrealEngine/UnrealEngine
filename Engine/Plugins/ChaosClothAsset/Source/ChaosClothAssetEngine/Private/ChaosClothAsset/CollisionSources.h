@@ -17,7 +17,7 @@ namespace UE::Chaos::ClothAsset
 	class FCollisionSources final
 	{
 	public:
-		explicit FCollisionSources(USkinnedMeshComponent* InOwnerComponent, bool bInCollideWithEnvironment = false);
+		explicit FCollisionSources(USkinnedMeshComponent* InOwnerComponent = nullptr, bool bInCollideWithEnvironment = false);
 		~FCollisionSources();
 
 		void Add(USkinnedMeshComponent* SourceComponent, const UPhysicsAsset* SourcePhysicsAsset, bool bUseSphylsOnly = false);
@@ -26,7 +26,18 @@ namespace UE::Chaos::ClothAsset
 
 		void Remove(const USkinnedMeshComponent* SourceComponent, const UPhysicsAsset* SourcePhysicsAsset);
 
+		void AddExternalCollisions(const FClothCollisionData& InExternalCollisions);
+
+		void ClearExternalCollisions();
+
 		void Reset();
+
+		void SetOwnerComponent(USkinnedMeshComponent* InOwnerComponent);
+
+		USkinnedMeshComponent* GetOwnerComponent() const
+		{
+			return OwnerComponent.Get();
+		}
 
 		void SetCollideWithEnvironment(bool bCollide)
 		{
@@ -56,14 +67,16 @@ namespace UE::Chaos::ClothAsset
 			void ExtractCollisionData(const USkinnedMeshComponent& InOwnerComponent, FClothCollisionData& CollisionData);
 		};
 
-		void ExtractNonEnvironmentalCollisionData(FClothCollisionData& CollisionData);
+		void ExtractSkinnedMeshCollisionData(FClothCollisionData& CollisionData);
 		void ExtractEnvironmentalCollisionData(FClothCollisionData& CollisionData);
+		void ExtractExternalCollisionData(FClothCollisionData& CollisionData);
 		bool IsCollisionDataUpToDate(int32 InVersion) const;
 		void MarkCollisionDataUpToDate(int32 InVersion);
 		void ResolveWeakComponentPtrs();
 
-		const TWeakObjectPtr<USkinnedMeshComponent> OwnerComponent;
+		TWeakObjectPtr<USkinnedMeshComponent> OwnerComponent;
 		TArray<FCollisionSource> CollisionSources;
+		FClothCollisionData ExternalCollisions;
 		int32 Version = INDEX_NONE;
 		bool bCollideWithEnvironment = false;
 	};
@@ -84,8 +97,9 @@ namespace UE::Chaos::ClothAsset
 
 	protected:
 		FCollisionSources& CollisionSources;
-		FClothCollisionData NonEnvironmentalCollisionData;
+		FClothCollisionData SkinnedMeshCollisionData;
 		FClothCollisionData EnvironmentalCollisionData;
+		FClothCollisionData ExternalCollisionData;
 
 		FClothCollisionData CollisionData;
 		int32 Version = INDEX_NONE;
