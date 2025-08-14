@@ -1134,9 +1134,10 @@ void UProxyNetDriver::HandleClosedProxyConnection(UNetConnection* ProxyConnectio
 			continue;
 		}
 
-		// If the connection route to the backend server is fully open, close it immediately, otherwise mark the route
-		// for closing once the connection handshake has been completed.
-		if (Route->State == EProxyConnectionState::Connected || Route->State == EProxyConnectionState::ConnectedPrimary)
+		// If the connection to the backend game server hasn't completed connecting then defer destroying the connection
+		// until the connection handshake is complete.
+		const bool bStillConnecting  = (Route->State == EProxyConnectionState::Connecting || Route->State == EProxyConnectionState::ConnectingPrimary);
+		if (!bStillConnecting)
 		{
 			CloseAndCleanUpConnectionRoute(Route);
 		}
