@@ -166,6 +166,9 @@ namespace Chaos
 		// Does this constraint have the concept of sleep? (only really used for debug validation)
 		virtual bool SupportsSleeping() const { return false; }
 
+		// Can this constraint connect sleeping and active particles for partial island sleeping?
+		virtual bool SupportsPartialIslandSleeping() const { return false; }
+
 		virtual bool IsSleeping() const { return false; }
 		virtual void SetIsSleeping(const bool bInIsSleeping) {}
 

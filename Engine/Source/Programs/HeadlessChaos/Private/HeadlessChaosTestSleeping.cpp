@@ -959,5 +959,123 @@ namespace ChaosTest
 		CVarPostStepWakeThreshold->Set(PostStepWakeThresholdDefault);
 	}
 
+	// Sleep all particles except one which are connected by joint constraints.
+	// Since joint constraints don't support partial sleeping, the entire island wakes up.
+	TEST_P(SleepingTests, PartiallySleepingIslandWithJoints)
+	{
+		const bool bPartialSleepCollisionConstraintsOnly = GetParam();
+		IConsoleVariable* CVarPartialSleepCollisionConstraintsOnly = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.PartialSleepCollisionConstraintsOnly"), false);
+		check(CVarPartialSleepCollisionConstraintsOnly && CVarPartialSleepCollisionConstraintsOnly->IsVariableBool());
+		const bool bPartialSleepCollisionConstraintsOnlyDefault = CVarPartialSleepCollisionConstraintsOnly->GetBool();
+		CVarPartialSleepCollisionConstraintsOnly->Set(bPartialSleepCollisionConstraintsOnly);
+
+		const bool bPartialSleepEnabled = true;
+		FSleepingTest Test(bPartialSleepEnabled);
+		Test.MakeChainOfSpheres(5);
+
+		Test.ParticleHandles[0]->SetObjectState(EObjectStateType::Static);
+		Test.ParticleHandles[1]->SetObjectState(EObjectStateType::Sleeping);
+		Test.ParticleHandles[2]->SetObjectState(EObjectStateType::Sleeping);
+		Test.ParticleHandles[3]->SetObjectState(EObjectStateType::Sleeping);
+		Test.ParticleHandles[4]->SetObjectState(EObjectStateType::Dynamic);
+
+		Test.Advance();
+
+		if (bPartialSleepCollisionConstraintsOnly)
+		{
+			// All particles wake up since the connecting constraints don't support partial sleeping
+			for (int32 Id = 1; Id < Test.ParticleHandles.Num(); ++Id)
+			{
+				const FRigidBodyHandle_External* ParticleHandle = Test.ParticleHandles[Id];
+				EXPECT_TRUE(ParticleHandle->ObjectState() == EObjectStateType::Dynamic);
+			}
+		}
+		else
+		{
+			// Partial sleep supported, no state change
+			EXPECT_TRUE(Test.ParticleHandles[0]->ObjectState() == EObjectStateType::Static);
+			EXPECT_TRUE(Test.ParticleHandles[1]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[2]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[3]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[4]->ObjectState() == EObjectStateType::Dynamic);
+		}
+		CVarPartialSleepCollisionConstraintsOnly->Set(bPartialSleepCollisionConstraintsOnlyDefault);
+	}
+
+	// TODO: Test with CVars::bChaosSolverPartialSleepCollisionConstraintsOnly == true
+	// Same as PartiallySleepingIslandWithJoints, just assign a different particle to be awake.
+	TEST_P(SleepingTests, PartiallySleepingIslandWithJoints_2)
+	{
+		const bool bPartialSleepCollisionConstraintsOnly = GetParam();
+		IConsoleVariable* CVarPartialSleepCollisionConstraintsOnly = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.PartialSleepCollisionConstraintsOnly"), false);
+		check(CVarPartialSleepCollisionConstraintsOnly && CVarPartialSleepCollisionConstraintsOnly->IsVariableBool());
+		const bool bPartialSleepCollisionConstraintsOnlyDefault = CVarPartialSleepCollisionConstraintsOnly->GetBool();
+		CVarPartialSleepCollisionConstraintsOnly->Set(bPartialSleepCollisionConstraintsOnly);
+
+		const bool bPartialSleepEnabled = true;
+		FSleepingTest Test(bPartialSleepEnabled);
+		Test.MakeChainOfSpheres(5);
+
+		Test.ParticleHandles[0]->SetObjectState(EObjectStateType::Static);
+		Test.ParticleHandles[1]->SetObjectState(EObjectStateType::Sleeping);
+		Test.ParticleHandles[2]->SetObjectState(EObjectStateType::Dynamic);
+		Test.ParticleHandles[3]->SetObjectState(EObjectStateType::Sleeping);
+		Test.ParticleHandles[4]->SetObjectState(EObjectStateType::Sleeping);
+
+		Test.Advance();
+
+		if (bPartialSleepCollisionConstraintsOnly)
+		{
+			// All particles wake up since the connecting constraints don't support partial sleeping
+			for (int32 Id = 1; Id < Test.ParticleHandles.Num(); ++Id)
+			{
+				const FRigidBodyHandle_External* ParticleHandle = Test.ParticleHandles[Id];
+				EXPECT_TRUE(ParticleHandle->ObjectState() == EObjectStateType::Dynamic);
+			}
+		}
+		else
+		{
+			// Partial sleep supported, no state change
+			EXPECT_TRUE(Test.ParticleHandles[0]->ObjectState() == EObjectStateType::Static);
+			EXPECT_TRUE(Test.ParticleHandles[1]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[2]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[3]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[4]->ObjectState() == EObjectStateType::Sleeping);
+		}
+		CVarPartialSleepCollisionConstraintsOnly->Set(bPartialSleepCollisionConstraintsOnlyDefault);
+	}
+
+	// TODO: Test with CVars::bChaosSolverPartialSleepCollisionConstraintsOnly == true
+	// Sleep all particles except one which are connected by joint constraints.
+	// Since all constraints already sleep, the entire island remains asleep.
+	TEST_P(SleepingTests, FullySleepingIslandWithJoints)
+	{
+		const bool bPartialSleepCollisionConstraintsOnly = GetParam();
+		IConsoleVariable* CVarPartialSleepCollisionConstraintsOnly = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.PartialSleepCollisionConstraintsOnly"), false);
+		check(CVarPartialSleepCollisionConstraintsOnly && CVarPartialSleepCollisionConstraintsOnly->IsVariableBool());
+		const bool bPartialSleepCollisionConstraintsOnlyDefault = CVarPartialSleepCollisionConstraintsOnly->GetBool();
+		CVarPartialSleepCollisionConstraintsOnly->Set(bPartialSleepCollisionConstraintsOnly);
+
+		const bool bPartialSleepEnabled = true;
+		FSleepingTest Test(bPartialSleepEnabled);
+		Test.MakeChainOfSpheres(5);
+
+		Test.ParticleHandles[0]->SetObjectState(EObjectStateType::Static);
+		Test.ParticleHandles[1]->SetObjectState(EObjectStateType::Sleeping);
+		Test.ParticleHandles[2]->SetObjectState(EObjectStateType::Sleeping);
+		Test.ParticleHandles[3]->SetObjectState(EObjectStateType::Sleeping);
+		Test.ParticleHandles[4]->SetObjectState(EObjectStateType::Sleeping);
+
+		Test.Advance();
+
+		// All particles remain asleep since the entire island is asleep
+		for (int32 Id = 1; Id < Test.ParticleHandles.Num(); ++Id)
+		{
+			const FRigidBodyHandle_External* ParticleHandle = Test.ParticleHandles[Id];
+			EXPECT_TRUE(ParticleHandle->ObjectState() == EObjectStateType::Sleeping);
+		}
+		CVarPartialSleepCollisionConstraintsOnly->Set(bPartialSleepCollisionConstraintsOnlyDefault);
+	}
+
 	INSTANTIATE_TEST_SUITE_P(, SleepingTests, testing::Bool());
 }

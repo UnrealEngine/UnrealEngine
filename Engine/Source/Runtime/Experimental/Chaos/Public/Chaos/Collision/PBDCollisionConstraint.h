@@ -417,6 +417,7 @@ namespace Chaos
 		bool UsePerContactInitialPhi() const { return Flags.bUsePerContactInitialPhi; }
 
 		virtual bool SupportsSleeping() const override final { return true; }
+		virtual bool SupportsPartialIslandSleeping() const override final { return true; }
 		CHAOS_API virtual bool IsSleeping() const override final;
 		CHAOS_API virtual void SetIsSleeping(const bool bInIsSleeping) override final;
 
