@@ -6,6 +6,7 @@
 #include "MassMovementTypes.h"
 #include "MassCommonTypes.h"
 #include "MassStateTreeTypes.h"
+#include "StateTreePropertyRef.h"
 #include "ZoneGraphTypes.h"
 #include "MassZoneGraphPathFollowTask.generated.h"
 
@@ -78,8 +79,8 @@ struct FMassZoneGraphPathFollowTaskInstanceData
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = Input, meta=(BaseStruct = "/Script/MassAIBehavior.MassZoneGraphTargetLocation"))
-	FStateTreeStructRef TargetLocation; 
+	UPROPERTY(EditAnywhere, Category = Input, meta=(RefType = "/Script/MassAIBehavior.MassZoneGraphTargetLocation"))
+	FStateTreePropertyRef TargetLocation;
 
 	UPROPERTY(EditAnywhere, Category = Parameter)
 	FMassMovementStyleRef MovementStyle;

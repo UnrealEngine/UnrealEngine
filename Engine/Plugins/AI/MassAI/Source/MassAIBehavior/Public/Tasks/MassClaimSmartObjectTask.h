@@ -7,6 +7,7 @@
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassStateTreeTypes.h"
 #include "SmartObjectRuntime.h"
+#include "StateTreePropertyRef.h"
 #include "MassClaimSmartObjectTask.generated.h"
 
 struct FStateTreeExecutionContext;
@@ -33,8 +34,8 @@ struct FMassClaimSmartObjectTaskInstanceData
 	GENERATED_BODY()
 
 	/** Result of the candidates search request (Input) */
-	UPROPERTY(VisibleAnywhere, Category = Input, meta = (BaseStruct = "/Script/MassSmartObjects.MassSmartObjectCandidateSlots"))
-	FStateTreeStructRef CandidateSlots;
+	UPROPERTY(VisibleAnywhere, Category = Input, meta = (RefType = "/Script/MassSmartObjects.MassSmartObjectCandidateSlots"))
+	FStateTreePropertyRef CandidateSlots;
 
 	UPROPERTY(VisibleAnywhere, Category = Output)
 	FSmartObjectClaimHandle ClaimedSlot;

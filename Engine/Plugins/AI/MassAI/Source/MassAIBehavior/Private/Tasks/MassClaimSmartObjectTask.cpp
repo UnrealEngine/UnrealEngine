@@ -56,7 +56,7 @@ EStateTreeRunStatus FMassClaimSmartObjectTask::EnterState(FStateTreeExecutionCon
 
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 
-	const FMassSmartObjectCandidateSlots* CandidateSlots = InstanceData.CandidateSlots.GetPtr<FMassSmartObjectCandidateSlots>();
+	const FMassSmartObjectCandidateSlots* CandidateSlots = InstanceData.CandidateSlots.GetMutablePtr<FMassSmartObjectCandidateSlots>(Context);
 	if (CandidateSlots == nullptr)
 	{
 		MASSBEHAVIOR_LOG(Log, TEXT("Candidate slots not set"));
@@ -64,11 +64,11 @@ EStateTreeRunStatus FMassClaimSmartObjectTask::EnterState(FStateTreeExecutionCon
 	}
 
 	InstanceData.ClaimedSlot.Invalidate();
-	
+
 	// Setup MassSmartObject handler and claim
 	const FMassStateTreeExecutionContext& MassStateTreeContext = static_cast<FMassStateTreeExecutionContext&>(Context);
 	const FMassSmartObjectHandler MassSmartObjectHandler(MassStateTreeContext.GetMassEntityExecutionContext(), SmartObjectSubsystem, SignalSubsystem);
-	
+
 	InstanceData.ClaimedSlot = MassSmartObjectHandler.ClaimCandidate(MassStateTreeContext.GetEntity(), SOUser, *CandidateSlots);
 
 	// Treat claiming a slot as consuming all the candidate slots.
@@ -131,7 +131,7 @@ EStateTreeRunStatus FMassClaimSmartObjectTask::Tick(FStateTreeExecutionContext& 
 {
 	FMassSmartObjectUserFragment& SOUser = Context.GetExternalData(SmartObjectUserHandle);
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
-	
+
 	// Prevent FindSmartObject() to query new objects while claimed.
 	// This is done here because of the limited ways we can communicate between FindSmartObject() and ClaimSmartObject().
 	// InteractionCooldownEndTime is used by the FindSmartObject() to invalidate the candidates.

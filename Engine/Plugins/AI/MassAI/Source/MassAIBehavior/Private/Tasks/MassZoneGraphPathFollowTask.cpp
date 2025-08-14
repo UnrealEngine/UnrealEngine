@@ -54,7 +54,7 @@ bool FMassZoneGraphPathFollowTask::RequestPath(FMassStateTreeExecutionContext& C
 	const FMassMovementParameters& MovementParams = Context.GetExternalData(MovementParamsHandle);
 
 	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
-	
+
 	bool bDisplayDebug = false;
 #if WITH_MASSGAMEPLAY_DEBUG
 	bDisplayDebug = UE::Mass::Debug::IsDebuggingEntity(Context.GetEntity());
@@ -114,14 +114,14 @@ EStateTreeRunStatus FMassZoneGraphPathFollowTask::EnterState(FStateTreeExecution
 	}
 
 	const FMassZoneGraphLaneLocationFragment& LaneLocation = Context.GetExternalData(LocationHandle);
-	const FMassZoneGraphTargetLocation* TargetLocation = InstanceData.TargetLocation.GetPtr<FMassZoneGraphTargetLocation>();
+	const FMassZoneGraphTargetLocation* TargetLocation = InstanceData.TargetLocation.GetMutablePtr<FMassZoneGraphTargetLocation>(Context);
 
 	if (TargetLocation == nullptr)
 	{
 		MASSBEHAVIOR_LOG(Error, TEXT("Target is not defined."));
 		return EStateTreeRunStatus::Failed;
 	}
-	
+
 	if (TargetLocation->LaneHandle != LaneLocation.LaneHandle)
 	{
 		// @todo: Verbosity of this message was downgraded from 'Error' to 'Log' until we have time to investigate.
@@ -155,7 +155,7 @@ EStateTreeRunStatus FMassZoneGraphPathFollowTask::Tick(FStateTreeExecutionContex
 
 	const FMassZoneGraphShortPathFragment& ShortPath = Context.GetExternalData(ShortPathHandle);
 	const FMassZoneGraphLaneLocationFragment& LaneLocation = Context.GetExternalData(LocationHandle);
-	const FMassZoneGraphTargetLocation* TargetLocation = InstanceData.TargetLocation.GetPtr<FMassZoneGraphTargetLocation>();
+	const FMassZoneGraphTargetLocation* TargetLocation = InstanceData.TargetLocation.GetMutablePtr<FMassZoneGraphTargetLocation>(Context);
 
 	// Current path follow is done, but it was partial (i.e. many points on a curve), try again until we get there.
 	if (ShortPath.IsDone() && ShortPath.bPartialResult)
@@ -170,13 +170,13 @@ EStateTreeRunStatus FMassZoneGraphPathFollowTask::Tick(FStateTreeExecutionContex
 			MASSBEHAVIOR_LOG(Error, TEXT("Target is not on current lane, target lane is %s expected %s."), *TargetLocation->LaneHandle.ToString(), *LaneLocation.LaneHandle.ToString());
 			return EStateTreeRunStatus::Failed;
 		}
-		
+
 		if (!RequestPath(MassContext, *TargetLocation))
 		{
 			MASSBEHAVIOR_LOG(Error, TEXT("Failed to request path."));
 			return EStateTreeRunStatus::Failed;
 		}
 	}
-	
+
 	return ShortPath.IsDone() ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Running;
 }
