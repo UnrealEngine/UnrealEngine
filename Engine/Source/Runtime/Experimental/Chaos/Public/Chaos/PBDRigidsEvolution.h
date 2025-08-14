@@ -993,13 +993,13 @@ public:
 
 protected:
 
-	Private::FTaskDispatcherEvolution TaskDispatcher;
-
 	/** Pending operations for the internal acceleration structure */
 	FPendingSpatialInternalDataQueue InternalAccelerationQueue;
 	
 	/** Pending operations for the acceleration structures being rebuilt asynchronously */
 	FPendingSpatialDataQueue AsyncAccelerationQueue;
+
+	Private::FTaskDispatcherEvolution TaskDispatcher;
 
 	/*void SerializePendingMap(FChaosArchive& Ar, TMap<FGeometryParticleHandle*, FPendingSpatialData>& Map)
 	{
