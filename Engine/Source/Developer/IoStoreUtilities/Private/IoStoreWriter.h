@@ -95,6 +95,7 @@ public:
 	TSharedPtr<class IIoStoreWriter> CreateContainer(const TCHAR* InContainerPath, const FIoContainerSettings& InContainerSettings);
 	void Flush();
 	FProgress GetProgress() const;
+	uint32 GetErrors() const;
 
 private:
 	FIoStoreWriterContextImpl* Impl;
@@ -119,6 +120,9 @@ public:
 	virtual void FreeSourceBuffer() = 0;
 
 	virtual uint64 GetSourceBufferSizeEstimate() = 0;
+
+	// Return an identifier for the repository that is providing the source data, e.g. loosefile, zenserver.
+	virtual const TCHAR* DebugNameOfRepository() const = 0;
 };
 
 class IIoStoreWriterReferenceChunkDatabase

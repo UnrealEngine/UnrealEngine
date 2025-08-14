@@ -3396,11 +3396,12 @@ private:
 
 		virtual const FIoBuffer* GetSourceBuffer() override
 		{
-			return &SourceBuffer;
+			return bSourceBufferValid ? &SourceBuffer : nullptr;
 		}
 		
 		virtual void FreeSourceBuffer() override
 		{
+			bSourceBufferValid = false;
 			if (SourceBuffer.DataSize() > 0)
 			{
 				SourceBuffer = FIoBuffer();
@@ -3422,10 +3423,11 @@ private:
 			, FileRegions(TargetFile.FileRegions)
 			, SourceBufferSize(TargetFile.SourceSize) { }
 
-		void OnSourceBufferLoaded(bool bTriggerCompletionEvent)
+		void OnSourceBufferLoaded(bool bSuccess, bool bTriggerCompletionEvent)
 		{
 			TRACE_COUNTER_DECREMENT(IoStoreSourceReadsInflight);
 			TRACE_COUNTER_INCREMENT(IoStoreSourceReadsDone);
+			bSourceBufferValid = bSuccess;
 			QueueEntry->ReleaseRef(Manager);
 			if (bTriggerCompletionEvent)
 			{
@@ -3444,6 +3446,7 @@ private:
 		TOptional<UE::Tasks::FTaskEvent> CompletionEvent;
 		FIoBuffer SourceBuffer;
 		FQueueEntry* QueueEntry = nullptr;
+		bool bSourceBufferValid = false;
 	};
 
 	class FInMemoryWriteRequest
@@ -3458,7 +3461,12 @@ private:
 			Manager.MemorySourceReads[(int8)TargetFile.ChunkId.GetChunkType()].IncrementExchange();
 			SourceBuffer = TargetFile.SourceBuffer.GetValue();
 			Manager.MemorySourceBytes[(int8)TargetFile.ChunkId.GetChunkType()] += SourceBuffer.DataSize();
-			OnSourceBufferLoaded(/*bTriggerCompletionEvent*/ true);
+			OnSourceBufferLoaded(/*bSuccess*/ true, /*bTriggerCompletionEvent*/ true);
+		}
+
+		virtual const TCHAR* DebugNameOfRepository() const override
+		{
+			return TEXT("InMemory");
 		}
 	};
 
@@ -3495,12 +3503,17 @@ private:
 					check(Package->OptimizedOptionalSegmentPackage);
 					SourceBuffer = Manager.PackageStoreOptimizer.CreatePackageBuffer(Package->OptimizedOptionalSegmentPackage, SourceBuffer);
 				}
-				OnSourceBufferLoaded(/*bTriggerCompletionEvent*/ true);
+				OnSourceBufferLoaded(/*bSuccess*/ true, /*bTriggerCompletionEvent*/ true);
 			};
 
 			QueueEntry->ReadRequest.Reset(
 				QueueEntry->FileHandle->ReadRequest(0, SourceBuffer.DataSize(), AIOP_Normal, &Callback, SourceBuffer.Data()));
 			QueueEntry->ReleaseRef(Manager);
+		}
+
+		virtual const TCHAR* DebugNameOfRepository() const override
+		{
+			return TEXT("LooseFile");
 		}
 
 	private:
@@ -3521,12 +3534,21 @@ private:
 				TargetFile.ChunkId,
 				[this](TIoStatusOr<FIoBuffer> Status)
 				{
-					SourceBuffer = Status.ConsumeValueOrDie();
-					Manager.ZenSourceBytes[(int8)TargetFile.ChunkId.GetChunkType()] += SourceBuffer.DataSize();
-					OnSourceBufferLoaded(/*bTriggerCompletionEvent*/ false);
+					const bool bSuccess = Status.IsOk();
+					if (bSuccess)
+					{
+						SourceBuffer = Status.ConsumeValueOrDie();
+						Manager.ZenSourceBytes[(int8)TargetFile.ChunkId.GetChunkType()] += SourceBuffer.DataSize();
+					}
+					OnSourceBufferLoaded(bSuccess, /*bTriggerCompletionEvent*/ false);
 				});
 			CompletionEvent.GetValue().AddPrerequisites(ReadTask);
 			CompletionEvent.GetValue().Trigger();
+		}
+
+		virtual const TCHAR* DebugNameOfRepository() const override
+		{
+			return TEXT("ZenServer");
 		}
 	};
 
@@ -6045,6 +6067,14 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 		FTaskGraphInterface::Get().WaitUntilTaskCompletes(WriteCsvFileTask);
 	}
 
+	if (uint32 ErrorCount = IoStoreWriterContext->GetErrors())
+	{
+		// Change this to return 0 or re-run UAT stage run with "-pak -skippak" to
+		// force produce a local broken build that will crash upon loading any of the reported failed assets.
+		UE_LOG(LogIoStore, Display, TEXT("Failure - %d error(s)"), ErrorCount);
+		return -2;
+	}
+	UE_LOG(LogIoStore, Display, TEXT("Success"));
 	return 0;
 }
 
@@ -10203,7 +10233,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 
 	if (!ParseOrderFileArguments(Arguments))
 	{
-		return false;
+		return -1;
 	}
 
 	FString ScriptObjectsFile;

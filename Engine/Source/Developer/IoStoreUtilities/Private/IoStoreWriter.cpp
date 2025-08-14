@@ -551,6 +551,16 @@ public:
 		TRACE_COUNTER_SUBTRACT(IoStoreCompressionMemoryUsed, CompressionBufferSize);
 	}
 
+	void ReportError()
+	{
+		ErrorCount.IncrementExchange();
+	}
+
+	uint32 GetErrors() const
+	{
+		return ErrorCount.Load(EMemoryOrder::Relaxed);
+	}
+
 private:
 	UE::DerivedData::FCacheKey MakeDDCKey(FIoStoreWriteQueueEntry* Entry) const;
 
@@ -587,6 +597,7 @@ private:
 	TAtomic<uint64> CompressionDDCMissCount{ 0 };
 	TAtomic<uint64> CompressionDDCPutErrorCount{ 0 };
 	TAtomic<uint64> ScheduledCompressionMemory{ 0 };
+	TAtomic<int32> ErrorCount{ 0 };
 	FCriticalSection AvailableCompressionBuffersCritical;
 	TArray<FIoBuffer*> AvailableCompressionBuffers;
 	uint64 MaxCompressionBufferMemory = 0;
@@ -625,6 +636,11 @@ void FIoStoreWriterContext::Flush()
 FIoStoreWriterContext::FProgress FIoStoreWriterContext::GetProgress() const
 {
 	return Impl->GetProgress();
+}
+
+uint32 FIoStoreWriterContext::GetErrors() const
+{
+	return Impl->GetErrors();
 }
 
 class FIoStoreTocBuilder
@@ -911,6 +927,17 @@ public:
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(HashChunk);
 			const FIoBuffer* SourceBuffer = Entry->Request->GetSourceBuffer();
+			if (!SourceBuffer)
+			{
+				UE_LOG(LogIoStore, Error, TEXT("HashChunk: Failed to load Chunk %s from %s for file %s."),
+					*LexToString(Entry->ChunkId), Entry->Request->DebugNameOfRepository(), *Entry->Options.FileName);
+				Entry->ChunkHash.Reset();
+				Entry->bUseDDCForCompression = false;
+				WriterContext->HashedChunksCount.IncrementExchange();
+				WriterContext->ReportError();
+				return;
+			}
+
 			FIoHash ChunkHash = FIoHash::HashBuffer(SourceBuffer->Data(), SourceBuffer->DataSize());
 
 			if (!Entry->ChunkHash.IsZero() && Entry->ChunkHash != ChunkHash)
@@ -985,6 +1012,11 @@ public:
 			virtual uint64 GetSourceBufferSizeEstimate() override
 			{
 				return SourceBuffer.DataSize();
+			}
+
+			virtual const TCHAR* DebugNameOfRepository() const override
+			{
+				return TEXT("FIoStoreWriter::Append");
 			}
 
 			FIoBuffer SourceBuffer;
@@ -1745,6 +1777,18 @@ private:
 		}
 
 		const FIoBuffer* SourceBuffer = Entry->Request->GetSourceBuffer();
+		if (!SourceBuffer)
+		{
+			UE_LOG(LogIoStore, Error, TEXT("CompressChunk: Failed to load Chunk %s from %s for file %s. Runtime will receive 0 bytes when loading the file."),
+				*LexToString(Entry->ChunkId), Entry->Request->DebugNameOfRepository(), *Entry->Options.FileName);
+			WriterContext->ReportError();
+			Entry->bStoreCompressedDataInDDC = false;
+			Entry->UncompressedSize.Emplace(0);
+			Entry->NumChunkBlocks = 0;
+			Entry->FinishCompressionBarrier.Trigger();
+			return;
+		}
+
 		Entry->UncompressedSize.Emplace(SourceBuffer->DataSize());
 		Entry->NumChunkBlocks = CalculateNumChunkBlocks(Entry->UncompressedSize.GetValue());
 

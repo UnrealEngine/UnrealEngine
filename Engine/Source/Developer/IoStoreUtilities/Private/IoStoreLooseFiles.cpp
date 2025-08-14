@@ -115,6 +115,11 @@ public:
 				return SourceBuffer.DataSize();
 			}
 
+			virtual const TCHAR* DebugNameOfRepository() const override
+			{
+				return TEXT("FLooseFilesIoStoreWriter::Append");
+			}
+
 			FIoBuffer SourceBuffer;
 			uint64 OrderHint;
 		};
