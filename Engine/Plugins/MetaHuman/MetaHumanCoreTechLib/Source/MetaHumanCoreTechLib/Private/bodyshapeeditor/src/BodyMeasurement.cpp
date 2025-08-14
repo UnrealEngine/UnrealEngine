@@ -139,10 +139,21 @@ std::vector<BodyMeasurement> BodyMeasurement::FromJSON(const JsonElement& json, 
             {
                 result.minInputValue = item["minInputValue"].Value<float>();
             }
+            if (item.Contains("minVariableInputRange") && item["minVariableInputRange"].Contains("lower") && item["minVariableInputRange"].Contains("upper"))
+            {
+                result.variableMinInputValues.first = item["minVariableInputRange"]["lower"].Value<float>();
+                result.variableMinInputValues.second = item["minVariableInputRange"]["upper"].Value<float>();
+            }
             if(item.Contains("maxInputValue"))
             {
                 result.maxInputValue = item["maxInputValue"].Value<float>();
             }
+            if (item.Contains("maxVariableInputRange") && item["maxVariableInputRange"].Contains("lower") && item["maxVariableInputRange"].Contains("upper"))
+            {
+                result.variableMaxInputValues.first = item["maxVariableInputRange"]["lower"].Value<float>();
+                result.variableMaxInputValues.second = item["maxVariableInputRange"]["upper"].Value<float>();
+            }
+
             measurements.emplace_back(result);
         }
     }

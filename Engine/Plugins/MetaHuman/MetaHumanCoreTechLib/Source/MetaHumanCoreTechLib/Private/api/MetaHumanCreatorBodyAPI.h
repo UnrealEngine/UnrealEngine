@@ -66,7 +66,7 @@ public:
     TITAN_API bool GetVertex(int lod, const float* InVertices, int DNAVertexIndex, float OutVertexXYZ[3]) const;
 
     TITAN_API void Evaluate(State& State) const;
-    TITAN_API void EvaluateConstraintRange(const State& state, av::ArrayView<float> MinValues, av::ArrayView<float> MaxValues) const;
+    TITAN_API void EvaluateConstraintRange(const State& state, av::ArrayView<float> MinValues, av::ArrayView<float> MaxValues, bool bScaleWithHeight = false) const;
     TITAN_API void StateToDna(const State& State, dna::Writer* InOutDnaWriter, bool combinedBodyAndFace = false) const;
 
     TITAN_API void DumpState(const State& State, trio::BoundedIOStream* Stream) const;

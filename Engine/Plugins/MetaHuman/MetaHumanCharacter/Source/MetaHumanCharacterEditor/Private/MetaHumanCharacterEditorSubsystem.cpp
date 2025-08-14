@@ -4231,7 +4231,7 @@ bool UMetaHumanCharacterEditorSubsystem::FitToBodyDna(TNotNull<UMetaHumanCharact
 	return false;
 }
 
-TArray<FMetaHumanCharacterBodyConstraint> UMetaHumanCharacterEditorSubsystem::GetBodyConstraints(const UMetaHumanCharacter* InCharacter) const
+TArray<FMetaHumanCharacterBodyConstraint> UMetaHumanCharacterEditorSubsystem::GetBodyConstraints(const UMetaHumanCharacter* InCharacter, bool bScaleMeasurementRangesWithHeight) const
 {
 	if (!IsValid(InCharacter))
 	{
@@ -4246,7 +4246,7 @@ TArray<FMetaHumanCharacterBodyConstraint> UMetaHumanCharacterEditorSubsystem::Ge
 	}
 
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
-	return CharacterData->BodyState->GetBodyConstraints();
+	return CharacterData->BodyState->GetBodyConstraints(bScaleMeasurementRangesWithHeight);
 }
 
 void UMetaHumanCharacterEditorSubsystem::SetBodyConstraints(const UMetaHumanCharacter* InCharacter, const TArray<FMetaHumanCharacterBodyConstraint>& InBodyConstraints)

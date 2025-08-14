@@ -157,7 +157,7 @@ FMetaHumanCharacterBodyIdentity::FState::FState(const FState& InOther)
 	Impl = MakePimpl<FImpl>(*InOther.Impl);
 }
 
-TArray<FMetaHumanCharacterBodyConstraint> FMetaHumanCharacterBodyIdentity::FState::GetBodyConstraints()
+TArray<FMetaHumanCharacterBodyConstraint> FMetaHumanCharacterBodyIdentity::FState::GetBodyConstraints(bool bScaleMeasurementRangesWithHeight) const
 {
 	check(Impl->MHCBodyAPI);
 	check(Impl->MHCBodyState);
@@ -172,7 +172,7 @@ TArray<FMetaHumanCharacterBodyConstraint> FMetaHumanCharacterBodyIdentity::FStat
 	std::vector<float> MaxValues;
 	MinValues.resize(ConstraintsNum);
 	MaxValues.resize(ConstraintsNum);
-	Impl->MHCBodyAPI->EvaluateConstraintRange(*(Impl->MHCBodyState), MinValues, MaxValues);
+	Impl->MHCBodyAPI->EvaluateConstraintRange(*(Impl->MHCBodyState), MinValues, MaxValues, bScaleMeasurementRangesWithHeight);
 
 	for (int ConstraintIndex = 0; ConstraintIndex < ConstraintsNum; ConstraintIndex++)
 	{

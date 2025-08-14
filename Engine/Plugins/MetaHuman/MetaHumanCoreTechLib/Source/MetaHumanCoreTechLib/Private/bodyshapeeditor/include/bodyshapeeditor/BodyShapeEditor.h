@@ -66,7 +66,7 @@ public:
 
     int NumLODs() const;
 
-    void EvaluateConstraintRange(const State& state, av::ArrayView<float> MinValues, av::ArrayView<float> MaxValues) const;
+    void EvaluateConstraintRange(const State& state, av::ArrayView<float> MinValues, av::ArrayView<float> MaxValues, bool bScaleWithHeight) const;
 
     std::shared_ptr<State> CreateState() const;
 

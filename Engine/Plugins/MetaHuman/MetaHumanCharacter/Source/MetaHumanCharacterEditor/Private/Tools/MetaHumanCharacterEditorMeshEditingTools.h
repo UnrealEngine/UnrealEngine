@@ -213,7 +213,7 @@ public:
 	void CopyTo(FMetaHumanCharacterFaceEvaluationSettings& OutFaceEvaluationSettings);
 
 public:
-	/** Scale of vertex delta no represented by the head model */
+	/** Scale of vertex delta not represented by the head model */
 	UPROPERTY(EditAnywhere, Category = "Head Parameters", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	float GlobalDelta = 1.0f;
 

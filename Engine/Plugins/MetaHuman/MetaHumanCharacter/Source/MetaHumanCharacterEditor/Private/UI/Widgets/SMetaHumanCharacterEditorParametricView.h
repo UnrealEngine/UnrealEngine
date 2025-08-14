@@ -40,9 +40,9 @@ public:
 		/** The value that should be displayed.  This value is optional in the case where a value cannot be determined */
 		SLATE_ATTRIBUTE( NumericType, Value )
 		/** The minimum value that can be entered */
-		SLATE_ATTRIBUTE( TOptional< NumericType >, MinValue )
+		SLATE_ATTRIBUTE( NumericType, MinValue )
 		/** The maximum value that can be entered */
-		SLATE_ATTRIBUTE( TOptional< NumericType >, MaxValue )
+		SLATE_ATTRIBUTE( NumericType, MaxValue )
 
 		/** Called whenever the text is changed programmatically or interactively by the user */
 		SLATE_EVENT( FOnValueChanged, OnValueChanged )
@@ -74,8 +74,8 @@ private:
 	const float SliderDistance = 100.f;
 	const float SliderMinValue = 0.0f;
 	const float SliderMaxValue = 100.f;
-	NumericType MinValue = 0.0;
-	NumericType MaxValue = 100.0;
+	TAttribute<NumericType> MinValue = 0.0;
+	TAttribute<NumericType> MaxValue = 100.0;
 
 	TSharedPtr<INumericTypeInterface<NumericType>> InterfaceAttr;
 	TSharedPtr<SSpinBox<float>> SpinBox;
@@ -93,7 +93,7 @@ public:
 		{}
 
 		SLATE_ATTRIBUTE(float, TargetMeasurement)
-		
+
 		SLATE_ATTRIBUTE(float, ActualMeasurement)
 
 		SLATE_ATTRIBUTE(bool, IsPinned)
@@ -103,10 +103,10 @@ public:
 		SLATE_ARGUMENT(bool, IsEnabled)
 
 		SLATE_ARGUMENT(FName, ConstraintName)
-		
-		SLATE_ARGUMENT(float, MinValue)
 
-		SLATE_ARGUMENT(float, MaxValue)
+		SLATE_ATTRIBUTE(float, MinValue)
+
+		SLATE_ATTRIBUTE(float, MaxValue)
 
 		SLATE_EVENT(FSimpleDelegate, OnBeginConstraintEditing)
 

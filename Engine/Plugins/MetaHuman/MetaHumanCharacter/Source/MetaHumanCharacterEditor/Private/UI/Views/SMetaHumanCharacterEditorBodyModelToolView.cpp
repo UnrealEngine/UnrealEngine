@@ -239,6 +239,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 		return SNullWidget::NullWidget;
 	}
 	FProperty* ShowMeasurementsProperty = UMetaHumanCharacterParametricBodyProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, bShowMeasurements));
+	FProperty* ScaleMeasurementRangesWithHeight = UMetaHumanCharacterParametricBodyProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, bScaleRangesByHeight));
 
 	const UMetaHumanCharacterEditorBodyModelTool* BodyModelTool = Cast<UMetaHumanCharacterEditorBodyModelTool>(Tool);
 	if (!IsValid(BodyModelTool))
@@ -385,6 +386,11 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 				+ SVerticalBox::Slot()
 				[
 					CreatePropertyCheckBoxWidget(ShowMeasurementsProperty->GetDisplayNameText(), ShowMeasurementsProperty, ParametricBodyProperties)
+				]
+
+				+ SVerticalBox::Slot()
+				[
+					CreatePropertyCheckBoxWidget(ScaleMeasurementRangesWithHeight->GetDisplayNameText(), ScaleMeasurementRangesWithHeight, ParametricBodyProperties)
 				]
 
 				+ SVerticalBox::Slot()

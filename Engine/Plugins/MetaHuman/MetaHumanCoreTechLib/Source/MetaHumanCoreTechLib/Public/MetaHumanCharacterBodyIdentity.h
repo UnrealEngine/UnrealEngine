@@ -90,7 +90,7 @@ public:
 	UE_API FState(const FState& InOther);
 
 	/** Get the body constraints from the model */
-	UE_API TArray<FMetaHumanCharacterBodyConstraint> GetBodyConstraints();
+	UE_API TArray<FMetaHumanCharacterBodyConstraint> GetBodyConstraints(bool bScaleMeasurementRangesWithHeight = false) const;
 
 	/** Set the body constraints and evaluate the DNA vertices based on the state */
 	UE_API void EvaluateBodyConstraints(const TArray<FMetaHumanCharacterBodyConstraint>& BodyConstraints);

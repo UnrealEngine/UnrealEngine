@@ -156,6 +156,10 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidg
 
 	return
 		SNew(SVerticalBox)
+		.ToolTipText_Lambda([Property]
+		{
+			return Property->GetToolTipText();
+		})
 
 		+SVerticalBox::Slot()
 		.AutoHeight()

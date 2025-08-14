@@ -391,6 +391,9 @@ struct BodyShapeEditor::Private
     std::shared_ptr<TaskThreadPool> threadPool;
     std::vector<float> minMeasurementInput;
     std::vector<float> maxMeasurementInput;
+	std::vector<std::pair<float, float>> variableMinMeasurementInput;
+	std::vector<std::pair<float, float>> variableMaxMeasurementInput;
+	int heightConstraintIndex = -1;
 
     std::vector<int> combinedFittingIndices;
     std::vector<std::vector<int>> neckSeamIndices;
@@ -436,6 +439,8 @@ struct BodyShapeEditor::Private
 
     //! calculate the skinning weight snap config for the specified lod
     SnapConfig<float> CalcNeckSeamSkinningWeightsSnapConfig(int lod) const;
+
+	void SetMinMaxMeasurements(const State& State);
 
 public:
     static constexpr int32_t MagicNumber = 0x8c3b5f5e;
@@ -954,6 +959,9 @@ void BodyShapeEditor::Init(std::shared_ptr<BodyLogic<float>> bodyLogic,
 {
     m->minMeasurementInput.clear();
     m->maxMeasurementInput.clear();
+	m->variableMinMeasurementInput.clear();
+	m->variableMaxMeasurementInput.clear();
+	m->heightConstraintIndex = -1;
     m->rigLogic = bodyLogic;
 
 
@@ -1399,76 +1407,148 @@ const std::vector<int>& BodyShapeEditor::GetBodyToCombinedMapping(int lod) const
     return m->bodyToCombinedMapping[lod];
 }
 
-void BodyShapeEditor::EvaluateConstraintRange(const State& State, av::ArrayView<float> MinValues, av::ArrayView<float> MaxValues) const
+void BodyShapeEditor::Private::SetMinMaxMeasurements(const State& State)
 {
-    const auto& Constraints = State.m->Constraints;
-    if ((MinValues.size() != MaxValues.size()) || (MinValues.size() != Constraints.size()))
-    {
-        CARBON_CRITICAL("Output values buffer is not of right size");
-    }
-    if (!m->minMeasurementInput.empty())
-    {
-        std::copy_n(m->maxMeasurementInput.data(), m->maxMeasurementInput.size(), MaxValues.data());
-        std::copy_n(m->minMeasurementInput.data(), m->minMeasurementInput.size(), MinValues.data());
-        return;
-    }
+	minMeasurementInput.resize(Constraints.size());
+	maxMeasurementInput.resize(Constraints.size());
+	variableMinMeasurementInput.resize(Constraints.size());
+	variableMaxMeasurementInput.resize(Constraints.size());
 
-    m->maxMeasurementInput.resize(m->Constraints.size());
-    m->minMeasurementInput.resize(m->Constraints.size());
-    std::vector<int> missingIndices {};
-    for (int i = 0; i < m->Constraints.size(); i++)
-    {
-        m->maxMeasurementInput[i] = m->Constraints[i].GetMaxInputValue();
-        m->minMeasurementInput[i] = m->Constraints[i].GetMinInputValue();
-        if ((m->minMeasurementInput[i] == BodyMeasurement::InvalidValue) || (m->maxMeasurementInput[i] == BodyMeasurement::InvalidValue))
-        {
-            missingIndices.push_back(i);
-        }
-    }
+	std::vector<int> missingIndices {};
+	for (int i = 0; i < Constraints.size(); i++)
+	{
+		minMeasurementInput[i] = Constraints[i].GetFixedMinInput();
+		maxMeasurementInput[i] = Constraints[i].GetFixedMaxInput();
+		variableMinMeasurementInput[i] = Constraints[i].GetVariableMinInput();
+		variableMaxMeasurementInput[i] = Constraints[i].GetVariableMaxInput();
 
-    if (missingIndices.empty())
-    {
-        return;
-    }
+		bool fixedMeasurementsSet = minMeasurementInput[i] != BodyMeasurement::InvalidValue &&
+			maxMeasurementInput[i] != BodyMeasurement::InvalidValue;
+		
+		bool variableMeasurementsSet = variableMinMeasurementInput[i].first != BodyMeasurement::InvalidValue &&
+			variableMinMeasurementInput[i].second != BodyMeasurement::InvalidValue &&
+			variableMaxMeasurementInput[i].first != BodyMeasurement::InvalidValue &&
+			variableMaxMeasurementInput[i].second != BodyMeasurement::InvalidValue;
 
-    const auto GetMeasurements = [&](const Eigen::VectorXf& pose)
-    {
-        const DiffData<float> rawControls = m->rigLogic->EvaluateRawControls(pose);
-        const DiffData<float> joints = m->rigLogic->EvaluateJoints(0, rawControls);
-        BodyGeometry<float>::State state;
-        m->rigGeometry->EvaluateBodyGeometry(0, joints, rawControls, state);
-        return BodyMeasurement::GetBodyMeasurements(State.m->Constraints, state.Vertices().Matrix(), rawControls.Value());
-    };
-    Eigen::VectorXf minVals = Eigen::VectorXf::Constant(Constraints.size(), 1000000.0f);
-    Eigen::VectorXf maxVals = Eigen::VectorXf::Constant(Constraints.size(), -1000000.0f);
-    Eigen::VectorXf pose = Eigen::VectorXf::Zero(m->rigLogic->NumGUIControls());
-    const float rawControlRange = 5.f;
+		if (!fixedMeasurementsSet && !variableMeasurementsSet)
+		{
+			missingIndices.push_back(i);
+		}
+		else if (fixedMeasurementsSet && !variableMeasurementsSet)
+		{
+			variableMinMeasurementInput[i].first = minMeasurementInput[i];
+			variableMinMeasurementInput[i].second = minMeasurementInput[i];
+			variableMaxMeasurementInput[i].first = maxMeasurementInput[i];
+			variableMaxMeasurementInput[i].second = maxMeasurementInput[i];
+		}
+		else if (!fixedMeasurementsSet && variableMeasurementsSet)
+		{
+			minMeasurementInput[i] = variableMinMeasurementInput[i].first;
+			maxMeasurementInput[i] = variableMaxMeasurementInput[i].second;
+		}
+	}
 
-    for (size_t i = 0; i < m->globalIndices.size(); i++)
-    {
-        pose.setZero();
-        pose[m->globalIndices[i]] = rawControlRange;
-        Eigen::VectorXf measurements = GetMeasurements(pose);
-        minVals = minVals.cwiseMin(measurements);
-        maxVals = maxVals.cwiseMax(measurements);
-        pose[m->globalIndices[i]] = -rawControlRange;
-        measurements = GetMeasurements(pose);
-        minVals = minVals.cwiseMin(measurements);
-        maxVals = maxVals.cwiseMax(measurements);
-    }
-    for (int i : missingIndices)
-    {
-        if (Constraints[i].GetType() == BodyMeasurement::type_t::Semantic)
-        {
-            minVals[i] *= 1.5f;
-            maxVals[i] *= 1.5f;
-        }
-        m->minMeasurementInput[i] = minVals[i];
-        m->maxMeasurementInput[i] = maxVals[i];
-    }
+	if (missingIndices.empty())
+	{
+		return;
+	}
 
-    std::copy_n(m->maxMeasurementInput.data(), m->maxMeasurementInput.size(), MaxValues.data());
-    std::copy_n(m->minMeasurementInput.data(), m->minMeasurementInput.size(), MinValues.data());
+	const auto GetMeasurements = [&](const Eigen::VectorXf& pose)
+	{
+		const DiffData<float> rawControls = rigLogic->EvaluateRawControls(pose);
+		const DiffData<float> joints = rigLogic->EvaluateJoints(0, rawControls);
+		BodyGeometry<float>::State state;
+		rigGeometry->EvaluateBodyGeometry(0, joints, rawControls, state);
+		return BodyMeasurement::GetBodyMeasurements(State.m->Constraints, state.Vertices().Matrix(), rawControls.Value());
+	};
+
+	Eigen::VectorXf minVals = Eigen::VectorXf::Constant(State.m->Constraints.size(), 1000000.0f);
+	Eigen::VectorXf maxVals = Eigen::VectorXf::Constant(State.m->Constraints.size(), -1000000.0f);
+	Eigen::VectorXf pose = Eigen::VectorXf::Zero(rigLogic->NumGUIControls());
+	const float rawControlRange = 5.f;
+
+	for (size_t i = 0; i < globalIndices.size(); i++)
+	{
+	    pose.setZero();
+		pose[globalIndices[i]] = rawControlRange;
+		Eigen::VectorXf measurements = GetMeasurements(pose);
+		minVals = minVals.cwiseMin(measurements);
+		maxVals = maxVals.cwiseMax(measurements);
+		pose[globalIndices[i]] = -rawControlRange;
+		measurements = GetMeasurements(pose);
+		minVals = minVals.cwiseMin(measurements);
+		maxVals = maxVals.cwiseMax(measurements);
+	}
+
+	for (int i : missingIndices)
+	{
+		if (State.m->Constraints[i].GetType() == BodyMeasurement::type_t::Semantic)
+		{
+			minVals[i] *= 1.5f;
+			maxVals[i] *= 1.5f;
+		}
+		variableMinMeasurementInput[i] = {minVals[i], minVals[i]};
+		variableMaxMeasurementInput[i] = {maxVals[i], maxVals[i]};
+	}
+}
+
+void BodyShapeEditor::EvaluateConstraintRange(const State& State, av::ArrayView<float> MinValues, av::ArrayView<float> MaxValues, bool bScaleWithHeight) const
+{
+	const auto& constraints = State.m->Constraints;
+	if ((MinValues.size() != MaxValues.size()) || (MinValues.size() != constraints.size()))
+	{
+		CARBON_CRITICAL("Output values buffer is not of right size");
+	}
+	
+	if (m->variableMinMeasurementInput.empty() || m->variableMaxMeasurementInput.empty() || m->minMeasurementInput.empty() || m->maxMeasurementInput.empty())
+	{
+		m->SetMinMaxMeasurements(State);
+	}
+
+	if (bScaleWithHeight)
+	{
+		if (m->heightConstraintIndex < 0)
+		{
+			for (int i = 0; i < constraints.size(); i++)
+			{
+				const BodyMeasurement& constraint = constraints[i];
+				if (constraint.GetName() == "Height" || constraint.GetName() == "height")
+				{
+					m->heightConstraintIndex = i;
+					break;
+				}
+			}
+		}
+
+		if (m->heightConstraintIndex < 0 || m->heightConstraintIndex >= constraints.size())
+		{
+			CARBON_CRITICAL("Constraints must include a valid Height constraint");
+		}
+
+		// Get height constraint range and height measurement. Calculate height ratio to lerp ranges with.
+		const auto& measurements = State.GetNamedConstraintMeasurements();
+
+		float height = measurements[m->heightConstraintIndex];
+		float min = m->variableMinMeasurementInput[m->heightConstraintIndex].first;
+		float max = m->variableMaxMeasurementInput[m->heightConstraintIndex].second;
+		if (max <= min)
+		{
+			CARBON_CRITICAL("Height constraint invalid. Max is less than or equal to Min ");
+		}
+		float heightRatio = (height - min) / (max - min);
+		heightRatio = std::clamp(heightRatio, 0.f, 1.f);
+
+		for (int i = 0; i < m->variableMinMeasurementInput.size(); ++i)
+		{
+			MinValues[i] = std::lerp(m->variableMinMeasurementInput[i].first, m->variableMinMeasurementInput[i].second, heightRatio);
+			MaxValues[i] = std::lerp(m->variableMaxMeasurementInput[i].first, m->variableMaxMeasurementInput[i].second, heightRatio);
+		}
+	}
+	else
+	{
+		std::copy_n(m->minMeasurementInput.data(), m->minMeasurementInput.size(), MinValues.data());
+		std::copy_n(m->maxMeasurementInput.data(), m->maxMeasurementInput.size(), MaxValues.data());
+	}
 }
 
 std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::BoundedIOStream* InputStream)

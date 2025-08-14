@@ -1415,10 +1415,11 @@ public:
 	 * Requires the character to be added for edit using TryAddObjectToEdit
 	 * 
 	 * @param InCharacter the character to retrieve the body constraints for
+	 * @param bScaleMeasurementRangesWithHeight scale the measurement ranges by height to help stay within realistic model proportions
 	 * @return the list of body constraints provided by the underlying parametric body model
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sculpting")
-	TArray<FMetaHumanCharacterBodyConstraint> GetBodyConstraints(const UMetaHumanCharacter* InCharacter) const;
+	TArray<FMetaHumanCharacterBodyConstraint> GetBodyConstraints(const UMetaHumanCharacter* InCharacter, bool bScaleMeasurementRangesWithHeight = false) const;
 
 	/**
 	 * @brief Set body constraints and evaluate the parametric body
@@ -1429,7 +1430,7 @@ public:
 	 * @param InBodyContrains The list of body constraints to apply to the character
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sculpting")
-	void SetBodyConstraints(const UMetaHumanCharacter* InCharacter, const TArray<FMetaHumanCharacterBodyConstraint>& InBodyConstraints);
+	void	SetBodyConstraints(const UMetaHumanCharacter* InCharacter, const TArray<FMetaHumanCharacterBodyConstraint>& InBodyConstraints);
 
 	/**
 	* Reset the parametric body

@@ -326,9 +326,9 @@ void MetaHumanCreatorBodyAPI::Evaluate(State& State) const
     State.m->legacyBodyIndex = -1;
 }
 
-void MetaHumanCreatorBodyAPI::EvaluateConstraintRange(const State& State, av::ArrayView<float> MinValues, av::ArrayView<float> MaxValues) const
+void MetaHumanCreatorBodyAPI::EvaluateConstraintRange(const State& State, av::ArrayView<float> MinValues, av::ArrayView<float> MaxValues, bool bScaleWithHeight) const
 {
-    m->ptr.EvaluateConstraintRange(*State.m->ptr, MinValues, MaxValues);
+    m->ptr.EvaluateConstraintRange(*State.m->ptr, MinValues, MaxValues, bScaleWithHeight);
 }
 
 void MetaHumanCreatorBodyAPI::StateToDna(const State& State, dna::Writer* InOutDnaWriter, bool combinedBodyAndFace) const

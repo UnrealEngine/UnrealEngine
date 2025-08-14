@@ -169,9 +169,18 @@ void FMetaHumanCharacterClothVisibilityBase::UpdateClothVisibility(TNotNull<UMet
 void UMetaHumanCharacterParametricBodyProperties::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	UMetaHumanCharacterEditorBodyModelTool* BodyModelTool = GetTypedOuter<UMetaHumanCharacterEditorBodyModelTool>();
-	BodyModelTool->BodyParameterProperties->OnPostEditChangeProperty(PropertyChangedEvent);
+
+	const FName PropertyName = PropertyChangedEvent.GetMemberPropertyName();
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, bScaleRangesByHeight))
+	{
+		BodyModelTool->ParametricBodyProperties->OnBodyStateChanged();
+	}
+	else
+	{
+		// Forward to body parameter properties
+		BodyModelTool->BodyParameterProperties->OnPostEditChangeProperty(PropertyChangedEvent);
+	}
 }
 
 bool UMetaHumanCharacterParametricBodyProperties::IsFixedBodyType() const
@@ -345,7 +354,7 @@ void UMetaHumanCharacterParametricBodyProperties::OnBodyStateChanged()
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
 
-	TArray<FMetaHumanCharacterBodyConstraint> BodyConstraints = BodyState->GetBodyConstraints();
+	TArray<FMetaHumanCharacterBodyConstraint> BodyConstraints = BodyState->GetBodyConstraints(bScaleRangesByHeight);
 	
 	int32 NumConstraints = BodyConstraintItems.Num();
 	ActiveContours.Init({}, NumConstraints);
@@ -373,18 +382,23 @@ void UMetaHumanCharacterParametricBodyProperties::UpdateMeasurements()
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterSubsystem->GetBodyState(MetaHumanCharacter);
 
-	int32 NumConstraints = BodyState->GetNumberOfConstraints();
+	TArray<FMetaHumanCharacterBodyConstraint> BodyConstraints = BodyState->GetBodyConstraints(bScaleRangesByHeight);
+	int32 NumConstraints = BodyConstraints.Num();
 	ActiveContours.Init({}, NumConstraints);
 	for (int32 ConstraintIndex = 0; ConstraintIndex < NumConstraints; ConstraintIndex++)
 	{
 		// Update measurements
 		BodyConstraintItems[ConstraintIndex]->ActualMeasurement = BodyState->GetMeasurement(ConstraintIndex);
-		
+
 		// Update active contour vertices
 		if (BodyConstraintItems[ConstraintIndex]->bIsActive)
 		{
 			ActiveContours.Add(BodyState->GetContourVertices(ConstraintIndex));
 		}
+
+		//update min max
+		BodyConstraintItems[ConstraintIndex]->MinMeasurement = BodyConstraints[ConstraintIndex].MinMeasurement;
+		BodyConstraintItems[ConstraintIndex]->MaxMeasurement = BodyConstraints[ConstraintIndex].MaxMeasurement;
 	}
 }
 
@@ -511,7 +525,7 @@ void UMetaHumanCharacterEditorBodyModelTool::Setup()
 
 	ParametricBodyProperties = NewObject<UMetaHumanCharacterParametricBodyProperties>(this);
 	ParametricBodyProperties->RestoreProperties(this, TEXT("BodyModelToolParametric"));
-	ParametricBodyProperties->BodyConstraintItems = BodyConstraintsToConstraintItems(BodyState->GetBodyConstraints());
+	ParametricBodyProperties->BodyConstraintItems = BodyConstraintsToConstraintItems(BodyState->GetBodyConstraints(ParametricBodyProperties->bScaleRangesByHeight));
 	ParametricBodyProperties->UpdateMeasurements();	
 	ParametricBodyProperties->PreviousBodyState = BodyState;
 

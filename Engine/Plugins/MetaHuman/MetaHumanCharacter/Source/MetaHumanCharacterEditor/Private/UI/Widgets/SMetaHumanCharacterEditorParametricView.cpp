@@ -17,16 +17,16 @@
 template<typename NumericType>
 struct TParametricTypeInterface : TDefaultNumericTypeInterface<NumericType>
 {
-	TParametricTypeInterface(NumericType InMinValue, NumericType InMaxValue, float InSliderDistance)
+	TParametricTypeInterface(TAttribute<NumericType> InMinValue, TAttribute<NumericType> InMaxValue, float InSliderDistance)
 		: MinValue(InMinValue), MaxValue(InMaxValue), SliderDistance(InSliderDistance)
 	{
 	}
-	
+
 	/** Convert the type to/from a string */
 	virtual FString ToString(const NumericType& SliderValue) const override
 	{
 		float Fraction = SliderValue / SliderDistance;
-		NumericType OutValue = Fraction * (MaxValue - MinValue) + MinValue;
+		NumericType OutValue = Fraction * (MaxValue.Get() - MinValue.Get()) + MinValue.Get();
 		return TDefaultNumericTypeInterface<NumericType>::ToString(OutValue);
 	}
 
@@ -35,14 +35,14 @@ struct TParametricTypeInterface : TDefaultNumericTypeInterface<NumericType>
 		TOptional<NumericType> Result = TDefaultNumericTypeInterface<NumericType>::FromString(InString, InExistingValue);
 		if (Result.IsSet())
 		{
-			float Fraction = FMath::GetRangePct(FVector2f(MinValue, MaxValue), Result.GetValue());
+			float Fraction = FMath::GetRangePct(FVector2f(MinValue.Get(), MaxValue.Get()), Result.GetValue());
 			Result = static_cast<NumericType>(Fraction * SliderDistance);
 		}
 		return Result;
 	}
 
-	NumericType MinValue;
-	NumericType MaxValue;
+	TAttribute<NumericType> MinValue;
+	TAttribute<NumericType> MaxValue;
 	float SliderDistance = 100.f;
 };
 
@@ -53,8 +53,8 @@ void SMetaHumanCharacterEditorParametricSpinBox<NumericType>::Construct(const FA
 	OnValueChanged = InArgs._OnValueChanged;
 	OnGetDisplayValue = InArgs._OnGetDisplayValue;
 
-	MinValue = InArgs._MinValue.Get().GetValue();
-	MaxValue = InArgs._MaxValue.Get().GetValue();
+	MinValue = InArgs._MinValue;
+	MaxValue = InArgs._MaxValue;
 
 	InterfaceAttr = MakeShared<TParametricTypeInterface<NumericType>>(MinValue, MaxValue, SliderDistance);
 
@@ -81,8 +81,8 @@ void SMetaHumanCharacterEditorParametricSpinBox<NumericType>::Construct(const FA
 template<typename NumericType>
 float SMetaHumanCharacterEditorParametricSpinBox<NumericType>::GetSliderValue() const
 {
-	float Fraction = FMath::GetRangePct(FVector2f(MinValue, MaxValue), ValueAttribute.Get());
-	return Fraction * SliderDistance;
+	float Fraction = FMath::GetRangePct(FVector2f(MinValue.Get(), MaxValue.Get()), ValueAttribute.Get());
+	return FMath::Clamp(Fraction * SliderDistance, SliderMinValue, SliderMaxValue);
 }
 
 template<typename NumericType>
@@ -92,9 +92,9 @@ void SMetaHumanCharacterEditorParametricSpinBox<NumericType>::OnSliderValueChang
 	if (FMath::Abs(NewValue- PrevValue) > UE_KINDA_SMALL_NUMBER || bCommit)
 	{
 		float Fraction = NewValue / SliderDistance;
-		NumericType OutValue = Fraction * (MaxValue - MinValue) + MinValue;
+		NumericType OutValue = Fraction * (MaxValue.Get() - MinValue.Get()) + MinValue.Get();
 		OnValueChanged.ExecuteIfBound(OutValue, bCommit);
-	}	
+	}
 }
 
 template<typename NumericType>
@@ -113,7 +113,7 @@ template<typename NumericType>
 TOptional<FText> SMetaHumanCharacterEditorParametricSpinBox<NumericType>::GetDisplayText(float Value) const
 {
 	float Fraction = Value / SliderDistance;
-	NumericType OutValue = Fraction * (MaxValue - MinValue) + MinValue;
+	NumericType OutValue = Fraction * (MaxValue.Get() - MinValue.Get()) + MinValue.Get();
 
 	if (OnGetDisplayValue.IsBound())
 	{
@@ -573,8 +573,14 @@ public:
 				.ToolTip(GetToolTipForConstraintName(ConstraintItem->Name))
 				.PinVisibility(InArgs._PinVisibility)
 				.IsEnabled(InArgs._IsEnabled)
-				.MinValue(ConstraintItem->MinMeasurement)
-				.MaxValue(ConstraintItem->MaxMeasurement)
+				.MinValue_Lambda([this]()
+				{
+					return ConstraintItem->MinMeasurement;
+				})
+				.MaxValue_Lambda([this]()
+				{
+					return ConstraintItem->MaxMeasurement;
+				})
 				.TargetMeasurement_Lambda([this]()
 				{
 					return ConstraintItem->TargetMeasurement;
