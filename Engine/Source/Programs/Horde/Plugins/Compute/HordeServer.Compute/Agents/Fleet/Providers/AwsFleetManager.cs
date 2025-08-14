@@ -123,9 +123,16 @@ namespace HordeServer.Agents.Fleet.Providers
 	public sealed class AwsFleetManager : IFleetManager
 	{
 		/// <summary>
-		/// Prefix for signaling that an EC2 instance belong to an agent pool
+		/// EC2 tag prefix signaling an instance belong to agent pool, through pool name
+		/// Deprecated in favor of <see cref="AwsTagPoolId" /> as pool ID is the stable reference to a pool. 
 		/// </summary>
-		public const string PoolTagName = "Horde_Autoscale_Pool";
+		public const string AwsTagPoolName = "Horde_Autoscale_Pool";
+		
+		/// <summary>
+		/// EC2 tag prefix signaling an instance belong to agent pool, through pool ID
+		/// </summary>
+		public const string AwsTagPoolId = "Horde_Autoscale_PoolId";
+		
 		private const string AwsTagPropertyName = "aws-tag";
 
 		/// <summary>
@@ -241,11 +248,12 @@ namespace HordeServer.Agents.Fleet.Providers
 			span.SetAttribute("numAgents", agents.Count);
 			span.SetAttribute("count", count);
 
-			string awsTagProperty = $"{AwsTagPropertyName}={PoolTagName}:{pool.Name}";
+			string awsTagPoolNameProperty = $"{AwsTagPropertyName}={AwsTagPoolName}:{pool.Name}";
+			string awsTagPoolIdProperty = $"{AwsTagPropertyName}={AwsTagPoolId}:{pool.Id.ToString()}";
 
-			// Sort the agents by number of active leases. It's better to shutdown agents currently doing nothing.
+			// Sort the agents by number of active leases. It's better to shut down agents currently doing nothing.
 			List<IAgent> filteredAgents = agents.OrderBy(x => x.Leases.Count).ToList();
-			List<IAgent> agentsWithAwsTags = filteredAgents.Where(x => x.HasProperty(awsTagProperty)).ToList();
+			List<IAgent> agentsWithAwsTags = filteredAgents.Where(x => x.HasProperty(awsTagPoolNameProperty) || x.HasProperty(awsTagPoolIdProperty)).ToList();
 			List<IAgent> agentsLimitedByCount = agentsWithAwsTags.Take(count).ToList();
 
 			span.SetAttribute("agents.num", agents.Count);
@@ -289,14 +297,66 @@ namespace HordeServer.Agents.Fleet.Providers
 		/// <inheritdoc/>
 		public async Task<int> GetNumStoppedInstancesAsync(IPoolConfig pool, CancellationToken cancellationToken)
 		{
-			// Find all instances in the pool
-			DescribeInstancesRequest describeRequest = new();
-			describeRequest.Filters = new List<Filter>();
-			describeRequest.Filters.Add(new Filter("instance-state-name", new List<string> { InstanceStateName.Stopped.Value }));
-			describeRequest.Filters.Add(new Filter("tag:" + PoolTagName, new List<string> { pool.Name }));
-
-			DescribeInstancesResponse describeResponse = await _ec2.DescribeInstancesAsync(describeRequest, cancellationToken);
-			return describeResponse.Reservations.SelectMany(x => x.Instances).Select(x => x.InstanceId).Distinct().Count();
+			return (await GetInstancesInPoolAsync(_ec2, InstanceStateName.Stopped, pool, _tracer, cancellationToken)).Count;
+		}
+		
+		/// <summary>
+		/// Get instances that are part of given Horde agent pool
+		/// </summary>
+		/// <param name="ec2">EC2 client</param>
+		/// <param name="instanceState">Optional instance state to filter on</param>
+		/// <param name="pool">Pool to filter on</param>
+		/// <param name="tracer">Tracer</param>
+		/// <param name="cancellationToken">Cancellation token</param>
+		/// <returns>A list of EC2 instances</returns>
+		public static Task<List<Instance>> GetInstancesInPoolAsync(IAmazonEC2 ec2, InstanceStateName? instanceState, IPoolConfig pool, Tracer tracer, CancellationToken cancellationToken)
+		{
+			return GetInstancesInPoolAsync(ec2, instanceState, pool.Id.ToString(), pool.Name, tracer, cancellationToken);
+		}
+		
+		/// <summary>
+		/// Get instances that are part of given Horde agent pool
+		/// </summary>
+		/// <param name="ec2">EC2 client</param>
+		/// <param name="instanceState">Optional instance state to filter on</param>
+		/// <param name="poolId">Pool ID to filter on</param>
+		/// <param name="poolName">Pool ID to filter on</param>
+		/// <param name="tracer">Tracer</param>
+		/// <param name="cancellationToken">Cancellation token</param>
+		/// <returns>A list of EC2 instances</returns>
+		public static async Task<List<Instance>> GetInstancesInPoolAsync(IAmazonEC2 ec2, InstanceStateName? instanceState, string poolId, string poolName, Tracer tracer, CancellationToken cancellationToken)
+		{
+			using TelemetrySpan span = tracer.StartActiveSpan($"{nameof(AwsFleetManager)}.{nameof(GetInstancesInPoolAsync)}");
+			
+			List<Filter> poolIdFilters = [new Filter($"tag:{AwsTagPoolId}", [poolId])];
+			List<Filter> poolNameFilters = [new Filter($"tag:{AwsTagPoolName}", [poolName])];
+			if (instanceState != null)
+			{
+				poolIdFilters.Add(new Filter("instance-state-name", [instanceState.Value]));
+				poolNameFilters.Add(new Filter("instance-state-name", [instanceState.Value]));
+			}
+			
+			List<Instance> result = [];
+			{
+				// Get matching instances by pool *name*
+				using TelemetrySpan ec2Span = tracer.StartActiveSpan($"DescribeInstances");
+				DescribeInstancesRequest request = new() { Filters = poolNameFilters };
+				DescribeInstancesResponse response = await ec2.DescribeInstancesAsync(request, cancellationToken);
+				result.AddRange(response.Reservations.SelectMany(x => x.Instances));
+				ec2Span.SetAttribute("res.statusCode", (int)response.HttpStatusCode);
+				ec2Span.SetAttribute("res.numReservations", response.Reservations.Count);
+			}
+			{
+				// Get matching instances by pool *ID*
+				using TelemetrySpan ec2Span = tracer.StartActiveSpan($"DescribeInstances");
+				DescribeInstancesRequest request = new() { Filters = poolIdFilters };
+				DescribeInstancesResponse response = await ec2.DescribeInstancesAsync(request, cancellationToken);
+				result.AddRange(response.Reservations.SelectMany(x => x.Instances));
+				ec2Span.SetAttribute("res.statusCode", (int)response.HttpStatusCode);
+				ec2Span.SetAttribute("res.numReservations", response.Reservations.Count);
+			}
+			
+			return result.DistinctBy(x => x.InstanceId).ToList();
 		}
 	}
 }

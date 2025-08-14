@@ -3,6 +3,7 @@
 using System.Net;
 using Amazon.EC2;
 using Amazon.EC2.Model;
+using HordeServer.Agents.Fleet.Providers;
 using Moq;
 
 namespace HordeServer.Tests.Fleet;
@@ -74,8 +75,13 @@ public class FakeAmazonEc2
 		_availabilityZoneCapacity[availabilityZone] = temp;
 	}
 
-	public Instance AddInstance(InstanceState state, InstanceType type,
-		string availabilityZone = AzUsEast1A, DateTime? launchTime = null)
+	public Instance AddInstance(
+		InstanceState state,
+		InstanceType type,
+		string availabilityZone = AzUsEast1A,
+		string? tagPoolId = null,
+		string? tagPoolName = null,
+		DateTime? launchTime = null)
 	{
 		Instance i = new()
 		{
@@ -85,6 +91,14 @@ public class FakeAmazonEc2
 			Placement = new Placement(availabilityZone),
 			LaunchTime = launchTime ?? DateTime.UnixEpoch
 		};
+		if (tagPoolId != null)
+		{
+			i.Tags.Add(new Tag(AwsFleetManager.AwsTagPoolId, tagPoolId));
+		}
+		if (tagPoolName != null)
+		{
+			i.Tags.Add(new Tag(AwsFleetManager.AwsTagPoolName, tagPoolName));
+		}
 		_instances.Add(i.InstanceId, i);
 		return i;
 	}
@@ -102,48 +116,45 @@ public class FakeAmazonEc2
 			InstanceType = i.InstanceType,
 			State = i.State,
 			Placement = i.Placement,
-			LaunchTime = i.LaunchTime
+			LaunchTime = i.LaunchTime,
+			Tags = [..i.Tags]
 		};
 	}
 
 	public int GetStoppedInstanceCount() { return _instances.Values.Count(x => x.State == StateStopped); }
 	public int GetPendingInstanceCount() { return _instances.Values.Count(x => x.State == StatePending); }
 
+	private static bool MatchesFilter(Instance i, Filter f)
+	{
+		if (f.Name == "instance-state-name")
+		{
+			return i.State.Name == f.Values[0];
+		}
+		
+		if (f.Name.StartsWith("tag:", StringComparison.Ordinal))
+		{
+			string key = f.Name["tag:".Length..];
+			Tag? tag = i.Tags.FirstOrDefault(t => String.Equals(t.Key, key, StringComparison.Ordinal));
+			if (tag == null)
+			{
+				return false;
+			}
+			
+			return tag.Value == f.Values[0];
+		}
+		
+		throw new Exception("Unknown filter " + f.Name);
+	}
+	
 	private Task<DescribeInstancesResponse> DescribeInstancesAsync(DescribeInstancesRequest request, CancellationToken cancellationToken)
 	{
-		List<Instance> filteredInstances = new();
-		if (request.Filters.Count > 0)
-		{
-			foreach (Instance i in _instances.Values)
-			{
-				foreach (Filter f in request.Filters)
-				{
-					if (f.Name == "instance-state-name")
-					{
-						if (i.State.Name == f.Values[0])
-						{
-							filteredInstances.Add(i);
-						}
-					}
-					else if (f.Name.StartsWith("tag:", StringComparison.Ordinal))
-					{
-						// TODO: respect tag filtering
-					}
-					else
-					{
-						throw new Exception("Unknown filter " + f.Name);
-					}
-				}
-			}
-		}
-		else
-		{
-			filteredInstances = _instances.Values.ToList();
-		}
+		 List<Instance> filteredInstances = request.Filters.Count > 0
+			? _instances.Values.Where(i => request.Filters.All(f => MatchesFilter(i, f))).ToList()
+			: _instances.Values.ToList();
 
 		return Task.FromResult(new DescribeInstancesResponse
 		{
-			Reservations = new() { new Reservation { Instances = filteredInstances.Select(CopyInstance).ToList() } },
+			Reservations = [new Reservation { Instances = filteredInstances.Select(CopyInstance).ToList() }],
 			HttpStatusCode = HttpStatusCode.OK
 		});
 	}

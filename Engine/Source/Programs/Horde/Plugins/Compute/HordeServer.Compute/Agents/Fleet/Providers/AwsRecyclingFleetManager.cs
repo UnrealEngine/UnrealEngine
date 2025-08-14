@@ -399,20 +399,8 @@ public sealed class AwsRecyclingFleetManager : IFleetManager
 		span.SetAttribute("poolId", pool.Id.ToString());
 
 		// Find pending instances in the correct pool
-		DescribeInstancesRequest request = new()
-		{
-			Filters = new List<Filter>
-			{
-				new("instance-state-name", new List<string> { InstanceStateName.Pending.Value }),
-				new("tag:" + AwsFleetManager.PoolTagName, new List<string> { pool.Name })
-			}
-		};
-		DescribeInstancesResponse response = await _ec2.DescribeInstancesAsync(request, cancellationToken);
-		span.SetAttribute("res.statusCode", (int)response.HttpStatusCode);
-		span.SetAttribute("res.numReservations", response.Reservations.Count);
-
-		List<string> stuckInstanceIds = response.Reservations
-			.SelectMany(x => x.Instances)
+		List<Instance> stuckInstances = await AwsFleetManager.GetInstancesInPoolAsync(_ec2, InstanceStateName.Pending, pool, _tracer, cancellationToken);
+		List<string> stuckInstanceIds = stuckInstances
 			.Where(x => x.LaunchTime < _clock.UtcNow - pendingStateTimeout)
 			.Select(x => x.InstanceId)
 			.ToList();
@@ -438,22 +426,10 @@ public sealed class AwsRecyclingFleetManager : IFleetManager
 		span.SetAttribute("poolId", pool.Id.ToString());
 
 		// Find stopped instances in the correct pool
-		DescribeInstancesRequest request = new()
-		{
-			Filters = new List<Filter>
-			{
-				new("instance-state-name", new List<string> { InstanceStateName.Stopped.Value }),
-				new("tag:" + AwsFleetManager.PoolTagName, new List<string> { pool.Name })
-			}
-		};
-		DescribeInstancesResponse response = await _ec2.DescribeInstancesAsync(request, cancellationToken);
-		span.SetAttribute("res.statusCode", (int)response.HttpStatusCode);
-		span.SetAttribute("res.numReservations", response.Reservations.Count);
+		List<Instance> instances = await AwsFleetManager.GetInstancesInPoolAsync(_ec2, InstanceStateName.Stopped, pool, _tracer, cancellationToken);
 
 		// Group instance objects by availability zone
-		List<IGrouping<string, Instance>> azInstancePairs = response.Reservations
-			.SelectMany(x => x.Instances)
-			.GroupBy(x => x.Placement.AvailabilityZone).ToList();
+		List<IGrouping<string, Instance>> azInstancePairs = instances.GroupBy(x => x.Placement.AvailabilityZone).ToList();
 
 		return azInstancePairs.ToDictionary(x => x.Key, y => y.ToList());
 	}
@@ -469,13 +445,7 @@ public sealed class AwsRecyclingFleetManager : IFleetManager
 	public async Task<int> GetNumStoppedInstancesAsync(IPoolConfig pool, CancellationToken cancellationToken)
 	{
 		// Find all instances in the pool
-		DescribeInstancesRequest describeRequest = new DescribeInstancesRequest();
-		describeRequest.Filters = new List<Filter>();
-		describeRequest.Filters.Add(new Filter("instance-state-name", new List<string> { InstanceStateName.Stopped.Value }));
-		describeRequest.Filters.Add(new Filter("tag:" + AwsFleetManager.PoolTagName, new List<string> { pool.Name }));
-
-		DescribeInstancesResponse describeResponse = await _ec2.DescribeInstancesAsync(describeRequest, cancellationToken);
-		return describeResponse.Reservations.SelectMany(x => x.Instances).Select(x => x.InstanceId).Distinct().Count();
+		return (await AwsFleetManager.GetInstancesInPoolAsync(_ec2, InstanceStateName.Stopped, pool, _tracer, cancellationToken)).Count;
 	}
 
 	private static bool IsResponseSuccessful(AmazonWebServiceResponse response)

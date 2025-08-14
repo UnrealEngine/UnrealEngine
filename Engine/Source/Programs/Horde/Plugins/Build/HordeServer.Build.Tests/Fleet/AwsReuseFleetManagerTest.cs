@@ -2,6 +2,7 @@
 
 using Amazon.EC2;
 using Amazon.EC2.Model;
+using EpicGames.Horde.Agents.Pools;
 using HordeServer.Agents;
 using HordeServer.Agents.Fleet;
 using HordeServer.Agents.Fleet.Providers;
@@ -14,11 +15,14 @@ namespace HordeServer.Tests.Fleet
 	[TestClass]
 	public class AwsReuseFleetManagerTest : BuildTestSetup
 	{
+		private const string PoolId = "test-pool";
+		private const string PoolName = "testPool";
+		
 		[TestMethod]
 		public async Task ExpandOneAgentAsync()
 		{
 			FakeAmazonEc2 ec2 = new();
-			Instance i = ec2.AddInstance(FakeAmazonEc2.StateStopped, InstanceType.M5Large);
+			Instance i = ec2.AddInstance(FakeAmazonEc2.StateStopped, InstanceType.M5Large, tagPoolId: PoolId);
 			ec2.SetCapacity(FakeAmazonEc2.AzUsEast1A, InstanceType.M5Large, 1);
 
 			await ExpandPoolAsync(ec2.Get(), 1, new());
@@ -30,7 +34,7 @@ namespace HordeServer.Tests.Fleet
 		public async Task ExpandWithInstanceTypeChangeAsync()
 		{
 			FakeAmazonEc2 ec2 = new();
-			Instance i = ec2.AddInstance(FakeAmazonEc2.StateStopped, InstanceType.M5Large);
+			Instance i = ec2.AddInstance(FakeAmazonEc2.StateStopped, InstanceType.M5Large, tagPoolName: PoolName);
 			ec2.SetCapacity(FakeAmazonEc2.AzUsEast1A, InstanceType.M54xlarge, 1);
 
 			await ExpandPoolAsync(ec2.Get(), 1, new(new List<string> { InstanceType.M54xlarge }));
@@ -42,7 +46,7 @@ namespace HordeServer.Tests.Fleet
 		{
 			ILogger<AwsReuseFleetManager> logger = ServiceProvider.GetRequiredService<ILogger<AwsReuseFleetManager>>();
 #pragma warning disable CS0618 // Type or member is obsolete
-			IPool pool = await CreatePoolAsync(new PoolConfig { Name = "testPool", EnableAutoscaling = true, MinAgents = 0, NumReserveAgents = 0, SizeStrategy = PoolSizeStrategy.NoOp });
+			IPool pool = await CreatePoolAsync(new PoolConfig { Id = new PoolId(PoolId), Name = PoolName, EnableAutoscaling = true, MinAgents = 0, NumReserveAgents = 0, SizeStrategy = PoolSizeStrategy.NoOp });
 #pragma warning restore CS0618 // Type or member is obsolete
 			AwsReuseFleetManager manager = new(ec2, AgentCollection, settings, Tracer, logger);
 			await manager.ExpandPoolAsync(pool, new List<IAgent>(), numRequestedInstances, CancellationToken.None);

@@ -66,20 +66,7 @@ namespace HordeServer.Agents.Fleet.Providers
 			span.SetAttribute("numAgents", agents.Count);
 			span.SetAttribute("count", requestedInstancesCount);
 
-			DescribeInstancesResponse describeResponse;
-			using (TelemetrySpan describeSpan = _tracer.StartActiveSpan("DescribeInstances"))
-			{
-				// Find stopped instances in the correct pool
-				DescribeInstancesRequest describeRequest = new();
-				describeRequest.Filters = new List<Filter>();
-				describeRequest.Filters.Add(new Filter("instance-state-name", new List<string> { InstanceStateName.Stopped.Value }));
-				describeRequest.Filters.Add(new Filter("tag:" + AwsFleetManager.PoolTagName, new List<string> { pool.Name }));
-				describeResponse = await _ec2.DescribeInstancesAsync(describeRequest, cancellationToken);
-				describeSpan.SetAttribute("res.statusCode", (int)describeResponse.HttpStatusCode);
-				describeSpan.SetAttribute("res.numReservations", describeResponse.Reservations.Count);
-			}
-
-			IEnumerable<Instance> stoppedInstances = describeResponse.Reservations.SelectMany(x => x.Instances);
+			List<Instance> stoppedInstances = await AwsFleetManager.GetInstancesInPoolAsync(_ec2, InstanceStateName.Stopped, pool, _tracer, cancellationToken);
 
 			if (Settings.InstanceTypes is { Count: >= 1 })
 			{
@@ -109,7 +96,7 @@ namespace HordeServer.Agents.Fleet.Providers
 			{
 				// Try to start the given instances
 				StartInstancesRequest startRequest = new();
-				startRequest.InstanceIds.AddRange(describeResponse.Reservations.SelectMany(x => x.Instances).Select(x => x.InstanceId).Take(requestedInstancesCount));
+				startRequest.InstanceIds.AddRange(stoppedInstances.Select(x => x.InstanceId).Take(requestedInstancesCount));
 				int stoppedInstancesCount = startRequest.InstanceIds.Count;
 
 				startSpan.SetAttribute("req.instanceIds", String.Join(",", startRequest.InstanceIds));
@@ -173,14 +160,7 @@ namespace HordeServer.Agents.Fleet.Providers
 		/// <inheritdoc/>
 		public async Task<int> GetNumStoppedInstancesAsync(IPoolConfig pool, CancellationToken cancellationToken)
 		{
-			// Find all instances in the pool
-			DescribeInstancesRequest describeRequest = new DescribeInstancesRequest();
-			describeRequest.Filters = new List<Filter>();
-			describeRequest.Filters.Add(new Filter("instance-state-name", new List<string> { InstanceStateName.Stopped.Value }));
-			describeRequest.Filters.Add(new Filter("tag:" + AwsFleetManager.PoolTagName, new List<string> { pool.Name }));
-
-			DescribeInstancesResponse describeResponse = await _ec2.DescribeInstancesAsync(describeRequest, cancellationToken);
-			return describeResponse.Reservations.SelectMany(x => x.Instances).Select(x => x.InstanceId).Distinct().Count();
+			return (await AwsFleetManager.GetInstancesInPoolAsync(_ec2, InstanceStateName.Stopped, pool, _tracer, cancellationToken)).Count;
 		}
 	}
 }
