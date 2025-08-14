@@ -7,6 +7,8 @@
 #include "Math/Vector.h"
 #include "Math/Quat.h"
 
+#define UE_API LEARNING_API
+
 namespace UE::Learning
 {
 	struct FFrameSet;
@@ -61,48 +63,48 @@ namespace UE::Learning::Random
 	// 
 	/////////////////////////////////////////////////////////
 
-	LEARNING_API uint32 Int(const uint32 State);
+	UE_API uint32 Int(const uint32 State);
 
-	LEARNING_API float Float(const uint32 State);
+	UE_API float Float(const uint32 State);
 
-	LEARNING_API int32 IntInRange(const uint32 State, const int32 Min, const int32 Max);
+	UE_API int32 IntInRange(const uint32 State, const int32 Min, const int32 Max);
 
-	LEARNING_API float Uniform(
+	UE_API float Uniform(
 		const uint32 State,
 		const float Min = 0.0f,
 		const float Max = 1.0f);
 
-	LEARNING_API float Gaussian(
+	UE_API float Gaussian(
 		const uint32 State,
 		const float Mean = 0.0f,
 		const float Std = 1.0f);
 
-	LEARNING_API FVector VectorGaussian(
+	UE_API FVector VectorGaussian(
 		const uint32 State,
 		const FVector Mean = FVector::ZeroVector,
 		const FVector Std = FVector::OneVector);
 
-	LEARNING_API float ClippedGaussian(
+	UE_API float ClippedGaussian(
 		const uint32 State,
 		const float Mean = 0.0f,
 		const float Std = 1.0f,
 		const float Clip = 10.0f);
 
-	LEARNING_API FVector PlanarUniform(
+	UE_API FVector PlanarUniform(
 		const uint32 State,
 		const float Min = 0.0f,
 		const float Max = 1.0f,
 		const FVector Axis0 = FVector::ForwardVector,
 		const FVector Axis1 = FVector::RightVector);
 
-	LEARNING_API FVector PlanarGaussian(
+	UE_API FVector PlanarGaussian(
 		const uint32 State,
 		const float Mean = 0.0f,
 		const float Std = 1.0f,
 		const FVector Axis0 = FVector::ForwardVector,
 		const FVector Axis1 = FVector::RightVector);
 
-	LEARNING_API FVector PlanarClippedGaussian(
+	UE_API FVector PlanarClippedGaussian(
 		const uint32 State,
 		const float Mean = 0.0f,
 		const float Std = 1.0f,
@@ -110,46 +112,46 @@ namespace UE::Learning::Random
 		const FVector Axis0 = FVector::ForwardVector,
 		const FVector Axis1 = FVector::RightVector);
 
-	LEARNING_API FVector PlanarDirection(
+	UE_API FVector PlanarDirection(
 		const uint32 State,
 		const FVector Axis0 = FVector::ForwardVector,
 		const FVector Axis1 = FVector::RightVector);
 
-	LEARNING_API FQuat Rotation(const uint32 Input);
+	UE_API FQuat Rotation(const uint32 Input);
 
-	LEARNING_API void IntArray(
+	UE_API void IntArray(
 		TLearningArrayView<1, uint32> Output,
 		const uint32 State);
 
-	LEARNING_API void IntArray(
+	UE_API void IntArray(
 		TLearningArrayView<1, uint32> Output,
 		const uint32 State,
 		const FIndexSet Indices);
 
-	LEARNING_API void FloatArray(
+	UE_API void FloatArray(
 		TLearningArrayView<1, float> Output,
 		const uint32 State);
 
-	LEARNING_API void UniformArray(
+	UE_API void UniformArray(
 		TLearningArrayView<1, float> Output,
 		const uint32 State,
 		const float Min = 0.0f,
 		const float Max = 1.0f);
 
-	LEARNING_API void GaussianArray(
+	UE_API void GaussianArray(
 		TLearningArrayView<1, float> Output,
 		const uint32 State,
 		const float Mean = 0.0f,
 		const float Std = 1.0f);
 
-	LEARNING_API void ClippedGaussianArray(
+	UE_API void ClippedGaussianArray(
 		TLearningArrayView<1, float> Output,
 		const uint32 State,
 		const float Mean = 0.0f,
 		const float Std = 1.0f,
 		const float Clip = 10.0f);
 
-	LEARNING_API void PlanarClippedGaussianArray(
+	UE_API void PlanarClippedGaussianArray(
 		TLearningArrayView<1, FVector> Output,
 		const uint32 State,
 		const float Mean = 0.0f,
@@ -158,20 +160,20 @@ namespace UE::Learning::Random
 		const FVector Axis0 = FVector::ForwardVector,
 		const FVector Axis1 = FVector::RightVector);
 
-	LEARNING_API void PlanarDirectionArray(
+	UE_API void PlanarDirectionArray(
 		TLearningArrayView<1, FVector> Output,
 		const uint32 State,
 		const FVector Axis0 = FVector::ForwardVector,
 		const FVector Axis1 = FVector::RightVector);
 
-	LEARNING_API void DistributionIndependantNormal(
+	UE_API void DistributionIndependantNormal(
 		TLearningArrayView<1, float> Output,
 		const uint32 State,
 		const TLearningArrayView<1, const float> Mean,
 		const TLearningArrayView<1, const float> LogStd,
 		const float Scale);
 
-	LEARNING_API void DistributionIndependantNormalMasked(
+	UE_API void DistributionIndependantNormalMasked(
 		TLearningArrayView<1, float> Output,
 		const uint32 State,
 		const TLearningArrayView<1, const float> Mean,
@@ -180,39 +182,39 @@ namespace UE::Learning::Random
 		const TLearningArrayView<1, const float> MaskedValues,
 		const float Scale);
 
-	LEARNING_API void DistributionMultinoulli(
+	UE_API void DistributionMultinoulli(
 		TLearningArrayView<1, float> Output,
 		const uint32 State,
 		const TLearningArrayView<1, const float> Logits,
 		const float Scale);
 
-	LEARNING_API void DistributionMultinoulliMasked(
-		TLearningArrayView<1, float> Output,
-		const uint32 State,
-		const TLearningArrayView<1, const float> Logits,
-		const TLearningArrayView<1, const bool> Masked,
-		const float Scale);
-
-	LEARNING_API void DistributionBernoulli(
-		TLearningArrayView<1, float> Output,
-		const uint32 State,
-		const TLearningArrayView<1, const float> Logits,
-		const float Scale);
-
-	LEARNING_API void DistributionBernoulliMasked(
+	UE_API void DistributionMultinoulliMasked(
 		TLearningArrayView<1, float> Output,
 		const uint32 State,
 		const TLearningArrayView<1, const float> Logits,
 		const TLearningArrayView<1, const bool> Masked,
 		const float Scale);
 
-	LEARNING_API void FrameInFrameSet(
+	UE_API void DistributionBernoulli(
+		TLearningArrayView<1, float> Output,
+		const uint32 State,
+		const TLearningArrayView<1, const float> Logits,
+		const float Scale);
+
+	UE_API void DistributionBernoulliMasked(
+		TLearningArrayView<1, float> Output,
+		const uint32 State,
+		const TLearningArrayView<1, const float> Logits,
+		const TLearningArrayView<1, const bool> Masked,
+		const float Scale);
+
+	UE_API void FrameInFrameSet(
 		int32& OutEntryIdx,
 		int32& OutFrameIdx,
 		const FFrameSet& FrameSet,
 		const uint32 State);
 
-	LEARNING_API void FrameInFrameRangeSet(
+	UE_API void FrameInFrameRangeSet(
 		int32& OutEntryIdx,
 		int32& OutRangeIdx,
 		int32& OutRangeFrame,
@@ -226,48 +228,48 @@ namespace UE::Learning::Random
 	// 
 	/////////////////////////////////////////////////////////
 
-	LEARNING_API uint32 SampleInt(uint32& State);
+	UE_API uint32 SampleInt(uint32& State);
 
-	LEARNING_API float SampleFloat(uint32& State);
+	UE_API float SampleFloat(uint32& State);
 
-	LEARNING_API int32 SampleIntInRange(uint32& State, const int32 Min, const int32 Max);
+	UE_API int32 SampleIntInRange(uint32& State, const int32 Min, const int32 Max);
 
-	LEARNING_API float SampleUniform(
+	UE_API float SampleUniform(
 		uint32& State,
 		const float Min = 0.0f,
 		const float Max = 1.0f);
 
-	LEARNING_API float SampleGaussian(
+	UE_API float SampleGaussian(
 		uint32& State,
 		const float Mean = 0.0f,
 		const float Std = 1.0f);
 
-	LEARNING_API FVector SampleVectorGaussian(
+	UE_API FVector SampleVectorGaussian(
 		uint32& State,
 		const FVector Mean = FVector::ZeroVector,
 		const FVector Std = FVector::OneVector);
 
-	LEARNING_API float SampleClippedGaussian(
+	UE_API float SampleClippedGaussian(
 		uint32& State,
 		const float Mean = 0.0f,
 		const float Std = 1.0f,
 		const float Clip = 10.0f);
 
-	LEARNING_API FVector SamplePlanarUniform(
+	UE_API FVector SamplePlanarUniform(
 		uint32& State,
 		const float Min = 0.0f,
 		const float Max = 1.0f,
 		const FVector Axis0 = FVector::ForwardVector,
 		const FVector Axis1 = FVector::RightVector);
 
-	LEARNING_API FVector SamplePlanarGaussian(
+	UE_API FVector SamplePlanarGaussian(
 		uint32& State,
 		const float Mean = 0.0f,
 		const float Std = 1.0f,
 		const FVector Axis0 = FVector::ForwardVector,
 		const FVector Axis1 = FVector::RightVector);
 
-	LEARNING_API FVector SamplePlanarClippedGaussian(
+	UE_API FVector SamplePlanarClippedGaussian(
 		uint32& State,
 		const float Mean = 0.0f,
 		const float Std = 1.0f,
@@ -275,46 +277,46 @@ namespace UE::Learning::Random
 		const FVector Axis0 = FVector::ForwardVector,
 		const FVector Axis1 = FVector::RightVector);
 
-	LEARNING_API FVector SamplePlanarDirection(
+	UE_API FVector SamplePlanarDirection(
 		uint32& State,
 		const FVector Axis0 = FVector::ForwardVector,
 		const FVector Axis1 = FVector::RightVector);
 
-	LEARNING_API FQuat SampleRotation(uint32& State);
+	UE_API FQuat SampleRotation(uint32& State);
 
-	LEARNING_API void SampleIntArray(
+	UE_API void SampleIntArray(
 		TLearningArrayView<1, uint32> Output,
 		uint32& State);
 
-	LEARNING_API void SampleIntArray(
+	UE_API void SampleIntArray(
 		TLearningArrayView<1, uint32> Output,
 		uint32& State,
 		const FIndexSet Indices);
 
-	LEARNING_API void SampleFloatArray(
+	UE_API void SampleFloatArray(
 		TLearningArrayView<1, float> Output,
 		uint32& State);
 
-	LEARNING_API void SampleUniformArray(
+	UE_API void SampleUniformArray(
 		TLearningArrayView<1, float> Output,
 		uint32& State,
 		const float Min = 0.0f,
 		const float Max = 1.0f);
 
-	LEARNING_API void SampleGaussianArray(
+	UE_API void SampleGaussianArray(
 		TLearningArrayView<1, float> Output,
 		uint32& State,
 		const float Mean = 0.0f,
 		const float Std = 1.0f);
 	
-	LEARNING_API void SampleClippedGaussianArray(
+	UE_API void SampleClippedGaussianArray(
 		TLearningArrayView<1, float> Output,
 		uint32& State,
 		const float Mean = 0.0f,
 		const float Std = 1.0f,
 		const float Clip = 10.0f);
 
-	LEARNING_API void SamplePlanarClippedGaussianArray(
+	UE_API void SamplePlanarClippedGaussianArray(
 		TLearningArrayView<1, FVector> Output,
 		uint32& State,
 		const float Mean = 0.0f,
@@ -323,20 +325,20 @@ namespace UE::Learning::Random
 		const FVector Axis0 = FVector::ForwardVector,
 		const FVector Axis1 = FVector::RightVector);
 
-	LEARNING_API void SamplePlanarDirectionArray(
+	UE_API void SamplePlanarDirectionArray(
 		TLearningArrayView<1, FVector> Output,
 		uint32& State,
 		const FVector Axis0 = FVector::ForwardVector,
 		const FVector Axis1 = FVector::RightVector);
 
-	LEARNING_API void SampleDistributionIndependantNormal(
+	UE_API void SampleDistributionIndependantNormal(
 		TLearningArrayView<1, float> Output,
 		uint32& State,
 		const TLearningArrayView<1, const float> Mean,
 		const TLearningArrayView<1, const float> LogStd,
 		const float Scale);
 
-	LEARNING_API void SampleDistributionIndependantNormalMasked(
+	UE_API void SampleDistributionIndependantNormalMasked(
 		TLearningArrayView<1, float> Output,
 		uint32& State,
 		const TLearningArrayView<1, const float> Mean,
@@ -345,42 +347,44 @@ namespace UE::Learning::Random
 		const TLearningArrayView<1, const float> MaskedValues,
 		const float Scale);
 
-	LEARNING_API void SampleDistributionMultinoulli(
+	UE_API void SampleDistributionMultinoulli(
 		TLearningArrayView<1, float> Output,
 		uint32& State,
 		const TLearningArrayView<1, const float> Logits,
 		const float Scale);
 
-	LEARNING_API void SampleDistributionMultinoulliMasked(
-		TLearningArrayView<1, float> Output,
-		uint32& State,
-		const TLearningArrayView<1, const float> Logits,
-		const TLearningArrayView<1, const bool> Masked,
-		const float Scale);
-
-	LEARNING_API void SampleDistributionBernoulli(
-		TLearningArrayView<1, float> Output,
-		uint32& State,
-		const TLearningArrayView<1, const float> Logits,
-		const float Scale);
-
-	LEARNING_API void SampleDistributionBernoulliMasked(
+	UE_API void SampleDistributionMultinoulliMasked(
 		TLearningArrayView<1, float> Output,
 		uint32& State,
 		const TLearningArrayView<1, const float> Logits,
 		const TLearningArrayView<1, const bool> Masked,
 		const float Scale);
 
-	LEARNING_API void SampleFrameInFrameSet(
+	UE_API void SampleDistributionBernoulli(
+		TLearningArrayView<1, float> Output,
+		uint32& State,
+		const TLearningArrayView<1, const float> Logits,
+		const float Scale);
+
+	UE_API void SampleDistributionBernoulliMasked(
+		TLearningArrayView<1, float> Output,
+		uint32& State,
+		const TLearningArrayView<1, const float> Logits,
+		const TLearningArrayView<1, const bool> Masked,
+		const float Scale);
+
+	UE_API void SampleFrameInFrameSet(
 		int32& OutEntryIdx,
 		int32& OutFrameIdx,
 		uint32& State,
 		const FFrameSet& FrameSet);
 
-	LEARNING_API void SampleFrameInFrameRangeSet(
+	UE_API void SampleFrameInFrameRangeSet(
 		int32& OutEntryIdx,
 		int32& OutRangeIdx,
 		int32& OutRangeFrame,
 		uint32& State,
 		const FFrameRangeSet& FrameRangeSet);
 }
+
+#undef UE_API

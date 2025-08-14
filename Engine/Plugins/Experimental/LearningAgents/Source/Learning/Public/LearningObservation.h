@@ -645,7 +645,7 @@ namespace UE::Learning::Observation
 	 * @param SchemaElement				Observation Schema Element
 	 * @param Salt						Hash salt
 	 */
-	LEARNING_API int32 GetSchemaObjectsCompatibilityHash(
+	UE_API int32 GetSchemaObjectsCompatibilityHash(
 		const FSchema& Schema,
 		const FSchemaElement SchemaElement,
 		const int32 Salt = 0x62625165);
@@ -659,7 +659,7 @@ namespace UE::Learning::Observation
 	 * @param SchemaElementB			Second Schema Element
 	 * @returns							true when the schemas are compatible
 	 */
-	LEARNING_API bool AreSchemaObjectsCompatible(
+	UE_API bool AreSchemaObjectsCompatible(
 		const FSchema& SchemaA,
 		const FSchemaElement SchemaElementA,
 		const FSchema& SchemaB,
@@ -694,7 +694,7 @@ namespace UE::Learning::Observation
 	 * @param SchemaElement				Observation Schema Element
 	 * @param NetworkSettings			Network Generation Settings
 	 */
-	LEARNING_API void MakeEncoderNetworkModelBuilderElementFromSchema(
+	UE_API void MakeEncoderNetworkModelBuilderElementFromSchema(
 		NNE::RuntimeBasic::FModelBuilderElement& OutElement,
 		NNE::RuntimeBasic::FModelBuilder& Builder,
 		const FSchema& Schema,
@@ -713,7 +713,7 @@ namespace UE::Learning::Observation
 	 * @param NetworkSettings			Network Generation Settings
 	 * @param Seed						The random seed used in initializing the network weights
 	 */
-	LEARNING_API void GenerateEncoderNetworkFileDataFromSchema(
+	UE_API void GenerateEncoderNetworkFileDataFromSchema(
 		TArray<uint8>& OutFileData,
 		uint32& OutInputSize,
 		uint32& OutOutputSize,
@@ -731,7 +731,7 @@ namespace UE::Learning::Observation
 	 * @param Object					Observation Object
 	 * @param ObjectElement				Observation Object Element
 	 */
-	LEARNING_API void SetVectorFromObject(
+	UE_API void SetVectorFromObject(
 		TLearningArrayView<1, float> OutObservationVector,
 		const FSchema& Schema,
 		const FSchemaElement SchemaElement,
@@ -747,7 +747,7 @@ namespace UE::Learning::Observation
 	 * @param SchemaElement				Observation Schema Element
 	 * @param ObservationVector			Input Observation vector
 	 */
-	LEARNING_API void GetObjectFromVector(
+	UE_API void GetObjectFromVector(
 		FObject& OutObject,
 		FObjectElement& OutObjectElement,
 		const FSchema& Schema,
@@ -764,7 +764,7 @@ namespace UE::Learning::Observation
 	 * @param Schema					Observation Schema
 	 * @param SchemaElement				Observation Schema Element
 	 */
-	LEARNING_API void GetContinuousActionVectorMask(
+	UE_API void GetContinuousActionVectorMask(
 		TLearningArrayView<1, bool> OutObservationVectorMask,
 		const TLearningArrayView<1, const float> InObservationVector,
 		const FSchema& Schema,
@@ -776,7 +776,7 @@ namespace UE::Learning::Observation
 	 * @param OutObservationDistributionMin		Minimum values for observations
 	 * @param OutObservationDistributionMax		Maximum values for observations
 	 */
-	LEARNING_API void InitObservationDistributionMinMax(
+	UE_API void InitObservationDistributionMinMax(
 		TLearningArrayView<1, float> OutObservationDistributionMin,
 		TLearningArrayView<1, float> OutObservationDistributionMax);
 
@@ -790,7 +790,7 @@ namespace UE::Learning::Observation
 	 * @param Schema								Observation Schema
 	 * @param SchemaElement							Observation Schema Element
 	 */
-	LEARNING_API void FitObservationDistributionMinMax(
+	UE_API void FitObservationDistributionMinMax(
 		TLearningArrayView<1, float> InOutObservationDistributionMin,
 		TLearningArrayView<1, float> InOutObservationDistributionMax,
 		const TLearningArrayView<1, const float> InObservationVector,
@@ -806,7 +806,7 @@ namespace UE::Learning::Observation
 	 * @param Schema								Observation Schema
 	 * @param SchemaElement							Observation Schema Element
 	 */
-	LEARNING_API void ClampToObservationDistributionMinMax(
+	UE_API void ClampToObservationDistributionMinMax(
 		TLearningArrayView<1, float> InOutObservationVector,
 		const TLearningArrayView<1, const float> ObservationDistributionMin,
 		const TLearningArrayView<1, const float> ObservationDistributionMax,

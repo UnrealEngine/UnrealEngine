@@ -190,7 +190,7 @@ namespace UE::Learning
 		* @param LogSettings							Logging settings
 		* @returns										Trainer response in case of errors during communication otherwise Success
 		*/
-		LEARNINGTRAINING_API ETrainerResponse Train(
+		UE_API ETrainerResponse Train(
 			IExternalTrainer* ExternalTrainer,
 			FReplayBuffer& ReplayBuffer,
 			FEpisodeBuffer& EpisodeBuffer,

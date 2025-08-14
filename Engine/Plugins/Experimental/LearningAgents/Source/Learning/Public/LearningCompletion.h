@@ -48,14 +48,14 @@ namespace UE::Learning
 		/**
 		* Converts a ECompletionMode into a string.
 		*/
-		LEARNING_API const TCHAR* CompletionModeString(const ECompletionMode Completion);
+		UE_API const TCHAR* CompletionModeString(const ECompletionMode Completion);
 
 		/**
 		* Takes the logical Or of completions. More specifically, if either completion is `Terminated` that 
 		* will be the result of this operator, otherwise either completion being `Truncated` takes priority 
 		* over either being `Running`. Put simply: Terminated > Truncated > Running
 		*/
-		LEARNING_API ECompletionMode Or(const ECompletionMode Lhs, const ECompletionMode Rhs);
+		UE_API ECompletionMode Or(const ECompletionMode Lhs, const ECompletionMode Rhs);
 
 		/**
 		* Set completions for all instances whose episode has reached the max number of steps.
@@ -66,7 +66,7 @@ namespace UE::Learning
 		* @param Instances						Instances to process
 		*
 		*/
-		LEARNING_API void EvaluateEndOfEpisodeCompletions(
+		UE_API void EvaluateEndOfEpisodeCompletions(
 			TLearningArrayView<1, ECompletionMode> OutCompletions,
 			const TLearningArrayView<1, const int32> EpisodeStepNums,
 			const int32 EpisodeMaxStepNum,

@@ -293,7 +293,7 @@ namespace UE::Learning
 		* @param CompletionFunction						Function to run for evaluating completions
 		* @param Instances								Set of instances to gather experience for
 		*/
-		LEARNINGTRAINING_API void GatherExperienceUntilReplayBufferFull(
+		UE_API void GatherExperienceUntilReplayBufferFull(
 			FReplayBuffer& ReplayBuffer,
 			FEpisodeBuffer& EpisodeBuffer,
 			FResetInstanceBuffer& ResetBuffer,

@@ -4,6 +4,8 @@
 
 #include "LearningArray.h"
 
+#define UE_API LEARNING_API
+
 namespace UE::Learning::KMeans
 {
 
@@ -15,7 +17,7 @@ namespace UE::Learning::KMeans
 	* @param Samples			Samples to be clustered of shape (SamplesNum, DimensionNum)
 	* @param Seed				Random Seed
 	*/
-	LEARNING_API void InitCenters(
+	UE_API void InitCenters(
 		TLearningArrayView<2, float> OutCenters,
 		const TLearningArrayView<2, const float> Samples,
 		const uint32 Seed);
@@ -29,7 +31,7 @@ namespace UE::Learning::KMeans
 	* @param bParallelEvaluation	If to allow for multi-threaded evaluation
 	* @param MinParallelBatchSize	Minimum batch size to use for multi-threaded evaluation
 	*/
-	LEARNING_API void UpdateAssignmentsFromCenters(
+	UE_API void UpdateAssignmentsFromCenters(
 		TLearningArrayView<1, int32> OutAssignments,
 		const TLearningArrayView<2, const float> Centers,
 		const TLearningArrayView<2, const float> Samples,
@@ -42,7 +44,7 @@ namespace UE::Learning::KMeans
 	* @param OutAssignmentCounts	Number of samples assigned to each cluster - shape (ClusterNum)
 	* @param Assignments			Index of the cluster assigned to each sample - shape (SamplesNum
 	*/
-	LEARNING_API void CountClusterAssignments(
+	UE_API void CountClusterAssignments(
 		TLearningArrayView<1, int32> OutAssignmentCounts,
 		const TLearningArrayView<1, const int32> Assignments);
 
@@ -54,7 +56,7 @@ namespace UE::Learning::KMeans
 	* @param AssignmentCounts	Number of samples assigned to each cluster - shape (ClusterNum)
 	* @param Samples			Samples to be clustered of shape (SamplesNum, DimensionNum)
 	*/
-	LEARNING_API void UpdateCenters(
+	UE_API void UpdateCenters(
 		TLearningArrayView<2, float> OutCenters,
 		const TLearningArrayView<1, const int32> Assignments,
 		const TLearningArrayView<1, const int32> AssignmentCounts,
@@ -69,7 +71,7 @@ namespace UE::Learning::KMeans
 	* @param Samples			Samples to be clustered of shape (SamplesNum, DimensionNum)
 	* @param Seed				Random Seed
 	*/
-	LEARNING_API void InitBounds(
+	UE_API void InitBounds(
 		TLearningArrayView<2, float> OutMins,
 		TLearningArrayView<2, float> OutMaxs,
 		const TLearningArrayView<2, const float> Samples,
@@ -85,7 +87,7 @@ namespace UE::Learning::KMeans
 	* @param bParallelEvaluation	If to allow for multi-threaded evaluation
 	* @param MinParallelBatchSize	Minimum batch size to use for multi-threaded evaluation
 	*/
-	LEARNING_API void UpdateAssignmentsFromBounds(
+	UE_API void UpdateAssignmentsFromBounds(
 		TLearningArrayView<1, int32> OutAssignments,
 		const TLearningArrayView<2, const float> Mins,
 		const TLearningArrayView<2, const float> Maxs,
@@ -102,7 +104,7 @@ namespace UE::Learning::KMeans
 	* @param AssignmentCounts	Number of samples assigned to each cluster - shape (ClusterNum)
 	* @param Samples			Samples to be clustered of shape (SamplesNum, DimensionNum)
 	*/
-	LEARNING_API void UpdateBounds(
+	UE_API void UpdateBounds(
 		TLearningArrayView<2, float> OutMins,
 		TLearningArrayView<2, float> OutMaxs,
 		const TLearningArrayView<1, const int32> Assignments,
@@ -120,7 +122,7 @@ namespace UE::Learning::KMeans
 	* @param AssignmentCounts			Number of samples assigned to each cluster - shape (ClusterNum)
 	* @param Samples					Samples to be clustered of shape (SamplesNum, DimensionNum)
 	*/
-	LEARNING_API void ComputeClusteredIndex(
+	UE_API void ComputeClusteredIndex(
 		TLearningArrayView<2, float> OutClusteredSamples,
 		TLearningArrayView<1, int32> OutClusterStarts,
 		TLearningArrayView<1, int32> OutClusterLengths,
@@ -129,6 +131,6 @@ namespace UE::Learning::KMeans
 		const TLearningArrayView<1, const int32> Assignments,
 		const TLearningArrayView<1, const int32> AssignmentCounts,
 		const TLearningArrayView<2, const float> Samples);
-
-
 }
+
+#undef UE_API

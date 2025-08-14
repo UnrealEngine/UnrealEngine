@@ -662,7 +662,7 @@ namespace UE::Learning::Action
 	 * @param SchemaElement				Action Schema Element
 	 * @param Salt						Hash salt
 	 */
-	LEARNING_API int32 GetSchemaObjectsCompatibilityHash(
+	UE_API int32 GetSchemaObjectsCompatibilityHash(
 		const FSchema& Schema,
 		const FSchemaElement SchemaElement,
 		const int32 Salt = 0x49710e77);
@@ -676,7 +676,7 @@ namespace UE::Learning::Action
 	 * @param SchemaElementB			Second Schema Element
 	 * @returns							true when the schemas are compatible
 	 */
-	LEARNING_API bool AreSchemaObjectsCompatible(
+	UE_API bool AreSchemaObjectsCompatible(
 		const FSchema& SchemaA,
 		const FSchemaElement SchemaElementA,
 		const FSchema& SchemaB,
@@ -711,7 +711,7 @@ namespace UE::Learning::Action
 	 * @param SchemaElement				Action Schema Element
 	 * @param NetworkSettings			Network Generation Settings
 	 */
-	LEARNING_API void MakeDecoderNetworkModelBuilderElementFromSchema(
+	UE_API void MakeDecoderNetworkModelBuilderElementFromSchema(
 		NNE::RuntimeBasic::FModelBuilderElement& OutElement,
 		NNE::RuntimeBasic::FModelBuilder& Builder,
 		const FSchema& Schema,
@@ -730,7 +730,7 @@ namespace UE::Learning::Action
 	 * @param NetworkSettings			Network Generation Settings
 	 * @param Seed						The random seed used in initializing the network weights
 	 */
-	LEARNING_API void GenerateDecoderNetworkFileDataFromSchema(
+	UE_API void GenerateDecoderNetworkFileDataFromSchema(
 		TArray<uint8>& OutFileData,
 		uint32& OutInputSize,
 		uint32& OutOutputSize,
@@ -750,7 +750,7 @@ namespace UE::Learning::Action
 	 * @param SchemaElement				Action Schema Element
 	 * @param ActionNoiseScale			Scale factor for the noise. Set this to zero to always choose the mean (expected) action.
 	 */
-	LEARNING_API void SampleVectorFromDistributionVector(
+	UE_API void SampleVectorFromDistributionVector(
 		uint32& InOutRandomState,
 		TLearningArrayView<1, float> OutActionVector,
 		const TLearningArrayView<1, const float> ActionDistributionVector,
@@ -768,7 +768,7 @@ namespace UE::Learning::Action
 	 * @param Object					Action Object
 	 * @param ObjectElement				Action Object Element
 	 */
-	LEARNING_API void SetVectorFromObject(
+	UE_API void SetVectorFromObject(
 		TLearningArrayView<1, float> OutActionVector,
 		const FSchema& Schema,
 		const FSchemaElement SchemaElement,
@@ -784,7 +784,7 @@ namespace UE::Learning::Action
 	 * @param SchemaElement				Action Schema Element
 	 * @param ActionVector				Input Action vector
 	 */
-	LEARNING_API void GetObjectFromVector(
+	UE_API void GetObjectFromVector(
 		FObject& OutObject,
 		FObjectElement& OutObjectElement,
 		const FSchema& Schema,
@@ -800,7 +800,7 @@ namespace UE::Learning::Action
 	 * @param Modifier					Action Modifier
 	 * @param ModifierElement			Action Modifier Element
 	 */
-	LEARNING_API void SetVectorFromModifier(
+	UE_API void SetVectorFromModifier(
 		TLearningArrayView<1, float> OutActionModifierVector,
 		const FSchema& Schema,
 		const FSchemaElement SchemaElement,
@@ -816,7 +816,7 @@ namespace UE::Learning::Action
 	 * @param SchemaElement				Action Schema Element
 	 * @param ActionModifierVector		Input Action Modifier vector
 	 */
-	LEARNING_API void GetModifierFromVector(
+	UE_API void GetModifierFromVector(
 		FModifier& OutModifier,
 		FModifierElement& OutModifierElement,
 		const FSchema& Schema,

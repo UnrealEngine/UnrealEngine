@@ -39,7 +39,7 @@ namespace UE::Learning
 		* @param ActionVectors					Action Vectors of shape (StepNum, InstanceNum, ActionVectorDimNum)
 		* @param Instances						Set of instances to run action vectors for
 		*/
-		LEARNING_API void RunPlan(
+		UE_API void RunPlan(
 			TLearningArrayView<2, float> ActionVectorBuffer,
 			const TFunctionRef<void(const FIndexSet Instances)> ResetFunction,
 			const TFunctionRef<void(const FIndexSet Instances)> ActionFunction,
@@ -66,7 +66,7 @@ namespace UE::Learning
 		* @param ActionVectorsLock				Optional lock to use when updating InOutActionVectors
 		* @param bActionVectorsUpdatedFlag		Optional signal to set when updating InOutActionVectors
 		*/
-		LEARNING_API void Plan(
+		UE_API void Plan(
 			TLearningArrayView<2, float> InOutActionVectors,
 			FOptimizationPlannerBuffer& OptimizationPlannerBuffer,
 			IOptimizer& Optimizer,
@@ -110,7 +110,7 @@ namespace UE::Learning
 		* @param ActionVectorsLock				Optional lock to use when updating InOutActionVectors
 		* @param bActionVectorsUpdatedFlag		Optional signal to set when updating InOutActionVectors
 		*/
-		LEARNING_API void PlanWindowed(
+		UE_API void PlanWindowed(
 			TLearningArrayView<2, float> InOutActionVectors,
 			FOptimizationPlannerBuffer& OptimizationPlannerBuffer,
 			IOptimizer& Optimizer,

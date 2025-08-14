@@ -121,40 +121,40 @@ namespace UE::Learning
 	namespace FrameSet
 	{
 		/** Checks if two frame sets are equal */
-		LEARNING_API bool Equal(const FFrameSet& Lhs, const FFrameSet& Rhs);
+		UE_API bool Equal(const FFrameSet& Lhs, const FFrameSet& Rhs);
 
 		/** Computes the union of two frame sets */
-		LEARNING_API void Union(FFrameSet& Out, const FFrameSet& Lhs, const FFrameSet& Rhs);
+		UE_API void Union(FFrameSet& Out, const FFrameSet& Lhs, const FFrameSet& Rhs);
 
 		/** Computes the intersection of two frame sets */
-		LEARNING_API void Intersection(FFrameSet& Out, const FFrameSet& Lhs, const FFrameSet& Rhs);
+		UE_API void Intersection(FFrameSet& Out, const FFrameSet& Lhs, const FFrameSet& Rhs);
 
 		/** Computes the difference of two frame sets */
-		LEARNING_API void Difference(FFrameSet& Out, const FFrameSet& Lhs, const FFrameSet& Rhs);
+		UE_API void Difference(FFrameSet& Out, const FFrameSet& Lhs, const FFrameSet& Rhs);
 
 		/** Computes the entry indices associated with every frame in the set */
-		LEARNING_API void AllFrameEntries(
+		UE_API void AllFrameEntries(
 			TLearningArrayView<1, int32> OutFrameEntries,
 			const FFrameSet& FrameSet);
 
 		/** Computes the frame indices associated with every frame in the set */
-		LEARNING_API void AllFrameIndices(
+		UE_API void AllFrameIndices(
 			TLearningArrayView<1, int32> OutFrameIndices,
 			const FFrameSet& FrameSet);
 
 		/** Computes the sequences associated with every frame in the set */
-		LEARNING_API void AllFrameSequences(
+		UE_API void AllFrameSequences(
 			TLearningArrayView<1, int32> OutFrameSequences,
 			const FFrameSet& FrameSet);
 
 		/** Computes the times associated with every frame in the set */
-		LEARNING_API void AllFrameTimes(
+		UE_API void AllFrameTimes(
 			TLearningArrayView<1, float> OutFrameTimes,
 			const FFrameSet& FrameSet,
 			const float FrameDeltaTime);
 
 		/** Iterates over every frame in the set and calls the provided callback */
-		LEARNING_API void ForEachFrame(
+		UE_API void ForEachFrame(
 			const FFrameSet& FrameSet,
 			const TFunctionRef<void(
 				const int32 TotalFrameIdx,
@@ -162,7 +162,7 @@ namespace UE::Learning
 				const int32 FrameIdx)> Body);
 
 		/** Iterates over every frame in the set in parallel and calls the provided callback */
-		LEARNING_API void ParallelForEachFrame(
+		UE_API void ParallelForEachFrame(
 			const FFrameSet& FrameSet,
 			const TFunctionRef<void(
 				const int32 TotalFrameIdx,

@@ -159,35 +159,35 @@ namespace UE::Learning
 	namespace FrameRangeSet
 	{
 		/** Checks if two frame range sets are equal */
-		LEARNING_API bool Equal(const FFrameRangeSet& Lhs, const FFrameRangeSet& Rhs);
+		UE_API bool Equal(const FFrameRangeSet& Lhs, const FFrameRangeSet& Rhs);
 
 		/** Computes the union of a frame set and frame range set */
-		LEARNING_API void Union(FFrameRangeSet& OutFrameRangeSet, const FFrameSet& FrameSet, const FFrameRangeSet& FrameRangeSet);
+		UE_API void Union(FFrameRangeSet& OutFrameRangeSet, const FFrameSet& FrameSet, const FFrameRangeSet& FrameRangeSet);
 
 		/** Computes the intersection of a frame set and frame range set */
-		LEARNING_API void Intersection(FFrameSet& OutFrameSet, const FFrameSet& FrameSet, const FFrameRangeSet& FrameRangeSet);
+		UE_API void Intersection(FFrameSet& OutFrameSet, const FFrameSet& FrameSet, const FFrameRangeSet& FrameRangeSet);
 
 		/** Computes the difference of a frame set and frame range set */
-		LEARNING_API void Difference(FFrameSet& OutFrameSet, const FFrameSet& FrameSet, const FFrameRangeSet& FrameRangeSet);
+		UE_API void Difference(FFrameSet& OutFrameSet, const FFrameSet& FrameSet, const FFrameRangeSet& FrameRangeSet);
 
 		/** Computes the difference of a frame range set and a frame set */
-		LEARNING_API void Difference(FFrameRangeSet& OutFrameRangeSet, const FFrameRangeSet& FrameRangeSet, const FFrameSet& FrameSet);
+		UE_API void Difference(FFrameRangeSet& OutFrameRangeSet, const FFrameRangeSet& FrameRangeSet, const FFrameSet& FrameSet);
 
 		/** Computes the union of two frame range sets */
-		LEARNING_API void Union(FFrameRangeSet& Out, const FFrameRangeSet& Lhs, const FFrameRangeSet& Rhs);
+		UE_API void Union(FFrameRangeSet& Out, const FFrameRangeSet& Lhs, const FFrameRangeSet& Rhs);
 
 		/** Computes the intersection of two frame range sets */
-		LEARNING_API void Intersection(FFrameRangeSet& Out, const FFrameRangeSet& Lhs, const FFrameRangeSet& Rhs);
+		UE_API void Intersection(FFrameRangeSet& Out, const FFrameRangeSet& Lhs, const FFrameRangeSet& Rhs);
 
 		/** Computes the difference of two frame range sets */
-		LEARNING_API void Difference(FFrameRangeSet& Out, const FFrameRangeSet& Lhs, const FFrameRangeSet& Rhs);
+		UE_API void Difference(FFrameRangeSet& Out, const FFrameRangeSet& Lhs, const FFrameRangeSet& Rhs);
 
 		/**
 		 * Computes the intersection of two frame range sets while recording the flat frame offsets in the lhs and rhs, associated with each range
 		 * that gets added to the output. The OutLhsOffsets and OutRhsOffsets outputs should be pre-allocated to at least the maximum of the
 		 * number of ranges in Lhs and Rhs. Returns the number of ranges in the added to the output frame range set.
 		 */
-		LEARNING_API int32 IntersectionWithOffsets(
+		UE_API int32 IntersectionWithOffsets(
 			FFrameRangeSet& Out, 
 			TLearningArrayView<1, int32> OutLhsOffsets,
 			TLearningArrayView<1, int32> OutRhsOffsets,
@@ -195,76 +195,76 @@ namespace UE::Learning
 			const FFrameRangeSet& Rhs);
 
 		/** Creates a new frame range set with the start of all ranges trimmed by the given number of frames */
-		LEARNING_API void TrimStart(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 TrimFrameNum);
+		UE_API void TrimStart(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 TrimFrameNum);
 
 		/** Creates a new frame range set with the end of all ranges trimmed by the given number of frames */
-		LEARNING_API void TrimEnd(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 TrimFrameNum);
+		UE_API void TrimEnd(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 TrimFrameNum);
 
 		/** Creates a new frame range set with both the start and the end of all ranges trimmed by the given numbers of frames */
-		LEARNING_API void Trim(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 TrimStartFrameNum, const int32 TrimEndFrameNum);
+		UE_API void Trim(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 TrimStartFrameNum, const int32 TrimEndFrameNum);
 
 		/** Creates a new frame range set with the start of all ranges padded by the given number of frames */
-		LEARNING_API void PadStart(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 PadFrameNum);
+		UE_API void PadStart(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 PadFrameNum);
 
 		/** Creates a new frame range set with the end of all ranges padded by the given number of frames */
-		LEARNING_API void PadEnd(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 PadFrameNum);
+		UE_API void PadEnd(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 PadFrameNum);
 
 		/** Creates a new frame range set with both the start and the end of all ranges padded by the given numbers of frames */
-		LEARNING_API void Pad(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 PadStartFrameNum, int32 PadEndFrameNum);
+		UE_API void Pad(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 PadStartFrameNum, int32 PadEndFrameNum);
 
 		/** Creates a new frame range set with just the ranges given by the provided indices */
-		LEARNING_API void GatherRanges(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const FIndexSet Indices);
+		UE_API void GatherRanges(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const FIndexSet Indices);
 
 		/** Makes a Frame Range Set consisting of single-frame ranges from a frame set */
-		LEARNING_API void MakeFromFrameSet(FFrameRangeSet& OutFrameRangeSet, const FFrameSet& FrameSet);
+		UE_API void MakeFromFrameSet(FFrameRangeSet& OutFrameRangeSet, const FFrameSet& FrameSet);
 
 		/** Create a frame set from all of the range starts of a given frame range set */
-		LEARNING_API void MakeFrameSetFromRangeStarts(FFrameSet& OutFrameSet, const FFrameRangeSet& FrameRangeSet);
+		UE_API void MakeFrameSetFromRangeStarts(FFrameSet& OutFrameSet, const FFrameRangeSet& FrameRangeSet);
 
 		/** Create a frame set from all of the range ends of a given frame range set */
-		LEARNING_API void MakeFrameSetFromRangeEnds(FFrameSet& OutFrameSet, const FFrameRangeSet& FrameRangeSet);
+		UE_API void MakeFrameSetFromRangeEnds(FFrameSet& OutFrameSet, const FFrameRangeSet& FrameRangeSet);
 
 		/** Trim a frame range set to just the period of time before the first occurrence of a frame from a given frame set */
-		LEARNING_API void RangesBeforeFrameSet(FFrameRangeSet& OutFrameRangeSet, const FFrameRangeSet& FrameRangeSet, const FFrameSet& FrameSet);
+		UE_API void RangesBeforeFrameSet(FFrameRangeSet& OutFrameRangeSet, const FFrameRangeSet& FrameRangeSet, const FFrameSet& FrameSet);
 
 		/** Trim a frame range set to just the period of time after the first occurrence of a frame from a given frame set */
-		LEARNING_API void RangesAfterFrameSet(FFrameRangeSet& OutFrameRangeSet, const FFrameRangeSet& FrameRangeSet, const FFrameSet& FrameSet);
+		UE_API void RangesAfterFrameSet(FFrameRangeSet& OutFrameRangeSet, const FFrameRangeSet& FrameRangeSet, const FFrameSet& FrameSet);
 
 		/** Computes the entry indices associated with every range in the set */
-		LEARNING_API void AllRangeEntries(
+		UE_API void AllRangeEntries(
 			TLearningArrayView<1, int32> OutRangeEntries,
 			const FFrameRangeSet& FrameRangeSet);
 
 		/** Computes the range indices associated with every range in the set */
-		LEARNING_API void AllRangeIndices(
+		UE_API void AllRangeIndices(
 			TLearningArrayView<1, int32> OutRangeIndices,
 			const FFrameRangeSet& FrameRangeSet);
 
 		/** Computes the sequences associated with every range in the set */
-		LEARNING_API void AllRangeSequences(
+		UE_API void AllRangeSequences(
 			TLearningArrayView<1, int32> OutRangeSequences,
 			const FFrameRangeSet& FrameRangeSet);
 
 		/** Computes the start times associated with every range in the set */
-		LEARNING_API void AllRangeStartTimes(
+		UE_API void AllRangeStartTimes(
 			TLearningArrayView<1, float> OutRangeStartTimes,
 			const FFrameRangeSet& FrameRangeSet,
 			const float FrameDeltaTime);
 
 		/** Computes the end times associated with every range in the set */
-		LEARNING_API void AllRangeEndTimes(
+		UE_API void AllRangeEndTimes(
 			TLearningArrayView<1, float> OutRangeEndTimes,
 			const FFrameRangeSet& FrameRangeSet,
 			const float FrameDeltaTime);
 
 		/** Computes the durations associated with every range in the set */
-		LEARNING_API void AllRangeDurations(
+		UE_API void AllRangeDurations(
 			TLearningArrayView<1, float> OutRangeDurations,
 			const FFrameRangeSet& FrameRangeSet,
 			const float FrameDeltaTime);
 
 		/** Iterates over every range in the set and calls the provided callback */
-		LEARNING_API void ForEachRange(
+		UE_API void ForEachRange(
 			const FFrameRangeSet& FrameRangeSet,
 			const TFunctionRef<void(
 				const int32 TotalRangeIdx,
@@ -272,7 +272,7 @@ namespace UE::Learning
 				const int32 RangeIdx)> Body);
 
 		/** Iterates over every range in the set in parallel and calls the provided callback */
-		LEARNING_API void ParallelForEachRange(
+		UE_API void ParallelForEachRange(
 			const FFrameRangeSet& FrameRangeSet,
 			const TFunctionRef<void(
 				const int32 TotalRangeIdx,

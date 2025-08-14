@@ -207,7 +207,7 @@ namespace UE::Learning
 	* @param MinSliceElementNum		Minimum number of elements to include in each call to Body
 	* @param Body					Callback taking start and stop index slice of Num
 	*/
-	LEARNING_API void SlicedParallelFor(const int32 Num, const int32 MinSliceElementNum, const TFunctionRef<void(const int32 Start, const int32 Length)> Body);
+	UE_API void SlicedParallelFor(const int32 Num, const int32 MinSliceElementNum, const TFunctionRef<void(const int32 Start, const int32 Length)> Body);
 
 	/**
 	* Serialize an integer to bytes

@@ -4,6 +4,8 @@
 
 #include "Logging/LogMacros.h"
 
+#define UE_API LEARNING_API
+
 namespace UE::Learning
 {
 	/**
@@ -19,4 +21,6 @@ namespace UE::Learning
 	};
 }
 
-LEARNING_API DECLARE_LOG_CATEGORY_EXTERN(LogLearning, Log, All);
+UE_API DECLARE_LOG_CATEGORY_EXTERN(LogLearning, Log, All);
+
+#undef UE_API
