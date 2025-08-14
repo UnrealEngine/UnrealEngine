@@ -306,8 +306,6 @@ bool FMaterialInstanceResource::GetParameterValue(EMaterialParameterType Type, c
 	}
 	else if (Type == EMaterialParameterType::Scalar && NumSubsurfaceProfileRT() > 0)
 	{
-		check(Substrate::IsMaterialLayeringSupportEnabled() || ParameterInfo.Association == EMaterialParameterAssociation::GlobalParameter);
-
 		const USubsurfaceProfile* SSProfileOverrideRT = GetSubsurfaceProfileRT();
 		// Substrate general SubsurfaceProfile
 		for (uint32 It = 0, Count = NumSubsurfaceProfileRT(); It < Count; ++It)
@@ -315,6 +313,8 @@ bool FMaterialInstanceResource::GetParameterValue(EMaterialParameterType Type, c
 			const USubsurfaceProfile* SSProfileRT = GetSubsurfaceProfileRT(It);
 			if (ParameterInfo.Name == SubsurfaceProfile::CreateSubsurfaceProfileParameterName(SSProfileRT))
 			{
+				check(Substrate::IsMaterialLayeringSupportEnabled() || ParameterInfo.Association == EMaterialParameterAssociation::GlobalParameter);
+
 				// Set the root material Profile, or the profile overriden by any instances.
 				OutValue = SubsurfaceProfile::GetSubsurfaceProfileId(SSProfileOverrideRT ? SSProfileOverrideRT : SSProfileRT);
 				bResult = true;
