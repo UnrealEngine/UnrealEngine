@@ -33,9 +33,9 @@ namespace ProjectLauncher
 	{
 	public:
 		FValidation() {}
-		FValidation( std::initializer_list<ELauncherProfileValidationErrors::Type> InAssociatedErrors );
-		FValidation( std::initializer_list<ELauncherProfileValidationErrors::Type> InAssociatedErrors, std::initializer_list<FString> InAssociatedCustomErrors );
-		FValidation( std::initializer_list<FString> InAssociatedCustomErrors );
+		UE_API FValidation( std::initializer_list<ELauncherProfileValidationErrors::Type> InAssociatedErrors );
+		UE_API FValidation( std::initializer_list<ELauncherProfileValidationErrors::Type> InAssociatedErrors, std::initializer_list<FString> InAssociatedCustomErrors );
+		UE_API FValidation( std::initializer_list<FString> InAssociatedCustomErrors );
 
 		bool IsSet() const;
 
