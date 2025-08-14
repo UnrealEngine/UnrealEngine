@@ -11,7 +11,6 @@ namespace DisplayClusterConfigurationStrings
 	{
 		namespace preview
 		{
-			static constexpr const TCHAR* PreviewNodeAll = TEXT("All");
 			static constexpr const TCHAR* PreviewNodeNone = TEXT("None");
 		}
 	}

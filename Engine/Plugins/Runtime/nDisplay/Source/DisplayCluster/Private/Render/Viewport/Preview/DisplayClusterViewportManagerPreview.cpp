@@ -19,9 +19,8 @@ FDisplayClusterViewportManagerPreview::FDisplayClusterViewportManagerPreview(con
 	: Configuration(InConfiguration)
 { }
 
-FString FDisplayClusterViewportManagerPreview::GetClusterNodeId(bool& bOutNextLoop) const
+FString FDisplayClusterViewportManagerPreview::GetClusterNodeId() const
 {
-	bOutNextLoop = false;
 	if (const UDisplayClusterConfigurationData* CurrentConfigData = Configuration->GetConfigurationData())
 	{
 		TArray<FString> ExistClusterNodesIDs;
@@ -45,8 +44,10 @@ FString FDisplayClusterViewportManagerPreview::GetClusterNodeId(bool& bOutNextLo
 			// next loop
 			if (!ExistClusterNodesIDs.IsValidIndex(NodeIndex))
 			{
-				bOutNextLoop = true;
 				NodeIndex = 0;
+
+				// When rendering of all nodes in the cluster is complete, generate events for subscribers
+				OnEntireClusterPreviewGenerated.ExecuteIfBound();
 			}
 
 			return ExistClusterNodesIDs[NodeIndex];
@@ -140,8 +141,16 @@ void FDisplayClusterViewportManagerPreview::OnPreviewRenderTick()
 
 	while (ViewportsAmmount > 0)
 	{
-		bool bNextLoop = false;
-		FString CurrentClusterNodeId = GetClusterNodeId(bNextLoop);
+		// The function GetClusterNodeId() returns an empty string if no nodes are found to render.
+		const FString CurrentClusterNodeId = GetClusterNodeId();
+		if (CurrentClusterNodeId.IsEmpty())
+		{
+			// No cluster nodes found.
+			Release();
+
+			return;
+		}
+
 		if (FirstClusterNodeId.IsEmpty())
 		{
 			FirstClusterNodeId = CurrentClusterNodeId;
@@ -161,8 +170,10 @@ void FDisplayClusterViewportManagerPreview::OnPreviewRenderTick()
 			return;
 		}
 
-		if (Configuration->GetClusterNodeId() != CurrentClusterNodeId || !PreviewRenderFrame.IsValid())
+		const FString& CurrentClusterNodeIdCfg = Configuration->GetClusterNodeId();
+		if (CurrentClusterNodeIdCfg != CurrentClusterNodeId || !PreviewRenderFrame.IsValid())
 		{
+			// Initialize new cluster node for render
 			if (!InitializeClusterNodePreview(Configuration->GetRenderFrameSettings().PreviewSettings.EntireClusterPreviewRenderMode, CurrentWorld, CurrentClusterNodeId, nullptr))
 			{
 				// this cluster node cannot be initialized, skip and try the next node
@@ -173,14 +184,9 @@ void FDisplayClusterViewportManagerPreview::OnPreviewRenderTick()
 		// Render viewports
 		ViewportsAmmount = RenderClusterNodePreview(ViewportsAmmount);
 
-		// Update cluster node
-		CurrentClusterNodeId = GetClusterNodeId(bNextLoop);
-
-		if (bNextLoop)
-		{
-			// When rendering of all nodes in the cluster is complete, generate events for subscribers
-			OnEntireClusterPreviewGenerated.ExecuteIfBound();
-		}
+		// Call this function after rendering to immediately perform
+		// OnEntireClusterPreviewGenerated() after rendering of all cluster nodes is complete.
+		GetClusterNodeId();
 	}
 }
 

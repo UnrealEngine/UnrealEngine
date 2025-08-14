@@ -326,7 +326,7 @@ bool ADisplayClusterRootActor::IsPrimaryRootActorForPIE() const
 {
 #if WITH_EDITOR
 	// A preview node must be selected in DCRA so that it can be used in PIE mode
-	if (PreviewNodeId == DisplayClusterConfigurationStrings::gui::preview::PreviewNodeAll || PreviewNodeId == DisplayClusterConfigurationStrings::gui::preview::PreviewNodeNone)
+	if (PreviewNodeId == DisplayClusterConfigurationStrings::gui::preview::PreviewNodeNone)
 	{
 		return false;
 	}

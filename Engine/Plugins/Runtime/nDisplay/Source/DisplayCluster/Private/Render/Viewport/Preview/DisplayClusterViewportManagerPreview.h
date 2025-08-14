@@ -90,7 +90,7 @@ protected:
 	void RenderFrustumPreviewForViewport(IDisplayClusterViewport* InViewport);
 
 	/** Getting the cluster node ID for preview. */
-	FString GetClusterNodeId(bool& bOutNextLoop) const;
+	FString GetClusterNodeId() const;
 
 	/** Render preview frustums. */
 	void RenderPreviewFrustums();

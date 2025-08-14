@@ -375,9 +375,6 @@ bool FDisplayClusterViewportConfiguration::ImplUpdateConfiguration(EDisplayClust
 	FDisplayClusterViewportConfiguration_ICVFX            ConfigurationICVFX(*this);
 	FDisplayClusterViewportConfiguration_Tile             ConfigurationTile(*this);
 
-	// when InClusterNodeId==PreviewNodeAll, means that it is an undefined cluster node
-	const FString ClusterNodeId = InClusterNodeId == DisplayClusterConfigurationStrings::gui::preview::PreviewNodeAll ? TEXT("") : InClusterNodeId;
-
 	if (InViewportNames)
 	{
 		ConfigurationViewportManager.UpdateCustomViewports(*InViewportNames);
@@ -387,9 +384,13 @@ bool FDisplayClusterViewportConfiguration::ImplUpdateConfiguration(EDisplayClust
 	}
 	else
 	{
-		ConfigurationViewportManager.UpdateClusterNodeViewports(ClusterNodeId);
+		// Cluster node should be defined
+		check(!InClusterNodeId.IsEmpty());
+
+		ConfigurationViewportManager.UpdateClusterNodeViewports(InClusterNodeId);
+
 		// Use only valid values of cluster node id
-		SetClusterNodeId(ClusterNodeId);
+		SetClusterNodeId(InClusterNodeId);
 
 	}
 
@@ -406,7 +407,7 @@ bool FDisplayClusterViewportConfiguration::ImplUpdateConfiguration(EDisplayClust
 	if (!InViewportNames)
 	{
 		// Update postprocess for current cluster node
-		ConfigurationPostprocess.UpdateClusterNodePostProcess(ClusterNodeId);
+		ConfigurationPostprocess.UpdateClusterNodePostProcess(InClusterNodeId);
 	}
 
 	FDisplayClusterViewportConfigurationHelpers_RenderFrameSettings::PostUpdateRenderFrameConfiguration(*this);
