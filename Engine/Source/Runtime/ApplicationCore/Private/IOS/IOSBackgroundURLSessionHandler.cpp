@@ -496,11 +496,12 @@ static constexpr NSInteger HTTPStatusCodeErrorServer = 500;
 
 	// Set session to allow cellular and instead control this on NSMutableURLRequest level because this value cannot be changed after session is created.
 	Configuration.allowsCellularAccess = YES;
+	Configuration.allowsExpensiveNetworkAccess = YES;
+	Configuration.allowsConstrainedNetworkAccess = YES;
 
 	Configuration.networkServiceType = bUseForegroundSession ? NSURLNetworkServiceTypeDefault : NSURLNetworkServiceTypeBackground;
 
-	// TODO Is this any use for us? Needs entitlement.
-	//Configuration.multipathServiceType = NSURLSessionMultipathServiceTypeAggregate;
+	Configuration.multipathServiceType = NSURLSessionMultipathServiceTypeAggregate;
 
 	Configuration.HTTPMaximumConnectionsPerHost = _MaximumConnectionsPerHost;
 
@@ -829,6 +830,8 @@ static constexpr NSInteger HTTPStatusCodeErrorServer = 500;
 {
 	NSMutableURLRequest* URLRequest = [NSMutableURLRequest requestWithURL:URL];
 	URLRequest.allowsCellularAccess = self.AllowCellular;
+	URLRequest.allowsConstrainedNetworkAccess = self.AllowCellular;
+	URLRequest.allowsExpensiveNetworkAccess = self.AllowCellular;
 
 	NSURLSessionDownloadTask* Task = [_Session downloadTaskWithRequest:URLRequest];
 	[Task setPriority:Priority];
@@ -1051,7 +1054,8 @@ static constexpr NSInteger HTTPStatusCodeErrorServer = 500;
             }
         }
 #if !UE_BUILD_SHIPPING
-		else {
+		else 
+		{
             UE_DNLD_LOG(@"Response Duration: Not Available");
         }
 #endif
