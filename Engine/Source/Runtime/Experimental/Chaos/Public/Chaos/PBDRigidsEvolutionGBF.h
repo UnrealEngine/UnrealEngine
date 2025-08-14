@@ -273,9 +273,6 @@ namespace Chaos
 		UE_DEPRECATED(5.4, "Use Integrate(Dt)")
 		void Integrate(const TParticleView& InParticles, FReal Dt) { Integrate(Dt); }
 
-		// Internal used only
-		UE_INTERNAL virtual void WaitIntegrationComplete() override;
-
 	protected:
 
 		CHAOS_API void AdvanceOneTimeStepImpl(const FReal Dt, const FSubStepInfo& SubStepInfo);
@@ -299,7 +296,7 @@ namespace Chaos
 		void UpdateCollisionSolverType();
 
 		template <typename LambdaType>
-		void DispatchKinematicTargetsTasks(int32 DispatchBatchIndex, int32 NumParticles, FReal Dt, FReal StepFraction, bool IsLastStep, LambdaType ReturnHandle);
+		void DispatchKinematicTargetsTasks(int32 NumParticles, FReal Dt, FReal StepFraction, bool IsLastStep, LambdaType ReturnHandle);
 
 		FRigidClustering Clustering;
 
@@ -326,6 +323,10 @@ namespace Chaos
 		const TArray<ISimCallbackObject*>* CollisionModifiers;
 
 		FCCDManager CCDManager;
+
+		TArray<UE::Tasks::FTask> IntegrationPendingTasks;
+		TArray<UE::Tasks::FTask> KinematicPendingTasks;
+		UE::Tasks::FTask DirtyParticleTask;
 
 		bool bIsDeterministic;
 

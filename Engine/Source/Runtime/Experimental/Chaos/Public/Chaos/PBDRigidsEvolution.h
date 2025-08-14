@@ -10,10 +10,9 @@
 #include "Chaos/Framework/DebugSubstep.h"
 #include "HAL/Event.h"
 #include "Chaos/PBDJointConstraints.h"
-#include "Chaos/PBDRigidsEvolutionFwd.h"
 #include "Chaos/PBDRigidsSOAs.h"
 #include "Chaos/SpatialAccelerationCollection.h"
-#include "Chaos/TaskDispatcherEvolution.h"
+#include "Chaos/PBDRigidsEvolutionFwd.h"
 #include "Chaos/Island/IslandManager.h"
 #include "Chaos/Island/IslandGroupManager.h"
 #include "Chaos/Defines.h"
@@ -495,27 +494,28 @@ public:
 	}
 
 	template <bool bPersistent>
-	FORCEINLINE_DEBUGGABLE bool IsADisableCluster(TGeometryParticleHandleImp<FReal, 3, bPersistent>& Particle)
+	FORCEINLINE_DEBUGGABLE void DirtyParticle(TGeometryParticleHandleImp<FReal, 3, bPersistent>& Particle, const EPendingSpatialDataOperation Op = EPendingSpatialDataOperation::Update)
 	{
+		ensure(Op != EPendingSpatialDataOperation::Delete); // Don't use the function to delete particles
 		const TPBDRigidParticleHandleImp<FReal, 3, bPersistent>* AsRigid = Particle.CastToRigidParticle();
-		if (AsRigid && AsRigid->Disabled())
+		if(AsRigid && AsRigid->Disabled())
 		{
 			TPBDRigidClusteredParticleHandleImp<FReal, 3, bPersistent>* AsClustered = Particle.CastToClustered();
 
-			if (AsClustered)
+			if(AsClustered)
 			{
 				// For clustered particles, they may appear disabled but they're being driven by an internal (solver-owned) cluster parent.
 				// If this is the case we let the spatial data update with those particles, otherwise skip.
 				// Alternatively, the particle may be being driven by a cluster union. Disabled children of a cluster union should not be added
 				// to the SQ.
 				// #BGTODO consider converting MDisabled into a bitfield for multiple disable types (Disabled, DisabledDriven, etc.)
-				if (FPBDRigidParticleHandle* ClusterParentBase = AsClustered->ClusterIds().Id)
+				if(FPBDRigidParticleHandle* ClusterParentBase = AsClustered->ClusterIds().Id)
 				{
-					if (Chaos::TPBDRigidClusteredParticleHandle<FReal, 3>*ClusterParent = ClusterParentBase->CastToClustered())
+					if(Chaos::TPBDRigidClusteredParticleHandle<FReal, 3>* ClusterParent = ClusterParentBase->CastToClustered())
 					{
-						if (!ClusterParent->InternalCluster())
+						if(!ClusterParent->InternalCluster())
 						{
-							return true;
+							return;
 						}
 
 						// We know we're an internal cluster now. If this was a GC internal proxy, we'd expect the 
@@ -523,81 +523,44 @@ public:
 						// we're in a cluster union.
 						if (ClusterParent->PhysicsProxy() != Particle.PhysicsProxy())
 						{
-							return true;
+							return;
 						}
 					}
 					else
 					{
 						// There's probably no way we get here since if we're clustering the parent should always be a clustered.
 						ensure(false);
-						return true;
+						return;
 					}
 				}
 				else
 				{
 					// Disabled cluster particle that doesn't have a parent cluster. MUST BE IGNORED.
-					return true;
+					return;
 				}
 			}
 			else
 			{
 				// Disabled particles take no immediate part in sim or query so shouldn't be added to the acceleration
-				return true;
+				return;
 			}
 		}
-		return false;
-	}
-
-	template <bool bPersistent>
-	FORCEINLINE_DEBUGGABLE void DirtyParticle(TGeometryParticleHandleImp<FReal, 3, bPersistent>& Particle, const EPendingSpatialDataOperation Op = EPendingSpatialDataOperation::Update)
-	{
-		ensure(Op != EPendingSpatialDataOperation::Delete); // Don't use the function to delete particles
-		
-		if (IsADisableCluster(Particle))
-		{
-			return;
-		}
 
 		//only add to acceleration structure if it has collision
 		if (Particle.HasCollision() || ForceNoCollisionIntoSQ)
 		{
 			//TODO: distinguish between new particles and dirty particles - Adds and updates are treated the same right now
 			const FUniqueIdx UniqueIdx = Particle.UniqueIdx();
-			FPendingSpatialData& PendingData = InternalAccelerationQueue.Add(0, UniqueIdx);
-			PendingData.Operation = Op;
-			PendingData.AccelerationHandle = FAccelerationStructureHandle(Particle);
-			PendingData.SpatialIdx = Particle.SpatialIdx();
+			FPendingSpatialData& SpatialData = InternalAccelerationQueue.FindOrAdd(UniqueIdx);
+			ensure(SpatialData.Operation != EPendingSpatialDataOperation::Delete);
 
+			SpatialData.Operation = Op;
+			SpatialData.AccelerationHandle = FAccelerationStructureHandle(Particle);
+			SpatialData.SpatialIdx = Particle.SpatialIdx();
 
-			FPendingSpatialData& AsyncSpatialData = AsyncAccelerationQueue.FindOrAdd(UniqueIdx);
-			AsyncSpatialData = PendingData;
+			auto& AsyncSpatialData = AsyncAccelerationQueue.FindOrAdd(UniqueIdx);
 			// ensure(AsyncSpatialData.Operation != EPendingSpatialDataOperation::Delete); // TODO: This may be hit: Potentially due to UniqueIdx reuse?
-		}
-	}
-
-	template <bool bPersistent>
-	FORCEINLINE_DEBUGGABLE void DirtyParticleAsync(TGeometryParticleHandleImp<FReal, 3, bPersistent>& Particle, const EPendingSpatialDataOperation Op = EPendingSpatialDataOperation::Update)
-	{
-		ensure(Op != EPendingSpatialDataOperation::Delete); // Don't use the function to delete particles
-
-		if (IsADisableCluster(Particle))
-		{
-			return;
-		}
-
-		//only add to acceleration structure if it has collision
-		if (Particle.HasCollision() || ForceNoCollisionIntoSQ)
-		{
-			//TODO: distinguish between new particles and dirty particles - Adds and updates are treated the same right now
-			const FUniqueIdx UniqueIdx = Particle.UniqueIdx();
-
-
-			FPendingSpatialData& AsyncSpatialData = AsyncAccelerationQueue.FindOrAdd(UniqueIdx);
-			AsyncSpatialData.Operation = Op;
-			AsyncSpatialData.AccelerationHandle = FAccelerationStructureHandle(Particle);
-			AsyncSpatialData.SpatialIdx = Particle.SpatialIdx();
-
-			// ensure(AsyncSpatialData.Operation != EPendingSpatialDataOperation::Delete); // TODO: This may be hit: Potentially due to UniqueIdx reuse?
+			AsyncSpatialData = SpatialData;
 		}
 	}
 
@@ -626,6 +589,7 @@ public:
 	{
 		if (const int32 NumNew = IslandManager.ReserveParticles(Num))
 		{
+			InternalAccelerationQueue.PendingData.Reserve(InternalAccelerationQueue.Num() + NumNew);
 			AsyncAccelerationQueue.PendingData.Reserve(AsyncAccelerationQueue.Num() + NumNew);
 		}
 	}
@@ -870,9 +834,6 @@ public:
 	void SetName(const FString& InName) { EvolutionName = InName; }
 	const FString& GetName() const { return EvolutionName; }
 
-	// Internal used only 
-	UE_INTERNAL virtual void WaitIntegrationComplete() { check(false); };
-
 protected:
 	int32 NumConstraints() const
 	{
@@ -994,12 +955,10 @@ public:
 protected:
 
 	/** Pending operations for the internal acceleration structure */
-	FPendingSpatialInternalDataQueue InternalAccelerationQueue;
-	
+	FPendingSpatialDataQueue InternalAccelerationQueue;
+
 	/** Pending operations for the acceleration structures being rebuilt asynchronously */
 	FPendingSpatialDataQueue AsyncAccelerationQueue;
-
-	Private::FTaskDispatcherEvolution TaskDispatcher;
 
 	/*void SerializePendingMap(FChaosArchive& Ar, TMap<FGeometryParticleHandle*, FPendingSpatialData>& Map)
 	{

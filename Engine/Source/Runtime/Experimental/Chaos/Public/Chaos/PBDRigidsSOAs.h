@@ -826,7 +826,7 @@ public:
 		}
 	}
 
-	void UpdateAllMovingKinematic(const bool bUpdateViews = true)
+	void UpdateAllMovingKinematic()
 	{
 		// moving kinematics are going to a 'reset' mode then a 'none' mode
 		// 'reset' ones need to stay for another frame 
@@ -843,7 +843,7 @@ public:
 				// Particle may not be moving, but its velocity was just changed (to zero), so it
 				// needs to be in a dirty list. Since it are no longer in MovingKinematicsMapArray
 				// we must put it the transient dirty list
-				MarkTransientDirtyParticle(Rigid, bUpdateViews);
+				MarkTransientDirtyParticle(Rigid);
 
 				CheckParticleViewMask(Rigid);
 			}
