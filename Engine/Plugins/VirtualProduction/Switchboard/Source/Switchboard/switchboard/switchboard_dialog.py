@@ -431,7 +431,8 @@ class SwitchboardDialog(QtCore.QObject):
         self.window.multiuser_session_lineEdit.editingFinished.connect(self.on_multiuser_session_lineEdit_editingFinished)
         self.window.slate_line_edit.editingFinished.connect(
             lambda: self._set_slate(self.window.slate_line_edit.text()))
-        self.window.take_spin_box.valueChanged.connect(self._set_take)
+        # Connect to our custom take widget signal
+        self.window.take_spin_box.valueChanged.connect(self._on_take_value_changed)
         self.window.sequence_line_edit.textChanged.connect(self._set_sequence)
         self.level_combo_box.currentIndexChanged.connect(self._on_selected_level_changed)
         self.refresh_levels_button.clicked.connect(self.refresh_levels_incremental)
@@ -1576,6 +1577,12 @@ class SwitchboardDialog(QtCore.QObject):
     def on_multiuser_session_lineEdit_editingFinished(self):
         text = self.window.multiuser_session_lineEdit.text()
         self.set_multiuser_session_name(text)
+
+    def _on_take_value_changed(self, value):
+        ''' This is called when value actually changes (typed input or button clicks)
+        '''
+        if value != self._take:
+            self._set_take(value)
 
     def on_multiuser_session_inc(self):
         '''

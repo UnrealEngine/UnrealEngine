@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from switchboard.device_list_widget import DeviceListWidget
 from switchboard.switchboard_widgets import (ControlQPushButton, FramelessQLineEdit)
+from switchboard.ui.take_spin_box import TakeSpinBox
 
 
 class Ui_switchboard_window(QMainWindow):
@@ -137,15 +138,15 @@ class Ui_switchboard_window(QMainWindow):
 
         self.horizontalLayout.addWidget(self.take_label)
 
-        self.take_spin_box = QSpinBox(self.centralwidget)
+        self.take_spin_box = TakeSpinBox(self.centralwidget)
         self.take_spin_box.setObjectName(u"take_spin_box")
-        sizePolicy3 = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        sizePolicy3 = QSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         sizePolicy3.setHorizontalStretch(0)
         sizePolicy3.setVerticalStretch(0)
         sizePolicy3.setHeightForWidth(self.take_spin_box.sizePolicy().hasHeightForWidth())
         self.take_spin_box.setSizePolicy(sizePolicy3)
         self.take_spin_box.setMinimumSize(QSize(80, 0))
-        self.take_spin_box.setMaximumSize(QSize(16777215, 16777215))
+        self.take_spin_box.setMaximumSize(QSize(80, 16777215))
         self.take_spin_box.setFont(font2)
         self.take_spin_box.setAlignment(Qt.AlignCenter)
         self.take_spin_box.setMinimum(1)
