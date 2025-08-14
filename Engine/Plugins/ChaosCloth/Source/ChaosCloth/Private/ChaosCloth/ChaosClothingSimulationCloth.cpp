@@ -874,7 +874,7 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 	LODIndex = bUseLODIndexOverride && LODData.IsValidIndex(LODIndexOverride) ? LODIndexOverride : Mesh->GetLODIndex();
 
 	// Update reference space transform from the mesh's reference bone transform  TODO: Add override in the style of LODIndexOverride
-	const FRigidTransform3 OldReferenceSpaceTransform = ReferenceSpaceTransform;
+	FRigidTransform3 OldReferenceSpaceTransform = ReferenceSpaceTransform; 
 	ReferenceSpaceTransform = Mesh->GetReferenceBoneTransform();
 	ReferenceSpaceTransform.SetScale3D(FVec3(1.f));
 
@@ -986,6 +986,7 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 		if (bNeedsReset)
 		{
 			// Make sure not to do any pre-sim transform just after a reset
+			OldReferenceSpaceTransform = ReferenceSpaceTransform;
 			OutLinearVelocityScale = FVec3f(1.f);
 			OutAngularVelocityScale = 1.f;
 			OutMaxVelocityScale = 1.f;

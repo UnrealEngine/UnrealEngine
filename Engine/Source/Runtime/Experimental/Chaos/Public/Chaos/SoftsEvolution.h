@@ -5,6 +5,7 @@
 #include "Chaos/ArrayCollection.h"
 #include "Chaos/PBDSoftsEvolutionFwd.h"
 #include "Chaos/PBDSoftsSolverParticles.h"
+#include "Chaos/PerParticleDampVelocity.h"
 #include "Chaos/SoftsEvolutionLinearSystem.h"
 #include "Chaos/SoftsSolverParticlesRange.h"
 #include "Chaos/SoftsSolverCollisionParticles.h"
@@ -12,10 +13,10 @@
 #include "Chaos/VelocityField.h"
 #include "Misc/EnumClassFlags.h"
 
+enum struct EChaosSoftsLocalDampingSpace : uint8;
+
 namespace Chaos::Softs
 {
-
-
 
 enum struct ESolverMode : uint8
 {
@@ -125,7 +126,17 @@ public:
 	int32 GetSoftBodyParticleNum(int32 SoftBodyId) const { return SoftBodies.ParticleRanges[SoftBodyId].GetRangeSize(); }
 	int32 GetSoftBodyGroupId(int32 SoftBodyId) const { return SoftBodies.GroupId[SoftBodyId]; }
 	CHAOS_API void SetSoftBodyProperties(int32 SoftBodyId, const FCollectionPropertyConstFacade& PropertyCollection,
-		const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps);
+		const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
+		const FSolverVec3& ReferenceSpaceLocation,
+		const FSolverVec3& ReferenceSpaceVelocity,
+		const FSolverVec3& ReferenceSpaceAngularVelocity
+	);
+	UE_DEPRECATED(5.6, "Use version with ReferenceSpace parameters. Otherwise, LocalSpace damping with ReferenceBone space will not work correctly.")
+	void SetSoftBodyProperties(int32 SoftBodyId, const FCollectionPropertyConstFacade& PropertyCollection,
+			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps)
+	{
+		SetSoftBodyProperties(SoftBodyId, PropertyCollection, WeightMaps, FSolverVec3(0.f), FSolverVec3(0.f), FSolverVec3(0.f));
+	}
 	// Activating/deactivating Soft Bodies in different groups is threadsafe. Activations within a group is not threadsafe.
 	CHAOS_API void ActivateSoftBody(int32 SoftBodyId, bool bActivate);
 	bool IsSoftBodyActive(int32 SoftBodyId) const { return SoftBodies.Status[SoftBodyId] == FSoftBodies::EStatus::Active; }
@@ -329,7 +340,7 @@ private:
 			TArrayCollection::AddArray(&GroupId);
 			TArrayCollection::AddArray(&ParticleRanges);
 			TArrayCollection::AddArray(&GlobalDampings);
-			TArrayCollection::AddArray(&LocalDampings);
+			TArrayCollection::AddArray(&LocalDamping);
 			TArrayCollection::AddArray(&UsePerParticleDamping);
 			TArrayCollection::AddArray(&LinearSystems);
 
@@ -368,7 +379,7 @@ private:
 		TArrayCollectionArray<uint32> GroupId;
 		TArrayCollectionArray<FSolverParticlesRange> ParticleRanges;
 		TArrayCollectionArray<FSolverReal> GlobalDampings;
-		TArrayCollectionArray<FSolverReal> LocalDampings;
+		TArrayCollectionArray<FPerParticleDampVelocity> LocalDamping;
 		TArrayCollectionArray<bool> UsePerParticleDamping;
 		TArrayCollectionArray<FEvolutionLinearSystem> LinearSystems;
 

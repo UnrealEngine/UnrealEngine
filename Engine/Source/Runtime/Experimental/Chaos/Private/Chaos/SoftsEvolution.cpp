@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Chaos/SoftsEvolution.h"
-#include "Chaos/PerParticleDampVelocity.h"
 #include "Chaos/SoftsEvolutionLinearSystem.h"
 #include "Chaos/PBDFlatWeightMap.h"
 
@@ -22,6 +21,7 @@ namespace EvolutionSoftBodyDefault
 {
 constexpr FSolverReal GlobalDamping = (FSolverReal)0.01;
 constexpr FSolverReal LocalDamping = (FSolverReal)0.;
+constexpr EChaosSoftsLocalDampingSpace LocalDampingSpace = EChaosSoftsLocalDampingSpace::CenterOfMass;
 constexpr bool bUsePerParticleDamping = false;
 }
 
@@ -242,7 +242,7 @@ int32 FEvolution::AddSoftBody(uint32 GroupId, int32 NumParticles, bool bEnable)
 	SoftBodies.Status[SoftBodyId] = FSoftBodies::EStatus::Inactive;
 	SoftBodies.GroupId[SoftBodyId] = GroupId;
 	SoftBodies.GlobalDampings[SoftBodyId] = Private::EvolutionSoftBodyDefault::GlobalDamping;
-	SoftBodies.LocalDampings[SoftBodyId] = Private::EvolutionSoftBodyDefault::LocalDamping;
+	SoftBodies.LocalDamping[SoftBodyId] = FPerParticleDampVelocity(Private::EvolutionSoftBodyDefault::LocalDamping);
 	SoftBodies.UsePerParticleDamping[SoftBodyId] = Private::EvolutionSoftBodyDefault::bUsePerParticleDamping;
 	SoftBodies.PreSubstepParallelInits[SoftBodyId].Reset();
 	SoftBodies.PBDExternalForceRules[SoftBodyId].Reset();
@@ -276,9 +276,12 @@ void FEvolution::RemoveSoftBody(int32 SoftBodyId)
 
 
 void FEvolution::SetSoftBodyProperties(int32 SoftBodyId, const FCollectionPropertyConstFacade& PropertyCollection,
-	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps)
+	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
+	const FSolverVec3& ReferenceSpaceLocation,
+	const FSolverVec3& ReferenceSpaceVelocity,
+	const FSolverVec3& ReferenceSpaceAngularVelocity)
 {
-	SoftBodies.LocalDampings[SoftBodyId] = GetLocalDampingCoefficient(PropertyCollection, Private::EvolutionSoftBodyDefault::LocalDamping);
+	SoftBodies.LocalDamping[SoftBodyId].SetProperties(PropertyCollection, ReferenceSpaceLocation, ReferenceSpaceVelocity, ReferenceSpaceAngularVelocity);
 
 	const FSolverVec2 GlobalDamping = GetWeightedFloatDampingCoefficient(PropertyCollection, Private::EvolutionSoftBodyDefault::GlobalDamping);
 	TConstArrayView<FRealSingle> WeightMap = WeightMaps.FindRef(GetDampingCoefficientString(PropertyCollection, DampingCoefficientName.ToString()));
@@ -455,13 +458,14 @@ void FEvolution::AdvanceOneTimeStepInternal(const FSolverReal Dt, const int32 Ti
 		Context.Init(SolverMode, Dt, NumPBDIterations, bDoNewtonUpdate ? NumNewtonIterations : 0);
 
 		// PreSubstepParallelInits + LocalDamping
-		const bool bDoLocalDamping = SoftBodies.LocalDampings[SoftBodyId] > (FSolverReal)0.;
-		FPerParticleDampVelocity DampVelocityRule(SoftBodies.LocalDampings[SoftBodyId]);
+		FPerParticleDampVelocity& DampVelocityRule = SoftBodies.LocalDamping[SoftBodyId];
+		const bool bDoLocalDampingPositionUpdate = DampVelocityRule.RequiresUpdatePositionBasedState();
+		const bool bDoLocalDamping = DampVelocityRule.IsEnabled();
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FSoftsEvolution_AdvanceOneTimeStepInternal_PreSubstepParallelInits);
 
 			TConstArrayView<ParallelInitFunc> PreSubstepParallelInits(SoftBodies.PreSubstepParallelInits[SoftBodyId]);
-			const int32 NumPreSubstepInits = PreSubstepParallelInits.Num() + (bDoLocalDamping ? 1 : 0);
+			const int32 NumPreSubstepInits = PreSubstepParallelInits.Num() + (bDoLocalDampingPositionUpdate ? 1 : 0);
 			PhysicsParallelFor(NumPreSubstepInits,
 				[this, &PreSubstepParallelInits, &DampVelocityRule, Dt, SoftBodyId, SolverMode](int32 FuncIdx)
 			{
