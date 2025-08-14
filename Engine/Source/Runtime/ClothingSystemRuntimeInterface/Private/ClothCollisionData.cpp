@@ -81,7 +81,7 @@ void FClothCollisionData::AppendUnique(const FClothCollisionData& InOther)
 	SphereConnections.Reserve(SphereConnections.Num() + InOther.SphereConnections.Num());
 	for (int32 SphereConnectionIndex = 0; SphereConnectionIndex < InOther.SphereConnections.Num(); ++SphereConnectionIndex)
 	{
-		FClothCollisionPrim_SphereConnection SphereConnection = SphereConnections[SphereConnectionIndex];
+		FClothCollisionPrim_SphereConnection SphereConnection = InOther.SphereConnections[SphereConnectionIndex];
 		if (OldToNewSphereIndices.IsValidIndex(SphereConnection.SphereIndices[0]) &&
 			OldToNewSphereIndices.IsValidIndex(SphereConnection.SphereIndices[1]))
 		{

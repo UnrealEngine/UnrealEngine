@@ -55,7 +55,10 @@ struct FClothCollisionPrim_SphereConnection
 
 	bool operator==(const FClothCollisionPrim_SphereConnection& Other) const
 	{
-		return SphereIndices[0] == SphereIndices[0] && SphereIndices[1] == SphereIndices[1] && OneSidedPlaneNormal == Other.OneSidedPlaneNormal;
+		return
+			SphereIndices[0] == Other.SphereIndices[0] &&
+			SphereIndices[1] == Other.SphereIndices[1] &&
+			OneSidedPlaneNormal == Other.OneSidedPlaneNormal;
 	}
 
 	UPROPERTY()
