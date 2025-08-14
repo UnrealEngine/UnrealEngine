@@ -45,6 +45,14 @@ namespace UE::Editor::DataStorage
 		return nullptr;
 	}
 
+	void FTedsHierarchyRegistrar::ListHierarchyNames(TFunctionRef<void(const FName& HierarchyName)> Callback) const
+	{
+		for (int32 HierarchyIndex = 0; HierarchyIndex < RegisteredHierarchies.Num(); ++HierarchyIndex)
+		{
+			Callback(RegisteredHierarchies[HierarchyIndex].Name);
+		}
+	}
+
 	FHierarchyHandle FTedsHierarchyRegistrar::RegisterHierarchy(ICoreProvider* InProvider, const FHierarchyRegistrationParams& RegistrationParams)
 	{
 		// Create an access interface

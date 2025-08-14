@@ -1109,6 +1109,11 @@ const UScriptStruct* UEditorDataStorage::GetHierarchyDataColumnType(UE::Editor::
 	return nullptr;
 }
 
+void UEditorDataStorage::ListHierarchyNames(TFunctionRef<void(const FName& HierarchyName)> Callback) const
+{
+	Environment->GetHierarchyRegistrar().ListHierarchyNames(Callback);
+}
+
 void UEditorDataStorage::SetParentRow(UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle, UE::Editor::DataStorage::RowHandle Target,
 	UE::Editor::DataStorage::RowHandle Parent)
 {

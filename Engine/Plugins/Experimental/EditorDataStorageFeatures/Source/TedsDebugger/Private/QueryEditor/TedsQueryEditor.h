@@ -1,13 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
-#include "Widgets/SCompoundWidget.h"
+
+#include "Framework/Views/ITypedTableView.h"
 #include "Templates/SharedPointerFwd.h"
+#include "Widgets/SCompoundWidget.h"
 
 class SDockTab;
 class SWindow;
 
 namespace UE::Editor::DataStorage::Debug::QueryEditor
 {
+	class SHierarchyComboWidget;
+	class SResultsView;
 	class FTedsQueryEditorModel;
 	class SQueryEditorWidget : public SCompoundWidget
 	{
@@ -24,9 +28,20 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		 * Wrapper class for a combo item in the dropdown selection
 		 */
 		struct ColumnComboItem;
+
 	private:
+
+		TSharedRef<SWidget> CreateToolbar();
+		TSharedRef<SWidget> GetViewModesMenuWidget();
+		FText GetCurrentViewModeText() const;
+		static FText GetViewModeAsText(ETableViewMode::Type InViewMode);
+		
+	private:
+		
 		FTedsQueryEditorModel* Model = nullptr;
 		TArray<TSharedPtr<ColumnComboItem>> ComboItems;
+		TSharedPtr<SResultsView> ResultsView;
+		TSharedPtr<SHierarchyComboWidget> HierarchyComboWidget;
 	};
 }
 

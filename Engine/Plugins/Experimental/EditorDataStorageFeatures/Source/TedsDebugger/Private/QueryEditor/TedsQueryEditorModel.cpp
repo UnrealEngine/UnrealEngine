@@ -421,4 +421,20 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 				});
 		}
 	}
+
+	void FTedsQueryEditorModel::SetHierarchy(const FName& InHierarchy)
+	{
+		CurrentHierarchy = InHierarchy;
+		HierarchyChangedDelegate.Broadcast();
+	}
+
+	FName FTedsQueryEditorModel::GetHierarchyName() const
+	{
+		return CurrentHierarchy;
+	}
+
+	FHierarchyHandle FTedsQueryEditorModel::GetHierarchy() const
+	{
+		return EditorDataStorageProvider.FindHierarchyByName(CurrentHierarchy);
+	}
 } // namespace UE::Editor::DataStorage::Debug::QueryEditor

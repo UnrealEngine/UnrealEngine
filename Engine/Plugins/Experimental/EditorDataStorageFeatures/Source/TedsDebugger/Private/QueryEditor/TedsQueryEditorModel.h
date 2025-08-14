@@ -92,8 +92,15 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		const UScriptStruct* GetColumnScriptStruct(FConditionEntryHandle Handle) const;
 		
 		FTedsQueryEditorModel_ModelChanged& GetModelChangedDelegate() { return ModelChangedDelegate; }
+
+		// Separate event for hierarchy changes since those should not refresh the selected operators
+		FTedsQueryEditorModel_ModelChanged& OnHierarchyChanged() { return HierarchyChangedDelegate; }
 		
 		void RegenerateColumnsList();
+
+		void SetHierarchy(const FName& InHierarchy);
+		FName GetHierarchyName() const;
+		FHierarchyHandle GetHierarchy() const;
 	
 	private:
 		
@@ -119,5 +126,9 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		uint64 CurrentVersion = 0;
 		uint64 GeneratedVersion = 0;
 		QueryHandle QueryHandle;
+
+		// The current hierarchy being viewed (only applicable for hierarchy based widgets)
+		FName CurrentHierarchy;
+		FTedsQueryEditorModel_ModelChanged HierarchyChangedDelegate;
 	};
 } // namespace UE::Editor::DataStorage::Debug::QueryEditor

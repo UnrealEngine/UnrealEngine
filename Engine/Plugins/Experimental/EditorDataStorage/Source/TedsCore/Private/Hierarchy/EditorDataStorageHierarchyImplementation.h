@@ -25,6 +25,12 @@ namespace UE::Editor::DataStorage
 		 * Gets an interface to add and remove rows from a hierarchy and walk the hierarchy
 		 */
 		const FTedsHierarchyAccessInterface* GetAccessInterface(FHierarchyHandle) const;
+
+		/**
+		 * Iterate over all registered hierarchyes
+		 */
+		void ListHierarchyNames(TFunctionRef<void(const FName& HierarchyName)> Callback) const;
+		
 	private:
 		void RegisterObservers(ICoreProvider& CoreProvider, const FHierarchyHandle& Handle);
 		void RegisterProcessors(ICoreProvider& CoreProvider, const FHierarchyHandle& Handle);

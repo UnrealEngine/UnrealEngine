@@ -382,7 +382,7 @@ public:
 	virtual UE::Editor::DataStorage::FHierarchyHandle FindHierarchyByName(const FName& Name) const = 0;
 	virtual bool IsValidHierachyHandle(FHierarchyHandle) const = 0;
 
-		// Gets the tag type indicating the row is a child in this hierarchy and thus has a parent
+	// Gets the tag type indicating the row is a child in this hierarchy and thus has a parent
 	virtual const UScriptStruct* GetChildTagType(FHierarchyHandle InHierarchyHandle) const = 0;
 	// Gets the tag type indicating the row is a parent in this hierarchy and thus has a child
 	virtual const UScriptStruct* GetParentTagType(FHierarchyHandle InHierarchyHandle) const = 0;
@@ -390,6 +390,8 @@ public:
 	// and is used internally.  It is the caller's responsibility to provide at least Read access
 	// to this column type in query requirements in order to use the HierarchyAccessInterface on the row
 	virtual const UScriptStruct* GetHierarchyDataColumnType(FHierarchyHandle InHierarchyHandle) const = 0;
+	// List all the currently known hierarchies by name
+	virtual void ListHierarchyNames(TFunctionRef<void(const FName& HierarchyName)> Callback) const = 0;
 
 	// CoreProvider Context API
 	// =========================
