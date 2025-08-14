@@ -65,7 +65,7 @@ private:
 
 	TArray<FName> AllowedVariableTypes;
 
-	/** Runtime Parameter Name property of a State */
+	/** Name and type property handles */
 	TSharedPtr<IPropertyHandle> NamePropertyHandle;
 	TSharedPtr<IPropertyHandle> TypePropertyHandle;
 

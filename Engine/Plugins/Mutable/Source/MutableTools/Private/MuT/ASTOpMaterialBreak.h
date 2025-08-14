@@ -12,7 +12,7 @@ namespace mu
 {
 	struct FProgram;
 
-	/** Parameter operation. */
+	/** Break Material operation. */
 	class ASTOpMaterialBreak final : public ASTOp
 	{
 	public:

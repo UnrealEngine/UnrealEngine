@@ -29,7 +29,7 @@ void FCOVariableCustomzation::CustomizeHeader(TSharedRef<IPropertyHandle> Struct
 	TArray<UObject*> OuterObjects;
 	StructPropertyHandle->GetOuterObjects(OuterObjects);
 
-	if (OuterObjects[0])
+	if (OuterObjects.Num() > 0)
 	{
 		BaseObjectNode = Cast<UCustomizableObjectNode>(OuterObjects[0]->GetTypedOuter(UCustomizableObjectNode::StaticClass()));
 
@@ -92,7 +92,7 @@ FText FCOVariableCustomzation::GetVariableName() const
 void FCOVariableCustomzation::ResetToDefault()
 {
 	NamePropertyHandle->SetValue(FName("NewVar"));
-	TypePropertyHandle->SetValue(AllowedVariableTypes[0]);
+	TypePropertyHandle->SetValue(AllowedVariableTypes.Num() ? AllowedVariableTypes[0] : NAME_None);
 }
 
 
