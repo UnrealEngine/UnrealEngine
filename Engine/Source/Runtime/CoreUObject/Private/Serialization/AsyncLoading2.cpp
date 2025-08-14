@@ -2338,7 +2338,8 @@ struct FPackageImportStore
 
 	FString GetImportName(const FAsyncPackageHeaderData& Header, FPackageObjectIndex GlobalIndex)
 	{
-		const UObject* Import = GetImportObject(Header, GlobalIndex);
+		bool bIsInvalidPackageImport = GlobalIndex.IsPackageImport() && !Header.ImportedPackageIds.IsValidIndex(GlobalIndex.ToPackageImportRef().GetImportedPackageIndex());
+		const UObject* Import = bIsInvalidPackageImport ? nullptr : GetImportObject(Header, GlobalIndex);
 		if (Import)
 		{
 			return Import->GetFName().ToString();
