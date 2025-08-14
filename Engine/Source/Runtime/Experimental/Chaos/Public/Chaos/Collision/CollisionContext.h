@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Chaos/ChaosDebugName.h"
 #include "Chaos/Core.h"
 
 namespace Chaos
@@ -27,6 +28,7 @@ namespace Chaos
 			, bAllowManifoldReuse(true)
 			, bAllowCCD(true)
 			, bAllowMACD(false)
+			, EvolutionName()
 		{
 		}
 
@@ -65,6 +67,13 @@ namespace Chaos
 		// Whether MACD is allowed (disabled for RBAN)
 		bool bAllowMACD;
 
+		// Useful for debugging (esp. PIE client/server)
+		FSharedDebugName EvolutionName;
+
+		const FString& GetName() const
+		{
+			return EvolutionName.Value();
+		}
 	};
 
 	/**

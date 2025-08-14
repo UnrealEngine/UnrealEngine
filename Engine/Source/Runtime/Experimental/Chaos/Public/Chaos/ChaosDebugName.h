@@ -19,6 +19,8 @@ namespace Chaos
 		FSharedDebugName() = default;
 		FSharedDebugName(const FSharedDebugName& Other) = default;
 		FSharedDebugName(FSharedDebugName&& Other) = default;
+		FSharedDebugName& operator=(const FSharedDebugName& Other) = default;
+		FSharedDebugName& operator=(FSharedDebugName&& Other) = default;
 
 		FSharedDebugName(const FString& S);
 		FSharedDebugName(FString&& S);

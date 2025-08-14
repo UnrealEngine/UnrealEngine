@@ -69,6 +69,9 @@ public:
 
 	CHAOS_API virtual ~FPBDCollisionConstraints();
 
+	const FString& GetName() const { return DetectorSettings.GetName(); }
+	void SetName(const FSharedDebugName& InName) { DetectorSettings.EvolutionName = InName; }
+
 	/**
 	 * Whether this container provides constraint handles (simple solvers do not need them)
 	 */

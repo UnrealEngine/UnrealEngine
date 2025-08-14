@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Chaos/Character/CharacterGroundConstraintContainer.h"
+#include "Chaos/ChaosDebugName.h"
 #include "Chaos/PBDCollisionConstraints.h"
 #include "Chaos/PBDRigidClustering.h"
 #include "Chaos/PBDRigidParticles.h"
@@ -831,8 +832,8 @@ public:
 	const TArray<FRemovalData>& GetAllRemovals() { return MAllRemovals; }
 	void ResetAllRemovals() { MAllRemovals.Reset(); }
 
-	void SetName(const FString& InName) { EvolutionName = InName; }
-	const FString& GetName() const { return EvolutionName; }
+	virtual void SetName(const FString& InName) { EvolutionName = FSharedDebugName(InName); }
+	const FString& GetName() const { return EvolutionName.Value(); }
 
 protected:
 	int32 NumConstraints() const
@@ -1030,7 +1031,7 @@ protected:
 	bool bIsReset = false;
 
 	// Useful name for debugging. E.g., Indicates whether we are on client or server
-	FString EvolutionName;
+	FSharedDebugName EvolutionName;
 
 #if CHAOS_EVOLUTION_COLLISION_TESTMODE
 	// Test Mode for Collision issues (resets particle positions every tick for repeatable testing)
