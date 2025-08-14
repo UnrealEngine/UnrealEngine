@@ -266,8 +266,16 @@ bool UAnimNextController::SetTraitPinIndex(FName InNodeName, FName InTraitInstan
 			{
 				// Avoid multiple VM recompilations, for each operation
 				FRigVMControllerCompileBracketScope CompileScope(this);
+				const int32 TraitPinInitialIndex = TraitPin->GetPinIndex();
+				
 				if (RemoveTraitByName(InNodeName, InTraitInstanceName, bSetupUndoRedo, bPrintPythonCommand))
 				{
+					// Adjust indices due to pin removal
+					if (TraitPinInitialIndex > InNewPinIndex)
+					{
+						++InNewPinIndex;
+					}
+					
 					// TOOO zzz : Why TraitName is a string ?
 					if (AddTraitByName(InNodeName, FName(AnimNextTrait->GetTraitName()), InNewPinIndex, TraitDefaultValue, bSetupUndoRedo, bPrintPythonCommand) != NAME_None)
 					{
