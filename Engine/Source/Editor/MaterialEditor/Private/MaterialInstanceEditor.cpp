@@ -72,6 +72,13 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogMaterialInstanceEditor, Log, All);
 
+static TAutoConsoleVariable<bool> CVarEnableTextureValidationInMaterialInstanceEditor(
+	TEXT("r.MaterialEditor.EnableTextureValidation"),
+	true,
+	TEXT("Enables expensive texture validation in the material instance editor.  On by default.  Disable this to improve performance when changing texture paramters on large materials."),
+	ECVF_Default
+);
+
 //////////////////////////////////////////////////////////////////////////
 // SMaterialTreeWidgetItem
 class SMaterialTreeWidgetItem : public SMultiColumnTableRow< TWeakObjectPtr<UMaterialInterface> >
@@ -1370,7 +1377,13 @@ void FMaterialInstanceEditor::NotifyPostChange( const FPropertyChangedEvent& Pro
 		UpdatePropertyWindow();
 	}
 
-	RefreshOnScreenMessages();
+	if (PropertyClass && 
+	   (PropertyClass->GetName() == TEXT("DEditorTextureParameterValue") || 
+		PropertyClass->GetName() == TEXT("DEditorRuntimeVirtualTextureParameterValue") ||
+		PropertyClass->GetName() == TEXT("DEditorSparseVolumeTextureParameterValue")))
+	{
+		RefreshOnScreenTextureWarnings();
+	}
 
 	// something was changed in the material so we need to reflect this in the stats
 	MaterialStatsManager->SignalMaterialChanged();
@@ -1505,11 +1518,13 @@ void FMaterialInstanceEditor::DrawMessages( FViewport* Viewport, FCanvas* Canvas
 	Canvas->PopTransform();
 }
 
-void FMaterialInstanceEditor::RefreshOnScreenMessages()
+void FMaterialInstanceEditor::RefreshOnScreenTextureWarnings()
 {
 	OnScreenMessages.Reset();
 
-	if (MaterialEditorInstance->SourceInstance)
+	const bool bValidateMaterials = CVarEnableTextureValidationInMaterialInstanceEditor.GetValueOnAnyThread();
+
+	if (bValidateMaterials && MaterialEditorInstance->SourceInstance)
 	{
 		UMaterial* BaseMaterial = MaterialEditorInstance->SourceInstance->GetMaterial();
 		if (BaseMaterial)
@@ -1827,7 +1842,7 @@ void FMaterialInstanceEditor::Refresh()
 	
 	UpdatePropertyWindow();
 
-	RefreshOnScreenMessages();
+	RefreshOnScreenTextureWarnings();
 
 	if (Substrate::IsMaterialLayeringSupportEnabled() && SubstrateWidget)
 	{

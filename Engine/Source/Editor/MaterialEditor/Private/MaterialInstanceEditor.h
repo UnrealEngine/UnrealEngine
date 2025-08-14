@@ -213,7 +213,7 @@ private:
 	/** Refreshes the preview asset */
 	void RefreshPreviewAsset();
 
-	void RefreshOnScreenMessages();
+	void RefreshOnScreenTextureWarnings();
 
 	//~ Begin FEditorUndoClient Interface
 	virtual void PostUndo( bool bSuccess ) override;
