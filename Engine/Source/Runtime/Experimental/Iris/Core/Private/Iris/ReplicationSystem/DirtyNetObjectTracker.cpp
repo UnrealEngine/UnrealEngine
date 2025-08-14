@@ -103,7 +103,7 @@ bool FDirtyNetObjectTracker::MarkPushbasedPropertiesDirty(FInternalNetRefIndex O
 			const FReplicationProtocol::FRepIndexToFragmentIndexTable& FragmentIndexTable = Protocol->PushModelOwnerRepIndexToFragmentIndexTable[OwnerIndex];
 			if (RepIndex >= FragmentIndexTable.NumEntries)
 			{
-				ensureMsgf(false, TEXT("Trying to mark invalid property dirty (Could be a disabled property). Invalid memberindex %s : RepIndex [%d][%d]"), *LocalNetRefHandleManager->PrintObjectFromIndex(ObjectIndex), OwnerIndex, RepIndex);
+				UE_LOG(LogIris, Verbose, TEXT("Trying to mark invalid property dirty (Could be a disabled property). Invalid memberindex %s : RepIndex [%d][%d]"), *LocalNetRefHandleManager->PrintObjectFromIndex(ObjectIndex), OwnerIndex, RepIndex);
 				return;
 			}
 			const FReplicationProtocol::FRepIndexToFragmentIndex FragmentIndex = FragmentIndexTable.RepIndexToFragmentIndex[RepIndex];
@@ -120,7 +120,7 @@ bool FDirtyNetObjectTracker::MarkPushbasedPropertiesDirty(FInternalNetRefIndex O
 			const FReplicationStateMemberRepIndexToMemberIndexDescriptor& RepIndexToMemberIndexDescriptor = StateDescriptor->MemberRepIndexToMemberIndexDescriptors[RepIndex];
 			if (RepIndexToMemberIndexDescriptor.MemberIndex == FReplicationStateMemberRepIndexToMemberIndexDescriptor::InvalidEntry)
 			{
-				ensureMsgf(false, TEXT("Trying to mark not existing property dirty. Invalid memberindex %s : RepIndex [%d][%d]"), *LocalNetRefHandleManager->PrintObjectFromIndex(ObjectIndex), OwnerIndex, RepIndex);
+				UE_LOG(LogIris, Verbose, TEXT("Trying to mark not existing property dirty. Invalid memberindex %s : RepIndex [%d][%d]"), *LocalNetRefHandleManager->PrintObjectFromIndex(ObjectIndex), OwnerIndex, RepIndex);
 				return;
 			}
 
