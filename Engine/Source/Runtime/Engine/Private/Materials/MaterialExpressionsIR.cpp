@@ -3316,20 +3316,38 @@ void UMaterialExpressionCustom::Build(MIR::FEmitter& Em)
 	MIR::FFunctionHLSLDesc FuncDesc;
 	FuncDesc.Name = Name;
 	FuncDesc.ReturnType = CustomMaterialOutputTypeToMIR(OutputType);
-	FuncDesc.Code = Code;
+	
+	// Fixup the scene texture identifiers in the source string
+	TArray<int8> SceneTextureInfo;
+	FString FixedCode = UE::MaterialTranslatorUtils::CustomExpressionSceneTextureInputFixup(this, *Code, SceneTextureInfo);
+	FuncDesc.Code = FixedCode;
+	if (FuncDesc.Code.IsEmpty())
+	{
+		FuncDesc.Code = Code;
+	}
 
 	// Turn each expression input into an input-only parameter.
-	for (FCustomInput const& Input : Inputs)
+	for (int32 i = 0; i < Inputs.Num(); ++i)
 	{
-		// Ignore input parameters with "None" name.
+		FCustomInput const& Input = Inputs[i];
+
 		if (Input.InputName.IsNone())
 		{
+			// Ignore this input parameters with "None" name.
 			continue;
 		}
-
+		
 		// Read the input argument
 		InputArgs[FuncDesc.NumInputOnlyParams] = Em.Input(&Input.Input);
 
+		// Is this argument an unused scene texture sample?
+		if (SceneTextureInfo.IsValidIndex(i) && SceneTextureInfo[i] == -1)
+		{
+			// I this parameter samples an unused scene texture, skip the parameter, but still
+			// make sure the scene-texture sample is analyzed.
+			InputArgs[FuncDesc.NumInputOnlyParams] = Em.Nop(InputArgs[FuncDesc.NumInputOnlyParams]);
+		}
+		
 		// Declare an input-only parameter
 		if (!FuncDesc.PushInputOnlyParameter(Input.InputName, InputArgs[FuncDesc.NumInputOnlyParams]->Type))
 		{

@@ -433,6 +433,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			case MIR::VK_PromoteSubstrateParameter: LowerPromoteSubstrateParameter(static_cast<const MIR::FPromoteSubstrateParameter*>(Instr)); break;
 			case MIR::VK_StageSwitch: LowerStageSwitch(static_cast<const MIR::FStageSwitch*>(Instr)); break;
 			case MIR::VK_HardwarePartialDerivative: LowerHardwarePartialDerivative(static_cast<const MIR::FHardwarePartialDerivative*>(Instr)); break;
+			case MIR::VK_Nop: LowerNop(static_cast<const MIR::FNop*>(Instr)); break;
 			case MIR::VK_Call: LowerCall(static_cast<const MIR::FCall*>(Instr)); break;
 			case MIR::VK_CallParameterOutput: LowerCallOutput(static_cast<const MIR::FCallParameterOutput*>(Instr)); break;
 			default: UE_MIR_UNREACHABLE();
@@ -443,10 +444,10 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 
 	void LowerConstant(const MIR::FConstant* Constant)
 	{
-		TOptional<MIR::FPrimitive> checkNoEntry = Constant->Type.AsPrimitive();
-		check(checkNoEntry && checkNoEntry->IsScalar());
+		TOptional<MIR::FPrimitive> Primitive = Constant->Type.AsPrimitive();
+		check(Primitive && Primitive->IsScalar());
 
-		switch (checkNoEntry->ScalarKind)
+		switch (Primitive->ScalarKind)
 		{
 			case MIR::EScalarKind::Bool:
 				Printer << (Constant->Boolean ? TEXTVIEW("true") : TEXTVIEW("false"));
@@ -1843,6 +1844,14 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		{
 			Printer << (StageSwitch->Axis == MIR::EDerivativeAxis::X ? TEXTVIEW("ddx(") : TEXTVIEW("ddy(")) << LowerValue(StageSwitch->Arg) << TEXTVIEW(")");
 		}
+	}
+
+	void LowerNop(const MIR::FNop* Nop)
+	{
+		// NOP instructions are only used to analyze their argument, but have no effect, thus we compile it to a default
+		// value based on its type.
+		checkf(!Nop->Type.IsDouble(), TEXT("NOPs do not support LWC primitive type yet"));
+		Printer << TEXTVIEW("((") << LowerType(Nop->Type) << TEXTVIEW(")0)");
 	}
 
 	void LowerCall(const MIR::FCall* Call)

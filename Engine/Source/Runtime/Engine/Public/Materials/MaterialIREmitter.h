@@ -512,6 +512,11 @@ public:
 	// Note: ValuePerStage must have no more than MIR::NumStages elements.
 	FValueRef StageSwitch(FType Type, TConstArrayView<FValueRef> ValuePerStage);
 
+	// Emits a NOP instruction that behaves as a default value of Arg type, but will still
+	// cause Arg to be analyzed. Use it when you want Arg to be analyzed (to record side effects
+	// on the module), but not evaluated. 
+	FValueRef Nop(FValueRef Arg);
+
 	// Emits a texture gather instruction.
 	// 
 	// @param Texture The texture to sample. Must be of type MIR::FObjectType and represent a valid texture.

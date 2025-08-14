@@ -20,6 +20,7 @@
 namespace UE::Cook { class FCookEventContext; }
 struct FAppendToClassSchemaContext;
 struct FMaterialResourceForCooking;
+class UMaterialExpressionCustom;
 
 namespace UE::MaterialInterface::Private
 {
@@ -96,6 +97,16 @@ namespace UE::MaterialTranslatorUtils
 		bool bHasFrontMaterialExpr,
 		EShaderPlatform Platform,
 		TArray<FString>& OutErrors);
+
+	// Utility function to search for the given HLSL Identifier in a block of Code.  Takes into account comments and quoted text
+	// that should be ignored when searching for identifiers.  Returns the start of the identifier, and the input pointer "Code"
+	// will be advanced to the first non-whitespace, non-comment character after the end of the identifier.  Or null will be
+	// returned if the identifier isn't found.  OutCompoundTokens contain additional tokens if it's part of a compound identifier
+	// separated by periods (for "Identifier.x", OutCompoundTokens would include "x").
+	const TCHAR* FindHlslIdentifierInCode(const TCHAR*& Code, const TCHAR* Identifier, TArray<FStringView>& OutCompoundTokens);
+
+	// Fixup for SceneTexture and UserSceneTexture inputs to custom HLSL. See implementation for more info.
+	FString CustomExpressionSceneTextureInputFixup(const UMaterialExpressionCustom* Custom, const TCHAR* Code, TArray<int8>& OutSceneTextureInfo);
 
 } // namespace UE::MaterialTranslatorUtils
 

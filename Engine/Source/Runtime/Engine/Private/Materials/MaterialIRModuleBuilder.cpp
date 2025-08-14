@@ -665,6 +665,12 @@ struct FMaterialIRModuleBuilderImpl
 				Instr->Next[StageIndex] = Instr->Block[StageIndex] ->Instructions;
 				Instr->Block[StageIndex]->Instructions = Instr;
 
+				//
+				if (Instr->As<MIR::FNop>())
+				{
+					continue;
+				}
+
 				TConstArrayView<MIR::FValue*> Uses = Instr->GetUsesForStage((MIR::EStage)StageIndex);
 				for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
 				{

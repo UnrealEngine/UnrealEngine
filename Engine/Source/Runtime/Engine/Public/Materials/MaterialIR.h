@@ -125,6 +125,7 @@ enum EValueKind
 	VK_PromoteSubstrateParameter,
 	VK_StageSwitch,
 	VK_HardwarePartialDerivative,
+	VK_Nop,
 	VK_Call,
 	VK_CallParameterOutput,
 
@@ -975,6 +976,14 @@ struct FHardwarePartialDerivative : TInstruction<VK_HardwarePartialDerivative, 1
 
 	// The direction of partial derivative
 	EDerivativeAxis Axis;
+};
+
+// A "no operation" instruction is a dummy instruction used to perform analysis on a value (and its dependencies)
+// but not push it to the list of instructions in a block.
+// A NOP instructions should effectively bahave as the default value of Arg type.
+struct FNop : TInstruction<VK_Nop, 1>
+{
+	FValue* Arg;
 };
 
 // Kind of user-specified function.

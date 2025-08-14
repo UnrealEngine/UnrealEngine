@@ -60,6 +60,7 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_PromoteSubstrateParameter: return TEXT("PromoteSubstrateParameter");
 		case VK_StageSwitch: return TEXT("StageSwitch");
 		case VK_HardwarePartialDerivative: return TEXT("HardwarePartialDerivative");
+		case VK_Nop: return TEXT("Nop");
 		case VK_Call: return TEXT("Call");
 		case VK_CallParameterOutput: return TEXT("CallParameterOutput");
 		/* invalid entries */
@@ -124,6 +125,7 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_PromoteSubstrateParameter: return sizeof(FPromoteSubstrateParameter);
 		case VK_StageSwitch: return sizeof(FStageSwitch);
 		case VK_HardwarePartialDerivative: return sizeof(FHardwarePartialDerivative);
+		case VK_Nop: return sizeof(FNop);
 		case VK_Call: return sizeof(FCall);
 		case VK_CallParameterOutput: return sizeof(FCallParameterOutput);
 			/* invalid entries */
@@ -216,11 +218,16 @@ TConstArrayView<FValue*> FValue::GetUses() const
 			return { &This->Arg, FHardwarePartialDerivative::NumStaticUses };
 		}
 
+		case VK_Nop:
+		{
+			auto This = static_cast<const FNop*>(this);
+			return { &This->Arg, FNop::NumStaticUses };
+		}
+
 		case VK_Call:
 		{
 			auto This = static_cast<const FCall*>(this);
 			return { This->Arguments, This->NumArguments };
-
 		}
 
 		case VK_CallParameterOutput:

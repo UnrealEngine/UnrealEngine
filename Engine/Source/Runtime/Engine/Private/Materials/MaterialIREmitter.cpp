@@ -3121,6 +3121,22 @@ FValueRef FEmitter::StageSwitch(FType Type, TConstArrayView<FValueRef> ValuePerS
 	return EmitPrototype(*this, Prototype);
 }
 
+FValueRef FEmitter::Nop(FValueRef Arg)
+{
+	// Nop can only have primitive arguments
+	Arg = CheckIsPrimitive(Arg);
+
+	if (!Arg.IsValid())
+	{
+		return Arg;
+	}
+
+	MIR::FNop Prototype = MakePrototype<MIR::FNop>(Arg->Type);
+	Prototype.Arg = Arg;
+
+	return EmitPrototype(*this, Prototype);
+}
+
 // Maps a sampler type from standard texture (ST) to virtual texture (VT).
 static EMaterialSamplerType PromoteSamplerTypeFromSTtoVT(EMaterialSamplerType InSamplerType)
 {
@@ -3847,7 +3863,7 @@ const FFunction* FEmitter::FunctionHLSL(const FFunctionHLSLDesc& Desc)
 	// Create the new MIR HLSL function instance and set it up
 	FFunctionHLSL* Function = new (FPrivate::Allocate(*this, sizeof(FFunctionHLSL), alignof(FFunctionHLSL))) FFunctionHLSL { Prototype };
 	Function->Name = Module->InternString(Function->Name);
-	Function->Code = Desc.Code;
+	Function->Code = Module->InternString(Desc.Code);
 	Function->Defines = MakeArrayCopy(*this, Desc.Defines);
 	Function->Includes = MakeArrayCopy(*this, Desc.Includes);
 
