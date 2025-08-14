@@ -3,6 +3,7 @@
 #include "MuCOE/CustomizableObjectEditor.h"
 
 #include "CustomizableObjectCompiler.h"
+#include "CustomizableObjectCompileRunnable.h"
 #include "CustomizableObjectEditorModule.h"
 #include "CustomizableObjectEditorPerformanceAnalyzer.h"
 #include "AssetRegistry/ARFilter.h"
@@ -49,6 +50,8 @@
 #include "MuCOE/SCustomizableObjectEditorViewport.h"
 #include "PropertyEditorModule.h"
 #include "ScopedTransaction.h"
+#include "SMutableCodeViewer.h"
+#include "SMutableGraphViewer.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "UObject/EnumProperty.h"
@@ -57,8 +60,9 @@
 #include "Widgets/Input/STextComboBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Notifications/SNotificationList.h"
-#include "SMutableObjectViewer.h"
+#include "MuCO/BoneNames.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
+#include "MuCO/UnrealMutableImageProvider.h"
 #include "MuCOE/CompileRequest.h"
 #include "MuCOE/CustomizableObjectInstanceFactory.h"
 
@@ -473,11 +477,17 @@ void FCustomizableObjectEditor::BindCommands()
 
 	// Debug and options
 	ToolkitCommands->MapAction(
-		Commands.Debug,
-		FExecuteAction::CreateSP(this, &FCustomizableObjectEditor::DebugObject),
+		Commands.GraphViewer,
+		FExecuteAction::CreateSP(this, &FCustomizableObjectEditor::GraphViewer),
 		FCanExecuteAction(),
 		FIsActionChecked());
 
+	ToolkitCommands->MapAction(
+		Commands.CodeViewer,
+		FExecuteAction::CreateSP(this, &FCustomizableObjectEditor::CodeViewer),
+		FCanExecuteAction(),
+		FIsActionChecked());
+	
 	// References
 	ToolkitCommands->MapAction(
 		Commands.CompileGatherReferences,
@@ -1173,7 +1183,45 @@ TSharedRef<SWidget> FCustomizableObjectEditor::GenerateCompileOptionsMenuContent
 	// Debugging options
 	MenuBuilder.BeginSection("Debugger", LOCTEXT("MutableDebugger", "Debugger"));
 	{
-		MenuBuilder.AddMenuEntry(FCustomizableObjectEditorCommands::Get().Debug);
+		// Platform
+		TargetPlatformNames.Empty();
+		
+		if (ITargetPlatformManagerModule* TargetPlatformManager = GetTargetPlatformManager())
+		{
+			const ITargetPlatform* CurrentPlatform = TargetPlatformManager->GetRunningTargetPlatform();
+			for (const ITargetPlatform* Platform : TargetPlatformManager->GetTargetPlatforms())
+			{
+				const TSharedPtr<FString> ThisPlatform = MakeShareable(new FString(Platform->PlatformName()));
+				TargetPlatformNames.Add(ThisPlatform);
+
+				if (Platform == CurrentPlatform)
+				{
+					DebugTargetPlatformName = ThisPlatform;
+				}
+			}
+		}
+		
+		TSharedRef<STextComboBox> DebugPlatformCombo = SNew(STextComboBox)
+			.OptionsSource(&TargetPlatformNames)
+			.InitiallySelectedItem(DebugTargetPlatformName)
+			.OnSelectionChanged(this, &FCustomizableObjectEditor::OnChangeDebugPlatform);
+
+		MenuBuilder.AddWidget(DebugPlatformCombo, LOCTEXT("MutableDebugPlatform", "Target Platform")); 
+
+		MenuBuilder.AddMenuEntry(
+				LOCTEXT("ForceLargeLODBias", "Force a large texture LODBias."),
+				LOCTEXT("ForceLargeLODBiasTooltip", "This is useful to test compilation of special cook modes."),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda([this]() { bDebugForceLargeLODBias = !bDebugForceLargeLODBias; }),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateLambda([this]() { return bDebugForceLargeLODBias; })),
+				NAME_None,
+				EUserInterfaceActionType::ToggleButton
+			);
+		
+		MenuBuilder.AddMenuEntry(FCustomizableObjectEditorCommands::Get().GraphViewer);
+		MenuBuilder.AddMenuEntry(FCustomizableObjectEditorCommands::Get().CodeViewer);
 	}
 	MenuBuilder.EndSection();
 
@@ -1311,12 +1359,138 @@ void FCustomizableObjectEditor::CompileObject(bool bOnlySelectedParameters, bool
 }
 
 
-void FCustomizableObjectEditor::DebugObject() const
+const ITargetPlatform* GetTargetPlatform(const TSharedPtr<FString>& TargetPlatformName)
 {
+	ITargetPlatformManagerModule* TargetPlatformManager = GetTargetPlatformManager();
+	if (!TargetPlatformManager)
+	{
+		return nullptr;
+	}
+
+	for (const ITargetPlatform* Platform : TargetPlatformManager->GetTargetPlatforms())
+	{
+		if (*TargetPlatformName.Get() == Platform->PlatformName())
+		{
+			return Platform;
+		}
+	}
+
+	return nullptr;
+}
+
+
+mu::Ptr<mu::Node> FCustomizableObjectEditor::DebuggerCompile(TSharedPtr<mu::FModel>& Model,
+	TArray<TSoftObjectPtr<const UTexture>>& RuntimeTextures,
+	TArray<FMutableSourceTextureData>& CompilerTextures,
+	TArray<TSoftObjectPtr<const UStreamableRenderAsset>>& RuntimeMeshes,
+	TArray<FMutableSourceMeshData>& CompilerMeshes) const
+{
+	FCompilationOptions CompileOptions = CustomizableObject->GetPrivate()->GetCompileOptions();
+	CompileOptions.TargetPlatform = GetTargetPlatform(DebugTargetPlatformName);
+	CompileOptions.bForceLargeLODBias = bDebugForceLargeLODBias;
+	
+	if (CompileOptions.bForceLargeLODBias)
+	{
+		// Debug compile with many different biases
+		constexpr int32 MaxBias = 15;
+		for (int32 Bias = 0; Bias < MaxBias; ++Bias)
+		{
+			CompileOptions.DebugBias = Bias;
+
+			TSharedRef<FCustomizableObjectCompiler> Compiler = MakeShared<FCustomizableObjectCompiler>();
+			RuntimeTextures.Empty();
+			CompilerTextures.Empty();
+			RuntimeMeshes.Empty();
+			CompilerMeshes.Empty();
+			mu::Ptr<mu::Node> RootNode = Compiler->Export(CustomizableObject, CompileOptions, RuntimeTextures, CompilerTextures, RuntimeMeshes, CompilerMeshes);
+			if (!RootNode)
+			{
+				// TODO: Show errors
+				ensure(false);
+				return nullptr;
+			}
+
+			// Do the compilation to Mutable Code synchronously.
+			TSharedPtr<FCustomizableObjectCompileRunnable> CompileTask = MakeShareable(new FCustomizableObjectCompileRunnable(RootNode, Compiler));
+			CompileTask->Options = CompileOptions;
+			CompileTask->ReferencedTextures = CompilerTextures;
+			CompileTask->ReferencedMeshes = CompilerMeshes;
+			CompileTask->Init();
+			CompileTask->Run();
+		}
+	}
+
+	// Convert from Unreal graph to Mutable graph.
+	TSharedRef<FCustomizableObjectCompiler> Compiler = MakeShared<FCustomizableObjectCompiler>();
+	RuntimeTextures.Empty();
+	CompilerTextures.Empty();
+	RuntimeMeshes.Empty();
+	CompilerMeshes.Empty();
+	mu::Ptr<mu::Node> RootNode = Compiler->Export(CustomizableObject, CompileOptions, RuntimeTextures, CompilerTextures, RuntimeMeshes, CompilerMeshes);
+	if (!RootNode)
+	{
+		// TODO: Show errors
+		ensure(false);
+		return nullptr;
+	}
+
+	// Do the compilation to Mutable Code synchronously.
+	TSharedPtr<FCustomizableObjectCompileRunnable> CompileTask = MakeShareable(new FCustomizableObjectCompileRunnable(RootNode, Compiler));
+	CompileTask->Options = CompileOptions;
+	CompileTask->ReferencedTextures = CompilerTextures;
+	CompileTask->ReferencedMeshes = CompilerMeshes;
+	CompileTask->Init();
+	CompileTask->Run();
+
+	Model = CompileTask->Model;
+	
+	return RootNode;
+}
+
+
+void FCustomizableObjectEditor::GraphViewer() const
+{
+	TSharedPtr<mu::FModel> Model;
+	TArray<TSoftObjectPtr<const UTexture>> RuntimeTextures;
+	TArray<FMutableSourceTextureData> CompilerTextures;
+	TArray<TSoftObjectPtr<const UStreamableRenderAsset>> RuntimeMeshes;
+	TArray<FMutableSourceMeshData> CompilerMeshes;
+
+	mu::Ptr<mu::Node> RootNode = DebuggerCompile(Model, RuntimeTextures, CompilerTextures, RuntimeMeshes, CompilerMeshes);
+	
 	const TSharedPtr<SDockTab> NewMutableObjectTab = SNew(SDockTab)
-	.Label(FText::FromString(TEXT("Debugger")))
+	.Label(LOCTEXT("GraphViewer", "Graph Viewer"))
 	[
-		SNew(SMutableObjectViewer, CustomizableObject)
+		SNew(SMutableGraphViewer, RootNode)
+		.ReferencedRuntimeTextures(RuntimeTextures)
+		.ReferencedCompileTextures(CompilerTextures)
+		.ReferencedRuntimeMeshes(RuntimeMeshes)
+		.ReferencedCompileMeshes(CompilerMeshes)
+	];
+	
+	// Spawn the debugger tab alongside the Graph Tab 
+	TabManager->InsertNewDocumentTab(GraphTabId, FTabManager::ESearchPreference::PreferLiveTab, NewMutableObjectTab.ToSharedRef());
+}
+
+
+void FCustomizableObjectEditor::CodeViewer() const
+{
+	TSharedPtr<mu::FModel> Model;
+	TArray<TSoftObjectPtr<const UTexture>> RuntimeTextures;
+	TArray<FMutableSourceTextureData> CompilerTextures;
+	TArray<TSoftObjectPtr<const UStreamableRenderAsset>> RuntimeMeshes;
+	TArray<FMutableSourceMeshData> CompilerMeshes;
+
+	mu::Ptr<mu::Node> RootNode = DebuggerCompile(Model, RuntimeTextures, CompilerTextures, RuntimeMeshes, CompilerMeshes);
+	
+	const TSharedRef<FBoneNames> BoneNames = MakeShared<FBoneNames>(*CustomizableObject->GetPrivate()->GetModelResources());
+	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider = MakeShared<FUnrealMutableResourceProvider>(BoneNames);
+	
+	const TSharedPtr<SDockTab> NewMutableObjectTab = SNew(SDockTab)
+	.Label(LOCTEXT("CodeViewer", "Code Viewer"))
+	[
+		SNew(SMutableCodeViewer, *CustomizableObject, *PreviewInstance, Model)
+		.ExternalResourceProvider(ExternalResourceProvider)
 	];
 	
 	// Spawn the debugger tab alongside the Graph Tab 
@@ -1768,6 +1942,12 @@ void FCustomizableObjectEditor::OnCustomizableObjectStatusChanged(FCustomizableO
 			ICustomizableObjectEditorModulePrivate::GetChecked().EnqueueCompileRequest(CompileRequest);
 		}
 	}
+}
+
+
+void FCustomizableObjectEditor::OnChangeDebugPlatform(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo)
+{
+	DebugTargetPlatformName = NewSelection;
 }
 
 #undef LOCTEXT_NAMESPACE

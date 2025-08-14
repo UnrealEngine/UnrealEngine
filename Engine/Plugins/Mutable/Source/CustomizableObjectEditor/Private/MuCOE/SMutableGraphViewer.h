@@ -31,10 +31,7 @@ public:
 
 	// SWidget interface
 	SLATE_BEGIN_ARGS(SMutableGraphViewer) {}
-
-	/** User-visible tag to indentify the source of the data shown. */
-	SLATE_ARGUMENT(FString, DataTag)
-
+		
 	SLATE_ARGUMENT(TArray<TSoftObjectPtr<const UTexture>>, ReferencedRuntimeTextures)
 	SLATE_ARGUMENT(TArray<FMutableSourceTextureData>, ReferencedCompileTextures)
 	SLATE_ARGUMENT(TArray<TSoftObjectPtr<const UStreamableRenderAsset>>, ReferencedRuntimeMeshes)
@@ -49,10 +46,6 @@ public:
 	virtual FString GetReferencerName() const override;
 
 private:
-
-	/** Tag for the user to identify the data being shown. */
-	FString DataTag;
-
 	/** The Mutable Graph to show, represented by its root. */
 	mu::NodePtr RootNode;
 

@@ -178,7 +178,7 @@ void SMutableMeshViewer::Construct(const FArguments& InArgs)
 	ChildSlot
 	[
 		SNew(SSplitter)
-
+		.Orientation(Orient_Vertical)
 		+ SSplitter::Slot()
 		.Value(TablesSplitterValue)
 		[
@@ -282,8 +282,11 @@ TSharedRef<SWidget> SMutableMeshViewer::GenerateDataTableSlates()
 	const FText MeshIdPrefixTitle = LOCTEXT("MeshIdPrefixTitle", "Mesh ID prefix : ");
 	const FText MeshFlagsTitle = LOCTEXT("MeshFlagsTitle", "Mesh flags : ");
 	const FText BuffersTitle = LOCTEXT("BuffersTitle", "Buffers");
-	
-	return SNew(SScrollBox)
+
+	return SNew(SSplitter)
+	+ SSplitter::Slot()
+	[
+		 SNew(SScrollBox)
 		+ SScrollBox::Slot()
 		[
 			SNew(SVerticalBox)
@@ -498,6 +501,15 @@ TSharedRef<SWidget> SMutableMeshViewer::GenerateDataTableSlates()
 					.OnGenerateRow(this, &SMutableMeshViewer::GenerateTagRow)
 				]
 			// ---------------------------------
+		]
+	]
+	
+	+ SSplitter::Slot()
+	[
+		SNew(SScrollBox)
+	   + SScrollBox::Slot()
+		[
+			SNew(SVerticalBox)
 
 			// UVs
 			+SVerticalBox::Slot()
@@ -519,7 +531,8 @@ TSharedRef<SWidget> SMutableMeshViewer::GenerateDataTableSlates()
 					.UVLayout(this, &SMutableMeshViewer::GetUVs)
 			]
 			// ---------------------------------
-		];
+		]
+	];
 }
 
 

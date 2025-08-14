@@ -16,7 +16,6 @@
 #include "MuCOE/SMutableLayoutViewer.h"
 #include "MuCOE/SMutableMeshViewer.h"
 #include "MuCOE/SMutableInstanceViewer.h"
-#include "MuCOE/SMutableParametersWidget.h"
 #include "MuCOE/SMutableProjectorViewer.h"
 #include "MuCOE/SMutableScalarViewer.h"
 #include "MuCOE/SMutableSkeletonViewer.h"
@@ -39,6 +38,7 @@
 #include "Widgets/Input/SSearchBox.h"
 #include "Engine/SkeletalMesh.h"
 #include "Internationalization/Regex.h"
+#include "MuCO/CustomizableObjectInstancePrivate.h"
 
 class FExtender;
 class FReferenceCollector;
@@ -275,18 +275,6 @@ private:
 };
 
 
-void SMutableCodeViewer::AddReferencedObjects(FReferenceCollector& Collector)
-{
-	// Add UObjects here if we own any at some point
-	//Collector.AddReferencedObject(CustomizableObject);
-}
-
-
-FString SMutableCodeViewer::GetReferencerName() const
-{
-	return TEXT("SMutableCodeViewer");
-}
-
 void SMutableCodeViewer::ClearSelectedTreeRow() const
 {
 	check(TreeView);
@@ -294,19 +282,18 @@ void SMutableCodeViewer::ClearSelectedTreeRow() const
 }
 
 
-void SMutableCodeViewer::Construct(const FArguments& InArgs,
-	const TSharedPtr<mu::FModel>& InMutableModel)
+void SMutableCodeViewer::Construct(const FArguments& InArgs, UCustomizableObject& InObject, UCustomizableObjectInstance& InInstance, const TSharedPtr<mu::FModel>& InMutableModel)
 {
 	// Min width allowed for the column. Needed to avoid having issues with the constants space being to small
 	// and then getting too tall on the y axis crashing the UI drawer.
 	constexpr float MinParametersCollWidth = 200;
 
+	Object = TStrongObjectPtr(&InObject);
+	Instance = TStrongObjectPtr(&InInstance);
+
 	MutableModel = InMutableModel;
-	MeshIdRegistry = InArgs._MeshIdRegistry;
-	ImageIdRegistry = InArgs._ImageIdRegistry;
-	MaterialIdRegistry = InArgs._MaterialIdRegistry;
 	ExternalResourceProvider = InArgs._ExternalResourceProvider;
-	PreviewParameters = mu::FModel::NewParameters(MutableModel);
+	PreviewParameters = Instance->GetPrivate()->GetDescriptor().GetParameters();
 
 	RootNodes.Empty();
 	RootNodeAddresses.Empty();
@@ -352,10 +339,6 @@ void SMutableCodeViewer::Construct(const FArguments& InArgs,
 	ToolbarBuilder.SetLabelVisibility(EVisibility::Visible);
 	ToolbarBuilder.SetStyle(&FAppStyle::Get(), "SlimToolBar");
 
-	ToolbarBuilder.AddWidget(
-		SNew(STextBlock)
-		.Text(FText::FromString(InArgs._DataTag)));
-
 	TSharedRef<SScrollBar> TreeVertScrollBar =
 		SNew(SScrollBar).
 		Orientation(EOrientation::Orient_Vertical).
@@ -393,6 +376,7 @@ void SMutableCodeViewer::Construct(const FArguments& InArgs,
 				
 					// Search by name
 					+ SHorizontalBox::Slot()
+					.Padding(2,2)
 					.AutoWidth()
 					[
 						SNew(SHorizontalBox)
@@ -402,7 +386,7 @@ void SMutableCodeViewer::Construct(const FArguments& InArgs,
 						.VAlign(VAlign_Center)
 						[
 							SNew(STextBlock)
-							.Text(LOCTEXT("SelectedOperationByStringLabel","Search Operation by String :"))
+							.Text(LOCTEXT("SelectedOperationByStringLabel","Search Operation by String "))
 						]
 					
 						+ SHorizontalBox::Slot()
@@ -431,11 +415,12 @@ void SMutableCodeViewer::Construct(const FArguments& InArgs,
 						.VAlign(VAlign_Center)
 						[
 							SNew(STextBlock)
-							.Text(LOCTEXT("OperationToSearchRegexLabel","Is RegEx?"))
+							.Text(LOCTEXT("Regex", "Regex"))
 						]
 				
 						+ SHorizontalBox::Slot()
 						.AutoWidth()
+						.Padding(4, 0, 0, 0)
 						.VAlign(VAlign_Center)
 						[
 							SNew(SCheckBox)
@@ -468,7 +453,7 @@ void SMutableCodeViewer::Construct(const FArguments& InArgs,
 							.VAlign(VAlign_Center)
 							[
 								SNew(STextBlock)
-								.Text(LOCTEXT("SelectedOperationTypeLabel","Search Operation Type :"))
+								.Text(LOCTEXT("SelectedOperationTypeLabel","Search Operation Type "))
 							]
 				
 							// ComboBox used to select one or another Op_Type for tree navigation purposes
@@ -590,25 +575,37 @@ void SMutableCodeViewer::Construct(const FArguments& InArgs,
 				.MinSize(MinParametersCollWidth)
 				[
 					// Splitter managing both parameter and constant panels
-					SNew(SSplitter)
-					.Orientation(EOrientation::Orient_Vertical)
-					+SSplitter::Slot()
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
 					[
 						SNew(SVerticalBox)
-
 						+ SVerticalBox::Slot()
+						.Padding(4, 4, 4,0)
+						.AutoHeight()
+						[
+							SNew(SButton)
+							.Text(LOCTEXT("RefreshParameters", "Refresh Parameters"))
+							.OnClicked(this, &SMutableCodeViewer::UpdateParameters)
+						]
+						
+						+ SVerticalBox::Slot()
+						.Padding(4, 8, 4, 0)
 						.AutoHeight()
 						[
 							SNew(SHorizontalBox)
 
 							+ SHorizontalBox::Slot()
+							.Padding(4, 0, 0, 0)
+							.VAlign(VAlign_Center)
 							.AutoWidth()
 							[
 								SNew(STextBlock)
-								.Text(LOCTEXT("SkipMipsLabel", "Skip mips on generate :"))
+								.Text(LOCTEXT("SkipMipsLabel", "Skip mips on generate "))
 								.Visibility(this, &SMutableCodeViewer::IsMipSkipVisible)
 							]
 							+ SHorizontalBox::Slot()
+							.Padding(4, 0, 0, 0)
 							[
 								SNew(SNumericEntryBox<int32>)
 								.Visibility(this, &SMutableCodeViewer::IsMipSkipVisible)
@@ -621,20 +618,12 @@ void SMutableCodeViewer::Construct(const FArguments& InArgs,
 								.OnValueChanged(this, &SMutableCodeViewer::OnCurrentMipSkipChanged)
 							]
 						]
-
-						+ SVerticalBox::Slot()
-						[
-							SNew(SScrollBox)
-							+ SScrollBox::Slot()
-							[
-								SAssignNew(ParametersWidget, SMutableParametersWidget)
-								.OnParametersValueChanged(this, &SMutableCodeViewer::OnPreviewParameterValueChanged)
-								.Parameters(PreviewParameters)
-							]
-						]
 					]
 
-					+ SSplitter::Slot()
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(8, 8, 0, 0)
+					.VAlign(VAlign_Top)
 					[
 						// Generate a new Constants panel to show the data stored on the current mutable program
 						SAssignNew(ConstantsWidget, SMutableConstantsWidget,
@@ -662,7 +651,16 @@ void SMutableCodeViewer::Construct(const FArguments& InArgs,
 	// how the user is point to interact with the view.
 	bShouldRecalculateStates = true;
 	// Now, on expansion or contraction the states will get recalculated
-} 
+}
+
+
+FReply SMutableCodeViewer::UpdateParameters()
+{
+	PreviewParameters = Instance->GetPrivate()->GetDescriptor().GetParameters();
+	bIsPreviewPendingUpdate = true;
+
+	return FReply::Handled();
+}
 
 
 EVisibility SMutableCodeViewer::IsMipSkipVisible() const 
@@ -2825,7 +2823,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	mu::FSettings Settings;
 	const TSharedPtr<mu::FSystem> System = MakeShared<mu::FSystem>(Settings);
 	
-	System->GetPrivate()->BeginBuild(MutableModel, MeshIdRegistry, ImageIdRegistry, MaterialIdRegistry);
+	System->GetPrivate()->BeginBuild(MutableModel, Object->GetPrivate()->MeshIdRegistry, Object->GetPrivate()->ImageIdRegistry, Object->GetPrivate()->MaterialIdRegistry);
 
 	switch (OperationDataType)
 	{

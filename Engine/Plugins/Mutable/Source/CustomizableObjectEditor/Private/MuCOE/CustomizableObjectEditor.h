@@ -7,10 +7,13 @@
 #include "GraphEditor.h"
 #include "Misc/NotifyHook.h"
 #include "MuCO/CustomizableObjectPrivate.h"
+#include "MuT/Node.h"
 #include "Widgets/Input/SNumericDropDown.h"
 
 #include "CustomizableObjectEditor.generated.h"
 
+struct FMutableSourceTextureData;
+struct FMutableSourceMeshData;
 enum class ECustomizableObjectProjectorType : uint8;
 namespace ESelectInfo { enum Type : int; }
 
@@ -166,8 +169,14 @@ public:
 	/** Callback to notify the editor when the PreviewInstance has been updated */
 	void OnUpdatePreviewInstance(UCustomizableObjectInstance* Instance);
 
-	/** Debug the object as a raw mutable data in the internal tools. */
-	void DebugObject() const;
+	mu::Ptr<mu::Node> DebuggerCompile(TSharedPtr<mu::FModel>& Model,
+		TArray<TSoftObjectPtr<const UTexture>>& RuntimeTextures,
+		TArray<FMutableSourceTextureData>& CompilerTextures,
+		TArray<TSoftObjectPtr<const UStreamableRenderAsset>>& RuntimeMeshes,
+		TArray<FMutableSourceMeshData>& CompilerMeshes) const;
+	
+	void GraphViewer() const;
+	void CodeViewer() const;
 
 	/** Clear game asset references saved in the Customizable Object. */
 	void ClearGatheredReferences();
@@ -246,6 +255,8 @@ private:
 
 	void OnPostCompile();
 
+	void OnChangeDebugPlatform(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo);
+	
 public:
 	void OnCustomizableObjectStatusChanged(FCustomizableObjectStatus::EState PreviousState, FCustomizableObjectStatus::EState CurrentState);
 
@@ -319,6 +330,11 @@ private:
 	bool bRecursionGuard = false;
 	
 	EGizmoType GizmoType = EGizmoType::Hidden;
+
+	TArray<TSharedPtr<FString>> TargetPlatformNames;
+	TSharedPtr<FString> DebugTargetPlatformName;
+	
+	bool bDebugForceLargeLODBias = false;
 
 protected:
 	/** @return the documentation location for this editor */

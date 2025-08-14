@@ -18,7 +18,8 @@ public:
 	TSharedPtr< FUICommandInfo > CompileOnlySelected;
 	TSharedPtr< FUICommandInfo > ResetCompileOptions;
 	TSharedPtr< FUICommandInfo > CompileOptions_UseDiskCompilation;
-	TSharedPtr< FUICommandInfo > Debug;
+	TSharedPtr< FUICommandInfo > GraphViewer;
+	TSharedPtr< FUICommandInfo > CodeViewer;
 
 	TSharedPtr< FUICommandInfo > PerformanceAnalyzer;
 	TSharedPtr< FUICommandInfo > ResetPerformanceReportOptions;

@@ -296,64 +296,43 @@ FString SMutableGraphViewer::GetReferencerName() const
 
 void SMutableGraphViewer::Construct(const FArguments& InArgs, const mu::NodePtr& InRootNode)
 {
-	DataTag = InArgs._DataTag;
 	ReferencedRuntimeTextures = InArgs._ReferencedRuntimeTextures;
 	ReferencedCompileTextures = InArgs._ReferencedCompileTextures;
 	RootNode = InRootNode;
-
-	FToolBarBuilder ToolbarBuilder(TSharedPtr<const FUICommandList>(), FMultiBoxCustomization::None, TSharedPtr<FExtender>(), true);
-	ToolbarBuilder.SetLabelVisibility(EVisibility::Visible);
-	ToolbarBuilder.SetStyle(&FAppStyle::Get(), "SlimToolBar");
-
-	ToolbarBuilder.AddWidget(SNew(STextBlock).Text(MakeAttributeLambda([this]() { return FText::FromString(DataTag); })));
-
+	  
 	ChildSlot
 	[
-		SNew(SVerticalBox)
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.VAlign(VAlign_Center)
+		SNew(SSplitter)
+		.Orientation(EOrientation::Orient_Horizontal)
+		+ SSplitter::Slot()
+		.Value(0.25f)
 		[
-			ToolbarBuilder.MakeWidget()
+			SNew(SBorder)
+			.BorderImage(UE_MUTABLE_GET_BRUSH("ToolPanel.GroupBorder"))
+			.Padding(FMargin(4.0f, 4.0f))
+			[
+				SAssignNew(TreeView, STreeView<TSharedPtr<FMutableGraphTreeElement>>)
+				.TreeItemsSource(&RootNodes)
+				.OnGenerateRow(this,&SMutableGraphViewer::GenerateRowForNodeTree)
+				.OnGetChildren(this, &SMutableGraphViewer::GetChildrenForInfo)
+				.OnSetExpansionRecursive(this, &SMutableGraphViewer::TreeExpandRecursive)
+				.OnContextMenuOpening(this, &SMutableGraphViewer::OnTreeContextMenuOpening)
+				.SelectionMode(ESelectionMode::Single)
+				.HeaderRow
+				(
+					SNew(SHeaderRow)
+					+ SHeaderRow::Column(MutableGraphTreeViewColumns::Name)
+					.FillWidth(25.f)
+					.DefaultLabel(LOCTEXT("Node Name", "Node Name"))
+				)
+			]
 		]
-		+ SVerticalBox::Slot()
-		.VAlign(VAlign_Fill)
+		+ SSplitter::Slot()
+		.Value(0.75f)
 		[
-			SNew(SSplitter)
-			.Orientation(EOrientation::Orient_Horizontal)
-			+ SSplitter::Slot()
-			.Value(0.25f)
-			[
-				SNew(SBorder)
-				.BorderImage(UE_MUTABLE_GET_BRUSH("ToolPanel.GroupBorder"))
-				.Padding(FMargin(4.0f, 4.0f))
-				[
-					SAssignNew(TreeView, STreeView<TSharedPtr<FMutableGraphTreeElement>>)
-					.TreeItemsSource(&RootNodes)
-					.OnGenerateRow(this,&SMutableGraphViewer::GenerateRowForNodeTree)
-					.OnGetChildren(this, &SMutableGraphViewer::GetChildrenForInfo)
-					.OnSetExpansionRecursive(this, &SMutableGraphViewer::TreeExpandRecursive)
-					.OnContextMenuOpening(this, &SMutableGraphViewer::OnTreeContextMenuOpening)
-					.SelectionMode(ESelectionMode::Single)
-					.HeaderRow
-					(
-						SNew(SHeaderRow)
-						+ SHeaderRow::Column(MutableGraphTreeViewColumns::Name)
-						.FillWidth(25.f)
-						.DefaultLabel(LOCTEXT("Node Name", "Node Name"))
-					)
-				]
-			]
-			+ SSplitter::Slot()
-			.Value(0.75f)
-			[
-				SNew(SBorder)
-				.BorderImage(UE_MUTABLE_GET_BRUSH("ToolPanel.GroupBorder"))
-				.Padding(FMargin(4.0f, 4.0f))
-				//[
-				//	SubjectsTreeView->AsShared()
-				//]
-			]
+			SNew(SBorder)
+			.BorderImage(UE_MUTABLE_GET_BRUSH("ToolPanel.GroupBorder"))
+			.Padding(FMargin(4.0f, 4.0f))
 		]
 	];
 	

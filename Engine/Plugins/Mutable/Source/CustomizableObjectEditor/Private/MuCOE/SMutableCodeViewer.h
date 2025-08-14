@@ -11,6 +11,8 @@
 #include "MuR/Mesh.h"
 #include "UObject/SoftObjectPtr.h"
 
+class UCustomizableObjectInstance;
+class UCustomizableObject;
 class FUnrealMutableResourceProvider;
 class STableViewBase;
 namespace ESelectInfo { enum Type : int; }
@@ -46,43 +48,30 @@ struct FGeometry;
 /** This widget shows the internal Mutable Code for debugging purposes. 
  * This is not the Unreal source graph in the UCustomizableObject, but the actual Mutable virtual machine graph.
  */
-class SMutableCodeViewer :
-	public SCompoundWidget,
-	public FGCObject
+class SMutableCodeViewer : public SCompoundWidget
 {
 public:
 
 	SLATE_BEGIN_ARGS(SMutableCodeViewer) {}
 
-	/** User-visible tag to identify the source of the data shown. */
-	SLATE_ARGUMENT(FString, DataTag)
-	SLATE_ARGUMENT(TSharedPtr<mu::FMeshIdRegistry>, MeshIdRegistry)
-	SLATE_ARGUMENT(TSharedPtr<mu::FImageIdRegistry>, ImageIdRegistry)
-	SLATE_ARGUMENT(TSharedPtr<mu::FMaterialIdRegistry>, MaterialIdRegistry)
 	SLATE_ARGUMENT(TSharedPtr<FUnrealMutableResourceProvider>, ExternalResourceProvider)
 		
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs,
-		const TSharedPtr<mu::FModel>& InMutableModel);
+	void Construct(const FArguments& InArgs, UCustomizableObject& InObject, UCustomizableObjectInstance& InInstance, const TSharedPtr<mu::FModel>& InMutableModel);
 
 	// SWidget interface
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
-
-	// FGCObject interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	virtual FString GetReferencerName() const override;
-
+	
 	/** Clear the selected operation of the tree view.*/
 	void ClearSelectedTreeRow() const;
 	
 private:
-
+	TStrongObjectPtr<UCustomizableObject> Object;
+	TStrongObjectPtr<UCustomizableObjectInstance> Instance;
+	
 	/** The Mutable Model that we are showing. */
 	TSharedPtr<mu::FModel> MutableModel;
-	TSharedPtr<mu::FMeshIdRegistry> MeshIdRegistry;
-	TSharedPtr<mu::FImageIdRegistry> ImageIdRegistry;
-	TSharedPtr<mu::FMaterialIdRegistry> MaterialIdRegistry;
 
 	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider;
 	
@@ -786,6 +775,8 @@ private:
 	/** */
 	bool bSelectedOperationIsImage = false;
 
+	FReply UpdateParameters();
+	
 	/** Stores a list of strings based on the possible types of operations mutable define to be used by the UI */
 	EVisibility IsMipSkipVisible() const;
 

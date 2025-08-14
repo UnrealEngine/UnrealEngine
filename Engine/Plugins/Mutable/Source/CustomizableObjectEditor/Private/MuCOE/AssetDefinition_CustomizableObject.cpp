@@ -148,29 +148,6 @@ namespace MenuExtension_CustomizableObject
 		}
 	}
 
-
-	void ExecuteDebug(const FToolMenuContext& InContext)
-	{
-		const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext);
-		check(Context);
-		
-		for (UCustomizableObject* Object : Context->LoadSelectedObjects<UCustomizableObject>())
-		{
-			if (!AssetViewUtils::OpenEditorForAsset(Object))
-			{
-				continue;
-			}
-
-			if (IAssetEditorInstance* AssetEditor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(Object, true))
-			{
-				if (const FCustomizableObjectEditor* CustomizableObjectEditor = StaticCast<FCustomizableObjectEditor*>(AssetEditor))
-				{
-					CustomizableObjectEditor->DebugObject();
-				}
-			}
-		}
-	}
-
 	enum class ERecompileCO
 	{
 		RCO_All,
@@ -373,20 +350,6 @@ namespace MenuExtension_CustomizableObject
 			        FToolUIAction UIAction;
 			        UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteNewInstance);
 			        InSection.AddMenuEntry("CustomizableObject_ExecuteNewInstance", Label, ToolTip, Icon, UIAction);
-		        }
-
-		        // Debug
-		        {
-			        const TAttribute<FText> Label = NSLOCTEXT("UAssetDefinition_CustomizableObject",
-			                                                  "CustomizableObject_Debug", "Debug");
-			        const TAttribute<FText> ToolTip = NSLOCTEXT("UAssetDefinition_CustomizableObject",
-			                                                    "CustomizableObject_DebugTooltip",
-			                                                    "Open the debugger for the customizable object.");
-			        const FSlateIcon Icon = FSlateIcon();
-
-			        FToolUIAction UIAction;
-			        UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteDebug);
-			        InSection.AddMenuEntry("CustomizableObject_ExecuteDebug", Label, ToolTip, Icon, UIAction);
 		        }
 
 		        // Recompile submenu
