@@ -30,6 +30,18 @@ URCSetAssetByPathActionNew* URCSetAssetByPathBehaviorNew::AddPropertyBindAction(
 	return BindAction;
 }
 
+void URCSetAssetByPathBehaviorNew::Initialize()
+{
+	// Path already creates itself an empty entry. Let's add one bound to the owning controller. At least in name.
+
+	if (URCController* Controller = Cast<URCController>(GetOuter()))
+	{
+		FRCAssetPathElementNew& ControllerPathElement = PathStruct.AssetPath.AddDefaulted_GetRef();
+		ControllerPathElement.bIsInput = true;
+		ControllerPathElement.Path = Controller->DisplayName.ToString();
+	}
+}
+
 URCAction* URCSetAssetByPathBehaviorNew::AddAction(const TSharedRef<const FRemoteControlField> InRemoteControlField)
 {
 	const TSharedRef<const FRemoteControlProperty> RemoteControlProperty = StaticCastSharedRef<const FRemoteControlProperty>(InRemoteControlField);

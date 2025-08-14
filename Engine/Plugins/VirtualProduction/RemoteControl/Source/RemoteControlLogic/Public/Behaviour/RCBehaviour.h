@@ -36,7 +36,7 @@ class REMOTECONTROLLOGIC_API URCBehaviour : public UObject
 public:
 	URCBehaviour();
 
-	/** Initialize behaviour functionality */
+	/** Initialize behaviour functionality. Called just once when created by a controller. */
 	virtual void Initialize() {}
 
 	/** Execute the behaviour */

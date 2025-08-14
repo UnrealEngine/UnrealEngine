@@ -40,6 +40,7 @@ URCBehaviour* URCController::AddBehaviour(TSubclassOf<URCBehaviourNode> InBehavi
 		return nullptr;
 	}
 
+	// This is the only time this is called - when the behavior is first created and added.
 	NewBehaviour->Initialize();
 	
 	Behaviors.Add(NewBehaviour);

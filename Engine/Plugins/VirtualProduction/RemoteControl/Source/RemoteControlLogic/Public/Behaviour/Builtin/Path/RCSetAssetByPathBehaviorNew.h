@@ -79,6 +79,8 @@ class URCSetAssetByPathBehaviorNew : public URCBehaviour
 
 public:
 	//~ Begin URCBehaviour interface
+	/** Add default entries to the path. */
+	virtual void Initialize() override;
 	/** Add a Logic action using a remote control field as input */
 	REMOTECONTROLLOGIC_API virtual URCAction* AddAction(const TSharedRef<const FRemoteControlField> InRemoteControlField) override;
 	REMOTECONTROLLOGIC_API virtual bool SupportPropertyId() const override { return false; }
