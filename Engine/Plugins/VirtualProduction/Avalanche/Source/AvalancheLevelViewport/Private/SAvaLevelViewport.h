@@ -72,7 +72,7 @@ public:
 	TSharedPtr<SAvaLevelViewportSnapIndicators> GetSnapIndicators() const { return SnapIndicators; }
 
 	TConstArrayView<TSharedPtr<SAvaLevelViewportGuide>> GetGuides() const { return Guides; }
-	TSharedPtr<SAvaLevelViewportGuide> AddGuide(EOrientation InOrientation, float InOffsetFraction); /** 0 = left/top. 1 = right/bottom/ */
+	TSharedPtr<SAvaLevelViewportGuide> AddGuide(EOrientation InOrientation, float InOffsetFraction, bool bInSaveGuides = true); /** 0 = left/top. 1 = right/bottom/ */
 	bool RemoveGuide(TSharedPtr<SAvaLevelViewportGuide> InGuidetoRemove);
 	void SaveGuides();
 

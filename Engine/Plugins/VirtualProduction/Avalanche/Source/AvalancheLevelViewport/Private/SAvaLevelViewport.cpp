@@ -401,7 +401,7 @@ TSharedPtr<FAvaLevelViewportClient> SAvaLevelViewport::GetAvaLevelViewportClient
 	return nullptr;
 }
 
-TSharedPtr<SAvaLevelViewportGuide> SAvaLevelViewport::AddGuide(EOrientation InOrientation, float InOffsetFraction)
+TSharedPtr<SAvaLevelViewportGuide> SAvaLevelViewport::AddGuide(EOrientation InOrientation, float InOffsetFraction, bool bInSaveGuides)
 {
 	if (!GuideCanvas.IsValid())
 	{
@@ -424,7 +424,10 @@ TSharedPtr<SAvaLevelViewportGuide> SAvaLevelViewport::AddGuide(EOrientation InOr
 
 	Guides.Add(NewGuide);
 
-	SaveGuides();
+	if (bInSaveGuides)
+	{
+		SaveGuides();
+	}
 
 	GuideCanvas->AddSlot()
 		.Position(NewGuide.Get(), &SAvaLevelViewportGuide::GetPosition)
@@ -495,13 +498,15 @@ void SAvaLevelViewport::LoadGuides()
 		return;
 	}
 
+	constexpr bool bSaveGuides = false;
+
 	for (const FAvaViewportGuideInfo& GuideInfo : Data->GuideData)
 	{
-		TSharedPtr<SAvaLevelViewportGuide> NewGuide = AddGuide(GuideInfo.Orientation, GuideInfo.OffsetFraction);
+		TSharedPtr<SAvaLevelViewportGuide> NewGuide = AddGuide(GuideInfo.Orientation, GuideInfo.OffsetFraction, bSaveGuides);
 
 		if (NewGuide.IsValid())
 		{
-			NewGuide->SetState(GuideInfo.State, /* Save Guides */ false);
+			NewGuide->SetState(GuideInfo.State, bSaveGuides);
 		}
 	}
 }
