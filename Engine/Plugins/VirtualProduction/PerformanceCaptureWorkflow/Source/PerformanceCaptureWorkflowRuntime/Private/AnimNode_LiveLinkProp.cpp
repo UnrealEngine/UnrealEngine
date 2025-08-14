@@ -35,6 +35,8 @@ void FAnimNode_LiveLinkProp::BuildPoseFromAnimData(const FLiveLinkSubjectFrameDa
 
 		FTransform BoneTransform = OffsetTransform*FrameData->Transforms[i];
 
+		BoneTransform.SetLocation(BoneTransform.GetLocation()+DynamicConstraintOffset);
+
 		int32 MeshIndex = Output.Pose.GetBoneContainer().GetPoseBoneIndexForBoneName(BoneName);
 		if (MeshIndex != INDEX_NONE)
 		{

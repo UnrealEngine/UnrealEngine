@@ -36,12 +36,14 @@ public:
 	UPROPERTY(EditAnywhere, Transient, Category = "Performance Capture|Prop")
 	bool bDoLiveLinkEvaluation = true;
 
-	/* Transform to apply local space to offset to the incoming data. */
+	/* Transform to apply local space to offset to the incoming Live Link data. */
 	UPROPERTY(EditAnywhere, Category = "Performance Capture|Prop")
 	FTransform OffsetTransform = FTransform::Identity;
 
+	/* Location to apply in parent bone space to offset the incoming Live Link data. */
+	UPROPERTY(EditAnywhere, Category = "Performance Capture|Prop")
+	FVector DynamicConstraintOffset = FVector::ZeroVector;
 	
-
 	FAnimNode_LiveLinkProp();
 
 	//~ FAnimNode_Base interface

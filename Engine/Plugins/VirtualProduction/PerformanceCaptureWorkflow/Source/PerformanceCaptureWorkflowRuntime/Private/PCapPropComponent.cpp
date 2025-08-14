@@ -2,12 +2,17 @@
 
 
 #include "PCapPropComponent.h"
+
+#include "CaptureCharacter.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "ILiveLinkClient.h"
 #include "PCapPropLiveLinkAnimInstance.h"
+#include "PerformanceCaptureWorkflowRuntime.h"
+#include "RetargetComponent.h"
 #include "GameFramework/Actor.h"
 #include "Components/SceneComponent.h"
 #include "Features/IModularFeatures.h"
+#include "Retargeter/IKRetargeter.h"
 #include "Roles/LiveLinkAnimationRole.h"
 #include "Roles/LiveLinkTransformRole.h"
 #include "Roles/LiveLinkTransformTypes.h"
@@ -68,8 +73,8 @@ void UPCapPropComponent::SetEvaluateLiveLinkData(bool bEvaluate)
 	USkeletalMeshComponent* ControlledMesh = Cast<USkeletalMeshComponent>(ControlledComponent.GetComponent(GetOwner()));
 	if(IsValid(ControlledMesh))
 	{
-		UPCapPropLiveLinkAnimInstance* LiveLinkAnimInstance;
-		LiveLinkAnimInstance = Cast<UPCapPropLiveLinkAnimInstance>(ControlledMesh->GetAnimInstance());
+		UPCapPropLiveLinkAnimInstance* LiveLinkAnimInstance = Cast<UPCapPropLiveLinkAnimInstance>(
+			ControlledMesh->GetAnimInstance());
 		if(LiveLinkAnimInstance)
 		{
 			LiveLinkAnimInstance->EnableLiveLinkEvaluation(bEvaluateLiveLink);
@@ -90,13 +95,56 @@ void UPCapPropComponent::SetOffsetTransform(FTransform NewOffset)
 	TObjectPtr<USkeletalMeshComponent> ControlledMesh = Cast<USkeletalMeshComponent>(ControlledComponent.GetComponent(GetOwner()));
 	if(IsValid(ControlledMesh))
 	{
-		UPCapPropLiveLinkAnimInstance* LiveLinkAnimInstance;
-		LiveLinkAnimInstance = Cast<UPCapPropLiveLinkAnimInstance>(ControlledMesh->GetAnimInstance());
-		if(LiveLinkAnimInstance)
+		if(UPCapPropLiveLinkAnimInstance* LiveLinkAnimInstance = Cast<UPCapPropLiveLinkAnimInstance>(ControlledMesh->GetAnimInstance()))
 		{
 			LiveLinkAnimInstance->SetOffsetTransform(OffsetTransform);
 		}
 	}
+}
+
+TArray<FName> UPCapPropComponent::GetAttachBones() const
+{
+	TArray<FName> FoundIKChainBones;
+	
+	for (TSoftObjectPtr<ACaptureCharacter> Character : DynamicAttachmentCharacters)
+	{
+		if (Character.IsValid())
+		{
+			if (const UIKRetargeter* Retargeter = Character.Get()->GetRetargetComponent()->RetargetAsset)
+			{
+				if (const UIKRigDefinition* TargetIKRig = Retargeter->GetIKRig(ERetargetSourceOrTarget::Target))
+				{
+					TArray<FName> ChainNames = TargetIKRig->GetRetargetChainNames();
+
+					for (FName ChainName : ChainNames)
+					{
+						if (bAllowOnlyIKBones)
+						{
+							if (const FBoneChain* Chain = TargetIKRig->GetRetargetChainByName(ChainName); Chain->IKGoalName != NAME_None)
+							{
+								FoundIKChainBones.AddUnique(Chain->StartBone.BoneName);
+								FoundIKChainBones.AddUnique(Chain->EndBone.BoneName);
+							}
+						}
+						else
+						{
+							const FBoneChain* Chain = TargetIKRig->GetRetargetChainByName(ChainName);
+							FoundIKChainBones.AddUnique(Chain->StartBone.BoneName);
+							FoundIKChainBones.AddUnique(Chain->EndBone.BoneName);
+						}
+					}
+				}
+			}
+				
+		}
+	}
+	return FoundIKChainBones;
+}
+
+FVector UPCapPropComponent::CalculateDynamicOffset_Implementation()
+{
+	FVector ReturnValue = FVector::ZeroVector;
+	return ReturnValue;
 }
 
 void UPCapPropComponent::OnRegister()
@@ -154,7 +202,9 @@ void UPCapPropComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 
 void UPCapPropComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
-
+	// Calculate the dynamic constraint. Will call to the BP implmented method if there is one available. 
+	DynamicConstraintOffset = CalculateDynamicOffset();
+	
 	//Check if spawnable
 	if(!bIsSpawnableCache.IsSet() || bIsDirty)
 	{
@@ -188,8 +238,19 @@ void UPCapPropComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 				if(FrameData && bEvaluateLiveLink)
 				{
 					CachedLiveLinkTransform = FrameData->Transforms[0];
+					FinalTransform = CachedLiveLinkTransform;
 				}
-				GetControlledComponent()->SetRelativeTransform(OffsetTransform * CachedLiveLinkTransform, false, nullptr, ETeleportType::None);
+
+				if (bUseDynamicConstraint)
+				{
+					FinalTransform.SetComponents(CachedLiveLinkTransform.GetRotation(),CachedLiveLinkTransform.GetLocation()+DynamicConstraintOffset, CachedLiveLinkTransform.GetScale3D());
+				}
+				else
+				{
+					FinalTransform.SetComponents(CachedLiveLinkTransform.GetRotation(),CachedLiveLinkTransform.GetLocation(), CachedLiveLinkTransform.GetScale3D());
+				}
+				
+				GetControlledComponent()->SetRelativeTransform(OffsetTransform * FinalTransform, false, nullptr, ETeleportType::None);
 
 			}
 			else if(LiveLinkClient.GetSubjectRole_AnyThread(SubjectName) == ULiveLinkTransformRole::StaticClass())
@@ -199,7 +260,17 @@ void UPCapPropComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 				{
 					CachedLiveLinkTransform = FrameData->Transform;
 				}
-				GetControlledComponent()->SetRelativeTransform(OffsetTransform * CachedLiveLinkTransform, false, nullptr, ETeleportType::None);
+				
+				if (bUseDynamicConstraint)
+				{
+					FinalTransform.SetComponents(CachedLiveLinkTransform.GetRotation(),CachedLiveLinkTransform.GetLocation()+DynamicConstraintOffset, CachedLiveLinkTransform.GetScale3D());
+				}
+				else
+				{
+					FinalTransform.SetComponents(CachedLiveLinkTransform.GetRotation(),CachedLiveLinkTransform.GetLocation(), CachedLiveLinkTransform.GetScale3D());
+				}
+				
+				GetControlledComponent()->SetRelativeTransform(OffsetTransform * FinalTransform, false, nullptr, ETeleportType::None);
 			}
 		}
 		//If we are controlling a Skelmesh and receiving a transform role, apply this route. 
@@ -218,11 +289,30 @@ void UPCapPropComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 				{
 					CachedLiveLinkTransform = FrameData->Transform;
 				}
-				GetControlledComponent()->SetRelativeTransform(OffsetTransform * CachedLiveLinkTransform, false, nullptr, ETeleportType::None);
+
+				if (bUseDynamicConstraint)
+				{
+					FinalTransform.SetComponents(CachedLiveLinkTransform.GetRotation(),CachedLiveLinkTransform.GetLocation()+DynamicConstraintOffset, CachedLiveLinkTransform.GetScale3D());
+				}
+				else
+				{
+					FinalTransform.SetComponents(CachedLiveLinkTransform.GetRotation(),CachedLiveLinkTransform.GetLocation(), CachedLiveLinkTransform.GetScale3D());
+				}
+				
+				GetControlledComponent()->SetRelativeTransform(OffsetTransform * FinalTransform, false, nullptr, ETeleportType::None);
 			}
+			
 			if((SkelLiveLinkClient.GetSubjectRole_AnyThread(SubjectName) == ULiveLinkAnimationRole::StaticClass()) && bIsDirty)
 			{
 				InitiateAnimation();
+			}
+			
+			if (bUseDynamicConstraint && ControlledSkelmesh)
+			{
+				if(UPCapPropLiveLinkAnimInstance* AnimInstance = Cast<UPCapPropLiveLinkAnimInstance>(ControlledSkelmesh->GetAnimInstance()))
+				{
+					AnimInstance->SetDynamicConstraintVector(DynamicConstraintOffset); // This is only ever applied in the space of the root bone of the skeleton.
+				}
 			}
 		}
 	}
@@ -244,8 +334,7 @@ void UPCapPropComponent::InitiateAnimation()
 		ControlledMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 		if(ControlledMesh)
 		{
-			UPCapPropLiveLinkAnimInstance* AnimInstance;
-			AnimInstance = Cast<UPCapPropLiveLinkAnimInstance>(ControlledMesh->GetAnimInstance());
+			UPCapPropLiveLinkAnimInstance* AnimInstance = Cast<UPCapPropLiveLinkAnimInstance>(ControlledMesh->GetAnimInstance());
 			if(AnimInstance)
 			{
 				AnimInstance->SetSubject(SubjectName);

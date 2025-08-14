@@ -3,9 +3,11 @@
 
 #define LOCTEXT_NAMESPACE "FPerformanceCaptureWorkflowRuntimeModule"
 
+DEFINE_LOG_CATEGORY(LogPCapRuntime);
+
 void FPerformanceCaptureWorkflowRuntimeModule::StartupModule()
 {
-    
+	
 }
 
 void FPerformanceCaptureWorkflowRuntimeModule::ShutdownModule()

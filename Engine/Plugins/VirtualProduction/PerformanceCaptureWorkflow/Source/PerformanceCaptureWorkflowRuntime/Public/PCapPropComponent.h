@@ -9,6 +9,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "PCapPropComponent.generated.h"
 
+class ACaptureCharacter;
 /**
 * A component for use in Motion Capture props. Accepts data as either a LiveLink Transform Role or an Animation Role. If the Live Link data is in the Animation role, this component will take the root bone transform and apply that transform to the owning actor's root component. Can be applied to Static Meshes, Skeletal Meshes and Blueprint constructions. Transform data can be offset in the component's local space. If this component is driving a Skeletal Mesh component and is receiving Live Link Animation data the full bone hierarchy will be applied. 
 */
@@ -44,7 +45,7 @@ public:
 	/**
 	 *The package name of the spawning data asset, if there is one. 
 	 */
-	UPROPERTY(BlueprintReadOnly, Category = "Performance Capture")
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "Performance Capture")
 	FName SpawningDataAsset;
 	
 	/**
@@ -98,7 +99,7 @@ public:
 	*/
 	UFUNCTION(BlueprintPure, Category ="Performance Capture|Prop")
 	bool GetEvaluateLiveLinkData();
-
+	
 	/**
 	* Update the local space offset to this prop's Live Link pose. 
 	* @param NewOffset Offset Transform.
@@ -106,7 +107,46 @@ public:
 	UFUNCTION(BlueprintCallable, Category ="Performance Capture|Prop")
 	void SetOffsetTransform(FTransform NewOffset);
 
+	/**
+	* Enable/Disable use of the Dynamic Constraint offset vector. 
+	*/
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category ="Performance Capture|Dynamic Constraint")
+	bool bUseDynamicConstraint = false;
+	
+	/**
+	* List of Capture Characters to consider in calculating a dynamic constraint.
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Performance Capture|Dynamic Constraint", meta = (EditCondition="bUseDynamicConstraint", EditConditionHides))
+	TArray<TSoftObjectPtr<ACaptureCharacter>> DynamicAttachmentCharacters;
 
+	/**
+	* False = All bone chains' start and end bones will be considered for dynamic attachment .
+	* True  = Only bones in chains with an IK goal will be considered for dynamic attachment.
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Performance Capture|Dynamic Constraint", meta = (EditCondition="bUseDynamicConstraint", EditConditionHides))
+	bool bAllowOnlyIKBones = true;
+
+	/**
+	* A list of bones of to test against for dynamic constraint.
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Performance Capture|Dynamic Constraint", meta = (GetOptions="GetAttachBones", EditCondition="bUseDynamicConstraint", EditConditionHides))
+	TArray<FName> DynamicConstraintAttachBones;
+
+	/**
+	 * Return a list of bones from the given list of DynamicAttachmentCharacters.
+	 * @return List of bones to use in DynamicConstraintAttachBones variable
+	 */
+	UFUNCTION()
+	TArray<FName> GetAttachBones() const;
+
+	/**
+	 * Blueprint implementable event to enable calculation of a location offset before applying it to
+	 * the controlled component's transform.
+	 * @return World-space location offset to apply to the prop's transform
+	 */
+	UFUNCTION(BlueprintNativeEvent, Category = "Performance Capture|Dynamic Constraint")
+	FVector CalculateDynamicOffset();
+	
 protected:
 
 	//~ Begin UActorComponent interface
@@ -130,7 +170,13 @@ public:
 	void ResetAnimInstance() const;
 	
 private:
-	FTransform CachedLiveLinkTransform;
+	FVector DynamicConstraintOffset = FVector::ZeroVector;
+	
+	FTransform CachedLiveLinkTransform = FTransform::Identity;
+	
+	FTransform FinalTransform = FTransform::Identity;
+
 	bool bIsDirty;
+
 	TOptional<bool> bIsSpawnableCache;
 };

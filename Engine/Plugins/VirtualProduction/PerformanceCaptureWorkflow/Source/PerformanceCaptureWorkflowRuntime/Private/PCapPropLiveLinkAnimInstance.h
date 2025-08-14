@@ -60,6 +60,12 @@ public:
 	{
 		GetProxyOnGameThread<FPCapPropLiveLinkAnimInstanceProxy>().PoseNode.OffsetTransform = Offset;
 	}
+
+	UFUNCTION(BlueprintCallable, Category = "Performance Capture|Prop")
+	void SetDynamicConstraintVector(FVector DynamicOffset)
+	{
+		GetProxyOnGameThread<FPCapPropLiveLinkAnimInstanceProxy>().PoseNode.DynamicConstraintOffset = DynamicOffset;
+	}
 	
 	//Not exposed to Blueprint
 	bool GetEnableLiveLinkEvaluation()

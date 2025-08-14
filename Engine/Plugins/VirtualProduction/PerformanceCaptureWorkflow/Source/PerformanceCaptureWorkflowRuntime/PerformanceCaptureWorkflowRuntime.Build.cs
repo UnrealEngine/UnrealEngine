@@ -11,7 +11,7 @@ public class PerformanceCaptureWorkflowRuntime : ModuleRules
         PublicDependencyModuleNames.AddRange(
             new string[]
             {
-                "Core",
+                "Core"
             }
         );
 
@@ -25,6 +25,8 @@ public class PerformanceCaptureWorkflowRuntime : ModuleRules
                 "LiveLink",
                 "LiveLinkInterface",
                 "LiveLinkAnimationCore",
+				"PerformanceCaptureCore", 
+				"IKRig"
             }
         );
     }

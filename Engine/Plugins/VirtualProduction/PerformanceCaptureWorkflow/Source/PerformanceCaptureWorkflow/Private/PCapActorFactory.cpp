@@ -370,21 +370,25 @@ void UPCapPropActorFactory::PostSpawnActor(UObject* Asset, AActor* NewActor)
 				FSubobjectDataHandle NewPropComponentHandle = SubSystem->AddNewSubobject(NewObjectParams, FailureReason);
 			}
 			
-			if(NewPropComponent)
-			{
-				NewPropComponent->SetLiveLinkSubject(PropDataAsset->LiveLinkSubject);
-				NewPropComponent->SetOffsetTransform(PropDataAsset->PropOffsetTransform);
-				if (Asset) 
-				{
-					if (Asset->IsAsset())
-					{
-						FAssetData NewAssetData = FAssetData(Asset);
-						FName SpawningPackageName = NewAssetData.PackageName;
-						NewPropComponent->SpawningDataAsset = SpawningPackageName; //Add the package name of the spawning data asset to the prop component so the toolset can locate the data asset for a given prop
-					}
-				}
-			}
 			UE_LOG(LogPCap, Display, TEXT("New PCap Prop Component added to %s"), *NewActor->GetActorLabel())
+		}
+
+		//If the new actor has been spawned from a BP class, check it has a Prop component and set the Live Link Subject
+		//Or, if a new prop component has just been added above set the subject, offset and spawning data asset for later retrieval. 
+		if(NewActor)
+		{
+			NewActor->SetActorLabel(PropDataAsset->PropName.ToString(), false);
+			
+			if(UPCapPropComponent* PropComponent = Cast<UPCapPropComponent>(NewActor->GetComponentByClass(UPCapPropComponent::StaticClass())))
+			{
+				PropComponent->SetLiveLinkSubject(PropDataAsset->LiveLinkSubject);
+				PropComponent->SetOffsetTransform(PropDataAsset->PropOffsetTransform);
+				PropComponent->SpawningDataAsset = FAssetData(PropDataAsset).PackageName; //Add the package name of the spawning data asset to the prop component so the toolset can locate the data asset for a given prop
+			}
+			else
+			{
+				UE_LOG(LogPCap, Display, TEXT("Prop spawned from data asset with no valid PcapProp component. %s"), *NewActor->GetActorLabel())
+			}
 		}
 	}
 }
