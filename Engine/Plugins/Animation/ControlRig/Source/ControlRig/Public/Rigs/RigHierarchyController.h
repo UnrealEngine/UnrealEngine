@@ -1134,7 +1134,8 @@ private:
 	bool bSuspendPythonPrinting;
 
 	/**
-	 * If set to true parent cycle checking will be disabled.
+	 * If set to true parent cycle checking will be only deployed for elements
+	 * that already have children. This is an optimization used in a few cases only.
 	 */
 	bool bSuspendParentCycleCheck;
 
