@@ -567,7 +567,7 @@ namespace AutomationTool
 			}
 
 			// wait until the process terminates
-			Proc?.WaitForExit(30000);
+			Proc?.WaitForExit();
 
 			lock (ProcSyncObject)
 			{
