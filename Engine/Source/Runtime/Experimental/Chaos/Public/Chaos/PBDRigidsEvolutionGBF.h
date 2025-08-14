@@ -274,7 +274,7 @@ namespace Chaos
 		void Integrate(const TParticleView& InParticles, FReal Dt) { Integrate(Dt); }
 
 		// Internal used only
-		UE_INTERNAL virtual void SafePostIntegrateCallback() override;
+		UE_INTERNAL virtual void WaitIntegrationComplete() override;
 
 	protected:
 

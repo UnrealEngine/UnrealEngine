@@ -871,7 +871,7 @@ public:
 	const FString& GetName() const { return EvolutionName; }
 
 	// Internal used only 
-	UE_INTERNAL virtual void SafePostIntegrateCallback() { check(false); };
+	UE_INTERNAL virtual void WaitIntegrationComplete() { check(false); };
 
 protected:
 	int32 NumConstraints() const

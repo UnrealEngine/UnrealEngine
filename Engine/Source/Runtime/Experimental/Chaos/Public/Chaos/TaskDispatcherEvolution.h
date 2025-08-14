@@ -282,9 +282,9 @@ public:
 		}, AsyncQueueTask, LowLevelTasks::ETaskPriority::High);
 	}
 
-	// This will be call if it is required to wait tasks result to invoke a callback.
+	// This will be called if it is required to wait tasks result to invoke a callback.
 	// We never know what a callback is going to use.
-	void SafePostIntegrateCallback()
+	void WaitIntegrationComplete()
 	{
 		TArray<UE::Tasks::FTask> Tasks = { UpdateViewTask };
 		Tasks.Reserve(IntegrationPendingTasks.Num() + KinematicPendingTasks.Num() + 1);

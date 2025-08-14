@@ -1084,9 +1084,9 @@ void FPBDRigidsEvolutionGBF::ApplyKinematicTargets(const FReal Dt, const FReal S
 	}
 }
 
-void FPBDRigidsEvolutionGBF::SafePostIntegrateCallback()
+void FPBDRigidsEvolutionGBF::WaitIntegrationComplete()
 {
-	TaskDispatcher.SafePostIntegrateCallback();
+	TaskDispatcher.WaitIntegrationComplete();
 }
 
 template <typename LambdaType>
