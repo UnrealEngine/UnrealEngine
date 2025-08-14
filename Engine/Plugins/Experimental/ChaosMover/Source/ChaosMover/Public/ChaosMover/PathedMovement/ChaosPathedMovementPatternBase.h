@@ -44,7 +44,8 @@ public:
 
 	UChaosPathedMovementMode& GetMovementMode() const;
 	
-	FTransform CalcTargetRelativeTransform(float OverallPathProgress, const FTransform& CurTargetTransform) const;
+	// Calculates the path target transform in world coordinates, at OverallPathProgress, given the path basis transform
+	FTransform CalcTargetTransform(float OverallPathProgress, const FTransform& BasisTransform) const;
 
 	virtual bool DebugDrawUsingStepSamples() const { return bDebugDrawPattern; }
 	virtual void AppendDebugDrawElements(UChaosPathedMovementDebugDrawComponent& DebugDrawComp, FBoxSphereBounds::Builder& InOutDebugBoundsBuilder) {}
@@ -58,15 +59,16 @@ public:
 	
 protected:
 	/**
-	* Where patterns calculate their target transforms at the given path progress, optionally relative to the current aggregate target.
+	* Where patterns calculate their target transforms at the given path progress
+	* The transform returned is in world coordinates, given the path basis transform BasisTransform
 	* Axis masking is applied to this result before it's actually used.
 	*/
-	virtual FTransform CalcUnmaskedTargetRelativeTransform(float PatternProgress, const FTransform& CurTargetTransform) const { return FTransform::Identity; }
+	virtual FTransform CalcUnmaskedTargetTransform(float PatternProgress, const FTransform& BasisTransform) const { return BasisTransform; }
 
-	/** Utility function that calls CalcUnmaskedTargetRelativeTransform and then applies masking. This is mostly for debug drawing, which wants to
+	/** Utility function that calls CalcUnmaskedTargetTransform and then applies masking. This is mostly for debug drawing, which wants to
 	*   deal with PatternProgress and not OverallPathProgress but also get the masked transform
 	*/
-	FTransform CalcMaskedTargetRelativeTransform(float PatternProgress, const FTransform& CurTargetTransform) const;
+	FTransform CalcMaskedTargetTransform(float PatternProgress, const FTransform& BasisTransform) const;
 
 	/** Converts an overall path progress to a progress on the pattern
 	*   Returns -1 if it can't do it, say, e.g. if somehow StartAtPathProgress > EndAtPathProgress

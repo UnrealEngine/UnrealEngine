@@ -902,17 +902,15 @@ void UChaosMoverSimulation::OnMovementModeChanged(const FMovementModeChangedEven
 
 					// If the mode was also a pathed mode, let's teleport to the position on the path
 					// we're supposed to be at, using CurrentPathProgress
-					Chaos::FRigidTransform3 TargetLastFrame = Chaos::FRigidTransform3::Identity;
 					IChaosPathedMovementModeInterface* NextPathedMovementMode = Cast<IChaosPathedMovementModeInterface>(NextMovementActuationInterface);
 					if (NextPathedMovementMode)
 					{	
 						const float PathProgress = PresimPathedMovementState ? PresimPathedMovementState->LastChangePathProgress : 0.0f;
 						// We resume the path at the reset progress
 						// (if not 0, CurrentPathProgress was either not reset properly when the movement mode changed, or deliberately set to a different value)
-						TargetLastFrame = NextPathedMovementMode->CalcTargetRelativeTransform(PathProgress);
+						FTransform TargetLastFrame = NextPathedMovementMode->CalcTargetTransform(PathProgress, MovementBasisTransform);
+						TeleportActuationTarget(TargetLastFrame);
 					}
-					Chaos::FRigidTransform3 WorldTransform = TargetLastFrame * MovementBasisTransform;
-					TeleportActuationTarget(WorldTransform);
 				}
 				else
 				{

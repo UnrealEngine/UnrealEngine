@@ -277,14 +277,14 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 		OnPlaybackBounced(Params.TimeStep.BaseSimTimeMs);
 	}
 
-	const Chaos::FRigidTransform3 TargetRelativeTransform = CalcTargetRelativeTransform(NewPathProgress);
-
 	FMoverDefaultSyncState& OutputDefaultSyncState = OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
+
+	const FTransform TargetWorldTransform = CalcTargetTransform(NewPathProgress, Simulation->GetMovementBasisTransform());
 	
-	const FTransform& MovementBasisTransform = Simulation->GetMovementBasisTransform();
-	FVector WorldTranslation(MovementBasisTransform.TransformPosition(TargetRelativeTransform.GetTranslation()));
-	FRotator WorldRotation(MovementBasisTransform.TransformRotation(TargetRelativeTransform.GetRotation()));
-	OutputDefaultSyncState.SetTransforms_WorldSpace( WorldTranslation, WorldRotation,
+	FVector WorldTranslation(TargetWorldTransform.GetTranslation());
+	FRotator WorldRotation(TargetWorldTransform.GetRotation());
+
+	OutputDefaultSyncState.SetTransforms_WorldSpace(WorldTranslation, WorldRotation,
 											  FVector::ZeroVector, // Fix this eventually to return the velocity tangential to the path, including due to a change in path basis since last update
 											  nullptr ); // no movement base
 
@@ -297,8 +297,6 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 		const FMoverDefaultSyncState* PreviousDefaultSyncState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 		DebugData.PreviousWorldTranslation = PreviousDefaultSyncState ? PreviousDefaultSyncState->GetTransform_WorldSpace().GetLocation() : FVector::ZeroVector;
 		DebugData.PreviousWorldRotation = PreviousDefaultSyncState ? FRotator(PreviousDefaultSyncState->GetTransform_WorldSpace().GetRotation()) : FRotator::ZeroRotator;
-		DebugData.NewRelativeTranslation = TargetRelativeTransform.GetTranslation();
-		DebugData.NewRelativeRotation = FRotator(TargetRelativeTransform.GetRotation());
 		DebugData.NewWorldTranslation = WorldTranslation;
 		DebugData.NewWorldRotation = WorldRotation;
 		// Record state for debugging
@@ -450,20 +448,33 @@ void UChaosPathedMovementMode::SetOneWayTripDuration_BeginPlayOnly(float NewDura
 	}
 }
 
-Chaos::FRigidTransform3 UChaosPathedMovementMode::CalcTargetRelativeTransform(float OverallPathProgress) const
+FTransform UChaosPathedMovementMode::CalcTargetTransform(float OverallPathProgress, const FTransform& BasisTransform) const
 {
+	// The scale of basis transform does not affect the path itself
+	// Rather, the scale returned by CalcTargetTransform affects the scale of whatever is following the path
+	FTransform BasisTransformNoScale = BasisTransform;
+	BasisTransformNoScale.SetScale3D(FVector(1,1,1));
+
 	FTransform TargetRelativeTransform = FTransform::Identity;
-	
+	FVector AccumulatedRelativeScale = FVector(1,1,1);
+
 	for (UChaosPathedMovementPatternBase* PathPattern : PathPatterns)
 	{
 		if (PathPattern)
 		{
-			const FTransform PatternTransform = PathPattern->CalcTargetRelativeTransform(OverallPathProgress, TargetRelativeTransform);
-        	TargetRelativeTransform.Accumulate(PatternTransform);
+			const FTransform PatternWorldTransform = PathPattern->CalcTargetTransform(OverallPathProgress, BasisTransformNoScale);
+			const FTransform PatternRelativeTransform = FTransform(
+				BasisTransformNoScale.InverseTransformRotation(PatternWorldTransform.GetRotation()),
+				BasisTransformNoScale.InverseTransformPositionNoScale(PatternWorldTransform.GetLocation()));
+			TargetRelativeTransform.Accumulate(PatternRelativeTransform);
+			AccumulatedRelativeScale *= PatternWorldTransform.GetScale3D();
 		}
 	}
 
-	return TargetRelativeTransform;
+	return FTransform(
+		BasisTransformNoScale.TransformRotation(TargetRelativeTransform.GetRotation()),
+		BasisTransformNoScale.TransformPositionNoScale(TargetRelativeTransform.GetLocation()),
+		BasisTransform.GetScale3D() * AccumulatedRelativeScale);
 }
 
 void UChaosPathedMovementMode::SetDefaultJointConstraintProperties()

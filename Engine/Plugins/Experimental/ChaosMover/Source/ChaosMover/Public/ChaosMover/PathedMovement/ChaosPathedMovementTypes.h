@@ -166,22 +166,10 @@ struct FChaosPathedMovementModeDebugData : public FMoverDataStructBase
 	FChaosPathedMovementState PostSimMoveState;
 
 	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
-	FVector PreviousRelativeTranslation = FVector::ZeroVector;
-
-	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
-	FRotator PreviousRelativeRotation = FRotator::ZeroRotator;
-
-	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
 	FVector PreviousWorldTranslation = FVector::ZeroVector;
 
 	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
 	FRotator PreviousWorldRotation = FRotator::ZeroRotator;
-
-	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
-	FVector NewRelativeTranslation = FVector::ZeroVector;
-
-	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
-	FRotator NewRelativeRotation = FRotator::ZeroRotator;
 
 	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
 	FVector NewWorldTranslation = FVector::ZeroVector;
@@ -361,5 +349,5 @@ class IChaosPathedMovementModeInterface
 public:
 
 	// Returns the transform on the path at Progression
-	virtual Chaos::FRigidTransform3 CalcTargetRelativeTransform(float Progression) const = 0;
+	virtual FTransform CalcTargetTransform(float Progression, const FTransform& BasisTransform) const = 0;
 };

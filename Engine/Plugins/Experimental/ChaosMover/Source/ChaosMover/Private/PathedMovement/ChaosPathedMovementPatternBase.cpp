@@ -124,20 +124,20 @@ float UChaosPathedMovementPatternBase::ConvertPatternToPathProgress(float FinalP
 	return FMath::Clamp(StartAtPathProgress + (EndAtPathProgress - StartAtPathProgress) * CurLoopPathProgress, 0.0f, 1.0f);
 }
 
-FTransform UChaosPathedMovementPatternBase::CalcTargetRelativeTransform(float OverallPathProgress, const FTransform& CurTargetTransform) const
+FTransform UChaosPathedMovementPatternBase::CalcTargetTransform(float OverallPathProgress, const FTransform& BasisTransform) const
 {
 	float PatternProgress = ConvertPathToPatternProgress(OverallPathProgress);
-	return CalcMaskedTargetRelativeTransform(PatternProgress, CurTargetTransform);
+	return CalcMaskedTargetTransform(PatternProgress, BasisTransform);
 }
 
-FTransform UChaosPathedMovementPatternBase::CalcMaskedTargetRelativeTransform(float PatternProgress, const FTransform& CurTargetTransform) const
+FTransform UChaosPathedMovementPatternBase::CalcMaskedTargetTransform(float PatternProgress, const FTransform& BasisTransform) const
 {
 	if (PatternProgress < 0.0f)
 	{
 		return FTransform();
 	}
 
-	const FTransform UnmaskedTarget = CalcUnmaskedTargetRelativeTransform(PatternProgress, CurTargetTransform);
+	const FTransform UnmaskedTarget = CalcUnmaskedTargetTransform(PatternProgress, BasisTransform);
 
 	if (bOrientComponentToPath)
 	{

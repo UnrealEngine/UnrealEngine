@@ -150,7 +150,7 @@ void UChaosPathedMovementDebugDrawComponent::CreateRenderState_Concurrent(FRegis
 			// This is the inferred path basis
 			const FTransform LocalToWorld = GetOwner()->GetTransform();
 
-			// Establish a previous transform for each path pattern, and add a sample for the aggreagte path for the start of each pattern
+			// Establish a previous transform for each path pattern, and add a sample for the aggregate path for the start of each pattern
 			TArray<FTransform> PreviousStepPatternTransforms;
 			PreviousStepPatternTransforms.SetNumUninitialized(ValidPatterns.Num());
 			for (int32 PatternIdx = 0; PatternIdx < ValidPatterns.Num(); ++PatternIdx)
@@ -164,7 +164,7 @@ void UChaosPathedMovementDebugDrawComponent::CreateRenderState_Concurrent(FRegis
 				const bool bDrawSampledPattern = Pattern.DebugDrawUsingStepSamples() && PathedMovementMode->bAllowPatternDebugDrawing;
 				if (bDrawSampledPattern)
 				{
-					const FTransform FirstPatternTransform = Chaos::FRigidTransform3::MultiplyNoScale(Pattern.CalcMaskedTargetRelativeTransform(0.0f, LocalToWorld), LocalToWorld);
+					const FTransform FirstPatternTransform = Pattern.CalcMaskedTargetTransform(0.0f, LocalToWorld);
 					PreviousStepPatternTransforms[PatternIdx] = FirstPatternTransform;
 					DebugBoundsBuilder += FirstPatternTransform.GetLocation();
 				}
@@ -185,9 +185,7 @@ void UChaosPathedMovementDebugDrawComponent::CreateRenderState_Concurrent(FRegis
 					const bool bDrawSampledPattern = Pattern.DebugDrawUsingStepSamples() && PathedMovementMode->bAllowPatternDebugDrawing;
 					if (bDrawSampledPattern)
 					{
-						const FTransform PatternRelativeTransform = Pattern.CalcMaskedTargetRelativeTransform(PatternProgress, PreviousStepPatternTransforms[PatternIdx]);
-
-						const FTransform PatternTransform = Chaos::FRigidTransform3::MultiplyNoScale(PatternRelativeTransform, LocalToWorld);
+						const FTransform PatternTransform = Pattern.CalcMaskedTargetTransform(PatternProgress, LocalToWorld);
 						DebugLines.Emplace(PreviousStepPatternTransforms[PatternIdx].GetLocation(), PatternTransform.GetLocation(), Pattern.PatternDebugDrawColor, 1.f);
 
 						PreviousStepPatternTransforms[PatternIdx] = PatternTransform;
@@ -203,7 +201,7 @@ void UChaosPathedMovementDebugDrawComponent::CreateRenderState_Concurrent(FRegis
 				PathProgressSamples.Sort();
 
 				// Establish the first point on the aggregate path
-				FVector PreviousStepAggregateLocation = Chaos::FRigidTransform3::MultiplyNoScale(PathedMovementMode->CalcTargetRelativeTransform(0.0f), LocalToWorld).GetLocation();
+				FVector PreviousStepAggregateLocation = PathedMovementMode->CalcTargetTransform(0.0f, LocalToWorld).GetLocation();
 				DebugBoundsBuilder += PreviousStepAggregateLocation;
 				float PreviousPathProgressSample = 0.0f;
 				// Draw the rest of the aggregate path, at the overall progress samples deduced from the sampling of path patterns
@@ -215,7 +213,7 @@ void UChaosPathedMovementDebugDrawComponent::CreateRenderState_Concurrent(FRegis
 						continue;
 					}
 					const float OverallPathProgress = PathProgressSample;
-					const FVector StepLocation = Chaos::FRigidTransform3::MultiplyNoScale(PathedMovementMode->CalcTargetRelativeTransform(OverallPathProgress), LocalToWorld).GetLocation();
+					const FVector StepLocation = PathedMovementMode->CalcTargetTransform(OverallPathProgress, LocalToWorld).GetLocation();
 					DebugLines.Emplace(PreviousStepAggregateLocation, StepLocation, PathedMovementMode->PathDebugDrawColor, 2.f);
 					PreviousStepAggregateLocation = StepLocation;
 					DebugBoundsBuilder += StepLocation;
@@ -338,10 +336,8 @@ void UChaosPathedMovementDebugDrawComponent::UpdatePreviewMeshComp(bool bForce)
 				ProgressPreviewMeshComp->SetVisibility(true);
 				
 				float OverallPathProgress = IChaosPathedMovementDebugDrawInterface::Execute_GetPreviewMeshOverallPathProgress(DebugDrawInterfaceObject);
-				const FTransform PreviewMeshRelativeTransform = PathedMovementMode->CalcTargetRelativeTransform(OverallPathProgress);
-
 				// Calculate the location without scale, then tack on the source mesh's scale
-				FTransform PreviewMeshWorldTransform = Chaos::FRigidTransform3::MultiplyNoScale(PreviewMeshRelativeTransform, MeshRoot->GetComponentTransform());
+				FTransform PreviewMeshWorldTransform = PathedMovementMode->CalcTargetTransform(OverallPathProgress, FTransform(MeshRoot->GetComponentTransform().ToMatrixNoScale()));
 				PreviewMeshWorldTransform.SetScale3D(MeshRoot->GetComponentScale());
 				ProgressPreviewMeshComp->SetWorldTransform(PreviewMeshWorldTransform);
 

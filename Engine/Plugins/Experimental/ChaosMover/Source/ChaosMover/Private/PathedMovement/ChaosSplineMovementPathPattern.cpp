@@ -32,7 +32,7 @@ void UChaosSplineMovementPathPattern::InitializePattern(UChaosMoverSimulation* I
 	}
 }
 
-FTransform UChaosSplineMovementPathPattern::CalcUnmaskedTargetRelativeTransform(float PatternProgress, const FTransform& CurTargetTransform) const
+FTransform UChaosSplineMovementPathPattern::CalcUnmaskedTargetTransform(float PatternProgress, const FTransform& BasisTransform) const
 {
 	if (SplineComp)
 	{
@@ -40,7 +40,7 @@ FTransform UChaosSplineMovementPathPattern::CalcUnmaskedTargetRelativeTransform(
 
 		const bool bHasValidBounds = HasValidBounds();
 		const float SplineStartDist = bHasValidBounds ? SplineLength * LowerBound : 0.f;
-		const float SplineEndDist = bHasValidBounds ? SplineLength * UpperBound : 1.f;
+		const float SplineEndDist = bHasValidBounds ? SplineLength * UpperBound : SplineLength;
 
 		const float DistanceAlongSpline = FMath::Lerp(SplineStartDist, SplineEndDist, PatternProgress);
 		FTransform TargetToSpline = SplineComp->GetTransformAtDistanceAlongSpline(DistanceAlongSpline, ESplineCoordinateSpace::Local, bApplySplineScaling);
@@ -51,7 +51,10 @@ FTransform UChaosSplineMovementPathPattern::CalcUnmaskedTargetRelativeTransform(
 		}
 		
 		// Intentionally not accounting for any offset between the path origin and the spline's transform - zero progress should always equate to the path origin
-		return TargetToSpline;
+		return FTransform(
+			BasisTransform.TransformRotation(TargetToSpline.GetRotation()),
+			BasisTransform.TransformPositionNoScale(TargetToSpline.GetLocation()),
+			TargetToSpline.GetScale3D()* BasisTransform.GetScale3D());
 	}
-	return FTransform::Identity;
+	return BasisTransform;
 }

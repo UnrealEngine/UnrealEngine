@@ -35,7 +35,7 @@ public:
 	bool HasValidBounds() const { return UpperBound > LowerBound; }
 	
 protected:
-	virtual FTransform CalcUnmaskedTargetRelativeTransform(float PatternProgress, const FTransform& CurTargetTransform) const override;
+	virtual FTransform CalcUnmaskedTargetTransform(float PatternProgress, const FTransform& BasisTransform) const override;
 
 	/** How far into the spline the movement path actually begins.  */
 	UPROPERTY(EditAnywhere, Category = SplinePathPattern, meta = (UIMin = 0.f, ClampMin = 0.f, UIMax = 1.f, ClampMax = 1.f))

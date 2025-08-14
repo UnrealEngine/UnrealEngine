@@ -16,7 +16,7 @@ public:
 	virtual void InitializePattern(UChaosMoverSimulation* InSimulation) override;
 
 protected:
-	virtual FTransform CalcUnmaskedTargetRelativeTransform(float OverallPathFraction, const FTransform& CurTargetTransform) const override;
+	virtual FTransform CalcUnmaskedTargetTransform(float OverallPathFraction, const FTransform& BasisTransform) const override;
 
 	/** Radius of the ellipse along the x axis */
 	UPROPERTY(EditAnywhere, Category = EllipticalPathPattern)

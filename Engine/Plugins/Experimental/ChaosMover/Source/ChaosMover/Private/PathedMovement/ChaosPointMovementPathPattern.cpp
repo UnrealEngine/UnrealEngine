@@ -8,6 +8,7 @@
 #include "Framework/Threading.h"
 #include "ChaosMover/PathedMovement/ChaosPathedMovementMode.h"
 #include "ChaosMover/PathedMovement/ChaosPathedMovementDebugDrawComponent.h"
+#include "MoverComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosPointMovementPathPattern)
 
@@ -15,7 +16,7 @@ void UChaosPointMovementPathPattern::InitializePattern(UChaosMoverSimulation* In
 {
 	Super::InitializePattern(InSimulation);
 
-	RefreshAssignedPointProgress(true);
+	RefreshAssignedPointProgress(GetPathBasisTransform());
 }
 
 #if WITH_EDITOR
@@ -23,174 +24,248 @@ void UChaosPointMovementPathPattern::PostEditChangeProperty(struct FPropertyChan
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	RefreshAssignedPointProgress(true);
+	RefreshAssignedPointProgress(GetPathBasisTransform());
 }
 #endif
+
+FTransform UChaosPointMovementPathPattern::GetPathBasisTransform() const
+{
+	FTransform BasisTransform = FTransform::Identity;
+	if (GetSimulation())
+	{
+		BasisTransform = GetSimulation()->GetMovementBasisTransform();
+	}
+	else if (UChaosPathedMovementMode* ChaosPathedMovementMode = Cast<UChaosPathedMovementMode>(GetOuter()))
+	{
+		if (UActorComponent* ActorComponent = ChaosPathedMovementMode->GetMoverComponent())
+		{
+			if (ActorComponent->GetOwner())
+			{
+				BasisTransform = ActorComponent->GetOwner()->GetTransform();
+			}
+		}
+	}
+	return BasisTransform;
+}
 
 void UChaosPointMovementPathPattern::AppendDebugDrawElements(UChaosPathedMovementDebugDrawComponent& DebugDrawComp, FBoxSphereBounds::Builder& InOutDebugBoundsBuilder)
 {
 	if (!PathPoints.IsEmpty())
 	{
-		const FTransform& PathOriginTransform = Simulation ? Simulation->GetMovementBasisTransform() : FTransform::Identity;
-		FVector PrevPointLocation = PathOriginTransform.GetLocation();
-		for (const FChaosPointMovementPathPoint& PathPoint : PathPoints)
+		const FTransform& PathBasisTransform = DebugDrawComp.GetOwner()->GetTransform();
+
+		FVector PreviousPathPointLocation = PathPoints[0].GetWorldTransform(PathBasisTransform).GetLocation();
+		DebugDrawComp.DebugSpheres.Emplace(4.f, PreviousPathPointLocation, PatternDebugDrawColor);
+		InOutDebugBoundsBuilder += PreviousPathPointLocation;
+		
+		for (int PointIndex = 1; PointIndex < PathPoints.Num(); ++PointIndex)
 		{
-			DebugDrawComp.DebugSpheres.Emplace(4.f, PrevPointLocation, PatternDebugDrawColor);
+			const FChaosPointMovementPathPoint& PathPoint = PathPoints[PointIndex];
+			FVector PathPointLocation = PathPoint.GetWorldTransform(PathBasisTransform).GetLocation();
+			DebugDrawComp.DebugSpheres.Emplace(4.f, PathPointLocation, PatternDebugDrawColor);
 
-			FVector PointLocation = PathPoint.WorldLoc;
-			if (PathPoint.Basis == EChaosPointMovementLocationBasis::PreviousPoint)
-			{
-				PointLocation = PrevPointLocation + PathPoint.Location;	
-			}
-			else if (PathPoint.Basis == EChaosPointMovementLocationBasis::PathOrigin)
-			{
-				PointLocation = PathOriginTransform.TransformPositionNoScale(PathPoint.Location);
-			}
-			
-			DebugDrawComp.DebugLines.Emplace(PrevPointLocation, PointLocation, PatternDebugDrawColor, 1.f);
-			InOutDebugBoundsBuilder += PointLocation;
-			
-			PrevPointLocation = PointLocation;
+			DebugDrawComp.DebugLines.Emplace(PreviousPathPointLocation, PathPointLocation, PatternDebugDrawColor, 1.f);
+			PreviousPathPointLocation = PathPointLocation;
+
+			InOutDebugBoundsBuilder += PathPointLocation;
 		}
-
-		DebugDrawComp.DebugSpheres.Emplace(4.f, PrevPointLocation, PatternDebugDrawColor);
 	}
 }
 
-FTransform UChaosPointMovementPathPattern::CalcUnmaskedTargetRelativeTransform(float PatternProgress, const FTransform& CurTargetTransform) const
+FTransform FChaosPointMovementPathPoint::GetWorldTransform(const FTransform& BasisTransform) const
 {
-	// The destination point is the first point at or equal to the target progress
-	int32 DestPointIdx = 0;
-	for (; DestPointIdx < PathPoints.Num() && PathPoints[DestPointIdx].Progress < PatternProgress; ++DestPointIdx) {}
+	return FTransform(
+		(EffectiveRotationBasis == EChaosPointMovementLocationBasis::World) ? Rotation : FRotator(BasisTransform.TransformRotation(FQuat(BasedRotation))),
+		(EffectiveBasis == EChaosPointMovementLocationBasis::World) ? Location : BasisTransform.TransformPositionNoScale(BasedLocation),
+		BasisTransform.GetScale3D()
+	);
+}
 
-	if (PathPoints.IsValidIndex(DestPointIdx))
+FTransform UChaosPointMovementPathPattern::CalcUnmaskedTargetTransform(float PatternProgress, const FTransform& BasisTransform) const
+{
+
+	if (!PathPoints.IsEmpty())
 	{
-		const FTransform& PathBasis = Simulation ? Simulation->GetMovementBasisTransform() : FTransform::Identity;
-		const FChaosPointMovementPathPoint& NextPoint = PathPoints[DestPointIdx];
-		FChaosPointMovementPathPoint PrevPoint;
-		if (DestPointIdx > 0)
+		if (PatternProgress < SMALL_NUMBER)
 		{
-			PrevPoint = PathPoints[DestPointIdx - 1];
+			return PathPoints[0].GetWorldTransform(BasisTransform);
 		}
 		else
 		{
-			PrevPoint.WorldLoc = PathBasis.GetLocation();
+			// The destination point is the first point at or equal to the target progress
+			int32 DestPointIdx = 0;
+			for (; DestPointIdx < PathPoints.Num() && PathPoints[DestPointIdx].Progress < PatternProgress; ++DestPointIdx) {}
+
+			if (PathPoints.IsValidIndex(DestPointIdx))
+			{
+				const FChaosPointMovementPathPoint& NextPoint = PathPoints[DestPointIdx];
+				FChaosPointMovementPathPoint PrevPoint;
+				if (DestPointIdx > 0)
+				{
+					PrevPoint = PathPoints[DestPointIdx - 1];
+				}
+				else
+				{
+					PrevPoint.BasedLocation = BasisTransform.GetLocation();
+					PrevPoint.BasedRotation = BasisTransform.GetRotation();
+					PrevPoint.EffectiveBasis = EChaosPointMovementLocationBasis::World;
+					PrevPoint.EffectiveRotationBasis = EChaosPointMovementLocationBasis::World;
+				}
+
+				const float ProgressSinceLastPoint = PatternProgress - PrevPoint.Progress;
+				const float Alpha = (PatternProgress == PrevPoint.Progress) ? 0.0f : ProgressSinceLastPoint / (NextPoint.Progress - PrevPoint.Progress);
+				const FTransform PreviousWorldTransform = PrevPoint.GetWorldTransform(BasisTransform);
+				const FTransform NextWorldTransform = NextPoint.GetWorldTransform(BasisTransform);
+				const FVector TargetWorldLocation = UKismetMathLibrary::VLerp(PreviousWorldTransform.GetLocation(), NextWorldTransform.GetLocation(), Alpha);
+				const FQuat TargetWorldRotation = UKismetMathLibrary::Quat_Slerp(PreviousWorldTransform.GetRotation(), NextWorldTransform.GetRotation(), Alpha);
+
+				return FTransform(TargetWorldRotation, TargetWorldLocation, BasisTransform.GetScale3D());
+			}
+			else
+			{
+				return PathPoints[PathPoints.Num() - 1].GetWorldTransform(BasisTransform);
+			}
 		}
-
-		const float ProgressSinceLastPoint = PatternProgress - PrevPoint.Progress;
-		const float Alpha = (PatternProgress == PrevPoint.Progress) ? 0.0f : ProgressSinceLastPoint / (NextPoint.Progress - PrevPoint.Progress);
-		
-		// Point locations are calculated in world space, but path targets need to be provided as relative transforms
-		const FVector TargetWorldLoc = UKismetMathLibrary::VLerp(PrevPoint.WorldLoc, NextPoint.WorldLoc, Alpha);
-		const FQuat TargetWorldRot = UKismetMathLibrary::Quat_Slerp(PrevPoint.WorldRot, NextPoint.WorldRot, Alpha);
-		const FVector TargetRelativeLoc = PathBasis.InverseTransformPositionNoScale(TargetWorldLoc);
-		const FQuat TargetRelativeRot = PathBasis.InverseTransformRotation(FQuat(TargetWorldRot));
-
-		return FTransform(TargetRelativeRot, TargetRelativeLoc);
 	}
-	return FTransform::Identity;
+
+	return BasisTransform;
 }
 
-void UChaosPointMovementPathPattern::RefreshAssignedPointProgress(bool bForceRefresh) const
+void UChaosPointMovementPathPattern::RefreshAssignedPointProgress(const FTransform& PathBasisTransform) const
 {
 	Chaos::EnsureIsInGameThreadContext();
 
-	if (PathPoints.Num() > 0 && (!bHasAssignedPointProgress || bForceRefresh))
+	if (!bHasAssignedPointProgress || !CachedPathBasisTransform.Equals(PathBasisTransform, SMALL_NUMBER))
 	{
-		TotalPathDistance = 0.f;		
-		const FTransform& PathBasis = Simulation ? Simulation->GetMovementBasisTransform() : FTransform::Identity;
-		FVector PrevPointLocation = PathBasis.GetLocation();
-		FQuat PrevPointRotation = PathBasis.GetRotation();
-		int NumCollapsedIntervals = 0;
-
-		// Run through and establish point locations and distance
-		for (int PointIndex = 0; PointIndex < PathPoints.Num(); ++PointIndex)
+		if (PathPoints.Num() > 0)
 		{
-			const FChaosPointMovementPathPoint& PathPoint = PathPoints[PointIndex];
-			switch (PathPoint.Basis)
-			{
-			case EChaosPointMovementLocationBasis::PreviousPoint:
-				PathPoint.WorldLoc = PrevPointLocation + PathPoint.Location;
-				break;
-			case EChaosPointMovementLocationBasis::PathOrigin:
-				PathPoint.WorldLoc = PathBasis.TransformPositionNoScale(PathPoint.Location);
-				break;
-			default:
-				PathPoint.WorldLoc = PathPoint.Location;
-				break;
-			}
+			const FChaosPointMovementPathPoint& FirstPoint = PathPoints[0];
+			// For point 0, being relative to the previous point means being relative to the path basis
+			EChaosPointMovementLocationBasis LocationBasis = (FirstPoint.Basis != EChaosPointMovementLocationBasis::PreviousPoint) ? PathPoints[0].Basis : EChaosPointMovementLocationBasis::PathOrigin;
+			EChaosPointMovementLocationBasis RotationBasis = (FirstPoint.RotationBasis != EChaosPointMovementLocationBasis::PreviousPoint) ? PathPoints[0].RotationBasis : EChaosPointMovementLocationBasis::PathOrigin;
+			FirstPoint.EffectiveBasis = LocationBasis;
+			FirstPoint.EffectiveRotationBasis = RotationBasis;
+			FirstPoint.BasedLocation = FirstPoint.Location;
+			FirstPoint.BasedRotation = FQuat(FirstPoint.Rotation);
+			FirstPoint.PathDistanceFromStart = 0.0f;
 
-			switch (PathPoint.RotationBasis)
-			{
-			case EChaosPointMovementLocationBasis::PreviousPoint:
-				PathPoint.WorldRot = PrevPointRotation * FQuat(PathPoint.Rotation);
-				break;
-			case EChaosPointMovementLocationBasis::PathOrigin:
-				PathPoint.WorldRot = PathBasis.TransformRotation(FQuat(PathPoint.Rotation));
-				break;
-			default:
-				PathPoint.WorldRot = FQuat(PathPoint.Rotation);
-				break;
-			}
+			FTransform PreviousWorldPointTransform = FirstPoint.GetWorldTransform(PathBasisTransform);
 
-			if (PointIndex > 0)
+			TotalPathDistance = 0.f;
+			int NumCollapsedIntervals = 0;
+
+			// Run through and establish point locations, rotations and distance
+			for (int PointIndex = 1; PointIndex < PathPoints.Num(); ++PointIndex)
 			{
-				const float DistanceFromPrevious = (PathPoint.WorldLoc - PrevPointLocation).Size();
+				const FChaosPointMovementPathPoint& PathPoint = PathPoints[PointIndex];
+				switch (PathPoint.Basis)
+				{
+				case EChaosPointMovementLocationBasis::PreviousPoint:
+					// This point's transform is relative to the previous point's transform, whether that transform was relative to world or the path basis
+					// since this point will retain the previous point's effective basis
+					PathPoint.BasedLocation = PreviousWorldPointTransform.TransformPositionNoScale(PathPoint.Location);
+					if (LocationBasis == EChaosPointMovementLocationBasis::PathOrigin)
+					{
+						// If the effective location basis is path origin (remember that it cannot be PreviousPoint),
+						// we need to transform this world position back into a position relative to the path basis
+						PathPoint.BasedLocation = PathBasisTransform.InverseTransformPositionNoScale(PathPoint.BasedLocation);
+					}
+					
+					PathPoint.EffectiveBasis = LocationBasis;
+					// We avoid updating LocationBasis and we will not update it until we find a Basis that is not PreviousPoint
+					break;
+				default:
+					PathPoint.EffectiveBasis = PathPoint.Basis;
+					PathPoint.BasedLocation = PathPoint.Location;
+					// We update LocationBasis, since it is not PreviousPoint
+					LocationBasis = PathPoint.Basis;
+					break;
+				}
+
+				switch (PathPoint.RotationBasis)
+				{
+				case EChaosPointMovementLocationBasis::PreviousPoint:
+					PathPoint.BasedRotation = PreviousWorldPointTransform.GetRotation() * FQuat(PathPoint.Rotation);
+					if (RotationBasis == EChaosPointMovementLocationBasis::PathOrigin)
+					{
+						// If the effective rotation basis is path origin (remember that it cannot be PreviousPoint),
+						// we need to transform this world rotation back into a rotation relative to the path basis
+						PathPoint.BasedRotation = PathBasisTransform.InverseTransformRotation(PathPoint.BasedRotation);
+					}
+					PathPoint.EffectiveRotationBasis = RotationBasis;
+					// We avoid updating RotationBasis and we will not update it until we find a RotationBasis that is not PreviousPoint
+					break;
+				default:
+					PathPoint.EffectiveRotationBasis = PathPoint.RotationBasis;
+					PathPoint.BasedRotation = FQuat(PathPoint.Rotation);
+					// We update RotationBasis, since it is not PreviousPoint
+					RotationBasis = PathPoint.RotationBasis;
+					break;
+				}
+
+				const FTransform CurrentWorldPointTransform = PathPoint.GetWorldTransform(PathBasisTransform);
+
+
+				const float DistanceFromPrevious = (CurrentWorldPointTransform.GetLocation() - PreviousWorldPointTransform.GetLocation()).Size();
 				if (DistanceFromPrevious < SMALL_NUMBER)
 				{
 					NumCollapsedIntervals++;
 				}
 				TotalPathDistance += DistanceFromPrevious;
+
+				PathPoint.PathDistanceFromStart = TotalPathDistance;
+
+				PreviousWorldPointTransform = CurrentWorldPointTransform;
 			}
-			PathPoint.PathDistanceFromStart = TotalPathDistance;
 
-			PrevPointLocation = PathPoint.WorldLoc;
-			PrevPointRotation = FQuat(PathPoint.WorldRot);
-		}
-
-		// Go through again and assign progress based on distance or number of points traveled if collapsed
-		// Since C intervals of the N total intervals are collapsed, we assign C/N amount of total progress on collapsed intervals and 1-C/N on non collapsed intervals
-		// Progress on each collapsed interval is 1/N ( = C/N / C)
-		// Progress on non collapsed interval is the ratio of how long that interval is (d_i) and the total length along the path (D), normalized by the total progress on non collapsed intervals
-		// If P(i) is the progress at the end of interval index i (i in [1,N]),
-		// then the progress at the end of a collapsed interval is:
-		//     P(i) = P(i-1) + 1/N
-		// and the progress at the end of a non collapsed interval is:
-		//     P(i) = P(i-1) + d(i)/D * (1-C/N)
-		// The sum is given by:
-		// Sum(P(i)) = C * 1/N + Sum(d(i)) / D * (1-C/N)
-		// Since D = Sum(d(i)):
-		// Sum(P(i)) = C * 1/N + D/D*(1-C/N) = C/N + 1*C/N = 1
-		PathPoints[0].Progress = 0.0f;
-		int NumIntervals = PathPoints.Num() - 1;
-		if (NumIntervals > 0)
-		{
-			float PreviousProgress = 0.0f;
-			float PreviousPathDistance = 0.0f;
-			float TotalProgressOnCollapsedIntervals = FMath::Clamp(float(NumCollapsedIntervals) / float(NumIntervals), 0.0f, 1.0f);
-			float TotalProgressOnSeparatedIntervals = FMath::Clamp(1.0f - TotalProgressOnCollapsedIntervals, 0.0f, 1.0f);
-			float ProgressOnOneCollapsedInterval = (TotalProgressOnCollapsedIntervals > SMALL_NUMBER) ? (1.0f / float(NumIntervals)) : 0.0f;
-			for (int PointIndex = 1; PointIndex < PathPoints.Num(); ++PointIndex)
+			// Go through again and assign progress based on distance or number of points traveled if collapsed
+			// Since C intervals of the N total intervals are collapsed, we assign C/N amount of total progress on collapsed intervals and 1-C/N on non collapsed intervals
+			// Progress on each collapsed interval is 1/N ( = C/N / C)
+			// Progress on non collapsed interval is the ratio of how long that interval is (d_i) and the total length along the path (D), normalized by the total progress on non collapsed intervals
+			// If P(i) is the progress at the end of interval index i (i in [1,N]),
+			// then the progress at the end of a collapsed interval is:
+			//     P(i) = P(i-1) + 1/N
+			// and the progress at the end of a non collapsed interval is:
+			//     P(i) = P(i-1) + d(i)/D * (1-C/N)
+			// The sum is given by:
+			// Sum(P(i)) = C * 1/N + Sum(d(i)) / D * (1-C/N)
+			// Since D = Sum(d(i)):
+			// Sum(P(i)) = C * 1/N + D/D*(1-C/N) = C/N + 1*C/N = 1
+			PathPoints[0].Progress = 0.0f;
+			int NumIntervals = PathPoints.Num() - 1;
+			if (NumIntervals > 0)
 			{
-				const FChaosPointMovementPathPoint& PathPoint = PathPoints[PointIndex];
-				float DistanceOnPathSincePrevious = PathPoint.PathDistanceFromStart - PreviousPathDistance;
-				if (DistanceOnPathSincePrevious < SMALL_NUMBER)
+				float PreviousProgress = 0.0f;
+				float PreviousPathDistance = 0.0f;
+				float TotalProgressOnCollapsedIntervals = FMath::Clamp(float(NumCollapsedIntervals) / float(NumIntervals), 0.0f, 1.0f);
+				float TotalProgressOnSeparatedIntervals = FMath::Clamp(1.0f - TotalProgressOnCollapsedIntervals, 0.0f, 1.0f);
+				float ProgressOnOneCollapsedInterval = (TotalProgressOnCollapsedIntervals > SMALL_NUMBER) ? (1.0f / float(NumIntervals)) : 0.0f;
+				for (int PointIndex = 1; PointIndex < PathPoints.Num(); ++PointIndex)
 				{
-					// This is the end point of a collapsed interval, we increase progress by ProgressOnOneCollapsedInterval
-					PathPoint.Progress = PreviousProgress + ProgressOnOneCollapsedInterval;
-				}
-				else
-				{
-					// This is the end point of a non collapsed interval, we increase progress by TotalProgressOnSeparatedIntervals * d(i)/D
-					PathPoint.Progress = PreviousProgress + UKismetMathLibrary::SafeDivide(DistanceOnPathSincePrevious, TotalPathDistance) * TotalProgressOnSeparatedIntervals;
-				}
+					const FChaosPointMovementPathPoint& PathPoint = PathPoints[PointIndex];
+					float DistanceOnPathSincePrevious = PathPoint.PathDistanceFromStart - PreviousPathDistance;
+					if (DistanceOnPathSincePrevious < SMALL_NUMBER)
+					{
+						// This is the end point of a collapsed interval, we increase progress by ProgressOnOneCollapsedInterval
+						PathPoint.Progress = PreviousProgress + ProgressOnOneCollapsedInterval;
+					}
+					else
+					{
+						// This is the end point of a non collapsed interval, we increase progress by TotalProgressOnSeparatedIntervals * d(i)/D
+						PathPoint.Progress = PreviousProgress + UKismetMathLibrary::SafeDivide(DistanceOnPathSincePrevious, TotalPathDistance) * TotalProgressOnSeparatedIntervals;
+					}
 
-				PathPoint.Progress = FMath::Clamp(PathPoint.Progress, 0.0f, 1.0f);
-				PreviousProgress = PathPoint.Progress;
-				PreviousPathDistance = PathPoint.PathDistanceFromStart;
+					PathPoint.Progress = FMath::Clamp(PathPoint.Progress, 0.0f, 1.0f);
+					PreviousProgress = PathPoint.Progress;
+					PreviousPathDistance = PathPoint.PathDistanceFromStart;
+				}
+				// The last point needs to be at exactly 1.0 progress or some assumptions don't hold
+				PathPoints[PathPoints.Num()-1].Progress = 1.0f;
 			}
+
+			bHasAssignedPointProgress = true;
 		}
-		
-		bHasAssignedPointProgress = true;
 	}
+
+	CachedPathBasisTransform = PathBasisTransform;
 }

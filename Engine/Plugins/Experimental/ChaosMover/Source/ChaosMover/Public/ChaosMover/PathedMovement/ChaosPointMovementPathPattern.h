@@ -46,6 +46,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Location, meta = (MakeEditWidget = true))
 	FRotator Rotation = FRotator::ZeroRotator;
 
+	FTransform GetWorldTransform(const FTransform& BasisTransform) const;
+
 	/**
 	 * The progress along the path that this point corresponds to.
 	 * Read-only, calculated automatically based on number of points, distances between them, and movement rules for the point 
@@ -57,8 +59,18 @@ public:
 	// UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category = Location)
 	mutable float PathDistanceFromStart = 0.f;
 
-	mutable FVector WorldLoc = FVector::ZeroVector;
-	mutable FQuat WorldRot = FQuat::Identity;
+	// This location is precomputed as a function of Location and Basis.
+	// If Basis is World, then this is a world location. Otherwise this location is relative to the BasisTransform that will be provided (@see CalcUnmaskedTargetTransform)
+	mutable FVector BasedLocation = FVector::ZeroVector;
+	// This rotation is precomputed as a function of Rotation and Basis.
+	// If RotationBasis is World, then this is a world rotation. Otherwise this rotation is relative to the BasisTransform that will be provided (@see CalcUnmaskedTargetTransform)
+	mutable FQuat BasedRotation = FQuat::Identity;
+	// This basis indicates whether the BasedLocation is relative to the path basis or in world coordinates
+	// It is either PathOrigin or World, but cannot be PreviousPoint, since the purpose of BasedLocation is to precompute as much as possible beforehand
+	mutable EChaosPointMovementLocationBasis EffectiveBasis = EChaosPointMovementLocationBasis::PathOrigin;
+	// This basis indicates whether the BasedRotation is relative to the path basis or in world coordinates
+	// It is either PathOrigin or World, but cannot be PreviousPoint, since the purpose of BasedRotation is to precompute as much as possible beforehand
+	mutable EChaosPointMovementLocationBasis EffectiveRotationBasis = EChaosPointMovementLocationBasis::PathOrigin;
 };
 
 /** Movement pattern that moves between explicitly defined points */
@@ -74,14 +86,13 @@ public:
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	
-	virtual bool DebugDrawUsingStepSamples() const override { return false; }
 	virtual void AppendDebugDrawElements(UChaosPathedMovementDebugDrawComponent& DebugDrawComp, FBoxSphereBounds::Builder& InOutDebugBoundsBuilder) override;
 
 protected:
-	virtual FTransform CalcUnmaskedTargetRelativeTransform(float PatternProgress, const FTransform& CurTargetTransform) const override;
+	virtual FTransform CalcUnmaskedTargetTransform(float PatternProgress, const FTransform& BasisTransform) const override;
 
-	//@todo DanH: We need to force a refresh whenever the path origin changes
-	void RefreshAssignedPointProgress(bool bForceRefresh = false) const;
+	void RefreshAssignedPointProgress(const FTransform& PathBasisTransform) const;
+	FTransform GetPathBasisTransform() const;
 
 	/** Relative point locations to move toward, in sequence from first to last */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Point Movement Pattern")
@@ -92,4 +103,6 @@ protected:
 	mutable float TotalPathDistance = 0.f;
 
 	mutable bool bHasAssignedPointProgress = false;
+
+	mutable FTransform CachedPathBasisTransform = FTransform::Identity;
 };

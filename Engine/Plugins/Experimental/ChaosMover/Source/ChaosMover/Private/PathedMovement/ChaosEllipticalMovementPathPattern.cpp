@@ -9,7 +9,7 @@ void UChaosEllipticalMovementPathPattern::InitializePattern(UChaosMoverSimulatio
 	Super::InitializePattern(InSimulation);
 }
 
-FTransform UChaosEllipticalMovementPathPattern::CalcUnmaskedTargetRelativeTransform(float PatternProgress, const FTransform& CurTargetTransform) const
+FTransform UChaosEllipticalMovementPathPattern::CalcUnmaskedTargetTransform(float PatternProgress, const FTransform& BasisTransform) const
 {
 	// Calc the ellipse point
 	const float Angle = PatternProgress * FMath::DegreesToRadians(UsableArcAngle);
@@ -23,5 +23,6 @@ FTransform UChaosEllipticalMovementPathPattern::CalcUnmaskedTargetRelativeTransf
 
 	// Rotate the ellipse from the XY plane to whatever 3D plane is desired
 	const FVector TargetLocation = EllipsePlaneRotation.RotateVector(FVector(TargetLocationXY.X, TargetLocationXY.Y, 0.f));
-	return FTransform(TargetLocation);
+
+	return FTransform(BasisTransform.GetRotation(), BasisTransform.TransformPositionNoScale(TargetLocation), BasisTransform.GetScale3D());
 }

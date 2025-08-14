@@ -40,8 +40,8 @@ public:
 	virtual bool ShouldUseConstraint() const override;
 	virtual const Chaos::FPBDJointSettings& GetConstraintSettings() const override;
 
-	// IChaosProgressingPathedMovementModeInterface
-	virtual Chaos::FRigidTransform3 CalcTargetRelativeTransform(float OverallPathProgress) const override;
+	// IChaosPathedMovementModeInterface
+	virtual FTransform CalcTargetTransform(float OverallPathProgress, const FTransform& BasisTransform) const override;
 
 
 #if WITH_EDITOR
