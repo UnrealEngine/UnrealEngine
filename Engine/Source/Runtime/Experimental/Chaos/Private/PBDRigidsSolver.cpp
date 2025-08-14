@@ -743,10 +743,19 @@ namespace Chaos
 
 	void FPBDRigidsSolver::OnEvolutionPostIntegrate(FReal Dt)
 	{
+		bool bHasSafeThreadCallback = false;
 		for (ISimCallbackObject* Callback : SimCallbackObjects)
 		{
 			if (Callback->HasOption(ESimCallbackOptions::PostIntegrate))
 			{
+				if (!bHasSafeThreadCallback)
+				{
+					// If a post integrate callback is called, 
+					// we need to wait for all workers threads integrating to finish.
+					MEvolution->SafePostIntegrateCallback();
+					bHasSafeThreadCallback = true;
+				}
+				
 				FScopedTraceSolverCallback TraceCallback(Callback);
 				Callback->PostIntegrate_Internal();
 			}

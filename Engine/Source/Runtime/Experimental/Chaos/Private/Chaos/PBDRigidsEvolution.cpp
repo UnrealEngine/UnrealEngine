@@ -23,9 +23,6 @@ FAutoConsoleVariableRef CVarChaosNumPushOutIterationsOverride(TEXT("p.ChaosNumPu
 int32 ChaosNumContactIterationsOverride = -1;
 FAutoConsoleVariableRef CVarChaosNumContactIterationsOverride(TEXT("p.ChaosNumContactIterationsOverride"), ChaosNumContactIterationsOverride, TEXT("Override for num contact iterations if >= 0. [def:-1]"));
 
-bool bPruningParticleToInsertInAccelerationStructure = true;
-FAutoConsoleVariableRef CVarPruningParticleToInsertInAccelerationStructure(TEXT("p.ChaosPruningParticleToInsertInAccelerationStructure"), bPruningParticleToInsertInAccelerationStructure, TEXT("Enables pruning particle before updating them in the accceleration structure. This is an optimization that reduce the dynamic acceleration structure update."));
-
 namespace Chaos
 {
 	namespace CVars
@@ -224,6 +221,7 @@ namespace Chaos
 		, bIsSingleThreaded(InIsSingleThreaded)
 		, bCanStartAsyncTasks(true)
 		, LatestExternalTimestampConsumed_Internal(-1)
+		, TaskDispatcher(Particles, InternalAccelerationQueue)
 		, bAccelerationStructureTaskStarted(nullptr)
 		, bAccelerationStructureTaskSignalKill(nullptr)
 		, SpatialCollectionFactory(new FDefaultCollectionFactory())
@@ -630,82 +628,48 @@ namespace Chaos
 		// The bounding volume associated to the particle will be updated in the acceleration structure.
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_PruneInternalPendingData);
 
-		const int32 NumWorker = !!GSingleThreadedPhysics ? 1 : FMath::Max(FTaskGraphInterface::Get().GetNumWorkerThreads(), 1);
-		const int32 NumParticles = InternalAccelerationQueue.PendingData.Num();
-		const int32 ParticleByContext = FMath::Max(FMath::DivideAndRoundUp(NumParticles, NumWorker), SmallBatchSize);
-		const int32 NumBatch = FMath::DivideAndRoundUp(NumParticles, ParticleByContext);
 
-		if (Chaos::ShouldExecuteTasksInParallel(NumBatch))
+		auto HasToBeUpdated = [&AccelerationStructure](const FPendingSpatialData& PendingData) -> bool
 		{
-			TArray<TArray<FPendingSpatialData>> NewPendingDataArray;
-			NewPendingDataArray.SetNum(NumBatch);
-			TArray<UE::Tasks::FTask> PendingTasks;
-			PendingTasks.Reserve(NumBatch);
-			for (int32 BatchIndex = 0; BatchIndex < NumBatch; BatchIndex++)
-			{
-				const int32 FirstIndex = BatchIndex * ParticleByContext;
-				int32 LastIndex = (BatchIndex + 1) * ParticleByContext;
-				LastIndex = BatchIndex == NumBatch - 1 ? FMath::Min(NumParticles, LastIndex) : LastIndex;
-				TArray<FPendingSpatialData>& NewPendingData = NewPendingDataArray[BatchIndex];
-				UE::Tasks::FTask PendingTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, &AccelerationStructure, FirstIndex, LastIndex, &NewPendingData]()
-				{
-					QUICK_SCOPE_CYCLE_COUNTER(STAT_PruneInternalPendingDataTask);
-					for (int32 Index = FirstIndex; Index < LastIndex; Index++)
-					{
-						const FPendingSpatialData& PendingData = InternalAccelerationQueue.PendingData[Index];
-						FGeometryParticleHandle* UpdateParticle = PendingData.AccelerationHandle.GetGeometryParticleHandle_PhysicsThread();
+			FGeometryParticleHandle* UpdateParticle = PendingData.AccelerationHandle.GetGeometryParticleHandle_PhysicsThread();
+			return (PendingData.Operation == EPendingSpatialDataOperation::Delete ||
+				(UpdateParticle->HasBounds() && AccelerationStructure.NeedUpdateElementIn(UpdateParticle, UpdateParticle->WorldSpaceInflatedBounds(), PendingData.SpatialIdx)));
 
-						if (PendingData.Operation == EPendingSpatialDataOperation::Delete ||
-							(UpdateParticle->HasBounds() && AccelerationStructure.NeedUpdateElementIn(UpdateParticle, UpdateParticle->WorldSpaceInflatedBounds(), PendingData.SpatialIdx)))
-						{
-							NewPendingData.Add(PendingData);
-						}
-					}
-				}, LowLevelTasks::ETaskPriority::High);
-				PendingTasks.Add(PendingTask);
-			}
+		};
 
-			UE::Tasks::Wait(PendingTasks);
-			// Once all threads are finished merge all data in the acceleration queue
-			// Maybe this could be multi threaded, but since it is really fast not sure if it is worth it.
-			InternalAccelerationQueue.PendingData.Reset();
-			for (int32 BatchIndex = 0; BatchIndex < NumBatch; BatchIndex++)
-			{
-				InternalAccelerationQueue.PendingData.Append(NewPendingDataArray[BatchIndex]);
-			}
+		if (!GSingleThreadedPhysics)
+		{
+			TaskDispatcher.PruneInternalPendingData(HasToBeUpdated);
 		}
 		else
 		{
-			// Small enough task to run immediately and avoid parallel overhead
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_PruneInternalPendingDataTask);
-
-			TArray<FPendingSpatialData> OldPendingData = MoveTemp(InternalAccelerationQueue.PendingData);
-
-			InternalAccelerationQueue.PendingData.Reset();
-
-			for (int32 Index = 0; Index < NumParticles; Index++)
+			InternalAccelerationQueue.CleanUpDuplicated();
+			for (TArray<FPendingSpatialData>& PendingDataArray : InternalAccelerationQueue.PendingDataArrays)
 			{
-				const FPendingSpatialData& PendingData = OldPendingData[Index];
-				FGeometryParticleHandle* UpdateParticle = PendingData.AccelerationHandle.GetGeometryParticleHandle_PhysicsThread();
-
-				if (PendingData.Operation == EPendingSpatialDataOperation::Delete ||
-					(UpdateParticle->HasBounds() && AccelerationStructure.NeedUpdateElementIn(UpdateParticle, UpdateParticle->WorldSpaceInflatedBounds(), PendingData.SpatialIdx)))
+				TArray<FPendingSpatialData> NewPendingData;
+				NewPendingData.Reserve(PendingDataArray.Num());
+				for (const FPendingSpatialData& PendingData : PendingDataArray)
 				{
-					InternalAccelerationQueue.PendingData.Add(PendingData);
+					if (HasToBeUpdated(PendingData))
+					{
+						NewPendingData.Add(PendingData);
+					}
 				}
+				PendingDataArray = MoveTemp(NewPendingData);
 			}
 		}
 	}
 
 	void FPBDRigidsEvolutionBase::FlushInternalAccelerationQueue()
 	{
-		if (bPruningParticleToInsertInAccelerationStructure)
+		PruneInternalPendingData(*InternalAcceleration);
+		// Could be linked by dependent task, but could start as soon a previous task is finished
+		for (const TArray<FPendingSpatialData>& PendingDataArray : InternalAccelerationQueue.PendingDataArrays)
 		{
-			PruneInternalPendingData(*InternalAcceleration);
-		}
-		for (const FPendingSpatialData& PendingData : InternalAccelerationQueue.PendingData)
-		{
-			ApplyParticlePendingData(PendingData, *InternalAcceleration, false, true);
+			for (const FPendingSpatialData& PendingData : PendingDataArray)
+			{
+				ApplyParticlePendingData(PendingData, *InternalAcceleration, false, true);
+			}
 		}
 		InternalAcceleration->SetSyncTimestamp(LatestExternalTimestampConsumed_Internal);
 		InternalAccelerationQueue.Reset();
@@ -713,25 +677,28 @@ namespace Chaos
 
 	void FPBDRigidsEvolutionBase::FlushAsyncAccelerationQueue()
 	{
-		for (const FPendingSpatialData& PendingData : AsyncAccelerationQueue.PendingData)
+		auto FlushAsyncAccelerationQueueLambda = [this]() 
 		{
-			ApplyParticlePendingData(PendingData, *AsyncInternalAcceleration, true, false); //only the first queue needs to update the cached acceleration
-			ApplyParticlePendingData(PendingData, *AsyncExternalAcceleration, false, false);
-		}
+			for (const FPendingSpatialData& PendingData : AsyncAccelerationQueue.PendingData)
+			{
+				ApplyParticlePendingData(PendingData, *AsyncInternalAcceleration, true, false); //only the first queue needs to update the cached acceleration
+				ApplyParticlePendingData(PendingData, *AsyncExternalAcceleration, false, false);
+			}
 
-				//NOTE: This assumes that we are never creating a PT particle that is replicated to GT
-				//At the moment that is true, and it seems like we have enough mechanisms to avoid this direction
-				//If we want to support that, the UniqueIndex must be kept around until GT goes away
-				//This is hard to do, but would probably mean the ownership of the index is in the proxy
-		for (FUniqueIdx UniqueIdx : UniqueIndicesPendingRelease)
-		{
-			ReleaseIdx(UniqueIdx);
-		}
-		UniqueIndicesPendingRelease.Reset();
-		AsyncAccelerationQueue.Reset();
-
-		AsyncInternalAcceleration->SetSyncTimestamp(LatestExternalTimestampConsumed_Internal);
-		AsyncExternalAcceleration->SetSyncTimestamp(LatestExternalTimestampConsumed_Internal);
+			//NOTE: This assumes that we are never creating a PT particle that is replicated to GT
+			//At the moment that is true, and it seems like we have enough mechanisms to avoid this direction
+			//If we want to support that, the UniqueIndex must be kept around until GT goes away
+			//This is hard to do, but would probably mean the ownership of the index is in the proxy
+			for (FUniqueIdx UniqueIdx : UniqueIndicesPendingRelease)
+			{
+				ReleaseIdx(UniqueIdx);
+			}
+			UniqueIndicesPendingRelease.Reset();
+			AsyncAccelerationQueue.Reset();
+			AsyncInternalAcceleration->SetSyncTimestamp(LatestExternalTimestampConsumed_Internal);
+			AsyncExternalAcceleration->SetSyncTimestamp(LatestExternalTimestampConsumed_Internal);
+		};
+		TaskDispatcher.FlushAccelerationQueue(FlushAsyncAccelerationQueueLambda);
 	}
 
 	//TODO: make static and _External suffix
@@ -816,7 +783,6 @@ namespace Chaos
 		SCOPE_CYCLE_COUNTER(STAT_ComputeIntermediateSpatialAcceleration);
 		CHAOS_SCOPED_TIMER(ComputeIntermediateSpatialAcceleration);
 
-		bool ForceFullBuild = InternalAccelerationQueue.Num() > AccelerationStructureTimeSlicingMaxQueueSizeBeforeForce;
 
 		if (!AccelerationStructureTaskComplete)
 		{
@@ -826,6 +792,8 @@ namespace Chaos
 			AsyncInternalAcceleration = GetFreeSpatialAcceleration_Internal();
 			AsyncExternalAcceleration = GetFreeSpatialAcceleration_Internal();
 			FlushInternalAccelerationQueue();
+			
+			TaskDispatcher.WaitAsyncQueueTask();
 
 			// Give game thread an empty structure to pop
 			ExternalStructuresQueue.Enqueue(AsyncExternalAcceleration);
@@ -854,7 +822,7 @@ namespace Chaos
 				bNeedsReset = true;
 
 				FlushAsyncAccelerationQueue();
-				
+
 				if (AccelerationStructureSplitStaticAndDynamic == 1)
 				{
 					FlushInternalAccelerationQueue();
@@ -864,13 +832,14 @@ namespace Chaos
 					//other queues are no longer needed since we've flushed all operations and now have a pristine structure
 					InternalAccelerationQueue.Reset();
 				}
+				TaskDispatcher.WaitAsyncQueueTask();
 
 				// At this point the InternalAcceleration and the AsyncAcceleration structures will all be consistent with each other
 				// (If FlushInternalAccelerationQueue was flushed above)
 				// but the AsyncAcceleration now probably have fewer dirty elements (they were just rebuilt)
-				
+
 				//swap acceleration structure for new one
-					std::swap(InternalAcceleration, AsyncInternalAcceleration);
+				std::swap(InternalAcceleration, AsyncInternalAcceleration);
 				// The old InternalAcceleration is now in AsyncInternalAcceleration, and the constituent structures will be reused if no changes have been detected
 
 				if (AccelerationStructureUseDynamicTree)
@@ -900,7 +869,9 @@ namespace Chaos
 			}
 			else
 			{
-					FlushInternalAccelerationQueue();
+				FlushInternalAccelerationQueue();
+
+				TaskDispatcher.WaitAsyncQueueTask();
 
 				if (GAccelerationStructureCacheOverlappingLeaves  && AccelerationStructureUseDynamicTree)
 				{
@@ -912,12 +883,14 @@ namespace Chaos
 			if (bCanStartAsyncTasks)
 			{
 				// we run the task for both starting a new accel structure as well as for the time-slicing
+				bool ForceFullBuild = AsyncAccelerationQueue.Num() > AccelerationStructureTimeSlicingMaxQueueSizeBeforeForce;
 				AccelerationStructureTaskComplete = TGraphTask<FChaosAccelerationStructureTask>::CreateTask().ConstructAndDispatchWhenReady(*SpatialCollectionFactory, SpatialAccelerationCache, AsyncInternalAcceleration, AsyncExternalAcceleration, ForceFullBuild, bIsSingleThreaded, bNeedsReset, &bAccelerationStructureTaskStarted, &bAccelerationStructureTaskSignalKill);
 			}
 		}
 		else
 		{
 			FlushInternalAccelerationQueue();
+			TaskDispatcher.WaitAsyncQueueTask();
 		}
 	}
 
