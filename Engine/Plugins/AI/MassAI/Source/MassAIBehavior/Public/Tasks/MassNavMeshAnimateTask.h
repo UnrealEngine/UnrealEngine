@@ -28,7 +28,7 @@ struct FMassNavMeshAnimateTaskInstanceData
 /**
  * Stop and animate on current navmesh location
  */
-USTRUCT(meta = (DisplayName = "Navmesh Animate"))
+USTRUCT(meta = (DisplayName = "NavMesh Animate"))
 struct FMassNavMeshAnimateTask : public FMassStateTreeTaskBase
 {
 	GENERATED_BODY()
