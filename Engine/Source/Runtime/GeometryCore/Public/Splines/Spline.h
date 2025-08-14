@@ -41,8 +41,8 @@ public:
        	// Serialize wrapped spline
 	    return InternalSpline.Serialize(Ar);
     }
-    virtual FName GetValueTypeName() const override { return InternalSpline.GetValueTypeName(); }
-    virtual FName GetImplementationName() const override { return InternalSpline.GetImplementationName(); }
+    virtual FString GetValueTypeName() const override { return InternalSpline.GetValueTypeName(); }
+    virtual FString GetImplementationName() const override { return InternalSpline.GetImplementationName(); }
     virtual FInterval1f GetParameterSpace() const override { return InternalSpline.GetParameterSpace(); }
     virtual void SetClosedLoop(bool bClosed) override { InternalSpline.SetClosedLoop(bClosed); }
     virtual bool IsClosedLoop() const override { return InternalSpline.IsClosedLoop(); }

@@ -21,85 +21,85 @@ namespace Spline
 // Basic types
 template<> struct TSplineValueTypeTraits<float> 
 { 
-	static inline const FName Name = TEXT("Float");
+	static inline const FString Name = TEXT("Float");
 };
 
 template<> struct TSplineValueTypeTraits<double> 
 { 
-	static inline const FName Name = TEXT("Double");
+	static inline const FString Name = TEXT("Double");
 };
 
 template<> struct TSplineValueTypeTraits<int32> 
 { 
-	static inline const FName Name = TEXT("Int32");
+	static inline const FString Name = TEXT("Int32");
 };
 
 template<> struct TSplineValueTypeTraits<bool> 
 { 
-	static inline const FName Name = TEXT("Bool");
+	static inline const FString Name = TEXT("Bool");
 };
 
 // Math types
 template<> struct TSplineValueTypeTraits<FVector3d> 
 { 
-	static inline const FName Name = TEXT("Vector");
+	static inline const FString Name = TEXT("Vector");
 };
 
 template<> struct TSplineValueTypeTraits<FVector2D> 
 { 
-	static inline const FName Name = TEXT("Vector2D");
+	static inline const FString Name = TEXT("Vector2D");
 };
 
 template<> struct TSplineValueTypeTraits<FVector3f> 
 { 
-	static inline const FName Name = TEXT("Vector3f");
+	static inline const FString Name = TEXT("Vector3f");
 };
 	
 template<> struct TSplineValueTypeTraits<FVector4> 
 { 
-	static inline const FName Name = TEXT("Vector4");
+	static inline const FString Name = TEXT("Vector4");
 };
 
 template<> struct TSplineValueTypeTraits<FQuat> 
 { 
-	static inline const FName Name = TEXT("Quat");
+	static inline const FString Name = TEXT("Quat");
 };
 
 template<> struct TSplineValueTypeTraits<FRotator> 
 { 
-	static inline const FName Name = TEXT("Rotator");
+	static inline const FString Name = TEXT("Rotator");
 };
 
 template<> struct TSplineValueTypeTraits<FTransform> 
 { 
-	static inline const FName Name = TEXT("Transform");
+	static inline const FString Name = TEXT("Transform");
 };
 
 // Color types
 template<> struct TSplineValueTypeTraits<FLinearColor> 
 { 
-	static inline const FName Name = TEXT("LinearColor");
+	static inline const FString Name = TEXT("LinearColor");
 };
 
 template<> struct TSplineValueTypeTraits<FColor> 
 { 
-	static inline const FName Name = TEXT("Color");
+	static inline const FString Name = TEXT("Color");
 };
 
 // String types
 template<> struct TSplineValueTypeTraits<FName> 
 { 
-	static inline const FName Name = TEXT("Name");
+	static inline const FString Name = TEXT("Name");
 };
 
 template<> struct TSplineValueTypeTraits<FString> 
 { 
-	static inline const FName Name = TEXT("String");
+	static inline const FString Name = TEXT("String");
 };
 
 template<> struct TSplineValueTypeTraits<FText> 
 { 
-	static inline const FName Name = TEXT("Text");
+	static inline const FString Name = TEXT("Text");
 };
 
 } // namespace Spline

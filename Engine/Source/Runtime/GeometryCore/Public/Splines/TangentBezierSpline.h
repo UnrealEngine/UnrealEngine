@@ -135,7 +135,7 @@ public:
 	// Generate compile-time type ID for TangentBezier
 	DECLARE_SPLINE_TYPE_ID(
 		TEXT("TangentBezier"),
-		*TSplineValueTypeTraits<VALUETYPE>::Name.ToString()
+		*TSplineValueTypeTraits<VALUETYPE>::Name
 	);
 	
 	TTangentBezierSpline() = default;

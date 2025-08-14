@@ -93,8 +93,8 @@ public:
      * Checks if two type IDs might be in conflict
      * Used during registration to detect potential hash collisions
      */
-    static bool CheckTypeIdConflict(IdType TypeId, const FName& ImplName, const FName& ValueTypeName, 
-                                  const FName& ExistingImplName, const FName& ExistingValueTypeName)
+    static bool CheckTypeIdConflict(IdType TypeId, const FString& ImplName, const FString& ValueTypeName, 
+                                  const FString& ExistingImplName, const FString& ExistingValueTypeName)
     {
         // If the names don't match but the TypeId does, we have a hash collision
         bool bImplNameMismatch = (ImplName != ExistingImplName);
@@ -105,9 +105,9 @@ public:
             UE_LOG(LogSpline, Error, TEXT(" HASH COLLISION in SplineTypeId!! ️"));
             UE_LOG(LogSpline, Error, TEXT("  TypeId: 0x%08X"), TypeId);
             UE_LOG(LogSpline, Error, TEXT("  Attempted registration: Impl=%s, Value=%s"), 
-                   *ImplName.ToString(), *ValueTypeName.ToString());
+                   *ImplName, *ValueTypeName);
             UE_LOG(LogSpline, Error, TEXT("  Existing registration: Impl=%s, Value=%s"),
-                   *ExistingImplName.ToString(), *ExistingValueTypeName.ToString());
+                   *ExistingImplName, *ExistingValueTypeName);
             return true;
         }
         
@@ -127,13 +127,13 @@ public:
     { \
         return GetStaticTypeId(); \
     } \
-    static FName GetSplineTypeName() \
+    static FString GetSplineTypeName() \
     { \
-        return FName(ImplName); \
+        return FString(ImplName); \
     } \
-    virtual FName GetImplementationName() const override \
+    virtual FString GetImplementationName() const override \
     { \
-        return FName(ImplName); \
+        return FString(ImplName); \
     }
 
 } // namespace Spline

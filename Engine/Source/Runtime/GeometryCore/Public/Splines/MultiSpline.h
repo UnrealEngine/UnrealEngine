@@ -204,14 +204,32 @@ private:
     };
 
 public:
+	
     using SplineType = typename TSplineWrapper<SPLINETYPE>::SplineType;
 	typedef typename TSplineWrapper<SPLINETYPE>::ValueType ValueType;
 	
-	// Generate compile-time type ID for MultiSpline
-	DECLARE_SPLINE_TYPE_ID(
-		TEXT("MultiSpline"),
-		*TSplineValueTypeTraits<ValueType>::Name.ToString()
-	);
+	static const FSplineTypeId::IdType& GetStaticTypeId()
+	{
+		static const FSplineTypeId::IdType CachedTypeId =
+		FSplineTypeId::GenerateTypeId(*GetSplineTypeName(),
+			*TSplineValueTypeTraits<ValueType>::Name);
+		return CachedTypeId;
+	}
+	
+	virtual FSplineTypeId::IdType GetTypeId() const override
+	{
+		return GetStaticTypeId();
+	}
+	
+	static FString GetSplineTypeName()
+	{
+		return FString::Printf(TEXT("MultiSpline.%s"), *SplineType::GetSplineTypeName());
+	}
+	
+	virtual FString GetImplementationName() const override
+	{
+		return GetSplineTypeName();
+	}
 	
     SplineType& GetSpline() { return TSplineWrapper<SPLINETYPE>::InternalSpline; }
     const SplineType& GetSpline() const { return TSplineWrapper<SPLINETYPE>::InternalSpline; }
@@ -298,8 +316,8 @@ public:
             if (ExistingChannel->Spline.IsValid())
             {
             	// Get implementation names for comparison
-            	const FName RequestedImplName = ImplType::GetSplineTypeName();
-            	const FName ExistingImplName = ExistingChannel->Spline->GetImplementationName();
+            	const FString RequestedImplName = ImplType::GetSplineTypeName();
+            	const FString ExistingImplName = ExistingChannel->Spline->GetImplementationName();
             
             	// Check implementation type compatibility
             	if (RequestedImplName == ExistingImplName)
@@ -310,7 +328,7 @@ public:
 
             	// Log warning about implementation type mismatch
             	UE_LOG(LogSpline, Warning, TEXT("Failed to fetch attribute channel '%s': Channel exists with implementation type '%s', but requested type is '%s'."),
-					   *Name.ToString(), *ExistingImplName.ToString(), *RequestedImplName.ToString());
+					   *Name.ToString(), *ExistingImplName, *RequestedImplName);
             }
         }
         return nullptr;
@@ -328,8 +346,8 @@ public:
         {
             if (ExistingChannel->Spline.IsValid())
 		    {
-			    const FName TypeName = TSplineValueTypeTraits<AttrType>::Name;
-                const FName ExistingTypeName = ExistingChannel->Spline->GetValueTypeName();
+			    const FString TypeName = TSplineValueTypeTraits<AttrType>::Name;
+                const FString ExistingTypeName = ExistingChannel->Spline->GetValueTypeName();
 			    
 			    if (TypeName == ExistingTypeName)
 			    {
@@ -338,7 +356,7 @@ public:
 
 			    // Channel exists but with a different type
 			    UE_LOG(LogSpline, Warning, TEXT("Failed to fetch attribute channel '%s': Channel already exists with type '%s', but requested type is '%s'."),
-					    *Name.ToString(), *ExistingTypeName.ToString(), *TypeName.ToString());
+					    *Name.ToString(), *ExistingTypeName, *TypeName);
 		    }
         }
 
@@ -420,7 +438,7 @@ public:
 	    }
 	    
 	    // Get implementation information from source
-	    const FName ImplName = SourceChannel->GetImplementationName();
+	    const FString ImplName = SourceChannel->GetImplementationName();
 	    
 	    // Create new destination channel with same implementation
 	    if (!CreateAttributeChannelInternal<AttrType>(DestName, ImplName))
@@ -524,8 +542,8 @@ public:
     	{
     		// Get type information for registration
     		TypeId = ImplType::GetStaticTypeId();
-    		FName ImplName = ImplType::GetSplineTypeName();
-    		FName ValueName = TSplineValueTypeTraits<AttrType>::Name;
+    		FString ImplName = ImplType::GetSplineTypeName();
+    		FString ValueName = TSplineValueTypeTraits<AttrType>::Name;
         
     		// Register with a factory function that creates this specific type
     		bool bSuccess = FSplineTypeRegistry::RegisterType(
@@ -538,7 +556,7 @@ public:
     		if (!bSuccess)
     		{
     			UE_LOG(LogSpline, Error, TEXT("Failed to register spline type '%s' with value type '%s'"),
-					  *ImplName.ToString(), *ValueName.ToString());
+					  *ImplName, *ValueName);
     			return nullptr;
     		}
     	}
@@ -658,7 +676,7 @@ private:
      * @return True if channel was created successfully
      */
     template <typename AttrType>
-    bool CreateAttributeChannelInternal(const FName& Name, const FName& ImplName)
+    bool CreateAttributeChannelInternal(const FName& Name, const FString& ImplName)
     {
         // Check if channel already exists
         if (Children.Contains(Name))
@@ -672,7 +690,7 @@ private:
         if (TypeId == 0)
         {
             UE_LOG(LogSpline, Error, TEXT("Failed to find type ID for implementation '%s' with value type '%s'."),
-                   *ImplName.ToString(), *TSplineValueTypeTraits<AttrType>::Name.ToString());
+                   *ImplName, *TSplineValueTypeTraits<AttrType>::Name);
             return false;
         }
 
@@ -681,7 +699,7 @@ private:
         if (!NewSpline)
         {
                 UE_LOG(LogSpline, Error, TEXT("Failed to create spline of type '%s'/'%s' (ID: 0x%08X) for attribute channel '%s'."),
-               *ImplName.ToString(), *TSplineValueTypeTraits<AttrType>::Name.ToString(), TypeId, *Name.ToString());
+               *ImplName, *TSplineValueTypeTraits<AttrType>::Name, TypeId, *Name.ToString());
             return false;
         }
 
@@ -689,7 +707,7 @@ private:
         if (NewSpline->GetValueTypeName() != TSplineValueTypeTraits<AttrType>::Name)
         {
             UE_LOG(LogSpline, Error, TEXT("Created spline has incorrect value type. Expected '%s', got '%s'."),
-                   *TSplineValueTypeTraits<AttrType>::Name.ToString(), *NewSpline->GetValueTypeName().ToString());
+                   *TSplineValueTypeTraits<AttrType>::Name, *NewSpline->GetValueTypeName());
             return false;
         }
 

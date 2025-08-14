@@ -16,7 +16,7 @@ class TLinearSpline : public TBSpline<T, 1>
 public:
 	using Base = TBSpline<T, 1>;
 
-	DECLARE_SPLINE_TYPE_ID(TEXT("BSpline1"), *TSplineValueTypeTraits<T>::Name.ToString());
+	DECLARE_SPLINE_TYPE_ID(TEXT("BSpline1"), *TSplineValueTypeTraits<T>::Name);
 
 	TLinearSpline()
 	{

@@ -40,8 +40,8 @@ public:
     virtual TUniquePtr<ISplineInterface> Clone() const = 0;
 	virtual bool IsEqual(const ISplineInterface* OtherSpline) const = 0;
     
-    virtual FName GetValueTypeName() const = 0;
-    virtual FName GetImplementationName() const = 0;
+    virtual FString GetValueTypeName() const = 0;
+    virtual FString GetImplementationName() const = 0;
     virtual FInterval1f GetParameterSpace() const = 0;
     virtual void SetClosedLoop(bool bClosed) = 0;
     virtual bool IsClosedLoop() const = 0;
@@ -90,7 +90,7 @@ public:
 template <typename VALUETYPE>
 class TSplineInterface : public ISplineInterface
 {
-    static FName TypeName;
+    static FString TypeName;
 
 public:
     typedef VALUETYPE ValueType;
@@ -101,7 +101,7 @@ public:
     TSplineInterface()
     {
         // Ensure the value type name is initialized if not already
-        if (TypeName.IsNone())
+        if (TypeName.IsEmpty())
         {
             TypeName = TSplineValueTypeTraits<VALUETYPE>::Name;
         }
@@ -170,8 +170,8 @@ public:
     /**
      * Set and get the type name for the value type
      */
-    static void SetTypeName(const FName& InTypeName) { TypeName = InTypeName; } 
-    virtual FName GetValueTypeName() const override { return TypeName; }
+    static void SetTypeName(const FString& InTypeName) { TypeName = InTypeName; } 
+    virtual FString GetValueTypeName() const override { return TypeName; }
 
     /** Set Pre-Infinity handling mode when out of bounds */ 
     virtual void SetPreInfinityMode(EOutOfBoundsHandlingMode InMode){ PreInfinityMode = InMode; }
@@ -235,7 +235,7 @@ protected:
 
 // Initialize static member
 template <typename VALUETYPE>
-inline FName TSplineInterface<VALUETYPE>::TypeName;
+inline FString TSplineInterface<VALUETYPE>::TypeName;
 
 } // namespace Spline
 } // namespace Geometry

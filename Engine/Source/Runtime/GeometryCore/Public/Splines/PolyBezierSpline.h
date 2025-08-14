@@ -25,7 +25,7 @@ public:
 	// Generate compile-time type ID for PolyBezier
 	DECLARE_SPLINE_TYPE_ID(
 		TEXT("PolyBezier"),
-		*TSplineValueTypeTraits<VALUETYPE>::Name.ToString()
+		*TSplineValueTypeTraits<VALUETYPE>::Name
 	);
 	
     TPolyBezierSpline() = default;

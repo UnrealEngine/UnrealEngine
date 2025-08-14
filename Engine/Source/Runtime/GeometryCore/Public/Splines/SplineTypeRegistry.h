@@ -41,16 +41,16 @@ public:
      */
     static inline bool RegisterType(
         TypeId TypeId,
-        const FName& ImplName, 
-        const FName& ValueTypeName,
+        const FString& ImplName, 
+        const FString& ValueTypeName,
         FactoryFunction Factory)
     {
         // Check if this type is already registered
-        TPair<FName, FName> NamePair(ImplName, ValueTypeName);
+        TPair<FString, FString> NamePair(ImplName, ValueTypeName);
         FScopeLock Lock(&GetRegistryLock());
         
         // Check for existing registration with same ID but different names (hash collision)
-        if (const TPair<FName, FName>* ExistingNames = GetIdToNames().Find(TypeId))
+        if (const TPair<FString, FString>* ExistingNames = GetIdToNames().Find(TypeId))
         {
             if (FSplineTypeId::CheckTypeIdConflict(TypeId, ImplName, ValueTypeName, 
                                                   ExistingNames->Key, ExistingNames->Value))
@@ -75,8 +75,8 @@ public:
         GetNamesToId().Add(NamePair, TypeId);
         GetFactories().Add(TypeId, MoveTemp(Factory));
         
-        UE_LOG(LogSpline, Verbose, TEXT("Registered spline type: TypeId=0x%08X, Impl=%s, Value=%s"),
-            TypeId, *ImplName.ToString(), *ValueTypeName.ToString());
+        UE_LOG(LogSpline, Log, TEXT("Registered spline type: TypeId=0x%08X, Impl=%s, Value=%s"),
+            TypeId, *ImplName, *ValueTypeName);
         
         return true;
     }
@@ -98,11 +98,11 @@ public:
         }
         
         // Log helpful error message
-        const TPair<FName, FName>* Names = GetIdToNames().Find(TypeId);
+        const TPair<FString, FString>* Names = GetIdToNames().Find(TypeId);
         if (Names)
         {
             UE_LOG(LogSpline, Warning, TEXT("No factory for type ID 0x%08X (Impl=%s, Value=%s)"),
-                TypeId, *Names->Key.ToString(), *Names->Value.ToString());
+                TypeId, *Names->Key, *Names->Value);
         }
         else
         {
@@ -120,10 +120,10 @@ public:
      * @return A new spline instance or nullptr if not found
      */
     static inline TUniquePtr<ISplineInterface> CreateSpline(
-        const FName& ImplName,
-        const FName& ValueTypeName)
+        const FString& ImplName,
+        const FString& ValueTypeName)
     {
-        TPair<FName, FName> NamePair(ImplName, ValueTypeName);
+        TPair<FString, FString> NamePair(ImplName, ValueTypeName);
         
         FScopeLock Lock(&GetRegistryLock());
         
@@ -134,7 +134,7 @@ public:
         }
         
         UE_LOG(LogSpline, Warning, TEXT("No registered type for Impl=%s, Value=%s"),
-            *ImplName.ToString(), *ValueTypeName.ToString());
+            *ImplName, *ValueTypeName);
         return nullptr;
     }
     
@@ -148,12 +148,12 @@ public:
      */
     static inline bool GetTypeNames(
         TypeId TypeId,
-        FName& OutImplName,
-        FName& OutValueTypeName)
+        FString& OutImplName,
+        FString& OutValueTypeName)
     {
         FScopeLock Lock(&GetRegistryLock());
         
-        const TPair<FName, FName>* Names = GetIdToNames().Find(TypeId);
+        const TPair<FString, FString>* Names = GetIdToNames().Find(TypeId);
         if (Names)
         {
             OutImplName = Names->Key;
@@ -171,10 +171,10 @@ public:
      * @return The type ID or 0 if not found
      */
     static inline TypeId GetTypeId(
-        const FName& ImplName,
-        const FName& ValueTypeName)
+        const FString& ImplName,
+        const FString& ValueTypeName)
     {
-        TPair<FName, FName> NamePair(ImplName, ValueTypeName);
+        TPair<FString, FString> NamePair(ImplName, ValueTypeName);
         
         FScopeLock Lock(&GetRegistryLock());
         
@@ -199,18 +199,18 @@ private:
     /**
      * Gets the map from type ID to name pair (thread-safe singleton access)
      */
-    static inline TMap<TypeId, TPair<FName, FName>>& GetIdToNames()
+    static inline TMap<TypeId, TPair<FString, FString>>& GetIdToNames()
     {
-        static TMap<TypeId, TPair<FName, FName>> IdToNames;
+        static TMap<TypeId, TPair<FString, FString>> IdToNames;
         return IdToNames;
     }
     
     /**
      * Gets the map from name pair to type ID (thread-safe singleton access)
      */
-    static inline TMap<TPair<FName, FName>, TypeId>& GetNamesToId()
+    static inline TMap<TPair<FString, FString>, TypeId>& GetNamesToId()
     {
-        static TMap<TPair<FName, FName>, TypeId> NamesToId;
+        static TMap<TPair<FString, FString>, TypeId> NamesToId;
         return NamesToId;
     }
     
@@ -255,8 +255,8 @@ private:
     {
         // Get type information from the derived class
         FSplineTypeRegistry::TypeId TypeId = DerivedType::GetStaticTypeId();
-        FName ImplName = DerivedType::GetSplineTypeName();
-        FName ValueName = TSplineValueTypeTraits<ValueType>::Name;
+        FString ImplName = DerivedType::GetSplineTypeName();
+        FString ValueName = TSplineValueTypeTraits<ValueType>::Name;
         
         // Register factory function
         FSplineTypeRegistry::RegisterType(

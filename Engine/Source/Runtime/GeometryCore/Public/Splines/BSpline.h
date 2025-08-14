@@ -118,7 +118,7 @@ public:
 
 	DECLARE_SPLINE_TYPE_ID(
 		BSplineNameSelector<DEGREE>::Name,
-		*TSplineValueTypeTraits<VALUETYPE>::Name.ToString()
+		*TSplineValueTypeTraits<VALUETYPE>::Name
 	);
 	
 	TBSpline() = default;
