@@ -2478,7 +2478,7 @@ protected:
 	ENGINE_API void CopyChildrenClothCollisionsToParent();
 
 	/** find if this component has collisions for clothing and return the results calculated by bone transforms */
-	ENGINE_API void FindClothCollisions(FClothCollisionData& OutCollisions);
+	ENGINE_API void FindClothCollisions(FClothCollisionData& OutCollisions) const;
 
 #endif
 
@@ -2495,8 +2495,8 @@ protected:
 
 	ENGINE_API virtual bool ShouldBlendPhysicsBones() const;
 
-	/** Extract collisions for cloth from this component (given a component we want to apply the data to) */
-	static ENGINE_API void ExtractCollisionsForCloth(USkeletalMeshComponent* SourceComponent,  UPhysicsAsset* PhysicsAsset, USkeletalMeshComponent* DestClothComponent, FClothCollisionData& OutCollisions, FClothCollisionSource& ClothCollisionSource);
+	UE_DEPRECATED(5.7, "Use ClothCollisionSource::ExtractCollisions() instead.")
+	static ENGINE_API void ExtractCollisionsForCloth(USkeletalMeshComponent* SourceComponent, UPhysicsAsset* PhysicsAsset, USkeletalMeshComponent* DestClothComponent, FClothCollisionData& OutCollisions, FClothCollisionSource& ClothCollisionSource);
 
 	/** Notify called just before syncing physics update, called only if bNotifySyncComponentToRBPhysics flag is set */
 	virtual void OnSyncComponentToRBPhysics() { }

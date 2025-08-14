@@ -11,6 +11,9 @@ struct FClothCollisionSource
 	FClothCollisionSource(USkeletalMeshComponent* InSourceComponent, UPhysicsAsset* InSourcePhysicsAsset, const FOnBoneTransformsFinalizedMultiCast::FDelegate& InOnBoneTransformsFinalizedDelegate);
 	ENGINE_API ~FClothCollisionSource();
 
+	/** Extract collisions for cloth from the source component given a target component we want to apply the data to. */
+	void ExtractCollisions(const USkeletalMeshComponent* DestClothComponent, FClothCollisionData& OutCollisions);
+
 	/** Component that collision data will be copied from */
 	TWeakObjectPtr<USkeletalMeshComponent> SourceComponent;
 
