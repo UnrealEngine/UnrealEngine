@@ -168,8 +168,8 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	bool bTestBodyRotInvariance = true;
 
 	// Frames of temporal smoothing of body pair verts (0 is no smoothing)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0", ClampMax = "7"))
-	int32 TestTemporalSmoothingFrames = 3;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0", ClampMax = "60"))
+	int32 TestTemporalSmoothingRadius = 15;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Relative IK Goal Op"))

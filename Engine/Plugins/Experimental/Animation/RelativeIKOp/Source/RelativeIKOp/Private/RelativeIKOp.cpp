@@ -114,19 +114,35 @@ void FIKRetargetRelativeIKOp::Run(
 	int32 FramePairIdx = NumBodies * SampleIdx;
 
 	// Testing temporal smoothing of local points
-	const int32 MinSmoothIdx = FMath::Max(SampleIdx - Settings.TestTemporalSmoothingFrames, 0);
-	const int32 MaxSmoothIdx = FMath::Min(SampleIdx + Settings.TestTemporalSmoothingFrames,CachedNotifyInfo->NumSamples-1) ;
+	const int32 MinSmoothIdx = FMath::Max(SampleIdx - Settings.TestTemporalSmoothingRadius, 0);
+	const int32 MaxSmoothIdx = FMath::Min(SampleIdx + Settings.TestTemporalSmoothingRadius,CachedNotifyInfo->NumSamples-1) ;
 
 	TArray<FVector3f> SmoothedPoints;
 	SmoothedPoints.SetNum(NumBodies);
-	for (int BodyIdx = 0; BodyIdx < CachedNotifyInfo->BodyPairs.Num(); ++BodyIdx)
+	if (Settings.TestTemporalSmoothingRadius > 0)
 	{
-		SmoothedPoints[BodyIdx] = FVector3f::Zero();
-		for (int32 FrameIdx = MinSmoothIdx; FrameIdx <= MaxSmoothIdx; ++FrameIdx)
+		for (int BodyIdx = 0; BodyIdx < CachedNotifyInfo->BodyPairs.Num(); ++BodyIdx)
 		{
-			SmoothedPoints[BodyIdx] += CachedNotifyInfo->BodyPairsLocalReference[NumBodies * FrameIdx + BodyIdx];
+			SmoothedPoints[BodyIdx] = FVector3f::Zero();
+			float SumWeight = 0.0f;
+			for (int32 FrameIdx = MinSmoothIdx; FrameIdx <= MaxSmoothIdx; ++FrameIdx)
+			{
+				// Finite support Gaussian smoothing (could approximate w/ triangle or bake out smoothed data)
+				const float Sigma = 0.25f * static_cast<float>(Settings.TestTemporalSmoothingRadius);
+				const float SmoothDist = static_cast<float>(FrameIdx - SampleIdx);
+				const float SmoothWeight = FMath::Exp(-0.5f*(SmoothDist*SmoothDist) / (Sigma*Sigma));
+				SmoothedPoints[BodyIdx] += SmoothWeight * CachedNotifyInfo->BodyPairsLocalReference[NumBodies * FrameIdx + BodyIdx];
+				SumWeight += SmoothWeight;
+			}
+			SmoothedPoints[BodyIdx] /= SumWeight;
 		}
-		SmoothedPoints[BodyIdx] /= static_cast<float>(MaxSmoothIdx - MinSmoothIdx + 1);
+	}
+	else
+	{
+		for (int BodyIdx = 0; BodyIdx < CachedNotifyInfo->BodyPairs.Num(); ++BodyIdx)
+		{
+			SmoothedPoints[BodyIdx] = CachedNotifyInfo->BodyPairsLocalReference[NumBodies * SampleIdx + BodyIdx];
+		}
 	}
 
 	FDebugRelativeIKDrawInfo LocalDebugInfo;
