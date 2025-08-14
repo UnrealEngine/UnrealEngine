@@ -4200,6 +4200,11 @@ void FSlateApplication::ShowVirtualKeyboard( bool bShow, int32 UserIndex, TShare
 
 	if (!SlateTextField.IsValid())
 	{
+		SlateTextField = IPlatformTextFieldFactory::TryCreateInstance();
+	}
+
+	if (!SlateTextField.IsValid())
+	{
 		SlateTextField = MakeUnique<FPlatformTextField>();
 	}
 
@@ -4208,6 +4213,11 @@ void FSlateApplication::ShowVirtualKeyboard( bool bShow, int32 UserIndex, TShare
 
 bool FSlateApplication::AllowMoveCursor()
 {
+	if (!SlateTextField.IsValid())
+	{
+		SlateTextField = IPlatformTextFieldFactory::TryCreateInstance();
+	}
+
 	if (!SlateTextField.IsValid())
 	{
 		SlateTextField = MakeUnique<FPlatformTextField>();

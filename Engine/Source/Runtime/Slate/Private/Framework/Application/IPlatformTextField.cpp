@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Framework/Application/IPlatformTextField.h"
+#include "Features/IModularFeatures.h"
 #include "Misc/ConfigCacheIni.h"
 #include "HAL/Platform.h"
 #include "Internationalization/Culture.h"
@@ -87,4 +88,25 @@ bool IPlatformTextField::ShouldUseVirtualKeyboardAutocorrect(TSharedPtr<IVirtual
 	}
 
 	return bUseAutocorrect;
+}
+
+
+
+FName IPlatformTextFieldFactory::FeatureName = FName("PlatformTextField");
+
+TUniquePtr<IPlatformTextField> IPlatformTextFieldFactory::TryCreateInstance()
+{
+	TUniquePtr<IPlatformTextField> Result;
+
+	TArray<IPlatformTextFieldFactory*> TextFieldFactories = IModularFeatures::Get().GetModularFeatureImplementations<IPlatformTextFieldFactory>(IPlatformTextFieldFactory::FeatureName);
+	for (IPlatformTextFieldFactory* TextFieldFactory : TextFieldFactories)
+	{
+		Result = TextFieldFactory->CreateInstance();
+		if (Result.IsValid())
+		{
+			break;
+		}
+	}
+
+	return MoveTemp(Result);
 }
