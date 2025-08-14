@@ -251,7 +251,7 @@ public:
 	UE_API void OverrideFadeOutState(TOptional<float> InFadedOutState);
 
 	// Removes any user based fade out state
-	UE_API void ResetFadedOutState() { OverrideFadeOutState({}); }
+	void ResetFadedOutState() { OverrideFadeOutState({}); }
 
 protected:
 
