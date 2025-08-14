@@ -12,6 +12,9 @@ namespace UE::AvaMedia::Rundown::Private
 	{
 		if (InInstance && InInstance->GetRundownForEvents() == InRundown && InInstance->GetActivePageIdForEvents() == InPageId)
 		{
+			UE_LOG(LogAvaRundown, Verbose, TEXT("Unregister Managed Instance %s page id %d from RC Events routing."),
+				*InInstance->GetSourceAssetPath().ToString(), InPageId);
+
 			InInstance->SetCurrentRundownPageForEvents(nullptr, InvalidPageId);
 		}
 	}
@@ -51,18 +54,29 @@ FAvaRundownManagedInstanceHandles& FAvaRundownManagedInstanceHandles::operator=(
 		return *this;
 	}
 
-	// Remove any instances from the incoming set of instance.
-	// The remaining instances will be unregistered by the destructor.
+	// Remove any instances that are also in the incoming set of instances to make sure
+	// they don't get unregistered by the moved-from object destructor.
 	for (TSharedPtr<FAvaRundownManagedInstance>& Instance : Instances)
 	{
-		if (Instance && InOther.Instances.Contains(Instance))
+		if (Instance)
 		{
-			Instance.Reset();
+			if (InOther.Instances.Contains(Instance))
+			{
+				Instance.Reset();
+			}
+			else
+			{
+				// Unregister instances from event routing immediately.
+				UE::AvaMedia::Rundown::Private::UnregisterRundownForEvents(Instance, RegisteredRundown.Get(), RegisteredPageId);
+			}
 		}
 	}
 
-	RegisteredRundown = MoveTemp(InOther.RegisteredRundown);
-	RegisteredPageId = MoveTemp(InOther.RegisteredPageId);
+	// Swap the registered rundown and page id so the moved-from object destructor unregisters
+	// the remaining unused instances from the previous page id.
+	Swap(RegisteredRundown,InOther.RegisteredRundown);
+	Swap(RegisteredPageId, InOther.RegisteredPageId);
+
 	Instances = MoveTemp(InOther.Instances);
 	return *this;
 }
