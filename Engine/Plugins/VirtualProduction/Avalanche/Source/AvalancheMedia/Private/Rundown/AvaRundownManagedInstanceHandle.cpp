@@ -4,33 +4,32 @@
 
 #include "Rundown/AvaRundown.h"
 #include "Rundown/AvaRundownManagedInstance.h"
-#include "Rundown/AvaRundownPage.h"
 
 namespace UE::AvaMedia::Rundown::Private
 {
-	/** Utility function to unregister the current rundown from controller events routing. */
-	void UnregisterRundownForEvents(const TSharedPtr<FAvaRundownManagedInstance>& InInstance, const UAvaRundown* InRundown)
+	/** Utility function to unregister the current rundown page from controller events routing. */
+	void UnregisterRundownForEvents(const TSharedPtr<FAvaRundownManagedInstance>& InInstance, const UAvaRundown* InRundown, int32 InPageId)
 	{
-		// Don't reset the rundown in case this instance is already used by another rundown.
-		if (InInstance && InInstance->GetRundownForEvents() == InRundown)
+		if (InInstance && InInstance->GetRundownForEvents() == InRundown && InInstance->GetActivePageIdForEvents() == InPageId)
 		{
-			InInstance->SetCurrentRundownPageForEvents(nullptr, FAvaRundownPage::InvalidPageId);
+			InInstance->SetCurrentRundownPageForEvents(nullptr, InvalidPageId);
 		}
 	}
 	
-	/** Utility function to unregister the current rundown from controller events routing. */
-	void UnregisterRundownForEvents(TConstArrayView<TSharedPtr<FAvaRundownManagedInstance>> InInstances, const UAvaRundown* InRundown)
+	/** Utility function to unregister the current rundown page from controller events routing. */
+	void UnregisterRundownForEvents(TConstArrayView<TSharedPtr<FAvaRundownManagedInstance>> InInstances, const UAvaRundown* InRundown, int32 InPageId)
 	{
 		for (const TSharedPtr<FAvaRundownManagedInstance>& Instance : InInstances)
 		{
-			UnregisterRundownForEvents(Instance, InRundown);
+			UnregisterRundownForEvents(Instance, InRundown, InPageId);
 		}
 	}
 }
 
 FAvaRundownManagedInstanceHandles::FAvaRundownManagedInstanceHandles(const TArray<TSharedPtr<FAvaRundownManagedInstance>>& InInstances, UAvaRundown* InRundown, int32 InPageId)
-	: RegisteredRundown(InRundown)
-	, Instances(InInstances)
+	: Instances(InInstances)
+	, RegisteredRundown(InRundown)
+	, RegisteredPageId(InPageId)
 {
 	for (const TSharedPtr<FAvaRundownManagedInstance>& Instance : Instances)
 	{
@@ -41,7 +40,7 @@ FAvaRundownManagedInstanceHandles::FAvaRundownManagedInstanceHandles(const TArra
 
 void FAvaRundownManagedInstanceHandles::Reset()
 {
-	UE::AvaMedia::Rundown::Private::UnregisterRundownForEvents(Instances, RegisteredRundown.Get());
+	UE::AvaMedia::Rundown::Private::UnregisterRundownForEvents(Instances, RegisteredRundown.Get(), RegisteredPageId);
 	Instances.Reset();
 }
 
@@ -51,15 +50,19 @@ FAvaRundownManagedInstanceHandles& FAvaRundownManagedInstanceHandles::operator=(
 	{
 		return *this;
 	}
-	
-	// Need to unregister previous instances from another rundown before copying.
-	if (!Instances.IsEmpty() && RegisteredRundown != InOther.RegisteredRundown)
+
+	// Remove any instances from the incoming set of instance.
+	// The remaining instances will be unregistered by the destructor.
+	for (TSharedPtr<FAvaRundownManagedInstance>& Instance : Instances)
 	{
-		UE::AvaMedia::Rundown::Private::UnregisterRundownForEvents(Instances, RegisteredRundown.Get());
-		RegisteredRundown = nullptr;
+		if (Instance && InOther.Instances.Contains(Instance))
+		{
+			Instance.Reset();
+		}
 	}
 
 	RegisteredRundown = MoveTemp(InOther.RegisteredRundown);
+	RegisteredPageId = MoveTemp(InOther.RegisteredPageId);
 	Instances = MoveTemp(InOther.Instances);
 	return *this;
 }

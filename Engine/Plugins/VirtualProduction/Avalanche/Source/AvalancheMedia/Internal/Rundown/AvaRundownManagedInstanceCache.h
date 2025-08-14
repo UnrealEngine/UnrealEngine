@@ -91,7 +91,7 @@ public:
 	 * 
 	 * @param InRundown Rundown owning the current page.
 	 * @param InPage Page to get the assets from.
-	 * @return managed asset instances for the given page.
+	 * @return managed asset instance handles for the given page.
 	 */
 	FAvaRundownManagedInstanceHandles GetManagedHandlesForPage(UAvaRundown* InRundown, const FAvaRundownPage& InPage);
 	

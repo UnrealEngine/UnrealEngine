@@ -1983,7 +1983,7 @@ namespace UE::AvaMedia::Rundown::Private
 	}
 }
 
-bool UAvaRundown::PushRuntimeRemoteControlEvents(TConstArrayView<FGuid> InRcItemIds, int32 InPageId, bool bInPushToProgram, bool bInPushToPreview, FName InPreviewChannelName)
+bool UAvaRundown::PushRuntimeRemoteControlEvents(TConstArrayView<FGuid> InControllerIds, int32 InPageId, bool bInPushToProgram, bool bInPushToPreview, FName InPreviewChannelName)
 {
 	const FAvaRundownPage& Page = GetPage(InPageId);
 	if (!Page.IsValidPage())
@@ -2021,7 +2021,7 @@ bool UAvaRundown::PushRuntimeRemoteControlEvents(TConstArrayView<FGuid> InRcItem
 		if (!ControllerEvents.IsValid())
 		{
 			using namespace UE::AvaMedia::Rundown::Private;
-			ControllerEvents = MakeControllerEvents(InRcItemIds, Page.GetRemoteControlValues());
+			ControllerEvents = MakeControllerEvents(InControllerIds, Page.GetRemoteControlValues());
 		}
 
 		for (int32 InstanceIndex = 0; InstanceIndex < PagePlayer->GetNumInstancePlayers(); ++InstanceIndex)
@@ -2030,9 +2030,9 @@ bool UAvaRundown::PushRuntimeRemoteControlEvents(TConstArrayView<FGuid> InRcItem
 			{
 				constexpr EAvaPlayableRCUpdateFlags UpdateFlags = EAvaPlayableRCUpdateFlags::ExecuteControllerBehaviors | EAvaPlayableRCUpdateFlags::ControllerValuesAsEvents;
 				Playback->PushRemoteControlValues(PagePlayer->GetSourceAssetPath(InstanceIndex), PagePlayer->ChannelName, ControllerEvents.ToSharedRef(), UpdateFlags);
+				bValuesPushed = true;
 			}
 		}
-		bValuesPushed = true;
 	}
 	return bValuesPushed;
 }
@@ -2068,9 +2068,9 @@ bool UAvaRundown::PushRuntimeRemoteControlValues(int32 InPageId, bool bInIsPrevi
 				// Remote Control Value (live) updates, when not part of a transition, will execute the controller behaviors on the runtime instances.
 				constexpr EAvaPlayableRCUpdateFlags UpdateFlags = EAvaPlayableRCUpdateFlags::ExecuteControllerBehaviors;
 				Playback->PushRemoteControlValues(PagePlayer->GetSourceAssetPath(InstanceIndex), PagePlayer->ChannelName, SharedRCValues, UpdateFlags);
+				bValuesPushed = true;
 			}
 		}
-		bValuesPushed = true;
 	}
 	return bValuesPushed;
 }

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "HAL/Platform.h"
-#include "Rundown/AvaRundownEditorDefines.h"
+#include "Rundown/AvaRundownDefines.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTypeTraits.h"
 
@@ -24,7 +24,7 @@ struct FAvaRundownFilterSuggestionPayload
 	const FString FilterValue;
 
 	/** Current item to check */
-	int32 ItemPageId = UE::AvaRundown::InvalidPageId;
+	int32 ItemPageId = UE::AvaMedia::Rundown::InvalidPageId;
 
 	/** Current item rundown */
 	const UAvaRundown* Rundown = nullptr;

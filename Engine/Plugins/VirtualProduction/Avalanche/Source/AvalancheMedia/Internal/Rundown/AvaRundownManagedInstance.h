@@ -43,13 +43,19 @@ public:
 
 	const FSoftObjectPath& GetSourceAssetPath() const { return SourceAssetPath; }
 
-	/** Set the current rundown page for routing controller events. */
+	/** Set the current rundown page for routing controller events from this managed instance. */
 	void SetCurrentRundownPageForEvents(UAvaRundown* InRundown, int32 InPageId);
 
-	/** Returns the rundown currently set to receive the RC Controller events. */
+	/** Returns the rundown currently set to receive the RC Controller events from this managed instance. */
 	UAvaRundown* GetRundownForEvents() const
 	{
 		return RundownForEvents.Get();
+	}
+
+	/** Returns the rundown page id that is currently set to receive RC Controller events from this managed instance. */
+	int32 GetActivePageIdForEvents() const
+	{
+		return ActivePageId;
 	}
 
 protected:

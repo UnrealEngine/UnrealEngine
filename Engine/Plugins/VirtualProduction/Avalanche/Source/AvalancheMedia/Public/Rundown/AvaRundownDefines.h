@@ -11,3 +11,8 @@ enum class EAvaRundownPagePlayType : uint8
 	PreviewFromStart,
 	PreviewFromFrame
 };
+
+namespace UE::AvaMedia::Rundown
+{
+	enum { InvalidPageId = -1};
+}

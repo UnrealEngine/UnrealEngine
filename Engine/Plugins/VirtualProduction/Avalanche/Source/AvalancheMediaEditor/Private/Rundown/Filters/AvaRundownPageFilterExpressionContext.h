@@ -4,7 +4,7 @@
 
 #include "Containers/UnrealString.h"
 #include "Misc/TextFilterExpressionEvaluator.h"
-#include "Rundown/AvaRundownEditorDefines.h"
+#include "Rundown/AvaRundownDefines.h"
 #include "Rundown/Factories/Filters/AvaRundownFactoriesUtils.h"
 
 class FName;
@@ -17,7 +17,7 @@ class FAvaRundownPageFilterExpressionContext : public ITextFilterExpressionConte
 {
 public:
 	FAvaRundownPageFilterExpressionContext()
-		: ItemPageId(UE::AvaRundown::InvalidPageId)
+		: ItemPageId(UE::AvaMedia::Rundown::InvalidPageId)
 		, ItemRundown(nullptr)
 		, RundownSearchListType(EAvaRundownSearchListType::None)
 	{}

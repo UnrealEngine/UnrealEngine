@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Rundown/AvaRundownDefines.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -37,7 +38,7 @@ struct FAvaRundownManagedInstanceHandles
 		*this = MoveTemp(InOther);
 	}
 
-	/** Copy Move operator handles unregistering instances if needed. */
+	/** Move operator handles unregistering instances if needed. */
 	UE_API FAvaRundownManagedInstanceHandles& operator=(FAvaRundownManagedInstanceHandles&& InOther);
 
 	~FAvaRundownManagedInstanceHandles()
@@ -60,11 +61,15 @@ struct FAvaRundownManagedInstanceHandles
 	 */
 	UE_API void Reset();
 
+	/** Array of managed asset instances. */
+	TArray<TSharedPtr<FAvaRundownManagedInstance>> Instances;
+
+private:
 	/** Keep track of the registered Rundown to be able to unregister if needed. */
 	TWeakObjectPtr<UAvaRundown> RegisteredRundown;
 
-	/** Array of managed asset instances. */
-	TArray<TSharedPtr<FAvaRundownManagedInstance>> Instances;
+	/** Keep track of the registered page id to be able to unregister if needed. */
+	int32 RegisteredPageId = UE::AvaMedia::Rundown::InvalidPageId;
 };
 
 #undef UE_API

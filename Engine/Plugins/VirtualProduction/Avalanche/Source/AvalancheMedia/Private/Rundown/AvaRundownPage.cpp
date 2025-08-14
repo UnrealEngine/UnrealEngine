@@ -23,6 +23,7 @@
 
 FAvaRundownPage FAvaRundownPage::NullPage;
 const int32 FAvaRundownPage::InvalidPageId = -1;
+static_assert(FAvaRundownPage::InvalidPageId == static_cast<int32>(UE::AvaMedia::Rundown::InvalidPageId), "Mismatching InvalidPageId definitions.");
 
 FAvaRundownPage::FAvaRundownPage(int32 InPageId, int32 InTemplateId)
 	: PageId(InPageId)

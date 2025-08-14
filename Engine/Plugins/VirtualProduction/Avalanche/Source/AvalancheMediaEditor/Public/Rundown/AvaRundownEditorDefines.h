@@ -51,8 +51,6 @@ enum class EAvaRundownPageSet : uint8
 
 namespace UE::AvaRundown
 {
-	enum {InvalidPageId	= -1};
-	
 	struct AVALANCHEMEDIAEDITOR_API FEditorMetrics
 	{
 		static constexpr float ColumnLeftOffset = 5.f;
