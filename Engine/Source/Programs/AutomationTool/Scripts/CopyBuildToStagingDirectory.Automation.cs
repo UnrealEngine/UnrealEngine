@@ -1544,6 +1544,7 @@ namespace AutomationScripts
 				{
 					ThisPlatform.GetFilesToStageForDLC(Params, SC);
 				}
+				SC.CustomStagingHandlers.ForEach(H => H.GetFilesToStageForDLC(Params, SC));
 
 				bCreatePluginManifest = true;
 			}
@@ -1556,6 +1557,7 @@ namespace AutomationScripts
 						ThisPlatform.GetFilesToDeployOrStage(Params, SC);
 					}
 					SC.CustomDeployment?.PostGetFilesToDeployOrStage(Params, SC);
+					SC.CustomStagingHandlers.ForEach(H => H.GetFilesToStage(Params, SC));
 
 					// Stage any extra runtime dependencies from the receipts
 					foreach (StageTarget Target in SC.StageTargets)
@@ -5830,6 +5832,7 @@ namespace AutomationScripts
 				var ThisPlatform = SC.StageTargetPlatform;
 				ThisPlatform.PostStagingFileCopy(Params, SC);
 			}
+			SC.CustomStagingHandlers.ForEach(H => H.PostStagingFileCopy(Params, SC));
 		}
 
 		private static DirectoryReference GetIntermediateCommandlineDir(DeploymentContext SC)
@@ -6283,6 +6286,8 @@ namespace AutomationScripts
 				LogDeploymentContext(SC);
 
 				SC.CustomDeployment = SC.StageTargetPlatform?.GetCustomDeploymentHandler(Params, SC);
+				SC.CustomStagingHandlers = CustomStagingHandler.GetCustomStagingHandlers(Params, SC);
+
 
 				if (Params.PreModifyDeploymentContextCallback != null)
 				{

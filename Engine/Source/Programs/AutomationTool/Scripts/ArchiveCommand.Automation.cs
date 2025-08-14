@@ -25,6 +25,7 @@ namespace AutomationScripts
 			{
 				ThisPlatform.GetFilesToArchive(Params, SC);
 			}
+			SC.CustomStagingHandlers.ForEach(H => H.GetFilesToArchive(Params, SC));
 
 			//@todo add any archive meta data files as needed
 

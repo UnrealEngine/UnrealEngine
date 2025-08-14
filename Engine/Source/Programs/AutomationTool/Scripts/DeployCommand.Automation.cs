@@ -7,6 +7,7 @@ using System.Reflection;
 using AutomationTool;
 using UnrealBuildTool;
 using Microsoft.Extensions.Logging;
+using System.Linq;
 
 namespace AutomationScripts
 {
@@ -55,9 +56,13 @@ namespace AutomationScripts
 					}
 					else
 					{
-						if (SC.CustomDeployment == null || !SC.CustomDeployment.Deploy(Params, SC))
+						bool bSuccess = SC.CustomStagingHandlers.Any( H => H.TryDeploy(Params, SC) );
+						if (!bSuccess )
 						{
-							SC.StageTargetPlatform.Deploy(Params, SC);
+							if (SC.CustomDeployment == null || !SC.CustomDeployment.Deploy(Params, SC))
+							{
+								SC.StageTargetPlatform.Deploy(Params, SC);
+							}
 						}
 					}
 				}

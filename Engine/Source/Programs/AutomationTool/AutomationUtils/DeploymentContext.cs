@@ -157,9 +157,14 @@ public class DeploymentContext //: ProjectParams
 	public string CustomConfig;
 
 	/// <summary>
-	/// Allows a platform to change how it is packaged, staged and deployed - for example, when packaging for a specific game store
+	/// Allows a platform to change how pak files are generated and how it is staged, packaged and deployed - for example, when packaging for a specific game store
 	/// </summary>
 	public CustomDeploymentHandler CustomDeployment = null;
+
+	/// <summary>
+	/// Support for generating custom packages, for example when targeting a specific game store
+	/// </summary>
+	public List<CustomStagingHandler> CustomStagingHandlers = [];
 
 	/// <summary>
 	/// This is the root directory that contains the engine: d:\a\UE\

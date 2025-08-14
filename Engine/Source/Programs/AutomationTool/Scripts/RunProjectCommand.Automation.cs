@@ -299,7 +299,21 @@ namespace AutomationScripts
 
 		private static IProcessResult RunClientInternal( ERunOptions ClientRunFlags, string ClientApp, string ClientCmdLine, ProjectParams Params, DeploymentContext SC )
 		{
-			IProcessResult CustomResult = SC.CustomDeployment?.RunClient(ClientRunFlags, ClientApp, ClientCmdLine, Params, SC);
+			IProcessResult CustomResult = null;
+			foreach (CustomStagingHandler PackagingHandler in SC.CustomStagingHandlers)
+			{
+				CustomResult = PackagingHandler.TryRunClient(ClientRunFlags, ClientApp, ClientCmdLine, Params, SC);
+				if (CustomResult != null)
+				{
+					break;
+				}
+			}
+
+			if (CustomResult == null)
+			{
+				CustomResult = SC.CustomDeployment?.RunClient(ClientRunFlags, ClientApp, ClientCmdLine, Params, SC);
+			}
+
 			return CustomResult ?? SC.StageTargetPlatform.RunClient(ClientRunFlags, ClientApp, ClientCmdLine, Params, SC);
 		}
 

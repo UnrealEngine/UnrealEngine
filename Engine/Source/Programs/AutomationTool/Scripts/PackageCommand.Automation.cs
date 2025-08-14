@@ -51,6 +51,7 @@ namespace AutomationScripts
 								SC.StageTargetPlatform.Package(Params, SC, WorkingCL);
 							}
 							SC.CustomDeployment?.PostPackage(Params, SC, WorkingCL);
+							SC.CustomStagingHandlers.ForEach(H => H.Package(Params, SC, WorkingCL));
 						}
 					}
 
