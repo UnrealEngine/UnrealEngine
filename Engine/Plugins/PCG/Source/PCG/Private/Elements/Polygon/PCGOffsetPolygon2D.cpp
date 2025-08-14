@@ -4,6 +4,7 @@
 
 #include "PCGContext.h"
 #include "Data/PCGPolygon2DData.h"
+#include "Helpers/PCGPolygon2DProcessingHelpers.h"
 
 #include "Curve/PolygonOffsetUtils.h"
 
@@ -28,7 +29,7 @@ bool FPCGOffsetPolygonElement::ExecuteInternal(FPCGContext* Context) const
 		}
 
 		const UE::Geometry::FGeneralPolygon2d& Polygon = PolygonData->GetPolygon();
-		TArrayView<const UE::Geometry::FGeneralPolygon2d> PolyView = MakeArrayView(&Polygon, 1);
+		TConstArrayView<UE::Geometry::FGeneralPolygon2d> PolyView = MakeConstArrayView(&Polygon, 1);
 		TArray<UE::Geometry::FGeneralPolygon2d> OutPolys;
 
 		bool bOperationSuccess = false;
@@ -66,13 +67,37 @@ bool FPCGOffsetPolygonElement::ExecuteInternal(FPCGContext* Context) const
 
 		if (bOperationSuccess)
 		{
+			TArray<PCGPolygon2DProcessingHelpers::PolygonVertexMapping> VertexMapping;
+			PCGPolygon2DProcessingHelpers::PolyToMetadataInfoMap PolyToMetadataInfoMap;
+
+			if (Settings->bInheritMetadata)
+			{
+				TArray<PCGMetadataEntryKey> PolygonEntryKeys;
+				PolygonEntryKeys = PolygonData->GetConstVerticesEntryKeys();
+				PCGPolygon2DProcessingHelpers::AddToPolyMetadataInfoMap(PolyToMetadataInfoMap, Polygon, PolygonData->ConstMetadata(), PolygonEntryKeys);
+				VertexMapping = PCGPolygon2DProcessingHelpers::BuildVertexMapping(OutPolys, PolyView, {});
+			}
+
 			for (int OutPolyIndex = 0; OutPolyIndex < OutPolys.Num(); ++OutPolyIndex)
 			{
 				UPCGPolygon2DData* OutPolyData = FPCGContext::NewObject_AnyThread<UPCGPolygon2DData>(Context);
 
-				OutPolyData->InitializeFromData(PolygonData);
+				FPCGInitializeFromDataParams InitializeParams(PolygonData);
+				InitializeParams.bInheritMetadata = InitializeParams.bInheritAttributes = Settings->bInheritMetadata;
+				InitializeParams.bInheritSpatialData = true;
+
+				OutPolyData->InitializeFromDataWithParams(InitializeParams);
 				Context->OutputData.TaggedData.Add_GetRef(Input).Data = OutPolyData;
-				OutPolyData->SetPolygon(OutPolys[OutPolyIndex]);
+
+				TArray<PCGMetadataEntryKey> EntryKeys;
+				if (Settings->bInheritMetadata)
+				{
+					EntryKeys = PCGPolygon2DProcessingHelpers::ComputeEntryKeysAndInitializeAttributes(OutPolyData->MutableMetadata(), VertexMapping[OutPolyIndex], PolyToMetadataInfoMap);
+				}
+
+				TConstArrayView<const PCGMetadataEntryKey> EntryKeysView = MakeConstArrayView(EntryKeys);
+
+				OutPolyData->SetPolygon(OutPolys[OutPolyIndex], EntryKeysView.IsEmpty() ? nullptr : &EntryKeysView);
 				OutPolyData->SetTransform(PolygonData->GetTransform());
 			}
 		}

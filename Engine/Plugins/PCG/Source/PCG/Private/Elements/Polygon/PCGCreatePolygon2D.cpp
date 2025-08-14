@@ -7,6 +7,7 @@
 #include "Data/PCGSplineData.h"
 #include "Data/PCGPolygon2DData.h"
 #include "Utils/PCGLogErrors.h"
+#include "Helpers/PCGPolygon2DProcessingHelpers.h"
 
 #include "CompGeom/PolygonTriangulation.h"
 #include "Curve/PolygonOffsetUtils.h"
@@ -30,6 +31,7 @@ bool FPCGCreatePolygonElement::ExecuteInternal(FPCGContext* Context) const
 	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 
 	TArray<FVector> Positions;
+	TArray<PCGMetadataEntryKey> EntryKeys;
 
 	for (const FPCGTaggedData& Input : Inputs)
 	{
@@ -37,6 +39,11 @@ bool FPCGCreatePolygonElement::ExecuteInternal(FPCGContext* Context) const
 
 		bool bInputIsOpen = false;
 		bool bInputFromClosedSpline = false;
+		bool bBuildEntryKeysBySampling = false;
+		bool bInputHasMetadata = false;
+
+		Positions.Reset();
+		EntryKeys.Reset();
 
 		if (const UPCGSplineData* SplineData = Cast<UPCGSplineData>(Input.Data))
 		{
@@ -52,6 +59,9 @@ bool FPCGCreatePolygonElement::ExecuteInternal(FPCGContext* Context) const
 			{
 				Positions.Pop();
 			}
+
+			bInputHasMetadata = !SplineData->GetConstVerticesEntryKeys().IsEmpty();
+			bBuildEntryKeysBySampling = bInputHasMetadata;
 		}
 		else if (const UPCGBasePointData* InputPointData = Cast<UPCGBasePointData>(Input.Data))
 		{
@@ -61,11 +71,27 @@ bool FPCGCreatePolygonElement::ExecuteInternal(FPCGContext* Context) const
 
 			if (TransformRange.Num() > 0)
 			{
-				Positions.Reset();
 				Positions.Reserve(TransformRange.Num());
 				for (const FTransform& Transform : TransformRange)
 				{
 					Positions.Emplace(Transform.GetLocation());
+				}
+			}
+
+			const TConstPCGValueRange<PCGMetadataEntryKey> EntryKeysRange = InputPointData->GetConstMetadataEntryValueRange();
+
+			if (EntryKeysRange.Num() > 0)
+			{
+				bInputHasMetadata = true;
+
+				// There's no point in getting the entry keys if we're extruding the input path.
+				if (Settings->InputType != EPCGCreatePolygonInputType::ForceOpen)
+				{
+					EntryKeys.Reserve(EntryKeysRange.Num());
+					for (const PCGMetadataEntryKey& EK : EntryKeysRange)
+					{
+						EntryKeys.Add(EK);
+					}
 				}
 			}
 		}
@@ -134,14 +160,23 @@ bool FPCGCreatePolygonElement::ExecuteInternal(FPCGContext* Context) const
 			{
 				for (int PolyIndex = 0; PolyIndex < PolygonOffset.Result.Num(); ++PolyIndex)
 				{
-					UPCGPolygon2DData* Polygon = CreatePolygonData();
+					UE::Geometry::FGeneralPolygon2d& Poly = PolygonOffset.Result[PolyIndex];
 
-					if (PolygonOffset.Result[PolyIndex].OuterIsClockwise())
+					if (Poly.OuterIsClockwise())
 					{
-						PolygonOffset.Result[PolyIndex].Reverse();
+						Poly.Reverse();
 					}
 
-					Polygon->SetPolygon(MoveTemp(PolygonOffset.Result[PolyIndex]));
+					UPCGPolygon2DData* Polygon = CreatePolygonData();
+
+					if (bInputHasMetadata)
+					{
+						PCGPolygon2DProcessingHelpers::ComputeEntryKeysByNearestSegmentSampling(SpatialData, Settings->OpenPolygonWidth, Poly, PlaneTransform, Polygon->MutableMetadata());
+					}
+
+					TConstArrayView<PCGMetadataEntryKey> EntryKeysView(EntryKeys);
+
+					Polygon->SetPolygon(MoveTemp(Poly), EntryKeysView.IsEmpty() ? nullptr : &EntryKeysView);
 					Polygon->SetTransform(PlaneTransform);
 				}
 			}
@@ -164,7 +199,15 @@ bool FPCGCreatePolygonElement::ExecuteInternal(FPCGContext* Context) const
 			}
 
 			UPCGPolygon2DData* Polygon = CreatePolygonData();
-			Polygon->SetPolygon(MoveTemp(NewPolygon));
+
+			// Once we've created the polygon object we can assign new metadata entries as needed.
+			if (bBuildEntryKeysBySampling)
+			{
+				EntryKeys = PCGPolygon2DProcessingHelpers::ComputeEntryKeysBySampling(SpatialData, Positions, Polygon->MutableMetadata());
+			}
+
+			TConstArrayView<PCGMetadataEntryKey> EntryKeysView(EntryKeys);
+			Polygon->SetPolygon(MoveTemp(NewPolygon), EntryKeysView.IsEmpty() ? nullptr : &EntryKeysView);
 			Polygon->SetTransform(PlaneTransform);
 
 			// @todo_pcg: Create hole polygons / multi polygons...

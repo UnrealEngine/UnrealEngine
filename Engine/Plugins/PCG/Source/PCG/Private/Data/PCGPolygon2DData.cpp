@@ -61,6 +61,68 @@ namespace PCGPolygon2DData
 		}
 	}
 
+	void ReversePolygon(UE::Geometry::FGeneralPolygon2d& Polygon, TArray<int64>& PolygonEntryKeys)
+	{
+		Polygon.Reverse();
+		if (!PolygonEntryKeys.IsEmpty())
+		{
+			int VertexOffset = 0;
+			int VertexCount = Polygon.GetOuter().VertexCount();
+			Algo::Reverse(&PolygonEntryKeys[VertexOffset], VertexCount);
+			VertexOffset += VertexCount;
+
+			for (const UE::Geometry::FPolygon2d& Hole : Polygon.GetHoles())
+			{
+				VertexCount = Hole.VertexCount();
+				Algo::Reverse(&PolygonEntryKeys[VertexOffset], VertexCount);
+				VertexOffset += VertexCount;
+			}
+		}
+	}
+
+	int PolygonVertexCount(const UE::Geometry::FGeneralPolygon2d& InPoly)
+	{
+		int Count = InPoly.GetOuter().VertexCount();
+		for (const UE::Geometry::FPolygon2d& Hole : InPoly.GetHoles())
+		{
+			Count += Hole.VertexCount();
+		}
+
+		return Count;
+	}
+
+	int GetVertexIndex(const UE::Geometry::FGeneralPolygon2d& InPoly, int InSegmentIndex, int InHoleIndex)
+	{
+		int StartVertexIndex = -1;
+		int EndVertexIndex = -1;
+		GetStartEndVertexIndices(InPoly, InSegmentIndex, InHoleIndex, StartVertexIndex, EndVertexIndex);
+
+		return StartVertexIndex;
+	}
+
+	void GetStartEndVertexIndices(const UE::Geometry::FGeneralPolygon2d& InPoly, int InSegmentIndex, int InHoleIndex, int& OutStartVertexIndex, int& OutEndVertexIndex)
+	{
+		int Offset = 0;
+		int CurrentPolyVertexCount = InPoly.GetOuter().VertexCount();
+
+		if (InHoleIndex >= 0)
+		{
+			Offset = CurrentPolyVertexCount;
+		}
+
+		for (int HoleIndex = 0; HoleIndex <= InHoleIndex; ++HoleIndex)
+		{
+			CurrentPolyVertexCount = InPoly.GetHoles()[HoleIndex].VertexCount();
+			if (HoleIndex < InHoleIndex)
+			{
+				Offset += CurrentPolyVertexCount;
+			}
+		}
+
+		OutStartVertexIndex = Offset + InSegmentIndex;
+		OutEndVertexIndex = Offset + ((InSegmentIndex + 1) % CurrentPolyVertexCount);
+	}
+
 	TUniquePtr<IPCGAttributeAccessor> CreatePropertyAccessor(EPCGPolygon2DProperties Property, bool bQuiet, bool bConst)
 	{
 		if (bConst)
@@ -644,8 +706,7 @@ void UPCGPolygon2DData::SetTransform(const FTransform& InTransform, bool bCheckW
 
 	if (bNeedsToReversePolygon)
 	{
-		// @todo_pcg - check how that affects the polygon operations
-		Polygon.Reverse();
+		PCGPolygon2DData::ReversePolygon(Polygon, VertexEntryKeys);
 	}
 }
 

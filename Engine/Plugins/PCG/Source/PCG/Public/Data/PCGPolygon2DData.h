@@ -41,6 +41,18 @@ enum class EPCGPolygon2DDataProperties : uint8
 namespace PCGPolygon2DData
 {
 	const FName VertexDomainName = "Vertices";
+
+	/** Reverses the given polygon & its entry keys with proper hole support. */
+	void ReversePolygon(UE::Geometry::FGeneralPolygon2d& Polygon, TArray<int64>& PolygonEntryKeys);
+
+	/** Counts the number of vertices in a polygon, including the hole vertices. */
+	int PolygonVertexCount(const UE::Geometry::FGeneralPolygon2d& InPoly);
+
+	/** Returns the vertex index (0 to number of vertices - 1) from a segment index & hole index. */
+	int GetVertexIndex(const UE::Geometry::FGeneralPolygon2d& InPoly, int InSegmentIndex, int InHoleIndex);
+
+	/** Returns the vertex indices of a segment start and end. */
+	void GetStartEndVertexIndices(const UE::Geometry::FGeneralPolygon2d& InPoly, int InSegmentIndex, int InHoleIndex, int& OutStartVertexIndex, int& OutEndVertexIndex);
 }
 
 USTRUCT()

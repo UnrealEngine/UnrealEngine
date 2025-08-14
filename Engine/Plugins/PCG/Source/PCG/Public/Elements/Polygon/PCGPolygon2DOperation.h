@@ -18,6 +18,14 @@ enum class EPCGPolygonOperation : uint8
 	ExclusiveOr,
 };
 
+UENUM()
+enum class EPCGPolygonOperationMetadataMode : uint8
+{
+	None,
+	SourceOnly,
+	Full
+};
+
 class FPCGPolygon2DOperationElement : public IPCGElement
 {
 public:
@@ -54,6 +62,9 @@ protected:
 public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	EPCGPolygonOperation Operation = EPCGPolygonOperation::Intersection;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	EPCGPolygonOperationMetadataMode MetadataMode = EPCGPolygonOperationMetadataMode::Full;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	bool bQuiet = false;
