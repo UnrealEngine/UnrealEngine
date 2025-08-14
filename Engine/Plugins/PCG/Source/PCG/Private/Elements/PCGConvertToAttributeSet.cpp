@@ -42,6 +42,9 @@ bool FPCGConvertToAttributeSetElement::ExecuteInternal(FPCGContext* Context) con
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGConvertToAttributeSetElement::Execute);
 	check(Context);
 
+	const UPCGConvertToAttributeSetSettings* Settings = Context->GetInputSettings<UPCGConvertToAttributeSetSettings>();
+	check(Settings);
+
 	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 
@@ -57,7 +60,7 @@ bool FPCGConvertToAttributeSetElement::ExecuteInternal(FPCGContext* Context) con
 		check(SourceMetadata);
 
 		// Note: this is very similar in idea to UPCGPointData::Flatten
-		if (SourceMetadata->GetAttributeCount() == 0 || PointData->GetNumPoints() == 0)
+		if ((Settings->PropertiesToConvert.IsEmpty() && SourceMetadata->GetAttributeCount() == 0) || PointData->GetNumPoints() == 0)
 		{
 			continue;
 		}
@@ -76,6 +79,40 @@ bool FPCGConvertToAttributeSetElement::ExecuteInternal(FPCGContext* Context) con
 		Params.DomainInitializeParams.Emplace(PCGMetadataDomainID::Elements, std::move(ElementsDomainParams));
 		Metadata->InitializeAsCopy(Params);
 
+		if (!Settings->PropertiesToConvert.IsEmpty())
+		{
+			for (const auto& [Source, Target] : Settings->PropertiesToConvert)
+			{
+				// @Source is treated as @SourceName
+				FPCGAttributePropertyOutputSelector OutputSelector =
+					Target.GetAttributeName() == PCGMetadataAttributeConstants::SourceAttributeName
+					? FPCGAttributePropertySelector::CreateAttributeSelector<FPCGAttributePropertyOutputSelector>(PCGMetadataAttributeConstants::SourceNameAttributeName)
+					: Target;
+				
+				// Verify if the target attribute exists
+				if (!Settings->bOverrideExistingAttributes)
+				{
+					const FPCGAttributePropertyInputSelector InputSelector = Source.CopyAndFixLast(Input.Data);
+					OutputSelector = OutputSelector.CopyAndFixSource(&InputSelector, Input.Data);
+
+					if (ParamData->ConstMetadata()->HasAttribute(OutputSelector.GetName()))
+					{
+						continue;
+					}
+				}
+				
+				PCGMetadataHelpers::FPCGCopyAttributeParams CopyParams
+				{
+					.SourceData = Input.Data,
+					.TargetData = ParamData,
+					.InputSource = Source,
+					.OutputTarget = MoveTemp(OutputSelector)
+				};
+
+				PCGMetadataHelpers::CopyAttribute(CopyParams);
+			}
+		}
+		
 		FPCGTaggedData& Output = Outputs.Emplace_GetRef(Input);
 		Output.Data = ParamData;
 	}

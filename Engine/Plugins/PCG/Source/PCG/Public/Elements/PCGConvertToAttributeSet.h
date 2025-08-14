@@ -29,6 +29,15 @@ protected:
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual FPCGElementPtr CreateElement() const override;
 	//~End UPCGSettings interface
+
+public:
+	/** Can add properties to convert at the same time, with a potential remap. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Settings", meta = (PCG_Overridable))
+	TMap<FPCGAttributePropertyInputSelector, FPCGAttributePropertyOutputSelector> PropertiesToConvert;
+
+	/** If properties are converted and there is already an attribute with the same name, it can be overridden by the property. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Settings", meta = (PCG_Overridable))
+	bool bOverrideExistingAttributes = false;
 };
 
 class FPCGConvertToAttributeSetElement : public IPCGElement

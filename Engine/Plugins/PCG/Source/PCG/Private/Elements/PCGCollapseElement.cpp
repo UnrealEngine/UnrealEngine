@@ -6,6 +6,7 @@
 #include "PCGParamData.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
+#include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
@@ -109,6 +110,59 @@ bool FPCGCollapseElement::ExecuteInternal(FPCGContext* InContext) const
 			for (int PointIndex = 0; PointIndex < ParamItemCount; ++PointIndex)
 			{
 				MetadataEntryRange[PointIndex] = PointIndex;
+			}
+
+			const UPCGConvertToPointDataSettings* ConvertToPointDataSettings = InContext->GetInputSettings<UPCGConvertToPointDataSettings>();
+			if (ConvertToPointDataSettings && ConvertToPointDataSettings->bMatchAttributeNamesWithPropertyNames)
+			{
+				TArray<FName> AttributeNames;
+				TArray<EPCGMetadataTypes> AttributeTypes;
+
+				PointData->ConstMetadata()->GetAttributes(AttributeNames, AttributeTypes);
+				for (const FName AttributeName : AttributeNames)
+				{
+					FPCGAttributePropertyOutputSelector OutputSelector = FPCGAttributePropertySelector::CreatePropertySelector<FPCGAttributePropertyOutputSelector>(AttributeName);
+
+					// Need to create the accessor to know if it exists.
+					if (!PCGAttributeAccessorHelpers::CreateAccessor(PointData, OutputSelector, /*bQuiet=*/true))
+					{
+						continue;
+					}
+
+					PCGMetadataHelpers::FPCGCopyAttributeParams CopyParams
+					{
+						.SourceData = ParamData,
+						.TargetData = PointData,
+						.InputSource = FPCGAttributePropertySelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>(AttributeName),
+						.OutputTarget = MoveTemp(OutputSelector),
+						.bSameOrigin = true
+					};
+
+					if (PCGMetadataHelpers::CopyAttribute(CopyParams) && ConvertToPointDataSettings->bDeleteOriginalRemappedAttribute)
+					{
+						PointData->MutableMetadata()->DeleteAttribute(AttributeName);
+					}
+				}
+			}
+
+			if (ConvertToPointDataSettings && !ConvertToPointDataSettings->AttributeToConvert.IsEmpty())
+			{
+				for (const auto& [InputSource, OutputTarget] : ConvertToPointDataSettings->AttributeToConvert)
+				{
+					PCGMetadataHelpers::FPCGCopyAttributeParams CopyParams
+					{
+						.SourceData = ParamData,
+						.TargetData = PointData,
+						.InputSource = InputSource,
+						.OutputTarget = OutputTarget,
+						.bSameOrigin = true
+					};
+
+					if (PCGMetadataHelpers::CopyAttribute(CopyParams) && ConvertToPointDataSettings->bDeleteOriginalRemappedAttribute)
+					{
+						PointData->MutableMetadata()->DeleteAttribute(InputSource.CopyAndFixLast(ParamData).GetName());
+					}
+				}
 			}
 
 			Output.Data = PointData;

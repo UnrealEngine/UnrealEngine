@@ -58,6 +58,19 @@ public:
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	//~End UPCGSettings interface
+
+public:
+	/** Try to match attribute names that matches point property names to automatically set them. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Settings", meta = (PCG_Overridable))
+	bool bMatchAttributeNamesWithPropertyNames = false;
+	
+	/** Can remap attribute to point properties at the same time. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Settings", meta = (PCG_Overridable))
+	TMap<FPCGAttributePropertyInputSelector, FPCGAttributePropertyOutputSelector> AttributeToConvert;
+
+	/** When an attribute is remapped, delete the original. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Settings", meta = (PCG_Overridable))
+	bool bDeleteOriginalRemappedAttribute = true;
 };
 
 struct FPCGCollapseContext : public FPCGContext
