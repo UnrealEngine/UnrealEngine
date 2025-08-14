@@ -60,6 +60,8 @@ public:
 
 	void SetLocalAddress(const FInternetAddrEOS& InLocalAddress);
 
+	void SetSocketName(const FString& InSocketName);
+
 	bool Close(const FInternetAddrEOS& RemoteAddress);
 
 	bool WasClosed(const FInternetAddrEOS& RemoteAddress)
@@ -83,6 +85,9 @@ private:
 
 	/** Our local address; session/port will be invalid when not bound */
 	FInternetAddrEOS LocalAddress;
+	
+	/** Name of the NetDriver that will use the socket */
+	FString SocketName;
 
 	/** Are we currently listening? */
 	bool bIsListening;

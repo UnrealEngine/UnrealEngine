@@ -110,9 +110,8 @@ TOnlineResult<FGetResolvedConnectString> FOnlineServicesEOSGS::GetResolvedConnec
 				if (Lobby->LobbyId == Params.LobbyId)
 				{
 #if WITH_ENGINE
-					//It should look like this: "EOS:0002aeeb5b2d4388a3752dd6d31222ec:GameNetDriver:97"
-					FString NetDriverName = GetDefault<UNetDriverEOS>()->NetDriverName.ToString();
-					FInternetAddrEOS TempAddr(GetProductUserIdChecked(Lobby->OwnerAccountId), NetDriverName, GetTypeHash(NetDriverName));
+					//It should look like this: "EOS:0002aeeb5b2d4388a3752dd6d31222ec"
+					FInternetAddrEOS TempAddr(GetProductUserIdChecked(Lobby->OwnerAccountId));
 					return TOnlineResult<FGetResolvedConnectString>({ TempAddr.ToString(true) });
 #else
 					return TOnlineResult<FGetResolvedConnectString>(Errors::NotImplemented());
@@ -139,9 +138,8 @@ TOnlineResult<FGetResolvedConnectString> FOnlineServicesEOSGS::GetResolvedConnec
 #if WITH_ENGINE
 			TSharedRef<const ISession> Session = Result.GetOkValue().Session;
 
-			//It should look like this: "EOS:0002aeeb5b2d4388a3752dd6d31222ec:GameNetDriver:97"
-			FString NetDriverName = GetDefault<UNetDriverEOS>()->NetDriverName.ToString();
-			FInternetAddrEOS TempAddr(GetProductUserIdChecked(Session->GetOwnerAccountId()), NetDriverName, GetTypeHash(NetDriverName));
+			//It should look like this: "EOS:0002aeeb5b2d4388a3752dd6d31222ec"
+			FInternetAddrEOS TempAddr(GetProductUserIdChecked(Session->GetOwnerAccountId()));
 			return TOnlineResult<FGetResolvedConnectString>({ TempAddr.ToString(true) });
 #else
 			return TOnlineResult<FGetResolvedConnectString>(Errors::NotImplemented());

@@ -11,32 +11,36 @@ inline uint8 PortToChannel(int32 InPort)
 }
 
 FInternetAddrEOS::FInternetAddrEOS()
-	: LocalUserId(nullptr)
-	, RemoteUserId(nullptr)
-	, Channel(0)
+	: ProductUserId(nullptr)
 {
-	SocketName[0] = '\0';
+
 }
 
-FInternetAddrEOS::FInternetAddrEOS(const FString& InRemoteUserId, const FString& InSocketName, const int32 InChannel)
-	: LocalUserId(nullptr)
-	, RemoteUserId(nullptr)
+FInternetAddrEOS::FInternetAddrEOS(const FString& InProductUserId, const FString& InSocketName, const int32 InChannel)
+	: FInternetAddrEOS(InProductUserId)
+{
+
+}
+
+FInternetAddrEOS::FInternetAddrEOS(const FString& InProductUserId)
+	: ProductUserId(nullptr)
 {
 #if WITH_EOS_SDK
-	RemoteUserId = EOS_ProductUserId_FromString(TCHAR_TO_UTF8(*InRemoteUserId));
+	ProductUserId = EOS_ProductUserId_FromString(TCHAR_TO_UTF8(*InProductUserId));
 #endif
-	FCStringAnsi::Strcpy(SocketName, TCHAR_TO_UTF8(*InSocketName));
-	Channel = PortToChannel(InChannel);
 }
 
 #if WITH_EOS_SDK
-FInternetAddrEOS::FInternetAddrEOS(const EOS_ProductUserId InRemoteUserId, const FString& InSocketName, const int32 InChannel)
-	: LocalUserId(nullptr)
-	, RemoteUserId(InRemoteUserId)
-	, Channel(InChannel)
+FInternetAddrEOS::FInternetAddrEOS(const EOS_ProductUserId InProductUserId, const FString& InSocketName, const int32 InChannel)
+	: FInternetAddrEOS(InProductUserId)
 {
-	FCStringAnsi::Strcpy(SocketName, TCHAR_TO_UTF8(*InSocketName));
-	Channel = PortToChannel(InChannel);
+
+}
+
+FInternetAddrEOS::FInternetAddrEOS(const EOS_ProductUserId InProductUserId)
+	: ProductUserId(InProductUserId)
+{
+
 }
 #endif
 
@@ -54,13 +58,11 @@ void FInternetAddrEOS::SetIp(const TCHAR* InAddr, bool& bIsValid)
 		return;
 	}
 
-	Channel = 0;
-
 	TArray<FString> UrlParts;
 	FString FullAddress = InAddr;
 	FullAddress.ParseIntoArray(UrlParts, EOS_URL_SEPARATOR, false);
-	// Expect URLs to look like "EOS:PUID:SocketName:Channel" and channel can be optional
-	if (UrlParts.Num() < 3 || UrlParts.Num() > 4)
+	// Expect URLs to look like "EOS:PUID"
+	if (UrlParts.Num() != 2)
 	{
 		return;
 	}
@@ -69,21 +71,13 @@ void FInternetAddrEOS::SetIp(const TCHAR* InAddr, bool& bIsValid)
 		return;
 	}
 #if WITH_EOS_SDK
-	RemoteUserId = EOS_ProductUserId_FromString(TCHAR_TO_UTF8(*UrlParts[1]));
-	if (EOS_ProductUserId_IsValid(RemoteUserId) == EOS_FALSE)
+	ProductUserId = EOS_ProductUserId_FromString(TCHAR_TO_UTF8(*UrlParts[1]));
+	if (EOS_ProductUserId_IsValid(ProductUserId) == EOS_FALSE)
 #endif
 	{
 		return;
 	}
-	if (UrlParts[2].Len() == 0)
-	{
-		return;
-	}
-	SetSocketName(UrlParts[2]);
-	if (UrlParts.Num() == 4)
-	{
-		Channel = FCString::Atoi(*UrlParts[3]);
-	}
+
 	bIsValid = true;
 }
 
@@ -96,12 +90,14 @@ void FInternetAddrEOS::GetIp(uint32& OutAddr) const
 
 void FInternetAddrEOS::SetPort(int32 InPort)
 {
-	Channel = PortToChannel(InPort);
+	UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Calls to FInternetAddrEOS::SetPort are not valid"));
 }
 
 int32 FInternetAddrEOS::GetPort() const
 {
-	return Channel;
+	UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Calls to FInternetAddrEOS::GetPort are not valid"));
+
+	return -1;
 }
 
 void FInternetAddrEOS::SetRawIp(const TArray<uint8>& RawAddr)
@@ -148,29 +144,24 @@ FString FInternetAddrEOS::ToString(bool bAppendPort) const
 	char PuidBuffer[64];
 	int32 BufferLen = 64;
 #if WITH_EOS_SDK
-	if (EOS_ProductUserId_ToString(RemoteUserId, PuidBuffer, &BufferLen) != EOS_EResult::EOS_Success)
+	if (EOS_ProductUserId_ToString(ProductUserId, PuidBuffer, &BufferLen) != EOS_EResult::EOS_Success)
 #endif
 	{
 		PuidBuffer[0] = '\0';
 	}
 
-	if (bAppendPort)
-	{
-		return FString::Printf(TEXT("%s%s%s%s%s%s%u"), EOS_CONNECTION_URL_PREFIX, EOS_URL_SEPARATOR, UTF8_TO_TCHAR(PuidBuffer), EOS_URL_SEPARATOR, UTF8_TO_TCHAR(SocketName), EOS_URL_SEPARATOR, Channel);
-	}
-
-	return FString::Printf(TEXT("%s%s%s%s%s"), EOS_CONNECTION_URL_PREFIX, EOS_URL_SEPARATOR, UTF8_TO_TCHAR(PuidBuffer), EOS_URL_SEPARATOR, UTF8_TO_TCHAR(SocketName));
+	return FString::Printf(TEXT("%s%s%s"), EOS_CONNECTION_URL_PREFIX, EOS_URL_SEPARATOR, UTF8_TO_TCHAR(PuidBuffer));
 }
 
 uint32 FInternetAddrEOS::GetTypeHash() const
 {
-	return HashCombine(HashCombine(HashCombine(GetTypeHashHelper((void*)LocalUserId), GetTypeHashHelper((void*)RemoteUserId)), GetTypeHashHelper(FAnsiStringView(SocketName, EOS_SOCKET_NAME_SIZE))), Channel);
+	return GetTypeHashHelper((void*)ProductUserId);
 }
 
 bool FInternetAddrEOS::IsValid() const
 {
 #if WITH_EOS_SDK
-	return (EOS_ProductUserId_IsValid(LocalUserId) == EOS_TRUE || EOS_ProductUserId_IsValid(RemoteUserId) == EOS_TRUE) && FCStringAnsi::Strlen(SocketName) > 0;
+	return (EOS_ProductUserId_IsValid(ProductUserId) == EOS_TRUE);
 #else
 	return false;
 #endif

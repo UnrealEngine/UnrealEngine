@@ -21,9 +21,14 @@ class FInternetAddrEOS
 {
 public:
 	SOCKETSUBSYSTEMEOS_API FInternetAddrEOS();
+
+	UE_DEPRECATED(5.6, "InSocketName and InChannel have been removed from FInternetAddrEOS, please use the new constructor.")
 	SOCKETSUBSYSTEMEOS_API FInternetAddrEOS(const FString& InRemoteUserId, const FString& InSocketName, const int32 InChannel);
+	SOCKETSUBSYSTEMEOS_API FInternetAddrEOS(const FString& InRemoteUserId);
 #if WITH_EOS_SDK
+	UE_DEPRECATED(5.6, "InSocketName and InChannel have been removed from FInternetAddrEOS, please use the new constructor.")
 	SOCKETSUBSYSTEMEOS_API FInternetAddrEOS(const EOS_ProductUserId InRemoteUserId, const FString& InSocketName, const int32 InChannel);
+	SOCKETSUBSYSTEMEOS_API FInternetAddrEOS(const EOS_ProductUserId InRemoteUserId);
 #endif
 	virtual ~FInternetAddrEOS() = default;
 
@@ -46,21 +51,13 @@ public:
 
 	inline FInternetAddrEOS& operator=(const FInternetAddrEOS& Other)
 	{
-		LocalUserId = Other.LocalUserId;
-		RemoteUserId = Other.RemoteUserId;
-		FCStringAnsi::Strcpy(SocketName, Other.SocketName);
-		Channel = Other.Channel;
+		ProductUserId = Other.ProductUserId;
 		return *this;
 	}
 	
 	inline friend bool operator==(const FInternetAddrEOS& A, const FInternetAddrEOS& B)
 	{
-		return A.Channel == B.Channel
-#if WITH_EOS_SDK
-			&& A.LocalUserId == B.LocalUserId
-			&& A.RemoteUserId == B.RemoteUserId
-#endif
-			&& FCStringAnsi::Stricmp(A.GetSocketName(), B.GetSocketName()) == 0;
+		return A.ProductUserId == B.ProductUserId;
 	}
 
 	inline friend bool operator!=(const FInternetAddrEOS& A, const FInternetAddrEOS& B)
@@ -75,102 +72,37 @@ public:
 
 	friend bool operator<(const FInternetAddrEOS& Left, const FInternetAddrEOS& Right)
 	{
-#if WITH_EOS_SDK
-		if (Left.GetLocalUserId() < Right.GetLocalUserId())
-		{
-			return true;
-		}
-		else if (Left.GetRemoteUserId() < Right.GetRemoteUserId())
-		{
-			return true;
-		}
-		else
-#endif
-		if (FCStringAnsi::Stricmp(Left.GetSocketName(), Right.GetSocketName()) < 0)
-		{
-			return true;
-		}
-
-		return Left.GetChannel() < Right.GetChannel();
+		return Left.ProductUserId < Right.ProductUserId;
 	}
 
 #if WITH_EOS_SDK
-	EOS_ProductUserId GetLocalUserId() const
+	void SetProductUserId(EOS_ProductUserId InProductUserId)
 	{
-		return LocalUserId;
+		ProductUserId = InProductUserId;
 	}
 
-	void SetLocalUserId(EOS_ProductUserId InLocalUserId)
+	EOS_ProductUserId GetProductUserId() const
 	{
-		LocalUserId = InLocalUserId;
-	}
-
-	void SetRemoteUserId(EOS_ProductUserId InRemoteUserId)
-	{
-		RemoteUserId = InRemoteUserId;
-	}
-
-	EOS_ProductUserId GetRemoteUserId() const
-	{
-		return RemoteUserId;
+		return ProductUserId;
 	}
 #else
-	void* GetLocalUserId() const
+	void SetProductUserId(void* InProductUserId)
 	{
-		return LocalUserId;
+		ProductUserId = InProductUserId;
 	}
 
-	void SetLocalUserId(void* InLocalUserId)
+	void* GetProductUserId() const
 	{
-		LocalUserId = InLocalUserId;
-	}
-
-	void SetRemoteUserId(void* InRemoteUserId)
-	{
-		RemoteUserId = InRemoteUserId;
-	}
-
-	void* GetRemoteUserId() const
-	{
-		return RemoteUserId;
+		return ProductUserId;
 	}
 #endif
-	
-	const char* GetSocketName() const
-	{
-		return SocketName;
-	}
-
-	void SetSocketName(const FString& InSocketName)
-	{
-		FCStringAnsi::Strncpy(SocketName, TCHAR_TO_UTF8(*InSocketName), EOS_SOCKET_NAME_SIZE);
-	}
-
-	void SetSocketName(const char* InSocketName)
-	{
-		FCStringAnsi::Strncpy(SocketName, InSocketName, EOS_SOCKET_NAME_SIZE);
-	}
-
-	uint8 GetChannel() const
-	{
-		return Channel;
-	}
-
-	void SetChannel(uint8 InChannel)
-	{
-		Channel = InChannel;
-	}
 
 private:
 #if WITH_EOS_SDK
-	EOS_ProductUserId LocalUserId;
-	EOS_ProductUserId RemoteUserId;
+	EOS_ProductUserId ProductUserId;
 #else
-	void* LocalUserId;
-	void* RemoteUserId;
+	void* ProductUserId;
 #endif
-	char SocketName[EOS_SOCKET_NAME_SIZE];
-	uint8 Channel;
 
 	friend class SocketSubsystemEOS;
 };

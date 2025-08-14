@@ -1606,8 +1606,7 @@ uint32 FOnlineSessionEOS::CreateEOSSession(int32 HostingPlayerNum, FNamedOnlineS
 	if (!IsRunningDedicatedServer() && IsNetDriverEOS(NAME_GameNetDriver))
 	{
 		// Because some platforms remap ports, we will use the ID of the name of the net driver to be our port instead
-		const FString NetDriverName = GetDefault<UNetDriverEOS>()->NetDriverName.ToString();
-		FInternetAddrEOS TempAddr(Options.LocalUserId, NetDriverName, GetTypeHash(NetDriverName));
+		FInternetAddrEOS TempAddr(Options.LocalUserId);
 		HostAddr = TempAddr.ToString(true);
 	}
 	else
@@ -3247,14 +3246,7 @@ static bool GetConnectStringFromSessionInfo(TSharedPtr<FOnlineSessionInfoEOS>& S
 		return false;
 	}
 
-	if (PortOverride != 0)
-	{
-		ConnectInfo = FString::Printf(TEXT("[%s]:%d"), *SessionInfo->HostAddr->ToString(false), PortOverride);
-	}
-	else
-	{
-		ConnectInfo = SessionInfo->HostAddr->ToString(true);
-	}
+	ConnectInfo = FString::Printf(TEXT("[%s]:%d"), *SessionInfo->HostAddr->ToString(false), PortOverride != 0 ? PortOverride : SessionInfo->HostAddr->GetPort());
 
 	if (SocketNameOverride != NAME_None)
 	{
@@ -4159,7 +4151,7 @@ uint32 FOnlineSessionEOS::CreateLobbySession(int32 HostingPlayerNum, FNamedOnlin
 				TSharedPtr<FOnlineSessionInfoEOS> SessionInfo = MakeShared<FOnlineSessionInfoEOS>(FOnlineSessionInfoEOS::Create(FUniqueNetIdEOSLobby::Create(UTF8_TO_TCHAR(Data->LobbyId))));
 				
 				const FName NetDriverName = GetDefault<UNetDriverEOS>()->NetDriverName;
-				SessionInfo->HostAddr = MakeShared<FInternetAddrEOS>(LocalProductUserId, NetDriverName.ToString(), FURL::UrlConfig.DefaultPort);
+				SessionInfo->HostAddr = MakeShared<FInternetAddrEOS>(LocalProductUserId);
 
 				Session->SessionInfo = SessionInfo;
 
@@ -4839,7 +4831,7 @@ void FOnlineSessionEOS::AddLobbySearchResult(const TSharedRef<FLobbyDetailsEOS>&
 		TSharedPtr<FOnlineSessionInfoEOS> SessionInfo = MakeShared<FOnlineSessionInfoEOS>(FOnlineSessionInfoEOS::Create(FUniqueNetIdEOSLobby::Create(UTF8_TO_TCHAR(LobbyDetailsInfo->LobbyId)), LobbyDetails));
 
 		const FName NetDriverName = GetDefault<UNetDriverEOS>()->NetDriverName;
-		SessionInfo->HostAddr = MakeShared<FInternetAddrEOS>(LobbyDetailsInfo->LobbyOwnerUserId, NetDriverName.ToString(), FURL::UrlConfig.DefaultPort);
+		SessionInfo->HostAddr = MakeShared<FInternetAddrEOS>(LobbyDetailsInfo->LobbyOwnerUserId);
 
 		SearchResult.Session.SessionInfo = SessionInfo;
 

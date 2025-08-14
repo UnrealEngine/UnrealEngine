@@ -69,18 +69,16 @@ public:
 	/**
 	 * Bind our socket name & channel and ensure no other connections are using this combination
 	 *
-	 * @param Address The address to bind to
 	 * @return True if we bound successfully, false if not and LastSocketError will be set with a reason
 	 */
-	bool BindChannel(const FInternetAddrEOS& Address);
+	bool BindSocketName(const FString& SocketName);
 
 	/**
 	 * Unbind a previously bound socket name and channel.
 	 *
-	 * @param Address The Address to unbind
 	 * @return True if we released the port successfully, false if not and LastSocketError will be set with a reason
 	 */
-	bool UnbindChannel(const FInternetAddrEOS& Address);
+	bool UnbindSocketName(const FString& SocketName);
 
 	/**
 	 * Returns the FSocketSubsytemEOS instance corresponding with the UWorld* parameter.
@@ -112,7 +110,7 @@ private:
 	TArray<TUniquePtr<FSocketEOS>> TrackedSockets;
 
 	/** All bound socket addresses */
-	TMap<FString, FChannelSet> BoundAddresses;
+	TSet<FString> BoundSocketNames;
 
 	/** The last error we received */
 	ESocketErrors LastSocketError;

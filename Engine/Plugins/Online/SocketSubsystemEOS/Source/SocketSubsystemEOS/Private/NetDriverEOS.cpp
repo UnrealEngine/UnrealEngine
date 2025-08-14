@@ -79,7 +79,6 @@ bool UNetDriverEOS::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const
 
 	FUniqueSocket NewSocket = SocketSubsystem->CreateUniqueSocket(NAME_DGram, TEXT("UE4"), NAME_None);
 	TSharedPtr<FSocket> SharedSocket(NewSocket.Release(), FSocketDeleter(NewSocket.GetDeleter()));
-
 	SetSocketAndLocalAddress(SharedSocket);
 
 	if (GetSocket() == nullptr)
@@ -88,15 +87,14 @@ bool UNetDriverEOS::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const
 		return false;
 	}
 
-	FString NetDriverDefinitionStr = GetNetDriverDefinition().ToString();
+	TSharedPtr<FSocketEOS> SharedSocketEOS = StaticCastSharedPtr<FSocketEOS>(SharedSocket);
+	check(SharedSocketEOS.IsValid());
 
-	// Store our local address and set our port
+	SharedSocketEOS->SetSocketName(GetNetDriverDefinition().ToString());
+
 	TSharedRef<FInternetAddrEOS> EOSLocalAddress = StaticCastSharedRef<FInternetAddrEOS>(LocalAddress);
-	EOSLocalAddress->SetChannel(GetTypeHash(NetDriverDefinitionStr));
-	// Set our net driver name so we don't accept connections across net driver types
-	EOSLocalAddress->SetSocketName(NetDriverDefinitionStr);
-
-	static_cast<FSocketEOS*>(GetSocket())->SetLocalAddress(*EOSLocalAddress);
+	
+	SharedSocketEOS->SetLocalAddress(*EOSLocalAddress);
 
 	LocalAddr = LocalAddress;
 
@@ -119,20 +117,8 @@ bool UNetDriverEOS::InitConnect(FNetworkNotify* InNotify, const FURL& ConnectURL
 	{
 		return false;
 	}
-
 	// Reference to our newly created socket
 	FSocket* CurSocket = GetSocket();
-
-	// Bind our local port
-	FSocketSubsystemEOS* const SocketSubsystem = static_cast<FSocketSubsystemEOS*>(GetSocketSubsystem());
-	check(SocketSubsystem);
-	if (!SocketSubsystem->BindNextPort(CurSocket, *LocalAddr, MaxPortCountToTry + 1, 1))
-	{
-		// Failure
-		Error = TEXT("Could not bind local port");
-		UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Could not bind local port in %d attempts"), MaxPortCountToTry);
-		return false;
-	}
 
 	// Create an unreal connection to the server
 	UNetConnectionEOS* Connection = NewObject<UNetConnectionEOS>(NetConnectionClass);

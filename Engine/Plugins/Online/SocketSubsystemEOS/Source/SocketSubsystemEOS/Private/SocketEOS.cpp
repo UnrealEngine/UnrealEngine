@@ -40,11 +40,8 @@ FSocketEOS::~FSocketEOS()
 {
 	Close();
 
-	if (LocalAddress.IsValid())
-	{
-		SocketSubsystem.UnbindChannel(LocalAddress);
-		LocalAddress = FInternetAddrEOS();
-	}
+	SocketSubsystem.UnbindSocketName(SocketName);
+	LocalAddress = FInternetAddrEOS();
 	CallbackAliveTracker = nullptr;
 }
 
@@ -96,26 +93,22 @@ bool FSocketEOS::Close()
 	delete ClosedNotifyCallback;
 	ClosedNotifyCallback = nullptr;
 
-	if (LocalAddress.IsValid())
-	{
-		EOS_P2P_SocketId SocketId = { };
-		SocketId.ApiVersion = 1;
-		UE_EOS_CHECK_API_MISMATCH(EOS_P2P_SOCKETID_API_LATEST, 1);
-		FCStringAnsi::Strcpy(SocketId.SocketName, LocalAddress.GetSocketName());
+	EOS_P2P_SocketId SocketId = { };
+	SocketId.ApiVersion = 1;
+	UE_EOS_CHECK_API_MISMATCH(EOS_P2P_SOCKETID_API_LATEST, 1);
+	FCStringAnsi::Strcpy(SocketId.SocketName, TCHAR_TO_UTF8(*SocketName));
 
-		EOS_P2P_CloseConnectionsOptions Options = { };
-		Options.ApiVersion = 1;
-		UE_EOS_CHECK_API_MISMATCH(EOS_P2P_CLOSECONNECTIONS_API_LATEST, 1);
-		Options.LocalUserId = SocketSubsystem.GetLocalUserId();
-		Options.SocketId = &SocketId;
+	EOS_P2P_CloseConnectionsOptions Options = { };
+	Options.ApiVersion = 1;
+	UE_EOS_CHECK_API_MISMATCH(EOS_P2P_CLOSECONNECTIONS_API_LATEST, 1);
+	Options.LocalUserId = SocketSubsystem.GetLocalUserId();
+	Options.SocketId = &SocketId;
 
-		UE_LOG(LogSocketSubsystemEOS, VeryVerbose, TEXT("Calling EOS_P2P_CloseConnections SocketId=[%hs]"), SocketId.SocketName);
-		EOS_EResult CloseResult = EOS_P2P_CloseConnections(SocketSubsystem.GetP2PHandle(), &Options);
-		UE_CLOG(CloseResult == EOS_EResult::EOS_Success, LogSocketSubsystemEOS, Log, TEXT("EOS_P2P_CloseConnections SocketId=[%hs] Result=[%s]"), SocketId.SocketName, *LexToString(CloseResult));
-		UE_CLOG(CloseResult != EOS_EResult::EOS_Success, LogSocketSubsystemEOS, Error, TEXT("EOS_P2P_CloseConnections SocketId=[%hs] Result=[%s]"), SocketId.SocketName, *LexToString(CloseResult));
+	EOS_EResult Result = EOS_P2P_CloseConnections(SocketSubsystem.GetP2PHandle(), &Options);
 
-		ClosedRemotes.Empty();
-	}
+	UE_LOG(LogSocketSubsystemEOS, Log, TEXT("Closing socket (%s) with result (%s)"), *SocketName, *LexToString(Result));
+
+	ClosedRemotes.Empty();
 #endif
 	return true;
 }
@@ -126,36 +119,19 @@ bool FSocketEOS::Bind(const FInternetAddr& Addr)
 
 	if (!Addr.IsValid())
 	{
-		UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Attempted to bind to invalid Address=[%s]"), *Addr.ToString(true));
+		UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Attempted to bind to invalid address. Address = (%s)"), *Addr.ToString(true));
 		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EADDRNOTAVAIL);
 		return false;
 	}
 
-	// If we have a remote user id, we're already bound
-	if (LocalAddress.GetRemoteUserId() != nullptr)
+	if (!SocketSubsystem.BindSocketName(SocketName))
 	{
-		UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Attempted to bind a socket that was already bound ExistingAddress=[%s] NewAddress=[%s]"), *LocalAddress.ToString(true), *Addr.ToString(true));
-		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EADDRINUSE);
-		return false;
-	}
-
-	const FInternetAddrEOS& EOSAddr = static_cast<const FInternetAddrEOS&>(Addr);
-	if (!SocketSubsystem.BindChannel(EOSAddr))
-	{
-		UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Attempted to bind a socket to a port in use NewAddress=[%s]"), *Addr.ToString(true));
+		UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Attempted to bind a socket to a port in use. NewAddress = (%s)"), *Addr.ToString(true));
 		// BindPort sets our LastSocketError
 		return false;
 	}
 
-#if WITH_EOS_SDK
-	EOS_ProductUserId LocalUserId = LocalAddress.GetLocalUserId();
-#else
-	void* LocalUserId = LocalAddress.GetLocalUserId();
-#endif
-	LocalAddress = EOSAddr;
-	LocalAddress.SetLocalUserId(LocalUserId);
-
-	UE_LOG(LogSocketSubsystemEOS, Verbose, TEXT("Successfully bound socket to Address=[%s]"), *LocalAddress.ToString(true));
+	UE_LOG(LogSocketSubsystemEOS, Verbose, TEXT("Successfully bound socket (%s) to address (%s)"), *SocketName, *Addr.ToString(true));
 	return true;
 }
 
@@ -170,24 +146,17 @@ bool FSocketEOS::Listen(int32)
 {
 	check(IsInGameThread() && "p2p does not support multithreading");
 
-	if (!LocalAddress.IsValid())
-	{
-		UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Attempted to listen without a bound Address=[%s]"), *LocalAddress.ToString(true));
-		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EADDRINUSE);
-		return false;
-	}
-
 #if WITH_EOS_SDK
 	// Add listener for inbound connections
 	EOS_P2P_SocketId SocketId = { };
 	SocketId.ApiVersion = 1;
 	UE_EOS_CHECK_API_MISMATCH(EOS_P2P_SOCKETID_API_LATEST, 1);
-	FCStringAnsi::Strcpy(SocketId.SocketName, LocalAddress.GetSocketName());
+	FCStringAnsi::Strcpy(SocketId.SocketName, TCHAR_TO_UTF8(*SocketName));
 
 	EOS_P2P_AddNotifyPeerConnectionRequestOptions Options = { };
 	Options.ApiVersion = 1;
 	UE_EOS_CHECK_API_MISMATCH(EOS_P2P_ADDNOTIFYPEERCONNECTIONREQUEST_API_LATEST, 1);
-	Options.LocalUserId = LocalAddress.GetLocalUserId();
+	Options.LocalUserId = SocketSubsystem.GetLocalUserId();
 	Options.SocketId = &SocketId;
 
 	ConnectNotifyCallback = new FConnectNotifyCallback(CallbackAliveTracker);
@@ -201,11 +170,10 @@ bool FSocketEOS::Listen(int32)
 		}
 		FString RemoteUser(PuidBuffer);
 
-		if (Info->LocalUserId == LocalAddress.GetLocalUserId() && FCStringAnsi::Stricmp(Info->SocketId->SocketName, LocalAddress.GetSocketName()) == 0)
+		if (Info->LocalUserId == SocketSubsystem.GetLocalUserId() && FCStringAnsi::Stricmp(Info->SocketId->SocketName, TCHAR_TO_UTF8(*SocketName)) == 0)
 		{
 			// In case they disconnected and then reconnected, remove them from our closed list
-			FInternetAddrEOS RemoteAddress(Info->RemoteUserId, Info->SocketId->SocketName, LocalAddress.GetChannel());
-			RemoteAddress.SetLocalUserId(LocalAddress.GetLocalUserId());
+			FInternetAddrEOS RemoteAddress(Info->RemoteUserId);
 			ClosedRemotes.Remove(RemoteAddress);
 
 			EOS_P2P_SocketId SocketId = { };
@@ -216,7 +184,7 @@ bool FSocketEOS::Listen(int32)
 			EOS_P2P_AcceptConnectionOptions Options = { };
 			Options.ApiVersion = 1;
 			UE_EOS_CHECK_API_MISMATCH(EOS_P2P_ACCEPTCONNECTION_API_LATEST, 1);
-			Options.LocalUserId = LocalAddress.GetLocalUserId();
+			Options.LocalUserId = SocketSubsystem.GetLocalUserId();
 			Options.RemoteUserId = Info->RemoteUserId;
 			Options.SocketId = &SocketId;
 			UE_LOG(LogSocketSubsystemEOS, VeryVerbose, TEXT("Calling EOS_P2P_AcceptConnection SocketId=[%hs]"), SocketId.SocketName);
@@ -257,8 +225,8 @@ bool FSocketEOS::HasPendingData(uint32& PendingDataSize)
 	EOS_P2P_GetNextReceivedPacketSizeOptions Options = { };
 	Options.ApiVersion = 2;
 	UE_EOS_CHECK_API_MISMATCH(EOS_P2P_GETNEXTRECEIVEDPACKETSIZE_API_LATEST, 2);
-	Options.LocalUserId = LocalAddress.GetLocalUserId();
-	uint8 Channel = LocalAddress.GetChannel();
+	Options.LocalUserId = SocketSubsystem.GetLocalUserId();
+	uint8 Channel = GetTypeHash(SocketName);
 	Options.RequestedChannel = &Channel;
 
 	EOS_EResult Result = EOS_P2P_GetNextReceivedPacketSize(SocketSubsystem.GetP2PHandle(), &Options, &PendingDataSize);
@@ -268,7 +236,7 @@ bool FSocketEOS::HasPendingData(uint32& PendingDataSize)
 	}
 	if (Result != EOS_EResult::EOS_Success)
 	{
-		UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Unable to check for data Address=[%s] Result=[%s]"), *LocalAddress.ToString(true), *LexToString(Result));
+		UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("EOS_P2P_GetNextReceivedPacketSize for socket [%s] (Channel [%d]) returned result code = [%s]"), *SocketName, Channel, *LexToString(Result));
 
 		// @todo joeg - map EOS codes to UE4's
 		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EINVAL);
@@ -335,22 +303,7 @@ bool FSocketEOS::SendTo(const uint8* Data, int32 Count, int32& OutBytesSent, con
 		return false;
 	}
 
-	if (!LocalAddress.IsValid())
-	{
-		UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Unable to send data, socket was not initialized. DestinationAddress=[%s]"), *Destination.ToString(true));
-
-		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_NOTINITIALISED);
-		return false;
-	}
-
 	const FInternetAddrEOS& DestinationAddress = static_cast<const FInternetAddrEOS&>(Destination);
-	if (LocalAddress == DestinationAddress)
-	{
-		UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Unable to send data, unable to send data to ourselves. DestinationAddress=[%s]"), *Destination.ToString(true));
-
-		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_ECONNREFUSED);
-		return false;
-	}
 
 	// Check for sending to an address we explicitly closed
 	if (WasClosed(DestinationAddress))
@@ -368,17 +321,17 @@ bool FSocketEOS::SendTo(const uint8* Data, int32 Count, int32& OutBytesSent, con
 	EOS_P2P_SocketId SocketId = { };
 	SocketId.ApiVersion = 1;
 	UE_EOS_CHECK_API_MISMATCH(EOS_P2P_SOCKETID_API_LATEST, 1);
-	FCStringAnsi::Strcpy(SocketId.SocketName, DestinationAddress.GetSocketName());
+	FCStringAnsi::Strcpy(SocketId.SocketName, TCHAR_TO_UTF8(*SocketName));
 
 	EOS_P2P_SendPacketOptions Options = { };
 	Options.ApiVersion = 3;
 	UE_EOS_CHECK_API_MISMATCH(EOS_P2P_SENDPACKET_API_LATEST, 3);
-	Options.LocalUserId = LocalAddress.GetLocalUserId();
-	Options.RemoteUserId = DestinationAddress.GetRemoteUserId();
+	Options.LocalUserId = SocketSubsystem.GetLocalUserId();
+	Options.RemoteUserId = DestinationAddress.GetProductUserId();
 	Options.SocketId = &SocketId;
 	Options.bAllowDelayedDelivery = EOS_TRUE;
 	Options.Reliability = PacketReliability;
-	Options.Channel = DestinationAddress.GetChannel();
+	Options.Channel = GetTypeHash(SocketName);
 	Options.DataLengthBytes = Count;
 	Options.Data = Data;
 
@@ -441,9 +394,9 @@ bool FSocketEOS::RecvFrom(uint8* Data, int32 BufferSize, int32& BytesRead, FInte
 	EOS_P2P_ReceivePacketOptions Options = { };
 	Options.ApiVersion = 2;
 	UE_EOS_CHECK_API_MISMATCH(EOS_P2P_RECEIVEPACKET_API_LATEST, 2);
-	Options.LocalUserId = LocalAddress.GetLocalUserId();
+	Options.LocalUserId = SocketSubsystem.GetLocalUserId();
 	Options.MaxDataSizeBytes = BufferSize;
-	uint8 Channel = LocalAddress.GetChannel();
+	uint8 Channel = GetTypeHash(SocketName);
 	Options.RequestedChannel = &Channel;
 
 	EOS_ProductUserId RemoteUserId = nullptr;
@@ -467,12 +420,7 @@ bool FSocketEOS::RecvFrom(uint8* Data, int32 BufferSize, int32& BytesRead, FInte
 	}
 
 	FInternetAddrEOS& SourceAddress = static_cast<FInternetAddrEOS&>(Source);
-	SourceAddress.SetLocalUserId(LocalAddress.GetLocalUserId());
-	SourceAddress.SetRemoteUserId(RemoteUserId);
-	SourceAddress.SetSocketName(SocketId.SocketName);
-	SourceAddress.SetChannel(Channel);
-
-	UE_LOG(LogSocketSubsystemEOS, VeryVerbose, TEXT("EOS_P2P_ReceivePacket RemoteAddress=[%s] SocketId=[%hs] Result=[%s]"), *SourceAddress.ToString(true), SocketId.SocketName, *LexToString(ReceiveResult));
+	SourceAddress.SetProductUserId(RemoteUserId);
 
 	return true;
 #else
@@ -593,12 +541,17 @@ bool FSocketEOS::SetReceiveBufferSize(int32 Size, int32& NewSize)
 
 int32 FSocketEOS::GetPortNo()
 {
-	return LocalAddress.GetChannel();
+	return GetTypeHash(SocketName);
 }
 
 void FSocketEOS::SetLocalAddress(const FInternetAddrEOS& InLocalAddress)
 {
 	LocalAddress = InLocalAddress;
+}
+
+void FSocketEOS::SetSocketName(const FString& InSocketName)
+{
+	SocketName = InSocketName;
 }
 
 bool FSocketEOS::Close(const FInternetAddrEOS& RemoteAddress)
@@ -619,13 +572,13 @@ bool FSocketEOS::Close(const FInternetAddrEOS& RemoteAddress)
 	EOS_P2P_SocketId SocketId = { };
 	SocketId.ApiVersion = 1;
 	UE_EOS_CHECK_API_MISMATCH(EOS_P2P_SOCKETID_API_LATEST, 1);
-	FCStringAnsi::Strcpy(SocketId.SocketName, RemoteAddress.GetSocketName());
+	FCStringAnsi::Strcpy(SocketId.SocketName, TCHAR_TO_UTF8(*SocketName));
 
 	EOS_P2P_CloseConnectionOptions Options = { };
 	Options.ApiVersion = 1;
 	UE_EOS_CHECK_API_MISMATCH(EOS_P2P_CLOSECONNECTION_API_LATEST, 1);
-	Options.LocalUserId = LocalAddress.GetLocalUserId();
-	Options.RemoteUserId = RemoteAddress.GetRemoteUserId();
+	Options.LocalUserId = SocketSubsystem.GetLocalUserId();
+	Options.RemoteUserId = RemoteAddress.GetProductUserId();
 	Options.SocketId = &SocketId;
 
 	UE_LOG(LogSocketSubsystemEOS, VeryVerbose, TEXT("Calling EOS_P2P_CloseConnection RemoteAddress=[%s] SocketId=[%hs])"), *RemoteAddress.ToString(true), SocketId.SocketName);
@@ -658,20 +611,19 @@ void FSocketEOS::RegisterClosedNotification()
 	EOS_P2P_SocketId SocketId = { };
 	SocketId.ApiVersion = 1;
 	UE_EOS_CHECK_API_MISMATCH(EOS_P2P_SOCKETID_API_LATEST, 1);
-	FCStringAnsi::Strcpy(SocketId.SocketName, LocalAddress.GetSocketName());
+	FCStringAnsi::Strcpy(SocketId.SocketName, TCHAR_TO_UTF8(*SocketName));
 
 	EOS_P2P_AddNotifyPeerConnectionClosedOptions Options = { };
 	Options.ApiVersion = 1;
 	UE_EOS_CHECK_API_MISMATCH(EOS_P2P_ADDNOTIFYPEERCONNECTIONCLOSED_API_LATEST, 1);
-	Options.LocalUserId = LocalAddress.GetLocalUserId();
+	Options.LocalUserId = SocketSubsystem.GetLocalUserId();
 	Options.SocketId = &SocketId;
 
 	ClosedNotifyCallback = new FClosedNotifyCallback(CallbackAliveTracker);
 	ClosedNotifyCallback->CallbackLambda = [this](const EOS_P2P_OnRemoteConnectionClosedInfo* Info)
 	{
 		// Add this connection to the list of closed ones
-		FInternetAddrEOS RemoteAddress(Info->RemoteUserId, Info->SocketId->SocketName, LocalAddress.GetChannel());
-		RemoteAddress.SetLocalUserId(LocalAddress.GetLocalUserId());
+		FInternetAddrEOS RemoteAddress(Info->RemoteUserId);
 		ClosedRemotes.Add(RemoteAddress);
 	};
 	ClosedNotifyId = EOS_P2P_AddNotifyPeerConnectionClosed(SocketSubsystem.GetP2PHandle(), &Options, ClosedNotifyCallback, ClosedNotifyCallback->GetCallbackPtr());

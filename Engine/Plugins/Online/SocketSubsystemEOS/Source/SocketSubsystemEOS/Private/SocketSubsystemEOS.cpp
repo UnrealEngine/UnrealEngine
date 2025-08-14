@@ -247,24 +247,15 @@ TSharedRef<FInternetAddr> FSocketSubsystemEOS::GetLocalBindAddr(const UWorld* co
 
 #if WITH_EOS_SDK
 	EOS_ProductUserId LocalUserId = GetLocalUserId();
-	if (LocalUserId == nullptr)
+	if (LocalUserId != nullptr)
 	{
-		UE_LOG(LogSocketSubsystemEOS, Error, TEXT("No local user to send p2p packets with"));
-		return BoundAddr;
+		BoundAddr->SetProductUserId(LocalUserId);
 	}
-	BoundAddr->SetLocalUserId(LocalUserId);
-#else
-	return BoundAddr;
+	else
+	{
+		UE_LOG(LogSocketSubsystemEOS, Error, TEXT("No local user set in LocalBindAddr"));
+	}
 #endif
-
-	FString SessionId = Utils->GetSessionId();
-
-	if (SessionId.IsEmpty())
-	{
-		SessionId = FName(NAME_GameSession).ToString();
-	}
-
-	BoundAddr->SetSocketName(SessionId);
 
 	return BoundAddr;
 }
@@ -279,58 +270,25 @@ void FSocketSubsystemEOS::SetLastSocketError(const ESocketErrors NewSocketError)
 	LastSocketError = NewSocketError;
 }
 
-bool FSocketSubsystemEOS::BindChannel(const FInternetAddrEOS& Address)
+bool FSocketSubsystemEOS::BindSocketName(const FString& SocketName)
 {
-	if (!Address.IsValid())
-	{
-		SetLastSocketError(ESocketErrors::SE_EINVAL);
-		return false;
-	}
-
-	const uint8 Channel = Address.GetChannel();
-
-	FChannelSet& ExistingBoundPorts = BoundAddresses.FindOrAdd(Address.GetSocketName());
-	if (ExistingBoundPorts.Contains(Channel))
+	if (BoundSocketNames.Contains(SocketName))
 	{
 		SetLastSocketError(ESocketErrors::SE_EADDRINUSE);
 		return false;
 	}
 
-	ExistingBoundPorts.Add(Channel);
+	BoundSocketNames.Add(SocketName);
 	return true;
 }
 
-bool FSocketSubsystemEOS::UnbindChannel(const FInternetAddrEOS& Address)
+bool FSocketSubsystemEOS::UnbindSocketName(const FString& SocketName)
 {
-	if (!Address.IsValid())
-	{
-		SetLastSocketError(ESocketErrors::SE_EINVAL);
-		return false;
-	}
-
-	const FString SocketName = Address.GetSocketName();
-	const uint8 Channel = Address.GetChannel();
-
-	// Find our sessions collection of ports
-	FChannelSet* ExistingBoundPorts = BoundAddresses.Find(SocketName);
-	if (!ExistingBoundPorts)
-	{
-		SetLastSocketError(ESocketErrors::SE_ENOTSOCK);
-		return false;
-	}
-
 	// Remove our port and check if we had it bound
-	if (ExistingBoundPorts->Remove(Channel) == 0)
+	if (BoundSocketNames.Remove(SocketName) == 0)
 	{
 		SetLastSocketError(ESocketErrors::SE_ENOTSOCK);
 		return false;
-	}
-
-	// Remove any empty sets
-	if (ExistingBoundPorts->Num() == 0)
-	{
-		BoundAddresses.Remove(SocketName);
-		ExistingBoundPorts = nullptr;
 	}
 
 	return true;
