@@ -322,6 +322,45 @@ void SRigVMGraphNode::Construct( const FArguments& InArgs )
 
 	const FSlateBrush* ImageBrush = FSlateIcon(TEXT("RigVMEditorStyle"), TEXT("RigVM.Bug.Dot")).GetIcon();
 
+	PreviewHereIndicatorWidget =
+		SNew(SButton)
+		.Visibility(EVisibility::Visible)
+		.ButtonStyle( FAppStyle::Get(), "SimpleButton" )
+		.ToolTipText(LOCTEXT("PreviewHereTooltip", "Toggles the Preview Here functionality.\nBy pressing this you can skip the execution of consecutive nodes to preview the results of the graph up to this point."))
+		.ContentPadding(0.0f)
+		.OnHovered_Lambda([this]
+		{
+			bPreviewHereIndicatorHovered = true;
+		})
+		.OnUnhovered_Lambda([this]
+		{
+			bPreviewHereIndicatorHovered = false;
+		})
+		.OnClicked_Lambda([this]() -> FReply
+		{
+			if (ModelNode.IsValid() && Blueprint.IsValid())
+			{
+				if (ModelNode->HasEarlyExitMarker())
+				{
+					Blueprint->ResetEarlyExitInstruction();
+				}
+				else
+				{
+					Blueprint->SetEarlyExitInstruction(ModelNode.Get());
+				}
+				return FReply::Handled();
+			}
+			return FReply::Unhandled();
+		})
+		.Content()
+		[
+			SNew(SImage)
+			.Image(FAppStyle::GetBrush(TEXT("Icons.Preview")))
+			.ColorAndOpacity(this, &SRigVMGraphNode::GetPreviewHereColor)
+			.Visibility(EVisibility::Visible)
+		];
+	bPreviewHereIndicatorHovered = false;
+
 	VisualDebugIndicatorWidget =
 		SNew(SImage)
 		.Image(ImageBrush)
@@ -541,6 +580,19 @@ TOptional<FSlateColor> SRigVMGraphNode::GetPinTextColor(const SGraphPin* InGraph
 	}
 
 	return Result;
+}
+
+int32 SRigVMGraphNode::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+	FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+{
+	FWidgetStyle WidgetStyle = InWidgetStyle;
+	
+	if (const URigVMEdGraphNode* DependencyGraphNode = Cast<URigVMEdGraphNode>(GraphNode))
+	{
+		WidgetStyle.BlendOpacity(DependencyGraphNode->GetFadedOutState());
+	}
+	
+	return SGraphNode::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, WidgetStyle, bParentEnabled);
 }
 
 void SRigVMGraphNode::CreateAddPinButton()
@@ -1225,6 +1277,18 @@ TArray<FOverlayWidgetInfo> SRigVMGraphNode::GetOverlayWidgets(bool bSelected, co
 	if (ModelNode.IsValid())
 	{
 		float HorizontalOffset = 0;
+
+		if (ModelNode->IsMutable())
+		{
+			const FVector2f ImageSize = PreviewHereIndicatorWidget->GetDesiredSize();
+
+			FOverlayWidgetInfo Info;
+			Info.OverlayOffset = FVector2f(WidgetSize.X - ImageSize.X - 6.f - HorizontalOffset, 6.f);
+			HorizontalOffset += ImageSize.X + 6.f;
+			Info.Widget = PreviewHereIndicatorWidget;
+
+			Widgets.Add(Info);
+		}
 		
 		if(CVarRigVMEnablePinOverrides.GetValueOnAnyThread())
 		{
@@ -2911,6 +2975,26 @@ EOverrideWidgetStatus::Type SRigVMGraphNode::GetOverrideStatus() const
 	}
 	
 	return EOverrideWidgetStatus::ChangedHere;
+}
+
+FSlateColor SRigVMGraphNode::GetPreviewHereColor() const
+{
+	if (const URigVMNode* CurrentModelNode = ModelNode.Get())
+	{
+		if (CurrentModelNode->HasEarlyExitMarker())
+		{
+			return FSlateColor(EStyleColor::AccentBlue);
+		}
+		else if (CurrentModelNode->IsExcludedByEarlyExit())
+		{
+			return FSlateColor(EStyleColor::AccentBlack);
+		}
+	}
+	if (bPreviewHereIndicatorHovered)
+	{
+		return FSlateColor(EStyleColor::Hover);
+	}
+	return FSlateColor::UseForeground();
 }
 
 int32 SRigVMGraphNode::CanReorderExposedPin(const URigVMPin* InPinToReorder, const URigVMPin* InTargetPin, EItemDropZone InDropZone)

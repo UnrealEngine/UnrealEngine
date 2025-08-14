@@ -28,6 +28,7 @@ URigVMNode::URigVMNode()
 , NodeColor(FLinearColor::White)
 , NodeColorType(ERigVMNodeColorType::FromMetadata)
 , bHasEarlyExitMarker(false)
+, bIsExcludedByEarlyExit(false)
 , NodeVersion(0)
 #if WITH_EDITOR
 , ProfilingHash(0)
@@ -1435,6 +1436,16 @@ TArray<FRigVMUserWorkflow> URigVMNode::GetSupportedWorkflows(ERigVMUserWorkflowT
 		Struct = UnitNode->GetScriptStruct();
 	}
 	return URigVMUserWorkflowRegistry::Get()->GetWorkflows(InType, Struct, InSubject);
+}
+
+bool URigVMNode::IsExcludedByEarlyExit() const
+{
+	return bIsExcludedByEarlyExit;
+}
+
+void URigVMNode::SetIsExcludedByEarlyExit(bool bIsExcluded)
+{
+	bIsExcludedByEarlyExit = bIsExcluded;
 }
 
 bool URigVMNode::IsAggregate() const

@@ -44,9 +44,12 @@ struct FPropertyChangedEvent;
 struct FSlateBrush;
 struct Rect;
 
+class SGraphEditor;
+
 DECLARE_DELEGATE_ThreeParams( FOnNodeTextCommitted, const FText&, ETextCommit::Type, UEdGraphNode* );
 DECLARE_DELEGATE_RetVal_ThreeParams( bool, FOnNodeVerifyTextCommit, const FText&, UEdGraphNode*, FText& );
 DECLARE_MULTICAST_DELEGATE(FOnGraphContentMenuDismissed);
+DECLARE_DELEGATE_ThreeParams(FOnGraphEditorTickDelegate, const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime);
 
 typedef TSet<class UObject*> FGraphPanelSelectionSet;
 
@@ -215,6 +218,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		SLATE_ARGUMENT( TWeakPtr<FAssetEditorToolkit>, AssetEditorToolkit)
 		SLATE_EVENT(FSimpleDelegate, OnNavigateHistoryBack)
 		SLATE_EVENT(FSimpleDelegate, OnNavigateHistoryForward)
+		SLATE_EVENT(FOnGraphEditorTickDelegate, OnTick);
 
 		/** Show overlay elements for the graph state such as the PIE and read-only borders and text */
 		SLATE_ATTRIBUTE(bool, ShowGraphStateOverlay)				
@@ -721,6 +725,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return Implementation->GetGraphPanel();
 		}
 		return nullptr;
+	}
+
+	/** Sets the on tick delegate for the graph editor */
+	virtual void SetOnTick(FOnGraphEditorTickDelegate InOnTickDelegate)
+	{
+		if (Implementation.IsValid())
+		{
+			Implementation->SetOnTick(InOnTickDelegate);
+		}
 	}
 
 protected:

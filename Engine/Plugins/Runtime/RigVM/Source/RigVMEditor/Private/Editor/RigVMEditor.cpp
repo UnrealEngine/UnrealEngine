@@ -4288,6 +4288,63 @@ void FRigVMEditorBase::OnPIEStopped(bool bSimulation)
 	}
 }
 
+void FRigVMEditorBase::OnGraphEditorTick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime,
+	TSharedRef<SGraphEditor> InGraphEditor, URigVMEdGraph* InGraph)
+{
+	// flashlight to lighten up nodes in proximity of the mouse
+	const FGeometry PaintGeometry = InGraphEditor->GetPaintSpaceGeometry();
+	const FVector2D MousePosition = FSlateApplication::Get().GetCursorPos();
+	const float FlashLightRadius = 5.f * 64.f;
+
+	if(PaintGeometry.IsUnderLocation(MousePosition) && FlashLightRadius > SMALL_NUMBER)
+	{
+		FVector2f GraphEditorLocation = FVector2f::ZeroVector;
+		float GraphEditorZoomAmount = 0;
+		InGraphEditor->GetViewLocation(GraphEditorLocation, GraphEditorZoomAmount);
+
+		const FVector2f WidgetPosition = PaintGeometry.AbsoluteToLocal(MousePosition) / GraphEditorZoomAmount + GraphEditorLocation;
+		for (const TObjectPtr<UEdGraphNode>& Node : InGraph->Nodes)
+		{
+			URigVMEdGraphNode* RigVMEdGraphNode = Cast<URigVMEdGraphNode>(Node);
+			if (RigVMEdGraphNode == nullptr)
+			{
+				continue;
+			}
+
+			RigVMEdGraphNode->ResetFadedOutState();
+
+			const float PreviousFadedOutState = RigVMEdGraphNode->GetFadedOutState();
+			if (PreviousFadedOutState < 1.f - SMALL_NUMBER)
+			{
+				FSlateRect Bounds;
+				if (InGraphEditor->GetBoundsForNode(Node, Bounds, 0.f))
+				{
+					const FVector2f Center = Bounds.GetCenter();
+					const float Radius = FlashLightRadius;
+					const float Ratio = FVector2f::DistSquared(Center, WidgetPosition) / (Radius * Radius);
+					if (Ratio < 1.f)
+					{
+						const float HalfRatio = 1.f - FMath::Clamp(Ratio - 0.5f, 0.f, .5f) / 0.5f;
+						RigVMEdGraphNode->OverrideFadeOutState(FMath::Lerp(PreviousFadedOutState, 1.f, HalfRatio));
+					}
+				}
+			}
+		}
+	}
+	else
+	{
+		for (const TObjectPtr<UEdGraphNode>& Node : InGraph->Nodes)
+		{
+			URigVMEdGraphNode* RigVMEdGraphNode = Cast<URigVMEdGraphNode>(Node);
+			if (RigVMEdGraphNode == nullptr)
+			{
+				continue;
+			}
+			RigVMEdGraphNode->ResetFadedOutState();
+		}
+	}
+}
+
 bool FRigVMEditorBase::IsEditingSingleBlueprint() const
 {
 	return GetRigVMAsset() != nullptr;

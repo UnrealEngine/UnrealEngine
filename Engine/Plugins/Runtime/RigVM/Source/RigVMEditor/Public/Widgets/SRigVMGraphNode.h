@@ -6,6 +6,7 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "SGraphNode.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/STableRow.h"
 #include "RigVMModel/RigVMPin.h"
@@ -107,6 +108,7 @@ public:
 	UE_API void UpdateStandardNode();
 	UE_API void UpdateCompactNode();
 	UE_API virtual TOptional<FSlateColor> GetPinTextColor(const SGraphPin* InGraphPin) const override;
+	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
 	UE_API void CreateAddPinButton();
 
@@ -152,6 +154,7 @@ protected:
 	UE_API ERigVMNodeDefaultValueOverrideState::Type GetPinDefaultValueOverrideState() const;
 	UE_API bool IsCategoryPin(const SGraphPin* InGraphPin) const;
 	UE_API EOverrideWidgetStatus::Type GetOverrideStatus() const;
+	UE_API FSlateColor GetPreviewHereColor() const;
 
 	int32 CanReorderExposedPin(const URigVMPin* InPinToReorder, const URigVMPin* InTargetPin, EItemDropZone InDropZone);
 	void OnReorderExposedPin(const URigVMPin* InPinToReorder, const URigVMPin* InTargetPin, EItemDropZone InDropZone);
@@ -161,6 +164,8 @@ protected:
 
 	int32 NodeErrorType;
 
+	TSharedPtr<SButton> PreviewHereIndicatorWidget;
+	bool bPreviewHereIndicatorHovered;
 	TSharedPtr<SImage> VisualDebugIndicatorWidget;
 	TSharedPtr<STextBlock> InstructionCountTextBlockWidget;
 	TSharedPtr<STextBlock> InstructionDurationTextBlockWidget;

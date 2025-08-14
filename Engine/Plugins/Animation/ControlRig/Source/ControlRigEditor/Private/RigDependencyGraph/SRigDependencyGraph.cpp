@@ -61,6 +61,7 @@ void SRigDependencyGraph::Construct(const FArguments& InArgs, const TSharedRef<I
 		.GraphToEdit(GraphObj)
 		.GraphEvents(GraphEvents)
 		.Appearance(AppearanceInfo)
+		.OnTick(this, &SRigDependencyGraph::OnGraphEditorTick)
 		.ShowGraphStateOverlay(false);
 
 	static const FName DefaultForegroundName("DefaultForeground");
@@ -726,6 +727,8 @@ void SRigDependencyGraph::HandleSelectionChanged(const FGraphPanelSelectionSet& 
 
 void SRigDependencyGraph::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
+	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+	
 	GraphObj->Tick(InDeltaTime);
 	
 	if (GraphObj->NeedsRefreshLayout())
@@ -742,7 +745,10 @@ void SRigDependencyGraph::Tick(const FGeometry& AllottedGeometry, const double I
 			}
 		}
 	}
+}
 
+void SRigDependencyGraph::OnGraphEditorTick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
 	// flashlight to lighten up nodes in proximity of the mouse
 	const FGeometry PaintGeometry = GraphEditor->GetPaintSpaceGeometry();
 	const FVector2D MousePosition = FSlateApplication::Get().GetCursorPos();
@@ -766,16 +772,12 @@ void SRigDependencyGraph::Tick(const FGeometry& AllottedGeometry, const double I
 				if (GraphEditor->GetBoundsForNode(Node, Bounds, 0.f))
 				{
 					const FVector2f Center = Bounds.GetCenter();
-					const FVector2f Size = Bounds.GetSize();
-					if (!Size.IsNearlyZero())
+					const float Radius = 64.f * FlashLightRadius;
+					const float Ratio = FVector2f::DistSquared(Center, WidgetPosition) / (Radius * Radius);
+					if (Ratio < 1.f)
 					{
-						const float Radius = Size.Length() * 0.5f * FlashLightRadius;
-						const float Ratio = FVector2f::DistSquared(Center, WidgetPosition) / (Radius * Radius);
-						if (Ratio < 1.f)
-						{
-							const float HalfRatio = 1.f - FMath::Clamp(Ratio - 0.5f, 0.f, .5f) / 0.5f;
-							Node->OverrideFadeOutState(FMath::Lerp(PreviousFadedOutState, 1.f, HalfRatio));
-						}
+						const float HalfRatio = 1.f - FMath::Clamp(Ratio - 0.5f, 0.f, .5f) / 0.5f;
+						Node->OverrideFadeOutState(FMath::Lerp(PreviousFadedOutState, 1.f, HalfRatio));
 					}
 				}
 			}

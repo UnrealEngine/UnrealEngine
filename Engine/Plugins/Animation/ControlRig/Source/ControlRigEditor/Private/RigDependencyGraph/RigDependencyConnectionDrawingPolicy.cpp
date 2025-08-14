@@ -17,9 +17,7 @@ void FRigDependencyConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* Ou
 			Params.WireColor.A = 0.75f;
 		}
 
-		if (OutputNode->IsFadedOut() || InputNode->IsFadedOut())
-		{
-			Params.WireColor.A *= 0.2f;
-		}
+		const float FadedState = FMath::Min(OutputNode->GetFadedOutState(), InputNode->GetFadedOutState());
+		Params.WireColor.A *= FadedState;
 	}
 }

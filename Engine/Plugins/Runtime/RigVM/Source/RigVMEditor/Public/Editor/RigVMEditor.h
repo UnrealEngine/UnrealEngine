@@ -551,6 +551,11 @@ protected:
 
 	UE_API void OnPIEStopped(bool bSimulation);
 
+public:
+	UE_API void OnGraphEditorTick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime,
+		TSharedRef<SGraphEditor> InGraphEditor, URigVMEdGraph* InGraph);
+
+protected:
 	/** Our currently running rig vm instance */
 	//TObjectPtr<URigVMHost> Host;
 

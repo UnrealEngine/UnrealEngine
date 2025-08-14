@@ -635,6 +635,7 @@ void SGraphEditorImpl::Construct( const FArguments& InArgs )
 	OnNavigateHistoryBack = InArgs._OnNavigateHistoryBack;
 	OnNavigateHistoryForward = InArgs._OnNavigateHistoryForward;
 	OnNodeSpawnedByKeymap = InArgs._GraphEvents.OnNodeSpawnedByKeymap;
+	OnTickDelegate = InArgs._OnTick;
 
 	NumNodesAddedSinceLastPointerPosition = 0;
 
@@ -898,6 +899,11 @@ void SGraphEditorImpl::Tick( const FGeometry& AllottedGeometry, const double InC
 		{
 			FocusLockedEditorHere();
 		}
+	}
+
+	if (OnTickDelegate.IsBound())
+	{
+		OnTickDelegate.Execute(AllottedGeometry, InCurrentTime, InDeltaTime);
 	}
 }
 
@@ -1937,6 +1943,11 @@ UEdGraphNode* SGraphEditorImpl::GetSingleSelectedNode() const
 SGraphPanel* SGraphEditorImpl::GetGraphPanel() const
 {
 	return GraphPanel.Get();
+}
+
+void SGraphEditorImpl::SetOnTick(FOnGraphEditorTickDelegate InOnTickDelegate)
+{
+	OnTickDelegate = InOnTickDelegate;
 }
 
 /////////////////////////////////////////////////////

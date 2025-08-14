@@ -57,7 +57,8 @@ private:
 		TAttribute<int32> FocusedDiffResult,
 		FSimpleDelegate InOnNavigateHistoryBack,
 		FSimpleDelegate InOnNavigateHistoryForward,
-		TAttribute<bool> ShowGraphStateOverlay);
+		TAttribute<bool> ShowGraphStateOverlay,
+		FOnGraphEditorTickDelegate InOnTickDelegate);
 
 private:
 	/** All extender delegates for the graph menus */

@@ -223,6 +223,7 @@ public:
 		SLATE_ARGUMENT(bool, AutoExpandActionMenu)
 		SLATE_EVENT(FSimpleDelegate, OnNavigateHistoryBack)
 		SLATE_EVENT(FSimpleDelegate, OnNavigateHistoryForward)
+		SLATE_EVENT(FOnGraphEditorTickDelegate, OnTick);
 
 		/** Show overlay elements for the graph state such as the PIE and read-only borders and text */
 		SLATE_ATTRIBUTE(bool, ShowGraphStateOverlay)
@@ -289,6 +290,12 @@ private:
 
 	/** Invoked when a node is created by a keymap */
 	FOnNodeSpawnedByKeymap OnNodeSpawnedByKeymap;
+
+	/**
+	 * Invoked during the tick of the graph editor. 
+	 * Can be used for custom layout code / node UI relevant code
+	 */
+	FOnGraphEditorTickDelegate OnTickDelegate;
 
 public:
 	virtual ~SGraphEditorImpl();
@@ -362,6 +369,8 @@ public:
 	virtual UEdGraphNode* GetSingleSelectedNode() const override;
 
 	virtual SGraphPanel* GetGraphPanel() const override;
+
+	virtual void SetOnTick(FOnGraphEditorTickDelegate InOnTickDelegate) override;
 	
 	// End of SGraphEditor interface
 protected:

@@ -195,6 +195,7 @@ public:
 	UE_API void HandleInsertArrayElement(FString InPinPath);
 
 	UE_API int32 GetInstructionIndex(bool bAsInput) const;
+	UE_API bool IsExcludedFromPreview() const;
 
 	UE_API const FRigVMTemplate* GetTemplate() const;
 
@@ -240,9 +241,19 @@ public:
 
 	const TArray<URigVMPin*>& GetInputPins() const { return InputPins; }
 
-protected:
+	// Returns true if this Node should be faded out
+	UE_API bool IsFadedOut() const;
 
-	UE_API FLinearColor GetNodeOpacityColor() const;
+	// Returns 1.0 if the node is 100% opaque, and 0.0 if the node isn't visible.
+	UE_API float GetFadedOutState() const;
+
+	// Overrides the fade out state of this node
+	UE_API void OverrideFadeOutState(TOptional<float> InFadedOutState);
+
+	// Removes any user based fade out state
+	UE_API void ResetFadedOutState() { OverrideFadeOutState({}); }
+
+protected:
 
 	/** Helper function for AllocateDefaultPins */
 	UE_API void UpdatePinLists();
@@ -323,6 +334,9 @@ private:
 	mutable TOptional<bool> DrawAsCompactNodeCache;
 	FSimpleDelegate RequestRenameDelegate;
 	mutable bool bRenameIsPending;
+
+	mutable TOptional<bool> bIsFadedOut;
+	mutable TOptional<float> FadedOutOverride;
 
 	friend class SRigVMGraphNode;
 	friend class FRigVMFunctionArgumentLayout;

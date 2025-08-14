@@ -491,6 +491,15 @@ int32 URigVMEdGraphNode::GetInstructionIndex(bool bAsInput) const
 	return INDEX_NONE;
 }
 
+bool URigVMEdGraphNode::IsExcludedFromPreview() const
+{
+	if(const URigVMNode* ModelNode = Cast<URigVMNode>(GetModelNode()))
+	{
+		return ModelNode->IsExcludedByEarlyExit();
+	}
+	return false;
+}
+
 const FRigVMTemplate* URigVMEdGraphNode::GetTemplate() const
 {
 	if(CachedTemplate == nullptr)
@@ -1491,6 +1500,35 @@ void URigVMEdGraphNode::SetModelNode(URigVMNode* InModelNode)
 	//PostReconstructNode();
 }
 
+bool URigVMEdGraphNode::IsFadedOut() const
+{
+	return GetFadedOutState() < 1.f - SMALL_NUMBER;
+}
+
+float URigVMEdGraphNode::GetFadedOutState() const
+{
+#if WITH_EDITOR
+	if (FadedOutOverride.IsSet())
+	{
+		return FadedOutOverride.GetValue();
+	}
+	if(GetInstructionIndex(true) == INDEX_NONE)
+	{
+		return 0.25f;
+	}
+	if (IsExcludedFromPreview())
+	{
+		return 0.4f;
+	}
+#endif
+	return 1.f;
+}
+
+void URigVMEdGraphNode::OverrideFadeOutState(TOptional<float> InFadedOutState)
+{
+	FadedOutOverride = InFadedOutState;
+}
+
 bool URigVMEdGraphNode::ModelPinRemoved_Internal(const URigVMPin* InModelPin)
 {
 	auto RemoveGraphPin = [this](const URigVMPin* InModelPin, bool bAsInput)
@@ -1628,27 +1666,10 @@ UClass* URigVMEdGraphNode::GetRigVMGeneratedClass() const
 	return nullptr;
 }
 
-FLinearColor URigVMEdGraphNode::GetNodeOpacityColor() const
-{
-	if (URigVMNode* ModelNode = GetModelNode())
-	{
-		if (Cast<URigVMVariableNode>(ModelNode))
-		{
-			return FLinearColor::White;
-		}
-
-		if(GetInstructionIndex(true) == INDEX_NONE)
-		{
-			return FLinearColor(0.35f, 0.35f, 0.35f, 0.35f);
-		}
-	}
-	return FLinearColor::White;
-}
-
 FLinearColor URigVMEdGraphNode::GetNodeTitleColor() const
 {
 	// return a darkened version of the default node's color
-	return CachedTitleColor * GetNodeOpacityColor();
+	return CachedTitleColor;
 }
 
 FLinearColor URigVMEdGraphNode::GetNodeBodyTintColor() const
@@ -1663,7 +1684,7 @@ FLinearColor URigVMEdGraphNode::GetNodeBodyTintColor() const
 		return HighlightingColor.GetValue();
 	}
 #endif
-	return CachedNodeColor * GetNodeOpacityColor();
+	return CachedNodeColor;
 }
 
 bool URigVMEdGraphNode::ShowPaletteIconOnNode() const

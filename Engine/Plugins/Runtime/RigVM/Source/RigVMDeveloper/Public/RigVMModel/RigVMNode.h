@@ -352,10 +352,16 @@ public:
 	void SetHasBreakpoint(const bool bValue) {}
 
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
-	bool HasEarlyExitMarker() const { return bHasEarlyExitMarker; }
+	UE_API bool HasEarlyExitMarker() const { return bHasEarlyExitMarker; }
 
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
-	void SetHasEarlyExitMarker(const bool bValue) { bHasEarlyExitMarker = bValue; }
+	UE_API void SetHasEarlyExitMarker(const bool bValue) { bHasEarlyExitMarker = bValue; }
+
+	UFUNCTION(BlueprintCallable, Category = RigVMNode)
+	UE_API bool IsExcludedByEarlyExit() const;
+
+	UFUNCTION(BlueprintCallable, Category = RigVMNode)
+	UE_API void SetIsExcludedByEarlyExit(bool bIsExcluded);
 
 	UE_DEPRECATED(5.7, "Please, use HasEarlyExitMarker")
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
@@ -497,6 +503,9 @@ protected:
 
 	UPROPERTY(transient)
 	bool bHasEarlyExitMarker;
+
+	UPROPERTY(transient)
+	bool bIsExcludedByEarlyExit;
 
 	UPROPERTY()
 	TArray<FString> TraitRootPinNames;
