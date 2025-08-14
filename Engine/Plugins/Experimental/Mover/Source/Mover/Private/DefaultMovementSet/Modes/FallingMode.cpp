@@ -18,6 +18,7 @@ UFallingMode::UFallingMode(const FObjectInitializer& ObjectInitializer)
 	, bCancelVerticalSpeedOnLanding(true)
 	, AirControlPercentage(0.4f)
 	, FallingDeceleration(200.0f)
+	, FallingLateralFriction(0.0f)
 	, OverTerminalSpeedFallingDeceleration(800.0f)
 	, TerminalMovementPlaneSpeed(1500.0f)
 	, bShouldClampTerminalVerticalSpeed(true)
@@ -89,6 +90,7 @@ void UFallingMode::GenerateMove_Implementation(const FMoverTickStartData& StartS
 	Params.Deceleration = FallingDeceleration;
 	Params.WorldToGravityQuat = MoverComp->GetWorldToGravityTransform();
 	Params.bUseAccelerationForVelocityMove = CommonLegacySettings->bUseAccelerationForVelocityMove;
+	Params.Friction = FallingLateralFriction;
 
 	// Check if any current velocity values are over our terminal velocity - if so limit the move input in that direction and apply OverTerminalVelocityFallingDeceleration
 	if (Params.MoveInput.Dot(StartVelocity) > 0 && StartHorizontalVelocity.Size() >= TerminalMovementPlaneSpeed)

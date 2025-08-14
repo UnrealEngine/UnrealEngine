@@ -51,6 +51,9 @@ struct FFreeMoveParams
 	float DeltaSeconds = 0.f;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
+	float Friction = 0.f;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	FQuat WorldToGravityQuat = FQuat::Identity;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
