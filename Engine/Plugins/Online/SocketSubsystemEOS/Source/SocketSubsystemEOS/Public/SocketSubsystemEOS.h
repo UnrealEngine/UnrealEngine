@@ -67,14 +67,14 @@ public:
 #endif
 
 	/**
-	 * Bind our socket name & channel and ensure no other connections are using this combination
+	 * Bind our socket name and ensure no other connections are using this combination
 	 *
 	 * @return True if we bound successfully, false if not and LastSocketError will be set with a reason
 	 */
 	bool BindSocketName(const FString& SocketName);
 
 	/**
-	 * Unbind a previously bound socket name and channel.
+	 * Unbind a previously bound socket name.
 	 *
 	 * @return True if we released the port successfully, false if not and LastSocketError will be set with a reason
 	 */
@@ -109,7 +109,7 @@ private:
 	/** All sockets allocated by this subsystem */
 	TArray<TUniquePtr<FSocketEOS>> TrackedSockets;
 
-	/** All bound socket addresses */
+	/** All bound socket names */
 	TSet<FString> BoundSocketNames;
 
 	/** The last error we received */

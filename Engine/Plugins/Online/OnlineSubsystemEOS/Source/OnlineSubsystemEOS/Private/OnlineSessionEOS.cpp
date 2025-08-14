@@ -1605,7 +1605,6 @@ uint32 FOnlineSessionEOS::CreateEOSSession(int32 HostingPlayerNum, FNamedOnlineS
 
 	if (!IsRunningDedicatedServer() && IsNetDriverEOS(NAME_GameNetDriver))
 	{
-		// Because some platforms remap ports, we will use the ID of the name of the net driver to be our port instead
 		FInternetAddrEOS TempAddr(Options.LocalUserId);
 		HostAddr = TempAddr.ToString(true);
 	}
@@ -3246,7 +3245,7 @@ static bool GetConnectStringFromSessionInfo(TSharedPtr<FOnlineSessionInfoEOS>& S
 		return false;
 	}
 
-	ConnectInfo = FString::Printf(TEXT("[%s]:%d"), *SessionInfo->HostAddr->ToString(false), PortOverride != 0 ? PortOverride : SessionInfo->HostAddr->GetPort());
+	ConnectInfo = FString::Printf(TEXT("[%s]:%d"), *SessionInfo->HostAddr->ToString(false), PortOverride);
 
 	if (SocketNameOverride != NAME_None)
 	{
