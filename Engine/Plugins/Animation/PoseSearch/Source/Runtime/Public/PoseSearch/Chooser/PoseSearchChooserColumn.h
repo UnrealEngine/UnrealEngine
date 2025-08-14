@@ -17,6 +17,18 @@
 
 class UAnimationAsset;
 
+namespace UE::PoseSearch
+{
+	// Experimental, this feature might be removed without warning, not for production use
+	struct FActiveColumnCost
+	{
+		int32 RowIndex = INDEX_NONE;
+		float RowCost = 0.f;
+	};
+	FArchive& operator<<(FArchive& Ar, FActiveColumnCost& ActiveColumnCost);
+} // namespace UE::PoseSearch
+
+
 USTRUCT(Experimental, DisplayName = "Pose History Property Binding")
 struct FPoseHistoryContextProperty :  public FChooserParameterPoseHistoryBase
 {
@@ -32,6 +44,18 @@ struct FPoseHistoryContextProperty :  public FChooserParameterPoseHistoryBase
 	}
 
 	CHOOSER_PARAMETER_BOILERPLATE();
+};
+
+// reintroduced just to make the TRACE_CHOOSER_VALUE work, since it relies on ToCStr(InputValue.Get<FChooserParameterBase>().GetDebugName()) to work
+USTRUCT(Experimental)
+struct FPoseSearchColumnNullInputValue : public FChooserParameterBase
+{
+	GENERATED_BODY()
+
+	virtual void GetDisplayName(FText& OutName) const override
+	{
+		OutName = FText::FromString("FPoseSearchColumn");
+	}
 };
 
 USTRUCT(DisplayName = "Pose Match", Meta = (Experimental, Category = "Experimental", Tooltip = "This column filters out all assets except the one which is selected by motion matching query.  Results must be AnimationAssets with a PoseSearchBranchIn notify state.  It also outputs OutputStartTime to specify the frame which matched pose best.  To work as intended it must be placed last (furthest right) in the Chooser so that other filters are applied first."))
@@ -65,6 +89,11 @@ struct FPoseSearchColumn : public FChooserColumnBase
 	UPROPERTY(EditAnywhere, DisplayName = "Pose History", NoClear, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/PoseSearch.ChooserParameterPoseHistoryBase"), Category = "Data")
 	FInstancedStruct InputValue;
 	
+	// Experimental, this feature might be removed without warning, not for production use
+	// reintroduced just to make the TRACE_CHOOSER_VALUE work, since it relies on ToCStr(InputValue.Get<FChooserParameterBase>().GetDebugName()) to work
+	UPROPERTY()
+	FPoseSearchColumnNullInputValue NullInputValue;
+
 	// Float output for the start time with the best matching pose
 	UPROPERTY(EditAnywhere, NoClear, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/Chooser.ChooserParameterFloatBase"), Category = "Output")
 	FInstancedStruct OutputStartTime;
@@ -81,23 +110,24 @@ struct FPoseSearchColumn : public FChooserColumnBase
 	UPROPERTY(EditAnywhere, NoClear, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/Chooser.ChooserParameterFloatBase"), Category = "Output")
 	FInstancedStruct OutputCost;
 
+private:
 	virtual bool HasFilters() const override;
-	virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const override;
+	virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut, TArrayView<uint8> ScratchArea) const override;
 	virtual bool HasCosts() const override { return true; }
-	virtual void SetOutputs(FChooserEvaluationContext& Context, int RowIndex) const override;
+	virtual void SetOutputs(FChooserEvaluationContext& Context, int RowIndex, TArrayView<uint8> ScratchArea) const override;
+
+	virtual int32 GetScratchAreaSize() const override;
+	virtual void InitializeScratchArea(TArrayView<uint8> ScratchArea) const override;
+	virtual void DeinitializeScratchArea(TArrayView<uint8> ScratchArea) const override;
 
 #if WITH_EDITOR
 	virtual void Initialize(UChooserTable* OuterChooser) override;
 	
-	mutable double TestValue = 0.0;
+	mutable TArray<UE::PoseSearch::FActiveColumnCost> ActiveColumnCosts;
+
 	virtual bool EditorTestFilter(int32 RowIndex) const override;
 	virtual float EditorTestCost(int32 RowIndex) const override;
-	
-	virtual void SetTestValue(TArrayView<const uint8> Value) override
-	{
-		FMemoryReaderView Reader(Value);
-		Reader << TestValue;
-	}
+	virtual void SetTestValue(TArrayView<const uint8> Value) override;
 
 	virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
 	virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
@@ -117,8 +147,8 @@ struct FPoseSearchColumn : public FChooserColumnBase
 
 #endif // WITH_EDITOR
 	virtual FChooserParameterBase* GetInputValue() override;
+	const FChooserParameterBase* GetInputValue() const;
 
-private:
 #if WITH_EDITOR
 	UObject* GetReferencedObject(int32 RowIndex) const;
 #endif // WITH_EDITOR

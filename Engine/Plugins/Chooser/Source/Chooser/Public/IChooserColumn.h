@@ -38,13 +38,26 @@ struct FChooserColumnBase
 public:
 	virtual ~FChooserColumnBase() {}
 	virtual void PostLoad() {}
+
 	virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const {}
+	
+	// Experimental, this feature might be removed without warning, not for production use
+	virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut, TArrayView<uint8> ScratchArea) const
+	{
+		Filter(Context, IndexListIn, IndexListOut);
+	}
 
 	virtual bool HasCosts() const { return false; }
 	virtual bool HasFilters() const { return true; }
 	virtual bool HasOutputs() const { return false; }
 	
 	virtual void SetOutputs(FChooserEvaluationContext& Context, int RowIndex) const { }
+	
+	// Experimental, this feature might be removed without warning, not for production use
+	virtual void SetOutputs(FChooserEvaluationContext& Context, int RowIndex, TArrayView<uint8> ScratchArea) const
+	{
+		SetOutputs(Context, RowIndex);
+	}
 
 	virtual void Compile(IHasContextClass* Owner, bool bForce)
 	{
@@ -62,6 +75,14 @@ public:
 
 	virtual void SetTestValue(TArrayView<const uint8> Value) {}
 	virtual FChooserParameterBase* GetInputValue() { return nullptr; }
+
+	// Experimental, this feature might be removed without warning, not for production use
+	virtual int32 GetScratchAreaSize() const { return 0; }
+	// Experimental, this feature might be removed without warning, not for production use
+	virtual void InitializeScratchArea(TArrayView<uint8> ScratchArea) const {}
+	// Experimental, this feature might be removed without warning, not for production use
+	virtual void DeinitializeScratchArea(TArrayView<uint8> ScratchArea) const {}
+
 #if WITH_EDITOR
 	virtual void Initialize(UChooserTable* OuterChooser) {}
 	

@@ -23,16 +23,23 @@
 
 namespace UE::PoseSearch
 {
-	// @todo: we should rework how to pass temporary data from Filter to SetOutputs, but for now this makes things working
-	struct FPoseSearchColumnContextScratchArea : public TThreadSingleton<FPoseSearchColumnContextScratchArea>
+	// Experimental, this feature might be removed without warning, not for production use
+	struct FPoseSearchColumnScratchArea
 	{
 		TArray<UE::PoseSearch::FSearchResult> SearchResults;
 		const UE::PoseSearch::IPoseHistory* PoseHistory = nullptr;
+
 #if DO_CHECK
 		const FPoseSearchColumn* DebugOwner = nullptr;
 #endif // DO_CHECK
 	};
 
+	FArchive& operator<<(FArchive& Ar, FActiveColumnCost& ActiveColumnCost)
+	{
+		Ar << ActiveColumnCost.RowIndex;
+		Ar << ActiveColumnCost.RowCost;
+		return Ar;
+	}
 } // namespace UE::PoseSearch
 
 bool FPoseHistoryContextProperty::GetValue(FChooserEvaluationContext& Context, FPoseHistoryReference& OutResult) const
@@ -228,21 +235,56 @@ void FPoseSearchColumn::AutoPopulate(int32 RowIndex, UObject* OutputObject)
 
 bool FPoseSearchColumn::EditorTestFilter(int32 RowIndex) const
 {
-	// todo: not sure how to do editor display for pose search weights (might need to make a copy of the pose history struct)
-	return true;
+	using namespace UE::PoseSearch;
+
+	for (FActiveColumnCost& ActiveColumnCost : ActiveColumnCosts)
+	{
+		if (ActiveColumnCost.RowIndex == RowIndex)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 float FPoseSearchColumn::EditorTestCost(int32 RowIndex) const
 {
-	// todo: not sure how to do editor display for pose search weights (might need to make a copy of the pose history struct)
-	return 0.0f;
+	using namespace UE::PoseSearch;
+
+	for (FActiveColumnCost& ActiveColumnCost : ActiveColumnCosts)
+	{
+		if (ActiveColumnCost.RowIndex == RowIndex)
+		{
+			return ActiveColumnCost.RowCost;
+		}
+	}
+	return 0.f;
+}
+
+void FPoseSearchColumn::SetTestValue(TArrayView<const uint8> Value)
+{
+    FMemoryReaderView Reader(Value);
+    Reader << ActiveColumnCosts;
 }
 
 #endif // WITH_EDITOR
 
+const FChooserParameterBase* FPoseSearchColumn::GetInputValue() const
+{
+	if (const FChooserParameterBase* ChooserParameterBase = InputValue.GetPtr<FChooserParameterBase>())
+	{
+		return ChooserParameterBase;
+	}
+	return &NullInputValue;
+}
+
 FChooserParameterBase* FPoseSearchColumn::GetInputValue()
 {
-	return InputValue.GetMutablePtr<FChooserParameterBase>();
+	if (FChooserParameterBase* ChooserParameterBase = InputValue.GetMutablePtr<FChooserParameterBase>())
+	{
+		return ChooserParameterBase;
+	}
+	return &NullInputValue;
 }
 
 bool FPoseSearchColumn::HasFilters() const
@@ -250,17 +292,22 @@ bool FPoseSearchColumn::HasFilters() const
 	return true;
 }
 
-void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const
+void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut, TArrayView<uint8> ScratchArea) const
 {
 	using namespace UE::PoseSearch;
 
 	CheckConsistency();
 
-	FPoseSearchColumnContextScratchArea& ScratchArea = FPoseSearchColumnContextScratchArea::Get();
+	check(ScratchArea.Num() == GetScratchAreaSize());
+	FPoseSearchColumnScratchArea* PoseSearchColumnScratchArea = reinterpret_cast<FPoseSearchColumnScratchArea*>(ScratchArea.begin());
 #if DO_CHECK
-	ScratchArea.DebugOwner = this;
+	check(PoseSearchColumnScratchArea->DebugOwner == this);
+	check(PoseSearchColumnScratchArea->SearchResults.IsEmpty());
 #endif // DO_CHECK
-	ScratchArea.SearchResults.Reset();
+
+#if WITH_EDITOR
+	TArray<FActiveColumnCost> TracedActiveColumnCosts;
+#endif // WITH_EDITOR
 
 	const UE::PoseSearch::IPoseHistory* PoseHistory = nullptr;
 	FPoseHistoryReference PoseHistoryReference;
@@ -297,7 +344,7 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 	}
 	else
 	{
-		ScratchArea.PoseHistory = PoseHistory;
+		PoseSearchColumnScratchArea->PoseHistory = PoseHistory;
 
 		TArray<const UObject*, TInlineAllocator<128>> AssetsToConsider;
 		for (const FChooserIndexArray::FIndexData& IndexData : IndexListIn)
@@ -347,8 +394,11 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 				// @todo: handle duplicate entries, by providing to the UPoseSearchLibrary::MotionMatch a SourceAssetIdxsToConsider rather than AssetsToConsider
 				const int32 SearchResultSourceAssetIdx = SearchIndexAsset->GetSourceAssetIdx();
 				check(SearchResultSourceAssetIdx >= 0);
-				ScratchArea.SearchResults.Add(BestSearchResult);
-				IndexListOut.Push({ static_cast<uint32>(SearchResultSourceAssetIdx), 0.f});
+				PoseSearchColumnScratchArea->SearchResults.Add(BestSearchResult);
+				IndexListOut.Push({ static_cast<uint32>(SearchResultSourceAssetIdx), 0.f });
+#if WITH_EDITOR
+				TracedActiveColumnCosts.Add({SearchResultSourceAssetIdx, 0.f});
+#endif // WITH_EDITOR
 			}
 		}
 		else
@@ -366,8 +416,11 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 			{
 				if (const FSearchResult* FoundSearchResult = SearchResults.FindSearchResultFor(InternalDatabase.Get(), IndexData.Index))
 				{
-					ScratchArea.SearchResults.Add(*FoundSearchResult);
+					PoseSearchColumnScratchArea->SearchResults.Add(*FoundSearchResult);
 					IndexListOut.Push({ IndexData.Index, FoundSearchResult->PoseCost });
+#if WITH_EDITOR
+					TracedActiveColumnCosts.Add({ (int32)IndexData.Index, FoundSearchResult->PoseCost });
+#endif // WITH_EDITOR
 				}
 			}
 		}
@@ -378,9 +431,17 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 		// if nothing passed the pose match, or if PoseHistory was not found, then ignore pose matching and just pass through everything
 		IndexListOut = IndexListIn;
 	}
+
+#if WITH_EDITOR
+	TRACE_CHOOSER_VALUE(Context, ToCStr(GetInputValue()->GetDebugName()), TracedActiveColumnCosts);
+	if (Context.DebuggingInfo.bCurrentDebugTarget)
+	{
+		ActiveColumnCosts = TracedActiveColumnCosts;
+	}
+#endif // WITH_EDITOR
 }
 
-void FPoseSearchColumn::SetOutputs(FChooserEvaluationContext& Context, int RowIndex) const
+void FPoseSearchColumn::SetOutputs(FChooserEvaluationContext& Context, int RowIndex, TArrayView<uint8> ScratchArea) const
 {
 	using namespace UE::PoseSearch;
 
@@ -390,12 +451,13 @@ void FPoseSearchColumn::SetOutputs(FChooserEvaluationContext& Context, int RowIn
 	bool bMirrorValue = false;
 	bool bForceBlendToValue = false;
 
-	FPoseSearchColumnContextScratchArea& ScratchArea = FPoseSearchColumnContextScratchArea::Get();
+	check(ScratchArea.Num() == GetScratchAreaSize());
+	FPoseSearchColumnScratchArea* PoseSearchColumnScratchArea = reinterpret_cast<FPoseSearchColumnScratchArea*>(ScratchArea.begin());
 #if DO_CHECK
-	check(ScratchArea.DebugOwner == this);
+	check(PoseSearchColumnScratchArea->DebugOwner == this);
 #endif // DO_CHECK
 
-	for (const FSearchResult& SearchResult : ScratchArea.SearchResults)
+	for (const FSearchResult& SearchResult : PoseSearchColumnScratchArea->SearchResults)
 	{
 		if (const FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset())
 		{
@@ -407,9 +469,9 @@ void FPoseSearchColumn::SetOutputs(FChooserEvaluationContext& Context, int RowIn
 				bMirrorValue = SearchIndexAsset->IsMirrored();
 				bForceBlendToValue = SearchResult.bIsContinuingPoseSearch;
 
-				if (ScratchArea.PoseHistory)
+				if (PoseSearchColumnScratchArea->PoseHistory)
 				{
-					if (const FPoseIndicesHistory* PoseIndicesHistory = ScratchArea.PoseHistory->GetPoseIndicesHistory())
+					if (const FPoseIndicesHistory* PoseIndicesHistory = PoseSearchColumnScratchArea->PoseHistory->GetPoseIndicesHistory())
 					{
 						// @todo: integrate DeltaTime into SearchContext, and implement it for UAF as well
 						float DeltaTime = FiniteDelta;
@@ -427,12 +489,6 @@ void FPoseSearchColumn::SetOutputs(FChooserEvaluationContext& Context, int RowIn
 		}
 	}
 	
-#if DO_CHECK
-	ScratchArea.DebugOwner = nullptr;
-#endif // DO_CHECK
-	ScratchArea.SearchResults.Reset();
-	ScratchArea.PoseHistory = nullptr;
-
 	if (const FChooserParameterFloatBase* StartTime = OutputStartTime.GetPtr<FChooserParameterFloatBase>())
 	{
 		StartTime->SetValue(Context, StartTimeValue);
@@ -452,6 +508,33 @@ void FPoseSearchColumn::SetOutputs(FChooserEvaluationContext& Context, int RowIn
 	{
 		ForceBlendTo->SetValue(Context, bForceBlendToValue);
 	}
+}
+
+int32 FPoseSearchColumn::GetScratchAreaSize() const
+{
+	return sizeof(UE::PoseSearch::FPoseSearchColumnScratchArea);
+}
+
+void FPoseSearchColumn::InitializeScratchArea(TArrayView<uint8> ScratchArea) const
+{
+	using namespace UE::PoseSearch;
+	check(ScratchArea.Num() == GetScratchAreaSize());
+	FPoseSearchColumnScratchArea* PoseSearchColumnScratchArea = new(ScratchArea.begin()) FPoseSearchColumnScratchArea();
+
+#if DO_CHECK
+	PoseSearchColumnScratchArea->DebugOwner = this;
+#endif // DO_CHECK
+}
+
+void FPoseSearchColumn::DeinitializeScratchArea(TArrayView<uint8> ScratchArea) const
+{
+	using namespace UE::PoseSearch;
+	check(ScratchArea.Num() == GetScratchAreaSize());
+	FPoseSearchColumnScratchArea* PoseSearchColumnScratchArea = reinterpret_cast<FPoseSearchColumnScratchArea*>(ScratchArea.begin());
+#if DO_CHECK
+	check(PoseSearchColumnScratchArea->DebugOwner == this);
+#endif // DO_CHECK
+	PoseSearchColumnScratchArea->~FPoseSearchColumnScratchArea();
 }
 
 #if WITH_EDITOR
