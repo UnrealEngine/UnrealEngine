@@ -223,6 +223,11 @@ public:
 	 */
 	INTERACTIVETOOLSFRAMEWORK_API virtual void DeactivateTool(EToolSide Side, EToolShutdownType ShutdownType);
 
+	/**
+	 * Determines the preferred shutdown type for the active tool based on the tool's type and the tool manager's configuration.
+	 */
+	INTERACTIVETOOLSFRAMEWORK_API EToolShutdownType GetPreferredShutdownType(EToolSide Side,
+		EToolShutdownReason ShutdownReason = EToolShutdownReason::Unspecified);
 
 	/**
 	 * Configure how tool changes emit change events. See EToolChangeTrackingMode for details.

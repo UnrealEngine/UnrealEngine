@@ -54,6 +54,8 @@ enum class EToolShutdownType : uint8
 /** Used in various ways by the tool manager and some optional tool interfaces to make shutdown responses configurable. */
 enum class EToolShutdownReason : uint8
 {
+	/** The reason for the shutdown was left unspecified. */
+	Unspecified = 0,
 	/** Another tool is being activated without the user having explicitly shut down this one. */
 	SwitchTool = 1
 };

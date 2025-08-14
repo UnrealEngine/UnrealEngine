@@ -155,35 +155,7 @@ bool UInteractiveToolManager::ActivateTool(EToolSide Side)
 
 	if (ActiveLeftTool != nullptr)
 	{
-		// Decide how to shut down the currently active tool based on ToolSwitchMode
-		EToolShutdownType ShutdownType = EToolShutdownType::Completed;
-		switch (ToolSwitchMode)
-		{
-		case EToolManagerToolSwitchMode::AcceptIfAble:
-		case EToolManagerToolSwitchMode::CustomizableAcceptIfAble:
-			ShutdownType = 
-				CanAcceptActiveTool(EToolSide::Left) ? EToolShutdownType::Accept : 
-				CanCancelActiveTool(EToolSide::Left) ? EToolShutdownType::Cancel : EToolShutdownType::Completed;
-			break;
-		case EToolManagerToolSwitchMode::CancelIfAble:
-		case EToolManagerToolSwitchMode::CustomizableCancelIfAble:
-			ShutdownType = CanCancelActiveTool(EToolSide::Left) ? EToolShutdownType::Cancel : EToolShutdownType::Completed;
-			break;
-		default:
-			ensure(false);
-		}
-
-		// If the tool switch mode is set to be customizable, see if the tool wants to customize it
-		if (ToolSwitchMode == EToolManagerToolSwitchMode::CustomizableAcceptIfAble
-			|| ToolSwitchMode == EToolManagerToolSwitchMode::CustomizableCancelIfAble)
-		{
-			if (IInteractiveToolShutdownQueryAPI* ShutdownQueryAPI = Cast<IInteractiveToolShutdownQueryAPI>(ActiveLeftTool))
-			{
-				ShutdownType = ShutdownQueryAPI->GetPreferredShutdownType(EToolShutdownReason::SwitchTool, ShutdownType);
-			}
-		}
-
-		DeactivateTool(EToolSide::Left, ShutdownType);
+		DeactivateTool(EToolSide::Left, GetPreferredShutdownType(EToolSide::Left, EToolShutdownReason::SwitchTool));
 	}
 
 	if (ActiveLeftBuilder == nullptr || ActivateToolInternal(Side) == false)
@@ -287,6 +259,39 @@ void UInteractiveToolManager::DeactivateTool(EToolSide Side, EToolShutdownType S
 	}
 }
 
+EToolShutdownType UInteractiveToolManager::GetPreferredShutdownType(EToolSide Side, EToolShutdownReason ShutdownReason)
+{
+	// Decide how to shut down the currently active tool based on ToolSwitchMode
+	EToolShutdownType ShutdownType = EToolShutdownType::Completed;
+	switch (ToolSwitchMode)
+	{
+	case EToolManagerToolSwitchMode::AcceptIfAble:
+	case EToolManagerToolSwitchMode::CustomizableAcceptIfAble:
+		ShutdownType = 
+			CanAcceptActiveTool(Side) ? EToolShutdownType::Accept : 
+			CanCancelActiveTool(Side) ? EToolShutdownType::Cancel : EToolShutdownType::Completed;
+		break;
+	case EToolManagerToolSwitchMode::CancelIfAble:
+	case EToolManagerToolSwitchMode::CustomizableCancelIfAble:
+		ShutdownType = CanCancelActiveTool(Side) ? EToolShutdownType::Cancel : EToolShutdownType::Completed;
+		break;
+	default:
+		ensure(false);
+	}
+
+	// If the tool switch mode is set to be customizable, see if the tool wants to customize it
+	if (ToolSwitchMode == EToolManagerToolSwitchMode::CustomizableAcceptIfAble
+		|| ToolSwitchMode == EToolManagerToolSwitchMode::CustomizableCancelIfAble)
+	{
+		if (IInteractiveToolShutdownQueryAPI* ShutdownQueryAPI = Cast<IInteractiveToolShutdownQueryAPI>(ActiveLeftTool))
+		{
+			ShutdownType = ShutdownQueryAPI->GetPreferredShutdownType(
+				ShutdownReason, ShutdownType);
+		}
+	}
+	
+	return ShutdownType;
+}
 
 void UInteractiveToolManager::DeactivateToolInternal(EToolSide Side, EToolShutdownType ShutdownType)
 {
