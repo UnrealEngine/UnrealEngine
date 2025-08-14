@@ -34,7 +34,7 @@
 #define UE_API DATAFLOWEDITOR_API
 
 class UMeshElementsVisualizer;
-class UDataflowWeightMapEraseBrushOpProps;
+class UDataflowWeightMapSmoothBrushOpProps;
 class UDataflowVertexAttributePaintBrushOpProps;
 class UDataflowContextObject;
 struct FDataflowVertexAttributeEditableNode;
@@ -192,6 +192,8 @@ class UDataflowEditorVertexAttributePaintToolProperties : public UInteractiveToo
 {
 	GENERATED_BODY()
 
+	UE_API UDataflowEditorVertexAttributePaintToolProperties();
+
 public:
 
 	// Edit mode (brush,mesh...)
@@ -225,6 +227,9 @@ public:
 	UPROPERTY(config)
 	FDataflowEditorVertexAttributePaintToolBrushConfig BrushConfigRelax;
 
+private:
+	void CreateDefaultColorRamp();
+
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -237,6 +242,7 @@ public:
 
 	void BeginChange(UDynamicMeshComponent* Component);
 	TUniquePtr<UE::DataflowEditorVertexAttributePaintTool::Private::FMeshChange> EndChange(UDynamicMeshComponent* Component);
+	void CancelChange();
 
 	bool IsValid() const { return (ActiveWeightMap != nullptr); }
 
@@ -335,7 +341,7 @@ public:
 	TObjectPtr<UDataflowVertexAttributePaintBrushOpProps> PaintBrushOpProperties;
 
 	UPROPERTY()
-	TObjectPtr<UDataflowWeightMapEraseBrushOpProps> EraseBrushOpProperties;
+	TObjectPtr<UDataflowWeightMapSmoothBrushOpProps> SmoothBrushOpProperties;
 
 	UE_API bool HaveVisibilityFilter() const;
 	UE_API void ApplyVisibilityFilter(const TArray<int32>& Vertices, TArray<int32>& VisibleVertices);
@@ -383,10 +389,6 @@ protected:
 	UE_API virtual void OnCancelStroke() override;
 
 	UE_API void OnColorRampChanged(TArray<FRichCurve*> Curves);
-
-	void CreateDefaultColorRamp(FDataflowColorRamp& OutColorRamp);
-
-	UE_API virtual TUniquePtr<FMeshSculptBrushOp>& GetActiveBrushOp();
 
 	virtual bool SharesBrushPropertiesChanges() const override { return false; }
 	// end UMeshSculptToolBase API
@@ -461,23 +463,17 @@ protected:
 	UE_API void UpdateBrushType(EDataflowEditorToolEditOperation EditOperation);
 	UE_API bool UpdateBrushPosition(const FRay& WorldRay);
 
-	bool GetInEraseStroke()
-	{
-		// Re-use the smoothing stroke key (shift) for erase stroke in the weight paint tool
-		return GetInSmoothingStroke();
-	}
-
-
 	bool bPendingPickWeight = false;
 
 	TArray<int32> ROITriangleBuffer;
 	TArray<double> ROIWeightValueBuffer;
 	UE_API bool SyncMeshWithWeightBuffer(FDynamicMesh3* Mesh);
 	UE_API bool SyncWeightBufferWithMesh(const FDynamicMesh3* Mesh);
-	UE_API void SetVerticesToWeightMap(const TSet<int32>& Vertices, double WeightValue, bool bIsErase);
+	UE_API void SetVerticesToWeightMap(const TSet<int32>& Vertices, double WeightValue);
 
 	UE_API void BeginChange();
 	UE_API void EndChange();
+	UE_API void CancelChange();
 
 	TArray<FVector3d> TriNormals;
 	TArray<int32> UVSeamEdges;
@@ -499,7 +495,7 @@ protected:
 	UDataflowEditorMode* Mode = nullptr;
 
 	static constexpr int32 PaintBrushId = 0;
-	static constexpr int32 EraseBrushId = 1;
+	static constexpr int32 SmoothBrushId = 1;
 };
 
 

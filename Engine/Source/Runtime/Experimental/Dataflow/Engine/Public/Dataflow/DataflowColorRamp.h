@@ -20,6 +20,8 @@ public:
 	FDataflowColorCurveOwner(FDataflowColorCurveOwner&& Other) = delete;
 	FDataflowColorCurveOwner& operator=(FDataflowColorCurveOwner&& Other) = delete;
 
+	DATAFLOWENGINE_API bool IsEmpty() const;
+
 	/** implemenmt all the necessary virtual function from FCurveOwnerInterface */
 	DATAFLOWENGINE_API virtual TArray<FRichCurveEditInfoConst> GetCurves() const override;
 	DATAFLOWENGINE_API virtual void GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> Curves) const override;

@@ -248,6 +248,50 @@ UMeshSurfacePointTool* UDataflowEditorVertexAttributePaintToolBuilder::CreateNew
 	return PaintTool;
 }
 
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+//
+// Properties
+//
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+UDataflowEditorVertexAttributePaintToolProperties::UDataflowEditorVertexAttributePaintToolProperties()
+	: UInteractiveToolPropertySet()
+{
+	LoadConfig();
+
+	if (DisplayProperties.ColorRamp.ColorRamp.IsEmpty())
+	{
+		CreateDefaultColorRamp();
+	}
+}
+
+void UDataflowEditorVertexAttributePaintToolProperties::CreateDefaultColorRamp()
+{
+	constexpr FLinearColor HeatMapColors[] =
+	{
+		FLinearColor(0.8f, 0.4f, 0.8f), // Purple
+		FLinearColor(0.0f, 0.0f, 0.5f), // Dark Blue
+		FLinearColor(0.2f, 0.2f, 1.0f), // Light Blue
+		FLinearColor(0.0f, 1.0f, 0.0f), // Green
+		FLinearColor(1.0f, 1.0f, 0.0f), // Yellow
+		FLinearColor(1.0f, 0.65f, 0.0f), // Orange
+		FLinearColor(1.0f, 0.0f, 0.0f, 0.0f), // Red
+	};
+	constexpr int32 NumColors = sizeof(HeatMapColors) / sizeof(FLinearColor);
+	ensure(NumColors > 1);
+
+	// Set ColorRamp
+	FDataflowColorCurveOwner& Ramp = DisplayProperties.ColorRamp.ColorRamp;
+	for (int32 Index = 0; Index < NumColors; ++Index)
+	{
+		const float Time = (float)Index / ((float)NumColors - 1.f);
+		Ramp.GetCurves()[0].CurveToEdit->AddKey(Time, HeatMapColors[Index].R);
+		Ramp.GetCurves()[1].CurveToEdit->AddKey(Time, HeatMapColors[Index].G);
+		Ramp.GetCurves()[2].CurveToEdit->AddKey(Time, HeatMapColors[Index].B);
+	}
+	Ramp.GetCurves()[3].CurveToEdit->AddKey(0.f, 1.f); // single alpha  value
+}
+
 const FDataflowEditorVertexAttributePaintToolBrushConfig& UDataflowEditorVertexAttributePaintToolProperties::GetBrushConfig(EDataflowEditorToolEditOperation BrushMode) const
 {
 	static FDataflowEditorVertexAttributePaintToolBrushConfig DefaultConfig;
@@ -419,6 +463,17 @@ TUniquePtr<UE::DataflowEditorVertexAttributePaintTool::Private::FMeshChange> FDa
 		return MeshChange;
 	}
 	return {};
+}
+
+void FDataflowEditorVertexAttributePaintToolData::CancelChange()
+{
+	check(ActiveWeightEditChangeTracker);
+
+	if (ActiveWeightEditChangeTracker)
+	{
+		ActiveWeightEditChangeTracker->EndChange();
+		ActiveWeightEditChangeTracker = nullptr;
+	}
 }
 
 float FDataflowEditorVertexAttributePaintToolData::GetValue(int32 VertexIdx) const
@@ -606,10 +661,9 @@ void UDataflowEditorVertexAttributePaintTool::Setup()
 	{
 		ToolProperties->WatchProperty(ToolProperties->BrushProperties.BrushSize,
 			[this](float NewSize) { UMeshSculptToolBase::BrushProperties->BrushSize.AdaptiveSize = NewSize; });
-		ToolProperties->BrushProperties.BrushSize = UMeshSculptToolBase::BrushProperties->BrushSize.AdaptiveSize;
-		CreateDefaultColorRamp(ToolProperties->DisplayProperties.ColorRamp);
+		//ToolProperties->BrushProperties.BrushSize = UMeshSculptToolBase::BrushProperties->BrushSize.AdaptiveSize;
 		ToolProperties->DisplayProperties.ColorRamp.ColorRamp.OnColorCurveChangedDelegate.AddUObject(this, &UDataflowEditorVertexAttributePaintTool::OnColorRampChanged);
-		ToolProperties->RestoreProperties(this);
+		//ToolProperties->RestoreProperties(this);
 	}
 	AddToolPropertySource(ToolProperties);
 
@@ -645,10 +699,10 @@ void UDataflowEditorVertexAttributePaintTool::Setup()
 		PaintBrushOpProperties);
 
 	// secondary brushes
-	EraseBrushOpProperties = NewObject<UDataflowWeightMapEraseBrushOpProps>(this);
-	RegisterSecondaryBrushType(EraseBrushId, LOCTEXT("Erase", "Erase"),
-		MakeUnique<TBasicMeshSculptBrushOpFactory<FDataflowWeightMapEraseBrushOp>>(),
-		EraseBrushOpProperties);
+	SmoothBrushOpProperties = NewObject<UDataflowWeightMapSmoothBrushOpProps>(this);
+	RegisterSecondaryBrushType(SmoothBrushId, LOCTEXT("SmoothBrushType", "Smooth"),
+		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<FDataflowWeightMapSmoothBrushOp>(); }),
+		SmoothBrushOpProperties);
 
 	AddToolPropertySource(UMeshSculptToolBase::ViewProperties);
 	SetToolPropertySourceEnabled(UMeshSculptToolBase::ViewProperties, false);
@@ -658,6 +712,7 @@ void UDataflowEditorVertexAttributePaintTool::Setup()
 
 	// must call before updating brush type so that we register all brush properties?
 	UMeshSculptToolBase::OnCompleteSetup();
+
 
 	UpdateBrushType(ToolProperties->BrushProperties.BrushMode);
 
@@ -691,33 +746,9 @@ void UDataflowEditorVertexAttributePaintTool::Setup()
 	UpdateVertexColorOverlay();
 	//DynamicMeshComponent->FastNotifyVertexAttributesUpdated(EMeshRenderAttributeFlags::VertexColors);
 	GetToolManager()->PostInvalidation();
-}
 
-void UDataflowEditorVertexAttributePaintTool::CreateDefaultColorRamp(FDataflowColorRamp& OutColorRamp)
-{
-	constexpr FLinearColor HeatMapColors[] =
-	{
-		FLinearColor(0.8f, 0.4f, 0.8f), // Purple
-		FLinearColor(0.0f, 0.0f, 0.5f), // Dark Blue
-		FLinearColor(0.2f, 0.2f, 1.0f), // Light Blue
-		FLinearColor(0.0f, 1.0f, 0.0f), // Green
-		FLinearColor(1.0f, 1.0f, 0.0f), // Yellow
-		FLinearColor(1.0f, 0.65f, 0.0f), // Orange
-		FLinearColor(1.0f, 0.0f, 0.0f, 0.0f), // Red
-	};
-	constexpr int32 NumColors = sizeof(HeatMapColors) / sizeof(FLinearColor);
-	ensure(NumColors > 1);
-
-	// Set ColorRamp
-	FDataflowColorCurveOwner& Ramp = OutColorRamp.ColorRamp;
-	for (int32 Index = 0; Index < NumColors; ++Index)
-	{
-		const float Time = (float)Index / ((float)NumColors - 1.f);
-		Ramp.GetCurves()[0].CurveToEdit->AddKey(Time, HeatMapColors[Index].R);
-		Ramp.GetCurves()[1].CurveToEdit->AddKey(Time, HeatMapColors[Index].G);
-		Ramp.GetCurves()[2].CurveToEdit->AddKey(Time, HeatMapColors[Index].B);
-	}
-	Ramp.GetCurves()[3].CurveToEdit->AddKey(0.f, 1.f); // single alpha  value
+	ToolProperties->LoadConfig();
+	SetBrushMode(ToolProperties->BrushProperties.BrushMode);
 }
 
 void UDataflowEditorVertexAttributePaintTool::SetDataflowEditorContextObject(TObjectPtr<UDataflowContextObject> InDataflowEditorContextObject)
@@ -793,20 +824,6 @@ void UDataflowEditorVertexAttributePaintTool::RegisterActions(FInteractiveToolAc
 		[this]() { bPendingPickWeight = true; });
 };
 
-
-TUniquePtr<FMeshSculptBrushOp>& UDataflowEditorVertexAttributePaintTool::GetActiveBrushOp()
-{
-	if (GetInEraseStroke())
-	{
-		return SecondaryBrushOp;
-	}
-	else
-	{
-		return PrimaryBrushOp;
-	}
-}
-
-
 void UDataflowEditorVertexAttributePaintTool::OnPropertyModified(UObject* PropertySet, FProperty* Property)
 {
 	CalculateBrushRadius();
@@ -856,31 +873,28 @@ void UDataflowEditorVertexAttributePaintTool::SetBrushMode(EDataflowEditorToolEd
 	if (ToolProperties)
 	{
 		const EDataflowEditorToolEditOperation CurrentBrushMode = ToolProperties->BrushProperties.BrushMode;
-		if (NewBrushMode != CurrentBrushMode)
-		{
-			ToolProperties->BrushProperties.BrushMode = NewBrushMode;
+		ToolProperties->BrushProperties.BrushMode = NewBrushMode;
 
-			// Save the current brush config 
-			FDataflowEditorVertexAttributePaintToolBrushConfig BrushConfigToSave;
-			BrushConfigToSave.BrushSize = ToolProperties->BrushProperties.BrushSize;
-			BrushConfigToSave.Value = ToolProperties->BrushProperties.AttributeValue;
-			ToolProperties->SetBrushConfig(CurrentBrushMode, BrushConfigToSave);
+		// Save the current brush config 
+		FDataflowEditorVertexAttributePaintToolBrushConfig BrushConfigToSave;
+		BrushConfigToSave.BrushSize = ToolProperties->BrushProperties.BrushSize;
+		BrushConfigToSave.Value = ToolProperties->BrushProperties.AttributeValue;
+		ToolProperties->SetBrushConfig(CurrentBrushMode, BrushConfigToSave);
 
-			// Load the new brush config 
-			const FDataflowEditorVertexAttributePaintToolBrushConfig& NewBrushConfig = ToolProperties->GetBrushConfig(NewBrushMode);
-			ToolProperties->BrushProperties.BrushSize = NewBrushConfig.BrushSize;
-			ToolProperties->BrushProperties.AttributeValue = NewBrushConfig.Value;
+		// Load the new brush config 
+		const FDataflowEditorVertexAttributePaintToolBrushConfig& NewBrushConfig = ToolProperties->GetBrushConfig(NewBrushMode);
+		ToolProperties->BrushProperties.BrushSize = NewBrushConfig.BrushSize;
+		ToolProperties->BrushProperties.AttributeValue = NewBrushConfig.Value;
 
-			// Send notification for the changed properties
-			FPropertyChangedEvent BrushModePropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, BrushMode)));
-			ToolProperties->PostEditChangeProperty(BrushModePropertyChangedEvent);
-			FPropertyChangedEvent BrushSizePropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, BrushSize)));
-			ToolProperties->PostEditChangeProperty(BrushSizePropertyChangedEvent);
-			FPropertyChangedEvent ValuePropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, AttributeValue)));
-			ToolProperties->PostEditChangeProperty(ValuePropertyChangedEvent);
+		// Send notification for the changed properties
+		FPropertyChangedEvent BrushModePropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, BrushMode)));
+		ToolProperties->PostEditChangeProperty(BrushModePropertyChangedEvent);
+		FPropertyChangedEvent BrushSizePropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, BrushSize)));
+		ToolProperties->PostEditChangeProperty(BrushSizePropertyChangedEvent);
+		FPropertyChangedEvent ValuePropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, AttributeValue)));
+		ToolProperties->PostEditChangeProperty(ValuePropertyChangedEvent);
 
-			ToolProperties->SaveConfig();
-		}
+		ToolProperties->SaveConfig();
 	}
 }
 
@@ -912,10 +926,6 @@ void UDataflowEditorVertexAttributePaintTool::OnBeginStroke(const FRay& WorldRay
 		}
 		PaintBrushOpProperties->EditOperation = ToolProperties->BrushProperties.BrushMode;
 		PaintBrushOpProperties->Strength = 1.0f; // Attribute painting only need the attribute value 
-	}
-	if (EraseBrushOpProperties)
-	{
-		EraseBrushOpProperties->AttributeValue = 0.0;
 	}
 
 	// initialize first "Last Stamp", so that we can assume all stamps in stroke have a valid previous stamp
@@ -963,6 +973,7 @@ void UDataflowEditorVertexAttributePaintTool::OnCancelStroke()
 	{
 		UseBrushOp->CancelStroke();
 	}
+	CancelChange();
 }
 
 void UDataflowEditorVertexAttributePaintTool::UpdateROI(const FSculptBrushStamp& BrushStamp)
@@ -1378,8 +1389,8 @@ void UDataflowEditorVertexAttributePaintTool::OnPolyLassoFinished(const FCameraP
 	UE::Geometry::FMeshVertexSelection VertexSelection(Mesh);
 	VertexSelection.SelectByVertexID([&](int32 VertexIdx) { return TempROIBuffer[VertexIdx] == 1; });
 
-	const double SetWeightValue = GetInEraseStroke() ? 0.0 : ToolProperties->BrushProperties.AttributeValue;
-	SetVerticesToWeightMap(VertexSelection.AsSet(), SetWeightValue, GetInEraseStroke());
+	const double SetWeightValue = ToolProperties? ToolProperties->BrushProperties.AttributeValue: 0.0;
+	SetVerticesToWeightMap(VertexSelection.AsSet(), SetWeightValue);
 }
 
 
@@ -1723,7 +1734,7 @@ void UDataflowEditorVertexAttributePaintTool::OnSelectionModified()
 }
 
 
-void UDataflowEditorVertexAttributePaintTool::SetVerticesToWeightMap(const TSet<int32>& Vertices, double WeightValue, bool bIsErase)
+void UDataflowEditorVertexAttributePaintTool::SetVerticesToWeightMap(const TSet<int32>& Vertices, double WeightValue)
 {
 	BeginChange();
 
@@ -1908,9 +1919,6 @@ bool UDataflowEditorVertexAttributePaintTool::UpdateBrushPosition(const FRay& Wo
 	return bHit;
 }
 
-
-
-
 bool UDataflowEditorVertexAttributePaintTool::OnUpdateHover(const FInputDeviceRay& DevicePos)
 {
 	if (ensure(InStroke() == false))
@@ -1925,8 +1933,7 @@ void UDataflowEditorVertexAttributePaintTool::DrawHUD(FCanvas* Canvas, IToolsCon
 {
 	if (PolyLassoMechanic)
 	{
-		// because the actual Weight change is deferred until mouse release, color the lasso to let the user know whether it will erase
-		PolyLassoMechanic->LineColor = GetInEraseStroke() ? FLinearColor::Red : FLinearColor::Green;
+		PolyLassoMechanic->LineColor = FLinearColor::Green;
 		PolyLassoMechanic->DrawHUD(Canvas, RenderAPI);
 	}
 
@@ -2137,6 +2144,12 @@ void UDataflowEditorVertexAttributePaintTool::EndChange()
 	LongTransactions.Close(GetToolManager());
 }
 
+void UDataflowEditorVertexAttributePaintTool::CancelChange()
+{
+	VertexData.CancelChange();
+	LongTransactions.Close(GetToolManager());
+}
+
 
 void UDataflowEditorVertexAttributePaintTool::WaitForPendingUndoRedoUpdate()
 {
@@ -2237,7 +2250,7 @@ int32 UDataflowEditorVertexAttributePaintTool::GetBrushNearestVertex() const
 
 void UDataflowEditorVertexAttributePaintTool::UpdateBrushType(EDataflowEditorToolEditOperation BrushMode)
 {
-	static const FText BaseMessage = LOCTEXT("OnStartTool", "Hold Shift to Erase. Ctrl to Invert Value, [/] and S/D change Size (+Shift to small-step)");
+	static const FText BaseMessage = LOCTEXT("OnStartTool", "Hold [Shift] to Relax values, Hold [Ctrl] to Invert Value, [/] and S/D change Size (+Shift to small-step)");
 	FTextBuilder Builder;
 	Builder.AppendLine(BaseMessage);
 
@@ -2246,10 +2259,10 @@ void UDataflowEditorVertexAttributePaintTool::UpdateBrushType(EDataflowEditorToo
 		ToolProperties->BrushProperties.BrushMode = BrushMode;
 	}
 	SetActivePrimaryBrushType(PaintBrushId);
-	SetActiveSecondaryBrushType(EraseBrushId);
+	SetActiveSecondaryBrushType(SmoothBrushId);
 
 	SetToolPropertySourceEnabled(PaintBrushOpProperties, false);
-	SetToolPropertySourceEnabled(EraseBrushOpProperties, false);
+	SetToolPropertySourceEnabled(SmoothBrushOpProperties, false);
 	SetToolPropertySourceEnabled(GizmoProperties, false);
 
 	GetToolManager()->DisplayMessage(Builder.ToText(), EToolMessageLevel::UserNotification);

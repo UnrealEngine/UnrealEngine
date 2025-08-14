@@ -18,6 +18,11 @@ FDataflowColorCurveOwner::FDataflowColorCurveOwner()
 	}
 }
 
+bool FDataflowColorCurveOwner::IsEmpty() const
+{
+	return (RichCurves.Num() == 0 || RichCurves[0].IsEmpty());
+}
+
 FDataflowColorCurveOwner::FDataflowColorCurveOwner(const FDataflowColorCurveOwner& Other)
 {
 	this->operator=(Other);
