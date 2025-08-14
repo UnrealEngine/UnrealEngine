@@ -25,7 +25,9 @@
 #include "MVVM/Extensions/ILockableExtension.h"
 #include "MVVM/Extensions/ISortableExtension.h"
 #include "MVVM/Extensions/IStretchableExtension.h"
+#include "MVVM/Extensions/ITopTimeSliderOverlayExtension.h"
 #include "MVVM/Extensions/ITrackAreaExtension.h"
+#include "MVVM/Extensions/ITrackAreaOverlayExtension.h"
 #include "MVVM/Extensions/ITrackLaneExtension.h"
 #include "MVVM/Extensions/LinkedOutlinerExtension.h"
 #include "MVVM/Extensions/ITrackAreaViewSpaceProviderExtension.h"
@@ -75,7 +77,9 @@ UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(ISelectableExtension);
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(ISoloableExtension);
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(ISortableExtension);
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(IStretchableExtension);
+UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(ITopTimeSliderOverlayExtension);
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(ITrackAreaExtension);
+UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(ITrackAreaOverlayExtension);
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(ITrackLaneExtension);
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(IDeletableExtension);
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(IKeyExtension);

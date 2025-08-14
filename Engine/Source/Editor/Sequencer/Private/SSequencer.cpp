@@ -56,6 +56,8 @@
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Overlays/STopSliderAreaOverlay.h"
+#include "Widgets/Overlays/STrackAreaOverlay.h"
 #include "SPositiveActionButton.h"
 #include "Styling/AppStyle.h"
 #include "Kismet2/KismetEditorUtilities.h"
@@ -144,6 +146,8 @@
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
 #include "Menus/SequencerToolbarUtils.h"
+#include "MVVM/Extensions/ITopTimeSliderOverlayExtension.h"
+#include "MVVM/Extensions/ITrackAreaOverlayExtension.h"
 #include "Settings/EditorExperimentalSettings.h"
 
 #define LOCTEXT_NAMESPACE "Sequencer"
@@ -729,7 +733,7 @@ TSharedRef<SGridPanel> SSequencer::ConstructTrackAreaGridPanel(const FArguments&
 
 	USequencerToolMenuContext* ContextObject = NewObject<USequencerToolMenuContext>();
 	ContextObject->WeakSequencer = SequencerRef;
-
+	
 	return SNew(SGridPanel)
 		.FillRow(2, 1.f)
 		.FillColumn(0, FillCoefficient_0)
@@ -971,10 +975,12 @@ TSharedRef<SGridPanel> SSequencer::ConstructTrackAreaGridPanel(const FArguments&
 			.Padding(0)
 			.Clipping(EWidgetClipping::ClipToBounds)
 			[
-				TopTimeSlider.ToSharedRef()
+				SNew(SOverlay)
+				+ SOverlay::Slot().ZOrder(1) [ SNew(STopSliderAreaOverlay, SequencerRef->GetViewModel()) ]
+				+ SOverlay::Slot().ZOrder(2) [ TopTimeSlider.ToSharedRef() ]
 			]
 		]
-
+		
 		// Overlay that draws the tick lines
 		+ SGridPanel::Slot(Column1, Row2, SGridPanel::Layer(10))
 		.Padding(ResizeBarPadding)
@@ -984,6 +990,13 @@ TSharedRef<SGridPanel> SSequencer::ConstructTrackAreaGridPanel(const FArguments&
 			.DisplayScrubPosition(false)
 			.DisplayTickLines(true)
 			.Clipping(EWidgetClipping::ClipToBounds)
+		]
+		
+		// Overlay that allows drawing over the (unpinned) track area
+		+ SGridPanel::Slot(Column1, Row2, SGridPanel::Layer(15))
+		.Padding(ResizeBarPadding)
+		[
+			SNew(STrackAreaOverlay, SequencerRef->GetViewModel())
 		]
 
 		// Overlay that draws the scrub position
