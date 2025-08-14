@@ -112,7 +112,7 @@ const UWidgetAnimation* UUMGSequencePlayer::GetAnimation() const
 {
 	if (FWidgetAnimationState* AnimState = WidgetAnimationHandle.GetAnimationState())
 	{
-		AnimState->GetAnimation();
+		return AnimState->GetAnimation();
 	}
 	return nullptr;
 }
