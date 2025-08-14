@@ -146,6 +146,18 @@ public:
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Rundown")
 	bool bEnableSingleTemplateSpecialLogic = false;
+
+	/**
+	 * Enables the propagation of controller events to pages playing in program channels. 
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Rundown")
+	bool bRundownPushControllerEventsToProgram = true;
+
+	/**
+	 * Enables the propagation of controller events to pages playing in preview channels. 
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Rundown")
+	bool bRundownPushControllerEventsToPreview = true;
 	
 	/** Whether playback client is started automatically. */
 	UPROPERTY(config, EditAnywhere, Category = "Playback Client")

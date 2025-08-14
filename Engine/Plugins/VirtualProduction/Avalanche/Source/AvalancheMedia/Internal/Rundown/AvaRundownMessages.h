@@ -772,13 +772,33 @@ public:
 	UPROPERTY()
 	FAvaPlayableRemoteControlValues RemoteControlValues;
 
-	/** Name of the remote control preset to resolve through WebRC API. */
+	/**
+	 * Name of the remote control preset to resolve through WebRC API.
+	 * In case of combo page, this is the first sub-page only. See RemoteControlPresetNames for all the names in that case.
+	 */
 	UPROPERTY()
 	FString RemoteControlPresetName;
 
-	/** Uuid of the remote control preset to resolve through WebRC API. */
+	/**
+	 * Uuid of the remote control preset to resolve through WebRC API.
+	 * In case of combo page, this is the first sub-page only. See RemoteControlPresetIds for all the uuids in that case.
+	 */
 	UPROPERTY()
 	FString RemoteControlPresetId;
+
+	/** 
+	 * This list will be populated with the names of the remote control preset of each sub-page in case of a combo page.
+	 * The provided Uuids can be used to with the WebRC API. 
+	 */
+	UPROPERTY()
+	TArray<FString> RemoteControlPresetNames;
+	
+	/** 
+	 * This list will be populated with the uuid of the remote control preset of each sub-page in case of a combo page.
+	 * The provided uuids can be used to with the WebRC API. 
+	 */
+	UPROPERTY()
+	TArray<FString> RemoteControlPresetIds;
 };
 
 /**

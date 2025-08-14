@@ -318,6 +318,7 @@ EAvaPlayableCommandResult UAvaPlayable::UpdateRemoteControlCommand(const TShared
 		const bool bExecuteSpecialControllerBehavior = CVarExecuteSpecialRCControllerBehavior.GetValueOnGameThread();
 		const bool bExecuteAllControllerBehaviors = EnumHasAnyFlags(InFlags, EAvaPlayableRCUpdateFlags::ExecuteControllerBehaviors);
 		const bool bExecuteNonOverlappingControllers = CVarExecuteNonOverlappingRCControllerBehavior.GetValueOnGameThread();
+		const bool bExecuteEventControllers = EnumHasAnyFlags(InFlags, EAvaPlayableRCUpdateFlags::ControllerValuesAsEvents);
 
 		TSet<FGuid> ModifiedControllers;
 
@@ -365,15 +366,32 @@ EAvaPlayableCommandResult UAvaPlayable::UpdateRemoteControlCommand(const TShared
 			
 			if (const FAvaPlayableRemoteControlValue* ControllerValue = InRemoteControlValues->GetControllerValue(Controller->Id))
 			{
+				const bool bIsEventController = FAvaPlayableRemoteControlValues::IsRuntimeEventController(Controller);
+
+				// Skip event controllers unless this is an event RC update.
+				if (bIsEventController && !bExecuteEventControllers)
+				{
+					continue;
+				}
+				
 				const bool bBehaviorsEnabled =
 					// Texture Controller Require the Bind Behavior to be executed to setup the texture in external mode.
 					(bExecuteSpecialControllerBehavior && GetCustomControllerTypeName(Controller) == CustomTextureControllerName)
 					// Modified controller's behavior are executed when updating RC values
 					|| (bExecuteAllControllerBehaviors && ModifiedControllers.Contains(Controller->Id))
 					// Non-overlapping controller's behavior can be enabled (experimental)
-					|| (bExecuteNonOverlappingControllers && RCPInfo.IsValid() && !RCPInfo->IsControllerOverlapping(Controller->Id)); 
+					|| (bExecuteNonOverlappingControllers && RCPInfo.IsValid() && !RCPInfo->IsControllerOverlapping(Controller->Id))
+					// Execute event controllers if this is an event update regardless of the controller value (i.e. modified or not)
+					|| (bIsEventController && bExecuteEventControllers);
 
 				SetValueOfController(Controller, ControllerValue->Value, bBehaviorsEnabled);
+
+				// (Tentative) Update the payload of event controllers.
+				// It is supposed to reflect the latest values as they are applied.
+				if (bIsEventController && bExecuteEventControllers && LatestRemoteControlValues)
+				{
+					LatestRemoteControlValues->SetControllerValue(Controller->Id, *ControllerValue);
+				}
 
 				if (bBehaviorsEnabled)
 				{
@@ -389,10 +407,13 @@ EAvaPlayableCommandResult UAvaPlayable::UpdateRemoteControlCommand(const TShared
 	// We assume the controller actions are already executed in the rundown's managed RCP
 	// during page edition and the resulting entity values are already captured.
 
-	InRemoteControlValues->ApplyEntityValuesToRemoteControlPreset(RemoteControlPreset, AppliedOrIgnoredEntities);
-
-	LatestRemoteControlValues = InRemoteControlValues;
-	OnRemoteControlValuesApplied();
+	// Only apply entity values for non-event RC updates.
+	if (!EnumHasAnyFlags(InFlags, EAvaPlayableRCUpdateFlags::ControllerValuesAsEvents))
+	{
+		InRemoteControlValues->ApplyEntityValuesToRemoteControlPreset(RemoteControlPreset, AppliedOrIgnoredEntities);
+		LatestRemoteControlValues = InRemoteControlValues;
+		OnRemoteControlValuesApplied();
+	}
 
 	return EAvaPlayableCommandResult::Executed;
 }

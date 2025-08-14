@@ -4,11 +4,11 @@
 #include "AvaRundownRCControllerItem.h"
 #include "Behaviour/Builtin/Path/RCSetAssetByPathBehaviour.h"
 #include "Controller/RCController.h"
+#include "IAvaMediaModule.h"
 #include "IDetailTreeNode.h"
 #include "IPropertyRowGenerator.h"
 #include "Modules/ModuleManager.h"
 #include "Playable/AvaPlayableRemoteControl.h"
-#include "Playable/AvaPlayableRemoteControlPresetInfo.h"
 #include "RCVirtualProperty.h"
 #include "Rundown/AvaRundownEditor.h"
 #include "Rundown/AvaRundownEditorUtils.h"
@@ -69,7 +69,7 @@ void SAvaRundownRCControllerPanel::Construct(const FArguments& InArgs, const TSh
 
 bool SAvaRundownRCControllerPanel::HasRemoteControlPreset(const URemoteControlPreset* InPreset) const
 {
-	for (const TSharedPtr<FAvaRundownManagedInstance>& ManagedInstance : ManagedInstances)
+	for (const TSharedPtr<FAvaRundownManagedInstance>& ManagedInstance : ManagedHandles.Instances)
 	{
 		if (ManagedInstance && ManagedInstance->GetRemoteControlPreset() == InPreset)
 		{
@@ -232,18 +232,18 @@ void SAvaRundownRCControllerPanel::Refresh(const TArray<int32>& InSelectedPageId
 
 	UAvaRundown* Rundown = GetRundown();
 	const FAvaRundownPage& Page = GetActivePage(Rundown);
-	
+
 	if (!Page.IsValidPage())
 	{
 		ControllerItems.Empty();
-       	ManagedInstances.Reset();
+		ManagedHandles.Reset();
 		return;
 	}
 
-	ManagedInstances = UE::AvaRundownEditor::Utils::GetManagedInstancesForPage(Rundown, Page);
+	ManagedHandles = IAvaMediaModule::Get().GetManagedInstanceCache().GetManagedHandlesForPage(Rundown, Page);
 
 	int32 NumItems = 0;
-	for (const TSharedPtr<FAvaRundownManagedInstance>& ManagedInstance : ManagedInstances)
+	for (const TSharedPtr<FAvaRundownManagedInstance>& ManagedInstance : ManagedHandles.Instances)
 	{
 		if (const URemoteControlPreset* Preset = ManagedInstance ? ManagedInstance->GetRemoteControlPreset() : nullptr)
 		{
@@ -260,12 +260,12 @@ void SAvaRundownRCControllerPanel::Refresh(const TArray<int32>& InSelectedPageId
 
 	ControllerItems.Empty(NumItems);
 	
-	UpdatePropertyRowGenerators(ManagedInstances.Num());
+	UpdatePropertyRowGenerators(ManagedHandles.Num());
 	UpdatePageSummary(/*bInForceUpdate*/ false); // Generate only if missing.
 
-	for (int32 Index = 0; Index < ManagedInstances.Num(); ++Index)
+	for (int32 Index = 0; Index < ManagedHandles.Num(); ++Index)
 	{
-		RefreshForManagedInstance(Index, *ManagedInstances[Index], Page);
+		RefreshForManagedInstance(Index, *ManagedHandles.Instances[Index], Page);
 	}
 
 	ControllerItems.Sort([](const FAvaRundownRCControllerItemPtr& A, const FAvaRundownRCControllerItemPtr& B)
@@ -411,14 +411,14 @@ void SAvaRundownRCControllerPanel::UpdatePageSummary(bool bInForceUpdate)
 	if (Page.IsValidPage())
 	{
 		TArray<const URemoteControlPreset*> Presets;
-		Presets.Reserve(ManagedInstances.Num());
-		for (const TSharedPtr<FAvaRundownManagedInstance>& ManagedInstance : ManagedInstances)
+		Presets.Reserve(ManagedHandles.Num());
+		for (const TSharedPtr<FAvaRundownManagedInstance>& ManagedInstance : ManagedHandles.Instances)
 		{
 			if (ManagedInstance && ManagedInstance->GetRemoteControlPreset())
 			{
 				Presets.Add(ManagedInstance->GetRemoteControlPreset());
 			}
-		}					
+		}
 		Page.UpdatePageSummary(GetRundown(), Presets, bInForceUpdate);
 	}
 }

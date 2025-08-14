@@ -178,7 +178,12 @@ enum class EAvaPlayableRCUpdateFlags : uint8
 {
 	None = 0,
 	/** Execute Controller Behaviors */
-	ExecuteControllerBehaviors = 1 << 0
+	ExecuteControllerBehaviors = 1 << 0,
+	/**
+	 *  The controller values are to be considered as events and will only apply to the event controllers.
+	 *  Non-event controllers and entity values are ignored during the execution of this update.
+	 */
+	ControllerValuesAsEvents = 1 << 1,
 };
 ENUM_CLASS_FLAGS(EAvaPlayableRCUpdateFlags);
 

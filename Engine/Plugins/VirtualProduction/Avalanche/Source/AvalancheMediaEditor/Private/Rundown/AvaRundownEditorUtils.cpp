@@ -562,25 +562,6 @@ UAvaRundown* UE::AvaRundownEditor::Utils::SaveDuplicateRundown(UAvaRundown* InSo
 	return Cast<UAvaRundown>(IAssetTools::Get().DuplicateAsset(InAssetName, InPackagePath, InSourceRundown));
 }
 
-TArray<TSharedPtr<FAvaRundownManagedInstance>> UE::AvaRundownEditor::Utils::GetManagedInstancesForPage(const UAvaRundown* InRundown, const FAvaRundownPage& InPage)
-{
-	const TArray<FSoftObjectPath> AssetPaths = InPage.GetAssetPaths(InRundown);
-	
-	TArray<TSharedPtr<FAvaRundownManagedInstance>> ManagedInstances;
-	ManagedInstances.Reserve(AssetPaths.Num());
-	
-	FAvaRundownManagedInstanceCache& ManagedInstanceCache = IAvaMediaModule::Get().GetManagedInstanceCache();
-	
-	for (const FSoftObjectPath& AssetPath : AssetPaths)
-	{		
-		if (TSharedPtr<FAvaRundownManagedInstance> ManagedInstance = ManagedInstanceCache.GetOrLoadInstance(AssetPath))
-		{
-			ManagedInstances.Add(ManagedInstance);
-		}
-	}
-	return ManagedInstances;
-}
-
 bool UE::AvaRundownEditor::Utils::MergeDefaultRemoteControlValues(const TArray<TSharedPtr<FAvaRundownManagedInstance>>& InManagedInstances, FAvaPlayableRemoteControlValues& OutMergedValues)
 {
 	bool bAllUniqueIds = true;
@@ -604,14 +585,16 @@ EAvaPlayableRemoteControlChanges UE::AvaRundownEditor::Utils::UpdateDefaultRemot
 	{
 		return Changes;
 	}
-	
+
+	FAvaRundownManagedInstanceCache& ManagedInstanceCache = IAvaMediaModule::Get().GetManagedInstanceCache();
+
 	for (const int32 PageId : InSelectedPageIds)
 	{
 		FAvaRundownPage& Page = InRundown->GetPage(PageId);
 
 		if (Page.IsValidPage())
 		{
-			TArray<TSharedPtr<FAvaRundownManagedInstance>> ManagedInstances = GetManagedInstancesForPage(InRundown, Page);
+			TArray<TSharedPtr<FAvaRundownManagedInstance>> ManagedInstances = ManagedInstanceCache.GetManagedInstancesForPage(InRundown, Page);
 					
 			if (!ManagedInstances.IsEmpty())
 			{
@@ -646,8 +629,9 @@ bool UE::AvaRundownEditor::Utils::ForceUpdatePageSummary(int32 InPageId, UAvaRun
 
 	// Important: the managed instance cache is used by the page details panel, which assumes the instances it holds
 	// for the current page are not modified by something else.
-	// This is why we need to backup the controllers and restore them at the end of the function. 
-	const TArray<TSharedPtr<FAvaRundownManagedInstance>> ManagedInstances = GetManagedInstancesForPage(InRundown, Page);
+	// This is why we need to back up the controllers and restore them at the end of the function.
+	FAvaRundownManagedInstanceCache& ManagedInstanceCache = IAvaMediaModule::Get().GetManagedInstanceCache();
+	TArray<TSharedPtr<FAvaRundownManagedInstance>> ManagedInstances = ManagedInstanceCache.GetManagedInstancesForPage(InRundown, Page);
 	TArray<const URemoteControlPreset*> Presets;
 	Presets.Reserve(ManagedInstances.Num());
 

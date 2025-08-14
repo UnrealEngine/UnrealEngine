@@ -6,7 +6,6 @@
 #include "AvaRemoteControlRebind.h"
 #include "AvaRemoteControlUtils.h"
 #include "AvaScene.h"
-#include "Engine/Engine.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "IAvaMediaModule.h"
@@ -110,6 +109,7 @@ FAvaRundownManagedInstanceLevel::FAvaRundownManagedInstanceLevel(FAvaRundownMana
 	
 	ManagedRemoteControlPreset = FindRemoteControlPreset(ManagedLevel->PersistentLevel);
 	FAvaRemoteControlRebind::RebindUnboundEntities(ManagedRemoteControlPreset, ManagedLevel->PersistentLevel);
+	RegisterManagedRemoteControlPresetDelegates(ManagedRemoteControlPreset);
 	
 	// Backup the remote control values from the source asset.
 	constexpr bool bIsDefault = true;	// Flag the values as "default".
@@ -127,6 +127,7 @@ FAvaRundownManagedInstanceLevel::~FAvaRundownManagedInstanceLevel()
 	if (ManagedRemoteControlPreset)
 	{
 		FAvaRemoteControlUtils::UnregisterRemoteControlPreset(ManagedRemoteControlPreset);
+		UnregisterManagedRemoteControlPresetDelegates(ManagedRemoteControlPreset);
 	}
 
 	if (ManagedLevelPackage)

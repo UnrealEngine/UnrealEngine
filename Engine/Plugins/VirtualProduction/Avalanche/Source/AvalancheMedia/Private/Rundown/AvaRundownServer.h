@@ -6,6 +6,7 @@
 #include "MessageEndpoint.h"
 #include "Playback/AvaPlaybackManager.h"
 #include "Rundown/AvaRundown.h"
+#include "Rundown/AvaRundownManagedInstanceHandle.h"
 #include "Rundown/AvaRundownMessages.h"
 #include "Rundown/IAvaRundownServer.h"
 #include "UObject/SoftObjectPath.h"
@@ -327,7 +328,7 @@ private:
 	{
 		/** PageId of the current managed ava asset. */
 		int32 ManagedPageId = FAvaRundownPage::InvalidPageId;
-		TSharedPtr<FAvaRundownManagedInstance> ManagedInstance;
+		FAvaRundownManagedInstanceHandles ManagedHandles;
 
 		virtual ~FEditCommandContext() override;
 

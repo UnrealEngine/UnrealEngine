@@ -1950,6 +1950,94 @@ void UAvaRundown::OnParentWordBeginTearDown()
 	PagePlayers.Reset();
 }
 
+namespace UE::AvaMedia::Rundown::Private
+{
+	/**
+	 * Build an RC Values object with the given controller event ids.
+	 * This will be used to push an "controller events" RC update with only those controllers.
+	 * 
+	 * @param InRcItemIds List of controllers to be part of this update.
+	 * @param InPageValues Page Values, in case the controllers have values "payload" for this event.
+	 * @return Shared object with the controller values that can be pushed in the RC update command.
+	 */
+	TSharedRef<FAvaPlayableRemoteControlValues> MakeControllerEvents(TConstArrayView<FGuid> InRcItemIds, const FAvaPlayableRemoteControlValues& InPageValues)
+	{
+		// Build the RC values with the events
+		TSharedRef<FAvaPlayableRemoteControlValues> ControllerEvents = MakeShared<FAvaPlayableRemoteControlValues>();
+
+		for (const FGuid& ItemId : InRcItemIds)
+		{
+			// If the controller has payload in the page, we can push it.
+			if (const FAvaPlayableRemoteControlValue* ControllerValue = InPageValues.GetControllerValue(ItemId))
+			{
+				ControllerEvents->SetControllerValue(ItemId, *ControllerValue);
+			}
+			else
+			{
+				// Push empty value, in case of stateless controller.
+				ControllerEvents->SetControllerValue(ItemId, FAvaPlayableRemoteControlValue()); 
+			}
+		}
+
+		return ControllerEvents;
+	}
+}
+
+bool UAvaRundown::PushRuntimeRemoteControlEvents(TConstArrayView<FGuid> InRcItemIds, int32 InPageId, bool bInPushToProgram, bool bInPushToPreview, FName InPreviewChannelName)
+{
+	const FAvaRundownPage& Page = GetPage(InPageId);
+	if (!Page.IsValidPage())
+	{
+		return false;
+	}
+
+	bool bValuesPushed = false;
+	TSharedPtr<FAvaPlayableRemoteControlValues> ControllerEvents;
+
+	for (const UAvaRundownPagePlayer* PagePlayer : PagePlayers)
+	{
+		if (PagePlayer->PageId != InPageId)
+		{
+			continue;
+		}
+
+		if (PagePlayer->bIsPreview)
+		{
+			// Filter on preview channel if provided.
+			if (!bInPushToPreview || (!InPreviewChannelName.IsNone() && PagePlayer->ChannelFName != InPreviewChannelName))
+			{
+				continue;
+			}
+		}
+		else
+		{
+			if (!bInPushToProgram)
+			{
+				continue;
+			}
+		}
+
+		// Build the controller events update for the page (only once for all players).
+		if (!ControllerEvents.IsValid())
+		{
+			using namespace UE::AvaMedia::Rundown::Private;
+			ControllerEvents = MakeControllerEvents(InRcItemIds, Page.GetRemoteControlValues());
+		}
+
+		for (int32 InstanceIndex = 0; InstanceIndex < PagePlayer->GetNumInstancePlayers(); ++InstanceIndex)
+		{
+			if (UAvaPlaybackGraph* Playback = PagePlayer->GetPlayback(InstanceIndex))
+			{
+				constexpr EAvaPlayableRCUpdateFlags UpdateFlags = EAvaPlayableRCUpdateFlags::ExecuteControllerBehaviors | EAvaPlayableRCUpdateFlags::ControllerValuesAsEvents;
+				Playback->PushRemoteControlValues(PagePlayer->GetSourceAssetPath(InstanceIndex), PagePlayer->ChannelName, ControllerEvents.ToSharedRef(), UpdateFlags);
+			}
+		}
+		bValuesPushed = true;
+	}
+	return bValuesPushed;
+}
+
+
 bool UAvaRundown::PushRuntimeRemoteControlValues(int32 InPageId, bool bInIsPreview, const FName& InPreviewChannelName) const
 {
 	const FAvaRundownPage& Page = GetPage(InPageId);
@@ -1999,7 +2087,7 @@ void UAvaRundown::NotifyPageRemoteControlValueChanged(int32 InPageId, EAvaPlayab
 		// For now, potentially pushing all values multiple time (per frame) is mitigated by the
 		// optimization in FAvaRemoteControlUtils::SetValueOfEntity that
 		// will only set the value of the entity if it changed.
-		PushRuntimeRemoteControlValues(InPageId, true);
+		PushRuntimeRemoteControlValues(InPageId, /*bInIsPreview*/ true);
 	}
 	OnPagesChanged.Broadcast(this, GetPage(InPageId), EAvaRundownPageChanges::RemoteControlValues);
 }

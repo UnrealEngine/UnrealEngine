@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Misc/NotifyHook.h"
+#include "Rundown/AvaRundownManagedInstanceHandle.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/SCompoundWidget.h"
 
@@ -103,7 +104,7 @@ private:
 	
 	TArray<TUniquePtr<FPropertyRowGeneratorWrapper>> PropertyRowGenerators;
 
-	TArray<TSharedPtr<FAvaRundownManagedInstance>> ManagedInstances;
+	FAvaRundownManagedInstanceHandles ManagedHandles;
 	
 	TSharedPtr<SListView<FAvaRundownRCControllerItemPtr>> ControllerContainer;
 	

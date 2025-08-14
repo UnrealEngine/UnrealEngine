@@ -3,14 +3,22 @@
 #pragma once
 
 #include "Rundown/AvaRundownManagedInstance.h"
+#include "Rundown/AvaRundownManagedInstanceHandle.h"
 
 class IAvaMediaSyncProvider;
+class UAvaRundown;
 class UPackage;
+struct FAvaRundownPage;
 
 /**
  * Cache for the managed Motion Design instances.
  *
- * This is LRU cache. 
+ * This is LRU cache.
+ *
+ * Todo: This needs to be refactored as a pool instead.
+ * A managed asset instance is needed for each page that is edited. Since rundown editor and server
+ * can edit different pages (of the same template), it needs more than one instance and it needs to be
+ * tied to the rundown (for RC event routing).
  */
 class AVALANCHEMEDIA_API FAvaRundownManagedInstanceCache
 {
@@ -68,6 +76,25 @@ public:
 	 */
 	void FinishPendingActions();
 
+	/**
+	 * Utility function to get all the managed instances for a given page, including all sub-pages in case of a combo page. 
+	 * @param InRundown Rundown owning the current page.
+	 * @param InPage Page to get the assets from.
+	 * @return managed asset instances for the given page.
+	 */
+	TArray<TSharedPtr<FAvaRundownManagedInstance>> GetManagedInstancesForPage(const UAvaRundown* InRundown, const FAvaRundownPage& InPage);
+
+	/**
+	 * Utility function to acquire all the managed instances for a given page, including all sub-pages in case of a combo page.
+	 * This will register the given rundown page for controller events routing in the managed instances (potentially overriding
+	 * previous rundown or page).
+	 * 
+	 * @param InRundown Rundown owning the current page.
+	 * @param InPage Page to get the assets from.
+	 * @return managed asset instances for the given page.
+	 */
+	FAvaRundownManagedInstanceHandles GetManagedHandlesForPage(UAvaRundown* InRundown, const FAvaRundownPage& InPage);
+	
 private:
 	void RemovePendingInvalidatedPaths();
 	void RemoveEntry(const FSoftObjectPath& InAssetPath);

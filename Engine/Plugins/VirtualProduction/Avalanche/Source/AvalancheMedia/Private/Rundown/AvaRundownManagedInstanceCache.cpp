@@ -5,10 +5,9 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AvaMediaSettings.h"
-#include "Engine/Engine.h"
-#include "Engine/World.h"
 #include "IAvaMediaModule.h"
 #include "Playback/AvaPlaybackUtils.h"
+#include "Rundown/AvaRundown.h"
 #include "Rundown/AvaRundownManagedInstanceLevel.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
@@ -122,6 +121,24 @@ void FAvaRundownManagedInstanceCache::Flush()
 	{
 		return (InManagedInstance.GetSharedReferenceCount() <= 1) ? true : false;
 	}, false);
+	
+	// Dump post-flush remaining assets to help diagnose which editor keeps the asset alive.
+	// Since the cache is shared with all editors (currently), assets can still remain if used by other playlist editors/servers.
+	if (UE_LOG_ACTIVE(LogAvaRundown, Verbose))
+	{
+		if (Instances.Num() > 0)
+		{
+			UE_LOG(LogAvaRundown, Verbose, TEXT("Managed Instance Cache: Assets remaining in cache after flush:"));
+			for (TPair<FSoftObjectPath, TSharedPtr<FAvaRundownManagedInstance>>& Entry : Instances)
+			{
+				UE_LOG(LogAvaRundown, Verbose, TEXT("- Asset: \"%s\" RefCount: %d"), *Entry.Key.ToString(), Entry.Value.GetSharedReferenceCount());
+			}
+		}
+		else
+		{
+			UE_LOG(LogAvaRundown, Verbose, TEXT("Managed Instance Cache: No Assets remaining in cache after flush."));
+		}
+	}
 }
 
 void FAvaRundownManagedInstanceCache::TrimCache()
@@ -141,6 +158,29 @@ void FAvaRundownManagedInstanceCache::TrimCache()
 void FAvaRundownManagedInstanceCache::FinishPendingActions()
 {
 	RemovePendingInvalidatedPaths();
+}
+
+TArray<TSharedPtr<FAvaRundownManagedInstance>> FAvaRundownManagedInstanceCache::GetManagedInstancesForPage(const UAvaRundown* InRundown, const FAvaRundownPage& InPage)
+{
+	const TArray<FSoftObjectPath> AssetPaths = InPage.GetAssetPaths(InRundown);
+	
+	TArray<TSharedPtr<FAvaRundownManagedInstance>> OutInstances;
+	OutInstances.Reserve(AssetPaths.Num());
+	
+	for (const FSoftObjectPath& AssetPath : AssetPaths)
+	{		
+		if (TSharedPtr<FAvaRundownManagedInstance> Instance = GetOrLoadInstance(AssetPath))
+		{
+			OutInstances.Add(Instance);
+		}
+	}
+
+	return OutInstances;
+}
+
+FAvaRundownManagedInstanceHandles FAvaRundownManagedInstanceCache::GetManagedHandlesForPage(UAvaRundown* InRundown, const FAvaRundownPage& InPage)
+{
+	return FAvaRundownManagedInstanceHandles(GetManagedInstancesForPage(InRundown, InPage), InRundown, InPage.GetPageId());
 }
 
 void FAvaRundownManagedInstanceCache::RemovePendingInvalidatedPaths()

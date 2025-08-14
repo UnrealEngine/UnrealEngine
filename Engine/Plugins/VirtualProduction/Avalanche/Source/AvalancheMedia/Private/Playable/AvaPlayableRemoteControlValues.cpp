@@ -3,13 +3,14 @@
 #include "Playable/AvaPlayableRemoteControlValues.h"
 
 #include "AvaMediaSerializationUtils.h"
-#include "IAvaMediaModule.h"
+#include "Controller/RCStatelessEventController.h"
 #include "Dom/JsonObject.h"
+#include "IAvaMediaModule.h"
 #include "Misc/PackageName.h"
 #include "Playable/AvaPlayableRemoteControl.h"
 #include "Playable/AvaPlayableRemoteControlValuesPrivate.h"
-#include "RCVirtualProperty.h"
 #include "Playable/AvaPlayableSettings.h"
+#include "RCVirtualProperty.h"
 #include "Serialization/CustomVersion.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -240,8 +241,14 @@ void FAvaPlayableRemoteControlValues::CopyFrom(const URemoteControlPreset* InRem
 		TArray<URCVirtualPropertyBase*> Controllers = InRemoteControlPreset->GetControllers();
 		for (URCVirtualPropertyBase* Controller : Controllers)
 		{
+			// Skip ignored controllers
+			if (ShouldIgnoreController(Controller))
+			{
+				continue;
+			}
+
 			const EAvaPlayableRemoteControlResult Result = GetValueOfController(Controller, ValueAsString);
-	
+
 			if (Failed(Result))
 			{
 				UE_LOG(LogAvaPlayableRemoteControl, Error,
@@ -249,7 +256,7 @@ void FAvaPlayableRemoteControlValues::CopyFrom(const URemoteControlPreset* InRem
 					*Controller->DisplayName.ToString(), *Controller->Id.ToString(), *InRemoteControlPreset->GetName(), *EnumToString(Result));
 				continue;
 			}
-			
+
 			ControllerValues.Add(Controller->Id, FAvaPlayableRemoteControlValue(ValueAsString, bInIsDefault));
 		}
 	}
@@ -513,4 +520,11 @@ bool FAvaPlayableRemoteControlValues::ShouldIgnoreController(const URCVirtualPro
 		}
 	}
 	return false;
+}
+
+bool FAvaPlayableRemoteControlValues::IsRuntimeEventController(const URCVirtualPropertyBase* InController)
+{
+	// For now, we only consider the "stateless" event controllers.
+	// todo: event controllers with a payload.
+	return FRCStatelessEventController::IsStatelessEventController(InController);
 }

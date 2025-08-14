@@ -199,4 +199,10 @@ struct AVALANCHEMEDIA_API FAvaPlayableRemoteControlValues
 	 * @return true if the controller should be ignored.
 	 */
 	static bool ShouldIgnoreController(const URCVirtualPropertyBase* InController);
+
+	/**
+	 * Utility function to determine if a controller is considered an "event" controller, i.e.
+	 * it doesn't carry a value to be used to set or restore state, but rather is runtime event based.
+	 */
+	static bool IsRuntimeEventController(const URCVirtualPropertyBase* InController);
 };

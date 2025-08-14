@@ -1373,29 +1373,34 @@ void FAvaRundownServer::HandleGetPageDetails(const FAvaRundownGetPageDetails& In
 	
 	if (InMessage.bLoadRemoteControlPreset)
 	{
-		FAvaRundownManagedInstanceCache& ManagedInstanceCache = IAvaMediaModule::Get().GetManagedInstanceCache();
-		const TSharedPtr<FAvaRundownManagedInstance> ManagedInstance
-			= ManagedInstanceCache.GetOrLoadInstance(Page.GetAssetPath(Rundown));
+		const TArray<FSoftObjectPath> AssetPaths = Page.GetAssetPaths(Rundown);
 		
-		if (ManagedInstance.IsValid())
+		FAvaRundownManagedInstanceCache& ManagedInstanceCache = IAvaMediaModule::Get().GetManagedInstanceCache();
+
+		FAvaRundownManagedInstanceHandles ManagedHandles = ManagedInstanceCache.GetManagedHandlesForPage(Rundown, Page);
+
+		if (!ManagedHandles.IsEmpty())
 		{
 			EditCommandContext.SaveCurrentRemoteControlPresetToPage(true);
 
-			// Applying the controller values can break the WYSIWYG of the editor,
-			// in case multiple controllers set the same exposed entity with different values.
-			// There is no guaranty that the controller actions are self consistent.
-			// To avoid this issue, we apply the controllers first, and then
-			// restore the entity values in a second pass.
+			for (const TSharedPtr<FAvaRundownManagedInstance>& ManagedInstance : ManagedHandles.Instances)
+			{
+				// Applying the controller values can break the WYSIWYG of the editor,
+				// in case multiple controllers set the same exposed entity with different values.
+				// There is no guaranty that the controller actions are self consistent.
+				// To avoid this issue, we apply the controllers first, and then
+				// restore the entity values in a second pass.
 			
-			Page.GetRemoteControlValues().ApplyControllerValuesToRemoteControlPreset(ManagedInstance->GetRemoteControlPreset(), true);
-			Page.GetRemoteControlValues().ApplyEntityValuesToRemoteControlPreset(ManagedInstance->GetRemoteControlPreset());
+				Page.GetRemoteControlValues().ApplyControllerValuesToRemoteControlPreset(ManagedInstance->GetRemoteControlPreset(), true);
+				Page.GetRemoteControlValues().ApplyEntityValuesToRemoteControlPreset(ManagedInstance->GetRemoteControlPreset());
 
-			// Register the RC Preset to Remote Control module to make it available through WebRC.
-			FAvaRemoteControlUtils::RegisterRemoteControlPreset(ManagedInstance->GetRemoteControlPreset(), /*bInEnsureUniqueId*/ true);
+				// Register the RC Preset to Remote Control module to make it available through WebRC.
+				FAvaRemoteControlUtils::RegisterRemoteControlPreset(ManagedInstance->GetRemoteControlPreset(), /*bInEnsureUniqueId*/ true);
+			}
 
 			// Keep track of what is currently registered.
 			EditCommandContext.ManagedPageId = InMessage.PageId;
-			EditCommandContext.ManagedInstance = ManagedInstance;
+			EditCommandContext.ManagedHandles = MoveTemp(ManagedHandles);
 		}
 	}
 	
@@ -1404,10 +1409,23 @@ void FAvaRundownServer::HandleGetPageDetails(const FAvaRundownGetPageDetails& In
 	ReplyMessage->Rundown = InMessage.Rundown;
 	ReplyMessage->PageInfo = UE::AvaRundownServer::Private::GetPageInfo(Rundown, Page);
 	ReplyMessage->RemoteControlValues = Page.GetRemoteControlValues();
-	if (InMessage.bLoadRemoteControlPreset && EditCommandContext.ManagedInstance.IsValid() && EditCommandContext.ManagedInstance->GetRemoteControlPreset())
+	
+	if (InMessage.bLoadRemoteControlPreset)
 	{
-		ReplyMessage->RemoteControlPresetName = EditCommandContext.ManagedInstance->GetRemoteControlPreset()->GetPresetName().ToString();
-		ReplyMessage->RemoteControlPresetId = EditCommandContext.ManagedInstance->GetRemoteControlPreset()->GetPresetId().ToString();
+		ReplyMessage->RemoteControlPresetNames.Reserve(EditCommandContext.ManagedHandles.Num());
+		ReplyMessage->RemoteControlPresetIds.Reserve(EditCommandContext.ManagedHandles.Num());
+
+		for (const TSharedPtr<FAvaRundownManagedInstance>& ManagedInstance : EditCommandContext.ManagedHandles.Instances)
+		{
+			if (ManagedInstance->GetRemoteControlPreset())
+			{
+				ReplyMessage->RemoteControlPresetNames.Add(ManagedInstance->GetRemoteControlPreset()->GetPresetName().ToString());
+				ReplyMessage->RemoteControlPresetIds.Add(ManagedInstance->GetRemoteControlPreset()->GetPresetId().ToString());
+			}
+		}
+
+		ReplyMessage->RemoteControlPresetName = !ReplyMessage->RemoteControlPresetNames.IsEmpty() ? ReplyMessage->RemoteControlPresetNames[0] : FString();
+		ReplyMessage->RemoteControlPresetId = !ReplyMessage->RemoteControlPresetIds.IsEmpty() ? ReplyMessage->RemoteControlPresetIds[0] : FString();
 	}
 	SendResponse(ReplyMessage, InContext->GetSender());
 }
@@ -1491,7 +1509,7 @@ void FAvaRundownServer::HandleUpdatePageFromRCP(const FAvaRundownUpdatePageFromR
 	if (InMessage.bUnregister)
 	{
 		EditCommandContext.ManagedPageId = FAvaRundownPage::InvalidPageId;
-		EditCommandContext.ManagedInstance.Reset();
+		EditCommandContext.ManagedHandles.Reset();
 	}
 	SendMessage(InContext->GetSender(), InMessage.RequestId, ELogVerbosity::Log, TEXT("\"UpdatePageFromRCP\" Ok."));
 }
@@ -3045,24 +3063,17 @@ void FAvaRundownServer::FEditCommandContext::SetCurrentRundown(const TSharedPtr<
 
 void FAvaRundownServer::FEditCommandContext::SaveCurrentRemoteControlPresetToPage(bool bInUnregister)
 {
-	if (!ManagedInstance.IsValid() || !ManagedInstance->GetRemoteControlPreset())
-	{
-		return;
-	}
-
-	// Check if the RCP was registered.
-	IRemoteControlModule& RemoteControlModule = IRemoteControlModule::Get();
-	const FName CurrentPresetName = ManagedInstance->GetRemoteControlPreset()->GetPresetName();
-	const URemoteControlPreset* ResolvedPreset = RemoteControlModule.ResolvePreset(CurrentPresetName);
-	if (ResolvedPreset != ManagedInstance->GetRemoteControlPreset())
+	if (ManagedHandles.IsEmpty())
 	{
 		return;
 	}
 
 	if (bInUnregister)
 	{
-		// Unregister from RC module.
-		RemoteControlModule.UnregisterEmbeddedPreset(CurrentPresetName);
+		for (const TSharedPtr<FAvaRundownManagedInstance>& ManagedInstance : ManagedHandles.Instances)
+		{
+			FAvaRemoteControlUtils::UnregisterRemoteControlPreset(ManagedInstance->GetRemoteControlPreset());
+		}
 	}
 
 	UAvaRundown* CurrentRundown = GetCurrentRundown();
@@ -3081,7 +3092,16 @@ void FAvaRundownServer::FEditCommandContext::SaveCurrentRemoteControlPresetToPag
 
 	constexpr bool bIsDefault = false;
 	FAvaPlayableRemoteControlValues NewValues;
-	NewValues.CopyFrom(ManagedInstance->GetRemoteControlPreset(), bIsDefault);
+	
+	for (const TSharedPtr<FAvaRundownManagedInstance>& ManagedInstance : ManagedHandles.Instances)
+	{
+		if (ManagedInstance->GetRemoteControlPreset())
+		{
+			FAvaPlayableRemoteControlValues Values;
+			Values.CopyFrom(ManagedInstance->GetRemoteControlPreset(), bIsDefault);
+			NewValues.Merge(Values);
+		}
+	}
 
 	// UpdateRemoteControlValues does half the job by ensuring that missing values are added and
 	// extra values are removed. But it doesn't change existing values.
