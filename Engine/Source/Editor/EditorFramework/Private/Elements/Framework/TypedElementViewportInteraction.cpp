@@ -167,6 +167,17 @@ bool FTypedElementViewportInteractionCustomization::GetFocusBounds(const TTypedE
 	return InElementWorldHandle.GetBounds(OutBounds);
 }
 
+bool FTypedElementViewportInteractionCustomization::GetScaleForGizmo(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, FVector& OutScale)
+{
+	FTransform WorldTransform;
+	if (InElementWorldHandle.GetWorldTransform(WorldTransform))
+	{
+		OutScale = WorldTransform.GetScale3D();
+		return true;
+	}
+
+	return false;
+}
 
 void UTypedElementViewportInteraction::BeginGizmoManipulation(FTypedElementListConstRef InElementsToMove, const UE::Widget::EWidgetMode InWidgetMode)
 {
@@ -276,6 +287,37 @@ bool UTypedElementViewportInteraction::GetFocusBounds(FTypedElementListConstRef 
 
 	OutBounds = TotalBounds;
 	return bAnyHaveBounds;
+}
+
+bool UTypedElementViewportInteraction::GetScaleForGizmo(FTypedElementListConstRef InElements, FVector& OutScale)
+{
+	bool bHasAnyScale = false;
+	FVector CombinedScale(ForceInitToZero);
+	InElements->ForEachElementHandle([this, &CombinedScale, &bHasAnyScale](const FTypedElementHandle& InElementToMove)
+	{
+		FTypedElementViewportInteractionElement ViewportInteractionElement = ResolveViewportInteractionElement(InElementToMove);
+		if (ViewportInteractionElement)
+		{
+			FVector ElementScale;
+			if (ViewportInteractionElement.GetScaleForGizmo(ElementScale))
+			{
+				if (!bHasAnyScale)
+				{
+					CombinedScale = ElementScale;
+				}
+				else
+				{
+					CombinedScale = FVector::Max(CombinedScale, ElementScale);
+				}
+
+				bHasAnyScale = true;
+			}
+		}
+		return true;
+	});
+
+	OutScale = CombinedScale;
+	return bHasAnyScale;
 }
 
 FTypedElementViewportInteractionElement UTypedElementViewportInteraction::ResolveViewportInteractionElement(const FTypedElementHandle& InElementHandle) const

@@ -134,6 +134,25 @@ bool FComponentElementEditorViewportInteractionCustomization::GetFocusBounds(con
 	return false;
 }
 
+bool FComponentElementEditorViewportInteractionCustomization::GetScaleForGizmo(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, FVector& OutScale)
+{
+	if (UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandle(InElementWorldHandle))
+	{
+		if (const UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
+		{
+			if (!PrimitiveComponent->IsRegistered())
+			{
+				return false;
+			}
+
+			OutScale = PrimitiveComponent->GetComponentScale();
+			return true;
+		}
+	}
+
+	return false;
+}
+
 void FComponentElementEditorViewportInteractionCustomization::ApplyDeltaToComponent(USceneComponent* InComponent, const bool InIsDelta, const FVector* InDeltaTranslationPtr, const FRotator* InDeltaRotationPtr, const FVector* InDeltaScalePtr, const FVector& InPivotLocation, const FInputDeviceState& InInputState)
 {
 	if (GEditor->IsDeltaModificationEnabled())
