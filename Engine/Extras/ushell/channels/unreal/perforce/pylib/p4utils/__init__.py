@@ -30,6 +30,19 @@ def get_p4_set(prop_name):
     return p4_set_result.get(prop_name, None)
 
 #-------------------------------------------------------------------------------
+def determine_server(info=None):
+    if not info:
+        info = P4.info().run()
+
+    ret = "perforce:1666"
+    for key in ("changeServer", "proxyAddress", "serverAddress"):
+        if key in info:
+            ret = getattr(info, key)
+            break
+
+    return ret
+
+#-------------------------------------------------------------------------------
 def login():
     try:
         detail = P4.login(s=True).run()

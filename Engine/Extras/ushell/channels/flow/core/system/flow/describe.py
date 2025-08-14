@@ -7,7 +7,7 @@ class Tool(object):
     class _Bundle(object):
         def __init__(self):                       self._payloads = []; self._bin_paths = []
         def platform(self, platform):             self._platform = platform
-        def bin(self, bin_path):                  self._bin_paths.append(bin_path)
+        def bin(self, bin_path, *, alias=None):   self._bin_paths.append((bin_path, alias))
         def sha1(self, sha1):                     self._sha1 = sha1
         def payload(self, url, *, filetype=None): self._payloads.append((url, filetype))
 
@@ -28,7 +28,7 @@ class Tool(object):
     def root_dir(self, root_dir):             self._root_dir = root_dir
     def payload(self, url, *, filetype=None): self.bundle().payload(url, filetype=filetype)
     def platform(self, platform):             self.bundle().platform(platform)
-    def bin(self, bin_path):                  self.bundle().bin(bin_path)
+    def bin(self, bin_path, *, alias=None):   self.bundle().bin(bin_path, alias=alias)
     def sha1(self, sha1):                     self.bundle().sha1(sha1)
 
     # Implemented elsewhere.

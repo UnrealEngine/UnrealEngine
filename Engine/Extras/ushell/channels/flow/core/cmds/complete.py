@@ -6,17 +6,6 @@ import flow.cmd
 import importlib.util as imputil
 
 #-------------------------------------------------------------------------------
-def _set_title_inner(t, s):
-    print("\x1b]2;", t, " - ushell", s, sep="", file=sys.stdout)
-
-if os.name == "nt":
-    def _set_title(t):
-        _set_title_inner(t, "\x1b\x5c")
-else:
-    def _set_title(t):
-        _set_title_inner(t, "\x07")
-
-#-------------------------------------------------------------------------------
 def _reply(line):   sys.stdout.write(line + "\n")
 def _reply_ok():    sys.stdout.write("\x01\n")
 def _reply_error(): sys.stdout.write("\x02\n")
@@ -48,7 +37,9 @@ def _get_prompt(system, line_iter, reply):
 
     if title := (os.getenv("FLOW_TITLE") or getattr(context, "TITLE", None)):
         title = expand_tags(title)
-        _set_title(title)
+        print(f"\x1b]0;{title} - ushell\x07", file=sys.stderr)
+
+    print("\x1b[0 q", file=sys.stderr) # cursor reset
 
     for line in line_iter:
         line = expand_tags(line)

@@ -145,7 +145,7 @@ class _Tool(_FlowObject):
         return self._data["version"]
 
     def get_bin_paths(self):
-        return self._data["bin_paths"]
+        return tuple(x[0] for x in self._data["bin_paths"])
 
 
 

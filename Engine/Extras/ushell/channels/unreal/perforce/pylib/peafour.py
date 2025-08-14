@@ -14,9 +14,12 @@ class _P4Result(object):
         super().__setattr__("_result", result)
 
     def __str__(self):                 return str(self._result)
-    def __contains__(self, key):       return (key in self._result) or (key + "0" in self._result)
     def as_dict(self):                 return {k.decode():v.decode() for k,v in self._result.items()}
     def __setattr__(self, key, value): self._result[key.encode()] = str(value).encode()
+
+    def __contains__(self, key):
+        key = key.encode()
+        return (key in self._result) or (key + b"0" in self._result)
 
     def __getattr__(self, key):
         if (key + "0").encode() in self._result:

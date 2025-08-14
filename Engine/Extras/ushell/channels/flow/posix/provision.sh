@@ -66,26 +66,48 @@ function _check_version()
     cat << EOF | $1 -EsSB
 import sys
 vi = sys.version_info
-raise SystemExit(vi.major != ${py_ver_maj} or vi.minor != ${py_ver_min})
+raise SystemExit(vi.major != ${py_ver_maj} or vi.minor < ${py_ver_min})
 EOF
     return $?
+}
+
+function _check_bin()
+{
+    if ! command -v $1; then
+        return 1
+    fi
+
+    if ! _check_version $1; then
+        return 1
+    fi
+
+    return 0
 }
 
 function _bin_select()
 {
     py_bin=
-    for candidate in "$@"; do
-        if ! command -v $candidate; then
-            continue
-        fi
 
-        if ! _check_version $candidate; then
+    if command -v uv; then
+        for candidate in `uv python find --no-project`; do
+            if ! _check_bin $candidate; then
+                continue
+            fi
+
+            py_bin=$candidate
+            return 0
+        done
+    fi
+
+    for candidate in "$@"; do
+        if ! _check_bin $candidate; then
             continue
         fi
 
         py_bin=$candidate
         return 0
     done
+
     return 1
 }
 
@@ -100,10 +122,11 @@ _bin_select \
     python
 
 if [ -z "$py_bin" ]; then
-    _error "No suitable binary found that is $py_ver"
+    _error "No suitable binary found that is $py_ver (or better)"
     echo ""
     echo "Examples to install Python $py_ver:"
     echo ""
+    echo "       uv: uv python install python$py_ver"
     echo "   Ubuntu: apt install python$py_ver"
     echo "      Mac: brew install python@$py_ver"
     echo ""

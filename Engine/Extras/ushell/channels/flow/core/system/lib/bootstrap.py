@@ -270,7 +270,7 @@ def _install_tool(name, tool, cleaner):
 
     tool_double = f"{name}-{tool._version}/"
     tool_dir = "../tools/" + tool_double
-    manifest_path = tool_dir + "manifest.1.flow"
+    manifest_path = tool_dir + "manifest.2.flow"
     _log.write("Installing tool", tool_double)
 
     # If the tool exists then reuse the cached manifest
@@ -317,12 +317,12 @@ def _install_tool(name, tool, cleaner):
     for bundle in manifest["bundles"].values():
         if not bundle["enabled"]:
             continue
-        for bin_path in bundle["bin_paths"]:
+        for bin_path, alias in bundle["bin_paths"]:
             if not os.path.exists(tool_dir + bin_path):
                 _log.write(f"Unable to find '{bin_path}' in '{tool_dir}'")
                 continue
 
-            bin_paths.add(bin_path)
+            bin_paths.add((bin_path, alias))
 
             # Confirm we have a binary that is executable.
             if os.name == "nt":
@@ -476,10 +476,10 @@ def _create_shims(manifest):
             version = tool["version"]
             bin_paths = tool["bin_paths"]
             tool_dir = tool_root + tool["double"] + "/"
-            for bin_path in bin_paths:
-                name = os.path.basename(bin_path)
+            for bin_path, alias in bin_paths:
                 tool_path = tool_dir + bin_path
                 if os.path.isfile(tool_path):
+                    name = os.path.basename(alias or bin_path)
                     builder.create_shim(name, tool_path)
                 else:
                     _log.write("Binary not found;", tool_path)
