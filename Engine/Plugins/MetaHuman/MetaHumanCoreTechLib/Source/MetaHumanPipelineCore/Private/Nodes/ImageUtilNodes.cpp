@@ -545,7 +545,7 @@ bool FDepthLoadNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 
 				if (ImageWrapper.IsValid() && ImageWrapper->SetCompressed(RawFileData.GetData(), RawFileData.Num()))
 				{
-					if (ImageWrapper->GetBitDepth() == 32 && ImageWrapper->GetFormat() == ERGBFormat::GrayF)
+					if (ImageWrapper->GetFormat() == ERGBFormat::GrayF)
 					{
 						FDepthDataType Output;
 

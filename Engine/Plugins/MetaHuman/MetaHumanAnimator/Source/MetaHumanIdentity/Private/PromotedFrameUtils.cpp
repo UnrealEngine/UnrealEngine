@@ -113,7 +113,7 @@ UTexture2D* UPromotedFrameUtils::GetDepthTextureFromFile(const FString& InFilePa
 		TSharedPtr<IImageWrapper> ImageWrapper = ImageWrapperModule.CreateImageWrapper(EImageFormat::EXR);
 		if (ImageWrapper.IsValid() && ImageWrapper->SetCompressed(RawFileData.GetData(), RawFileData.Num()))
 		{
-			if (ImageWrapper->GetBitDepth() == 32 && ImageWrapper->GetFormat() == ERGBFormat::GrayF)
+			if (ImageWrapper->GetFormat() == ERGBFormat::GrayF)
 			{
 				TArray<uint8> IntData;
 				if (ImageWrapper->GetRaw(ERGBFormat::GrayF, 32, IntData))

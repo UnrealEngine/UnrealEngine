@@ -2394,7 +2394,7 @@ bool UMetaHumanIdentityFace::SetConformerDepthInputData(const UMetaHumanIdentity
 
 							if (ImageWrapper.IsValid() && ImageWrapper->SetCompressed(ImageData.GetData(), ImageData.Num()))
 							{
-								if (ImageWrapper->GetBitDepth() == 32 && ImageWrapper->GetFormat() == ERGBFormat::GrayF)
+								if (ImageWrapper->GetFormat() == ERGBFormat::GrayF)
 								{
 									int32 Width = ImageWrapper->GetWidth();
 									int32 Height = ImageWrapper->GetHeight();
