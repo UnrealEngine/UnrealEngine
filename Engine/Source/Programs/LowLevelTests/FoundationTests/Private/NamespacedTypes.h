@@ -20,6 +20,25 @@ enum class ENamespacedEnum : uint8
     Three,
 };
 
+UENUM(BlueprintType)
+enum ENamespacedEnum2 : uint8
+{
+	One,
+	Two,
+	Three,
+};
+
+UENUM(BlueprintType)
+namespace ENamespacedEnum3
+{
+	enum Type : uint8
+	{
+		One,
+		Two,
+		Three,
+	};
+}
+
 inline uint32 GetTypeHash(ENamespacedEnum Value)
 {
     return ::GetTypeHash((uint8)Value);

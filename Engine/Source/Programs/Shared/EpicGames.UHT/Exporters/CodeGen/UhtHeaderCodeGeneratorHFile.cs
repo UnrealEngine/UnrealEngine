@@ -743,28 +743,32 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			if (enumObj.CppForm == UhtEnumCppForm.EnumClass)
 			{
 				builder.Append("\r\n");
-				builder.Append("enum class ").Append(enumObj.CppType);
-				if (enumObj.UnderlyingType != UhtEnumUnderlyingType.Unspecified)
+				enumObj.Namespace.AppendSingleLine(builder, (StringBuilder builder) =>
 				{
-					builder.Append(" : ").Append(enumObj.UnderlyingType.ToString().ToLower());
-				}
-				builder.Append(";\r\n");
+					builder.Append("enum class ").Append(enumObj.CppType);
+					if (enumObj.UnderlyingType != UhtEnumUnderlyingType.Unspecified)
+					{
+						builder.Append(" : ").Append(enumObj.UnderlyingType.ToString().ToLower());
+					}
+					builder.Append(';');
+				});
 
 				// Add TIsUEnumClass typetraits
-				builder.Append("template<> struct TIsUEnumClass<").Append(enumObj.CppType).Append("> { enum { Value = true }; };\r\n");
+				builder.Append("template<> struct TIsUEnumClass<").Append(enumObj.Namespace.FullSourceName).Append(enumObj.CppType).Append("> { enum { Value = true }; };\r\n");
 			}
 			else if (enumObj.CppForm == UhtEnumCppForm.Regular && enumObj.UnderlyingType != UhtEnumUnderlyingType.Unspecified)
 			{
 				builder.Append("\r\n");
-				builder.Append("enum ").Append(enumObj.CppType);
-				builder.Append(" : ").Append(enumObj.UnderlyingType.ToString().ToLower());
-				builder.Append(";\r\n");
+				enumObj.Namespace.AppendSingleLine(builder, (StringBuilder builder) =>
+				{
+					builder.Append("enum ").Append(enumObj.CppType).Append(" : ").Append(enumObj.UnderlyingType.ToString().ToLower()).Append(';');
+				});
 			}
 			else if (enumObj.CppForm == UhtEnumCppForm.Namespaced && enumObj.UnderlyingType != UhtEnumUnderlyingType.Unspecified)
 			{
 				string[] splitName = enumObj.CppType.Split("::");
 				builder.Append("\r\n");
-				builder.Append("namespace ").Append(splitName[0]).Append(" { enum ").Append(splitName[1]);
+				builder.Append("namespace ").Append(enumObj.Namespace.FullSourceName).Append(splitName[0]).Append(" { enum ").Append(splitName[1]);
 				builder.Append(" : ").Append(enumObj.UnderlyingType.ToString().ToLower());
 				builder.Append("; }\r\n");
 			}
@@ -774,11 +778,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				// Forward declare the StaticEnum<> specialization for enum classes
 				if (Module.Module.AlwaysExportEnums || enumObj.EnumExportFlags.HasAnyFlags(UhtEnumExportFlags.MinimalAPI))
 				{
-					builder.Append("template<> ").Append(Module.NonAttributedApi).Append("UEnum* StaticEnum<").Append(enumObj.CppType).Append(">();\r\n");
+					builder.Append("template<> ").Append(Module.NonAttributedApi).Append("UEnum* StaticEnum<").Append(enumObj.Namespace.FullSourceName).Append(enumObj.CppType).Append(">();\r\n");
 				}
 				else
 				{
-					builder.Append("template<> ").Append("UEnum* StaticEnum<").Append(enumObj.CppType).Append(">();\r\n");
+					builder.Append("template<> ").Append("UEnum* StaticEnum<").Append(enumObj.Namespace.FullSourceName).Append(enumObj.CppType).Append(">();\r\n");
 				}
 			}
 
