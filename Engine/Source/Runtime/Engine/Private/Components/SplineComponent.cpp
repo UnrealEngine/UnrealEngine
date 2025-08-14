@@ -1070,7 +1070,7 @@ void USplineComponent::AddSplinePointAtIndex(const FVector& Position, int32 Inde
 		
 		if (USplineMetadata* Metadata = GetSplinePointsMetadata())
 		{
-			Metadata->InsertPoint(InKey, Index, bClosedLoop);
+			Metadata->InsertPoint(Index, 0.5f, bClosedLoop);
 		}
 		
 		// Adjust subsequent points' input keys to make room for the value just added

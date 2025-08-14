@@ -2858,6 +2858,12 @@ void FSplineComponentVisualizer::SplitSegment(const FVector& InWorldPos, int32 I
 	SplineComp->SetScaleAtSplinePoint(SegmentSplitIndex, NewScale, false);
 	SplineComp->SetSplinePointType(SegmentSplitIndex, NewSplinePointType, false);
 
+	// Update metadata
+	if (USplineMetadata* SplineMetadata = SplineComp->GetSplinePointsMetadata())
+	{
+		SplineMetadata->UpdatePoint(SegmentSplitIndex, t, SplineComp->IsClosedLoop());
+	}
+	
 	// Set selection to new key
 	ChangeSelectionState(SegmentSplitIndex, false);
 
