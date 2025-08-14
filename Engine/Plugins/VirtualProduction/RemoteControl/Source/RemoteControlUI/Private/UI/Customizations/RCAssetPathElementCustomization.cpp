@@ -185,7 +185,11 @@ FReply FRCAssetPathElementCustomization::OnGetAssetFromSelectionClicked() const
 	PathString.FindLastChar('/', IndexOfLast);
 	if (IndexOfLast != INDEX_NONE)
 	{
-		PathString.RemoveAt(IndexOfLast, PathString.Len() - IndexOfLast);
+		if (IndexOfLast != (PathString.Len() - 1))
+		{
+			// Keep the slash
+			PathString.RemoveAt(IndexOfLast + 1, PathString.Len() - IndexOfLast - 1);
+		}
 	}
 	else
 	{
