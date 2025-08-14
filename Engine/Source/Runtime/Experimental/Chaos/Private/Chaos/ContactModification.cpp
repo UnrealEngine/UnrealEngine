@@ -60,6 +60,17 @@ namespace Chaos
 		return DeepestIdx;
 	}
 
+	bool FContactPairModifier::GetIsInitialContact() const
+	{
+		return Constraint->IsInitialContact();
+	}
+
+	void FContactPairModifier::SetIsInitialContact(bool bIsInitialContact) const
+	{
+		Constraint->SetModifierApplied();
+
+		Constraint->SetIsInitialContact(bIsInitialContact);
+	}
 
 	const FImplicitObject* FContactPairModifier::GetContactGeometry(int32 ParticleIdx)
 	{
