@@ -111,6 +111,14 @@ static FAutoConsoleVariableRef CVarNaniteStreamingMaxPageInstallsPerFrame(
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
+static int32 GNaniteStreamingNumRetries = 3;
+static FAutoConsoleVariableRef CVarNaniteStreamingNumRetries(
+	TEXT("r.Nanite.Streaming.NumRetries"),
+	GNaniteStreamingNumRetries,
+	TEXT("Number of times to retry an IO or DDC request on failure."),
+	ECVF_RenderThreadSafe
+);
+
 // Controls for dynamically adjusting quality (pixels per edge) when the streaming pool is being overcommitted.
 // This should be a rare condition in practice, but can happen when rendering scenes with lots of unique geometry at high resolutions.
 static float GNaniteStreamingQualityScaleMinPoolPercentage = 70.0f;
@@ -1096,17 +1104,30 @@ static const TCHAR* GetNaniteResourceName(const FResources& Resources)
 #endif
 }
 
-static void ValidateFixupChunk(const FFixupChunk& FixupChunk, const FResources& Resources)
+static bool VerifyFixupChunk(const FFixupChunk& FixupChunk, const FResources& Resources, bool bFatal)
 {
 	const bool bValid =	FixupChunk.Header.Magic == NANITE_FIXUP_MAGIC;
 	if (!bValid)
 	{
-		UE_LOG(LogNaniteStreaming, Error,
-			TEXT("Encountered a corrupt fixup chunk for resource (%s). Magic: %4X. This should never happen."),
-			GetNaniteResourceName(Resources),
-			FixupChunk.Header.Magic
-		);
+		if (bFatal)
+		{
+			UE_LOG(LogNaniteStreaming, Fatal,
+				TEXT("Encountered a corrupt fixup chunk for resource (%s). Magic: %4X. This should never happen."),
+				GetNaniteResourceName(Resources),
+				FixupChunk.Header.Magic
+			);
+		}
+		else
+		{
+			UE_LOG(LogNaniteStreaming, Error,
+				TEXT("Encountered a corrupt fixup chunk for resource (%s). Magic: %4X. This should never happen."),
+				GetNaniteResourceName(Resources),
+				FixupChunk.Header.Magic
+			);
+		}
+		
 	}
+	return bValid;
 }
 
 // Applies the fixups required to install/uninstall a page.
@@ -1116,7 +1137,7 @@ void FStreamingManager::ApplyFixups( const FFixupChunk& FixupChunk, const FResou
 	LLM_SCOPE_BYTAG(Nanite);
 	SCOPE_CYCLE_COUNTER(STAT_NaniteStreaming_ApplyFixup);
 
-	ValidateFixupChunk(FixupChunk, Resources);
+	VerifyFixupChunk(FixupChunk, Resources, true);
 
 	const uint32 RuntimeResourceID = Resources.RuntimeResourceID;
 	const uint32 HierarchyOffset = Resources.HierarchyOffset;
@@ -1449,16 +1470,16 @@ void FStreamingManager::UninstallAllResidentPages(uint32 NumStreamingPages)
 	} while (NumRemaining > 0u);
 }
 
-void FStreamingManager::InstallReadyPages( uint32 NumReadyPages )
+void FStreamingManager::InstallReadyPages( uint32 NumReadyOrSkippedPages )
 {
 	LLM_SCOPE_BYTAG(Nanite);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStreamingManager::InstallReadyPages);
 	SCOPE_CYCLE_COUNTER(STAT_NaniteStreaming_InstallReadyPages);
 
-	if (NumReadyPages == 0)
+	if (NumReadyOrSkippedPages == 0)
 		return;
 
-	UE_LOG(LogNaniteStreaming, Verbose, TEXT("InstallReadyPages: %u"), NumReadyPages);
+	UE_LOG(LogNaniteStreaming, Verbose, TEXT("InstallReadyPages: %u"), NumReadyOrSkippedPages);
 
 	const uint32 StartPendingPageIndex = ( NextPendingPageIndex + MaxPendingPages - NumPendingPages ) % MaxPendingPages;
 
@@ -1475,7 +1496,7 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyPages )
 #endif
 
 	TArray<FUploadTask> UploadTasks;
-	UploadTasks.Reserve(NumReadyPages);
+	UploadTasks.Reserve(NumReadyOrSkippedPages);
 
 	// Install ready pages
 	// To make fixup handling simpler, installs and uninstalls are always executed serially on the CPU.
@@ -1486,7 +1507,7 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyPages )
 	// Forbid any writes to the page until that write has happened.
 	TMap<uint32, uint32> GPUPageToLastPendingPageIndex;
 	TSet<uint32> NoWriteGPUPages;	// Ignore writes to GPU pages before they are written
-	for (uint32 i = 0; i < NumReadyPages; i++)
+	for (uint32 i = 0; i < NumReadyOrSkippedPages; i++)
 	{
 		const uint32 PendingPageIndex = (StartPendingPageIndex + i) % MaxPendingPages;
 		const FPendingPage& PendingPage = PendingPages[PendingPageIndex];
@@ -1507,7 +1528,7 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyPages )
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(InstallReadyPages);
 		uint32 NumInstalledPages = 0;
-		for (uint32 LocalPageIndex = 0; LocalPageIndex < NumReadyPages; LocalPageIndex++)
+		for (uint32 LocalPageIndex = 0; LocalPageIndex < NumReadyOrSkippedPages; LocalPageIndex++)
 		{
 			const uint32 PendingPageIndex = (StartPendingPageIndex + LocalPageIndex) % MaxPendingPages;
 			FPendingPage& PendingPage = PendingPages[PendingPageIndex];
@@ -1528,11 +1549,13 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyPages )
 				continue;	// Resource no longer exists. Skip resource install.
 			}
 
+			if (RootPageInfo->bInvalidResource)
+			{
+				UE_LOG(LogNaniteStreaming, Verbose, TEXT("Skip install. Resource is marked invalid."));
+				continue;
+			}
 
 			FResources& Resources = *RootPageInfo->Resources;
-			const uint32 VirtualPageRangeStart = RootPageInfo->VirtualPageRangeStart;
-
-			ResidentVirtualPages[VirtualPageRangeStart + PendingPage.InstallKey.PageIndex].ResidentPageIndex = PendingPage.GPUPageIndex;
 
 			const TArray< FPageStreamingState >& PageStreamingStates = Resources.PageStreamingStates;
 			const FPageStreamingState& PageStreamingState = PageStreamingStates[ PendingPage.InstallKey.PageIndex ];
@@ -1570,7 +1593,16 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyPages )
 				SrcPtr = PendingPage.RequestBuffer.GetData();
 			}
 
-			ValidateFixupChunk(*(const FFixupChunk*)SrcPtr, Resources);
+			if (SrcPtr == nullptr || !VerifyFixupChunk(*(const FFixupChunk*)SrcPtr, Resources, false))
+			{
+				UE_LOG(LogNaniteStreaming, Verbose, TEXT("Skip install. FixupChunk is invalid. Marking resource as invalid."));
+				RootPageInfo->bInvalidResource = true;
+				continue;
+			}
+
+			const uint32 VirtualPageRangeStart = RootPageInfo->VirtualPageRangeStart;
+			ResidentVirtualPages[VirtualPageRangeStart + PendingPage.InstallKey.PageIndex].ResidentPageIndex = PendingPage.GPUPageIndex;
+
 			const uint32 FixupChunkSize = ((const FFixupChunk*)SrcPtr)->GetSize();
 			FFixupChunk* FixupChunk = (FFixupChunk*)FMemory::Realloc(ResidentPageFixupChunks[PendingPage.GPUPageIndex], FixupChunkSize, sizeof(uint16));	// TODO: Get rid of this alloc. Can we come up with a tight conservative bound, so we could preallocate?
 			ResidentPageFixupChunks[PendingPage.GPUPageIndex] = FixupChunk;
@@ -1632,8 +1664,6 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyPages )
 			ApplyFixups( *FixupChunk, Resources, &NoWriteGPUPages, MaxStreamingPages, MAX_uint32, VirtualPageRangeStart, false, true, false );
 		}
 	}
-
-	check(NoWriteGPUPages.IsEmpty());
 
 	// Upload pages
 	{
@@ -2010,13 +2040,13 @@ public:
 	FORCEINLINE TStatId				GetStatId() const		{ return TStatId(); }
 };
 
-uint32 FStreamingManager::DetermineReadyPages(uint32& TotalPageSize)
+uint32 FStreamingManager::DetermineReadyOrSkippedPages(uint32& TotalPageSize)
 {
 	LLM_SCOPE_BYTAG(Nanite);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStreamingManager::DetermineReadyPages);
 
 	const uint32 StartPendingPageIndex = (NextPendingPageIndex + MaxPendingPages - NumPendingPages) % MaxPendingPages;
-	uint32 NumReadyPages = 0;
+	uint32 NumReadyOrSkippedPages = 0;
 	
 	uint64 UpdateTick = FPlatformTime::Cycles64();
 	uint64 DeltaTick = PrevUpdateTick ? UpdateTick - PrevUpdateTick : 0;
@@ -2027,7 +2057,7 @@ uint32 FStreamingManager::DetermineReadyPages(uint32& TotalPageSize)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(CheckReadyPages);
 
-		for( uint32 i = 0; i < NumPendingPages && NumReadyPages < MaxPageInstallsPerUpdate; i++ )
+		for( uint32 i = 0; i < NumPendingPages && NumReadyOrSkippedPages < MaxPageInstallsPerUpdate; i++ )
 		{
 			uint32 PendingPageIndex = ( StartPendingPageIndex + i ) % MaxPendingPages;
 			FPendingPage& PendingPage = PendingPages[ PendingPageIndex ];
@@ -2057,21 +2087,33 @@ uint32 FStreamingManager::DetermineReadyPages(uint32& TotalPageSize)
 					PendingPage.State = FPendingPage::EState::DDC_Pending;
 					PendingPage.RetryCount++;
 					
-					if(PendingPage.RetryCount == 0)	// Only warn on first retry to prevent spam
+					if(PendingPage.RetryCount == 1)	// Only warn on first retry to prevent spam
 					{
-						UE_LOG(LogNaniteStreaming, Log, TEXT("Nanite DDC request failed for '%s' (Page %d). Retrying..."), *Resources->ResourceName, PendingPage.InstallKey.PageIndex);
+						UE_LOG(LogNaniteStreaming, Log, TEXT("Nanite DDC request failed for '%s' (Page %d)."), *Resources->ResourceName, PendingPage.InstallKey.PageIndex);
 					}
+					
+					if (GNaniteStreamingNumRetries < 0 || PendingPage.RetryCount <= (uint32)GNaniteStreamingNumRetries)
+					{
+						UE_LOG(LogNaniteStreaming, Log, TEXT("Retrying Nanite DDC request for '%s' (Page %d)."), *Resources->ResourceName, PendingPage.InstallKey.PageIndex);
 
-					const FPageStreamingState& PageStreamingState = Resources->PageStreamingStates[PendingPage.InstallKey.PageIndex];
-					FCacheGetChunkRequest Request = BuildDDCRequest(*Resources, PageStreamingState, PendingPageIndex);
-					RequestDDCData(MakeArrayView(&Request, 1));
+						const FPageStreamingState& PageStreamingState = Resources->PageStreamingStates[PendingPage.InstallKey.PageIndex];
+						FCacheGetChunkRequest Request = BuildDDCRequest(*Resources, PageStreamingState, PendingPageIndex);
+						RequestDDCData(MakeArrayView(&Request, 1));
+						break;
+					}
+					else
+					{
+						UE_LOG(LogNaniteStreaming, Warning, TEXT("Too many Nanite DDC retries for '%s' (Page %d). Giving up and marking resource invalid."), *Resources->ResourceName, PendingPage.InstallKey.PageIndex);
+						RootPageInfos[Resources->RootPageIndex].bInvalidResource = true;
+						// Skip page. Just keep State as DDC_Failed as bInvalidResource overrides State.
+					}
 				}
 				else
 				{
 					// Resource is no longer there. Just mark as ready so it will be skipped in InstallReadyPages
 					PendingPage.State = FPendingPage::EState::DDC_Ready;
+					break;
 				}
-				break;
 			}
 			else if (PendingPage.State == FPendingPage::EState::Memory)
 			{
@@ -2092,13 +2134,39 @@ uint32 FStreamingManager::DetermineReadyPages(uint32& TotalPageSize)
 						if (Resources)	// If the resource is gone, no need to do anything as the page will be ignored by InstallReadyPages
 						{
 							const FPageStreamingState& PageStreamingState = Resources->PageStreamingStates[PendingPage.InstallKey.PageIndex];
-							UE_LOG(LogNaniteStreaming, Warning, TEXT("IO Request failed. RuntimeResourceID: %8X, Offset: %d, Size: %d. Retrying..."), PendingPage.InstallKey.RuntimeResourceID, PageStreamingState.BulkOffset, PageStreamingState.BulkSize);
+							PendingPage.RetryCount++;
+							if (PendingPage.RetryCount == 1)
+							{
+								UE_LOG(LogNaniteStreaming, Warning, TEXT("IO Request failed. RuntimeResourceID: %8X, Offset: %d, Size: %d."), PendingPage.InstallKey.RuntimeResourceID, PageStreamingState.BulkOffset, PageStreamingState.BulkSize);
+							}
 
-							TRACE_IOSTORE_METADATA_SCOPE_TAG("NaniteReadyPages");
-							FBulkDataBatchRequest::FBatchBuilder Batch = FBulkDataBatchRequest::NewBatch(1);
-							Batch.Read(Resources->StreamablePages, PageStreamingState.BulkOffset, PageStreamingState.BulkSize, AIOP_Low, PendingPage.RequestBuffer, PendingPage.Request);
-							(void)Batch.Issue();
-							break;
+							if (GNaniteStreamingNumRetries < 0 || PendingPage.RetryCount <= (uint32)GNaniteStreamingNumRetries)
+							{
+								UE_LOG(LogNaniteStreaming, Log, TEXT("Retrying IO request RuntimeResourceID: %8X, Offset: %d, Size: %d."), PendingPage.InstallKey.RuntimeResourceID, PageStreamingState.BulkOffset, PageStreamingState.BulkSize);
+
+								TRACE_IOSTORE_METADATA_SCOPE_TAG("NaniteReadyPages");
+								FBulkDataBatchRequest::FBatchBuilder Batch = FBulkDataBatchRequest::NewBatch(1);
+								Batch.Read(Resources->StreamablePages, PageStreamingState.BulkOffset, PageStreamingState.BulkSize, AIOP_Low, PendingPage.RequestBuffer, PendingPage.Request);
+								(void)Batch.Issue();
+								break;
+							}
+							else
+							{
+								UE_LOG(LogNaniteStreaming, Warning, TEXT("Too many Nanite IO request retries for RuntimeResourceID: %8X, Offset: %d, Size: %d. Giving up and marking resource invalid."), PendingPage.InstallKey.RuntimeResourceID, PageStreamingState.BulkOffset, PageStreamingState.BulkSize);
+								RootPageInfos[Resources->RootPageIndex].bInvalidResource = true;
+							}
+						}
+					}
+					else
+					{
+						if (PendingPage.RetryCount > 0)
+						{
+							FResources* Resources = GetResources(PendingPage.InstallKey.RuntimeResourceID);
+							if (Resources)
+							{
+								const FPageStreamingState& PageStreamingState = Resources->PageStreamingStates[PendingPage.InstallKey.PageIndex];
+								UE_LOG(LogNaniteStreaming, Log, TEXT("Nanite IO request retry succeeded for RuntimeResourceID: %8X, Offset: %d, Size: %d after %d attempts."), PendingPage.InstallKey.RuntimeResourceID, PageStreamingState.BulkOffset, PageStreamingState.BulkSize, PendingPage.RetryCount);
+							}
 						}
 					}
 
@@ -2125,21 +2193,21 @@ uint32 FStreamingManager::DetermineReadyPages(uint32& TotalPageSize)
 
 			if(bFreePageFromStagingAllocator)
 			{
-				PendingPageStagingAllocator->Free(PendingPage.RequestBuffer.DataSize());
+				PendingPageStagingAllocator->Free(PendingPage.RingBufferAllocationSize);
 			}
 
 			FResources* Resources = GetResources(PendingPage.InstallKey.RuntimeResourceID);
-			if (Resources)
+			if (Resources && !RootPageInfos[Resources->RootPageIndex].bInvalidResource)
 			{
 				const FPageStreamingState& PageStreamingState = Resources->PageStreamingStates[PendingPage.InstallKey.PageIndex];
 				TotalPageSize += PageStreamingState.PageSize;
 			}
 
-			NumReadyPages++;
+			NumReadyOrSkippedPages++;
 		}
 	}
 	
-	return NumReadyPages;
+	return NumReadyOrSkippedPages;
 }
 
 void FStreamingManager::AddPendingExplicitRequests()
@@ -2258,13 +2326,12 @@ void FStreamingManager::BeginAsyncUpdate(FRDGBuilder& GraphBuilder)
 	CSV_CUSTOM_STAT(NaniteStreaming, RootDataSizeMB, ClusterPageData.Allocator.GetMaxSize() * (NANITE_ROOT_PAGE_GPU_SIZE / 1048576.0f), ECsvCustomStatOp::Set);
 
 	uint32 TotalPageSize;
-	AsyncState.NumReadyPages = DetermineReadyPages(TotalPageSize);
-	if (AsyncState.NumReadyPages > 0)
+	AsyncState.NumReadyOrSkippedPages = DetermineReadyOrSkippedPages(TotalPageSize);
+	if (AsyncState.NumReadyOrSkippedPages > 0)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(AllocBuffers);
 		// Prepare buffers for upload
-		const uint32 NumPages = AsyncState.NumReadyPages;
-		PageUploader->Init(GraphBuilder, NumPages, TotalPageSize, MaxStreamingPages);
+		PageUploader->Init(GraphBuilder, AsyncState.NumReadyOrSkippedPages, TotalPageSize, MaxStreamingPages);
 		
 		check(ClusterScatterUpdates->Num() == 0u);
 		check(HierarchyScatterUpdates->Num() == 0u);
@@ -2436,7 +2503,7 @@ void FStreamingManager::AddPendingGPURequests()
 		check(Priority != 0u && Priority <= NANITE_MAX_PRIORITY_BEFORE_PARENTS);
 
 		const FRootPageInfo* RootPageInfo = GetRootPage(RuntimeResourceID);
-		if (RootPageInfo)
+		if (RootPageInfo && !RootPageInfo->bInvalidResource)
 		{
 			const uint32 VirtualPageRangeStart = RootPageInfo->VirtualPageRangeStart;
 			if (!PageRangeKey.IsMultiRange())
@@ -2715,9 +2782,11 @@ void FStreamingManager::SelectHighestPriorityPagesAndUpdateLRU(uint32 MaxSelecte
 			FStreamingRequest SelectedRequest;
 			PrioritizedRequestsHeap.HeapPop(SelectedRequest, StreamingRequestPriorityPredicate, EAllowShrinking::No);
 
-			FResources* Resources = GetResources(SelectedRequest.Key.RuntimeResourceID);
-			if (Resources)
+			const FRootPageInfo* RootPageInfo = GetRootPage(SelectedRequest.Key.RuntimeResourceID);
+			if (RootPageInfo && !RootPageInfo->bInvalidResource)
 			{
+				const FResources* Resources = RootPageInfo->Resources;
+
 				const uint32 NumResourcePages = (uint32)Resources->PageStreamingStates.Num();
 				if (SelectedRequest.Key.PageIndex < NumResourcePages)
 				{
@@ -2743,7 +2812,7 @@ void FStreamingManager::AsyncUpdate()
 	SCOPE_CYCLE_COUNTER(STAT_NaniteStreaming_AsyncUpdate);
 
 	check(AsyncState.bUpdateActive);
-	InstallReadyPages(AsyncState.NumReadyPages);
+	InstallReadyPages(AsyncState.NumReadyOrSkippedPages);
 	MaxHierarchyLevels = HierarchyDepthManager->CalculateNumLevels();
 	SET_DWORD_STAT(STAT_NaniteStreaming04_MaxHierarchyLevels, MaxHierarchyLevels);
 
@@ -2868,6 +2937,7 @@ void FStreamingManager::AsyncUpdate()
 						TRACE_IOSTORE_METADATA_SCOPE_TAG("NaniteGPU");
 						uint8* Dst = PendingPageStagingMemory.GetData() + AllocatedOffset;
 						PendingPage.RequestBuffer = FIoBuffer(FIoBuffer::Wrap, Dst, PageStreamingState.BulkSize);
+						PendingPage.RingBufferAllocationSize = PageStreamingState.BulkSize;
 						Batch.Read(BulkData, PageStreamingState.BulkOffset, PageStreamingState.BulkSize, AIOP_Low, PendingPage.RequestBuffer, PendingPage.Request);
 						bIssueIOBatch = true;
 
@@ -2994,7 +3064,7 @@ void FStreamingManager::EndAsyncUpdate(FRDGBuilder& GraphBuilder)
 	}
 
 	// Issue GPU copy operations
-	if (AsyncState.NumReadyPages > 0)
+	if (AsyncState.NumReadyOrSkippedPages > 0)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UploadPages);
 
@@ -3005,7 +3075,7 @@ void FStreamingManager::EndAsyncUpdate(FRDGBuilder& GraphBuilder)
 		HierarchyScatterUpdates->Flush(GraphBuilder, GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(Hierarchy.DataBuffer)));
 
 	#if !DEBUG_TRANSCODE_PAGES_REPEATEDLY
-		NumPendingPages -= AsyncState.NumReadyPages;
+		NumPendingPages -= AsyncState.NumReadyOrSkippedPages;
 	#endif
 	}
 

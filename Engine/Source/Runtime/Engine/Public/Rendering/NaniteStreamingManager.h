@@ -135,7 +135,7 @@ private:
 	{
 		struct FGPUStreamingRequest*	GPUStreamingRequestsPtr = nullptr;
 		uint32							NumGPUStreamingRequests = 0;
-		uint32							NumReadyPages = 0;
+		uint32							NumReadyOrSkippedPages = 0;
 		bool							bUpdateActive = false;
 		bool							bBuffersTransitionedToWrite = false;
 	};
@@ -153,14 +153,15 @@ private:
 			Memory,
 			Disk,
 		} State = EState::None;
-		uint32					RetryCount = 0;
 #endif
 		FIoBuffer				RequestBuffer;
 		FBulkDataBatchReadRequest Request;
 
 		uint32					GPUPageIndex = INDEX_NONE;
 		FPageKey				InstallKey;
+		uint32					RingBufferAllocationSize = 0;
 		uint32					BytesLeftToStream = 0;
+		uint32					RetryCount = 0;
 	};
 
 	struct FHeapBuffer
@@ -223,6 +224,9 @@ private:
 		uint32			VirtualPageRangeStart	= INDEX_NONE;	// Points to virtual address of this root page, not the first one
 		uint32			NumRootPages			= INDEX_NONE;
 		uint32			NumTotalPages			= INDEX_NONE;
+
+		uint32			bInvalidResource : 1	= 0;	// Crude defensive measure against invalid DDC data and IO errors.
+														// Instead of just crashing on invalid data, emit an error and stop streaming from the resource.
 
 		bool operator==(const FRootPageInfo&) const = default;
 	};
@@ -342,8 +346,8 @@ private:
 	void ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffer* ClusterPageDataBuffer);
 	FRDGBuffer* ResizePoolAllocationIfNeeded(FRDGBuilder& GraphBuilder);
 	
-	uint32 DetermineReadyPages(uint32& TotalPageSize);
-	void InstallReadyPages(uint32 NumReadyPages);
+	uint32 DetermineReadyOrSkippedPages(uint32& TotalPageSize);
+	void InstallReadyPages(uint32 NumReadyOrSkippedPages);
 	
 	void UninstallResidentPage(uint32 GPUPageIndex, uint32 NumStreamingPages, const TSet<uint32>* NoWriteGPUPages, bool bApplyFixup);
 	void UninstallAllResidentPages(uint32 NumStreamingPages);
