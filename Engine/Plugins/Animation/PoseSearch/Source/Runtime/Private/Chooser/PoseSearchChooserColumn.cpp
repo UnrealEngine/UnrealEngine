@@ -44,13 +44,7 @@ namespace UE::PoseSearch
 
 bool FPoseHistoryContextProperty::GetValue(FChooserEvaluationContext& Context, FPoseHistoryReference& OutResult) const
 {
-	const FPoseHistoryReference* Reference;
-	if (Binding.GetValuePtr(Context, Reference))
-	{
-		OutResult = *Reference;
-		return true;
-	}
-	return false;
+	return Binding.GetStructValue(Context, OutResult);
 }
 
 FPoseSearchColumn::FPoseSearchColumn()

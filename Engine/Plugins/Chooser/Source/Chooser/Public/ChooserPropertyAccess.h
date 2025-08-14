@@ -116,6 +116,9 @@ struct FChooserPropertyBinding
 	bool GetStructPtr(FChooserEvaluationContext& Context, T*& Value, UStruct const* &StructType) const;
 	
 	template <typename T>
+	bool GetStructValue(FChooserEvaluationContext& Context, T& Value) const;
+	
+	template <typename T>
 	bool GetValue(FChooserEvaluationContext& Context, T& Value) const;
 
 	template <typename T>
@@ -260,6 +263,27 @@ bool FChooserPropertyBinding::GetStructPtr(FChooserEvaluationContext& Context, T
 	return false;
 }
 
+template <typename T>
+bool FChooserPropertyBinding::GetStructValue(FChooserEvaluationContext& Context, T& OutResult) const
+{
+	UE::Chooser::FResolvedPropertyChainResult Result;
+	if (ResolvePropertyChain(Context, *this, Result))
+	{
+		if (Result.Function)
+		{
+			UObject* Object = reinterpret_cast<UObject*>(Result.Container);
+			Object->ProcessEvent(Result.Function, &OutResult);
+			return true;
+		}
+		else
+		{
+			OutResult = *reinterpret_cast<T*>(Result.Container + Result.PropertyOffset);
+			return true;
+		}
+	}
+	
+	return false;
+	}
 
 template <typename T>
 bool FChooserPropertyBinding::GetValue(FChooserEvaluationContext& Context, T& OutResult) const
