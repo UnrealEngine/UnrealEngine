@@ -16,7 +16,6 @@ class UPCGDataNumKernel : public UPCGComputeKernel
 public:
 	virtual bool ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const override;
 	virtual int ComputeThreadCount(const UPCGDataBinding* Binding) const override;
-	virtual bool IsKernelDataValid(FPCGContext* InContext) const override;
 
 #if WITH_EDITOR
 	virtual const TCHAR* GetSourceFilePath() const override { return TEXT("/Plugin/PCG/Private/BuiltInKernels/PCGDataNum.usf"); }
@@ -27,8 +26,12 @@ public:
 	virtual void GetInputPins(TArray<FPCGPinProperties>& OutPins) const override;
 	virtual void GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const override;
 
-	void SetOutputAttribute(FName InAttributeName);
+protected:
+#if WITH_EDITOR
+	virtual void InitializeInternal() override;
+#endif
 
 private:
+	UPROPERTY()
 	FPCGKernelAttributeKey OutCountAttributeKey;
 };
