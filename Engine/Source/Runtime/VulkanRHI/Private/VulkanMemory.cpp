@@ -4701,20 +4701,6 @@ namespace VulkanRHI
 	}
 
 
-	FGPUEvent::FGPUEvent(FVulkanDevice& InDevice)
-		: Device(InDevice)
-	{
-		VkEventCreateInfo Info;
-		ZeroVulkanStruct(Info, VK_STRUCTURE_TYPE_EVENT_CREATE_INFO);
-		VERIFYVULKANRESULT(VulkanRHI::vkCreateEvent(InDevice.GetHandle(), &Info, VULKAN_CPU_ALLOCATOR, &Handle));
-	}
-
-	FGPUEvent::~FGPUEvent()
-	{
-		Device.GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Event, Handle);
-	}
-
-
 
 	FDeferredDeletionQueue2::FDeferredDeletionQueue2(FVulkanDevice& InDevice)
 		: Device(InDevice)

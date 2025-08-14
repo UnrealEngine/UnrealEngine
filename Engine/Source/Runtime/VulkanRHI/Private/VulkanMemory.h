@@ -1083,23 +1083,6 @@ namespace VulkanRHI
 		void DestroyFence(FFence* Fence);
 	};
 
-	class FGPUEvent : public FRefCount
-	{
-	public:
-		FGPUEvent(FVulkanDevice& InDevice);
-		virtual ~FGPUEvent();
-
-		inline VkEvent GetHandle() const
-		{
-			return Handle;
-		}
-
-	protected:
-		FVulkanDevice& Device;
-		VkEvent Handle;
-	};
-
-
 	// Simple temp allocation blocks used for volatile allocations
 	class FTempBlockAllocator
 	{
