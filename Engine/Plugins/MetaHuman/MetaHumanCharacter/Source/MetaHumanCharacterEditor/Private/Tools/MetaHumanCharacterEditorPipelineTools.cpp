@@ -134,6 +134,11 @@ FMetaHumanCharacterEditorBuildParameters UMetaHumanCharacterEditorPipelineToolPr
 	BuildParams.PipelineType = PipelineType;
 	BuildParams.PipelineQuality = PipelineQuality;
 
+	if (BuildParams.PipelineType == EMetaHumanDefaultPipelineType::Cinematic)
+	{
+		BuildParams.PipelineQuality = EMetaHumanQualityLevel::Cinematic;
+	}
+
 	if (PipelineType == EMetaHumanDefaultPipelineType::Cinematic || PipelineType == EMetaHumanDefaultPipelineType::Optimized)
 	{
 		if (RootDirectory.Path.IsEmpty())
