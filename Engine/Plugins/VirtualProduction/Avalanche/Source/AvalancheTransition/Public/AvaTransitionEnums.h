@@ -27,6 +27,14 @@ enum class EAvaTransitionType : uint8
 };
 ENUM_CLASS_FLAGS(EAvaTransitionType);
 
+UENUM(BlueprintType, DisplayName="Motion Design Transition Filter Type")
+enum class EAvaTransitionFilterType : uint8
+{
+	In,
+	Out,
+	Any,
+};
+
 UENUM(BlueprintType, DisplayName="Motion Design Transition Run State")
 enum class EAvaTransitionRunState : uint8
 {
@@ -56,7 +64,7 @@ enum class EAvaTransitionLayerCompareType : uint8
 	None UMETA(Hidden),
 	Same,
 	Different UMETA(DisplayName="Other"),
-	MatchingTag,
+	MatchingTag UMETA(DisplayName="Specific Layers"),
 	Any,
 };
 
