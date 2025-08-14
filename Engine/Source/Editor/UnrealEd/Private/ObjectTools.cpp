@@ -5325,10 +5325,14 @@ namespace ObjectTools
 		return FText::GetEmpty();
 	}
 
-	FString GetDefaultTooltipForFunction(const UFunction* Function)
+	FString GetDefaultTooltipForFunction(const UFunction* Function, bool bIncludeTarget)
 	{
-		FString Tooltip;
+		if (!ensure(Function))
+		{
+			return FString();
+		}
 
+		FString Tooltip;
 		if (Function != nullptr)
 		{
 			Tooltip = Function->GetToolTipText().ToString();
@@ -5351,25 +5355,147 @@ namespace ObjectTools
 			Tooltip.ReplaceInline(*DoxygenNote, *TooltipNote);
 
 			Tooltip.TrimStartAndEndInline();
-
-			UClass* CurrentSelfClass = (Function != nullptr) ? Function->GetOwnerClass() : nullptr;
-			UClass const* TrueSelfClass = CurrentSelfClass;
-			if (CurrentSelfClass && CurrentSelfClass->ClassGeneratedBy)
+			
+			if (bIncludeTarget)
 			{
-				TrueSelfClass = CurrentSelfClass->GetAuthoritativeClass();
+				UClass* CurrentSelfClass = (Function != nullptr) ? Function->GetOwnerClass() : nullptr;
+				UClass const* TrueSelfClass = CurrentSelfClass;
+				if (CurrentSelfClass && CurrentSelfClass->ClassGeneratedBy)
+				{
+					TrueSelfClass = CurrentSelfClass->GetAuthoritativeClass();
+				}
+	
+				FText TargetDisplayText = (TrueSelfClass != nullptr) ? TrueSelfClass->GetDisplayNameText() : LOCTEXT("None", "None");
+	
+				FFormatNamedArguments Args;
+				Args.Add(TEXT("TargetName"), TargetDisplayText);
+				Args.Add(TEXT("Tooltip"), FText::FromString(Tooltip));
+				Tooltip = FText::Format(LOCTEXT("CallFunction_Tooltip", "{Tooltip}\n\nTarget is {TargetName}"), Args).ToString();
+			}
+		}
+		else if (bIncludeTarget)
+		{
+			Tooltip = GetUserFacingFunctionName(Function).ToString();
+		}
+		
+		return Tooltip;
+	}
+
+	FString GetDefaultTooltipForFunctionParamOrReturn(const UFunction* Function, const FString& ParamName, const bool bReturnValue)
+	{
+		if (!ensure(Function))
+		{
+			return FString();
+		}
+		
+		const FString TagStr = bReturnValue ? TEXT("@return") : TEXT("@param");
+		
+		// grab the function's comment block for us to parse
+		FString FunctionToolTipText = Function->GetToolTipText().ToString();
+		
+		int32 CurStrPos = INDEX_NONE;
+		int32 FullToolTipLen = FunctionToolTipText.Len();
+		// parse the full function tooltip text, looking for tag lines
+		do 
+		{
+			CurStrPos = FunctionToolTipText.Find(TagStr, ESearchCase::IgnoreCase, ESearchDir::FromStart, CurStrPos);
+			if (CurStrPos == INDEX_NONE) // if the tag wasn't found
+			{
+				break;
 			}
 
-			FText TargetDisplayText = (TrueSelfClass != nullptr) ? TrueSelfClass->GetDisplayNameText() : LOCTEXT("None", "None");
+			// advance past the tag
+			CurStrPos += TagStr.Len();
 
-			FFormatNamedArguments Args;
-			Args.Add(TEXT("TargetName"), TargetDisplayText);
-			Args.Add(TEXT("Tooltip"), FText::FromString(Tooltip));
-			return FText::Format(LOCTEXT("CallFunction_Tooltip", "{Tooltip}\n\nTarget is {TargetName}"), Args).ToString();
-		}
-		else
-		{
-			return GetUserFacingFunctionName(Function).ToString();
-		}
+			// handle people having done @returns instead of @return
+			if (bReturnValue && CurStrPos < FullToolTipLen && FunctionToolTipText[CurStrPos] == TEXT('s'))
+			{
+				++CurStrPos;
+			}
+
+			// advance past whitespace
+			while(CurStrPos < FullToolTipLen && FChar::IsWhitespace(FunctionToolTipText[CurStrPos]))
+			{
+				++CurStrPos;
+			}
+
+			// if this is a parameter pin
+			if (!ParamName.IsEmpty())
+			{
+				FString TagParamName;
+
+				// copy the parameter name
+				while (CurStrPos < FullToolTipLen && !FChar::IsWhitespace(FunctionToolTipText[CurStrPos]))
+				{
+					TagParamName.AppendChar(FunctionToolTipText[CurStrPos++]);
+				}
+
+				// if this @param tag doesn't match the param we're looking for
+				if (TagParamName != ParamName)
+				{
+					continue;
+				}
+			}
+
+			// advance past whitespace (get to the meat of the comment)
+			// since many doxygen style @param use the format "@param <param name> - <comment>" we also strip - if it is before we get to any other non-whitespace
+			while(CurStrPos < FullToolTipLen && (FChar::IsWhitespace(FunctionToolTipText[CurStrPos]) || FunctionToolTipText[CurStrPos] == '-'))
+			{
+				++CurStrPos;
+			}
+
+
+			FString ParamDesc;
+			// collect the param/return-val description
+			while (CurStrPos < FullToolTipLen && FunctionToolTipText[CurStrPos] != TEXT('@'))
+			{
+				// advance past newline
+				while(CurStrPos < FullToolTipLen && FChar::IsLinebreak(FunctionToolTipText[CurStrPos]))
+				{
+					++CurStrPos;
+
+					// advance past whitespace at the start of a new line
+					while(CurStrPos < FullToolTipLen && FChar::IsWhitespace(FunctionToolTipText[CurStrPos]))
+					{
+						++CurStrPos;
+					}
+
+					// replace the newline with a single space
+					if(CurStrPos < FullToolTipLen && !FChar::IsLinebreak(FunctionToolTipText[CurStrPos]))
+					{
+						ParamDesc.AppendChar(TEXT(' '));
+					}
+				}
+
+				if (CurStrPos < FullToolTipLen && FunctionToolTipText[CurStrPos] != TEXT('@'))
+				{
+					ParamDesc.AppendChar(FunctionToolTipText[CurStrPos++]);
+				}
+			}
+
+			// trim any trailing whitespace from the descriptive text
+			ParamDesc.TrimEndInline();
+
+			// if we came up with a valid description for the param/return-val
+			if (!ParamDesc.IsEmpty())
+			{
+				// we found a match, so there's no need to continue
+				return ParamDesc;
+			}
+
+		} while (CurStrPos < FullToolTipLen);
+
+		return FString();
+	}
+
+	FString GetDefaultTooltipForFunctionParam(const UFunction* Function, const FString& ParamName)
+	{
+		return GetDefaultTooltipForFunctionParamOrReturn(Function, ParamName, /*bReturnValue*/false);
+	}
+	
+	FString GetDefaultTooltipForFunctionReturn(const UFunction* Function)
+	{
+		return GetDefaultTooltipForFunctionParamOrReturn(Function, FString(), /*bReturnValue*/true);
 	}
 }
 
