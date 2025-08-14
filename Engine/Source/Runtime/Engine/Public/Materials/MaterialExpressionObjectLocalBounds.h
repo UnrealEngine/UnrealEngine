@@ -5,10 +5,11 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionExternalCodeBase.h"
 #include "MaterialExpressionObjectLocalBounds.generated.h"
 
 UCLASS(collapsecategories, hidecategories = Object)
-class UMaterialExpressionObjectLocalBounds : public UMaterialExpression
+class UMaterialExpressionObjectLocalBounds : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_UCLASS_BODY()
 

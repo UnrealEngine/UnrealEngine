@@ -39,6 +39,8 @@ void FMaterialIRModule::Empty()
 
 	Statistics.NumVertexTexCoords = 0;
 	Statistics.NumPixelTexCoords = 0;
+
+	Statistics.DynamicParticleParameterMask = 0;
 }
 
 FStringView FMaterialIRModule::InternString(FStringView InString)

@@ -7,6 +7,7 @@
 #include "UObject/ObjectMacros.h"
 #include "MaterialExpressionIO.h"
 #include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionExternalCodeBase.h"
 #include "MaterialExpressionNoise.generated.h"
 
 UENUM()
@@ -112,6 +113,7 @@ class UMaterialExpressionNoise : public UMaterialExpression
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
+	virtual void Build(MIR::FEmitter& Emitter) override;
 	virtual bool CanEditChange(const FProperty* InProperty) const override;
 	virtual FName GetInputName(int32 InputIndex) const override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -122,7 +124,7 @@ class UMaterialExpressionNoise : public UMaterialExpression
 };
 
 UCLASS(MinimalAPI)
-class UMaterialExpressionScalarBlueNoise : public UMaterialExpression
+class UMaterialExpressionScalarBlueNoise : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_UCLASS_BODY()
 

@@ -6,10 +6,11 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionExternalCodeBase.h"
 #include "MaterialExpressionObjectOrientation.generated.h"
 
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
-class UMaterialExpressionObjectOrientation : public UMaterialExpression
+class UMaterialExpressionObjectOrientation : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_BODY()
 

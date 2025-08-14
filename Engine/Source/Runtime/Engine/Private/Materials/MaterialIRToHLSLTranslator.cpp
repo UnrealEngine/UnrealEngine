@@ -541,6 +541,10 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			const bool bPrevious = (CurrentStage == MIR::EStage::Stage_Vertex && bCompilingPreviousFrame);
 			Printer << (bPrevious ? TEXTVIEW("GetPreviousActorTranslatedWorldPosition(Parameters)") : TEXTVIEW("GetActorTranslatedWorldPosition(Parameters)"));
 		}
+		else if (ExternalInput->Id == MIR::EExternalInput::DynamicParticleParameterIndex)
+		{
+			Printer << ExternalInput->UserData;
+		}
 		else
 		{
 			FStringView Code;
@@ -1369,6 +1373,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 					case MIR::UO_Logarithm: OpString = TEXTVIEW("log"); break;
 					case MIR::UO_Logarithm10: OpString = TEXTVIEW("log10"); break;
 					case MIR::UO_Logarithm2: OpString = TEXTVIEW("log2"); break;
+					case MIR::UO_Negate: OpString = TEXTVIEW("-"); break;
 					case MIR::UO_Reciprocal: OpString = TEXTVIEW("rcp"); break;
 					case MIR::UO_Round: OpString = TEXTVIEW("round"); break;
 					case MIR::UO_Rsqrt: OpString = TEXTVIEW("rsqrt"); break;
@@ -2172,6 +2177,13 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		OutEnvironment.SetDefine(TEXT("MATERIAL_VIRTUALTEXTURE_FEEDBACK"), CompilationOutput.NumVirtualTextureFeedbackRequests > 0);
 		OutEnvironment.SetDefine(TEXT("IS_MATERIAL_SHADER"), true);
 		OutEnvironment.SetDefine(TEXT("VIRTUAL_TEXTURE_OUTPUT"), CompilationOutput.bHasRuntimeVirtualTextureOutputNode != 0);
+
+		uint32 DynamicParametersMask = Module->GetStatistics().DynamicParticleParameterMask;
+		if (DynamicParametersMask)
+		{
+			OutEnvironment.SetDefine(TEXT("USE_DYNAMIC_PARAMETERS"), 1);
+			OutEnvironment.SetDefine(TEXT("DYNAMIC_PARAMETERS_MASK"), DynamicParametersMask);
+		}
 
 		// Set all defines that are defined by the module.
 		// Any conditional exemption via material properties, such as 'Material->IsUsedWithInstancedStaticMeshes()', are handled during the material IR analysis.

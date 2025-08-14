@@ -63,6 +63,11 @@ static void AnalyzeExternalInput(FMaterialIRValueAnalyzer& Analyzer, MIR::FExter
 
 		Analyzer.CompilationOutput->bUsesGlobalDistanceField = true;
 	}
+
+	if (ExternalInput->Id == MIR::EExternalInput::DynamicParticleParameterIndex)
+	{
+		Analyzer.Module->GetStatistics().DynamicParticleParameterMask |= 1 << ExternalInput->UserData;
+	}
 }
 
 static EMaterialShaderFrequency MapToMaterialShaderFrequencyOrAny(MIR::EStage Stage)

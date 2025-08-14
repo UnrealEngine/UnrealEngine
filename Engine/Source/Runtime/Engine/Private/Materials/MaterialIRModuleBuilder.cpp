@@ -287,15 +287,22 @@ struct FMaterialIRModuleBuilderImpl
 	{
 		MIR::TTemporaryArray<MIR::FValue*> CallInputValues{ Call->FunctionInputs.Num() };
 
-		// Make sure each function input is connected and has a value. If so, cache the values flowing into this
-		// funcion call inside the auxiliary value array.
+		// Make sure each required function input is connected and has a value.  If so, cache the values flowing into this
+		// funcion call inside the auxiliary value array.  If the input is optional (bUsePreviewValueAsDefault set), we can
+		// ignore the missing value, and the downstream UMaterialExpressionFunctionInput build function will return the default.
 		for (int i = 0; i < Call->FunctionInputs.Num(); ++i)
 		{
 			FFunctionExpressionInput& FunctionInput = Call->FunctionInputs[i];
-			MIR::FValue* Value = Emitter->Input(Call->GetInput(i));
-			if (Value)
+			MIR::FType Type = MIR::FType::FromMaterialValueType(FunctionInput.ExpressionInput->GetInputValueType(0));
+
+			if (FunctionInput.ExpressionInput->bUsePreviewValueAsDefault)
 			{
-				MIR::FType Type = MIR::FType::FromMaterialValueType(FunctionInput.ExpressionInput->GetInputValueType(0));
+				MIR::FValue* Value = Emitter->TryInput(Call->GetInput(i));
+				CallInputValues[i] = Value ? Emitter->Cast(Value, Type) : nullptr;
+			}
+			else
+			{
+				MIR::FValue* Value = Emitter->Input(Call->GetInput(i));
 				CallInputValues[i] = Emitter->Cast(Value, Type);
 			}
 		}
@@ -318,14 +325,17 @@ struct FMaterialIRModuleBuilderImpl
 		// Forward values flowing into call inputs to called function inputs
 		for (int i = 0; i < Call->FunctionInputs.Num(); ++i)
 		{
-			FFunctionExpressionInput& FunctionInput = Call->FunctionInputs[i];
+			if (CallInputValues[i])
+			{
+				FFunctionExpressionInput& FunctionInput = Call->FunctionInputs[i];
 
-			// Bind the value flowing into the function call input to the function input
-			// expression (inside the function) in the new context.
-			NewContext.SetOutputValue(FunctionInput.ExpressionInput->GetOutput(0), CallInputValues[i]);
+				// Bind the value flowing into the function call input to the function input
+				// expression (inside the function) in the new context.
+				NewContext.SetOutputValue(FunctionInput.ExpressionInput->GetOutput(0), CallInputValues[i]);
 
-			// Mark the function input as built.
-			NewContext.BuiltExpressions.Add(FunctionInput.ExpressionInput.Get());
+				// Mark the function input as built.
+				NewContext.BuiltExpressions.Add(FunctionInput.ExpressionInput.Get());
+			}
 		}
 
 		// Finally push the function outputs to the expression evaluation stack in the new context.

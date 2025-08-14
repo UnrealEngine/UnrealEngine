@@ -939,10 +939,11 @@ FValueRef FEmitter::Poison()
 	return FPoison::Get();
 }
 
-FValueRef FEmitter::ExternalInput(EExternalInput Id)
+FValueRef FEmitter::ExternalInput(EExternalInput Id, uint32 UserData)
 {
 	FExternalInput Prototype = MakePrototype<FExternalInput>(GetExternalInputType(Id));
 	Prototype.Id = Id;
+	Prototype.UserData = UserData;
 	return EmitPrototype(*this, Prototype);
 }
 
@@ -1650,7 +1651,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 			}
 			else if (A->AreAllNearlyZero())
 			{
-				return Emitter.Negate(A);
+				return Emitter.Negate(B);
 			}
 			else if (A->Equals(B))
 			{
@@ -2323,16 +2324,32 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 		case OR_MatrixMultiplyResult:
 		{
 			FType SecondArgumentType = Arguments[1]->Type;
-			if (FirstArgumentType.GetPrimitive().NumColumns != SecondArgumentType.GetPrimitive().NumRows)
+
+			FPrimitive LhsPrimitiveType = FirstArgumentType.GetPrimitive();
+			FPrimitive RhsPrimitiveType = SecondArgumentType.GetPrimitive();
+
+			int32 RhsRows = RhsPrimitiveType.NumRows;
+			int32 RhsColumns = RhsPrimitiveType.NumColumns;
+			int32 OutputRows = LhsPrimitiveType.NumRows;
+			int32 OutputColumns = RhsPrimitiveType.NumColumns;
+
+			// When multiplying matrix * vector, we reinterpret the input as a column vector (NumColumns == 1), even though by default our vectors are row vectors.
+			// And the output is reinterpreted back as a row vector.
+			if (SecondArgumentType.IsVector())
+			{
+				RhsRows = RhsPrimitiveType.NumColumns;
+				RhsColumns = 1;
+				OutputRows = 1;
+				OutputColumns = LhsPrimitiveType.NumRows;
+			}
+
+			if (FirstArgumentType.GetPrimitive().NumColumns != RhsRows)
 			{
 				Emitter.Errorf({}, TEXT("Cannot matrix multiply a '%s' with a '%s'."), *FirstArgumentType.GetSpelling(), *SecondArgumentType.GetSpelling());
 				return FType::MakePoison();
 			}
 
-			FPrimitive LhsPrimitiveType = FirstArgumentType.GetPrimitive();
-			FPrimitive RhsPrimitiveType = SecondArgumentType.GetPrimitive();
-
-			return FType::MakePrimitive(LhsPrimitiveType.ScalarKind, LhsPrimitiveType.NumRows, RhsPrimitiveType.NumColumns);
+			return FType::MakePrimitive(LhsPrimitiveType.ScalarKind, OutputRows, OutputColumns);
 		}
 	}
 

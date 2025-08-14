@@ -123,6 +123,10 @@ struct FDebugDumpIRUseGraphState
 		else if (const FExternalInput* ExternalInput = Value->As<FExternalInput>())
 		{
 			Out.Append(LexToString(ExternalInput->Id));
+			if (ExternalInput->Id == EExternalInput::DynamicParticleParameterIndex)
+			{
+				Out.Appendf(TEXT("[%u]"), ExternalInput->UserData);
+			}
 		}
 		else if (const FSetMaterialOutput* SetMaterailOutput = Value->As<FSetMaterialOutput>())
 		{

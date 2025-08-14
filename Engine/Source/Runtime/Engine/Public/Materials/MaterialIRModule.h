@@ -41,6 +41,9 @@ public:
 
 		// Number of pixel texture coordinates used.
 		int32 NumPixelTexCoords;
+
+		// Dynamic particle parameter indices used by this material.
+		uint32 DynamicParticleParameterMask;
 	};
 
 public:

@@ -10,10 +10,11 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionExternalCodeBase.h"
 #include "MaterialExpressionPrecomputedAOMask.generated.h"
 
 UCLASS(collapsecategories, hidecategories=Object)
-class UMaterialExpressionPrecomputedAOMask : public UMaterialExpression
+class UMaterialExpressionPrecomputedAOMask : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_UCLASS_BODY()
 

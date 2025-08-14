@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionExternalCodeBase.h"
 #include "MaterialExpressionBounds.generated.h"
 
 UENUM()
@@ -21,7 +22,7 @@ enum EMaterialExpressionBoundsType : uint8
 };
 
 UCLASS(collapsecategories, hidecategories = Object, MinimalAPI)
-class UMaterialExpressionBounds : public UMaterialExpression
+class UMaterialExpressionBounds : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_UCLASS_BODY()
 
@@ -39,6 +40,7 @@ class UMaterialExpressionBounds : public UMaterialExpression
 
 #if WITH_EDITOR
 	//~ Begin UMaterialExpression Interface
+	virtual void Build(MIR::FEmitter& Emitter) override;
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual void GetConnectorToolTip(int32 InputIndex, int32 OutputIndex, TArray<FString>& OutToolTip) override;

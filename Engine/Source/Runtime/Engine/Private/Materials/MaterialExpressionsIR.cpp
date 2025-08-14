@@ -910,7 +910,7 @@ void UMaterialExpressionSquareRoot::Build(MIR::FEmitter& Em)
 	Em.Output(0, Em.Sqrt(Em.Input(&Input)));
 }
 
-static FValueRef EmitInlineHLSL(MIR::FEmitter& Em, const UMaterialExpressionExternalCodeBase& InExternalCodeExpression, int32 InExternalCodeIdentifierIndex, TConstArrayView<FValueRef> InArguments)
+static FValueRef EmitInlineHLSL(MIR::FEmitter& Em, const UMaterialExpressionExternalCodeBase& InExternalCodeExpression, int32 InExternalCodeIdentifierIndex, TConstArrayView<FValueRef> InArguments, MIR::EValueFlags ValueFlags = MIR::EValueFlags::None)
 {
 	checkf(InExternalCodeIdentifierIndex >= 0 && InExternalCodeIdentifierIndex < InExternalCodeExpression.ExternalCodeIdentifiers.Num(),
 		TEXT("External code identifier index (%d) out of bounds; Upper bound is %d"), InExternalCodeIdentifierIndex, InExternalCodeExpression.ExternalCodeIdentifiers.Num());
@@ -923,7 +923,7 @@ static FValueRef EmitInlineHLSL(MIR::FEmitter& Em, const UMaterialExpressionExte
 		return {};
 	}
 
-	return Em.InlineHLSL(ExternalCodeDeclaration, InArguments);
+	return Em.InlineHLSL(ExternalCodeDeclaration, InArguments, ValueFlags);
 }
 
 static void BuildInlineHLSLOutput(MIR::FEmitter& Em, const UMaterialExpressionExternalCodeBase& InExternalCodeExpression, TConstArrayView<FValueRef> InArguments)
@@ -1366,7 +1366,7 @@ void UMaterialExpressionTextureSample::Build(MIR::FEmitter& Em)
 
 	UE_MIR_CHECKPOINT(Em);
 
-	BuildTextureSampleExpression(Em, this, TextureValue, Texture->GetMaterialType());
+	BuildTextureSampleExpression(Em, this, TextureValue, TextureValue->GetTexture()->GetMaterialType());
 }
 
 static FValueRef BuildTextureObjectParameter(MIR::FEmitter& Em, UMaterialExpressionTextureSampleParameter* Expr)
@@ -3424,6 +3424,194 @@ void UMaterialExpressionCustom::Build(MIR::FEmitter& Em)
 	{
 		Em.Output(i + 1, Em.CallParameterOutput(Call, i));
 	}
+}
+
+void UMaterialExpressionBounds::Build(MIR::FEmitter& Em)
+{
+	// Select between 3 different sets of 4 outputs (half, full, min, max), depending on bounds type.  Check that enum matches order in BaseMaterialExpressions.ini.
+	static_assert(MEILB_InstanceLocal == 0);
+	static_assert(MEILB_ObjectLocal == 1);
+	static_assert(MEILB_PreSkinnedLocal == 2);
+
+	int32 OutputOffset = Type * 4;
+	Em.Output(0, EmitInlineHLSL(Em, *this, OutputOffset + 0, {}));
+	Em.Output(1, EmitInlineHLSL(Em, *this, OutputOffset + 1, {}));
+	Em.Output(2, EmitInlineHLSL(Em, *this, OutputOffset + 2, {}));
+	Em.Output(3, EmitInlineHLSL(Em, *this, OutputOffset + 3, {}));
+}
+
+void UMaterialExpressionBumpOffset::Build(MIR::FEmitter& Em)
+{
+	FValueRef HeightRatioArg = Em.Cast(Em.InputDefaultFloat(&HeightRatioInput, HeightRatio), MIR::FType::MakeFloatScalar());
+
+	FValueRef TexCoordArg = Em.TryInput(&Coordinate);
+	if (!TexCoordArg)
+	{
+		TexCoordArg = Em.ExternalInput(MIR::TexCoordIndexToExternalInput(ConstCoordinate));
+	}
+
+	Em.Output(0,
+		Em.Add(
+			Em.Multiply(
+				Em.Swizzle(EmitTransformVectorBase(Em, EmitInlineHLSL(Em, NAME_CameraVector, {}), MCB_World, MCB_Tangent, false, nullptr, nullptr), MIR::FSwizzleMask(MIR::EVectorComponent::X, MIR::EVectorComponent::Y)),
+				Em.Add(
+					Em.Multiply(
+						HeightRatioArg,
+						Em.Cast(Em.Input(&Height), MIR::FType::MakeFloatScalar())
+					),
+					Em.Multiply(Em.ConstantFloat(-ReferencePlane), HeightRatioArg)
+				)
+			),
+			TexCoordArg
+		)
+	);
+}
+
+void UMaterialExpressionDynamicParameter::Build(MIR::FEmitter& Em)
+{
+	FValueRef Default = Em.ConstantFloat4(FVector4f(DefaultValue.R, DefaultValue.G, DefaultValue.B, DefaultValue.A));
+	FValueRef DynamicParameterIndex = Em.ExternalInput(MIR::EExternalInput::DynamicParticleParameterIndex, ParameterIndex);
+	FValueRef Result = Em.InlineHLSL(MIR::FType::MakeFloatVector(4), TEXTVIEW("GetDynamicParameter(Parameters.Particle, $0, $1)"), { Default, DynamicParameterIndex });
+
+	Em.Output(0, Em.Subscript(Result, 0));
+	Em.Output(1, Em.Subscript(Result, 1));
+	Em.Output(2, Em.Subscript(Result, 2));
+	Em.Output(3, Em.Subscript(Result, 3));
+	Em.Output(4, Em.Swizzle(Result, MIR::FSwizzleMask::XYZ()));		// RGB
+	Em.Output(5, Result);											// RGBA
+}
+
+void UMaterialExpressionNoise::Build(MIR::FEmitter& Em)
+{
+	FValueRef PositionInput = EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
+
+	if (WorldPositionOriginType == EPositionOrigin::CameraRelative)
+	{
+		// LWC_TODO: add support for translated world positions in the corresponding HLSL function
+		PositionInput = EmitTransformVectorBase(Em, PositionInput, MCB_TranslatedWorld, MCB_World, true, nullptr, nullptr);
+	}
+
+	FValueRef FilterWidthInput = Em.InputDefaultFloat(&FilterWidth, 0.0f);
+	FValueRef ScaleValue = Em.ConstantFloat(Scale);
+	FValueRef QualityValue = Em.ConstantInt(Quality);
+	FValueRef NoiseFunctionValue = Em.ConstantInt(NoiseFunction);
+	FValueRef TurbulenceValue = Em.ConstantBool(bTurbulence);
+	FValueRef LevelsValue = Em.ConstantInt(FMath::Clamp(Levels, 1, 10));		// to limit performance problems due to values outside reasonable range
+	FValueRef OutputMinValue = Em.ConstantFloat(OutputMin);
+	FValueRef OutputMaxValue = Em.ConstantFloat(OutputMax);
+	FValueRef LevelScaleValue = Em.ConstantFloat(LevelScale);
+	FValueRef TilingValue = Em.ConstantBool(bTiling);
+	FValueRef RepeatSizeValue = Em.ConstantFloat(RepeatSize);
+
+	Em.Output(0, Em.InlineHLSL(MIR::FType::MakeFloatScalar(),
+		TEXTVIEW("MaterialExpressionNoise($0,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)"), {
+			PositionInput,
+			ScaleValue,
+			QualityValue,
+			NoiseFunctionValue,
+			TurbulenceValue,
+			LevelsValue,
+			OutputMinValue,
+			OutputMaxValue,
+			LevelScaleValue,
+			FilterWidthInput,
+			TilingValue,
+			RepeatSizeValue
+		}));
+}
+
+void UMaterialExpressionVectorNoise::Build(MIR::FEmitter& Em)
+{
+	FValueRef PositionInput = EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
+
+	if (WorldPositionOriginType == EPositionOrigin::CameraRelative)
+	{
+		// LWC_TODO: add support for translated world positions in the corresponding HLSL function
+		PositionInput = EmitTransformVectorBase(Em, PositionInput, MCB_TranslatedWorld, MCB_World, true, nullptr, nullptr);
+	}
+
+	// LWC_TODO - maybe possible/useful to add LWC-aware noise functions
+	PositionInput = Em.Cast(PositionInput, MIR::FType::MakeFloatVector(3));
+
+	FValueRef QualityValue = Em.ConstantInt(Quality);
+	FValueRef NoiseFunctionValue = Em.ConstantInt(NoiseFunction);
+	FValueRef TilingValue = Em.ConstantBool(bTiling);
+	FValueRef TileSizeValue = Em.ConstantFloat(TileSize);
+
+	FValueRef NoiseResult = Em.InlineHLSL(MIR::FType::MakeFloatVector(4),
+		TEXTVIEW("MaterialExpressionVectorNoise($0,$1,$2,$3,$4)"), {
+			PositionInput,
+			QualityValue,
+			NoiseFunctionValue,
+			TilingValue,
+			TileSizeValue
+		});
+
+	// Function returns float4, but only certain noise functions fill in all four elements, so downcast to float3 if not those cases.
+	if (NoiseFunction != VNF_GradientALU && NoiseFunction != VNF_VoronoiALU)
+	{
+		NoiseResult = Em.Cast(NoiseResult, MIR::FType::MakeFloatVector(3));
+	}
+
+	Em.Output(0, NoiseResult);
+}
+
+void UMaterialExpressionPanner::Build(MIR::FEmitter& Em)
+{
+	FValueRef TimeArg = Em.TryInput(&Time);
+	if (TimeArg)
+	{
+		TimeArg = Em.Cast(TimeArg, MIR::FType::MakeFloatScalar());
+	}
+	else
+	{
+		TimeArg = Em.InlineHLSL(MIR::FType::MakeFloatScalar(), TEXTVIEW("View.<PREV>GameTime"), {}, MIR::EValueFlags::SubstituteTags);
+	}
+	
+	FValueRef SpeedVectorArg = Em.InputDefaultFloat2(&Speed, FVector2f(SpeedX, SpeedY));
+
+	// TODO:  When preshaders get implemented, the original translator generates a unique "PeriodicHint" preshader op for this expression,
+	//        which attempts to do math at higher precision to avoid accuracy issues as GameTime increases.  We'll want to add that logic here,
+	//        or consider making preshader math involving game time automatically run at high precision across the board (naturally solving
+	//        precision issues even outside this specific expression).
+
+	SpeedVectorArg = Em.Multiply(TimeArg, SpeedVectorArg);
+	if (bFractionalPart)
+	{
+		SpeedVectorArg = Em.Frac(SpeedVectorArg);
+	}
+
+	FValueRef TexCoordArg = Em.TryInput(&Coordinate);
+	if (!TexCoordArg)
+	{
+		TexCoordArg = Em.ExternalInput(MIR::TexCoordIndexToExternalInput(0));
+	}
+
+	Em.Output(0, Em.Add(SpeedVectorArg, TexCoordArg));
+}
+
+void UMaterialExpressionParticlePositionWS::Build(MIR::FEmitter& Em)
+{
+	int32 ExternalCodeIndex = OriginType == EPositionOrigin::Absolute ? 0 : 1;
+	MIR::FType ResultType = OriginType == EPositionOrigin::Absolute ? MIR::FType::MakeDoubleVector(3) : MIR::FType::MakeFloatVector(3);
+
+	Em.Output(0, EmitInlineHLSL(Em, *this, ExternalCodeIndex, {}, MIR::EValueFlags::SubstituteTags));
+}
+
+void UMaterialExpressionPerInstanceCustomData::Build(MIR::FEmitter& Em)
+{
+	FValueRef DataIndexArgument = Em.ConstantInt(DataIndex);
+	FValueRef DefaultArgument = Em.InputDefaultFloat(&DefaultValue, ConstDefaultValue);
+
+	Em.Output(0, EmitInlineHLSL(Em, *this, 0, { DataIndexArgument, DefaultArgument }));
+}
+
+void UMaterialExpressionPerInstanceCustomData3Vector::Build(MIR::FEmitter& Em)
+{
+	FValueRef DataIndexArgument = Em.ConstantInt(DataIndex);
+	FValueRef DefaultArgument = Em.InputDefaultFloat3(&DefaultValue, FVector3f(ConstDefaultValue.R, ConstDefaultValue.G, ConstDefaultValue.B));
+
+	Em.Output(0, EmitInlineHLSL(Em, *this, 0, { DataIndexArgument, DefaultArgument }));
 }
 
 #endif // WITH_EDITOR

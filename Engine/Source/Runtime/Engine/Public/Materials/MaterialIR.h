@@ -417,6 +417,7 @@ enum class EExternalInput
 	ViewMaterialTextureMipBias,
 	ViewMaterialTextureDerivativeMultiply,
 	GlobalDistanceField,					// Flag to mark that global distance fields are used, for value analyzer step.  Doesn't generate code.
+	DynamicParticleParameterIndex,			// UserData stores the parameter index.
 
 	Count,
 };
@@ -467,6 +468,7 @@ bool IsExternalInputWorldPosition(EExternalInput Id);
 struct FExternalInput : TValue<VK_ExternalInput>
 {
 	EExternalInput Id;
+	uint32 UserData;				// Optional user data for certain external input types
 };
 
 // It represents a Material Parameter Collection object value.

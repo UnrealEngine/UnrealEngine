@@ -538,6 +538,7 @@ const TCHAR* LexToString(EExternalInput Input)
 		case EExternalInput::ViewMaterialTextureMipBias: return TEXT("ViewMaterialTextureMipBias");
 		case EExternalInput::ViewMaterialTextureDerivativeMultiply: return TEXT("ViewMaterialTextureDerivativeMultiply");
 		case EExternalInput::GlobalDistanceField: return TEXT("GlobalDistanceField");
+		case EExternalInput::DynamicParticleParameterIndex: return TEXT("DynamicParticleParameterIndex");
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -575,6 +576,9 @@ FType GetExternalInputType(EExternalInput Id)
 		case EExternalInput::WorldPosition_CameraRelative_Ddy:
 		case EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddy:
 			return FType::MakeFloatVector(3);
+
+		case EExternalInput::DynamicParticleParameterIndex:
+			return FType::MakeIntScalar();
 
 		default: UE_MIR_UNREACHABLE();
 	}

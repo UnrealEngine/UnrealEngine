@@ -5,10 +5,11 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionExternalCodeBase.h"
 #include "MaterialExpressionPerInstanceCustomData.generated.h"
 
 UCLASS(collapsecategories, hidecategories=Object)
-class UMaterialExpressionPerInstanceCustomData : public UMaterialExpression
+class UMaterialExpressionPerInstanceCustomData : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_BODY()
 
@@ -25,6 +26,7 @@ public:
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
+	virtual void Build(MIR::FEmitter& Emitter) override;
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 
@@ -33,7 +35,7 @@ public:
 };
 
 UCLASS(collapsecategories, hidecategories=Object)
-class UMaterialExpressionPerInstanceCustomData3Vector : public UMaterialExpression
+class UMaterialExpressionPerInstanceCustomData3Vector : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_BODY()
 
@@ -50,6 +52,7 @@ public:
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
+	virtual void Build(MIR::FEmitter& Emitter) override;
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 

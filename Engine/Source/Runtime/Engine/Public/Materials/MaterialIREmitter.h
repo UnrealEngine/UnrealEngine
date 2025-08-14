@@ -389,7 +389,7 @@ public:
 	FValueRef Poison();
 
 	// Emits an external input value of given input Id and returns it.
-	FValueRef ExternalInput(EExternalInput Id);
+	FValueRef ExternalInput(EExternalInput Id, uint32 UserData = 0);
 
 	// Emits a material parameter collection.
 	FValueRef MaterialParameterCollection(UMaterialParameterCollection* Collection);
