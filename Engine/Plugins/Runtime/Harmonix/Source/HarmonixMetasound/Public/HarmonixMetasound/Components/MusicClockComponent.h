@@ -2,14 +2,12 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
-#include "Delegates/DelegateCombinations.h"
 #include "Evaluation/IMovieSceneCustomClockSource.h"
 #include "Harmonix/MusicalTimebase.h"
 #include "HarmonixMidi/MidiSongPos.h"
 #include "HarmonixMidi/SongMaps.h"
 #include "MusicEnvironmentClockSource.h"
 #include "MusicClockTypes.h"
-#include "Templates/UniquePtr.h"
 #include "StructUtils/InstancedStruct.h"
 
 #include "MusicClockComponent.generated.h"
