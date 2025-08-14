@@ -18,7 +18,10 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
             	.OptionsSource(&Hierarchies)
             	.OnSelectionChanged_Lambda([this](TSharedPtr<FString> SelectedItem, ESelectInfo::Type SelectInfo)
             	{
-            		Model->SetHierarchy(FName(*SelectedItem));
+            		if (SelectedItem)
+            		{
+            			Model->SetHierarchy(FName(*SelectedItem));
+            		}
             	})
             	.OnGenerateWidget_Lambda([](TSharedPtr<FString> InItem)
             	{

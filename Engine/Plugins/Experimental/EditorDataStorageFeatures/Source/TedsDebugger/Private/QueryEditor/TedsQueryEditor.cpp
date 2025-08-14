@@ -132,7 +132,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 				TAttribute<EVisibility>::CreateLambda([this]()
 				{
 					// Only show the hierarchy combo box if we are using the hierarchy viewer
-					return ResultsView->GetViewMode() == ETableViewMode::Tree ? EVisibility::Visible : EVisibility::Collapsed;
+					return ResultsView && ResultsView->GetViewMode() == ETableViewMode::Tree ? EVisibility::Visible : EVisibility::Collapsed;
 				}));
 		}
 
