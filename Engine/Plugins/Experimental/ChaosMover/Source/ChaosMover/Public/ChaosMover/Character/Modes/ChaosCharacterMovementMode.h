@@ -12,6 +12,14 @@ namespace Chaos
 	class FCharacterGroundConstraintSettings;
 }
 
+UENUM(BlueprintType)
+enum class ECharacterMoverFrictionOverrideMode : uint8
+{
+	DoNotOverride,
+	AlwaysOverrideToZero,
+	OverrideToZeroWhenMoving,
+};
+
 /**
  * Base class for all Chaos character movement modes
  */
@@ -33,6 +41,8 @@ public:
 	{
 		return true;
 	}
+
+	CHAOSMOVER_API virtual void ModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier) const override;
 
 	CHAOSMOVER_API virtual void UpdateConstraintSettings(Chaos::FCharacterGroundConstraintSettings& ConstraintSettings) const override;
 
@@ -97,6 +107,10 @@ protected:
 	// Radius used for ground queries
 	UPROPERTY(EditAnywhere, Category = "Query Settings", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm"))
 	TOptional<float> QueryRadiusOverride;
+
+	// Allows the mode to override friction on collision with other physics bodies.
+	UPROPERTY(EditAnywhere, Category = "Collision Settings")
+	ECharacterMoverFrictionOverrideMode FrictionOverrideMode = ECharacterMoverFrictionOverrideMode::OverrideToZeroWhenMoving;
 
 private:
 	float TargetHeight = 95.0f;

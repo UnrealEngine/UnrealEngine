@@ -3,8 +3,11 @@
 #include "ChaosMover/Character/Modes/ChaosCharacterMovementMode.h"
 
 #include "Chaos/Character/CharacterGroundConstraintSettings.h"
+#include "Chaos/ContactModification.h"
+#include "Chaos/PhysicsObjectInternalInterface.h"
 #include "ChaosMover/Character/Settings/SharedChaosCharacterMovementSettings.h"
 #include "ChaosMover/ChaosMoverLog.h"
+#include "ChaosMover/ChaosMoverSimulation.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
@@ -150,4 +153,61 @@ void UChaosCharacterMovementMode::OverrideAcceleration(float Value)
 void UChaosCharacterMovementMode::ClearAccelerationOverride()
 {
 	AccelerationOverride.Reset();
+}
+
+void UChaosCharacterMovementMode::ModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier) const
+{
+	Super::ModifyContacts(TimeStep, InputData, OutputData, Modifier);
+
+	if (FrictionOverrideMode == ECharacterMoverFrictionOverrideMode::DoNotOverride)
+	{
+		return;
+	}
+
+	check(Simulation);
+
+	// Get the updated (character) particle
+	Chaos::FGeometryParticleHandle* UpdatedParticle = nullptr;
+	const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
+	if (SimInputs)
+	{
+		Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+		UpdatedParticle = ReadInterface.GetParticle(SimInputs->PhysicsObject);
+	}
+
+	if (!UpdatedParticle)
+	{
+		return;
+	}
+
+	for (Chaos::FContactPairModifier& PairModifier : Modifier.GetContacts(UpdatedParticle))
+	{
+		bool bOverrideToZero = false;
+
+		switch (FrictionOverrideMode)
+		{
+		case ECharacterMoverFrictionOverrideMode::AlwaysOverrideToZero:
+			bOverrideToZero = true;
+			break;
+		case ECharacterMoverFrictionOverrideMode::OverrideToZeroWhenMoving:
+		{
+			const FCharacterDefaultInputs* CharacterInputs = InputData.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
+			if (CharacterInputs)
+			{
+				constexpr float MinInput = 0.1f;
+				bOverrideToZero = CharacterInputs->GetMoveInput().SizeSquared() > MinInput* MinInput;
+			}
+			break;
+		}
+			
+		default:
+			break;
+		}
+
+		if (bOverrideToZero)
+		{
+			PairModifier.ModifyStaticFriction(0.0f);
+			PairModifier.ModifyDynamicFriction(0.0f);
+		}
+	}
 }

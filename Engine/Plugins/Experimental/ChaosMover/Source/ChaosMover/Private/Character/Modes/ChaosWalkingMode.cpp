@@ -403,6 +403,8 @@ void UChaosWalkingMode::GetFloorAndCheckMovement(const FMoverDefaultSyncState& S
 
 void UChaosWalkingMode::ModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier) const
 {
+	Super::ModifyContacts(TimeStep, InputData, OutputData, Modifier);
+
 	check(Simulation);
 
 	// Get the updated (character) particle
