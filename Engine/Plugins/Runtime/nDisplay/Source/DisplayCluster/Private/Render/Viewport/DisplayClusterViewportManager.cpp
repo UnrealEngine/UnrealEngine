@@ -711,6 +711,9 @@ void FDisplayClusterViewportManager::InitializeNewFrame()
 {
 	check(IsInGameThread());
 
+	// Prepares all registered upscaler modular features for the new frame.
+	FDisplayClusterUpscaler::InitializeNewFrame();
+
 	// Handle new frame for warp policies
 	FDisplayClusterWarpPolicyManager WarpPolicyManager;
 	WarpPolicyManager.HandleNewFrame(*this);

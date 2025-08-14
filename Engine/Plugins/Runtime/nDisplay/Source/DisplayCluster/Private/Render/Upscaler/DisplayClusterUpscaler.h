@@ -17,6 +17,12 @@ class FSceneView;
 class FDisplayClusterUpscaler
 {
 public:
+	/**
+	 * Prepares all registered upscaler modular features for the new frame.
+	 * Should be called at the start of each frame.
+	 */
+	static void InitializeNewFrame();
+
 	/** Configure upscaler and viewfamily for ertain settings.
 	* 
 	* @param InUpscalerSettings - (in) the settings to apply for viewport
