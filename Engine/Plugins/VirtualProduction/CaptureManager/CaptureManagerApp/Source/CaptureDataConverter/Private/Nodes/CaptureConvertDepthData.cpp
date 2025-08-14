@@ -5,6 +5,8 @@
 #include "Async/TaskProgress.h"
 #include "Async/StopToken.h"
 
+#include "CaptureConvertUtils.h"
+
 #include "CaptureManagerMediaRWModule.h"
 #include "CaptureCopyProgressReporter.h"
 
@@ -143,20 +145,43 @@ FCaptureConvertDepthData::FResult FCaptureConvertDepthData::CopyData()
 	const FString DepthFolderPath = FPaths::ConvertRelativePathToFull(Params.TakeOriginDirectory, Depth.Path);
 
 	IFileManager& FileManager = IFileManager::Get();
+
+	TArray<FString> ImagesToCopy;
+	FileManager.FindFiles(ImagesToCopy, *DepthFolderPath, Depth.Format.IsEmpty() ? nullptr : *Depth.Format);
+
+	IImageWrapperModule& ImageWrapperModule = FModuleManager::Get().LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+	ImagesToCopy.RemoveAllSwap([&ImageWrapperModule](const FString& InFilePath)
+	{
+		return ImageWrapperModule.GetImageFormatFromExtension(*InFilePath) != EImageFormat::EXR;
+	});
+
+	if (ImagesToCopy.IsEmpty())
+	{
+		FText ExtensionPostfix = Depth.Format.IsEmpty() ? FText() : FText::Format(LOCTEXT("CaptureConvertDepth_Extension", " with specified extension .{0}"), FText::FromString(Depth.Format));
+		FText Message = FText::Format(LOCTEXT("CaptureConvertDepth_EmptyData", "Copy depth data failed. No depth data found at {0}{1}"), FText::FromString(DepthFolderPath), ExtensionPostfix);
+		UE_LOG(LogCaptureConvertDepthData, Error, TEXT("%s"), *Message.ToString());
+
+		return MakeError(MoveTemp(Message));
+	}
+
+	ImagesToCopy.Sort([](const FString& InLeft, const FString& InRight)
+	{
+		FString Dummy;
+		FString LeftDigits, RightDigits;
+		bool bSuccess = ExtractInfoFromFileName(InLeft, Dummy, LeftDigits, Dummy);
+		bSuccess = bSuccess && ExtractInfoFromFileName(InRight, Dummy, RightDigits, Dummy);
+
+		if (bSuccess)
+		{
+			return FCString::Atoi(*LeftDigits) < FCString::Atoi(*RightDigits);
+		}
+
+		return InLeft < InRight;
+	});
+
 	if (!Depth.FramesCount.IsSet() || Depth.FramesCount.GetValue() == 0)
 	{
-		TArray<FString> FoundFiles;
-		FileManager.FindFiles(FoundFiles, *DepthFolderPath, Depth.Format.IsEmpty() ? nullptr : *Depth.Format);
-		Depth.FramesCount = FoundFiles.Num();
-
-		if (!Depth.FramesCount.IsSet() || Depth.FramesCount.GetValue() == 0)
-		{
-			FText ExtensionPostfix = Depth.Format.IsEmpty() ? FText() : FText::Format(LOCTEXT("CaptureConvertDepth_Extension", " with specified extension .{0}"), FText::FromString(Depth.Format));
-			FText Message = FText::Format(LOCTEXT("CaptureConvertDepth_EmptyData", "Copy depth data failed. No depth data found at {0}{1}"), FText::FromString(DepthFolderPath), ExtensionPostfix);
-			UE_LOG(LogCaptureConvertDepthData, Error, TEXT("%s"), *Message.ToString());
-
-			return MakeError(MoveTemp(Message));
-		}
+		Depth.FramesCount = ImagesToCopy.Num();
 	}
 
 	FTaskProgress::FTask Task = Params.TaskProgress->StartTask();
@@ -166,57 +191,32 @@ FCaptureConvertDepthData::FResult FCaptureConvertDepthData::CopyData()
 	}));
 
 	FString DestinationDirectory = OutputDirectory / Depth.Name;
-	FCaptureConvertDepthData::FResult Result = MakeValue();
-	int32 NumberOfCopiedFiles = 0;
 
-	IImageWrapperModule& ImageWrapperModule = FModuleManager::Get().LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
-	FileManager.IterateDirectoryRecursively(*DepthFolderPath, [this, &TaskProgress, &Result, DestinationDirectory, &FileManager, &ImageWrapperModule, &NumberOfCopiedFiles](const TCHAR* InFileName, bool bInIsDirectory)
+	for (const FString& FilePath : ImagesToCopy)
 	{
-		if (bInIsDirectory)
-		{
-			return true;
-		}
+		FTaskProgress::FTask InnerTask = TaskProgress->StartTask();
 
-		if (ImageWrapperModule.GetImageFormatFromExtension(InFileName) != EImageFormat::EXR)
-		{
-			UE_LOG(LogCaptureConvertDepthData, Warning, TEXT("Image file format is unsupported %s"), InFileName);
-			return true;
-		}
-		
-		FTaskProgress::FTask Task = TaskProgress->StartTask();
+		FCopyProgressReporter ProgressReporter(InnerTask, Params.StopToken);
 
-		FCopyProgressReporter ProgressReporter(Task, Params.StopToken);
+		FString Destination = DestinationDirectory / FilePath;
+		FString Source = DepthFolderPath / FilePath;
 
-		FString Destination = DestinationDirectory / FPaths::GetCleanFilename(InFileName);
-
-		uint32 CopyResult = FileManager.Copy(*Destination, InFileName, true, true, false, &ProgressReporter);
+		uint32 CopyResult = FileManager.Copy(*Destination, *Source, true, true, false, &ProgressReporter);
 
 		if (CopyResult == COPY_Fail)
 		{
 			FText Message = LOCTEXT("CaptureConvertDepthData_CopyFailed", "Failed to copy the file");
-			Result = MakeError(MoveTemp(Message));
-			return false;
+			return MakeError(MoveTemp(Message));
 		}
 
 		if (CopyResult == COPY_Canceled)
 		{
 			FText Message = LOCTEXT("CaptureConvertDepthData_AbortedByUser", "Aborted by user");
-			Result = MakeError(MoveTemp(Message));
-			return false;
+			return MakeError(MoveTemp(Message));
 		}
-
-		++NumberOfCopiedFiles;
-
-		return true;
-	});
-
-	if (NumberOfCopiedFiles == 0)
-	{
-		FText Message = FText::Format(LOCTEXT("CaptureConvertDepthData_NoFiles", "Failed to copy from {0} to {1}"), FText::FromString(DepthFolderPath), FText::FromString(DestinationDirectory));
-		return MakeError(MoveTemp(Message));
 	}
 
-	return Result;
+	return MakeValue();
 }
 
 FCaptureConvertDepthData::FWriteResult FCaptureConvertDepthData::OnWrite(FWritingContext InContext)

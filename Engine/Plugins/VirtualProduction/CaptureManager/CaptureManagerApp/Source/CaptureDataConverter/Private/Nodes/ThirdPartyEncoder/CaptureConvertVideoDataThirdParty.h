@@ -24,6 +24,7 @@ private:
 	virtual FResult Run() override;
 
 	FResult ConvertData();
+	bool ShouldCopy() const;
 	FResult CopyData();
 
 	FCaptureThirdPartyNodeParams ThirdPartyEncoder;

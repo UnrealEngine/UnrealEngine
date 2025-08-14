@@ -8,10 +8,29 @@
 #include "IImageWrapperModule.h"
 #include "Modules/ModuleManager.h"
 
+#include "Internationalization/Regex.h"
+
 #define LOCTEXT_NAMESPACE "ImageSequenceReader"
 
 namespace UE::CaptureManager::Private
 {
+
+bool ExtractInfoFromFileName(const FString& InFileName, FString& OutPrefix, FString& OutDigits, FString& OutExtension)
+{
+	FRegexPattern Pattern(TEXT("^(.*?)(\\d+)\\.(\\w+)$"));
+	FRegexMatcher Matcher(Pattern, InFileName);
+
+	if (Matcher.FindNext())
+	{
+		OutPrefix = Matcher.GetCaptureGroup(1);
+		OutDigits = Matcher.GetCaptureGroup(2);
+		OutExtension = Matcher.GetCaptureGroup(3);
+
+		return true;
+	}
+
+	return false;
+}
 
 static TArray<FString> GetImageSequenceFilesFromPath(const FString& InFullSequencePath)
 {
@@ -121,7 +140,20 @@ TOptional<FText> FImageSequenceReader::Open(const FString& InDirectoryPath)
 		return Error;
 	}
 
-	ImagePaths.Sort();
+	ImagePaths.Sort([](const FString& InLeft, const FString& InRight)
+	{
+		FString Dummy;
+		FString LeftDigits, RightDigits;
+		bool bSuccess = UE::CaptureManager::Private::ExtractInfoFromFileName(InLeft, Dummy, LeftDigits, Dummy);
+		bSuccess = bSuccess && UE::CaptureManager::Private::ExtractInfoFromFileName(InRight, Dummy, RightDigits, Dummy);
+
+		if (bSuccess)
+		{
+			return FCString::Atoi(*LeftDigits) < FCString::Atoi(*RightDigits);
+		}
+
+		return InLeft < InRight;
+	});
 
 	check(ImagePaths.IsValidIndex(0));
 	UE::CaptureManager::Private::GetImageDimensionsFromPath(ImagePaths[0], Dimensions);
