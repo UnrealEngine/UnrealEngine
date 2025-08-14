@@ -43,6 +43,12 @@
 
 #define LOCTEXT_NAMESPACE "EditorViewport"
 
+static TAutoConsoleVariable<float> CVarEditorViewportDepthBarMinSpace(
+	TEXT("r.Editor.DepthBarMinSpace"),
+	600.0f,
+	TEXT("The minimum vertical space to show the depth bar. Defaults to 600."),
+	ECVF_Default);
+
 SEditorViewport::SEditorViewport()
 	: LastTickTime(0)
 	, bInvalidated(false)
@@ -375,6 +381,8 @@ void SEditorViewport::Tick( const FGeometry& AllottedGeometry, const double InCu
 	{
 		bShowDepthBar = true;
 	}
+	
+	bHasSpaceForDepthBar = AllottedGeometry.GetLocalSize().Y >= CVarEditorViewportDepthBarMinSpace.GetValueOnGameThread();
 }
 
 void SEditorViewport::BindCommands()
@@ -734,10 +742,11 @@ EVisibility SEditorViewport::OnGetViewportContentVisibility() const
 
 EVisibility SEditorViewport::OnGetDepthBarVisibility() const
 {
-	if (Client->SupportsManualOrthographicDepthControl() && Client->IsOrtho() && bShowDepthBar)
+	if (bHasSpaceForDepthBar && Client->SupportsManualOrthographicDepthControl() && Client->IsOrtho() && bShowDepthBar)
 	{
 		return EVisibility::Visible;
 	}
+	
 	return EVisibility::Collapsed;
 }
 

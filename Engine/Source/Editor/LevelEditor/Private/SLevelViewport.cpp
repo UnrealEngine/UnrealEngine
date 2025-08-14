@@ -3636,7 +3636,7 @@ void SLevelViewport::OnElementSelectionChanged(const UTypedElementSelectionSet* 
 				}
 			}
 				
-			DepthBar->AddSlot()
+			DepthBar->AddDepthIndicatorSlot()
 			.Bounds(Bounds)
 			[
 				SNew(SImage)

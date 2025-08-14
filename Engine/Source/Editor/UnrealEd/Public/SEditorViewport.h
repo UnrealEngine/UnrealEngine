@@ -378,8 +378,11 @@ private:
 	/** Whether the viewport needs to update, even without input or realtime (e.g. inertial camera movement) */
 	bool bInvalidated;
 	
-	/** Whether the depth bar should be displayed */
+	/** Whether the depth bar should be displayed, if possible */
 	bool bShowDepthBar = false;
+	
+	/** Whether there is enough space to display the depth bar */
+	bool bHasSpaceForDepthBar = false;
 	
 	/** For automatic legacy toolbar upgrades. Registers the child widget to expect in order to allow an automatic upgrade. */
 	TWeakPtr<SWidget> AutoUpgradeWidgetChild = nullptr;

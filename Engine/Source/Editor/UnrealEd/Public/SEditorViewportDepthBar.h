@@ -15,11 +15,11 @@ class FEditorViewportClient;
 class SEditorViewportDepthBar : public SPanel
 {
 public:
-	class FSlot : public TSlotBase<FSlot>
+	class FDepthIndicatorSlot : public TSlotBase<FDepthIndicatorSlot>
 	{
 	public:
 	
-		SLATE_SLOT_BEGIN_ARGS(FSlot, TSlotBase<FSlot>)
+		SLATE_SLOT_BEGIN_ARGS(FDepthIndicatorSlot, TSlotBase<FDepthIndicatorSlot>)
 			/** Determines where in the bar the slot's contents appear. */
 			SLATE_ATTRIBUTE(FBoxSphereBounds, Bounds)
 		SLATE_SLOT_END_ARGS()
@@ -31,7 +31,7 @@ public:
 		
 		void Construct(const FChildren& SlotOwner, FSlotArguments&& InArgs)
 		{
-			TSlotBase<FSlot>::Construct(SlotOwner, MoveTemp(InArgs));
+			TSlotBase<FDepthIndicatorSlot>::Construct(SlotOwner, MoveTemp(InArgs));
 			Bounds = InArgs._Bounds;
 		}
 		
@@ -41,40 +41,45 @@ public:
 		TAttribute<FBoxSphereBounds> Bounds;
 	};
 
-	static FSlot::FSlotArguments Slot()
+	static FDepthIndicatorSlot::FSlotArguments Slot()
 	{
-		return FSlot::FSlotArguments(MakeUnique<FSlot>());
+		return FDepthIndicatorSlot::FSlotArguments(MakeUnique<FDepthIndicatorSlot>());
 	}
 
 	SLATE_BEGIN_ARGS(SEditorViewportDepthBar)
 	{}
 		SLATE_ATTRIBUTE(TAttribute<FMargin>, Padding)
 		
-		SLATE_SLOT_ARGUMENT(SEditorViewportDepthBar::FSlot, Slots)
+		SLATE_SLOT_ARGUMENT(SEditorViewportDepthBar::FDepthIndicatorSlot, Slots)
 	SLATE_END_ARGS()
 	
-	using FScopedWidgetSlotArguments = TPanelChildren<FSlot>::FScopedWidgetSlotArguments;
-	FScopedWidgetSlotArguments AddSlot()
+	using FScopedWidgetDepthIndicatorSlotArguments = TPanelChildren<FDepthIndicatorSlot>::FScopedWidgetSlotArguments;
+	FScopedWidgetDepthIndicatorSlotArguments AddDepthIndicatorSlot()
 	{
-		return InsertSlot(INDEX_NONE);
+		return InsertDepthIndicatorSlot(INDEX_NONE);
 	}
 
-	FScopedWidgetSlotArguments InsertSlot(int32 Index = INDEX_NONE)
+	FScopedWidgetDepthIndicatorSlotArguments InsertDepthIndicatorSlot(int32 Index = INDEX_NONE)
 	{
-		return FScopedWidgetSlotArguments(MakeUnique<FSlot>(), this->Children, Index);
+		return FScopedWidgetDepthIndicatorSlotArguments(MakeUnique<FDepthIndicatorSlot>(), this->DepthIndicatorChildren, Index);
 	}
 	
-	UNREALED_API FSlot& GetSlot(int32 Index);
-	UNREALED_API const FSlot& GetSlot(int32 Index) const;
+	UNREALED_API FDepthIndicatorSlot& GetDepthIndicatorSlot(int32 Index);
+	UNREALED_API const FDepthIndicatorSlot& GetDepthIndicatorSlot(int32 Index) const;
 	UNREALED_API void ClearChildren();
 	
 	SEditorViewportDepthBar()
-		: Children(this)
+		: DepthIndicatorChildren(this)
+		, DepthLabelChildren(this)
+		, AllChildren(this)
 		, Padding(FMargin(0.0f, 4.0f))
 		, SliderMargin(4.0f)
 		, SliderHeadMargin(2.0f)
 		, SliderHeadHeight(3.0f)
-	{}
+	{
+		AllChildren.AddChildren(DepthIndicatorChildren);
+		AllChildren.AddChildren(DepthLabelChildren);
+	}
 	
 	UNREALED_API void Construct(const FArguments& InArgs, const TSharedPtr<FEditorViewportClient>& Client);
 	
@@ -98,6 +103,7 @@ private:
 		FVector Origin;
 		FVector Forward;
 		
+		/** Get the point of the position on the line starting at the origin, facing along the forward. */
 		double GetAxisPosition(const FVector& Position) const;
 	};
 
@@ -120,16 +126,70 @@ private:
 		double BarToRealPosition(float BarPosition) const;
 	};
 
+	DECLARE_DELEGATE_RetVal_OneParam(float, FGetBarPosition, const FBarPositions& BarPositions)
+
+	// Depth label slots are displayed next to the bar
+	struct FDepthLabelSlot : public TSlotBase<FDepthLabelSlot>
+	{
+		SLATE_SLOT_BEGIN_ARGS(FDepthLabelSlot, TSlotBase<FDepthLabelSlot>)
+			/** Determines where in the bar the slot's contents appear. */
+			SLATE_EVENT(FGetBarPosition, OnGetBarPosition)
+			SLATE_ATTRIBUTE(EVerticalAlignment, VAlign);
+		SLATE_SLOT_END_ARGS()
+		
+		void Construct(const FChildren& SlotOwner, FSlotArguments&& InArgs)
+		{
+			TSlotBase<FDepthLabelSlot>::Construct(SlotOwner, MoveTemp(InArgs));
+			OnGetBarPosition = InArgs._OnGetBarPosition;
+			VAlign = InArgs._VAlign;
+		}
+		
+		float GetBarPosition(const FBarPositions& BarPositions) const
+		{
+			if (OnGetBarPosition.IsBound())
+			{
+				return OnGetBarPosition.Execute(BarPositions); 
+			}
+			return 0.0f;
+		}
+		
+		EVerticalAlignment GetVerticalAlignment() const
+		{
+			if (VAlign.IsSet())
+			{
+				return VAlign.Get();
+			}
+			return VAlign_Center;
+		}
+	protected:
+		FGetBarPosition OnGetBarPosition;
+		TAttribute<EVerticalAlignment> VAlign = VAlign_Center;
+	};
+	
+	using FScopedWidgetDepthLabelSlotArguments = TPanelChildren<FDepthLabelSlot>::FScopedWidgetSlotArguments;
+	FScopedWidgetDepthLabelSlotArguments AddDepthLabelSlot()
+	{
+		return InsertDepthLabelSlot(INDEX_NONE);
+	}
+
+	FScopedWidgetDepthLabelSlotArguments InsertDepthLabelSlot(int32 Index = INDEX_NONE)
+	{
+		return FScopedWidgetDepthLabelSlotArguments(MakeUnique<FDepthLabelSlot>(), this->DepthLabelChildren, Index);
+	}
+
 	TOptional<FBarPositions> GetBarPositions(const FGeometry& InGeometry) const;
 	
-	FText GetTooltipText() const;
-	static FText GetFarPlaneText(const TSharedPtr<FEditorViewportClient>& Client);
-	static FText GetNearPlaneText(const TSharedPtr<FEditorViewportClient>& Client);
+	EVisibility GetFarPlaneLabelVisibility() const;
+	EVisibility GetNearPlaneLabelVisibility() const;
+	FText GetFarPlaneText() const;
+	FText GetNearPlaneText() const;
 	
 	FBox WorldBounds;
 	TWeakPtr<FEditorViewportClient> WeakClient;
 	
-	TPanelChildren<FSlot> Children;
+	TPanelChildren<FDepthIndicatorSlot> DepthIndicatorChildren;
+	TPanelChildren<FDepthLabelSlot> DepthLabelChildren;
+	FCombinedChildren AllChildren;
 	
 	enum class EDragTarget
 	{

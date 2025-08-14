@@ -8,6 +8,8 @@
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "Math/UnitConversion.h"
 #include "WorldPartition/WorldPartition.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "EditorViewportDepthBar"
 
@@ -23,7 +25,16 @@ namespace UE::Editor::ViewportDepthBar::Private
 			const TArray<EUnit>& AllDistanceUnits = FUnitConversion::Settings().GetDisplayUnits(EUnitType::Distance);
 			const EUnit BaseUnit = AllDistanceUnits.Num() ? AllDistanceUnits[0] : EUnit::Centimeters;
 			const FNumericUnit DisplayUnit = FUnitConversion::QuantizeUnitsToBestFit(Value, BaseUnit);
-			return FText::Format(LOCTEXT("DistanceFormat", "{0}{1}"), DisplayUnit.Value, FText::FromString(FUnitConversion::GetUnitDisplayString(DisplayUnit.Units)));
+			
+			const FNumberFormattingOptions Options = FNumberFormattingOptions()
+				.SetMaximumFractionalDigits(2)
+				.SetMinimumFractionalDigits(2);
+			
+			return FText::Format(
+				LOCTEXT("DistanceFormat", "{0}{1}"),
+				FText::AsNumber(DisplayUnit.Value, &Options),
+				FText::FromString(FUnitConversion::GetUnitDisplayString(DisplayUnit.Units))
+			);
 		}
 		return FText::Format(LOCTEXT("RawDistanceFormat", "{0}"), Value);
 	}
@@ -39,9 +50,35 @@ void SEditorViewportDepthBar::Construct(const FArguments& InArgs, const TSharedP
 	HoveredSliceTopBrush = FAppStyle::Get().GetBrush("EditorViewport.DepthBar.SliceTop");
 	HoveredSliceBottomBrush = FAppStyle::Get().GetBrush("EditorViewport.DepthBar.SliceBottom");
 	
-	Children.AddSlots(MoveTemp(const_cast<TArray<FSlot::FSlotArguments>&>(InArgs._Slots)));
+	DepthIndicatorChildren.AddSlots(MoveTemp(const_cast<TArray<FDepthIndicatorSlot::FSlotArguments>&>(InArgs._Slots)));
 	
-	SetToolTipText(TAttribute<FText>::CreateSP(this, &SEditorViewportDepthBar::GetTooltipText));
+	AddDepthLabelSlot()
+	.VAlign(VAlign_Top)
+	.OnGetBarPosition_Lambda([](const FBarPositions& BarPositions) { return BarPositions.BarFarPlane; })
+	[
+		SNew(SBorder)
+		.BorderImage(BackgroundBrush)
+		.Padding(6.0f, 2.0f)
+		.Visibility(this, &SEditorViewportDepthBar::GetFarPlaneLabelVisibility)
+		[
+			SNew(STextBlock)
+			.Text(this, &SEditorViewportDepthBar::GetFarPlaneText)
+		]
+	];
+	
+	AddDepthLabelSlot()
+	.VAlign(VAlign_Bottom)
+	.OnGetBarPosition_Lambda([](const FBarPositions& BarPositions) { return BarPositions.BarNearPlane; })
+	[
+		SNew(SBorder)
+		.BorderImage(BackgroundBrush)
+		.Padding(6.0f, 2.0f)
+		.Visibility(this, &SEditorViewportDepthBar::GetNearPlaneLabelVisibility)
+		[
+			SNew(STextBlock)
+			.Text(this, &SEditorViewportDepthBar::GetNearPlaneText)
+		]
+	];
 }
 
 void SEditorViewportDepthBar::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
@@ -94,19 +131,19 @@ FCursorReply SEditorViewportDepthBar::OnCursorQuery(const FGeometry& MyGeometry,
 	}
 }
 
-SEditorViewportDepthBar::FSlot& SEditorViewportDepthBar::GetSlot(int32 Index)
+SEditorViewportDepthBar::FDepthIndicatorSlot& SEditorViewportDepthBar::GetDepthIndicatorSlot(int32 Index)
 {
-	return Children[Index];
+	return DepthIndicatorChildren[Index];
 }
 
-const SEditorViewportDepthBar::FSlot& SEditorViewportDepthBar::GetSlot(int32 Index) const
+const SEditorViewportDepthBar::FDepthIndicatorSlot& SEditorViewportDepthBar::GetDepthIndicatorSlot(int32 Index) const
 {
-	return Children[Index];
+	return DepthIndicatorChildren[Index];
 }
 
 void SEditorViewportDepthBar::ClearChildren()
 {
-	Children.Empty();
+	DepthIndicatorChildren.Empty();
 }
 
 FReply SEditorViewportDepthBar::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -243,9 +280,9 @@ void SEditorViewportDepthBar::OnArrangeChildren(const FGeometry& AllottedGeometr
 	{
 		FMargin Inset = Padding.Get();
 	
-		for (int32 ChildIndex = 0; ChildIndex < Children.Num(); ++ChildIndex)
+		for (int32 ChildIndex = 0; ChildIndex < DepthIndicatorChildren.Num(); ++ChildIndex)
 		{
-			const FSlot& CurrentChild = GetSlot(ChildIndex);
+			const FDepthIndicatorSlot& CurrentChild = GetDepthIndicatorSlot(ChildIndex);
 			
 			if (CurrentChild.GetBounds().IsSet())
 			{
@@ -277,12 +314,46 @@ void SEditorViewportDepthBar::OnArrangeChildren(const FGeometry& AllottedGeometr
 				ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(CurrentChild.GetWidget(), BoundSize, FSlateLayoutTransform(Offset)));
 			}
 		}
+		
+		for (int32 ChildIndex = 0; ChildIndex < DepthLabelChildren.Num(); ++ChildIndex)
+		{
+			const FDepthLabelSlot& CurrentChild = DepthLabelChildren[ChildIndex];
+			
+			if (CurrentChild.GetWidget()->GetVisibility() != EVisibility::Visible)
+			{
+				continue;
+			}
+			
+			const float BarPosition = CurrentChild.GetBarPosition(*BarPositions);
+			
+			FVector2f ChildDesiredSize = CurrentChild.GetWidget()->GetDesiredSize();
+			FVector2f Offset(-ChildDesiredSize.X - 12.0f, BarPosition);
+			
+			switch (CurrentChild.GetVerticalAlignment())
+			{
+			case VAlign_Top:
+				Offset.Y -= ChildDesiredSize.Y;
+				break;
+			case VAlign_Center:
+			case VAlign_Fill:
+				Offset.Y -= ChildDesiredSize.Y * 0.5f;
+				break;
+			default:
+				break;
+			}
+			
+			ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(
+				CurrentChild.GetWidget(),
+				Offset,
+				ChildDesiredSize
+			));
+		}
 	}	
 }
 
 FChildren* SEditorViewportDepthBar::GetChildren()
 {
-	return &Children;
+	return &AllChildren;
 }
 
 int32 SEditorViewportDepthBar::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
@@ -430,48 +501,44 @@ double SEditorViewportDepthBar::FBarPositions::BarToRealPosition(float BarPositi
 	return RelativePosition * (RealMax - RealMin) + RealMin;
 }
 
-FText SEditorViewportDepthBar::GetTooltipText() const
+EVisibility SEditorViewportDepthBar::GetFarPlaneLabelVisibility() const
+{
+	return HoverTarget == EDragTarget::Far || HoverTarget == EDragTarget::Slice ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+EVisibility SEditorViewportDepthBar::GetNearPlaneLabelVisibility() const
+{
+	return HoverTarget == EDragTarget::Near || HoverTarget == EDragTarget::Slice ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+FText SEditorViewportDepthBar::GetFarPlaneText() const
 {
 	if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
 	{
-		switch (HoverTarget)
+		if (Client->IsOrtho())
 		{
-		case EDragTarget::Far:
-			return GetFarPlaneText(Client);
-		case EDragTarget::Near:
-			return GetNearPlaneText(Client);
-		case EDragTarget::Slice:
-			return FText::Format(LOCTEXT("CombinedPlanesFormat", "{0}\n\n{1}"), GetFarPlaneText(Client), GetNearPlaneText(Client));
-		default:
-			break;
+			if (const double* FarPlane = Client->GetOrthographicFarPlaneOverride().GetPtrOrNull())
+			{
+				return FText::Format(LOCTEXT("OrthoFarPlaneFormat", "Far Plane: {0}"), UE::Editor::ViewportDepthBar::Private::GetDistanceDisplayText(*FarPlane));
+			}
+			return LOCTEXT("OrthoFarPlaneDefault", "Infinite Far Plane");
 		}
-	}
-	
-	return FText::GetEmpty();
-}
-
-FText SEditorViewportDepthBar::GetFarPlaneText(const TSharedPtr<FEditorViewportClient>& Client)
-{
-	if (Client->IsOrtho())
-	{
-		if (const double* FarPlane = Client->GetOrthographicFarPlaneOverride().GetPtrOrNull())
-		{
-			return FText::Format(LOCTEXT("OrthoFarPlaneFormat", "Far Plane: {0}"), UE::Editor::ViewportDepthBar::Private::GetDistanceDisplayText(*FarPlane));
-		}
-		return LOCTEXT("OrthoFarPlaneDefault", "Infinite Far Plane");
 	}
 	return FText::GetEmpty();
 }
 
-FText SEditorViewportDepthBar::GetNearPlaneText(const TSharedPtr<FEditorViewportClient>& Client)
+FText SEditorViewportDepthBar::GetNearPlaneText() const
 {
-	if (Client->IsOrtho())
+	if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
 	{
-		if (const double* NearPlane = Client->GetOrthographicNearPlaneOverride().GetPtrOrNull())
+		if (Client->IsOrtho())
 		{
-			return FText::Format(LOCTEXT("OrthoNearPlaneFormat", "Near Plane: {0}"), UE::Editor::ViewportDepthBar::Private::GetDistanceDisplayText(*NearPlane));
+			if (const double* NearPlane = Client->GetOrthographicNearPlaneOverride().GetPtrOrNull())
+			{
+				return FText::Format(LOCTEXT("OrthoNearPlaneFormat", "Near Plane: {0}"), UE::Editor::ViewportDepthBar::Private::GetDistanceDisplayText(*NearPlane));
+			}
+			return LOCTEXT("OrthoNearPlaneDefault", "Infinite Near Plane");
 		}
-		return LOCTEXT("OrthoNearPlaneDefault", "Infinite Near Plane");
 	}
 	return FText::GetEmpty();
 }
