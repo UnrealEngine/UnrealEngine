@@ -270,6 +270,12 @@ public:
 	bool bResetTelemetryStorageOnNewSession;
 
 	UE_API virtual void PostInitProperties() override;
+
+	/** List of pre-selected tests to filter by when requesting tests */
+	TArray<FString> InitialSelectedTestsNames;
+
+	/** Prepare to open test tag editor when a list of InitialSelectedTestsNames is provided */
+	bool bOpenTagEditorWhenInitialSelectedTestsNames;
 };
 
 #undef UE_API

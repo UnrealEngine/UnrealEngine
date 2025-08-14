@@ -273,13 +273,27 @@ public:
 	/**
 	 * Tags describing this test separated by square brackets, such as '[dog]' or '[cat]' or '[Graphics][prio0][unstable]'.
 	 * Tags can be used to run subsets of tests, or to categorize data in test reports.
+	 * Deprecating, please use "Edit Test Tags" instead.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Functional Testing")
 	FString TestTags;
 
+#if WITH_EDITOR
+	/**
+	 * Edit tags button that will open the Automation tab in the Session Frontend window then show the tag editor for this test.  
+	 */
+	UFUNCTION(CallInEditor, Category="Functional Testing", DisplayName = "Edit Test Tags", meta=(DisplayAfter="TestTags"))
+	UE_API void EditTags();
+#endif
+
+	/** Return functional test beautified name */
+	FString GetBeautifiedName();
+
 private:
 	UPROPERTY()
 	TObjectPtr<UBillboardComponent> SpriteComponent;
+
+	FString PreviousTestTags;
 
 protected:
 	/**
@@ -727,6 +741,7 @@ public:
 	virtual FString GetReproString() const { return GetFName().ToString(); }
 
 #if WITH_EDITOR
+	UE_API virtual void PostLoad() override;
 	UE_API void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")

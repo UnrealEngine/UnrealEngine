@@ -120,6 +120,9 @@ public:
 	// Expanded the given item if its name is in the array of strings given.
 	static void ExpandItemsInList(TSharedPtr<STreeView<TSharedPtr<IAutomationReport>>> InTestTable, TSharedPtr<IAutomationReport> InReport, TArray<FString> ItemsToExpand);
 
+	/** Override base class Tick */
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+
 protected:
 
 	/**
@@ -626,6 +629,9 @@ private:
 
 	/** The automation group filter - filters tests based on selected group filter. */
 	TSharedPtr< FAutomationGroupFilter > AutomationGroupFilter;
+
+	/** The automation tag filter - filters tests based on tag expression. */
+	TSharedPtr< FAutomationGroupFilter > AutomationTagFilter;
 
 	/** The automation filter collection - contains the automation filters. */
 	TSharedPtr< AutomationFilterCollection > AutomationFilters;

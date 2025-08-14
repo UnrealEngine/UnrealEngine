@@ -33,6 +33,12 @@
 #include "FunctionalTestBase.h"
 #include "UnrealClient.h"
 
+#if WITH_EDITOR
+#include "AutomationControllerSettings.h"
+#include "ISessionFrontendModule.h"
+#include "Misc/MessageDialog.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FunctionalTest)
 
 DECLARE_CYCLE_STAT(TEXT("FunctionalTest - RunTest"), STAT_FunctionalTest_RunTest, STATGROUP_FunctionalTest);
@@ -239,6 +245,22 @@ AFunctionalTest::AFunctionalTest( const FObjectInitializer& ObjectInitializer )
 	bIsSpatiallyLoaded = false;
 #endif
 }
+
+#if WITH_EDITOR
+void AFunctionalTest::EditTags()
+{
+	UAutomationControllerSettings* Settings = UAutomationControllerSettings::StaticClass()->GetDefaultObject<UAutomationControllerSettings>();
+	if (Settings)
+	{
+		Settings->InitialSelectedTestsNames.Empty();
+		Settings->InitialSelectedTestsNames.Add(GetBeautifiedName());
+		Settings->bOpenTagEditorWhenInitialSelectedTestsNames = true;
+	}
+
+	ISessionFrontendModule& SessionFrontend = FModuleManager::LoadModuleChecked<ISessionFrontendModule>("SessionFrontend");
+	SessionFrontend.InvokeSessionFrontend(FName("AutomationPanel"));
+}
+#endif
 
 void AFunctionalTest::OnConstruction(const FTransform& Transform)
 {
@@ -631,6 +653,15 @@ void AFunctionalTest::RegisterAutoDestroyActor(AActor* ActorToAutoDestroy)
 
 #if WITH_EDITOR
 
+void AFunctionalTest::PostLoad()
+{
+	Super::PostLoad();
+
+	SetFlags(RF_Transactional);
+
+	PreviousTestTags = TestTags;
+}
+
 void AFunctionalTest::PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent)
 {
 	static const FName NAME_FunctionalTesting = FName(TEXT("Functional Testing"));
@@ -659,28 +690,53 @@ void AFunctionalTest::PostEditChangeProperty( struct FPropertyChangedEvent& Prop
 					TimesUpResult = EFunctionalTestResult::Failed;
 				}
 			}
-			else if (PropertyChangedEvent.Property->GetFName() == NAME_TestTags)
+			else if (PropertyChangedEvent.Property->GetFName() == NAME_TestTags && !TestTags.IsEmpty())
 			{
-				if (const ULevel* Level = GetLevel())
-				{
-					if (const UPackage* Package = Level->GetPackage())
-					{
-						// re-register existing tags for the loaded test
-						FSoftObjectPath CurrentMapPath = FSoftObjectPath(this->GetLevel()->GetPackage());
-						FAssetData MapAsset = IAssetRegistry::Get()->GetAssetByObjectPath(CurrentMapPath);
-						const FString PartialSuiteName = MapPackageToAutomationPath(MapAsset);
-						const FString FullBeautifiedName(PartialSuiteName + TEXT(".") + *GetActorLabel());
-						const FString FullTestName(TEXT("Project.Functional Tests." + FullBeautifiedName));
+				bool bContinueEdit = true;
+				// this property will be deprected
 
+				if (EAppReturnType::Yes == FMessageDialog::Open(EAppMsgType::YesNo, FText::FromString(TEXT("Editing asset tags are being deprecated and \"Edit Test Tags\" should be used instead. Continue?"))))
+				{
+					PreviousTestTags = TestTags;
+				}
+				else
+				{
+					bContinueEdit = false;
+					TestTags = PreviousTestTags;
+				}
+
+				if (bContinueEdit)
+				{
+					const FString FullTestName = GetBeautifiedName();
+					if (!FullTestName.IsEmpty())
+					{
 						FAutomationTestFramework& TestFramework = FAutomationTestFramework::Get();
 						TestFramework.UnregisterAutomationTestTags(FullTestName);
 						TestFramework.RegisterAutomationTestTags(FullTestName, TestTags);
 					}
 				}
-				
 			}
 		}
 	}
+}
+
+FString AFunctionalTest::GetBeautifiedName()
+{
+	if (const ULevel* Level = GetLevel())
+	{
+		if (const UPackage* Package = Level->GetPackage())
+		{
+			FSoftObjectPath CurrentMapPath = FSoftObjectPath(this->GetLevel()->GetPackage());
+			FAssetData MapAsset = IAssetRegistry::Get()->GetAssetByObjectPath(CurrentMapPath);
+			const FString PartialSuiteName = MapPackageToAutomationPath(MapAsset);
+			const FString FullBeautifiedName(PartialSuiteName + TEXT(".") + *GetActorLabel());
+			const FString FullTestName(TEXT("Project.Functional Tests." + FullBeautifiedName));
+
+			return FullTestName;
+		}
+	}
+
+	return TEXT("");
 }
 
 void AFunctionalTest::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const

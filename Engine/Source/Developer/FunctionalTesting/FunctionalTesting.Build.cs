@@ -33,7 +33,8 @@ public class FunctionalTesting : ModuleRules
 					"SourceControl",
 					"EditorFramework",
 					"UnrealEd",
-					"LevelEditor"
+					"LevelEditor",
+					"SessionFrontend"
 				}
 			);
 

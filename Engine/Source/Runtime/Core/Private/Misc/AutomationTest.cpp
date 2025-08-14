@@ -926,20 +926,23 @@ void FAutomationTestFramework::LoadTestTagMappings()
 
 	if (!bTagMappingFilesLoaded)
 	{
-		LoadTestTagMappings(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()));
-		LoadTestTagMappings(FPaths::ConvertRelativePathToFull(FPaths::EngineDir()));
+		LoadTestTagMappings(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()), false);
+		LoadTestTagMappings(FPaths::ConvertRelativePathToFull(FPaths::EngineDir()), true);
 		
 		bTagMappingFilesLoaded = true;
 	}
 }
 
-void FAutomationTestFramework::LoadTestTagMappings(const FString& BasePath)
+void FAutomationTestFramework::LoadTestTagMappings(const FString& BasePath, bool RestrictedPathsOnly)
 {
 	TArray<FString> RestrictedFolderNames = FPaths::GetRestrictedFolderNames();
 	RestrictedFolderNames.Append({ TEXT("Platforms"), TEXT("Restricted") });
 
 	TArray<FString> AllPaths;
-	AllPaths.Add(BasePath);
+	if (!RestrictedPathsOnly)
+	{
+		AllPaths.Add(BasePath);
+	}
 
 	GetPossibleRestrictedPaths(BasePath, RestrictedFolderNames, AllPaths);
 
@@ -953,20 +956,23 @@ void FAutomationTestFramework::LoadTestTagMappings(const FString& BasePath)
 		if (IFileManager::Get().FileExists(*TagsSettingsFilePath))
 		{
 			UE_LOG(LogAutomationTest, Log, TEXT("Loading tags from %s."), *TagsSettingsFilePath);
-			GConfig->LoadFile(TagsSettingsFilePath);
+			FConfigFile TagConfig;
+			TagConfig.Read(TagsSettingsFilePath);
 
-			GConfig->GetSection(TEXT("TestTagMapping"), TestTagMappings, TagsSettingsFilePath);
-			FString TestName, TestTags;
-			for (FString MapLine : TestTagMappings)
+			const FConfigSection* TagSection = TagConfig.FindSection(TEXT("TestTagMapping"));
+			TArray<FName> TestNames;
+			TagSection->GenerateKeyArray(TestNames);
+			FString TestTags;
+			for (FName TestName : TestNames)
 			{
-				MapLine.Split(TEXT("="), &TestName, &TestTags);
-				RegisterAutomationTestTags(TestName, TestTags, false);
+				TagSection->GetString(*TestName.ToString(), TestTags);
+				RegisterAutomationTestTags(TestName.ToString(),  TestTags, false);
 			}
 		}
 	}
 }
 
-TArray<FString> FAutomationTestFramework::SaveTestTagMappings(const TArray<FString>& TestFullNames, const TArray<FString>& TestFilePaths) const
+void FAutomationTestFramework::SaveTestTagMappings(const TArray<FString>& TestFullNames, const TArray<FString>& TestFilePaths, const FBeforeTagMappingConfigSaved& BeforeConfigSaved, const FAfterTagMappingConfigSaved& AfterConfigSaved) const
 {
 	const FString ProjectDirPath = FPaths::ConvertRelativePathToFull(*FPaths::ProjectDir());
 	const FString EngineDirPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir());
@@ -975,15 +981,16 @@ TArray<FString> FAutomationTestFramework::SaveTestTagMappings(const TArray<FStri
 	RestrictedFolderNames.Append({ TEXT("Platforms"), TEXT("Restricted") });
 
 	TArray<FString> AllPathsProject;
+	// Search for both restricted and non-restricted paths for tests living inside a project
 	GetPossibleRestrictedPaths(ProjectDirPath, RestrictedFolderNames, AllPathsProject);
-	TArray<FString> AllPathsEngine;
-	GetPossibleRestrictedPaths(EngineDirPath, RestrictedFolderNames, AllPathsEngine);
+	TArray<FString> AllRestrictedPathsEngine;
+	// Search strictly for restricted paths for tests living under Engine/
+	GetPossibleRestrictedPaths(EngineDirPath, RestrictedFolderNames, AllRestrictedPathsEngine);
 
 	AllPathsProject.Add(ProjectDirPath);
 	AllPathsProject.Sort([](const FString& A, const FString& B) { return A.Len() > B.Len(); });
 
-	AllPathsEngine.Add(EngineDirPath);
-	AllPathsEngine.Sort([](const FString& A, const FString& B) { return A.Len() > B.Len(); });
+	AllRestrictedPathsEngine.Sort([](const FString& A, const FString& B) { return A.Len() > B.Len(); });
 
 	FString TestSourcePath;
 	FString TagsSettingsFilePath;
@@ -1004,44 +1011,56 @@ TArray<FString> FAutomationTestFramework::SaveTestTagMappings(const TArray<FStri
 
 		if (TagsSettingsFilePath.IsEmpty())
 		{
-			for (int j = 0; j < AllPathsEngine.Num(); j++)
+			for (int j = 0; j < AllRestrictedPathsEngine.Num(); j++)
 			{
-				if (FPaths::IsUnderDirectory(TestSourcePath, AllPathsEngine[j]))
+				if (FPaths::IsUnderDirectory(TestSourcePath, AllRestrictedPathsEngine[j]))
 				{
-					TagsSettingsFilePath = AllPathsEngine[j] / TEXT("Config") / TEXT("Tests") / TEXT("Tags.ini");
+					TagsSettingsFilePath = AllRestrictedPathsEngine[j] / TEXT("Config") / TEXT("Tests") / TEXT("Tags.ini");
 					break;
 				}
 			}
 		}
 
+		// Tests that aren't in any restricted path under Engine/ will end up in NotForLicensees
+		if (TagsSettingsFilePath.IsEmpty() && FPaths::IsUnderDirectory(TestSourcePath, EngineDirPath))
+		{
+			TagsSettingsFilePath = EngineDirPath / TEXT("Restricted") / TEXT("NotForLicensees") / TEXT("Config") / TEXT("Tests") / TEXT("Tags.ini");
+		}
+
 		if (TagsSettingsFilePath.IsEmpty())
 		{
-			UE_LOG(LogAutomationTest, Error, TEXT("Test neither in project path or engine path, cannot be mapped. Path: %s"), *TestSourcePath);
+			UE_LOG(LogAutomationTest, Error, TEXT("Test neither in project path or a restricted engine path, cannot be mapped. Path: %s"), *TestSourcePath);
 			continue;
 		}
 
-		TagsSettingsFilePath = FConfigCacheIni::NormalizeConfigIniPath(TagsSettingsFilePath);
 		if (!AffectedTagConfigPaths.Contains(TagsSettingsFilePath))
 		{
-			FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*TagsSettingsFilePath, false);
 			AffectedTagConfigPaths.Add(TagsSettingsFilePath, FConfigFile());
+
+			// Removal of readonly flag for Combine and Write to work properly
+			FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*TagsSettingsFilePath, false);
+
+			BeforeConfigSaved.ExecuteIfBound(TagsSettingsFilePath);
+
+			// If file exists, import lines first before updating with SetInSection
+			if (IFileManager::Get().FileExists(*TagsSettingsFilePath))
+			{
+				AffectedTagConfigPaths[TagsSettingsFilePath].Combine(TagsSettingsFilePath);
+			}
 		}
-		AffectedTagConfigPaths[TagsSettingsFilePath].SetInSection(TEXT("TestTagMapping"), *TestFullNames[i], **TestFullNameToTagDataMap.Find(TestFullNames[i]));
+
+		AffectedTagConfigPaths[TagsSettingsFilePath].SetInSection(TEXT("TestTagMapping"), FName(TestFullNames[i]), *TestFullNameToTagDataMap.Find(TestFullNames[i]));
 	}
 
-	TSet<FString> AllConfigFiles;
-	AffectedTagConfigPaths.GetKeys(AllConfigFiles);
-	for (FString ConfigPath : AllConfigFiles)
+	TSet<FString> AllConfigsPaths;
+	AffectedTagConfigPaths.GetKeys(AllConfigsPaths);
+	for (const FString& ConfigPath : AllConfigsPaths)
 	{
-		UE_LOG(LogAutomationTest, Log, TEXT("Saving tags to %s."), *ConfigPath);
-		if (IFileManager::Get().FileExists(*ConfigPath))
-		{
-			AffectedTagConfigPaths[ConfigPath].Combine(ConfigPath);
-		}
+		UE_LOG(LogAutomationTestFramework, Log, TEXT("Saving tags to %s."), *ConfigPath);
 		AffectedTagConfigPaths[ConfigPath].Write(ConfigPath);
-	}
+		AfterConfigSaved.ExecuteIfBound(TagsSettingsFilePath);
 
-	return AllConfigFiles.Array();
+	}
 }
 
 bool FAutomationTestFramework::ShouldTestContent(const FString& Path) const

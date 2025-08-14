@@ -3,6 +3,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HAL/FileManager.h"
+#include "ISourceControlProvider.h"
+#include "ISourceControlModule.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/PackageName.h"
@@ -348,7 +351,7 @@ private:
 			{
 				Changes = Changes.Append(TEXT("Removing tags: ")).Append(FString::Join(MarkedForDeleteTags, TEXT(","))).Append(TEXT("."));
 			}
-			FText ChangesText = FText::FromString(*Changes);
+			FText ChangesText = FText::FromString(Changes);
 			if (EAppReturnType::Yes == FMessageDialog::Open(EAppMsgType::YesNo, FText::Format(LOCTEXT("TagsChangedSaveMsg", "Confirm tag changes to apply.\n{0}"), ChangesText)))
 			{
 				TArray<FString> Tags;
@@ -387,11 +390,25 @@ private:
 							}), false);
 					check(Registered);
 				}
-				TArray<FString> TestTagMapFiles = FAutomationTestFramework::Get().SaveTestTagMappings(TestNames, TestFilePaths);
-				if (SourceControlHelpers::IsAvailable())
-				{
-					SourceControlHelpers::CheckOutOrAddFiles(TestTagMapFiles);
-				}
+
+				FAutomationTestFramework::Get().SaveTestTagMappings(TestNames, TestFilePaths, FBeforeTagMappingConfigSaved::CreateLambda(
+						[](const FString& ConfigPath)
+						{
+							if (SourceControlHelpers::IsAvailable())
+							{
+								if (IFileManager::Get().FileExists(*ConfigPath))
+								{
+									SourceControlHelpers::SyncFile(ConfigPath);
+								}
+							}
+						}),
+						FAfterTagMappingConfigSaved::CreateLambda([](const FString& ConfigPath)
+						{
+							if (SourceControlHelpers::IsAvailable())
+							{
+								SourceControlHelpers::CheckOutOrAddFile(ConfigPath);
+							}
+						}));
 
 				OnTestTagsSavedEvent.ExecuteIfBound();
 

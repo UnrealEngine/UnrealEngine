@@ -933,6 +933,11 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnTestEvent, FAutomationTestBase*);
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnTestSectionEvent, const FString& /*Section*/);
 
+DECLARE_DELEGATE_OneParam(FBeforeTagMappingConfigSaved, const FString& /*ConfigPath*/);
+
+DECLARE_DELEGATE_OneParam(FAfterTagMappingConfigSaved, const FString& /*ConfigPath*/);
+
+
 /** Class representing the main framework for running automation tests */
 class FAutomationTestFramework
 {
@@ -1180,13 +1185,13 @@ public:
 	/**
 	 * Reads test tag mappings under a certain base path
 	 */
-	CORE_API void LoadTestTagMappings(const FString& BasePath);
+	CORE_API void LoadTestTagMappings(const FString& BasePath, const bool RestrictedPathsOnly);
+
 
 	/**
-	 * Saves runtime edited test tag mappings to Tags.ini
-	 * Returns the list of updated tag mapping files
+	 * Return the list of test tag config files affected by editing as a map of config path and FConfigFile object
 	 */
-	CORE_API TArray<FString> SaveTestTagMappings(const TArray<FString>& TestFullNames, const TArray<FString>& TestFilePaths) const;
+	CORE_API void SaveTestTagMappings(const TArray<FString>& TestFullNames, const TArray<FString>& TestFilePaths, const FBeforeTagMappingConfigSaved& BeforeConfigSaved, const FAfterTagMappingConfigSaved& AfterConfigSaved) const;
 
 	/**
 	 * Whether the testing framework should allow content to be tested or not.  Intended to block developer directories.

@@ -201,10 +201,12 @@ void SAutomationWindow::Construct( const FArguments& InArgs, const IAutomationCo
 	AutomationTextFilter = MakeShareable( new AutomationReportTextFilter( AutomationReportTextFilter::FItemToStringArray::CreateSP( this, &SAutomationWindow::PopulateReportSearchStrings ) ) );
 	AutomationGeneralFilter = MakeShareable( new FAutomationFilter() ); 
 	AutomationGroupFilter = MakeShareable( new FAutomationGroupFilter() );
+	AutomationTagFilter = MakeShareable(new FAutomationGroupFilter());
 	AutomationFilters = MakeShareable( new AutomationFilterCollection() );
 	AutomationFilters->Add( AutomationTextFilter );
 	AutomationFilters->Add( AutomationGeneralFilter );
 	AutomationFilters->Add( AutomationGroupFilter );
+	AutomationFilters->Add( AutomationTagFilter );
 
 	bIsRequestingTests = false;
 
@@ -688,6 +690,24 @@ void SAutomationWindow::Construct( const FArguments& InArgs, const IAutomationCo
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
+void SAutomationWindow::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	UAutomationControllerSettings* Settings = UAutomationControllerSettings::StaticClass()->GetDefaultObject<UAutomationControllerSettings>();
+	if (AutomationController->GetFilteredReports().Num() > 0 && Settings && Settings->bOpenTagEditorWhenInitialSelectedTestsNames)
+	{
+		Settings->bOpenTagEditorWhenInitialSelectedTestsNames = false;
+
+		AutomationController->SetEnabledTests(Settings->InitialSelectedTestsNames);
+
+		SAutomationTestTagEditor::ShowInWindow(this->AsShared(), AutomationController->GetEnabledReports(), FOnTestTagsSavedEvent());
+
+		AutomationController->SetEnabledTests(TArray<FString>());
+		Settings->InitialSelectedTestsNames.Empty();
+	}
+}
+
 
 void SAutomationWindow::HandleResultDisplayTypeStateChanged( ECheckBoxState NewRadioState, EAutomationGrapicalDisplayType::Type NewDisplayType)
 {
@@ -1008,13 +1028,10 @@ TSharedRef< SWidget > SAutomationWindow::MakeAutomationWindowToolBar( const TSha
 			]
 		];
 
-	TagFilter = SNew(SAutomationTestTagFilter);
+	TagFilter = SNew(SAutomationTestTagFilter, AutomationTagFilter);
 	TagFilter->SetOnTestFilterAppliedEvent(FOnTestFilterAppliedEvent::CreateLambda([this]()
 		{
-			AutomationController->SetEnabledTests(TArray<FString>());
-			TestTable->RequestTreeRefresh();
-			TestTable->ClearExpandedItems();
-			TestTable->RebuildList();
+			OnRefreshTestCallback();
 		}));
 
 	FToolBarBuilder ToolbarBuilder( InCommandList, FMultiBoxCustomization::None );

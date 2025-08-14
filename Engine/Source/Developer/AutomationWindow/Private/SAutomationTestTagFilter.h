@@ -47,8 +47,9 @@ public:
 	 *
 	 * @param InArgs The declaration data for this widget.
 	 */
-	void Construct(const FArguments& InArgs)
+	void Construct(const FArguments& InArgs, TSharedPtr<FAutomationGroupFilter> InAutomationTagFilter)
 	{
+		AutomationTagFilter = InAutomationTagFilter;
 		ChildSlot
 			[
 				SNew(SBox)
@@ -136,40 +137,9 @@ public:
 
 	void ApplyTagFilter(const FString& TagFilter)
 	{
-		TSharedPtr <AutomationFilterCollection> AutomationFilters = MakeShareable(new AutomationFilterCollection());
-		FAutomationGroupFilter* FilterTags = new FAutomationGroupFilter();
 		TArray<FAutomatedTestTagFilter> TagList;
 		TagList.Add(FAutomatedTestTagFilter(TagFilter));
-		FilterTags->SetTagFilter(TagList);
-		AutomationFilters->Add(MakeShareable(FilterTags));
-
-		FModuleManager::GetModuleChecked<IAutomationControllerModule>("AutomationController").GetAutomationController()->SetFilter(AutomationFilters);
-	}
-
-	static void ShowInWindow(const TSharedRef<const SWidget> InParentWindow, const FOnTestFilterAppliedEvent& OnTestFilterAppliedEvent)
-	{
-		TSharedPtr<SAutomationTestTagFilter> TestTagFilter;
-		TSharedRef<SWidget> TagsFilterForm = SNew(SBox)
-			.WidthOverride(640)
-			[
-				SAssignNew(TestTagFilter, SAutomationTestTagFilter)
-			];
-
-		TSharedRef<SWindow> Window = SNew(SWindow)
-			.Title(LOCTEXT("TestTagsFilter", "Filter Tags"))
-			.SizingRule(ESizingRule::Autosized)
-			.SupportsMinimize(false)
-			.SupportsMaximize(false)
-			.AutoCenter(EAutoCenter::PrimaryWorkArea);
-
-		Window->SetContent
-		(
-			TagsFilterForm
-		);
-
-		TestTagFilter->SetOnTestFilterAppliedEvent(OnTestFilterAppliedEvent);
-
-		FSlateApplication::Get().AddModalWindow(Window, InParentWindow);
+		AutomationTagFilter->SetTagFilter(TagList);
 	}
 
 	void SetOnTestFilterAppliedEvent(const FOnTestFilterAppliedEvent& OnTestFilterAppliedEvent)
@@ -186,6 +156,7 @@ public:
 	}
 
 protected:
+	TSharedPtr<FAutomationGroupFilter> AutomationTagFilter;
 	FOnTestFilterAppliedEvent OnTestFilterApplied;
 	TSharedPtr<SEditableTextBox> FilterText;
 	TSharedPtr<SLayeredImage> FilterButtonImage;
