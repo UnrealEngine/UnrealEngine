@@ -4,6 +4,7 @@
 
 #include "Controller/RCController.h"
 #include "Controller/RCCustomControllerUtilities.h"
+#include "Controller/RCStatelessEventController.h"
 #include "Engine/Texture.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GraphEditorSettings.h"
@@ -23,7 +24,6 @@
 #include "Styling/RemoteControlStyles.h"
 #include "TypeSelector/SRCControllerTypeSelector.h"
 #include "UI/BaseLogicUI/RCLogicModeBase.h"
-#include "UI/Controller/SRCControllerPanel.h"
 #include "UI/Panels/SRCDockPanel.h"
 #include "UI/RCUIHelpers.h"
 #include "UI/RemoteControlPanelStyle.h"
@@ -43,7 +43,6 @@
 
 namespace UE::RemoteControl::UI::Private
 {
-	const FLazyName FRCControllerPropertyInfo::NonPropertyTypeName = TEXT("NonPropertyType");
 	const FLazyName FRCControllerPropertyInfo::CategoryName = TEXT("Category");
 	const FLazyName FRCControllerPropertyInfo::InitialDescriptionName = TEXT("InitialDescription");
 	const FString FRCControllerPropertyInfo::CategoryMeta = TEXT("Category");
@@ -473,10 +472,39 @@ TSharedRef<SWidget> SRCControllerPanel::GetControllerMenuContentWidget() const
 		MenuBuilder.AddMenuEntry(Action, MenuItemWidget);
 	}
 
-	const UGraphEditorSettings* GraphEditorSettings = GetDefault<UGraphEditorSettings>();
-
 	using namespace UE::RCCustomControllers;
 
+	const UGraphEditorSettings* GraphEditorSettings = GetDefault<UGraphEditorSettings>();
+
+	// Event
+	{
+		const FText ButtonName = LOCTEXT("StatelessEvent", "Event");
+
+		TSharedRef<SWidget> MenuItemWidget =
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Fill)
+			[
+				UE::RCUIHelpers::GetTypeColorWidget(GraphEditorSettings->DelegatePinTypeColor, ButtonName)
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(FMargin(6.f, 0.f))
+			[
+				SNew(STextBlock)
+				.Text(ButtonName)
+			];
+
+		FRCControllerPropertyInfo ButtonPropertyInfo;
+		ButtonPropertyInfo.Type = EPropertyBagPropertyType::Struct;
+		ButtonPropertyInfo.ValueTypeObject = FRCStatelessEventController::StaticStruct();
+		ButtonPropertyInfo.CustomMetaData.Add(CustomControllerNameKey, CustomStatelessEventControllerName);
+
+		FUIAction Action(FExecuteAction::CreateSP(this, &SRCControllerPanel::OnAddControllerClicked, ButtonPropertyInfo.Type, ButtonPropertyInfo));
+		MenuBuilder.AddMenuEntry(Action, MenuItemWidget);
+	}
 
 	// All enums
 	{
@@ -727,17 +755,7 @@ void SRCControllerPanel::OnAddControllerClicked(const EPropertyBagPropertyType I
 
 	using namespace UE::RemoteControl::UI::Private;
 
-	FName InitialPropertyName = NAME_None;
-	
-	if (const FString* NonPropertyTypeValue = InControllerPropertyInfo.CustomMetaData.Find(FRCControllerPropertyInfo::NonPropertyTypeName))
-	{
-		if ((*NonPropertyTypeValue) == FRCControllerPropertyInfo::CategoryMeta)
-		{
-			InitialPropertyName = **NonPropertyTypeValue;
-		}
-	}
-
-	URCVirtualPropertyInContainer* NewVirtualProperty = Preset->AddController(URCController::StaticClass(), InValueType, InControllerPropertyInfo.ValueTypeObject, InitialPropertyName);
+	URCVirtualPropertyInContainer* NewVirtualProperty = Preset->AddController(URCController::StaticClass(), InValueType, InControllerPropertyInfo.ValueTypeObject, NAME_None);
 
 	if (!NewVirtualProperty)
 	{

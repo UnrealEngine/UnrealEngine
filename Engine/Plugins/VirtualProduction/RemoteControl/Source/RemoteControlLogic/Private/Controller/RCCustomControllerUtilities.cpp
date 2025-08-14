@@ -8,6 +8,7 @@
 #include "Controller/RCController.h"
 #include "RCVirtualProperty.h"
 #include "RCVirtualPropertyContainer.h"
+#include "RemoteControlCommon.h"
 #include "RemoteControlPreset.h"
 #include "RemoteControlPropertyIdRegistry.h"
 
@@ -15,7 +16,9 @@ namespace UE::RCCustomControllers
 {
 	// A Map to associate a custom controller name to its underlying type
 	inline static TMap<FString, EPropertyBagPropertyType> CustomControllerTypes =
-		{{CustomTextureControllerName, EPropertyBagPropertyType::String}};
+		{
+			{CustomTextureControllerName, EPropertyBagPropertyType::String}
+		};
 }
 
 bool UE::RCCustomControllers::IsCustomController(const URCVirtualPropertyBase* InController)

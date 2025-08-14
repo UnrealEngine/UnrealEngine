@@ -34,12 +34,12 @@
 #include "RemoteControlSettings.h"
 #include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
-#include "Styling/AppStyle.h"
 #include "Textures/SlateIcon.h"
 #include "Toolkits/GlobalEditorCommonCommands.h"
 #include "UI/Action/SRCActionPanel.h"
 #include "UI/Behaviour/Builtin/Conditional/SRCBehaviourConditional.h"
 #include "UI/Behaviour/SRCBehaviourPanel.h"
+#include "UI/Controller/CustomControllers/SCustomStatelessEventControllerWidget.h"
 #include "UI/Controller/CustomControllers/SCustomStringListControllerWidget.h"
 #include "UI/Controller/CustomControllers/SCustomTextureControllerWidget.h"
 #include "UI/Customizations/FPassphraseCustomization.h"
@@ -1233,6 +1233,10 @@ TSharedPtr<SWidget> FRemoteControlUIModule::CreateCustomControllerWidget(URCVirt
 	else if (CustomName == UE::RCCustomControllers::CustomStringListControllerName)
 	{
 		CustomControllerWidget = SNew(SCustomStringListControllerWidget, Cast<URCController>(InController), InOriginalPropertyHandle);
+	}
+	else if (CustomName == UE::RCCustomControllers::CustomStatelessEventControllerName)
+	{
+		CustomControllerWidget = SNew(SCustomStatelessEventControllerWidget, Cast<URCController>(InController), InOriginalPropertyHandle);
 	}
 
 	return CustomControllerWidget;

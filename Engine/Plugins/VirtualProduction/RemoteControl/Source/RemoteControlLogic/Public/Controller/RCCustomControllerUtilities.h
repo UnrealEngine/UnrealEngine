@@ -49,6 +49,7 @@ namespace UE::RCCustomControllers
 
 	inline static FString CustomTextureControllerName = TEXT("Texture");
 	inline static FString CustomStringListControllerName = TEXT("StringList");
+	inline static FString CustomStatelessEventControllerName = TEXT("StatelessEvent");
 
 	inline static FName StringListControllerEntriesName = "StringOptions";
 };

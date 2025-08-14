@@ -15,7 +15,6 @@ struct FRCPanelStyle;
 
 namespace UE::RemoteControl::UI::Private
 {
-
 /**
  * Helper struct used when generating Controllers.
  * Wraps the TypeObject and the Bag Type.
@@ -26,7 +25,6 @@ namespace UE::RemoteControl::UI::Private
  */
 struct FRCControllerPropertyInfo
 {
-	static const FLazyName NonPropertyTypeName;
 	static const FLazyName CategoryName;
 	static const FLazyName InitialDescriptionName;
 	static const FString CategoryMeta;

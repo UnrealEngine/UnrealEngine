@@ -2,6 +2,9 @@
 
 #include "Behaviour/Builtin/Bind/RCBehaviourBindNode.h"
 
+#include "Behaviour/RCBehaviour.h"
+#include "Controller/RCController.h"
+#include "Controller/RCStatelessEventController.h"
 #include "Behaviour/Builtin/Bind/RCBehaviourBind.h"
 
 #define LOCTEXT_NAMESPACE "RemoteControlBehaviours"
@@ -19,7 +22,12 @@ bool URCBehaviourBindNode::Execute_Implementation(URCBehaviour* InBehaviour) con
 
 bool URCBehaviourBindNode::IsSupported_Implementation(URCBehaviour* InBehaviour) const
 {
-	return true; 
+	if (const URCController* RCController = InBehaviour->ControllerWeakPtr.Get())
+	{
+		return !FRCStatelessEventController::IsStatelessEventController(RCController);
+	}
+
+	return false;
 }
 
 UClass* URCBehaviourBindNode::GetBehaviourClass() const

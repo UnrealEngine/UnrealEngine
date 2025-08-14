@@ -3,7 +3,9 @@
 #include "Behaviour/Builtin/Conditional/RCBehaviourConditionalNode.h"
 
 #include "Behaviour/Builtin/Conditional/RCBehaviourConditional.h"
+#include "Behaviour/RCBehaviour.h"
 #include "Controller/RCController.h"
+#include "Controller/RCStatelessEventController.h"
 #include "RCVirtualProperty.h"
 
 #define LOCTEXT_NAMESPACE "RemoteControlBehaviours"
@@ -32,7 +34,13 @@ bool URCBehaviourConditionalNode::IsSupported_Implementation(URCBehaviour* InBeh
 {
 	// Conditional is supported in general for all types that are configured in BaseRemoteControl.ini
 	// Additional filtering per condition type (eg: numeric comparators for numeric fields only) is performed at UI level based on the actively selected Comparator type
-	return true; 
+	
+	if (const URCController* RCController = InBehaviour->ControllerWeakPtr.Get())
+	{
+		return !FRCStatelessEventController::IsStatelessEventController(RCController);
+	}
+
+	return false;
 }
 
 UClass* URCBehaviourConditionalNode::GetBehaviourClass() const
