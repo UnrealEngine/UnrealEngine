@@ -134,7 +134,7 @@ FTransform UChaosPathedMovementPatternBase::CalcMaskedTargetTransform(float Patt
 {
 	if (PatternProgress < 0.0f)
 	{
-		return FTransform();
+		return BasisTransform;
 	}
 
 	const FTransform UnmaskedTarget = CalcUnmaskedTargetTransform(PatternProgress, BasisTransform);

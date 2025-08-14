@@ -75,8 +75,8 @@ void UChaosPointMovementPathPattern::AppendDebugDrawElements(UChaosPathedMovemen
 FTransform FChaosPointMovementPathPoint::GetWorldTransform(const FTransform& BasisTransform) const
 {
 	return FTransform(
-		(EffectiveRotationBasis == EChaosPointMovementLocationBasis::World) ? Rotation : FRotator(BasisTransform.TransformRotation(FQuat(BasedRotation))),
-		(EffectiveBasis == EChaosPointMovementLocationBasis::World) ? Location : BasisTransform.TransformPositionNoScale(BasedLocation),
+		(EffectiveRotationBasis == EChaosPointMovementLocationBasis::World) ? FRotator(BasedRotation) : FRotator(BasisTransform.TransformRotation(FQuat(BasedRotation))),
+		(EffectiveBasis == EChaosPointMovementLocationBasis::World) ? BasedLocation : BasisTransform.TransformPositionNoScale(BasedLocation),
 		BasisTransform.GetScale3D()
 	);
 }
