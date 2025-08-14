@@ -164,7 +164,7 @@ void FRCSetAssetByPathBehaviorModelNew::RefreshPreview() const
 
 		if (!CorrectedPath.EndsWith(TEXT("/")))
 		{
-			const FString Filename = FPaths::GetBaseFilename(PreviewText);
+			const FString Filename = FPaths::GetCleanFilename(PreviewText);
 			int32 DotIndex;
 
 			if (!Filename.FindChar(TEXT('.'), DotIndex))
