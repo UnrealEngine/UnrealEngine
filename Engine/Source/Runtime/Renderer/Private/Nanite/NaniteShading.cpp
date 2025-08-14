@@ -684,8 +684,10 @@ bool LoadBasePassPipeline(
 	auto LoadShadingMaterial = [&](const FMaterialRenderProxy* MaterialProxyPtr)
 	{
 		const FMaterial& ShadingMaterial = MaterialProxy->GetIncompleteMaterialWithFallback(FeatureLevel);
-		check(Nanite::IsSupportedMaterialDomain(ShadingMaterial.GetMaterialDomain()));
-		check(Nanite::IsSupportedBlendMode(ShadingMaterial));
+		checkf(Nanite::IsSupportedMaterialDomain(ShadingMaterial.GetMaterialDomain()), TEXT("Material '%s' uses unsupported material domain '%s'."),
+				*ShadingMaterial.GetFriendlyName(), *MaterialDomainString(ShadingMaterial.GetMaterialDomain()));
+		checkf(Nanite::IsSupportedBlendMode(ShadingMaterial), TEXT("Material '%s' uses unsupported blend mode '%s'."),
+				*ShadingMaterial.GetFriendlyName(), *GetBlendModeString(ShadingMaterial.GetBlendMode()));
 
 		const FMaterialShadingModelField ShadingModels = ShadingMaterial.GetShadingModels();
 		bRenderSkylight = Scene.ShouldRenderSkylightInBasePass(IsTranslucentBlendMode(ShadingMaterial.GetBlendMode())) && ShadingModels != MSM_Unlit;
