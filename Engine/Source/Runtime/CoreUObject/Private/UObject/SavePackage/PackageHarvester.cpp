@@ -239,7 +239,6 @@ FPackageHarvester::FExportScope::FExportScope(FPackageHarvester& InHarvester, co
 	check(!Harvester.HasAnyExportHarvestingRealms());
 	Harvester.CurrentExportDependencies = { InToProcess.Export, InToProcess.CellExport };
 	Harvester.CurrentExportHarvestingRealms = InToProcess.HarvestedFromRealms;
-	Harvester.RootExportHarvestingRealms = Harvester.CurrentExportHarvestingRealms;
 
 	if (Harvester.CurrentExportHarvestingRealms.Contains(ESaveRealm::Optional))
 	{
@@ -260,8 +259,7 @@ FPackageHarvester::FExportScope::FExportScope(FPackageHarvester& InHarvester, co
 		// serialize functions can change their behavior based on Ar.IsSavingOptionalObject, and the non-optional package 
 		// could pull in extra imports or FNames that client builds don't want. Currently we guarantee that the
 		// optional realm is serialized alone in FPackageHarvester::TryHarvestExport.
-		checkf(Harvester.CurrentExportHarvestingRealms.Num() == 1,
-			TEXT("Expecting only 1 realm when it's optional - if this trips, we will have to manage marking 'AllowedInOptional' object/fname properties to not bloat things"));
+		checkf(Harvester.CurrentExportHarvestingRealms.Num() == 1, TEXT("Expecting only 1 realm when it's optional - if this trips, we will have to manage marking 'AllowedInOptional' object/fname properties to not bloat things"));
 	}
 }
 
@@ -269,7 +267,6 @@ FPackageHarvester::FExportScope::~FExportScope()
 {
 	Harvester.AppendCurrentExportDependencies();
 	Harvester.CurrentExportHarvestingRealms = PreviousExportHarvestingRealms;
-	Harvester.RootExportHarvestingRealms.Empty();
 	Harvester.SetFilterEditorOnly(bPreviousFilterEditorOnly);
 	Harvester.SetSavingOptionalObject(bPreviousSavingOptionalObject);
 }
@@ -314,22 +311,17 @@ bool FPackageHarvester::FHarvestScope::IsEmpty() const
 	return Harvester.CurrentExportHarvestingRealms.IsEmpty();
 }
 
-FPackageHarvester::FRootReferencesHarvestScope::FRootReferencesHarvestScope(FPackageHarvester& InHarvester)
-	: FHarvestScope(InHarvester)
+FPackageHarvester::FHarvestScope FPackageHarvester::EnterRootReferencesScope()
 {
-	check(!Harvester.HasAnyExportHarvestingRealms());
+	check(!HasAnyExportHarvestingRealms());
+	FHarvestScope Scope(*this);
 
-	Harvester.CurrentExportHarvestingRealms.Add(ESaveRealm::Game);
-	if (!Harvester.SaveContext.IsCooking())
+	CurrentExportHarvestingRealms.Add(ESaveRealm::Game);
+	if (!SaveContext.IsCooking())
 	{
-		Harvester.CurrentExportHarvestingRealms.Add(ESaveRealm::Editor);
+		CurrentExportHarvestingRealms.Add(ESaveRealm::Editor);
 	}
-	Harvester.RootExportHarvestingRealms = Harvester.CurrentExportHarvestingRealms;
-}
-
-FPackageHarvester::FRootReferencesHarvestScope::~FRootReferencesHarvestScope()
-{
-	Harvester.RootExportHarvestingRealms.Empty();
+	return Scope;
 }
 
 FPackageHarvester::FHarvestScope FPackageHarvester::EnterRealmsArrayScope(FExportingRealmsArray& Array)
@@ -721,11 +713,8 @@ void FPackageHarvester::TryHarvestExport(UObject* InObject, UE::SavePackageUtili
 		}
 	}
 	CurrentExportHarvestingRealms = HarvestingRealms;
-	RootExportHarvestingRealms = CurrentExportHarvestingRealms;
 
 	TryHarvestExportInternal(InObject, ObjectStatus);
-
-	RootExportHarvestingRealms.Empty();
 }
 
 void FPackageHarvester::TryHarvestExportInternal(UObject* InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus)
@@ -826,11 +815,8 @@ void FPackageHarvester::TryHarvestCellExport(Verse::VCell* InCell)
 	FExportingRealmsArray HarvestingRealms;
 	HarvestingRealms.Add(ESaveRealm::Game);
 	CurrentExportHarvestingRealms = HarvestingRealms;
-	RootExportHarvestingRealms = CurrentExportHarvestingRealms;
 
 	HarvestCellExport(InCell);
-
-	RootExportHarvestingRealms.Empty();
 }
 #endif
 
@@ -1324,8 +1310,9 @@ void FPackageHarvester::HarvestSearchableName(TObjectPtr<UObject> TypeObject, FN
 
 void FPackageHarvester::HarvestExport(UObject* InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus)
 {
-	ValidateNoOptionalRealmContamination(InObject);
-	FTaggedExport TaggedExport(InObject, !DoesObjectNeedLoadForEditorGame(InObject));
+	bool bFromOptionalRef = CurrentExportDependencies.CurrentExport &&
+		CurrentExportDependencies.CurrentExport->GetClass()->HasAnyClassFlags(CLASS_Optional);
+	FTaggedExport TaggedExport(InObject, !DoesObjectNeedLoadForEditorGame(InObject), bFromOptionalRef);
 
 	ForEachExportHarvestingRealm([this, &TaggedExport, InObject, &ObjectStatus](ESaveRealm HarvestingRealm)
 		{
@@ -1335,51 +1322,6 @@ void FPackageHarvester::HarvestExport(UObject* InObject, UE::SavePackageUtilitie
 			SetInstigatorFromProcessingStack(ObjectStatus, HarvestingRealm);
 		});
 	ExportsToProcess.Enqueue({ InObject, nullptr, CurrentExportHarvestingRealms });
-}
-
-
-void FPackageHarvester::ValidateNoOptionalRealmContamination(UObject* HarvestedObject
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-, Verse::VCell* HarvestedCell
-#endif
-)
-{
-	// This function is only called from Harvest functions, and callers of Harvest functions are required to
-	// not to call the Harvest function if there are not any root HarvestingRealms or current HarvestingRealms.
-	check(!RootExportHarvestingRealms.IsEmpty());
-	check(!CurrentExportHarvestingRealms.IsEmpty());
-
-	bool bRootHarvestInOptional = RootExportHarvestingRealms[0] == ESaveRealm::Optional;
-	bool bHarvestInOptional = CurrentExportHarvestingRealms[0] == ESaveRealm::Optional;
-	// The optional realm has to be harvested individually because we set flags separately for it
-	check(!bRootHarvestInOptional || RootExportHarvestingRealms.Num() == 1);
-	check(!bHarvestInOptional || CurrentExportHarvestingRealms.Num() == 1);
-
-	if (bRootHarvestInOptional && !bHarvestInOptional)
-	{
-		UObject* Export = CurrentExportDependencies.CurrentExport;
-		FString HarvestedName(TEXT("<UnknownObject>"));
-		if (HarvestedObject)
-		{
-			HarvestedName = HarvestedObject->GetFullName();
-		}
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-		else if (HarvestedCell)
-		{
-			HarvestedName = TEXT("a VCell");
-		}
-#endif
-
-		UE_CALL_ONCE([&]
-			{
-				UE_LOG(LogSavePackage, Error,
-					TEXT("SavePackage logic error: During save of package %s, while processing export %s in the optional realm, %s was harvested in the game realm.")
-					TEXT(" This is invalid; references harvested from exports processed in the optional realm must not affect the non-optional package."),
-					*SaveContext.Package->GetPackage()->GetName(), Export ? *Export->GetPathName() : TEXT("<unknown>"),
-					*HarvestedName);
-				FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
-			});
-	}
 }
 
 void FPackageHarvester::HarvestImport(TObjectPtr<UObject> InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus)
@@ -1425,8 +1367,6 @@ void FPackageHarvester::SetInstigatorFromProcessingStack(UE::SavePackageUtilitie
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 void FPackageHarvester::HarvestCellExport(Verse::VCell* InCell)
 {
-	ValidateNoOptionalRealmContamination(nullptr, InCell);
-
 	ForEachExportHarvestingRealm([this, InCell](ESaveRealm HarvestingRealm)
 		{
 			FHarvestedRealm& RealmData = SaveContext.GetHarvestedRealm(HarvestingRealm);
