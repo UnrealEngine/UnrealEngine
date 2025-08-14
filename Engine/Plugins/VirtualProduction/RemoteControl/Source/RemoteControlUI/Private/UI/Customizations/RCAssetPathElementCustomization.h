@@ -33,6 +33,9 @@ private:
 	/** Callback called when you click on the arrow button next to the entries to retrieve the path of the selected Asset */
 	FReply OnGetAssetFromSelectionClicked() const;
 
+	/** Only lets you click the button if the path is empty. */
+	bool IsCreateControllerButtonEnabled() const;
+
 	/** Callback called when you click on the plus button next to the entries to create a controller associated with the current RC Input entry */
 	FReply OnCreateControllerButtonClicked() const;
 

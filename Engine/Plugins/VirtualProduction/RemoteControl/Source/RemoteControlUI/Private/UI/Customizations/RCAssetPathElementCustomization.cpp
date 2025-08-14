@@ -108,6 +108,7 @@ void FRCAssetPathElementCustomization::CustomizeHeader(TSharedRef<IPropertyHandl
 			[
 				SNew(SButton)
 				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.IsEnabled(this, &FRCAssetPathElementCustomization::IsCreateControllerButtonEnabled)
 				.OnClicked(this, &FRCAssetPathElementCustomization::OnCreateControllerButtonClicked)
 				.ToolTip(CreateControllerToolTipWidget)
 				.IsFocusable(false)
@@ -207,6 +208,14 @@ FReply FRCAssetPathElementCustomization::OnGetAssetFromSelectionClicked() const
 		PathHandle->SetValue(PathString);
 	}
 	return FReply::Handled();
+}
+
+bool FRCAssetPathElementCustomization::IsCreateControllerButtonEnabled() const
+{
+	FString Value;
+	PathHandle->GetValue(Value);
+
+	return Value.IsEmpty();
 }
 
 FReply FRCAssetPathElementCustomization::OnCreateControllerButtonClicked() const
