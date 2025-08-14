@@ -208,6 +208,44 @@ void FVulkanContextCommon::PrepareNewCommandBuffer(FVulkanPayload& Payload)
 	NewCommandBuffer->Begin(OptionalTimestampQueryPool, RenderPassHandle);
 }
 
+void FVulkanContextCommon::HandleReservedResourceCommits(TArrayView<const FRHITransition*> Transitions)
+{
+	TArray<FVulkanCommitReservedResourceDesc> ReservedResourcesToCommit;
+	for (const FRHITransition* Transition : Transitions)
+	{
+		const FVulkanTransitionData* TransitionData = Transition->GetPrivateData<FVulkanTransitionData>();
+		for (const FRHITransitionInfo& Info : TransitionData->TransitionInfos)
+		{
+			if (const FRHICommitResourceInfo* CommitInfo = Info.CommitInfo.GetPtrOrNull())
+			{
+				if (Info.Type == FRHITransitionInfo::EType::Buffer)
+				{
+					FVulkanCommitReservedResourceDesc CommitDesc;
+					CommitDesc.Resource = Info.Buffer;
+					CommitDesc.CommitSizeInBytes = CommitInfo->SizeInBytes;
+
+					checkf(CommitDesc.Resource, TEXT("FVulkanCommitReservedResourceDesc::Resource must be set"));
+
+					ReservedResourcesToCommit.Add(CommitDesc);
+				}
+				else
+				{
+					checkNoEntry();
+				}
+			}
+		}
+
+	}
+
+	if (!ReservedResourcesToCommit.IsEmpty())
+	{
+		GetPayload(EPhase::UpdateReservedResources).ReservedResourcesToCommit.Append(ReservedResourcesToCommit);
+	}
+}
+
+
+
+
 
 FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, ERHIPipeline InPipeline, FVulkanCommandListContext* InImmediate)
 	: FVulkanContextCommon(InDevice, *InDevice.GetQueue(InPipeline), EVulkanCommandBufferType::Primary)
@@ -672,6 +710,9 @@ bool FVulkanCommandListContext::AcquirePoolSetAndDescriptorsIfNeeded(const FVulk
 
 	return false;
 }
+
+
+
 
 TLockFreePointerListUnordered<FVulkanUploadContext, PLATFORM_CACHE_LINE_SIZE> FVulkanUploadContext::Pool;
 void FVulkanUploadContext::DestroyPool()

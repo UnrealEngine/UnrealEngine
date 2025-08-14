@@ -870,13 +870,14 @@ void FVulkanDynamicRHI::InitInstance()
 
 		const VkPhysicalDeviceProperties& Props = Device->GetDeviceProperties();
 		const VkPhysicalDeviceLimits& Limits = Device->GetLimits();
+		const FVulkanPhysicalDeviceFeatures& Features = Device->GetPhysicalDeviceFeatures();
 
 		// Initialize the RHI capabilities.
 		GRHINeedsSRVGraphicsNonPixelWorkaround = true;
 		GRHISupportsFirstInstance = true;
 		GRHISupportsDynamicResolution = FVulkanPlatform::SupportsDynamicResolution();
 		GRHISupportsFrameCyclesBubblesRemoval = true;
-		GSupportsDepthBoundsTest = Device->GetPhysicalDeviceFeatures().Core_1_0.depthBounds != 0;
+		GSupportsDepthBoundsTest = Features.Core_1_0.depthBounds != 0;
 		GSupportsRenderTargetFormat_PF_G8 = false;	// #todo-rco
 		GRHISupportsTextureStreaming = true;
 		GRHISupportsGPUTimestampBubblesRemoval = true;
@@ -967,7 +968,7 @@ void FVulkanDynamicRHI::InitInstance()
 		GMaxTextureArrayLayers = Props.limits.maxImageArrayLayers;
 		GRHISupportsBaseVertexIndex = true;
 		GSupportsSeparateRenderTargetBlendState = true;
-		GSupportsDualSrcBlending = Device->GetPhysicalDeviceFeatures().Core_1_0.dualSrcBlend == VK_TRUE;
+		GSupportsDualSrcBlending = Features.Core_1_0.dualSrcBlend == VK_TRUE;
 		GRHISupportsSeparateDepthStencilCopyAccess = Device->SupportsParallelRendering();
 		GRHIGlobals.bSupportsBindless = Device->SupportsBindless() && FDataDrivenShaderPlatformInfo::GetSupportsBindless(GMaxRHIShaderPlatform);
 		GMaxTextureSamplers = (int32)FMath::Min<uint32>(MAX_int32, Props.limits.maxPerStageDescriptorSamplers);
@@ -976,6 +977,23 @@ void FVulkanDynamicRHI::InitInstance()
 		GRHIMaxDispatchThreadGroupsPerDimension.Y = FMath::Min<uint32>(Limits.maxComputeWorkGroupCount[1], 0x7fffffff);
 		GRHIMaxDispatchThreadGroupsPerDimension.Z = FMath::Min<uint32>(Limits.maxComputeWorkGroupCount[2], 0x7fffffff);
 		GRHISupportsBindingTexArrayPerSlice = true;
+
+		// Check a few extra things to ensure ease of use (currently met by all vendors)
+		const uint32 GraphicsQueueFamilyIndex = Device->GetGraphicsQueue()->GetFamilyIndex();
+		const VkQueueFlags GraphicsQueueFlags = Device->GetQueueFamilyProps()[GraphicsQueueFamilyIndex].queueFlags;
+		const bool bGraphicsQueueSupportsSparseBinding = VKHasAllFlags(GraphicsQueueFlags, VK_QUEUE_SPARSE_BINDING_BIT) &&
+			Device->SupportsParallelRendering(); // resource commits are only handled in the sync2 path
+		if (bGraphicsQueueSupportsSparseBinding)
+		{
+			GRHIGlobals.ReservedResources.Supported =
+				Features.Core_1_0.sparseBinding &&
+				Features.Core_1_0.sparseResidencyBuffer &&
+				Features.Core_1_0.sparseResidencyImage2D &&
+				Props.sparseProperties.residencyNonResidentStrict;
+
+			// :todo-jn: Wait for maintenance9 to be released
+			GRHIGlobals.ReservedResources.SupportsVolumeTextures = false;
+		}
 
 		// Note: While the 2022/2024 profile limits state a minimum of 16, other profiles (even core) go down to 4
 		//       (see https://vulkan.lunarg.com/doc/view/1.3.290.0/windows/profiles_definitions.html)
@@ -994,7 +1012,7 @@ void FVulkanDynamicRHI::InitInstance()
 		VkShaderStageFlags VulkanDeviceShaderStageBits = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 
 		// optional shader stages
-		if (Device->GetPhysicalDeviceFeatures().Core_1_0.geometryShader)
+		if (Features.Core_1_0.geometryShader)
 		{
 			GVulkanDevicePipelineStageBits |= VK_PIPELINE_STAGE_GEOMETRY_SHADER_BIT;
 			VulkanDeviceShaderStageBits |= VK_SHADER_STAGE_GEOMETRY_BIT;

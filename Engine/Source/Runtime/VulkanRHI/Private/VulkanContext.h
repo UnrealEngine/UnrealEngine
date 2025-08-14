@@ -60,6 +60,7 @@ protected:
 	enum class EPhase
 	{
 		Wait,
+		UpdateReservedResources,
 		Execute,
 		Signal
 	};
@@ -206,6 +207,8 @@ public:
 	{
 		return nullptr;
 	}
+
+	void HandleReservedResourceCommits(TArrayView<const FRHITransition*> Transitions);
 
 protected:
 
@@ -411,11 +414,9 @@ public:
 
 	bool AcquirePoolSetAndDescriptorsIfNeeded(const class FVulkanDescriptorSetsLayout& Layout, bool bNeedDescriptors, VkDescriptorSet* OutDescriptors);
 
-
 protected:
 	void ExtractDepthStencilLayouts(const FRHIRenderPassInfo& InInfo, VkImageLayout& OutDepthLayout, VkImageLayout& OutStencilLayout);
 	void FillDynamicRenderingInfo(const FRHIRenderPassInfo& RenderPassInfo, FVulkanDynamicRenderingInfo& OutRenderingInfo);
-	static FVulkanPayload* MergePayloads(TArray<FVulkanPayload*>&& Payloads);
 
 	FVulkanCommandListContext* Immediate;
 	const ERHIPipeline RHIPipeline;

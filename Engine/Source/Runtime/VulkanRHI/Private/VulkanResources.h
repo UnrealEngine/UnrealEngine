@@ -577,6 +577,21 @@ private:
 	FVulkanLinkedView* LinkedViews = nullptr;
 };
 
+struct FVulkanReservedResourceData
+{
+	struct FSparseAllocation
+	{
+		VulkanRHI::FVulkanAllocation Allocation;
+		uint64 ResourceOffset = 0;
+	};
+	TArray<FSparseAllocation> Allocations;
+	VkMemoryRequirements MemoryRequirements;
+	uint64 LastBlockSize = 0;
+	uint32 BlockCount = 0;
+	uint32 NumCommittedTiles = 0;
+};
+
+
 enum class EImageOwnerType : uint8
 {
 	None,
@@ -791,6 +806,8 @@ public:
 
 	void SetInitialImageState(FRHICommandListBase& RHICmdList, VkImageLayout InitialLayout, bool bClear, const FClearValueBinding& ClearValueBinding, bool bIsTransientResource);
 
+	TArray<VkSparseMemoryBind> CommitReservedResource(uint64 RequiredCommitSizeInBytes);
+
 private:
 	void InternalMoveSurface(FVulkanDevice& InDevice, FVulkanCommandListContext& Context, VulkanRHI::FVulkanAllocation& DestAllocation);
 
@@ -807,6 +824,8 @@ private:
 
 	// Views with lifetime tied to this image
 	TMap<uint32, FVulkanView*> InternalViews;
+
+	TUniquePtr<FVulkanReservedResourceData> ReservedResourceData;
 
 protected:
 	EImageOwnerType ImageOwnerType;
@@ -906,6 +925,8 @@ public:
 	}
 #endif
 
+	TArray<VkSparseMemoryBind> CommitReservedResource(uint64 RequiredCommitSizeInBytes);
+
 protected:
 
 	// Will return a new allocation that can be used for this buffer (proper memory type and size)
@@ -924,6 +945,8 @@ protected:
 
 	FBufferAlloc CurrentBufferAlloc;
 	uint32 LockCounter = 0;
+
+	TUniquePtr<FVulkanReservedResourceData> ReservedResourceData;
 
 	friend class FVulkanCommandListContext;
 	friend struct FRHICommandMultiBufferUnlock;

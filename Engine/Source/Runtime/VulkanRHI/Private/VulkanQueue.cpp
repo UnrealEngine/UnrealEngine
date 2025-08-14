@@ -95,6 +95,78 @@ FVulkanQueue::~FVulkanQueue()
 	}
 }
 
+
+void FVulkanQueue::BindSparseResources(FVulkanPayload& Payload)
+{
+	TArray<TArray<VkSparseMemoryBind>, TInlineAllocator<1>> SparseMemoryBinds;
+	TArray<VkSparseBufferMemoryBindInfo, TInlineAllocator<1>> BufferMemoryBindInfo;
+	TArray<VkSparseImageOpaqueMemoryBindInfo, TInlineAllocator<1>> ImageMemoryBindInfo;
+	for (const FVulkanCommitReservedResourceDesc& CommitDesc : Payload.ReservedResourcesToCommit)
+	{
+		if (CommitDesc.Resource->GetType() == RRT_Buffer)
+		{
+			FVulkanBuffer* Buffer = ResourceCast(static_cast<FRHIBuffer*>(CommitDesc.Resource));
+			TArray<VkSparseMemoryBind> BufferSparseMemoryBinds = Buffer->CommitReservedResource(CommitDesc.CommitSizeInBytes);
+			if (BufferSparseMemoryBinds.Num())
+			{
+				VkSparseBufferMemoryBindInfo BindInfo;
+				BindInfo.buffer = Buffer->GetHandle();
+				BindInfo.bindCount = BufferSparseMemoryBinds.Num();
+				BindInfo.pBinds = BufferSparseMemoryBinds.GetData();
+				BufferMemoryBindInfo.Emplace(BindInfo);
+
+				SparseMemoryBinds.Emplace(MoveTemp(BufferSparseMemoryBinds));
+			}
+		}
+		else if (CommitDesc.Resource->GetType() == RRT_Texture)
+		{
+			FVulkanTexture* Texture = ResourceCast(static_cast<FRHITexture*>(CommitDesc.Resource));
+			TArray<VkSparseMemoryBind> ImageSparseMemoryBinds = Texture->CommitReservedResource(CommitDesc.CommitSizeInBytes);
+			if (ImageSparseMemoryBinds.Num())
+			{
+				VkSparseImageOpaqueMemoryBindInfo BindInfo;
+				BindInfo.image = Texture->Image;
+				BindInfo.bindCount = ImageSparseMemoryBinds.Num();
+				BindInfo.pBinds = ImageSparseMemoryBinds.GetData();
+				ImageMemoryBindInfo.Emplace(BindInfo);
+
+				SparseMemoryBinds.Emplace(MoveTemp(ImageSparseMemoryBinds));
+			}
+		}
+		else
+		{
+			checkNoEntry();
+		}
+	}
+
+	if (SparseMemoryBinds.Num())
+	{
+		TArray<VkSemaphore> SemaphoreHandles;
+		SemaphoreHandles.Reserve(Payload.WaitSemaphores.Num());
+		for (VulkanRHI::FSemaphore* Semaphore : Payload.WaitSemaphores)
+		{
+			SemaphoreHandles.Add(Semaphore->GetHandle());
+		}
+		Payload.WaitSemaphores.Reset();
+
+		VkBindSparseInfo BindSparseInfo;
+		ZeroVulkanStruct(BindSparseInfo, VK_STRUCTURE_TYPE_BIND_SPARSE_INFO);
+		BindSparseInfo.waitSemaphoreCount = SemaphoreHandles.Num();
+		BindSparseInfo.pWaitSemaphores = SemaphoreHandles.GetData();
+		BindSparseInfo.bufferBindCount = BufferMemoryBindInfo.Num();
+		BindSparseInfo.pBufferBinds = BufferMemoryBindInfo.GetData();
+		BindSparseInfo.imageOpaqueBindCount = ImageMemoryBindInfo.Num();
+		BindSparseInfo.pImageOpaqueBinds = ImageMemoryBindInfo.GetData();
+		VERIFYVULKANRESULT(VulkanRHI::vkQueueBindSparse(Queue, 1, &BindSparseInfo, VK_NULL_HANDLE));
+
+		if (GWaitForIdleOnSubmit != 0)
+		{
+			VERIFYVULKANRESULT(VulkanRHI::vkDeviceWaitIdle(Device.GetHandle()));
+		}
+	}
+}
+
+
 int32 FVulkanQueue::SubmitQueuedPayloads(TMap<VkSemaphore, FBinarySemaphoreSignalInfo>& SignaledSemas)
 {
 	auto CanBeProcessed = [&SignaledSemas, &Device=Device](FVulkanPayload* Payload)
@@ -239,11 +311,23 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TMap<VkS
 #endif // RHI_NEW_GPU_PROFILER
 
 		// Some payloads have nothing to submit because they are only used to trigger CPU events
-		if (!Payload->WaitSemaphores.Num() && !Payload->CommandBuffers.Num() && !Payload->SignalSemaphores.Num())
+		if (!Payload->WaitSemaphores.Num() && !Payload->CommandBuffers.Num() && !Payload->SignalSemaphores.Num() && !Payload->ReservedResourcesToCommit.Num())
 		{
 			// Consider complete when previous workload is done
 			Payload->TimelineSemaphoreValue = NextTimelineSemaphoreValue - 1;
 			continue;
+		}
+
+		// Bind memory for sparse resources
+		if (Payload->ReservedResourcesToCommit.Num())
+		{
+			if (SubmitInfos.Num() > 0)
+			{
+				Submit(SubmitInfos, nullptr);
+				SubmitInfos.Reset();
+			}
+
+			BindSparseResources(*Payload);
 		}
 
 		VkSubmitInfo& SubmitInfo = SubmitInfos.AddZeroed_GetRef();
@@ -257,7 +341,7 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TMap<VkS
 			SubmitInfo.pNext = TimelineInfo;
 		}
 
-		// Wait Sempahores
+		// Wait Semaphores
 		if (Payload->WaitSemaphores.Num())
 		{
 			const int32 FirstSempahoreIndex = SemaphoreStorage.Num();

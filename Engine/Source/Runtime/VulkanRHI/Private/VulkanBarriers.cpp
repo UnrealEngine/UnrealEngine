@@ -1627,6 +1627,9 @@ void FVulkanCommandListContext::RHIEndTransitions(TArrayView<const FRHITransitio
 		// Wait on semaphores before the acquire barriers
 		ProcessCrossQueueSemaphores(*this, Transitions, bIsBeginTransition);
 
+		// Update reserved resource memory mapping
+		HandleReservedResourceCommits(Transitions);
+
 		ProcessTransitionSync2(*this, Transitions, bIsBeginTransition);
 	}
 	else

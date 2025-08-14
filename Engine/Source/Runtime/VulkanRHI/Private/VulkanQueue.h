@@ -125,6 +125,8 @@ private:
 	void SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TMap<VkSemaphore, FBinarySemaphoreSignalInfo>& InOutSignaledSemas);
 	void Submit(TArrayView<VkSubmitInfo> InSubmitInfos, VulkanRHI::FFence* Fence);
 
+	void BindSparseResources(FVulkanPayload& Payload);
+
 	// Used by submission pipe which holds the proper locks to access this queue
 	FVulkanPayload* GetNextInterruptPayload()
 	{

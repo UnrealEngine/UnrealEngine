@@ -15,6 +15,16 @@ static TAutoConsoleVariable<int32> CVarVulkanUseProfileCheck(
 	ECVF_ReadOnly
 );
 
+static TAutoConsoleVariable<int32> CVarVulkanAllowSparseResidency(
+	TEXT("r.Vulkan.AllowSparseResidency"),
+	1,
+	TEXT("Toggles the use of sparse residency for buffers and images:\n")
+	TEXT("0 to disable\n")
+	TEXT("1 to allow when supported (default)\n"),
+	ECVF_ReadOnly
+);
+
+
 void FVulkanGenericPlatform::SetupFeatureLevels(TArrayView<EShaderPlatform> ShaderPlatformForFeatureLevel)
 {
 	checkf(ERHIFeatureLevel::Num == ShaderPlatformForFeatureLevel.Num(), TEXT("ShaderPlatformForFeatureLevel is not the right size to fit all Feature Level values."));
@@ -105,17 +115,20 @@ TArray<FString> FVulkanGenericPlatform::GetPSOCacheFilenames()
 
 void FVulkanGenericPlatform::RestrictEnabledPhysicalDeviceFeatures(FVulkanPhysicalDeviceFeatures* InOutFeaturesToEnable)
 {
-	// Disable everything sparse-related
-	InOutFeaturesToEnable->Core_1_0.shaderResourceResidency = VK_FALSE;
-	InOutFeaturesToEnable->Core_1_0.shaderResourceMinLod = VK_FALSE;
-	InOutFeaturesToEnable->Core_1_0.sparseBinding = VK_FALSE;
-	InOutFeaturesToEnable->Core_1_0.sparseResidencyBuffer = VK_FALSE;
-	InOutFeaturesToEnable->Core_1_0.sparseResidencyImage2D = VK_FALSE;
-	InOutFeaturesToEnable->Core_1_0.sparseResidencyImage3D = VK_FALSE;
-	InOutFeaturesToEnable->Core_1_0.sparseResidency2Samples = VK_FALSE;
-	InOutFeaturesToEnable->Core_1_0.sparseResidency4Samples = VK_FALSE;
-	InOutFeaturesToEnable->Core_1_0.sparseResidency8Samples = VK_FALSE;
-	InOutFeaturesToEnable->Core_1_0.sparseResidencyAliased = VK_FALSE;
+	if (CVarVulkanAllowSparseResidency.GetValueOnAnyThread() == 0)
+	{
+		// Disable everything sparse-related
+		InOutFeaturesToEnable->Core_1_0.shaderResourceResidency = VK_FALSE;
+		InOutFeaturesToEnable->Core_1_0.shaderResourceMinLod = VK_FALSE;
+		InOutFeaturesToEnable->Core_1_0.sparseBinding = VK_FALSE;
+		InOutFeaturesToEnable->Core_1_0.sparseResidencyBuffer = VK_FALSE;
+		InOutFeaturesToEnable->Core_1_0.sparseResidencyImage2D = VK_FALSE;
+		InOutFeaturesToEnable->Core_1_0.sparseResidencyImage3D = VK_FALSE;
+		InOutFeaturesToEnable->Core_1_0.sparseResidency2Samples = VK_FALSE;
+		InOutFeaturesToEnable->Core_1_0.sparseResidency4Samples = VK_FALSE;
+		InOutFeaturesToEnable->Core_1_0.sparseResidency8Samples = VK_FALSE;
+		InOutFeaturesToEnable->Core_1_0.sparseResidencyAliased = VK_FALSE;
+	}
 }
 
 VkResult FVulkanGenericPlatform::Present(VkQueue Queue, VkPresentInfoKHR& PresentInfo)

@@ -27,6 +27,16 @@ static FVulkanSyncPointRef CreateVulkanSyncPoint()
 	return FGraphEvent::CreateGraphEvent();
 }
 
+
+
+struct FVulkanCommitReservedResourceDesc
+{
+	FRHIResource* Resource = nullptr;
+	uint64 CommitSizeInBytes = 0;
+};
+
+
+
 class FVulkanPayload
 {
 	friend class FVulkanCommandListContext;
@@ -89,6 +99,9 @@ protected:
 #else
 	bool bEndFrame = false;
 #endif
+
+	// UpdateReservedResources
+	TArray<FVulkanCommitReservedResourceDesc> ReservedResourcesToCommit;
 };
 
 struct FVulkanPlatformCommandList : public IRHIPlatformCommandList, public TArray<FVulkanPayload*>

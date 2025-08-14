@@ -40,6 +40,15 @@ static TAutoConsoleVariable<int32> GCVarAllowConcurrentImage(
 	ECVF_ReadOnly
 );
 
+static TAutoConsoleVariable<int32> CVarVulkanSparseImageAllocSizeMB(
+	TEXT("r.Vulkan.SparseImageAllocSizeMB"),
+	16,
+	TEXT("Size of the backing memory blocks for sparse images in megabytes (default 16MB)."),
+	ECVF_ReadOnly
+);
+
+
+
 extern int32 GVulkanLogDefrag;
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
@@ -288,6 +297,11 @@ void FVulkanTexture::GenerateImageCreateInfo(
 
 	ImageCreateInfo.flags = (ResourceType == VK_IMAGE_VIEW_TYPE_CUBE || ResourceType == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY) ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
 
+	if (EnumHasAnyFlags(UEFlags, TexCreate_ReservedResource))
+	{
+		ImageCreateInfo.flags |= VK_IMAGE_CREATE_SPARSE_BINDING_BIT; // no VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT yet since only TexCreate_ImmediateCommit is supported
+	}
+
 	const bool bHasUAVFormat = (InDesc.UAVFormat != PF_Unknown && InDesc.UAVFormat != InDesc.Format);
 	const bool bNeedsMutableFormat = (EnumHasAllFlags(UEFlags, TexCreate_SRGB) || (InDesc.Format == PF_R64_UINT) || bHasUAVFormat || !InDesc.AliasableFormats.IsEmpty());
 	if (bNeedsMutableFormat)
@@ -339,7 +353,7 @@ void FVulkanTexture::GenerateImageCreateInfo(
 		}
 	}
 
-	if (ImageCreateInfo.imageType == VK_IMAGE_TYPE_3D)
+	if ((ImageCreateInfo.imageType == VK_IMAGE_TYPE_3D) && !EnumHasAnyFlags(UEFlags, TexCreate_ReservedResource))
 	{
 		ImageCreateInfo.flags |= VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT;
 	}
@@ -714,7 +728,18 @@ void FVulkanTexture::DestroySurface()
 			if (Image != VK_NULL_HANDLE)
 			{
 				Device->GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Image, Image);
-				Device->GetMemoryManager().FreeVulkanAllocation(Allocation);
+
+				if (ReservedResourceData)
+				{
+					check(!Allocation.HasAllocation());
+					CommitReservedResource(0);
+					VulkanTextureDestroyed(GetDesc(), MemoryRequirements.size);
+				}
+				else
+				{
+					Device->GetMemoryManager().FreeVulkanAllocation(Allocation);
+				}
+
 				Image = VK_NULL_HANDLE;
 			}
 		}
@@ -881,6 +906,89 @@ void FVulkanTexture::SetInitialImageState(FRHICommandListBase& RHICmdList, VkIma
 		});
 }
 
+TArray<VkSparseMemoryBind> FVulkanTexture::CommitReservedResource(uint64 RequiredCommitSizeInBytes)
+{
+	checkf((RequiredCommitSizeInBytes == UINT64_MAX) || (RequiredCommitSizeInBytes == 0), TEXT("Only full resource commits are supported for images."));
+	checkf(ReservedResourceData, TEXT("CommitReservedResource called on a resource without any ReservedResourceData.  Resource needs to be created with the ReservedResource flag."));
+
+	const uint64 SparseBlockSize = (uint64)CVarVulkanSparseImageAllocSizeMB.GetValueOnAnyThread() * 1024 * 1024;
+	const uint64 TileSize = GRHIGlobals.ReservedResources.TileSizeInBytes;
+	RequiredCommitSizeInBytes = Align(FMath::Min<uint64>(RequiredCommitSizeInBytes, ReservedResourceData->MemoryRequirements.size), TileSize);
+
+	// Figure out the allocation needs
+	const uint64 RequiredBlockCount = Align(RequiredCommitSizeInBytes, SparseBlockSize) / SparseBlockSize;
+	const uint64 CurrentBlockCount = ReservedResourceData->Allocations.Num();
+
+	// Figure out the tile needs
+	const uint64 RequiredTileCount = Align(RequiredCommitSizeInBytes, TileSize) / TileSize;
+	const uint64 CurrentTileCount = ReservedResourceData->NumCommittedTiles;
+
+	TArray<VkSparseMemoryBind> Binds;
+	if (RequiredTileCount > CurrentTileCount)
+	{
+		VkMemoryRequirements BlockMemoryRequirements = ReservedResourceData->MemoryRequirements;
+		BlockMemoryRequirements.size = SparseBlockSize;
+
+		// Make sure we will have all the memory we need
+		ReservedResourceData->Allocations.Reserve(RequiredBlockCount);
+		for (uint64 BlockCount = CurrentBlockCount; BlockCount < RequiredBlockCount; BlockCount++)
+		{
+			const uint32 BlockSize = (BlockCount == ReservedResourceData->BlockCount - 1) ? ReservedResourceData->LastBlockSize : SparseBlockSize;
+			FVulkanReservedResourceData::FSparseAllocation& NewBlockAlloc = ReservedResourceData->Allocations.AddDefaulted_GetRef();
+			if (!Device->GetMemoryManager().AllocateImageMemory(
+				NewBlockAlloc.Allocation, nullptr, BlockMemoryRequirements,
+				VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VulkanRHI::EVulkanAllocationMetaImageOther,
+				false, __FILE__, __LINE__))
+			{
+				Device->GetMemoryManager().HandleOOM();
+			}
+			NewBlockAlloc.ResourceOffset = BlockCount * SparseBlockSize;
+		}
+
+		// Bind all the individual tiles
+		Binds.Reserve(RequiredTileCount - CurrentTileCount);
+		for (uint64 TileCount = CurrentTileCount; TileCount < RequiredTileCount; TileCount++)
+		{
+			const uint32 TileOffset = (TileCount * TileSize);
+
+			const uint32 AllocIndex = TileOffset / SparseBlockSize;
+			const FVulkanReservedResourceData::FSparseAllocation& SparseAlloc = ReservedResourceData->Allocations[AllocIndex];
+
+			VkSparseMemoryBind& NewBind = Binds.AddZeroed_GetRef();
+			NewBind.size = TileSize;
+			NewBind.memory = SparseAlloc.Allocation.GetDeviceMemoryHandle(Device);
+			NewBind.memoryOffset = SparseAlloc.Allocation.Offset + TileOffset - SparseAlloc.ResourceOffset;
+			NewBind.resourceOffset = TileOffset;
+		}
+
+		const int64 CommitDeltaInBytes = TileSize * Binds.Num();
+		UE::RHICore::UpdateReservedResourceStatsOnCommit(CommitDeltaInBytes, false /* bBuffer */, true /* bCommitting */);
+	}
+	else if (RequiredTileCount < CurrentTileCount)
+	{
+		for (int64 TileIndex = CurrentTileCount - 1; TileIndex >= (int64)RequiredTileCount; TileIndex--)
+		{
+			VkSparseMemoryBind& NewBind = Binds.AddZeroed_GetRef();
+			NewBind.size = TileSize;
+			NewBind.memory = VK_NULL_HANDLE;
+			NewBind.memoryOffset = 0;
+			NewBind.resourceOffset = (TileIndex * TileSize);
+		}
+
+		// Free up unused blocks (deletion is deferred, don't have to wait for binds to be submitted)
+		while (ReservedResourceData->Allocations.Num() > RequiredBlockCount)
+		{
+			ReservedResourceData->Allocations.Last().Allocation.Free(*Device);
+			ReservedResourceData->Allocations.Pop();
+		}
+
+		const int64 CommitDeltaInBytes = TileSize * Binds.Num();
+		UE::RHICore::UpdateReservedResourceStatsOnCommit(CommitDeltaInBytes, false /* bBuffer */, false /* bCommitting */);
+	}
+
+	ReservedResourceData->NumCommittedTiles = RequiredTileCount;
+	return Binds;
+}
 
 
 /*-----------------------------------------------------------------------------
@@ -1048,6 +1156,22 @@ FVulkanTexture* FVulkanDynamicRHI::FinalizeCreateTextureInternal(FRHICommandList
 	FVulkanTexture* Texture = CreateResult.Texture;
 	const FRHITextureDesc& Desc = Texture->GetDesc();
 
+	if (EnumHasAnyFlags(Desc.Flags, TexCreate_ImmediateCommit))
+	{
+		checkf(EnumHasAnyFlags(Desc.Flags, TexCreate_ReservedResource), TEXT("The ImmediateCommit flag can only be used on textures created with the ReservedResource flag."));
+
+		RHICmdList.EnqueueLambda(TEXT("FVulkanTexture::ImmediateCommit"),
+			[Texture](FRHICommandListBase& ExecutingCmdList)
+			{
+				FVulkanCommandListContext& Context = FVulkanCommandListContext::Get(ExecutingCmdList);
+
+				FVulkanCommitReservedResourceDesc CommitDesc;
+				CommitDesc.Resource = Texture;
+				CommitDesc.CommitSizeInBytes = UINT64_MAX;
+				Context.GetPayload(FVulkanCommandListContext::EPhase::UpdateReservedResources).ReservedResourcesToCommit.Add(CommitDesc);
+			});
+	}
+
 	if (!EnumHasAnyFlags(Desc.Flags, TexCreate_CPUReadback))
 	{
 		if (CreateResult.DefaultLayout != VK_IMAGE_LAYOUT_UNDEFINED || CreateResult.bClear)
@@ -1188,6 +1312,7 @@ FVulkanTexture* FVulkanDynamicRHI::CreateTextureInternal(FRHICommandListBase& RH
 
 FVulkanTexture* FVulkanDynamicRHI::CreateTextureInternal(const FRHITextureCreateDesc& CreateDesc, const FRHITransientHeapAllocation& InTransientHeapAllocation)
 {
+	checkf(!EnumHasAnyFlags(CreateDesc.Flags, TexCreate_ReservedResource), TEXT("Can't use reserved resources with transient allocation."));
 	FCreateTextureResult CreateResult = BeginCreateTextureInternal(CreateDesc, &InTransientHeapAllocation);
 	return CreateResult.Texture;
 }
@@ -1646,6 +1771,7 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 	const bool bRenderTarget = EnumHasAnyFlags(InCreateDesc.Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable | TexCreate_ResolveTargetable);
 	const bool bUAV = EnumHasAnyFlags(InCreateDesc.Flags, TexCreate_UAV);
 	const bool bExternal = EnumHasAnyFlags(InCreateDesc.Flags, TexCreate_External);
+	const bool bIsTransientResource = (InTransientHeapAllocation != nullptr) && InTransientHeapAllocation->IsValid();
 
 	VkMemoryPropertyFlags MemoryFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
 
@@ -1662,41 +1788,70 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 		}
 	}
 
-	const bool bIsTransientResource = (InTransientHeapAllocation != nullptr) && InTransientHeapAllocation->IsValid();
-	if (bIsTransientResource)
+	if (EnumHasAnyFlags(InCreateDesc.Flags, TexCreate_ReservedResource))
 	{
-		check(!bMemoryless);
-		check(InTransientHeapAllocation->Offset % MemoryRequirements.alignment == 0);
-		check(InTransientHeapAllocation->Size >= MemoryRequirements.size);
-		Allocation = FVulkanTransientHeap::GetVulkanAllocation(*InTransientHeapAllocation);
+		check(!bIsTransientResource);
+		ReservedResourceData = MakeUnique<FVulkanReservedResourceData>();
+		ReservedResourceData->MemoryRequirements = MemoryRequirements;
+
+		const uint64 SparseBlockSize = (uint64)CVarVulkanSparseImageAllocSizeMB.GetValueOnAnyThread() * 1024 * 1024;
+		ReservedResourceData->LastBlockSize = Align(MemoryRequirements.size % SparseBlockSize, GRHIGlobals.ReservedResources.TileSizeInBytes);
+		ReservedResourceData->BlockCount = MemoryRequirements.size / SparseBlockSize;
+		if (ReservedResourceData->LastBlockSize == 0)
+		{
+			ReservedResourceData->LastBlockSize = SparseBlockSize;
+		}
+		else
+		{
+			ReservedResourceData->BlockCount++;
+		}
+
+		checkf(SparseBlockSize % ReservedResourceData->MemoryRequirements.alignment == 0,
+			TEXT("The value of r.Vulkan.SparseImageAllocSizeMB (%dMB) is not compatible with this resource's tile size requirements (%d)."),
+			CVarVulkanSparseImageAllocSizeMB.GetValueOnAnyThread(), ReservedResourceData->MemoryRequirements.alignment);
+		checkf(ReservedResourceData->LastBlockSize % ReservedResourceData->MemoryRequirements.alignment == 0,
+			TEXT("The value of GRHIGlobals.ReservedResources.TileSizeInBytes (%d) is not compatible with this resource's tile size requirements (%d)."),
+			GRHIGlobals.ReservedResources.TileSizeInBytes, ReservedResourceData->MemoryRequirements.alignment);
+
+		VulkanTextureAllocated(GetDesc(), MemoryRequirements.size);
 	}
 	else
 	{
-		VulkanRHI::EVulkanAllocationMetaType MetaType = (bRenderTarget || bUAV) ? VulkanRHI::EVulkanAllocationMetaImageRenderTarget : VulkanRHI::EVulkanAllocationMetaImageOther;
-#if VULKAN_SUPPORTS_DEDICATED_ALLOCATION
-		extern int32 GVulkanEnableDedicatedImageMemory;
-		// Per https://developer.nvidia.com/what%E2%80%99s-your-vulkan-memory-type
-		VkDeviceSize SizeToBeConsideredForDedicated = 12 * 1024 * 1024;
-		if ((bRenderTarget || MemoryRequirements.size >= SizeToBeConsideredForDedicated) && !bMemoryless && GVulkanEnableDedicatedImageMemory)
+		if (bIsTransientResource)
 		{
-			if (!InDevice.GetMemoryManager().AllocateDedicatedImageMemory(Allocation, this, Image, MemoryRequirements, MemoryFlags, MetaType, bExternal, __FILE__, __LINE__))
-			{
-				checkNoEntry();
-			}
+			check(!bMemoryless);
+			check(InTransientHeapAllocation->Offset % MemoryRequirements.alignment == 0);
+			check(InTransientHeapAllocation->Size >= MemoryRequirements.size);
+			Allocation = FVulkanTransientHeap::GetVulkanAllocation(*InTransientHeapAllocation);
 		}
 		else
-#endif
 		{
-			if (!InDevice.GetMemoryManager().AllocateImageMemory(Allocation, this, MemoryRequirements, MemoryFlags, MetaType, bExternal, __FILE__, __LINE__))
+			VulkanRHI::EVulkanAllocationMetaType MetaType = (bRenderTarget || bUAV) ? VulkanRHI::EVulkanAllocationMetaImageRenderTarget : VulkanRHI::EVulkanAllocationMetaImageOther;
+	#if VULKAN_SUPPORTS_DEDICATED_ALLOCATION
+			extern int32 GVulkanEnableDedicatedImageMemory;
+			// Per https://developer.nvidia.com/what%E2%80%99s-your-vulkan-memory-type
+			VkDeviceSize SizeToBeConsideredForDedicated = 12 * 1024 * 1024;
+			if ((bRenderTarget || MemoryRequirements.size >= SizeToBeConsideredForDedicated) && !bMemoryless && GVulkanEnableDedicatedImageMemory)
 			{
-				checkNoEntry();
+				if (!InDevice.GetMemoryManager().AllocateDedicatedImageMemory(Allocation, this, Image, MemoryRequirements, MemoryFlags, MetaType, bExternal, __FILE__, __LINE__))
+				{
+					checkNoEntry();
+				}
 			}
-		}
+			else
+	#endif
+			{
+				if (!InDevice.GetMemoryManager().AllocateImageMemory(Allocation, this, MemoryRequirements, MemoryFlags, MetaType, bExternal, __FILE__, __LINE__))
+				{
+					checkNoEntry();
+				}
+			}
 
-		// update rhi stats
-		VulkanTextureAllocated(GetDesc(), Allocation.Size);
+			// update rhi stats
+			VulkanTextureAllocated(GetDesc(), Allocation.Size);
+		}
+		Allocation.BindImage(Device, Image);
 	}
-	Allocation.BindImage(Device, Image);
 
 	Tiling = ImageCreateInfo.ImageCreateInfo.tiling;
 	check(Tiling == VK_IMAGE_TILING_LINEAR || Tiling == VK_IMAGE_TILING_OPTIMAL);
