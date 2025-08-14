@@ -13,6 +13,7 @@
 #include "Styling/SlateIconFinder.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Editor.h"
+#include "PropertyEditorHelpers.h"
 #include "PropertyEditorUtils.h"
 
 class FPropertyEditorInlineClassFilter : public IClassViewerFilter
@@ -126,23 +127,6 @@ private:
 		return InBlueprint->GetClassWithin();
 	}
 };
-
-namespace UE::PropertyEditor::EditInline::Private
-{
-
-static UClass* FindOrLoadClass(const FString& ClassName)
-{
-	UClass* Class = UClass::TryFindTypeSlow<UClass>(ClassName, EFindFirstObjectOptions::EnsureIfAmbiguous);
-
-	if (!Class)
-	{
-		Class = LoadObject<UClass>(nullptr, *ClassName);
-	}
-
-	return Class;
-}
-
-} // namespace UE::PropertyEditor::EditInline::Private
 
 void SPropertyEditorEditInline::Construct( const FArguments& InArgs, const TSharedRef< class FPropertyEditor >& InPropertyEditor )
 {
@@ -302,8 +286,6 @@ TSharedRef<SWidget> SPropertyEditorEditInline::GenerateClassPicker(TSharedRef<IP
 	TArray<const UClass*> DisallowedClassFilters;
 	PropertyEditorUtils::GetAllowedAndDisallowedClasses(ObjectList, *Property, AllowedClassFilters, DisallowedClassFilters, false);
 
-	using namespace UE::PropertyEditor::EditInline::Private;
-
 	TSharedRef<FPropertyHandleBase> PropertyHandleImpl = StaticCastSharedRef<FPropertyHandleBase>(PropertyHandle);
 	TSharedPtr<FPropertyNode> PropertyNode = PropertyHandleImpl->GetPropertyNode();
 
@@ -312,7 +294,7 @@ TSharedRef<SWidget> SPropertyEditorEditInline::GenerateClassPicker(TSharedRef<IP
 	{
 		for (TArray<FString>::TConstIterator Iter = ClassRestriction.Get().GetHiddenValuesIterator(); Iter; ++Iter)
 		{
-			if (const UClass* HiddenClass = FindOrLoadClass(*Iter))
+			if (const UClass* HiddenClass = PropertyEditorHelpers::FindOrLoadClass(*Iter))
 			{
 				DisallowedClassFilters.Add(HiddenClass);
 			}
@@ -320,7 +302,7 @@ TSharedRef<SWidget> SPropertyEditorEditInline::GenerateClassPicker(TSharedRef<IP
 
 		for (TArray<FString>::TConstIterator Iter = ClassRestriction.Get().GetDisabledValuesIterator(); Iter; ++Iter)
 		{
-			if (const UClass* DisabledClass = FindOrLoadClass(*Iter))
+			if (const UClass* DisabledClass = PropertyEditorHelpers::FindOrLoadClass(*Iter))
 			{
 				DisallowedClassFilters.Add(DisabledClass);
 			}

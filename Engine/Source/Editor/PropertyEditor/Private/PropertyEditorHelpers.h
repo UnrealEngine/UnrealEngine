@@ -343,5 +343,13 @@ namespace PropertyEditorHelpers
 	* Returns NAME_None if the property doesn't support, or doesn't have, options.
 	*/
 	FName GetPropertyOptionsMetaDataKey(const FProperty* Property);
+
+	/**
+	 * Attempts to find the class with the given object path.
+	 * @param ClassPath  The asset path of the class to find or load (eg: /Game/Blueprints/BP_Example.BP_Example_C)
+	 * 
+	 * @return nullptr if the class could not be found, or if the path doesn't correspond to a class object
+	 */
+	const UClass* FindOrLoadClass(const FString& ClassPath);
 }
 

@@ -13,6 +13,7 @@
 #include "UObject/UObjectIterator.h"
 #include "UObject/VerseClassProperty.h"
 #include "VerseClassConstraintFilters.h"
+#include "PropertyEditorHelpers.h"
 #include "PropertyNode.h"
 #include "PropertyRestriction.h"
 
@@ -87,23 +88,6 @@ private:
 		return false;
 	}
 };
-
-namespace UE::PropertyEditor::Class::Private
-{
-
-static UClass* FindOrLoadClass(const FString& ClassName)
-{
-	UClass* Class = UClass::TryFindTypeSlow<UClass>(ClassName, EFindFirstObjectOptions::EnsureIfAmbiguous);
-
-	if (!Class)
-	{
-		Class = LoadObject<UClass>(nullptr, *ClassName);
-	}
-
-	return Class;
-}
-
-} // namespace UE::PropertyEditor::Class::Private
 
 void SPropertyEditorClass::GetDesiredWidth(float& OutMinDesiredWidth, float& OutMaxDesiredWidth)
 {
@@ -189,14 +173,12 @@ void SPropertyEditorClass::Construct(const FArguments& InArgs, const TSharedPtr<
 		}
 		PropertyEditorUtils::GetAllowedAndDisallowedClasses(ObjectList, *Property, AllowedClassFilters, DisallowedClassFilters, false);
 
-		using namespace UE::PropertyEditor::Class::Private;
-
 		// Filter based on restrictions
 		for (const TSharedRef<const FPropertyRestriction>& ClassRestriction : PropertyNode->GetRestrictions())
 		{
 			for (TArray<FString>::TConstIterator Iter = ClassRestriction.Get().GetHiddenValuesIterator(); Iter; ++Iter)
 			{
-				if (const UClass* HiddenClass = FindOrLoadClass(*Iter))
+				if (const UClass* HiddenClass = PropertyEditorHelpers::FindOrLoadClass(*Iter))
 				{
 					DisallowedClassFilters.Add(HiddenClass);
 				}
@@ -204,7 +186,7 @@ void SPropertyEditorClass::Construct(const FArguments& InArgs, const TSharedPtr<
 
 			for (TArray<FString>::TConstIterator Iter = ClassRestriction.Get().GetDisabledValuesIterator(); Iter; ++Iter)
 			{
-				if (const UClass* DisabledClass = FindOrLoadClass(*Iter))
+				if (const UClass* DisabledClass = PropertyEditorHelpers::FindOrLoadClass(*Iter))
 				{
 					DisallowedClassFilters.Add(DisabledClass);
 				}
@@ -376,7 +358,7 @@ TSharedRef<SWidget> SPropertyEditorClass::GenerateClassPicker()
 
 void SPropertyEditorClass::OnClassPicked(UClass* InClass)
 {
-	if(!InClass)
+	if (!InClass)
 	{
 		SendToObjects(TEXT("None"));
 	}
@@ -390,14 +372,14 @@ void SPropertyEditorClass::OnClassPicked(UClass* InClass)
 
 void SPropertyEditorClass::SendToObjects(const FString& NewValue)
 {
-	if(PropertyEditor.IsValid())
+	if (PropertyEditor.IsValid())
 	{
 		const TSharedRef<IPropertyHandle> PropertyHandle = PropertyEditor->GetPropertyHandle();
 		PropertyHandle->SetValueFromFormattedString(NewValue);
 	}
 	else if (!NewValue.IsEmpty() && NewValue != TEXT("None"))
 	{
-		const UClass* NewClass = UE::PropertyEditor::Class::Private::FindOrLoadClass(NewValue);
+		const UClass* NewClass = PropertyEditorHelpers::FindOrLoadClass(NewValue);
 		OnSetClass.Execute(NewClass);
 	}
 	else

@@ -6,6 +6,7 @@
 #include "IDocumentation.h"
 
 #include "PropertyHandleImpl.h"
+#include "PropertyNode.h"
 
 #include "UserInterface/PropertyEditor/PropertyEditorConstants.h"
 #include "UserInterface/PropertyEditor/SPropertyEditor.h"
@@ -1447,6 +1448,27 @@ namespace PropertyEditorHelpers
 		}
 
 		return NAME_None;
+	}
+
+	const UClass* FindOrLoadClass(const FString& ClassPath)
+	{
+		if (const UObject* Object = StaticLoadObject(nullptr, nullptr, ClassPath))
+		{
+			if (const UClass* Class = Cast<UClass>(Object))
+			{
+				return Class;
+			}
+			else
+			{
+				UE_LOG(LogPropertyNode, Error, TEXT("Found object '%s' instead of a class."), *Object->GetFullName());
+			}
+		}
+		else
+		{
+			UE_LOG(LogPropertyNode, Error, TEXT("Unable to load class '%s'."), *ClassPath);
+		}
+
+		return nullptr;
 	}
 }
 
