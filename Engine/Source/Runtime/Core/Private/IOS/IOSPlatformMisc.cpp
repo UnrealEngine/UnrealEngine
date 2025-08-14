@@ -1022,7 +1022,7 @@ FString FIOSPlatformMisc::GetOSVersion()
 	return FString([[UIDevice currentDevice] systemVersion]);
 }
 
-bool FIOSPlatformMisc::GetDiskTotalAndFreeSpace(const FString& InPath, uint64& TotalNumberOfBytes, uint64& NumberOfFreeBytes, bool IncludeFreeable)
+bool FIOSPlatformMisc::GetDiskTotalAndFreeSpace(const FString& InPath, uint64& OutTotalNumberOfBytes, uint64& OutNumberOfFreeBytes, bool bInIncludeFreeable)
 {
     SCOPED_AUTORELEASE_POOL;
 
@@ -1030,24 +1030,28 @@ bool FIOSPlatformMisc::GetDiskTotalAndFreeSpace(const FString& InPath, uint64& T
 #if !PLATFORM_TVOS
     bool GetValueSuccess = false;
     
+	// NSURLVolumeAvailableCapacityForImportantUsageKey
+	// This key is more reliable because of how much free space can be "on demand" on iOS - on devices we've seen as much as 100gb
+	// difference between the "ImportantUsage" and "Capacity" keys. Capacity is almost certainly not what you want. However, because "ImportantUsage" involves
+	// accumulating all the data that could be freed if needed, it can be very slow (upwards of 100ms).
     NSNumber *FreeBytes = nil;
     NSURL *URL = [NSURL fileURLWithPath : NSHomeDirectory()];
-    GetValueSuccess = [URL getResourceValue : &FreeBytes forKey : (IncludeFreeable ? NSURLVolumeAvailableCapacityForImportantUsageKey : NSURLVolumeAvailableCapacityKey) error : nil];
+    GetValueSuccess = [URL getResourceValue : &FreeBytes forKey : (bInIncludeFreeable ? NSURLVolumeAvailableCapacityForImportantUsageKey : NSURLVolumeAvailableCapacityKey) error : nil];
     if (FreeBytes)
     {
-        NumberOfFreeBytes = [FreeBytes longLongValue];
+        OutNumberOfFreeBytes = [FreeBytes longLongValue];
     }
     
     NSNumber *TotalBytes = nil;
     GetValueSuccess = GetValueSuccess &&[URL getResourceValue : &TotalBytes forKey : NSURLVolumeTotalCapacityKey error : nil];
     if (TotalBytes)
     {
-        TotalNumberOfBytes = [TotalBytes longLongValue];
+        OutTotalNumberOfBytes = [TotalBytes longLongValue];
     }
     
     if (GetValueSuccess
-        && (NumberOfFreeBytes > 0)
-        && (TotalNumberOfBytes > 0))
+        && (OutNumberOfFreeBytes > 0)
+        && (OutTotalNumberOfBytes > 0))
     {
         return true;
     }
@@ -1058,12 +1062,15 @@ bool FIOSPlatformMisc::GetDiskTotalAndFreeSpace(const FString& InPath, uint64& T
         NSDictionary<NSFileAttributeKey, id>* FSStat = [[NSFileManager defaultManager] attributesOfFileSystemForPath:NSHomeDirectory() error : nil];
         if (FSStat)
         {
-            NumberOfFreeBytes = [[FSStat objectForKey : NSFileSystemFreeSize] longLongValue];
-            TotalNumberOfBytes = [[FSStat objectForKey : NSFileSystemSize] longLongValue];
+            OutNumberOfFreeBytes = [[FSStat objectForKey : NSFileSystemFreeSize] longLongValue];
+            OutTotalNumberOfBytes = [[FSStat objectForKey : NSFileSystemSize] longLongValue];
 
             return true;
         }
 
+		// This should almost never happen to make sure to leave a breadcrumb if it does since
+		// callers are probably not checking results.
+		UE_LOG(LogInit, Warning, TEXT("Call to GetDiskTotalAndFreeSpace failed."));
         return false;
     }
 }

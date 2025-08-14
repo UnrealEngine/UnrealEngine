@@ -122,7 +122,10 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 	static FString GetDeviceId();
 	static FString GetOSVersion();
 	static FString GetUniqueAdvertisingId();
-	static bool GetDiskTotalAndFreeSpace(const FString& InPath, uint64& TotalNumberOfBytes, uint64& NumberOfFreeBytes, bool IncludeFreeable = true);
+
+	// bInIncludeFreeable determines whether to use the "Important" iOS free space value or the actual free space (Capacity). 
+	// The "Important" value is almost certainly what you want - but it's slow (upwards of 100ms).
+	static bool GetDiskTotalAndFreeSpace(const FString& InPath, uint64& OutTotalNumberOfBytes, uint64& OutNumberOfFreeBytes, bool bInIncludeFreeable = true);
 	
 	static void RequestStoreReview();
 
