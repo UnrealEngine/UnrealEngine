@@ -254,6 +254,18 @@ void FDataflowEditorModeToolkit::RegisterPalettes()
 				ToolkitBuilder->AddPalette(MakeShareable(new FToolPalette(NewCommandInfo.ToSharedRef(), CategoryCommands)));
 			}
 		}
+
+		// Select the first tool palette if available
+		if (ToolCategories.Num() > 0)
+		{
+			if (const TSharedPtr<FUICommandInfo>* CommandInfo = Commands.ToolPaletteCommands.Find(ToolCategories[0]))
+			{
+				if (CommandInfo->IsValid())
+				{
+					ToolkitBuilder->SetActivePaletteOnLoad((*CommandInfo).Get());
+				}
+			}
+		}
 	}
 	
 	//ToolkitBuilder->SetActivePaletteOnLoad(Commands.LoadGeneralTools.Get());
