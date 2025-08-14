@@ -17,12 +17,12 @@
 
 namespace UE::AvaTransition::Private
 {
-	EAvaTransitionType GetTransitionTypeFromFilter(EAvaTransitionFilterType InFilterType)
+	EAvaTransitionType GetTransitionTypeFromFilter(EAvaTransitionTypeFilter InFilterType)
 	{
 		switch (InFilterType)
 		{
-		case EAvaTransitionFilterType::In:  return EAvaTransitionType::In;
-		case EAvaTransitionFilterType::Out: return EAvaTransitionType::Out;
+		case EAvaTransitionTypeFilter::In:  return EAvaTransitionType::In;
+		case EAvaTransitionTypeFilter::Out: return EAvaTransitionType::Out;
 		}
 		return EAvaTransitionType::None;
 	}
@@ -131,7 +131,7 @@ const FAvaTransitionContext* UAvaTransitionLibrary::GetTransitionContext(UObject
 bool UAvaTransitionLibrary::IsTransitionActiveInLayers(UObject* InWorldContextObject
 	, EAvaTransitionLayerCompareType InLayerComparisonType
 	, const FAvaTagHandleContainer& InSpecificLayers
-	, EAvaTransitionFilterType InTransitionFilterType)
+	, EAvaTransitionTypeFilter InTransitionTypeFilter)
 {
 	using namespace UE::AvaTransition;
 
@@ -169,7 +169,7 @@ bool UAvaTransitionLibrary::IsTransitionActiveInLayers(UObject* InWorldContextOb
 		return false;
 	}
 
-	const EAvaTransitionType TransitionType = Private::GetTransitionTypeFromFilter(InTransitionFilterType);
+	const EAvaTransitionType TransitionType = Private::GetTransitionTypeFromFilter(InTransitionTypeFilter);
 
 	bool bHasMatchingInstance = BehaviorInstances.ContainsByPredicate(
 		[TransitionScene, TransitionType](const FAvaTransitionBehaviorInstance* InInstance)
@@ -200,7 +200,7 @@ bool UAvaTransitionLibrary::IsTransitionActiveInLayer(UObject* InWorldContextObj
 	return IsTransitionActiveInLayers(InWorldContextObject
 		, InLayerComparisonType
 		, InSpecificLayers
-		, EAvaTransitionFilterType::Any);
+		, EAvaTransitionTypeFilter::Any);
 }
 
 EAvaTransitionType UAvaTransitionLibrary::GetTransitionType(UObject* InContextObject)

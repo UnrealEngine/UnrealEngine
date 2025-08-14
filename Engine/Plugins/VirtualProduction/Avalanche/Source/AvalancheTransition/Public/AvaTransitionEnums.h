@@ -28,7 +28,7 @@ enum class EAvaTransitionType : uint8
 ENUM_CLASS_FLAGS(EAvaTransitionType);
 
 UENUM(BlueprintType, DisplayName="Motion Design Transition Filter Type")
-enum class EAvaTransitionFilterType : uint8
+enum class EAvaTransitionTypeFilter : uint8
 {
 	In,
 	Out,
