@@ -1425,7 +1425,7 @@ bool UGeometryCollectionComponent::FindLeafTransformByLineTrace(const FVector St
 		[&Interface](Chaos::FPhysicsObjectHandle Handle)
 		{
 
-			return !Interface->HasChildren(Handle);
+			return !Interface.GetInterface().HasChildren(Handle);
 		}
 	);
 
