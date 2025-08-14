@@ -22,7 +22,7 @@ namespace ClothingAssetUtils
 	 */
 	struct FClothingAssetMeshBinding
 	{
-		UClothingAssetCommon* Asset;
+		UClothingAssetBase* Asset;
 		int32 LODIndex;
 		int32 SectionIndex;
 		int32 AssetInternalLodIndex;

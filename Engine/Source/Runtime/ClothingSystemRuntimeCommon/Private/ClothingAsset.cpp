@@ -86,10 +86,9 @@ void ClothingAssetUtils::GetAllLodMeshClothingAssetBindings(const USkeletalMesh*
 			const FSkelMeshSection& Section = MeshLODModel.Sections[SectionIndex];
 			if (Section.HasClothingData())
 			{
-				UClothingAssetBase* ClothingAsset = SkeletalMesh->GetClothingAsset(Section.ClothingData.AssetGuid);
 				FClothingAssetMeshBinding ClothBinding;
-				ClothBinding.Asset = Cast<UClothingAssetCommon>(ClothingAsset);
-				ClothBinding.AssetInternalLodIndex = Section.ClothingData.AssetLodIndex;// InSkelMesh->GetClothingAssetIndex(Section.ClothingData.AssetGuid);
+				ClothBinding.Asset = SkeletalMesh->GetClothingAsset(Section.ClothingData.AssetGuid);
+				ClothBinding.AssetInternalLodIndex = Section.ClothingData.AssetLodIndex;
 				check(ClothBinding.AssetInternalLodIndex == Section.ClothingData.AssetLodIndex);
 				ClothBinding.LODIndex = InLodIndex;
 				ClothBinding.SectionIndex = SectionIndex;

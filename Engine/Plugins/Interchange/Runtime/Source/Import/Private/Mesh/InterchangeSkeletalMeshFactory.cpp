@@ -2383,9 +2383,9 @@ void UInterchangeSkeletalMeshFactory::FinalizeObject_GameThread(const FSetupObje
 		FSkinnedAssetAsyncBuildScope AsyncBuildScope(SkeletalMesh);
 		for (ClothingAssetUtils::FClothingAssetMeshBinding& ExistingClothMeshBinding : ImportAssetObjectData.ExistingClothingBindings)
 		{
-			if (UClothingAssetCommon* ClothAssetCommon = ExistingClothMeshBinding.Asset)
+			if (ExistingClothMeshBinding.Asset)
 			{
-				ClothAssetCommon->RefreshBoneMapping(SkeletalMesh);
+				ExistingClothMeshBinding.Asset->RefreshBoneMapping(SkeletalMesh);
 			}
 		}
 		FSkeletalMeshModel* ImportedResource = SkeletalMesh->GetImportedModel();
