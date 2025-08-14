@@ -495,3 +495,16 @@ enum class UE_DEPRECATED(5.7, "Use EInstallBundleCacheStatsFlags") EInstallBundl
 	Default,
 	CSV
 };
+
+struct FBundleRequestCompleteInfo
+{
+	FString PreviousManifest;
+	FString CurrentManifest;
+	FString OldManifestVersion;
+	FString InstallManifestVersion;
+	FString OldVersionTimeStamp;
+	uint64 TotalDownloadedBytes;
+	uint64 EstimatedFullDownloadBytes;
+	FString Result;
+	FString BPTErrorCode;
+};

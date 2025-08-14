@@ -21,6 +21,9 @@ DECLARE_DELEGATE_TwoParams(FInstallBundleRemovedDelegate, TSharedRef<IInstallBun
 
 DECLARE_DELEGATE_OneParam(FInstallBundleReportingDelegate, const FInstallBundleReport&);
 
+DECLARE_DELEGATE_FourParams(FInstallBundleRequestStartedDelegate, const FString& /*BundleName*/, const FString& /*ManifestName*/, const FString& /*ManifestPath*/, const FString& /*ManifestVersion*/);
+DECLARE_DELEGATE_TwoParams(FInstallBundleRequestCompletedDelegate, const FString& /*BundleName*/, const FBundleRequestCompleteInfo& /*AnalyticInfo*/);
+
 DECLARE_DELEGATE_TwoParams(FInstallBundleSourceContentPatchResultDelegate, TSharedRef<IInstallBundleSource> /*Source*/, bool /*bContentPatchRequired*/);
 
 class IInstallBundleSource : public TSharedFromThis<IInstallBundleSource>
@@ -153,6 +156,10 @@ public:
 
 	virtual bool SupportsReportingDelegate() const { return false; }
 	virtual void SetReportingDelegate(FInstallBundleReportingDelegate Delegate) {}
+	
+	virtual bool SupportsBundleRequestEventDelegates() const { return false; }
+	virtual void SetBundleRequestStartedDelegate(FInstallBundleRequestStartedDelegate Delegate) {}
+	virtual void SetBundleRequestCompletedDelegate(FInstallBundleRequestCompletedDelegate Delegate) {}
 
 private:
 	TArray<FBuildInstallerStat> EmptyStats;

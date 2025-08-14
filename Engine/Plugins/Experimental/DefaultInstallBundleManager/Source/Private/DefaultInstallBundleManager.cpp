@@ -2171,8 +2171,18 @@ void FDefaultInstallBundleManager::TickContentRequests()
 			break;
 
 		AddRequestToInitialBatch(Request);
-
-		if (Request->bShouldSendAnalytics)
+		
+		// If the source supports BundleRequestStartedDelegate (most likely BPS), will skip analytics here, will do it during delegate callback
+		bool bSupportsBundleRequestStartedDelegate = false;
+		TArray<TSharedPtr<IInstallBundleSource>> EnabledBundleSources = GetEnabledBundleSourcesForRequest(Request);
+		for (const TSharedPtr<IInstallBundleSource>& Source : EnabledBundleSources)
+		{
+			if (Source->SupportsBundleRequestEventDelegates())
+			{
+				bSupportsBundleRequestStartedDelegate = true;
+			}
+		}
+		if (!bSupportsBundleRequestStartedDelegate)
 		{
 			InstallBundleManagerAnalytics::FireEvent_BundleRequestStarted(AnalyticsProvider.Get(), Request->BundleName.ToString());
 		}
@@ -2281,11 +2291,26 @@ void FDefaultInstallBundleManager::TickContentRequests()
 
 				if (Request->bShouldSendAnalytics || Request->Result != EInstallBundleResult::OK)
 				{
-					InstallBundleManagerAnalytics::FireEvent_BundleRequestComplete(AnalyticsProvider.Get(),
-						Request->BundleName.ToString(),
-						Request->bContentWasInstalled,
-						LexToString(Request->Result),
-						StatsMap->FindStatsChecked(Request->GetStatsKey()));
+					// check if source delegate has provided data from BPS, if so send a combined event
+					auto Data = BundleRequestCompleteInfoMap.Find(Request->BundleName.ToString());
+					if (Data)
+					{
+						InstallBundleManagerAnalytics::FireEvent_BundleRequestCompleteDetailed(AnalyticsProvider.Get(),
+							Request->BundleName.ToString(),
+							Request->bContentWasInstalled,
+							LexToString(Request->Result),
+							StatsMap->FindStatsChecked(Request->GetStatsKey()),
+							*Data);
+						BundleRequestCompleteInfoMap.Remove(Request->BundleName.ToString());
+					}
+					else
+					{
+						InstallBundleManagerAnalytics::FireEvent_BundleRequestComplete(AnalyticsProvider.Get(),
+							Request->BundleName.ToString(),
+							Request->bContentWasInstalled,
+							LexToString(Request->Result),
+							StatsMap->FindStatsChecked(Request->GetStatsKey()));
+					}
 				}
 
 				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Removing Request %s"), *Request->BundleName.ToString());
@@ -4647,6 +4672,34 @@ EInstallBundleManagerInitResult FDefaultInstallBundleManager::Init_TryCreateBund
 
 							}
 						}));
+				}
+				if (Source->SupportsBundleRequestEventDelegates())
+				{
+					Source->SetBundleRequestStartedDelegate(FInstallBundleRequestStartedDelegate::CreateLambda([this, WeakSource = Source.ToWeakPtr()](const FString& BundleName, const FString& ManifestName, const FString& ManifestPath, const FString& ManifestVersion)
+					{
+						for (EContentRequestBatch b : TEnumRange<EContentRequestBatch>())
+						{
+							for (const FContentRequestRef& Request : ContentRequests[b])
+							{
+								if (Request->bShouldSendAnalytics && Request->BundleName.ToString().Equals(BundleName))
+								{
+									InstallBundleManagerAnalytics::FireEvent_BundleRequestStartedDetailed(AnalyticsProvider.Get(),
+										Request->BundleName.ToString(),
+										ManifestName,
+										ManifestPath,
+										ManifestVersion);
+									return;
+								}
+							}
+						}
+					}));
+					Source->SetBundleRequestCompletedDelegate(FInstallBundleRequestCompletedDelegate::CreateLambda([this, WeakSource = Source.ToWeakPtr()]
+																												   (const FString& BundleName,
+																													const FBundleRequestCompleteInfo& AnalyticInfo)
+					{
+						// Save for later complete event firing
+						BundleRequestCompleteInfoMap.Emplace(BundleName, AnalyticInfo);
+					}));
 				}
 				BundleSources.Add(SourceType, Source);
 				if (OutNewSources)

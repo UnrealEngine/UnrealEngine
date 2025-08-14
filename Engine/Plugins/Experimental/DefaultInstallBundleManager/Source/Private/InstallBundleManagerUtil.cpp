@@ -740,6 +740,23 @@ namespace InstallBundleManagerAnalytics
 			TEXT("BundleName"), BundleName));
 	}
 
+	void FireEvent_BundleRequestStartedDetailed(IAnalyticsProviderET* AnalyticsProvider,
+		const FString& BundleName,
+		const FString& PreviousManifest, const FString& CurrentManifest,
+		const FString& InstallManifestVersion)
+	{
+		if (AnalyticsProvider == nullptr || InstallBundleUtil::FInstallBundleSuppressAnalytics::IsEnabled())
+		{
+			return;
+		}
+
+		AnalyticsProvider->RecordEvent(TEXT("InstallBundleManager.BundleRequestStartedDetailed"), MakeAnalyticsEventAttributeArray(
+			TEXT("BundleName"), BundleName,
+			TEXT("PreviousManfest"), PreviousManifest,
+			TEXT("CurrentManifest"), CurrentManifest,
+			TEXT("CurrentVersion"), InstallManifestVersion));
+	}
+
 	void FireEvent_BundleRequestComplete(IAnalyticsProviderET* AnalyticsProvider, 
 		const FString& BundleName, 
 		bool bDidInstall, 
@@ -765,6 +782,43 @@ namespace InstallBundleManagerAnalytics
 		}
 
 		AnalyticsProvider->RecordEvent(TEXT("InstallBundleManager.BundleRequestComplete"), MoveTemp(Attributes));
+	}
+
+	void FireEvent_BundleRequestCompleteDetailed(IAnalyticsProviderET* AnalyticsProvider, 
+		const FString& BundleName, 
+		bool bDidInstall, 
+		const FString& Result, 
+		const InstallBundleUtil::FContentRequestStats& TimingStats,
+		const FBundleRequestCompleteInfo& RequestCompleteInfo)
+	{
+		if (AnalyticsProvider == nullptr || InstallBundleUtil::FInstallBundleSuppressAnalytics::IsEnabled())
+		{
+			return;
+		}
+
+		TArray<FAnalyticsEventAttribute> Attributes = MakeAnalyticsEventAttributeArray(
+			TEXT("BundleName"), BundleName,
+			TEXT("DidInstall"), bDidInstall,
+			TEXT("Result"), Result,
+			TEXT("Total_Time"), TimingStats.GetElapsedTime());
+
+		Attributes.Reserve(Attributes.Num() + TimingStats.StateStats.Num());
+
+		for (const TPair<FString, InstallBundleUtil::FContentRequestStateStats>& Pair : TimingStats.StateStats)
+		{
+			Attributes.Add(FAnalyticsEventAttribute(Pair.Key + TEXT("_Time"), Pair.Value.GetElapsedTime()));
+		}
+		
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("PreviousManfest"), RequestCompleteInfo.PreviousManifest));
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("CurrentManifest"), RequestCompleteInfo.CurrentManifest));
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("PreviousVersion"), RequestCompleteInfo.OldManifestVersion));
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("CurrentVersion"), RequestCompleteInfo.InstallManifestVersion));
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("PreviousVersionTimeStamp"), RequestCompleteInfo.OldVersionTimeStamp));
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("TotalDownloadedBytes"), RequestCompleteInfo.TotalDownloadedBytes));
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("EstimatedFullDownloadBytes"), RequestCompleteInfo.EstimatedFullDownloadBytes));
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("BPTErrorCode"), RequestCompleteInfo.BPTErrorCode));
+
+		AnalyticsProvider->RecordEvent(TEXT("InstallBundleManager.BundleRequestCompleteDetailed"), MoveTemp(Attributes));
 	}
 
 	void FireEvent_BundleReleaseRequestStarted(IAnalyticsProviderET* AnalyticsProvider, 

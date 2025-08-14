@@ -831,6 +831,7 @@ protected:
 	// Analytics
 	TSharedPtr<IAnalyticsProviderET> AnalyticsProvider;
 	TSharedRef<InstallBundleUtil::FContentRequestStatsMap> StatsMap;
+	TMap<FString, FBundleRequestCompleteInfo> BundleRequestCompleteInfoMap;	// BundleName as key
 };
 
 

@@ -314,6 +314,24 @@ namespace InstallBundleManagerAnalytics
 		const FString& BundleName);
 
 	/**
+	 * @EventName InstallBundleManager.BundleRequestStartedDetailed
+	 *
+	 * @Trigger Fired when a bundle request is started, including more details from implementation
+	 *
+	 * @Type Client
+	 *
+	 * @EventParam BundleName (string) String Name of bundle being installed.
+	 * @EventParam PreviousManfest (string) Manifest version information for currently installed version
+	 * @EventParam CurrentManifest (string) Manifest version information for version we are going to patch to
+	 * @EventParam InstallManifestVersion (string) Content version information for version we are going to patch to 
+	 *
+	 */
+	DEFAULTINSTALLBUNDLEMANAGER_API void FireEvent_BundleRequestStartedDetailed(IAnalyticsProviderET* AnalyticsProvider,
+		const FString& BundleName,
+		const FString& PreviousManifest, const FString& CurrentManifest,
+		const FString& InstallManifestVersion);
+
+	/**
 	 * @EventName InstallBundleManager.BundleRequestComplete
 	 *
 	 * @Trigger Fired after an install bundle request is completed
@@ -330,6 +348,27 @@ namespace InstallBundleManagerAnalytics
 		bool bDidInstall,
 		const FString& Result,
 		const InstallBundleUtil::FContentRequestStats& TimingStats);
+
+	/**
+	 * @EventName InstallBundleManager.BundleRequestCompleteDetailed
+	 *
+	 * @Trigger Fired after an install bundle request is completed, including more details from implementation
+	 *
+	 * @Type Client
+	 *
+	 * @EventParam BundleName (string) String Name of bundle being installed.
+	 * @EventParam DidInstall (bool) True if the bundle was installed successfully
+	 * @EventParam Result (string) Result of the request
+	 * @EventParam TimingStates (double) A variable number of stats based on what bundle manager steps were run. Fields end in "_Time"
+	 * @EventParam RequestCompleteInfo (FBundleRequestCompleteInfo) Detailed info from implementation
+	 */
+	DEFAULTINSTALLBUNDLEMANAGER_API void FireEvent_BundleRequestCompleteDetailed(IAnalyticsProviderET* AnalyticsProvider,
+		const FString& BundleName,
+		bool bDidInstall,
+		const FString& Result,
+		const InstallBundleUtil::FContentRequestStats& TimingStats,
+		const FBundleRequestCompleteInfo& RequestCompleteInfo);
+
 
 	/**
 	 * @EventName InstallBundleManager.BundleReleaseRequestStarted
