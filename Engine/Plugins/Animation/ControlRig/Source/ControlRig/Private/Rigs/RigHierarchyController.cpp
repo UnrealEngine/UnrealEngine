@@ -1372,6 +1372,8 @@ TArray<FRigElementKey> URigHierarchyController::ImportBones(
 	bool bSelectBones,
 	bool bSetupUndo)
 {
+	const TGuardValue<bool> CycleCheckGuard(bSuspendParentCycleCheck, true);
+
 	TArray<FRigElementKey> AddedBones;
 
 	if(!IsValid())
@@ -1624,6 +1626,8 @@ TArray<FRigElementKey> URigHierarchyController::ImportBonesFromSkeletalMesh(
 TArray<FRigElementKey> URigHierarchyController::ImportSocketsFromSkeletalMesh(USkeletalMesh* InSkeletalMesh, const FName& InNameSpace,
 	bool bReplaceExistingSockets, bool bRemoveObsoleteSockets, bool bSelectSockets, bool bSetupUndo, bool bPrintPythonCommand)
 {
+	const TGuardValue<bool> CycleCheckGuard(bSuspendParentCycleCheck, true);
+	
 	TArray<FRigElementKey> SocketKeys;
 	
 	if(URigHierarchy* Hierarchy = GetHierarchy())
@@ -2134,6 +2138,8 @@ TArray<FRigElementKey> URigHierarchyController::ImportFromText(FString InContent
 
 TArray<FRigElementKey> URigHierarchyController::ImportFromText(FString InContent, ERigElementType InAllowedTypes, bool bReplaceExistingElements, bool bSelectNewElements, bool bSetupUndo, bool bPrintPythonCommands)
 {
+	const TGuardValue<bool> CycleCheckGuard(bSuspendParentCycleCheck, true);
+
 	TArray<FRigElementKey> PastedKeys;
 	if(!IsValid())
 	{
@@ -2414,6 +2420,8 @@ TArray<FRigElementKey> URigHierarchyController::ImportFromText(FString InContent
 
 TArray<FRigElementKey> URigHierarchyController::ImportFromHierarchyContainer(const FRigHierarchyContainer& InContainer, bool bIsCopyAndPaste)
 {
+	const TGuardValue<bool> CycleCheckGuard(bSuspendParentCycleCheck, true);
+	
 	URigHierarchy* Hierarchy = GetHierarchy();
 
 	TMap<FRigElementKey, FRigElementKey> KeyMap;;
@@ -2905,7 +2913,8 @@ int32 URigHierarchyController::AddElement(FRigBaseElement* InElementToAdd, FRigB
 	}
 	
 	{
-		const TGuardValue<bool> Guard(bSuspendAllNotifications, true);
+		const TGuardValue<bool> NotificationGuard(bSuspendAllNotifications, true);
+		const TGuardValue<bool> CycleCheckGuard(bSuspendParentCycleCheck, true);
 		SetParent(InElementToAdd, InFirstParent, bMaintainGlobalTransform);
 	}
 
@@ -3744,10 +3753,13 @@ bool URigHierarchyController::AddParent(FRigBaseElement* InChild, FRigBaseElemen
 
 	URigHierarchy* Hierarchy = GetHierarchy();
 
-	if(Hierarchy->IsParentedTo(InParent, InChild))
+	if (!(bSuspendParentCycleCheck && Hierarchy->GetChildren(InChild).IsEmpty()))
 	{
-		ReportErrorf(TEXT("Cannot parent '%s' to '%s' - would cause a cycle."), *InChild->Key.ToString(), *InParent->Key.ToString());
-		return false;
+		if(Hierarchy->IsParentedTo(InParent, InChild))
+		{
+			ReportErrorf(TEXT("Cannot parent '%s' to '%s' - would cause a cycle."), *InChild->Key.ToString(), *InParent->Key.ToString());
+			return false;
+		}
 	}
 
 	Hierarchy->EnsureCacheValidity();

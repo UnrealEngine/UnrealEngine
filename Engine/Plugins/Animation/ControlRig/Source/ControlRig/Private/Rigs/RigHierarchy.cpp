@@ -20,6 +20,7 @@
 #include "Algo/Count.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Misc/Compression.h"
+#include "UObject/ICookInfo.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigHierarchy)
 
@@ -3894,12 +3895,126 @@ bool URigHierarchy::CanSwitchToParent(FRigElementKey InChild, FRigElementKey InP
 		}
 	}
 
-	if(IsParentedTo(Parent, Child, InDependencyProvider))
+	TArray<FRigHierarchyRecord> DependencyChain;
+	if(IsParentedTo(Parent, Child, InDependencyProvider, &DependencyChain))
 	{
+#if WITH_EDITOR
+		
 		if(OutFailureReason)
 		{
-			OutFailureReason->Appendf(TEXT("Cannot switch '%s' to '%s' - would cause a cycle."), *InChild.ToString(), *InParent.ToString());
+			if (DependencyChain.IsEmpty())
+			{
+				OutFailureReason->Appendf(TEXT("Cannot switch '%s' to '%s' - would cause a cycle."), *InChild.ToString(), *InParent.ToString());
+			}
+			else
+			{
+				TArray<FString> Labels;
+				Labels.Reserve(DependencyChain.Num() + 1);
+				for (int32 DependencyIndex = DependencyChain.Num() - 1; DependencyIndex >= 0; --DependencyIndex)
+				{
+					const FRigHierarchyRecord& Dependency = DependencyChain[DependencyIndex];
+					switch (Dependency.Type)
+					{
+						case FRigHierarchyRecord::EType_RigElement:
+						case FRigHierarchyRecord::EType_Metadata:
+						{
+							Labels.Add(GetKey(Dependency.Index).ToString());
+							if (Dependency.IsMetadata())
+							{
+								Labels.Last() += FString::Printf(TEXT(" Metadata(%s)"), *Dependency.Name.ToString());
+							}
+							break;
+						}
+						case FRigHierarchyRecord::EType_Variable:
+						case FRigHierarchyRecord::EType_Instruction:
+						{
+							if (Dependency.IsVariable())
+							{
+								Labels.Add(TEXT("Variable"));
+							}
+							else
+							{
+								Labels.Add(TEXT("Node"));
+							}
+
+							UControlRig* ControlRig = Cast<UControlRig>(GetOuter());
+							if (!ControlRig)
+							{
+								break;
+							}
+
+							UModularRig* ModularRig = Cast<UModularRig>(ControlRig);
+
+							const URigVM* VM = nullptr;
+							if (Dependency.Name.IsNone() || !ModularRig)
+							{
+								VM = ControlRig->GetVM();
+							}
+							else
+							{
+								const FRigModuleInstance* RigModule = ModularRig->FindModule(Dependency.Name);
+								if (!RigModule)
+								{
+									break;
+								}
+								UControlRig* ModuleRig = RigModule->GetRig();
+								if (!ModuleRig)
+								{
+									break;
+								}
+								VM = ModuleRig->GetVM();
+							}
+
+							check(VM);
+
+							if (Dependency.IsVariable())
+							{
+								const TArray<FRigVMExternalVariableDef>& ExternalVariableDefs = VM->GetExternalVariableDefs();
+								if (ExternalVariableDefs.IsValidIndex(Dependency.Index))
+								{
+									Labels.Last() += FString::Printf(TEXT("(%s)"), *ExternalVariableDefs[Dependency.Index].Name.ToString());
+								}
+							}
+							else
+							{
+								if (!VM->GetByteCode().GetInstructions().IsValidIndex(Dependency.Index))
+								{
+									break;
+								}
+	
+								const FRigVMInstruction Instruction = VM->GetByteCode().GetInstructions()[Dependency.Index];
+								if (Instruction.OpCode != ERigVMOpCode::Execute)
+								{
+									break;
+								}
+
+								URigVMNode* Node = Cast<URigVMNode>(VM->GetByteCode().GetSubjectForInstruction(Dependency.Index));
+								if (Node == nullptr)
+								{
+									break;
+								}
+
+								Labels.Last() += FString::Printf(TEXT("(%s)"), *Node->GetNodeTitle());
+							}
+
+							break;
+						}
+						default:
+						{
+							Labels.Add(TEXT("Unknown"));
+							break;
+						}
+					}
+				}
+
+				const FString LastItem = Labels.Last(); 
+				Labels.Insert(LastItem, 0);
+
+				const FString JoinedLabels = FString::Join(Labels, TEXT(" -> ")); 
+				OutFailureReason->Appendf(TEXT("Cannot switch '%s' to '%s' - would cause a cycle.\n\n%s"), *InChild.ToString(), *InParent.ToString(), *JoinedLabels);
+			}
 		}
+#endif
 		return false;
 	}
 
@@ -6286,74 +6401,82 @@ FRigHierarchyKey URigHierarchy::GetPreviousHierarchyParent(const FRigHierarchyKe
 	return FRigHierarchyKey();
 }
 
-bool URigHierarchy::IsParentedTo(FRigBaseElement* InChild, FRigBaseElement* InParent, const IRigDependenciesProvider& InDependencyProvider) const
+bool URigHierarchy::IsParentedTo(FRigBaseElement* InChild, FRigBaseElement* InParent, const IRigDependenciesProvider& InDependencyProvider, TArray<FRigHierarchyRecord>* OutDependencyChain) const
 {
-	ElementDependencyVisited.Reset();
-	if(!InDependencyProvider.GetRigHierarchyDependencies().IsEmpty())
+	TArray<FRigHierarchyRecord> DependencyChain;
+
+	if (OutDependencyChain == nullptr)
 	{
-		ElementDependencyVisited.SetNumZeroed(Elements.Num());
+		DependencyChain.Reserve(64);
+		OutDependencyChain = &DependencyChain;
 	}
-	return IsDependentOn(InChild, InParent, InDependencyProvider, true);
+
+	check(OutDependencyChain != nullptr);
+	const FRigHierarchyRecord DependencyRecord(FRigHierarchyRecord::EType_RigElement, InParent->GetIndex(), NAME_None);
+
+	{
+		UE::TScopeLock Lock(IsDependentOnLock);
+		if (!IsDependentOn(InChild, InParent, InDependencyProvider, true, *OutDependencyChain))
+		{
+			return false;
+		}
+	}
+
+	return true;
 }
 
-bool URigHierarchy::IsDependentOn(FRigBaseElement* InDependent, FRigBaseElement* InDependency, const IRigDependenciesProvider& InDependencyProvider, bool bIsOnActualTopology) const
+bool URigHierarchy::IsDependentOn(FRigBaseElement* InDependent, FRigBaseElement* InDependency, const IRigDependenciesProvider& InDependencyProvider, bool bIsOnActualTopology, TArray<FRigHierarchyRecord>& OutDependencyChain) const
 {
 	if((InDependent == nullptr) || (InDependency == nullptr))
 	{
 		return false;
 	}
 
+	const int32 DependentElementIndex = InDependent->GetIndex();
+	const int32 DependencyElementIndex = InDependency->GetIndex();
+	const TTuple<int32,int32> CacheKey(DependentElementIndex, DependencyElementIndex);
+
+	const FRigHierarchyRecord DependentRecord(FRigHierarchyRecord::EType_RigElement, DependentElementIndex, NAME_None);
+	if (OutDependencyChain.Contains(DependentRecord))
+	{
+		return false;
+	}
+	OutDependencyChain.Push(DependentRecord);
+
 	if(InDependent == InDependency)
 	{
 		return true;
 	}
 
-	const int32 DependentElementIndex = InDependent->GetIndex();
-	const int32 DependencyElementIndex = InDependency->GetIndex();
-	const TTuple<int32,int32> CacheKey(DependentElementIndex, DependencyElementIndex);
-
-	if(!ElementDependencyCache.IsValid(GetTopologyVersion()))
+	if (bIsOnActualTopology)
 	{
-		ElementDependencyCache.Set(TMap<TTuple<int32, int32>, bool>(), GetTopologyVersion());
-	}
-
-	// we'll only update the caches if we are following edges on the actual topology
-	if(const bool* bCachedResult = ElementDependencyCache.Get().Find(CacheKey))
-	{
-		return *bCachedResult;
-	}
-
-	// check if the reverse dependency check has been stored before - if the dependency is dependent
-	// then we don't need to recurse any further.
-	const TTuple<int32,int32> ReverseCacheKey(DependencyElementIndex, DependentElementIndex);
-	if(const bool* bReverseCachedResult = ElementDependencyCache.Get().Find(ReverseCacheKey))
-	{
-		if(*bReverseCachedResult)
+		if(!ElementDependencyCache.IsValid(GetTopologyVersion()))
 		{
-			return false;
+			ElementDependencyCache.Set(TMap<TTuple<int32, int32>, bool>(), GetTopologyVersion());
+		}
+
+		// we'll only update the caches if we are following edges on the actual topology
+		if(const bool* bCachedResult = ElementDependencyCache.Get().Find(CacheKey))
+		{
+			return *bCachedResult;
+		}
+
+		// check if the reverse dependency check has been stored before - if the dependency is dependent
+		// then we don't need to recurse any further.
+		const TTuple<int32,int32> ReverseCacheKey(DependencyElementIndex, DependentElementIndex);
+		if(const bool* bReverseCachedResult = ElementDependencyCache.Get().Find(ReverseCacheKey))
+		{
+			if(*bReverseCachedResult)
+			{
+				return false;
+			}
 		}
 	}
-
-	if(!ElementDependencyVisited.IsEmpty())
-	{
-		// when running this with a provided dependency map
-		// we may run into a cycle / infinite recursion. this array
-		// keeps track of all elements being visited before.
-		if(!ElementDependencyVisited.IsValidIndex(DependentElementIndex))
-		{
-			return false;
-		}
-		if (ElementDependencyVisited[DependentElementIndex])
-		{
-			return false;
-		}
-		ElementDependencyVisited[DependentElementIndex] = true;
-	}
-
+	
 	// collect all possible parents of the dependent
 	if(const FRigSingleParentElement* SingleParentElement = Cast<FRigSingleParentElement>(InDependent))
 	{
-		if(IsDependentOn(SingleParentElement->ParentElement, InDependency, InDependencyProvider, true))
+		if(IsDependentOn(SingleParentElement->ParentElement, InDependency, InDependencyProvider, true, OutDependencyChain))
 		{
 			// we'll only update the caches if we are following edges on the actual topology
 			if(bIsOnActualTopology)
@@ -6367,7 +6490,7 @@ bool URigHierarchy::IsDependentOn(FRigBaseElement* InDependent, FRigBaseElement*
 	{
 		for(const FRigElementParentConstraint& ParentConstraint : MultiParentElement->ParentConstraints)
 		{
-			if(IsDependentOn(ParentConstraint.ParentElement, InDependency, InDependencyProvider, true))
+			if(IsDependentOn(ParentConstraint.ParentElement, InDependency, InDependencyProvider, true, OutDependencyChain))
 			{
 				// we'll only update the caches if we are following edges on the actual topology
 				if(bIsOnActualTopology)
@@ -6388,14 +6511,8 @@ bool URigHierarchy::IsDependentOn(FRigBaseElement* InDependent, FRigBaseElement*
 			bool bIsOnActualTopology,
 			const TTuple<int32,int32>& CacheKey,
 			const FRigHierarchyRecord& InDependentRecord,
-			TSet<FRigHierarchyRecord>& VisitedRecords)
+			TArray<FRigHierarchyRecord>& OutDependencyChain)
 		{
-			if(VisitedRecords.Contains(InDependentRecord))
-			{
-				return false;
-			}
-			VisitedRecords.Add(InDependentRecord);
-			
 			const TRigHierarchyDependencyMap& DependencyMap = InDependencyProvider.GetRigHierarchyDependencies();
 			
 			if(const TSet<FRigHierarchyRecord>* DependentRecordsPtr = DependencyMap.Find(InDependentRecord))
@@ -6406,7 +6523,7 @@ bool URigHierarchy::IsDependentOn(FRigBaseElement* InDependent, FRigBaseElement*
 					if (DependentRecord.IsElement())
 					{
 						ensure(InHierarchy->Elements.IsValidIndex(DependentRecord.Index));
-						if(InHierarchy->IsDependentOn(InHierarchy->Elements[DependentRecord.Index], InDependency, InDependencyProvider, false))
+						if(InHierarchy->IsDependentOn(InHierarchy->Elements[DependentRecord.Index], InDependency, InDependencyProvider, false, OutDependencyChain))
 						{
 							// we'll only update the caches if we are following edges on the actual topology
 							if(bIsOnActualTopology)
@@ -6418,10 +6535,14 @@ bool URigHierarchy::IsDependentOn(FRigBaseElement* InDependent, FRigBaseElement*
 					}
 					else if (DependentRecord.IsInstruction() || DependentRecord.IsVariable())
 					{
-						if (FoundDependencyInProvider(InHierarchy, InDependency, InDependencyProvider, bIsOnActualTopology, CacheKey, DependentRecord, VisitedRecords))
+						OutDependencyChain.Push(DependentRecord);
+						
+						if (FoundDependencyInProvider(InHierarchy, InDependency, InDependencyProvider, bIsOnActualTopology, CacheKey, DependentRecord, OutDependencyChain))
 						{
 							return true;
 						}
+
+						OutDependencyChain.Pop();
 					}
 				}
 			}
@@ -6430,9 +6551,7 @@ bool URigHierarchy::IsDependentOn(FRigBaseElement* InDependent, FRigBaseElement*
 	};
 
 	// check the optional dependency map
-	const FRigHierarchyRecord DependentRecord(FRigHierarchyRecord::EType_RigElement, InDependent->GetIndex(), NAME_None);
-	TSet<FRigHierarchyRecord> VisitedRecords;
-	if (Local::FoundDependencyInProvider(this, InDependency, InDependencyProvider, bIsOnActualTopology, CacheKey, DependentRecord, VisitedRecords))
+	if (Local::FoundDependencyInProvider(this, InDependency, InDependencyProvider, bIsOnActualTopology, CacheKey, DependentRecord, OutDependencyChain))
 	{
 		// we'll only update the caches if we are following edges on the actual topology
 		if(bIsOnActualTopology)
@@ -6447,6 +6566,9 @@ bool URigHierarchy::IsDependentOn(FRigBaseElement* InDependent, FRigBaseElement*
 	{
 		ElementDependencyCache.Get().FindOrAdd(CacheKey, false);
 	}
+
+	OutDependencyChain.Pop();
+
 	return false;
 }
 

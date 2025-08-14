@@ -24,6 +24,7 @@ public:
 	, bSuspendAllNotifications(false)
 	, bSuspendSelectionNotifications(false)
 	, bSuspendPythonPrinting(false)
+	, bSuspendParentCycleCheck(false)
 	, CurrentInstructionIndex(INDEX_NONE)
 	{}
 
@@ -1131,6 +1132,11 @@ private:
 	* If set to true all python printing can be disabled.  
 	*/
 	bool bSuspendPythonPrinting;
+
+	/**
+	 * If set to true parent cycle checking will be disabled.
+	 */
+	bool bSuspendParentCycleCheck;
 
 	/**
 	 * If set the controller will mark new items as procedural and created at the current instruction

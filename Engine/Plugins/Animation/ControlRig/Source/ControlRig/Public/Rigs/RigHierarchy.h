@@ -3706,7 +3706,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
 	bool IsParentedTo(FRigElementKey InChild, FRigElementKey InParent) const
 	{
-		return IsParentedTo(GetIndex(InChild), GetIndex(InParent));
+		return IsParentedTo(GetIndex(InChild), GetIndex(InParent), FEmptyRigDependenciesProvider());
 	}
 
 	/**
@@ -3714,13 +3714,14 @@ public:
 	 * @param InChildIndex The index of the child element to check for a parent
 	 * @param InParentIndex The index of the parent element to check for
 	 * @param InDependencyProvider An additional object providing dependencies to respect
+	 * @param OutDependencyChain An optional output error message indicating the parent cycle
 	 * @return True if the given parent and given child have a parent-child relationship
 	 */
-    bool IsParentedTo(int32 InChildIndex, int32 InParentIndex, const IRigDependenciesProvider& InDependencyProvider = FEmptyRigDependenciesProvider()) const
+    bool IsParentedTo(int32 InChildIndex, int32 InParentIndex, const IRigDependenciesProvider& InDependencyProvider, TArray<FRigHierarchyRecord>* OutDependencyChain = nullptr) const
 	{
 		if(Elements.IsValidIndex(InChildIndex) && Elements.IsValidIndex(InParentIndex))
 		{
-			return IsParentedTo(Elements[InChildIndex], Elements[InParentIndex], InDependencyProvider);
+			return IsParentedTo(Elements[InChildIndex], Elements[InParentIndex], InDependencyProvider, OutDependencyChain);
 		}
 		return false;
 	}
@@ -4444,11 +4445,13 @@ public:
 	 * @param InChild The child element to check for a parent
 	 * @param InParent The parent element to check for
 	 * @param InDependencyProvider An additional object providing dependencies to respect
+	 * @param OutDependencyChain An optional output message to describe the relationship between elements
 	 * @return True if the given parent and given child have a parent-child relationship
 	 */
 	CONTROLRIG_API bool IsParentedTo(FRigBaseElement* InChild,
 		FRigBaseElement* InParent,
-		const IRigDependenciesProvider& InDependencyProvider = FEmptyRigDependenciesProvider()) const;
+		const IRigDependenciesProvider& InDependencyProvider = FEmptyRigDependenciesProvider(),
+		TArray<FRigHierarchyRecord>* OutDependencyChain = nullptr) const;
 
 private:
 	/**
@@ -4461,8 +4464,9 @@ private:
 	 */
 	CONTROLRIG_API bool IsDependentOn(FRigBaseElement* InDependent,
 		FRigBaseElement* InDependency,
-		const IRigDependenciesProvider& InDependencyProvider = FEmptyRigDependenciesProvider(),
-		bool bIsOnActualTopology = true) const;
+		const IRigDependenciesProvider& InDependencyProvider,
+		bool bIsOnActualTopology,
+		TArray<FRigHierarchyRecord>& OutDependencyChain) const;
 
 public:
 	/**
@@ -4681,6 +4685,7 @@ private:
 	// Storage for the elements
 	mutable TArray<FRigBaseElement*> Elements;
 	mutable FTransactionallySafeCriticalSection ElementsLock;
+	mutable FTransactionallySafeCriticalSection IsDependentOnLock;
 
 	// Storage for the elements
 	mutable TArray<TArray<FRigBaseElement*>> ElementsPerType;
@@ -4921,7 +4926,6 @@ private:
 	TArray<int32> ElementsToRetainLocalTransform;
 
 	mutable THierarchyCache<TMap<TTuple<int32, int32>, bool>> ElementDependencyCache;
-	mutable TArray<bool> ElementDependencyVisited;
 
 	bool bIsCopyingHierarchy;
 
