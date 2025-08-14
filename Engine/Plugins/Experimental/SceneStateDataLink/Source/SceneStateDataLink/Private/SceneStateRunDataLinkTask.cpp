@@ -82,8 +82,6 @@ void FSceneStateRunDataLinkTask::OnOutputData(const FDataLinkExecutor& InExecuto
 		return;
 	}
 
-	Instance->Executor.Reset();
-
 	UE::SceneState::FResolvePropertyResult Result;
 	if (!UE::SceneState::ResolveProperty(*ExecutionContext, Instance->OutputTarget, Result))
 	{
