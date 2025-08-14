@@ -217,7 +217,7 @@ bool FPCGSpawnSplineMeshElement::ExecuteInternal(FPCGContext* InContext) const
 			
 			UStaticMesh* StaticMesh = IterState.SMCBuilderParams.Descriptor.StaticMesh.Get();
 
-			if (!StaticMesh)
+			if (!StaticMesh || !IterState.SMCBuilderParams.Descriptor.ComponentClass)
 			{
 				IterState.ElementIndex++;
 				continue;
