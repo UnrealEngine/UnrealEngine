@@ -15,7 +15,6 @@
 bool FMassNavMeshFindReachablePointTask::Link(FStateTreeLinker& Linker)
 {
 	Linker.LinkExternalData(TransformHandle);
-	Linker.LinkExternalData(MoveTargetHandle);
 	Linker.LinkExternalData(AgentRadiusHandle);
 
 	return true;
