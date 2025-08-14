@@ -18,6 +18,11 @@
 		</if>
 	</init>
 
+	<registerBuildSettings>
+		<insertValue value="Firebase[FirebaseEnabled,FirebaseDisableAutoInit,FirebaseService]"/>
+		<insertNewline/>
+	</registerBuildSettings>
+	
 	<androidManifestUpdates>
 		<if condition="bEnabled">
 			<true>
@@ -80,6 +85,9 @@ apply plugin: 'com.google.gms.google-services'
 			<true>
 				<copyDir src="$S(PluginDir)/Java" dst="$S(BuildDir)/src/com/epicgames/unreal"/>
 			</true>
+			<false>
+				<deleteFiles filespec="$S(BuildDir)/src/com/epicgames/unreal/notifications/*.java"/>
+			</false>
 		</if>
 	</prebuildCopies>
 	
