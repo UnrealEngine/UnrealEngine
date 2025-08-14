@@ -20,6 +20,14 @@ struct FClothCollisionPrim_Sphere
 		, LocalPosition(InLocalPosition)
 	{}
 
+	bool operator==(const FClothCollisionPrim_Sphere& Other) const
+	{
+		return
+			BoneIndex == Other.BoneIndex &&
+			FMath::IsNearlyEqual(Radius, Other.Radius) &&
+			LocalPosition.Equals(Other.LocalPosition);
+	}
+
 	UPROPERTY()
 	int32 BoneIndex;
 
@@ -45,6 +53,11 @@ struct FClothCollisionPrim_SphereConnection
 		OneSidedPlaneNormal = InOneSidedPlaneNormal;
 	}
 
+	bool operator==(const FClothCollisionPrim_SphereConnection& Other) const
+	{
+		return SphereIndices[0] == SphereIndices[0] && SphereIndices[1] == SphereIndices[1] && OneSidedPlaneNormal == Other.OneSidedPlaneNormal;
+	}
+
 	UPROPERTY()
 	int32 SphereIndices[2];
 
@@ -60,6 +73,11 @@ struct FClothCollisionPrim_ConvexFace
 	GENERATED_BODY()
 
 	FClothCollisionPrim_ConvexFace(): Plane(ForceInit) {}
+
+	bool operator==(const FClothCollisionPrim_ConvexFace& Other) const
+	{
+		return Plane.Equals(Other.Plane) && Indices == Other.Indices;
+	}
 
 	UPROPERTY()
 	FPlane Plane;
@@ -90,6 +108,24 @@ struct FClothCollisionPrim_Convex
 		, SurfacePoints(InSurfacePoints)
 		, BoneIndex(InBoneIndex)
 	{}
+
+	bool operator==(const FClothCollisionPrim_Convex& Other) const
+	{
+		if (BoneIndex == Other.BoneIndex &&
+			Faces == Other.Faces &&
+			SurfacePoints.Num() == Other.SurfacePoints.Num())
+		{
+			for (int32 Index = 0; Index < SurfacePoints.Num(); ++Index)
+			{
+				if (!SurfacePoints[Index].Equals(Other.SurfacePoints[Index]))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+		return false;
+	}
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
@@ -122,6 +158,15 @@ struct FClothCollisionPrim_Box
 		, HalfExtents(InHalfExtents)
 		, BoneIndex(InBoneIndex)
 	{}
+
+	bool operator==(const FClothCollisionPrim_Box& Other) const
+	{
+		return
+			BoneIndex == Other.BoneIndex &&
+			LocalPosition.Equals(Other.LocalPosition) &&
+			LocalRotation.Equals(Other.LocalRotation) &&
+			HalfExtents.Equals(Other.HalfExtents);
+	}
 
 	UPROPERTY()
 	FVector LocalPosition;

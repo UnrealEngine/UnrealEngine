@@ -66,3 +66,40 @@ void FClothCollisionData::AppendTransformed(const FClothCollisionData& InOther, 
 		Boxes[Index].LocalRotation = Transform.TransformRotation(Boxes[Index].LocalRotation);
 	}
 }
+
+void FClothCollisionData::AppendUnique(const FClothCollisionData& InOther)
+{
+	TArray<int32> OldToNewSphereIndices;
+	OldToNewSphereIndices.SetNumUninitialized(InOther.Spheres.Num());
+
+	Spheres.Reserve(Spheres.Num() + InOther.Spheres.Num());
+	for (int32 SphereIndex = 0; SphereIndex < InOther.Spheres.Num(); ++SphereIndex)
+	{
+		OldToNewSphereIndices[SphereIndex] = Spheres.AddUnique(InOther.Spheres[SphereIndex]);
+	}
+
+	SphereConnections.Reserve(SphereConnections.Num() + InOther.SphereConnections.Num());
+	for (int32 SphereConnectionIndex = 0; SphereConnectionIndex < InOther.SphereConnections.Num(); ++SphereConnectionIndex)
+	{
+		FClothCollisionPrim_SphereConnection SphereConnection = SphereConnections[SphereConnectionIndex];
+		if (OldToNewSphereIndices.IsValidIndex(SphereConnection.SphereIndices[0]) &&
+			OldToNewSphereIndices.IsValidIndex(SphereConnection.SphereIndices[1]))
+		{
+			SphereConnection.SphereIndices[0] = OldToNewSphereIndices[SphereConnection.SphereIndices[0]];
+			SphereConnection.SphereIndices[1] = OldToNewSphereIndices[SphereConnection.SphereIndices[1]];
+		}
+		SphereConnections.AddUnique(MoveTemp(SphereConnection));
+	}
+
+	Convexes.Reserve(Convexes.Num() + InOther.Convexes.Num());
+	for (const FClothCollisionPrim_Convex& Convex : InOther.Convexes)
+	{
+		Convexes.AddUnique(Convex);
+	}
+
+	Boxes.Reserve(Boxes.Num() + InOther.Boxes.Num());
+	for (const FClothCollisionPrim_Box& Box : InOther.Boxes)
+	{
+		Boxes.AddUnique(Box);
+	}
+}
