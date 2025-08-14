@@ -141,7 +141,10 @@ bool FWintabMessageHandler::ProcessMessage(const HWND Hwnd, const uint32 Msg, co
 				// support. Just in case, we trigger a cursor change if either of the flags are set.
 
 				bCursorChange = true;
-				CursorChangeTableContextID = static_cast<uint32>(WParam);
+
+#if CHECK_MESSAGE_ORDER_ASSUMPTIONS
+				CursorChangeTabletContextID = static_cast<uint32>(WParam);
+#endif
 			}
 
 			bHandled = true;
@@ -165,8 +168,11 @@ bool FWintabMessageHandler::ProcessMessage(const HWND Hwnd, const uint32 Msg, co
 #endif
 
 			bCursorChange = true;
-			CursorChangeTableContextID = static_cast<uint32>(LParam);
+
+#if CHECK_MESSAGE_ORDER_ASSUMPTIONS
+			CursorChangeTabletContextID = static_cast<uint32>(LParam);
 			CursorChangeSerialNumber = static_cast<uint32>(WParam);
+#endif
 
 			bHandled = true;
 			break;
@@ -238,7 +244,7 @@ void FWintabMessageHandler::ProcessCursorChange(const uint32 TabletContextID, co
 	check(bCursorChange);
 
 #if CHECK_MESSAGE_ORDER_ASSUMPTIONS
-	if (CursorChangeTableContextID != TabletContextID || !(CursorChangeSerialNumber == 0 || CursorChangeSerialNumber == WintabPacket.pkSerialNumber))
+	if (CursorChangeTabletContextID != TabletContextID || !(CursorChangeSerialNumber == 0 || CursorChangeSerialNumber == WintabPacket.pkSerialNumber))
 	{
 		DebugEvent("Cursor change assumptions violated: The next packet is not matching the previous WT_PROXIMITY/WT_CSRCHANGE messages.");
 	}
@@ -249,7 +255,7 @@ void FWintabMessageHandler::ProcessCursorChange(const uint32 TabletContextID, co
 	bCursorChange = false;
 
 #if CHECK_MESSAGE_ORDER_ASSUMPTIONS
-	CursorChangeTableContextID = 0;
+	CursorChangeTabletContextID = 0;
 	CursorChangeSerialNumber = 0;
 #endif
 }

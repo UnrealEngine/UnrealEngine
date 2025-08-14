@@ -23,6 +23,8 @@ namespace UE::StylusInput::Private::RealTimeStylus
 	class FRealTimeStylusInterface : public IStylusInputInterface
 	{
 	public:
+		virtual FName GetName() override;
+
 		virtual IStylusInputInstance* CreateInstance(SWindow& Window) override;
 		virtual bool ReleaseInstance(IStylusInputInstance* Instance) override;
 

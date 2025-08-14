@@ -603,6 +603,7 @@ namespace UE::StylusInput::Private::Wintab
 		if (Thread == EEventHandlerThread::Asynchronous)
 		{
 			// TODO Handle asynchronous thread
+			LogError(LOG_PREAMBLE, "Asynchronous event handler is not supported yet.");
 			return false;
 		}
 
@@ -641,6 +642,11 @@ namespace UE::StylusInput::Private::Wintab
 	{
         return MessageHandler.GetPacketStats().GetPacketsPerSecond();
     }
+
+	FName FWintabInstance::GetInterfaceName()
+	{
+		return FWintabAPI::GetName();
+	}
 
 	FText FWintabInstance::GetName()
 	{

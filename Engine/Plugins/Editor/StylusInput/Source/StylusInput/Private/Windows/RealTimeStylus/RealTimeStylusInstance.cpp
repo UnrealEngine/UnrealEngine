@@ -206,6 +206,11 @@ namespace UE::StylusInput::Private::RealTimeStylus
 		return -1.0f;
 	}
 
+	FName FRealTimeStylusInstance::GetInterfaceName()
+	{
+		return FRealTimeStylusAPI::GetName();
+	}
+
 	FText FRealTimeStylusInstance::GetName()
 	{
 		return FText::Format(LOCTEXT("RealTimeStylus", "RealTimeStylus #{0}"), ID);

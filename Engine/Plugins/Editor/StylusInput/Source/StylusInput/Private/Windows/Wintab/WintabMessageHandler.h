@@ -27,7 +27,7 @@ namespace UE::StylusInput::Private::Wintab
 	DECLARE_DELEGATE(FUpdateWindowRectCallback);
 	DECLARE_DELEGATE(FUpdateTabletContextsCallback);
 
-	class FWintabMessageHandler final : public IWindowsMessageHandler
+	class FWintabMessageHandler : public IWindowsMessageHandler
 	{
 	public:
 		FWintabMessageHandler(IStylusInputInstance* Instance, FGetTabletContextCallback&& GetTabletContextCallback, FGetStylusIDCallback&& GetStylusIDCallback,
@@ -63,7 +63,7 @@ namespace UE::StylusInput::Private::Wintab
 		bool bLastPacketOnDigitizer = false;
 
 #if CHECK_MESSAGE_ORDER_ASSUMPTIONS
-		uint32 CursorChangeTableContextID = 0;
+		uint32 CursorChangeTabletContextID = 0;
 		uint32 CursorChangeSerialNumber = 0;
 #endif
 	};

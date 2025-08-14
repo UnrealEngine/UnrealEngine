@@ -10,13 +10,19 @@
 #include <Containers/UnrealString.h>
 #include <Templates/UniquePtr.h>
 
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#include <WINTAB.H>
-#define PACKETDATA (/*PK_CONTEXT |*/ PK_STATUS | PK_TIME | /*PK_CHANGED |*/ PK_SERIAL_NUMBER | PK_CURSOR | PK_BUTTONS | PK_X | PK_Y | PK_Z | PK_NORMAL_PRESSURE | PK_TANGENT_PRESSURE | PK_ORIENTATION | PK_ROTATION)
-#define PACKETMODE PK_BUTTONS
-#include <PKTDEF.H>
-#undef INT // WINTAB.H defines an INT macro that collides with a macro definition in AllowWindowsPlatformTypes.h when using Unity builds.
+#include <Windows/AllowWindowsPlatformTypes.h>
+
+	#define WIN32_LEAN_AND_MEAN
+	#include <windows.h>
+
+	#undef INT // WINTAB.H defines an INT macro that collides with a macro definition in AllowWindowsPlatformTypes.h when using Unity builds.
+		#include <WINTAB.H>
+		#define PACKETDATA (/*PK_CONTEXT |*/ PK_STATUS | PK_TIME | /*PK_CHANGED |*/ PK_SERIAL_NUMBER | PK_CURSOR | PK_BUTTONS | PK_X | PK_Y | PK_Z | PK_NORMAL_PRESSURE | PK_TANGENT_PRESSURE | PK_ORIENTATION | PK_ROTATION)
+		#define PACKETMODE PK_BUTTONS
+		#include <PKTDEF.H>
+	//#undef INT // WINTAB.H defines an INT macro that collides with a macro definition in AllowWindowsPlatformTypes.h when using Unity builds.
+
+#include <Windows/HideWindowsPlatformTypes.h>
 
 #define WTINFO_WORKAROUND_FOR_OUTPUT_BUFFER_SIZE_BUG 0
 
@@ -42,6 +48,7 @@ namespace UE::StylusInput::Private::Wintab
 	class FWintabAPI
 	{
 	public:
+		static FName GetName();
 		static const FWintabAPI& GetInstance();
 
 		bool SatisfiesRequirements() const;
@@ -152,18 +159,15 @@ namespace UE::StylusInput::Private::Wintab
 }
 
 /*
- * TODO 
- * [X] Handle removing/adding tablet while running (evaluate WT_INFOCHANGE event)
- * [ ] PK_BUTTONS (plus RealtimeStylus buttons)
+ * TODO
+ * [X] Allow applications to request specific API when creating instance
+ * [ ] Make Wintab the default (with additional editor settings?)
+ * [ ] Propagate buttons data for both Wintab and Windows (PK_BUTTONS and/or StylusButtonDown/StylusButtonDown events)
  * [ ] Queue size
  * [ ] Query multiple packets at once
  * [ ] Async
  * [ ] Deal with cursors not having a physical ID
- * [ ] Make available by default (with additional editor settings)
- * [ ] Propagate buttons data for both Wintab and Windows (StylusButtonDown/StylusButtonDown events)
  * [ ] Allegedly, some Wintab libraries don't handle relative button presses, so maybe switch to absolute?
- * [X] Lost packet stats?
- * [ ] RealTimeStylus StylusInRange and StylusOutOfRange events (re-evaluate stylus info?)
  */
 
 #endif

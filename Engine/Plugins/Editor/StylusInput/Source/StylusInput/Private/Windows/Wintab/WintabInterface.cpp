@@ -18,6 +18,11 @@
 
 namespace UE::StylusInput::Private::Wintab
 {
+	FName FWintabInterface::GetName()
+	{
+		return FWintabAPI::GetName();
+	}
+
 	IStylusInputInstance* FWintabInterface::CreateInstance(SWindow& Window)
 	{
 		if (FRefCountedInstance* ExistingRefCountedInstance = Instances.Find(&Window))

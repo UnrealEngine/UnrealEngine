@@ -125,6 +125,12 @@ namespace UE::StylusInput::Private::RealTimeStylus
 		}
 	}
 
+	FName FRealTimeStylusAPI::GetName()
+	{
+		static FName Name("RealTimeStylus");
+		return Name;
+	}
+
 	const FRealTimeStylusAPI& FRealTimeStylusAPI::GetInstance()
 	{
 		static FRealTimeStylusAPI API;

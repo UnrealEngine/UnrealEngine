@@ -42,6 +42,7 @@ namespace UE::StylusInput::Private::RealTimeStylus
 
 		virtual float GetPacketsPerSecond(EEventHandlerThread EventHandlerThread) const override;
 
+		virtual FName GetInterfaceName() override;
 		virtual FText GetName() override;
 
 		virtual bool WasInitializedSuccessfully() override;

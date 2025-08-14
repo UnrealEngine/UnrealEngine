@@ -4,6 +4,7 @@
 
 #include <HAL/Platform.h>
 
+class FName;
 class SWindow;
 
 namespace UE::StylusInput
@@ -18,6 +19,8 @@ namespace UE::StylusInput::Private
 	{
 	public:
 		virtual ~IStylusInputInterface() = default;
+
+		virtual FName GetName() = 0;
 
 		virtual IStylusInputInstance* CreateInstance(SWindow& Window) = 0;
 		virtual bool ReleaseInstance(IStylusInputInstance* Instance) = 0;

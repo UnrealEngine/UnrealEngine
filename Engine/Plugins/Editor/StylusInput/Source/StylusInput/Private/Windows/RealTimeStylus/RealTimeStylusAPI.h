@@ -19,6 +19,7 @@ namespace UE::StylusInput::Private::RealTimeStylus
 	class FRealTimeStylusAPI
 	{
 	public:
+		static FName GetName();
 		static const FRealTimeStylusAPI& GetInstance();
 
 		bool SatisfiesRequirements() const;

@@ -23,7 +23,8 @@ namespace UnrealBuildTool.Rules
 				]
 			);
 
-			const bool bUseWintab = false;
+			const bool bUseWintab = true;
+			const bool bWintabAsDefault = false;
 
 #pragma warning disable CS0162
 			if (Target.Platform == UnrealTargetPlatform.Win64 && bUseWintab)
@@ -33,6 +34,7 @@ namespace UnrealBuildTool.Rules
 #pragma warning restore CS0162
 
 			PublicDefinitions.Add(bUseWintab ? "STYLUSINPUT_USE_WINTAB=1" : "STYLUSINPUT_USE_WINTAB=0");
+			PublicDefinitions.Add(bWintabAsDefault ? "STYLUSINPUT_USE_WINTAB_AS_DEFAULT=1" : "STYLUSINPUT_USE_WINTAB_AS_DEFAULT=0");
 		}
 	}
 }

@@ -5,6 +5,7 @@
 #if PLATFORM_WINDOWS && STYLUSINPUT_USE_WINTAB
 
 #include <StylusInputUtils.h>
+#include <Windows/WindowsPlatformProcess.h>
 
 #define LOG_PREAMBLE "WintabAPI"
 
@@ -133,6 +134,12 @@ namespace UE::StylusInput::Private::Wintab
 		{
 			FWindowsPlatformProcess::FreeDllHandle(DllHandle);
 		}
+	}
+
+	FName FWintabAPI::GetName()
+	{
+		static FName Name("Wintab");
+		return Name;
 	}
 
 	const FWintabAPI& FWintabAPI::GetInstance()

@@ -74,6 +74,10 @@ namespace UE::StylusInput::DebugWidget
 		void OnPacket(const FStylusInputPacket& Packet);
 		void OnDebugEvent(const FString& Message);
 
+		TSharedRef<SWidget> GetInterfaceMenu();
+		void SetInterface(FName InInterface);
+		FName Interface;
+
 		TSharedRef<SWidget> GetEventHandlerThreadMenu();
 		void SetEventHandlerThread(EEventHandlerThread InEventHandlerThread);
 		EEventHandlerThread EventHandlerThread = EEventHandlerThread::OnGameThread;

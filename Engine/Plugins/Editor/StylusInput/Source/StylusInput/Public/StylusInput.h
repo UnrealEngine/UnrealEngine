@@ -20,10 +20,27 @@ namespace UE::StylusInput
 	 * Any call to this function that returns a valid instance pointer should have a corresponding call to @see #ReleaseInstance.
 	 *
 	 * @param Window The window the stylus input is mapped to.
-	 * @returns The stylus input instance for the given window on the current platform; a nullptr is returned if the instance could not be created or the
-	 * current platform is not supported.
+	 * @returns The stylus input instance for the given window or a nullptr if no valid interface is available or the instance could not be initialized.
 	 */
 	STYLUSINPUT_API IStylusInputInstance* CreateInstance(SWindow& Window);
+
+	/**
+	 * Creates a stylus input instance for a given window and a requested interface.
+	 * Any call to this function that returns a valid instance pointer should have a corresponding call to @see #ReleaseInstance.
+	 *
+	 * @param Window The window the stylus input is mapped to.
+	 * @param Interface Request a specific interface to be used for handling stylus input.
+	 * @param bRequestedInterfaceOnly Only use the requested stylus input interface, and return nullptr if this interface is not available.
+	 * @returns The stylus input instance for the given window or a nullptr if no valid interface is available or the instance could not be initialized.
+	 */
+	STYLUSINPUT_API IStylusInputInstance* CreateInstance(SWindow& Window, FName Interface, bool bRequestedInterfaceOnly);
+
+	/**
+	 * Provides the names of all currently available stylus input interfaces. 
+	 *
+	 * @return Names of available interfaces. 
+	 */
+	STYLUSINPUT_API TArray<FName> GetAvailableInterfaces();
 
 	/**
 	 * Releases any resources held for the given stylus input instance.
@@ -55,7 +72,7 @@ namespace UE::StylusInput
 		/**
 		 * Adds an event handler that gets called for any processed stylus input event.
 		 * Multiple event handlers can get added for a single stylus input instance. Please note that long-running calls will block any other event handlers,
-		 * the processing of additional events, and potentially the game thread itself. Thus make sure to have an event handler call return as soon as possible.
+		 * the processing of additional events, and potentially the game thread itself. Thus, make sure to have an event handler call return as soon as possible.
 		 *
 		 * @param EventHandler The event handler that gets called for each processed stylus input event.
 		 * @param Thread The type of thread the event handler calls are performed on.
@@ -74,7 +91,7 @@ namespace UE::StylusInput
 
 		/**
 		 * Provides the tablet context information for a given tablet context ID.
-		 * This function should only be called with tablet context IDs that were recently provided by the stylus input instance,
+		 * This function should only be called with tablet context IDs recently provided by the stylus input instance,
 		 * e.g. within a @see FStylusPacket as part of an event handler callback.
 		 *
 		 * Calls to this function are thread-safe, i.e. can be made from an event handler callback running on any thread.
@@ -86,7 +103,7 @@ namespace UE::StylusInput
 
 		/**
 		 * Provides the stylus a.k.a. cursor or pen information for a given stylus ID.
-		 * This function should only be called with stylus IDs that were recently provided by the stylus input instance,
+		 * This function should only be called with stylus IDs recently provided by the stylus input instance,
 		 * e.g. within a @see FStylusPacket as part of an event handler callback.
 		 *
 		 * Calls to this function are thread-safe, i.e. can be made from an event handler callback running on any thread.
@@ -104,6 +121,13 @@ namespace UE::StylusInput
 		 * @returns Approximate number of stylus input packets processed per second, or -1 if there is no valid data available.
 		 */
 		virtual float GetPacketsPerSecond(EEventHandlerThread Thread) const { return -1.0f; }
+
+		/**
+		 * Provides the name of the interface used for this instance. 
+		 * 
+		 * @returns Name of the interface.
+		 */
+		virtual FName GetInterfaceName() = 0;
 
 		/**
 		 * Provides the name of this instance for diagnostic purposes. 

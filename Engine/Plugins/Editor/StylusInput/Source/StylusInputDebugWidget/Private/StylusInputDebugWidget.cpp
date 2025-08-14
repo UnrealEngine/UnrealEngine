@@ -40,7 +40,13 @@ namespace UE::StylusInput::DebugWidget
 
 	void SStylusInputDebugWidget::Construct(const FArguments&)
 	{
-		// One-time timer to initialize stylus plugin as soon as widget is up.
+		Interface = []
+		{
+			const TArray<FName> Interfaces = GetAvailableInterfaces();
+			return Interfaces.IsEmpty() ? NAME_None : Interfaces[0];
+		}();
+
+		// One-time timer to initialize stylus plugin as soon as the widget is up.
 		RegisterActiveTimer(
 			0.0f,
 			FWidgetActiveTimerDelegate::CreateLambda([this](double, float)
@@ -88,6 +94,20 @@ namespace UE::StylusInput::DebugWidget
 							.AutoWidth()
 							[
 								SNew(SVerticalBox)
+								+ SVerticalBox::Slot()
+								.AutoHeight()
+								[
+									SNew(SComboButton)
+									.OnGetMenuContent(this, &SStylusInputDebugWidget::GetInterfaceMenu)
+									.ButtonContent()
+									[
+										SNew(STextBlock)
+										.Text_Lambda([&Interface = Interface]
+										{
+											return Interface == NAME_None ? FText::FromString("<not available>") : FText::FromName(Interface);
+										})
+									]
+								]
 								+ SVerticalBox::Slot()
 								.AutoHeight()
 								[
@@ -493,7 +513,7 @@ namespace UE::StylusInput::DebugWidget
 			return;
 		}
 
-		StylusInput = CreateInstance(*Window);
+		StylusInput = Interface == NAME_None ? CreateInstance(*Window) : CreateInstance(*Window, Interface, true);
 		if (!StylusInput)
 		{
 			LogError("Could not acquire stylus input instance.");
@@ -666,6 +686,46 @@ namespace UE::StylusInput::DebugWidget
 		else
 		{
 			DebugMessages += "\n" + Message;
+		}
+	}
+
+	TSharedRef<SWidget> SStylusInputDebugWidget::GetInterfaceMenu()
+	{
+		FMenuBuilder MenuBuilder(true, nullptr);
+
+		for (const FName& AvailableInterface : GetAvailableInterfaces())
+		{
+			MenuBuilder.AddMenuEntry(FText::FromName(AvailableInterface),
+			                         {},
+			                         FSlateIcon(),
+			                         FUIAction(FExecuteAction::CreateLambda([this, AvailableInterface]
+			                                   {
+				                                   SetInterface(AvailableInterface);
+			                                   }),
+			                                   FCanExecuteAction(),
+			                                   FIsActionChecked::CreateLambda([&Interface = Interface, AvailableInterface]
+			                                   {
+				                                   return Interface == AvailableInterface;
+			                                   })),
+			                         NAME_None,
+			                         EUserInterfaceActionType::RadioButton);
+		}
+
+		return MenuBuilder.MakeWidget();
+	}
+
+	void SStylusInputDebugWidget::SetInterface(FName InInterface)
+	{
+		if (Interface != InInterface)
+		{
+			UnregisterEventHandler();
+			ReleaseStylusInput();
+
+			Interface = InInterface;
+			LastPacketData = {};
+
+			AcquireStylusInput();
+			RegisterEventHandler();
 		}
 	}
 

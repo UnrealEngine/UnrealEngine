@@ -20,6 +20,11 @@
 
 namespace UE::StylusInput::Private::RealTimeStylus
 {
+	FName FRealTimeStylusInterface::GetName()
+	{
+		return FRealTimeStylusAPI::GetName();
+	}
+
 	IStylusInputInstance* FRealTimeStylusInterface::CreateInstance(SWindow& Window)
 	{
 		if (FRefCountedInstance* ExistingRefCountedInstance = Instances.Find(&Window))
