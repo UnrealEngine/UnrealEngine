@@ -14,35 +14,35 @@ struct FAvaTagHandle;
  * Handle to a multiple tags in a particular Source.
  * This should be used by the UStructs/UObjects to properly reference a multiple FAvaTags.
  */
-USTRUCT(BlueprintType)
-struct AVALANCHETAG_API FAvaTagHandleContainer
+USTRUCT(BlueprintType, DisplayName="Motion Design Tag Handle Container")
+struct FAvaTagHandleContainer
 {
 	GENERATED_BODY()
 
 	FAvaTagHandleContainer() = default;
 
-	explicit FAvaTagHandleContainer(const FAvaTagHandle& InTagHandle);
+	AVALANCHETAG_API explicit FAvaTagHandleContainer(const FAvaTagHandle& InTagHandle);
 
 	/** Returns true if the Tag Handles resolve to same valued FAvaTags, even if the Source or Tag Id is different */
-	bool ContainsTag(const FAvaTagHandle& InTagHandle) const;
+	AVALANCHETAG_API bool ContainsTag(const FAvaTagHandle& InTagHandle) const;
 
 	/** Returns true if the Tag Handles is the exact same as the other (Same Source and Tag Id) */
-	bool ContainsTagHandle(const FAvaTagHandle& InTagHandle) const;
+	AVALANCHETAG_API bool ContainsTagHandle(const FAvaTagHandle& InTagHandle) const;
 
-	FString ToString() const;
+	AVALANCHETAG_API FString ToString() const;
 
-	void PostSerialize(const FArchive& Ar);
+	AVALANCHETAG_API void PostSerialize(const FArchive& Ar);
 
-	bool SerializeFromMismatchedTag(const FPropertyTag& InPropertyTag, FStructuredArchive::FSlot InSlot);
+	AVALANCHETAG_API bool SerializeFromMismatchedTag(const FPropertyTag& InPropertyTag, FStructuredArchive::FSlot InSlot);
 
 	/** Adds the provided Tag Handle to TagIds. Returns true only if it was added as a new entry to TagIds */
-	bool AddTagHandle(const FAvaTagHandle& InTagHandle);
+	AVALANCHETAG_API bool AddTagHandle(const FAvaTagHandle& InTagHandle);
 
 	/** Removes the provided Tag Handle from TagIds. Returns true only if it existed and was removed from TagIds */
-	bool RemoveTagHandle(const FAvaTagHandle& InTagHandle);
+	AVALANCHETAG_API bool RemoveTagHandle(const FAvaTagHandle& InTagHandle);
 
 	/** Returns an array of resolved tags through this container's tag ids and source tag collection */
-	TArray<FAvaTag> ResolveTags() const;
+	AVALANCHETAG_API TArray<FAvaTag> ResolveTags() const;
 
 	TConstArrayView<FAvaTagId> GetTagIds() const
 	{

@@ -14,7 +14,7 @@ struct FAvaTagList;
  * Handle to a Tag or Alias (set of Tags) in a particular Source.
  * This should be used by the UStructs/UObjects to properly reference a Tag or Alias (set of Tags).
  */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, DisplayName="Motion Design Tag Handle")
 struct FAvaTagHandle
 {
 	GENERATED_BODY()

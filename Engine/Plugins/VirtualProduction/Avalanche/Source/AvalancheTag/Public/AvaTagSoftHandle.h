@@ -13,8 +13,8 @@ struct FAvaTagHandle;
  * Soft reference handle to a Tag in a particular Source Tag Collection
  * This should be used when needing to soft reference a particular FAvaTag.
  */
-USTRUCT(BlueprintType)
-struct AVALANCHETAG_API FAvaTagSoftHandle
+USTRUCT(BlueprintType, DisplayName="Motion Design Tag Soft Handle")
+struct FAvaTagSoftHandle
 {
 	GENERATED_BODY()
 
@@ -26,18 +26,18 @@ struct AVALANCHETAG_API FAvaTagSoftHandle
 	{
 	}
 
-	explicit FAvaTagSoftHandle(const FAvaTagHandle& InTagHandle);
+	AVALANCHETAG_API explicit FAvaTagSoftHandle(const FAvaTagHandle& InTagHandle);
 
 	/**
 	 * Creates a Tag Handle from this Soft Handle.
 	 * Warning: This loads in the Source Tag Collection if not already loaded.
 	 */
-	FAvaTagHandle MakeTagHandle() const;
+	AVALANCHETAG_API FAvaTagHandle MakeTagHandle() const;
 
 	/** Returns true if this Soft Tag Handle matches the provided Tag Handle (Same Source and Tag Id) */
-	bool MatchesExact(const FAvaTagHandle& InTagHandle) const;
+	AVALANCHETAG_API bool MatchesExact(const FAvaTagHandle& InTagHandle) const;
 
-	void PostSerialize(const FArchive& Ar);
+	AVALANCHETAG_API void PostSerialize(const FArchive& Ar);
 
 	bool IsValid() const
 	{

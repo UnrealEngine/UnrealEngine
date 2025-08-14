@@ -9,7 +9,7 @@
  * Struct for a Tag
  * NOTE: Do not use as storage type. Prefer using FAvaTagHandle to then retrieve the FAvaTag it references
  */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, DisplayName="Motion Design Tag")
 struct FAvaTag
 {
 	GENERATED_BODY()

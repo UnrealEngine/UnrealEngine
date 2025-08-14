@@ -15,7 +15,7 @@ struct FAvaTagList;
  * Tag Collection that identifies a tag with an underlying Tag Id Guid
  * and provides Tag reference capabilities
  */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, DisplayName="Motion Design Tag Collection")
 class UAvaTagCollection : public UObject
 {
 	GENERATED_BODY()

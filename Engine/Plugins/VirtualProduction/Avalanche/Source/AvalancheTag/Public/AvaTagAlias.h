@@ -13,7 +13,7 @@ class UAvaTagCollection;
  * Unlike Tag Containers which would need to be updated in every place it's used when the set of tags it needs to manipulate is added to or removed from,
  * Aliases are a layer of abstraction that allows the set of tags to be added to or removed from without affecting the places where the alias is used.
  */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, DisplayName="Motion Design Tag Alias")
 struct FAvaTagAlias
 {
 	GENERATED_BODY()
