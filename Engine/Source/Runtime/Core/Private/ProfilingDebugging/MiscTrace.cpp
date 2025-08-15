@@ -1,14 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ProfilingDebugging/MiscTrace.h"
 
-#if MISCTRACE_ENABLED
-
 #include "Trace/Trace.inl"
 #include "Misc/CString.h"
 #include "HAL/PlatformTLS.h"
 #include "HAL/PlatformTime.h"
 
-UE_TRACE_CHANNEL(FrameChannel)
+UE_TRACE_MINIMAL_CHANNEL(FrameChannel)
 UE_TRACE_CHANNEL_DEFINE(BookmarkChannel)
 UE_TRACE_CHANNEL(RegionChannel)
 UE_TRACE_CHANNEL(ScreenshotChannel)
@@ -49,15 +47,15 @@ UE_TRACE_EVENT_BEGIN(Misc, RegionEndWithId)
 	UE_TRACE_EVENT_FIELD(uint64, RegionId)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(Misc, BeginFrame)
-	UE_TRACE_EVENT_FIELD(uint64, Cycle)
-	UE_TRACE_EVENT_FIELD(uint8, FrameType)
-UE_TRACE_EVENT_END()
+UE_TRACE_MINIMAL_EVENT_BEGIN(Misc, BeginFrame)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint8, FrameType)
+UE_TRACE_MINIMAL_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(Misc, EndFrame)
-	UE_TRACE_EVENT_FIELD(uint64, Cycle)
-	UE_TRACE_EVENT_FIELD(uint8, FrameType)
-UE_TRACE_EVENT_END()
+UE_TRACE_MINIMAL_EVENT_BEGIN(Misc, EndFrame)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint8, FrameType)
+UE_TRACE_MINIMAL_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(Misc, ScreenshotHeader)
 	UE_TRACE_EVENT_FIELD(uint32, Id)
@@ -137,26 +135,26 @@ void FMiscTrace::OutputBookmarkInternalCycles(uint64 Cycles, const void* Bookmar
 
 void FMiscTrace::OutputBeginFrame(ETraceFrameType FrameType)
 {
-	if (!UE_TRACE_CHANNELEXPR_IS_ENABLED(FrameChannel))
+	if (!UE_TRACE_MINIMAL_CHANNELEXPR_IS_ENABLED(FrameChannel))
 	{
 		return;
 	}
 
 	uint64 Cycle = FPlatformTime::Cycles64();
-	UE_TRACE_LOG(Misc, BeginFrame, FrameChannel)
+	UE_TRACE_MINIMAL_LOG(Misc, BeginFrame, FrameChannel)
 		<< BeginFrame.Cycle(Cycle)
 		<< BeginFrame.FrameType((uint8)FrameType);
 }
 
 void FMiscTrace::OutputEndFrame(ETraceFrameType FrameType)
 {
-	if (!UE_TRACE_CHANNELEXPR_IS_ENABLED(FrameChannel))
+	if (!UE_TRACE_MINIMAL_CHANNELEXPR_IS_ENABLED(FrameChannel))
 	{
 		return;
 	}
 
 	uint64 Cycle = FPlatformTime::Cycles64();
-	UE_TRACE_LOG(Misc, EndFrame, FrameChannel)
+	UE_TRACE_MINIMAL_LOG(Misc, EndFrame, FrameChannel)
 		<< EndFrame.Cycle(Cycle)
 		<< EndFrame.FrameType((uint8)FrameType);
 }
@@ -211,4 +209,3 @@ bool FMiscTrace::ShouldTraceRegion()
 {
 	return UE_TRACE_CHANNELEXPR_IS_ENABLED(RegionChannel);
 }
-#endif
