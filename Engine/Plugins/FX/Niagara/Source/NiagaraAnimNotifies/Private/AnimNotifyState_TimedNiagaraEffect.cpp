@@ -171,6 +171,17 @@ void UAnimNotifyState_TimedNiagaraEffectAdvanced::Serialize(FArchive& Ar)
 	}
 }
 
+#if WITH_EDITORONLY_DATA
+void UAnimNotifyState_TimedNiagaraEffectAdvanced::PostLoad()
+{
+	Super::PostLoad();
+	if (!bEnableNormalizedNotifyProgress_DEPRECATED)
+	{
+		NotifyProgressType = ENiagaraAnimNotifyProgressType::None;
+	}
+}
+#endif
+
 void UAnimNotifyState_TimedNiagaraEffectAdvanced::NotifyBegin(USkeletalMeshComponent* MeshComp, class UAnimSequenceBase* Animation, float TotalDuration)
 {
 }
@@ -206,17 +217,23 @@ void UAnimNotifyState_TimedNiagaraEffectAdvanced::NotifyTick(USkeletalMeshCompon
 	//TODO: There must be some way to avoid this map and lookup. The information about the current elapsed time and a mapping onto the notify range should be available somewhere in the mesh comp and notify.
 	if (FInstanceProgressInfo* ProgressInfo = ProgressInfoMap.Find(MeshComp))
 	{
-		const float RateScale = bApplyRateScaleToProgress ? Animation->RateScale : 1.0f;
+		const float RateScale = bApplyRateScaleToProgress ? FMath::Abs(Animation->RateScale) : 1.0f;
 		ProgressInfo->Elapsed += FrameDeltaTime * RateScale;
 	}
 
 	if (UFXSystemComponent* FXComponent = GetSpawnedEffect(MeshComp))
 	{
 		//send the notify progress to the FX Component
-		if (bEnableNormalizedNotifyProgress && !NotifyProgressUserParameter.IsNone())
+		if (NotifyProgressType != ENiagaraAnimNotifyProgressType::None && !NotifyProgressUserParameter.IsNone())
 		{
-			FXComponent->SetFloatParameter(NotifyProgressUserParameter, GetNotifyProgress(MeshComp));
+			float NotifyProgress = GetNotifyProgress(MeshComp);
+			if (NotifyProgressType == ENiagaraAnimNotifyProgressType::Reverse)
+			{
+				NotifyProgress = 1.0f - NotifyProgress;
+			}
+			FXComponent->SetFloatParameter(NotifyProgressUserParameter, NotifyProgress);
 		}
+
 		//Send anim curve data to the FX Component
 		if (AnimCurves.Num() != 0)
 		{
