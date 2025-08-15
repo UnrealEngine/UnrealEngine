@@ -2091,11 +2091,6 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 			FSkeletalMeshLODInfo* LODInfo = Mesh->GetLODInfo(CachedLODIdx);
 			bIsGpuUniformlyDistributedSampling = LODInfo->bSupportUniformlyDistributedSampling && bAllRegionsAreAreaWeighting;
 
-			if (Mesh->HasActiveClothingAssets())
-			{
-				UE_LOG(LogNiagara, Warning, TEXT("Skeletal Mesh %s has cloth asset on it: spawning from it might not work properly."), *Mesh->GetName());
-			}
-
 			const auto MaxInfluenceType = GetDefault<UNiagaraSettings>()->NDISkelMesh_GpuMaxInfluences;
 			int32 MaxInfluenceCount = -1;
 			if (MaxInfluenceType == ENDISkelMesh_GpuMaxInfluences::Type::AllowMax4)
@@ -2726,6 +2721,27 @@ void UNiagaraDataInterfaceSkeletalMesh::GetFeedback(UNiagaraSystem* Asset, UNiag
 				}));
 
 		OutWarnings.Add(CPUAccessNotAllowedWarning);
+	}
+
+	if (SkelMesh && SkelMesh->HasActiveClothingAssets())
+	{
+		const FText ClothSummary = LOCTEXT("UsingClothSummary", "Active clothing assets found.  Results may be incorrect.");
+		if (GetDefault<UNiagaraSettings>()->NDISkelMesh_SupportReadingDeformedGeometry == false)
+		{
+			OutInfo.Emplace(
+				FText::Format(LOCTEXT("UsingClothNeedsProjectSetting", "Sampling from clothing regions on mesh '{0} will be incorrect.  Please enable reading from deformed geometry is disabled in project settings."), FText::FromString(SkelMesh->GetName())),
+				ClothSummary,
+				FNiagaraDataInterfaceFix()
+			);
+		}
+		else
+		{
+			OutInfo.Emplace(
+				FText::Format(LOCTEXT("UsingClothCheckValid", "Sampling from clothing regions on mesh '{0}' may be incorrect.  Ensure you are using a GPU emitter and the skin cache or deformer graph are enabled."), FText::FromString(SkelMesh->GetName())),
+				ClothSummary,
+				FNiagaraDataInterfaceFix()
+			);
+		}
 	}
 #endif
 
