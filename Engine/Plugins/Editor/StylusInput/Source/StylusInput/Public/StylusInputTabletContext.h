@@ -4,6 +4,7 @@
 
 #include <type_traits>
 #include <Containers/UnrealString.h>
+#include <HAL/Platform.h>
 
 namespace UE::StylusInput
 {

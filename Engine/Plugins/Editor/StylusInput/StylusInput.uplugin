@@ -22,21 +22,8 @@
 			"LoadingPhase" : "Default"
 		},
 		{
-			"Name" : "StylusInputRealTimeStylus",
-			"Type" : "Editor",
-			"PlatformAllowList": ["Win64"],
-			"LoadingPhase" : "PostDefault"
-		},
-		{
-			"Name" : "StylusInputWintab",
-			"Type" : "Editor",
-			"PlatformAllowList": ["Win64"],
-			"LoadingPhase" : "PostDefault"
-		},
-		{
-			"Name" : "StylusInputDebugWidget",
-			"Type" : "Editor",
-			"LoadingPhase" : "PostEngineInit"
+			"Name": "StylusInputDebugWidget",
+			"Type": "Editor"
 		}
 	]
 }
