@@ -246,23 +246,7 @@ struct FOnLandscapeEditLayersMergedParams
 	bool bIsHeightmapMerge = false;
 };
 
-
-// Parameters to describe a subset of a landscape heightmap to render.  Can select a subset of edit layers and a subregion of the landscape coordinates.
-struct FLandscapeEditLayerRenderHeightParams
-{
-	// Region to render, in Landscape coordinates
-	FIntRect Bounds;  
-
-	// Which edit layers to include.  Order matches ALandscape::GetEditLayers().
-	TBitArray<> ActiveEditLayers;
-
-	// Provide either a cpu buffer or render target to receive the data.  Buffer should be allocated large enough to receive the samples in Bounds.
-	TArrayView<uint16> CpuResult;
-	UTextureRenderTarget2D* RTResult = nullptr;
-};
-
-// Parameters to describe a subset of a landscape weightmaps to render.  Can select a subset of edit layers and a subregion of the landscape coordinates, for a list of weightmaps.
-struct FLandscapeEditLayerRenderWeightParams
+struct FLandscapeEditLayerRenderCommonParams
 {
 	// Region to render, in Landscape coordinates
 	FIntRect Bounds;
@@ -270,6 +254,20 @@ struct FLandscapeEditLayerRenderWeightParams
 	// Which edit layers to include.  Order matches ALandscape::GetEditLayers().
 	TBitArray<> ActiveEditLayers;
 
+	bool bRenderBrushes = true;
+};
+
+// Parameters to describe a subset of a landscape heightmap to render.  Can select a subset of edit layers and a subregion of the landscape coordinates.
+struct FLandscapeEditLayerRenderHeightParams : public FLandscapeEditLayerRenderCommonParams
+{
+	// Provide either a cpu buffer or render target to receive the data.  Buffer should be allocated large enough to receive the samples in Bounds.
+	TArrayView<uint16> CpuResult;
+	UTextureRenderTarget2D* RTResult = nullptr;
+};
+
+// Parameters to describe a subset of a landscape weightmaps to render.  Can select a subset of edit layers and a subregion of the landscape coordinates, for a list of weightmaps.
+struct FLandscapeEditLayerRenderWeightParams : public FLandscapeEditLayerRenderCommonParams
+{
 	TArrayView<FName> WeightmapNames;
 
 	// Provide either a cpu buffer or render target to receive the data.  Buffer should be allocated large enough to receive the samples in Bounds.
@@ -497,6 +495,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	LANDSCAPE_API bool DeleteLayer(int32 InLayerIndex);
 	LANDSCAPE_API void CollapseLayer(int32 InLayerIndex);
+	void CollapseLayerIntermediateRender(int32 InLayerIndex);
 	LANDSCAPE_API void DeleteLayers();
 	LANDSCAPE_API void SetEditingLayer(const FGuid& InLayerGuid = FGuid());
 	LANDSCAPE_API void SetGrassUpdateEnabled(bool bInGrassUpdateEnabled);
@@ -604,6 +603,7 @@ private:
 	int32 PerformLayersWeightmapsLocalMerge(FUpdateLayersContentContext& InUpdateLayersContentContext, const FEditLayersWeightmapMergeParams& InMergeParams);
 	int32 PerformLayersWeightmapsGlobalMerge(FUpdateLayersContentContext& InUpdateLayersContentContext, const FEditLayersWeightmapMergeParams& InMergeParams);
 	int32 PerformLayersWeightmapsBatchedMerge(FUpdateLayersContentContext& InUpdateLayersContentContext, const FEditLayersWeightmapMergeParams& InMergeParams);
+	bool PerformSelectiveRenderEditLayersWeightmapsCPU(FUpdateLayersContentContext& InUpdateLayersContentContext, const FLandscapeEditLayerRenderWeightParams& InSelectiveRenderParams);
 	void ResolveLayersWeightmapTexture(const FTextureToComponentHelper& MapHelper, const TSet<UTexture2D*>& WeightmapsToResolve, bool bIntermediateRender, TArray<FLandscapeEditLayerComponentReadbackResult>& InOutComponentReadbackResults);
 
 	bool ResolveLayersTexture(FTextureToComponentHelper const& MapHelper, FLandscapeEditLayerReadback* InCPUReadBack, UTexture2D* InOutputTexture, bool bIntermediateRender,

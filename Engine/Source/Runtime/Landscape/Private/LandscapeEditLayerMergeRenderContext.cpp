@@ -309,6 +309,17 @@ FIntRect FMergeRenderBatch::ComputeSectionRect(ULandscapeComponent* InComponent,
 	return FIntRect(SectionMin, SectionMax);
 }
 
+TArray<FIntRect> FMergeRenderBatch::ComputeAllComponentSectionRects(bool bInWithDuplicateBorders) const
+{
+	TArray<FIntRect> ComponentRects;
+	ComponentRects.Reserve(ComponentsToRender.Num());
+	for (ULandscapeComponent* Component : ComponentsToRender)
+	{
+		ComponentRects.Add(ComputeSectionRect(Component, bInWithDuplicateBorders));
+	}
+	return ComponentRects;
+}
+
 void FMergeRenderBatch::ComputeAllSubsectionRects(TArray<FIntRect>& OutSubsectionRects, TArray<FIntRect>& OutSubsectionRectsWithDuplicateBorders) const
 {
 	const int32 NumSubsections = Landscape->NumSubsections;

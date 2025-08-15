@@ -91,7 +91,8 @@ FLandscapeComponent2DIndexer CreateLandscapeComponent2DIndexer(const ULandscapeI
 	return FLandscapeComponent2DIndexer(AllValidComponents);
 }
 
-int32 BlitHeightChannelsToUint16 (uint16* DestBuffer, const FBlitBuffer2DDesc& Dest, uint32* SrcBuffer, const FBlitBuffer2DDesc& Src, FIntRect ClipRect)
+template<typename DestType, typename ConvertFromColorType>
+static int32 BlitRGChannelsToSingleTmpl(DestType* DestBuffer, const FBlitBuffer2DDesc& Dest, uint32* SrcBuffer, const FBlitBuffer2DDesc& Src, FIntRect ClipRect, ConvertFromColorType ConvertFromColor)
 {
 	check(Dest.Rect.Height() * Dest.Stride <= Dest.BufferSize);
 	check(Src.Rect.Height() * Src.Stride <= Src.BufferSize);
@@ -114,8 +115,8 @@ int32 BlitHeightChannelsToUint16 (uint16* DestBuffer, const FBlitBuffer2DDesc& D
 		uint32* Read = SrcBuffer + (SrcY * Src.Stride) + ReadOffset.X;
 		uint32* ReadEnd = Read + BlitSize.X;
 		int32 DestY = Y - Dest.Rect.Min.Y;
-		uint16* Write = DestBuffer + (DestY * Dest.Stride) + WriteOffset.X;
-		uint16* WriteEnd = Write + BlitSize.X;
+		DestType* Write = DestBuffer + (DestY * Dest.Stride) + WriteOffset.X;
+		DestType* WriteEnd = Write + BlitSize.X;
 
 		check(Read >= SrcBuffer);
 		check(ReadEnd <= SrcBuffer + Src.BufferSize);
@@ -126,13 +127,36 @@ int32 BlitHeightChannelsToUint16 (uint16* DestBuffer, const FBlitBuffer2DDesc& D
 
 		for (; Read < ReadEnd && Write < WriteEnd; ++Read, ++Write)
 		{
-			FColor HeightAndNormal(*Read);
-			uint16 HeightValue = (static_cast<uint16>(HeightAndNormal.R) << 8) | static_cast<uint16>(HeightAndNormal.G);
-			*Write = HeightValue;
+			FColor Color(*Read);
+			DestType Value = ConvertFromColor(Color);
+			*Write = Value;
 		}
 		check(Read == ReadEnd && Write == WriteEnd);
 	}
 	return BlitRect.Area();
+}
+
+
+int32 BlitHeightChannelsToUint16(uint16* DestBuffer, const FBlitBuffer2DDesc& Dest, uint32* SrcBuffer, const FBlitBuffer2DDesc& Src, FIntRect ClipRect)
+{
+	// Get 16 bit height value from R and G channels
+	auto GetHeight = [](const FColor& HeightAndNormal) { return (static_cast<uint16>(HeightAndNormal.R) << 8) | static_cast<uint16>(HeightAndNormal.G); };
+
+	return BlitRGChannelsToSingleTmpl(DestBuffer, Dest, SrcBuffer, Src, ClipRect, GetHeight);
+};
+
+int32 BlitWeightChannelsToUint8(uint8* DestBuffer, const FBlitBuffer2DDesc& Dest, uint32* SrcBuffer, const FBlitBuffer2DDesc& Src, FIntRect ClipRect)
+{
+	// 16 bit weight value in R and G channels represents 0..1.  65535 maps to 255.
+	auto GetWeight = [](const FColor& HeightAndNormal)
+		{
+			uint32 Weight = (static_cast<uint16>(HeightAndNormal.R) << 8) | static_cast<uint16>(HeightAndNormal.G);
+			Weight = Weight * 255 / 65535;
+			check(Weight <= 255);
+			return static_cast<uint8>(Weight);
+		};
+
+	return BlitRGChannelsToSingleTmpl(DestBuffer, Dest, SrcBuffer, Src, ClipRect, GetWeight);
 };
 
 } // end namespace UE::Landscape::Private

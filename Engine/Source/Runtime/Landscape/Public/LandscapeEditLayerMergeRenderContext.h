@@ -202,6 +202,12 @@ public:
 	FIntRect ComputeSectionRect(ULandscapeComponent* InComponent, bool bInWithDuplicateBorders) const;
 
 	/**
+	 * Returns all subregions of the render batch representing valid data.
+	 * @param bInWithDuplicateBorders indicates whether the rect coordinates should include the duplicated columns/rows at the end of each subsection or not
+	 */
+	TArray<FIntRect> ComputeAllComponentSectionRects(bool bInWithDuplicateBorders) const;
+
+	/**
 	 * Compute the rects corresponding to the sub-sections that need to be read from and written to when expanding the render target (inclusive bounds)
 	 * @param OutSubsectionRects List of all subsection rects when *not* taking into account duplicate borders (inclusive bounds)
 	 * @param OutSubsectionRectsWithDuplicateBorders List of all subsection rects when taking into account duplicate borders (inclusive bounds)
