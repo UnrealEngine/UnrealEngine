@@ -11,7 +11,7 @@
 #include "PlatformWebAuth.h"
 #include "WebAuth.h"
 
-WEBAUTH_API DECLARE_LOG_CATEGORY_EXTERN(LogWebAuth, Display, All);
+WEBAUTH_API DECLARE_LOG_CATEGORY_EXTERN(LogWebAuth, Log, All);
 
 
 /**
