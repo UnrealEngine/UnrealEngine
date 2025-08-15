@@ -723,13 +723,11 @@ namespace Audio
 			{
 				check(AudioStreamInfo.StreamState == EAudioOutputStreamState::Stopped);
 			}
-			else
-			{
-				AudioStreamInfo.StreamState = EAudioOutputStreamState::Stopped;
-			}
 
 			AudioRenderThread.Reset();
 		}
+		
+		AudioStreamInfo.StreamState = EAudioOutputStreamState::Stopped;
 
 		if (AudioRenderEvent != nullptr)
 		{
@@ -954,35 +952,39 @@ namespace Audio
 
 	bool FAudioMixerPlatformSwappable::RequestDeviceSwap(const FString& DeviceID, const bool bInForce, const TCHAR* InReason)
 	{
-		if (!AllowDeviceSwap(bInForce))
-		{
-			UE_LOG(LogAudioMixer, Display, TEXT("NOT-ALLOWING attempt to swap audio render device to new device: '%s', because: '%s', force=%d"),
-				!DeviceID.IsEmpty() ? *DeviceID : TEXT("[System Default]"),
-				InReason ? InReason : TEXT("None specified"),
-				(int32)bInForce
-			);
-			return false;
-		}
+		bool bRequestSucceeded = false;
 
 		// This critical section protects that device swap context below.
 		if (DeviceSwapCriticalSection.TryLock())
 		{
-			UE_LOG(LogAudioMixer, Display, TEXT("Attempt to swap audio render device to new device: '%s', because: '%s', force=%d"),
-				!DeviceID.IsEmpty() ? *DeviceID : TEXT("[System Default]"),
-				InReason ? InReason : TEXT("None specified"),
-				(int32)bInForce
-			);
-
-			// Set up the context for this device swap
-			if (InitializeDeviceSwapContext(DeviceID, InReason))
+			if (AllowDeviceSwap(bInForce))
 			{
-				// Set the flag indicating we wish to begin a device swap
-				AudioStreamInfo.StreamState = EAudioOutputStreamState::SwappingDevice;
+				UE_LOG(LogAudioMixer, Display, TEXT("Attempt to swap audio render device to new device: '%s', because: '%s', force=%d"),
+					!DeviceID.IsEmpty() ? *DeviceID : TEXT("[System Default]"),
+					InReason ? InReason : TEXT("None specified"),
+					(int32)bInForce
+				);
+
+				// Set up the context for this device swap
+				if (InitializeDeviceSwapContext(DeviceID, InReason))
+				{
+					// Set the flag indicating we wish to begin a device swap
+					AudioStreamInfo.StreamState = EAudioOutputStreamState::SwappingDevice;
+					bRequestSucceeded = true;
+				}
+			}
+			else
+			{
+				UE_LOG(LogAudioMixer, Display, TEXT("NOT-ALLOWING attempt to swap audio render device to new device: '%s', because: '%s', force=%d [normal if occurring while suspended on consoles]"),
+					!DeviceID.IsEmpty() ? *DeviceID : TEXT("[System Default]"),
+					InReason ? InReason : TEXT("None specified"),
+					(int32)bInForce
+				);
 			}
 		
 			DeviceSwapCriticalSection.Unlock();
 
-			return true;
+			return bRequestSucceeded;
 		}
 		
 		UE_LOG(LogAudioMixer, Display, TEXT("Dropping device swap request; device: '%s', because: '%s', force=%d"),
@@ -990,7 +992,7 @@ namespace Audio
 		       InReason ? InReason : TEXT("None specified"),
 		       (int32)bInForce);
 
-		return false;
+		return bRequestSucceeded;
 	}
 
 	bool FAudioMixerPlatformSwappable::CheckAudioDeviceChange()
@@ -1024,15 +1026,16 @@ namespace Audio
 			return false;
 		}
 		
-		// If the device is not running or if a device swap is already in progress, don't "double-trigger" a swap.
-		if (ActiveDeviceSwap.IsValid())
+		// If the device is not running or if a device swap is already in progress, don't "double-trigger" a swap unless 
+		// bInForceSwap is true, in which case we'll replace the existing request.
+		if (ActiveDeviceSwap.IsValid() && !bInForceSwap)
 		{
-			UE_LOG(LogAudioMixer, Display, TEXT("Ignoring device swap request, swap already requested."));
+			UE_LOG(LogAudioMixer, Display, TEXT("Ignoring device swap request, swap already requested. bInForceSwap: %d"), bInForceSwap);
 			return false;
 		}
 
-		// Only device swap if the audio device is running
-		if (AudioStreamInfo.StreamState != EAudioOutputStreamState::Running)
+		// Only device swap if the audio device is running or we're mid-swap
+		if (AudioStreamInfo.StreamState != EAudioOutputStreamState::Running && AudioStreamInfo.StreamState != EAudioOutputStreamState::SwappingDevice)
 		{
 			UE_LOG(LogAudioMixer, Display, TEXT("Ignoring device swap request, AudioStreamInfo.StreamState: %d"), AudioStreamInfo.StreamState.load());
 			return false;
