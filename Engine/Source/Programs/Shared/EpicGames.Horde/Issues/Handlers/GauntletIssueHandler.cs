@@ -166,12 +166,14 @@ namespace EpicGames.Horde.Issues.Handlers
 					key += $":{_context.StreamId}:{_context.NodeName}";
 				}
 				keys.Add(key, IssueKeyType.None);
+				issueEvent.AuditLogger?.LogDebug("Fingerprint key: '{Key}' generated from event: '{Event}'", key, issueEvent.Render());
 				metadata.Add("Hash", hash.ToString());
 			}
 			else
 			{
 				// Not enough information, make it an issue associated with only the job step
 				keys.Add($"{_context.StreamId}:{_context.NodeName}", IssueKeyType.None);
+				issueEvent.AuditLogger?.LogDebug("Fingerprint key: '{Key}' generated from event: '{Event}'", $"{_context.StreamId}:{_context.NodeName}", issueEvent.Render());
 			}
 			metadata.Add("Node", _context.NodeName);
 		}

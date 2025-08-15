@@ -32,6 +32,7 @@ namespace EpicGames.Horde.Issues.Handlers
 					issue.Events.Add(logEvent);
 					issue.Keys.AddSourceFiles(logEvent);
 					_issues.Add(issue);
+					logEvent.AuditLogger?.LogDebug("{Type} issue added for event: '{Event}'", issue.Type, logEvent.Render());
 
 					return true;
 				}

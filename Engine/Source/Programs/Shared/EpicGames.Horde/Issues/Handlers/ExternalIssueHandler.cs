@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 
 namespace EpicGames.Horde.Issues.Handlers
 {
@@ -43,6 +44,7 @@ namespace EpicGames.Horde.Issues.Handlers
 					group.Events.Add(issueEvent);
 
 					_issues.Add(group);
+					issueEvent.AuditLogger?.LogDebug("{Type} issue added for event: '{Event}'", group.Type, issueEvent.Render());
 					return true;
 				}
 			}

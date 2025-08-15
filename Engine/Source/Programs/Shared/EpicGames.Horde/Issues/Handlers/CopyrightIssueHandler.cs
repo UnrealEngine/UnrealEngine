@@ -2,6 +2,7 @@
 
 using System.Collections.Generic;
 using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 
 namespace EpicGames.Horde.Issues.Handlers
 {
@@ -25,6 +26,7 @@ namespace EpicGames.Horde.Issues.Handlers
 				issue.Events.Add(issueEvent);
 				issue.Keys.AddSourceFiles(issueEvent);
 				_issues.Add(issue);
+				issueEvent.AuditLogger?.LogDebug("{Type} issue added for event: '{Event}'", issue.Type, issueEvent.Render());
 
 				return true;
 			}

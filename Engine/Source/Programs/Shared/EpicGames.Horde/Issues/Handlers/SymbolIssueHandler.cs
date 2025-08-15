@@ -55,6 +55,7 @@ namespace EpicGames.Horde.Issues.Handlers
 					if (issue.Keys.Count > 0)
 					{
 						_issues.Add(issue);
+						issueEvent.AuditLogger?.LogDebug("{Type} issue added for event: '{Event}'", issue.Type, issueEvent.Render());
 						return true;
 					}
 					if (_issues.Count > 0)

@@ -34,6 +34,11 @@ namespace EpicGames.Horde.Issues
 		public IReadOnlyList<JsonLogEvent> Lines { get; }
 
 		/// <summary>
+		/// <see cref="IssueAuditLogger"/> attached to this event
+		/// </summary>
+		public IssueAuditLogger? AuditLogger { get; set; }
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		public IssueEvent(int lineIndex, LogLevel severity, EventId? eventId, IReadOnlyList<JsonLogEvent> lines)
@@ -111,6 +116,161 @@ namespace EpicGames.Horde.Issues
 		public IssueEventGroup(string type, string summaryTemplate, IReadOnlyList<string> changeFilter)
 			: this(type, summaryTemplate, String.Join(";", changeFilter))
 		{
+		}
+	}
+
+	/// <summary>
+	/// Temporary log buffer to store information about an <see cref="IssueEvent"/> before it's assigned to a build health issue
+	/// </summary>
+	public class IssueAuditLogger : ILogger
+	{
+		/// <inheritdoc/>
+		public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+		/// <inheritdoc/>
+		public bool IsEnabled(LogLevel logLevel) => true;
+
+		private readonly List<IssueAuditLogEntry> _entries;
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		public IssueAuditLogger()
+		{
+			_entries = new List<IssueAuditLogEntry>();
+		}
+
+		/// <summary>
+		/// Gets list of <see cref="IssueAuditLogEntry"/> objects in the buffer
+		/// </summary>
+		/// <returns>List of log entries</returns>
+		public List<IssueAuditLogEntry> GetEntries()
+		{
+			return _entries;
+		}
+
+		/// <summary>
+		/// Stores a <see cref="IssueAuditLogEntry"/> in the log buffer
+		/// </summary>
+		/// <param name="logLevel">Entry will be written on this level.</param>
+		/// <param name="eventId">Id of the event.</param>
+		/// <param name="state">The entry to be written. Can be also an object.</param>
+		/// <param name="exception">The exception related to this entry.</param>
+		/// <param name="formatter">Function to create a <see cref="String"/> message of the <paramref name="state"/> and <paramref name="exception"/>.</param>
+		/// <typeparam name="TState">The type of the object to be written.</typeparam>
+		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+		{
+			// extract and store message template and args
+			string? messageTemplate = null;
+			List<object> args = [];
+			IEnumerable<KeyValuePair<string, object>>? innerEnumerable = state as IEnumerable<KeyValuePair<string, object>>;
+			if (innerEnumerable != null)
+			{
+				foreach (KeyValuePair<string, object> pair in innerEnumerable)
+				{
+					if (pair.Key.Equals("{OriginalFormat}", StringComparison.Ordinal))
+					{
+						messageTemplate = pair.Value.ToString();
+					}
+					else
+					{
+						args.Add(pair.Value);
+					}
+				}
+			}
+
+			IssueAuditLogEntry entry = new IssueAuditLogEntry() { _logLevel = logLevel, _eventId = eventId, _messageTemplate = messageTemplate, _args = [.. args], _exception = exception };
+			_entries.Add(entry);
+		}
+	}
+
+	/// <summary>
+	/// Buffered log entry stored in a <see cref="IssueAuditLogger"/>
+	/// </summary>
+	public struct IssueAuditLogEntry : IEquatable<IssueAuditLogEntry>
+	{
+		/// <summary>
+		/// Severity level at which to log the entry
+		/// </summary>
+		public LogLevel _logLevel;
+
+		/// <summary>
+		/// Id assocaited with the entry
+		/// </summary>
+		public EventId _eventId;
+
+		/// <summary>
+		/// Message template for structured log entry
+		/// </summary>
+		public string? _messageTemplate;
+
+		/// <summary>
+		/// Arguments to be injected in the message template of the entry
+		/// </summary>
+		public object?[] _args;
+
+
+		/// <summary>
+		/// The exception related to this entry.
+		/// </summary>
+		public Exception? _exception;
+
+		/// <summary>
+		/// Compares against another IssueAuditLogEntry object for equality
+		/// </summary>
+		/// <param name="otherEntry">Other entry to compare against</param>
+		/// <returns>True if the two entries have the same log level, message template, and arguments.</returns>
+		public readonly bool Equals(IssueAuditLogEntry otherEntry)
+		{
+			if (_logLevel != otherEntry._logLevel || _messageTemplate != otherEntry._messageTemplate)
+			{
+				return false;
+			}
+
+			if (_args.Length != otherEntry._args.Length)
+			{
+				return false;
+			}
+
+			for (int i = 0; i < _args.Length; i++)
+			{
+				if (!_args[i]!.Equals(otherEntry._args[i]))
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		/// <summary>
+		/// Returns the underlying value hashcode
+		/// </summary>
+		public override readonly int GetHashCode()
+		{
+			return HashCode.Combine(_logLevel, _messageTemplate);
+		}
+
+		/// <inheritdoc/>
+		public override readonly bool Equals(object? obj)
+		{
+			return obj is IssueAuditLogEntry entry && Equals(entry);
+		}
+
+		/// <summary>
+		/// Compares two IssueAuditLogEntry objects for equality
+		/// </summary>
+		public static bool operator ==(IssueAuditLogEntry left, IssueAuditLogEntry right)
+		{
+			return left.Equals(right);
+		}
+
+		/// <summary>
+		/// Compares two IssueAuditLogEntry objects for inequality
+		/// </summary>
+		public static bool operator !=(IssueAuditLogEntry left, IssueAuditLogEntry right)
+		{
+			return !(left == right);
 		}
 	}
 }

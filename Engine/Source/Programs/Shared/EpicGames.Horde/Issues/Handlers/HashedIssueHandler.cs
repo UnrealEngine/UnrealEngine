@@ -81,6 +81,7 @@ namespace EpicGames.Horde.Issues.Handlers
 					IssueEventGroup issue = new IssueEventGroup("Hashed", "{Severity} in {Meta:Node}", IssueChangeFilter.All);
 					issue.Events.Add(stepEvent);
 					issue.Keys.AddHash(hash);
+					stepEvent.AuditLogger?.LogDebug("Fingerprint key: '{Key}' generated from event: '{Event}'", hash, stepEvent.Render());
 					issue.Metadata.Add("Node", _context.NodeName);
 					issues.Add(issue);
 				}
@@ -92,6 +93,7 @@ namespace EpicGames.Horde.Issues.Handlers
 						{
 							genericErrorsFingerprint = new IssueEventGroup("Hashed", "{Severity} in {Meta:Node}", IssueChangeFilter.All);
 							genericErrorsFingerprint.Keys.Add(IssueKey.FromStepAndSeverity(_context.StreamId, _context.TemplateId, _context.NodeName, LogLevel.Error));
+							stepEvent.AuditLogger?.LogDebug("Fingerprint key: '{Key}' generated from event: '{Event}'", IssueKey.FromStepAndSeverity(_context.StreamId, _context.TemplateId, _context.NodeName, LogLevel.Error), stepEvent.Render());
 							genericErrorsFingerprint.Metadata.Add("Node", _context.NodeName);
 							issues.Add(genericErrorsFingerprint);
 						}
@@ -103,6 +105,7 @@ namespace EpicGames.Horde.Issues.Handlers
 						{
 							genericFingerprint = new IssueEventGroup("Hashed", "{Severity} in {Meta:Node}", IssueChangeFilter.All);
 							genericFingerprint.Keys.Add(IssueKey.FromStep(_context.StreamId, _context.TemplateId, _context.NodeName));
+							stepEvent.AuditLogger?.LogDebug("Fingerprint key: '{Key}' generated from event: '{Event}'", IssueKey.FromStep(_context.StreamId, _context.TemplateId, _context.NodeName), stepEvent.Render());
 							genericFingerprint.Metadata.Add("Node", _context.NodeName);
 							issues.Add(genericFingerprint);
 						}

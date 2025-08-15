@@ -44,6 +44,7 @@ namespace EpicGames.Horde.Issues.Handlers
 			{
 				if (IsMatchingEventId(logEvent.EventId.Value))
 				{
+					logEvent.AuditLogger?.LogDebug("IgnoreIssueHandler matched event: '{Event}'", logEvent.Render());
 					return true;
 				}
 			}

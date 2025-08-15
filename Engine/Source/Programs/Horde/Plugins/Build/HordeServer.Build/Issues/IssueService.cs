@@ -780,11 +780,15 @@ namespace HordeServer.Issues
 				}
 
 				issueEvents.Add(new IssueEventInternal(stepAnchor, stepEventData));
-			}			
+			}
 
 			// Create all the issue definitions by passing each log event to the handlers in order until one attaches it to an issue
 			foreach (IssueEventInternal issueEvent in issueEvents)
 			{
+				// Attach issue audit log buffers to each issue event
+				issueEvent.AuditLogger = new IssueAuditLogger();
+				issueEvent.AuditLogger.LogDebug("Logging events from Job {JobId}, step {StepId}", job.Id, step.Id);
+
 				foreach (IssueHandler handler in handlers)
 				{
 					if (handler.HandleEvent(issueEvent))
@@ -793,7 +797,7 @@ namespace HordeServer.Issues
 					}
 				}
 			}
-			
+
 			// Gather all the issue event groups
 			List<IssueEventGroup> issues = new List<IssueEventGroup>();
 			foreach (IssueHandler handler in handlers)
@@ -808,6 +812,10 @@ namespace HordeServer.Issues
 				foreach (IssueEventGroup issue in issues)
 				{
 					issue.Type = $"{issue.Type}:{group}";
+					foreach (IssueEvent e in issue.Events)
+					{
+						e.AuditLogger?.LogDebug("Fingerprint: '{Type}' modified by node annotation: '{Group}'", issue.Type, group);
+					}
 				}
 			}
 
@@ -884,6 +892,11 @@ namespace HordeServer.Issues
 						foreach (IssueEventGroupInternal eventGroup in matchEventGroups)
 						{
 							_logger.LogDebug("Matched fingerprint {Digest} ({NumLogEvents} log events) to span {SpanId}", eventGroup.Id, eventGroup.Events.Count, newSpan.Id);
+
+							foreach (IssueEvent e in eventGroup.Events)
+							{
+								e.AuditLogger?.LogDebug("Matched {Event} log event to span {SpanId}", e.Render(), newSpan.Id);
+							}
 						}
 
 						// Assign all the events to the span
@@ -891,6 +904,10 @@ namespace HordeServer.Issues
 
 						// Remove the matches from the set of events
 						newEventGroups.ExceptWith(matchEventGroups);
+
+						// Flush audit log buffers in event groups
+						ILogger issueLogger = _issueCollection.GetLogger(newSpan.IssueId);
+						EmitIssueAuditLogs(issueLogger, matchEventGroups);
 					}
 
 					// Add the span id to the list of checked spans, so we don't have to check it again
@@ -924,6 +941,46 @@ namespace HordeServer.Issues
 		}
 
 		/// <summary>
+		/// Dedupes and emits all buffered audit log entries in the event groups
+		/// </summary>
+		/// <param name="auditLogger">Issue audit log chanel to log to</param>
+		/// <param name="eventGroups">List of event groups to emit buffered log entries for</param>
+		static void EmitIssueAuditLogs(ILogger auditLogger, List<IssueEventGroupInternal> eventGroups)
+		{
+			HashSet<IssueAuditLogEntry> uniqueEntries = new HashSet<IssueAuditLogEntry>();
+			foreach (IssueEventGroupInternal eventGroup in eventGroups)
+			{
+				uniqueEntries.UnionWith(eventGroup.Events.SelectMany(e => (e.AuditLogger != null && e.AuditLogger?.GetEntries().Count > 0) ? e.AuditLogger.GetEntries() : []));
+			}
+
+			if (uniqueEntries != null && uniqueEntries.Count > 0)
+			{
+				foreach (IssueAuditLogEntry e in uniqueEntries)
+				{
+					if (e._messageTemplate != null)
+					{
+						if (e._logLevel == LogLevel.Error)
+						{
+							auditLogger.LogError(e._messageTemplate, e._args);
+						}
+						else if (e._logLevel == LogLevel.Warning)
+						{
+							auditLogger.LogWarning(e._messageTemplate, e._args);
+						}
+						else if (e._logLevel == LogLevel.Information)
+						{
+							auditLogger.LogInformation(e._messageTemplate, e._args);
+						}
+						else
+						{
+							auditLogger.LogDebug(e._messageTemplate, e._args);
+						}
+					}
+				}
+			}
+		}
+
+		/// <summary>
 		/// Adds new spans for the given events
 		/// </summary>
 		/// <param name="streamConfig">The stream containing the job</param>
@@ -954,6 +1011,11 @@ namespace HordeServer.Issues
 					{
 						IssueEventGroupInternal newEventGroup = eventGroup.MergeWith(otherEventGroup);
 						_logger.LogDebug("Merging group {Group} with group {OtherGroup} to form {NewGroup}", eventGroup.Id.ToString(), otherEventGroup.Id.ToString(), newEventGroup.Id.ToString());
+						foreach (IssueEventInternal e in eventGroup.Events)
+						{
+							e.AuditLogger?.LogDebug("Group {Group} merged with group {OtherGroup} to form group {NewGroup} based on matching fingerprint: '{Fingerprint}'", eventGroup.Id.ToString(), otherEventGroup.Id.ToString(), newEventGroup.Id.ToString(), eventGroup.Fingerprint);
+						}
+			
 						sourceEventGroups.Add(otherEventGroup);
 						eventGroup = newEventGroup;
 					}
@@ -982,6 +1044,11 @@ namespace HordeServer.Issues
 				IIssue newIssue = await FindOrAddIssueForSpanAsync(spanData, cancellationToken);
 				IIssueSpan newSpan = await _issueCollection.AddSpanAsync(newIssue.Id, spanData, cancellationToken);
 				IIssueStep newStep = await _issueCollection.AddStepAsync(newSpan.Id, stepData, cancellationToken);
+
+				// Flush audit log buffers in event group
+				ILogger issueLogger = _issueCollection.GetLogger(newIssue.Id);
+				EmitIssueAuditLogs(issueLogger, [eventGroup]);
+
 				await UpdateIssueDerivedDataAsync(newIssue, cancellationToken);
 
 				// Update the log events

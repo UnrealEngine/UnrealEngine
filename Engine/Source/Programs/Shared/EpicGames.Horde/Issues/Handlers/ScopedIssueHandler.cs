@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 
 namespace EpicGames.Horde.Issues.Handlers
 {
@@ -74,6 +75,7 @@ namespace EpicGames.Horde.Issues.Handlers
 				issue.Metadata.Add(NodeName, _context.NodeName);
 				issue.Metadata.Add(ScopeName, scope);
 				_issues.Add(issue);
+				logEvent.AuditLogger?.LogDebug("{Type} issue added for event: '{Event}'", issue.Type, logEvent.Render());
 
 				return true;
 			}

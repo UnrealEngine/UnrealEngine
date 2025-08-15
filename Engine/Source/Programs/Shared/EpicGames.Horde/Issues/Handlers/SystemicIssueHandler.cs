@@ -56,6 +56,7 @@ namespace EpicGames.Horde.Issues.Handlers
 						issue.Keys.Add(IssueKey.FromStep(_context.StreamId, _context.TemplateId, _context.NodeName));
 						issue.Events.Add(logEvent);
 						_issues.Add(issue);
+						logEvent.AuditLogger?.LogDebug("Fingerprint key: '{Key}' generated from event: '{Event}'", $"{_context.StreamId}:{_context.NodeName}", logEvent.Render());
 
 						return true;
 					}
