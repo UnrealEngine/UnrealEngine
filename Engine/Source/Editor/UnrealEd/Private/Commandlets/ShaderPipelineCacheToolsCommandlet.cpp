@@ -145,7 +145,7 @@ static void LoadStableShaderKeys(TArray<FStableShaderKeyAndValue>& StableArray, 
 	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Loaded %d shader info lines from %.*s."), (StableArray.Num() - StableArrayOffset), FileName.Len(), FileName.GetData());
 }
 
-static void LoadStableShaderKeysMultiple(TMultiMap<FStableShaderKeyAndValue, FSHAHash>& StableMap, TArrayView<const FStringView> FileNames)
+static void LoadStableShaderKeysMultiple(FStableShaderSet& StableMap, TArrayView<const FStringView> FileNames)
 {
 	TArray<TArray<FStableShaderKeyAndValue>> StableArrays;
 	StableArrays.AddDefaulted(FileNames.Num());
@@ -153,25 +153,32 @@ static void LoadStableShaderKeysMultiple(TMultiMap<FStableShaderKeyAndValue, FSH
 
 	if (StableArrays.Num() > 0)
 	{
+		// Since stable keys are saved from a TSet, we assume that a single array does not have non-unique members, so add the largest one first in the most optimal manner
+		StableArrays.Sort([](const TArray<FStableShaderKeyAndValue>& A, const TArray<FStableShaderKeyAndValue>& B) { return (A.Num() > B.Num()); });
+
 		const int32 StableArrayCount = Algo::TransformAccumulate(StableArrays, &TArray<FStableShaderKeyAndValue>::Num, 0);
 		StableMap.Reserve(StableMap.Num() + StableArrayCount);
 
-		// Since stable keys are saved from a TSet, we assume that a single array does not have non-unique members, so add the largest one without using AddUnique
-		StableArrays.Sort([](const TArray<FStableShaderKeyAndValue>& A, const TArray<FStableShaderKeyAndValue>& B) { return (A.Num() > B.Num()); });
-		const TArray<FStableShaderKeyAndValue>& StableArrayLargest = StableArrays[0];
-		for (const FStableShaderKeyAndValue& Item : StableArrayLargest)
+		bool bFirst = true;
+		for (const TArray<FStableShaderKeyAndValue>& StableArray : StableArrays)
 		{
-			StableMap.Add(Item, Item.OutputHash);
-		}
-
-		if (StableArrays.Num() > 1)
-		{
-			for (int32 IdxStableArray = 1, StableArraysNum = StableArrays.Num(); IdxStableArray < StableArraysNum; ++IdxStableArray)
+			if (bFirst)
 			{
-				const TArray<FStableShaderKeyAndValue>& StableArray = StableArrays[IdxStableArray];
-				for (const FStableShaderKeyAndValue& Item : StableArray)
+				bFirst = false;
+				for (const FStableShaderKeyAndValue& Shader : StableArray)
 				{
-					StableMap.AddUnique(Item, Item.OutputHash);
+					StableMap.Add(MakeUnique<FStableShaderKeyAndValue>(Shader));
+				}
+			}
+			else
+			{
+				for (const FStableShaderKeyAndValue& Shader : StableArray)
+				{
+					// Double lookup to avoid MakeUnique for duplicates
+					if (!StableMap.ContainsByHash(GetTypeHash(Shader), Shader))
+					{
+						StableMap.Add(MakeUnique<FStableShaderKeyAndValue>(Shader));
+					}
 				}
 			}
 		}
@@ -435,13 +442,11 @@ int32 DumpPSOSC(FString& Token, const FString& StableKeyFileDir)
 			StableKeyFilesViews.Add(StableKeyFile);
 		}
 
-		TMultiMap<FStableShaderKeyAndValue, FSHAHash> StableMap;
+		FStableShaderSet StableMap;
 		LoadStableShaderKeysMultiple(StableMap, StableKeyFilesViews);
-		for (const auto& Pair : StableMap)
+		for (const TUniquePtr<FStableShaderKeyAndValue>& ShaderKeyPtr : StableMap)
 		{
-			FStableShaderKeyAndValue Temp = Pair.Key;
-			Temp.OutputHash = Pair.Value;
-			InverseMap.FindOrAdd(Pair.Value).Add(Temp.ToString());
+			InverseMap.FindOrAdd(ShaderKeyPtr->OutputHash).Add(ShaderKeyPtr->ToString());
 		}
 	}
 
@@ -551,21 +556,19 @@ static bool GetStableShaders(const TMap<FSHAHash, TArray<int32>>& InverseMap, TA
 	return true;
 }
 
-static void StableShadersSerializationSelfTest(const TMultiMap<FStableShaderKeyAndValue, FSHAHash>& StableMap)
+static void StableShadersSerializationSelfTest(const FStableShaderSet& StableMap)
 {
 	TAnsiStringBuilder<384> TestString;
-	for (const auto& Pair : StableMap)
+	for (const TUniquePtr<FStableShaderKeyAndValue>& ShaderKeyPtr : StableMap)
 	{
 		TestString.Reset();
-		FStableShaderKeyAndValue Item(Pair.Key);
-		Item.OutputHash = Pair.Value;
-		check(Pair.Value != FSHAHash());
-		Item.AppendString(TestString);
+		check(ShaderKeyPtr->OutputHash != FSHAHash());
+		ShaderKeyPtr->AppendString(TestString);
 		FStableShaderKeyAndValue TestItem;
 		TestItem.ParseFromString(UTF8_TO_TCHAR(TestString.ToString()));
-		check(Item == TestItem);
-		check(GetTypeHash(Item) == GetTypeHash(TestItem));
-		check(Item.OutputHash == TestItem.OutputHash);
+		check(*ShaderKeyPtr == TestItem);
+		check(GetTypeHash(*ShaderKeyPtr) == GetTypeHash(TestItem));
+		check(ShaderKeyPtr->OutputHash == TestItem.OutputHash);
 	}
 }
 
@@ -700,27 +703,26 @@ int32 DumpStableKeysFile(const FString& Token, const TMap<FString, FString>& Par
 	TArray<FString> OutputHashesToSearch = ParseParamStringList(ParamVals, TEXT("outputhash"));
 	TArray<FString> NamesToSearch = ParseParamStringList(ParamVals, TEXT("objname"));
 
-	TMultiMap<FStableShaderKeyAndValue, FSHAHash> StableMap;
+	FStableShaderSet StableMap;
 	LoadStableShaderKeysMultiple(StableMap, MakeArrayView(&File, 1));
 	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("    %s"), *FStableShaderKeyAndValue::HeaderLine());
-	for (const auto& Pair : StableMap)
+	for (const TUniquePtr<FStableShaderKeyAndValue>& ShaderKeyPtr : StableMap)
 	{
-		if (!OutputHashesToSearch.IsEmpty() && !OutputHashesToSearch.Contains(Pair.Key.OutputHash.ToString().ToLower()))
+		if (!OutputHashesToSearch.IsEmpty() && !OutputHashesToSearch.Contains(ShaderKeyPtr->OutputHash.ToString().ToLower()))
 		{
 			continue;
 		}
 
 		if (!NamesToSearch.IsEmpty())
 		{
-			const FString* Found = Algo::FindByPredicate(NamesToSearch, [ObjName = Pair.Key.ClassNameAndObjectPath.ToString().ToLower()](const FString& PartialName) { return ObjName.Contains(PartialName); });
+			const FString* Found = Algo::FindByPredicate(NamesToSearch, [ObjName = ShaderKeyPtr->ClassNameAndObjectPath.ToString().ToLower()](const FString& PartialName) { return ObjName.Contains(PartialName); });
 			if (!Found)
 			{
 				continue;
 			}
 		}
 
-		FStableShaderKeyAndValue Temp(Pair.Key);
-		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("    %s"), *Temp.ToString());
+		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("    %s"), *ShaderKeyPtr->ToString());
 	}
 	return 0;
 }
@@ -735,7 +737,7 @@ int32 CheckStableKeyAliasing(const TArray<FString>& Tokens)
 
 	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Loading %d stable shader key files..."), Tokens.Num());
 
-	TArray<TMultiMap<FStableShaderKeyAndValue, FSHAHash>> StableMaps;
+	TArray<FStableShaderSet> StableMaps;
 	StableMaps.AddDefaulted(Tokens.Num());
 
 	for (int32 IdxFile = 0; IdxFile < Tokens.Num(); ++IdxFile)
@@ -744,31 +746,28 @@ int32 CheckStableKeyAliasing(const TArray<FString>& Tokens)
 		LoadStableShaderKeysMultiple(StableMaps[IdxFile], MakeArrayView(&File, 1));
 	}
 
-	TArray<TMultiMap<FSHAHash, FStableShaderKeyAndValue>> InverseStableMaps;
+	TArray<TMultiMap<FSHAHash, const FStableShaderKeyAndValue*>> InverseStableMaps;
 	InverseStableMaps.AddDefaulted(StableMaps.Num());
 
 	for (int32 IdxFile = 0; IdxFile < Tokens.Num(); ++IdxFile)
 	{
-		for (const auto& Pair : StableMaps[IdxFile])
+		for (const TUniquePtr<FStableShaderKeyAndValue>& ShaderKeyPtr : StableMaps[IdxFile])
 		{
-			FStableShaderKeyAndValue Temp(Pair.Key);
-			InverseStableMaps[IdxFile].Add(Pair.Value, Pair.Key);
+			InverseStableMaps[IdxFile].Add(ShaderKeyPtr->OutputHash, ShaderKeyPtr.Get());
 		}
-
-		StableMaps[IdxFile] = TMultiMap<FStableShaderKeyAndValue, FSHAHash>();
 	}
 
-	auto LogAllInFile = [](const FString& FileName, const TMultiMap<FSHAHash, FStableShaderKeyAndValue>& InverseMap, const FSHAHash& Hash)
+	auto LogAllInFile = [](const FString& FileName, const TMultiMap<FSHAHash, const FStableShaderKeyAndValue*>& InverseMap, const FSHAHash& Hash)
 	{
-		TArray<FStableShaderKeyAndValue> Values;
+		TArray<const FStableShaderKeyAndValue*> Values;
 		InverseMap.MultiFind(Hash, Values, false);
 		checkf(!Values.IsEmpty(), TEXT("This function should only be called with a hash known to exist in the inverse map"));
 
 		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("In file %s, it maps to %d shader(s):"), *FileName, Values.Num());
 		int32 ValuesToLog = 10;
-		for (const FStableShaderKeyAndValue& Value : Values)
+		for (const FStableShaderKeyAndValue* Value : Values)
 		{
-			UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("    %s"), *Value.ToString());
+			UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("    %s"), *Value->ToString());
 			if (ValuesToLog-- <= 0)
 			{
 				UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("    etc (%d total)"), Values.Num());
@@ -1441,7 +1440,7 @@ static void ParseQuoteComma(const FStringView& InLine, TArray<FStringView, TInli
 	}
 }
 
-static TSet<FPipelineCacheFileFormatPSO> ParseStableCSV(const FString& FileName, const TArray<FString>& CSVLines, const TMultiMap<FStableShaderKeyAndValue, FSHAHash>& StableMap, FName& TargetPlatform, int32& PSOsRejected, int32& PSOsMerged)
+static TSet<FPipelineCacheFileFormatPSO> ParseStableCSV(const FString& FileName, const TArray<FString>& CSVLines, const FStableShaderSet& StableMap, FName& TargetPlatform, int32& PSOsRejected, int32& PSOsMerged)
 {
 	TSet<FPipelineCacheFileFormatPSO> PSOs;
 
@@ -1553,32 +1552,19 @@ static TSet<FPipelineCacheFileFormatPSO> ParseStableCSV(const FString& FileName,
 			}
 
 			FSHAHash Match;
-			int32 Count = 0;
-			for (auto Iter = StableMap.CreateConstKeyIterator(Shader); Iter; ++Iter)
-			{
-				check(Iter.Value() != FSHAHash());
-				Match = Iter.Value();
-				if (TargetPlatform == NAME_None)
-				{
-					TargetPlatform = Iter.Key().TargetPlatform;
-				}
-				else
-				{
-					check(TargetPlatform == Iter.Key().TargetPlatform);
-				}
-				++Count;
-			}
 
-			if (!Count)
+			if (const TUniquePtr<FStableShaderKeyAndValue>* ShaderKeyPtr = StableMap.Find(Shader))
+			{
+				Match = (*ShaderKeyPtr)->OutputHash;
+				check(Match != FSHAHash());
+
+				TargetPlatform = (*ShaderKeyPtr)->TargetPlatform;
+			}
+			else
 			{
 				UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("Stable PSO not found, rejecting %s"), *Shader.ToString());
 				++PSOsRejected;
 				return;
-			}
-
-			if (Count > 1)
-			{
-				UE_LOG(LogShaderPipelineCacheTools, Error, TEXT("Stable PSO maps to multiple shaders. This is usually a bad thing and means you used %s files from multiple builds. Ignoring all but the last %s"), ShaderStableKeysFileExt, *Shader.ToString());
 			}
 
 			switch (AdjustedSlotIndex)
@@ -1734,7 +1720,7 @@ const TCHAR* VertexElementToString(EVertexElementType Type)
 }
 
 
-void FilterInvalidPSOs(TSet<FPipelineCacheFileFormatPSO>& InOutPSOs, const TMultiMap<FStableShaderKeyAndValue, FSHAHash>& StableMap)
+void FilterInvalidPSOs(TSet<FPipelineCacheFileFormatPSO>& InOutPSOs, const FStableShaderSet& StableMap)
 {
 	// list of Vertex Shaders known to be usable with empty vertex declaration without taking VF into consideration
 	const TCHAR* VShadersUsableWithEmptyVertexDecl_Table[] =
@@ -1924,11 +1910,9 @@ void FilterInvalidPSOs(TSet<FPipelineCacheFileFormatPSO>& InOutPSOs, const TMult
 
 	// inverse map is needed for VS checking
 	TMap<FSHAHash, TArray<FStableShaderKeyAndValue>> InverseMap;
-	for (const TTuple<FStableShaderKeyAndValue, FSHAHash>& Pair : StableMap)
+	for (const TUniquePtr<FStableShaderKeyAndValue>& ShaderKeyPtr : StableMap)
 	{
-		FStableShaderKeyAndValue Temp(Pair.Key);
-		Temp.OutputHash = Pair.Value;
-		InverseMap.FindOrAdd(Pair.Value).Add(Temp);
+		InverseMap.FindOrAdd(ShaderKeyPtr->OutputHash).Add(*ShaderKeyPtr);
 	}
 
 	// At this point we cannot really know what is the correct vertex format (input layout) for a given vertex shader. Instead, we're looking if we see the same VS used in multiple PSOs with incompatible vertex descriptors.
@@ -2165,7 +2149,7 @@ void FilterInvalidPSOs(TSet<FPipelineCacheFileFormatPSO>& InOutPSOs, const TMult
 }
 
 /** Adds compute PSOs directly from the stable shader map of this build */
-void AddComputePSOs(TSet<FPipelineCacheFileFormatPSO>& OutPSOs, const TMultiMap<FStableShaderKeyAndValue, FSHAHash>& StableShaderMap)
+void AddComputePSOs(TSet<FPipelineCacheFileFormatPSO>& OutPSOs, const FStableShaderSet& StableShaderMap)
 {
 	if (GShaderPipelineCacheTools_ComputePSOInclusionMode < 1)
 	{
@@ -2175,20 +2159,20 @@ void AddComputePSOs(TSet<FPipelineCacheFileFormatPSO>& OutPSOs, const TMultiMap<
 	static FName NAME_SF_Compute("SF_Compute");
 	static FName NAME_NiagaraShader("FNiagaraShader");
 
-	for (TMultiMap<FStableShaderKeyAndValue, FSHAHash>::TConstIterator Iter(StableShaderMap); Iter; ++Iter)
+	for (const TUniquePtr<FStableShaderKeyAndValue>& ShaderKeyPtr : StableShaderMap)
 	{
-		if (Iter.Key().TargetFrequency == NAME_SF_Compute)
+		if (ShaderKeyPtr->TargetFrequency == NAME_SF_Compute)
 		{
 			// add a new Compute PSO
 			// Check if we are only allowed to add Niagara PSOs
-			if (GShaderPipelineCacheTools_ComputePSOInclusionMode == 2 && Iter.Key().ShaderType != NAME_NiagaraShader)
+			if (GShaderPipelineCacheTools_ComputePSOInclusionMode == 2 &&ShaderKeyPtr->ShaderType != NAME_NiagaraShader)
 			{
 				continue;
 			}
 
 			FPipelineCacheFileFormatPSO NewPso;
 			NewPso.Type = FPipelineCacheFileFormatPSO::DescriptorType::Compute;
-			NewPso.ComputeDesc.ComputeShader = Iter.Value();
+			NewPso.ComputeDesc.ComputeShader = ShaderKeyPtr->OutputHash;
 			NewPso.UsageMask = uint64(-1);
 			NewPso.BindCount = 0;
 			OutPSOs.Add(NewPso);
@@ -2197,12 +2181,11 @@ void AddComputePSOs(TSet<FPipelineCacheFileFormatPSO>& OutPSOs, const TMultiMap<
 }
 
 /** Function that gets the target platform name from the stable map. Shouldn't exist, and we should be passing the target platform explicitly. */
-FName GetTargetPlatformFromStableShaderKeys(const TMultiMap<FStableShaderKeyAndValue, FSHAHash>& StableShaderMap)
+FName GetTargetPlatformFromStableShaderKeys(const FStableShaderSet& StableShaderMap)
 {
-	TMultiMap<FStableShaderKeyAndValue, FSHAHash>::TConstIterator Iter(StableShaderMap);
-	if (Iter)
+	if (const TUniquePtr<FStableShaderKeyAndValue>* ShaderKeyPtr = StableShaderMap.FindArbitraryElement())
 	{
-		return Iter.Key().TargetPlatform;
+		return (*ShaderKeyPtr)->TargetPlatform;
 	}
 
 	return NAME_None;
@@ -2213,7 +2196,7 @@ FName GetTargetPlatformFromStableShaderKeys(const TMultiMap<FStableShaderKeyAndV
  * 
  * @return commandlet return (0 is everything Ok, otherwise can return error codes 1-255, currently only 1 is used)
  */
-int32 SaveBinaryPipelineCacheFile(const FString& OutputFilename, const EShaderPlatform ShaderPlatform, const FString& ShaderFormat, const FString& ChunkInfoFilesPath, const FString& AssociatedShaderLibraryName, const FString& TargetPlatformName, const TSet<FPipelineCacheFileFormatPSO>& PSOs, const TMultiMap<FStableShaderKeyAndValue, FSHAHash>& StableMap)
+int32 SaveBinaryPipelineCacheFile(const FString& OutputFilename, const EShaderPlatform ShaderPlatform, const FString& ShaderFormat, const FString& ChunkInfoFilesPath, const FString& AssociatedShaderLibraryName, const FString& TargetPlatformName, const TSet<FPipelineCacheFileFormatPSO>& PSOs, const FStableShaderSet& StableMap)
 {
 	auto SaveSingleCacheFile = [](const FString& OutputFilename, const EShaderPlatform ShaderPlatform, const TSet<FPipelineCacheFileFormatPSO>& PSOs) -> int32
 	{
@@ -2264,10 +2247,10 @@ int32 SaveBinaryPipelineCacheFile(const FString& OutputFilename, const EShaderPl
 		TMultiMap<FName, FSHAHash> StableNameMap;
 		FGraphEventRef StableMapConvTask = FFunctionGraphTask::CreateAndDispatchWhenReady([&StableNameMap, &StableMap]
 			{
-				for (const TPair<FStableShaderKeyAndValue, FSHAHash>& Pair : StableMap)	// could be parallelized (skip first N*ThreadIdx iterations on each thread?)
+				for (const TUniquePtr<FStableShaderKeyAndValue>& ShaderKeyPtr : StableMap)	// could be parallelized (skip first N*ThreadIdx iterations on each thread?)
 				{
-					FName PackageName(*Pair.Key.ClassNameAndObjectPath.ToStringPathOnly());
-					StableNameMap.Add(PackageName, Pair.Value);
+					FName PackageName(*ShaderKeyPtr->ClassNameAndObjectPath.ToStringPathOnly());
+					StableNameMap.Add(PackageName, ShaderKeyPtr->OutputHash);
 				}
 			}, TStatId());
 
@@ -2454,18 +2437,16 @@ int32 BuildPSOSC(const TArray<FString>& Tokens, const TMap<FString, FString>& Pa
 	BuildDateSortedListOfFiles(Tokens, ExtensionFilterFn, StablePipelineCacheFiles);
 
 	// Start populating the files with stable keys in a task.
-	TMultiMap<FStableShaderKeyAndValue, FSHAHash> StableMap;
+	FStableShaderSet StableMap;
 	FGraphEventRef StableMapTask = FFunctionGraphTask::CreateAndDispatchWhenReady([&StableShaderFiles, &StableMap]
 	{
 		LoadStableShaderKeysMultiple(StableMap, StableShaderFiles);
 		if (UE_LOG_ACTIVE(LogShaderPipelineCacheTools, Verbose))
 		{
 			UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("    %s"), *FStableShaderKeyAndValue::HeaderLine());
-			for (const auto& Pair : StableMap)
+			for (const TUniquePtr<FStableShaderKeyAndValue>& ShaderKeyPtr : StableMap)
 			{
-				FStableShaderKeyAndValue Temp(Pair.Key);
-				Temp.OutputHash = Pair.Value;
-				UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("    %s"), *Temp.ToString());
+				UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("    %s"), *ShaderKeyPtr->ToString());
 			}
 			StableShadersSerializationSelfTest(StableMap);
 		}

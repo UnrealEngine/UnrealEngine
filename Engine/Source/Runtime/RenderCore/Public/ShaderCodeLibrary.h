@@ -169,6 +169,28 @@ struct FStableShaderKeyAndValue
 		return Key.KeyHash;
 	}
 };
+
+struct FStableShaderKeyFuncs : BaseKeyFuncs<TUniquePtr<FStableShaderKeyAndValue>, FStableShaderKeyAndValue>
+{
+	[[nodiscard]] static FORCEINLINE const FStableShaderKeyAndValue& GetSetKey(const TUniquePtr<FStableShaderKeyAndValue>& Element)
+	{
+		return *Element;
+	}
+
+	[[nodiscard]] static FORCEINLINE bool Matches(const FStableShaderKeyAndValue& A, const FStableShaderKeyAndValue& B)
+	{
+		return A == B;
+	}
+
+	/** Calculates a hash index for a key. */
+	[[nodiscard]] static FORCEINLINE uint32 GetKeyHash(const FStableShaderKeyAndValue& Key)
+	{
+		return GetTypeHash(Key);
+	}
+};
+
+using FStableShaderSet = TSet<TUniquePtr<FStableShaderKeyAndValue>, FStableShaderKeyFuncs>;
+
 #if WITH_EDITOR
 RENDERCORE_API void WriteToCompactBinary(FCbWriter& Writer, const FStableShaderKeyAndValue& Key, 
 	const TMap<FSHAHash, int32>& HashToIndex);

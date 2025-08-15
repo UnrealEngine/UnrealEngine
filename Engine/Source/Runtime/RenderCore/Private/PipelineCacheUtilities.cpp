@@ -390,7 +390,7 @@ bool UE::PipelineCacheUtilities::LoadStableKeysFile(const FStringView& Filename,
 
 #if WITH_EDITOR
 
-bool UE::PipelineCacheUtilities::SaveStableKeysFile(const FStringView& Filename, const TSet<FStableShaderKeyAndValue>& Values)
+bool UE::PipelineCacheUtilities::SaveStableKeysFile(const FStringView& Filename, const FStableShaderSet& Values)
 {
 	TUniquePtr<FArchive> FileArchiveInner(IFileManager::Get().CreateFileWriter(*FString::ConstructFromPtrSize(Filename.GetData(), Filename.Len())));
 	if (!FileArchiveInner)
@@ -417,10 +417,10 @@ bool UE::PipelineCacheUtilities::SaveStableKeysFile(const FStringView& Filename,
 		}
 	};
 
-	for (const FStableShaderKeyAndValue& Item : Values)
+	for (const TUniquePtr<FStableShaderKeyAndValue>& Item : Values)
 	{
-		IndexHash(Item.PipelineHash);
-		IndexHash(Item.OutputHash);
+		IndexHash(Item->PipelineHash);
+		IndexHash(Item->OutputHash);
 	}
 
 	int32 NumHashes = Hashes.Num();
@@ -431,10 +431,10 @@ bool UE::PipelineCacheUtilities::SaveStableKeysFile(const FStringView& Filename,
 	}
 
 	// save the rest of the properties
-	for (const FStableShaderKeyAndValue& ConstItem : Values)
+	for (const TUniquePtr<FStableShaderKeyAndValue>& ConstItem : Values)
 	{
 		// serialization unfortunately needs non-const and this is easier than const-casting every field
-		FStableShaderKeyAndValue& Item = const_cast<FStableShaderKeyAndValue&>(ConstItem);
+		FStableShaderKeyAndValue& Item = const_cast<FStableShaderKeyAndValue&>(*ConstItem);
 
 		int8 CompactNamesNum = static_cast<int8>(Item.ClassNameAndObjectPath.ObjectClassAndPath.Num());
 		ensure(Item.ClassNameAndObjectPath.ObjectClassAndPath.Num() < 256);
@@ -586,7 +586,7 @@ bool UE::PipelineCacheUtilities::SaveStablePipelineCacheFile(const FString& Outp
 	return true;
 }
 
-bool UE::PipelineCacheUtilities::LoadStablePipelineCacheFile(const FString& Filename, const TMultiMap<FStableShaderKeyAndValue, FSHAHash>& StableMap, TSet<FPipelineCacheFileFormatPSO>& OutPSOs, FName& OutTargetPlatform, int32& OutPSOsRejected, int32& OutPSOsMerged)
+bool UE::PipelineCacheUtilities::LoadStablePipelineCacheFile(const FString& Filename, const FStableShaderSet& StableMap, TSet<FPipelineCacheFileFormatPSO>& OutPSOs, FName& OutTargetPlatform, int32& OutPSOsRejected, int32& OutPSOsMerged)
 {
 	TUniquePtr<FArchive> FileArchiveInner(IFileManager::Get().CreateFileReader(*Filename));
 	if (!FileArchiveInner)
@@ -716,11 +716,11 @@ bool UE::PipelineCacheUtilities::LoadStablePipelineCacheFile(const FString& File
 					SavedStableKeys[AbsKeyIdx].ComputeKeyHash();
 
 					FSHAHash Match = FSHAHash();
-					if (TMultiMap<FStableShaderKeyAndValue, FSHAHash>::TConstKeyIterator Iter = StableMap.CreateConstKeyIterator(SavedStableKeys[AbsKeyIdx]))
+					if (const TUniquePtr<FStableShaderKeyAndValue>* ShaderKeyPtr = StableMap.Find(SavedStableKeys[AbsKeyIdx]))
 					{
-						check(Iter.Value() != FSHAHash());
-						check(OutTargetPlatform == Iter.Key().TargetPlatform);
-						Match = Iter.Value();
+						check((*ShaderKeyPtr)->OutputHash != FSHAHash());
+						check(OutTargetPlatform == (*ShaderKeyPtr)->TargetPlatform);
+						Match = (*ShaderKeyPtr)->OutputHash;
 					}
 
 					HashesForStableKeys[AbsKeyIdx] = Match;

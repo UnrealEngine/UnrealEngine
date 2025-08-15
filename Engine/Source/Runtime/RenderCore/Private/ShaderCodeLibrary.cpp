@@ -2656,7 +2656,7 @@ struct FEditorShaderStableInfo
 	};
 	void AddShader(FStableShaderKeyAndValue& StableKeyValue, EMergeRule MergeRule)
 	{
-		FStableShaderKeyAndValue* Existing = StableMap.Find(StableKeyValue);
+		const TUniquePtr<FStableShaderKeyAndValue>* Existing = StableMap.Find(StableKeyValue);
 		if (Existing)
 		{
 			switch (MergeRule)
@@ -2664,21 +2664,26 @@ struct FEditorShaderStableInfo
 			case EMergeRule::KeepExisting:
 				return;
 			case EMergeRule::OverwriteUnmodifiedWarnModified:
-				if (Existing->OutputHash != StableKeyValue.OutputHash)
+				if ((**Existing).OutputHash != StableKeyValue.OutputHash)
 				{
 					UE_LOG(LogShaderLibrary, Warning, TEXT("Duplicate key in stable shader library, but different output, skipping new item:"));
-					UE_LOG(LogShaderLibrary, Warning, TEXT("    Existing: %s"), *Existing->ToString());
+					UE_LOG(LogShaderLibrary, Warning, TEXT("    Existing: %s"), *(**Existing).ToString());
 					UE_LOG(LogShaderLibrary, Warning, TEXT("    New     : %s"), *StableKeyValue.ToString());
 					return;
 				}
-				break; // Otherwise fall through to overwrite
+				*Existing->Get() = StableKeyValue;
+				return; // Otherwise fall through to overwrite
 			default:
 				checkNoEntry();
 				break;
 			}
 		}
-		StableMap.Add(StableKeyValue);
-		MarkKeyValueDirty(StableKeyValue);
+
+		StableMap.Add(MakeUnique<FStableShaderKeyAndValue>(StableKeyValue));
+		if (bHasCopied)
+		{
+			StableMapsToCopy.Add(MakeUnique<FStableShaderKeyAndValue>(StableKeyValue));
+		}
 	}
 
 	void AddShaderCodeLibraryFromDirectory(const FString& BaseDir, EMergeRule MergeRule)
@@ -2802,14 +2807,6 @@ struct FEditorShaderStableInfo
 		return bSuccess;
 	}
 
-	void MarkKeyValueDirty(const FStableShaderKeyAndValue& StableKeyValue)
-	{
-		if (bHasCopied)
-		{
-			StableMapsToCopy.Add(StableKeyValue);
-		}
-	}
-
 	bool HasDataToCopy() const
 	{
 		// After the first copy dirty elements are added to StableMapsToCopy; during the first copy every element from StableMap is copied
@@ -2818,12 +2815,8 @@ struct FEditorShaderStableInfo
 
 	void CopyToCompactBinary(FCbWriter& Writer)
 	{
-		if (!bHasCopied)
-		{
-			// First Copy adds all StableMaps to StableMapsToCopy, because as an optimization we do not write to
-			// StableMapsToCopy until the first Copy call.
-			StableMapsToCopy = StableMap;
-		}
+		// First copy we use the whole stablemap, after that we'll only copy newly added elements
+		const FStableShaderSet& StableMapBeingCopied = bHasCopied ? StableMapsToCopy : StableMap;
 
 		// Deduplicate the hashes; there will be a significant number (up to 50%) of duplicate hashes.
 		TArray<FSHAHash> Hashes;
@@ -2836,19 +2829,19 @@ struct FEditorShaderStableInfo
 				HashToIndex.Add(Hash, Hashes.Num() - 1);
 			}
 		};
-		for (const FStableShaderKeyAndValue& StableInfo : StableMapsToCopy)
+		for (const TUniquePtr<FStableShaderKeyAndValue>& StableInfo : StableMapBeingCopied)
 		{
-			IndexHash(StableInfo.PipelineHash);
-			IndexHash(StableInfo.OutputHash);
+			IndexHash(StableInfo->PipelineHash);
+			IndexHash(StableInfo->OutputHash);
 		}
 
 		Writer.BeginObject();
 		{
 			Writer << "Hashes" << Hashes;
 			Writer.BeginArray("StableShaderKeyAndValues");
-			for (const FStableShaderKeyAndValue& StableInfo : StableMapsToCopy)
+			for (const TUniquePtr<FStableShaderKeyAndValue>& StableInfo : StableMapBeingCopied)
 			{
-				WriteToCompactBinary(Writer, StableInfo, HashToIndex);
+				WriteToCompactBinary(Writer, *StableInfo, HashToIndex);
 			}
 			Writer.EndArray();
 		}
@@ -2887,9 +2880,9 @@ struct FEditorShaderStableInfo
 private:
 	FName FormatName;
 	FString LibraryName;
-	TSet<FStableShaderKeyAndValue> StableMap;
+	FStableShaderSet StableMap;
 	/** Copies of elements in StableMap that have not yet been copied to the CookDirector. Used only by MultiprocessCookWorkers. */
-	TSet<FStableShaderKeyAndValue> StableMapsToCopy;
+	FStableShaderSet StableMapsToCopy;
 	/** True if CopyToCompactBinary has been called, otherwise false. If false we avoid doing some tracking since it might never be used. */
 	bool bHasCopied = false;
 };
