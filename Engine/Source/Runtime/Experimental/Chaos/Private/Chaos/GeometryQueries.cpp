@@ -110,6 +110,18 @@ namespace Chaos
 		return bResult;
 	}
 
+	bool SweepSphereVsConvex(const FSphere& SweptSphere, const FRigidTransform3& SweptSphereTM, const FImplicitObject& TestObject, const FRigidTransform3& TestObjectTM,
+		const FVec3& SweepDir, const FReal Length, const FReal Thickness, const bool bComputeMTD,
+		FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal)
+	{
+		const FGJKSphereSingleSIMD LocalSweptSphere = ComputeLocalSphere(SweptSphere, SweptSphereTM, TestObjectTM);
+		return Utilities::CastHelperNoUnwrap(TestObject, TestObjectTM,
+			[&LocalSweptSphere, &SweepDir, Length, Thickness, bComputeMTD, &OutTime, &OutPosition, &OutNormal, &OutFaceIndex, &OutFaceNormal]<typename T>(const T& TestObjectDowncast, const FRigidTransform3& TestObjectTM)
+			{
+				return LocalSweep(LocalSweptSphere, TestObjectDowncast, TestObjectDowncast, TestObjectTM, SweepDir, Length, Thickness, bComputeMTD, OutTime, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal);
+			});
+	}
+
 	bool SweepBoxVsSphere(const TBox<FReal, 3>& SweptBox, const FRigidTransform3& SweptBoxTM, const FSphere& TestSphere, const FRigidTransform3& TestSphereTM,
 		const FVec3& SweepDir, const FReal Length, const FReal Thickness, const bool bComputeMTD,
 		FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal)
@@ -118,8 +130,8 @@ namespace Chaos
 		return LocalSweep(SweptBox, LocalTestSphere, TestSphere, SweptBoxTM, SweepDir, Length, Thickness, bComputeMTD, OutTime, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal);
 	}
 
-	bool SweepBoxVsCapsule(const TBox<FReal, 3>& SweptBox, const FRigidTransform3& SweptBoxTM, const FCapsule& TestCapsule, const FRigidTransform3& TestCapsuleTM,
-		const FVec3& SweepDir, const FReal Length, const FReal Thickness, const bool bComputeMTD,
+	bool SweepBoxVsCapsule(const TBox<FReal, 3>& SweptBox, const FRigidTransform3& SweptBoxTM, const FCapsule& TestCapsule, const FRigidTransform3& TestCapsuleTM, 
+		const FVec3& SweepDir, const FReal Length, const FReal Thickness, const bool bComputeMTD, 
 		FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal)
 	{
 		const FGJKCapsuleSingleSIMD LocalTestCapsule = ComputeLocalCapsule(TestCapsule, TestCapsuleTM, SweptBoxTM);
@@ -152,5 +164,21 @@ namespace Chaos
 	{
 		const FGJKCapsuleSingleSIMD LocalSweptCapsule = ComputeLocalCapsule(SweptCapsule, SweptCapsuleTM, TestBoxTM);
 		return LocalSweep(LocalSweptCapsule, TestBox, TestBox, TestBoxTM, SweepDir, Length, Thickness, bComputeMTD, OutTime, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal);
+	}
+
+	bool SweepCapsuleVsCapsule(const FCapsule& SweptCapsule, const FRigidTransform3& SweptCapsuleTM, const FCapsule& TestCapsule, const FRigidTransform3& TestCapsuleTM, const FVec3& SweepDir, const FReal Length, const FReal Thickness, const bool bComputeMTD, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal)
+	{
+		const FGJKCapsuleSingleSIMD LocalSweptCapsule = ComputeLocalCapsule(SweptCapsule, SweptCapsuleTM, TestCapsuleTM);
+		return LocalSweep(LocalSweptCapsule, TestCapsule, TestCapsule, TestCapsuleTM, SweepDir, Length, Thickness, bComputeMTD, OutTime, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal);
+	}
+
+	bool SweepCapsuleVsConvex(const FCapsule& SweptCapsule, const FRigidTransform3& SweptCapsuleTM, const FImplicitObject& TestObject, const FRigidTransform3& TestObjectTM, const FVec3& SweepDir, const FReal Length, const FReal Thickness, const bool bComputeMTD, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal)
+	{
+		const FGJKCapsuleSingleSIMD LocalSweptCapsule = ComputeLocalCapsule(SweptCapsule, SweptCapsuleTM, TestObjectTM);
+		return Utilities::CastHelperNoUnwrap(TestObject, TestObjectTM,
+			[&LocalSweptCapsule, &SweepDir, Length, Thickness, bComputeMTD, &OutTime, &OutPosition, &OutNormal, &OutFaceIndex, &OutFaceNormal]<typename T>(const T& TestObjectDowncast, const FRigidTransform3& TestObjectTM)
+			{
+				return LocalSweep(LocalSweptCapsule, TestObjectDowncast, TestObjectDowncast, TestObjectTM, SweepDir, Length, Thickness, bComputeMTD, OutTime, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal);
+			});
 	}
 }
