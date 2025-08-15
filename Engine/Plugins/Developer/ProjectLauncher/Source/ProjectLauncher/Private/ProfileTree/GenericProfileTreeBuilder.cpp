@@ -81,6 +81,12 @@ namespace ProjectLauncher
 			return FString();
 		};
 
+		Profile->OnCustomValidation().AddRaw( this, &FGenericProfileTreeBuilder::OnValidateProfile );
+	}
+	
+	FGenericProfileTreeBuilder::~FGenericProfileTreeBuilder()
+	{
+		Profile->OnCustomValidation().RemoveAll( this );
 	}
 
 	void FGenericProfileTreeBuilder::Construct()
@@ -604,6 +610,10 @@ namespace ProjectLauncher
 
 
 
+	void FGenericProfileTreeBuilder::OnValidateProfile()
+	{
+	}
+
 
 	void FGenericProfileTreeBuilder::OnPropertyChanged()
 	{
@@ -858,10 +868,11 @@ namespace ProjectLauncher
 	{
 		ELauncherProfileDeploymentModes::Type DeploymentMode = GetDeployToDevice() ? ELauncherProfileDeploymentModes::CopyToDevice : ELauncherProfileDeploymentModes::DoNotDeploy;
 		Model->SetProfileContentScheme(InContentScheme, Profile, bShouldCook, DeploymentMode );
-		OnPropertyChanged();
 
 		// refresh the cached content scheme in case the option that was selected is not available
 		ContentScheme = Model->DetermineProfileContentScheme(Profile);
+
+		OnPropertyChanged();
 	}
 
 	bool FGenericProfileTreeBuilder::IsContentSchemeAvailable(EContentScheme InContentScheme, FText& OutReason) const

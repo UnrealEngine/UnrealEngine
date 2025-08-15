@@ -28,7 +28,7 @@ namespace ProjectLauncher
 	{
 	public:
 		UE_API FGenericProfileTreeBuilder( const ILauncherProfileRef& Profile, const ILauncherProfileRef& InDefaultProfile, const TSharedRef<FModel>& InModel );
-		virtual ~FGenericProfileTreeBuilder() = default;
+		virtual ~FGenericProfileTreeBuilder();
 
 		UE_API virtual void Construct() override;
 
@@ -173,6 +173,7 @@ namespace ProjectLauncher
 	protected:
 
 		UE_API virtual void OnPropertyChanged() override;
+		UE_API virtual void OnValidateProfile();
 		UE_API void RefreshContentScheme();
 		UE_API void CacheStartupMapList() const;
 		UE_API void CacheArchitectures();
