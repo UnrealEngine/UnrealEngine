@@ -36,13 +36,6 @@ namespace UE::StylusInput
 	STYLUSINPUT_API IStylusInputInstance* CreateInstance(SWindow& Window, FName Interface, bool bRequestedInterfaceOnly);
 
 	/**
-	 * Provides the names of all currently available stylus input interfaces. 
-	 *
-	 * @return Names of available interfaces. 
-	 */
-	STYLUSINPUT_API TArray<FName> GetAvailableInterfaces();
-
-	/**
 	 * Releases any resources held for the given stylus input instance.
 	 * This function should be called for any corresponding successful call to @see #CreateInstance, e.g. when stylus input is no longer needed or the window
 	 * related to the instance is destroyed.
