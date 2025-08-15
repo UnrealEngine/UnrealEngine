@@ -72,8 +72,7 @@ void FChainDecoderCachedData::Initialize(
 	for (int32 TargetChainIndex=0; TargetChainIndex<InTargetBoneChain->BoneIndices.Num(); ++TargetChainIndex)
 	{
 		// cache the source bone associated with each target bone in the chain
-		const double Param = InTargetBoneChain->Params[TargetChainIndex];
-		const int32 SourceBoneChainIndex = InSourceBoneChain->GetBoneAtParam(Param);
+		const int32 SourceBoneChainIndex = InTargetBoneChain->GetEquivalentBoneInOtherChain(TargetChainIndex, *InSourceBoneChain);
 		const int32 SourceBoneIndex = InSourceBoneChain->BoneIndices[SourceBoneChainIndex];
 		SourceBoneIndices.Add(SourceBoneIndex);
 

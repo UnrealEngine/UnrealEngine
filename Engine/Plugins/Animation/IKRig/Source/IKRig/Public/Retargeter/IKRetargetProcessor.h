@@ -221,6 +221,8 @@ struct FResolvedBoneChain
 	int32 GetBoneClosestToParam(const double& Param) const;
 
 	int32 GetBoneAtParam(const double& Param) const;
+
+	int32 GetEquivalentBoneInOtherChain(const int32 InChainIndex, const FResolvedBoneChain& InOtherBoneChain) const;
 	
 	static UE_API double GetChainLength(const TArray<FTransform>& Transforms);
 

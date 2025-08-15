@@ -802,6 +802,18 @@ int32 FResolvedBoneChain::GetBoneAtParam(const double& Param) const
 	return Params.Num() - 1;
 }
 
+int32 FResolvedBoneChain::GetEquivalentBoneInOtherChain(const int32 InChainIndex, const FResolvedBoneChain& InOtherBoneChain) const
+{
+	// use 1:1 mapping if chains have same number of bones
+	if (BoneIndices.Num() == InOtherBoneChain.BoneIndices.Num())
+	{
+		return InChainIndex;
+	}
+
+	// otherwise, use the closest bone
+	return InOtherBoneChain.GetBoneClosestToParam(Params[InChainIndex]);
+}
+
 double FResolvedBoneChain::GetChainLength(const TArray<FTransform>& Transforms)
 {
 	double TotalLength = 0.0f;
