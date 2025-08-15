@@ -43,6 +43,7 @@ public class RemoteControlWebInterface : ModuleRules
 					"EditorWidgets",
 					"PropertyEditor",
 					"RemoteControl",
+					"RemoteControlLogic",
 					"RemoteControlUI",
 					"Settings",
 					"UnrealEd",

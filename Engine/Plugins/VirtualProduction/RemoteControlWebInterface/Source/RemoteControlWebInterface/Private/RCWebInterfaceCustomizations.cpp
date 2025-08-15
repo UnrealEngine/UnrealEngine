@@ -2,33 +2,33 @@
 
 #include "RCWebInterfaceCustomizations.h"
 
-#include "RCVirtualProperty.h"
-
 #if WITH_EDITOR
+#include "Controller/RCStatelessEventController.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "Editor.h"
-#include "Styling/AppStyle.h"
 #include "EditorFontGlyphs.h"
 #include "HAL/PlatformProcess.h"
-#include "Input/Reply.h"
 #include "IRemoteControlModule.h"
 #include "IRemoteControlUIModule.h"
 #include "ISettingsModule.h"
+#include "Input/Reply.h"
+#include "RCVirtualProperty.h"
 #include "RCWebInterfaceProcess.h"
-#include "RemoteControlSettings.h"
-#include "RemoteControlPreset.h"
 #include "RemoteControlEntity.h"
-#include "ScopedTransaction.h"
+#include "RemoteControlPreset.h"
+#include "RemoteControlSettings.h"
 #include "SSearchableComboBox.h"
+#include "ScopedTransaction.h"
+#include "Styling/AppStyle.h"
 #include "UObject/TextProperty.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/Images/SThrobber.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
-#include "Widgets/Text/STextBlock.h"
-#include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
-#include "Widgets/Images/SThrobber.h"
+#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "FRCWebInterfaceCustomizations"
 
@@ -505,7 +505,14 @@ FString FRCWebInterfaceCustomizations::OnInitializeWidgetMetadata(URemoteControl
 	}
 	else if (const URCVirtualPropertyBase* Controller = Preset->GetController(EntityId))
 	{
-		Metadata = RCWebInterface::GetDefaultWidget(const_cast<FProperty*>(Controller->GetProperty()));
+		if (FRCStatelessEventController::IsStatelessEventController(Controller))
+		{
+			Metadata = TEXT("Button");
+		}
+		else
+		{
+			Metadata = RCWebInterface::GetDefaultWidget(const_cast<FProperty*>(Controller->GetProperty()));
+		}
 	}
 	
 	return Metadata;

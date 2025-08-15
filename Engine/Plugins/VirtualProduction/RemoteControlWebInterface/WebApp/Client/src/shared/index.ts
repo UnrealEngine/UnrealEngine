@@ -20,6 +20,7 @@ export enum PropertyType {
   Text =            'FText',
 
   Function =        'Function',
+  StatelessController = 'FRCStatelessEventController',
 }
 
 export enum ConnectionSignal {

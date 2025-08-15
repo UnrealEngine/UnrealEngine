@@ -157,6 +157,9 @@ export class Stack extends React.Component<Props & PropsFromState, State> {
     if (widget.propertyType === PropertyType.Function)
       return _api.payload.execute(widget.property, widget.args);
 
+    if (widget.propertyType === PropertyType.StatelessController)
+      return _api.payload.set(widget.property, ""); // stateless controller have no value.
+
     if (value === undefined && !await AlertModal.show('Reset to default?'))
       return;
 
