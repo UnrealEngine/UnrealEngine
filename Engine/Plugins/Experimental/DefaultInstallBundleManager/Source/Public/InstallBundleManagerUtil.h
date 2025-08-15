@@ -321,15 +321,15 @@ namespace InstallBundleManagerAnalytics
 	 * @Type Client
 	 *
 	 * @EventParam BundleName (string) String Name of bundle being installed.
-	 * @EventParam PreviousManfest (string) Manifest version information for currently installed version
+	 * @EventParam PreviousManifest (string) Manifest version information for currently installed version
 	 * @EventParam CurrentManifest (string) Manifest version information for version we are going to patch to
-	 * @EventParam InstallManifestVersion (string) Content version information for version we are going to patch to 
+	 * @EventParam CurrentVersion (string) Content version information for version we are going to patch to
 	 *
 	 */
 	DEFAULTINSTALLBUNDLEMANAGER_API void FireEvent_BundleRequestStartedDetailed(IAnalyticsProviderET* AnalyticsProvider,
 		const FString& BundleName,
 		const FString& PreviousManifest, const FString& CurrentManifest,
-		const FString& InstallManifestVersion);
+		const FString& CurrentVersion);
 
 	/**
 	 * @EventName InstallBundleManager.BundleRequestComplete
@@ -360,7 +360,14 @@ namespace InstallBundleManagerAnalytics
 	 * @EventParam DidInstall (bool) True if the bundle was installed successfully
 	 * @EventParam Result (string) Result of the request
 	 * @EventParam TimingStates (double) A variable number of stats based on what bundle manager steps were run. Fields end in "_Time"
-	 * @EventParam RequestCompleteInfo (FBundleRequestCompleteInfo) Detailed info from implementation
+	 * @EventParam PreviousManfest (string) Manifest version information for currently installed version
+	 * @EventParam CurrentManifest (string) Manifest version information for version we are going to patch to
+	 * @EventParam PreviousVersion (string) Content version information for currently installed version
+	 * @EventParam CurrentVersion (string) Content version information for version we are going to patch to
+	 * @EventParam PreviousVersionTimeStamp (string) Timestamp of when the previous version as installed
+	 * @EventParam TotalDownloadedBytes (uint64) Total bytes downloaded
+	 * @EventParam EstimatedFullDownloadBytes (uint64) Estimated bytes that needed download
+	 * @EventParam BPTErrorCode (string) Any BPT Error
 	 */
 	DEFAULTINSTALLBUNDLEMANAGER_API void FireEvent_BundleRequestCompleteDetailed(IAnalyticsProviderET* AnalyticsProvider,
 		const FString& BundleName,

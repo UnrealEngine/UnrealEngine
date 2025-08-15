@@ -2292,7 +2292,7 @@ void FDefaultInstallBundleManager::TickContentRequests()
 				if (Request->bShouldSendAnalytics || Request->Result != EInstallBundleResult::OK)
 				{
 					// check if source delegate has provided data from BPS, if so send a combined event
-					auto Data = BundleRequestCompleteInfoMap.Find(Request->BundleName.ToString());
+					auto Data = BundleRequestCompleteInfoMap.Find(Request->BundleName);
 					if (Data)
 					{
 						InstallBundleManagerAnalytics::FireEvent_BundleRequestCompleteDetailed(AnalyticsProvider.Get(),
@@ -2301,7 +2301,7 @@ void FDefaultInstallBundleManager::TickContentRequests()
 							LexToString(Request->Result),
 							StatsMap->FindStatsChecked(Request->GetStatsKey()),
 							*Data);
-						BundleRequestCompleteInfoMap.Remove(Request->BundleName.ToString());
+						BundleRequestCompleteInfoMap.Remove(Request->BundleName);
 					}
 					else
 					{
@@ -4675,13 +4675,17 @@ EInstallBundleManagerInitResult FDefaultInstallBundleManager::Init_TryCreateBund
 				}
 				if (Source->SupportsBundleRequestEventDelegates())
 				{
-					Source->SetBundleRequestStartedDelegate(FInstallBundleRequestStartedDelegate::CreateLambda([this, WeakSource = Source.ToWeakPtr()](const FString& BundleName, const FString& ManifestName, const FString& ManifestPath, const FString& ManifestVersion)
+					Source->SetBundleRequestStartedDelegate(FInstallBundleRequestStartedDelegate::CreateLambda([this, WeakSource = Source.ToWeakPtr()]
+																											   (const FName& BundleName,
+																												const FString& ManifestName,
+																												const FString& ManifestPath,
+																												const FString& ManifestVersion)
 					{
 						for (EContentRequestBatch b : TEnumRange<EContentRequestBatch>())
 						{
 							for (const FContentRequestRef& Request : ContentRequests[b])
 							{
-								if (Request->bShouldSendAnalytics && Request->BundleName.ToString().Equals(BundleName))
+								if (Request->bShouldSendAnalytics && Request->BundleName.IsEqual(BundleName))
 								{
 									InstallBundleManagerAnalytics::FireEvent_BundleRequestStartedDetailed(AnalyticsProvider.Get(),
 										Request->BundleName.ToString(),
@@ -4694,7 +4698,7 @@ EInstallBundleManagerInitResult FDefaultInstallBundleManager::Init_TryCreateBund
 						}
 					}));
 					Source->SetBundleRequestCompletedDelegate(FInstallBundleRequestCompletedDelegate::CreateLambda([this, WeakSource = Source.ToWeakPtr()]
-																												   (const FString& BundleName,
+																												   (const FName& BundleName,
 																													const FBundleRequestCompleteInfo& AnalyticInfo)
 					{
 						// Save for later complete event firing

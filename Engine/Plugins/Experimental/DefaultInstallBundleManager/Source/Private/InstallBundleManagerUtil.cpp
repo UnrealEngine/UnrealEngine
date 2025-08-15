@@ -743,7 +743,7 @@ namespace InstallBundleManagerAnalytics
 	void FireEvent_BundleRequestStartedDetailed(IAnalyticsProviderET* AnalyticsProvider,
 		const FString& BundleName,
 		const FString& PreviousManifest, const FString& CurrentManifest,
-		const FString& InstallManifestVersion)
+		const FString& CurrentVersion)
 	{
 		if (AnalyticsProvider == nullptr || InstallBundleUtil::FInstallBundleSuppressAnalytics::IsEnabled())
 		{
@@ -754,7 +754,7 @@ namespace InstallBundleManagerAnalytics
 			TEXT("BundleName"), BundleName,
 			TEXT("PreviousManfest"), PreviousManifest,
 			TEXT("CurrentManifest"), CurrentManifest,
-			TEXT("CurrentVersion"), InstallManifestVersion));
+			TEXT("CurrentVersion"), CurrentVersion));
 	}
 
 	void FireEvent_BundleRequestComplete(IAnalyticsProviderET* AnalyticsProvider, 
