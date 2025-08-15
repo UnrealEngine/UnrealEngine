@@ -88,7 +88,8 @@ namespace Audio
 	{
 		ensure(SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), NULL, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&DeviceEnumerator))) && DeviceEnumerator);
 		
-		Refresh();
+		EnumerateEndpoints();
+		EnumerateDefaults();
 	}
 
 	FWindowsMMDeviceCache::FWindowsMMDeviceCache() :
@@ -96,11 +97,6 @@ namespace Audio
 	{
 	}
 
-	void FWindowsMMDeviceCache::Refresh()
-	{
-		EnumerateEndpoints();
-		EnumerateDefaults();
-	}
 
 	bool FWindowsMMDeviceCache::EnumerateChannelMask(uint32 InMask, FCacheEntry& OutInfo)
 	{

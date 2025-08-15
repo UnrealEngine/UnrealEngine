@@ -50,7 +50,6 @@ namespace Audio
 			return false;
 		}
 
-#if PLATFORM_WINDOWS
 		AudioClientProperties ClientProperties = {};
 		ClientProperties.cbSize = sizeof(AudioClientProperties);
 		ClientProperties.bIsOffload = false;
@@ -64,7 +63,6 @@ namespace Audio
 			// Not all clients support raw mode. Log warning and continue.
 			UE_LOG(LogAudioMixerWasapi, Warning, TEXT("InitializeHardware failed SetClientProperties %s"), *AudioClientErrorToFString(Result));
 		}
-#endif //PLATFORM_WINDOWS
 		
 		WAVEFORMATEX* MixFormat = nullptr;
 		Result = TempAudioClient->GetMixFormat(&MixFormat);
@@ -329,7 +327,7 @@ namespace Audio
 		EAudioOutputStreamState::Type CurrStreamState = StreamState.load(std::memory_order_acquire);
 		if (CurrStreamState != EAudioOutputStreamState::Open)
 		{
-			UE_LOG(LogAudioMixerWasapi, Warning, TEXT("FAudioMixerWasapiRenderStream::StartAudioStream stream not in open state. bIsInitialized: %d, CurrStreamState: %d"),
+			UE_LOG(LogAudioMixerWasapi, Warning, TEXT("FAudioMixerWasapiRenderStream::StartAudioStream stream not in open sate. bIsInitialized: %d, CurrStreamState: %d"),
 				bIsInitialized.load(std::memory_order_relaxed), CurrStreamState);
 			return false;
 		}
