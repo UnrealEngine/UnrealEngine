@@ -1886,17 +1886,9 @@ bool FRemoteControlPropertyHandleObject::SetValue(UObject* InValue)
 	return SetPropertyValue(*this, InValue);
 }
 
-bool FRemoteControlPropertyHandleObject::GetValue(UObject* OutValue) const
+bool FRemoteControlPropertyHandleObject::GetValue(UObject*& OutValue) const
 {
-	if (const TSharedPtr<FRemoteControlProperty>& RemoteControlPropertyPtr = GetRCProperty())
-	{
-		if (const TSharedPtr<IRemoteControlPropertyHandle>& PropertyHandle = RemoteControlPropertyPtr->GetPropertyHandle())
-		{
-			return PropertyHandle->GetValue(OutValue);
-		}
-	}
-
-	return false;
+	return GetPropertyValue<FObjectProperty>(*this, OutValue);
 }
 
 bool FRemoteControlPropertyHandleObject::SetValueInArray(UObject* InValue, int32 InIndex)
@@ -1911,7 +1903,7 @@ bool FRemoteControlPropertyHandleObject::SetValueInArray(UObject* InValue, int32
 	return false;
 }
 
-bool FRemoteControlPropertyHandleObject::GetValueInArray(UObject* OutValue, int32 InIndex) const
+bool FRemoteControlPropertyHandleObject::GetValueInArray(UObject*& OutValue, int32 InIndex) const
 {
 	if (InIndex < 0)
 	{

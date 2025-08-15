@@ -96,8 +96,8 @@ public:
 
 	virtual bool SetValue(UObject* InValue) override { return false; }
 	virtual bool SetValueInArray(UObject* InValue, int32 InIndex) override { return false; }
-	virtual bool GetValue(UObject* OutValue) const override { return false; }
-	virtual bool GetValueInArray(UObject* OutValue, int32 InIndex) const override { return false; }
+	virtual bool GetValue(UObject*& OutValue) const override { return false; }
+	virtual bool GetValueInArray(UObject*& OutValue, int32 InIndex) const override { return false; }
 
 	virtual TSharedPtr<IRemoteControlPropertyHandle> GetChildHandle(FName ChildName, bool bRecurse = true) const override;
 	virtual TSharedPtr<IRemoteControlPropertyHandle> GetChildHandle(int32 Index) const override;
@@ -612,11 +612,11 @@ public:
 
 	//~ Begin IRemoteControlPropertyHandle Interface
 	virtual bool SetValue(UObject* InValue) override;
-	virtual bool GetValue(UObject* OutValue) const override;
+	virtual bool GetValue(UObject*& OutValue) const override;
 
 	/** This is currently used for the specific case in which we are setting a material inside the override materials of e.g. a Static Mesh*/
 	virtual bool SetValueInArray(UObject* InValue, int32 InIndex) override;
-	virtual bool GetValueInArray(UObject* OutValue, int32 InIndex) const override;
+	virtual bool GetValueInArray(UObject*& OutValue, int32 InIndex) const override;
 	//~ End IRemoteControlPropertyHandle Interface
 
 	/** Set a Static Mesh value using the handled Object */

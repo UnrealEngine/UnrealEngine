@@ -7,6 +7,7 @@
 #include "Styling/SlateTypes.h"
 
 class FDetailWidgetRow;
+class FRCSetAssetByPathBehaviorModelNew;
 class IDetailChildrenBuilder;
 class IPropertyHandle;
 
@@ -14,6 +15,9 @@ class FRCAssetPathElementCustomization : public IPropertyTypeCustomization
 {
 public:
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
+	static TSharedRef<IPropertyTypeCustomization> MakeInstance(TSharedPtr<FRCSetAssetByPathBehaviorModelNew> InPathBehaviorModelNew);
+
+	FRCAssetPathElementCustomization(TSharedPtr<FRCSetAssetByPathBehaviorModelNew> InPathBehaviorModelNew);
 
 	//~ Begin IPropertyTypeCustomization
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> InPropertyHandle, FDetailWidgetRow& InHeaderRow, IPropertyTypeCustomizationUtils& InCustomizationUtils) override;
@@ -42,7 +46,14 @@ private:
 	/** Retrieve the current widget switcher index */
 	int32 OnGetWidgetSwitcherIndex() const;
 
+	FString GetSelectedAssetPath() const;
+
+	FString GetSelectedAssetPath_ContentBrowser() const;
+
+	FString GetSelectedAssetPath_EntityList() const;
+
 private:
+	TWeakPtr<FRCSetAssetByPathBehaviorModelNew> PathBehaviorModelNewWeak;
 	TSharedPtr<SWidget> PathWidget;
 	TSharedPtr<IPropertyUtilities> PropertyUtilities;
 	TSharedPtr<IPropertyHandle> ArrayEntryHandle;

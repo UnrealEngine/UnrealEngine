@@ -89,6 +89,9 @@ public:
 	/** Returns the UI items currently selected by the user (if any). To be implemented per child panel*/
 	virtual TArray<TSharedPtr<FRCLogicModeBase>> GetSelectedLogicItems() const override;
 
+	/** Get the currently selected controller models. */
+	TArray<TSharedPtr<FRCControllerModel>> GetSelectedControllers() const;
+
 	/** Retrieve the current number of Controllers */
 	int32 NumControllerItems() const;
 

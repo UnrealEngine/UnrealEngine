@@ -69,8 +69,8 @@ public:
 	virtual bool GetValue(FRotator& OutValue) const = 0;
 	virtual bool GetValue(FColor& OutValue) const = 0;
 	virtual bool GetValue(FLinearColor& OutValue) const = 0;
-	virtual bool GetValue(UObject* OutValue) const = 0;
-	virtual bool GetValueInArray(UObject* OutValue, int32 InIndex) const = 0;
+	virtual bool GetValue(UObject*& OutValue) const = 0;
+	virtual bool GetValueInArray(UObject*& OutValue, int32 InIndex) const = 0;
 	
 	/**
 	 * Sets the typed value of a property.

@@ -23,6 +23,8 @@ class FRCSetAssetByPathBehaviorModelNew : public FRCBehaviourModel, public FNoti
 public:
 	explicit FRCSetAssetByPathBehaviorModelNew(URCSetAssetByPathBehaviorNew* InSetAssetByPathBehavior, const TSharedPtr<SRemoteControlPanel> InRemoteControlPanel);
 
+	void Initialize();
+
 	/** Returns true if this behavior have a details widget or false if not*/
 	virtual bool HasBehaviourDetailsWidget() override;
 

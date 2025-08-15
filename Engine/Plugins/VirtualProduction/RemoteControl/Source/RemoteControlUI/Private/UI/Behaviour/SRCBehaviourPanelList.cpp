@@ -343,7 +343,10 @@ void SRCBehaviourPanelList::AddBehaviourToList(URCBehaviour* InBehaviour)
 	}
 	else if (URCSetAssetByPathBehaviorNew* SetAssetByPathBehavior = Cast<URCSetAssetByPathBehaviorNew>(InBehaviour))
 	{
-		BehaviourItems.Add(MakeShared<FRCSetAssetByPathBehaviorModelNew>(SetAssetByPathBehavior, RemoteControlPanel));
+		TSharedRef<FRCSetAssetByPathBehaviorModelNew> NewBehavior = MakeShared<FRCSetAssetByPathBehaviorModelNew>(SetAssetByPathBehavior, RemoteControlPanel);
+		NewBehavior->Initialize();
+
+		BehaviourItems.Add(NewBehavior);
 	}
 	else
 	{

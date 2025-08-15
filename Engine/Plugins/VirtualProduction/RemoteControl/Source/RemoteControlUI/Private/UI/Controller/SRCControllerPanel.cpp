@@ -253,6 +253,24 @@ TArray<TSharedPtr<FRCLogicModeBase>> SRCControllerPanel::GetSelectedLogicItems()
 	return {};
 }
 
+TArray<TSharedPtr<FRCControllerModel>> SRCControllerPanel::GetSelectedControllers() const
+{
+	TArray<TSharedPtr<FRCLogicModeBase>> SelectedLogicModes = GetSelectedLogicItems();
+
+	TArray<TSharedPtr<FRCControllerModel>> SelectedControllers;
+	SelectedControllers.Reserve(SelectedLogicModes.Num());
+
+	for (const TSharedPtr<FRCLogicModeBase>& LogicMode : SelectedLogicModes)
+	{
+		if (LogicMode.IsValid() && LogicMode->GetModelType() == FRCControllerModel::ControllerModelName)
+		{
+			SelectedControllers.Add(StaticCastSharedPtr<FRCControllerModel>(LogicMode));
+		}
+	}
+
+	return SelectedControllers;
+}
+
 int32 SRCControllerPanel::NumControllerItems() const
 {
 	if (ControllerPanelList.IsValid())

@@ -43,11 +43,14 @@ class SBox;
 class SClassViewer;
 class SComboButton;
 class SRCActionPanel;
+class SRCBehaviourPanel;
+class SRCControllerPanel;
 class SRCLogicPanelBase;
 class SRCPanelDrawer;
 class SRCPanelExposedEntitiesList;
 class SRCPanelFilter;
 class SRCPanelFunctionPicker;
+class SRCSignaturePanel;
 class SRemoteControlPanel;
 class SSearchBox;
 class STextBlock;
@@ -463,13 +466,13 @@ private:
 	// ~ Remote Control Logic Panels ~
 
 	/** Controller panel UI widget for Remote Control Logic*/
-	TSharedPtr<class SRCControllerPanel> ControllerPanel;
+	TSharedPtr<SRCControllerPanel> ControllerPanel;
 	/** Behaviour panel UI widget for Remote Control Logic*/
-	TSharedPtr<class SRCBehaviourPanel> BehaviorPanel;
+	TSharedPtr<SRCBehaviourPanel> BehaviorPanel;
 	/** Action panel UI widget for Remote Control Logic*/
-	TSharedPtr<class SRCActionPanel> ActionPanel;
+	TSharedPtr<SRCActionPanel> ActionPanel;
 	/** Signature panel UI widget */
-	TSharedPtr<class SRCSignaturePanel> SignaturePanel;
+	TSharedPtr<SRCSignaturePanel> SignaturePanel;
 
 	/** LogicClipboardItems - Holds the items copied from a Logic panel
 	*

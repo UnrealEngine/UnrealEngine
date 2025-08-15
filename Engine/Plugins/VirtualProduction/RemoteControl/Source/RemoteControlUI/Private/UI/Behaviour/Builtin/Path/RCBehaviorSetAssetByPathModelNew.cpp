@@ -16,6 +16,7 @@
 #include "UI/Action/SRCActionPanelList.h"
 #include "UI/Behaviour/Builtin/Path/SRCBehaviorSetAssetByPathNew.h"
 #include "UI/Controller/SRCControllerPanel.h"
+#include "UI/Customizations/RCAssetPathElementCustomization.h"
 #include "UI/SRemoteControlPanel.h"
 #include "Widgets/SNullWidget.h"
 
@@ -25,7 +26,10 @@ FRCSetAssetByPathBehaviorModelNew::FRCSetAssetByPathBehaviorModelNew(URCSetAsset
 	: FRCBehaviourModel(InSetAssetByPathBehavior, InRemoteControlPanel)
 {
 	SetAssetByPathBehaviorWeakPtr = InSetAssetByPathBehavior;
+}
 
+void FRCSetAssetByPathBehaviorModelNew::Initialize()
+{
 	PreviewPathWidget = SNew(STextBlock)
 		.AutoWrapText(true)
 		.ColorAndOpacity(FStyleColors::Error);
@@ -36,9 +40,19 @@ FRCSetAssetByPathBehaviorModelNew::FRCSetAssetByPathBehaviorModelNew(URCSetAsset
 	ArgsRowGeneratorArray.NotifyHook = this;
 	PropertyRowGeneratorArray = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreatePropertyRowGenerator(ArgsRowGeneratorArray);
 
-	if (InSetAssetByPathBehavior)
+	PropertyRowGeneratorArray->RegisterInstancedCustomPropertyTypeLayout(
+		FRCAssetPathElementNew::StaticStruct()->GetFName(),
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda(
+			[ThisWeak = SharedThis(this).ToWeakPtr()]()
+			{
+				return FRCAssetPathElementCustomization::MakeInstance(ThisWeak.Pin());
+			}
+		)
+	);
+
+	if (URCSetAssetByPathBehaviorNew* SetAssetByPathBehavior = SetAssetByPathBehaviorWeakPtr.Get())
 	{
-		PropertyRowGeneratorArray->SetStructure(MakeShareable(new FStructOnScope(FRCSetAssetPathNew::StaticStruct(), (uint8*)&InSetAssetByPathBehavior->PathStruct)));
+		PropertyRowGeneratorArray->SetStructure(MakeShareable(new FStructOnScope(FRCSetAssetPathNew::StaticStruct(), (uint8*)&SetAssetByPathBehavior->PathStruct)));
 
 		PropertyRowGeneratorArray->OnFinishedChangingProperties().AddLambda([this](const FPropertyChangedEvent& InEvent)
 			{
