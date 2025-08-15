@@ -4,6 +4,7 @@
 
 #include "Editor.h"
 #include "SequenceValidatorCommands.h"
+#include "Validation/Rules/SequenceValidationRule_MissingAssets.h"
 #include "Validation/Rules/SequenceValidationRule_SectionAlignments.h"
 #include "Validation/Rules/SequenceValidationRule_WholeSectionRanges.h"
 #include "Widgets/SSequenceValidator.h"
@@ -76,9 +77,11 @@ void FSequenceValidatorModule::OnPostEngineInit()
 void FSequenceValidatorModule::RegisterBuiltInRules()
 {
 	BuiltInValidationRules.Add(
+		RegisterValidationRule(FSequenceValidationRule_MissingAssets::MakeRuleInfo()));
+	BuiltInValidationRules.Add(
 			RegisterValidationRule(FSequenceValidationRule_SectionAlignments::MakeRuleInfo()));
 	BuiltInValidationRules.Add(
-			RegisterValidationRule(FSequenceValidationRule_WholeSectionRanges::MakeRuleInfo()));
+		RegisterValidationRule(FSequenceValidationRule_WholeSectionRanges::MakeRuleInfo()));
 }
 
 void FSequenceValidatorModule::UnregisterBuiltInRules()
