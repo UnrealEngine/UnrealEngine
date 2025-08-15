@@ -42,6 +42,8 @@ void SRCBehaviorPanelRow::Construct(const FArguments& InArgs, const TSharedRef<S
 	BehaviorItem = InBehaviorItem;
 	BehaviorPanelListWeak = InBehaviorPanelList;
 
+	SetCursor(EMouseCursor::GrabHand);
+
 	const FRCPanelStyle* RCPanelStyle = &FRemoteControlPanelStyle::Get()->GetWidgetStyle<FRCPanelStyle>("RemoteControlPanel.MinorPanel");
 
 	STableRow::Construct(

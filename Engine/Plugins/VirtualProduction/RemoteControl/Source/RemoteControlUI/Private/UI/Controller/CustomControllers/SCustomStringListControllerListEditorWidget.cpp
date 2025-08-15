@@ -254,6 +254,8 @@ public:
 	{
 		ParentWidgetWeak = InParentWidget;
 		Entry = InEntry;
+
+		SetCursor(EMouseCursor::GrabHand);
 		
 		STableRow<FName>::Construct(
 			STableRow<FName>::FArguments()

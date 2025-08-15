@@ -28,6 +28,8 @@ void SRCControllerPanelControllerRow::Construct(const FArguments& InArgs, const 
 	ControllerItem = InControllerItem;
 	ControllerPanelListWeak = InControllerPanelList.ToWeakPtr();
 
+	SetCursor(EMouseCursor::GrabHand);
+
 	FSuperRowType::Construct(FSuperRowType::FArguments()
 		.Style(InArgs._Style)
 		.Padding(0.f)

@@ -27,6 +27,9 @@ public:
 	{
 		Widget = InArgs._Widget;
 		Id = MoveTemp(InId);
+
+		SetCursor(EMouseCursor::GrabHand);
+
 		ChildSlot
 		[
 			SNew(SBox)

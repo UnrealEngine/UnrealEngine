@@ -7,8 +7,13 @@
 #include "UI/Behaviour/RCBehaviourModel.h"
 
 class IDetailTreeNode;
+class ITableRow;
 class SBox;
+class STableViewBase;
 class URCSetAssetByPathBehaviorNew;
+enum class EItemDropZone;
+struct FRCPathBehaviorElementRow;
+template<typename T> class SListView;
 
 /*
  * ~ FRCSetAssetByPathBehaviorModelNew ~
@@ -48,6 +53,8 @@ public:
 
 	virtual void NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, class FEditPropertyChain* InPropertyThatChanged) override;
 
+	void ReorderElementItems(int32 InDroppedOnIndex, EItemDropZone InDropZone, int32 InDroppedIndex);
+
 private:
 	/** Callback called when the AssetPath properties change to either refresh or reconstruct it updating the path values */
 	void OnAssetPathFinishedChangingProperties(const FPropertyChangedEvent& InEvent);
@@ -58,12 +65,21 @@ private:
 	/** Regenerates and creates a new PathArray Widget if changed */
 	void RefreshPathAndPreview();
 
+	/** Creates a row for the elements view. */
+	TSharedRef<ITableRow> OnGenerateWidgetForList(TSharedPtr<FRCPathBehaviorElementRow> InItem, const TSharedRef<STableViewBase>& InOwnerTable);
+
 private:
 	/** The SetAssetByPath Behaviour associated with this Model */
 	TWeakObjectPtr<URCSetAssetByPathBehaviorNew> SetAssetByPathBehaviorWeakPtr;
 
 	/** Pointer to the Widget holding the PathArray created for this behavior */
 	TSharedPtr<SBox> PathArrayWidget;
+
+	/** List view containing the path elements. */
+	TSharedPtr<SListView<TSharedPtr<FRCPathBehaviorElementRow>>> ElementsView;
+
+	/** Data for each row in the list view. */
+	TArray<TSharedPtr<FRCPathBehaviorElementRow>> ElementItems;
 
 	/** Pointer to the Preview Text Widget for the Path */
 	TSharedPtr<STextBlock> PreviewPathWidget;

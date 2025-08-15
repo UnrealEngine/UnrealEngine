@@ -22,6 +22,8 @@ void SRCControllerPanelCategoryRow::Construct(const FArguments& InArgs, const TS
 	CategoryItem = InCategoryItem;
 	ControllerPanelListWeak = InControllerPanelList.ToWeakPtr();
 
+	SetCursor(EMouseCursor::GrabHand);
+
 	TSharedPtr<FRCCategoryModel> CategoryModel = GetCategory();
 
 	STableRow::Construct(

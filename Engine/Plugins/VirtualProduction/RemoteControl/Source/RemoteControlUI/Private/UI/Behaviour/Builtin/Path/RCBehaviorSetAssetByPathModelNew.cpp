@@ -11,14 +11,19 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "RemoteControlPreset.h"
+#include "ScopedTransaction.h"
 #include "Styling/StyleColors.h"
 #include "UI/Action/Path/RCActionSetAssetByPathModelNew.h"
 #include "UI/Action/SRCActionPanelList.h"
 #include "UI/Behaviour/Builtin/Path/SRCBehaviorSetAssetByPathNew.h"
+#include "UI/Behaviour/Builtin/Path/SRCBehaviorSetAssetByPathNewElementRow.h"
 #include "UI/Controller/SRCControllerPanel.h"
 #include "UI/Customizations/RCAssetPathElementCustomization.h"
 #include "UI/SRemoteControlPanel.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/SNullWidget.h"
+#include "Widgets/Views/SListView.h"
+#include "Widgets/Views/STableRow.h"
 
 #define LOCTEXT_NAMESPACE "RCSetAssetByPathBehaviorModelNew"
 
@@ -35,6 +40,11 @@ void FRCSetAssetByPathBehaviorModelNew::Initialize()
 		.ColorAndOpacity(FStyleColors::Error);
 
 	PathArrayWidget = SNew(SBox);
+
+	ElementsView = SNew(SListView<TSharedPtr<FRCPathBehaviorElementRow>>)
+		.ListItemsSource(&ElementItems)
+		.SelectionMode(ESelectionMode::Single)
+		.OnGenerateRow(this, &FRCSetAssetByPathBehaviorModelNew::OnGenerateWidgetForList);
 
 	FPropertyRowGeneratorArgs ArgsRowGeneratorArray;
 	ArgsRowGeneratorArray.NotifyHook = this;
@@ -197,6 +207,56 @@ void FRCSetAssetByPathBehaviorModelNew::NotifyPostChange(const FPropertyChangedE
 	}
 }
 
+void FRCSetAssetByPathBehaviorModelNew::ReorderElementItems(int32 InDroppedOnIndex, EItemDropZone InDropZone, int32 InDroppedIndex)
+{
+	if (InDroppedOnIndex == InDroppedIndex)
+	{
+		return;
+	}
+
+	URCSetAssetByPathBehaviorNew* SetAssetByPathBehavior = SetAssetByPathBehaviorWeakPtr.Get();
+
+	if (!SetAssetByPathBehavior)
+	{
+		return;
+	}
+
+	if (!SetAssetByPathBehavior->PathStruct.AssetPath.IsValidIndex(InDroppedOnIndex)
+		|| !SetAssetByPathBehavior->PathStruct.AssetPath.IsValidIndex(InDroppedIndex))
+	{
+		return;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("ReorderPath", "Reorder Path"));
+	SetAssetByPathBehavior->Modify();
+
+	const bool bIsAbove = InDropZone == EItemDropZone::AboveItem;
+	TArray<FRCAssetPathElementNew> NewAssetPath;
+
+	for (int32 Index = 0; Index < SetAssetByPathBehavior->PathStruct.AssetPath.Num(); ++Index)
+	{
+		if (Index == InDroppedOnIndex && bIsAbove)
+		{
+			NewAssetPath.Add(SetAssetByPathBehavior->PathStruct.AssetPath[InDroppedIndex]);
+		}
+
+		if (Index != InDroppedIndex)
+		{
+			NewAssetPath.Add(SetAssetByPathBehavior->PathStruct.AssetPath[Index]);
+		}
+
+		if (Index == InDroppedOnIndex && !bIsAbove)
+		{
+			NewAssetPath.Add(SetAssetByPathBehavior->PathStruct.AssetPath[InDroppedIndex]);
+		}
+	}
+
+	SetAssetByPathBehavior->PathStruct.AssetPath = NewAssetPath;
+	SetAssetByPathBehavior->Execute();
+
+	RefreshPathAndPreview();
+}
+
 void FRCSetAssetByPathBehaviorModelNew::OnAssetPathFinishedChangingProperties(const FPropertyChangedEvent& InEvent)
 {
 	if (InEvent.ChangeType == EPropertyChangeType::ValueSet)
@@ -311,13 +371,11 @@ void FRCSetAssetByPathBehaviorModelNew::RefreshPathAndPreview()
 		+ SVerticalBox::Slot()
 		.MaxHeight(150.f)
 		[
-			SNew(SScrollBox)
-			+ SScrollBox::Slot()
-			[
-				SAssignNew(Rows, SVerticalBox)
-			]
+			ElementsView.ToSharedRef()
 		];
 	
+	ElementItems.Empty();
+
 	for (const TSharedPtr<IDetailTreeNode>& DetailTreeNodeArray : DetailTreeNodeWeakPtrArray)
 	{
 		const TSharedPtr<IDetailTreeNode> PinnedNode = DetailTreeNodeArray;
@@ -332,7 +390,7 @@ void FRCSetAssetByPathBehaviorModelNew::RefreshPathAndPreview()
 
 			if (NodeWidgets.ValueWidget)
 			{
-				TSharedPtr<SHorizontalBox> CurrentHorizontalBox = SNew(SHorizontalBox);
+				TSharedRef<SHorizontalBox> CurrentHorizontalBox = SNew(SHorizontalBox);
 
 				// Header/Control row
 				if (Counter == 0)
@@ -349,7 +407,7 @@ void FRCSetAssetByPathBehaviorModelNew::RefreshPathAndPreview()
 							NodeWidgets.ValueWidget.ToSharedRef()
 						];
 
-					Header->SetContent(CurrentHorizontalBox.ToSharedRef());
+					Header->SetContent(CurrentHorizontalBox);
 					continue;
 				}
 
@@ -359,25 +417,24 @@ void FRCSetAssetByPathBehaviorModelNew::RefreshPathAndPreview()
 						NodeWidgets.ValueWidget.ToSharedRef()
 					];
 
-				Rows->AddSlot()
-					.AutoHeight()
-					[
-						CurrentHorizontalBox.ToSharedRef()
-					];
+				ElementItems.Add(MakeShared<FRCPathBehaviorElementRow>(Counter - 1, CurrentHorizontalBox));
 			}
 			else if (NodeWidgets.WholeRowWidget)
 			{
-				Rows->AddSlot()
-					.AutoHeight()
-					[
-						NodeWidgets.WholeRowWidget.ToSharedRef()
-					];
+				ElementItems.Add(MakeShared<FRCPathBehaviorElementRow>(Counter - 1, NodeWidgets.WholeRowWidget.ToSharedRef()));
 			}
 		}
 	}
 
+	ElementsView->RequestListRefresh();
+
 	RefreshPreview();
 	PathArrayWidget->SetContent(Content);
+}
+
+TSharedRef<ITableRow> FRCSetAssetByPathBehaviorModelNew::OnGenerateWidgetForList(TSharedPtr<FRCPathBehaviorElementRow> InItem, const TSharedRef<STableViewBase>& InOwnerTable)
+{
+	return SNew(SRCBehaviorSetAssetByPathNewElementRow, InOwnerTable, SharedThis(this), InItem);
 }
 
 #undef LOCTEXT_NAMESPACE
