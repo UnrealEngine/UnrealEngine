@@ -2827,6 +2827,9 @@ public:
 	/** Whether platform requires multiple render-passes for SceneColor rendering */
 	static bool RequiresMultiPass(int32 NumMSAASamples, EShaderPlatform ShaderPlatform);
 
+	/** Check if custom depth pass should be rendered with current view info */
+	static bool ShouldRenderCustomDepth(const FViewInfo& View);
+
 protected:
 	/** Finds the visible dynamic shadows for each view. */
 	FDynamicShadowsTaskData* InitDynamicShadows(FRDGBuilder& GraphBuilder, FInstanceCullingManager& FInstanceCullingManager);

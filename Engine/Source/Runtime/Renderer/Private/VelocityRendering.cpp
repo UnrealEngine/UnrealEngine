@@ -599,6 +599,13 @@ bool FVelocityMeshProcessor::PrimitiveHasVelocityForView(const FViewInfo& View, 
 		return false;
 	}
 
+	// Only enabled when TAA is enabled on mobile
+	bool bUsesTAA = (View.AntiAliasingMethod == AAM_TemporalAA);
+	if (IsMobilePlatform(View.GetShaderPlatform()) && !bUsesTAA)
+	{
+		return false;
+	}
+
 	const FBoxSphereBounds& PrimitiveBounds = PrimitiveSceneProxy->GetBounds();
 	const float LODFactorDistanceSquared = (PrimitiveBounds.Origin - View.ViewMatrices.GetViewOrigin()).SizeSquared() * FMath::Square(View.LODDistanceFactor);
 

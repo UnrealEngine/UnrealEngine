@@ -2618,6 +2618,11 @@ int32 FMobileSceneRenderer::ComputeNumOcclusionQueriesToBatch() const
 	return NumQueriesForBatch;
 }
 
+bool FMobileSceneRenderer::ShouldRenderCustomDepth(const FViewInfo& View)
+{
+	return GetCustomDepthStencilUsage(View).bUsesCustomDepthStencil;
+}
+
 // Whether we need a separate render-passes for translucency, decals etc
 bool FMobileSceneRenderer::RequiresMultiPass(int32 NumMSAASamples, EShaderPlatform ShaderPlatform)
 {
