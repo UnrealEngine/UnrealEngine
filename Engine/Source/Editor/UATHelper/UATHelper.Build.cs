@@ -19,7 +19,8 @@ namespace UnrealBuildTool.Rules
 					"UnrealEd",
 					"Analytics",
 					"OutputLog",
-			    }
+					"Json"
+				}
 			);
 
 			PrivateIncludePathModuleNames.AddRange(

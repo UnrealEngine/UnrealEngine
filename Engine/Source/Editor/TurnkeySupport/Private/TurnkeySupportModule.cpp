@@ -393,6 +393,12 @@ public:
 			BuildCookRunParams += TEXT(" -zenstore");
 		}
 
+		// don't report warnings and errors twice
+		BuildCookRunParams += TEXT(" -SkipCookingErrorSummary");
+
+		// use structured logging if available
+		BuildCookRunParams += TEXT(" -JsonStdOut");
+
 		// gather analytics
 		const ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->FindTargetPlatform(PlatformInfo->Name);
 		TargetPlatform->GetPlatformSpecificProjectAnalytics( AnalyticsParamArray );

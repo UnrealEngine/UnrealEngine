@@ -20,6 +20,7 @@
 #include "EditorAnalytics.h"
 #include "IUATHelperModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Serialization/JsonSerializer.h"
 
 #include "Interfaces/IMainFrameModule.h"
 #include "Editor/EditorPerProjectUserSettings.h"
@@ -185,8 +186,8 @@ private:
 	* @Param MessageType - The severity of the message, i.e. error, warning etc.
 	**/
 	static void AddMessageToMessageLog(FString MessageString, EMessageSeverity::Type MessageType)
-	{		
-		if (!bSawSummary && (MessageType == EMessageSeverity::Error || MessageType == EMessageSeverity::Warning))
+	{
+		if ((MessageType == EMessageSeverity::Error || MessageType == EMessageSeverity::Warning))
 		{
 			FAssetData AssetData;
 
@@ -276,8 +277,6 @@ private:
 
 	// Whether there are asset errors in the cook, which can be navigated to in the content browser.
 	static bool bHasAssetErrors;
-	// Whether the cook summary has been seen in the log.
-	static bool bSawSummary;
 
 public:
 
@@ -313,31 +312,23 @@ public:
 	{
 		FString LhsUATOutputMsg, ParsedCookIssue;
 
-		// we don't want to report duplicate warnings/errors to the package results log
-		// so, only add messages between the cook start and the summary
-		if (UATOutput.Contains(TEXT("Warning/Error Summary")))
-		{
-			bSawSummary = true;
-		}
-
 		// note: CookResults:Warning: actually outputs some unhandled errors.
-		if ( UATOutput.Split(TEXT("CookResults:Warning: "), &LhsUATOutputMsg, &ParsedCookIssue) )
+		if (UATOutput.Split(TEXT("CookResults:Warning: "), &LhsUATOutputMsg, &ParsedCookIssue) )
 		{
 			SyncMessageWithMessageLog(ParsedCookIssue, EMessageSeverity::Warning);
 		}
-		else if ( UATOutput.Split(TEXT("CookResults:Error: "), &LhsUATOutputMsg, &ParsedCookIssue) )
+		else if (UATOutput.Split(TEXT("CookResults:Error: "), &LhsUATOutputMsg, &ParsedCookIssue) )
 		{
 			SyncMessageWithMessageLog(ParsedCookIssue, EMessageSeverity::Error);
 		}
-		else if (!bSawSummary && UATOutput.Split(TEXT("Warning: "), &LhsUATOutputMsg, &ParsedCookIssue))
+		else if (UATOutput.Split(TEXT("Warning: "), &LhsUATOutputMsg, &ParsedCookIssue))
 		{
 			SyncMessageWithMessageLog(ParsedCookIssue, EMessageSeverity::Warning);
 		}
-		else if (!bSawSummary && UATOutput.Split(TEXT("Error: "), &LhsUATOutputMsg, &ParsedCookIssue))
+		else if (UATOutput.Split(TEXT("Error: "), &LhsUATOutputMsg, &ParsedCookIssue))
 		{
 			SyncMessageWithMessageLog(ParsedCookIssue, EMessageSeverity::Error);
 		}
-
 	}
 
 	/**
@@ -358,12 +349,11 @@ public:
 	/**
 	* Clear the asset error state for the UAT process
 	**/
-	static void ClearAssetErrors() { bHasAssetErrors = false; bSawSummary = false; }
+	static void ClearAssetErrors() { bHasAssetErrors = false; }
 
 };
 
 bool FPackagingErrorHandler::bHasAssetErrors = false;
-bool FPackagingErrorHandler::bSawSummary = false;
 
 DECLARE_CYCLE_STAT(TEXT("Requesting FUATHelperModule::HandleUatProcessCompleted message dialog to present the error message"), STAT_FUATHelperModule_HandleUatProcessCompleted_DialogMessage, STATGROUP_TaskGraphTasks);
 
@@ -629,31 +619,84 @@ public:
 		}
 	}
 
+	static ELogVerbosity::Type GetVerbosityFromStructuredLogString(FStringView Level)
+	{
+		if (Level == TEXT("Information"))
+		{
+			return ELogVerbosity::Log; // could be Display
+		}
+		else if (Level == TEXT("Debug"))
+		{
+			return ELogVerbosity::Verbose; // could be VeryVerbose
+		}
+		else if (Level == TEXT("Warning"))
+		{
+			return ELogVerbosity::Warning;
+		}
+		else if (Level == TEXT("Error"))
+		{
+			return ELogVerbosity::Error;
+		}
+		else if (Level == TEXT("Critical"))
+		{
+			return ELogVerbosity::Fatal;
+		}
+		else
+		{
+			return ELogVerbosity::Log;
+		}
+	}
+
 	static void HandleUatProcessOutput(FString Output, TWeakPtr<SNotificationItem> NotificationItemPtr, FText PlatformDisplayName, FText TaskName)
 	{
-		if ( !Output.IsEmpty() && !Output.Equals("\r") )
+		if (Output.IsEmpty() || Output.Equals("\r"))
 		{
-			bool bDisplayLog = true;
-			if (TaskName.EqualTo(LOCTEXT("PackagingTaskName", "Packaging")))
+			return;
+		}
+
+		ELogVerbosity::Type Verbosity = ELogVerbosity::Log;
+		FString Message = Output;
+		bool bStructuredMessage = false;
+
+		// attempt to parse structured logging
+		TSharedRef< TJsonReader<> > JsonReader = FJsonStringReader::Create(Output);
+		TSharedPtr<FJsonObject> JsonData;
+		if (FJsonSerializer::Deserialize(JsonReader, JsonData))
+		{
+			TSharedPtr<FJsonValue> LevelField = JsonData->TryGetField(TEXT("level"));
+			TSharedPtr<FJsonValue> MessageField = JsonData->TryGetField(TEXT("message"));
+
+			FString LevelString;
+			FString MessageString;
+
+			if (LevelField && LevelField->TryGetString(LevelString)
+				&& MessageField && MessageField->TryGetString(Message))
 			{
-				// Deal with any cook messages that may have been encountered.
-				bDisplayLog = FPackagingErrorHandler::ProcessAndHandleCookMessageOutput(Output);
-			}
-			if (bDisplayLog)
-			{
-				UE_LOG(UATHelper, Log, TEXT("%s (%s): %s"), *TaskName.ToString(), *PlatformDisplayName.ToString(), *Output);
+				Verbosity = GetVerbosityFromStructuredLogString(LevelString);
+				bStructuredMessage = true;
 			}
 
-			if ( TaskName.EqualTo(LOCTEXT("PackagingTaskName", "Packaging")) )
-			{
-				// Deal with any cook errors that may have been encountered.
-				FPackagingErrorHandler::ProcessAndHandleCookErrorOutput(Output);
-			}
-			if (TaskName.EqualTo(LOCTEXT("CookingTaskName", "Cooking")))
-			{
-				// Deal with any cook errors that may have been encountered.
-				FPackagingErrorHandler::ProcessAndHandleCookErrorOutput(Output);
-			}
+			// TODO add support for "format" field
+		}
+
+		bool bDisplayLog = true;
+		if (TaskName.EqualTo(LOCTEXT("PackagingTaskName", "Packaging")))
+		{
+			// Deal with any cook messages that may have been encountered.
+			bDisplayLog = FPackagingErrorHandler::ProcessAndHandleCookMessageOutput(Output);
+		}
+		if (bDisplayLog)
+		{
+			FMsg::Logf(__FILE__, __LINE__,
+				UATHelper.GetCategoryName(),
+				Verbosity,
+				TEXT("%s (%s): %s"), *TaskName.ToString(), *PlatformDisplayName.ToString(), *Message);
+		}
+
+		// deal with non-structured packaging/cooking warnings and errors
+		if (!bStructuredMessage && (TaskName.EqualTo(LOCTEXT("PackagingTaskName", "Packaging")) || TaskName.EqualTo(LOCTEXT("CookingTaskName", "Cooking"))))
+		{
+			FPackagingErrorHandler::ProcessAndHandleCookErrorOutput(Output);
 		}
 	}
 

@@ -67,6 +67,10 @@ namespace AutomationScripts
 			{
 				CommandletParams += " -skipeditorcontent";
 			}
+			if (Params.SkipCookingErrorSummary)
+			{
+				CommandletParams += " -NoErrorSummary";
+			}
 			if (!String.IsNullOrEmpty(Params.CookOutputDir))
 			{
 				CommandletParams += " -outputdir=" + CommandUtils.MakePathSafeToUseWithCommandLine(Params.CookOutputDir);
