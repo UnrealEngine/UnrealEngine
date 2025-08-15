@@ -671,9 +671,12 @@ void FPeerGroup::TickSend(FTickState& State, FHost& Host, FPoller& Poller)
 		bNegotiating = true;
 		bWillBlock = Outcome.IsWaiting();
 
-		FCertRootsRef VerifyCert = Host.GetVerifyCert();
-		const char* HostName = Host.GetHostName().GetData();
-		Peer = FHttpPeer(MoveTemp(Socket), VerifyCert, HostName);
+		FHttpPeer::FParams Params = {
+			.Socket = MoveTemp(Socket),
+			.Certs = Host.GetVerifyCert(),
+			.HostName = Host.GetHostName().GetData(),
+		};
+		Peer = FHttpPeer(MoveTemp(Params));
 	}
 
 	Send.Append(Pending);

@@ -508,8 +508,15 @@ class FHttpPeer
 	: public FTlsPeer
 {
 public:
+	struct FParams
+	{
+		FSocket			Socket;
+		FCertRootsRef 	Certs = ECertRootsRefType::None;
+		const char* 	HostName = nullptr;
+	};
+
 					FHttpPeer() = default;
-					FHttpPeer(FSocket InSocket, FCertRootsRef Certs=ECertRootsRefType::None, const char* HostName=nullptr);
+					FHttpPeer(FParams&& Params);
 	FOutcome		Handshake();
 	FTransaction*	Transact(FBuffer& Buffer);
 	FOutcome		GetPendingTransactId();
@@ -520,8 +527,8 @@ private:
 };
 
 ////////////////////////////////////////////////////////////////////////////////
-FHttpPeer::FHttpPeer(FSocket InSocket, FCertRootsRef Certs, const char* HostName)
-: FTlsPeer(MoveTemp(InSocket), Certs, HostName)
+FHttpPeer::FHttpPeer(FParams&& Params)
+: FTlsPeer(MoveTemp(Params.Socket), Params.Certs, Params.HostName)
 {
 	if (Ssl != nullptr)
 	{
