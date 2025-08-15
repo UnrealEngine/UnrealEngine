@@ -1,9 +1,9 @@
 @REM @echo off
 set BUILD_ONLY=0
-set TOOLCHAIN_VERSION=v25
-set LLVM_VERSION=18.1.0
-set LLVM_BRANCH=release/18.x
-set LLVM_TAG=llvmorg-18.1.0
+set TOOLCHAIN_VERSION=v26
+set LLVM_VERSION=20.1.8
+set LLVM_BRANCH=release/20.x
+set LLVM_TAG=llvmorg-20.1.8
 
 set CMAKE_BINARY=%CD%\..\..\..\..\Extras\ThirdPartyNotUE\CMake\bin\cmake.exe
 set PYTHON_BINARY=%CD%\..\..\..\..\Binaries\ThirdParty\Python\Win64\python.exe
