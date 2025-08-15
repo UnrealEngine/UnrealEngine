@@ -240,8 +240,7 @@ namespace UnrealBuildTool
 			Arguments.Add("-Xiwyu --write_json_path=\"" + fileItem.AbsolutePath.Replace('\\', '/') + "\" ");
 			if (SourceFile.HasExtension(".cpp"))
 			{
-				List<FileItem>? InlinedFiles;
-				if (CompileEnvironment.FileInlineGenCPPMap.TryGetValue(SourceFile, out InlinedFiles))
+				if (CompileEnvironment.FileInlineSourceMap.TryGetValue(SourceFile, out HashSet<FileItem>? InlinedFiles))
 				{
 					foreach (FileItem InlinedFile in InlinedFiles)
 					{

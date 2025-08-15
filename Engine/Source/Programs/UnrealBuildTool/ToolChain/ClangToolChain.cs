@@ -1076,7 +1076,7 @@ namespace UnrealBuildTool
 			CompileAction.PrerequisiteItems.UnionWith(CompileEnvironment.AdditionalPrerequisites);
 			CompileAction.PrerequisiteItems.Add(SourceFile);
 
-			if (CompileEnvironment.FileInlineGenCPPMap.TryGetValue(SourceFile, out List<FileItem>? InlinedFiles))
+			if (CompileEnvironment.FileInlineSourceMap.TryGetValue(SourceFile, out HashSet<FileItem>? InlinedFiles))
 			{
 				CompileAction.PrerequisiteItems.UnionWith(InlinedFiles);
 			}

@@ -2276,8 +2276,7 @@ namespace UnrealBuildTool
 					}
 				}
 
-				List<FileItem>? InlinedFiles;
-				if (CompileEnvironment.FileInlineGenCPPMap.TryGetValue(SourceFile, out InlinedFiles))
+				if (CompileEnvironment.FileInlineSourceMap.TryGetValue(SourceFile, out HashSet<FileItem>? InlinedFiles))
 				{
 					CompileAction.AdditionalPrerequisiteItems.AddRange(InlinedFiles);
 				}

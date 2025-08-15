@@ -636,7 +636,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// A dictionary of the source file items and the inlined gen.cpp files contained in it
 		/// </summary>
-		public Dictionary<FileItem, List<FileItem>> FileInlineGenCPPMap = [];
+		public Dictionary<FileItem, HashSet<FileItem>> FileInlineSourceMap = [];
 		
 		/// <summary>
 		/// Non-default naming conventions that generated CPP files can have (this uses a filter to check the file name for matches) 
@@ -896,7 +896,7 @@ namespace UnrealBuildTool
 			AdditionalPrerequisites.AddRange(Other.AdditionalPrerequisites);
 			ExtraGeneratedCPPFileTypes = Other.ExtraGeneratedCPPFileTypes;
 			CollidingNames = Other.CollidingNames;
-			FileInlineGenCPPMap = new(Other.FileInlineGenCPPMap);
+			FileInlineSourceMap = new(Other.FileInlineSourceMap);
 			Definitions.AddRange(Other.Definitions);
 			AdditionalResponseFiles.AddRange(Other.AdditionalResponseFiles);
 			AdditionalArguments = Other.AdditionalArguments;

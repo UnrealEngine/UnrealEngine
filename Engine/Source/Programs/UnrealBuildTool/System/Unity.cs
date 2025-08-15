@@ -276,7 +276,7 @@ namespace UnrealBuildTool
 					: $"{ModulePrefix}{BaseName}{UnityExt}";
 				FileReference UnitySourceFilePath = FileReference.Combine(IntermediateDirectory, UnitySourceFileName);
 
-				List<FileItem> InlinedGenCPPFilesInUnity = [];
+				HashSet<FileItem> InlinedSourceFilesInUnity = [];
 
 				// Add source files to the unity file
 				foreach (FileItem SourceFile in UnityFile.Files)
@@ -292,11 +292,11 @@ namespace UnrealBuildTool
 					}
 					OutputUnitySourceWriter.WriteLine("#include \"{0}\"", SourceFileString.Replace('\\', '/'));
 
-					List<FileItem>? InlinedGenCPPFiles;
-					if (CompileEnvironment.FileInlineGenCPPMap.TryGetValue(SourceFile, out InlinedGenCPPFiles))
+					if (CompileEnvironment.FileInlineSourceMap.TryGetValue(SourceFile, out HashSet<FileItem>? InlinedFiles))
 					{
-						InlinedGenCPPFilesInUnity.AddRange(InlinedGenCPPFiles);
+						InlinedSourceFilesInUnity.UnionWith(InlinedFiles);
 					}
+					InlinedSourceFilesInUnity.Add(SourceFile);
 				}
 
 				// Write the unity file to the intermediate folder.
@@ -304,7 +304,7 @@ namespace UnrealBuildTool
 				NewSourceFiles.Add(UnitySourceFile);
 
 				// Store all the inlined gen.cpp files
-				CompileEnvironment.FileInlineGenCPPMap[UnitySourceFile] = InlinedGenCPPFilesInUnity;
+				CompileEnvironment.FileInlineSourceMap[UnitySourceFile] = InlinedSourceFilesInUnity;
 
 				// Store the mapping of source files to unity files in the makefile
 				foreach (FileItem SourceFile in UnityFile.Files)
