@@ -15,8 +15,6 @@
 #include "Misc/Paths.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 
-
-
 #define LOCTEXT_NAMESPACE "InterchangeFbxMaterial"
 
 namespace UE
@@ -160,6 +158,7 @@ namespace UE
 				if (const UInterchangeTexture2DNode* TextureNode = CreateTexture2DNode(FbxTexture, NodeContainer, MaterialInstanceNode))
 				{
 					MaterialInstanceNode->AddTextureParameterValue(InputName.ToString() + TEXT("Map"), TextureNode->GetUniqueID());
+					MaterialInstanceNode->AddScalarParameterValue(InputName.ToString() + TEXT("MapWeight"), 1.f);
 				}
 				else
 				{
