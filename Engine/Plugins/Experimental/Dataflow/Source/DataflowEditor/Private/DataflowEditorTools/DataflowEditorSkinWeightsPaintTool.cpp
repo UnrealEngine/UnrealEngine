@@ -79,20 +79,38 @@ UMeshSurfacePointTool* UDataflowEditorSkinWeightsPaintToolBuilder::CreateNewTool
 	{
 		if (FDataflowNode* PrimarySelection = ContextObject->GetSelectedNodeOfType<FDataflowCollectionEditSkinWeightsNode>())
 		{
-			FDataflowCollectionEditSkinWeightsNode* SkinWeightNode =
-				StaticCast<FDataflowCollectionEditSkinWeightsNode*>(PrimarySelection);
-			PaintTool->SkinWeightNode = SkinWeightNode;
-
-			SkinWeightNode->OnBoneSelectionChanged.AddLambda(
-				[PaintTool](const TArray<FName>& BoneNames)
-			{
-				PaintTool->GetNotifier().HandleNotification(BoneNames, ESkeletalMeshNotifyType::BonesSelected);
-			});
-
+			FDataflowCollectionEditSkinWeightsNode* SkinWeightNode = PrimarySelection->AsType<FDataflowCollectionEditSkinWeightsNode>();
+			PaintTool->SetSkinWeightNode(SkinWeightNode);
 			PaintTool->SetDataflowEditorContextObject(ContextObject);
 		}
 	}
 	return PaintTool;
+}
+
+
+void UDataflowEditorSkinWeightsPaintTool::SetSkinWeightNode(FDataflowCollectionEditSkinWeightsNode* Node)
+{
+	if (SkinWeightNode)
+	{
+		SkinWeightNode->OnBoneSelectionChanged.Remove(OnBoneSelectionChangedDelgateHandle);
+	}
+
+	SkinWeightNode = Node;
+
+	if (SkinWeightNode)
+	{
+		OnBoneSelectionChangedDelgateHandle = SkinWeightNode->OnBoneSelectionChanged.AddUObject(this, &UDataflowEditorSkinWeightsPaintTool::HandleOnBoneSelectionChanged);
+	}
+}
+
+void UDataflowEditorSkinWeightsPaintTool::HandleOnBoneSelectionChanged(const TArray<FName>& BoneNames)
+{
+	GetNotifier().HandleNotification(BoneNames, ESkeletalMeshNotifyType::BonesSelected);
+}
+
+void UDataflowEditorSkinWeightsPaintTool::SetDataflowEditorContextObject(TObjectPtr<UDataflowContextObject> InDataflowEditorContextObject)
+{
+	DataflowEditorContextObject = InDataflowEditorContextObject;
 }
 
 FMeshDescription* UDataflowEditorSkinWeightsPaintTool::GetCurrentDescription(const int32 LODIndex) const 
@@ -266,6 +284,8 @@ void UDataflowEditorSkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownT
 			SkinWeightNode->ValidateSkeletalMeshes();
 		}
 	}
+
+	SetSkinWeightNode(nullptr);
 }
 
 #undef LOCTEXT_NAMESPACE
