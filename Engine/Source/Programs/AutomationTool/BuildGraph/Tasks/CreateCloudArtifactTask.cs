@@ -35,16 +35,10 @@ namespace AutomationTool.Tasks
 		public string Name { get; set; } = null!;
 
 		/// <summary>
-		/// An optional override of the id of the artifact as presented in Horde, defaults to name if not set
+		/// Optional override of the name of the artifact as presented in Horde, defaults to name if not set
 		/// </summary>
 		[TaskParameter(Optional = true)]
-		public string HordeArtifactID { get; set; } = null!;
-
-		/// <summary>
-		/// An identifier to set for a group of builds that are compatible
-		/// </summary>
-		[TaskParameter]
-		public string BuildGroup { get; set; } = null!;
+		public string HordeArtifactName { get; set; } = null!;
 
 		/// <summary>
 		/// The artifact type. Determines the permissions and expiration policy for the artifact.
@@ -200,15 +194,15 @@ namespace AutomationTool.Tasks
 		/// <param name="tagNameToFileSet">Mapping from tag names to the set of files they include.</param>
 		public override async Task ExecuteAsync(JobContext job, HashSet<FileReference> buildProducts, Dictionary<string, HashSet<FileReference>> tagNameToFileSet)
 		{
-			if (String.IsNullOrEmpty(_parameters.Name) && String.IsNullOrEmpty(_parameters.HordeArtifactID))
+			if (String.IsNullOrEmpty(_parameters.Name) && String.IsNullOrEmpty(_parameters.HordeArtifactName))
 			{
-				throw new AutomationException("No name set in either Name or HordeArtifactID");
+				throw new AutomationException("No name set in either Name or HordeArtifactName");
 			}
 
-			string name = String.IsNullOrEmpty(_parameters.Name) ? _parameters.HordeArtifactID : _parameters.Name;
+			string name = String.IsNullOrEmpty(_parameters.Name) ? _parameters.HordeArtifactName : _parameters.Name;
 			ArtifactType type = new ArtifactType(_parameters.Type);
-			string sanitizedHordeArtifactParam = SanitizeBucketValue(String.IsNullOrEmpty(_parameters.HordeArtifactID) ? name : _parameters.HordeArtifactID);
-			ArtifactName hordeArtifactID = new ArtifactName(sanitizedHordeArtifactParam);
+			string sanitizedHordeArtifactParam = SanitizeBucketValue(String.IsNullOrEmpty(_parameters.HordeArtifactName) ? name : _parameters.HordeArtifactName);
+			ArtifactName hordeArtifactName = new ArtifactName(sanitizedHordeArtifactParam);
 			List<string> metadataParam = (_parameters.Metadata ?? String.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
 			Dictionary<string, object> metadata = new Dictionary<string, object>();
@@ -283,11 +277,6 @@ namespace AutomationTool.Tasks
 			if (!String.IsNullOrEmpty(hordeUrl) && !String.IsNullOrEmpty(jobId) && !String.IsNullOrEmpty(stepId))
 			{
 				metadata.Add("buildurl", $"{hordeUrl}job/{jobId}?step={stepId}");
-			}
-
-			if (!String.IsNullOrEmpty(_parameters.BuildGroup))
-			{
-				metadata.Add("buildgroup", _parameters.BuildGroup);
 			}
 
 			string httpVersion = _parameters.HttpVersion;
@@ -526,7 +515,7 @@ namespace AutomationTool.Tasks
 
 			try
 			{
-				await RegisterHordeArtifactAsync(buildUri, hordeArtifactID, type, streamIdTyped, commitId, metadata);
+				await RegisterHordeArtifactAsync(buildUri, hordeArtifactName, type, streamIdTyped, commitId, metadata);
 			}
 			catch (Exception ex)
 			{

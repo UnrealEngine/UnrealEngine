@@ -1815,12 +1815,12 @@ namespace AutomationTool
 		void AddCloudArtifactFromTask(BgScriptElement element, Dictionary<string, string> arguments)
 		{
 			arguments.TryGetValue(nameof(CreateCloudArtifactTaskParameters.Name), out string? name);
-			arguments.TryGetValue(nameof(CreateCloudArtifactTaskParameters.HordeArtifactID), out string? hordeArtifactID);
+			arguments.TryGetValue(nameof(CreateCloudArtifactTaskParameters.HordeArtifactName), out string? hordeArtifactName);
 			arguments.TryGetValue(nameof(CreateCloudArtifactTaskParameters.Type), out string? type);
 			arguments.TryGetValue(nameof(CreateCloudArtifactTaskParameters.Description), out string? description);
 			arguments.TryGetValue(nameof(CreateCloudArtifactTaskParameters.Metadata), out string? metadata);
 
-			string? artifactName = String.IsNullOrEmpty(hordeArtifactID) ? name : hordeArtifactID;
+			string? artifactName = String.IsNullOrEmpty(hordeArtifactName) ? name : hordeArtifactName;
 			if (String.IsNullOrEmpty(artifactName))
 			{
 				LogError(element, "Missing artifact name");
