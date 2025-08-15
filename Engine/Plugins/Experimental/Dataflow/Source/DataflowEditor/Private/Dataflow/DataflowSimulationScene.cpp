@@ -194,6 +194,11 @@ bool FDataflowSimulationScene::IsSimulationEnabled() const
 	return false;
 }
 
+void FDataflowSimulationScene::SetSimulationEnabled(bool bEnable) const
+{
+	GetWorld()->GetSubsystem<UDataflowSimulationManager>()->SetSimulationEnabled(bEnable);
+}
+
 void FDataflowSimulationScene::RebuildSimulationScene()
 {
 	// Unregister components, cache manager, selection...
@@ -201,9 +206,6 @@ void FDataflowSimulationScene::RebuildSimulationScene()
 
 	// Register components, cache manager, selection...
 	CreateSimulationScene();
-
-	// Override the simulation enabled flag
-	GetWorld()->GetSubsystem<UDataflowSimulationManager>()->SetSimulationEnabled(true);
 
 	// Reset the simulation dirty flag
 	if(const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())

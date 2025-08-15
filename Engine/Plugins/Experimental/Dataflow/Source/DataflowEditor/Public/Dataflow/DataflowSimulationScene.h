@@ -134,6 +134,9 @@ public:
 	/** Gets whether the simulation is running */
 	UE_API bool IsSimulationEnabled() const;
 
+	/** Gets whether the simulation is running */
+	UE_API void SetSimulationEnabled(bool bEnable) const;
+
 	/** Check if caching is enabled or not */
 	UE_API bool HasCachingEnabled() const;
 

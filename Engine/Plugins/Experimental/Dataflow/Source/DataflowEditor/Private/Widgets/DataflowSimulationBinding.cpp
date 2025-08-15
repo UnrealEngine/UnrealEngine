@@ -157,7 +157,9 @@ void FDataflowSimulationBinding::ResetSimulationScene()
 {
 	if (const TSharedPtr<FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())
 	{
-		return PreviewScene->RebuildSimulationScene();
+		const bool bSimulationWasEnabled = PreviewScene->IsSimulationEnabled();
+		PreviewScene->RebuildSimulationScene();
+		PreviewScene->SetSimulationEnabled(bSimulationWasEnabled);
 	}
 }
 
