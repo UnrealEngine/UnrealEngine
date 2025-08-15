@@ -399,6 +399,52 @@ public:
 	static UE_API bool GetTextureParameterSource(UMaterialInterface* Material, const FName ParameterName, FSoftObjectPath& ParameterSource);
 
 	/**
+	 * Renames a material parameter group within the specified material.
+	 *
+	 * This function allows you to rename an existing parameter group in a material.
+	 * It iterates all parameters within the material, finds all the one belonging
+	 * to the `OldGroupName` group and switches those parameters to be in the `NewGroupName`
+	 * group.  This function only affects parameters that belong to the specified group.   
+	 * Group name comparisons are case sensitive.  To remove the groups from the parameters 
+	 * the new group name can be 'None'.  If the OldGroupName does not exist in the material, 
+	 * the function will return false.   If the NewGroupName already exists, the parameters will 
+	 * be "merged" into the existing group.
+	 *
+	 * @param Material       The material asset in which the parameter group resides.
+	 * @param OldGroupName   The current name of the parameter group to rename.
+	 * @param NewGroupName   The new name to assign to the parameter group.
+	 *
+	 * @return true if the rename operation was successful; false otherwise.
+	 * 
+	 * @see RenameMaterialFunctionParameterGroup
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API bool RenameMaterialParameterGroup(UMaterial* Material, const FName OldGroupName, const FName NewGroupName);
+
+	/**
+	 * Renames a material parameter group within the specified material function.
+	 *
+	 * This function allows you to rename an existing parameter group in a material function.
+	 * It iterates all parameters within the material, finds all the one belonging
+	 * to the `OldGroupName` group and switches those parameters to be in the `NewGroupName`
+	 * group.  This function only affects parameters that belong to the specified group.
+	 * Group name comparisons are case sensitive.  To remove the groups from the parameters
+	 * the new group name can be 'None'.  If the OldGroupName does not exist in the material,
+	 * the function will return false.   If the NewGroupName already exists, the parameters will
+	 * be "merged" into the existing group.
+	 *
+	 * @param MaterialFunction	The material function asset in which the parameter group resides.
+	 * @param OldGroupName		The current name of the parameter group to rename.
+	 * @param NewGroupName		The new name to assign to the parameter group.
+	 *
+	 * @return true if the rename operation was successful; false otherwise.
+	 *
+	 * @see RenameMaterialParameterGroup
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API bool RenameMaterialFunctionParameterGroup(UMaterialFunctionInterface* MaterialFunction, const FName OldGroupName, const FName NewGroupName);
+
+	/**
 	*	Returns the path of the asset where the parameter originated, as well as true/false if it was found
 	*	@param	Material	The material or material instance you want to look up a parameter from
 	*	@param	ParameterName		The parameter name
