@@ -660,6 +660,50 @@ namespace GeometryCollection::Facades
 		AddSurface(MoveTemp(NarrowVerts), MoveTemp(Triangles), MoveTemp(Generator.Normals), MoveTemp(Colours));
 	}
 
+	void FRenderingFacade::AddFaces(const TArray<FVector3f>& InVertices, TArray<FIntVector>& InIndices, TArray<FLinearColor>& InColors)
+	{
+		check(!IsConst());
+		if(IsValid())
+		{
+			TArray<FVector3f> ExpandedVerts;
+			TArray<FVector3f> ExpandedNormals;
+			TArray<FLinearColor> ExpandedColors;
+			TArray<FIntVector> ExpandedIndices;
+
+			const int32 NumExpandedVerts = InIndices.Num() * 3;
+			ExpandedVerts.SetNumUninitialized(NumExpandedVerts);
+			ExpandedNormals.SetNumUninitialized(NumExpandedVerts);
+			ExpandedColors.SetNumUninitialized(NumExpandedVerts);
+			ExpandedIndices.SetNumUninitialized(InIndices.Num());
+
+			int32 VertexBase = 0;
+			for(int32 FaceIndex = 0; FaceIndex < InIndices.Num(); ++FaceIndex)
+			{
+				const FIntVector Face = InIndices[FaceIndex];
+				const FVector3f AB = InVertices[Face[1]] - InVertices[Face[0]];
+				const FVector3f AC = InVertices[Face[2]] - InVertices[Face[0]];
+				const FVector3f FaceNormal = FVector3f::CrossProduct(AB, AC).GetSafeNormal();
+
+				ExpandedVerts[VertexBase + 0] = InVertices[Face[0]];
+				ExpandedVerts[VertexBase + 1] = InVertices[Face[1]];
+				ExpandedVerts[VertexBase + 2] = InVertices[Face[2]];
+
+				ExpandedNormals[VertexBase + 0] = FaceNormal;
+				ExpandedNormals[VertexBase + 1] = FaceNormal;
+				ExpandedNormals[VertexBase + 2] = FaceNormal;
+
+				ExpandedColors[VertexBase + 0] = InColors[Face[0]];
+				ExpandedColors[VertexBase + 1] = InColors[Face[1]];
+				ExpandedColors[VertexBase + 2] = InColors[Face[2]];
+
+				ExpandedIndices[FaceIndex] = {VertexBase, VertexBase + 1, VertexBase + 2};
+				VertexBase += 3;
+			}
+
+			AddSurface(MoveTemp(ExpandedVerts), MoveTemp(ExpandedIndices), MoveTemp(ExpandedNormals), MoveTemp(ExpandedColors));
+		}
+	}
+
 }; // GeometryCollection::Facades
 
 

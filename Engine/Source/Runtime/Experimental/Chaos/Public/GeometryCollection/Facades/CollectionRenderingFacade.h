@@ -58,6 +58,9 @@ namespace GeometryCollection::Facades
 		/**Add a triangle to the rendering view.*/
 		CHAOS_API void AddTriangle(const Chaos::FTriangle& InTriangle);
 
+		/** Given a list of triangles, expand them to faces with face-normals */
+		CHAOS_API void AddFaces(const TArray<FVector3f>& InVertices, TArray<FIntVector>& InIndices, TArray<FLinearColor>& InColors);
+
 		/**Add a box to the rendering view.*/
 		CHAOS_API void AddBox(const FBox& InBox);
 		CHAOS_API void AddBox(const FVector3f& InMinVertex, const FVector3f& InMaxVertex);
