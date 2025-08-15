@@ -69,7 +69,7 @@ namespace Audio::Trace
 				}
 			}
 
-			return FString();
+			return InActiveSound.GetOwnerName();
 		}
 
 		FName GetOwnerActorIconName(const FActiveSound& InActiveSound)
