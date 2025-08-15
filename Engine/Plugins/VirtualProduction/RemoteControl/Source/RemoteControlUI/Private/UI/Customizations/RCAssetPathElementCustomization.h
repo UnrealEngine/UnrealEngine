@@ -13,6 +13,8 @@ class IPropertyHandle;
 
 class FRCAssetPathElementCustomization : public IPropertyTypeCustomization
 {
+	friend class SRCAssetPathSelectorButton;
+
 public:
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance(TSharedPtr<FRCSetAssetByPathBehaviorModelNew> InPathBehaviorModelNew);
@@ -26,22 +28,22 @@ public:
 
 private:
 	/** Called when the path change */
-	void OnPathChanged() const;
+	void OnPathChanged();
 
 	/** Returns if the CheckBox is checked or not */
 	ECheckBoxState IsChecked() const;
 
 	/** Callback called when you click on the CheckBox to enable/disable it */
-	void OnCheckStateChanged(ECheckBoxState InNewState) const;
+	void OnCheckStateChanged(ECheckBoxState InNewState);
 
 	/** Callback called when you click on the arrow button next to the entries to retrieve the path of the selected Asset */
-	FReply OnGetAssetFromSelectionClicked() const;
+	FReply OnGetAssetFromSelectionClicked();
 
 	/** Only lets you click the button if the path is empty. */
 	bool IsCreateControllerButtonEnabled() const;
 
 	/** Callback called when you click on the plus button next to the entries to create a controller associated with the current RC Input entry */
-	FReply OnCreateControllerButtonClicked() const;
+	FReply OnCreateControllerButtonClicked();
 
 	/** Retrieve the current widget switcher index */
 	int32 OnGetWidgetSwitcherIndex() const;
@@ -51,6 +53,14 @@ private:
 	FString GetSelectedAssetPath_ContentBrowser() const;
 
 	FString GetSelectedAssetPath_EntityList() const;
+
+	TSharedRef<SWidget> GetPathSelectorMenuContent();
+
+	void SetAssetPathFromContentBrowser();
+
+	void SetAssetPathFromEntityList();
+
+	void SetAssetFromPath(FString InPath);
 
 private:
 	TWeakPtr<FRCSetAssetByPathBehaviorModelNew> PathBehaviorModelNewWeak;
