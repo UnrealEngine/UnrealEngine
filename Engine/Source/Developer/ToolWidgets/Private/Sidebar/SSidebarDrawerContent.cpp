@@ -252,8 +252,8 @@ TArray<TSharedRef<ISidebarDrawerContent>> SSidebarDrawerContent::GetOrderedSecti
 
 void SSidebarDrawerContent::AddContentSlot(const TSharedRef<ISidebarDrawerContent>& InDrawerContent)
 {
-	SVerticalBox::FSlot::FSlotArguments& Slot = ContentBox->AddSlot()
-		.Padding(0.f, 0.f, 0.f, 2.f)
+	SVerticalBox::FScopedWidgetSlotArguments Slot = ContentBox->AddSlot();
+	Slot.Padding(0.f, 0.f, 0.f, 2.f)
 		[
 			SNew(SBox)
 			.Visibility(this, &SSidebarDrawerContent::GetSectionContentVisibility
