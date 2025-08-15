@@ -6485,7 +6485,7 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 
 	bIncrementallyModifiedDiagnostics = FParse::Param(CommandLine, TEXT("CookIncrementallyModifiedDiagnostics"));
 
-	bCookingDLCBaseGamePlugin = FParse::Param(CommandLine, TEXT("CookingDLCBaseGamePlugin"));
+	bCookingDLCBaseGamePlugin = FParse::Param(FCommandLine::Get(), TEXT("CookingDLCBaseGamePlugin"));
 }
 
 void UCookOnTheFlyServer::ParseCookFilters()
