@@ -1724,7 +1724,7 @@ void UUnrealEdEngine::edactHideSelectedStartup( UWorld* InWorld )
 		checkSlow( Actor->IsA(AActor::StaticClass()) );
 
 		// Set the actor to hide at editor startup, if it's not already set that way
-		if ( !FActorEditorUtils::IsABuilderBrush(Actor) && !Actor->IsHiddenEd() && !Actor->IsHiddenEdAtStartup() )
+		if ( !FActorEditorUtils::IsABuilderBrush(Actor) && !Actor->IsHiddenEdAtStartup() )
 		{
 			Actor->Modify();
 			Actor->bHiddenEd = true;
