@@ -12,7 +12,7 @@ namespace UE::StylusInput::RealTimeStylus
 		FRealTimeStylusPluginAsync(IStylusInputInstance* Instance, FGetWindowContextCallback&& GetWindowContext,
 		                           FUpdateTabletContextsCallback&& UpdateTabletContextsCallback, FUpdateStylusInfoCallback UpdateStylusInfoCallback,
 		                           IStylusInputEventHandler* EventHandler);
-		~FRealTimeStylusPluginAsync();
+		virtual ~FRealTimeStylusPluginAsync() override;
 
 		// IUnknown
 		virtual HRESULT QueryInterface(REFIID InterfaceID, void** InterfaceObject) override

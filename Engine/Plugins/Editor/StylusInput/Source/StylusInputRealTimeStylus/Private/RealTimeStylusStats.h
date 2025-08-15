@@ -11,30 +11,30 @@ namespace UE::StylusInput::RealTimeStylus
 	public:
 		void NewPacket()
 		{
-			const uint32 Timestamp = FPlatformTime::Cycles();
+			const uint64 Timestamp = FPlatformTime::Cycles64();
 
-			if (Latest - Earliest >= CyclesPerSecond)
+			if (LatestTimestamp - EarliestTimestamp >= CyclesPerSecond)
 			{
-				PacketsPerSecond = Earliest != Latest ? NumPackets / ((Latest - Earliest) / CyclesPerSecond) : 0.0f;
-				Earliest = Timestamp;
+				PacketsPerSecond = EarliestTimestamp != LatestTimestamp ? NumPackets / ((LatestTimestamp - EarliestTimestamp) / CyclesPerSecond) : 0.0f;
+				EarliestTimestamp = Timestamp;
 				NumPackets = -1;
 			}
 
-			Latest = Timestamp;
+			LatestTimestamp = Timestamp;
 			++NumPackets;
 		}
 
 		float GetPacketsPerSecond() const
 		{
-			const uint32 Timestamp = FPlatformTime::Cycles();
-			return Timestamp - Latest <= CyclesPerSecond ? PacketsPerSecond : 0.0f;
+			const uint64 Timestamp = FPlatformTime::Cycles64();
+			return Timestamp - LatestTimestamp <= CyclesPerSecond ? PacketsPerSecond : 0.0f;
 		}
 
 	private:
-		uint32 Earliest = 0;
-		uint32 Latest = 0;
+		uint64 EarliestTimestamp = 0;
+		uint64 LatestTimestamp = 0;
 		uint32 NumPackets = 0;
 		float PacketsPerSecond = 0.0f;
-		const double CyclesPerSecond = 1.0 / FPlatformTime::GetSecondsPerCycle();
+		const double CyclesPerSecond = 1.0 / FPlatformTime::GetSecondsPerCycle64();
 	};
 }

@@ -19,7 +19,7 @@
 
 #include <Windows/HideWindowsPlatformTypes.h>
 
-#define WTINFO_WORKAROUND_FOR_OUTPUT_BUFFER_SIZE_BUG 0
+#define WTINFO_WORKAROUND_FOR_OUTPUT_BUFFER_SIZE_BUG 1
 
 namespace UE::StylusInput::Wintab
 {
@@ -43,6 +43,8 @@ namespace UE::StylusInput::Wintab
 	class FWintabAPI
 	{
 	public:
+		static bool DriverIsAvailable();
+
 		static FName GetName();
 		static const FWintabAPI& GetInstance();
 
@@ -85,7 +87,7 @@ namespace UE::StylusInput::Wintab
 
 	inline float Fix32ToFloat(const FIX32 Value)
 	{
-		return static_cast<float>(HIWORD(Value)) + LOWORD(Value) / 65536.0f;
+		return Value * (1.0f / 65536.0f);
 	}
 
 #if WTINFO_WORKAROUND_FOR_OUTPUT_BUFFER_SIZE_BUG

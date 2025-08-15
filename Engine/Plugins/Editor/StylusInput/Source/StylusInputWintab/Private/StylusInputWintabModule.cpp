@@ -1,8 +1,9 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include <StylusInput.h>
+#include <StylusInputUtils.h>
 #include <Modules/ModuleManager.h>
 
+#include "WintabAPI.h"
 #include "WintabInterface.h"
 
 namespace UE::StylusInput::Wintab
@@ -19,10 +20,21 @@ namespace UE::StylusInput::Wintab
 
 	void FStylusInputWintabModule::StartupModule()
 	{
-		RegisteredInterface = FWintabInterface::Create();
-		if (RegisteredInterface)
+		if (FWintabAPI::DriverIsAvailable())
 		{
-			RegisterInterface(RegisteredInterface.Get());
+			RegisteredInterface = FWintabInterface::Create();
+			if (RegisteredInterface)
+			{
+				RegisterInterface(RegisteredInterface.Get());
+			}
+			else
+			{
+				UE_LOG(Private::LogStylusInput, Warning, TEXT("Wintab interface initialization failed."));
+			}
+		}
+		else
+		{
+			UE_LOG(Private::LogStylusInput, Log, TEXT("Wintab driver is not available; Wintab interface will be not be initialized."));
 		}
 	}
 

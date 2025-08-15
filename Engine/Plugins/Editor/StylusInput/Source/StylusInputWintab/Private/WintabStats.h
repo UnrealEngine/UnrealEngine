@@ -11,7 +11,7 @@ namespace UE::StylusInput::Wintab
 	public:
 		void NewPacket(uint32 SerialNumber)
 		{
-			const uint32 Timestamp = FPlatformTime::Cycles();
+			const uint64 Timestamp = FPlatformTime::Cycles64();
 
 			if (LatestTimestamp - EarliestTimestamp >= CyclesPerSecond)
 			{
@@ -34,7 +34,7 @@ namespace UE::StylusInput::Wintab
 
 		float GetPacketsPerSecond() const
 		{
-			const uint32 Timestamp = FPlatformTime::Cycles();
+			const uint64 Timestamp = FPlatformTime::Cycles64();
 			return Timestamp - LatestTimestamp <= CyclesPerSecond ? PacketsPerSecond : 0.0f;
 		}
 
@@ -49,13 +49,13 @@ namespace UE::StylusInput::Wintab
 		}
 
 	private:
-		uint32 EarliestTimestamp = 0;
-		uint32 LatestTimestamp = 0;
+		uint64 EarliestTimestamp = 0;
+		uint64 LatestTimestamp = 0;
 		uint32 LatestSerialNumber = -1;
 		uint32 NumPackets = 0;
 		uint32 NumInvalidPackets = 0;
 		uint32 NumLostPackets = 0;
 		float PacketsPerSecond = 0.0f;
-		const double CyclesPerSecond = 1.0 / FPlatformTime::GetSecondsPerCycle();
+		const double CyclesPerSecond = 1.0 / FPlatformTime::GetSecondsPerCycle64();
 	};
 }

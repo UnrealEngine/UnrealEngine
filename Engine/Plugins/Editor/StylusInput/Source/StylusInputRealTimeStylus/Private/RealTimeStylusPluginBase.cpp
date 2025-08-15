@@ -47,7 +47,7 @@ namespace UE::StylusInput::RealTimeStylus
 			bSuccess = false;
 		}
 
-		IInkRectangle* Rectangle = nullptr;
+		TComPtr<IInkRectangle> Rectangle = nullptr;
 		if (Succeeded(InkTablet.get_MaximumInputRectangle(&Rectangle), LOG_PREAMBLE))
 		{
 			long Top, Left, Bottom, Right;
@@ -474,7 +474,7 @@ namespace UE::StylusInput::RealTimeStylus
 
 	bool SetupTabletContext(IRealTimeStylus* RealTimeStylus, const FWindowContext& WindowContext, FTabletContext& TabletContext)
 	{
-		IInkTablet* InkTablet = nullptr;
+		TComPtr<IInkTablet> InkTablet = nullptr;
 
 		if (Failed(RealTimeStylus->GetTabletFromTabletContextId(TabletContext.ID, &InkTablet), LOG_PREAMBLE))
 		{

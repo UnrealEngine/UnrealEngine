@@ -12,7 +12,7 @@ namespace UE::StylusInput::RealTimeStylus
 		FRealTimeStylusPluginSync(IStylusInputInstance* Instance, FGetWindowContextCallback&& GetWindowContext,
 		                          FUpdateTabletContextsCallback&& UpdateTabletContextsCallback, FUpdateStylusInfoCallback UpdateStylusInfoCallback,
 		                          IStylusInputEventHandler* EventHandler);
-		~FRealTimeStylusPluginSync();
+		virtual ~FRealTimeStylusPluginSync() override;
 
 		HRESULT CreateFreeThreadMarshaler();
 

@@ -39,7 +39,7 @@ namespace UE::StylusInput::RealTimeStylus
 	protected:
 		FRealTimeStylusPluginBase(IStylusInputInstance* Instance, FGetWindowContextCallback&& GetWindowContextCallback,
 		                          FUpdateTabletContextsCallback&& UpdateTabletContextsCallback, FUpdateStylusInfoCallback&& UpdateStylusInfoCallback);
-		~FRealTimeStylusPluginBase() = default;
+		virtual ~FRealTimeStylusPluginBase() = default;
 
 		virtual FString GetName() const = 0;
 

@@ -22,7 +22,7 @@ namespace UE::StylusInput::Wintab
 			}
 			else
 			{
-				LogWarning(LOG_PREAMBLE, FString::Format(TEXT("Could not get DLL handle for {0}."), {DllName}));
+				LogError(LOG_PREAMBLE, FString::Format(TEXT("Could not get DLL handle for {0}."), {DllName}));
 			}
 			return DllHandle;
 		};
@@ -138,6 +138,22 @@ namespace UE::StylusInput::Wintab
 		{
 			FWindowsPlatformProcess::FreeDllHandle(DllHandle);
 		}
+	}
+
+	bool FWintabAPI::DriverIsAvailable()
+	{
+		if (void* Wintab32DllHandle = FWindowsPlatformProcess::GetDllHandle(TEXT("Wintab32.dll")))
+		{
+			if (FFuncWtInfo* WtInfo = static_cast<FFuncWtInfo*>(FWindowsPlatformProcess::GetDllExport(Wintab32DllHandle, TEXT("WTInfoW"))))
+			{
+				if (WtInfo(0, 0, nullptr) != 0)
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
 	}
 
 	FName FWintabAPI::GetName()
