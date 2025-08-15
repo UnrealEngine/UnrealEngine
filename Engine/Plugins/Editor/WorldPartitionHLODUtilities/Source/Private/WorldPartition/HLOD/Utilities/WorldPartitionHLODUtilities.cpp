@@ -20,6 +20,8 @@
 #include "WorldPartition/HLOD/Builders/HLODBuilderMeshSimplify.h"
 #include "WorldPartition/HLOD/Builders/HLODBuilderMeshApproximate.h"
 
+#include "WorldPartition/WorldPartitionHLODsBuilder.h"
+
 #include "AssetCompilingManager.h"
 #include "BodySetupEnums.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -740,7 +742,15 @@ uint32 FWorldPartitionHLODUtilities::BuildHLOD(AWorldPartitionHLOD* InHLODActor)
 	uint32 OldHLODHash = bIsDirty ? 0 : InHLODActor->GetHLODHash();
 	uint32 NewHLODHash = ComputeHLODHash(InHLODActor, HLODRelevantComponents);
 
-	if (OldHLODHash == NewHLODHash)
+	if (HLODBuildEvaluatorDelegate.IsBound())
+	{
+		bool bMustPerformBuild = HLODBuildEvaluatorDelegate.Execute(InHLODActor, OldHLODHash, NewHLODHash);
+		if (!bMustPerformBuild)
+		{
+			return OldHLODHash;
+		}
+	}
+	else if (OldHLODHash == NewHLODHash)
 	{
 		UE_LOG(LogHLODBuilder, Verbose, TEXT("HLOD actor \"%s\" doesn't need to be rebuilt."), *InHLODActor->GetActorLabel());
 		return OldHLODHash;
@@ -944,6 +954,11 @@ uint32 FWorldPartitionHLODUtilities::BuildHLOD(AWorldPartitionHLOD* InHLODActor)
 	InHLODActor->SetStat(FWorldPartitionHLODStats::BuildTimeTotalMilliseconds, TotalTimeMS);
 
 	return NewHLODHash;
+}
+
+void FWorldPartitionHLODUtilities::SetHLODBuildEvaluator(IWorldPartitionHLODUtilities::FHLODBuildEvaluator BuildEvaluatorDelegate)
+{
+	HLODBuildEvaluatorDelegate = BuildEvaluatorDelegate;
 }
 
 #endif

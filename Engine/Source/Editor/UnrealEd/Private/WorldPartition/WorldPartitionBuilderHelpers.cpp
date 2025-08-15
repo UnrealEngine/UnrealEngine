@@ -87,12 +87,36 @@ bool FSourceControlHelper::Checkout(UPackage* Package) const
 	return bCheckedOut;
 }
 
+bool FSourceControlHelper::Checkout(const FString& Filename) const
+{
+	bool bCheckedOut = PackageHelper.Checkout({ Filename });
+	if (bCheckedOut)
+	{
+		const bool bAdded = ModifiedFiles.Get(FBuilderModifiedFiles::EFileOperation::FileAdded).Contains(Filename);
+		if (!bAdded)
+		{
+			ModifiedFiles.Add(FBuilderModifiedFiles::EFileOperation::FileEdited, Filename);
+		}
+	}
+	return bCheckedOut;
+}
+
 bool FSourceControlHelper::Add(UPackage* Package) const 
 {
 	bool bAdded = PackageHelper.AddToSourceControl(Package);
 	if (bAdded)
 	{
 		ModifiedFiles.Add(FBuilderModifiedFiles::EFileOperation::FileAdded, GetFilename(Package));
+	}
+	return bAdded;
+}
+
+bool FSourceControlHelper::Add(const FString& Filename) const
+{
+	bool bAdded = PackageHelper.AddToSourceControl({ Filename });
+	if (bAdded)
+	{
+		ModifiedFiles.Add(FBuilderModifiedFiles::EFileOperation::FileAdded, Filename);
 	}
 	return bAdded;
 }
@@ -151,6 +175,50 @@ bool FSourceControlHelper::Save(UPackage* Package) const
 		if (!Add(Package))
 		{
 			UE_LOG(LogWorldPartitionBuilderSourceControlHelper, Error, TEXT("Error adding package %s to revision control."), *Package->GetName());
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool FSourceControlHelper::Copy(const FString& SrcFilePath, const FString& DstFilePath) const
+{
+	IPlatformFile& PlatformFile = IPlatformFile::GetPlatformPhysical();
+
+	// Check if the source file exists
+	if (!PlatformFile.FileExists(*SrcFilePath))
+	{
+		UE_LOG(LogWorldPartitionBuilderSourceControlHelper, Error, TEXT("Source file does not exist: %s"), *SrcFilePath);
+		return false;
+	}
+
+	// Check if destination file already exists
+	const bool bDstExists = PlatformFile.FileExists(*DstFilePath);
+
+	// If the destination exists, check it out from source control
+	if (bDstExists)
+	{
+		if (!Checkout(DstFilePath))
+		{
+			UE_LOG(LogWorldPartitionBuilderSourceControlHelper, Error, TEXT("Error checking out destination file %s."), *DstFilePath);
+			return false;
+		}
+	}
+
+	// Attempt to copy the file
+	if (!PlatformFile.CopyFile(*DstFilePath, *SrcFilePath))
+	{
+		UE_LOG(LogWorldPartitionBuilderSourceControlHelper, Error, TEXT("Error copying file from %s to %s."), *SrcFilePath, *DstFilePath);
+		return false;
+	}
+
+	// If the destination file didn’t exist before, add it to source control
+	if (!bDstExists)
+	{
+		if (!Add(DstFilePath))
+		{
+			UE_LOG(LogWorldPartitionBuilderSourceControlHelper, Error, TEXT("Error adding file %s to revision control."), *DstFilePath);
 			return false;
 		}
 	}

@@ -363,6 +363,15 @@ int32 FConcertSourceControlProxy::GetStateBranchIndex(const FString& BranchName)
 	return -1;
 }
 
+bool FConcertSourceControlProxy::GetStateBranchAtIndex(int32 BranchIndex, FString& OutBranchName) const
+{
+	if (ActualProvider)
+	{
+		return ActualProvider->GetStateBranchAtIndex(BranchIndex, OutBranchName);
+	}
+	return false;
+}
+
 ECommandResult::Type FConcertSourceControlProxy::GetState(const TArray<FString>& InFiles, TArray<TSharedRef<ISourceControlState, ESPMode::ThreadSafe>>& OutState, EStateCacheUsage::Type InStateCacheUsage)
 {
 	ECommandResult::Type Result = ECommandResult::Failed;

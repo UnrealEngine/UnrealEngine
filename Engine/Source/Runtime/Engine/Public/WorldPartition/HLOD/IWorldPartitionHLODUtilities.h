@@ -95,6 +95,21 @@ public:
 	 */
 	virtual UHLODBuilderSettings* CreateHLODBuilderSettings(UHLODLayer* InHLODLayer) = 0;
 
+	/**
+	 * HLOD build evaluator delegate
+	 * @param HLODActor			The HLOD actor to be rebuilt.
+	 * @param OldHash			The previously stored hash of the inputs to the HLOD build.
+	 * @param NewHash			The newly computed hash of the inputs to the HLOD build.
+	 * @return true if the HLOD build should be performed, false otherwise.
+	 */
+	DECLARE_DELEGATE_RetVal_ThreeParams(bool, FHLODBuildEvaluator, AWorldPartitionHLOD*, uint32, uint32);
+
+	/**
+	 * Provide a delegate that will be used to evaluate whether an HLOD build should be performed.
+	 * @param The evaluator delegate.
+	 */
+	virtual void SetHLODBuildEvaluator(FHLODBuildEvaluator BuildEvaluatorDelegate) = 0;
+
 
 	UE_DEPRECATED(5.2, "Use the overload that passes the DataLayersInstances via InCreationParams")
 	virtual TArray<AWorldPartitionHLOD*> CreateHLODActors(FHLODCreationContext& InCreationContext, const FHLODCreationParams& InCreationParams, const TArray<IStreamingGenerationContext::FActorInstance>& InActors, const TArray<const UDataLayerInstance*>& InDataLayerInstances)

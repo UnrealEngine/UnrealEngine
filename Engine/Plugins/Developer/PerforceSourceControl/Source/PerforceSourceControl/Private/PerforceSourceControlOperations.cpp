@@ -3466,11 +3466,23 @@ bool FPerforceDownloadFileWorker::Execute(FPerforceSourceControlCommand& InComma
 
 				if (InCommand.bCommandSuccessful)
 				{
-					const FString FinalTargetPath = TargetDirectory / FPaths::GetCleanFilename(TargetFilePath);
-					if (IFileManager::Get().Move(*FinalTargetPath, *TempFilePath) == false)
+					// To avoid Move() logging errors, first test if file exists
+					// This ensures we respect what's specified by the operation using ISourceControlOperation::ShouldLogErrors()
+					if (IFileManager::Get().FileExists(*TempFilePath))
+					{
+						const FString FinalTargetPath = TargetDirectory / FPaths::GetCleanFilename(TargetFilePath);
+						if (IFileManager::Get().Move(*FinalTargetPath, *TempFilePath) == false)
+						{
+							// Give error 
+							const FString ErrorMsg = FString::Printf(TEXT("Failed to move '%s' to '%s'"), *TempFilePath, *FinalTargetPath);
+							InCommand.ResultInfo.ErrorMessages.Add(FText::FromString(ErrorMsg));
+							InCommand.bCommandSuccessful = false;
+						}
+					}
+					else
 					{
 						// Give error 
-						const FString ErrorMsg = FString::Printf(TEXT("Failed to move '%s' to '%s'"), *TempFilePath, *FinalTargetPath);
+						const FString ErrorMsg = FString::Printf(TEXT("Failed to download '%s' to '%s'"), *TargetFilePath, *TempFilePath);
 						InCommand.ResultInfo.ErrorMessages.Add(FText::FromString(ErrorMsg));
 						InCommand.bCommandSuccessful = false;
 					}

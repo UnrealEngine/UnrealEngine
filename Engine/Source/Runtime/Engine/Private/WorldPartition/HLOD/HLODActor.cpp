@@ -43,6 +43,10 @@ static FAutoConsoleVariableRef CVarWorldPartitionHLODForceDisableShadows(
 	TEXT("Force disable CastShadow flag on World Partition HLOD actors"),
 	ECVF_Scalability);
 
+#if WITH_EDITOR
+const FName AWorldPartitionHLOD::NAME_HLODHash_AssetTag(TEXT("HLODActor_HLODHash"));
+#endif
+
 AWorldPartitionHLOD::AWorldPartitionHLOD(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, bRequireWarmup(false)
@@ -574,6 +578,16 @@ void AWorldPartitionHLOD::BuildHLOD(bool bForceBuild)
 	// This built data will be used by the cooking (it will convert it to level texture streaming built data).
 	// Use same quality level and feature level as FEditorBuildUtils::EditorBuildTextureStreaming
 	BuildActorTextureStreamingData(this, EMaterialQualityLevel::High, GMaxRHIFeatureLevel);
+}
+
+void AWorldPartitionHLOD::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
+{
+	Super::GetAssetRegistryTags(Context);
+
+	if (IsPackageExternal())
+	{
+		Context.AddTag(UObject::FAssetRegistryTag(NAME_HLODHash_AssetTag, LexToString(HLODHash), UObject::FAssetRegistryTag::TT_Hidden));
+	}
 }
 
 #endif // WITH_EDITOR

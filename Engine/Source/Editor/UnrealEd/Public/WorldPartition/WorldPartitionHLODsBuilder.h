@@ -67,6 +67,8 @@ protected:
 
 	void AllowExternalDataLayerInjection(const UWorld* InWorld, const UExternalDataLayerAsset* InExternalDataLayerAsset, bool& bOutAllowInjection);
 
+	bool EvaluateHLODBuildConditions(class AWorldPartitionHLOD* HLODActor, uint32 OldHash, uint32 NewHash);
+
 private:
 	UWorld* World;
 	class UWorldPartition* WorldPartition;
@@ -78,6 +80,7 @@ private:
 	bool bDistributedBuild;
 	bool bForceBuild;
 	bool bReportOnly;
+
 	FString BuildManifest;
 	int32 BuilderIdx;
 	int32 BuilderCount;
@@ -88,6 +91,9 @@ private:
 
 	FString DistributedBuildWorkingDir;
 	FString DistributedBuildManifest;
+
+	bool bReuseParentBranchHLODs;
+	FString ParentBranchHLODFileToCopy;
 	
 	FBuilderModifiedFiles ModifiedFiles;
 

@@ -1168,4 +1168,14 @@ int32 FPerforceSourceControlProvider::GetStateBranchIndex(const FString& BranchN
 	return StatusBranchNames.IndexOfByKey(BranchName);
 }
 
+bool FPerforceSourceControlProvider::GetStateBranchAtIndex(int32 BranchIndex, FString& OutBranchName) const
+{
+	if (StatusBranchNames.IsValidIndex(BranchIndex))
+	{
+		OutBranchName = StatusBranchNames[BranchIndex];
+		return !OutBranchName.IsEmpty();
+	}
+	return false;
+}
+
 #undef LOCTEXT_NAMESPACE

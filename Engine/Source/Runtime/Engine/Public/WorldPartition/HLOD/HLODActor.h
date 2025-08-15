@@ -12,6 +12,7 @@
 #include "WorldPartition/HLOD/IWorldPartitionHLODObject.h"
 
 #if WITH_EDITOR
+#include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectSaveContext.h"
 #endif // WITH_EDITOR
 
@@ -50,6 +51,8 @@ public:
 	// ~End IWorldPartitionHLODObject interface
 
 #if WITH_EDITOR
+	ENGINE_API static const FName NAME_HLODHash_AssetTag;
+
 	ENGINE_API void SetHLODComponents(const TArray<UActorComponent*>& InHLODComponents);
 
 	ENGINE_API void SetSourceActors(UWorldPartitionHLODSourceActors* InSourceActors);
@@ -121,6 +124,7 @@ protected:
 	virtual bool ShouldImport(FStringView ActorPropString, bool IsMovingLevel) override { return false; }
 	virtual bool IsLockLocation() const override { return true; }
 	virtual bool IsUserManaged() const override { return false; }
+	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 #endif
 	//~ End AActor Interface.
 
