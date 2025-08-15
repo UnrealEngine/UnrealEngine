@@ -274,11 +274,6 @@ public:
 	/** @return true if the details should spawn a Pin Viewer. */
 	UE_API virtual bool HasPinViewer() const;
 
-	/** @return true if the pin viewer's category should spawn a button to add new pins */
-	UE_API virtual bool CanCreatePinsFromPinViewer() const;
-
-	UE_API virtual void CreatePinFromPinViewer() {};
-
 	/** Returns pin custom details. Override if required. */
 	UE_API virtual TSharedPtr<IDetailsView> CustomizePinDetails(const UEdGraphPin& Pin) const;
 
@@ -305,9 +300,6 @@ public:
 
 	/** If a node has a static string pin, this function determines if it should construct an input text widget next to the pin or not. */
 	UE_API virtual bool CreateStaticStringPinWidget() const;
-
-	// Returns an array with all the PC_Types that can be created from the pin viewer
-	UE_API virtual TArray<FName> GetAllowedPinViewerCreationTypes() const;
 	
 	UPROPERTY()
 	FPostEditChangePropertyDelegate PostEditChangePropertyDelegate;

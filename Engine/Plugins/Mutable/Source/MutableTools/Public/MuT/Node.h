@@ -75,7 +75,6 @@ namespace mu
 			ImageVariation,
 			ImageNormalComposite,
 			ImageTransform,
-			ImageFromMaterialParameter,
 
 			Bool,
 			BoolConstant,
@@ -161,10 +160,6 @@ namespace mu
 			MaterialSwitch,
 			MaterialVariation,
 			MaterialParameter,
-			
-			ImageMaterialBreak,
-			ScalarMaterialBreak,
-			ColourMaterialBreak,
 
 			Count
 		};

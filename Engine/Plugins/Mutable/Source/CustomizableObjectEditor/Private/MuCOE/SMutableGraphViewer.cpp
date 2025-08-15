@@ -127,7 +127,6 @@ static const char* MutableNodeNames[] =
 	"ImageVariation",
 	"ImageNormalComposite",
 	"ImageTransform",
-	"ImageFromMaterialParameter",
 
 	"Bool",
 	"BoolConstant",
@@ -213,10 +212,6 @@ static const char* MutableNodeNames[] =
 	"MaterialSwitch",
 	"MaterialVariation",
 	"MaterialParameter",
-
-	"ImageMaterialBreak",
-	"ScalarMaterialBreak",
-	"ColorMaterialBreak",
 };
 
 static_assert(UE_ARRAY_COUNT(MutableNodeNames) == SIZE_T(mu::Node::EType::Count));

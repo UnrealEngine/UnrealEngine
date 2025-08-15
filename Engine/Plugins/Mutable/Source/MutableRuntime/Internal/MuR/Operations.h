@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MuR/ImageTypes.h"
+#include "MuR/Image.h"
 #include "MuR/Types.h"
 #include "MuR/SerialisationPrivate.h"
 #include "HAL/PlatformMath.h"
@@ -16,7 +16,6 @@
 
 namespace mu
 {
-	enum class EImageFormat : uint8;
 
     //!
     enum class EOpType : uint16
@@ -79,14 +78,6 @@ namespace mu
         IN_SWITCH,
 		ED_SWITCH,
 		MI_SWITCH,
-
-		//! Selects a parameter value from a Material
-		SC_MATERIAL_BREAK,
-		CO_MATERIAL_BREAK,
-		IM_MATERIAL_BREAK,
-
-		//! Converts a texture of a material parameter into a texture parameter to process it at runtime.
-		IM_PARAMETER_FROM_MATERIAL,
 
         //-----------------------------------------------------------------------------------------
         // Boolean operations
@@ -393,8 +384,6 @@ namespace mu
     {
         typedef ADDRESS_TYPE ADDRESS;
         typedef ADDRESS_TYPE CONSTANT_STRING_ADDRESS;
-        typedef ADDRESS_TYPE STRING_ADDRESS;
-		typedef ADDRESS_TYPE LIST_UINT32_ADDRESS;
 
         /** Arguments for every operation type. */
         struct BoolConstantArgs
@@ -440,16 +429,6 @@ namespace mu
 		struct ParameterArgs
 		{
 			ADDRESS variable;
-		};
-
-		struct MaterialParameterArgs
-		{
-			ADDRESS Variable;
-
-			LIST_UINT32_ADDRESS ScalarParameterNames;
-			LIST_UINT32_ADDRESS ColorParameterNames;
-			LIST_UINT32_ADDRESS ImageParameterNames;
-			LIST_UINT32_ADDRESS ImageParameterAddress;
 		};
 
 		struct MeshParameterArgs
@@ -1105,18 +1084,6 @@ namespace mu
 			/** Source mesh to retrieve the layout from. */
 			ADDRESS Mesh;
 			uint8 LayoutIndex;
-		};
-
-		struct MaterialBreakArgs
-		{
-			ADDRESS Material;
-			STRING_ADDRESS ParameterName;
-		};
-
-		struct MaterialBreakImageParameterArgs
-		{
-			ADDRESS MaterialParameter;
-			STRING_ADDRESS ParameterName;
 		};
     };
 

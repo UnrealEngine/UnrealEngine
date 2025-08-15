@@ -1593,103 +1593,105 @@ enum class ECustomizableObjectVersions : int32
 
 	RemovedUnnecessarySerializationVersioning,
 
-	AddTextureCompressionSettingCompilationInfo,
+		AddTextureCompressionSettingCompilationInfo,
 
-	RestructureConstantImageData,
+		RestructureConstantImageData,
 
-	RestructureConstantMeshData,
+		RestructureConstantMeshData,
 
-	RestructureRomData,
+		RestructureRomData,
 
-	RestructureRomDataRemovingRomHash,
+		RestructureRomDataRemovingRomHash,
 
-	ModifiedRomCompiledDataSerialization,
+		ModifiedRomCompiledDataSerialization,
 
-	ModelResourcesExtensionData,
+		ModelResourcesExtensionData,
 
-	LODsPerComponent,
+		LODsPerComponent,
 
-	LODsPerComponentTypeMismatch,
+		LODsPerComponentTypeMismatch,
 
-	ImageHiResLODsUseLODGroupInfo,
+		ImageHiResLODsUseLODGroupInfo,
 
-	MovedTableRowNoneGenerationToUnreal,
+		MovedTableRowNoneGenerationToUnreal,
 
-	RemoveObsoletMeshInterpolateAndGeometryOp,
+		RemoveObsoletMeshInterpolateAndGeometryOp,
 
-	RemoveObsoleteDataTypesFromEnum,
+		RemoveObsoleteDataTypesFromEnum,
 
-	ConvertModelResourcesToUObject,
+		ConvertModelResourcesToUObject,
 
-	RemoveObsoletImageGradientOp,
+		RemoveObsoletImageGradientOp,
 
-	MeshReferencesExtendedForCompilation,
+		MeshReferencesExtendedForCompilation,
 
-	RemoveObsoleteBoolOps,
+		RemoveObsoleteBoolOps,
 
-	AddOverlayMaterials,
+		AddOverlayMaterials,
 
-	PrefetchHighQualityMipMaps,
+		PrefetchHighQualityMipMaps,
 
-	AddedMeshParameterOp,
+		AddedMeshParameterOp,
 
-	AddedMeshParameterOpForDDCPollution,
+		AddedMeshParameterOpForDDCPollution,
 
-	ExtendedMeshParameterArgumentsWithLODAndSection,
-	
-	AddAssetUserDataEditor,
-	
-	MeshDataRomSplit,
+		ExtendedMeshParameterArgumentsWithLODAndSection,
 
-	MeshDataRomSplitBackout,
+		AddAssetUserDataEditor,
 
-	MovedLODSettingsToMeshComponentNode,
-	
-	AddedMeshPrepareLayoutOp,
+		MeshDataRomSplit,
 
-	AddedMeshIDToMeshParamOp,
+		MeshDataRomSplitBackout,
 
-	ClothMorphMeshMetadata,
+		MovedLODSettingsToMeshComponentNode,
 
-	AddedMeshIDToMeshParamOpBackout,
+		AddedMeshPrepareLayoutOp,
 
-	MeshDataRomSplitSerializationFix,
+		AddedMeshIDToMeshParamOp,
 
-	ReaddAddedMeshIDToMeshParamOp,
+		ClothMorphMeshMetadata,
 
-	AddConnectedChildObjectComponentsToPrepass,
+		AddedMeshIDToMeshParamOpBackout,
 
-	FixMeshReusalDueToLayouts,
+		MeshDataRomSplitSerializationFix,
 
-	IncorrectBonePoseMerging,
+		ReaddAddedMeshIDToMeshParamOp,
 
-	CoreParameterUObjects,
+		AddConnectedChildObjectComponentsToPrepass,
 
-	MoveMeshMetadataToOperation,
-	
-	MovePhysicsBodiesToRoms,
+		FixMeshReusalDueToLayouts,
 
-	SwitchOpCompactRepresentation,
+		IncorrectBonePoseMerging,
 
-	AddedBlockMasksToRuntimeLayouts,
+		CoreParameterUObjects,
 
-	StoreMipTailInASingleRom,
+		MoveMeshMetadataToOperation,
 
-	FixDDCCrashesAndLoadTimes,
+		MovePhysicsBodiesToRoms,
 
-	CompactBindingDataStructure,
+		SwitchOpCompactRepresentation,
 
-	MorphMeshParameters,
+		AddedBlockMasksToRuntimeLayouts,
 
-	MaterialParameter,
+		StoreMipTailInASingleRom,
 
-	AddLinearTosRGB,
+		FixDDCCrashesAndLoadTimes,
 
-	AddMaterialArgs,
+		CompactBindingDataStructure,
 
-	CacheReferenceTextureSize,
+		MorphMeshParameters,
 
-	MaterialBreak,
+		MaterialParameter,
+
+		AddLinearTosRGB,
+
+		AddMaterialArgs,
+
+		CacheReferenceTextureSize,
+
+		MaterialBreak,
+
+		BackoutMaterialBreak,
 
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion

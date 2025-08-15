@@ -8,6 +8,7 @@
 #include "MuR/ImagePrivate.h"
 #include "MuR/MutableMath.h"
 #include "MuR/MutableTrace.h"
+
 #include "ImageCore.h"
 
 namespace mu
@@ -72,14 +73,12 @@ namespace mu
 		// Remove non-persistent flags.
 		uint8 flags = Flags & ~IF_HAS_RELEVANCY_MAP;
 		Arch << flags;
-		Arch << LazyAddress;
 	}
 
 	void FImage::Unserialise(FInputArchive& Arch)
 	{
 		Arch >> DataStorage;
 		Arch >> Flags;
-		Arch >> LazyAddress;
 	}
 
 
@@ -617,12 +616,6 @@ namespace mu
 		 Rect.size[0] = Right - Left + 1;
 		 Rect.size[1] = Bottom - Top + 1;
 	 }
-
-
-	bool FImage::IsLazy() const
-	{
-		return LazyAddress != 0;
-	}
 
 
     //---------------------------------------------------------------------------------------------

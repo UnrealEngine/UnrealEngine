@@ -38,8 +38,6 @@
 #include "MuT/ASTOpImagePlainColor.h"
 #include "MuT/ASTOpImageDisplace.h"
 #include "MuT/ASTOpImageInvert.h"
-#include "MuT/ASTOpMaterialBreak.h"
-#include "MuT/ASTOpMaterialBreakImageParameter.h"
 #include "MuT/ASTOpMeshExtractLayoutBlocks.h"
 #include "MuT/ASTOpMeshFormat.h"
 #include "MuT/ASTOpMeshProject.h"
@@ -61,13 +59,11 @@
 #include "MuT/NodeImageConditional.h"
 #include "MuT/NodeImageConstant.h"
 #include "MuT/NodeImageFormat.h"
-#include "MuT/NodeImageFromMaterialParameter.h"
 #include "MuT/NodeImageInterpolate.h"
 #include "MuT/NodeImageInvert.h"
 #include "MuT/NodeImageLayer.h"
 #include "MuT/NodeImageLayerColour.h"
 #include "MuT/NodeImageLuminance.h"
-#include "MuT/NodeImageMaterialBreak.h"
 #include "MuT/NodeImageMipmap.h"
 #include "MuT/NodeImageMultiLayer.h"
 #include "MuT/NodeImageNormalComposite.h"
@@ -138,8 +134,6 @@ namespace mu
 		case Node::EType::ImageVariation: GenerateImage_Variation(Options, Result, static_cast<const NodeImageVariation*>(Node)); break;
 		case Node::EType::ImageNormalComposite: GenerateImage_NormalComposite(Options, Result, static_cast<const NodeImageNormalComposite*>(Node)); break;
 		case Node::EType::ImageTransform: GenerateImage_Transform(Options, Result, static_cast<const NodeImageTransform*>(Node)); break;
-		case Node::EType::ImageMaterialBreak: GenerateImage_MaterialBreak(Options, Result, static_cast<const NodeImageMaterialBreak*>(Node)); break;
-		case Node::EType::ImageFromMaterialParameter: GenerateImage_FromMaterialParameter(Options, Result, static_cast<const NodeImageFromMaterialParameter*>(Node)); break;
 		default: check(false);
 		}
 
@@ -1882,42 +1876,6 @@ namespace mu
 
 				return ImageOp;
 			});
-	}
-
-
-	void CodeGenerator::GenerateImage_MaterialBreak(const FImageGenerationOptions& InOptions, FImageGenerationResult& Result, const NodeImageMaterialBreak* Node)
-	{
-		Ptr<ASTOpMaterialBreak> MaterialOp = new ASTOpMaterialBreak();
-
-		// Set the parameter name that this break node will generate
-		MaterialOp->ParameterName = Node->ParameterName;
-
-		// Generate Material Source
-		FMaterialGenerationResult MaterialSourceResult;
-		FMaterialGenerationOptions MaterialSourceOptions;
-		// Temporary fix
-		MaterialSourceOptions.ComponentId = InOptions.ComponentId;
-		MaterialSourceOptions.LODIndex = InOptions.LODIndex;
-		MaterialSourceOptions.ImageLayoutStrategy = InOptions.ImageLayoutStrategy;
-		MaterialSourceOptions.RectSize = InOptions.RectSize;
-		MaterialSourceOptions.LayoutBlockId = InOptions.LayoutBlockId;
-		MaterialSourceOptions.LayoutToApply = InOptions.LayoutToApply;
-
-		GenerateMaterial(MaterialSourceOptions, MaterialSourceResult, Node->MaterialSource);
-		MaterialOp->Material = MaterialSourceResult.op;
-		MaterialOp->Type = EOpType::IM_MATERIAL_BREAK;
-
-		Result.op = MaterialOp;
-	}
-
-
-	void CodeGenerator::GenerateImage_FromMaterialParameter(const FImageGenerationOptions& InOptions, FImageGenerationResult& Result, const NodeImageFromMaterialParameter* InNode)
-	{
-		Ptr<ASTOpImageFromMaterialParameter> ImageOp = new ASTOpImageFromMaterialParameter();
-		ImageOp->MaterialParameter = InOptions.MaterialParameter;
-		ImageOp->ParameterName = InNode->ImageParameterName;
-
-		Result.op = ImageOp;
 	}
 
 

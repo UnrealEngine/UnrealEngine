@@ -2605,41 +2605,6 @@ namespace mu
 			break;
 		}
 
-		case EOpType::IM_PARAMETER_FROM_MATERIAL:
-		{
-			const OP::MaterialBreakImageParameterArgs Args = Program.GetOpArgs<OP::MaterialBreakImageParameterArgs>(Item.At);
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.MaterialParameter);
-
-			// Get material parameter from the array of parameters
-			TSharedPtr<FMaterial> Material = MakeShared<FMaterial>();
-			Material->Material = TStrongObjectPtr(Params->GetMaterialValue(Args.MaterialParameter, Index.Get()));
-
-			// Get the texture parameter name
-			check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
-			const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
-
-			// Get the parameter texture from the UMaterial
-			if (Material->Material)
-			{
-				UTexture* Texture;
-				bool bParameterFound = Material->Material->GetTextureParameterValue(FName(ParameterName), Texture);
-
-				if (bParameterFound && Texture)
-				{
-					check(ImageLOD < TNumericLimits<uint8>::Max() && ImageLOD >= 0);
-					check(ImageLOD + static_cast<int32>(Item.ExecutionOptions) < TNumericLimits<uint8>::Max());
-
-					const uint8 MipmapsToSkip = Item.ExecutionOptions + static_cast<uint8>(ImageLOD);
-
-					CodeRunner::FExternalResourceId FullId;
-					FullId.ImageParameter = Texture;
-					Issued = MakeShared<FImageExternalLoadTask>(Item, MipmapsToSkip, FullId);
-				}
-			}
-
-			break;
-		}
-
 		case EOpType::IM_REFERENCE:
 		{
 			OP::ResourceReferenceArgs Args = Model->GetPrivate()->Program.GetOpArgs<OP::ResourceReferenceArgs>(Item.At);
