@@ -136,25 +136,69 @@ namespace UE::Dataflow::Editor
 
 	void FVertexAttributePaintToolDetailCustomization::AddColorRampRow(IDetailCategoryBuilder& EditModeCategory) const
 	{
-		TSharedRef<SColorGradientEditor> GradientEditor = SNew(SColorGradientEditor)
-			.ViewMinInput(0.0f)
-			.ViewMaxInput(1.0f)
-			.ClampStopsToViewRange(true)
-			.DrawColorAndAlphaSeparate(false)
-			.IsEditingEnabled_Lambda([this]()
+		auto MakeColorRampWidget =
+			[](
+				EDataflowEditorToolColorMode ColorMode, 
+				FCurveOwnerInterface* CurveOwner,
+				TWeakObjectPtr<UDataflowEditorVertexAttributePaintToolProperties> ToolProperties
+				)
+			{
+				TSharedRef<SColorGradientEditor> GradientEditor = SNew(SColorGradientEditor)
+					.ViewMinInput(0.0f)
+					.ViewMaxInput(1.0f)
+					.ClampStopsToViewRange(true)
+					.DrawColorAndAlphaSeparate(false)
+					.IsEditingEnabled_Lambda([ToolProperties, ColorMode]()
+						{
+							// Only the ramp one is editable 
+							return ToolProperties.IsValid() && (ToolProperties->DisplayProperties.ColorMode == EDataflowEditorToolColorMode::Ramp);
+						})
+					.Visibility_Lambda([ToolProperties, ColorMode]()
+						{
+							return (ToolProperties.IsValid() && (ToolProperties->DisplayProperties.ColorMode == ColorMode))
+								? EVisibility::Visible
+								: EVisibility::Collapsed;
+						})
+					;
+				if (ToolProperties.IsValid())
 				{
-					return ToolProperties.IsValid() && (ToolProperties->DisplayProperties.ColorMode == EDataflowEditorToolColorMode::Ramp);
-				});
+					GradientEditor->SetCurveOwner(CurveOwner);
+				}
+				return GradientEditor;
+			};
+
 		if (ToolProperties.IsValid())
 		{
-			GradientEditor->SetCurveOwner(&ToolProperties->DisplayProperties.ColorRamp.ColorRamp);
-		}
+			TSharedRef<SColorGradientEditor> GreyScaleRampWidget =
+				MakeColorRampWidget(EDataflowEditorToolColorMode::Greyscale, &ToolProperties->DisplayProperties.GreyScaleColorRamp, ToolProperties);
 
-		EditModeCategory.AddCustomRow(LOCTEXT("ColorRampCategory", "Color Ramp"), false)
-		.WholeRowContent()
-		[
-			GradientEditor
-		];
+			TSharedRef<SColorGradientEditor> CustomRampWidget =
+				MakeColorRampWidget(EDataflowEditorToolColorMode::Ramp, &ToolProperties->DisplayProperties.ColorRamp.ColorRamp, ToolProperties);
+
+			TSharedRef<SColorGradientEditor> MaterialRampWidget =
+				MakeColorRampWidget(EDataflowEditorToolColorMode::FullMaterial, &ToolProperties->DisplayProperties.WhiteColorRamp, ToolProperties);
+
+			EditModeCategory.AddCustomRow(LOCTEXT("ColorRampCategory", "Color Ramp"), false)
+			.WholeRowContent()
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					GreyScaleRampWidget
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					CustomRampWidget
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					MaterialRampWidget
+				]
+			];
+		}
 	}
 
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////

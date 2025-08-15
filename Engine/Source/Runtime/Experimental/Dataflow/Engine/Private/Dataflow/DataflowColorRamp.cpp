@@ -47,6 +47,20 @@ FDataflowColorCurveOwner& FDataflowColorCurveOwner::operator=(const FDataflowCol
 	return *this;
 }
 
+void FDataflowColorCurveOwner::SetColorAtTime(float Time, const FLinearColor& Color, bool bOnlyRBG)
+{
+	if (ensure(Curves.Num() == 4))
+	{
+		Curves[0].CurveToEdit->AddKey(Time, Color.R);
+		Curves[1].CurveToEdit->AddKey(Time, Color.G);
+		Curves[2].CurveToEdit->AddKey(Time, Color.B);
+		if (!bOnlyRBG)
+		{
+			Curves[3].CurveToEdit->AddKey(Time, Color.A);
+		}
+	}
+}
+
 TArray<FRichCurveEditInfoConst> FDataflowColorCurveOwner::GetCurves() const
 {
 	return ConstCurves;

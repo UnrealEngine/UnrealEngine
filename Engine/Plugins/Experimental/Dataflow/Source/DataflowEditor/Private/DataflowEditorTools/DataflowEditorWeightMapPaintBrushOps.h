@@ -153,6 +153,12 @@ public:
 		const TArray<int32>& Vertices,
 		TArray<double>& NewAttributesOut) override;
 
+	static void ApplyStampByVerticesStatic(
+		const FDynamicMesh3* Mesh,
+		const FSculptBrushStamp& Stamp,
+		const TArray<int32>& Vertices,
+		TArray<double>& NewAttributesOut,
+		bool bApplyRadiusLimit);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -194,7 +200,12 @@ public:
 		const TArray<int32>& Vertices,
 		TArray<double>& NewAttributesOut) override;
 
-private:
-	// share the code with SmoothBrush when EditOperation is Relax
-	FDataflowWeightMapSmoothBrushOp SmoothBrush;
+	static void ApplyStampByVerticesStatic(
+		const FDynamicMesh3* Mesh,
+		const FSculptBrushStamp& Stamp,
+		const TArray<int32>& Vertices,
+		TArray<double>& NewAttributesOut,
+		EDataflowEditorToolEditOperation EditOperation,
+		const double ToolValue,
+		bool bApplyRadiusLimit);
 };

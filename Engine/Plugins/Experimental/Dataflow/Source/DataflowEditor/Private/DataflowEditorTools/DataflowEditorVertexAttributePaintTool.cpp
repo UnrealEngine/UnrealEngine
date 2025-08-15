@@ -263,6 +263,13 @@ UDataflowEditorVertexAttributePaintToolProperties::UDataflowEditorVertexAttribut
 	{
 		CreateDefaultColorRamp();
 	}
+
+	constexpr bool bOnlyRGB = true;
+	DisplayProperties.GreyScaleColorRamp.SetColorAtTime(0.0f, FLinearColor::Black, bOnlyRGB);
+	DisplayProperties.GreyScaleColorRamp.SetColorAtTime(1.0f, FLinearColor::White, bOnlyRGB);
+
+	DisplayProperties.WhiteColorRamp.SetColorAtTime(0.0f, FLinearColor::White, bOnlyRGB);
+	DisplayProperties.WhiteColorRamp.SetColorAtTime(1.0f, FLinearColor::White, bOnlyRGB);
 }
 
 void UDataflowEditorVertexAttributePaintToolProperties::CreateDefaultColorRamp()
@@ -285,9 +292,7 @@ void UDataflowEditorVertexAttributePaintToolProperties::CreateDefaultColorRamp()
 	for (int32 Index = 0; Index < NumColors; ++Index)
 	{
 		const float Time = (float)Index / ((float)NumColors - 1.f);
-		Ramp.GetCurves()[0].CurveToEdit->AddKey(Time, HeatMapColors[Index].R);
-		Ramp.GetCurves()[1].CurveToEdit->AddKey(Time, HeatMapColors[Index].G);
-		Ramp.GetCurves()[2].CurveToEdit->AddKey(Time, HeatMapColors[Index].B);
+		Ramp.SetColorAtTime(Time, HeatMapColors[Index], /*bOnlyRGB*/true);
 	}
 	Ramp.GetCurves()[3].CurveToEdit->AddKey(0.f, 1.f); // single alpha  value
 }
@@ -441,7 +446,7 @@ void FDataflowEditorVertexAttributePaintToolData::Shutdown()
 
 void FDataflowEditorVertexAttributePaintToolData::BeginChange(UDynamicMeshComponent* Component)
 {
-	check(ActiveWeightEditChangeTracker == nullptr);
+	ensure(ActiveWeightEditChangeTracker == nullptr);
 	if (Component)
 	{
 		ActiveWeightEditChangeTracker = MakeUnique<UE::Geometry::FDynamicMeshChangeTracker>(Component->GetMesh());
@@ -451,9 +456,7 @@ void FDataflowEditorVertexAttributePaintToolData::BeginChange(UDynamicMeshCompon
 
 TUniquePtr<UE::DataflowEditorVertexAttributePaintTool::Private::FMeshChange> FDataflowEditorVertexAttributePaintToolData::EndChange(UDynamicMeshComponent* Component)
 {
-	check(ActiveWeightEditChangeTracker);
-
-	if (ActiveWeightEditChangeTracker && Component)
+	if (ensure(ActiveWeightEditChangeTracker) && Component)
 	{
 		using namespace UE::DataflowEditorVertexAttributePaintTool;
 		TUniquePtr<UE::Geometry::FDynamicMeshChange> EditResult = ActiveWeightEditChangeTracker->EndChange();
@@ -467,9 +470,7 @@ TUniquePtr<UE::DataflowEditorVertexAttributePaintTool::Private::FMeshChange> FDa
 
 void FDataflowEditorVertexAttributePaintToolData::CancelChange()
 {
-	check(ActiveWeightEditChangeTracker);
-
-	if (ActiveWeightEditChangeTracker)
+	if (ensure(ActiveWeightEditChangeTracker))
 	{
 		ActiveWeightEditChangeTracker->EndChange();
 		ActiveWeightEditChangeTracker = nullptr;
@@ -1553,49 +1554,25 @@ void UDataflowEditorVertexAttributePaintTool::ApplyValueToSelection(EDataflowEdi
 		return;
 	}
 
-	TArray<int32> SelectVertices = UDataflowEditorVertexAttributePaintTool::GetSelectedVertices();
-	if (SelectVertices.IsEmpty())
+	VertexROI = UDataflowEditorVertexAttributePaintTool::GetSelectedVertices();
+	if (VertexROI.IsEmpty())
 	{
 		return;
 	}
 
 	BeginChange();
 
-	auto UpdateAttributeValue = 
-		[Operation, InValue](UE::Geometry::FDynamicMeshWeightAttribute& AttributeMap, int32 AttributeIndex) -> double
-		{
-			float CurrentValue;
-			AttributeMap.GetValue(AttributeIndex, &CurrentValue);
-			float NewValue = CurrentValue;
-			switch (Operation)
-			{
-			case EDataflowEditorToolEditOperation::Add:
-				NewValue = (CurrentValue + InValue);
-				break;
-			case EDataflowEditorToolEditOperation::Replace:
-				NewValue = InValue;
-				break;
-			case EDataflowEditorToolEditOperation::Multiply:
-				NewValue = (CurrentValue * InValue);;
-				break;
-			case EDataflowEditorToolEditOperation::Invert:
-				NewValue = (1.0f - CurrentValue);
-				break;
-			case EDataflowEditorToolEditOperation::Relax:
-				// we should not reach there since the relax operation should be handled by FDataflowWeightMapSmoothBrushOp
-				ensure(false);
-				break;
-			}
-			return FMath::Clamp(NewValue, 0.f, 1.f);
-		};
-
-	for (int32 VertexIdx : SelectVertices)
+	if (FDynamicMesh3* Mesh = GetSculptMesh())
 	{
-		VertexData.SetValue(VertexIdx, UpdateAttributeValue);
+		ROIWeightValueBuffer.SetNum(VertexROI.Num(), EAllowShrinking::No);
+		SyncWeightBufferWithMesh(Mesh);
+
+		FDataflowVertexAttributePaintBrushOp::ApplyStampByVerticesStatic(
+			Mesh, CurrentStamp, VertexROI, ROIWeightValueBuffer, 
+			Operation, InValue, /*bApplyRadiusLimit*/false);
+
+		SyncMeshWithWeightBuffer(Mesh);
 	}
-	
-	// TODO(ccaillaud) - make it work with the relax option - brush should be available other than through the general interface
-	//SmoothBrushOpProperties
 
 	// update colors
 	UpdateVertexColorOverlay();
@@ -2286,6 +2263,9 @@ void UDataflowEditorVertexAttributePaintTool::SetColorMode(EDataflowEditorToolCo
 		ToolProperties->SaveConfig();
 		UpdateVertexColorOverlay();
 		GetToolManager()->PostInvalidation();
+
+		FPropertyChangedEvent ColorModePropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolDisplayProperties, ColorMode)));
+		ToolProperties->PostEditChangeProperty(ColorModePropertyChangedEvent);
 	}
 }
 

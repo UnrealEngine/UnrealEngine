@@ -183,6 +183,10 @@ struct FDataflowEditorVertexAttributePaintToolDisplayProperties
 	// Color ramp to use when the color mode is set to "Ramp"
 	UPROPERTY()
 	FDataflowColorRamp ColorRamp;
+
+	// Used by UI customization 
+	FDataflowColorCurveOwner GreyScaleColorRamp;
+	FDataflowColorCurveOwner WhiteColorRamp;
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

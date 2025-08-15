@@ -20,6 +20,8 @@ public:
 	FDataflowColorCurveOwner(FDataflowColorCurveOwner&& Other) = delete;
 	FDataflowColorCurveOwner& operator=(FDataflowColorCurveOwner&& Other) = delete;
 
+	DATAFLOWENGINE_API void SetColorAtTime(float Time, const FLinearColor& Color, bool bOnlyRBG);
+
 	DATAFLOWENGINE_API bool IsEmpty() const;
 
 	/** implemenmt all the necessary virtual function from FCurveOwnerInterface */
