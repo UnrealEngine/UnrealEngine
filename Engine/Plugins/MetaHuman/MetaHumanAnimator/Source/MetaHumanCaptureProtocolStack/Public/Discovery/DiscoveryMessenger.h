@@ -13,12 +13,14 @@
 
 #define UE_API METAHUMANCAPTUREPROTOCOLSTACK_API
 
-class FDiscoveryMessenger final
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module")FDiscoveryMessenger final
 {
 public:
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
     DECLARE_DELEGATE_OneParam(FOnResponseArrived, FDiscoveryResponse InResponse);
     DECLARE_DELEGATE_OneParam(FOnNotifyArrived, FDiscoveryNotify InResponse);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
     UE_API FDiscoveryMessenger();
     UE_API ~FDiscoveryMessenger();

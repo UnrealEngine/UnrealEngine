@@ -4,11 +4,13 @@
 
 #include "Containers/UnrealString.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 #include "Error/Result.h"
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #define UE_API METAHUMANCAPTUREPROTOCOLSTACK_API
 
-class FCaptureProtocolError
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module")FCaptureProtocolError
 {
 public:
 
@@ -30,9 +32,17 @@ private:
 	int32 Code;
 };
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 template <typename ValueType>
 using TProtocolResult = TResult<ValueType, FCaptureProtocolError>;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-#define CPS_CHECK_VOID_RESULT(Function) if (TProtocolResult<void> Result = Function; Result.IsError()) { return Result.ClaimError(); }
+#define CPS_CHECK_VOID_RESULT(Function)                        \
+if (TProtocolResult<void> Result = Function; Result.IsError()) \
+{                                                              \
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS                        \
+	return Result.ClaimError();                                \
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS                         \
+}
 
 #undef UE_API

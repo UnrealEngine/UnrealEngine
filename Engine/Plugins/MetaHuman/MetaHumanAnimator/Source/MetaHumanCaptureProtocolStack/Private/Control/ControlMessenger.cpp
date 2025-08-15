@@ -39,7 +39,9 @@ bool FKeepAliveCounter::HasReached(uint16 InBound)
 	return false;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 const TCHAR* FControlMessenger::HandshakeSessionId = TEXT("handshake");
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 FControlMessenger::FControlMessenger()
     : SessionId(HandshakeSessionId)
 	, AsyncRequestRunner(TQueueRunner<FAsyncRequestDelegate>::FOnProcess::CreateRaw(this, &FControlMessenger::OnAsyncRequestProcess))
@@ -52,13 +54,17 @@ FControlMessenger::~FControlMessenger()
     Stop();
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FControlMessenger::RegisterUpdateHandler(FString InAddressPath, FControlUpdate::FOnUpdateMessage InUpdateHandler)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
     FScopeLock Lock(&UpdatesMutex);
     UpdateHandlers.Emplace(MoveTemp(InAddressPath), MoveTemp(InUpdateHandler));
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FControlMessenger::RegisterDisconnectHandler(FOnDisconnect InOnDisconnectHandler)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	OnDisconnectHandler = MoveTemp(InOnDisconnectHandler);
 }
@@ -68,9 +74,7 @@ TProtocolResult<void> FControlMessenger::Start(const FString& InServerIp, const 
 	if (!Communication.IsRunning())
 	{
 		CPS_CHECK_VOID_RESULT(Communication.Init());
-
 		Communication.SetReceiveHandler(FControlCommunication::FOnPacketReceived::CreateRaw(this, &FControlMessenger::MessageHandler));
-
 		CPS_CHECK_VOID_RESULT(Communication.Start(InServerIp, InServerPort));
 	}
 
@@ -79,8 +83,8 @@ TProtocolResult<void> FControlMessenger::Start(const FString& InServerIp, const 
 
 TProtocolResult<void> FControlMessenger::Stop()
 {
-	if (Communication.IsRunning()) {
-
+	if (Communication.IsRunning())
+	{
 		CPS_CHECK_VOID_RESULT(Communication.Stop());
 
 		if (KeepAliveTimer.IsValid())
@@ -94,18 +98,23 @@ TProtocolResult<void> FControlMessenger::Stop()
 
 TProtocolResult<void> FControlMessenger::StartSession()
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
     TProtocolResult<FStartSessionResponse> Response = SendRequest(FStartSessionRequest());
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
     if (Response.IsError())
     {
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         return FCaptureProtocolError(TEXT("Response for Start Session Request is invalid."));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
 
     FScopeLock Lock(&SessionIdMutex);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
     if (SessionId != Response.GetResult().GetSessionId())
     {
         SessionId = Response.GetResult().GetSessionId();
-
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
         if (KeepAliveTimer.IsValid())
         {
             StopKeepAliveTimer();
@@ -117,10 +126,12 @@ TProtocolResult<void> FControlMessenger::StartSession()
     return ResultOk;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 TProtocolResult<FGetServerInformationResponse> FControlMessenger::GetServerInformation()
 {
     return SendRequest(FGetServerInformationRequest());
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FControlMessenger::SendPacket(FControlPacket InPacket)
 {
@@ -129,8 +140,10 @@ void FControlMessenger::SendPacket(FControlPacket InPacket)
 
 void FControlMessenger::KeepAlive()
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	SendAsyncRequest(FKeepAliveRequest(), 
 					 FOnControlResponse<FKeepAliveRequest>::CreateLambda([this](TProtocolResult<FKeepAliveResponse> InResult)
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		if (InResult.IsError())
 		{
@@ -159,8 +172,8 @@ void FControlMessenger::KeepAlive()
 
 void FControlMessenger::MessageHandler(FControlPacket InPacket)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
     TProtocolResult<FControlMessage> DeserializeResult = FControlMessage::Deserialize(InPacket);
-
     if (DeserializeResult.IsError())
     {
         FCaptureProtocolError DeserializeError = DeserializeResult.ClaimError();
@@ -211,7 +224,6 @@ void FControlMessenger::MessageHandler(FControlPacket InPacket)
             }
 
             TSharedPtr<FControlUpdate> Update = UpdateCreateResult.ClaimResult();
-
             TProtocolResult<void> ParseResult = Update->Parse(Message.GetBody());
             if (ParseResult.IsError())
             {
@@ -229,6 +241,7 @@ void FControlMessenger::MessageHandler(FControlPacket InPacket)
         UE_LOG(LogCPSControlMessenger, Error, TEXT("Invalid message arrived"));
         return;
     }
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 uint32 FControlMessenger::GenerateTransactionId() const
@@ -257,7 +270,9 @@ void FControlMessenger::StopKeepAliveTimer()
 	FCPSTimerManager::Get().RemoveTimer(KeepAliveTimer);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FControlMessenger::OnAsyncRequestProcess(FAsyncRequestDelegate InAsyncDelegate)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	InAsyncDelegate.ExecuteIfBound();
 }

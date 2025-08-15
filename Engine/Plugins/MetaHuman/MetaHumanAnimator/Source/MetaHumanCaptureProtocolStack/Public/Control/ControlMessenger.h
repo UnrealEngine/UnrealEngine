@@ -35,12 +35,14 @@ private:
 	std::atomic<uint16> Counter;
 };
 
-class FControlMessenger final
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module")FControlMessenger final
 {
 public:
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
     template<class RequestType>
     using FOnControlResponse = TDelegate<void(TProtocolResult<typename RequestType::ResponseType> InResult)>;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	DECLARE_DELEGATE_OneParam(FOnDisconnect, const FString& InCause);
 
@@ -51,14 +53,18 @@ public:
     UE_API FControlMessenger();
     UE_API ~FControlMessenger();
     
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
     UE_API void RegisterUpdateHandler(FString InAddressPath, FControlUpdate::FOnUpdateMessage InUpdateHandler);
 	UE_API void RegisterDisconnectHandler(FOnDisconnect InOnDisconnectHandler);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UE_API TProtocolResult<void> Start(const FString& InServerIp, const uint16 InServerPort);
 	UE_API TProtocolResult<void> Stop();
 
 	UE_API TProtocolResult<void> StartSession();
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
     UE_API TProtocolResult<FGetServerInformationResponse> GetServerInformation();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
     template<class RequestType>
 	TProtocolResult<typename RequestType::ResponseType> SendRequest(RequestType InRequest)
@@ -138,6 +144,7 @@ public:
         return Response;
     }
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
     template<class RequestType>
     void SendAsyncRequest(RequestType InRequest, FOnControlResponse<RequestType> InOnResponse)
     {
@@ -148,12 +155,14 @@ public:
 			OnResponse.ExecuteIfBound(MoveTemp(Result));
 		}));
     }
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 private:
 	DECLARE_DELEGATE(FAsyncRequestDelegate)
 
     struct FRequestContext
     {
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         FRequestContext(FControlMessage InRequest, TPromise<TProtocolResult<FControlMessage>> InPromise)
             : Request(MoveTemp(InRequest))
             , Promise(MoveTemp(InPromise))
@@ -161,8 +170,8 @@ private:
         }
 
         FControlMessage Request;
-
         TPromise<TProtocolResult<FControlMessage>> Promise;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     };
 
     UE_API void SendPacket(FControlPacket InPacket);
@@ -186,7 +195,9 @@ private:
     TMap<uint32, TUniquePtr<FRequestContext>> RequestContexts;
 
     FCriticalSection UpdatesMutex;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
     TMap<FString, FControlUpdate::FOnUpdateMessage> UpdateHandlers;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FTSTicker::FDelegateHandle KeepAliveTimer;
 	FKeepAliveCounter KeepAliveFailures;

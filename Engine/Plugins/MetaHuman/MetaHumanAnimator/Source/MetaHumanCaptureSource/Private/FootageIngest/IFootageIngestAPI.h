@@ -5,7 +5,9 @@
 #include "MetaHumanTakeData.h"
 
 #include "Utils/CommandHandler.h"
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 #include "Error/Result.h"
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #include "Async/EventSourceUtils.h"
 #include "MetaHumanCaptureEvents.h"
 #include "MetaHumanCaptureError.h"

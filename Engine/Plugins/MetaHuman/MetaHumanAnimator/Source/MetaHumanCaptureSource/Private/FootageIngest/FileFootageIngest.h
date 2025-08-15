@@ -5,7 +5,9 @@
 #include "FootageIngest.h"
 
 #include "MetaHumanCaptureError.h"
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 #include "Error/Result.h"
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #include "Async/Task.h"
 #include "Utils/IngestAssetCreator.h"
 #include "Async/StopToken.h"

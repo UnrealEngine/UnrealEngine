@@ -5,7 +5,13 @@
 
 const TArray<uint8> FExportHeader::Header = { 'C', 'P', 'S', 'E', 'X', 'P', 'O', 'R', 'T', '\0' };
 
-#define CPS_CHECK_RESULT_RET_ERROR(Result) if (Result.IsError()) { return Result.ClaimError(); }
+#define CPS_CHECK_RESULT_RET_ERROR(Result) \
+if (Result.IsError())                      \
+{                                          \
+PRAGMA_DISABLE_DEPRECATION_WARNINGS        \
+	return Result.ClaimError();            \
+PRAGMA_ENABLE_DEPRECATION_WARNINGS         \
+}
 
 FExportHeader::FExportHeader(uint16 InVersion, uint32 InTransactionId)
 	: Version(InVersion)
@@ -24,7 +30,9 @@ TProtocolResult<FExportHeader> FExportHeader::Deserialize(ITcpSocketReader& InRe
 
 	if (FMemory::Memcmp(HeaderData.GetData(), Header.GetData(), Header.Num()) != 0)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return FCaptureProtocolError(TEXT("Header doesn't match"));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	TProtocolResult<TArray<uint8>> VersionResult = InReader.ReceiveMessage(sizeof(ExportHeader.Version), InactivityTimeoutMs);

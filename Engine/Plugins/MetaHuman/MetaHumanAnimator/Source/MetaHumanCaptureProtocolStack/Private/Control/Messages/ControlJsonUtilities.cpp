@@ -26,7 +26,9 @@ TProtocolResult<void> FJsonUtility::ParseString(const TSharedPtr<FJsonObject>& I
 {
     if (!InBody->TryGetStringField(InFieldName, OutFieldValue))
     {
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         return FCaptureProtocolError(TEXT("Failed to parse key: ") + InFieldName);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
 
     return ResultOk;
@@ -36,7 +38,9 @@ TProtocolResult<void> FJsonUtility::ParseBool(const TSharedPtr<FJsonObject>& InB
 {
     if (!InBody->TryGetBoolField(InFieldName, OutFieldValue))
     {
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         return FCaptureProtocolError(TEXT("Failed to parse key: ") + InFieldName);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
 
     return ResultOk;
@@ -46,7 +50,9 @@ TProtocolResult<void> FJsonUtility::ParseObject(const TSharedPtr<FJsonObject>& I
 {
     if (!InBody->TryGetObjectField(InFieldName, OutFieldValue))
     {
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         return FCaptureProtocolError(TEXT("Failed to parse key: ") + InFieldName);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
 
     return ResultOk;
@@ -56,7 +62,9 @@ TProtocolResult<void> FJsonUtility::ParseArray(const TSharedPtr<FJsonObject>& In
 {
     if (!InBody->TryGetArrayField(InFieldName, OutFieldValue))
     {
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         return FCaptureProtocolError(TEXT("Failed to parse key: ") + InFieldName);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
 
     return ResultOk;

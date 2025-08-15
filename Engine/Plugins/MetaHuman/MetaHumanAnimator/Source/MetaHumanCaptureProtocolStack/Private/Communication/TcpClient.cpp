@@ -16,7 +16,9 @@ TProtocolResult<void> FTcpClient::Init()
 {
     if (bRunning)
     {
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         return FCaptureProtocolError(TEXT("Can't initialize the client while running."));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
 
     // Prepare socket
@@ -29,7 +31,9 @@ TProtocolResult<void> FTcpClient::Init()
 
 	if (!RawSocket)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return FCaptureProtocolError(TEXT("Failed to create a client socket"));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	// Wrapping the socket in UniquePtr
@@ -43,7 +47,9 @@ TProtocolResult<void> FTcpClient::Start(const FString& InServerAddress)
 {
     if (bRunning)
     {
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         return FCaptureProtocolError(TEXT("The client is already started"));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
 
     FIPv4Endpoint Endpoint;
@@ -64,7 +70,9 @@ TProtocolResult<void> FTcpClient::Start(const FString& InServerAddress)
 
     if (!IsConnected)
     {
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         return FCaptureProtocolError(TEXT("Failed to connect the client"));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
 
     bRunning = true;
@@ -76,7 +84,9 @@ TProtocolResult<void> FTcpClient::Stop()
 {
     if (!bRunning)
     {
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         return FCaptureProtocolError(TEXT("The client is already stopped"));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
 
     TcpSocket->Shutdown(ESocketShutdownMode::ReadWrite);
@@ -97,7 +107,9 @@ TProtocolResult<void> FTcpClient::SendMessage(const TArray<uint8>& InPayload)
 {
     if (!TcpSocket)
     {
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         return FCaptureProtocolError(TEXT("Invalid TCP socket"));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
 
 	int32 TotalSent = 0;
@@ -107,7 +119,9 @@ TProtocolResult<void> FTcpClient::SendMessage(const TArray<uint8>& InPayload)
 		bool Result = TcpSocket->Send(InPayload.GetData() + TotalSent, InPayload.Num() - TotalSent, Sent);
 		if (!Result)
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			return FCaptureProtocolError(TEXT("Failed to send the data"));
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		TotalSent += Sent;
@@ -120,7 +134,9 @@ TProtocolResult<TArray<uint8>> FTcpClient::ReceiveMessage(const uint64 InSize, c
 {
     if (!TcpSocket)
     {
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         return FCaptureProtocolError(TEXT("Invalid TCP socket"));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
 
 	TArray<uint8> ReadData;
@@ -135,12 +151,16 @@ TProtocolResult<TArray<uint8>> FTcpClient::ReceiveMessage(const uint64 InSize, c
 
 		if (!TcpSocket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromMilliseconds(InWaitTimeoutMs)))
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			return FCaptureProtocolError(TEXT("Timeout has expired"), TimeoutError);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		if (!TcpSocket->HasPendingData(PendingSize))
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			return FCaptureProtocolError(TEXT("Host has been disconnected"), DisconnectedError);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		int32 Size = FMath::Min(LeftToRead, PendingSize);
@@ -148,12 +168,16 @@ TProtocolResult<TArray<uint8>> FTcpClient::ReceiveMessage(const uint64 InSize, c
 		const uint32 Offset = InSize - LeftToRead;
 		if (!TcpSocket->Recv(ReadData.GetData() + Offset, Size, ReadSize))
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			return FCaptureProtocolError(TEXT("Failed to read the data from the TCP socket"));
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		if (PendingSize == 0 && ReadSize == 0)
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			return FCaptureProtocolError(TEXT("Host has been disconnected"), DisconnectedError);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		LeftToRead -= ReadSize;
@@ -182,4 +206,3 @@ TProtocolResult<void> FTcpClientWriter::SendMessage(const TArray<uint8>& InPaylo
 {
     return Client.SendMessage(InPayload);
 }
-

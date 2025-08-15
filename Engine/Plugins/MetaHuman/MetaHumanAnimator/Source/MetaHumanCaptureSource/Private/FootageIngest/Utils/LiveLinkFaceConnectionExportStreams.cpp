@@ -56,7 +56,9 @@ bool FFileStream::FinishFile(const FString& InTakeName, const FString& InFileNam
 
 	if (FMemory::Memcmp(Hash.GetData(), InHash.GetData(), Hash.Num()) != 0)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		Done(FCaptureProtocolError(TEXT("Invalid hash file")));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		return false;
 	}
@@ -118,7 +120,9 @@ bool FDataStream::FinishFile(const FString& InTakeName, const FString& InFileNam
 
 	if (FMemory::Memcmp(Hash.GetBytes(), InHash.GetData(), Hash.GetSize()) != 0)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FileExportFinished.ExecuteIfBound(InTakeName, FCaptureProtocolError(TEXT("Invalid file hash")));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	FileExportFinished.ExecuteIfBound(InTakeName, MoveTemp(Data));

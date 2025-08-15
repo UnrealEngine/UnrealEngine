@@ -6,6 +6,8 @@
 
 #include "Misc/AutomationTest.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 #define VERSION 1
@@ -147,3 +149,5 @@ bool TMetaHumanControlMessageSerializeTest::RunTest(const FString& InParameters)
 }
 
 #endif //WITH_DEV_AUTOMATION_TESTS
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

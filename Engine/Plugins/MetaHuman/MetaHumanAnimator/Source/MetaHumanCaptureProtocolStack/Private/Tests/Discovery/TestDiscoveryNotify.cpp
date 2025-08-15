@@ -4,6 +4,8 @@
 
 #include "Misc/AutomationTest.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(TMetaHumanDiscoveryNotifyDeserializeTest, "MetaHumanCaptureProtocolStack.Discovery.DiscoveryNotify.Deserialize.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
@@ -158,3 +160,5 @@ bool TMetaHumanDiscoveryNotifySerializeTest::RunTest(const FString& InParameters
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

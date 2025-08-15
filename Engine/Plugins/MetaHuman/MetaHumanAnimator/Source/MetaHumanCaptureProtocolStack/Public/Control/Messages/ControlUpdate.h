@@ -17,7 +17,7 @@ public:
     static TProtocolResult<TSharedRef<FControlUpdate>> Create(const FString& InAddressPath);
 };
 
-class FControlUpdate
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module")FControlUpdate
 {
 public:
 
@@ -35,14 +35,15 @@ private:
     FString AddressPath;
 };
 
-class FSessionStopped final : public FControlUpdate
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module")FSessionStopped final : public FControlUpdate
 {
 public:
 
     UE_API FSessionStopped();
 };
 
-class FRecordingStatusUpdate final : public FControlUpdate
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module")FRecordingStatusUpdate final : public FControlUpdate
 {
 public:
 
@@ -57,7 +58,7 @@ private:
     bool bIsRecording;
 };
 
-class FBaseTakeUpdate : public FControlUpdate
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module")FBaseTakeUpdate : public FControlUpdate
 {
 public:
 
@@ -72,21 +73,21 @@ private:
 	FString TakeName;
 };
 
-class FTakeAddedUpdate final : public FBaseTakeUpdate
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module") FTakeAddedUpdate final : public FBaseTakeUpdate
 {
 public:
 
 	UE_API FTakeAddedUpdate();
 };
 
-class FTakeRemovedUpdate final : public FBaseTakeUpdate
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module") FTakeRemovedUpdate final : public FBaseTakeUpdate
 {
 public:
 
 	UE_API FTakeRemovedUpdate();
 };
 
-class FTakeUpdatedUpdate final : public FBaseTakeUpdate
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module") FTakeUpdatedUpdate final : public FBaseTakeUpdate
 {
 public:
 
@@ -95,7 +96,7 @@ public:
 
 // IOS
 
-class FDiskCapacityUpdate final : public FControlUpdate
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module") FDiskCapacityUpdate final : public FControlUpdate
 {
 public:
 
@@ -112,7 +113,7 @@ private:
     uint64 Remaining;
 };
 
-class FBatteryPercentageUpdate final : public FControlUpdate
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module") FBatteryPercentageUpdate final : public FControlUpdate
 {
 public:
 
@@ -127,7 +128,7 @@ private:
     float Level;
 };
 
-class FThermalStateUpdate final : public FControlUpdate
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module") FThermalStateUpdate final : public FControlUpdate
 {
 public:
 
@@ -153,5 +154,6 @@ private:
 
     EState State;
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef UE_API

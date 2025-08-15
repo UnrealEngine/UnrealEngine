@@ -3,7 +3,13 @@
 #include "ExportClient/Messages/ExportRequest.h"
 #include "Containers/StringConv.h"
 
-#define CPS_CHECK_RESULT_RET_ERROR(Result) if (Result.IsError()) { return Result.ClaimError(); }
+#define CPS_CHECK_RESULT_RET_ERROR(Result) \
+if (Result.IsError())                      \
+{                                          \
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS    \
+	return Result.ClaimError();            \
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS     \
+}
 
 FExportRequest::FExportRequest(FString InTakeName, FString InFileName, uint64 InOffset)
 	: TakeName(MoveTemp(InTakeName))
@@ -19,7 +25,6 @@ TProtocolResult<FExportRequest> FExportRequest::Deserialize(ITcpSocketReader& In
 	uint16 Length;
 	TProtocolResult<TArray<uint8>> TakeNameLengthResult = InReader.ReceiveMessage(sizeof(Length));
 	CPS_CHECK_RESULT_RET_ERROR(TakeNameLengthResult);
-
 	Length = *reinterpret_cast<uint16*>(TakeNameLengthResult.ClaimResult().GetData());
 
 	TProtocolResult<TArray<uint8>> TakeNameResult = InReader.ReceiveMessage(Length);
@@ -30,7 +35,6 @@ TProtocolResult<FExportRequest> FExportRequest::Deserialize(ITcpSocketReader& In
 
 	TProtocolResult<TArray<uint8>> FileNameLengthResult = InReader.ReceiveMessage(sizeof(Length));
 	CPS_CHECK_RESULT_RET_ERROR(FileNameLengthResult);
-
 	Length = *reinterpret_cast<uint16*>(FileNameLengthResult.ClaimResult().GetData());
 
 	TProtocolResult<TArray<uint8>> FileNameResult = InReader.ReceiveMessage(Length);

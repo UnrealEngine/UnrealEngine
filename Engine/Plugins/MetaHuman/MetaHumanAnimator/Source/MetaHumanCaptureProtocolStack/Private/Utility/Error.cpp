@@ -14,7 +14,9 @@ FCaptureProtocolError::FCaptureProtocolError(FString InMessage, int32 InCode)
 {
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 const FString& FCaptureProtocolError::GetMessage() const
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
     return Message;
 }

@@ -3,7 +3,13 @@
 #include "ExportClient/Messages/ExportResponse.h"
 #include "ExportClient/Definitions.h"
 
-#define CPS_CHECK_RESULT_RET_ERROR(Result) if (Result.IsError()) { return Result.ClaimError(); }
+#define CPS_CHECK_RESULT_RET_ERROR(Result) \
+if (Result.IsError())                      \
+{                                          \
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS    \
+	return Result.ClaimError();            \
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS     \
+}
 
 FExportResponse::FExportResponse(EStatus InStatus, uint64 InLength)
 	: Status(InStatus)

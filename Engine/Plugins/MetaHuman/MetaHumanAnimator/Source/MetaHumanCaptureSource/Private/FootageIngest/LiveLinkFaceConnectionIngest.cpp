@@ -14,13 +14,14 @@
 #include "TimerManager.h"
 #include "Editor.h"
 
+
 #define ENSURE_AND_RET(InCondition, InReturn, InFormat, ...) if (!ensureMsgf(InCondition, InFormat, ##__VA_ARGS__)) { return InReturn; }
 #define ENSURE_AND_RET_VOID(InCondition, InFormat, ...) if (!ensureMsgf(InCondition, InFormat, ##__VA_ARGS__)) { return; }
 #define CHECK_AND_PRINT_RET(InCondition, InReturn, InFormat, ...) if (!InCondition) { UE_LOG(LogMetaHumanCaptureSource, Warning, InFormat, ##__VA_ARGS__); return InReturn; }
 
 #define LOCTEXT_NAMESPACE "LiveLinkFaceConnectionIngest"
 
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FLiveLinkFaceConnectionIngest::FLiveLinkFaceConnectionIngest(const FString& InDeviceIPAddress,
                                                              uint16 InDeviceControlPort,
 															 bool bInShouldCompressDepthFiles)
@@ -39,6 +40,7 @@ FLiveLinkFaceConnectionIngest::~FLiveLinkFaceConnectionIngest()
 {
 	Shutdown();
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FLiveLinkFaceConnectionIngest::Startup(ETakeIngestMode InMode)
 {
@@ -65,7 +67,9 @@ void FLiveLinkFaceConnectionIngest::Shutdown()
 
 	StopConnectTimer();
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
     ControlMessenger.Stop();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
     {
         FScopeLock Lock(&ExportMapMutex);
@@ -99,12 +103,16 @@ void FLiveLinkFaceConnectionIngest::GetTakes(const TArray<TakeId>& InTakeIdList,
 
 			FLiveLinkFaceTakeInfo TakeInfo = GetLiveLinkFaceTakeInfo(TakeId);
 
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			FExportClient::FTakeFileArray ExportArray;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			uint64 TotalLength = 0;
 			if (FilesTakeContainsMap.Contains(TakeInfo.TakeMetadata.Identifier))
 			{
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				const TArray<FGetTakeMetadataResponse::FFileObject>& Files = FilesTakeContainsMap[TakeInfo.TakeMetadata.Identifier];
 				for (const FGetTakeMetadataResponse::FFileObject& FileObject : Files)
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				{
 					ExportArray.Add({ FileObject.Name, FileObject.Length, 0 });
 					TotalLength += FileObject.Length;
@@ -117,7 +125,9 @@ void FLiveLinkFaceConnectionIngest::GetTakes(const TArray<TakeId>& InTakeIdList,
 
 			checkf(ExportClient, TEXT("Export client not configured"));
 
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			uint32 TaskId = ExportClient->ExportTakeFiles(TakeInfo.TakeMetadata.Identifier, MoveTemp(ExportArray), MoveTemp(FileStream));
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			ExportMap.Add(TaskId, TakeInfo.TakeMetadata.Identifier);
 			CurrentTakeIdList.Add(TakeId);
 		}
@@ -180,10 +190,12 @@ void FLiveLinkFaceConnectionIngest::OnExportFinished(const FString& InTakeName, 
 			IFileManager& FileManager = IFileManager::Get();
 			FileManager.DeleteDirectory(*TakePath, false, true);
 
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			TPerTakeResult<void> TakeResult = TPerTakeResult<void>(CurrentTake, FMetaHumanCaptureError(EMetaHumanCaptureError::InternalError,
 																									   LOCTEXT("IngestError_Communication", "Communication error while transferring data").ToString() + 
 																									   TEXT(": ") + 
 																									   InResult.GetError().GetMessage()));
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			if (IsCancelling() || TakeIngestStopTokens[CurrentTake].IsStopRequested())
 			{
@@ -266,7 +278,9 @@ void FLiveLinkFaceConnectionIngest::OnControlClientDisconnected(const FString& I
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FLiveLinkFaceTakeMetadata FLiveLinkFaceConnectionIngest::CreateTakeMetadata(const FGetTakeMetadataResponse::FTakeObject& InTake)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
     FLiveLinkFaceTakeMetadata TakeMetadata;
 
@@ -282,7 +296,9 @@ FLiveLinkFaceTakeMetadata FLiveLinkFaceConnectionIngest::CreateTakeMetadata(cons
     return TakeMetadata;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FLiveLinkFaceVideoMetadata FLiveLinkFaceConnectionIngest::CreateVideoMetadata(const FGetTakeMetadataResponse::FVideoObject& InVideo)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
     FLiveLinkFaceVideoMetadata VideoMetadata;
 
@@ -293,7 +309,9 @@ FLiveLinkFaceVideoMetadata FLiveLinkFaceConnectionIngest::CreateVideoMetadata(co
     return VideoMetadata;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FLiveLinkFaceAudioMetadata FLiveLinkFaceConnectionIngest::CreateAudioMetadata(const FGetTakeMetadataResponse::FAudioObject& InAudio)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
     FLiveLinkFaceAudioMetadata AudioMetadata;
 
@@ -345,7 +363,9 @@ void FLiveLinkFaceConnectionIngest::CancelProcessing(const TArray<TakeId>& InTak
 			if (TaskId)
 			{
 				checkf(ExportClient, TEXT("Export client not configured"));
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				ExportClient->AbortExport(*TaskId);
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				ExportMap.Remove(*TaskId);
 			}
 
@@ -362,7 +382,9 @@ void FLiveLinkFaceConnectionIngest::CancelProcessing(const TArray<TakeId>& InTak
 void FLiveLinkFaceConnectionIngest::CancelAllExports()
 {
 	checkf(ExportClient, TEXT("Export client not configured"));
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ExportClient->AbortAllExports();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	for (const TPair<uint32, FString>& Export : ExportMap)
 	{
@@ -394,7 +416,9 @@ TProtocolResult<TakeId> FLiveLinkFaceConnectionIngest::FindTakeIdByName(const FS
 		}
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return FCaptureProtocolError(TEXT("Can't find take index with given take name"));
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FLiveLinkFaceConnectionIngest::RemoveExportByName(const FString& InTakeName)
@@ -415,7 +439,9 @@ void FLiveLinkFaceConnectionIngest::FetchThumbnails(TArray<TakeId> InTakeIdList)
 		return;
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	TMap<FString, FExportClient::FTakeFileArray> TakeFileArrayMap;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FString FileName = TEXT("thumbnail.jpg");
 
@@ -424,7 +450,9 @@ void FLiveLinkFaceConnectionIngest::FetchThumbnails(TArray<TakeId> InTakeIdList)
 		check(FilesTakeContainsMap.Contains(Take));
 
 		uint64 Length = 0;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		for (const FGetTakeMetadataResponse::FFileObject& FileObject : FilesTakeContainsMap[Take])
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			if (FileObject.Name == FileName)
 			{
@@ -469,8 +497,10 @@ void FLiveLinkFaceConnectionIngest::FetchThumbnails(TArray<TakeId> InTakeIdList)
 		}
 	}));
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	checkf(ExportClient, TEXT("Export client not configured"));
 	ExportClient->ExportFiles(MoveTemp(TakeFileArrayMap), MoveTemp(DataStream));
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 TArray<FString> FLiveLinkFaceConnectionIngest::GetTakeNamesByIds(TArray<TakeId> InTakeIdList)
@@ -572,6 +602,7 @@ void FLiveLinkFaceConnectionIngest::ConnectControlClient(FCommsRequestParams InP
 	bool bIsConnectedLocal = bIsConnected.load();
 	if (!bIsConnectedLocal)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		auto MessengerGuard = MakeScopeGuard([&]
 		{
 			ControlMessenger.Stop();
@@ -598,6 +629,7 @@ void FLiveLinkFaceConnectionIngest::ConnectControlClient(FCommsRequestParams InP
 
 		FGetStateResponse GetStateResponse = GetStateResult.ClaimResult();
 		PublishEvent<FRecordingStatusChangedEvent>(GetStateResponse.IsRecording());
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		PublishEvent<FConnectionChangedEvent>(FConnectionChangedEvent::EState::Connected);
 
@@ -611,6 +643,7 @@ void FLiveLinkFaceConnectionIngest::ConnectControlClient(FCommsRequestParams InP
 
 	if (bIsConnectedLocal && InParams.bForceFetchingTakeList)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		TProtocolResult<FGetTakeListResponse> TakeListRequestResult = ControlMessenger.SendRequest(FGetTakeListRequest());
 		CHECK_LOG_RETURN(TakeListRequestResult.IsValid(), TEXT("Failed to fetch the take list from the remote host."));
 
@@ -625,6 +658,7 @@ void FLiveLinkFaceConnectionIngest::ConnectControlClient(FCommsRequestParams InP
 
 		// Populate part of the cache (other stuff not needed at this point)
 		const TArray<FGetTakeMetadataResponse::FTakeObject> Takes = TakeMetadataResponse.GetTakes();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		TArray<TakeId> NewTakes = AddTakes(Takes);
 		PublishEvent<FNewTakesAddedEvent>(NewTakes);
@@ -647,11 +681,15 @@ bool FLiveLinkFaceConnectionIngest::CheckIfTakeExists(const FString& InTakeName)
 	return false;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 TArray<TakeId> FLiveLinkFaceConnectionIngest::AddTakes(const TArray<FGetTakeMetadataResponse::FTakeObject>& InTakeObjects)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	TArray<TakeId> NewTakes;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	for (const FGetTakeMetadataResponse::FTakeObject& Take : InTakeObjects)
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		if (CheckIfTakeExists(Take.Name))
 		{
@@ -727,13 +765,16 @@ bool FLiveLinkFaceConnectionIngest::StartCaptureHandler(TSharedPtr<FBaseCommandA
 	{
 		const FStartCaptureCommandArgs& StartCapture = static_cast<const FStartCaptureCommandArgs&>(*InCommand);
 
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FStartRecordingTakeRequest Request(StartCapture.SlateName, 
 										   StartCapture.TakeNumber,
 										   StartCapture.Subject,
 										   StartCapture.Scenario,
 										   StartCapture.Tags);
 
+		
 		TProtocolResult<FStartRecordingTakeResponse> Response = ControlMessenger.SendRequest(MoveTemp(Request));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (Response.IsError())
 		{
@@ -752,8 +793,9 @@ bool FLiveLinkFaceConnectionIngest::StopCaptureHandler(TSharedPtr<FBaseCommandAr
 {
 	if (bIsConnected.load())
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		TProtocolResult<FStopRecordingTakeResponse> Response = ControlMessenger.SendRequest(FStopRecordingTakeRequest());
-
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (Response.IsError())
 		{
 			UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to stop recording."));
@@ -764,10 +806,14 @@ bool FLiveLinkFaceConnectionIngest::StopCaptureHandler(TSharedPtr<FBaseCommandAr
 
 		if (StopCapture.bShouldFetchTake)
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			AddTakeByName(Response.GetResult().GetTakeName());
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		UE_LOG(LogMetaHumanCaptureSource, Display, TEXT("Recording stopped, resulting take name: %s"), *Response.GetResult().GetTakeName());
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		return true;
 	}
@@ -787,6 +833,7 @@ void FLiveLinkFaceConnectionIngest::ClearCachedTakesWithEvent()
 
 void FLiveLinkFaceConnectionIngest::RegisterForAllEvents()
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ControlMessenger.RegisterUpdateHandler(UE::CPS::AddressPaths::GTakeAdded, FControlUpdate::FOnUpdateMessage::CreateRaw(this, &FLiveLinkFaceConnectionIngest::OnEvent));
 	ControlMessenger.RegisterUpdateHandler(UE::CPS::AddressPaths::GTakeRemoved, FControlUpdate::FOnUpdateMessage::CreateRaw(this, &FLiveLinkFaceConnectionIngest::OnEvent));
 	ControlMessenger.RegisterUpdateHandler(UE::CPS::AddressPaths::GTakeUpdated, FControlUpdate::FOnUpdateMessage::CreateRaw(this, &FLiveLinkFaceConnectionIngest::OnEvent));
@@ -794,8 +841,10 @@ void FLiveLinkFaceConnectionIngest::RegisterForAllEvents()
 	ControlMessenger.RegisterUpdateHandler(UE::CPS::AddressPaths::GDiskCapacity, FControlUpdate::FOnUpdateMessage::CreateRaw(this, &FLiveLinkFaceConnectionIngest::OnEvent));
 	ControlMessenger.RegisterUpdateHandler(UE::CPS::AddressPaths::GBattery, FControlUpdate::FOnUpdateMessage::CreateRaw(this, &FLiveLinkFaceConnectionIngest::OnEvent));
 	ControlMessenger.RegisterUpdateHandler(UE::CPS::AddressPaths::GThermalState, FControlUpdate::FOnUpdateMessage::CreateRaw(this, &FLiveLinkFaceConnectionIngest::OnEvent));
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FLiveLinkFaceConnectionIngest::OnEvent(TSharedPtr<FControlUpdate> InEvent)
 {
 	const FString& AddressPath = InEvent->GetAddressPath();
@@ -814,18 +863,23 @@ void FLiveLinkFaceConnectionIngest::OnEvent(TSharedPtr<FControlUpdate> InEvent)
 		PublishEvent<FRecordingStatusChangedEvent>(RecordingStatus->IsRecording());
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FLiveLinkFaceConnectionIngest::AddTakeByName(const FString& InTakeName)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FGetTakeMetadataRequest TakeMetadataRequest({ InTakeName });
-
+	
 	ControlMessenger.SendAsyncRequest(MoveTemp(TakeMetadataRequest),
 									  FControlMessenger::FOnControlResponse<FGetTakeMetadataRequest>::CreateLambda([this](TProtocolResult<FGetTakeMetadataResponse> InResponse)
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		if (InResponse.IsValid())
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			FGetTakeMetadataResponse Response = InResponse.ClaimResult();
 			TArray<TakeId> NewTakes = AddTakes(Response.GetTakes());
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			PublishEvent<FNewTakesAddedEvent>(NewTakes);
 
 			FetchThumbnails(MoveTemp(NewTakes));
@@ -850,11 +904,15 @@ void FLiveLinkFaceConnectionIngest::RemoveTakeByName(const FString& InTakeName)
 	PublishEvent<FTakesRemovedEvent>(Id);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool FLiveLinkFaceConnectionIngest::TakeContainsFiles(const FGetTakeMetadataResponse::FTakeObject& Take, const TArray<FString>& FileNames)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	for (const FString& FileName : FileNames)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (!Take.Files.ContainsByPredicate([&FileName](const FGetTakeMetadataResponse::FFileObject& InFile) { return InFile.Name == FileName; }))
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			return false;
 		}

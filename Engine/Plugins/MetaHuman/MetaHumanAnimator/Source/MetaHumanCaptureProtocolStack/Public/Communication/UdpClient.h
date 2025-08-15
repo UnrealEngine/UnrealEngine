@@ -24,7 +24,13 @@ struct FUdpClientConfigure
     FString MulticastIpAddress = "";
 };
 
-#define CHECK_BOOL(Function) if (bool Result = Function; !Result) { return FCaptureProtocolError("Failed to execute function"); }
+#define CHECK_BOOL(Function)                                    \
+if (bool Result = Function; !Result)                            \
+{                                                               \
+    PRAGMA_DISABLE_DEPRECATION_WARNINGS                         \
+    return FCaptureProtocolError("Failed to execute function"); \
+    PRAGMA_ENABLE_DEPRECATION_WARNINGS                          \
+}
 
 class FUdpClient final
 {

@@ -15,8 +15,9 @@ FDiscoveryMessenger::~FDiscoveryMessenger()
 
 TProtocolResult<void> FDiscoveryMessenger::Start()
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
     CPS_CHECK_VOID_RESULT(Communication.Start());
-
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
     Communication.SetReceiveHandler(
         FDiscoveryCommunication::FOnPacketReceived::CreateRaw(this, &FDiscoveryMessenger::OnPacketArrived));
 
@@ -37,7 +38,9 @@ TProtocolResult<void> FDiscoveryMessenger::SendMulticastRequest()
 
     if (SerializeResult.IsError())
     {
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         return FCaptureProtocolError(TEXT("Failed to serialize request"));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
 
     for (int32 Counter = 0; Counter < NumberOfRequests; ++Counter)
@@ -49,12 +52,16 @@ TProtocolResult<void> FDiscoveryMessenger::SendMulticastRequest()
     return ResultOk;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FDiscoveryMessenger::SetResponseHandler(FOnResponseArrived InOnResponse)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
     OnResponse = MoveTemp(InOnResponse);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FDiscoveryMessenger::SetNotifyHandler(FOnNotifyArrived InOnNotify)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
     OnNotify = MoveTemp(InOnNotify);
 }
@@ -70,7 +77,9 @@ void FDiscoveryMessenger::OnPacketArrived(FDiscoveryPacket InPacket)
     }
     else if (InPacket.GetMessageType() == FDiscoveryPacket::EMessageType::Response)
     {
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         TProtocolResult<FDiscoveryResponse> DeserializeResult = FDiscoveryResponse::Deserialize(InPacket);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
         if (DeserializeResult.IsError())
         {
@@ -78,13 +87,16 @@ void FDiscoveryMessenger::OnPacketArrived(FDiscoveryPacket InPacket)
             return;
         }
 
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         FDiscoveryResponse Response = DeserializeResult.ClaimResult();
-
         OnResponse.ExecuteIfBound(MoveTemp(Response));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
     else if (InPacket.GetMessageType() == FDiscoveryPacket::EMessageType::Notify)
     {
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         TProtocolResult<FDiscoveryNotify> DeserializeResult = FDiscoveryNotify::Deserialize(InPacket);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
         if (DeserializeResult.IsError())
         {
@@ -92,9 +104,10 @@ void FDiscoveryMessenger::OnPacketArrived(FDiscoveryPacket InPacket)
             return;
         }
 
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         FDiscoveryNotify Notify = DeserializeResult.ClaimResult();
-
         OnNotify.ExecuteIfBound(MoveTemp(Notify));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
     else
     {
@@ -102,4 +115,3 @@ void FDiscoveryMessenger::OnPacketArrived(FDiscoveryPacket InPacket)
         return;
     }
 }
-

@@ -139,6 +139,7 @@ public:
     }
 
     TResult(const TResult& InOther) = default;
+
     TResult(TResult&& InOther) = default;
 
     TResult& operator=(const TResult& InOther)

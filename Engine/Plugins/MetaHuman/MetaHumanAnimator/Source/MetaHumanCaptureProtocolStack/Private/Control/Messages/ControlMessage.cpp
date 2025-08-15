@@ -7,6 +7,7 @@
 
 #include "Utility/Definitions.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 TProtocolResult<FControlMessage> FControlMessage::Deserialize(const FControlPacket& InPacket)
 {
 	if (InPacket.GetVersion() != CPS_VERSION)
@@ -101,6 +102,7 @@ TProtocolResult<FControlPacket> FControlMessage::Serialize(const FControlMessage
 
     return FControlPacket(CPS_VERSION, MoveTemp(Data));
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FControlMessage::FControlMessage(FString InSessionId,
                                  FString InAddressPath,
@@ -143,12 +145,16 @@ void FControlMessage::SetTimestamp(uint64 InTimestamp)
     Timestamp = InTimestamp;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 const FString& FControlMessage::GetSessionId() const
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
     return SessionId;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 const FString& FControlMessage::GetAddressPath() const
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
     return AddressPath;
 }
@@ -168,28 +174,37 @@ FControlMessage::EType FControlMessage::GetType() const
     return MessageType;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 const TSharedPtr<FJsonObject>& FControlMessage::GetBody() const
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
     return Body;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 TSharedPtr<FJsonObject>& FControlMessage::GetBody()
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
     return Body;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 const FString& FControlMessage::GetErrorName() const
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
     return Error.Name;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 const FString& FControlMessage::GetErrorDescription() const
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
     return Error.Description;
 }
 
 FControlMessage::EType FControlMessage::DeserializeType(FString InMessageTypeStr)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
     if (InMessageTypeStr == UE::CPS::Properties::GRequest)
     {
         return EType::Request;
@@ -206,10 +221,12 @@ FControlMessage::EType FControlMessage::DeserializeType(FString InMessageTypeStr
     {
         return EType::Invalid;
     }
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 FString FControlMessage::SerializeType(EType InMessageType)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
     switch (InMessageType)
     {
         case EType::Request:
@@ -221,4 +238,5 @@ FString FControlMessage::SerializeType(EType InMessageType)
         default:
             return TEXT("invalid");
     }
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }

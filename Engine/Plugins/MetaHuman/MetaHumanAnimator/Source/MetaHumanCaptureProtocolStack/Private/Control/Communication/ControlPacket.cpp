@@ -6,7 +6,13 @@
 
 const TArray<uint8> FControlPacketHeader::Header = { 'C', 'P', 'S', 'C', 'O', 'N', 'T', 'R', 'O', 'L', '\0' };
 
-#define CPS_CHECK_RESULT_RET_ERROR(Result) if (Result.IsError()) { return Result.ClaimError(); }
+#define CPS_CHECK_RESULT_RET_ERROR(Result) \
+if (Result.IsError())                      \
+{                                          \
+    PRAGMA_DISABLE_DEPRECATION_WARNINGS    \
+    return Result.ClaimError();            \
+    PRAGMA_ENABLE_DEPRECATION_WARNINGS     \
+}
 
 TProtocolResult<FControlPacketHeader> FControlPacketHeader::Deserialize(ITcpSocketReader& InReader)
 {
@@ -17,7 +23,9 @@ TProtocolResult<FControlPacketHeader> FControlPacketHeader::Deserialize(ITcpSock
 
     if (FMemory::Memcmp(HeaderData.GetData(), Header.GetData(), Header.Num()) != 0)
     {
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         return FCaptureProtocolError(TEXT("Header doesn't match"));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
 
 	TProtocolResult<TArray<uint8>> VersionResult = InReader.ReceiveMessage(sizeof(uint16));

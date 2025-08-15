@@ -17,7 +17,9 @@ public:
 	{
 		if (InSize > Data.Num())
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			return FCaptureProtocolError(TEXT("Failed to receive data"));
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		TArray<uint8> DataToBeReturned(Data.GetData(), InSize);
@@ -63,6 +65,8 @@ public:
 
 	virtual TProtocolResult<void> SendMessage(const TArray<uint8>& InPayload) override
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return FCaptureProtocolError(TEXT("Failed to send the data"));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 };

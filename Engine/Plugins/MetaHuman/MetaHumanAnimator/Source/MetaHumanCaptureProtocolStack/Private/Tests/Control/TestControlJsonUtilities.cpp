@@ -4,6 +4,8 @@
 
 #include "Misc/AutomationTest.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 #if WITH_DEV_AUTOMATION_TESTS
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(TMetaHumanControlJsonUtilitiesParseNumber, "MetaHumanCaptureProtocolStack.Control.ControlJsonUtilities.ParseNumber.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TMetaHumanControlJsonUtilitiesParseNumber::RunTest(const FString& InParameters)
@@ -255,3 +257,5 @@ bool TMetaHumanControlJsonUtilitiesCreateDataFromJson::RunTest(const FString& In
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

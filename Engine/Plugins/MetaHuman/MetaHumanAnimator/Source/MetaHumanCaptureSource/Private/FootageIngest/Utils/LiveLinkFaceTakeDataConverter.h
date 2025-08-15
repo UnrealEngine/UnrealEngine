@@ -3,7 +3,9 @@
 #pragma once
 
 #include "FootageIngest/LiveLinkFaceMetadata.h"
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 #include "Error/Result.h"
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #include "MetaHumanCaptureError.h"
 #include "Async/StopToken.h"
 #include "Async/AsyncWork.h"

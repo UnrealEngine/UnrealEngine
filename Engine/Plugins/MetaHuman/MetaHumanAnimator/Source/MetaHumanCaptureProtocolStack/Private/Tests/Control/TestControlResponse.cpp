@@ -8,6 +8,8 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/DateTime.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 #ifdef WITH_DEV_AUTOMATION_TESTS
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(TMetaHumanKeepAliveResponseTest, "MetaHumanCaptureProtocolStack.Control.ControlResponse.KeepAlive.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
@@ -311,3 +313,5 @@ bool TMetaHumanGetTakeMetadataResponseTest::RunTest(const FString& InParameters)
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

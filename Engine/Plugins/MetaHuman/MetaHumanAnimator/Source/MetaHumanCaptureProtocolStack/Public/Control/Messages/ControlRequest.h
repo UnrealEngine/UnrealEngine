@@ -7,7 +7,7 @@
 
 #define UE_API METAHUMANCAPTUREPROTOCOLSTACK_API
 
-class FControlRequest
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module") FControlRequest
 {
 public:
 
@@ -22,7 +22,8 @@ private:
     FString AddressPath;
 };
 
-class FKeepAliveRequest final : public FControlRequest
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module") FKeepAliveRequest final : public FControlRequest
 {
 public:
 
@@ -31,7 +32,7 @@ public:
     UE_API FKeepAliveRequest();
 };
 
-class FStartSessionRequest final : public FControlRequest
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module") FStartSessionRequest final : public FControlRequest
 {
 public:
 
@@ -40,7 +41,7 @@ public:
     UE_API FStartSessionRequest();
 };
 
-class FStopSessionRequest final : public FControlRequest
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module") FStopSessionRequest final : public FControlRequest
 {
 public:
 
@@ -50,7 +51,7 @@ public:
 };
 
 
-class FGetServerInformationRequest final : public FControlRequest
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module") FGetServerInformationRequest final : public FControlRequest
 {
 public:
 
@@ -59,7 +60,7 @@ public:
     UE_API FGetServerInformationRequest();
 };
 
-class FSubscribeRequest final : public FControlRequest
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module") FSubscribeRequest final : public FControlRequest
 {
 public:
 
@@ -68,7 +69,7 @@ public:
     UE_API FSubscribeRequest();
 };
 
-class FUnsubscribeRequest final : public FControlRequest
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module") FUnsubscribeRequest final : public FControlRequest
 {
 public:
 
@@ -77,7 +78,7 @@ public:
     UE_API FUnsubscribeRequest();
 };
 
-class FGetStateRequest final : public FControlRequest
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module") FGetStateRequest final : public FControlRequest
 {
 public:
 
@@ -86,7 +87,7 @@ public:
     UE_API FGetStateRequest();
 };
 
-class FStartRecordingTakeRequest final : public FControlRequest
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module") FStartRecordingTakeRequest final : public FControlRequest
 {
 public:
 
@@ -109,7 +110,7 @@ private:
 	TOptional<TArray<FString>> Tags;
 };
 
-class FStopRecordingTakeRequest final : public FControlRequest
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module") FStopRecordingTakeRequest final : public FControlRequest
 {
 public:
 
@@ -118,7 +119,7 @@ public:
     UE_API FStopRecordingTakeRequest();
 };
 
-class FAbortRecordingTakeRequest final : public FControlRequest
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module") FAbortRecordingTakeRequest final : public FControlRequest
 {
 public:
 
@@ -127,7 +128,7 @@ public:
 	UE_API FAbortRecordingTakeRequest();
 };
 
-class FGetTakeListRequest final : public FControlRequest
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module") FGetTakeListRequest final : public FControlRequest
 {
 public:
 
@@ -136,7 +137,7 @@ public:
     UE_API FGetTakeListRequest();
 };
 
-class FGetTakeMetadataRequest final : public FControlRequest
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module") FGetTakeMetadataRequest final : public FControlRequest
 {
 public:
 
@@ -150,5 +151,6 @@ private:
 
     TArray<FString> Names;
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef UE_API

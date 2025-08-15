@@ -7,6 +7,8 @@
 
 #include "Misc/AutomationTest.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(TMetaHumanGetServerInformationTest, "MetaHumanCaptureProtocolStack.Control.ControlRequest.GetServerInformation.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
@@ -180,3 +182,5 @@ bool TMetaHumanGetTakeMetadataRequestTest::RunTest(const FString& InParameters)
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

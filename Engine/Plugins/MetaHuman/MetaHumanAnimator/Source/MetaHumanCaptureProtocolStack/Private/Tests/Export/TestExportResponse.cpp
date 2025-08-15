@@ -6,6 +6,8 @@
 
 #include "Tests/Utility.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(TMetaHumanExportResponseDeserializeOneTest, "MetaHumanCaptureProtocolStack.Export.ExportResponse.DeserializeOne.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
@@ -95,3 +97,5 @@ bool TMetaHumanExportResponseSerializeOneTestError::RunTest(const FString& InPar
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
