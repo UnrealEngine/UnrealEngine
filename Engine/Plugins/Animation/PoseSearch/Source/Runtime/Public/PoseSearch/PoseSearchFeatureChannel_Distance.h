@@ -4,6 +4,7 @@
 
 #include "PoseSearch/PoseSearchFeatureChannel.h"
 #include "BoneContainer.h"
+#include "IObjectChooser.h"
 #include "PoseSearchFeatureChannel_Distance.generated.h"
 
 #define UE_API POSESEARCH_API
@@ -88,7 +89,7 @@ public:
 #endif //WITH_EDITORONLY_DATA
 
 	UFUNCTION(BlueprintPure, BlueprintImplementableEvent, meta=(BlueprintThreadSafe, DisplayName = "Get Distance"), Category = "Settings")
-	UE_API float BP_GetDistance(const UAnimInstance* AnimInstance) const;
+	UE_API float BP_GetDistance(UPARAM(Ref) FChooserEvaluationContext& Context) const;
 
 	bool bUseBlueprintQueryOverride = false;
 

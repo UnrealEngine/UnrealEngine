@@ -38,6 +38,18 @@ void UChooserFunctionLibrary::AddChooserObjectInput(FChooserEvaluationContext& C
 	Context.AddObjectParam(Object);
 }
 
+UObject* UChooserFunctionLibrary::GetChooserObjectInput(FChooserEvaluationContext& Context, int32 Index, TSubclassOf<UObject> ObjectClass)
+{
+	if (Index < Context.Params.Num())
+	{
+		if (FChooserEvaluationInputObject* ObjectParam = Context.Params[Index].GetPtr<FChooserEvaluationInputObject>())
+		{
+			return ObjectParam->Object;
+		}
+	}
+	return nullptr;
+}
+
 void UChooserFunctionLibrary::AddChooserStructInput(FChooserEvaluationContext& Inputs, int32 Value)
 {
 	checkNoEntry();

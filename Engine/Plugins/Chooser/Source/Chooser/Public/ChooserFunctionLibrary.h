@@ -79,6 +79,15 @@ public:
 	static UE_API void AddChooserObjectInput(UPARAM(Ref) FChooserEvaluationContext& Context, UObject* Object);
 	
 	/**
+	* Get an Object from a ChooserEvaluation context
+	*
+	* @param Context			(in) A struct reference to the chooser evaluation context
+	* @param Index				(in) the context index to get the object from
+	*/
+	UFUNCTION(BlueprintPure, meta = (BlueprintThreadSafe ,BlueprintInternalUseOnly = "true", DeterminesOutputType = "ObjectClass"))
+	static UObject* GetChooserObjectInput(UPARAM(Ref) FChooserEvaluationContext& Context, int32 Index, TSubclassOf<UObject> ObjectClass);
+	
+	/**
 	* Add a Struct to a ChooserEvaluation context
 	*
 	* @param Context			(in) A struct reference to the chooser evaluation context
