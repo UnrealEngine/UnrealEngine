@@ -2361,41 +2361,44 @@ private:
         IrNode->SetMembers(Move(Members));
         AstNode._Interface.SetIrNode(IrNode);
    
-        CInterface& SemanticInterface = AstNode._Interface;
-
-        // If data member has value then add a new definition to enclosing definition, this is true even if this is an external unit. 
-        // i := interface { V:t = e }
-        // =>
-        // V_def:t = e
-        // i := interface { V:t = V_def }
-        // This transformation is only okay for effect-free e, but we already has that restriction due to the use of CDO.
-        uLang::CScope* EnclosingScope = GetModuleScopeForBindings(&SemanticInterface._EnclosingScope);
-        for (uLang::CDataDefinition* DataMember : SemanticInterface.GetDefinitionsOfKind<uLang::CDataDefinition>())
+        if (_TargetVM == SBuildParams::EWhichVM::BPVM)
         {
-            // No override of data members in interfaces, due to semantics
-            if (DataMember->GetOverriddenDefinition() != nullptr)
-            {
-                continue;
-            }
+            CInterface& SemanticInterface = AstNode._Interface;
 
-            // don't generate a property for data members that have getters/setters
-            if (DataMember->_OptionalAccessors)
+            // If data member has value then add a new definition to enclosing definition, this is true even if this is an external unit. 
+            // i := interface { V:t = e }
+            // =>
+            // V_def:t = e
+            // i := interface { V:t = V_def }
+            // This transformation is only okay for effect-free e, but we already has that restriction due to the use of CDO.
+            uLang::CScope* EnclosingScope = GetModuleScopeForBindings(&SemanticInterface._EnclosingScope);
+            for (uLang::CDataDefinition* DataMember : SemanticInterface.GetDefinitionsOfKind<uLang::CDataDefinition>())
             {
-                continue;
-            }
+                // No override of data members in interfaces, due to semantics
+                if (DataMember->GetOverriddenDefinition() != nullptr)
+                {
+                    continue;
+                }
 
-            // Create definition for init value of property, if any
-            if (DataMember->HasInitializer())
-            {
-                ULANG_ASSERT(EnclosingScope);
-                uLang::CSymbol NewName = _SemanticProgram->GetSymbols()->AddChecked(uLang::CUTF8String("%s_def", GetQualifiedNameString(*DataMember).AsCString()), true);
-                uLang::TSRef<uLang::CDataDefinition> DefaultDataDefinition = EnclosingScope->CreateDataDefinition(NewName, DataMember->GetType());
-                DefaultDataDefinition->SetHasInitializer();
-                uLang::CExprDefinition* DataIrNode = DataMember->GetIrNode();
-                DefaultDataDefinition->SetIrNode(DataIrNode);
-                // Create a default value for the data member in the interface
-                uLang::TSRef<uLang::CExprIdentifierData> DefaultValue = uLang::TSRef<uLang::CExprIdentifierData>::New(*_SemanticProgram, *DefaultDataDefinition);
-                DataMember->DefaultValue = DefaultValue;
+                // don't generate a property for data members that have getters/setters
+                if (DataMember->_OptionalAccessors)
+                {
+                    continue;
+                }
+
+                // Create definition for init value of property, if any
+                if (DataMember->HasInitializer())
+                {
+                    ULANG_ASSERT(EnclosingScope);
+                    uLang::CSymbol NewName = _SemanticProgram->GetSymbols()->AddChecked(uLang::CUTF8String("%s_def", GetQualifiedNameString(*DataMember).AsCString()), true);
+                    uLang::TSRef<uLang::CDataDefinition> DefaultDataDefinition = EnclosingScope->CreateDataDefinition(NewName, DataMember->GetType());
+                    DefaultDataDefinition->SetHasInitializer();
+                    uLang::CExprDefinition* DataIrNode = DataMember->GetIrNode();
+                    DefaultDataDefinition->SetIrNode(DataIrNode);
+                    // Create a default value for the data member in the interface
+                    uLang::TSRef<uLang::CExprIdentifierData> DefaultValue = uLang::TSRef<uLang::CExprIdentifierData>::New(*_SemanticProgram, *DefaultDataDefinition);
+                    DataMember->DefaultValue = DefaultValue;
+                }
             }
         }
 
