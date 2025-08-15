@@ -49,10 +49,7 @@
 		{
 			"Name": "MetaHumanCharacterMigrationEditor",
 			"Type": "Editor",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [
-				"Win64"
-			]
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [
