@@ -157,7 +157,7 @@ FMeshDrawCommandStatsManager::FMeshDrawCommandStatsManager()
 	ScreenMessageDelegate = FRendererOnScreenNotification::Get().AddLambda([this](TMultiMap<FCoreDelegates::EOnScreenMessageSeverity, FText >& OutMessages)
 		{	
 			const bool bShowPassNameStats = CVarMeshDrawCommandStats->GetInt() == (int)MeshDrawStatsCollection::Pass;
-			auto NumberToK = [](int32 InV) -> int32 { return InV / 1000; };
+			auto NumberToK = [](uint64 InV) -> uint64 { return InV / 1000; };
 
 			int64 TotalTracked = 0;
 			

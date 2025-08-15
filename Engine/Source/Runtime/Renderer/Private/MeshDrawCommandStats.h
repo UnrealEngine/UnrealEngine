@@ -233,8 +233,8 @@ private:
 	FStats Stats;								//< Last updated frame stats
 	FStatCollectionMap StatCollections; 		//< Per Collection LinkedStatName to Budget CategoryName
 
-	TMap<FName, FDrawData> BudgetedDrawData; 	//< Budget CategoryName to Total Primitive Count
-	TMap<FName, FDrawData> UntrackedDrawData;  	//< Primitives which aren't tracked by any Budgets
+	TMap<FName, FDrawData> BudgetedDrawData; 	//< Budget CategoryName to Total Draw data Count
+	TMap<FName, FDrawData> UntrackedDrawData;  	//< Draw data stats which aren't tracked by any Budgets
 
 	FDelegateHandle ScreenMessageDelegate;		//< Delegate used to render optional screen stats
 
