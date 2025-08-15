@@ -33,7 +33,7 @@ class FCompositePassDeltaKeyerShader : public FGlobalShader
 		SHADER_PARAMETER(FVector3f, KeyColor)
 		SHADER_PARAMETER(FVector4f, Params0)
 		SHADER_PARAMETER(FVector4f, Params1)
-		SHADER_PARAMETER(uint32, BackingChannel)
+		SHADER_PARAMETER(uint32, ScreenType)
 		SHADER_PARAMETER(uint32, Visualization)
 		SHADER_PARAMETER(uint32, bInvertAlpha)
 	END_SHADER_PARAMETER_STRUCT()
@@ -91,7 +91,7 @@ namespace UE
 				PassParameters->KeyColor = FVector3f(KeyColor);
 				PassParameters->Params0 = Params0;
 				PassParameters->Params1 = Params1;
-				PassParameters->BackingChannel = BackingChannel;
+				PassParameters->ScreenType = static_cast<uint32>(ScreenType);
 				PassParameters->Visualization = static_cast<uint32>(Visualization);
 				PassParameters->bInvertAlpha = static_cast<uint32>(bInvertAlpha);
 	
@@ -125,7 +125,7 @@ namespace UE
 				return UE::CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };
 			}
 
-			uint32 BackingChannel;
+			ECompositeDeltaKeyerScreenType ScreenType;
 			FLinearColor KeyColor;
 			FVector4f Params0;
 			FVector4f Params1;
@@ -138,11 +138,15 @@ namespace UE
 
 UCompositePassDeltaKeyer::UCompositePassDeltaKeyer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, ScreenType(ECompositeDeltaKeyerScreenType::Green)
 	, KeyColor(FLinearColor::Green)
-	, ChannelWeights(0.5f, 0.5f, 0.5f)
+	, CleanPlate(nullptr)
+	, RedWeight(0.5f)
+	, GreenWeight(0.5f)
+	, BlueWeight(0.5f)
 	, AlphaThreshold(0.0f, 1.0f)
 	, DespillStrength(1.0f)
-	, Visualization(ECompositeDeltaKeyerVisualization::None)
+	, Visualization(ECompositeDeltaKeyerVisualization::Key)
 	, bInvertAlpha(false)
 { 
 }
@@ -155,9 +159,9 @@ bool UCompositePassDeltaKeyer::GetProxy(const UE::CompositeCore::FPassInputDecl&
 
 	FCompositePassDeltaKeyerProxy* Proxy = InFrameAllocator.Create<FCompositePassDeltaKeyerProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
 	Proxy->KeyColor = KeyColor;
-	Proxy->Params0 = FVector4f(ChannelWeights.X, ChannelWeights.Y, ChannelWeights.Z, DespillStrength);
+	Proxy->Params0 = FVector4f(RedWeight, GreenWeight, BlueWeight, DespillStrength);
 	Proxy->Params1 = FVector4f(AlphaThreshold.X, AlphaThreshold.Y, 0.0f, 0.0f);
-	Proxy->BackingChannel = static_cast<uint32>(FMath::Max3Index(KeyColor.R, KeyColor.G, KeyColor.B));
+	Proxy->ScreenType = ScreenType;
 	Proxy->bInvertAlpha = bInvertAlpha;
 	Proxy->Visualization = Visualization;
 	Proxy->CleanPlateWeakPtr = CleanPlate;
@@ -180,6 +184,7 @@ void UCompositePassDeltaKeyer::PreEditChange(FProperty* PropertyThatWillChange)
 	const bool bIsBooleanProperty = CastField<const FBoolProperty>(PropertyThatWillChange) != nullptr;
 
 	if (PropertyName != GET_MEMBER_NAME_CHECKED(ThisClass, bIsEnabled)
+		&& PropertyName != GET_MEMBER_NAME_CHECKED(ThisClass, ScreenType)
 		&& PropertyName != GET_MEMBER_NAME_CHECKED(ThisClass, KeyColor)
 		&& PropertyName != GET_MEMBER_NAME_CHECKED(ThisClass, CleanPlate)
 		&& !bIsBooleanProperty

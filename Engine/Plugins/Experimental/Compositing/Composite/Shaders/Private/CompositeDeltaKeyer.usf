@@ -24,7 +24,7 @@ SCREEN_PASS_TEXTURE_VIEWPORT(Output)
 float3 KeyColor;
 float4 Params0;
 float4 Params1;
-uint BackingChannel;
+uint ScreenType;
 uint Visualization;
 uint bInvertAlpha;
 
@@ -36,13 +36,13 @@ float4 Output(float4 Color)
 
 	if(Visualization == 1)
 	{
-		// Optionally show the alpha key matte
-		Color.rgb = sRGBToLinear(Color.a);
+		// Opaque to show fill
 		Color.a = 1.0f;
 	}
 	else if(Visualization == 2)
 	{
-		// Opaque alpha to show fill
+		// Optionally show the alpha key matte
+		Color.rgb = sRGBToLinear(Color.a);
 		Color.a = 1.0f;
 	}
 
@@ -80,15 +80,15 @@ void MainCS(
 	float4 Result = Foreground;
 
 	BRANCH
-	if(BackingChannel == 0)
+	if(ScreenType == 0)
 	{
 		Result = RedScreenKeyer(Foreground.rgb, Background, ChannelWeights[1], ChannelWeights[2]);
 	}
-	else if(BackingChannel == 1)
+	else if(ScreenType == 1)
 	{
 		Result = GreenScreenKeyer(Foreground.rgb, Background, ChannelWeights[0], ChannelWeights[2]);
 	}
-	else if(BackingChannel == 2)
+	else if(ScreenType == 2)
 	{
 		Result = BlueScreenKeyer(Foreground.rgb, Background, ChannelWeights[0], ChannelWeights[1]);
 	}

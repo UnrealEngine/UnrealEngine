@@ -8,12 +8,22 @@
 
 #define UE_API COMPOSITE_API
 
+/** Visualization mode, for inspecting your key.*/
 UENUM(BlueprintType)
 enum class ECompositeDeltaKeyerVisualization : uint8
 {
-	None = 0,
-	Alpha = 1,
-	Fill = 2,
+	Key = 0,
+	Fill = 1,
+	Alpha = 2
+};
+
+/** Background screen color type (red, green or blue).*/
+UENUM(BlueprintType)
+enum class ECompositeDeltaKeyerScreenType : uint8
+{
+	Red = 0,
+	Green = 1,
+	Blue = 2
 };
 
 /**
@@ -39,20 +49,32 @@ public:
 #endif
 
 public:
-	/** Background key color. Always set as we currently determine R/G/B backing type from its maximum channel. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (OnlyUpdateOnInteractionEnd))
+	/** Type of screen color (required). The keyer works best against red, green or blue backgrounds. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
+	ECompositeDeltaKeyerScreenType ScreenType;
+
+	/** Static background key color.*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (OnlyUpdateOnInteractionEnd, EditCondition = "CleanPlate == nullptr"))
 	FLinearColor KeyColor;
 
 	/**
-	 * Clean plate background for calculating color differences, refining the static key color.
+	 * Clean plate background for calculating color differences per pixel, instead of the static key color.
 	 * Resolution must match the composite actor render resolution.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
 	TObjectPtr<UTexture> CleanPlate;
 
-	/** Weights of the non-backing channels affecting the keying matte hardness. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.5f))
-	FVector3f ChannelWeights;
+	/** Weight of the foreground red channel contributing to the key matte hardness. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.0f, EditCondition = "ScreenType != ECompositeDeltaKeyerScreenType::Red"))
+	float RedWeight;
+
+	/** Weight of the foreground green channel contributing to the key matte hardness. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.0f, EditCondition = "ScreenType != ECompositeDeltaKeyerScreenType::Green"))
+	float GreenWeight;
+
+	/** Weight of the foreground blue channel contributing to the key matte hardness. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.0f, EditCondition = "ScreenType != ECompositeDeltaKeyerScreenType::Blue"))
+	float BlueWeight;
 
 	/** Thresholds any alpha value outside the specified range to zero or one respectively, with linear interpolation in-between. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.0f))
