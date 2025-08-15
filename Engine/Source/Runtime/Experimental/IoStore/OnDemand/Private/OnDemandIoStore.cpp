@@ -1896,26 +1896,54 @@ void FOnDemandIoStore::ReleaseContent(FOnDemandInternalContentHandle& ContentHan
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
 	UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Releasing content handle, %s"), *LexToString(ContentHandle));
 
-	UE::TUniqueLock Lock(ContainerMutex);
+	TArray<FIoHash> ReleasedChunks;
 
-	for (FSharedOnDemandContainer& Container : Containers)
 	{
-		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand))
-		{
-			continue;
-		}
+		UE::TUniqueLock Lock(ContainerMutex);
 
-		Container->ChunkEntryReferences.SetNum(
-			Algo::RemoveIf(
-				Container->ChunkEntryReferences,
+		for (FSharedOnDemandContainer& Container : Containers)
+		{
+			if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand))
+			{
+				continue;
+			}
+
+			const int32 RemoveIndex = Container->ChunkEntryReferences.IndexOfByPredicate(
 				[ContentHandleId = ContentHandle.HandleId()](const FOnDemandChunkEntryReferences& Refs)
-				{ 
+				{
 					return Refs.ContentHandleId == ContentHandleId;
-				}));
+				}
+			);
+
+			if (RemoveIndex == INDEX_NONE)
+			{
+				continue;
+			}
+
+			// Note: A referencer is only added to the first container found that has a chunk, and the
+			// referencer is not added the same container more than once. So once the refrencer is removed,
+			// we only need to inspect the current container for unreffed chunks.
+
+			FOnDemandChunkEntryReferences RemovedRefs = MoveTemp(Container->ChunkEntryReferences[RemoveIndex]);
+			Container->ChunkEntryReferences.RemoveAtSwap(RemoveIndex);
+			check(RemovedRefs.Indices.Num() == Container->ChunkEntries.Num());
+
+			TBitArray<> ReffedChunks = Container->GetReferencedChunkEntries();
+
+			for (int32 i = 0; i < RemovedRefs.Indices.Num(); ++i)
+			{
+				if (RemovedRefs.Indices[i] && (ReffedChunks.IsEmpty() || !ReffedChunks[i]))
+				{
+					ReleasedChunks.Add(Container->ChunkEntries[i].Hash);
+				}
+			}
+		}
 	}
 
 	// Package store needs to be aware of install state
 	PackageStoreBackend->NeedsUpdate(EOnDemandPackageStoreUpdateMode::ReferencedPackages);
+
+	InstallCache->UpdateLastAccess(ReleasedChunks);
 }
 
 void FOnDemandIoStore::GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices, bool bPackageStore)

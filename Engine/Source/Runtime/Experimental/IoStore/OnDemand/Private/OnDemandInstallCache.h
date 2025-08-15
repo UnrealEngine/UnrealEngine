@@ -41,6 +41,7 @@ public:
 	virtual FIoStatus							Verify() = 0;
 	virtual FIoStatus							Flush() = 0;
 	virtual FIoStatus							FlushLastAccess() = 0;
+	virtual void								UpdateLastAccess(TConstArrayView<FIoHash> ChunkHashes) = 0;
 	virtual FOnDemandInstallCacheUsage			GetCacheUsage() = 0;
 };
 
