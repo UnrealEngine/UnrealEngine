@@ -1540,7 +1540,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("ReflectionsResolve DonwsampleFactor:%dx%d SpatialReconstruction:%d Aniso:%d",
+			RDG_EVENT_NAME("ReflectionsResolve DownsampleFactor:%dx%d SpatialReconstruction:%d Aniso:%d",
 				LumenReflectionDownsampleFactorXY.X,
 				LumenReflectionDownsampleFactorXY.Y,
 				bUseSpatialReconstruction ? 1 : 0,
@@ -2068,7 +2068,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("ReflectionsResolve DonwsampleFactor:%d Aniso:%d", DownsampleFactor, bUseAnisotropy),
+			RDG_EVENT_NAME("ReflectionsResolve DownsampleFactor:%d Aniso:%d", DownsampleFactor, bUseAnisotropy),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
