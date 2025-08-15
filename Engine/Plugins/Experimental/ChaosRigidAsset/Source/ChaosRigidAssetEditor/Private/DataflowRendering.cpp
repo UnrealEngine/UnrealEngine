@@ -78,9 +78,14 @@ namespace UE::Chaos::RigidAsset
 		}
 	}
 
-	UE::Dataflow::FRenderKey FAggregateGeometryGeomRenderCallbacks::GetRenderKey() const
+	UE::Dataflow::FRenderKey FAggregateGeometryGeomRenderCallbacks::StaticGetRenderKey()
 	{
 		return { "GeomRender", FName("FKAggregateGeom") };
+	}
+
+	UE::Dataflow::FRenderKey FAggregateGeometryGeomRenderCallbacks::GetRenderKey() const
+	{
+		return StaticGetRenderKey();
 	}
 
 	bool FAggregateGeometryGeomRenderCallbacks::CanRender(const UE::Dataflow::IDataflowConstructionViewMode& ViewMode) const
@@ -100,9 +105,14 @@ namespace UE::Chaos::RigidAsset
 		}
 	}
 
-	UE::Dataflow::FRenderKey FBoneSelectionRenderCallbacks::GetRenderKey() const
+	UE::Dataflow::FRenderKey FBoneSelectionRenderCallbacks::StaticGetRenderKey()
 	{
 		return { "GeomRender", FName("FBoneSelection") };
+	}
+
+	UE::Dataflow::FRenderKey FBoneSelectionRenderCallbacks::GetRenderKey() const
+	{
+		return StaticGetRenderKey();
 	}
 
 	bool FBoneSelectionRenderCallbacks::CanRender(const UE::Dataflow::IDataflowConstructionViewMode& ViewMode) const
@@ -238,9 +248,14 @@ namespace UE::Chaos::RigidAsset
 		}
 	}
 
-	UE::Dataflow::FRenderKey FPhysAssetStateRenderCallbacks::GetRenderKey() const
+	UE::Dataflow::FRenderKey FPhysAssetStateRenderCallbacks::StaticGetRenderKey()
 	{
 		return { "GeomRender", FName("FPhysicsAssetDataflowState") };
+	}
+
+	UE::Dataflow::FRenderKey FPhysAssetStateRenderCallbacks::GetRenderKey() const
+	{
+		return StaticGetRenderKey();
 	}
 
 	bool FPhysAssetStateRenderCallbacks::CanRender(const UE::Dataflow::IDataflowConstructionViewMode& ViewMode) const
@@ -262,9 +277,12 @@ namespace UE::Chaos::RigidAsset
 				for(TObjectPtr<USkeletalBodySetup> Body : AssetState.Bodies)
 				{
 					const int32 BoneIndex = RefSkeleton.FindBoneIndex(Body->BoneName);
-					FTransform BoneTransform = RefSkeleton.GetBoneAbsoluteTransform(BoneIndex);
 
-					RenderAggGeom(RenderingFacade, State, Body->AggGeom, BoneTransform, Body->BoneName, FLinearColor(1.0f, 1.0f, 1.0f, 0.5f));
+					if(BoneIndex != INDEX_NONE)
+					{
+						FTransform BoneTransform = RefSkeleton.GetBoneAbsoluteTransform(BoneIndex);
+						RenderAggGeom(RenderingFacade, State, Body->AggGeom, BoneTransform, Body->BoneName, FLinearColor(1.0f, 1.0f, 1.0f, 0.5f));
+					}
 				}
 			}
 		}

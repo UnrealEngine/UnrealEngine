@@ -173,6 +173,11 @@ struct TMultiPinArrayConnector : public IMultiPinArrayConnector
 
 	TArray<UE::Dataflow::FPin> GetPinsToRemove() const override
 	{
+		if(PinContainer.Num() == 0)
+		{
+			return {};
+		}
+
 		const int32 Index = PinContainer.Num() - 1;
 		UE::Dataflow::TConnectionReference<UE::Chaos::RigidAsset::FSimpleGeometry> Ref{ &PinContainer[Index], Index, &PinContainer };
 

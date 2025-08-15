@@ -77,6 +77,7 @@ public:
 
 	const T& operator [](int32 Index)
 	{
+		checkf(State, TEXT("Array index out of bounds: %d into an array of size 0"), Index);
 		return State->Arr[Index];
 	}
 

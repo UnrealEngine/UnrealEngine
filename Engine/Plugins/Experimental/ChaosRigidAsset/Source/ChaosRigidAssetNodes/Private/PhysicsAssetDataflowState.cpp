@@ -7,6 +7,7 @@
 void FPhysicsAssetDataflowState::AddStructReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObject(TargetSkeleton);
+	Collector.AddReferencedObject(TargetMesh);
 	AddArrayReferences(Collector, Bodies, Constraints);
 }
 

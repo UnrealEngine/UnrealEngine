@@ -11,6 +11,7 @@
 #include "Rendering/SkinWeightVertexBuffer.h"
 #include "Rendering/PositionVertexBuffer.h"
 #include "Rendering/StaticMeshVertexBuffer.h"
+#include "Math/Box.h"
 
 namespace UE::Dataflow
 {
@@ -239,30 +240,10 @@ TArray<UE::Chaos::RigidAsset::FSimpleGeometry> UBoneGeometryGenerator_Sphere::Bu
 			continue;
 		}
 
-		FVector2f AxisIntervals[] =
-		{
-			{std::numeric_limits<float>::max(), std::numeric_limits<float>::lowest()},
-			{std::numeric_limits<float>::max(), std::numeric_limits<float>::lowest()},
-			{std::numeric_limits<float>::max(), std::numeric_limits<float>::lowest()}
-		};
-
-		for(const FVector3f& Position : BoneVerts.Positions)
-		{
-			AxisIntervals[0] = { FMath::Min(AxisIntervals[0][0], Position[0]), FMath::Max(AxisIntervals[0][1], Position[0]) };
-			AxisIntervals[1] = { FMath::Min(AxisIntervals[1][0], Position[1]), FMath::Max(AxisIntervals[1][1], Position[1]) };
-			AxisIntervals[2] = { FMath::Min(AxisIntervals[2][0], Position[2]), FMath::Max(AxisIntervals[2][1], Position[2]) };
-		}
-
-		const FVector3f SphereCentre(
-			(AxisIntervals[0][0] + AxisIntervals[0][1]) * 0.5f,
-			(AxisIntervals[1][0] + AxisIntervals[1][1]) * 0.5f,
-			(AxisIntervals[2][0] + AxisIntervals[2][1]) * 0.5f
-		);
-
-		const float SphereRadius = FMath::Max(AxisIntervals[0][1] - AxisIntervals[0][0], AxisIntervals[1][1] - AxisIntervals[1][0], AxisIntervals[2][1] - AxisIntervals[2][0]);
+		FBox3f VertBox(BoneVerts.Positions);
 
 		Result.AddDefaulted();
-		Result.Last().GeometryElement = MakeShared<FKSphereElem>(SphereRadius);
+		Result.Last().GeometryElement = MakeShared<FKSphereElem>(VertBox.GetExtent().Length());
 	}
 
 	return Result;

@@ -4,6 +4,7 @@
 
 #include "Modules/ModuleInterface.h"
 #include "IPhysicsAssetEditor.h"
+#include "Delegates/IDelegateInstance.h"
 
 class FDataflowPhysicsAssetEditorOverride;
 
@@ -16,4 +17,5 @@ public:
 
 private:
 	TUniquePtr<FDataflowPhysicsAssetEditorOverride> EditorFeature;
+	FDelegateHandle AssetMenuExtenderHandle;
 };

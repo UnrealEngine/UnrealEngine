@@ -307,7 +307,7 @@ private:
 	FRigidAssetBoneSelection B;
 
 	// Resulting selection, a combination of A and B
-	UPROPERTY(meta = (DatflowOutput))
+	UPROPERTY(meta = (DataflowOutput))
 	FRigidAssetBoneSelection Selection;
 
 	void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;

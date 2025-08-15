@@ -696,7 +696,7 @@ void FDataflowNewBoneSelection::Evaluate(UE::Dataflow::FContext& Context, const 
 		{
 			if(TObjectPtr<UPhysicsAsset> PhysAsset = GetAttachmentOwnerAs<UPhysicsAsset>(Context))
 			{
-				InSkeleton = PhysAsset->GetPreviewMesh()->GetSkeleton();
+				InSkeleton = PhysAsset->GetPreviewMesh() ? PhysAsset->GetPreviewMesh()->GetSkeleton() : nullptr;
 			}
 			else
 			{
@@ -761,6 +761,13 @@ void FDataflowPhysicsAssetMakeState::Evaluate(UE::Dataflow::FContext& Context, c
 			if(TObjectPtr<UPhysicsAsset> PhysAsset = GetAttachmentOwnerAs<UPhysicsAsset>(Context))
 			{
 				InTarget = PhysAsset->GetPreviewMesh();
+
+				if(!InTarget)
+				{
+					Context.Error(TEXT("Attempted to make a state without a valid mesh"), this);
+					SetValue(Context, FPhysicsAssetDataflowState{}, &State);
+					return;
+				}
 			}
 			else
 			{

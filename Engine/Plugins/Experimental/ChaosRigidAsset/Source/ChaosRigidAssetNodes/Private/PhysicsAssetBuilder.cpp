@@ -94,8 +94,13 @@ namespace UE::Chaos::RigidAsset
 		if(!TargetAsset)
 		{
 			CreateNewAsset();
+
+			// If we fail to make an asset, abort
+			if(!TargetAsset)
+			{
+				return nullptr;
+			}
 		}
-		check(TargetAsset);
 
 		// Need to replace the objects already in the asset, first move them to the transient package to get them out of the physics asset package
 		for(TObjectPtr<USkeletalBodySetup> BodyToRename : TargetAsset->SkeletalBodySetups)

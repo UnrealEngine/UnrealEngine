@@ -10,6 +10,8 @@ namespace UE::Chaos::RigidAsset
 	{
 	public:
 
+		static UE::Dataflow::FRenderKey StaticGetRenderKey();
+
 		UE::Dataflow::FRenderKey GetRenderKey() const override;
 		bool CanRender(const UE::Dataflow::IDataflowConstructionViewMode& ViewMode) const override;
 		void Render(GeometryCollection::Facades::FRenderingFacade& RenderingFacade, const UE::Dataflow::FGraphRenderingState& State) override;
@@ -20,6 +22,8 @@ namespace UE::Chaos::RigidAsset
 	{
 	public:
 
+		static UE::Dataflow::FRenderKey StaticGetRenderKey();
+
 		UE::Dataflow::FRenderKey GetRenderKey() const override;
 		bool CanRender(const UE::Dataflow::IDataflowConstructionViewMode& ViewMode) const override;
 		void Render(GeometryCollection::Facades::FRenderingFacade& RenderingFacade, const UE::Dataflow::FGraphRenderingState& State) override;
@@ -28,6 +32,8 @@ namespace UE::Chaos::RigidAsset
 	class FPhysAssetStateRenderCallbacks : public UE::Dataflow::FRenderingFactory::ICallbackInterface
 	{
 	public:
+
+		static UE::Dataflow::FRenderKey StaticGetRenderKey();
 
 		UE::Dataflow::FRenderKey GetRenderKey() const override;
 		bool CanRender(const UE::Dataflow::IDataflowConstructionViewMode& ViewMode) const override;
