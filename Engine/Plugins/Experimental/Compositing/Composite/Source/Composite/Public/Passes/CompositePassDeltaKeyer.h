@@ -14,7 +14,6 @@ enum class ECompositeDeltaKeyerVisualization : uint8
 	None = 0,
 	Alpha = 1,
 	Fill = 2,
-	NoPremult = 3,
 };
 
 /**

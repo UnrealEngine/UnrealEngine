@@ -45,15 +45,6 @@ float4 Output(float4 Color)
 		// Opaque alpha to show fill
 		Color.a = 1.0f;
 	}
-	else if(Visualization == 3)
-	{
-		// no-premult
-	}
-	else
-	{
-		// Return premultiplied alpha for composite marge passes
-		Color.rgb *= Color.a;
-	}
 
 	return Color;
 }
