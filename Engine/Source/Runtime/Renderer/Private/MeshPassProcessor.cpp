@@ -981,6 +981,12 @@ void FMeshDrawCommand::SetDrawParametersAndFinalize(
 		IndirectArgs.Offset = BatchElement.IndirectArgsOffset;
 	}
 
+#if MESH_DRAW_COMMAND_STATS
+	// Store the num vertices for the MDC stats - with indirect args they are otherwise lost because not really needed for draw but handy for stat tracking
+	// (can't be retrieved from draw data and indirect args)
+	StatsData.NumVertices = BatchElement.MaxVertexIndex - BatchElement.MinVertexIndex + 1;
+#endif
+
 	Finalize(PipelineId, ShadersForDebugging);
 }
 

@@ -838,6 +838,8 @@ struct FMeshDrawCommandStatsData
 #if MESH_DRAW_COMMAND_STATS
 	/** ID used to retrieve the component data during stat collection. */
 	FName CategoryName;
+	/** Total number of vertices for the mesh draw command - optional draw data not always needed. */
+	uint32 NumVertices;
 #endif
 };
 

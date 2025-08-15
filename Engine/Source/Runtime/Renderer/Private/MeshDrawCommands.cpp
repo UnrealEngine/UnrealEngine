@@ -913,7 +913,6 @@ void CollectMeshDrawCommandPassStats(
 
 		FVisibleMeshDrawCommandStatsData& DrawData = PassStats->DrawData[DrawCommandIndex];
 		MeshDrawCommand->GetStatsData(DrawData);
-		DrawData.PrimitiveCount		= MeshDrawCommand->NumPrimitives;
 
 		bool bUseIndirect = MeshDrawCommandInfo.bUseIndirect;
 

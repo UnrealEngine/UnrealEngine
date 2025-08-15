@@ -114,6 +114,21 @@ private:
 		bool bIndirectArgReadbackRequested = false;		
 	};
 
+	struct FDrawData
+	{
+		FDrawData() = default;
+		FDrawData(uint64 InPrimitiveCount, uint64 InVertexCount) : PrimitiveCount(InPrimitiveCount), VertexCount(InVertexCount) {}
+
+		void Reset()
+		{
+			PrimitiveCount = 0;
+			VertexCount = 0;
+		}
+
+		uint64 PrimitiveCount = 0;
+		uint64 VertexCount = 0;
+	};
+
 	/**
 	 * Last updated per frame stats
 	 */
@@ -121,25 +136,25 @@ private:
 	{
 		void Reset()
 		{
-			TotalPrimitives = 0;
+			TotalDrawData.Reset();
 			TotalInstances = 0;
 
-			InstanceCullingIndirectPrimitives = 0;
+			InstanceCullingIndirectDrawData.Reset();
 			InstanceCullingIndirectInstances = 0;
 
-			CustomIndirectPrimitives = 0;
+			CustomIndirectDrawData.Reset();
 			CustomIndirectInstances = 0;
 
 			CategoryStats.Empty();
 		}
 
-		int32 TotalPrimitives = 0;					
+		FDrawData TotalDrawData;
 		int32 TotalInstances = 0;					
 
-		int32 InstanceCullingIndirectPrimitives = 0;
+		FDrawData InstanceCullingIndirectDrawData;
 		int32 InstanceCullingIndirectInstances = 0;		
 
-		int32 CustomIndirectPrimitives = 0;
+		FDrawData CustomIndirectDrawData;
 		int32 CustomIndirectInstances = 0;
 
 		/**
@@ -147,11 +162,11 @@ private:
 		 */
 		struct FCategoryStats
 		{
-			FCategoryStats(FName InPassName, FName InCategoryName, uint64 InPrimitiveCount)
-				: PassName(InPassName), CategoryName(InCategoryName), PrimitiveCount(InPrimitiveCount) {}
+			FCategoryStats(FName InPassName, FName InCategoryName, FDrawData InDrawData)
+				: PassName(InPassName), CategoryName(InCategoryName), DrawData(InDrawData) {}
 			FName PassName;
 			FName CategoryName;
-			uint64 PrimitiveCount;
+			FDrawData DrawData;
 		};
 		TArray<FCategoryStats> CategoryStats;
 	};
@@ -176,7 +191,7 @@ private:
 		FString PassFriendlyName;	// Pipe delimited names of the passes for this category (FString because append to it as it's being created)
 		TSet<FName> Passes;			// Passes this category cares about
 		TSet<FName> LinkedNames;	// LinkedStats this collection cares about
-		int32 PrimitiveBudget;		// Budget for this category
+		FDrawData DrawBudgets; 		// Draw budget for this category
 	};
 
 	struct FStatCollection
@@ -200,7 +215,7 @@ private:
 		TArray<FCollectionCategory> Categories;
 		TMap<FName, TArray<int>> StatToCategoryIndices;
 		FCollectionCategory Untracked;
-		int32 PrimitiveBudget;
+		FDrawData DrawBudgets;
 	};
 
 	using FStatCollectionMap = TMap<int32, FStatCollection>;
@@ -208,19 +223,20 @@ private:
 	/** Dump given frame data stats to csv file on disc in profiling folder */
 	void DumpStats(FFrameData* FrameData);
 
-	int32 CurrentFrameNumber = 0;			//< Ever incrementing frame number
-	bool bRequestDumpStats = false;			//< Dump stats requested via command?
-	bool bCollectStats = false;				//< Collect stats during next frame?
+	int32 CurrentFrameNumber = 0;				//< Ever incrementing frame number
+	bool bRequestDumpStats = false;				//< Dump stats requested via command?
+	bool bCollectStats = false;					//< Collect stats during next frame?
 
-	FString OptionalCategory;				//< Optional category to append to stats filename. Empty string if no category.
+	FString OptionalCategory;					//< Optional category to append to stats filename. Empty string if no category.
 	FCriticalSection FrameDataCS;			
-	TArray<FFrameData*> Frames;						//< All active frames (contains the frame for which we are collecting stats now and all frames waiting for GPU readback)
-	FStats Stats;									//< Last updated frame stats
-	FStatCollectionMap StatCollections; 			//< Per Collection LinkedStatName to Budget CategoryName
-	TMap<FName, uint64> BudgetedPrimitives;			//< Budget CategoryName to Total Primitive Count
-	TMap<FName, uint64> UntrackedPrimitives;		//< Primitives which aren't tracked by any Budgets
+	TArray<FFrameData*> Frames;					//< All active frames (contains the frame for which we are collecting stats now and all frames waiting for GPU readback)
+	FStats Stats;								//< Last updated frame stats
+	FStatCollectionMap StatCollections; 		//< Per Collection LinkedStatName to Budget CategoryName
 
-	FDelegateHandle ScreenMessageDelegate;	//< Delegate used to render optional screen stats
+	TMap<FName, FDrawData> BudgetedDrawData; 	//< Budget CategoryName to Total Primitive Count
+	TMap<FName, FDrawData> UntrackedDrawData;  	//< Primitives which aren't tracked by any Budgets
+
+	FDelegateHandle ScreenMessageDelegate;		//< Delegate used to render optional screen stats
 
 	static FMeshDrawCommandStatsManager* Instance;
 };

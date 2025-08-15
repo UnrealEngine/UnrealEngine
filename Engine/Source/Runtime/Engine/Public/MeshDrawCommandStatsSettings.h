@@ -21,7 +21,10 @@ struct FMeshDrawCommandStatsBudget
 	TArray<FName> LinkedStatNames;
 	/** The category primitive budget. This is the maximum triangles expected, post-culling, summed across all passes. */
 	UPROPERTY(config, EditAnywhere, Category = Engine)
-	int32 PrimitiveBudget = 0;
+	int32 PrimitiveBudget = 0;	
+	/** The category vertex budget. This is the maximum number of vertex expected, post-culling, summed across all passes. */
+	UPROPERTY(config, EditAnywhere, Category = Engine)
+	int32 VertexBudget = 0;
 	/** The collection which contains this budget. */
 	UPROPERTY(config, EditAnywhere, Category = Engine)
 	int32 Collection = 0;
@@ -38,7 +41,10 @@ struct FMeshDrawCommandStatsBudgetTotals
 
 	/** The total amount of primitives budgeted for this collection. */
 	UPROPERTY(config, EditAnywhere, Category = Engine)
-	int32 PrimitiveBudget = 0;
+	int32 PrimitiveBudget = 0;	
+	/** The total amount of vertices budgeted for this collection. */
+	UPROPERTY(config, EditAnywhere, Category = Engine)
+	int32 VertexBudget = 0;
 	/** The collection this applies to. */
 	UPROPERTY(config, EditAnywhere, Category = Engine)
 	int32 Collection = 0;
