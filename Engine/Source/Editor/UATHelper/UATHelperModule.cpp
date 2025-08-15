@@ -639,7 +639,7 @@ public:
 		}
 		else if (Level == TEXT("Critical"))
 		{
-			return ELogVerbosity::Fatal;
+			return ELogVerbosity::Error; // don't report external criticals as Fatal because they will then crash our process
 		}
 		else
 		{
