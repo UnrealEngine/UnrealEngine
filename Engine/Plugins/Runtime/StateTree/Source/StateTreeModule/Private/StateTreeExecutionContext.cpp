@@ -5077,9 +5077,43 @@ bool FStateTreeExecutionContext::RequestTransitionInternal(const FTransitionArgu
 	SelectStateArgs.AdditionalSelectionRules = AdditionalSelectionRules;
 
 	TSharedRef<FSelectStateResult> StateSelectionResult = MakeShared<FSelectStateResult>();
-	TGuardValue<TSharedPtr<FSelectStateResult>> ExecutionFrameHolderScope(CurrentlyProcessedTemporaryStorage, StateSelectionResult);
+	TGuardValue<TSharedPtr<FSelectStateResult>> TemporaryStorageScope(CurrentlyProcessedTemporaryStorage, StateSelectionResult);
 	if (SelectState(SelectStateArgs, StateSelectionResult))
 	{
+		if (RequestedTransition)
+		{
+			// If we have a previous selection(i.e. we succeeded a selection already from a previous transition), we need to clean up temporary frames if any.
+			if (FSelectStateResult* PrevSelectStateResult = RequestedTransition->Selection.Get())
+			{
+				TGuardValue<TSharedPtr<FSelectStateResult>> PrevTemporaryStorageScope(CurrentlyProcessedTemporaryStorage, RequestedTransition->Selection);
+
+				for (int32 Idx = PrevSelectStateResult->SelectedFrames.Num() - 1; Idx >= 0; --Idx)
+				{
+					const FActiveFrameID TemporaryFrameID = PrevSelectStateResult->SelectedFrames[Idx];
+
+					FSelectStateResult::FFrameAndParent TemporaryFrameAndParent = PrevSelectStateResult->GetExecutionFrame(TemporaryFrameID);
+					FStateTreeExecutionFrame* TemporaryFrame = TemporaryFrameAndParent.Frame;
+
+					// stop as soon as the frame is active already: no more temporary frames forward
+					if (!TemporaryFrame)
+					{
+						break;
+					}
+
+					FStateTreeExecutionState& Exec = Storage.GetMutableExecutionState();
+					const FStateTreeExecutionFrame* ParentFrame = FindExecutionFrame(TemporaryFrameAndParent.ParentFrameID, MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(PrevSelectStateResult->TemporaryFrames));
+
+					if (TemporaryFrame->bIsGlobalFrame && TemporaryFrame->bHaveEntered)
+					{
+						constexpr EStateTreeRunStatus Status = EStateTreeRunStatus::Stopped;
+						StopTemporaryEvaluatorsAndGlobalTasks(ParentFrame, *TemporaryFrame, Status);
+					}
+
+					CleanFrame(Exec, TemporaryFrameID);
+				}
+			}
+		}
+
 		const FStateTreeExecutionState& Exec = GetExecState();
 
 		FTransitionArguments TransitionArgs(SourceFrame, SourceStateID, TargetState, Priority);
@@ -5221,7 +5255,7 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 	// If delayed,
 	//	If delayed completed, then process.
 	//	Else add them to the delayed transition list.
-	//3. If no transition, Process completion transitions, from top to bottom.
+	//3. If no transition, Process completion transitions, from bottom to top.
 	//4. If transition occurs, check if there are any frame (sub-tree) that completed.
 
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_TriggerTransition);
@@ -6104,7 +6138,7 @@ bool FStateTreeExecutionContext::SelectState(const FSelectStateArguments& Args, 
 	// 
 	//           ABCD   | AB     | AX     | AXY
 	//  Source is not in target. New XY.
-	//  ExitState: Sustained -. Changed B. EnterState: Sustained -. Changed X
+	//  ExitState: Sustained -. Changed BCD. EnterState: Sustained -. Changed XY
 	//
 	//           ABCD   | AB     | AB     | ABCD, ABCD', ABC'D', AB'C'D'
 	//  Source is target. New D, CD, BCD if completed.
@@ -6389,7 +6423,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 		return false;
 	}
 
-	const FCompactStateTreeState& NextState = InternalArgs.MissingStatesToReachTarget[0].StateTree->States[NextStateHandle.Index];
+	const FCompactStateTreeState& NextState = NextStateTree->States[NextStateHandle.Index];
 	if (!NextState.bEnabled)
 	{
 		STATETREE_LOG(VeryVerbose, TEXT("%hs: Ignoring disabled state '%s'.  '%s' using StateTree '%s'."),
