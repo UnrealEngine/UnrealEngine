@@ -9,7 +9,6 @@ UEaseCurveToolSettings::UEaseCurveToolSettings()
 	CategoryName = TEXT("Sequencer");
 	SectionName = TEXT("Ease Curve Tool");
 
-	//DefaultPresetLibrary = FSoftObjectPath(TEXT("/EaseCurveTool/Content/DefaultPresetLibrary.uasset"));
 	DefaultPresetLibrary = FSoftObjectPath(TEXT("/EaseCurveTool/DefaultPresetLibrary.DefaultPresetLibrary"));
 
 	NewPresetCategory = LOCTEXT("NewPresetCategory", "Custom");

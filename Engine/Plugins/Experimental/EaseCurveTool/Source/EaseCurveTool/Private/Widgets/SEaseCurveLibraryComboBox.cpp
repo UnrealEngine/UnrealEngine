@@ -77,10 +77,8 @@ void SEaseCurveLibraryComboBox::HandleLibrarySelected(const FAssetData& InAssetD
 	}
 
 	// Allow null to clear the active preset library
-	if (UEaseCurveLibrary* const PresetLibrary = Cast<UEaseCurveLibrary>(InAssetData.GetAsset()))
-	{
-		Tool->SetPresetLibrary(PresetLibrary);
-	}
+	UEaseCurveLibrary* const PresetLibrary = Cast<UEaseCurveLibrary>(InAssetData.GetAsset());
+	Tool->SetPresetLibrary(PresetLibrary);
 }
 
 EVisibility SEaseCurveLibraryComboBox::GetOpenTabButtonVisibility() const
