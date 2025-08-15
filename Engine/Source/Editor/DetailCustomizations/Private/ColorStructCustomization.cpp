@@ -316,9 +316,7 @@ void FColorStructCustomization::OnSetColorFromColorPicker(FLinearColor NewColor)
 
 	EPropertyValueSetFlags::Type PropertyFlags = EPropertyValueSetFlags::NotTransactable;
 	PropertyFlags |= bIsInteractive ? EPropertyValueSetFlags::InteractiveChange : 0;
-	StructPropertyHandle->NotifyPreChange();
 	StructPropertyHandle->SetValueFromFormattedString(LastPickerColorString, PropertyFlags);
-	StructPropertyHandle->NotifyPostChange(PropertyFlags);
 	StructPropertyHandle->NotifyFinishedChangingProperties();
 }
 
