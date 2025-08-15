@@ -26,6 +26,7 @@ namespace UE::Audio::Insights
 #if !WITH_EDITOR
 		virtual void InitSessionCachedMessages(TraceServices::IAnalysisSession& InSession) override;
 #endif // !WITH_EDITOR
+		void RequestEntriesUpdate();
 
 		DECLARE_DELEGATE_OneParam(FOnAudioBusChanged, const uint32 /*AudioBusId*/);
 		FOnAudioBusChanged OnAudioBusAdded;

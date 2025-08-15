@@ -236,6 +236,15 @@ namespace UE::Audio::Insights
 				FilteredEntriesListView->SetSelectionMode(ESelectionMode::Single);
 			}
 		}
+#if WITH_EDITOR
+		else
+		{
+			if (SubmixProvider.IsValid())
+			{
+				SubmixProvider->RequestEntriesUpdate();
+			}
+		}
+#endif // WITH_EDITOR
 
 		// Update audio meters (if any has been checked previously)
 		for (const TSharedPtr<IDashboardDataViewEntry>& Entry : DataViewEntries)

@@ -38,18 +38,18 @@ namespace UE::Audio::Insights
 		: TDeviceDataMapTraceProvider<uint32, TSharedPtr<FSubmixDashboardEntry>>(GetName_Static())
 	{
 #if WITH_EDITOR
-		SubmixAssetProvider.OnSubmixAssetAdded.BindRaw(this, &FSubmixTraceProvider::HandleOnSubmixAssetAdded);
-		SubmixAssetProvider.OnSubmixAssetRemoved.BindRaw(this, &FSubmixTraceProvider::HandleOnSubmixAssetRemoved);
-		SubmixAssetProvider.OnSubmixAssetListUpdated.BindRaw(this, &FSubmixTraceProvider::HandleOnSubmixAssetListUpdated);
+		SubmixAssetProvider.OnAssetAdded.BindRaw(this, &FSubmixTraceProvider::HandleOnSubmixAssetAdded);
+		SubmixAssetProvider.OnAssetRemoved.BindRaw(this, &FSubmixTraceProvider::HandleOnSubmixAssetRemoved);
+		SubmixAssetProvider.OnAssetListUpdated.BindRaw(this, &FSubmixTraceProvider::HandleOnSubmixAssetListUpdated);
 #endif // WITH_EDITOR
 	}
 
 	FSubmixTraceProvider::~FSubmixTraceProvider()
 	{
 #if WITH_EDITOR
-		SubmixAssetProvider.OnSubmixAssetAdded.Unbind();
-		SubmixAssetProvider.OnSubmixAssetRemoved.Unbind();
-		SubmixAssetProvider.OnSubmixAssetListUpdated.Unbind();
+		SubmixAssetProvider.OnAssetAdded.Unbind();
+		SubmixAssetProvider.OnAssetRemoved.Unbind();
+		SubmixAssetProvider.OnAssetListUpdated.Unbind();
 #endif // WITH_EDITOR
 	}
 	
@@ -245,6 +245,11 @@ namespace UE::Audio::Insights
 	}
 
 #if WITH_EDITOR
+	void FSubmixTraceProvider::RequestEntriesUpdate()
+	{
+		SubmixAssetProvider.RequestEntriesUpdate();
+	}
+
 	void FSubmixTraceProvider::HandleOnSubmixAssetAdded(const TSharedPtr<FSubmixDashboardEntry>& InSubmixDashboardEntry)
 	{
 		if (const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())

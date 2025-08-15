@@ -38,18 +38,18 @@ namespace UE::Audio::Insights
 		: TDeviceDataMapTraceProvider<uint32, TSharedPtr<FAudioBusDashboardEntry>>(GetName_Static())
 	{
 #if WITH_EDITOR
-		AudioBusAssetProvider.OnAudioBusAssetAdded.BindRaw(this, &FAudioBusTraceProvider::HandleOnAudioBusAssetAdded);
-		AudioBusAssetProvider.OnAudioBusAssetRemoved.BindRaw(this, &FAudioBusTraceProvider::HandleOnAudioBusAssetRemoved);
-		AudioBusAssetProvider.OnAudioBusAssetListUpdated.BindRaw(this, &FAudioBusTraceProvider::HandleOnAudioBusAssetListUpdated);
+		AudioBusAssetProvider.OnAssetAdded.BindRaw(this, &FAudioBusTraceProvider::HandleOnAudioBusAssetAdded);
+		AudioBusAssetProvider.OnAssetRemoved.BindRaw(this, &FAudioBusTraceProvider::HandleOnAudioBusAssetRemoved);
+		AudioBusAssetProvider.OnAssetListUpdated.BindRaw(this, &FAudioBusTraceProvider::HandleOnAudioBusAssetListUpdated);
 #endif // WITH_EDITOR
 	}
 
 	FAudioBusTraceProvider::~FAudioBusTraceProvider()
 	{
 #if WITH_EDITOR
-		AudioBusAssetProvider.OnAudioBusAssetAdded.Unbind();
-		AudioBusAssetProvider.OnAudioBusAssetRemoved.Unbind();
-		AudioBusAssetProvider.OnAudioBusAssetListUpdated.Unbind();
+		AudioBusAssetProvider.OnAssetAdded.Unbind();
+		AudioBusAssetProvider.OnAssetRemoved.Unbind();
+		AudioBusAssetProvider.OnAssetListUpdated.Unbind();
 #endif // WITH_EDITOR
 	}
 	
@@ -263,6 +263,11 @@ namespace UE::Audio::Insights
 	}
 
 #if WITH_EDITOR
+	void FAudioBusTraceProvider::RequestEntriesUpdate()
+	{
+		AudioBusAssetProvider.RequestEntriesUpdate();
+	}
+
 	void FAudioBusTraceProvider::HandleOnAudioBusAssetAdded(const TSharedPtr<FAudioBusDashboardEntry>& InAudioBusDashboardEntry)
 	{
 		if (const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())

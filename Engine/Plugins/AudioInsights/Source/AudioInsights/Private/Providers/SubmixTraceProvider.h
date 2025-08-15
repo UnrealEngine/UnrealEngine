@@ -26,6 +26,8 @@ namespace UE::Audio::Insights
 #if !WITH_EDITOR
 		virtual void InitSessionCachedMessages(TraceServices::IAnalysisSession& InSession) override;
 #else
+		void RequestEntriesUpdate();
+
 		DECLARE_DELEGATE(FOnSubmixAssetsUpdated);
 		FOnSubmixAssetsUpdated OnSubmixAssetAdded;
 		FOnSubmixAssetsUpdated OnSubmixAssetRemoved;

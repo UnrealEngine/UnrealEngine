@@ -2,48 +2,21 @@
 #pragma once
 
 #if WITH_EDITOR
-#include "Delegates/Delegate.h"
-#include "Messages/SubmixTraceMessages.h"
-#include "ProfilingDebugging/TraceAuxiliary.h"
 
+#include "Providers/AssetProvider.h"
+
+class USoundSubmix;
 struct FAssetData;
 
 namespace UE::Audio::Insights
 {
-	class FSubmixAssetProvider : public TSharedFromThis<FSubmixAssetProvider>
+	struct FSubmixDashboardEntry;
+
+	class FSubmixAssetProvider : public TAssetProvider<USoundSubmix, FSubmixDashboardEntry>
 	{
-	public:
-		FSubmixAssetProvider();
-		virtual ~FSubmixAssetProvider();
-
-		void RequestEntriesUpdate();
-
-		DECLARE_DELEGATE_OneParam(FOnSubmixAssetAdded, const TSharedPtr<FSubmixDashboardEntry>& /*SubmixDashboardEntry*/);
-		FOnSubmixAssetAdded OnSubmixAssetAdded;
-
-		DECLARE_DELEGATE_OneParam(FOnSubmixAssetRemoved, const uint32 /*SubmixId*/);
-		FOnSubmixAssetRemoved OnSubmixAssetRemoved;
-
-		DECLARE_DELEGATE_OneParam(FOnSubmixAssetListUpdated, const TArray<TSharedPtr<FSubmixDashboardEntry>>& /*SubmixDashboardEntries*/);
-		FOnSubmixAssetListUpdated OnSubmixAssetListUpdated;
-
-	private:
-		void OnAssetAdded(const FAssetData& InAssetData);
-		void OnAssetRemoved(const FAssetData& InAssetData);
-		void OnFilesLoaded();
-
-		void OnActiveAudioDeviceChanged(::Audio::FDeviceId InDeviceId);
-		void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
-
-		void AddSubmixAsset(const FAssetData& InAssetData, const bool bInShouldNotify);
-		void RemoveSubmixAsset(const FAssetData& InAssetData);
-
-		void UpdateSubmixAssetNames();
-
-		bool bAreFilesLoaded = false;
-		bool bAssetEntriesNeedRefreshing = false;
-
-		TArray<TSharedPtr<FSubmixDashboardEntry>> SubmixAssetEntries;
+	protected:
+		virtual uint32 GetAssetId(const TSharedPtr<FSubmixDashboardEntry>& InEntry) const override;
+		virtual void InitAssetEntry(TSharedPtr<FSubmixDashboardEntry>& InEntry, const FAssetData& InAssetData) override;
 	};
 } // namespace UE::Audio::Insights
 
