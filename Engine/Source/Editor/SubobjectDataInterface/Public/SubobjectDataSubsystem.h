@@ -7,6 +7,7 @@
 #include "Subsystems/EngineSubsystem.h"
 #include "SubobjectData.h"
 #include "ModuleDescriptor.h"
+#include "SubobjectDataAdapterBase.h"
 #include "SubobjectDataSubsystem.generated.h"
 
 #define UE_API SUBOBJECTDATAINTERFACE_API
@@ -123,6 +124,25 @@ public:
 	
 	/** Delegate invoked when a new subobject is successfully added */
 	FOnNewSubobjectAdded& OnNewSubobjectAdded() { return OnNewSubobjectAdded_Delegate; };
+
+	using FSubobjectDataAdapterFilter = TFunction<bool(const FSubobjectData&)>;
+	/** */
+	UE_EXPERIMENTAL(5.7, "Experimental adapter to adjust behavior of SubobjectData")
+	UE_API FSubobjectDataAdapterHandle RegisterSubobjectDataAdapter(FSubobjectDataAdapterFilter InFilter, TUniquePtr<FSubobjectDataAdapterBase> InDataAdapter);
+	UE_EXPERIMENTAL(5.7, "Experimental adapter to adjust behavior of SubobjectData")
+	UE_API void UnregisterSubobjectDataAdapter(FSubobjectDataAdapterHandle Handle);
+	UE_EXPERIMENTAL(5.7, "Experimental adapter to adjust behavior of SubobjectData")
+	const FSubobjectDataAdapterBase* FindDataAdapter(const FSubobjectData& SubobjectData) const;
+
+	using FSubobjectSubsystemAdapterFilter = TFunction<bool(const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& ContextData)>;
+	/** */
+	UE_EXPERIMENTAL(5.7, "Experimental adapter to adjust behavior of SubobjectDataSubsystem")
+	UE_API FSubobjectDataSubsystemAdapterHandle RegisterSubsystemAdapter(FSubobjectSubsystemAdapterFilter InFilter, TUniquePtr<FSubobjectDataSubsystemAdapterBase> InAdapter);
+	UE_EXPERIMENTAL(5.7, "Experimental adapter to adjust behavior of SubobjectDataSubsystem")
+	UE_API void UnregisterSubsystemAdapter(FSubobjectDataSubsystemAdapterHandle Handle);
+private:
+	const FSubobjectDataSubsystemAdapterBase* FindSubsystemAdapter(const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& ContextObject) const;
+public:
 
 	////////////////////////////////////////////
 
@@ -410,6 +430,11 @@ private:
 	UE_API void FindAllSubobjectData(FSubobjectData* RootContext, TSet<FSubobjectData*>& OutVisited) const;
 	
 	/**
+	 * Creates an invalid SubobjectData and associates a handle
+	 * The SubobjectData can be initialized using the Initialize() function
+	 */
+	UE_API FSubobjectDataHandle CreateSubobjectData();
+	/**
 	 * Gets a ref to subobject data that has been initialized with the given context.
 	 * It will have a unique ID, but may be reused from the FreeData array. 
 	 */
@@ -432,6 +457,24 @@ private:
 	UE_API FSubobjectDataHandle FindParentForNewSubobject(const UObject* NewSubobject, const FSubobjectDataHandle& SelectedParent);
 
 	FOnNewSubobjectAdded OnNewSubobjectAdded_Delegate;
+
+	struct FSubobjectDataAdapterEntry
+	{
+		TUniquePtr<FSubobjectDataAdapterBase> Adapter;
+		FSubobjectDataAdapterHandle Handle;
+		FSubobjectDataAdapterFilter Filter;
+	};
+	uint64 DataAdapterHandleIndex = 0;
+	TArray<FSubobjectDataAdapterEntry> DataAdapters;
+
+	struct FSubsystemAdapterEntry
+	{
+		TUniquePtr<FSubobjectDataSubsystemAdapterBase> Adapter;
+		FSubobjectDataSubsystemAdapterHandle Handle;
+		FSubobjectSubsystemAdapterFilter Filter;
+	};
+	uint64 SubsystemAdapterHandleIndex = 0;
+	TArray<FSubsystemAdapterEntry> SubsystemAdapters;
 	
 };
 

@@ -8,6 +8,11 @@
 #include "Kismet2/ComponentEditorUtils.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "ComponentAssetBroker.h"			// FComponentAssetBrokerage
+#include "SubobjectDataSubsystem.h"
+#include "DataStorage/Features.h"
+#include "Elements/Columns/TypedElementLabelColumns.h"
+#include "Elements/Columns/TypedElementTypeInfoColumns.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Engine/World.h"					// Finding the instance of a component on an actor
 #include "Engine/InheritableComponentHandler.h"
 #include "Engine/SCS_Node.h"		// #TODO_BH  We need to remove this when the actual subobject refactor happens
@@ -15,6 +20,14 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubobjectData)
 
 #define LOCTEXT_NAMESPACE "SubobjectData"
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+#define REDIRECT_TO_ADAPTER(FunctionName, ...) \
+	if (const FSubobjectDataAdapterBase* Adapter = USubobjectDataSubsystem::Get()->FindDataAdapter(*this))				\
+	{																													\
+		return Adapter->FunctionName(*this, ##__VA_ARGS__);																\
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FSubobjectData::FSubobjectData()
 	: WeakObjectPtr(nullptr)
@@ -30,6 +43,9 @@ FSubobjectData::FSubobjectData(UObject* ContextObject, const FSubobjectDataHandl
 	, ParentObjectHandle(InParentHandle)
 	, SCSNodePtr(nullptr)
 {
+	FSubobjectDataSubsystemContextData_SingleUObjectContextObject SingleUObject(ContextObject);
+	ContextData.InitializeAsScriptStruct(FSubobjectDataSubsystemContextData_SingleUObjectContextObject::StaticStruct(), reinterpret_cast<const uint8*>(&SingleUObject));
+	
 	// Check for a BP added CAC
 	if (USCS_Node* SCS = Cast<USCS_Node>(ContextObject))
 	{
@@ -64,8 +80,22 @@ FSubobjectData::FSubobjectData(UObject* ContextObject, const FSubobjectDataHandl
 	AttemptToSetSCSNode();
 }
 
+void FSubobjectData::Initialize(TInstancedStruct<FSubobjectDataSubsystemContextDataBase> InContextData, const FSubobjectDataHandle& ParentHandle)
+{
+	// Avoid double initializations
+	if (ContextData.IsValid())
+	{
+		return;
+	}
+
+	ContextData = MoveTemp(InContextData);
+	ParentObjectHandle = ParentHandle;
+}
+
 bool FSubobjectData::CanEdit() const
 {
+	REDIRECT_TO_ADAPTER(CanEdit);
+	
 	if (bIsInheritedSubobject)
 	{
 		if (IsComponent())
@@ -106,6 +136,8 @@ bool FSubobjectData::CanEdit() const
 
 bool FSubobjectData::CanDelete() const
 {
+	REDIRECT_TO_ADAPTER(CanDelete);
+
 	if (bIsInheritedSubobject)
 	{
 		if (IsInheritedComponent() || (IsDefaultSceneRoot() && SceneRootHasDefaultName()) || (GetSCSNode() != nullptr && IsInstancedInheritedComponent()) || IsChildActorSubtreeObject())
@@ -149,11 +181,15 @@ bool FSubobjectData::CanDelete() const
 
 bool FSubobjectData::CanDuplicate() const
 {
+	REDIRECT_TO_ADAPTER(CanDuplicate);
+
 	return CanCopy();
 }
 
 bool FSubobjectData::CanCopy() const
 {
+	REDIRECT_TO_ADAPTER(CanCopy);
+	
 	if (IsInstancedInheritedComponent())
 	{
 		return FComponentEditorUtils::CanCopyComponent(GetComponentTemplate()) && !SceneRootHasDefaultName();
@@ -164,6 +200,8 @@ bool FSubobjectData::CanCopy() const
 
 bool FSubobjectData::CanReparent() const
 {
+	REDIRECT_TO_ADAPTER(CanReparent);
+	
 	if(IsComponent())
 	{
 		if(GetSCSNode() != nullptr)
@@ -179,6 +217,8 @@ bool FSubobjectData::CanReparent() const
 
 bool FSubobjectData::CanRename() const
 {
+	REDIRECT_TO_ADAPTER(CanRename);
+	
 	if(!IsValid())
 	{
 		return false;
@@ -203,6 +243,8 @@ bool FSubobjectData::CanRename() const
 
 const UObject* FSubobjectData::GetObjectForBlueprint(UBlueprint* Blueprint) const
 {
+	REDIRECT_TO_ADAPTER(GetObjectForBlueprint, Blueprint);
+	
 	const bool bCanEdit = CanEdit();
 	// We have to deal with the ICH (Inherited Component Handler) for components 
 	if(IsComponent() && bCanEdit && !IsNativeComponent() && IsInheritedSCSNode())
@@ -237,6 +279,8 @@ const UObject* FSubobjectData::GetObjectForBlueprint(UBlueprint* Blueprint) cons
 
 bool FSubobjectData::IsInstancedComponent() const
 {
+	REDIRECT_TO_ADAPTER(IsInstancedComponent);
+	
 	// Check the flags on the component (RF_ClassDefaultObject | RF_ArchetypeObject)
 	const UActorComponent* Component = GetComponentTemplate();
 	return Component && !Component->IsTemplate();
@@ -244,6 +288,8 @@ bool FSubobjectData::IsInstancedComponent() const
 
 UActorComponent* FSubobjectData::FindMutableComponentInstanceInActor(const AActor* InActor) const
 {
+	REDIRECT_TO_ADAPTER(FindMutableComponentInstanceInActor, InActor);
+	
 	const USCS_Node* SCS_Node = GetSCSNode();
 	const UActorComponent* ComponentTemplate = GetComponentTemplate();
 
@@ -295,6 +341,8 @@ UActorComponent* FSubobjectData::FindMutableComponentInstanceInActor(const AActo
 
 UBlueprint* FSubobjectData::GetBlueprint() const
 {
+	REDIRECT_TO_ADAPTER(GetBlueprint);
+	
 	// If this object is a BP, we can just return that
 	if (UBlueprint* BP = Cast<UBlueprint>(WeakObjectPtr.Get()))
 	{
@@ -329,6 +377,8 @@ UBlueprint* FSubobjectData::GetBlueprint() const
 
 UBlueprint* FSubobjectData::GetBlueprintBeingEdited() const
 {
+	REDIRECT_TO_ADAPTER(GetBlueprintBeingEdited);
+	
 	UObject* Object = WeakObjectPtr.Get();
 	if (!Object)
 	{
@@ -349,6 +399,8 @@ UBlueprint* FSubobjectData::GetBlueprintBeingEdited() const
 
 FString FSubobjectData::GetDisplayString(bool bShowNativeComponentNames /* = true */) const
 {
+	REDIRECT_TO_ADAPTER(GetDisplayString, bShowNativeComponentNames);
+	
 	FName VariableName = GetVariableName();
 
 	const UActorComponent* ComponentTemplate = GetComponentTemplate();
@@ -430,11 +482,15 @@ FString FSubobjectData::GetDisplayString(bool bShowNativeComponentNames /* = tru
 
 FText FSubobjectData::GetDragDropDisplayText() const
 {
+	REDIRECT_TO_ADAPTER(GetDragDropDisplayText);
+	
 	return FText::FromString(GetDisplayString());
 }
 
 FText FSubobjectData::GetDisplayNameContextModifiers(bool bShowNativeComponentNames) const
 {
+	REDIRECT_TO_ADAPTER(GetDisplayNameContextModifiers, bShowNativeComponentNames);
+	
 	if(IsActor())
 	{
 		if(IsChildActor())
@@ -494,9 +550,11 @@ FText FSubobjectData::GetDisplayNameContextModifiers(bool bShowNativeComponentNa
 
 FText FSubobjectData::GetDisplayName() const
 {
+	REDIRECT_TO_ADAPTER(GetDisplayName);
+	
 	if (bIsChildActor)
 	{
-		if (const UChildActorComponent* CAC = GetChildActorComponent())
+		if (const UChildActorComponent* CAC = GetObject<UChildActorComponent>())
 		{
 			return CAC->GetClass()->GetDisplayNameText();
 		}
@@ -528,6 +586,8 @@ FText FSubobjectData::GetDisplayName() const
 
 FName FSubobjectData::GetVariableName() const
 {
+	REDIRECT_TO_ADAPTER(GetVariableName);
+	
 	FName VariableName = NAME_None;
 
 	const USCS_Node* SCS_Node = GetSCSNode();
@@ -549,6 +609,8 @@ FName FSubobjectData::GetVariableName() const
 
 FText FSubobjectData::GetSocketName() const
 {
+	REDIRECT_TO_ADAPTER(GetSocketName);
+	
 	if (USCS_Node* SCSNode = GetSCSNode())
 	{
 		return FText::FromName(SCSNode->AttachToName);
@@ -558,6 +620,8 @@ FText FSubobjectData::GetSocketName() const
 
 FName FSubobjectData::GetSocketFName() const
 {
+	REDIRECT_TO_ADAPTER(GetSocketFName);
+
 	if (USCS_Node* SCSNode = GetSCSNode())
 	{
 		return SCSNode->AttachToName;
@@ -567,11 +631,15 @@ FName FSubobjectData::GetSocketFName() const
 
 bool FSubobjectData::HasValidSocket() const
 {
+	REDIRECT_TO_ADAPTER(HasValidSocket);
+	
 	return GetSCSNode() != nullptr;
 }
 
 void FSubobjectData::SetSocketName(FName InNewName)
 {
+	REDIRECT_TO_ADAPTER(SetSocketName, InNewName);
+
 	if(USCS_Node* SCS = GetSCSNode())
 	{
 		SCS->AttachToName = InNewName;
@@ -580,6 +648,8 @@ void FSubobjectData::SetSocketName(FName InNewName)
 
 void FSubobjectData::SetupAttachment(FName SocketName, const FSubobjectDataHandle& AttachParentHandle)
 {
+	REDIRECT_TO_ADAPTER(SetupAttachment, SocketName, AttachParentHandle);
+
 	USceneComponent* SceneComponentTemplate = Cast<USceneComponent>(GetMutableComponentTemplate());
 	if (!SceneComponentTemplate)
 	{
@@ -637,6 +707,8 @@ FSubobjectDataHandle FSubobjectData::FindChild(const FSubobjectDataHandle& InChi
 
 FSubobjectDataHandle FSubobjectData::FindChildByObject(UObject* ContextObject) const
 {
+	REDIRECT_TO_ADAPTER(FindChildByObject, ContextObject)
+
 	if (!ContextObject)
 	{
 		return FSubobjectDataHandle::InvalidHandle;
@@ -685,6 +757,8 @@ bool FSubobjectData::RemoveChildHandleOnly(const FSubobjectDataHandle& InHandle)
 
 FText FSubobjectData::GetAssetName() const
 {
+	REDIRECT_TO_ADAPTER(GetAssetName)
+	
 	UActorComponent* Template = GetMutableComponentTemplate();
 
 	FText AssetName = LOCTEXT("None", "None");
@@ -702,6 +776,8 @@ FText FSubobjectData::GetAssetName() const
 
 FText FSubobjectData::GetAssetPath() const
 {
+	REDIRECT_TO_ADAPTER(GetAssetPath)
+
 	FText AssetName = LOCTEXT("None", "None");
 
 	UActorComponent* Template = GetMutableComponentTemplate();
@@ -720,6 +796,8 @@ FText FSubobjectData::GetAssetPath() const
 
 bool FSubobjectData::IsAssetVisible() const
 {
+	REDIRECT_TO_ADAPTER(IsAssetVisible)
+
 	UActorComponent* Template = GetMutableComponentTemplate();
 
 	if (Template && FComponentAssetBrokerage::SupportsAssets(Template))
@@ -732,6 +810,8 @@ bool FSubobjectData::IsAssetVisible() const
 
 FText FSubobjectData::GetMobilityToolTipText() const
 {
+	REDIRECT_TO_ADAPTER(GetMobilityToolTipText)
+
 	FText MobilityToolTip;
     
     if (const USceneComponent* SceneComponentTemplate = Cast<USceneComponent>(GetComponentTemplate()))
@@ -765,6 +845,8 @@ FText FSubobjectData::GetMobilityToolTipText() const
 
 FText FSubobjectData::GetComponentEditorOnlyTooltipText() const
 {
+	REDIRECT_TO_ADAPTER(GetComponentEditorOnlyTooltipText)
+
 	FText ComponentType = LOCTEXT("ComponentEditorOnlyFalse", "False");
 	
 	if (IsComponent())
@@ -786,6 +868,8 @@ FText FSubobjectData::GetComponentEditorOnlyTooltipText() const
 
 FText FSubobjectData::GetIntroducedInToolTipText() const
 {
+	REDIRECT_TO_ADAPTER(GetIntroducedInToolTipText)
+
 	FText IntroducedInTooltip = LOCTEXT("IntroducedInThisBPTooltip", "this class");
 
 	if (IsInheritedComponent())
@@ -873,6 +957,8 @@ FText FSubobjectData::GetIntroducedInToolTipText() const
 
 FText FSubobjectData::GetActorDisplayText() const
 {
+	REDIRECT_TO_ADAPTER(GetActorDisplayText)
+
 	if (bIsChildActor)
 	{
 		if (const AActor* ChildActor = GetObject<AActor>())
@@ -898,8 +984,20 @@ FText FSubobjectData::GetActorDisplayText() const
 	return FText::GetEmpty();
 }
 
+const UObject* FSubobjectData::GetObject(bool bEvenIfPendingKill) const
+{
+	return WeakObjectPtr.Get(bEvenIfPendingKill);
+}
+
+const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& FSubobjectData::GetContextData() const
+{
+	return ContextData;
+}
+
 bool FSubobjectData::IsInstancedActor() const
 {
+	REDIRECT_TO_ADAPTER(IsInstancedActor)
+
 	if (const AActor* Actor = GetObject<AActor>())
 	{
 		return !Actor->IsTemplate();
@@ -910,6 +1008,8 @@ bool FSubobjectData::IsInstancedActor() const
 
 bool FSubobjectData::IsNativeComponent() const
 {
+	REDIRECT_TO_ADAPTER(IsNativeComponent)
+
 	if (const UActorComponent* Template = GetComponentTemplate())
 	{
 		return Template->CreationMethod == EComponentCreationMethod::Native && GetSCSNode() == nullptr;
@@ -920,6 +1020,8 @@ bool FSubobjectData::IsNativeComponent() const
 
 bool FSubobjectData::IsBlueprintInheritedComponent() const
 {
+	REDIRECT_TO_ADAPTER(IsBlueprintInheritedComponent)
+
 	if (const UActorComponent* Template = GetComponentTemplate())
 	{
 		if(GetSCSNode() != nullptr)
@@ -933,6 +1035,8 @@ bool FSubobjectData::IsBlueprintInheritedComponent() const
 
 bool FSubobjectData::IsInheritedComponent() const
 {
+	REDIRECT_TO_ADAPTER(IsInheritedComponent)
+
 	// This covers a component that is added via blueprints
 	if(GetSCSNode() != nullptr)
 	{
@@ -948,11 +1052,15 @@ bool FSubobjectData::IsInheritedComponent() const
 
 bool FSubobjectData::IsSceneComponent() const
 {
+	REDIRECT_TO_ADAPTER(IsSceneComponent)
+
 	return Cast<USceneComponent>(GetComponentTemplate()) != nullptr;
 }
 
 bool FSubobjectData::IsRootComponent() const
 {
+	REDIRECT_TO_ADAPTER(IsRootComponent)
+
 	const UActorComponent* ComponentTemplate = GetComponentTemplate();
 	
 	if(!ComponentTemplate)
@@ -987,6 +1095,8 @@ bool FSubobjectData::IsRootComponent() const
 
 bool FSubobjectData::IsDefaultSceneRoot() const
 {
+	REDIRECT_TO_ADAPTER(IsDefaultSceneRoot)
+	
 	// If this is a scene component and is instanced, then it will have a specific name
 	const USceneComponent* SceneComponent = Cast<USceneComponent>(GetComponentTemplate());
 	if (SceneComponent && !SceneComponent->IsTemplate())
@@ -1020,6 +1130,8 @@ bool FSubobjectData::IsDefaultSceneRoot() const
 
 bool FSubobjectData::SceneRootHasDefaultName() const
 {
+	REDIRECT_TO_ADAPTER(SceneRootHasDefaultName)
+
 	const UActorComponent* Template = GetComponentTemplate();
 	const FName TemplateName = Template ? Template->GetFName() : NAME_None;
 
@@ -1034,17 +1146,23 @@ bool FSubobjectData::SceneRootHasDefaultName() const
 
 bool FSubobjectData::IsComponent() const
 {
+	REDIRECT_TO_ADAPTER(IsComponent)
+
 	// Check if we are pointing to a component
 	return GetComponentTemplate() != nullptr;
 }
 
 bool FSubobjectData::IsChildActor() const
 {
+	REDIRECT_TO_ADAPTER(IsChildActor)
+
 	return bIsChildActor;
 }
 
 bool FSubobjectData::IsChildActorSubtreeObject() const
 {
+	REDIRECT_TO_ADAPTER(IsChildActorSubtreeObject)
+
 	const FSubobjectDataHandle& RootActor = GetRootSubobject();
 	if (const FSubobjectData* RootData = RootActor.GetData())
 	{
@@ -1055,6 +1173,8 @@ bool FSubobjectData::IsChildActorSubtreeObject() const
 
 bool FSubobjectData::IsRootActor() const
 {
+	REDIRECT_TO_ADAPTER(IsRootActor)
+	
 	// This is the root actor if it points to an AActor and has no parent
 	if(const AActor* Actor = GetObject<AActor>())
 	{
@@ -1065,11 +1185,15 @@ bool FSubobjectData::IsRootActor() const
 
 bool FSubobjectData::IsActor() const
 {
+	REDIRECT_TO_ADAPTER(IsActor)
+	
 	return GetObject<AActor>() != nullptr;
 }
 
 bool FSubobjectData::IsInstancedInheritedComponent() const
 {
+	REDIRECT_TO_ADAPTER(IsInstancedInheritedComponent)
+
 	if(!IsComponent())
 	{
 		return false;
@@ -1088,6 +1212,8 @@ bool FSubobjectData::IsInstancedInheritedComponent() const
 
 bool FSubobjectData::IsAttachedTo(const FSubobjectDataHandle& InHandle) const
 {
+	REDIRECT_TO_ADAPTER(IsAttachedTo, InHandle)
+
 	FSubobjectDataHandle TestParentHandle = ParentObjectHandle;
 
 	while (TestParentHandle.IsValid())
@@ -1179,11 +1305,6 @@ USCS_Node* FSubobjectData::GetSCSNode(bool bEvenIfPendingKill) const
 bool FSubobjectData::IsInheritedSCSNode() const
 {
 	return bIsInheritedSCS;
-}
-
-const UChildActorComponent* FSubobjectData::GetChildActorComponent(bool bEvenIfPendingKill) const
-{
-	return GetObject<UChildActorComponent>(bEvenIfPendingKill);
 }
 
 #undef LOCTEXT_NAMESPACE

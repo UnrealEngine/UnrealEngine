@@ -33,7 +33,7 @@ namespace UE::LevelEditor::Private
 }
 
 /**
- * Wraps a details panel customized for viewing actors
+ * Wraps a details panel customized for the level editor
  */
 class SActorDetails : public SCompoundWidget, public FEditorUndoClient, public FGCObject
 {
@@ -86,7 +86,7 @@ private:
 	void SetElementDetailsObjects(TArrayView<const TUniquePtr<ITypedElementDetailsObject>> InElementDetailsObjects, const bool bForceRefresh, const bool bOverrideLock, TArrayView<const TTypedElement<ITypedElementDetailsInterface>>* InDetailsElementsPtr = nullptr);
 
 	AActor* GetActorContext() const;
-	UObject* GetActorContextAsObject() const;
+	UObject* GetObjectContext() const;
 	bool GetAllowComponentTreeEditing() const;
 
 	/**

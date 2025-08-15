@@ -6,6 +6,7 @@
 #include "Components/SceneComponent.h"
 #include "DetailsViewObjectFilter.h"
 #include "Editor.h"
+#include "EditorLevelUtils.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Styling/AppStyle.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
@@ -34,6 +35,8 @@
 #include "SubobjectData.h"
 #include "SubobjectDataSubsystem.h"
 #include "UnrealEdGlobals.h"
+#include "DataStorage/Features.h"
+#include "Elements/Columns/TypedElementHandleColumn.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -272,7 +275,7 @@ void SActorDetails::Construct(const FArguments& InArgs, UTypedElementSelectionSe
 	FModuleManager::LoadModuleChecked<FSubobjectEditorModule>("SubobjectEditor");
 	
 	SubobjectEditor = SNew(SSubobjectInstanceEditor)
-		.ObjectContext(this, &SActorDetails::GetActorContextAsObject)
+		.ObjectContext(this, &SActorDetails::GetObjectContext)
 		.AllowEditing(this, &SActorDetails::GetAllowComponentTreeEditing)
 		.OnSelectionUpdated(this, &SActorDetails::OnSubobjectEditorTreeViewSelectionChanged)
 		.OnItemDoubleClicked(this, &SActorDetails::OnSubobjectEditorTreeViewItemDoubleClicked);
@@ -518,7 +521,7 @@ void SActorDetails::RefreshSubobjectTreeElements(TArrayView<const FSubobjectEdit
 	}
 
 	// Does the Subobject tree have components selected?
-	TArray<const UActorComponent*> Components;
+	TArray<FTypedElementHandle> Components;
 	if (const AActor* Actor = GetActorContext())
 	{
 		for (const FSubobjectEditorTreeNodePtrType& SelectedNode : InSelectedNodes)
@@ -530,15 +533,52 @@ void SActorDetails::RefreshSubobjectTreeElements(TArrayView<const FSubobjectEdit
 					if(Data->IsRootActor())
 					{
 						// If the actor node is selected then we ignore the component selection
-                        Components.Reset();
-                        break;
+						Components.Reset();
+						break;
 					}
 					
 					if (Data->IsComponent())
 					{
 						if (const UActorComponent* Component = Data->FindComponentInstanceInActor(Actor))
 						{
-							Components.Add(Component);
+							if (FTypedElementHandle ComponentElementHandle = UEngineElementsLibrary::AcquireEditorComponentElementHandle(Component))
+							{
+								Components.Add(ComponentElementHandle);
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	else
+	{
+		using namespace UE::Editor::DataStorage;
+		const ICoreProvider* CoreProvider = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		for (const FSubobjectEditorTreeNodePtrType& SelectedNode : InSelectedNodes)
+		{
+			if (SelectedNode)
+			{
+				if(const FSubobjectData* Data = SelectedNode->GetDataSource())
+				{
+					if(Data->IsRootActor()) // Not an actor, using IsRootActor to mean IsRootNode
+					{
+						// If the root node is selected then we ignore the component selection
+						Components.Reset();
+						break;
+					}
+					
+					if (Data->IsComponent())
+					{
+						const FSubobjectDataSubsystemContextData_TedsRow* TedsRowAdapter = Data->GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>();
+						if (TedsRowAdapter)
+						{
+							UE::Editor::DataStorage::RowHandle ComponentRowHandle = TedsRowAdapter->RowHandle;
+							if (const FTedsTypedElementColumn* TypedElementHandleColumn = CoreProvider->GetColumn<FTedsTypedElementColumn>(ComponentRowHandle))
+							{
+								FTypedElementHandle ComponentElementHandle = TypedElementHandleColumn->Handle;
+								Components.Add(TypedElementHandleColumn->Handle);
+							}
 						}
 					}
 				}
@@ -550,16 +590,13 @@ void SActorDetails::RefreshSubobjectTreeElements(TArrayView<const FSubobjectEdit
 	if (Components.Num() > 0)
 	{
 		UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance();
-		for (const UActorComponent* Component : Components)
+		for (const FTypedElementHandle& ComponentElementHandle : Components)
 		{
-			if (FTypedElementHandle ComponentElementHandle = UEngineElementsLibrary::AcquireEditorComponentElementHandle(Component))
+			if (TTypedElement<ITypedElementDetailsInterface> ComponentDetailsHandle = Registry->GetElement<ITypedElementDetailsInterface>(ComponentElementHandle))
 			{
-				if (TTypedElement<ITypedElementDetailsInterface> ComponentDetailsHandle = Registry->GetElement<ITypedElementDetailsInterface>(ComponentElementHandle))
+				if (TUniquePtr<ITypedElementDetailsObject> ElementDetailsObject = ComponentDetailsHandle.GetDetailsObject())
 				{
-					if (TUniquePtr<ITypedElementDetailsObject> ElementDetailsObject = ComponentDetailsHandle.GetDetailsObject())
-					{
-						SubobjectTreeElements.Add(MoveTemp(ElementDetailsObject));
-					}
+					SubobjectTreeElements.Add(MoveTemp(ElementDetailsObject));
 				}
 			}
 		}
@@ -665,9 +702,11 @@ AActor* SActorDetails::GetActorContext() const
 		: nullptr;
 }
 
-UObject* SActorDetails::GetActorContextAsObject() const
+UObject* SActorDetails::GetObjectContext() const
 {
-	return GetActorContext();
+	return TopLevelElements.Num() == 1
+		? TopLevelElements[0]->GetObject()
+		: nullptr;
 }
 
 void SActorDetails::OnSubobjectEditorTreeViewSelectionChanged(const TArray<FSubobjectEditorTreeNodePtrType>& SelectedNodes)
@@ -683,78 +722,77 @@ void SActorDetails::OnSubobjectEditorTreeViewSelectionChanged(const TArray<FSubo
 		// Don't respond to de-selecting everything...
 		return;
 	}
-
-	AActor* ActorContext = GetActorContext();
-	if (!ActorContext)
+	
+	if (AActor* ActorContext = GetActorContext())
 	{
-		// The Subobject editor requires an actor context...
-		return;
-	}
-
-	if (SelectedNodes.Num() > 1 && SelectedBPComponentBlueprint.IsValid())
-	{
-		// Remove the compilation delegate if we are no longer displaying the full details for a single blueprint component.
-		RemoveBPComponentCompileEventDelegate();
-	}
-	else if (SelectedNodes.Num() == 1 && SelectedNodes[0]->IsComponentNode())
-	{
-		// Add delegate to monitor blueprint component compilation if we have a full details view ( i.e. single selection )
-		FSubobjectData* SelectedData = SelectedNodes[0]->GetDataSource();
-		if (UActorComponent* Component = const_cast<UActorComponent*>(SelectedData->FindComponentInstanceInActor(ActorContext)))
+		if (SelectedNodes.Num() > 1 && SelectedBPComponentBlueprint.IsValid())
 		{
-			if (UBlueprintGeneratedClass* ComponentBPGC = Cast<UBlueprintGeneratedClass>(Component->GetClass()))
+			// Remove the compilation delegate if we are no longer displaying the full details for a single blueprint component.
+			RemoveBPComponentCompileEventDelegate();
+		}
+		else if (SelectedNodes.Num() == 1 && SelectedNodes[0]->IsComponentNode())
+		{
+			// Add delegate to monitor blueprint component compilation if we have a full details view ( i.e. single selection )
+			FSubobjectData* SelectedData = SelectedNodes[0]->GetDataSource();
+			if (UActorComponent* Component = const_cast<UActorComponent*>(SelectedData->FindComponentInstanceInActor(ActorContext)))
 			{
-				if (UBlueprint* ComponentBlueprint = Cast<UBlueprint>(ComponentBPGC->ClassGeneratedBy))
+				if (UBlueprintGeneratedClass* ComponentBPGC = Cast<UBlueprintGeneratedClass>(Component->GetClass()))
 				{
-					AddBPComponentCompileEventDelegate(ComponentBlueprint);
+					if (UBlueprint* ComponentBlueprint = Cast<UBlueprint>(ComponentBPGC->ClassGeneratedBy))
+					{
+						AddBPComponentCompileEventDelegate(ComponentBlueprint);
+					}
 				}
 			}
 		}
-	}
-	
-	// We only actually update the editor selection state if we're not locked
-	if (!DetailsView->IsLocked())
-	{
-		TArray<FTypedElementHandle> NewEditorSelection;
-		NewEditorSelection.Add(UEngineElementsLibrary::AcquireEditorActorElementHandle(ActorContext));
-
-		for (const FSubobjectEditorTreeNodePtrType& SelectedNode : SelectedNodes)
+		
+		// We only actually update the editor selection state if we're not locked
+		if (!DetailsView->IsLocked())
 		{
-			if (SelectedNode)
+			TArray<FTypedElementHandle> NewEditorSelection;
+			NewEditorSelection.Add(UEngineElementsLibrary::AcquireEditorActorElementHandle(ActorContext));
+
+			for (const FSubobjectEditorTreeNodePtrType& SelectedNode : SelectedNodes)
 			{
-				if(FSubobjectData* Data = SelectedNode->GetDataSource())
+				if (SelectedNode)
 				{
-					if(Data->IsRootActor())
+					if(FSubobjectData* Data = SelectedNode->GetDataSource())
 					{
-						// If the actor node is selected then we ignore the component selection
-						NewEditorSelection.Reset();
-						NewEditorSelection.Add(UEngineElementsLibrary::AcquireEditorActorElementHandle(ActorContext));
-						break;
-					}
-				
-					if (Data->IsComponent())
-					{
-						if (const UActorComponent* Component = Data->FindComponentInstanceInActor(ActorContext))
+						if(Data->IsRootActor())
 						{
-							NewEditorSelection.Add(UEngineElementsLibrary::AcquireEditorComponentElementHandle(Component));
+							// If the actor node is selected then we ignore the component selection
+							NewEditorSelection.Reset();
+							NewEditorSelection.Add(UEngineElementsLibrary::AcquireEditorActorElementHandle(ActorContext));
+							break;
+						}
+					
+						if (Data->IsComponent())
+						{
+							if (const UActorComponent* Component = Data->FindComponentInstanceInActor(ActorContext))
+							{
+								NewEditorSelection.Add(UEngineElementsLibrary::AcquireEditorComponentElementHandle(Component));
+							}
 						}
 					}
 				}
 			}
+
+			// Note: this transaction should not take place if we are in the middle of executing an undo or redo because it would clear the top of the transaction stack.
+			const bool bShouldActuallyTransact = !GIsTransacting;
+			const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "ClickingOnComponentInTree", "Clicking on Component (tree view)"), bShouldActuallyTransact);
+
+			// Enable the selection guard to prevent OnEditorSelectionChanged() from altering the contents of the SubobjectTreeWidget
+			TGuardValue<bool> SelectionGuard(bSelectionGuard, true);
+			SelectionSet->SetSelection(NewEditorSelection, FTypedElementSelectionOptions());
+			SelectionSet->NotifyPendingChanges(); // Fire while still under the selection guard
 		}
-
-		// Note: this transaction should not take place if we are in the middle of executing an undo or redo because it would clear the top of the transaction stack.
-		const bool bShouldActuallyTransact = !GIsTransacting;
-		const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "ClickingOnComponentInTree", "Clicking on Component (tree view)"), bShouldActuallyTransact);
-
-		// Enable the selection guard to prevent OnEditorSelectionChanged() from altering the contents of the SubobjectTreeWidget
-		TGuardValue<bool> SelectionGuard(bSelectionGuard, true);
-		SelectionSet->SetSelection(NewEditorSelection, FTypedElementSelectionOptions());
-		SelectionSet->NotifyPendingChanges(); // Fire while still under the selection guard
+		// Update the underlying details view
+		RefreshSubobjectTreeElements(SelectedNodes, /*bForceRefresh*/false, DetailsView->IsLocked());
 	}
-
-	// Update the underlying details view
-	RefreshSubobjectTreeElements(SelectedNodes, /*bForceRefresh*/false, DetailsView->IsLocked());
+	else if (UObject* ObjectContext = GetObjectContext())
+	{
+		RefreshSubobjectTreeElements(SelectedNodes, /*bForceRefresh*/false, DetailsView->IsLocked());
+	}
 }
 
 void SActorDetails::OnSubobjectEditorTreeViewItemDoubleClicked(const FSubobjectEditorTreeNodePtrType ClickedNode)
@@ -888,12 +926,13 @@ EVisibility SActorDetails::GetComponentEditorVisibility() const
 	// see if we need to hide the editor due to the current object display 
 	const bool bHideEditorFromDetailsView = (DisplayManager.IsValid() &&
 							                 DisplayManager->ShouldHideComponentEditor() );
-	return GetActorContext() && !bHideEditorFromDetailsView  ? EVisibility::Visible : EVisibility::Collapsed;
+
+	return GetObjectContext() && !bHideEditorFromDetailsView  ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 EVisibility SActorDetails::GetComponentEditorButtonsVisibility() const
 {
-	return GetActorContext() ? EVisibility::Visible : EVisibility::Collapsed;
+	return GetObjectContext() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 EVisibility SActorDetails::GetUCSComponentWarningVisibility() const

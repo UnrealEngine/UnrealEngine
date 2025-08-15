@@ -21,6 +21,9 @@ public:
 
 	virtual bool HideBlueprintButtons(TArrayView<UObject*> Context) const override;
 
+	virtual const FSlateBrush* GetIconBrush(const FSubobjectData&) const override;
+	virtual TSharedPtr<SWidget> GetControlsWidget(const FSubobjectData&) const override;
+
 	virtual EChildActorComponentTreeViewVisualizationMode GetChildActorVisualizationMode() const override;
 
 	virtual TSubclassOf<UActorComponent> GetComponentTypeFilter(TArrayView<UObject*> Context) const override;
@@ -31,6 +34,7 @@ public:
 private:
 	FActorDetailsSCSEditorUICustomization() {}
 
+private:
 	static TSharedPtr<FActorDetailsSCSEditorUICustomization> Instance;
 	TArray<TSharedPtr<ISCSEditorUICustomization>> Customizations;
 };

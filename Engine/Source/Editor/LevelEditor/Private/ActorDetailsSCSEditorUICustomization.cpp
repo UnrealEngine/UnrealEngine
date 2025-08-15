@@ -64,6 +64,30 @@ bool FActorDetailsSCSEditorUICustomization::HideBlueprintButtons(TArrayView<UObj
 	return false;
 }
 
+const FSlateBrush* FActorDetailsSCSEditorUICustomization::GetIconBrush(const FSubobjectData& SubobjectData) const
+{
+	for (const TSharedPtr<ISCSEditorUICustomization>& Customization : Customizations)
+	{
+		if (const FSlateBrush* IconBrush = Customization->GetIconBrush(SubobjectData))
+		{
+			return IconBrush;
+		}
+	}
+	return ISCSEditorUICustomization::GetIconBrush(SubobjectData);
+}
+
+TSharedPtr<SWidget> FActorDetailsSCSEditorUICustomization::GetControlsWidget(const FSubobjectData& SubobjectData) const
+{
+	for (const TSharedPtr<ISCSEditorUICustomization>& Customization : Customizations)
+	{
+		if (TSharedPtr<SWidget> ControlsWidget = Customization->GetControlsWidget(SubobjectData))
+		{
+			return ControlsWidget;
+		}
+	}
+	return ISCSEditorUICustomization::GetControlsWidget(SubobjectData);
+}
+
 EChildActorComponentTreeViewVisualizationMode FActorDetailsSCSEditorUICustomization::GetChildActorVisualizationMode() const
 {
 	for (const TSharedPtr<ISCSEditorUICustomization>& Customization : Customizations)

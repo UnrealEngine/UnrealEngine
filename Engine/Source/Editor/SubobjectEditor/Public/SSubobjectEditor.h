@@ -504,6 +504,9 @@ public:
 	
 	/** Sets UI customizations of this SCSEditor. */
 	UE_API void SetUICustomization(TSharedPtr<ISCSEditorUICustomization> InUICustomization);
+	
+	/** Internally linked function to allow the tree widgets to access customization functions */
+	const ISCSEditorUICustomization* GetUICustomization() const;
 
 	UE_API virtual bool IsEditingAllowed() const;
 	

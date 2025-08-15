@@ -183,7 +183,7 @@ FString FSubobjectEditorTreeNode::GetDisplayString() const
 bool FSubobjectEditorTreeNode::IsComponentNode() const
 {
 	FSubobjectData* Data = GetDataSource();
-	return Data ? Data->GetComponentTemplate() != nullptr : false;
+	return Data ? Data->IsComponent() : false;
 }
 
 bool FSubobjectEditorTreeNode::IsNativeComponent() const
@@ -909,6 +909,17 @@ const FSlateBrush* SSubobject_RowWidget::GetIconBrush() const
 	{
 		if (const FSubobjectData* Data = NodePtr->GetDataSource())
 		{
+			TSharedPtr<SSubobjectEditor> SubobjectEditorPinned = SubobjectEditor.Pin();
+			const ISCSEditorUICustomization* UICustomization = SubobjectEditorPinned ? SubobjectEditorPinned->GetUICustomization() : nullptr;
+			if (UICustomization)
+			{
+				const FSlateBrush* SubobjectIcon = UICustomization->GetIconBrush(*Data);
+				if (SubobjectIcon)
+				{
+					return SubobjectIcon;
+				}
+			}
+			
 			if (const AActor* Actor = Data->GetObject<AActor>())
 			{
 				return FClassIconFinder::FindIconForActor(Actor);
@@ -1739,6 +1750,17 @@ TSharedRef<SWidget> SSubobject_RowWidget::GetInheritedLinkWidget()
 	if(!Data)
 	{
 		return SNullWidget::NullWidget;
+	}
+
+	if (TSharedPtr<SSubobjectEditor> PinnedSubobjectEditor = SubobjectEditor.Pin())
+	{
+		if (const ISCSEditorUICustomization* UICustomization = PinnedSubobjectEditor->GetUICustomization())
+		{
+			if (TSharedPtr<SWidget> ControlsWidget = UICustomization->GetControlsWidget(*Data))
+			{
+				return ControlsWidget.ToSharedRef();
+			}
+		}
 	}
 	
 	// Native components are inherited and have a gray hyperlink to their C++ class
@@ -2798,6 +2820,11 @@ void SSubobjectEditor::SetUICustomization(TSharedPtr<ISCSEditorUICustomization> 
 	UpdateTree(true /*bRegenerateTreeNodes*/);
 }
 
+const ISCSEditorUICustomization* SSubobjectEditor::GetUICustomization() const
+{
+	return UICustomization.Get();
+}
+
 bool SSubobjectEditor::CanCutNodes() const
 {
 	return CanCopyNodes() && CanDeleteNodes();
@@ -2971,13 +2998,14 @@ FSubobjectDataHandle SSubobjectEditor::GetObjectContextHandle() const
 {
 	if (RootNodes.Num() > 0)
 	{
-		ensure(RootNodes[0]->GetObject() == GetObjectContext());
-		return RootNodes[0]->GetDataHandle();
+		if (RootNodes[0]->GetObject() == GetObjectContext())
+		{
+			return RootNodes[0]->GetDataHandle();
+		}
 	}
-	else
-	{
-		return FSubobjectDataHandle::InvalidHandle;
-	}
+
+	return FSubobjectDataHandle::InvalidHandle;
+	
 }
 
 UBlueprint* SSubobjectEditor::GetBlueprint() const

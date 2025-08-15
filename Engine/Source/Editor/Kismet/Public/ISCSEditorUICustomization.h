@@ -8,6 +8,7 @@
 #include "Containers/ArrayView.h"
 
 class UActorComponent;
+struct FSubobjectData;
 
 /** SCSEditor UI customization */
 class ISCSEditorUICustomization
@@ -41,6 +42,23 @@ public:
 
 	/** @return Whether to hide the "Edit Blueprint" and "Blueprint/Add Script" buttons */
 	virtual bool HideBlueprintButtons(TArrayView<UObject*> Context) const { return false; }
+
+	/** @return The icon that should be used for the given SubobjectData
+	 * 
+	 * Implementations that return nullptr will lead to existing built-in functionality of the
+	 * subobject editor being used to determine the Icon for the given FSubobjectData 
+	 */
+	virtual const FSlateBrush* GetIconBrush(const FSubobjectData&) const { return nullptr; }
+
+	/** Allows customizer to inject a right-side justified widget on the subobject editor
+	 * Typically these widgets would convey actions that can be taken and may optionally provide
+	 * status information through their visualization.
+	 * As an example, a subobject that is a non-native ActorComponent may provide a button via these widgets
+	 * to open a code editor to the C++ version of that type.
+	 * Returning nullptr will cause built-in behaviour to be used, indicating that the UICustomization does not customize this
+	 * UI element. To override existing behaviour and actually show nothing, return a single null widget
+	 */
+	virtual TSharedPtr<SWidget> GetControlsWidget(const FSubobjectData&) const { return {}; }
 
 	/** 
 	 * @return An override for the default ChildActorComponentTreeViewVisualizationMode from the project settings, if different from UseDefault.

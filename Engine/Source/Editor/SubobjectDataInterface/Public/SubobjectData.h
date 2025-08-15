@@ -8,12 +8,14 @@
 #include "Components/ActorComponent.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Engine/SCS_Node.h"		// #TODO_BH  We need to remove this when the actual subobject refactor happens
+#include "StructUtils/InstancedStruct.h"
 
 #include "SubobjectData.generated.h"
 
 #define UE_API SUBOBJECTDATAINTERFACE_API
 
 class UBlueprint;
+struct FSubobjectDataSubsystemContextDataBase;
 
 /**
 * A struct that represents a single subobject. This can be anything, but are
@@ -25,15 +27,32 @@ class UBlueprint;
 USTRUCT(BlueprintType)
 struct FSubobjectData final
 {
-friend class USubobjectDataSubsystem;
+	friend class USubobjectDataSubsystem;
 public:
 	GENERATED_BODY()
 
 	UE_API FSubobjectData();
+
+	UE_DEPRECATED(5.7, "")
 	UE_API FSubobjectData(UObject* ContextObject, const FSubobjectDataHandle& ParentHandle, const bool bIsInheritedSCS);
 
+	UE_API void Initialize(TInstancedStruct<FSubobjectDataSubsystemContextDataBase> ContextData, const FSubobjectDataHandle& ParentHandle);
+	
 	/** True if this subobject's handle is valid */
 	bool IsValid() const { return Handle.IsValid(); }
+
+	/**
+	* @return	A read-only reference to the object represented by this node.
+	*/
+	UE_API const UObject* GetObject(bool bEvenIfPendingKill = false) const;
+
+	/**
+	* @return A typed struct containing the context object for this SubobjectData
+	*         Discrimination types are:
+	*           - FSubobjectDataSubsystemContextData_SingleUObjectContextObject
+	*           - FSubobjectDataSubsystemContextData_TedsRow
+	*/
+	UE_API const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& GetContextData() const;
 	
 	/**
 	 * @return Whether or not we can edit properties for this subobject
@@ -66,11 +85,6 @@ public:
 	* be renamed.
 	*/
 	UE_API bool CanRename() const;
-
-	/**
-	* @return	A read-only reference to the object represented by this node.
-	*/
-	inline const UObject* GetObject(bool bEvenIfPendingKill = false) const { return WeakObjectPtr.Get(bEvenIfPendingKill); }
 
 	/**
      * @param	InBlueprint			The Blueprint in which the object will be edited.
@@ -212,7 +226,7 @@ public:
 	UE_API FText GetIntroducedInToolTipText() const;
 
 	UE_API FText GetActorDisplayText() const;
-		
+
 private:
 	/**
 	* Add the given subobject handle as a child of this.
@@ -248,6 +262,13 @@ private:
 	// Set of child subobjects that use this subobject as a parent
 	UPROPERTY()
 	TArray<FSubobjectDataHandle> ChildrenHandles;
+
+	// ContextData is a replacement for ContextObject as a mechanism to allow SubobjectData
+	// to serve as an interface for multiple data types (not just single UObject) but multiple non-UObject
+	// ContextObject will still be populated with a single UObject if available, but ContextData
+	// should be the preferred data source for the SubobjectData instances.
+	UPROPERTY()
+	TInstancedStruct<FSubobjectDataSubsystemContextDataBase> ContextData;
 
 	////////////////////////////////////////////
 	// Muteable accessors for this subobject to be used by the subsystem
@@ -305,7 +326,6 @@ private:
 	 * which means that we must use the InheritableComponentHandler
 	 */
 	UE_API bool IsInheritedSCSNode() const;
-	UE_API const UChildActorComponent* GetChildActorComponent(bool bEvenIfPendingKill = false) const;
 
 	/** True if this SCS node is inherited from another blueprint generated class. */
 	bool bIsInheritedSubobject = false;

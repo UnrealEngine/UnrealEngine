@@ -30,6 +30,7 @@ public class SubobjectDataInterface : ModuleRules
 				{
 					"UnrealEd",	// ComponentEditorUtils, AssetBrokerage
 					"GameProjectGeneration",
+					"TypedElementFramework"
 				}
 			);
 		}
