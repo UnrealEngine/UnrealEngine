@@ -289,14 +289,14 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 
 			if (!BuildOutputForSlot)
 			{
-				return;
+				continue;
 			}
 
 			if (const FMetaHumanSkeletalMeshPipelineBuildOutput* MeshBuildOutput = BuildOutputForSlot->BuildOutput.GetPtr<FMetaHumanSkeletalMeshPipelineBuildOutput>())
 			{
 				if (!MeshBuildOutput->Mesh)
 				{
-					return;
+					continue;
 				}
 
 				const UMetaHumanItemPipeline* ItemPipeline = nullptr;
