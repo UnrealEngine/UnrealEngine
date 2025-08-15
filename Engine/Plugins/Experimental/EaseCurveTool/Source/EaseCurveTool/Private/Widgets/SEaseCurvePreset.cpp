@@ -22,7 +22,7 @@ SEaseCurvePreset::~SEaseCurvePreset()
 {
 	if (const TSharedPtr<FEaseCurveTool> Tool = WeakTool.Pin())
 	{
-		Tool->OnPresetLibraryChanged().AddSP(this, &SEaseCurvePreset::HandleLibraryChanged);
+		Tool->OnPresetLibraryChanged().RemoveAll(this);
 	}
 
 	if (UEaseCurveLibrary* const CurrentLibrary = WeakCurrentLibrary.Get())

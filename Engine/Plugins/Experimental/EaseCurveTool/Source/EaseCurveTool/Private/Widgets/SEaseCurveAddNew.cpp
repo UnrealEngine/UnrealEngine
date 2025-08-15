@@ -121,7 +121,9 @@ FReply SEaseCurveAddNew::OnNewPresetKeyDownHandler(const FGeometry& InGeometry, 
 
 void SEaseCurveAddNew::OnNewPresetTextCommitted(const FText& InNewText, ETextCommit::Type InCommitType)
 {
-	if (InCommitType == ETextCommit::OnEnter && !InNewText.IsEmpty())
+	if (InCommitType == ETextCommit::OnEnter
+		&& !InNewText.IsEmpty()
+		&& IsButtonEnabled())
 	{
 		if (const TSharedPtr<FEaseCurveTool> Tool = WeakTool.Pin())
 		{

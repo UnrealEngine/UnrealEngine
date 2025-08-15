@@ -12,7 +12,6 @@ class FMenuBuilder;
 class FName;
 class ISequencer;
 class SWidget;
-class UToolMenu;
 struct EVisibility;
 
 #define UE_API EASECURVETOOL_API
@@ -71,7 +70,7 @@ protected:
 	FEaseCurveToolInstance* FindOrAddToolInstance_Internal(const TSharedRef<ISequencer>& InSequencer);
 
 	void OnSequencerCreated(const TSharedRef<ISequencer> InSequencer);
-	void OnSequencerClosed(const FName InToolId, const TSharedRef<ISequencer> InSequencer);
+	void OnSequencerClosed(const TSharedRef<ISequencer> InSequencer, const FName InToolId);
 
 	static void AddSidebarExtension(FEaseCurveToolInstance& InToolInstance);
 	static void RemoveSidebarExtension(FEaseCurveToolInstance& InToolInstance);

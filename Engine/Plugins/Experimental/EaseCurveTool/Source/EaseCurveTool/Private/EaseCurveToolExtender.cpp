@@ -69,12 +69,7 @@ FEaseCurveToolExtender::FEaseCurveToolInstance* FEaseCurveToolExtender::FindOrAd
 	NewToolInstance.ToolId = NewToolId;
 	NewToolInstance.Instance = MakeShared<FEaseCurveTool>(InSequencer);
 	NewToolInstance.WeakSequencer = InSequencer;
-
-	NewToolInstance.SequencerClosedHandle = InSequencer->OnCloseEvent().AddLambda(
-		[this, NewToolId](const TSharedRef<ISequencer> InSequencer)
-		{
-			OnSequencerClosed(NewToolId, InSequencer);
-		});
+	NewToolInstance.SequencerClosedHandle = InSequencer->OnCloseEvent().AddRaw(this, &FEaseCurveToolExtender::OnSequencerClosed, NewToolId);
 
 	AddSidebarExtension(NewToolInstance);
 
@@ -90,7 +85,7 @@ void FEaseCurveToolExtender::OnSequencerCreated(const TSharedRef<ISequencer> InS
 	}
 }
 
-void FEaseCurveToolExtender::OnSequencerClosed(const FName InToolId, const TSharedRef<ISequencer> InSequencer)
+void FEaseCurveToolExtender::OnSequencerClosed(const TSharedRef<ISequencer> InSequencer, const FName InToolId)
 {
 	const FName ToolId = GetToolInstanceId(InSequencer);
 
