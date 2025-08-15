@@ -33,7 +33,7 @@ static FVulkanSyncPointRef CreateVulkanSyncPoint()
 
 struct FVulkanCommitReservedResourceDesc
 {
-	FRHIResource* Resource = nullptr;
+	TRefCountPtr<FRHIResource> Resource = nullptr;
 	uint64 CommitSizeInBytes = 0;
 };
 

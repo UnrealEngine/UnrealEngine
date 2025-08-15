@@ -105,7 +105,7 @@ void FVulkanQueue::BindSparseResources(FVulkanPayload& Payload)
 	{
 		if (CommitDesc.Resource->GetType() == RRT_Buffer)
 		{
-			FVulkanBuffer* Buffer = ResourceCast(static_cast<FRHIBuffer*>(CommitDesc.Resource));
+			FVulkanBuffer* Buffer = ResourceCast(static_cast<FRHIBuffer*>(CommitDesc.Resource.GetReference()));
 			TArray<VkSparseMemoryBind> BufferSparseMemoryBinds = Buffer->CommitReservedResource(CommitDesc.CommitSizeInBytes);
 			if (BufferSparseMemoryBinds.Num())
 			{
@@ -120,7 +120,7 @@ void FVulkanQueue::BindSparseResources(FVulkanPayload& Payload)
 		}
 		else if (CommitDesc.Resource->GetType() == RRT_Texture)
 		{
-			FVulkanTexture* Texture = ResourceCast(static_cast<FRHITexture*>(CommitDesc.Resource));
+			FVulkanTexture* Texture = ResourceCast(static_cast<FRHITexture*>(CommitDesc.Resource.GetReference()));
 			TArray<VkSparseMemoryBind> ImageSparseMemoryBinds = Texture->CommitReservedResource(CommitDesc.CommitSizeInBytes);
 			if (ImageSparseMemoryBinds.Num())
 			{
