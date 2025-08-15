@@ -5886,6 +5886,8 @@ FString FSequencer::GetFrameTimeText() const
 		? &RootToWarpedLocalTransform
 		: &RootToUnwarpedLocalTransform;
 
+	FFrameTime LocalTime = bWarpedTime ? GlobalPlaybackWarpTransform.TransformTime(GetGlobalTime().Time) : GetGlobalTime().Time;
+
 	if (ScrubPositionParent.IsSet() && ScrubPositionParent.GetValue() != MovieSceneSequenceID::Root)
 	{
 		if (const FMovieSceneSequenceHierarchy* Hierarchy = CompiledDataManager->FindHierarchy(RootTemplateInstance.GetCompiledDataID()))
@@ -5901,9 +5903,9 @@ FString FSequencer::GetFrameTimeText() const
 				}
 			}
 		}
+		LocalTime = RootToParentChainTransform->TransformTime(GetGlobalTime().Time, FTransformTimeParams().IgnoreClamps());
 	}
 
-	FFrameTime LocalTime = RootToParentChainTransform->TransformTime(GetGlobalTime().Time, FTransformTimeParams().IgnoreClamps());
 	return GetNumericTypeInterface()->ToString(LocalTime.GetFrame().Value);
 }
 
@@ -5929,7 +5931,14 @@ TArray<FMovieSceneSequenceID> FSequencer::GetScrubPositionParentChain() const
 
 void FSequencer::OnScrubPositionParentChanged(FMovieSceneSequenceID InScrubPositionParent)
 {
-	ScrubPositionParent = InScrubPositionParent;
+	if (InScrubPositionParent == GetFocusedTemplateID())
+	{
+		ScrubPositionParent.Reset();
+	}
+	else
+	{
+		ScrubPositionParent = InScrubPositionParent;
+	}
 }
 
 void FSequencer::StartAutoscroll(float UnitsPerS)
