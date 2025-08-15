@@ -3174,6 +3174,10 @@ namespace UnrealBuildTool
 			// Determine intermediate environment overrides based on command line flags
 			if (StaticAnalyzer != StaticAnalyzer.None)
 			{
+				if (!bUseUnityBuild)
+				{
+					bUseUnityBuildOverride = false;
+				}
 				// Always override environment for analyzing, regardless of other settings
 				IntermediateEnvironment = UnrealIntermediateEnvironment.Analyze;
 			}
