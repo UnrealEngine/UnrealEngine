@@ -2844,6 +2844,12 @@ FSimpleMulticastDelegate& UMetaHumanCharacterEditorSubsystem::OnFaceStateChanged
 	return CharacterData->OnFaceStateChangedDelegate;
 }
 
+FLinearColor UMetaHumanCharacterEditorSubsystem::GetSkinTone(const FVector2f& UV) const
+{
+	check(FaceTextureSynthesizer.IsValid());
+	return FaceTextureSynthesizer.GetSkinTone(UV);
+}
+
 TWeakObjectPtr<UTexture2D> UMetaHumanCharacterEditorSubsystem::GetOrCreateSkinToneTexture()
 {
 	if (!SkinToneTexture.IsValid())
@@ -2867,7 +2873,6 @@ TWeakObjectPtr<UTexture2D> UMetaHumanCharacterEditorSubsystem::GetOrCreateSkinTo
 			}
 		}
 
-		
 		const FString TextureName = MakeUniqueObjectName(this, UTexture2D::StaticClass(), TEXT("SkinToneTexture")).ToString();
 		FCreateTexture2DParameters CreateTextureParams;
 		CreateTextureParams.bSRGB = true;
@@ -2986,6 +2991,12 @@ void UMetaHumanCharacterEditorSubsystem::CommitSkinSettings(UMetaHumanCharacter*
 	}
 
 	InCharacter->SkinSettings = InSkinSettings;
+	if (!InCharacter->MakeupSettings.Foundation.bApplyFoundation)
+	{
+		const FVector2f UV = FVector2f(InCharacter->SkinSettings.Skin.U, InCharacter->SkinSettings.Skin.V);
+		InCharacter->MakeupSettings.Foundation.Color = GetSkinTone(UV);
+	}
+
 	FMetaHumanCharacterBodyTextureUtils::UpdateBodySkinBiasGain(FaceTextureSynthesizer, InCharacter->SkinSettings.Skin);
 	InCharacter->MarkPackageDirty();
 

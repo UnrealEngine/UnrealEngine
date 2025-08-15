@@ -4,7 +4,10 @@
 
 #include "InteractiveTool.h"
 #include "MetaHumanCharacterEditorStyle.h"
+#include "MetaHumanCharacterEditorSubsystem.h"
 #include "Tools/MetaHumanCharacterEditorMakeupTool.h"
+#include "Tools/MetaHumanCharacterEditorToolTargetUtil.h"
+#include "UI/Widgets/SMetaHumanCharacterEditorColorPalettePicker.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorTileView.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -65,9 +68,12 @@ void SMetaHumanCharacterEditorMakeupToolView::MakeToolView()
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorMakeupToolView::CreateMakeupToolViewFoundationSection()
 {
+	UMetaHumanCharacterEditorMakeupTool* MakeupTool = Cast<UMetaHumanCharacterEditorMakeupTool>(Tool);
+	const UMetaHumanCharacter* Character = IsValid(MakeupTool) ? UE::ToolTarget::GetTargetMetaHumanCharacter(MakeupTool->GetTarget()) : nullptr;
+
 	UMetaHumanCharacterEditorMakeupToolProperties* MakeupToolProperties = Cast<UMetaHumanCharacterEditorMakeupToolProperties>(GetToolProperties());
 	void* FoundationProperties = IsValid(MakeupToolProperties) ? &MakeupToolProperties->Foundation : nullptr;
-	if (!FoundationProperties)
+	if (!Character|| !FoundationProperties)
 	{
 		return SNullWidget::NullWidget;
 	}
@@ -77,6 +83,10 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMakeupToolView::CreateMakeupToolVie
 	FProperty* IntensityProperty = FMetaHumanCharacterFoundationMakeupProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterFoundationMakeupProperties, Intensity));
 	FProperty* RoughnessProperty = FMetaHumanCharacterFoundationMakeupProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterFoundationMakeupProperties, Roughness));
 	FProperty* ConcealerProperty = FMetaHumanCharacterFoundationMakeupProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterFoundationMakeupProperties, Concealer));
+
+	const FVector2f UV = FVector2f(Character->SkinSettings.Skin.U, Character->SkinSettings.Skin.V);
+	const UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	const FLinearColor DefaultPaletteColor = Subsystem->GetSkinTone(UV);
 
 	const TSharedRef<SWidget> FoundationSectionWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
@@ -100,7 +110,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMakeupToolView::CreateMakeupToolVie
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertyColorPickerWidget(ColorProperty->GetDisplayNameText(), ColorProperty, FoundationProperties)
+				CreatePropertyPalettePickerWidget(ColorProperty, FoundationProperties, ColorProperty->GetDisplayNameText(), DefaultPaletteColor)
 			]
 
 			// Intensity spinbox section

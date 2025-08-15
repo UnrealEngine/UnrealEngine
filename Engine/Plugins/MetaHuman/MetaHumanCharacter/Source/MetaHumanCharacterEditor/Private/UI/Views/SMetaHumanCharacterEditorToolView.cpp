@@ -5,19 +5,22 @@
 #include "Engine/Texture2D.h"
 #include "Framework/Application/SlateApplication.h" 
 #include "InteractiveTool.h"
+#include "Logging/StructuredLog.h"
 #include "MetaHumanCharacterEditorStyle.h"
 #include "MetaHumanCharacterEditorLog.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "Styling/StyleColors.h"
+#include "Styling/StyleColors.h"
+#include "Subsystem/MetaHumanCharacterSkinMaterials.h"
 #include "UI/Widgets/SUVColorPicker.h"
+#include "UI/Widgets/SMetaHumanCharacterEditorColorPalettePicker.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Colors/SColorPicker.h"
-#include "Logging/StructuredLog.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorToolView"
 
@@ -147,7 +150,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyNumericEntr
 		];
 }
 
-TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidget(const FText LabelText, FProperty* Property, void* PropertyContainerPtr, const int32 FractionalDigits)
+TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidget(const FText& LabelText, FProperty* Property, void* PropertyContainerPtr, const int32 FractionalDigits)
 {
 	if (!Property || !PropertyContainerPtr)
 	{
@@ -266,7 +269,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidg
 		];
 }
 
-TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyCheckBoxWidget(const FText LabelText, FProperty* Property, void* PropertyContainerPtr)
+TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyCheckBoxWidget(const FText& LabelText, FProperty* Property, void* PropertyContainerPtr)
 {
 	if (!Property || !PropertyContainerPtr)
 	{
@@ -317,7 +320,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyCheckBoxWid
 		];
 }
 
-TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyColorPickerWidget(const FText LabelText, FProperty * Property, void* PropertyContainerPtr)
+TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyColorPickerWidget(const FText& LabelText, FProperty * Property, void* PropertyContainerPtr)
 {
 	if (!Property || !PropertyContainerPtr)
 	{
@@ -358,6 +361,64 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyColorPicker
 				.AlphaBackgroundBrush(FAppStyle::Get().GetBrush("ColorPicker.RoundedAlphaBackground"))
 				.ShowBackgroundForAlpha(true)
 				.CornerRadius(FVector4(2.f, 2.f, 2.f, 2.f))
+			]
+		]
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(SSeparator)
+			.Thickness(1.f)
+		];
+}
+
+TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyPalettePickerWidget(FProperty* Property, void* PropertyContainerPtr, const FText& LabelText, const FLinearColor& DefaultColor, UTexture2D* CustomPickerTexture, const FText& InULabelOverride, const FText& InVLabelOverride)
+{
+	if (!Property || !PropertyContainerPtr)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	const FText ULabel = InULabelOverride.IsEmpty() ? LOCTEXT("ULabelOverride", "U") : InULabelOverride;
+	const FText VLabel = InVLabelOverride.IsEmpty() ? LOCTEXT("VLabelOverride", "V") : InVLabelOverride;
+
+	return
+		SNew(SVerticalBox)
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(SHorizontalBox)
+
+			// Color Picker Label section
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.FillWidth(.3f)
+			.Padding(10.f, 0.f)
+			[
+				SNew(STextBlock)
+				.Text(LabelText)
+				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+			]
+
+			// Color Picker block section
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Center)
+			.FillWidth(.7f)
+			.Padding(4.f, 2.f, 40.f, 2.f)
+			[
+				SNew(SMetaHumanCharacterEditorColorPalettePicker)
+				.PaletteDefaultColor(DefaultColor)
+				.SelectedColor(this, &SMetaHumanCharacterEditorToolView::GetColorPropertyValue, Property, PropertyContainerPtr)
+				.ColorPickerTexture(CustomPickerTexture)
+				.PaletteLabel(LabelText)
+				.ULabelOverride(ULabel)
+				.VLabelOverride(VLabel)
+				.UseSRGBInColorBlock(false)
+				.OnPaletteColorSelectionChanged(this, &SMetaHumanCharacterEditorToolView::OnColorPropertyValueChanged, /*bIsInteractive*/ false, Property, PropertyContainerPtr)
+				.OnComputeVariantColor_Static(&FMetaHumanCharacterSkinMaterials::ShiftFoundationColor)
 			]
 		]
 

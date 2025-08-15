@@ -693,6 +693,11 @@ public:
 	bool IsTextureSynthesisEnabled() const;
 
 	/**
+	 * Gets the skin tone texture color as rgb value
+	 */
+	FLinearColor GetSkinTone(const FVector2f& UV) const;
+
+	/**
 	 * Get or create the skin tone texture suitable to be used in the skin tone picker UI
 	 * The caller is responsible for keeping a reference to the returned texture or it may be GC'ed
 	 */

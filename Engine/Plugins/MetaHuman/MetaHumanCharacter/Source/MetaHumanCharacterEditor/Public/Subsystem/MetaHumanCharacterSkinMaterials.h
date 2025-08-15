@@ -62,7 +62,6 @@ struct FMetaHumanCharacterSkinMaterialOverrideRow : public FTableRowBase
 	TMap<FName, float> ScalarParameterValues;
 };
 
-
 struct FMetaHumanCharacterSkinMaterials
 {
 	/**
@@ -100,6 +99,11 @@ struct FMetaHumanCharacterSkinMaterials
 	 * Creates a Face Material set from the materials in the given face mesh
 	 */
 	METAHUMANCHARACTEREDITOR_API static FMetaHumanCharacterFaceMaterialSet GetHeadMaterialsFromMesh(TNotNull<class USkeletalMesh*> InFaceMesh);
+
+	/**
+	 * Copy of UMetaHumanUtils::ShiftFoundationColor from MetaHumanTool
+	 */
+	METAHUMANCHARACTEREDITOR_API static FLinearColor ShiftFoundationColor(const FLinearColor& InColor, int32 InColorIndex, int32 InShowColumns, int32 InShowRows, float InSaturationShift, float InValueShift);
 
 	static void ApplyTextureOverrideParameterToMaterials(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<class UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinSettings& InSkinSettings);
 

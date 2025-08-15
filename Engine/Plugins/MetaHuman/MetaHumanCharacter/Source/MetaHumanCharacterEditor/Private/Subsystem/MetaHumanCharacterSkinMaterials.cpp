@@ -42,21 +42,6 @@ namespace UE::MetaHuman
 		return MID;
 	}
 
-	/**
-	 * Copy of UMetaHumanUtils::ShiftFoundationColor from MetaHumanTool
-	 */
-	static FLinearColor ShiftFoundationColor(const FLinearColor& InColor, int32 InColorIndex, int32 InShowColumns, int32 InShowRows, float InSaturationShift, float InValueShift)
-	{
-		float ValueIncrement = 2.0f - (float) (InColorIndex % InShowColumns);
-		float SaturationIncrement = 1.0f - FMath::Floor((float) InColorIndex / (float) InShowColumns);
-
-		FLinearColor HSVcolor = InColor.LinearRGBToHSV();
-		HSVcolor.G += InSaturationShift * SaturationIncrement;
-		HSVcolor.B *= 1.0f + InValueShift * ValueIncrement;
-
-		return HSVcolor.HSVToLinearRGB().GetClamped();
-	}
-
 	static UTexture2D* GetEmptyMask()
 	{
 		return LoadObject<UTexture2D>(nullptr, TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Lookdev_UHM/Common/Textures/Placeholders/T_Flat_Black_M.T_Flat_Black_M'"));
@@ -223,6 +208,18 @@ void FMetaHumanCharacterSkinMaterials::ApplyRoughnessMultiplyToMaterials(const F
 	);
 
 	InBodyMaterial->SetScalarParameterValue(RoughnessUIMultiplyParamName, InSkinSettings.Skin.Roughness);
+}
+
+FLinearColor FMetaHumanCharacterSkinMaterials::ShiftFoundationColor(const FLinearColor& InColor, int32 InColorIndex, int32 InShowColumns, int32 InShowRows, float InSaturationShift, float InValueShift)
+{
+	const float ValueIncrement = 2.0f - (float)(InColorIndex % InShowColumns);
+	const float SaturationIncrement = 1.0f - FMath::Floor((float)InColorIndex / (float)InShowColumns);
+
+	FLinearColor HSVcolor = InColor.LinearRGBToHSV();
+	HSVcolor.G += InSaturationShift * SaturationIncrement;
+	HSVcolor.B *= 1.0f + InValueShift * ValueIncrement;
+
+	return HSVcolor.HSVToLinearRGB().GetClamped();
 }
 
 void FMetaHumanCharacterSkinMaterials::ApplyTextureOverrideParameterToMaterials(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinSettings& InSkinSettings)
@@ -433,7 +430,7 @@ void FMetaHumanCharacterSkinMaterials::ApplyFoundationMakeupToMaterial(const FMe
 			Material->SetVectorParameterValue(TEXT("Makeup Foundation Color"), InFoundationMakeupProperties.Color);
 			Material->SetScalarParameterValue(TEXT("Makeup Foundation Roughness"), InFoundationMakeupProperties.Roughness);
 			Material->SetScalarParameterValue(TEXT("Makeup Foundation Opacity"), InFoundationMakeupProperties.Intensity);
-			Material->SetVectorParameterValue(TEXT("Makeup Concealer Color"), UE::MetaHuman::ShiftFoundationColor(InFoundationMakeupProperties.Color, 0, 1, 1, 1.0f, 1.0f));
+			Material->SetVectorParameterValue(TEXT("Makeup Concealer Color"), ShiftFoundationColor(InFoundationMakeupProperties.Color, 0, 1, 1, 1.0f, 1.0f));
 			Material->SetScalarParameterValue(TEXT("Makeup Concealer Opacity"), InFoundationMakeupProperties.Concealer);
 		}
 	);
