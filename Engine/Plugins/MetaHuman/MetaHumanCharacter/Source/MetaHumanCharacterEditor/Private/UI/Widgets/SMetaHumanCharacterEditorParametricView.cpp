@@ -70,7 +70,6 @@ void SMetaHumanCharacterEditorParametricSpinBox<NumericType>::Construct(const FA
 		.MaxValue(SliderMaxValue)
 		.MinValue(SliderMinValue)
 		.OnBeginSliderMovement(InArgs._OnBeginSliderMovement)
-		.OnEndSliderMovement(this, &SMetaHumanCharacterEditorParametricSpinBox::OnSliderValueChanged, true)
 		.OnGetDisplayValue(this, &SMetaHumanCharacterEditorParametricSpinBox::GetDisplayText)
 		.ToolTipText(InArgs._ToolTip)
 		.TypeInterface(InterfaceAttr)
