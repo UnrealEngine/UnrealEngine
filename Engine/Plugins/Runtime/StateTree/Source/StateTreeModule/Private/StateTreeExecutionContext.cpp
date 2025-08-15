@@ -1984,7 +1984,9 @@ void FStateTreeExecutionContext::RequestTransition(const FStateTreeTransitionReq
 
 		const FActiveStateID CurrentlyProcessedStateID = CurrentlyProcessedFrame->ActiveStates.FindStateID(CurrentlyProcessedState);
 		const FStateHandleContext Target = FStateHandleContext(CurrentlyProcessedFrame->StateTree, Request.TargetState);
-		const bool bRequested = RequestTransitionInternal(*CurrentlyProcessedFrame, CurrentlyProcessedStateID, Target, Request.Priority, FStateTreeSharedEvent(), Request.Fallback);
+
+		FTransitionArguments TransitionArgs(*CurrentlyProcessedFrame, CurrentlyProcessedStateID, Target, Request.Priority, FStateTreeSharedEvent(), Request.Fallback);
+		const bool bRequested = RequestTransitionInternal(TransitionArgs);
 		if (bRequested)
 		{
 			check(RequestedTransition.IsValid());
@@ -4958,9 +4960,12 @@ bool FStateTreeExecutionContext::RequestTransition(
 
 	const FStateHandleContext TargetState = FStateHandleContext(CurrentFrame.StateTree, NextState);
 	const FStateTreeSharedEvent Event = TransitionEvent != nullptr ? *TransitionEvent : FStateTreeSharedEvent();
-	return RequestTransitionInternal(CurrentFrame, FActiveStateID(), TargetState, Priority, Event, Fallback);
+
+	FTransitionArguments TransitionArgs(CurrentFrame, FActiveStateID(), TargetState, Priority, Event, Fallback);
+	return RequestTransitionInternal(TransitionArgs);
 }
 
+// Deprecated
 bool FStateTreeExecutionContext::RequestTransitionInternal(
 	const FStateTreeExecutionFrame& SourceFrame,
 	const UE::StateTree::FActiveStateID SourceStateID,
@@ -4969,9 +4974,58 @@ bool FStateTreeExecutionContext::RequestTransitionInternal(
 	const FStateTreeSharedEvent TransitionEvent,
 	const EStateTreeSelectionFallback Fallback)
 {
+	FTransitionArguments TransitionArgs(SourceFrame, SourceStateID, TargetState, Priority, TransitionEvent, Fallback);
+	return RequestTransitionInternal(TransitionArgs);
+}
+
+// Deprecated
+void FStateTreeExecutionContext::SetupNextTransition(const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeStateHandle NextState, const EStateTreeTransitionPriority Priority)
+{
+	using namespace UE::StateTree;
+	using namespace UE::StateTree::ExecutionContext;
+
+	const FStateHandleContext TargetState = FStateHandleContext(CurrentFrame.StateTree, NextState);
+	FTransitionArguments TransitionArgs(CurrentFrame, FActiveStateID(), TargetState, Priority);
+	SetupNextTransition(TransitionArgs);
+}
+
+// Deprecated
+void FStateTreeExecutionContext::SetupNextTransition(
+	const FStateTreeExecutionFrame& SourceFrame,
+	const UE::StateTree::FActiveStateID SourceStateID,
+	const UE::StateTree::ExecutionContext::FStateHandleContext TargetState,
+	const EStateTreeTransitionPriority Priority)
+{
+	FTransitionArguments TransitionArgs(SourceFrame, SourceStateID, TargetState, Priority);
+	RequestedTransition = MakeUnique<FRequestTransitionResult>();
+	SetupNextTransition(TransitionArgs, RequestedTransition->Transition);
+}
+
+// Deprecated
+void FStateTreeExecutionContext::SetupNextTransition(
+	const FStateTreeExecutionFrame& SourceFrame,
+	const UE::StateTree::FActiveStateID SourceStateID,
+	const UE::StateTree::ExecutionContext::FStateHandleContext TargetState,
+	const EStateTreeTransitionPriority Priority,
+	FStateTreeTransitionResult& OutTransitionResult)
+{
+	FTransitionArguments TransitionArgs(SourceFrame, SourceStateID, TargetState, Priority);
+	SetupNextTransition(TransitionArgs, OutTransitionResult);
+}
+
+bool FStateTreeExecutionContext::RequestTransitionInternal(const FTransitionArguments& Args)
+{
 	using namespace UE::StateTree;
 	using namespace UE::StateTree::ExecutionContext;
 	using namespace UE::StateTree::ExecutionContext::Private;
+
+	const FStateTreeExecutionFrame& SourceFrame = Args.SourceFrame;
+	const UE::StateTree::FActiveStateID& SourceStateID = Args.SourceStateID;
+	const UE::StateTree::ExecutionContext::FStateHandleContext& TargetState = Args.TargetState;
+	const EStateTreeTransitionPriority& Priority = Args.Priority;
+	const FStateTreeSharedEvent& TransitionEvent = Args.TransitionEvent;
+	const EStateTreeSelectionFallback& Fallback = Args.Fallback;
+	const EStateTreeStateSelectionRules AdditionalSelectionRules = Args.AdditionalSelectionRules;
 
 	// Skip lower priority transitions.
 	if (RequestedTransition.IsValid() && RequestedTransition->Transition.Priority >= Priority)
@@ -4981,7 +5035,8 @@ bool FStateTreeExecutionContext::RequestTransitionInternal(
 
 	if (TargetState.StateHandle.IsCompletionState())
 	{
-		SetupNextTransition(SourceFrame, SourceStateID, TargetState, Priority);
+		FTransitionArguments TransitionArgs(SourceFrame, SourceStateID, TargetState, Priority);
+		SetupNextTransition(TransitionArgs);
 		STATETREE_LOG(Verbose, TEXT("Transition on state '%s' -> state '%s'"),
 			*GetSafeStateName(SourceFrame, SourceFrame.ActiveStates.Last()), *TargetState.StateHandle.Describe());
 		return true;
@@ -4989,7 +5044,8 @@ bool FStateTreeExecutionContext::RequestTransitionInternal(
 	if (!TargetState.StateHandle.IsValid() || TargetState.StateTree == nullptr)
 	{
 		// NotSet is no-operation, but can be used to mask a transition at parent state. Returning unset keeps updating current state.
-		SetupNextTransition(SourceFrame, SourceStateID, FStateHandleContext(), Priority);
+		FTransitionArguments TransitionArgs(SourceFrame, SourceStateID, FStateHandleContext(), Priority);
+		SetupNextTransition(TransitionArgs);
 		return true;
 	}
 
@@ -5018,6 +5074,7 @@ bool FStateTreeExecutionContext::RequestTransitionInternal(
 	SelectStateArgs.TransitionEvent = TransitionEvent;
 	SelectStateArgs.Fallback = Fallback;
 	SelectStateArgs.Behavior = ESelectStateBehavior::StateTransition;
+	SelectStateArgs.AdditionalSelectionRules = AdditionalSelectionRules;
 
 	TSharedRef<FSelectStateResult> StateSelectionResult = MakeShared<FSelectStateResult>();
 	TGuardValue<TSharedPtr<FSelectStateResult>> ExecutionFrameHolderScope(CurrentlyProcessedTemporaryStorage, StateSelectionResult);
@@ -5025,7 +5082,8 @@ bool FStateTreeExecutionContext::RequestTransitionInternal(
 	{
 		const FStateTreeExecutionState& Exec = GetExecState();
 
-		SetupNextTransition(SourceFrame, SourceStateID, TargetState, Priority);
+		FTransitionArguments TransitionArgs(SourceFrame, SourceStateID, TargetState, Priority);
+		SetupNextTransition(TransitionArgs);
 		RequestedTransition->Selection = StateSelectionResult; // It will keep the temporary storage alive until the end of the EnterState
 
 		// Fill NextActiveFrames & NextActiveFrameEvents for backward compatibility
@@ -5107,33 +5165,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return false;
 }
 
-// Deprecated
-void FStateTreeExecutionContext::SetupNextTransition(const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeStateHandle NextState, const EStateTreeTransitionPriority Priority)
-{
-	using namespace UE::StateTree;
-	using namespace UE::StateTree::ExecutionContext;
-
-	const FStateHandleContext TargetState = FStateHandleContext(CurrentFrame.StateTree, NextState);
-	SetupNextTransition(CurrentFrame, FActiveStateID(), TargetState, Priority);
-}
-
-void FStateTreeExecutionContext::SetupNextTransition(
-	const FStateTreeExecutionFrame& SourceFrame,
-	const UE::StateTree::FActiveStateID SourceStateID,
-	const UE::StateTree::ExecutionContext::FStateHandleContext TargetState,
-	const EStateTreeTransitionPriority Priority)
+void FStateTreeExecutionContext::SetupNextTransition(const FTransitionArguments& Args)
 {
 	RequestedTransition = MakeUnique<FRequestTransitionResult>();
-	SetupNextTransition(SourceFrame, SourceStateID, TargetState, Priority, RequestedTransition->Transition);
+	SetupNextTransition(Args, RequestedTransition->Transition);
 }
 
-void FStateTreeExecutionContext::SetupNextTransition(
-	const FStateTreeExecutionFrame& SourceFrame,
-	const UE::StateTree::FActiveStateID SourceStateID,
-	const UE::StateTree::ExecutionContext::FStateHandleContext TargetState,
-	const EStateTreeTransitionPriority Priority,
-	FStateTreeTransitionResult& OutTransitionResult)
+void FStateTreeExecutionContext::SetupNextTransition(const FTransitionArguments& Args, FStateTreeTransitionResult& OutTransitionResult)
 {
+	const FStateTreeExecutionFrame& SourceFrame = Args.SourceFrame;
+	const UE::StateTree::FActiveStateID& SourceStateID = Args.SourceStateID;
+	const UE::StateTree::ExecutionContext::FStateHandleContext& TargetState = Args.TargetState;
+	const EStateTreeTransitionPriority& Priority = Args.Priority;
 	const FStateTreeExecutionState& Exec = GetExecState();
 
 	OutTransitionResult.SourceFrameID = SourceFrame.FrameID;
@@ -5207,7 +5250,8 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 		if (CurrentFrame && CurrentFrame->ActiveStates.Contains(Request.SourceStateID))
 		{
 			UE::StateTree::ExecutionContext::FStateHandleContext TargetState(CurrentFrame->StateTree, Request.TargetState);
-			if (RequestTransitionInternal(*CurrentFrame, Request.SourceStateID, TargetState, Request.Priority, FStateTreeSharedEvent(), Request.Fallback))
+			FTransitionArguments TransitionArgs(*CurrentFrame, Request.SourceStateID, TargetState, Request.Priority, FStateTreeSharedEvent(), Request.Fallback);
+			if (RequestTransitionInternal(TransitionArgs))
 			{
 				check(RequestedTransition.IsValid());
 				RequestedTransition->Source = FStateTreeTransitionSource(CurrentFrame->StateTree, EStateTreeTransitionSourceType::ExternalRequest, Request.TargetState, Request.Priority);
@@ -5435,7 +5479,9 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 
 							// Trigger Delayed Transition when the delay has passed.
 							UE::StateTree::ExecutionContext::FStateHandleContext TargetState(CurrentFrame.StateTree, Transition.State);
-							if (RequestTransitionInternal(CurrentFrame, Handler.StateID, TargetState, Transition.Priority, DelayedTransition.CapturedEvent, Transition.Fallback))
+							EStateTreeStateSelectionRules TransitionRules = Transition.bReactivateTargetState ? EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates : EStateTreeStateSelectionRules::None;
+							FTransitionArguments TransitionArgs(CurrentFrame, Handler.StateID, TargetState, Transition.Priority, DelayedTransition.CapturedEvent, Transition.Fallback, TransitionRules);
+							if (RequestTransitionInternal(TransitionArgs))
 							{
 								// If the transition was successfully requested with a specific event, consume and remove the event, it's been used.
 								if (DelayedTransition.CapturedEvent.IsValid() && Transition.bConsumeEventOnSelect)
@@ -5524,7 +5570,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 						UE_STATETREE_DEBUG_TRANSITION_EVENT(this, FStateTreeTransitionSource(CurrentFrame.StateTree, FStateTreeIndex16(TransitionIndex), Transition.State, Transition.Priority), EStateTreeTraceEventType::OnRequesting);
 						UE::StateTree::ExecutionContext::FStateHandleContext TargetState(CurrentFrame.StateTree, Transition.State);
-						if (RequestTransitionInternal(CurrentFrame, Handler.StateID, TargetState, Transition.Priority, TransitionEvent, Transition.Fallback))
+						EStateTreeStateSelectionRules TransitionRules = Transition.bReactivateTargetState ? EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates : EStateTreeStateSelectionRules::None;
+						FTransitionArguments TransitionArgs(CurrentFrame, Handler.StateID, TargetState, Transition.Priority, TransitionEvent, Transition.Fallback, TransitionRules);
+						if (RequestTransitionInternal(TransitionArgs))
 						{
 							// If the transition was successfully requested with a specific event, consume and remove the event, it's been used.
 							if (TransitionEvent.IsValid() && Transition.bConsumeEventOnSelect)
@@ -5685,7 +5733,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 									// No priority on completion transitions, use the priority to signal that state is selected.
 									UE_STATETREE_DEBUG_TRANSITION_EVENT(this, FStateTreeTransitionSource(CurrentFrame.StateTree, FStateTreeIndex16(TransitionIndex), Transition.State, Transition.Priority), EStateTreeTraceEventType::OnRequesting);
 									UE::StateTree::ExecutionContext::FStateHandleContext TargetState(CurrentFrame.StateTree, Transition.State);
-									if (RequestTransitionInternal(CurrentFrame, CurrentStateID, TargetState, EStateTreeTransitionPriority::Normal, FStateTreeSharedEvent(), Transition.Fallback))
+									EStateTreeStateSelectionRules TransitionRules = Transition.bReactivateTargetState ? EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates : EStateTreeStateSelectionRules::None;
+									FTransitionArguments TransitionArgs(CurrentFrame, CurrentStateID, TargetState, EStateTreeTransitionPriority::Normal, FStateTreeSharedEvent(), Transition.Fallback, TransitionRules);
+									if (RequestTransitionInternal(TransitionArgs))
 									{
 										RequestedTransition->Source = FStateTreeTransitionSource(CurrentFrame.StateTree, FStateTreeIndex16(TransitionIndex), Transition.State, Transition.Priority);
 										break;
@@ -5723,7 +5773,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				UE::StateTree::ExecutionContext::FStateHandleContext TargetState(RootFrame.StateTree, FStateTreeStateHandle::Root);
 				UE_STATETREE_DEBUG_TRANSITION_EVENT(this, FStateTreeTransitionSource(RootFrame.StateTree, EStateTreeTransitionSourceType::Internal, FStateTreeStateHandle::Root, EStateTreeTransitionPriority::Normal), EStateTreeTraceEventType::OnRequesting);
-				if (RequestTransitionInternal(RootFrame, RootFrame.ActiveStates.StateIDs[0], TargetState))
+
+				FTransitionArguments TransitionArgs(RootFrame, RootFrame.ActiveStates.StateIDs[0], TargetState);
+				if (RequestTransitionInternal(TransitionArgs))
 				{
 					RequestedTransition->Source = FStateTreeTransitionSource(RootFrame.StateTree, EStateTreeTransitionSourceType::Internal, FStateTreeStateHandle::Root, EStateTreeTransitionPriority::Normal);
 				}
@@ -6579,17 +6631,24 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 		StateSelectionEvents.Add(FStateTreeSharedEvent());
 	}
 
+	EStateTreeStateSelectionRules StateSelectionRules = NextFrame.StateTree->StateSelectionRules | Args.AdditionalSelectionRules;
+
 	bool bShouldCreateNewState = true;
 	const bool bIsNextTargetStateInActiveStates = !bNewFrameCreated
 		&& InternalArgs.MissingActiveStates.Num() > 0
 		&& InternalArgs.MissingActiveStates[0].GetStateHandle() == NextStateHandle
 		&& InternalArgs.MissingActiveStates[0].GetFrameID() == NextFrame.FrameID;
-	if (EnumHasAllFlags(NextFrame.StateTree->StateSelectionRules, EStateTreeStateSelectionRules::CompletedTransitionStatesCreateNewStates))
+	if (EnumHasAnyFlags(StateSelectionRules, EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates | EStateTreeStateSelectionRules::CompletedTransitionStatesCreateNewStates))
 	{
-		// Request a new state if it doesn't match the previous states or if the state is completed.
-		if (bIsNextTargetStateInActiveStates)
+		bShouldCreateNewState = false;
+		if (EnumHasAllFlags(StateSelectionRules, EStateTreeStateSelectionRules::CompletedTransitionStatesCreateNewStates))
 		{
-			bShouldCreateNewState = NextFrame.ActiveTasksStatus.GetStatus(NextState).IsCompleted();
+			// Request a new state if it doesn't match the previous states or if the state is completed.
+			bShouldCreateNewState = !bIsNextTargetStateInActiveStates || NextFrame.ActiveTasksStatus.GetStatus(NextState).IsCompleted();
+		}
+		if (EnumHasAnyFlags(StateSelectionRules, EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates))
+		{
+			bShouldCreateNewState = bShouldCreateNewState || bIsTargetState || !bIsNextTargetStateInActiveStates;
 		}
 	}
 	else
@@ -6780,19 +6839,22 @@ TOptional<bool> FStateTreeExecutionContext::SelectStateFromSourceInternal(
 		const FActiveState& MissingActiveState = InternalArgs.MissingSourceStates[0];
 		bool bContinueWithStateSelection = NextStateHandle != MissingActiveState.GetStateHandle();
 		bool bCompletedState = false;
+
+		EStateTreeStateSelectionRules StateSelectionRules = NextFrame.StateTree->StateSelectionRules | Args.AdditionalSelectionRules;
+
 		if (!bContinueWithStateSelection)
 		{
 			if (InternalArgs.MissingActiveStates.Num() == 1)
 			{
 				// MissingActiveState is the transition source.
-				if (EnumHasAllFlags(NextFrame.StateTree->StateSelectionRules, EStateTreeStateSelectionRules::CompletedTransitionStatesCreateNewStates))
+				if (EnumHasAllFlags(StateSelectionRules, EStateTreeStateSelectionRules::CompletedTransitionStatesCreateNewStates))
 				{
 					bContinueWithStateSelection = NextFrame.ActiveTasksStatus.GetStatus(NextState).IsCompleted();
 				}
 			}
 			else
 			{
-				if (EnumHasAllFlags(NextFrame.StateTree->StateSelectionRules, EStateTreeStateSelectionRules::CompletedTransitionStatesCreateNewStates))
+				if (EnumHasAllFlags(StateSelectionRules, EStateTreeStateSelectionRules::CompletedTransitionStatesCreateNewStates))
 				{
 					bCompletedState = NextFrame.ActiveTasksStatus.GetStatus(NextState).IsCompleted();
 				}
@@ -6821,7 +6883,7 @@ TOptional<bool> FStateTreeExecutionContext::SelectStateFromSourceInternal(
 
 			if (bSelectStateInternalSucceeded && bCompletedState)
 			{
-				check(EnumHasAllFlags(NextFrame.StateTree->StateSelectionRules, EStateTreeStateSelectionRules::CompletedStateBeforeTransitionSourceFailsTransition));
+				check(EnumHasAllFlags(StateSelectionRules, EStateTreeStateSelectionRules::CompletedStateBeforeTransitionSourceFailsTransition));
 				// Before the source, there's a completed state.
 				//The completed state should fail the transition(because of EStateTreeStateSelectionRules::CompletedStateBeforeTargetFailsTransition).
 				//The transition can contain a state with "follow transition" that would remove this state from the transition.
@@ -6864,7 +6926,8 @@ namespace UE::StateTree::ExecutionContext::Private
 	FStateTreeExecutionFrame* SelectedFrameLinkedFrame(FStateTreeExecutionState& Exec,
 		bool bShouldCreateNewState,
 		TArrayView<const UE::StateTree::FActiveState> MatchingActiveStates,
-		const FExecutionFrameKey& LinkStateFrameKey
+		const FExecutionFrameKey& LinkStateFrameKey,
+		EStateTreeStateSelectionRules AdditionalSelectionRules
 	)
 	{
 		FStateTreeExecutionFrame* Result = nullptr;
@@ -6878,7 +6941,8 @@ namespace UE::StateTree::ExecutionContext::Private
 				check(Result);
 				if (Result->HasRoot(LinkStateFrameKey))
 				{
-					if (EnumHasAllFlags(Result->StateTree->GetStateSelectionRules(), EStateTreeStateSelectionRules::CompletedTransitionStatesCreateNewStates)
+					EStateTreeStateSelectionRules StateSelectionRules = Result->StateTree->GetStateSelectionRules() | AdditionalSelectionRules;
+					if (EnumHasAllFlags(StateSelectionRules, EStateTreeStateSelectionRules::CompletedTransitionStatesCreateNewStates)
 						&& Result->ActiveTasksStatus.GetStatus(Result->StateTree).IsCompleted()
 						)
 					{
@@ -6961,7 +7025,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_Linked(
 	}
 
 	// Do we have an existing frame.
-	FStateTreeExecutionFrame* SelectedFrame = SelectedFrameLinkedFrame(Exec, bShouldCreateNewState, InternalArgs.MissingActiveStates, LinkStateFrameKey);
+	FStateTreeExecutionFrame* SelectedFrame = SelectedFrameLinkedFrame(Exec, bShouldCreateNewState, InternalArgs.MissingActiveStates, LinkStateFrameKey, Args.AdditionalSelectionRules);
 	if (SelectedFrame && !SelectedFrame->HasRoot(LinkStateFrameKey))
 	{
 		if (Args.Behavior == ESelectStateBehavior::Forced)
@@ -7118,7 +7182,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_LinkedAsset(
 	}
 
 	// Do we have an existing frame.
-	FStateTreeExecutionFrame* SelectedFrame = SelectedFrameLinkedFrame(Exec, bShouldCreateNewState, InternalArgs.MissingActiveStates, LinkStateFrameKey);
+	FStateTreeExecutionFrame* SelectedFrame = SelectedFrameLinkedFrame(Exec, bShouldCreateNewState, InternalArgs.MissingActiveStates, LinkStateFrameKey, Args.AdditionalSelectionRules);
 	if (SelectedFrame && !SelectedFrame->HasRoot(LinkStateFrameKey))
 	{
 		if (Args.Behavior == ESelectStateBehavior::Forced)

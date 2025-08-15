@@ -1109,6 +1109,7 @@ protected:
 		const EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None);
 
 	/** Requests transition to a specified state with specified priority. */
+	UE_DEPRECATED(5.7, "Use the RequestTransitionInternal with TransitionArguments")
 	UE_API bool RequestTransitionInternal(
 		const FStateTreeExecutionFrame& SourceFrame,
 		UE::StateTree::FActiveStateID SourceStateID,
@@ -1117,10 +1118,11 @@ protected:
 		FStateTreeSharedEvent TransitionEvent = FStateTreeSharedEvent(),
 		EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None);
 
-	UE_DEPRECATED(5.7, "Use the SetupNextTransition with the active state ID")
+	UE_DEPRECATED(5.7, "Use the SetupNextTransition with TransitionArguments")
 	UE_API void SetupNextTransition(const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeStateHandle NextState, const EStateTreeTransitionPriority Priority);
 
 	/** Sets up NextTransition based on the provided parameters and the current execution status. */
+	UE_DEPRECATED(5.7, "Use the SetupNextTransition with TransitionArguments")
 	UE_API void SetupNextTransition(
 		const FStateTreeExecutionFrame& SourceFrame,
 		UE::StateTree::FActiveStateID SourceStateID,
@@ -1128,12 +1130,51 @@ protected:
 		EStateTreeTransitionPriority Priority);
 
 	/** Sets up NextTransition based on the provided parameters and the current execution status. */
+	UE_DEPRECATED(5.7, "Use the SetupNextTransition with TransitionArguments")
 	UE_API void SetupNextTransition(
 		const FStateTreeExecutionFrame& SourceFrame,
 		UE::StateTree::FActiveStateID SourceStateID,
 		UE::StateTree::ExecutionContext::FStateHandleContext TargetState,
 		EStateTreeTransitionPriority Priority,
 		FStateTreeTransitionResult& OutTransitionResult);
+	
+	struct FTransitionArguments
+	{
+		FTransitionArguments(const FStateTreeExecutionFrame& InSourceFrame
+			, UE::StateTree::FActiveStateID InSourceStateID
+			, UE::StateTree::ExecutionContext::FStateHandleContext InTargetState
+			, EStateTreeTransitionPriority InPriority = EStateTreeTransitionPriority::Normal
+			, FStateTreeSharedEvent InTransitionEvent = FStateTreeSharedEvent()
+			, EStateTreeSelectionFallback InFallback = EStateTreeSelectionFallback::None
+			, EStateTreeStateSelectionRules InAdditionalSelectionRules = EStateTreeStateSelectionRules::None)
+			:
+			SourceFrame(InSourceFrame)
+			, SourceStateID(InSourceStateID)
+			, TargetState(InTargetState)
+			, Priority(InPriority)
+			, TransitionEvent(InTransitionEvent)
+			, Fallback(InFallback)
+			, AdditionalSelectionRules(InAdditionalSelectionRules)
+		{
+		};
+
+		const FStateTreeExecutionFrame& SourceFrame;
+		UE::StateTree::FActiveStateID SourceStateID;
+		UE::StateTree::ExecutionContext::FStateHandleContext TargetState;
+		EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::Normal;
+		FStateTreeSharedEvent TransitionEvent = FStateTreeSharedEvent();
+		EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None;
+		EStateTreeStateSelectionRules AdditionalSelectionRules = EStateTreeStateSelectionRules::None;
+	};
+
+	/** Requests transition to a specified state with specified priority. */
+	UE_API bool RequestTransitionInternal(const FTransitionArguments& Args);
+	
+	/** Sets up NextTransition based on the provided parameters and the current execution status. */
+	UE_API void SetupNextTransition(const FTransitionArguments& Args);
+
+	/** Sets up NextTransition based on the provided parameters and the current execution status. */
+	UE_API void SetupNextTransition(const FTransitionArguments& Args, FStateTreeTransitionResult& OutTransitionResult);
 
 	/** Tick the states transitions. */
 	UE_API bool TriggerTransitions();
@@ -1210,6 +1251,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None;
 		/** The type of selection. */
 		ESelectStateBehavior Behavior = ESelectStateBehavior::StateTransition;
+		/** True implies we should always create a new state. */
+		EStateTreeStateSelectionRules AdditionalSelectionRules = EStateTreeStateSelectionRules::None;
 	};
 
 	/**

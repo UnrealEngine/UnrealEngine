@@ -1134,7 +1134,7 @@ struct FStateTreeTest_RequestTransition : FStateTreeTestBase
 			AITEST_TRUE("StateTree should init", bInitSucceeded);
 		}
 
-		constexpr int32 MaxRules = 2;
+		constexpr int32 MaxRules = 4;
 		auto MakeStateSelectionRule = [](int32 Index)
 			{
 				EStateTreeStateSelectionRules Rule = EStateTreeStateSelectionRules::None;
@@ -1142,6 +1142,10 @@ struct FStateTreeTest_RequestTransition : FStateTreeTestBase
 				{
 					Rule |= EStateTreeStateSelectionRules::CompletedTransitionStatesCreateNewStates;
 					Rule |= EStateTreeStateSelectionRules::CompletedStateBeforeTransitionSourceFailsTransition;
+				}
+				if (Index >= 2)
+				{
+					Rule |= EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates;
 				}
 				return Rule;
 			};
@@ -1306,7 +1310,7 @@ struct FStateTreeTest_RequestTransition : FStateTreeTestBase
 				TransitionToExecute = ECustomFunctionToRun::None;
 				AllStateHandle.bFinishTasksD = false;
 			}
-			// Select a new child but B is completed (before the source/target
+			// Select a new child but B is completed (before the source/target)
 			{
 				TransitionToExecute = ECustomFunctionToRun::TransitionD_To_E;
 				AllStateHandle.bFinishTasksB = true;
@@ -1316,6 +1320,7 @@ struct FStateTreeTest_RequestTransition : FStateTreeTestBase
 				}
 
 				const bool bUseCompletedRule = EnumHasAllFlags(StateSelectionRules, EStateTreeStateSelectionRules::CompletedStateBeforeTransitionSourceFailsTransition);
+				const bool bUseReselectedRule = EnumHasAllFlags(StateSelectionRules, EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates);
 
 				FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
 				const EStateTreeRunStatus Status = Exec.Tick(0.1f);
@@ -1338,15 +1343,18 @@ struct FStateTreeTest_RequestTransition : FStateTreeTestBase
 				AITEST_TRUE(TEXT("Tick StateD"), LogOrder);
 				if (bUseCompletedRule)
 				{
+					const TCHAR* SchemaEnterStateStr = bUseReselectedRule ? EnterStateChangedStr : EnterStateSustainedStr;
+					const TCHAR* SchemaExitStateStr = bUseReselectedRule ? ExitStateChangedStr : ExitStateSustainedStr;
+
 					LogOrder = LogOrder.Then("StateDTask", ExitStateChangedStr);
 					AITEST_TRUE(TEXT("Enter StateD"), LogOrder);
 					LogOrder = LogOrder.Then("StateCTask", ExitStateChangedStr);
 					AITEST_TRUE(TEXT("Enter StateC"), LogOrder);
 					LogOrder = LogOrder.Then("StateBTask", ExitStateChangedStr);
 					AITEST_TRUE(TEXT("Enter StateB"), LogOrder);
-					LogOrder = LogOrder.Then("StateATask", ExitStateSustainedStr);
+					LogOrder = LogOrder.Then("StateATask", SchemaExitStateStr);
 					AITEST_TRUE(TEXT("Enter StateA"), LogOrder);
-					LogOrder = LogOrder.Then("StateATask", EnterStateSustainedStr);
+					LogOrder = LogOrder.Then("StateATask", SchemaEnterStateStr);
 					AITEST_TRUE(TEXT("Enter StateA"), LogOrder);
 					LogOrder = LogOrder.Then("StateBTask", EnterStateChangedStr);
 					AITEST_TRUE(TEXT("Enter StateB"), LogOrder);
@@ -1424,6 +1432,10 @@ struct FStateTreeTest_RequestTransition : FStateTreeTestBase
 					return false;
 				}
 
+				const bool bUseReselectedRule = EnumHasAllFlags(StateSelectionRules, EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates);
+				const TCHAR* SchemaEnterStateStr = bUseReselectedRule ? EnterStateChangedStr : EnterStateSustainedStr;
+				const TCHAR* SchemaExitStateStr = bUseReselectedRule ? ExitStateChangedStr : ExitStateSustainedStr;
+				 
 				FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
 				const EStateTreeRunStatus Status = Exec.Tick(0.1f);
 				AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
@@ -1436,14 +1448,16 @@ struct FStateTreeTest_RequestTransition : FStateTreeTestBase
 				AITEST_TRUE(TEXT("Tick StateC"), LogOrder);
 				LogOrder = LogOrder.Then("StateDTask", TEXT("Tick0"));
 				AITEST_TRUE(TEXT("Tick StateD"), LogOrder);
-				LogOrder = LogOrder.Then("StateDTask", ExitStateSustainedStr);
+	
+				LogOrder = LogOrder.Then("StateDTask", SchemaExitStateStr);
 				AITEST_TRUE(TEXT("Exit StateD"), LogOrder);
-				LogOrder = LogOrder.Then("StateCTask", ExitStateSustainedStr);
+				LogOrder = LogOrder.Then("StateCTask", SchemaExitStateStr);
 				AITEST_TRUE(TEXT("Exit StateC"), LogOrder);
-				LogOrder = LogOrder.Then("StateCTask", EnterStateSustainedStr);
+				LogOrder = LogOrder.Then("StateCTask", SchemaEnterStateStr);
 				AITEST_TRUE(TEXT("Enter StateC"), LogOrder);
-				LogOrder = LogOrder.Then("StateDTask", EnterStateSustainedStr);
+				LogOrder = LogOrder.Then("StateDTask", SchemaEnterStateStr);
 				AITEST_TRUE(TEXT("Enter StateD"), LogOrder);
+
 				AITEST_FALSE(TEXT("Enter StateA"), Exec.Expect("StateATask", TEXT("EnterState0")));
 				AITEST_FALSE(TEXT("Enter StateB"), Exec.Expect("StateBTask", TEXT("EnterState0")));
 				AITEST_FALSE(TEXT("Exit StateA"), Exec.Expect("StateATask", TEXT("ExitState0")));
@@ -1461,8 +1475,9 @@ struct FStateTreeTest_RequestTransition : FStateTreeTestBase
 				}
 
 				const bool bUseCompletedRule = EnumHasAllFlags(StateSelectionRules, EStateTreeStateSelectionRules::CompletedTransitionStatesCreateNewStates);
-				const TCHAR* SchemaEnterStateStr = bUseCompletedRule ? EnterStateChangedStr : EnterStateSustainedStr;
-				const TCHAR* SchemaExitStateStr = bUseCompletedRule ? ExitStateChangedStr : ExitStateSustainedStr;
+				const bool bUseReselectedRule = EnumHasAllFlags(StateSelectionRules, EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates);
+				const TCHAR* SchemaEnterStateStr = bUseCompletedRule || bUseReselectedRule ? EnterStateChangedStr : EnterStateSustainedStr;
+				const TCHAR* SchemaExitStateStr = bUseCompletedRule || bUseReselectedRule ? ExitStateChangedStr : ExitStateSustainedStr;
 
 				FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
 				const EStateTreeRunStatus Status = Exec.Tick(0.1f);
@@ -1500,48 +1515,9 @@ struct FStateTreeTest_RequestTransition : FStateTreeTestBase
 					return false;
 				}
 
-				FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
-				const EStateTreeRunStatus Status = Exec.Tick(0.1f);
-				AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
-				AITEST_TRUE(TEXT("Start should"), Exec.ExpectInActiveStates("StateA", "StateB", "StateC", "StateD"));
-				FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("StateATask", TEXT("Tick0"));
-				AITEST_TRUE(TEXT("Tick StateA"), LogOrder);
-				LogOrder = LogOrder.Then("StateBTask", TEXT("Tick0"));
-				AITEST_TRUE(TEXT("Tick StateB"), LogOrder);
-				LogOrder = LogOrder.Then("StateCTask", TEXT("Tick0"));
-				AITEST_TRUE(TEXT("Tick StateC"), LogOrder);
-				LogOrder = LogOrder.Then("StateDTask", TEXT("Tick0"));
-				AITEST_TRUE(TEXT("Tick StateD"), LogOrder);
-				LogOrder = LogOrder.Then("StateDTask", ExitStateSustainedStr);
-				AITEST_TRUE(TEXT("Exit StateD"), LogOrder);
-				LogOrder = LogOrder.Then("StateCTask", ExitStateSustainedStr);
-				AITEST_TRUE(TEXT("Exit StateC"), LogOrder);
-				LogOrder = LogOrder.Then("StateBTask", ExitStateSustainedStr);
-				AITEST_TRUE(TEXT("Exit StateB"), LogOrder);
-				LogOrder = LogOrder.Then("StateBTask", EnterStateSustainedStr);
-				AITEST_TRUE(TEXT("Enter StateB"), LogOrder);
-				LogOrder = LogOrder.Then("StateCTask", EnterStateSustainedStr);
-				AITEST_TRUE(TEXT("Enter StateC"), LogOrder);
-				LogOrder = LogOrder.Then("StateDTask", EnterStateSustainedStr);
-				AITEST_TRUE(TEXT("Enter StateD"), LogOrder);
-				AITEST_FALSE(TEXT("Enter StateA"), Exec.Expect("StateATask", TEXT("EnterState0")));
-				AITEST_FALSE(TEXT("Exit StateA"), Exec.Expect("StateATask", TEXT("ExitState0")));
-
-				Exec.LogClear();
-				TransitionToExecute = ECustomFunctionToRun::None;
-			}
-			// State completed. Reselect parent.
-			{
-				TransitionToExecute = ECustomFunctionToRun::TransitionC_To_B;
-				AllStateHandle.bFinishTasksC = true;
-				if (!ResetInstanceData())
-				{
-					return false;
-				}
-
-				const bool bUseCompletedRule = EnumHasAllFlags(StateSelectionRules, EStateTreeStateSelectionRules::CompletedTransitionStatesCreateNewStates);
-				const TCHAR* SchemaEnterStateStr = bUseCompletedRule ? EnterStateChangedStr : EnterStateSustainedStr;
-				const TCHAR* SchemaExitStateStr = bUseCompletedRule ? ExitStateChangedStr : ExitStateSustainedStr;
+				const bool bUseReselectedRule = EnumHasAllFlags(StateSelectionRules, EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates);
+				const TCHAR* SchemaEnterStateStr = bUseReselectedRule ? EnterStateChangedStr : EnterStateSustainedStr;
+				const TCHAR* SchemaExitStateStr = bUseReselectedRule ? ExitStateChangedStr : ExitStateSustainedStr;
 
 				FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
 				const EStateTreeRunStatus Status = Exec.Tick(0.1f);
@@ -1559,9 +1535,63 @@ struct FStateTreeTest_RequestTransition : FStateTreeTestBase
 				AITEST_TRUE(TEXT("Exit StateD"), LogOrder);
 				LogOrder = LogOrder.Then("StateCTask", SchemaExitStateStr);
 				AITEST_TRUE(TEXT("Exit StateC"), LogOrder);
-				LogOrder = LogOrder.Then("StateBTask", ExitStateSustainedStr);
+				LogOrder = LogOrder.Then("StateBTask", SchemaExitStateStr);
 				AITEST_TRUE(TEXT("Exit StateB"), LogOrder);
-				LogOrder = LogOrder.Then("StateBTask", EnterStateSustainedStr);
+				LogOrder = LogOrder.Then("StateBTask", SchemaEnterStateStr);
+				AITEST_TRUE(TEXT("Enter StateB"), LogOrder);
+				LogOrder = LogOrder.Then("StateCTask", SchemaEnterStateStr);
+				AITEST_TRUE(TEXT("Enter StateC"), LogOrder);
+				LogOrder = LogOrder.Then("StateDTask", SchemaEnterStateStr);
+				AITEST_TRUE(TEXT("Enter StateD"), LogOrder);
+				AITEST_FALSE(TEXT("Enter StateA"), Exec.Expect("StateATask", TEXT("EnterState0")));
+				AITEST_FALSE(TEXT("Exit StateA"), Exec.Expect("StateATask", TEXT("ExitState0")));
+
+				Exec.LogClear();
+				TransitionToExecute = ECustomFunctionToRun::None;
+			}
+			// State completed. Reselect parent.
+			{
+				TransitionToExecute = ECustomFunctionToRun::TransitionC_To_B;
+				AllStateHandle.bFinishTasksC = true;
+				if (!ResetInstanceData())
+				{
+					return false;
+				}
+
+				const bool bUseCompletedRule = EnumHasAllFlags(StateSelectionRules, EStateTreeStateSelectionRules::CompletedTransitionStatesCreateNewStates);
+				const bool bUseReselectedRule = EnumHasAllFlags(StateSelectionRules, EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates);
+				const TCHAR* SchemaEnterStateStr = bUseCompletedRule || bUseReselectedRule ? EnterStateChangedStr : EnterStateSustainedStr;
+				const TCHAR* SchemaExitStateStr = bUseCompletedRule || bUseReselectedRule ? ExitStateChangedStr : ExitStateSustainedStr;
+
+				FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+				const EStateTreeRunStatus Status = Exec.Tick(0.1f);
+				AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
+				AITEST_TRUE(TEXT("Start should"), Exec.ExpectInActiveStates("StateA", "StateB", "StateC", "StateD"));
+				FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("StateATask", TEXT("Tick0"));
+				AITEST_TRUE(TEXT("Tick StateA"), LogOrder);
+				LogOrder = LogOrder.Then("StateBTask", TEXT("Tick0"));
+				AITEST_TRUE(TEXT("Tick StateB"), LogOrder);
+				LogOrder = LogOrder.Then("StateCTask", TEXT("Tick0"));
+				AITEST_TRUE(TEXT("Tick StateC"), LogOrder);
+				LogOrder = LogOrder.Then("StateDTask", TEXT("Tick0"));
+				AITEST_TRUE(TEXT("Tick StateD"), LogOrder);
+				LogOrder = LogOrder.Then("StateDTask", SchemaExitStateStr);
+				AITEST_TRUE(TEXT("Exit StateD"), LogOrder);
+				LogOrder = LogOrder.Then("StateCTask", SchemaExitStateStr);
+				if (bUseReselectedRule)
+				{
+					AITEST_TRUE(TEXT("Exit StateC"), LogOrder);
+					LogOrder = LogOrder.Then("StateBTask", ExitStateChangedStr);
+					AITEST_TRUE(TEXT("Exit StateB"), LogOrder);
+					LogOrder = LogOrder.Then("StateBTask", EnterStateChangedStr);
+				}
+				else
+				{
+					AITEST_TRUE(TEXT("Exit StateC"), LogOrder);
+					LogOrder = LogOrder.Then("StateBTask", ExitStateSustainedStr);
+					AITEST_TRUE(TEXT("Exit StateB"), LogOrder);
+					LogOrder = LogOrder.Then("StateBTask", EnterStateSustainedStr);
+				}
 				AITEST_TRUE(TEXT("Enter StateB"), LogOrder);
 				LogOrder = LogOrder.Then("StateCTask", SchemaEnterStateStr);
 				AITEST_TRUE(TEXT("Enter StateC"), LogOrder);
@@ -1616,6 +1646,9 @@ struct FStateTreeTest_RequestTransition : FStateTreeTestBase
 				{
 					return false;
 				}
+				const bool bUseReselectedRule = EnumHasAllFlags(StateSelectionRules, EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates);
+				const TCHAR* SchemaEnterStateStr = bUseReselectedRule ? EnterStateChangedStr : EnterStateSustainedStr;
+				const TCHAR* SchemaExitStateStr = bUseReselectedRule ? ExitStateChangedStr : ExitStateSustainedStr;
 
 				FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
 				const EStateTreeRunStatus Status = Exec.Tick(0.1f);
@@ -1629,17 +1662,17 @@ struct FStateTreeTest_RequestTransition : FStateTreeTestBase
 				AITEST_TRUE(TEXT("Tick StateC"), LogOrder);
 				LogOrder = LogOrder.Then("StateDTask", TEXT("Tick0"));
 				AITEST_TRUE(TEXT("Tick StateD"), LogOrder);
-				LogOrder = LogOrder.Then("StateDTask", ExitStateSustainedStr);
+				LogOrder = LogOrder.Then("StateDTask", SchemaExitStateStr);
 				AITEST_TRUE(TEXT("Exit StateD"), LogOrder);
-				LogOrder = LogOrder.Then("StateCTask", ExitStateSustainedStr);
+				LogOrder = LogOrder.Then("StateCTask", SchemaExitStateStr);
 				AITEST_TRUE(TEXT("Exit StateC"), LogOrder);
-				LogOrder = LogOrder.Then("StateBTask", ExitStateSustainedStr);
+				LogOrder = LogOrder.Then("StateBTask", SchemaExitStateStr);
 				AITEST_TRUE(TEXT("Exit StateB"), LogOrder);
-				LogOrder = LogOrder.Then("StateBTask", EnterStateSustainedStr);
+				LogOrder = LogOrder.Then("StateBTask", SchemaEnterStateStr);
 				AITEST_TRUE(TEXT("Enter StateB"), LogOrder);
-				LogOrder = LogOrder.Then("StateCTask", EnterStateSustainedStr);
+				LogOrder = LogOrder.Then("StateCTask", SchemaEnterStateStr);
 				AITEST_TRUE(TEXT("Enter StateC"), LogOrder);
-				LogOrder = LogOrder.Then("StateDTask", EnterStateSustainedStr);
+				LogOrder = LogOrder.Then("StateDTask", SchemaEnterStateStr);
 				AITEST_TRUE(TEXT("Enter StateD"), LogOrder);
 				AITEST_FALSE(TEXT("Enter StateA"), Exec.Expect("StateATask", TEXT("EnterState0")));
 				AITEST_FALSE(TEXT("Exit StateA"), Exec.Expect("StateATask", TEXT("ExitState0")));

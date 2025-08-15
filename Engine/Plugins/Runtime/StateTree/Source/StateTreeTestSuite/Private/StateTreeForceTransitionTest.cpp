@@ -333,27 +333,69 @@ struct FStateTreeTest_ForceTransition_All : FStateTreeTestBase
 				return true;
 			};
 
+		constexpr int32 MaxRules = 4;
+		auto MakeStateSelectionRule = [](int32 Index)
+			{
+				EStateTreeStateSelectionRules Rule = EStateTreeStateSelectionRules::None;
+				if ((Index % 2) == 1)
+				{
+					Rule |= EStateTreeStateSelectionRules::CompletedTransitionStatesCreateNewStates;
+					Rule |= EStateTreeStateSelectionRules::CompletedStateBeforeTransitionSourceFailsTransition;
+				}
+				if (Index >= 2)
+				{
+					Rule |= EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates;
+				}
+				return Rule;
+			};
+
+
+		for (int32 Index = 0; Index < MaxRules; ++Index)
 		{
-			FTestStateTreeExecutionContext Exec(*StateTree1, *StateTree1, InstanceData);
-			Exec.Start();
-			AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("Tree1StateA"));
-		}
-		{
-			FTestStateTreeExecutionContext Exec(*StateTree1, *StateTree1, OldForceInstanceData);
-			Exec.Start();
-			AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("Tree1StateA"));
-		}
-		bool bResult = TestAllTransitions(TestAllTransitions, 0, TArray<FName>(), true);
-		{
-			FTestStateTreeExecutionContext Exec(*StateTree1, *StateTree1, InstanceData);
-			Exec.Stop();
-		}
-		{
-			FTestStateTreeExecutionContext Exec(*StateTree1, *StateTree1, OldForceInstanceData);
-			Exec.Stop();
+			const EStateTreeStateSelectionRules StateSelectionRules = MakeStateSelectionRule(Index);
+			InstanceData = FStateTreeInstanceData();
+			OldForceInstanceData = FStateTreeInstanceData();
+
+			auto CompileTree = [StateSelectionRules](TNotNull<UStateTree*> StateTree)
+				{
+					StateTree->ResetCompiled();
+					UStateTreeEditorData* EditorData = CastChecked<UStateTreeEditorData>(StateTree->EditorData);
+					UStateTreeTestSchema* Schema = CastChecked<UStateTreeTestSchema>(EditorData->Schema);
+					Schema->SetStateSelectionRules(StateSelectionRules);
+
+					FStateTreeCompilerLog Log;
+					FStateTreeCompiler Compiler(Log);
+					return Compiler.Compile(StateTree);
+				};
+
+			AITEST_TRUE("StateTree3 should get compiled", CompileTree(StateTree3));
+			AITEST_TRUE("StateTree2 should get compiled", CompileTree(StateTree2));
+			AITEST_TRUE("StateTree1 should get compiled", CompileTree(StateTree1));
+
+			{
+				FTestStateTreeExecutionContext Exec(*StateTree1, *StateTree1, InstanceData);
+				Exec.Start();
+				AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("Tree1StateA"));
+			}
+			{
+				FTestStateTreeExecutionContext Exec(*StateTree1, *StateTree1, OldForceInstanceData);
+				Exec.Start();
+				AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("Tree1StateA"));
+			}
+			bool bCurrentResult = TestAllTransitions(TestAllTransitions, 0, TArray<FName>(), true);
+			{
+				FTestStateTreeExecutionContext Exec(*StateTree1, *StateTree1, InstanceData);
+				Exec.Stop();
+			}
+			{
+				FTestStateTreeExecutionContext Exec(*StateTree1, *StateTree1, OldForceInstanceData);
+				Exec.Stop();
+			}
+
+			AITEST_TRUE("Test failed", bCurrentResult);
 		}
 
-		return bResult;
+		return true;
 	}
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_ForceTransition_All, "System.StateTree.ForceTransition.All");

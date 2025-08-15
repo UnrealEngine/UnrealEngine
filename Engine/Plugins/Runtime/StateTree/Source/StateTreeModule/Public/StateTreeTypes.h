@@ -102,6 +102,11 @@ enum class EStateTreeStateSelectionRules : uint32
 	 * Without this rule, a transition that triggers on completion might take an extra tick to execute.
 	 */
 	CompletedStateBeforeTransitionSourceFailsTransition = 1 << 1,
+	/**
+	 * When selecting a parent state(from a child), the target child states are new (recreated if needed).
+	 * Without this rule, the "reselected" states are sustained.
+	 */
+	ReselectedStateCreatesNewStates = 1 << 2,
 
 	Default = CompletedTransitionStatesCreateNewStates | CompletedStateBeforeTransitionSourceFailsTransition,
 };
@@ -634,6 +639,10 @@ struct FCompactStateTransition
 	/** Indicates if the transition is enabled and should be considered. */
 	UPROPERTY()
 	uint8 bTransitionEnabled : 1 = true;
+
+	/** The target state and all the following states will be reactivated. Their instance data will be reinstantiated and will receive EnterState. */
+	UPROPERTY()
+	uint8 bReactivateTargetState : 1 = false;
 
 	/** If set to true, the required event is consumed (later state selection cannot react to it) if state selection can be made. */
 	UPROPERTY()
