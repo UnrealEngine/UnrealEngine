@@ -11,7 +11,7 @@
 
 namespace mu
 {
-	/** NodeScalarMaterialBreak class. */
+	/** NodeMaterialTable class. */
 	class NodeScalarMaterialBreak : public NodeScalar
 	{
 	public:

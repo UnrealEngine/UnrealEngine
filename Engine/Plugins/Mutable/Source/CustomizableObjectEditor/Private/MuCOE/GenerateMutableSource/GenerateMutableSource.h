@@ -903,7 +903,7 @@ struct FMutableGraphGenerationContext
 	};
 
 	/** Name of the material break Node that is being compiled.
-	NOTE: This is set when the material pin of a material breake node is compiled and then it must be reset to empty. */
+	NOTE: This is set when the material pin of a material breake node is compiled and then it must be reset to null. */
 	FMaterialBreakParameter CurrentMaterialBreakParameter;
 
 	TMap<const UCustomizableObjectNodeMaterialParameter*, mu::Ptr<mu::NodeMaterialParameter>> MaterialParameterNodesCache;

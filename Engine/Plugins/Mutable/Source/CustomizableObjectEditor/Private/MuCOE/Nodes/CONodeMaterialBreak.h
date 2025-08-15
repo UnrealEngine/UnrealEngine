@@ -24,7 +24,7 @@ public:
 };
 
 
-
+/** Base class for all Material Parameters. */
 UCLASS(MinimalAPI)
 class UCONodeMaterialBreakPinData : public UCustomizableObjectNodePinData
 {

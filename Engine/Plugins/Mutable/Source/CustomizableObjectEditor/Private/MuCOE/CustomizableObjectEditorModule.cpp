@@ -344,8 +344,6 @@ void FCustomizableObjectEditorModule::ShutdownModule()
 		PropertyModule.UnregisterCustomPropertyTypeLayout(MeshReshapeBoneReferenceUStructName);
 		PropertyModule.UnregisterCustomPropertyTypeLayout(BoneToRemoveUStructName);
 		PropertyModule.UnregisterCustomPropertyTypeLayout(NAME_StrProperty);
-		PropertyModule.UnregisterCustomPropertyTypeLayout(FCOVariable::StaticStruct()->GetFName());
-
 
 		PropertyModule.NotifyCustomizationModuleChanged();
 	}
