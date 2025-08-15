@@ -129,30 +129,6 @@ float2 GetParameterBufferFloat2(int BaseOffset, int Element, float2 DefaultValue
 float3 GetParameterBufferFloat3(int BaseOffset, int Element, float3 DefaultValue) { return BaseOffset >= 0 ? asfloat(Common_DynamicDataBuffer.Load3((BaseOffset + Element*3) * 4)) : DefaultValue; }
 float4 GetParameterBufferFloat4(int BaseOffset, int Element, float4 DefaultValue) { return BaseOffset >= 0 ? asfloat(Common_DynamicDataBuffer.Load4((BaseOffset + Element*4) * 4)) : DefaultValue; }
 	
-float LerpStaticFloat (uint2 Parameters, float U)
-{
-	const float Offset = U * float(Parameters.y);
-	const float Value0 = GetStaticFloat(Parameters.x, floor(Offset));
-	const float Value1 = GetStaticFloat(Parameters.x, ceil(Offset));
-	return lerp(Value0, Value1, frac(Offset));
-}
-
-float2 LerpStaticFloat2(uint2 Parameters, float U)
-{
-	const float  Offset = U * float(Parameters.y);
-	const float2 Value0 = GetStaticFloat2(Parameters.x, floor(Offset));
-	const float2 Value1 = GetStaticFloat2(Parameters.x, ceil(Offset));
-	return lerp(Value0, Value1, frac(Offset));
-}
-
-float3 LerpStaticFloat3(uint2 Parameters, float U)
-{
-	const float  Offset = U * float(Parameters.y);
-	const float3 Value0 = GetStaticFloat3(Parameters.x, floor(Offset));
-	const float3 Value1 = GetStaticFloat3(Parameters.x, ceil(Offset));
-	return lerp(Value0, Value1, frac(Offset));
-}
-
 float  StatelessLerp(float  lhs, float  rhs, float  u, bool bUniform) { return lerp(lhs, rhs, u); }
 float2 StatelessLerp(float2 lhs, float2 rhs, float2 u, bool bUniform) { return lerp(lhs, rhs, bUniform ? u.xx : u); }
 float3 StatelessLerp(float3 lhs, float3 rhs, float3 u, bool bUniform) { return lerp(lhs, rhs, bUniform ? u.xxx : u); }

@@ -120,15 +120,6 @@ public:
 	template<> FVector4f GetStaticFloat<FVector4f>(uint32 Offset, uint32 Element) const { Offset += Element * 4; return FVector4f(StaticFloatData[Offset], StaticFloatData[Offset + 1], StaticFloatData[Offset + 2], StaticFloatData[Offset + 3]); }
 	template<> FLinearColor GetStaticFloat<FLinearColor>(uint32 Offset, uint32 Element) const { Offset += Element * 4; return FLinearColor(StaticFloatData[Offset], StaticFloatData[Offset + 1], StaticFloatData[Offset + 2], StaticFloatData[Offset + 3]); }
 
-	template<typename TType>
-	TType LerpStaticFloat(FUintVector2 Parameters, float U) const
-	{
-		const float Offset = U * float(Parameters.Y);
-		const TType Value0 = GetStaticFloat<TType>(Parameters.X, FMath::FloorToInt(Offset));
-		const TType Value1 = GetStaticFloat<TType>(Parameters.X, FMath::CeilToInt(Offset));
-		return FMath::Lerp(Value0, Value1, FMath::Fractional(Offset));
-	}
-
 	float		Lerp(const float& Lhs, const float& Rhs, const float& U, bool bUniform) const { return FMath::Lerp(Lhs, Rhs, U); }
 	FVector2f	Lerp(const FVector2f& Lhs, const FVector2f& Rhs, const FVector2f& U, bool bUniform) const { return FMath::Lerp(Lhs, Rhs, bUniform ? FVector2f(U.X, U.X) : U); }
 	FVector3f	Lerp(const FVector3f& Lhs, const FVector3f& Rhs, const FVector3f& U, bool bUniform) const { return FMath::Lerp(Lhs, Rhs, bUniform ? FVector3f(U.X, U.X, U.X) : U); }

@@ -14,19 +14,6 @@ class UNiagaraStatelessModule_ScaleSpriteSizeBySpeed : public UNiagaraStatelessM
 {
 	GENERATED_BODY()
 
-	struct FModuleBuiltData
-	{
-		FNiagaraStatelessRangeVector2	MinScaleFactor = FNiagaraStatelessRangeVector2(FVector2f::One());
-		FNiagaraStatelessRangeVector2	MaxScaleFactor = FNiagaraStatelessRangeVector2(FVector2f::One());
-		FNiagaraStatelessRangeFloat		VelocityNorm = FNiagaraStatelessRangeFloat(0.0f);
-		FUintVector2					ScaleDistribution = FUintVector2::ZeroValue;
-
-		int32							PositionVariableOffset = INDEX_NONE;
-		int32							PreviousPositionVariableOffset = INDEX_NONE;
-		int32							SpriteSizeVariableOffset = INDEX_NONE;
-		int32							PreviousSpriteSizeVariableOffset = INDEX_NONE;
-	};
-
 	static constexpr float DefaultVelocity = 1000.0f;
 
 public:

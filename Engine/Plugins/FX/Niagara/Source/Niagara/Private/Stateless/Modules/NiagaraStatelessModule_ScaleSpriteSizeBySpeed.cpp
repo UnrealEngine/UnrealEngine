@@ -12,7 +12,7 @@ namespace NSMScaleSpriteSizeBySpeedPrivate
 		FNiagaraStatelessRangeVector2	MinScaleFactor = FNiagaraStatelessRangeVector2(FVector2f::One());
 		FNiagaraStatelessRangeVector2	MaxScaleFactor = FNiagaraStatelessRangeVector2(FVector2f::One());
 		FNiagaraStatelessRangeFloat		VelocityNorm = FNiagaraStatelessRangeFloat(0.0f);
-		FUintVector2					ScaleDistribution = FUintVector2::ZeroValue;
+		FUintVector3					ScaleDistribution = FUintVector3::ZeroValue;
 
 		int32							PositionVariableOffset = INDEX_NONE;
 		int32							PreviousPositionVariableOffset = INDEX_NONE;
@@ -34,7 +34,7 @@ namespace NSMScaleSpriteSizeBySpeedPrivate
 			const FVector3f Velocity			= (Position - PreviousPosition) * ParticleSimulationContext.GetInvDeltaTime();
 			const float Speed					= Velocity.SquaredLength();
 			const float NormSpeed				= FMath::Clamp(Speed * Parameters->ScaleSpriteSizeBySpeed_VelocityNorm, 0.0f, 1.0f);
-			const float Interp					= ParticleSimulationContext.LerpStaticFloat<float>(Parameters->ScaleSpriteSizeBySpeed_ScaleDistribution, NormSpeed);
+			const float Interp					= ParticleSimulationContext.SampleDistributionValue<float>(Parameters->ScaleSpriteSizeBySpeed_ScaleDistribution, i, 0, NormSpeed);
 			const FVector2f	Scale				= Parameters->ScaleSpriteSizeBySpeed_ScaleFactorBias + (Parameters->ScaleSpriteSizeBySpeed_ScaleFactorScale * FMath::Clamp(Interp, 0.0f, 1.0f));
 
 			FVector2f SpriteSize			= ParticleSimulationContext.ReadParticleVariable(ModuleBuiltData->SpriteSizeVariableOffset, i, FVector2f::One());
@@ -75,24 +75,12 @@ void UNiagaraStatelessModule_ScaleSpriteSizeBySpeed::BuildEmitterData(const FNia
 	BuiltData->MaxScaleFactor = BuildContext.ConvertDistributionToRange(MaxScaleFactor, FVector2f::One());
 	if (bSampleScaleFactorByCurve)
 	{
-		if (SampleFactorCurve.IsCurve() && SampleFactorCurve.Values.Num() > 1)
-		{
-			BuiltData->ScaleDistribution.X = BuildContext.AddStaticData(SampleFactorCurve.Values);
-			BuiltData->ScaleDistribution.Y = SampleFactorCurve.Values.Num() - 1;
-		}
-		else
-		{
-			const float Value = SampleFactorCurve.Values.Num() > 0 ? SampleFactorCurve.Values[0] : 1.0f;
-			const float Values[] = { Value, Value };
-			BuiltData->ScaleDistribution.X = BuildContext.AddStaticData(Values);
-			BuiltData->ScaleDistribution.Y = 1;
-		}
+		BuiltData->ScaleDistribution = BuildContext.AddDistribution(SampleFactorCurve);
 	}
 	else
 	{
-		const float Values[] = { 0.0f, 1.0f };
-		BuiltData->ScaleDistribution.X = BuildContext.AddStaticData(Values);
-		BuiltData->ScaleDistribution.Y = 1;
+		const FNiagaraDistributionFloat DefaultDistribution({ 0.0f, 1.0f });
+		BuiltData->ScaleDistribution = BuildContext.AddDistribution(DefaultDistribution);
 	}
 	BuildContext.AddParticleSimulationExecSimulate(&ParticleSimulate);
 }
