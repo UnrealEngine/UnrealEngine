@@ -552,7 +552,7 @@ IMediaSamples::EFetchBestSampleResult FImgMediaLoader::FetchBestVideoSampleForTi
 			QueuedSampleFetch.LastTimeStamp.SetTime(SampleTime);
 			QueuedSampleFetch.LastTimeStamp.SetSequenceIndex(TimeRange.GetLowerBoundValue().GetSequenceIndex());
 			QueuedSampleFetch.LastTimeStamp.SetLoopIndex(QueuedSampleFetch.LoopIndex);
-			QueuedSampleFetch.LastDuration = FTimespan::FromSeconds(Frame->Get()->GetFrameRate().AsInterval());
+			QueuedSampleFetch.LastDuration = FrameLength;
 
 			// We are clear to return it as new result... Make a sample & initialize it...
 			auto Sample = MakeShared<FImgMediaTextureSample, ESPMode::ThreadSafe>();
@@ -902,6 +902,7 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 
 	if (FrameRateOverride.IsValid() && (FrameRateOverride.Numerator > 0))
 	{
+		FirstFrameInfo.FrameRate = FrameRateOverride;
 		SequenceFrameRate = FrameRateOverride;
 	}
 	else
