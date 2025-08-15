@@ -320,25 +320,4 @@ double FEaseCurveTangents::CalculateCurveLength(const int32 SampleCount) const
 	return Length;
 }
 
-bool FEaseCurveTangents::CanEaseCurveKey(const FRichCurveKey& InKey)
-{
-	return InKey.TangentMode == RCTM_Break
-		&& InKey.TangentWeightMode == RCTWM_WeightedBoth
-		&& InKey.InterpMode == RCIM_Cubic;
-}
-
-bool FEaseCurveTangents::CanEaseCurveKey(const FMovieSceneDoubleValue& InValue)
-{
-	return InValue.TangentMode == RCTM_Break
-		&& InValue.Tangent.TangentWeightMode == RCTWM_WeightedBoth
-		&& InValue.InterpMode == RCIM_Cubic;
-}
-
-bool FEaseCurveTangents::CanEaseCurveKey(const FMovieSceneFloatValue& InValue)
-{
-	return InValue.TangentMode == RCTM_Break
-		&& InValue.Tangent.TangentWeightMode == RCTWM_WeightedBoth
-		&& InValue.InterpMode == RCIM_Cubic;
-}
-
 #undef LOCTEXT_NAMESPACE

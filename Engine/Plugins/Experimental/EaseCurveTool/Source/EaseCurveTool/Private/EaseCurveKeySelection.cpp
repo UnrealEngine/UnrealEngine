@@ -2,6 +2,8 @@
 
 #include "EaseCurveKeySelection.h"
 #include "Channels/ChannelCurveModel.h"
+#include "Channels/DoubleChannelCurveModel.h"
+#include "Channels/FloatChannelCurveModel.h"
 #include "Channels/MovieSceneChannel.h"
 #include "Channels/MovieSceneDoubleChannel.h"
 #include "Channels/MovieSceneFloatChannel.h"
@@ -12,9 +14,9 @@
 #include "IKeyArea.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/ChannelModel.h"
+#include "MVVM/ViewModels/SequenceModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "ScopedTransaction.h"
-#include "MVVM/ViewModels/SequenceModel.h"
 
 using namespace UE::Sequencer;
 
@@ -70,7 +72,7 @@ void SetChannelValues(const FEaseCurveTangents& InTangents
 	, const FMovieSceneChannelHandle& InChannelHandle
 	, const bool bInAutoFlipTangents
 	, const FFrameRate& InDisplayRate, const FFrameRate& InTickResolution
-	, const TVariant<TObjectPtr<UMovieSceneSection>, FCurveModel*>& InObjectToModify)
+	, const TObjectPtr<UMovieSceneSection>& InSection)
 {
 	TMovieSceneChannelHandle<InChannelType> Channel = /*InChannelData.ChannelHandle*/InChannelHandle.Cast<InChannelType>();
 	TMovieSceneChannelData<InValueType> ChannelData = Channel.Get()->GetData();
@@ -101,21 +103,10 @@ void SetChannelValues(const FEaseCurveTangents& InTangents
 	const FScopedTransaction Transaction(NSLOCTEXT("EaseCurveTool", "SetSequencerCurveTangents", "Set Sequencer Curve Tangents"));
 
 	// Mark the section as changed to force the curve editor to update its display
-	if (InObjectToModify.IsType<TObjectPtr<UMovieSceneSection>>())
+	if (InSection)
 	{
-		if (const TObjectPtr<UMovieSceneSection> SectionToModify = InObjectToModify.Get<TObjectPtr<UMovieSceneSection>>())
-		{
-			SectionToModify->Modify();
-			SectionToModify->MarkAsChanged();
-		}
-	}
-	else if (InObjectToModify.IsType<FCurveModel*>())
-	{
-		if (FCurveModel* const CurveModelToModify = InObjectToModify.Get<FCurveModel*>())
-		{
-			CurveModelToModify->Modify();
-			//CurveModelToModify->MarkAsChanged();
-		}
+		InSection->Modify();
+		InSection->MarkAsChanged();
 	}
 
 	// Set this keys leave tangent
@@ -146,23 +137,7 @@ FEaseCurveKeySelection::FEaseCurveKeySelection(const TSharedPtr<ISequencer>& InS
 		return;
 	}
 
-	const TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = InSequencer->GetViewModel();
-	if (!SequencerViewModel.IsValid())
-	{
-		return;
-	}
-
-	const TSharedPtr<FSequencerSelection> SequencerSelection = SequencerViewModel->GetSelection();
-	if (!SequencerSelection.IsValid())
-	{
-		return;
-	}
-
-	bAreAllEaseCurves = true;
-
-	bool bCurveEditorSelection = false;
-	
-	if (const TSharedPtr<FCurveEditor> CurveEditor = GetCurveEditorFromSequencer(InSequencer.ToSharedRef()))
+	if (const TSharedPtr<FCurveEditor> CurveEditor = FEaseCurveToolUtils::GetCurveEditorFromSequencer(InSequencer.ToSharedRef()))
 	{
 		const FCurveEditorSelection& CurveEditorSelection = CurveEditor->GetSelection();
 		const TMap<FCurveModelID, FKeyHandleSet> SelectedKeys = CurveEditorSelection.GetAll();
@@ -172,44 +147,134 @@ FEaseCurveKeySelection::FEaseCurveKeySelection(const TSharedPtr<ISequencer>& InS
 
 			for (const TPair<FCurveModelID, FKeyHandleSet>& SelectedKeyPair : SelectedKeys)
 			{
-				const TUniquePtr<FCurveModel>* CurveModelPtr = Curves.Find(SelectedKeyPair.Key);
-				if (!CurveModelPtr)
+				const TUniquePtr<FCurveModel>* CurveModelUniquePtr = Curves.Find(SelectedKeyPair.Key);
+				if (!CurveModelUniquePtr)
 				{
 					continue;
 				}
 
-				for (const FKeyHandle& SelectedKey : SelectedKeyPair.Value.AsArray())
+				FCurveModel& CurveModel = *CurveModelUniquePtr->Get();
+
+				bool bContinueProcessing = true;
+
+				FMovieSceneChannelHandle ChannelHandle;
+				if (FEaseCurveToolUtils::FindChannelHandleFromCurveModel(CurveModel, ChannelHandle))
 				{
-					const TViewModelPtr<FChannelModel> ChannelModel = SequencerSelection->KeySelection.GetModelForKey(SelectedKey);
-					const TSharedPtr<IKeyArea> KeyArea = ChannelModel.IsValid() ? ChannelModel->GetKeyArea() : nullptr;
-					if (ChannelModel.IsValid() && KeyArea.IsValid())
+					for (const FKeyHandle& SelectedKey : SelectedKeyPair.Value.AsArray())
 					{
-						const FMovieSceneChannelHandle& ChannelHandle = KeyArea->GetChannel();
-						if (!ProcessCurveEditorKeySelection(*CurveModelPtr->Get(), ChannelHandle, SelectedKey))
+						if (!ProcessCurveEditorKeySelection(CurveModel, ChannelHandle, SelectedKey))
 						{
-							bAreAllEaseCurves = false;
+							bContinueProcessing = false;
 							break;
 						}
-						else
-						{
-							bCurveEditorSelection = true;
-						}
 					}
+				}
+
+				if (!bContinueProcessing)
+				{
+					break;
 				}
 			}
 		}
 	}
 
-	if (!bCurveEditorSelection)
+	// Fallback to sequencer key selection if available
+	if (SelectionError == EEaseCurveToolError::None && CurveEditorKeyData.IsEmpty())
 	{
-		for (const FKeyHandle Key : SequencerSelection->KeySelection)
+		const TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = InSequencer->GetViewModel();
+		if (!SequencerViewModel.IsValid())
+		{
+			return;
+		}
+
+		const TSharedPtr<FSequencerSelection> SequencerSelection = SequencerViewModel->GetSelection();
+		if (!SequencerSelection.IsValid())
+		{
+			return;
+		}
+
+		for (const FKeyHandle& Key : SequencerSelection->KeySelection)
 		{
 			if (!ProcessSequencerKeySelection(SequencerSelection, Key))
 			{
-				bAreAllEaseCurves = false;
 				break;
 			}
 		}
+	}
+
+	SetSelectionError();
+}
+
+void FEaseCurveKeySelection::SetSelectionError()
+{
+	bool bAllLast = true;
+	bool bAllWeightedBroken = true;
+	bool bAllSameValue = true;
+	bool bAnySameValue = false;
+
+	auto LoopKeyHandles = [&bAllLast, &bAllWeightedBroken, &bAllSameValue, &bAnySameValue](const TMap<FKeyHandle, EEaseCurveToolError>& InKeyErrors)
+	{
+		for (const TPair<FKeyHandle, EEaseCurveToolError>& KeyHandlePair : InKeyErrors)
+		{
+			if (EnumHasAnyFlags(KeyHandlePair.Value, EEaseCurveToolError::SameValues))
+			{
+				bAnySameValue = true;
+			}
+			else
+			{
+				bAllSameValue = false;
+			}
+			if (!EnumHasAnyFlags(KeyHandlePair.Value, EEaseCurveToolError::LastKey))
+			{
+				bAllLast = false;
+			}
+			if (EnumHasAnyFlags(KeyHandlePair.Value, EEaseCurveToolError::NoWeightedBrokenCubicTangents))
+			{
+				bAllWeightedBroken = false;
+			}
+		}
+	};
+
+	if (CurveEditorKeyData.Num() > 0)
+	{
+		for (const TPair<FCurveModelID, FEaseCurveChannelKeyCache>& KeyDataPair : CurveEditorKeyData)
+		{
+			LoopKeyHandles(KeyDataPair.Value.KeyHandles);
+		}
+	}
+	else
+	{
+		for (const TPair<FName, FEaseCurveChannelKeyCache>& KeyDataPair : SequencerKeyData)
+		{
+			LoopKeyHandles(KeyDataPair.Value.KeyHandles);
+		}
+	}
+
+	if (bAllSameValue)
+	{
+		if (bAllLast)
+		{
+			SelectionError = EEaseCurveToolError::LastKey;
+		}
+		else
+		{
+			SelectionError = EEaseCurveToolError::SameValues;
+		}
+	}
+	else if (bAllLast)
+	{
+		if (bAnySameValue)
+		{
+			SelectionError = EEaseCurveToolError::SameValues;
+		}
+		else
+		{
+			SelectionError = EEaseCurveToolError::LastKey;
+		}
+	}
+	else if (!bAllWeightedBroken)
+	{
+		SelectionError = EEaseCurveToolError::NoWeightedBrokenCubicTangents;
 	}
 }
 
@@ -238,163 +303,98 @@ bool FEaseCurveKeySelection::ProcessSequencerKeySelection(const TSharedPtr<FSequ
 	const FString ChannelName = ChannelModel->GetChannelName().ToString();
 	const FName FullPathMapKey = FName(PathName + ChannelName);
 
-	FEaseCurveKeyCache& Entry = SequencerKeyData.FindOrAdd(FullPathMapKey);
-	Entry.ObjectToModify.Emplace<TObjectPtr<UMovieSceneSection>>(ChannelModel->GetSection());
+	FEaseCurveChannelKeyCache& Entry = SequencerKeyData.FindOrAdd(FullPathMapKey);
+	Entry.Section = ChannelModel->GetSection();
 	Entry.ChannelHandle = ChannelHandle;
-	Entry.KeyHandles.Add(InKey);
+	Entry.KeyHandles.Add(InKey, FindErrorForKey(ChannelHandle, InKey));
 
 	TotalSelectedKeys++;
-
-	const int32 AllKeyCount = ChannelHandle.Get()->GetNumKeys();
-	const int32 SelectedKeyCount = Entry.KeyHandles.Num();
-
-	if (SelectedKeyCount == 1 && TotalSelectedKeys == 1)
-	{
-		const int32 KeyIndex = ChannelHandle.Get()->GetIndex(Entry.KeyHandles[0]);
-		if (KeyIndex == AllKeyCount - 1)
-		{
-			bIsLastOnlySelectedKey = true;
-		}
-	}
-
-	if (!Entry.CanEaseCurveKey(InKey))
-	{
-		return false;
-	}
-
-	const FName ChannelTypeName = Entry.ChannelHandle.GetChannelTypeName();
-	if (ChannelTypeName == FMovieSceneDoubleChannel::StaticStruct()->GetFName())
-	{
-		if (!FEaseCurveKeyCache::HasWeightedBrokenTangents<FMovieSceneDoubleChannel, FMovieSceneDoubleValue>(InKey, ChannelHandle))
-		{
-			return false;
-		}
-	}
-	else if (ChannelTypeName == FMovieSceneFloatChannel::StaticStruct()->GetFName())
-	{
-		if (!FEaseCurveKeyCache::HasWeightedBrokenTangents<FMovieSceneFloatChannel, FMovieSceneFloatValue>(InKey, ChannelHandle))
-		{
-			return false;
-		}
-	}
 
 	return true;
 }
 
-bool FEaseCurveKeySelection::ProcessCurveEditorKeySelection(FCurveModel& CurveModel, const FMovieSceneChannelHandle& ChannelHandle, const FKeyHandle& InKey)
+bool FEaseCurveKeySelection::ProcessCurveEditorKeySelection(FCurveModel& InCurveModel
+	, const FMovieSceneChannelHandle& InChannelHandle, const FKeyHandle& InKey)
 {
-	if (!ChannelHandle.Get())
+	if (!InChannelHandle.Get())
 	{
 		return false;
 	}
 
-	bool bIsEaseCurve = true;
+	const FCurveModelID CurveId = InCurveModel.GetId().GetValue();
 
-	const FName ChannelTypeName = ChannelHandle.GetChannelTypeName();
-	if (ChannelTypeName == FMovieSceneDoubleChannel::StaticStruct()->GetFName())
-	{
-		if (!FEaseCurveKeyCache::HasWeightedBrokenTangents<FMovieSceneDoubleChannel, FMovieSceneDoubleValue>(InKey, ChannelHandle))
-		{
-			bIsEaseCurve = false;
-		}
-	}
-	else if (ChannelTypeName == FMovieSceneFloatChannel::StaticStruct()->GetFName())
-	{
-		if (!FEaseCurveKeyCache::HasWeightedBrokenTangents<FMovieSceneFloatChannel, FMovieSceneFloatValue>(InKey, ChannelHandle))
-		{
-			bIsEaseCurve = false;
-		}
-	}
-
-	const FCurveModelID CurveId = CurveModel.GetId().GetValue();
-
-	FEaseCurveKeyCache& Entry = CurveEditorKeyData.FindOrAdd(CurveId);
-	Entry.ObjectToModify.Emplace<FCurveModel*>(&CurveModel);
-	Entry.ChannelHandle = ChannelHandle;
-	Entry.KeyHandles.Add(InKey);
+	FEaseCurveChannelKeyCache& Entry = CurveEditorKeyData.FindOrAdd(CurveId);
+	Entry.Section = InCurveModel.GetOwningObjectOrOuter<UMovieSceneSection>();
+	Entry.ChannelHandle = InChannelHandle;
+	Entry.KeyHandles.Add(InKey, FindErrorForKey(InChannelHandle, InKey));
 
 	TotalSelectedKeys++;
 
-	const int32 AllKeyCount = ChannelHandle.Get()->GetNumKeys();
-	const int32 SelectedKeyCount = Entry.KeyHandles.Num();
-
-	if (SelectedKeyCount == 1 && TotalSelectedKeys == 1)
-	{
-		const int32 KeyIndex = ChannelHandle.Get()->GetIndex(Entry.KeyHandles[0]);
-		if (KeyIndex == AllKeyCount - 1)
-		{
-			bIsLastOnlySelectedKey = true;
-		}
-	}
-
-	return bIsEaseCurve;
+	return true;
 }
 
-void FEaseCurveKeySelection::ForEachEaseableKey(const bool bInIncludeEqualValueKeys
-	, const TFunctionRef<bool(const FKeyHandle& /*InKeyHandle*/
-		, const FKeyHandle& /*InNextKeyHandle*/
-		, const FMovieSceneChannelHandle& /*InChannelHandle*/
-		, const TVariant<TObjectPtr<UMovieSceneSection>, FCurveModel*>&)>& InCallable)
+EEaseCurveToolError FEaseCurveKeySelection::FindErrorForKey(const FMovieSceneChannelHandle& InChannelHandle, const FKeyHandle& InKey)
 {
-	if (!SequencerKeyData.IsEmpty())
+	const FName ChannelTypeName = InChannelHandle.GetChannelTypeName();
+
+	if (ChannelTypeName == FMovieSceneDoubleChannel::StaticStruct()->GetFName())
 	{
-		for (const TPair<FName, FEaseCurveKeyCache>& ChannelEntry : SequencerKeyData)
-		{
-			const FName ChannelTypeName = ChannelEntry.Value.ChannelHandle.GetChannelTypeName();
-			if (ChannelTypeName == FMovieSceneDoubleChannel::StaticStruct()->GetFName())
-			{
-				if (!CheckMatchingValues<FMovieSceneDoubleChannel, FMovieSceneDoubleValue>(bInIncludeEqualValueKeys
-					, ChannelEntry.Value.ChannelHandle
-					, ChannelEntry.Value.KeyHandles
-					, ChannelEntry.Value.ObjectToModify
-					, InCallable))
-				{
-					return;
-				}
-			}
-			else if (ChannelTypeName == FMovieSceneFloatChannel::StaticStruct()->GetFName())
-			{
-				if (!CheckMatchingValues<FMovieSceneFloatChannel, FMovieSceneFloatValue>(bInIncludeEqualValueKeys
-					, ChannelEntry.Value.ChannelHandle
-					, ChannelEntry.Value.KeyHandles
-					, ChannelEntry.Value.ObjectToModify
-					, InCallable))
-				{
-					return;
-				}
-			}
-		}
+		return FindErrorForKey_Internal<FMovieSceneDoubleChannel, FMovieSceneDoubleValue>(InKey, InChannelHandle);
+	}
+	if (ChannelTypeName == FMovieSceneFloatChannel::StaticStruct()->GetFName())
+	{
+		return FindErrorForKey_Internal<FMovieSceneFloatChannel, FMovieSceneFloatValue>(InKey, InChannelHandle);
 	}
 
+	return EEaseCurveToolError::None;
+}
+
+void FEaseCurveKeySelection::ForEachEaseableKey(const FProcessKeySignature& InCallable)
+{
 	if (!CurveEditorKeyData.IsEmpty())
 	{
-		for (const TPair<FCurveModelID, FEaseCurveKeyCache>& Entry : CurveEditorKeyData)
+		for (const TPair<FCurveModelID, FEaseCurveChannelKeyCache>& Entry : CurveEditorKeyData)
 		{
-			const FName ChannelTypeName = Entry.Value.ChannelHandle.GetChannelTypeName();
-			if (ChannelTypeName == FMovieSceneDoubleChannel::StaticStruct()->GetFName())
+			if (!ForEachChannelKey(Entry.Value.ChannelHandle
+				, Entry.Value.KeyHandles, Entry.Value.Section, InCallable))
 			{
-				if (!CheckMatchingValues<FMovieSceneDoubleChannel, FMovieSceneDoubleValue>(bInIncludeEqualValueKeys
-					, Entry.Value.ChannelHandle
-					, Entry.Value.KeyHandles
-					, Entry.Value.ObjectToModify
-					, InCallable))
-				{
-					return;
-				}
-			}
-			else if (ChannelTypeName == FMovieSceneFloatChannel::StaticStruct()->GetFName())
-			{
-				if (!CheckMatchingValues<FMovieSceneFloatChannel, FMovieSceneFloatValue>(bInIncludeEqualValueKeys
-					, Entry.Value.ChannelHandle
-					, Entry.Value.KeyHandles
-					, Entry.Value.ObjectToModify
-					, InCallable))
-				{
-					return;
-				}
+				return;
 			}
 		}
+
+		// Prioritize curve editor key selections or sequencer key selections
+		return;
 	}
+
+	for (const TPair<FName, FEaseCurveChannelKeyCache>& ChannelEntry : SequencerKeyData)
+	{
+		if (!ForEachChannelKey(ChannelEntry.Value.ChannelHandle
+			, ChannelEntry.Value.KeyHandles, ChannelEntry.Value.Section, InCallable))
+		{
+			return;
+		}
+	}
+}
+
+bool FEaseCurveKeySelection::ForEachChannelKey(const FMovieSceneChannelHandle& InChannelHandle
+	, const TMap<FKeyHandle, EEaseCurveToolError>& InKeyHandles
+	, const TObjectPtr<UMovieSceneSection>& InSection
+	, const FProcessKeySignature& InCallable)
+{
+	const FName ChannelTypeName = InChannelHandle.GetChannelTypeName();
+
+	if (ChannelTypeName == FMovieSceneDoubleChannel::StaticStruct()->GetFName())
+	{
+		return ForEachChannelKey_Internal<FMovieSceneDoubleChannel, FMovieSceneDoubleValue>(InChannelHandle
+			, InKeyHandles, InSection, InCallable);
+	}
+	if (ChannelTypeName == FMovieSceneFloatChannel::StaticStruct()->GetFName())
+	{
+		return ForEachChannelKey_Internal<FMovieSceneFloatChannel, FMovieSceneFloatValue>(InChannelHandle
+			, InKeyHandles, InSection, InCallable);
+	}
+
+	return true;
 }
 
 FEaseCurveTangents FEaseCurveKeySelection::AverageTangents(const FFrameRate& InDisplayRate
@@ -405,12 +405,11 @@ FEaseCurveTangents FEaseCurveKeySelection::AverageTangents(const FFrameRate& InD
 	TArray<FEaseCurveTangents> KeySetTangents;
 	TArray<FEaseCurveTangents> ChangingTangents;
 
-	ForEachEaseableKey(/*bInIncludeEqualValueKeys=*/true
-		, [&InDisplayRate, &InTickResolution, bInAutoFlipTangents, bInFirstOnly, &KeySetTangents, &ChangingTangents]
+	ForEachEaseableKey([&InDisplayRate, &InTickResolution, bInAutoFlipTangents, bInFirstOnly, &KeySetTangents, &ChangingTangents]
 			(const FKeyHandle& InKeyHandle
 			, const FKeyHandle& InNextKeyHandle
 			, const FMovieSceneChannelHandle& InChannelHandle
-			, const TVariant<TObjectPtr<UMovieSceneSection>, FCurveModel*>& InObjectToModify)
+			, const TObjectPtr<UMovieSceneSection>& InSection)
 		{
 			const FName ChannelTypeName = InChannelHandle.GetChannelTypeName();
 			if (ChannelTypeName == FMovieSceneDoubleChannel::StaticStruct()->GetFName())
@@ -441,24 +440,24 @@ void FEaseCurveKeySelection::SetTangents(const FEaseCurveTangents& InTangents
 		return;
 	}
 
-	ForEachEaseableKey(/*bInIncludeEqualValueKeys=*/true, [&InDisplayRate, &InTickResolution, &InTangents, InOperation, bInAutoFlipTangents]
+	ForEachEaseableKey([&InDisplayRate, &InTickResolution, &InTangents, InOperation, bInAutoFlipTangents]
 			(const FKeyHandle& InKeyHandle
 			, const FKeyHandle& InNextKeyHandle
 			, const FMovieSceneChannelHandle& InChannelHandle
-			, const TVariant<TObjectPtr<UMovieSceneSection>, FCurveModel*>& InObjectToModify)
+			, const TObjectPtr<UMovieSceneSection>& InSection)
 		{
 			const FName ChannelTypeName = InChannelHandle.GetChannelTypeName();
 			if (ChannelTypeName == FMovieSceneDoubleChannel::StaticStruct()->GetFName())
 			{
 				SetChannelValues<FMovieSceneDoubleChannel, FMovieSceneDoubleValue>(InTangents
 					, InOperation, InKeyHandle, InNextKeyHandle, InChannelHandle
-					, bInAutoFlipTangents, InDisplayRate, InTickResolution, InObjectToModify);
+					, bInAutoFlipTangents, InDisplayRate, InTickResolution, InSection);
 			}
 			else if (ChannelTypeName == FMovieSceneFloatChannel::StaticStruct()->GetFName())
 			{
 				SetChannelValues<FMovieSceneFloatChannel, FMovieSceneFloatValue>(InTangents
 					, InOperation, InKeyHandle, InNextKeyHandle, InChannelHandle
-					, bInAutoFlipTangents, InDisplayRate, InTickResolution, InObjectToModify);
+					, bInAutoFlipTangents, InDisplayRate, InTickResolution, InSection);
 			}
 
 			return true;

@@ -9,9 +9,11 @@
 class FCurveEditor;
 class FExtender;
 class FMenuBuilder;
+class FName;
 class ISequencer;
 class SWidget;
 class UToolMenu;
+struct EVisibility;
 
 #define UE_API EASECURVETOOL_API
 
@@ -74,8 +76,9 @@ protected:
 	static void AddSidebarExtension(FEaseCurveToolInstance& InToolInstance);
 	static void RemoveSidebarExtension(FEaseCurveToolInstance& InToolInstance);
 
-	static void CreateSidebarWidget(UToolMenu* const InMenu, const FName InToolId);
-	static void CreateSidebarWidget(FMenuBuilder& MenuBuilder, const FName InToolId);
+	static void AddSidebarWidget(FMenuBuilder& MenuBuilder, const FName InToolId);
+
+	static EVisibility GetSidebarVisibility(const FName InToolId);
 
 private:
 	FDelegateHandle SequencerCreatedHandle;

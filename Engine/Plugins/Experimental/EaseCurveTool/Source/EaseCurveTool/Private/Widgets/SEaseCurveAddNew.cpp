@@ -81,7 +81,10 @@ bool SEaseCurveAddNew::IsButtonEnabled() const
 		const int32 SelectedKeyCount = KeySelection.GetTotalSelectedKeys();
 		const int32 KeyChannelCount = KeySelection.GetKeyChannelCount();
 		const bool bValidKeyCount = KeyChannelCount == 1 && SelectedKeyCount > 0 && SelectedKeyCount < 3;
-		return bValidKeyCount && Tool->GetPresetLibrary() && Tool->AreAllEaseCurves();
+		return bValidKeyCount
+			&& Tool->GetPresetLibrary()
+			&& Tool->HasCachedKeysToEase()
+			&& Tool->GetSelectionError() == EEaseCurveToolError::None;
 	}
 	return false;
 }
@@ -122,7 +125,7 @@ void SEaseCurveAddNew::OnNewPresetTextCommitted(const FText& InNewText, ETextCom
 	{
 		if (const TSharedPtr<FEaseCurveTool> Tool = WeakTool.Pin())
 		{
-			if (UEaseCurveLibrary* const PresetLibrary = GetToolPresetLibrary(WeakTool))
+			if (UEaseCurveLibrary* const PresetLibrary = FEaseCurveToolUtils::GetToolPresetLibrary(WeakTool))
 			{
 				if (const TSharedPtr<ISequencer> Sequencer = Tool->GetSequencer())
 				{

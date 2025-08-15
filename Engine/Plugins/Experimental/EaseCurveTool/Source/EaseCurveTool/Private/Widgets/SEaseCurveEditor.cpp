@@ -87,8 +87,9 @@ void SEaseCurveEditor::Construct(const FArguments& InArgs, const TSharedRef<FEas
 	CurveThickness = InArgs._CurveThickness;
 	CurveColor = InArgs._CurveColor;
 	Operation = InArgs._Operation;
-	ShowEqualValueKeyError = InArgs._ShowEqualValueKeyError;
-	IsEaseCurveSelection = InArgs._IsEaseCurveSelection;
+
+	bCanEditCurve = InArgs._CanEditCurve;
+	ErrorMessage = InArgs._ErrorMessage;
 
 	StartText = InArgs._StartText;
 	StartTooltipText = InArgs._StartTooltipText;
@@ -201,11 +202,7 @@ int32 SEaseCurveEditor::OnPaint(const FPaintArgs& InArgs
 			, InText, FontInfo, DrawEffects, FStyleColors::Foreground.GetSpecifiedColor());
 	};
 
-	if (ShowEqualValueKeyError.Get(false))
-	{
-		PaintCenteredText(LOCTEXT("EqualValueKeys", "No different key values!"));
-	}
-	else
+	if (CanEditCurve())
 	{
 		InLayerId = PaintGrid(ScaleInfo, InGeometry, OutDrawElements, ++InLayerId, InCullingRect, DrawEffects);
 
@@ -243,26 +240,26 @@ int32 SEaseCurveEditor::OnPaint(const FPaintArgs& InArgs
 		PaintCurve(ScaleInfo, InGeometry, OutDrawElements, ++InLayerId, InCullingRect, DrawEffects, InWidgetStyle);
 
 		InLayerId = PaintKeys(ScaleInfo, InGeometry, OutDrawElements, ++InLayerId, DrawEffects, InWidgetStyle);
+	}
 
-		if (!IsEaseCurveSelection.Get(false))
-		{
-			PaintCenteredText(LOCTEXT("NoEaseCurve", "No weighted, broken, cubic tangents!"));
-		}
+	if (HasDrawErrorMessage())
+	{
+		PaintCenteredText(ErrorMessage.Get().GetValue());
+	}
 
-		if (DragState == EDragState::MarqueeSelect)
-		{
-			const FVector2D MarqueTopLeft(FMath::Min(MouseDownLocation.X, MouseMoveLocation.X), FMath::Min(MouseDownLocation.Y, MouseMoveLocation.Y));
-			const FVector2D MarqueBottomRight(FMath::Max(MouseDownLocation.X, MouseMoveLocation.X), FMath::Max(MouseDownLocation.Y, MouseMoveLocation.Y));
+	if (Tool->HasCachedKeysToEase())
+	{
+		PaintSelectionText(ScaleInfo, InGeometry, OutDrawElements, ++InLayerId, DrawEffects);
+	}
 
-			FSlateDrawElement::MakeBox(OutDrawElements, ++InLayerId
-				, InGeometry.ToPaintGeometry(MarqueBottomRight - MarqueTopLeft, FSlateLayoutTransform(MarqueTopLeft))
-				, FAppStyle::GetBrush(TEXT("MarqueeSelection")));
-		}
+	if (DragState == EDragState::MarqueeSelect)
+	{
+		const FVector2D MarqueTopLeft(FMath::Min(MouseDownLocation.X, MouseMoveLocation.X), FMath::Min(MouseDownLocation.Y, MouseMoveLocation.Y));
+		const FVector2D MarqueBottomRight(FMath::Max(MouseDownLocation.X, MouseMoveLocation.X), FMath::Max(MouseDownLocation.Y, MouseMoveLocation.Y));
 
-		if (Tool->HasCachedKeysToEase())
-		{
-			PaintSelectionText(ScaleInfo, InGeometry, OutDrawElements, ++InLayerId, DrawEffects);
-		}
+		FSlateDrawElement::MakeBox(OutDrawElements, ++InLayerId
+			, InGeometry.ToPaintGeometry(MarqueBottomRight - MarqueTopLeft, FSlateLayoutTransform(MarqueTopLeft))
+			, FAppStyle::GetBrush(TEXT("MarqueeSelection")));
 	}
 
 	return InLayerId;
@@ -455,7 +452,7 @@ void SEaseCurveEditor::CreateLinesForSegment(const ERichCurveInterpMode InInterp
 {
 	static constexpr FLinearColor DisabledFadeFactor(0.03f, 0.03f, 0.03f, 1.f);
 
-	const bool bIsEaseCurve = IsEaseCurveSelection.Get(false);
+	const bool bIsEaseCurve = CanEditCurve();
 
 	FLinearColor FadedCurveColor = CurveColor;
 	FadedCurveColor.A = 0.05f;
@@ -868,8 +865,8 @@ void SEaseCurveEditor::UpdateCurveToolTip(const FGeometry& InMyGeometry, const F
 	CurveToolTipInputText = FText::Format(LOCTEXT("CurveToolTipTimeFormat", "Time:\t{0}"), FText::AsNumber(TimeValueRange.X, &FormattingOptions));
 
 	if (DragState != EDragState::None
-		|| ShowEqualValueKeyError.Get(false)
-		|| !IsEaseCurveSelection.Get(false))
+		|| HasDrawErrorMessage()
+		|| !CanEditCurve())
 	{
 		ToolTipIndex = INDEX_NONE;
 		CurveToolTip.Reset();
@@ -973,6 +970,11 @@ FReply SEaseCurveEditor::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent&
 
 void SEaseCurveEditor::TryStartDrag(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
 {
+	if (!CanEditCurve())
+	{
+		return;
+	}
+
 	const bool bLeftMouseButton = InMouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton);
 	const bool bMiddleMouseButton = InMouseEvent.IsMouseButtonDown(EKeys::MiddleMouseButton);
 	const bool bRightMouseButton = InMouseEvent.IsMouseButtonDown(EKeys::RightMouseButton);
@@ -1508,6 +1510,16 @@ FVector2D SEaseCurveEditor::SnapLocation(const FVector2D& InLocation) const
 	OutLocation.Y = FMath::RoundToInt(InLocation.Y / SnapStep) * SnapStep;
 	
 	return OutLocation;
+}
+
+bool SEaseCurveEditor::HasDrawErrorMessage() const
+{
+	return ErrorMessage.IsSet() && ErrorMessage.Get().IsSet();
+}
+
+bool SEaseCurveEditor::CanEditCurve() const
+{
+	return bCanEditCurve.Get(false);
 }
 
 } // namespace UE::EaseCurveTool

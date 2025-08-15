@@ -46,24 +46,22 @@ void FEaseCurveEditorExtension::ExtendCurveEditorToolbar(FToolBarBuilder& ToolBa
 
 	ToolBarBuilder.SetLabelVisibility(EVisibility::Collapsed);
 
-	const FText Label = LOCTEXT("ApplyEaseCurveLabel", "Ease Curve Tool");
-	const FText Tooltip = LOCTEXT("ApplyEaseCurveTooltip", "Apply an ease curve between the selected key tangents");
 	const FSlateIcon Icon = FSlateIcon(FEaseCurveStyle::Get().GetStyleSetName(), TEXT("Icon.ToolBar"));
 
 	ToolBarBuilder.AddToolBarButton(FUIAction(
 			FExecuteAction::CreateRaw(this, &FEaseCurveEditorExtension::PopupToolbarMenu),
 			FCanExecuteAction::CreateRaw(this, &FEaseCurveEditorExtension::IsButtonEnabled))
 		, NAME_None
-		, Label
-		, Tooltip
+		, LOCTEXT("EaseCurvePresetsLabel", "Ease Curve Presets")
+		, TAttribute<FText>::CreateRaw(this, &FEaseCurveEditorExtension::GetEaseCurveTooltipText)
 		, Icon);
 
 	ToolBarBuilder.AddComboButton(FUIAction(
 			FExecuteAction(),
 			FCanExecuteAction::CreateRaw(this, &FEaseCurveEditorExtension::IsButtonEnabled))
 		, FOnGetContent::CreateRaw(this, &FEaseCurveEditorExtension::GetToolbarButtonMenuContent)
-		, Label
-		, Tooltip
+		, LOCTEXT("QuickEaseCurveLabel", "Quick Ease Curve")
+		, TAttribute<FText>::CreateRaw(this, &FEaseCurveEditorExtension::GetEaseCurveTooltipText)
 		, Icon
 		, true
 		, NAME_None
@@ -146,9 +144,23 @@ bool FEaseCurveEditorExtension::IsButtonEnabled() const
 {
 	if (const TSharedPtr<FEaseCurveTool> ToolInstance = GetToolInstance())
 	{
-		return ToolInstance->HasCachedKeysToEase();
+		return ToolInstance->HasCachedKeysToEase()
+			&& ToolInstance->GetSelectionError() == EEaseCurveToolError::None;
 	}
 	return false;
+}
+
+FText FEaseCurveEditorExtension::GetEaseCurveTooltipText() const
+{
+	if (const TSharedPtr<FEaseCurveTool> ToolInstance = GetToolInstance())
+	{
+		if (ToolInstance->HasCachedKeysToEase()
+			&& ToolInstance->GetSelectionError() != EEaseCurveToolError::None)
+		{
+			return ToolInstance->GetSelectionErrorText();
+		}
+	}
+	return LOCTEXT("EaseCurvePresetsTooltip", "Apply an ease curve between the selected key tangents");
 }
 
 } // namespace UE::EaseCurveTool

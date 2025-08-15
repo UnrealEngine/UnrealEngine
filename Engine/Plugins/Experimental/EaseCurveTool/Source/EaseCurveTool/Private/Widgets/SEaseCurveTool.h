@@ -53,8 +53,9 @@ protected:
 	FFrameRate GetDisplayRate() const;
 	EEaseCurveToolOperation GetToolOperation() const;
 	FVector2D GetEditorSize() const;
-	bool ShowEqualValueKeyError() const;
-	bool IsEaseCurveSelection() const;
+
+	bool CanEditCurve() const;
+	TOptional<FText> GetErrorMessage() const;
 
 	void HandleLibraryChanged(const TWeakObjectPtr<UEaseCurveLibrary> InWeakLibrary);
 

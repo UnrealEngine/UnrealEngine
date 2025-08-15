@@ -4,7 +4,6 @@
 
 #include "CurveEditorSelection.h"
 #include "Curves/RichCurve.h"
-#include "Curves/KeyHandle.h"
 #include "EaseCurve.h"
 #include "EaseCurveKeySelection.h"
 #include "EditorUndoClient.h"
@@ -12,8 +11,6 @@
 #include "Templates/SharedPointer.h"
 #include "TickableEditorObject.h"
 #include "UObject/WeakObjectPtrTemplates.h"
-#include "Widgets/DeclarativeSyntaxSupport.h"
-#include "Widgets/SCompoundWidget.h"
 #include "Widgets/SEaseCurvePreset.h"
 
 class FUICommandList;
@@ -79,8 +76,6 @@ public:
 	TSharedRef<SWidget> GenerateWidget();
 	TSharedPtr<SEaseCurveTool> GetToolWidget() const;
 
-	EVisibility GetVisibility() const;
-
 	UEaseCurveLibrary* GetPresetLibrary() const;
 	void SetPresetLibrary(const TWeakObjectPtr<UEaseCurveLibrary>& InPresetLibrary);
 
@@ -141,9 +136,10 @@ public:
 	FFrameRate GetTickResolution() const;
 	FFrameRate GetDisplayRate() const;
 
-	bool HasCachedKeysToEase();
+	bool HasCachedKeysToEase() const;
 
-	bool AreAllEaseCurves();
+	EEaseCurveToolError GetSelectionError() const;
+	FText GetSelectionErrorText() const;
 
 	/** @return True if the tool is operating on a curve editor key selection, False if operating on a Sequencer key selection */
 	bool IsCurveEditorSelection() const;

@@ -26,10 +26,6 @@ public:
 
 	static FEaseCurveTangents Average(const TArray<FEaseCurveTangents>& InTangentArray);
 
-	static bool CanEaseCurveKey(const FRichCurveKey& InKey);
-	static bool CanEaseCurveKey(const FMovieSceneDoubleValue& InValue);
-	static bool CanEaseCurveKey(const FMovieSceneFloatValue& InValue);
-
 	FEaseCurveTangents() {}
 	FEaseCurveTangents(const double InStart, const double InStartWeight, const double InEnd, const double InEndWeight)
 		: Start(InStart), StartWeight(InStartWeight)

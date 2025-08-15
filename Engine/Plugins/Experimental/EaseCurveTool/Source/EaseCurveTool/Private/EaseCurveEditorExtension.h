@@ -42,6 +42,8 @@ private:
 
 	bool IsButtonEnabled() const;
 
+	FText GetEaseCurveTooltipText() const;
+
 	TWeakPtr<FCurveEditor> WeakCurveEditor;
 
 	TSharedPtr<FCurveEditorToolBarMenu> ButtonMenu;

@@ -18,7 +18,6 @@
 #include "ToolMenuSection.h"
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/SNullWidget.h"
-#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "EaseCurveToolExtender"
 
@@ -50,9 +49,9 @@ FEaseCurveToolExtender::~FEaseCurveToolExtender()
 		SequencerModule.UnregisterOnSequencerCreated(SequencerCreatedHandle);
 	}
 
-	for (const TPair<FName, FEaseCurveToolInstance>& ToolInstance : ToolInstances)
+	for (TPair<FName, FEaseCurveToolInstance>& ToolInstance : ToolInstances)
 	{
-		//RemoveSequencerToolBarExtension(ToolInstance.Value);
+		RemoveSidebarExtension(ToolInstance.Value);
 	}
 }
 
@@ -77,9 +76,7 @@ FEaseCurveToolExtender::FEaseCurveToolInstance* FEaseCurveToolExtender::FindOrAd
 			OnSequencerClosed(NewToolId, InSequencer);
 		});
 
-	InSequencer->RegisterDrawerSection(TEXT("SelectionDetails"), MakeShared<FEaseCurveToolSidebarSection>(InSequencer));
-
-	//AddSidebarExtension(NewToolInstance);
+	AddSidebarExtension(NewToolInstance);
 
 	return &NewToolInstance;
 }
@@ -114,8 +111,6 @@ void FEaseCurveToolExtender::OnSequencerClosed(const FName InToolId, const TShar
 		SequencerModule.GetSidebarExtensibilityManager()->RemoveExtender(ToolInstances[ToolId].SidebarExtender);
 		ToolInstances[ToolId].SidebarExtender.Reset();
 	}
-
-	InSequencer->UnregisterDrawerSection(TEXT("SelectionDetails"), FEaseCurveToolSidebarSection::UniqueId);
 
 	RemoveSidebarExtension(ToolInstances[ToolId]);
 
@@ -168,7 +163,7 @@ TSharedPtr<FEaseCurveTool> FEaseCurveToolExtender::FindToolInstanceByCurveEditor
 	{
 		if (const TSharedPtr<ISequencer> Sequencer = ToolInstance.Value.WeakSequencer.Pin())
 		{
-			if (const TSharedPtr<FCurveEditor> CurveEditor = GetCurveEditorFromSequencer(Sequencer.ToSharedRef()))
+			if (const TSharedPtr<FCurveEditor> CurveEditor = FEaseCurveToolUtils::GetCurveEditorFromSequencer(Sequencer.ToSharedRef()))
 			{
 				if (CurveEditor == InCurveEditor)
 				{
@@ -184,19 +179,16 @@ void FEaseCurveToolExtender::AddSidebarExtension(FEaseCurveToolInstance& InToolI
 {
 	check(InToolInstance.Instance.IsValid());
 
-	UToolMenu* const SidebarMenu = UToolMenus::Get()->ExtendMenu(TEXT("Sequencer.Sidebar"));
-	SidebarMenu->AddDynamicSection(NAME_None, FNewToolMenuDelegate::CreateStatic(&FEaseCurveToolExtender::CreateSidebarWidget, InToolInstance.ToolId));
-
-	/*InToolInstance.SidebarExtender = MakeShared<FExtender>();
+	InToolInstance.SidebarExtender = MakeShared<FExtender>();
 
 	InToolInstance.SidebarExtender->AddMenuExtension(TEXT("KeyEdit")
-		, EExtensionHook::First
+		, EExtensionHook::After
 		, InToolInstance.Instance->GetCommandList()
-		, FMenuExtensionDelegate::CreateStatic(&FEaseCurveToolExtender::CreateSidebarWidget, InToolInstance.ToolId)
+		, FMenuExtensionDelegate::CreateStatic(&FEaseCurveToolExtender::AddSidebarWidget, InToolInstance.ToolId)
 	);
 
 	ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>(TEXT("Sequencer"));
-	SequencerModule.GetSidebarExtensibilityManager()->AddExtender(InToolInstance.SidebarExtender);*/
+	SequencerModule.GetSidebarExtensibilityManager()->AddExtender(InToolInstance.SidebarExtender);
 }
 
 void FEaseCurveToolExtender::RemoveSidebarExtension(FEaseCurveToolInstance& InToolInstance)
@@ -208,7 +200,7 @@ void FEaseCurveToolExtender::RemoveSidebarExtension(FEaseCurveToolInstance& InTo
 	}
 }
 
-void FEaseCurveToolExtender::CreateSidebarWidget(UToolMenu* const InMenu, const FName InToolId)
+void FEaseCurveToolExtender::AddSidebarWidget(FMenuBuilder& MenuBuilder, const FName InToolId)
 {
 	const TSharedPtr<FEaseCurveTool> ToolInstance = GetToolInstance(InToolId);
 	if (!ToolInstance.IsValid())
@@ -223,65 +215,7 @@ void FEaseCurveToolExtender::CreateSidebarWidget(UToolMenu* const InMenu, const 
 		.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
 		.BodyBorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
 		.HeaderPadding(FMargin(2.f, 5.f))
-		.BodyContent()
-		[
-			ToolInstance->GenerateWidget()
-		];
-
-	/*FMenuEntryStyleParams StyleParams;
-	StyleParams.bNoIndent = true;
-	StyleParams.HorizontalAlignment = HAlign_Fill;
-	StyleParams.VerticalAlignment = VAlign_Top;*/
-
-	FToolMenuEntry ToolMenuEntry = FToolMenuEntry::InitWidget(TEXT("EaseCurveTool"), ToolMenuWidget, FText::GetEmpty());
-	ToolMenuEntry.Visibility = TAttribute<EVisibility>::CreateLambda([InToolId]()
-		{
-			if (const TSharedPtr<FEaseCurveTool> ToolInstance = GetToolInstance(InToolId))
-			{
-				if (const UEaseCurveToolSettings* const ToolSettings = GetDefault<UEaseCurveToolSettings>())
-				{
-					return ToolSettings->ShouldShowInSidebar() && !ToolInstance->IsToolTabVisible()
-						? EVisibility::Visible : EVisibility::Collapsed;
-				}
-			}
-			return EVisibility::Collapsed;
-		});
-	/*MenuBuilder.AddWidget(ToolMenuWidget
-		, FText::GetEmpty()
-		, StyleParams
-		, true
-		, FText::GetEmpty()
-		, FSlateIcon()
-		, TAttribute<EVisibility>::CreateLambda([InToolId]()
-			{
-				if (const TSharedPtr<FEaseCurveTool> ToolInstance = GetToolInstance(InToolId))
-				{
-					if (const UEaseCurveToolSettings* const ToolSettings = GetDefault<UEaseCurveToolSettings>())
-					{
-						return ToolSettings->ShouldShowInSidebar() && !ToolInstance->IsToolTabVisible()
-							? EVisibility::Visible : EVisibility::Collapsed;
-					}
-				}
-				return EVisibility::Collapsed;
-			})
-	);*/
-}
-
-void FEaseCurveToolExtender::CreateSidebarWidget(FMenuBuilder& MenuBuilder, const FName InToolId)
-{
-	const TSharedPtr<FEaseCurveTool> ToolInstance = GetToolInstance(InToolId);
-	if (!ToolInstance.IsValid())
-	{
-		return;
-	}
-
-	const TSharedRef<SExpandableArea> ToolMenuWidget =
-		SNew(SExpandableArea)
-		.AreaTitle(LOCTEXT("EaseCurveToolTitle", "Ease Curve Tool"))
-		.InitiallyCollapsed(false)
-		.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
-		.BodyBorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
-		.HeaderPadding(FMargin(2.f, 5.f))
+		.Visibility_Static(&FEaseCurveToolExtender::GetSidebarVisibility, InToolId)
 		.BodyContent()
 		[
 			ToolInstance->GenerateWidget()
@@ -298,19 +232,23 @@ void FEaseCurveToolExtender::CreateSidebarWidget(FMenuBuilder& MenuBuilder, cons
 		, /*bInSearchable=*/true
 		, FText::GetEmpty()
 		, FSlateIcon()
-		, TAttribute<EVisibility>::CreateLambda([InToolId]()
-			{
-				if (const TSharedPtr<FEaseCurveTool> ToolInstance = GetToolInstance(InToolId))
-				{
-					if (const UEaseCurveToolSettings* const ToolSettings = GetDefault<UEaseCurveToolSettings>())
-					{
-						return ToolSettings->ShouldShowInSidebar() && !ToolInstance->IsToolTabVisible()
-							? EVisibility::Visible : EVisibility::Collapsed;
-					}
-				}
-				return EVisibility::Collapsed;
-			})
+		//, TAttribute<EVisibility>::CreateStatic(&FEaseCurveToolExtender::GetSidebarVisibility, InToolId)
 	);
+}
+
+EVisibility FEaseCurveToolExtender::GetSidebarVisibility(const FName InToolId)
+{
+	if (const TSharedPtr<FEaseCurveTool> ToolInstance = GetToolInstance(InToolId))
+	{
+		if (const UEaseCurveToolSettings* const ToolSettings = GetDefault<UEaseCurveToolSettings>())
+		{
+			return (ToolSettings->ShouldShowInSidebar()
+					&& !ToolInstance->IsToolTabVisible()
+					&& ToolInstance->HasCachedKeysToEase())
+				? EVisibility::Visible : EVisibility::Collapsed;
+		}
+	}
+	return EVisibility::Collapsed;
 }
 
 TSharedRef<SWidget> FEaseCurveToolExtender::MakeQuickPresetMenu(const FName InToolId)

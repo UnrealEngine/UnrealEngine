@@ -184,7 +184,7 @@ void SEaseCurvePreset::OnNewPresetTextCommitted(const FText& InNewText, ETextCom
 		FEaseCurveTangents NewTangents;
 		if (OnGetNewPresetTangents.IsBound() && OnGetNewPresetTangents.Execute(NewTangents))
 		{
-			if (UEaseCurveLibrary* const PresetLibrary = GetToolPresetLibrary(WeakTool))
+			if (UEaseCurveLibrary* const PresetLibrary = FEaseCurveToolUtils::GetToolPresetLibrary(WeakTool))
 			{
 				FEaseCurvePreset NewPreset;
 				if (PresetLibrary->AddPresetToNewCategory(InNewText, NewTangents, NewPreset))

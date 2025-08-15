@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Containers/UnrealString.h"
-#include "Curves/CurveBase.h"
 #include "Curves/KeyHandle.h"
 #include "EaseCurveTangents.h"
 #include "EaseCurveTool.h"
@@ -11,14 +10,12 @@
 #include "Framework/SlateDelegates.h"
 #include "Input/Reply.h"
 #include "Layout/Geometry.h"
-#include "Layout/Visibility.h"
 #include "Misc/Attribute.h"
 #include "SCurveEditor.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/GCObject.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
-#include "Widgets/SWidget.h"
 
 class IToolTip;
 
@@ -45,8 +42,6 @@ public:
 		, _ExtendedGridColor(FLinearColor(0.02f, 0.02f, 0.02f, 0.5f))
 		, _CurveThickness(2.5f)
 		, _CurveColor(FLinearColor::White)
-		, _ShowEqualValueKeyError(false)
-		, _IsEaseCurveSelection(true)
 	{
 		_Clipping = EWidgetClipping::ClipToBounds;
 	}
@@ -68,8 +63,9 @@ public:
 		SLATE_ARGUMENT(float, CurveThickness)
 		SLATE_ARGUMENT(FLinearColor, CurveColor)
 		SLATE_ATTRIBUTE(EEaseCurveToolOperation, Operation)
-		SLATE_ATTRIBUTE(bool, ShowEqualValueKeyError)
-		SLATE_ATTRIBUTE(bool, IsEaseCurveSelection)
+
+		SLATE_ATTRIBUTE(bool, CanEditCurve)
+		SLATE_ATTRIBUTE(TOptional<FText>, ErrorMessage)
 
 		SLATE_ATTRIBUTE(FText, StartText)
 		SLATE_ATTRIBUTE(FText, StartTooltipText)
@@ -96,6 +92,9 @@ public:
 	void SetRequireFocusToZoom(const bool bInRequireFocusToZoom);
 
 	FKeyHandle GetSelectedKeyHandle() const { return SelectedTangent.KeyHandle; }
+
+	bool HasDrawErrorMessage() const;
+	bool CanEditCurve() const;
 
 protected:
 	/** Represents the different states of a drag operation */
@@ -286,8 +285,9 @@ protected:
 	float CurveThickness = 1.f;
 	FLinearColor CurveColor = FLinearColor::White;
 	TAttribute<EEaseCurveToolOperation> Operation;
-	TAttribute<bool> ShowEqualValueKeyError;
-	TAttribute<bool> IsEaseCurveSelection;
+
+	TAttribute<bool> bCanEditCurve;
+	TAttribute<TOptional<FText>> ErrorMessage;
 
 	TAttribute<FText> StartText;
 	TAttribute<FText> StartTooltipText;

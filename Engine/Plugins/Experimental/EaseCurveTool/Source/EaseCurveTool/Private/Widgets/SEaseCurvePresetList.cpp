@@ -52,7 +52,8 @@ void SEaseCurvePresetList::Construct(const FArguments& InArgs, const TSharedRef<
 			SNew(SBox)
 			.Visibility_Lambda([this]()
 				{
-					return (GetToolPresetLibrary(WeakTool) != nullptr) ? EVisibility::Visible : EVisibility::Collapsed;
+					return (FEaseCurveToolUtils::GetToolPresetLibrary(WeakTool) != nullptr)
+						? EVisibility::Visible : EVisibility::Collapsed;
 				})
 			[
 				GenerateSearchRowWidget()
@@ -148,7 +149,7 @@ void SEaseCurvePresetList::Reload()
 
 void SEaseCurvePresetList::ReloadPresetItems()
 {
-	UEaseCurveLibrary* const PresetLibrary = GetToolPresetLibrary(WeakTool);
+	UEaseCurveLibrary* const PresetLibrary = FEaseCurveToolUtils::GetToolPresetLibrary(WeakTool);
 	if (!PresetLibrary)
 	{
 		return;
@@ -174,7 +175,7 @@ void SEaseCurvePresetList::RegenerateGroupWrapBox()
 		.EvenRowDistribution(true)
 		.NumColumnsOverride_Lambda([this]()
 			{
-				if (UEaseCurveLibrary* const PresetLibrary = GetToolPresetLibrary(WeakTool))
+				if (UEaseCurveLibrary* const PresetLibrary = FEaseCurveToolUtils::GetToolPresetLibrary(WeakTool))
 				{
 					const int32 EaseCurveCategoryCount = PresetLibrary->GetCategories().Num();
 					return FMath::Min(5, EaseCurveCategoryCount);
@@ -182,7 +183,7 @@ void SEaseCurvePresetList::RegenerateGroupWrapBox()
 				return 0;
 			});
 
-	if (UEaseCurveLibrary* const PresetLibrary = GetToolPresetLibrary(WeakTool))
+	if (UEaseCurveLibrary* const PresetLibrary = FEaseCurveToolUtils::GetToolPresetLibrary(WeakTool))
 	{
 		const TArray<FText>& PresetCategories = PresetLibrary->GetCategories();
 		const int32 CurvePresetCount = PresetCategories.Num();
@@ -251,7 +252,7 @@ void SEaseCurvePresetList::UpdateGroupsContent()
 			];
 	};
 
-	UEaseCurveLibrary* const PresetLibrary = GetToolPresetLibrary(WeakTool);
+	UEaseCurveLibrary* const PresetLibrary = FEaseCurveToolUtils::GetToolPresetLibrary(WeakTool);
 	if (!PresetLibrary)
 	{
 		GroupWidgetsParent->SetContent(GenerateNoPresetsWidget(LOCTEXT("NoLibrarySelected", "No library selected")));
@@ -407,7 +408,7 @@ void SEaseCurvePresetList::HandleSearchTextChanged(const FText& InSearchText)
 
 bool SEaseCurvePresetList::HandleCategoryDelete(const FText& InCategory)
 {
-	UEaseCurveLibrary* const PresetLibrary = GetToolPresetLibrary(WeakTool);
+	UEaseCurveLibrary* const PresetLibrary = FEaseCurveToolUtils::GetToolPresetLibrary(WeakTool);
 	if (!PresetLibrary)
 	{
 		return false;
@@ -425,7 +426,7 @@ bool SEaseCurvePresetList::HandleCategoryDelete(const FText& InCategory)
 
 bool SEaseCurvePresetList::HandleCategoryRename(const FText& InCategory, const FText& InNewName)
 {
-	UEaseCurveLibrary* const PresetLibrary = GetToolPresetLibrary(WeakTool);
+	UEaseCurveLibrary* const PresetLibrary = FEaseCurveToolUtils::GetToolPresetLibrary(WeakTool);
 	if (!PresetLibrary)
 	{
 		return false;
@@ -448,7 +449,7 @@ bool SEaseCurvePresetList::HandlePresetDelete(const TSharedPtr<FEaseCurvePreset>
 		return false;
 	}
 
-	UEaseCurveLibrary* const PresetLibrary = GetToolPresetLibrary(WeakTool);
+	UEaseCurveLibrary* const PresetLibrary = FEaseCurveToolUtils::GetToolPresetLibrary(WeakTool);
 	if (!PresetLibrary)
 	{
 		return false;
@@ -471,7 +472,7 @@ bool SEaseCurvePresetList::HandlePresetRename(const TSharedPtr<FEaseCurvePreset>
 		return false;
 	}
 
-	UEaseCurveLibrary* const PresetLibrary = GetToolPresetLibrary(WeakTool);
+	UEaseCurveLibrary* const PresetLibrary = FEaseCurveToolUtils::GetToolPresetLibrary(WeakTool);
 	if (!PresetLibrary)
 	{
 		return false;
@@ -507,7 +508,7 @@ bool SEaseCurvePresetList::HandleEndPresetMove(const TSharedPtr<FEaseCurvePreset
 		return false;
 	}
 
-	UEaseCurveLibrary* const PresetLibrary = GetToolPresetLibrary(WeakTool);
+	UEaseCurveLibrary* const PresetLibrary = FEaseCurveToolUtils::GetToolPresetLibrary(WeakTool);
 	if (!PresetLibrary)
 	{
 		return false;
@@ -561,7 +562,7 @@ FReply SEaseCurvePresetList::OnDeletePresetClick()
 		return FReply::Handled();
 	}
 
-	UEaseCurveLibrary* const PresetLibrary = GetToolPresetLibrary(WeakTool);
+	UEaseCurveLibrary* const PresetLibrary = FEaseCurveToolUtils::GetToolPresetLibrary(WeakTool);
 	if (!PresetLibrary)
 	{
 		return FReply::Handled();
@@ -580,7 +581,7 @@ FReply SEaseCurvePresetList::OnDeletePresetClick()
 
 FReply SEaseCurvePresetList::CreateNewCategory()
 {
-	UEaseCurveLibrary* const PresetLibrary = GetToolPresetLibrary(WeakTool);
+	UEaseCurveLibrary* const PresetLibrary = FEaseCurveToolUtils::GetToolPresetLibrary(WeakTool);
 	if (!PresetLibrary)
 	{
 		return FReply::Handled();

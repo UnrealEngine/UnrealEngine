@@ -6,7 +6,6 @@
 #include "CurveEditor.h"
 #include "CurveEditorSelection.h"
 #include "Dialogs/DlgPickAssetPath.h"
-#include "EaseCurveKeySelection.h"
 #include "EaseCurveLibrary.h"
 #include "EaseCurvePreset.h"
 #include "EaseCurveToolCommands.h"
@@ -43,6 +42,8 @@ FEaseCurveTool::FEaseCurveTool(const TSharedRef<ISequencer>& InSequencer)
 	EaseCurve = NewObject<UEaseCurve>(GetTransientPackage(), NAME_None, RF_Transient | RF_Transactional);
 
 	ToolSettings = GetMutableDefault<UEaseCurveToolSettings>();
+
+	WeakPresetLibrary = ToolSettings->GetPresetLibrary();
 
 	UpdateEaseCurveFromKeySelections();
 
@@ -138,7 +139,6 @@ TSharedRef<SWidget> FEaseCurveTool::GenerateWidget()
 
 		ToolWidget = SNew(SEaseCurveTool, SharedThis(this))
 			.InitialTangents(GetEaseCurveTangents())
-			.Visibility(this, &FEaseCurveTool::GetVisibility)
 			.ToolOperation(this, &FEaseCurveTool::GetToolOperation);
 	}
 
@@ -148,12 +148,6 @@ TSharedRef<SWidget> FEaseCurveTool::GenerateWidget()
 TSharedPtr<SEaseCurveTool> FEaseCurveTool::GetToolWidget() const
 {
 	return ToolWidget;
-}
-
-EVisibility FEaseCurveTool::GetVisibility() const
-{
-	return (KeyCache.GetTotalSelectedKeys() > 0 && !KeyCache.IsLastOnlySelectedKey())
-		? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 UEaseCurveLibrary* FEaseCurveTool::GetPresetLibrary() const
@@ -168,6 +162,7 @@ void FEaseCurveTool::SetPresetLibrary(const TWeakObjectPtr<UEaseCurveLibrary>& I
 	if (ToolSettings)
 	{
 		ToolSettings->SetPresetLibrary(InPresetLibrary.Get());
+		ToolSettings->SaveConfig();
 	}
 
 	PresetLibraryChangedDelegate.Broadcast(WeakPresetLibrary);
@@ -611,10 +606,10 @@ void FEaseCurveTool::Tick(float InDeltaTime)
 	// of curve editor key selection changes.
 	if (const TSharedPtr<ISequencer> Sequencer = SequencerWeak.Pin())
 	{
-		if (const TSharedPtr<FCurveEditor> CurveEditor = GetCurveEditorFromSequencer(Sequencer.ToSharedRef()))
+		if (const TSharedPtr<FCurveEditor> CurveEditor = FEaseCurveToolUtils::GetCurveEditorFromSequencer(Sequencer.ToSharedRef()))
 		{
 			const FCurveEditorSelection& CurveEditorSelection = CurveEditor->GetSelection();
-			if (!CompareCurveEditorSelections(CurveEditorSelection, LastCurveEditorSelection))
+			if (!FEaseCurveToolUtils::CompareCurveEditorSelections(CurveEditorSelection, LastCurveEditorSelection))
 			{
 				bRefreshForKeySelectionChange = true;
 			}
@@ -679,26 +674,30 @@ void FEaseCurveTool::RecordPresetAnalytics(const TSharedPtr<FEaseCurvePreset>& I
 	}
 }
 
-bool FEaseCurveTool::HasCachedKeysToEase()
+bool FEaseCurveTool::HasCachedKeysToEase() const
 {
-	bool bEaseableKeys = false;
-
-	KeyCache.ForEachEaseableKey(/*bInIncludeEqualValueKeys=*/false, [&bEaseableKeys]
-		(const FKeyHandle& InKeyHandle
-			, const FKeyHandle& InNextKeyHandle
-			, const FMovieSceneChannelHandle& InChannelData
-			, const TVariant<TObjectPtr<UMovieSceneSection>, FCurveModel*>& InObjectToModify)
-		{
-			bEaseableKeys = true;
-			return false;
-		});
-
-	return bEaseableKeys;
+	return KeyCache.HasCachedKeysToEase();
 }
 
-bool FEaseCurveTool::AreAllEaseCurves()
+EEaseCurveToolError FEaseCurveTool::GetSelectionError() const
 {
-	return KeyCache.AreAllEaseCurves();
+	return KeyCache.GetSelectionError();
+}
+
+FText FEaseCurveTool::GetSelectionErrorText() const
+{
+	switch (GetSelectionError())
+	{
+	case EEaseCurveToolError::None:
+		return FText::GetEmpty();
+	case EEaseCurveToolError::LastKey:
+		return LOCTEXT("LastSelectedKey", "No next key to ease to");
+	case EEaseCurveToolError::SameValues:
+		return LOCTEXT("EqualValueKeys", "No different key values!");
+	case EEaseCurveToolError::NoWeightedBrokenCubicTangents:
+		return LOCTEXT("NoEaseCurve", "No weighted, broken, cubic tangents!");
+	}
+	return FText::GetEmpty();
 }
 
 bool FEaseCurveTool::IsCurveEditorSelection() const

@@ -5,28 +5,56 @@
 #include "CurveEditorTypes.h"
 #include "Channels/MovieSceneChannelData.h"
 #include "Channels/MovieSceneChannelHandle.h"
-#include "EaseCurveKeyCache.h"
+#include "EaseCurveToolUtils.h"
+#include "EaseCurveKeySelection.generated.h"
 
-class FCurveEditor;
 class FCurveModel;
 class ISequencer;
 class UMovieSceneSection;
-struct FCurveEditorSelection;
 struct FEaseCurveTangents;
 struct FKeyHandle;
 struct FMovieSceneChannelHandle;
 
 namespace UE::Sequencer
 {
-	class FChannelModel;
 	class FSequencerSelection;
 }
+
+UENUM()
+enum class EEaseCurveToolError : uint8
+{
+	/** All selected keys are valid ease-able keys */
+	None = 0,
+	/** All selected keys are the last key of the channel and have no next key to ease to */
+	LastKey = 1 << 1,
+	/** All selected keys have the same values (easing would result in no change) */
+	SameValues = 1 << 2,
+	/** All selected keys are not weighted, broken, cubic tangents */
+	NoWeightedBrokenCubicTangents = 1 << 3
+};
+ENUM_CLASS_FLAGS(EEaseCurveToolError)
 
 namespace UE::EaseCurveTool
 {
 
 enum class EEaseCurveToolOperation : uint8;
 
+/** Cached set of key handles for a channel */
+struct FEaseCurveChannelKeyCache
+{
+	TObjectPtr<UMovieSceneSection> Section;
+	FMovieSceneChannelHandle ChannelHandle;
+	TMap<FKeyHandle, EEaseCurveToolError> KeyHandles;
+
+	template <class InChannelHandleType, class InChannelValueType>
+	TMovieSceneChannelData<InChannelValueType> GetChannelData()
+	{
+		const TMovieSceneChannelHandle<InChannelHandleType> Channel = ChannelHandle.Cast<InChannelHandleType>();
+		return Channel.Get()->GetData();
+	}
+};
+
+/** Represents a key selection, either Curve Editor (prioritized) or Sequencer, that can be operated on by the Ease Curve Tool */
 struct FEaseCurveKeySelection
 {
 	/** Constructs an empty ease curve key selection */
@@ -34,41 +62,129 @@ struct FEaseCurveKeySelection
 	/** Constructs an ease curve key selection from a sequencer key selection */
 	FEaseCurveKeySelection(const TSharedPtr<ISequencer>& InSequencer);
 
-	void ForEachEaseableKey(const bool bInIncludeEqualValueKeys
-		, const TFunctionRef<bool(const FKeyHandle& /*InKeyHandle*/
+	FEaseCurveTangents AverageTangents(const FFrameRate& InDisplayRate
+		, const FFrameRate& InTickResolution
+		, const bool bInAutoFlipTangents
+		, const bool bInFirstOnly = false);
+
+	void SetTangents(const FEaseCurveTangents& InTangents
+		, const EEaseCurveToolOperation InOperation
+		, const FFrameRate& InDisplayRate
+		, const FFrameRate& InTickResolution
+		, const bool bInAutoFlipTangents);
+
+	bool HasCachedKeysToEase() const
+	{
+		return !CurveEditorKeyData.IsEmpty() || !SequencerKeyData.IsEmpty();
+	}
+
+	int32 GetTotalSelectedKeys() const
+	{
+		return TotalSelectedKeys;
+	}
+
+	bool IsCurveEditorSelection() const
+	{
+		return !CurveEditorKeyData.IsEmpty();
+	}
+
+	int32 GetKeyChannelCount() const;
+
+	/** @return Error code specifying why the key selection is not valid to be used by the Ease Curve Tool to perform operations on */
+	EEaseCurveToolError GetSelectionError() const
+	{
+		return SelectionError;
+	}
+
+protected:
+	using FProcessKeySignature = TFunctionRef<bool(const FKeyHandle& /*InKeyHandle*/
 		, const FKeyHandle& /*InNextKeyHandle*/
 		, const FMovieSceneChannelHandle& /*InChannelHandle*/
-		, const TVariant<TObjectPtr<UMovieSceneSection>, FCurveModel*>&)>& InCallable);
+		, const TObjectPtr<UMovieSceneSection>& /*InSection*/)>;
+
+	void SetSelectionError();
+
+	EEaseCurveToolError FindErrorForKey(const FMovieSceneChannelHandle& InChannelHandle, const FKeyHandle& InKey);
 
 	template <class InChannelType, class InValueType>
-	bool CheckMatchingValues(const bool bInIncludeEqualValueKeys
-		, const FMovieSceneChannelHandle& InChannelHandle
-		, const TArray<FKeyHandle>& InKeyHandles
-		, const TVariant<TObjectPtr<UMovieSceneSection>, FCurveModel*>& InObjectToModify
-		, const TFunctionRef<bool(const FKeyHandle& /*InKeyHandle*/
-			, const FKeyHandle& /*InNextKeyHandle*/
-			, const FMovieSceneChannelHandle& /*InChannelHandle*/
-			, const TVariant<TObjectPtr<UMovieSceneSection>, FCurveModel*>&)>& InCallable)
+	static EEaseCurveToolError FindErrorForKey_Internal(const FKeyHandle& InKeyHandle, const FMovieSceneChannelHandle& InChannelHandle)
+	{
+		EEaseCurveToolError OutError = EEaseCurveToolError::None;
+
+		InChannelType* const Channel = static_cast<InChannelType*>(InChannelHandle.Get());
+		if (!Channel)
+		{
+			return OutError;
+		}
+
+		const int32 KeyIndex = Channel->GetIndex(InKeyHandle);
+		if (KeyIndex == INDEX_NONE)
+		{
+			return OutError;
+		}
+
+		const TArrayView<const InValueType> ChannelValues = Channel->GetValues();
+		if (!ChannelValues.IsValidIndex(KeyIndex))
+		{
+			return OutError;
+		}
+
+		const int32 NextKeyIndex = KeyIndex + 1;
+		if (ChannelValues.IsValidIndex(NextKeyIndex))
+		{
+			if (ChannelValues[KeyIndex].Value == ChannelValues[NextKeyIndex].Value)
+			{
+				OutError |= EEaseCurveToolError::SameValues;
+			}
+		}
+		else
+		{
+			OutError |= EEaseCurveToolError::LastKey;
+		}
+
+		if (!FEaseCurveToolUtils::HasWeightedBrokenTangents(ChannelValues[KeyIndex]))
+		{
+			OutError |= EEaseCurveToolError::NoWeightedBrokenCubicTangents;
+		}
+
+		return OutError;
+	}
+
+	bool ProcessSequencerKeySelection(const TSharedPtr<Sequencer::FSequencerSelection>& InSequencerSelection, const FKeyHandle InKey);
+	bool ProcessCurveEditorKeySelection(FCurveModel& CurveModel, const FMovieSceneChannelHandle& ChannelHandle, const FKeyHandle& InKey);
+
+	void ForEachEaseableKey(const FProcessKeySignature& InCallable);
+
+	bool ForEachChannelKey(const FMovieSceneChannelHandle& InChannelHandle
+		, const TMap<FKeyHandle, EEaseCurveToolError>& InKeyHandles
+		, const TObjectPtr<UMovieSceneSection>& InSection
+		, const FProcessKeySignature& InCallable);
+
+	template <class InChannelType, class InValueType>
+	bool ForEachChannelKey_Internal(const FMovieSceneChannelHandle& InChannelHandle
+		, const TMap<FKeyHandle, EEaseCurveToolError>& InKeyHandles
+		, const TObjectPtr<UMovieSceneSection>& InSection
+		, const FProcessKeySignature& InCallable)
 	{
 		if (!InChannelHandle.Get())
 		{
 			return false;
 		}
-		
+
 		TMovieSceneChannelHandle<InChannelType> Channel = InChannelHandle.Cast<InChannelType>();
 		TMovieSceneChannelData<InValueType> ChannelData = Channel.Get()->GetData();
 
 		const TArrayView<InValueType> ChannelValues = ChannelData.GetValues();
 		const int32 KeyCount = ChannelValues.Num();
 
-		for (const FKeyHandle& KeyHandle : InKeyHandles)
+		for (const TPair<FKeyHandle, EEaseCurveToolError>& KeyHandlePair : InKeyHandles)
 		{
-			if (KeyHandle == FKeyHandle::Invalid())
+			if (KeyHandlePair.Key == FKeyHandle::Invalid())
 			{
 				continue;
 			}
 
-			const int32 KeyIndex = ChannelData.GetIndex(KeyHandle);
+			const int32 KeyIndex = ChannelData.GetIndex(KeyHandlePair.Key);
 			if (KeyIndex == INDEX_NONE)
 			{
 				continue;
@@ -90,12 +206,7 @@ struct FEaseCurveKeySelection
 				continue;
 			}
 
-			if (!bInIncludeEqualValueKeys && ChannelValues[KeyIndex].Value == ChannelValues[NextKeyIndex].Value)
-			{
-				continue;
-			}
-
-			if (!InCallable(KeyHandle, NextKeyHandle, InChannelHandle, InObjectToModify))
+			if (!InCallable(KeyHandlePair.Key, NextKeyHandle, InChannelHandle, InSection))
 			{
 				return false;
 			}
@@ -104,63 +215,12 @@ struct FEaseCurveKeySelection
 		return true;
 	}
 
-	FEaseCurveTangents AverageTangents(const FFrameRate& InDisplayRate
-		, const FFrameRate& InTickResolution
-		, const bool bInAutoFlipTangents
-		, const bool bInFirstOnly = false);
-
-	void SetTangents(const FEaseCurveTangents& InTangents
-		, const EEaseCurveToolOperation InOperation
-		, const FFrameRate& InDisplayRate
-		, const FFrameRate& InTickResolution
-		, const bool bInAutoFlipTangents);
-
-	const TMap<FName, FEaseCurveKeyCache>& GetSequencerChannelKeyData() const
-	{
-		return SequencerKeyData;
-	}
-
-	const TMap<FCurveModelID, FEaseCurveKeyCache>& GetCurveEditorChannelKeyData() const
-	{
-		return CurveEditorKeyData;
-	}
-
-	int32 GetTotalSelectedKeys() const
-	{
-		return TotalSelectedKeys;
-	}
-
-	/** @return True if there is only one selected key and it is the last key of the channel. */
-	bool IsLastOnlySelectedKey() const
-	{
-		return bIsLastOnlySelectedKey;
-	}
-
-	/** @return True if all selected keys are detected to be ease curves (broken, weighted, cubic tangents). */
-	bool AreAllEaseCurves() const
-	{
-		return bAreAllEaseCurves;
-	}
-
-	bool IsCurveEditorSelection() const
-	{
-		return !CurveEditorKeyData.IsEmpty();
-	}
-
-	int32 GetKeyChannelCount() const;
-
-protected:
-	bool ProcessSequencerKeySelection(const TSharedPtr<Sequencer::FSequencerSelection>& InSequencerSelection, const FKeyHandle InKey);
-	bool ProcessCurveEditorKeySelection(FCurveModel& CurveModel, const FMovieSceneChannelHandle& ChannelHandle, const FKeyHandle& InKey);
-
-	TMap<FName, FEaseCurveKeyCache> SequencerKeyData;
-	TMap<FCurveModelID, FEaseCurveKeyCache> CurveEditorKeyData;
+	TMap<FName, FEaseCurveChannelKeyCache> SequencerKeyData;
+	TMap<FCurveModelID, FEaseCurveChannelKeyCache> CurveEditorKeyData;
 
 	int32 TotalSelectedKeys = 0;
 
-	bool bIsLastOnlySelectedKey = false;
-
-	bool bAreAllEaseCurves = true;
+	EEaseCurveToolError SelectionError = EEaseCurveToolError::None;
 };
 
 } // namespace UE::EaseCurveTool

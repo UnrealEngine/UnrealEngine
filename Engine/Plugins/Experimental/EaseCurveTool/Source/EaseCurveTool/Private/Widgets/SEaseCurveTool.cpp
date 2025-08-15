@@ -44,48 +44,45 @@ void SEaseCurveTool::Construct(const FArguments& InArgs, const TSharedRef<FEaseC
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				SNew(SBox)
+				SNew(SVerticalBox)
 				.Visibility_Lambda([this]()
-				{
-					if (const auto Tool = WeakTool.Pin())
 					{
-						return Tool->GetPresetLibrary() ? EVisibility::Visible : EVisibility::Collapsed;
-					}
-					return EVisibility::Collapsed;
-				})
+						if (const TSharedPtr<FEaseCurveTool> Tool = WeakTool.Pin())
+						{
+							return Tool->GetPresetLibrary() ? EVisibility::Visible : EVisibility::Collapsed;
+						}
+						return EVisibility::Collapsed;
+					})
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.HAlign(HAlign_Fill)
+				.Padding(0.f, 1.f, 0.f, 0.f)
 				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot()
-					.AutoHeight()
-					.HAlign(HAlign_Fill)
-					.Padding(0.f, 1.f, 0.f, 0.f)
-					[
-						SAssignNew(CurvePresetWidget, SEaseCurvePreset, InTool)
-						.OnPresetChanged(this, &SEaseCurveTool::OnPresetChanged)
-						.OnQuickPresetChanged(this, &SEaseCurveTool::OnQuickPresetChanged)
-						.OnGetNewPresetTangents(this, &SEaseCurveTool::OnGetNewPresetTangents)			
-					]
-					+ SVerticalBox::Slot()
-					.AutoHeight()
-					.HAlign(HAlign_Fill)
-					.Padding(0.f, 4.f, 0.f, 0.f)
-					[
-						ConstructCurveEditorPanel()
-					]
-					+ SVerticalBox::Slot()
-					.AutoHeight()
-					.HAlign(HAlign_Fill)
-					.Padding(0.f, 3.f, 0.f, 0.f)
-					[
-						SNew(SEaseCurveTangents)
-						.InitialTangents(GetTangents())
-						.OnStartTangentChanged(this, &SEaseCurveTool::OnStartTangentSpinBoxChanged)
-						.OnStartWeightChanged(this, &SEaseCurveTool::OnStartTangentWeightSpinBoxChanged)
-						.OnEndTangentChanged(this, &SEaseCurveTool::OnEndTangentSpinBoxChanged)
-						.OnEndWeightChanged(this, &SEaseCurveTool::OnEndTangentWeightSpinBoxChanged)
-						.OnBeginSliderMovement(this, &SEaseCurveTool::OnBeginSliderMovement)
-						.OnEndSliderMovement(this, &SEaseCurveTool::OnEndSliderMovement)
-					]
+					SAssignNew(CurvePresetWidget, SEaseCurvePreset, InTool)
+					.OnPresetChanged(this, &SEaseCurveTool::OnPresetChanged)
+					.OnQuickPresetChanged(this, &SEaseCurveTool::OnQuickPresetChanged)
+					.OnGetNewPresetTangents(this, &SEaseCurveTool::OnGetNewPresetTangents)			
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.HAlign(HAlign_Fill)
+				.Padding(0.f, 4.f, 0.f, 0.f)
+				[
+					ConstructCurveEditorPanel()
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.HAlign(HAlign_Fill)
+				.Padding(0.f, 3.f, 0.f, 0.f)
+				[
+					SNew(SEaseCurveTangents)
+					.InitialTangents(GetTangents())
+					.OnStartTangentChanged(this, &SEaseCurveTool::OnStartTangentSpinBoxChanged)
+					.OnStartWeightChanged(this, &SEaseCurveTool::OnStartTangentWeightSpinBoxChanged)
+					.OnEndTangentChanged(this, &SEaseCurveTool::OnEndTangentSpinBoxChanged)
+					.OnEndWeightChanged(this, &SEaseCurveTool::OnEndTangentWeightSpinBoxChanged)
+					.OnBeginSliderMovement(this, &SEaseCurveTool::OnBeginSliderMovement)
+					.OnEndSliderMovement(this, &SEaseCurveTool::OnEndSliderMovement)
 				]
 			]
 		];
@@ -120,8 +117,8 @@ TSharedRef<SWidget> SEaseCurveTool::ConstructCurveEditorPanel()
 				.DisplayRate(this, &SEaseCurveTool::GetDisplayRate)
 				.Operation(this, &SEaseCurveTool::GetToolOperation)
 				.DesiredSize(this, &SEaseCurveTool::GetEditorSize)
-				.ShowEqualValueKeyError(this, &SEaseCurveTool::ShowEqualValueKeyError)
-				.IsEaseCurveSelection(this, &SEaseCurveTool::IsEaseCurveSelection)
+				.CanEditCurve(this, &SEaseCurveTool::CanEditCurve)
+				.ErrorMessage(this, &SEaseCurveTool::GetErrorMessage)
 				.OnTangentsChanged(this, &SEaseCurveTool::HandleEditorTangentsChanged)
 				.GridSnap_UObject(GetDefault<UEaseCurveToolSettings>(), &UEaseCurveToolSettings::GetGridSnap)
 				.GridSize_UObject(GetDefault<UEaseCurveToolSettings>(), &UEaseCurveToolSettings::GetGridSize)
@@ -188,14 +185,24 @@ FVector2D SEaseCurveTool::GetEditorSize() const
 	return FVector2D(CurrentGraphSize);
 }
 
-bool SEaseCurveTool::ShowEqualValueKeyError() const
+bool SEaseCurveTool::CanEditCurve() const
 {
-	return !WeakTool.Pin()->HasCachedKeysToEase();
+	if (const TSharedPtr<FEaseCurveTool> Tool = WeakTool.Pin())
+	{
+		const EEaseCurveToolError SelectionError = Tool->GetSelectionError();
+		return SelectionError == EEaseCurveToolError::None
+			|| SelectionError == EEaseCurveToolError::NoWeightedBrokenCubicTangents;
+	}
+	return false;
 }
 
-bool SEaseCurveTool::IsEaseCurveSelection() const
+TOptional<FText> SEaseCurveTool::GetErrorMessage() const
 {
-	return WeakTool.Pin()->AreAllEaseCurves();
+	if (const TSharedPtr<FEaseCurveTool> Tool = WeakTool.Pin())
+	{
+		return Tool->GetSelectionErrorText();
+	}
+	return TOptional<FText>();
 }
 
 void SEaseCurveTool::HandleLibraryChanged(const TWeakObjectPtr<UEaseCurveLibrary> InWeakLibrary)
