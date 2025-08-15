@@ -10,6 +10,7 @@
 #define UE_API TRACEANALYSIS_API
 
 class IFileHandle;
+class FSocket;
 
 namespace UE {
 namespace Trace {
@@ -86,6 +87,15 @@ public:
 	 * @return The actual port number used for listening
 	 */
 	UE_API uint16 StartListening(uint16 Port = 0);
+
+	/**
+	 * Bind this instance to an existing connection that has already been established.
+	 * Using this method allows you to service connections off a single listen port, then 
+	 * create instances of FDirectSocketStream for each connection.
+	 * @param ExistingConnectedSocket is the existing socket that will transfer its ownership to this instance, even if the function fails.
+	 * @return true if the binding was successful. Note: Even if it returns false, you will have lost ownership of ExistingConnectedSocket.
+	 */
+	UE_API bool BindToExistingConnection(FSocket&& ExistingConnectedSocket);
 
 private:
 	enum

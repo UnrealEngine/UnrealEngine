@@ -36,6 +36,14 @@ bool FSocketBSD::Shutdown(ESocketShutdownMode Mode)
 	return shutdown(Socket, InternalMode) == 0;
 }
 
+UPTRINT FSocketBSD::ReleaseNativeSocket()
+{
+	UPTRINT NativeSocket = Socket;
+	Socket = INVALID_SOCKET;
+
+	return NativeSocket;
+}
+
 bool FSocketBSD::Close(void)
 {
 	if (Socket != INVALID_SOCKET)

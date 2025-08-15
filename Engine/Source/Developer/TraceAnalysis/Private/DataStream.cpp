@@ -10,6 +10,8 @@
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
 
+#include "Sockets.h"
+
 namespace UE {
 namespace Trace {
 
@@ -288,6 +290,31 @@ void FDirectSocketStream::Accept()
 	ConnectionEvent->Trigger();
 }
 
+bool FDirectSocketStream::BindToExistingConnection(FSocket&& ExistingConnectedSocket)
+{
+	using asio::ip::tcp;
+
+	// Take over the existing connection by releasing it
+	UPTRINT NativeSocket = ExistingConnectedSocket.ReleaseNativeSocket();
+	tcp::socket AsioSocket(AsioContext->Context);
+
+	// Assign it to our internal asio representation
+	asio::error_code ErrorCode;
+	AsioSocket.assign(tcp::v4(), NativeSocket, ErrorCode);
+
+	if (ErrorCode)
+	{
+		UE_LOG(LogCore, Error, TEXT("%hs: Failed to bind ASIO socket from FSocket connection, error: %u."), __func__, ErrorCode.value());
+		return false;
+	}
+
+	// mimic behavior that we just completed the connection
+	InternalStream = MakeUnique<FTraceDataStream>(AsioSocket);
+	ConnectionEvent->Trigger();
+
+	return true;
+}
+
 uint32 FDirectSocketStream::Run()
 {
 	// Listening thread entry point. We currently only accept the first connection 
@@ -329,6 +356,6 @@ void FDirectSocketStream::Close()
 	}
 }
 
-	
+
 } // namespace Trace
 } // namespace UE
