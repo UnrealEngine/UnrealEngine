@@ -22,7 +22,11 @@ class UMetaHumanCharacter;
 /** Struct used to represent an asset view item. */
 struct FMetaHumanCharacterAssetViewItem
 {
-	FMetaHumanCharacterAssetViewItem(const FAssetData& InAssetData, const FName& InSlotName, const FMetaHumanPaletteItemKey& InPaletteItemKey, const TSharedPtr<FAssetThumbnailPool>& InAssetThumbnailPool);
+	FMetaHumanCharacterAssetViewItem(const FAssetData& InAssetData,
+									 const FName& InSlotName,
+									 const FMetaHumanPaletteItemKey& InPaletteItemKey,
+									 TSharedPtr<FAssetThumbnailPool> InAssetThumbnailPool,
+									 bool bInIsValid);
 	~FMetaHumanCharacterAssetViewItem();
 
 	FAssetData AssetData;
@@ -30,6 +34,7 @@ struct FMetaHumanCharacterAssetViewItem
 	FMetaHumanPaletteItemKey PaletteItemKey;
 	TSharedPtr<FAssetThumbnail> Thumbnail;
 	TSharedPtr<FDeferredCleanupSlateBrush> ThumbnailImageOverride;
+	bool bIsValid = true;
 };
 
 /** Drag drop action whick allow to hold data about asset view items. **/

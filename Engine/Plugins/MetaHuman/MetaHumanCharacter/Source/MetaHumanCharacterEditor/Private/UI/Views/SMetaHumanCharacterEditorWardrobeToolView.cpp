@@ -407,7 +407,7 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorWardrobeToolVi
 			PaletteItemKey = FoundItem->GetItemKey();
 		}
 
-		const FMetaHumanCharacterAssetViewItem AssetItem(AssetData, SlotName, PaletteItemKey, nullptr);
+		const FMetaHumanCharacterAssetViewItem AssetItem(AssetData, SlotName, PaletteItemKey, nullptr, true);
 		Items.Add(AssetItem);
 	}
 
@@ -842,7 +842,7 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorWardrobeToolVi
 			PaletteItemKey = FoundItem->GetItemKey();
 		}
 
-		Items.Add(FMetaHumanCharacterAssetViewItem(Asset, InSection.SlotName, PaletteItemKey, nullptr));
+		Items.Add(FMetaHumanCharacterAssetViewItem(Asset, InSection.SlotName, PaletteItemKey, nullptr, true));
 	}
 
 	return Items;

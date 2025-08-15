@@ -487,8 +487,9 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorPresetsToolVie
 			continue;
 		}
 
+		const bool bIsItemValid = true;
 		const FAssetData AssetData = FAssetData(Item.Get());
-		const FMetaHumanCharacterAssetViewItem AssetItem(AssetData, NAME_None, FMetaHumanPaletteItemKey(), nullptr);
+		const FMetaHumanCharacterAssetViewItem AssetItem(AssetData, NAME_None, FMetaHumanPaletteItemKey(), nullptr, bIsItemValid);
 		Items.Add(AssetItem);
 	}
 
@@ -580,7 +581,8 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorPresetsToolVie
 
 	for (const FAssetData& Asset : FoundAssets)
 	{
-		Items.Add(FMetaHumanCharacterAssetViewItem(Asset, InSection.SlotName, FMetaHumanPaletteItemKey(), nullptr));
+		const bool bIsItemValid = true;
+		Items.Add(FMetaHumanCharacterAssetViewItem(Asset, InSection.SlotName, FMetaHumanPaletteItemKey(), nullptr, bIsItemValid));
 	}
 
 	return Items;

@@ -7,7 +7,6 @@
 #include "Algo/Transform.h"
 #include "AssetThumbnail.h"
 #include "AssetToolsModule.h"
-#include "AssetToolsModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "ContentBrowserDataDragDropOp.h"
@@ -55,10 +54,15 @@ namespace UE::MetaHuman::Private
 	static constexpr int32 ThumbnailPoolSize = 128;
 }
 
-FMetaHumanCharacterAssetViewItem::FMetaHumanCharacterAssetViewItem(const FAssetData& InAssetData, const FName& InSlotName, const FMetaHumanPaletteItemKey& InPaletteItemKey, const TSharedPtr<FAssetThumbnailPool>& InAssetThumbnailPool)
+FMetaHumanCharacterAssetViewItem::FMetaHumanCharacterAssetViewItem(const FAssetData& InAssetData,
+																   const FName& InSlotName,
+																   const FMetaHumanPaletteItemKey& InPaletteItemKey,
+																   TSharedPtr<FAssetThumbnailPool> InAssetThumbnailPool,
+																   bool bInIsValid)
 	: AssetData(InAssetData)
 	, SlotName(InSlotName)
 	, PaletteItemKey(InPaletteItemKey)
+	, bIsValid(bInIsValid)
 {
 	if (InAssetThumbnailPool)
 	{
@@ -787,7 +791,7 @@ void SMetaHumanCharacterEditorAssetsView::PopulateListItems(const FMetaHumanObse
 
 		if (IsAssetFiltered(Item.AssetData) && !bIsAlreadyContained)
 		{
-			ListItems->Add(MakeShared<FMetaHumanCharacterAssetViewItem>(Item.AssetData, Item.SlotName, Item.PaletteItemKey, AssetThumbnailPool));
+			ListItems->Add(MakeShared<FMetaHumanCharacterAssetViewItem>(Item.AssetData, Item.SlotName, Item.PaletteItemKey, AssetThumbnailPool, Item.bIsValid));
 		}
 	}
 }
@@ -920,7 +924,8 @@ FReply SMetaHumanCharacterEditorAssetsView::OnDrop(const FGeometry& MyGeometry, 
 		{
 			bIsCompatible = Algo::AnyOf(Sections, [this, ProcessedAssetData](const FMetaHumanCharacterAssetsSection& Section)
 				{
-					const TSharedRef<FMetaHumanCharacterAssetViewItem> NewAssetItem = MakeShared<FMetaHumanCharacterAssetViewItem>(ProcessedAssetData, Section.SlotName, FMetaHumanPaletteItemKey(), AssetThumbnailPool);
+					const bool bIsItemValid = true;
+					const TSharedRef<FMetaHumanCharacterAssetViewItem> NewAssetItem = MakeShared<FMetaHumanCharacterAssetViewItem>(ProcessedAssetData, Section.SlotName, FMetaHumanPaletteItemKey(), AssetThumbnailPool, bIsItemValid);
 					return IsItemCompatible.Execute(NewAssetItem, Section);
 				});
 		}
@@ -1094,7 +1099,8 @@ void SMetaHumanCharacterEditorAssetsView::HandleVirtualFolderAsset(const FAssetD
 		PaletteKey = FMetaHumanPaletteItemKey(TNotNull<UObject*>(AssetData.GetAsset()), NAME_None);
 	}
 
-	const TSharedRef<FMetaHumanCharacterAssetViewItem> NewAssetItem = MakeShared<FMetaHumanCharacterAssetViewItem>(AssetData, SlotName, PaletteKey, AssetThumbnailPool);
+	const bool bIsItemValid = true;
+	const TSharedRef<FMetaHumanCharacterAssetViewItem> NewAssetItem = MakeShared<FMetaHumanCharacterAssetViewItem>(AssetData, SlotName, PaletteKey, AssetThumbnailPool, bIsItemValid);
 	OnHandleVirtualItemDelegate.ExecuteIfBound(NewAssetItem);
 }
 
