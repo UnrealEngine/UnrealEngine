@@ -4,6 +4,7 @@
 #include "Algo/Transform.h"
 #include "CapturePerformer.h"
 #include "CaptureCharacter.h"
+#include "PCapPropComponent.h"
 #include "PCapSettings.h"
 #include "PerformanceCapture.h"
 #include "Misc/Guid.h"
@@ -93,6 +94,7 @@ TArray<UClass*> UPCapCharacterDataAsset::GetDisallowedCaptureCharacterActorClass
 
 UPCapPropDataAsset::UPCapPropDataAsset()
 	: UPCapDataAsset()
+	, PropComponentClass(UPCapPropComponent::StaticClass())
 {
 }
 

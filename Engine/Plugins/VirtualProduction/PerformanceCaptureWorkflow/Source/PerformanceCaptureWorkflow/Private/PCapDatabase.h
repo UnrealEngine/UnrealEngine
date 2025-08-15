@@ -25,6 +25,7 @@ class UIKRetargeter;
 class ULiveLinkInstance;
 class UDataLayerAsset;
 class USkeletalMesh;
+class UPCapPropComponent;
 
 /// Database structs ///
 
@@ -425,6 +426,10 @@ public:
 	/** Static Mesh Offset Transform **/
 	UPROPERTY(BlueprintReadWrite, EditDefaultsOnly, Category="Performance Capture Prop")
 	FTransform PropOffsetTransform;
+
+	/** Prop Component - select a customized prop component if required, otherwise base C++ class will be used*/
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Performance Capture Prop", meta=(DisplayName="Prop Component Class"), NoClear)
+	TSoftClassPtr<UPCapPropComponent> PropComponentClass;
 	
 	/** Prop Static - if this is left blank the mocap static mesh will be used*/
 	UPROPERTY(BlueprintReadWrite, EditDefaultsOnly, Category="Performance Capture Prop", meta=(DisplayName="Static Mesh", EditCondition="bCanSetStaticMesh", HideEditConditionToggle))

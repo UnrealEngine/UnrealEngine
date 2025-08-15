@@ -295,8 +295,9 @@ bool UPCapPropActorFactory::CanCreateActorFrom(const FAssetData& AssetData, FTex
 			const UStaticMesh* StaticMesh = PropDataAsset->PropStaticMesh.LoadSynchronous();
 			const USkeletalMesh* SkeletalMesh = PropDataAsset->PropSkeletalMesh.LoadSynchronous();;
 			const UClass* CustomProp = PropDataAsset->CustomPropClass.LoadSynchronous();
+			const UClass* PropComponent = PropDataAsset->PropComponentClass.LoadSynchronous();
 						
-			if(SkeletalMesh || StaticMesh || CustomProp)
+			if((SkeletalMesh || StaticMesh || CustomProp) && PropComponent )
 			{
 				return true;
 			}
@@ -310,7 +311,7 @@ void UPCapPropActorFactory::PostSpawnActor(UObject* Asset, AActor* NewActor)
 {
 	Super::PostSpawnActor(Asset, NewActor);
 	
-	if(NewActor)
+	if(NewActor && Asset)
 	{
 		if(UPCapPropDataAsset* PropDataAsset = Cast<UPCapPropDataAsset>(Asset))
 		{
@@ -365,7 +366,7 @@ void UPCapPropActorFactory::PostSpawnActor(UObject* Asset, AActor* NewActor)
 					FAddNewSubobjectParams NewObjectParams;
 
 					NewObjectParams.ParentHandle = Handle;
-					NewObjectParams.NewClass = UPCapPropComponent::StaticClass();
+					NewObjectParams.NewClass = PropDataAsset->PropComponentClass.Get();
 					NewObjectParams.bConformTransformToParent = true;
 
 					FText FailureReason;
@@ -395,4 +396,3 @@ void UPCapPropActorFactory::PostSpawnActor(UObject* Asset, AActor* NewActor)
 }
 
 #undef LOCTEXT_NAMESPACE
-
