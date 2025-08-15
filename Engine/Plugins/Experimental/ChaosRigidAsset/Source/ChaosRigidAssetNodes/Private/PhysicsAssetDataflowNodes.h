@@ -75,7 +75,7 @@ struct FDataflowAggGeomAddShape : public FRigidDataflowMultiInputNode
 public:
 
 	FDataflowAggGeomAddShape(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
-		: FRigidDataflowMultiInputNode(Shapes, InParam, InGuid)
+		: FRigidDataflowMultiInputNode(Shapes, InParam, InGuid) // -V1050
 	{
 		InitPins();
 		Register();
