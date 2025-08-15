@@ -26,6 +26,7 @@ struct FText3DFontFaceCache
 
 #if WITH_FREETYPE
 	explicit FText3DFontFaceCache(const TSharedPtr<FFreeTypeFace>& InFontFace);
+	void UpdateFontFace(const TSharedPtr<FFreeTypeFace>& InFontFace);
 #endif
 
 	FText3DCachedMesh* FindOrBuildGlyphMesh(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters);

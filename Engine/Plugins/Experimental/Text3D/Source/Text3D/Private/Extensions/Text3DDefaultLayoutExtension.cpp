@@ -422,7 +422,7 @@ FVector UText3DDefaultLayoutExtension::GetLineLocation(int32 LineIndex) const
 		}
 		else if (VerticalAlignment == EText3DVerticalTextAlignment::Bottom)
 		{
-			VerticalOffset += TotalHeight + ShapedLine.MaxFontDescender;
+			VerticalOffset += TotalHeight - ShapedLine.MaxFontDescender;
 		}
 	}
 

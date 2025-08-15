@@ -19,7 +19,7 @@ class UText3DFormatStyleExtensionBase : public UText3DExtensionBase
 
 public:
 	UText3DFormatStyleExtensionBase()
-		: UText3DExtensionBase(/** Priority */1)
+		: UText3DExtensionBase(UE::Text3D::Priority::Style)
 	{}
 
 	/** Default style used by text when no other style is applied */

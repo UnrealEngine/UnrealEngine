@@ -22,6 +22,7 @@ namespace UE::Text3DEditor::Customization
 		const TArray<FName> CategoryNames =
 		{
 			TEXT("Text"),
+			TEXT("Template"),
 			TEXT("Style"),
 			TEXT("Character"),
 			TEXT("Layout"),
@@ -61,6 +62,7 @@ namespace UE::Text3DEditor::Customization
 			const FName TextSectionName = TEXT("Text");
 			const TSharedRef<FPropertySection> TextSection = PropertyModule.FindOrCreateSection(ComponentClassName, TextSectionName, FText::FromName(TextSectionName));
 			TextSection->AddCategory(TEXT("Text"));
+			TextSection->AddCategory(TEXT("Template"));
 
 			const FName StyleSectionName = TEXT("Style");
 			const TSharedRef<FPropertySection> MaterialSection = PropertyModule.FindOrCreateSection(ComponentClassName, StyleSectionName, FText::FromName(StyleSectionName));

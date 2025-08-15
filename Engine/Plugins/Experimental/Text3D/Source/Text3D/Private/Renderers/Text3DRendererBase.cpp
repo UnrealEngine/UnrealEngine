@@ -9,6 +9,7 @@
 #include "Extensions/Text3DLayoutExtensionBase.h"
 #include "Extensions/Text3DMaterialExtensionBase.h"
 #include "Extensions/Text3DRenderingExtensionBase.h"
+#include "Extensions/Text3DTemplateExtensionBase.h"
 #include "GameFramework/Actor.h"
 #include "Logs/Text3DLogs.h"
 #include "Settings/Text3DProjectSettings.h"
@@ -86,7 +87,9 @@ void UText3DRendererBase::Create()
 #endif
 
 	bInitialized = true;
-	UE_LOG(LogText3D, Log, TEXT("%s : Text3DRenderer %s Created"), *Text3DComponent->GetOwner()->GetActorNameOrLabel(), *GetFriendlyName().ToString())
+
+	const AActor* Owner = Text3DComponent->GetOwner();
+	UE_LOG(LogText3D, Log, TEXT("%s : Text3DRenderer %s Created"), !!Owner ? *Owner->GetActorNameOrLabel() : TEXT("Invalid owner"), *GetFriendlyName().ToString())
 }
 
 void UText3DRendererBase::Update(EText3DRendererFlags InFlags)
@@ -106,6 +109,7 @@ void UText3DRendererBase::Update(EText3DRendererFlags InFlags)
 
 	TArray<UText3DExtensionBase*, TInlineAllocator<6>> Extensions
 	{
+		Text3DComponent->GetTemplateExtension(),
 		Text3DComponent->GetFormatStyleExtension(),
 		Text3DComponent->GetCharacterExtension(),
 		Text3DComponent->GetGeometryExtension(),
@@ -187,7 +191,8 @@ void UText3DRendererBase::Update(EText3DRendererFlags InFlags)
 		Flag <<= 1;
 	}
 
-	UE_LOG(LogText3D, Verbose, TEXT("%s : Text3DRenderer %s Updated with flags %i"), *Text3DComponent->GetOwner()->GetActorNameOrLabel(), *GetFriendlyName().ToString(), InFlags)
+	const AActor* Owner = Text3DComponent->GetOwner();
+	UE_LOG(LogText3D, Verbose, TEXT("%s : Text3DRenderer %s Updated with flags %i"), !!Owner ? *Owner->GetActorNameOrLabel() : TEXT("Invalid owner"), *GetFriendlyName().ToString(), InFlags)
 }
 
 void UText3DRendererBase::Clear()

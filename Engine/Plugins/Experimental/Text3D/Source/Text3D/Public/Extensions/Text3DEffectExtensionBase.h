@@ -52,7 +52,7 @@ class UText3DEffectExtensionBase : public UText3DExtensionBase
 
 public:
 	UText3DEffectExtensionBase()
-		: UText3DExtensionBase(/** Priority */0)
+		: UText3DExtensionBase()
 	{}
 
 	explicit UText3DEffectExtensionBase(uint16 InPriority)

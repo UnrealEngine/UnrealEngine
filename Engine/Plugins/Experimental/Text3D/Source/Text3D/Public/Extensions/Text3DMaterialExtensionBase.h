@@ -16,7 +16,7 @@ class UText3DMaterialExtensionBase : public UText3DExtensionBase
 
 public:
 	UText3DMaterialExtensionBase()
-		: UText3DExtensionBase(/** Priority */3)
+		: UText3DExtensionBase(UE::Text3D::Priority::Material)
 	{}
 
 	/** Set the material for a specific group */

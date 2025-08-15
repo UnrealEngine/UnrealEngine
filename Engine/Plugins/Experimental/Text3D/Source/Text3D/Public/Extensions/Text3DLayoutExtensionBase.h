@@ -16,7 +16,7 @@ class UText3DLayoutExtensionBase : public UText3DExtensionBase
 
 public:
 	UText3DLayoutExtensionBase()
-		: UText3DExtensionBase(/** Priority */2)
+		: UText3DExtensionBase(UE::Text3D::Priority::Layout)
 	{}
 
 	virtual float GetTextHeight() const

@@ -1001,7 +1001,7 @@ void FAvaTextVisualizer::StoreTextMetrics(const UText3DComponent* InText3DComp)
 {
 	Bounds = GetComponentBounds(InText3DComp);
 	TArray<FString> Lines;
-	InText3DComp->GetText().ToString().ParseIntoArrayLines(Lines);
+	InText3DComp->GetFormattedText().ToString().ParseIntoArrayLines(Lines);
 	LineCount = Lines.Num();
 	LineHeight = (Bounds.GetSize().Z - (InText3DComp->GetLineSpacing() * (static_cast<float>(LineCount) - 1.f))) / static_cast<float>(LineCount);
 }

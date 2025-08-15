@@ -12,6 +12,7 @@
 #include "Extensions/Text3DDefaultMaterialExtension.h"
 #include "Extensions/Text3DDefaultRenderingExtension.h"
 #include "Extensions/Text3DLayoutEffectBase.h"
+#include "Extensions/Text3DDefaultTemplateExtension.h"
 #include "Fonts/CompositeFont.h"
 #include "Internationalization/Regex.h"
 #include "Logs/Text3DLogs.h"
@@ -49,6 +50,7 @@ UText3DComponent::UText3DComponent()
 	TextRendererClass = UText3DStaticMeshesRenderer::StaticClass();
 
 	// Extensions
+	TemplateExtension = CreateDefaultSubobject<UText3DTemplateExtensionBase, UText3DDefaultTemplateExtension>(TEXT("TemplateExtension"));
 	FormatStyleExtension = CreateDefaultSubobject<UText3DFormatStyleExtensionBase, UText3DDefaultFormatStyleExtension>(TEXT("FormatStyleExtension"));
 	MaterialExtension = CreateDefaultSubobject<UText3DMaterialExtensionBase, UText3DDefaultMaterialExtension>(TEXT("MaterialExtension"));
 	GeometryExtension = CreateDefaultSubobject<UText3DGeometryExtensionBase, UText3DDefaultGeometryExtension>(TEXT("GeometryExtension"));
@@ -444,7 +446,12 @@ void UText3DComponent::ForceUpdateText()
 
 const FText& UText3DComponent::GetFormattedText() const
 {
-	return FormattedText.Get(Text);
+	if (const UText3DTemplateExtensionBase* Extension = GetTemplateExtension())
+	{
+		return Extension->GetFormattedText();
+	}
+
+	return FText::GetEmpty();
 }
 
 void UText3DComponent::SetText(const FText& Value)
@@ -613,6 +620,16 @@ float UText3DComponent::GetKerning() const
 UText3DRendererBase* UText3DComponent::GetTextRenderer() const
 {
 	return TextRenderer;
+}
+
+UText3DTemplateExtensionBase* UText3DComponent::GetTemplateExtension(TSubclassOf<UText3DTemplateExtensionBase> InExtensionClass)
+{
+	if (!TemplateExtension || !InExtensionClass.Get())
+	{
+		return nullptr;
+	}
+
+	return TemplateExtension->IsA(InExtensionClass.Get()) ? TemplateExtension : nullptr;
 }
 
 UText3DFormatStyleExtensionBase* UText3DComponent::GetFormatStyleExtension(TSubclassOf<UText3DFormatStyleExtensionBase> InExtensionClass)
@@ -1039,21 +1056,11 @@ void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags)
 
 	TextPreUpdateDelegate.Broadcast(this, InUpdateFlags);
 
-	TRACE_CPUPROFILER_EVENT_SCOPE(UText3DComponent::RebuildInternal);
-
-	bool bBroadcastEvent = false;
-
-	if (EnumHasAnyFlags(InUpdateFlags,EText3DRendererFlags::Geometry))
-	{
-		FormattedText = Text;
-		FormatText(FormattedText.GetValue());
-
-		bBroadcastEvent = true;
-	}
+	TRACE_CPUPROFILER_EVENT_SCOPE(UText3DComponent::Rebuild);
 
 	TextRenderer->Update(InUpdateFlags);
 
-	if (bBroadcastEvent)
+	if (EnumHasAnyFlags(InUpdateFlags,EText3DRendererFlags::Geometry))
 	{
 		UpdateStatistics();
 

@@ -20,7 +20,7 @@ class UText3DGeometryExtensionBase : public UText3DExtensionBase
 
 public:
 	UText3DGeometryExtensionBase()
-		: UText3DExtensionBase(/** Priority */1)
+		: UText3DExtensionBase(UE::Text3D::Priority::Geometry)
 	{}
 
 	// Deprecated do not use anymore, use character getter directly

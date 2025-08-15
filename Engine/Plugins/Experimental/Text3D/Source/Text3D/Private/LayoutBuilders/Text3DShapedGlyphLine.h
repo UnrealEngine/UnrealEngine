@@ -24,12 +24,12 @@ struct FShapedGlyphLine
 	/** Direction of the text in the line */
 	TextBiDi::ETextDirection TextDirection = TextBiDi::ETextDirection::LeftToRight;
 
-	/** Max font height for this line */
+	/** Max font height for this line calculated based on MaxFontAscender and MaxFontDescender */
 	float MaxFontHeight = 0.f;
 
-	/** Max height above baseline */
+	/** Positive value representing max height above baseline */
 	float MaxFontAscender = 0.f;
 
-	/** Max height below baseline */
+ 	/** Positive value representing max height below baseline */
 	float MaxFontDescender = 0.f;
 };

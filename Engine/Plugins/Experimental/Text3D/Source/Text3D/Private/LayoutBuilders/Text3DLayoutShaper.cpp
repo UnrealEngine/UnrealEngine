@@ -35,6 +35,8 @@ void FText3DLayoutShaper::ShapeBidirectionalText(
 		return;
 	}
 
+	checkf(InStyles.IsValid(), TEXT("Styles set is not valid, cannot proceed"))
+
 	TextLayout->ClearLines();
 	TextLayout->ClearLineHighlights();
 	TextLayout->ClearRunRenderers();

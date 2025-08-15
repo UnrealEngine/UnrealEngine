@@ -148,7 +148,18 @@ FText3DFontFaceCache* UText3DEngineSubsystem::FindOrAddCachedFontFace(const TSha
 	}
 
 	const uint32 FontFaceHash = FText3DFontFaceCache::GetFontFaceHash(InFontFace);
-	return FontFaceHash != 0 ? &CachedFontFaces.FindOrAdd(FontFaceHash, FText3DFontFaceCache(InFontFace)) : nullptr;
+
+	if (FontFaceHash == 0)
+	{
+		return nullptr;
+	}
+
+	FText3DFontFaceCache& FontFaceCache = CachedFontFaces.FindOrAdd(FontFaceHash, FText3DFontFaceCache(InFontFace));
+
+	/** Refresh font face with latest valid version */
+	FontFaceCache.UpdateFontFace(InFontFace);
+
+	return &FontFaceCache;
 }
 
 uint32 FText3DFontFaceCache::GetFontFaceHash(const TSharedPtr<FFreeTypeFace>& InFontFace)
@@ -157,7 +168,8 @@ uint32 FText3DFontFaceCache::GetFontFaceHash(const TSharedPtr<FFreeTypeFace>& In
 	{
 		const FString FaceFamily(Face->family_name);
 		const FString FaceStyle(Face->style_name);
-		return HashCombine(GetTypeHash(FaceFamily), GetTypeHash(FaceStyle));
+		const int32 FaceIndex = Face->face_index;
+		return HashCombine(HashCombine(GetTypeHash(FaceFamily), GetTypeHash(FaceStyle)), FaceIndex);
 	}
 
 	return 0;
@@ -167,6 +179,11 @@ FText3DFontFaceCache::FText3DFontFaceCache(const TSharedPtr<FFreeTypeFace>& InFo
 	: FontFace(InFontFace)
 	, FontFaceHash(GetFontFaceHash(InFontFace))
 {
+}
+
+void FText3DFontFaceCache::UpdateFontFace(const TSharedPtr<FFreeTypeFace>& InFontFace)
+{
+	FontFace = InFontFace;
 }
 #endif
 
@@ -295,7 +312,7 @@ void FText3DFontFaceCache::PrintCache() const
 	if (IsValid())
 	{
 		const FT_Face Face = FontFace->GetFace();
-		UE_LOG(LogText3D, Log, TEXT("Cached Font Face Family=%s Style=%s Hash=%u Meshes=%i Usage=%i"), *FString(Face->family_name), *FString(Face->style_name), FontFaceHash, GlyphMeshes.Num(), GetCacheRefCount());
+		UE_LOG(LogText3D, Log, TEXT("Cached Font Face Family=%s Style=%s Index=%i Hash=%u Meshes=%i Usage=%i"), *FString(Face->family_name), *FString(Face->style_name), Face->face_index, FontFaceHash, GlyphMeshes.Num(), GetCacheRefCount());
 	}
 #endif
 }

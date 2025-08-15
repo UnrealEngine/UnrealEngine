@@ -18,6 +18,7 @@ class UText3DGeometryExtensionBase;
 class UText3DLayoutEffectBase;
 class UText3DLayoutExtensionBase;
 class UText3DMaterialExtensionBase;
+class UText3DTemplateExtensionBase;
 class UText3DRendererBase;
 class UText3DRenderingExtensionBase;
 struct FTypefaceEntry;
@@ -29,6 +30,9 @@ UCLASS(MinimalAPI
 	, meta = (BlueprintSpawnableComponent))
 class UText3DComponent : public USceneComponent
 {
+	// Needed to support older API (see FormatText)
+	friend class UText3DDefaultTemplateExtension;
+
 	GENERATED_BODY()
 
 public:
@@ -269,6 +273,20 @@ public:
 	TEXT3D_API UText3DRendererBase* GetTextRenderer() const;
 
 	UFUNCTION(BlueprintCallable, Category="Text3D", meta=(DeterminesOutputType="InExtensionClass"))
+	UText3DTemplateExtensionBase* GetTemplateExtension(TSubclassOf<UText3DTemplateExtensionBase> InExtensionClass);
+	
+	UText3DTemplateExtensionBase* GetTemplateExtension() const
+	{
+		return TemplateExtension;
+	}
+	
+	template <typename T UE_REQUIRES(TIsDerivedFrom<T, UText3DTemplateExtensionBase>::Value)>
+	T* GetCastedTemplateExtension() const
+	{
+		return Cast<T>(TemplateExtension);
+	}
+
+	UFUNCTION(BlueprintCallable, Category="Text3D", meta=(DeterminesOutputType="InExtensionClass"))
 	UText3DFormatStyleExtensionBase* GetFormatStyleExtension(TSubclassOf<UText3DFormatStyleExtensionBase> InExtensionClass);
 	
 	UText3DFormatStyleExtensionBase* GetFormatStyleExtension() const
@@ -445,10 +463,6 @@ protected:
 	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Text", meta = (MultiLine = true, AllowPrivateAccess = "true"))
 	FText Text;
 
-	/** Original text formatted */
-	UPROPERTY(Transient)
-	TOptional<FText> FormattedText;
-
 	/** Text font defines the style of rendered characters */
 	UPROPERTY(EditAnywhere, Getter, Setter, DisplayName = "Default Font", Category = "Text", meta = (AdvancedFontPicker, AllowPrivateAccess = "true"))
 	TObjectPtr<UFont> Font;
@@ -460,6 +474,9 @@ protected:
 	/** Whether to force upper case for text */
 	UPROPERTY(EditAnywhere, Getter = "GetEnforceUpperCase", Setter = "SetEnforceUpperCase", Category = "Text", meta = (AllowPrivateAccess="true"))
 	bool bEnforceUpperCase = false;
+
+	UPROPERTY(VisibleInstanceOnly, Instanced, Category="Template", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UText3DTemplateExtensionBase> TemplateExtension;
 
 	UPROPERTY(VisibleInstanceOnly, Instanced, Category="Style", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UText3DFormatStyleExtensionBase> FormatStyleExtension;

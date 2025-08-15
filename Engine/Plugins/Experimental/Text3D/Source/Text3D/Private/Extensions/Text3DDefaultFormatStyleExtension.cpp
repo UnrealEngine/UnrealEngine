@@ -41,15 +41,18 @@ TSharedPtr<FSlateStyleSet> UText3DDefaultFormatStyleExtension::GetCustomStyles()
 
 EText3DExtensionResult UText3DDefaultFormatStyleExtension::PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
 {
-	if (!DefaultFontStyle.IsValid())
-	{
-		DefaultFontStyle = MakeShared<FTextBlockStyle>();
-	}
-
-	if (EnumHasAnyFlags(InParameters.UpdateFlags, EText3DRendererFlags::Geometry))
+	if (!DefaultFontStyle.IsValid()
+		|| !TextStyleSet.IsValid()
+		|| EnumHasAnyFlags(InParameters.UpdateFlags, EText3DRendererFlags::Geometry))
 	{
 		const UText3DComponent* Text3DComponent = GetText3DComponent();
 		const UFont* Font = Text3DComponent->GetFont();
+
+		if (!DefaultFontStyle.IsValid())
+		{
+			DefaultFontStyle = MakeShared<FTextBlockStyle>();
+		}
+
 		FSlateFontInfo FontInfo(Font, UE::Text3D::Metrics::SlateFontSize);
 		FontInfo.CompositeFont = Font && Font->GetCompositeFont() ? MakeShared<FCompositeFont>(*Font->GetCompositeFont()) : FStyleDefaults::GetFontInfo().CompositeFont;
 		FontInfo.TypefaceFontName = Text3DComponent->GetTypeface();
@@ -57,7 +60,7 @@ EText3DExtensionResult UText3DDefaultFormatStyleExtension::PreRendererUpdate(con
 		DefaultFontStyle->SetFont(FontInfo);
 
 		TextStyleSet = MakeShared<FSlateStyleSet>(TEXT("Text3DRichTextStyle"));
-		TextStyleSet->Set(FName(TEXT("Default")), *DefaultFontStyle);
+		TextStyleSet->Set(FName(TEXT("default")), *DefaultFontStyle);
 		for (const UText3DFormatStyleBase* FormatStyle : FormatStyles)
 		{
 			if (FormatStyle && !FormatStyle->GetStyleName().IsNone())

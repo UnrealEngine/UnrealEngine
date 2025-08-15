@@ -91,6 +91,10 @@ void UText3DDynamicMeshRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePar
 			{
 				AppendGlyphMesh(MeshEditor, InIndex, InCharacter->GetGlyphIndex(), CachedGlyph->DynamicMesh);
 			}
+			else
+			{
+				ClearGlyphMesh(MeshEditor, InIndex);
+			}
 		});
 
 		RefreshBounds();

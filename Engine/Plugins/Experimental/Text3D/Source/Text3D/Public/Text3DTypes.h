@@ -292,6 +292,17 @@ struct FText3DCachedMesh
 
 namespace UE::Text3D
 {
+	namespace Priority
+	{
+		static constexpr uint16 Template = 0;
+		static constexpr uint16 Geometry = 1;
+		static constexpr uint16 Style = 2;
+		static constexpr uint16 Layout = 3;
+		static constexpr uint16 Effect = 4;
+		static constexpr uint16 Material = 5;
+		static constexpr uint16 Rendering = 6;
+	}
+
 	namespace Metrics
 	{
 		/** Original value to match size across different Text3D version */

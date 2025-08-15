@@ -32,7 +32,11 @@ protected:
     virtual EText3DExtensionResult PostRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters) override;
     //~ End UText3DExtensionBase
 
-	UPROPERTY(EditInstanceOnly, Instanced, Category="Style", meta=(AllowPrivateAccess="true"))
+	/**
+	 * Define your styles and use them in text like this <MyStyle>...</>,
+	 * the text between start and end tag will have this style applied
+	 */
+	UPROPERTY(EditInstanceOnly, Instanced, Category="Style", NoClear, meta=(AllowPrivateAccess="true"))
 	TSet<TObjectPtr<UText3DFormatStyleBase>> FormatStyles;
 
 private:

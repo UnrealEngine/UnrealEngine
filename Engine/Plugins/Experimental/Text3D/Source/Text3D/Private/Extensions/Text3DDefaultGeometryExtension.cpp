@@ -62,7 +62,7 @@ void UText3DDefaultGeometryExtension::SetPivotVAlignment(EText3DVerticalTextAlig
 	}
 
 	// Only one supported for now
-	if (PivotVAlignment != EText3DVerticalTextAlignment::Bottom)
+	if (InPivot != EText3DVerticalTextAlignment::Bottom)
 	{
 		return;
 	}

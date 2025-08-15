@@ -175,7 +175,7 @@ void UText3DStaticMeshesRenderer::OnDestroy()
 			MeshComponent->DestroyComponent();
 		}
 	}
-	CharacterMeshes.Reset();
+	CharacterMeshesPool.Reset();
 
 	if (TextRoot)
 	{

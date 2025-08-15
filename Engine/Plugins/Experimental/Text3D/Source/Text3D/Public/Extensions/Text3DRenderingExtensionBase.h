@@ -14,7 +14,7 @@ class UText3DRenderingExtensionBase : public UText3DExtensionBase
 
 public:
 	UText3DRenderingExtensionBase()
-		: UText3DExtensionBase(/** Priority */4)
+		: UText3DExtensionBase(UE::Text3D::Priority::Rendering)
 	{}
 
 	virtual bool GetTextCastShadow() const

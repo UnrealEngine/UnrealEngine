@@ -48,7 +48,6 @@ void FText3DShapedGlyphText::CalculateWidth()
         TArray<FShapedGlyphEntry> CurrentWord;
         float LineWidth = 0.0f;
         float CurrentWordLength = 0.0f;
-    	float MaxFontHeight = 0.0f;
     	float MaxFontAscender = 0.0f;
     	float MaxFontDescender = 0.0f;
 
@@ -70,10 +69,11 @@ void FText3DShapedGlyphText::CalculateWidth()
 				&& CurrentWordLength != LineWidth)  // and the line is not just a single word that we can't break
     		{
     			CurrentLine->Width = LineWidth - CurrentWordLength;
-    			CurrentLine->MaxFontHeight = MaxFontHeight;
+    			CurrentLine->MaxFontHeight = MaxFontAscender + MaxFontDescender;
     			CurrentLine->MaxFontAscender = MaxFontAscender;
     			CurrentLine->MaxFontDescender = MaxFontDescender;
-    			MaxFontHeight = 0.0f;
+
+    			// Reset
     			MaxFontAscender = 0.0f;
     			MaxFontDescender = 0.0f;
 
@@ -89,9 +89,12 @@ void FText3DShapedGlyphText::CalculateWidth()
 			{
 #if WITH_FREETYPE
 				const FT_Face Face = FontFaces[Index]->GetFace();
-				MaxFontHeight = FMath::Max(MaxFontHeight, Face->size->metrics.height * UE::Text3D::Metrics::FontSizeInverse);
-				MaxFontAscender = FMath::Max(MaxFontAscender, Face->size->metrics.ascender * UE::Text3D::Metrics::FontSizeInverse);
-				MaxFontDescender = FMath::Max(MaxFontDescender, Face->size->metrics.descender * UE::Text3D::Metrics::FontSizeInverse);
+
+				const float Ascender = FMath::Max(0.0f, Face->size->metrics.ascender * UE::Text3D::Metrics::FontSizeInverse);
+				const float Descender = FMath::Max(0.0f, -Face->size->metrics.descender * UE::Text3D::Metrics::FontSizeInverse);
+
+				MaxFontAscender  = FMath::Max(MaxFontAscender,  Ascender);
+				MaxFontDescender = FMath::Max(MaxFontDescender, Descender);
 #endif
 			}
 
@@ -131,7 +134,7 @@ void FText3DShapedGlyphText::CalculateWidth()
         }
 
         CurrentLine->Width = LineWidth;
-    	CurrentLine->MaxFontHeight = MaxFontHeight;
+    	CurrentLine->MaxFontHeight = MaxFontAscender + MaxFontDescender;
     	CurrentLine->MaxFontAscender = MaxFontAscender;
     	CurrentLine->MaxFontDescender = MaxFontDescender;
     }

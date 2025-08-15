@@ -15,10 +15,6 @@ class UText3DCharacterExtensionBase : public UText3DExtensionBase
 	GENERATED_BODY()
 
 public:
-	UText3DCharacterExtensionBase()
-		: UText3DExtensionBase(0)
-	{}
-
 	/** Get the amount of character */
 	virtual uint16 GetCharacterCount() const
 	{

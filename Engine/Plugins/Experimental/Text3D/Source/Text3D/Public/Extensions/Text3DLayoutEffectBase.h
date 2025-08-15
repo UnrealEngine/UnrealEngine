@@ -13,6 +13,6 @@ class UText3DLayoutEffectBase : public UText3DEffectExtensionBase
 
 public:
 	UText3DLayoutEffectBase()
-		: UText3DEffectExtensionBase(/** Priority */3)
+		: UText3DEffectExtensionBase(UE::Text3D::Priority::Effect)
 	{}
 };
