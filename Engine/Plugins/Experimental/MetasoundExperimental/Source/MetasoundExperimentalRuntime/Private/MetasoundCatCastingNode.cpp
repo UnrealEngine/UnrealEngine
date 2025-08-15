@@ -156,10 +156,10 @@ namespace Metasound
 				FNodeClassName{ "Experimental", "CatCastingOperator", "" },
 				1, // Major version
 				0, // Minor version
-				LOCTEXT("CatCastingNodeName", "CAT Casting Node"),	
-				LOCTEXT("CatCastingNodeNameDescription", "A Node that allows Casting to CATs"),	
+				METASOUND_LOCTEXT("CatCastingNodeName", "CAT Casting Node"),	
+				METASOUND_LOCTEXT("CatCastingNodeNameDescription", "A Node that allows Casting to CATs"),	
 				TEXT("UE"), // Author
-				LOCTEXT("ExampleConfigurablePromptIfMissing", "Enable the MetaSoundExperimental Plugin"), // Prompt if missing
+				METASOUND_LOCTEXT("ExampleConfigurablePromptIfMissing", "Enable the MetaSoundExperimental Plugin"), // Prompt if missing
 				GetDefaultInterface(),
 				{}
 			};

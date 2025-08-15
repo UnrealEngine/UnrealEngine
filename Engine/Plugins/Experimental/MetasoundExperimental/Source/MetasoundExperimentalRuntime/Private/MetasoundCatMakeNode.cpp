@@ -34,11 +34,9 @@ namespace Metasound
 		FInputDataVertex MakeInputDataVertex(const int32 InIndex, const FName InName, const FString& InFriendlyName)
 		{
 			const FName InputName = MakeInputVertexName(InIndex);
-#if WITH_EDITOR
-			const FText InputDisplayName = FText::Format(LOCTEXT("In_DisplayName", "{0}"), FText::FromString(InName.ToString()));
-#else
-			const FText InputDisplayName = FText::GetEmpty();
-#endif
+
+			const FText InputDisplayName = METASOUND_LOCTEXT_FORMAT("In_DisplayName", "{0}", FText::FromString(InName.ToString()));
+
 			return TInputDataVertex<FAudioBuffer>{InputName, FDataVertexMetadata{FText::FromString(*InFriendlyName), InputDisplayName}};
 		}
 		
@@ -189,10 +187,10 @@ namespace Metasound
 				FNodeClassName{ "Experimental", "CatMakeOperator", "" },
 				1, // Major version
 				0, // Minor version
-				LOCTEXT("CatMakeNodeName", "CAT Make Node"),	
-				LOCTEXT("CatMakeNodeNameDescription", "A Node that builds CATs"),	
+				METASOUND_LOCTEXT("CatMakeNodeName", "CAT Make Node"),	
+				METASOUND_LOCTEXT("CatMakeNodeNameDescription", "A Node that builds CATs"),	
 				TEXT("UE"), // Author
-				LOCTEXT("ExampleConfigurablePromptIfMissing", "Enable the MetaSoundExperimental Plugin"), // Prompt if missing
+				METASOUND_LOCTEXT("ExampleConfigurablePromptIfMissing", "Enable the MetaSoundExperimental Plugin"), // Prompt if missing
 				GetDefaultInterface(),
 				{}
 			};

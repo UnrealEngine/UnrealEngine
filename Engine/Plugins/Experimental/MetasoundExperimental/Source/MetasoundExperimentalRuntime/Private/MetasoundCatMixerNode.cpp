@@ -60,22 +60,14 @@ namespace Metasound
 		static FInputDataVertex MakeInputCatVertex(const int32 InIndex, const FName InName, const FString& InFriendlyName)
 		{
 			const FName InputName = MakeCatInputVertexName(InIndex);
-#if WITH_EDITOR
-			const FText InputDisplayName = FText::Format(LOCTEXT("In_DisplayName", "{0}"), FText::FromString(FString::Printf(TEXT("%s %d"), *InName.ToString(), InIndex)));
-#else
-			const FText InputDisplayName = FText::GetEmpty();
-#endif
+			const FText InputDisplayName = METASOUND_LOCTEXT_FORMAT("In_DisplayName", "{0}", FText::FromString(FString::Printf(TEXT("%s %d"), *InName.ToString(), InIndex)));
 			return TInputDataVertex<FChannelAgnosticType>{InputName, FDataVertexMetadata{FText::FromString(*InFriendlyName), InputDisplayName}};
 		}
 
 		static FInputDataVertex MakeInputGainVertex(const int32 InIndex, const FName InName, const FString& InFriendlyName)
 		{
 			const FName InputName = MakeGainInputVertexName(InIndex);
-#if WITH_EDITOR
-			const FText InputDisplayName = FText::Format(LOCTEXT("In_DisplayName", "{0}"), FText::FromString(FString::Printf(TEXT("%s %d"), *InName.ToString(), InIndex)));
-#else
-			const FText InputDisplayName = FText::GetEmpty();
-#endif
+			const FText InputDisplayName = METASOUND_LOCTEXT_FORMAT("In_DisplayName", "{0}", FText::FromString(FString::Printf(TEXT("%s %d"), *InName.ToString(), InIndex)));
 			return TInputDataVertex<float>{InputName, FDataVertexMetadata{ FText::FromString(*InFriendlyName), InputDisplayName }, 1.0f};
 		}
 

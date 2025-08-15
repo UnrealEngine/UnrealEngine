@@ -23,11 +23,7 @@ namespace Metasound::Experimental
 	namespace ExampleNodeConfigurationPrivate
 	{
 		const FLazyName InputBaseName{"In"};
-#if WITH_EDITOR
-		const FText InputTooltip = LOCTEXT("In_ToolTip", "A trigger");
-#else
-		const FText InputTooltip = FText::GetEmpty();
-#endif
+		const FText InputTooltip = METASOUND_LOCTEXT("In_ToolTip", "A trigger");
 
 		FName MakeInputVertexName(int32 InIndex)
 		{
@@ -39,20 +35,12 @@ namespace Metasound::Experimental
 		FInputDataVertex MakeInputDataVertex(int32 InIndex)
 		{
 			FName InputName = MakeInputVertexName(InIndex);
-#if WITH_EDITOR
-			const FText InputDisplayName = FText::Format(LOCTEXT("In_DisplayName", "In {0}"), InIndex);
-#else
-			const FText InputDisplayName = FText::GetEmpty();
-#endif
+			const FText InputDisplayName = METASOUND_LOCTEXT_FORMAT("In_DisplayName", "In {0}", InIndex);
 			return TInputDataVertex<FTrigger>{InputName, FDataVertexMetadata{InputTooltip, InputDisplayName}};
 		}
 
 		FLazyName OutputBaseName{"Out"};
-#if WITH_EDITOR
-		const FText OutputTooltip = LOCTEXT("Out_ToolTip", "A trigger");
-#else
-		const FText OutputTooltip = FText::GetEmpty();
-#endif
+		const FText OutputTooltip = METASOUND_LOCTEXT("Out_ToolTip", "A trigger");
 
 		FName MakeOutputVertexName(int32 OutOutdex)
 		{
@@ -64,11 +52,7 @@ namespace Metasound::Experimental
 		FOutputDataVertex MakeOutputDataVertex(int32 OutOutdex)
 		{
 			FName OutputName = MakeOutputVertexName(OutOutdex);
-#if WITH_EDITOR
-			const FText OutputDisplayName = FText::Format(LOCTEXT("Out_DisplayName", "Out {0}"), OutOutdex);
-#else
-			const FText OutputDisplayName = FText::GetEmpty();
-#endif
+			const FText OutputDisplayName = METASOUND_LOCTEXT_FORMAT("Out_DisplayName", "Out {0}", OutOutdex);
 			return TOutputDataVertex<FTrigger>{OutputName, FDataVertexMetadata{OutputTooltip, OutputDisplayName}};
 		}
 
@@ -199,10 +183,10 @@ namespace Metasound::Experimental
 				FNodeClassName{ "Experimental", "ConfigurableOperator", "" },
 				1, // Major version
 				0, // Minor version
-				LOCTEXT("ExampleConfigurableNodeName", "A Configurable Node"),	
-				LOCTEXT("ExampleConfigurableNodeDescription", "A Node which shows how to make a configurable node for yourself."),	
+				METASOUND_LOCTEXT("ExampleConfigurableNodeName", "A Configurable Node"),	
+				METASOUND_LOCTEXT("ExampleConfigurableNodeDescription", "A Node which shows how to make a configurable node for yourself."),	
 				TEXT("UE"), // Author
-				LOCTEXT("ExampleConfigurablePromptIfMissing", "Enable the MetaSoundExperimental Plugin"), // Prompt if missing
+				METASOUND_LOCTEXT("ExampleConfigurablePromptIfMissing", "Enable the MetaSoundExperimental Plugin"), // Prompt if missing
 				ExampleNodeConfigurationPrivate::GetVertexInterface(1 /* default num inputs */, 1 /* default num outputs */),
 				{}
 			};
@@ -329,10 +313,10 @@ namespace Metasound::Experimental
 				FNodeClassName{ "Experimental", "WidgetConfigurableOperator", "" },
 				1, // Major version
 				0, // Minor version
-				LOCTEXT("WidgetExampleConfigurableNodeName", "A Widget Configurable Node"),
-				LOCTEXT("WidgetExampleConfigurableNodeDescription", "A Node which shows how to make a configurable node with a custom details customization for yourself."),
+				METASOUND_LOCTEXT("WidgetExampleConfigurableNodeName", "A Widget Configurable Node"),
+				METASOUND_LOCTEXT("WidgetExampleConfigurableNodeDescription", "A Node which shows how to make a configurable node with a custom details customization for yourself."),
 				TEXT("UE"), // Author
-				LOCTEXT("WidgetExampleConfigurablePromptIfMissing", "Enable the MetaSoundExperimental Plugin"), // Prompt if missing
+				METASOUND_LOCTEXT("WidgetExampleConfigurablePromptIfMissing", "Enable the MetaSoundExperimental Plugin"), // Prompt if missing
 				GetVertexInterface(),
 				{}
 			};
