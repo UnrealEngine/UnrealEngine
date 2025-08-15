@@ -226,6 +226,7 @@ private:
 										FString&& ErrorReason,
 										FIoBuffer&& Chunk);
 	void							NotifyInstallProgress(FRequest& Request);
+	void							DestroyRequest(FRequest& Request);
 	void							CompleteInstallRequest(FRequest& Request);
 	void							CompletePurgeRequest(FRequest& Request);
 	void							CompleteDefragRequest(FRequest& Request);

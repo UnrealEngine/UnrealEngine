@@ -8,6 +8,22 @@
 template <typename T, uint16 SlabSize = 4096>
 class TSingleThreadedSlabAllocator
 {
+private:
+	struct FSlab;
+
+	struct FElement
+	{
+		TTypeCompatibleBytes<T> Data;
+		FSlab* Slab = nullptr;
+	};
+
+	struct FSlab
+	{
+		uint16 Allocated = 0;
+		uint16 Freed = 0;
+		FElement Elements[SlabSize];
+	};
+
 public:
 	TSingleThreadedSlabAllocator()
 	{
@@ -31,22 +47,6 @@ public:
 		Ptr->~T();
 		Free(Ptr);
 	}
-
-private:
-	struct FSlab;
-
-	struct FElement
-	{
-		TTypeCompatibleBytes<T> Data;
-		FSlab* Slab = nullptr;
-	};
-
-	struct FSlab
-	{
-		uint16 Allocated = 0;
-		uint16 Freed = 0;
-		FElement Elements[SlabSize];
-	};
 
 	T* Alloc()
 	{
@@ -74,5 +74,6 @@ private:
 		}
 	}
 
+private:
 	FSlab* CurrentSlab = nullptr;
 };

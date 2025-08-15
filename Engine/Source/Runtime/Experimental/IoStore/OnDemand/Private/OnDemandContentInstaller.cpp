@@ -1018,6 +1018,15 @@ void FOnDemandContentInstaller::NotifyInstallProgress(FRequest& Request)
 	}
 }
 
+void FOnDemandContentInstaller::DestroyRequest(FRequest& Request)
+{
+	// Call destructor outside the lock to avoid double locking
+	Request.~FRequest();
+
+	UE::TUniqueLock Lock(Mutex);
+	RequestAllocator.Free(&Request);
+}
+
 void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 {
 	using namespace UE::IoStore::Private;
@@ -1111,10 +1120,7 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 	if (!InstallRequest.OnCompleted)
 	{
 		InstallRequest.Request->Status.store(FinalRequestStatus);
-		{
-			UE::TUniqueLock Lock(Mutex);
-			RequestAllocator.Destroy(&Request);
-		}
+		DestroyRequest(Request);
 		return;
 	}
 
@@ -1134,10 +1140,7 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 				ensure(InstallRequest.bNotifyingProgressOnGameThread == false);
 				OnCompleted(MoveTemp(InstallResult));
 				InstallRequest.Request->Status.store(FinalRequestStatus);
-				{
-					UE::TUniqueLock Lock(Mutex);
-					RequestAllocator.Destroy(&Request);
-				}
+				DestroyRequest(Request);
 			});
 	}
 	else
@@ -1145,10 +1148,7 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 		FOnDemandInstallCompleted OnCompleted = MoveTemp(InstallRequest.OnCompleted);
 		OnCompleted(MoveTemp(InstallResult));
 		InstallRequest.Request->Status.store(FinalRequestStatus);
-		{
-			UE::TUniqueLock Lock(Mutex);
-			RequestAllocator.Destroy(&Request);
-		}
+		DestroyRequest(Request);
 	}
 }
 
@@ -1173,8 +1173,8 @@ void FOnDemandContentInstaller::CompletePurgeRequest(FRequest& Request)
 		{
 			CurrentRequest = nullptr;
 		}
-		RequestAllocator.Destroy(&Request);
 	}
+	DestroyRequest(Request);
 
 	TryExecuteNextRequest();
 
@@ -1219,10 +1219,10 @@ void FOnDemandContentInstaller::CompleteDefragRequest(FRequest& Request)
 		{
 			CurrentRequest = nullptr;
 		}
-		RequestAllocator.Destroy(&Request);
 	}
+	DestroyRequest(Request);
 
-	TryExecuteNextRequest();	
+	TryExecuteNextRequest();
 
 	if (!OnCompleted)
 	{
@@ -1262,8 +1262,8 @@ void FOnDemandContentInstaller::CompleteVerifyRequest(FRequest& Request)
 		{
 			CurrentRequest = nullptr;
 		}
-		RequestAllocator.Destroy(&Request);
 	}
+	DestroyRequest(Request);
 
 	if (!OnCompleted)
 	{
@@ -1291,8 +1291,8 @@ void FOnDemandContentInstaller::CompleteFlushLastAccessRequest(FRequest& Request
 		{
 			CurrentRequest = nullptr;
 		}
-		RequestAllocator.Destroy(&Request);
 	}
+	DestroyRequest(Request);
 
 	if (!OnCompleted)
 	{
