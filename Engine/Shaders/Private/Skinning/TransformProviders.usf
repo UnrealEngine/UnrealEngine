@@ -4,12 +4,7 @@
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Private/SceneData.ush"
 #include "/Engine/Private/BoneTransform.ush"
-
-struct FPrimitiveTransforms
-{
-	float3x4 Current;
-	float3x4 Previous;
-};
+#include "SkinningDataDecode.ush"
 
 struct FTransformBlockHeader
 {
@@ -30,18 +25,16 @@ void RefPoseProviderCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupInd
 	const FTransformBlockHeader BlockHeader = HeaderBuffer[GlobalBlockIndex];
 	if (LocalTransformIndex < BlockHeader.BlockTransformCount)
 	{
-		const uint TransformOffset = BlockHeader.BlockTransformOffset + (LocalTransformIndex * (uint)sizeof(FPrimitiveTransforms));
-
-		float3x4 Identity;
-		Identity[0] = float4(1.0f, 0.0f, 0.0f, 0.0f);
-		Identity[1] = float4(0.0f, 1.0f, 0.0f, 0.0f);
-		Identity[2] = float4(0.0f, 0.0f, 1.0f, 0.0f);
+		const float4x3 Identity =
+		{
+			float3(1.0f, 0.0f, 0.0f),
+			float3(0.0f, 1.0f, 0.0f),
+			float3(0.0f, 0.0f, 1.0f),
+			float3(0.0f, 0.0f, 0.0f)
+		};
 
 		// Every primitive has 2 transforms (current 3x4 and previous 3x4 packed together)
-		FPrimitiveTransforms Transforms;
-		Transforms.Current  = Identity;
-		Transforms.Previous = Identity;
-
-		TransformBuffer.Store<FPrimitiveTransforms>(TransformOffset, Transforms);
+		StoreCompressedBoneTransform(TransformBuffer, BlockHeader.BlockTransformOffset, LocalTransformIndex * 2, Identity);
+		StoreCompressedBoneTransform(TransformBuffer, BlockHeader.BlockTransformOffset, LocalTransformIndex * 2 + 1, Identity);
 	}
 }

@@ -21,6 +21,7 @@ void FInstancedSkinnedMeshSceneProxyDesc::InitializeFromInstancedSkinnedMeshComp
 #endif
 
 	AnimBankItems = InComponent->AnimBankItems;
+	bAnimBankEnabled = InComponent->bAnimBankEnabled;
 	bAllowAlwaysVisible = true;
 
 	InstanceDataSceneProxy = InComponent->GetInstanceDataSceneProxy();

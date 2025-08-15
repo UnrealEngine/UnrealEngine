@@ -97,6 +97,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Animation, meta = (ShowOnlyInnerProperties))
 	TArray<struct FAnimBankItem> AnimBankItems;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Animation)
+	bool bAnimBankEnabled = false;
+
 	UPROPERTY()
 	FBox PrimitiveBoundsOverride;
 

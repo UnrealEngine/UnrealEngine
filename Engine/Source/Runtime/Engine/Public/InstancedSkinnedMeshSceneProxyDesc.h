@@ -28,4 +28,5 @@ struct FInstancedSkinnedMeshSceneProxyDesc : public FSkinnedMeshSceneProxyDesc
 #endif
 
 	TArrayView<const struct FAnimBankItem> AnimBankItems;
+	uint8 bAnimBankEnabled : 1 = false;
 };
