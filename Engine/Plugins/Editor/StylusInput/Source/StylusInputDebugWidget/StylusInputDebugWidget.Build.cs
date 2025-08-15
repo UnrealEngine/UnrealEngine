@@ -7,16 +7,15 @@ namespace UnrealBuildTool.Rules
 		public StylusInputDebugWidget(ReadOnlyTargetRules Target) : base(Target)
 		{
 			PrivateDependencyModuleNames.AddRange(
-				new string[]
-				{
+				[
 					"Core",
 					"Engine",
 					"Slate",
 					"SlateCore",
 					"StylusInput",
 					"UnrealEd",
-					"WorkspaceMenuStructure",
-				}
+					"WorkspaceMenuStructure"
+				]
 			);
 		}
 	}

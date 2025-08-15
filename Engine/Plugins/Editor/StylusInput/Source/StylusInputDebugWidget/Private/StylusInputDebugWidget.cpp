@@ -3,6 +3,7 @@
 #include "StylusInputDebugWidget.h"
 
 #include <StylusInput.h>
+#include <StylusInputInterface.h>
 #include <StylusInputTabletContext.h>
 #include <Framework/Application/SlateApplication.h>
 #include <Framework/MultiBox/MultiBoxBuilder.h>
