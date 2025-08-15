@@ -6484,6 +6484,8 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 	FParse::Value(CommandLine, TEXT("-DeviceProfile="), OverrideDeviceProfileName);
 
 	bIncrementallyModifiedDiagnostics = FParse::Param(CommandLine, TEXT("CookIncrementallyModifiedDiagnostics"));
+
+	bCookingDLCBaseGamePlugin = FParse::Param(CommandLine, TEXT("CookingDLCBaseGamePlugin"));
 }
 
 void UCookOnTheFlyServer::ParseCookFilters()
@@ -6768,6 +6770,11 @@ UE::Cook::ECookingDLC UCookOnTheFlyServer::GetCookingDLC()
 {
 	using namespace UE::Cook;
 	return IsCookingDLC() ? ECookingDLC::Yes : ECookingDLC::No;
+}
+
+bool UCookOnTheFlyServer::ExperimentalDoNotUse_IsCookingDLCBaseGamePlugin()
+{
+	return IsCookingDLC() && bCookingDLCBaseGamePlugin;
 }
 
 FString UCookOnTheFlyServer::GetDLCName()

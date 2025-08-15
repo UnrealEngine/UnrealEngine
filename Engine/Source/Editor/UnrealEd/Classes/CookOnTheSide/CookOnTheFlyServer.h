@@ -693,6 +693,7 @@ public:
 	UNREALED_API virtual TArray<UE::Cook::FInstigator> GetInstigatorChain(FName PackageName) override;
 	UNREALED_API virtual UE::Cook::ECookType GetCookType() override;
 	UNREALED_API virtual UE::Cook::ECookingDLC GetCookingDLC() override;
+	UNREALED_API virtual bool ExperimentalDoNotUse_IsCookingDLCBaseGamePlugin() override;
 	UNREALED_API virtual FString GetDLCName() override;
 	UNREALED_API virtual UE::Cook::EProcessType GetProcessType() override;
 	UNREALED_API virtual UE::Cook::ECookValidationOptions GetCookValidationOptions() override;
@@ -1649,6 +1650,12 @@ private:
 	bool bSkipSave = false;
 	/** Whether cooked packages should store extra data to debug indeterminism. */
 	bool bDeterminismDebug = false;
+	/**
+	 * True (on CookWorkers and CookDirector) if and only if commandline requested CookingDLCBaseGamePlugin. Only used during DLCCooks,
+	 * and exposed to system-specific code to e.g. do different validation based on whether the DLC will be welded into the base game or
+	 * released separately.
+	 */
+	bool bCookingDLCBaseGamePlugin = false;
 	/** Timers for tracking how long we have been busy, to manage retries and warnings of deadlock */
 	double SaveBusyStartTimeSeconds = MAX_flt;
 	double SaveBusyRetryTimeSeconds = MAX_flt;
