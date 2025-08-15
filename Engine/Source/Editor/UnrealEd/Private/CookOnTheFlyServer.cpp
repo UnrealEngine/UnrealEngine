@@ -6484,6 +6484,7 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 	FParse::Value(CommandLine, TEXT("-DeviceProfile="), OverrideDeviceProfileName);
 
 	bIncrementallyModifiedDiagnostics = FParse::Param(CommandLine, TEXT("CookIncrementallyModifiedDiagnostics"));
+	bWriteIncrementallyModifiedDiagnosticsToLogs = FParse::Param(CommandLine, TEXT("WriteCookIncrementallyModifiedDiagnosticsToLogs"));
 
 	bCookingDLCBaseGamePlugin = FParse::Param(FCommandLine::Get(), TEXT("CookingDLCBaseGamePlugin"));
 }
@@ -10113,7 +10114,14 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 
 		if (IncrementallyModifiedDiagnostics)
 		{
-			IncrementallyModifiedDiagnostics->WriteToFile(MetaDataDirectory);
+			if (bWriteIncrementallyModifiedDiagnosticsToLogs)
+			{
+				IncrementallyModifiedDiagnostics->WriteToLogs();
+			}
+			else
+			{
+				IncrementallyModifiedDiagnostics->WriteToFile(MetaDataDirectory);
+			}
 		}
 	}
 

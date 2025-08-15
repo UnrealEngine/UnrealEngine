@@ -68,7 +68,8 @@ class FIncrementallyModifiedDiagnostics
 {
 public:
 	void AddPackage(FIncrementallyModifiedContext& Context);
-	void WriteToFile(FStringView OutputDirectory);
+	void WriteToFile(FStringView OutputDirectory) const;
+	void WriteToLogs() const;
 
 private:
 	/** The saved diagnostic data about each reported modified Package. */
@@ -82,6 +83,10 @@ private:
 	};
 
 	TArray<FPackageData> PackageDatas;
+
+	void SortPackageData(TMap<FTopLevelAssetPath, TArray<const FPackageData*>>& OutPackagesPerClass) const;
+	void CreateModifiedCookedPackageContent(const TMap<FTopLevelAssetPath, TArray<const FPackageData*>>& PackagesPerClass, TArray<FString>& OutLines) const;
+	void CreateModifiedEditorPackageContent(const TMap<FTopLevelAssetPath, TArray<const FPackageData*>>& PackagesPerClass, TArray<FString>& OutLines) const;
 };
 
 } // namespace UE::Cook
