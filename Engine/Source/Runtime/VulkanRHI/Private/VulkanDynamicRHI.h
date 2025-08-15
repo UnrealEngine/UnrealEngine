@@ -15,16 +15,13 @@ class FVulkanDevice;
 class FVulkanUniformBuffer;
 class FVulkanViewport;
 class FVulkanPayload;
+class FVulkanSemaphore;
 class FVulkanTexture;
 class IHeadMountedDisplayVulkanExtensions;
 class FVulkanThread;
 struct FRHITransientHeapAllocation;
 struct FVulkanPlatformCommandList;
 
-namespace VulkanRHI
-{
-	class FSemaphore;
-};
 
 struct FOptionalVulkanInstanceExtensions
 {
@@ -368,7 +365,7 @@ protected:
 	FVulkanThread* SubmissionThread = nullptr;
 	FCriticalSection InterruptCS;
 	FVulkanThread* InterruptThread = nullptr;
-	VulkanRHI::FSemaphore* CPUTimelineSemaphore = nullptr;  // used to wake up interrupt thread from CPU
+	FVulkanSemaphore* CPUTimelineSemaphore = nullptr;  // used to wake up interrupt thread from CPU
 	std::atomic<uint64> CPUTimelineSemaphoreValue = 1;
 	TQueue<FVulkanPlatformCommandList*, EQueueMode::Mpsc> PendingPayloadsForSubmission;
 	TMap<VkSemaphore, FBinarySemaphoreSignalInfo> SignaledSemaphores;

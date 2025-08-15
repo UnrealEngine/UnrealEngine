@@ -13,6 +13,7 @@ class FVulkanDynamicRHI;
 class FVulkanSwapChain;
 class FVulkanQueue;
 class FVulkanViewport;
+class FVulkanSemaphore;
 
 namespace VulkanRHI
 {
@@ -116,7 +117,7 @@ protected:
 
 	// NUM_BUFFERS don't have to match exactly as the driver can require a minimum number larger than NUM_BUFFERS. Provide some slack
 	TArray<TRefCountPtr<FVulkanTexture>, TInlineAllocator<NUM_BUFFERS*2>> BackBufferImages;
-	TArray<VulkanRHI::FSemaphore*, TInlineAllocator<NUM_BUFFERS*2>> RenderingDoneSemaphores;
+	TArray<FVulkanSemaphore*, TInlineAllocator<NUM_BUFFERS*2>> RenderingDoneSemaphores;
 	TIndirectArray<FVulkanView, TInlineAllocator<NUM_BUFFERS*2>> TextureViews;
 	TRefCountPtr<FVulkanBackBuffer> RHIBackBuffer;
 
@@ -139,7 +140,7 @@ protected:
 	int8 LockToVsync;
 
 	// Just a pointer, not owned by this class
-	VulkanRHI::FSemaphore* AcquiredSemaphore;
+	FVulkanSemaphore* AcquiredSemaphore;
 
 	FCustomPresentRHIRef CustomPresent;
 

@@ -10,6 +10,7 @@
 #include "VulkanRHIPrivate.h"
 #include "VulkanGPUProfiler.h"
 #include "VulkanSubmission.h"
+#include "VulkanSynchronization.h"
 
 class FVulkanDevice;
 class FVulkanDynamicRHI;
@@ -99,11 +100,11 @@ public:
 		return *Payload.CommandBuffers.Last();
 	}
 
-	void AddWaitSemaphore(VkPipelineStageFlags InWaitFlags, VulkanRHI::FSemaphore* InWaitSemaphore)
+	void AddWaitSemaphore(VkPipelineStageFlags InWaitFlags, FVulkanSemaphore* InWaitSemaphore)
 	{
-		AddWaitSemaphores(InWaitFlags, MakeArrayView<VulkanRHI::FSemaphore*>(&InWaitSemaphore, 1));
+		AddWaitSemaphores(InWaitFlags, MakeArrayView<FVulkanSemaphore*>(&InWaitSemaphore, 1));
 	}
-	void AddWaitSemaphores(VkPipelineStageFlags InWaitFlags, TArrayView<VulkanRHI::FSemaphore*> InWaitSemaphores)
+	void AddWaitSemaphores(VkPipelineStageFlags InWaitFlags, TArrayView<FVulkanSemaphore*> InWaitSemaphores)
 	{
 		if (InWaitSemaphores.Num())
 		{
@@ -120,11 +121,11 @@ public:
 		}
 	}
 
-	void AddSignalSemaphore(VulkanRHI::FSemaphore* InSignalSemaphore)
+	void AddSignalSemaphore(FVulkanSemaphore* InSignalSemaphore)
 	{
-		AddSignalSemaphores(MakeArrayView<VulkanRHI::FSemaphore*>(&InSignalSemaphore, 1));
+		AddSignalSemaphores(MakeArrayView<FVulkanSemaphore*>(&InSignalSemaphore, 1));
 	}
-	void AddSignalSemaphores(TArrayView<VulkanRHI::FSemaphore*> InSignalSemaphores)
+	void AddSignalSemaphores(TArrayView<FVulkanSemaphore*> InSignalSemaphores)
 	{
 		if (InSignalSemaphores.Num())
 		{

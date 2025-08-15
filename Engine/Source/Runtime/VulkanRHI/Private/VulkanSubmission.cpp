@@ -19,14 +19,14 @@ extern CORE_API bool GIsGPUCrashed;
 
 FVulkanPayload::~FVulkanPayload()
 {
-	for (VulkanRHI::FSemaphore* Semaphore : WaitSemaphores)
+	for (FVulkanSemaphore* Semaphore : WaitSemaphores)
 	{
 		Semaphore->Release();
 	}
 
 	if (Fence)
 	{
-		Fence->GetOwner()->ReleaseFence(Fence);
+		Fence->GetOwner().ReleaseFence(Fence);
 	}
 }
 
@@ -142,7 +142,7 @@ void FVulkanDynamicRHI::InitializeSubmissionPipe()
 	{
 		if (CVarVulkanUseInterruptThread.GetValueOnAnyThread())
 		{
-			CPUTimelineSemaphore = new VulkanRHI::FSemaphore(*Device, VulkanRHI::EVulkanSemaphoreFlags::Timeline | VulkanRHI::EVulkanSemaphoreFlags::ImmediateDeletion, CPUTimelineSemaphoreValue++);
+			CPUTimelineSemaphore = new FVulkanSemaphore(*Device, EVulkanSemaphoreFlags::Timeline | EVulkanSemaphoreFlags::ImmediateDeletion, CPUTimelineSemaphoreValue++);
 			InterruptThread = new FVulkanThread(TEXT("RHIInterruptThread"), TPri_Highest, this, &FVulkanDynamicRHI::WaitAndProcessInterruptQueue);
 		}
 
@@ -401,11 +401,11 @@ bool FVulkanDynamicRHI::WaitAndProcessInterruptQueue()
 			// Figure out if we wait on Fences or TimelineSemaphores
 			if (NextPayloads[0]->Fence)
 			{
-				VulkanRHI::FFence* Fences[NumQueues];
+				FVulkanFence* Fences[NumQueues];
 				int32 NumFences = 0;
 				for (uint32 Index = 0; Index < NumSyncs; ++Index)
 				{
-					VulkanRHI::FFence* Fence = NextPayloads[Index]->Fence;
+					FVulkanFence* Fence = NextPayloads[Index]->Fence;
 					checkf(Fence, TEXT("Payloads should all use the same types of syncs!"));
 					if (!Fence->IsSignaled())
 					{
@@ -416,7 +416,7 @@ bool FVulkanDynamicRHI::WaitAndProcessInterruptQueue()
 				// if one of these fences is already signaled, then that guarantees progress (no wait necessary on this pass)
 				if (NumFences == NumSyncs)
 				{
-					Device->GetFenceManager().WaitForAnyFence(MakeArrayView<VulkanRHI::FFence*>(Fences, NumFences), Timeout);
+					Device->GetFenceManager().WaitForAnyFence(MakeArrayView<FVulkanFence*>(Fences, NumFences), Timeout);
 				}
 			}
 			else

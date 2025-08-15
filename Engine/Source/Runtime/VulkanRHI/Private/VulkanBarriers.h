@@ -4,8 +4,8 @@
 
 #include "Containers/Array.h"
 #include "RHIPipeline.h"
-#include "VulkanMemory.h"
 #include "VulkanResources.h"
+#include "VulkanSynchronization.h"
 #include "VulkanThirdParty.h"
 
 class FVulkanCommandBuffer;
@@ -39,7 +39,7 @@ struct FVulkanPipelineBarrier
 struct FVulkanTransitionData
 {
 	ERHIPipeline SrcPipelines, DstPipelines;
-	VulkanRHI::FSemaphore* Semaphore = nullptr;  // used for cross queue
+	FVulkanSemaphore* Semaphore = nullptr;  // used for cross queue
 	VkEvent EventHandle = VK_NULL_HANDLE;  // used for split barriers
 	TArray<FRHITransitionInfo> TransitionInfos;
 };

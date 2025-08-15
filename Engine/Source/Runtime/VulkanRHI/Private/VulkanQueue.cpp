@@ -72,8 +72,8 @@ FVulkanQueue::FVulkanQueue(FVulkanDevice& InDevice, uint32 InFamilyIndex, EVulka
 	if (bUseTimelineSemaphores)
 	{
 		// Use ImmediateDeletion for the timeline since it's deleted after the deferrered deletion queue
-		const VulkanRHI::EVulkanSemaphoreFlags SemaphoreFlags = VulkanRHI::EVulkanSemaphoreFlags::Timeline | VulkanRHI::EVulkanSemaphoreFlags::ImmediateDeletion;
-		TimelineSempahore = new VulkanRHI::FSemaphore(InDevice, SemaphoreFlags, CompletedTimelineSemaphoreValue);
+		const EVulkanSemaphoreFlags SemaphoreFlags = EVulkanSemaphoreFlags::Timeline | EVulkanSemaphoreFlags::ImmediateDeletion;
+		TimelineSempahore = new FVulkanSemaphore(InDevice, SemaphoreFlags, CompletedTimelineSemaphoreValue);
 		TimelineSempahore->AddRef();
 	}
 }
@@ -143,7 +143,7 @@ void FVulkanQueue::BindSparseResources(FVulkanPayload& Payload)
 	{
 		TArray<VkSemaphore> SemaphoreHandles;
 		SemaphoreHandles.Reserve(Payload.WaitSemaphores.Num());
-		for (VulkanRHI::FSemaphore* Semaphore : Payload.WaitSemaphores)
+		for (FVulkanSemaphore* Semaphore : Payload.WaitSemaphores)
 		{
 			SemaphoreHandles.Add(Semaphore->GetHandle());
 		}
@@ -171,8 +171,8 @@ int32 FVulkanQueue::SubmitQueuedPayloads(TMap<VkSemaphore, FBinarySemaphoreSigna
 {
 	auto CanBeProcessed = [&SignaledSemas, &Device=Device](FVulkanPayload* Payload)
 	{
-		const TArray<VulkanRHI::FSemaphore*>& WaitSemas = Payload->WaitSemaphores;
-		for (VulkanRHI::FSemaphore* WaitSema : WaitSemas)
+		const TArray<FVulkanSemaphore*>& WaitSemas = Payload->WaitSemaphores;
+		for (FVulkanSemaphore* WaitSema : WaitSemas)
 		{
 			const VkSemaphore SemaphoreHandle = WaitSema->GetHandle();
 			if (!WaitSema->IsExternallySignaled() && !SignaledSemas.Contains(SemaphoreHandle))
@@ -184,7 +184,7 @@ int32 FVulkanQueue::SubmitQueuedPayloads(TMap<VkSemaphore, FBinarySemaphoreSigna
 #if RHI_NEW_GPU_PROFILER
 		// Find the maximum timeline value to wait on for each queue
 		uint64 MaxTimelineWaitValue[(int32)EVulkanQueueType::Count] = {};
-		for (VulkanRHI::FSemaphore* WaitSema : WaitSemas)
+		for (FVulkanSemaphore* WaitSema : WaitSemas)
 		{
 			if (!WaitSema->IsExternallySignaled())
 			{
@@ -211,7 +211,7 @@ int32 FVulkanQueue::SubmitQueuedPayloads(TMap<VkSemaphore, FBinarySemaphoreSigna
 #endif
 
 		// We can only remove them from the list if they are all present
-		for (VulkanRHI::FSemaphore* WaitSema : WaitSemas)
+		for (FVulkanSemaphore* WaitSema : WaitSemas)
 		{
 			if (!WaitSema->IsExternallySignaled())
 			{
@@ -345,7 +345,7 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TMap<VkS
 		if (Payload->WaitSemaphores.Num())
 		{
 			const int32 FirstSempahoreIndex = SemaphoreStorage.Num();
-			for (VulkanRHI::FSemaphore* Semaphore : Payload->WaitSemaphores)
+			for (FVulkanSemaphore* Semaphore : Payload->WaitSemaphores)
 			{
 				SemaphoreStorage.Add(Semaphore->GetHandle());
 			}
@@ -378,7 +378,7 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TMap<VkS
 		if (Payload->SignalSemaphores.Num())
 		{
 			const int32 FirstSempahoreIndex = SemaphoreStorage.Num();
-			for (VulkanRHI::FSemaphore* Semaphore : Payload->SignalSemaphores)
+			for (FVulkanSemaphore* Semaphore : Payload->SignalSemaphores)
 			{
 				SemaphoreStorage.Add(Semaphore->GetHandle());
 				SignaledSemas.Add(Semaphore->GetHandle(), { NextTimelineSemaphoreValue, QueueType });
@@ -447,7 +447,7 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TMap<VkS
 }
 
 
-void FVulkanQueue::Submit(TArrayView<VkSubmitInfo> InSubmitInfos, VulkanRHI::FFence* Fence)
+void FVulkanQueue::Submit(TArrayView<VkSubmitInfo> InSubmitInfos, FVulkanFence* Fence)
 {
 	SCOPE_CYCLE_COUNTER(STAT_VulkanQueueSubmit);
 

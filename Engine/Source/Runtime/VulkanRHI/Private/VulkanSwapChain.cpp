@@ -595,7 +595,7 @@ FVulkanSwapChain::FVulkanSwapChain(VkInstance InInstance, FVulkanDevice& InDevic
 
 #if VULKAN_USE_IMAGE_ACQUIRE_FENCES
 	ImageAcquiredFences.AddUninitialized(NumSwapChainImages);
-	VulkanRHI::FFenceManager& FenceMgr = Device.GetFenceManager();
+	FVulkanFenceManager& FenceMgr = Device.GetFenceManager();
 	for (uint32 BufferIndex = 0; BufferIndex < NumSwapChainImages; ++BufferIndex)
 	{
 		ImageAcquiredFences[BufferIndex] = Device.GetFenceManager().AllocateFence(true);
@@ -604,7 +604,7 @@ FVulkanSwapChain::FVulkanSwapChain(VkInstance InInstance, FVulkanDevice& InDevic
 	ImageAcquiredSemaphore.AddUninitialized(NumSwapChainImages);
 	for (uint32 BufferIndex = 0; BufferIndex < NumSwapChainImages; ++BufferIndex)
 	{
-		ImageAcquiredSemaphore[BufferIndex] = new VulkanRHI::FSemaphore(Device, VulkanRHI::EVulkanSemaphoreFlags::ExternallySignaled);
+		ImageAcquiredSemaphore[BufferIndex] = new FVulkanSemaphore(Device, EVulkanSemaphoreFlags::ExternallySignaled);
 		ImageAcquiredSemaphore[BufferIndex]->AddRef();
 	}
 
@@ -632,7 +632,7 @@ void FVulkanSwapChain::Destroy(FVulkanSwapChainRecreateInfo* RecreateInfo)
 	SwapChain = VK_NULL_HANDLE;
 
 #if VULKAN_USE_IMAGE_ACQUIRE_FENCES
-	VulkanRHI::FFenceManager& FenceMgr = Device.GetFenceManager();
+	FVulkanFenceManager& FenceMgr = Device.GetFenceManager();
 	for (int32 Index = 0; Index < ImageAcquiredFences.Num(); ++Index)
 	{
 		FenceMgr.ReleaseFence(ImageAcquiredFences[Index]);
@@ -653,7 +653,7 @@ void FVulkanSwapChain::Destroy(FVulkanSwapChainRecreateInfo* RecreateInfo)
 	Surface = VK_NULL_HANDLE;
 }
 
-int32 FVulkanSwapChain::AcquireImageIndex(VulkanRHI::FSemaphore** OutSemaphore)
+int32 FVulkanSwapChain::AcquireImageIndex(FVulkanSemaphore** OutSemaphore)
 {
 	check(CurrentImageIndex == -1);
 
@@ -667,7 +667,7 @@ int32 FVulkanSwapChain::AcquireImageIndex(VulkanRHI::FSemaphore** OutSemaphore)
 	// If we have not called present for any of the swapchain images, it will cause a crash/hang
 	checkf(!(NumAcquireCalls == ImageAcquiredSemaphore.Num() - 1 && NumPresentCalls == 0), TEXT("vkAcquireNextImageKHR will fail as no images have been presented before acquiring all of them"));
 #if VULKAN_USE_IMAGE_ACQUIRE_FENCES
-	VulkanRHI::FFenceManager& FenceMgr = Device.GetFenceManager();
+	FVulkanFenceManager& FenceMgr = Device.GetFenceManager();
 	FenceMgr.ResetFence(ImageAcquiredFences[SemaphoreIndex]);
 	const VkFence AcquiredFence = ImageAcquiredFences[SemaphoreIndex]->GetHandle();
 #else
@@ -789,7 +789,7 @@ void FVulkanSwapChain::RenderThreadPacing()
 	}
 }
 
-FVulkanSwapChain::EStatus FVulkanSwapChain::Present(FVulkanQueue* PresentQueue, VulkanRHI::FSemaphore* BackBufferRenderingDoneSemaphore)
+FVulkanSwapChain::EStatus FVulkanSwapChain::Present(FVulkanQueue* PresentQueue, FVulkanSemaphore* BackBufferRenderingDoneSemaphore)
 {
 	check(CurrentImageIndex != -1);
 

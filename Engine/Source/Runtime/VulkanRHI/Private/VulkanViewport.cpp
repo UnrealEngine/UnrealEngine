@@ -442,7 +442,7 @@ void FVulkanViewport::CreateSwapchain(FVulkanCommandListContext& Context, FVulka
 			{
 				for (int32 Index = 0, NumBuffers = RenderingDoneSemaphores.Num(); Index < NumBuffers; ++Index)
 				{
-					RenderingDoneSemaphores[Index] = new VulkanRHI::FSemaphore(Device);
+					RenderingDoneSemaphores[Index] = new FVulkanSemaphore(Device);
 					RenderingDoneSemaphores[Index]->AddRef();
 				}
 			}

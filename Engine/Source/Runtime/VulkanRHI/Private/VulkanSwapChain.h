@@ -11,17 +11,13 @@
 #include "VulkanThirdParty.h"
 
 class FVulkanDevice;
+class FVulkanFence;
 class FVulkanQueue;
+class FVulkanSemaphore;
 class FVulkanTexture;
 class FVulkanView;
 enum EPixelFormat : uint8;
 
-
-namespace VulkanRHI
-{
-	class FFence;
-	class FSemaphore;
-}
 
 struct FVulkanSwapChainRecreateInfo
 {
@@ -45,7 +41,7 @@ public:
 		OutOfDate = -1,
 		SurfaceLost = -2,
 	};
-	EStatus Present(FVulkanQueue* PresentQueue, VulkanRHI::FSemaphore* BackBufferRenderingDoneSemaphore);
+	EStatus Present(FVulkanQueue* PresentQueue, FVulkanSemaphore* BackBufferRenderingDoneSemaphore);
 
 	void RenderThreadPacing();
 	inline int8 DoesLockToVsync() { return LockToVsync; }
@@ -77,15 +73,15 @@ protected:
 	double NextPresentTargetTime = 0;
 
 	VkInstance Instance;
-	TArray<VulkanRHI::FSemaphore*> ImageAcquiredSemaphore;
+	TArray<FVulkanSemaphore*> ImageAcquiredSemaphore;
 #if VULKAN_USE_IMAGE_ACQUIRE_FENCES
-	TArray<VulkanRHI::FFence*> ImageAcquiredFences;
+	TArray<FVulkanFence*> ImageAcquiredFences;
 #endif
 	int8 LockToVsync;
 
 	uint32 PresentID = 0;
 
-	int32 AcquireImageIndex(VulkanRHI::FSemaphore** OutSemaphore);
+	int32 AcquireImageIndex(FVulkanSemaphore** OutSemaphore);
 
 
 	friend class FVulkanViewport;

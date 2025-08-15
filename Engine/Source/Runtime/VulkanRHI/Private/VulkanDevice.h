@@ -7,6 +7,7 @@
 #pragma once
 
 #include "VulkanMemory.h"
+#include "VulkanSynchronization.h"
 #include "VulkanResources.h"
 #include "VulkanQueue.h"
 #include "VulkanQuery.h"
@@ -25,6 +26,7 @@ class FVulkanRenderPassManager;
 class FVulkanRayTracingCompactionRequestHandler;
 class FVulkanRayTracingPipelineLibraryCache;
 struct FVulkanParallelRenderPassInfo;
+class FVulkanFenceManager;
 
 #define VULKAN_USE_DEBUG_NAMES 1
 #if VULKAN_USE_DEBUG_NAMES
@@ -456,7 +458,7 @@ public:
 		return StagingManager;
 	}
 
-	VulkanRHI::FFenceManager& GetFenceManager()
+	FVulkanFenceManager& GetFenceManager()
 	{
 		return FenceManager;
 	}
@@ -626,7 +628,7 @@ private:
 
 	VulkanRHI::FStagingManager StagingManager;
 
-	VulkanRHI::FFenceManager FenceManager;
+	FVulkanFenceManager FenceManager;
 
 	VulkanRHI::FTempBlockAllocator* TempBlockAllocator = nullptr;
 

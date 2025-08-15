@@ -11,10 +11,12 @@
 
 class FVulkanDevice;
 class FVulkanDynamicRHI;
+class FVulkanFence;
 class FVulkanPendingGfxState;
 class FVulkanPendingComputeState;
 class FVulkanQueue;
 class FVulkanSwapChain;
+class FVulkanSemaphore;
 class FVulkanTiming;
 class FVulkanDescriptorPoolSetContainer;
 
@@ -63,16 +65,16 @@ protected:
 
 	FVulkanQueue& Queue;
 	TArray<VkPipelineStageFlags> WaitFlags;  // flags that match 1:1 with WaitSemaphores
-	TArray<VulkanRHI::FSemaphore*> WaitSemaphores; // wait before command buffers
+	TArray<FVulkanSemaphore*> WaitSemaphores; // wait before command buffers
 	TArray<FVulkanCommandBuffer*> CommandBuffers;
-	TArray<VulkanRHI::FSemaphore*> SignalSemaphores; // signaled after command buffers
+	TArray<FVulkanSemaphore*> SignalSemaphores; // signaled after command buffers
 
 	// Signaled when the payload has been submitted to the GPU queue
 	TArray<FGraphEventRef> SubmissionEvents;
 
 	// For internal completion tracking of the payload
 	uint64 TimelineSemaphoreValue = 0;
-	VulkanRHI::FFence* Fence = nullptr;
+	FVulkanFence* Fence = nullptr;
 
 	// Used to sync other CPU work to payload completion
 	TArray<FVulkanSyncPointRef> SyncPoints;

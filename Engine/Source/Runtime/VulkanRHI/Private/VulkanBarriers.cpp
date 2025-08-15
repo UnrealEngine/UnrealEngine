@@ -659,7 +659,7 @@ void FVulkanDynamicRHI::RHICreateTransition(FRHITransition* Transition, const FR
 
 	if ((SrcPipelines != DstPipelines) && !EnumHasAnyFlags(CreateInfo.Flags, ERHITransitionCreateFlags::NoFence))
 	{
-		Data->Semaphore = new VulkanRHI::FSemaphore(*Device);
+		Data->Semaphore = new FVulkanSemaphore(*Device);
 	}
 
 	// If we're staying on the same queue, use split barriers if they are permitted and supported

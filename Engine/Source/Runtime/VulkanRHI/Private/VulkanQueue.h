@@ -88,7 +88,7 @@ public:
 		return SupportedAccess;
 	}
 
-	const VulkanRHI::FSemaphore* GetTimelineSemaphore() const
+	const FVulkanSemaphore* GetTimelineSemaphore() const
 	{
 		return TimelineSempahore;
 	}
@@ -123,7 +123,7 @@ public:
 
 private:
 	void SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TMap<VkSemaphore, FBinarySemaphoreSignalInfo>& InOutSignaledSemas);
-	void Submit(TArrayView<VkSubmitInfo> InSubmitInfos, VulkanRHI::FFence* Fence);
+	void Submit(TArrayView<VkSubmitInfo> InSubmitInfos, FVulkanFence* Fence);
 
 	void BindSparseResources(FVulkanPayload& Payload);
 
@@ -146,7 +146,7 @@ private:
 	TStaticArray<TArray<FVulkanCommandBufferPool*>, (int32)EVulkanCommandBufferType::Count> CommandBufferPools;
 
 	const bool bUseTimelineSemaphores;
-	VulkanRHI::FSemaphore* TimelineSempahore = nullptr;
+	FVulkanSemaphore* TimelineSempahore = nullptr;
 	uint64 NextTimelineSemaphoreValue = 1;
 	uint64 CompletedTimelineSemaphoreValue = 0;
 

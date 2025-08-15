@@ -8,6 +8,7 @@
 
 #include "Containers/Map.h"
 #include "Misc/ScopeRWLock.h"
+#include "Templates/RefCounting.h"
 #include "VulkanConfiguration.h"
 #include "VulkanThirdParty.h"
 
@@ -169,45 +170,6 @@ namespace VulkanRHI
 		Buffer,
 	};
 
-
-	// Custom ref counting
-	class FRefCount
-	{
-	public:
-		FRefCount() {}
-		virtual ~FRefCount()
-		{
-			check(NumRefs.GetValue() == 0);
-		}
-
-		inline uint32 AddRef()
-		{
-			int32 NewValue = NumRefs.Increment();
-			check(NewValue > 0);
-			return (uint32)NewValue;
-		}
-
-		inline uint32 Release()
-		{
-			int32 NewValue = NumRefs.Decrement();
-			if (NewValue == 0)
-			{
-				delete this;
-			}
-			check(NewValue >= 0);
-			return (uint32)NewValue;
-		}
-
-		inline uint32 GetRefCount() const
-		{
-			int32 Value = NumRefs.GetValue();
-			check(Value >= 0);
-			return (uint32)Value;
-		}
-
-	private:
-		FThreadSafeCounter NumRefs;
-	};
 
 	// An Allocation off a Device Heap. Lowest level of allocations and bounded by VkPhysicalDeviceLimits::maxMemoryAllocationCount.
 	class FDeviceMemoryAllocation
@@ -911,7 +873,7 @@ namespace VulkanRHI
 		void ProcessPendingUBFrees(bool bForce);
 	};
 
-	class FStagingBuffer : public FRefCount
+	class FStagingBuffer : public FThreadSafeRefCountedObject
 	{
 	public:
 		FStagingBuffer(FVulkanDevice* InDevice);
@@ -994,95 +956,6 @@ namespace VulkanRHI
 		FVulkanDevice* Device;
 	};
 
-	class FFence
-	{
-	public:
-		FFence(FVulkanDevice* InDevice, FFenceManager* InOwner, bool bCreateSignaled);
-
-		inline VkFence GetHandle() const
-		{
-			return Handle;
-		}
-
-		inline bool IsSignaled() const
-		{
-			return State == EState::Signaled;
-		}
-
-		FFenceManager* GetOwner()
-		{
-			return Owner;
-		}
-
-	protected:
-		VkFence Handle;
-
-		enum class EState
-		{
-			// Initial state
-			NotReady,
-
-			// After GPU processed it
-			Signaled,
-		};
-
-		EState State;
-
-		FFenceManager* Owner;
-
-		// Only owner can delete!
-		~FFence();
-		friend class FFenceManager;
-	};
-
-	class FFenceManager
-	{
-	public:
-		FFenceManager()
-			: Device(nullptr)
-		{
-		}
-		~FFenceManager();
-
-		void Init(FVulkanDevice* InDevice);
-		void Deinit();
-
-		FFence* AllocateFence(bool bCreateSignaled = false);
-
-		inline bool IsFenceSignaled(FFence* Fence)
-		{
-			if (Fence->IsSignaled())
-			{
-				return true;
-			}
-
-			return CheckFenceState(Fence);
-		}
-
-		// Returns false if it timed out
-		bool WaitForAnyFence(TArrayView<FFence*> Fences, uint64 TimeInNanoseconds);
-		bool WaitForFence(FFence* Fence, uint64 TimeInNanoseconds);
-
-		void ResetFence(FFence* Fence);
-
-		// Sets it to nullptr
-		void ReleaseFence(FFence*& Fence);
-
-		// Sets it to nullptr
-		void WaitAndReleaseFence(FFence*& Fence, uint64 TimeInNanoseconds);
-
-	protected:
-		FVulkanDevice* Device;
-		FCriticalSection FenceLock;
-		TArray<FFence*> FreeFences;
-		TArray<FFence*> UsedFences;
-
-		// Returns true if signaled
-		bool CheckFenceState(FFence* Fence);
-
-		void DestroyFence(FFence* Fence);
-	};
-
 	// Simple temp allocation blocks used for volatile allocations
 	class FTempBlockAllocator
 	{
@@ -1130,61 +1003,8 @@ namespace VulkanRHI
 		FRWLock RWLock;
 	};
 
-	enum class EVulkanSemaphoreFlags : uint8
-	{
-		None = 0,
 
-		// Will not delete handle on destruction
-		ExternallyOwned    = 1 << 1,    
-
-		// Inform submission pipeline that the signal will not come from a payload (acquired image semaphore for example)
-		ExternallySignaled = 1 << 2,
-
-		// Create a timeline semaphore (must be supported)
-		Timeline           = 1 << 3,
-
-		// Will not be queued for deferred deletion
-		ImmediateDeletion  = 1 << 4
-	};
-	ENUM_CLASS_FLAGS(EVulkanSemaphoreFlags);
-
-	class FSemaphore : public FRefCount
-	{
-	public:
-		UE_API FSemaphore(FVulkanDevice& InDevice, EVulkanSemaphoreFlags InFlags=EVulkanSemaphoreFlags::None, uint64 InInitialTimelineValue=0);
-		UE_API FSemaphore(FVulkanDevice& InDevice, const VkSemaphore& InExternalSemaphore);
-		UE_API virtual ~FSemaphore();
-
-		VkSemaphore GetHandle() const
-		{
-			return SemaphoreHandle;
-		}
-
-		bool IsExternallyOwned() const
-		{
-			return EnumHasAnyFlags(Flags, EVulkanSemaphoreFlags::ExternallyOwned);
-		}
-
-		bool IsExternallySignaled() const
-		{
-			return EnumHasAnyFlags(Flags, EVulkanSemaphoreFlags::ExternallySignaled);
-		}
-
-		bool IsTimeline() const
-		{
-			return EnumHasAnyFlags(Flags, EVulkanSemaphoreFlags::Timeline);
-		}
-
-		UE_API uint64 GetTimelineSemaphoreValue();
-		UE_API bool WaitForTimelineSemaphoreValue(uint64 Value, uint64 Timeout);
-
-	private:
-		FVulkanDevice& Device;
-		VkSemaphore SemaphoreHandle;
-		const EVulkanSemaphoreFlags Flags;
-	};
 }
-
 
 #if VULKAN_CUSTOM_MEMORY_MANAGER_ENABLED
 struct FVulkanCustomMemManager

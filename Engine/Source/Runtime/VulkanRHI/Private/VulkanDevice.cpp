@@ -231,6 +231,7 @@ FVulkanDevice::FVulkanDevice(FVulkanDynamicRHI* InRHI, VkPhysicalDevice InGpu)
 	: Device(VK_NULL_HANDLE)
 	, MemoryManager(*this)
 	, DeferredDeletionQueue(*this)
+	, FenceManager(*this)
 	, Gpu(InGpu)
 	, ImmediateContext(nullptr)
 	, PipelineStateCache(nullptr)
@@ -1345,8 +1346,6 @@ void FVulkanDevice::InitGPU()
 	DeviceMemoryManager.Init(this);
 
 	MemoryManager.Init();
-
-	FenceManager.Init(this);
 
 	StagingManager.Init(this);
 
