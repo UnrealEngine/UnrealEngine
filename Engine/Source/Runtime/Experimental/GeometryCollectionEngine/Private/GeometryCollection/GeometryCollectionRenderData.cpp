@@ -125,7 +125,7 @@ void FGeometryCollectionMeshResources::Serialize(FArchive& Ar)
 
 void FGeometryCollectionMeshDescription::Serialize(FArchive& Ar)
 {
-	Ar << NumVertices << NumTriangles << Sections << SectionsNoInternal;
+	Ar << NumVertices << NumTriangles << PreSkinnedBounds << Sections << SectionsNoInternal;
 	
 	// need subsection data on cooked builds when using ray tracing
 	// to be able to build one BLAS per subsection
@@ -633,6 +633,9 @@ void CreateMeshData(FGeometryCollection& InCollection, FGeometryCollectionBuiltM
 	OutRenderData.MeshDescription.Sections = MoveTemp(SectionData.Sections);
 	OutRenderData.MeshDescription.SectionsNoInternal = MoveTemp(SectionData.SectionsNoInternal);
 	OutRenderData.MeshDescription.SubSections = MoveTemp(SectionData.SubSections);
+
+	// Calculate bounds.
+	OutRenderData.MeshDescription.PreSkinnedBounds = BuildPreSkinnedBounds(InCollection);
 }
 
 void CreateNaniteData(FGeometryCollectionBuiltMeshData&& InMeshData, FGeometryCollectionRenderData& OutRenderData)
@@ -693,8 +696,6 @@ TUniquePtr<FGeometryCollectionRenderData> FGeometryCollectionRenderData::Create(
 		{
 			CreateNaniteData(MoveTemp(MeshBuildData), *RenderData.Get());
 		}
-
-		RenderData->PreSkinnedBounds = BuildPreSkinnedBounds(InCollection);
 	}
 
 	return RenderData;
@@ -771,8 +772,6 @@ void FGeometryCollectionRenderData::Serialize(FArchive& Ar, UGeometryCollection&
 	{
 		ClearNaniteResources(NaniteResourcesPtr);
 	}
-
-	Ar << PreSkinnedBounds;
 }
 
 void FGeometryCollectionRenderData::InitResources(UGeometryCollection const& Owner)
