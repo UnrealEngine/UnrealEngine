@@ -931,11 +931,24 @@ namespace UnrealBuildTool
 				}
 
 				// There is no special action for this file.. let's look for an action that has this exact file as input and use that (for example ispc files)
-				LinkedAction? Action = Actions.Find(x => x.PrerequisiteItems.Contains(SourceFile));
+				IEnumerable<LinkedAction> prereqActions = Actions.Where(x => x.PrerequisiteItems.Contains(SourceFile));
 
-				if (Action != null)
+				if (prereqActions.Any())
 				{
-					ProducedItems.AddRange(Action.ProducedItems);
+					// Hack to get PVS working with -SingleFile
+					LinkedAction? pvsFinalizeAction = Actions.FirstOrDefault(x => x.CommandDescription == "Process PVS-Studio Results");
+					if (pvsFinalizeAction != null)
+					{
+						prereqActions = prereqActions.Except([pvsFinalizeAction]);
+						IExternalAction? newPvsFinalizeAction = PVSToolChain.SingleFileFinalizeOutput(pvsFinalizeAction, prereqActions);
+						if (newPvsFinalizeAction != null)
+						{
+							Actions.Add(new LinkedAction(newPvsFinalizeAction, Target));
+							ProducedItems.AddRange(newPvsFinalizeAction.ProducedItems);
+						}
+					}
+
+					ProducedItems.AddRange(prereqActions.SelectMany(x => x.ProducedItems));
 				}
 				else if (!BuildConfiguration.bIgnoreInvalidFiles)
 				{
