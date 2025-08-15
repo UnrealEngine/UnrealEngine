@@ -7,21 +7,21 @@
 #include "PCapWorkflowRuntimeFunctionLibrary.generated.h"
 
 /**
- * Function for Performance Capture worfklow, enabling read-only access to Retargeter properties.
- * Intended for querying retargeters for calculation of dynamic prop constraints. 
+ * Function Library for Performance Capture Workflow, enabling read-only access to Retargeter properties.
+ * Intended for querying retargeters when calculating dynamic prop constraints. 
  */
 UCLASS()
 class PERFORMANCECAPTUREWORKFLOWRUNTIME_API UPCapWorkflowRuntimeFunctionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 	/**
-	 * Get the source IK rig from a IKRetargeter asset.
+	 * Get the source IK rig from an IKRetargeter asset.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Performance Capture|Runtime")
 	static const UIKRigDefinition* GetSourceRig(const UIKRetargeter* InRetargetAsset);
 
 	/**
-	 * Get the target IK rig from a IKRetargeter asset.
+	 * Get the target IK rig from an IKRetargeter asset.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Performance Capture|Runtime")
 	static const UIKRigDefinition* GetTargetRig(const UIKRetargeter* InRetargetAsset);

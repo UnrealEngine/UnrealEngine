@@ -48,11 +48,11 @@ public:
 	UPROPERTY(BlueprintReadOnly, EditDefaultsOnly, Config, NoClear, Category="Actors", DisplayName= "Default Performer Mesh")
 	TSoftObjectPtr<USkeletalMesh> DefaultPerformerSkelMesh;
 
-	/** Skeletal Mesh Actor classes that are explicitly allowed for use with Mocap Manager. */
+	/** Skeletal Mesh Actor classes that are explicitly to be used as Characters with Mocap Manager. These skeletal mesh actors must contain a retarget component*/
 	UPROPERTY(BlueprintReadOnly, EditDefaultsOnly, Config, NoClear, Category = "Actors")
 	TArray<TSoftClassPtr<ASkeletalMeshActor>> AllowedCaptureCharacterActorClasses;
 
-	/** Skeletal Mesh Actor classes that are explicitly disallowed for use with Mocap Manager. */
+	/** Skeletal Mesh Actor classes that are explicitly disallowed for use as Characters with Mocap Manager. */
 	UPROPERTY(BlueprintReadOnly, EditDefaultsOnly, Config, NoClear, Category = "Actors")
 	TArray<TSoftClassPtr<ASkeletalMeshActor>> DisallowedCaptureCharacterActorClasses;
 
