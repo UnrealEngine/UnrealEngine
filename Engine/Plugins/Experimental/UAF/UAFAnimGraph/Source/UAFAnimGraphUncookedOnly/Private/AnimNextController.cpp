@@ -271,9 +271,9 @@ bool UAnimNextController::SetTraitPinIndex(FName InNodeName, FName InTraitInstan
 				if (RemoveTraitByName(InNodeName, InTraitInstanceName, bSetupUndoRedo, bPrintPythonCommand))
 				{
 					// Adjust indices due to pin removal
-					if (TraitPinInitialIndex > InNewPinIndex)
+					if (TraitPinInitialIndex < InNewPinIndex)
 					{
-						++InNewPinIndex;
+						--InNewPinIndex;
 					}
 					
 					// TOOO zzz : Why TraitName is a string ?

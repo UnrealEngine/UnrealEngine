@@ -264,9 +264,9 @@ namespace Private
 							{
 								TargetPinIndex = Pin->GetPinIndex();
 
-								if (ItemDropZone.IsSet() && ItemDropZone.GetValue() == EItemDropZone::AboveItem)
+								if (ItemDropZone.IsSet() && ItemDropZone.GetValue() == EItemDropZone::BelowItem)
 								{
-									TargetPinIndex = FMath::Max(0, TargetPinIndex - 1);
+									TargetPinIndex = FMath::Max(0, TargetPinIndex + 1);
 								}
 
 								if (SourcePinIndex != TargetPinIndex)
