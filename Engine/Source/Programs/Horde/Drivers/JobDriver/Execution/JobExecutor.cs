@@ -809,9 +809,7 @@ namespace JobDriver.Execution
 			int exitCode = await ExecuteAutomationToolAsync(step, workspaceDir, arguments.ToString(), useP4, logger, cancellationToken);
 			if (exitCode != 0)
 			{
-				// Disable this log line until an appropriate structured/systemtic log event can be assigned
-				// for correct grouping with other events in Build Health.
-				// logger.LogError("BuildGraph setup terminated with non-zero exit code: {ExitCode}", exitCode);
+				logger.LogError(KnownLogEvents.ExitCode, "BuildGraph setup terminated with non-zero exit code: {ExitCode}", exitCode);
 				return false;
 			}
 
@@ -1258,9 +1256,7 @@ namespace JobDriver.Execution
 			int exitCode = await ExecuteAutomationToolAsync(step, workspaceDir, arguments, useP4, logger, cancellationToken);
 			if (exitCode != 0)
 			{
-				// Disable this log line until an appropriate structured/systemtic log event can be assigned
-				// for correct grouping with other events in Build Health.
-				// logger.LogError("AutomationTool (UAT) terminated with non-zero exit code: {ExitCode}", exitCode);
+				logger.LogError(KnownLogEvents.ExitCode, "AutomationTool (UAT) terminated with non-zero exit code: {ExitCode}", exitCode);
 				return false;
 			}
 

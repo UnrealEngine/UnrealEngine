@@ -3156,5 +3156,34 @@ namespace HordeServer.Tests.Issues
 				Assert.AreEqual(new StreamId("ue5-release"), results[0].StreamId);
 			}
 		}
+
+		[TestMethod]
+		public async Task AutomationToolExitCodeTestAsync()
+		{
+			IJob job1 = CreateJob(MainStreamId, 125, "Test Build", Graph);
+			await using (TestJsonLogger logger = await CreateLoggerAsync(job1, 0, 0))
+			{
+				logger.LogError(KnownLogEvents.ExitCode, "AutomationTool (UAT) terminated with non-zero exit code: {ExitCode}", -1);
+			}
+			await UpdateCompleteStepAsync(job1, 0, 0, JobStepOutcome.Failure);
+
+			IReadOnlyList<IIssue> issues1 = await IssueCollection.FindIssuesAsync();
+			Assert.AreEqual(1, issues1.Count);
+			Assert.AreEqual("Errors in Update Version Files", issues1[0].Summary);
+
+			IJob job2 = CreateJob(MainStreamId, 170, "Cook Test", Graph);
+			await using (TestJsonLogger logger = await CreateLoggerAsync(job2, 0, 1))
+			{
+				logger.LogError(KnownLogEvents.Gauntlet_TestEvent, "Test {Name} failed", "Bar.Foo.Test");
+				logger.LogError(KnownLogEvents.ExitCode, "AutomationTool (UAT) terminated with non-zero exit code: {ExitCode}", -1);
+			}
+			await UpdateCompleteStepAsync(job2, 0, 1, JobStepOutcome.Failure);
+
+			IReadOnlyList<IIssue> issues2 = await IssueCollection.FindIssuesAsync();
+			issues2 = issues2.OrderBy(x => x.Id).ToList();
+			Assert.AreEqual(2, issues2.Count);
+			Assert.AreEqual("Errors in Update Version Files", issues2[0].Summary);
+			Assert.AreEqual("Automation test errors in Compile UnrealHeaderTool Win64", issues2[1].Summary);
+		}
 	}
 }

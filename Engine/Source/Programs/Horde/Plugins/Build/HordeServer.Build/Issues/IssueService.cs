@@ -754,13 +754,37 @@ namespace HordeServer.Issues
 			}
 			handlers.SortBy(x => -x.Priority);
 
-			// Create all the issue definitions by passing each log event to the handlers in order until one attaches it to an issue
+			// General events which have no significant context
+			HashSet<EventId> generalEvents = new HashSet<EventId> { KnownLogEvents.ExitCode };
+
+			// Generate internal issue events from log anchors
 			List<ILogAnchor> stepAnchors = await log.GetAnchorsAsync(cancellationToken: cancellationToken);
+			List<IssueEventInternal> issueEvents = new List<IssueEventInternal>();
+
+			bool found = false;
 			foreach (ILogAnchor stepAnchor in stepAnchors)
 			{
 				ILogEventData stepEventData = await stepAnchor.GetDataAsync(cancellationToken);
 
-				IssueEventInternal issueEvent = new IssueEventInternal(stepAnchor, stepEventData);
+				bool general = stepEventData.EventId.HasValue && generalEvents.Contains(stepEventData.EventId.Value);
+
+				// Remove any general events after specific events, as these generate noise in those cases
+				if (found && general)
+				{
+					continue;
+				}
+
+				if (!found && !general)
+				{
+					found = true;
+				}
+
+				issueEvents.Add(new IssueEventInternal(stepAnchor, stepEventData));
+			}			
+
+			// Create all the issue definitions by passing each log event to the handlers in order until one attaches it to an issue
+			foreach (IssueEventInternal issueEvent in issueEvents)
+			{
 				foreach (IssueHandler handler in handlers)
 				{
 					if (handler.HandleEvent(issueEvent))
@@ -769,7 +793,7 @@ namespace HordeServer.Issues
 					}
 				}
 			}
-
+			
 			// Gather all the issue event groups
 			List<IssueEventGroup> issues = new List<IssueEventGroup>();
 			foreach (IssueHandler handler in handlers)
