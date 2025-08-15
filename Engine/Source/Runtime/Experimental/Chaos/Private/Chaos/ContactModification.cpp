@@ -513,6 +513,12 @@ namespace Chaos
 		return Constraint->GetImplicit(ParticleIdx);
 	}
 
+	bool FContactPairModifier::GetIsCCD() const
+	{
+		return Constraint->GetCCDEnabled() && Constraint->GetCCDSweepEnabled();
+	}
+
+
 	bool FContactPairModifier::IsEdgeContactPoint(int32 ContactPointIdx) const
 	{
 		const FManifoldPoint& ManifoldPoint = Constraint->GetManifoldPoint(ContactPointIdx);

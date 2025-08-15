@@ -271,6 +271,13 @@ namespace Chaos
 		CHAOS_API const FConstImplicitObjectRef GetImplicit(int32 ParticleIdx) const;
 
 		/*
+		* Whether this contact was generated from a CCD hit. Even if CCD is enabled for the bodies,
+		* the hit may be a non-CCD contact if they are moving slowly.
+		* NOTE: You can disable CCD in a MidPhase Modifier, but it is too late to do that here.
+		*/
+		CHAOS_API bool GetIsCCD() const;
+
+		/*
 		* Check to see if a contact point index is an edge contact.
 		*/
 		CHAOS_API bool IsEdgeContactPoint(int32 ContactPointIdx) const;
