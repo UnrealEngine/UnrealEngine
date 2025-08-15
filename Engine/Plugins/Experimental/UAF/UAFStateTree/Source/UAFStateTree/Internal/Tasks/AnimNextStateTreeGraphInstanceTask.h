@@ -4,6 +4,7 @@
 
 #include "AnimNextStateTreeTypes.h"
 #include "Graph/AnimNextAnimationGraph.h"
+#include <limits>
 #include "AlphaBlend.h"
 #include "Factory/AnimNextFactoryParams.h"
 #include "StructUtils/PropertyBag.h"
@@ -45,9 +46,25 @@ struct UAFSTATETREE_API FAnimNextGraphInstanceTaskInstanceData
 	UPROPERTY(EditAnywhere, Category = Animation)
 	bool bContinueTicking = true;
 
-	// Current playback ratio (debug)
+	// How early to trigger complete. Setting this allows for a blend out while the timeline is still playing.
+	UPROPERTY(EditAnywhere, Category = Animation)
+	float CompleteBlendOutTime = 0.0f;
+
+	// Current playback ratio 
 	UPROPERTY(VisibleAnywhere, Category = Animation)
 	float PlaybackRatio = 1.0f;
+
+	// Current time remaining
+	UPROPERTY(VisibleAnywhere, Category = Animation)
+	float TimeLeft = std::numeric_limits<float>::infinity();
+
+	// Current graph duration
+	UPROPERTY(VisibleAnywhere, Category = Animation)
+	float Duration = 0.0f;
+
+	// Current looping status
+	UPROPERTY(VisibleAnywhere, Category = Animation)
+	bool bIsLooping = false;
 
 #if WITH_EDITORONLY_DATA
 	bool Serialize(FArchive& Ar);

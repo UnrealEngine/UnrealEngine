@@ -34,7 +34,10 @@ struct FAnimNextStateTreeTraitContext
 	{}
 
 	bool PushAssetOntoBlendStack(TNonNullPtr<UObject> InAsset, const FAlphaBlendArgs& InBlendArguments, const FAnimNextFactoryParams& InFactoryParams) const;
-	float QueryPlaybackRatio(TNonNullPtr<UObject> InAsset) const;
+	float QueryPlaybackRatio() const;
+	float QueryTimeLeft() const;
+	float QueryDuration() const;
+	bool QueryIsLooping() const;
 	FAnimNextGraphInstance& GetGraphInstance() const;
 
 	UE::UAF::FExecutionContext& GetContext() const

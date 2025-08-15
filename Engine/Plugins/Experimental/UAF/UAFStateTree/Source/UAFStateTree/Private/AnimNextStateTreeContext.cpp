@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextStateTreeContext.h"
+
+#include <limits>
 #include "Factory/AnimGraphFactory.h"
 #include "TraitCore/NodeInstance.h"
 #include "TraitCore/TraitStackBinding.h"
@@ -35,7 +37,7 @@ bool FAnimNextStateTreeTraitContext::PushAssetOntoBlendStack(TNonNullPtr<UObject
 	return true;
 }
 
-float FAnimNextStateTreeTraitContext::QueryPlaybackRatio(TNonNullPtr<UObject> InAsset) const
+float FAnimNextStateTreeTraitContext::QueryPlaybackRatio() const
 {
 	UE::UAF::TTraitBinding<UE::UAF::ITimeline> Timeline;
 	if (Binding->GetStackInterface<UE::UAF::ITimeline>(Timeline))
@@ -44,6 +46,39 @@ float FAnimNextStateTreeTraitContext::QueryPlaybackRatio(TNonNullPtr<UObject> In
 	}
 
 	return 1.0f;
+}
+
+float FAnimNextStateTreeTraitContext::QueryTimeLeft() const
+{
+	UE::UAF::TTraitBinding<UE::UAF::ITimeline> Timeline;
+	if (Binding->GetStackInterface<UE::UAF::ITimeline>(Timeline))
+	{
+		return Timeline.GetState(*Context).GetTimeLeft();
+	}
+
+	return std::numeric_limits<float>::infinity();
+}
+
+float FAnimNextStateTreeTraitContext::QueryDuration() const
+{
+	UE::UAF::TTraitBinding<UE::UAF::ITimeline> Timeline;
+	if (Binding->GetStackInterface<UE::UAF::ITimeline>(Timeline))
+	{
+		return Timeline.GetState(*Context).GetDuration();
+	}
+
+	return 0.0f;
+}
+
+bool FAnimNextStateTreeTraitContext::QueryIsLooping() const
+{
+	UE::UAF::TTraitBinding<UE::UAF::ITimeline> Timeline;
+	if (Binding->GetStackInterface<UE::UAF::ITimeline>(Timeline))
+	{
+		return Timeline.GetState(*Context).IsLooping();
+	}
+
+	return false;
 }
 
 FAnimNextGraphInstance& FAnimNextStateTreeTraitContext::GetGraphInstance() const

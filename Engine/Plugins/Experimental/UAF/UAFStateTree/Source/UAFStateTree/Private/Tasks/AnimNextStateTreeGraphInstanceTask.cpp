@@ -111,7 +111,21 @@ EStateTreeRunStatus FAnimNextStateTreeGraphInstanceTask::Tick(FStateTreeExecutio
 	{
 		FAnimNextStateTreeTraitContext& ExecContext = Context.GetExternalData(TraitContextHandle);
 
-		InstanceData.PlaybackRatio = ExecContext.QueryPlaybackRatio(InstanceData.Asset.Get());
+		InstanceData.PlaybackRatio = ExecContext.QueryPlaybackRatio();
+		InstanceData.Duration = ExecContext.QueryDuration();
+		InstanceData.TimeLeft = ExecContext.QueryTimeLeft();
+		InstanceData.bIsLooping = ExecContext.QueryIsLooping();
+
+		// We can get a fallback timeline with duration of 0.0f during graph init / compile.
+		// Avoid finishing the task for this edge case
+		// @TODO: Later on consider making 0.0f duration invalid in timeline state.
+		if (InstanceData.Duration != 0.0f)
+		{
+			if (InstanceData.TimeLeft - InstanceData.CompleteBlendOutTime <= 0.0f && !InstanceData.bIsLooping)
+			{
+				Context.FinishTask(*this, EStateTreeFinishTaskType::Succeeded);
+			}
+		}
 
 		return EStateTreeRunStatus::Running;
 	}
