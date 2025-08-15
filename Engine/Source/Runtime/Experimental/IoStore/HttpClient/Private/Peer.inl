@@ -516,6 +516,10 @@ public:
 	};
 
 					FHttpPeer() = default;
+					FHttpPeer(FHttpPeer&& Rhs) = delete;
+					FHttpPeer(const FHttpPeer& Rhs) = delete;
+	FHttpPeer&		operator = (FHttpPeer&& Rhs);
+	FHttpPeer&		operator = (const FHttpPeer& Rhs) = delete;
 					FHttpPeer(FParams&& Params);
 	FOutcome		Handshake();
 	FTransaction*	Transact(FBuffer& Buffer);
@@ -534,6 +538,14 @@ FHttpPeer::FHttpPeer(FParams&& Params)
 	{
 		Ssl_SetupAlpn(Ssl, 1);
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FHttpPeer& FHttpPeer::operator = (FHttpPeer&& Rhs)
+{
+	FTlsPeer::operator = (MoveTemp(Rhs));
+	Swap(Proto, Rhs.Proto);
+	return *this;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
