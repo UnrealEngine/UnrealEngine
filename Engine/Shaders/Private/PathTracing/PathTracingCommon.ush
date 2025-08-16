@@ -687,7 +687,7 @@ struct FPathTracingPayload : FMinimalPayload
 	float3 WorldSmoothNormal;        // smooth normal before normal/bump is applied
 #endif
 
-	float  BSDFOpacity;              // how much should we weigh down the bsdf by? (for glass, controls the blend between solid and glass lobes)
+	float  BSDFOpacity;              // how much should we weigh down the bsdf by? (this also accounts for the probability of picking a particular lobe in multi-lobed materials)
 	float3 TransparencyColor;        // how much do we see straight through the surface?
 	uint   ShadingModelID;
 	uint   Flags;
