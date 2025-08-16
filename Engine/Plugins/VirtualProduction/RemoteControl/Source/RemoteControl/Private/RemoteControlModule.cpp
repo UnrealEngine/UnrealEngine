@@ -2037,7 +2037,10 @@ bool FRemoteControlModule::SetPresetController(const FName PresetName, class URC
 	}
 
 	bool bSuccess = VirtualProperty->DeserializeFromBackend(Backend);
-
+	if (bSuccess)
+	{
+		Preset->OnControllerModified().Broadcast(Preset, {VirtualProperty->Id});
+	}
 	return bSuccess;
 }
 
