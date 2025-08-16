@@ -22,7 +22,6 @@ private:
 	virtual void SpawnNewClass(const FString& InNewClassName) override;
 	virtual void OnNewClassSet(UBlueprintGeneratedClass* InClassToUse) override;
 	virtual void EnsureProperGeneratedClass(UClass*& InOutTargetClass) override;
-	virtual void CleanAndSanitizeClass(UBlueprintGeneratedClass* InClassToClean, UObject*& InOutOldCDO) override;
 	virtual void SaveSubObjectsFromCleanAndSanitizeClass(FSubobjectCollection& OutSubObjectsToSave, UBlueprintGeneratedClass* InClassToClean) override;
 	virtual void MergeUbergraphPagesIn(UEdGraph* InUbergraph) override;
 	virtual void OnPostCDOCompiled(const UObject::FPostCDOCompiledContext& InContext) override;

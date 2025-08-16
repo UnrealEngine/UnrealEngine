@@ -97,16 +97,6 @@ void FBlueprintCompilerContext::EnsureProperGeneratedClass(UClass*& InOutTargetC
 	}
 }
 
-void FBlueprintCompilerContext::CleanAndSanitizeClass(UBlueprintGeneratedClass* InClassToClean, UObject*& InOutOldCDO)
-{
-	FKismetCompilerContext::CleanAndSanitizeClass(InClassToClean, InOutOldCDO);
-
-	if (USceneStateGeneratedClass* GeneratedClass = Cast<USceneStateGeneratedClass>(InClassToClean))
-	{
-		GeneratedClass->Reset();
-	}
-}
-
 void FBlueprintCompilerContext::SaveSubObjectsFromCleanAndSanitizeClass(FSubobjectCollection& OutSubObjectsToSave, UBlueprintGeneratedClass* InClassToClean)
 {
 	FKismetCompilerContext::SaveSubObjectsFromCleanAndSanitizeClass(OutSubObjectsToSave, InClassToClean);

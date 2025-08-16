@@ -79,6 +79,12 @@ void USceneStateGeneratedClass::Link(FArchive& Ar, bool bInRelinkExistingPropert
 	}
 }
 
+void USceneStateGeneratedClass::PurgeClass(bool bInRecompilingOnLoad)
+{
+	Super::PurgeClass(bInRecompilingOnLoad);
+	Reset();
+}
+
 void USceneStateGeneratedClass::PostLoad()
 {
 	Super::PostLoad();

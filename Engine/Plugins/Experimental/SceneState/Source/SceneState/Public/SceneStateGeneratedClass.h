@@ -110,6 +110,7 @@ public:
 
 	//~ Begin UClass
 	SCENESTATE_API virtual void Link(FArchive& Ar, bool bInRelinkExistingProperties) override;
+	SCENESTATE_API virtual void PurgeClass(bool bInRecompilingOnLoad) override;
 	//~ End UClass
 
 	//~ Begin UObject
@@ -153,7 +154,7 @@ private:
 	SCENESTATE_API void ResolveBindings();
 
 	/** Resets all the elements that get compiled for this generated class (e.g. Tasks, State Machines, etc) */
-	SCENESTATE_API void Reset();
+	void Reset();
 
 	bool IsFullClass() const;
 
