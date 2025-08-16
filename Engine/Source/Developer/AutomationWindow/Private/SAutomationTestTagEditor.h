@@ -193,6 +193,7 @@ public:
 											.ForegroundColor(FSlateColor::UseForeground())
 											.CommitOnSuggestionSelected(true)
 											.ClearKeyboardFocusOnCommit(false)
+											.OnTextChanged(this, &SAutomationTestTagEditor::TagSuggestionBox_TextChanged)
 											.OnTextCommitted(this, &SAutomationTestTagEditor::TagSuggestionBox_SetText)
 											.HintText(LOCTEXT("EnterTagHint", "Enter tag"))
 											.OnShowingSuggestions(this, &SAutomationTestTagEditor::TagSuggestionBox_GetSuggestions)
@@ -202,8 +203,9 @@ public:
 									.Padding(FMargin(1, 0, 0, 0))
 									.VAlign(VAlign_Center)
 									[
-										SNew(SButton)
+										SAssignNew(AddButton, SButton)
 											.Text(LOCTEXT("AddTags", "Add"))
+											.IsEnabled(false)
 											.OnClicked(this, &SAutomationTestTagEditor::OnAddButtonClicked)
 									]
 							]
@@ -300,6 +302,11 @@ private:
 		{
 			AddTagToListBox(NewText.ToString());
 		}
+	}
+
+	void TagSuggestionBox_TextChanged(const FText& NewText)
+	{
+		AddButton->SetEnabled(!NewText.IsEmpty());
 	}
 
 	void TagSuggestionBox_GetSuggestions(const FString& CurrText, TArray<FString>& OutSuggestions)
@@ -430,6 +437,7 @@ private:
 
 	TSharedPtr<SSuggestionTextBox> TagSuggestionBox;
 	TSharedPtr<SAutomationTestTagListBox> TagListBox;
+	TSharedPtr<SButton> AddButton;
 	TArray<IAutomationReportPtr> TestReports;
 	FOnTestTagsSavedEvent OnTestTagsSavedEvent;
 };

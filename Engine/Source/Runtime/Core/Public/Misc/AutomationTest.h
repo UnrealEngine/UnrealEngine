@@ -1189,7 +1189,7 @@ public:
 
 
 	/**
-	 * Return the list of test tag config files affected by editing as a map of config path and FConfigFile object
+	 * Saves test tag mappings optionally invoking before / after events.
 	 */
 	CORE_API void SaveTestTagMappings(const TArray<FString>& TestFullNames, const TArray<FString>& TestFilePaths, const FBeforeTagMappingConfigSaved& BeforeConfigSaved, const FAfterTagMappingConfigSaved& AfterConfigSaved) const;
 

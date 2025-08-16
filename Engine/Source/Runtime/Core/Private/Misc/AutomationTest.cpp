@@ -1058,7 +1058,7 @@ void FAutomationTestFramework::SaveTestTagMappings(const TArray<FString>& TestFu
 	{
 		UE_LOG(LogAutomationTestFramework, Log, TEXT("Saving tags to %s."), *ConfigPath);
 		AffectedTagConfigPaths[ConfigPath].Write(ConfigPath);
-		AfterConfigSaved.ExecuteIfBound(TagsSettingsFilePath);
+		AfterConfigSaved.ExecuteIfBound(ConfigPath);
 
 	}
 }

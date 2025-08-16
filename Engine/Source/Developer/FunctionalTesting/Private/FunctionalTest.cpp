@@ -694,7 +694,6 @@ void AFunctionalTest::PostEditChangeProperty( struct FPropertyChangedEvent& Prop
 			{
 				bool bContinueEdit = true;
 				// this property will be deprected
-
 				if (EAppReturnType::Yes == FMessageDialog::Open(EAppMsgType::YesNo, FText::FromString(TEXT("Editing asset tags are being deprecated and \"Edit Test Tags\" should be used instead. Continue?"))))
 				{
 					PreviousTestTags = TestTags;
