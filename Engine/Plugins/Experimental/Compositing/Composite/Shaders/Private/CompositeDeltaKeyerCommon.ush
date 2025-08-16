@@ -5,6 +5,7 @@
 #include "/Engine/Private/ACES/ACESCommon.ush"
 #include "/Engine/Private/ColorSpace.ush"
 #include "/Engine/Private/GammaCorrectionCommon.ush"
+#include "/Engine/Private/PostProcessCommon.ush"
 
 // CIE 1931 D65 white point
 static const float3 XYZ_n = xyY_2_XYZ(float3(0.3127, 0.3290, 1.0));
@@ -159,6 +160,13 @@ float3 BlueDespillAvg(float3 Color)
 		Color.g,
 		select(Color.b > Avg, Avg, Color.b)
 	);
+}
+
+float Vignette(float2 ScreenPos, float AspectRatio, float Intensity)
+{
+	// Scale vignette to always be a circle with consistent corner intensity.
+	float2 Vignette = VignetteSpace(ScreenPos, AspectRatio);
+	return ComputeVignetteMask(Vignette, Intensity);
 }
 
 float4 GreenScreenKeyer(
