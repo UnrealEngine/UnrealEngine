@@ -84,7 +84,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.0f))
 	float DespillStrength;
 
-	/** Weight of the foreground blue channel contributing to the key matte hardness. */
+	/** Strength of the vignette removal. Used to improve plate uniformity & remove darker corners. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.0f))
 	float DevignetteStrength;
 
