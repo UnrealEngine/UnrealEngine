@@ -957,25 +957,26 @@ namespace HordeServer.Issues
 			{
 				foreach (IssueAuditLogEntry e in uniqueEntries)
 				{
-					if (e._messageTemplate != null)
+					object[]? args = e.GetArgs() ?? [];
+
+					#pragma warning disable CA2254 // Template should be a static 
+					if (e.GetLogLevel() == LogLevel.Error)
 					{
-						if (e._logLevel == LogLevel.Error)
-						{
-							auditLogger.LogError(e._messageTemplate, e._args);
-						}
-						else if (e._logLevel == LogLevel.Warning)
-						{
-							auditLogger.LogWarning(e._messageTemplate, e._args);
-						}
-						else if (e._logLevel == LogLevel.Information)
-						{
-							auditLogger.LogInformation(e._messageTemplate, e._args);
-						}
-						else
-						{
-							auditLogger.LogDebug(e._messageTemplate, e._args);
-						}
+						auditLogger.LogError(e.GetMessageTemplate(), args);
 					}
+					else if (e.GetLogLevel() == LogLevel.Warning)
+					{
+						auditLogger.LogWarning(e.GetMessageTemplate(), args);
+					}
+					else if (e.GetLogLevel() == LogLevel.Information)
+					{
+						auditLogger.LogInformation(e.GetMessageTemplate(), args);
+					}
+					else
+					{
+						auditLogger.LogDebug(e.GetMessageTemplate(), args);
+					}
+					#pragma warning restore CA2254 // Template should be a static 
 				}
 			}
 		}

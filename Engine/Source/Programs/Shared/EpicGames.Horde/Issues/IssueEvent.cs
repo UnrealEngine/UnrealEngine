@@ -179,7 +179,7 @@ namespace EpicGames.Horde.Issues
 				}
 			}
 
-			IssueAuditLogEntry entry = new IssueAuditLogEntry() { _logLevel = logLevel, _eventId = eventId, _messageTemplate = messageTemplate, _args = [.. args], _exception = exception };
+			IssueAuditLogEntry entry = new IssueAuditLogEntry(logLevel, messageTemplate ?? "", [.. args]);
 			_entries.Add(entry);
 		}
 	}
@@ -187,33 +187,49 @@ namespace EpicGames.Horde.Issues
 	/// <summary>
 	/// Buffered log entry stored in a <see cref="IssueAuditLogger"/>
 	/// </summary>
-	public struct IssueAuditLogEntry : IEquatable<IssueAuditLogEntry>
+	/// <remarks>
+	/// Constructor
+	/// </remarks>
+	public readonly struct IssueAuditLogEntry(LogLevel logLevel, string messageTemplate, object[]? args) : IEquatable<IssueAuditLogEntry>
 	{
 		/// <summary>
 		/// Severity level at which to log the entry
 		/// </summary>
-		public LogLevel _logLevel;
-
-		/// <summary>
-		/// Id assocaited with the entry
-		/// </summary>
-		public EventId _eventId;
+		private readonly LogLevel _logLevel = logLevel;
 
 		/// <summary>
 		/// Message template for structured log entry
 		/// </summary>
-		public string? _messageTemplate;
+		private readonly string _messageTemplate = messageTemplate;
 
 		/// <summary>
 		/// Arguments to be injected in the message template of the entry
 		/// </summary>
-		public object?[] _args;
-
+		private readonly object[]? _args = args;
 
 		/// <summary>
-		/// The exception related to this entry.
+		/// Log level accessor
 		/// </summary>
-		public Exception? _exception;
+		public readonly LogLevel GetLogLevel()
+		{
+			return _logLevel;
+		}
+
+		/// <summary>
+		/// Message template accessor
+		/// </summary>
+		public readonly string? GetMessageTemplate()
+		{
+			return _messageTemplate;
+		}
+
+		/// <summary>
+		/// Args accessor
+		/// </summary>
+		public readonly object[]? GetArgs()
+		{
+			return _args;
+		}
 
 		/// <summary>
 		/// Compares against another IssueAuditLogEntry object for equality
@@ -227,16 +243,27 @@ namespace EpicGames.Horde.Issues
 				return false;
 			}
 
-			if (_args.Length != otherEntry._args.Length)
+			if (_args == null && otherEntry._args == null)
+			{
+				return true;
+			}
+			else if (_args == null || otherEntry._args == null)
 			{
 				return false;
 			}
-
-			for (int i = 0; i < _args.Length; i++)
+			else
 			{
-				if (!_args[i]!.Equals(otherEntry._args[i]))
+				if (_args.Length != otherEntry._args.Length)
 				{
 					return false;
+				}
+
+				for (int i = 0; i < _args.Length; i++)
+				{
+					if (!_args[i].Equals(otherEntry._args[i]))
+					{
+						return false;
+					}
 				}
 			}
 
