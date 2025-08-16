@@ -393,6 +393,14 @@ void FIKRetargetStrideWarpingOp::OnParentReinitPropertyEdited(
 	RegenerateChainSettings(&InParentOp);
 }
 
+void FIKRetargetStrideWarpingOp::PostLoad(const FIKRigObjectVersion::Type InVersion)
+{
+	if (InVersion < FIKRigObjectVersion::AddedDebugDrawTogglePerOp)
+	{
+		Settings.bDebugDraw = Settings.bEnableDebugDraw_DEPRECATED;
+	}
+}
+
 #if WITH_EDITOR
 
 FCriticalSection FIKRetargetStrideWarpingOp::DebugDataMutex;
@@ -404,11 +412,6 @@ void FIKRetargetStrideWarpingOp::DebugDraw(
 	const double InComponentScale,
 	const FIKRetargetDebugDrawState& InEditorState) const
 {
-	if (!Settings.bEnableDebugDraw)
-	{
-		return;
-	}
-
 	FScopeLock ScopeLock(&DebugDataMutex);
 	
 	FTransform WarpingFrame = DebugStrideWarpingFrame * InComponentTransform;

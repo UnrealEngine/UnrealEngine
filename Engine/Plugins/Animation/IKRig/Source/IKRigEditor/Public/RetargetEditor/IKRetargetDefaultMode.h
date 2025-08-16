@@ -39,7 +39,7 @@ public:
 	/** END FEdMode interface */
 
 private:
-	void RenderDebugProxies(FPrimitiveDrawInterface* PDI, const FIKRetargetEditorController* Controller) const;
+	void RenderDebugProxies(FPrimitiveDrawInterface* PDI, const FIKRetargetEditorController* Controller);
 	
 	// the skeleton currently being edited
 	ERetargetSourceOrTarget SkeletonMode;

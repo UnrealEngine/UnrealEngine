@@ -62,7 +62,7 @@ void FIKRetargetDefaultMode::Render(const FSceneView* View, FViewport* Viewport,
 	RenderDebugProxies(PDI, Controller);
 }
 
-void FIKRetargetDefaultMode::RenderDebugProxies(FPrimitiveDrawInterface* PDI, const FIKRetargetEditorController* Controller) const
+void FIKRetargetDefaultMode::RenderDebugProxies(FPrimitiveDrawInterface* PDI, const FIKRetargetEditorController* Controller)
 {
 	// asset settings can disable debug drawing
 	const UIKRetargeter* Asset = Controller->AssetController->GetAsset();

@@ -245,10 +245,14 @@ public:
 		const FTransform& InComponentTransform,
 		const double InComponentScale,
 		const FIKRetargetDebugDrawState& InEditorState) const override;
+
+	UE_API virtual bool HasDebugDrawing() override { return true; };
+	
 	UE_API void SaveDebugData(
 		const FIKRetargetProcessor& InProcessor,
 		const TArray<FTransform>& InSourceGlobalPose,
 		const TArray<FTransform>& OutTargetGlobalPose);
+	
 	TArray<FChainDebugData> AllChainsDebugData;
 	FVector DebugRootModification;
 	static UE_API FCriticalSection DebugDataMutex;

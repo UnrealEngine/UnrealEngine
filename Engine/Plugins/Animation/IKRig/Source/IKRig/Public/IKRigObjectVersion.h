@@ -44,6 +44,9 @@ struct FIKRigObjectVersion
 		// moved chain mapping in FKChainsOp from Op to Op-settings for read-only API access
 		MovedChainMappingToFKChainOpSettings,
 
+		// added "bEnableDebugDraw" to base op settings
+		AddedDebugDrawTogglePerOp,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

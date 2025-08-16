@@ -13,8 +13,8 @@
 
 #define LOCTEXT_NAMESPACE "SRetargetOpStack"
 
-float SRetargetOpItem::OpHorizontalPadding = 6.0f;;
-float SRetargetOpItem::OpVerticalPadding = 3.0f;
+float SRetargetOpItem::OpHorizontalPadding = 3.0f;;
+float SRetargetOpItem::OpVerticalPadding = 2.0f;
 
 TSharedRef<ITableRow> FRetargetOpStackElement::MakeListRowWidget(
 	const TSharedRef<STableViewBase>& InOwnerTable,
@@ -54,6 +54,13 @@ void SRetargetOpItem::Construct(const FArguments& InArgs)
     ChildSlot
     [
         SNew(SHorizontalBox)
+    	.ToolTipText(TAttribute<FText>::CreateLambda([this]()
+		{
+    		return FText::Format(
+			FText::FromString(TEXT("Op Type: {0} \nIndex in Stack: {1}\n")),
+			FText::FromString(Element.Pin()->GetType()->GetStructCPPName()),
+			FText::AsNumber(Element.Pin()->GetIndexInStack()) );
+		}))
 	    
         // drag Icon
         + SHorizontalBox::Slot()
@@ -90,15 +97,54 @@ void SRetargetOpItem::Construct(const FArguments& InArgs)
             })
         ]
 
-    	// display index
-		+ SHorizontalBox::Slot()
+	    // toggle debug draw button
+    	+ SHorizontalBox::Slot()
 		.AutoWidth()
 		.HAlign(HAlign_Left)
 		.VAlign(VAlign_Center)
-		.Padding(0, OpVerticalPadding)
+		.Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
 		[
-			SNew(STextBlock)
-			.Text(this, &SRetargetOpItem::GetIndexAsText)
+			SNew(SButton)
+			.NormalPaddingOverride(FMargin(2, 2))
+			.PressedPaddingOverride(FMargin(2, 2))
+			.ToolTipText(LOCTEXT("ToggleOpDebugDraw", "Toggle this Ops debug drawing in the viewport."))
+			.Visibility_Lambda([this]()
+			{
+				FIKRetargetEditorController* EditorController = ListView.Pin()->EditorController.Pin().Get();
+				FIKRetargetOpBase* Op = EditorController->AssetController->GetRetargetOpByIndex(Element.Pin()->GetIndexInStack());
+				if (!ensure(Op))
+				{
+					return EVisibility::Collapsed;
+				}
+				return Op->HasDebugDrawing() ? EVisibility::Visible : EVisibility::Collapsed;
+			})
+			.OnClicked_Lambda([this]() -> FReply
+			{
+				FIKRetargetEditorController* EditorController = ListView.Pin()->EditorController.Pin().Get();
+				FIKRetargetOpBase* Op = EditorController->AssetController->GetRetargetOpByIndex(Element.Pin()->GetIndexInStack());
+				if (!ensure(Op))
+				{
+					return FReply::Handled();
+				}
+
+				Op->GetSettings()->bDebugDraw = !Op->GetSettings()->bDebugDraw;
+				return FReply::Handled();
+			})
+			.Content()
+			[
+				SNew(SImage)
+				.Image(FIKRetargetEditorStyle::Get().GetBrush("IKRetarget.Debug"))
+				.ColorAndOpacity_Lambda([this]()
+				{
+					FIKRetargetEditorController* EditorController = ListView.Pin()->EditorController.Pin().Get();
+					FIKRetargetOpBase* Op = EditorController->AssetController->GetRetargetOpByIndex(Element.Pin()->GetIndexInStack());
+					if (!Op)
+					{
+						return FLinearColor::White;
+					}
+					return Op->GetSettings()->bDebugDraw ?FLinearColor(0,1,0,1.0) : FLinearColor::White;
+				})
+			]
 		]
 
         // display Name
@@ -128,23 +174,6 @@ void SRetargetOpItem::Construct(const FArguments& InArgs)
             .Size(FVector2D(0.0f, 1.0f))
         ]
 
-    	// add sub-op button
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.HAlign(HAlign_Right)
-		.VAlign(VAlign_Center)
-		.Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
-		[
-			SNew(SPositiveActionButton)
-			.Visibility(Element.Pin()->GetCanHaveChildren() ? EVisibility::Visible : EVisibility::Collapsed)
-			.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
-			.ToolTipText(LOCTEXT("AddChildToolTip", "Add a child op to run before this op."))
-			.OnGetMenuContent_Lambda([this]()
-			{
-				return ListView.Pin()->CreateAddNewOpMenu();	
-			})
-		]
-
     	// profiling
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
@@ -166,6 +195,23 @@ void SRetargetOpItem::Construct(const FArguments& InArgs)
 			{
 				const bool Enabled = ListView.Pin()->EditorController.Pin()->AssetController->GetAsset()->bProfileOps;
 				return Enabled ? EVisibility::Visible : EVisibility::Collapsed;
+			})
+		]
+
+    	// add sub-op button
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Center)
+		.Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
+		[
+			SNew(SPositiveActionButton)
+			.Visibility(Element.Pin()->GetCanHaveChildren() ? EVisibility::Visible : EVisibility::Collapsed)
+			.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
+			.ToolTipText(LOCTEXT("AddChildToolTip", "Add a child op to run before this op."))
+			.OnGetMenuContent_Lambda([this]()
+			{
+				return ListView.Pin()->CreateAddNewOpMenu();	
 			})
 		]
 
@@ -196,7 +242,8 @@ void SRetargetOpItem::Construct(const FArguments& InArgs)
         .Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
         [
             SNew(SButton)
-            .ContentPadding(FMargin(0,0))
+        	.NormalPaddingOverride(FMargin(2, 2))
+			.PressedPaddingOverride(FMargin(2, 2))
             .ToolTipText(LOCTEXT("DeleteOp", "Delete retarget op and remove from stack."))
             .OnClicked_Lambda([this]() -> FReply
             {
@@ -205,9 +252,9 @@ void SRetargetOpItem::Construct(const FArguments& InArgs)
             })
             .Content()
             [
-                SNew(SImage)
-                .Image(FAppStyle::Get().GetBrush("Icons.Delete"))
-                .ColorAndOpacity(FSlateColor::UseForeground())
+            	SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Icons.Delete"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
             ]
         ]
     ];
@@ -227,11 +274,6 @@ FText SRetargetOpItem::GetName() const
 {
 	FName OpName = ListView.Pin()->EditorController.Pin()->AssetController->GetOpName(Element.Pin()->GetIndexInStack());
 	return FText::FromName(OpName);
-}
-
-FText SRetargetOpItem::GetIndexAsText() const
-{
-	return FText::Format(FText::FromString(TEXT("{0}: ")), Element.Pin()->GetIndexInStack() + 1);
 }
 
 bool SRetargetOpItem::IsOpEnabled() const
@@ -853,9 +895,10 @@ void SRetargetOpStack::Construct(
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				.VAlign(VAlign_Top)
-				.HAlign(HAlign_Left)
+				.HAlign(HAlign_Fill)
 				[
 					SNew(SHorizontalBox)
+					
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
 					.VAlign(VAlign_Center)

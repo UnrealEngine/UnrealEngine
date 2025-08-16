@@ -98,14 +98,20 @@ struct FIKRetargetRunIKRigOp : public FIKRetargetOpBase
 	FRetargetChainMapping ChainMapping;
 
 #if WITH_EDITOR
+	
 	UE_API virtual void DebugDraw(
 		FPrimitiveDrawInterface* InPDI,
 		const FTransform& InSourceTransform,
 		const FTransform& InComponentTransform,
 		const double InComponentScale,
 		const FIKRetargetDebugDrawState& InEditorState) const override;
+
+	IKRIG_API virtual bool HasDebugDrawing() override { return true; };
+	
 	UE_API void SaveInitialGoalTransformsIntoDebugData(const FIKRetargetProcessor& InProcessor, const TArray<FTransform>& InTargetGlobalPose);
+	
 	UE_API void SaveCurrentGoalTransformsIntoDebugData();
+	
 	TArray<FRunIKRigOpGoalDebugData> GoalDebugData;
 	static UE_API FCriticalSection DebugDataMutex;
 #endif

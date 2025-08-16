@@ -51,6 +51,10 @@ struct FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Retarget Op")
 	int32 LODThreshold = INDEX_NONE;
 
+	/** toggle on/off all debug drawing on the op. */
+	UPROPERTY()
+	bool bDebugDraw = true;
+
 	/** (required) override to specify how settings should be applied in a way that will not require reinitialization (ie runtime compatible)*/
 	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) { checkNoEntry(); };
 	
@@ -145,8 +149,12 @@ public:
 	/** return true if this op is initialized and ready to run */
 	bool IsInitialized() const { return bIsInitialized; };
 
-	/** (required) override and return a pointer to the settings struct used by this operation */ 
+	/** (required) override and return a pointer to the settings struct used by this operation
+	 * NOTE: it is not permitted to modify the settings from inside this getter. Treat as a const function. */ 
 	virtual FIKRetargetOpSettingsBase* GetSettings() { checkNoEntry(); return nullptr; };
+
+	/** const access to the settings */
+	const FIKRetargetOpSettingsBase* GetSettingsConst() const { return const_cast<FIKRetargetOpBase*>(this)->GetSettings(); }
 	
 	/** (optional) override to react when settings are applied at runtime
 	 * NOTE:
@@ -224,6 +232,9 @@ public:
 		const double InComponentScale,
 		const FIKRetargetDebugDrawState& InEditorState) const {};
 
+	/** (required if using DebugDraw()) return true to display the debug draw toggle in the UI */
+	virtual bool HasDebugDrawing() { return false; }
+
 	/** (optional) override to support resetting all settings for a given chain */
 	virtual void ResetChainSettingsToDefault(const FName& InChainName) {};
 
@@ -275,6 +286,8 @@ private:
 #if WITH_EDITOR
 	/** profiling data; time in seconds of last execution */
 	double AverageExecutionTime = 0.0f;
+
+	
 #endif
 	
 	/** when false, execution of this op is skipped */

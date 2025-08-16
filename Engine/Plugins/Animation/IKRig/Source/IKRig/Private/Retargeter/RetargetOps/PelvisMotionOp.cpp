@@ -252,6 +252,14 @@ FVector FIKRetargetPelvisMotionOp::GetPelvisTranslationOffset() const
 	return Target.PelvisTranslationDelta;
 }
 
+void FIKRetargetPelvisMotionOp::PostLoad(const FIKRigObjectVersion::Type InVersion)
+{
+	if (InVersion < FIKRigObjectVersion::AddedDebugDrawTogglePerOp)
+	{
+		Settings.bDebugDraw = Settings.bEnableDebugDraw_DEPRECATED;
+	}
+}
+
 int32 FIKRetargetPelvisMotionOp::GetPelvisBoneIndex(ERetargetSourceOrTarget SourceOrTarget) const
 {
 	return SourceOrTarget == ERetargetSourceOrTarget::Source ? Source.BoneIndex : Target.BoneIndex;
@@ -367,18 +375,14 @@ void FIKRetargetPelvisMotionOp::DebugDraw(
 	const double InComponentScale,
 	const FIKRetargetDebugDrawState& InEditorState) const
 {
-	if (!Settings.bEnableDebugDraw)
-	{
-		return;
-	}
-
 	FScopeLock ScopeLock(&DebugDataMutex);
-	
+
+	const FTransform SourcePelvis = FTransform(Source.CurrentRotation, Source.CurrentPosition) * InSourceTransform;
 	const FTransform TargetPelvis = CurrentPelvisTransform * InComponentTransform;
 	const FVector TargetFloor = TargetPelvis.GetLocation() * FVector(1,1,0);
 	const FVector TargetCrotch = TargetPelvis.GetLocation() + FVector(0,0, -Settings.TargetCrotchOffset);
-	const FVector SourceFloor = Source.CurrentPosition * FVector(1,1,0);
-	const FVector SourceCrotch = Source.CurrentPosition + FVector(0,0, -Settings.SourceCrotchOffset);
+	const FVector SourceFloor = SourcePelvis.GetLocation() * FVector(1,1,0);
+	const FVector SourceCrotch = SourcePelvis.GetLocation() + FVector(0,0, -Settings.SourceCrotchOffset);
 	const FLinearColor CircleColor = InEditorState.bIsRootSelected ? InEditorState.MainColor : InEditorState.MainColor * InEditorState.NonSelected;
 	const float Thickness = static_cast<float>(Settings.DebugDrawThickness * InComponentScale);
 	const float Size = static_cast<float>(Settings.DebugDrawSize * InComponentScale);
@@ -395,7 +399,7 @@ void FIKRetargetPelvisMotionOp::DebugDraw(
 		Thickness * 0.25f);
 	
 	// draw pelvis locations
-	InPDI->DrawPoint(Source.CurrentPosition, FLinearColor::Black, Size, SDPG_Foreground);
+	InPDI->DrawPoint(SourcePelvis.GetLocation(), FLinearColor::Black, Size, SDPG_Foreground);
 	InPDI->DrawPoint(TargetPelvis.GetLocation(), FLinearColor::Black, Size, SDPG_Foreground);
 
 	// draw crotch locations
@@ -403,7 +407,7 @@ void FIKRetargetPelvisMotionOp::DebugDraw(
 	InPDI->DrawPoint(TargetCrotch, FLinearColor::Green, Size, SDPG_Foreground);
 
 	// draw pelvis-to-crotch lines
-	DrawDashedLine(InPDI,Source.CurrentPosition,SourceCrotch, FLinearColor::Black, 1.0f,SDPG_Foreground);
+	DrawDashedLine(InPDI,SourcePelvis.GetLocation(),SourceCrotch, FLinearColor::Black, 1.0f,SDPG_Foreground);
 	DrawDashedLine(InPDI,TargetPelvis.GetLocation(),TargetCrotch, FLinearColor::Black, 1.0f,SDPG_Foreground);
 	
 	// draw crotch-to-floor lines

@@ -93,10 +93,6 @@ struct FIKRetargetPelvisMotionOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Affect IK Settings", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0", DisplayName = "Affect IK Vertical"))
 	double AffectIKVertical = 0.0f;
 
-	/** Toggle debug drawing on/off in the viewport */
-	UPROPERTY(EditAnywhere, Category=Debug)
-	bool bEnableDebugDraw = true;
-
 	/** Adjust size of the debug drawing */
 	UPROPERTY(EditAnywhere, Category=Debug)
 	double DebugDrawSize = 5.0f;
@@ -113,6 +109,9 @@ struct FIKRetargetPelvisMotionOpSettings : public FIKRetargetOpSettingsBase
 #if WITH_EDITOR
 	IKRIG_API virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
 #endif
+
+	UPROPERTY(meta = (DeprecatedProperty))
+	bool bEnableDebugDraw_DEPRECATED = true;
 };
 
 struct FPelvisSource
@@ -177,6 +176,8 @@ struct FIKRetargetPelvisMotionOp : public FIKRetargetOpBase
 
 	IKRIG_API FVector GetPelvisTranslationOffset() const;
 
+	IKRIG_API virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) override;
+
 	int32 GetPelvisBoneIndex(ERetargetSourceOrTarget SourceOrTarget) const;
 
 	UPROPERTY()
@@ -207,13 +208,18 @@ private:
 	
 #if WITH_EDITOR
 public:
+	
 	IKRIG_API virtual FText GetWarningMessage() const override;
+	
 	IKRIG_API virtual void DebugDraw(
 		FPrimitiveDrawInterface* InPDI,
 		const FTransform& InSourceTransform,
 		const FTransform& InComponentTransform,
 		const double InComponentScale,
 		const FIKRetargetDebugDrawState& InEditorState) const override;
+
+	IKRIG_API virtual bool HasDebugDrawing() override { return true; };
+	
 	FTransform CurrentPelvisTransform;
 	static IKRIG_API FCriticalSection DebugDataMutex;
 #endif

@@ -178,7 +178,6 @@ public:
 	// RENAMING op
 	void OnNameCommitted(const FText& InText, ETextCommit::Type InCommitType) const;
 	FText GetName() const;
-	FText GetIndexAsText() const;
 	// ENd renaming op
 
 	static float OpHorizontalPadding;

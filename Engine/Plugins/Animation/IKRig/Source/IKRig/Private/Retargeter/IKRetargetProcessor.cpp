@@ -1720,7 +1720,7 @@ void FIKRetargetProcessor::DebugDrawAllOps(
 	{
 		// filter disabled or uninitialized ops
 		const FIKRetargetOpBase* Op = OpStack[OpIndex].GetPtr<FIKRetargetOpBase>();
-		if (!Op->IsEnabled() || !Op->IsInitialized())
+		if (!Op->IsEnabled() || !Op->IsInitialized() || !Op->GetSettingsConst()->bDebugDraw)
 		{
 			continue;
 		}
