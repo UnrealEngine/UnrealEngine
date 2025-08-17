@@ -2625,8 +2625,9 @@ namespace Chaos::Private
 			// However, we tolerate this since the state should only last for one tick before RewakeConstraintsNotSupportingPartialSleep will sync again.
 		}
 
-		// Deactivate all adjacent constraints between (a) 2 sleeping particles or (b) a sleeping and a non-dynamic particle
+		// Deactivate all adjacent constraints between (a) 2 sleeping particles or (b) a sleeping and a non-dynamic particle.
 		// Processing non-sleeping constraints is sufficient because no particles were woken up since the last call to @SyncConstraintSleepStateToParticles
+		// (Except for particles which were re-woken but whose connected constraints are still active).
 		PropagateParticleSleepToConstraints(Island);
 
 		if (CVars::ChaosSolverPostStepWakeThreshold > 0.0f)

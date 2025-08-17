@@ -1553,7 +1553,7 @@ void FPBDRigidsEvolutionGBF::SetParticleTransform(FGeometryParticleHandle* InPar
 
 	FGenericParticleHandle(InParticle)->SetTransform(InPos, InRot);
 
-	// We only want to set the IsParticleTransformSetExplicitly flag if the particle is awake and this is a teleport.
+	// We only want to set the IsParticleTransformSetExplicitly flag if the particle will be woken up and this is a teleport.
 	// Since only then we want to estimate an overlap velocity based on penetration.
 	// (see @FPBDCollisionConstraints::AddConstraintsToGraph)
 	if (bWakeUp && bIsTeleport)
