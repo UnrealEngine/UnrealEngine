@@ -503,10 +503,15 @@ FOutcome FTlsPeer::Recv(char* Out, int32 MaxSize)
 	return Ssl_Read(Ssl, Out, MaxSize);
 }
 
+} // namespace UE::IoStore::HTTP
+
 
 
 ////////////////////////////////////////////////////////////////////////////////
-class FTransaction* CreateTransactOne(FBuffer&);
+#include "TransactionOne.inl"
+
+namespace UE::IoStore::HTTP
+{
 
 ////////////////////////////////////////////////////////////////////////////////
 class FHttpPeer
