@@ -279,6 +279,8 @@ static int32 Ssl_GetProtocolVersion(SSL* Ssl)
 		return Proto;
 	}
 
+	Proto = 0;
+
 	FAnsiStringView Needle(AlpnProto, AlpnProtoLen);
 	FAnsiStringView Candidates[] = {
 		"http/1.1",
