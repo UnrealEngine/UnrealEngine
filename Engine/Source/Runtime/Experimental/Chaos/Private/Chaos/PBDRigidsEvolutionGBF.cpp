@@ -1553,6 +1553,15 @@ void FPBDRigidsEvolutionGBF::SetParticleTransform(FGeometryParticleHandle* InPar
 
 	FGenericParticleHandle(InParticle)->SetTransform(InPos, InRot);
 
+	// We only want to set the IsParticleTransformSetExplicitly flag if the particle is awake and this is a teleport.
+	// Since only then we want to estimate an overlap velocity based on penetration.
+	// (see @FPBDCollisionConstraints::AddConstraintsToGraph)
+	if (bWakeUp && bIsTeleport)
+	{
+		GetIslandManager().FlagParticleTransformSetExplicitly(InParticle);
+	}
+	GetIslandManager().FlagParticleUpdated(InParticle);
+
 	OnParticleMoved(InParticle, PrevX, PrevR, bIsTeleport, bWakeUp);
 
 	// This is a bit overkill, if this becomes an issue we will need to look into adding support

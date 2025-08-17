@@ -169,14 +169,14 @@ namespace ChaosTest
 			return Joint;
 		}
 
-		void MakeStackOfCubes(const int32 Num, const FReal Size = 200)
+		void MakeStackOfCubes(const int32 Num, const FReal Size = 200, const FVec3 Pos = FVec3(0))
 		{
 			MakeFloor();
 			const FReal InitialHeight = Size / 2.0f;
 			for (int32 Id = 0; Id < Num; ++Id)
 			{
 				const FReal Z = InitialHeight + Size * Id;
-				MakeCube(FVec3(0, 0, Z), Size);
+				MakeCube(Pos + FVec3(0, 0, Z), Size);
 			}
 		}
 
@@ -521,6 +521,11 @@ namespace ChaosTest
 		const FReal Dimension = 200;
 		const bool bPartialSleepEnabled = GetParam();
 
+		IConsoleVariable* CVarPartialWakePreIntegration = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.PartialWakePreIntegration"), false);
+		check(CVarPartialWakePreIntegration && CVarPartialWakePreIntegration->IsVariableBool());
+		const bool bPartialWakePreIntegrationDefault = CVarPartialWakePreIntegration->GetBool();
+		CVarPartialWakePreIntegration->Set(true);
+
 		// Create a stack of cubes
 		FSleepingTest Test(bPartialSleepEnabled);
 		Test.MakeStackOfCubes(NumOfStackedObjects, /*Size=*/Dimension);
@@ -549,14 +554,94 @@ namespace ChaosTest
 		}
 		else
 		{
-			// @todo (Chaos): The entire stack wakes up. We want to change that.
-			EXPECT_TRUE(Test.ParticleHandles[0]->ObjectState() == EObjectStateType::Dynamic);
+			// With pre-integration partial waking, only one particle below the teleported one wakes up.
+			EXPECT_TRUE(Test.ParticleHandles[0]->ObjectState() == EObjectStateType::Sleeping);
 			EXPECT_TRUE(Test.ParticleHandles[1]->ObjectState() == EObjectStateType::Dynamic);
 			EXPECT_TRUE(Test.ParticleHandles[2]->ObjectState() == EObjectStateType::Dynamic);
 			EXPECT_TRUE(Test.ParticleHandles[3]->ObjectState() == EObjectStateType::Dynamic);
 			EXPECT_TRUE(Test.ParticleHandles[4]->ObjectState() == EObjectStateType::Dynamic);
 		}
 
+		CVarPartialWakePreIntegration->Set(bPartialWakePreIntegrationDefault);
+	}
+
+	TEST_P(SleepingTests, TeleportCubeFromOneStackToAnother)
+	{
+		const int32 NumOfStackedObjects = 5;
+		const FReal Dimension = 200;
+		const bool bPartialSleepEnabled = true;
+		const FRealSingle MomentumPropagation = GetParam() ? 0.5f : 0.0f;
+
+		IConsoleVariable* CVarMomentumPropagation = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.MomentumPropagation"), false);
+		check(CVarMomentumPropagation && CVarMomentumPropagation->IsVariableFloat());
+		const FRealSingle MomentumPropagationDefault = CVarMomentumPropagation->GetFloat();
+		CVarMomentumPropagation->Set(MomentumPropagation);
+
+		IConsoleVariable* CVarPartialWakePreIntegration = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.PartialWakePreIntegration"), false);
+		check(CVarPartialWakePreIntegration && CVarPartialWakePreIntegration->IsVariableBool());
+		const bool bPartialWakePreIntegrationDefault = CVarPartialWakePreIntegration->GetBool();
+		CVarPartialWakePreIntegration->Set(true);
+
+		// Create two identical stacks of cubes which don't touch
+		FSleepingTest Test(bPartialSleepEnabled);
+		Test.MakeStackOfCubes(NumOfStackedObjects, /*Size=*/Dimension);
+		Test.MakeStackOfCubes(NumOfStackedObjects, /*Size=*/Dimension, /*Pos=*/FVec3(0, 500, 0));
+
+		// Simulate until all particles are sleeping
+		Test.AdvanceUntilSleeping();
+
+		// Check that everything is sleeping
+		for (FRigidBodyHandle_External* ParticleHandle : Test.ParticleHandles)
+		{
+			EXPECT_TRUE(ParticleHandle->ObjectState() == EObjectStateType::Sleeping);
+		}
+
+		// Teleport one of the cubes out of the stack into the other stack
+		const FVec3 NewX = Test.ParticleHandles[4]->GetX() + FVec3(0, 500, 0);
+		Test.ParticleHandles[4]->SetX(NewX, true);
+
+		Test.Advance();
+
+		if (MomentumPropagation)
+		{
+			// Stack we teleport out of
+			// Only one particle above the one which is teleported will wake up (level-based waking).
+			// Momentum transfer does not affect the stack we teleport out of.
+			EXPECT_TRUE(Test.ParticleHandles[0]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[1]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[2]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[3]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[4]->ObjectState() == EObjectStateType::Dynamic);
+
+			// Stack we teleport into
+			// Everything wakes up if momentum transfer is enabled
+			EXPECT_TRUE(Test.ParticleHandles[5]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[6]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[7]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[8]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[9]->ObjectState() == EObjectStateType::Dynamic);
+		}
+		else
+		{
+			// Stack we teleport out of
+			// Only one particle above the one which is teleported will wake up (level-based waking).
+			EXPECT_TRUE(Test.ParticleHandles[0]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[1]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[2]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[3]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[4]->ObjectState() == EObjectStateType::Dynamic);
+
+			// Stack we teleport into
+			// Only one particle above the one which is teleported into the stack will wake up (level-based waking).
+			EXPECT_TRUE(Test.ParticleHandles[5]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[6]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[7]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[8]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[9]->ObjectState() == EObjectStateType::Dynamic);
+		}
+
+		CVarPartialWakePreIntegration->Set(bPartialWakePreIntegrationDefault);
+		CVarMomentumPropagation->Set(MomentumPropagationDefault);
 	}
 
 	// Uses a traditional brick wall where every 2nd row is shifted (see SleepingTests::MakeBrickWall)

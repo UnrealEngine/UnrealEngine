@@ -1494,7 +1494,12 @@ namespace ChaosTest
 	// Teleporting means explicitly updating the transform of the particle.
 	TEST_P(GraphEvolutionTests, TestConstraintGraph_TeleportSleeping)
 	{
-		FGraphEvolutionTest Test(3, GetParam());
+		IConsoleVariable* CVarPartialWakePreIntegration = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.PartialWakePreIntegration"), false);
+		check(CVarPartialWakePreIntegration && CVarPartialWakePreIntegration->IsVariableBool());
+		const bool bPartialWakePreIntegrationDefault = CVarPartialWakePreIntegration->GetBool();
+		CVarPartialWakePreIntegration->Set(true);
+
+		FGraphEvolutionTest Test(5, GetParam());
 		Test.MakeChain();
 		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
 
@@ -1506,29 +1511,59 @@ namespace ChaosTest
 		EXPECT_TRUE(Test.ParticleHandles[0]->IsInConstraintGraph());
 		EXPECT_TRUE(Test.ParticleHandles[1]->IsInConstraintGraph());
 		EXPECT_TRUE(Test.ParticleHandles[2]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ParticleHandles[3]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ParticleHandles[4]->IsInConstraintGraph());
 		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[0])->IsKinematic());
 		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
 		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping());
 
 		EXPECT_TRUE(Test.ConstraintHandles[0]->IsInConstraintGraph());
 		EXPECT_TRUE(Test.ConstraintHandles[1]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ConstraintHandles[2]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ConstraintHandles[3]->IsInConstraintGraph());
 		EXPECT_TRUE(Test.ConstraintHandles[0]->IsSleeping());
 		EXPECT_TRUE(Test.ConstraintHandles[1]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[2]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[3]->IsSleeping());
 
 		// Teleport a particle by setting its transform explicitly
 		const bool bIsTeleport = true;
 		const bool bWakeUp = true;
-		Test.Evolution.SetParticleTransform(Test.ParticleHandles[2], FVec3(0, 3, 0), FRotation3(), bIsTeleport, bWakeUp);
+		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[4], EObjectStateType::Dynamic);
+		Test.Evolution.SetParticleTransform(Test.ParticleHandles[4], FVec3(0, 3, 0), FRotation3(), bIsTeleport, bWakeUp);
 
 		Test.Advance();
 
 		// Should wake up the entire island
 		EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
 		EXPECT_FALSE(Test.IslandManager->GetIsland(0)->IsSleeping());
-		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
-		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
-		EXPECT_FALSE(Test.ConstraintHandles[0]->IsSleeping());
-		EXPECT_FALSE(Test.ConstraintHandles[1]->IsSleeping());
+
+		if (!GetParam())
+		{
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[0]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[1]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[2]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[3]->IsSleeping());
+		}
+		else // partial island sleep
+		{
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[0]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[1]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[2]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[3]->IsSleeping());
+		}
+
+		CVarPartialWakePreIntegration->Set(bPartialWakePreIntegrationDefault);
 	}
 
 	// Test validating that a sleeping island wakes up when adding an impulse, acceleration, etc. to one particle.
@@ -2263,9 +2298,9 @@ namespace ChaosTest
 			Test.MakeChain();
 
 			// Number of steps is a few less than the sleep counter threshold
-			IConsoleVariable* CVarPartialSleeping = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.Defaults.SleepCounterThreshold"), false);
-			check(CVarPartialSleeping && CVarPartialSleeping->IsVariableInt());			
-			const int32 SleepCounterThreshold = CVarPartialSleeping->GetInt();
+			IConsoleVariable* CVarSleepCounterThreshold = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.Defaults.SleepCounterThreshold"), false);
+			check(CVarSleepCounterThreshold && CVarSleepCounterThreshold->IsVariableInt());
+			const int32 SleepCounterThreshold = CVarSleepCounterThreshold->GetInt();
 			const int32 Steps = SleepCounterThreshold - 2;
 
 			for (int32 I = 0; I < Steps; ++I)
@@ -2313,9 +2348,9 @@ namespace ChaosTest
 			Test.MakeChain();
 
 			// Number of steps is the sleep counter threshold
-			IConsoleVariable* CVarPartialSleeping = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.Defaults.SleepCounterThreshold"), false);
-			check(CVarPartialSleeping && CVarPartialSleeping->IsVariableInt());
-			const int32 SleepCounterThreshold = CVarPartialSleeping->GetInt();
+			IConsoleVariable* CVarSleepCounterThreshold = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.Defaults.SleepCounterThreshold"), false);
+			check(CVarSleepCounterThreshold && CVarSleepCounterThreshold->IsVariableInt());
+			const int32 SleepCounterThreshold = CVarSleepCounterThreshold->GetInt();
 			const int32 Steps = SleepCounterThreshold;
 
 			for (int32 I = 0; I < Steps; ++I)

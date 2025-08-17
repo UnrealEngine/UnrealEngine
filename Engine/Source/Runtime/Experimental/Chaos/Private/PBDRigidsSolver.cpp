@@ -2979,6 +2979,8 @@ TRACE_COUNTER_SET(ChaosTraceCounter_##Name, Value)
 
 		GetEvolution()->SetParticleObjectState(Rigid, DynamicMisc.ObjectState());
 		GetEvolution()->SetParticleSleepType(Rigid, DynamicMisc.SleepType());
+
+		GetEvolution()->GetIslandManager().FlagParticleUpdated(Rigid->Handle());
 	}
 
 	void FPBDRigidsSolver::ApplyConfig(const FChaosSolverConfiguration& InConfig)

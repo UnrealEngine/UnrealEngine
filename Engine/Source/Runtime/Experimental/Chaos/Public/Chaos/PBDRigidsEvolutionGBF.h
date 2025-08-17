@@ -273,6 +273,9 @@ namespace Chaos
 				const FVec3 PredictedAngularVelocity = Particle.GetW() + Particle.AngularAcceleration() * FakeDT + Particle.AngularImpulseVelocity();
 				Particle.WSmooth() = FMath::Lerp(Particle.WSmooth(), PredictedAngularVelocity, SmoothRate);
 			}
+
+			// Flag the particle as potentially updated when calling ResetVSmoothFromForces
+			GetIslandManager().FlagParticleUpdated(Particle.Handle());
 		}
 
 		template<typename TParticleView> 

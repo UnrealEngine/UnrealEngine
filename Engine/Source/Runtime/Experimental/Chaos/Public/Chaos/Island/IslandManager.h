@@ -97,6 +97,7 @@ namespace Chaos::Private
 				uint32 bNeedsResim : 1;
 				uint32 bWasUpdated : 1;
 				uint32 bWasProcessed : 1;
+				uint32 bWasTransformSetExplicitly : 1;
 			};
 
 		private:
@@ -458,6 +459,9 @@ namespace Chaos::Private
 		CHAOS_API int32 GetParticleLevel(FGeometryParticleHandle* Particle) const;
 		CHAOS_API void WakeParticleIslands(FGeometryParticleHandle* Particle);
 		CHAOS_API void SleepParticle(FGeometryParticleHandle* Particle);
+		CHAOS_API void FlagParticleUpdated(const FGeometryParticleHandle* Particle);
+		CHAOS_API bool WasParticleTransformSetExplicitly(const FGeometryParticleHandle* Particle);
+		CHAOS_API void FlagParticleTransformSetExplicitly(const FGeometryParticleHandle* Particle);
 
 		// Constraint management
 		int32 GetNumConstraints() const { return Edges.Num(); }
@@ -618,7 +622,7 @@ namespace Chaos::Private
 		CHAOS_API void PostStepPartialWake(FPBDIsland* Island);
 
 		// Partial Island Waking
-		CHAOS_API void ProcessPartialIslandWake(FPBDIsland* Island);
+		CHAOS_API void ProcessPartialIslandWake(FPBDIsland* Island, const bool bProcessEdgeBasedWake);
 		CHAOS_API bool PropagatePartialIslandWake(TArray<FPBDIslandParticle*>& NodeQueue, TArray<FPBDParticleMomentumSq>& MomentumQueue,
 			TArray<FGeometryParticleHandle*>& ParticlesToWakeUp, const int32 NumNodesConstraintWake, const bool bTriggerNodesAlwaysPropagate);
 		CHAOS_API bool ProcessTriggerParticle(FPBDIslandParticle* Node, TArray<FPBDIslandParticle*>& NodeQueue, TArray<FPBDParticleMomentumSq>& MomentumQueue, const bool bAlwaysTrigger);
@@ -630,6 +634,8 @@ namespace Chaos::Private
 		CHAOS_API void ResetParticleSleepCounter(FPBDIsland* Island);
 		CHAOS_API void ResetEdgeFlags(FPBDIsland* Island);
 		CHAOS_API void ResetNodeFlags(FPBDIsland* Island);
+		CHAOS_API void ResetEdgeFlags();
+		CHAOS_API void ResetNodeFlags();
 
 		// Disabling
 		CHAOS_API void ProcessDisable(TFunctionRef<void(FPBDRigidParticleHandle*)> ParticleDisableFunctor);

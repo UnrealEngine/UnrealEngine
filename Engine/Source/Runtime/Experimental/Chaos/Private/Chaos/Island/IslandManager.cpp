@@ -81,6 +81,10 @@ namespace Chaos::CVars
 	bool bChaosSolverPartialSleepCollisionConstraintsOnly = false;
 	FAutoConsoleVariableRef CVarChaosSolverPartialSleepCollisionConstraintsOnly(TEXT("p.Chaos.Solver.Sleep.PartialSleepCollisionConstraintsOnly"), bChaosSolverPartialSleepCollisionConstraintsOnly, TEXT("[EXPERIMENTAL] Only collision constraints permit partial sleep, i.e. the sleep state of particles connect by other constraint types must match (partial island sleep only)."));
 
+	/** Cvar to enable partial waking pre-integration (UpdateExplicitSleep). */
+	bool bChaosSolverPartialWakePreIntegration = false;
+	FAutoConsoleVariableRef CVarChaosSolverPartialWakePreIntegration(TEXT("p.Chaos.Solver.Sleep.PartialWakePreIntegration"), bChaosSolverPartialWakePreIntegration, TEXT("[EXPERIMENTAL] Partial wake events also happen pre-integration when the user explicilty sets a particle transform or applies external impulses or forces (partial island sleeping only)."));
+
 	/** Cvar to override the sleep counter threshold if necessary */
 	int32 ChaosSolverCollisionDefaultSleepCounterThreshold = 20;
 	FAutoConsoleVariableRef CVarChaosSolverCollisionDefaultSleepCounterThreshold(TEXT("p.Chaos.Solver.Sleep.Defaults.SleepCounterThreshold"), ChaosSolverCollisionDefaultSleepCounterThreshold, TEXT("Default counter threshold for sleeping.[def:20]"));
@@ -819,7 +823,7 @@ namespace Chaos::Private
 	void FPBDIslandManager::WakeParticleIslands(FGeometryParticleHandle* Particle)
 	{
 		// We want to wake for at least one frame (i.e., prevent re-sleeping this frame)
-		const bool bIsSleepAllowed = false;
+		bool bIsSleepAllowed = false;
 
 		// When we explicitly wake we reset sleep counters etc
 		if (FPBDIslandParticle* Node = GetGraphNode(Particle))
@@ -832,6 +836,13 @@ namespace Chaos::Private
 			// was made dynamic right before calling WakeParticleIsland
 			if (Node->Island != nullptr)
 			{
+				// We permit sleeping for this island if partial island sleeping and pre-integration waking are enabled.
+				// This will allows us to perform partial waking if a particle is moved into the island by updating its transform explicitly.
+				if (CVars::bChaosSolverPartialIslandSleep && CVars::bChaosSolverPartialWakePreIntegration)
+				{
+					bIsSleepAllowed = true;
+				}
+
 				// This is a dynamic particle and we know its island
 				EnqueueIslandCheckSleep(Node->Island, bIsSleepAllowed);
 				UpdateIslandPartialSleepAllowed(Node->Island, Particle);
@@ -868,6 +879,40 @@ namespace Chaos::Private
 			{
 				// Set the checksleep flag for processing in See UpdateParticlesCheckSleep
 				EnqueueIslandCheckSleep(Node->Island, bIsSleepAllowed);
+			}
+		}
+	}
+
+	void FPBDIslandManager::FlagParticleUpdated(const FGeometryParticleHandle* Particle)
+	{
+		if (CVars::bChaosSolverPartialIslandSleep && CVars::bChaosSolverPartialWakePreIntegration)
+		{
+			if (FPBDIslandParticle* Node = GetGraphNode(Particle))
+			{
+				Node->Flags.bWasUpdated = true;
+			}
+		}
+	}
+
+	bool FPBDIslandManager::WasParticleTransformSetExplicitly(const FGeometryParticleHandle* Particle)
+	{
+		if (CVars::bChaosSolverPartialIslandSleep && CVars::bChaosSolverPartialWakePreIntegration)
+		{
+			if (FPBDIslandParticle* Node = GetGraphNode(Particle))
+			{
+				return Node->Flags.bWasTransformSetExplicitly;
+			}
+		}
+		return false;
+	}
+
+	void FPBDIslandManager::FlagParticleTransformSetExplicitly(const FGeometryParticleHandle* Particle)
+	{
+		if (CVars::bChaosSolverPartialIslandSleep && CVars::bChaosSolverPartialWakePreIntegration)
+		{
+			if (FPBDIslandParticle* Node = GetGraphNode(Particle))
+			{
+				Node->Flags.bWasTransformSetExplicitly = true;
 			}
 		}
 	}
@@ -1365,14 +1410,19 @@ namespace Chaos::Private
 			}
 			else if (CVars::bChaosSolverPartialIslandSleep && !CVars::bChaosSolverWakeOnParticleStateChanged)
 			{
-				// Register wake-up events for updates in the particles (partial island sleeping only)
-				// Case 1) Switch from non-moving kinematic to non-sleeping dynamic OR
-				// Case 2) Switch dynamic particle from sleeping to not-sleeping
-				const bool bSwitchStaticKinematicToAwakeDynamic = (!bWasDynamic && !bWasMoving) && (bIsDynamic && !bIsSleeping); // Case 1
-				const bool bSwitchSleepingDynamicToAwake = (bIsDynamic && bWasSleeping && !bIsSleeping); // Case 2
+				// Only set bWasUpdated flag if it isn't set yet.
 				const bool bIsSleepAllowed = true;
-				const bool bTriggerWakeUpEvent = (bSwitchStaticKinematicToAwakeDynamic || bSwitchSleepingDynamicToAwake);
-				Node->Flags.bWasUpdated = bTriggerWakeUpEvent ? true : false;
+				if (!Node->Flags.bWasUpdated)
+				{
+					// Register wake-up events for updates in the particles (partial island sleeping only)
+					// Case 1) Switch from non-moving kinematic to non-sleeping dynamic OR
+					// Case 2) Switch dynamic particle from sleeping to not-sleeping
+					const bool bSwitchStaticKinematicToAwakeDynamic = (!bWasDynamic && !bWasMoving) && (bIsDynamic && !bIsSleeping); // Case 1
+					const bool bSwitchSleepingDynamicToAwake = (bIsDynamic && bWasSleeping && !bIsSleeping); // Case 2
+					const bool bTriggerWakeUpEvent = (bSwitchStaticKinematicToAwakeDynamic || bSwitchSleepingDynamicToAwake);
+
+					Node->Flags.bWasUpdated = bTriggerWakeUpEvent ? true : false;
+				}
 				EnqueueIslandCheckSleep(Node->Island, bIsSleepAllowed);
 			}
 			else
@@ -2204,7 +2254,7 @@ namespace Chaos::Private
 				{
 					if (!Island->Flags.bIsSleeping)
 					{
-						ProcessPartialIslandWake(Island);
+						ProcessPartialIslandWake(Island, /*bProcessEdgeBasedWake=*/ true);
 					}
 					SyncConstraintSleepStateToParticles(Island);
 				}
@@ -2213,12 +2263,6 @@ namespace Chaos::Private
 					PropagateIslandSleep(Island);
 				}
 				Island->UpdateSyncState();
-
-				if (CVars::bChaosSolverPartialIslandSleep)
-				{
-					ResetEdgeFlags(Island);
-					ResetNodeFlags(Island);
-				}
 			}
 
 			// Remove islands without constraints. NOTE: must come after PropagateIslandSleep
@@ -2272,6 +2316,12 @@ namespace Chaos::Private
 			Island->ResimFrame = INDEX_NONE;
 		}
 
+		if (CVars::bChaosSolverPartialIslandSleep)
+		{
+			ResetEdgeFlags();
+			ResetNodeFlags();
+		}
+
 		Validate();
 	}
 
@@ -2311,10 +2361,30 @@ namespace Chaos::Private
 					Island->SleepCounter = 0;
 				}
 
-				// NOTE: we only get here if particle sleep state was changed. We need to ensure that
-				// constraint sleep state matches the particle sleep state. Ideally we would only
-				// do this if we know that they don't match, but that's hard to determine.
-				PropagateIslandSleep(Island);
+				if (CVars::bChaosSolverPartialIslandSleep && CVars::bChaosSolverPartialWakePreIntegration && !!Island->Flags.bIsSleepAllowed && !!Island->Flags.bIsPartialSleepAllowed)
+				{
+					if (!Island->Flags.bIsSleeping)
+					{
+						// Pre-CD call, no new edges to process waking for.
+						ProcessPartialIslandWake(Island, /*bProcessEdgeBasedWake=*/ false);
+					}
+					SyncConstraintSleepStateToParticles(Island);
+
+					// We don't want to reset Node->Flags.bWasUpdated and Node->Flags.bWasTransformSetExplicitly since we need to check them in post-integration waking (FinalizeIslands).
+					// Hence, do not call ResetNodeFlags(Island), but reset the Node->Flags.bWasProcessed manually here.
+					ResetEdgeFlags(Island);
+					for (FPBDIslandParticle* Node : Island->Nodes)
+					{
+						Node->Flags.bWasProcessed = false;
+					}
+				}
+				else // For island sleeping to sync the sleep state OR if (!bIsSleepAllowed) to wake up the entire island
+				{
+					// NOTE: we only get here if particle sleep state was changed. We need to ensure that
+					// constraint sleep state matches the particle sleep state. Ideally we would only
+					// do this if we know that they don't match, but that's hard to determine.
+					PropagateIslandSleep(Island);
+				}
 
 				Island->Flags.bCheckSleep = false;
 			}
@@ -2890,7 +2960,9 @@ namespace Chaos::Private
 		WakeUpParticles(WakeUpQueue, /*bResetSleepCounter=*/false);
 	}
 
-	void FPBDIslandManager::ProcessPartialIslandWake(FPBDIsland* Island)
+	// If (bProcessEdgeBasedWake), we first process all updated nodes and triggered wake events, then we process all new edges and wake events.
+	// If (!bProcessEdgeBasedWake), we only process updated nodes and their wake events.
+	void FPBDIslandManager::ProcessPartialIslandWake(FPBDIsland* Island, const bool bProcessEdgeBasedWake)
 	{
 		TArray<FGeometryParticleHandle*> ParticlesToWakeUp; // Particles which will be woken up after processing all partial wake events.
 		TArray<FPBDIslandParticle*> NodeQueue;				// Queue of island nodes to be traversed by partial waking.
@@ -2901,63 +2973,33 @@ namespace Chaos::Private
 			MomentumQueue.Reserve(Island->Nodes.Num());
 		}
 
-		// Phase 1 - Waking triggered by new constraints
-		// Step 1a - Find trigger particles (i.e. particles connected to new constraints with significant motion)
-		for (TArray<FPBDIslandConstraint*>& IslandEdges : Island->ContainerEdges)
+		// Phase 1 - Waking triggered by particle state changes
+		// Step 1a - Find trigger particles (i.e. particles which were just woken up the user) 
+		// Start with node-based waking since it always triggers independent of the particle velocity.
+		for (FPBDIslandParticle* Node : Island->Nodes)
 		{
-			for (FPBDIslandConstraint* IslandEdge : IslandEdges)
+			if (Node->Flags.bWasUpdated && !Node->Flags.bWasProcessed)
 			{
-				if (IslandEdge->Flags.bIsNew)
+				ProcessTriggerParticle(Node, NodeQueue, MomentumQueue, /*bAlwaysTrigger=*/ true);
+				Node->Flags.bWasProcessed = true;
+
+				// Reset this this to pre-integration velocity for nodes whose transforms were set explicitly.
+				// We previously overwrote VSmooth with the penetration velocity (i.e. velocity to cause penetration after explicitly setting the transform).
+				// We also check (bProcessEdgeBasedWake) to make sure we call this function from FinalizeIslands not from UpdateExplicitSleep.
+				if (Node->Flags.bWasTransformSetExplicitly && bProcessEdgeBasedWake)
 				{
-					FPBDIslandParticle* Node0 = IslandEdge->Nodes[0];
-					FPBDIslandParticle* Node1 = IslandEdge->Nodes[1];
-					if (Node0 && !Node0->Flags.bWasProcessed)
+					if (FPBDRigidParticleHandle* Rigid = Node->Particle->CastToRigidParticle())
 					{
-						ProcessTriggerParticle(Node0, NodeQueue, MomentumQueue, /*bAlwaysTrigger=*/ !CVars::bChaosSolverWakeOnMovingOnly);
-						Node0->Flags.bWasProcessed = true;
-					}
-					if (Node1 && !Node1->Flags.bWasProcessed)
-					{
-						ProcessTriggerParticle(Node1, NodeQueue, MomentumQueue, /*bAlwaysTrigger=*/ !CVars::bChaosSolverWakeOnMovingOnly);
-						Node1->Flags.bWasProcessed = true;
+						Rigid->SetVSmooth(Rigid->GetPreV());
 					}
 				}
 			}
 		}
-		const int32 NumNodesConstraintWake = NodeQueue.Num();
+		const int32 NumNodesNodeWake = NodeQueue.Num();
 		ValidateWakeQueues(NodeQueue, MomentumQueue);
 		bool bResetEdgeFlags = false;
 
 		// Step 1b - Propagate wake event
-		// Partial island wake disabled, but at least one trigger particle found? Then, perform a full island wake.
-		if (!CVars::bChaosSolverPartialIslandWake && NumNodesConstraintWake > 0)
-		{
-			PropagateIslandSleep(Island);
-
-			// Particle sleep counter reset is needed to prevent immediate re-sleeping in partial island sleeping.
-			ResetParticleSleepCounter(Island);
-		}
-		else // Otherwise, propagate the partial wake event through the constraint graph.
-		{
-			bResetEdgeFlags = PropagatePartialIslandWake(NodeQueue, MomentumQueue, ParticlesToWakeUp, NumNodesConstraintWake, /*bTriggerNodesAlwaysPropagate=*/ false);
-		}
-
-		// Phase 2 - Waking triggered by particle state changes
-		// Step 2a - Find trigger particles (i.e. particles which were just woken up the user) 
-		NodeQueue.Reset();
-		MomentumQueue.Reset();
-		for (FPBDIslandParticle* Node : Island->Nodes)
-		{
-			if (Node->Flags.bWasUpdated)
-			{
-				ProcessTriggerParticle(Node, NodeQueue, MomentumQueue, /*bAlwaysTrigger=*/ true);
-			}
-		}
-		const int32 NumNodesNodeWake = NodeQueue.Num();
-		ValidateWakeQueues(NodeQueue, MomentumQueue);
-
-
-		// Step 2b - Propagate wake event
 		// Partial island wake disabled, but at least one trigger particle found? Then, perform a full island wake.
 		if (!CVars::bChaosSolverPartialIslandWake && NumNodesNodeWake > 0)
 		{
@@ -2968,12 +3010,59 @@ namespace Chaos::Private
 		}
 		else // Otherwise, propagate the partial wake event through the constraint graph.
 		{
-			// Reset edge flags if we previously processed partial wake events.
-			if (bResetEdgeFlags && !NodeQueue.IsEmpty())
+			bResetEdgeFlags = PropagatePartialIslandWake(NodeQueue, MomentumQueue, ParticlesToWakeUp, NumNodesNodeWake, /*bTriggerNodesAlwaysPropagate=*/ true);
+		}
+
+		NodeQueue.Reset();
+		MomentumQueue.Reset();
+
+		if (bProcessEdgeBasedWake)
+		{
+			// Phase 2 - Waking triggered by new constraints
+			// Step 2a - Find trigger particles (i.e. particles connected to new constraints with significant motion)
+			// Edge-based waking will only be triggered for nodes that haven't been processed in node-based waking yet.
+			for (TArray<FPBDIslandConstraint*>& IslandEdges : Island->ContainerEdges)
 			{
-				ResetEdgeFlags(Island);
+				for (FPBDIslandConstraint* IslandEdge : IslandEdges)
+				{
+					if (IslandEdge->Flags.bIsNew)
+					{
+						FPBDIslandParticle* Node0 = IslandEdge->Nodes[0];
+						FPBDIslandParticle* Node1 = IslandEdge->Nodes[1];
+						if (Node0 && !Node0->Flags.bWasProcessed)
+						{
+							ProcessTriggerParticle(Node0, NodeQueue, MomentumQueue, /*bAlwaysTrigger=*/ !CVars::bChaosSolverWakeOnMovingOnly);
+							Node0->Flags.bWasProcessed = true;
+						}
+						if (Node1 && !Node1->Flags.bWasProcessed)
+						{
+							ProcessTriggerParticle(Node1, NodeQueue, MomentumQueue, /*bAlwaysTrigger=*/ !CVars::bChaosSolverWakeOnMovingOnly);
+							Node1->Flags.bWasProcessed = true;
+						}
+					}
+				}
 			}
-			PropagatePartialIslandWake(NodeQueue, MomentumQueue, ParticlesToWakeUp, NumNodesNodeWake, /*bTriggerNodesAlwaysPropagate=*/ true);
+			const int32 NumNodesConstraintWake = NodeQueue.Num();
+			ValidateWakeQueues(NodeQueue, MomentumQueue);
+
+			// Step 2b - Propagate wake event
+			// Partial island wake disabled, but at least one trigger particle found? Then, perform a full island wake.
+			if (!CVars::bChaosSolverPartialIslandWake && NumNodesConstraintWake > 0)
+			{
+				PropagateIslandSleep(Island);
+
+				// Particle sleep counter reset is needed to prevent immediate re-sleeping in partial island sleeping.
+				ResetParticleSleepCounter(Island);
+			}
+			else // Otherwise, propagate the partial wake event through the constraint graph.
+			{
+				// Reset edge flags if we previously processed partial wake events.
+				if (bResetEdgeFlags && !NodeQueue.IsEmpty())
+				{
+					ResetEdgeFlags(Island);
+				}
+				PropagatePartialIslandWake(NodeQueue, MomentumQueue, ParticlesToWakeUp, NumNodesConstraintWake, /*bTriggerNodesAlwaysPropagate=*/ false);
+			}
 		}
 
 		// Phase 3 - Wake up all relevant particles and reset sleep counter
@@ -3063,12 +3152,12 @@ namespace Chaos::Private
 
 		const auto IsAwake = [](const FPBDIslandParticle* Node) -> bool
 			{
-				return Node && !Node->Flags.bIsSleeping && !!Node->Flags.bIsDynamic;
+				return Node && !IsParticleSleeping(Node->GetParticle()) && IsParticleDynamic(Node->GetParticle());
 			};
 
 		const auto IsDynamic = [](const FPBDIslandParticle* Node) -> bool
 			{
-				return Node && !!Node->Flags.bIsDynamic;
+				return Node && IsParticleDynamic(Node->GetParticle());
 			};
 
 		const auto ComputeLinearMomentumSq = [](const FPBDIslandParticle* Node) -> FRealSingle
@@ -3168,12 +3257,12 @@ namespace Chaos::Private
 	{
 		const auto IsAwake = [](const FPBDIslandParticle* Node) -> bool
 			{
-				return Node && !Node->Flags.bIsSleeping && !!Node->Flags.bIsDynamic;
+				return Node && !IsParticleSleeping(Node->GetParticle()) && IsParticleDynamic(Node->GetParticle());
 			};
 
 		const auto IsDynamic = [](const FPBDIslandParticle* Node) -> bool
 			{
-				return Node && !!Node->Flags.bIsDynamic;
+				return Node && IsParticleDynamic(Node->GetParticle());
 			};
 
 		// Stop wake-up event if the node or particle is empty
@@ -3263,12 +3352,17 @@ namespace Chaos::Private
 
 				if (Node0 != nullptr && Node1 != nullptr)
 				{
+					const bool bIsSleeping0 = IsParticleSleeping(Node0->GetParticle());
+					const bool bIsSleeping1 = IsParticleSleeping(Node1->GetParticle());
+					const bool bIsDynamic0 = IsParticleDynamic(Node0->GetParticle());
+					const bool bIsDynamic1 = IsParticleDynamic(Node1->GetParticle());
+
 					// Deactivate constraint if:
 					// Case (a) Both particles are sleeping
 					// Case (b) One particle is sleeping and the other is not dynamic (i.e. kinematic, static, etc.)
-					const bool bAreBothSleeping = !!Node0->Flags.bIsSleeping && !!Node1->Flags.bIsSleeping;
-					const bool bIsSleeping0Kinematic1 = !!Node0->Flags.bIsSleeping && !Node1->Flags.bIsDynamic;
-					const bool bIsSleeping1Kinematic0 = !!Node1->Flags.bIsSleeping && !Node0->Flags.bIsDynamic;
+					const bool bAreBothSleeping = bIsSleeping0 && bIsSleeping1;
+					const bool bIsSleeping0Kinematic1 = bIsSleeping0 && !bIsDynamic1;
+					const bool bIsSleeping1Kinematic0 = bIsSleeping1 && !bIsDynamic0;
 					if (bAreBothSleeping || bIsSleeping0Kinematic1 || bIsSleeping1Kinematic0)
 					{
 						IslandEdge->Flags.bIsSleeping = true;
@@ -3277,8 +3371,8 @@ namespace Chaos::Private
 
 					// Activate the constraint if:
 					// Case (a) at least one particle is awake
-					const bool bIsAwakeDynamic0 = !Node0->Flags.bIsSleeping && !!Node0->Flags.bIsDynamic;
-					const bool bIsAwakeDynamic1 = !Node1->Flags.bIsSleeping && !!Node1->Flags.bIsDynamic;
+					const bool bIsAwakeDynamic0 = !bIsSleeping0 && bIsDynamic0;
+					const bool bIsAwakeDynamic1 = !bIsSleeping1 && bIsDynamic1;
 					if (bIsAwakeDynamic0 || bIsAwakeDynamic1)
 					{
 						Constraint->SetIsSleeping(false);
@@ -3368,8 +3462,29 @@ namespace Chaos::Private
 		{
 			Node->Flags.bWasUpdated = false;
 			Node->Flags.bWasProcessed = false;
+			Node->Flags.bWasTransformSetExplicitly = false;
 		}
 	}
+
+	void FPBDIslandManager::ResetEdgeFlags()
+	{
+		for (FPBDIslandConstraint* Edge : Edges)
+		{
+			Edge->Flags.bIsNew = false;
+			Edge->Flags.bWasProcessed = false;
+		}
+	}
+
+	void FPBDIslandManager::ResetNodeFlags()
+	{
+		for (FPBDIslandParticle* Node : Nodes)
+		{
+			Node->Flags.bWasUpdated = false;
+			Node->Flags.bWasProcessed = false;
+			Node->Flags.bWasTransformSetExplicitly = false;
+		}
+	}
+
 
 	void FPBDIslandManager::ProcessDisable(TFunctionRef<void(FPBDRigidParticleHandle*)> ParticleDisableFunctor)
 	{
