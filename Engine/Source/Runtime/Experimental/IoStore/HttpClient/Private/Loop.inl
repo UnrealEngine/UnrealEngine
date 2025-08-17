@@ -675,6 +675,7 @@ void FPeerGroup::TickSend(FTickState& State, FHost& Host, FPoller& Poller)
 			.Socket = MoveTemp(Socket),
 			.Certs = Host.GetVerifyCert(),
 			.HostName = Host.GetHostName().GetData(),
+			.Version = 1,
 		};
 		Peer = FHttpPeer(MoveTemp(Params));
 	}
