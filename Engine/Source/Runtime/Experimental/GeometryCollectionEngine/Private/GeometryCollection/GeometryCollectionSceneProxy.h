@@ -192,8 +192,6 @@ protected:
 	FGeometryCollectionMeshDescription MeshDescription;
 	FMaterialRelevance MaterialRelevance;
 
-	FBoxSphereBounds PreSkinnedBounds;
-
 	FGeometryCollectionVertexFactory VertexFactory;
 	const bool bUseShaderBoneTransform;
 	const bool bSupportsTripleBufferVertexUpload;
@@ -243,6 +241,8 @@ class FGeometryCollectionSceneProxy final : public FPrimitiveSceneProxy, private
 	TSharedPtr<FGeometryCollection, ESPMode::ThreadSafe> GeometryCollection;
 
 	FCollisionResponseContainer CollisionResponse;
+
+	FBoxSphereBounds PreSkinnedBounds;
 
 	bool bRenderResourcesCreated = false;
 
@@ -376,6 +376,8 @@ protected:
 		uint32 HierarchyOffset;
 	};
 	TArray<FGeometryNaniteData> GeometryNaniteData;
+
+	FBoxSphereBounds CachedPreSkinnedBounds;
 
 	uint32 bCastShadow : 1;
 	uint32 bReverseCulling : 1;

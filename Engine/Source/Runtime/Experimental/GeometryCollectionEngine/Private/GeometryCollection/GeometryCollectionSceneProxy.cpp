@@ -189,8 +189,6 @@ FGeometryCollectionSceneProxyBase::FGeometryCollectionSceneProxyBase(UGeometryCo
 		}
 	}
 
-	PreSkinnedBounds = Component->GetRestCollection()->RenderData->PreSkinnedBounds;
-
 	DynamicData = Component->InitDynamicData(true);
 }
 
@@ -1136,7 +1134,7 @@ HHitProxy* FGeometryCollectionSceneProxy::CreateHitProxies(UPrimitiveComponent* 
 
 void FGeometryCollectionSceneProxy::GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const
 {
-	OutBounds = PreSkinnedBounds; 
+	OutBounds = MeshDescription.PreSkinnedBounds; 
 }
 
 uint32 FGeometryCollectionSceneProxy::GetAllocatedSize() const
@@ -1347,6 +1345,8 @@ void FNaniteGeometryCollectionSceneProxy::CreateRenderThreadResources(FRHIComman
 	check(NaniteResources.RuntimeResourceID != INDEX_NONE && NaniteResources.HierarchyOffset != INDEX_NONE);
 
 	FGeometryCollectionSceneProxyBase::SetDynamicData_RenderThread(RHICmdList, DynamicData);
+
+	CachedPreSkinnedBounds = GetLocalBounds();
 }
 
 void FNaniteGeometryCollectionSceneProxy::DestroyRenderThreadResources()
@@ -1362,7 +1362,7 @@ SIZE_T FNaniteGeometryCollectionSceneProxy::GetTypeHash() const
 
 void FNaniteGeometryCollectionSceneProxy::GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const
 {
-	OutBounds = PreSkinnedBounds;
+	OutBounds = CachedPreSkinnedBounds;
 }
 
 FPrimitiveViewRelevance FNaniteGeometryCollectionSceneProxy::GetViewRelevance(const FSceneView* View) const

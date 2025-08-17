@@ -124,7 +124,7 @@ bool FDerivedDataGeometryCollectionRenderDataCooker::Build(TArray<uint8>& OutDat
 
 const TCHAR* FDerivedDataGeometryCollectionRenderDataCooker::GetVersionString() const
 {
-	const TCHAR* VersionString = TEXT("24F6C5666CCD48FEBFC11A13296479EB");
+	const TCHAR* VersionString = TEXT("9B7017DECCD24F8C83D647B6009BF0C8");
 
 	static FString CachedNaniteVersionString;
 	if (CachedNaniteVersionString.IsEmpty())
