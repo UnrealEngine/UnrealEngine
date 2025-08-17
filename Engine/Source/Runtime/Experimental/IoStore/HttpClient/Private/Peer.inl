@@ -564,26 +564,24 @@ FOutcome FHttpPeer::Handshake()
 {
 	if (Ssl != nullptr)
 	{
-		if (Proto == 1)
+		if (FOutcome Outcome = FTlsPeer::Handshake(); !Outcome.IsOk())
 		{
-			return FOutcome::Ok();
+			return Outcome;
 		}
 
-		return FOutcome::Error("Unsupported version");
+		int32 Negotiated = Ssl_GetProtocolVersion(Ssl);
+		if (Negotiated >= 0 && Negotiated != Proto)
+		{
+			return FOutcome::Error("Failed to negotiate protocol version");
+		}
 	}
 
-	if (FOutcome Outcome = FTlsPeer::Handshake(); !Outcome.IsOk())
+	if (Proto == 1)
 	{
-		return Outcome;
+		return FOutcome::Ok();
 	}
 
-	int32 Negotiated = Ssl_GetProtocolVersion(Ssl);
-	if (Negotiated != Proto)
-	{
-		return FOutcome::Error("Failed to negotiate protocol version");
-	}
-
-	return FOutcome::Ok();
+	return FOutcome::Error("Unsupported version");
 }
 
 ////////////////////////////////////////////////////////////////////////////////
