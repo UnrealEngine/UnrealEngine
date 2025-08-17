@@ -67,6 +67,8 @@ public:
 
 	bool CanBuild() const { return true; }
 
+	static const TCHAR* VersionString;
+
 private:
 	UGeometryCollection& GeometryCollection;
 };

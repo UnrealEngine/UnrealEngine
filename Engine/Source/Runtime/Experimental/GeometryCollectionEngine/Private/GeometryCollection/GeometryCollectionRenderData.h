@@ -92,9 +92,6 @@ struct FGeometryCollectionMeshDescription
 	uint32 NumVertices = 0;
 	uint32 NumTriangles = 0;
 
-	// Bounds before any movement or skinning ever happens.
-	FBoxSphereBounds PreSkinnedBounds;
-
 	// Info on grouped material sections within vertex buffers. 
 	// A section has a uniform material index and can contain multiple per-bone subsections.
 	TArray<FGeometryCollectionMeshElement> Sections;
@@ -133,7 +130,9 @@ public:
 	/** Releases the render resources. */
 	void ReleaseResources();
 
+	/** False if we don't store valid non-nanite mesh data. */
 	bool bHasMeshData = false;
+	/** False if we don't store valid nanite data. */
 	bool bHasNaniteData = false;
 
 	/** Mesh GPU resources. */
@@ -144,6 +143,9 @@ public:
 
 	/** Nanite resources. */
 	TPimplPtr<Nanite::FResources> NaniteResourcesPtr;
+
+	/** Object local bounds before any animation. */
+	FBoxSphereBounds PreSkinnedBounds = FBoxSphereBounds(ForceInitToZero);
 
 private:
 	bool bIsInitialized = false;

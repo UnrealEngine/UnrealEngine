@@ -1978,6 +1978,14 @@ bool UGeometryCollection::Modify(bool bAlwaysMarkDirty /*= true*/)
 	return bSuperResult;
 }
 
+void UGeometryCollection::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	Super::AppendToClassSchema(Context);
+
+	FStringView RenderDataVersionString(FDerivedDataGeometryCollectionRenderDataCooker::VersionString);
+	Context.Update(RenderDataVersionString.GetData(), RenderDataVersionString.Len() * sizeof(RenderDataVersionString[0]));
+}
+
 void UGeometryCollection::EnsureDataIsCooked(bool bInitResources, bool bIsTransacting, bool bIsPersistant, bool bAllowCopyFromDDC)
 {
 	EnsureSimulationDataIsCooked(bIsTransacting, bAllowCopyFromDDC);

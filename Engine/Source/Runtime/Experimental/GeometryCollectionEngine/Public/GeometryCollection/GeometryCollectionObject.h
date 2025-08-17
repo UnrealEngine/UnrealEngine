@@ -394,6 +394,7 @@ public:
 	GEOMETRYCOLLECTIONENGINE_API void Serialize(FArchive& Ar);
 
 #if WITH_EDITOR
+	GEOMETRYCOLLECTIONENGINE_API static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
 	GEOMETRYCOLLECTIONENGINE_API void EnsureDataIsCooked(bool bInitResources, bool bIsTransacting, bool bIsPersistant, bool bAllowCopyFromDDC = true);
 #endif
 

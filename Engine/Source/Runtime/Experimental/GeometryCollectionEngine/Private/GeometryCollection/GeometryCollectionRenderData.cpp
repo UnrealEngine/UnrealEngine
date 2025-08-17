@@ -125,7 +125,7 @@ void FGeometryCollectionMeshResources::Serialize(FArchive& Ar)
 
 void FGeometryCollectionMeshDescription::Serialize(FArchive& Ar)
 {
-	Ar << NumVertices << NumTriangles << PreSkinnedBounds << Sections << SectionsNoInternal;
+	Ar << NumVertices << NumTriangles << Sections << SectionsNoInternal;
 	
 	// need subsection data on cooked builds when using ray tracing
 	// to be able to build one BLAS per subsection
@@ -633,9 +633,6 @@ void CreateMeshData(FGeometryCollection& InCollection, FGeometryCollectionBuiltM
 	OutRenderData.MeshDescription.Sections = MoveTemp(SectionData.Sections);
 	OutRenderData.MeshDescription.SectionsNoInternal = MoveTemp(SectionData.SectionsNoInternal);
 	OutRenderData.MeshDescription.SubSections = MoveTemp(SectionData.SubSections);
-
-	// Calculate bounds.
-	OutRenderData.MeshDescription.PreSkinnedBounds = BuildPreSkinnedBounds(InCollection);
 }
 
 void CreateNaniteData(FGeometryCollectionBuiltMeshData&& InMeshData, FGeometryCollectionRenderData& OutRenderData)
@@ -696,6 +693,8 @@ TUniquePtr<FGeometryCollectionRenderData> FGeometryCollectionRenderData::Create(
 		{
 			CreateNaniteData(MoveTemp(MeshBuildData), *RenderData.Get());
 		}
+
+		RenderData->PreSkinnedBounds = BuildPreSkinnedBounds(InCollection);
 	}
 
 	return RenderData;
@@ -712,24 +711,28 @@ FGeometryCollectionRenderData::~FGeometryCollectionRenderData()
 
 void FGeometryCollectionRenderData::Serialize(FArchive& Ar, UGeometryCollection& Owner)
 {
-	const bool bIsArchiveValidCandidateForStrip = (Ar.IsCooking() || (Ar.IsCountingMemory() && Ar.IsFilterEditorOnly()));
-	if (Owner.bStripRenderDataOnCook && bIsArchiveValidCandidateForStrip)
-	{
-		// Don't cook rendering data.
-		// This is used if we expect to use a custom GC render path such as the ISM pool.
-		bool bDummy = false;
-		Ar << bDummy; // bHasMeshData
-		Ar << bDummy; // bHasNaniteData
-		return;
-	}
-
-	Ar << bHasMeshData;
-
 #if WITH_EDITOR
-	bool bStripNaniteDataFromCook = Ar.IsCooking() && !DoesTargetPlatformSupportNanite(Ar.CookingTarget());
+	// Optionally don't cook the rendering data.
+	// This is used if we expect to use a custom GC render path such as the ISM pool.
+	const bool bIsArchiveValidCandidateForStrip = (Ar.IsCooking() || (Ar.IsCountingMemory() && Ar.IsFilterEditorOnly()));
+	const bool bStripAllRenderDataFromCook = Owner.bStripRenderDataOnCook && bIsArchiveValidCandidateForStrip;
+	const bool bStripMeshDataFromCook = bStripAllRenderDataFromCook;
+	// Also strip nanite data for non-nanite platforms.
+	const bool bStripNaniteDataFromCook = bStripAllRenderDataFromCook || (Ar.IsCooking() && !DoesTargetPlatformSupportNanite(Ar.CookingTarget()));
 #else
-	bool bStripNaniteDataFromCook = false;
+	const bool bStripMeshDataFromCook = false;
+	const bool bStripNaniteDataFromCook = false;
 #endif
+
+	if (bStripMeshDataFromCook)
+	{
+		bool bDummy = false;
+		Ar << bDummy;
+	}
+	else
+	{
+		Ar << bHasMeshData;
+	}
 
 	if (bStripNaniteDataFromCook)
 	{
@@ -741,7 +744,7 @@ void FGeometryCollectionRenderData::Serialize(FArchive& Ar, UGeometryCollection&
 		Ar << bHasNaniteData;
 	}
 
-	if (bHasMeshData)
+	if (bHasMeshData && !bStripMeshDataFromCook)
 	{
 		MeshResource.Serialize(Ar);
 		MeshDescription.Serialize(Ar);
@@ -772,6 +775,9 @@ void FGeometryCollectionRenderData::Serialize(FArchive& Ar, UGeometryCollection&
 	{
 		ClearNaniteResources(NaniteResourcesPtr);
 	}
+
+	// Always write bounds.
+	Ar << PreSkinnedBounds;
 }
 
 void FGeometryCollectionRenderData::InitResources(UGeometryCollection const& Owner)
