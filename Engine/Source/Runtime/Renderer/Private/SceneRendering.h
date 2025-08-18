@@ -1555,7 +1555,6 @@ public:
 
 	FRayTracingData MaterialRayTracingData;
 	FRayTracingData LumenRayTracingData;
-	FRayTracingData InlineRayTracingData;	
 
 	// Buffer to the shader binding data used for inline raytracing - only valid when inline raytracing is enabled
 	FRDGBufferRef InlineRayTracingBindingDataBuffer = nullptr;
