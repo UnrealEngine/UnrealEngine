@@ -264,9 +264,9 @@ export const PhasesStatusPie = (phases: TestPhaseStatus[], radius: number): JSX.
                 ++phasesSkippedCount;
                 break;
             case TestPhaseOutcome.Failed:
-            case TestPhaseOutcome.Interrupted:
                 ++phasesFailedCount;
                 break;
+            case TestPhaseOutcome.Interrupted:
             case TestPhaseOutcome.Unknown:
             case TestPhaseOutcome.NotRun:
                 ++phasesUnspecifiedCount;
@@ -496,13 +496,13 @@ class PhaseFiltersContext {
                 case TestOutcome.Unspecified:
                     outcome.add(TestPhaseOutcome.NotRun);
                     outcome.add(TestPhaseOutcome.Unknown);
+                    outcome.add(TestPhaseOutcome.Interrupted);
                     break;
                 case TestOutcome.Skipped:
                     outcome.add(TestPhaseOutcome.Skipped);
                     break;
                 case TestOutcome.Failure:
                     outcome.add(TestPhaseOutcome.Failed);
-                    outcome.add(TestPhaseOutcome.Interrupted);
                     break;
                 case TestOutcome.Success:
                     outcome.add(TestPhaseOutcome.Success);
