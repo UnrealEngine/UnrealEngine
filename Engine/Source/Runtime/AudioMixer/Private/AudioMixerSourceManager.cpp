@@ -275,29 +275,6 @@ UE_TRACE_EVENT_BEGIN(Audio, SoundSourceEnvelope)
 UE_TRACE_EVENT_END()
 
 // Audio Bus messages
-// @TODO UE-297630: remove this trace message once the full dashboard transition is finished (only editor -> editor and standalone)
-UE_TRACE_EVENT_BEGIN(Audio, AudioBusActivate)
-	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
-	UE_TRACE_EVENT_FIELD(uint32, AudioBusId)
-	UE_TRACE_EVENT_FIELD(double, Timestamp)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
-UE_TRACE_EVENT_END()
-
-// @TODO UE-297630: remove this trace message once the full dashboard transition is finished (only editor -> editor and standalone)
-UE_TRACE_EVENT_BEGIN(Audio, AudioBusDeactivate)
-	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
-	UE_TRACE_EVENT_FIELD(uint32, AudioBusId)
-	UE_TRACE_EVENT_FIELD(double, Timestamp)
-UE_TRACE_EVENT_END()
-
-UE_TRACE_EVENT_BEGIN(Audio, AudioBusStartOnTraceStart)
-	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
-	UE_TRACE_EVENT_FIELD(uint32, AudioBusId)
-	UE_TRACE_EVENT_FIELD(double, Timestamp)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
-	UE_TRACE_EVENT_FIELD(int32, NumChannels)
-UE_TRACE_EVENT_END()
-
 UE_TRACE_EVENT_BEGIN(Audio, AudioBusStart)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint32, AudioBusId)
@@ -1517,13 +1494,6 @@ namespace Audio
 		AudioBusKeys_AudioThread.Add(InAudioBusKey);
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-		// @TODO UE-297630: remove this trace message once the full dashboard transition is finished (only editor -> editor and standalone)
-		UE_TRACE_LOG(Audio, AudioBusActivate, AudioChannel)
-			<< AudioBusActivate.DeviceId(MixerDevice->DeviceID)
-			<< AudioBusActivate.AudioBusId(InAudioBusKey.ObjectId)
-			<< AudioBusActivate.Timestamp(FPlatformTime::Cycles64())
-			<< AudioBusActivate.Name(*InAudioBusName);
-
 		TraceAudioBusStartMessage(MixerDevice->DeviceID, InAudioBusKey.ObjectId, InAudioBusName, InNumChannels);
 #endif
 
@@ -1559,12 +1529,6 @@ namespace Audio
 		AudioBusKeys_AudioThread.Remove(InAudioBusKey);
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-		// @TODO UE-297630: remove this trace message once the full dashboard transition is finished (only editor -> editor and standalone)
-		UE_TRACE_LOG(Audio, AudioBusDeactivate, AudioChannel)
-			<< AudioBusDeactivate.DeviceId(MixerDevice->DeviceID)
-			<< AudioBusDeactivate.AudioBusId(InAudioBusKey.ObjectId)
-			<< AudioBusDeactivate.Timestamp(FPlatformTime::Cycles64());
-
 		TraceAudioBusStopMessage(MixerDevice->DeviceID, InAudioBusKey.ObjectId);
 #endif
 
@@ -2801,10 +2765,6 @@ namespace Audio
 
 		ConnectBusPatches();
 
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
-
 		// Loop through the bus registry and mix source audio
 		for (auto& [AudioBusKey, AudioBus] : AudioBuses)
 		{
@@ -2814,17 +2774,6 @@ namespace Audio
 			}
 
 			AudioBus->MixBuffer();
-
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-			if (bChannelEnabled && AudioBus->bIsEnvelopeFollowing)
-			{
-				UE_TRACE_LOG(Audio, AudioBusEnvelopeValues, AudioChannel)
-					<< AudioBusEnvelopeValues.DeviceId(MixerDevice->DeviceID)
-					<< AudioBusEnvelopeValues.AudioBusId(AudioBusKey.ObjectId)
-					<< AudioBusEnvelopeValues.Timestamp(FPlatformTime::Cycles64())
-					<< AudioBusEnvelopeValues.EnvelopeValues(AudioBus->EnvelopeValues, AudioBus->GetNumChannels());
-			}
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 		}
 	}
 
@@ -2832,22 +2781,43 @@ namespace Audio
 	{
 		RenderThreadPhase = ESourceManagerRenderThreadPhase::UpdateBusses;
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 		// Update the bus states post mixing. This flips the current/previous buffer indices.
 		for (auto& [AudioBusKey, AudioBus] : AudioBuses)
 		{
+			if (!AudioBus.IsValid())
+			{
+				continue;
+			}
+
 			AudioBus->Update();
 			
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-			const float* AudioBuffer = AudioBus->GetCurrentBusBuffer();
-			const int32 NumSamples   = AudioBus->NumChannels * AudioBus->NumFrames;
+			if (bChannelEnabled)
+			{
+				const float* AudioBuffer = AudioBus->GetCurrentBusBuffer();
+				const int32 NumSamples   = AudioBus->NumChannels * AudioBus->NumFrames;
 
-			const bool bIsAudioBufferSilent = IsAudioBufferSilent(AudioBuffer, NumSamples);
+				const bool bIsAudioBufferSilent = IsAudioBufferSilent(AudioBuffer, NumSamples);
 
-			UE_TRACE_LOG(Audio, AudioBusHasActivity, AudioChannel)
-				<< AudioBusHasActivity.DeviceId(MixerDevice->DeviceID)
-				<< AudioBusHasActivity.AudioBusId(AudioBusKey.ObjectId)
-				<< AudioBusHasActivity.Timestamp(FPlatformTime::Cycles64())
-				<< AudioBusHasActivity.HasActivity(!bIsAudioBufferSilent);
+				UE_TRACE_LOG(Audio, AudioBusHasActivity, AudioChannel)
+					<< AudioBusHasActivity.DeviceId(MixerDevice->DeviceID)
+					<< AudioBusHasActivity.AudioBusId(AudioBusKey.ObjectId)
+					<< AudioBusHasActivity.Timestamp(FPlatformTime::Cycles64())
+					<< AudioBusHasActivity.HasActivity(!bIsAudioBufferSilent);
+
+				if (AudioBus->bIsEnvelopeFollowing)
+				{
+					UE_TRACE_LOG(Audio, AudioBusEnvelopeValues, AudioChannel)
+						<< AudioBusEnvelopeValues.DeviceId(MixerDevice->DeviceID)
+						<< AudioBusEnvelopeValues.AudioBusId(AudioBusKey.ObjectId)
+						<< AudioBusEnvelopeValues.Timestamp(FPlatformTime::Cycles64())
+						<< AudioBusEnvelopeValues.EnvelopeValues(AudioBus->EnvelopeValues, AudioBus->GetNumChannels());
+				}
+			}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 		}
 	}

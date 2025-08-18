@@ -76,9 +76,8 @@ namespace UE::Audio::Insights
 
 				UE::Trace::IAnalyzer::FInterfaceBuilder& Builder = Context.InterfaceBuilder;
 
-				Builder.RouteEvent(RouteId_Start,          "Audio", "AudioBusStartOnTraceStart");
-				Builder.RouteEvent(RouteId_HasActivity,    "Audio", "AudioBusHasActivity");
 				Builder.RouteEvent(RouteId_Start,          "Audio", "AudioBusStart");
+				Builder.RouteEvent(RouteId_HasActivity,    "Audio", "AudioBusHasActivity");
 				Builder.RouteEvent(RouteId_EnvelopeValues, "Audio", "AudioBusEnvelopeValues");
 				Builder.RouteEvent(RouteId_Stop,           "Audio", "AudioBusStop");
 			}

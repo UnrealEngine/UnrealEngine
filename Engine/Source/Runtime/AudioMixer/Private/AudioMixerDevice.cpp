@@ -382,19 +382,19 @@ namespace Audio
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 	void FMixerDevice::OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
 	{
-		auto TraceSubmixLoadedMessage = [this](const FMixerSubmixPtr& InSubmix)
-		{
-			UE_TRACE_LOG(Audio, SubmixLoadedOnTraceStart, AudioChannel)
-				<< SubmixLoadedOnTraceStart.DeviceId(DeviceID)
-				<< SubmixLoadedOnTraceStart.SubmixId(GetTypeHash(InSubmix->GetPathName()))
-				<< SubmixLoadedOnTraceStart.Timestamp(FPlatformTime::Cycles64())
-				<< SubmixLoadedOnTraceStart.Name(*InSubmix->GetPathName())
-				<< SubmixLoadedOnTraceStart.NumChannels(InSubmix->NumChannels);
-		};
-
 		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
 		if (bChannelEnabled)
 		{
+			auto TraceSubmixLoadedMessage = [this](const FMixerSubmixPtr& InSubmix)
+			{
+				UE_TRACE_LOG(Audio, SubmixLoadedOnTraceStart, AudioChannel)
+					<< SubmixLoadedOnTraceStart.DeviceId(DeviceID)
+					<< SubmixLoadedOnTraceStart.SubmixId(GetTypeHash(InSubmix->GetPathName()))
+					<< SubmixLoadedOnTraceStart.Timestamp(FPlatformTime::Cycles64())
+					<< SubmixLoadedOnTraceStart.Name(*InSubmix->GetPathName())
+					<< SubmixLoadedOnTraceStart.NumChannels(InSubmix->NumChannels);
+			};
+
 			Submixes.Iterate([this, &TraceSubmixLoadedMessage](const FSubmixMap::FPair& SubmixPair)
 			{
 				const FMixerSubmixPtr& Submix = SubmixPair.Value;
