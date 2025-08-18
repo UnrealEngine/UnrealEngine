@@ -296,7 +296,7 @@ TArray<FAssetData> URigVMEditorBlueprintLibrary::GetAssetsWithFilter_ForBlueprin
 }
 
 TArray<FAssetData> URigVMEditorBlueprintLibrary::GetAssetsWithFilter(
-		TSubclassOf<URigVMBlueprint> InClass,
+		UClass* InClass,
 		FRigVMAssetDataFilter InAssetDataFilter)
 {
 	FARFilter Filter;
@@ -320,8 +320,15 @@ TArray<FAssetData> URigVMEditorBlueprintLibrary::GetAssetsWithFilter(
 	}
 	else
 	{
+		if (!InClass->IsChildOf(URigVMBlueprint::StaticClass()) &&
+			!InClass->IsChildOf(URigVMBlueprintGeneratedClass::StaticClass()))
+		{
+			return TArray<FAssetData>();
+		}
+		
 		Filter.ClassPaths.Add(InClass->GetClassPathName());
 	}
+
 
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 

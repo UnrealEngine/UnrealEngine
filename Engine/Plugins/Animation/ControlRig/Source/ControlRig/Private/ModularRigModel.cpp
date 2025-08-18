@@ -447,11 +447,13 @@ bool FModularRigModel::IsModuleParentedTo(const FRigModuleReference* InChildModu
 TArray<const FRigModuleReference*> FModularRigModel::FindModuleInstancesOfClass(const FString& InModuleClassPath) const
 {
 	TArray<const FRigModuleReference*> Result;
-	ForEachModule([&Result, InModuleClassPath](const FRigModuleReference* Module) -> bool
+	FString ModuleClassPath = InModuleClassPath;
+	ModuleClassPath.RemoveFromEnd(TEXT("_C"));
+	ForEachModule([&Result, ModuleClassPath](const FRigModuleReference* Module) -> bool
 	{
 		FString PackageName = Module->Class.ToSoftObjectPath().GetAssetPathString();
 		PackageName.RemoveFromEnd(TEXT("_C"));
-		if (PackageName == InModuleClassPath)
+		if (PackageName == ModuleClassPath)
 		{
 			Result.Add(Module);
 		}

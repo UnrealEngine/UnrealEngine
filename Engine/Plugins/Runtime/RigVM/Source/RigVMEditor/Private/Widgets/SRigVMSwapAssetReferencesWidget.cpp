@@ -308,8 +308,7 @@ TArray<TSharedRef<FRigVMTreeNode>> SRigVMSwapAssetReferencesWidget::GetAssetNode
 {
 	TArray<TSharedRef<FRigVMTreeNode>> Nodes;
 
-	const TArray<FAssetData> Assets = URigVMEditorBlueprintLibrary::GetAssetsWithFilter(nullptr,
-		FRigVMAssetDataFilter::CreateLambda([this, InPhase] (const FAssetData& AssetData)
+	auto AssetFilter = [this, InPhase] (const FAssetData& AssetData)
 		{
 			TArray<FRigVMAssetDataFilter>& Filters = (InPhase == PHASE_PICKSOURCE) ? SourceAssetFilters : TargetAssetFilters;
 			for (const FRigVMAssetDataFilter& Filter : Filters)
@@ -320,18 +319,15 @@ TArray<TSharedRef<FRigVMTreeNode>> SRigVMSwapAssetReferencesWidget::GetAssetNode
 				}
 			}
 			return true;
-		}));
+		};
+	
+	TArray<FAssetData> Assets = URigVMEditorBlueprintLibrary::GetAssetsWithFilter(nullptr, FRigVMAssetDataFilter::CreateLambda(AssetFilter));
+	Assets.Append(URigVMEditorBlueprintLibrary::GetAssetsWithFilter(URigVMBlueprintGeneratedClass::StaticClass(), FRigVMAssetDataFilter::CreateLambda(AssetFilter)));
 	for(const FAssetData& Asset : Assets)
 	{
-		const FString PackagePath = Asset.PackageName.ToString();
-		const FAssetData AssetData = FRigVMTreeContext::FindAssetFromAnyPath(PackagePath, false);
-		if(AssetData.IsValid())
+		if(Asset.IsValid())
 		{
-			Nodes.Add(FRigVMTreePackageNode::Create(AssetData)->ToSharedRef());
-		}
-		else
-		{
-			continue;
+			Nodes.Add(FRigVMTreePackageNode::Create(Asset)->ToSharedRef());
 		}
 	}
 

@@ -131,7 +131,7 @@ public:
 		FRigVMAssetDataFilterDynamic InAssetDataFilter);
 
 	static UE_API TArray<FAssetData> GetAssetsWithFilter(
-		TSubclassOf<URigVMBlueprint> InClass,
+		UClass* InClass,
 		FRigVMAssetDataFilter InAssetDataFilter);
 };
 
