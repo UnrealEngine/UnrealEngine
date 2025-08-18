@@ -902,8 +902,8 @@ namespace UnrealBuildTool.Modes
 				return;
 			}
 
-			Left = InStr[..SplitIdx];
-			Right = InStr[(SplitIdx + 1)..];
+			Left = InStr.Substring(0, SplitIdx);
+			Right = InStr.Substring(SplitIdx + 1);
 		}
 
 		private static string SplitRight(string InStr, char SplitChar)

@@ -327,7 +327,7 @@ namespace UnrealBuildTool
 				ReadOnlySpan<char> LineSpan = Line.AsSpan().TrimStart();
 				if (LineSpan.StartsWith("#include") && InsideDeprecationScope == 0)
 				{
-					ReadOnlySpan<char> IncludeSpan = LineSpan["#include".Length..].TrimStart();
+					ReadOnlySpan<char> IncludeSpan = LineSpan.Slice("#include".Length).TrimStart();
 					if (IncludeSpan.IsEmpty)
 					{
 						continue;
@@ -350,7 +350,7 @@ namespace UnrealBuildTool
 
 					if (TrimQuotation)
 					{
-						IncludeSpan = IncludeSpan[1..];
+						IncludeSpan = IncludeSpan.Slice(1);
 					}
 
 					if (IncludeSpan.Contains("HEADER_UNIT_IGNORE", StringComparison.OrdinalIgnoreCase))
@@ -371,7 +371,7 @@ namespace UnrealBuildTool
 						EndIndex++;
 					}
 
-					IncludeSpan = IncludeSpan[..EndIndex];
+					IncludeSpan = IncludeSpan.Slice(0, EndIndex);
 					Includes.Add(IncludeSpan.ToString());
 				}
 				else if (InsideDeprecationScope != 0)

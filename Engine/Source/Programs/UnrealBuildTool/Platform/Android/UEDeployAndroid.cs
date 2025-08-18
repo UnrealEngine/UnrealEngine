@@ -232,7 +232,7 @@ namespace UnrealBuildTool
 			if (ApiString.Contains('-'))
 			{
 				int Version;
-				if (Int32.TryParse(ApiString[(ApiString.LastIndexOf('-') + 1)..], out Version))
+				if (Int32.TryParse(ApiString.Substring(ApiString.LastIndexOf('-') + 1), out Version))
 				{
 					VersionInt = Version;
 				}
@@ -370,7 +370,7 @@ namespace UnrealBuildTool
 							{
 								if (PropertyLine.StartsWith("Pkg.Revision="))
 								{
-									RevisionString = PropertyLine[13..];
+									RevisionString = PropertyLine.Substring(13);
 									RevisionValue = GetRevisionValue(RevisionString);
 									break;
 								}
@@ -1314,17 +1314,17 @@ namespace UnrealBuildTool
 					int EndIndex = Output.IndexOf(']', ScanStart);
 					if (EndIndex > 0)
 					{
-						string SharedLib = Output[ScanStart..EndIndex];
+						string SharedLib = Output.Substring(ScanStart, EndIndex - ScanStart);
 
 						// strip off lib (not needed for System.loadLibrary()
 						if (SharedLib.StartsWith("lib"))
 						{
-							SharedLib = SharedLib[3..];
+							SharedLib = SharedLib.Substring(3);
 						}
 						// strip off .so (not needed for System.loadLibrary()
 						if (SharedLib.EndsWith(".so"))
 						{
-							SharedLib = SharedLib[..^3];
+							SharedLib = SharedLib.Substring(0, SharedLib.Length - 3);
 						}
 
 						DependencyList.Add(SharedLib);
@@ -2183,7 +2183,7 @@ namespace UnrealBuildTool
 			{
 				return true;
 			}
-			string CurrentApplicationName = Contents[KeyIndex..TagEnd];
+			string CurrentApplicationName = Contents.Substring(KeyIndex, TagEnd - KeyIndex);
 
 			// no need to do anything if matches
 			if (CurrentApplicationName == ApplicationDisplayName)
@@ -2302,12 +2302,12 @@ namespace UnrealBuildTool
 				int KeyIndex = SectionName.IndexOf('[');
 				if (KeyIndex > 0)
 				{
-					string KeyList = SectionName[(KeyIndex + 1)..];
-					SectionName = SectionName[..KeyIndex];
+					string KeyList = SectionName.Substring(KeyIndex + 1);
+					SectionName = SectionName.Substring(0, KeyIndex);
 					int CloseIndex = KeyList.IndexOf("]");
 					if (CloseIndex > 1)
 					{
-						NeededKeys = KeyList[..CloseIndex].Split(',', StringSplitOptions.RemoveEmptyEntries);
+						NeededKeys = KeyList.Substring(0, CloseIndex).Split(',', StringSplitOptions.RemoveEmptyEntries);
 						if (NeededKeys.Length == 0)
 						{
 							NeededKeys = null;
@@ -2937,11 +2937,11 @@ namespace UnrealBuildTool
 			string AppType = InTargetType == TargetType.Game ? "" : InTargetType.ToString();
 			if (CookFlavor.EndsWith("Client"))
 			{
-				CookFlavor = CookFlavor[..^6];
+				CookFlavor = CookFlavor.Substring(0, CookFlavor.Length - 6);
 			}
 			if (CookFlavor.EndsWith("Server"))
 			{
-				CookFlavor = CookFlavor[..^6];
+				CookFlavor = CookFlavor.Substring(0, CookFlavor.Length - 6);
 			}
 
 			//figure out which texture compressions are supported
@@ -2985,7 +2985,7 @@ namespace UnrealBuildTool
 			string CookedFlavors = (bETC2Enabled ? "ETC2," : "") +
 									(bDXTEnabled ? "DXT," : "") +
 									(bASTCEnabled ? "ASTC," : "");
-			CookedFlavors = (String.IsNullOrEmpty(CookedFlavors)) ? "" : CookedFlavors[..^1];
+			CookedFlavors = (String.IsNullOrEmpty(CookedFlavors)) ? "" : CookedFlavors.Substring(0, CookedFlavors.Length - 1);
 
 			StringBuilder Text = new StringBuilder();
 			Text.AppendLine(XML_HEADER);
@@ -3471,7 +3471,7 @@ namespace UnrealBuildTool
 						continue;
 					}
 
-					string XmlAppId = Line[StartIndex..EndIndex];
+					string XmlAppId = Line.Substring(StartIndex, EndIndex - StartIndex);
 
 					//validate that the AppId matches the .ini value for the GooglePlay AppId, assuming it's valid
 					if (!bInvalidIniAppId && IniAppId.CompareTo(XmlAppId) != 0)
@@ -4111,7 +4111,7 @@ namespace UnrealBuildTool
 
 			string NDKPath = Environment.GetEnvironmentVariable("NDKROOT")!.Replace("\\", "/");
 			int NDKVersionIndex = NDKPath.LastIndexOf("/");
-			string NDKVersion = NDKVersionIndex > 0 ? NDKPath[(NDKVersionIndex + 1)..] : DEFAULT_NDK_VERSION;
+			string NDKVersion = NDKVersionIndex > 0 ? NDKPath.Substring(NDKVersionIndex + 1) : DEFAULT_NDK_VERSION;
 			GradleProperties.AppendLine(String.Format("NDK_VERSION={0}", NDKVersion));
 			GradleProperties.AppendLine(String.Format("NDK_PATH={0}", NDKPath));
 
@@ -5531,8 +5531,8 @@ popd
 									{
 										if (Taskline.StartsWith("java.exe"))
 										{
-											string ProcessString = Taskline[8..].TrimStart();
-											ProcessString = ProcessString[..ProcessString.IndexOf(' ')];
+											string ProcessString = Taskline.Substring(8).TrimStart();
+											ProcessString = ProcessString.Substring(0, ProcessString.IndexOf(' '));
 											int ProcessId;
 											if (Int32.TryParse(ProcessString, out ProcessId))
 											{
@@ -5571,8 +5571,8 @@ popd
 										{
 											if (Taskline.StartsWith("java.exe"))
 											{
-												string ProcessString = Taskline[8..].TrimStart();
-												ProcessString = ProcessString[..ProcessString.IndexOf(' ')];
+												string ProcessString = Taskline.Substring(8).TrimStart();
+												ProcessString = ProcessString.Substring(0, ProcessString.IndexOf(' '));
 												int ProcessId;
 												if (Int32.TryParse(ProcessString, out ProcessId))
 												{
@@ -5668,7 +5668,7 @@ popd
 							continue;
 						}
 
-						string DirectoryName = Path.GetDirectoryName(Filename)![UnrealBuildGradlePathLength..];
+						string DirectoryName = Path.GetDirectoryName(Filename)!.Substring(UnrealBuildGradlePathLength);
 						string[] DirectoryNameComponents = DirectoryName.Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
 						int BuildDirIndex = Array.IndexOf(DirectoryNameComponents, "build");
 						// if a build directory exists
@@ -5760,11 +5760,11 @@ popd
 										break;
 									}
 
-									int SourceVersionIndex2 = SourceManifest[Index][(SourceVersionIndex + 22)..].IndexOf("\"");
-									string FixedSource = SourceManifest[Index][..(SourceVersionIndex + 21)] + SourceManifest[Index][(SourceVersionIndex + 22 + SourceVersionIndex2)..];
+									int SourceVersionIndex2 = SourceManifest[Index].Substring(SourceVersionIndex + 22).IndexOf("\"");
+									string FixedSource = SourceManifest[Index].Substring(0, SourceVersionIndex + 21) + SourceManifest[Index].Substring(SourceVersionIndex + 22 + SourceVersionIndex2);
 
-									int DestVersionIndex2 = DestManifest[Index][(DestVersionIndex + 22)..].IndexOf("\"");
-									string FixedDest = SourceManifest[Index][..(DestVersionIndex + 21)] + DestManifest[Index][(DestVersionIndex + 22 + DestVersionIndex2)..];
+									int DestVersionIndex2 = DestManifest[Index].Substring(DestVersionIndex + 22).IndexOf("\"");
+									string FixedDest = SourceManifest[Index].Substring(0, DestVersionIndex + 21) + DestManifest[Index].Substring(DestVersionIndex + 22 + DestVersionIndex2);
 
 									if (FixedSource != FixedDest)
 									{
@@ -5902,7 +5902,7 @@ popd
 					ABIGradle.AppendLine("android {");
 					ABIGradle.AppendLine("\tdefaultConfig {");
 					ABIGradle.AppendLine("\t\tndk {");
-					ABIGradle.AppendLine(String.Format("\t\t\tabiFilters{0}", ABIFilter[1..]));
+					ABIGradle.AppendLine(String.Format("\t\t\tabiFilters{0}", ABIFilter.Substring(1)));
 					ABIGradle.AppendLine("\t\t}");
 					ABIGradle.AppendLine("\t}");
 					ABIGradle.AppendLine("}");
@@ -5921,8 +5921,8 @@ popd
 							continue;
 						}
 
-						int ManifestVersionIndex2 = ManifestContents[Index][(ManifestVersionIndex + 22)..].IndexOf("\"");
-						ManifestContents[Index] = ManifestContents[Index][..(ManifestVersionIndex + 21)] + BaseStoreVersion + ManifestContents[Index][(ManifestVersionIndex + 22 + ManifestVersionIndex2)..];
+						int ManifestVersionIndex2 = ManifestContents[Index].Substring(ManifestVersionIndex + 22).IndexOf("\"");
+						ManifestContents[Index] = ManifestContents[Index].Substring(0, ManifestVersionIndex + 21) + BaseStoreVersion + ManifestContents[Index].Substring(ManifestVersionIndex + 22 + ManifestVersionIndex2);
 						break;
 					}
 					File.WriteAllLines(ManifestFilename, ManifestContents);
@@ -6456,11 +6456,11 @@ import java.util.Collection;
 										int TraceEndIndex = Addition.IndexOf("\n", TraceStartIndex);
 										if (TraceEndIndex < 0)
 										{
-											Addition = Addition[..TraceStartIndex];
+											Addition = Addition.Substring(0, TraceStartIndex);
 										}
 										else
 										{
-											Addition = Addition[..TraceStartIndex] + Addition[(TraceEndIndex + 1)..];
+											Addition = Addition.Substring(0, TraceStartIndex) + Addition.Substring(TraceEndIndex + 1);
 										}
 										TraceStartIndex = Addition.IndexOf("Trace.", TraceStartIndex);
 									} while (TraceStartIndex >= 0);
@@ -6578,11 +6578,11 @@ import java.util.Collection;
 										int TraceEndIndex = Addition.IndexOf("\n", TraceStartIndex);
 										if (TraceEndIndex < 0)
 										{
-											Addition = Addition[..TraceStartIndex];
+											Addition = Addition.Substring(0, TraceStartIndex);
 										}
 										else
 										{
-											Addition = Addition[..TraceStartIndex] + Addition[(TraceEndIndex + 1)..];
+											Addition = Addition.Substring(0, TraceStartIndex) + Addition.Substring(TraceEndIndex + 1);
 										}
 										TraceStartIndex = Addition.IndexOf("Trace.", TraceStartIndex);
 									} while (TraceStartIndex >= 0);
@@ -6686,7 +6686,7 @@ import java.util.Collection;
 
 				if (Trimmed.StartsWith("repository "))
 				{
-					string DirectoryPath = Trimmed[11..].Trim(' ').TrimEnd('/', '\\');
+					string DirectoryPath = Trimmed.Substring(11).Trim(' ').TrimEnd('/', '\\');
 					DirectoryPath = DirectoryPath.Replace("$(ENGINEDIR)", EngineDir);
 					DirectoryPath = DirectoryPath.Replace("$(ANDROID_HOME)", AndroidHome);
 					DirectoryPath = DirectoryPath.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
@@ -6694,7 +6694,7 @@ import java.util.Collection;
 				}
 				else if (Trimmed.StartsWith("repositories "))
 				{
-					string DirectoryPath = Trimmed[13..].Trim(' ').TrimEnd('/', '\\');
+					string DirectoryPath = Trimmed.Substring(13).Trim(' ').TrimEnd('/', '\\');
 					DirectoryPath = DirectoryPath.Replace("$(ENGINEDIR)", EngineDir);
 					DirectoryPath = DirectoryPath.Replace("$(ANDROID_HOME)", AndroidHome);
 					DirectoryPath = DirectoryPath.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);

@@ -1239,7 +1239,7 @@ namespace UnrealBuildTool
 					}
 					else
 					{
-						FilterRelativeSourceDirectory = FilterRelativeSourceDirectory[..LastSeparatorIdx];
+						FilterRelativeSourceDirectory = FilterRelativeSourceDirectory.Substring(0, LastSeparatorIdx);
 					}
 
 					LocalAliasedFiles.Add(new AliasedFile(CurFile.Reference, ProjectRelativeSourceFile, FilterRelativeSourceDirectory));
@@ -2033,8 +2033,8 @@ namespace UnrealBuildTool
 						string SplitDirectory;
 						if (SlashIndex != -1)
 						{
-							SplitDirectory = PathRemaining[..SlashIndex];
-							PathRemaining = PathRemaining[(SplitDirectory.Length + 1)..];
+							SplitDirectory = PathRemaining.Substring(0, SlashIndex);
+							PathRemaining = PathRemaining.Substring(SplitDirectory.Length + 1);
 						}
 						else
 						{

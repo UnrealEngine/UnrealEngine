@@ -1583,7 +1583,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 				int OldCommandLineArgumentsEnd = OldContents.IndexOf("</CommandLineArguments>");
 				if (OldCommandLineArgumentsStart != -1 && OldCommandLineArgumentsEnd != -1)
 				{
-					OldCommandLineArguments = OldContents[OldCommandLineArgumentsStart..OldCommandLineArgumentsEnd];
+					OldCommandLineArguments = OldContents.Substring(OldCommandLineArgumentsStart, OldCommandLineArgumentsEnd - OldCommandLineArgumentsStart);
 				}
 			}
 

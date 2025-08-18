@@ -825,12 +825,12 @@ namespace UnrealBuildTool
 				}
 				if (SuffixEndIdx == FileName.Length || FileName[SuffixEndIdx] == '-' || FileName[SuffixEndIdx] == '.')
 				{
-					FileName = FileName[..NameEndIdx] + FileName[SuffixEndIdx..];
+					FileName = FileName.Substring(0, NameEndIdx) + FileName.Substring(SuffixEndIdx);
 				}
 			}
 
 			// NOTE: Formatting of this string must match the code in ModuleManager.cpp, MakeUniqueModuleFilename
-			string NewFileName = String.Format("{0}-{1:D4}{2}", FileName[..NameEndIdx], Suffix, FileName[NameEndIdx..]);
+			string NewFileName = String.Format("{0}-{1:D4}{2}", FileName.Substring(0, NameEndIdx), Suffix, FileName.Substring(NameEndIdx));
 
 			return FileReference.Combine(File.Directory, NewFileName);
 		}
@@ -854,7 +854,7 @@ namespace UnrealBuildTool
 				}
 				else if ((Idx == 0 || !IsBaseFileNameCharacter(Text[Idx - 1])) && (Idx + OldFileName.Length == Text.Length || !IsBaseFileNameCharacter(Text[Idx + OldFileName.Length])))
 				{
-					Text = Text[..Idx] + NewFileName + Text[(Idx + OldFileName.Length)..];
+					Text = Text.Substring(0, Idx) + NewFileName + Text.Substring(Idx + OldFileName.Length);
 					StartIdx = Idx + NewFileName.Length;
 				}
 				else
@@ -947,7 +947,7 @@ namespace UnrealBuildTool
 							}
 						}
 
-						FileReference OldDependenciesFile = new FileReference(Arguments[DependenciesIdx][DependenciesPrefix.Length..]);
+						FileReference OldDependenciesFile = new FileReference(Arguments[DependenciesIdx].Substring(DependenciesPrefix.Length));
 						FileItem OldDependenciesFileItem = Action.ProducedItems.First(x => x.Location == OldDependenciesFile);
 						NewAction.ProducedItems.Remove(OldDependenciesFileItem);
 
@@ -972,7 +972,7 @@ namespace UnrealBuildTool
 						}
 					}
 
-					FileReference OldResponseFile = Action.RootPaths.GetLocalPath(new FileReference(Arguments[ResponseFileIdx][1..].Trim('\"')));
+					FileReference OldResponseFile = Action.RootPaths.GetLocalPath(new FileReference(Arguments[ResponseFileIdx].Substring(1).Trim('\"')));
 					FileReference NewResponseFile = OldResponseFile.ChangeExtension(".lc.rsp");
 
 					NewAction.PrerequisiteItems.Remove(FileItem.GetItemByFileReference(OldResponseFile));
@@ -986,7 +986,7 @@ namespace UnrealBuildTool
 						string ResponseLine = ResponseLines[Idx];
 						if (ResponseLine.StartsWith(OutputFilePrefix, StringComparison.Ordinal))
 						{
-							FileReference OldOutputFile = Action.RootPaths.GetLocalPath(new FileReference(ResponseLine[OutputFilePrefix.Length..].Trim('\"')));
+							FileReference OldOutputFile = Action.RootPaths.GetLocalPath(new FileReference(ResponseLine.Substring(OutputFilePrefix.Length).Trim('\"')));
 							FileItem OldOutputFileItem = Action.ProducedItems.First(x => x.Location == OldOutputFile);
 							NewAction.ProducedItems.Remove(OldOutputFileItem);
 
@@ -1020,11 +1020,11 @@ namespace UnrealBuildTool
 							string ResponseLine = ResponseLines[Idx];
 							if (ResponseLine.StartsWith(SourceDependencyPrefix, StringComparison.Ordinal))
 							{
-								FileReference OldSourceDependencyFile = Action.RootPaths.GetLocalPath(new FileReference(ResponseLine[SourceDependencyPrefix.Length..].Trim().Trim('\"')));
+								FileReference OldSourceDependencyFile = Action.RootPaths.GetLocalPath(new FileReference(ResponseLine.Substring(SourceDependencyPrefix.Length).Trim().Trim('\"')));
 								FileItem OldSourceDependencyFileItem = Action.ProducedItems.First(x => x.Location == OldSourceDependencyFile);
 								NewAction.ProducedItems.Remove(OldSourceDependencyFileItem);
 
-								FileReference NewSourceDependencyFile = FileReference.FromString(OldSourceDependencyFile.FullName[..^extension.Length] + extraExt + extension);
+								FileReference NewSourceDependencyFile = FileReference.FromString(OldSourceDependencyFile.FullName.Substring(0, OldSourceDependencyFile.FullName.Length - extension.Length) + extraExt + extension);
 								FileItem NewSourceDependencyFileItem = FileItem.GetItemByFileReference(NewSourceDependencyFile);
 								NewAction.ProducedItems.Add(NewSourceDependencyFileItem);
 								NewAction.DependencyListFile = NewSourceDependencyFileItem;
@@ -1107,7 +1107,7 @@ namespace UnrealBuildTool
 						int ResponseExtensionIndex = OriginalPrerequisiteItem.AbsolutePath.IndexOf(ResponseFileExtension, StringComparison.InvariantCultureIgnoreCase);
 						if (ResponseExtensionIndex != -1)
 						{
-							string OriginalResponseFilePathWithoutExtension = OriginalPrerequisiteItem.AbsolutePath[..ResponseExtensionIndex];
+							string OriginalResponseFilePathWithoutExtension = OriginalPrerequisiteItem.AbsolutePath.Substring(0, ResponseExtensionIndex);
 							string OriginalResponseFilePath = OriginalResponseFilePathWithoutExtension + ResponseFileExtension;
 
 							string NewResponseFilePath = ReplaceBaseFileName(OriginalResponseFilePath, OriginalFileNameWithoutExtension, NewFileNameWithoutExtension);
@@ -1118,7 +1118,7 @@ namespace UnrealBuildTool
 						int ScriptExtensionIndex = OriginalPrerequisiteItem.AbsolutePath.IndexOf(ScriptExtension, StringComparison.InvariantCultureIgnoreCase);
 						if (ScriptExtensionIndex != -1)
 						{
-							string OriginalScriptFilePathWithoutExtension = OriginalPrerequisiteItem.AbsolutePath[..ScriptExtensionIndex];
+							string OriginalScriptFilePathWithoutExtension = OriginalPrerequisiteItem.AbsolutePath.Substring(0, ScriptExtensionIndex);
 							string OriginalScriptFilePath = OriginalScriptFilePathWithoutExtension + ScriptExtension;
 
 							string NewScriptFilePath = ReplaceBaseFileName(OriginalScriptFilePath, OriginalFileNameWithoutExtension, NewFileNameWithoutExtension);
@@ -1258,7 +1258,7 @@ namespace UnrealBuildTool
 					}
 
 					// Read the metadata file
-					FileReference TargetInfoFile = new FileReference(Arguments[FileNameIdx..FileNameEndIdx]);
+					FileReference TargetInfoFile = new FileReference(Arguments.Substring(FileNameIdx, FileNameEndIdx - FileNameIdx));
 					if (!FileReference.Exists(TargetInfoFile))
 					{
 						throw new Exception(String.Format("Unable to find metadata file to patch action graph ({0})", TargetInfoFile));
@@ -1294,7 +1294,7 @@ namespace UnrealBuildTool
 						NewAction.PrerequisiteItems.RemoveWhere(x => x.Location == TargetInfoFile);
 						NewAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(HotReloadTargetInfoFile));
 
-						NewAction.CommandArguments = Arguments[..FileNameIdx] + HotReloadTargetInfoFile + Arguments[FileNameEndIdx..];
+						NewAction.CommandArguments = Arguments.Substring(0, FileNameIdx) + HotReloadTargetInfoFile + Arguments.Substring(FileNameEndIdx);
 
 						Action.Inner = NewAction;
 					}

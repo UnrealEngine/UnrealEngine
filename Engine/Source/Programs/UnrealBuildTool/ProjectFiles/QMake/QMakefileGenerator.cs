@@ -51,8 +51,8 @@ namespace UnrealBuildTool
 			int EqualsIndex = Definition.IndexOf('=');
 			if (EqualsIndex >= 0)
 			{
-				Key = Definition[..EqualsIndex];
-				Value = Definition[(EqualsIndex + 1)..];
+				Key = Definition.Substring(0, EqualsIndex);
+				Value = Definition.Substring(EqualsIndex + 1);
 			}
 			else
 			{
@@ -321,7 +321,7 @@ namespace UnrealBuildTool
 							{
 								if (String.IsNullOrEmpty(GameProjectName))
 								{
-									QMakeSourceFilesListBuilder.Append("\t\"" + SourceFileRelativeToRoot[3..] + "\" \\\n");
+									QMakeSourceFilesListBuilder.Append("\t\"" + SourceFileRelativeToRoot.Substring(3) + "\" \\\n");
 								}
 								else
 								{
@@ -341,7 +341,7 @@ namespace UnrealBuildTool
 								if (String.IsNullOrEmpty(GameProjectName))
 								{
 									// SourceFileRelativeToRoot = SourceFileRelativeToRoot.Substring (3);
-									QMakeHeaderFilesListBuilder.Append("\t\"" + SourceFileRelativeToRoot[3..] + "\" \\\n");
+									QMakeHeaderFilesListBuilder.Append("\t\"" + SourceFileRelativeToRoot.Substring(3) + "\" \\\n");
 								}
 								else
 								{
@@ -361,7 +361,7 @@ namespace UnrealBuildTool
 								if (String.IsNullOrEmpty(GameProjectName))
 								{
 									// SourceFileRelativeToRoot = SourceFileRelativeToRoot.Substring (3);
-									QMakeConfigFilesListBuilder.Append("\t\"" + SourceFileRelativeToRoot[3..] + "\" \\\n");
+									QMakeConfigFilesListBuilder.Append("\t\"" + SourceFileRelativeToRoot.Substring(3) + "\" \\\n");
 								}
 								else
 								{

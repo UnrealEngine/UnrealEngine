@@ -63,12 +63,12 @@ namespace UnrealBuildTool
 				string EnvironmentVariable = M.ToString();
 				if (EnvironmentVariable.StartsWith("$") && EnvironmentVariable.EndsWith(")"))
 				{
-					EnvironmentVariable = EnvironmentVariable[1..^1].Replace("(", "");
+					EnvironmentVariable = EnvironmentVariable.Substring(1, EnvironmentVariable.Length - 2).Replace("(", "");
 				}
 
 				if (EnvironmentVariable.StartsWith("%") && EnvironmentVariable.EndsWith("%"))
 				{
-					EnvironmentVariable = EnvironmentVariable[1..^1];
+					EnvironmentVariable = EnvironmentVariable.Substring(1, EnvironmentVariable.Length - 2);
 				}
 
 				// Resolve environment variable.				
@@ -102,7 +102,7 @@ namespace UnrealBuildTool
 				}
 
 				// Extract the variable name from the string
-				string Name = Result[(Idx + 2)..EndIdx];
+				string Name = Result.Substring(Idx + 2, EndIdx - (Idx + 2));
 
 				// Find the value for it, either from the dictionary or the environment block
 				string? Value = null;
@@ -120,7 +120,7 @@ namespace UnrealBuildTool
 				}
 
 				// Replace the variable, or skip past it
-				Result = Result[..Idx] + Value + Result[(EndIdx + 1)..];
+				Result = Result.Substring(0, Idx) + Value + Result.Substring(EndIdx + 1);
 			}
 			return Result;
 		}
@@ -628,12 +628,12 @@ namespace UnrealBuildTool
 					if (C != UseDirectorySeparatorChar)
 					{
 						C = UseDirectorySeparatorChar;
-						CleanPath ??= new StringBuilder(FilePath[..Index], FilePath.Length);
+						CleanPath ??= new StringBuilder(FilePath.Substring(0, Index), FilePath.Length);
 					}
 
 					if (bCanCheckDoubleSeparators && C == PrevC)
 					{
-						CleanPath ??= new StringBuilder(FilePath[..Index], FilePath.Length);
+						CleanPath ??= new StringBuilder(FilePath.Substring(0, Index), FilePath.Length);
 						continue;
 					}
 				}
@@ -715,7 +715,7 @@ namespace UnrealBuildTool
 					return InPath;
 				}
 
-				LocalString = LocalString[..PreviousSeparatorIndex] + LocalString[(Index + ParentDirLength)..];
+				LocalString = LocalString.Substring(0, PreviousSeparatorIndex) + LocalString.Substring(Index + ParentDirLength);
 			}
 
 			LocalString = LocalString.Replace("./", "");
@@ -781,7 +781,7 @@ namespace UnrealBuildTool
 			// If we added a directory separator character earlier on, remove it now
 			if (!SourcePathEndsWithDirectorySeparator && AlwaysTreatSourceAsDirectory && RelativePath.EndsWith(Path.DirectorySeparatorChar.ToString()))
 			{
-				RelativePath = RelativePath[..^1];
+				RelativePath = RelativePath.Substring(0, RelativePath.Length - 1);
 			}
 
 			return RelativePath;
@@ -948,7 +948,7 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				return Filename[..DotIndex];
+				return Filename.Substring(0, DotIndex);
 			}
 		}
 

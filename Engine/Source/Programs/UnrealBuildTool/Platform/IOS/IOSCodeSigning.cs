@@ -61,7 +61,7 @@ namespace UnrealBuildTool
 				string CleanPart = Part.Trim();
 				if (CleanPart.StartsWith("CN="))
 				{
-					CommonName = CleanPart[3..];
+					CommonName = CleanPart.Substring(3);
 				}
 			}
 
@@ -137,7 +137,7 @@ namespace UnrealBuildTool
 						{
 							start += header.Length;
 							int end = CertToolData.IndexOf(footer, start);
-							string base64 = CertToolData[start..end];
+							string base64 = CertToolData.Substring(start, (end - start));
 							byte[] certData = Convert.FromBase64String(base64);
 							X509Certificate2 cert = new X509Certificate2(certData);
 							FoundCerts.Add(cert);
@@ -229,16 +229,16 @@ namespace UnrealBuildTool
 				{
 					bValid = (Cert.NotBefore.ToUniversalTime() < Now) && (Cert.NotAfter.ToUniversalTime() > Now);
 				}
-				bool bPassesNameCheck = p.ApplicationIdentifier[(p.ApplicationIdentifierPrefix.Length + 1)..] == CFBundleIdentifier;
+				bool bPassesNameCheck = p.ApplicationIdentifier.Substring(p.ApplicationIdentifierPrefix.Length + 1) == CFBundleIdentifier;
 				bool bPassesCompanyCheck = false;
 				bool bPassesWildCardCheck = false;
 				if (p.ApplicationIdentifier.Contains('*'))
 				{
-					string CompanyName = p.ApplicationIdentifier[(p.ApplicationIdentifierPrefix.Length + 1)..];
+					string CompanyName = p.ApplicationIdentifier.Substring(p.ApplicationIdentifierPrefix.Length + 1);
 
 					if (CompanyName != "*")
 					{
-						CompanyName = CompanyName[..CompanyName.LastIndexOf(".")];
+						CompanyName = CompanyName.Substring(0, CompanyName.LastIndexOf("."));
 						bPassesCompanyCheck = CFBundleIdentifier.StartsWith(CompanyName);
 					}
 					else
@@ -983,17 +983,17 @@ namespace UnrealBuildTool
 					}
 					else if (Phase == 0)
 					{
-						bPassesNameCheck = TestProvision.ApplicationIdentifier[(TestProvision.ApplicationIdentifierPrefix.Length + 1)..] == CFBundleIdentifier;
+						bPassesNameCheck = TestProvision.ApplicationIdentifier.Substring(TestProvision.ApplicationIdentifierPrefix.Length + 1) == CFBundleIdentifier;
 						bNameMatch = bPassesNameCheck;
 					}
 					else if (Phase == 1)
 					{
 						if (TestProvision.ApplicationIdentifier.Contains('*'))
 						{
-							string CompanyName = TestProvision.ApplicationIdentifier[(TestProvision.ApplicationIdentifierPrefix.Length + 1)..];
+							string CompanyName = TestProvision.ApplicationIdentifier.Substring(TestProvision.ApplicationIdentifierPrefix.Length + 1);
 							if (CompanyName != "*")
 							{
-								CompanyName = CompanyName[..CompanyName.LastIndexOf(".")];
+								CompanyName = CompanyName.Substring(0, CompanyName.LastIndexOf("."));
 								bPassesNameCheck = CFBundleIdentifier.StartsWith(CompanyName);
 							}
 						}
@@ -1002,7 +1002,7 @@ namespace UnrealBuildTool
 					{
 						if (TestProvision.ApplicationIdentifier.Contains('*'))
 						{
-							string CompanyName = TestProvision.ApplicationIdentifier[(TestProvision.ApplicationIdentifierPrefix.Length + 1)..];
+							string CompanyName = TestProvision.ApplicationIdentifier.Substring(TestProvision.ApplicationIdentifierPrefix.Length + 1);
 							bPassesNameCheck = CompanyName == "*";
 						}
 					}
@@ -1171,7 +1171,7 @@ namespace UnrealBuildTool
 						int DotPosition = UbiquityKvstoreString.LastIndexOf("*");
 						if (DotPosition >= 0)
 						{
-							string TeamPrefix = DotPosition > 1 ? UbiquityKvstoreString[..(DotPosition - 1)] : TeamIdentifier;
+							string TeamPrefix = DotPosition > 1 ? UbiquityKvstoreString.Substring(0, DotPosition - 1) : TeamIdentifier;
 							string NewUbiquityKvstoreIdentifier = String.Format("{0}.{1}", TeamPrefix, CFBundleIdentifier);
 							XCentPList.SetValueForKey("com.apple.developer.ubiquity-kvstore-identifier", NewUbiquityKvstoreIdentifier);
 						}
@@ -1187,7 +1187,7 @@ namespace UnrealBuildTool
 							int DotPosition = UbiquityContainerIdentifiersGroups[i].LastIndexOf("*");
 							if (DotPosition >= 0)
 							{
-								string TeamPrefix = DotPosition > 1 ? UbiquityContainerIdentifiersGroups[i][..(DotPosition - 1)] : TeamIdentifier;
+								string TeamPrefix = DotPosition > 1 ? UbiquityContainerIdentifiersGroups[i].Substring(0, DotPosition - 1) : TeamIdentifier;
 								string NewUbiquityContainerIdentifier = String.Format("{0}.{1}", TeamPrefix, CFBundleIdentifier);
 								UbiquityContainerIdentifiersGroups[i] = NewUbiquityContainerIdentifier;
 							}

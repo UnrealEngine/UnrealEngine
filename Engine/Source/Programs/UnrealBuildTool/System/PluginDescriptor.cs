@@ -291,7 +291,7 @@ namespace UnrealBuildTool
 			// a category name with escaped quotes. Remove them here to make sure we can list them in the right category.
 			if (Category != null && Category.Length >= 2 && Category.StartsWith("\"") && Category.EndsWith("\""))
 			{
-				Category = Category[1..^1];
+				Category = Category.Substring(1, Category.Length - 2);
 			}
 
 			RawObject.TryGetStringField("CreatedBy", out CreatedBy);

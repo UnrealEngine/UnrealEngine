@@ -324,7 +324,7 @@ namespace UnrealBuildTool
 			if (NDKVersion.Contains('-'))
 			{
 				int Version;
-				if (Int32.TryParse(NDKVersion[(NDKVersion.LastIndexOf('-') + 1)..], out Version))
+				if (Int32.TryParse(NDKVersion.Substring(NDKVersion.LastIndexOf('-') + 1), out Version))
 				{
 					if (Version > NDKVersionInt)
 					{
@@ -394,7 +394,7 @@ namespace UnrealBuildTool
 			if (ApiString.Contains('-'))
 			{
 				int Version;
-				if (Int32.TryParse(ApiString[(ApiString.LastIndexOf('-') + 1)..], out Version))
+				if (Int32.TryParse(ApiString.Substring(ApiString.LastIndexOf('-') + 1), out Version))
 				{
 					return (Version >= MinPlatform && Version <= MaxPlatform);
 				}
@@ -862,7 +862,7 @@ namespace UnrealBuildTool
 			string Lib = Path.GetFileNameWithoutExtension(FullLib);
 			if (Lib.StartsWith("lib"))
 			{
-				Lib = Lib[3..];
+				Lib = Lib.Substring(3);
 			}
 
 			// reject any libs we outright don't want to link with
@@ -1231,7 +1231,7 @@ namespace UnrealBuildTool
 				{
 					if (AdditionalLibrary.StartsWith("lib"))
 					{
-						LinkResponseArguments += String.Format(" \"-l{0}\"", AdditionalLibrary[3..]);
+						LinkResponseArguments += String.Format(" \"-l{0}\"", AdditionalLibrary.Substring(3));
 					}
 					else
 					{
@@ -1406,7 +1406,7 @@ namespace UnrealBuildTool
 
 			// fix the executable (replace the last -ar with -strip and keep any extension)
 			int ArIndex = StripExe.LastIndexOf("-ar");
-			StripExe = StripExe[..ArIndex] + "-strip" + StripExe[(ArIndex + 3)..];
+			StripExe = StripExe.Substring(0, ArIndex) + "-strip" + StripExe.Substring(ArIndex + 3);
 			return StripExe;
 		}
 

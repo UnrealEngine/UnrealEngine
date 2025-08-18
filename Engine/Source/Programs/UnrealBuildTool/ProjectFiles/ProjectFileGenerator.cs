@@ -973,7 +973,7 @@ namespace UnrealBuildTool
 
 				if (PrimaryProjectPathString.Length > 2 && PrimaryProjectPathString.Substring(1, 1) == ":")
 				{
-					string NewPrimaryProjectDrive = PrimaryProjectPathString[..1];
+					string NewPrimaryProjectDrive = PrimaryProjectPathString.Substring(0, 1);
 					if (!String.IsNullOrEmpty(NewPrimaryProjectDrive))
 					{
 						PrimaryProjectName += "-" + NewPrimaryProjectDrive;
@@ -1554,15 +1554,15 @@ namespace UnrealBuildTool
 					if (CurArgument.StartsWith("-Platforms=", StringComparison.InvariantCultureIgnoreCase))
 					{
 						// Parse the list... will be in Foo+Bar+New format
-						string PlatformList = CurArgument[11..];
+						string PlatformList = CurArgument.Substring(11);
 						while (PlatformList.Length > 0)
 						{
 							string PlatformString = PlatformList;
 							int PlusIdx = PlatformList.IndexOf("+");
 							if (PlusIdx != -1)
 							{
-								PlatformString = PlatformList[..PlusIdx];
-								PlatformList = PlatformList[(PlusIdx + 1)..];
+								PlatformString = PlatformList.Substring(0, PlusIdx);
+								PlatformList = PlatformList.Substring(PlusIdx + 1);
 							}
 							else
 							{
@@ -1901,11 +1901,11 @@ namespace UnrealBuildTool
 				{
 					if (LocalRoot.EndsWith("\\") || LocalRoot.EndsWith("/"))
 					{
-						Search = Search[(LocalRoot.Length - 1)..];
+						Search = Search.Substring(LocalRoot.Length - 1);
 					}
 					else
 					{
-						Search = Search[LocalRoot.Length..];
+						Search = Search.Substring(LocalRoot.Length);
 					}
 				}
 
@@ -1916,11 +1916,11 @@ namespace UnrealBuildTool
 					{
 						if (ProjectRoot.EndsWith("\\") || ProjectRoot.EndsWith("/"))
 						{
-							Search = Search[(ProjectRoot.Length - 1)..];
+							Search = Search.Substring(ProjectRoot.Length - 1);
 						}
 						else
 						{
-							Search = Search[ProjectRoot.Length..];
+							Search = Search.Substring(ProjectRoot.Length);
 						}
 					}
 				}

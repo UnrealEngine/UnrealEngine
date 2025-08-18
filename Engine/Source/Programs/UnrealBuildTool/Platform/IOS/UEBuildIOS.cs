@@ -561,7 +561,7 @@ namespace UnrealBuildTool
 						if (idx > 0)
 						{
 							idx += "<string>".Length;
-							MobileProvisionUUID = AllText[idx..AllText.IndexOf("</string>", idx)];
+							MobileProvisionUUID = AllText.Substring(idx, AllText.IndexOf("</string>", idx) - idx);
 						}
 					}
 					idx = AllText.IndexOf("<key>com.apple.developer.team-identifier</key>");
@@ -571,7 +571,7 @@ namespace UnrealBuildTool
 						if (idx > 0)
 						{
 							idx += "<string>".Length;
-							TeamUUID = AllText[idx..AllText.IndexOf("</string>", idx)];
+							TeamUUID = AllText.Substring(idx, AllText.IndexOf("</string>", idx) - idx);
 						}
 					}
 					idx = AllText.IndexOf("<key>application-identifier</key>");
@@ -581,8 +581,8 @@ namespace UnrealBuildTool
 						if (idx > 0)
 						{
 							idx += "<string>".Length;
-							string FullID = AllText[idx..AllText.IndexOf("</string>", idx)];
-							BundleIdentifier = FullID[(FullID.IndexOf('.') + 1)..];
+							string FullID = AllText.Substring(idx, AllText.IndexOf("</string>", idx) - idx);
+							BundleIdentifier = FullID.Substring(FullID.IndexOf('.') + 1);
 						}
 					}
 					idx = AllText.IndexOf("<key>Name</key>");
@@ -592,7 +592,7 @@ namespace UnrealBuildTool
 						if (idx > 0)
 						{
 							idx += "<string>".Length;
-							MobileProvisionName = AllText[idx..AllText.IndexOf("</string>", idx)];
+							MobileProvisionName = AllText.Substring(idx, AllText.IndexOf("</string>", idx) - idx);
 						}
 					}
 				}
@@ -638,7 +638,7 @@ namespace UnrealBuildTool
 						pindex += "PROVISION-".Length;
 						if (pindex < Line.Data.Length)
 						{
-							MobileProvisionFile = new FileReference(Line.Data[pindex..]);
+							MobileProvisionFile = new FileReference(Line.Data.Substring(pindex));
 						}
 					}
 				}

@@ -106,11 +106,11 @@ namespace UnrealBuildTool
 
 			if (FilePath.StartsWith("/Engine/", StringComparison.OrdinalIgnoreCase))
 			{
-				return FileReference.Combine(Unreal.EngineDirectory, FilePath[8..]);
+				return FileReference.Combine(Unreal.EngineDirectory, FilePath.Substring(8));
 			}
 			else if (ProductDirectory != null && FilePath.StartsWith("/Game/", StringComparison.OrdinalIgnoreCase))
 			{
-				return FileReference.Combine(ProductDirectory, FilePath[6..]);
+				return FileReference.Combine(ProductDirectory, FilePath.Substring(6));
 			}
 			else if (FilePath.StartsWith("/", StringComparison.OrdinalIgnoreCase))
 			{

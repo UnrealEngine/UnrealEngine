@@ -343,11 +343,11 @@ namespace UnrealBuildTool
 			{
 				if (CmdLineArg.StartsWith(IniConfigArgPrefix, StringComparison.InvariantCultureIgnoreCase))
 				{
-					OverrideStrings.Add(CmdLineArg[IniConfigArgPrefix.Length..]);
+					OverrideStrings.Add(CmdLineArg.Substring(IniConfigArgPrefix.Length));
 				}
 				if (CmdLineArg.StartsWith(CustomConfigPrefix, StringComparison.InvariantCultureIgnoreCase))
 				{
-					CustomConfig = CmdLineArg[CustomConfigPrefix.Length..];
+					CustomConfig = CmdLineArg.Substring(CustomConfigPrefix.Length);
 				}
 				if (CmdLineArg.Equals("-dumpiniloads", StringComparison.InvariantCultureIgnoreCase))
 				{
@@ -775,7 +775,7 @@ namespace UnrealBuildTool
 				string Line = Lines[Index];
 				if (Line.StartsWith('+') || Line.StartsWith('-') || Line.StartsWith('.') || Line.StartsWith('!'))
 				{
-					Line = Line[1..];
+					Line = Line.Substring(1);
 				}
 
 				// look for last array entry in case of multiples (or the only line for non-array type)

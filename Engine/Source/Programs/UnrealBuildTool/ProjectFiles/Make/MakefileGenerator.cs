@@ -84,7 +84,7 @@ namespace UnrealBuildTool
 			foreach (ProjectTarget TargetFile in AllProjects)
 			{
 				string TargetFileName = TargetFile.TargetFilePath.GetFileNameWithoutExtension();
-				string Basename = TargetFileName[..TargetFileName.LastIndexOf(".Target", StringComparison.InvariantCultureIgnoreCase)];
+				string Basename = TargetFileName.Substring(0, TargetFileName.LastIndexOf(".Target", StringComparison.InvariantCultureIgnoreCase));
 
 				foreach (UnrealTargetPlatform Platform in TargetFile.SupportedPlatforms.Concat(TargetFile.ExtraSupportedPlatforms).Distinct().OrderBy(x => x.ToString()))
 				{
@@ -115,7 +115,7 @@ namespace UnrealBuildTool
 			foreach (ProjectTarget TargetFile in AllProjects)
 			{
 				string TargetFileName = TargetFile.TargetFilePath.GetFileNameWithoutExtension();
-				string Basename = TargetFileName[..TargetFileName.LastIndexOf(".Target", StringComparison.InvariantCultureIgnoreCase)];
+				string Basename = TargetFileName.Substring(0, TargetFileName.LastIndexOf(".Target", StringComparison.InvariantCultureIgnoreCase));
 				string MakeProjectCmdArg = "";
 
 				if (TargetFile.UnrealProjectFilePath != null)

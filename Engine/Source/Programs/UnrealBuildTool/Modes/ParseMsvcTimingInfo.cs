@@ -309,7 +309,7 @@ namespace UnrealBuildTool
 				int TemplateIdx = ClassName.IndexOf('<');
 				if (TemplateIdx != -1)
 				{
-					ClassName = ClassName[..TemplateIdx] + "<>";
+					ClassName = ClassName.Substring(0, TemplateIdx) + "<>";
 				}
 
 				float Time;

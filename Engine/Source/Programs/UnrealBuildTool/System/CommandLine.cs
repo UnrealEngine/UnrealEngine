@@ -127,7 +127,7 @@ namespace UnrealBuildTool
 				{
 					// Get the length of the argument prefix
 					int EqualsIdx = Argument.IndexOfAny(new char[] { '=', ':' });
-					string Prefix = (EqualsIdx == -1) ? Argument : Argument[..(EqualsIdx + 1)];
+					string Prefix = (EqualsIdx == -1) ? Argument : Argument.Substring(0, EqualsIdx + 1);
 
 					// Check if there's a matching argument registered
 					Parameter? Parameter;
@@ -149,7 +149,7 @@ namespace UnrealBuildTool
 						}
 						else if (EqualsIdx != -1)
 						{
-							AssignValue(Parameter, Argument[(EqualsIdx + 1)..], TargetObject, AssignedFieldToParameter, Logger);
+							AssignValue(Parameter, Argument.Substring(EqualsIdx + 1), TargetObject, AssignedFieldToParameter, Logger);
 						}
 						else if (NonNullableType(Parameter.FieldInfo.FieldType) == typeof(bool))
 						{

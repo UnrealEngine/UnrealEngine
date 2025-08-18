@@ -240,7 +240,7 @@ namespace UnrealBuildTool
 			}
 			// Get the remainder of the string after the match
 			MatchIndex += Match.Length;
-			TrimmedLine = TrimmedLine[MatchIndex..];
+			TrimmedLine = TrimmedLine.Substring(MatchIndex);
 			if (String.IsNullOrEmpty(TrimmedLine))
 			{
 				return false;
@@ -254,7 +254,7 @@ namespace UnrealBuildTool
 				int QuoteEnd = Result.LastIndexOf('\"');
 				if (QuoteEnd > 0)
 				{
-					Result = Result[1..QuoteEnd];
+					Result = Result.Substring(1, QuoteEnd - 1);
 				}
 			}
 			return true;

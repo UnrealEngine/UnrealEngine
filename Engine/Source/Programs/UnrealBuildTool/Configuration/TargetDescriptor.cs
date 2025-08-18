@@ -30,7 +30,7 @@ namespace UnrealBuildTool
 		{
 			if (Name.EndsWith(TEST_TARGETS_SUFFIX))
 			{
-				return Name[..^TEST_TARGETS_SUFFIX.Length];
+				return Name.Substring(0, Name.Length - TEST_TARGETS_SUFFIX.Length);
 			}
 			return Name;
 		}
@@ -238,10 +238,10 @@ namespace UnrealBuildTool
 						throw new BuildException("Missing suffix argument from -ModuleWithSuffix=Name,Suffix");
 					}
 
-					string ModuleName = ModuleWithSuffix[..SuffixIdx];
+					string ModuleName = ModuleWithSuffix.Substring(0, SuffixIdx);
 
 					int Suffix;
-					if (!Int32.TryParse(ModuleWithSuffix[(SuffixIdx + 1)..], out Suffix))
+					if (!Int32.TryParse(ModuleWithSuffix.Substring(SuffixIdx + 1), out Suffix))
 					{
 						throw new BuildException("Suffix for modules must be an integer");
 					}

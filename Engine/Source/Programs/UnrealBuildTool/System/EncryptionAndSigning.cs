@@ -218,7 +218,7 @@ namespace UnrealBuildTool
 		{
 			if (InString.StartsWith("0x"))
 			{
-				InString = InString[2..];
+				InString = InString.Substring(2);
 			}
 			return InString.TrimStart('0');
 		}
@@ -506,15 +506,15 @@ namespace UnrealBuildTool
 		{
 			if (InString.StartsWith("0x"))
 			{
-				InString = InString[2..];
+				InString = InString.Substring(2);
 			}
 
 			List<byte> Bytes = new List<byte>();
 			while (InString.Length > 0)
 			{
 				int CharsToParse = Math.Min(2, InString.Length);
-				string Value = InString[^CharsToParse..];
-				InString = InString[..^CharsToParse];
+				string Value = InString.Substring(InString.Length - CharsToParse);
+				InString = InString.Substring(0, InString.Length - CharsToParse);
 				Bytes.Add(Byte.Parse(Value, System.Globalization.NumberStyles.AllowHexSpecifier));
 			}
 
@@ -532,7 +532,7 @@ namespace UnrealBuildTool
 
 			if (InString.Length > InRequiredLength)
 			{
-				InString = InString[..InRequiredLength];
+				InString = InString.Substring(0, InRequiredLength);
 			}
 
 			foreach (char C in InString)

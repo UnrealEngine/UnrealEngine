@@ -95,7 +95,7 @@ namespace UnrealBuildTool
 					else if (Target.Platform == UnrealTargetPlatform.IOS)
 					{
 						int Index = Binary.OutputFilePath.GetFileNameWithoutExtension().IndexOf("-");
-						string OutputFile = Binary.OutputFilePath.GetFileNameWithoutExtension()[..(Index > 0 ? Index : Binary.OutputFilePath.GetFileNameWithoutExtension().Length)];
+						string OutputFile = Binary.OutputFilePath.GetFileNameWithoutExtension().Substring(0, Index > 0 ? Index : Binary.OutputFilePath.GetFileNameWithoutExtension().Length);
 						FileReference AssetFile = FileReference.Combine(Binary.OutputFilePath.Directory, "Payload", OutputFile + ".app", "Assets.car");
 						BuildProducts.Add(AssetFile, BuildProductType.RequiredResource);
 
@@ -559,7 +559,7 @@ namespace UnrealBuildTool
 			int SuffixIdx = AppBundleName.IndexOf('-');
 			if (SuffixIdx != -1)
 			{
-				AppBundleName = AppBundleName[..SuffixIdx];
+				AppBundleName = AppBundleName.Substring(0, SuffixIdx);
 			}
 
 			// Append the .app suffix
@@ -1118,7 +1118,7 @@ namespace UnrealBuildTool
 						{
 							// For now, this is hard coded, but we need to loop over all modules, and copy bundled assets that need it
 							DirectoryReference LocalSource = DirectoryReference.Combine(FrameworkDirectory, Framework.CopyBundledAssets);
-							string BundleName = Framework.CopyBundledAssets[(Framework.CopyBundledAssets.LastIndexOf('/') + 1)..];
+							string BundleName = Framework.CopyBundledAssets.Substring(Framework.CopyBundledAssets.LastIndexOf('/') + 1);
 							FrameworkNameToSourceDir[BundleName] = LocalSource;
 						}
 

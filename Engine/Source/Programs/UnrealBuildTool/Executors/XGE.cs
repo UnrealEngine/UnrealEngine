@@ -754,7 +754,7 @@ namespace UnrealBuildTool
 							CommandDescription = ActionIndex != -1 ? Actions[ActionIndex].CommandDescription + " " : String.Empty;
 
 							// Strip out anything that is just an XGE timer. Some programs don't output anything except the progress text.
-							Text = Args.Data[MarkupLength..];
+							Text = Args.Data.Substring(MarkupLength);
 							if (Text.StartsWith(" (") && Text.EndsWith(")"))
 							{
 								// Write the progress text with the next line of output if the current doesn't have any status.

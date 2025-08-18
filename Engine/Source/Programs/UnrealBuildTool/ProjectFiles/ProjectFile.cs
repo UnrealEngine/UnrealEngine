@@ -243,8 +243,8 @@ namespace UnrealBuildTool
 			int EqualsIndex = Definition.IndexOf('=');
 			if (EqualsIndex >= 0)
 			{
-				Key = Definition[..EqualsIndex];
-				Value = Definition[(EqualsIndex + 1)..];
+				Key = Definition.Substring(0, EqualsIndex);
+				Value = Definition.Substring(EqualsIndex + 1);
 			}
 			else
 			{
