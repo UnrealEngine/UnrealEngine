@@ -315,6 +315,9 @@ public:
 
     UE_API void SetName(const CSymbol& NewName);
 
+    TOptional<uint64_t> GetCombinedAvailableVersion() const { return _CombinedAvailableAttributeVersion; }
+    void SetCombinedAvailableVersion(uint64_t InAvailableVersion) const { _CombinedAvailableAttributeVersion = InAvailableVersion; }
+
 protected:
 
     // Setters that should be wrapped by a subclass to restrict the parameter type.
@@ -352,6 +355,9 @@ private:
 
     // The definition's access level.
     TOptional<SAccessLevel> _AccessLevel;
+
+    // Set on first use combined @available version for this definition and all enclosing scope definitions
+    mutable TOptional<uint64_t> _CombinedAvailableAttributeVersion;
 };
 
 VERSECOMPILER_API CUTF8String GetQualifiedNameString(const CDefinition& Definition);

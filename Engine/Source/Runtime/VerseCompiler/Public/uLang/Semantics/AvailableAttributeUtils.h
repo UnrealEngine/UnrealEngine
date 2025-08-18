@@ -16,6 +16,6 @@ namespace uLang
 
     TOptional<uint64_t> GetAvailableAttributeVersion(const SAttribute& AvailableAttribute, CSemanticProgram& SemanticProgram);
     TOptional<uint64_t> GetAvailableAttributeVersion(const CDefinition& Definition, CSemanticProgram& SemanticProgram);
-    TOptional<uint64_t> CalculateCombinedAvailableAttributeVersion(const CDefinition& Definition, CSemanticProgram& SemanticProgram);
+    uint64_t CalculateCombinedAvailableAttributeVersion(const CDefinition& Definition, CSemanticProgram& SemanticProgram);
     bool IsDefinitionAvailableAtVersion(const CDefinition& Definition, uint64_t Version, CSemanticProgram& SemanticProgram);
 }
