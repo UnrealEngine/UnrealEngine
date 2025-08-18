@@ -22,6 +22,8 @@ static const FName PerformanceCapturePanelTabName("PerformanceCaptureTab");
 
 DEFINE_LOG_CATEGORY(LogPCap);
 
+const FLazyName FPerformanceCaptureModule::MessageLogName = TEXT("PerformanceCapture");
+
 void FPerformanceCaptureModule::StartupModule()
 {
 	if(ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))

@@ -6,6 +6,8 @@
 #include "IPlacementModeModule.h"
 #include "Modules/ModuleManager.h"
 
+#define UE_API PERFORMANCECAPTUREWORKFLOW_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogPCap, Log, All);
 class FPlacementModeID;
 
@@ -21,7 +23,7 @@ public:
 	void PluginButtonClicked();
 
 	/** Message Log Name for the PerformanceCapture module. */
-	inline static const FLazyName MessageLogName = TEXT("PerformanceCapture");
+	UE_API static const FLazyName MessageLogName; // "PerformanceCapture"
 
 private:
 
@@ -31,3 +33,5 @@ private:
 	
 	TSharedPtr<class FUICommandList> PluginCommands;
 };
+
+#undef UE_API
