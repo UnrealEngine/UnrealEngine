@@ -629,12 +629,13 @@ namespace UE::ChaosMover
 		float PreviousInternalSimTimeMs = InternalSimTimeMs;
 		int32 PreviousInternalServerFrame = InternalServerFrame;
 		InternalSimTimeMs = NewTimeStep.BaseSimTimeMs;
+		InternalServerFrame = NewTimeStep.ServerFrame;
 
 		ClearQueuedMode();
 
 		if (CurrentModeName != NewSyncState.MovementMode)
 		{
-			SetModeImmediately(NewSyncState.MovementMode);
+			QueueNextMode(NewSyncState.MovementMode);
 		}
 
 		QueuedLayeredMoves.Empty();
