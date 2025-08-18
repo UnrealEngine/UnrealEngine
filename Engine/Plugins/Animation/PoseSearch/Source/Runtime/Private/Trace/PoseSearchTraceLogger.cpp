@@ -44,7 +44,7 @@ FArchive& operator<<(FArchive& Ar, FTraceMessage& State)
 FArchive& operator<<(FArchive& Ar, FTraceMotionMatchingStatePoseEntry& Entry)
 {
 	Ar << Entry.DbPoseIdx;
-	FPoseSearchCost::StaticStruct()->SerializeItem(Ar, &Entry.Cost, nullptr);
+	Ar << Entry.Cost;
 	Ar << Entry.PoseCandidateFlags;
 	return Ar;
 }

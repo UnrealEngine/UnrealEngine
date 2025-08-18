@@ -59,12 +59,15 @@ public:
 	POSESEARCH_API FIoHash Finalize() const;
 	POSESEARCH_API const TSet<const UObject*>& GetDependencies() const;
 
+	// Experimental, this feature might be removed without warning, not for production use
+	static POSESEARCH_API bool ShouldInclude(const UObject* Object);
+
 protected:
 	// to keep the key generation lightweight, we don't hash these types
-	static POSESEARCH_API bool IsExcludedType(class UObject* Object);
+	static POSESEARCH_API bool IsExcludedType(const UObject* Object);
 
 	// to keep the key generation lightweight, we hash only the full names for these types. Object(s) will be added to Dependencies
-	static POSESEARCH_API bool IsAddNameOnlyType(class UObject* Object);
+	static POSESEARCH_API bool IsAddNameOnlyType(const UObject* Object);
 
 	HashBuilderType Hasher;
 

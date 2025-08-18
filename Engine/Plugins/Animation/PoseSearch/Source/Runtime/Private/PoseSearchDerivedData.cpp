@@ -1622,7 +1622,7 @@ void FPoseSearchDatabaseAsyncCacheTask::PreCancelIfDependsOn(const UObject* Obje
 {
 	check(IsInGameThread());
 
-	if (Object)
+	if (FKeyBuilder::ShouldInclude(Object))
 	{
 		// DatabaseDependencies is updated only in StartNewRequestIfNeeded when there are no active requests, so it's thread safe to access it 
 		if (DatabaseDependencies.Contains(Object))
@@ -2342,36 +2342,42 @@ void FAsyncPoseSearchDatabasesManagement::PreModified(UObject* Object)
 {
 	check(IsInGameThread());
 
-	FScopeLock Lock(&Mutex);
-
-	PartialKeyHashes.Remove(Object);
-
-	for (TUniquePtr<FPoseSearchDatabaseAsyncCacheTask>& TaskPtr : Tasks)
+	if (FKeyBuilder::ShouldInclude(Object))
 	{
-		TaskPtr->PreCancelIfDependsOn(Object);
-	}
+		FScopeLock Lock(&Mutex);
 
-	// collecting databases to synchronize prior modifying the Object
-	CollectDatabasesToSynchronize(Object);
+		PartialKeyHashes.Remove(Object);
+
+		for (TUniquePtr<FPoseSearchDatabaseAsyncCacheTask>& TaskPtr : Tasks)
+		{
+			TaskPtr->PreCancelIfDependsOn(Object);
+		}
+
+		// collecting databases to synchronize prior modifying the Object
+		CollectDatabasesToSynchronize(Object);
+	}
 }
 
 void FAsyncPoseSearchDatabasesManagement::PostModified(UObject* Object)
 {
 	check(IsInGameThread());
 
-	FScopeLock Lock(&Mutex);
-
-	// collecting databases to synchronize, and merging the results with the PreModified collection
-	CollectDatabasesToSynchronize(Object);
-
-	SynchronizeDatabases();
-
-	// promoting the EState::PreCancelled into EState::Cancelled
-	for (TUniquePtr<FPoseSearchDatabaseAsyncCacheTask>& TaskPtr : Tasks)
+	if (FKeyBuilder::ShouldInclude(Object))
 	{
-		if (TaskPtr->GetState() == FPoseSearchDatabaseAsyncCacheTask::EState::PreCancelled)
+		FScopeLock Lock(&Mutex);
+
+		// collecting databases to synchronize, and merging the results with the PreModified collection
+		CollectDatabasesToSynchronize(Object);
+
+		SynchronizeDatabases();
+
+		// promoting the EState::PreCancelled into EState::Cancelled
+		for (TUniquePtr<FPoseSearchDatabaseAsyncCacheTask>& TaskPtr : Tasks)
 		{
-			TaskPtr->Cancel();
+			if (TaskPtr->GetState() == FPoseSearchDatabaseAsyncCacheTask::EState::PreCancelled)
+			{
+				TaskPtr->Cancel();
+			}
 		}
 	}
 }

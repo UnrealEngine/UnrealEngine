@@ -50,6 +50,24 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	float GetContinuingInteractionCostAddend() const { return ContinuingInteractionCostAddend; }
 #endif // WITH_EDITORONLY_DATA
 
+	friend FArchive& operator<<(FArchive& Ar, FPoseSearchCost& PoseSearchCost)
+	{
+		Ar << PoseSearchCost.TotalCost;
+
+#if WITH_EDITORONLY_DATA
+		Ar << PoseSearchCost.NotifyCostAddend;
+		Ar << PoseSearchCost.ContinuingPoseCostAddend;
+		Ar << PoseSearchCost.ContinuingInteractionCostAddend;
+
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		Ar << PoseSearchCost.CostAddend;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+#endif // WITH_EDITORONLY_DATA
+			
+		return Ar;
+	}
+
 protected:
 	// TotalCost is the sum of all the Cost contributions (dissimilarity, notifies, continuing pose, continuing interaction costs)
 	UPROPERTY()
@@ -77,3 +95,4 @@ public:
 	float CostAddend = 0.f;
 #endif // WITH_EDITORONLY_DATA
 };
+

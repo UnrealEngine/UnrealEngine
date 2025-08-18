@@ -217,14 +217,14 @@ FArchive& FKeyBuilder::TryAddDependency(UObject* Object, bool bAddToPartialKeyHa
 
 FArchive& FKeyBuilder::operator<<(class UObject*& Object)
 {
-	if (!Object)
+	if (ShouldInclude(Object))
 	{
-		return *this;
+		return TryAddDependency(Object, true);
 	}
 
-	if (Object->HasAnyFlags(RF_Transient | RF_MirroredGarbage | RF_NewerVersionExists | RF_BeginDestroyed | RF_FinishDestroyed | RF_DuplicateTransient | RF_NonPIEDuplicateTransient) || IsExcludedType(Object))
-	{
 #if UE_POSE_SEARCH_DERIVED_DATA_LOGGING
+	if (Object)
+	{
 		if (Object->HasAnyFlags(RF_Transient))
 		{
 			UE_LOG(LogPoseSearch, Log, TEXT("Transient '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
@@ -257,11 +257,9 @@ FArchive& FKeyBuilder::operator<<(class UObject*& Object)
 		{
 			UE_LOG(LogPoseSearch, Log, TEXT("Excluded '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
 		}
-#endif // UE_POSE_SEARCH_DERIVED_DATA_LOGGING
-		return *this;
 	}
-
-	return TryAddDependency(Object, true);
+#endif // UE_POSE_SEARCH_DERIVED_DATA_LOGGING
+	return *this;
 }
 
 void FKeyBuilder::SerializeObjectInternal(UObject* Object)
@@ -425,7 +423,7 @@ const TSet<const UObject*>& FKeyBuilder::GetDependencies() const
 }
 
 // to keep the key generation lightweight, we don't hash these types
-bool FKeyBuilder::IsExcludedType(class UObject* Object)
+bool FKeyBuilder::IsExcludedType(const UObject* Object)
 {
 	if (Object->IsA<UAnimationModifier>())
 	{
@@ -447,8 +445,28 @@ bool FKeyBuilder::IsExcludedType(class UObject* Object)
 	return false;
 }
 
+bool FKeyBuilder::ShouldInclude(const UObject* Object)
+{
+	if (!Object)
+	{
+		return false;
+	}
+
+	if (Object->HasAnyFlags(RF_Transient | RF_MirroredGarbage | RF_NewerVersionExists | RF_BeginDestroyed | RF_FinishDestroyed | RF_DuplicateTransient | RF_NonPIEDuplicateTransient))
+	{
+		return false;
+	}
+
+	if (IsExcludedType(Object))
+	{
+		return false;
+	}
+
+	return true;
+}
+
 // to keep the key generation lightweight, we hash only the full names for these types. Object(s) will be added to Dependencies
-bool FKeyBuilder::IsAddNameOnlyType(class UObject* Object)
+bool FKeyBuilder::IsAddNameOnlyType(const UObject* Object)
 {
 	check(Object);
 
