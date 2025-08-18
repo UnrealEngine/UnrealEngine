@@ -6,8 +6,12 @@
 #include "UObject/UnrealType.h"
 
 class UMeshSculptLayerProperties;
-class UMegaMeshProjectSculptLayersModifier;
 class SMeshLayersStack;
+
+namespace UE::MeshPartition
+{
+	class UProjectMeshLayersModifier;
+}
 
 class IMeshLayersController
 {
@@ -78,7 +82,7 @@ public:
 	/** Connect the properties to be displayed and modified */
 	virtual void SetProperties(UMeshSculptLayerProperties* InProperties) { }
 	/** Connect the modifier to be displayed and modified */
-	virtual void SetProperties(UMegaMeshProjectSculptLayersModifier* InProperties) { }
+	virtual void SetProperties(UE::MeshPartition::UProjectMeshLayersModifier* InProperties) { }
 
 	/** Retrieve the Stack View */
 	virtual TSharedPtr<SMeshLayersStack> GetLayerStackView() { return LayersStackView; };
