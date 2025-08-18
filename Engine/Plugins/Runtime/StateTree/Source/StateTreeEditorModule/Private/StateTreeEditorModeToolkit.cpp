@@ -256,7 +256,7 @@ void FStateTreeEditorModeToolkit::ExtendSecondaryModeToolbar(UToolMenu* ToolBar)
 
 	static const FToolMenuInsert InsertLast(NAME_None, EToolMenuInsertType::Last);
 
-	FToolMenuSection& CompileSection = ToolBar->AddSection("Compile2", FText(), InsertLast);
+	FToolMenuSection& CompileSection = ToolBar->AddSection("Compile", FText(), InsertLast);
 
 	auto GetToolkitFromAssetEditorContext = [](const UAssetEditorToolkitMenuContext* InContext) -> TSharedPtr<FStateTreeEditorModeToolkit>
 	{
@@ -296,7 +296,6 @@ void FStateTreeEditorModeToolkit::ExtendSecondaryModeToolbar(UToolMenu* ToolBar)
 					return FSlateIcon();
 				}))
 			);
-			CompileButton.Name = "StateTreeCompile";
 			CompileButton.StyleNameOverride = "CalloutToolbar";
 
 			FToolMenuEntry& CompileOptions = InSection.AddEntry(FToolMenuEntry::InitComboButton(
@@ -427,7 +426,7 @@ void FStateTreeEditorModeToolkit::ExtendSecondaryModeToolbar(UToolMenu* ToolBar)
 	const FName StateTreeEditModeProfile = TEXT("StateTreeEditModeDisabledProfile");
 	FToolMenuProfile* ToolbarProfile = UToolMenus::Get()->AddRuntimeMenuProfile(ToolBar->GetMenuName(), StateTreeEditModeProfile);
 	{
-		ToolbarProfile->MenuPermissions.AddDenyListItem("CompileCommands", "StateTreeCompile");
+		ToolbarProfile->MenuPermissions.AddDenyListItem("CompileCommands", Commands.Compile->GetCommandName());
 		ToolbarProfile->MenuPermissions.AddDenyListItem("CreateNewNodes", "CreateNewTaskComboButton");
 		ToolbarProfile->MenuPermissions.AddDenyListItem("CreateNewNodes", "CreateNewConditionComboButton");
 		ToolbarProfile->MenuPermissions.AddDenyListItem("CreateNewNodes", "CreateNewConsiderationComboButton");

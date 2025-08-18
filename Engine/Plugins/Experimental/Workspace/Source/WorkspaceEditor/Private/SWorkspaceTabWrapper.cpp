@@ -33,57 +33,39 @@ void SWorkspaceTabWrapper::Construct( const FArguments& InArgs, TSharedPtr<class
     const FSlateBrush* BreadcrumbButtonImage = FAppStyle::GetBrush("BreadcrumbTrail.Delimiter");
 
 	UToolMenus* ToolMenus = UToolMenus::Get();
-
-	const FName ToolbarName = "WorkspaceTabWrapperToolbar";
-
-	if (!UToolMenus::Get()->IsMenuRegistered(ToolbarName))
+	UToolMenu* ToolBarMenu = nullptr;
+	if(ToolMenus)
 	{
-		UToolMenu* ToolBarMenu = UToolMenus::Get()->RegisterMenu(ToolbarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
-		ToolBarMenu->StyleName = "AssetEditorToolbar";
-		
-		auto Handler = FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
+		const FName ToolbarName = "WorkspaceTabWrapperToolbar";		
+		if (ToolMenus->IsMenuRegistered(ToolbarName))
 		{
-			if (UWorkspaceTabMenuContext* Context = InMenu->FindContext<UWorkspaceTabMenuContext>())
-			{
-				TSharedRef<SWorkspaceTabWrapper> This = Context->TabWrapper.Pin().ToSharedRef();
-				
-				const FToolMenuEntry SaveEntry = FToolMenuEntry::InitToolBarButton(
-					"Save",
-					FUIAction(
-						FExecuteAction::CreateSP(This, &SWorkspaceTabWrapper::ExecuteSave),
-						FCanExecuteAction::CreateSP(This, &SWorkspaceTabWrapper::CanExecuteSave),
-						FIsActionChecked(),
-						FIsActionButtonVisible::CreateSP(This, &SWorkspaceTabWrapper::IsSaveButtonVisible)),
-					FText::GetEmpty(),
-					FText::GetEmpty(),
-					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Save"));
-
-				const FToolMenuEntry FindInContentBrowserEntry = FToolMenuEntry::InitToolBarButton(
-					"FindInContentBrowser",
-					FUIAction(FExecuteAction::CreateSPLambda(This, [This]() 
-						{
-							if (UObject* Asset = This->WeakDocumentObject.Get())
-							{
-								GEditor->SyncBrowserToObject(Asset);
-							}
-						})),
-					FText::GetEmpty(),
-					LOCTEXT("FindInContentBrowserTooltip", "Finds this asset in the content browser"),
-					FSlateIcon(FAppStyle::Get().GetStyleSetName(), "SystemWideCommands.FindInContentBrowser"));
-
-				FToolMenuSection& Section = InMenu->AddSection("AssetSection");
-				Section.AddEntry(SaveEntry);
-				Section.AddEntry(FindInContentBrowserEntry);
-			}
-		});
-
-		ToolBarMenu->AddDynamicSection("AssetActions", Handler);
-	}
+			ToolBarMenu = ToolMenus->ExtendMenu(ToolbarName);
+		}
+		else
+		{
+			ToolBarMenu = ToolMenus->RegisterMenu(ToolbarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
+			ToolBarMenu->StyleName = "AssetEditorToolbar";
+		}
+		
+		FToolMenuSection& Section = ToolBarMenu->AddSection("AssetActions");
+		Section.AddMenuEntry("Save", TAttribute<FText>(), LOCTEXT("SaveButtonTooltip", "Save Asset"), FSlateIcon(FAppStyle::Get().GetStyleSetName(), "AssetEditor.SaveAsset"),
+			FUIAction(FExecuteAction::CreateSP(this, &SWorkspaceTabWrapper::ExecuteSave), FCanExecuteAction::CreateSP(this, &SWorkspaceTabWrapper::CanExecuteSave), FIsActionChecked(), FIsActionButtonVisible::CreateSP(this, &SWorkspaceTabWrapper::IsSaveButtonVisible)));
 	
-	UWorkspaceTabMenuContext* WorkspaceTabContext = NewObject<UWorkspaceTabMenuContext>();
-	WorkspaceTabContext->TabWrapper = SharedThis(this);
-
-	const FToolMenuContext MenuContext(WorkspaceTabContext);
+		const FToolMenuEntry FindInContentBrowserEntry = FToolMenuEntry::InitToolBarButton(
+			"FindInContentBrowser",
+			FUIAction(FExecuteAction::CreateSPLambda(this, [this]() 
+				{
+					if (UObject* Asset = WeakDocumentObject.Get())
+					{
+						GEditor->SyncBrowserToObject(Asset);
+					}
+				})),
+			FText::GetEmpty(),
+			LOCTEXT("FindInContentBrowserTooltip", "Finds this asset in the content browser"),
+			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "SystemWideCommands.FindInContentBrowser")
+		);
+		Section.AddEntry(FindInContentBrowserEntry);
+	}
 	
 	ChildSlot
 	[
@@ -219,7 +201,7 @@ void SWorkspaceTabWrapper::Construct( const FArguments& InArgs, TSharedPtr<class
 			+SHorizontalBox::Slot()
 			.AutoWidth()
 			[
-				UToolMenus::Get()->GenerateWidget(ToolbarName, MenuContext)
+				ToolMenus && ToolBarMenu ? ToolMenus->GenerateWidget(ToolBarMenu) : SNullWidget::NullWidget	
 			]
 		]
 		+ SVerticalBox::Slot()
