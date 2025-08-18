@@ -72,7 +72,18 @@ namespace CSVStats
         public int Frame;
     };
 
-    public class CsvMetadata
+	public class DerivedStatException : Exception
+	{
+		public DerivedStatException(string message) : base(message) { }
+	}
+
+	public class DerivedStatMissingSourceException : DerivedStatException
+	{
+		public DerivedStatMissingSourceException(string message) : base(message) { }
+	}
+
+
+	public class CsvMetadata
     {
         public Dictionary<string, string> Values;
 
@@ -609,10 +620,13 @@ namespace CSVStats
 						string key = ReadQuotedString(paramString);
 						key = (key == null) ? paramString : key;
 						string val = GetMetadataValue(key);
-						float valueNumeric;
-						if (val==null || !float.TryParse(val, out valueNumeric))
+						if (val == null)
 						{
-							throw new Exception("Warning: failed to read metadata: " + expression[oldIndex..index]);
+							throw new DerivedStatMissingSourceException("Metadata not found: " + expression[oldIndex..index]);
+						}
+						if (!float.TryParse(val, out _))
+						{
+							throw new DerivedStatException("Failed to parse metadata : " + expression[oldIndex..index]);
 						}
 						return val.ToString();
 					}
@@ -623,7 +637,7 @@ namespace CSVStats
 						eventStr = (eventStr == null) ? paramString : eventStr;
 						if (eventStr == null)
 						{
-							throw new Exception("Warning: eventstr requires an arg: " + expression[oldIndex..index]);
+							throw new DerivedStatException("Eventstr requires an arg: " + expression[oldIndex..index]);
 						}
 						string statName = "__STAT__EVENTCOUNT__" + tokenIndex.ToString();
 						statsOut[statName] = MakeEventCountStat(statName, eventStr);
@@ -658,13 +672,13 @@ namespace CSVStats
 						srcStatName = (srcStatName == null) ? paramString : srcStatName;
 						if (srcStatName == null)
 						{
-							throw new Exception("Warning: frameDelta requires an arg: " + expression[oldIndex..index]);
+							throw new DerivedStatException("FrameDelta requires an arg: " + expression[oldIndex..index]);
 						}
 
 						StatSamples srcStat = GetStat(srcStatName);
 						if (srcStat == null)
 						{
-							throw new Exception("Warning: source stat not found: " + expression[oldIndex..index]);
+							throw new DerivedStatMissingSourceException("Source stat not found: " + expression[oldIndex..index]);
 						}
 						string destStatName = "__STAT__FRAMEDELTA__" + tokenIndex.ToString();
 						StatSamples newStat = new StatSamples(destStatName, srcStat.samples.Count);
@@ -687,7 +701,7 @@ namespace CSVStats
 				StatSamples stat = GetStat(statName.Trim());
 				if (stat == null)
 				{
-					throw new Exception("Stat not found: " + statName);
+					throw new DerivedStatMissingSourceException("Stat not found: " + statName);
 				}
 				string safeName = stat.Name.Replace("/", "__SLASH__");
 				statsOut[safeName] = stat;
@@ -738,7 +752,7 @@ namespace CSVStats
 			return String.Join("", tokens);
 		}
 
-		public StatSamples MakeDerivedStatFromExpression(string expression)
+		public StatSamples MakeDerivedStatFromExpression(string expression, bool bVerboseErrors = false)
 		{
 			if (expression == "")
 			{
@@ -781,9 +795,12 @@ namespace CSVStats
 			{
 				finalExpression = PreProcessExpression(expression, referencedStats);
 			}
-			catch (Exception ex)
+			catch (DerivedStatException ex)
 			{
-				Console.WriteLine("Error: derived stat expression \"" + expression + "\"could not be computed. Preprocessing error:" + ex.ToString());
+				if (!(ex is DerivedStatMissingSourceException) || bVerboseErrors)
+				{
+					Console.WriteLine("Error: derived stat expression \"" + expression + "\"could not be computed. Preprocessing error:" + ex.ToString());
+				}
 				return null;
 			}
 
@@ -830,9 +847,9 @@ namespace CSVStats
 			return statSamples;
 		}
 
-		public StatSamples AddDerivedStatFromExpression(string expression)
+		public StatSamples AddDerivedStatFromExpression(string expression, bool bVerboseErrors = false)
 		{
-			StatSamples derivedStat = MakeDerivedStatFromExpression(expression);
+			StatSamples derivedStat = MakeDerivedStatFromExpression(expression, bVerboseErrors);
 			if (derivedStat != null)
 			{
 				AddStat(derivedStat);

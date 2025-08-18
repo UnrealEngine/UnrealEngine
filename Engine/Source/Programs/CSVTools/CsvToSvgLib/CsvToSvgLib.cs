@@ -1417,6 +1417,8 @@ namespace CSVTools
 			public int Count = 0;
 		};
 
+		// TODO: this would be better if merged the best points first, ie the ones where the error value is close to zero
+		// Also, the approach of using only the current pass points error to compound. Ideally we want it to be computed from the original points
 		Vec2[] RemoveRedundantPoints(Vec2[] RawPoints, float compressionThreshold, int passIndex)
 		{
 			//return RawPoints;

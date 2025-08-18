@@ -230,7 +230,7 @@ namespace CSVStats
 			Linux
 		}
 
-		protected CommandLine commandLine;
+		public static CommandLine commandLine;
 
 		private readonly static bool bIsMac = File.Exists("/System/Library/CoreServices/SystemVersion.plist");
 
