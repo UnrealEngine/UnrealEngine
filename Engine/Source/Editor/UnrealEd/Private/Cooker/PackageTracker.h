@@ -10,6 +10,8 @@
 #include "CookTypes.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/Platform.h"
+#include "Misc/AssetRegistryInterface.h"
+#include "Misc/Optional.h"
 #include "Misc/ScopeLock.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
@@ -205,7 +207,9 @@ private:
 	 * on the parent referencers in between this and the ancestor.
 	 */
 	void FlattenReferencer(FReadScopeLock& CalledInsideActiveInstancesLock,
-		TSet<FPackageStreamInstancedPackage*>& Visited);
+		TSet<FPackageStreamInstancedPackage*>& Visited,
+		TMap<FName, TOptional<TMap<FName, UE::AssetRegistry::EDependencyProperty>>>&
+			DependenciesOfNonInstancedReferencers, FPackageTracker& PackageTracker);
 
 private:
 	TRefCountPtr<FPackageStreamInstancedPackageContainer> Container;
