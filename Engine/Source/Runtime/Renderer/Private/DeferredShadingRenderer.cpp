@@ -1030,6 +1030,15 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 		ReferenceView.DirtyPersistentRayTracingShaderBindings = Scene->RayTracingSBT.GetDirtyBindings(ReferenceView.VisibleRayTracingShaderBindings, bForceAllDirty);
 	}
 
+	GraphBuilder.AddPass(RDG_EVENT_NAME("FlushRayTracingSBTAllocationsToClear"), ERDGPassFlags::NeverCull,
+		[Scene = Scene](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FlushRayTracingSBTAllocationsToClear);
+
+			Scene->RayTracingSBT.FlushAllocationsToClear(RHICmdList);
+		}
+	);
+
 	// Prepare the local ray tracing shader binding data to update on RHI timeline for Material, Lumen and InlineLumen
 	if (ReferenceView.MaterialRayTracingData.ShaderBindingTable)
 	{
@@ -1090,8 +1099,6 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 		TRACE_CPUPROFILER_EVENT_SCOPE(SetRayTracingBindings);
 
 		check(ReferenceView.MaterialRayTracingData.PipelineState || ReferenceView.MaterialRayTracingData.MaterialBindings.Num() == 0);
-
-		Scene->RayTracingSBT.FlushAllocationsToClear(RHICmdList);
 
 		if (ReferenceView.MaterialRayTracingData.PipelineState && (ReferenceView.MaterialRayTracingData.MaterialBindings.Num() || ReferenceView.MaterialRayTracingData.CallableBindings.Num()))
 		{
