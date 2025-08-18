@@ -140,7 +140,7 @@ uint32 CalculateLumenHardwareRayTracingUserData(const FRayTracingShaderBindingDa
 }
 
 // TODO: This should be moved into FRayTracingScene and used as a base for other effects. There is not need for it to be Lumen specific.
-void FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGroupBuffer(FRDGBuilder& GraphBuilder, FViewInfo& View)
+FRDGBufferRef FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGroupBuffer(FRDGBuilder& GraphBuilder, TConstArrayView<FRayTracingShaderBindingData> VisibleRayTracingShaderBindings)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::BuildLumenHardwareRayTracingHitGroupData);
 
@@ -149,7 +149,7 @@ void FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGroupBuffer(F
 	FRDGUploadData<Lumen::FHitGroupRootConstants> HitGroupData(GraphBuilder, NumTotalSegments);
 
 	// if buffer is persistent then dirty bindings could be used to perform partial update
-	const uint32 NumTotalShaderBindings = View.VisibleRayTracingShaderBindings.Num();
+	const uint32 NumTotalShaderBindings = VisibleRayTracingShaderBindings.Num();
 
 	if(NumTotalShaderBindings > 0)
 	{
@@ -163,7 +163,7 @@ void FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGroupBuffer(F
 		for (uint32 TaskIndex = 0; TaskIndex < NumTasks; ++TaskIndex)
 		{
 			const uint32 FirstTaskBindingIndex = TaskIndex * NumBindingsPerTask;
-			const FRayTracingShaderBindingData* RTShaderBindings = View.VisibleRayTracingShaderBindings.GetData() + FirstTaskBindingIndex;
+			const FRayTracingShaderBindingData* RTShaderBindings = VisibleRayTracingShaderBindings.GetData() + FirstTaskBindingIndex;
 			const uint32 NumBindings = FMath::Min(NumBindingsPerTask, NumTotalShaderBindings - FirstTaskBindingIndex);
 
 			GraphBuilder.AddSetupTask([RTShaderBindings, NumBindings, HitGroupData, &RayTracingMeshCommands = Scene->CachedRayTracingMeshCommands]()
@@ -184,7 +184,7 @@ void FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGroupBuffer(F
 		}
 	}
 	
-	View.LumenHardwareRayTracingHitDataBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("LumenHardwareRayTracingHitDataBuffer"), HitGroupData);
+	return CreateStructuredBuffer(GraphBuilder, TEXT("LumenHardwareRayTracingHitDataBuffer"), HitGroupData);
 }
 
 void FDeferredShadingSceneRenderer::CreateLumenHardwareRayTracingMaterialPipeline(

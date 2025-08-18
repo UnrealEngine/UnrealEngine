@@ -1060,10 +1060,19 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 			}
 		});
 	}
-	
+
+	FRDGBufferRef LumenHardwareRayTracingHitDataBuffer = nullptr;
 	if (bAnyInlineHardwareRayTracingPassEnabled)
 	{
-		SetupLumenHardwareRayTracingHitGroupBuffer(GraphBuilder, ReferenceView);
+		LumenHardwareRayTracingHitDataBuffer = SetupLumenHardwareRayTracingHitGroupBuffer(GraphBuilder, ReferenceView.VisibleRayTracingShaderBindings);
+	}
+
+	for (FViewInfo& View : Views)
+	{
+		if (View.bHasAnyRayTracingPass)
+		{
+			View.LumenHardwareRayTracingHitDataBuffer = LumenHardwareRayTracingHitDataBuffer;
+		}
 	}
 
 	const bool bIsPathTracing = ViewFamily.EngineShowFlags.PathTracing;
