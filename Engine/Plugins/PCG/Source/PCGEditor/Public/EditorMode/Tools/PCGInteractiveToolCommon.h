@@ -60,7 +60,7 @@ struct PCGEDITOR_API FPCGToolDrawTarget
 
 	/** Manual vector to offset drawn points from the clicked surface. */
 	UPROPERTY(EditAnywhere, Category = "Draw Target", meta = (UIMin = 0, UIMax = 100, EditCondition = "NormalMode == EPCGToolDrawTargetNormal::Explicit", EditConditionHides))
-	FVector Normal;
+	FVector Normal = FVector::ZAxisVector;
 
 	// @todo_pcg: Target object (such as a mesh)
 

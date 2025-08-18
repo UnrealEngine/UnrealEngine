@@ -89,9 +89,9 @@ namespace PCG::EditorMode::Scene::Visualize
 				const FColor EndColor = (LatestIndex == KeyIndex) ? SelectedColor : NormalColor;
 
 				// Find position on first keyframe.
-				const FVector& PreviousPosition = PreviousKeyPosition;
-				const FVector& PreviousRightVector = PreviousKeyRightVector;
-				const FVector& PreviousScale = PreviousKeyScale;
+				FVector PreviousPosition = PreviousKeyPosition;
+				FVector PreviousRightVector = PreviousKeyRightVector;
+				FVector PreviousScale = PreviousKeyScale;
 
 				// Then draw a line for each substep.
 				constexpr int32 NumSteps = 20;
@@ -128,10 +128,14 @@ namespace PCG::EditorMode::Scene::Visualize
 					PDI->DrawLine(StepPosition, StepPosition + StepUpVector * HalfVisualizationWidthScale, LineColor, SDPG_Foreground);
 					PDI->DrawLine(StepPosition, StepPosition + StepRightVector * HalfVisualizationWidthScale, LineColor, SDPG_Foreground);
 
-					PreviousKeyPosition = StepPosition;
-					PreviousKeyRightVector = StepRightVector;
-					PreviousKeyScale = StepUpVector;
+					PreviousPosition = StepPosition;
+					PreviousRightVector = StepRightVector;
+					PreviousScale = StepScale;
 				}
+
+				PreviousKeyPosition = KeyPosition;
+				PreviousKeyRightVector = KeyRightVector;
+				PreviousKeyScale = KeyScale;
 			}
 		}
 	}
