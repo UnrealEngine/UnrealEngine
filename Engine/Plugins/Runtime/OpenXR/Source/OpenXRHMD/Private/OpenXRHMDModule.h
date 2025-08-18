@@ -33,7 +33,8 @@ public:
 		AliasesOut.Add(TEXT("OpenXR"));
 	}
 
-	virtual bool PreInit() override; 
+	virtual bool PreInit() override;
+	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 
 	virtual bool IsHMDConnected() override { return true; }

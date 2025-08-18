@@ -1638,7 +1638,7 @@ bool FOpenXRHMD::ReconfigureForShaderPlatform(EShaderPlatform NewShaderPlatform)
 	return true;
 }
 
-TArray<XrEnvironmentBlendMode> FOpenXRHMD::RetrieveEnvironmentBlendModes() const
+TArray<XrEnvironmentBlendMode> FOpenXRHMD::GetSupportedEnvironmentBlendModes() const
 {
 	TArray<XrEnvironmentBlendMode> BlendModes;
 	uint32 BlendModeCount;
@@ -2067,7 +2067,7 @@ bool FOpenXRHMD::OnStereoStartup()
 
 	// Select the first blend mode returned by the runtime - as per spec, environment blend modes should be in order from highest to lowest runtime preference
 	{
-		TArray<XrEnvironmentBlendMode> BlendModes = RetrieveEnvironmentBlendModes();
+		TArray<XrEnvironmentBlendMode> BlendModes = GetSupportedEnvironmentBlendModes();
 		if (!BlendModes.IsEmpty())
 		{
 			SelectedEnvironmentBlendMode = BlendModes[0];
@@ -2451,7 +2451,7 @@ void FOpenXRHMD::SetEnvironmentBlendMode(XrEnvironmentBlendMode NewBlendMode)
 		return;
 	}
 
-	TArray<XrEnvironmentBlendMode> BlendModes = RetrieveEnvironmentBlendModes();
+	TArray<XrEnvironmentBlendMode> BlendModes = GetSupportedEnvironmentBlendModes();
 
 	if (BlendModes.Contains(NewBlendMode))
 	{
@@ -2501,7 +2501,6 @@ bool FOpenXRHMD::StopSession()
 void FOpenXRHMD::OnBeginPlay(FWorldContext& InWorldContext)
 {
 	bOpenXRForceStereoLayersEmulationCVarCachedValue = CVarOpenXRForceStereoLayerEmulation.GetValueOnGameThread();
-	bOpenXRInvertAlphaCvarCachedValue = CVarOpenXRInvertAlpha.GetValueOnGameThread();
 
 	const UOpenXRHMDSettings* Settings = GetDefault<UOpenXRHMDSettings>();
 	bRuntimeFoveationSupported = bFoveationExtensionSupported && (Settings != nullptr ? Settings->bIsFBFoveationEnabled : false);
@@ -3917,7 +3916,7 @@ void FOpenXRHMD::OnFinishRendering_RHIThread(IRHICommandContext& RHICmdContext)
 			Layer.views = PipelinedLayerStateRHI.ProjectionLayers.GetData();
 			Headers.Add(reinterpret_cast<XrCompositionLayerBaseHeader*>(&Layer));
 
-			if (bOpenXRInvertAlphaCvarCachedValue)
+			if (CVarOpenXRInvertAlpha.GetValueOnRenderThread())
 			{
 				// These two extensions do the same thing, the first one is more modern.  The second is to keep older runtimes functioning.
 				if(IsExtensionEnabled(XR_EXT_COMPOSITION_LAYER_INVERTED_ALPHA_EXTENSION_NAME))

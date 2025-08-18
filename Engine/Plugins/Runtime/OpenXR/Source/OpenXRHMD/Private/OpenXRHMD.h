@@ -484,14 +484,12 @@ public:
 	IOpenXRExtensionPluginDelegates& GetIOpenXRExtensionPluginDelegates() override { return *this; }
 	TArray<IOpenXRExtensionPlugin*>& GetExtensionPlugins() override { return ExtensionPlugins; }
 	
+	void SetEnvironmentBlendMode(XrEnvironmentBlendMode NewBlendMode) override;
+	XrEnvironmentBlendMode GetEnvironmentBlendMode() override { return SelectedEnvironmentBlendMode; }
+	TArray<XrEnvironmentBlendMode> GetSupportedEnvironmentBlendModes() const override;
 
-	/* Note: this function will be added to IOpenXRHMD.h in 5.7*/
-	OPENXRHMD_API void SetEnvironmentBlendMode(XrEnvironmentBlendMode NewBlendMode);
-
-	/** Provides the full asymmetric FOV information for the view, which allows proper centering of screen-based techniques based on forward eye gaze 
-	* Note: this function will only be exposed here in 5.6.  In 5.7 it will be added to IOpenXRHMD.h.
-	*/
-	OPENXRHMD_API void GetFullFOVInformation(TArray<XrFovf>& FovInfos) const;
+	/** Provides the full asymmetric FOV information for the view, which allows proper centering of screen-based techniques based on forward eye gaze */
+	void GetFullFOVInformation(TArray<XrFovf>& FovInfos) const override;
 
 	/** Returns shader platform the plugin is currently configured for, in the editor it can change due to preview platforms. */
 	EShaderPlatform GetConfiguredShaderPlatform() const { check(ConfiguredShaderPlatform != EShaderPlatform::SP_NumPlatforms); return ConfiguredShaderPlatform; }
@@ -500,7 +498,6 @@ public:
 	bool RuntimeRequiresRHIContext() const { return bRuntimeRequiresRHIContext; }
 private:
 
-	TArray<XrEnvironmentBlendMode> RetrieveEnvironmentBlendModes() const;
 	FDefaultStereoLayers_LayerRenderParams CalculateEmulatedLayerRenderParams(const FSceneView& InView);
 	class FEmulatedLayersPass* SetupEmulatedLayersRenderPass(FRDGBuilder& GraphBuilder, const FSceneView& InView, TArray<FDefaultStereoLayers::FStereoLayerToRender>& Layers, FRDGTextureRef RenderTarget, FDefaultStereoLayers_LayerRenderParams& OutRenderParams);
 	bool IsEmulatingStereoLayers();
@@ -592,7 +589,6 @@ private:
 	FVector					BasePosition;
 
 	bool					bLayerSupportOpenXRCompliant;
-	bool					bOpenXRInvertAlphaCvarCachedValue;
 	bool					bOpenXRForceStereoLayersEmulationCVarCachedValue;
 	TArray<uint32>			VisibleLayerIds;
 	UE_DEPRECATED(5.6, "This will no longer be needed once OnSetupLayers_RenderThread is removed")

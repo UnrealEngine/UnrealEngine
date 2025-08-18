@@ -37,6 +37,7 @@ namespace UnrealBuildTool.Rules
                     "SlateCore",
 					"AugmentedReality",
 					"EngineSettings",
+					"DeveloperSettings",
 				}
 				);
 

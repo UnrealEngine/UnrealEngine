@@ -12,13 +12,91 @@ UOpenXRBlueprintFunctionLibrary::UOpenXRBlueprintFunctionLibrary(FObjectInitiali
 {
 }
 
-void UOpenXRBlueprintFunctionLibrary::SetEnvironmentBlendMode(int32 NewBlendMode) 
+void UOpenXRBlueprintFunctionLibrary::SetEnvironmentBlendMode(EOpenXREnvironmentBlendMode NewBlendMode) 
+{
+	if (NewBlendMode == EOpenXREnvironmentBlendMode::None)
+	{
+		UE_LOG(LogUOpenXRBlueprintFunctionLibrary, Warning, TEXT("Attempted to set environment blend mode to EOpenXREnvironmentBlendMode::None. No blend mode will be set and the runtime will continue to use its current blend mode."));
+		return;
+	}
+
+	FOpenXRHMD* OpenXRHMD = GetOpenXRHMD();
+	if (OpenXRHMD) 
+	{
+		OpenXRHMD->SetEnvironmentBlendMode(static_cast<XrEnvironmentBlendMode>(NewBlendMode));
+	}
+}
+
+EOpenXREnvironmentBlendMode UOpenXRBlueprintFunctionLibrary::GetEnvironmentBlendMode() 
+{
+	XrEnvironmentBlendMode CurrentBlendMode = XR_ENVIRONMENT_BLEND_MODE_MAX_ENUM;
+
+	FOpenXRHMD* OpenXRHMD = GetOpenXRHMD();
+	if (OpenXRHMD) 
+	{
+		CurrentBlendMode = OpenXRHMD->GetEnvironmentBlendMode();
+	}
+
+	switch (CurrentBlendMode)
+	{
+	case XR_ENVIRONMENT_BLEND_MODE_OPAQUE:
+	case XR_ENVIRONMENT_BLEND_MODE_ADDITIVE:
+	case XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND:
+		return static_cast<EOpenXREnvironmentBlendMode>(CurrentBlendMode);
+
+	case XR_ENVIRONMENT_BLEND_MODE_MAX_ENUM:
+		return EOpenXREnvironmentBlendMode::None; // HMD is uninitialized
+
+	default:
+		checkNoEntry();
+		return EOpenXREnvironmentBlendMode::None;
+	}
+}
+
+TArray<EOpenXREnvironmentBlendMode> UOpenXRBlueprintFunctionLibrary::GetSupportedEnvironmentBlendModes() 
+{
+	TArray<XrEnvironmentBlendMode> SupportedBlendModes = {};
+	TArray<EOpenXREnvironmentBlendMode> OutputSupportedBlendModes = {};
+
+	FOpenXRHMD* OpenXRHMD = GetOpenXRHMD();
+	if (OpenXRHMD) 
+	{
+		SupportedBlendModes = OpenXRHMD->GetSupportedEnvironmentBlendModes(); // These should be ordered from highest to lowest runtime preference
+	}
+	
+	for (XrEnvironmentBlendMode BlendMode : SupportedBlendModes)
+	{
+		switch (BlendMode)
+		{
+		case XR_ENVIRONMENT_BLEND_MODE_OPAQUE:
+		case XR_ENVIRONMENT_BLEND_MODE_ADDITIVE:
+		case XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND:
+			OutputSupportedBlendModes.Add(static_cast<EOpenXREnvironmentBlendMode>(BlendMode));
+			break;
+
+		case XR_ENVIRONMENT_BLEND_MODE_MAX_ENUM:
+		default:
+			checkNoEntry();
+			break;
+		}
+	}
+	
+	return OutputSupportedBlendModes;
+}
+
+bool UOpenXRBlueprintFunctionLibrary::IsCompositionLayerInvertedAlphaEnabled() 
 {
 	FOpenXRHMD* OpenXRHMD = GetOpenXRHMD();
 	if (OpenXRHMD) 
 	{
-		OpenXRHMD->SetEnvironmentBlendMode((XrEnvironmentBlendMode) NewBlendMode);
+		static const TConsoleVariableData<bool>* OpenXRInvertAlphaCVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("xr.OpenXRInvertAlpha"));
+		const bool bEXTExtensionEnabled = OpenXRHMD->IsExtensionEnabled(XR_EXT_COMPOSITION_LAYER_INVERTED_ALPHA_EXTENSION_NAME);
+		const bool bFBExtensionEnabled = OpenXRHMD->IsExtensionEnabled(XR_FB_COMPOSITION_LAYER_ALPHA_BLEND_EXTENSION_NAME);
+		
+		return OpenXRInvertAlphaCVar->GetValueOnGameThread() && (bEXTExtensionEnabled || bFBExtensionEnabled);
 	}
+
+	return false;
 }
 
 FOpenXRHMD* UOpenXRBlueprintFunctionLibrary::GetOpenXRHMD()

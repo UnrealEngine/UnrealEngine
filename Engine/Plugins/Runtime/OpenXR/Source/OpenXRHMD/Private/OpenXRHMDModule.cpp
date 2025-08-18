@@ -2,6 +2,7 @@
 
 #include "OpenXRHMDModule.h"
 #include "Misc/EngineVersion.h"
+#include "Misc/ConfigUtilities.h"
 #include "OpenXRHMD.h"
 #include "OpenXRHMD_RenderBridge.h"
 #include "OpenXRCore.h"
@@ -136,6 +137,14 @@ bool FOpenXRHMDModule::PreInit()
 #endif // PLATFORM_WINDOWS
 }
 
+void FOpenXRHMDModule::StartupModule()
+{
+	IOpenXRHMDModule::StartupModule();
+
+	// Pull in CVar settings from OpenXRHMDSettings in BaseEngine.ini
+	UE::ConfigUtilities::ApplyCVarSettingsFromIni(TEXT("/Script/OpenXRHMD.OpenXRHMDSettings"), *GEngineIni, ECVF_SetByProjectSetting);
+}
+
 void FOpenXRHMDModule::ShutdownModule()
 {
 	if (Instance)
@@ -148,6 +157,8 @@ void FOpenXRHMDModule::ShutdownModule()
 		FPlatformProcess::FreeDllHandle(LoaderHandle);
 		LoaderHandle = nullptr;
 	}
+
+	IOpenXRHMDModule::ShutdownModule();
 }
 
 uint64 FOpenXRHMDModule::GetGraphicsAdapterLuid()

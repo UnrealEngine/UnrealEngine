@@ -15,18 +15,6 @@ void FOpenXREditorModule::StartupModule()
 {
 	FOpenXRAssetDirectory::LoadForCook();
 
-	// register settings
-	ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
-
-	if (SettingsModule != nullptr)
-	{
-		SettingsModule->RegisterSettings("Project", "Plugins", "OpenXRHMD",
-			LOCTEXT("OpenXRHMDSettingsName", "OpenXR Settings"),
-			LOCTEXT("OpenXRHMDSettingsDescription", "Project settings for OpenXR plugin"),
-			GetMutableDefault<UOpenXRHMDSettings>()
-		);
-	}
-
 	UEditorPerformanceSettings* EditorPerformanceSettings = GetMutableDefault<UEditorPerformanceSettings>();
 	if (EditorPerformanceSettings->bOverrideMaxViewportRenderingResolution)
 	{
