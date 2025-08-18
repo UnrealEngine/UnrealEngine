@@ -46,6 +46,10 @@ UWidgetInteractionComponent::UWidgetInteractionComponent(const FObjectInitialize
 		ArrowComponent->AttachToComponent(this, FAttachmentTransformRules(EAttachmentRule::KeepRelative, false));
 	}
 #endif
+	
+#if WITH_EDITOR
+	FWorldDelegates::OnPIEEnded.AddUObject(this, &UWidgetInteractionComponent::OnPIEEnded);
+#endif
 }
 
 void UWidgetInteractionComponent::OnComponentCreated()
@@ -113,6 +117,22 @@ void UWidgetInteractionComponent::SetFocus(UWidget* FocusWidget)
 		FSlateApplication::Get().SetUserFocus(VirtualUser->GetUserIndex(), FocusWidget->GetCachedWidget(), EFocusCause::SetDirectly);
 	}
 }
+
+#if WITH_EDITOR
+void UWidgetInteractionComponent::OnPIEEnded(UGameInstance*)
+{
+	if(LastWidgetPath.IsValid())
+	{
+		TSharedPtr<SWidget> LastVirtualUserWidget = LastWidgetPath.GetLastWidget().Pin();
+		int32 UserIndex = VirtualUser->GetUserIndex();
+		
+		if (VirtualUser.IsValid() && LastVirtualUserWidget != nullptr && LastVirtualUserWidget->HasUserFocus(UserIndex))
+		{
+			FSlateApplication::Get().ClearUserFocus(UserIndex, EFocusCause::SetDirectly);
+		}
+	}
+}
+#endif
 
 FWidgetPath UWidgetInteractionComponent::FindHoveredWidgetPath(const FWidgetTraceResult& TraceResult) const
 {

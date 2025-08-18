@@ -301,8 +301,9 @@ void UEditorEngine::EndPlayMap()
 	GetSelectedObjects()->DeselectAll();
 	GetSelectedComponents()->DeselectAll();
 
-	// let the editor know
+	// let the editor and the world know
 	FEditorDelegates::EndPIE.Broadcast(bIsSimulatingInEditor);
+	FWorldDelegates::OnPIEEnded.Broadcast(PlayWorld->GetGameInstance());
 
 	// clean up any previous Play From Here sessions
 	if ( GameViewport != NULL && GameViewport->Viewport != NULL )

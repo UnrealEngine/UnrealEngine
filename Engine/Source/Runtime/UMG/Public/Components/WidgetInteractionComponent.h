@@ -362,6 +362,10 @@ protected:
 
 private:
 
+#if WITH_EDITOR
+	void OnPIEEnded(class UGameInstance*);
+#endif
+	
 	/** Returns the path to the widget that is currently beneath the pointer */
 	FWidgetPath DetermineWidgetUnderPointer();
 
