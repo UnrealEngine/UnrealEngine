@@ -1140,6 +1140,12 @@ void SModularRigModel::HandleSwapClassForModules()
 			}
 			return FName(NAME_None);
 		});
+
+		if (SelectedModuleNames.IsEmpty())
+		{
+			return;
+		}
+		
 		HandleSwapClassForModules(SelectedModuleNames);
 	}
 }
