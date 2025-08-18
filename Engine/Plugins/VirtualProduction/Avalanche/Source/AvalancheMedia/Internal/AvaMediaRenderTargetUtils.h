@@ -24,8 +24,17 @@ namespace UE::AvaMediaRenderTargetUtils
 	 * @return true if the TargetGamma was modified, false otherwise.
 	 */
 	AVALANCHEMEDIA_API bool SetupRenderTargetGamma(UTextureRenderTarget2D* InRenderTarget);
+
+	/**
+	 * Returns the size of the render target.
+	 * This version of the function doesn't ensure if the render target is not valid.
+	 */ 
+	AVALANCHEMEDIA_API FIntPoint GetRenderTargetSizeSafe(const UTextureRenderTarget2D* InRenderTarget);
 	
-	/** Returns the size of the render target. */ 
+	/** 
+	 * Returns the size of the render target.
+	 * An ensure will be fired if the render target is not valid.
+	 */ 
 	AVALANCHEMEDIA_API FIntPoint GetRenderTargetSize(const UTextureRenderTarget2D* InRenderTarget);
 
 	/** Returns true if render target's format is floating point. */

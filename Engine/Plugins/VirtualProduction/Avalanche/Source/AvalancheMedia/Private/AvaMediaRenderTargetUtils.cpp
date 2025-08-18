@@ -67,7 +67,12 @@ namespace UE::AvaMediaRenderTargetUtils
 			InRenderTarget->ResizeTarget(InSize.X, InSize.Y);
 		}
 	}
-	
+
+	FIntPoint GetRenderTargetSizeSafe(const UTextureRenderTarget2D* InRenderTarget)
+	{
+		return InRenderTarget ? FIntPoint(InRenderTarget->SizeX, InRenderTarget->SizeY) : FIntPoint(0,0);
+	}
+
 	FIntPoint GetRenderTargetSize(const UTextureRenderTarget2D* InRenderTarget)
 	{
 		if (ensure(IsValid(InRenderTarget)))
