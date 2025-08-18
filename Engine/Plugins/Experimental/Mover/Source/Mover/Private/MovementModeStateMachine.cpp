@@ -788,7 +788,7 @@ void UMovementModeStateMachine::ProcessEvents(const TArray<TSharedPtr<FMoverSimu
 		{
 			ProcessSimulationEvent(*EventData);
 
-#if !BUILD_SHIPPING
+#if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 			ensureMsgf(IsInGameThread(), TEXT("Dispatching an event to the mover component from outside the game thread, this is not thread safe"));
 #endif
 			MoverComp->DispatchSimulationEvent(*EventData);

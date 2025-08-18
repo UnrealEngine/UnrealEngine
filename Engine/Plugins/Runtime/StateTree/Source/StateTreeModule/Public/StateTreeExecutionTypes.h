@@ -1050,7 +1050,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
 	uint8 bHaveEntered : 1 = false;
 
-#if WITH_EDITORONLY_DATA
+#if defined(WITH_EDITORONLY_DATA) && WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.7, "States in ActiveStates are always valid.")
 	uint8 NumCurrentlyActiveStates = 0;
 #endif

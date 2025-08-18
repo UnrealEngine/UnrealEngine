@@ -2084,7 +2084,7 @@ VM_FORCEINLINE const uint8 *    VVM_Exec0null_outputdata_half_from_half    (VVM_
 //this is the macro required to exit the infinite loop running over the bytecode most efficiently
 #define VVM_Dispatch_execFn0done_0done(...) NULL; goto done_loop;
 
-#if VECTORVM_SUPPORTS_COMPUTED_GOTO
+#if defined(VECTORVM_SUPPORTS_COMPUTED_GOTO) && VECTORVM_SUPPORTS_COMPUTED_GOTO
 #define VVM_OP_CASE(op)	jmp_lbl_##op:
 #define VVM_OP_NEXT     goto *jmp_tbl[InsPtr[-1]]
 #define VVM_OP_START	VVM_OP_NEXT;

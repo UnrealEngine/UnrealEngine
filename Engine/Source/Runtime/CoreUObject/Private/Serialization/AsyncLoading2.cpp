@@ -323,9 +323,14 @@ void FindAllRuntimeScriptPackages(FRuntimeScriptPackages& OutPackages)
 #define ALT2_ENABLE_PACKAGE_DEPENDENCY_DEBUGGING 0
 #endif
 
-#ifndef ALT2_ENABLE_SCRIPT_IMPORTS_DEBUGGING
-#define ALT2_ENABLE_SCRIPT_IMPORTS_DEBUGGING !UE_SHIPPING && !IS_PROGRAM
+#ifndef UE_SHIPPING
+	#define UE_SHIPPING 0
 #endif
+
+#ifndef ALT2_ENABLE_SCRIPT_IMPORTS_DEBUGGING
+	#define ALT2_ENABLE_SCRIPT_IMPORTS_DEBUGGING !UE_SHIPPING && !IS_PROGRAM
+#endif
+
 #if ALT2_ENABLE_SCRIPT_IMPORTS_DEBUGGING
 static bool GEnableScriptImportsDebugging = true;
 static FAutoConsoleVariableRef CEnableScriptImportsDebugging(

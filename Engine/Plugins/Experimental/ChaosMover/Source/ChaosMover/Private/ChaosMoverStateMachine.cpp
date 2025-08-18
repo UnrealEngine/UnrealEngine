@@ -283,25 +283,25 @@ namespace UE::ChaosMover
 
 					InstantMovementEffectsIDHistory.AddID(TimeStep.ServerFrame, NetInstantMovementEffect.UniqueID);
 
-#if !BUILD_SHIPPING
+#if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 					if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
 					{
 						UE_LOG(LogChaosMover, Verbose, TEXT("(%s, %s, Current Frame = %d) FMoverStateMachine::ReceiveInstantMovementEffects: Received Instant Effect (ID=%d), issued at frame %d scheduled for frame %d: %s"),
 							*ToString(SimInputs->OwningActor->GetNetMode()), SimInputs->bIsGeneratingInputsLocally ? TEXT("Input Source") : TEXT("Input Consumer"), TimeStep.ServerFrame,
 							NetInstantMovementEffect.UniqueID, NetInstantMovementEffect.IssuanceServerFrame, NetInstantMovementEffect.ExecutionServerFrame, NetInstantMovementEffect.Effect.IsValid() ? *NetInstantMovementEffect.Effect.Get().ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
 					}
-#endif // !BUILD_SHIPPING
+#endif // !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 				}
 				else
 				{
-#if !BUILD_SHIPPING
+#if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 					if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
 					{
 						UE_LOG(LogChaosMover, Verbose, TEXT("(%s, %s, Current Frame = %d) FMoverStateMachine::ReceiveInstantMovementEffects: Skipping Instant Effect (ID=%d), ID already seen!"),
 							*ToString(SimInputs->OwningActor->GetNetMode()), SimInputs->bIsGeneratingInputsLocally ? TEXT("Input Source") : TEXT("Input Consumer"), TimeStep.ServerFrame,
 							NetInstantMovementEffect.UniqueID);
 					}
-#endif // !BUILD_SHIPPING
+#endif // !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 				}
 			}
 		}
@@ -611,7 +611,7 @@ namespace UE::ChaosMover
 		}
 
 		// We verify no effects are left that should have been applied
-#if !BUILD_SHIPPING
+#if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 		if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
 		{
 			for (const FChaosScheduledInstantMovementEffect& QueuedEffect : QueuedInstantEffects)
@@ -621,7 +621,7 @@ namespace UE::ChaosMover
 					*ToString(SimInputs->OwningActor->GetNetMode()), QueuedEffect.ScheduledEffect.ExecutionServerFrame, TimeStep.ServerFrame, * QueuedEffect.ScheduledEffect.Effect->ToSimpleString());
 			}
 		}
-#endif // !BUILD_SHIPPING
+#endif // !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 	}
 
 	void FMoverStateMachine::OnSimulationRollback(const FMoverTimeStep& NewTimeStep, const FMoverSyncState& InvalidSyncState, const FMoverSyncState& NewSyncState)
@@ -649,13 +649,13 @@ namespace UE::ChaosMover
 			// (typically those coming from the game thread that is not being resimulated)
 			if (QueuedEffect.IssuanceServerFrame >= PreviousInternalServerFrame && QueuedEffect.bShouldRollBack)
 			{
-#if !BUILD_SHIPPING
+#if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 				if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
 				{
 					UE_LOG(LogChaosMover, Verbose, TEXT("(%s) Rolling back Instant Effect issued at frame %d scheduled for frame %d at frame %d: %s"),
 						*ToString(SimInputs->OwningActor->GetNetMode()), QueuedEffect.IssuanceServerFrame, QueuedEffect.ScheduledEffect.ExecutionServerFrame, NewTimeStep.ServerFrame, QueuedEffect.ScheduledEffect.Effect.IsValid() ? *QueuedEffect.ScheduledEffect.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
 				}
-#endif // !BUILD_SHIPPING
+#endif // !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 
 				QueuedInstantEffects.RemoveAt(EffectIndex);
 			}
@@ -835,18 +835,18 @@ namespace UE::ChaosMover
 			{
 				bInstantMovementEffectApplied |= ScheduledEffect.Effect->ApplyMovementEffect_Async(EffectParams_Async, OutputState);
 
-#if !BUILD_SHIPPING
+#if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 				if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
 				{
 					UE_LOG(LogChaosMover, Verbose, TEXT("(%s) Applying Instant Effect scheduled for frame %d at frame %d: %s"),
 						*ToString(SimInputs->OwningActor->GetNetMode()), ScheduledEffect.ExecutionServerFrame, TimeStep.ServerFrame, ScheduledEffect.Effect.IsValid() ? *ScheduledEffect.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
 				}
-#endif // !BUILD_SHIPPING
+#endif // !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 
 				// We remove this effect since it has been applied
 				QueuedInstantEffects.RemoveAt(EffectIndex);
 			}
-#if !BUILD_SHIPPING
+#if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 			else
 			{
 				EffectIndex++;
@@ -856,7 +856,7 @@ namespace UE::ChaosMover
 						*ToString(SimInputs->OwningActor->GetNetMode()), ScheduledEffect.ExecutionServerFrame, TimeStep.ServerFrame, ScheduledEffect.Effect.IsValid() ? *ScheduledEffect.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
 				}
 			}
-#endif // !BUILD_SHIPPING
+#endif // !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 		}
 
 		return bInstantMovementEffectApplied;

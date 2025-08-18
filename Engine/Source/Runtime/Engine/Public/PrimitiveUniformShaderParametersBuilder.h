@@ -12,10 +12,7 @@
 #include "NaniteDefinitions.h"
 #include "RenderTransform.h"
 #include "SceneDefinitions.h"
-
-#if !UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_3
 #include "PrimitiveUniformShaderParameters.h"
-#endif
 
 struct FPrimitiveUniformShaderParametersBuilder
 {

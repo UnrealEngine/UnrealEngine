@@ -526,11 +526,11 @@ void UChaosMoverBackendComponent::InjectInstantMovementEffectsIntoInput(const FM
 
 			InstantMovementEffectsQueue.Add(ScheduledEffect, TimeStep.ServerFrame, UniqueID);
 
-#if !BUILD_SHIPPING
+#if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 			ENetMode NetMode = GetWorld() ? GetWorld()->GetNetMode() : NM_MAX;
 			UE_LOG(LogChaosMover, Verbose, TEXT("(%s) UChaosMoverBackendComponent::InjectInstantMovementEffects: Transferring Instant Effect Scheduled for frame %d at frame %d (Assigning Net ID %d) from the mover component to the async simulation: %s."),
 				*ToString(NetMode), ScheduledEffect.ExecutionServerFrame, TimeStep.ServerFrame, UniqueID, ScheduledEffect.Effect.IsValid() ? *ScheduledEffect.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
-#endif // !BUILD_SHIPPING
+#endif // !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 		}
 		MoverComp.ClearQueuedInstantMovementEffects();
 	}

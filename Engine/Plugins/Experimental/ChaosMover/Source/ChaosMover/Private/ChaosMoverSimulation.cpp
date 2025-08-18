@@ -1170,7 +1170,7 @@ void UChaosMoverSimulation::AttemptTeleport(const FMoverTimeStep& TimeStep, cons
 
 		AddEvent(MakeShared<FTeleportSucceededEventData>(TimeStep.BaseSimTimeMs, FromTransform.GetLocation(), FromTransform.GetRotation(), ToLocation, ToRotation));
 
-#if !BUILD_SHIPPING
+#if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 		const FChaosMoverSimulationDefaultInputs* SimInputs = LocalSimInput.FindDataByType<FChaosMoverSimulationDefaultInputs>();
 		if (SimInputs && SimInputs->OwningActor)
 		{
@@ -1178,14 +1178,14 @@ void UChaosMoverSimulation::AttemptTeleport(const FMoverTimeStep& TimeStep, cons
 			*ToString(SimInputs->OwningActor->GetNetMode()), *GetNameSafe(SimInputs->OwningActor),
 			*ToLocation.ToString(), *FRotator(ToRotation).ToString(), TimeStep.ServerFrame);
 		}
-#endif // !BUILD_SHIPPING
+#endif // !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 	}
 	else
 	{
 		ETeleportFailureReason FailureReason = ETeleportFailureReason::Reason_NotAvailable;
 		AddEvent(MakeShared<FTeleportFailedEventData>(TimeStep.BaseSimTimeMs, FromTransform.GetLocation(), FromTransform.GetRotation(), ToLocation, ToRotation, FailureReason));
 
-#if !BUILD_SHIPPING
+#if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 		const FChaosMoverSimulationDefaultInputs* SimInputs = LocalSimInput.FindDataByType<FChaosMoverSimulationDefaultInputs>();
 		if (SimInputs && SimInputs->OwningActor)
 		{
@@ -1194,6 +1194,6 @@ void UChaosMoverSimulation::AttemptTeleport(const FMoverTimeStep& TimeStep, cons
 			*ToLocation.ToString(), *FRotator(ToRotation).ToString(), TimeStep.ServerFrame,
 			*StaticEnum<ETeleportFailureReason>()->GetNameStringByValue(static_cast<int64>(FailureReason)));
 		}
-#endif // !BUILD_SHIPPING
+#endif // !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 	}
 }

@@ -4,7 +4,7 @@
 
 // HEADER_UNIT_SKIP - Can not be compiled in isolation since it cause circular includes
 
-#if !PLATFORM_COMPILER_IWYU
+#if !defined(PLATFORM_COMPILER_IWYU) || !PLATFORM_COMPILER_IWYU
 #include "uLang/Common/Common.h" // Circular include
 #endif
 

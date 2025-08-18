@@ -1626,11 +1626,11 @@ void UMoverComponent::QueueInstantMovementEffect(const FScheduledInstantMovement
 		ModeFSM->QueueInstantMovementEffect_Internal(InstantMovementEffect);
 	}	
 
-#if !BUILD_SHIPPING
+#if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 	ENetMode NetMode = GetWorld() ? GetWorld()->GetNetMode() : NM_MAX;
 	UE_LOG(LogMover, Verbose, TEXT("(%s) UMoverComponent::QueueInstantMovementEffect: Game Thread queueing an instant movement effect scheduled for frame %d: %s."),
 		*ToString(NetMode), InstantMovementEffect.ExecutionServerFrame, InstantMovementEffect.Effect.IsValid() ? *InstantMovementEffect.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
-#endif // !BUILD_SHIPPING
+#endif // !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 }
 
 const TArray<FScheduledInstantMovementEffect>& UMoverComponent::GetQueuedInstantMovementEffects() const

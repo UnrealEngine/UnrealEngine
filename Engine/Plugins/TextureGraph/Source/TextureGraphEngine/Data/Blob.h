@@ -25,7 +25,7 @@ typedef std::weak_ptr<Blob>		BlobPtrW;
 typedef std::vector<BlobPtr>	BlobPtrVec;
 typedef std::vector<BlobPtrW>	BlobPtrWVec;
 
-#if DEBUG_BLOB_REF_KEEPING == 1
+#if defined(DEBUG_BLOB_REF_KEEPING) && DEBUG_BLOB_REF_KEEPING == 1
 struct DebugBlobLock
 {
 public:
@@ -71,7 +71,7 @@ protected:
 																	/// This is usually very uncommon with Blobs but more of a possibility with TiledBlob_Promise
 																	/// but we need to ensure that it works correctly for all blobs
 
-#if DEBUG_BLOB_REF_KEEPING == 1
+#if defined(DEBUG_BLOB_REF_KEEPING) && DEBUG_BLOB_REF_KEEPING == 1
 	OwnerList							_owners;					/// The TiledBlobs that contain this blob as a tile
 	UE_API virtual void					AddTiledOwner(BlobPtrW owner);
 #endif 
@@ -151,7 +151,7 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	/// Ownership related
 	//////////////////////////////////////////////////////////////////////////
-#if DEBUG_BLOB_REF_KEEPING == 1
+#if defined(DEBUG_BLOB_REF_KEEPING) && DEBUG_BLOB_REF_KEEPING == 1
 	UE_API virtual void					AddOwner(BlobPtrW owner);
 	UE_API virtual void					RemoveOwner(BlobPtrW owner);
 	UE_API void							RemoveOwner(Blob* owner);
