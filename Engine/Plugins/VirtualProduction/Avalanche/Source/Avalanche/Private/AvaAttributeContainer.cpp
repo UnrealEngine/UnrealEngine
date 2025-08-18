@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AvaSceneState.h"
-
+#include "AvaAttributeContainer.h"
 #include "AvaNameAttribute.h"
 #include "AvaSceneSettings.h"
 #include "AvaTagHandle.h"
@@ -9,7 +8,7 @@
 #include "Tags/AvaTagAttribute.h"
 #include "Tags/AvaTagAttributeBase.h"
 
-void UAvaSceneState::Initialize(UAvaSceneSettings* InSceneSettings)
+void UAvaAttributeContainer::Initialize(UAvaSceneSettings* InSceneSettings)
 {
 	SceneAttributes.Reset();
 	if (InSceneSettings)
@@ -18,7 +17,7 @@ void UAvaSceneState::Initialize(UAvaSceneSettings* InSceneSettings)
 	}
 }
 
-bool UAvaSceneState::AddTagAttribute(const FAvaTagHandle& InTagHandle)
+bool UAvaAttributeContainer::AddTagAttribute(const FAvaTagHandle& InTagHandle)
 {
 	if (!InTagHandle.IsValid())
 	{
@@ -39,7 +38,7 @@ bool UAvaSceneState::AddTagAttribute(const FAvaTagHandle& InTagHandle)
 	return true;
 }
 
-bool UAvaSceneState::RemoveTagAttribute(const FAvaTagHandle& InTagHandle)
+bool UAvaAttributeContainer::RemoveTagAttribute(const FAvaTagHandle& InTagHandle)
 {
 	uint32 TagsCleared = 0;
 
@@ -62,7 +61,7 @@ bool UAvaSceneState::RemoveTagAttribute(const FAvaTagHandle& InTagHandle)
 	return TagsCleared > 0;
 }
 
-bool UAvaSceneState::ContainsTagAttribute(const FAvaTagHandle& InTagHandle) const
+bool UAvaAttributeContainer::ContainsTagAttribute(const FAvaTagHandle& InTagHandle) const
 {
 	return SceneAttributes.ContainsByPredicate(
 		[&InTagHandle](UAvaAttribute* InAttribute)
@@ -72,7 +71,7 @@ bool UAvaSceneState::ContainsTagAttribute(const FAvaTagHandle& InTagHandle) cons
 		});
 }
 
-bool UAvaSceneState::AddNameAttribute(FName InName)
+bool UAvaAttributeContainer::AddNameAttribute(FName InName)
 {
 	if (InName.IsNone())
 	{
@@ -93,7 +92,7 @@ bool UAvaSceneState::AddNameAttribute(FName InName)
 	return true;
 }
 
-bool UAvaSceneState::RemoveNameAttribute(FName InName)
+bool UAvaAttributeContainer::RemoveNameAttribute(FName InName)
 {
 	uint32 NamesCleared = 0;
 
@@ -124,7 +123,7 @@ bool UAvaSceneState::RemoveNameAttribute(FName InName)
 	return NamesCleared > 0;
 }
 
-bool UAvaSceneState::ContainsNameAttribute(FName InName) const
+bool UAvaAttributeContainer::ContainsNameAttribute(FName InName) const
 {
 	return SceneAttributes.ContainsByPredicate(
 		[InName](UAvaAttribute* InAttribute)

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Transition/Tasks/AvaSceneAddTagAttributeTask.h"
-#include "AvaSceneState.h"
+#include "AvaAttributeContainer.h"
 #include "IAvaSceneInterface.h"
 #include "StateTreeExecutionContext.h"
 
@@ -28,14 +28,14 @@ EStateTreeRunStatus FAvaSceneAddTagAttributeTask::EnterState(FStateTreeExecution
 		return EStateTreeRunStatus::Failed;
 	}
 
-	UAvaSceneState* SceneState = Scene->GetSceneState();
-	if (!SceneState)
+	UAvaAttributeContainer* AttributeContainer = Scene->GetAttributeContainer();
+	if (!AttributeContainer)
 	{
 		return EStateTreeRunStatus::Failed;
 	}
 
 	const FInstanceDataType& InstanceData = InContext.GetInstanceData(*this);
-	if (SceneState->AddTagAttribute(InstanceData.TagAttribute))
+	if (AttributeContainer->AddTagAttribute(InstanceData.TagAttribute))
 	{
 		return EStateTreeRunStatus::Succeeded;
 	}

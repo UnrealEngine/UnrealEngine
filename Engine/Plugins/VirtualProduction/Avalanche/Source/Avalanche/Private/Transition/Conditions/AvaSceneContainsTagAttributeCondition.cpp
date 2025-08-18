@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Transition/Conditions/AvaSceneContainsTagAttributeCondition.h"
-#include "AvaSceneState.h"
+#include "AvaAttributeContainer.h"
 #include "AvaSceneSubsystem.h"
 #include "AvaTransitionLayer.h"
 #include "AvaTransitionLayerUtils.h"
@@ -131,8 +131,8 @@ bool FAvaSceneContainsTagAttributeConditionBase::ContainsTagAttribute(FStateTree
 			continue;
 		}
 
-		const UAvaSceneState* SceneState = Scene->GetSceneState();
-		if (SceneState && SceneState->ContainsTagAttribute(InstanceData.TagAttribute))
+		const UAvaAttributeContainer* AttributeContainer = Scene->GetAttributeContainer();
+		if (AttributeContainer && AttributeContainer->ContainsTagAttribute(InstanceData.TagAttribute))
 		{
 			return true;
 		}

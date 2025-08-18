@@ -11,15 +11,12 @@ class AActor;
 class FUICommandList;
 class IAvaEditor;
 class UAvaOutlinerItemsContext;
-class UAvaSceneState;
 class UToolMenu;
 
 class FAvaSceneRigExtension : public FAvaEditorExtension
 {
 public:
 	UE_AVA_INHERITS(FAvaSceneRigExtension, FAvaEditorExtension);
-
-	static UAvaSceneState* GetSceneState(UWorld* const InWorld);
 
 	void PromptToSaveSceneRigFromOutlinerItems();
 	bool CanSaveSceneRigFromOutlinerItems() const;

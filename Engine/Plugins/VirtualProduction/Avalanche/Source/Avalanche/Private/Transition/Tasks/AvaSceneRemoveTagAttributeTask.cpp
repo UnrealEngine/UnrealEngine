@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Transition/Tasks/AvaSceneRemoveTagAttributeTask.h"
-#include "AvaSceneState.h"
+#include "AvaAttributeContainer.h"
 #include "IAvaSceneInterface.h"
 #include "StateTreeExecutionContext.h"
 
@@ -28,14 +28,14 @@ EStateTreeRunStatus FAvaSceneRemoveTagAttributeTask::EnterState(FStateTreeExecut
 		return EStateTreeRunStatus::Failed;
 	}
 
-	UAvaSceneState* SceneState = Scene->GetSceneState();
-	if (!SceneState)
+	UAvaAttributeContainer* AttributeContainer = Scene->GetAttributeContainer();
+	if (!AttributeContainer)
 	{
 		return EStateTreeRunStatus::Failed;
 	}
 
 	const FInstanceDataType& InstanceData = InContext.GetInstanceData(*this);
-	if (SceneState->RemoveTagAttribute(InstanceData.TagAttribute))
+	if (AttributeContainer->RemoveTagAttribute(InstanceData.TagAttribute))
 	{
 		return EStateTreeRunStatus::Succeeded;
 	}

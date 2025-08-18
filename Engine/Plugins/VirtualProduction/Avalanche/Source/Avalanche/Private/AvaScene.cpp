@@ -2,10 +2,10 @@
 
 #include "AvaScene.h"
 #include "AvaAssetTags.h"
+#include "AvaAttributeContainer.h"
 #include "AvaCameraSubsystem.h"
 #include "AvaRemoteControlUtils.h"
 #include "AvaSceneSettings.h"
-#include "AvaSceneState.h"
 #include "AvaSceneSubsystem.h"
 #include "AvaSequencePlaybackObject.h"
 #include "AvaSequenceSubsystem.h"
@@ -83,7 +83,13 @@ AAvaScene::AAvaScene()
 {
 	SceneSettings = CreateDefaultSubobject<UAvaSceneSettings>(TEXT("SceneSettings"));
 
-	SceneState = CreateDefaultSubobject<UAvaSceneState>(TEXT("SceneState"));
+	AttributeContainer = CreateDefaultSubobject<UAvaAttributeContainer>(TEXT("SceneState"));
+
+#if WITH_EDITOR
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	SceneState = AttributeContainer;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
 
 	RemoteControlPreset = CreateDefaultSubobject<URemoteControlPreset>(TEXT("RemoteControlPreset"));
 
@@ -319,18 +325,18 @@ void AAvaScene::PostLoad()
 	Super::PostLoad();
 	RegisterObjects();
 
-	if (SceneState)
+	if (AttributeContainer)
 	{
-		SceneState->Initialize(SceneSettings);
+		AttributeContainer->Initialize(SceneSettings);
 	}
 }
 
 void AAvaScene::PostInitializeComponents()
 {
 	Super::PostInitializeComponents();
-	if (SceneState)
+	if (AttributeContainer)
 	{
-		SceneState->Initialize(SceneSettings);
+		AttributeContainer->Initialize(SceneSettings);
 	}
 }
 

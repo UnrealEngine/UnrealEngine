@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AvaTransitionAttributeLibrary.h"
-#include "AvaSceneState.h"
+#include "AvaAttributeContainer.h"
 #include "AvaSceneSubsystem.h"
 #include "AvaTransitionContext.h"
 #include "AvaTransitionLayer.h"
@@ -14,7 +14,7 @@
 
 namespace UE::Ava::Private
 {
-	UAvaSceneState* GetSceneState(UObject* InTransitionNode)
+	UAvaAttributeContainer* GetAttributeContainer(UObject* InTransitionNode)
 	{
 		const IAvaTransitionNodeInterface* NodeInterface = Cast<IAvaTransitionNodeInterface>(InTransitionNode);
 		if (!NodeInterface)
@@ -36,7 +36,7 @@ namespace UE::Ava::Private
 
 		if (IAvaSceneInterface* SceneInterface = UAvaSceneSubsystem::FindSceneInterface(TransitionScene->GetLevel()))
 		{
-			return SceneInterface->GetSceneState();
+			return SceneInterface->GetAttributeContainer();
 		}
 		return nullptr;
 	}
@@ -44,54 +44,54 @@ namespace UE::Ava::Private
 
 bool UAvaTransitionAttributeLibrary::AddTagAttribute(UObject* InTransitionNode, const FAvaTagHandle& InTagHandle)
 {
-	if (UAvaSceneState* SceneState = UE::Ava::Private::GetSceneState(InTransitionNode))
+	if (UAvaAttributeContainer* AttributeContainer = UE::Ava::Private::GetAttributeContainer(InTransitionNode))
 	{
-		return SceneState->AddTagAttribute(InTagHandle);
+		return AttributeContainer->AddTagAttribute(InTagHandle);
 	}
 	return false;
 }
 
 bool UAvaTransitionAttributeLibrary::RemoveTagAttribute(UObject* InTransitionNode, const FAvaTagHandle& InTagHandle)
 {
-	if (UAvaSceneState* SceneState = UE::Ava::Private::GetSceneState(InTransitionNode))
+	if (UAvaAttributeContainer* AttributeContainer = UE::Ava::Private::GetAttributeContainer(InTransitionNode))
 	{
-		return SceneState->RemoveTagAttribute(InTagHandle);
+		return AttributeContainer->RemoveTagAttribute(InTagHandle);
 	}
 	return false;
 }
 
 bool UAvaTransitionAttributeLibrary::ContainsTagAttribute(UObject* InTransitionNode, const FAvaTagHandle& InTagHandle)
 {
-	if (UAvaSceneState* SceneState = UE::Ava::Private::GetSceneState(InTransitionNode))
+	if (UAvaAttributeContainer* AttributeContainer = UE::Ava::Private::GetAttributeContainer(InTransitionNode))
 	{
-		return SceneState->ContainsTagAttribute(InTagHandle);
+		return AttributeContainer->ContainsTagAttribute(InTagHandle);
 	}
 	return false;
 }
 
 bool UAvaTransitionAttributeLibrary::AddNameAttribute(UObject* InTransitionNode, FName InName)
 {
-	if (UAvaSceneState* SceneState = UE::Ava::Private::GetSceneState(InTransitionNode))
+	if (UAvaAttributeContainer* AttributeContainer = UE::Ava::Private::GetAttributeContainer(InTransitionNode))
 	{
-		return SceneState->AddNameAttribute(InName);
+		return AttributeContainer->AddNameAttribute(InName);
 	}
 	return false;
 }
 
 bool UAvaTransitionAttributeLibrary::RemoveNameAttribute(UObject* InTransitionNode, FName InName)
 {
-	if (UAvaSceneState* SceneState = UE::Ava::Private::GetSceneState(InTransitionNode))
+	if (UAvaAttributeContainer* AttributeContainer = UE::Ava::Private::GetAttributeContainer(InTransitionNode))
 	{
-		return SceneState->RemoveNameAttribute(InName);
+		return AttributeContainer->RemoveNameAttribute(InName);
 	}
 	return false;
 }
 
 bool UAvaTransitionAttributeLibrary::ContainsNameAttribute(UObject* InTransitionNode, FName InName)
 {
-	if (UAvaSceneState* SceneState = UE::Ava::Private::GetSceneState(InTransitionNode))
+	if (UAvaAttributeContainer* AttributeContainer = UE::Ava::Private::GetAttributeContainer(InTransitionNode))
 	{
-		return SceneState->ContainsNameAttribute(InName);
+		return AttributeContainer->ContainsNameAttribute(InName);
 	}
 	return false;
 }

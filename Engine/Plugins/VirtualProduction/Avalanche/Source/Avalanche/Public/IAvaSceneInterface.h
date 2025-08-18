@@ -7,8 +7,8 @@
 
 class IAvaSequencePlaybackObject;
 class IAvaSequenceProvider;
+class UAvaAttributeContainer;
 class UAvaSceneSettings;
-class UAvaSceneState;
 class ULevel;
 class URemoteControlPreset;
 struct FAvaSceneTree;
@@ -36,7 +36,13 @@ public:
 
 	virtual UAvaSceneSettings* GetSceneSettings() const = 0;
 
-	virtual UAvaSceneState* GetSceneState() const = 0;
+	virtual UAvaAttributeContainer* GetAttributeContainer() const = 0;
+
+	UE_DEPRECATED(5.7, "GetSceneState deprecated. Use GetAttributeContainer instead")
+	virtual UAvaAttributeContainer* GetSceneState() const
+	{
+		return GetAttributeContainer();
+	}
 
 	virtual const FAvaSceneTree& GetSceneTree() const = 0;
 

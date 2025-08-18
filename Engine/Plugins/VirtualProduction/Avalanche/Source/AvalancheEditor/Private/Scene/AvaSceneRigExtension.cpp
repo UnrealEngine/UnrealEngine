@@ -4,7 +4,6 @@
 #include "AvaSceneRigEditorCommands.h"
 #include "AvaSceneRigSubsystem.h"
 #include "AvaSceneSettings.h"
-#include "AvaSceneState.h"
 #include "AvaSceneSubsystem.h"
 #include "Engine/Level.h"
 #include "Engine/LevelStreaming.h"
@@ -14,11 +13,11 @@
 #include "Item/AvaOutlinerActor.h"
 #include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
-#include "ToolMenus.h"
 #include "ToolMenu.h"
 #include "ToolMenuContext/AvaOutlinerItemsContext.h"
 #include "ToolMenuEntry.h"
 #include "ToolMenuSection.h"
+#include "ToolMenus.h"
 
 #define LOCTEXT_NAMESPACE "AvaSceneRigExtension"
 
@@ -376,28 +375,6 @@ TArray<AActor*> FAvaSceneRigExtension::OutlinerItemsToActors(const TConstArrayVi
 	}
 
 	return OutActors;
-}
-
-UAvaSceneState* FAvaSceneRigExtension::GetSceneState(UWorld* const InWorld)
-{
-	if (!InWorld)
-	{
-		return nullptr;
-	}
-
-	const UAvaSceneSubsystem* const SceneSubsystem = InWorld->GetSubsystem<UAvaSceneSubsystem>();
-	if (!SceneSubsystem)
-	{
-		return nullptr;
-	}
-
-	IAvaSceneInterface* const AvaScene = SceneSubsystem->GetSceneInterface();
-	if (!AvaScene)
-	{
-		return nullptr;
-	}
-
-	return AvaScene->GetSceneState();
 }
 
 #undef LOCTEXT_NAMESPACE
