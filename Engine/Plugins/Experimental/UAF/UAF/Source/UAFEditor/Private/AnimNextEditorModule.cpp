@@ -33,7 +33,6 @@
 #include "Param/ObjectFunctionLocatorEditor.h"
 #include "Param/ObjectPropertyLocatorEditor.h"
 #include "AnimNextAssetWorkspaceAssetUserData.h"
-#include "AnimNextEditorContext.h"
 #include "AssetCompilationHandler.h"
 #include "ContentBrowserModule.h"
 #include "ContextObjectStore.h"
@@ -300,128 +299,129 @@ void FAnimNextEditorModule::StartupModule()
 		}
 	}));
 
-	WorkspaceEditorModule.OnExtendToolMenuContext().AddLambda([](TSharedPtr<UE::Workspace::IWorkspaceEditor> InWorkspaceEditor, FToolMenuContext& InContext)
+	UToolMenu* WorkspaceEditorToolbar = UToolMenus::Get()->ExtendMenu("AssetEditor.WorkspaceEditor.Toolbar");
 	{
-		UContextObjectStore* ContextStore = InWorkspaceEditor->GetEditorModeManager().GetInteractiveToolsContext()->ContextObjectStore;
-		UAnimNextEditorContext* AnimNextEditorContext = ContextStore->FindContext<UAnimNextEditorContext>();
-		if (!AnimNextEditorContext)
+		const auto Handler = FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
 		{
-			AnimNextEditorContext = NewObject<UAnimNextEditorContext>();
-			AnimNextEditorContext->WeakWorkspaceEditor = InWorkspaceEditor;
-			ContextStore->AddContextObject(AnimNextEditorContext);
-		}
-
-		InContext.AddObject(AnimNextEditorContext);
-
-		// [TODO] This should be a dynamic extension
-		if (UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(InWorkspaceEditor->GetToolMenuToolbarName()))
-		{
-			FToolMenuSection& RigVMOperationsSection = Menu->AddSection("RigVMOperations", TAttribute<FText>(), FToolMenuInsert("WorkspaceOperations", EToolMenuInsertType::After));
-
-			auto GetIcon = [WeakWorkspaceEditor = TWeakPtr<UE::Workspace::IWorkspaceEditor>(InWorkspaceEditor)]()
+			if (UAssetEditorToolkitMenuContext* Context = InMenu->FindContext<UAssetEditorToolkitMenuContext>())
 			{
-				static const FName CompileStatusBackground("AssetEditor.CompileStatus.Background");
-				static const FName CompileStatusUnknown("AssetEditor.CompileStatus.Overlay.Unknown");
-				static const FName CompileStatusError("AssetEditor.CompileStatus.Overlay.Error");
-				static const FName CompileStatusGood("AssetEditor.CompileStatus.Overlay.Good");
-				static const FName CompileStatusWarning("AssetEditor.CompileStatus.Overlay.Warning");
-
-				TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = WeakWorkspaceEditor.Pin();
-				if(!WorkspaceEditor.IsValid())
+				if (TSharedPtr<FAssetEditorToolkit> ToolkitShared = Context->Toolkit.Pin())
 				{
-					return FSlateIcon();
-				}
+					TSharedPtr<Workspace::IWorkspaceEditor> WorkspaceEditor = StaticCastSharedPtr<Workspace::IWorkspaceEditor>(ToolkitShared);
 
-				UAnimNextWorkspaceEditorMode* EditorMode = Cast<UAnimNextWorkspaceEditorMode>(WorkspaceEditor->GetEditorModeManager().GetActiveScriptableMode(UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace));
-				if(EditorMode == nullptr)
-				{
-					return FSlateIcon(FAppStyle::Get().GetStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusUnknown);
-				}
-
-				ECompileStatus Status = EditorMode->GetLatestCompileStatus();
-				switch (Status)
-				{
-				default:
-				case ECompileStatus::Unknown:
-				case ECompileStatus::Dirty:
-					return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusUnknown);
-				case ECompileStatus::Error:
-					return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusError);
-				case ECompileStatus::UpToDate:
-					return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusGood);
-				case ECompileStatus::Warning:
-					return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusWarning);
-				}
-			};
-
-			auto GetTooltip = [WeakWorkspaceEditor = TWeakPtr<UE::Workspace::IWorkspaceEditor>(InWorkspaceEditor)]()
-			{
-				TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = WeakWorkspaceEditor.Pin();
-				if(!WorkspaceEditor.IsValid())
-				{
-					return LOCTEXT("CompileGenericTooltip", "Compile all relevant assets");
-				}
-
-				UAnimNextWorkspaceEditorMode* EditorMode = Cast<UAnimNextWorkspaceEditorMode>(WorkspaceEditor->GetEditorModeManager().GetActiveScriptableMode(UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace));
-				if(EditorMode == nullptr)
-				{
-					return LOCTEXT("CompileGenericTooltip", "Compile all relevant assets");
-				}
-
-				FTextBuilder TextBuilder;
-				if(EditorMode->GetState().bCompileDirtyFiles)
-				{
-					if(EditorMode->GetState().bCompileWholeWorkspace)
+					auto GetIcon = [WeakWorkspaceEditor = TWeakPtr<UE::Workspace::IWorkspaceEditor>(WorkspaceEditor)]()
 					{
-						TextBuilder.AppendLine(LOCTEXT("CompileWorkspaceDirtyTooltip", "Compile all assets in the workspace that are dirty or have errors"));
-					}
-					else
-					{
-						TextBuilder.AppendLine(LOCTEXT("CompileDirtyTooltip", "Compile the current asset if it is dirty or has errors"));
-					}
-				}
-				else
-				{
-					if(EditorMode->GetState().bCompileWholeWorkspace)
-					{
-						TextBuilder.AppendLine(LOCTEXT("CompileWorkspaceTooltip", "Compile all assets in the workspace"));
-					}
-					else
-					{
-						TextBuilder.AppendLine(LOCTEXT("CompileCurrentTooltip", "Compile the current asset"));
-					}
-				}
+						static const FName CompileStatusBackground("AssetEditor.CompileStatus.Background");
+						static const FName CompileStatusUnknown("AssetEditor.CompileStatus.Overlay.Unknown");
+						static const FName CompileStatusError("AssetEditor.CompileStatus.Overlay.Error");
+						static const FName CompileStatusGood("AssetEditor.CompileStatus.Overlay.Good");
+						static const FName CompileStatusWarning("AssetEditor.CompileStatus.Overlay.Warning");
 
-				if(EditorMode->GetState().bAutoCompile)
-				{
-					TextBuilder.AppendLine(LOCTEXT("AutoCompileEnabledTooltip", "Auto-compilation is enabled"));
-				}
-				else
-				{
-					TextBuilder.AppendLine(LOCTEXT("AutoCompileDisabledTooltip", "Auto-compilation is disabled"));
-				}
+						TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = WeakWorkspaceEditor.Pin();
+						if(!WorkspaceEditor.IsValid())
+						{
+							return FSlateIcon();
+						}
 
-				return TextBuilder.ToText();
-			};
+						UAnimNextWorkspaceEditorMode* EditorMode = Cast<UAnimNextWorkspaceEditorMode>(WorkspaceEditor->GetEditorModeManager().GetActiveScriptableMode(UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace));
+						if(EditorMode == nullptr)
+						{
+							return FSlateIcon(FAppStyle::Get().GetStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusUnknown);
+						}
 
-			RigVMOperationsSection.AddEntry(FToolMenuEntry::InitToolBarButton(FRigVMCommands::Get().Compile, TAttribute<FText>(), MakeAttributeLambda(GetTooltip), MakeAttributeLambda(GetIcon)));
-			RigVMOperationsSection.AddEntry(FToolMenuEntry::InitComboButton(
-				"CompileOptionsCombo",
-				FUIAction(),
-				FNewToolMenuDelegate::CreateLambda([](UToolMenu* InToolMenu)
-				{
-					FToolMenuSection& CompileOptionsSection = InToolMenu->AddSection("CompileOptionsSection", LOCTEXT("CompileOptionsComboLabel", "Compilation Options"));
-					CompileOptionsSection.AddEntry(FToolMenuEntry::InitMenuEntry(FRigVMCommands::Get().AutoCompile, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon("RigVMEditorStyle", "RigVM.AutoCompileGraph")));
-					CompileOptionsSection.AddEntry(FToolMenuEntry::InitMenuEntry(FRigVMCommands::Get().CompileWholeWorkspace, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.World")));
-					CompileOptionsSection.AddEntry(FToolMenuEntry::InitMenuEntry(FRigVMCommands::Get().CompileDirtyFiles, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.DirtyBadge")));
-				}),
-				FText::GetEmpty(),
-				LOCTEXT("CompileOptionsComboTooltip", "Compilation Options"),
-				FSlateIcon(),
-				true));
-		}
-	});
+						ECompileStatus Status = EditorMode->GetLatestCompileStatus();
+						switch (Status)
+						{
+						default:
+						case ECompileStatus::Unknown:
+						case ECompileStatus::Dirty:
+							return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusUnknown);
+						case ECompileStatus::Error:
+							return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusError);
+						case ECompileStatus::UpToDate:
+							return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusGood);
+						case ECompileStatus::Warning:
+							return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusWarning);
+						}
+					};
+
+					auto GetTooltip = [WeakWorkspaceEditor = TWeakPtr<UE::Workspace::IWorkspaceEditor>(WorkspaceEditor)]()
+					{
+						TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = WeakWorkspaceEditor.Pin();
+						if(!WorkspaceEditor.IsValid())
+						{
+							return LOCTEXT("CompileGenericTooltip", "Compile all relevant assets");
+						}
+
+						UAnimNextWorkspaceEditorMode* EditorMode = Cast<UAnimNextWorkspaceEditorMode>(WorkspaceEditor->GetEditorModeManager().GetActiveScriptableMode(UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace));
+						if(EditorMode == nullptr)
+						{
+							return LOCTEXT("CompileGenericTooltip", "Compile all relevant assets");
+						}
+
+						FTextBuilder TextBuilder;
+						if(EditorMode->GetState().bCompileDirtyFiles)
+						{
+							if(EditorMode->GetState().bCompileWholeWorkspace)
+							{
+								TextBuilder.AppendLine(LOCTEXT("CompileWorkspaceDirtyTooltip", "Compile all assets in the workspace that are dirty or have errors"));
+							}
+							else
+							{
+								TextBuilder.AppendLine(LOCTEXT("CompileDirtyTooltip", "Compile the current asset if it is dirty or has errors"));
+							}
+						}
+						else
+						{
+							if(EditorMode->GetState().bCompileWholeWorkspace)
+							{
+								TextBuilder.AppendLine(LOCTEXT("CompileWorkspaceTooltip", "Compile all assets in the workspace"));
+							}
+							else
+							{
+								TextBuilder.AppendLine(LOCTEXT("CompileCurrentTooltip", "Compile the current asset"));
+							}
+						}
+
+						if(EditorMode->GetState().bAutoCompile)
+						{
+							TextBuilder.AppendLine(LOCTEXT("AutoCompileEnabledTooltip", "Auto-compilation is enabled"));
+						}
+						else
+						{
+							TextBuilder.AppendLine(LOCTEXT("AutoCompileDisabledTooltip", "Auto-compilation is disabled"));
+						}
+
+						return TextBuilder.ToText();
+					};
+			
+					FToolMenuEntry CompileEntry = FToolMenuEntry::InitToolBarButton(FRigVMCommands::Get().Compile, TAttribute<FText>(), MakeAttributeLambda(GetTooltip), MakeAttributeLambda(GetIcon));
+
+					FToolMenuEntry CompileOptionsEntry = FToolMenuEntry::InitComboButton(
+						"CompileOptionsCombo",
+						FUIAction(),
+						FNewToolMenuDelegate::CreateLambda([](UToolMenu* InToolMenu)
+						{
+							FToolMenuSection& CompileOptionsSection = InToolMenu->AddSection("CompileOptionsSection", LOCTEXT("CompileOptionsComboLabel", "Compilation Options"));
+							CompileOptionsSection.AddEntry(FToolMenuEntry::InitMenuEntry(FRigVMCommands::Get().AutoCompile, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon("RigVMEditorStyle", "RigVM.AutoCompileGraph")));
+							CompileOptionsSection.AddEntry(FToolMenuEntry::InitMenuEntry(FRigVMCommands::Get().CompileWholeWorkspace, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.World")));
+							CompileOptionsSection.AddEntry(FToolMenuEntry::InitMenuEntry(FRigVMCommands::Get().CompileDirtyFiles, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.DirtyBadge")));
+						}),
+						FText::GetEmpty(),
+						LOCTEXT("CompileOptionsComboTooltip", "Compilation Options"),
+						FSlateIcon(),
+						true);
+
+					FToolMenuSection& CompileSection = InMenu->FindOrAddSection("CompileOptions");
+					CompileSection.AddEntry(CompileEntry);
+					CompileSection.AddEntry(CompileOptionsEntry);
+				}
+			}
+		});
 	
+		WorkspaceEditorToolbar->AddDynamicSection("RigVMOperations", Handler, FToolMenuInsert("WorkspaceOperations", EToolMenuInsertType::After));
+	}
+
 	RegisterWorkspaceDocumentTypes(WorkspaceEditorModule);
 
 	WorkspaceEditorModule.OnRegisterWorkspaceDetailsCustomization().AddLambda([](const TWeakPtr<Workspace::IWorkspaceEditor>& InWorkspaceEditor, TSharedPtr<IDetailsView>& InDetailsView)
