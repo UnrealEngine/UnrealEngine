@@ -33,12 +33,12 @@ namespace Chaos
 
 	class FConvexBuilder
 	{
+	public:
+
 		using FRealType = FRealSingle;
 		using FVec3Type = TVec3<FRealType>;
 		using FPlaneType = TPlaneConcrete<FRealType, 3>;
 		using FAABB3Type = TAABB<FRealType, 3>;
-
-	public:
 
 		enum EBuildMethod
 		{
