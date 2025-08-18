@@ -1,7 +1,7 @@
 
 <!-- markdownlint-disable MD041 -->
 <p align="left"><img src="https://vulkan.lunarg.com/img/NewLunarGLogoBlack.png" alt="LunarG" width=263 height=113 /></p>
-<p align="left">Copyright (c) 2021-2024 LunarG, Inc.</p>
+<p align="left">Copyright (c) 2021-2025 LunarG, Inc.</p>
 
 <p align="center"><img src="./images/logo.png" width=400 /></p>
 
@@ -204,7 +204,7 @@
 |----------|----------------------------|------------------|--------------------------|-----------------------------|------------------|---------------------|
 | **Vulkan 1.0** |
 | [maxBoundDescriptorSets (max)](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VkPhysicalDeviceLimits.html) | - | <span title="defined in VkPhysicalDeviceProperties (Vulkan 1.0)">4</span> | - | <span title="defined in VkPhysicalDeviceProperties (Vulkan 1.0)">7</span> | <span title="defined in VkPhysicalDeviceProperties (Vulkan 1.0)">9</span> | <span title="defined in VkPhysicalDeviceProperties (Vulkan 1.0)">9</span> |
-| [timestampComputeAndGraphics](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VkPhysicalDeviceLimits.html) | - | - | - | - | <span title="defined in VkPhysicalDeviceProperties (Vulkan 1.0)">VK_TRUE</span> | <span title="defined in VkPhysicalDeviceProperties (Vulkan 1.0)">VK_TRUE</span> |
+| [timestampComputeAndGraphics (max)](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VkPhysicalDeviceLimits.html) | - | - | - | - | <span title="defined in VkPhysicalDeviceProperties (Vulkan 1.0)">VK_TRUE</span> | <span title="defined in VkPhysicalDeviceProperties (Vulkan 1.0)">VK_TRUE</span> |
 | **VK_EXT_mesh_shader** |
 | [maxMeshWorkGroupInvocations (max)](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VkPhysicalDeviceMeshShaderPropertiesEXT.html) | - | - | - | - | <span title="defined in VkPhysicalDeviceMeshShaderPropertiesEXT (VK_EXT_mesh_shader)">128</span> | <span title="defined in VkPhysicalDeviceMeshShaderPropertiesEXT (VK_EXT_mesh_shader)">128</span> |
 
