@@ -10,7 +10,8 @@
 #include "Styling/StyleColors.h"
 #include "UI/Behaviour/Builtin/Path/RCBehaviorSetAssetByPathModelNew.h"
 #include "UI/RemoteControlPanelStyle.h"
-#include "Widgets/Input/SButton.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SRCBehaviorSetAssetByPathNew"
@@ -32,18 +33,9 @@ void SRCBehaviorSetAssetByPathNew::Construct(const FArguments& InArgs, TSharedRe
 		return;
 	}
 
-	const TSharedRef<SHorizontalBox> InternalExternalSwitchWidget = SNew(SHorizontalBox)
+	const FText TooltipText = LOCTEXT("OnlyAffectsTextures", "Only affects texture assets.");
 
-		+ SHorizontalBox::Slot()
-		.HAlign(HAlign_Right)
-		.VAlign(VAlign_Center)
-		.Padding(FMargin(3.0f, 0.0f))
-		.FillWidth(1.0f)
-		.AutoWidth()
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("AffectsTexturesOnly", "For Texture Sources:"))
-		]
+	const TSharedRef<SHorizontalBox> InternalExternalSwitchWidget = SNew(SHorizontalBox)
 
 		+ SHorizontalBox::Slot()
 		.HAlign(HAlign_Right)
@@ -52,10 +44,16 @@ void SRCBehaviorSetAssetByPathNew::Construct(const FArguments& InArgs, TSharedRe
 		.FillWidth(1.0f)
 		.AutoWidth()
 		[
-			SNew(SButton)
-			.Text(FText::FromString(FString("Internal")))
-			.ButtonColorAndOpacity(this, &SRCBehaviorSetAssetByPathNew::GetInternalWidgetColor)
-			.OnPressed(this, &SRCBehaviorSetAssetByPathNew::OnInternalExternalSwitchWidgetPressed, true)
+			SNew(SCheckBox)
+			.Style(FAppStyle::Get(), "DetailsView.SectionButton")
+			.IsChecked(this, &SRCBehaviorSetAssetByPathNew::GetInternalExternalSwitchState, /* Internal */ true)
+			.OnCheckStateChanged(this, &SRCBehaviorSetAssetByPathNew::OnInternalExternalSwitchStateChanged, /* Internal */ true)
+			.ToolTipText(TooltipText)
+			.Content()
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("Internal", "Internal"))
+			]
 		]
 	
 		+ SHorizontalBox::Slot()
@@ -65,10 +63,16 @@ void SRCBehaviorSetAssetByPathNew::Construct(const FArguments& InArgs, TSharedRe
 		.FillWidth(1.0f)
 		.AutoWidth()
 		[
-			SNew(SButton)
-			.Text(FText::FromString(FString("External")))
-			.ButtonColorAndOpacity(this, &SRCBehaviorSetAssetByPathNew::GetExternalWidgetColor)
-			.OnPressed(this, &SRCBehaviorSetAssetByPathNew::OnInternalExternalSwitchWidgetPressed, false)
+			SNew(SCheckBox)
+			.Style(FAppStyle::Get(), "DetailsView.SectionButton")
+			.IsChecked(this, &SRCBehaviorSetAssetByPathNew::GetInternalExternalSwitchState, /* Internal */ false)
+			.OnCheckStateChanged(this, &SRCBehaviorSetAssetByPathNew::OnInternalExternalSwitchStateChanged, /* Internal */ false)
+			.ToolTipText(TooltipText)
+			.Content()
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("External", "External"))
+			]
 		];
 	
 	ChildSlot
@@ -87,9 +91,26 @@ void SRCBehaviorSetAssetByPathNew::Construct(const FArguments& InArgs, TSharedRe
 	];
 }
 
-void SRCBehaviorSetAssetByPathNew::OnInternalExternalSwitchWidgetPressed(bool bInIsInternal) const
+ECheckBoxState SRCBehaviorSetAssetByPathNew::GetInternalExternalSwitchState(bool bInIsInternal) const
 {
 	if (!PathBehaviour.IsValid())
+	{
+		return ECheckBoxState::Undetermined;
+	}
+
+	return PathBehaviour->bInternal == bInIsInternal
+		? ECheckBoxState::Checked
+		: ECheckBoxState::Unchecked;
+}
+
+void SRCBehaviorSetAssetByPathNew::OnInternalExternalSwitchStateChanged(ECheckBoxState InState, bool bInIsInternal)
+{
+	if (!PathBehaviour.IsValid())
+	{
+		return;
+	}
+
+	if (InState != ECheckBoxState::Checked)
 	{
 		return;
 	}
@@ -100,30 +121,6 @@ void SRCBehaviorSetAssetByPathNew::OnInternalExternalSwitchWidgetPressed(bool bI
 	{
 		SetAssetPath->RefreshPreview();
 	}
-}
-
-FSlateColor SRCBehaviorSetAssetByPathNew::GetExternalWidgetColor() const
-{
-	if (!PathBehaviour.IsValid())
-	{
-		return FAppStyle::Get().GetSlateColor("Colors.AccentRed");
-	}
-
-	return PathBehaviour->bInternal 
-		? FAppStyle::Get().GetSlateColor("Colors.AccentWhite") 
-		: FAppStyle::Get().GetSlateColor("Colors.Highlight");
-}
-
-FSlateColor SRCBehaviorSetAssetByPathNew::GetInternalWidgetColor() const
-{
-	if (!PathBehaviour.IsValid())
-	{
-		return FAppStyle::Get().GetSlateColor("Colors.AccentRed");
-	}
-
-	return PathBehaviour->bInternal 
-		? FAppStyle::Get().GetSlateColor("Colors.Highlight") 
-		: FAppStyle::Get().GetSlateColor("Colors.AccentWhite");
 }
 
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION

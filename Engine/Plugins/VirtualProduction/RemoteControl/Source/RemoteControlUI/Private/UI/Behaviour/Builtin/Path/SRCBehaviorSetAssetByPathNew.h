@@ -10,6 +10,7 @@
 class FRCSetAssetByPathBehaviorModelNew;
 class UClass;
 class URCSetAssetByPathBehaviorNew;
+enum class ECheckBoxState : uint8;
 
 class SRCBehaviorSetAssetByPathNew : public  SCompoundWidget
 {
@@ -22,14 +23,11 @@ public:
 	void Construct(const FArguments& InArgs, TSharedRef<FRCSetAssetByPathBehaviorModelNew> InBehaviourItem);
 
 private:
+	/** Determines the state of the internal/external buttons. */
+	ECheckBoxState GetInternalExternalSwitchState(bool bInIsInternal) const;
+
 	/** Called when the Internal/External button are pressed */
-	void OnInternalExternalSwitchWidgetPressed(bool bInIsInternal) const;
-
-	/** Return the color of the External widget */
-	FSlateColor GetExternalWidgetColor() const;
-
-	/** Return the color of the Internal widget */
-	FSlateColor GetInternalWidgetColor() const;
+	void OnInternalExternalSwitchStateChanged(ECheckBoxState InState, bool bInIsInternal);
 
 private:
 	/** The Behaviour (UI model) associated with us */

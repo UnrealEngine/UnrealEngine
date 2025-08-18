@@ -12,6 +12,7 @@
 #include "PropertyEditorModule.h"
 #include "RemoteControlPreset.h"
 #include "ScopedTransaction.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/StyleColors.h"
 #include "UI/Action/Path/RCActionSetAssetByPathModelNew.h"
 #include "UI/Action/SRCActionPanelList.h"
@@ -27,6 +28,12 @@
 
 #define LOCTEXT_NAMESPACE "RCSetAssetByPathBehaviorModelNew"
 
+namespace UE::RemoteControl::UI::Private
+{
+	constexpr const TCHAR* ErrorImage = TEXT("SourceControl.StatusIcon.Error");
+	constexpr const TCHAR* ValidImage = TEXT("SourceControl.StatusIcon.On");
+}
+
 FRCSetAssetByPathBehaviorModelNew::FRCSetAssetByPathBehaviorModelNew(URCSetAssetByPathBehaviorNew* InSetAssetByPathBehavior, const TSharedPtr<SRemoteControlPanel> InRemoteControlPanel)
 	: FRCBehaviourModel(InSetAssetByPathBehavior, InRemoteControlPanel)
 {
@@ -37,7 +44,7 @@ void FRCSetAssetByPathBehaviorModelNew::Initialize()
 {
 	PreviewPathWidget = SNew(STextBlock)
 		.AutoWrapText(true)
-		.ColorAndOpacity(FStyleColors::Error);
+		.Font(DEFAULT_FONT("Regular", 10));
 
 	PathArrayWidget = SNew(SBox);
 
@@ -45,6 +52,9 @@ void FRCSetAssetByPathBehaviorModelNew::Initialize()
 		.ListItemsSource(&ElementItems)
 		.SelectionMode(ESelectionMode::Single)
 		.OnGenerateRow(this, &FRCSetAssetByPathBehaviorModelNew::OnGenerateWidgetForList);
+
+	ValidationImage = SNew(SImage)
+		.DesiredSizeOverride(FVector2D(12));
 
 	FPropertyRowGeneratorArgs ArgsRowGeneratorArray;
 	ArgsRowGeneratorArray.NotifyHook = this;
@@ -113,17 +123,33 @@ TSharedRef<SWidget> FRCSetAssetByPathBehaviorModelNew::GetPropertyWidget()
 		];
 
 	FieldWidget->AddSlot()
-		.Padding(FMargin(3.f, 3.f))
+		.Padding(FMargin(3.f, 8.f))
 		.AutoHeight()
 		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
 			[
-				SNew(STextBlock)
-				.Text(FText::FromString("Preview Path: "))
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString("Path Preview"))
+					.Font(DEFAULT_FONT("Regular", 8))
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(5.f, 0.f, 0.f, 0.f)
+				[
+					ValidationImage.ToSharedRef()
+				]
 			]
-			+ SHorizontalBox::Slot()
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(0.f, 5.f, 0.f, 0.f)
 			[
 				PreviewPathWidget->AsShared()
 			]
@@ -192,10 +218,16 @@ void FRCSetAssetByPathBehaviorModelNew::RefreshPreview() const
 		bIsValidPath = IAssetRegistry::Get()->TryGetAssetByObjectPath(CorrectedPath, AssetData) == UE::AssetRegistry::EExists::Exists;
 	}
 	
-	PreviewPathWidget->SetColorAndOpacity(
+	ValidationImage->SetImage(FAppStyle::Get().GetBrush(
 		bIsValidPath
-			? FStyleColors::Foreground
-			: FStyleColors::Error
+			? UE::RemoteControl::UI::Private::ValidImage
+			: UE::RemoteControl::UI::Private::ErrorImage
+	));
+
+	ValidationImage->SetToolTipText(
+		bIsValidPath
+			? LOCTEXT("ValidImageTooltip", "Path points to a valid asset.")
+			: LOCTEXT("InvalidImageTooltip", "Path does not point to a valid asset!")
 	);
 }
 

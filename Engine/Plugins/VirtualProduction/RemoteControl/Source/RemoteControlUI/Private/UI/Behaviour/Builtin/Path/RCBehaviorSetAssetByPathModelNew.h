@@ -9,6 +9,7 @@
 class IDetailTreeNode;
 class ITableRow;
 class SBox;
+class SImage;
 class STableViewBase;
 class URCSetAssetByPathBehaviorNew;
 enum class EItemDropZone;
@@ -83,6 +84,9 @@ private:
 
 	/** Pointer to the Preview Text Widget for the Path */
 	TSharedPtr<STextBlock> PreviewPathWidget;
+
+	/** Image showing whether the path is valid or not. */
+	TSharedPtr<SImage> ValidationImage;
 
 	/** The row generator used to build the generic array value widget for the Path Array */
 	TSharedPtr<IPropertyRowGenerator> PropertyRowGeneratorArray;
