@@ -18,6 +18,7 @@ public class AvalancheSceneState : ModuleRules
 				"CoreUObject",
 				"SceneState",
 				"SceneStateBinding",
+				"SceneStateTasks",
 				"SceneStateGameplay",
 			}
 		);

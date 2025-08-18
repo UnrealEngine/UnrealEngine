@@ -15,6 +15,11 @@ class AAvaTickerActor : public AActor
 public:
 	AAvaTickerActor();
 
+	UAvaTickerComponent* GetTickerComponent() const
+	{
+		return TickerComponent;
+	}
+
 	//~ Begin AActor
 #if WITH_EDITOR
 	virtual FString GetDefaultActorLabel() const override;
