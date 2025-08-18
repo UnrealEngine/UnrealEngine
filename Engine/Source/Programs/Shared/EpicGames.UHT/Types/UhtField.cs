@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Globalization;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.UHT.Utils;

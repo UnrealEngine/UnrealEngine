@@ -712,18 +712,18 @@ namespace EpicGames.OIDC
 			}
 			else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
 			{
-				List<string> browsers = ["xdg-open"];
-				bool isWsl = IsRunningWsl();
-				if (isWsl)
+				List<string> Browsers = ["xdg-open"];
+				bool IsWsl = IsRunningWsl();
+				if (IsWsl)
 				{
-					browsers.Add("wslview");
+					Browsers.Add("wslview");
 				}
 
-				foreach (string browser in browsers)
+				foreach (string Browser in Browsers)
 				{
 					try
 					{
-						return Process.Start(browser, url);
+						return Process.Start(Browser, url);
 					}
 					catch (Exception e)
 					{
@@ -731,7 +731,7 @@ namespace EpicGames.OIDC
 					}
 				}
 
-				if (isWsl)
+				if (IsWsl)
 				{
 					_logger?.LogInformation("Did not find a browser, use 'sudo apt install xdg-utils' or 'sudo apt install wslu'.");
 				}

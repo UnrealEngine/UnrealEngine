@@ -7,13 +7,13 @@ namespace UnrealBuildTool.Tests.TestUtilities
 {
 	internal class TestSDK : UEBuildPlatformSDK
 	{
-		public TestSDK(ILogger inLogger) : base(inLogger)
+		public TestSDK(ILogger InLogger) : base(InLogger)
 		{
 		}
 
-		public override bool TryConvertVersionToInt(string? stringValue, out ulong outValue, string? hint = null)
+		public override bool TryConvertVersionToInt(string? StringValue, out ulong OutValue, string? Hint = null)
 		{
-			outValue = 1;
+			OutValue = 1;
 			return true;
 		}
 

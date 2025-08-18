@@ -30,13 +30,9 @@ namespace EpicGames.UBA.Impl
 		static extern ulong ProcessHandle_GetTotalWallTime(nint process);
 		#endregion
 
-		internal ProcessFinishedInfoImpl(object userData, nint processHandle)
-		{
-			_userData = userData;
-			_processHandle = processHandle;
-		}
-		readonly object _userData;
-		readonly nint _processHandle;
+		internal ProcessFinishedInfoImpl(object userData, nint processHandle) { _userData = userData;  _processHandle = processHandle; }
+		object _userData;
+		nint _processHandle;
 
 		public ProcessExecutionType ExecutionType => (ProcessExecutionType)ProcessHandle_GetExecutionType(_processHandle);
 		public int ExitCode => (int)ProcessHandle_GetExitCode(_processHandle);
@@ -72,17 +68,13 @@ namespace EpicGames.UBA.Impl
 		{
 			_scheduler = scheduler;
 			_userData = userData;
-			ExitCallbackDelegate = RaiseExited;
-			_startInfoHandle = ProcessStartInfo_Create2(info.Application, info.Arguments, info.WorkingDirectory, info.Description, (uint)info.Priority, info.RootsHandle, (byte)(info.TrackInputs ? 1 : 0), info.LogFile ?? String.Empty, ExitCallbackDelegate);
+			_exitCallbackDelegate = RaiseExited;
+			_startInfoHandle = ProcessStartInfo_Create2(info.Application, info.Arguments, info.WorkingDirectory, info.Description, (uint)info.Priority, info.RootsHandle, (byte)(info.TrackInputs ? 1 : 0), info.LogFile ?? String.Empty, _exitCallbackDelegate);
 		}
 
 		void RaiseExited(nint userData, nint processHandle, ref byte exitedResponse)
 		{
-			// This to prevent a (most likely impossible) race condition (Index is set after process is enqueued)
-			while (_index == UInt32.MaxValue)
-			{
-				Thread.Sleep(1);
-			}
+			while (_index == UInt32.MaxValue) { Thread.Sleep(1); } // This to prevent a (most likely impossible) race condition (Index is set after process is enqueued)
 
 			//ProcessImpl process = new(handle);
 			ProcessFinishedInfoImpl info = new(_userData, processHandle);
@@ -91,9 +83,9 @@ namespace EpicGames.UBA.Impl
 		}
 
 		public delegate void ExitCallback(nint userData, nint processHandle, ref byte exitedResponse);
-		readonly SchedulerImpl _scheduler;
-		readonly object _userData;
-		event ExitCallback ExitCallbackDelegate;
+		SchedulerImpl _scheduler;
+		object _userData;
+		event ExitCallback _exitCallbackDelegate;
 		public nint _startInfoHandle;
 		public uint _index = UInt32.MaxValue;
 	}
@@ -128,7 +120,7 @@ namespace EpicGames.UBA.Impl
 
 		nint _schedulerHandle = IntPtr.Zero;
 		internal Func<IProcessFinishedInfo, ProcessFinishedResponse>? _processFinishedCallback;
-		readonly List<SchedulerProcess> _processes = new();
+		List<SchedulerProcess> _processes = new();
 
 		internal SchedulerImpl(ISessionServer server, IEnumerable<ICacheClient> cacheClients, int maxLocalProcessors, bool forceRemote)
 		{

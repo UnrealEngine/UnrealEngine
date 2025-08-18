@@ -14,7 +14,6 @@ namespace UnrealBuildTool.Tests.TestUtilities
 		internal static readonly string UBTTestFolderRoot = Path.GetTempPath();
 
 		[AssemblyInitialize]
-		[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "AssemblyInitialize requirement")]
 		public static void InitializeBuildEnvironment(TestContext context)
 		{
 			// Clean any previous runs linger temp folder
@@ -33,10 +32,10 @@ namespace UnrealBuildTool.Tests.TestUtilities
 				}
 			}
 
-            // Example, on how to register a fully stubbed test environment.
-            /*
+			// Example, on how to register a fully stubbed test environment.
+			/*
 			 	UEBuildPlatform.RegisterBuildPlatform(
-					new TestBuildPlatform(
+					new TestBuildPlatfrom(
 							UnrealTargetPlatform.Win64,
 							new TestSDK(logger),
 							new UnrealArchitectureConfig(UnrealArch.X64),
@@ -44,18 +43,19 @@ namespace UnrealBuildTool.Tests.TestUtilities
 					logger
 			);*/
 
-            ILogger logger = new TestLogger();
+			ILogger logger = new TestLogger();
 
-			if (!UEBuildPlatform.TryGetBuildPlatform(UnrealTargetPlatform.Win64, out UEBuildPlatform? _))
+			UEBuildPlatform? _;
+			if (!UEBuildPlatform.TryGetBuildPlatform(UnrealTargetPlatform.Win64, out _))
 			{
-				MicrosoftPlatformSDK sdk = new MicrosoftPlatformSDK(logger);
-				UEBuildPlatform.RegisterBuildPlatform(new WindowsPlatform(UnrealTargetPlatform.Win64, sdk, logger), logger);
+				MicrosoftPlatformSDK SDK = new MicrosoftPlatformSDK(logger);
+				UEBuildPlatform.RegisterBuildPlatform(new WindowsPlatform(UnrealTargetPlatform.Win64, SDK, logger), logger);
 			}
 
-			if (!UEBuildPlatform.TryGetBuildPlatform(UnrealTargetPlatform.Android, out UEBuildPlatform? _))
+			if (!UEBuildPlatform.TryGetBuildPlatform(UnrealTargetPlatform.Android, out _))
 			{
-				AndroidPlatformSDK sdk = new AndroidPlatformSDK(logger);
-				UEBuildPlatform.RegisterBuildPlatform(new AndroidPlatform(sdk, logger), logger);
+				AndroidPlatformSDK ASDK = new AndroidPlatformSDK(logger);
+				UEBuildPlatform.RegisterBuildPlatform(new AndroidPlatform(ASDK, logger), logger);
 			}
 
 			XmlConfig.ReadConfigFiles(null, null, logger);

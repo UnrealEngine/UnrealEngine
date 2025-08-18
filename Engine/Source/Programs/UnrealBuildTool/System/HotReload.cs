@@ -1432,7 +1432,7 @@ namespace UnrealBuildTool
 
 							if (Action.RootPaths.bUseVfs)
 							{
-								foreach ((uint id, DirectoryReference vfs, DirectoryReference local) RootPath in Action.RootPaths)
+								foreach (var RootPath in Action.RootPaths)
 								{
 									if (vfsPathsAdded.Add(RootPath.vfs))
 									{
@@ -1446,7 +1446,7 @@ namespace UnrealBuildTool
 				Writer.WriteArrayEnd();
 
 				Writer.WriteArrayStart("Vfs");
-				foreach ((DirectoryReference virtualPath, DirectoryReference localPath) kv in vfsPaths)
+				foreach (var kv in vfsPaths)
 				{
 					Writer.WriteObjectStart();
 					Writer.WriteValue("Virtual", kv.virtualPath.FullName);

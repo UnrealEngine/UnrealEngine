@@ -827,6 +827,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.AppendTokens(returnProperty.TypeTokens.FullDeclarationTokens);
 			}
 
+
 			builder.Append(isSuspends ? '>' : '(').AppendVerseFunctionArgs(function, false, true, property => builder.AppendTokens(property.TypeTokens.FullDeclarationTokens), () => builder.Append("FDecidesContext")).Append(")>");
 			return builder;
 		}

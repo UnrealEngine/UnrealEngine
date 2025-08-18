@@ -624,7 +624,7 @@ namespace UnrealBuildTool
 
 			using IScheduler scheduler = IScheduler.CreateScheduler(session, cache, NumParallelProcesses, UBAConfig.bForceBuildAllRemote);
 
-			System.Action cancelBuild = () =>
+			var cancelBuild = () =>
 			{
 				if (_bIsCancelled)
 					return;
@@ -692,7 +692,7 @@ namespace UnrealBuildTool
 
 							string executingHost = info.ExecutingHost ?? "Unknown";
 
-							Func<string, ProcessFinishedResponse> rerun = (string error) =>
+							var rerun = (string error) =>
 							{
 								_threadedLogger.LogInformation("{Description} {StatusDescription} [RemoteExecutor: {ExecutingHost}]: Exited with error code {ExitCode} ({Error}). This action will retry locally", action.CommandDescription, action.StatusDescription, executingHost, exitCode, error);
 								foreach (string line in logLines)
@@ -850,11 +850,11 @@ namespace UnrealBuildTool
 				ProcessStartInfo startInfo = GetActionStartInfo(action);
 				startInfo.RootsHandle = GetActionRootsHandle(action);
 
-				int[] prereqActionsSortIndex = action.PrerequisiteActions.Select(a => a.SortIndex).ToArray();
+				var prereqActionsSortIndex = action.PrerequisiteActions.Select(a => a.SortIndex).ToArray();
 				bool enableDetour = !ForceLocalNoDetour(action) && action.bCanExecuteInUBA;
 				bool canRunRemotely = CanRunRemotely(action);
 
-				(byte[]? knownInputs, uint knownInputsCount) = BuildKnownInputs(action);
+				var (knownInputs, knownInputsCount) = BuildKnownInputs(action);
 
 				uint bucket = GetCacheBucket(action);
 				uint memoryGroup = GetMemoryGroup(action);

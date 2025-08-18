@@ -3538,12 +3538,12 @@ namespace UnrealBuildTool
 			{
 				binary.PrimaryModule.bCreatePerModuleFile = false;
 
-				Queue<(UEBuildModule Module, UEBuildModule Source)> queue = new Queue<(UEBuildModule Module, UEBuildModule Source)>();
-				HashSet<UEBuildModule> visited = new HashSet<UEBuildModule>();
+				var queue = new Queue<(UEBuildModule Module, UEBuildModule Source)>();
+				var visited = new HashSet<UEBuildModule>();
 
 				// Queue up primary module and all direct dependencies
 				queue.Enqueue((binary.PrimaryModule, binary.PrimaryModule));
-				foreach (UEBuildModule m in binary.Modules)
+				foreach (var m in binary.Modules)
 				{
 					if (visited.Add(m))
 					{
@@ -3554,7 +3554,7 @@ namespace UnrealBuildTool
 				// Search for non-engine PerModuleInlineFile.. 
 				while (queue.Count > 0)
 				{
-					(UEBuildModule Module, UEBuildModule Source) current = queue.Dequeue();
+					var current = queue.Dequeue();
 					if (current.Module.RulesFile.IsUnderDirectory(Unreal.EngineDirectory))
 					{
 						continue;
@@ -3565,7 +3565,7 @@ namespace UnrealBuildTool
 						return;
 					}
 
-					foreach (UEBuildModule? dep in current.Module.PublicDependencyModules!.Union(current.Module.PrivateDependencyModules!))
+					foreach (var dep in current.Module.PublicDependencyModules!.Union(current.Module.PrivateDependencyModules!))
 					{
 						if (visited.Add(dep))
 						{

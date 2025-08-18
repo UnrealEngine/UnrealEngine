@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Diagnostics;
 using EpicGames.Core;
 using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Tables;
@@ -463,6 +464,7 @@ namespace EpicGames.UHT.Utils
 			string fullType = UhtTypeTokens.ToString(copiedArray);
 			return Session.TryGetPropertyType(fullType, out propertyType);
 		}
+
 
 		/// <summary>
 		/// Given the current position of the token reader, return the segment being parsed

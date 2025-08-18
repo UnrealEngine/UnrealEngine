@@ -2,6 +2,7 @@
 
 using System;
 using System.Text;
+using System.Web;
 using EpicGames.Core;
 
 namespace EpicGames.UHT.Types

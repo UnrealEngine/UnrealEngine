@@ -30,6 +30,7 @@ namespace EpicGames.UBA
 		static extern void Trace_Destroy(nint server, string? writeFile);
 		#endregion
 
+
 		internal TraceImpl(nint handle)
 		{
 			_handle = handle;
