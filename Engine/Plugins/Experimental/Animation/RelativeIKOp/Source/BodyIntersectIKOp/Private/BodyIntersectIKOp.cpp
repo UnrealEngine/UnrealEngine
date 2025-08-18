@@ -170,7 +170,7 @@ void FIKRetargetBodyIntersectIKOp::Run(
 		}
 		SetGoalPosFromCompSpace(IKGoal, TargetBoneTfm, CompGoalUpdate);
 #if WITH_EDITOR
-		if (Settings.bEnableDebugDraw)
+		if (Settings.bDebugDraw)
 		{
 			LocalDebugInfo.TestSpheres.Emplace(CompGoalUpdate, GoalRadius);
 		}
@@ -178,7 +178,7 @@ void FIKRetargetBodyIntersectIKOp::Run(
 	}
 
 #if WITH_EDITOR
-	if (Settings.bEnableDebugDraw)
+	if (Settings.bDebugDraw)
 	{
 		FScopeLock ScopeLock(&DebugDataMutex);
 		
@@ -408,11 +408,6 @@ void FIKRetargetBodyIntersectIKOp::DebugDraw(
 	const double InComponentScale,
 	const FIKRetargetDebugDrawState& InEditorState) const
 {
-	if (!Settings.bEnableDebugDraw)
-	{
-		return;
-	}
-	
 	FScopeLock ScopeLock(&DebugDataMutex);
 
 	if (!Settings.TargetPhysicsAssetOverride)

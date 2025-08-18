@@ -282,7 +282,7 @@ void FIKRetargetRelativeIKOp::Run(
 
 #if WITH_EDITOR
 		// Debug draw verts
-		if (Settings.bEnableDebugDraw)
+		if (Settings.bDebugDraw)
 		{
 			LocalDebugInfo.SourcePairVerts.Add({SourcePrimaryCompV, SourceOtherCompV, false, FVector::ZeroVector, FVector::ZeroVector});
 			if (Settings.DebugFullRetargetPairBones.Contains(TargetPrimaryBone))
@@ -323,7 +323,7 @@ void FIKRetargetRelativeIKOp::Run(
 		FVector GoalPoint = FVector::ZeroVector;
 
 #if WITH_EDITOR
-		if (Settings.bEnableDebugDraw)
+		if (Settings.bDebugDraw)
 		{
 			LocalDebugInfo.TargetGoals.AddDefaulted();
 			LocalDebugInfo.TargetGoals.Last().Goal = FVector::ZeroVector;
@@ -342,7 +342,7 @@ void FIKRetargetRelativeIKOp::Run(
 			TotalWeight += FrameBoneWeights[Index];
 
 #if WITH_EDITOR
-			if (Settings.bEnableDebugDraw)
+			if (Settings.bDebugDraw)
 			{
 				LocalDebugInfo.TargetGoals.Last().PairTargets.Add(FrameBoneTargets[Index]);
 				LocalDebugInfo.PairRetargetInfo.Emplace(LocalTargetPairSpaces[Index]);
@@ -355,7 +355,7 @@ void FIKRetargetRelativeIKOp::Run(
 		{
 			GoalPoint /= TotalWeight;
 #if WITH_EDITOR
-			if (Settings.bEnableDebugDraw)
+			if (Settings.bDebugDraw)
 			{
 				LocalDebugInfo.TargetGoals.Last().Goal = GoalPoint;
 			}
@@ -367,7 +367,8 @@ void FIKRetargetRelativeIKOp::Run(
 			FVector PrevGoal = CalcCompSpaceBlendLocation(IKGoal, OutTargetGlobalPose[TargetBoneIdx]);
 			FVector BlendGoal = FMath::Lerp(PrevGoal, GoalPoint, GoalAlpha);
 
-			bool bSetGoals = !Settings.bEnableDebugDraw || !Settings.bDryRun;
+			// TODO: Remove dry run for release
+			bool bSetGoals = !Settings.bDebugDraw || !Settings.bDryRun;
 			if (bSetGoals)
 			{
 				IKGoal->bEnabled = true;
@@ -379,7 +380,7 @@ void FIKRetargetRelativeIKOp::Run(
 	}
 
 #if WITH_EDITOR
-	if (Settings.bEnableDebugDraw)
+	if (Settings.bDebugDraw)
 	{
 		FScopeLock ScopeLock(&DebugDataMutex);
 
@@ -859,7 +860,7 @@ void FIKRetargetRelativeIKOp::DebugDraw(
 	const double InComponentScale,
 	const FIKRetargetDebugDrawState& InEditorState) const
 {
-	if (!Settings.bEnableDebugDraw)
+	if (!Settings.bDebugDraw)
 	{
 		return;
 	}

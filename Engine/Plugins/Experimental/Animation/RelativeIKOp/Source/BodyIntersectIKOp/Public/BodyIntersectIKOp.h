@@ -42,10 +42,6 @@ struct FIKRetargetBodyIntersectIKOpSettings : public FIKRetargetOpSettingsBase
 	// Physics bodies to do trivial intersection against
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ReinitializeOnEdit))
 	TArray<FName> IntersectBodies;
-	
-	// Display source and target physics bodies for baked data
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
-	bool bEnableDebugDraw = false;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Body Intersect Goals"))
@@ -101,6 +97,8 @@ public:
 		const FTransform& InComponentTransform,
 		const double InComponentScale,
 		const FIKRetargetDebugDrawState& InEditorState) const override;
+
+	UE_API virtual bool HasDebugDrawing() override { return true; };
 
 private:
 	void DebugDrawPhysBody(FPrimitiveDrawInterface* InPDI, const FTransform& ParentTransform, double Scale, const FKShapeElem* ShapeElem, const FLinearColor& Color) const;
