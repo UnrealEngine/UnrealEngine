@@ -88,8 +88,22 @@ private:
 
 		TSharedRef<ProjectLauncher::FModel> Model = MakeShared<ProjectLauncher::FModel>(TargetDeviceServicesModule.GetDeviceProxyManager(), LauncherServicesModule.CreateLauncher(), LauncherServicesModule.GetProfileManager() );
 		
+		auto OnTabActivated = [Model](TSharedRef<SDockTab>, ETabActivationCause Cause)
+		{
+			if (Cause == ETabActivationCause::UserClickedOnTab)
+			{
+				ILauncherProfilePtr Profile = Model->GetSelectedProfile();
+				if (Profile.IsValid())
+				{
+					Profile->RefreshCustomWarningsAndErrors();
+				}
+			}
+		};
+
+
 		return SNew(SDockTab)
 		.TabRole(ETabRole::NomadTab)
+		.OnTabActivated_Lambda(OnTabActivated)
 		[
 			SNew(SProjectLauncher, Model)
 		];
