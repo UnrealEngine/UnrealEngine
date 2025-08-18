@@ -4,10 +4,10 @@
 
 #include "ImageViewer/MediaImageViewer.h"
 #include "MediaViewer.h"
+#include "MediaViewerDelegates.h"
 #include "MediaViewerUtils.h"
 #include "UObject/StructOnScope.h"
 #include "Widgets/Layout/SScrollBox.h"
-#include "Widgets/MediaViewerDelegates.h"
 
 #define LOCTEXT_NAMESPACE "SMediaImageViewerDetails"
 

@@ -22,21 +22,21 @@
 #include "Library/MediaViewerLibraryGroup.h"
 #include "Library/MediaViewerLibraryIni.h"
 #include "MediaViewerCommands.h"
+#include "MediaViewerDelegates.h"
 #include "MediaViewerUtils.h"
 #include "Misc/MessageDialog.h"
 #include "Sidebar/SSidebar.h"
 #include "Sidebar/SSidebarContainer.h"
 #include "TextureResource.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSplitter.h"
-#include "Widgets/MediaViewerDelegates.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SMediaImageViewerOverlay.h"
 #include "Widgets/SMediaViewerLibrary.h"
 #include "Widgets/SMediaViewerLibraryPrivate.h"
 #include "Widgets/SMediaViewerToolbar.h"
-#include "UObject/StrongObjectPtr.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SMediaViewer)
 
@@ -555,7 +555,6 @@ void SMediaViewer::CreateDelegates()
 	Delegates->RefreshView.BindSPLambda(this, [this] { InvalidateView(); });
 	Delegates->GetCommandList.BindSPLambda(this, [this] { return CommandList; });
 	Delegates->IsOverViewer.BindSPLambda(this, [this] { return IsHovered(); });
-	Delegates->GetTab.BindSPLambda(this, [this] { return Tab.Pin(); });
 
 	// Per panel delegates
 	Delegates->GetImageViewer.BindSP(this, &SMediaViewer::GetImageViewer);
@@ -622,13 +621,20 @@ void SMediaViewer::CreateView()
 
 void SMediaViewer::CreateSingleView(EMediaImageViewerPosition InPosition)
 {
+	TSharedRef<SMediaImageViewerOverlay> Overlay = CreateOverlay(InPosition, /* Show Panel Name */ false);
+
 	// Attach the single overlay
-	ContentSlot->AttachWidget(CreateOverlay(InPosition, /* Show Panel Name */ false));
+	ContentSlot->AttachWidget(Overlay);
+
+	Overlay->PostConstruct();
 }
 
 void SMediaViewer::CreateABView()
 {
 	MediaViewerSettings.ABSplitterLocation = 50.f;
+
+	TSharedRef<SMediaImageViewerOverlay> First = CreateOverlay(EMediaImageViewerPosition::First, /* Show Panel Name */ true);
+	TSharedRef<SMediaImageViewerOverlay> Second = CreateOverlay(EMediaImageViewerPosition::Second, /* Show Panel Name */ true);
 
 	ContentSlot->AttachWidget(
 		SNew(SSplitter)
@@ -643,7 +649,7 @@ void SMediaViewer::CreateABView()
 		.SizeRule(SSplitter::FractionOfParent)
 		.OnSlotResized(this, &SMediaViewer::OnABResized)
 		[
-			CreateOverlay(EMediaImageViewerPosition::First, /* Show Panel Name */ true)
+			First
 		]
 
 		+ SSplitter::Slot()
@@ -652,9 +658,12 @@ void SMediaViewer::CreateABView()
 		.Resizable(true)
 		.SizeRule(SSplitter::FractionOfParent)
 		[
-			CreateOverlay(EMediaImageViewerPosition::Second, /* Show Panel Name */ true)
+			Second
 		]
-	);	
+	);
+
+	First->PostConstruct();
+	Second->PostConstruct();
 }
 
 TSharedPtr<SMediaImageViewerOverlay> SMediaViewer::GetOverlay(EMediaImageViewerPosition InPosition) const

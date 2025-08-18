@@ -4,8 +4,6 @@
 
 #include "Widgets/SCompoundWidget.h"
 
-#include "Widgets/MediaViewerDelegates.h"
-
 class FUICommandList;
 class SOverlay;
 class SVerticalBox;
@@ -15,6 +13,7 @@ namespace UE::MediaViewer
 {
 	class FMediaImageViewer;
 	enum class EMediaImageViewerPosition : uint8;
+	struct FMediaViewerDelegates;
 }
 
 namespace UE::MediaViewer::Private
@@ -43,6 +42,8 @@ public:
 	virtual ~SMediaImageViewerOverlay() override = default;
 
 	void Construct(const FArguments& InArgs, EMediaImageViewerPosition InPosition, const TSharedRef<FMediaViewerDelegates>& InDelegates);
+
+	void PostConstruct();
 
 	TSharedPtr<FMediaImageViewer> GetImageViewer() const;
 
@@ -95,6 +96,7 @@ protected:
 	TSharedPtr<FMediaViewerDelegates> Delegates;
 	TSharedPtr<FMediaViewerLibraryItem> CachedItem;
 	TSharedRef<FUICommandList> CommandList;
+	bool bComparisonView;
 	/** Name of the button which is currently performing a drag operation. */
 	FName DragButtonName;
 	EDragType DragType;

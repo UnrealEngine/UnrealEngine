@@ -17,6 +17,7 @@
 #include "Math/Vector2D.h"
 #include "MediaViewer.h"
 #include "MediaViewerCommands.h"
+#include "MediaViewerDelegates.h"
 #include "Widgets/Layout/SScissorRectBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SMediaImageViewerStatusBar.h"
@@ -33,6 +34,7 @@ const FName DropTargetName = TEXT("DropTarget");
 
 SMediaImageViewerOverlay::SMediaImageViewerOverlay()
 	: CommandList(MakeShared<FUICommandList>())
+	, bComparisonView(false)
 	, DragButtonName(NAME_None)
 	, DragType(EDragType::None)
 	, bOverlayEnabled(true)
@@ -48,6 +50,7 @@ void SMediaImageViewerOverlay::Construct(const FArguments& InArgs, EMediaImageVi
 {
 	Position = InPosition;
 	Delegates = InDelegates;
+	bComparisonView = InArgs._bComparisonView;
 	bScaleToFit = InArgs._bScaleToFit;
 
 	TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position);
@@ -58,11 +61,16 @@ void SMediaImageViewerOverlay::Construct(const FArguments& InArgs, EMediaImageVi
 	}
 
 	CachedItem = ImageViewer->CreateLibraryItem();
+}
+
+void SMediaImageViewerOverlay::PostConstruct()
+{
+	if (!Delegates.IsValid())
+	{
+		return;
+	}
 
 	BindCommands();
-	InDelegates->GetCommandList.Execute()->Append(CommandList);
-
-	Delegates = InDelegates;
 
 	ChildSlot
 	[
@@ -75,7 +83,7 @@ void SMediaImageViewerOverlay::Construct(const FArguments& InArgs, EMediaImageVi
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Center)
 			[
-				CreateStatusBar(InDelegates)
+				CreateStatusBar(Delegates.ToSharedRef())
 			]
 
 			+ SVerticalBox::Slot()
@@ -83,7 +91,7 @@ void SMediaImageViewerOverlay::Construct(const FArguments& InArgs, EMediaImageVi
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Fill)
 			[
-				CreateOverlay(InArgs._bComparisonView)
+				CreateOverlay(bComparisonView)
 			]
 		]
 	];
@@ -378,7 +386,12 @@ void SMediaImageViewerOverlay::UpdateDragPosition()
 	NewOffset.X += CursorLocation.X - DragStartCursor.X;
 	NewOffset.Y += CursorLocation.Y - DragStartCursor.Y;
 
-	Try_AddOffset(NewOffset - GetOffset());
+	const FVector OffsetDiff = NewOffset - GetOffset();
+
+	if (!OffsetDiff.IsNearlyZero())
+	{
+		Try_AddOffset(OffsetDiff);
+	}
 }
 
 void SMediaImageViewerOverlay::UpdateDragScale()
@@ -399,6 +412,11 @@ void SMediaImageViewerOverlay::UpdateDragScale()
 	const FVector2D CursorLocation = Delegates->GetCursorLocation.Execute();
 	const float Difference = (CursorLocation - DragStartCursor).Y;
 	const float NewScale = LastDragScaleValue - Difference * ModifierScale * DragMultiplier;
+
+	if (FMath::IsNearlyEqual(NewScale, GetScale()))
+	{
+		return;
+	}
 	
 	// Since we can change speed of the scale change mid operation, reset this each update.
 	DragStartCursor = CursorLocation;
@@ -494,7 +512,7 @@ TSharedRef<SWidget> SMediaImageViewerOverlay::CreateOverlay(bool bInComparisonVi
 	Overlay = SNew(SOverlay);
 
 	TSharedPtr<SWidget> ImageViewerOverlay = ImageViewer.IsValid() 
-		? ImageViewer->GetOverlayWidget(Position, Delegates->GetTab.Execute()) 
+		? ImageViewer->GetOverlayWidget(Position, Delegates) 
 		: nullptr;
 
 	Overlay->AddSlot()
@@ -954,7 +972,7 @@ void SMediaImageViewerOverlay::AddToLibrary()
 		return;
 	}
 
-	TSharedRef<FMediaViewerLibrary> Library = Delegates->GetLibrary.Execute();
+	TSharedRef<IMediaViewerLibrary> Library = Delegates->GetLibrary.Execute();
 
 	Library->AddItemToGroup(CachedItem.ToSharedRef());
 }

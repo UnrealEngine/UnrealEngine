@@ -60,6 +60,14 @@ public:
 	TSharedPtr<FUICommandInfo> SwapAB;
 
 	TSharedPtr<FUICommandInfo> Snapshot;
+
+	TSharedPtr<FUICommandInfo> QuickRewindVideo;
+	TSharedPtr<FUICommandInfo> RewindVideo;
+	TSharedPtr<FUICommandInfo> StepBackVideo;
+	TSharedPtr<FUICommandInfo> ToggleVideoPlay;
+	TSharedPtr<FUICommandInfo> StepForwardVideo;
+	TSharedPtr<FUICommandInfo> FastForwardVideo;
+	TSharedPtr<FUICommandInfo> QuickFastForwardVideo;
 };
 
 } // UE::MediaViewer::Private

@@ -12,6 +12,7 @@ namespace UE::MediaViewer
 {
 	class FMediaImageViewer;
 	enum class EMediaImageViewerPosition : uint8;
+	struct FMediaViewerDelegates;
 }
 
 namespace UE::MediaViewer::Private
@@ -19,7 +20,6 @@ namespace UE::MediaViewer::Private
 
 class FMediaViewerLibrary;
 class SMediaViewerLibrary;
-struct FMediaViewerDelegates;
 
 class SMediaViewerLibraryPrivate : public SCompoundWidget
 {

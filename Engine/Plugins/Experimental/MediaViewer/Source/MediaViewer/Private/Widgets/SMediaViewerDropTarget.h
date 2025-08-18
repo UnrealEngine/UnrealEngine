@@ -6,11 +6,15 @@
 
 #include "SMediaViewer.h"
 
+namespace UE::MediaViewer
+{
+	struct FMediaViewerDelegates;
+}
+
 namespace UE::MediaViewer::Private
 {
 
 class FMediaViewerLibraryItemDragDropOperation;
-struct FMediaViewerDelegates;
 
 class SMediaViewerDropTarget : public SCompoundWidget
 {

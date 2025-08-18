@@ -15,13 +15,13 @@ struct FMediaViewerLibraryEntry;
 namespace UE::MediaViewer
 {
 	class IMediaViewerLibrary;
+	struct FMediaViewerDelegates;
 }
 
 namespace UE::MediaViewer::Private
 {
 
 class FMediaViewerLibrary;
-struct FMediaViewerDelegates;
 
 /**
  * Implementation of @see IMediaViewerLibraryWidget.

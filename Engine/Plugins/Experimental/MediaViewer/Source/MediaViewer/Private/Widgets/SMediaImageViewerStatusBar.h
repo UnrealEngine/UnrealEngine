@@ -4,7 +4,7 @@
 
 #include "Widgets/SCompoundWidget.h"
 
-#include "Widgets/MediaViewerDelegates.h"
+#include "MediaViewerDelegates.h"
 
 class FText;
 class FUICommandList;

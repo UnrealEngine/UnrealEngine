@@ -16,15 +16,11 @@ struct FMediaViewerSettings;
 
 namespace UE::MediaViewer
 {
-	class FMediaImageViewer;
-	class SMediaViewerTab;
-}
 
-namespace UE::MediaViewer::Private
-{
-
-class FMediaViewerLibrary;
-
+class FMediaImageViewer;
+class IMediaViewerLibrary;
+class SMediaViewerTab;
+	
 struct FMediaImageViewerEventParams
 {
 	TSharedPtr<FMediaImageViewer> FromViewer;
@@ -45,9 +41,8 @@ struct FMediaViewerDelegates
 	DECLARE_DELEGATE_OneParam(FMultiplyScale, float)
 	DECLARE_DELEGATE_ThreeParams(FSetTransform, const FVector&, const FRotator&, float)
 	DECLARE_DELEGATE_RetVal(FMediaViewerSettings*, FGetSettings)
-	DECLARE_DELEGATE_RetVal(TSharedRef<FMediaViewerLibrary>, FGetLibrary)
+	DECLARE_DELEGATE_RetVal(TSharedRef<IMediaViewerLibrary>, FGetLibrary)
 	DECLARE_DELEGATE_RetVal(TSharedPtr<FUICommandList>, FGetCommandList)
-	DECLARE_DELEGATE_RetVal(TSharedPtr<SMediaViewerTab>, FGetTab)
 
 	DECLARE_DELEGATE_RetVal_OneParam(TSharedPtr<FMediaImageViewer>, FGetImageViewer, EMediaImageViewerPosition)
 	DECLARE_DELEGATE_TwoParams(FSetImageViewer, EMediaImageViewerPosition, const TSharedRef<FMediaImageViewer>&)
@@ -139,9 +134,6 @@ struct FMediaViewerDelegates
 	/** Returns true if the mouse is over the viewer. */
 	FGetBool IsOverViewer;
 
-	/** Returns the tab using the viewer. */
-	FGetTab GetTab;
-
 	//////////////////////////
 	// Per-viewer delegates //
 	//////////////////////////
@@ -171,4 +163,4 @@ struct FMediaViewerDelegates
 	FImageViewerEvent ImageViewerEvent;
 };
 
-} // UE::MediaViewer::Private
+} // UE::MediaViewer

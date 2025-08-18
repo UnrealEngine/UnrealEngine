@@ -23,6 +23,7 @@ namespace UE::MediaViewer
 	class FMediaImageStatusBarExtender;
 	class FMediaImageViewer;
 	class SMediaViewerTab;
+	struct FMediaViewerDelegates;
 
 	namespace Private
 	{
@@ -31,7 +32,6 @@ namespace UE::MediaViewer
 		class SMediaImageViewerOverlay;
 		class SMediaImageViewerToolbar;
 		class SMediaViewerLibraryPrivate;
-		struct FMediaViewerDelegates;
 	}
 }
 

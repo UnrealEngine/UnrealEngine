@@ -12,8 +12,8 @@
 #include "Library/MediaViewerLibraryIni.h"
 #include "Library/MediaViewerLibraryItem.h"
 #include "MediaViewer.h"
+#include "MediaViewerDelegates.h"
 #include "Misc/Optional.h"
-#include "Widgets/MediaViewerDelegates.h"
 #include "Widgets/SMediaViewer.h"
 #include "Widgets/SMediaViewerLibrary.h"
 

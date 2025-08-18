@@ -5,19 +5,18 @@
 #include "Misc/NotifyHook.h"
 #include "SViewportToolBar.h"
 
-#include "Widgets/MediaViewerDelegates.h"
+#include "MediaViewerDelegates.h"
 
 class IStructureDetailsView;
 
 namespace UE::MediaViewer
 {
 	class FMediaViewer;
+	struct FMediaViewerDelegates;
 }
 
 namespace UE::MediaViewer::Private
 {
-
-struct FMediaViewerDelegates;
 
 /**
  * Toolbar for the Media Viewer.

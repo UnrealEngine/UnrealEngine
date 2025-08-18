@@ -18,13 +18,13 @@ struct FSlateBrush;
 namespace UE::MediaViewer
 {
 	enum class EMediaImageViewerPosition : uint8;
+	struct FMediaViewerDelegates;
 }
 
 namespace UE::MediaViewer::Private
 {
 
 class FMediaViewerLibrary;
-struct FMediaViewerDelegates;
 	
 class SMediaViewerLibraryItem : public STableRow<IMediaViewerLibrary::FGroupItem>
 {

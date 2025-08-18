@@ -222,7 +222,7 @@ void FMediaViewerCommands::RegisterCommands()
 		"Sync Transforms",
 		"Syncs the transforms of all images so that changes made to one are made to all of them.",
 		EUserInterfaceActionType::ToggleButton,
-		FInputChord(EKeys::L)
+		FInputChord(EKeys::T)
 	);
 
 	UI_COMMAND(
@@ -287,6 +287,65 @@ void FMediaViewerCommands::RegisterCommands()
 		"Take a snapshot of the current viewer display.",
 		EUserInterfaceActionType::Button,
 		FInputChord(EKeys::S, EModifierKey::Alt)
+	);
+
+	UI_COMMAND(
+		QuickRewindVideo,
+		"Quick Rewind Video",
+		"Jumps back 10s in the currently active video.",
+		EUserInterfaceActionType::Button,
+		FInputChord(EKeys::J, EModifierKey::Shift)
+	);
+
+	UI_COMMAND(
+		RewindVideo,
+		"Rewind Video",
+		"Jumps back 1s in the currently active video.",
+		EUserInterfaceActionType::Button,
+		FInputChord(EKeys::J)
+	);
+
+	UI_COMMAND(
+		StepBackVideo,
+		"Step Back Video",
+		"Jumps back 1 frame in the currently active video.",
+		EUserInterfaceActionType::Button,
+		FInputChord(EKeys::J, EModifierKey::Control),
+		FInputChord(EKeys::J, EModifierKey::Command)
+	);
+
+	UI_COMMAND(
+		ToggleVideoPlay,
+		"Toggle Play/Pause",
+		"Toggles between play and pause on the current video.",
+		EUserInterfaceActionType::Button,
+		FInputChord(EKeys::K),
+		FInputChord(EKeys::SpaceBar)
+	);
+
+	UI_COMMAND(
+		StepForwardVideo,
+		"Step Forward Video",
+		"Jumps forward 1 frame in the currently active video.",
+		EUserInterfaceActionType::Button,
+		FInputChord(EKeys::L, EModifierKey::Control),
+		FInputChord(EKeys::L, EModifierKey::Command)
+	);
+
+	UI_COMMAND(
+		FastForwardVideo,
+		"Fast Forward Video",
+		"Jumps forward 1s in the currently active video.",
+		EUserInterfaceActionType::Button,
+		FInputChord(EKeys::L)
+	);
+
+	UI_COMMAND(
+		QuickFastForwardVideo,
+		"Quick Fast Forward Video",
+		"Jumps forward 10s in the currently active video.",
+		EUserInterfaceActionType::Button,
+		FInputChord(EKeys::L, EModifierKey::Shift)
 	);
 }
 

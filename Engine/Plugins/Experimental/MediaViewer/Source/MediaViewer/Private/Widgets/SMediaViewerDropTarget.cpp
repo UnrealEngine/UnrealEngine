@@ -12,11 +12,11 @@
 #include "Library/MediaViewerLibrary.h"
 #include "Library/MediaViewerLibraryItem.h"
 #include "MediaPlayer.h"
+#include "MediaViewerDelegates.h"
 #include "SDropTarget.h"
 #include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Layout/SBox.h"
-#include "Widgets/MediaViewerDelegates.h"
 #include "Widgets/MediaViewerLibraryItemDragDropOperation.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
@@ -164,7 +164,7 @@ FReply SMediaViewerDropTarget::OnDropped(const FGeometry& InGeometry, const FDra
 
 void SMediaViewerDropTarget::HandleDroppedMediaViewerOp(const FMediaViewerLibraryItemDragDropOperation& InMediaViewerOp)
 {
-	TSharedRef<FMediaViewerLibrary> Library = Delegates->GetLibrary.Execute();
+	TSharedRef<IMediaViewerLibrary> Library = Delegates->GetLibrary.Execute();
 
 	if (TSharedPtr<FMediaViewerLibraryItem> LibraryItem = Library->GetItem(InMediaViewerOp.GetGroupItem().ItemId))
 	{

@@ -108,7 +108,7 @@ namespace UE::MediaViewer
 {
 
 class FMediaImageStatusBarExtender;
-class SMediaViewerTab;
+struct FMediaViewerDelegates;
 	
 /** Information about the image viewer's image. */
 struct FMediaImageViewerInfo
@@ -257,7 +257,7 @@ public:
 	 * The above alignment will be used for the widget's slot.
 	 * If no overlay is required, return nullptr.
 	 */
-	virtual TSharedPtr<SWidget> GetOverlayWidget(EMediaImageViewerPosition InPosition, const TSharedPtr<SMediaViewerTab>& InViewerTab) { return nullptr; }
+	virtual TSharedPtr<SWidget> GetOverlayWidget(EMediaImageViewerPosition InPosition, const TSharedPtr<FMediaViewerDelegates>& InDelegates) { return nullptr; }
 
 	/** 
 	 * Responds to tracking started in this viewer's viewport. 

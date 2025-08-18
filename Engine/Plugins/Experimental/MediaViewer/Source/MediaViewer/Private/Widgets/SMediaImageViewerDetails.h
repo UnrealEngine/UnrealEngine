@@ -4,8 +4,6 @@
 
 #include "Widgets/SCompoundWidget.h"
 
-#include "Widgets/MediaViewerDelegates.h"
-
 class FStructOnScope;
 class IStructureDetailsView;
 
@@ -13,12 +11,11 @@ namespace UE::MediaViewer
 {
 	class FMediaImageViewer;
 	enum class EMediaImageViewerPosition : uint8;
+	struct FMediaViewerDelegates;
 }
 
 namespace UE::MediaViewer::Private
 {
-
-struct FMediaViewerDelegates;
 
 class SMediaImageViewerDetails : public SCompoundWidget
 {

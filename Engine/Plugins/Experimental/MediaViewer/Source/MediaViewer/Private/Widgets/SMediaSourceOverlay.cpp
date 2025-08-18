@@ -7,6 +7,8 @@
 #include "IMediaStreamPlayer.h"
 #include "MediaPlayer.h"
 #include "MediaStream.h"
+#include "MediaViewerCommands.h"
+#include "MediaViewerDelegates.h"
 #include "MediaViewerStyle.h"
 #include "Misc/FrameRate.h"
 #include "Misc/Timecode.h"
@@ -19,7 +21,6 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
-#include "Widgets/MediaViewerDelegates.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SMediaViewer.h"
 #include "Widgets/SMediaViewerTab.h"
@@ -56,15 +57,18 @@ void SMediaSourceOverlay::PrivateRegisterAttributes(FSlateAttributeDescriptor::F
 }
 
 void SMediaSourceOverlay::Construct(const FArguments& InArgs, const TSharedRef<FMediaSourceImageViewer>& InImageViewer,
-	const TSharedPtr<SMediaViewerTab>& InViewerTab)
+	EMediaImageViewerPosition InPosition, const TSharedPtr<FMediaViewerDelegates>& InDelegates)
 {
 	ImageViewerWeak = InImageViewer;
+	Position = InPosition;
 
-	if (InViewerTab.IsValid())
+	if (InDelegates.IsValid())
 	{
-		Delegates = InViewerTab->GetViewer()->GetDelegates();
+		Delegates = InDelegates;
 		Delegates->ImageViewerEvent.AddSP(this, &SMediaSourceOverlay::ReceiveEvent);
 	}
+
+	BindCommands();
 
 	TrySetFrameRate();
 
@@ -166,6 +170,31 @@ void SMediaSourceOverlay::TrySetFrameRate()
 			FrameRateFloat = FrameRate;
 		}
 	}
+}
+
+void SMediaSourceOverlay::BindCommands()
+{
+	if (!Delegates.IsValid() || !Delegates->GetCommandListForPosition.IsBound())
+	{
+		return;
+	}
+
+	TSharedPtr<FUICommandList> CommandList = Delegates->GetCommandListForPosition.Execute(Position);
+
+	if (!CommandList.IsValid())
+	{
+		return;
+	}
+
+	const FMediaViewerCommands& Commands = FMediaViewerCommands::Get();
+
+	CommandList->MapAction(Commands.QuickRewindVideo, FExecuteAction::CreateSP(this, &SMediaSourceOverlay::AddOffset_Time, -10.f));
+	CommandList->MapAction(Commands.RewindVideo, FExecuteAction::CreateSP(this, &SMediaSourceOverlay::AddOffset_Time, -1.f));
+	CommandList->MapAction(Commands.StepBackVideo, FExecuteAction::CreateSP(this, &SMediaSourceOverlay::AddOffset_Frame, -1));
+	CommandList->MapAction(Commands.ToggleVideoPlay, FExecuteAction::CreateSP(this, &SMediaSourceOverlay::TogglePlay));
+	CommandList->MapAction(Commands.StepForwardVideo, FExecuteAction::CreateSP(this, &SMediaSourceOverlay::AddOffset_Frame, 1));
+	CommandList->MapAction(Commands.FastForwardVideo, FExecuteAction::CreateSP(this, &SMediaSourceOverlay::AddOffset_Time, 1.f));
+	CommandList->MapAction(Commands.QuickFastForwardVideo, FExecuteAction::CreateSP(this, &SMediaSourceOverlay::AddOffset_Time, 10.f));
 }
 
 TSharedRef<SWidget> SMediaSourceOverlay::CreateSlider()
@@ -1129,6 +1158,77 @@ bool SMediaSourceOverlay::Command_Forward(UMediaPlayer* InMediaPlayer)
 	}
 
 	return false;
+}
+
+void SMediaSourceOverlay::AddOffset_Time(float InOffset)
+{
+	UMediaPlayer* MediaPlayer = GetMediaPlayer();
+
+	if (!MediaPlayer)
+	{
+		return;
+	}
+
+	const float Duration = MediaPlayer->GetDuration().GetTotalSeconds();
+
+	if (FMath::IsNearlyZero(Duration))
+	{
+		return;
+	}
+
+	const float CurrentPosition = MediaPlayer->GetTime().GetTotalSeconds();
+
+	if (CurrentPosition < 0 || CurrentPosition > Duration)
+	{
+		return;
+	}
+
+	const float NewPosition = FMath::Clamp(CurrentPosition + InOffset, 0, Duration);
+
+	if (FMath::IsNearlyEqual(CurrentPosition, NewPosition))
+	{
+		return;
+	}
+
+	MediaPlayer->Seek(FTimespan::FromSeconds(NewPosition));
+
+	// Broadcast the event if required by simulating a scrub.
+	const float StartFraction = CurrentPosition / Duration;
+	const float EndFraction = NewPosition / Duration;
+
+	TArray<UMediaPlayer*, TInlineAllocator<1>> MediaPlayers = {MediaPlayer};	
+
+	OnScrub(IMediaPlayerSlider::EScrubEventType::Begin, MediaPlayers, StartFraction);
+	OnScrub(IMediaPlayerSlider::EScrubEventType::Update, MediaPlayers, EndFraction);
+	OnScrub(IMediaPlayerSlider::EScrubEventType::End, MediaPlayers, EndFraction);
+}
+
+void SMediaSourceOverlay::AddOffset_Frame(int32 InOffset)
+{
+	switch (InOffset)
+	{
+		case 1:
+			if (StepForward_IsEnabled())
+			{
+				StepForward_OnClicked();
+			}
+			break;
+
+		case -1:
+			if (StepBack_IsEnabled())
+			{
+				StepBack_OnClicked();
+			}
+			break;
+	}
+}
+
+void SMediaSourceOverlay::TogglePlay()
+{
+	if (Play_IsEnabled())
+	{
+		Play_OnClicked();
+	}
 }
 
 }

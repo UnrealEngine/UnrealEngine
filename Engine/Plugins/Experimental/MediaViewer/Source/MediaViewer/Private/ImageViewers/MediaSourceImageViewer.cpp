@@ -442,14 +442,14 @@ void FMediaSourceImageViewer::AddReferencedObjects(FReferenceCollector& Collecto
 	}
 }
 
-TSharedPtr<SWidget> FMediaSourceImageViewer::GetOverlayWidget(EMediaImageViewerPosition InPosition, const TSharedPtr<SMediaViewerTab>& InViewerTab)
+TSharedPtr<SWidget> FMediaSourceImageViewer::GetOverlayWidget(EMediaImageViewerPosition InPosition, const TSharedPtr<FMediaViewerDelegates>& InDelegates)
 {
 	return SNew(SBox)
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Bottom)
 		.Padding(5.f)
 		[
-			SNew(SMediaSourceOverlay, SharedThis(this), InViewerTab)
+			SNew(SMediaSourceOverlay, SharedThis(this), InPosition, InDelegates)
 		];
 }
 
