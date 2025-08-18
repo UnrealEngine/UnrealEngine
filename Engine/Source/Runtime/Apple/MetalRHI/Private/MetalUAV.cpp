@@ -311,7 +311,7 @@ void FMetalShaderResourceView::UpdateView(FMetalRHICommandContext* Context, cons
                 ArraySize = Info.ArrayRange.Num * 6;	
             }
             
-            if(TextureType != MTL::TextureType2DMultisample)
+            if(TextureType != MTL::TextureType2DMultisample && TextureType != MTL::TextureType2DMultisampleArray)
             {
                 TextureType = SRVDimensionToMetalTextureType(Device, Info.Dimension);
             }
