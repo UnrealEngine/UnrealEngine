@@ -35,6 +35,7 @@ public:
 	virtual void SetSliderHandleColor(const FSlateColor& InSliderColor) override;
 	virtual void SetSliderBarColor(const FSlateColor& InSliderColor) override;
 	virtual void SetVisibleWhenInactive(EVisibility InVisibility) override;
+	virtual FScrubEvent::RegistrationType& GetScrubEvent() override;
 	//~End IMediaPlayerSlider
 
 private:
@@ -44,6 +45,7 @@ private:
 	void Seek(float InPlaybackPosition);
 	float GetPlaybackPosition() const;
 	EVisibility GetScrubberVisibility() const;
+	float GetSliderValue() const;
 
 	/** The scrubber visibility when inactive. */
 	EVisibility VisibilityWhenInactive = EVisibility::Hidden;
@@ -70,4 +72,7 @@ private:
 	
 	/** Holds the scrubber slider. */
 	TSharedPtr<SSlider> ScrubberSlider;
+
+	/** Event subscribers can use to detect scrubbing. */
+	IMediaPlayerSlider::FScrubEvent ScrubEvent;
 };

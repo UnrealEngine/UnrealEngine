@@ -5,7 +5,9 @@
 #include "Widgets/SCompoundWidget.h"
 
 #include "Internationalization/Text.h"
-#include "Misc/Optional.h"
+#include "MediaPlayerEditorModule.h"
+#include "Misc/Timespan.h"
+#include "Misc/TVariant.h"
 
 class IMediaStreamPlayer;
 class SBox;
@@ -24,6 +26,11 @@ namespace UE::MediaViewer::Private
 class FMediaSourceImageViewer;
 struct FMediaImageViewerEventParams;
 struct FMediaViewerDelegates;
+
+namespace MediaSourceOverlay::Events
+{
+	struct FMediaImageViewerScrubEventParams;
+}
 	
 class SMediaSourceOverlay : public SCompoundWidget
 {
@@ -50,6 +57,7 @@ protected:
 	TOptional<float> FrameRateFloat;
 	mutable TOptional<FText> TotalFrames;
 	mutable TOptional<FText> TotalTime;
+	TVariant<FTimespan, float> SyncedScrubStartTime;
 
 	/** The last time the mouse was moved over the widget. */
 	double LastInteractionTime = -1.0;
@@ -98,6 +106,8 @@ protected:
 
 	void ReceiveEvent(const FMediaImageViewerEventParams& InEventParams);
 
+	void OnScrub(IMediaPlayerSlider::EScrubEventType InScrubEvent, TConstArrayView<UMediaPlayer*> InMediaPlayers, float InScrubPosition);
+
 	static bool Command_Rewind(UMediaPlayer* InMediaPlayer);
 	static bool Command_Reverse(UMediaPlayer* InMediaPlayer);
 	static bool Command_StepBack(UMediaPlayer* InMediaPlayer);
@@ -105,6 +115,8 @@ protected:
 	static bool Command_Pause(UMediaPlayer* InMediaPlayer);
 	static bool Command_StepForward(UMediaPlayer* InMediaPlayer);
 	static bool Command_Forward(UMediaPlayer* InMediaPlayer);
+	
+	void ReceiveScrub(const MediaSourceOverlay::Events::FMediaImageViewerScrubEventParams& InEventParams);
 };
 
 } // UE::MediaViewer::Private

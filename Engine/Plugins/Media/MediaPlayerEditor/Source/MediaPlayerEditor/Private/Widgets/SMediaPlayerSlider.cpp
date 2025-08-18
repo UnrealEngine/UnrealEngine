@@ -52,10 +52,15 @@ bool SMediaPlayerSlider::DoesMediaPlayerSupportSeeking() const
 
 void SMediaPlayerSlider::OnScrubBegin()
 {
+	TArray<UMediaPlayer*, TInlineAllocator<1>> MediaPlayers;
+	MediaPlayers.Reserve(MediaPlayerEntries.Num());
+
 	for (FMediaPlayerEntry& Entry : MediaPlayerEntries)
 	{
 		if (UMediaPlayer* MediaPlayer = Entry.MediaPlayerWeak.Get())
 		{
+			MediaPlayers.Add(MediaPlayer);
+
 			Entry.ScrubValue = static_cast<float>(FTimespan::Ratio(MediaPlayer->GetDisplayTime(), MediaPlayer->GetDuration()));
 			Entry.LastScrubValue = Entry.ScrubValue;
 
@@ -66,14 +71,21 @@ void SMediaPlayerSlider::OnScrubBegin()
 			}
 		}
 	}
+
+	ScrubEvent.Broadcast(IMediaPlayerSlider::EScrubEventType::Begin, MediaPlayers, GetSliderValue());
 }
 
 void SMediaPlayerSlider::OnScrubEnd()
 {
+	TArray<UMediaPlayer*, TInlineAllocator<1>> MediaPlayers;
+	MediaPlayers.Reserve(MediaPlayerEntries.Num());
+
 	for (FMediaPlayerEntry& Entry : MediaPlayerEntries)
 	{
 		if (UMediaPlayer* MediaPlayer = Entry.MediaPlayerWeak.Get())
 		{
+			MediaPlayers.Add(MediaPlayer);
+
 			// Set playback position to scrub value when drag ends
 			if (Entry.LastScrubValue != Entry.ScrubValue && MediaPlayer->SupportsSeeking())
 			{
@@ -86,14 +98,21 @@ void SMediaPlayerSlider::OnScrubEnd()
 			}
 		}
 	}
+
+	ScrubEvent.Broadcast(IMediaPlayerSlider::EScrubEventType::End, MediaPlayers, GetSliderValue());
 }
 
 void SMediaPlayerSlider::Seek(float InPlaybackPosition)
 {
+	TArray<UMediaPlayer*, TInlineAllocator<1>> MediaPlayers;
+	MediaPlayers.Reserve(MediaPlayerEntries.Num());
+
 	for (FMediaPlayerEntry& Entry : MediaPlayerEntries)
 	{
 		if (UMediaPlayer* MediaPlayer = Entry.MediaPlayerWeak.Get())
 		{
+			MediaPlayers.Add(MediaPlayer);
+
 			Entry.ScrubValue = InPlaybackPosition;
 
 			if (!ScrubberSlider->HasMouseCapture() || MediaPlayer->SupportsScrubbing())
@@ -103,6 +122,8 @@ void SMediaPlayerSlider::Seek(float InPlaybackPosition)
 			}
 		}
 	}
+
+	ScrubEvent.Broadcast(IMediaPlayerSlider::EScrubEventType::Update, MediaPlayers, InPlaybackPosition);
 }
 
 float SMediaPlayerSlider::GetPlaybackPosition() const
@@ -150,6 +171,16 @@ EVisibility SMediaPlayerSlider::GetScrubberVisibility() const
 	return bIsActive ? EVisibility::Visible : VisibilityWhenInactive;
 }
 
+float SMediaPlayerSlider::GetSliderValue() const
+{
+	if (ScrubberSlider.IsValid())
+	{
+		return ScrubberSlider->GetValue();
+	}
+
+	return 0.f;
+}
+
 void SMediaPlayerSlider::SetSliderHandleColor(const FSlateColor& InSliderColor)
 {
 	if (ScrubberSlider)
@@ -169,6 +200,11 @@ void SMediaPlayerSlider::SetSliderBarColor(const FSlateColor& InSliderColor)
 void SMediaPlayerSlider::SetVisibleWhenInactive(EVisibility InVisibility)
 {
 	VisibilityWhenInactive = InVisibility;
+}
+
+IMediaPlayerSlider::FScrubEvent::RegistrationType& SMediaPlayerSlider::GetScrubEvent()
+{
+	return ScrubEvent;
 }
 
 /** Find a valid player entry for the given track type. */

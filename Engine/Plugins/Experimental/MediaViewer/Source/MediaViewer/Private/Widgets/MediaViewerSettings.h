@@ -13,6 +13,22 @@
 
 class UTexture2D;
 
+UENUM()
+enum class EMediaViewerMediaSyncType : uint8
+{
+	/** The offset is relative to the start time on both videos. A scrub change of 2s in video A will move video B also by 2s. */
+	RelativeTime,
+
+	/** The offset is relative to slider value on both videos. A scrub change of 10% will in video A will move video B by 10%. */
+	RelativeProgress,
+
+	/** Time is synced exactly between videos. Video A changing from 5s to 10s will change video B from *anything* to 10s. */
+	AbsoluteTime,
+
+	/** Video progress is synced exactly between videos. Video A changing from 10% to 30% will change video B from *anything* to 30%. */
+	AbsoluteProgress
+};
+
 /** Settings for the viewer. */
 USTRUCT()
 struct FMediaViewerSettings
@@ -49,11 +65,15 @@ struct FMediaViewerSettings
 		meta = (UIMin = 0, ClampMin = 0, UIMax = 100, ClampMax = 100, Units = "Percent"))
 	float ABSplitterLocation = 50.f;
 
-	/** Opacity of the second/B image (0-100).
+	/** 
+	 * Opacity of the second/B image (0-100).
 	 * At 100%, the first/A image is rendered only on the left/top side.
 	 * Below 100%, the first/A image is rendered on the entire panel with B overlaid on top of it, translucently.
 	 */
 	UPROPERTY(EditAnywhere, Config, Category = "AB View", DisplayName = "B Image Opacity",
 		meta = (UIMin = 0, ClampMin = 0, UIMax = 100, ClampMax = 100, Units = "Percent"))
 	float SecondImageOpacity = 100.f;
+
+	UPROPERTY(EditAnywhere, Config, Category = "Media")
+	EMediaViewerMediaSyncType MediaSyncType = EMediaViewerMediaSyncType::RelativeTime;
 };

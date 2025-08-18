@@ -6,7 +6,6 @@
 #include "ImageViewers/MediaSourceImageViewer.h"
 #include "IMediaStreamPlayer.h"
 #include "MediaPlayer.h"
-#include "MediaPlayerEditorModule.h"
 #include "MediaStream.h"
 #include "MediaViewerStyle.h"
 #include "Misc/FrameRate.h"
@@ -43,6 +42,13 @@ namespace MediaSourceOverlay::Events
 	const FLazyName Pause       = "MediaSource_Pause";
 	const FLazyName StepForward = "MediaSource_StepForward";
 	const FLazyName Forward     = "MediaSource_Forward";
+	const FLazyName Scrub       = "MediaSource_Scrub";
+
+	struct FMediaImageViewerScrubEventParams : FMediaImageViewerEventParams
+	{
+		IMediaPlayerSlider::EScrubEventType ScrubEvent;
+		TVariant<FTimespan, float> ScrubData = {};
+	};
 }
 
 void SMediaSourceOverlay::PrivateRegisterAttributes(FSlateAttributeDescriptor::FInitializer&)
@@ -185,6 +191,7 @@ TSharedRef<SWidget> SMediaSourceOverlay::CreateSlider()
 
 	MediaPlayerSlider->SetSliderHandleColor(FSlateColor(EStyleColor::AccentBlue));
 	MediaPlayerSlider->SetVisibleWhenInactive(EVisibility::Visible);
+	MediaPlayerSlider->GetScrubEvent().AddSP(this, &SMediaSourceOverlay::OnScrub);
 
 	return MediaPlayerSlider;
 }
@@ -783,6 +790,258 @@ void SMediaSourceOverlay::ReceiveEvent(const FMediaImageViewerEventParams& InEve
 	else if (InEventParams.EventName == Events::Forward)
 	{
 		Command_Forward(MediaPlayer);
+	}
+	else if (InEventParams.EventName == Events::Scrub)
+	{
+		ReceiveScrub(static_cast<const MediaSourceOverlay::Events::FMediaImageViewerScrubEventParams&>(InEventParams));
+	}
+}
+
+void SMediaSourceOverlay::OnScrub(IMediaPlayerSlider::EScrubEventType InSliderEvent, TConstArrayView<UMediaPlayer*> InMediaPlayers, float InScrubPosition)
+{
+	if (InMediaPlayers.Num() != 1 || !IsValid(InMediaPlayers[0]))
+	{
+		return;
+	}
+
+	UMediaPlayer* MediaPlayer = InMediaPlayers[0];
+
+	if (!Delegates.IsValid())
+	{
+		return;
+	}
+
+	if (!Delegates->AreTransformsLocked.IsBound() || !Delegates->GetSettings.IsBound())
+	{
+		return;
+	}
+
+	if (!Delegates->AreTransformsLocked.Execute())
+	{
+		return;
+	}
+
+	using namespace MediaSourceOverlay::Events;
+
+	const EMediaViewerMediaSyncType MediaSyncType = Delegates->GetSettings.Execute()->MediaSyncType;
+
+	FMediaImageViewerScrubEventParams Params;
+	Params.FromViewer = ImageViewerWeak.Pin();
+	Params.EventName = Scrub;
+	Params.ScrubEvent = InSliderEvent;
+
+	auto SetScrubData = [this, MediaPlayer, MediaSyncType, InScrubPosition, &Params]()
+		{
+			switch (MediaSyncType)
+			{
+				case EMediaViewerMediaSyncType::RelativeTime:
+					if (!SyncedScrubStartTime.IsType<FTimespan>())
+					{
+						return false;
+					}
+
+					Params.ScrubData.Set<FTimespan>((MediaPlayer->GetDuration() * InScrubPosition) - SyncedScrubStartTime.Get<FTimespan>());
+					break;
+
+				case EMediaViewerMediaSyncType::AbsoluteTime:
+					Params.ScrubData.Set<FTimespan>(MediaPlayer->GetDuration() * InScrubPosition);
+					break;
+
+				case EMediaViewerMediaSyncType::RelativeProgress:
+					if (!SyncedScrubStartTime.IsType<float>())
+					{
+						return false;
+					}
+
+					Params.ScrubData.Set<float>(InScrubPosition - SyncedScrubStartTime.Get<float>());
+					break;
+
+				case EMediaViewerMediaSyncType::AbsoluteProgress:
+					Params.ScrubData.Set<float>(InScrubPosition);
+					break;
+
+				default:
+					return false;
+			}			
+
+			return true;
+		};
+
+	switch (InSliderEvent)
+	{
+		case IMediaPlayerSlider::EScrubEventType::Begin:
+			switch (MediaSyncType)
+			{
+				case EMediaViewerMediaSyncType::RelativeTime:
+					SyncedScrubStartTime.Set<FTimespan>(MediaPlayer->GetDuration() * InScrubPosition);
+					break;
+
+				case EMediaViewerMediaSyncType::RelativeProgress:
+					SyncedScrubStartTime.Set<float>(InScrubPosition);
+					break;
+
+				default:
+					// Nothing
+					break;
+			};			
+
+			Delegates->ImageViewerEvent.Broadcast(Params);
+			break;
+
+		case IMediaPlayerSlider::EScrubEventType::Update:
+			if (SetScrubData())
+			{
+				Delegates->ImageViewerEvent.Broadcast(Params);
+			}
+			break;
+
+		case IMediaPlayerSlider::EScrubEventType::End:
+			if (SetScrubData())
+			{
+				Delegates->ImageViewerEvent.Broadcast(Params);
+			}
+
+			SyncedScrubStartTime = {};
+			break;
+
+		default:
+			// Do nothing
+			break;
+	}
+}
+
+void SMediaSourceOverlay::ReceiveScrub(const MediaSourceOverlay::Events::FMediaImageViewerScrubEventParams& InEventParams)
+{
+	TSharedPtr<FMediaSourceImageViewer> ImageViewer = ImageViewerWeak.Pin();
+
+	if (!ImageViewer.IsValid())
+	{
+		return;
+	}
+
+	using namespace MediaSourceOverlay::Events;
+
+	if (InEventParams.FromViewer.Get() == ImageViewer.Get())
+	{
+		return;
+	}
+
+	UMediaPlayer* MediaPlayer = GetMediaPlayer();
+
+	if (!MediaPlayer)
+	{
+		return;
+	}
+
+	if (!Delegates.IsValid())
+	{
+		return;
+	}
+
+	if (!Delegates->GetSettings.IsBound())
+	{
+		return;
+	}
+
+	if (!MediaPlayer->SupportsScrubbing())
+	{
+		return;
+	}
+
+	const EMediaViewerMediaSyncType MediaSyncType = Delegates->GetSettings.Execute()->MediaSyncType;
+
+	auto UpdateScrub = [this, MediaPlayer, MediaSyncType, &InEventParams]()
+		{
+			switch (MediaSyncType)
+			{
+				case EMediaViewerMediaSyncType::RelativeTime:
+					if (SyncedScrubStartTime.IsType<FTimespan>() && InEventParams.ScrubData.IsType<FTimespan>())
+					{
+						MediaPlayer->Seek(FTimespan::FromSeconds(FMath::Clamp(
+							(SyncedScrubStartTime.Get<FTimespan>() + InEventParams.ScrubData.Get<FTimespan>()).GetTotalSeconds(),
+							0.0,
+							MediaPlayer->GetDuration().GetTotalSeconds()
+						)));
+					}
+					break;
+
+				case EMediaViewerMediaSyncType::AbsoluteTime:
+					if (InEventParams.ScrubData.IsType<FTimespan>())
+					{
+						MediaPlayer->Seek(FTimespan::FromSeconds(FMath::Clamp(
+							InEventParams.ScrubData.Get<FTimespan>().GetTotalSeconds(),
+							0.0,
+							MediaPlayer->GetDuration().GetTotalSeconds()
+						)));
+					}
+					break;
+
+				case EMediaViewerMediaSyncType::RelativeProgress:
+					if (SyncedScrubStartTime.IsType<float>() && InEventParams.ScrubData.IsType<float>())
+					{
+						MediaPlayer->Seek(MediaPlayer->GetDuration() * FMath::Clamp(
+							SyncedScrubStartTime.Get<float>() + InEventParams.ScrubData.Get<float>(),
+							0.0,
+							1.0
+						));
+					}
+					break;
+
+				case EMediaViewerMediaSyncType::AbsoluteProgress:
+					if (InEventParams.ScrubData.IsType<float>())
+					{
+						MediaPlayer->Seek(MediaPlayer->GetDuration() * FMath::Clamp(
+							InEventParams.ScrubData.Get<float>(),
+							0.0,
+							1.0
+						));
+					}
+					break;
+
+				default:
+					// Do nothing
+					break;
+			}
+		};
+
+	switch (InEventParams.ScrubEvent)
+	{
+		case IMediaPlayerSlider::EScrubEventType::Begin:
+		{
+			switch (MediaSyncType)
+			{
+				case EMediaViewerMediaSyncType::RelativeTime:
+					SyncedScrubStartTime.Set<FTimespan>(MediaPlayer->GetTime());
+					break;
+
+				case EMediaViewerMediaSyncType::RelativeProgress:
+					SyncedScrubStartTime.Set<float>(MediaPlayer->GetTime().GetTotalSeconds() / MediaPlayer->GetDuration().GetTotalSeconds());
+					break;
+
+				default:
+					// Nothing
+					break;
+			};
+
+			break;
+		}
+
+		case IMediaPlayerSlider::EScrubEventType::Update:
+		{
+			UpdateScrub();
+			break;
+		}
+
+		case IMediaPlayerSlider::EScrubEventType::End:
+		{
+			UpdateScrub();
+			SyncedScrubStartTime = {};
+			break;
+		}
+
+		default:
+			// Do nothing
+			break;
 	}
 }
 
