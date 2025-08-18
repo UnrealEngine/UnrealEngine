@@ -341,11 +341,11 @@ struct FNiagaraDataSetAccessorTypeInfo<FQuat4f>
 {
 	using TAccessorBaseClass = FNiagaraDataSetAccessorFloat<FQuat4f>;
 
-	static constexpr bool bSupportsHalf = false;
+	static constexpr bool bSupportsHalf = true;
 	static constexpr bool bSupportsAlternateType = false;
 	static constexpr int32 NumElements = 4;
 	static const FNiagaraTypeDefinition& GetFloatType() { return FNiagaraTypeDefinition::GetQuatDef(); }
-	static const FNiagaraTypeDefinition& GetHalfType() { check(false); return FNiagaraTypeDefinition::GetQuatDef(); }
+	static const FNiagaraTypeDefinition& GetHalfType() { return FNiagaraTypeDefinition::GetHalfVec4Def(); }
 	static const FNiagaraTypeDefinition& GetAlternateType() { return FNiagaraTypeDefinition::GetQuatDef(); }
 };
 
