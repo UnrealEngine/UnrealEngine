@@ -37,7 +37,8 @@ public class TakeRecorder : ModuleRules
 				"Analytics",
 				"ToolMenus",
 				"ToolWidgets",
-				"NamingTokens"
+				"NamingTokens",
+				"SequencerCore",
 			}
 		);
 

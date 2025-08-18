@@ -335,6 +335,12 @@ void FTakeRecorderModule::StartupModule()
 	RegisterSettings();
 	RegisterSerializedRecorder();
 	TimecodeManagement = MakeUnique<UE::TakeRecorder::FHitchlessProtectionRootLogic>();
+#if WITH_EDITOR
+	if (GIsEditor)
+	{
+		SequencerHitchVisualizer = MakeUnique<UE::TakeRecorder::FSequencerHitchVisualizer>();
+	}
+#endif
 
 #if WITH_EDITOR
 	if (GIsEditor)
@@ -375,6 +381,9 @@ void FTakeRecorderModule::ShutdownModule()
 	UnregisterSettings();
 	UnregisterSerializedRecorder();
 	TimecodeManagement.Reset();
+#if WITH_EDITOR
+	SequencerHitchVisualizer.Reset();
+#endif
 }
 
 UTakePreset* FTakeRecorderModule::GetPendingTake() const

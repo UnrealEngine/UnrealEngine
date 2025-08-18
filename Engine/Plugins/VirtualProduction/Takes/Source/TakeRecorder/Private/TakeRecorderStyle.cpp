@@ -6,6 +6,7 @@
 #include "Styling/SlateTypes.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/AppStyle.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/StyleColors.h"
 
 FName FTakeRecorderStyle::StyleName("TakeRecorderStyle");
@@ -207,6 +208,14 @@ FTakeRecorderStyle::FTakeRecorderStyle()
 	Set("TakeRecorder.TakeRecorderReviewBorder", new FSlateBoxBrush(RootToContentDir(TEXT("TakeRecorderReviewBorder.png")), FMargin(4.0f / 16.0f)));
 
 	Set("FontAwesome.28", FSlateFontInfo(FAppStyle::Get().GetFontStyle("FontAwesome.16").CompositeFont, 28));
+
+	// Hitch visualization
+	const FLinearColor ErrorColor(0.36f, 0.04f, 0.04f);
+	const FLinearColor WarningColor(0.31f, 0.31f, 0.03f);
+	Set("Hitching.ErrorColor", ErrorColor); 
+	Set("Hitching.WarningColor", WarningColor); 
+	Set("Hitching.CatchUpZoneBrush", new FSlateColorBrush(FLinearColor(WarningColor.R, WarningColor.G, WarningColor.B, 0.5f))); // time slider area where we were behind target timecode
+	Set("Hitching.MarkerWarningBrush", new IMAGE_BRUSH_SVG("AlertTriangleSolid", Icon16x16));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }

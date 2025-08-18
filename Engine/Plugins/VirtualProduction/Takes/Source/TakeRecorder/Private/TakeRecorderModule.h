@@ -2,10 +2,12 @@
 
 #pragma once
 
-#include "Templates/SharedPointer.h"
 #include "Delegates/IDelegateInstance.h"
-#include "UObject/GCObject.h"
 #include "ITakeRecorderModule.h"
+#include "Templates/SharedPointer.h"
+#include "Timecode/HitchlessProtectionRootLogic.h"
+#include "Timecode/Visualization/Sequencer/SequencerHitchVisualizer.h"
+#include "UObject/GCObject.h"
 #include "Timecode/HitchlessProtectionRootLogic.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
@@ -100,6 +102,9 @@ private:
 	 * gracefully.
 	 */
 	TUniquePtr<UE::TakeRecorder::FHitchlessProtectionRootLogic> TimecodeManagement;
+#if WITH_EDITOR
+	TUniquePtr<UE::TakeRecorder::FSequencerHitchVisualizer> SequencerHitchVisualizer;
+#endif
 
 	/** Extra class default objects that should appear in the Take Recorder panel. */
 	TArray<TWeakObjectPtr<>> ExternalObjects;

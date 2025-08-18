@@ -14,6 +14,7 @@ void FTakeRecorderCommands::RegisterCommands()
 {
 	UI_COMMAND(StartRecording, "StartRecording", "Start recording", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::R));
 	UI_COMMAND(StopRecording, "StopRecording", "Stop recording", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::S));
+	UI_COMMAND(ClearRecordingIntegrityData, "Clear Recording Integrity Markers and Ranges", "Clear Recording Integrity Markers and Ranges", EUserInterfaceActionType::Button, FInputChord());
 }
 
 #undef LOCTEXT_NAMESPACE

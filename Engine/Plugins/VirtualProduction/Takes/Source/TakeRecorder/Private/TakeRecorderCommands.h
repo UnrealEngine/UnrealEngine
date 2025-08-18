@@ -13,6 +13,8 @@ public:
 	TSharedPtr<FUICommandInfo> StartRecording;
 	TSharedPtr<FUICommandInfo> StopRecording;
 
+	TSharedPtr<FUICommandInfo> ClearRecordingIntegrityData;
+
 	/** Initialize commands */
 	virtual void RegisterCommands() override;
 };
