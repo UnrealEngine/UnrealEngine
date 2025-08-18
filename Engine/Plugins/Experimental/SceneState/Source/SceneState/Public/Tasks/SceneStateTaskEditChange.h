@@ -10,7 +10,7 @@ class UObject;
 namespace UE::SceneState
 {
 #if WITH_EDITOR
-/** Describes an Edit change for a Task */
+/** Describes an Edit change for a task or task instance */
 struct FTaskEditChange : FPropertyChangedEvent
 {
 	FTaskEditChange()

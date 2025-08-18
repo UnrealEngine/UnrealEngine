@@ -85,7 +85,7 @@ private:
 	/** Determines whether the changed property comes from the task or task instance object, or none of them */
 	static UE::SceneState::ETaskObjectType GetChangedObject(FPropertyChangedChainEvent& InPropertyChangedEvent);
 
-	/** Called on PostEditChangeChainProperty when the property that changed came from a Task object */
+	/** Called on PostEditChangeChainProperty when the property that changed came from a Task or task instance object */
 	void PostEditChangeTask(FPropertyChangedChainEvent& InPropertyChangedEvent, UE::SceneState::ETaskObjectType InChangedObject);
 
 	/** Create context for this task node */
@@ -97,7 +97,7 @@ private:
 	/** Rebuilds the task instance by recreating any instanced objects / or re-initializing any 'instance' guid property */
 	void RebuildTaskInstance();
 
-	/** Called when the task type has changed */
+	/** Called when the task has changed its type, or a property related to the task / task instance has changed. */
 	void OnTaskChanged();
 
 	/** Called when a struct id has changed */

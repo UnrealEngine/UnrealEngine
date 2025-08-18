@@ -47,9 +47,9 @@ struct FSceneStateTask
 	SCENESTATE_API void BuildTaskInstance(UObject* InOuter, FStructView InTaskInstance) const;
 
 	/**
-	 * Called when a property within a task has changed
+	 * Called when a property within a task or task instance has changed
 	 * @param InEditChange the edit change information (property changed event, outer)
-	 * @param InTaskInstance the task instance to build
+	 * @param InTaskInstance the task instance paired with the task
 	 */
 	SCENESTATE_API void PostEditChange(UE::SceneState::FTaskEditChange& InEditChange, FStructView InTaskInstance);
 #endif
