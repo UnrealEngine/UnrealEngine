@@ -26,8 +26,12 @@ struct FNDCAccessContext_GameplayBurst : public FNDCAccessContext_MapBase
 	Every unique cell size value will create a new data bucket and handler Niagara System. 
 	Use with care. Overriding cell size provides more flexibility for users but can cause problems if not done correctly.
 	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input", meta = (NDCAccessContextInput))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input", meta = (NDCAccessContextInput, InlineEditConditionToggle))
 	uint8 bOverrideCellSize : 1 = false;
+	
+	/** If true the SystemBoundsPadding in the context will override the bounds padding defind in the NDC. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input", meta = (NDCAccessContextInput, InlineEditConditionToggle))
+	uint8 bOverrideBoundsPadding : 1 = false;
 
 	/** 
 	An override for the Cell Size used for internal data routing.
@@ -38,8 +42,12 @@ struct FNDCAccessContext_GameplayBurst : public FNDCAccessContext_MapBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input", meta = (NDCAccessContextInput, EditCondition="bOverrideCellSize"))
 	int32 CellSizeOverride = 2500;
 
-	/** Padding applied to the bounds of spawned handler systems. Should be large enough to contain any spawned FX near the edge of a grid cell. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input", meta = (NDCAccessContextInput))
+	/** 
+	Padding applied to the bounds of spawned handler systems. 
+	Should be large enough to contain any spawned FX near the edge of a grid cell. 
+	When systems are attached to the owning component, bounds are the component bounds + SystemBoundsPadding.
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input", meta = (NDCAccessContextInput, EditCondition="bOverrideBoundsPadding"))
 	int32 SystemBoundsPadding = 250;
 
 	/** Data can optionally be routed by a given Gameplay Tag for additional variation. */
@@ -91,6 +99,7 @@ public:
 	[[nodiscard]] virtual TNDCAccessContextType GetAccessContextType()const override { return TNDCAccessContextType(FNDCAccessContext_GameplayBurst::StaticStruct()); }
 	[[nodiscard]] const FNDCGameplayBurstAttachmentSettings& GetAttachmentSettings()const{ return AttachmentSettings; }
 	[[nodiscard]] float GetGridCellSize()const { return CellSize; }
+	[[nodiscard]] float GetSystemBoundsPadding()const { return SystemBoundsPadding; }
 
 protected:
 	
@@ -100,6 +109,15 @@ protected:
 	*/
 	UPROPERTY(EditAnywhere, Category = "Grid", meta = (NDCAccessContextInput))
 	int32 CellSize = 2500;
+
+	/** 
+	Default System Bounds Padding. Can be overridden by users via the AccessContext.
+	Niagara Systems spawned by this NDC will have their bounds padded by this amount.
+	For attached systems, the bounds will be the component bounds + padding.
+	For non attached, the bounds will be the CellSize + padding.
+	*/
+	UPROPERTY(EditAnywhere, Category = "Grid", meta = (NDCAccessContextInput))
+	int32 SystemBoundsPadding = 250;
 
 	/** 
 	Settings controlling whether incoming data should route to the main world aligned spatial grids or use a special bucket attached to and owned by a specific component.
@@ -148,6 +166,7 @@ protected:
 	FNDCGameplayBurstAttachmentSettings AttachmentSettings;
 
 	int32 DefaultCellSize = 2500;
+	int32 DefaultSystemBoundsPadding = 250;
 
 	/** A tag we use to mark spawned attached components to skip some work re-checking attachment settings. */
 	static const FName AttachedComponentTag;

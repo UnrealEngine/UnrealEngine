@@ -41,6 +41,7 @@ void FNDCMapEntry_GameplayBurst::Init(FNDCAccessContextInst& AccessContext, UNia
 
 	UObject* SysToSpawn = TypedOwner->GetSystemToSpawn(AccessContext);
 
+	int32 BoundsPadding = TypedContext.bOverrideBoundsPadding ? TypedContext.SystemBoundsPadding : TypedOwner->DefaultSystemBoundsPadding;
 	bool bIsAttached = TypedContext.bAttachedToOwningComponent;
 	if (bIsAttached)
 	{
@@ -57,7 +58,7 @@ void FNDCMapEntry_GameplayBurst::Init(FNDCAccessContextInst& AccessContext, UNia
 		if (SysToSpawn)
 		{
 			FBoxSphereBounds Bounds = Comp->CalcBounds(Comp->GetComponentToWorld());
-			FVector Extents = Bounds.BoxExtent + TypedContext.SystemBoundsPadding;
+			FVector Extents = Bounds.BoxExtent + BoundsPadding;
 			if (UNiagaraComponent* NewComp = SpawnSystem(AccessContext.GetChecked<FNDCAccessContext_MapBase>(), SysToSpawn, Comp, Location, Extents, true))
 			{
 				//Add the attached state tag so we can be sure of how to handle FindData calls from it in future without having to re-gen attachment settings.
@@ -78,7 +79,7 @@ void FNDCMapEntry_GameplayBurst::Init(FNDCAccessContextInst& AccessContext, UNia
 			FVector CellExtents = FVector(CellSize * 0.5);
 			FInt64Vector3 CellCoord = NDCGameplayBurst_Local::GetCellCoords(Location, 1.0 / CellSize);
 			FVector CellCentre = FVector(CellCoord * CellSize) + CellExtents;
-			CellExtents += FVector(TypedContext.SystemBoundsPadding);
+			CellExtents += FVector(BoundsPadding);
 			
 			SpawnSystem(AccessContext.GetChecked<FNDCAccessContext_MapBase>(), SysToSpawn, nullptr, CellCentre, CellExtents, true);
 		}
@@ -126,6 +127,7 @@ void UNiagaraDataChannelHandler_GameplayBurst::Init(const UNiagaraDataChannel* I
 
 	//Cache various data we want to calculate once or modify at runtime.
 	DefaultCellSize = NDCTyped->GetGridCellSize();
+	DefaultSystemBoundsPadding = NDCTyped->GetSystemBoundsPadding();
 	AttachmentSettings = NDCTyped->GetAttachmentSettings();
 }
 
