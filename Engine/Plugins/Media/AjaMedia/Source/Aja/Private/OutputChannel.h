@@ -4,6 +4,7 @@
 
 #include "ChannelBase.h"
 #include "GPUTextureTransferModule.h"
+#include "Misc/Timecode.h"
 
 #include <vector>
 
@@ -33,6 +34,7 @@ namespace AJA
 			bool SetVideoFrameData(const AJAOutputFrameBufferData& InFrameData, uint8_t* InVideoBuffer, uint32_t InVideoBufferSize);
 			bool DMAWriteAudio(const uint8_t* InAudioBuffer, int32_t InAudioBufferSize);
 			bool SetVideoFrameData(const AJAOutputFrameBufferData& InFrameData, FRHITexture* RHITexture);
+			bool ShouldCaptureThisFrame(::FTimecode Timeocode, uint32 SourceFrameNumber);
 			bool GetOutputDimension(uint32_t& OutWidth, uint32_t& OutHeight) const;
 			int32_t GetNumAudioSamplesPerFrame(const AJAOutputFrameBufferData& InFrameData) const;
 
@@ -59,6 +61,7 @@ namespace AJA
 			bool SetAudioFrameData(const AJAOutputFrameBufferData& InFrameData, uint8_t* AudioBuffer, uint32_t AudioBufferSize);
 			bool SetVideoFrameData(const AJAOutputFrameBufferData& InFrameData, uint8_t* VideoBuffer, uint32_t VideoBufferSize);
 			bool SetVideoFrameData(const AJAOutputFrameBufferData& InFrameData, FRHITexture* RHITexture);
+			bool ShouldCaptureThisFrame(::FTimecode Timecode, uint32 SourceFrameNumber);
 			bool DMAWriteAudio(const uint8_t* InAudioBuffer, int32_t BufferSize);
 
 		protected:
@@ -110,6 +113,7 @@ namespace AJA
 				uint32_t FrameIdentifier;
 				uint32_t FrameIdentifierF2; // used in interlaced
 				FTimecode Timecode;
+				FTimecode Timecode2;
 
 				bool bAncLineFilled;
 				bool bAncF2LineFilled; // used in interlaced

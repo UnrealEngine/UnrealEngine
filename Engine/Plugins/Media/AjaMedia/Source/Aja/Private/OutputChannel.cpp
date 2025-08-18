@@ -121,6 +121,15 @@ namespace AJA
 			return false;
 		}
 
+		bool OutputChannel::ShouldCaptureThisFrame(::FTimecode Timeocode, uint32 SourceFrameNumber)
+		{
+			if (ChannelThread)
+			{
+				return ChannelThread->ShouldCaptureThisFrame(Timeocode, SourceFrameNumber);
+			}
+			return false;
+		}
+
 		bool OutputChannel::GetOutputDimension(uint32_t& OutWidth, uint32_t& OutHeight) const
 		{
 			NTV2FormatDescriptor FormatDescriptor = ChannelThread->FormatDescriptor;
@@ -325,12 +334,15 @@ namespace AJA
 
 				if (AvailableWritingFrame == nullptr && !bIsProgressive && !GetOptions().bOutputInterlacedFieldsTimecodeNeedToMatch)
 				{
-					if (!InFrameData.bEvenFrame)
+					if (!GetOptions().bOutputInterlaceOnEvenFrames)
 					{
-						// If the incoming frame is interlaced and we didn't find the correspondent even field
-						// do not create a new field. Drop it.
-						++LostFrameCounter;
-						return nullptr;
+						if (!InFrameData.bEvenFrame)
+						{
+							// If the incoming frame is interlaced and we didn't find the correspondent even field
+							// do not create a new field. Drop it.
+							++LostFrameCounter;
+							return nullptr;
+						}
 					}
 				}
 
@@ -427,6 +439,7 @@ namespace AJA
 					else
 					{
 						AvailableWritingFrame->FrameIdentifierF2 = InFrameData.FrameIdentifier;
+						AvailableWritingFrame->Timecode2 = InFrameData.Timecode;
 					}
 				}
 			}
@@ -759,6 +772,44 @@ namespace AJA
 			return true;
 		}
 
+		bool OutputChannelThread::ShouldCaptureThisFrame(::FTimecode Timecode, uint32 SourceFrameNumber)
+		{
+			const bool bInterlace = !::IsProgressivePicture(VideoFormat) && !Options.bOutputInterlaceAsProgressive;
+
+			if (bInterlace && Timecode.Frames % 2 != 0 && GetOptions().bOutputInterlaceOnEvenFrames)
+			{
+				// Odd frame should always have a matching frame.
+				// Find a frame where the even frame is filled but not the odd frame.
+				for (Frame* Frame : FrameReadyToWrite)
+				{
+					if (Frame->FrameIdentifier != AJAOutputFrameBufferData::InvalidFrameIdentifier && Frame->FrameIdentifierF2 == AJAOutputFrameBufferData::InvalidFrameIdentifier)
+					{
+						if (Frame->FrameIdentifier + 1 == SourceFrameNumber)
+						{
+							return true;
+						}
+					}
+				}
+
+				if (!FrameReadyToWrite.size())
+				{
+					UE_LOG(LogAjaCore, Verbose, TEXT("Skipping output because no writable frame is available."));
+				}
+				else
+				{
+					for (Frame* Frame : FrameReadyToWrite)
+					{
+						UE_LOG(LogAjaCore, VeryVerbose, TEXT("\t F1: %d, F2: %d"), Frame->FrameIdentifier, Frame->FrameIdentifierF2);
+					}
+				}
+
+				// Dont output an interlace frame starting with an odd frame.
+				return false;
+			}
+
+			return true;
+		}
+
 		bool OutputChannelThread::DeviceThread_ConfigureAnc(DeviceConnection::CommandList& InCommandList)
 		{
 			bool bResult = Super::DeviceThread_ConfigureAnc(InCommandList);
@@ -1000,7 +1051,14 @@ namespace AJA
 
 						if (UseVideo() && AvailableReadingFrame->CopiedVideoBufferSize)
 						{
-							BurnTimecode(AvailableReadingFrame->Timecode, AvailableReadingFrame->VideoBuffer);
+							if (bIsProgressive)
+							{
+								BurnTimecode(AvailableReadingFrame->Timecode, AvailableReadingFrame->VideoBuffer);
+							}
+							else
+							{
+								BurnTimecode(AvailableReadingFrame->Timecode, AvailableReadingFrame->Timecode2, AvailableReadingFrame->VideoBuffer);
+							}
 							Transfer.SetVideoBuffer(reinterpret_cast<ULWord*>(AvailableReadingFrame->VideoBuffer), AvailableReadingFrame->CopiedVideoBufferSize);
 						}
 
@@ -1254,7 +1312,14 @@ namespace AJA
 
 					if (AvailableReadingFrame->CopiedVideoBufferSize > 0)
 					{
-						BurnTimecode(AvailableReadingFrame->Timecode, AvailableReadingFrame->VideoBuffer);
+						if (bIsProgressive)
+						{
+							BurnTimecode(AvailableReadingFrame->Timecode, AvailableReadingFrame->VideoBuffer);
+						}
+						else
+						{
+							BurnTimecode(AvailableReadingFrame->Timecode, AvailableReadingFrame->Timecode2, AvailableReadingFrame->VideoBuffer);
+						}
 						if (TextureTransfer && GetOptions().bUseGPUDMA)
 						{
 							const UE::GPUTextureTransfer::ETransferDirection Direction = UE::GPUTextureTransfer::ETransferDirection::GPU_TO_CPU;
@@ -1477,7 +1542,7 @@ namespace AJA
 				bSuccess &= GetDevice().DMAWriteAudio(AudioSystem, reinterpret_cast<const ULWord*>(InBuffer), CurrentAudioWriteOffset, BytesUntilBufferEnd);
 				if (RemainingBytes > 0)
 				{
-					bSuccess &= GetDevice().DMAWriteAudio(AudioSystem, reinterpret_cast<const ULWord*>(InBuffer) + BytesUntilBufferEnd, 0, RemainingBytes);
+					bSuccess &= GetDevice().DMAWriteAudio(AudioSystem, reinterpret_cast<const ULWord*>(InBuffer + BytesUntilBufferEnd), 0, RemainingBytes);
 				}
 
 				CurrentAudioWriteOffset = RemainingBytes;

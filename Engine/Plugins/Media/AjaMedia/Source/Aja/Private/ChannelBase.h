@@ -131,7 +131,10 @@ namespace AJA
 
 			void Thread_OnInitializationCompleted(bool bSucceed);
 
+			// Encode timecode onto a video buffer.
 			void BurnTimecode(const AJA::FTimecode& InTimecode, uint8_t* InVideoBuffer);
+			// Burn two timecodes on the frame (Used for interlace debugging to identify the timecode of the two frames that make up an output frame.)
+			void BurnTimecode(const AJA::FTimecode& InTimecode, const AJA::FTimecode& InTimecode2, uint8_t* InVideoBuffer);
 
 		private:
 			static void StaticThread(AJAThread* pThread, void* pContext);

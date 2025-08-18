@@ -8,6 +8,7 @@
 
 #include "AjaCoreModule.h"
 #include "Async/Future.h"
+#include "Misc/Timecode.h"
 
 
 class FRHITexture;
@@ -461,6 +462,7 @@ namespace AJA
 				uint32_t bUseKey : 1; // output will also sent the key on OutputKeyPortIndex
 				uint32_t bOutputInterlacedFieldsTimecodeNeedToMatch : 1; // when trying to find the odd field that correspond to the even field, the 2 timecode need to match
 				uint32_t bOutputInterlaceAsProgressive : 1; // whether to treat outgoing interlace frames as progressive.
+				uint32_t bOutputInterlaceOnEvenFrames : 1; // whether to force output interlace on even timecode frames.
 				uint32_t bUseAncillary : 1; // enable ANC system
 				uint32_t bUseAudio : 1; // enable audio input/output
 				uint32_t bUseVideo : 1; // enable video input/output
@@ -539,6 +541,9 @@ namespace AJA
 		bool SetVideoFrameData(const AJAOutputFrameBufferData& InFrameData, uint8_t* VideoBuffer, uint32_t VideoBufferSize);
 		bool SetVideoFrameData(const AJAOutputFrameBufferData& InFrameData, FRHITexture* RHITexture);
 		bool DMAWriteAudio(const uint8* Buffer, int32 BufferSize);
+
+		// Return whether to capture or discard a frame based on its timecode and frame number.
+		bool ShouldCaptureThisFrame(::FTimecode Timecode, uint32 SourceFrameNumber);
 
 		bool GetOutputDimension(uint32_t& OutWidth, uint32_t& OutHeight) const;
 		int32_t GetNumAudioSamplesPerFrame(const AJAOutputFrameBufferData& InFrameData) const;

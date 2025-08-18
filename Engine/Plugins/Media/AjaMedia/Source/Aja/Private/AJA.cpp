@@ -11,6 +11,7 @@
 #include "AutoDetectChannel.h"
 #include "DeviceScanner.h"
 #include "InputChannel.h"
+#include "Misc/Timecode.h"
 #include "OutputChannel.h"
 #include "SyncChannel.h"
 #include "TimecodeChannel.h"
@@ -447,6 +448,11 @@ namespace AJA
 	bool AJAOutputChannel::DMAWriteAudio(const uint8* Buffer, int32 BufferSize)
 	{
 		return Channel ? Channel->DMAWriteAudio(Buffer, BufferSize) : false;
+	}
+
+	bool AJAOutputChannel::ShouldCaptureThisFrame(::FTimecode Timecode, uint32 SourceFrameNumber)
+	{
+		return Channel ? Channel->ShouldCaptureThisFrame(Timecode, SourceFrameNumber) : false;
 	}
 
 	bool AJAOutputChannel::GetOutputDimension(uint32_t& OutWidth, uint32_t& OutHeight) const

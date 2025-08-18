@@ -52,6 +52,7 @@ protected:
 	virtual bool SupportsStopCapture_Future() const override { return true; }
 	virtual TFuture<void> StopCapture_Future() override;
 	virtual bool ShouldCaptureRHIResource() const override;
+	virtual bool ShouldCaptureThisFrame(const FCaptureBaseData& InBaseData) const override;
 	
 	virtual void OnFrameCaptured_RenderingThread(const FCaptureBaseData& InBaseData, TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData, void* InBuffer, int32 Width, int32 Height, int32 BytesPerRow) override;
 	virtual void OnRHIResourceCaptured_RenderingThread(FRHICommandListImmediate& RHICmdList, const FCaptureBaseData& InBaseData, TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData, FTextureRHIRef InTexture) override;
