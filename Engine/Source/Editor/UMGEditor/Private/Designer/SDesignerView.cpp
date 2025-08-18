@@ -1336,7 +1336,7 @@ bool SDesignerView::GetWidgetGeometry(const FWidgetReference& Widget, FGeometry&
 
 bool SDesignerView::GetWidgetGeometry(const UWidget* InPreviewWidget, FGeometry& Geometry) const
 {
-	if (TSharedPtr<SWidget> CachedPreviewWidget = InPreviewWidget->GetCachedWidget())
+	if (TSharedPtr<SWidget> CachedPreviewWidget = InPreviewWidget->GetCachedWrappedWidget())
 	{
 		const FArrangedWidget* ArrangedWidget = CachedWidgetGeometry.Find(CachedPreviewWidget.ToSharedRef());
 		if ( ArrangedWidget )
@@ -2450,7 +2450,7 @@ void SDesignerView::Tick( const FGeometry& AllottedGeometry, const double InCurr
 
 	if ( PreviewWidget )
 	{
-		if (TSharedPtr<SWidget> CachedWidget = PreviewWidget->GetCachedWidget())
+		if (TSharedPtr<SWidget> CachedWidget = PreviewWidget->GetCachedWrappedWidget())
 		{
 			CachedPreviewDesiredSize = CachedWidget->GetDesiredSize();
 		}
@@ -2554,7 +2554,7 @@ FReply SDesignerView::OnDragDetected(const FGeometry& MyGeometry, const FPointer
 		{		
 			if (UWidget* WidgetPreview = SelectedWidget.GetPreview())
 			{
-				if (TSharedPtr<SWidget> CachedWidget = WidgetPreview->GetCachedWidget())
+				if (TSharedPtr<SWidget> CachedWidget = WidgetPreview->GetCachedWrappedWidget())
 				{
 					// Determine The offset to keep the widget from the mouse while dragging
 					FArrangedWidget ArrangedWidget(SNullWidget::NullWidget, FGeometry());
@@ -3115,7 +3115,7 @@ void SDesignerView::MoveWidgets(const FGeometry& MyGeometry, const FDragDropEven
 						{
 							if (bIsPreview)
 							{
-								if (TSharedPtr<SWidget> CachedWidget = Widget->GetCachedWidget())
+								if (TSharedPtr<SWidget> CachedWidget = Widget->GetCachedWrappedWidget())
 								{
 									CanvasSlot->SaveBaseLayout();
 

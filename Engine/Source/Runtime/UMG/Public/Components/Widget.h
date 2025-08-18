@@ -845,8 +845,12 @@ private:
 
 public:
 
-	/** Gets the last created widget does not recreate the gc container for the widget if one is needed. */
+	/** Gets the last created widget from RebuildWidget does not recreate the gc container for the widget if one is needed. */
 	UMG_API TSharedPtr<SWidget> GetCachedWidget() const;
+
+	/** Gets the last created widget from RebuildDesignWidget does not recreate the gc container for the widget if one is needed. */
+	UMG_API TSharedPtr<SWidget> GetCachedWrappedWidget() const;
+
 
 	/** Gets the last created widget does not recreate the gc container for the widget if one is needed. */
 	UMG_API bool IsConstructed() const;

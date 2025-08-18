@@ -1108,25 +1108,29 @@ TSharedRef<SWidget> UWidget::TakeWidget_Private(ConstructMethodType ConstructMet
 }
 
 TSharedPtr<SWidget> UWidget::GetCachedWidget() const
-{
-#if WITH_EDITOR
-	if (DesignWrapperWidget.IsValid())
-	{
-		return DesignWrapperWidget.Pin();
-	}
-#endif
-
-	if (ComponentWrapperWidget.IsValid())
-	{
-		return ComponentWrapperWidget.Pin();
-	}
-	
+{	
 	if (MyGCWidget.IsValid())
 	{
 		return MyGCWidget.Pin();
 	}
 
 	return MyWidget.Pin();
+}
+
+TSharedPtr<SWidget> UWidget::GetCachedWrappedWidget() const
+{	
+#if WITH_EDITOR
+	if (DesignWrapperWidget.IsValid())
+	{
+		return DesignWrapperWidget.Pin();
+	}
+#endif //WITH_EDITOR
+	
+	if (ComponentWrapperWidget.IsValid())
+	{
+		return ComponentWrapperWidget.Pin();
+	}
+	return GetCachedWidget();
 }
 
 bool UWidget::IsConstructed() const
