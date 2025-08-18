@@ -10,6 +10,7 @@ class UClass;
 class UObject;
 struct FConstStructView;
 struct FInstancedStructContainer;
+struct FPropertyVisitorPath;
 struct FSceneStateRange;
 struct FStructView;
 template<typename T> struct TObjectPtr;
@@ -37,6 +38,14 @@ namespace UE::SceneState
 	SCENESTATE_API TArray<FConstStructView> GetConstStructViews(const FInstancedStructContainer& InStructContainer, FSceneStateRange InRange);
 
 	SCENESTATE_API TArray<FConstStructView> GetConstStructViews(const FInstancedStructContainer& InStructContainer);
+
+	/**
+	 * Given a FPropertyVisitorPath, attempt to resolve that to a valid data pointer.
+	 * RootObject is required to implement ResolveVisitedPathInfo to provide the resolver logic.
+	 * TODO: FPropertyVisitorPath::GetPropertyDataPtr only takes a UObject ptr.
+	 * @see FPropertyVisitorPath::GetPropertyDataPtr
+	 */
+	SCENESTATE_API void* ResolveVisitedPath(const UScriptStruct* InRootObject, void* InRootData, const FPropertyVisitorPath& InPath);
 
 	/**
 	 * Discards a given object by changing its outer to transient package and adding a prefix to it while also ensuring uniqueness

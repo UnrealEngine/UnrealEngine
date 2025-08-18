@@ -23,6 +23,16 @@ enum class EExecutionStatus : uint8
 	Finished,
 };
 
+/** Describes the different components of a task */
+enum class ETaskObjectType : uint8
+{
+	None,
+	/** Object deriving from FSceneStateTask that contains the logic to run */
+	Task,
+	/** Object deriving from FSceneStateTaskInstance containing the instance data to feed to the task */
+	TaskInstance,
+};
+
 } // UE::SceneState
 
 /** Defines common task behaviors: whether it should tick, whether it handles custom bindings, etc. */

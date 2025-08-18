@@ -270,25 +270,45 @@ void FSceneState::InstanceTaskObjects(UObject* InOuter, TConstArrayView<FStructV
 			continue;
 		}
 
-		for (FObjectProperty* ObjectProperty : TFieldRange<FObjectProperty>(Source.GetScriptStruct()))
-		{
-			if (!ObjectProperty->HasAnyPropertyFlags(CPF_InstancedReference))
+		// Visit all object properties that are instanced references, stepping into structs but not object properties themselves.
+		// Using const_cast here as there's no Visit variant taking a const ptr.
+		Source.GetScriptStruct()->Visit(const_cast<uint8*>(Source.GetMemory()),
+			[&InDuplicationFunc, InOuter, Target](const FPropertyVisitorContext& InContext)->EPropertyVisitorControlFlow
 			{
-				continue;
-			}
+				const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InContext.Path.Top().Property);
+				if (!ObjectProperty)
+				{
+					return EPropertyVisitorControlFlow::StepInto;
+				}
 
-			UObject* InstanceObject = nullptr;
-			if (UObject* TemplateObject = ObjectProperty->GetObjectPropertyValue_InContainer(Source.GetMemory()))
-			{
-				FObjectDuplicationParameters Parameters = InitStaticDuplicateObjectParams(TemplateObject, InOuter);
-				Parameters.DestName = MakeUniqueObjectName(Parameters.DestOuter, Parameters.SourceObject->GetClass(), Parameters.SourceObject->GetFName());
-				Parameters.FlagMask = RF_AllFlags & ~RF_DefaultSubObject;
-				Parameters.PortFlags |= PPF_DuplicateVerbatim; // Skip resetting text IDs
+				if (!ObjectProperty->HasAnyPropertyFlags(CPF_InstancedReference))
+				{
+					return EPropertyVisitorControlFlow::StepOver;
+				}
 
-				InstanceObject = InDuplicationFunc(Parameters);
-			}
-			ObjectProperty->SetPropertyValue_InContainer(Target.GetMemory(), InstanceObject);
-		}
+				const void* const SourcePropertyMemory = InContext.Data.PropertyData;
+
+				UObject* InstanceObject = nullptr;
+				if (UObject* TemplateObject = ObjectProperty->GetObjectPropertyValue(SourcePropertyMemory))
+				{
+					FObjectDuplicationParameters Parameters = InitStaticDuplicateObjectParams(TemplateObject, InOuter);
+					Parameters.DestName = MakeUniqueObjectName(Parameters.DestOuter, Parameters.SourceObject->GetClass(), Parameters.SourceObject->GetFName());
+					Parameters.FlagMask = RF_AllFlags & ~RF_DefaultSubObject;
+					Parameters.PortFlags |= PPF_DuplicateVerbatim; // Skip resetting text IDs
+
+					InstanceObject = InDuplicationFunc(Parameters);
+
+					UE_LOG(LogSceneState, Verbose, TEXT("Instantiated object '%s' (Outer: '%s') from template '%s' (Outer: '%s')")
+						, *GetNameSafe(InstanceObject)
+						, *InOuter->GetName()
+						, *TemplateObject->GetName()
+						, *GetNameSafe(TemplateObject->GetOuter()));
+				}
+
+				void* const TargetPropertyMemory = UE::SceneState::ResolveVisitedPath(Target.GetScriptStruct(), Target.GetMemory(), InContext.Path);
+				ObjectProperty->SetPropertyValue(TargetPropertyMemory, InstanceObject);
+				return EPropertyVisitorControlFlow::StepOver;
+			});
 	}
 }
 

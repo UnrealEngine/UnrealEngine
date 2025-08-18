@@ -14,6 +14,7 @@ struct FSceneStateTaskDescMutableContext;
 
 namespace UE::SceneState
 {
+	enum class ETaskObjectType : uint8;
 	struct FStructIdChange;
 }
 
@@ -65,7 +66,7 @@ public:
 	//~ Begin UObject
 	virtual void PostLoad() override;
 	virtual void BeginDestroy() override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& InPropertyChangedEvent) override;
 	virtual void PostDuplicate(bool bInDuplicateForPIE) override;
 	virtual void PostEditImport() override;
 	//~ End UObject
@@ -81,6 +82,12 @@ public:
 	}
 
 private:
+	/** Determines whether the changed property comes from the task or task instance object, or none of them */
+	static UE::SceneState::ETaskObjectType GetChangedObject(FPropertyChangedChainEvent& InPropertyChangedEvent);
+
+	/** Called on PostEditChangeChainProperty when the property that changed came from a Task object */
+	void PostEditChangeTask(FPropertyChangedChainEvent& InPropertyChangedEvent, UE::SceneState::ETaskObjectType InChangedObject);
+
 	/** Create context for this task node */
 	FSceneStateTaskDescContext MakeContext() const;
 
@@ -91,7 +98,7 @@ private:
 	void RebuildTaskInstance();
 
 	/** Called when the task type has changed */
-	void OnTaskTypeChanged();
+	void OnTaskChanged();
 
 	/** Called when a struct id has changed */
 	void OnStructIdChanged(const UE::SceneState::FStructIdChange& InChange);

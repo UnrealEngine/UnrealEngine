@@ -12,12 +12,17 @@ struct FSceneStateExecutionContext;
 struct FSceneStateTaskBindingExtension;
 struct FSceneStateTaskInstance;
 
-namespace UE::SceneState::Editor
+namespace UE::SceneState
 {
-	class FBindingCompiler;
-	class FBlueprintCompilerContext;
-	class FStateMachineCompiler;
-	class FStateMachineTaskCompiler;
+	struct FTaskEditChange;
+
+	namespace Editor
+	{
+		class FBindingCompiler;
+		class FBlueprintCompilerContext;
+		class FStateMachineCompiler;
+		class FStateMachineTaskCompiler;
+	}
 }
 
 USTRUCT(meta=(Hidden))
@@ -40,6 +45,13 @@ struct FSceneStateTask
 	 * @param InTaskInstance the task instance to build
 	 */
 	SCENESTATE_API void BuildTaskInstance(UObject* InOuter, FStructView InTaskInstance) const;
+
+	/**
+	 * Called when a property within a task has changed
+	 * @param InEditChange the edit change information (property changed event, outer)
+	 * @param InTaskInstance the task instance to build
+	 */
+	SCENESTATE_API void PostEditChange(UE::SceneState::FTaskEditChange& InEditChange, FStructView InTaskInstance);
 #endif
 
 	/** Called to get the optional Binding Extension for a Task */
@@ -94,6 +106,14 @@ protected:
 	 * @see BuildTaskInstance
 	 */
 	virtual void OnBuildTaskInstance(UObject* InOuter, FStructView InTaskInstance) const
+	{
+	}
+
+	/**
+	 * Called when a property within a task has changed
+	 * @see PostEditChange
+	 */
+	virtual void OnPostEditChange(UE::SceneState::FTaskEditChange& InEditChange, FStructView InTaskInstance) const
 	{
 	}
 #endif

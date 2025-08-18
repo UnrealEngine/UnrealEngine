@@ -41,6 +41,14 @@ void FSceneStateTask::BuildTaskInstance(UObject* InOuter, FStructView InTaskInst
 		OnBuildTaskInstance(InOuter, InTaskInstance);
 	}
 }
+
+void FSceneStateTask::PostEditChange(UE::SceneState::FTaskEditChange& InEditChange, FStructView InTaskInstance)
+{
+	if (InTaskInstance.IsValid())
+	{
+		OnPostEditChange(InEditChange, InTaskInstance);
+	}
+}
 #endif
 
 const FSceneStateTaskBindingExtension* FSceneStateTask::GetBindingExtension() const

@@ -18,5 +18,15 @@ public class SceneStateTasks : ModuleRules
                 "SceneStateBinding",
             }
         );
+
+        if (Target.Type == TargetRules.TargetType.Editor)
+        {
+            PrivateDependencyModuleNames.AddRange(
+                new string[]
+                {
+                    "UnrealEd",
+                }
+            );
+        }
     }
 }

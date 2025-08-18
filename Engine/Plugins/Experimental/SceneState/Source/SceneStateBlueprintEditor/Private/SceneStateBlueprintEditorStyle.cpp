@@ -35,7 +35,8 @@ FBlueprintEditorStyle::FBlueprintEditorStyle()
 	Set("TaskIcon.SceneStateBlueprintableTaskWrapper", new IMAGE_BRUSH_SVG("Starship/AssetIcons/Blueprint_16", CoreStyleConstants::Icon16x16));
 	Set("TaskIcon.SceneStateDelayTask", new IMAGE_BRUSH_SVG("Starship/Common/Timecode", CoreStyleConstants::Icon16x16));
 	Set("TaskIcon.SceneStatePrintStringTask", new CORE_IMAGE_BRUSH_SVG("Starship/Common/OutputLog", CoreStyleConstants::Icon16x16));
-	
+	Set("TaskIcon.SceneStateSpawnActorTask", new IMAGE_BRUSH_SVG("Starship/AssetIcons/Actor_16", CoreStyleConstants::Icon16x16));
+
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }
 
