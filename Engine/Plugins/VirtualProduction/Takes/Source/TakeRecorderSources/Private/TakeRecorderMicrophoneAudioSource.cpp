@@ -79,11 +79,13 @@ UTakeRecorderMicrophoneAudioSource::UTakeRecorderMicrophoneAudioSource(const FOb
 {
 }
 
-void UTakeRecorderMicrophoneAudioSource::Initialize()
+void UTakeRecorderMicrophoneAudioSource::DoAudioSetup()
 {
 	UTakeRecorderMicrophoneAudioManager* AudioInputManager = GetAudioInputManager();
-	if (AudioInputManager != nullptr)
+	if (!bHaveDoneAudioSetup && AudioInputManager != nullptr)
 	{
+		AudioInputManager->EnumerateAudioDevices(true);
+	
 		TUniquePtr<TArray<bool>> ChannelsInUse = GetChannelsInUse(AudioInputManager->GetDeviceChannelCount());
 		int32 AvailableChannelNumber = INDEX_NONE;
 
@@ -102,11 +104,19 @@ void UTakeRecorderMicrophoneAudioSource::Initialize()
 		}
 
 		AudioInputManager->GetOnNotifySourcesOfDeviceChange().AddUObject(this, &UTakeRecorderMicrophoneAudioSource::OnNotifySourcesOfDeviceChange);
+
+		bHaveDoneAudioSetup = true;
 	}
+}
+
+void UTakeRecorderMicrophoneAudioSource::Initialize()
+{
+	DoAudioSetup();
 }
 
 void UTakeRecorderMicrophoneAudioSource::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
+	DoAudioSetup();
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 

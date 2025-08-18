@@ -156,11 +156,13 @@ private:
 
 	/** Evaluate our tokens and automatically create an appropriate context. */
 	UE_API bool TryEvaluateTokenString(const FString& InString, const ULevelSequence* InSequence, FString& OutString) const;
-	
-private:
 
+private:
+	void DoAudioSetup();
+		
 	// Holds the Sequencer audio track for this source
 	TWeakObjectPtr<class UMovieSceneAudioTrack> CachedAudioTrack;
+
 	// Holds the USoundWave asset for a given take
 	TWeakObjectPtr<USoundWave> RecordedSoundWave;
 	// Caches the starting timecode for this take so it can be referenced when creating USoundWave assets
@@ -168,8 +170,11 @@ private:
 
 	// The user specified directory to store recorded audio assets in
 	FDirectoryPath AudioDirectory;
-	// The name of the UsoundWave asset 
+	// The name of the UsoundWave asset
 	FString AssetFileName;
+
+	// Have we initialized our source.
+	bool bHaveDoneAudioSetup = false;
 };
 
 #undef UE_API
