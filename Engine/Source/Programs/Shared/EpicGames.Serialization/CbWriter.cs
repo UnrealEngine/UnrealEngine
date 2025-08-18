@@ -1084,6 +1084,30 @@ namespace EpicGames.Serialization
 		}
 
 		/// <summary>
+		/// Writes a named uuid/guid value
+		/// </summary>
+		/// <param name="writer">Writer for output data</param>
+		/// <param name="name">Name of the field</param>
+		/// <param name="value">Value to be written</param>
+		public static void WriteUuid(this ICbWriter writer, CbFieldName name,  Guid value)
+		{
+			Span<byte> buffer = writer.WriteField(CbFieldType.Uuid, name, 16);
+			value.TryWriteBytes(buffer, true, out _);
+		}
+
+		/// <summary>
+		/// Writes a unnamed uuid/guid value
+		/// </summary>
+		/// <param name="writer">Writer for output data</param>
+		/// <param name="value">The uuid value</param>
+		/// <exception cref="NotImplementedException"></exception>
+		public static void WriteUuidValue(this ICbWriter writer, Guid value)
+		{
+			Span<byte> buffer = writer.WriteField(CbFieldType.Uuid, default, 16);
+			value.TryWriteBytes(buffer, true, out _);
+		}
+
+		/// <summary>
 		/// Writes an external binary value into the output stream
 		/// </summary>
 		/// <param name="writer">Writer for output data</param>

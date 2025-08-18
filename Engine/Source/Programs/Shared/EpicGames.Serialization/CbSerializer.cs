@@ -226,7 +226,7 @@ namespace EpicGames.Serialization
 			return writer.ToObject();
 		}
 
-		private static void ReadJsonField(JsonElement jsonElement, string? fieldName, CbWriter writer)
+		internal static void ReadJsonField(JsonElement jsonElement, string? fieldName, CbWriter writer)
 		{
 			switch (jsonElement.ValueKind)
 			{

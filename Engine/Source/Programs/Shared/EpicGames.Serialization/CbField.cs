@@ -1318,6 +1318,12 @@ namespace EpicGames.Serialization
 				return defaultValue;
 			}
 		}
+		
+		/// <summary>
+		/// Access the field as a UUID. Returns a nil UUID on error.
+		/// </summary>
+		/// <returns>Value of the field</returns>
+		public Guid AsUuid() => AsUuid(Guid.Empty);
 
 		/// <summary>
 		/// Reads a date time as number of ticks from the stream
@@ -1883,8 +1889,17 @@ namespace EpicGames.Serialization
 						writer.WriteStringValue(field.AsHash().ToString());
 					}
 					break;
-				case CbFieldType.Uuid:
 				case CbFieldType.ObjectId:
+					if (field.HasName())
+					{
+						writer.WriteString(field.Name.Span, field.AsObjectId().ToString());
+					}
+					else
+					{
+						writer.WriteStringValue(field.AsObjectId().ToString());
+					}
+					break;
+				case CbFieldType.Uuid:
 					if (field.HasName())
 					{
 						writer.WriteString(field.Name.Span, field.AsUuid().ToString());
@@ -1928,7 +1943,11 @@ namespace EpicGames.Serialization
 		/// <inheritdoc/>
 		public override CbObject Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
 		{
-			throw new NotImplementedException();
+			CbWriter writer = new CbWriter();
+
+			JsonDocument doc = JsonDocument.ParseValue(ref reader);
+			CbJsonReader.ReadJsonField(doc.RootElement, null, writer);
+			return writer.ToObject();
 		}
 
 		/// <inheritdoc/>
@@ -2621,7 +2640,7 @@ namespace EpicGames.Serialization
 			ArrayBufferWriter<byte> buffer = new ArrayBufferWriter<byte>();
 			using (Utf8JsonWriter jsonWriter = new Utf8JsonWriter(buffer))
 			{
-				ToJson(jsonWriter);
+				ToJson(jsonWriter, JsonSerializerOptions.Default);
 			}
 			return Encoding.UTF8.GetString(buffer.WrittenMemory.Span);
 		}
@@ -2635,7 +2654,23 @@ namespace EpicGames.Serialization
 			writer.WriteStartObject();
 			foreach (CbField field in _innerField)
 			{
-				WriteField(field, writer);
+				CbFieldJsonConverter.WriteField(writer, field, JsonSerializerOptions.Default);
+			}
+			writer.WriteEndObject();
+		}
+
+		
+		/// <summary>
+		/// Write this object to JSON
+		/// </summary>
+		/// <param name="writer"></param>
+		/// <param name="options"></param>
+		public void ToJson(Utf8JsonWriter writer, JsonSerializerOptions options)
+		{
+			writer.WriteStartObject();
+			foreach (CbField field in _innerField)
+			{
+				CbFieldJsonConverter.WriteField(writer, field, options);
 			}
 			writer.WriteEndObject();
 		}
@@ -2649,162 +2684,6 @@ namespace EpicGames.Serialization
 			return CbJsonReader.FromJson(json);
 		}
 
-		/// <summary>
-		/// Write a single field to a writer
-		/// </summary>
-		/// <param name="field"></param>
-		/// <param name="writer"></param>
-		private static void WriteField(CbField field, Utf8JsonWriter writer)
-		{
-			if (field.IsObject())
-			{
-				if (field._nameLen != 0)
-				{
-					writer.WriteStartObject(field.Name.Span);
-				}
-				else
-				{
-					writer.WriteStartObject();
-				}
-
-				CbObject obj = field.AsObject();
-				foreach (CbField objField in obj._innerField)
-				{
-					WriteField(objField, writer);
-				}
-				writer.WriteEndObject();
-			}
-			else if (field.IsArray())
-			{
-				if (field._nameLen != 0)
-				{
-					writer.WriteStartArray(field.Name.Span);
-				}
-				else
-				{
-					writer.WriteStartArray();
-				}
-
-				CbArray array = field.AsArray();
-				foreach (CbField objectField in array)
-				{
-					WriteField(objectField, writer);
-				}
-				writer.WriteEndArray();
-			}
-			else if (field.IsInteger())
-			{
-				if (field.GetType() == CbFieldType.IntegerNegative)
-				{
-					if (field._nameLen != 0)
-					{
-						writer.WriteNumber(field.Name.Span, -field.AsInt64());
-					}
-					else
-					{
-						
-						writer.WriteNumberValue(-field.AsInt64());
-					}
-				}
-				else
-				{
-					if (field._nameLen != 0)
-					{
-						writer.WriteNumber(field.Name.Span, field.AsUInt64());
-					}
-					else
-					{
-						
-						writer.WriteNumberValue(field.AsUInt64());
-					}
-				}
-			}
-			else if (field.IsBool())
-			{
-				if (field._nameLen != 0)
-				{
-					writer.WriteBoolean(field.Name.Span, field.AsBool());
-				}
-				else
-				{
-						
-					writer.WriteBooleanValue(field.AsBool());
-				}
-			}
-			else if (field.IsNull())
-			{
-				if (field._nameLen != 0)
-				{
-					writer.WriteNull(field.Name.Span);
-				}
-				else
-				{
-					writer.WriteNullValue();	
-				}
-			}
-			else if (field.IsDateTime())
-			{
-				if (field._nameLen != 0)
-				{
-					writer.WriteString(field.Name.Span, field.AsDateTime());
-				}
-				else
-				{
-					writer.WriteStringValue(field.AsDateTime());
-				}
-			}
-			else if (field.IsHash())
-			{
-				ReadOnlySpan<byte> stringValue = field.AsHash().ToUtf8String().Span;
-				if (field._nameLen != 0)
-				{
-					writer.WriteString(field.Name.Span, stringValue);
-				}
-				else
-				{
-					writer.WriteStringValue(stringValue);
-				}
-			}
-			else if (field.IsString())
-			{
-				ReadOnlySpan<byte> stringValue = field.AsUtf8String().Span;
-				if (field._nameLen != 0)
-				{
-					writer.WriteString(field.Name.Span, stringValue);
-				}
-				else
-				{
-					writer.WriteStringValue(stringValue);
-				}
-			}
-			else if (field.IsObjectId())
-			{
-				ReadOnlySpan<byte> stringValue = field.AsObjectId().ToUtf8String().Span;
-				if (field._nameLen != 0)
-				{
-					writer.WriteString(field.Name.Span, stringValue);
-				}
-				else
-				{
-					writer.WriteStringValue(stringValue);
-				}
-			}
-			else if (field.IsFloat())
-			{
-				if (field._nameLen != 0)
-				{
-					writer.WriteNumber(field.Name.Span, field.AsDouble());
-				}
-				else
-				{
-					writer.WriteNumberValue(field.AsDouble());
-				}
-			}
-			else
-			{
-				throw new NotImplementedException($"Unhandled type {field.GetType()} when attempting to convert to json");
-			}
-		}
 		#endregion
 	}
 

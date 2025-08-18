@@ -9,6 +9,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Mime;
+using System.Text.Json;
 using System.Threading.Tasks;
 using EpicGames.AspNet;
 using EpicGames.Core;
@@ -222,6 +223,7 @@ namespace Jupiter.FunctionalTests.Builds
 				writer.WriteString("platform", "windows");
 				writer.WriteDateTime("createdAt", baseline);
 				writer.WriteString("name", "search-build-0");
+				writer.WriteObjectId("job", CbObjectId.Parse("734ca7ddad854e5fb837d57e433870a3"));
 
 				writer.EndObject();
 				return (CbObjectId.Parse("0e29888300000001f13983ed"), writer.ToObject());
@@ -237,6 +239,7 @@ namespace Jupiter.FunctionalTests.Builds
 				writer.WriteString("platform", "windows");
 				writer.WriteDateTime("createdAt", baseline.AddHours(1.1));
 				writer.WriteString("name", "search-build-1");
+				writer.WriteObjectId("job", CbObjectId.Parse("371a140e631b4d90acf730fcdc0479a5"));
 
 				writer.EndObject();
 				return (CbObjectId.Parse("0e29888900000002f13983ed"), writer.ToObject());
@@ -251,6 +254,7 @@ namespace Jupiter.FunctionalTests.Builds
 				writer.WriteString("platform", "windows");
 				writer.WriteDateTime("createdAt", baseline.AddHours(2.1));
 				writer.WriteString("name", "search-build-2");
+				writer.WriteObjectId("job", CbObjectId.Parse("d9191c47b25c436da836d6476af237ec"));
 
 				writer.EndObject();
 				return (CbObjectId.Parse("0e29888b00000003f13983ed"), writer.ToObject());
@@ -265,6 +269,7 @@ namespace Jupiter.FunctionalTests.Builds
 				writer.WriteString("platform", "windows");
 				writer.WriteDateTime("createdAt", baseline.AddHours(3.1));
 				writer.WriteString("name", "search-build-3");
+				writer.WriteObjectId("job", CbObjectId.Parse("f760a55600d04add9ca12c2b5490474c"));
 
 				writer.EndObject();
 				return (CbObjectId.Parse("0e29888c00000004f13983ed"), writer.ToObject());
@@ -280,6 +285,7 @@ namespace Jupiter.FunctionalTests.Builds
 				writer.WriteString("platform", "windows");
 				writer.WriteDateTime("createdAt", baseline.AddHours(4.1));
 				writer.WriteString("name", "search-build-4");
+				writer.WriteObjectId("job", CbObjectId.Parse("e497bdc2d10f4309804f620fbd2e02e7"));
 
 				writer.EndObject();
 				return (CbObjectId.Parse("0e29888e00000005f13983ed"), writer.ToObject());
@@ -294,6 +300,7 @@ namespace Jupiter.FunctionalTests.Builds
 				writer.WriteString("platform", "linux");
 				writer.WriteDateTime("createdAt", baseline.AddHours(5.1));
 				writer.WriteString("name", "search-build-5");
+				writer.WriteObjectId("job", CbObjectId.Parse("d64ec2ee878f4b898f7ec91f81f13c36"));
 
 				writer.EndObject();
 				return (CbObjectId.Parse("0e29889000000006f13983ed"), writer.ToObject());
@@ -1907,9 +1914,86 @@ namespace Jupiter.FunctionalTests.Builds
 				Assert.AreEqual(1, searchResult.Results.Count);
 
 				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
+
+				CbObject metadata = searchResult.Results[0].Metadata;
+				// verify that the metadata fields are present
+				Assert.AreNotEqual(CbField.Empty, metadata["job"]);
+				Assert.AreNotEqual(CbField.Empty, metadata["changelist"]);
+				Assert.AreNotEqual(CbField.Empty, metadata["platform"]);
+				Assert.AreNotEqual(CbField.Empty, metadata["createdAt"]);
+				Assert.AreNotEqual(CbField.Empty, metadata["name"]);
+
+				Assert.AreEqual(CbObjectId.Parse("d64ec2ee878f4b898f7ec91f81f13c36"), metadata["job"].AsObjectId());
+				Assert.AreEqual(40091060, metadata["changelist"].AsInt32());
+				Assert.AreEqual("linux", metadata["platform"].AsString());
+				Assert.AreEqual("search-build-5", metadata["name"].AsString());
 			}
 
 			// Search with empty body as CB result, will find everything
+			{
+				using StringContent content = new StringContent("{}");
+				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+
+				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
+				// we will find all builds which depending on which tests have been run in which order can vary a bit. Just make sure there were some builds found so that the type could be serialized
+				Assert.AreNotEqual(0, searchResult.Results.Count);
+			}
+		}
+		
+		private static readonly JsonSerializerOptions DefaultSerializerSettings = ConfigureJsonOptions();
+
+		private static JsonSerializerOptions ConfigureJsonOptions()
+		{
+			JsonSerializerOptions options = new JsonSerializerOptions();
+			BaseStartup.ConfigureJsonOptions(options);
+			return options;
+		}
+
+		/// <summary>
+		/// given a couple of builds do searches for them using the search endpoint that does not include the bucket and read back responses as json
+		/// </summary>
+		/// <returns></returns>
+		[TestMethod]
+		public async Task SearchBuildNoBucketJsonResponseAsync()
+		{
+			// Wildcard Equals search for a build id
+			{
+				using StringContent content = new StringContent($"{{ \"bucketRegex\":\".*\", \"query\": {{ \"buildId\": {{ \"$eq\": \"{_searchBuild5Id.ToString()}\" }}}}}}");
+				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+
+				string s = await result.Content.ReadAsStringAsync();
+				SearchResult searchResult = JsonSerializer.Deserialize<SearchResult>(s, DefaultSerializerSettings)!;
+				Assert.AreEqual(1, searchResult.Results.Count);
+
+				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
+
+				CbObject metadata = searchResult.Results[0].Metadata;
+				// verify that the metadata fields are present
+				Assert.AreNotEqual(CbField.Empty, metadata["job"]);
+				Assert.AreNotEqual(CbField.Empty, metadata["changelist"]);
+				Assert.AreNotEqual(CbField.Empty, metadata["platform"]);
+				Assert.AreNotEqual(CbField.Empty, metadata["createdAt"]);
+				Assert.AreNotEqual(CbField.Empty, metadata["name"]);
+
+				Assert.AreEqual(CbObjectId.Parse("d64ec2ee878f4b898f7ec91f81f13c36"), metadata["job"].AsObjectId());
+
+				// integer conversion also loses type and becomes float (due to json number being float)
+				Assert.AreEqual(40091060d, metadata["changelist"].AsDouble());
+				Assert.AreEqual("linux", metadata["platform"].AsString());
+				Assert.AreEqual("search-build-5", metadata["name"].AsString());
+			}
+
+			// Search with empty body, will find everything
 			{
 				using StringContent content = new StringContent("{}");
 				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
@@ -2775,6 +2859,19 @@ namespace Jupiter.FunctionalTests.Builds
 				Assert.AreEqual(1, searchResult.Results.Count);
 
 				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
+
+				CbObject metadata = searchResult.Results[0].Metadata;
+				// verify that the metadata fields are present
+				Assert.AreNotEqual(CbField.Empty, metadata["job"]);
+				Assert.AreNotEqual(CbField.Empty, metadata["changelist"]);
+				Assert.AreNotEqual(CbField.Empty, metadata["platform"]);
+				Assert.AreNotEqual(CbField.Empty, metadata["createdAt"]);
+				Assert.AreNotEqual(CbField.Empty, metadata["name"]);
+
+				Assert.AreEqual(CbObjectId.Parse("d64ec2ee878f4b898f7ec91f81f13c36"), metadata["job"].AsObjectId());
+				Assert.AreEqual(40091060, metadata["changelist"].AsInt32());
+				Assert.AreEqual("linux", metadata["platform"].AsString());
+				Assert.AreEqual("search-build-5", metadata["name"].AsString());
 			}
 		}
 
