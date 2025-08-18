@@ -150,8 +150,8 @@ namespace NiagaraRendererNaniteLocal
 					);
 					ProxyData.PrevInstanceToPrimitiveRelative[NumInstances] = MakePreviousTransform(
 						PreviousPositionReader.GetSafe(iInstance, DefaultPreviousPosition),
-						PreviousRotationReader.GetSafe(iInstance, DefaultPreviousRotation),
-						PreviousScaleReader.GetSafe(iInstance, DefaultPreviousScale)
+						PreviousRotationReader.GetSafe(iInstance, DefaultPreviousRotation) * MeshRotation,
+						PreviousScaleReader.GetSafe(iInstance, DefaultPreviousScale) * MeshScale
 					);
 
 					CopyInstancePerInstanceData(ProxyData, iInstance);
