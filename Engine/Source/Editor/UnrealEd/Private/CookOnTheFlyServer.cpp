@@ -246,7 +246,7 @@ static FAutoConsoleVariableRef CVarDisableShaderCompilationDuringCookOnTheFly(
 	TEXT("Controls whether shader compilation is disabled during cook on the fly\n"),
 	ECVF_Default);
 
-bool bAllowIncompleteShaderMapsDuringCookOnTheFly = true;
+bool bAllowIncompleteShaderMapsDuringCookOnTheFly = false;
 static FAutoConsoleVariableRef CVarAllowEmptyShaderMapsDuringCookOnTheFly(
 	TEXT("Cook.OnTheFly.AllowIncompleteShadermaps"),
 	bAllowIncompleteShaderMapsDuringCookOnTheFly,

@@ -384,6 +384,13 @@ bool FODSCManager::ShouldForceRecompileInternal(const FMaterialShaderMap* Materi
 		return ODSCMetaData == EODSCMetaDataType::IsDependentOnMaterialName;
 	}
 
+	// when running with cook on the fly there are full shader-maps built by the cooker already
+	// ODSC will only occur for this material if a shader is missing or changed
+	if (IsRunningCookOnTheFly())
+	{
+		return false;	
+	}
+
 	return true;
 #else
 	return false;
