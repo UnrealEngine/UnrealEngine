@@ -44,8 +44,6 @@ using IMetaDataDecoderOutputPtr = TSharedPtr<IMetaDataDecoderOutput, ESPMode::Th
 class ISubtitleDecoderOutput;
 using ISubtitleDecoderOutputPtr = TSharedPtr<ISubtitleDecoderOutput, ESPMode::ThreadSafe>;
 
-class FElectraRendererAudio;
-
 using namespace Electra;
 
 
