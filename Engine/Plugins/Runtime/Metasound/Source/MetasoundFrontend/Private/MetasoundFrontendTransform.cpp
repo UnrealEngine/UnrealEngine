@@ -537,7 +537,7 @@ namespace Metasound
 
 					FClassInterfaceUpdates InterfaceUpdates;
 					const bool bHasUpdated = UpdatedClasses.Contains(Class.ID);
-					const bool bCanAutoUpdate = InOutBuilderToTransform.CanAutoUpdate(Node.GetID(), InterfaceUpdates);
+					const bool bCanAutoUpdate = InOutBuilderToTransform.CanAutoUpdate(Node.GetID(), InterfaceUpdates, &PageID);
 					if (bHasUpdated || !bCanAutoUpdate)
 					{
 						return;
