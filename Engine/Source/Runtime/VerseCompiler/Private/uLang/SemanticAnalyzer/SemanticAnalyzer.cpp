@@ -1156,7 +1156,7 @@ public:
             AttributableObj.HasAttributeClass(_Program->_privateClass, *_Program) ||
             AttributableObj.HasAttributeClass(_Program->_internalClass, *_Program) ||
             AttributableObj.HasAttributeClass(_Program->_epicInternalClass, *_Program) ||
-            AttributableObj.HasAttributeClass(_Program->_scopedClass, *_Program);
+            AttributableObj.HasAttributeSubclass(_Program->_scopedClass, *_Program);
     }
     
     //-------------------------------------------------------------------------------------------------
@@ -1170,7 +1170,7 @@ public:
         const int32_t InternalCount = AttributableObj.GetAttributeClassCount(_Program->_internalClass, *_Program);
         const int32_t EpicInternalCount = AttributableObj.GetAttributeClassCount(_Program->_epicInternalClass, *_Program);
 
-        const TArray<CExpressionBase*> ScopedAttributes = AttributableObj.FindAttributeExprs(_Program->_scopedClass, *_Program);
+        const TArray<CExpressionBase*> ScopedAttributes = AttributableObj.FindAttributeSubclassExprs(_Program->_scopedClass, *_Program);
         const int32_t ScopedCount = ScopedAttributes.Num();
         
         auto GetLevelsString = [&]()

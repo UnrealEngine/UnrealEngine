@@ -190,6 +190,8 @@ public:
     }
 
     bool HasAttributeClass(const CClass* AttributeClass, const CSemanticProgram& Program) const;
+    bool HasAttributeSubclass(const CClass* AttributeClass, const CSemanticProgram& Program) const;
+
     UE_API void AddAttribute(SAttribute) const;
     TOptional<SAttribute> FindAttribute(const CClass* AttributeClass, const CSemanticProgram& Program) const;
     bool HasCyclesBroken() const;
@@ -215,6 +217,7 @@ public:
     {}
 
     using CAttributable::HasAttributeClass;
+    using CAttributable::HasAttributeSubclass;
     using CAttributable::AddAttribute;
     using CAttributable::FindAttribute;
 
@@ -360,6 +363,11 @@ ULANG_FORCEINLINE void CClass::SetRevision(SemanticRevision Revision)
 inline bool CClass::HasAttributeClass(const CClass* AttributeClass, const CSemanticProgram& Program) const
 {
     return _Definition->HasAttributeClass(AttributeClass, Program);
+}
+
+inline bool CClass::HasAttributeSubclass(const CClass* AttributeClass, const CSemanticProgram& Program) const
+{
+    return _Definition->HasAttributeSubclass(AttributeClass, Program);
 }
 
 inline void CClass::AddAttribute(SAttribute Attribute) const

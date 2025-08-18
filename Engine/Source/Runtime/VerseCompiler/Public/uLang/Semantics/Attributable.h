@@ -54,13 +54,16 @@ public:
 
     bool HasAttributes() const { return _Attributes.Num() > 0; }
     UE_API bool HasAttributeClass(const CClass* AttributeClass, const CSemanticProgram& Program) const;
+    UE_API bool HasAttributeSubclass(const CClass* AttributeClass, const CSemanticProgram& Program) const;
 
     UE_API int32_t GetAttributeClassCount(const CClass* AttributeClass, const CSemanticProgram& Program) const;
 
     UE_API TArray<const CExpressionBase*> GetAttributesWithAttribute(const CClass* AttributeClass, const CSemanticProgram& Program) const;
 
     UE_API const CExpressionBase* FindAttributeExpr(const CClass* AttributeClass, const CSemanticProgram& Program) const;
+    UE_API const CExpressionBase* FindAttributeSubclassExpr(const CClass* AttributeClass, const CSemanticProgram& Program) const;
     UE_API const TArray<CExpressionBase*> FindAttributeExprs(const CClass* AttributeClass, const CSemanticProgram& Program) const;
+    UE_API const TArray<CExpressionBase*> FindAttributeSubclassExprs(const CClass* AttributeClass, const CSemanticProgram& Program) const;
 
     UE_API TOptional<SAttribute> FindAttribute(const CClass* AttributeClass, const CSemanticProgram& Program) const;
     UE_API TArray<SAttribute> FindAttributes(const CClass* AttributeClass, const CSemanticProgram& Program) const;
@@ -100,8 +103,13 @@ public:
     UE_API bool HasAttributeFunctionHack(const CFunction* AttributeFunction, const CSemanticProgram&) const;
 
 private:
-    UE_API TOptional<int32_t> FindAttributeImpl(const CClass* AttributeClass, const CSemanticProgram& Program) const;
-    UE_API TArray<int32_t> FindAttributesImpl(const CClass* AttributeClass, const CSemanticProgram& Program) const;
+    enum class EFindAttributeMode { Exact, IncludeSubtypes };
+    template<EFindAttributeMode Mode>
+    bool IsAttributeClassImpl(const SAttribute& Attr, const CClass* AttributeClass, const CSemanticProgram& Program) const;
+    template<EFindAttributeMode Mode>
+    TOptional<int32_t> FindAttributeImpl(const CClass* AttributeClass, const CSemanticProgram& Program) const;
+    template<EFindAttributeMode Mode>
+    TArray<int32_t> FindAttributesImpl(const CClass* AttributeClass, const CSemanticProgram& Program) const;
 };
 }
 

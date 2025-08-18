@@ -91,9 +91,25 @@ bool CAttributable::HasAttributeClass(const CClass* AttributeClass, const CSeman
     return FindAttributeExpr(AttributeClass, Program) != nullptr;
 }
 
+bool CAttributable::HasAttributeSubclass(const CClass* AttributeClass, const CSemanticProgram& Program) const
+{
+    return FindAttributeSubclassExpr(AttributeClass, Program) != nullptr;
+}
+
 int32_t CAttributable::GetAttributeClassCount(const CClass* AttributeClass, const CSemanticProgram& Program) const
 {
-    return FindAttributesImpl(AttributeClass, Program).Num();
+    ULANG_ASSERTF(AttributeClass, "GetAttributeClassCount given a null attribute class");
+
+    int32_t Count = 0;
+    for (int32_t Index = 0; Index < _Attributes.Num(); ++Index)
+    {
+        if (IsAttributeClassImpl<EFindAttributeMode::Exact>(_Attributes[Index], AttributeClass, Program))
+        {
+            Count++;
+        }
+    }
+
+    return Count;
 }
 
 TArray<const CExpressionBase*> CAttributable::GetAttributesWithAttribute(const CClass* AttributeClass, const CSemanticProgram& Program) const
@@ -113,41 +129,66 @@ TArray<const CExpressionBase*> CAttributable::GetAttributesWithAttribute(const C
     return RetVal;
 }
 
+template<CAttributable::EFindAttributeMode TMode>
+bool CAttributable::IsAttributeClassImpl(const SAttribute& Attr, const CClass* AttributeClass, const CSemanticProgram& Program) const
+{
+    if (const CTypeBase* ResultType = Attr._Expression->GetResultType(Program))
+    {
+        const CClass* ClassType = nullptr;
+
+        // @HACK: SOL-972, need better (fuller) support for attribute functions/ctors
+        if (const CTypeType* typeType = ResultType->GetNormalType().AsNullable<CTypeType>())
+        {
+            if (const CTypeBase* positiveType = typeType->PositiveType())
+            {
+                ClassType = positiveType->GetNormalType().AsNullable<CClass>();
+            }
+        }
+
+        if (ClassType == nullptr)
+        {
+            ClassType = ResultType->GetNormalType().AsNullable<CClass>();
+        }
+
+        if (ClassType != nullptr)
+        {
+            if constexpr (TMode == EFindAttributeMode::Exact)
+            {
+                if (ClassType == AttributeClass)
+                {
+                    return true;
+                }
+            }
+            else if constexpr (TMode == EFindAttributeMode::IncludeSubtypes)
+            {
+                if (ClassType->IsClass(*AttributeClass))
+                {
+                    return true;
+                }
+            }
+        }
+    }
+
+    return false;
+}
+
+template<CAttributable::EFindAttributeMode TMode>
 TOptional<int32_t> CAttributable::FindAttributeImpl(const CClass* AttributeClass, const CSemanticProgram& Program) const
 {
     ULANG_ASSERTF(AttributeClass, "FindAttribute given a null attribute class");
 
     for (int32_t Index = 0; Index < _Attributes.Num(); ++Index)
     {
-        const SAttribute& Attr = _Attributes[Index];
-        if (const CTypeBase* ResultType = Attr._Expression->GetResultType(Program))
+        if (IsAttributeClassImpl<TMode>(_Attributes[Index], AttributeClass, Program))
         {
-            const CClass* ClassType = nullptr;
-
-            // @HACK: SOL-972, need better (fuller) support for attribute functions/ctors
-            if (const CTypeType* TypeType = ResultType->GetNormalType().AsNullable<CTypeType>())
-            {
-                if (const CTypeBase* PositiveType = TypeType->PositiveType())
-                {
-                    ClassType = PositiveType->GetNormalType().AsNullable<CClass>();
-                }
-            }
-
-            if (ClassType == nullptr)
-            {
-                ClassType = ResultType->GetNormalType().AsNullable<CClass>();
-            }
-
-            if (ClassType != nullptr && ClassType->IsClass(*AttributeClass))
-            {
-                return Index;
-            }
+            return Index;
         }
     }
 
-    return { };
+    return {};
 }
 
+template<CAttributable::EFindAttributeMode TMode>
 TArray<int32_t> CAttributable::FindAttributesImpl(const CClass* AttributeClass, const CSemanticProgram& Program) const
 {
     ULANG_ASSERTF(AttributeClass, "FindAttribute given a null attribute class");
@@ -156,32 +197,9 @@ TArray<int32_t> CAttributable::FindAttributesImpl(const CClass* AttributeClass, 
 
     for (int32_t Index = 0; Index < _Attributes.Num(); ++Index)
     {
-        const SAttribute& Attr = _Attributes[Index];
-        if (const CTypeBase* ResultType = Attr._Expression->GetResultType(Program))
+        if (IsAttributeClassImpl<TMode>(_Attributes[Index], AttributeClass, Program))
         {
-            const CClass* ClassType = nullptr;
-
-            // @HACK: SOL-972, need better (fuller) support for attribute functions/ctors
-            if (const CTypeType* typeType = ResultType->GetNormalType().AsNullable<CTypeType>())
-            {
-                if (const CTypeBase* positiveType = typeType->PositiveType())
-                {
-                    ClassType = positiveType->GetNormalType().AsNullable<CClass>();
-                }
-            }
-
-            if (ClassType == nullptr)
-            {
-                ClassType = ResultType->GetNormalType().AsNullable<CClass>();
-            }
-
-            if (ClassType != nullptr)
-            {
-                if (ClassType->IsClass(*AttributeClass))
-                {
-                    RetVal.Add(Index);
-                }
-            }
+            RetVal.Add(Index);
         }
     }
 
@@ -190,14 +208,16 @@ TArray<int32_t> CAttributable::FindAttributesImpl(const CClass* AttributeClass, 
 
 TOptional<SAttribute> CAttributable::FindAttribute(const CClass* AttributeClass, const CSemanticProgram& Program) const
 {
-    TOptional<int32_t> Index = FindAttributeImpl(AttributeClass, Program);
+    TOptional<int32_t> Index = FindAttributeImpl<EFindAttributeMode::Exact>(AttributeClass, Program);
     return Index ? _Attributes[*Index] : TOptional<SAttribute>{ };
 }
 
 TArray<SAttribute> CAttributable::FindAttributes(const CClass* AttributeClass, const CSemanticProgram& Program) const
 {
+    TArray<int32_t> Indices = FindAttributesImpl<EFindAttributeMode::Exact>(AttributeClass, Program);
+
     TArray<SAttribute> RetVal;
-    TArray<int32_t> Indices = FindAttributesImpl(AttributeClass, Program);
+    RetVal.Reserve(Indices.Num());
 
     for (int32_t Index : Indices)
     {
@@ -209,18 +229,37 @@ TArray<SAttribute> CAttributable::FindAttributes(const CClass* AttributeClass, c
 
 const CExpressionBase* CAttributable::FindAttributeExpr(const CClass* AttributeClass, const CSemanticProgram& Program) const
 {
-    if (TOptional<SAttribute> Attr = FindAttribute(AttributeClass, Program))
-    {
-        return Attr->_Expression;
-    }
+    TOptional<int32_t> Index = FindAttributeImpl<EFindAttributeMode::Exact>(AttributeClass, Program);
+    return Index ? _Attributes[*Index]._Expression.Get() : nullptr;
+}
 
-    return nullptr;
+const CExpressionBase* CAttributable::FindAttributeSubclassExpr(const CClass* AttributeClass, const CSemanticProgram& Program) const
+{
+    TOptional<int32_t> Index = FindAttributeImpl<EFindAttributeMode::IncludeSubtypes>(AttributeClass, Program);
+    return Index ? _Attributes[*Index]._Expression.Get() : nullptr;
 }
 
 const TArray<CExpressionBase*> CAttributable::FindAttributeExprs(const CClass* AttributeClass, const CSemanticProgram& Program) const
 {
+    TArray<int32_t> Indices = FindAttributesImpl<EFindAttributeMode::Exact>(AttributeClass, Program);
+
     TArray<CExpressionBase*> RetVal;
-    TArray<int32_t> Indices = FindAttributesImpl(AttributeClass, Program);
+    RetVal.Reserve(Indices.Num());
+
+    for (int32_t Index : Indices)
+    {
+        RetVal.Add(_Attributes[Index]._Expression);
+    }
+
+    return RetVal;
+}
+
+const TArray<CExpressionBase*> CAttributable::FindAttributeSubclassExprs(const CClass* AttributeClass, const CSemanticProgram& Program) const
+{
+    TArray<int32_t> Indices = FindAttributesImpl<EFindAttributeMode::IncludeSubtypes>(AttributeClass, Program);
+
+    TArray<CExpressionBase*> RetVal;
+    RetVal.Reserve(Indices.Num());
 
     for (int32_t Index : Indices)
     {
@@ -243,7 +282,7 @@ void CAttributable::AddAttribute(SAttribute Attribute)
 
 void CAttributable::RemoveAttributeClass(const CClass* AttributeClass, const CSemanticProgram& Program)
 {
-    if (TOptional<int32_t> Index = FindAttributeImpl(AttributeClass, Program))
+    if (TOptional<int32_t> Index = FindAttributeImpl<EFindAttributeMode::IncludeSubtypes>(AttributeClass, Program))
     {
         _Attributes.RemoveAt(*Index);
     }
@@ -253,9 +292,6 @@ void CAttributable::RemoveAttributeClass(const CClass* AttributeClass, const CSe
 TOptional<CUTF8String> CAttributable::GetAttributeTextValue(const TArray<SAttribute>& Attributes, const CClass* AttributeClass, const CSemanticProgram& Program)
 {
     ULANG_ASSERTF(AttributeClass, "GetAttributeTextValue given a null attribute class");
-
-    TOptional<CUTF8String> TextValue;
-    TextValue.Reset();
 
     for (const SAttribute& Attr : Attributes)
     {
@@ -273,7 +309,8 @@ TOptional<CUTF8String> CAttributable::GetAttributeTextValue(const TArray<SAttrib
             }
         }
     }
-    return TextValue;
+
+    return {};
 }
 
 TOptional<CUTF8String> CAttributable::GetAttributeTextValue(const CClass* AttributeClass, const CSemanticProgram& Program) const
