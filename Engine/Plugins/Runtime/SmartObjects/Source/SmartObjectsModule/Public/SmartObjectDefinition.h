@@ -556,6 +556,7 @@ protected:
 #endif // WITH_EDITOR
 
 	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostLoad() override;
 
 private:
