@@ -826,7 +826,7 @@ namespace UE::Editor::DataStorage
 						this->Context.Defer().template PushCommand<FMassDeferredAddCommand>(
 							[RemovedColumns](FMassEntityManager& System)
 							{
-								if (System.IsEntityValid(RemovedColumns->Entity))
+								if (System.IsEntityValid(RemovedColumns->Entity) && System.IsEntityBuilt(RemovedColumns->Entity))
 								{
 									System.RemoveCompositionFromEntity(RemovedColumns->Entity, RemovedColumns->RemoveDescriptor);
 								}
