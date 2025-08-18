@@ -12,6 +12,7 @@ class FComputeDataProviderRenderProxy;
 struct FComputeKernelPermutationVector;
 class FRDGBuilder;
 class FRDGExternalAccessQueue;
+struct FComputeContext;
 
 /**
  * Compute Framework Data Provider.
@@ -122,13 +123,10 @@ public:
 	virtual void GetReadbackData(TArray<FReadbackData>& OutReadbackData) const {}
 
 	/** Called immediately prior to every kernel dispatch that outputs to this data. */
-	virtual void PreSubmit(FRDGBuilder& InGraphBuilder) const {}
+	virtual void PreSubmit(FComputeContext& Context) const {}
 
 	/** Called immediately after every kernel dispatch that outputs to this data. */
-	virtual void PostSubmit(FRDGBuilder& InGraphBuilder) const {}
-
-	UE_DEPRECATED(5.6, "Use PostSubmit instead.")
-	virtual void PostGraphDispatch(FRDGBuilder& GraphBuilder) const {}
+	virtual void PostSubmit(FComputeContext& Context) const {}
 
 protected:
 	/** Helper for making an FStridedView over the FDispatchData. */
@@ -137,4 +135,12 @@ protected:
 	{
 		return TStridedView<ElementType>(InDispatchData.ParameterBufferStride, (ElementType*)(InDispatchData.ParameterBuffer + InDispatchData.ParameterBufferOffset), InDispatchData.NumInvocations);
 	}
+
+public:
+	UE_DEPRECATED(5.6, "Use PostSubmit instead.")
+	virtual void PostGraphDispatch(FRDGBuilder& GraphBuilder) const {}
+	UE_DEPRECATED(5.7, "Use version that takes FComputeContext instead.")
+	COMPUTEFRAMEWORK_API virtual void PreSubmit(FRDGBuilder& InGraphBuilder) const;
+	UE_DEPRECATED(5.7, "Use version that takes FComputeContext instead.")
+	COMPUTEFRAMEWORK_API virtual void PostSubmit(FRDGBuilder& InGraphBuilder) const;
 };

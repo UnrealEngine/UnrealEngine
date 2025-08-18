@@ -4966,13 +4966,21 @@ void FSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 			}
 		}
 
-		if(Scene)
+		if (Scene)
 		{
 			for (IComputeTaskWorker* ComputeTaskWorker : Scene->ComputeTaskWorkers)
 			{
 				if (ComputeTaskWorker->HasWork(ComputeTaskExecutionGroup::BeginInitViews))
 				{
-					ComputeTaskWorker->SubmitWork(GraphBuilder, ComputeTaskExecutionGroup::BeginInitViews, FeatureLevel);
+					FComputeContext Context
+					{
+						.GraphBuilder = GraphBuilder,
+						.ExecutionGroupName = ComputeTaskExecutionGroup::BeginInitViews,
+						.FeatureLevel = FeatureLevel,
+						.Scene = Scene,
+					};
+
+					ComputeTaskWorker->SubmitWork(Context);
 				}
 			}
 		}

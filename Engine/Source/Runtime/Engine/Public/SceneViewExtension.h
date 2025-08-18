@@ -100,6 +100,15 @@ using FPostProcessingPassDelegateArray = TArray<FPostProcessingPassDelegate, Sce
 using FAfterPassCallbackDelegate = FPostProcessingPassDelegate;
 using FAfterPassCallbackDelegateArray = FPostProcessingPassDelegateArray;
 
+/** Misc flags for communicating requirements or state externally. */
+enum class ESceneViewExtensionFlags : uint32
+{
+	None = 0,
+
+	SubscribesToPostTLASBuild = 1 << 0
+};
+ENUM_CLASS_FLAGS(ESceneViewExtensionFlags);
+
 class ISceneViewExtension
 {
 public:
@@ -186,6 +195,11 @@ public:
 	virtual void PostRenderBasePassMobile_RenderThread(FRHICommandList& RHICmdList, FSceneView& InView) {}
 
 	/**
+	 * Called after all the TLAS has been built.
+	 */
+	virtual void PostTLASBuild_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView) {}
+
+	/**
 	 * Called right before Post Processing rendering begins
 	 */
 	virtual void PrePostProcessPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessingInputs& Inputs) {};
@@ -221,6 +235,11 @@ public:
 	 * Returning false disables the extension for the current frame in the given context. This will be queried each frame to determine if the extension wants to run.
 	 */
 	virtual bool IsActiveThisFrame(const FSceneViewExtensionContext& Context) const { return IsActiveThisFrame_Internal(Context); }
+
+	/**
+	 * Query any flags to communicate state or execution requirements externally.
+	 */
+	virtual ESceneViewExtensionFlags GetFlags() const { return ESceneViewExtensionFlags::None; }
 
 	///////////////////////////////////////////////////////////////////////////////////////
 	//! Deprecated APIs - These are no longer called and must be converted to restore functionality.

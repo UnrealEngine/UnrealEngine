@@ -3001,6 +3001,28 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		// End shadow and fog after base pass
 
+#if RHI_RAYTRACING
+		if (IsRayTracingEnabled(ViewFamily.GetShaderPlatform()) && GRHISupportsRayTracingShaders)
+		{
+			for (int32 ViewExt = 0; ViewExt < ViewFamily.ViewExtensions.Num(); ++ViewExt)
+			{
+				if (EnumHasAnyFlags(ViewFamily.ViewExtensions[ViewExt]->GetFlags(), ESceneViewExtensionFlags::SubscribesToPostTLASBuild))
+				{
+					if (bNeedToSetupRayTracingRenderingData)
+					{
+						SetupRayTracingRenderingData(GraphBuilder);
+						bNeedToSetupRayTracingRenderingData = false;
+					}
+
+					for (int32 ViewIndex = 0; ViewIndex < ViewFamily.Views.Num(); ++ViewIndex)
+					{
+						ViewFamily.ViewExtensions[ViewExt]->PostTLASBuild_RenderThread(GraphBuilder, Views[ViewIndex]);
+					}
+				}
+			}
+		}
+#endif // RHI_RAYTRACING
+
 		if (bNaniteEnabled)
 		{
 			// Needs doing after shadows such that the checks for shadow atlases etc work.

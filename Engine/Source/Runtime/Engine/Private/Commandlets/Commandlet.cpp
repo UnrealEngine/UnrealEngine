@@ -175,7 +175,7 @@ void CommandletHelpers::TickEngine(UWorld* InWorld, double InDeltaTime)
 			TArray<IComputeTaskWorker*> ComputeWorkers;
 			Scene->GetComputeTaskWorkers(ComputeWorkers);
 
-			ENQUEUE_RENDER_COMMAND(ComputeTaskWorker_EndOfFrameUpdate)([FeatureLevel, ComputeWorkers](FRHICommandListImmediate& RHICmdList)
+			ENQUEUE_RENDER_COMMAND(ComputeTaskWorker_EndOfFrameUpdate)([FeatureLevel, ComputeWorkers, Scene](FRHICommandListImmediate& RHICmdList)
 			{				
 				FRDGBuilder GraphBuilder(RHICmdList, FRDGEventName(TEXT("ComputeTaskWorker_EndOfFrameUpdate")));
 				
@@ -183,7 +183,15 @@ void CommandletHelpers::TickEngine(UWorld* InWorld, double InDeltaTime)
 				{
 					if (ComputeTaskWorker->HasWork(ComputeTaskExecutionGroup::EndOfFrameUpdate))
 					{
-						ComputeTaskWorker->SubmitWork(GraphBuilder, ComputeTaskExecutionGroup::EndOfFrameUpdate, FeatureLevel);
+						FComputeContext Context
+						{
+							.GraphBuilder = GraphBuilder,
+							.ExecutionGroupName = ComputeTaskExecutionGroup::EndOfFrameUpdate,
+							.FeatureLevel = FeatureLevel,
+							.Scene = Scene,
+						};
+
+						ComputeTaskWorker->SubmitWork(Context);
 					}
 				}
 

@@ -5,7 +5,18 @@
 #include "CoreMinimal.h"
 
 class FRDGBuilder;
+class FSceneInterface;
+class FSceneView;
 namespace ERHIFeatureLevel { enum Type : int; }
+
+struct FComputeContext
+{
+	FRDGBuilder& GraphBuilder;
+	FName ExecutionGroupName;
+	ERHIFeatureLevel::Type FeatureLevel = static_cast<ERHIFeatureLevel::Type>(0);
+	const FSceneInterface* Scene = nullptr;
+	const FSceneView* View = nullptr; // Null if executed outside of view rendering.
+};
 
 /** 
  * Interface for a compute task worker.
@@ -20,7 +31,10 @@ public:
 	virtual bool HasWork(FName InExecutionGroupName) const = 0;
 
 	/** Add any scheduled work to an RDGBuilder ready for execution. */
-	virtual void SubmitWork(FRDGBuilder& GraphBuilder, FName InExecutionGroupName, ERHIFeatureLevel::Type FeatureLevel) = 0;
+	virtual void SubmitWork(FComputeContext& Context) = 0;
+
+	UE_DEPRECATED(5.7, "Use version that takes FComputeContext instead")
+	ENGINE_API virtual void SubmitWork(FRDGBuilder& GraphBuilder, FName InExecutionGroupName, ERHIFeatureLevel::Type InFeatureLevel);
 };
 
 /** Core execution group names for use in IComputeTaskWorker::SubmitWork(). */
@@ -29,4 +43,5 @@ struct ComputeTaskExecutionGroup
 	static ENGINE_API FName Immediate;
 	static ENGINE_API FName EndOfFrameUpdate;
 	static ENGINE_API FName BeginInitViews;
+	static ENGINE_API FName PostTLASBuild;
 };

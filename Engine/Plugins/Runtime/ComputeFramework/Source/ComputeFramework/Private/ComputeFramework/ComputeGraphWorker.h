@@ -37,10 +37,7 @@ public:
 	bool HasWork(FName InExecutionGroupName) const override;
 
 	/** Submit enqueued compute graph work. */
-	void SubmitWork(
-		FRDGBuilder& GraphBuilder,
-		FName InExecutionGroupName,
-		ERHIFeatureLevel::Type InFeatureLevel ) override;
+	void SubmitWork(FComputeContext& Context) override;
 
 private:
 	/** Poll active readbacks and execute callbacks for ready ones. */

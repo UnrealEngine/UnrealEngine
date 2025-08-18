@@ -78,7 +78,7 @@ public:
 	bool IsValid(FValidationData const& InValidationData) const override;
 	void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData);
 	void GatherDispatchData(FDispatchData const& InDispatchData) override;
-	void PostSubmit(FRDGBuilder& InGraphBuilder) const override;
+	void PostSubmit(FComputeContext& Context) const override;
 	//~ End FComputeDataProviderRenderProxy Interface
 
 protected:

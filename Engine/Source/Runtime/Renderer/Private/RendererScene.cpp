@@ -6535,7 +6535,15 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	{
 		if (ComputeTaskWorker->HasWork(ComputeTaskExecutionGroup::EndOfFrameUpdate))
 		{
-			ComputeTaskWorker->SubmitWork(GraphBuilder, ComputeTaskExecutionGroup::EndOfFrameUpdate, FeatureLevel);
+			FComputeContext Context
+			{
+				.GraphBuilder = GraphBuilder,
+				.ExecutionGroupName = ComputeTaskExecutionGroup::EndOfFrameUpdate,
+				.FeatureLevel = FeatureLevel,
+				.Scene = this,
+			};
+
+			ComputeTaskWorker->SubmitWork(Context);
 		}
 	}
 

@@ -98,23 +98,25 @@ bool FComputeGraphTaskWorker::HasWork(FName InExecutionGroupName) const
 	return GraphInvocations != nullptr && GraphInvocations->Num();
 }
 
-void FComputeGraphTaskWorker::SubmitWork(FRDGBuilder& GraphBuilder, FName InExecutionGroupName, ERHIFeatureLevel::Type FeatureLevel)
+void FComputeGraphTaskWorker::SubmitWork(FComputeContext& Context)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeFramework::ExecuteBatches);
-	RDG_EVENT_SCOPE_STAT(GraphBuilder, ComputeFramework_ExecuteBatches, "ComputeFramework::ExecuteBatches");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, ComputeFramework_ExecuteBatches);
+	RDG_EVENT_SCOPE_STAT(Context.GraphBuilder, ComputeFramework_ExecuteBatches, "ComputeFramework::ExecuteBatches");
+	RDG_GPU_STAT_SCOPE(Context.GraphBuilder, ComputeFramework_ExecuteBatches);
+
+	FRDGBuilder& GraphBuilder = Context.GraphBuilder;
 
 	const bool bCaptureAllWork = GTriggerGPUCaptureDispatches > 0;
 	RenderCaptureInterface::FScopedCapture RenderCapture(bCaptureAllWork, GraphBuilder, TEXT("FComputeGraphTaskWorker::SubmitWork"));
 	GTriggerGPUCaptureDispatches = FMath::Max(GTriggerGPUCaptureDispatches - 1, 0);
 
 	// Currently poll readbacks once at end of frame.
-	if (InExecutionGroupName == ComputeTaskExecutionGroup::EndOfFrameUpdate)
+	if (Context.ExecutionGroupName == ComputeTaskExecutionGroup::EndOfFrameUpdate)
 	{
 		UpdateReadbacks();
 	}
 
-	TArray<FGraphInvocation> const* FoundGraphInvocations = GraphInvocationsPerGroup.Find(InExecutionGroupName);
+	TArray<FGraphInvocation> const* FoundGraphInvocations = GraphInvocationsPerGroup.Find(Context.ExecutionGroupName);
 	if (!FoundGraphInvocations || FoundGraphInvocations->Num() == 0)
 	{
 		return;
@@ -261,7 +263,7 @@ void FComputeGraphTaskWorker::SubmitWork(FRDGBuilder& GraphBuilder, FName InExec
 		{
 			if (FComputeDataProviderRenderProxy* DataProviderProxy = GraphInvocation.DataProviderRenderProxies[DataProviderIndex])
 			{
-				DataProviderProxy->PreSubmit(GraphBuilder);
+				DataProviderProxy->PreSubmit(Context);
 			}
 		}
 
@@ -337,7 +339,7 @@ void FComputeGraphTaskWorker::SubmitWork(FRDGBuilder& GraphBuilder, FName InExec
 		{
 			if (FComputeDataProviderRenderProxy* DataProviderProxy = GraphInvocation.DataProviderRenderProxies[DataProviderIndex])
 			{
-				DataProviderProxy->PostSubmit(GraphBuilder);
+				DataProviderProxy->PostSubmit(Context);
 			}
 		}
 
@@ -375,9 +377,9 @@ void FComputeGraphTaskWorker::SubmitWork(FRDGBuilder& GraphBuilder, FName InExec
 
 	// Release any graph resources at the end of graph execution.
 	GraphBuilder.AddPostExecuteCallback(
-		[this, InExecutionGroupName]
+		[this, ExecutionGroupName=Context.ExecutionGroupName]
 		{
-			GraphInvocationsPerGroup.FindChecked(InExecutionGroupName).Reset();
+			GraphInvocationsPerGroup.FindChecked(ExecutionGroupName).Reset();
 		});
 }
 

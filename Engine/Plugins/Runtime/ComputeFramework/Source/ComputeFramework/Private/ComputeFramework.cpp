@@ -89,10 +89,20 @@ namespace ComputeFramework
 			UE::RenderCommandPipe::FSyncScope SyncScope({ &UE::RenderCommandPipe::SkeletalMesh });
 
 			ENQUEUE_RENDER_COMMAND(ComputeFrameworkFlushCommand)(
-				[ComputeGraphWorker, InExecutionGroupName](FRHICommandListImmediate& RHICmdList)
+				[ComputeGraphWorker, InExecutionGroupName, InScene](FRHICommandListImmediate& RHICmdList)
 				{
 					FRDGBuilder GraphBuilder(RHICmdList);
-					ComputeGraphWorker->SubmitWork(GraphBuilder, InExecutionGroupName, GMaxRHIFeatureLevel);
+
+					FComputeContext Context
+					{
+						.GraphBuilder = GraphBuilder,
+						.ExecutionGroupName = InExecutionGroupName,
+						.FeatureLevel = GMaxRHIFeatureLevel,
+						.Scene = InScene,
+					};
+
+					ComputeGraphWorker->SubmitWork(Context);
+
 					GraphBuilder.Execute();
 				});
 		}

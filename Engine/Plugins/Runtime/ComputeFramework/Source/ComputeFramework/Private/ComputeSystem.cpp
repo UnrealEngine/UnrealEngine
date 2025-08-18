@@ -3,12 +3,18 @@
 #include "ComputeFramework/ComputeSystem.h"
 
 #include "ComputeFramework/ComputeGraphWorker.h"
+#include "ComputeFramework/ComputeViewExtension.h"
 
 void FComputeFrameworkSystem::CreateWorkers(FSceneInterface const* InScene, TArray<IComputeTaskWorker*>& OutWorkers)
 {
 	FComputeGraphTaskWorker* ComputeWorker = new FComputeGraphTaskWorker();
 	ComputeWorkers.Add(InScene, ComputeWorker);
 	OutWorkers.Add(ComputeWorker);
+
+	if (UWorld* World = InScene->GetWorld())
+	{
+		ViewExtension = FSceneViewExtensions::NewExtension<FComputeViewExtension>(World);
+	}
 }
 
 void FComputeFrameworkSystem::DestroyWorkers(FSceneInterface const* InScene, TArray<IComputeTaskWorker*>& InOutWorkers)
@@ -24,6 +30,8 @@ void FComputeFrameworkSystem::DestroyWorkers(FSceneInterface const* InScene, TAr
 
 		ComputeWorkers.Remove(InScene);
 	}
+
+	ViewExtension.Reset();
 }
 
 FComputeGraphTaskWorker* FComputeFrameworkSystem::GetComputeWorker(FSceneInterface const* InScene) const

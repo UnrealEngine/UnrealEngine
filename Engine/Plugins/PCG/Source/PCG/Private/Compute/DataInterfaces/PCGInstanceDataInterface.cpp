@@ -9,6 +9,7 @@
 #include "Compute/PCGComputeKernel.h"
 #include "Compute/PCGDataBinding.h"
 
+#include "ComputeWorkerInterface.h"
 #include "GlobalRenderResources.h"
 #include "GlobalShader.h"
 #include "GPUSceneWriter.h"
@@ -289,7 +290,7 @@ void FPCGInstanceDataProviderProxy::GatherDispatchData(FDispatchData const& InDi
 	}
 }
 
-void FPCGInstanceDataProviderProxy::PostSubmit(FRDGBuilder& InGraphBuilder) const
+void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGInstanceDataProviderProxy::PostSubmit);
 
@@ -298,9 +299,9 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FRDGBuilder& InGraphBuilder) cons
 		return;
 	}
 
-	const TRefCountPtr<FRDGPooledBuffer> InstanceDataExported = InGraphBuilder.ConvertToExternalBuffer(InstanceData);
-	const TRefCountPtr<FRDGPooledBuffer> InstanceCustomFloatDataExported = InGraphBuilder.ConvertToExternalBuffer(InstanceCustomFloatData);
-	const TRefCountPtr<FRDGPooledBuffer> WriteCountersExported = InGraphBuilder.ConvertToExternalBuffer(WriteCounters);
+	const TRefCountPtr<FRDGPooledBuffer> InstanceDataExported = Context.GraphBuilder.ConvertToExternalBuffer(InstanceData);
+	const TRefCountPtr<FRDGPooledBuffer> InstanceCustomFloatDataExported = Context.GraphBuilder.ConvertToExternalBuffer(InstanceCustomFloatData);
+	const TRefCountPtr<FRDGPooledBuffer> WriteCountersExported = Context.GraphBuilder.ConvertToExternalBuffer(WriteCounters);
 	
 	FTSTicker::GetCoreTicker().AddTicker(TEXT("ApplyPrimitiveSceneUpdates"), 0.0f, [DataProviderWeak=DataProvider, DataProviderGeneration=DataProviderGeneration, InstanceDataExported, InstanceCustomFloatDataExported, WriteCountersExported](float)
 	{
