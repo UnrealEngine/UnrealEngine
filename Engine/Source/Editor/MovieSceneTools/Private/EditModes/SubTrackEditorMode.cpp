@@ -51,12 +51,20 @@ bool FSubTrackEditorMode::InputDelta(FEditorViewportClient* InViewportClient, FV
 	const bool bCtrlDown = InViewport->KeyState(EKeys::LeftControl) || InViewport->KeyState(EKeys::RightControl);
 	const bool bShiftDown = InViewport->KeyState(EKeys::LeftShift) || InViewport->KeyState(EKeys::RightShift);
 	const bool bAltDown = InViewport->KeyState(EKeys::LeftAlt) || InViewport->KeyState(EKeys::RightAlt);
-	const bool bMouseButtonDown = InViewport->KeyState(EKeys::LeftMouseButton);
+	const bool bLeftMouseButtonDown = InViewport->KeyState(EKeys::LeftMouseButton);
+	const bool bMiddleMouseButtonDown = InViewport->KeyState(EKeys::MiddleMouseButton);
 	const bool bAnyModifiers = bAltDown || bCtrlDown || bShiftDown;
 	
 	const EAxisList::Type CurrentAxis = InViewportClient->GetCurrentWidgetAxis();
 
-	if(bMouseButtonDown && !bAnyModifiers && CurrentAxis != EAxisList::None)
+	const bool bIndirectManipulate = bMiddleMouseButtonDown && CurrentAxis != EAxisList::None;
+	const bool bAxisManipulate = bCtrlDown && bLeftMouseButtonDown && CurrentAxis != EAxisList::None;
+	const bool bDoManipulate = 
+		(bLeftMouseButtonDown && !bAnyModifiers && CurrentAxis != EAxisList::None) ||
+		bIndirectManipulate ||
+		bAxisManipulate;
+
+	if(bDoManipulate)
 	{
 		const FTransform TransformOriginFocusedSequence = GetTransformOriginForSequence(GetFocusedSequenceID());
 
