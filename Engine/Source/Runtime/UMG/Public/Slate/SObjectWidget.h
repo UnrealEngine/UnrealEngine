@@ -29,6 +29,7 @@ template< typename ObjectType > class TAttribute;
  */
 class SObjectWidget : public SCompoundWidget, public FGCObject
 {
+	SLATE_DECLARE_WIDGET_API(SObjectWidget, SCompoundWidget, UMG_API)
 	SLATE_BEGIN_ARGS(SObjectWidget)
 	{
 		_Visibility = EVisibility::SelfHitTestInvisible;

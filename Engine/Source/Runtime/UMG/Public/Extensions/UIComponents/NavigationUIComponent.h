@@ -9,13 +9,13 @@
 
 #include "NavigationUIComponent.generated.h"
 
-class UUserWidget;
+class UWidget;
 
 /**
 * If Entered, Other Widget is the Widget Navigated From 
 * If Exited , Other Widget is the Widget Navigated To
 */
-DECLARE_DYNAMIC_DELEGATE_ThreeParams(FOnNavigationTransition, EUINavigation, Type, UUserWidget*, OldFocusedWidget, UUserWidget*, NewFocusedWidget);
+DECLARE_DYNAMIC_DELEGATE_ThreeParams(FOnNavigationTransition, EUINavigation, Type, UWidget*, OldFocusedWidget, UWidget*, NewFocusedWidget);
 
 UCLASS(BlueprintType, Experimental)
 class UNavigationUIComponent : public UUIComponent

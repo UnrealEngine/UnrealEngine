@@ -43,6 +43,7 @@ class UWidgetAnimation;
 class UWidgetBlueprintGeneratedClass;
 class UWidgetTree;
 class UNamedSlot;
+class UUserWidget;
 class UUserWidgetExtension;
 
 /** Describes overall action driving this animation transition. */
@@ -264,6 +265,9 @@ class UUserWidgetFunctionLibrary : public UBlueprintFunctionLibrary
 public:
 	UFUNCTION(BlueprintPure, Category = "UMG", meta = (BlueprintAutocast, DeprecatedFunction, DeprecatedMessage="UMGSequencePlayer is deprecated, please use FWidgetAnimationState"))
 	static UUMGSequencePlayer* Conv_UMGSequencePlayer(const FWidgetAnimationHandle& WidgetAnimationHandle);
+
+	UFUNCTION(BlueprintPure, Category = "UMG")
+	static UUserWidget* GetOuterUserWidget(const UWidget* Widget);
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnConstructEvent);

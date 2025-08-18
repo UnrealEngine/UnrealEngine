@@ -8,46 +8,57 @@
 #include "Slate/SObjectWidget.h"
 #include "Types/ReflectionMetadata.h"
 
-namespace UE::NavigationUIComponent::Private
+namespace UIComponent::Private
 {
-	UUserWidget* FindUserWidget(TWeakPtr<SWidget> Widget)
+UUserWidget* FindNearestUserWidget(TWeakPtr<SWidget> Widget)
+{
+	TSharedPtr<SWidget> PinnedWidget = Widget.Pin();
+	while (PinnedWidget.IsValid())
 	{
-		// Find the outer user widget that contains this widget. 
-		while(Widget.IsValid())
+		if (PinnedWidget->GetWidgetClass().GetWidgetType() == SObjectWidget::StaticWidgetClass().GetWidgetType())
 		{
-			TSharedPtr<SWidget> PinnedWidget = Widget.Pin();
-			if (PinnedWidget->GetWidgetClass().GetWidgetType() == SObjectWidget::StaticWidgetClass().GetWidgetType())
-			{
-				TSharedPtr<SObjectWidget> ObjectWidget = StaticCastSharedPtr<SObjectWidget>(PinnedWidget);
-				return ObjectWidget->GetWidgetObject();
-			}
-		
-			Widget = PinnedWidget->GetParentWidget();
+			return StaticCastSharedPtr<SObjectWidget>(PinnedWidget)->GetWidgetObject();
 		}
+		PinnedWidget = PinnedWidget->GetParentWidget();
+	}
+	return nullptr;
+}
+
+UWidget* FindUMGWidget(TWeakPtr<SWidget> Widget)
+{
+	UUserWidget* OwningUserWidget = FindNearestUserWidget(Widget);
+	if (OwningUserWidget == nullptr || OwningUserWidget->WidgetTree == nullptr)
+	{
 		return nullptr;
 	}
 
-	TSharedPtr<SWidget> GetNavigationWidget(TSharedPtr<SWidget> Widget)
-	{
-		// Special condition, get internal SWidget that will be focused/navigated. 
-		// Otherwise, the outer SObject Widget will report that it is focusable, although the native widget is being focus
-		if (Widget->GetType() == FName(TEXT("SObjectWidget")))
-		{
-			TSharedPtr<SObjectWidget> ObjectWidget = StaticCastSharedPtr<SObjectWidget>(Widget);
-			if (UUserWidget* UserWidget = ObjectWidget->GetWidgetObject())
-			{
-				Widget = UserWidget->GetCachedWidget().ToSharedRef();
+	UWidget* NearestUMGWidget = nullptr;
+	int32 NearestUMGWidgetDistance = INT32_MAX;
 
-				TObjectPtr<UWidgetTree> WidgetTree = (UserWidget != nullptr) ? UserWidget->WidgetTree : nullptr;
-				if(TObjectPtr<UWidget> RootWidget = (WidgetTree != nullptr) ? WidgetTree->RootWidget : nullptr)
+	OwningUserWidget->WidgetTree->ForEachWidgetUntil([Widget, &NearestUMGWidget](UWidget* UMGWidget) {
+		if (NearestUMGWidget == nullptr)
+		{
+			NearestUMGWidget = UMGWidget;
+		}
+		else
+		{
+			TSharedPtr<SWidget> PinnedWidget = Widget.Pin();
+			while (PinnedWidget.IsValid())
+			{
+				if (UMGWidget->GetCachedWidget() == PinnedWidget)
 				{
-					Widget = RootWidget->GetCachedWidget().ToSharedRef();
+					NearestUMGWidget = UMGWidget;
+					return false;
 				}
+				PinnedWidget = PinnedWidget->GetParentWidget();
 			}
 		}
+		// Stop searching when slate widget is found
+		return UMGWidget->GetCachedWidget() != Widget;
+	});
 
-		return Widget;
-	}
+	return NearestUMGWidget;
+}
 }
 
 void UNavigationUIComponent::OnConstruct()
@@ -78,10 +89,7 @@ void UNavigationUIComponent::OnConstruct()
 	NavigationTransitionMetadata = MakeShared<FNavigationTransitionMetadata>();
 	NavigationTransitionMetadata->OnNavigationTransition.BindUObject(this, &UNavigationUIComponent::HandleNavigationTransition);
 
-	if (TSharedPtr<SWidget> NavigationWidget = UE::NavigationUIComponent::Private::GetNavigationWidget(Content))
-	{
-		NavigationWidget->AddMetadata(NavigationTransitionMetadata.ToSharedRef());
-	}
+	Content->AddMetadata(NavigationTransitionMetadata.ToSharedRef());
 }
 
 void UNavigationUIComponent::OnDestruct()
@@ -93,20 +101,20 @@ void UNavigationUIComponent::OnDestruct()
 void UNavigationUIComponent::HandleNavigationTransition(const FNavigationTransition& NavigationTransition)
 {
 	// Forward slate navigation transition to user provided functions via component delegates
-
-	UUserWidget* OldFocusedWidgetObject = UE::NavigationUIComponent::Private::FindUserWidget(NavigationTransition.OldFocusedWidget);
-	UUserWidget* NewFocusedWidgetObject = UE::NavigationUIComponent::Private::FindUserWidget(NavigationTransition.NewFocusedWidget);
+	
+	UWidget* OldUMGWidget = UIComponent::Private::FindUMGWidget(NavigationTransition.OldFocusedWidget);
+	UWidget* NewUMGWidget = UIComponent::Private::FindUMGWidget(NavigationTransition.NewFocusedWidget);
 
 	switch (NavigationTransition.Direction)
 	{
 		case ENavigationTransitionDirection::Incoming:
 		{
-			OnNavigationEnteredDelegate.ExecuteIfBound(NavigationTransition.Type, OldFocusedWidgetObject, NewFocusedWidgetObject);
+			OnNavigationEnteredDelegate.ExecuteIfBound(NavigationTransition.Type, OldUMGWidget, NewUMGWidget);
 			break;
 		}
 		case ENavigationTransitionDirection::Outgoing:
 		{
-			OnNavigationExitedDelegate.ExecuteIfBound(NavigationTransition.Type, OldFocusedWidgetObject, NewFocusedWidgetObject);
+			OnNavigationExitedDelegate.ExecuteIfBound(NavigationTransition.Type, OldUMGWidget, NewUMGWidget);
 			break;
 		}
 	}

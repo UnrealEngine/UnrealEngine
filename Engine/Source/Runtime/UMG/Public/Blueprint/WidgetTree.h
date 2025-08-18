@@ -86,6 +86,17 @@ public:
 	 */
 	static UMG_API void ForWidgetAndChildren(UWidget* Widget, TFunctionRef<void(UWidget*)> Predicate);
 
+	/**
+	 * Iterates widgets according to ForEachWidget until Predicate returns false.
+	 */
+	void ForEachWidgetUntil(TFunctionRef<bool(UWidget*)> Predicate) const;
+
+	/**
+	 * Iterates widgets according to ForWidgetAndChildren until Predicate returns false.
+	 */
+	static UMG_API bool ForEachWidgetAndChildrenUntil(UWidget* Widget, TFunctionRef<bool(UWidget*)> Predicate);
+
+
 	/** Constructs the widget, and adds it to the tree. */
 	template <typename WidgetT>
 	[[nodiscard]] inline WidgetT* ConstructWidget(TSubclassOf<WidgetT> WidgetClass = WidgetT::StaticClass(), FName WidgetName = NAME_None)

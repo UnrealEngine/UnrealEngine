@@ -79,6 +79,11 @@ UUMGSequencePlayer* UUserWidgetFunctionLibrary::Conv_UMGSequencePlayer(const FWi
 	return WidgetAnimationHandle.GetSequencePlayer();
 }
 
+UUserWidget* UUserWidgetFunctionLibrary::GetOuterUserWidget(const UWidget* Widget)
+{
+	return Widget != nullptr? Widget->GetTypedOuter<UUserWidget>() : nullptr;
+}
+
 /////////////////////////////////////////////////////
 // UUserWidget
 UUserWidget::UUserWidget(const FObjectInitializer& ObjectInitializer)
