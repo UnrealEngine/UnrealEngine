@@ -12,10 +12,12 @@ namespace UE::SequenceNavigator
 /**
  * Item in Navigation Tool representing a Motion Design Sequence.
  */
-class FNavigationToolAvaSequence : public FNavigationToolSequence
+class FNavigationToolAvaSequence
+	: public FNavigationToolSequence
 {
 public:
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(FNavigationToolAvaSequence)
+	UE_SEQUENCER_DECLARE_CASTABLE(FNavigationToolAvaSequence
+		, FNavigationToolSequence)
 
 	FNavigationToolAvaSequence(INavigationTool& InTool
 		, const FNavigationToolViewModelPtr& InParentItem

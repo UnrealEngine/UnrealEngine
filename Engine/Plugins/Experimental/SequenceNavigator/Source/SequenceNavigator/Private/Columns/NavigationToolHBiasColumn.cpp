@@ -2,9 +2,9 @@
 
 #include "Columns/NavigationToolHBiasColumn.h"
 #include "INavigationToolView.h"
-#include "Items/INavigationToolItem.h"
-#include "Items/NavigationToolSequence.h"
 #include "Widgets/Columns/SNavigationToolHBias.h"
+#include "Widgets/SNavigationToolTreeRow.h"
+#include "Widgets/Views/SHeaderRow.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolHBiasColumn"
 

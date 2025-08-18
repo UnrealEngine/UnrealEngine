@@ -1,12 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Columns/NavigationToolRevisionControlColumn.h"
+#include "Extensions/IRevisionControlExtension.h"
 #include "INavigationToolView.h"
-#include "Items/INavigationToolItem.h"
-#include "Items/NavigationToolSequence.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
 #include "Widgets/Columns/SNavigationToolRevisionControl.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/SNavigationToolTreeRow.h"
+#include "Widgets/SNullWidget.h"
+#include "Widgets/Views/SHeaderRow.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolRevisionControlColumn"
 
@@ -50,6 +52,11 @@ TSharedRef<SWidget> FNavigationToolRevisionControlColumn::ConstructRowWidget(con
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
+	if (!InItem.AsModel()->IsA<IRevisionControlExtension>())
+	{
+		return SNullWidget::NullWidget;
+	}
+
 	return SNew(SNavigationToolRevisionControl, SharedThis(this), InItem.ImplicitCast(), InView, InRow);
 }
 

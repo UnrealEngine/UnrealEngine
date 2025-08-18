@@ -70,32 +70,7 @@ void FNavigationTool::Init()
 			FIsActionChecked::CreateSP(this, &FNavigationTool::IsToolTabVisible));
 	}
 
-	const UNavigationToolSettings* const ToolSettings = GetDefault<UNavigationToolSettings>();
-
-	// We apply default views *after* all columns have been created for all providers
-	if (ToolSettings && ToolSettings->ShouldApplyDefaultColumnView())
-	{
-		TArray<FText> DefaultColumnViews;
-
-		ForEachProvider([&DefaultColumnViews](const TSharedRef<FNavigationToolProvider>& InProvider)
-			{
-				const FText DefaultColumnView = InProvider->GetDefaultColumnView();
-				if (!DefaultColumnView.IsEmptyOrWhitespace())
-				{
-					DefaultColumnViews.Add(DefaultColumnView);
-				}
-				return true;
-			});
-
-		// @TODO: priority int to better find a default priority view instead of just using the first index?
-		if (!DefaultColumnViews.IsEmpty())
-		{
-			ForEachToolView([&DefaultColumnViews](const TSharedPtr<FNavigationToolView>& InToolView)
-				{
-					InToolView->ApplyCustomColumnView(DefaultColumnViews[0]);
-				});
-		}
-	}
+	RefreshColumnView();
 
 	RefreshGlobalFilters();
 
@@ -255,6 +230,36 @@ void FNavigationTool::HandleUndoRedoTransaction(const FTransaction* const InTran
 TSharedPtr<ISequencer> FNavigationTool::GetSequencer() const
 {
 	return WeakSequencer.Pin();
+}
+
+void FNavigationTool::RefreshColumnView()
+{
+	const UNavigationToolSettings* const ToolSettings = GetDefault<UNavigationToolSettings>();
+
+	// We apply default views *after* all columns have been created for all providers
+	if (ToolSettings && ToolSettings->ShouldApplyDefaultColumnView())
+	{
+		TArray<FText> DefaultColumnViews;
+
+		ForEachProvider([&DefaultColumnViews](const TSharedRef<FNavigationToolProvider>& InProvider)
+			{
+				const FText DefaultColumnView = InProvider->GetDefaultColumnView();
+				if (!DefaultColumnView.IsEmptyOrWhitespace())
+				{
+					DefaultColumnViews.Add(DefaultColumnView);
+				}
+				return true;
+			});
+
+		// @TODO: priority int to better find a default priority view instead of just using the first index?
+		if (!DefaultColumnViews.IsEmpty())
+		{
+			ForEachToolView([&DefaultColumnViews](const TSharedPtr<FNavigationToolView>& InToolView)
+				{
+					InToolView->ApplyCustomColumnView(DefaultColumnViews[0]);
+				});
+		}
+	}
 }
 
 bool FNavigationTool::DoesGlobalFilterExist(const FName InFilterId)

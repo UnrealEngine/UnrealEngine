@@ -177,7 +177,6 @@ TArray<FNavigationToolViewModelPtr> FNavigationToolItem::FindPath(const TArray<F
 {
 	using namespace Sequencer;
 
-	//const TSharedPtr<const INavigationToolItem> This = SharedThis(this);
 	TArray<FNavigationToolViewModelPtr> Path;
 
 	for (const FNavigationToolViewModelWeakPtr& WeakItem : InWeakItems)
@@ -187,7 +186,6 @@ TArray<FNavigationToolViewModelPtr> FNavigationToolItem::FindPath(const TArray<F
 
 		while (CurrentItem.IsValid())
 		{
-			//if (This == *CurrentItem)
 			if (this == CurrentItem.Get())
 			{
 				Algo::Reverse(Path);

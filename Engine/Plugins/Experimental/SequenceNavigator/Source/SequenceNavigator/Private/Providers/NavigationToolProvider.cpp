@@ -159,6 +159,8 @@ void FNavigationToolProvider::Activate(FNavigationTool& InTool)
 			InToolView->CreateDefaultColumnViews(SharedThisRef);
 		});
 
+	InTool.RefreshColumnView();
+
 	OnActivate();
 }
 

@@ -5,9 +5,10 @@
 #include "INavigationToolView.h"
 #include "Items/NavigationToolItem.h"
 #include "Widgets/Columns/SNavigationToolMarkerVisibility.h"
-#include "Widgets/SBoxPanel.h"
-#include "Widgets/SOverlay.h"
-#include "Widgets/Text/STextBlock.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/SNavigationToolTreeRow.h"
+#include "Widgets/SNullWidget.h"
+#include "Widgets/Views/SHeaderRow.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolMarkerVisibilityColumn"
 
@@ -50,6 +51,11 @@ TSharedRef<SWidget> FNavigationToolMarkerVisibilityColumn::ConstructRowWidget(co
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
+	if (!InItem.AsModel()->IsA<IMarkerVisibilityExtension>())
+	{
+		return SNullWidget::NullWidget;
+	}
+
 	return SNew(SNavigationToolMarkerVisibility, SharedThis(this), InItem.ImplicitCast(), InView, InRow);
 }
 

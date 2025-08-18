@@ -3,6 +3,8 @@
 #include "Columns/NavigationToolStartFrameOffsetColumn.h"
 #include "INavigationToolView.h"
 #include "Widgets/Columns/SNavigationToolStartFrameOffset.h"
+#include "Widgets/SNavigationToolTreeRow.h"
+#include "Widgets/Views/SHeaderRow.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolStartFrameOffsetColumn"
 

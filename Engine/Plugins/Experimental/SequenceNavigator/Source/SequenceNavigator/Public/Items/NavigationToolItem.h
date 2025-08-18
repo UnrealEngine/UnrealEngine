@@ -10,7 +10,6 @@
 #include "MVVM/Extensions/IOutlinerExtension.h"
 #include "MVVM/ViewModels/OutlinerItemModel.h"
 #include "NavigationToolSettings.h"
-#include "ToolkitBuilder.h"
 
 #define UE_API SEQUENCENAVIGATOR_API
 
@@ -114,8 +113,6 @@ public:
 
 	virtual TArray<FName> GetTags() const override { return TArray<FName>(); }
 
-	//virtual int32 GetItemTreeHeight() const override;
-
 	UE_API virtual TOptional<EItemDropZone> CanAcceptDrop(const FDragDropEvent& InDragDropEvent, const EItemDropZone InDropZone) override;
 	UE_API virtual FReply AcceptDrop(const FDragDropEvent& InDragDropEvent, const EItemDropZone InDropZone) override;
 
@@ -143,22 +140,12 @@ public:
 	{
 		const TSharedRef<FNavigationToolItem> SharedThisRef = SharedThis(this);
 		return Sequencer::CastViewModel<FNavigationToolItem>(SharedThisRef);
-		//return TOutlinerModelMixin::AsViewModel()->CastThisShared<FNavigationToolItem>();
 	}
 
 	Sequencer::TViewModelPtr<FNavigationToolItem> AsItemViewModelConst() const
 	{
-		//if (const FViewModel* const ViewModel = AsViewModel())
-		{
-			const TSharedRef<FNavigationToolItem> SharedThisRef = SharedThis(const_cast<FNavigationToolItem*>(this));
-			return Sequencer::CastViewModel<FNavigationToolItem>(SharedThisRef);
-		}
-		//return nullptr;
-/*
-		//TSharedRef<FNavigationToolItem> SharedThisRef = SharedThis(const_cast<FNavigationToolItem*>(this));
-		auto SharedThisRef = AsShared();
-		const FNavigationToolItem* const Item = SharedThisRef->CastThis<FNavigationToolItem>();
-		return Sequencer::TViewModelPtr(SharedThisRef, Item);// ? Item : CastDynamic<FNavigationToolItem>());*/
+		const TSharedRef<FNavigationToolItem> SharedThisRef = SharedThis(const_cast<FNavigationToolItem*>(this));
+		return Sequencer::CastViewModel<FNavigationToolItem>(SharedThisRef);
 	}
 
 protected:

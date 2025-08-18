@@ -3,6 +3,8 @@
 #include "Columns/NavigationToolCommentColumn.h"
 #include "INavigationToolView.h"
 #include "Widgets/Columns/SNavigationToolComment.h"
+#include "Widgets/SNavigationToolTreeRow.h"
+#include "Widgets/Views/SHeaderRow.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolCommentColumn"
 

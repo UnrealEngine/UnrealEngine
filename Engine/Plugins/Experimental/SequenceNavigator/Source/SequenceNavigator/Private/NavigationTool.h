@@ -172,6 +172,9 @@ public:
 	/** Marks the Navigation Tool dirty. This triggers INavigationToolProvider::OnToolModified on next tick */
 	void SetToolModified();
 
+	/** If ShouldApplyDefaultColumnView(), applies the active providers default column view */
+	void RefreshColumnView();
+
 	bool DoesGlobalFilterExist(const FName InFilterId);
 	void RefreshGlobalFilters();
 

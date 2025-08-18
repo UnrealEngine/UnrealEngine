@@ -6,6 +6,8 @@
 #include "Items/NavigationToolItem.h"
 #include "Widgets/Columns/SNavigationToolOutTime.h"
 #include "Widgets/SNavigationToolTreeRow.h"
+#include "Widgets/SNullWidget.h"
+#include "Widgets/Views/SHeaderRow.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolOutTimeColumn"
 
@@ -43,6 +45,11 @@ TSharedRef<SWidget> FNavigationToolOutTimeColumn::ConstructRowWidget(const FNavi
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
+	if (!InItem.AsModel()->IsA<IOutTimeExtension>())
+	{
+		return SNullWidget::NullWidget;
+	}
+
 	return SNew(SNavigationToolOutTime, InItem.ImplicitCast(), InView, InRow);
 }
 

@@ -5,6 +5,9 @@
 #include "INavigationToolView.h"
 #include "Items/NavigationToolItem.h"
 #include "Widgets/Columns/SNavigationToolPlayhead.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/SNavigationToolTreeRow.h"
+#include "Widgets/SNullWidget.h"
 #include "Widgets/Views/SHeaderRow.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolPlayheadColumn"
@@ -48,6 +51,11 @@ TSharedRef<SWidget> FNavigationToolPlayheadColumn::ConstructRowWidget(const FNav
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
+	if (!InItem.AsModel()->IsA<IPlayheadExtension>())
+	{
+		return SNullWidget::NullWidget;
+	}
+
 	return SNew(SNavigationToolPlayhead, SharedThis(this), InItem.ImplicitCast(), InView, InRow);
 }
 

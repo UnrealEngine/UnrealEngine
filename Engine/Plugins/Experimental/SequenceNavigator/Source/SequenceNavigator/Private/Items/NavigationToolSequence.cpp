@@ -84,9 +84,14 @@ void FNavigationToolSequence::FindChildren(TArray<FNavigationToolViewModelWeakPt
 		return;
 	}
 
+	TArray<UMovieSceneTrack*> MovieSceneTracks = MovieScene->GetTracks();
+	MovieSceneTracks.Sort([](const UMovieSceneTrack& InA, const UMovieSceneTrack& InB)
+		{
+			return InA.GetSortingOrder() < InB.GetSortingOrder();
+		});
+
 	const TSharedRef<FNavigationToolProvider> ProviderRef = Provider.ToSharedRef();
 	const FNavigationToolViewModelPtr ParentItem = AsItemViewModel();
-	const TArray<UMovieSceneTrack*> MovieSceneTracks = MovieScene->GetTracks();
 
 	for (UMovieSceneTrack* const Track : MovieSceneTracks)
 	{
@@ -368,14 +373,12 @@ bool FNavigationToolSequence::IsDeactivated() const
 
 void FNavigationToolSequence::SetIsDeactivated(const bool bInIsDeactivated)
 {
-	const bool bNewActiveState = !bInIsDeactivated;
-
 	if (WeakSubSection.IsValid())
 	{
-		if (!WeakSubSection->IsReadOnly() && WeakSubSection->IsActive() != bNewActiveState)
+		if (!WeakSubSection->IsReadOnly() && WeakSubSection->IsActive() == bInIsDeactivated)
 		{
 			WeakSubSection->Modify();
-			WeakSubSection->SetIsActive(bNewActiveState);
+			WeakSubSection->SetIsActive(!bInIsDeactivated);
 		}
 	}
 
@@ -550,12 +553,13 @@ EItemContainsPlayhead FNavigationToolSequence::ContainsPlayhead() const
 	}
 
 	const FQualifiedFrameTime PlayheadTime = Sequencer->GetLocalTime();
+	const FFrameNumber PlayheadFrame = PlayheadTime.ConvertTo(Sequencer->GetFocusedTickResolution()).FloorToFrame();
 
 	if (Sequence == FocusedSequence)
 	{
 		if (UMovieScene* const SequenceMovieScene = Sequence->GetMovieScene())
 		{
-			return SequenceMovieScene->GetPlaybackRange().Contains(PlayheadTime.Time.FrameNumber)
+			return SequenceMovieScene->GetPlaybackRange().Contains(PlayheadFrame)
 				? EItemContainsPlayhead::ContainsPlayhead : EItemContainsPlayhead::None;
 		}
 	}
@@ -563,7 +567,7 @@ EItemContainsPlayhead FNavigationToolSequence::ContainsPlayhead() const
 	{
 		if (UMovieSceneSubSection* const SubSection = GetSubSection())
 		{
-			return SubSection->GetTrueRange().Contains(PlayheadTime.Time.FrameNumber)
+			return SubSection->GetRange().Contains(PlayheadTime.Time.FrameNumber)
 				? EItemContainsPlayhead::ContainsPlayhead : EItemContainsPlayhead::None;
 		}
 	}

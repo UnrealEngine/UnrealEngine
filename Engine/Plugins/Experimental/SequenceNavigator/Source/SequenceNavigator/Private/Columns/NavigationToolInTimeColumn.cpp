@@ -5,6 +5,9 @@
 #include "INavigationToolView.h"
 #include "Items/NavigationToolItem.h"
 #include "Widgets/Columns/SNavigationToolInTime.h"
+#include "Widgets/SNavigationToolTreeRow.h"
+#include "Widgets/SNullWidget.h"
+#include "Widgets/Views/SHeaderRow.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolInTimeColumn"
 
@@ -42,6 +45,11 @@ TSharedRef<SWidget> FNavigationToolInTimeColumn::ConstructRowWidget(const FNavig
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
+	if (!InItem.AsModel()->IsA<IInTimeExtension>())
+	{
+		return SNullWidget::NullWidget;
+	}
+
 	return SNew(SNavigationToolInTime, InItem.ImplicitCast(), InView, InRow);
 }
 

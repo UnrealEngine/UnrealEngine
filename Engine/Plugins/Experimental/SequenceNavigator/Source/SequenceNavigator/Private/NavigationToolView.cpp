@@ -42,7 +42,7 @@ namespace UE::SequenceNavigator
 using namespace Sequencer;
 
 FNavigationToolView::FNavigationToolView(FPrivateToken)
-	: ToolSettings(GetMutableDefault<UNavigationToolSettings>())
+	: WeakToolSettings(GetMutableDefault<UNavigationToolSettings>())
 	, ItemContextMenu(MakeShared<FNavigationToolItemContextMenu>())
 {
 }
@@ -51,7 +51,10 @@ FNavigationToolView::~FNavigationToolView()
 {
 	if (UObjectInitialized())
 	{
-		ToolSettings->OnSettingChanged().RemoveAll(this);
+		if (UNavigationToolSettings* const ToolSettings = WeakToolSettings.Get())
+		{
+			ToolSettings->OnSettingChanged().RemoveAll(this);
+		}
 	}
 }
 
@@ -79,7 +82,10 @@ void FNavigationToolView::Init(const TSharedRef<FNavigationTool>& InTool, const 
 			}
 		});
 
-	ToolSettings->OnSettingChanged().AddSP(this, &FNavigationToolView::OnToolSettingsChanged);
+	if (UNavigationToolSettings* const ToolSettings = WeakToolSettings.Get())
+	{
+		ToolSettings->OnSettingChanged().AddSP(this, &FNavigationToolView::OnToolSettingsChanged);
+	}
 
 	ToolViewWidget = SNew(SNavigationToolView, SharedThis(this));
 
@@ -117,8 +123,11 @@ void FNavigationToolView::CreateColumns(const TSharedRef<FNavigationToolProvider
 
 void FNavigationToolView::CreateDefaultColumnViews(const TSharedRef<FNavigationToolProvider>& InProvider)
 {
-	InProvider->OnExtendColumnViews(ToolSettings->GetCustomColumnViews());
-	ToolSettings->SaveConfig();
+	if (UNavigationToolSettings* const ToolSettings = WeakToolSettings.Get())
+	{
+		InProvider->OnExtendColumnViews(ToolSettings->GetCustomColumnViews());
+		ToolSettings->SaveConfig();
+	}
 }
 
 TSharedRef<FNavigationToolView> FNavigationToolView::CreateInstance(const int32 InToolViewId
@@ -594,7 +603,7 @@ void FNavigationToolView::GetChildrenOfItem(const FNavigationToolViewModelWeakPt
 
 			// For Muted Hierarchy to be in effect, not only does it have to be on
 			// but also the item should be shown (without counting the filter pass)
-			const bool bShouldUseMutedHierarchy = ToolSettings->ShouldUseMutedHierarchy();
+			const bool bShouldUseMutedHierarchy = WeakToolSettings.IsValid() ? WeakToolSettings.Get()->ShouldUseMutedHierarchy() : false;
 			const bool bShouldShowItemWithoutFilters = ShouldShowItem(WeakChildItem, false, InViewMode);
 			const bool bShouldMuteItem = bShouldUseMutedHierarchy && bShouldShowItemWithoutFilters;
 
@@ -792,9 +801,12 @@ void FNavigationToolView::NotifyItemSelectionChanged(const TArray<FNavigationToo
 	const TSharedPtr<FNavigationTool> Tool = WeakTool.Pin();
 	if (bInUpdateModeTools && Tool.IsValid())
 	{
-		if (ToolSettings->ShouldSyncSelectionToSequencer())
+		if (UNavigationToolSettings* const ToolSettings = WeakToolSettings.Get())
 		{
-			Tool->SyncSequencerSelection(WeakSelectedItems);
+			if (ToolSettings->ShouldSyncSelectionToSequencer())
+			{
+				Tool->SyncSequencerSelection(WeakSelectedItems);
+			}
 		}
 
 		Tool->SelectItems(WeakSelectedItems, ENavigationToolItemSelectionFlags::None);
@@ -1109,29 +1121,49 @@ bool FNavigationToolView::IsColumnVisible(const TSharedPtr<INavigationToolColumn
 
 ENavigationToolItemViewMode FNavigationToolView::GetItemDefaultViewMode() const
 {
-	return ToolSettings->GetItemDefaultViewMode();
+	if (UNavigationToolSettings* const ToolSettings = WeakToolSettings.Get())
+	{
+		return ToolSettings->GetItemDefaultViewMode();
+	}
+	return ENavigationToolItemViewMode::None;
 }
 
 ENavigationToolItemViewMode FNavigationToolView::GetItemProxyViewMode() const
 {
-	return ToolSettings->GetItemProxyViewMode();
+	if (UNavigationToolSettings* const ToolSettings = WeakToolSettings.Get())
+	{
+		return ToolSettings->GetItemProxyViewMode();
+	}
+	return ENavigationToolItemViewMode::None;
 }
 
 void FNavigationToolView::ToggleViewModeSupport(ENavigationToolItemViewMode& InOutViewMode, ENavigationToolItemViewMode InFlags)
 {
-	ToolSettings->ToggleViewModeSupport(InOutViewMode, InFlags);
+	if (UNavigationToolSettings* const ToolSettings = WeakToolSettings.Get())
+	{
+		ToolSettings->ToggleViewModeSupport(InOutViewMode, InFlags);
+	}
+
 	Refresh();
 }
 
 void FNavigationToolView::ToggleItemDefaultViewModeSupport(ENavigationToolItemViewMode InFlags)
 {
-	ToolSettings->ToggleItemDefaultViewModeSupport(InFlags);
+	if (UNavigationToolSettings* const ToolSettings = WeakToolSettings.Get())
+	{
+		ToolSettings->ToggleItemDefaultViewModeSupport(InFlags);
+	}
+
 	Refresh();
 }
 
 void FNavigationToolView::ToggleItemProxyViewModeSupport(ENavigationToolItemViewMode InFlags)
 {
-	ToolSettings->ToggleItemProxyViewModeSupport(InFlags);
+	if (UNavigationToolSettings* const ToolSettings = WeakToolSettings.Get())
+	{
+		ToolSettings->ToggleItemProxyViewModeSupport(InFlags);
+	}
+
 	Refresh();
 }
 
@@ -1154,45 +1186,77 @@ ECheckBoxState FNavigationToolView::GetViewModeCheckState(ENavigationToolItemVie
 
 ECheckBoxState FNavigationToolView::GetItemDefaultViewModeCheckState(ENavigationToolItemViewMode InFlags) const
 {
-	return GetViewModeCheckState(ToolSettings->GetItemDefaultViewMode(), InFlags);
+	if (UNavigationToolSettings* const ToolSettings = WeakToolSettings.Get())
+	{
+		return GetViewModeCheckState(ToolSettings->GetItemDefaultViewMode(), InFlags);
+	}
+	return ECheckBoxState::Unchecked;
 }
 
 ECheckBoxState FNavigationToolView::GetItemProxyViewModeCheckState(ENavigationToolItemViewMode InFlags) const
 {
-	return GetViewModeCheckState(ToolSettings->GetItemProxyViewMode(), InFlags);
+	if (UNavigationToolSettings* const ToolSettings = WeakToolSettings.Get())
+	{
+		return GetViewModeCheckState(ToolSettings->GetItemProxyViewMode(), InFlags);
+	}
+	return ECheckBoxState::Unchecked;
 }
 
 void FNavigationToolView::ToggleMutedHierarchy()
 {
-	ToolSettings->SetUseMutedHierarchy(!ToolSettings->ShouldUseMutedHierarchy());
+	if (UNavigationToolSettings* const ToolSettings = WeakToolSettings.Get())
+	{
+		ToolSettings->SetUseMutedHierarchy(!ToolSettings->ShouldUseMutedHierarchy());
+	}
+
 	Refresh();
 }
 
 bool FNavigationToolView::IsMutedHierarchyActive() const
 {
-	return ToolSettings->ShouldUseMutedHierarchy();
+	if (UNavigationToolSettings* const ToolSettings = WeakToolSettings.Get())
+	{
+		return ToolSettings->ShouldUseMutedHierarchy();
+	}
+	return false;
 }
 
 void FNavigationToolView::ToggleAutoExpandToSelection()
 {
-	ToolSettings->SetAutoExpandToSelection(!ToolSettings->ShouldAutoExpandToSelection());
+	if (UNavigationToolSettings* const ToolSettings = WeakToolSettings.Get())
+	{
+		ToolSettings->SetAutoExpandToSelection(!ToolSettings->ShouldAutoExpandToSelection());
+	}
+
 	Refresh();
 }
 
 bool FNavigationToolView::ShouldAutoExpandToSelection() const
 {
-	return ToolSettings->ShouldAutoExpandToSelection();
+	if (UNavigationToolSettings* const ToolSettings = WeakToolSettings.Get())
+	{
+		return ToolSettings->ShouldAutoExpandToSelection();
+	}
+	return false;
 }
 
 void FNavigationToolView::ToggleUseShortNames()
 {
-	ToolSettings->SetUseShortNames(!ToolSettings->ShouldUseShortNames());
+	if (UNavigationToolSettings* const ToolSettings = WeakToolSettings.Get())
+	{
+		ToolSettings->SetUseShortNames(!ToolSettings->ShouldUseShortNames());
+	}
+
 	Refresh();
 }
 
 bool FNavigationToolView::ShouldUseShortNames() const
 {
-	return ToolSettings->ShouldUseShortNames();
+	if (UNavigationToolSettings* const ToolSettings = WeakToolSettings.Get())
+	{
+		return ToolSettings->ShouldUseShortNames();
+	}
+	return false;
 }
 
 void FNavigationToolView::ToggleShowItemFilters()
@@ -1282,7 +1346,7 @@ FReply FNavigationToolView::OnDragDetected(const FGeometry& InGeometry
 	, const FPointerEvent& InPointerEvent
 	, const FNavigationToolViewModelWeakPtr InWeakTargetItem)
 {
-	if (!IsToolLocked())
+	if (IsToolLocked())
 	{
 		return FReply::Unhandled();
 	}
@@ -2175,6 +2239,12 @@ bool FNavigationToolView::CanResetAllColumnSizes() const
 
 void FNavigationToolView::SaveNewCustomColumnView()
 {
+	UNavigationToolSettings* const ToolSettings = WeakToolSettings.Get();
+	if (!ToolSettings)
+	{
+		return;
+	}
+
 	TSet<FNavigationToolColumnView>& CustomColumnViews = ToolSettings->GetCustomColumnViews();
 
 	SaveColumnState();
@@ -2241,6 +2311,12 @@ void FNavigationToolView::SaveNewCustomColumnView()
 void FNavigationToolView::ApplyCustomColumnView(const FText InColumnViewName)
 {
 	if (!ToolViewWidget.IsValid() || InColumnViewName.IsEmptyOrWhitespace())
+	{
+		return;
+	}
+
+	UNavigationToolSettings* const ToolSettings = WeakToolSettings.Get();
+	if (!ToolSettings)
 	{
 		return;
 	}

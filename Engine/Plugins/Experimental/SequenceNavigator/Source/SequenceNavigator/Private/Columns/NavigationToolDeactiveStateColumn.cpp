@@ -2,11 +2,13 @@
 
 #include "Columns/NavigationToolDeactiveStateColumn.h"
 #include "INavigationToolView.h"
-#include "Items/INavigationToolItem.h"
 #include "Items/NavigationToolItem.h"
 #include "MVVM/Extensions/IDeactivatableExtension.h"
 #include "Widgets/Columns/SNavigationToolDeactiveState.h"
-#include "Widgets/SBoxPanel.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/SNavigationToolTreeRow.h"
+#include "Widgets/Views/SHeaderRow.h"
+#include "Widgets/SNullWidget.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolDeactiveStateColumn"
 
@@ -50,15 +52,12 @@ TSharedRef<SWidget> FNavigationToolDeactiveStateColumn::ConstructRowWidget(const
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
-	using namespace Sequencer;
+	if (!InItem.AsModel()->IsA<Sequencer::IDeactivatableExtension>())
+	{
+		return SNullWidget::NullWidget;
+	}
 
-	return SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		[
-			SNew(SNavigationToolDeactiveState, SharedThis(this), InItem.ImplicitCast(), InView, InRow)
-		];
+	return SNew(SNavigationToolDeactiveState, SharedThis(this), InItem.ImplicitCast(), InView, InRow);
 }
 
 } // namespace UE::SequenceNavigator

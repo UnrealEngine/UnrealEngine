@@ -392,8 +392,8 @@ protected:
 	/** Command List mapped to the View to handle things like Selected Items */
 	TSharedPtr<FUICommandList> ViewCommandList;
 
-	/**  */
-	const TObjectPtr<UNavigationToolSettings> ToolSettings;
+	/** Settings for the tool */
+	TWeakObjectPtr<UNavigationToolSettings> WeakToolSettings;
 
 	/** Root Items from Navigation Tool visible to this Instance. i.e. a Subset of all the Items in FNavigationTool */
 	TArray<FNavigationToolViewModelWeakPtr> WeakRootVisibleItems;

@@ -3,6 +3,8 @@
 #include "Columns/NavigationToolLabelColumn.h"
 #include "INavigationToolView.h"
 #include "Items/NavigationToolItem.h"
+#include "Widgets/SNavigationToolTreeRow.h"
+#include "Widgets/Views/SHeaderRow.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolLabelColumn"
 

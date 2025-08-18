@@ -361,7 +361,6 @@ void FAvaNavigationToolProvider::ExtendToolToolBar()
 		, TAttribute<FText>(), TAttribute<FText>()
 		, FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("AnimationEditor.SetKey")));
 	SequenceAddNewEntry.StyleNameOverride = SequencerToolbarStyleName;
-	SequenceAddNewEntry.InsertPosition = FToolMenuInsert(TEXT("AddFilter"), EToolMenuInsertType::Before);
 	SequenceAddNewEntry.SetCommandList(ToolCommands);
 	MotionDesignSection.AddEntry(SequenceAddNewEntry);
 

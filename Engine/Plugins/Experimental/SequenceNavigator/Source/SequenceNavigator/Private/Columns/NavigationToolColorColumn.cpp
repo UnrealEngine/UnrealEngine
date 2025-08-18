@@ -1,10 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Columns/NavigationToolColorColumn.h"
+#include "Extensions/IColorExtension.h"
 #include "INavigationToolView.h"
 #include "Items/NavigationToolSequence.h"
 #include "Widgets/Columns/SNavigationToolColor.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/SNavigationToolTreeRow.h"
+#include "Widgets/SNullWidget.h"
+#include "Widgets/Views/SHeaderRow.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolColorColumn"
 
@@ -32,7 +36,7 @@ SHeaderRow::FColumn::FArguments FNavigationToolColorColumn::ConstructHeaderRowCo
 		.DefaultLabel(GetColumnDisplayNameText())
 	    .DefaultTooltip(GetColumnDisplayNameText())
 		[
-			// Display nothing in the column header
+			// Display nothing in the column header instead of the default label
 			SNew(SBox)
 		];
 }
@@ -41,7 +45,7 @@ TSharedRef<SWidget> FNavigationToolColorColumn::ConstructRowWidget(const FNaviga
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
-	if (!InItem.AsModel()->IsA<FNavigationToolSequence>())
+	if (!InItem.AsModel()->IsA<IColorExtension>())
 	{
 		return SNullWidget::NullWidget;
 	}

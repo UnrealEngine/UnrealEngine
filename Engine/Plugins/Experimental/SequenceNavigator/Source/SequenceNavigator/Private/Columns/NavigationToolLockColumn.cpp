@@ -6,7 +6,10 @@
 #include "MVVM/Extensions/ILockableExtension.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Columns/SNavigationToolLock.h"
-#include "Widgets/SBoxPanel.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/SNavigationToolTreeRow.h"
+#include "Widgets/SNullWidget.h"
+#include "Widgets/Views/SHeaderRow.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolLockColumn"
 
@@ -49,13 +52,12 @@ TSharedRef<SWidget> FNavigationToolLockColumn::ConstructRowWidget(const FNavigat
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
-	return SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		[
-			SNew(SNavigationToolLock, InItem.ImplicitCast(), InView, InRow)
-		];
+	if (!InItem.AsModel()->IsA<Sequencer::ILockableExtension>())
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	return SNew(SNavigationToolLock, InItem.ImplicitCast(), InView, InRow);
 }
 
 } // namespace UE::SequenceNavigator

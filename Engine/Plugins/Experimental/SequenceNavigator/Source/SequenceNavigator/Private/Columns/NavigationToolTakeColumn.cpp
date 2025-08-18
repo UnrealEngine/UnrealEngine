@@ -3,8 +3,9 @@
 #include "Columns/NavigationToolTakeColumn.h"
 #include "Items/NavigationToolSequence.h"
 #include "INavigationToolView.h"
-#include "Items/INavigationToolItem.h"
 #include "Widgets/Columns/SNavigationToolTake.h"
+#include "Widgets/SNavigationToolTreeRow.h"
+#include "Widgets/Views/SHeaderRow.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolTakeColumn"
 
