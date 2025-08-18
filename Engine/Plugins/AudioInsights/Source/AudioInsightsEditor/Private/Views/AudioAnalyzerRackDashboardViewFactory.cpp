@@ -7,7 +7,6 @@
 #include "AudioInsightsStyle.h"
 #include "Sound/AudioSettings.h"
 #include "Sound/SoundSubmix.h"
-#include "SubmixesDashboardViewFactory.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Widgets/Colors/SColorBlock.h"
 
@@ -48,7 +47,6 @@ namespace UE::Audio::Insights
 				SubmixAudioAnalyzerRack = MakeShared<FSubmixAudioAnalyzerRack>(MainSubmix);
 
 				FEditorDashboardFactory::OnActiveAudioDeviceChanged.AddSP(this, &FAudioAnalyzerRackDashboardViewFactory::HandleOnActiveAudioDeviceChanged);
-				FSubmixesDashboardViewFactory::OnSubmixSelectionChanged.AddSP(this, &FAudioAnalyzerRackDashboardViewFactory::HandleOnSubmixSelectionChanged);
 			}
 		}
 		
@@ -66,14 +64,6 @@ namespace UE::Audio::Insights
 		if (SubmixAudioAnalyzerRack.IsValid())
 		{
 			SubmixAudioAnalyzerRack->RebuildAudioAnalyzerRack(MainSubmix);
-		}
-	}
-
-	void FAudioAnalyzerRackDashboardViewFactory::HandleOnSubmixSelectionChanged(const TWeakObjectPtr<USoundSubmix> InSoundSubmix)
-	{
-		if (SubmixAudioAnalyzerRack.IsValid())
-		{
-			SubmixAudioAnalyzerRack->RebuildAudioAnalyzerRack(InSoundSubmix);
 		}
 	}
 } // namespace UE::Audio::Insights

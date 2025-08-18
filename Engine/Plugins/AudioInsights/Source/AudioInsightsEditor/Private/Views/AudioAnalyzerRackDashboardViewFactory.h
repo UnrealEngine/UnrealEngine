@@ -21,7 +21,6 @@ namespace UE::Audio::Insights
 
 	private:
 		void HandleOnActiveAudioDeviceChanged();
-		void HandleOnSubmixSelectionChanged(const TWeakObjectPtr<USoundSubmix> InSoundSubmix);
 
 		TSharedPtr<FSubmixAudioAnalyzerRack> SubmixAudioAnalyzerRack;
 		TObjectPtr<USoundSubmix> MainSubmix;
