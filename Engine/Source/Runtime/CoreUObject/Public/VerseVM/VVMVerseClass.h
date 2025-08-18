@@ -326,6 +326,7 @@ public:
 	bool IsExplicitlyCastable() const { return (SolClassFlags & VCLASS_Castable) != VCLASS_None; }
 	bool IsConstructorEpicInternal() const { return (SolClassFlags & VCLASS_EpicInternalConstructor) != VCLASS_None; }
 	bool IsPersistable() const { return (SolClassFlags & VCLASS_Persistable) != VCLASS_None; }
+	bool IsVNIEpicInternal() const { return (SolClassFlags & VCLASS_VNIEpicInternal) != VCLASS_None; }
 
 	void SetNativeBound() { SolClassFlags |= VCLASS_NativeBound; }
 

@@ -146,7 +146,7 @@ struct VClass : VNamedType
 		Struct,
 		Interface
 	};
-	enum class EFlags : uint8
+	enum class EFlags : uint16
 	{
 		None = 0,
 		NativeRepresentation = 1 << 0,
@@ -154,6 +154,10 @@ struct VClass : VNamedType
 		Concrete = 1 << 2,
 		FinalSuper = 1 << 3,
 		ExplicitlyCastable = 1 << 4,
+		Parametric = 1 << 5,
+		UniversallyAccessible = 1 << 6,
+		EpicInternal = 1 << 7,
+		VNIEpicInternal = 1 << 8,
 	};
 
 	EKind GetKind() const { return Kind; }
