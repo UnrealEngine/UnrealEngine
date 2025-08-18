@@ -9,6 +9,7 @@
 #include "Algo/Accumulate.h"
 #include "Algo/ForEach.h"
 #include "Algo/Sort.h"
+#include "Async/ParallelFor.h"
 #include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMTemplate)
@@ -1586,7 +1587,8 @@ bool FRigVMTemplate::Merge(const FRigVMTemplate& InOther, const FRigVMRegistryHa
 	Permutations.Add(InOther.Permutations[0]);
 
 	UpdateTypesHashToPermutation(Permutations.Num()-1, InRegistry);
-	
+	bTypesIndicesToPermutationIndicesDirty = true;
+
 	return true;
 }
 
@@ -1835,6 +1837,8 @@ const FRigVMFunction* FRigVMTemplate::GetOrCreatePermutation_NoLock(int32 InInde
 		}
 	}
 	
+	bTypesIndicesToPermutationIndicesDirty = true;
+
 	return nullptr;
 }
 
@@ -2478,6 +2482,9 @@ bool FRigVMTemplate::UpdateArgumentTypes_Impl(
 	{
 		return false;
 	}
+
+	bTypesIndicesToPermutationIndicesDirty = true;
+	
 	return true;
 }
 
@@ -2595,33 +2602,71 @@ bool FRigVMTemplate::HandlePropagatedArgumentType(const TRigVMTypeIndex InTypeIn
 		}
 	}
 
+	bTypesIndicesToPermutationIndicesDirty = true;
+
 	return bResult;
+}
+
+void FRigVMTemplate::UpdateTypesIndicesToPermutationIndices(FRigVMRegistryHandle& InRegistry)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FRigVMTemplate::UpdateTypesIndicesToPermutationIndices);
+
+	if (bTypesIndicesToPermutationIndicesDirty)
+	{
+		TypesIndicesToPermutationIndices.Empty();
+		RemovedPermutationIndices.Empty();
+
+		FCriticalSection TypesIndicesToPermutationIndicesLock;
+
+		ParallelFor(NumPermutations_NoLock(InRegistry), [this, &InRegistry, &TypesIndicesToPermutationIndicesLock](int32 PermutationIndex)
+		{
+			const FRigVMTemplateTypeMap TypeMap = GetTypesForPermutation_NoLock(PermutationIndex, InRegistry);
+
+			for (const TPair<FName, TRigVMTypeIndex>& Pair : TypeMap)
+			{
+				FScopeLock Lock(&TypesIndicesToPermutationIndicesLock);
+				TArray<int32>& PermutationIndices = TypesIndicesToPermutationIndices.FindOrAdd(Pair.Value);
+				PermutationIndices.AddUnique(PermutationIndex);
+			}
+		});
+
+		bTypesIndicesToPermutationIndicesDirty = false;
+	}
 }
 
 void FRigVMTemplate::HandleTypeRemoval(TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FRigVMTemplate::HandleTypeRemoval);
+
 	check(InRegistry.GetRegistry() == OwnerRegistry);
 
 	InvalidateHash();
 
-	const int32 CurrentNumPermutations = NumPermutations_NoLock(InRegistry);
-	for (int32 PermutationIndex = 0; PermutationIndex < CurrentNumPermutations; PermutationIndex++)
-	{
-		const FRigVMTemplateTypeMap TypeMap = GetTypesForPermutation_NoLock(PermutationIndex, InRegistry);
+	UpdateTypesIndicesToPermutationIndices(InRegistry);
 
-		for (const TPair<FName, TRigVMTypeIndex>& Pair : TypeMap)
+	TArray<int32> PermutationIndices;
+	TArray<int32>* CachedPermutationIndices = TypesIndicesToPermutationIndices.Find(InTypeIndex);
+	if (CachedPermutationIndices)
+	{
+		for (int32 PermutationIndex : *CachedPermutationIndices)
 		{
-			if (Pair.Value == InTypeIndex)
+			if (!RemovedPermutationIndices.Contains(PermutationIndex))
 			{
-				if (const FRigVMFunction* Permutation = GetPermutation_NoLock(PermutationIndex, InRegistry))
-				{
-					const int32 FunctionIndex = Permutation->Index;
-					InRegistry->RemoveFunction_NoLock(FunctionIndex);
-					Permutations[PermutationIndex] = INDEX_NONE;
-				}
-				break;
+				PermutationIndices.Add(PermutationIndex);
 			}
 		}
+	}
+
+	for (int32 PermutationIndex : PermutationIndices)
+	{
+		if (const FRigVMFunction* Permutation = GetPermutation_NoLock(PermutationIndex, InRegistry))
+		{
+			const int32 FunctionIndex = Permutation->Index;
+			InRegistry->RemoveFunction_NoLock(FunctionIndex);
+			Permutations[PermutationIndex] = INDEX_NONE;
+		}
+
+		RemovedPermutationIndices.Add(PermutationIndex);
 	}
 
 	check(!TypeIndicesToIgnore.Contains(InTypeIndex));
