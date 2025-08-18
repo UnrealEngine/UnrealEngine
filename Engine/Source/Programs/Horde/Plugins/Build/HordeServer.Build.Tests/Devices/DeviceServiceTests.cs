@@ -992,6 +992,10 @@ namespace HordeServer.Tests.Devices
 			referencePoint = referencePoint.AddHours(1);
 			AddProblemSpikes(telemetry, devices, pools[0].Id, platforms[0].Id, ref referencePoint, 40, TimeSpan.FromMinutes(3));
 
+			string deviceToClean = devices.Last().Id.ToString();
+			await DeviceController.CleanDeviceAsync(deviceToClean, new CleanDeviceRequest() { Clean = true });
+			devices = (await DeviceService!.GetDevicesAsync()).OrderBy(d => d.PoolId.ToString()).ThenBy(d => d.PlatformId.ToString()).ToList();
+
 			DeviceReportData deviceData = new DeviceReportData()
 			{
 				Pools = pools,
@@ -1005,19 +1009,30 @@ namespace HordeServer.Tests.Devices
 				ReportMinutes = 3 * 60,
 				DeviceProblemCoolDownMinutes = 5,
 				DeviceSaturationSpikeThresholdMinutes = 1,
+				DeviceCleaningThresholdHours = 0,
 				ServerUrl = new Uri("https://testserver")
 			};
 
 			DeviceIssueReport issueReport = DeviceReportService.CreateDeviceReport(deviceData, settings);
 
-			Assert.AreEqual(issueReport.PoolReports.Count, 2);
-			Assert.AreEqual(issueReport.PoolReports[0].Metrics.Count, 3);
-			Assert.AreEqual(issueReport.PoolReports[0].Metrics[0].AverageLoadPercentage, 6);
-			Assert.AreEqual(issueReport.PoolReports[0].Metrics[0].SaturationSpikes, 3);
-			Assert.AreEqual(issueReport.PoolReports[0].Metrics[0].SpikeDurationAverage.ToString(@"hh\:mm"), "00:02");
-			Assert.AreEqual(issueReport.PoolReports[0].Metrics[0].SpikeDurationPercentage, 4);
-			Assert.AreEqual(issueReport.PoolReports[0].Metrics[0].MaxConcurrentProblemsPercentage, 37);
-			Assert.AreEqual(issueReport.PoolReports[0].Metrics[0].MaxConcurrentProblems, 3);
+			Assert.AreEqual(2, issueReport.PlatformReports.Count);
+			Assert.AreEqual(3, issueReport.PlatformReports[0].DeviceReports.Count);
+			Assert.AreNotEqual(null, issueReport.PlatformReports[0].DeviceReports[0].DevicePoolURL);
+			Assert.AreNotEqual(null, issueReport.PlatformReports[0].DeviceReports[1].DevicePoolURL);
+			Assert.AreNotEqual(null, issueReport.PlatformReports[0].DeviceReports[2].DevicePoolURL);
+			Assert.AreEqual(1, issueReport.PlatformReports[1].DeviceReports.Count);
+			Assert.AreNotEqual(null, issueReport.PlatformReports[1].DeviceReports[0].DevicePoolURL);
+			Assert.AreNotEqual(null, issueReport.PlatformReports[1].DeviceReports[0].CleaningTime);
+			Assert.AreEqual(deviceToClean, issueReport.PlatformReports[1].DeviceReports[0].DeviceId);
+
+			Assert.AreEqual(2, issueReport.PoolReports.Count);
+			Assert.AreEqual(3, issueReport.PoolReports[0].Metrics.Count);
+			Assert.AreEqual(6, issueReport.PoolReports[0].Metrics[0].AverageLoadPercentage);
+			Assert.AreEqual(3, issueReport.PoolReports[0].Metrics[0].SaturationSpikes);
+			Assert.AreEqual("00:02", issueReport.PoolReports[0].Metrics[0].SpikeDurationAverage.ToString(@"hh\:mm"));
+			Assert.AreEqual(4, issueReport.PoolReports[0].Metrics[0].SpikeDurationPercentage);
+			Assert.AreEqual(37, issueReport.PoolReports[0].Metrics[0].MaxConcurrentProblemsPercentage);
+			Assert.AreEqual(3, issueReport.PoolReports[0].Metrics[0].MaxConcurrentProblems);
 		}
 
 		[TestMethod]

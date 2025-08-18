@@ -38,6 +38,11 @@ namespace HordeServer.Devices
 		public int ProblemPercent { get; set; } = 0;
 
 		/// <summary>
+		/// Time elapse in cleaning
+		/// </summary>
+		public TimeSpan? CleaningTime { get; set; }
+
+		/// <summary>
 		/// The last problem Description
 		/// </summary>
 		public string? LastProblemDesc { get; set; }
@@ -228,6 +233,7 @@ namespace HordeServer.Devices
 		public int ReportMinutes { get; init; }
 		public int DeviceProblemCoolDownMinutes { get; init; }
 		public int DeviceSaturationSpikeThresholdMinutes { get; init; }
+		public int DeviceCleaningThresholdHours { get; init; }
 		public Uri ServerUrl { get; init; }
 	}
 
@@ -257,6 +263,7 @@ namespace HordeServer.Devices
 
 		readonly int _deviceProblemCoolDownMinutes = 10;
 		readonly int _deviceSaturationSpikeThresholdMinutes = 10;
+		readonly int _deviceCleaningThresholdHours = 6;
 
 		/// <summary>
 		/// Constructor
@@ -322,6 +329,7 @@ namespace HordeServer.Devices
 				ReportMinutes = _reportIntervalMinutes,
 				DeviceProblemCoolDownMinutes = _deviceProblemCoolDownMinutes,
 				DeviceSaturationSpikeThresholdMinutes = _deviceSaturationSpikeThresholdMinutes,
+				DeviceCleaningThresholdHours = _deviceCleaningThresholdHours,
 				ServerUrl = _serverInfo.DashboardUrl
 			};
 
@@ -429,8 +437,35 @@ namespace HordeServer.Devices
 					}
 				}
 
+				Func<DevicePlatformReport> getPlatformReport = () =>
+				{
+					DevicePlatformReport? platformReport = issueReport.PlatformReports.Find(p => p.PlatformId == device.PlatformId.ToString());
+					if (platformReport == null)
+					{
+						platformReport = new DevicePlatformReport(platform.Id.ToString(), platform.Name);
+						issueReport.PlatformReports.Add(platformReport);
+					}
+					return platformReport;
+				};
+
+				Func<string> buildDevicePoolUrl = () => new Uri($"{settings.ServerUrl}devices?pivotKey=pivot-key-automation&pool={pool.Id}&platform={platform.Id}&filter={device.Name}").ToString();
+
+				IEnumerable<IDeviceTelemetry> problems;
+				// Check for clean up hang
+				TimeSpan? cleaningTime = device.CleanStartTimeUtc != null && device.CleanFinishTimeUtc == null ? (DateTime.UtcNow - device.CleanStartTimeUtc) : null;
+				if (cleaningTime != null && cleaningTime.Value.TotalHours >= settings.DeviceCleaningThresholdHours)
+				{
+					DeviceReport report = new DeviceReport(platform.Id.ToString(), platform.Name, device.Id.ToString(), device.Name, device.Address ?? "Unknown Address", pool.Id.ToString(), pool.Name, telemetry);
+					report.CleaningTime = cleaningTime;
+					report.DevicePoolURL = buildDevicePoolUrl();
+
+					getPlatformReport().DeviceReports.Add(report);
+					
+					return;
+				}
+
 				// Report device issues, though only if not since disabled or put into maintenance
-				IEnumerable<IDeviceTelemetry> problems = telemetry.Where(t => t.ProblemTimeUtc != null).OrderByDescending(t => t.ProblemTimeUtc!);
+				problems = telemetry.Where(t => t.ProblemTimeUtc != null).OrderByDescending(t => t.ProblemTimeUtc!);
 
 				if (!problems.Any())
 				{
@@ -462,16 +497,9 @@ namespace HordeServer.Devices
 					deviceReport.LastProblemURL = new Uri($"{settings.ServerUrl}job/{lastProblem.JobId}?step={lastProblem.StepId}").ToString();
 				}
 
-				deviceReport.DevicePoolURL = new Uri($"{settings.ServerUrl}devices?pivotKey=pivot-key-automation&pool={pool.Id}&platform={platform.Id}&filter={device.Name}").ToString();
+				deviceReport.DevicePoolURL = buildDevicePoolUrl();
 
-				DevicePlatformReport? platformReport = issueReport.PlatformReports.Find(p => p.PlatformId == device.PlatformId.ToString());
-				if (platformReport == null)
-				{
-					platformReport = new DevicePlatformReport(platform.Id.ToString(), platform.Name);
-					issueReport.PlatformReports.Add(platformReport);
-				}
-
-				platformReport.DeviceReports.Add(deviceReport);
+				getPlatformReport().DeviceReports.Add(deviceReport);
 			});
 
 			// Calculate usage and spikes
