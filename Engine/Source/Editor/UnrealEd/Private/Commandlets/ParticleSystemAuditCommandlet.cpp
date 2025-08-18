@@ -385,6 +385,11 @@ bool UParticleSystemAuditCommandlet::ProcessParticleSystems()
 				ParticleSystemsWithLights.Add(SystemString);
 			}
 
+			if (PSys->SystemUpdateMode == EParticleSystemUpdateMode::EPSUM_FixedTime)
+			{
+				ParticleSystemsWithFixedDeltaTime.Add(PSys->GetPathName());
+			}
+
 			if ((PSys->LODMethod == PARTICLESYSTEMLODMETHOD_Automatic) &&
 				(bInvalidLOD == false) && (bSingleLOD == false) &&
 				(PSys->LODDistanceCheckTime == 0.0f))
@@ -444,6 +449,7 @@ void UParticleSystemAuditCommandlet::DumpResults()
 	DumpSimplePSysSet(ParticleSystemsWithBoneLocationMismatches, TEXT("PSysBoneLocationLODMismatches"));
 	DumpSimplePSysSet(ParticleSystemsWithWarmupTime, TEXT("PSysWithWarmupTime"));
 	DumpSimplePSysSet(ParticleSystemsWithLights, TEXT("PSysWithLights"), TEXT("Name,HiQuality,ShadowCasting"));
+	DumpSimplePSysSet(ParticleSystemsWithFixedDeltaTime, TEXT("PSysWithFixedDeltaTime"), TEXT("Name"));
 }
 
 /**

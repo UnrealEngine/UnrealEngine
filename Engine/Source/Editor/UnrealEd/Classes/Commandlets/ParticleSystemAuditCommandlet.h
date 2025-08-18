@@ -36,6 +36,8 @@ class UParticleSystemAuditCommandlet : public UCommandlet
 	TSet<FString> ParticleSystemsWithWarmupTime;
 	/** All particle systems with lights and the details */
 	TSet<FString> ParticleSystemsWithLights;
+	/** All particle systems with fixed delta time */
+	TSet<FString> ParticleSystemsWithFixedDeltaTime;
 
 	/** If a particle system has a spawn rate or burst count greater than this value, it will be reported */
 	UPROPERTY(config)
