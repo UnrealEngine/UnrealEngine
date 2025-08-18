@@ -16,7 +16,10 @@ UCommonInputSettings::UCommonInputSettings(const FObjectInitializer& Initializer
 	: Super(Initializer)
 	, bInputDataLoaded(false)
 {
-	PlatformInput.Initialize(UCommonInputPlatformSettings::StaticClass());
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		PlatformInput.Initialize(UCommonInputPlatformSettings::StaticClass());
+	}
 }
 
 void UCommonInputSettings::LoadData()
