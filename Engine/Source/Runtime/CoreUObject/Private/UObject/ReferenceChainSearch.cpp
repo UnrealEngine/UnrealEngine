@@ -2053,7 +2053,12 @@ TArray<FString> FReferenceChainSearch::FindAndPrintStaleReferencesToObjects(TCon
 
 	if ((Options & EPrintStaleReferencesOptions::Fatal) == EPrintStaleReferencesOptions::Fatal)
 	{
-		UE_LOG(LogLoad, Fatal, TEXT("Fatal world leaks detected. Logging first error, check logs for additional information") LINE_TERMINATOR TEXT("%s"),
+		// If you change the format of this string, update the corresponding AutomationUtils/Matcher/WorldLeakEventMatcher.cs
+		UE_LOG(LogLoad, Fatal, 
+			TEXT("====Fatal World Leaks====") LINE_TERMINATOR
+			TEXT("Logging first error, check logs for additional information") LINE_TERMINATOR 
+			TEXT("%s")
+			TEXT("====End Fatal World Leaks====") LINE_TERMINATOR,
 			Paths.Num() ? *Paths[0] : TEXT("No paths to leaked objects found!"));
 	}
 

@@ -735,6 +735,53 @@ namespace AutomationTool.Tests
 		}
 
 		[TestMethod]
+		public void WorldLeakErrorMatcher()
+		{
+			string[] lines =
+			{
+				@"====Fatal World Leaks====",
+				@"Logging first error, check logs for additional information",
+				@" (root)  ReplicationSystem /Engine/Transient.ReplicationSystem_2147482646",
+				@" -> ReplicationSystem /Engine/Transient.ReplicationSystem_2147482646::AddReferencedObjects( Inventory /VKEdit/Maps/VKEdit_EmptyOcean_VolumeSupport.VKEdit_EmptyOcean_VolumeSupport:PersistentLevel.Inventory_2147482634)",
+				@"    ^ UE::ReferenceChainSearch::FReferenceInfoSearch::HandleObjectReference() [D:\build\++Fortnite\Sync\Engine\Source\Runtime\CoreUObject\Private\UObject\ReferenceChainSearch.cpp:1111]",
+				@"    ^ UE::ReferenceChainSearch::TReferenceSearchBase<UE::ReferenceChainSearch::FReferenceInfoSearch>::FCollector<1>::HandleObjectReference() [D:\build\++Fortnite\Sync\Engine\Source\Runtime\CoreUObject\Private\UObject\ReferenceChainSearch.cpp:294]",
+				@"    ^ UE::Net::Private::FNetRefHandleManager::AddReferencedObjects() [D:\build\++Fortnite\Sync\Engine\Source\Runtime\Experimental\Iris\Core\Private\Iris\ReplicationSystem\NetRefHandleManager.cpp:1006]",
+				@"    ^ UReplicationSystem::AddReferencedObjects() [D:\build\++Fortnite\Sync\Engine\Source\Runtime\Experimental\Iris\Core\Private\Iris\ReplicationSystem\ReplicationSystem.cpp:2000]",
+				@"  -> FRepAttachment AActor::AttachmentReplication = (Garbage)  ItemDefinition TrashedPackage_6.SceneGraphTestAll:PersistentLevel",
+				@"      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+				@"      ^ This reference is preventing the old Package from being GC'd ^",
+				@"   -> UObject* UObject::Outer = (Garbage)  Entity TrashedPackage_6.SceneGraphTestAll:PersistentLevel.EntityLevel.LevelEntity.TestRunnerEntity_a89kqscjbr3h2_1411022840.__verse_0x205E5BD6_SpawnedTestsParent.Entity_2147482643.Entity_2147482627.Entity_2147482626",
+				@"    -> UObject* UObject::Outer = (Garbage)  Entity TrashedPackage_6.SceneGraphTestAll:PersistentLevel.EntityLevel.LevelEntity.TestRunnerEntity_a89kqscjbr3h2_1411022840.__verse_0x205E5BD6_SpawnedTestsParent.Entity_2147482643.Entity_2147482627",
+				@"     -> UObject* UObject::Outer = (Garbage)  Entity TrashedPackage_6.SceneGraphTestAll:PersistentLevel.EntityLevel.LevelEntity.TestRunnerEntity_a89kqscjbr3h2_1411022840.__verse_0x205E5BD6_SpawnedTestsParent.Entity_2147482643",
+				@"      -> TArray UBaseEntity::Components = (Garbage)  InventoryComponent-test_item_component TrashedPackage_6.SceneGraphTestAll:PersistentLevel.EntityLevel.LevelEntity.TestRunnerEntity_a89kqscjbr3h2_1411022840.__verse_0x205E5BD6_SpawnedTestsParent.Entity_2147482643.InventoryComponent-test_item_component_2147482645",
+				@"       -> VerseFramework-test_runner* InventoryComponent-test_item_component::__verse_0xA5B0284C_TestRunner = (Garbage)  VerseFramework-test_runner TrashedPackage_6.SceneGraphTestAll:PersistentLevel.EntityLevel.LevelEntity.TestRunnerEntity_a89kqscjbr3h2_1411022840.Common-test_runner_component_0.__verse_0xD5B44017_TestRunner",
+				@"        -> Testing_test_reporter* VerseFramework-test_runner::__verse_0xDAD3C0EC_TestReporter = (Garbage)  Transform_Component-transform_test_component TrashedPackage_6.SceneGraphTestAll:PersistentLevel.EntityLevel.LevelEntity.TestRunnerEntity_a89kqscjbr3h2_1411022840.TransformTestsComponent_muafflgtthtr_1126706970.Prefab_TransformTests_C_2147482643.Transform_Component-transform_test_component_0",
+				@"         -> UObject* UObject::Class =  VerseClass /227b7966-42b3-ed50-c624-9d838b2f4d78/_Verse.Transform_Component-transform_test_component",
+				@"          -> VerseClass /227b7966-42b3-ed50-c624-9d838b2f4d78/_Verse.Transform_Component-transform_test_component::AddReferencedObjects( VerseFunction /227b7966-42b3-ed50-c624-9d838b2f4d78/_Verse.Transform_Component-transform_test_component:_L_2finvaliddomain_2fSceneGraphTestAll_2fTransform__Component_2ftransform__test__component_N_RTestTransformComponent__SpawnLocalTransform)",
+				@"             ^ UE::ReferenceChainSearch::FReferenceInfoSearch::HandleObjectReference() [D:\build\++Fortnite\Sync\Engine\Source\Runtime\CoreUObject\Private\UObject\ReferenceChainSearch.cpp:1111]",
+				@"             ^ UE::ReferenceChainSearch::TReferenceSearchBase<UE::ReferenceChainSearch::FReferenceInfoSearch>::FCollector<1>::HandleObjectReference() [D:\build\++Fortnite\Sync\Engine\Source\Runtime\CoreUObject\Private\UObject\ReferenceChainSearch.cpp:294]",
+				@"             ^ UClass::AddReferencedObjects() [D:\build\++Fortnite\Sync\Engine\Source\Runtime\CoreUObject\Private\UObject\Class.cpp:4837]",
+				@"           -> UObject* UVerseFunction::ScriptAndPropertyObjectReferences =  BlueprintGeneratedClass /227b7966-42b3-ed50-c624-9d838b2f4d78/Transform_Component/Prefab_TransformTests.Prefab_TransformTests_C",
+				@"            -> UObject* UObject::Outer =  Package /227b7966-42b3-ed50-c624-9d838b2f4d78/Transform_Component/Prefab_TransformTests",
+				@"====End Fatal World Leaks====",
+			};
+
+			List<LogEvent> logEvents = Parse(lines);
+			Assert.AreEqual(25, logEvents[0].LineCount);
+			CheckEventGroup(logEvents, 0, 25, LogLevel.Error, KnownLogEvents.WorldLeak);
+
+			Assert.AreEqual(@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\CoreUObject\Private\UObject\ReferenceChainSearch.cpp", logEvents[4].GetProperty("SourceFile").ToString());
+			Assert.AreEqual("1111", logEvents[4].GetProperty("Line").ToString());
+
+			// First Object in Reference Chain
+			Assert.AreEqual("(root) ", logEvents[2].GetProperty("ObjectFlags").ToString());
+			Assert.AreEqual("ReplicationSystem /Engine/Transient.ReplicationSystem_2147482646", logEvents[2].GetProperty("ObjectText").ToString());
+
+			// Lingering Reference
+			Assert.AreEqual("FRepAttachment AActor::AttachmentReplication = (Garbage)  ItemDefinition TrashedPackage_6.SceneGraphTestAll:PersistentLevel", logEvents[8].GetProperty("ObjectText").ToString());
+		}
+
+		[TestMethod]
 		public void ThreadSanitizerErrorMatcher_NoMatch()
 		{
 			string[] lines =
