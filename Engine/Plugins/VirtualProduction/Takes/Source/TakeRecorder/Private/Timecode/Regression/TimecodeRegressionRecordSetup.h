@@ -11,6 +11,16 @@
 
 namespace UE::TakeRecorder
 {
+/** Holds info about when the engine environment has been set up to estimate timecode. */
+struct FTimecodeEstimationSetupResult
+{
+	/** The timecode estimator that was set up. */
+	UTimecodeRegressionProvider* Estimator = nullptr;
+
+	bool IsSuccess() const { return Estimator != nullptr; }
+	operator bool() const { return IsSuccess(); }
+};
+	
 /**
  * Sets up the UEngine::TimecodeProvider so timecode is not skipped when an engine frame takes longer than expected ("hitches").
  * This is root class is responsible for setting up this for this workflow and acts as a mediator for setting up relevant systems.
@@ -25,7 +35,7 @@ public:
 	 *	Example: 1s worth of frames means a buffer size of 24 timecode samples if the UTakeRecorder is set to record at 24 FPS.
 	 * @return The real timecode provider that we will be estimating. Unset if initialization failed.
 	 */
-	TOptional<TNonNullPtr<UTimecodeProvider>> SetupEngineEnvironmentForRecording(float InRegressionFramesInSeconds);
+	FTimecodeEstimationSetupResult SetupEngineEnvironmentForRecording(float InRegressionFramesInSeconds);
 
 	/** Clears the time step and timecode provider overrides. */
 	void CleanupRecording() { RecordData.Reset(); }

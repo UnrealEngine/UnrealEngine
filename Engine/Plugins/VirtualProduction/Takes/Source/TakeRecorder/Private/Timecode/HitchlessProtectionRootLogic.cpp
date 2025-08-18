@@ -68,15 +68,15 @@ void FHitchlessProtectionRootLogic::OnInitializeRecording(UTakeRecorder* TakeRec
 		return;
 	}
 
-	const TOptional<TNonNullPtr<UTimecodeProvider>> UnderlyingTimecodeProvider = TimecodeRegressionRecording.SetupEngineEnvironmentForRecording(
+	const FTimecodeEstimationSetupResult TimecodeSetupResult = TimecodeRegressionRecording.SetupEngineEnvironmentForRecording(
 		Private::CVarTimecodeLinearRegressionSeconds.GetValueOnAnyThread()
 		);
-	if (!UnderlyingTimecodeProvider)
+	if (!TimecodeSetupResult)
 	{
 		return;
 	}
 	
-	RecordingState.Emplace(*UnderlyingTimecodeProvider, TakeRecorder);
+	RecordingState.Emplace(TimecodeSetupResult.Estimator, TakeRecorder);
 }
 
 void FHitchlessProtectionRootLogic::OnFinishRecording(UTakeRecorder* TakeRecorder)

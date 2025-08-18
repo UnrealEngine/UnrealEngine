@@ -15,6 +15,13 @@ struct FQualifiedFrameTime;
 
 namespace UE::TimeManagement::TimecodeEstimation
 {
+/** Misc information about how the timecode estimation was updated. */
+struct FFetchAndUpdateStats
+{
+	/** The frame time that was sampled from the underlying timecode provider. */
+	FQualifiedFrameTime UnderlyingFrameTime;
+};
+	
 /**
  * Estimates the current timecode based on an IClockedTimeStep implementation, which is designed to be an UEngineCustomTimeStep.
  *
@@ -68,8 +75,13 @@ public:
 		UTimecodeProvider& InTimecode UE_LIFETIMEBOUND, IClockedTimeStep& InEngineCustomTimeStep UE_LIFETIMEBOUND
 		);
 
-	/** Samples the current timecode and associates it with the underlying clock value. */
-	UE_API void FetchAndUpdate();
+	/**
+	 * Samples the current timecode and associates it with the underlying clock value.
+	 * 
+	 * @return Metadata about how update has occured, e.g. the "real", frame time sampled from the timecode provider.
+	 *	Unset if the custom time step's clock could not be read.
+	 */
+	UE_API TOptional<FFetchAndUpdateStats> FetchAndUpdate();
 	
 	/** Estimates what the current frame time should be given FApp::CurrentTime's value. */
 	UE_API FQualifiedFrameTime EstimateFrameTime() const;

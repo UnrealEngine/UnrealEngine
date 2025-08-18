@@ -33,32 +33,36 @@ static UTimecodeRegressionProvider* CreateTimecodeEstimator(UTimecodeProvider* I
 }
 }
 
-TOptional<TNonNullPtr<UTimecodeProvider>> FTimecodeRegressionRecordSetup::SetupEngineEnvironmentForRecording(float InRegressionFramesInSeconds)
+FTimecodeEstimationSetupResult FTimecodeRegressionRecordSetup::SetupEngineEnvironmentForRecording(float InRegressionFramesInSeconds)
 {
+	FTimecodeEstimationSetupResult Result;
+	
 	UTimecodeProvider* CurrentTimecodeProvider = GEngine ? GEngine->GetTimecodeProvider() : nullptr;
 	if (!CurrentTimecodeProvider)
 	{
-		return {};
+		return Result;
 	}
 
 	UEngineCustomTimeStep* PreexistingTimestep = GEngine->GetCustomTimeStep();
 	if (PreexistingTimestep && !UTimecodeRegressionProvider::SupportsTimestep(PreexistingTimestep))
 	{
 		ShowIncompatibleTimestepNotification(PreexistingTimestep);
-		return {};
+		return Result;
 	}
 
+	UTimecodeRegressionProvider* Estimator = Private::CreateTimecodeEstimator(CurrentTimecodeProvider, InRegressionFramesInSeconds);
 	if (PreexistingTimestep)
 	{
 		// Use pre-configured custom timestep
-		RecordData.Emplace(Private::CreateTimecodeEstimator(CurrentTimecodeProvider, InRegressionFramesInSeconds));
+		RecordData.Emplace(Estimator);
 	}
 	else if (UEngineCustomTimeStep* DefaultTimestep = AskUserToCreateFallbackTimestep())
 	{
 		// There was no pre-configured custom timestep... clean it up when recording finishes.
-		RecordData.Emplace(DefaultTimestep, Private::CreateTimecodeEstimator(CurrentTimecodeProvider, InRegressionFramesInSeconds));
+		RecordData.Emplace(DefaultTimestep, Estimator);
 	}
 
-	return TNonNullPtr<UTimecodeProvider>(CurrentTimecodeProvider);
+	Result.Estimator = Estimator;
+	return Result;
 }
 }

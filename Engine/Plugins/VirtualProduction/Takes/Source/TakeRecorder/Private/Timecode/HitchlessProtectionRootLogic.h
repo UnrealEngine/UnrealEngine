@@ -37,8 +37,8 @@ private:
 		/** Records the underlying timecode provider and the one that is estimated by UTimecodeRegressionProvider. */
 		FFrameHitchDecorationRecorder TimecodeRecording;
 
-		explicit FRecordingState(TNotNull<UTimecodeProvider*> InRecordedProvider, TNotNull<UTakeRecorder*> InTakeRecorder)
-			: TimecodeRecording(InRecordedProvider, InTakeRecorder)
+		explicit FRecordingState(TNotNull<UTimecodeRegressionProvider*> InEstimator, TNotNull<UTakeRecorder*> InTakeRecorder)
+			: TimecodeRecording(InEstimator, InTakeRecorder)
 		{}
 	};
 	/** Set while recording. */

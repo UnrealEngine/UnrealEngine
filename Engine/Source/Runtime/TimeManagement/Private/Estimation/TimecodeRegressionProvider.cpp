@@ -21,11 +21,18 @@ void UTimecodeRegressionProvider::SetTimecodeImplementation(UTimecodeProvider* I
 	}
 }
 
+TOptional<FQualifiedFrameTime> UTimecodeRegressionProvider::GetLastSampledFrameTime() const
+{
+	return EstimationState && EstimationState->LastUpdateStats
+		? EstimationState->LastUpdateStats->UnderlyingFrameTime
+		: TOptional<FQualifiedFrameTime>();
+}
+
 void UTimecodeRegressionProvider::FetchAndUpdate()
 {
-	if (TimecodeEstimator)
+	if (EstimationState)
 	{
-		TimecodeEstimator->FetchAndUpdate();
+		EstimationState->LastUpdateStats = EstimationState->TimecodeEstimator.FetchAndUpdate();
 	}
 	// This is just a sensible fallback if ReinitRegressionBuffer failed due to unsupported timestep class
 	else if (TimecodeImpl)
@@ -36,8 +43,8 @@ void UTimecodeRegressionProvider::FetchAndUpdate()
 
 FQualifiedFrameTime UTimecodeRegressionProvider::GetQualifiedFrameTime() const
 {
-	const FQualifiedFrameTime Time = TimecodeEstimator
-		? TimecodeEstimator->EstimateFrameTime()
+	const FQualifiedFrameTime Time = EstimationState
+		? EstimationState->TimecodeEstimator.EstimateFrameTime()
 		// This is just a sensible fallback if ReinitRegressionBuffer failed due to unsupported timestep class or missing call to SetTimecodeImplementation. 
 		: TimecodeImpl ? TimecodeImpl->GetQualifiedFrameTime() : FQualifiedFrameTime();
 	return Time;
@@ -93,10 +100,10 @@ void UTimecodeRegressionProvider::ReinitRegressionBuffer()
 	
 	if (ClockedTimeStep)
 	{
-		TimecodeEstimator.Emplace(FMath::Clamp(NumSampledFrames, 1, 65536), *TimecodeImpl, *ClockedTimeStep);
+		EstimationState.Emplace(FMath::Clamp(NumSampledFrames, 1, 65536), *TimecodeImpl, *ClockedTimeStep);
 	}
 	else
 	{
-		TimecodeEstimator.Reset();
+		EstimationState.Reset();
 	}
 }

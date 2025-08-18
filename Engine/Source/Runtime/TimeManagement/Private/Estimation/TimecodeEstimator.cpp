@@ -96,12 +96,12 @@ FTimecodeEstimator::FTimecodeEstimator(
 	ensure(InNumSamples > 0); 
 }
 
-void FTimecodeEstimator::FetchAndUpdate()
+TOptional<FFetchAndUpdateStats> FTimecodeEstimator::FetchAndUpdate()
 {
 	const TOptional<double> ClockTime = EngineCustomTimeStep.GetUnderlyingClockTime_AnyThread();
 	if (!ClockTime)
 	{
-		return;
+		return {};
 	}
 
 	if (!StartClockTime)
@@ -135,6 +135,8 @@ void FTimecodeEstimator::FetchAndUpdate()
 		RelativeTime, *FQualifiedFrameTime(FrameTime, LastFrameRate).ToTimecode().ToString(bForceSignDisplay, bDisplaySubframe),
 		*ClockTime, FApp::GetCurrentTime()
 		);
+
+	return FFetchAndUpdateStats{ CurrentFrameTime };
 }
 
 FQualifiedFrameTime FTimecodeEstimator::EstimateFrameTime() const

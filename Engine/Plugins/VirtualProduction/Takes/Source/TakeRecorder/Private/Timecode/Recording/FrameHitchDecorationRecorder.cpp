@@ -3,11 +3,13 @@
 #include "FrameHitchDecorationRecorder.h"
 
 #include "Engine/TimecodeProvider.h"
+#include "Estimation/TimecodeRegressionProvider.h"
 #include "Hitching/FrameHitchSceneDecoration.h"
 #include "LevelSequence.h"
 #include "MovieScene.h"
 #include "Recorder/TakeRecorder.h"
 #include "TakeRecorderSources.h"
+#include "TakesCoreLog.h"
 
 #define LOCTEXT_NAMESPACE "FTimecodeTrackRecording"
 
@@ -51,8 +53,10 @@ static TOptional<TRange<FFrameNumber>> GetGlobalFrameRange(const UMovieScene* Mo
 	return FrameRange;
 }
 }
-FFrameHitchDecorationRecorder::FFrameHitchDecorationRecorder(TNotNull<UTimecodeProvider*> InRecordedProvider, TNotNull<UTakeRecorder*> InTakeRecorder)
-	: WeakTimecodeProvider(InRecordedProvider)
+FFrameHitchDecorationRecorder::FFrameHitchDecorationRecorder(
+	TNotNull<UTimecodeRegressionProvider*> InTimecodeEstimator, TNotNull<UTakeRecorder*> InTakeRecorder
+	)
+	: WeakTimecodeEstimator(InTimecodeEstimator)
 	, WeakTakeRecorder(InTakeRecorder)
 {
 	InTakeRecorder->OnTickRecording().AddRaw(this, &FFrameHitchDecorationRecorder::OnTickRecording);
@@ -67,14 +71,28 @@ FFrameHitchDecorationRecorder::~FFrameHitchDecorationRecorder()
 		TakeRecorder->OnRecordingStopped().RemoveAll(this);
 	}
 }
-
+	
 void FFrameHitchDecorationRecorder::OnTickRecording(UTakeRecorder* InTakeRecorder, const FQualifiedFrameTime& InCurrentFrameTime)
 {
-	if (UTimecodeProvider* TimecodeProvider = WeakTimecodeProvider.Get())
-	{
-		const FQualifiedFrameTime RealTimeCode = TimecodeProvider->GetQualifiedFrameTime();
-		TargetTimecodeValues.Emplace(InCurrentFrameTime, RealTimeCode);
-	}
+	UTimecodeRegressionProvider* TimecodeProvider = WeakTimecodeEstimator.Get();
+	
+	// Intention: We need to ask the underlying timecode provider what timecode this frame is supposed to have.
+	// We CANNOT just call the underlying UTimecodeProvider::GetQualifiedTime because some providers, specifically USystemTimeTimecodeProvider, will resample
+	// the timecode and may return a newer timecode. That's problematic as some time may have elapsed since the beginning of the frame and now (so we'd get a different timecode than we got earlier in this frame).
+	// So we ask the UTimecodeRegressionProvider what it sampled to make sure we use the timecode that this frame was supposed to have at the beginning of this frame.
+	// For the target timecode, we shoul make sure to use exatly the timecode that was sampled at the beginning of this frame... when FApp::CurrentFrameTime was set.
+	const TOptional<FQualifiedFrameTime> LastSampled = TimecodeProvider ? TimecodeProvider->GetLastSampledFrameTime() : TOptional<FQualifiedFrameTime>{};
+	UE_CLOG(!LastSampled, LogTakesCore, Warning,
+		TEXT("No timecode was sampled by the linear regression. Hitch analysis data for frame %s will use actual frame time instead of underlying target frame time. Hitch visualization will be inaccurate for this frame."),
+		*InCurrentFrameTime.ToTimecode().ToString()
+		);
+	
+	TargetTimecodeValues.Emplace(
+		InCurrentFrameTime,
+		// It's important for analysis, we always add a timecode so TargetTimecodeValues has equal length as UTakeRecorderSources::RecordedTimes.
+		// If for whatever reason we cannot determine the "correct" target timecode, we'll just pretend the recorded one is the target.
+		LastSampled.Get(InCurrentFrameTime)
+		);
 }
 
 void FFrameHitchDecorationRecorder::OnRecordingStopped(UTakeRecorder* TakeRecorder) const

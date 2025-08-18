@@ -8,7 +8,7 @@
 #include "Templates/UnrealTemplate.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
-class UTimecodeProvider;
+class UTimecodeRegressionProvider;
 class UTakeRecorder;
 
 namespace UE::TakeRecorder
@@ -23,18 +23,23 @@ class FFrameHitchDecorationRecorder : public FNoncopyable
 {
 public:
 	
-	explicit FFrameHitchDecorationRecorder(TNotNull<UTimecodeProvider*> InRecordedProvider, TNotNull<UTakeRecorder*> InTakeRecorder);
+	explicit FFrameHitchDecorationRecorder(TNotNull<UTimecodeRegressionProvider*> InTimecodeEstimator, TNotNull<UTakeRecorder*> InTakeRecorder);
 	~FFrameHitchDecorationRecorder();
 
 private:
 
-	/** The timecode provider being recorded. */
-	const TWeakObjectPtr<UTimecodeProvider> WeakTimecodeProvider;
+	/** The timecode provider that's doing the estimation of frame times. */
+	const TWeakObjectPtr<UTimecodeRegressionProvider> WeakTimecodeEstimator;
 
 	/** Take recorder for which we are recording. */
 	const TWeakObjectPtr<UTakeRecorder> WeakTakeRecorder;
 	
-	/** Passed in to TakeRecorderSourceHelpers::ProcessRecordedTimes to generate the track for original timecode. */
+	/**
+	 * Passed in to TakeRecorderSourceHelpers::ProcessRecordedTimes to generate the track for original timecode.
+	 * 
+	 * We make sure this has equal length as UTakeRecorderSources::RecordedTimes. We achieve this by sampling TargetTimecodeValues whenever
+	 * UTakeRecorderSources::RecordedTimes is sampled which is when UTakeRecorder::OnTickRecording is invoked.
+	 */
 	TakesCore::FArrayOfRecordedTimePairs TargetTimecodeValues;
 
 	/** Called when InTakeRecorder ticks during recording. */

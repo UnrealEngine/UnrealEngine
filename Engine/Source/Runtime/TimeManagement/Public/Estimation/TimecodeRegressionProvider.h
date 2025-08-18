@@ -41,6 +41,15 @@ public:
 	/** Sets the actual time code provider. You must call this before registering with the engine, i.e. before Initialize() is called. */
 	UE_API void SetTimecodeImplementation(UTimecodeProvider* InTimecodeImpl);
 
+	/** @return Gets the frame time that was last appended to the linear regression. */
+	UE_API TOptional<FQualifiedFrameTime> GetLastSampledFrameTime() const;
+
+	/** @return The timecode provider which we sample and use to estimate timecode. */
+	UTimecodeProvider* GetUnderlyingTimecodeProvider() const
+	{
+		return TimecodeImpl;
+	}
+
 	//~ Begin UTimecodeProvider Interface
 	virtual bool FetchTimecode(FQualifiedFrameTime& OutFrameTime) override
 	{
@@ -74,8 +83,23 @@ private:
 	UPROPERTY()
 	TObjectPtr<UTimecodeProvider> TimecodeImpl;
 
-	/** Estimates the timecode based on FApp::CurrentTime. */
-	TOptional<UE::TimeManagement::TimecodeEstimation::FTimecodeEstimator> TimecodeEstimator;
+	/** Data valid for the lifetime of the FTimecodeEstimator. */
+	struct FTimecodeEstimationState
+	{
+		/** Estimates the timecode based on FApp::CurrentTime. */
+		UE::TimeManagement::TimecodeEstimation::FTimecodeEstimator TimecodeEstimator;
+
+		/** Result from last TimecodeEstimator.FetchAndUpdate call. */
+		TOptional<UE::TimeManagement::TimecodeEstimation::FFetchAndUpdateStats> LastUpdateStats;
+
+		explicit FTimecodeEstimationState(
+			SIZE_T InNumSamples, UTimecodeProvider& InTimecode UE_LIFETIMEBOUND, IClockedTimeStep& InEngineCustomTimeStep UE_LIFETIMEBOUND
+			)
+			: TimecodeEstimator(InNumSamples, InTimecode, InEngineCustomTimeStep)
+		{}
+	};
+	/** Data set while we're estimating timecode. */
+	TOptional<FTimecodeEstimationState> EstimationState;
 
 	/** @return Whether Initialize has been called. */
 	bool IsInitialized() const
