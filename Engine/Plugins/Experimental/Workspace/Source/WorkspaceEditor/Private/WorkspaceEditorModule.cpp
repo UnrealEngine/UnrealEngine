@@ -282,7 +282,8 @@ bool FWorkspaceEditorModule::GetExportedAssetsForWorkspace(const FAssetData& InW
 		TSharedRef<SWorkspacePicker> WorkspacePicker = SNew(SWorkspacePicker)
 			.WorkspaceAssets(RelevantWorkspaceAssets)
 			.OnExistingWorkspaceSelected_Lambda(HandleExistingWorkspace)
-			.OnNewWorkspaceCreated_Lambda(HandleNewWorkspace);
+			.OnNewWorkspaceCreated_Lambda(HandleNewWorkspace)
+			.WorkspaceFactoryClass(WorkSpaceFactoryClass.Get());
 
 		WorkspacePicker->ShowModal();
 	}
