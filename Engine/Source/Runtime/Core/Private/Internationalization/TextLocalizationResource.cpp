@@ -107,6 +107,15 @@ bool FTextLocalizationMetaDataResource::LoadFromArchive(FArchive& Archive, const
 		CompiledCultures.Reset();
 	}
 
+	if (VersionNumber >= FTextLocalizationResourceVersion::ELocMetaVersion::AddedIsUGC)
+	{
+		Archive << bIsUGC;
+	}
+	else
+	{
+		bIsUGC = false;
+	}
+
 	return true;
 }
 
@@ -142,6 +151,9 @@ bool FTextLocalizationMetaDataResource::SaveToArchive(FArchive& Archive, const F
 
 		// Added by version: AddedCompiledCultures
 		Archive << CompiledCultures;
+
+		// Added by version: AddedIsUGC
+		Archive << bIsUGC;
 	}
 
 	return true;

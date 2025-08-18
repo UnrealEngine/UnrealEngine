@@ -35,6 +35,9 @@ public:
 	/** Name of all cultures with compiled LocRes files for the localization target (@note may be empty for older LocMeta files). */
 	TArray<FString> CompiledCultures;
 
+	/** True if this LocMeta was generated from UGC localization data (@see UserGeneratedContentLocalization) */
+	bool bIsUGC = false;
+
 	/** Load the given LocMeta file into this resource. */
 	CORE_API bool LoadFromFile(const FString& FilePath);
 

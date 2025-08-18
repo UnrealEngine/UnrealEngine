@@ -722,6 +722,7 @@ bool CompileLocalizationTarget(const FString& LocalizationTargetDirectory, const
 		FTextLocalizationMetaDataResource LocMeta;
 		if (FTextLocalizationResourceGenerator::GenerateLocMeta(LocTextHelper, LocResName, LocMeta))
 		{
+			LocMeta.bIsUGC = true;
 			if (!LocMeta.SaveToFile(LocalizationTargetDirectory / LocMetaName))
 			{
 				UE_LOG(LogUGCLocalization, Error, TEXT("Failed to save LocMeta file for '%s'"), *LocTextHelper.GetTargetName());
