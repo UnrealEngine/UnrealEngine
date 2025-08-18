@@ -2165,6 +2165,11 @@ FOnLiveLinkSubjectStateChanged& FLiveLinkClient::OnLiveLinkSubjectStateChanged()
 	return Collection->OnLiveLinkSubjectStateChanged();
 }
 
+FOnLiveLinkSubjectEnabledDelegate& FLiveLinkClient::OnLiveLinkSubjectEnabledChanged()
+{
+	return Collection->OnLiveLinkSubjectEnabledChanged();
+}
+
 #if WITH_EDITOR
 FOnLiveLinkSubjectEvaluated& FLiveLinkClient::OnLiveLinkSubjectEvaluated()
 {

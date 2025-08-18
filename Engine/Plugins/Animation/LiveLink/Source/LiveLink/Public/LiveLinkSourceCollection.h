@@ -159,6 +159,7 @@ public:
 	FOnLiveLinkSubjectChangedDelegate& OnLiveLinkSubjectAdded() { return OnLiveLinkSubjectAddedDelegate; }
 	FOnLiveLinkSubjectChangedDelegate& OnLiveLinkSubjectRemoved() { return OnLiveLinkSubjectRemovedDelegate; }
 	FOnLiveLinkSubjectStateChanged& OnLiveLinkSubjectStateChanged() { return OnLiveLinkSubjectStateChangedDelegate; }
+	FOnLiveLinkSubjectEnabledDelegate& OnLiveLinkSubjectEnabledChanged() {return OnLiveLinkSubjectEnabledDelegate; } 
 
 	/** Utility method used to broadcast delegates on the game thread if this function is called on a different thread. */
 	template <typename DelegateType, typename... ArgTypes>
@@ -207,6 +208,9 @@ private:
 
 	/** Notify when a client subject's state has changed. (ie. it became stale) */
 	FOnLiveLinkSubjectStateChanged OnLiveLinkSubjectStateChangedDelegate;
+
+	/** Notify when a client subject's state of enabled has changed. */
+	FOnLiveLinkSubjectEnabledDelegate OnLiveLinkSubjectEnabledDelegate;
 
 	/** Lock to stop multiple threads accessing the Subjects from the collection at the same time */
 	mutable UE::FTransactionallySafeRecursiveMutex SubjectsLock;

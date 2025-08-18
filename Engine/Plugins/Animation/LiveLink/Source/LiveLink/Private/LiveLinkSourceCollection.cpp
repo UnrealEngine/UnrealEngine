@@ -318,11 +318,14 @@ void FLiveLinkSourceCollection::SetSubjectEnabled(FLiveLinkSubjectKey InSubjectK
 
 			NewEnabledItem->bEnabled = true;
 
+			BroadcastOnGameThread(OnLiveLinkSubjectEnabledChanged(), NewEnabledItem->Key, NewEnabledItem->bEnabled);
+			
 			for (FLiveLinkCollectionSubjectItem& SubjectItem : Subjects)
 			{
 				if (SubjectItem.bEnabled && SubjectItem.Key.SubjectName == InSubjectKey.SubjectName && !(SubjectItem.Key == InSubjectKey))
 				{
 					SubjectItem.bEnabled = false;
+					BroadcastOnGameThread(OnLiveLinkSubjectEnabledChanged(), SubjectItem.Key, SubjectItem.bEnabled);
 				}
 			}
 		}
@@ -335,6 +338,7 @@ void FLiveLinkSourceCollection::SetSubjectEnabled(FLiveLinkSubjectKey InSubjectK
 			if (SubjectItem.Key.SubjectName == InSubjectKey.SubjectName)
 			{
 				SubjectItem.bEnabled = false;
+				BroadcastOnGameThread(OnLiveLinkSubjectEnabledChanged(), SubjectItem.Key, SubjectItem.bEnabled);
 			}
 		}
 	}

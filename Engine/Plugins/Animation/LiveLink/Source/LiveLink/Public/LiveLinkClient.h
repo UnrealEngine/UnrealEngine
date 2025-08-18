@@ -113,6 +113,8 @@ public:
 	UE_API virtual FOnLiveLinkSubjectChangedDelegate& OnLiveLinkSubjectAdded() override;
 	UE_API virtual FOnLiveLinkSubjectChangedDelegate& OnLiveLinkSubjectRemoved() override;
 	UE_API virtual FOnLiveLinkSubjectStateChanged& OnLiveLinkSubjectStateChanged() override;
+	UE_API virtual FOnLiveLinkSubjectEnabledDelegate& OnLiveLinkSubjectEnabledChanged() override;
+	
 #if WITH_EDITOR
 	UE_API virtual FOnLiveLinkSubjectEvaluated& OnLiveLinkSubjectEvaluated() override;
 #endif
