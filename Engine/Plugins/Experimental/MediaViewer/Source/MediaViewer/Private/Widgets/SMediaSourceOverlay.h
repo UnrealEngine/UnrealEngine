@@ -6,6 +6,7 @@
 
 #include "Internationalization/Text.h"
 #include "MediaPlayerEditorModule.h"
+#include "Misc/Optional.h"
 #include "Misc/Timespan.h"
 #include "Misc/TVariant.h"
 
@@ -72,6 +73,7 @@ protected:
 
 	/** When a sync scrub is started, this stores the start of this media. */
 	TVariant<FTimespan, float> SyncedScrubStartTime;
+	TOptional<float> RateWhenScrubEventReceived;
 
 	/** The last time the mouse was moved over the widget. */
 	double LastInteractionTime = -1.0;
