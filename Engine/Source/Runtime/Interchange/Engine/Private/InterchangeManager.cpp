@@ -2740,7 +2740,7 @@ void UInterchangeManager::ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAs
 
 	check(AsyncHelper.IsValid());
 	
-	constexpr bool bLogWarningsAndErrors = false;
+	constexpr bool bLogWarningsAndErrors = true;
 	
 	double ImportTimeDelta;
 	bool bSucceeded = false;
