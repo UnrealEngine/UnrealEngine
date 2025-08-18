@@ -1,24 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+// UE_DEPRECATED(5.7, "Apex clothing is no longer supported, this implementation will be removed")
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "ApexClothingUtils.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
+
 #include "Components/SkeletalMeshComponent.h"
-#include "Misc/MessageDialog.h"
-#include "Misc/FileHelper.h"
-#include "Misc/Paths.h"
-#include "Modules/ModuleManager.h"
-#include "UObject/UObjectHash.h"
-#include "UObject/UObjectIterator.h"
-#include "EditorDirectories.h"
 #include "Engine/SkeletalMesh.h"
-#include "IDesktopPlatform.h"
-#include "DesktopPlatformModule.h"
-#include "Framework/Application/SlateApplication.h"
 #include "Rendering/SkeletalMeshModel.h"
-
-#include "ClothingAssetFactory.h"
-#include "PhysicsPublic.h"
-
-DEFINE_LOG_CATEGORY_STATIC(LogApexClothingUtils, Log, All);
+#include "ClothingAsset.h"
 
 #define LOCTEXT_NAMESPACE "ApexClothingUtils"
 

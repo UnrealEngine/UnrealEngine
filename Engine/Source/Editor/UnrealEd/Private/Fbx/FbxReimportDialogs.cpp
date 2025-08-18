@@ -53,7 +53,6 @@
 #include "Components/SkinnedMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "AnimEncoding.h"
-#include "ApexClothingUtils.h"
 #include "Engine/SkeletalMeshSocket.h"
 #include "ClothingAsset.h"
 #include "Factories/FbxSkeletalMeshImportData.h"

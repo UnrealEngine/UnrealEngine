@@ -49,7 +49,6 @@
 
 #include "ObjectTools.h"
 
-#include "ApexClothingUtils.h"
 #include "MeshUtilities.h"
 #include "OverlappingCorners.h"
 
