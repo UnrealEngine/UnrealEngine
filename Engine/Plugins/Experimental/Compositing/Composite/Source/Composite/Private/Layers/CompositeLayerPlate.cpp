@@ -139,7 +139,7 @@ void UCompositeLayerPlate::PostInitProperties()
 {
 	Super::PostInitProperties();
 
-	if (!HasAnyFlags(RF_ClassDefaultObject))
+	if (!HasAnyFlags(RF_ClassDefaultObject | RF_Transient))
 	{
 		ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
 		

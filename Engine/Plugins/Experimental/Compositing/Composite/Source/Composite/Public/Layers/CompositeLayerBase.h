@@ -57,21 +57,21 @@ public:
 
 public:
 	/** Whether or not the pass is enabled. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (DisplayPriority = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (DisplayPriority = "2"))
 	bool bIsEnabled = true;
 
 	/** Whether or not the pass is solo. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (DisplayPriority = "2"))
+	UPROPERTY()
 	bool bIsSolo = false;
 
 #if WITH_EDITORONLY_DATA
 	/** Pass layer name. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (DisplayPriority = "1"))
 	FString Name;
 #endif
 
 	/** Merge operation applied on Input0 with Input1. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (DisplayPriority = "4"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (DisplayPriority = "3"))
 	ECompositeCoreMergeOp Operation = ECompositeCoreMergeOp::Over;
 
 protected:

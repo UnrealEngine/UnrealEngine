@@ -19,10 +19,18 @@ public class CompositeEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"ApplicationCore",
+				"CompositeCore",
 				"CoreUObject",
 				"Engine",
+				"InputCore",
+				"LevelEditor",
 				"UnrealEd",
                 "Slate",
+                "SlateCore",
+                "ToolMenus",
+                "ToolWidgets",
+                "WorkspaceMenuStructure",
 			}
 		);
 	}

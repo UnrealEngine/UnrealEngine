@@ -59,7 +59,7 @@ public:
 	 * * bAffectIndirectLightingWhileHidden
 	 * * bCastHiddenShadow
 	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay, meta = (DisplayAfter = "Actors", DisplayName = "Auto-Configure Actors"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (DisplayAfter = "Actors", DisplayName = "Auto-Configure Actors"))
 	ECompositeHiddenInSceneCaptureConfiguration AutoConfigureActors;
 
 private:
@@ -67,7 +67,7 @@ private:
 	void ConfigurePrimitivesForHiddenShadowReflectionCatching();
 
 	/** List of reflection & shadow caster actors. */
-	UPROPERTY(EditAnywhere, BlueprintGetter = GetActors, BlueprintSetter = SetActors, Category = "Composite")
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetActors, BlueprintSetter = SetActors, Category = "")
 	TArray<TObjectPtr<AActor>> Actors;
 };
 

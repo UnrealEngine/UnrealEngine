@@ -23,4 +23,11 @@ public:
 
 	/** Called when an Actor has been added to a level. */
 	void OnLevelActorAdded(AActor* InActor);
+
+private:
+	void RegisterTabSpawners();
+	void UnregisterTabSpawners();
+
+private:
+	FDelegateHandle OnTabManagerChangedDelegateHandle;
 };

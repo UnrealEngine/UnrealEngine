@@ -1,0 +1,172 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "EditorUndoClient.h"
+#include "Layers/CompositeLayerBase.h"
+#include "Widgets/SCompoundWidget.h"
+
+class FUICommandList;
+class SCompositePanelLayerTreeToolbar;
+class ACompositeActor;
+template<typename T> class STreeView;
+
+/**
+ * A hierarchical view that displays all compositing actors and their rendering layers in the level
+ */
+class SCompositePanelLayerTree : public SCompoundWidget, public FEditorUndoClient
+{
+public:
+	DECLARE_DELEGATE_OneParam(FOnSelectionChanged, const TArray<UObject*>&);
+	
+private:
+	/** Item that stores a composite actor and layer index to display in the layer tree view */
+	struct FCompositeActorTreeItem
+	{
+		/** Composite actor whose layer is being displayed */
+		TWeakObjectPtr<ACompositeActor> CompositeActor = nullptr;
+
+		/** Index of the layer in the composite actor's CompositeLayers list. If INDEX_NONE, then this tree item is the composite actor itself */
+		int32 LayerIndex = INDEX_NONE;
+
+		/** Child tree items of this tree item */
+		TArray<TSharedPtr<FCompositeActorTreeItem>> Children;
+
+		/** Indicates that this item is being filtered out by the active filter */
+		bool bFilteredOut = false;
+
+		/** Gets whether this tree item references a valid composite actor */
+		bool HasValidCompositeActor() const;
+
+		/** Gets whether this tree item references a valid composite layer */
+		bool HasValidCompositeLayer() const;
+
+		/** Gets the composite layer this tree item references */
+		UCompositeLayerBase* GetCompositeLayer() const;
+	};
+
+	using FCompositeActorTreeItemPtr = TSharedPtr<FCompositeActorTreeItem>;
+	
+public:
+	SLATE_BEGIN_ARGS(SCompositePanelLayerTree) { }
+		SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+
+	virtual ~SCompositePanelLayerTree() override;
+
+	// SWidget interface
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	// End of SWidget interface
+	
+	// FEditorUndoClient Interface
+	virtual void PostUndo(bool bSuccess) override;
+	virtual void PostRedo(bool bSuccess) override;
+	// End of FEditorUndoClient
+	
+private:	
+	/** Binds commands and callbacks to the command list */
+	void BindCommands();
+	
+	/** Fills the tree view with all composite actors found on the current level */
+	void FillCompositeActorTree();
+
+	/** Fills the children of the composite actor tree item with tree items for each of the composite actor's layers */
+	void FillCompositeActorTreeItem(FCompositeActorTreeItemPtr& InOutTreeItem);
+
+	/** Refreshes the child tree elements for the specified composite actor */
+	void RefreshCompositeActorLayers(ACompositeActor* InCompositeActor, bool bRefreshTree = true);
+
+	/** Selects the specified layers of a composite actor in the tree view */
+	void SelectCompositeActorLayers(ACompositeActor* InCompositeActor, const TArray<int32>& InLayersToSelect);
+	
+	/** Refreshes the tree view and expands all tree view items */
+	void RefreshAndExpandTreeView();
+
+	/** Gets whether the currently selected composite actor has a camera that can be piloted */
+	bool CanPilotCamera() const;
+
+	/** Gets whether camera actor of the currently selected composite actor is being piloted */
+	bool IsPilotingCamera() const;
+
+	/** Sets the piloted actor to the currently selected composite actor camera, or clears it if it is already being piloted */
+	void OnPilotCameraToggled(bool bPilotCamera);
+
+	/** Gets the check state for the global enabled checkbox */
+	ECheckBoxState GetGlobalEnabledCheckState() const;
+
+	/** Sets the Enabled flag for all currently filtered items in the tree view */
+	void OnGlobalEnabledCheckStateChanged(ECheckBoxState CheckBoxState);
+
+	/** Callback that is raised when the selected items in the tree view change */
+	void OnLayerSelectionChanged(FCompositeActorTreeItemPtr InTreeItem, ESelectInfo::Type SelectInfo);
+
+	/** Callback that is raised when the tree view filter is changed, applies the new filter to the composite actor tree items */
+	void OnFilterChanged();
+
+	/** Gets the status text to display at the bottom of the tree view that shows the number of actors filtered and selected */
+	FText GetFilterStatusText() const;
+
+	/** Gets the color of the filter status text */
+	FSlateColor GetFilterStatusTextColor() const;
+
+	/** Creates the right click context menu for the tree view */
+	TSharedPtr<SWidget> CreateTreeContextMenu();
+
+	/** Raised when a new layer is being added to the selected composite actor */
+	void OnLayerAdded(const UClass* InLayerClass);
+
+	/** Raised when the Solo button has been toggled on the specified layer tree item */
+	FReply OnLayerSoloToggled(const FCompositeActorTreeItemPtr& InLayerTreeItem);
+
+	/** Raised when a layer has been moved via a drag drop operation to the specified destination index */
+	void OnLayerMoved(const FCompositeActorTreeItemPtr& InTreeItem, int32 InDestIndex);
+
+	/** Callbacks for any editor events that may necessitate updating the composite actors being displayed in the tree view */
+	void OnActorAddedToLevel(AActor* Actor);
+	void OnLevelActorListChanged();
+	void OnActorRemovedFromLevel(AActor* Actor);
+	void OnMapChange(uint32 MapFlags);
+	void OnNewCurrentLevel();
+	void OnLevelAdded(ULevel* InLevel, UWorld* InWorld);
+	void OnLevelRemoved(ULevel* InLevel, UWorld* InWorld);
+	void OnObjectReplaced(const TMap<UObject*, UObject*>& Tuples);
+	void OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
+
+	/** Generic command callbacks to handle copy, cut, paste, delete, and rename */
+	void CopySelectedItems();
+	bool CanCopySelectedItems();
+	void CutSelectedItems();
+	bool CanCutSelectedItems();
+	void PasteSelectedItems();
+	bool CanPasteSelectedItems();
+	void DuplicateSelectedItems();
+	bool CanDuplicateSelectedItems();
+	void DeleteSelectedItems();
+	bool CanDeleteSelectedItems();
+	void RenameSelectedItem();
+	bool CanRenameSelectedItem();
+	
+private:
+	/** Tree view widget that displays the level's composite actors and their layers */
+	TSharedPtr<STreeView<FCompositeActorTreeItemPtr>> TreeView;
+
+	/** A list of all tree items that can be displayed in the tree view */
+	TArray<FCompositeActorTreeItemPtr> CompositeActorTreeItems;
+
+	/** The actual list of tree items to display when a filter has been applied */
+	TArray<FCompositeActorTreeItemPtr> FilteredCompositeActorTreeItems;
+	
+	/** Toolbar being displayed above the tree view */
+	TSharedPtr<SCompositePanelLayerTreeToolbar> Toolbar;
+
+	/** The command list for commands related to the tree view */
+	TSharedPtr<FUICommandList> CommandList;
+
+	/** Raised when the selected tree items have changed */
+	FOnSelectionChanged OnSelectionChanged;
+	
+	friend class SCompositePanelLayerTreeItemRow;
+	friend class SCompositePanelLayerTreeToolbar;
+};

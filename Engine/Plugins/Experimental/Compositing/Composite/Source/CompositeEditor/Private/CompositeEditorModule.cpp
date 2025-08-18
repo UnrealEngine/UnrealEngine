@@ -11,6 +11,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 
 #include "CompositeActor.h"
+#include "UI/SCompositeEditorPanel.h"
 
 #define LOCTEXT_NAMESPACE "CompositeEditorModule"
 
@@ -19,10 +20,14 @@ DEFINE_LOG_CATEGORY(LogCompositeEditor);
 void FCompositeEditorModule::StartupModule()
 {
 	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FCompositeEditorModule::OnPostEngineInit);
+
+	RegisterTabSpawners();
 }
 
 void FCompositeEditorModule::ShutdownModule()
 {
+	UnregisterTabSpawners();
+	
 	if (GEditor != nullptr)
 	{
 		GEditor->OnLevelActorAdded().RemoveAll(this);
@@ -72,6 +77,24 @@ void FCompositeEditorModule::OnLevelActorAdded(AActor* InActor)
 	{
 		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.Composite.AddCompositeActorToLevel"));
 	}
+}
+
+void FCompositeEditorModule::RegisterTabSpawners()
+{
+	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+
+	OnTabManagerChangedDelegateHandle = LevelEditorModule.OnTabManagerChanged().AddLambda([this]()
+	{
+		SCompositeEditorPanel::RegisterTabSpawner();
+	});
+}
+
+void FCompositeEditorModule::UnregisterTabSpawners()
+{
+	SCompositeEditorPanel::UnregisterTabSpawner();
+
+	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+	LevelEditorModule.OnTabManagerChanged().Remove(OnTabManagerChangedDelegateHandle);
 }
 
 IMPLEMENT_MODULE(FCompositeEditorModule, CompositeEditor)
