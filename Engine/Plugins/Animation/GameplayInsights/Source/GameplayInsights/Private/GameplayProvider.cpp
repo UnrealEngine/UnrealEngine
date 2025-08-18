@@ -442,6 +442,7 @@ const FObjectInfo& FGameplayProvider::GetObjectInfo(const RewindDebugger::FObjec
 		, /*ClassId*/0
 		, *UnknownText.ToString()
 		, *UnknownText.ToString()
+		, EObjectInfoFlags::None 
 	};
 	return DefaultObjectInfo;
 }
@@ -480,7 +481,7 @@ void FGameplayProvider::AppendClass(uint64 InClassId, uint64 InSuperId, const TC
 	}
 }
 
-void FGameplayProvider::AppendObject(const RewindDebugger::FObjectId& InObjectId, const RewindDebugger::FObjectId& InOuterId, uint64 InClassId, const TCHAR* InObjectName, const TCHAR* InObjectPathName)
+void FGameplayProvider::AppendObject(const RewindDebugger::FObjectId& InObjectId, const RewindDebugger::FObjectId& InOuterId, uint64 InClassId, const TCHAR* InObjectName, const TCHAR* InObjectPathName, EObjectInfoFlags Flags)
 {
 	Session.WriteAccessCheck();
 
@@ -491,7 +492,7 @@ void FGameplayProvider::AppendObject(const RewindDebugger::FObjectId& InObjectId
 		const TCHAR* NewObjectName = Session.StoreString(InObjectName);
 		const TCHAR* NewObjectPathName = Session.StoreString(InObjectPathName);
 
-		ObjectIdToIndexMap.Add(InObjectId, ObjectInfos.Add({ InObjectId, InOuterId, InClassId, NewObjectName, NewObjectPathName }));
+		ObjectIdToIndexMap.Add(InObjectId, ObjectInfos.Add({ InObjectId, InOuterId, InClassId, NewObjectName, NewObjectPathName, Flags }));
 
 		ObjectHierarchy.AddUnique(InOuterId, InObjectId);
 	}

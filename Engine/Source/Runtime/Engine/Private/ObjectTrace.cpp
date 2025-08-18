@@ -29,6 +29,7 @@ UE_TRACE_EVENT_BEGIN(Object, Object)
 	UE_TRACE_EVENT_FIELD(uint64, OuterId)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Path)
+	UE_TRACE_EVENT_FIELD(uint8, Flags)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(Object, ObjectLifetimeBegin2)
@@ -97,6 +98,12 @@ UE_TRACE_EVENT_END()
 
 namespace UE::ObjectTrace
 {
+	
+// duplicate ObjectInfoFlags must match FObjectInfo::Flag_
+constexpr uint8 ObjectInfoFlag_Transient = 0x1;
+constexpr uint8 ObjectInfoFlag_StructInstance = 0x2;
+
+	
 bool IsTracingDisabledForObject(const UObject* InObject)
 {
 	if (InObject == nullptr)
@@ -433,7 +440,7 @@ void FObjectTrace::OutputView(const UObject* InPlayer, const FSceneView* InView)
 		<< View.AspectRatio(AspectRatio);
 }
 
-void OutputInstanceInternal(const UObject* InOuterObject, uint64 InInstanceId, uint64 InOuterId, UStruct* InType, const FString& InName, const FString& InPathName)
+void OutputInstanceInternal(const UObject* InOuterObject, uint64 InInstanceId, uint64 InOuterId, UStruct* InType, const FString& InName, const FString& InPathName, uint8 InFlags)
 {
 	// Trace the object's class first
 	TRACE_TYPE(InType);
@@ -443,7 +450,8 @@ void OutputInstanceInternal(const UObject* InOuterObject, uint64 InInstanceId, u
 		<< Object.ClassId(FObjectTrace::GetObjectId(InType))
 		<< Object.OuterId(InOuterId)
 		<< Object.Name(*InName, InName.Len())
-		<< Object.Path(*InPathName, InPathName.Len());
+		<< Object.Path(*InPathName, InPathName.Len())
+		<< Object.Flags(InFlags);
 		
 	UE_TRACE_LOG(Object, ObjectLifetimeBegin2, ObjectChannel)
 		<< ObjectLifetimeBegin2.Cycle(FPlatformTime::Cycles64())
@@ -462,8 +470,10 @@ void FObjectTrace::OutputInstance(const UObject* InOuterObject, uint64 InInstanc
 	{
 		return;
 	}
+
+	uint8 Flags = UE::ObjectTrace::ObjectInfoFlag_StructInstance; 
 	
-	OutputInstanceInternal(InOuterObject, InInstanceId, InOuterId, InType, InName, InPathName);
+	OutputInstanceInternal(InOuterObject, InInstanceId, InOuterId, InType, InName, InPathName, Flags);
 }
 
 
@@ -480,9 +490,15 @@ void FObjectTrace::OutputObject(const UObject* InObject)
 	{
 		return;
 	}
+	
+	uint8 Flags = 0;
+	if (InObject->HasAnyFlags(RF_Transient))
+	{
+		Flags |=  UE::ObjectTrace::ObjectInfoFlag_Transient;
+	}
  	
 	OutputObject(InObject->GetOuter());
-	OutputInstanceInternal(InObject, InstanceId, GetObjectId(InObject->GetOuter()), InObject->GetClass(), InObject->GetFName().ToString(), InObject->GetPathName());
+	OutputInstanceInternal(InObject, InstanceId, GetObjectId(InObject->GetOuter()), InObject->GetClass(), InObject->GetFName().ToString(), InObject->GetPathName(), Flags);
 }
 
 void FObjectTrace::OutputObjectTransform(const UObject* InObject, const FTransform& InTransform, ETeleportType InTeleportType)

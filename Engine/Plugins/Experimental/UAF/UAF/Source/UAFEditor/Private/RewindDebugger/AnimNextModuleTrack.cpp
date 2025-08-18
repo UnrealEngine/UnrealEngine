@@ -2,6 +2,8 @@
 
 #include "AnimNextModuleTrack.h"
 
+#include "ObjectTrace.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextModuleTrack)
 
 #if ANIMNEXT_TRACE_ENABLED
@@ -225,8 +227,11 @@ bool FAnimNextModuleTrack::HandleDoubleClickInternal()
 			if (const FDataInterfaceData* ModuleData = AnimNextProvider->GetDataInterfaceData(InstanceId))
 			{
 				const FObjectInfo& AssetInfo = GameplayProvider->GetObjectInfo(ModuleData->AssetId);
-				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(AssetInfo.PathName);
-				return true;
+				if (!EnumHasAnyFlags(AssetInfo.Flags, EObjectInfoFlags::TransientObject))
+				{
+					GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(AssetInfo.PathName);
+					return true;
+				}
 			}
 		}
 	}

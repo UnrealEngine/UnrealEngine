@@ -20,6 +20,13 @@ struct FClassInfo
 	const TCHAR* PathName = nullptr;
 };
 
+enum class EObjectInfoFlags : uint8
+{
+	None = 0,
+	TransientObject = 1 << 0,
+	StructInstance = 1 << 1,
+};
+
 struct FObjectInfo
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -30,12 +37,13 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FObjectInfo(const RewindDebugger::FObjectId& ObjectId, const RewindDebugger::FObjectId& OuterObjectId, const uint64 ClassId, const TCHAR* Name
-		, const TCHAR* PathName)
+				, const TCHAR* PathName, EObjectInfoFlags Flags)
 		: ObjectId(ObjectId)
 		, OuterObjectId(OuterObjectId)
 		, ClassId(ClassId)
 		, Name(Name)
 		, PathName(PathName)
+		, Flags(Flags)
 	{
 	}
 
@@ -78,6 +86,8 @@ public:
 	uint64 ClassId = 0;
 	const TCHAR* Name = nullptr;
 	const TCHAR* PathName = nullptr;
+	EObjectInfoFlags Flags;
+	
 };
 
 struct FObjectPropertiesMessage
