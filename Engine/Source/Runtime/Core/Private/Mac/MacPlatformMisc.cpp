@@ -638,6 +638,7 @@ void FMacPlatformMisc::PlatformTearDown()
 		
 		[GMacAppInfo.StdErrPipe release];
 	}
+	FPlatformProcess::CeaseBeingFirstInstance();
 }
 
 void FMacPlatformMisc::SetEnvironmentVar(const TCHAR* InVariableName, const TCHAR* Value)
