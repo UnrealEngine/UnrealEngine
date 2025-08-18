@@ -10,10 +10,12 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 
-class FString;
-class FText;
 class ITextLayoutMarshaller;
 class FNamingTokensStringSyntaxHighlighterMarshaller;
+class FString;
+class FText;
+class SMenuAnchor;
+
 struct FNamingTokenFilterArgs;
 
 /**
@@ -32,6 +34,8 @@ public:
 		, _DisplayErrorMessage(true)
 		, _DisplayBorderImage(true)
 		, _NamingTokenFilterArgs(nullptr)
+		, _EnableSuggestionDropdown(true)
+		, _FullyQualifyGlobalTokenSuggestions(false)
 	{}
 		/** The styling of the textbox. */
 		SLATE_STYLE_ARGUMENT(FEditableTextBoxStyle, Style)
@@ -87,6 +91,12 @@ public:
 		/** Contexts to provide to evaluation. */
 		SLATE_ARGUMENT(const TArray<TObjectPtr<UObject>>*, Contexts)
 
+		/** If drop down suggestions should be enabled. */
+		SLATE_ARGUMENT(bool, EnableSuggestionDropdown)
+		
+		/** If the namespace should be inserted when selecting a global suggestion. */
+		SLATE_ARGUMENT(bool, FullyQualifyGlobalTokenSuggestions)
+
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
@@ -113,6 +123,9 @@ public:
 	/** Sets the argument style to use. */
 	NAMINGTOKENSUI_API void SetArgumentStyle(const FTextBlockStyle* InArgumentStyle);
 
+	/** If the suggestion box should be enabled. */
+	NAMINGTOKENSUI_API void SetEnableSuggestionDropdown(bool bInEnableSuggestionDropdown);
+	
 	/** Provide filter args to use during evaluation. Passing null clears existing. */
 	NAMINGTOKENSUI_API void SetFilterArgs(const FNamingTokenFilterArgs* InFilterArgs);
 
@@ -132,6 +145,7 @@ private:
 
 	NAMINGTOKENSUI_API virtual bool HasKeyboardFocus() const override;
 	NAMINGTOKENSUI_API virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
+	NAMINGTOKENSUI_API virtual void OnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent) override;
 	NAMINGTOKENSUI_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 	bool ValidateTokenizedText(const FText& InTokenizedText);
@@ -143,7 +157,50 @@ private:
 	void OnEditableTextChanged(const FText& InTokenizedText);
 	void OnEditableTextCommitted(const FText& InTokenizedText, ETextCommit::Type InCommitType);
 
+	/** Check for type text and update filters if needed. */
+	void UpdateFilters() const;
+	
 	void EvaluateNamingTokens();
+
+	struct FCursorTokenData
+	{
+		/** Start '{' location of token. */
+		FTextLocation StartLocation;
+		/** End '}' location of token.  */
+		FTextLocation EndLocation;
+		/** Length of EndLocation-StartLocation offset. */
+		int32 Length;
+		/** Word entered between brackets. */
+		FString EnteredWord;
+	};
+
+	/** Opens or closes the dropdown based on cursor status. */
+	void OpenOrCloseSuggestionDropdown() const;
+	/** Opens or closes the suggestion drop down on the next tick, providing a request hasn't already been made. */
+	void OpenOrCloseSuggestionDropdownNextTick() const;
+	
+	/** Trigger the suggestion process. */
+	void OpenSuggestionDropdown() const;
+	/** Close the suggestion window. */
+	void CloseSuggestionDropdown() const;
+
+	/** Retrieve information about the current token where the cursor is. */
+	TSharedPtr<FCursorTokenData> GetCurrentCursorTokenData() const;
+	
+	/** Create the dropdown content for filtering naming tokens. */
+	TSharedRef<SWidget> OnGetDropdownContent();
+	
+	/** When our editable text has a character typed. */
+	FReply OnEditableTextKeyChar(const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent) const;
+
+	/** When editable text has a key pressed. */
+	FReply OnEditableTextKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) const;
+
+	/** User has moved the text cursor. */
+	void OnEditableTextCursorMoved(const FTextLocation& NewCursorPosition);
+	
+	/** When a dropdown suggestion has been selected. */
+	void OnSuggestionSelected(TSharedPtr<struct FNamingTokenDataTreeItem> SelectedItem) const;
 	
 private:
 	/** Filter args to use during evaluation. */
@@ -155,6 +212,15 @@ private:
 	/** Editable text widget. */
 	TSharedPtr<SMultiLineEditableText> EditableText;
 
+	/** The dropdown filter UI anchor. */
+	TSharedPtr<SMenuAnchor> DropdownAnchor;
+
+	/** The Dropdown widget. */
+	TSharedPtr<class SNamingTokenDataTreeViewWidget> FilterWidget;
+
+	/** Cursor token data of the last token data. */
+	mutable TSharedPtr<FCursorTokenData> LastCursorTokenData;
+	
 	/** Style shared between Editable and NonEditable text widgets. */
 	const FEditableTextBoxStyle* TextBoxStyle = nullptr;
 	/** The style to use for our argument formatting. */
@@ -206,4 +272,13 @@ private:
 
 	/** If this widget is handling all token evaluation. */
 	bool bHandlingEvaluation = false;
+
+	/** If global tokens should have their namespace inserted too from suggestions. */
+	bool bFullyQualifyGlobalTokenSuggestions = false;
+
+	/** If suggestions are enabled by default. */
+	bool bEnableSuggestionDropdown = true;
+	
+	/** Suggesting box in the process of opening or closing. */
+	mutable bool bModifyingSuggestionDropdown = false;
 };

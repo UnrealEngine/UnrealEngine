@@ -26,6 +26,7 @@
 UTakeRecorderNamingTokens::UTakeRecorderNamingTokens()
 {
 	Namespace = ITakeRecorderNamingTokensModule::GetTakeRecorderNamespace();
+	NamespaceDisplayName = LOCTEXT("NamespaceDisplayName", "Take Recorder");
 }
 
 UTakeRecorderNamingTokens::~UTakeRecorderNamingTokens()

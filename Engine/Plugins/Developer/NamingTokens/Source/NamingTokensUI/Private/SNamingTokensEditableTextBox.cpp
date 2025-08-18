@@ -4,11 +4,14 @@
 
 #include "NamingTokensEngineSubsystem.h"
 #include "NamingTokensStringSyntaxHighlighterMarshaller.h"
+#include "SNamingTokensDataTreeView.h"
 #include "Utils/NamingTokenUtils.h"
 
 #include "Engine/Engine.h"
+#include "Internationalization/Regex.h"
 #include "Internationalization/Text.h"
 #include "Layout/Margin.h"
+#include "Layout/WidgetPath.h"
 #include "SlateOptMacros.h"
 #include "Styling/ISlateStyle.h"
 #include "Styling/SlateTypes.h"
@@ -59,6 +62,9 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 	DisplayTokenIcon = InArgs._DisplayTokenIcon;
 	DisplayErrorMessage = InArgs._DisplayErrorMessage;
 	DisplayBorderImage = InArgs._DisplayBorderImage;
+
+	bEnableSuggestionDropdown = InArgs._EnableSuggestionDropdown;
+	bFullyQualifyGlobalTokenSuggestions = InArgs._FullyQualifyGlobalTokenSuggestions;
 	
 	SetFilterArgs(InArgs._NamingTokenFilterArgs);
 	SetContexts(InArgs._Contexts ? *InArgs._Contexts : TArray<UObject*>());
@@ -107,16 +113,28 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 				.VAlign(VAlign_Fill)
 				.FillHeight(1.0f)
 				[
-					SAssignNew(EditableText, SMultiLineEditableText)
-					.Text(BoundText)
-					.TextStyle(&TextBoxStyle->TextStyle)
-					.Marshaller(Marshaller)
-					.AllowMultiLine(InArgs._AllowMultiLine)
-					.IsReadOnly(InArgs._IsReadOnly)
-					.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-					.Margin(0.0f)
-					.OnTextChanged(this, &SNamingTokensEditableTextBox::OnEditableTextChanged)
-					.OnTextCommitted(this, &SNamingTokensEditableTextBox::OnEditableTextCommitted)
+					SAssignNew(DropdownAnchor, SMenuAnchor)
+					.Method(EPopupMethod::CreateNewWindow)
+					.Placement(MenuPlacement_ComboBox)
+					// The drop down filter menu.
+					.OnGetMenuContent(this, &SNamingTokensEditableTextBox::OnGetDropdownContent)
+					.Visibility(EVisibility::Visible)
+					.Content()
+					[
+						SAssignNew(EditableText, SMultiLineEditableText)
+						.Text(BoundText)
+						.TextStyle(&TextBoxStyle->TextStyle)
+						.Marshaller(Marshaller)
+						.AllowMultiLine(InArgs._AllowMultiLine)
+						.IsReadOnly(InArgs._IsReadOnly)
+						.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+						.Margin(0.0f)
+						.OnTextChanged(this, &SNamingTokensEditableTextBox::OnEditableTextChanged)
+						.OnTextCommitted(this, &SNamingTokensEditableTextBox::OnEditableTextCommitted)
+						.OnKeyDownHandler(this, &SNamingTokensEditableTextBox::OnEditableTextKeyDown)
+						.OnKeyCharHandler(this, &SNamingTokensEditableTextBox::OnEditableTextKeyChar)
+						.OnCursorMoved(this, &SNamingTokensEditableTextBox::OnEditableTextCursorMoved)
+					]
 				]
 
 				+ SVerticalBox::Slot()
@@ -161,7 +179,7 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 			]
 		]
 	];
-
+	
 	if (bHandlingEvaluation)
 	{
 		OnEditableTextCommitted(TokenizedText.Get(), ETextCommit::Default);
@@ -219,6 +237,11 @@ void SNamingTokensEditableTextBox::SetArgumentStyle(const FTextBlockStyle* InArg
 		Marshaller->SetArgumentStyle(*InArgumentStyle);	
 		Marshaller->MakeDirty();
 	}
+}
+
+void SNamingTokensEditableTextBox::SetEnableSuggestionDropdown(bool bInEnableSuggestionDropdown)
+{
+	bEnableSuggestionDropdown = bInEnableSuggestionDropdown;
 }
 
 void SNamingTokensEditableTextBox::SetFilterArgs(const FNamingTokenFilterArgs* InFilterArgs)
@@ -308,7 +331,7 @@ void SNamingTokensEditableTextBox::SetError(const FText& InError) const
 bool SNamingTokensEditableTextBox::HasKeyboardFocus() const
 {
 	// Since keyboard focus is forwarded to our editable text, we will test it instead
-	return SCompoundWidget::HasKeyboardFocus() || EditableText->HasKeyboardFocus();
+	return SCompoundWidget::HasKeyboardFocus() || EditableText->HasKeyboardFocus() || (DropdownAnchor.IsValid() && DropdownAnchor->IsOpen());
 }
 
 FReply SNamingTokensEditableTextBox::OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent)
@@ -323,6 +346,16 @@ FReply SNamingTokensEditableTextBox::OnFocusReceived(const FGeometry& MyGeometry
 	return Reply;
 }
 
+void SNamingTokensEditableTextBox::OnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath,
+	const FFocusEvent& InFocusEvent)
+{
+	// We want to close the dropdown if whatever focus path doesn't contain our widgets.
+	if (FilterWidget.IsValid() && !NewWidgetPath.ContainsWidget(this) && !NewWidgetPath.ContainsWidget(FilterWidget.Get()))
+	{
+		CloseSuggestionDropdown();
+	}
+}
+
 FReply SNamingTokensEditableTextBox::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	const FKey Key = InKeyEvent.GetKey();
@@ -330,6 +363,12 @@ FReply SNamingTokensEditableTextBox::OnKeyDown(const FGeometry& MyGeometry, cons
 	{
 		// Clear focus
 		return FReply::Handled().SetUserFocus(SharedThis(this), EFocusCause::Cleared);
+	}
+	if (DropdownAnchor->IsOpen() && FilterWidget.IsValid())
+	{
+		FilterWidget->ForwardKeyEventForNavigation(InKeyEvent);
+		// Set focus back to the editable text so the user can keep typing.
+		return FReply::Handled().SetUserFocus(EditableText.ToSharedRef(), EFocusCause::OtherWidgetLostFocus);
 	}
 
 	return FReply::Unhandled();
@@ -453,11 +492,20 @@ void SNamingTokensEditableTextBox::OnEditableTextChanged(const FText& InTokenize
 {
 	ValidateTokenizedText(InTokenizedText);
 
+	UpdateFilters();
+	
 	OnTokenizedTextChanged.ExecuteIfBound(InTokenizedText);
 }
 
 void SNamingTokensEditableTextBox::OnEditableTextCommitted(const FText& InTokenizedText, ETextCommit::Type InCommitType)
 {
+	const EFocusCause FocusType = DropdownAnchor->HasAnyUserFocus().Get(EFocusCause::Cleared);
+
+	if (InCommitType != ETextCommit::OnUserMovedFocus && FocusType == EFocusCause::Cleared)
+	{
+		CloseSuggestionDropdown();
+	}
+	
 	ValidateTokenizedText(InTokenizedText);
 
 	if (!TokenizedText.IsBound())
@@ -473,6 +521,19 @@ void SNamingTokensEditableTextBox::OnEditableTextCommitted(const FText& InTokeni
 	}
 }
 
+void SNamingTokensEditableTextBox::UpdateFilters() const
+{
+	if (EditableText.IsValid() && FilterWidget.IsValid() && DropdownAnchor->IsOpen())
+	{
+		// Find the text we're typing in between brackets and pass that as a filter to our suggestion drop down.
+
+		if (const TSharedPtr<FCursorTokenData> TokenLocation = GetCurrentCursorTokenData())
+		{
+			FilterWidget->FilterTreeItems(TokenLocation->EnteredWord);
+		}
+	}
+}
+
 void SNamingTokensEditableTextBox::EvaluateNamingTokens()
 {
 	check(bHandlingEvaluation);
@@ -484,6 +545,234 @@ void SNamingTokensEditableTextBox::EvaluateNamingTokens()
 		NamingTokenFilterArgs.IsValid() ? *NamingTokenFilterArgs : FNamingTokenFilterArgs(), NamingTokenContexts);
 
 	ResolvedText.Set(EvaluationData.EvaluatedText);
+}
+
+void SNamingTokensEditableTextBox::OpenOrCloseSuggestionDropdown() const
+{
+	if (DropdownAnchor.IsValid())
+	{
+		if (const TSharedPtr<FCursorTokenData> TokenLocation = GetCurrentCursorTokenData())
+		{
+			const bool bLastTokenDataChanged = !LastCursorTokenData.IsValid() || LastCursorTokenData->EnteredWord != TokenLocation->EnteredWord;
+			LastCursorTokenData = TokenLocation;
+			OpenSuggestionDropdown();
+			if (bLastTokenDataChanged)
+			{
+				UpdateFilters();
+			}
+		}
+		else
+		{
+			LastCursorTokenData.Reset();
+			CloseSuggestionDropdown();
+		}
+	}
+}
+
+void SNamingTokensEditableTextBox::OpenOrCloseSuggestionDropdownNextTick() const
+{
+	if (!bModifyingSuggestionDropdown && DropdownAnchor.IsValid())
+	{
+		bModifyingSuggestionDropdown = true;
+		
+		const_cast<SNamingTokensEditableTextBox*>(this)->RegisterActiveTimer(0.f,
+			FWidgetActiveTimerDelegate::CreateLambda([this](double InCurrentTime, float InDeltaTime)
+		{
+			bModifyingSuggestionDropdown = false;
+			OpenOrCloseSuggestionDropdown();
+			return EActiveTimerReturnType::Stop;
+		}));
+	}
+}
+
+void SNamingTokensEditableTextBox::OpenSuggestionDropdown() const
+{
+	check(DropdownAnchor.IsValid());
+	if (!DropdownAnchor->IsOpen())
+	{
+		DropdownAnchor->SetIsOpen(true, false);
+	}
+}
+
+void SNamingTokensEditableTextBox::CloseSuggestionDropdown() const
+{
+	if (DropdownAnchor.IsValid())
+	{
+		DropdownAnchor->SetIsOpen(false, false);
+	}
+}
+
+TSharedPtr<SNamingTokensEditableTextBox::FCursorTokenData> SNamingTokensEditableTextBox::GetCurrentCursorTokenData() const
+{
+	check(EditableText.IsValid());
+	
+	const FTextLocation Cursor = EditableText->GetCursorLocation();
+
+	FString Line;
+	EditableText->GetTextLine(Cursor.GetLineIndex(), Line);
+
+	const int32 CursorOffset = Cursor.GetOffset();
+	if (CursorOffset < 0 || CursorOffset >= Line.Len())
+	{
+		return nullptr;
+	}
+
+	// Look left for open '{'.
+	const FString Left = Line.Left(CursorOffset);
+
+	int32 LastOpen  = INDEX_NONE;
+	int32 LastClose = INDEX_NONE;
+	Left.FindLastChar(TEXT('{'), LastOpen);
+	Left.FindLastChar(TEXT('}'), LastClose);
+
+	// Error if no open bracket found, or a close bracket was found instead.
+	if (LastOpen == INDEX_NONE || (LastClose != INDEX_NONE && LastClose > LastOpen))
+	{
+		return nullptr;
+	}
+
+	// Look right for close '}'.
+	const FString Right   = Line.Mid(CursorOffset);
+
+	const int32 NextClose = Right.Find(TEXT("}"), ESearchCase::CaseSensitive);
+	const int32 NextOpen  = Right.Find(TEXT("{"), ESearchCase::CaseSensitive);
+
+	// Error if no close bracket found, or an open bracket was found instead.
+	if (NextClose == INDEX_NONE || (NextOpen != INDEX_NONE && NextOpen < NextClose))
+	{
+		return nullptr;
+	}
+
+	const int32 NextCloseOffset = CursorOffset + NextClose;
+
+	TSharedRef<FCursorTokenData> CursorTokenData = MakeShared<FCursorTokenData>();
+	CursorTokenData->StartLocation = FTextLocation(Cursor.GetLineIndex(), LastOpen + 1 /* Offset for token */);
+	CursorTokenData->EndLocation   = FTextLocation(Cursor.GetLineIndex(), NextCloseOffset);
+	CursorTokenData->Length        = NextCloseOffset - LastOpen;
+
+	// Record word entered between brackets.
+	{
+		FString Between = Line.Mid(LastOpen + 1, NextCloseOffset - (LastOpen + 1));
+		Between.TrimStartAndEndInline();
+
+		// Alphanumeric, underscore, numbers, and also spaces, so we can account for display names.
+		const FRegexPattern Pattern(TEXT("([A-Za-z0-9_ ]+(?::[A-Za-z0-9_ ]+)*:?)"));
+		FRegexMatcher Matcher(Pattern, Between);
+		
+		FString CurrentWord;
+		while (Matcher.FindNext())
+		{
+			CurrentWord = Matcher.GetCaptureGroup(1).TrimStartAndEnd();
+			break;
+		}
+
+		CursorTokenData->EnteredWord = MoveTemp(CurrentWord);
+	}
+	
+	return CursorTokenData;
+}
+
+TSharedRef<SWidget> SNamingTokensEditableTextBox::OnGetDropdownContent()
+{
+	if (!bEnableSuggestionDropdown)
+	{
+		return SNullWidget::NullWidget;
+	}
+	TSharedRef<SNamingTokenDataTreeViewWidget> Widget = SAssignNew(FilterWidget, SNamingTokenDataTreeViewWidget)
+		.OnItemSelected(this, &SNamingTokensEditableTextBox::OnSuggestionSelected);
+	return Widget;
+}
+
+FReply SNamingTokensEditableTextBox::OnEditableTextKeyChar(const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent) const
+{
+	if (InCharacterEvent.GetCharacter() == TEXT('{'))
+	{
+		const FTextLocation FilterCursorLocation = EditableText->GetCursorLocation();
+		EditableText->InsertTextAtCursor(TEXT("}"));
+		EditableText->GoTo(FilterCursorLocation);
+	}
+	
+	return FReply::Unhandled();
+}
+
+FReply SNamingTokensEditableTextBox::OnEditableTextKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) const
+{
+	const FKey Key = InKeyEvent.GetKey();
+	
+	// We have to hook enter so we don't commit early. The user may be selecting a suggestion from the dropdown with enter.
+	if (Key == EKeys::Enter && DropdownAnchor.IsValid() && DropdownAnchor->IsOpen() && FilterWidget.IsValid())
+	{
+		OnSuggestionSelected(FilterWidget->GetSelectedItem());
+		return FReply::Handled();
+	}
+
+	if (!(Key == EKeys::Escape || Key == EKeys::Tab || Key == EKeys::Enter))
+	{
+		// If we're not submitting text then we want to always check if the suggestion box should open or close.
+		// Use a timer to ensure our updated text is submitted before we check cursor location.
+		OpenOrCloseSuggestionDropdownNextTick();
+	}
+
+	return FReply::Unhandled();
+}
+
+void SNamingTokensEditableTextBox::OnEditableTextCursorMoved(const FTextLocation& NewCursorPosition)
+{
+	const FTextSelection CurrentSelection = EditableText->GetSelection();
+    const FTextLocation& Begin = CurrentSelection.GetBeginning();
+    const FTextLocation& End = CurrentSelection.GetEnd();
+	
+	// FTextLocation has limited operator support.
+	const bool bIsSelected = (Begin.IsValid() && End.IsValid() && Begin < End) && (((Begin < NewCursorPosition) && (NewCursorPosition < End))
+		|| (NewCursorPosition == Begin || NewCursorPosition == End));
+
+	// If we're selecting text, avoid opening the suggestion window.
+	if (!bIsSelected || DropdownAnchor->IsOpen())
+	{
+		OpenOrCloseSuggestionDropdown();
+	}
+}
+
+void SNamingTokensEditableTextBox::OnSuggestionSelected(TSharedPtr<FNamingTokenDataTreeItem> SelectedItem) const
+{
+	if (SelectedItem.IsValid())
+	{
+		if (const TSharedPtr<FCursorTokenData> TokenLocation = GetCurrentCursorTokenData())
+		{
+			// Either insert just the token, or the namespace:token.
+			const bool bIsFullyQualified = !SelectedItem->bIsGlobal || bFullyQualifyGlobalTokenSuggestions;
+		
+			FString TextToInsert = SelectedItem->ToString(bIsFullyQualified);
+			if (SelectedItem->IsNamespace())
+			{
+				// Add the delimiter and continue the filter process.
+				TextToInsert += UE::NamingTokens::Utils::GetNamespaceDelimiter();
+			}
+			else
+			{
+				// We're finished if this is a token being inserted.
+				CloseSuggestionDropdown();
+			}
+			
+			// Set our cursor to the start and select everything in our range.
+			EditableText->GoTo(TokenLocation->StartLocation);
+			EditableText->SelectText(TokenLocation->StartLocation, TokenLocation->EndLocation);
+
+			// Insert all of our text.
+			EditableText->InsertTextAtCursor(FText::FromString(TextToInsert));
+			
+			if (SelectedItem->IsNamespace())
+			{
+				UpdateFilters();
+			}
+			else if (const TSharedPtr<FCursorTokenData> FinalizedTokenLocation = GetCurrentCursorTokenData())
+            {
+                // If we're inserting the final token offset the cursor to after the final bracket.
+                const FTextLocation AfterBracket(FinalizedTokenLocation->EndLocation.GetLineIndex(), FinalizedTokenLocation->EndLocation.GetOffset() + 1);
+                EditableText->GoTo(AfterBracket);
+            }
+		}
+	}
 }
 
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION

@@ -121,6 +121,7 @@ TSharedRef<SWidget> UNamingTokensEditableText::RebuildWidget()
 		.ArgumentStyle(&ArgumentStyle)
 		.NamingTokenFilterArgs(&FilterArgs)
 		.Contexts(&Contexts)
+		.EnableSuggestionDropdown(bEnableSuggestionDropdown)
 		.DisplayTokenIcon_UObject(this, &UNamingTokensEditableText::GetDisplayTokenIcon)
 		.DisplayErrorMessage_UObject(this, &UNamingTokensEditableText::GetDisplayErrorMessage)
 		.DisplayBorderImage_UObject(this, &UNamingTokensEditableText::GetDisplayBorderImage)
@@ -148,6 +149,7 @@ void UNamingTokensEditableText::SynchronizeProperties()
 	EditableTextBoxStyle->SetTextStyle(WidgetStyle);
 	MyNamingTokensEditableText->SetNormalStyle(&*EditableTextBoxStyle);
 	MyNamingTokensEditableText->SetArgumentStyle(&ArgumentStyle);
+	MyNamingTokensEditableText->SetEnableSuggestionDropdown(bEnableSuggestionDropdown);
 	
 	MyMultiLineEditableText->SetText(MyNamingTokensEditableText->GetBoundText());
 	MyMultiLineEditableText->SetHintText(HintTextBinding);

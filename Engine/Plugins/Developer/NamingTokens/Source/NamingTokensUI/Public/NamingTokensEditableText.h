@@ -91,7 +91,11 @@ protected:
 	/** Set naming token filter args to use during token evaluation. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=NamingTokens)
 	FNamingTokenFilterArgs FilterArgs;
-
+	
+	/** If the dropdown suggestion box should be enabled. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category=Behavior)
+	bool bEnableSuggestionDropdown = true;
+	
 	/** If this text box is configured for multiline. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
 	bool bIsMultiline = false;
@@ -107,7 +111,7 @@ protected:
 	/** Display the border image. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, BlueprintSetter=SetDisplayBorderImage, Category=Appearance)
 	bool bDisplayBorderImage = false;
-	
+
 	/** The font to apply to the non-resolved tokens. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, BlueprintSetter=SetWidgetArgumentStyle, Category=Appearance)
 	FTextBlockStyle ArgumentStyle;

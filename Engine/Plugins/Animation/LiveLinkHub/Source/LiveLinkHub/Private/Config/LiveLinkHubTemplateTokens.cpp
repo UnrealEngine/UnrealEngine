@@ -12,6 +12,7 @@
 ULiveLinkHubNamingTokens::ULiveLinkHubNamingTokens()
 {
 	Namespace = ILiveLinkHubModule::GetLiveLinkHubNamingTokensNamespace();
+	NamespaceDisplayName = LOCTEXT("NamespaceDisplayName", "Live Link Hub");
 }
 
 void ULiveLinkHubNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens)

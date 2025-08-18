@@ -95,6 +95,9 @@ public:
 	const FString& GetNamespace() const { return Namespace; }
 	/** The name of the namespace property. */
 	static FName GetNamespacePropertyName() { return GET_MEMBER_NAME_CHECKED(UNamingTokens, Namespace); }
+
+	/** Retrieve the namespace's friendly display name. */
+	const FText& GetNamespaceDisplayName() const { return NamespaceDisplayName; }
 	
 	/** Delegate when pre evaluate is called. */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPreEvaluate, const FNamingTokensEvaluationData& InEvaluationData);
@@ -182,6 +185,12 @@ protected:
 	 */
 	UPROPERTY(EditDefaultsOnly, AssetRegistrySearchable, Category = "NamingTokens")
 	FString Namespace;
+
+	/**
+	 * The full display name of the namespace to use in UI and filtering.
+	 */
+	UPROPERTY(EditDefaultsOnly, AssetRegistrySearchable, Category = "NamingTokens")
+	FText NamespaceDisplayName;
 	
 #if WITH_EDITORONLY_DATA
 private:
