@@ -26,6 +26,8 @@ namespace UE::UAF
 	 */
 	struct FNodeTemplateRegistry final
 	{
+		UE_NONCOPYABLE(FNodeTemplateRegistry);	// We disallow copy/move semantics
+
 		// Access the global registry
 		static UE_API FNodeTemplateRegistry& Get();
 
@@ -46,10 +48,6 @@ namespace UE::UAF
 
 	private:
 		FNodeTemplateRegistry() = default;
-		FNodeTemplateRegistry(const FNodeTemplateRegistry&) = delete;
-		FNodeTemplateRegistry(FNodeTemplateRegistry&&) = delete;
-		FNodeTemplateRegistry& operator=(const FNodeTemplateRegistry&) = delete;
-		FNodeTemplateRegistry& operator=(FNodeTemplateRegistry&&) = delete;
 
 		// Finds and returns a node template based on its handle or nullptr if the handle is invalid
 		UE_API FNodeTemplate* FindMutable(FNodeTemplateRegistryHandle TemplateHandle);
@@ -57,6 +55,12 @@ namespace UE::UAF
 		// Module lifetime functions
 		static UE_API void Init();
 		static UE_API void Destroy();
+
+#if WITH_DEV_AUTOMATION_TESTS
+		// Swaps the global node template registry with the specified instance
+		// Swap it back for the original once tests are done
+		static UE_API FNodeTemplateRegistry* Swap(FNodeTemplateRegistry* Other);
+#endif
 
 		// We only ever append node templates to this contiguous buffers
 		// This is an optimization, we share these and by being contiguous

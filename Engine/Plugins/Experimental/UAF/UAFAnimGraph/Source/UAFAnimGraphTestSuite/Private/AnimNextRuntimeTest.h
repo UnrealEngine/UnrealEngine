@@ -77,7 +77,11 @@ namespace UE::UAF
 		UAFANIMGRAPHTESTSUITE_API FScopedClearNodeTemplateRegistry();
 		UAFANIMGRAPHTESTSUITE_API ~FScopedClearNodeTemplateRegistry();
 
+		// The new temporary node registry instance we'll set as the global one
 		FNodeTemplateRegistry TmpRegistry;
+
+		// The old node registry instance we'll restore once we go out of scope
+		FNodeTemplateRegistry* OriginalRegistry = nullptr;
 	};
 
 	struct FTestUtils final

@@ -16,16 +16,13 @@ namespace UE::UAF
 {
 	FScopedClearNodeTemplateRegistry::FScopedClearNodeTemplateRegistry()
 	{
-		FNodeTemplateRegistry& Registry = FNodeTemplateRegistry::Get();
-		// Can't use Swap because the move constructor is private and Swap thinks it's non-swappable
-		FMemory::Memswap(&Registry, &TmpRegistry, sizeof(FNodeTemplateRegistry));
+		OriginalRegistry = FNodeTemplateRegistry::Swap(&TmpRegistry);
 	}
 
 	FScopedClearNodeTemplateRegistry::~FScopedClearNodeTemplateRegistry()
 	{
-		FNodeTemplateRegistry& Registry = FNodeTemplateRegistry::Get();
-		// Can't use Swap because the move constructor is private and Swap thinks it's non-swappable
-		FMemory::Memswap(&Registry, &TmpRegistry, sizeof(FNodeTemplateRegistry));
+		FNodeTemplateRegistry* PrevRegistry = FNodeTemplateRegistry::Swap(OriginalRegistry);
+		checkf(PrevRegistry == &TmpRegistry, TEXT("Unexpected node template registry instance found"));
 	}
 
 	bool FTestUtils::LoadFromArchiveBuffer(UAnimNextAnimationGraph& AnimationGraph, TArray<FNodeHandle>& NodeHandles, const TArray<uint8>& SharedDataArchiveBuffer)

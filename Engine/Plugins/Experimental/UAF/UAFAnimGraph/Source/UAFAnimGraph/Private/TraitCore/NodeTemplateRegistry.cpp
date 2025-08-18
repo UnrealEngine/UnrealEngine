@@ -36,6 +36,15 @@ namespace UE::UAF
 		}
 	}
 
+#if WITH_DEV_AUTOMATION_TESTS
+	FNodeTemplateRegistry* FNodeTemplateRegistry::Swap(FNodeTemplateRegistry* Other)
+	{
+		FNodeTemplateRegistry* Original = Private::GNodeTemplateRegistry;
+		Private::GNodeTemplateRegistry = Other;
+		return Original;
+	}
+#endif
+
 	FNodeTemplateRegistryHandle FNodeTemplateRegistry::Find(uint32 NodeTemplateUID) const
 	{
 		FReadScopeLock Lock(TemplateLock);
