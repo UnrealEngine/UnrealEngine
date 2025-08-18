@@ -107,6 +107,8 @@ union FNetTraceBunchInfo
 	uint64 Value;
 };
 
+static_assert(sizeof(FNetTraceBunchInfo) == sizeof(uint64), "Unexpected size of FNetTraceBunchInfo.");
+
 struct FNetTracePacketContentEvent
 {
 	union

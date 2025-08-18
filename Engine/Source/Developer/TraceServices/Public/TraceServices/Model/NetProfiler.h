@@ -120,12 +120,14 @@ union FNetProfilerBunchInfo
 
 		// Reserved
 		uint64 bIsValid : 1;
-		uint64 Padding : 18;
+		uint64 Padding : 17;
 	};
 	uint64 Value;
 
 	static FNetProfilerBunchInfo MakeBunchInfo(uint64 InValue) { FNetProfilerBunchInfo Info; Info.Value = InValue; return Info; }
 };
+
+static_assert(sizeof(FNetProfilerBunchInfo) == sizeof(uint64), "Unexpected size of FNetProfilerBunchInfo.");
 
 struct FNetProfilerContentEvent
 {
