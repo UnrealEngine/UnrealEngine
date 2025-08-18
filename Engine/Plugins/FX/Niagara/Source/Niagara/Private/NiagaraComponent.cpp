@@ -2945,6 +2945,85 @@ void UNiagaraComponent::SetVariableTextureRenderTarget(FName InVariableName, UTe
 #endif
 }
 
+bool UNiagaraComponent::GetVariableBool(FName InVariableName, bool& bIsValid) const
+{
+	const FNiagaraVariableBase Variable(FNiagaraTypeDefinition::GetBoolDef(), InVariableName);
+	TOptional<FNiagaraBool> Value = OverrideParameters.GetParameterOptionalValue<FNiagaraBool>(Variable);
+	bIsValid = Value.IsSet();
+	return Value.Get(FNiagaraBool::False).GetValue();
+}
+
+int32 UNiagaraComponent::GetVariableInt(FName InVariableName, bool& bIsValid) const
+{
+	const FNiagaraVariableBase Variable(FNiagaraTypeDefinition::GetIntDef(), InVariableName);
+	TOptional<int32> Value = OverrideParameters.GetParameterOptionalValue<int32>(Variable);
+	bIsValid = Value.IsSet();
+	return Value.Get(0);
+}
+
+float UNiagaraComponent::GetVariableFloat(FName InVariableName, bool& bIsValid) const
+{
+	const FNiagaraVariableBase Variable(FNiagaraTypeDefinition::GetFloatDef(), InVariableName);
+	TOptional<float> Value = OverrideParameters.GetParameterOptionalValue<float>(Variable);
+	bIsValid = Value.IsSet();
+	return Value.Get(0.0f);
+}
+
+FVector2D UNiagaraComponent::GetVariableVec2(FName InVariableName, bool& bIsValid) const
+{
+	const FNiagaraVariableBase Variable(FNiagaraTypeDefinition::GetVec2Def(), InVariableName);
+	TOptional<FVector2f> Value = OverrideParameters.GetParameterOptionalValue<FVector2f>(Variable);
+	bIsValid = Value.IsSet();
+	return FVector2D(Value.Get(FVector2f::ZeroVector));
+}
+
+FVector UNiagaraComponent::GetVariableVec3(FName InVariableName, bool& bIsValid) const
+{
+	const FNiagaraVariableBase Variable(FNiagaraTypeDefinition::GetVec3Def(), InVariableName);
+	TOptional<FVector3f> Value = OverrideParameters.GetParameterOptionalValue<FVector3f>(Variable);
+	bIsValid = Value.IsSet();
+	return FVector(Value.Get(FVector3f::ZeroVector));
+}
+
+FVector4 UNiagaraComponent::GetVariableVec4(FName InVariableName, bool& bIsValid) const
+{
+	const FNiagaraVariableBase Variable(FNiagaraTypeDefinition::GetVec4Def(), InVariableName);
+	TOptional<FVector4f> Value = OverrideParameters.GetParameterOptionalValue<FVector4f>(Variable);
+	bIsValid = Value.IsSet();
+	return FVector4(Value.Get(FVector4f::Zero()));
+}
+
+FVector UNiagaraComponent::GetVariablePosition(FName InVariableName, bool& bIsValid) const
+{
+	const FVector* Position = OverrideParameters.GetPositionParameterValue(InVariableName);
+	bIsValid = Position != nullptr;
+	return Position ? *Position : FVector::ZeroVector;
+}
+
+FLinearColor UNiagaraComponent::GetVariableColor(FName InVariableName, bool& bIsValid) const
+{
+	const FNiagaraVariableBase Variable(FNiagaraTypeDefinition::GetColorDef(), InVariableName);
+	TOptional<FLinearColor> Value = OverrideParameters.GetParameterOptionalValue<FLinearColor>(Variable);
+	bIsValid = Value.IsSet();
+	return Value.Get(FLinearColor::White);
+}
+
+FQuat UNiagaraComponent::GetVariableQuat(FName InVariableName, bool& bIsValid) const
+{
+	const FNiagaraVariableBase Variable(FNiagaraTypeDefinition::GetQuatDef(), InVariableName);
+	TOptional<FQuat4f> Value = OverrideParameters.GetParameterOptionalValue<FQuat4f>(Variable);
+	bIsValid = Value.IsSet();
+	return FQuat(Value.Get(FQuat4f::Identity));
+}
+
+FMatrix UNiagaraComponent::GetVariableMatrix(FName InVariableName, bool& bIsValid) const
+{
+	const FNiagaraVariableBase Variable(FNiagaraTypeDefinition::GetMatrix4Def(), InVariableName);
+	TOptional<FMatrix44f> Value = OverrideParameters.GetParameterOptionalValue<FMatrix44f>(Variable);
+	bIsValid = Value.IsSet();
+	return FMatrix(Value.Get(FMatrix44f::Identity));
+}
+
 void FixInvalidUserParameters(FNiagaraUserRedirectionParameterStore& ParameterStore)
 {
 	static const FString UserPrefix = FNiagaraConstants::UserNamespace.ToString() + TEXT(".");

@@ -557,6 +557,46 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Niagara, meta = (DisplayName = "Set Niagara Variable (TextureRenderTarget)"))
 	NIAGARA_API void SetVariableTextureRenderTarget(FName InVariableName, class UTextureRenderTarget* TextureRenderTarget);
 
+	/** Gets a Niagara bool parameter by name. */
+	UFUNCTION(BlueprintCallable, Category = Niagara, meta = (DisplayName = "Get Niagara Variable (Bool)", Keywords = "user parameter variable bool"))
+	[[nodiscard]] NIAGARA_API bool GetVariableBool(FName InVariableName, bool& bIsValid) const;
+
+	/** Gets a Niagara int parameter by name. */
+	UFUNCTION(BlueprintCallable, Category = Niagara, meta = (DisplayName = "Get Niagara Variable (Int32)", Keywords = "user parameter variable int"))
+	[[nodiscard]] NIAGARA_API int32 GetVariableInt(FName InVariableName, bool& bIsValid) const;
+
+	/** Gets a Niagara float parameter by name. */
+	UFUNCTION(BlueprintCallable, Category = Niagara, meta = (DisplayName = "Get Niagara Variable (Float)", Keywords = "user parameter variable float"))
+	[[nodiscard]] NIAGARA_API float GetVariableFloat(FName InVariableName, bool& bIsValid) const;
+
+	/** Gets a Niagara Vector2 parameter by name. */
+	UFUNCTION(BlueprintCallable, Category = Niagara, meta = (DisplayName = "Get Niagara Variable (Vector2)", Keywords = "user parameter variable vector"))
+	[[nodiscard]] NIAGARA_API FVector2D GetVariableVec2(FName InVariableName, bool& bIsValid) const;
+
+	/** Gets a Niagara Vector3 parameter by name. */
+	UFUNCTION(BlueprintCallable, Category = Niagara, meta = (DisplayName = "Get Niagara Variable (Vector3)", Keywords = "user parameter variable vector"))
+	[[nodiscard]] NIAGARA_API FVector GetVariableVec3(FName InVariableName, bool& bIsValid) const;
+
+	/** Gets a Niagara Vector4 parameter by name. */
+	UFUNCTION(BlueprintCallable, Category = Niagara, meta = (DisplayName = "Get Niagara Variable (Vector4)", Keywords = "user parameter variable vector"))
+	[[nodiscard]] NIAGARA_API FVector4 GetVariableVec4(FName InVariableName, bool& bIsValid) const;
+
+	/** Gets a Niagara Position parameter by name. */
+	UFUNCTION(BlueprintCallable, Category = Niagara, meta = (DisplayName = "Get Niagara Variable (Position)", Keywords = "user parameter variable vector position lwc"))
+	[[nodiscard]] NIAGARA_API FVector GetVariablePosition(FName InVariableName, bool& bIsValid) const;
+
+	/** Gets a Niagara Linear Color parameter by name. */
+	UFUNCTION(BlueprintCallable, Category = Niagara, meta = (DisplayName = "Get Niagara Variable (LinearColor)", Keywords = "user parameter variable color"))
+	[[nodiscard]] NIAGARA_API FLinearColor GetVariableColor(FName InVariableName, bool& bIsValid) const;
+
+	/** Gets a Niagara quaternion parameter by name. */
+	UFUNCTION(BlueprintCallable, Category = Niagara, meta = (DisplayName = "Get Niagara Variable (Quaternion)", Keywords = "user parameter variable quaternion rotation"))
+	[[nodiscard]] NIAGARA_API FQuat GetVariableQuat(FName InVariableName, bool& bIsValid) const;
+
+	/** Gets a Niagara matrix parameter by name. */
+	UFUNCTION(BlueprintCallable, Category = Niagara, meta = (DisplayName = "Get Niagara Variable (Matrix)", Keywords = "user parameter variable matrix"))
+	[[nodiscard]] NIAGARA_API FMatrix GetVariableMatrix(FName InVariableName, bool& bIsValid) const;
+
 	/** Resets the System to it's initial pre-simulated state. */
 	UFUNCTION(BlueprintCallable, Category = Niagara, meta = (DisplayName = "Reset System"))
 	NIAGARA_API void ResetSystem();
