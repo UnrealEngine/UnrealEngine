@@ -69,6 +69,9 @@ namespace ProjectLauncher
 		// whether Zen Store is enabled via the project settings - in this case, we can't use Loose Files
 		bool bUseZenStore = false;
 
+		// whether Io Store is enabled via the project settings - we can only use zen workflows when this is enabled
+		bool bUseIoStore = false;
+
 		// whether a workspace will be created automatically when using Zen Pak streaming
 		bool bHasAutomaticZenPakStreamingWorkspaceCreation = false;
 

@@ -41,6 +41,11 @@ namespace ProjectLauncher
 			return (ContentScheme == EContentScheme::PakFiles || ContentScheme == EContentScheme::DevelopmentPackage);
 		};
 
+		ForZen = [this]()
+		{
+			return (ContentScheme == EContentScheme::ZenStreaming || ContentScheme == EContentScheme::ZenPakStreaming);
+		};
+
 		ForZenWS = [this]()
 		{
 			return (ContentScheme == EContentScheme::ZenPakStreaming);
@@ -228,7 +233,8 @@ namespace ProjectLauncher
 	{
 		HeadingNode.AddWidget( LOCTEXT("ContentSchemeLabel", "Content Scheme"), 
 			{
-				.Validation = FValidation( {ELauncherProfileValidationErrors::CookOnTheFlyDoesntSupportServer, ELauncherProfileValidationErrors::ShippingDoesntSupportCommandlineOptionsCantUseCookOnTheFly, ELauncherProfileValidationErrors::ZenPakStreamingRequiresDeployAndLaunch} ),
+				.Validation = FValidation( {ELauncherProfileValidationErrors::CookOnTheFlyDoesntSupportServer, ELauncherProfileValidationErrors::ShippingDoesntSupportCommandlineOptionsCantUseCookOnTheFly, ELauncherProfileValidationErrors::ZenPakStreamingRequiresDeployAndLaunch}, 
+											{TEXT("Validation_ZenNeedsIoStore")} ),
 			},
 			SNew(SCustomLaunchContentSchemeCombo)
 			.OnSelectionChanged(this, &FGenericProfileTreeBuilder::SetContentScheme)
@@ -254,13 +260,17 @@ namespace ProjectLauncher
 
 	void FGenericProfileTreeBuilder::AddUseIoStoreProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
+		auto IoStorePropertyVisible = [this]()
+		{
+			return ForPak()  && !Model->GetProjectSettings(Profile).bUseIoStore;
+		};
+
 		HeadingNode.AddBoolean( LOCTEXT("UseIoStoreLabel", "Use Io Store"),
 			{
 				.GetValue = [this]()			{ return Profile->IsUsingIoStore(); },
 				.SetValue = [this](bool bValue)	{ Profile->SetUseIoStore(bValue); },
 				.GetDefaultValue = [this]()		{ return DefaultProfile->IsUsingIoStore(); },
-				.IsVisible = ForPak,
-				.Validation = FValidation({ELauncherProfileValidationErrors::IoStoreRequiresPakFiles}),
+				.IsVisible = IoStorePropertyVisible,
 			}
 		);
 	}
@@ -612,6 +622,11 @@ namespace ProjectLauncher
 
 	void FGenericProfileTreeBuilder::OnValidateProfile()
 	{
+		// verify that IoStore is available when a Zen Workflow is in use
+		if ((ContentScheme == EContentScheme::ZenStreaming || ContentScheme == EContentScheme::ZenPakStreaming) && !Model->GetProjectSettings(Profile).bUseIoStore)
+		{
+			Profile->AddCustomError(TEXT("Validation_ZenNeedsIoStore"), LOCTEXT("Error_ZenNeedsIoStore", "Zen Workflows require IoStore to be enabled in your project's Packaging Settings. It cannot be overridden in a profile"));
+		}
 	}
 
 

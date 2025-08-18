@@ -75,6 +75,7 @@ namespace ProjectLauncher
 
 		// helper callbacks to simplify control enable/visibility
 		FLaunchProfileTreeNode::FGetBool ForPak;
+		FLaunchProfileTreeNode::FGetBool ForZen;
 		FLaunchProfileTreeNode::FGetBool ForZenWS;
 		FLaunchProfileTreeNode::FGetBool ForCooked;
 		FLaunchProfileTreeNode::FGetBool ForEnabledCooked;

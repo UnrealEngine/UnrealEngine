@@ -595,6 +595,7 @@ namespace ProjectLauncher
 		// read project packaging settings
 		const TCHAR* ProjectPackagingConfigSection = TEXT("/Script/UnrealEd.ProjectPackagingSettings");
 		InConfig.GetBool(ProjectPackagingConfigSection, TEXT("bUseZenStore"), OutResult.bUseZenStore, GGameIni);
+		InConfig.GetBool(ProjectPackagingConfigSection, TEXT("bUseIoStore"), OutResult.bUseIoStore, GGameIni);
 		InConfig.GetBool(ProjectPackagingConfigSection, TEXT("bEnablePakStreaming"), OutResult.bHasAutomaticZenPakStreamingWorkspaceCreation, GGameIni);
 		InConfig.GetString(ProjectPackagingConfigSection, TEXT("BuildTarget"), OutResult.DefaultBuildTargetName, GGameIni);
 		if (OutResult.DefaultBuildTargetName.IsEmpty())
@@ -647,6 +648,7 @@ namespace ProjectLauncher
 			// apply any in-memory properties @fixme: is this necessary?
 			const UProjectPackagingSettings* ProjectPackagingSettings = UProjectPackagingSettings::StaticClass()->GetDefaultObject<UProjectPackagingSettings>();
 			Result.bUseZenStore = ProjectPackagingSettings->bUseZenStore;
+			Result.bUseIoStore = ProjectPackagingSettings->bUseIoStore;
 			if (!ProjectPackagingSettings->BuildTarget.IsEmpty())
 			{
 				Result.DefaultBuildTargetName = ProjectPackagingSettings->BuildTarget;
