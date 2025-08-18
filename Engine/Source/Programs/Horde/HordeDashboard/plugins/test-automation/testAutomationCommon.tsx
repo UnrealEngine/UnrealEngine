@@ -694,7 +694,7 @@ export const PhaseArtifactsModal: React.FC<{ phase: TestPhaseStatus, artifactPat
                 let color = last ? (dashboard.darktheme ? "#FFFFFF" : "#605E5C") : undefined;
                 const font = last ? undefined : "Horde Open Sans Light";
                 const sep = last ? undefined : "/"
-                return <Text key={`p-${item.name}-${index}`} styles={{ root: { fontFamily: font } }} style={{ color: color }}>{t}{sep}</Text>
+                return <Text key={`p-${index}`} styles={{ root: { fontFamily: font } }} style={{ color: color }}>{t}{sep}</Text>
             });
             if (start_index !== 0) pathElements.splice(0, 0, <Text key={`p-${item.name}`} >... /</Text>);
 

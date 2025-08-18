@@ -571,18 +571,35 @@ export class Backend {
         window.location.assign(url);
     }
 
-    downloadArtifactZipV2(artifactId: string, request?: CreateZipRequest) {        
+    downloadArtifactZipV2(artifactId: string, request?: CreateZipRequest) {
+        const url = `/api/v2/artifacts/${artifactId}/zip`;
 
-        const filter = request?.filter?.map(f => `filter=${encodeURIComponent(f)}`).join("&")
+        const filter = request?.filter?.map(f => `filter=${encodeURIComponent(f)}`).join("&") ?? '';
 
-        let url = `/api/v2/artifacts/${artifactId}/zip`;
-        
-        if (filter?.length) {
-            url += "?" + filter;
+        if (filter.length < 2000) {
+            // 2'048 characters is the usual limit enforced by browsers for the whole url
+            window.location.assign(`${url}?${filter}`);
+            return;
         }
 
-        window.location.assign(url);
-
+        // the disadvantage of the POST method using fetch is the lack of progression indicator for large download size
+        // this method wait for the whole data to be downloaded before passing the data blob to the new window
+        return new Promise<object>(() => {
+            this._fetch.post(url, request, {responseBlob: true}).then((response) => {
+                // Create a temp link and activate it to save the incoming data
+                const blobURL = URL.createObjectURL(response.data);
+                const link = document.createElement('a');
+                link.href = blobURL;
+                document.body.appendChild(link);
+                link.click();
+                URL.revokeObjectURL(blobURL);
+                document.body.removeChild(link);
+            }).catch(reason => {
+                if (reason !== "Not Found") {
+                    console.error(reason);
+                }
+            });
+        });
     }
 
     getLogData(logId: string): Promise<LogData> {

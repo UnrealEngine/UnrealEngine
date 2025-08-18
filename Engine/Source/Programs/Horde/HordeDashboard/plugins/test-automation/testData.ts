@@ -1559,7 +1559,9 @@ export class ArtifactFactory {
 
     async downloadZip(referencePaths: string[]) : Promise<void> {
         await this.getJobStepSavedArtifacts();
-        if (!!this.artifactId) backend.downloadArtifactZipV2(this.artifactId, {filter: referencePaths})
+        if (!!this.artifactId) {
+            backend.downloadArtifactZipV2(this.artifactId, {filter: referencePaths})
+        }
     }
 
     private jobId: string;
