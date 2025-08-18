@@ -401,7 +401,6 @@ namespace UE::Editor::DataStorage
 
 	void FTedsHierarchyAccessInterface::SetParentRow(ICoreProvider* CoreProvider, RowHandle Target, RowHandle Parent) const
 	{
-		CoreProvider->RemoveColumn(Target, ChildTag);
 		CoreProvider->RemoveColumn(Target, UnresolvedParentColumnType);
 
 		auto AddHierarchyDataColumn = [this](ICoreProvider* CoreProvider, RowHandle Row, RowHandle ParentRow)
