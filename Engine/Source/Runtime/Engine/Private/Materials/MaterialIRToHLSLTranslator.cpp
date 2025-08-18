@@ -436,6 +436,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			case MIR::VK_Nop: LowerNop(static_cast<const MIR::FNop*>(Instr)); break;
 			case MIR::VK_Call: LowerCall(static_cast<const MIR::FCall*>(Instr)); break;
 			case MIR::VK_CallParameterOutput: LowerCallOutput(static_cast<const MIR::FCallParameterOutput*>(Instr)); break;
+			case MIR::VK_PreshaderParameter: LowerPreshaderParameter(static_cast<const MIR::FPreshaderParameter*>(Instr)); break;
 			default: UE_MIR_UNREACHABLE();
 		}
 	
@@ -842,28 +843,28 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		Printer << NewLine << EndArgs;
 	}
 
-	ENoOp LowerPrimitiveUniformParameter(const MIR::FUniformParameter* UniformParameter)
+	void EmitPreshaderBufferReadDoubleVector(const MIR::FPrimitive& PrimitiveType, uint32 GlobalComponentOffset)
 	{
-		MIR::FPrimitive PrimitiveType = UniformParameter->Type.GetPrimitive();
-		check(PrimitiveType.IsScalar() || PrimitiveType.IsRowVector()); // no matrices yet
+		const int32 NumComponents = PrimitiveType.NumComponents();
 
-		// LWC parameters are handled differently, they have their own dedicated function.
-		if (PrimitiveType.IsDouble())
-		{
-			return LowerPrimitiveUniformParameterLWC(UniformParameter, PrimitiveType.NumComponents());
-		}
+		// Index of the float4 slot.  LWC parameters always have four elements, so there won't be an offset.
+		const uint32 BufferSlotIndex = GlobalComponentOffset / 4;
 
-		const FUniformExpressionSet& UniformExpressionSet = Module->GetCompilationOutput().UniformExpressionSet;
-		
-		// Get the global float4 component index (e.g. if this is 13, it refer to PreshaderBuffer[3].y)
-		uint32 GlobalComponentOffset = UniformExpressionSet.GetNumericParameterEvaluationOffset(UniformParameter->Analysis_UniformParameterIndex);
-		
+		Printer << TEXTVIEW("DFToWS(MakeDFVector") << NumComponents;
+		Printer << TEXTVIEW("(Material.PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("]") << GVector4SwizzleSubset[NumComponents - 1];
+		Printer << TEXTVIEW(", Material.PreshaderBuffer[") << BufferSlotIndex + 1 << TEXTVIEW("]") << GVector4SwizzleSubset[NumComponents - 1] << TEXTVIEW("))");
+	}
+
+	void EmitPreshaderBufferReadFloatVector(const MIR::FPrimitive& PrimitiveType, uint32 GlobalComponentOffset)
+	{
+		const int32 NumComponents = PrimitiveType.NumComponents();
+
 		// Index of the float4 slot
 		uint32 BufferSlotIndex = GlobalComponentOffset / 4;
 
 		// Starting component of the float4 slot
 		uint32 BufferSlotOffset = GlobalComponentOffset % 4;
-		
+
 		if (PrimitiveType.IsInteger())
 		{
 			Printer << TEXTVIEW("asint(");
@@ -871,12 +872,12 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 
 		Printer << TEXTVIEW("Material.PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("]");
 
-		if (PrimitiveType.NumComponents() < 4)
+		if (NumComponents < 4)
 		{
 			Printer << TEXTVIEW(".");
 
 			static const TCHAR* Components = TEXT("xyzw");
-			for (int32 i = 0; i < PrimitiveType.NumComponents(); ++i)
+			for (int32 i = 0; i < NumComponents; ++i)
 			{
 				check(BufferSlotOffset + i < sizeof(Components));
 				Printer.Buffer.AppendChar(Components[BufferSlotOffset + i]);
@@ -887,6 +888,40 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		{
 			Printer << TEXTVIEW(")"); // close the "asint(" bracket
 		}
+	}
+
+	void EmitPreshaderBufferRead(const MIR::FPrimitive& PrimitiveType, uint32 GlobalComponentOffset)
+	{
+		check(PrimitiveType.IsScalar() || PrimitiveType.IsRowVector()); // no matrices yet
+
+		// LWC parameters are handled differently, they have their own dedicated function.
+		if (PrimitiveType.IsDouble())
+		{
+			EmitPreshaderBufferReadDoubleVector(PrimitiveType, GlobalComponentOffset);
+		}
+		else
+		{
+			EmitPreshaderBufferReadFloatVector(PrimitiveType, GlobalComponentOffset);
+		}
+	}
+
+	ENoOp LowerPrimitiveUniformParameter(const MIR::FUniformParameter* UniformParameter)
+	{
+		// Get the global float4 component index (e.g. if this is 13, it refer to PreshaderBuffer[3].y)
+		const FUniformExpressionSet& UniformExpressionSet = Module->GetCompilationOutput().UniformExpressionSet;
+		const uint32 GlobalComponentOffset = UniformExpressionSet.GetNumericParameterEvaluationOffset(UniformParameter->Analysis_UniformParameterIndex);
+
+		EmitPreshaderBufferRead(UniformParameter->Type.GetPrimitive(), GlobalComponentOffset);
+
+		return NoOp;
+	}
+
+	ENoOp LowerPreshaderParameter(const MIR::FPreshaderParameter* PreshaderParameter)
+	{
+		// Get the global float4 component index (e.g. if this is 13, it refer to PreshaderBuffer[3].y)
+		const uint32 GlobalComponentOffset = PreshaderParameter->Analysis_PreshaderOffset;
+
+		EmitPreshaderBufferRead(PreshaderParameter->Type.GetPrimitive(), GlobalComponentOffset);
 
 		return NoOp;
 	}
@@ -900,14 +935,9 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		const FUniformExpressionSet& UniformExpressionSet = Module->GetCompilationOutput().UniformExpressionSet;
 
 		// Get the global float4 component index (e.g. if this is 13, it refer to PreshaderBuffer[3].y)
-		uint32 GlobalComponentOffset = UniformExpressionSet.GetNumericParameterEvaluationOffset(UniformParameter->Analysis_UniformParameterIndex);
+		const uint32 GlobalComponentOffset = UniformExpressionSet.GetNumericParameterEvaluationOffset(UniformParameter->Analysis_UniformParameterIndex);
 
-		// Index of the float4 slot.  LWC parameters always have four elements, so there won't be an offset.
-		uint32 BufferSlotIndex = GlobalComponentOffset / 4;
-
-		Printer << TEXTVIEW("DFToWS(MakeDFVector") << NumComponents;
-		Printer << TEXTVIEW("(Material.PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("]") << GVector4SwizzleSubset[NumComponents - 1];
-		Printer << TEXTVIEW(", Material.PreshaderBuffer[") << BufferSlotIndex + 1 << TEXTVIEW("]") << GVector4SwizzleSubset[NumComponents - 1] << TEXTVIEW("))");
+		EmitPreshaderBufferReadDoubleVector(UniformParameter->Type.GetPrimitive(), GlobalComponentOffset);
 	
 		return NoOp;
 	}

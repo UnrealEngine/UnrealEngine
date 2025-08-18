@@ -739,6 +739,12 @@ public:
 	int32 AddVTLayer(int32 StackIndex, int32 TextureIndex);
 	void SetVTLayer(int32 StackIndex, int32 VTLayerIndex, int32 TextureIndex);
 
+	/// Writes a new uniform preshader entry.
+	/// @param BufferOffset Specifies the location in the preshader buffer where the result of the preshader instruction will be written to. See FMaterialUniformPreshaderField::BufferOffset.
+	/// @param EntryType Specifies the value type of the preshader instruction output. See FMaterialUniformPreshaderField::Type.
+	/// @param EntryGenerator Callback that writes the preshader opcodes.
+	void WriteUniformPreshaderEntry(uint32 BufferOffset, UE::Shader::EValueType EntryType, const TFunction<void(UE::Shader::FPreshaderData&)>& EntryGenerator);
+
 protected:
 	union FVTPackedStackAndLayerIndex
 	{

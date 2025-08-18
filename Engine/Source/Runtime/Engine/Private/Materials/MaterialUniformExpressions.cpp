@@ -796,6 +796,24 @@ void FUniformExpressionSet::SetVTLayer(int32 StackIndex, int32 VTLayerIndex, int
 	VTStacks[StackIndex].SetLayer(VTLayerIndex, TextureIndex);
 }
 
+void FUniformExpressionSet::WriteUniformPreshaderEntry(uint32 BufferOffset, UE::Shader::EValueType EntryType, const TFunction<void(UE::Shader::FPreshaderData&)>& EntryGenerator)
+{
+	FMaterialUniformPreshaderHeader& PreshaderHeader = UniformPreshaders.AddDefaulted_GetRef();
+	PreshaderHeader.FieldIndex = UniformPreshaderFields.Num();
+	PreshaderHeader.NumFields = 1;
+
+	PreshaderHeader.OpcodeOffset = UniformPreshaderData.Num();
+	{
+		EntryGenerator(UniformPreshaderData);
+	}
+	PreshaderHeader.OpcodeSize = UniformPreshaderData.Num() - PreshaderHeader.OpcodeOffset;
+
+	FMaterialUniformPreshaderField& PreshaderField = UniformPreshaderFields.AddDefaulted_GetRef();
+	PreshaderField.BufferOffset = BufferOffset;
+	PreshaderField.Type = EntryType;
+	PreshaderField.ComponentIndex = 0;
+}
+
 void FUniformExpressionSet::GetGameThreadTextureValue(EMaterialTextureParameterType Type, int32 Index, const UMaterialInterface* MaterialInterface, const FMaterial& Material, UTexture*& OutValue, bool bAllowOverride) const
 {
 	check(IsInGameThread() || IsInParallelGameThread());

@@ -63,6 +63,7 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_Nop: return TEXT("Nop");
 		case VK_Call: return TEXT("Call");
 		case VK_CallParameterOutput: return TEXT("CallParameterOutput");
+		case VK_PreshaderParameter: return TEXT("PreshaderParameter");
 		/* invalid entries */
 		case VK_InstructionBegin:
 		case VK_InstructionEnd:
@@ -128,6 +129,7 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_Nop: return sizeof(FNop);
 		case VK_Call: return sizeof(FCall);
 		case VK_CallParameterOutput: return sizeof(FCallParameterOutput);
+		case VK_PreshaderParameter: return sizeof(FPreshaderParameter);
 			/* invalid entries */
 		case VK_InstructionBegin:
 		case VK_InstructionEnd:
@@ -234,6 +236,12 @@ TConstArrayView<FValue*> FValue::GetUses() const
 		{
 			auto This = static_cast<const FCallParameterOutput*>(this);
 			return { &This->Call, FCallParameterOutput::NumStaticUses };
+		}
+
+		case VK_PreshaderParameter:
+		{
+			auto This = static_cast<const FPreshaderParameter*>(this);
+			return { &This->SourceParameter, FPreshaderParameter::NumStaticUses };
 		}
 
 		default: UE_MIR_UNREACHABLE();

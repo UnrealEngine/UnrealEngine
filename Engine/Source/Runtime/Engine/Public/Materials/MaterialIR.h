@@ -7,6 +7,7 @@
 #include "Materials/MaterialExpressionDBufferTexture.h"
 #include "MaterialSceneTextureId.h"
 #include "Engine/TextureDefines.h"
+#include "Shader/Preshader.h"
 
 #if WITH_EDITOR
 
@@ -128,6 +129,7 @@ enum EValueKind
 	VK_Nop,
 	VK_Call,
 	VK_CallParameterOutput,
+	VK_PreshaderParameter,
 
 	VK_InstructionEnd,
 };
@@ -1096,6 +1098,21 @@ struct FCallParameterOutput : TInstruction<VK_CallParameterOutput, 1>
 	
 	// The index of the output parameter to fetch the value from.
 	int32 	Index;
+};
+
+struct FPreshaderParameter : TInstruction<VK_PreshaderParameter, 1>
+{
+	// Argument that points to the source parameter this dynamic parameter depends on.
+	FValue* SourceParameter;
+
+	// Specifies the opcode that needs to be encoded for this parameter. For now, only a small subset of opcodes are supported for material preshader parameters.
+	UE::Shader::EPreshaderOpcode Opcode;
+
+	// Index into UMaterialInterface::GetReferencedTextures() pointing to the source parameter's texture.
+	int32 TextureIndex;
+
+	// Offset into the preshader buffer of the material resource.
+	uint32_t Analysis_PreshaderOffset;
 };
 
 } // namespace MIR

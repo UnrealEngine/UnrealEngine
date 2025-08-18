@@ -4180,18 +4180,13 @@ int32 FHLSLMaterialTranslator::AccessUniformExpression(int32 Index)
 
 			int32 UniformOffset = CurrentBoolUniformOffset * 32u + CurrentNumBoolComponents;
 
-			FUniformExpressionSet& UniformExpressionSet = MaterialCompilationOutput.UniformExpressionSet;
-			FMaterialUniformPreshaderHeader& PreshaderHeader = UniformExpressionSet.UniformPreshaders.AddDefaulted_GetRef();
-			PreshaderHeader.FieldIndex = UniformExpressionSet.UniformPreshaderFields.Num();
-			PreshaderHeader.NumFields = 1;
-			PreshaderHeader.OpcodeOffset = UniformExpressionSet.UniformPreshaderData.Num();
-			CodeChunk.UniformExpression->WriteNumberOpcodes(UniformExpressionSet.UniformPreshaderData);
-			PreshaderHeader.OpcodeSize = UniformExpressionSet.UniformPreshaderData.Num() - PreshaderHeader.OpcodeOffset;
-
-			FMaterialUniformPreshaderField& PreshaderField = MaterialCompilationOutput.UniformExpressionSet.UniformPreshaderFields.AddDefaulted_GetRef();
-			PreshaderField.BufferOffset = UniformOffset;
-			PreshaderField.Type = UE::Shader::MakeValueType(UE::Shader::EValueComponentType::Bool, NumComponents);
-			PreshaderField.ComponentIndex = 0;
+			MaterialCompilationOutput.UniformExpressionSet.WriteUniformPreshaderEntry(
+				UniformOffset, UE::Shader::MakeValueType(UE::Shader::EValueComponentType::Bool, NumComponents),
+				[&CodeChunk](UE::Shader::FPreshaderData& UniformPreshaderData) -> void
+				{
+					CodeChunk.UniformExpression->WriteNumberOpcodes(UniformPreshaderData);
+				}
+			);
 
 			CodeChunk.UniformExpression->UniformOffset = UniformOffset;
 			CurrentNumBoolComponents += NumComponents;
@@ -4244,17 +4239,13 @@ int32 FHLSLMaterialTranslator::AccessUniformExpression(int32 Index)
 
 			const UE::Shader::EValueComponentType ComponentType = bIsLWC ? UE::Shader::EValueComponentType::Double : UE::Shader::EValueComponentType::Float;
 
-			FMaterialUniformPreshaderHeader& Preshader = MaterialCompilationOutput.UniformExpressionSet.UniformPreshaders.AddDefaulted_GetRef();
-			Preshader.OpcodeOffset = MaterialCompilationOutput.UniformExpressionSet.UniformPreshaderData.Num();
-			CodeChunk.UniformExpression->WriteNumberOpcodes(MaterialCompilationOutput.UniformExpressionSet.UniformPreshaderData);
-			Preshader.OpcodeSize = MaterialCompilationOutput.UniformExpressionSet.UniformPreshaderData.Num() - Preshader.OpcodeOffset;
-			Preshader.FieldIndex = MaterialCompilationOutput.UniformExpressionSet.UniformPreshaderFields.Num();
-			Preshader.NumFields = 1;
-
-			FMaterialUniformPreshaderField& PreshaderField = MaterialCompilationOutput.UniformExpressionSet.UniformPreshaderFields.AddDefaulted_GetRef();
-			PreshaderField.BufferOffset = UniformPreshaderOffset;
-			PreshaderField.Type = UE::Shader::MakeValueType(ComponentType, NumComponents);
-			PreshaderField.ComponentIndex = 0;
+			MaterialCompilationOutput.UniformExpressionSet.WriteUniformPreshaderEntry(
+				UniformPreshaderOffset, UE::Shader::MakeValueType(ComponentType, NumComponents),
+				[&CodeChunk](UE::Shader::FPreshaderData& UniformPreshaderData) -> void
+				{
+					CodeChunk.UniformExpression->WriteNumberOpcodes(UniformPreshaderData);
+				}
+			);
 
 			CodeChunk.UniformExpression->UniformOffset = UniformPreshaderOffset;
 			UniformPreshaderOffset += bIsLWC ? NumComponents * 2u : NumComponents;
@@ -7977,7 +7968,7 @@ int32 FHLSLMaterialTranslator::TextureProperty(int32 TextureIndex, EMaterialExpo
 		return Errorf(TEXT("Expected a texture expression"));
 	}
 
-	const EMaterialValueType ValueType = (TextureType == MCT_VolumeTexture || TextureType == MCT_Texture2DArray || TextureType == MCT_SparseVolumeTexture) ? MCT_Float3 : MCT_Float2;
+	const EMaterialValueType ValueType = UE::MaterialTranslatorUtils::GetTexturePropertyValueType(TextureType);
 	FAddUniformExpressionScope Scope(this);
 	return AddUniformExpression(Scope, new FMaterialUniformExpressionTextureProperty(TextureExpression, Property), ValueType, TEXT(""));
 }

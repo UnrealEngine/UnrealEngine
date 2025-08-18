@@ -239,6 +239,9 @@ public:
 	// Returns the type of the i-th attribute in the given material aggregate.
 	FType GetMaterialAggregateAttributeType(const UMaterialAggregate* Aggregate, int32 AttributeIndex);
 
+	// Returns the UTexture of the specified texture object or uniform parameter.
+	UTexture* GetTextureFromValue(MIR::FValueRef Texture);
+
 	/*-------------------------------- Input management --------------------------------*/
 
 	// Retrieves the value from the given input, if present. A null reference otherwise.
@@ -402,6 +405,9 @@ public:
 
 	// Emits a material parameter value with given name, metadata and sampler type (if it is a texture) and returns it.
 	FValueRef Parameter(FName Name, FMaterialParameterMetadata& Metadata, EMaterialSamplerType SamplerType = SAMPLERTYPE_Color);
+
+	// Emits a preshader parameter value with given opcode.
+	FValueRef PreshaderParameter(UE::Shader::EPreshaderOpcode Opcode, FValueRef SourceParameter);
 
 	// Emits a custom primitive data value with given index.
 	FValueRef CustomPrimitiveData(uint32 PrimitiveDataIndex);

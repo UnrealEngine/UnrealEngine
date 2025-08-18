@@ -88,6 +88,9 @@ namespace UE::MaterialTranslatorUtils
 	// Converts a scene texture identifier to its corresponding HLSL string representation.
 	FString SceneTextureIdToHLSLString(ESceneTextureId TexId);
 
+	// Returns the value type of a texture property with the specified texture value type, e.g. MCT_Float3 for Volume textures.
+	EMaterialValueType GetTexturePropertyValueType(EMaterialValueType TextureType);
+
 	// Final compile validation logic, run at the end of translation to HLSL.
 	void FinalCompileValidation(
 		UMaterial* Material,

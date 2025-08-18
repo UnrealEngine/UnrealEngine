@@ -482,12 +482,13 @@ static void AnalyzeTextureObject(FMaterialIRValueAnalyzer& Analyzer, MIR::FTextu
 {
 	EMaterialTextureParameterType ParamType = MIR::Internal::TextureMaterialValueTypeToParameterType(TextureObject->Texture->GetMaterialType());
 
-	FMaterialTextureParameterInfo ParamInfo {
+	FMaterialTextureParameterInfo ParamInfo
+	{
 		.ParameterInfo = { "", EMaterialParameterAssociation::GlobalParameter, INDEX_NONE },
 		.TextureIndex = Analyzer.Material->GetReferencedTextures().Find(TextureObject->Texture),
 		.SamplerSource = SSM_FromTextureAsset, // TODO - Is this needed?
 	};
-			
+
 	check(ParamInfo.TextureIndex != INDEX_NONE);
 
 	TextureObject->Analysis_UniformParameterIndex = Analyzer.CompilationOutput->UniformExpressionSet.FindOrAddTextureParameter(ParamType, ParamInfo);
@@ -500,7 +501,8 @@ static void AnalyzeTextureUniformParameter(FMaterialIRValueAnalyzer& Analyzer, M
 	UTexture* Texture = Cast<UTexture>(ParameterValue.AsTextureObject());
 	check(Texture);
 
-	FMaterialTextureParameterInfo ParamInfo {
+	FMaterialTextureParameterInfo ParamInfo
+	{
 		.ParameterInfo = Analyzer.Module->GetParameterInfo(Parameter->ParameterIdInModule),
 		.TextureIndex = Analyzer.Material->GetReferencedTextures().Find(Texture),
 		.SamplerSource = SSM_FromTextureAsset, // TODO - Is this needed?
@@ -512,38 +514,9 @@ static void AnalyzeTextureUniformParameter(FMaterialIRValueAnalyzer& Analyzer, M
 	Parameter->Analysis_UniformParameterIndex = Analyzer.CompilationOutput->UniformExpressionSet.FindOrAddTextureParameter(ParamType, ParamInfo);
 }
 
-static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer, MIR::FUniformParameter* Parameter)
+// Returns the next available offset into the preshader buffer for a float vector with the specified number of components (1-4).
+static uint32 NextGlobalComponentOffset(FMaterialIRValueAnalyzer& Analyzer, uint32 NumComponents, bool bAreComponentsDouble = false)
 {
-	FUniformExpressionSet& UniformExpressionSet = Analyzer.CompilationOutput->UniformExpressionSet;
-	FMaterialParameterInfo ParameterInfo = Analyzer.Module->GetParameterInfo(Parameter->ParameterIdInModule);
-	FMaterialParameterMetadata ParameterMetadata = Analyzer.Module->GetParameterMetadata(Parameter->ParameterIdInModule);
-
-	UE::Shader::FValue DefaultValue;
-	switch (ParameterMetadata.Value.Type)
-	{
-		case EMaterialParameterType::Scalar: DefaultValue = ParameterMetadata.Value.AsScalar(); break;
-		case EMaterialParameterType::Vector: DefaultValue = ParameterMetadata.Value.AsLinearColor(); break;
-		case EMaterialParameterType::DoubleVector: DefaultValue = ParameterMetadata.Value.AsVector4d(); break;
-		default: UE_MIR_TODO();
-	}
-
-	// TODO: GetParameterOverrideValueForCurrentFunction?
-
-	uint32 DefaultValueOffset;
-	if (!MIR::Internal::Find(Analyzer.UniformDefaultValueOffsets, DefaultValue, DefaultValueOffset))
-	{
-		DefaultValueOffset = UniformExpressionSet.AddDefaultParameterValue(DefaultValue);
-		Analyzer.UniformDefaultValueOffsets.Add(DefaultValue, DefaultValueOffset);
-	}
-
-	Parameter->Analysis_UniformParameterIndex = UniformExpressionSet.FindOrAddNumericParameter(ParameterMetadata.Value.Type, ParameterInfo, DefaultValueOffset);
-
-	// Make sure the parameter type is primitive
-	MIR::FPrimitive PrimitiveType = Parameter->Type.GetPrimitive();
-
-	// Only int, float and LWC parameters supported for now
-	check(PrimitiveType.IsInteger() || PrimitiveType.IsAnyFloat());
-
 	// Following code calculates GlobalComponentOffset.
 	// GlobalComponentOffset is the i-th component in the array of float4s that make the uniform buffer.
 	// For example a GlobalComponentOffset of 13 references PreshaderBuffer[3].y.
@@ -554,7 +527,6 @@ static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer,
 	// in the appropriate freelist.
 
 	uint32 GlobalComponentOffset = UINT32_MAX;
-	uint32 NumComponents = PrimitiveType.NumComponents();
 	check(NumComponents <= 4); // Only vectors supported for now
 
 	uint32 UsedNumComponents;
@@ -568,30 +540,77 @@ static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer,
 		{
 			continue;
 		}
-		
+
 		// There is space for this number `NumComponents` in a a chunk with `i` free components
 		GlobalComponentOffset = FreeOffsetsForCurrentNumComponents.Last();
 		FreeOffsetsForCurrentNumComponents.Pop();
 
 		break;
 	}
-	
+
 	// If UsedNumComponents is 4, it means we looked for all possible components sizes (1, 2 and 3) and
 	// could not find a chunk that would fit this parameter. Allocate a new chunk.
 	if (UsedNumComponents >= 4)
 	{
-		check(UsedNumComponents == 4); 
-		const uint32 SizeInBytes = PrimitiveType.IsDouble() ? 2 : 1;
-		GlobalComponentOffset = UniformExpressionSet.AllocateFromUniformBuffer(SizeInBytes) * 4;
+		FUniformExpressionSet& UniformExpressionSet = Analyzer.CompilationOutput->UniformExpressionSet;
+		check(UsedNumComponents == 4);
+		const uint32 NumOfFloat4s = bAreComponentsDouble ? 2 : 1;
+		GlobalComponentOffset = UniformExpressionSet.AllocateFromUniformBuffer(NumOfFloat4s) * 4;
 	}
 
 	// Finally, check whether in the used slot there's any slack left, and if so, record it in the appropriate free-list.
-	int NumComponentsLeft = UsedNumComponents - NumComponents;
+	int32 NumComponentsLeft = UsedNumComponents - NumComponents;
 	if (NumComponentsLeft > 0)
 	{
-		int LeftOverOffset = GlobalComponentOffset + NumComponents;
+		int32 LeftOverOffset = GlobalComponentOffset + NumComponents;
 		Analyzer.FreeOffsetsPerNumComponents[NumComponentsLeft - 1].Push(LeftOverOffset);
 	}
+
+	return GlobalComponentOffset;
+}
+
+static uint32 FindOrAddDefaultValueOffset(FMaterialIRValueAnalyzer& Analyzer, const FMaterialParameterValue& ParameterValue)
+{
+	UE::Shader::FValue DefaultValue;
+	switch (ParameterValue.Type)
+	{
+		case EMaterialParameterType::Scalar: DefaultValue = ParameterValue.AsScalar(); break;
+		case EMaterialParameterType::Vector: DefaultValue = ParameterValue.AsLinearColor(); break;
+		case EMaterialParameterType::DoubleVector: DefaultValue = ParameterValue.AsVector4d(); break;
+		default: UE_MIR_TODO();
+	}
+
+	uint32 DefaultValueOffset = 0;
+	if (!MIR::Internal::Find(Analyzer.UniformDefaultValueOffsets, DefaultValue, DefaultValueOffset))
+	{
+		FUniformExpressionSet& UniformExpressionSet = Analyzer.CompilationOutput->UniformExpressionSet;
+		DefaultValueOffset = UniformExpressionSet.AddDefaultParameterValue(DefaultValue);
+		Analyzer.UniformDefaultValueOffsets.Add(DefaultValue, DefaultValueOffset);
+	}
+
+	return DefaultValueOffset;
+}
+
+static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer, MIR::FUniformParameter* Parameter)
+{
+	FUniformExpressionSet& UniformExpressionSet = Analyzer.CompilationOutput->UniformExpressionSet;
+	FMaterialParameterInfo ParameterInfo = Analyzer.Module->GetParameterInfo(Parameter->ParameterIdInModule);
+	FMaterialParameterMetadata ParameterMetadata = Analyzer.Module->GetParameterMetadata(Parameter->ParameterIdInModule);
+
+	// TODO: GetParameterOverrideValueForCurrentFunction?
+
+	const uint32 DefaultValueOffset = FindOrAddDefaultValueOffset(Analyzer, ParameterMetadata.Value);
+
+	Parameter->Analysis_UniformParameterIndex = UniformExpressionSet.FindOrAddNumericParameter(ParameterMetadata.Value.Type, ParameterInfo, DefaultValueOffset);
+
+	// Make sure the parameter type is primitive
+	MIR::FPrimitive PrimitiveType = Parameter->Type.GetPrimitive();
+
+	// Only int, float and LWC parameters supported for now
+	check(PrimitiveType.IsInteger() || PrimitiveType.IsAnyFloat());
+
+	const uint32 NumComponents = PrimitiveType.NumComponents();
+	const uint32 GlobalComponentOffset = NextGlobalComponentOffset(Analyzer, NumComponents, PrimitiveType.IsDouble());
 
 	// Add the parameter evaluation to the uniform data
 	UniformExpressionSet.AddNumericParameterEvaluation(Parameter->Analysis_UniformParameterIndex, GlobalComponentOffset);
@@ -628,6 +647,45 @@ static void AnalyzeUniformParameter(FMaterialIRValueAnalyzer& Analyzer, MIR::FUn
 		check(Parameter->Type.AsPrimitive());
 		AnalyzePrimitiveUniformParameter(Analyzer, Parameter);
 	}
+}
+
+static void AnalyzePreshaderParameter(FMaterialIRValueAnalyzer& Analyzer, MIR::FPreshaderParameter* Parameter)
+{
+	FUniformExpressionSet& UniformExpressionSet = Analyzer.CompilationOutput->UniformExpressionSet;
+
+	MIR::FUniformParameter* UniformSourceParameter = Parameter->SourceParameter->As<MIR::FUniformParameter>();
+	const FMaterialParameterInfo& SourceParameterInfo = Analyzer.Module->GetParameterInfo(UniformSourceParameter->ParameterIdInModule);
+
+	// Make sure the parameter type is primitive
+	MIR::FPrimitive PrimitiveType = Parameter->Type.GetPrimitive();
+
+	// Only int, float and LWC parameters supported for now
+	check(PrimitiveType.IsInteger() || PrimitiveType.IsAnyFloat());
+
+	const uint32 NumComponents = PrimitiveType.NumComponents();
+	const uint32 GlobalComponentOffset = NextGlobalComponentOffset(Analyzer, NumComponents);
+	const uint32 UniformPreshaderOffset = GlobalComponentOffset / 4;
+
+	UniformExpressionSet.WriteUniformPreshaderEntry(
+		UniformPreshaderOffset, UE::Shader::MakeValueType(UE::Shader::EValueComponentType::Float, NumComponents),
+		[Parameter, &SourceParameterInfo](UE::Shader::FPreshaderData& UniformPreshaderData) -> void
+		{
+			const FHashedMaterialParameterInfo HashedSourceParameterInfo{ SourceParameterInfo.Name, EMaterialParameterAssociation::GlobalParameter, INDEX_NONE };
+
+			switch (Parameter->Opcode)
+			{
+			case UE::Shader::EPreshaderOpcode::TextureSize:
+			case UE::Shader::EPreshaderOpcode::TexelSize:
+				UniformPreshaderData.WriteOpcode(Parameter->Opcode).Write(HashedSourceParameterInfo).Write((int32)Parameter->TextureIndex);
+				break;
+
+			default:
+				UE_MIR_UNREACHABLE();
+			}
+		}
+	);
+
+	Parameter->Analysis_PreshaderOffset = GlobalComponentOffset;
 }
 
 static void AnalyzeSetMaterialOutput(FMaterialIRValueAnalyzer& Analyzer, MIR::FSetMaterialOutput* SetMaterialOutput)
@@ -695,6 +753,7 @@ void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 		EXPAND_CASE(MaterialParameterCollection);
 		EXPAND_CASE(TextureObject);
 		EXPAND_CASE(UniformParameter);
+		EXPAND_CASE(PreshaderParameter);
 		EXPAND_CASE(SetMaterialOutput);
 		EXPAND_CASE(InlineHLSL);
 		EXPAND_CASE(ScreenTexture);

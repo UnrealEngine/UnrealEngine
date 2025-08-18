@@ -5965,6 +5965,11 @@ static bool IsTranslucencyAfterMotionBlurEnabled(UMaterial* Material)
 		&& !Material->IsDeferredDecal();
 }
 
+EMaterialValueType GetTexturePropertyValueType(EMaterialValueType TextureType)
+{
+	return (TextureType == MCT_VolumeTexture || TextureType == MCT_Texture2DArray || TextureType == MCT_SparseVolumeTexture) ? MCT_Float3 : MCT_Float2;
+}
+
 void FinalCompileValidation(
 	UMaterial* Material,
 	const FMaterialCompilationOutput& MaterialCompilationOutput,

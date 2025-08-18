@@ -13,6 +13,7 @@
 #include "MaterialExpressionIO.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
+#include "TextureResource.h"
 #include "RenderUtils.h"
 
 #if WITH_EDITOR
@@ -1072,6 +1073,50 @@ FValueRef FEmitter::Parameter(FName Name, FMaterialParameterMetadata& Metadata, 
 		default:
 			UE_MIR_TODO();
 	}
+}
+
+UTexture* FEmitter::GetTextureFromValue(MIR::FValueRef Texture)
+{
+	if (!Texture)
+	{
+		return nullptr;
+	}
+	// Handle case for uniform parameters here because their metadata is stored in the IR module, which the emitter has access to.
+	if (FUniformParameter* UniformParameter = Texture->As<FUniformParameter>())
+	{
+		const FMaterialParameterMetadata& ParameterMetadata = Module->GetParameterMetadata(UniformParameter->ParameterIdInModule);
+		if (UTexture* ParameterDefaultTexture = ::Cast<UTexture>(ParameterMetadata.Value.AsTextureObject()))
+		{
+			return ParameterDefaultTexture;
+		}
+	}
+	return Texture->GetTexture();
+}
+
+// For now, only a small subset of opcodes are supported: TextureSize, TexelSize.
+FValueRef FEmitter::PreshaderParameter(UE::Shader::EPreshaderOpcode Opcode, FValueRef SourceParameter)
+{
+	checkf(
+		Opcode == UE::Shader::EPreshaderOpcode::TextureSize ||
+		Opcode == UE::Shader::EPreshaderOpcode::TexelSize,
+		TEXT("Preshader opcode (0x%X) not supported for parameters in new material translator"), (int32)Opcode
+	);
+
+	UTexture* SourceParameterTexture = GetTextureFromValue(SourceParameter);
+	if (!SourceParameterTexture)
+	{
+		Error(TEXT("Missing default texture from source parameter"));
+		return Poison();
+	}
+
+	const EMaterialValueType TextureType = SourceParameterTexture->GetMaterialType();
+	const EMaterialValueType PropertyType = UE::MaterialTranslatorUtils::GetTexturePropertyValueType(TextureType);
+
+	FPreshaderParameter Prototype = MakePrototype<FPreshaderParameter>(FType::FromMaterialValueType(PropertyType));
+	Prototype.SourceParameter = SourceParameter;
+	Prototype.Opcode = Opcode;
+	Prototype.TextureIndex = Material->GetReferencedTextures().Find(SourceParameterTexture);
+	return EmitPrototype(*this, Prototype);
 }
 
 FValueRef FEmitter::CustomPrimitiveData(uint32 PrimitiveDataIndex)
