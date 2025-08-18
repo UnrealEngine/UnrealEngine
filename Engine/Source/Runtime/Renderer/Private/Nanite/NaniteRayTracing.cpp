@@ -1033,7 +1033,7 @@ namespace Nanite
 				{
 					if (bUsingNaniteRayTracing)
 					{
-						Primitive->SetCachedRayTracingInstanceGeometryRHI(Data.RayTracingGeometryRHI);
+						Primitive->SetCachedRayTracingInstanceGeometryRHI(Data.RayTracingGeometryRHI, Data.NumSegments);
 					}
 
 					auto NaniteProxy = static_cast<Nanite::FSceneProxyBase*>(Primitive->Proxy);
@@ -1149,7 +1149,7 @@ namespace Nanite
 						{
 							if (bUsingNaniteRayTracing)
 							{
-								Primitive->SetCachedRayTracingInstanceGeometryRHI(Data.RayTracingGeometryRHI);
+								Primitive->SetCachedRayTracingInstanceGeometryRHI(Data.RayTracingGeometryRHI, Data.NumSegments);
 							}
 
 							auto NaniteProxy = static_cast<Nanite::FSceneProxyBase*>(Primitive->Proxy);

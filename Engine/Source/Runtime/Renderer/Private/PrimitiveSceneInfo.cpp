@@ -407,7 +407,7 @@ bool FPrimitiveSceneInfo::IsCachedRayTracingGeometryValid() const
 	return false;
 }
 
-void FPrimitiveSceneInfo::AllocateRayTracingSBT(const FRHIRayTracingGeometry* CachedRayTracingInstanceGeometryRHI)
+void FPrimitiveSceneInfo::AllocateRayTracingSBT(const FRHIRayTracingGeometry* CachedRayTracingInstanceGeometryRHI, uint32 CachedRayTracingInstanceSegmentCount)
 {
 	for (int32 LODIndex = 0; LODIndex < RayTracingLODData.Num(); ++LODIndex)
 	{
@@ -419,12 +419,15 @@ void FPrimitiveSceneInfo::AllocateRayTracingSBT(const FRHIRayTracingGeometry* Ca
 
 		if (CachedRayTracingInstanceGeometryRHI)
 		{
-			checkf(RayTracingLODData.Num() == 1, TEXT("When using CachedRayTracingInstanceGeometryRHI we only expect to have a single LOD"));
+			checkf(RayTracingLODData.Num() == 1, TEXT("We expect to have a single LOD when using CachedRayTracingInstanceGeometryRHI."));
 
-			// If we have a valid cached raytracing instance geometry then use this one and the number of segments has to match the CachedMeshCommandIndices.Num() 
-			// (see const bool bMustEmitCommand = true; during CacheRayTracingPrimitive). Might be good to cache the number of segments in FRayTracingGeometryInstance directly?
+			// If we have a valid cached raytracing instance geometry then use this one
 			RayTracingGeometry = CachedRayTracingInstanceGeometryRHI;
-			SegmentCount = LODData.NumCachedMeshCommands;
+			SegmentCount = CachedRayTracingInstanceSegmentCount;
+
+			// TODO: Move this check out of the branch so it also applies when CachedRayTracingInstanceGeometryRHI == nullptr
+			// Need to fix UE-309710 first
+			checkf(LODData.NumCachedMeshCommands <= (int32)SegmentCount, TEXT("Number of cached ray tracing mesh commands (%d), should be lower or equal to number of segments (%d)."), LODData.NumCachedMeshCommands, (int32)SegmentCount);
 		}
 		else if (FRayTracingGeometry* StaticRayTracingGeometry = GetStaticRayTracingGeometry(LODIndex))
 		{
@@ -439,7 +442,6 @@ void FPrimitiveSceneInfo::AllocateRayTracingSBT(const FRHIRayTracingGeometry* Ca
 
 			if (LODData.SBTAllocation != nullptr)
 			{
-				LODData.SBTAllocationSegmentCount = LODData.SBTAllocation->GetSegmentCount();
 				LODData.SBTAllocationUniqueId = LODData.SBTAllocation->GetUniqueId();
 
 				if (LODData.SBTAllocation->HasLayer(ERayTracingShaderBindingLayer::Base))
@@ -450,10 +452,6 @@ void FPrimitiveSceneInfo::AllocateRayTracingSBT(const FRHIRayTracingGeometry* Ca
 				{
 					LODData.InstanceContributionToHitGroupIndexDecal = LODData.SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingShaderBindingLayer::Decals);
 				}
-			}
-			else
-			{
-				LODData.SBTAllocationSegmentCount = 0;
 			}
 		}
 	}
@@ -548,7 +546,7 @@ void FPrimitiveSceneInfo::CacheRayTracingInstance(FRayTracingGeometryInstance In
 	if (bNeedDecalInstance)
 	{
 		Instance.InstanceContributionToHitGroupIndex = LODData.InstanceContributionToHitGroupIndexDecal;
-		RayTracingInstanceIndexDecal = Scene->RayTracingScene.AddCachedInstance(Instance, ERayTracingSceneLayer::Base, Proxy, false, GeometryHandle).AsUint32();
+		RayTracingInstanceIndexDecal = Scene->RayTracingScene.AddCachedInstance(Instance, ERayTracingSceneLayer::Decals, Proxy, false, GeometryHandle).AsUint32();
 	}
 	else
 	{
@@ -1100,6 +1098,7 @@ struct FDeferredPrimitiveRayTracingData
 	FPrimitiveSceneInfo* SceneInfo = nullptr;
 	TArray<TArray<int32, TInlineAllocator<2>>, TInlineAllocator<1>> CommandIndicesPerLOD;
 	FRayTracingGeometryInstance Instance;
+	uint32 SegmentCount;
 	bool bCacheInstance = false;
 };
 
@@ -1126,17 +1125,14 @@ void CacheRayTracingMeshBatch(
 	T& Commands,
 	FCachedRayTracingMeshCommandContext<T>& CommandContext,
 	FRayTracingMeshProcessor& RayTracingMeshProcessor,
-	FDeferredPrimitiveRayTracingData& OutDeferredData,
-	bool bMustEmitCommand)
+	FDeferredPrimitiveRayTracingData& OutDeferredData)
 {
 	// Why do we pass a full mask here when the dynamic case only uses a mask of 1?
 	// Also note that the code below assumes only a single command was generated per batch (see SupportsCachingMeshDrawCommands(...))
 	const uint64 BatchElementMask = ~0ull;
 	RayTracingMeshProcessor.AddMeshBatch(MeshBatch, BatchElementMask, SceneInfo->Proxy);
 
-	check(!bMustEmitCommand || CommandContext.CommandIndex >= 0);
-
-	if (bMustEmitCommand || CommandContext.CommandIndex >= 0)
+	if (CommandContext.CommandIndex >= 0)
 	{
 		FRayTracingMeshCommand& RTMeshCommand = Commands[CommandContext.CommandIndex];
 		FPrimitiveSceneInfo::FRayTracingLODData& LODData = RayTracingLODData[MeshBatch.LODIndex];
@@ -1219,19 +1215,16 @@ int32 CacheRayTracingMeshCommands(
 		
 		if (RayTracingInstance.Materials.Num() > 0)
 		{
-			// The material section must emit a command. Otherwise, it should have been excluded earlier
-			const bool bMustEmitCommand = true;
 			for (const FMeshBatch& Mesh : RayTracingInstance.Materials)
 			{
-				CacheRayTracingMeshBatch(Mesh, SceneInfo, RayTracingLODData, Commands, CommandContext, RayTracingMeshProcessor, DeferredData, bMustEmitCommand);
+				CacheRayTracingMeshBatch(Mesh, SceneInfo, RayTracingLODData, Commands, CommandContext, RayTracingMeshProcessor, DeferredData);
 			}
 		}
 		else
 		{
-			const bool bMustEmitCommand = false;
 			for (const FStaticMeshBatch& Mesh : SceneInfo->StaticMeshes) // TODO: Handle !RayTracingProxy->bUsingRenderingLODs
 			{
-				CacheRayTracingMeshBatch(Mesh, SceneInfo, RayTracingLODData, Commands, CommandContext, RayTracingMeshProcessor, DeferredData, bMustEmitCommand);
+				CacheRayTracingMeshBatch(Mesh, SceneInfo, RayTracingLODData, Commands, CommandContext, RayTracingMeshProcessor, DeferredData);
 			}
 		}
 
@@ -1301,7 +1294,7 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 					if (EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::CacheInstances))
 					{
 						FDeferredPrimitiveRayTracingData& DeferredData = Context.DeferredDatas[DeferredDataIndex];
-						FPrimitiveSceneInfo::SetupCachedRayTracingInstance(SceneInfo, RayTracingInstance, DeferredData.Instance);
+						FPrimitiveSceneInfo::SetupCachedRayTracingInstance(SceneInfo, RayTracingInstance, DeferredData.Instance, DeferredData.SegmentCount);
 						DeferredData.bCacheInstance = true;
 					}
 
@@ -1338,8 +1331,18 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 							}
 						}
 
+						uint32 CachedRayTracingInstanceSegmentCount = 0;
+
 						// Allocate SBT data now that the LOD data is fully setup
-						Entry.SceneInfo->AllocateRayTracingSBT(Entry.Instance.GeometryRHI);
+						if (Entry.Instance.GeometryRHI)
+						{
+							Entry.SceneInfo->AllocateRayTracingSBT(Entry.Instance.GeometryRHI, Entry.SegmentCount);
+						}
+						else
+						{
+							Entry.SceneInfo->AllocateRayTracingSBT(nullptr, 0);
+						}
+
 
 						Entry.SceneInfo->CacheRayTracingShaderBindingData(Entry.Instance.GeometryRHI);
 
@@ -1354,7 +1357,7 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 	}
 }
 
-void FPrimitiveSceneInfo::SetupCachedRayTracingInstance(FPrimitiveSceneInfo* SceneInfo, const FRayTracingInstance& RayTracingInstance, FRayTracingGeometryInstance& OutCachedRayTracingInstance)
+void FPrimitiveSceneInfo::SetupCachedRayTracingInstance(FPrimitiveSceneInfo* SceneInfo, const FRayTracingInstance& RayTracingInstance, FRayTracingGeometryInstance& OutCachedRayTracingInstance, uint32& OutSegmentCount)
 {
 	checkf(RayTracingInstance.InstanceTransforms.IsEmpty() && RayTracingInstance.InstanceTransformsView.IsEmpty(),
 		TEXT("Primitives with ERayTracingPrimitiveFlags::CacheInstances get instances transforms from GPUScene"));
@@ -1368,16 +1371,22 @@ void FPrimitiveSceneInfo::SetupCachedRayTracingInstance(FPrimitiveSceneInfo* Sce
 
 	if (Nanite::GetRayTracingMode() != Nanite::ERayTracingMode::Fallback && SceneProxy->IsNaniteMesh())
 	{
-		OutCachedRayTracingInstance.GeometryRHI = Nanite::GRayTracingManager.GetRayTracingGeometry(SceneInfo);
-
 		// nanite ray tracing geometry might not be ready yet
 		// if not ready, this pointer will be patched as soon as it is
+
+		OutCachedRayTracingInstance.GeometryRHI = Nanite::GRayTracingManager.GetRayTracingGeometry(SceneInfo);
+
+		if (OutCachedRayTracingInstance.GeometryRHI)
+		{
+			OutSegmentCount = OutCachedRayTracingInstance.GeometryRHI->GetInitializer().Segments.Num();
+		}
 	}
 	else
 	{
 		checkf(RayTracingInstance.Geometry, TEXT("Cached ray tracing instances must have valid geometries.")); // unless using nanite ray tracing
 
 		OutCachedRayTracingInstance.GeometryRHI = RayTracingInstance.Geometry->GetRHI();
+		OutSegmentCount = RayTracingInstance.Geometry->Initializer.Segments.Num();
 	}
 
 	// At this point (in AddToScene()) PrimitiveIndex has been set
@@ -1421,7 +1430,7 @@ void FPrimitiveSceneInfo::SetupCachedRayTracingInstance(FPrimitiveSceneInfo* Sce
 	}
 }
 
-void FPrimitiveSceneInfo::SetCachedRayTracingInstanceGeometryRHI(FRHIRayTracingGeometry* GeometryRHI)
+void FPrimitiveSceneInfo::SetCachedRayTracingInstanceGeometryRHI(FRHIRayTracingGeometry* GeometryRHI, uint32 SegmentCount)
 {
 	// no cached RT LOD data?
 	if (RayTracingLODData.IsEmpty())
@@ -1443,7 +1452,7 @@ void FPrimitiveSceneInfo::SetCachedRayTracingInstanceGeometryRHI(FRHIRayTracingG
 	}
 	
 	// TODO: Could update existing SBT entries with new GeometryRHI instead of free/allocate (similar to UpdateCachedInstanceGeometry(...) below)
-	AllocateRayTracingSBT(GeometryRHI);
+	AllocateRayTracingSBT(GeometryRHI, SegmentCount);
 	CacheRayTracingShaderBindingData(GeometryRHI);
 
 	if (RayTracingInstanceIndexMain != UINT32_MAX)

@@ -674,7 +674,6 @@ public:
 		TArray<FRayTracingShaderBindingData> CachedShaderBindingDataDecal;
 		int32 BaseCachedMeshCommandIndex = INDEX_NONE;
 		int32 NumCachedMeshCommands = 0;
-		int32 SBTAllocationSegmentCount = -1;
 		int32 SBTAllocationUniqueId = -1;
 		int32 InstanceContributionToHitGroupIndexBase = INDEX_NONE;
 		int32 InstanceContributionToHitGroupIndexDecal = INDEX_NONE;
@@ -711,7 +710,13 @@ public:
 		RayTracingLODData = MoveTemp(LODData);
 	}
 
-	void SetCachedRayTracingInstanceGeometryRHI(FRHIRayTracingGeometry* GeometryRHI);
+	void SetCachedRayTracingInstanceGeometryRHI(FRHIRayTracingGeometry* GeometryRHI, uint32 SegmentCount);
+
+	UE_DEPRECATED(5.7, "Please provide SegmentCount.")
+	void SetCachedRayTracingInstanceGeometryRHI(FRHIRayTracingGeometry* GeometryRHI)
+	{
+		SetCachedRayTracingInstanceGeometryRHI(GeometryRHI, GeometryRHI->GetInitializer().Segments.Num());
+	}
 
 	UE_DEPRECATED(5.7, "No longer necessary.")
 	void UpdateCachedRayTracingInstanceMaskAndFlags(FRayTracingMaskAndFlags& InstanceMaskAndFlags) {}
@@ -719,7 +724,7 @@ public:
 private:
 
 	// Allocate the RayTracing SBT ranges for all the setup LODs
-	void AllocateRayTracingSBT(const FRHIRayTracingGeometry* CachedRayTracingInstanceGeometryRHI);
+	void AllocateRayTracingSBT(const FRHIRayTracingGeometry* CachedRayTracingInstanceGeometryRHI, uint32 CachedRayTracingInstanceSegmentCount);
 
 	void CacheRayTracingShaderBindingData(const FRHIRayTracingGeometry* CachedRayTracingInstanceGeometryRHI);
 	void CacheRayTracingInstance(FRayTracingGeometryInstance Instance);
@@ -790,7 +795,7 @@ private:
 	/** Removes cached ray tracing representations for all meshes. */
 	void RemoveCachedRayTracingPrimitives();
 
-	static void SetupCachedRayTracingInstance(FPrimitiveSceneInfo* SceneInfo, const FRayTracingInstance& RayTracingInstance, FRayTracingGeometryInstance& OutCachedRayTracingInstance);
+	static void SetupCachedRayTracingInstance(FPrimitiveSceneInfo* SceneInfo, const FRayTracingInstance& RayTracingInstance, FRayTracingGeometryInstance& OutCachedRayTracingInstance, uint32& OutSegmentCount);
 #endif
 
 public:

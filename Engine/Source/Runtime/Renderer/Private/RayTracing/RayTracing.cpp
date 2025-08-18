@@ -1305,18 +1305,10 @@ namespace RayTracing
 					RelevantPrimitive->MainRayTracingInstanceIndex = MainRayTracingInstanceIndex;
 					RelevantPrimitive->DecalRayTracingInstanceIndex = DecalRayTracingInstanceIndex;
 
-					// CacheInstances expects to have one ray tracing mesh command per BLAS segment.
-					// If that's not the case in the future, other logic such as NumCachedStaticVisibleMeshCommands calculation needs to be updated.
-					if (!bUsingNaniteRayTracing)
-					{
-						const FRayTracingGeometry* RayTracingGeometry = SceneInfo->GetCachedRayTracingGeometry();
-						checkf(RTLODData.NumCachedMeshCommands == RayTracingGeometry->Initializer.Segments.Num(),
-							TEXT("Expected to have one ray tracing mesh command per BLAS segment (primitive has %d cached mesh commands but BLAS has %d segments)."),
-							RTLODData.NumCachedMeshCommands, RayTracingGeometry->Initializer.Segments.Num());
-					}
+					const int32 NumBindings = RTLODData.CachedShaderBindingDataBase.Num() + RTLODData.CachedShaderBindingDataDecal.Num();
 
-					Context.NumCachedStaticVisibleShaderBindings += RTLODData.SBTAllocationSegmentCount;
-					checkSlow(RTLODData.SBTAllocationSegmentCount == RTLODData.SBTAllocation->GetSegmentCount());
+					Context.NumCachedStaticVisibleShaderBindings += NumBindings;
+					checkSlow(NumBindings <= RTLODData.SBTAllocation->GetSegmentCount());
 				}
 				// - DirtyCachedRayTracingPrimitives are only processed after StaticPrimitiveIndices is filled
 				// so we can end up with primitives that should be skipped here
