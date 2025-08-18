@@ -2406,7 +2406,7 @@ void UParticleSystemComponent::TickComponent(float DeltaTime, enum ELevelTick Ti
 	if (Template->SystemUpdateMode == EPSUM_FixedTime)
 	{
 		// Use the fixed delta time!
-		DeltaTime = Template->UpdateTime_Delta;
+		DeltaTimeTick = Template->UpdateTime_Delta;
 	}
 
 	// Clear out the events.
