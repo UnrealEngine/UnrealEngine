@@ -283,7 +283,7 @@ void URetargetComponent::InitiateAnimation()
 
 		TObjectPtr<URetargetAnimInstance> AnimInstance = Cast<URetargetAnimInstance>(ControlledMesh->GetAnimInstance());
 
-		if (SourceMesh && SourceMesh->GetOwner())
+		if (SourceMesh && SourceMesh->GetOwner() && SourceMesh!=ControlledMesh)
 		{
 			ControlledMesh->AddTickPrerequisiteComponent(SourceMesh);
 		}
