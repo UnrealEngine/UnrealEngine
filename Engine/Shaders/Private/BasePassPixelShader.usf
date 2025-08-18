@@ -889,7 +889,9 @@ void FPixelShaderInOut_MainPS(
 	in FPixelShaderIn In,
 	inout FPixelShaderOut Out,
 	const uint EyeIndex,
-	uint QuadPixelWriteMask=1)
+	uint QuadPixelWriteMask=1,
+	uint2 QuadPixelPos=0,
+	bool bQuadShadingEnabled=false)
 {
 	// Velocity
 	float4 OutVelocity = 0;
@@ -1984,9 +1986,14 @@ void FPixelShaderInOut_MainPS(
 
 #else // SUBSTRATE_GBUFFER_FORMAT==0
 
+		if (!bQuadShadingEnabled)
+		{
+			QuadPixelPos = PixelPos;
+		}
+
 		// Generate the Substrate material data to write out
 		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelPos, uint2(ResolvedView.BufferSizeAndInvSize.xy), SubstrateStruct.MaxBytesPerPixel);
-		FRWSubstrateMaterialContainer RWSubstrateMaterialContainer = InitialiseRWSubstrateMaterialContainer(SubstrateStruct.MaterialTextureArrayUAVWithoutRTs, QuadPixelWriteMask);
+		FRWSubstrateMaterialContainer RWSubstrateMaterialContainer = InitialiseRWSubstrateMaterialContainer(SubstrateStruct.MaterialTextureArrayUAVWithoutRTs, QuadPixelWriteMask, QuadPixelPos);
 		PackSubstrateOut(
 			RWSubstrateMaterialContainer,
 			SubstrateStruct.MaterialTextureArrayUAVWithoutRTs,
@@ -2024,7 +2031,7 @@ void FPixelShaderInOut_MainPS(
 		if (QuadPixelWriteMask>0)
 		{
 			const float3 OpaqueRefractionData = SubstratePackOpaqueRoughRefractionData(OpaqueRoughRefractionData);
-			WriteDataToBuffer(SubstrateStruct.OpaqueRoughRefractionTextureUAV, OpaqueRefractionData, PixelPos, QuadPixelWriteMask);
+			WriteDataToBuffer(SubstrateStruct.OpaqueRoughRefractionTextureUAV, OpaqueRefractionData, PixelPos, QuadPixelWriteMask, QuadPixelPos);
 		}
 	#endif
 
@@ -2034,12 +2041,12 @@ void FPixelShaderInOut_MainPS(
 		{
 			// Subsurface header
 			{
-				SubstrateStoreSubsurfaceHeader(SubstrateStruct.MaterialTextureArrayUAVWithoutRTs, SubstrateStruct.FirstSliceStoringSubstrateSSSDataWithoutMRT, PixelPos, SSSData.Header.Bytes, QuadPixelWriteMask);
+				SubstrateStoreSubsurfaceHeader(SubstrateStruct.MaterialTextureArrayUAVWithoutRTs, SubstrateStruct.FirstSliceStoringSubstrateSSSDataWithoutMRT, PixelPos, SSSData.Header.Bytes, QuadPixelWriteMask, QuadPixelPos);
 			}
 			// Subsurface data
 			if (SubstrateSubSurfaceHeaderHasExtras(SSSData.Header))
 			{
-				SubstrateStoreSubsurfaceExtras(SubstrateStruct.MaterialTextureArrayUAVWithoutRTs, SubstrateStruct.FirstSliceStoringSubstrateSSSDataWithoutMRT, PixelPos, SSSData.Extras.Bytes, QuadPixelWriteMask);
+				SubstrateStoreSubsurfaceExtras(SubstrateStruct.MaterialTextureArrayUAVWithoutRTs, SubstrateStruct.FirstSliceStoringSubstrateSSSDataWithoutMRT, PixelPos, SSSData.Extras.Bytes, QuadPixelWriteMask, QuadPixelPos);
 			}
 		}
 
