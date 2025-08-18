@@ -386,21 +386,37 @@ void UContentBrowserClassDataSource::EnumerateItemsAtPath(const FName InPath, co
 
 void UContentBrowserClassDataSource::EnumerateItemsAtUserProvidedPath(const FStringView InPath, const EContentBrowserItemTypeFilter InItemTypeFilter, TFunctionRef<bool(FContentBrowserItemData&&)> InCallback)
 {
-	if (EnumHasAnyFlags(InItemTypeFilter, EContentBrowserItemTypeFilter::IncludeFiles) && InPath.StartsWith(TEXT("/Script/")))
+	if (!InPath.StartsWith(TEXT("/Script/")))
 	{
-		const FTopLevelAssetPath Path(InPath);
-		if (Path.IsValid() && !Path.GetAssetName().IsNone())
+		return;
+	}
+
+	const FTopLevelAssetPath Path(InPath);
+	if (!Path.IsValid())
+	{
+		return;
+	}
+
+	if (EnumHasAnyFlags(InItemTypeFilter, EContentBrowserItemTypeFilter::IncludeFolders) && Path.GetAssetName().IsNone())
+	{
+		const FName FolderPath = NativeClassHierarchy->GetFolderPathForModule(FPackageName::GetShortFName(Path.GetPackageName()), NativeClassHierarchyGetClassPathCache.GameModules);
+		if (TSharedPtr<const FNativeClassHierarchyNode> ClassNode = NativeClassHierarchy->FindNode(FolderPath, ENativeClassHierarchyNodeType::Folder))
 		{
-			if (UClass* Class = FindObject<UClass>(Path))
+			InCallback(CreateClassFolderItem(FolderPath, ClassNode));
+		}
+	}
+
+	if (EnumHasAnyFlags(InItemTypeFilter, EContentBrowserItemTypeFilter::IncludeFiles) && !Path.GetAssetName().IsNone())
+	{
+		if (UClass* Class = FindObject<UClass>(Path))
+		{
+			FString InternalPath;
+			if (NativeClassHierarchy->GetClassPath(Class, InternalPath, NativeClassHierarchyGetClassPathCache.GameModules))
 			{
-				FString InternalPath;
-				if (NativeClassHierarchy->GetClassPath(Class, InternalPath, NativeClassHierarchyGetClassPathCache.GameModules))
+				FName ClassPath = FName(InternalPath);
+				if (TSharedPtr<const FNativeClassHierarchyNode> ClassNode = NativeClassHierarchy->FindNode(ClassPath, ENativeClassHierarchyNodeType::Class))
 				{
-					FName ClassPath = FName(InternalPath);
-					if (TSharedPtr<const FNativeClassHierarchyNode> ClassNode = NativeClassHierarchy->FindNode(ClassPath, ENativeClassHierarchyNodeType::Class))
-					{
-						InCallback(CreateClassFileItem(ClassPath, ClassNode));
-					}
+					InCallback(CreateClassFileItem(ClassPath, ClassNode));
 				}
 			}
 		}

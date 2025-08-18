@@ -649,6 +649,25 @@ bool FNativeClassHierarchy::GetClassPath(const UClass* InClass, FString& OutClas
 	return true;
 }
 
+FName FNativeClassHierarchy::GetFolderPathForModule(FName InModuleName, TSet<FName>& InGameModuleCache) const
+{
+	if (InGameModuleCache.Num() == 0)
+	{
+		InGameModuleCache = GetGameModules();
+	}
+
+	TOptional<EPluginLoadedFrom> WhereLoadedFrom;
+	const FName RootNodeName = GetClassPathRootForModule(InModuleName, InGameModuleCache, WhereLoadedFrom);
+
+	FNameBuilder FolderPath;
+	FolderPath.AppendChar(TEXT('/'));
+	RootNodeName.AppendString(FolderPath);
+	FolderPath.AppendChar(TEXT('/'));
+	InModuleName.AppendString(FolderPath);
+
+	return FName(FolderPath);
+}
+
 void FNativeClassHierarchy::OnModulesChanged(FName InModuleName, EModuleChangeReason InModuleChangeReason)
 {
 	switch(InModuleChangeReason)

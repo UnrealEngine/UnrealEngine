@@ -264,6 +264,16 @@ public:
 	bool GetClassPath(const UClass* InClass, FString& OutClassPath, TSet<FName>& InGameModuleCache, const bool bIncludeClassName = true) const;
 
 	/**
+	 * Work out the folder path that should be used for the given module
+	 *
+	 * @param InModuleName - The module we want to find the folder path for
+	 * @param InGameModuleCache - The list of modules that belong to the "/Classes_Game" root
+	 * 
+	 * @return The folder path for the module
+	 */
+	FName GetFolderPathForModule(FName InModuleName, TSet<FName>& InGameModuleCache) const;
+
+	/**
 	 * Test if root node passes given rules
 	 */
 	bool RootNodePassesFilter(const FName InRootName, const TSharedPtr<const FNativeClassHierarchyNode>& InRootNode, const bool bIncludeEngineClasses, const bool bIncludePluginClasses) const;
