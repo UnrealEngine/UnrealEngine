@@ -1656,6 +1656,127 @@ bool UAnimationBlueprintLibrary::DoesBoneNameExistInternal(USkeleton* Skeleton, 
 	return Skeleton->GetReferenceSkeleton().FindBoneIndex(BoneName) != INDEX_NONE;
 }
 
+int32 UAnimationBlueprintLibrary::GetNumCurveMetaData(const USkeleton* Skeleton)
+{
+	if (Skeleton)
+	{
+		return Skeleton->GetNumCurveMetaData();
+	}
+	else
+	{
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Skeleton ptr for GetNumCurveMetaData"));
+	}
+
+	return 0;
+}
+
+bool UAnimationBlueprintLibrary::AddCurveMetaData(USkeleton* Skeleton, FName CurveName, bool bTransact /*= true*/)
+{
+	if (Skeleton)
+	{
+		return Skeleton->AddCurveMetaData(CurveName, bTransact);
+	}
+	else
+	{
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Skeleton ptr for AddCurveMetaData"));
+	}
+
+	return false;
+}
+
+void UAnimationBlueprintLibrary::GetCurveMetaDataNames(const USkeleton* Skeleton, TArray<FName>& OutNames)
+{
+	if (Skeleton)
+	{
+		Skeleton->GetCurveMetaDataNames(OutNames);
+	}
+	else
+	{
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Skeleton ptr for GetCurveMetaDataNames"));
+	}
+}
+
+bool UAnimationBlueprintLibrary::RenameCurveMetaData(USkeleton* Skeleton, FName OldName, FName NewName)
+{
+	if (Skeleton)
+	{
+		return Skeleton->RenameCurveMetaData(OldName, NewName);
+	}
+	else
+	{
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Skeleton ptr for RenameCurveMetaData"));
+	}
+
+	return false;
+}
+
+bool UAnimationBlueprintLibrary::RemoveCurveMetaData(USkeleton* Skeleton, FName CurveName)
+{
+	if (Skeleton)
+	{
+		return Skeleton->RemoveCurveMetaData(CurveName);
+	}
+	else
+	{
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Skeleton ptr for RemoveCurveMetaData"));
+	}
+
+	return false;
+}
+
+bool UAnimationBlueprintLibrary::GetCurveMetaDataMaterial(const USkeleton* Skeleton, FName CurveName)
+{
+	if (Skeleton)
+	{
+		return Skeleton->GetCurveMetaDataMaterial(CurveName);
+	}
+	else
+	{
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Skeleton ptr for GetCurveMetaDataMaterial"));
+	}
+
+	return false;
+}
+
+bool UAnimationBlueprintLibrary::GetCurveMetaDataMorphTarget(const USkeleton* Skeleton, FName CurveName)
+{
+	if (Skeleton)
+	{
+		return Skeleton->GetCurveMetaDataMorphTarget(CurveName);
+	}
+	else
+	{
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Skeleton ptr for GetCurveMetaDataMorphTarget"));
+	}
+
+	return false;
+}
+
+void UAnimationBlueprintLibrary::SetCurveMetaDataMaterial(USkeleton* Skeleton, FName CurveName, bool bOverrideMaterial)
+{
+	if (Skeleton)
+	{
+		Skeleton->SetCurveMetaDataMaterial(CurveName, bOverrideMaterial);
+	}
+	else
+	{
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Skeleton ptr for SetCurveMetaDataMaterial"));
+	}
+}
+
+
+void UAnimationBlueprintLibrary::SetCurveMetaDataMorphTarget(USkeleton* Skeleton, FName CurveName, bool bOverrideMorphTarget)
+{
+	if (Skeleton)
+	{
+		Skeleton->SetCurveMetaDataMorphTarget(CurveName, bOverrideMorphTarget);
+	}
+	else
+	{
+		UE_LOG(LogAnimationBlueprintLibrary, Warning, TEXT("Invalid Skeleton ptr for SetCurveMetaDataMorphTarget"));
+	}
+}
+
 void UAnimationBlueprintLibrary::GetFloatKeys(UAnimSequenceBase* AnimationSequenceBase, FName CurveName, TArray<float>& Times, TArray<float>& Values)
 {
 	if (AnimationSequenceBase)

@@ -1835,6 +1835,42 @@ bool USkeleton::RemoveCurveMetaData(TArrayView<FName> CurveNames)
 	return false;
 }
 
+bool USkeleton::GetCurveMetaDataMaterial(FName CurveName) const
+{
+	if (const UAnimCurveMetaData* AnimCurveMetaData = const_cast<USkeleton*>(this)->GetAssetUserData<UAnimCurveMetaData>())
+	{
+		return AnimCurveMetaData->GetCurveMetaDataMaterial(CurveName);
+	}
+
+	return false;
+}
+
+bool USkeleton::GetCurveMetaDataMorphTarget(FName CurveName) const
+{
+	if (const UAnimCurveMetaData* AnimCurveMetaData = const_cast<USkeleton*>(this)->GetAssetUserData<UAnimCurveMetaData>())
+	{
+		return AnimCurveMetaData->GetCurveMetaDataMorphTarget(CurveName);
+	}
+
+	return false;
+}
+
+void USkeleton::SetCurveMetaDataMaterial(FName CurveName, bool bOverrideMaterial)
+{
+	if (UAnimCurveMetaData* AnimCurveMetaData = GetAssetUserData<UAnimCurveMetaData>())
+	{
+		AnimCurveMetaData->SetCurveMetaDataMaterial(CurveName, bOverrideMaterial);
+	}
+}
+
+void USkeleton::SetCurveMetaDataMorphTarget(FName CurveName, bool bOverrideMorphTarget)
+{
+	if (UAnimCurveMetaData* AnimCurveMetaData = GetAssetUserData<UAnimCurveMetaData>())
+	{
+		AnimCurveMetaData->SetCurveMetaDataMorphTarget(CurveName, bOverrideMorphTarget);
+	}
+}
+
 #endif // WITH_EDITOR
 
 uint16 USkeleton::GetAnimCurveUidVersion() const

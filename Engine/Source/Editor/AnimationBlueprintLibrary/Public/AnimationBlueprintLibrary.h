@@ -387,6 +387,76 @@ public:
 	UE_DEPRECATED(5.3, "This function is no longer used.")
 	static bool DoesBoneCurveNameExistInternal(USkeleton* Skeleton, FName BoneName) { return false; }
 
+	/** @return the number of curve metadata entries on the skeleton **/
+	UFUNCTION(BlueprintPure, meta = (ScriptMethod), Category = "AnimationBlueprintLibrary|Skeleton")
+	static UE_API int32 GetNumCurveMetaData(const USkeleton* Skeleton);
+
+	/**
+	 * Adds a curve metadata entry with the specified name on the skeleton
+	 * @param	InCurveName			The name of the curve to find
+	 * @param   bTransact           If true record a new transaction
+	 * @return true if an entry was added, false if an entry already existed
+	 */
+	UFUNCTION(BlueprintCallable, meta = (ScriptMethod), Category = "AnimationBlueprintLibrary|Skeleton")
+	static UE_API bool AddCurveMetaData(USkeleton* Skeleton, FName CurveName, bool bTransact = true);
+
+	/**
+	 * Get an array of all curve metadata names
+	 * @param	OutNames	The array to receive the metadata names 
+	 */
+	UFUNCTION(BlueprintPure, meta = (ScriptMethod), Category = "AnimationBlueprintLibrary|Skeleton")
+	static UE_API void GetCurveMetaDataNames(const USkeleton* Skeleton, TArray<FName>& OutNames);
+
+	/**
+	 * Renames a curve metadata entry. Metadata is preserved, but assigned to a different curve name.
+	 * @param OldName	The name of an existing curve entry
+	 * @param NewName	The name to change the entry to
+	 * @return			true if the rename was successful (the old name was found and the new name didnt collide with an
+	 *					existing entry)
+	*/
+	UFUNCTION(BlueprintCallable, meta = (ScriptMethod), Category = "AnimationBlueprintLibrary|Skeleton")
+	static UE_API bool RenameCurveMetaData(USkeleton* Skeleton, FName OldName, FName NewName);
+
+	/**
+	 * Removes a curve metadata entry for the specified name.
+	 * @param CurveName	The name of the curve to remove the metadata for
+	 * @return true if the entry was successfully removed (i.e. it existed)
+	 */
+	UFUNCTION(BlueprintCallable, meta = (ScriptMethod), Category = "AnimationBlueprintLibrary|Skeleton")
+	static UE_API bool RemoveCurveMetaData(USkeleton* Skeleton, FName CurveName);
+
+	/**
+	 * Gets the material flag for a curve's metadata
+	 * @param	CurveName	The name of the curve to check
+	 * @return true if the flag has been set
+	 */
+	UFUNCTION(BlueprintPure, meta = (ScriptMethod), Category = "AnimationBlueprintLibrary|Skeleton")
+	static UE_API bool GetCurveMetaDataMaterial(const USkeleton* Skeleton, FName CurveName);
+
+	/**
+	 * Gets the morph target flag for a curve's metadata
+	 * @param	CurveName	The name of the curve to check
+	 * @return true if the flag has been set
+	 */
+	UFUNCTION(BlueprintPure, meta = (ScriptMethod), Category = "AnimationBlueprintLibrary|Skeleton")
+	static UE_API bool GetCurveMetaDataMorphTarget(const USkeleton* Skeleton, FName CurveName);
+
+	/**
+	 * Set the material flag for a curve's metadata
+	 * @param	CurveName			The name of the curve to set
+	 * @param	bOverrideMaterial	Whether to set the material flag
+	 */
+	UFUNCTION(BlueprintCallable, meta = (ScriptMethod), Category = "AnimationBlueprintLibrary|Skeleton")
+	static UE_API void SetCurveMetaDataMaterial(USkeleton* Skeleton, FName CurveName, bool bOverrideMaterial);
+
+	/**
+	 * Set the morph target flag for a curve's metadata
+	 * @param	CurveName				The name of the curve to set
+	 * @param	bOverrideMorphTarget	Whether to set the morph target flag
+	 */
+	UFUNCTION(BlueprintCallable, meta = (ScriptMethod), Category = "AnimationBlueprintLibrary|Skeleton")
+	static UE_API void SetCurveMetaDataMorphTarget(USkeleton* Skeleton, FName CurveName, bool bOverrideMorphTarget);
+
 	/** Retrieves, a multiple of, Float Key(s) from the specified Animation Curve inside of the given Animation Sequence */
 	UFUNCTION(BlueprintCallable, Category = "AnimationBlueprintLibrary|Curves")
 	static UE_API void GetFloatKeys(UAnimSequenceBase* AnimationSequenceBase, FName CurveName, TArray<float>& Times, TArray<float>& Values);

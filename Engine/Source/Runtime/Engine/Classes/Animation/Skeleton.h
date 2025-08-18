@@ -448,6 +448,34 @@ public:
 	 * @return true if any of the entries were successfully removed (i.e. something changed)
 	 */
 	ENGINE_API bool RemoveCurveMetaData(TArrayView<FName> CurveNames);
+
+	/**
+	 * Gets the material flag for a curve's metadata
+	 * @param	CurveName	The name of the curve to check
+	 * @return true if the flag has been set
+	 */
+	ENGINE_API bool GetCurveMetaDataMaterial(FName CurveName) const;
+
+	/**
+	 * Gets the morph target flag for a curve's metadata
+	 * @param	CurveName	The name of the curve to check
+	 * @return true if the flag has been set
+	 */
+	ENGINE_API bool GetCurveMetaDataMorphTarget(FName CurveName) const;
+
+	/**
+	 * Set the material flag for a curve's metadata
+	 * @param	CurveName			The name of the curve to set
+	 * @param	bOverrideMaterial	Whether to set the material flag
+	 */
+	ENGINE_API void SetCurveMetaDataMaterial(FName CurveName, bool bOverrideMaterial);
+
+	/**
+	 * Set the morph target flag for a curve's metadata
+	 * @param	CurveName				The name of the curve to set
+	 * @param	bOverrideMorphTarget	Whether to set the morph target flag
+	 */
+	ENGINE_API void SetCurveMetaDataMorphTarget(FName CurveName, bool bOverrideMorphTarget);
 #endif
 
 	// this is called when you know both flags - called by post serialize and import

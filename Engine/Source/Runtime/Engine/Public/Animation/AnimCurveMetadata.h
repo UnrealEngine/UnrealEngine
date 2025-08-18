@@ -148,6 +148,20 @@ public:
 	virtual FDelegateHandle RegisterOnCurveMetaDataChanged(const FSimpleMulticastDelegate::FDelegate& InOnCurveMetaDataChanged) = 0;
 
 	/**
+	 * Gets the material flag for a curve's metadata
+	 * @param	CurveName	The name of the curve to check
+	 * @return	true if the flag has been set
+	 */
+	virtual bool GetCurveMetaDataMaterial(FName CurveName) const = 0;
+
+	/**
+	 * Gets the morph target flag for a curve's metadata
+	 * @param	CurveName	The name of the curve to check
+	 * @return	true if the flag has been set
+	 */
+	virtual bool GetCurveMetaDataMorphTarget(FName CurveName) const = 0;
+
+	/**
 	 * Set the material flag for a curve's metadata
 	 * @param	CurveName			The name of the curve to set
 	 * @param	bOverrideMaterial	Whether to set the material flag
@@ -210,6 +224,8 @@ public:
 	virtual bool RenameCurveMetaData(FName OldName, FName NewName) override;
 	virtual bool RemoveCurveMetaData(FName CurveName) override;
 	virtual bool RemoveCurveMetaData(TArrayView<FName> CurveNames) override;
+	virtual bool GetCurveMetaDataMaterial(FName CurveName) const override;
+	virtual bool GetCurveMetaDataMorphTarget(FName CurveName) const override;
 	virtual void SetCurveMetaDataMaterial(FName CurveName, bool bOverrideMaterial) override;
 	virtual void SetCurveMetaDataMorphTarget(FName CurveName, bool bOverrideMorphTarget) override;
 	virtual void SetCurveMetaDataBoneLinks(FName CurveName, const TArray<FBoneReference>& BoneLinks, uint8 InMaxLOD, USkeleton* InSkeleton) override;

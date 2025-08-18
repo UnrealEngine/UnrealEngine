@@ -199,6 +199,28 @@ bool UAnimCurveMetaData::RemoveCurveMetaData(TArrayView<FName> CurveNames)
 }
 
 
+bool UAnimCurveMetaData::GetCurveMetaDataMaterial(FName CurveName) const
+{
+	const FCurveMetaData* MetaData = GetCurveMetaData(CurveName);
+	if (MetaData)
+	{
+		return MetaData->Type.bMaterial;
+	}
+
+	return false;
+}
+
+bool UAnimCurveMetaData::GetCurveMetaDataMorphTarget(FName CurveName) const
+{
+	const FCurveMetaData* MetaData = GetCurveMetaData(CurveName);
+	if (MetaData)
+	{
+		return MetaData->Type.bMorphtarget;
+	}
+
+	return false;
+}
+
 void UAnimCurveMetaData::SetCurveMetaDataMaterial(FName CurveName, bool bOverrideMaterial)
 {
 	FCurveMetaData* MetaData = GetCurveMetaData(CurveName);
