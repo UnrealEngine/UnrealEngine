@@ -26,6 +26,7 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
                 {
+					"Json",
 					"LiveLinkInterface",
                     "Projects",
 					"Renderer",
