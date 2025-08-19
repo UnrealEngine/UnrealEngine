@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "WorkspaceViewportSceneDescription.h"
+
 #include "WorkspaceSchema.generated.h"
 
 class UWorkspace;
@@ -33,4 +35,7 @@ public:
 
 	// Whether workspaces using this schema can spawn viewport tabs.
 	virtual bool SupportsViewport() const { return false; };
+
+	// Create a new object containing the required data to construct a scene for this type of workspace
+	virtual TObjectPtr<UWorkspaceViewportSceneDescription> CreateSceneDescription() const { return NewObject<UWorkspaceViewportSceneDescription>(); }
 };

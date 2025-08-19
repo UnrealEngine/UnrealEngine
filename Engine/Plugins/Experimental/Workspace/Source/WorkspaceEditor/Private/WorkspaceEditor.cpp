@@ -27,6 +27,7 @@
 #include "WorkspaceTabPayload.h"
 #include "AdvancedPreviewScene.h"
 #include "ContextObjectStore.h"
+#include "SWorkspaceViewport.h"
 #include "WorkspaceAssetViewportClient.h"
 #include "WorkspaceViewportController.h"
 #include "Viewports.h"
@@ -224,6 +225,9 @@ void FWorkspaceEditor::PostInitAssetEditor()
 	ExtendMenu();
 	ExtendToolbar();
 	RegenerateMenusAndToolbars();
+
+	// Default pin the document that was opened (the root-most asset)
+	ViewportPinnedAssetPath = GetFocusedWorkspaceDocument().Export.GetFirstAssetPath();
 }
 
 void FWorkspaceEditor::OnToolkitHostingFinished(const TSharedRef<IToolkit>& Toolkit)
@@ -552,7 +556,10 @@ void FWorkspaceEditor::SetFocusedDocument(const UE::Workspace::FWorkspaceDocumen
 		LastDocument.Reset();
 	}
 
-	ReinitViewportScene();
+	if (!IsViewportPinned())
+	{
+		ReinitViewportScene();
+	}
 	OnFocusedDocumentChangedDelegate.Broadcast(Document);
 }
 
@@ -614,7 +621,9 @@ void FWorkspaceEditor::ReinitViewportScene()
 		ActiveViewportController = nullptr;
 	}
 
-	const FSoftObjectPath AssetPath = GetFocusedWorkspaceDocument().Export.GetFirstAssetPath();
+	const FSoftObjectPath AssetPath = ViewportPinnedAssetPath.IsValid()
+		? ViewportPinnedAssetPath
+		: GetFocusedWorkspaceDocument().Export.GetFirstAssetPath();
 
 	if (AssetPath.IsValid())
 	{
@@ -888,6 +897,11 @@ bool FWorkspaceEditor::AreAssetEntriesModified() const
 	return false;
 }
 
+bool FWorkspaceEditor::IsViewportPinned() const
+{
+	return ViewportPinnedAssetPath.IsValid();
+}
+
 void FWorkspaceEditor::FindInContentBrowser_Execute()
 {
 	if (IsValid(Workspace))
@@ -977,11 +991,42 @@ void FWorkspaceEditor::RemoveEditingObject(UObject* Object)
 
 AssetEditorViewportFactoryFunction FWorkspaceEditor::GetViewportDelegate()
 {
+	SetSceneDescription(GetSchema()->CreateSceneDescription());
+	
 	return [this](FAssetEditorViewportConstructionArgs InArgs)
 		{
-			TSharedRef<SAssetEditorViewport> Viewport = SNew(SAssetEditorViewport, InArgs)
-				.EditorViewportClient(ViewportClient);
+			TSharedRef<UE::Workspace::SWorkspaceViewport> Viewport = SNew(UE::Workspace::SWorkspaceViewport)
+				.AssetEditorToolkit(SharedThis(this))
+				.ViewportClient(ViewportClient)
+				.SceneDescription(SceneDescription)
+				.bIsPinned_Lambda([this]()
+				{
+					return ViewportPinnedAssetPath.IsValid();
+				})
+				.OnPinnedClicked_Lambda([this]()
+				{
+					if (ViewportPinnedAssetPath.IsValid())
+					{
+						const bool bShouldReinitViewport = ViewportPinnedAssetPath != GetFocusedWorkspaceDocument().Export.GetFirstAssetPath();
+						ViewportPinnedAssetPath.Reset();
 
+						if (bShouldReinitViewport)
+						{
+							ReinitViewportScene();
+						}
+					}
+					else
+					{
+						ViewportPinnedAssetPath = GetFocusedWorkspaceDocument().Export.GetFirstAssetPath();
+					}
+				})
+				.PreviewAssetPath_Lambda([this]()
+				{
+					return ViewportPinnedAssetPath.IsValid()
+						? ViewportPinnedAssetPath
+						: GetFocusedWorkspaceDocument().Export.GetFirstAssetPath();
+				});
+			
 			return Viewport;
 		};
 }

@@ -3,6 +3,8 @@
 #pragma once
 
 #include "WorkspaceSchema.h"
+#include "UAF/Viewport/ViewportSceneDescription.h"
+
 #include "AnimNextWorkspaceSchema.generated.h"
 
 // Workspace schema allowing all asset types
@@ -17,4 +19,5 @@ class UAnimNextWorkspaceSchema : public UWorkspaceSchema
 	virtual void OnSaveWorkspaceState(TSharedRef<UE::Workspace::IWorkspaceEditor> InWorkspaceEditor, FInstancedStruct& OutWorkspaceState) const override;
 	virtual void OnLoadWorkspaceState(TSharedRef<UE::Workspace::IWorkspaceEditor> InWorkspaceEditor, const FInstancedStruct& InWorkspaceState) const override;
 	virtual bool SupportsViewport() const { return true; };
+	virtual TObjectPtr<UWorkspaceViewportSceneDescription> CreateSceneDescription() const { return NewObject<UUAFViewportSceneDescription>(); }
 };

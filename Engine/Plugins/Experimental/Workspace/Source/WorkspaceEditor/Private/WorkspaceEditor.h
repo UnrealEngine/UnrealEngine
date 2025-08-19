@@ -146,6 +146,8 @@ private:
 	void SaveAssetEntries();
 	bool AreAssetEntriesModified() const;
 
+	bool IsViewportPinned() const;
+
 	/** The asset being edited */
 	TObjectPtr<UWorkspace> Workspace = nullptr;
 
@@ -179,6 +181,7 @@ private:
 
 	TUniquePtr<IWorkspaceViewportController> ActiveViewportController;
 	TObjectPtr<UWorkspaceViewportSceneDescription> SceneDescription;
+	FSoftObjectPath ViewportPinnedAssetPath;
 };
 
 }
