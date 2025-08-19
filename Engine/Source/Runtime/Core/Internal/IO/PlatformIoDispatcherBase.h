@@ -11,7 +11,6 @@
 #include "IO/IoBuffer.h"
 #include "IO/IoChunkEncoding.h"
 #include "IO/IoContainers.h"
-#include "IO/IoDispatcherPriority.h"
 #include "IO/PlatformIoDispatcher.h"
 #include "IO/PlatformIoDispatcherStats.h"
 #include "IO/IoStatus.h"
@@ -23,36 +22,6 @@
 
 namespace UE
 {
-
-////////////////////////////////////////////////////////////////////////////////
-enum class EIoFileReadPriority : uint8
-{
-	Min,
-	Low,
-	Medium,
-	High,
-	Max,
-	Count
-};
-
-////////////////////////////////////////////////////////////////////////////////
-static inline EIoFileReadPriority IoFileReadPriorityFromDispatcherPriority(int32 Priority)
-{
-	if (Priority < IoDispatcherPriority_Low)
-	{
-		return EIoFileReadPriority::Min;
-	}
-	if (Priority < IoDispatcherPriority_Medium)
-	{
-		return EIoFileReadPriority::Low;
-	}
-	if (Priority < IoDispatcherPriority_High)
-	{
-		return EIoFileReadPriority::Medium;
-	}
-
-	return Priority > IoDispatcherPriority_High ? EIoFileReadPriority::Max : EIoFileReadPriority::High;
-}
 
 ////////////////////////////////////////////////////////////////////////////////
 template<typename T, SIZE_T Size = 8>
@@ -257,6 +226,7 @@ struct FIoFileBlockRequest
 
 	FEncodedBlocksArray				EncodedBlockRequests;
 	FIoFileBlockRequest*			Next = nullptr;
+	FIoFileBlockRequest*			Prev = nullptr;
 	FIoPlatformReadRequest*			DirectReadRequest = nullptr;
 	void*							Buffer = nullptr;
 	FIoFileHandle					FileHandle;
@@ -264,6 +234,7 @@ struct FIoFileBlockRequest
 	uint64							FileOffset = 0;
 	int64							FileSize = 0;
 	uint64							Size = 0;
+	uint64							BytesUsed = 0;
 	uint64							TimeCreated = FPlatformTime::Cycles64();
 	uint32							SeqNo = NextSeqNo++;
 	FIoBufferHandle					BufferHandle;
@@ -284,8 +255,10 @@ struct FIoPlatformFileInfo
 };
 
 ////////////////////////////////////////////////////////////////////////////////
-class FIoFileBlockRequestQueue
+class FIoQueue
 {
+	using FIoFileBlockRequestDoubleLinkedList = TIntrusiveTwoWayList<FIoFileBlockRequest>;
+
 	struct FFileOffset
 	{
 		FIoFileHandle	FileHandle;
@@ -295,9 +268,17 @@ class FIoFileBlockRequestQueue
 
 	struct FPrioQueue
 	{
-		TArray<FIoFileBlockRequest*>	ByOffset;
-		FIoFileBlockRequestList			BySequence;
-		int32							PeekIndex = INDEX_NONE;
+		explicit	FPrioQueue(int32 InPriority) : Priority(InPriority) { }
+					FPrioQueue(const FPrioQueue&) = delete;
+					FPrioQueue(FPrioQueue&&) = default; 
+
+		FPrioQueue& operator=(const FPrioQueue&) = delete;
+		FPrioQueue& operator=(FPrioQueue&&) = default; 
+
+		TArray<FIoFileBlockRequest*>		ByOffset;
+		FIoFileBlockRequestDoubleLinkedList	BySequence;
+		int32								PeekIndex = INDEX_NONE;
+		int32								Priority; 
 	};
 
 	static FFileOffset ToFileOffset(const FIoFileBlockRequest* Request)
@@ -309,6 +290,8 @@ class FIoFileBlockRequestQueue
 			.Priority	= Request->Priority
 		};
 	}
+
+	static int32 QueueToPriority(const FPrioQueue& Queue) { return Queue.Priority; }
 
 	static bool FileOffsetLess(const FFileOffset& LHS, const FFileOffset& RHS)
 	{
@@ -329,7 +312,7 @@ class FIoFileBlockRequestQueue
 	}
 
 public:
-							FIoFileBlockRequestQueue(FPlatformIoDispatcherStats& InStats);
+							FIoQueue(FPlatformIoDispatcherStats& InStats);
 	void					Enqueue(FIoFileBlockRequestList&& Requests);
 	FIoFileBlockRequest*	Dequeue();
 	FIoFileBlockRequest*	Peek();
@@ -337,16 +320,21 @@ public:
 	void					ReprioritizeCancelled() { bReprioritizeCancelled = true; }
 	void					SortByOffset(bool bValue) { bSortByOffset = bValue; }
 
+	inline void				Lock() { Mutex.Lock(); }
+	inline void				Unlock() { Mutex.Unlock(); }
+
 private:
+	void					AddToPrioQueue(FIoFileBlockRequest& Request);
 	FIoFileBlockRequest*	GetByOffset(bool bDequeue);
-	FIoFileBlockRequest*	GetByOffset(FPrioQueue& PrioQueue, EIoFileReadPriority QueuePriority, bool bDequeue);
+	FIoFileBlockRequest*	GetByOffset(FPrioQueue& PrioQueue, bool bDequeue);
 	FIoFileBlockRequest*	GetCancelled(bool bDequeue);
 
 	FPlatformIoDispatcherStats&		Stats;
 	TArray<FIoFileBlockRequest*>	Heap;
 	TArray<FIoFileBlockRequest*>	CancelledHeap;
-	FPrioQueue						PrioQueues[static_cast<int32>(EIoFileReadPriority::Count)];
+	TArray<FPrioQueue>				PrioQueues;
 	FFileOffset						LastFileOffset;
+	FMutex							Mutex;
 	bool							bSortByOffset = false;
 	bool							bReprioritizeCancelled = false;
 };
@@ -358,9 +346,8 @@ public:
 					FIoFileBlockMemoryPool(FPlatformIoDispatcherStats& InStats);
 	void			Initialize(uint32 FileBlockSize, uint32 PoolSize, uint32 Alignment = 4096);
 	void*			Alloc(FIoBufferHandle& OutHandle);
-	void			Free(FIoBufferHandle& Handle);
+	bool			Free(FIoBufferHandle& Handle);
 	void			AddRef(FIoBufferHandle Handle);
-	bool			IsEmpty() const;
 
 private:
 
@@ -377,7 +364,7 @@ private:
 		FMemoryBlock*		Next		= nullptr;
 		void*				Memory		= nullptr;
 		int32				Index		= INDEX_NONE;
-		std::atomic_int32_t	RefCount{0};
+		int32				RefCount	= 0;
 	};
 
 	FPlatformIoDispatcherStats&			Stats;
@@ -385,6 +372,7 @@ private:
 	TArray<FMemoryBlock>				MemoryBlocks;
 	FMemoryBlock*						FreeBlock = nullptr;
 	uint32								BlockSize;
+	FMutex								Mutex;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -464,6 +452,7 @@ public:
 	FIoFileBlockRequest*				GetFileBlockRequest(FIoBlockKey BlockKey);
 	void								GetFileBlockRequests(FIoPlatformReadRequest& ReadRequest, FTempArray<FIoFileBlockRequest*>& OutRequests);
 	void								AddFileBlockRequest(FIoPlatformReadRequest& ReadRequest, FIoFileBlockRequest& FileBlockRequest);
+	void								AddFileBlockRequest(FIoPlatformReadRequest& ReadRequest, FIoBlockKey FileBlockKey);
 	FIoEncodedBlockRequest&				GetOrCreateEncodedBlockRequest(FIoBlockKey BlockKey, bool& bCreated);
 	void								Remove(FIoEncodedBlockRequest& Request);
 	void								Destroy(FIoFileBlockRequest& Request);
@@ -486,6 +475,9 @@ private:
 	FEncodedBlockLookup					EncodedBlockLookup;
 	UE::FMutex							Mutex;
 };
+
+// Forward declare thread helper
+class FIoServiceThread;
 
 ////////////////////////////////////////////////////////////////////////////////
 /// This is a base class for platform specific I/O dispatcher implementations.
@@ -529,23 +521,32 @@ protected:
 	virtual FIoPlatformFileInfo			GetPlatformFileInfo(FIoFileHandle FileHandle) = 0;
 
 	uint32								GetNextFileId();
-	void								ProcessCompletedFileBlock(FIoFileBlockRequest& FileBlockRequest);
-	void								EnqueueBlocksToDecode(FIoEncodedBlockRequestList BlocksToDecode);
+
+	void								EnqueueCompletedFileBlock(FIoFileBlockRequest& FileBlockRequest);
+	void								CompleteFileBlock(FIoFileBlockRequest& FileBlockRequest);
 	void								EnqueueBlockToDecode(FIoEncodedBlockRequest& EncodedBlockRequest);
 	void								ProcessDecodedBlock(FIoEncodedBlockRequest& EncodedBlockRequest, FIoChunkBlockDecodeResult&& DecodeResult, FIoChunkBlockDecodeRequest& NextDecodeRequest);
 	void								ScatterDecodedBlock(FIoEncodedBlockRequest& EncodedBlockRequest);
-	void								CompleteEncodedBlockRequest(FIoEncodedBlockRequest& EncodedBlockRequest);
+	void								CompleteDecodedBlock(FIoEncodedBlockRequest& EncodedBlockRequest, FIoPlatformReadRequestList& OutCompletedReadRequests);
+
+	bool								ProcessCompletedFileBlocks();
+	bool								ProcessBlocksToDecode();
+	bool								ProcessBlocksToComplete();
+	bool								ProcessBlocks();
 
 	FPlatformIoDispatcherStats			Stats;
 	TUniquePtr<FRunnableThread>			Thread;
+	TUniquePtr<FIoServiceThread>		SupportThread;
 	FPlatformIoDispatcherRequestMgr		RequestMgr;
 	FIoChunkBlockMemoryPool				ChunkBlockMemoryPool;
 	FIoFileBlockMemoryPool				FileBlockMemoryPool;
-	FIoFileBlockRequestQueue			FileBlockRequestQueue;
+	FIoQueue							IoQueue;
 	FIoFileBlockCache					FileBlockCache;
-	FIoEncodedBlockRequestList			BlocksReadyForDecoding;
+	FIoFileBlockRequestList				FileBlocksToComplete;
+	FIoEncodedBlockRequestList			BlocksToDecode;
+	FIoEncodedBlockRequestList			BlocksToComplete;
 	UE::FMutex							FileBlockMutex;
-	UE::FMutex							ScatterMutex;
+	UE::FMutex							EncodedBlockMutex;
 	uint32								FileBlockSize = 256 << 10;
 	bool								bMultithreaded = false;
 	std::atomic_bool					bStopRequested{false};

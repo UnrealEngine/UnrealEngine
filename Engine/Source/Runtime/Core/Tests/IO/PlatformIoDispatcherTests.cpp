@@ -44,7 +44,7 @@ TEST_CASE("Core::IO::Platform::FileReadQueue", "[Core][IO]")
 		// Arrange
 		const int32					ExpectedReadCount = 20;
 		FPlatformIoDispatcherStats	Stats;
-		FIoFileBlockRequestQueue	Queue(Stats);
+		FIoQueue					Queue(Stats);
 		TArray<FIoFileBlockRequest> Enqueued;
 
 		Enqueued.SetNum(ExpectedReadCount);
@@ -72,7 +72,7 @@ TEST_CASE("Core::IO::Platform::FileReadQueue", "[Core][IO]")
 		// Arrange
 		const int32						ExpectedReadCount = 5;
 		FPlatformIoDispatcherStats		Stats;
-		FIoFileBlockRequestQueue		Queue(Stats);
+		FIoQueue						Queue(Stats);
 		TArray<FIoFileBlockRequest> 	Enqueued;
 		FIoFileHandle					FileHandle(1);
 
@@ -109,7 +109,7 @@ TEST_CASE("Core::IO::Platform::FileReadQueue", "[Core][IO]")
 		// Arrange
 		const int32						ExpectedReadCount = 5;
 		FPlatformIoDispatcherStats		Stats;
-		FIoFileBlockRequestQueue		Queue(Stats);
+		FIoQueue						Queue(Stats);
 		TArray<FIoFileBlockRequest> 	Enqueued;
 		FIoFileHandle					FileHandle(1);
 
@@ -149,7 +149,7 @@ TEST_CASE("Core::IO::Platform::FileReadQueue", "[Core][IO]")
 		// Arrange
 		const int32						ExpectedReadCount = 20;
 		FPlatformIoDispatcherStats		Stats;
-		FIoFileBlockRequestQueue		Queue(Stats);
+		FIoQueue						Queue(Stats);
 		TArray<FIoFileBlockRequest> 	Enqueued;
 		FIoFileHandle					FileHandle(1);
 		uint64							FileBlockOffset = 0; 

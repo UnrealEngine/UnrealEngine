@@ -112,10 +112,10 @@ FIoStatus FGenericPlatformIoDispatcher::OnInitialize()
 	UE_LOG(LogPlatformIoDispatcher, Log, TEXT("Initializing, Platform='%s', ReadSize=%dKB, ReadMemory=%dMB, FileCache=%dMB, RequestSorting=%s, MaxConcurrentDecodeJobs=%d"),
 		TEXT("Generic"), GIoDispatcherBufferSizeKB, GIoDispatcherBufferMemoryMB, GIoDispatcherCacheSizeMB, bSortByOffset ? TEXT("ByOffset") : TEXT("BySeqNo"), GIoDispatcherDecompressionWorkerCount);
 
-	ChunkBlockMemoryPool.Initialize(GIoDispatcherDecompressionWorkerCount, DefaultCompressionBlockSize);
+	ChunkBlockMemoryPool.Initialize(GIoDispatcherDecompressionWorkerCount + 1, DefaultCompressionBlockSize);
 	FileBlockMemoryPool.Initialize(FileBlockSize, GIoDispatcherBufferMemoryMB << 20, GIoDispatcherBufferAlignment); 
 	FileBlockCache.Initialize(FileBlockSize, uint64(GIoDispatcherCacheSizeMB) << 20);
-	FileBlockRequestQueue.SortByOffset(bSortByOffset);
+	IoQueue.SortByOffset(bSortByOffset);
 
 	return FIoStatus::Ok;
 }
@@ -173,22 +173,26 @@ void FGenericPlatformIoDispatcher::OnWakeUp()
 
 bool FGenericPlatformIoDispatcher::ProcessFileIo(bool& bOutWaitingForMemory)
 {
-	bOutWaitingForMemory	= false;
-	FIoFileBlockRequest* FileBlockRequest = nullptr;
+	bOutWaitingForMemory					= false;
+	FIoFileBlockRequest* FileBlockRequest	= nullptr;
 	{
-		UE::TUniqueLock Lock(FileBlockMutex);
-		if (FIoFileBlockRequest *NextPending = FileBlockRequestQueue.Peek(); NextPending != nullptr)
+		UE::TUniqueLock QueueLock(IoQueue);
+		if (FIoFileBlockRequest* NextPending = IoQueue.Peek(); NextPending != nullptr)
 		{
 			if (NextPending->ErrorCode == EIoErrorCode::Cancelled)
 			{
-				FileBlockRequest = FileBlockRequestQueue.Dequeue();
+				FileBlockRequest = IoQueue.Dequeue();
 			}
 			else
 			{
-				if (bOutWaitingForMemory = FileBlockMemoryPool.IsEmpty(); bOutWaitingForMemory == false)
+				NextPending->Buffer = FileBlockMemoryPool.Alloc(NextPending->BufferHandle);
+				if (NextPending->BufferHandle.IsValid())
 				{
-					FileBlockRequest			= FileBlockRequestQueue.Dequeue();
-					FileBlockRequest->Buffer	= FileBlockMemoryPool.Alloc(FileBlockRequest->BufferHandle);
+					FileBlockRequest = IoQueue.Dequeue();
+				}
+				else
+				{
+					bOutWaitingForMemory = true;
 				}
 			}
 		}
@@ -234,7 +238,7 @@ bool FGenericPlatformIoDispatcher::ProcessFileIo(bool& bOutWaitingForMemory)
 		}
 	}
 
-	ProcessCompletedFileBlock(*FileBlockRequest);
+	EnqueueCompletedFileBlock(*FileBlockRequest);
 
 	return true;
 }
