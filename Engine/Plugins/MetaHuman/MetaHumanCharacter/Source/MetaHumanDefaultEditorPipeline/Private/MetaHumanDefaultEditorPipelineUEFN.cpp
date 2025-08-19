@@ -464,9 +464,9 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCollectionAssets(
 	Super::UnpackCollectionAssets(InCharacterPalette, InCollectionBuiltData, InOnComplete);
 }
 
-UBlueprint* UMetaHumanDefaultEditorPipelineUEFN::WriteActorBlueprint(const FString& InBlueprintPath) const
+UBlueprint* UMetaHumanDefaultEditorPipelineUEFN::WriteActorBlueprint(const FWriteBlueprintSettings& InWriteBlueprintSettings) const
 {
-	UBlueprint* Blueprint = Super::WriteActorBlueprint(InBlueprintPath);
+	UBlueprint* Blueprint = Super::WriteActorBlueprint(InWriteBlueprintSettings);
 
 	USubobjectDataSubsystem* SubobjectDataSubsystem = USubobjectDataSubsystem::Get();
 
@@ -539,7 +539,7 @@ UBlueprint* UMetaHumanDefaultEditorPipelineUEFN::WriteActorBlueprint(const FStri
 			// Add the UEFN MH Component if not present, setting its properties from the UE MH Component of the input BP (i.e. default values for this pipeline)
 			
 			// Get the base component from the BP
-			const FString BlueprintShortName = FPackageName::GetShortName(InBlueprintPath);
+			const FString BlueprintShortName = FPackageName::GetShortName(InWriteBlueprintSettings.BlueprintPath);
 			UBlueprint* SourceBlueprint = Cast<UBlueprint>(TemplateClass->ClassGeneratedBy);
 
 			TArray<FSubobjectDataHandle> SourceBPSubobjectHandles;

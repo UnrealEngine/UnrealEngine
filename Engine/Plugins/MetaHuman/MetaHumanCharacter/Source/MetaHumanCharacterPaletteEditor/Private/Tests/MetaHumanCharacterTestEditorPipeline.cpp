@@ -61,7 +61,7 @@ bool UMetaHumanCharacterTestEditorPipeline::ShouldGenerateCollectionAndInstanceA
 	return true;
 }
 
-UBlueprint* UMetaHumanCharacterTestEditorPipeline::WriteActorBlueprint(const FString& InBlueprintPath) const
+UBlueprint* UMetaHumanCharacterTestEditorPipeline::WriteActorBlueprint(const FWriteBlueprintSettings& InWriteBlueprintSettings) const
 {
 	unimplemented();
 	return nullptr;

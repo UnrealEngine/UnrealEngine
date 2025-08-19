@@ -117,6 +117,8 @@ public:
 	virtual ~IMetaHumanCharacterPipelineExtender() = default;
 	static inline const FName FeatureName = TEXT("MetaHumanCharacterPipelineExtender");
 
+	virtual TSubclassOf<AActor> GetOverwriteBlueprint(EMetaHumanQualityLevel QualityLevel) const { return {}; }
+
 	/** Additional modifications called after the base pipeline blueprint modification. */
 	virtual void ModifyBlueprint(TNotNull<UBlueprint*> InBlueprint) {}
 };

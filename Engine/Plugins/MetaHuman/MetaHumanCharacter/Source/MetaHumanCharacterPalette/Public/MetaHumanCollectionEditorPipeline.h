@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MetaHumanCharacterEditorPipeline.h"
+#include "MetaHumanTypes.h"
 
 #include "MetaHumanCollectionEditorPipeline.generated.h"
 
@@ -143,8 +144,15 @@ public:
 	 * Resulting blueprint should be an asset based on or a duplicate of the GetActorClass(), but this is
 	 * implementation dependent.
 	 */
-	virtual UBlueprint* WriteActorBlueprint(
-		const FString& InBlueprintPath) const
+	UE_DEPRECATED(5.7, "Use WriteActorBlueprint(const FWriteBlueprintSettings&) instead.")
+	METAHUMANCHARACTERPALETTE_API virtual UBlueprint* WriteActorBlueprint(const FString & InBlueprintPath) const;
+
+	struct FWriteBlueprintSettings
+	{
+		FString BlueprintPath;
+		EMetaHumanQualityLevel QualityLevel = EMetaHumanQualityLevel::Cinematic;
+	};
+	virtual UBlueprint* WriteActorBlueprint(const FWriteBlueprintSettings& InWriteBlueprintSettings) const
 		PURE_VIRTUAL(UMetaHumanCollectionEditorPipeline::WriteActorBlueprint, return nullptr;);
 	
 	/**

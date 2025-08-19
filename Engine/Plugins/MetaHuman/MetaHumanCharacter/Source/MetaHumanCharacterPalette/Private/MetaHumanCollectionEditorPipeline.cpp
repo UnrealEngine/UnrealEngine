@@ -25,4 +25,11 @@ TNotNull<const UMetaHumanCharacterPipeline*> UMetaHumanCollectionEditorPipeline:
 	return CastChecked<UMetaHumanCharacterPipeline>(GetRuntimePipeline());
 }
 
+UBlueprint* UMetaHumanCollectionEditorPipeline::WriteActorBlueprint(const FString& InBlueprintPath) const
+{
+	FWriteBlueprintSettings Settings;
+	Settings.BlueprintPath = InBlueprintPath;
+	return WriteActorBlueprint(Settings);
+}
+
 #endif // WITH_EDITOR

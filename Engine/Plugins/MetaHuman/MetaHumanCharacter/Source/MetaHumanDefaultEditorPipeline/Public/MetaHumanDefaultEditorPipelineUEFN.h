@@ -22,7 +22,7 @@ public:
 		FMetaHumanCollectionBuiltData& InCollectionBuiltData, 
 		const FOnUnpackComplete& InOnComplete) const override;
 
-	virtual UBlueprint* WriteActorBlueprint(const FString& InBlueprintPath) const override;
+	virtual UBlueprint* WriteActorBlueprint(const FWriteBlueprintSettings& InWriteBlueprintSettings) const override;
 	virtual bool UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const override;
 	//~End UMetaHumanDefaultPipelineLegacy interface
 

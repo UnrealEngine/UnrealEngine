@@ -202,11 +202,27 @@ namespace UE::MetaHuman::Private
 	}
 }
 
-UBlueprint* UMetaHumanDefaultEditorPipelineLegacy::WriteActorBlueprint(const FString& InBlueprintPath) const
+UBlueprint* UMetaHumanDefaultEditorPipelineLegacy::WriteActorBlueprint(const FWriteBlueprintSettings& InWriteBlueprintSettings) const
 {
+	TSubclassOf<AActor> UsedTemplateClass = TemplateClass;
+
+	// Overwrite used template class.
+	if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanCharacterPipelineExtender::FeatureName))
+	{
+		TArray<IMetaHumanCharacterPipelineExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanCharacterPipelineExtender>(IMetaHumanCharacterPipelineExtender::FeatureName);
+		for (IMetaHumanCharacterPipelineExtender* Extender : Extenders)
+		{
+			if (TSubclassOf<AActor> OverwriteTemplateClass = Extender->GetOverwriteBlueprint(InWriteBlueprintSettings.QualityLevel))
+			{
+				UsedTemplateClass = OverwriteTemplateClass;
+				break;
+			}
+		}
+	}
+	
 	return WriteActorBlueprintHelper(
-		TemplateClass,
-		InBlueprintPath,
+		UsedTemplateClass,
+		InWriteBlueprintSettings.BlueprintPath,
 		// Check if the existing blueprint is compatible
 		[this](UBlueprint* InBlueprint) -> bool
 		{
@@ -215,8 +231,8 @@ UBlueprint* UMetaHumanDefaultEditorPipelineLegacy::WriteActorBlueprint(const FSt
 		// Generate a new one
 		[&](UPackage* BPPackage) -> UBlueprint*
 		{
-			const FString BlueprintShortName = FPackageName::GetShortName(InBlueprintPath);
-			UBlueprint* SourceBlueprint = Cast<UBlueprint>(TemplateClass->ClassGeneratedBy);
+			const FString BlueprintShortName = FPackageName::GetShortName(InWriteBlueprintSettings.BlueprintPath);
+			UBlueprint* SourceBlueprint = Cast<UBlueprint>(UsedTemplateClass->ClassGeneratedBy);
 
 			UBlueprint* TargetBlueprint = Cast<UBlueprint>(DuplicateObject(SourceBlueprint, BPPackage, FName(BlueprintShortName)));
 

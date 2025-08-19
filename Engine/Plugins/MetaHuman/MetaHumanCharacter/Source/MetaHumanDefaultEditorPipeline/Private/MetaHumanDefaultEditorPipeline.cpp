@@ -15,7 +15,7 @@
 
 #define LOCTEXT_NAMESPACE "MetaHumanDefaultEditorPipeline"
 
-UBlueprint* UMetaHumanDefaultEditorPipeline::WriteActorBlueprint(const FString& InBlueprintPath) const
+UBlueprint* UMetaHumanDefaultEditorPipeline::WriteActorBlueprint(const FWriteBlueprintSettings& InWriteBlueprintSettings) const
 {
 	const TSubclassOf<AActor> ActorClass = GetRuntimePipeline()->GetActorClass();
 
@@ -41,7 +41,7 @@ UBlueprint* UMetaHumanDefaultEditorPipeline::WriteActorBlueprint(const FString& 
 
 	return WriteActorBlueprintHelper(
 		ActorClass,
-		InBlueprintPath,
+		InWriteBlueprintSettings.BlueprintPath,
 		// Check if the existing blueprint is compatible
 		[this, ActorClass](UBlueprint* InBlueprint) -> bool
 		{
@@ -50,7 +50,7 @@ UBlueprint* UMetaHumanDefaultEditorPipeline::WriteActorBlueprint(const FString& 
 		// Generate a new one
 		[&](UPackage* BPPackage) -> UBlueprint*
 		{
-			const FString BlueprintShortName = FPackageName::GetShortName(InBlueprintPath);
+			const FString BlueprintShortName = FPackageName::GetShortName(InWriteBlueprintSettings.BlueprintPath);
 			return FKismetEditorUtilities::CreateBlueprint(
 				ActorClass,
 				BPPackage,

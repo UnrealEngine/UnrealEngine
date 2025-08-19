@@ -1101,7 +1101,12 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 		TGCObjectsScopeGuard<UObject> GCGuard_InstanceAndPallete({ Instance, Collection });
 
 		const FString BlueprintShortName = FString::Format(TEXT("BP_{0}"), { CharacterName });
-		UBlueprint* GeneratedBlueprint = Collection->GetEditorPipeline()->WriteActorBlueprint(Collection->GetUnpackFolder() / BlueprintShortName);
+
+		UMetaHumanCollectionEditorPipeline::FWriteBlueprintSettings WriteBlueprintSettings;
+		WriteBlueprintSettings.BlueprintPath = Collection->GetUnpackFolder() / BlueprintShortName;
+		WriteBlueprintSettings.QualityLevel = InParams.PipelineQuality;
+
+		UBlueprint* GeneratedBlueprint = Collection->GetEditorPipeline()->WriteActorBlueprint(WriteBlueprintSettings);
 
 		if (!GeneratedBlueprint)
 		{
