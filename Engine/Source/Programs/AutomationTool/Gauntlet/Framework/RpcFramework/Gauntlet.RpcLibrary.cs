@@ -557,7 +557,7 @@ namespace Gauntlet
 
 		}
 
-		public static void WaitForAllTargetsToReportReady(List<RpcTarget> InTargets, int TimeoutInSeconds = 600, int TimeBetweenRetriesInSeconds = 60)
+		public static void WaitForAllTargetsToReportReady(List<RpcTarget> InTargets, int TimeoutInSeconds = 1200, int TimeBetweenRetriesInSeconds = 60)
 		{
 			string ReadyMessageCategory = "TargetStatus";
 			string ReadyMessageContents = "FEngineLoopInitComplete";
