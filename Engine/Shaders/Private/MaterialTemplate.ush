@@ -4086,6 +4086,13 @@ SHADER_PUSH_WARNINGS_STATE
 SHADER_DISABLE_WARNINGS
 void GetMaterialCustomizedUVs(FMaterialVertexParameters Parameters, inout float2 OutTexCoords[NUM_TEX_COORD_INTERPOLATORS])
 {
+	// Always initialise to avoid later operations to potentially cause compiler failure due to read uninitialized value when get_material_customized_u_vs is not defined.
+	UNROLL
+	for (int CoordinateIndex = 0; CoordinateIndex < NUM_TEX_COORD_INTERPOLATORS; CoordinateIndex++)
+	{
+		OutTexCoords[CoordinateIndex] = 0.0f;
+	}
+
 %{get_material_customized_u_vs}
 }
 

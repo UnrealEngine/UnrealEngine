@@ -14,7 +14,7 @@
 #pragma message("UESHADERMETADATA_VERSION 24677C38-A71C-49D5-B60A-DFF59F57B39D")
 #include "/Engine/Shared/SubstrateDefinitions.h"
 
-#if PS4_PROFILE
+#if PS4_PROFILE || FEATURE_LEVEL <= FEATURE_LEVEL_SM5
 // For platform having trouble avoiding register spilling.
 // To fix this in general, we will have to break down the FSubstratePixelDebugData structure into Header and Closure structures with interleaved write to buffer.
 #define SUBSTRATE_VIS_CLOSURE_COUNT 1
