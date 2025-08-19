@@ -2503,6 +2503,9 @@ bool FShaderCompilingManager::HandlePotentialRetry(TMap<int32, FShaderMapFinaliz
 		if (bAnyToReissue)
 		{
 			ReissueMapIds.Add(It.Key());
+			// reset flag indicating failed jobs for a map when reissuing; we will always re-issue all failed jobs if we reissue any,
+			// so the ones remaining in the results array should all be successful
+			It.Value().bAllJobsSucceeded = true;
 		}
 	}
 
