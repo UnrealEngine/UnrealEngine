@@ -209,6 +209,7 @@ public:
 	static CORE_API void SetupAudioThread();
 	static CORE_API void TeardownAudioThread();
 	static CORE_API bool IsFirstInstance();
+	static CORE_API TSharedPtr<IProcessSentinel> CreateProcessSentinelObject();
 
 	/**
 	 * @brief Releases locks that we held for IsFirstInstance check

@@ -2779,6 +2779,86 @@ void FWindowsPlatformProcess::SetThreadPriority(EThreadPriority NewPriority)
 	::SetThreadPriority(::GetCurrentThread(), FRunnableThreadWin::TranslateThreadPriority(NewPriority));
 }
 
+class FWindowsProcessSentinel : public IProcessSentinel
+{
+public:
+	virtual ~FWindowsProcessSentinel()
+	{
+		// this will also delete the file
+		CloseHandle(FileHandle);
+	}
+
+	virtual bool CreateSentinelFile(const TCHAR* Name, const FString& Contents) override
+	{
+		FString Filename = MakeFilename(Name);
+
+		// if the file exists, another process is running, so can't create it
+		if (IFileManager::Get().FileExists(*Filename))
+		{
+			return false;
+		}
+		
+		// create the file in a way that will delete itself when the process closes
+		IFileManager::Get().MakeDirectory(*FPaths::GetPath(Filename), true);
+		DWORD Sharing = FILE_SHARE_READ | FILE_SHARE_DELETE;
+		DWORD Flags = FILE_FLAG_DELETE_ON_CLOSE;
+		FileHandle = CreateFile(*Filename, GENERIC_WRITE, Sharing, nullptr, CREATE_ALWAYS, Flags, nullptr);
+		
+		// write and flush the contents
+		FTCHARToUTF8 Convert(*Contents);
+		DWORD BytesWritten = 0;
+		WriteFile(FileHandle, Convert.Get(), Convert.Length(), &BytesWritten, nullptr);
+		FlushFileBuffers(FileHandle);
+		return FileHandle != nullptr;
+	}
+	
+	virtual bool DoesSentinelFileExistImpl(const TCHAR* Name, FString* OptionalOutContents) override
+	{
+		FString Filename = MakeFilename(Name);
+
+		// must also open with FILE_SHARE_DELETE for the above FILE_FLAG_DELETE_ON_CLOSE
+		DWORD Sharing = FILE_SHARE_DELETE | FILE_SHARE_WRITE;
+		DWORD Flags = 0;
+		HANDLE Handle = CreateFile(*Filename, GENERIC_READ, Sharing, nullptr, OPEN_EXISTING, Flags, nullptr);
+
+		// if this fails to open, it's because the file didn't exist - if it existed with a process running, it would return a value
+		if (Handle == INVALID_HANDLE_VALUE)
+		{
+			if (IFileManager::Get().FileExists(*Filename))
+			{
+				UE_LOG(LogWindows, Error, TEXT("Didn't expect the file to exist of the Handle is invalid!"));
+			}
+
+			return false;
+		}
+
+		if (OptionalOutContents != nullptr)
+		{
+			// get the filesize, without using GetFileSize which was always returning 0 (possibly due ot the FILE_FLAG_DELETE_ON_CLOSE)
+			DWORD FileSize = SetFilePointer(Handle, 0, nullptr, FILE_END);
+			SetFilePointer(Handle, 0, nullptr, FILE_BEGIN);
+
+			// read in the contents
+			ANSICHAR* Buf = (ANSICHAR*)FMemory::Malloc(FileSize + 1);
+			if (ReadFile(Handle, Buf, FileSize, nullptr, nullptr))
+			{
+				Buf[FileSize] = 0;
+				*OptionalOutContents = FString(Buf);
+			}
+			FMemory::Free(Buf);
+
+		}
+		return true;
+	}
+	
+	HANDLE FileHandle;
+};
+
+TSharedPtr<IProcessSentinel> FWindowsPlatformProcess::CreateProcessSentinelObject()
+{
+	return TSharedPtr<IProcessSentinel>(new FWindowsProcessSentinel());
+}
+
 PRAGMA_RESTORE_UNSAFE_TYPECAST_WARNINGS
 
 #include "Windows/HideWindowsPlatformTypes.h"

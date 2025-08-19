@@ -11,6 +11,7 @@
 #include "Misc/EnumClassFlags.h"
 #include "Templates/Function.h"
 #include "Templates/Tuple.h"
+#include "Templates/SharedPointer.h"
 
 class FEvent;
 
@@ -208,6 +209,38 @@ namespace UE::HAL
 	
 	enum struct EProcessId: uint32 {};
 }
+
+
+/**
+  * A helper class that creates and checks for existence of a sentinel file that can be tied to process lifetime. 
+  * NOTE: The generic version will not handle the case where a process just dies without crashing - the file
+  * will not be deleted. The three desktop platforms have subclasses that will make sure that 
+  * DoesSentinelFileExist will return false if the process that created it is not running. DO NOT assume 
+  * FileExists() type calls would be accurate (and also there's not a public method to retrieve the path to 
+  * discourage such a check anyway).
+ */
+class IProcessSentinel
+{
+public:
+	/** Query for existence of a sentinel file (usually from another process than created it) */	
+	static bool CORE_API DoesSentinelFileExist(const TCHAR* Name, FString* OptionalOutContents=nullptr);
+	
+	/**
+	 * Create the sentinel file, if possible 
+	 * @return false if the file could not be created (because another process has it locked)
+	 */
+	virtual bool CreateSentinelFile(const TCHAR* Name, const FString& Contents) = 0;
+
+protected:	
+	/** Helper to create the path for the sentinel file. Defaults to ProcessIntermediate() dir */
+	virtual FString CORE_API MakeFilename(const TCHAR* Name);
+	
+	/** 
+	 * The actual implementation to determine if the sentinel file is exists and is valid (due to a process dying,
+	 * the file may actually exist on disk, but isn't a valid file anymore, so a simple FileExists may not be good enough
+	 */
+	virtual bool DoesSentinelFileExistImpl(const TCHAR* Name, FString* OptionalOutContents=nullptr) = 0;
+};
 
 /**
 * Generic implementation for most platforms, these tend to be unused and unimplemented
@@ -871,6 +904,11 @@ struct FGenericPlatformProcess
 	static CORE_API bool IsFirstInstance();
 
 	/**
+	 * Stop reporting that we are the first instance
+	 */
+	static CORE_API void CeaseBeingFirstInstance();
+
+	/**
 	 * Tears down allocated process resources.
 	 */
 	static CORE_API void TearDown();
@@ -894,6 +932,16 @@ struct FGenericPlatformProcess
 	 * allows a platform to override the threading configuration for reference collection
 	 */
 	static CORE_API void ModifyThreadAssignmentForUObjectReferenceCollector( int32& NumThreads, int32& NumBackgroundThreads, ENamedThreads::Type& NormalThreadName, ENamedThreads::Type& BackgroundThreadName );
+
+	/** 
+	 * Create a GenericProcessSentinel, or a subclass, object
+	 */
+	static CORE_API TSharedPtr<IProcessSentinel> CreateProcessSentinelObject();
+
+	/** 
+	 * Create a GenericProcessSentinel, or a subclass, object, and then uses it to create the actual sentinel file on disk
+	 */
+	static CORE_API TSharedPtr<IProcessSentinel> CreateProcessSentinel(const TCHAR* Name, const FString& Contents);	
 
 	/**
 	 * Tells the processor to pause for implementation-specific amount of time. Is used for spin-loops to improve the speed at 

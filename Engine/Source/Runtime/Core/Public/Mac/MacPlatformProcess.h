@@ -241,6 +241,10 @@ struct CORE_API FMacPlatformProcess : public FApplePlatformProcess
 	{
 		FPosixOSPlatformProcess::CeaseBeingFirstInstance();
 	}
+	static TSharedPtr<IProcessSentinel> CreateProcessSentinelObject()
+	{
+		return FPosixOSPlatformProcess::CreateProcessSentinelObject();
+	}
 	
 
 	// Mac specific

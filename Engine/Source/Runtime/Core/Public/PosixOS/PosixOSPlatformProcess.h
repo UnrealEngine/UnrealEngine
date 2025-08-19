@@ -15,4 +15,5 @@ struct FPosixOSPlatformProcess : public FGenericPlatformProcess
 	/** FPlatformProcess API */
 	static CORE_API bool IsFirstInstance();
 	static CORE_API void CeaseBeingFirstInstance();
+	static CORE_API TSharedPtr<IProcessSentinel> CreateProcessSentinelObject();
 };

@@ -61,3 +61,93 @@ void FPosixOSPlatformProcess::CeaseBeingFirstInstance()
 		GFileLockDescriptor = -1;
 	}
 }
+
+
+class FPosixOSProcessSentinel : public IProcessSentinel
+{
+public:
+	
+	FPosixOSProcessSentinel()
+		: fd(-1)
+	{
+		
+	}
+	
+	virtual ~FPosixOSProcessSentinel()
+	{
+		close(fd);
+		unlink(TCHAR_TO_UTF8(*SavedFilename));
+	}
+	
+	virtual bool CreateSentinelFile(const TCHAR* Name, const FString& Contents) override
+	{
+		SavedFilename = MakeFilename(Name);
+
+		fd = open(TCHAR_TO_UTF8(*SavedFilename), O_RDWR | O_CREAT, 0666);
+		if (flock(fd, LOCK_EX | LOCK_NB) != 0)
+		{
+			close(fd);
+			UE_LOG(LogHAL, Error, TEXT("Another instance is running, unable to create sentinel file %s. Will not create or remove sentinel in this process"), *SavedFilename);
+			fd = -1;
+			return false;
+		}
+		
+		// write the contents
+		FTCHARToUTF8 Convert(*Contents);
+		ftruncate(fd, 0);
+		write(fd, Convert.Get(), Convert.Length());
+		
+		UE_LOG(LogHAL, Display, TEXT("Created sentinel %s"), *SavedFilename);				
+		return true;
+	}
+	
+	
+	
+protected:
+	virtual bool DoesSentinelFileExistImpl(const TCHAR* Name, FString* OptionalOutContents) override
+	{
+		FString Filename = MakeFilename(Name);
+
+		// if the file doesn't exist at all, then early out
+		if (!IFileManager::Get().FileExists(*Filename))
+		{
+			return false;
+		}
+		
+		// the file exists, so open a handle to it (not expected to fail)
+		int TempFd = open(TCHAR_TO_UTF8(*Filename), O_RDWR, 0666);
+		if (TempFd == -1)
+		{
+			UE_LOG(LogHAL, Error, TEXT("Didn't expect open to fail %s"), *Filename);		
+			return false;
+		}
+		// attempt to get an exclusive lock - if is able to, if it can that means another process
+		// had created the file but then died before deleting it. 
+		if (flock(TempFd, LOCK_EX | LOCK_NB) == 0)
+		{
+			close(TempFd);
+			// the file shouldn't exist, so clean it up and pretend it never existed
+			IFileManager::Get().Delete(*Filename);
+			return false;
+		}
+		close(TempFd);
+		
+		// get contents if desired, can use normal file ops now
+		if (OptionalOutContents)
+		{
+			FFileHelper::LoadFileToString(*OptionalOutContents, *Filename);
+		}
+		
+		return true;	
+	}
+	
+	// the opened and flock'd file descriptor for this sentinel file
+	int fd;
+	FString SavedFilename;
+};
+
+
+TSharedPtr<IProcessSentinel> FPosixOSPlatformProcess::CreateProcessSentinelObject()
+{
+	return TSharedPtr<IProcessSentinel>(new FPosixOSProcessSentinel());
+}
