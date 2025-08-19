@@ -111,7 +111,7 @@ private:
 	void DetectReadOnlyPackages(TArray<FAssetRenameDataWithReferencers>& AssetsToRename, TArray<UPackage*>& InOutReferencingPackagesToSave) const;
 
 	/** 
-	 * Make public any asset that will be referenced from another plugin after the rename.
+	 * Make public any private asset that will be referenced from another plugin after the rename.
 	 * If the asset cannot be made public or if moving it requires a referenced asset that's not being modified to become public,
 	 * its rename will fail and other assets that have dependencies between them will also fail to be renamed.
 	 */
