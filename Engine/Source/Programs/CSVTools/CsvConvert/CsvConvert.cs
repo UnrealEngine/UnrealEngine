@@ -59,8 +59,8 @@ namespace CSVInfo
 				"  <filename>\n" +
 				"OR \n" +
 				"  -in <filename>\n" +
-				"  -outFormat=<csv|bin|csvNoMetadata>\n" +
-				"  [-binCompress=<0|1|2>] (0=none)\n" +
+				"  -outFormat <csv|bin|csvNoMetadata>\n" +
+				"  [-binCompress <0|1|2>] (0=none)\n" +
 				"  [-o outFilename]\n" +
 				"  [-force] - overwrite even if output file exists already\n" +
 				"  [-inPlace] - overwrite the input file (implies -force)\n" +
