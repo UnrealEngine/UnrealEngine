@@ -453,7 +453,7 @@ FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::
 
 		if (CopyResult == COPY_Canceled)
 		{
-			FText Message = LOCTEXT("CaptureConvertVideoNodeTP_AbortedByUser", "Image data copy aborted by user");
+			FText Message = LOCTEXT("CaptureConvertVideoNodeTP_CopyAbortedByUser", "Image data copy aborted by user");
 			return MakeError(MoveTemp(Message));
 		}
 	}
