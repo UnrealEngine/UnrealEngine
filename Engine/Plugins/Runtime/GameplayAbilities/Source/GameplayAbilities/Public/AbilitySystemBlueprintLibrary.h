@@ -482,12 +482,20 @@ public:
 	static UE_API TArray<FGameplayEffectSpecHandle> GetAllLinkedGameplayEffectSpecHandles(FGameplayEffectSpecHandle SpecHandle);
 
 	/** Manually adds a set of tags to a given actor, and optionally replicates them. */
-	UFUNCTION(BlueprintCallable, Category="Ability|GameplayEffect")
+	UFUNCTION(BlueprintCallable, Category="Ability|GameplayEffect", meta=(DeprecatedFunction="Deprecated 5.7, Use AddGameplayTags instead"))
 	static UE_API bool AddLooseGameplayTags(AActor* Actor, const FGameplayTagContainer& GameplayTags, bool bShouldReplicate=false);
 
 	/** Manually removes a set of tags from a given actor, with optional replication. */
-	UFUNCTION(BlueprintCallable, Category="Ability|GameplayEffect")
+	UFUNCTION(BlueprintCallable, Category="Ability|GameplayEffect", meta=(DeprecatedFunction="Deprecated 5.7, Use RemoveGameplayTags instead"))
 	static UE_API bool RemoveLooseGameplayTags(AActor* Actor, const FGameplayTagContainer& GameplayTags, bool bShouldReplicate=false);
+
+	/** Manually adds a set of tags to a given actor */
+	UFUNCTION(BlueprintCallable, Category="Ability|GameplayEffect")
+	static UE_API bool AddGameplayTags(AActor* Actor, const FGameplayTagContainer& GameplayTags, EGameplayTagReplicationState ReplicationRule = EGameplayTagReplicationState::None);
+
+	/** Manually removes a set of tags from a given actor */
+	UFUNCTION(BlueprintCallable, Category="Ability|GameplayEffect")
+	static UE_API bool RemoveGameplayTags(AActor* Actor, const FGameplayTagContainer& GameplayTags);
 
 	/** Get the GameplayEffect definition from a GameplayEffectSpecHandle. */
 	UFUNCTION(BlueprintCallable, Category = "Ability|GameplayEffect")
