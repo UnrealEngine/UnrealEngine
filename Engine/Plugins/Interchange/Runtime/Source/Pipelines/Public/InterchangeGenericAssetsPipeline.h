@@ -281,7 +281,7 @@ protected:
 	TSharedPtr<SListView<TSharedPtr<FListItem>>> MaterialList;
 };
 
-enum EInterchangeSkeletonCompareSection
+enum class EInterchangeSkeletonCompareSection : uint8
 {
 	Skeleton = 0,
 	References,
@@ -337,7 +337,7 @@ private:
 
 	//////////////////////////////////////////////////////////////////////////
 	//Collapse generic
-	bool bShowSectionFlag[EInterchangeSkeletonCompareSection::Count];
+	bool bShowSectionFlag[(uint8)EInterchangeSkeletonCompareSection::Count];
 	FReply OnExpandToConflict();
 	FReply SetSectionVisible(EInterchangeSkeletonCompareSection SectionIndex);
 	EVisibility IsSectionVisible(EInterchangeSkeletonCompareSection SectionIndex);

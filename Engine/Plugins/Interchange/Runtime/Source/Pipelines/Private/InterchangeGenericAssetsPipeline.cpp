@@ -2094,8 +2094,8 @@ FReply SInterchangeGenericAssetMaterialConflictWidget::OnKeyDown(const FGeometry
 
 void SInterchangeGenericAssetSkeletonConflictWidget::Construct(const FArguments& InArgs)
 {
-	bShowSectionFlag[EInterchangeSkeletonCompareSection::Skeleton] = true;
-	bShowSectionFlag[EInterchangeSkeletonCompareSection::References] = true;
+	bShowSectionFlag[(uint8)EInterchangeSkeletonCompareSection::Skeleton] = true;
+	bShowSectionFlag[(uint8)EInterchangeSkeletonCompareSection::References] = true;
 
 	AssetReferencingSkeleton = InArgs._AssetReferencingSkeleton;
 	Joints = InArgs._Joints;
@@ -2202,18 +2202,18 @@ FReply SInterchangeGenericAssetSkeletonConflictWidget::OnExpandToConflict()
 
 FReply SInterchangeGenericAssetSkeletonConflictWidget::SetSectionVisible(EInterchangeSkeletonCompareSection SectionIndex)
 {
-	bShowSectionFlag[SectionIndex] = !bShowSectionFlag[SectionIndex];
+	bShowSectionFlag[(uint8)SectionIndex] = !bShowSectionFlag[(uint8)SectionIndex];
 	return FReply::Handled();
 }
 
 EVisibility SInterchangeGenericAssetSkeletonConflictWidget::IsSectionVisible(EInterchangeSkeletonCompareSection SectionIndex)
 {
-	return bShowSectionFlag[SectionIndex] ? EVisibility::Visible : EVisibility::Collapsed;
+	return bShowSectionFlag[(uint8)SectionIndex] ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 const FSlateBrush* SInterchangeGenericAssetSkeletonConflictWidget::GetCollapsableArrow(EInterchangeSkeletonCompareSection SectionIndex) const
 {
-	return bShowSectionFlag[SectionIndex] ? FAppStyle::GetBrush("Symbols.DownArrow") : FAppStyle::GetBrush("Symbols.RightArrow");
+	return bShowSectionFlag[(uint8)SectionIndex] ? FAppStyle::GetBrush("Symbols.DownArrow") : FAppStyle::GetBrush("Symbols.RightArrow");
 }
 
 TSharedPtr<SWidget> SInterchangeGenericAssetSkeletonConflictWidget::ConstructSkeletonComparison()
