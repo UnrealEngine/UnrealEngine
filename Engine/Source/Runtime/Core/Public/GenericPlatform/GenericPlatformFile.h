@@ -511,7 +511,7 @@ public:
 	 * Open a file handle for reading.
 	 * 
 	 * @param Filename	The file to be opened
-	 * @param Flags		Allows specialization of the open operation, @see EReadFlags
+	 * @param Flags		Allows specialization of the open operation, @see EOpenReadFlags
 	 * 
 	 * @return	The return value will either contain the valid file handle or an error message. @see FFileOpenResult
 	 */
@@ -538,8 +538,28 @@ public:
 		return OpenRead(Filename, bAllowWrite);
 	}
 
+	/** Flags to be used when opening a file for writing. */
+	enum class EOpenWriteFlags : uint8
+	{
+		/** No additional flags. */
+		None		= 0,
+		/** Allow other handles/processes to read from this file. */
+		AllowRead	= 1 << 0,
+		/** Append to file. */ 
+		Append		= 1 << 1,
+	};
+
 	/** Attempt to open a file for writing. If successful will return a non-nullptr pointer. Close the file by deleting the handle. **/
-	virtual IFileHandle*	OpenWrite(const TCHAR* Filename, bool bAppend = false, bool bAllowRead = false) = 0;
+	virtual IFileHandle* OpenWrite(const TCHAR* Filename, bool bAppend = false, bool bAllowRead = false) = 0;
+	/**
+	 * Open a file handle for writing. 
+	 * 
+	 * @param Filename	The file to be opened
+	 * @param Flags		Allows specialization of the open operation, @see EOpenWriteFlags
+	 * 
+	 * @return	The return value will either contain the valid file handle or an error message. @see FFileOpenResult
+	 */
+	CORE_API virtual FFileOpenResult OpenWrite(const TCHAR* Filename, EOpenWriteFlags Flags);
 
 	/** Return true if the directory exists. **/
 	virtual bool		DirectoryExists(const TCHAR* Directory) = 0;

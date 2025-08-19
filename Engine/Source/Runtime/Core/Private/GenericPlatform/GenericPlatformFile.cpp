@@ -553,6 +553,20 @@ FOpenMappedResult IPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFl
 	return MakeError(TEXT("OpenMappedEx is not implemented on this platform"));
 }
 
+FFileOpenResult IPlatformFile::OpenWrite(const TCHAR* Filename, EOpenWriteFlags Flags)
+{
+	const bool bAppend = EnumHasAnyFlags(Flags, EOpenWriteFlags::Append);
+	const bool bAllowRead = EnumHasAnyFlags(Flags, EOpenWriteFlags::AllowRead);
+
+	if (IFileHandle* Handle = OpenWrite(Filename, bAppend, bAllowRead); Handle != nullptr)
+	{
+		return MakeValue(Handle);
+	}
+
+	const uint32 LastError = FPlatformMisc::GetLastError();
+	return MakeError(FString::Printf(TEXT("Failed to open file '%s' for writing"), Filename != nullptr ? Filename : TEXT("<Null>")), int32(LastError));
+}
+
 DEFINE_STAT(STAT_AsyncFileMemory);
 DEFINE_STAT(STAT_AsyncFileHandles);
 DEFINE_STAT(STAT_AsyncFileRequests);
