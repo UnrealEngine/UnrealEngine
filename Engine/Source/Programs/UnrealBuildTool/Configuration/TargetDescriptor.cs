@@ -85,7 +85,7 @@ namespace UnrealBuildTool
 		public string? WorkingDir = null;
 
 		/// <summary>
-		/// Will build all files that directly include any of the files provided in -SingleFile
+		/// Will build all files that directly include any of the files provided in -SingleFile, not including generated code
 		/// </summary>
 		[CommandLine("-SingleFileBuildDependents")]
 		public bool bSingleFileBuildDependents;
