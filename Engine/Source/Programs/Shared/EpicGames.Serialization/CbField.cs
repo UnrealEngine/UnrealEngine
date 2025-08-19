@@ -1945,7 +1945,7 @@ namespace EpicGames.Serialization
 		{
 			CbWriter writer = new CbWriter();
 
-			JsonDocument doc = JsonDocument.ParseValue(ref reader);
+			using JsonDocument doc = JsonDocument.ParseValue(ref reader);
 			CbJsonReader.ReadJsonField(doc.RootElement, null, writer);
 			return writer.ToObject();
 		}

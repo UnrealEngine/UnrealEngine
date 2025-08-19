@@ -219,7 +219,7 @@ namespace EpicGames.Serialization
 		/// <returns></returns>
 		public static CbObject FromJson(string json)
 		{
-			JsonDocument document = JsonDocument.Parse(json);
+			using JsonDocument document = JsonDocument.Parse(json);
 			CbWriter writer = new CbWriter();
 			ReadJsonField(document.RootElement, null, writer);
 
