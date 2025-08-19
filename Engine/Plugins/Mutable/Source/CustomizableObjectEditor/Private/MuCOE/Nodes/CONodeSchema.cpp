@@ -2,6 +2,7 @@
 
 #include "MuCOE/Nodes/CONodeSchema.h"
 
+#include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByPosition.h"
 
 
@@ -31,6 +32,7 @@ void UCONodeSchema::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapP
 
 		UCONodeSchemaPinData* PinData = NewObject<UCONodeSchemaPinData>(this);
 		PinData->Color = PinSchema.Color;
+		PinData->bIsPassthrough = PinSchema.bIsPassthrough;
 		
 		AddPinData(*Pin, *PinData);
 	}
@@ -40,6 +42,12 @@ void UCONodeSchema::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapP
 FLinearColor UCONodeSchema::GetPinColor(const UEdGraphPin& Pin) const
 {
 	return GetPinData<UCONodeSchemaPinData>(Pin).Color;
+}
+
+
+bool UCONodeSchema::IsPassthrough(const UEdGraphPin& Pin) const
+{
+	return GetPinData<UCONodeSchemaPinData>(Pin).bIsPassthrough;
 }
 
 
@@ -55,6 +63,10 @@ void UCONodeSchema::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 
 	if (PropertyChangedEvent.Property)
 	{
-		ReconstructNode();
+		if (PropertyChangedEvent.Property->GetFName() != GET_MEMBER_NAME_CHECKED(FPinSchema, Color) &&
+			PropertyChangedEvent.Property->GetFName() != GET_MEMBER_NAME_CHECKED(UCONodeSchema, TitleColor))
+		{
+			ReconstructNode();
+		}
 	}
 }

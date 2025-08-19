@@ -1596,4 +1596,11 @@ FText UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(const FName&
 }
 
 
+bool UEdGraphSchema_CustomizableObject::IsPassthrough(const FName& PinCategory)
+{
+	return PinCategory == PC_PassThroughImage ||
+		PinCategory == PC_PassThroughMesh;
+}
+
+
 #undef LOCTEXT_NAMESPACE

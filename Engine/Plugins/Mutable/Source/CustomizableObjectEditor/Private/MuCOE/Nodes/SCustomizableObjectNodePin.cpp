@@ -19,16 +19,27 @@ void SCustomizableObjectNodePin::Construct(const FArguments& InArgs, UEdGraphPin
 
 const FSlateBrush* SCustomizableObjectNodePin::GetPinIcon() const
 {
-	if (GraphPinObj->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_PassThroughImage)
+	UEdGraphPin* GraphPin = GetPinObj();
+	if (GraphPin && !GraphPin->IsPendingKill())
 	{
-		return GraphPinObj->LinkedTo.Num() ?
-			PassThroughImageConnected :
-			PassThroughImageDisconnected;
+		UCustomizableObjectNode* Node = CastChecked<UCustomizableObjectNode>(GetPinObj()->GetOwningNode());
+		if (Node)
+		{
+			if (Node->IsPassthrough(*GraphPin))
+			{
+				if (GraphPinObj->LinkedTo.IsEmpty())
+				{
+					return PassThroughImageDisconnected;
+				}
+				else
+				{
+					return PassThroughImageConnected;
+				}
+			}
+		}
 	}
-	else
-	{
-		return SGraphPin::GetPinIcon();
-	}
+	
+	return SGraphPin::GetPinIcon();
 }
 
 
@@ -47,15 +58,17 @@ FSlateColor SCustomizableObjectNodePin::GetPinColor() const
 		}
 		
 		UCustomizableObjectNode* Node = CastChecked<UCustomizableObjectNode>(GetPinObj()->GetOwningNode());
-
-		const FLinearColor Color = Node->GetPinColor(*GraphPin);
-			
-		if (!Node->IsNodeEnabled() || Node->IsDisplayAsDisabledForced() || !IsEditingEnabled() || Node->IsNodeUnrelated())
+		if (Node)
 		{
-			return Color * FLinearColor(1.0f, 1.0f, 1.0f, 0.5f);
-		}
+			const FLinearColor Color = Node->GetPinColor(*GraphPin);
+			
+			if (!Node->IsNodeEnabled() || Node->IsDisplayAsDisabledForced() || !IsEditingEnabled() || Node->IsNodeUnrelated())
+			{
+				return Color * FLinearColor(1.0f, 1.0f, 1.0f, 0.5f);
+			}
 
-		return Color * PinColorModifier;
+			return Color * PinColorModifier;
+		}
 	}
 
 	return FLinearColor::White;

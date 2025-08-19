@@ -76,6 +76,7 @@ public:
 	/** Given a pin category name, get its friendly name (user readable). */
 	static UE_API FName GetPinCategoryName(const FName& PinCategory);
 	static UE_API FText GetPinCategoryFriendlyName(const FName& PinCategory);
+	static UE_API bool IsPassthrough(const FName& PinCategory);
 };
 
 #undef UE_API

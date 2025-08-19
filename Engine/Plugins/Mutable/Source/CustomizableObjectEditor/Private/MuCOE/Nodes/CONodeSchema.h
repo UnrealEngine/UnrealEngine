@@ -18,6 +18,9 @@ class UCONodeSchemaPinData : public UCustomizableObjectNodePinData
 public:	
 	UPROPERTY()
 	FLinearColor Color;
+
+	UPROPERTY()
+	bool bIsPassthrough = false;
 };
 
 
@@ -34,9 +37,9 @@ struct FPinSchema
 
 	UPROPERTY(EditAnywhere, Category = Schema)
 	bool bIsArray = false;
-
+	
 	UPROPERTY(EditAnywhere, Category = Schema)
-	bool bEdit = false;
+	bool bIsPassthrough = false;
 	
 	UPROPERTY(EditAnywhere, Category = Schema)
 	FLinearColor Color = FLinearColor::White;
@@ -59,6 +62,7 @@ public:
 	// UCustomizableObjectNode interface
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual FLinearColor GetPinColor(const UEdGraphPin &Pin) const override;
+	virtual bool IsPassthrough(const UEdGraphPin& Pin) const override;
 
 protected:
 	virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;
