@@ -39,11 +39,11 @@ public:
 	/**
 	 * Overrides all LiveLink data and the offset transform. Must be manually set on possessable bindings.
 	 */
-	UPROPERTY(BlueprintReadOnly, EditInstanceOnly, Category = "Performance Capture")
+	UPROPERTY(BlueprintReadOnly, EditInstanceOnly, Interp, Category = "Performance Capture")
 	bool bIsControlledBySequencer = false;
 
 	/**
-	 *The package name of the spawning data asset, if there is one. 
+	 * The package name of the spawning data asset, if there is one. 
 	 */
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "Performance Capture")
 	FName SpawningDataAsset;

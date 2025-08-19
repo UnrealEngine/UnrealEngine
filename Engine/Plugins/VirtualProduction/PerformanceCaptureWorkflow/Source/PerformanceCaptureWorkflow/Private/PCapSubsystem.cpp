@@ -68,6 +68,8 @@ void UPerformanceCaptureSubsystem::OnEngineInitComplete()
 	{
 		ILiveLinkClient& LiveLinkClient = IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
 		LiveLinkClient.OnLiveLinkSubjectStateChanged().AddUObject(this, &UPerformanceCaptureSubsystem::OnLiveLinkSubjectUpdated);
+		LiveLinkClient.OnLiveLinkSubjectRemoved().AddUObject(this, &UPerformanceCaptureSubsystem::OnLiveLinkSubjectRemoved);
+		LiveLinkClient.OnLiveLinkSubjectEnabledChanged().AddUObject(this, &UPerformanceCaptureSubsystem::OnLiveLinkSubjectEnableChanged);
 	}
 }
 
@@ -150,7 +152,13 @@ void UPerformanceCaptureSubsystem::OnLiveLinkSubjectUpdated(FLiveLinkSubjectKey 
 	OnPCapLiveLinkSubjectUpdate.Broadcast(Subject, State);
 }
 
+void UPerformanceCaptureSubsystem::OnLiveLinkSubjectRemoved(FLiveLinkSubjectKey Subject) const
+{
+	OnPCapLiveLinkSubjectRemoved.Broadcast(Subject);
+}
 
-
-
+void UPerformanceCaptureSubsystem::OnLiveLinkSubjectEnableChanged(FLiveLinkSubjectKey Subject, bool NewEnabled) const
+{
+	OnPCapLiveLinkSubjectEnableChanged.Broadcast(Subject, NewEnabled);
+}
 
