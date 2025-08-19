@@ -43,6 +43,11 @@ namespace PerfSummaries
 					return anchor + text + "</a>";
 				}
 			}
+			else if (inValue.StartsWith("{LinkTemplate:"))
+			{
+				// Don't truncate link templates.
+				return inValue;
+			}
 			return SanitizeHtmlString(inValue.Substring(0, maxLength)) + "...";
 		}
 	}
