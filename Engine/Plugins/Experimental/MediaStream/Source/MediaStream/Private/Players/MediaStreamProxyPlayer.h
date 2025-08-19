@@ -18,10 +18,10 @@ class UMediaStreamProxyPlayer : public UObject, public IMediaStreamPlayer
 public:
 	virtual ~UMediaStreamProxyPlayer() override;
 
-	UFUNCTION(BlueprintPure, Category = "Media Stream|Player")
+	UFUNCTION(Category = "Media Stream|Player")
 	TSoftObjectPtr<UMediaStream> GetProxyStreamSoft() const;
 
-	UFUNCTION(BlueprintCallable, Category = "Media Stream|Texture")
+	UFUNCTION(Category = "Media Stream|Texture")
 	void SetReadOnly(bool bInReadOnly);
 
 	//~ Begin IMediaStreamPlayer

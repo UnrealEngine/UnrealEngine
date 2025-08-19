@@ -30,20 +30,20 @@ public:
 	/**
 	 * @return True if the media source scheme is not empty. Does not guarantee the source is correct, only valid.
 	 */
-	UFUNCTION(BlueprintPure, Category = "Media Stream")
+	UFUNCTION(Category = "Media Stream")
 	MEDIASTREAM_API bool HasValidSource() const;
 
 	/**
 	 * @return The current Media Stream Source. Does not guaranteed that it is valid.
 	 */
-	UFUNCTION(BlueprintPure, Category = "Media Stream")
+	UFUNCTION(Category = "Media Stream")
 	MEDIASTREAM_API const FMediaStreamSource& GetSource() const;
 
 	/**
 	 * @return The source at the end of the chain of proxy players, or the local one if it is local. If
 	 * the chain is interrupted, the last link in the chain's source will be returned.
 	 */
-	UFUNCTION(BlueprintPure, Category = "Media Stream")
+	UFUNCTION(Category = "Media Stream")
 	MEDIASTREAM_API const FMediaStreamSource& ResolveSource() const;
 
 	/**
@@ -51,13 +51,13 @@ public:
 	 * @param InSource The new source.
 	 * @return True if the source was successfully applied.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Media Stream")
+	UFUNCTION(Category = "Media Stream")
 	MEDIASTREAM_API bool SetSource(const FMediaStreamSource& InSource);
 
 	/**
 	 * @return Gets the active Media Stream Player.
 	 */
-	UFUNCTION(BlueprintPure, Category = "Media Stream")
+	UFUNCTION(Category = "Media Stream")
 	MEDIASTREAM_API TScriptInterface<IMediaStreamPlayer> GetPlayer() const;
 
 	/**
@@ -65,7 +65,7 @@ public:
 	 * @param  bInForceRecreatePlayer Will remove and recreate the player.
 	 * @return True if a valid player exists.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Media Stream")
+	UFUNCTION(Category = "Media Stream")
 	MEDIASTREAM_API bool EnsurePlayer(bool bInForceRecreatePlayer = false);
 
 	/**

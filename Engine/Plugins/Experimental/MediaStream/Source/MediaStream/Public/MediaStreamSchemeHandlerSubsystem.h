@@ -26,7 +26,7 @@ public:
 	/**
 	 * @return Gets the instance of this subsystem.
 	 */
-	UFUNCTION(BlueprintPure, Category = "Media Stream|Scheme")
+	UFUNCTION(Category = "Media Stream|Scheme")
 	static MEDIASTREAM_API UMediaStreamSchemeHandlerSubsystem* Get();
 
 	/**
@@ -34,13 +34,13 @@ public:
 	 * @param InScheme The scheme to check.
 	 * @return True if the handler is registered.
 	 */
-	UFUNCTION(BlueprintPure, Category = "Media Stream|Scheme")
+	UFUNCTION(Category = "Media Stream|Scheme")
 	MEDIASTREAM_API bool HasSchemeHandler(FName InScheme) const;
 
 	/**
 	 * @return Gets the list of registered scheme handlers.
 	 */
-	UFUNCTION(BlueprintPure, Category = "Media Stream|Scheme")
+	UFUNCTION(Category = "Media Stream|Scheme")
 	MEDIASTREAM_API TArray<FName> GetSchemeHandlerNames() const;
 
 	/**
@@ -50,7 +50,7 @@ public:
 	 * @param InPath The path to the media source. This should not be Url encoded.
 	 * @return A valid stream source object or none if it was not a valid Url.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Media Stream|Scheme")
+	UFUNCTION(Category = "Media Stream|Scheme")
 	FMediaStreamSource CreateSource(UObject* InOuter, FName InScheme, const FString& InPath) const;
 
 	/**
@@ -58,6 +58,6 @@ public:
 	 * Note: This usually means loading the media source. @see bCanLoadSource.
 	 * @return A player or nullptr.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Media Stream|Scheme")
+	UFUNCTION(Category = "Media Stream|Scheme")
 	MEDIASTREAM_API UMediaPlayer* CreateOrUpdatePlayer(const FMediaStreamSchemeHandlerCreatePlayerParams& InParams) const;
 };

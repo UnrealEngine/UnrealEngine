@@ -26,7 +26,7 @@ public:
 	 * @param InSource The source to check.
 	 * @return True if the source is valid. Does not guarantee it is correct, only valid.
 	 */
-	UFUNCTION(BlueprintPure, Category = "Media Stream|Source")
+	UFUNCTION(Category = "Media Stream|Source")
 	static MEDIASTREAM_API bool IsValidMediaSource(const FMediaStreamSource& InSource);
 
 	/**
@@ -34,7 +34,7 @@ public:
 	 * @param InAsset The asset to check.
 	 * @return True if the asset is valid.
 	 */
-	UFUNCTION(BlueprintPure, Category = "Media Stream|Source")
+	UFUNCTION(Category = "Media Stream|Source")
 	static MEDIASTREAM_API bool IsAssetValid(const TSoftObjectPtr<UObject>& InAsset);
 
 	/**
@@ -42,7 +42,7 @@ public:
 	 * @param InPath The asset path to check.
 	 * @return True if the asset is valid.
 	 */
-	UFUNCTION(BlueprintPure, Category = "Media Stream|Source")
+	UFUNCTION(Category = "Media Stream|Source")
 	static MEDIASTREAM_API bool IsAssetPathValid(const FString& InPath);
 
 	/**
@@ -50,7 +50,7 @@ public:
 	 * @param InPath The asset soft path to check.
 	 * @return True if the asset is valid.
 	 */
-	UFUNCTION(BlueprintPure, Category = "Media Stream|Source")
+	UFUNCTION(Category = "Media Stream|Source")
 	static MEDIASTREAM_API bool IsAssetSoftPathValid(const FSoftObjectPath& InPath);
 
 	/**
@@ -60,7 +60,7 @@ public:
 	 * @param InPath The path to the source.
 	 * @return A valid stream source object or none if it was not a valid object.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Media Stream|Source")
+	UFUNCTION(Category = "Media Stream|Source")
 	static MEDIASTREAM_API FMediaStreamSource MakeMediaSourceFromSchemePath(UMediaStream* InMediaStream, FName InScheme, const FString& InPath);
 
 	/**
@@ -69,7 +69,7 @@ public:
 	 * @param InObject The playable object.
 	 * @return A valid stream source object or none if it was not a valid object.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Media Stream|Source")
+	UFUNCTION(Category = "Media Stream|Source")
 	static MEDIASTREAM_API FMediaStreamSource MakeMediaSourceFromAsset(UMediaStream* InMediaStream, const TSoftObjectPtr<UObject>& InAsset);
 
 	/**
@@ -78,7 +78,7 @@ public:
 	 * @param InStreamName The name of the registered stream.
 	 * @return A valid stream source object or none if it was not a valid stream or the stream was not found.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Media Stream|Source")
+	UFUNCTION(Category = "Media Stream|Source")
 	static MEDIASTREAM_API FMediaStreamSource MakeMediaSourceFromStreamName(UMediaStream* InMediaStream, FName InStreamName);
 
 	/**
@@ -87,7 +87,7 @@ public:
 	 * @param InFileName The path to the file name. Should be a full path or relative to the project or engine root.
 	 * @return A valid stream source object or none if the file was not found.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Media Stream|Source")
+	UFUNCTION(Category = "Media Stream|Source")
 	static MEDIASTREAM_API FMediaStreamSource MakeMediaSourceFromFile(UMediaStream* InMediaStream, const FString& InFileName);
 
 	/**
@@ -97,7 +97,7 @@ public:
 	 * @param InObject The playable object. Should share a common ancestor with the Media Stream, but this is not enforced.
 	 * @return A valid stream source object or none if the file was not found.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Media Stream|Source")
+	UFUNCTION(Category = "Media Stream|Source")
 	static MEDIASTREAM_API FMediaStreamSource MakeMediaSourceFromSubobject(UMediaStream* InMediaStream, UObject* InObject);
 
 	/**
@@ -107,7 +107,7 @@ public:
 	 * @param InOuter The outer of the new object. Defaults to the media stream object.
 	 * @return A valid stream source object or none if the file was not found.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Media Stream|Source")
+	UFUNCTION(Category = "Media Stream|Source")
 	static MEDIASTREAM_API FMediaStreamSource MakeMediaSourceFromSubobjectClass(UMediaStream* InMediaStream, const UClass* InClass);
 
 	/**

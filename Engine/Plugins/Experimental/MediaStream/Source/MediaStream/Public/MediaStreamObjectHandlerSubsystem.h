@@ -22,7 +22,7 @@ public:
 	/**
 	 * @return Gets the instance of this subsystem.
 	 */
-	UFUNCTION(BlueprintPure, Category = "Media Stream|Object")
+	UFUNCTION(Category = "Media Stream|Object")
 	static MEDIASTREAM_API UMediaStreamObjectHandlerSubsystem* Get();
 
 	/**
@@ -30,7 +30,7 @@ public:
 	 * @param InClass The class to check.
 	 * @return True if any handler can handle the class.
 	 */
-	UFUNCTION(BlueprintPure, Category = "Media Stream|Object")
+	UFUNCTION(Category = "Media Stream|Object")
 	MEDIASTREAM_API bool CanHandleObject(const UClass* InClass) const;
 
 	/**
@@ -38,7 +38,7 @@ public:
 	 * @param InClass The class to check. Must be an exact match.
 	 * @return True if the handler is registered.
 	 */
-	UFUNCTION(BlueprintPure, Category = "Media Stream|Object")
+	UFUNCTION(Category = "Media Stream|Object")
 	MEDIASTREAM_API bool HasObjectHandler(const UClass* InClass) const;
 
 	/**
@@ -46,6 +46,6 @@ public:
 	 * Note: This usually means loading the media source. @see bCanLoadSource.
 	 * @return A player or nullptr.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Media Stream|Object")
+	UFUNCTION(Category = "Media Stream|Object")
 	MEDIASTREAM_API UMediaPlayer* CreateMediaPlayer(const FMediaStreamObjectHandlerCreatePlayerParams& InParams) const;
 };
