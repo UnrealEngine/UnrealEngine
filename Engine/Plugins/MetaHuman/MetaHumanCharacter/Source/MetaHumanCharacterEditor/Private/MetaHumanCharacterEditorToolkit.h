@@ -81,18 +81,23 @@ private:
 
 	/**This function is called on PostInitEditor when we need to load all of the PostProcess scenarios that we use in viewport*/
 	void LoadPostProcessScenariosInWorld(const FSoftObjectPath& BaseLevelPath, const FSoftObjectPath& TonemapperLevelPath);
-	
+
 	/**Changes lighting environment by streaming lighting scenario in the world*/
+	UE_DEPRECATED(5.7, "Deprecated! Please use OnEnvironmentChanged.")
 	void OnLightingStudioEnvironmentChanged(const EMetaHumanCharacterEnvironment NewStudioEnvironment);
+
+	UE_DEPRECATED(5.7, "Deprecated! Please use OnEnvironmentChanged.")
+	/** Called when PostProcess volume option changes*/
+	void OnTonemapperEnvironmentChanged(const bool InTonemapperEnabled);
+
+	/**Changes lighting environment by streaming lighting scenario in the world*/
+	void OnEnvironmentChanged();
 
 	/** Called when the light rotation changes so the world can be updated */
 	void OnLightRotationChanged(float InRotation);
 
 	/** Called when the background color changes */
 	void OnBackgroundColorChanged(const FLinearColor& InBackgroundColor);
-
-	/** Called when PostProcess volume option changes*/
-	void OnTonemapperEnvironmentChanged(const bool InTonemapperEnabled);
 
 	/** Re-runs the preview build pipeline to regenerate the content used by the preview actor */
 	void RefreshPreview();

@@ -8,6 +8,7 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Colors/SColorPicker.h"
+#include "PropertyCustomizationHelpers.h"
 
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorLog.h"
@@ -20,8 +21,58 @@
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 #include "ToolMenus.h"
+#include "IContentBrowserSingleton.h"
+#include "ContentBrowserModule.h"
+#include "ContentBrowserDelegates.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorViewportToolBar"
+
+
+TSharedRef<SWidget> CreateCustomEnvironmentSelector(TWeakPtr<SMetaHumanCharacterEditorViewport> WeakMetaHumanCharacterEditorViewport)
+{
+	FAssetData InitialSelection;
+	FAssetPickerConfig LevelPickerConfig;
+	LevelPickerConfig.Filter.ClassPaths.Add(UWorld::StaticClass()->GetClassPathName());
+	LevelPickerConfig.Filter.bRecursiveClasses = true;
+	LevelPickerConfig.SelectionMode = ESelectionMode::Single;
+	LevelPickerConfig.bAllowNullSelection = false;
+
+	if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+	{
+		if(UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get())
+		{
+			FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+			InitialSelection = AssetRegistryModule.Get().GetAssetByObjectPath(MetaHumanCharacter->ViewportSettings.CustomEnvironment);
+		}
+	}
+	LevelPickerConfig.InitialAssetSelection = InitialSelection;
+
+	LevelPickerConfig.OnAssetSelected = FOnAssetSelected::CreateLambda([WeakMetaHumanCharacterEditorViewport](const FAssetData& SelectedAsset) {
+		if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+		{
+			if(UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get())
+			{
+				if (SelectedAsset.IsValid())
+				{
+					MetaHumanCharacter->ViewportSettings.CustomEnvironment = SelectedAsset.ToSoftObjectPath();
+					UMetaHumanCharacterEditorSubsystem::Get()->NotifyLightingEnvironmentChanged(MetaHumanCharacter);
+					MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
+				}
+			}
+			MetaHumanCharacterEditorViewport->CustomEnvironmentSelectionBox->SetIsOpen(false);
+		}
+	});
+
+	const FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+
+	return SNew(SBox)
+		.HeightOverride(500.f)
+		.WidthOverride(400.f)
+		[
+			ContentBrowserModule.Get().CreateAssetPicker(LevelPickerConfig)
+		];
+}
 
 TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport)
 {
@@ -43,169 +94,12 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(5.0f, 5.0f, 5.f, 5.0f)
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.MinWidth(300)
-			[
-				SNew(SMetaHumanCharacterEditorTileView<EMetaHumanCharacterEnvironment>)
-				.InitiallySelectedItem_Lambda([WeakMetaHumanCharacterEditorViewport]
-				{
-					if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
-					{
-						UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
-						UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
-						check(MetaHumanCharacter);
-						return MetaHumanCharacter->ViewportSettings.CharacterEnvironment;
-					}
-					return EMetaHumanCharacterEnvironment::Studio;
-				})
-				.OnGetSlateBrush_Lambda([](uint8 InItem) -> const FSlateBrush*
-				{
-					const FString EnvironmentName = StaticEnum<EMetaHumanCharacterEnvironment>()->GetAuthoredNameStringByValue(InItem);
-					const FString EnvironmentBrushName = FString::Format(TEXT("Viewport.LightScenarios.{0}"), { EnvironmentName });
-					return FMetaHumanCharacterEditorStyle::Get().GetBrush(*EnvironmentBrushName);
-				})
-				.OnSelectionChanged_Lambda([WeakMetaHumanCharacterEditorViewport](uint8 InItem)
-				{
-					if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
-					{
-						UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
-						UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
-						check(MetaHumanCharacter);
-						GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->UpdateLightingEnvironment(MetaHumanCharacter, EMetaHumanCharacterEnvironment(InItem));
-						MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
-					}
-				})
-			]
-		]
-		+ SVerticalBox::Slot()
-		.Padding(5.0f, 5.0f)
-		.AutoHeight()
-		[
-			SNew(SHorizontalBox)
-
-			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Center)
-			.Padding(5.0f, 5.0f)
-			[
-				SNew(STextBlock)
-				.Text(BackgroundColorProperty->GetDisplayNameText())
-			]
-
-			+ SHorizontalBox::Slot()
-			[
-				SNew(SColorBlock)
-				.Color_Lambda([WeakMetaHumanCharacterEditorViewport]
-				{
-					if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
-					{
-						TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
-						return MetaHumanCharacter->ViewportSettings.BackgroundColor;
-					}
-
-					return FLinearColor::White;
-				})
-				.OnMouseButtonDown_Lambda([WeakMetaHumanCharacterEditorViewport](const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-				{
-					if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
-					{
-						TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
-
-						if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
-						{
-							return FReply::Unhandled();
-						}
-
-						FColorPickerArgs Args;
-						Args.bIsModal = false;
-						Args.bOnlyRefreshOnMouseUp = false;
-						Args.bOnlyRefreshOnOk = false;
-						Args.bUseAlpha = false;
-						Args.bOpenAsMenu = false;
-						Args.bClampValue = true;
-						Args.ParentWidget = MetaHumanCharacterEditorViewport;
-						Args.InitialColor = MetaHumanCharacter->ViewportSettings.BackgroundColor;
-						Args.OnColorCommitted = FOnLinearColorValueChanged::CreateWeakLambda(MetaHumanCharacter,
-							[MetaHumanCharacter, WeakMetaHumanCharacterEditorViewport](const FLinearColor& NewColor)
-							{
-								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
-								{
-									UMetaHumanCharacterEditorSubsystem::Get()->UpdateBackgroundColor(MetaHumanCharacter, NewColor);
-									MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
-								}
-							});
-
-						OpenColorPicker(Args);
-					}
-
-					return FReply::Handled();
-				})
-				.AlphaDisplayMode(EColorBlockAlphaDisplayMode::Ignore)
-				.AlphaBackgroundBrush(FAppStyle::Get().GetBrush("ColorPicker.RoundedAlphaBackground"))
-				.ShowBackgroundForAlpha(true)
-				.CornerRadius(FVector4(2.f, 2.f, 2.f, 2.f))
-			]
-		]
-		+ SVerticalBox::Slot()
-		.Padding(5.0f, 5.0f)
-		.AutoHeight()
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
-			.Padding(0.0f, 5.0f)
-			.AutoHeight()
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("LightRigRotationLabel", "Light Rig Rotation"))
-			]
-			+ SVerticalBox::Slot()
-			.Padding(0.0f, 5.0f)
-			.AutoHeight()
-			[
-				SNew(SSlider)
-				.MinValue(MinValue)
-				.MaxValue(MaxValue)
-				.Value_Lambda([WeakMetaHumanCharacterEditorViewport]
-				{
-					float Value = 0.0f;
-					if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
-					{
-						UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
-						return MetaHumanCharacter->ViewportSettings.LightRotation;
-					}
-					return Value;
-				})
-				.OnValueChanged_Lambda([WeakMetaHumanCharacterEditorViewport, LightRotationProperty](float NewValue)
-				{
-					if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
-					{
-						UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
-						UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
-						check(MetaHumanCharacter);
-						GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->UpdateLightRotation(MetaHumanCharacter, NewValue);
-						MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
-					}
-				})
-			]
-		]
-		+ SVerticalBox::Slot()
 		.Padding(5.0f, 5.0f)
 		.AutoHeight()
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
-			.Padding(0.0f, 5.0f)
-			.AutoWidth()
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("TonemapperLabel", "Tonemapper"))
-			]
-			+ SHorizontalBox::Slot()
-			.Padding(0.0f, 5.0f)
+			.Padding(5.0f, 5.0f, 5.0f, 5.0f)
 			.AutoWidth()
 			[
 				SNew(SCheckBox)
@@ -215,23 +109,285 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 					if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 					{
 						UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
-						return MetaHumanCharacter->ViewportSettings.bTonemapperEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						return MetaHumanCharacter->ViewportSettings.bUseCustomEnvironment ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 					}
+					// Maybe add UE_LOG here?
 					return ECheckBoxState::Unchecked;
 				})
 				.OnCheckStateChanged_Lambda([WeakMetaHumanCharacterEditorViewport](ECheckBoxState NewState)
 				{
 					if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 					{
-						UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 						UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
 						check(MetaHumanCharacter);
-						GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->UpdateTonemapperOption(MetaHumanCharacter, (NewState == ECheckBoxState::Checked));
+						MetaHumanCharacter->ViewportSettings.bUseCustomEnvironment = NewState == ECheckBoxState::Checked ? true : false;
+						UMetaHumanCharacterEditorSubsystem::Get()->NotifyLightingEnvironmentChanged(MetaHumanCharacter);
+						MetaHumanCharacterEditorViewport->CustomEnvironmentSelectionBox->SetIsOpen(false);
 						MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
 					}
 				})
 			]
-		];
+			+ SHorizontalBox::Slot()
+			.Padding(0.f, 5.f)
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("UseCustomEnvironmentLabel", "Use Custom Environment"))
+			]
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(5.0f, 5.0f, 5.f, 5.0f)
+		[
+			SNew(SBox)
+			.WidthOverride(310.f)
+			.Visibility_Lambda([WeakMetaHumanCharacterEditorViewport]()
+			{
+				if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+				{
+					if(UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get())
+					{
+						return MetaHumanCharacter->ViewportSettings.bUseCustomEnvironment ? EVisibility::Collapsed : EVisibility::Visible;
+					}
+				}
+				return EVisibility::Visible;
+			})
+			[
+				SNew(SVerticalBox)
+				+SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(5.0f, 5.0f, 5.f, 5.0f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.MinWidth(300)
+					[
+						SNew(SMetaHumanCharacterEditorTileView<EMetaHumanCharacterEnvironment>)
+						.InitiallySelectedItem_Lambda([WeakMetaHumanCharacterEditorViewport]
+						{
+							if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+								{
+									UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+									UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+									check(MetaHumanCharacter);
+									return MetaHumanCharacter->ViewportSettings.CharacterEnvironment;
+								}
+								return EMetaHumanCharacterEnvironment::Studio;
+						})
+						.OnGetSlateBrush_Lambda([](uint8 InItem) -> const FSlateBrush*
+						{
+							const FString EnvironmentName = StaticEnum<EMetaHumanCharacterEnvironment>()->GetAuthoredNameStringByValue(InItem);
+							const FString EnvironmentBrushName = FString::Format(TEXT("Viewport.LightScenarios.{0}"), { EnvironmentName });
+							return FMetaHumanCharacterEditorStyle::Get().GetBrush(*EnvironmentBrushName);
+						})
+						.OnSelectionChanged_Lambda([WeakMetaHumanCharacterEditorViewport](uint8 InItem)
+						{
+							if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+							{
+								UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+								UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+								check(MetaHumanCharacter);
+								MetaHumanCharacter->ViewportSettings.CharacterEnvironment = EMetaHumanCharacterEnvironment(InItem);
+								GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->NotifyLightingEnvironmentChanged(MetaHumanCharacter);
+								MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
+							}
+						})
+						]
+					]
+					+ SVerticalBox::Slot()
+					.Padding(5.0f, 5.0f)
+					.AutoHeight()
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Center)
+						.Padding(5.0f, 5.0f)
+						[
+							SNew(STextBlock)
+							.Text(BackgroundColorProperty->GetDisplayNameText())
+						]
+						+ SHorizontalBox::Slot()
+						[
+							SNew(SColorBlock)
+							.Color_Lambda([WeakMetaHumanCharacterEditorViewport]
+							{
+								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+								{
+									TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+									return MetaHumanCharacter->ViewportSettings.BackgroundColor;
+								}
+								return FLinearColor::White;
+							})
+							.OnMouseButtonDown_Lambda([WeakMetaHumanCharacterEditorViewport](const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+							{
+								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+								{
+									TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+
+									if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+									{
+										return FReply::Unhandled();
+									}
+
+									FColorPickerArgs Args;
+									Args.bIsModal = false;
+									Args.bOnlyRefreshOnMouseUp = false;
+									Args.bOnlyRefreshOnOk = false;
+									Args.bUseAlpha = false;
+									Args.bOpenAsMenu = false;
+									Args.bClampValue = true;
+									Args.ParentWidget = MetaHumanCharacterEditorViewport;
+									Args.InitialColor = MetaHumanCharacter->ViewportSettings.BackgroundColor;
+									Args.OnColorCommitted = FOnLinearColorValueChanged::CreateWeakLambda(MetaHumanCharacter,
+									[MetaHumanCharacter, WeakMetaHumanCharacterEditorViewport](const FLinearColor& NewColor)
+									{
+										if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+										{
+											UMetaHumanCharacterEditorSubsystem::Get()->UpdateBackgroundColor(MetaHumanCharacter, NewColor);
+											MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
+										}
+									});
+										OpenColorPicker(Args);
+									}
+
+								return FReply::Handled();
+							})
+							.AlphaDisplayMode(EColorBlockAlphaDisplayMode::Ignore)
+							.AlphaBackgroundBrush(FAppStyle::Get().GetBrush("ColorPicker.RoundedAlphaBackground"))
+							.ShowBackgroundForAlpha(true)
+							.CornerRadius(FVector4(2.f, 2.f, 2.f, 2.f))
+						]
+					]
+					+ SVerticalBox::Slot()
+					.Padding(5.0f, 5.0f)
+					.AutoHeight()
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot()
+						.Padding(0.0f, 5.0f)
+						.AutoHeight()
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("LightRigRotationLabel", "Light Rig Rotation"))
+						]
+							+ SVerticalBox::Slot()
+							.Padding(0.0f, 5.0f)
+							.AutoHeight()
+							[
+								SNew(SSlider)
+								.MinValue(MinValue)
+								.MaxValue(MaxValue)
+								.Value_Lambda([WeakMetaHumanCharacterEditorViewport]
+								{
+									float Value = 0.0f;
+									if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+									{
+										if(UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get())
+										{
+											return MetaHumanCharacter->ViewportSettings.LightRotation;
+										}
+									}
+									return Value;
+								})
+								.OnValueChanged_Lambda([WeakMetaHumanCharacterEditorViewport, LightRotationProperty](float NewValue)
+								{
+									if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+									{
+										UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+										check(MetaHumanCharacter);
+										UMetaHumanCharacterEditorSubsystem::Get()->UpdateLightRotation(MetaHumanCharacter, NewValue);
+										MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
+									}
+								})
+							]
+					]
+					+ SVerticalBox::Slot()
+					.Padding(5.0f, 5.0f)
+					.AutoHeight()
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.Padding(0.0f, 5.0f)
+						.AutoWidth()
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("TonemapperLabel", "Tonemapper"))
+						]
+						+ SHorizontalBox::Slot()
+						.Padding(0.0f, 5.0f)
+						.AutoWidth()
+						[
+							SNew(SCheckBox)
+							.IsChecked_Lambda([WeakMetaHumanCharacterEditorViewport]()
+							{
+								bool Value = false;
+								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+								{
+									UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+									return MetaHumanCharacter->ViewportSettings.bTonemapperEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+								}
+								return ECheckBoxState::Unchecked;
+							})
+							.OnCheckStateChanged_Lambda([WeakMetaHumanCharacterEditorViewport](ECheckBoxState NewState)
+							{
+								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+								{
+									UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+									UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+									check(MetaHumanCharacter);
+									MetaHumanCharacter->ViewportSettings.bTonemapperEnabled = NewState == ECheckBoxState::Checked? true : false;
+									GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->NotifyLightingEnvironmentChanged(MetaHumanCharacter);
+									MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
+								}
+							})
+						]
+					]
+				]
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(5.0f, 5.0f, 5.f, 5.0f)
+			[
+				SNew(SBox)
+				.WidthOverride(310.f)
+				.Visibility_Lambda([WeakMetaHumanCharacterEditorViewport]()
+				{
+					if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+					{
+						UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+						return MetaHumanCharacter->ViewportSettings.bUseCustomEnvironment ? EVisibility::Visible : EVisibility::Collapsed;
+					}
+					// Maybe add UE_LOG here?
+					return EVisibility::Visible;
+				})
+				[
+					SNew(SVerticalBox)
+					+SVerticalBox::Slot()
+					.Padding(0.0f, 5.0f)
+					.AutoHeight()
+					[
+						SAssignNew(MetaHumanCharacterEditorViewport->CustomEnvironmentSelectionBox, SComboButton)
+						.ButtonContent()
+						[
+							SNew(STextBlock)
+							.Text_Lambda([WeakMetaHumanCharacterEditorViewport]() -> FText
+							{
+									if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+									{
+										UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+										return MetaHumanCharacter->ViewportSettings.CustomEnvironment.IsValid()? FText::FromName(MetaHumanCharacter->ViewportSettings.CustomEnvironment.GetAssetFName()) : LOCTEXT("CustomEnvironmentSelection", "Select Custom Environment");
+									}
+									return LOCTEXT("CustomEnvironmentSelection", "Select Custom Environment");
+							})
+						]
+						.MenuContent()
+						[
+							CreateCustomEnvironmentSelector(WeakMetaHumanCharacterEditorViewport)
+						]
+					]
+				]
+			];
 }
 
 TSharedPtr<SMetaHumanCharacterEditorViewport> GetMetaHumanCharacterEditorViewportFromContext(UUnrealEdViewportToolbarContext* const InEditorViewportContext)
@@ -276,9 +432,20 @@ FToolMenuEntry CreateEnvironmentSubmenu()
 					[WeakMetaHumanCharacterEditorViewport]()
 					{
 						if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
-						{
-							return UEnum::GetDisplayValueAsText(MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter->ViewportSettings.CharacterEnvironment);
-						}
+							if (UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get())
+							{
+								{
+									if (!(MetaHumanCharacter->ViewportSettings.bUseCustomEnvironment && MetaHumanCharacter->ViewportSettings.CustomEnvironment.IsValid()))
+									{
+										return UEnum::GetDisplayValueAsText(MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter->ViewportSettings.CharacterEnvironment);
+									}
+									else
+									{
+										return LOCTEXT("CustomEnvironment", "Custom");
+									}
+								}
+							}
+
 						return LOCTEXT("EnvironmentLabel", "Environment");
 					}
 				);

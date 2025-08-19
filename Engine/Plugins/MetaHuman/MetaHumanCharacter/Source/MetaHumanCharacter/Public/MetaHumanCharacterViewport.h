@@ -3,8 +3,11 @@
 #pragma once
 
 #include "Misc/EnumRange.h"
+#include "AssetRegistry/AssetData.h"
 
 #include "MetaHumanCharacterViewport.generated.h"
+
+//struct FAssetData;
 
 UENUM()
 enum class EMetaHumanCharacterEnvironment : uint8
@@ -78,6 +81,12 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	bool bTonemapperEnabled = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
+	bool bUseCustomEnvironment = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Viewport", meta=(AllowedClasses="/Script/Engine.Level"))
+    FSoftObjectPath CustomEnvironment;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	EMetaHumanCharacterLOD LevelOfDetail = EMetaHumanCharacterLOD::LOD0;

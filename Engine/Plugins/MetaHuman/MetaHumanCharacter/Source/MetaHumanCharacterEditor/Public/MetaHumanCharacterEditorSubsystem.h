@@ -185,10 +185,13 @@ namespace UE::MetaHuman
 	enum class ERigType;
 }
 
-DECLARE_DELEGATE_OneParam(FOnStudioEnvironmentChanged, EMetaHumanCharacterEnvironment InEnvironment);
+//DECLARE_DELEGATE(FOnStudioEnvironmentChanged);
+//DECLARE_DELEGATE_OneParam(FOnStudioLightRotationChanged, float InRotation);
+//DECLARE_DELEGATE_OneParam(FOnStudioBackgroundColorChanged, const FLinearColor& InBackgroundColor)
+
+DECLARE_DELEGATE(FOnNotifyLightingEnvironmentChanged)
 DECLARE_DELEGATE_OneParam(FOnStudioLightRotationChanged, float InRotation);
 DECLARE_DELEGATE_OneParam(FOnStudioBackgroundColorChanged, const FLinearColor& InBackgroundColor)
-DECLARE_DELEGATE_OneParam(FOnStudioTonemapperOptionChanged, bool bInTonemapperEnabled);
 
 /**
  * Helper struct used to hold a data needed for each character being edited
@@ -284,10 +287,9 @@ struct FMetaHumanCharacterEditorData
 	FSimpleMulticastDelegate OnBodyStateChangedDelegate;
 
 	// Delegate used for Environment Lighting studio update.
-	FOnStudioEnvironmentChanged EnvironmentUpdateDelegate;
+	FOnNotifyLightingEnvironmentChanged NotifyLightingEnvironmentChangedDelegate;
 	FOnStudioLightRotationChanged EnvironmentLightRotationChangedDelegate;
 	FOnStudioBackgroundColorChanged EnvironmentBackgroundColorChangedDelegate;
-	FOnStudioTonemapperOptionChanged EnvironmentTonemapperOptionChangedDelegate;
 };
 
 /** 
@@ -1582,29 +1584,42 @@ public:
 	//
 	// Editing environment changes from toolbar options
 	//
-	FOnStudioEnvironmentChanged& OnLightEnvironmentChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
+	UE_DEPRECATED(5.7, "Please use OnNotifyLightingEnvironmentChanged function for getting a delegate for all level related changes.")
+	FOnNotifyLightingEnvironmentChanged& OnLightTonemapperChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
+	UE_DEPRECATED(5.7, "Please use OnNotifyLightingEnvironmentChanged function for getting a delegate for all level related changes.")
+	FOnNotifyLightingEnvironmentChanged& OnLightEnvironmentChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
+	FOnNotifyLightingEnvironmentChanged& OnNotifyLightingEnvironmentChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
 	FOnStudioLightRotationChanged& OnLightRotationChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
 	FOnStudioBackgroundColorChanged& OnBackgroundColorChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
-	FOnStudioTonemapperOptionChanged& OnLightTonemapperChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
-
 	/*
+	* !!!!DEPRECATED!!!!
+	* USE NotifyLightingEnvironmentChanged
 	* Updates the Environment Lighting studio.
 	* This function executes an EnvironmentUpdate delegate which has a bound function inside of an EditorToolkit.
-	* It is called when change happens inside a tile view which holds lighting studio options in toolbar menu.
+	* It is called when change happens inside a tile view which holds lighting studio options in toolbar menu or if tonemapper option changes,
+	* or if user decides to use custom lighting environment.
 	*/
+	UE_DEPRECATED(5.7, "Please use NotifyLightingEnvironmentChanged function for all level related changes.")
 	void UpdateLightingEnvironment(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterEnvironment InLightingEnvironment) const;
 
-
 	/*
+	*  !!!!DEPRECATED!!!!
+	* USE NotifyLightingEnvironmentChanged
 	* Updates the Environment Lighting studio.
 	* This function executes an EnvironmentUpdate delegate which has a bound function inside of an EditorToolkit.
 	* It is called when change happens inside a tile view which holds lighting studio options in toolbar menu.
 	*/
+	UE_DEPRECATED(5.7, "Please use NotifyLightingEnvironmentChanged function for all level related changes.")
 	void UpdateTonemapperOption(TNotNull<UMetaHumanCharacter*> InCharacter, bool bInToneMapperEnabled) const;
 
+
+	/*
+	* Used for lighting scenario levels updates, including custom levels and post process levels, signals an update to editor toolkit
+	*/
+	void NotifyLightingEnvironmentChanged(TNotNull<UMetaHumanCharacter*> InCharacter) const;
 
 	/**
 	 *

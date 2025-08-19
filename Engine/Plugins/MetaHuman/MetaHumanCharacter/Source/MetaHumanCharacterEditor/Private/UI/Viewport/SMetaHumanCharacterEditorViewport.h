@@ -10,5 +10,7 @@ public:
 
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
 
+	TSharedPtr<class SComboButton> CustomEnvironmentSelectionBox;
+
 	TSharedRef<class FMetaHumanCharacterViewportClient> GetMetaHumanCharacterEditorViewportClient() const;
 };
