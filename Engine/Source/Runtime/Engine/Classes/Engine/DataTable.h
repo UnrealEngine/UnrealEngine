@@ -203,7 +203,15 @@ public:
 	template <class T>
 	void GetAllRows(const TCHAR* ContextString, OUT TArray<T*>& OutRowArray) const
 	{
-		if (CommonTypeCheck(T::StaticStruct(), TEXT("UDataTable::GetAllRows"), ContextString))
+		if (RowStruct == nullptr)
+		{
+			UE_LOG(LogDataTable, Error, TEXT("UDataTable::GetAllRows : DataTable '%s' has no RowStruct specified (%s)."), *GetPathName(), ContextString);
+		}
+		else if (!RowStruct->IsChildOf(T::StaticStruct()))
+		{
+			UE_LOG(LogDataTable, Error, TEXT("UDataTable::GetAllRows : Incorrect type specified for DataTable '%s' (%s)."), *GetPathName(), ContextString);
+		}
+		else
 		{
 			OutRowArray.Reserve(OutRowArray.Num() + GetRowMap().Num());
 			for (TMap<FName, uint8*>::TConstIterator RowMapIter(GetRowMap().CreateConstIterator()); RowMapIter; ++RowMapIter)
@@ -223,7 +231,38 @@ public:
 	template <class T>
 	T* FindRow(FName RowName, const TCHAR* ContextString, bool bWarnIfRowMissing = true) const
 	{
-		return reinterpret_cast<T*>(FindRowInternal(T::StaticStruct(), RowName, ContextString, bWarnIfRowMissing));
+		if(RowStruct == nullptr)
+		{
+			UE_LOG(LogDataTable, Error, TEXT("UDataTable::FindRow : '%s' specified no row for DataTable '%s'."), ContextString, *GetPathName());
+			return nullptr;
+		}
+
+		if(!RowStruct->IsChildOf(T::StaticStruct()))
+		{
+			UE_CLOG(bWarnIfRowMissing, LogDataTable, Error, TEXT("UDataTable::FindRow : '%s' specified incorrect type for DataTable '%s'."), ContextString, *GetPathName());
+			return nullptr;
+		}
+
+		if(RowName.IsNone())
+		{
+			UE_CLOG(bWarnIfRowMissing, LogDataTable, Warning, TEXT("UDataTable::FindRow : '%s' requested invalid row 'None' from DataTable '%s'."), ContextString, *GetPathName());
+			return nullptr;
+		}
+
+		uint8* const* RowDataPtr = GetRowMap().Find(RowName);
+		if (RowDataPtr == nullptr)
+		{
+			if (bWarnIfRowMissing)
+			{
+				UE_LOG(LogDataTable, Warning, TEXT("UDataTable::FindRow : '%s' requested row '%s' not in DataTable '%s'."), ContextString, *RowName.ToString(), *GetPathName());
+			}
+			return nullptr;
+		}
+
+		uint8* RowData = *RowDataPtr;
+		check(RowData);
+
+		return reinterpret_cast<T*>(RowData);
 	}
 
 	template <class T>
@@ -236,7 +275,15 @@ public:
 	template <class T>
 	void ForeachRow(const TCHAR* ContextString, TFunctionRef<void (const FName& Key, const T& Value)> Predicate) const
 	{
-		if (CommonTypeCheck(T::StaticStruct(), TEXT("UDataTable::ForeachRow"), ContextString))
+		if (RowStruct == nullptr)
+		{
+			UE_LOG(LogDataTable, Error, TEXT("UDataTable::ForeachRow : DataTable '%s' has no RowStruct specified (%s)."), *GetPathName(), ContextString);
+		}
+		else if (!RowStruct->IsChildOf(T::StaticStruct()))
+		{
+			UE_LOG(LogDataTable, Error, TEXT("UDataTable::ForeachRow : Incorrect type specified for DataTable '%s' (%s)."), *GetPathName(), ContextString);
+		}
+		else
 		{
 			for (TMap<FName, uint8*>::TConstIterator RowMapIter(GetRowMap().CreateConstIterator()); RowMapIter; ++RowMapIter)
 			{
@@ -383,10 +430,6 @@ protected:
 		static TMap<UDataTable*, int32> ScopeCount;
 		static FTransactionallySafeCriticalSection CriticalSection;
 	};
-
-private:
-	ENGINE_API bool CommonTypeCheck(UScriptStruct* Type, const TCHAR* MethodName, const TCHAR* ContextString) const;
-	ENGINE_API uint8* FindRowInternal(UScriptStruct* Type, FName RowName, const TCHAR* ContextString, bool bWarnIfRowMissing) const;
 };
 
 
