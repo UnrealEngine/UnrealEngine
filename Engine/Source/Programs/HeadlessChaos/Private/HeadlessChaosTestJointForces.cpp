@@ -437,51 +437,60 @@ namespace ChaosTest {
 	//
 	GTEST_TEST(JointForceTests, TestLinearDriveForceMode_MaxForce)
 	{
-		for (int32 IndexSimd = 0; IndexSimd < 2; IndexSimd++)
+		for (int32 IndexUseLinear = 0; IndexUseLinear < 2; ++IndexUseLinear)
 		{
-			bool bUseSimd = IndexSimd == 0;
-			const int32 NumSolverIterations = 20;
-			const FReal Gravity = 1000;
-			const FReal Dt = 0.01;
-			const int32 NumSteps = 100;
-			const int32 NumBodies = 2;
-			const FReal Extension = 10;
+			const bool bUseLinear = IndexUseLinear == 0;
 
-			FJointChainTest<FPBDRigidsEvolutionGBF> Test(NumSolverIterations, Gravity);
-			Test.InitChain(NumBodies, FVec3(0, 0, -1));
-			Test.Evolution.GetJointCombinedConstraints().LinearConstraints.SetUseSimd(bUseSimd);
-
-			if (!Test.Evolution.GetJointCombinedConstraints().LinearConstraints.GetSettings().bUsePositionBasedDrives)
+			for (int32 IndexSimd = 0; IndexSimd < 2; IndexSimd++)
 			{
-				Test.Evolution.SetNumVelocityIterations(NumSolverIterations);
-			}
+				bool bUseSimd = IndexSimd == 0;
+				const int32 NumSolverIterations = 20;
+				const FReal Gravity = 1000.0;
+				const FReal Dt = 0.01;
+				const int32 NumSteps = 100;
+				const int32 NumBodies = 2;
+				const FReal Extension = 10;
 
-			// Disable all limits
-			Test.JointSettings[0].LinearMotionTypes = { EJointMotionType::Free, EJointMotionType::Free, EJointMotionType::Free };
-			Test.JointSettings[0].AngularMotionTypes = { EJointMotionType::Free, EJointMotionType::Free, EJointMotionType::Free };
+				FJointChainTest<FPBDRigidsEvolutionGBF> Test(NumSolverIterations, Gravity);
+				Test.InitChain(NumBodies, FVec3(0, 0, -1));
 
-			// Set up the drive with a force limit
-			const FReal Stiffness = Test.ParticleMasses[1] * Gravity / Extension;
-			const FReal Damping = 2 * FMath::Sqrt(Stiffness * Test.ParticleMasses[1]);
-			Test.JointSettings[0].bLinearPositionDriveEnabled = { false, false, true };
-			Test.JointSettings[0].bLinearVelocityDriveEnabled = { false, false, true };
-			Test.JointSettings[0].LinearDriveForceMode = EJointForceMode::Force;
-			Test.JointSettings[0].LinearDriveStiffness = FVec3(0, 0, Stiffness);
-			Test.JointSettings[0].LinearDriveDamping = FVec3(0, 0, Damping);
-			Test.JointSettings[0].LinearDriveMaxForce = FVec3(0, 0, 0.5 * Stiffness * Extension);
+				FPBDJointConstraints& Constraints = bUseLinear ? Test.Evolution.GetJointCombinedConstraints().LinearConstraints : Test.Evolution.GetJointCombinedConstraints().NonLinearConstraints;
 
-			Test.Create();
+				Constraints.SetUseSimd(bUseSimd);
 
-			FConstGenericParticleHandle P1 = Test.GetParticle(1);
+				if (!Constraints.GetSettings().bUsePositionBasedDrives)
+				{
+					Test.Evolution.SetNumVelocityIterations(NumSolverIterations);
+				}
 
-			// Run the sim - the dangling box should reach a steady state
-			for (int32 i = 0; i < NumSteps; ++i)
-			{
-				Test.Evolution.AdvanceOneTimeStep(Dt);
-				Test.Evolution.EndFrame(Dt);
+				// Disable all limits
+				Test.JointSettings[0].LinearMotionTypes = { EJointMotionType::Free, EJointMotionType::Free, EJointMotionType::Free };
+				Test.JointSettings[0].AngularMotionTypes = { EJointMotionType::Free, EJointMotionType::Free, EJointMotionType::Free };
 
-				const FReal ForceZ = -Test.Evolution.GetJointCombinedConstraints().LinearConstraints.GetConstraintLinearImpulse(0).Z / Dt;
-				EXPECT_LT(ForceZ, Test.JointSettings[0].LinearDriveMaxForce.Z + 0.1);
+				// Set up the drive with a force limit
+				const FReal Stiffness = Test.ParticleMasses[1] * Gravity / Extension;
+				const FReal Damping = 2 * FMath::Sqrt(Stiffness * Test.ParticleMasses[1]);
+				Test.JointSettings[0].bLinearPositionDriveEnabled = { false, false, true };
+				Test.JointSettings[0].bLinearVelocityDriveEnabled = { false, false, true };
+				Test.JointSettings[0].LinearDriveForceMode = EJointForceMode::Force;
+				Test.JointSettings[0].LinearDriveStiffness = FVec3(0, 0, Stiffness);
+				Test.JointSettings[0].LinearDriveDamping = FVec3(0, 0, Damping);
+				Test.JointSettings[0].LinearDriveMaxForce = FVec3(0, 0, 0.5 * Stiffness * Extension);
+				Test.JointSettings[0].bUseLinearSolver = bUseLinear;
+
+				Test.Create();
+
+				FConstGenericParticleHandle P1 = Test.GetParticle(1);
+
+				// Run the sim - the dangling box should reach a steady state
+				for (int32 i = 0; i < NumSteps; ++i)
+				{
+					Test.Evolution.AdvanceOneTimeStep(Dt);
+					Test.Evolution.EndFrame(Dt);
+
+					const FReal ForceZ = -Constraints.GetConstraintLinearImpulse(0).Z / Dt;
+					EXPECT_LT(ForceZ, Test.JointSettings[0].LinearDriveMaxForce.Z + 0.1);
+				}
 			}
 		}
 	}

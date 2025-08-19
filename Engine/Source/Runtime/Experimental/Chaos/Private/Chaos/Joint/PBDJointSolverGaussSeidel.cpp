@@ -1269,6 +1269,7 @@ namespace Chaos
 		const FVec3& Axis,
 		const FReal Delta,
 		const FReal TargetVel,
+		const FReal LambdaLimit,
 		FReal& Lambda)
 	{
 		if (bRealTypeCompatibleWithISPC && bChaos_Joint_ISPC_Enabled)
@@ -1302,7 +1303,11 @@ namespace Chaos
 			const FReal S = SpringMassScale * JointStiffness * Dt * Dt;
 			const FReal D = SpringMassScale * JointDamping * Dt;
 			const FReal Multiplier = (FReal)1 / ((S + D) * II + (FReal)1);
-			const FReal DLambda = SolverStiffness * Multiplier * (S * Delta - D * VelDt - Lambda);
+			FReal DLambda = SolverStiffness * Multiplier * (S * Delta - D * VelDt - Lambda);
+			if (LambdaLimit > SMALL_NUMBER)
+			{
+				DLambda = FMath::Clamp(DLambda, -LambdaLimit - Lambda, LambdaLimit - Lambda);
+			}
 	
 			const FVec3 DP0 = (InvM(0) * DLambda) * Axis;
 			const FVec3 DP1 = (-InvM(1) * DLambda) * Axis;
@@ -2041,7 +2046,7 @@ namespace Chaos
 				const FReal JointStiffness = FPBDJointUtilities::GetSoftLinearStiffness(SolverSettings, JointSettings);
 				const FReal JointDamping = FPBDJointUtilities::GetSoftLinearDamping(SolverSettings, JointSettings);
 				const bool bAccelerationMode = FPBDJointUtilities::GetLinearSoftAccelerationMode(SolverSettings, JointSettings);
-				ApplyPositionConstraintSoft(Dt, JointStiffness, JointDamping, bAccelerationMode, Axis, Error, 0.0f, LinearSoftLambda);
+				ApplyPositionConstraintSoft(Dt, JointStiffness, JointDamping, bAccelerationMode, Axis, Error, 0.0f, 0.0f, LinearSoftLambda);
 			}
 
 			// Update the linear violation
@@ -2083,7 +2088,7 @@ namespace Chaos
 				const FReal JointStiffness = FPBDJointUtilities::GetSoftLinearStiffness(SolverSettings, JointSettings);
 				const FReal JointDamping = FPBDJointUtilities::GetSoftLinearDamping(SolverSettings, JointSettings);
 				const bool bAccelerationMode = FPBDJointUtilities::GetLinearSoftAccelerationMode(SolverSettings, JointSettings);
-				ApplyPositionConstraintSoft(Dt, JointStiffness, JointDamping, bAccelerationMode, Axis, AxialError, 0.0f, LinearSoftLambda);
+				ApplyPositionConstraintSoft(Dt, JointStiffness, JointDamping, bAccelerationMode, Axis, AxialError, 0.0f, 0.0f, LinearSoftLambda);
 			}
 			else if (AxialMotion != EJointMotionType::Free)
 			{
@@ -2111,7 +2116,7 @@ namespace Chaos
 				const FReal JointStiffness = FPBDJointUtilities::GetSoftLinearStiffness(SolverSettings, JointSettings);
 				const FReal JointDamping = FPBDJointUtilities::GetSoftLinearDamping(SolverSettings, JointSettings);
 				const bool bAccelerationMode = FPBDJointUtilities::GetLinearSoftAccelerationMode(SolverSettings, JointSettings);
-				ApplyPositionConstraintSoft(Dt, JointStiffness, JointDamping, bAccelerationMode, RadialAxis, RadialError, 0.0f, LinearSoftLambda);
+				ApplyPositionConstraintSoft(Dt, JointStiffness, JointDamping, bAccelerationMode, RadialAxis, RadialError, 0.0f, 0.0f, LinearSoftLambda);
 			}
 			else if (RadialMotion != EJointMotionType::Free)
 			{
@@ -2155,7 +2160,7 @@ namespace Chaos
 				const FReal JointStiffness = FPBDJointUtilities::GetSoftLinearStiffness(SolverSettings, JointSettings);
 				const FReal JointDamping = FPBDJointUtilities::GetSoftLinearDamping(SolverSettings, JointSettings);
 				const bool bAccelerationMode = FPBDJointUtilities::GetLinearSoftAccelerationMode(SolverSettings, JointSettings);
-				ApplyPositionConstraintSoft(Dt, JointStiffness, JointDamping, bAccelerationMode, Axis, Error, 0.0f, LinearSoftLambda);
+				ApplyPositionConstraintSoft(Dt, JointStiffness, JointDamping, bAccelerationMode, Axis, Error, 0.0f, 0.0f, LinearSoftLambda);
 			}
 			else
 			{
@@ -2182,11 +2187,12 @@ namespace Chaos
 		const FReal JointStiffness = FPBDJointUtilities::GetLinearDriveStiffness(SolverSettings, JointSettings, AxisIndex);
 		const FReal JointDamping = FPBDJointUtilities::GetLinearDriveDamping(SolverSettings, JointSettings, AxisIndex);
 		const bool bAccelerationMode = FPBDJointUtilities::GetLinearDriveAccelerationMode(SolverSettings, JointSettings);
+		const FReal LambdaLimit = JointSettings.LinearDriveMaxForce[AxisIndex] * Dt * Dt;
 
 		if ((FMath::Abs(DeltaPos) > PositionTolerance) || (JointDamping > 0.0f))
 		{
 			FReal ReturnedLambda = LinearDriveLambdas[AxisIndex];
-			ApplyPositionConstraintSoft(Dt, JointStiffness, JointDamping, bAccelerationMode, Axis, DeltaPos, DeltaVel, ReturnedLambda);
+			ApplyPositionConstraintSoft(Dt, JointStiffness, JointDamping, bAccelerationMode, Axis, DeltaPos, DeltaVel, LambdaLimit, ReturnedLambda);
 			LinearDriveLambdas[AxisIndex] = ReturnedLambda;
 		}
 	}

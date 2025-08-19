@@ -312,6 +312,7 @@ namespace Chaos
 			const FVec3& Axis,
 			const FReal Delta,
 			const FReal TargetVel,
+			const FReal LambdaLimit,
 			FReal& Lambda);
 
 		void ApplyRotationConstraint(
