@@ -156,6 +156,8 @@ bool FWintabMessageHandler::ProcessMessage(const HWND Hwnd, const uint32 Msg, co
 			DebugEvent(FString::Format(TEXT("Received WT_INFOCHANGE(Context={0}, Category={1}, Index={2}) message."), {WParam, LOWORD(LParam), HIWORD(LParam)}));
 #endif
 
+			WintabAPI.UpdateNumberOfDevices();
+
 			UpdateTabletContextsCallback.Execute();
 
 			bHandled = true;

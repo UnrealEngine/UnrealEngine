@@ -133,7 +133,7 @@ namespace UE::StylusInput
 		 * 
 		 * @returns true if this instance was initialized successfully and able to provide stylus input events.
 		 */
-		virtual bool WasInitializedSuccessfully() = 0;
+		virtual bool WasInitializedSuccessfully() const = 0;
 	};
 
 	/**

@@ -57,78 +57,9 @@ namespace UE::StylusInput::Wintab
 			GetDllExport(Wintab32DllName, Wintab32DllHandle, TEXT("WTPacket"), WtPacket);
 		}
 
-		if (WtInfo)
+		if (IsValid())
 		{
-			bWintabIsAvailable = WtInfo(0, 0, nullptr) != 0;
-			if (!bWintabIsAvailable)
-			{
-				LogVerbose(LOG_PREAMBLE, TEXT("Wintab Digitizer Services are not available."));
-			}
-			else
-			{
-				constexpr UINT OutputBufferSize = 1024;
-				TCHAR OutputBuffer[OutputBufferSize];
-				if (ensure(WtInfo(WTI_INTERFACE, IFC_WINTABID, OutputBuffer) <= OutputBufferSize * sizeof(TCHAR)))
-				{
-					InterfaceInfo.ID = OutputBuffer;
-
-					LogVerbose(LOG_PREAMBLE, FString::Format(TEXT("Wintab ID: {0}"), {OutputBuffer}));
-				}
-
-				WORD SpecVersion;
-				if (ensure(WtInfo(WTI_INTERFACE, IFC_SPECVERSION, &SpecVersion) == sizeof(SpecVersion)))
-				{
-					InterfaceInfo.SpecificationVersion = {static_cast<uint16>(SpecVersion >> 8), static_cast<uint16>(SpecVersion & 0xFF)};
-
-					LogVerbose(LOG_PREAMBLE, FString::Format(TEXT("Wintab Specification Version: {0}.{1}"),
-					                                         {InterfaceInfo.SpecificationVersion.Major, InterfaceInfo.SpecificationVersion.Minor}));
-				}
-
-				WORD ImplVersion;
-				if (ensure(WtInfo(WTI_INTERFACE, IFC_IMPLVERSION, &ImplVersion) == sizeof(ImplVersion)))
-				{
-					InterfaceInfo.ImplementationVersion = {static_cast<uint16>(ImplVersion >> 8), static_cast<uint16>(ImplVersion & 0xFF)};
-
-					LogVerbose(LOG_PREAMBLE, FString::Format(TEXT("Wintab Implementation Version: {0}.{1}"),
-					                                         {InterfaceInfo.ImplementationVersion.Major, InterfaceInfo.ImplementationVersion.Minor}));
-				}
-
-				/*UINT NumDevices;
-				if (ensure(WtInfo(WTI_INTERFACE, IFC_NDEVICES, &NumDevices) == sizeof(NumDevices)))
-				{
-					LogVerbose(LOG_PREAMBLE, FString::Format(TEXT("Wintab Number of Connected Devices: {0}"), {NumDevices}));
-				}*/
-
-				UINT MaxNumCursorTypes;
-				if (ensure(WtInfo(WTI_INTERFACE, IFC_NCURSORS, &MaxNumCursorTypes) == sizeof(MaxNumCursorTypes)))
-				{
-					InterfaceInfo.MaximumNumberOfCursorTypes = MaxNumCursorTypes;
-
-					LogVerbose(LOG_PREAMBLE, FString::Format(TEXT("Wintab Maximum Number of Cursor Types: {0}"), {MaxNumCursorTypes}));
-				}
-
-				UINT NumContexts;
-				if (ensure(WtInfo(WTI_INTERFACE, IFC_NCONTEXTS, &NumContexts) == sizeof(NumContexts)))
-				{
-					InterfaceInfo.MaximumNumberOfContexts = NumContexts;
-
-					LogVerbose(LOG_PREAMBLE, FString::Format(TEXT("Wintab Maximum Number of Contexts: {0}"), {NumContexts}));
-				}
-
-				UINT ContextOptions;
-				if (ensure(WtInfo(WTI_INTERFACE, IFC_CTXOPTIONS, &ContextOptions) == sizeof(ContextOptions)))
-				{
-					InterfaceInfo.bSupportsPacketMessages = ContextOptions & CXO_MESSAGES;
-					InterfaceInfo.bSupportsCursorChangeMessages = ContextOptions & CXO_CSRMESSAGES;
-
-					LogVerbose(LOG_PREAMBLE, FString::Format(TEXT("Wintab Supports System Cursor Contexts: {0}"), {ContextOptions & CXO_SYSTEM ? TEXT("Yes") : TEXT("No")}));
-					LogVerbose(LOG_PREAMBLE, FString::Format(TEXT("Wintab Supports Pen Windows Contexts: {0}"), {ContextOptions & CXO_PEN ? TEXT("Yes") : TEXT("No")}));
-					LogVerbose(LOG_PREAMBLE, FString::Format(TEXT("Wintab Supports WT_PACKET Messages: {0}"), {ContextOptions & CXO_MESSAGES ? TEXT("Yes") : TEXT("No")}));
-					LogVerbose(LOG_PREAMBLE, FString::Format(TEXT("Wintab Supports WT_CSRCHANGE  Messages: {0}"), {ContextOptions & CXO_CSRMESSAGES ? TEXT("Yes") : TEXT("No")}));
-					LogVerbose(LOG_PREAMBLE, FString::Format(TEXT("Wintab Supports Margins: {0}"), {ContextOptions & CXO_MARGIN ? TEXT("Yes") : TEXT("No")}));
-					LogVerbose(LOG_PREAMBLE, FString::Format(TEXT("Wintab Supports Inside Margins: {0}"), {ContextOptions & CXO_MGNINSIDE ? TEXT("Yes") : TEXT("No")}));
-				}
-			}
+			QueryInterfaceInfo();
 		}
 	}
 
@@ -140,20 +71,160 @@ namespace UE::StylusInput::Wintab
 		}
 	}
 
-	bool FWintabAPI::DriverIsAvailable()
+	void FWintabAPI::QueryInterfaceInfo()
 	{
-		if (void* Wintab32DllHandle = FWindowsPlatformProcess::GetDllHandle(TEXT("Wintab32.dll")))
 		{
-			if (FFuncWtInfo* WtInfo = static_cast<FFuncWtInfo*>(FWindowsPlatformProcess::GetDllExport(Wintab32DllHandle, TEXT("WTInfoW"))))
+			FWintabInfoOutputBuffer OutputBuffer;
+			TCHAR* const OutputBufferPtr = OutputBuffer.Allocate(WTI_INTERFACE, IFC_WINTABID);
+			const UINT BytesWritten = WtInfo(WTI_INTERFACE, IFC_WINTABID, OutputBufferPtr);
+			if (0 < BytesWritten && BytesWritten <= OutputBuffer.SizeInBytes())
 			{
-				if (WtInfo(0, 0, nullptr) != 0)
-				{
-					return true;
-				}
+				InterfaceInfo.ID = OutputBufferPtr;
+
+				Log(LOG_PREAMBLE, FString::Format(TEXT("Interface ID: {0}"), {InterfaceInfo.ID}));
+			}
+			else if (BytesWritten > OutputBuffer.SizeInBytes())
+			{
+				LogError(LOG_PREAMBLE, FString::Format(
+					         TEXT("Failed to query tablet hardware identification string (IFC_WINTABID, return value {0})."),
+					         {BytesWritten}));
 			}
 		}
 
-		return false;
+		{
+			WORD SpecVersion;
+			const UINT BytesWritten = WtInfo(WTI_INTERFACE, IFC_SPECVERSION, &SpecVersion);
+			if (BytesWritten == sizeof(SpecVersion))
+			{
+				InterfaceInfo.SpecificationVersion = {static_cast<uint16>(SpecVersion >> 8), static_cast<uint16>(SpecVersion & 0xFF)};
+
+				Log(LOG_PREAMBLE, FString::Format(
+					    TEXT("Specification Version: {0}.{1}"),
+					           {InterfaceInfo.SpecificationVersion.Major, InterfaceInfo.SpecificationVersion.Minor}));
+			}
+			else if (BytesWritten != 0)
+			{
+				LogError(LOG_PREAMBLE, FString::Format(
+					         TEXT("Failed to query Specification Version (IFC_SPECVERSION, return value {0})."),
+					         {BytesWritten}));
+			}
+		}
+
+		{
+			WORD ImplVersion;
+			const UINT BytesWritten = WtInfo(WTI_INTERFACE, IFC_IMPLVERSION, &ImplVersion);
+			if (BytesWritten == sizeof(ImplVersion))
+			{
+				InterfaceInfo.ImplementationVersion = {static_cast<uint16>(ImplVersion >> 8), static_cast<uint16>(ImplVersion & 0xFF)};
+
+				Log(LOG_PREAMBLE, FString::Format(
+					           TEXT("Implementation Version: {0}.{1}"),
+					           {InterfaceInfo.ImplementationVersion.Major, InterfaceInfo.ImplementationVersion.Minor}));
+			}
+			else if (BytesWritten != 0)
+			{
+				LogError(LOG_PREAMBLE, FString::Format(
+					         TEXT("Failed to query Implementation Version (IFC_IMPLVERSION, return value {0})."),
+					         {BytesWritten}));
+			}
+		}
+
+		{
+			UINT MaxNumCursorTypes;
+			const UINT BytesWritten = WtInfo(WTI_INTERFACE, IFC_NCURSORS, &MaxNumCursorTypes);
+			if (BytesWritten == sizeof(MaxNumCursorTypes))
+			{
+				InterfaceInfo.MaximumNumberOfCursorTypes = MaxNumCursorTypes;
+
+				Log(LOG_PREAMBLE, FString::Format(TEXT("Maximum Number of Cursor Types: {0}"), {MaxNumCursorTypes}));
+			}
+			else if (BytesWritten != 0)
+			{
+				LogError(LOG_PREAMBLE, FString::Format(
+					         TEXT("Failed to query Maximum Number of Cursor Types (IFC_NCURSORS, return value {0})."),
+					         {BytesWritten}));
+			}
+		}
+
+		{
+			UINT NumContexts;
+			const UINT BytesWritten = WtInfo(WTI_INTERFACE, IFC_NCONTEXTS, &NumContexts);
+			if (BytesWritten == sizeof(NumContexts))
+			{
+				InterfaceInfo.MaximumNumberOfContexts = NumContexts;
+
+				Log(LOG_PREAMBLE, FString::Format(TEXT("Maximum Number of Contexts: {0}"), {InterfaceInfo.MaximumNumberOfContexts}));
+			}
+			else if (BytesWritten != 0)
+			{
+				LogError(LOG_PREAMBLE, FString::Format(
+					         TEXT("Failed to query maximum number of supported contexts (IFC_NCONTEXTS, return value {0})."),
+					         {BytesWritten}));
+			}
+		}
+
+		{
+			UINT ContextOptions;
+			const UINT BytesWritten = WtInfo(WTI_INTERFACE, IFC_CTXOPTIONS, &ContextOptions);
+			if (BytesWritten == sizeof(ContextOptions))
+			{
+				InterfaceInfo.bSupportsPacketMessages = ContextOptions & CXO_MESSAGES;
+				InterfaceInfo.bSupportsCursorChangeMessages = ContextOptions & CXO_CSRMESSAGES;
+
+				Log(LOG_PREAMBLE, FString::Format(
+					    TEXT("Supports System Cursor Contexts: {0}"), {ContextOptions & CXO_SYSTEM ? TEXT("Yes") : TEXT("No")}));
+				Log(LOG_PREAMBLE, FString::Format(
+					    TEXT("Supports Pen Windows Contexts: {0}"), {ContextOptions & CXO_PEN ? TEXT("Yes") : TEXT("No")}));
+				Log(LOG_PREAMBLE, FString::Format(
+					    TEXT("Supports WT_PACKET Messages: {0}"), {ContextOptions & CXO_MESSAGES ? TEXT("Yes") : TEXT("No")}));
+				Log(LOG_PREAMBLE, FString::Format(
+					    TEXT("Supports WT_CSRCHANGE  Messages: {0}"), {ContextOptions & CXO_CSRMESSAGES ? TEXT("Yes") : TEXT("No")}));
+				Log(LOG_PREAMBLE, FString::Format(
+					    TEXT("Supports Margins: {0}"), {ContextOptions & CXO_MARGIN ? TEXT("Yes") : TEXT("No")}));
+				Log(LOG_PREAMBLE, FString::Format(
+					    TEXT("Supports Inside Margins: {0}"), {ContextOptions & CXO_MGNINSIDE ? TEXT("Yes") : TEXT("No")}));
+			}
+			else if (BytesWritten != 0)
+			{
+				LogError(LOG_PREAMBLE, FString::Format(
+					         TEXT("Failed to query supported context options (IFC_CTXOPTIONS, return value {0})."),
+					         {BytesWritten}));
+			}
+		}
+
+		{
+			UINT NumDevices;
+			const UINT BytesWritten = WtInfo(WTI_INTERFACE, IFC_NDEVICES, &NumDevices);
+			if (BytesWritten == sizeof(NumDevices))
+			{
+				InterfaceInfo.NumberOfDevices = NumDevices;
+
+				Log(LOG_PREAMBLE, FString::Format(TEXT("Number of Devices: {0}"), {InterfaceInfo.NumberOfDevices}));
+			}
+			else if (BytesWritten != 0)
+			{
+				LogError(LOG_PREAMBLE, FString::Format(
+					         TEXT("Failed to query Number of Devices (IFC_NDEVICES, return value {0})."),
+					         {BytesWritten}));
+			}
+		}
+	}
+
+	bool FWintabAPI::DriverIsAvailable()
+	{
+		bool bIsAvailable = false;
+
+		if (void* Wintab32DllHandle = FWindowsPlatformProcess::GetDllHandle(TEXT("Wintab32.dll")))
+		{
+			if (FWindowsPlatformProcess::GetDllExport(Wintab32DllHandle, TEXT("WTInfoW")))
+			{
+				bIsAvailable = true;
+			}
+
+			FWindowsPlatformProcess::FreeDllHandle(Wintab32DllHandle);
+		}
+
+		return bIsAvailable;
 	}
 
 	FName FWintabAPI::GetName()
@@ -168,11 +239,10 @@ namespace UE::StylusInput::Wintab
 		return WintabAPI;
 	}
 
-	bool FWintabAPI::SatisfiesRequirements() const
+	bool FWintabAPI::IsValid() const
 	{
 		bool bSuccess = true;
 
-		bSuccess &= bWintabIsAvailable;
 		bSuccess &= GetWindowRect != nullptr;
 		bSuccess &= GetSystemMetrics != nullptr;
 		bSuccess &= WtInfo != nullptr;
@@ -181,6 +251,20 @@ namespace UE::StylusInput::Wintab
 		bSuccess &= WtPacket != nullptr;
 
 		return bSuccess;
+	}
+
+	void FWintabAPI::UpdateNumberOfDevices() const
+	{
+		UINT NumDevices;
+		if (WtInfo(WTI_INTERFACE, IFC_NDEVICES, &NumDevices) == sizeof(NumDevices))
+		{
+			if (NumDevices != InterfaceInfo.NumberOfDevices)
+			{
+				InterfaceInfo.NumberOfDevices = NumDevices;
+
+				Log(LOG_PREAMBLE, FString::Format(TEXT("Wintab Number of Devices: {0}"), {InterfaceInfo.NumberOfDevices}));
+			}
+		}
 	}
 }
 

@@ -87,7 +87,7 @@ namespace UE::StylusInput::RealTimeStylus
 
 	TUniquePtr<IStylusInputInterface> FRealTimeStylusInterface::Create()
 	{
-		if (FRealTimeStylusAPI::GetInstance().SatisfiesRequirements())
+		if (FRealTimeStylusAPI::GetInstance().IsValid())
 		{
 			TUniquePtr<FRealTimeStylusInterface> RealTimeStylusInterface = MakeUnique<FRealTimeStylusInterface>();
 			return TUniquePtr<IStylusInputInterface>(MoveTemp(RealTimeStylusInterface));

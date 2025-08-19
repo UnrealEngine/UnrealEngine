@@ -20,6 +20,11 @@ namespace UE::StylusInput::Private
 		UE_LOG(LogStylusInput, Warning,  TEXT("%s: %s"), *Preamble, *Message);
 	}
 
+	inline void Log(const FString& Preamble, const FString& Message)
+	{
+		UE_LOG(LogStylusInput, Log,  TEXT("%s: %s"), *Preamble, *Message);
+	}
+
 	inline void LogVerbose(const FString& Preamble, const FString& Message)
 	{
 		UE_LOG(LogStylusInput, Verbose,  TEXT("%s: %s"), *Preamble, *Message);

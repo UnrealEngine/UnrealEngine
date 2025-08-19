@@ -18,7 +18,7 @@ namespace UE::StylusInput::RealTimeStylus
 		static FName GetName();
 		static const FRealTimeStylusAPI& GetInstance();
 
-		bool SatisfiesRequirements() const;
+		bool IsValid() const;
 
 		using FFuncGetTickCount = DWORD();
 		FFuncGetTickCount* GetTickCount = nullptr;

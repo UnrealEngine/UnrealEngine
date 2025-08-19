@@ -65,10 +65,10 @@ namespace UE::StylusInput::Wintab
 		TabletContext.Name = WintabContext.lcName;
 		if (TabletContext.Name.IsEmpty())
 		{
-			OutputBuffer.Allocate(WTI_DEVICES + WintabContextIndex, DVC_NAME);
-			if (WintabAPI.WtInfo(WTI_DEVICES + WintabContextIndex, DVC_NAME, OutputBuffer.Get()) <= OutputBuffer.SizeInBytes())
+			TCHAR *const OutputBufferPtr = OutputBuffer.Allocate(WTI_DEVICES + WintabContextIndex, DVC_NAME);
+			if (WintabAPI.WtInfo(WTI_DEVICES + WintabContextIndex, DVC_NAME, OutputBufferPtr) <= OutputBuffer.SizeInBytes())
 			{
-				TabletContext.Name = OutputBuffer.Get();
+				TabletContext.Name = OutputBufferPtr;
 			}
 			else
 			{
@@ -76,10 +76,10 @@ namespace UE::StylusInput::Wintab
 			}
 		}
 
-		OutputBuffer.Allocate(WTI_DEVICES + WintabContextIndex, DVC_PNPID);
-		if (WintabAPI.WtInfo(WTI_DEVICES + WintabContextIndex, DVC_PNPID, OutputBuffer.Get()) <= OutputBuffer.SizeInBytes())
+		TCHAR *const OutputBufferPtr = OutputBuffer.Allocate(WTI_DEVICES + WintabContextIndex, DVC_PNPID);
+		if (WintabAPI.WtInfo(WTI_DEVICES + WintabContextIndex, DVC_PNPID, OutputBufferPtr) <= OutputBuffer.SizeInBytes())
 		{
-			TabletContext.PlugAndPlayID = OutputBuffer.Get();
+			TabletContext.PlugAndPlayID = OutputBufferPtr;
 		}
 		else
 		{
@@ -576,14 +576,14 @@ namespace UE::StylusInput::Wintab
 
 		if (const uint32 NumInvalidPackets = PacketStats.GetNumInvalidPackets())
 		{
-			LogVerbose(LOG_PREAMBLE, FString::Format(
-						   TEXT("Wintab instance '{0}' encountered {1} invalid packets."), {FWintabInstance::GetName().ToString(), NumInvalidPackets}));
+			Log(LOG_PREAMBLE, FString::Format(
+				    TEXT("Wintab instance '{0}' encountered {1} invalid packets."), {FWintabInstance::GetName().ToString(), NumInvalidPackets}));
 		}
 
 		if (const uint32 NumLostPackets = PacketStats.GetNumLostPackets())
 		{
-			LogVerbose(LOG_PREAMBLE, FString::Format(
-						   TEXT("Wintab instance '{0}' encountered {1} lost packets."), {FWintabInstance::GetName().ToString(), NumLostPackets}));
+			Log(LOG_PREAMBLE, FString::Format(
+				    TEXT("Wintab instance '{0}' encountered {1} lost packets."), {FWintabInstance::GetName().ToString(), NumLostPackets}));
 		}
 	}
 
@@ -653,7 +653,7 @@ namespace UE::StylusInput::Wintab
 		return FText::Format(LOCTEXT("Wintab", "Wintab #{0}"), ID);
 	}
 
-	bool FWintabInstance::WasInitializedSuccessfully()
+	bool FWintabInstance::WasInitializedSuccessfully() const
 	{
 		return true;
 	}
@@ -721,10 +721,10 @@ namespace UE::StylusInput::Wintab
 				}
 
 				FWintabInfoOutputBuffer OutputBuffer;
-				OutputBuffer.Allocate(WTI_CURSORS + CursorIndex, CSR_NAME);
-				if (WintabAPI.WtInfo(WTI_CURSORS + CursorIndex, CSR_NAME, OutputBuffer.Get()) <= OutputBuffer.SizeInBytes())
+				TCHAR* OutputBufferPtr = OutputBuffer.Allocate(WTI_CURSORS + CursorIndex, CSR_NAME);
+				if (WintabAPI.WtInfo(WTI_CURSORS + CursorIndex, CSR_NAME, OutputBufferPtr) <= OutputBuffer.SizeInBytes())
 				{
-					StylusInfo->Name = FString::Format(TEXT("{0} ({1})"), {OutputBuffer.Get(), MaskedCursorTypeToString(MaskedCursorType)});
+					StylusInfo->Name = FString::Format(TEXT("{0} ({1})"), {OutputBufferPtr, MaskedCursorTypeToString(MaskedCursorType)});
 				}
 				else
 				{
@@ -736,10 +736,10 @@ namespace UE::StylusInput::Wintab
 				{
 					StylusInfo->Buttons.SetNum(NumButtons);
 
-					OutputBuffer.Allocate(WTI_CURSORS + CursorIndex, CSR_BTNNAMES);
-					if (WintabAPI.WtInfo(WTI_CURSORS + CursorIndex, CSR_BTNNAMES, OutputBuffer.Get()) <= OutputBuffer.SizeInBytes())
+					OutputBufferPtr = OutputBuffer.Allocate(WTI_CURSORS + CursorIndex, CSR_BTNNAMES);
+					if (WintabAPI.WtInfo(WTI_CURSORS + CursorIndex, CSR_BTNNAMES, OutputBufferPtr) <= OutputBuffer.SizeInBytes())
 					{
-						const TCHAR* Name = OutputBuffer.Get();
+						const TCHAR* Name = OutputBufferPtr;
 						int32 ButtonIndex = 0;
 						while (*Name)
 						{

@@ -40,7 +40,7 @@ namespace UE::StylusInput::RealTimeStylus
 		virtual FName GetInterfaceName() override;
 		virtual FText GetName() override;
 
-		virtual bool WasInitializedSuccessfully() override;
+		virtual bool WasInitializedSuccessfully() const override;
 
 	private:
 		void EnablePlugin(EEventHandlerThread EventHandlerThread, IStylusInputEventHandler* EventHandler);

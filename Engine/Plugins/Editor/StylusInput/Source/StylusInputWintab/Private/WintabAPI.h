@@ -12,10 +12,11 @@
 	#include <windows.h>
 
 	#undef INT // WINTAB.H defines an INT macro that collides with a macro definition in AllowWindowsPlatformTypes.h when using Unity builds.
-		#include <WINTAB.H>
-		#define PACKETDATA (/*PK_CONTEXT |*/ PK_STATUS | PK_TIME | /*PK_CHANGED |*/ PK_SERIAL_NUMBER | PK_CURSOR | PK_BUTTONS | PK_X | PK_Y | PK_Z | PK_NORMAL_PRESSURE | PK_TANGENT_PRESSURE | PK_ORIENTATION | PK_ROTATION)
-		#define PACKETMODE PK_BUTTONS
-		#include <PKTDEF.H>
+
+	#include <WINTAB.H>
+	#define PACKETDATA (/*PK_CONTEXT |*/ PK_STATUS | PK_TIME | /*PK_CHANGED |*/ PK_SERIAL_NUMBER | PK_CURSOR | PK_BUTTONS | PK_X | PK_Y | PK_Z | PK_NORMAL_PRESSURE | PK_TANGENT_PRESSURE | PK_ORIENTATION | PK_ROTATION)
+	#define PACKETMODE PK_BUTTONS
+	#include <PKTDEF.H>
 
 #include <Windows/HideWindowsPlatformTypes.h>
 
@@ -38,6 +39,8 @@ namespace UE::StylusInput::Wintab
 		uint32 MaximumNumberOfContexts = 0;
 		bool bSupportsPacketMessages = false;
 		bool bSupportsCursorChangeMessages = false;
+
+		mutable uint32 NumberOfDevices = 0;
 	};
 
 	class FWintabAPI
@@ -48,7 +51,9 @@ namespace UE::StylusInput::Wintab
 		static FName GetName();
 		static const FWintabAPI& GetInstance();
 
-		bool SatisfiesRequirements() const;
+		bool IsValid() const;
+
+		void UpdateNumberOfDevices() const;
 
 		using FFuncGetWindowRect = BOOL(HWND, LPRECT);
 		FFuncGetWindowRect* GetWindowRect = nullptr;
@@ -75,9 +80,9 @@ namespace UE::StylusInput::Wintab
 		FWintabAPI();
 		~FWintabAPI();
 
-		TArray<void*> DllHandles;
+		void QueryInterfaceInfo();
 
-		bool bWintabIsAvailable = false;
+		TArray<void*> DllHandles;
 	};
 
 	inline uint32 HctxToUint32(const HCTX Hctx)
@@ -94,26 +99,31 @@ namespace UE::StylusInput::Wintab
 
 	/*
 	 * Apparently, some drivers have issues with a nullptr being passed as output buffer for WtInfo() calls.
-	 * The workaround is to just always have a fixed size buffer and hope for the best.
+	 * The workaround is to just always use a relatively large fixed size buffer and hope for the best.
 	 */
 
 	class FWintabInfoOutputBuffer
 	{
 	public:
-		void Allocate(const UINT Category, const UINT Index)
+		TCHAR* Allocate(UINT, UINT)
 		{
 			if (!Buffer.IsValid())
 			{
 				Buffer.Reset(new TCHAR[Size]);
 			}
+
 			Buffer[0] = 0;
+
+			return Buffer.Get();
 		}
 
-		TCHAR* Get() const { return Buffer.Get(); }
-		constexpr UINT SizeInBytes() { return Size * sizeof(TCHAR); }
+		static UINT SizeInBytes()
+		{
+			return Size * sizeof(TCHAR);
+		}
 
 	private:
-		enum { Size = 1024 };
+		enum { Size = 2048 };
 		TUniquePtr<TCHAR[]> Buffer;
 	};
 
@@ -127,7 +137,7 @@ namespace UE::StylusInput::Wintab
 		{
 		}
 
-		void Allocate(const UINT Category, const UINT Index)
+		TCHAR* Allocate(const UINT Category, const UINT Index)
 		{
 			// If the following call crashes, consider enabling the workaround available via WTINFO_WORKAROUND_FOR_OUTPUT_BUFFER_SIZE_BUG.
 			const UINT RequiredSize = WintabAPI.WtInfo(Category, Index, nullptr)  / sizeof(TCHAR);
@@ -137,14 +147,19 @@ namespace UE::StylusInput::Wintab
 				Size = RequiredSize;
 				Buffer.Reset(new TCHAR[Size]);
 			}
+
 			if (Size > 0)
 			{
 				Buffer[0] = 0;
 			}
+
+			return Buffer.Get();
 		}
 
-		TCHAR* Get() const { return Buffer.Get(); }
-		UINT SizeInBytes() const { return Size * sizeof(TCHAR); }
+		UINT SizeInBytes() const
+		{
+			return Size * sizeof(TCHAR);
+		}
 
 	private:
 		const FWintabAPI& WintabAPI;

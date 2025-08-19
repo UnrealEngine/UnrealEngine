@@ -149,7 +149,7 @@ namespace UE::StylusInput::RealTimeStylus
 		return API;
 	}
 
-	bool FRealTimeStylusAPI::SatisfiesRequirements() const
+	bool FRealTimeStylusAPI::IsValid() const
 	{
 		bool bSuccess = true;
 

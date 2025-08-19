@@ -85,7 +85,7 @@ namespace UE::StylusInput::Wintab
 
 	TUniquePtr<IStylusInputInterface> FWintabInterface::Create()
 	{
-		if (FWintabAPI::GetInstance().SatisfiesRequirements())
+		if (FWintabAPI::GetInstance().IsValid())
 		{
 			TUniquePtr<FWintabInterface> WintabInterface = MakeUnique<FWintabInterface>();
 			return TUniquePtr<IStylusInputInterface>(MoveTemp(WintabInterface));

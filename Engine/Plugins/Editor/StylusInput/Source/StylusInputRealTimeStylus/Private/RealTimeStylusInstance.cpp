@@ -215,7 +215,7 @@ namespace UE::StylusInput::RealTimeStylus
 		return FText::Format(LOCTEXT("RealTimeStylus", "RealTimeStylus #{0}"), ID);
 	}
 
-	bool FRealTimeStylusInstance::WasInitializedSuccessfully()
+	bool FRealTimeStylusInstance::WasInitializedSuccessfully() const
 	{
 		return bWasInitializedSuccessfully;
 	}

@@ -36,7 +36,7 @@ namespace UE::StylusInput::Wintab
 		virtual FName GetInterfaceName() override;
 		virtual FText GetName() override;
 
-		virtual bool WasInitializedSuccessfully() override;
+		virtual bool WasInitializedSuccessfully() const override;
 
 	private:
 		const FTabletContext* GetTabletContextInternal(uint32 TabletContextID) const;
