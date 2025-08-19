@@ -15,15 +15,6 @@
 
 namespace UE::Audio::Insights
 {
-	FAudioAnalyzerRackDashboardViewFactory::~FAudioAnalyzerRackDashboardViewFactory()
-	{
-		TSharedPtr<FEditorDashboardFactory> DashboardFactory = FAudioInsightsEditorModule::GetChecked().GetDashboardFactory();
-		if (DashboardFactory.IsValid())
-		{
-			DashboardFactory->OnActiveAudioDeviceChanged.RemoveAll(this);
-		}
-	}
-
 	FName FAudioAnalyzerRackDashboardViewFactory::GetName() const
 	{
 		return "AudioAnalyzerRack";

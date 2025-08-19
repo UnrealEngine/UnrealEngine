@@ -13,8 +13,6 @@ namespace UE::Audio::Insights
 	class FAudioAnalyzerRackDashboardViewFactory : public IDashboardViewFactory, public TSharedFromThis<FAudioAnalyzerRackDashboardViewFactory>
 	{
 	public:
-		virtual ~FAudioAnalyzerRackDashboardViewFactory() override;
-
 		virtual FName GetName() const override;
 		virtual FText GetDisplayName() const override;
 		virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
