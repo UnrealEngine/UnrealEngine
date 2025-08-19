@@ -4696,6 +4696,7 @@ public:
 
 	FOpResult::EKind Execute()
 	{
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 		V_DIE_UNLESS(AutoRTFM::ForTheRuntime::GetContextStatus() == AutoRTFM::EContextStatus::OnTrack);
 
 		if (CVarTraceExecution.GetValueOnAnyThread())

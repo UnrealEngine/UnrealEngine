@@ -471,26 +471,10 @@ AUTORTFM_INTERNAL void RTFM_autortfm_abort()
 	Context->AbortByRequestAndThrow();
 }
 
-AUTORTFM_INTERNAL void RTFM_autortfm_start_transaction()
-{
-	AUTORTFM_FATAL("The function `autortfm_start_transaction` was called from closed code");
-}
-
-AUTORTFM_INTERNAL void RTFM_autortfm_commit_transaction()
-{
-	AUTORTFM_FATAL("The function `RTFM_autortfm_commit_transaction` was called from closed code");
-}
-
 AUTORTFM_INTERNAL void RTFM_autortfm_abort_transaction()
 {
 	FContext* const Context = FContext::Get();
 	Context->AbortTransaction(EContextStatus::AbortedByRequest);
-}
-
-AUTORTFM_INTERNAL void RTFM_autortfm_clear_transaction_status()
-{
-	AUTORTFM_FATAL("The function `autortfm_clear_transaction_status` was called from closed code");
-	AutoRTFM::InternalUnreachable();
 }
 
 AUTORTFM_INTERNAL autortfm_status RTFM_autortfm_close(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
@@ -846,69 +830,16 @@ extern "C" void autortfm_abort() noexcept
 	FContext::Get()->AbortByRequestAndThrow();
 }
 
-extern "C" bool autortfm_start_transaction() noexcept
+extern "C" autortfm_transaction_id autortfm_current_transaction_id() noexcept
 {
-	if (autortfm_is_closed())
-	{
-		RTFM_autortfm_start_transaction();
-		return false;
-	}
-
 	FContext* Context = FContext::Get();
-	AUTORTFM_FATAL_IF(!Context->IsTransactional(), "The function `autortfm_start_transaction` was called from outside a transact");
-	Context->StartTransaction(ForTheRuntime::GetMemoryValidationLevel());
-	return true;
-}
-
-extern "C" autortfm_result autortfm_commit_transaction() noexcept
-{
-	if (autortfm_is_closed())
-	{
-		RTFM_autortfm_commit_transaction();
-		return autortfm_aborted_by_language;
-	}
-
-	AUTORTFM_FATAL_IF(!FContext::Get()->IsTransactional(), "The function `autortfm_commit_transaction` was called from outside a transact");
-	return static_cast<autortfm_result>(FContext::Get()->CommitTransaction());
+	return static_cast<autortfm_transaction_id>(reinterpret_cast<uintptr_t>(Context->GetCurrentTransaction()));
 }
 
 extern "C" void autortfm_abort_transaction() noexcept
 {
 	AUTORTFM_ASSERT(autortfm_is_closed()); // RollbackTransaction should be used when in the open.
 	RTFM_autortfm_abort_transaction();
-}
-
-extern "C" autortfm_result autortfm_rollback_transaction() noexcept
-{
-	AUTORTFM_ASSERT(!autortfm_is_closed()); // AbortTransaction should be used when in the closed.
-	FContext* const Context = FContext::Get();
-	AUTORTFM_FATAL_IF(!Context->IsTransactional(), "The function `autortfm_abort_transaction` was called from outside a transact");
-	return static_cast<autortfm_result>(Context->RollbackTransaction(EContextStatus::AbortedByRequest));
-}
-
-extern "C" autortfm_result autortfm_cascading_rollback_transaction() noexcept
-{
-	AUTORTFM_ASSERT(!autortfm_is_closed());
-
-	FContext* const Context = FContext::Get();
-	AUTORTFM_FATAL_IF(!Context->IsTransactional(), "The function `autortfm_cascading_rollback_transaction` was called from outside a transact");
-	return static_cast<autortfm_result>(Context->RollbackTransaction(EContextStatus::AbortedByCascadingAbort));
-}
-
-extern "C" void autortfm_clear_transaction_status() noexcept
-{
-	if (autortfm_is_closed())
-	{
-		return RTFM_autortfm_clear_transaction_status();
-	}
-
-	AUTORTFM_ASSERT(FContext::Get()->IsAborting());
-	FContext::Get()->ClearTransactionStatus();
-}
-
-extern "C" UE_AUTORTFM_ALWAYS_OPEN autortfm_status autortfm_get_context_status() noexcept
-{
-	return static_cast<autortfm_status>(FContext::Get()->GetStatus());
 }
 
 extern "C" UE_AUTORTFM_NOAUTORTFM bool autortfm_is_aborting() noexcept
@@ -1083,6 +1014,53 @@ void ForTheRuntime::CascadingRetryTransactionInternal()
 	{
 		return RTFM_CascadingRetryTransactionInternal();
 	}
+}
+
+void ForTheRuntime::StartTransaction()
+{
+	FContext* Context = FContext::Get();
+	AUTORTFM_FATAL_IF(!Context->IsTransactional(), "The function `StartTransaction()` was called from outside a transact");
+	Context->StartTransaction(ForTheRuntime::GetMemoryValidationLevel());
+}
+
+ETransactionResult ForTheRuntime::CommitTransaction()
+{
+	AUTORTFM_FATAL_IF(!FContext::Get()->IsTransactional(), "The function `CommitTransaction()` was called from outside a transact");
+	return FContext::Get()->CommitTransaction();
+}
+
+void ForTheRuntime::ClearTransactionStatus()
+{
+	AUTORTFM_ASSERT(FContext::Get()->IsAborting());
+	FContext::Get()->ClearTransactionStatus();
+}
+
+EContextStatus ForTheRuntime::GetContextStatus()
+{
+	return FContext::Get()->GetStatus();
+}
+
+void ForTheRuntime::RollbackTransaction()
+{
+	FContext* const Context = FContext::Get();
+	AUTORTFM_ASSERT(Context->GetStatus() == AutoRTFM::EContextStatus::OnTrack);
+	Context->RollbackTransaction(AutoRTFM::EContextStatus::AbortedByRequest);
+}
+
+void ForTheRuntime::CascadingAbortRollbackTransaction()
+{
+	FContext* const Context = FContext::Get();
+	AUTORTFM_ASSERT(Context->GetStatus() == AutoRTFM::EContextStatus::OnTrack);
+	AUTORTFM_ASSERT(Context->GetCurrentTransaction()->IsScopedTransaction());
+	Context->RollbackTransaction(AutoRTFM::EContextStatus::AbortedByCascadingAbort);
+}
+
+void ForTheRuntime::CascadingRetryRollbackTransaction()
+{
+	FContext* const Context = FContext::Get();
+	AUTORTFM_ASSERT(Context->GetStatus() == AutoRTFM::EContextStatus::OnTrack);
+	AUTORTFM_ASSERT(Context->GetCurrentTransaction()->IsScopedTransaction());
+	Context->RollbackTransaction(AutoRTFM::EContextStatus::AbortedByCascadingRetry);
 }
 
 void ForTheRuntime::OnCommitInternal(TTask<void()> && Work)

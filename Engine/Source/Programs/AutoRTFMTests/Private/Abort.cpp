@@ -294,7 +294,7 @@ TEST_CASE("Abort.CascadingAbortMustRunOnAbortsBeforeOnComplete")
 	REQUIRE(bPostAbortCallbackWasExecuted);
 }
 
-TEST_CASE("Abort.CascadingRollbackInOpen")
+TEST_CASE("Abort.ForTheRuntime.CascadingAbortRollbackTransaction")
 {
 	bool bTouched = false;
 	bool bExecutedCodeAfterCascadingRollback = false;
@@ -305,9 +305,8 @@ TEST_CASE("Abort.CascadingRollbackInOpen")
 
 		AutoRTFM::Open([&]
 		{
-			const AutoRTFM::ETransactionResult InnerResult = AutoRTFM::ForTheRuntime::CascadingRollbackTransaction();
-
-			REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == InnerResult);
+			AutoRTFM::ForTheRuntime::CascadingAbortRollbackTransaction();
+			REQUIRE(AutoRTFM::EContextStatus::AbortedByCascadingAbort == AutoRTFM::ForTheRuntime::GetContextStatus());
 			bExecutedCodeAfterCascadingRollback = true;
 		});
 	});
@@ -376,7 +375,7 @@ TEST_CASE("Abort.CascadeWithOnCompleteThroughOpen")
 	REQUIRE(bOnCompleteCallbackWasExecuted);
 }
 
-TEST_CASE("Abort.CascadeThroughManualTransaction")
+TEST_CASE("Abort.ForTheRuntime.CascadeThroughManualTransaction")
 {
 	bool bOnCompleteCallbackWasExecuted = false;
 	bool bTouched = false;
@@ -387,7 +386,7 @@ TEST_CASE("Abort.CascadeThroughManualTransaction")
 
 		AutoRTFM::Open([&]
 		{
-			REQUIRE(true == AutoRTFM::ForTheRuntime::StartTransaction());
+			AutoRTFM::ForTheRuntime::StartTransaction();
 
 			const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
 			{
@@ -405,7 +404,7 @@ TEST_CASE("Abort.CascadeThroughManualTransaction")
 			AutoRTFM::ForTheRuntime::ClearTransactionStatus();
 
 			// Before manually starting the cascade again.
-			AutoRTFM::ForTheRuntime::CascadingRollbackTransaction();
+			AutoRTFM::ForTheRuntime::CascadingAbortRollbackTransaction();
 		});
 	});
 

@@ -28,12 +28,16 @@ TEST_CASE("OpenAPI.StartAbortAndStartAgain")
 			ValueB = 10;
 			AutoRTFM::ForTheRuntime::RollbackTransaction();
 
+			REQUIRE(AutoRTFM::EContextStatus::AbortedByRequest == AutoRTFM::ForTheRuntime::GetContextStatus());
 			AutoRTFM::ForTheRuntime::ClearTransactionStatus();
 
 			AutoRTFM::ForTheRuntime::StartTransaction();
 			AutoRTFM::RecordOpenWrite(&ValueC);
 			ValueC = 30;
 			AutoRTFM::ForTheRuntime::RollbackTransaction();
+
+			REQUIRE(AutoRTFM::EContextStatus::AbortedByRequest == AutoRTFM::ForTheRuntime::GetContextStatus());
+			AutoRTFM::ForTheRuntime::ClearTransactionStatus();
 		});
 	});
 
@@ -902,10 +906,12 @@ TEST_CASE("OpenAPI.TransOpenTransCloseAbortAbort")
 
 TEST_CASE("OpenAPI.DeferredStartTransactionOverflow")
 {
-    AUTORTFM_SCOPED_DISABLE_MEMORY_VALIDATION(); // Avoid stack overflow in hashing.
+	AUTORTFM_SCOPED_DISABLE_MEMORY_VALIDATION(); // Avoid stack overflow in hashing.
 
 	AutoRTFM::TransactThenOpen([&]
 	{
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8290");
+		
 		uint64 NestingCount = static_cast<uint64>(std::numeric_limits<uint16>::max()) + 42;
 		for (uint64 I = 0; I < NestingCount; ++I)
 		{

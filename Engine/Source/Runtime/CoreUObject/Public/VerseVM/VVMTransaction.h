@@ -365,6 +365,12 @@ struct FTransactionLog : FWriteLog<FTransactionLogEntry>
 	}
 };
 
+#if UE_BUILD_DEBUG
+#define VERSE_TRANSACTION_HAS_AUTORTFM_ID 1
+#else
+#define VERSE_TRANSACTION_HAS_AUTORTFM_ID 0
+#endif
+
 struct FTransaction
 {
 	FTransactionLog Log;
@@ -372,12 +378,19 @@ struct FTransaction
 	bool bHasStarted{false};
 	bool bHasCommitted{false};
 	bool bHasAborted{false};
+	bool bHasRolledBackAutoRTFMTransaction{false};
+
+#if VERSE_TRANSACTION_HAS_AUTORTFM_ID
+	AutoRTFM::TransactionID AutoRTFMTransactionID{0};
+#endif
 
 	// Note: We can Abort before we Start because of how leniency works. For example, we can't
 	// Start the transaction until the effect token is concrete, but the effect token may become
 	// concrete after failure occurs.
 	void Start(FRunningContext Context)
 	{
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 		V_DIE_IF(bHasCommitted);
 		V_DIE_IF(bHasStarted);
 		V_DIE_IF(Parent);
@@ -388,16 +401,25 @@ struct FTransaction
 			AutoRTFM::ForTheRuntime::StartTransaction();
 			Parent = Context.CurrentTransaction();
 			Context.SetCurrentTransaction(this);
+#if VERSE_TRANSACTION_HAS_AUTORTFM_ID
+			AutoRTFMTransactionID = AutoRTFM::CurrentTransactionID();
+#endif
 		}
 	}
 
 	// We can't call Commit before we Start because we serialize Start then Commit via the effect token.
 	void Commit(FRunningContext Context)
 	{
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 		V_DIE_UNLESS(bHasStarted);
 		V_DIE_IF(bHasAborted);
 		V_DIE_IF(bHasCommitted);
 		bHasCommitted = true;
+#if VERSE_TRANSACTION_HAS_AUTORTFM_ID
+		V_DIE_UNLESS(AutoRTFMTransactionID == AutoRTFM::CurrentTransactionID());
+		AutoRTFMTransactionID = 0;
+#endif
 		AutoRTFM::ForTheRuntime::CommitTransaction();
 		if (Parent)
 		{
@@ -409,14 +431,29 @@ struct FTransaction
 	// See above comment as to why we might Abort before we start.
 	void Abort(FRunningContext Context)
 	{
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 		V_DIE_IF(bHasCommitted);
 		V_DIE_IF(bHasAborted);
 		bHasAborted = true;
 		if (bHasStarted)
 		{
 			V_DIE_UNLESS(Context.CurrentTransaction() == this);
-			AutoRTFM::ForTheRuntime::RollbackTransaction();
-			AutoRTFM::ForTheRuntime::ClearTransactionStatus();
+
+			if (!bHasRolledBackAutoRTFMTransaction)
+			{
+#if VERSE_TRANSACTION_HAS_AUTORTFM_ID
+				V_DIE_UNLESS(AutoRTFMTransactionID == AutoRTFM::CurrentTransactionID());
+				AutoRTFMTransactionID = 0;
+#endif
+				// Rollback the transaction.
+				AutoRTFM::ForTheRuntime::RollbackTransaction();
+				// Clear the transaction status so the parent transaction(s)
+				// can continue to behave normally.
+				AutoRTFM::ForTheRuntime::ClearTransactionStatus();
+				bHasRolledBackAutoRTFMTransaction = true;
+			}
+
 			Log.Backtrack(Context);
 			Context.SetCurrentTransaction(Parent);
 		}

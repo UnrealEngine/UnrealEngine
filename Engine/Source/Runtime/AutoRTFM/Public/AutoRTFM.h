@@ -82,6 +82,9 @@ typedef enum
 	autortfm_log_fatal,
 } autortfm_log_severity;
 
+// An opaque unique identifier for a transaction.
+typedef uint64_t autortfm_transaction_id;
+
 // Function pointers used by AutoRTFM for heap allocations, etc.
 typedef struct
 {
@@ -237,39 +240,15 @@ UE_AUTORTFM_CRITICAL_INLINE void autortfm_abort_transaction() AUTORTFM_NOEXCEPT 
 #endif
 
 #if UE_AUTORTFM_ENABLED
-UE_AUTORTFM_API autortfm_result autortfm_rollback_transaction() AUTORTFM_NOEXCEPT;
+AUTORTFM_OPEN UE_AUTORTFM_API autortfm_transaction_id autortfm_current_transaction_id() AUTORTFM_NOEXCEPT;
 #else
-UE_AUTORTFM_CRITICAL_INLINE autortfm_result autortfm_rollback_transaction() AUTORTFM_NOEXCEPT { return autortfm_aborted_by_request; }
-#endif
-
-#if UE_AUTORTFM_ENABLED
-UE_AUTORTFM_API autortfm_result autortfm_cascading_rollback_transaction() AUTORTFM_NOEXCEPT;
-#else
-UE_AUTORTFM_CRITICAL_INLINE autortfm_result autortfm_cascading_rollback_transaction() AUTORTFM_NOEXCEPT { return autortfm_aborted_by_cascade; }
-#endif
-
-#if UE_AUTORTFM_ENABLED
-UE_AUTORTFM_API bool autortfm_start_transaction() AUTORTFM_NOEXCEPT;
-#else
-UE_AUTORTFM_CRITICAL_INLINE bool autortfm_start_transaction() AUTORTFM_NOEXCEPT { return false; }
+UE_AUTORTFM_CRITICAL_INLINE autortfm_transaction_id autortfm_current_transaction_id() AUTORTFM_NOEXCEPT { return 0; }
 #endif
 
 #if UE_AUTORTFM_ENABLED
 UE_AUTORTFM_API autortfm_result autortfm_commit_transaction() AUTORTFM_NOEXCEPT;
 #else
 UE_AUTORTFM_CRITICAL_INLINE autortfm_result autortfm_commit_transaction() AUTORTFM_NOEXCEPT { return autortfm_aborted_by_language; }
-#endif
-
-#if UE_AUTORTFM_ENABLED
-UE_AUTORTFM_API void autortfm_clear_transaction_status() AUTORTFM_NOEXCEPT;
-#else
-UE_AUTORTFM_CRITICAL_INLINE void autortfm_clear_transaction_status() AUTORTFM_NOEXCEPT {}
-#endif
-
-#if UE_AUTORTFM_ENABLED
-UE_AUTORTFM_API autortfm_status autortfm_get_context_status() AUTORTFM_NOEXCEPT;
-#else
-UE_AUTORTFM_CRITICAL_INLINE autortfm_status autortfm_get_context_status() AUTORTFM_NOEXCEPT { return autortfm_status::autortfm_status_idle; }
 #endif
 
 #if UE_AUTORTFM_ENABLED
@@ -516,6 +495,28 @@ enum class EContextStatus : uint8_t
 	InStaticLocalInitializer = autortfm_status_in_static_local_initializer,
 };
 
+// Returns true if Status represents one of the "aborting" states.
+inline bool IsStatusAborting(EContextStatus Status)
+{
+	switch (Status)
+	{
+		case EContextStatus::AbortedByFailedLockAcquisition:
+		case EContextStatus::AbortedByLanguage:
+		case EContextStatus::AbortedByRequest:
+		case EContextStatus::AbortedByCascadingAbort:
+		case EContextStatus::AbortedByCascadingRetry:
+			return true;
+		case EContextStatus::Idle:
+		case EContextStatus::OnTrack:
+		case EContextStatus::Committing:
+		case EContextStatus::InStaticLocalInitializer:
+			return false;
+	}
+}
+
+// An opaque unique identifier for a transaction.
+using TransactionID = autortfm_transaction_id;
+
 // An enumerator of transactional memory validation levels.
 // Memory validation is used to detect modification by open-code to memory that was written by a
 // transaction. In this situation, aborting the transaction can corrupt memory as the undo will
@@ -607,6 +608,12 @@ UE_AUTORTFM_CRITICAL_INLINE bool IsRetrying() { return autortfm_is_retrying(); }
 UE_AUTORTFM_CRITICAL_INLINE bool IsOnCurrentTransactionStack(void* Ptr)
 {
 	return autortfm_is_on_current_transaction_stack(Ptr);
+}
+
+// Returns an opaque identifier for the current transaction.
+UE_AUTORTFM_CRITICAL_INLINE TransactionID CurrentTransactionID()
+{
+	return autortfm_current_transaction_id();
 }
 
 // Run the functor in a transaction. Memory writes and other side effects get instrumented
@@ -865,6 +872,11 @@ UE_AUTORTFM_CRITICAL_INLINE ReturnType Open(const FunctorType& Functor)
 // (whether we are in open or closed code).
 //
 // Will crash if called outside of a transaction nest.
+//
+// If Close() returns an aborting status (see IsStatusAborting()), then
+// attempting to use the transaction is undefined behaviour. The caller should
+// return to the closed as quickly as possible to avoid the risk of the
+// transaction being used in its rolled-back state.
 template<typename FunctorType> [[nodiscard]] UE_AUTORTFM_CRITICAL_INLINE EContextStatus Close(const FunctorType& Functor)
 {
     return static_cast<EContextStatus>(
@@ -1326,51 +1338,48 @@ namespace ForTheRuntime
 	// Manually create a new transaction from open code and push it as a transaction nest.
 	// Can only be called within an already active parent transaction (EG. this cannot start
 	// a transaction nest itself).
-	UE_AUTORTFM_CRITICAL_INLINE bool StartTransaction()
-	{
-		return autortfm_start_transaction();
-	}
-
+	AUTORTFM_DISABLE UE_AUTORTFM_API void StartTransaction();
+	
 	// Manually commit the top transaction nest, popping it from the execution scope.
 	// Can only be called within an already active parent transaction (EG. this cannot end
 	// a transaction nest itself).
-	UE_AUTORTFM_CRITICAL_INLINE ETransactionResult CommitTransaction()
-	{
-		return static_cast<ETransactionResult>(autortfm_commit_transaction());
-	}
+	AUTORTFM_DISABLE UE_AUTORTFM_API ETransactionResult CommitTransaction();
 
 	// Manually clear the status of a user abort from the top transaction in a nest.
-	UE_AUTORTFM_CRITICAL_INLINE void ClearTransactionStatus()
-	{
-		autortfm_clear_transaction_status();
-	}
+	// Can only be called when the current status is one of the aborting statuses.
+	AUTORTFM_DISABLE UE_AUTORTFM_API void ClearTransactionStatus();
 
-	UE_AUTORTFM_CRITICAL_INLINE EContextStatus GetContextStatus()
-	{
-		return static_cast<EContextStatus>(autortfm_get_context_status());
-	}
+	// Returns the current transaction status.
+	AUTORTFM_DISABLE UE_AUTORTFM_API EContextStatus GetContextStatus();
 
-	UE_AUTORTFM_CRITICAL_INLINE EContextStatus ResetContextStatus()
-	{
-		return static_cast<EContextStatus>(autortfm_get_context_status());
-	}
+	// RollbackTransaction() aborts the current transaction.
+	// If the transaction is scoped, then this is kept on the transaction stack
+	// until we return to the closed. Attempting to use this transaction before
+	// transitioning to the closed is undefined behaviour.
+	// If the transaction is unscoped, then this is popped immediately.
+	// RollbackTransaction() sets the transaction status to AbortedByRequest.
+	AUTORTFM_DISABLE UE_AUTORTFM_API void RollbackTransaction();
 
-	// Ends a transaction while in the open, discarding all effects.
-	// Control flow is unaffected while in the open. 
-	// Sends control to the end of the transaction after leaving the open.
-	UE_AUTORTFM_CRITICAL_INLINE ETransactionResult RollbackTransaction()
-	{
-		return static_cast<ETransactionResult>(autortfm_rollback_transaction());
-	}
+	// CascadingAbortRollbackTransaction() rolls back the current scoped 
+	// transaction, which must be a scoped transaction (i.e. created by
+	// AutoRTFM::Transact() and not by StartTransaction()).
+	// CascadingAbortRollbackTransaction() sets the transaction status to
+	// AbortedByCascadingAbort, which will cause the next open -> closed
+	// transition point to abort all transactions on the transaction nest.
+	// Attempting to use any transactions in the open while unwinding is
+	// undefined behaviour.
+	AUTORTFM_DISABLE UE_AUTORTFM_API void CascadingAbortRollbackTransaction();
 
-	// Ends a transaction nest in the open, discarding all effects. This cascades, 
-	// meaning an abort of a nested transaction will cause all transactions in the
-	// nest to abort. Control flow is unaffected while in the open.
-	// Sends control to the end of the transaction after leaving the open.
-	UE_AUTORTFM_CRITICAL_INLINE ETransactionResult CascadingRollbackTransaction()
-	{
-		return static_cast<ETransactionResult>(autortfm_cascading_rollback_transaction());
-	}
+	// CascadingRetryRollbackTransaction() rolls back the current scoped 
+	// transaction, which must be a scoped transaction (i.e. created by
+	// AutoRTFM::Transact() and not by StartTransaction()).
+	// CascadingRetryRollbackTransaction() sets the transaction status to
+	// AbortedByCascadingRetry, which will cause the next open -> closed
+	// transition point to abort all transactions on the transaction nest,
+	// and then retry the outermost transaction.
+	// Attempting to use any transactions in the open while unwinding is
+	// undefined behaviour.
+	AUTORTFM_DISABLE UE_AUTORTFM_API void CascadingRetryRollbackTransaction();
 
 	// Reserved for future.
 	UE_AUTORTFM_CRITICAL_INLINE void RecordOpenRead(void const*, size_t) {}

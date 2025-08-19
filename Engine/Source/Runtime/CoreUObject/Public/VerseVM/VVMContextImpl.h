@@ -89,22 +89,27 @@ enum class EEnterVMMode
 // A frame which we execute C++ from in the VM
 struct FNativeFrame
 {
-	VFailureContext* FailureContext;
-	VTask* Task;
-	FOp* AwaitPC;
+	VFailureContext* FailureContext = nullptr;
+	VTask* Task = nullptr;
+	FOp* AwaitPC = nullptr;
 
 	VValue EffectToken;
 
-	const VNativeFunction* Callee;
-	const FOp* CallerPC;
-	VFrame* CallerFrame;
-	FNativeFrame* PreviousNativeFrame;
+	const VNativeFunction* Callee = nullptr;
+	const FOp* CallerPC = nullptr;
+	VFrame* CallerFrame = nullptr;
+	FNativeFrame* PreviousNativeFrame = nullptr;
 
 	COREUOBJECT_API ~FNativeFrame();
 
 	COREUOBJECT_API void Start(FRunningContext Context) const;
 	COREUOBJECT_API bool IsCurrent(FRunningContext Context) const;
 	COREUOBJECT_API void CommitIfNoAbort(FRunningContext Context) const;
+
+	// Chases VFailureContext::Parent pointers from FailureContext until
+	// reaching and returning the root VFailureContext.
+	COREUOBJECT_API VFailureContext* RootFailureContext() const;
+
 	template <typename FrameCallback>
 	void WalkTaskFrames(VTask* InTask, FrameCallback Callback) const
 	{

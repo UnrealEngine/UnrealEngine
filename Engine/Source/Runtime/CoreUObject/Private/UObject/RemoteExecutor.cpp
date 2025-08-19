@@ -691,12 +691,14 @@ void AbortTransactionRequiresDependencies(FStringView Description)
 
 void RollbackTransactionRequiresDependencies(FStringView Description)
 {
-	check(!AutoRTFM::IsClosed());
+	AutoRTFM::UnreachableIfClosed();
 
 	GRemoteExecutor.AbortReason = ERemoteExecutorAbortReason::RequiresDependencies;
 	GRemoteExecutor.AbortReasonDescription = Description;
 
+#if UE_AUTORTFM
 	AutoRTFM::ForTheRuntime::RollbackTransaction();
+#endif
 }
 
 void AbortTransactionAndAbandonWork(FStringView Description)

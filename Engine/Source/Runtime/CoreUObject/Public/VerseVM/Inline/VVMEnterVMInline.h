@@ -14,12 +14,11 @@
 namespace Verse
 {
 // The entry point that all `C++` calls into Verse should go through
-// Returns false if a runtime error occured
 //
 // Style note: Try not to split this function out into other calls too much...
 // we want anyone who reads this to easily be able to grasp the logic-flow.
 template <typename TFunctor>
-bool FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
+void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 {
 	V_DIE_UNLESS(!AutoRTFM::IsClosed());
 	FContextImpl* Impl = GetImpl();
@@ -39,19 +38,15 @@ bool FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 		COREUOBJECT_API extern FOpErr StopInterpreterSentry;
 		if (bTopLevel)
 		{
-			// We need to create a 'root' frame as this call into the interpreter could either from the top level or from
-			// some C++ that Verse called into higher up the stack. So, this frame represents that top level C++
+			// We need to create a 'root' frame as this call into the interpreter could either come
+			// from the top level or from some C++ that Verse called into higher up the stack.
+			// So, this frame represents that top level C++
 			VTask* Task = &VTask::New(*this, &StopInterpreterSentry, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
 			VFailureContext* FailureContext = &VFailureContext::New(*this, Task, nullptr, *VFrame::GlobalEmptyFrame.Get(), VValue(), &StopInterpreterSentry);
 			FNativeFrame NewNativeFrame{
 				.FailureContext = FailureContext,
 				.Task = Task,
-				.AwaitPC = nullptr,
-				.EffectToken = VValue::EffectDoneMarker(),
-				.Callee = nullptr,
-				.CallerPC = nullptr,
-				.CallerFrame = nullptr,
-				.PreviousNativeFrame = nullptr};
+				.EffectToken = VValue::EffectDoneMarker()};
 			TGuardValue<FNativeFrame*> NativeFrameGuard(Impl->_NativeFrame, &NewNativeFrame);
 
 			NewNativeFrame.Start(*this);
@@ -60,7 +55,6 @@ bool FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 		}
 		else if (Mode == EEnterVMMode::NewTransaction)
 		{
-			// Push a new transaction onto our frame to match the new AutoRTFM transaction which this enum tells us we've pushed already
 			const FNativeFrame* NativeFrame = GetImpl()->NativeFrame();
 			VFailureContext* NewFailureContext = &VFailureContext::New(*this, NativeFrame->Task, NativeFrame->FailureContext, *VFrame::GlobalEmptyFrame.Get(), VValue(), &StopInterpreterSentry);
 			TGuardValue<VFailureContext*> FailureContextGuard(Impl->_NativeFrame->FailureContext, NewFailureContext);
@@ -95,8 +89,6 @@ bool FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 			Sampler->SetMutatorContext(nullptr);
 		}
 	}
-
-	return AutoRTFM::ForTheRuntime::GetContextStatus() != AutoRTFM::EContextStatus::AbortedByCascadingAbort;
 }
 
 } // namespace Verse

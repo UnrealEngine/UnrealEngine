@@ -33,18 +33,17 @@ public:
 	EContextStatus CallClosedNest(void (*ClosedFunction)(void* Arg), void* Arg);
 
 	void AbortByRequestAndThrow();
-	void AbortByRequestWithoutThrowing();
 
 	// Open API - no throw
 	void StartTransaction(EMemoryValidationLevel MemoryValidationLevel);
 
 	// No throw
-	ETransactionResult RollbackTransaction(EContextStatus NewStatus);
+	void RollbackTransaction(EContextStatus NewStatus);
 
 	ETransactionResult CommitTransaction();
 	[[noreturn]] void AbortTransaction(EContextStatus NewStatus);
 	void ClearTransactionStatus();
-	bool IsAborting() const;
+	inline bool IsAborting() const { return IsStatusAborting(Status); }
 	bool IsTransactional() const;
 	bool IsCommittingOrAborting() const;
 	bool IsRetrying() const;

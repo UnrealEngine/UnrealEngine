@@ -161,18 +161,14 @@ ETransactionResult FContext::CommitTransaction()
 	return Result;
 }
 
-ETransactionResult FContext::RollbackTransaction(EContextStatus NewStatus)
+void FContext::RollbackTransaction(EContextStatus NewStatus)
 {
 	GAutoRTFMMetrics.NumTransactionsAborted++;
 
 	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
-	AUTORTFM_ASSERT(NewStatus == EContextStatus::AbortedByRequest ||	   
-		   NewStatus == EContextStatus::AbortedByCascadingAbort ||
-		   NewStatus == EContextStatus::AbortedByCascadingRetry);
+	AUTORTFM_ASSERT(IsStatusAborting(NewStatus));
 
 	Status = NewStatus;
-
-	ETransactionResult Result = ETransactionResult::AbortedByRequest;
 
 	if (GetNumDeferredTransactions())
 	{
@@ -189,39 +185,16 @@ ETransactionResult FContext::RollbackTransaction(EContextStatus NewStatus)
 		// Non-scoped transactions are ended immediately, but scoped need to get to the end scope before being popped
 		if (!CurrentTransaction->IsScopedTransaction())
 		{
-			Result = ResolveNestedTransaction(CurrentTransaction);
 			PopTransaction();
 		}
 	}
 
-	// If this is a cascading abort, we should reflect that in the returned result.
-	if (Result == ETransactionResult::AbortedByRequest &&
-		(Status == EContextStatus::AbortedByCascadingAbort ||
-		 Status == EContextStatus::AbortedByCascadingRetry))
-	{
-		Result = ETransactionResult::AbortedByCascade;
-	}
-
-	return Result;
 }
 
 void FContext::AbortTransaction(EContextStatus NewStatus)
 {
 	RollbackTransaction(NewStatus);
 	Throw();
-}
-
-bool FContext::IsAborting() const
-{
-	switch (Status)
-	{
-	default:
-		return true;
-	case EContextStatus::OnTrack:
-	case EContextStatus::Idle:
-	case EContextStatus::Committing:
-		return false;
-	}
 }
 
 EContextStatus FContext::CallClosedNest(void (*ClosedFunction)(void* Arg), void* Arg)
@@ -335,17 +308,17 @@ void FContext::ClearTransactionStatus()
 	}
 }
 
-ETransactionResult FContext::ResolveNestedTransaction(FTransaction* NewTransaction)
+ETransactionResult FContext::ResolveNestedTransaction(FTransaction* Transaction)
 {
 	if (Status == EContextStatus::OnTrack)
 	{
-		bool bCommitResult = AttemptToCommitTransaction(NewTransaction);
+		bool bCommitResult = AttemptToCommitTransaction(Transaction);
 		AUTORTFM_ASSERT(bCommitResult);
 		AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
 		return ETransactionResult::Committed;
 	}
 
-	AUTORTFM_ASSERT(NewTransaction->IsDone());
+	AUTORTFM_ASSERT(Transaction->IsDone());
 
 	switch (Status)
 	{
@@ -599,13 +572,21 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 				AUTORTFM_ASSERT(Context.CurrentNest != nullptr);
 				AUTORTFM_ASSERT(Context.CurrentTransaction != nullptr);
 
-				// Cascading aborts should cause all transactions to abort!
 				if (Result == ETransactionResult::AbortedByCascade)
 				{
-					Context.CurrentTransaction->AbortAndThrow();
+					// Cascading aborts continue to abort transactions until reaching
+					// a non-scoped transaction, or abort all transactions if the
+					// transaction stack contains only scoped transactions.
+					if (Context.CurrentTransaction->IsScopedTransaction())
+					{
+						Context.CurrentTransaction->AbortAndThrow(); // note: does not return
+					}
+				}
+				else
+				{
+					Context.ClearTransactionStatus();
 				}
 
-				Context.ClearTransactionStatus();
 				return Result;
 			}
 		private:
@@ -665,24 +646,16 @@ void FContext::AbortByRequestAndThrow()
 {
     AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
 	GAutoRTFMMetrics.NumTransactionsAbortedByRequest++;
-    Status = EContextStatus::AbortedByRequest;
-    GetCurrentTransaction()->AbortAndThrow();
-}
-
-void FContext::AbortByRequestWithoutThrowing()
-{
-	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
-	GAutoRTFMMetrics.NumTransactionsAbortedByRequest++;
-	Status = EContextStatus::AbortedByRequest;
-	GetCurrentTransaction()->AbortWithoutThrowing();
+	RollbackTransaction(EContextStatus::AbortedByRequest);
+	Throw();
 }
 
 void FContext::AbortByLanguageAndThrow()
 {
     AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
 	GAutoRTFMMetrics.NumTransactionsAbortedByLanguage++;
-    Status = EContextStatus::AbortedByLanguage;
-    GetCurrentTransaction()->AbortAndThrow();
+	RollbackTransaction(EContextStatus::AbortedByLanguage);
+	Throw();
 }
 
 void FContext::Reset()

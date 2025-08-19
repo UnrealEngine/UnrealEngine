@@ -2,6 +2,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMContext.h"
+#include "AutoRTFM.h"
 #include "VerseVM/VVMFailureContext.h"
 #include "VerseVM/VVMLog.h"
 #include "VerseVM/VVMStoppedWorld.h"
@@ -53,19 +54,24 @@ FStopRequest FHandshakeContext::RequestStop() const
 
 void FContext::RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FText& ErrorMsg)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 	FVerseExceptionReporter::OnVerseRuntimeError.Broadcast(Diagnostic, ErrorMsg);
 
 	FRunningContext RunningContext(FRunningContextPromise{});
-	if (Verse::FNativeFrame* NativeFrame = RunningContext.GetImpl()->NativeFrame())
+	if (Verse::FNativeFrame* NativeFrame = RunningContext.NativeFrame())
 	{
-		VFailureContext* Failure = NativeFrame->FailureContext;
-		while (Failure->Parent)
-		{
-			Failure = Failure->Parent.Get();
-		}
+		VFailureContext* Failure = NativeFrame->RootFailureContext();
+
+		// Abort all the transactions owned by the VVM.
 		Failure->Fail(RunningContext);
 
-		AutoRTFM::ForTheRuntime::CascadingRollbackTransaction();
+		// Cascade-abort the outer transaction. This immediately rolls back
+		// the transaction, but does not immediately pop it from the AutoRTFM
+		// transaction stack. Once execution reaches the open -> closed
+		// boundary, this transaction is popped and all outer transactions will
+		// be aborted.
+		AutoRTFM::ForTheRuntime::CascadingAbortRollbackTransaction();
 	}
 }
 

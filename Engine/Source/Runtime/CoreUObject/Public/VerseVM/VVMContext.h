@@ -613,26 +613,28 @@ struct FRunningContext : FAccessContext
 	bool IsRuntimeErrorRequested() { return GetImpl()->IsRuntimeErrorRequested(); }
 
 	template <typename TFunctor>
-	bool EnterVM(TFunctor F) { return EnterVM_Internal(EEnterVMMode::Auto, ::MoveTemp(F)); }
+	void EnterVM(TFunctor F) { EnterVM_Internal(EEnterVMMode::Auto, ::MoveTemp(F)); }
 
 	// Creates a new transaction and ensure a new matching failure context is created to match
 	template <typename TFunctor>
-	bool TransactThenEnterVM(TFunctor F)
+	void TransactThenEnterVM(TFunctor F)
 	{
-		bool bResult = false;
 		AutoRTFM::TransactThenOpen([&] {
-			bResult = EnterVM_Internal(EEnterVMMode::NewTransaction, F);
+			EnterVM_Internal(EEnterVMMode::NewTransaction, F);
 		});
-		return bResult;
 	}
+
+	// Called when a native call to C++, via AutoRTFM::Close() returns a status
+	// that is not OnTrack. This function will handle the failure based on the
+	// failure kind.
+	COREUOBJECT_API FOpResult HandleAutoRTFMFailure(AutoRTFM::EContextStatus Status);
 
 private:
 	friend struct FIOContext;
 
 	// The entry point that all `C++` calls into Verse should go through
-	// Returns false if a runtime error occured
 	template <typename TFunctor>
-	bool EnterVM_Internal(EEnterVMMode Mode, TFunctor F);
+	void EnterVM_Internal(EEnterVMMode Mode, TFunctor F);
 
 	FRunningContext(const FIOContext& Other)
 		: FAccessContext(Other.GetImpl(), EIsInHandshake::No)
