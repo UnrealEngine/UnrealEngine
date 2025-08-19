@@ -115,7 +115,7 @@ void SNavigationBar::Construct(const FArguments& InArgs)
 	OnGetComboOptions = InArgs._GetComboOptions;
 	OnCompletePrefix = InArgs._OnCompletePrefix;
 	OnNavigateToPath = InArgs._OnNavigateToPath;
-	OnCanEditPathAsText = InArgs._OnCanEditPathAsText;
+	OnGetEditPathAsText = InArgs._OnGetEditPathAsText;
 	OnPathClicked = InArgs._OnPathClicked;
 	OnGetPathMenuContent = InArgs._GetPathMenuContent;
 
@@ -442,9 +442,9 @@ void SNavigationBar::StartEditingPath()
 	if (BreadcrumbBar->HasCrumbs())
 	{
 		FNavigationCrumb Crumb = BreadcrumbBar->PeekCrumb();
-		if (OnCanEditPathAsText.IsBound() && OnCanEditPathAsText.Execute(Crumb.Path))
+		if (OnGetEditPathAsText.IsBound())
 		{
-			Text = FText::FromString(Crumb.Path);
+			Text = OnGetEditPathAsText.Execute(Crumb.Path);
 		}
 	}
 	EditableText->SetSelectAllTextWhenFocused(true);

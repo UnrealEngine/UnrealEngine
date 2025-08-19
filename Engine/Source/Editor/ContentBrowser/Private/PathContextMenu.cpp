@@ -164,8 +164,7 @@ void FPathContextMenu::MakePathViewContextMenu(UToolMenu* Menu)
 					);
 			}
 
-			// Assume paths with an on-disk representation also have an internal path to copy
-			if (!Context->bNoFolderOnDisk)
+			if (!Context->GetSelectedPackagePaths().IsEmpty())
 			{
 				Section.AddMenuEntry(
 					"CopyPath",

@@ -384,11 +384,8 @@ private:
 	/** Navigate to a location by text identifier. E.g. a virtual path such as /All/Game/MyFolder */
 	void OnNavigateToPath(const FString& Path);
 
-	/** 
-	  * Returns whether the currently shown location should be presented to the user as a string when beginning to edit the path, 
-	  * Otherwise the text box will be initially empty.
-	  */
-	bool OnCanEditPathAsText(const FString& Text) const;
+	/** Returns how the currently shown location should be presented to the user as text when beginning to edit the path */
+	FText OnGetEditPathAsText(const FString& Text) const;
 	
 	/** Returns a list of valid paths starting with Prefix which can be navigated to with OnNavigateToPath */
 	TArray<FNavigationBarComboOption> OnCompletePathPrefix(const FString& Prefix) const;

@@ -997,7 +997,7 @@ TSharedRef<SWidget> SContentBrowser::CreateAssetView(const FContentBrowserConfig
 						.GetComboOptions(this, &SContentBrowser::GetRecentPaths)
 						.OnNavigateToPath(this, &SContentBrowser::OnNavigateToPath)
 						.OnCompletePrefix(this, &SContentBrowser::OnCompletePathPrefix)
-						.OnCanEditPathAsText(this, &SContentBrowser::OnCanEditPathAsText)
+						.OnGetEditPathAsText(this, &SContentBrowser::OnGetEditPathAsText)
 						.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserPath")));
 	}
 
@@ -2622,15 +2622,19 @@ void SContentBrowser::OnPathMenuItemClicked(FString ClickedPath)
 	OnPathClicked(ClickedPath);
 }
 
-bool SContentBrowser::OnCanEditPathAsText(const FString& Text) const
+FText SContentBrowser::OnGetEditPathAsText(const FString& Path) const
 {
 	const FAssetViewContentSources& ContentSources = LegacyContentSourceWidgets->AssetViewPtr->GetContentSources();
 	if (ContentSources.HasCollections())
 	{
 		// Do not present collections as text because their names are not very user friendly right now.
-		return false;
+		return FText::GetEmpty();
 	}
-	return true;
+	else if (ContentSources.HasVirtualPaths())
+	{
+		return ContentBrowserUtils::GetUserFacingPathFromVirtualPath(FName(Path));
+	}
+	return FText::GetEmpty();
 }
 
 TArray<FNavigationBarComboOption> SContentBrowser::OnCompletePathPrefix(const FString& Prefix) const
@@ -3726,7 +3730,7 @@ TSharedRef<SWidget> SContentBrowser::CreateLegacyAssetViewWidgets()
 					.GetComboOptions(this, &SContentBrowser::GetRecentPaths)
 					.OnNavigateToPath(this, &SContentBrowser::OnNavigateToPath)
 					.OnCompletePrefix(this, &SContentBrowser::OnCompletePathPrefix)
-					.OnCanEditPathAsText(this, &SContentBrowser::OnCanEditPathAsText)
+					.OnGetEditPathAsText(this, &SContentBrowser::OnGetEditPathAsText)
 					.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserPath")))
 				]
 
@@ -5034,14 +5038,14 @@ TSharedPtr<SWidget> SContentBrowser::GetItemContextMenu(TArrayView<const FConten
 			if (SelectedFolder.Legacy_TryGetPackagePath(PackagePath))
 			{
 				SelectedPackagePaths.Add(PackagePath.ToString());
+			}
 
-				if (!bPhysicalPathExists)
+			if (!bPhysicalPathExists)
+			{
+				FString PhysicalPath;
+				if (SelectedFolder.GetItemPhysicalPath(PhysicalPath) && FPaths::DirectoryExists(PhysicalPath))
 				{
-					FString PhysicalPath;
-					if (SelectedFolder.GetItemPhysicalPath(PhysicalPath) && FPaths::DirectoryExists(PhysicalPath))
-					{
-						bPhysicalPathExists = true;
-					}
+					bPhysicalPathExists = true;
 				}
 			}
 		}
@@ -5066,7 +5070,6 @@ TSharedPtr<SWidget> SContentBrowser::GetItemContextMenu(TArrayView<const FConten
 
 		if (SelectedPackagePaths.Num() == 0)
 		{
-			Context->bNoFolderOnDisk = true;
 			Context->bCanBeModified = false;
 		}
 

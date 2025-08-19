@@ -110,8 +110,8 @@ private:
 
 	
 	// --- Navigation Bar Behavior ---
-	/** Whether the navigation bar can be edited */
-	bool OnCanEditPathAsText(const FString& Text) const;
+	/** Returns how the currently shown location should be presented to the user as text when beginning to edit the path */
+	FText OnGetEditPathAsText(const FString& Path) const;
 
 	/** Respond to edited text from the navigation bar */
 	void OnPathTextEdited(const FString& NewPath);

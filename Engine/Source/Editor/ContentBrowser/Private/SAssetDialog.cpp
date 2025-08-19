@@ -275,7 +275,7 @@ void SAssetDialog::Construct(const FArguments& InArgs, const FSharedAssetDialogC
 					SAssignNew(NavigationBar, SNavigationBar)
 					.OnPathClicked(this, &SAssetDialog::SetCurrentlySelectedPath, EContentBrowserPathType::Virtual)
 					.OnNavigateToPath(this, &SAssetDialog::OnPathTextEdited)
-					.OnCanEditPathAsText(this, &SAssetDialog::OnCanEditPathAsText)
+					.OnGetEditPathAsText(this, &SAssetDialog::OnGetEditPathAsText)
 					.OnCompletePrefix(this, &SAssetDialog::OnCompletePathPrefix)
 					.GetPathMenuContent(this, &SAssetDialog::OnGetCrumbDelimiterContent)
 					.GetComboOptions(this, &SAssetDialog::GetRecentPaths)
@@ -1018,14 +1018,18 @@ FText SAssetDialog::GetNameErrorLabelText() const
 	return FText::GetEmpty();
 }
 
-bool SAssetDialog::OnCanEditPathAsText(const FString& Text) const
+FText SAssetDialog::OnGetEditPathAsText(const FString& Path) const
 {
 	const FAssetViewContentSources& ContentSources = AssetPicker->GetAssetView()->GetContentSources();
 	if (ContentSources.HasCollections())
 	{
-		return false;
+		return FText::GetEmpty();
 	}
-	return true;
+	else if (ContentSources.HasVirtualPaths())
+	{
+		return ContentBrowserUtils::GetUserFacingPathFromVirtualPath(FName(Path));
+	}
+	return FText::GetEmpty();
 }
 
 void SAssetDialog::OnPathTextEdited(const FString& NewPath)

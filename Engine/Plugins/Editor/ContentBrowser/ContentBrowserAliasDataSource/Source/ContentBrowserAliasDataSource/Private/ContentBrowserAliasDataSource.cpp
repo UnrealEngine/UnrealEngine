@@ -907,7 +907,7 @@ bool UContentBrowserAliasDataSource::GetItemAttributes(const FContentBrowserItem
 
 bool UContentBrowserAliasDataSource::GetItemPhysicalPath(const FContentBrowserItemData& InItem, FString& OutDiskPath)
 {
-	if (InItem.GetItemType() == EContentBrowserItemFlags::Category_Asset)
+	if (InItem.GetItemType() == EContentBrowserItemFlags::Type_File)
 	{
 		return ContentBrowserAssetData::GetItemPhysicalPath(this, InItem, OutDiskPath);
 	}
@@ -1022,17 +1022,29 @@ bool UContentBrowserAliasDataSource::BulkPrivatizeItems(TArrayView<const FConten
 
 bool UContentBrowserAliasDataSource::AppendItemReference(const FContentBrowserItemData& InItem, FString& InOutStr)
 {
-	return ContentBrowserAssetData::AppendItemReference(AssetRegistry, this, InItem, InOutStr);
+	if (InItem.GetItemType() == EContentBrowserItemFlags::Type_File)
+	{
+		return ContentBrowserAssetData::AppendItemReference(AssetRegistry, this, InItem, InOutStr);
+	}
+	return false;
 }
 
 bool UContentBrowserAliasDataSource::AppendItemObjectPath(const FContentBrowserItemData& InItem, FString& InOutStr)
 {
-	return ContentBrowserAssetData::AppendItemObjectPath(AssetRegistry, this, InItem, InOutStr);
+	if (InItem.GetItemType() == EContentBrowserItemFlags::Type_File)
+	{
+		return ContentBrowserAssetData::AppendItemObjectPath(AssetRegistry, this, InItem, InOutStr);
+	}
+	return false;
 }
 
 bool UContentBrowserAliasDataSource::AppendItemPackageName(const FContentBrowserItemData& InItem, FString& InOutStr)
 {
-	return ContentBrowserAssetData::AppendItemPackageName(AssetRegistry, this, InItem, InOutStr);
+	if (InItem.GetItemType() == EContentBrowserItemFlags::Type_File)
+	{
+		return ContentBrowserAssetData::AppendItemPackageName(AssetRegistry, this, InItem, InOutStr);
+	}
+	return false;
 }
 
 bool UContentBrowserAliasDataSource::UpdateThumbnail(const FContentBrowserItemData& InItem, FAssetThumbnail& InThumbnail)
@@ -1062,11 +1074,6 @@ bool UContentBrowserAliasDataSource::CanModifyItemAssetAccessSpecifier(const FCo
 
 bool UContentBrowserAliasDataSource::Legacy_TryGetPackagePath(const FContentBrowserItemData& InItem, FName& OutPackagePath)
 {
-	if (TSharedPtr<const FContentBrowserAssetFolderItemDataPayload> FolderPayload = ContentBrowserAssetData::GetAssetFolderItemPayload(this, InItem))
-	{
-		OutPackagePath = FolderPayload->GetInternalPath();
-		return true;
-	}
 	return false;
 }
 
@@ -1082,8 +1089,7 @@ bool UContentBrowserAliasDataSource::Legacy_TryGetAssetData(const FContentBrowse
 
 bool UContentBrowserAliasDataSource::Legacy_TryConvertPackagePathToVirtualPath(const FName InPackagePath, FName& OutPath)
 {
-	return PathTree.PathExists(InPackagePath) // Ignore unknown content paths
-		&& TryConvertInternalPathToVirtual(InPackagePath, OutPath);
+	return false;
 }
 
 bool UContentBrowserAliasDataSource::Legacy_TryConvertAssetDataToVirtualPath(const FAssetData& InAssetData, const bool InUseFolderPaths, FName& OutPath)

@@ -212,6 +212,9 @@ namespace ContentBrowserUtils
 	/** Finds the child paths that are children of the supplied path, while obeying the supplied filters. */
 	TArray<FString> GetChildPathsFromUserProvidedPath(FStringView RequestedPathView, EContentBrowserItemCategoryFilter ItemCategoryFilter, EContentBrowserItemAttributeFilter ItemAttributeFilter, const FName& ConfigInstanceName, const SPathView& PathViewForFiltering);
 
+	/** Gets the actual path the user should edit when they start editing a virtual path in the navigation bar */
+	FText GetUserFacingPathFromVirtualPath(FName VirtualPath);
+
 	FString FormatCollectionCrumbData(const ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection);
 	
 	/** Updates a navigation bar based on the current state of an asset view and path view */

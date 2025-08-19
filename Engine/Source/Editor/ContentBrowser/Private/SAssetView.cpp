@@ -3754,13 +3754,14 @@ void SAssetView::ExecuteCopy(EAssetViewCopyType InCopyType) const
 
 void SAssetView::ExecuteCopyFolders(const TArray<FContentBrowserItem>& InSelectedFolders, FString& OutClipboardText) const
 {
-	if (InSelectedFolders.Num() > 0)
+	const FString FolderReferencesText = ContentBrowserUtils::GetFolderReferencesText(InSelectedFolders);
+	if (!FolderReferencesText.IsEmpty())
 	{
 		if (!OutClipboardText.IsEmpty())
 		{
 			OutClipboardText += LINE_TERMINATOR;
 		}
-		OutClipboardText += ContentBrowserUtils::GetFolderReferencesText(InSelectedFolders);
+		OutClipboardText += FolderReferencesText;
 	}
 }
 

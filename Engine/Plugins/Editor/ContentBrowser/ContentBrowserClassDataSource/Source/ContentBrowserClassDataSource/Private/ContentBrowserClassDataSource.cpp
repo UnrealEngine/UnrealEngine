@@ -596,11 +596,6 @@ bool UContentBrowserClassDataSource::TryGetCollectionId(const FContentBrowserIte
 
 bool UContentBrowserClassDataSource::Legacy_TryGetPackagePath(const FContentBrowserItemData& InItem, FName& OutPackagePath)
 {
-	if (TSharedPtr<const FContentBrowserClassFolderItemDataPayload> FolderPayload = GetClassFolderItemPayload(InItem))
-	{
-		OutPackagePath = FolderPayload->GetInternalPath();
-		return true;
-	}
 	return false;
 }
 
@@ -616,8 +611,7 @@ bool UContentBrowserClassDataSource::Legacy_TryGetAssetData(const FContentBrowse
 
 bool UContentBrowserClassDataSource::Legacy_TryConvertPackagePathToVirtualPath(const FName InPackagePath, FName& OutPath)
 {
-	return IsKnownClassPath(InPackagePath) // Ignore non-class paths
-		&& TryConvertInternalPathToVirtual(InPackagePath, OutPath);
+	return false;
 }
 
 bool UContentBrowserClassDataSource::Legacy_TryConvertAssetDataToVirtualPath(const FAssetData& InAssetData, const bool InUseFolderPaths, FName& OutPath)

@@ -4,6 +4,7 @@
 #include "ContentBrowserUtils.h"
 
 #include "Algo/MinElement.h"
+#include "Algo/NoneOf.h"
 #include "Algo/Unique.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
@@ -479,10 +480,15 @@ FString ContentBrowserUtils::GetFolderReferencesText(const TArray<FContentBrowse
 	{
 		if (ensure(Item.IsFolder()))
 		{
-			FName InternalPath = Item.GetInternalPath();
-			if (!InternalPath.IsNone())
+			FName PackagePath;
+			if (Item.Legacy_TryGetPackagePath(PackagePath))
 			{
-				Result << InternalPath << LINE_TERMINATOR;
+				if (Result.Len() > 0)
+				{
+					Result << LINE_TERMINATOR;
+				}
+
+				Result << PackagePath;
 			}
 		}
 	}
@@ -1367,7 +1373,13 @@ TArray<FString> ContentBrowserUtils::GetChildPathsFromUserProvidedPath(FStringVi
 	UContentBrowserDataSubsystem* const ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
 
 	TArray<FContentBrowserItem> Items;
-	EContentBrowserPathType PathType = EContentBrowserPathType::None;
+	enum class EUserProvidedPathType
+	{
+		None,
+		VirtualPath,
+		PackagePath,
+		VersePath,
+	} PathType = EUserProvidedPathType::None;
 	{
 		FName RequestedPath(RequestedPathView);
 
@@ -1376,7 +1388,7 @@ TArray<FString> ContentBrowserUtils::GetChildPathsFromUserProvidedPath(FStringVi
 		if (Item.IsValid())
 		{
 			Items.Add(MoveTemp(Item));
-			PathType = EContentBrowserPathType::Virtual;
+			PathType = EUserProvidedPathType::VirtualPath;
 		}
 		else
 		{
@@ -1385,7 +1397,8 @@ TArray<FString> ContentBrowserUtils::GetChildPathsFromUserProvidedPath(FStringVi
 
 			if (!Items.IsEmpty())
 			{
-				PathType = EContentBrowserPathType::Internal;
+				// At the time of authoring the only possible option that GetItemsAtUserProvidedPath could have parsed is a package path.
+				PathType = EUserProvidedPathType::PackagePath;
 			}
 			else // Lastly, it could be a Verse path.
 			{
@@ -1398,7 +1411,7 @@ TArray<FString> ContentBrowserUtils::GetChildPathsFromUserProvidedPath(FStringVi
 
 				if (VersePath.IsValid())
 				{
-					IPluginManager::Get().EnumerateVersePathMountPoints(VersePath, [ContentBrowserData, &Items](FStringView MountedAssetPath, FStringView LeafPath)
+					IPluginManager::Get().EnumerateVersePathMountPoints(VersePath, [ContentBrowserData, &Items, &PathType](FStringView MountedAssetPath, FStringView LeafPath)
 					{
 						FNameBuilder NameBuilder;
 						NameBuilder.Append(MountedAssetPath);
@@ -1420,6 +1433,7 @@ TArray<FString> ContentBrowserUtils::GetChildPathsFromUserProvidedPath(FStringVi
 							if (Item.IsValid())
 							{
 								Items.Add(MoveTemp(Item));
+								PathType = EUserProvidedPathType::VersePath;
 							}
 						}
 						return true;
@@ -1486,26 +1500,46 @@ TArray<FString> ContentBrowserUtils::GetChildPathsFromUserProvidedPath(FStringVi
 				continue;
 			}
 
-			// Get the subitem path matching the requested path format.
-			const FName Path = PathType == EContentBrowserPathType::Virtual ? SubItem.GetVirtualPath() : SubItem.GetInternalPath();
-			const FNameBuilder PathBuilder(Path);
-
-			FStringView PathView;
+			FNameBuilder PathBuilder;
 			UE::Core::FVersePath VersePath;
-			if (PathType == EContentBrowserPathType::None)
+			FStringView PathView;
+
+			// Get the subitem path matching the requested path format.
+			switch (PathType)
 			{
-				// If not a virtual or internal path, it must be a Verse path.
-				// At the time of authoring the only possible option that GetItemsAtUserProvidedPath could have parsed is a package path.
-				VersePath = FPackageName::LongPackagePathToVersePath(PathBuilder);
-				if (!VersePath.IsValid())
+			case EUserProvidedPathType::VirtualPath:
+				SubItem.GetVirtualPath().AppendString(PathBuilder);
+				PathView = PathBuilder;
+				break;
+			case EUserProvidedPathType::PackagePath:
+			{
+				FName PackagePath;
+				if (SubItem.Legacy_TryGetPackagePath(PackagePath))
 				{
-					continue;
+					PackagePath.AppendString(PathBuilder);
+					PathView = PathBuilder;
+					break;
 				}
-				PathView = VersePath.AsStringView();
+				continue;
 			}
-			else
+			case EUserProvidedPathType::VersePath:
 			{
-				PathView = PathBuilder.ToView();
+				FName PackagePath;
+				if (SubItem.Legacy_TryGetPackagePath(PackagePath))
+				{
+					PackagePath.AppendString(PathBuilder);
+					VersePath = FPackageName::LongPackagePathToVersePath(PathBuilder);
+					if (VersePath.IsValid())
+					{
+						PathView = VersePath.AsStringView();
+						break;
+					}
+				}
+				continue;
+			}
+			default:
+				checkNoEntry();
+				break;
 			}
 
 			// Verify that the new path is indeed syntactically a subpath.
@@ -1522,6 +1556,93 @@ TArray<FString> ContentBrowserUtils::GetChildPathsFromUserProvidedPath(FStringVi
 	Results.SetNum(Algo::Unique(Results));
 
 	return Results;
+}
+
+namespace ContentBrowserUtils
+{
+	static bool bEditNavigationBarPathAsVirtualPath = false;
+	static FAutoConsoleVariableRef CVarShowContentSourcesBar(
+		TEXT("ContentBrowser.UI.EditNavigationBarPathAsVirtualPath"),
+		bEditNavigationBarPathAsVirtualPath,
+		TEXT("When editing text in the navigation bar, edit the text as the virtual path if set, otherwise edit it as its native representation if available, such as a package path."));
+}
+
+FText ContentBrowserUtils::GetUserFacingPathFromVirtualPath(FName VirtualPath)
+{
+	UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
+	FContentBrowserItem Item = ContentBrowserData->GetItemAtPath(VirtualPath, EContentBrowserItemTypeFilter::IncludeFolders);
+	if (Item.IsValid())
+	{
+		if (!bEditNavigationBarPathAsVirtualPath)
+		{
+			FName PackagePath;
+			if (Item.Legacy_TryGetPackagePath(PackagePath))
+			{
+				if (IAssetTools::Get().ShowingContentVersePath())
+				{
+					// Check to see if the mount point maps to a unique Verse path and return that.
+					FNameBuilder PackagePathBuilder(PackagePath);
+					FStringView PackagePathView(PackagePathBuilder);
+
+					// If the mount point is invalid, we can't create a Verse path from it.
+					bool bHadClassesPrefix = false;
+					const FStringView MountPointName = FPathViews::GetMountPointNameFromPath(PackagePathView, &bHadClassesPrefix);
+					if (!MountPointName.IsEmpty() && !bHadClassesPrefix)
+					{
+						IPluginManager& PluginManager = IPluginManager::Get();
+
+						// If the package path isn't mounted under a plugin, the package path doesn't have a Verse path.
+						TSharedPtr<IPlugin> Plugin = PluginManager.FindPlugin(MountPointName);
+						if (Plugin)
+						{
+							// If the plugin doesn't have a root Verse path, the package path doesn't have a Verse path.
+							UE::Core::FVersePath PluginVersePath;
+							if (UE::Core::FVersePath::TryMake(PluginVersePath, Plugin->GetVersePath()))
+							{
+								// Make sure there are no other plugins with the same Verse path.
+								if (Algo::NoneOf(PluginManager.GetEnabledPluginsWithContent(), [&Plugin, &PluginVersePath](const TSharedPtr<IPlugin>& OtherPlugin)
+								{
+									if (Plugin == OtherPlugin)
+									{
+										return false;
+									}
+
+									UE::Core::FVersePath OtherPluginVersePath;
+									if (!UE::Core::FVersePath::TryMake(OtherPluginVersePath, OtherPlugin->GetVersePath()))
+									{
+										return false;
+									}
+
+									return PluginVersePath == OtherPluginVersePath;
+								}))
+								{
+									const int32 CharCount = MountPointName.Len() + 1;
+
+									// If the package path is the mount point, return the mount point's Verse path.
+									if (PackagePathView.Len() == CharCount)
+									{
+										return MoveTemp(PluginVersePath).AsText();
+									}
+
+									// Otherwise append the leaf path.
+									UE::Core::FVersePath VersePath;
+									if (UE::Core::FVersePath::TryMake(VersePath, FPaths::Combine(PluginVersePath.AsStringView(), PackagePathView.RightChop(CharCount))))
+									{
+										return MoveTemp(VersePath).AsText();
+									}
+								}
+							}
+						}
+					}
+				}
+
+				// If not showing Verse paths, or the Verse path is not unique, prefer the package path.
+				return FText::FromName(PackagePath);
+			}
+		}
+		return FText::FromName(VirtualPath);
+	}
+	return FText::GetEmpty();
 }
 
 FString ContentBrowserUtils::FormatCollectionCrumbData(const ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection)
