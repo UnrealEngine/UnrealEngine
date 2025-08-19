@@ -4,6 +4,8 @@
 #include "Rig/IKRigDataTypes.h"
 #include "Rig/IKRigSkeleton.h"
 
+#include "Algo/Accumulate.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRigStretchLimb)
 
 #define LOCTEXT_NAMESPACE "IKRigStretchLimb"
@@ -28,11 +30,11 @@ void FIKRigStretchLimbSolver::Initialize(const FIKRigSkeleton& InIKRigSkeleton)
 
 	// populate limb indices
 	BoneIndices = {EndBoneIndex};
-	int32 BoneIndex = InIKRigSkeleton.GetParentIndex(EndBoneIndex);
-	while (BoneIndex != INDEX_NONE && BoneIndex >= StartBoneIndex)
+	int32 CurrentBoneIndex = InIKRigSkeleton.GetParentIndex(EndBoneIndex);
+	while (CurrentBoneIndex != INDEX_NONE && CurrentBoneIndex >= StartBoneIndex)
 	{
-		BoneIndices.Add(BoneIndex);
-		BoneIndex = InIKRigSkeleton.GetParentIndex(BoneIndex);
+		BoneIndices.Add(CurrentBoneIndex);
+		CurrentBoneIndex = InIKRigSkeleton.GetParentIndex(CurrentBoneIndex);
 	};
 
 	// limb must have at least two joints
@@ -56,6 +58,23 @@ void FIKRigStretchLimbSolver::Initialize(const FIKRigSkeleton& InIKRigSkeleton)
 		ChildrenToUpdate.Add(ChildBoneIndex);
 	}
 
+	// initialize storage for bone positions prior to any translational offset
+	BonePositionsPreOffset.Init(FVector::ZeroVector, BoneIndices.Num());
+
+	// initialize pole vector params
+	PoleVectorParams.Reset(BoneIndices.Num());
+	const FVector Start = InIKRigSkeleton.RefPoseGlobal[StartBoneIndex].GetTranslation();
+	const FVector End = InIKRigSkeleton.RefPoseGlobal[EndBoneIndex].GetTranslation();
+	const FVector PoleVector = End - Start;
+	InitialPoleVectorLenSq = FMath::Max(UE_DOUBLE_KINDA_SMALL_NUMBER,PoleVector.SizeSquared());
+	for (const int32 BoneIndex : BoneIndices)
+	{
+		const FVector BonePosition = InIKRigSkeleton.RefPoseGlobal[BoneIndex].GetTranslation();
+		const FVector StartToBone = BonePosition - Start;
+		double T = FVector::DotProduct(StartToBone, PoleVector) / InitialPoleVectorLenSq;
+		PoleVectorParams.Add(T);
+	}
+
 	bIsInitialized = true;
 }
 
@@ -64,12 +83,6 @@ void FIKRigStretchLimbSolver::Solve(FIKRigSkeleton& InIKRigSkeleton, const FIKRi
 	if (!bIsInitialized)
 	{
 		return; // can't solve until initialized successfully
-	}
-
-	if (Settings.StretchMode == EStretchLimbStretchMode::None &&
-		Settings.RotationMode == EStretchLimbRotationMode::None)
-	{
-		return; // nothing to do
 	}
 
 	// get the goal
@@ -81,32 +94,38 @@ void FIKRigStretchLimbSolver::Solve(FIKRigSkeleton& InIKRigSkeleton, const FIKRi
 		return;
 	}
 
+	// update rest lengths with incoming animation
+	UpdateRestLengths(InIKRigSkeleton);
+
 	// orient the chain bones
-	OrientChain(InIKRigSkeleton, Goal->FinalBlendedPosition);
+	AimChainAtGoal(InIKRigSkeleton, Goal->FinalBlendedPosition);
+
+	// record chain positions prior to translational offsets
+	StoreBonePositions(InIKRigSkeleton);
 	
-	// translate the chain bones
-	TranslateChain(InIKRigSkeleton, Goal->FinalBlendedPosition);
+	// translate the bones parallel to the pole vector
+	SquashOrStretchChainParallel(InIKRigSkeleton, Goal->FinalBlendedPosition);
+
+	// translate the bones perpendicular to the pole vector
+	SquashChainPerpendicular(InIKRigSkeleton);
+
+	// solve distance constraints
+	RunFABRIK(InIKRigSkeleton, Goal->FinalBlendedPosition);
+
+	// allow final stretching to hit goal
+	StretchChainFinal(InIKRigSkeleton, Goal->FinalBlendedPosition);
+
+	// done moving bones, update their orientations
+	UpdateBoneOrientations(InIKRigSkeleton);
 
 	// orient end bone to goal
-	FTransform& EndBoneGlobal = InIKRigSkeleton.CurrentPoseGlobal[BoneIndices.Last()];
-	FQuat EndBoneGlobalRotation = FQuat::FastLerp(EndBoneGlobal.GetRotation(), Goal->FinalBlendedRotation, Settings.RotateEndBoneWithGoal);
-	EndBoneGlobalRotation = EndBoneGlobalRotation.GetNormalized();
-	EndBoneGlobal.SetRotation(EndBoneGlobalRotation);
+	RotateEndBoneWithGoal(InIKRigSkeleton, Goal);
 
-	// update chain local transforms
-	for (const int32 BoneIndex : BoneIndices)
-	{
-		InIKRigSkeleton.UpdateLocalTransformFromGlobal(BoneIndex);
-	}
-
-	// propagate to children
-	for (const int32 ChildIndex: ChildrenToUpdate)
-	{
-		InIKRigSkeleton.UpdateGlobalTransformFromLocal(ChildIndex);
-	}
+	// update all the children bones not in the chain
+	UpdateFKChildren(InIKRigSkeleton);
 }
 
-void FIKRigStretchLimbSolver::OrientChain(
+void FIKRigStretchLimbSolver::AimChainAtGoal(
 	FIKRigSkeleton& InIKRigSkeleton,
 	const FVector& GoalLocation) const
 {
@@ -136,123 +155,186 @@ void FIKRigStretchLimbSolver::OrientChain(
 	}
 }
 
-void FIKRigStretchLimbSolver::TranslateChain(
+void FIKRigStretchLimbSolver::SquashOrStretchChainParallel(
 	FIKRigSkeleton& InIKRigSkeleton,
 	const FVector& GoalLocation) const
 {
-	if (Settings.StretchMode == EStretchLimbStretchMode::None)
-	{
-		return; // skip adjusting translations
-	}
-
-	// calc:
-	// 1. Current Chain Vector: start to end
-	// 2. New Chain Vector: start to goal
+	// calc current and new pole vector (based on goal)
 	const FVector& ChainStart = InIKRigSkeleton.CurrentPoseGlobal[BoneIndices[0]].GetLocation();
 	const FVector& ChainEnd = InIKRigSkeleton.CurrentPoseGlobal[BoneIndices.Last()].GetLocation();
-	const FVector CurrentChainVector = ChainEnd - ChainStart;
-	const FVector NewChainVector = GoalLocation - ChainStart;
+	const FVector CurrentPoleVector = ChainEnd - ChainStart;
 
-	// calculate length of the chain
-	double ChainLength = 0.0f;
-	switch (Settings.LengthType)
+	// clamp goal to percent distance along chain (optionally prevents overextension)
+	FVector ClampedGoal = GoalLocation;
+	if (Settings.bEnableStretching)
 	{
-	case EStretchLimbLengthType::AlongBones:
-		{
-			// iterate from tip to first child of root
-			for (int32 BoneIndex = BoneIndices.Num() - 1; BoneIndex >= 1; --BoneIndex)
-			{
-				const FVector& BonePosition = InIKRigSkeleton.CurrentPoseGlobal[BoneIndices[BoneIndex]].GetLocation();
-				const FVector& ParentPosition = InIKRigSkeleton.CurrentPoseGlobal[BoneIndices[BoneIndex-1]].GetLocation();
-				ChainLength += (ParentPosition - BonePosition).Length();
-			}
-			break;
-		}
-	case EStretchLimbLengthType::StraightLine:
-		{
-			ChainLength = CurrentChainVector.Length();
-			break;
-		}
-	default:
-		ensureMsgf(false, TEXT("Unknown chain length type."));
-		return;
+		const FVector UnclampedPoleVector = GoalLocation - ChainStart;
+		const FVector ClampedPoleVector = UnclampedPoleVector.GetClampedToMaxSize(TotalRestLength * Settings.StretchStartPercent);
+		ClampedGoal = ChainStart + ClampedPoleVector;
 	}
 
-	// compare lenghth of the chain in its current configuration with the length it would need to reach goal
-	const double NewChainLength = NewChainVector.Size();
-	if (FMath::IsNearlyEqual(ChainLength, NewChainLength))
+	// new pole vector is from chain origin to clamped goal location
+	const FVector NewPoleVector = ClampedGoal - ChainStart;
+
+	// squash/stretch chain in it's input pose to reach goal
+	ApplyParallelOffsetToChain(InIKRigSkeleton, ChainStart, NewPoleVector, CurrentPoleVector);
+}
+
+void FIKRigStretchLimbSolver::ApplyParallelOffsetToChain(
+	FIKRigSkeleton& InIKRigSkeleton,
+	const FVector& ChainStart,
+	const FVector& InNewPoleVector,
+	const FVector& CurrentPoleVector) const
+{
+	// compare length of the chain in its current configuration with the length it would need to reach goal
+	const double NewChainLength = InNewPoleVector.Size();
+	const double CurrentChainLength = CurrentPoleVector.Size();
+	if (FMath::IsNearlyEqual(CurrentChainLength, NewChainLength))
 	{
 		return; // nothing to squash or stretch
 	}
 
-	if (Settings.StretchMode != EStretchLimbStretchMode::SquashAndStretch)
+	for (int32 ChainIndex = 1; ChainIndex < BoneIndices.Num(); ++ChainIndex)
 	{
-		if (ChainLength > NewChainLength && Settings.StretchMode == EStretchLimbStretchMode::StretchOnly)
-		{
-			return; // chain needs to squash, but we only want to stretch
-		}
+		FTransform& BoneGlobalTransform = InIKRigSkeleton.CurrentPoseGlobal[BoneIndices[ChainIndex]];
+		const FVector CurrentProjOnPoleVector = ChainStart + CurrentPoleVector * PoleVectorParams[ChainIndex];
+		const FVector CurrentProjToBone = BoneGlobalTransform.GetLocation() - CurrentProjOnPoleVector;
+		const FVector NewProjOnPoleVector = ChainStart + InNewPoleVector * PoleVectorParams[ChainIndex];
+		BoneGlobalTransform.SetLocation(NewProjOnPoleVector + CurrentProjToBone);
+	}
+}
 
-		if (ChainLength < NewChainLength && Settings.StretchMode == EStretchLimbStretchMode::SquashOnly)
-		{
-			return; // chain needs to stretch, but we only want to squash
-		}
+void FIKRigStretchLimbSolver::SquashChainPerpendicular(FIKRigSkeleton& InIKRigSkeleton)
+{
+	if (BoneIndices.Num() < 3)
+	{
+		return;
+	}
+	
+	// calc pole vector
+	const FVector& ChainStart = InIKRigSkeleton.CurrentPoseGlobal[BoneIndices[0]].GetLocation();
+	const FVector& ChainEnd = InIKRigSkeleton.CurrentPoseGlobal[BoneIndices.Last()].GetLocation();
+	const FVector PoleVector = ChainEnd - ChainStart;
+	const double NewPoleVectorLenSq = FMath::Max(1.e-2,PoleVector.SizeSquared());
+	if (NewPoleVectorLenSq >= InitialPoleVectorLenSq)
+	{
+		return; // limb is stretched
+	}
+	const FVector PoleNorm = PoleVector.GetSafeNormal();
+
+	// calc bending directions for each bone (skipping start/end)
+	TArray<FVector> SquashDirections;
+	SquashDirections.Init(FVector::UpVector, BoneIndices.Num());
+	for (int32 ChainIndex = 1; ChainIndex < BoneIndices.Num() - 1 ; ++ChainIndex)
+	{
+		const int32 BoneIndex = BoneIndices[ChainIndex];
+		const FVector& BonePosition = InIKRigSkeleton.CurrentPoseGlobal[BoneIndex].GetLocation();
+		const FVector StartToBone = BonePosition - ChainStart;
+
+		// signed distance along the line direction
+		const double T = FVector::DotProduct(StartToBone, PoleNorm);
+
+		// closest point on the pole vector
+		const FVector& ClosestPoint = ChainStart + T * PoleNorm;
+		const FVector BendDirection = (BonePosition - ClosestPoint).GetSafeNormal();
+		SquashDirections[ChainIndex] = BendDirection;
 	}
 
-	// record chain positions prior to translational offset
-	TArray<FVector> BonePositionsPreOffset;
-	for (const int32 BoneIndex : BoneIndices)
+	// push bones along squash directions
+	const double SquashRatio = 1.0 - NewPoleVectorLenSq / InitialPoleVectorLenSq;
+	for (int32 ChainIndex = 1; ChainIndex < BoneIndices.Num() - 1 ; ++ChainIndex)
 	{
-		BonePositionsPreOffset.Add(InIKRigSkeleton.CurrentPoseGlobal[BoneIndex].GetLocation());
+		auto SmoothTriangleFalloff = [](double InT) -> double
+		{
+			InT = FMath::Clamp(InT, 0.0f, 1.0f);
+			return 2.0f * FMath::Sqrt(InT * (1.0f - InT)); // 0 at 0, 0 at 1, 1 at 0.5
+		};
+
+		const int32 BoneIndex = BoneIndices[ChainIndex];
+		const FVector& BendDirection = SquashDirections[ChainIndex];
+		const double Falloff = SmoothTriangleFalloff(PoleVectorParams[ChainIndex]);
+		InIKRigSkeleton.CurrentPoseGlobal[BoneIndex].AddToTranslation(Settings.SquashStrength * BendDirection * Falloff * SquashRatio);
 	}
+}
 
-	// translate the bones
-	switch (Settings.TranslationType)
+void FIKRigStretchLimbSolver::StretchChainFinal(FIKRigSkeleton& InIKRigSkeleton, const FVector& GoalLocation) const
+{
+	if (!Settings.bEnableStretching)
 	{
-	case EStretchLimbTranslationType::BoneLengthOnly:
-		{
-			// easier to do this in local space, so update them first
-			for (const int32 BoneIndex : BoneIndices)
-			{
-				InIKRigSkeleton.UpdateLocalTransformFromGlobal(BoneIndex);
-			}
-			
-			// scale the length of each bone from root to tip
-			const double ScaleFactor = NewChainLength / ChainLength;
-			for (int32 ChainIndex = 1; ChainIndex < BoneIndices.Num(); ++ChainIndex)
-			{
-				FTransform& BoneLocalTransform = InIKRigSkeleton.CurrentPoseLocal[BoneIndices[ChainIndex]];
-				BoneLocalTransform.SetLocation(BoneLocalTransform.GetLocation() * ScaleFactor);
-			}
+		return;
+	}
+	
+	// calc current and new pole vector (based on goal)
+	const FVector& ChainStart = InIKRigSkeleton.CurrentPoseGlobal[BoneIndices[0]].GetLocation();
+	const FVector& ChainEnd = InIKRigSkeleton.CurrentPoseGlobal[BoneIndices.Last()].GetLocation();
+	const FVector CurrentPoleVector = ChainEnd - ChainStart;
+	FVector NewPoleVector = GoalLocation - ChainStart;
+	
+	// clamp to max stretch distance
+	if (Settings.MaximumStretchDistance > 0.0)
+	{
+		NewPoleVector = NewPoleVector.GetClampedToMaxSize(TotalRestLength + Settings.MaximumStretchDistance);
+	}
+	
+	// squash/stretch chain in it's input pose to reach goal
+	ApplyParallelOffsetToChain(InIKRigSkeleton, ChainStart, NewPoleVector, CurrentPoleVector);
+}
 
-			// update global pose of chain
-			for (const int32 BoneIndex : BoneIndices)
-			{
-				InIKRigSkeleton.UpdateGlobalTransformFromLocal(BoneIndex);
-			}
-			break;
-		}
-	case EStretchLimbTranslationType::AllAxes:
-		{
-			// apply global translational delta to the bone to move towards goal
-			const FVector NewChainDirection = NewChainVector.GetSafeNormal();
-			const FVector TotalChainDelta = NewChainDirection * (NewChainLength - ChainLength);
-			const double InvNumBones = 1.0 / static_cast<double>(BoneIndices.Num() - 1);
-			for (int32 ChainIndex = 1; ChainIndex < BoneIndices.Num(); ++ChainIndex)
-			{
-				// calculate amount of delta to apply to the bone (100% at tip, with linear falloff to root)
-				const double ScaleFactor = static_cast<double>(ChainIndex) * InvNumBones;
-				const FVector PerBoneDelta = TotalChainDelta * ScaleFactor;
-				// add delta to the bone
-				FTransform& BoneGlobalTransform = InIKRigSkeleton.CurrentPoseGlobal[BoneIndices[ChainIndex]];
-				BoneGlobalTransform.SetLocation( BoneGlobalTransform.GetLocation() + PerBoneDelta);
-			}
-			break;
-		}
-	default:
-		ensureMsgf(false, TEXT("Unknown chain length type."));
+void FIKRigStretchLimbSolver::RunFABRIK(FIKRigSkeleton& InIKRigSkeleton, const FVector& GoalLocation)
+{
+	if (BoneIndices.Num() < 3)
+	{
 		return;
 	}
 
+	// clamp goal to percent distance along chain (optionally prevents overextension)
+	const FVector FABRIKStart = InIKRigSkeleton.CurrentPoseGlobal[BoneIndices[0]].GetLocation();
+	FVector FABRIKEnd = GoalLocation;
+	if (Settings.bEnableStretching)
+	{
+		const FVector CurrentPoleVector = FABRIKEnd - FABRIKStart;
+		const FVector ClampedPoleVector = CurrentPoleVector.GetClampedToMaxSize(TotalRestLength * Settings.StretchStartPercent);
+		FABRIKEnd = FABRIKStart + ClampedPoleVector;
+	}
+
+	// get positions for FABRIK
+	TArray<FVector> BonePositions;
+	BonePositions.Init(FVector::UpVector, BoneIndices.Num());
+	for (int32 ChainIndex = 0; ChainIndex < BoneIndices.Num(); ++ChainIndex)
+	{
+		const int32 BoneIndex = BoneIndices[ChainIndex];
+		BonePositions[ChainIndex] = InIKRigSkeleton.CurrentPoseGlobal[BoneIndex].GetLocation();
+	}
+
+	// run FABRIK iterations
+	for (int32 Iteration=0; Iteration<Settings.Iterations; ++Iteration)
+	{
+		RunFABRIKForwardPass(FABRIKStart, BonePositions);
+		RunFABRIKBackwardPass(FABRIKEnd, BonePositions);
+	}
+
+	// always finish with a forward pass
+	RunFABRIKForwardPass(FABRIKStart, BonePositions);
+	
+	// apply FABRIK positions 
+	for (int32 ChainIndex = 1; ChainIndex < BoneIndices.Num(); ++ChainIndex)
+	{
+		const int32 BoneIndex = BoneIndices[ChainIndex];
+		InIKRigSkeleton.CurrentPoseGlobal[BoneIndex].SetLocation(BonePositions[ChainIndex]);
+	}
+}
+
+void FIKRigStretchLimbSolver::StoreBonePositions(FIKRigSkeleton& InIKRigSkeleton)
+{
+	for (int32 ChainIndex = 0; ChainIndex < BoneIndices.Num(); ++ChainIndex)
+	{
+		const int32 BoneIndex = BoneIndices[ChainIndex];
+		BonePositionsPreOffset[ChainIndex] = InIKRigSkeleton.CurrentPoseGlobal[BoneIndex].GetLocation();
+	}
+}
+
+void FIKRigStretchLimbSolver::UpdateBoneOrientations(FIKRigSkeleton& InIKRigSkeleton)
+{
 	// update orientations of bones based on translational offset
 	for (int32 ChainIndex = 0; ChainIndex < BoneIndices.Num() - 1; ++ChainIndex)
 	{
@@ -270,6 +352,113 @@ void FIKRigStretchLimbSolver::TranslateChain(
 		const FQuat RotationDelta = FQuat::FindBetweenVectors(BoneDirectionOrig, BoneDirectionNew);
 		BoneGlobalTransform.SetRotation( RotationDelta * BoneGlobalTransform.GetRotation() );
 	}
+}
+
+void FIKRigStretchLimbSolver::RunFABRIKBackwardPass(
+	const FVector& Goal,
+	TArray<FVector>& BonePositions)
+{
+	check(BonePositions.Num() >= 2);
+	check(RestLengths.Num() == BonePositions.Num());
+
+	// backward pass: leaf to root (keep leaf fixed)
+	BonePositions.Last() = Goal; // reset leaf
+	for (int32 i = BonePositions.Num() - 2; i >= 0; --i)
+	{
+		const double RestLength = RestLengths[i+1];
+		const FVector ToParent = BonePositions[i] - BonePositions[i+1];
+		const double CurrentLength = ToParent.Size();
+		if (CurrentLength < KINDA_SMALL_NUMBER)
+		{
+			continue;
+		}
+
+		// move bone towards child to satisfy rest length
+		BonePositions[i] = BonePositions[i+1] + (RestLength / CurrentLength) * ToParent;
+	}
+}
+
+void FIKRigStretchLimbSolver::RunFABRIKForwardPass(
+	const FVector& Start,
+	TArray<FVector>& BonePositions)
+{
+	check(BonePositions.Num() >= 2);
+	check(RestLengths.Num() == BonePositions.Num());
+
+	// forward pass: root to leaf (keep root fixed)
+	BonePositions[0] = Start; // reset root
+	for (int32 i = 1; i < BonePositions.Num(); ++i)
+	{
+		const double RestLength = RestLengths[i];
+		const FVector ToChild = BonePositions[i] - BonePositions[i-1];
+		const double CurrentLength = ToChild.Size();
+		if (CurrentLength < KINDA_SMALL_NUMBER)
+		{
+			continue;
+		}
+
+		// move bone towards parent to satisfy rest length
+		BonePositions[i] = BonePositions[i-1] + (RestLength / CurrentLength) * ToChild;
+	}	
+}
+
+double FIKRigStretchLimbSolver::CalculateCurrentChainLength(FIKRigSkeleton& InIKRigSkeleton) const
+{
+	double ChainLength = 0;
+	
+	// iterate from tip to first child of root
+	for (int32 BoneIndex = BoneIndices.Num() - 1; BoneIndex >= 1; --BoneIndex)
+	{
+		const FVector& BonePosition = InIKRigSkeleton.CurrentPoseGlobal[BoneIndices[BoneIndex]].GetLocation();
+		const FVector& ParentPosition = InIKRigSkeleton.CurrentPoseGlobal[BoneIndices[BoneIndex-1]].GetLocation();
+		ChainLength += (ParentPosition - BonePosition).Length();
+	}
+	
+	return ChainLength;
+}
+
+void FIKRigStretchLimbSolver::UpdateRestLengths(FIKRigSkeleton& InIKRigSkeleton)
+{
+	// reset/update rest lengths of bones (may be animated)
+	RestLengths.Reset(BoneIndices.Num());
+	for (const int32 BoneIndex : BoneIndices)
+	{
+		const int32 ParentIndex = InIKRigSkeleton.GetParentIndex(BoneIndex);
+		if (ParentIndex == INDEX_NONE)
+		{
+			RestLengths.Add( InIKRigSkeleton.RefPoseGlobal[BoneIndex].GetTranslation().Size() );
+			continue;
+		}
+		const FVector ParentPosition = InIKRigSkeleton.RefPoseGlobal[ParentIndex].GetTranslation();
+		const FVector BonePosition = InIKRigSkeleton.RefPoseGlobal[BoneIndex].GetTranslation();
+		RestLengths.Add((BonePosition - ParentPosition).Size());
+	}
+
+	TotalRestLength = Algo::Accumulate(RestLengths, 0.0);
+}
+
+void FIKRigStretchLimbSolver::UpdateFKChildren(FIKRigSkeleton& InIKRigSkeleton)
+{
+	// update chain local transforms
+	for (const int32 BoneIndex : BoneIndices)
+	{
+		InIKRigSkeleton.UpdateLocalTransformFromGlobal(BoneIndex);
+	}
+
+	// propagate to children
+	for (const int32 ChildIndex: ChildrenToUpdate)
+	{
+		InIKRigSkeleton.UpdateGlobalTransformFromLocal(ChildIndex);
+	}
+}
+
+void FIKRigStretchLimbSolver::RotateEndBoneWithGoal(FIKRigSkeleton& InIKRigSkeleton, const FIKRigGoal* Goal)
+{
+	// orient end bone to goal
+	FTransform& EndBoneGlobal = InIKRigSkeleton.CurrentPoseGlobal[BoneIndices.Last()];
+	FQuat EndBoneGlobalRotation = FQuat::FastLerp(EndBoneGlobal.GetRotation(), Goal->FinalBlendedRotation, Settings.RotateEndBoneWithGoal);
+	EndBoneGlobalRotation = EndBoneGlobalRotation.GetNormalized();
+	EndBoneGlobal.SetRotation(EndBoneGlobalRotation);
 }
 
 void FIKRigStretchLimbSolver::GetRequiredBones(TSet<FName>& OutRequiredBones) const
@@ -359,7 +548,7 @@ bool FIKRigStretchLimbSolver::GetWarningMessage(FText& OutWarningMessage) const
 
 bool FIKRigStretchLimbSolver::IsBoneAffectedBySolver(const FName& InBoneName, const FIKRigSkeleton& InIKRigSkeleton) const
 {
-	return false;
+	return InIKRigSkeleton.IsBoneInDirectLineage(InBoneName, Settings.StartBone);
 }
 #endif
 

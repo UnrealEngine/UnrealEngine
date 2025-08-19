@@ -7,30 +7,9 @@
 
 #include "IKRigStretchLimb.generated.h"
 
+struct FIKRigGoal;
+
 #define UE_API IKRIG_API
-
-UENUM(BlueprintType)
-enum class EStretchLimbTranslationType : uint8
-{
-	AllAxes,
-	BoneLengthOnly,
-};
-
-UENUM(BlueprintType)
-enum class EStretchLimbLengthType : uint8
-{
-	StraightLine,
-	AlongBones,
-};
-
-UENUM(BlueprintType)
-enum class EStretchLimbStretchMode : uint8
-{
-	None,
-	SquashAndStretch,
-	StretchOnly,
-	SquashOnly,
-};
 
 UENUM(BlueprintType)
 enum class EStretchLimbRotationMode : uint8
@@ -57,24 +36,34 @@ struct FIKRigStretchLimbSettings : public FIKRigSolverSettingsBase
 	FName Goal;
 	
 	/** Determines whether to squash or stretch the bones to reach the goal. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Translation Settings")
-	EStretchLimbStretchMode StretchMode = EStretchLimbStretchMode::StretchOnly;
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Stretch Settings")
+	bool bEnableStretching = true;
 
-	/** Consider the length of the bone chain as either a straight line from start to end or the total length along the bones. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Translation Settings")
-	EStretchLimbLengthType LengthType = EStretchLimbLengthType::AlongBones;
-	
-	/** Determines how to affect the translation of the bones in the chain. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Translation Settings")
-	EStretchLimbTranslationType TranslationType = EStretchLimbTranslationType::BoneLengthOnly;
+	/** The maximum distance the limb is allowed to stretch (beyond its rest length). Default is -1.0 (no limit).*/
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Stretch Settings")
+	double MaximumStretchDistance = -1.0;
+
+	/** The percentage of the bone chain length to straighten before stretching is applied (can prevent over extension).
+	 * NOTE: At 1.0, the limb will not stretch until the goal is 100% of the length of the limb away from the root of the chain. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Stretch Settings", meta = (ClampMin = "0.1", ClampMax = "1.0", UIMin = "0.1", UIMax = "1.0"))
+	double StretchStartPercent = 0.95;
 
 	/** Determines how to affect the orientation of the bones in the chain. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Rotation Settings")
 	EStretchLimbRotationMode RotationMode = EStretchLimbRotationMode::OrientToGoal;
 
 	/** Allow the end bone to be reoriented (0) or match the orientation of the goal (1). Range is 0-1. Default is 1.0. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Global Settings", meta = (UIMin = "0.0", UIMax = "1.0"))
-	double RotateEndBoneWithGoal = 0.0f;
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Rotation Settings", meta = (UIMin = "0.0", UIMax = "1.0"))
+	double RotateEndBoneWithGoal = 1.0f;
+
+	/** Number of FABRIK iterations to correct bones lengths. Adjust until the end bone converges on the goal. Default is 8. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Constraint Solving", meta = (UIMin = "0", UIMax = "50.0"))
+	int32 Iterations = 8;
+
+	/** The distance to squash the bones perpendicular to the pole vector when the limb is fully compressed.
+	 * NOTE: tune this to help dense chains achieve a reasonable pose. Must be used with constraint iterations to fix bones lengths. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Constraint Solving", meta = (UIMin = "0", UIMax = "5000.0"))
+	double SquashStrength = 50;
 };
 
 USTRUCT(BlueprintType)
@@ -120,13 +109,37 @@ struct FIKRigStretchLimbSolver : public FIKRigSolverBase
 
 private:
 
-	void OrientChain(FIKRigSkeleton& InIKRigSkeleton, const FVector& GoalLocation) const;
+	void AimChainAtGoal(FIKRigSkeleton& InIKRigSkeleton, const FVector& GoalLocation) const;
+
+	void StoreBonePositions(FIKRigSkeleton& InIKRigSkeleton);
+	void UpdateBoneOrientations(FIKRigSkeleton& InIKRigSkeleton);
 	
-	void TranslateChain(FIKRigSkeleton& InIKRigSkeleton, const FVector& GoalLocation) const;
+	void SquashOrStretchChainParallel(FIKRigSkeleton& InIKRigSkeleton, const FVector& GoalLocation) const;
+	void SquashChainPerpendicular(FIKRigSkeleton& InIKRigSkeleton);
+	void StretchChainFinal(FIKRigSkeleton& InIKRigSkeleton, const FVector& GoalLocation) const;
+	void ApplyParallelOffsetToChain(FIKRigSkeleton& InIKRigSkeleton, const FVector& ChainStart, const FVector& NewPoleVector, const FVector& CurrentPoleVector) const;
+
+	void RunFABRIK(FIKRigSkeleton& InIKRigSkeleton, const FVector& GoalLocation);
+	void RunFABRIKBackwardPass(const FVector& Goal, TArray<FVector>& BonePositions);
+	void RunFABRIKForwardPass(const FVector& Start, TArray<FVector>& BonePositions);
+
+	void UpdateFKChildren(FIKRigSkeleton& InIKRigSkeleton);
+
+	void RotateEndBoneWithGoal(FIKRigSkeleton& InIKRigSkeleton, const FIKRigGoal* Goal);
+	
+	double CalculateCurrentChainLength(FIKRigSkeleton& InIKRigSkeleton) const;
+	
+	void UpdateRestLengths(FIKRigSkeleton& InIKRigSkeleton);
 
 	bool bIsInitialized = false;
 	TArray<int32> BoneIndices;
 	TArray<int32> ChildrenToUpdate;
+
+	TArray<FVector> BonePositionsPreOffset;
+	TArray<double> RestLengths;
+	double TotalRestLength;
+	TArray<double> PoleVectorParams;
+	double InitialPoleVectorLenSq;
 };
 
 
