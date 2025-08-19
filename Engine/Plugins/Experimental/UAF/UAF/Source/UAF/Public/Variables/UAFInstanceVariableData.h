@@ -52,6 +52,9 @@ private:
 	// Initialize from a host's asset and its references
 	void Initialize(const FUAFAssetInstance& InHostInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides);
 
+	void AddVariablesContainerForAsset(const UAnimNextRigVMAsset* InAsset, const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides);
+	void AddVariablesContainerForStruct(const UScriptStruct* InStruct, const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides);
+
 	// Reset to the default state
 	void Reset();
 
@@ -60,7 +63,7 @@ private:
 
 #if WITH_EDITOR
 	// Used during compilation, migrate all variables to new bags according to new defaults.
-	void Migrate();
+	void Migrate(const FUAFAssetInstance& InHostInstance);
 #endif
 
 	// Resolve any VariableOverrides to FUAFInstanceVariableContainer::ResolvedOverrides

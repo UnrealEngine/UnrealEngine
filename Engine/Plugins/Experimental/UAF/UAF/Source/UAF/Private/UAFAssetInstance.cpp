@@ -19,7 +19,7 @@ void FUAFAssetInstance::InitializeVariables(const TSharedPtr<const UE::UAF::FVar
 #if WITH_EDITOR
 void FUAFAssetInstance::MigrateVariables()
 {
-	Variables.Migrate();
+	Variables.Migrate(*this);
 }
 #endif
 
