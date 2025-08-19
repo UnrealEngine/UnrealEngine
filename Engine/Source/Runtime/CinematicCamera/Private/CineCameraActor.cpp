@@ -83,7 +83,11 @@ void ACineCameraActor::Tick(float DeltaTime)
 
 			// we store this ourselves in case other systems try to change our rotation, and end fighting the interpolation
 			LookatTrackingSettings.LastLookatTrackingRotation = FinalRot;
-
+			// the frame as well, so the CameraComponent can fight those other systems.
+			// This is a bug fix for when starting a new level sequence forces a re-flush of all timelines
+			// including camera transforms.  That's probably the only other system referenced above.
+			LookatTrackingSettings.LastLookatTrackingRotationFrame = GFrameNumber;
+			
 #if ENABLE_DRAW_DEBUG
 			if (LookatTrackingSettings.bDrawDebugLookAtTrackingPosition)
 			{

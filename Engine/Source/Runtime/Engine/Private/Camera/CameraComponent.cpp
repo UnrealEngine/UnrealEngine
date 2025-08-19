@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Camera/CameraComponent.h"
+
 #include "Camera/CameraTypes.h"
+#include "CineCameraActor.h"
 #include "SceneView.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Engine/World.h"
@@ -431,6 +433,15 @@ void UCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& DesiredV
 			{
 				SetWorldRotation(PawnViewRotation);
 			}
+		}
+	}
+	else if (TObjectPtr<ACineCameraActor> Cam = Cast<ACineCameraActor>(GetOwner()))
+	{
+		// TODO maybe we should do the lookat logic here instead?  Maybe with some blend amount if that can be determined.
+		// Or defer the Camera tick group until the latest it can be.
+		if (Cam->LookatTrackingSettings.bFixupLastLookatTrackingRotation && Cam->LookatTrackingSettings.LastLookatTrackingRotationFrame == GFrameNumber)
+		{
+			SetWorldRotation(Cam->LookatTrackingSettings.LastLookatTrackingRotation);
 		}
 	}
 

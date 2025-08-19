@@ -29,6 +29,8 @@ struct FCameraLookatTrackingSettings
 		, bDrawDebugLookAtTrackingPosition(false)
 		, LookAtTrackingInterpSpeed(0.f)
 		, LastLookatTrackingRotation(FRotator::ZeroRotator)
+		, LastLookatTrackingRotationFrame(-1)
+		, bFixupLastLookatTrackingRotation(false)
 		, RelativeOffset(FVector::ZeroVector)
 		, bAllowRoll(false)
 	{
@@ -48,7 +50,13 @@ struct FCameraLookatTrackingSettings
 
 	/** Last known lookat tracking rotation (used during interpolation) */
 	FRotator LastLookatTrackingRotation;
+	
+	/** The frame we set the above on, so the camera component can restore it */
+	uint32 LastLookatTrackingRotationFrame;
 
+	/* If true, tells the camera component to fixup the lookat rotation.  Last minute fix, see the code for details. */
+	uint8 bFixupLastLookatTrackingRotation : 1;
+	
 	/** If set, camera will track this actor's location */
 	UPROPERTY(Interp, EditAnywhere, BlueprintReadWrite, Category = "LookAt")
 	TSoftObjectPtr<AActor> ActorToTrack;
