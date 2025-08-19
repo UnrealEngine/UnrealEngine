@@ -631,7 +631,10 @@ private:
 	UE::PoseSearch::FSearchIndex SearchIndexPrivate;
 	
 	// CachedAssetMap is NOT serialized in operator<< but recalculated by UpdateCachedProperties every time SearchIndexPrivate changes
-	TMap<FObjectKey, TArray<int32>> CachedAssetMap;
+	// accessing the key const UObject* is protected by FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex so it doesn't have to be TWeakObjectPtr<const UObject> / FObjectKey for GC protection
+	typedef TMap<const UObject*, TArray<int32>> FCachedAssetMap;
+	typedef TPair<const UObject*, TArray<int32>> FCachedAssetMapPair;
+	FCachedAssetMap CachedAssetMap;
 
 #if WITH_EDITOR
 	DECLARE_MULTICAST_DELEGATE(FOnDerivedDataRebuildMulticaster);

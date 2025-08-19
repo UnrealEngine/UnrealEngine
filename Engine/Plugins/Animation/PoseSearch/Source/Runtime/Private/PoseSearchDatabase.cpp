@@ -1066,7 +1066,7 @@ void UPoseSearchDatabase::UpdateCachedProperties()
 		}
 	}
 
-	for (TPair<FObjectKey, TArray<int32>>& CachedAssetMapPair : CachedAssetMap)
+	for (FCachedAssetMapPair& CachedAssetMapPair : CachedAssetMap)
 	{
 		CachedAssetMapPair.Value.Sort();
 	}
@@ -1074,24 +1074,8 @@ void UPoseSearchDatabase::UpdateCachedProperties()
 
 TConstArrayView<int32> UPoseSearchDatabase::GetAssetIndexesForSourceAsset(const UObject* SourceAsset) const
 {
-	using namespace UE::PoseSearch;
-
 	if (const TArray<int32>* IndexesForSourceAsset = CachedAssetMap.Find(SourceAsset))
 	{
-#if DO_CHECK
-		// validating the consistency of IndexesForSourceAsset retrieved from SourceAsset
-		const FSearchIndex& SearchIndex = GetSearchIndex();
-		for (int32 AssetIndex : *IndexesForSourceAsset)
-		{
-			const FSearchIndexAsset& SearchIndexAsset = SearchIndex.Assets[AssetIndex];
-			const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = GetDatabaseAnimationAsset(SearchIndexAsset);
-	
-			// if those checks fail the calling code hasn't been protected by FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex
-			check(DatabaseAnimationAssetBase);
-			check(DatabaseAnimationAssetBase->GetAnimationAsset() == SourceAsset);
-		}
-#endif // DO_CHECK
-
 		return *IndexesForSourceAsset;
 	}
 	return TConstArrayView<int32>();
