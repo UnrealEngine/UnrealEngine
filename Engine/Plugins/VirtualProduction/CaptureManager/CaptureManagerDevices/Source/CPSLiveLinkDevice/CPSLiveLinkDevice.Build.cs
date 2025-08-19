@@ -13,6 +13,7 @@ public class CPSLiveLinkDevice : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"CaptureUtils",
+			"CaptureProtocolStack",
 			"Core"
 		});
 
@@ -21,7 +22,6 @@ public class CPSLiveLinkDevice : ModuleRules
 			"Engine",
 			"Json",
 			"CaptureManagerMediaRW",
-			"CaptureProtocolStack",
 			"DataIngestCore",
 			"IngestLiveLinkDevice",
 			"LiveLinkDevice",
