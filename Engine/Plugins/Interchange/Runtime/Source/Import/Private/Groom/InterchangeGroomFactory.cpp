@@ -177,7 +177,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGroomFactory::BeginImpor
 
 void UInterchangeGroomFactory::SetupObject_GameThread(const FSetupObjectParams& Arguments)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeGeometryCacheFactory::SetupObject_GameThread);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeGroomFactory::SetupObject_GameThread);
 
 	Super::SetupObject_GameThread(Arguments);
 
