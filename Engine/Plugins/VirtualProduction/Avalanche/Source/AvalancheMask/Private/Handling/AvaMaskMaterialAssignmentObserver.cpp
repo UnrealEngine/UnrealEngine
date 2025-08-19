@@ -5,21 +5,23 @@
 #include "Components/ActorComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "GameFramework/Actor.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 
 FAvaMaskMaterialAssignmentObserver::FAvaMaskMaterialAssignmentObserver(UPrimitiveComponent* InComponent)
 	: ComponentWeak(InComponent)
 {
 	check(InComponent);
-	
+
 	SlotCount = InComponent->GetNumMaterials();
 	Materials.AddDefaulted(InComponent->GetNumMaterials());
-	
+
 	for (int32 MaterialIdx = 0; MaterialIdx < InComponent->GetNumMaterials(); ++MaterialIdx)
 	{
 		Materials[MaterialIdx] = InComponent->GetMaterial(MaterialIdx);
 	}
-	
+
 	if (!UPrimitiveComponent::MarkRenderStateDirtyEvent.IsBoundToObject(this))
 	{
 		RenderStateDirtyHandle = UPrimitiveComponent::MarkRenderStateDirtyEvent.AddRaw(this, &FAvaMaskMaterialAssignmentObserver::OnComponentRenderStateDirty);
@@ -39,6 +41,11 @@ FAvaMaskMaterialAssignmentObserver::FOnMaterialAssignedDelegate& FAvaMaskMateria
 	return OnMaterialAssignedDelegate;
 }
 
+UPrimitiveComponent* FAvaMaskMaterialAssignmentObserver::GetPrimitiveComponent() const
+{
+	return ComponentWeak.Get();
+}
+
 void FAvaMaskMaterialAssignmentObserver::OnComponentRenderStateDirty(UActorComponent& InComponent)
 {
 	// @note: this is global delegate, so we need to check that we care about the component
@@ -56,16 +63,23 @@ void FAvaMaskMaterialAssignmentObserver::OnComponentRenderStateDirty(UActorCompo
 			Materials.SetNum(NewSlotCount);
 			for (int32 MaterialIdx = 0; MaterialIdx < Component->GetNumMaterials(); ++MaterialIdx)
 			{
-				if (UMaterialInterface* NewMaterial = Component->GetMaterial(MaterialIdx))
+				UMaterialInterface* NewMaterial = Component->GetMaterial(MaterialIdx);
+
+				if (NewMaterial)
 				{
+					const UMaterialInterface* OldMaterial = Cast<UMaterialInterface>(Materials[MaterialIdx].ResolveObjectPtr());
+
+					const bool bDifferentObject = OldMaterial != NewMaterial;
+					const bool bSameBaseMaterial = OldMaterial != nullptr && NewMaterial->IsA<UMaterialInstanceDynamic>() && OldMaterial->GetMaterial() == NewMaterial->GetMaterial();
+
 					// Compare actual material
-					if (Materials[MaterialIdx] != NewMaterial)
+					if (bDifferentObject && !bSameBaseMaterial)
 					{
 						ChangedMaterialSlots.Add(MaterialIdx);
 					}
 				}
-				
-				Materials[MaterialIdx] = Component->GetMaterial(MaterialIdx);
+
+				Materials[MaterialIdx] = NewMaterial;
 			}
 
 			if (!ChangedMaterialSlots.IsEmpty())

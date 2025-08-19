@@ -295,10 +295,7 @@ void FAvaMaskActorMaterialCollectionHandle::MapEachMaterialHandle(TFunctionRef<T
 		GetMaterialHandles();
 
 		TArray<TObjectPtr<UMaterialInterface>> MappedMaterials;
-		MappedMaterials.Reserve(WeakMaterials.Num());
-
 		TBitArray<> SetFlags;
-		SetFlags.Init(false, MappedMaterials.Num());
 
 		TGuardValue<bool> IteratingGuard(bIsIteratingMaterials, true);
 		for (TPair<FSoftComponentReference, TArray<TSharedPtr<IAvaMaskMaterialHandle>>>& ComponentMaterialHandles : MaterialHandles)
@@ -311,15 +308,15 @@ void FAvaMaskActorMaterialCollectionHandle::MapEachMaterialHandle(TFunctionRef<T
 					UMaterialInterface* RemappedMaterial = nullptr;
 					if (MappedMaterialHandle.IsValid())
 					{
-						RemappedMaterial = MappedMaterialHandle->GetMaterial();	
+						RemappedMaterial = MappedMaterialHandle->GetMaterial();
 					}
 					else
 					{
 						RemappedMaterial = MaterialHandle->GetMaterial();
 					}
 
-					MappedMaterials[SlotIdx] = RemappedMaterial;
-					SetFlags[SlotIdx] = RemappedMaterial != nullptr;
+					MappedMaterials.Add(RemappedMaterial);
+					SetFlags.Add(RemappedMaterial != nullptr);
 				}
 			}
 		}

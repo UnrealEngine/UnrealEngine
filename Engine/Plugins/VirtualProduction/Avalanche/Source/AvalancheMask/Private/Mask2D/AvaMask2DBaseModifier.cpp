@@ -415,16 +415,30 @@ void UAvaMask2DBaseModifier::SaveActorPreState(AActor* InActor, FAvaMask2DActorD
 			{
 				TSharedPtr<IAvaMaskMaterialCollectionHandle> Handle = GetObjectHandleSubsystem()->MakeHandle<IAvaMaskMaterialCollectionHandle>(InActor, UE::AvaMask::Internal::HandleTag);
 
-				for (const TPair<FAvaMask2DComponentMaterialPath, TObjectPtr<UMaterialInterface>>& OriginalMaterial : InActorData.OriginalMaterials)
-				{
-					Handle->SetMaterial(OriginalMaterial.Key.Component, OriginalMaterial.Key.SlotIdx, OriginalMaterial.Value);
-				}
+				Handle->ForEachMaterialHandle([this, &InActorData](
+					const FSoftComponentReference& InComponent,
+					const int32 InIdx,
+					const bool bInIsSlotOccupied,
+					const TSharedPtr<IAvaMaskMaterialHandle>& InMaterialHandle)->bool
+					{
+						if (InMaterialHandle.IsValid())
+						{
+							if (const TObjectPtr<UMaterialInterface>* Material = InActorData.OriginalMaterials.Find(FAvaMask2DComponentMaterialPath(InComponent, InIdx)))
+							{
+								// Refresh parent material to create MID from
+								InMaterialHandle->SetParentMaterial(Material->Get());
+							}
+						}
 
-				InActorData.OriginalMaterials.Empty();
+						return true;
+					}
+				);
 
 				Handle->ForEachMaterial([&InActorData](const FSoftComponentReference& InComponent, const int32 InIdx, UMaterialInterface* InMaterial)
 				{
-					InActorData.OriginalMaterials.Add(FAvaMask2DComponentMaterialPath(InComponent, InIdx), InMaterial);
+					// Save parent material if material is transient otherwise can't restore original
+					UMaterialInterface* Material = InMaterial && InMaterial->HasAnyFlags(RF_Transient) ? InMaterial->GetBaseMaterial() : InMaterial;
+					InActorData.OriginalMaterials.Add(FAvaMask2DComponentMaterialPath(InComponent, InIdx), Material);
 					return true;
 				});
 
@@ -448,16 +462,21 @@ void UAvaMask2DBaseModifier::RestoreActorPreState(AActor* InActor, FAvaMask2DAct
     	UE::Ava::Internal::FindOrAddHandleByLambda(
     		MaterialCollectionHandles
     		, InActor
-    		, [this, InActor]()
+    		, [this, InActor, &InActorData]()
     		{
     			TSharedPtr<IAvaMaskMaterialCollectionHandle> Handle = GetObjectHandleSubsystem()->MakeHandle<IAvaMaskMaterialCollectionHandle>(InActor, UE::AvaMask::Internal::HandleTag);
+
+    			for (const TPair<FAvaMask2DComponentMaterialPath, TObjectPtr<UMaterialInterface>>& OriginalMaterial : InActorData.OriginalMaterials)
+    			{
+    				Handle->SetMaterial(OriginalMaterial.Key.Component, OriginalMaterial.Key.SlotIdx, OriginalMaterial.Value);
+				}
+
     			return Handle;
-    		});
+    		}
+    	);
 
     FInstancedStruct& MaterialCollectionData = MaterialCollectionHandleData.FindOrAdd(InActor, MaterialCollectionHandle->MakeDataStruct());
     MaterialCollectionHandle->ApplyOriginalState(MaterialCollectionData);
-
-	InActorData.OriginalMaterials.Empty();
 }
 
 void UAvaMask2DBaseModifier::OnSceneTreeTrackedActorParentChanged(

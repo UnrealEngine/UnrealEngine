@@ -437,7 +437,7 @@ void FCEClonerAttachmentTree::UpdateAttachment(AActor* InActor, AActor* InParent
 
 		// Check materials change
 		TArray<TWeakObjectPtr<UMaterialInterface>> UnsupportedMaterials;
-		if (AttachmentItem->CheckMaterialsChanged(/** Update */true, &UnsupportedMaterials))
+		if (AttachmentItem->CheckMaterialsChanged(/** CheckAndUpdate */true, &UnsupportedMaterials))
 		{
 			// Show warning for unset materials
 			if (!UnsupportedMaterials.IsEmpty())
@@ -447,6 +447,8 @@ void FCEClonerAttachmentTree::UpdateAttachment(AActor* InActor, AActor* InParent
 					ClonerSubsystem->FireMaterialWarning(AttachmentRoot, InActor, UnsupportedMaterials);
 				}
 			}
+
+			BehaviorImplementation->UpdateMesh(*this, InActor);
 
 			if (AttachmentItem->bSetupDone)
 			{

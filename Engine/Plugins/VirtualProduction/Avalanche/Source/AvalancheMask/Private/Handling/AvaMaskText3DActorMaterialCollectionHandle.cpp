@@ -321,7 +321,7 @@ void FAvaMaskText3DActorMaterialCollectionHandle::MapEachMaterialHandle(TFunctio
 		GetMaterialHandles();
 
 		TArray<TObjectPtr<UMaterialInterface>> MappedMaterials;
-		MappedMaterials.Reserve(GetNumMaterials());
+		MappedMaterials.SetNum(GetNumMaterials());
 
 		TBitArray<> SetFlags;
 		SetFlags.Init(false, GetNumMaterials());
@@ -333,7 +333,7 @@ void FAvaMaskText3DActorMaterialCollectionHandle::MapEachMaterialHandle(TFunctio
 			int32 InMaterialGroupIdx = static_cast<int32>(InMaterialGroup);			
 			
 			TSharedPtr<IAvaMaskMaterialHandle>& MaterialHandle = MaterialHandles[InMaterialGroupIdx];
-			if (ensureAlways(UE::Ava::Internal::IsHandleValid(MaterialHandle)))
+
 			{
 				const TSharedPtr<IAvaMaskMaterialHandle> MappedMaterialHandle = InFunction(ComponentReference, InMaterialGroupIdx, true, MaterialHandle);
 				UMaterialInterface* RemappedMaterial = nullptr;
@@ -341,14 +341,14 @@ void FAvaMaskText3DActorMaterialCollectionHandle::MapEachMaterialHandle(TFunctio
 				{
 					RemappedMaterial = MappedMaterialHandle->GetMaterial();	
 				}
-				else
+				else if (MaterialHandle.IsValid())
 				{
 					RemappedMaterial = MaterialHandle->GetMaterial();
 				}
 
 				MappedMaterials[InMaterialGroupIdx] = RemappedMaterial;
 				SetFlags[InMaterialGroupIdx] = RemappedMaterial != nullptr;
-			}	
+			}
 		};
 
 		TryMap(EText3DGroupType::Front);

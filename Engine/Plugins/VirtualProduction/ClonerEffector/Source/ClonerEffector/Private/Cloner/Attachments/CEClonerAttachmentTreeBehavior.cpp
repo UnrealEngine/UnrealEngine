@@ -220,6 +220,11 @@ void FCEClonerAttachmentGroupBehavior::OnItemDetached(FCEClonerAttachmentTree& I
 	}
 }
 
+void FCEClonerAttachmentGroupBehavior::UpdateMesh(FCEClonerAttachmentTree& InTree, AActor* InActor)
+{
+	RefreshBakedMeshRootMaterials(InTree, InActor);
+}
+
 void FCEClonerAttachmentFlatBehavior::GetOrderedChildrenActors(FCEClonerAttachmentTree& InTree, AActor* InActor, TArray<AActor*>& OutChildren) const
 {
 	if (InActor != InTree.GetAttachmentRoot())

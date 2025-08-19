@@ -57,6 +57,7 @@ public:
 	virtual FString GetMaterialName() override { return Super::GetMaterialName(); }
 	virtual UMaterialInterface* GetMaterial() override { return FAvaMaterialInstanceHandle::GetMaterial(); }
 	virtual void CopyParametersFrom(UMaterialInstance* InSourceMaterial) override { FAvaMaterialInstanceHandle::CopyParametersFrom(InSourceMaterial); }
+	virtual void SetParentMaterial(UMaterialInterface* InMaterial) override { FAvaMaterialInstanceHandle::SetParentMaterial(InMaterial); }
 	// ~End IAvaMaterialHandle
 
 	// ~Begin IAvaObjectHandle	

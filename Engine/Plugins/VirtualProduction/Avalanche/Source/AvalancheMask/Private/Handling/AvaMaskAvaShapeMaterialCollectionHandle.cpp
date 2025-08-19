@@ -255,12 +255,7 @@ void FAvaMaskAvaShapeMaterialCollectionHandle::MapEachMaterialHandle(TFunctionRe
 		GetMaterialHandles();
 		
 		TArray<TObjectPtr<UMaterialInterface>> MappedMaterials;
-        MappedMaterials.Init(nullptr, GetNumMaterials());
-
 		TBitArray<> SetFlags;
-		SetFlags.Init(false, MappedMaterials.Num());
-
-        int32 MeshIdx = 0;
 		
 		const FSoftComponentReference ComponentReference = UE::AvaMask::Internal::MakeComponentReference(ShapeComponent->GetOwner(), ShapeComponent);
 		for (TPair<int32, TSharedPtr<IAvaMaskMaterialHandle>>& MaterialHandle : MaterialHandles)
@@ -276,8 +271,8 @@ void FAvaMaskAvaShapeMaterialCollectionHandle::MapEachMaterialHandle(TFunctionRe
 				RemappedMaterial = MaterialHandle.Value->GetMaterial();
 			}
 
-			MappedMaterials[++MeshIdx] = RemappedMaterial;
-			SetFlags[MeshIdx] = RemappedMaterial != nullptr;
+			MappedMaterials.Add(RemappedMaterial);
+			SetFlags.Add(RemappedMaterial != nullptr);
 		}
 
 		SetMaterials(MappedMaterials, SetFlags);

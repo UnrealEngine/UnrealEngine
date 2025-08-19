@@ -18,6 +18,7 @@ public:
 
 	virtual FString GetMaterialName() = 0;
 	virtual UMaterialInterface* GetMaterial() = 0;
+	virtual void SetParentMaterial(UMaterialInterface* InMaterial) = 0;
 
 	virtual void CopyParametersFrom(UMaterialInstance* InSourceMaterial) = 0;
 };

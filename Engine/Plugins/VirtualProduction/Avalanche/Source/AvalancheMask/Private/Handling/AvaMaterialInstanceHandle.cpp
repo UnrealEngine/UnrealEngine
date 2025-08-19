@@ -43,6 +43,11 @@ void FAvaMaterialInstanceHandle::CopyParametersFrom(UMaterialInstance* InSourceM
 	}
 }
 
+void FAvaMaterialInstanceHandle::SetParentMaterial(UMaterialInterface* InMaterial)
+{
+	WeakParentMaterial = InMaterial;
+}
+
 bool FAvaMaterialInstanceHandle::IsValid() const
 {
 	// @note: MaterialInstance doesn't have to be valid - this handle should deal with MID creation

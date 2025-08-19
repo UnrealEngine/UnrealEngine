@@ -22,14 +22,14 @@ public:
 
 	FOnMaterialAssignedDelegate& OnMaterialAssigned();
 
+	UPrimitiveComponent* GetPrimitiveComponent() const;
+
 private:
 	void OnComponentRenderStateDirty(UActorComponent& InComponent);
 
-private:
 	TWeakObjectPtr<UPrimitiveComponent> ComponentWeak;
 	FDelegateHandle RenderStateDirtyHandle;
 	FOnMaterialAssignedDelegate OnMaterialAssignedDelegate;
-	
 	int32 SlotCount = 0;
 	TArray<FObjectKey> Materials; 
 };
