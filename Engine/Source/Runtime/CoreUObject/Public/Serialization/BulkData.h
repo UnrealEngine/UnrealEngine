@@ -644,7 +644,7 @@ public:
 
 	/**
 	* Returns whether this bulk data is currently stored in it's own file or not
-	* @return true if BULKDATA_PayloadInSeparateFile is not set
+	* @return true if BULKDATA_PayloadInSeparateFile is set
 	*/
 	bool IsInSeparateFile() const
 	{
