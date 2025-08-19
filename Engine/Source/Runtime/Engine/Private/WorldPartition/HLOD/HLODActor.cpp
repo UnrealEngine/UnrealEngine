@@ -364,7 +364,7 @@ void AWorldPartitionHLOD::PreRegisterAllComponents()
 	// In PIE, collisions should be disabled
 	if (GetWorld() && !IsRunningCommandlet() && !FApp::IsUnattended())
 	{
-		bool bShouldEnableCollision = false;/*!GetWorld()->IsGameWorld();*/
+		bool bShouldEnableCollision = !GetWorld()->IsGameWorld();
 		if (GetActorEnableCollision() != bShouldEnableCollision)
 		{
 			SetActorEnableCollision(bShouldEnableCollision);
