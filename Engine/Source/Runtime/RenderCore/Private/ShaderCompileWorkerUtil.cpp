@@ -447,7 +447,7 @@ bool FShaderCompileWorkerUtil::WriteTasks(const TArray<FShaderCommonCompileJobPt
 
 		for (int32 EnvironmentIndex = 0; EnvironmentIndex < SharedEnvironments.Num(); EnvironmentIndex++)
 		{
-			TransferFile << *SharedEnvironments[EnvironmentIndex];
+			SharedEnvironments[EnvironmentIndex]->SerializeCompilationDependencies(TransferFile);
 		}
 	}
 

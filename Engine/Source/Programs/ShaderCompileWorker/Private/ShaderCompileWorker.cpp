@@ -604,7 +604,7 @@ private:
 
 			for (int32 EnvironmentIndex = 0; EnvironmentIndex < NumSharedEnvironments; EnvironmentIndex++)
 			{
-				InputFile << SharedEnvironments[EnvironmentIndex];
+				SharedEnvironments[EnvironmentIndex].SerializeCompilationDependencies(InputFile);
 			}
 		}
 
