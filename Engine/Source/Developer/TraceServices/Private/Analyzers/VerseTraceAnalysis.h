@@ -20,9 +20,9 @@ class FVerseAnalyzer : public UE::Trace::IAnalyzer
 private:
 	enum : uint16
 	{
-		RouteId_StringEvent,
-		RouteId_SampleEvent,
-		RouteId_NativeSampleEvent,
+		RouteId_DeclareString,
+		RouteId_BytecodeSample,
+		RouteId_NativeSample,
 	};
 
 public:

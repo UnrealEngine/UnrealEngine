@@ -17,24 +17,25 @@ static FAutoConsoleVariableRef CVarLogVerseVMSampling(TEXT("sol.LogVerseVMSampli
 
 namespace Verse
 {
-UE_TRACE_CHANNEL_DEFINE(VerseVMSamplerChannel);
 
-UE_TRACE_EVENT_BEGIN(VerseVMSampler, StringEvent)
-UE_TRACE_EVENT_FIELD(uint32, Id)
-UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
-UE_TRACE_EVENT_END()
+UE_TRACE_MINIMAL_CHANNEL_DEFINE(VerseChannel);
 
-UE_TRACE_EVENT_BEGIN(VerseVMSampler, SampleEvent)
-UE_TRACE_EVENT_FIELD(uint32[], Callstack)
-UE_TRACE_EVENT_FIELD(uint64, Cycles)
-UE_TRACE_EVENT_FIELD(uint32, BytecodeOffset)
-UE_TRACE_EVENT_FIELD(uint32, Line)
-UE_TRACE_EVENT_END()
+UE_TRACE_MINIMAL_EVENT_BEGIN(Verse, DeclareString)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Id)
+	UE_TRACE_MINIMAL_EVENT_FIELD(UE::Trace::WideString, Name)
+UE_TRACE_MINIMAL_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(VerseVMSampler, NativeSampleEvent)
-UE_TRACE_EVENT_FIELD(uint32[], Callstack)
-UE_TRACE_EVENT_FIELD(uint64, Cycles)
-UE_TRACE_EVENT_END()
+UE_TRACE_MINIMAL_EVENT_BEGIN(Verse, BytecodeSample)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycles)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, BytecodeOffset)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Line)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32[], Callstack)
+UE_TRACE_MINIMAL_EVENT_END()
+
+UE_TRACE_MINIMAL_EVENT_BEGIN(Verse, NativeSample)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycles)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32[], Callstack)
+UE_TRACE_MINIMAL_EVENT_END()
 
 static FSamplingProfiler* GSamplingProfiler = nullptr;
 
@@ -149,7 +150,7 @@ void FSamplingProfiler::Sample(FRunningContext Context, FOp* PC, VFrame* Frame, 
 		.NativeFrameCallstack = *Cache,
 		.BytecodeOffset = Frame->Procedure->BytecodeOffset(*PC),
 		.Cycles = FPlatformTime::Cycles64()
-    });
+	});
 }
 
 void FSamplingProfiler::MarkReferencedCells(FMarkStack& MarkStack)
@@ -192,9 +193,9 @@ void FSamplingProfiler::ProcessSamples(TArray<FSampledFrame>& InSamples)
 		{
 			return *Result;
 		}
-		UE_TRACE_LOG(VerseVMSampler, StringEvent, VerseVMSamplerChannel)
-			<< StringEvent.Id(++StringIdCounter)
-			<< StringEvent.Name(*String->AsString());
+		UE_TRACE_MINIMAL_LOG(Verse, DeclareString, VerseChannel)
+			<< DeclareString.Id(++StringIdCounter)
+			<< DeclareString.Name(*String->AsString());
 		return TracedStringIds.Add(String, StringIdCounter);
 	};
 
@@ -224,17 +225,17 @@ void FSamplingProfiler::ProcessSamples(TArray<FSampledFrame>& InSamples)
 		const FLocation* Location = Sample.Frame->Procedure->GetLocation(Sample.BytecodeOffset);
 		if (Sample.bIsNativeCall)
 		{
-			UE_TRACE_LOG(VerseVMSampler, NativeSampleEvent, VerseVMSamplerChannel)
-				<< NativeSampleEvent.Callstack(CallstackIds.GetData(), CallstackIds.Num())
-				<< NativeSampleEvent.Cycles(Sample.Cycles);
+			UE_TRACE_MINIMAL_LOG(Verse, NativeSample, VerseChannel)
+				<< NativeSample.Cycles(Sample.Cycles)
+				<< NativeSample.Callstack(CallstackIds.GetData(), CallstackIds.Num());
 		}
 		else
 		{
-			UE_TRACE_LOG(VerseVMSampler, SampleEvent, VerseVMSamplerChannel)
-				<< SampleEvent.Callstack(CallstackIds.GetData(), CallstackIds.Num())
-				<< SampleEvent.Cycles(Sample.Cycles)
-				<< SampleEvent.BytecodeOffset(Sample.BytecodeOffset)
-				<< SampleEvent.Line(Location ? Location->Line : 0u);
+			UE_TRACE_MINIMAL_LOG(Verse, BytecodeSample, VerseChannel)
+				<< BytecodeSample.Cycles(Sample.Cycles)
+				<< BytecodeSample.BytecodeOffset(Sample.BytecodeOffset)
+				<< BytecodeSample.Line(Location ? Location->Line : 0u)
+				<< BytecodeSample.Callstack(CallstackIds.GetData(), CallstackIds.Num());
 		}
 
 		// Local logging

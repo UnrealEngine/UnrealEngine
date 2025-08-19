@@ -25,9 +25,14 @@ void FVerseAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 {
 	auto& Builder = Context.InterfaceBuilder;
 
-	Builder.RouteEvent(RouteId_StringEvent,       "VerseVMSampler", "StringEvent");
-	Builder.RouteEvent(RouteId_SampleEvent,       "VerseVMSampler", "SampleEvent");
-	Builder.RouteEvent(RouteId_NativeSampleEvent, "VerseVMSampler", "NativeSampleEvent");
+	// temporary backward compatibility
+	Builder.RouteEvent(RouteId_DeclareString,  "VerseVMSampler", "StringEvent");
+	Builder.RouteEvent(RouteId_BytecodeSample, "VerseVMSampler", "SampleEvent");
+	Builder.RouteEvent(RouteId_NativeSample,   "VerseVMSampler", "NativeSampleEvent");
+
+	Builder.RouteEvent(RouteId_DeclareString,  "Verse", "DeclareString");
+	Builder.RouteEvent(RouteId_BytecodeSample, "Verse", "BytecodeSample");
+	Builder.RouteEvent(RouteId_NativeSample,   "Verse", "NativeSample");
 }
 
 void FVerseAnalyzer::OnAnalysisEnd()
@@ -61,14 +66,14 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 
 	switch (RouteId)
 	{
-	case RouteId_StringEvent:
+	case RouteId_DeclareString:
 	{
 		const auto& EventData = Context.EventData;
 		const uint32 Id = EventData.GetValue<uint32>("Id");
 		FString Name;
 		EventData.GetString("Name", Name);
 
-		UE_LOG(LogTraceServices, VeryVerbose, TEXT("[Verse] StringEvent Id=0x%X Name=\"%s\""), Id, *Name);
+		UE_LOG(LogTraceServices, VeryVerbose, TEXT("[Verse] DeclareString Id=0x%X Name=\"%s\""), Id, *Name);
 
 		uint32 TimerId = 0;
 		uint32* FoundTimerId = Timers.Find(Id);
@@ -81,15 +86,15 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 		{
 			{
 				FAnalysisSessionEditScope _(Session);
-				TimerId = TimingProfilerProvider.AddVerseTimer(Name);
+				TimerId = TimingProfilerProvider.AddTimer(ETimingProfilerTimerType::VerseSampling, Name);
 				++NumVerseTimers;
 			}
 			Timers.Add(Id, TimerId);
 		}
 		break;
 	}
-	case RouteId_SampleEvent:
-	case RouteId_NativeSampleEvent:
+	case RouteId_BytecodeSample:
+	case RouteId_NativeSample:
 	{
 		const auto& EventData = Context.EventData;
 		uint64 Cycles = EventData.GetValue<uint64>("Cycles");
@@ -116,26 +121,26 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 		}
 		const bool bStackSizeWarning = (NewSampleStackSize >= 256);
 
-		if (RouteId == RouteId_SampleEvent)
+		if (RouteId == RouteId_BytecodeSample)
 		{
 			if (bStackSizeWarning)
 			{
-				UE_LOG(LogTraceServices, Warning, TEXT("[Verse] SampleEvent Time=%f [%d callstack frames] BytecodeOffset=%d Line=%d"), Time, NewSampleStackSize, Offset, Line);
+				UE_LOG(LogTraceServices, Warning, TEXT("[Verse] BytecodeSample Time=%f [%d callstack frames] BytecodeOffset=%d Line=%d"), Time, NewSampleStackSize, Offset, Line);
 			}
 			else
 			{
-				UE_LOG(LogTraceServices, VeryVerbose, TEXT("[Verse] SampleEvent Time=%f [%d callstack frames] BytecodeOffset=%d Line=%d"), Time, NewSampleStackSize, Offset, Line);
+				UE_LOG(LogTraceServices, VeryVerbose, TEXT("[Verse] BytecodeSample Time=%f [%d callstack frames] BytecodeOffset=%d Line=%d"), Time, NewSampleStackSize, Offset, Line);
 			}
 		}
 		else
 		{
 			if (bStackSizeWarning)
 			{
-				UE_LOG(LogTraceServices, Warning, TEXT("[Verse] NativeSampleEvent Time=%f [%d callstack frames]"), Time, NewSampleStackSize);
+				UE_LOG(LogTraceServices, Warning, TEXT("[Verse] NativeSample Time=%f [%d callstack frames]"), Time, NewSampleStackSize);
 			}
 			else
 			{
-				UE_LOG(LogTraceServices, VeryVerbose, TEXT("[Verse] NativeSampleEvent Time=%f [%d callstack frames]"), Time, NewSampleStackSize);
+				UE_LOG(LogTraceServices, VeryVerbose, TEXT("[Verse] NativeSample Time=%f [%d callstack frames]"), Time, NewSampleStackSize);
 			}
 		}
 
@@ -190,7 +195,7 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 					Event.TimerIndex = FoundTimerId ? *FoundTimerId : GetUnknownVerseTimerId();
 					Timeline->AppendBeginEvent(StartTime, Event);
 				}
-				if (RouteId == RouteId_SampleEvent)
+				if (RouteId == RouteId_BytecodeSample)
 				{
 					TArray<uint8> CborData;
 					{
@@ -242,7 +247,7 @@ uint32 FVerseAnalyzer::GetUnknownVerseTimerId()
 	if (!UnknownTimerId)
 	{
 		FAnalysisSessionEditScope _(Session);
-		UnknownTimerId = TimingProfilerProvider.AddVerseTimer(TEXTVIEW("<unknown>"));
+		UnknownTimerId = TimingProfilerProvider.AddTimer(TraceServices::ETimingProfilerTimerType::VerseSampling, TEXTVIEW("<unknown>"));
 		++NumVerseTimers;
 	}
 	return UnknownTimerId;
@@ -253,7 +258,7 @@ uint32 FVerseAnalyzer::GetVerseBytecodeTimerId()
 	if (!BytecodeTimerId)
 	{
 		FAnalysisSessionEditScope _(Session);
-		BytecodeTimerId = TimingProfilerProvider.AddVerseTimer(TEXTVIEW(">bytecode"));
+		BytecodeTimerId = TimingProfilerProvider.AddTimer(TraceServices::ETimingProfilerTimerType::VerseSampling, TEXTVIEW(">bytecode"));
 		++NumVerseTimers;
 	}
 	return BytecodeTimerId;
@@ -264,9 +269,10 @@ uint32 FVerseAnalyzer::GetVerseNativeTimerId()
 	if (!NativeTimerId)
 	{
 		FAnalysisSessionEditScope _(Session);
-		NativeTimerId = TimingProfilerProvider.AddVerseTimer(TEXTVIEW(">native"));
+		NativeTimerId = TimingProfilerProvider.AddTimer(TraceServices::ETimingProfilerTimerType::VerseSampling, TEXTVIEW(">native"));
 		++NumVerseTimers;
 	}
 	return NativeTimerId;
 }
+
 } // namespace TraceServices

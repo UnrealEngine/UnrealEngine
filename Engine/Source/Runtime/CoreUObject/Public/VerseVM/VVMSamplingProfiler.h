@@ -14,15 +14,14 @@
 #include "VerseVM/VVMNativeFunction.h"
 #include "VerseVM/VVMTask.h"
 
-#include "ProfilingDebugging/TraceAuxiliary.h"
 #include "Trace/Config.h"
 #include "Trace/Detail/Channel.h"
 #include "Trace/Trace.h"
 
 namespace Verse
 {
-// Enabled via cmd-line arg `-trace=versevmsampler` passed to the program being sampled
-UE_TRACE_CHANNEL_EXTERN(VerseVMSamplerChannel, CORE_API);
+// Enabled via cmd-line arg `-trace=verse` passed to the program being sampled
+UE_TRACE_MINIMAL_CHANNEL_EXTERN(VerseChannel, COREUOBJECT_API);
 
 struct FSampledFrame
 {
