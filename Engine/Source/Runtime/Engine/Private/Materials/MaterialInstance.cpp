@@ -2756,7 +2756,7 @@ void UMaterialInstance::CacheResourceShadersForCooking(
 			BeginCacheShadersForResources(ShaderPlatform, NewResourcesToCache, PrecompileMode, TargetPlatform);
 		}
 
-		OutCachedMaterialResources.Reserve(NewResourcesToCache.Num());
+		OutCachedMaterialResources.Reserve(NewResourcesToCache.Num() + OutCachedMaterialResources.Num());
 		for (FMaterialResource* NewResource : NewResourcesToCache)
 		{
 			OutCachedMaterialResources.Add({ NewResource , ShaderPlatform });
