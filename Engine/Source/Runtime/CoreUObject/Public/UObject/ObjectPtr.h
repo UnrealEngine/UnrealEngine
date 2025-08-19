@@ -167,7 +167,7 @@ public:
 		return *this;
 	}
 
-	[[nodiscard]] FORCEINLINE bool UEOpEquals(FObjectPtr Other) const
+	[[nodiscard]] FORCEINLINE bool UEOpEquals(const FObjectPtr& Other) const
 	{
 		return (Handle == Other.Handle);
 	}
