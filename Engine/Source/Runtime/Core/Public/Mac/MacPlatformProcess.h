@@ -7,7 +7,6 @@
 #pragma once
 
 #include "Apple/ApplePlatformProcess.h"
-#include "PosixOS/PosixOSPlatformProcess.h"
 #include <sys/sysctl.h>
 
 /** Wrapper around Unix pid_t. Should not be copyable as changes in the process state won't be properly propagated to all copies. */
@@ -231,17 +230,6 @@ struct CORE_API FMacPlatformProcess : public FApplePlatformProcess
 	static bool WritePipe(void* WritePipe, const uint8* Data, const int32 DataLength, int32* OutDataLength = nullptr);
 	static bool ExecProcess(const TCHAR* URL, const TCHAR* Params, int32* OutReturnCode, FString* OutStdOut, FString* OutStdErr, const TCHAR* OptionalWorkingDirectory = NULL, bool bShouldEndWithParentProcess = false);
 	static void SetThreadAffinityMask(uint64 AffinityMask);
-	
-	/** Mixin some PosixOS functions */
-	static inline bool IsFirstInstance()
-	{
-		return FPosixOSPlatformProcess::IsFirstInstance();
-	}
-	static void CeaseBeingFirstInstance()
-	{
-		FPosixOSPlatformProcess::CeaseBeingFirstInstance();
-	}
-	
 
 	// Mac specific
 	static const TCHAR* UserPreferencesDir();

@@ -9,7 +9,7 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
-#include "PosixOS/PosixOSPlatformProcess.h" // IWYU pragma: export
+#include "GenericPlatform/GenericPlatformProcess.h" // IWYU pragma: export
 #include "HAL/PlatformMisc.h"
 #include "Misc/AssertionMacros.h"
 #include "Unix/UnixSystemIncludes.h" // IWYU pragma: export
@@ -205,7 +205,7 @@ protected:
 /**
  * Unix implementation of the Process OS functions
  */
-struct FUnixPlatformProcess : public FPosixOSPlatformProcess
+struct FUnixPlatformProcess : public FGenericPlatformProcess
 {
 	struct FProcEnumInfo;
 
@@ -311,12 +311,17 @@ struct FUnixPlatformProcess : public FPosixOSPlatformProcess
 	static CORE_API bool ExecProcess(const TCHAR* URL, const TCHAR* Params, int32* OutReturnCode, FString* OutStdOut, FString* OutStdErr, const TCHAR* OptionalWorkingDirectory = NULL, bool bShouldEndWithParentProcess = false);
 	static CORE_API void ExploreFolder( const TCHAR* FilePath );
 	static CORE_API bool LaunchFileInDefaultExternalApplication( const TCHAR* FileName, const TCHAR* Parms = NULL, ELaunchVerb::Type Verb = ELaunchVerb::Open, bool bPromptToOpenOnFailure = true);
+	static CORE_API bool IsFirstInstance();
 	static CORE_API void OnChildEndFramePostFork();
 	static CORE_API int32 TranslateThreadPriority(EThreadPriority Priority);
 	static CORE_API void SetThreadNiceValue( uint32_t ThreadId, int32 NiceValue );
 	static CORE_API void SetThreadPriority( EThreadPriority NewPriority );
 	static CORE_API bool GetPerFrameProcessorUsage(uint32 ProcessId, float& ProcessUsageFraction, float& IdleUsageFraction);
 
+	/**
+	 * @brief Releases locks that we held for IsFirstInstance check
+	 */
+	static CORE_API void CeaseBeingFirstInstance();
 
 	/**
 	 * @brief Returns user home directory (i.e. $HOME).
