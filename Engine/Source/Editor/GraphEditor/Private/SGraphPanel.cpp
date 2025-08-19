@@ -1678,11 +1678,6 @@ FReply SGraphPanel::OnMouseDownDisconnectClosestPinFromWire(TSharedRef<SGraphPin
 	return FReply::Handled().BeginDragDrop(DragEvent.ToSharedRef());
 }
 
-FNodeSnappingManager* SGraphPanel::GetSnappingManager()
-{
-	return NodeSnappingManager.Get();
-}
-
 void SGraphPanel::OnBeginMakingConnection(UEdGraphPin* InOriginatingPin)
 {
 	OnBeginMakingConnection(FGraphPinHandle(InOriginatingPin));

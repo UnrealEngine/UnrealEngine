@@ -1186,11 +1186,13 @@ protected:
 
 	/** Called when the user left clicks on a node without dragging */
 	SGraphEditor::FOnNodeSingleClicked OnNodeSingleClicked;
+	
+	/** Implementation detail for node snapping, experimental and not user extensible */
+	TPimplPtr<struct FNodeSnappingManager> NodeSnappingManager;
+	struct FNodeSnappingManager* GetSnappingManager();
+	const struct FNodeSnappingManager* GetSnappingManager() const;
 
 private:
-	UE_API virtual struct FNodeSnappingManager* GetSnappingManager();
-	const struct FNodeSnappingManager* GetSnappingManager() const;
-	
 	/** Active timer that handles deferred zooming until the target zoom is reached */
 	UE_API EActiveTimerReturnType HandleZoomToFit(double InCurrentTime, float InDeltaTime);
 

@@ -302,6 +302,7 @@ TArray<SNodePanel::SNode::DiffHighlightInfo> SNodePanel::SNode::GetDiffHighlight
 SNodePanel::SNodePanel()
 	: Children(this)
 	, VisibleChildren(this)
+	, NodeSnappingManager(nullptr)
 {
 	bHasRelativeLayoutScale = true;
 }
@@ -539,7 +540,7 @@ void SNodePanel::OnEndNodeInteraction(const TSharedRef<SNode>& InNodeToDrag)
 
 FNodeSnappingManager* SNodePanel::GetSnappingManager()
 {
-	return nullptr;
+	return NodeSnappingManager.Get();
 }
 
 const FNodeSnappingManager* SNodePanel::GetSnappingManager() const
