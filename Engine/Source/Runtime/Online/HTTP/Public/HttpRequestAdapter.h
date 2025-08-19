@@ -51,6 +51,8 @@ public:
 	HTTP_API virtual void Tick(float DeltaSeconds) override;
 	HTTP_API virtual void SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy InThreadPolicy) override;
 	HTTP_API virtual EHttpRequestDelegateThreadPolicy GetDelegateThreadPolicy() const override;
+	HTTP_API virtual void SetPriority(EHttpRequestPriority InPriority) override;
+	HTTP_API virtual EHttpRequestPriority GetPriority() const override;
 
 protected:
 	TSharedRef<IHttpRequest> HttpRequest;

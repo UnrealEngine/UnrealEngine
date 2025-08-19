@@ -17,6 +17,19 @@ enum class EHttpRequestDelegateThreadPolicy : uint8
 	CompleteOnHttpThread,
 };
 
+/**
+ * Enumerates priority to decide how the request will be queued when max concurrent limit reached
+ * The priority will be compared through value, so it's important to keep the order from low to high
+ */
+enum class EHttpRequestPriority : uint8
+{
+	Lowest = 0,
+	Low,
+	Normal,
+	High,
+	Highest
+};
+
 class IHttpRequest;
 class IHttpResponse;
 
@@ -423,6 +436,20 @@ public:
 	 *   bound, make sure the bound delegate can handle the custom logic in a thread-safe way
 	 */
 	virtual void ProcessRequestUntilComplete() = 0;
+
+	/**
+	 * Set priority of the request, which will be used to decide the position in the queue when max concurrent limit reached
+	 *
+	 * @param InHttpRequestPriority - The priority to set
+	 */
+	virtual void SetPriority(EHttpRequestPriority InPriority) = 0;
+
+	/**
+	 * Get request priority, which is used to decide the position in the queue when max concurrent limit reached
+	 *
+	 * @return The request priority
+	 */
+	virtual EHttpRequestPriority GetPriority() const = 0;
 
 	/**
 	 * Destructor for overrides

@@ -224,6 +224,15 @@ EHttpRequestDelegateThreadPolicy FNullHttpRequest::GetDelegateThreadPolicy() con
 	return EHttpRequestDelegateThreadPolicy::CompleteOnGameThread;
 }
 
+void FNullHttpRequest::SetPriority(EHttpRequestPriority InPriority)
+{
+}
+
+EHttpRequestPriority FNullHttpRequest::GetPriority() const
+{
+	return EHttpRequestPriority::Normal;
+}
+
 void FNullHttpRequest::SetTimeout(float InTimeoutSecs) 
 {
 	TimeoutSecs = InTimeoutSecs;

@@ -61,6 +61,9 @@ public:
 	HTTP_API virtual void SetURL(const FString& InURL) override;
 	HTTP_API virtual const FString& GetURL() const override;
 
+	HTTP_API virtual void SetPriority(EHttpRequestPriority InPriority) override;
+	HTTP_API virtual EHttpRequestPriority GetPriority() const override;
+
 protected:
 	/**
 	 * Check if this request is valid or allowed, before actually process the request
@@ -196,4 +199,6 @@ protected:
 
 	/** Record the time started to wait in the queue */
 	float TimeStartedWaitingInQueue = 0.0f;
+
+	EHttpRequestPriority Priority = EHttpRequestPriority::Normal;
 };

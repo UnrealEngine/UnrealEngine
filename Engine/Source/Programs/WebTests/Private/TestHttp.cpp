@@ -1610,7 +1610,6 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Redirect enabled by default and
 	HttpRequest->ProcessRequest();
 }
 
-
 class FWaitUntilQuitFromTestFixture : public FWaitUntilCompleteHttpFixture
 {
 public:
@@ -2214,6 +2213,78 @@ TEST_CASE_METHOD(FWaitThreadedHttpFixture, "Cancel http request with ProcessRequ
 		CHECK(HttpStats.MaxRequestsInQueue == 1);
 
 		HttpRequestQueuing->CancelRequest();
+	});
+
+	ThreadedHttpRunnable.StartTestHttpThread(true/*bBlockGameThread*/);
+}
+
+TEST_CASE_METHOD(FWaitThreadedHttpFixture, "Requests with different priorities will be inserted to correct position in the queue", HTTP_TAG)
+{
+	CVarHttpMaxConcurrentRequests->Set(1);
+
+	std::atomic<bool> bRunningRequestCompleted = false;
+	std::atomic<bool> bHttpRequestWithNormalPriorityCompleted = false;
+	std::atomic<bool> bHttpRequestWithHighPriorityCompleted = false;
+	std::atomic<bool> bHttpRequestWithLowPriorityCompleted = false;
+
+	// Use thread here so we can check local bool flags in the complete delegates
+	ThreadedHttpRunnable.OnRunFromThread().BindLambda([this, &bRunningRequestCompleted, &bHttpRequestWithNormalPriorityCompleted, &bHttpRequestWithHighPriorityCompleted, &bHttpRequestWithLowPriorityCompleted]() {
+		TSharedRef<IHttpRequest> HttpRequestRunning = CreateRequest();
+		HttpRequestRunning->SetURL(UrlStreamDownload(3/*Chunks*/, HTTP_TEST_TIMEOUT_CHUNK_SIZE, 1/*ChunkLatency*/));
+		HttpRequestRunning->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
+		HttpRequestRunning->OnProcessRequestComplete().BindLambda([this, &bRunningRequestCompleted, &bHttpRequestWithNormalPriorityCompleted, &bHttpRequestWithHighPriorityCompleted, &bHttpRequestWithLowPriorityCompleted](FHttpRequestPtr HttpRequestQueuing, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+			CHECK(bSucceeded);
+			bRunningRequestCompleted = true;
+			CHECK(!bHttpRequestWithNormalPriorityCompleted);
+			CHECK(!bHttpRequestWithHighPriorityCompleted);
+			CHECK(!bHttpRequestWithLowPriorityCompleted);
+		});
+		HttpRequestRunning->ProcessRequest();
+
+		TSharedRef<IHttpRequest> HttpRequestWithNormalPriority = CreateRequest();
+		HttpRequestWithNormalPriority->SetURL(UrlToTestMethods());
+		HttpRequestWithNormalPriority->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
+		HttpRequestWithNormalPriority->OnProcessRequestComplete().BindLambda([this, &bRunningRequestCompleted, &bHttpRequestWithNormalPriorityCompleted, &bHttpRequestWithHighPriorityCompleted, &bHttpRequestWithLowPriorityCompleted](FHttpRequestPtr HttpRequestNormal, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+			CHECK(bSucceeded);
+			CHECK(bRunningRequestCompleted);
+			bHttpRequestWithNormalPriorityCompleted = true;
+			CHECK(bHttpRequestWithHighPriorityCompleted);
+			CHECK(!bHttpRequestWithLowPriorityCompleted);
+		});
+		HttpRequestWithNormalPriority->ProcessRequest();
+
+		TSharedRef<IHttpRequest> HttpRequestWithHighPriority = CreateRequest();
+		HttpRequestWithHighPriority->SetURL(UrlToTestMethods());
+		HttpRequestWithHighPriority->SetPriority(EHttpRequestPriority::High);
+		HttpRequestWithHighPriority->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
+		HttpRequestWithHighPriority->OnProcessRequestComplete().BindLambda([this, &bRunningRequestCompleted, &bHttpRequestWithNormalPriorityCompleted, &bHttpRequestWithHighPriorityCompleted, &bHttpRequestWithLowPriorityCompleted](FHttpRequestPtr HttpRequestNormal, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+			CHECK(bSucceeded);
+			CHECK(bRunningRequestCompleted);
+			CHECK(!bHttpRequestWithNormalPriorityCompleted);
+			bHttpRequestWithHighPriorityCompleted = true;
+			CHECK(!bHttpRequestWithLowPriorityCompleted);
+		});
+		HttpRequestWithHighPriority->ProcessRequest();
+
+		TSharedRef<IHttpRequest> HttpRequestWithLowPriority = CreateRequest();
+		HttpRequestWithLowPriority->SetURL(UrlToTestMethods());
+		HttpRequestWithLowPriority->SetPriority(EHttpRequestPriority::Low);
+		HttpRequestWithLowPriority->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
+		HttpRequestWithLowPriority->OnProcessRequestComplete().BindLambda([this, &bRunningRequestCompleted, &bHttpRequestWithNormalPriorityCompleted, &bHttpRequestWithHighPriorityCompleted, &bHttpRequestWithLowPriorityCompleted](FHttpRequestPtr HttpRequestNormal, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+			CHECK(bSucceeded);
+			CHECK(bRunningRequestCompleted);
+			CHECK(bHttpRequestWithNormalPriorityCompleted);
+			CHECK(bHttpRequestWithHighPriorityCompleted);
+			bHttpRequestWithLowPriorityCompleted = true;
+
+			ThreadedHttpRunnable.UnblockGameThread();
+		});
+		HttpRequestWithLowPriority->ProcessRequest();
+
+		FPlatformProcess::Sleep(1); // Make sure the first request started
+
+		FHttpStats HttpStats = HttpModule->GetHttpManager().GetHttpStats();
+		CHECK(HttpStats.RequestsInQueue == 3);
 	});
 
 	ThreadedHttpRunnable.StartTestHttpThread(true/*bBlockGameThread*/);

@@ -23,6 +23,7 @@ public:
 			TSharedPtr<IHttpRequest> Req{FPlatformHttp::ConstructRequest()};
 			
 			Req->SetDelegateThreadPolicy(ThreadPolicy);
+			Req->SetPriority(Priority);
 			Req->SetVerb(MoveTemp(Verb));
 
 			if (!Url.IsEmpty())
@@ -258,6 +259,16 @@ public:
 		return ThreadPolicy;
 	}
 
+	void SetPriority(EHttpRequestPriority InPriority) override
+	{
+		Priority = InPriority;
+	}
+
+	EHttpRequestPriority GetPriority() const override
+	{
+		return Priority;
+	}
+
 	bool ProcessRequest() override
 	{
 		bProcessRequest = true;
@@ -339,6 +350,7 @@ private:
 	TMap<FString, FString> Headers;
 	TSharedPtr<FArchive> ResponseBodyReceiveStream;
 	EHttpRequestDelegateThreadPolicy ThreadPolicy = EHttpRequestDelegateThreadPolicy::CompleteOnGameThread;
+	EHttpRequestPriority Priority = EHttpRequestPriority::Normal;
 	TOptional<float> TimeoutSecs;
 	TOptional<float> ActivityTimeoutSecs;
 	TOptional<FHttpRequestCompleteDelegate> CompleteDelegate;
@@ -514,6 +526,16 @@ void FTransactionallySafeHttpRequest::SetDelegateThreadPolicy(EHttpRequestDelega
 EHttpRequestDelegateThreadPolicy FTransactionallySafeHttpRequest::GetDelegateThreadPolicy() const
 {
 	return InnerRequest->GetDelegateThreadPolicy();
+}
+
+void FTransactionallySafeHttpRequest::SetPriority(EHttpRequestPriority InPriority)
+{
+	InnerRequest->SetPriority(InPriority);
+}
+
+EHttpRequestPriority FTransactionallySafeHttpRequest::GetPriority() const
+{
+	return InnerRequest->GetPriority();
 }
 
 void FTransactionallySafeHttpRequest::SetTimeout(float InTimeoutSecs)

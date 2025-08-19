@@ -140,6 +140,7 @@ protected:
 
 private:
 	void ConsumeCanceledRequestsAndNewRequests(TArray<FHttpRequestCommon*>& RequestsToCancel, TArray<FHttpRequestCommon*>& RequestsToComplete);
+	void InsertToRateLimitedRequestsAccordingToPriority(FHttpRequestCommon* Request);
 	void MoveCompletingRequestsToCompletedRequests(TArray<FHttpRequestCommon*>& RequestsToComplete);
 	void StartRequestsWaitingInQueue(TArray<FHttpRequestCommon*>& RequestsToComplete);
 	void FinishRequestsFromHttpThreadWithCallbacks(TArray<FHttpRequestCommon*>& RequestsToComplete);

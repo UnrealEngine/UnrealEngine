@@ -45,6 +45,8 @@ public:
 	virtual float GetElapsedTime() const override;
 	virtual void SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy InThreadPolicy) override;
 	virtual EHttpRequestDelegateThreadPolicy GetDelegateThreadPolicy() const override;
+	virtual void SetPriority(EHttpRequestPriority InPriority) override;
+	virtual EHttpRequestPriority GetPriority() const override;
 	virtual void SetTimeout(float InTimeoutSecs) override;
 	virtual void ClearTimeout() override;
 	virtual void ResetTimeoutStatus() override;

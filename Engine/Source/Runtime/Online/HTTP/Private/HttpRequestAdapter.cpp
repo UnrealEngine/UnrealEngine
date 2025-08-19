@@ -179,3 +179,12 @@ EHttpRequestDelegateThreadPolicy FHttpRequestAdapterBase::GetDelegateThreadPolic
 	return HttpRequest->GetDelegateThreadPolicy(); 
 }
 
+void FHttpRequestAdapterBase::SetPriority(EHttpRequestPriority InPriority) 
+{ 
+	HttpRequest->SetPriority(InPriority); 
+}
+
+EHttpRequestPriority FHttpRequestAdapterBase::GetPriority() const 
+{ 
+	return HttpRequest->GetPriority(); 
+}

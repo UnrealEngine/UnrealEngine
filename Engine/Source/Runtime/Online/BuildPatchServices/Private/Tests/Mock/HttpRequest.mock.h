@@ -236,6 +236,17 @@ namespace BuildPatchServices
 			return EHttpRequestDelegateThreadPolicy::CompleteOnGameThread;
 		}
 
+		virtual void SetPriority(EHttpRequestPriority InPriority) override
+		{
+			MOCK_FUNC_NOT_IMPLEMENTED("FMockHttpRequest::SetPriority");
+		}
+
+		virtual EHttpRequestPriority GetPriority() const override
+		{
+			MOCK_FUNC_NOT_IMPLEMENTED("FMockHttpRequest::GetPriority");
+			return EHttpRequestPriority::Normal;
+		}
+
 		virtual const FString& GetEffectiveURL() const override
 		{
 			MOCK_FUNC_NOT_IMPLEMENTED("FMockHttpRequest::GetEffectiveURL");

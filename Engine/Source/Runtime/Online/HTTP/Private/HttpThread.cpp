@@ -31,6 +31,13 @@ TAutoConsoleVariable<int32> CVarHttpDurationInQueueToWarnInSeconds(
 	TEXT("If http request waited more than this duration in the queue, output a warning before starting")
 );
 
+TAutoConsoleVariable<bool> CVarHttpRequestPriorityEnabled(
+	TEXT("http.RequestPriorityEnabled"),
+	true,
+	TEXT("Whether to enable http request priority in the queue when max requests limit reached."),
+	ECVF_SaveForNextBoot
+);
+
 extern TAutoConsoleVariable<bool> CVarHttpRemoveRequestUsingHttpThreadPolicyOnHttpThread;
 
 // Thread priority cvar (settable at runtime)
@@ -53,7 +60,6 @@ const TCHAR* GHttpThreadPriortyNames[] =
 	TEXT("TPri_AboveNormal")
 };
 
-// Warning: Due to a bug with http module console variables, this cvar is not settable via the console (or via -execcmds). It needs to be set via ini (or via -dpcvars on startup). Hotfixing is supported
 static int32 GHttpThreadPriorityIndex = 3; // EThreadPriority::TPri_Normal
 FAutoConsoleVariableRef CVarHttpThreadPriority(
 	TEXT("http.ThreadPriority"), 
@@ -249,7 +255,8 @@ void FHttpThreadBase::ConsumeCanceledRequestsAndNewRequests(TArray<FHttpRequestC
 		while (NewThreadedRequests.Dequeue(Request))
 		{
 			Request->StartWaitingInQueue();
-			RateLimitedThreadedRequests.Add(Request);
+
+			InsertToRateLimitedRequestsAccordingToPriority(Request);
 		}
 	}
 
@@ -270,6 +277,26 @@ void FHttpThreadBase::ConsumeCanceledRequestsAndNewRequests(TArray<FHttpRequestC
 			UE_LOG(LogHttp, Log, TEXT("Unable to find request (%p) in HttpThread"), Request);
 		}
 	}
+}
+
+void FHttpThreadBase::InsertToRateLimitedRequestsAccordingToPriority(FHttpRequestCommon* Request)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpThreadBase_InsertToRateLimitedRequestsAccordingToPriority);
+
+	if (CVarHttpRequestPriorityEnabled.GetValueOnAnyThread())
+	{
+		for (int32 i = 0; i < RateLimitedThreadedRequests.Num(); ++i)
+		{
+			FHttpRequestCommon* ExistingRequest = RateLimitedThreadedRequests[i];
+			if (ExistingRequest->GetPriority() < Request->GetPriority())
+			{
+				RateLimitedThreadedRequests.Insert(Request, i);
+				return;
+			}
+		}
+	}
+
+	RateLimitedThreadedRequests.Add(Request);
 }
 
 void FHttpThreadBase::StartRequestsWaitingInQueue(TArray<FHttpRequestCommon*>& RequestsToComplete)

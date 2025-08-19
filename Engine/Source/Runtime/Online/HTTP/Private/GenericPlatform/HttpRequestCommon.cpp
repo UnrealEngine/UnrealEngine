@@ -669,6 +669,16 @@ const FString& FHttpRequestCommon::GetURL() const
 	return URL;
 }
 
+void FHttpRequestCommon::SetPriority(EHttpRequestPriority InPriority)
+{
+	Priority = InPriority;
+}
+
+EHttpRequestPriority FHttpRequestCommon::GetPriority() const
+{
+	return Priority;
+}
+
 bool FHttpRequestCommon::PassReceivedDataToStream(void* Ptr, int64 Length)
 {
 	const FScopeLock StreamLock(&ResponseBodyReceiveStreamCriticalSection);
