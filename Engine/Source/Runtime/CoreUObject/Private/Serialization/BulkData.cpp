@@ -60,7 +60,7 @@ FStringBuilderBase& LexToString(EBulkDataFlags Flags, FStringBuilderBase& Sb)
 	TEST_AND_ADD_FLAG(Sb, Flags, BULKDATA_SingleUse);
 	TEST_AND_ADD_FLAG(Sb, Flags, BULKDATA_ForceInlinePayload);
 	TEST_AND_ADD_FLAG(Sb, Flags, BULKDATA_SerializeCompressed);
-	TEST_AND_ADD_FLAG(Sb, Flags, BULKDATA_PayloadInSeperateFile);
+	TEST_AND_ADD_FLAG(Sb, Flags, BULKDATA_PayloadInSeparateFile);
 	TEST_AND_ADD_FLAG(Sb, Flags, BULKDATA_Force_NOT_InlinePayload);
 	TEST_AND_ADD_FLAG(Sb, Flags, BULKDATA_OptionalPayload);
 	TEST_AND_ADD_FLAG(Sb, Flags, BULKDATA_MemoryMappedPayload);
@@ -1356,7 +1356,7 @@ void FBulkData::Serialize(FArchive& Ar, UObject* Owner, bool bAttemptFileMapping
 				SetBulkDataFlagsOn(SerializedMeta.Flags, static_cast<EBulkDataFlags>(BULKDATA_Size64Bit));
 			}
 
-			const EBulkDataFlags FlagsToClear = static_cast<EBulkDataFlags>(BULKDATA_PayloadAtEndOfFile | BULKDATA_PayloadInSeperateFile | BULKDATA_WorkspaceDomainPayload | BULKDATA_ForceSingleElementSerialization);
+			const EBulkDataFlags FlagsToClear = static_cast<EBulkDataFlags>(BULKDATA_PayloadAtEndOfFile | BULKDATA_PayloadInSeparateFile | BULKDATA_WorkspaceDomainPayload | BULKDATA_ForceSingleElementSerialization);
 			FBulkData::ClearBulkDataFlagsOn(SerializedMeta.Flags, FlagsToClear);
 
 			const int64 MetaOffset = Ar.Tell();
@@ -1405,7 +1405,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	InBulkDataFlags = static_cast<EBulkDataFlags>(InBulkDataFlags & ~BULKDATA_UsesIoDispatcher);
 
 	const bool bPayloadInline = !(InBulkDataFlags & BULKDATA_PayloadAtEndOfFile);
-	const bool bPayloadInSeparateFile = !bPayloadInline && (InBulkDataFlags & BULKDATA_PayloadInSeperateFile);
+	const bool bPayloadInSeparateFile = !bPayloadInline && (InBulkDataFlags & BULKDATA_PayloadInSeparateFile);
 	// fix up the file offset if the offset is relative to the file's bulkdata section
 	if (!bPayloadInline && NeedsOffsetFixup())
 	{

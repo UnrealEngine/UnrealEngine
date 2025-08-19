@@ -213,7 +213,7 @@ void UCustomizableObject::PreSave(FObjectPreSaveContext ObjectSaveContext)
 						FMemory::Memcpy(Ptr, FileBulkData.GetData(), FileBulkData.Num());
 						ByteBulkData.Unlock();
 
-						uint32 BulkDataFlags = BULKDATA_PayloadInSeperateFile | BULKDATA_Force_NOT_InlinePayload;
+						uint32 BulkDataFlags = BULKDATA_PayloadInSeparateFile | BULKDATA_Force_NOT_InlinePayload;
 						if (File.Flags == uint16(EMutableFileFlags::HighRes))
 						{
 							BulkDataFlags |= BULKDATA_OptionalPayload;

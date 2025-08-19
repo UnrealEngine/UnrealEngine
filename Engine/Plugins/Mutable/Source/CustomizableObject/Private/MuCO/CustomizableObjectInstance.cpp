@@ -3563,7 +3563,7 @@ FTexturePlatformData* MutableCreateImagePlatformData(TSharedPtr<const mu::FImage
 		}
 		else
 		{
-			Mip->BulkData.SetBulkDataFlags(BULKDATA_PayloadInSeperateFile);
+			Mip->BulkData.SetBulkDataFlags(BULKDATA_PayloadInSeparateFile);
 			Mip->BulkData.ClearBulkDataFlags(BULKDATA_PayloadAtEndOfFile);
 		}
 
@@ -6292,7 +6292,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 										// To prevent LogTexture Error "Loading non-streamed mips from an external bulk file."
 										for (int32 i = 0; i < MutableTexture->GetPlatformData()->Mips.Num(); ++i)
 										{
-											MutableTexture->GetPlatformData()->Mips[i].BulkData.ClearBulkDataFlags(BULKDATA_PayloadInSeperateFile);
+											MutableTexture->GetPlatformData()->Mips[i].BulkData.ClearBulkDataFlags(BULKDATA_PayloadInSeparateFile);
 										}
 									}
 

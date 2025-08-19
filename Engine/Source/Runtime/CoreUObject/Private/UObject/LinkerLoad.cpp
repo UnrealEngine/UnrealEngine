@@ -138,7 +138,7 @@ void TrackPackageAssetClass(UPackage* Package, FLinkerLoad& LinkerLoad, const TA
 
 EPackageSegment GetBulkDataPackageSegmentFromFlags(const EBulkDataFlags BulkDataFlags, bool bLoadingFromCookedPackage)
 {
-	if (FBulkData::HasFlags(BulkDataFlags, BULKDATA_PayloadInSeperateFile) == false)
+	if (FBulkData::HasFlags(BulkDataFlags, BULKDATA_PayloadInSeparateFile) == false)
 	{
 		return bLoadingFromCookedPackage ? EPackageSegment::Exports : EPackageSegment::Header;
 	}
@@ -7285,7 +7285,7 @@ bool FLinkerLoad::SerializeBulkData(FBulkData& BulkData, const FBulkDataSerializ
 		void* Payload = BulkData.ReallocateData(Meta.GetSize());
 		BulkData.SerializeBulkData(*this, Payload, Meta.GetSize(), Meta.GetFlags());
 	}
-	else if (Meta.HasAnyFlags(BULKDATA_PayloadInSeperateFile))
+	else if (Meta.HasAnyFlags(BULKDATA_PayloadInSeparateFile))
 	{
 		// Streaming cooked bulk data / loading from Editor Domain and referencing Workspace domain bulk data
 		if (Meta.HasAnyFlags(BULKDATA_DuplicateNonOptionalPayload))

@@ -118,7 +118,8 @@ enum EBulkDataFlags : uint32
 	/** Forces the payload to be always streamed, regardless of its size. */
 	BULKDATA_ForceStreamPayload UE_DEPRECATED(5.3, "This flag has had no purpose for sometime") = 1 << 7,
 	/** Set when the bulkdata saved/cooked as part of a package indicates that the payload is stored in its own file (.ubulk, .uptnl or .m.ubulk depending on other flags) */
-	BULKDATA_PayloadInSeperateFile = 1 << 8,
+	BULKDATA_PayloadInSeparateFile = 1 << 8,
+	BULKDATA_PayloadInSeperateFile UE_DEPRECATED(5.7, "This flag has been renamed to BULKDATA_PayloadInSeparateFile") = BULKDATA_PayloadInSeparateFile,
 	/** DEPRECATED */
 	BULKDATA_SerializeCompressedBitWindow UE_DEPRECATED(5.3, "This flag has had no purpose for sometime") = 1 << 9,
 	/** Should be set before being cooked as part of a package to force the cooked payload to before stored at the end of the package file either than being inline*/
@@ -643,11 +644,11 @@ public:
 
 	/**
 	* Returns whether this bulk data is currently stored in it's own file or not
-	* @return true if BULKDATA_PayloadInSeperateFile is not set
+	* @return true if BULKDATA_PayloadInSeparateFile is not set
 	*/
 	bool IsInSeparateFile() const
 	{
-		return	(GetBulkDataFlags() & BULKDATA_PayloadInSeperateFile) != 0;
+		return	(GetBulkDataFlags() & BULKDATA_PayloadInSeparateFile) != 0;
 	}
 
 	/**
