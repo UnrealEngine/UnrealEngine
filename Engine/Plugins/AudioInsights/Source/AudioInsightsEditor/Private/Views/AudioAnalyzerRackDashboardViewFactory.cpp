@@ -4,6 +4,7 @@
 
 #include "Analyzers/SubmixAudioAnalyzerRack.h"
 #include "AudioInsightsEditorDashboardFactory.h"
+#include "AudioInsightsEditorModule.h"
 #include "AudioInsightsStyle.h"
 #include "Sound/AudioSettings.h"
 #include "Sound/SoundSubmix.h"
@@ -14,6 +15,15 @@
 
 namespace UE::Audio::Insights
 {
+	FAudioAnalyzerRackDashboardViewFactory::~FAudioAnalyzerRackDashboardViewFactory()
+	{
+		TSharedPtr<FEditorDashboardFactory> DashboardFactory = FAudioInsightsEditorModule::GetChecked().GetDashboardFactory();
+		if (DashboardFactory.IsValid())
+		{
+			DashboardFactory->OnActiveAudioDeviceChanged.RemoveAll(this);
+		}
+	}
+
 	FName FAudioAnalyzerRackDashboardViewFactory::GetName() const
 	{
 		return "AudioAnalyzerRack";
@@ -46,7 +56,12 @@ namespace UE::Audio::Insights
 			{
 				SubmixAudioAnalyzerRack = MakeShared<FSubmixAudioAnalyzerRack>(MainSubmix);
 
-				FEditorDashboardFactory::OnActiveAudioDeviceChanged.AddSP(this, &FAudioAnalyzerRackDashboardViewFactory::HandleOnActiveAudioDeviceChanged);
+				TSharedPtr<FEditorDashboardFactory> DashboardFactory = FAudioInsightsEditorModule::GetChecked().GetDashboardFactory();
+				if (DashboardFactory.IsValid())
+				{
+					DashboardFactory->OnActiveAudioDeviceChanged.RemoveAll(this);
+					DashboardFactory->OnActiveAudioDeviceChanged.AddSP(this, &FAudioAnalyzerRackDashboardViewFactory::HandleOnActiveAudioDeviceChanged);
+				}
 			}
 		}
 		

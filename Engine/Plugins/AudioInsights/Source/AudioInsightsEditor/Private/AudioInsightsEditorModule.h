@@ -29,8 +29,8 @@ namespace UE::Audio::Insights
 		virtual void UnregisterDashboardViewFactory(FName InName) override;
 		virtual ::Audio::FDeviceId GetDeviceId() const override;
 
-		TSharedRef<FEditorDashboardFactory> GetDashboardFactory();
-		const TSharedRef<FEditorDashboardFactory> GetDashboardFactory() const;
+		TSharedPtr<FEditorDashboardFactory> GetDashboardFactory();
+		const TSharedPtr<FEditorDashboardFactory> GetDashboardFactory() const;
 
 		static bool IsModuleLoaded();
 		static FAudioInsightsEditorModule& GetChecked();

@@ -94,14 +94,14 @@ namespace UE::Audio::Insights
 		return InsightsModule.GetTraceModule();
 	}
 
-	TSharedRef<FEditorDashboardFactory> FAudioInsightsEditorModule::GetDashboardFactory()
+	TSharedPtr<FEditorDashboardFactory> FAudioInsightsEditorModule::GetDashboardFactory()
 	{
-		return DashboardFactory->AsShared();
+		return DashboardFactory;
 	}
 
-	const TSharedRef<FEditorDashboardFactory> FAudioInsightsEditorModule::GetDashboardFactory() const
+	const TSharedPtr<FEditorDashboardFactory> FAudioInsightsEditorModule::GetDashboardFactory() const
 	{
-		return DashboardFactory->AsShared();
+		return DashboardFactory;
 	}
 
 	TSharedRef<SDockTab> FAudioInsightsEditorModule::CreateDashboardTabWidget(const FSpawnTabArgs& Args)

@@ -29,7 +29,7 @@ namespace UE::Audio::Insights
 		virtual ::Audio::FDeviceId GetDeviceId() const override;
 
 		DECLARE_MULTICAST_DELEGATE(FOnActiveAudioDeviceChanged);
-		inline static FOnActiveAudioDeviceChanged OnActiveAudioDeviceChanged;
+		FOnActiveAudioDeviceChanged OnActiveAudioDeviceChanged;
 
 	private:
 		void OnWorldRegisteredToAudioDevice(const UWorld* InWorld, ::Audio::FDeviceId InDeviceId);
