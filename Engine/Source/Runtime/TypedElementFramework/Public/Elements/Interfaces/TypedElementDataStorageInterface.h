@@ -21,6 +21,7 @@
 #include "Features/IModularFeature.h"
 #include "Math/NumericLimits.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/Timespan.h"
 #include "Templates/Function.h"
 #include "UObject/Interface.h"
 #include "UObject/NameTypes.h"
@@ -526,7 +527,8 @@ public:
 	virtual void RemoveRowMapping(const FName& Domain, const FMapKeyView& Key) = 0;
 	
 	/**
-	 * @section Miscellaneous
+	 * @section Tick
+	 * Includes callbacks to respond to various steps during TEDS' tick.
 	 */
 	
 	/**
@@ -540,7 +542,30 @@ public:
 	 */
 	virtual FTypedElementOnDataStorageUpdate& OnUpdateCompleted() = 0;
 
+	using FOnCooperativeUpdate = TFunction<void(FTimespan TimeAllowance)>;
+	/** The higher the priority, the more frequently tasks get called. See RegisterCooperativeUpdate. */
+	enum class ECooperativeTaskPriority : uint8
+	{
+		High,
+		Medium,
+		Low
+	};
 	/**
+	 * Each tick TEDS will use the remaining time in a frame to execute task in the cooperative queue. A time slicer uses a 
+	 * cooperative threading model so once a task has been started it will not be interrupted and it's up to the registered 
+	 * function to try to stay within the provided time window.
+	 * Tasks with a higher priority will on average be run more frequently, but other priority tasks will be given a chance to
+	 * do work so guarantees are given that lower priority aren't starved out by higher priority tasks.
+	 */
+	virtual void RegisterCooperativeUpdate(const FName& TaskName, ECooperativeTaskPriority Priority, FOnCooperativeUpdate Callback) = 0;
+	/** Removes a previously registered time sliced callback. */
+	virtual void UnregisterCooperativeUpdate(const FName& TaskName) = 0;
+
+	/**
+	 * @section Miscellaneous
+	 */
+	
+	 /**
 	 * Whether or not the data storage is available. The data storage is available most of the time, but can be
 	 * unavailable for a brief time between being destroyed and a new one created.
 	 */

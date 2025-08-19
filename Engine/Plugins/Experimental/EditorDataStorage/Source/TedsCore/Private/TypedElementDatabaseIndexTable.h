@@ -27,6 +27,7 @@ namespace UE::Editor::DataStorage
 	{
 	public:
 		explicit FMappingTable(UEditorDataStorage& DataStorage);
+		~FMappingTable();
 
 		RowHandle Lookup(EGlobalLockScope LockScope, const FName& Domain, const FMapKeyView& Key) const;
 		void Map(EGlobalLockScope LockScope, const FName& Domain, FMapKey Key, RowHandle Row);
@@ -35,15 +36,11 @@ namespace UE::Editor::DataStorage
 		void Remove(EGlobalLockScope LockScope, const FName& Domain, const FMapKeyView& Key);
 
 		void MarkDirty();
-		void RemoveInvalidRows();
 
 	private:
 		struct FCleanUpInfo final
 		{
 			using InvalidRowContainer = TArray<int32>;
-
-			// The target amount of time that should be spend per frame on cleaning up old rows.
-			static const FTimespan TargetDuration;
 
 			// If less than this time is available after running jobs in a frame, reduce the number of jobs.
 			static const FTimespan JobShrinkThreshold;
@@ -141,6 +138,7 @@ namespace UE::Editor::DataStorage
 		
 		UEditorDataStorage& DataStorage;
 		
+		void RemoveInvalidRows(FTimespan RemainingTime); 
 		bool IsDirty() const;
 	};
 } // namespace UE::Editor::DataStorage

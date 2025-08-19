@@ -194,6 +194,8 @@ public:
 
 	UE_API virtual UE::Editor::DataStorage::FTypedElementOnDataStorageUpdate& OnUpdate() override;
 	UE_API virtual UE::Editor::DataStorage::FTypedElementOnDataStorageUpdate& OnUpdateCompleted() override;
+	UE_API virtual void RegisterCooperativeUpdate(const FName& TaskName, ECooperativeTaskPriority Priority, FOnCooperativeUpdate Callback) override;
+	UE_API virtual void UnregisterCooperativeUpdate(const FName& TaskName) override;
 	UE_API virtual bool IsAvailable() const override;
 	UE_API virtual void* GetExternalSystemAddress(UClass* Target) override;
 
@@ -210,15 +212,13 @@ public:
 	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 private:
-	UE_API void PreparePhase(UE::Editor::DataStorage::EQueryTickPhase Phase, float DeltaTime);
-	UE_API void FinalizePhase(UE::Editor::DataStorage::EQueryTickPhase Phase, float DeltaTime);
-	UE_API void Reset();
+	void PreparePhase(UE::Editor::DataStorage::EQueryTickPhase Phase, float DeltaTime);
+	void FinalizePhase(UE::Editor::DataStorage::EQueryTickPhase Phase, float DeltaTime);
+	void Reset();
 
-	UE_API int32 GetTableChunkSize(FName TableName) const;
+	int32 GetTableChunkSize(FName TableName) const;
+	void TickCooperativeTasks();
 
-public:
-
-private:
 	struct FFactoryTypePair
 	{
 		// Used to find the factory by type without needing to dereference each one
@@ -247,6 +247,18 @@ private:
 	UE::Editor::DataStorage::FTypedElementOnDataStorageUpdate OnUpdateCompletedDelegate;
 	FDelegateHandle OnPreMassTickHandle;
 	FDelegateHandle OnPostMassTickHandle;
+
+	struct FCooperativeTask
+	{
+		FOnCooperativeUpdate Callback;
+		FName Name;
+		uint8 OrderResetValue;
+		uint8 Order;
+		bool bHasRun;
+	};
+	TArray<FCooperativeTask> CooperativeTasks;
+	uint64 CooperativeTickStartTime = 0;
+	bool bRunningCooperativeUpdate = false;
 
 	TSharedPtr<FMassEntityManager> ActiveEditorEntityManager;
 	TSharedPtr<FMassProcessingPhaseManager> ActiveEditorPhaseManager;

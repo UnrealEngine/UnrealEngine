@@ -140,8 +140,7 @@ namespace UE::Editor::DataStorage
 		Queries.UpdateActivatableQueries();
 		FlushCommands();
 		ScratchBuffer.BatchDelete();
-		MappingTable.RemoveInvalidRows();
-
+		
 		UpdateCycleId++;
 	}
 

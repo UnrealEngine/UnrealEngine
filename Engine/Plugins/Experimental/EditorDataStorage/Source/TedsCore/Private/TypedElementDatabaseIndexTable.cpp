@@ -11,7 +11,6 @@
 
 namespace UE::Editor::DataStorage
 {
-	const FTimespan FMappingTable::FCleanUpInfo::TargetDuration = FTimespan::FromMicroseconds(2000.0);
 	const FTimespan FMappingTable::FCleanUpInfo::JobShrinkThreshold = FTimespan::FromMicroseconds(100);
 	const FTimespan FMappingTable::FCleanUpInfo::JobGrowthThreshold = FTimespan::FromMicroseconds(500);
 
@@ -21,6 +20,16 @@ namespace UE::Editor::DataStorage
 	FMappingTable::FMappingTable(UEditorDataStorage& DataStorage)
 		: DataStorage(DataStorage)
 	{
+		DataStorage.RegisterCooperativeUpdate(FName("Mapping Table GC"), ICoreProvider::ECooperativeTaskPriority::Medium,
+			[this](FTimespan TimeAllowance)
+			{
+				RemoveInvalidRows(TimeAllowance);
+			});
+	}
+
+	FMappingTable::~FMappingTable()
+	{
+		DataStorage.UnregisterCooperativeUpdate(FName("Mapping Table GC"));
 	}
 
 	RowHandle FMappingTable::Lookup(EGlobalLockScope LockScope, const FName& Domain, const FMapKeyView& Key) const
@@ -139,7 +148,7 @@ namespace UE::Editor::DataStorage
 				Info.RemainingJobs -= NumBatches;
 
 				// Follow up with any adjustments needed.
-				DomainRemainingTime -= FTimespan(FPlatformTime::Cycles64() - DomainStartTime);
+				DomainRemainingTime -= FTimespan(FTimespan::FromSeconds(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - DomainStartTime)));
 				if (NumBatches == Info.MaxNumJobs) // Only adjust if a full set of batches was used to avoid skewing.
 				{
 					AdjustJobCount(DomainRemainingTime);
@@ -158,7 +167,7 @@ namespace UE::Editor::DataStorage
 
 			UE_LOG(LogEditorDataStorage, Verbose,
 				TEXT("Mapping cleanup - %7.2fms - Domain %s has%sremaining rows, Batch size: %i, Job count: %i, Remaining jobs: %i, Max batches: %i"),
-				FTimespan(FPlatformTime::Cycles64() - DomainStartTime).GetTotalMilliseconds(),
+				FTimespan(FTimespan::FromSeconds(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - DomainStartTime))).GetTotalMilliseconds(),
 				*DomainName.ToString(),
 				Info.DeletionQueue.IsEmpty() ? TEXT(" no ") : TEXT(" "),
 				Info.BatchSize,
@@ -167,7 +176,7 @@ namespace UE::Editor::DataStorage
 				Info.MaxNumJobs);
 
 			// See if there's time left for another pass for the next domain.
-			RemainingTime -= FTimespan(FPlatformTime::Cycles64() - DomainStartTime);
+			RemainingTime -= FTimespan(FTimespan::FromSeconds(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - DomainStartTime)));
 			
 			// If there are no more remaining jobs and nothing queued for deletion that the domain has been fully cleaned up and should return false.
 			return (Info.RemainingJobs > 0 || !Info.DeletionQueue.IsEmpty()) 
@@ -180,14 +189,11 @@ namespace UE::Editor::DataStorage
 		}
 	}
 
-	void FMappingTable::RemoveInvalidRows()
+	void FMappingTable::RemoveInvalidRows(FTimespan RemainingTime)
 	{
 		TEDS_EVENT_SCOPE("Mapping clean up");
 
 		FScopedExclusiveLock Lock(EGlobalLockScope::Public);
-
-		FTimespan RemainingTime = FCleanUpInfo::TargetDuration;
-		uint64 StartTime = FPlatformTime::Cycles64();
 
 		// If there's no work from a previous pass, then start a new pass if needed.
 		if (RemainingUnverifiedDomains == 0)
@@ -328,7 +334,7 @@ namespace UE::Editor::DataStorage
 		// Only adjust if this is a full batch, otherwise partial batches skew performance stats.
 		if (bIsFullBatch)
 		{
-			FTimespan Duration(FPlatformTime::Cycles64() - StartTime);
+			FTimespan Duration(FTimespan::FromSeconds(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTime)));
 			if (Duration >= FCleanUpInfo::MaxBatchDuration)
 			{
 				++CleanUpInfo->BatchWentOverTime;
@@ -346,7 +352,8 @@ namespace UE::Editor::DataStorage
 
 		uint64 StartTime = FPlatformTime::Cycles64();
 
-		while (!CleanUpInfo->DeletionQueue.IsEmpty() && FTimespan(FPlatformTime::Cycles64() - StartTime) < RemainingFrameTime)
+		while (!CleanUpInfo->DeletionQueue.IsEmpty() && 
+			FTimespan(FTimespan::FromSeconds(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTime))) < RemainingFrameTime)
 		{
 			TOptional<FCleanUpInfo::InvalidRowContainer> OptionalContainer = CleanUpInfo->DeletionQueue.Dequeue();
 			checkf(OptionalContainer.IsSet(),
