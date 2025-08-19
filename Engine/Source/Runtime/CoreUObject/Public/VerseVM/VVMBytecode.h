@@ -36,6 +36,16 @@ inline bool IsBranch(EOpcode Opcode)
 		case EOpcode::Jump:
 		case EOpcode::JumpIfInitialized:
 		case EOpcode::Switch:
+		case EOpcode::LtFastFail:
+		case EOpcode::LteFastFail:
+		case EOpcode::GtFastFail:
+		case EOpcode::GteFastFail:
+		case EOpcode::EqFastFail:
+		case EOpcode::NeqFastFail:
+		case EOpcode::ArrayIndexFastFail:
+		case EOpcode::TypeCastFastFail:
+		case EOpcode::QueryFastFail:
+		case EOpcode::CreateField:
 		case EOpcode::EndTask:
 		case EOpcode::Yield:
 		case EOpcode::BeginDefaultConstructor:
@@ -78,6 +88,16 @@ inline bool MightFallThrough(EOpcode Opcode)
 		case EOpcode::Yield:
 			return false;
 		case EOpcode::JumpIfInitialized:
+		case EOpcode::LtFastFail:
+		case EOpcode::LteFastFail:
+		case EOpcode::GtFastFail:
+		case EOpcode::GteFastFail:
+		case EOpcode::EqFastFail:
+		case EOpcode::NeqFastFail:
+		case EOpcode::ArrayIndexFastFail:
+		case EOpcode::TypeCastFastFail:
+		case EOpcode::QueryFastFail:
+		case EOpcode::CreateField:
 		case EOpcode::BeginDefaultConstructor:
 			return true;
 		default:

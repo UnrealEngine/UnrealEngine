@@ -49,10 +49,41 @@ static TSet<uint32> ComputeJumpTargets(VProcedure& Procedure)
 					}
 				});
 				break;
+			case EOpcode::LtFastFail:
+				static_cast<FOpLtFastFail&>(CurrentOp).ForEachJump(AddOffset);
+				break;
+			case EOpcode::LteFastFail:
+				static_cast<FOpLteFastFail&>(CurrentOp).ForEachJump(AddOffset);
+				break;
+			case EOpcode::GtFastFail:
+				static_cast<FOpGtFastFail&>(CurrentOp).ForEachJump(AddOffset);
+				break;
+			case EOpcode::GteFastFail:
+				static_cast<FOpGteFastFail&>(CurrentOp).ForEachJump(AddOffset);
+				break;
+			case EOpcode::EqFastFail:
+				static_cast<FOpEqFastFail&>(CurrentOp).ForEachJump(AddOffset);
+				break;
+			case EOpcode::NeqFastFail:
+				static_cast<FOpNeqFastFail&>(CurrentOp).ForEachJump(AddOffset);
+				break;
+			case EOpcode::ArrayIndexFastFail:
+				static_cast<FOpArrayIndexFastFail&>(CurrentOp).ForEachJump(AddOffset);
+				break;
+			case EOpcode::TypeCastFastFail:
+				static_cast<FOpTypeCastFastFail&>(CurrentOp).ForEachJump(AddOffset);
+				break;
+			case EOpcode::QueryFastFail:
+				static_cast<FOpQueryFastFail&>(CurrentOp).ForEachJump(AddOffset);
+				break;
+			case EOpcode::CreateField:
+				static_cast<FOpCreateField&>(CurrentOp).ForEachJump(AddOffset);
+				break;
 			case EOpcode::BeginFailureContext:
 				// We treat the failure PC as a jump target.
 				static_cast<FOpBeginFailureContext&>(CurrentOp).ForEachJump(AddOffset);
 				break;
+			case EOpcode::EndFastFailureContext:
 			case EOpcode::EndFailureContext:
 				// The label for this opcode is just to branch around the then/else during leniency.
 				// We don't model this.
@@ -75,7 +106,7 @@ static TSet<uint32> ComputeJumpTargets(VProcedure& Procedure)
 		if (!bHandled)
 		{
 			CurrentOp.ForEachJump(Procedure, [](auto&, const TCHAR*) {
-				V_DIE("Jump should be handled above.");
+				V_DIE("Jump should be handled above. Don't forget to also handle them below in `MakeBytecodeCFG`.");
 			});
 		}
 	});
@@ -152,6 +183,46 @@ TUniquePtr<FCFG> MakeBytecodeCFG(VProcedure& Procedure)
 			case EOpcode::JumpIfInitialized:
 				AppendSuccessor(FindBlock(static_cast<FOpJumpIfInitialized*>(LastOp)->JumpOffset.GetLabeledPC()));
 				AppendSuccessor(*CFG->Blocks[I + 1]); // Fall through to the next one.
+				break;
+			case EOpcode::LtFastFail:
+				AppendSuccessor(FindBlock(static_cast<FOpLtFastFail*>(LastOp)->OnFailure.GetLabeledPC()));
+				AppendSuccessor(*CFG->Blocks[I + 1]);
+				break;
+			case EOpcode::LteFastFail:
+				AppendSuccessor(FindBlock(static_cast<FOpLteFastFail*>(LastOp)->OnFailure.GetLabeledPC()));
+				AppendSuccessor(*CFG->Blocks[I + 1]);
+				break;
+			case EOpcode::GtFastFail:
+				AppendSuccessor(FindBlock(static_cast<FOpGtFastFail*>(LastOp)->OnFailure.GetLabeledPC()));
+				AppendSuccessor(*CFG->Blocks[I + 1]);
+				break;
+			case EOpcode::GteFastFail:
+				AppendSuccessor(FindBlock(static_cast<FOpGteFastFail*>(LastOp)->OnFailure.GetLabeledPC()));
+				AppendSuccessor(*CFG->Blocks[I + 1]);
+				break;
+			case EOpcode::EqFastFail:
+				AppendSuccessor(FindBlock(static_cast<FOpEqFastFail*>(LastOp)->OnFailure.GetLabeledPC()));
+				AppendSuccessor(*CFG->Blocks[I + 1]);
+				break;
+			case EOpcode::NeqFastFail:
+				AppendSuccessor(FindBlock(static_cast<FOpNeqFastFail*>(LastOp)->OnFailure.GetLabeledPC()));
+				AppendSuccessor(*CFG->Blocks[I + 1]);
+				break;
+			case EOpcode::ArrayIndexFastFail:
+				AppendSuccessor(FindBlock(static_cast<FOpArrayIndexFastFail*>(LastOp)->OnFailure.GetLabeledPC()));
+				AppendSuccessor(*CFG->Blocks[I + 1]);
+				break;
+			case EOpcode::TypeCastFastFail:
+				AppendSuccessor(FindBlock(static_cast<FOpTypeCastFastFail*>(LastOp)->OnFailure.GetLabeledPC()));
+				AppendSuccessor(*CFG->Blocks[I + 1]);
+				break;
+			case EOpcode::QueryFastFail:
+				AppendSuccessor(FindBlock(static_cast<FOpQueryFastFail*>(LastOp)->OnFailure.GetLabeledPC()));
+				AppendSuccessor(*CFG->Blocks[I + 1]);
+				break;
+			case EOpcode::CreateField:
+				AppendSuccessor(FindBlock(static_cast<FOpCreateField*>(LastOp)->OnFailure.GetLabeledPC()));
+				AppendSuccessor(*CFG->Blocks[I + 1]);
 				break;
 			case EOpcode::Switch:
 			{

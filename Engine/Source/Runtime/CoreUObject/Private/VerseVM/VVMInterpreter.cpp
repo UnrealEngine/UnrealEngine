@@ -41,6 +41,7 @@
 #include "VerseVM/VVMEmergentType.h"
 #include "VerseVM/VVMFailureContext.h"
 #include "VerseVM/VVMFalse.h"
+#include "VerseVM/VVMFastFailureContext.h"
 #include "VerseVM/VVMFloat.h"
 #include "VerseVM/VVMFrame.h"
 #include "VerseVM/VVMFunction.h"
@@ -1278,6 +1279,129 @@ class FInterpreter
 #define RAISE_RUNTIME_ERROR_FORMAT(Context, Diagnostic, FormatString, ...) \
 	Context.RaiseVerseRuntimeError(Diagnostic, FText::FromString(FString::Printf(FormatString, ##__VA_ARGS__)));
 
+	template <typename Token>
+	V_FORCEINLINE VFastFailureContext& UpdateIndicatorForSuspend(Token LeniencyIndicator, FOp* OnFailure)
+	{
+		VValue LeniencyIndicatorValue = GetOperand(LeniencyIndicator);
+		if constexpr (std::is_same_v<Token, FRegisterIndex>)
+		{
+			VFastFailureContext* FastContext;
+			if (!LeniencyIndicatorValue.IsPlaceholder())
+			{
+				FastContext = &LeniencyIndicatorValue.StaticCast<VFastFailureContext>();
+			}
+			else
+			{
+				FastContext = &VFastFailureContext::New(Context);
+			}
+			FastContext->Suspensions++;
+			checkSlow(!FastContext->FailurePC || FastContext->FailurePC == OnFailure);
+			FastContext->FailurePC = OnFailure;
+			State.Registers[LeniencyIndicator.Index].Set(Context, *FastContext);
+			return *FastContext;
+		}
+		else
+		{
+			VFastFailureContext& FastContext = LeniencyIndicatorValue.StaticCast<VFastFailureContext>();
+			FastContext.Suspensions++;
+			return FastContext;
+		}
+	}
+
+	template <typename OpType>
+	V_FORCEINLINE FOpResult SuspendOnLeniencyIndicator(OpType& Op, VValue ToSuspendOn)
+	{
+		UpdateIndicatorForSuspend(Op.LeniencyIndicator, Op.OnFailure.GetLabeledPC());
+		ENQUEUE_SUSPENSION(ToSuspendOn);
+	}
+
+	template <typename OpType, typename Exec, typename LVal, typename RVal>
+	V_FORCEINLINE FOpResult FastFailHelper(OpType& Op, FOp*& NextPC, LVal VLhs, RVal VRhs, Exec F)
+	{
+		VValue Lhs = GetOperand(VLhs);
+		if (UNLIKELY(Lhs.IsPlaceholder()))
+		{
+			return SuspendOnLeniencyIndicator(Op, Lhs);
+		}
+		VValue Rhs = GetOperand(VRhs);
+		if (UNLIKELY(Rhs.IsPlaceholder()))
+		{
+			return SuspendOnLeniencyIndicator(Op, Rhs);
+		}
+
+		FOpResult Ret = F(Lhs, Rhs);
+		if (Ret.Kind != FOpResult::Fail)
+		{
+			DEF(Op.Dest, Ret.Value);
+		}
+		else
+		{
+			NextPC = Op.OnFailure.GetLabeledPC();
+			VValue LeniencyIndicator = GetOperand(Op.LeniencyIndicator);
+			if (!LeniencyIndicator.IsPlaceholder())
+			{
+				LeniencyIndicator.StaticCast<VFastFailureContext>().bFailed = true;
+			}
+		}
+		return FOpResult{FOpResult::Return};
+	}
+
+	V_FORCEINLINE FOpResult LenientlyExecuteFastFailContext(VFastFailureContext& FastFailContext)
+	{
+		FOp* NextPC = FastFailContext.bFailed ? FastFailContext.FailurePC : FastFailContext.ThenPC;
+		FOpResult::EKind Result;
+		{
+			FInterpreter Interpreter(
+				Context,
+				FExecutionState(NextPC, FastFailContext.CapturedFrame.Get()),
+				EffectToken.Get(Context),
+				_FailureContext,
+				Task,
+				/*AwaitPC*/ nullptr,
+				NextPC, FastFailContext.DonePC);
+			Result = Interpreter.Execute();
+		}
+
+		// Now that we have executed, unblock our parent, if any.
+		// And, if we were the last thing blocking the parent, recursively run it as well.
+		if (FastFailContext.Parent)
+		{
+			if (--FastFailContext.Parent->Suspensions == 0 && FastFailContext.Parent->DonePC)
+			{
+				[[clang::musttail]] return LenientlyExecuteFastFailContext(*FastFailContext.Parent);
+			}
+		}
+
+		return FOpResult{Result == FOpResult::Error ? FOpResult::Error : FOpResult::Return};
+	}
+
+	template <typename OpType, typename Exec>
+	V_FORCEINLINE FOpResult FastFailSuspensionHelper(OpType& Op, Exec F)
+	{
+		VValue LeniencyIndicator = Op.LeniencyIndicator.Get();
+		checkSlow(!LeniencyIndicator.IsPlaceholder());
+		VFastFailureContext& FastFailContext = LeniencyIndicator.StaticCast<VFastFailureContext>();
+		if (FastFailContext.bFailed)
+		{
+			return FOpResult{FOpResult::Return};
+		}
+
+		FOp* NextPC = nullptr;
+		FOpResult Ret = F(Op, NextPC);
+		if (Ret.Kind == FOpResult::Block)
+		{
+			return Ret;
+		}
+
+		// If we didn't fail and there are other suspensions, let them run the branch.
+		if (!FastFailContext.bFailed && --FastFailContext.Suspensions != 0)
+		{
+			return FOpResult{FOpResult::Return};
+		}
+
+		return LenientlyExecuteFastFailContext(FastFailContext);
+	}
+
 	VRational& PrepareRationalSourceHelper(VValue& Source)
 	{
 		if (VRational* RationalSource = Source.DynamicCast<VRational>())
@@ -1525,19 +1649,15 @@ class FInterpreter
 		return {FOpResult::Return};
 	}
 
-	template <typename OpType>
-	FOpResult QueryImpl(OpType& Op)
+	FOpResult QueryImplHelper(VValue Source)
 	{
-		VValue Source = GetOperand(Op.Source);
-		REQUIRE_CONCRETE(Source);
-
 		if (Source.ExtractCell() == GlobalFalsePtr.Get())
 		{
-			FAIL();
+			return FOpResult{FOpResult::Fail};
 		}
 		else if (VOption* Option = Source.DynamicCast<VOption>()) // True = VOption(VFalse), which is handled by this case
 		{
-			DEF(Op.Dest, Option->GetValue());
+			return FOpResult{FOpResult::Return, Option->GetValue()};
 		}
 		else if (!Source.IsUObject())
 		{
@@ -1545,6 +1665,22 @@ class FInterpreter
 		}
 
 		return {FOpResult::Return};
+	}
+
+	template <typename OpType>
+	FOpResult QueryImpl(OpType& Op)
+	{
+		VValue Source = GetOperand(Op.Source);
+		REQUIRE_CONCRETE(Source);
+		FOpResult Value = QueryImplHelper(Source);
+
+		if (Value.IsReturn())
+		{
+			DEF(Op.Dest, Value.Value);
+			return {FOpResult::Return};
+		}
+
+		FAIL();
 	}
 
 	template <typename OpType>
@@ -3195,13 +3331,35 @@ class FInterpreter
 	}
 
 	template <typename OpType>
-	FOpResult CreateFieldImpl(OpType& Op)
+	FOpResult UnifyNativeObjectImpl(OpType& Op)
 	{
 		VValue TokenOperand = GetOperand(Op.Token);
 		REQUIRE_CONCRETE(TokenOperand);
 
 		VValue ObjectOperand = GetOperand(Op.Object);
 		REQUIRE_CONCRETE(ObjectOperand);
+
+		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
+		{
+			DEF(Wrapper->SelfPlaceholder, Wrapper->WrappedObject());
+		}
+		return {FOpResult::Return};
+	}
+
+	template <typename OpType>
+	FOpResult CreateFieldImpl(OpType& Op, FOp*& NextPC)
+	{
+		VValue TokenOperand = GetOperand(Op.Token);
+		if (UNLIKELY(TokenOperand.IsPlaceholder()))
+		{
+			return SuspendOnLeniencyIndicator(Op, TokenOperand);
+		}
+		VValue ObjectOperand = GetOperand(Op.Object);
+		if (UNLIKELY(ObjectOperand.IsPlaceholder()))
+		{
+			return SuspendOnLeniencyIndicator(Op, ObjectOperand);
+		}
+		VValue LeniencyIndicator = GetOperand(Op.LeniencyIndicator);
 
 		V_DIE_UNLESS_MSG(ObjectOperand.IsCell(), "Unsupported object operand to a `CreateField` operation!")
 		VCell& Cell = ObjectOperand.AsCell();
@@ -3226,7 +3384,11 @@ class FInterpreter
 																: FCreateFieldCacheCase::EKind::ValueObjectField;
 				if (!Object->CreateFieldCached(Context, {Kind, Op.FieldIndex, Op.NextEmergentTypeOffset}))
 				{
-					FAIL();
+					NextPC = Op.OnFailure.GetLabeledPC();
+					if (!LeniencyIndicator.IsPlaceholder())
+					{
+						LeniencyIndicator.StaticCast<VFastFailureContext>().bFailed = true;
+					}
 				}
 				return FOpResult{FOpResult::Return};
 			}
@@ -3242,7 +3404,11 @@ class FInterpreter
 																: FCreateFieldCacheCase::EKind::UObject;
 				if (!WrappedObject->CreateFieldCached(Context, {Kind, Op.FieldIndex, Op.NextEmergentTypeOffset}))
 				{
-					FAIL();
+					NextPC = Op.OnFailure.GetLabeledPC();
+					if (!LeniencyIndicator.IsPlaceholder())
+					{
+						LeniencyIndicator.StaticCast<VFastFailureContext>().bFailed = true;
+					}
 				}
 				return FOpResult{FOpResult::Return};
 			}
@@ -3254,14 +3420,22 @@ class FInterpreter
 		{
 			if (!WrappedObject->CreateField(Context, FieldName, &CacheCase))
 			{
-				FAIL();
+				NextPC = Op.OnFailure.GetLabeledPC();
+				if (!LeniencyIndicator.IsPlaceholder())
+				{
+					LeniencyIndicator.StaticCast<VFastFailureContext>().bFailed = true;
+				}
 			}
 		}
 		else if (VValueObject* Object = Cell.DynamicCast<VValueObject>())
 		{
 			if (!Object->CreateField(Context, FieldName, &CacheCase))
 			{
-				FAIL();
+				NextPC = Op.OnFailure.GetLabeledPC();
+				if (!LeniencyIndicator.IsPlaceholder())
+				{
+					LeniencyIndicator.StaticCast<VFastFailureContext>().bFailed = true;
+				}
 			}
 		}
 		else
@@ -3304,19 +3478,9 @@ class FInterpreter
 	}
 
 	template <typename OpType>
-	FOpResult UnifyNativeObjectImpl(OpType& Op)
+	FOpResult CreateFieldSuspensionImpl(OpType& Op)
 	{
-		VValue TokenOperand = GetOperand(Op.Token);
-		REQUIRE_CONCRETE(TokenOperand);
-
-		VValue ObjectOperand = GetOperand(Op.Object);
-		REQUIRE_CONCRETE(ObjectOperand);
-
-		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
-		{
-			DEF(Wrapper->SelfPlaceholder, Wrapper->WrappedObject());
-		}
-		return {FOpResult::Return};
+		return FastFailSuspensionHelper(Op, [&](auto Op, auto NextPC) { return CreateFieldImpl(Op, NextPC); });
 	}
 
 	template <typename OpType>
@@ -3387,6 +3551,150 @@ class FInterpreter
 		return FOpResult{FOpResult::Return};
 	}
 
+	bool EqFastFailImplHelper(VValue Lhs, VValue Rhs)
+	{
+		ECompares Cmp = VValue::Equal(Context, Lhs, Rhs, [](VValue Left, VValue Right) {});
+		return Cmp == ECompares::Eq;
+	}
+
+	bool NeqFastFailImplHelper(VValue Lhs, VValue Rhs)
+	{
+		ECompares Cmp = VValue::Equal(Context, Lhs, Rhs, [](VValue Left, VValue Right) {});
+		return Cmp == ECompares::Neq;
+	}
+
+	bool LtFastFailImplHelper(VValue Lhs, VValue Rhs)
+	{
+		if (Lhs.IsInt() && Rhs.IsInt())
+		{
+			if (!VInt::Lt(Context, Lhs.AsInt(), Rhs.AsInt()))
+			{
+				return false;
+			}
+		}
+		else if (Lhs.IsFloat() && Rhs.IsFloat())
+		{
+			if (!(Lhs.AsFloat() < Rhs.AsFloat()))
+			{
+				return false;
+			}
+		}
+		else if (Lhs.IsCellOfType<VRational>() && Rhs.IsCellOfType<VRational>())
+		{
+			VRational& LeftRational = Lhs.StaticCast<VRational>();
+			VRational& RightRational = Rhs.StaticCast<VRational>();
+			if (!VRational::Lt(Context, LeftRational, RightRational))
+			{
+				return false;
+			}
+		}
+		else
+		{
+			V_DIE("Unsupported operands were passed to a `Lt` operation!");
+		}
+
+		return true;
+	}
+
+	bool LteFastFailImplHelper(VValue Lhs, VValue Rhs)
+	{
+		if (Lhs.IsInt() && Rhs.IsInt())
+		{
+			if (!VInt::Lte(Context, Lhs.AsInt(), Rhs.AsInt()))
+			{
+				return false;
+			}
+		}
+		else if (Lhs.IsFloat() && Rhs.IsFloat())
+		{
+			if (!(Lhs.AsFloat() <= Rhs.AsFloat()))
+			{
+				return false;
+			}
+		}
+		else if (Lhs.IsCellOfType<VRational>() && Rhs.IsCellOfType<VRational>())
+		{
+			VRational& LeftRational = Lhs.StaticCast<VRational>();
+			VRational& RightRational = Rhs.StaticCast<VRational>();
+			if (!VRational::Lte(Context, LeftRational, RightRational))
+			{
+				return false;
+			}
+		}
+		else
+		{
+			V_DIE("Unsupported operands were passed to a `Lte` operation!");
+		}
+
+		return true;
+	}
+
+	bool GtFastFailImplHelper(VValue Lhs, VValue Rhs)
+	{
+		if (Lhs.IsInt() && Rhs.IsInt())
+		{
+			if (!VInt::Gt(Context, Lhs.AsInt(), Rhs.AsInt()))
+			{
+				return false;
+			}
+		}
+		else if (Lhs.IsFloat() && Rhs.IsFloat())
+		{
+			if (!(Lhs.AsFloat() > Rhs.AsFloat()))
+			{
+				return false;
+			}
+		}
+		else if (Lhs.IsCellOfType<VRational>() && Rhs.IsCellOfType<VRational>())
+		{
+			VRational& LeftRational = Lhs.StaticCast<VRational>();
+			VRational& RightRational = Rhs.StaticCast<VRational>();
+			if (!VRational::Gt(Context, LeftRational, RightRational))
+			{
+				return false;
+			}
+		}
+		else
+		{
+			V_DIE("Unsupported operands were passed to a `Gt` operation!");
+		}
+
+		return true;
+	}
+
+	bool GteFastFailImplHelper(VValue Lhs, VValue Rhs)
+	{
+		if (Lhs.IsInt() && Rhs.IsInt())
+		{
+			if (!VInt::Gte(Context, Lhs.AsInt(), Rhs.AsInt()))
+			{
+				return false;
+			}
+		}
+		else if (Lhs.IsFloat() && Rhs.IsFloat())
+		{
+			if (!(Lhs.AsFloat() >= Rhs.AsFloat()))
+			{
+				return false;
+			}
+		}
+		else if (Lhs.IsCellOfType<VRational>() && Rhs.IsCellOfType<VRational>())
+		{
+			VRational& LeftRational = Lhs.StaticCast<VRational>();
+			VRational& RightRational = Rhs.StaticCast<VRational>();
+			if (!VRational::Gte(Context, LeftRational, RightRational))
+			{
+				return false;
+			}
+		}
+		else
+		{
+			V_DIE("Unsupported operands were passed to a `Gte` operation!");
+		}
+
+		return true;
+	}
+
 	FOpResult NeqImplHelper(VValue LeftSource, VValue RightSource)
 	{
 		VValue ToSuspendOn;
@@ -3413,35 +3721,10 @@ class FInterpreter
 	{
 		REQUIRE_CONCRETE(LeftSource);
 		REQUIRE_CONCRETE(RightSource);
-
-		if (LeftSource.IsInt() && RightSource.IsInt())
+		if (!LtFastFailImplHelper(LeftSource, RightSource))
 		{
-			if (!VInt::Lt(Context, LeftSource.AsInt(), RightSource.AsInt()))
-			{
-				FAIL();
-			}
+			FAIL();
 		}
-		else if (LeftSource.IsFloat() && RightSource.IsFloat())
-		{
-			if (!(LeftSource.AsFloat() < RightSource.AsFloat()))
-			{
-				FAIL();
-			}
-		}
-		else if (LeftSource.IsCellOfType<VRational>() && RightSource.IsCellOfType<VRational>())
-		{
-			VRational& LeftRational = LeftSource.StaticCast<VRational>();
-			VRational& RightRational = RightSource.StaticCast<VRational>();
-			if (!VRational::Lt(Context, LeftRational, RightRational))
-			{
-				FAIL();
-			}
-		}
-		else
-		{
-			V_DIE("Unsupported operands were passed to a `Lt` operation!");
-		}
-
 		return {FOpResult::Return};
 	}
 
@@ -3449,35 +3732,10 @@ class FInterpreter
 	{
 		REQUIRE_CONCRETE(LeftSource);
 		REQUIRE_CONCRETE(RightSource);
-
-		if (LeftSource.IsInt() && RightSource.IsInt())
+		if (!LteFastFailImplHelper(LeftSource, RightSource))
 		{
-			if (!VInt::Lte(Context, LeftSource.AsInt(), RightSource.AsInt()))
-			{
-				FAIL();
-			}
+			FAIL();
 		}
-		else if (LeftSource.IsFloat() && RightSource.IsFloat())
-		{
-			if (!(LeftSource.AsFloat() <= RightSource.AsFloat()))
-			{
-				FAIL();
-			}
-		}
-		else if (LeftSource.IsCellOfType<VRational>() && RightSource.IsCellOfType<VRational>())
-		{
-			VRational& LeftRational = LeftSource.StaticCast<VRational>();
-			VRational& RightRational = RightSource.StaticCast<VRational>();
-			if (!VRational::Lte(Context, LeftRational, RightRational))
-			{
-				FAIL();
-			}
-		}
-		else
-		{
-			V_DIE("Unsupported operands were passed to a `Lte` operation!");
-		}
-
 		return {FOpResult::Return};
 	}
 
@@ -3485,35 +3743,10 @@ class FInterpreter
 	{
 		REQUIRE_CONCRETE(LeftSource);
 		REQUIRE_CONCRETE(RightSource);
-
-		if (LeftSource.IsInt() && RightSource.IsInt())
+		if (!GtFastFailImplHelper(LeftSource, RightSource))
 		{
-			if (!VInt::Gt(Context, LeftSource.AsInt(), RightSource.AsInt()))
-			{
-				FAIL();
-			}
+			FAIL();
 		}
-		else if (LeftSource.IsFloat() && RightSource.IsFloat())
-		{
-			if (!(LeftSource.AsFloat() > RightSource.AsFloat()))
-			{
-				FAIL();
-			}
-		}
-		else if (LeftSource.IsCellOfType<VRational>() && RightSource.IsCellOfType<VRational>())
-		{
-			VRational& LeftRational = LeftSource.StaticCast<VRational>();
-			VRational& RightRational = RightSource.StaticCast<VRational>();
-			if (!VRational::Gt(Context, LeftRational, RightRational))
-			{
-				FAIL();
-			}
-		}
-		else
-		{
-			V_DIE("Unsupported operands were passed to a `Gt` operation!");
-		}
-
 		return {FOpResult::Return};
 	}
 
@@ -3521,35 +3754,10 @@ class FInterpreter
 	{
 		REQUIRE_CONCRETE(LeftSource);
 		REQUIRE_CONCRETE(RightSource);
-
-		if (LeftSource.IsInt() && RightSource.IsInt())
+		if (!GteFastFailImplHelper(LeftSource, RightSource))
 		{
-			if (!VInt::Gte(Context, LeftSource.AsInt(), RightSource.AsInt()))
-			{
-				FAIL();
-			}
+			FAIL();
 		}
-		else if (LeftSource.IsFloat() && RightSource.IsFloat())
-		{
-			if (!(LeftSource.AsFloat() >= RightSource.AsFloat()))
-			{
-				FAIL();
-			}
-		}
-		else if (LeftSource.IsCellOfType<VRational>() && RightSource.IsCellOfType<VRational>())
-		{
-			VRational& LeftRational = LeftSource.StaticCast<VRational>();
-			VRational& RightRational = RightSource.StaticCast<VRational>();
-			if (!VRational::Gte(Context, LeftRational, RightRational))
-			{
-				FAIL();
-			}
-		}
-		else
-		{
-			V_DIE("Unsupported operands were passed to a `Gte` operation!");
-		}
-
 		return {FOpResult::Return};
 	}
 
@@ -3573,19 +3781,118 @@ class FInterpreter
 		}
 	}
 
-#define DECLARE_COMPARISON_OP_IMPL(OpName)                              \
-	template <typename OpType>                                          \
-	FOpResult OpName##Impl(OpType& Op)                                  \
-	{                                                                   \
-		VValue LeftSource = GetOperand(Op.LeftSource);                  \
-		VValue RightSource = GetOperand(Op.RightSource);                \
-		FOpResult Result = OpName##ImplHelper(LeftSource, RightSource); \
-		if (Result.IsReturn())                                          \
-		{                                                               \
-			/* success returns the left - value */                      \
-			Def(Op.Dest, LeftSource);                                   \
-		}                                                               \
-		return Result;                                                  \
+	template <typename OpType>
+	FOpResult ArrayIndexFastFailImpl(OpType& Op, FOp*& NextPC)
+	{
+		return FastFailHelper(Op, NextPC, Op.Array, Op.Index, [&](VValue Array, VValue Index) {
+			if (VArrayBase* VArray = Array.DynamicCast<VArrayBase>())
+			{
+				// Bounds check since this index access in Verse is fallible.
+				if (Index.IsUint32() && VArray->IsInBounds(Index.AsUint32()))
+				{
+					return FOpResult{FOpResult::Return, VArray->GetValue(Index.AsUint32())};
+				}
+				else
+				{
+					return FOpResult{FOpResult::Fail};
+				}
+			}
+			else
+			{
+				V_DIE("Got non-array for `FOpArrayIndexFastFail`");
+			}
+		});
+	}
+
+	template <typename OpType>
+	FOpResult ArrayIndexFastFailSuspensionImpl(OpType& Op)
+	{
+		return FastFailSuspensionHelper(Op, [&](auto Op, auto NextPC) { return ArrayIndexFastFailImpl(Op, NextPC); });
+	}
+
+	template <typename OpType>
+	FOpResult QueryFastFailImpl(OpType& Op, FOp*& NextPC)
+	{
+		return FastFailHelper(Op, NextPC, Op.Source, FValueOperand(), [&](VValue Source, VValue Dummy) {
+			return QueryImplHelper(Source);
+		});
+	}
+
+	template <typename OpType>
+	FOpResult QueryFastFailSuspensionImpl(OpType& Op)
+	{
+		return FastFailSuspensionHelper(Op, [&](auto Op, auto NextPC) { return QueryFastFailImpl(Op, NextPC); });
+	}
+
+	template <typename OpType>
+	FOpResult TypeCastFastFailImpl(OpType& Op, FOp*& NextPC)
+	{
+		return FastFailHelper(Op, NextPC, Op.Type, Op.Value, [&](VValue Type, VValue Value) {
+			if (VType* Ty = Type.DynamicCast<VType>())
+			{
+				if (Ty->Subsumes(Context, Value))
+				{
+					return FOpResult{FOpResult::Return, Value};
+				}
+				else
+				{
+					return FOpResult{FOpResult::Fail};
+				}
+			}
+			else
+			{
+				V_DIE("Got non-type for `FOpTypeCastFastFail`");
+			}
+		});
+	}
+
+	template <typename OpType>
+	FOpResult TypeCastFastFailSuspensionImpl(OpType& Op)
+	{
+		return FastFailSuspensionHelper(Op, [&](auto Op, auto NextPC) { return TypeCastFastFailImpl(Op, NextPC); });
+	}
+
+	template <typename OpType>
+	FOpResult EqFastFailImpl(OpType& Op, FOp*& NextPC)
+	{
+		return FastFailHelper(Op, NextPC, Op.Lhs, Op.Rhs, [&](VValue Lhs, VValue Rhs) {
+			return FOpResult{EqFastFailImplHelper(Lhs, Rhs) ? FOpResult::Return : FOpResult::Fail, Lhs};
+		});
+	}
+
+	template <typename OpType>
+	FOpResult EqFastFailSuspensionImpl(OpType& Op)
+	{
+		return FastFailSuspensionHelper(Op, [&](auto Op, auto NextPC) { return EqFastFailImpl(Op, NextPC); });
+	}
+
+#define DECLARE_COMPARISON_OP_IMPL(OpName)                                                                           \
+	template <typename OpType>                                                                                       \
+	FOpResult OpName##Impl(OpType& Op)                                                                               \
+	{                                                                                                                \
+		VValue LeftSource = GetOperand(Op.LeftSource);                                                               \
+		VValue RightSource = GetOperand(Op.RightSource);                                                             \
+		FOpResult Result = OpName##ImplHelper(LeftSource, RightSource);                                              \
+		if (Result.IsReturn())                                                                                       \
+		{                                                                                                            \
+			/* success returns the left - value */                                                                   \
+			Def(Op.Dest, LeftSource);                                                                                \
+		}                                                                                                            \
+		return Result;                                                                                               \
+	}                                                                                                                \
+                                                                                                                     \
+	template <typename OpType>                                                                                       \
+	FOpResult OpName##FastFailImpl(OpType& Op, FOp*& NextPC)                                                         \
+	{                                                                                                                \
+		return FastFailHelper(Op, NextPC, Op.Lhs, Op.Rhs, [&](VValue Lhs, VValue Rhs) {                              \
+			return FOpResult{OpName##FastFailImplHelper(Lhs, Rhs) ? FOpResult::Return : FOpResult::Fail, Lhs};       \
+		});                                                                                                          \
+	}                                                                                                                \
+                                                                                                                     \
+	template <typename OpType>                                                                                       \
+	FOpResult OpName##FastFailSuspensionImpl(OpType& Op)                                                             \
+	{                                                                                                                \
+		return FastFailSuspensionHelper(Op, [&](auto Op, auto NextPC) { return OpName##FastFailImpl(Op, NextPC); }); \
 	}
 
 	DECLARE_COMPARISON_OP_IMPL(Neq)
@@ -3617,6 +3924,15 @@ class FInterpreter
 	template <bool bPrintTrace>
 	V_FORCEINLINE FOpResult::EKind Dispatch(bool bHasOutermostPCBounds)
 	{
+		if (bHasOutermostPCBounds)
+		{
+			if (UNLIKELY(!State.Frame->CallerFrame
+						 && (State.PC < OutermostStartPC || State.PC >= OutermostEndPC)))
+			{
+				State.PC = &StopInterpreterSentry;
+			}
+		}
+
 		// We want the handshake to be before we load the opcode.
 		Context.CheckForHandshake([this] {
 			HandleHandshakeSlowpath();
@@ -3685,22 +4001,13 @@ class FInterpreter
 	}                                                                                                   \
 	END_OP_CASE(OpName)
 
-#define NEXT_OP(bSuspended, bFailed)                                              \
-	if constexpr (bPrintTrace)                                                    \
-	{                                                                             \
-		EndTrace(bSuspended, bFailed);                                            \
-	}                                                                             \
-                                                                                  \
-	if (bHasOutermostPCBounds)                                                    \
-	{                                                                             \
-		if (UNLIKELY(!State.Frame->CallerFrame                                    \
-					 && (NextPC < OutermostStartPC || NextPC >= OutermostEndPC))) \
-		{                                                                         \
-			NextPC = &StopInterpreterSentry;                                      \
-		}                                                                         \
-	}                                                                             \
-                                                                                  \
-	State.PC = NextPC;                                                            \
+#define NEXT_OP(bSuspended, bFailed)   \
+	if constexpr (bPrintTrace)         \
+	{                                  \
+		EndTrace(bSuspended, bFailed); \
+	}                                  \
+                                       \
+	State.PC = NextPC;                 \
 	[[clang::musttail]] return Dispatch<bPrintTrace>(bHasOutermostPCBounds);
 
 // TODO: This should be __attribute__((preserve_none)) when we upgrade to clang 19.1.0+
@@ -3792,6 +4099,16 @@ class FInterpreter
 	OP(Gt)
 	OP(Gte)
 
+	OP(LtFastFail, NextPC)
+	OP(LteFastFail, NextPC)
+	OP(GtFastFail, NextPC)
+	OP(GteFastFail, NextPC)
+	OP(EqFastFail, NextPC)
+	OP(NeqFastFail, NextPC)
+	OP(ArrayIndexFastFail, NextPC)
+	OP(TypeCastFastFail, NextPC)
+	OP(QueryFastFail, NextPC)
+
 	OP(Query)
 
 	OP(Melt)
@@ -3869,11 +4186,11 @@ class FInterpreter
 	OP(LoadConstructor)
 	OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(NewObject, NewObjectImpl)
 	OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(NewObjectICClass, NewObjectImpl)
-	OP_WITH_IMPL(CreateField, CreateFieldImpl)
-	OP_WITH_IMPL(CreateFieldICValueObjectConstant, CreateFieldImpl)
-	OP_WITH_IMPL(CreateFieldICValueObjectField, CreateFieldImpl)
-	OP_WITH_IMPL(CreateFieldICNativeStruct, CreateFieldImpl)
-	OP_WITH_IMPL(CreateFieldICUObject, CreateFieldImpl)
+	OP_WITH_IMPL(CreateField, CreateFieldImpl, NextPC)
+	OP_WITH_IMPL(CreateFieldICValueObjectConstant, CreateFieldImpl, NextPC)
+	OP_WITH_IMPL(CreateFieldICValueObjectField, CreateFieldImpl, NextPC)
+	OP_WITH_IMPL(CreateFieldICNativeStruct, CreateFieldImpl, NextPC)
+	OP_WITH_IMPL(CreateFieldICUObject, CreateFieldImpl, NextPC)
 	OP(UnifyField)
 	OP_IMPL_CAPTURE_EFFECTS(InitializeVar)
 	OP(InitializeAccessor)
@@ -4047,6 +4364,23 @@ class FInterpreter
 		_FailureContext = _FailureContext->Parent.Get();
 	}
 	END_OP_CASE(EndFailureContext)
+
+	BEGIN_OP_CASE(EndFastFailureContext)
+	{
+		VValue LeniencyIndicator = GetOperand(Op.LeniencyIndicator);
+		if (!LeniencyIndicator.IsPlaceholder())
+		{
+			VFastFailureContext& FastFailContext = LeniencyIndicator.StaticCast<VFastFailureContext>();
+			FastFailContext.ThenPC = NextPC;
+			NextPC = Op.OnDone.GetLabeledPC();
+			FastFailContext.DonePC = NextPC;
+			FastFailContext.CapturedFrame.Set(Context, State.Frame->CloneWithoutCallerInfo(Context));
+
+			VFastFailureContext& Parent = UpdateIndicatorForSuspend(Op.OuterLeniencyIndicator, nullptr);
+			FastFailContext.Parent.Set(Context, &Parent);
+		}
+	}
+	END_OP_CASE(EndFastFailureContext)
 
 	BEGIN_OP_CASE(BeginTask)
 	{
@@ -4436,7 +4770,7 @@ class FInterpreter
 
 	// Don't inline to keep suspension handling from bloating the icache when not needed.
 	template <bool bPrintTrace>
-	__attribute__((noinline)) FOpResult::EKind DispatchSuspension(bool bHasOutermostPCBounds)
+	FORCENOINLINE FOpResult::EKind DispatchSuspension(bool bHasOutermostPCBounds)
 	{
 		EscapeFailureContext();
 		do
@@ -4486,6 +4820,16 @@ class FInterpreter
 						OP(Gt)
 						OP(Gte)
 
+						OP_WITH_IMPL(LtFastFail, LtFastFailSuspensionImpl)
+						OP_WITH_IMPL(LteFastFail, LteFastFailSuspensionImpl)
+						OP_WITH_IMPL(GtFastFail, GtFastFailSuspensionImpl)
+						OP_WITH_IMPL(GteFastFail, GteFastFailSuspensionImpl)
+						OP_WITH_IMPL(EqFastFail, EqFastFailSuspensionImpl)
+						OP_WITH_IMPL(NeqFastFail, NeqFastFailSuspensionImpl)
+						OP_WITH_IMPL(ArrayIndexFastFail, ArrayIndexFastFailSuspensionImpl)
+						OP_WITH_IMPL(TypeCastFastFail, TypeCastFastFailSuspensionImpl)
+						OP_WITH_IMPL(QueryFastFail, QueryFastFailSuspensionImpl)
+
 						OP(Query)
 
 						OP(Melt)
@@ -4513,11 +4857,11 @@ class FInterpreter
 						OP(LoadConstructor)
 						OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(NewObject, NewObjectImpl)
 						OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(NewObjectICClass, NewObjectImpl)
-						OP_WITH_IMPL(CreateField, CreateFieldImpl)
-						OP_WITH_IMPL(CreateFieldICValueObjectConstant, CreateFieldImpl)
-						OP_WITH_IMPL(CreateFieldICValueObjectField, CreateFieldImpl)
-						OP_WITH_IMPL(CreateFieldICNativeStruct, CreateFieldImpl)
-						OP_WITH_IMPL(CreateFieldICUObject, CreateFieldImpl)
+						OP_WITH_IMPL(CreateField, CreateFieldSuspensionImpl)
+						OP_WITH_IMPL(CreateFieldICValueObjectConstant, CreateFieldSuspensionImpl)
+						OP_WITH_IMPL(CreateFieldICValueObjectField, CreateFieldSuspensionImpl)
+						OP_WITH_IMPL(CreateFieldICNativeStruct, CreateFieldSuspensionImpl)
+						OP_WITH_IMPL(CreateFieldICUObject, CreateFieldSuspensionImpl)
 						OP(UnifyField)
 						OP_IMPL_CAPTURE_EFFECTS(InitializeVar)
 						OP(InitializeAccessor)

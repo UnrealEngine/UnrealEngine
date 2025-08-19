@@ -829,6 +829,53 @@ namespace UnrealBuildTool
 				.Arg("Which", Role.Use)
 				.Jump("JumpOffsets", Arity.Variadic);
 
+			string[] FastFailBinaryOps = {
+				"LtFastFail",
+				"LteFastFail",
+				"GtFastFail",
+				"GteFastFail",
+				"EqFastFail",
+				"NeqFastFail",
+			};
+			foreach (string Op in FastFailBinaryOps)
+			{
+				Inst(Op)
+					.Arg("Dest", Role.UnifyDef)
+					.Arg("LeniencyIndicator", Role.UnifyDef)
+					.Arg("Lhs", Role.Use)
+					.Arg("Rhs", Role.Use)
+					.Jump("OnFailure")
+					.Suspends();
+			}
+			
+			Inst("ArrayIndexFastFail")
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("LeniencyIndicator", Role.UnifyDef)
+				.Arg("Array", Role.Use)
+				.Arg("Index", Role.Use)
+				.Jump("OnFailure")
+				.Suspends();
+
+			Inst("TypeCastFastFail")
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("LeniencyIndicator", Role.UnifyDef)
+				.Arg("Type", Role.Use)
+				.Arg("Value", Role.Use)
+				.Jump("OnFailure")
+				.Suspends();
+
+			Inst("QueryFastFail")
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("LeniencyIndicator", Role.UnifyDef)
+				.Arg("Source", Role.Use)
+				.Jump("OnFailure")
+				.Suspends();
+
+			Inst("EndFastFailureContext")
+				.Arg("OuterLeniencyIndicator", Role.UnifyDef)
+				.Arg("LeniencyIndicator", Role.Use)
+				.Jump("OnDone");
+
 			// These labels are needed for lenient execution.
 			// On success, EndFailureContext falls through.
 			// On failure, it jumps to OnFailure.
@@ -1072,9 +1119,11 @@ namespace UnrealBuildTool
 			foreach (string Op in CreateFieldOps)
 			{
 				Inst(Op)
+					.Arg("LeniencyIndicator", Role.UnifyDef)
 					.Arg("Token", Role.Use)
 					.Arg("Object", Role.Use)
 					.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
+					.Jump("OnFailure")
 					.Const("SourceEmergentTypeOffset", "uint32", "0")
 					.Const("FieldIndex", "uint32", "0")
 					.Const("NextEmergentTypeOffset", "uint32", "0")
