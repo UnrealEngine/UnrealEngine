@@ -44,10 +44,13 @@ public:
 	virtual TArray<FPCGPreConfiguredSettingsInfo> GetPreconfiguredInfo() const override;
 	virtual bool OnlyExposePreconfiguredSettings() const override { return true; }
 #endif
+	virtual bool HasDynamicPins() const override;
 
 	virtual void ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfiguredInfo) override;
 
 	virtual FString GetAdditionalTitleInformation() const override;
+
+	bool ShouldMergeOutputAttributes() const { return !bWriteToDataDomain && bMergeOutputAttributes; }
 
 protected:
 #if WITH_EDITOR
@@ -61,6 +64,10 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	FPCGAttributePropertyInputSelector InputSource;
 
+	/** By default the reduce output the result into an new attribute set, but it can also be written into the data domain of the input. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	bool bWriteToDataDomain = false;
+
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	FName OutputAttributeName = NAME_None;
 
@@ -71,7 +78,7 @@ public:
 	FString JoinDelimiter = FString(", ");
 
 	/** Option to merge all results into a single attribute set with multiple entries, instead of multiple attribute sets with a single value in them.*/
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, EditCondition = "!bWriteToDataDomain", EditConditionHides))
 	bool bMergeOutputAttributes = false;
 
 #if WITH_EDITORONLY_DATA

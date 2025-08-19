@@ -182,6 +182,11 @@ TArray<FPCGPreConfiguredSettingsInfo> UPCGAttributeReduceSettings::GetPreconfigu
 }
 #endif
 
+bool UPCGAttributeReduceSettings::HasDynamicPins() const
+{
+	return bWriteToDataDomain;
+}
+
 void UPCGAttributeReduceSettings::ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfiguredInfo)
 {
 	if (const UEnum* EnumPtr = StaticEnum<EPCGAttributeReduceOperation>())
@@ -245,7 +250,7 @@ TArray<FPCGPinProperties> UPCGAttributeReduceSettings::InputPinProperties() cons
 TArray<FPCGPinProperties> UPCGAttributeReduceSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
-	PinProperties.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Param);
+	PinProperties.Emplace(PCGPinConstants::DefaultOutputLabel, bWriteToDataDomain ? EPCGDataType::Any : EPCGDataType::Param);
 
 	return PinProperties;
 }
@@ -266,7 +271,7 @@ bool FPCGAttributeReduceElement::ExecuteInternal(FPCGContext* Context) const
 
 	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
-	UPCGParamData* OutputParams = nullptr;
+	UPCGData* OutputData = nullptr;
 	FPCGMetadataAttributeBase* NewAttribute = nullptr;
 
 	for (int32 i = 0; i < Inputs.Num(); ++i)
@@ -276,6 +281,13 @@ bool FPCGAttributeReduceElement::ExecuteInternal(FPCGContext* Context) const
 		if (!InputData || !InputData->ConstMetadata())
 		{
 			PCGLog::InputOutput::LogInvalidInputDataError(Context);
+			continue;
+		}
+
+		if (Settings->bWriteToDataDomain && !InputData->IsSupportedMetadataDomainID(PCGMetadataDomainID::Data))
+		{
+			static const FPCGAttributePropertySelector DataSelector = FPCGAttributePropertySelector::CreateAttributeSelector(NAME_None, PCGDataConstants::DataDomainName);
+			PCGLog::Metadata::LogInvalidMetadataDomain(DataSelector, Context);
 			continue;
 		}
 
@@ -291,36 +303,51 @@ bool FPCGAttributeReduceElement::ExecuteInternal(FPCGContext* Context) const
 			continue;
 		}
 
-		auto DoOperation = [&Accessor, &Keys, Settings, &OutputParams, &NewAttribute, OutputAttributeName, &Context](auto DummyValue) -> bool
+		const bool bMergeOutputAttributes = Settings->ShouldMergeOutputAttributes();
+
+		auto DoOperation = [&Accessor, &Keys, Settings, &OutputData, &NewAttribute, OutputAttributeName, &Context, InputData, bMergeOutputAttributes](auto DummyValue) -> bool
 		{
 			using AttributeType = decltype(DummyValue);
 
 			const EPCGAttributeReduceOperation Operation = Settings->Operation;
-			const bool bMergeOutputAttributes = Settings->bMergeOutputAttributes;
 
-			bool bCreatedNewParams = false;
-			if (!OutputParams || !bMergeOutputAttributes)
+			bool bCreatedNewData = false;
+			if (!OutputData || !bMergeOutputAttributes)
 			{
-				OutputParams = FPCGContext::NewObject_AnyThread<UPCGParamData>(Context);
-				bCreatedNewParams = true;
+				if (Settings->bWriteToDataDomain)
+				{
+					OutputData = InputData->DuplicateData(Context);
+				}
+				else
+				{
+					OutputData = FPCGContext::NewObject_AnyThread<UPCGParamData>(Context);
+				}
+
+				bCreatedNewData = true;
 			}
 
-			auto DoOperationInternal = [&OutputParams, &Accessor, &Keys, Settings, bCreatedNewParams, &NewAttribute, OutputAttributeName](auto DummyOutputValue) -> bool
+			auto DoOperationInternal = [&OutputData, &Accessor, &Keys, Settings, bCreatedNewData, &NewAttribute, OutputAttributeName, bMergeOutputAttributes](auto DummyOutputValue) -> bool
 			{
 				using OutAttributeType = decltype(DummyOutputValue);
 				const EPCGAttributeReduceOperation Operation = Settings->Operation;
-				const bool bMergeOutputAttributes = Settings->bMergeOutputAttributes;
 				const FString& JoinDelimiter = Settings->JoinDelimiter;
 
 				OutAttributeType OutputValue = PCG::Private::MetadataTraits<OutAttributeType>::ZeroValue();
+				FPCGMetadataDomain* OutputDomain = Settings->bWriteToDataDomain ? OutputData->MutableMetadata()->GetMetadataDomain(PCGMetadataDomainID::Data) : OutputData->MutableMetadata()->GetDefaultMetadataDomain();
+				check(OutputDomain);
 
-				if (bCreatedNewParams)
+				if (bCreatedNewData)
 				{
-					NewAttribute = OutputParams->Metadata->CreateAttribute<OutAttributeType>(OutputAttributeName, OutputValue, /*bAllowInterpolation=*/ true, /*bOverrideParent=*/false);
+					if (OutputDomain->HasAttribute(OutputAttributeName))
+					{
+						OutputDomain->DeleteAttribute(OutputAttributeName);
+					}
+
+					NewAttribute = OutputDomain->CreateAttribute<OutAttributeType>(OutputAttributeName, OutputValue, /*bAllowInterpolation=*/ true, /*bOverrideParent=*/false);
 
 					if (!NewAttribute)
 					{
-						OutputParams = nullptr;
+						OutputData = nullptr;
 						return false;
 					}
 				}
@@ -344,7 +371,7 @@ bool FPCGAttributeReduceElement::ExecuteInternal(FPCGContext* Context) const
 						bSuccess = PCGAttributeReduceElement::Sum<AttributeType>(*Keys, *Accessor, OutputValue);
 						break;
 					case EPCGAttributeReduceOperation::Join:
-						bSuccess = PCGAttributeReduceElement::Join<AttributeType>(*Keys, *Accessor, Settings->JoinDelimiter, OutputValue);
+						bSuccess = PCGAttributeReduceElement::Join<AttributeType>(*Keys, *Accessor, JoinDelimiter, OutputValue);
 					default:
 						break;
 					}
@@ -354,7 +381,7 @@ bool FPCGAttributeReduceElement::ExecuteInternal(FPCGContext* Context) const
 					switch (Operation)
 					{
 					case EPCGAttributeReduceOperation::Join:
-						bSuccess = PCGAttributeReduceElement::Join<AttributeType>(*Keys, *Accessor, Settings->JoinDelimiter, OutputValue);
+						bSuccess = PCGAttributeReduceElement::Join<AttributeType>(*Keys, *Accessor, JoinDelimiter, OutputValue);
 					default:
 						break;
 					}
@@ -365,9 +392,15 @@ bool FPCGAttributeReduceElement::ExecuteInternal(FPCGContext* Context) const
 					FPCGMetadataAttribute<OutAttributeType>* TypedNewAttribute = static_cast<FPCGMetadataAttribute<OutAttributeType>*>(NewAttribute);
 					check(TypedNewAttribute);
 
+					PCGMetadataEntryKey EntryKey = PCGFirstEntryKey;
+					if (!Settings->bWriteToDataDomain || OutputDomain->GetItemCountForChild() == 0)
+					{
+						EntryKey = OutputDomain->AddEntry();
+					}
+
 					// Implementation note: since the default value does not match the value computed here
 					// and because we might have multiple entries, we need to set it in the attribute
-					TypedNewAttribute->SetValue(OutputParams->Metadata->AddEntry(), OutputValue);
+					TypedNewAttribute->SetValue(EntryKey, OutputValue);
 				}
 
 				return bSuccess;
@@ -389,10 +422,10 @@ bool FPCGAttributeReduceElement::ExecuteInternal(FPCGContext* Context) const
 			continue;
 		}
 
-		if (ensure(OutputParams) && (Outputs.IsEmpty() || !Settings->bMergeOutputAttributes))
+		if (ensure(OutputData) && (Outputs.IsEmpty() || !bMergeOutputAttributes))
 		{
 			FPCGTaggedData& Output = Outputs.Add_GetRef(Inputs[i]);
-			Output.Data = OutputParams;
+			Output.Data = OutputData;
 		}
 	}
 
@@ -402,7 +435,8 @@ bool FPCGAttributeReduceElement::ExecuteInternal(FPCGContext* Context) const
 EPCGElementExecutionLoopMode FPCGAttributeReduceElement::ExecutionLoopMode(const UPCGSettings* InSettings) const
 {
 	const UPCGAttributeReduceSettings* Settings = Cast<UPCGAttributeReduceSettings>(InSettings);
-	return (!Settings || !Settings->bMergeOutputAttributes) ? EPCGElementExecutionLoopMode::SinglePrimaryPin : EPCGElementExecutionLoopMode::NotALoop;
+	const bool bMergeOutputAttributes = Settings && Settings->ShouldMergeOutputAttributes();
+	return !bMergeOutputAttributes ? EPCGElementExecutionLoopMode::SinglePrimaryPin : EPCGElementExecutionLoopMode::NotALoop;
 }
 
 #undef LOCTEXT_NAMESPACE
