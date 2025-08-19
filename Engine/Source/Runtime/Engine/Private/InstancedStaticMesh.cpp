@@ -2715,25 +2715,33 @@ void UInstancedStaticMeshComponent::BuildComponentInstanceData(EShaderPlatform I
 	};
 }
 
-void UInstancedStaticMeshComponent::InitInstanceBody(int32 InstanceIdx, FBodyInstance* InstanceBodyInstance)
+void UInstancedStaticMeshComponent::InitInstanceBody(int32 InstanceIdx, FBodyInstance* InstanceBodyInstance, FBodyInstance* ReferenceBodyInstance, bool bRuntimeBodyInstance, UBodySetup* BodySetup)
 {
 	if (!GetStaticMesh())
 	{
-		UE_LOG(LogStaticMesh, Warning, TEXT("Unabled to create a body instance for %s in Actor %s. No StaticMesh set."), *GetName(), GetOwner() ? *GetOwner()->GetName() : TEXT("?"));
+		UE_LOG(LogStaticMesh, Warning, TEXT("Unable to create a body instance for %s in Actor %s. No StaticMesh set."), *GetName(), GetOwner() ? *GetOwner()->GetName() : TEXT("?"));
 		return;
 	}
 
 	check(InstanceIdx < PerInstanceSMData.Num());
 	check(InstanceIdx < InstanceBodies.Num());
 	check(InstanceBodyInstance);
-
-	UBodySetup* BodySetup = GetBodySetup();
+	check(ReferenceBodyInstance);
 	check(BodySetup);
 
 	// Get transform of the instance
 	FTransform InstanceTransform = FTransform(PerInstanceSMData[InstanceIdx].Transform) * GetComponentTransform();
+
+	if(bRuntimeBodyInstance)
+	{
+		InstanceBodyInstance->CopyRuntimeBodyInstancePropertiesFrom(ReferenceBodyInstance);
+	}
+	else
+	{
+		InstanceBodyInstance->CopyBodyInstancePropertiesFrom(ReferenceBodyInstance);
+	}
+
 	
-	InstanceBodyInstance->CopyBodyInstancePropertiesFrom(&BodyInstance);
 	InstanceBodyInstance->InstanceBodyIndex = InstanceIdx; // Set body index 
 
 	// make sure we never enable bSimulatePhysics for ISMComps
@@ -2742,6 +2750,11 @@ void UInstancedStaticMeshComponent::InitInstanceBody(int32 InstanceIdx, FBodyIns
 	// Create physics body instance.
 	InstanceBodyInstance->bAutoWeld = false;	//We don't support this for instanced meshes.
 	InstanceBodyInstance->InitBody(BodySetup, InstanceTransform, this, GetWorld()->GetPhysicsScene(), nullptr);
+}
+
+void UInstancedStaticMeshComponent::InitInstanceBody(int32 InstanceIdx, FBodyInstance* InstanceBodyInstance)
+{
+	InitInstanceBody(InstanceIdx, InstanceBodyInstance, &BodyInstance, false, GetBodySetup());
 }
 
 void UInstancedStaticMeshComponent::CreateAllInstanceBodies()
@@ -4192,6 +4205,27 @@ void UInstancedStaticMeshComponent::UpdateComponentTransform(EUpdateTransformFla
 	PrimitiveInstanceDataManager.PrimitiveTransformChanged();
 
 	PreviousComponentTransform = GetComponentTransform();
+}
+
+void UInstancedStaticMeshComponent::RecreateInstanceBody(int32 InstanceBodyIndex)
+{
+	if (InstanceBodies.IsValidIndex(InstanceBodyIndex))
+	{
+		FBodyInstance* Body = InstanceBodies[InstanceBodyIndex];
+		if (Body)
+		{
+			const FTransform InstanceTM = FTransform(PerInstanceSMData[InstanceBodyIndex].Transform) * GetComponentTransform();
+
+			FBodyInstance* Instance = new FBodyInstance;
+
+			InitInstanceBody(InstanceBodyIndex, Instance, Body, true, Body->GetBodySetup());
+
+			InstanceBodies[InstanceBodyIndex] = Instance;
+
+			Body->TermBody();
+			delete Body;
+		}
+	}
 }
 
 void UInstancedStaticMeshComponent::UpdateInstanceBodyTransform(int32 InstanceIndex, const FTransform& WorldSpaceInstanceTransform, bool bTeleport)

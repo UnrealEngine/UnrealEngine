@@ -761,7 +761,7 @@ void FBodyInstance::SetCollisionEnabled(ECollisionEnabled::Type NewType, bool bU
 		{
 			if(UPrimitiveComponent* PrimComponent = OwnerComponent.Get())
 			{
-				PrimComponent->RecreatePhysicsState();
+				PrimComponent->RecreateInstanceBody(InstanceBodyIndex);
 			}
 
 		}

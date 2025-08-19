@@ -1698,6 +1698,11 @@ void UPrimitiveComponent::UpdateCollisionProfile()
 }
 #endif // WITH_EDITOR
 
+void UPrimitiveComponent::RecreateInstanceBody(int32 InstanceBodyIndex)
+{ 
+	RecreatePhysicsState();
+}
+
 void UPrimitiveComponent::ReceiveComponentDamage(float DamageAmount, FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
 {
 	if (bApplyImpulseOnDamage)

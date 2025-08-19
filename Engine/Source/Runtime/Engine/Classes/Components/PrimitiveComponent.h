@@ -2337,6 +2337,9 @@ public:
 		return false;
 	}
 
+	/** Called when the CollisionEnabled of the BodyInstance is changed. */
+	ENGINE_API virtual void RecreateInstanceBody(int32 InstanceBodyIndex);
+
 	/** Event called when a component is 'damaged', allowing for component class specific behaviour */
 	ENGINE_API virtual void ReceiveComponentDamage(float DamageAmount, FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser);
 

@@ -519,6 +519,7 @@ public:
 	ENGINE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
 	ENGINE_API virtual FMatrix GetRenderMatrix() const override;
 	ENGINE_API virtual FBodyInstance* GetBodyInstance(FName BoneName = NAME_None, bool bGetWelded = true, int32 Index = INDEX_NONE) const override;
+	ENGINE_API virtual void RecreateInstanceBody(int32 InstanceBodyIndex) override;
 protected:
 	ENGINE_API virtual void OnCreatePhysicsState() override;
 	ENGINE_API virtual void OnDestroyPhysicsState() override;
@@ -743,6 +744,8 @@ protected:
 
 	/** Initializes the body instance for the specified instance of the static mesh. */
 	ENGINE_API void InitInstanceBody(int32 InstanceIdx, FBodyInstance* InBodyInstance);
+
+	ENGINE_API void InitInstanceBody(int32 InstanceIdx, FBodyInstance* InstanceBodyInstance, FBodyInstance* ReferenceBodyInstance, bool bRuntimeBodyInstance, UBodySetup* BodySetup);
 
 	/** The mappings for all the instances of this component. */
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)
