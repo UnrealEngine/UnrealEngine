@@ -127,6 +127,15 @@ public:
 	RIGVMEDITOR_API virtual void OnClose() override;
 	virtual FPreviewScene* GetPreviewScene() override { return &PreviewScene; }
 
+	RIGVMEDITOR_API virtual void ToggleHideUnrelatedNodes() override
+	{
+		ToggleFadeOutUnrelateNodes();
+	}
+
+	RIGVMEDITOR_API virtual bool IsToggleHideUnrelatedNodesChecked() const override
+	{
+		return IsToggleFadeOutUnrelatedNodesChecked();
+	}
 	
 protected:
 	RIGVMEDITOR_API virtual void Tick(float DeltaTime) override;

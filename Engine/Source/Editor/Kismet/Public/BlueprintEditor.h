@@ -1549,8 +1549,8 @@ protected:
 
 public:
 	/** Make nodes which are unrelated to the selected nodes fade out */
-	UE_API void ToggleHideUnrelatedNodes();
-	UE_API bool IsToggleHideUnrelatedNodesChecked() const;
+	UE_API virtual void ToggleHideUnrelatedNodes();
+	UE_API virtual bool IsToggleHideUnrelatedNodesChecked() const;
 	
 	UE_DEPRECATED(5.0, "The Toggle Hide Unrelated Nodes button is always shown now")
 	UE_API bool ShouldShowToggleHideUnrelatedNodes(bool bIsToolbar) const;

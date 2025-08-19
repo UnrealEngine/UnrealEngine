@@ -33,6 +33,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Interaction)
 	bool bHighlightSimilarNodes;
 
+	// fade out unrelated nodes
+	UPROPERTY(EditAnywhere, config, Category = Interaction)
+	bool bFadeOutUnrelatedNodes;
+
 	// When this is checked mutable nodes (nodes with an execute pin)
 	// will be hooked up automatically.
 	UPROPERTY(EditAnywhere, config, Category = Interaction)

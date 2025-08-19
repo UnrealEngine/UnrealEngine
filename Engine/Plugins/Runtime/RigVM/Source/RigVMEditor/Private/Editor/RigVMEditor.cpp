@@ -4288,8 +4288,18 @@ void FRigVMEditorBase::OnPIEStopped(bool bSimulation)
 	}
 }
 
+void FRigVMEditorBase::ToggleFadeOutUnrelateNodes()
+{
+	GetMutableDefault<URigVMEditorSettings>()->bFadeOutUnrelatedNodes = !IsToggleFadeOutUnrelatedNodesChecked();
+}
+
+bool FRigVMEditorBase::IsToggleFadeOutUnrelatedNodesChecked() const
+{
+	return GetDefault<URigVMEditorSettings>()->bFadeOutUnrelatedNodes;
+}
+
 void FRigVMEditorBase::OnGraphEditorTick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime,
-	TSharedRef<SGraphEditor> InGraphEditor, URigVMEdGraph* InGraph)
+                                         TSharedRef<SGraphEditor> InGraphEditor, URigVMEdGraph* InGraph)
 {
 	// flashlight to lighten up nodes in proximity of the mouse
 	const FGeometry PaintGeometry = InGraphEditor->GetPaintSpaceGeometry();

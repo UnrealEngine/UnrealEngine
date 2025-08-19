@@ -622,6 +622,22 @@ void FRigVMNewEditor::AddCompileWidget(FToolBarBuilder& ToolbarBuilder)
 
 void FRigVMNewEditor::AddSettingsAndDefaultWidget(FToolBarBuilder& ToolbarBuilder)
 {
+	ToolbarBuilder.AddToolBarButton(
+		FUIAction(FExecuteAction::CreateLambda([this]()
+		{
+			ToggleFadeOutUnrelateNodes();
+		}),
+		FCanExecuteAction(),
+		FGetActionCheckState::CreateLambda([this]() -> ECheckBoxState
+		{
+			return IsToggleFadeOutUnrelatedNodesChecked() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		})),
+		NAME_None,
+		LOCTEXT("HideUnrelated", "Hide Unrelated"),
+		LOCTEXT("HideUnrelatedTooltip", "Fades out unrelated nodes"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.ToggleHideUnrelatedNodes")
+	);
+
 	ToolbarBuilder.AddToolBarButton(FRigVMEditorCommands::Get().EditGlobalOptions);
 	ToolbarBuilder.AddToolBarButton(FRigVMEditorCommands::Get().EditClassDefaults);
 }

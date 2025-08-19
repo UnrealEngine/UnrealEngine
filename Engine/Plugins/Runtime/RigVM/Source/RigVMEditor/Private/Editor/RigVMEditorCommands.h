@@ -26,6 +26,7 @@ public:
 	TSharedPtr<FUICommandInfo> JumpToErrorNode;
 
 	/** Edit global options */
+	TSharedPtr<FUICommandInfo> ToggleFadeUnrelated;
 	TSharedPtr<FUICommandInfo> EditGlobalOptions;
 	TSharedPtr<FUICommandInfo> EditClassDefaults;
 	

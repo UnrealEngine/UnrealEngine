@@ -1514,7 +1514,10 @@ float URigVMEdGraphNode::GetFadedOutState() const
 	}
 	if(GetInstructionIndex(true) == INDEX_NONE)
 	{
-		return 0.25f;
+		if (GetDefault<URigVMEditorSettings>()->bFadeOutUnrelatedNodes)
+    	{
+			return 0.25f;
+		}
 	}
 	if (IsExcludedFromPreview())
 	{

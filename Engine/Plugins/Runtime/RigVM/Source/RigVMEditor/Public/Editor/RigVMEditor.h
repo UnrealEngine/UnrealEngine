@@ -551,6 +551,9 @@ protected:
 
 	UE_API void OnPIEStopped(bool bSimulation);
 
+	UE_API virtual void ToggleFadeOutUnrelateNodes();
+	UE_API virtual bool IsToggleFadeOutUnrelatedNodesChecked() const;
+
 public:
 	UE_API void OnGraphEditorTick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime,
 		TSharedRef<SGraphEditor> InGraphEditor, URigVMEdGraph* InGraph);
