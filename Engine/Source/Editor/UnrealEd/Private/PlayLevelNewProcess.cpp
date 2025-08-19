@@ -189,12 +189,6 @@ void UEditorEngine::LaunchNewProcess(const FRequestPlaySessionParams& InParams, 
 		);
 	}
 
-	if (InParams.SessionPreviewTypeOverride.Get(EPlaySessionPreviewType::NoPreview) == EPlaySessionPreviewType::VulkanPreview)
-	{
-		// Vulkan only supports a sub-set
-		CommandLine += TEXT(" -vulkan -faketouches -featureleveles31");
-	}
-
 	// VRPreview handling
 	if (InParams.SessionPreviewTypeOverride.Get(EPlaySessionPreviewType::NoPreview) == EPlaySessionPreviewType::VRPreview)
 	{

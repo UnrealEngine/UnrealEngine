@@ -4040,7 +4040,8 @@ public:
 	UE_API bool IsPlayInMobilePreview() const;
 
 	/** Returns whether script is executing within a vulkan preview window */
-	UE_API bool IsPlayInVulkanPreview() const;
+	UE_DEPRECATED(5.7, "PlayInVulkanPreview is no longer supported, please use PlayInMobilePreview instead")
+	UE_API bool IsPlayInVulkanPreview() const { return false; };
 
 	/** Returns true if this world is any kind of game world (including PIE worlds) */
 	UE_API bool IsGameWorld() const;

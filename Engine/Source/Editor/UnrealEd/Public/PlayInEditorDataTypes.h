@@ -118,7 +118,7 @@ enum class EPlaySessionPreviewType : uint8
 	/* Emulate Mobile ES3 Rendering. */
 	MobilePreview,
 	/* Emulate Vulkan Rendering. */
-	VulkanPreview,
+	VulkanPreview UE_DEPRECATED(5.7, "VulkanPreview is no longer supported, please use MobilePreview instead"),
 	/* Attempt to launch in a HMD (Not used for VREditor) */
 	VRPreview,
 };

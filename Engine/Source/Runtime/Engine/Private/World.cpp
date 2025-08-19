@@ -9143,17 +9143,13 @@ bool UWorld::IsPlayInMobilePreview() const
 {
 #if WITH_EDITOR
 	if (FPIEPreviewDeviceModule::IsRequestingPreviewDevice()
-		|| FParse::Param(FCommandLine::Get(), TEXT("featureleveles31")))
+		|| FParse::Param(FCommandLine::Get(), TEXT("featureleveles31"))
+		|| FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(Scene ? Scene->GetShaderPlatform(): GMaxRHIShaderPlatform))
 	{
 		return true;
 	}
 #endif // WITH_EDITOR
-	return FParse::Param(FCommandLine::Get(), TEXT("simmobile")) && !IsPlayInVulkanPreview();
-}
-
-bool UWorld::IsPlayInVulkanPreview() const
-{
-	return FParse::Param(FCommandLine::Get(), TEXT("vulkan"));
+	return FParse::Param(FCommandLine::Get(), TEXT("simmobile"));
 }
 
 bool UWorld::IsGameWorld() const
