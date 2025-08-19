@@ -11,6 +11,7 @@
 #include "Templates/SharedPointer.h"
 #include "Widgets/IMediaViewerLibraryWidget.h"
 
+class SDockTab;
 struct FAssetData;
 struct FMediaViewerLibraryItem;
 
@@ -55,7 +56,7 @@ public:
 	virtual bool OpenTab(const FMediaViewerArgs& InMediaViewerArgs) = 0;
 
 	/** Gets the Library for the open tab. */
-	virtual TSharedPtr<IMediaViewerLibrary> GetLibrary() const = 0;
+	virtual TSharedRef<IMediaViewerLibrary> GetLibrary() const = 0;
 
 	virtual TSharedPtr<FMediaViewerLibraryItem> CreateLibraryItem(const FAssetData& InAssetData) const = 0;
 	virtual TSharedPtr<FMediaViewerLibraryItem> CreateLibraryItem(TNotNull<UObject*> InObject) const = 0;
@@ -82,6 +83,11 @@ public:
 
 	/** Creates a Library widget. */
 	virtual TSharedRef<IMediaViewerLibraryWidget> CreateLibrary(const IMediaViewerLibraryWidget::FArgs& InArgs) = 0;
+
+	/**
+	 * Methods for creating new standalone tabs
+	 */
+	virtual TSharedPtr<SDockTab> OpenStandaloneTab() = 0;
 };
 
 } // UE::MediaViewer

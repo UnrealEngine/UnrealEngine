@@ -157,7 +157,7 @@ void SMediaViewer::Construct(const FArguments& InArgs, const TSharedRef<SMediaVi
 	CreateView();
 }
 
-TSharedRef<FMediaViewerLibrary> SMediaViewer::GetLibrary() const
+TSharedRef<IMediaViewerLibrary> SMediaViewer::GetLibrary() const
 {
 	return Library->GetLibrary();
 }
@@ -240,6 +240,8 @@ void SMediaViewer::BindCommands()
 		FExecuteAction::CreateSP(this, &SMediaViewer::TakeSnapshot),
 		FCanExecuteAction::CreateSP(this, &SMediaViewer::CanTakeSnapshot)
 	);
+
+	CommandList->MapAction(Commands.OpenNewTab, FExecuteAction::CreateSP(this, &SMediaViewer::OpenNewTab));
 }
 
 bool SMediaViewer::IsShowingBothImageViewers() const
@@ -755,7 +757,7 @@ TSharedRef<FMediaViewerDelegates> SMediaViewer::GetDelegates() const
 	return Delegates.ToSharedRef();
 }
 
-void SMediaViewer::SaveStates() const
+void SMediaViewer::SaveStates(bool bInSaveConfig) const
 {
 	FMediaViewerState State;
 	State.ViewerSettings = MediaViewerSettings;
@@ -787,7 +789,11 @@ void SMediaViewer::SaveStates() const
 
 	UMediaViewerLibraryIni& Ini = UMediaViewerLibraryIni::Get();
 	Ini.SetSavedStates({State});
-	Ini.SaveConfig();
+
+	if (bInSaveConfig)
+	{
+		Ini.SaveConfig();
+	}
 }
 
 void SMediaViewer::LoadState(int32 InIndex)
@@ -1187,7 +1193,7 @@ void SMediaViewer::TakeSnapshot()
 		TNotNull<UTexture2D*>(Texture)
 	);
 
-	TSharedRef<FMediaViewerLibrary> LibraryActual = GetLibrary();
+	TSharedRef<IMediaViewerLibrary> LibraryActual = GetLibrary();
 	LibraryActual->AddItemToGroup(SnapshotItem, LibraryActual->GetSnapshotsGroupId());
 
 	// Make a toast!
@@ -1258,6 +1264,11 @@ void SMediaViewer::DrawImageViewers(UCanvas* InCanvas) const
 			}
 			break;
 	}
+}
+
+void SMediaViewer::OpenNewTab()
+{
+	IMediaViewerModule::Get().OpenStandaloneTab();
 }
 
 } // UE::MediaViewer::Private

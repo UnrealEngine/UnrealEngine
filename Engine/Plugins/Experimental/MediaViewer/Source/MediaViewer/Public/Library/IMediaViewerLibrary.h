@@ -54,14 +54,7 @@ public:
 		ItemGroupChanged
 	};
 
-	DECLARE_DELEGATE_TwoParams(FOnChanged, TSharedRef<IMediaViewerLibrary> /* This */, EChangeType)
-
-	struct FArgs
-	{
-		FText DefaultGroupName;
-		FText DefaultGroupToolTip;
-		FOnChanged OnChanged;
-	};
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnChanged, TSharedRef<IMediaViewerLibrary> /* This */, EChangeType)
 
 	/**
 	 * @returns The id of the default group.

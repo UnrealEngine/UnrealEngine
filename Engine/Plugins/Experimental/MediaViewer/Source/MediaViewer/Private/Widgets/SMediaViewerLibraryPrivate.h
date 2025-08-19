@@ -11,6 +11,7 @@ struct FMediaViewerLibraryGroup;
 namespace UE::MediaViewer
 {
 	class FMediaImageViewer;
+	class IMediaViewerLibrary;
 	enum class EMediaImageViewerPosition : uint8;
 	struct FMediaViewerDelegates;
 }
@@ -18,7 +19,6 @@ namespace UE::MediaViewer
 namespace UE::MediaViewer::Private
 {
 
-class FMediaViewerLibrary;
 class SMediaViewerLibrary;
 
 class SMediaViewerLibraryPrivate : public SCompoundWidget
@@ -36,7 +36,7 @@ public:
 
 	void Construct(const FArguments& InArgs, const TSharedRef<FMediaViewerDelegates>& InDelegates);
 
-	TSharedRef<FMediaViewerLibrary> GetLibrary() const;
+	TSharedRef<IMediaViewerLibrary> GetLibrary() const;
 
 	void OnImageViewerOpened(const TSharedRef<FMediaImageViewer>& InImageViewer);
 

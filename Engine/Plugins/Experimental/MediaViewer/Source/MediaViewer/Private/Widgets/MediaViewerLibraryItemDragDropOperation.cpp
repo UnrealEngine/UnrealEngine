@@ -20,7 +20,7 @@
 namespace UE::MediaViewer::Private
 {
 
-FMediaViewerLibraryItemDragDropOperation::FMediaViewerLibraryItemDragDropOperation(const TSharedRef<FMediaViewerLibrary>& InLibrary,
+FMediaViewerLibraryItemDragDropOperation::FMediaViewerLibraryItemDragDropOperation(const TSharedRef<IMediaViewerLibrary>& InLibrary,
 	const IMediaViewerLibrary::FGroupItem& InGroupItem)
 	: GroupItem(InGroupItem)
 	, Decorator(SNew(SBorder))

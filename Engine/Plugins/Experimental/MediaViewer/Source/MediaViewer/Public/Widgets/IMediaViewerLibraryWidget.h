@@ -45,7 +45,6 @@ public:
 
 	struct FArgs
 	{
-		IMediaViewerLibrary::FArgs LibraryArgs;
 		FOnImageViewerOpened OnImageViewerOpened;
 		FOnGetGroupContextMenu OnGetGroupContextMenu;
 		FOnGetItemContextMenu OnGetItemContextMenu;

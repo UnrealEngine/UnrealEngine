@@ -18,14 +18,14 @@ namespace UE::MediaViewer::Private
 constexpr int32 MaxHistoryEntries = 20;
 
 /**
- * Implementation of @see IMediaViewerLibrary.
+ * Implementation of @see FMediaViewerLibrary.
  */
 class FMediaViewerLibrary : public IMediaViewerLibrary, public TSharedFromThis<FMediaViewerLibrary>
 {
 	friend class ::UMediaViewerLibraryIni;
 
 public:
-	FMediaViewerLibrary(const FArgs& InArgs);
+	FMediaViewerLibrary();
 
 	virtual ~FMediaViewerLibrary() = default;
 
@@ -33,7 +33,7 @@ public:
 
 	bool CanDragDropItem(const FGroupItem& InItem) const;
 
-	//~ Begin IMediaViewerLibrary
+	//~ Begin FMediaViewerLibrary
 	virtual const FGuid& GetDefaultGroupId() const override;
 	virtual const FGuid& GetHistoryGroupId() const override;
 	virtual const FGuid& GetSnapshotsGroupId() const override;
@@ -59,14 +59,14 @@ public:
 	virtual bool CanRemoveItem(const FGuid& InItemIdToRemove) const override;
 	virtual TSharedPtr<FMediaViewerLibraryItem> RemoveItem(const FGuid& InItemIdToRemove) override;
 	virtual FOnChanged::RegistrationType& GetOnChanged() override;
-	//~ End IMediaViewerLibrary
+	//~ End FMediaViewerLibrary
 
 protected:
 	TArray<TSharedRef<FMediaViewerLibraryGroup>> Groups;
 	TMap<FGuid, TSharedRef<FMediaViewerLibraryItem>> Items;
 	FOnChanged OnChangedDelegate;
 
-	void OnChanged(IMediaViewerLibrary::EChangeType InChangeType);
+	void OnChanged(FMediaViewerLibrary::EChangeType InChangeType);
 };
 
 } // UE::MediaViewer::Private

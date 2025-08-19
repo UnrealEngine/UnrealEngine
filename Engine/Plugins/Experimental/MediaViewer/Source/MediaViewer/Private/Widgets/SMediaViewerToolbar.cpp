@@ -265,13 +265,25 @@ TSharedRef<SWidget> SMediaViewerToolbar::MakeCenterToolbar()
 				TAttribute<FText>(),
 				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "LevelViewport.HighResScreenshot")
 			);
+		}
+		ToolbarBuilder.EndBlockGroup();
 
+		ToolbarBuilder.BeginBlockGroup();
+		{
 			ToolbarBuilder.AddComboButton(
 				FUIAction(),
 				FOnGetContent::CreateSP(this, &SMediaViewerToolbar::GetBackgroundTextureSettingsWidget),
 				FText::GetEmpty(),
 				FText::GetEmpty(),
 				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Toolbar.Settings")
+			);
+
+			ToolbarBuilder.AddToolBarButton(
+				Commands.OpenNewTab,
+				NAME_None,
+				FText::GetEmpty(),
+				TAttribute<FText>(),
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.OpenInExternalEditor")
 			);
 		}
 		ToolbarBuilder.EndBlockGroup();

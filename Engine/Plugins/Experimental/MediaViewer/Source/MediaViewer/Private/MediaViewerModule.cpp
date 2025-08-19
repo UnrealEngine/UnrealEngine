@@ -12,6 +12,9 @@
 #include "ImageViewers/Texture2DImageViewer.h"
 #include "ImageViewers/TextureRenderTarget2DImageViewer.h"
 #include "LevelEditor.h"
+#include "Library/LevelEditorViewportGroup.h"
+#include "Library/MediaTextureGroup.h"
+#include "Library/MediaTrackGroup.h"
 #include "Library/MediaViewerLibrary.h"
 #include "Library/MediaViewerLibraryIni.h"
 #include "MediaViewer.h"
@@ -49,6 +52,26 @@ TSharedPtr<FTabManager> GetLevelEditorTabManager()
 }
 
 const FLazyName FMediaViewerModule::TabId = "MediaViewerTabId";
+const FLazyName FMediaViewerModule::StandaloneTabId = "MediaViewerStandaloneTabId";
+
+FMediaViewerModule::FMediaViewerModule()
+	: Library(MakeShared<FMediaViewerLibrary>())
+{
+	static FDelayedAutoRegisterHelper LoadLibraryCallback(
+		EDelayedRegisterRunPhase::EndOfEngineInit,
+		[]
+		{
+			TSharedRef<FMediaViewerLibrary> LibraryImpl = StaticCastSharedRef<FMediaViewerLibrary>(IMediaViewerModule::Get().GetLibrary());
+
+			UMediaViewerLibraryIni::Get().LoadLibrary(LibraryImpl);
+
+			// Add dynamic groups
+			LibraryImpl->AddGroup(MakeShared<FLevelEditorViewportGroup>(LibraryImpl));
+			LibraryImpl->AddGroup(MakeShared<FMediaTrackGroup>(LibraryImpl));
+			LibraryImpl->AddGroup(MakeShared<FMediaTextureGroup>(LibraryImpl));
+		}
+	);
+}
 
 bool FMediaViewerModule::IsFactoryRegistered(FName InFactoryName) const
 {
@@ -153,14 +176,9 @@ bool FMediaViewerModule::OpenTab(const FMediaViewerArgs& InMediaViewerArgs)
 	return true;
 }
 
-TSharedPtr<IMediaViewerLibrary> FMediaViewerModule::GetLibrary() const
+TSharedRef<IMediaViewerLibrary> FMediaViewerModule::GetLibrary() const
 {
-	if (TSharedPtr<SMediaViewerTab> ViewerTab = GetLiveTab())
-	{
-		return ViewerTab->GetLibrary();
-	}
-
-	return nullptr;
+	return Library;
 }
 
 TSharedPtr<FMediaViewerLibraryItem> FMediaViewerModule::CreateLibraryItem(const FAssetData& InAssetData) const
@@ -210,6 +228,35 @@ TSharedRef<SMediaViewerTab> FMediaViewerModule::CreateMediaViewer(const FMediaVi
 TSharedRef<IMediaViewerLibraryWidget> FMediaViewerModule::CreateLibrary(const IMediaViewerLibraryWidget::FArgs& InArgs)
 {
 	return SNew(SMediaViewerLibrary, InArgs, MakeShared<FMediaViewerDelegates>());
+}
+
+TSharedPtr<SDockTab> FMediaViewerModule::OpenStandaloneTab()
+{
+	TSharedPtr<FTabManager> TabManager = UE::MediaViewer::Private::GetLevelEditorTabManager();
+
+	if (!TabManager.IsValid())
+	{
+		return nullptr;
+	}
+
+	TSharedRef<SMediaViewerTab> ViewerTab = CreateMediaViewer({});
+	
+	TSharedRef<SDockTab> StandaloneTab = SNew(SDockTab)
+		.Label(LOCTEXT("MediaViewerTitleStandalone", "Media Viewer (Standalone)"))
+		.ContentPadding(3.f)
+		[
+			// Create with default settings
+			ViewerTab
+		];
+
+	TabManager->InsertNewDocumentTab(
+		TabId,
+		StandaloneTabId,
+		FTabManager::FLiveTabSearch(),
+		StandaloneTab
+	);
+
+	return StandaloneTab;
 }
 
 bool FMediaViewerModule::HasImage(EMediaImageViewerPosition InPosition) const
@@ -358,16 +405,10 @@ void FMediaViewerModule::OnTabClosed(TSharedRef<SDockTab> InDockTab)
 	if (Content->GetWidgetClass().GetWidgetType() == SMediaViewerTab::StaticWidgetClass().GetWidgetType())
 	{
 		TSharedRef<SMediaViewerTab> MediaViewerTab = StaticCastSharedRef<SMediaViewerTab>(Content);
-		MediaViewerTab->GetViewer()->SaveStates();
+		MediaViewerTab->GetViewer()->SaveStates(/* Save config */ false);
 
 		UMediaViewerLibraryIni& Ini = UMediaViewerLibraryIni::Get();
-
-		Ini.SaveLibrary(
-			StaticCastSharedRef<FMediaViewerLibrary>(
-				MediaViewerTab->GetLibrary()
-			)
-		);
-
+		Ini.SaveLibrary(MediaViewerTab->GetLibrary());
 		Ini.SaveConfig();
 	}
 }
@@ -448,7 +489,6 @@ TSharedPtr<SMediaViewerTab> FMediaViewerModule::SpawnTab() const
 TSharedRef<SDockTab> FMediaViewerModule::CreateTab(const FSpawnTabArgs& InArgs)
 {
 	TSharedRef<SMediaViewerTab> ViewerTab = CreateMediaViewer({});
-	UMediaViewerLibraryIni::Get().LoadLibrary(StaticCastSharedRef<FMediaViewerLibrary>(ViewerTab->GetLibrary()));
 
 	return SNew(SDockTab)
 		.Label(LOCTEXT("MediaViewerTitle", "Media Viewer"))

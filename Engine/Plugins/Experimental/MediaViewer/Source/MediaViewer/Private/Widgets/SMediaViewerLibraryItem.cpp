@@ -41,7 +41,7 @@ void SMediaViewerLibraryItem::PrivateRegisterAttributes(FSlateAttributeDescripto
 }
 
 void SMediaViewerLibraryItem::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwningTable, 
-	const TSharedRef<FMediaViewerLibrary>& InLibrary, const IMediaViewerLibrary::FGroupItem& InGroupItem,
+	const TSharedRef<IMediaViewerLibrary>& InLibrary, const IMediaViewerLibrary::FGroupItem& InGroupItem,
 	const TSharedRef<FMediaViewerDelegates>& InDelegates)
 {
 	LibraryWeak = InLibrary;
@@ -306,7 +306,7 @@ void SMediaViewerLibraryItem::OnUseButtonClicked(ECheckBoxState InCheckState, EM
 
 FReply SMediaViewerLibraryItem::OnRemoveButtonClicked()
 {
-	TSharedPtr<FMediaViewerLibrary> Library = LibraryWeak.Pin();
+	TSharedPtr<IMediaViewerLibrary> Library = LibraryWeak.Pin();
 
 	if (!Library.IsValid())
 	{
@@ -325,7 +325,7 @@ FReply SMediaViewerLibraryItem::OnDragDetected(const FGeometry& InMyGeometry, co
 		return FReply::Handled();
 	}
 
-	TSharedPtr<FMediaViewerLibrary> Library = LibraryWeak.Pin();
+	TSharedPtr<IMediaViewerLibrary> Library = LibraryWeak.Pin();
 
 	if (!Library.IsValid())
 	{
@@ -353,7 +353,7 @@ bool SMediaViewerLibraryItem::CanAcceptLibraryItem(const IMediaViewerLibrary::FG
 		return false;
 	}
 
-	TSharedPtr<FMediaViewerLibrary> Library = LibraryWeak.Pin();
+	TSharedPtr<IMediaViewerLibrary> Library = LibraryWeak.Pin();
 
 	if (!Library.IsValid())
 	{
@@ -365,12 +365,14 @@ bool SMediaViewerLibraryItem::CanAcceptLibraryItem(const IMediaViewerLibrary::FG
 		return false;
 	}
 
-	if (!Library->CanDragDropGroup(GroupItem.GroupId))
+	TSharedPtr<FMediaViewerLibrary> LibraryImpl = StaticCastSharedPtr<FMediaViewerLibrary>(Library);
+
+	if (!LibraryImpl->CanDragDropGroup(GroupItem.GroupId))
 	{
 		return false;
 	}
 
-	if (!Library->CanDragDropGroup(InDraggedGroupItem.GroupId))
+	if (!LibraryImpl->CanDragDropGroup(InDraggedGroupItem.GroupId))
 	{
 		return false;
 	}
@@ -400,7 +402,7 @@ void SMediaViewerLibraryItem::OnLibraryItemDropped(const IMediaViewerLibrary::FG
 	}
 
 	// Validated by CanAcceptLibraryItem
-	TSharedPtr<FMediaViewerLibrary> Library = LibraryWeak.Pin();
+	TSharedPtr<IMediaViewerLibrary> Library = LibraryWeak.Pin();
 	TSharedPtr<FMediaViewerLibraryGroup> MyGroup = Library->GetGroup(GroupItem.GroupId);
 	const int32 MyGroupIndex = MyGroup->FindItemIndex(GroupItem.ItemId);
 
@@ -505,7 +507,7 @@ FReply SMediaViewerLibraryItem::OnDrop(const FGeometry& InMyGeometry, const FDra
 
 bool SMediaViewerLibraryItem::CanAcceptAssets(TConstArrayView<FAssetData> InAssetData) const
 {
-	TSharedPtr<FMediaViewerLibrary> Library = LibraryWeak.Pin();
+	TSharedPtr<IMediaViewerLibrary> Library = LibraryWeak.Pin();
 
 	if (!Library.IsValid())
 	{
@@ -537,7 +539,7 @@ bool SMediaViewerLibraryItem::CanAcceptAssets(TConstArrayView<FAssetData> InAsse
 void SMediaViewerLibraryItem::OnAssetsDropped(TConstArrayView<FAssetData> InAssetData)
 {
 	// Already verified at this point
-	TSharedPtr<FMediaViewerLibrary> Library = LibraryWeak.Pin();
+	TSharedPtr<IMediaViewerLibrary> Library = LibraryWeak.Pin();
 
 	TSharedPtr<FMediaViewerLibraryGroup> Group = Library->GetGroup(GroupItem.GroupId);
 

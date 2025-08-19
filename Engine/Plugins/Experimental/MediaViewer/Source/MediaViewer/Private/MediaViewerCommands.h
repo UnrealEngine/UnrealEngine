@@ -68,6 +68,8 @@ public:
 	TSharedPtr<FUICommandInfo> StepForwardVideo;
 	TSharedPtr<FUICommandInfo> FastForwardVideo;
 	TSharedPtr<FUICommandInfo> QuickFastForwardVideo;
+
+	TSharedPtr<FUICommandInfo> OpenNewTab;
 };
 
 } // UE::MediaViewer::Private

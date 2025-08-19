@@ -4,6 +4,7 @@
 
 #include "Widgets/Views/STableRow.h"
 
+#include "Library/IMediaViewerLibrary.h"
 #include "Misc/Guid.h"
 #include "Widgets/IMediaViewerLibraryWidget.h"
 #include "Widgets/MediaViewerLibraryGroupItem.h"
@@ -24,8 +25,6 @@ namespace UE::MediaViewer
 namespace UE::MediaViewer::Private
 {
 
-class FMediaViewerLibrary;
-	
 class SMediaViewerLibraryItem : public STableRow<IMediaViewerLibrary::FGroupItem>
 {
 	using FSuperType = STableRow<IMediaViewerLibrary::FGroupItem>;
@@ -42,7 +41,7 @@ public:
 	virtual ~SMediaViewerLibraryItem() override = default;
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwningTable,
-		const TSharedRef<FMediaViewerLibrary>& InLibrary, const IMediaViewerLibrary::FGroupItem& InGroupItem, 
+		const TSharedRef<IMediaViewerLibrary>& InLibrary, const IMediaViewerLibrary::FGroupItem& InGroupItem, 
 		const TSharedRef<FMediaViewerDelegates>& InDelegates);
 
 	//~ Begin STableRow
@@ -51,7 +50,7 @@ public:
 	//~ End STableRow
 
 protected:
-	TWeakPtr<FMediaViewerLibrary> LibraryWeak;
+	TWeakPtr<IMediaViewerLibrary> LibraryWeak;
 	IMediaViewerLibrary::FGroupItem GroupItem;
 	TSharedPtr<FMediaViewerDelegates> Delegates;
 	TSharedPtr<FMediaViewerLibraryItem> Item;

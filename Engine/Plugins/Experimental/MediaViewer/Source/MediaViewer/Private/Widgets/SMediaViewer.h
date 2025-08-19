@@ -22,13 +22,13 @@ namespace UE::MediaViewer
 {
 	class FMediaImageStatusBarExtender;
 	class FMediaImageViewer;
+	class IMediaViewerLibrary;
 	class SMediaViewerTab;
 	struct FMediaViewerDelegates;
 
 	namespace Private
 	{
 		class FMediaImageViewerViewportClient;
-		class FMediaViewerLibrary;
 		class SMediaImageViewerOverlay;
 		class SMediaImageViewerToolbar;
 		class SMediaViewerLibraryPrivate;
@@ -68,7 +68,7 @@ public:
 
 	const FMediaViewerArgs& GetArgs() const { return MediaViewerArgs; }
 
-	TSharedRef<FMediaViewerLibrary> GetLibrary() const;
+	TSharedRef<IMediaViewerLibrary> GetLibrary() const;
 
 	TSharedPtr<FMediaImageViewer> GetImageViewer(EMediaImageViewerPosition InPosition) const;
 
@@ -99,7 +99,7 @@ public:
 	/** Returns the bound delegates of this viewer. */
 	TSharedRef<FMediaViewerDelegates> GetDelegates() const;
 
-	void SaveStates() const;
+	void SaveStates(bool bInSaveConfig) const;
 
 	void LoadState(int32 InIndex);
 
@@ -246,6 +246,8 @@ protected:
 	void TakeSnapshot();
 
 	void DrawImageViewers(UCanvas* InCanvas) const;
+	
+	void OpenNewTab();
 };
 
 } // UE::MediaViewer::Private

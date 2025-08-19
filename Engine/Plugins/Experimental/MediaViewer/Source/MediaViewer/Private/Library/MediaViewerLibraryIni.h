@@ -13,9 +13,9 @@
 
 #include "MediaViewerLibraryIni.generated.h"
 
-namespace UE::MediaViewer::Private
+namespace UE::MediaViewer
 {
-	class FMediaViewerLibrary;
+	class IMediaViewerLibrary;
 }
 
 USTRUCT()
@@ -71,9 +71,9 @@ class UMediaViewerLibraryIni : public UObject
 public:
 	static UMediaViewerLibraryIni& Get();
 
-	void SaveLibrary(const TSharedRef<UE::MediaViewer::Private::FMediaViewerLibrary>& InLibrary);
+	void SaveLibrary(const TSharedRef<UE::MediaViewer::IMediaViewerLibrary>& InLibrary);
 
-	void LoadLibrary(const TSharedRef<UE::MediaViewer::Private::FMediaViewerLibrary>& InLibrary) const;
+	void LoadLibrary(const TSharedRef<UE::MediaViewer::IMediaViewerLibrary>& InLibrary) const;
 
 	bool HasGroup(const FGuid& InGroupId) const;
 

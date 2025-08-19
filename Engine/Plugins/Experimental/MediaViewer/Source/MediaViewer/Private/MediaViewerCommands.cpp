@@ -347,6 +347,15 @@ void FMediaViewerCommands::RegisterCommands()
 		EUserInterfaceActionType::Button,
 		FInputChord(EKeys::L, EModifierKey::Shift)
 	);
+
+	UI_COMMAND(
+		OpenNewTab,
+		"New Tab",
+		"Open a new standalone tab.",
+		EUserInterfaceActionType::Button,
+		FInputChord(EKeys::N, EModifierKey::Control),
+		FInputChord(EKeys::M, EModifierKey::Command)
+	);
 }
 
 } // UE::MediaViewer::Private

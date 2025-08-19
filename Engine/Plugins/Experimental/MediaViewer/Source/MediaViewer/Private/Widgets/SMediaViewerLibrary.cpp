@@ -3,6 +3,7 @@
 #include "SMediaViewerLibrary.h"
 
 #include "DetailLayoutBuilder.h"
+#include "IMediaViewerModule.h"
 #include "Library/MediaViewerLibrary.h"
 #include "Library/MediaViewerLibraryDynamicGroup.h"
 #include "Library/MediaViewerLibraryGroup.h"
@@ -21,6 +22,14 @@ SMediaViewerLibrary::SMediaViewerLibrary()
 {
 }
 
+SMediaViewerLibrary::~SMediaViewerLibrary()
+{
+	if (Library.IsValid())
+	{
+		Library->GetOnChanged().RemoveAll(this);
+	}
+}
+
 void SMediaViewerLibrary::PrivateRegisterAttributes(FSlateAttributeDescriptor::FInitializer&)
 {
 }
@@ -30,8 +39,8 @@ void SMediaViewerLibrary::Construct(const FArguments& InArgs, const IMediaViewer
 {
 	GroupFilter = InMediaViewerLibraryArgs.GroupFilter;
 	Delegates = InDelegates;
-	Library = MakeShared<FMediaViewerLibrary>(InMediaViewerLibraryArgs.LibraryArgs);
-	Library->GetOnChanged().BindSP(this, &SMediaViewerLibrary::OnLibraryChanged);
+	Library = IMediaViewerModule::Get().GetLibrary();
+	Library->GetOnChanged().AddSP(this, &SMediaViewerLibrary::OnLibraryChanged);
 
 	SetVisibility(EVisibility::Visible);
 
@@ -56,11 +65,6 @@ TSharedRef<SWidget> SMediaViewerLibrary::ToWidget()
 }
 
 TSharedRef<IMediaViewerLibrary> SMediaViewerLibrary::GetLibrary() const
-{
-	return Library.ToSharedRef();
-}
-
-TSharedRef<FMediaViewerLibrary> SMediaViewerLibrary::GetLibraryImpl() const
 {
 	return Library.ToSharedRef();
 }
@@ -90,13 +94,11 @@ void SMediaViewerLibrary::OnLibraryChanged(TSharedRef<IMediaViewerLibrary> InLib
 
 void SMediaViewerLibrary::UpdateGroups()
 {
-	TSharedRef<FMediaViewerLibrary> LibraryImpl = GetLibraryImpl();
-
-	Groups.Empty(LibraryImpl->GetGroups().Num());
+	Groups.Empty(Library->GetGroups().Num());
 
 	TSharedRef<const IMediaViewerLibrary> ConstLibrary = Library.ToSharedRef();
 
-	for (const TSharedRef<const FMediaViewerLibraryGroup>& Group : LibraryImpl->GetGroups())
+	for (const TSharedRef<const FMediaViewerLibraryGroup>& Group : Library->GetGroups())
 	{
 		if (!GroupFilter.IsBound() || GroupFilter.Execute(ConstLibrary, Group))
 		{
@@ -123,9 +125,7 @@ void SMediaViewerLibrary::OnGetChildren(IMediaViewerLibrary::FGroupItem InParent
 		return;
 	}
 
-	TSharedRef<FMediaViewerLibrary> LibraryImpl = GetLibraryImpl();
-
-	TSharedPtr<FMediaViewerLibraryGroup> Group = LibraryImpl->GetGroup(InParent.GroupId);
+	TSharedPtr<FMediaViewerLibraryGroup> Group = Library->GetGroup(InParent.GroupId);
 
 	if (!Group.IsValid())
 	{
@@ -155,9 +155,7 @@ void SMediaViewerLibrary::OnGroupExpanded(IMediaViewerLibrary::FGroupItem InGrou
 		return;
 	}
 
-	TSharedRef<FMediaViewerLibrary> LibraryImpl = GetLibraryImpl();
-
-	TSharedPtr<FMediaViewerLibraryGroup> Group = LibraryImpl->GetGroup(InGroup.GroupId);
+	TSharedPtr<FMediaViewerLibraryGroup> Group = Library->GetGroup(InGroup.GroupId);
 
 	if (Group.IsValid() && Group->IsDynamic())
 	{

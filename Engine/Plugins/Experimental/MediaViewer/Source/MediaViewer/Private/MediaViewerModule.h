@@ -11,6 +11,7 @@ class SDockTab;
 
 namespace UE::MediaViewer
 {
+	class IMediaViewerLibrary;
 	class SMediaViewerTab;
 	struct FMediaViewerArgs;
 }
@@ -24,6 +25,9 @@ class FMediaViewerModule : public IMediaViewerModule
 {
 public:
 	static const FLazyName TabId;
+	static const FLazyName StandaloneTabId;
+
+	FMediaViewerModule();
 
 	//~ Begin IMediaViewerModule
 	virtual bool IsFactoryRegistered(FName InFactoryName) const override;
@@ -33,7 +37,7 @@ public:
 	virtual void UnregisterFactory(FName InFactoryName) override;
 	virtual bool OpenTab() override;
 	virtual bool OpenTab(const FMediaViewerArgs& InMediaViewerArgs) override;
-	virtual TSharedPtr<IMediaViewerLibrary> GetLibrary() const;
+	virtual TSharedRef<IMediaViewerLibrary> GetLibrary() const;
 	virtual TSharedPtr<FMediaViewerLibraryItem> CreateLibraryItem(const FAssetData& InAssetData) const override;
 	virtual TSharedPtr<FMediaViewerLibraryItem> CreateLibraryItem(TNotNull<UObject*> InObject) const override;
 	virtual TSharedPtr<FMediaViewerLibraryItem> CreateLibraryItem(FName InItemType, const FMediaViewerLibraryItem& InSavedItem) const override;
@@ -45,6 +49,7 @@ public:
 	virtual bool ClearImage(EMediaImageViewerPosition InPosition) override;
 	virtual TSharedRef<SMediaViewerTab> CreateMediaViewer(const FMediaViewerArgs& InMediaViewerArgs) override;
 	virtual TSharedRef<IMediaViewerLibraryWidget> CreateLibrary(const IMediaViewerLibraryWidget::FArgs& InArgs) override;
+	virtual TSharedPtr<SDockTab> OpenStandaloneTab();
 	//~ End IMediaViewerModule
 
 	//~ Begin IModuleInterface
@@ -56,6 +61,7 @@ private:
 	static void OnTabClosed(TSharedRef<SDockTab> InDockTab);
 
 	TMap<FName, TSharedRef<IMediaImageViewerFactory>> Factories;
+	TSharedRef<IMediaViewerLibrary> Library;
 
 	void RegisterLevelEditorMenuItems();
 	void UnregisterLevelEditorMenuItems();

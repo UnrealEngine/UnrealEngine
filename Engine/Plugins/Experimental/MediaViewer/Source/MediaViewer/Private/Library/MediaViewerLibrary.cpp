@@ -35,20 +35,12 @@ const FGuid& FMediaViewerLibrary::GetSnapshotsGroupId() const
 	return SnapshotGroupId;
 }
 
-FMediaViewerLibrary::FMediaViewerLibrary(const FArgs& InArgs)
+FMediaViewerLibrary::FMediaViewerLibrary()
 {
-	const FText DefaultTitle = InArgs.DefaultGroupName.IsEmpty()
-		? LOCTEXT("DefaultGroup", "Pinned")
-		: InArgs.DefaultGroupName;
-
-	const FText DefaultToolTip = InArgs.DefaultGroupToolTip.IsEmpty()
-		? LOCTEXT("DefaultGroupTooltip", "Pinned items.")
-		: InArgs.DefaultGroupToolTip;
-
 	Groups.Add(MakeShared<FMediaViewerLibraryGroup>(
 		GetDefaultGroupId(),
-		DefaultTitle,
-		DefaultToolTip,
+		LOCTEXT("DefaultGroup", "Pinned"),
+		LOCTEXT("DefaultGroupTooltip", "Pinned items."),
 		/* Dynamic */ false
 	));
 
@@ -107,7 +99,7 @@ bool FMediaViewerLibrary::AddGroup(const TSharedRef<FMediaViewerLibraryGroup>& I
 		);
 	}
 
-	OnChanged(IMediaViewerLibrary::EChangeType::GroupAdded);
+	OnChanged(FMediaViewerLibrary::EChangeType::GroupAdded);
 
 	return true;
 }
@@ -136,7 +128,7 @@ int32 FMediaViewerLibrary::EmptyGroup(const FGuid& InGroupId)
 
 	const int32 Count = Group->Empty();	
 
-	OnChanged(IMediaViewerLibrary::EChangeType::ItemRemoved);
+	OnChanged(FMediaViewerLibrary::EChangeType::ItemRemoved);
 
 	return Count;
 }
@@ -185,7 +177,7 @@ TSharedPtr<FMediaViewerLibraryGroup> FMediaViewerLibrary::RemoveGroup(const FGui
 
 	Groups.RemoveAt(GroupToRemoveIndex);
 
-	OnChanged(IMediaViewerLibrary::EChangeType::GroupRemoved);
+	OnChanged(FMediaViewerLibrary::EChangeType::GroupRemoved);
 
 	return GroupToRemove;
 }
@@ -251,7 +243,7 @@ bool FMediaViewerLibrary::AddItemToGroup(const TSharedRef<FMediaViewerLibraryIte
 {
 	const FGuid& ItemId = InNewItem->GetId();
 
-	if (GetItemGroup(InNewItem->GetId()).IsValid())
+	if (InTargetGroupId != HistoryGroupId && GetItemGroup(InNewItem->GetId()).IsValid())
 	{
 		return false;
 	}
@@ -272,7 +264,7 @@ bool FMediaViewerLibrary::AddItemToGroup(const TSharedRef<FMediaViewerLibraryIte
 
 	TargetGroup->AddItem(ItemId, InIndex);
 
-	OnChanged(IMediaViewerLibrary::EChangeType::ItemGroupChanged);
+	OnChanged(FMediaViewerLibrary::EChangeType::ItemGroupChanged);
 
 	return true;
 }
@@ -309,7 +301,7 @@ bool FMediaViewerLibrary::AddItemBelowItem(const TSharedRef<FMediaViewerLibraryI
 
 	TargetGroup->AddItem(ItemId, TargetIndex + 1);
 
-	OnChanged(IMediaViewerLibrary::EChangeType::ItemGroupChanged);
+	OnChanged(FMediaViewerLibrary::EChangeType::ItemGroupChanged);
 
 	return true;
 }
@@ -340,7 +332,7 @@ bool FMediaViewerLibrary::MoveItemToGroup(const FGroupItem& InItemToMove, const 
 
 	TargetGroup->AddItem(InItemToMove.ItemId, InIndex);
 
-	OnChanged(IMediaViewerLibrary::EChangeType::ItemGroupChanged);
+	OnChanged(FMediaViewerLibrary::EChangeType::ItemGroupChanged);
 
 	return true;
 }
@@ -375,7 +367,7 @@ bool FMediaViewerLibrary::MoveItemWithinGroup(const FGroupItem& InItemToMove, in
 	Group->RemoveItem(InItemToMove.ItemId);
 	Group->AddItem(InItemToMove.ItemId, InIndex);
 
-	OnChanged(IMediaViewerLibrary::EChangeType::ItemGroupChanged);
+	OnChanged(FMediaViewerLibrary::EChangeType::ItemGroupChanged);
 
 	return true;
 }
@@ -417,7 +409,7 @@ bool FMediaViewerLibrary::MoveItemBelowItem(const FGroupItem& InItemToMove, cons
 
 	TargetGroup->AddItem(InItemToMove.ItemId, TargetIndex + 1);
 
-	OnChanged(IMediaViewerLibrary::EChangeType::ItemGroupChanged);
+	OnChanged(FMediaViewerLibrary::EChangeType::ItemGroupChanged);
 
 	return true;
 }
@@ -438,10 +430,12 @@ bool FMediaViewerLibrary::RemoveItemFromGroup(const FGroupItem& InItemToRemove)
 		return false;
 	}
 
-	Group->RemoveItem(InItemToRemove.ItemId);
+	if (!Group->RemoveItem(InItemToRemove.ItemId))
+	{
+		return false;
+	}
 
-	OnChanged(IMediaViewerLibrary::EChangeType::ItemGroupChanged);
-
+	OnChanged(FMediaViewerLibrary::EChangeType::ItemGroupChanged);
 	return true;
 }
 
@@ -491,7 +485,7 @@ TSharedPtr<FMediaViewerLibraryItem> FMediaViewerLibrary::RemoveItem(const FGuid&
 
 	Items.Remove(InItemIdToRemove);
 
-	OnChanged(IMediaViewerLibrary::EChangeType::ItemRemoved);
+	OnChanged(FMediaViewerLibrary::EChangeType::ItemRemoved);
 
 	return ItemToRemove;
 }
@@ -523,9 +517,9 @@ void FMediaViewerLibrary::RemoveInvalidGroupItems(const FGuid& InGroup)
 	}
 }
 
-void FMediaViewerLibrary::OnChanged(IMediaViewerLibrary::EChangeType InChangeType)
+void FMediaViewerLibrary::OnChanged(FMediaViewerLibrary::EChangeType InChangeType)
 {
-	OnChangedDelegate.ExecuteIfBound(SharedThis(this), InChangeType);
+	OnChangedDelegate.Broadcast(SharedThis(this), InChangeType);
 }
 
 } // UE::MediaViewer::Private

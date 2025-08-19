@@ -4,9 +4,6 @@
 
 #include "ImageViewers/ColorImageViewer.h"
 #include "LevelEditor.h"
-#include "Library/LevelEditorViewportGroup.h"
-#include "Library/MediaTextureGroup.h"
-#include "Library/MediaTrackGroup.h"
 #include "Library/MediaViewerLibrary.h"
 #include "Library/MediaViewerLibraryGroup.h"
 #include "Library/MediaViewerLibraryIni.h"
@@ -39,17 +36,11 @@ void SMediaViewerLibraryPrivate::Construct(const FArguments& InArgs, const TShar
 	[
 		SAssignNew(Library, SMediaViewerLibrary, Args, InDelegates)
 	];
-
-	TSharedRef<FMediaViewerLibrary> LibraryImpl = GetLibrary();
-
-	LibraryImpl->AddGroup(MakeShared<FLevelEditorViewportGroup>(LibraryImpl));
-	LibraryImpl->AddGroup(MakeShared<FMediaTrackGroup>(LibraryImpl));
-	LibraryImpl->AddGroup(MakeShared<FMediaTextureGroup>(LibraryImpl));
 }
 
-TSharedRef<FMediaViewerLibrary> SMediaViewerLibraryPrivate::GetLibrary() const
+TSharedRef<IMediaViewerLibrary> SMediaViewerLibraryPrivate::GetLibrary() const
 {
-	return Library->GetLibraryImpl();
+	return Library->GetLibrary();
 }
 
 void SMediaViewerLibraryPrivate::OnImageViewerOpened(const TSharedRef<FMediaImageViewer>& InImageViewer)
@@ -87,16 +78,14 @@ void SMediaViewerLibraryPrivate::OnImageViewerOpened(const TSharedRef<FMediaImag
 		}
 	}
 
-	HistoryGroup->RemoveItem(Item->GetId());
+	LibraryImpl->RemoveItemFromGroup({HistoryGroup->GetId(), Item->GetId()});
 
-	HistoryGroup->AddItem(Item->GetId(), 0);
+	LibraryImpl->AddItemToGroup(Item.ToSharedRef(), HistoryGroup->GetId(), /* Add to the top of the group */ 0);
 
 	while (HistoryGroup->GetItems().Num() > UE::MediaViewer::Private::MaxHistoryEntries)
 	{
-		HistoryGroup->RemoveItem(HistoryGroup->GetItems().Last());
+		LibraryImpl->RemoveItemFromGroup({HistoryGroup->GetId(), HistoryGroup->GetItems().Last()});
 	}
-
-	Library->OnLibraryChanged(Library->GetLibrary(), IMediaViewerLibrary::EChangeType::ItemGroupChanged);
 }
 
 } // UE::MediaViewer::Private

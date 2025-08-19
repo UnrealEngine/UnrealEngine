@@ -15,12 +15,16 @@ UMediaViewerLibraryIni& UMediaViewerLibraryIni::Get()
 	return *GetMutableDefault<UMediaViewerLibraryIni>();
 }
 
-void UMediaViewerLibraryIni::SaveLibrary(const TSharedRef<UE::MediaViewer::Private::FMediaViewerLibrary>& InLibrary)
+void UMediaViewerLibraryIni::SaveLibrary(const TSharedRef<UE::MediaViewer::IMediaViewerLibrary>& InLibrary)
 {
-	Groups.Empty();
-	Groups.Reserve(InLibrary->Groups.Num());
+	using namespace UE::MediaViewer::Private;
 
-	for (const TSharedRef<const FMediaViewerLibraryGroup>& Group : InLibrary->GetGroups())
+	TSharedRef<FMediaViewerLibrary> LibraryImpl = StaticCastSharedRef<FMediaViewerLibrary>(InLibrary);
+
+	Groups.Empty();
+	Groups.Reserve(LibraryImpl->Groups.Num());
+
+	for (const TSharedRef<FMediaViewerLibraryGroup>& Group : LibraryImpl->Groups)
 	{
 		if (Group->IsDynamic())
 		{
@@ -31,9 +35,9 @@ void UMediaViewerLibraryIni::SaveLibrary(const TSharedRef<UE::MediaViewer::Priva
 	}
 
 	Items.Empty();
-	Items.Reserve(InLibrary->Items.Num());
+	Items.Reserve(LibraryImpl->Items.Num());
 
-	for (const TPair<FGuid, TSharedRef<FMediaViewerLibraryItem>>& ItemPair : InLibrary->Items)
+	for (const TPair<FGuid, TSharedRef<FMediaViewerLibraryItem>>& ItemPair : LibraryImpl->Items)
 	{
 		const TSharedRef<FMediaViewerLibraryItem>& Item = ItemPair.Value;
 
@@ -46,31 +50,35 @@ void UMediaViewerLibraryIni::SaveLibrary(const TSharedRef<UE::MediaViewer::Priva
 	}
 }
 
-void UMediaViewerLibraryIni::LoadLibrary(const TSharedRef<UE::MediaViewer::Private::FMediaViewerLibrary>& InLibrary) const
+void UMediaViewerLibraryIni::LoadLibrary(const TSharedRef<UE::MediaViewer::IMediaViewerLibrary>& InLibrary) const
 {
+	using namespace UE::MediaViewer::Private;
+
+	TSharedRef<FMediaViewerLibrary> LibraryImpl = StaticCastSharedRef<FMediaViewerLibrary>(InLibrary);
+
 	UE::MediaViewer::IMediaViewerModule& Module = UE::MediaViewer::IMediaViewerModule::Get();
 
 	for (const FMediaViewerLibraryItemData& ItemData : Items)
 	{
 		const FGuid ItemId = ItemData.Item.GetId();
 
-		if (!InLibrary->Items.Contains(ItemId))
+		if (!LibraryImpl->Items.Contains(ItemId))
 		{
 			if (TSharedPtr<FMediaViewerLibraryItem> Item = Module.CreateLibraryItem(ItemData.ItemType, ItemData.Item))
 			{
-				InLibrary->Items.Add(ItemId, Item.ToSharedRef());
+				LibraryImpl->Items.Add(ItemId, Item.ToSharedRef());
 			}
 		}
 	}
 
 	for (const FMediaViewerLibraryGroup& SavedGroup : Groups)
 	{
-		TSharedPtr<FMediaViewerLibraryGroup> Group = InLibrary->GetGroup(SavedGroup.GetId());
+		TSharedPtr<FMediaViewerLibraryGroup> Group = LibraryImpl->GetGroup(SavedGroup.GetId());
 
 		if (!Group.IsValid())
 		{
 			Group = MakeShared<FMediaViewerLibraryGroup>(FMediaViewerLibraryGroup::FPrivateToken(), SavedGroup);
-			InLibrary->AddGroup(Group.ToSharedRef());
+			LibraryImpl->AddGroup(Group.ToSharedRef());
 		}
 
 		TSet<FGuid> ExistingItems;
@@ -85,7 +93,7 @@ void UMediaViewerLibraryIni::LoadLibrary(const TSharedRef<UE::MediaViewer::Priva
 			}
 		}
 
-		InLibrary->RemoveInvalidGroupItems(SavedGroup.GetId());
+		LibraryImpl->RemoveInvalidGroupItems(SavedGroup.GetId());
 	}
 }
 

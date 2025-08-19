@@ -22,14 +22,12 @@ namespace UE::MediaViewer
 namespace UE::MediaViewer::Private
 {
 
-class FMediaViewerLibrary;
-
 class FMediaViewerLibraryItemDragDropOperation : public FDecoratedDragDropOp
 {
 public:
 	DRAG_DROP_OPERATOR_TYPE(FMediaViewerLibraryItemDragDropOperation, FDecoratedDragDropOp)
 
-	FMediaViewerLibraryItemDragDropOperation(const TSharedRef<FMediaViewerLibrary>& InLibrary,
+	FMediaViewerLibraryItemDragDropOperation(const TSharedRef<IMediaViewerLibrary>& InLibrary,
 		const IMediaViewerLibrary::FGroupItem& InGroupItem);
 	
 	virtual ~FMediaViewerLibraryItemDragDropOperation() override = default;
