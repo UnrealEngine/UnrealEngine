@@ -27,6 +27,7 @@
 #include "ProjectUtilities/MetaHumanProjectUtilities.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SWindow.h"
+#include "Async/Async.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BrowserBinding)
 
@@ -63,33 +64,33 @@ FAssetDragDropCustomOp::FAssetDragDropCustomOp()
 TSharedPtr<SWidget> FAssetDragDropCustomOp::GetDefaultDecorator() const
 {
 	TSharedPtr<SWebBrowser> PopupWebBrowser = SNew(SWebBrowser)
-                                   .ShowControls(false);
+								   .ShowControls(false);
 
-    FString ImageUrl = ImageUrls[0];
-    int32 Count = ImageUrls.Num();
+	FString ImageUrl = ImageUrls[0];
+	int32 Count = ImageUrls.Num();
 
-    // FBridgeUIManager::Instance->DragDropWindow = SNew(SWindow)
-    //    .ClientSize(FVector2D(120, 120))
-    //    .InitialOpacity(0.5f)
-    //    .SupportsTransparency(EWindowTransparency::PerWindow)
-    //    .CreateTitleBar(false)
-    //    .HasCloseButton(false)
-    //    .IsTopmostWindow(true)
-    //    .FocusWhenFirstShown(false)
-    //    .SupportsMaximize(false)
-    //    .SupportsMinimize(false)
-    //    [
-    //        PopupWebBrowser.ToSharedRef()
-    //    ];
+	// FBridgeUIManager::Instance->DragDropWindow = SNew(SWindow)
+	//    .ClientSize(FVector2D(120, 120))
+	//    .InitialOpacity(0.5f)
+	//    .SupportsTransparency(EWindowTransparency::PerWindow)
+	//    .CreateTitleBar(false)
+	//    .HasCloseButton(false)
+	//    .IsTopmostWindow(true)
+	//    .FocusWhenFirstShown(false)
+	//    .SupportsMaximize(false)
+	//    .SupportsMinimize(false)
+	//    [
+	//        PopupWebBrowser.ToSharedRef()
+	//    ];
 
-    if (Count > 1)
-    {
-       PopupWebBrowser->LoadString(FString::Printf(TEXT("<!DOCTYPE html><html lang=\"en\"> <head> <meta charset=\"UTF-8\"/> <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\"/> <style>*{padding: 0px;}body{padding: 0px; margin: 0px;}#container{display: flex; position: relative; width: 100%%; height: 100%%; min-width: 120px; min-height: 120px; background: #202020; justify-content: center; align-items: center;}#full-image{max-width: 110px; max-height: 110px; display: block; font-size: 0;}#number-circle{position: absolute; border-radius: 50%%; width: 18px; height: 18px; padding: 4px; background: #fff; color: #666; text-align: center; font: 12px Arial, sans-serif; box-shadow: 1px 1px 1px #888888; opacity: 0.5;}</style> </head> <body> <div id=\"container\"> <img id=\"full-image\" src=\"%s\"/> <div id=\"number-circle\">+%d</div></div></body></html>"), *ImageUrl, Count-1), TEXT(""));
-    }
-    else
-    {
-       PopupWebBrowser->LoadString(FString::Printf(TEXT("<!DOCTYPE html><html lang=\"en\"> <head> <meta charset=\"UTF-8\"/> <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\"/> <style>*{padding: 0px;}body{padding: 0px; margin: 0px;}#container{display: flex; position: relative; width: 100%%; height: 100%%; min-width: 120px; min-height: 120px; background: #202020; justify-content: center; align-items: center;}#full-image{max-width: 110px; max-height: 110px; display: block; font-size: 0;}#number-circle{position: absolute; border-radius: 50%%; width: 18px; height: 18px; padding: 4px; background: #fff; color: #666; text-align: center; font: 16px Arial, sans-serif; box-shadow: 1px 1px 1px #888888; opacity: 0.5;}</style> </head> <body> <div id=\"container\"> <img id=\"full-image\" src=\"%s\"/></div></body></html>"), *ImageUrl), TEXT(""));
-    }
+	if (Count > 1)
+	{
+	   PopupWebBrowser->LoadString(FString::Printf(TEXT("<!DOCTYPE html><html lang=\"en\"> <head> <meta charset=\"UTF-8\"/> <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\"/> <style>*{padding: 0px;}body{padding: 0px; margin: 0px;}#container{display: flex; position: relative; width: 100%%; height: 100%%; min-width: 120px; min-height: 120px; background: #202020; justify-content: center; align-items: center;}#full-image{max-width: 110px; max-height: 110px; display: block; font-size: 0;}#number-circle{position: absolute; border-radius: 50%%; width: 18px; height: 18px; padding: 4px; background: #fff; color: #666; text-align: center; font: 12px Arial, sans-serif; box-shadow: 1px 1px 1px #888888; opacity: 0.5;}</style> </head> <body> <div id=\"container\"> <img id=\"full-image\" src=\"%s\"/> <div id=\"number-circle\">+%d</div></div></body></html>"), *ImageUrl, Count-1), TEXT(""));
+	}
+	else
+	{
+	   PopupWebBrowser->LoadString(FString::Printf(TEXT("<!DOCTYPE html><html lang=\"en\"> <head> <meta charset=\"UTF-8\"/> <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\"/> <style>*{padding: 0px;}body{padding: 0px; margin: 0px;}#container{display: flex; position: relative; width: 100%%; height: 100%%; min-width: 120px; min-height: 120px; background: #202020; justify-content: center; align-items: center;}#full-image{max-width: 110px; max-height: 110px; display: block; font-size: 0;}#number-circle{position: absolute; border-radius: 50%%; width: 18px; height: 18px; padding: 4px; background: #fff; color: #666; text-align: center; font: 16px Arial, sans-serif; box-shadow: 1px 1px 1px #888888; opacity: 0.5;}</style> </head> <body> <div id=\"container\"> <img id=\"full-image\" src=\"%s\"/></div></body></html>"), *ImageUrl), TEXT(""));
+	}
 
 	return SNew(SBox)
 	[
@@ -160,13 +161,13 @@ public:
   // immediately and the import operation that called it will immediately terminate.
   virtual void DoBulkImport(const TArray<FString>& MetaHumanIds) override
   {
-    FBridgeUIManager::BrowserBinding->OnBulkExportMetahumansDelegate.ExecuteIfBound(MetaHumanIds);
+	FBridgeUIManager::BrowserBinding->OnBulkExportMetahumansDelegate.ExecuteIfBound(MetaHumanIds);
   }
 
   static FBrowserBindingBulkImportHandler *Get()
   {
-    static FBrowserBindingBulkImportHandler TheInstance;
-    return &TheInstance;
+	static FBrowserBindingBulkImportHandler TheInstance;
+	return &TheInstance;
   }
 };
 
@@ -205,7 +206,7 @@ void UBrowserBinding::OnExitCallback(FWebJSFunction OnExitJSCallback)
 
 void UBrowserBinding::OnBulkExportMetahumansCallback(FWebJSFunction OnBulkExportMetahumansJSCallback)
 {
-  OnBulkExportMetahumansDelegate.BindLambda(OnBulkExportMetahumansJSCallback);
+	OnBulkExportMetahumansDelegate.BindLambda(OnBulkExportMetahumansJSCallback);
 }
 
 void UBrowserBinding::ShowDialog(FString Type, FString Url)
@@ -241,47 +242,56 @@ void UBrowserBinding::ShowLoginDialog(FString LoginUrl, FString ResponseCodeUrl)
 	// FString ProdUrl = TEXT("https://www.quixel.com/login?return_to=https%3A%2F%2Fquixel.com%2Fmegascans%2Fhome");
 	// FString StagingUrl = TEXT("https://staging2.megascans.se/login?return_to=https%3A%2F%2Fstaging2.megascans.se%2Fmegascans%2Fhome");
 	
-	TSharedRef<SWebBrowser> MyWebBrowserRef = SAssignNew(FBridgeUIManager::BrowserBinding->DialogMainBrowser, SWebBrowser)
-					.InitialURL(LoginUrl)
-					.ShowControls(false)
-					.OnBeforePopup_Lambda([](FString NextUrl, FString Target)
-					{
-						FBridgeUIManager::BrowserBinding->DialogMainBrowser->LoadURL(NextUrl);
-						return true;
-					})
-					.OnUrlChanged_Lambda([ResponseCodeUrl](const FText& Url) 
-								{
-									FString RedirectedUrl = Url.ToString();
-									if (RedirectedUrl.StartsWith(ResponseCodeUrl))
+	AsyncTask(ENamedThreads::Type::GameThread, [this, LoginUrl, ResponseCodeUrl]() 
+	{
+		TSharedRef<SWebBrowser> MyWebBrowserRef = SAssignNew(FBridgeUIManager::BrowserBinding->DialogMainBrowser, SWebBrowser)
+						.InitialURL(LoginUrl)
+						.ShowControls(false)
+						.OnBeforePopup_Lambda([](FString NextUrl, FString Target)
+						{
+							FBridgeUIManager::BrowserBinding->DialogMainBrowser->LoadURL(NextUrl);
+							return true;
+						})
+						.OnUrlChanged_Lambda([ResponseCodeUrl](const FText& Url) 
 									{
-										FBridgeUIManager::BrowserBinding->DialogMainWindow->RequestDestroyWindow();
+										FString RedirectedUrl = Url.ToString();
+										if (RedirectedUrl.StartsWith(ResponseCodeUrl))
+										{
+											// we are constructing this on the game thread, but this lambda is not necessairly 
+											// running there and we need this to run on the GameThread because it interacts with
+											// Slate.
+											AsyncTask(ENamedThreads::Type::GameThread, [RedirectedUrl, ResponseCodeUrl] ()
+										    {
+												FBridgeUIManager::BrowserBinding->DialogMainWindow->RequestDestroyWindow();
 
-										FString LoginCode = RedirectedUrl.Replace(*ResponseCodeUrl, TEXT(""));
-										
-										FBridgeUIManager::BrowserBinding->DialogSuccessDelegate.ExecuteIfBound("Login", LoginCode);
-										
-										FBridgeUIManager::BrowserBinding->DialogMainBrowser.Reset();
+												FString LoginCode = RedirectedUrl.Replace(*ResponseCodeUrl, TEXT(""));
+												
+												FBridgeUIManager::BrowserBinding->DialogSuccessDelegate.ExecuteIfBound("Login", LoginCode);
+												
+												FBridgeUIManager::BrowserBinding->DialogMainBrowser.Reset();
+											});
+										}
 									}
-								}
-					);
-				
-	//Initialize a dialog
-	DialogMainWindow = SNew(SWindow)
-		.Title(FText::FromString(TEXT("Login")))
-		.ClientSize(FVector2D(450, 700))
-		.SupportsMaximize(false)
-		.SupportsMinimize(false)		
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Fill)
-			[						
-				MyWebBrowserRef
-			]
-		];
+						);
+					
+		//Initialize a dialog
+		DialogMainWindow = SNew(SWindow)
+			.Title(FText::FromString(TEXT("Login")))
+			.ClientSize(FVector2D(450, 700))
+			.SupportsMaximize(false)
+			.SupportsMinimize(false)		
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.HAlign(HAlign_Fill)
+				.VAlign(VAlign_Fill)
+				[						
+					MyWebBrowserRef
+				]
+			];
 
-	FSlateApplication::Get().AddWindow(DialogMainWindow.ToSharedRef());
+		FSlateApplication::Get().AddWindow(DialogMainWindow.ToSharedRef());
+	});
 }
 
 FString UBrowserBinding::GetProjectPath()
@@ -582,130 +592,134 @@ void UBrowserBinding::DragStarted(TArray<FString> ImageUrls, TArray<FString> IDs
 
 	PopuplateInAssetData();
 	UActorFactory* ActorFactory = GEditor->FindActorFactoryByClass(UActorFactoryStaticMesh::StaticClass());
-	TSharedRef<FAssetDragDropOp> DragDropOperation = FAssetDragDropCustomOp::New(FBridgeUIManager::BrowserBinding->InAssetData, ActorFactory, ImageUrls, IDs);
-	SwitchDragDropOp(ImageUrls, DragDropOperation);
+	
+	AsyncTask(ENamedThreads::Type::GameThread, [this, ImageUrls, IDs, ActorFactory] () 
+	{
+		TSharedRef<FAssetDragDropOp> DragDropOperation = FAssetDragDropCustomOp::New(FBridgeUIManager::BrowserBinding->InAssetData, ActorFactory, ImageUrls, IDs);
+		SwitchDragDropOp(ImageUrls, DragDropOperation);
 
-	// FBridgeUIManager::BrowserBinding->OnDroppedDelegate.ExecuteIfBound(TEXT("dropped"));
-	FBridgeDragDropHelper::Instance->SetOnAddProgressiveStageData(FOnAddProgressiveStageDataCallbackInternal::CreateLambda(
-		[this, ImageUrls, IDs](FAssetData AssetData, FString AssetId, FString AssetType, AStaticMeshActor* SpawnedActor) 
-		{
-			// UE_LOG(LogTemp, Error, TEXT("Processing AssetId: %s"), *AssetId);
-			if (AssetType == "decal-stage-4" && !FBridgeUIManager::BrowserBinding->bIsDragging)
+		// FBridgeUIManager::BrowserBinding->OnDroppedDelegate.ExecuteIfBound(TEXT("dropped"));
+		FBridgeDragDropHelper::Instance->SetOnAddProgressiveStageData(FOnAddProgressiveStageDataCallbackInternal::CreateLambda(
+			[this, ImageUrls, IDs](FAssetData AssetData, FString AssetId, FString AssetType, AStaticMeshActor* SpawnedActor) 
 			{
-				HandleDecalHighInstance(AssetId, AssetData);
-				return;
-			}
-
-			if (!IsAssetFoundInDragOperation(AssetId, IDs)) return;
-
-			FilterOutAssetInCurrentDragOperation(AssetId, IDs, AssetType);
-
-			// Remove the Sphere for this asset
-			RemoveSphereForAsset();
-
-			UWorld* CurrentWorld = GEngine->GetWorldContexts()[0].World();
-			if (FBridgeUIManager::BrowserBinding->bIsDragging)
-			{
-				// We continue the d&d operation
-				if (SpawnedActor == nullptr)
+				// UE_LOG(LogTemp, Error, TEXT("Processing AssetId: %s"), *AssetId);
+				if (AssetType == "decal-stage-4" && !FBridgeUIManager::BrowserBinding->bIsDragging)
 				{
-					if (AssetType == "decal-stage-4")
-					{
-						// Loop over InAssetData
-						for (int32 i = 0; i < FBridgeUIManager::BrowserBinding->InAssetData.Num(); i++)
-						{
-							if (FBridgeUIManager::BrowserBinding->InAssetData[i].GetObjectPathString().Contains(AssetId))
-							{
-								FBridgeUIManager::BrowserBinding->InAssetData.RemoveAt(i);
-								break;
-							}
-						}
-					}
-
-					UActorFactory* ActorFactory = GEditor->FindActorFactoryByClass(UActorFactoryStaticMesh::StaticClass());
-					FBridgeUIManager::BrowserBinding->InAssetData.Add(AssetData);
-					TSharedRef<FAssetDragDropOp> DragDropOperation = FAssetDragDropCustomOp::New(FBridgeUIManager::BrowserBinding->InAssetData, ActorFactory, ImageUrls, IDs);
-					SwitchDragDropOp(ImageUrls, DragDropOperation);
-				}
-				else
-				{
-					if (!FBridgeUIManager::BrowserBinding->AssetToSphereMap.Contains(AssetId)) return;
-
-					AActor* FoundSphereActor = FBridgeUIManager::BrowserBinding->AssetToSphereMap[AssetId];
-					if (FoundSphereActor == nullptr)
-					{
-						// UE_LOG(LogTemp, Error, TEXT("FoundSphereActor is null"));
-						return;
-					}
-
-					FBridgeUIManager::BrowserBinding->AssetToSphereMap.Remove(AssetId);
-
-					CurrentWorld->DestroyActor(FoundSphereActor);
-				}
-			}
-			else
-			{
-				// Return if AssetToSphereMap is empty
-				if (FBridgeUIManager::BrowserBinding->AssetToSphereMap.Num() == 0)
-				{
+					HandleDecalHighInstance(AssetId, AssetData);
 					return;
 				}
 
-				// This is where we'd want to replace the individual cubes with actual assets
-				// Find the sphere and replace it with the asset
-				if (!FBridgeUIManager::BrowserBinding->AssetToSphereMap.Contains(AssetId)) return;
+				if (!IsAssetFoundInDragOperation(AssetId, IDs)) return;
 
-				FVector SpawnLocation;
-				AActor* FoundSphereActor = FBridgeUIManager::BrowserBinding->AssetToSphereMap[AssetId];
-				if (FoundSphereActor == nullptr) return;
+				FilterOutAssetInCurrentDragOperation(AssetId, IDs, AssetType);
 
-				// Get the spawn location from sphere
-				SpawnLocation = FoundSphereActor->GetActorLocation();
-				FBridgeUIManager::BrowserBinding->AssetToSphereMap.Remove(AssetId);
-				if (AssetType == "decal-stage-1" || AssetType == "decal-normal")
+				// Remove the Sphere for this asset
+				RemoveSphereForAsset();
+
+				UWorld* CurrentWorld = GEngine->GetWorldContexts()[0].World();
+				if (FBridgeUIManager::BrowserBinding->bIsDragging)
 				{
+					// We continue the d&d operation
+					if (SpawnedActor == nullptr)
+					{
+						if (AssetType == "decal-stage-4")
+						{
+							// Loop over InAssetData
+							for (int32 i = 0; i < FBridgeUIManager::BrowserBinding->InAssetData.Num(); i++)
+							{
+								if (FBridgeUIManager::BrowserBinding->InAssetData[i].GetObjectPathString().Contains(AssetId))
+								{
+									FBridgeUIManager::BrowserBinding->InAssetData.RemoveAt(i);
+									break;
+								}
+							}
+						}
+
+						UActorFactory* ActorFactory = GEditor->FindActorFactoryByClass(UActorFactoryStaticMesh::StaticClass());
+						FBridgeUIManager::BrowserBinding->InAssetData.Add(AssetData);
+						TSharedRef<FAssetDragDropOp> DragDropOperation = FAssetDragDropCustomOp::New(FBridgeUIManager::BrowserBinding->InAssetData, ActorFactory, ImageUrls, IDs);
+						SwitchDragDropOp(ImageUrls, DragDropOperation);
+					}
+					else
+					{
+						if (!FBridgeUIManager::BrowserBinding->AssetToSphereMap.Contains(AssetId)) return;
+
+						AActor* FoundSphereActor = FBridgeUIManager::BrowserBinding->AssetToSphereMap[AssetId];
+						if (FoundSphereActor == nullptr)
+						{
+							// UE_LOG(LogTemp, Error, TEXT("FoundSphereActor is null"));
+							return;
+						}
+
+						FBridgeUIManager::BrowserBinding->AssetToSphereMap.Remove(AssetId);
+
+						CurrentWorld->DestroyActor(FoundSphereActor);
+					}
+				}
+				else
+				{
+					// Return if AssetToSphereMap is empty
+					if (FBridgeUIManager::BrowserBinding->AssetToSphereMap.Num() == 0)
+					{
+						return;
+					}
+
+					// This is where we'd want to replace the individual cubes with actual assets
+					// Find the sphere and replace it with the asset
+					if (!FBridgeUIManager::BrowserBinding->AssetToSphereMap.Contains(AssetId)) return;
+
+					FVector SpawnLocation;
+					AActor* FoundSphereActor = FBridgeUIManager::BrowserBinding->AssetToSphereMap[AssetId];
+					if (FoundSphereActor == nullptr) return;
+
+					// Get the spawn location from sphere
+					SpawnLocation = FoundSphereActor->GetActorLocation();
+					FBridgeUIManager::BrowserBinding->AssetToSphereMap.Remove(AssetId);
+					if (AssetType == "decal-stage-1" || AssetType == "decal-normal")
+					{
+						CurrentWorld->DestroyActor(FoundSphereActor);
+						FViewport* ActiveViewport = GEditor->GetActiveViewport();
+						FEditorViewportClient* EditorViewClient = (FEditorViewportClient*)ActiveViewport->GetClient();
+						FTransform InitialTransform(SpawnLocation);	
+						ADecalActor* ADActor = Cast<ADecalActor>(CurrentWorld->SpawnActor(ADecalActor::StaticClass(), &InitialTransform));
+						UMaterialInterface* MaterialInstance = Cast<UMaterialInterface>(AssetData.GetAsset());
+						ADActor->SetDecalMaterial(MaterialInstance);
+						ADActor->SetActorLabel(AssetData.AssetName.ToString());
+						GEditor->EditorUpdateComponents();
+						CurrentWorld->UpdateWorldComponents(true, false);
+						ADActor->RerunConstructionScripts();
+						GEditor->SelectActor(ADActor, true, false);
+						FBridgeUIManager::BrowserBinding->AssetToSphereMap.Add(AssetId, ADActor);
+						return;
+					}
+					
+					UStaticMesh* SourceMesh = Cast<UStaticMesh>(AssetData.GetAsset());
 					CurrentWorld->DestroyActor(FoundSphereActor);
 					FViewport* ActiveViewport = GEditor->GetActiveViewport();
 					FEditorViewportClient* EditorViewClient = (FEditorViewportClient*)ActiveViewport->GetClient();
 					FTransform InitialTransform(SpawnLocation);	
-					ADecalActor* ADActor = Cast<ADecalActor>(CurrentWorld->SpawnActor(ADecalActor::StaticClass(), &InitialTransform));
-					UMaterialInterface* MaterialInstance = Cast<UMaterialInterface>(AssetData.GetAsset());
-					ADActor->SetDecalMaterial(MaterialInstance);
-					ADActor->SetActorLabel(AssetData.AssetName.ToString());
+					AStaticMeshActor* SMActor;
+					if (SpawnedActor == nullptr)
+					{
+						// UE_LOG(LogTemp, Error, TEXT("SpawnedActor is null"));
+						SMActor = Cast<AStaticMeshActor>(CurrentWorld->SpawnActor(AStaticMeshActor::StaticClass(), &InitialTransform));
+						SMActor->GetStaticMeshComponent()->SetStaticMesh(SourceMesh);
+						SMActor->SetActorLabel(AssetData.AssetName.ToString());
+					}
+					else
+					{
+						SMActor = SpawnedActor;
+						SMActor->SetActorTransform(InitialTransform);
+						SMActor->SetActorLabel(AssetId);
+					}
+
 					GEditor->EditorUpdateComponents();
 					CurrentWorld->UpdateWorldComponents(true, false);
-					ADActor->RerunConstructionScripts();
-					GEditor->SelectActor(ADActor, true, false);
-					FBridgeUIManager::BrowserBinding->AssetToSphereMap.Add(AssetId, ADActor);
-					return;
+					SMActor->RerunConstructionScripts();
+					GEditor->SelectActor(SMActor, true, false);
 				}
-				
-				UStaticMesh* SourceMesh = Cast<UStaticMesh>(AssetData.GetAsset());
-				CurrentWorld->DestroyActor(FoundSphereActor);
-				FViewport* ActiveViewport = GEditor->GetActiveViewport();
-				FEditorViewportClient* EditorViewClient = (FEditorViewportClient*)ActiveViewport->GetClient();
-				FTransform InitialTransform(SpawnLocation);	
-				AStaticMeshActor* SMActor;
-				if (SpawnedActor == nullptr)
-				{
-					// UE_LOG(LogTemp, Error, TEXT("SpawnedActor is null"));
-					SMActor = Cast<AStaticMeshActor>(CurrentWorld->SpawnActor(AStaticMeshActor::StaticClass(), &InitialTransform));
-					SMActor->GetStaticMeshComponent()->SetStaticMesh(SourceMesh);
-					SMActor->SetActorLabel(AssetData.AssetName.ToString());
-				}
-				else
-				{
-					SMActor = SpawnedActor;
-					SMActor->SetActorTransform(InitialTransform);
-					SMActor->SetActorLabel(AssetId);
-				}
-
-				GEditor->EditorUpdateComponents();
-				CurrentWorld->UpdateWorldComponents(true, false);
-				SMActor->RerunConstructionScripts();
-				GEditor->SelectActor(SMActor, true, false);
-			}
-		}));
+			}));
+	});
 }
 
 void UBrowserBinding::Logout()

@@ -269,6 +269,8 @@ TSharedRef<SDockTab> FBridgeUIManagerImpl::CreateBridgeTab(const FSpawnTabArgs& 
 
 #if PLATFORM_MAC
 	WindowSettings.InitialURL = FinalUrl;
+	WindowSettings.bMobileJSReturnInDict = false;
+
 	IWebBrowserSingleton* WebBrowserSingleton = IWebBrowserModule::Get().GetSingleton();
 	Browser = WebBrowserSingleton->CreateBrowserWindow(WindowSettings);
 	PluginWebBrowser = SAssignNew(WebBrowserWidget, SWebBrowser, Browser)
