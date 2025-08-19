@@ -6,11 +6,13 @@
 #include "MVVM/Extensions/ITopTimeSliderOverlayExtension.h"
 #include "MVVM/Extensions/ITrackAreaOverlayExtension.h"
 #include "MVVM/ViewModels/ViewModel.h"
+#include "Misc/Attribute.h"
 #include "Timecode/Visualization/HitchAnalysis.h"
-#include "Timecode/Visualization/VisualizationDrawingUtils.h"
 
 namespace UE::TakeRecorder
 {
+struct FScrubRangeToScreen;
+	
 /**  */
 class FHitchVisualizationViewModel
 	: public Sequencer::FViewModel

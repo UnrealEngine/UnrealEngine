@@ -2,7 +2,7 @@
 
 #include "TakeRecorderHitchVisualizationSettings.h"
 
-#include "VisualizationDrawingUtils.h"
+#include "Drawing/EHitchDrawFlags.h"
 
 bool UTakeRecorderHitchVisualizationSettings::GetShowFrameDropMarkers() const
 {

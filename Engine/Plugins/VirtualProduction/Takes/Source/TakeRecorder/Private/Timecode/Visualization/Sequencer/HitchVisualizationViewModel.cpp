@@ -2,8 +2,9 @@
 
 #include "HitchVisualizationViewModel.h"
 
+#include "Timecode/Visualization/Drawing/ScrubRangeToScreen.h"
+#include "Timecode/Visualization/Drawing/VisualizationDrawingUtils.h"
 #include "Timecode/Visualization/TakeRecorderHitchVisualizationSettings.h"
-#include "Timecode/Visualization/VisualizationDrawingUtils.h"
 
 namespace UE::TakeRecorder
 {

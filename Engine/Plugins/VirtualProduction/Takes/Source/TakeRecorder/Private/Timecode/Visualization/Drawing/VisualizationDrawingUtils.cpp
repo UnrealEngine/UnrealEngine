@@ -2,9 +2,11 @@
 
 #include "VisualizationDrawingUtils.h"
 
-#include "HitchAnalysis.h"
+#include "Misc/FrameTime.h"
 #include "Rendering/DrawElementTypes.h"
+#include "ScrubRangeToScreen.h"
 #include "TakeRecorderStyle.h"
+#include "Timecode/Visualization/HitchAnalysis.h"
 
 namespace UE::TakeRecorder
 {
