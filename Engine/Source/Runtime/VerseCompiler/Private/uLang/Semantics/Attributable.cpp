@@ -175,7 +175,7 @@ bool CAttributable::IsAttributeClassImpl(const SAttribute& Attr, const CClass* A
 template<CAttributable::EFindAttributeMode TMode>
 TOptional<int32_t> CAttributable::FindAttributeImpl(const CClass* AttributeClass, const CSemanticProgram& Program) const
 {
-    ULANG_ASSERTF(AttributeClass, "FindAttribute given a null attribute class");
+    ULANG_ASSERTF(AttributeClass, "FindAttributeImpl given a null attribute class");
 
     for (int32_t Index = 0; Index < _Attributes.Num(); ++Index)
     {
@@ -191,7 +191,7 @@ TOptional<int32_t> CAttributable::FindAttributeImpl(const CClass* AttributeClass
 template<CAttributable::EFindAttributeMode TMode>
 TArray<int32_t> CAttributable::FindAttributesImpl(const CClass* AttributeClass, const CSemanticProgram& Program) const
 {
-    ULANG_ASSERTF(AttributeClass, "FindAttribute given a null attribute class");
+    ULANG_ASSERTF(AttributeClass, "FindAttributesImpl given a null attribute class");
 
     TArray<int32_t> RetVal;
 
