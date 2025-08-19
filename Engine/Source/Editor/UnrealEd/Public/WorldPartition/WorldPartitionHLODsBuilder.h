@@ -68,6 +68,7 @@ protected:
 	void AllowExternalDataLayerInjection(const UWorld* InWorld, const UExternalDataLayerAsset* InExternalDataLayerAsset, bool& bOutAllowInjection);
 
 	bool EvaluateHLODBuildConditions(class AWorldPartitionHLOD* HLODActor, uint32 OldHash, uint32 NewHash);
+	void CopyParentBranchHLODFile(UPackage* HLODActorPackage);
 
 private:
 	UWorld* World;

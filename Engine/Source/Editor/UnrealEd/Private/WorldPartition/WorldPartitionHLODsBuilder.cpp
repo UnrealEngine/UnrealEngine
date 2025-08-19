@@ -670,14 +670,7 @@ bool UWorldPartitionHLODsBuilder::BuildHLODActors()
 
 			if (!ParentBranchHLODFileToCopy.IsEmpty())
 			{
-				ResetLoaders(HLODActorPackage);
-
-				SourceControlHelper->Copy(ParentBranchHLODFileToCopy, USourceControlHelpers::PackageFilename(HLODActorPackage));
-
-				// Clean up temp file
-				IFileManager::Get().DeleteDirectory(*FPaths::GetPath(ParentBranchHLODFileToCopy), /*RequireExists=*/false, /*Tree=*/true);
-
-				ParentBranchHLODFileToCopy.Empty();
+				CopyParentBranchHLODFile(HLODActorPackage);
 			}
 
 			TRACE_BOOKMARK(TEXT("BuildHLOD End - %d"), CurrentActor);
@@ -694,15 +687,24 @@ bool UWorldPartitionHLODsBuilder::BuildHLODActors()
 	{
 		IWorldPartitionHLODProvider::FBuildHLODActorParams BuildHLODActorParams;
 		BuildHLODActorParams.bForceRebuild = bForceBuild;
-		BuildHLODActorParams.OnPackageModified.BindLambda([this](UPackage* ModifiedPackage)
+		BuildHLODActorParams.OnPackageProcessed.BindLambda([this](UPackage* ProcessedPackage)
 		{
-			bool bSaved = SourceControlHelper->Save(ModifiedPackage);
-			if (!bSaved)
+			bool bSuccess = true;
+
+			if (!ParentBranchHLODFileToCopy.IsEmpty())
 			{
-				UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Failed to save %s, exiting..."), *USourceControlHelpers::PackageFilename(ModifiedPackage));
+				CopyParentBranchHLODFile(ProcessedPackage);
+			}
+			else if (ProcessedPackage->IsDirty())
+			{
+				bSuccess = SourceControlHelper->Save(ProcessedPackage);
+				if (!bSuccess)
+				{
+					UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Failed to save %s, exiting..."), *USourceControlHelpers::PackageFilename(ProcessedPackage));
+				}
 			}
 
-			return bSaved;
+			return bSuccess;
 		});
 
 		TArray<IWorldPartitionHLODProvider*> HLODProviders;
@@ -1533,12 +1535,6 @@ bool UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditions(AWorldPartitionHLO
 	bool bShouldPerformBuild = OldHash != NewHash;
 	EvaluationStats.Built += bShouldPerformBuild ? 1 : 0;
 
-	// Parent branch hash comparison can only work on OFPA HLODs
-	if (HLODActor->GetExternalPackage() == nullptr)
-	{
-		return bShouldPerformBuild;
-	}
-
 	// Parent branch hash comparison can't be performed without SCC
 	if (!ISourceControlModule::Get().IsEnabled())
 	{
@@ -1701,6 +1697,18 @@ bool UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditions(AWorldPartitionHLO
 	UE_CLOG(!bParentHashMatch && bOldHashMatch, LogWorldPartitionHLODsBuilder, Display, TEXT("Skipping HLOD build - HLOD actor doesn't need to be rebuilt: \"%s\""), *HLODActor->GetActorLabel());
 	
 	return !bAbortBuild;
+}
+
+void UWorldPartitionHLODsBuilder::CopyParentBranchHLODFile(UPackage* HLODActorPackage)
+{
+	ResetLoaders(HLODActorPackage);
+
+	SourceControlHelper->Copy(ParentBranchHLODFileToCopy, USourceControlHelpers::PackageFilename(HLODActorPackage));
+
+	// Clean up temp file
+	IFileManager::Get().DeleteDirectory(*FPaths::GetPath(ParentBranchHLODFileToCopy), /*RequireExists=*/false, /*Tree=*/true);
+
+	ParentBranchHLODFileToCopy.Empty();
 }
 
 #undef LOCTEXT_NAMESPACE

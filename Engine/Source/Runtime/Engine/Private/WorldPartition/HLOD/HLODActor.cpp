@@ -364,7 +364,7 @@ void AWorldPartitionHLOD::PreRegisterAllComponents()
 	// In PIE, collisions should be disabled
 	if (GetWorld() && !IsRunningCommandlet() && !FApp::IsUnattended())
 	{
-		bool bShouldEnableCollision = !GetWorld()->IsGameWorld();
+		bool bShouldEnableCollision = false;/*!GetWorld()->IsGameWorld();*/
 		if (GetActorEnableCollision() != bShouldEnableCollision)
 		{
 			SetActorEnableCollision(bShouldEnableCollision);
@@ -583,11 +583,7 @@ void AWorldPartitionHLOD::BuildHLOD(bool bForceBuild)
 void AWorldPartitionHLOD::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);
-
-	if (IsPackageExternal())
-	{
-		Context.AddTag(UObject::FAssetRegistryTag(NAME_HLODHash_AssetTag, LexToString(HLODHash), UObject::FAssetRegistryTag::TT_Hidden));
-	}
+	Context.AddTag(UObject::FAssetRegistryTag(NAME_HLODHash_AssetTag, LexToString(HLODHash), UObject::FAssetRegistryTag::TT_Hidden));
 }
 
 #endif // WITH_EDITOR
