@@ -259,6 +259,15 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 				{
 					if (OwnerEditorData != VariableOwnerEditorData)
 					{
+						if (IAnimNextRigVMExportInterface* VariableExport = Cast<IAnimNextRigVMExportInterface>(VariableOwnerEditorData->FindEntry(InName)))
+						{
+							if (VariableExport->GetExportAccessSpecifier() != EAnimNextExportAccessSpecifier::Public)
+							{
+								UE::UAF::UncookedOnly::FScopedCompileJob CompilerResults(LOCTEXT("ForceVariablePublicJobName", "Force Variable Public Access"), { SourceObject });							
+								VariableExport->SetExportAccessSpecifier(EAnimNextExportAccessSpecifier::Public);
+							}
+						}
+						
 						if (!OwnerEditorData->FindEntry(VariableOwningRigVMAsset->GetFName()))
 						{
 							UE::UAF::UncookedOnly::FScopedCompileJob CompilerResults(LOCTEXT("AddSharedAssetJobName", "Add Shared Asset dependency"), { ParentGraph->GetTypedOuter<UAnimNextRigVMAsset>() });
