@@ -21,20 +21,20 @@ namespace Verse
 UE_TRACE_MINIMAL_CHANNEL_DEFINE(VerseChannel);
 
 UE_TRACE_MINIMAL_EVENT_BEGIN(Verse, DeclareString)
-	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Id)
-	UE_TRACE_MINIMAL_EVENT_FIELD(UE::Trace::WideString, Name)
+UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Id)
+UE_TRACE_MINIMAL_EVENT_FIELD(UE::Trace::WideString, Name)
 UE_TRACE_MINIMAL_EVENT_END()
 
 UE_TRACE_MINIMAL_EVENT_BEGIN(Verse, BytecodeSample)
-	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycles)
-	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, BytecodeOffset)
-	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Line)
-	UE_TRACE_MINIMAL_EVENT_FIELD(uint32[], Callstack)
+UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycles)
+UE_TRACE_MINIMAL_EVENT_FIELD(uint32, BytecodeOffset)
+UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Line)
+UE_TRACE_MINIMAL_EVENT_FIELD(uint32[], Callstack)
 UE_TRACE_MINIMAL_EVENT_END()
 
 UE_TRACE_MINIMAL_EVENT_BEGIN(Verse, NativeSample)
-	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycles)
-	UE_TRACE_MINIMAL_EVENT_FIELD(uint32[], Callstack)
+UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycles)
+UE_TRACE_MINIMAL_EVENT_FIELD(uint32[], Callstack)
 UE_TRACE_MINIMAL_EVENT_END()
 
 static FSamplingProfiler* GSamplingProfiler = nullptr;
@@ -150,7 +150,7 @@ void FSamplingProfiler::Sample(FRunningContext Context, FOp* PC, VFrame* Frame, 
 		.NativeFrameCallstack = *Cache,
 		.BytecodeOffset = Frame->Procedure->BytecodeOffset(*PC),
 		.Cycles = FPlatformTime::Cycles64()
-	});
+    });
 }
 
 void FSamplingProfiler::MarkReferencedCells(FMarkStack& MarkStack)
