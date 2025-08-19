@@ -454,7 +454,7 @@ $ bForcePrecompiledHeaderForGameModules (Boolean): When enabled, a precompiled h
 
 $ bUseIncrementalLinking (Boolean): Whether to use incremental linking or not. Incremental linking can yield faster iteration times when making small changes. Currently disabled by default because it tends to behave a bit buggy on some computers (PDB-related compile errors).
 
-$ bAllowLTCG (Boolean): Whether to allow the use of link time code generation (LTCG).
+$ bAllowLTCG (Boolean): Whether to allow the use of link time code generation (LTCG). Implied when PGO is enabled
 
 $ bPreferThinLTO (Boolean): When Link Time Code Generation (LTCG) is enabled, whether to prefer using the lighter weight version on supported platforms.
 
