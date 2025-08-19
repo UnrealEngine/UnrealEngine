@@ -638,6 +638,11 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 	UpdateTimeBases();
 	PlayPosition.Reset(ConvertFrameTime(GetPlaybackRange().GetLowerBoundValue(), GetRootTickResolution(), PlayPosition.GetInputRate()));
 
+	if (!GetSelectionRange().IsEmpty() && GetLoopMode() != SLM_LoopSelectionRange)
+	{
+		Settings->SetLoopMode(SLM_LoopSelectionRange);
+	}
+
 	FilterBar = MakeShared<FSequencerFilterBar>(*this);
 
 	// Make internal widgets
