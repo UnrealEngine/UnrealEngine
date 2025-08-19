@@ -318,7 +318,14 @@ namespace Metasound
 				DebugSharedStateBehaviorString = EnumName.GetValue().ToString();
 			}
 #endif // WITH_METASOUND_DEBUG_ENVIRONMENT
-			bIsPreviewSound = InParams.Environment.GetValue<bool>(SourceInterface::Environment::IsPreview);
+	   		if (InParams.Environment.Contains<bool>(SourceInterface::Environment::IsPreview))
+			{
+				bIsPreviewSound = InParams.Environment.GetValue<bool>(SourceInterface::Environment::IsPreview);
+			}
+			else
+			{
+				bIsPreviewSound = false;
+			}
 			
 			*OutValue = TDataTypeFactory<ElementType>::CreateAny(InParams.OperatorSettings);
 			*OutIndex = INDEX_NONE;
