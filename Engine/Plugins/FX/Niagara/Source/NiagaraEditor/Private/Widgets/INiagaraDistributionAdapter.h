@@ -134,16 +134,22 @@ public:
 	/** Set a curve value for the specified channel */
 	virtual void SetCurveValue(int32 ChannelIndex, const FRichCurve& InValue) = 0;
 
+	/** Are we allowed to read / write the interpolation mode for the current distribution mode. */
+	virtual bool AllowInterpolationMode() const = 0;
 	/** Get the interpolation mode from the distribution */
 	virtual ENiagaraDistributionInterpolationMode GetInterpolationMode() const = 0;
 	/** Set the interpolation mode on the distribution */
 	virtual void SetInterpolationMode(ENiagaraDistributionInterpolationMode Mode) = 0;
 
+	/** Are we allowed to read / write the address mode for the current distribution mode. */
+	virtual bool AllowAddressMode() const = 0;
 	/** Get the address mode from the distribution */
 	virtual ENiagaraDistributionAddressMode GetAddressMode() const = 0;
 	/** Set the address mode on the distribution */
 	virtual void SetAddressMode(ENiagaraDistributionAddressMode Mode) = 0;
 
+	/** Are we allowed to read / write the value lookup mode for the current distribution mode. */
+	virtual bool AllowLookupValueMode() const = 0;
 	/** Get the lookup value mode from the distribution */
 	virtual uint8 GetLookupValueMode() const = 0;
 	/** Set the lookup value mode on the distribution */

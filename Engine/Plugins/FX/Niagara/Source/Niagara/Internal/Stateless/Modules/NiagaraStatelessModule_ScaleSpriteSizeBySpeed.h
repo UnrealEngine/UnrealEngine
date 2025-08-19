@@ -31,7 +31,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Parameters")
 	bool bSampleScaleFactorByCurve = false;
 
-	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisableRangeDistribution, DisableBindingDistribution, EditCondition = "bSampleScaleFactorByCurve", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisableRangeDistribution, DisableDistributionLookupValueMode, EditCondition = "bSampleScaleFactorByCurve", EditConditionHides))
 	FNiagaraDistributionFloat SampleFactorCurve = FNiagaraDistributionFloat({0.0f, 1.0f});
 
 	virtual void BuildEmitterData(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override;

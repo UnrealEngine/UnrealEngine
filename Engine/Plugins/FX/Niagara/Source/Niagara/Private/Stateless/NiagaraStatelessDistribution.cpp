@@ -683,6 +683,16 @@ FNiagaraDistributionCurveFloat::FNiagaraDistributionCurveFloat(ENiagaraDistribut
 #endif
 }
 
+FNiagaraDistributionCurveFloat::FNiagaraDistributionCurveFloat(std::initializer_list<float> CurvePoints)
+{
+	Mode = ENiagaraDistributionMode::UniformCurve;
+	Values = CurvePoints;
+
+#if WITH_EDITORONLY_DATA
+	NiagaraStatelessDistributionPrivate::CreateCurveFromValues(Values, ChannelCurves, ChannelConstantsAndRanges);
+#endif
+}
+
 FNiagaraDistributionCurveVector3::FNiagaraDistributionCurveVector3()
 	: FNiagaraDistributionCurveVector3(ENiagaraDistributionCurveLUTMode::Sample)
 {
@@ -731,7 +741,146 @@ void FNiagaraDistributionBase::ForEachParameterBinding(TFunction<void(const FNia
 	}
 }
 
-const UEnum* FNiagaraDistributionBase::GetLookupValueModeEnum(FProperty* Property)
+bool FNiagaraDistributionBase::AllowDistributionMode(ENiagaraDistributionMode InMode, const FProperty* Property) const
+{
+	static const FName DisableArrayDistributionName("DisableArrayDistribution");
+	static const FName DisableBindingDistributionName("DisableBindingDistribution");
+	static const FName DisableCurveDistributionName("DisableCurveDistribution");
+	static const FName DisableUniformDistributionName("DisableUniformDistribution");
+	static const FName DisableNonUniformDistributionName("DisableNonUniformDistribution");
+	static const FName DisableRangeDistributionName("DisableRangeDistribution");
+	static const FName DisableColorGradientDistributionName("DisableColorGradientDistribution");
+
+	bool bAllowed = true;
+	switch (InMode)
+	{
+		case ENiagaraDistributionMode::Array:
+			bAllowed &= !Property || !Property->HasMetaData(DisableArrayDistributionName);
+			break;
+
+		case ENiagaraDistributionMode::Binding:
+		case ENiagaraDistributionMode::Expression:
+			bAllowed &= !Property || !Property->HasMetaData(DisableBindingDistributionName);
+			bAllowed &= GetBindingTypeDef().IsValid();
+			break;
+
+		case ENiagaraDistributionMode::UniformConstant:
+			bAllowed &= !Property || !Property->HasMetaData(DisableUniformDistributionName);
+			break;
+
+		case ENiagaraDistributionMode::NonUniformConstant:
+			bAllowed &= !Property || !Property->HasMetaData(DisableNonUniformDistributionName);
+			break;
+
+		case ENiagaraDistributionMode::UniformRange:
+			bAllowed &= !Property || (!Property->HasMetaData(DisableRangeDistributionName) && !Property->HasMetaData(DisableUniformDistributionName));
+			break;
+
+		case ENiagaraDistributionMode::NonUniformRange:
+			bAllowed &= !Property || (!Property->HasMetaData(DisableRangeDistributionName) && !Property->HasMetaData(DisableNonUniformDistributionName));
+			break;
+
+		case ENiagaraDistributionMode::UniformCurve:
+			bAllowed &= !Property || (!Property->HasMetaData(DisableCurveDistributionName) && !Property->HasMetaData(DisableUniformDistributionName));
+			break;
+
+		case ENiagaraDistributionMode::NonUniformCurve:
+			bAllowed &= !Property || (!Property->HasMetaData(DisableCurveDistributionName) && !Property->HasMetaData(DisableNonUniformDistributionName));
+			break;
+
+		case ENiagaraDistributionMode::ColorGradient:
+			bAllowed &= !Property || !Property->HasMetaData(DisableColorGradientDistributionName);
+			break;
+
+		default:
+			break;
+	}
+	return bAllowed;
+}
+
+bool FNiagaraDistributionBase::InternalAllowRangeDistribution(ENiagaraDistributionMode InMode, const FProperty* Property) const
+{
+	switch (InMode)
+	{
+		case ENiagaraDistributionMode::Binding:
+		case ENiagaraDistributionMode::Expression:
+		case ENiagaraDistributionMode::UniformConstant:
+		case ENiagaraDistributionMode::NonUniformConstant:
+		case ENiagaraDistributionMode::UniformRange:
+		case ENiagaraDistributionMode::NonUniformRange:
+			return FNiagaraDistributionBase::AllowDistributionMode(InMode, Property);
+
+		default:
+			return false;
+	}
+}
+
+bool FNiagaraDistributionBase::InternalAllowCurveDistribution(ENiagaraDistributionMode InMode, const FProperty* Property) const
+{
+	switch (InMode)
+	{
+		case ENiagaraDistributionMode::UniformCurve:
+		case ENiagaraDistributionMode::NonUniformCurve:
+		case ENiagaraDistributionMode::ColorGradient:
+			return FNiagaraDistributionBase::AllowDistributionMode(InMode, Property);
+
+		default:
+			return false;
+	}
+}
+
+bool FNiagaraDistributionBase::AllowAddressMode(const FProperty* Property) const
+{
+	static const FName DisableDistributionAddressModeName("DisableDistributionAddressMode");
+
+	if (Mode != ENiagaraDistributionMode::Array)
+	{
+		return false;
+	}
+
+	if (Property && Property->HasMetaData(DisableDistributionAddressModeName))
+	{
+		return false;
+	}
+
+	return true;
+}
+
+bool FNiagaraDistributionBase::AllowInterpolationMode(const FProperty* Property) const
+{
+	static const FName DisableDistributionInterpolationModeName("DisableDistributionInterpolationMode");
+
+	if (Mode != ENiagaraDistributionMode::Array)
+	{
+		return false;
+	}
+
+	if (Property && Property->HasMetaData(DisableDistributionInterpolationModeName))
+	{
+		return false;
+	}
+
+	return true;
+}
+
+bool FNiagaraDistributionBase::AllowLookupValueMode(const FProperty* Property) const
+{
+	static const FName DisableDistributionLookupValueModeName("DisableDistributionLookupValueMode");
+
+	if (Mode != ENiagaraDistributionMode::Array && Mode != ENiagaraDistributionMode::ColorGradient && Mode != ENiagaraDistributionMode::NonUniformCurve && Mode != ENiagaraDistributionMode::UniformCurve)
+	{
+		return false;
+	}
+
+	if (Property && Property->HasMetaData(DisableDistributionLookupValueModeName))
+	{
+		return false;
+	}
+
+	return true;
+}
+
+const UEnum* FNiagaraDistributionBase::GetLookupValueModeEnum(const FProperty* Property)
 {
 	const UEnum* LookupEnum = nullptr;
 	if (ensure(Property))
@@ -777,28 +926,38 @@ void FNiagaraDistributionBase::PostEditChangeProperty(UObject* OwnerObject, FPro
 			{
 				ENiagaraDistributionTimeRangeMode TimeRangeMode = ENiagaraDistributionTimeRangeMode::Normalized;
 
-				if (const UEnum* LookupEnum = FNiagaraDistributionBase::GetLookupValueModeEnum(ValueProperty))
+				if (ValuePtr->AllowLookupValueMode(ValueProperty))
 				{
-					const int32 ValueIndex = LookupEnum->GetIndexByValue(ValuePtr->GetLookupValueMode());
-					const FString TimeRangeModeStr = ValueIndex != INDEX_NONE ? LookupEnum->GetMetaData(TEXT("TimeRangeMode"), ValueIndex) : FString();
-					if (!TimeRangeModeStr.IsEmpty())
+					if (const UEnum* LookupEnum = FNiagaraDistributionBase::GetLookupValueModeEnum(ValueProperty))
 					{
-						const int64 TimeRangeModeValue = StaticEnum<ENiagaraDistributionTimeRangeMode>()->GetValueByNameString(TimeRangeModeStr);
-						if (ensureMsgf(TimeRangeModeValue != INDEX_NONE, TEXT("Time Range metadata(%s) on Enum(%s) is invalid."), *TimeRangeModeStr, *LookupEnum->GetName()))
+						const int32 ValueIndex = LookupEnum->GetIndexByValue(ValuePtr->GetLookupValueMode());
+						const FString TimeRangeModeStr = ValueIndex != INDEX_NONE ? LookupEnum->GetMetaData(TEXT("TimeRangeMode"), ValueIndex) : FString();
+						if (!TimeRangeModeStr.IsEmpty())
 						{
-							TimeRangeMode = ENiagaraDistributionTimeRangeMode(TimeRangeModeValue);
+							const int64 TimeRangeModeValue = StaticEnum<ENiagaraDistributionTimeRangeMode>()->GetValueByNameString(TimeRangeModeStr);
+							if (ensureMsgf(TimeRangeModeValue != INDEX_NONE, TEXT("Time Range metadata(%s) on Enum(%s) is invalid."), *TimeRangeModeStr, *LookupEnum->GetName()))
+							{
+								TimeRangeMode = ENiagaraDistributionTimeRangeMode(TimeRangeModeValue);
+							}
 						}
 					}
 				}
+
 				ValuePtr->UpdateTimeRangeFromDistribution(TimeRangeMode);
 			}
-			else
+			
+			// Reset any values that are not supported in this mode
+			if (!ValuePtr->AllowLookupValueMode(ValueProperty))
 			{
-				// Set back to defaults if the mode is not an array
-				// If/when we support some of this with curves, i.e. address mode / lookup value mode, we can remove this but we don't want value to leak from one mode to the next
-				ValuePtr->SetInterpolationMode(ENiagaraDistributionInterpolationMode::Linear);
-				ValuePtr->SetAddressMode(ENiagaraDistributionAddressMode::Clamp);
 				ValuePtr->SetLookupValueMode(uint8(ENiagaraDistributionLookupValueMode::ParticlesNormalizedAge));
+			}
+			if (!ValuePtr->AllowInterpolationMode(ValueProperty))
+			{
+				ValuePtr->SetInterpolationMode(ENiagaraDistributionInterpolationMode::Linear);
+			}
+			if (!ValuePtr->AllowAddressMode(ValueProperty))
+			{
+				ValuePtr->SetAddressMode(ENiagaraDistributionAddressMode::Clamp);
 			}
 		}
 	}

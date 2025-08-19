@@ -18,6 +18,7 @@
 #include "Widgets/SNiagaraColorEditor.h"
 #include "Widgets/SNiagaraDistributionArrayEditor.h"
 #include "Widgets/SNiagaraDistributionCurveEditor.h"
+#include "Widgets/SNiagaraDistributionLookupValueWidget.h"
 #include "Widgets/SNiagaraParameterName.h"
 
 #include "Stateless/SNiagaraStatelessExpressionWidget.h"
@@ -677,7 +678,17 @@ public:
 			SNew(SBox)
 			.Padding(2)
 			[
-				GradientEditor
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					GradientEditor
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SNiagaraDistributionLookupValueWidget, DistributionAdapter)
+				]
 			]
 		];
 	}
@@ -750,6 +761,13 @@ TSharedRef<SWidget> SNiagaraDistributionEditor::ConstructContentForMode()
 				.CurveColor(DistributionAdapter->GetChannelColor(ChannelIndex))
 			];
 		}
+
+		CurveBox->AddSlot()
+		.AutoHeight()
+		[
+			SNew(SNiagaraDistributionLookupValueWidget, DistributionAdapter)
+		];
+
 		return CurveBox;
 	}
 	else if (FNiagaraDistributionEditorUtilities::IsGradient(Mode))

@@ -127,10 +127,16 @@ struct FNiagaraDistributionBase
 
 	void ForEachParameterBinding(TFunction<void(const FNiagaraVariableBase&)> Delegate) const;
 
-	virtual bool AllowArray() const { return true; }
-	virtual bool AllowBinding() const { return true; }
-	virtual bool AllowConstant() const { return true; }
-	virtual bool AllowCurves() const { return true; }
+	NIAGARA_API virtual bool AllowDistributionMode(ENiagaraDistributionMode Mode, const FProperty* Property) const;
+protected:
+	NIAGARA_API virtual bool InternalAllowRangeDistribution(ENiagaraDistributionMode Mode, const FProperty* Property) const;
+	NIAGARA_API virtual bool InternalAllowCurveDistribution(ENiagaraDistributionMode Mode, const FProperty* Property) const;
+public:
+
+	NIAGARA_API bool AllowAddressMode(const FProperty* Property) const;
+	NIAGARA_API bool AllowInterpolationMode(const FProperty* Property) const;
+	NIAGARA_API bool AllowLookupValueMode(const FProperty* Property) const;
+
 	virtual bool DisplayAsColor() const { return false; }
 	virtual int32 GetBaseNumberOfChannels() const { return 0; }
 	virtual void UpdateValuesFromDistribution() { }
@@ -140,7 +146,7 @@ struct FNiagaraDistributionBase
 
 	static void PostEditChangeProperty(UObject* OwnerObject, FPropertyChangedEvent& PropertyChangedEvent);
 
-	NIAGARA_API static const UEnum* GetLookupValueModeEnum(FProperty* Property);
+	NIAGARA_API static const UEnum* GetLookupValueModeEnum(const FProperty* Property);
 #endif
 };
 
@@ -208,8 +214,7 @@ struct FNiagaraDistributionRangeFloat : public FNiagaraDistributionBase
 	NIAGARA_API FNiagaraStatelessRangeFloat CalculateRange(const float Default = GetDefaultValue()) const;
 
 #if WITH_EDITORONLY_DATA
-	virtual bool AllowArray() const override { return false; }
-	virtual bool AllowCurves() const override { return false; }
+	virtual bool AllowDistributionMode(ENiagaraDistributionMode InMode, const FProperty* Property) const override { return InternalAllowRangeDistribution(InMode, Property); }
 	virtual int32 GetBaseNumberOfChannels() const override { return 1; }
 	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
 	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetFloatDef(); }
@@ -237,8 +242,7 @@ struct FNiagaraDistributionRangeVector2 : public FNiagaraDistributionBase
 	NIAGARA_API FNiagaraStatelessRangeVector2 CalculateRange(const FVector2f& Default = GetDefaultValue()) const;
 
 #if WITH_EDITORONLY_DATA
-	virtual bool AllowArray() const override { return false; }
-	virtual bool AllowCurves() const override { return false; }
+	virtual bool AllowDistributionMode(ENiagaraDistributionMode InMode, const FProperty* Property) const override { return InternalAllowRangeDistribution(InMode, Property); }
 	virtual int32 GetBaseNumberOfChannels() const override { return 2; }
 	virtual void UpdateValuesFromDistribution() override;
 	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetVec2Def(); }
@@ -266,8 +270,7 @@ struct FNiagaraDistributionRangeVector3 : public FNiagaraDistributionBase
 	NIAGARA_API FNiagaraStatelessRangeVector3 CalculateRange(const FVector3f& Default = GetDefaultValue()) const;
 
 #if WITH_EDITORONLY_DATA
-	virtual bool AllowArray() const override { return false; }
-	virtual bool AllowCurves() const override { return false; }
+	virtual bool AllowDistributionMode(ENiagaraDistributionMode InMode, const FProperty* Property) const override { return InternalAllowRangeDistribution(InMode, Property); }
 	virtual int32 GetBaseNumberOfChannels() const override { return 3; }
 	virtual void UpdateValuesFromDistribution() override;
 	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetVec3Def(); }
@@ -295,8 +298,7 @@ struct FNiagaraDistributionRangeColor : public FNiagaraDistributionBase
 	NIAGARA_API FNiagaraStatelessRangeColor CalculateRange(const FLinearColor& Default = GetDefaultValue()) const;
 
 #if WITH_EDITORONLY_DATA
-	virtual bool AllowArray() const override { return false; }
-	virtual bool AllowCurves() const override { return false; }
+	virtual bool AllowDistributionMode(ENiagaraDistributionMode InMode, const FProperty* Property) const override { return InternalAllowRangeDistribution(InMode, Property); }
 	virtual bool DisplayAsColor() const { return true; }
 	virtual int32 GetBaseNumberOfChannels() const override { return 4; }
 	virtual void UpdateValuesFromDistribution() override;
@@ -322,8 +324,7 @@ struct FNiagaraDistributionRangeRotator : public FNiagaraDistributionBase
 	NIAGARA_API FNiagaraStatelessRangeRotator CalculateRange(const FRotator3f& Default = FRotator3f::ZeroRotator) const;
 
 #if WITH_EDITORONLY_DATA
-	virtual bool AllowArray() const override { return false; }
-	virtual bool AllowCurves() const override { return false; }
+	virtual bool AllowDistributionMode(ENiagaraDistributionMode InMode, const FProperty* Property) const override { return InternalAllowRangeDistribution(InMode, Property); }
 	virtual int32 GetBaseNumberOfChannels() const override { return 3; }
 	virtual void UpdateValuesFromDistribution() override;
 	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetQuatDef(); }
@@ -478,6 +479,7 @@ struct FNiagaraDistributionCurveFloat : public FNiagaraDistributionBase
 
 	NIAGARA_API FNiagaraDistributionCurveFloat();
 	NIAGARA_API explicit FNiagaraDistributionCurveFloat(ENiagaraDistributionCurveLUTMode InLUTMode);
+	NIAGARA_API explicit FNiagaraDistributionCurveFloat(std::initializer_list<float> CurvePoints);
 
 	UPROPERTY(EditAnywhere, Category = "Parameters")
 	TArray<float> Values;
@@ -491,9 +493,7 @@ struct FNiagaraDistributionCurveFloat : public FNiagaraDistributionBase
 		return (FNiagaraDistributionBase)*this == (FNiagaraDistributionBase)Other && Values == Other.Values;
 	}
 
-	virtual bool AllowArray() const override { return false; }
-	virtual bool AllowBinding() const override { return false; }
-	virtual bool AllowConstant() const override { return false; }
+	virtual bool AllowDistributionMode(ENiagaraDistributionMode InMode, const FProperty* Property) const override { return InternalAllowCurveDistribution(InMode, Property); }
 	virtual int32 GetBaseNumberOfChannels() const override { return 1; }
 	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
 
@@ -522,9 +522,7 @@ struct FNiagaraDistributionCurveVector3 : public FNiagaraDistributionBase
 		return (FNiagaraDistributionBase)*this == (FNiagaraDistributionBase)Other && Values == Other.Values;
 	}
 
-	virtual bool AllowArray() const override { return false; }
-	virtual bool AllowBinding() const override { return false; }
-	virtual bool AllowConstant() const override { return false; }
+	virtual bool AllowDistributionMode(ENiagaraDistributionMode InMode, const FProperty* Property) const override { return InternalAllowCurveDistribution(InMode, Property); }
 	virtual int32 GetBaseNumberOfChannels() const override { return 3; }
 	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
 

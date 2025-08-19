@@ -50,13 +50,8 @@ private:
 
 	TSharedRef<ITableRow> MakeArrayEntryWidget(const TSharedPtr<int32> RowIndexPtr, const TSharedRef<STableViewBase>& OwnerTable);
 
-	TSharedRef<SWidget> OnGetLookupValueModeOptions();
 	TSharedRef<SWidget> OnGetInterpolationModeOptions();
 	TSharedRef<SWidget> OnGetAddressModeOptions();
-
-	void SetLookupValueMode(uint8 Mode);
-	FName GetLookupValueModeName() const;
-	FText GetLookupValueModeToolTip() const;
 
 	void SetInterpolationMode(ENiagaraDistributionInterpolationMode Mode);
 	FText GetInterpolationModeText() const;
@@ -72,6 +67,4 @@ private:
 
 	TSharedPtr<SListView<TSharedPtr<int32>>>	ArrayListViewWidget;
 	TArray<TSharedPtr<int32>>					ArrayEntryItems;
-
-	const UEnum*								LookupValueModeEnum = nullptr;
 };

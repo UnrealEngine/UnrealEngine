@@ -3,6 +3,7 @@
 #include "Widgets/SNiagaraDistributionArrayEditor.h"
 
 #include "Widgets/INiagaraDistributionAdapter.h"
+#include "Widgets/SNiagaraDistributionLookupValueWidget.h"
 #include "Widgets/SNiagaraParameterName.h"
 #include "SNiagaraParameterEditor.h"
 #include "NiagaraVariableMetaData.h"
@@ -473,9 +474,6 @@ void SNiagaraDistributionArrayEditor::Construct(const FArguments& InArgs, TShare
 {
 	DistributionAdapter = InDistributionAdapter;
 
-	TSharedPtr<IPropertyHandle> PropertyHandle = DistributionAdapter->GetPropertyHandle();
-	LookupValueModeEnum = FNiagaraDistributionBase::GetLookupValueModeEnum(PropertyHandle ? PropertyHandle->GetProperty() : nullptr);
-
 	RefreshRows();
 
 	SAssignNew(ArrayListViewWidget, SListView<TSharedPtr<int32>>)
@@ -514,81 +512,93 @@ void SNiagaraDistributionArrayEditor::Construct(const FArguments& InArgs, TShare
 		ToolBarBuilder.EndSection();
 	}
 
+	TSharedRef<SGridPanel> GridPanel = SNew(SGridPanel);
+	int32 GridPanelY = 0;
+
+	if (DistributionAdapter->AllowLookupValueMode())
+	{
+		GridPanel->AddSlot(0, GridPanelY)
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.Text(LOCTEXT("LookupValueMode", "Lookup Value: "))
+		];
+
+		GridPanel->AddSlot(1, GridPanelY)
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
+		[
+			SNew(SNiagaraDistributionLookupValueWidget, DistributionAdapter)
+			.ShowValueOnly(true)
+		];
+		++GridPanelY;
+	}
+
+	if (DistributionAdapter->AllowInterpolationMode())
+	{
+		GridPanel->AddSlot(0, GridPanelY)
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.Text(LOCTEXT("InterpolationMode", "Interpolation: "))
+		];
+
+		GridPanel->AddSlot(1, GridPanelY)
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
+		[
+			SNew(SComboButton)
+			.OnGetMenuContent(this, &SNiagaraDistributionArrayEditor::OnGetInterpolationModeOptions)
+			.ContentPadding(1)
+			//-TODO:.ToolTip(this, &SNiagaraDistributionArrayEditor::GetInterpolationModeToolTip)
+			.ButtonContent()
+			[
+				SNew(STextBlock)
+				.Text(this, &SNiagaraDistributionArrayEditor::GetInterpolationModeText)
+			]
+		];
+		++GridPanelY;
+	}
+
+	if (DistributionAdapter->AllowAddressMode())
+	{
+		GridPanel->AddSlot(0, GridPanelY)
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.Text(LOCTEXT("AddessMode", "Address Mode: "))
+		];
+
+		GridPanel->AddSlot(1, GridPanelY)
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
+		[
+			SNew(SComboButton)
+			.OnGetMenuContent(this, &SNiagaraDistributionArrayEditor::OnGetAddressModeOptions)
+			.ContentPadding(1)
+			//-TODO:.ToolTip(this, &SNiagaraDistributionArrayEditor::GetAddressModeToolTip)
+			.ButtonContent()
+			[
+				SNew(STextBlock)
+				.Text(this, &SNiagaraDistributionArrayEditor::GetAddressModeText)
+			]
+		];
+		++GridPanelY;
+	}
+
 	ChildSlot
 	[
 		SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
 		. AutoHeight()
 		[
-			SNew(SGridPanel)
-			+ SGridPanel::Slot(0, 0)
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Font(IDetailLayoutBuilder::GetDetailFont())
-				.Text(LOCTEXT("LookupValueMode", "Lookup Value: "))
-			]
-			+ SGridPanel::Slot(1, 0)
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Center)
-			[
-				SNew(SComboButton)
-				.OnGetMenuContent(this, &SNiagaraDistributionArrayEditor::OnGetLookupValueModeOptions)
-				.ContentPadding(1)
-				.ButtonContent()
-				[
-					SNew(SNiagaraParameterName)
-					.ParameterName(this, &SNiagaraDistributionArrayEditor::GetLookupValueModeName)
-					.IsReadOnly(true)
-				]
-			]
-
-			+ SGridPanel::Slot(0, 1)
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Font(IDetailLayoutBuilder::GetDetailFont())
-				.Text(LOCTEXT("InterpolationMode", "Interpolation: "))
-			]
-			+ SGridPanel::Slot(1, 1)
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Center)
-			[
-				SNew(SComboButton)
-				.OnGetMenuContent(this, &SNiagaraDistributionArrayEditor::OnGetInterpolationModeOptions)
-				.ContentPadding(1)
-				//-TODO:.ToolTip(this, &SNiagaraDistributionArrayEditor::GetInterpolationModeToolTip)
-				.ButtonContent()
-				[
-					SNew(STextBlock)
-					.Text(this, &SNiagaraDistributionArrayEditor::GetInterpolationModeText)
-				]
-			]
-
-			+ SGridPanel::Slot(0, 2)
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Font(IDetailLayoutBuilder::GetDetailFont())
-				.Text(LOCTEXT("AddessMode", "Address Mode: "))
-			]
-			+ SGridPanel::Slot(1, 2)
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Center)
-			[
-				SNew(SComboButton)
-				.OnGetMenuContent(this, &SNiagaraDistributionArrayEditor::OnGetAddressModeOptions)
-				.ContentPadding(1)
-				//-TODO:.ToolTip(this, &SNiagaraDistributionArrayEditor::GetAddressModeToolTip)
-				.ButtonContent()
-				[
-					SNew(STextBlock)
-					.Text(this, &SNiagaraDistributionArrayEditor::GetAddressModeText)
-				]
-			]
+			GridPanel
 		]
 		//////////////////////////////////////////////////////
 		+ SVerticalBox::Slot()
@@ -654,24 +664,6 @@ void SNiagaraDistributionArrayEditor::RemoveAllArrayElements()
 	RefreshRows();
 }
 
-void SNiagaraDistributionArrayEditor::SetLookupValueMode(uint8 Mode)
-{
-	DistributionAdapter->SetLookupValueMode(Mode);
-}
-
-FName SNiagaraDistributionArrayEditor::GetLookupValueModeName() const
-{
-	const uint8 Mode = DistributionAdapter->GetLookupValueMode();
-	return FName(LookupValueModeEnum->GetDisplayNameTextByValue(Mode).ToString());
-}
-
-FText SNiagaraDistributionArrayEditor::GetLookupValueModeToolTip() const
-{
-	const uint8 Mode = DistributionAdapter->GetLookupValueMode();
-	const int64 Index = LookupValueModeEnum->GetIndexByValue(Mode);
-	return Index != INDEX_NONE ? LookupValueModeEnum->GetToolTipTextByIndex(Index) : FText();
-}
-
 void SNiagaraDistributionArrayEditor::SetInterpolationMode(ENiagaraDistributionInterpolationMode Mode)
 {
 	DistributionAdapter->SetInterpolationMode(Mode);
@@ -730,17 +722,6 @@ TSharedRef<ITableRow> SNiagaraDistributionArrayEditor::MakeArrayEntryWidget(cons
 		.RowIndexPtr(RowIndexPtr)
 		.OnValueChanged(this, &SNiagaraDistributionArrayEditor::RefreshRows)
 		;
-}
-
-TSharedRef<SWidget> SNiagaraDistributionArrayEditor::OnGetLookupValueModeOptions()
-{
-	return SNiagaraDistributionArrayEditorPrivate::GetEnumMenuOptions(
-		LookupValueModeEnum,
-		[&](int64 iValue)
-		{
-			return FExecuteAction::CreateSP(this, &SNiagaraDistributionArrayEditor::SetLookupValueMode, uint8(iValue));
-		}
-	);
 }
 
 TSharedRef<SWidget> SNiagaraDistributionArrayEditor::OnGetInterpolationModeOptions()
