@@ -1382,7 +1382,8 @@ namespace Gauntlet
 		/// <param name="Result"></param>
 		protected virtual ITestReport CreateSimpleReportForHorde(TestResult Result)
 		{
-			Horde.OnStepSummary += () => Horde.GenerateArtifactLink(ArtifactPath);
+			string ArtifactPathForReport = ArtifactPath;
+			Horde.OnStepSummary += () => Horde.GenerateArtifactLink(ArtifactPathForReport);
 			BaseHordeReport HordeTestReport = null;
 			if (Globals.Params.ParseParam("UseTestDataV2"))
 			{
@@ -1671,11 +1672,23 @@ namespace Gauntlet
 				{
 					var InitPhase = SessionReport.GetPhase("Initialization");
 					InitPhase.GetStream().AddWarning("Could not find Unreal Automated test report at {FilePath}. No test report details available.", JsonReportPath);
-					// Check if there is any Engine Test Error found to add more context
-					UnrealRoleResult RelevantRoleResult = RoleResults?.FirstOrDefault(I => I.ProcessResult == UnrealProcessResult.EngineTestError);
+					// Check if there is any Engine Test Error or Fatal Error found to add more context
+					UnrealRoleResult RelevantRoleResult = RoleResults?.FirstOrDefault(I => I.ProcessResult == UnrealProcessResult.EngineTestError || I.ProcessResult == UnrealProcessResult.EncounteredFatalError);
 					if (RelevantRoleResult != null)
 					{
-						InitPhase.GetStream().AddError(RelevantRoleResult.Summary);
+						string RoleType = RelevantRoleResult.Artifacts.SessionRole.RoleType.ToString();
+						var Stream = InitPhase.GetStream();
+						foreach(UnrealTestEvent Item in RelevantRoleResult.Events)
+						{
+							Stream.AddEvent(Item);
+						}
+						Stream.AddError("{Role}: {Summary}", RoleType, RelevantRoleResult.Summary);
+
+						// In case of a fatal error, it is an interrupted outcome
+						if (RelevantRoleResult.ProcessResult == UnrealProcessResult.EncounteredFatalError)
+						{
+							InitPhase.SetOutcome(TestPhaseOutcome.Interrupted);
+						}
 					}
 				}
 			}

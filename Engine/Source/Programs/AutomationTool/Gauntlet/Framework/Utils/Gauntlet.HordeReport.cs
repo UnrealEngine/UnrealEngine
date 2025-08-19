@@ -2336,6 +2336,7 @@ namespace Gauntlet
 						Phase.SetTiming(PhaseTime, InTestResult.Duration);
 						Phase.SetOutcome(InTestResult.State);
 						TestEventStream Stream = Phase.GetStream();
+						bool hasCriticalFailure = false;
 						foreach (UnrealAutomationEntry InTestEntry in InTestResult.Entries)
 						{
 							string Artifact = InTestEntry.Event.Artifact;
@@ -2365,6 +2366,11 @@ namespace Gauntlet
 								}
 							}
 							Stream.AddEvent(InTestEntry.AsLogEvent());
+							hasCriticalFailure = hasCriticalFailure || InTestEntry.Event.IsCriticalFailure;
+						}
+						if (hasCriticalFailure)
+						{
+							Phase.SetOutcome(TestPhaseOutcome.Interrupted);
 						}
 					}
 				}
