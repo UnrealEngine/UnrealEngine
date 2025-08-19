@@ -9,6 +9,17 @@
 #include "WorkspaceEditor.h"
 #include "WorkspaceEditorModule.h"
 
+#include "SWorkspaceTabWrapper.generated.h"
+
+UCLASS()
+class UWorkspaceTabMenuContext : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	TWeakPtr<SWorkspaceTabWrapper> TabWrapper;
+};
+
 class SWorkspaceTabWrapper : public SCompoundWidget
 {
 public:
