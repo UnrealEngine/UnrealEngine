@@ -68,7 +68,7 @@ struct FMediaViewerDelegates
 	/** Sets the orientation in A/B mode. Will set the next expected orientation even if not in A/B mode. */
 	FSetOrientation SetABOrientation;
 
-	/** Returns a bitflag value indicating which image viewers are currently active (have images, not null or null image viewer. */
+	/** Returns a bitflag value indicating which image viewers are currently active (have images, not null or null image viewer). */
 	FGetActiveView GetActiveView;
 
 	/* Gets a pointer to the Media Viewer configurable settings. */
