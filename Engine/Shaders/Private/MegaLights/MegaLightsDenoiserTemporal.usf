@@ -318,10 +318,8 @@ void DenoiserTemporalCS(
 						HistoryWeights *= ShadingInfoWeights;
 
 						// History might have invalid lighting pixels. Only use history lighting if it has valid data.
-						#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
-						const float4 ValidHistoryWeights = saturate(NumFramesAccumulatedHistoryTexture.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy * 1000.f);
-						HistoryWeights *= ValidHistoryWeights;
-						#endif
+						float4 FramesAccumulatedHistory4 = NumFramesAccumulatedHistoryTexture.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy;
+						HistoryWeights = select(FramesAccumulatedHistory4 > 0.0f, HistoryWeights, 0.0f);
 					}
 
 					if (DebugContext.bIsActive)
