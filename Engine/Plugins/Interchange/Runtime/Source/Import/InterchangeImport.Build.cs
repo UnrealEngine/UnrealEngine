@@ -13,6 +13,7 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"CoreUObject",
 					"Engine",
+					"HairStrandsCore",
 					"InterchangeCore",
 					"InterchangeCommon",
 					"InterchangeDispatcher",
@@ -57,6 +58,7 @@ namespace UnrealBuildTool.Rules
 					new string[]
 					{
 						"BSPUtils",
+						"HairStrandsEditor",
 						"InterchangeFbxParser",
 						"MaterialEditor",
 						"MaterialX",

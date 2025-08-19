@@ -28,6 +28,7 @@ namespace UnrealBuildTool.Rules
 				{
 					"DynamicMesh",				// For FMeshMapMaker
 					"GeometryCore",				// For FDynamicMesh3
+					"HairStrandsCore",
 					"InterchangeEngine", 		// For UInterchangeManager::GetInterchangeManager
 					"InterchangeFactoryNodes",
 					"InterchangeNodes", 		// For UInterchangeShaderGraphNode

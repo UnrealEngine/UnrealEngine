@@ -19,6 +19,7 @@
 #include "InterchangeBlueprintPipelineBase.h"
 #include "InterchangeCommonPipelineDataFactoryNode.h"
 #include "InterchangeGenericAnimationPipeline.h"
+#include "InterchangeGenericGroomPipeline.h"
 #include "InterchangeGenericMaterialPipeline.h"
 #include "InterchangeGenericMeshPipeline.h"
 #include "InterchangeGenericTexturePipeline.h"
@@ -76,6 +77,7 @@ UInterchangeGenericAssetsPipeline::UInterchangeGenericAssetsPipeline()
 	MeshPipeline = CreateDefaultSubobject<UInterchangeGenericMeshPipeline>("MeshPipeline");
 	MeshPipeline->CommonMeshesProperties = CommonMeshesProperties;
 	MeshPipeline->CommonSkeletalMeshesAndAnimationsProperties = CommonSkeletalMeshesAndAnimationsProperties;
+	GroomPipeline = CreateDefaultSubobject<UInterchangeGenericGroomPipeline>("GroomPipeline");
 	AnimationPipeline = CreateDefaultSubobject<UInterchangeGenericAnimationPipeline>("AnimationPipeline");
 	AnimationPipeline->CommonSkeletalMeshesAndAnimationsProperties = CommonSkeletalMeshesAndAnimationsProperties;
 	AnimationPipeline->CommonMeshesProperties = CommonMeshesProperties;
@@ -105,6 +107,11 @@ void UInterchangeGenericAssetsPipeline::PreDialogCleanup(const FName PipelineSta
 	if (MeshPipeline)
 	{
 		MeshPipeline->PreDialogCleanup(PipelineStackName);
+	}
+
+	if (GroomPipeline)
+	{
+		GroomPipeline->PreDialogCleanup(PipelineStackName);
 	}
 
 	if (AnimationPipeline)
@@ -185,6 +192,11 @@ void UInterchangeGenericAssetsPipeline::AdjustSettingsForContext(const FIntercha
 	if (MeshPipeline)
 	{
 		MeshPipeline->AdjustSettingsForContext(ContextParams);
+	}
+
+	if (GroomPipeline)
+	{
+		GroomPipeline->AdjustSettingsForContext(ContextParams);
 	}
 
 	if (AnimationPipeline)
@@ -394,6 +406,11 @@ void UInterchangeGenericAssetsPipeline::FilterPropertiesFromTranslatedData(UInte
 			HideFullCategory(UInterchangeGenericAnimationPipeline::GetPipelineCategory(nullptr), AnimationPipeline);
 		}
 	}
+
+	if (GroomPipeline)
+	{
+		GroomPipeline->FilterPropertiesFromTranslatedData(InBaseNodeContainer);
+	}
 }
 
 bool UInterchangeGenericAssetsPipeline::IsPropertyChangeNeedRefresh(const FPropertyChangedEvent& PropertyChangedEvent) const
@@ -428,6 +445,10 @@ void UInterchangeGenericAssetsPipeline::GetSupportAssetClasses(TArray<UClass*>& 
 	{
 		MeshPipeline->GetSupportAssetClasses(PipelineSupportAssetClasses);
 	}
+	if (GroomPipeline)
+	{
+		GroomPipeline->GetSupportAssetClasses(PipelineSupportAssetClasses);
+	}
 	if (MaterialPipeline)
 	{
 		MaterialPipeline->GetSupportAssetClasses(PipelineSupportAssetClasses);
@@ -456,7 +477,15 @@ bool UInterchangeGenericAssetsPipeline::GetPropertyPossibleValues(const FName Pr
 			return true;
 		}
 	}
-	
+
+	if (GroomPipeline && PropertyPathString.StartsWith(UInterchangeGenericGroomPipeline::StaticClass()->GetPathName()))
+	{
+		if (GroomPipeline->GetPropertyPossibleValues(PropertyPath, PossibleValues))
+		{
+			return true;
+		}
+	}
+
 	if (AnimationPipeline && PropertyPathString.StartsWith(UInterchangeGenericAnimationPipeline::StaticClass()->GetPathName()))
 	{
 		if (AnimationPipeline->GetPropertyPossibleValues(PropertyPath, PossibleValues))
@@ -1202,6 +1231,10 @@ void UInterchangeGenericAssetsPipeline::ExecutePipeline(UInterchangeBaseNodeCont
 		{
 			MeshPipeline->SetResultsContainer(Results);
 		}
+		if (GroomPipeline)
+		{
+			GroomPipeline->SetResultsContainer(Results);
+		}
 		if (AnimationPipeline)
 		{
 			AnimationPipeline->SetResultsContainer(Results);
@@ -1264,6 +1297,10 @@ void UInterchangeGenericAssetsPipeline::ExecutePipeline(UInterchangeBaseNodeCont
 	{
 		MeshPipeline->ScriptedExecutePipeline(InBaseNodeContainer, InSourceDatas, ContentBasePath);
 	}
+	if (GroomPipeline)
+	{
+		GroomPipeline->ScriptedExecutePipeline(InBaseNodeContainer, InSourceDatas, ContentBasePath);
+	}
 	if (AnimationPipeline)
 	{
 		AnimationPipeline->ScriptedExecutePipeline(InBaseNodeContainer, InSourceDatas, ContentBasePath);
@@ -1315,6 +1352,10 @@ void UInterchangeGenericAssetsPipeline::ExecutePostFactoryPipeline(const UInterc
 	{
 		MeshPipeline->ScriptedExecutePostFactoryPipeline(InBaseNodeContainer, NodeKey, CreatedAsset, bIsAReimport);
 	}
+	if (GroomPipeline)
+	{
+		GroomPipeline->ScriptedExecutePostFactoryPipeline(InBaseNodeContainer, NodeKey, CreatedAsset, bIsAReimport);
+	}
 	if (AnimationPipeline)
 	{
 		AnimationPipeline->ScriptedExecutePostFactoryPipeline(InBaseNodeContainer, NodeKey, CreatedAsset, bIsAReimport);
@@ -1330,6 +1371,10 @@ void UInterchangeGenericAssetsPipeline::ExecutePostImportPipeline(const UInterch
 	if (MeshPipeline)
 	{
 		MeshPipeline->ScriptedExecutePostImportPipeline(InBaseNodeContainer, NodeKey, CreatedAsset, bIsAReimport);
+	}
+	if (GroomPipeline)
+	{
+		GroomPipeline->ScriptedExecutePostImportPipeline(InBaseNodeContainer, NodeKey, CreatedAsset, bIsAReimport);
 	}
 	if (AnimationPipeline)
 	{
@@ -1819,6 +1864,11 @@ void UInterchangeGenericAssetsPipeline::SetReimportSourceIndex(UClass* ReimportO
 	if (MeshPipeline)
 	{
 		MeshPipeline->ScriptedSetReimportSourceIndex(ReimportObjectClass, SourceFileIndex);
+	}
+
+	if (GroomPipeline)
+	{
+		GroomPipeline->ScriptedSetReimportSourceIndex(ReimportObjectClass, SourceFileIndex);
 	}
 
 	if (AnimationPipeline)

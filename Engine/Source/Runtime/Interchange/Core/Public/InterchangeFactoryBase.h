@@ -27,7 +27,8 @@ enum class EInterchangeFactoryAssetType : uint8
 	Materials,
 	Meshes,
 	Animations,
-	Physics
+	Physics,
+	Grooms
 };
 
 /**

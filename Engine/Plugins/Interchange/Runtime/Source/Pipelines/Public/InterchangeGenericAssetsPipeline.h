@@ -22,6 +22,7 @@
 class STableViewBase;
 class ITableRow;
 class UInterchangeGenericAnimationPipeline;
+class UInterchangeGenericGroomPipeline;
 class UInterchangeGenericMaterialPipeline;
 class UInterchangeGenericMeshPipeline;
 class UInterchangeGenericTexturePipeline;
@@ -102,6 +103,10 @@ public:
 	//////	MATERIALS_CATEGORY Properties //////
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Instanced, Category = "Materials")
 	TObjectPtr<UInterchangeGenericMaterialPipeline> MaterialPipeline;
+
+	//////	GROOMS_CATEGORY Properties //////
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Instanced, Category = "Grooms")
+	TObjectPtr<UInterchangeGenericGroomPipeline> GroomPipeline;
 
 	UE_API virtual void PreDialogCleanup(const FName PipelineStackName) override;
 

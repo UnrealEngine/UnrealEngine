@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Animation/InterchangeAnimationPayloadInterface.h"
+#include "Groom/InterchangeGroomPayloadInterface.h"
 #include "InterchangeTranslatorBase.h"
 #include "Mesh/InterchangeMeshPayloadInterface.h"
 #include "Texture/InterchangeBlockedTexturePayloadInterface.h"
@@ -93,6 +94,7 @@ class UInterchangeUSDTranslator
 	, public IInterchangeBlockedTexturePayloadInterface
 	, public IInterchangeAnimationPayloadInterface
 	, public IInterchangeVolumePayloadInterface
+	, public IInterchangeGroomPayloadInterface
 {
 	GENERATED_BODY()
 
@@ -144,6 +146,8 @@ public:
 	) const override;
 
 	virtual TOptional<UE::Interchange::FVolumePayloadData> GetVolumePayloadData(const UE::Interchange::FVolumePayloadKey& PayloadKey) const override;
+
+	virtual TOptional<UE::Interchange::FGroomPayloadData> GetGroomPayloadData(const FInterchangeGroomPayloadKey& PayloadKey) const override;
 	/** End Interchange payload interfaces */
 
 private:

@@ -29,6 +29,7 @@ namespace UnrealBuildTool.Rules
 					"Foliage",
 					"GeometryCache",
 					"GLTFCore",
+					"HairStrandsCore",
 					"InputCore",
 					"InterchangeImport",
 					"LevelSequence",

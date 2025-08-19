@@ -7,6 +7,7 @@
 #include "UnrealUSDWrapper.h"
 #include "USDConversionUtils.h"
 #include "USDGeomMeshConversion.h"
+#include "USDGroomConversion.h"
 #include "USDLayerUtils.h"
 #include "USDLightConversion.h"
 #include "USDLog.h"
@@ -37,6 +38,7 @@
 #include "UsdWrappers/VtValue.h"
 
 #include "InterchangeCameraNode.h"
+#include "InterchangeGroomNode.h"
 #include "InterchangeLightNode.h"
 #include "InterchangeMeshLODContainerNode.h"
 #include "InterchangeManager.h"
@@ -64,6 +66,7 @@
 
 #include "Async/ParallelFor.h"
 #include "Components/HeterogeneousVolumeComponent.h"
+#include "GroomCacheData.h"
 #include "HAL/IConsoleManager.h"
 #include "Internationalization/Regex.h"
 #include "Modules/ModuleManager.h"
@@ -108,6 +111,7 @@ namespace UE::InterchangeUsdTranslator::Private
 	const static FString AnimationTrackPrefix = TEXT("\\AnimationTrack\\");
 	const static FString BonePrefix = TEXT("\\Bone\\");
 	const static FString CameraPrefix = TEXT("\\Camera\\");
+	const static FString GroomPrefix = TEXT("\\Groom\\");
 	const static FString LightPrefix = TEXT("\\Light\\");
 	const static FString LODPrefix = TEXT("\\LOD\\");
 	const static FString MaterialPrefix = TEXT("\\Material\\");
@@ -342,6 +346,11 @@ namespace UE::InterchangeUsdTranslator::Private
 			UInterchangeBaseNodeContainer& InNodeContainer,
 			FString& OutMaterialInstanceUid,
 			bool& bOutNeedsFrameTrack
+		);
+
+		FString AddGroomNode(
+			const UE::FUsdPrim& Prim,
+			UInterchangeBaseNodeContainer& NodeContainer
 		);
 
 		/**
@@ -3277,6 +3286,31 @@ namespace UE::InterchangeUsdTranslator::Private
 		return VolumeAssetNodeUids.Array();
 	}
 
+	FString UInterchangeUSDTranslatorImpl::AddGroomNode(
+		const UE::FUsdPrim& Prim,
+		UInterchangeBaseNodeContainer& NodeContainer
+	)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeUSDTranslatorImpl::AddGroomNode)
+
+		const FString PrimPath = UsdUtils::GetPrototypePrimPath(Prim).GetString();
+		const FString NodeUid = GroomPrefix + PrimPath;
+		const FString NodeName(Prim.GetName().ToString());
+
+		// Check if Node already exist with this ID
+		if (const UInterchangeMeshNode* Node = Cast<UInterchangeMeshNode>(NodeContainer.GetNode(NodeUid)))
+		{
+			return NodeUid;
+		}
+
+		UInterchangeGroomNode* GroomNode = NewObject<UInterchangeGroomNode>(&NodeContainer);
+		NodeContainer.SetupNode(GroomNode, NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
+		GroomNode->SetAssetName(NodeName);
+		GroomNode->SetPayloadKey(PrimPath);
+
+		return NodeUid;
+	}
+
 	void AddTrackSetNode(UInterchangeUSDTranslatorImpl& Impl, UInterchangeBaseNodeContainer& NodeContainer)
 	{
 		// For now we only want a single track set (i.e. LevelSequence) per stage.
@@ -4136,7 +4170,7 @@ namespace UE::InterchangeUsdTranslator::Private
 					Func(FullKey, Pair.Value, Node);
 				}
 			}
-		};
+			};
 
 		const FString ConcatParentKey;
 		ParseMetadataMap(Prim.GetAllAuthoredMetadata(), ConcatParentKey);
@@ -4195,9 +4229,13 @@ namespace UE::InterchangeUsdTranslator::Private
 		{
 			AssetNodeUids = TranslatorImpl.AddVolumeNodes(Prim, NodeContainer, VolumeMaterialInstanceUid, bNeedsVolumeTrack);
 		}
+		else if ((Prim.IsA(TEXT("BasisCurves")) || Prim.IsA(TEXT("Xform"))) && Prim.HasAPI(TEXT("GroomAPI")))
+		{
+			AssetNodeUids = {TranslatorImpl.AddGroomNode(Prim, NodeContainer)};
+		}
 		else
 		{
-			const static TSet<FName> KnownUnsupported = {TEXT("SpatialAudio"), TEXT("BasisCurves")};
+			const static TSet<FName> KnownUnsupported = {TEXT("SpatialAudio")};
 
 			if (KnownUnsupported.Contains(TypeName))
 			{
@@ -5894,6 +5932,34 @@ TOptional<UE::Interchange::FVolumePayloadData> UInterchangeUSDTranslator::GetVol
 		return VolumeInterface->GetVolumePayloadData(PayloadKey);
 	}
 #endif	  // USE_USD_SDK
+
+	return {};
+}
+
+TOptional<UE::Interchange::FGroomPayloadData> UInterchangeUSDTranslator::GetGroomPayloadData(const FInterchangeGroomPayloadKey& PayloadKey) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeUSDTranslator::GetGroomPayloadData)
+
+#if USE_USD_SDK
+	const FString& PrimPath = PayloadKey.UniqueId;
+	UE::FUsdPrim Prim = Impl->UsdStage.GetPrimAtPath(UE::FSdfPath{ *PrimPath });
+
+	FGroomAnimationInfo AnimInfo;
+	UE::Interchange::FGroomPayloadData PayloadData;
+
+	const bool bSuccess = UsdToUnreal::ConvertGroomHierarchy(
+		Prim,
+		UsdUtils::GetEarliestTimeCode(),
+		FTransform::Identity,
+		PayloadData.HairDescription,
+		&AnimInfo
+	);
+
+	if (bSuccess && PayloadData.HairDescription.IsValid())
+	{
+		return PayloadData;
+	}
+#endif // USE_USD_SDK
 
 	return {};
 }
