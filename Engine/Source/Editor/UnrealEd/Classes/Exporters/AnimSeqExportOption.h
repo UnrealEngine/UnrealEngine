@@ -12,7 +12,7 @@
 #include "AnimSeqExportOption.generated.h"
 
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, BlueprintType)
 class UAnimSeqExportOption : public UObject
 {
 	GENERATED_UCLASS_BODY()
