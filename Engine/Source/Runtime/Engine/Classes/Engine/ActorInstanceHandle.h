@@ -55,6 +55,9 @@ struct FActorInstanceHandle
 
 	ENGINE_API bool IsValid() const;
 
+	UE_DEPRECATED(5.8, "Detecting the ResolutionStatus of the pointer will be removed in a future release.")
+	ENGINE_API bool IsUnresolvedDehydratedActor() const;
+
 	ENGINE_API bool DoesRepresentClass(const UClass* OtherClass) const;
 
 	template<typename T>

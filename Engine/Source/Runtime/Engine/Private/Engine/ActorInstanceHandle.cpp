@@ -181,6 +181,24 @@ bool FActorInstanceHandle::IsValid() const
 	return (ManagerInterface.IsValid() && InstanceIndex != INDEX_NONE) || IsActorValid();
 }
 
+bool FActorInstanceHandle::IsUnresolvedDehydratedActor() const
+{
+	if (ResolutionStatus == EResolutionStatus::NeedsResolving)
+	{
+		if (const UPrimitiveComponent* Component = CastChecked<UPrimitiveComponent>(ReferenceObject.Get(), ECastCheckedType::NullAllowed))
+		{
+			if (AActor* OwnerActor = Component->GetOwner())
+			{
+				if (OwnerActor->GetClass()->ImplementsInterface(UActorInstanceManagerInterface::StaticClass()))
+				{
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
 bool FActorInstanceHandle::DoesRepresentClass(const UClass* OtherClass) const
 {
 	if (const UClass* RepresentedClass = GetRepresentedClass())
