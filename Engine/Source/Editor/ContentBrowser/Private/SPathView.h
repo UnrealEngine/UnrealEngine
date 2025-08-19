@@ -232,9 +232,6 @@ public:
 	 */
 	void SyncToLegacy( TArrayView<const FAssetData> AssetDataList, TArrayView<const FString> FolderList, const bool bAllowImplicitSync = false );
 
-	/** Returns whether the tree contains an item with the given virtual path. */
-	bool DoesItemExist(FName InVirtualPath) const;
-
 	/** Sets the state of the path view to the one described by the history data */
 	void ApplyHistoryData( const FHistoryData& History );
 
