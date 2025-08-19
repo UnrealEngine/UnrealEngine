@@ -160,7 +160,11 @@ bool FNiagaraDistributionPropertyEditorUtilities::TryUpdatePropertyFromClipboard
 					else if (CurveCollectionValue.Curves.Num() == Distribution->GetBaseNumberOfChannels() && Distribution->AllowDistributionMode(ENiagaraDistributionMode::NonUniformCurve, InPropertyHandle.GetProperty()))
 					{
 						ParsedDistribution = FNiagaraDistributionBase();
-						ParsedDistribution->Mode = Distribution->DisplayAsColor() ? ENiagaraDistributionMode::ColorGradient : ENiagaraDistributionMode::NonUniformCurve;
+						ParsedDistribution->Mode = ENiagaraDistributionMode::NonUniformCurve;
+						if (Distribution->DisplayAsColor() && Distribution->AllowDistributionMode(ENiagaraDistributionMode::ColorGradient, InPropertyHandle.GetProperty()))
+						{
+							ParsedDistribution->Mode = ENiagaraDistributionMode::ColorGradient;
+						}
 						ParsedDistribution->ChannelCurves = CurveCollectionValue.Curves;
 					}
 				}
