@@ -11,6 +11,8 @@
 #include "Iris/Serialization/InternalNetSerializationContext.h"
 #include "Iris/Serialization/NetSerializationContext.h"
 #include "Iris/Serialization/ObjectNetSerializer.h"
+#include "HAL/PlatformMemory.h"
+#include "Templates/AlignmentTemplates.h"
 
 namespace UE::Net
 {
@@ -30,6 +32,7 @@ FNetBlob::~FNetBlob()
 		{
 			if (uint8* StateBuffer = QuantizedBlobState.GetStateBuffer())
 			{
+				QuantizedBlobState.Unprotect();
 				Private::FReplicationStateOperationsInternal::FreeDynamicState(StateBuffer, Descriptor);
 			}
 		}
@@ -169,12 +172,50 @@ void FNetObjectAttachment::DeserializeSubObjectReference(FNetSerializationContex
 	ReadFullNetObjectReference(Context, TargetObjectReference);
 }
 
-FNetBlob::FQuantizedBlobState::FQuantizedBlobState(uint32 Size, uint32 Alignment)
-: StateBuffer(static_cast<uint8*>(FMemory::Malloc(Size, Alignment)))
+FNetBlob::FQuantizedBlobState::FQuantizedBlobState(uint32 Size, uint32 Alignment, FQuantizedBlobState::EMemoryAllocationFlags InMemoryAllocationFlags)
+: MemoryAllocationFlags(InMemoryAllocationFlags)
+{
+	if (InMemoryAllocationFlags == EMemoryAllocationFlags::None)
+	{
+		StateBuffer = static_cast<uint8*>(FMemory::MallocZeroed(Size, Alignment));
+		AllocationSize = Size;
+	}
+	else
+	{
+		const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
+		const uint32 NewAlignment = Align(Alignment, MemoryConstants.PageSize);
+		AllocationSize = static_cast<uint32>(Align(Size, MemoryConstants.PageSize));
+		StateBuffer = static_cast<uint8*>(FMemory::MallocZeroed(AllocationSize, NewAlignment));
+	}
+}
+
+
+FNetBlob::FQuantizedBlobState::~FQuantizedBlobState()
 {
 	if (StateBuffer)
 	{
-		FMemory::Memzero(StateBuffer, Size);
+		Unprotect();
+		FMemory::Free(StateBuffer);
+	}
+}
+
+void FNetBlob::FQuantizedBlobState::Protect()
+{
+	if (MemoryAllocationFlags == EMemoryAllocationFlags::Protectable)
+	{
+		constexpr bool bCanRead = true;
+		constexpr bool bCanWrite = false;
+		FPlatformMemory::PageProtect(StateBuffer, AllocationSize, bCanRead, bCanWrite);
+	}
+}
+
+void FNetBlob::FQuantizedBlobState::Unprotect()
+{
+	if (MemoryAllocationFlags == EMemoryAllocationFlags::Protectable)
+	{
+		constexpr bool bCanRead = true;
+		constexpr bool bCanWrite = true;
+		FPlatformMemory::PageProtect(StateBuffer, AllocationSize, bCanRead, bCanWrite);
 	}
 }
 

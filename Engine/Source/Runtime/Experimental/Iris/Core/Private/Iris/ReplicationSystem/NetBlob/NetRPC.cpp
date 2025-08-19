@@ -2,6 +2,7 @@
 
 #include "Iris/ReplicationSystem/NetBlob/NetRPC.h"
 
+#include "HAL/IConsoleManager.h"
 #include "Iris/Core/BitTwiddling.h"
 #include "Net/Core/Trace/NetDebugName.h"
 #include "Net/Core/Trace/NetTrace.h"
@@ -31,6 +32,13 @@ DEFINE_LOG_CATEGORY_STATIC(LogIrisRpc, Log, All);
 
 namespace UE::Net::Private
 {
+
+static bool bEnableRPCServerStateStompDetection = false;
+static FAutoConsoleVariableRef CVarEnableRPCStateStompDetection(
+	TEXT("net.Iris.RPC.ServerStompDetectionEnabled"),
+	bEnableRPCServerStateStompDetection,
+	TEXT("If enabled we can detect if RPC state is stomped between quantization and serialization on a dedicated server.")
+);
 
 static bool NetRPC_GetFunctionLocator(const UReplicationSystem* ReplicationSystem, const FNetObjectReference& ObjectReference, const UFunction* Function, FNetRPC::FFunctionLocator& OutFunctionLocator, const FReplicationStateMemberFunctionDescriptor*& OutFunctionDescriptor);
 
@@ -401,7 +409,12 @@ FNetRPC* FNetRPC::Create(UReplicationSystem* ReplicationSystem, const FNetBlobCr
 	// Don't spend CPU cycles on quantizing zero parameters
 	if (BlobDescriptor != nullptr && BlobDescriptor->InternalSize)
 	{
-		QuantizedBlobState = FQuantizedBlobState(BlobDescriptor->InternalSize, BlobDescriptor->InternalAlignment);
+#if WITH_SERVER_CODE
+		const FQuantizedBlobState::EMemoryAllocationFlags MemoryAllocationFlags = bEnableRPCServerStateStompDetection ? FQuantizedBlobState::EMemoryAllocationFlags::Protectable : FQuantizedBlobState::EMemoryAllocationFlags::None;
+#else
+		const FQuantizedBlobState::EMemoryAllocationFlags MemoryAllocationFlags = FQuantizedBlobState::EMemoryAllocationFlags::None;
+#endif
+		QuantizedBlobState = FQuantizedBlobState(FunctionDescriptor->Descriptor->InternalSize, FunctionDescriptor->Descriptor->InternalAlignment, MemoryAllocationFlags);
 
 		// Setup Context
 		FNetSerializationContext Context;
@@ -411,6 +424,13 @@ FNetRPC* FNetRPC::Create(UReplicationSystem* ReplicationSystem, const FNetBlobCr
 
 		// Quantize the function parameters
 		FReplicationStateOperations::Quantize(Context, QuantizedBlobState.GetStateBuffer(), static_cast<const uint8*>(FunctionParameters), BlobDescriptor);
+
+#if WITH_SERVER_CODE
+		if (MemoryAllocationFlags == FQuantizedBlobState::EMemoryAllocationFlags::Protectable)
+		{
+			QuantizedBlobState.Protect();
+		}
+#endif
 	}
 
 	FNetRPC* NetRPC = new FNetRPC(CreationInfo);

@@ -63,11 +63,18 @@ class FNetBlob
 public:
 	struct FQuantizedBlobState
 	{
+		enum class EMemoryAllocationFlags : uint32
+		{
+			None = 0,
+			// If the state is constructed as protectable one can call Protect() to detect memory stomps.
+			Protectable = 1,
+		};
+
 		FQuantizedBlobState() = default;
 		FQuantizedBlobState(const FQuantizedBlobState&) = delete;
 		FQuantizedBlobState(FQuantizedBlobState&&);
-		IRISCORE_API FQuantizedBlobState(uint32 Size, uint32 Alignment);
-		~FQuantizedBlobState();
+		IRISCORE_API FQuantizedBlobState(uint32 Size, uint32 Alignment, EMemoryAllocationFlags MemoryAllocationFlags = EMemoryAllocationFlags::None);
+		IRISCORE_API ~FQuantizedBlobState();
 
 		FQuantizedBlobState& operator=(const FQuantizedBlobState&) = delete;
 		FQuantizedBlobState& operator=(FQuantizedBlobState&&);
@@ -75,8 +82,16 @@ public:
 		uint8* GetStateBuffer() { return StateBuffer; }
 		const uint8* GetStateBuffer() const { return StateBuffer; }
 
+		/** Protects the state buffer such that a page fault will occur if something tries to modify its contents. The state must have been allocated with MakeProtextableState(). */
+		IRISCORE_API void Protect();
+
+		/** Allows the state buffer to be modified again if it was protected. */
+		IRISCORE_API void Unprotect();
+
 	private:
 		uint8* StateBuffer = nullptr;
+		EMemoryAllocationFlags MemoryAllocationFlags = EMemoryAllocationFlags::None;
+		uint32 AllocationSize = 0;
 	};
 
 	/** Construct a NetBlob with reference count zero. */
@@ -208,26 +223,29 @@ protected:
 inline FNetBlob::FQuantizedBlobState::FQuantizedBlobState(FNetBlob::FQuantizedBlobState&& Other)
 {
 	StateBuffer = Other.StateBuffer;
-	Other.StateBuffer = nullptr;
-}
+	MemoryAllocationFlags = Other.MemoryAllocationFlags;
+	AllocationSize = Other.AllocationSize;
 
-inline FNetBlob::FQuantizedBlobState::~FQuantizedBlobState()
-{
-	if (StateBuffer)
-	{
-		FMemory::Free(StateBuffer);
-	}
+	Other.StateBuffer = nullptr;
+	Other.MemoryAllocationFlags = EMemoryAllocationFlags::None;
+	Other.AllocationSize = 0;
 }
 
 inline FNetBlob::FQuantizedBlobState& FNetBlob::FQuantizedBlobState::operator=(FNetBlob::FQuantizedBlobState&& Other)
 {
 	if (StateBuffer)
 	{
+		Unprotect();
 		FMemory::Free(StateBuffer);
 	}
 
 	StateBuffer = Other.StateBuffer;
+	MemoryAllocationFlags = Other.MemoryAllocationFlags;
+	AllocationSize = Other.AllocationSize;
+
 	Other.StateBuffer = nullptr;
+	Other.MemoryAllocationFlags = EMemoryAllocationFlags::None;
+	Other.AllocationSize = 0;
 	return *this;
 }
 
