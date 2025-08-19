@@ -169,6 +169,13 @@ FDirectSocketStream::FDirectSocketStream()
 	AsioContext = MakeUnique<FDirectSocketContext>();
 }
 
+FDirectSocketStream::FDirectSocketStream(TUniquePtr<FArchiveFileWriterGeneric>&& InFileWriter)
+	: FileWriter(MoveTemp(InFileWriter)),
+	ConnectionEvent(FPlatformProcess::GetSynchEventFromPool(false))
+
+{
+	AsioContext = MakeUnique<FDirectSocketContext>();
+}
 
 FDirectSocketStream::~FDirectSocketStream()
 {
@@ -345,7 +352,15 @@ int32 FDirectSocketStream::Read(void* Data, uint32 Size)
 		// Treat trying to read the stream before it's ready as an error
 		return -1;
 	}
-	return InternalStream->Read(Data, Size);
+
+	const int32 BytesRead = InternalStream->Read(Data, Size);
+
+	if (BytesRead > 0 && FileWriter.IsValid() && !FileWriter->IsError())
+	{
+		FileWriter->Serialize(Data, BytesRead);
+	}
+
+	return BytesRead;
 }
 
 void FDirectSocketStream::Close()
@@ -354,6 +369,12 @@ void FDirectSocketStream::Close()
 	{
 		InternalStream->Close();
 	}
+
+	if (FileWriter.IsValid())
+    {
+    	FileWriter->Close();
+    	FileWriter.Reset();
+    }
 }
 
 

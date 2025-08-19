@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreFwd.h"
+#include "HAL/FileManagerGeneric.h"
 #include "HAL/Platform.h"
 #include "HAL/Runnable.h"
 #include "Templates/UniquePtr.h"
@@ -73,11 +74,13 @@ private:
 /**
  * Creates a stream to directly consume a trace stream from the tracing application. Sets up
  * a listening socket and stream is not considered ready until a connection is made.
+ * If a valid file writer is provided during construction, the trace data will also be written to disk.
  */
 class FDirectSocketStream : public IInDataStream, public FRunnable
 {
 public:
 	UE_API FDirectSocketStream();
+	UE_API FDirectSocketStream(TUniquePtr<FArchiveFileWriterGeneric>&& InFileWriter);
 	UE_API virtual ~FDirectSocketStream() override;
 
 	/**
@@ -121,6 +124,7 @@ private:
 	TUniquePtr<struct FDirectSocketContext> AsioContext;
 	TUniquePtr<class FTraceDataStream> InternalStream;
 	TUniquePtr<class FRunnableThread> ListeningThread;
+	TUniquePtr<FArchiveFileWriterGeneric> FileWriter;
 	FEvent* ConnectionEvent;
 };
 
