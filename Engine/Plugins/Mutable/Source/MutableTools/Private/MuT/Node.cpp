@@ -82,6 +82,7 @@
 #include "MuT/NodeModifierMeshClipWithMesh.h"
 #include "MuT/NodeModifierMeshClipWithUVMask.h"
 #include "MuT/NodeModifierMeshTransformInMesh.h"
+#include "MuT/NodeModifierMeshTransformWithBone.h"
 #include "MuT/NodeModifierSurfaceEdit.h"
 #include "MuT/NodeMatrix.h"
 #include "MuT/NodeMatrixConstant.h"
@@ -201,6 +202,7 @@ namespace mu
 	FNodeType NodeModifierMeshClipWithMesh::StaticType = FNodeType(Node::EType::ModifierMeshClipWithMesh, NodeModifier::GetStaticType());
 	FNodeType NodeModifierMeshClipWithUVMask::StaticType = FNodeType(Node::EType::ModifierMeshClipWithUVMask, NodeModifier::GetStaticType());
 	FNodeType NodeModifierMeshTransformInMesh::StaticType = FNodeType(Node::EType::ModifierTransformInMesh, NodeModifier::GetStaticType());
+	FNodeType NodeModifierMeshTransformWithBone::StaticType = FNodeType(Node::EType::ModifierTransformWithBone, NodeModifier::GetStaticType());
 	FNodeType NodeModifierSurfaceEdit::StaticType = FNodeType(Node::EType::ModifierSurfaceEdit, NodeSurface::GetStaticType());
 
 	FNodeType NodeMatrix::StaticType = FNodeType(Node::EType::Matrix, Node::GetStaticType());

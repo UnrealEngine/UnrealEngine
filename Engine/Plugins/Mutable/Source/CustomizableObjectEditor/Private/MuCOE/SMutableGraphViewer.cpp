@@ -60,6 +60,7 @@
 #include "MuT/NodeScalarTable.h"
 #include "MuT/NodeObjectNew.h"
 #include "MuT/NodeModifierMeshTransformInMesh.h"
+#include "MuT/NodeModifierMeshTransformWithBone.h"
 #include "Widgets/MutableExpanderArrow.h"
 
 class FExtender;
@@ -196,6 +197,7 @@ static const char* MutableNodeNames[] =
 	"ModifierMeshClipWithUVMask",
 	"ModifierSurfaceEdit",
 	"ModifierTransformInMesh",
+	"ModifierTransformWithBone",
 
 	"ExtensionData",
 	"ExtensionDataConstant",
@@ -610,6 +612,12 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		mu::NodeModifierMeshTransformInMesh* ModifierMeshTransformInMeshVar = StaticCast<mu::NodeModifierMeshTransformInMesh*>(ParentNode);
 		AddChildFunc(ModifierMeshTransformInMeshVar->BoundingMesh.get(), FString::Printf(TEXT("BOUNDING MESH")));
 		AddChildFunc(ModifierMeshTransformInMeshVar->MatrixNode.get(), FString::Printf(TEXT("MESH TRANSFORM")));
+	}
+
+	else if (ParentNode->GetType() == mu::NodeModifierMeshTransformWithBone::GetStaticType())
+	{
+		mu::NodeModifierMeshTransformWithBone* ModifierMeshTransformWithBoneVar = StaticCast<mu::NodeModifierMeshTransformWithBone*>(ParentNode);
+		AddChildFunc(ModifierMeshTransformWithBoneVar->MatrixNode.get(), FString::Printf(TEXT("MESH TRANSFORM")));
 	}
 
 	else if (ParentNode->GetType() == mu::NodeImageSwitch::GetStaticType())

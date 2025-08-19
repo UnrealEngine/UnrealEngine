@@ -285,6 +285,9 @@ namespace mu
     	//! Transform with a 4x4 matrix the geometry channels of a mesh that are bounded by another mesh
     	ME_TRANSFORMWITHMESH,
 
+		//! Transform with a 4x4 matrix the geometry channels of a mesh that are skinned to a bone or hierarchy
+		ME_TRANSFORMWITHBONE,
+
         //-----------------------------------------------------------------------------------------
         // Instance operations
         //-----------------------------------------------------------------------------------------
@@ -972,6 +975,14 @@ namespace mu
     		ADDRESS boundingMesh;
     		ADDRESS matrix;
     	};
+
+		struct MeshTransformWithBoneArgs
+		{
+			ADDRESS SourceMesh;
+			ADDRESS Matrix;
+			uint32 BoneId;
+			float ThresholdFactor;
+		};
 
 		struct MeshOptimizeSkinningArgs
 		{

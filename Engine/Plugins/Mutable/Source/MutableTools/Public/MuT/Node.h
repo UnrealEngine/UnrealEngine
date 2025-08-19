@@ -144,6 +144,7 @@ namespace mu
 			ModifierMeshClipWithUVMask,
 			ModifierSurfaceEdit,
 			ModifierTransformInMesh,
+			ModifierTransformWithBone,
 
 			ExtensionData,
 			ExtensionDataConstant,

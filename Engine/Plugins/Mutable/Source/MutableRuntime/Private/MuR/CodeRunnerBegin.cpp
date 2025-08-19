@@ -1981,6 +1981,15 @@ namespace mu
 					StoreNone(Item);
 					break;
 				}
+
+			case EOpType::ME_TRANSFORMWITHBONE:
+				{
+					OP::MeshTransformWithBoneArgs Args = Program.GetOpArgs<OP::MeshTransformWithBoneArgs>(Item.At);
+					PushOp(FScheduledOpInline(Args.SourceMesh, Item));
+
+					StoreNone(Item);
+					break;
+				}
 			
 			case EOpType::IM_REFERENCE:
 				{

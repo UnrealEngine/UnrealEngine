@@ -15,6 +15,7 @@
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMacro.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/MutableUtils.h"
+#include "MuCOE/Nodes/CONodeModifierTransformWithBone.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierClipDeform.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierClipMorph.h"
@@ -39,6 +40,7 @@
 #include "MuT/NodeModifierMeshClipMorphPlane.h"
 #include "MuT/NodeModifierMeshClipWithUVMask.h"
 #include "MuT/NodeModifierMeshTransformInMesh.h"
+#include "MuT/NodeModifierMeshTransformWithBone.h"
 #include "MuT/NodeModifierSurfaceEdit.h"
 #include "MuT/NodeMeshConstant.h"
 #include "MuT/NodeMeshFragment.h"
@@ -641,6 +643,25 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 		TransformNode->RequiredTags = TypedNodeTransformMesh->GetNodeRequiredTags(&GenerationContext.MacroNodesStack);
 
 		GenerationContext.MeshGenerationFlags.Pop();
+	}
+
+	else if (const UCONodeModifierTransformWithBone* TypedNodeTransformWithBone = Cast<UCONodeModifierTransformWithBone>(Node))
+	{
+		bCacheNode = false;
+
+		mu::Ptr<mu::NodeModifierMeshTransformWithBone> TransformNode = new mu::NodeModifierMeshTransformWithBone();
+		Result = TransformNode;
+
+		TransformNode->BoneName = GenerationContext.CompilationContext->GetBoneUnique(*TypedNodeTransformWithBone->BoneName);
+		TransformNode->ThresholdFactor = TypedNodeTransformWithBone->ThresholdFactor;
+
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeTransformWithBone->GetTransformPin()))
+		{
+			TransformNode->MatrixNode = GenerateMutableSourceTransform(ConnectedPin, GenerationContext);
+		}
+
+		TransformNode->MultipleTagsPolicy = TypedNodeTransformWithBone->MultipleTagPolicy;
+		TransformNode->RequiredTags = TypedNodeTransformWithBone->GetNodeRequiredTags(&GenerationContext.MacroNodesStack);
 	}
 
 	else if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))

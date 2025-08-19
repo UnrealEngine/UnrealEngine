@@ -44,6 +44,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
+#include "MuCOE/Nodes/CONodeModifierTransformWithBone.h"
 #include "MuCOE/SCustomizableObjectEditorAdvancedPreviewSettings.h"
 #include "MuCOE/SCustomizableObjectEditorTagExplorer.h"
 #include "MuCOE/SCustomizableObjectEditorTextureAnalyzer.h"
@@ -920,7 +921,8 @@ void FCustomizableObjectEditor::HideGizmoClipMesh()
 	{
 		const UObject* Node = *NodeIt;
 		if (Node->IsA<UCustomizableObjectNodeModifierClipWithMesh>() ||
-			Node->IsA<UCustomizableObjectNodeModifierTransformInMesh>())
+			Node->IsA<UCustomizableObjectNodeModifierTransformInMesh>() ||
+			Node->IsA<UCONodeModifierTransformWithBone>())
 		{
 			GraphEditor->ClearSelectionSet();
 			break;

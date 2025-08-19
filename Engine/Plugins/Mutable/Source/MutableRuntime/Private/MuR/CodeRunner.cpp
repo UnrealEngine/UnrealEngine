@@ -2,7 +2,6 @@
 
 #include "MuR/CodeRunner.h"
 
-#include "OpMeshTransformWithMesh.h"
 #include "GenericPlatform/GenericPlatformMath.h"
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogCategory.h"
@@ -50,6 +49,8 @@
 #include "MuR/OpMeshRemove.h"
 #include "MuR/OpMeshReshape.h"
 #include "MuR/OpMeshTransform.h"
+#include "MuR/OpMeshTransformWithMesh.h"
+#include "MuR/OpMeshTransformWithBone.h"
 #include "MuR/OpMeshOptimizeSkinning.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
@@ -3372,6 +3373,69 @@ namespace mu
 						StoreMesh(Item, SourceMesh);
 					}
 				}
+				break;
+			}
+
+			default:
+				check(false);
+			}
+			break;
+		}
+
+		case EOpType::ME_TRANSFORMWITHBONE:
+		{
+			OP::MeshTransformWithBoneArgs Args = Program.GetOpArgs<OP::MeshTransformWithBoneArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				if (Args.SourceMesh)
+				{
+					if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
+					{
+						AddOp(FScheduledOp(Item.At, Item, 1),
+							FScheduledOp(Args.SourceMesh, Item));
+					}
+					else
+					{
+						AddOp(FScheduledOp(Item.At, Item, 1),
+							FScheduledOp(Args.SourceMesh, Item),
+							FScheduledOp(Args.Matrix, Item));
+					}
+				}
+				else
+				{
+					StoreMesh(Item, nullptr);
+				}
+				break;
+			}
+			case 1:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(ME_TRANSFORMWITHBONE_1)
+
+					if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
+					{
+						TSharedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(Args.SourceMesh, Item));
+						StoreMesh(Item, SourceMesh);
+					}
+					else
+					{
+						TSharedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(Args.SourceMesh, Item));
+						const FMatrix44f& Transform = LoadMatrix(FCacheAddress(Args.Matrix, Item));
+						const FBoneName BoneName = FBoneName(Args.BoneId);
+
+						if (SourceMesh)
+						{
+							TSharedPtr<FMesh> Result = CloneOrTakeOver(SourceMesh);
+
+							MeshTransformWithBoneInline(Result.Get(), Transform, FBoneName(Args.BoneId), Args.ThresholdFactor);
+							StoreMesh(Item, Result);
+						}
+						else
+						{
+							StoreMesh(Item, SourceMesh);
+						}
+					}
 				break;
 			}
 

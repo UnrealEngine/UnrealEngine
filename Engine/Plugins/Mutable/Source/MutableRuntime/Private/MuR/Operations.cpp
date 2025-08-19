@@ -128,6 +128,7 @@ namespace mu
 		{ EDataType::Mesh,			},	// ME_OPTIMIZESKINNING
 		{ EDataType::Mesh,			},	// ME_ADDMETADATA
 		{ EDataType::Mesh,			},	// ME_TRANSFORMWITHMESH
+		{ EDataType::Mesh,			},	// ME_TRANSFORMWITHBONE
 
 		{ EDataType::Instance,		},	// IN_ADDMESH
 		{ EDataType::Instance,		},	// IN_ADDIMAGE
@@ -793,6 +794,14 @@ namespace mu
         	f(args.matrix);
         	break;
         }
+
+		case EOpType::ME_TRANSFORMWITHBONE:
+		{
+			OP::MeshTransformWithBoneArgs args = program.GetOpArgs<OP::MeshTransformWithBoneArgs>(at);
+			f(args.SourceMesh);
+			f(args.Matrix);
+			break;
+		}
         	
         //-------------------------------------------------------------------------------------
         case EOpType::IN_ADDMESH:

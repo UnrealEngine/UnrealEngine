@@ -15,6 +15,7 @@
 #include "MuT/ASTOpConstantResource.h"
 #include "MuT/ASTOpMeshClipMorphPlane.h"
 #include "MuT/ASTOpMeshTransformWithBoundingMesh.h"
+#include "MuT/ASTOpMeshTransformWithBone.h"
 #include "MuT/ASTOpMeshRemoveMask.h"
 #include "MuT/ASTOpMeshMorph.h"
 #include "MuT/ASTOpMeshAddMetadata.h"
@@ -333,6 +334,14 @@ mu::Ptr<ASTOp> Sink_MeshFormatAST::Visit(const mu::Ptr<ASTOp>& at, const ASTOpMe
 		// Don't transform the bounding mesh: it should be optimized with a different specific format elsewhere (TODO).
 		// NewOp->boundingMesh = Visit(NewOp->boundingMesh.child(), currentFormatOp);
 
+		newAt = NewOp;
+		break;
+	}
+
+	case EOpType::ME_TRANSFORMWITHBONE:
+	{
+		Ptr<ASTOpMeshTransformWithBone> NewOp = mu::Clone<ASTOpMeshTransformWithBone>(at);
+		NewOp->SourceMesh = Visit(NewOp->SourceMesh.child(), currentFormatOp);
 		newAt = NewOp;
 		break;
 	}

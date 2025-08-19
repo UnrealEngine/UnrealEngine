@@ -2,7 +2,6 @@
 
 #include "MuT/CodeGenerator.h"
 
-#include "ASTOpMeshTransformWithBoundingMesh.h"
 #include "Containers/Array.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
@@ -45,6 +44,8 @@
 #include "MuT/ASTOpMeshApplyLayout.h"
 #include "MuT/ASTOpMeshMerge.h"
 #include "MuT/ASTOpMeshMaskDiff.h"
+#include "MuT/ASTOpMeshTransformWithBoundingMesh.h"
+#include "MuT/ASTOpMeshTransformWithBone.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/ASTOpLayoutRemoveBlocks.h"
 #include "MuT/ASTOpLayoutFromMesh.h"
@@ -80,6 +81,7 @@
 #include "MuT/NodeModifierMeshClipWithMesh.h"
 #include "MuT/NodeModifierMeshClipWithUVMask.h"
 #include "MuT/NodeModifierMeshTransformInMesh.h"
+#include "MuT/NodeModifierMeshTransformWithBone.h"
 #include "MuT/NodeModifierSurfaceEdit.h"
 #include "MuT/NodeObject.h"
 #include "MuT/NodeObjectNew.h"
@@ -2925,7 +2927,7 @@ namespace mu
 					BoundingMeshDynamicOptions.bLayouts = false;
 					FMeshTask BoundingMeshTask = GenerateMesh(ClipStaticOptions, UE::Tasks::MakeCompletedTask<FMeshGenerationDynamicOptions>(BoundingMeshDynamicOptions), TypedTransformNode->BoundingMesh);
 
-					LastMeshTask = UE::Tasks::Launch(TEXT("MutableMeshMergeModifier"),
+					LastMeshTask = UE::Tasks::Launch(TEXT("MutableMeshTransformWithBoundingMeshModifier"),
 						[BoundingMeshTask, LastMeshTask, Modifier, MatrixOp, ErrorLog = ErrorLog, ErrorContext]() mutable
 						{
 							FMeshGenerationResult BoundingResults = BoundingMeshTask.GetResult();
@@ -2963,6 +2965,58 @@ namespace mu
 							return LastMeshResults;
 						},
 						UE::Tasks::Prerequisites(BoundingMeshTask, LastMeshTask)
+					);
+				}
+			}
+			else if (Modifier.Node->GetType() == NodeModifierMeshTransformWithBone::GetStaticType())
+			{
+				const NodeModifierMeshTransformWithBone* TypedTransformNode = static_cast<const NodeModifierMeshTransformWithBone*>(Modifier.Node);
+
+				// If a matrix node is not connected, the op won't do anything, so let's not create it at all.
+				if (TypedTransformNode->MatrixNode)
+				{
+					if (!TypedTransformNode->MatrixNode)
+					{
+						ErrorLog->Add("Matrix have not been generated", ELMT_ERROR, ErrorContext);
+						continue;
+					}
+
+					// Transform matrix.
+					Ptr<ASTOp> MatrixOp;
+					FMatrixGenerationResult ChildResult;
+					GenerateMatrix(ChildResult, StaticOptions, TypedTransformNode->MatrixNode);
+					MatrixOp = ChildResult.op;
+
+
+					LastMeshTask = UE::Tasks::Launch(TEXT("MutableMeshTransformWithBoneModifier"),
+						[LastMeshTask, Modifier, MatrixOp, BoneName = TypedTransformNode->BoneName, ThresholdFactor = TypedTransformNode->ThresholdFactor, ErrorLog = ErrorLog, ErrorContext]() mutable
+						{
+							FMeshGenerationResult LastMeshResults = LastMeshTask.GetResult();
+
+							Ptr<ASTOpMeshTransformWithBone> TransformOp = new ASTOpMeshTransformWithBone();
+							TransformOp->SourceMesh = LastMeshResults.MeshOp;
+							TransformOp->Matrix = MatrixOp;
+							TransformOp->BoneName = BoneName;
+							TransformOp->ThresholdFactor = ThresholdFactor;
+
+							// Condition to apply the transform op
+							if (Modifier.FinalCondition)
+							{
+								Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
+								ConditionalOp->type = EOpType::ME_CONDITIONAL;
+								ConditionalOp->no = LastMeshResults.MeshOp;
+								ConditionalOp->yes = TransformOp;
+								ConditionalOp->condition = Modifier.FinalCondition;
+								LastMeshResults.MeshOp = ConditionalOp;
+							}
+							else
+							{
+								LastMeshResults.MeshOp = TransformOp;
+							}
+
+							return LastMeshResults;
+						},
+						UE::Tasks::Prerequisites(LastMeshTask)
 					);
 				}
 			}
