@@ -459,7 +459,7 @@ namespace Jupiter.Implementation
 							await stream.CopyToAsync(ms, cancellationToken);
 							ms.Position = 0;
 
-							await utility.UploadAsync(stream, _bucketName, path, cancellationToken);
+							await utility.UploadAsync(ms, _bucketName, path, cancellationToken);
 						}
 
 						break;
