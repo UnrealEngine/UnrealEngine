@@ -1275,6 +1275,17 @@ FBox UKismetMathLibrary::MakeBoxWithOrigin(const FVector& Origin, const FVector&
 	return FBox::BuildAABB(Origin, Extent);
 }
 
+FOrientedBox UKismetMathLibrary::MakeOrientedBox(FVector Origin, FRotator Orientation, FVector Extent)
+{
+	FOrientedBox ToRet;
+	ToRet.Center = Origin;
+	GetAxes(Orientation, ToRet.AxisX, ToRet.AxisY, ToRet.AxisZ);
+	ToRet.ExtentX = Extent.X;
+	ToRet.ExtentY = Extent.Y;
+	ToRet.ExtentZ = Extent.Z;
+	return ToRet;
+}
+
 bool UKismetMathLibrary::Box_IsInside(const FBox& InnerTest, const FBox& OuterTest)
 {
 	return OuterTest.IsInside(InnerTest);

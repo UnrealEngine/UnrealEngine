@@ -3705,6 +3705,17 @@ class UKismetMathLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintPure, Category="Math|Box", meta=(Keywords="construct build"))
 	static ENGINE_API FBox MakeBoxWithOrigin(const FVector& Origin, const FVector& Extent);
 
+	/** 
+	 * Makes an FOrientedBox from Center, Orientation and Extent 
+	 * 
+	 * @param Origin The center of the box
+	 * @param Orientation The rotation of the box
+	 * @param Extent The half-size of the box
+	 * @return A new oriented bounding box
+	 */
+	UFUNCTION(BlueprintPure, Category = "Math|OrientedBox", meta = (Keywords = "construct build", NativeMakeFunc))
+	static ENGINE_API FOrientedBox MakeOrientedBox(FVector Origin, FRotator Orientation, FVector Extent);
+
 	/**
 	 * Returns true if the InnerTest Box is is completely inside of the OuterTest Box
 	 * 
