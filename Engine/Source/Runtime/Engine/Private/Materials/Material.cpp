@@ -3535,10 +3535,12 @@ bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdat
 	}
 	else if (bRequestedByUser && EditorOnly->FrontMaterial.IsConnected())
 	{
+		RebuildShadingModelField();
 		return false; // We do not convert if the front material pin has is already connected.
 	}
 	else if(Substrate::IsHiddenMaterialAssetConversionEnabled() && !bRequestedByUser)
 	{
+		RebuildShadingModelField();
 		return false; // This is to work with ShouldAllowSubstrateReset. So that a material authored with IsHiddenMaterialAssetConversionEnabled using the root node inputs can then be converted to substrate.
 	}
 
