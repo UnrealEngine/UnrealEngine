@@ -173,7 +173,7 @@ void FModelingToolsBrushSizeCustomization::CustomizeHeader(TSharedRef<IPropertyH
 						.AutoWidth()
 						[
 							SNew(SImage)
-							.Image(FModelingToolsEditorModeStyle::Get()->GetBrush("BrushIcons.PressureSensitivity"))
+							.Image(FModelingToolsEditorModeStyle::Get()->GetBrush("BrushIcons.PressureSensitivity.Small"))
 						]
 					]
 			]

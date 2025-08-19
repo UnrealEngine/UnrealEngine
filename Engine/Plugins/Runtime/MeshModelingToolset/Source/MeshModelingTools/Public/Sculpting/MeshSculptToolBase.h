@@ -297,9 +297,13 @@ protected:
 	/** Returns true if BrushSize Pressure Sensitivity is both supported by the tool and currently enabled. */
 	UE_API bool GetBrushSizePressureSensitivityEnabled() const;
 
+public:
 	/** Returns true if Pressure Sensitivity for Brush Strength is both supported by the tool and currently enabled. */
 	UE_API bool GetBrushStrengthPressureEnabled();
+	/** Sets the Pressure Sensitivity for Brush Strength to be enabled/disabled */
+	UE_API void SetBrushStrengthPressureEnabled(const bool bEnabled);
 
+protected:
 	/**
 	 * Subclass must implement this and return relevant rendering component
 	 */

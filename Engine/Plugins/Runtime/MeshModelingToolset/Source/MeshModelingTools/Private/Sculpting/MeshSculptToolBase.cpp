@@ -874,6 +874,15 @@ bool UMeshSculptToolBase::GetBrushStrengthPressureEnabled()
 	return false;
 }
 
+void UMeshSculptToolBase::SetBrushStrengthPressureEnabled(const bool bEnabled)
+{
+	TUniquePtr<FMeshSculptBrushOp>& BrushOp = GetActiveBrushOp();
+	if (BrushOp->PropertySet.IsValid())
+	{
+		BrushOp->PropertySet->bIsStrengthPressureEnabled = bEnabled;
+	}
+}
+
 void UMeshSculptToolBase::UpdateBrushFrameWorld(const FVector3d& NewPosition, const FVector3d& NewNormal)
 {
 	FFrame3d PrevBrushFrameWorld = LastBrushFrameWorld;

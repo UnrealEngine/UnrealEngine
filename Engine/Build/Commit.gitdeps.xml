@@ -104064,7 +104064,7 @@
     <File Name="Engine/Plugins/Editor/ModelingToolsEditorMode/Content/Icons/PolyEdit_40x.png" Hash="98923e70568a3cd25ba958c4ec9e599ad3505a01" />
     <File Name="Engine/Plugins/Editor/ModelingToolsEditorMode/Content/Icons/PolyGroups_40x.png" Hash="7b61efb2ec32e335b74206aae09f074ec31c0f2c" />
     <File Name="Engine/Plugins/Editor/ModelingToolsEditorMode/Content/Icons/PolyPath_40x.png" Hash="eaf2fa4ad0785c1329eec3651c75cdcc3aa8e0cf" />
-    <File Name="Engine/Plugins/Editor/ModelingToolsEditorMode/Content/Icons/PressureSensitivity.svg" Hash="0e1d157d9f7f3ab03ef9d3a54909a2d55f42e4bc" />
+    <File Name="Engine/Plugins/Editor/ModelingToolsEditorMode/Content/Icons/PressureSensitivity.svg" Hash="0436e9b035656114e8de3b729851489cf32334bb" />
     <File Name="Engine/Plugins/Editor/ModelingToolsEditorMode/Content/Icons/Primitive_40x.png" Hash="bbb12cf257bce70c4340288c76558ae993158740" />
     <File Name="Engine/Plugins/Editor/ModelingToolsEditorMode/Content/Icons/PushPull.svg" Hash="71b02c10d0e622f4832714cb6a7d5123b90b2335" />
     <File Name="Engine/Plugins/Editor/ModelingToolsEditorMode/Content/Icons/Remesh_40x.png" Hash="51fd9d8e485ccf9073ffd2dbc5668852f23e1e0a" />
@@ -147441,6 +147441,7 @@
     <Blob Hash="04341505e6fa513b4cf5165b18e5c27a55a97a21" Size="326432" PackHash="85ab7d1e5e25a9c9bcf827d25c579862e2a5a253" PackOffset="8" />
     <Blob Hash="0436847937a0f315dd943c22f3e27b5efc420a7d" Size="1499" PackHash="2db6c4759939b93a188eafb43cc5fe8e3b423ab4" PackOffset="2026066" />
     <Blob Hash="04369bf6dc2ec137fd66f2c3f06f4c47f5d0097d" Size="49" PackHash="015adc64cfbaecfa357cacd8ba80b70de10c7ed9" PackOffset="1371349" />
+    <Blob Hash="0436e9b035656114e8de3b729851489cf32334bb" Size="1312" PackHash="0f49f7cfca3e74f53c1ad4ca4d586917dad944c9" PackOffset="8" />
     <Blob Hash="0438eafd96379a4c0325144509cf0a95a9a2f015" Size="71944" PackHash="3f04aa8e26c84e7c13ffbbc3b01f36f5cede1e7a" PackOffset="1485648" />
     <Blob Hash="0439a45b17e2659807c46f08db84312e32ed47ca" Size="899" PackHash="320c337fca2202b33d589de8cc832ad77bf826eb" PackOffset="798419" />
     <Blob Hash="043ad75ead88497e8ff0d351c284f7ee3bd3a4a0" Size="1537738" PackHash="3f6348f3e5592c45a3ec73f246143369ac65703c" PackOffset="245522" />
@@ -227159,6 +227160,7 @@
     <Pack Hash="0f3ad042f5a9371012a81c3173afc5a052a7db7f" Size="1683096" CompressedSize="477649" RemotePath="UnrealEngine-38305390" />
     <Pack Hash="0f3b0d53cb04138f581c9ffec349c88f5b7bdcb7" Size="105104011" CompressedSize="28825447" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="0f4074818f94b3b8e6061421a02db5abff16970a" Size="262451" CompressedSize="39681" RemotePath="UnrealEngine-37646141" />
+    <Pack Hash="0f49f7cfca3e74f53c1ad4ca4d586917dad944c9" Size="1320" CompressedSize="654" RemotePath="UnrealEngine-45008524" />
     <Pack Hash="0f4d411f14c4a394347e4274d30c54a8e7f3bf61" Size="7038462" CompressedSize="1534832" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="0f4e8c199074121f1df618c5e1de7dfb76039cbe" Size="2476263" CompressedSize="2461937" RemotePath="UnrealEngine-42458359" />
     <Pack Hash="0f59716ee44ff29ea63ab44a2d0565e6d79898a5" Size="53356414" CompressedSize="8851492" RemotePath="UnrealEngine-44973396" />
