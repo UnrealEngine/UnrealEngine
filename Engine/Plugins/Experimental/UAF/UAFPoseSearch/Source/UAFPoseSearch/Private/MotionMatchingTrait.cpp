@@ -658,7 +658,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		Collector.AddReferencedObject(SearchResult.SelectedAnim);
 		Collector.AddReferencedObject(SearchResult.SelectedDatabase);
-		Collector.AddReferencedObject(SearchResult.SelectedDatabase);
 
 		for (TObjectPtr<const UObject>& AnimContexts : SearchResult.AnimContexts)
 		{
