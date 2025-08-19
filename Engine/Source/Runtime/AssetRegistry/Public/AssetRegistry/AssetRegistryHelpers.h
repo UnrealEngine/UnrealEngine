@@ -198,7 +198,8 @@ public:
 	 * @param	bInRecursivePaths If we should scan recursively or not.
 	 * @param	bInIncludeOnlyOnDiskAsset If we should only include on disk assets.
 	 * @param	bInExactOuter If we should only return assets directly outered to the provided outer.
+	 * @param	bScanPaths Scan the AssetRegistry for each path passed in
 	 */
-	 static ASSETREGISTRY_API TArray<FAssetData> GetAssetsWithOuterForPaths(const TArray<FName>& InPackagePaths, FName InOuterPath, bool bInRecursivePaths = false, bool bInIncludeOnlyOnDiskAsset = false, bool bInExactOuter = true);
+	 static ASSETREGISTRY_API TArray<FAssetData> GetAssetsWithOuterForPaths(const TArray<FName>& InPackagePaths, FName InOuterPath, bool bInRecursivePaths = false, bool bInIncludeOnlyOnDiskAsset = false, bool bInExactOuter = true, bool bScanPaths = true);
 #endif
 };

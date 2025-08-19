@@ -417,7 +417,7 @@ void UAssetRegistryHelpers::FixupRedirectedAssetPath(FName& InOutAssetPath)
 }
 
 #if WITH_EDITOR
-TArray<FAssetData> UAssetRegistryHelpers::GetAssetsWithOuterForPaths(const TArray<FName>& InPackagePaths, FName InOuterPath, bool bInRecursivePaths, bool bInIncludeOnlyOnDiskAssets, bool bInExactOuter)
+TArray<FAssetData> UAssetRegistryHelpers::GetAssetsWithOuterForPaths(const TArray<FName>& InPackagePaths, FName InOuterPath, bool bInRecursivePaths, bool bInIncludeOnlyOnDiskAssets, bool bInExactOuter, bool bScanPaths)
 {
 	FARFilter Filter;
 	Filter.PackagePaths = InPackagePaths;
@@ -430,7 +430,10 @@ TArray<FAssetData> UAssetRegistryHelpers::GetAssetsWithOuterForPaths(const TArra
 
 	TArray<FAssetData> Assets;
 	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-	AssetRegistry.ScanSynchronous(PathsToScan, TArray<FString>());
+	if (bScanPaths)
+	{
+		AssetRegistry.ScanSynchronous(PathsToScan, TArray<FString>());
+	}
 	AssetRegistry.GetAssets(Filter, Assets);
 
 	Assets.SetNum(
