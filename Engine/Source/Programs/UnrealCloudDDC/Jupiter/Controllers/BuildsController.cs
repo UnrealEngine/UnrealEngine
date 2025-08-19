@@ -294,14 +294,15 @@ namespace Jupiter.Controllers
 			}
 
 			// inject the build parts into the object
+			// we know the object fields will all have the same type so make it a uniform object to please compact binary validation
+			newObjectWriter.BeginUniformObject("parts", CbFieldType.ObjectId | CbFieldType.HasFieldName);
 			await foreach ((string partName, CbObjectId partId) in _buildStore.GetBuildPartsAsync(ns, bucket, buildId))
 			{
-				newObjectWriter.BeginObject("parts");
-				newObjectWriter.WriteObjectId(partName, partId);
-				newObjectWriter.EndObject();
-			}
 
-			newObjectWriter.EndObject();
+				newObjectWriter.WriteObjectId(partName, partId);
+			}
+			newObjectWriter.EndObject(); // parts
+			newObjectWriter.EndObject(); // root
 			CbObject newObject = newObjectWriter.ToObject();
 			
 			string responseType = _formatResolver.GetResponseType(Request, format, CustomMediaTypeNames.UnrealCompactBinary);
