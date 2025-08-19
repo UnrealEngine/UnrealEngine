@@ -3120,10 +3120,6 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 					{
 						Dependencies.Add(OldArchetypeInfo.ArchetypeTemplate);
 					}
-					else
-					{
-						UE_LOG(LogBlueprint, Warning, TEXT("Expecting the template object (%s) of archetype (%s) to already be in the list of archetypes"), *GetFullNameSafe(OldArchetypeInfo.ArchetypeTemplate), *GetFullNameSafe(OldArchetypeInfo.Archetype));
-					}
 				}
 
 				return Dependencies;
