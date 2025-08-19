@@ -381,26 +381,11 @@ public:
 	/** Serializable retarget sources for this skeleton **/
 	TMap< FName, FReferencePose > AnimRetargetSources;
 
-	// DEPRECATED - no longer used
+	UE_DEPRECATED(5.7, "AnimCurveUID is deprecated and no longer used.")
 	typedef SmartName::UID_Type AnimCurveUID;
-
-	UE_DEPRECATED(5.3, "AnimCurveMappingName is no longer used.")
-	static ENGINE_API const FName AnimCurveMappingName;
-
-	UE_DEPRECATED(5.3, "AnimTrackCurveMappingName is no longer used.")
-	static ENGINE_API const FName AnimTrackCurveMappingName;
 
 	ENGINE_API FCurveMetaData* GetCurveMetaData(FName CurveName);
 	ENGINE_API const FCurveMetaData* GetCurveMetaData(FName CurveName) const;
-
-	UE_DEPRECATED(5.3, "Please use GetCurveMetaData with an FName.")
-	ENGINE_API const FCurveMetaData* GetCurveMetaData(const SmartName::UID_Type CurveUID) const;
-
-	UE_DEPRECATED(5.3, "Please use GetCurveMetaData with an FName.")
-	ENGINE_API FCurveMetaData* GetCurveMetaData(const FSmartName& CurveName);
-	
-	UE_DEPRECATED(5.3, "Please use GetCurveMetaData with an FName.")
-	ENGINE_API const FCurveMetaData* GetCurveMetaData(const FSmartName& CurveName) const;
 
 	/**
 	 * Iterate over all curve metadata entries, calling InFunction on each
@@ -496,9 +481,6 @@ public:
 	// return version of AnimCurveUidVersion
 	uint16 GetAnimCurveUidVersion() const;
 
-	UE_DEPRECATED(5.3, "This function is no longer used")
-	const TArray<uint16>& GetDefaultCurveUIDList() const;
-
 	const TArray<TSoftObjectPtr<USkeleton>>& GetCompatibleSkeletons() const { return CompatibleSkeletons; }
 
 	UE_DEPRECATED(5.2, "Please use UE::Anim::FSkeletonRemappingRegistry::GetRemapping.")
@@ -522,16 +504,9 @@ public:
 #endif
 
 protected:
-	// DEPRECATED - moved to CurveMetaData
+	UE_DEPRECATED(5.7, "SmartNames in Skeleton have been deprecated, use CurveMetaData instead.")
 	UPROPERTY()
 	FSmartNameContainer SmartNames_DEPRECATED;
-
-	// Cached ptr to the persistent AnimCurveMapping
-	UE_DEPRECATED(5.3, "AnimCurveMapping is no longer used")
-	static FSmartNameMapping* AnimCurveMapping;
-
-	UE_DEPRECATED(5.3, "DefaultCurveUIDList is no longer used")
-	static TArray<uint16> DefaultCurveUIDList;
 
 	//Cached marker sync marker names (stripped for non editor)
 	TArray<FName> ExistingMarkerNames;
@@ -596,38 +571,6 @@ public:
 	ENGINE_API void RemoveSlotName(const FName& InSlotName);
 	ENGINE_API void RemoveSlotGroup(const FName& InSlotName);
 	ENGINE_API void RenameSlotName(const FName& OldName, const FName& NewName);
-
-#if WITH_EDITOR
-	UE_DEPRECATED(5.3, "Please use AddCurveMetaData.")
-	bool AddSmartNameAndModify(FName ContainerName, FName NewDisplayName, FSmartName& NewName) { return false; }
-
-	UE_DEPRECATED(5.3, "Please use RenameCurveMetaData.")
-	bool RenameSmartnameAndModify(FName ContainerName, SmartName::UID_Type Uid, FName NewName) { return false; }
-	
-	UE_DEPRECATED(5.3, "Please use RemoveCurveMetaData.")
-	void RemoveSmartnameAndModify(FName ContainerName, SmartName::UID_Type Uid) {}
-
-	UE_DEPRECATED(5.3, "Please use RemoveCurveMetaData.")
-	void RemoveSmartnamesAndModify(FName ContainerName, const TArray<FName>& Names) {}
-#endif// WITH_EDITOR
-
-	UE_DEPRECATED(5.3, "This function is no longer used")
-	SmartName::UID_Type GetUIDByName(const FName& ContainerName, const FName& Name) const { return 0; }
-
-	UE_DEPRECATED(5.3, "This function is no longer used")
-	bool GetSmartNameByUID(const FName& ContainerName, SmartName::UID_Type UID, FSmartName& OutSmartName) const { return false; }
-	
-	UE_DEPRECATED(5.3, "This function is no longer used")
-	bool GetSmartNameByName(const FName& ContainerName, const FName& InName, FSmartName& OutSmartName) const { return false; }
-
-	UE_DEPRECATED(5.3, "This function is no longer used")
-	const FSmartNameMapping* GetSmartNameContainer(const FName& ContainerName) const { return nullptr; }
-
-	UE_DEPRECATED(5.3, "This function is no longer used")
-	void VerifySmartName(const FName&  ContainerName, FSmartName& InOutSmartName) {}
-	
-	UE_DEPRECATED(5.3, "This function is no longer used")
-	void VerifySmartNames(const FName&  ContainerName, TArray<FSmartName>& InOutSmartNames) {}
 
 #if WITH_EDITORONLY_DATA
 private:
@@ -807,9 +750,6 @@ public:
 	ENGINE_API bool IsCompatibleSkeletonByAssetString(const FString& SkeletonAssetString) const;
 
 	DECLARE_EVENT(USkeleton, FSmartNamesChangedEvent);
-
-	UE_DEPRECATED(5.3, "This member is no longer used. Delegate registration for skeleton metadata can be handled via UAnimCurveMetaData.")
-	FSmartNamesChangedEvent OnSmartNamesChangedEvent;
 
 #if WITH_EDITORONLY_DATA
 	/**

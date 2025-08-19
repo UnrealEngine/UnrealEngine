@@ -103,9 +103,6 @@ struct FPoseDriverTarget
 	UPROPERTY(EditAnywhere, Category = PoseDriver)
 	FName DrivenName;
 
-	UE_DEPRECATED(5.3, "DrivenUID is no longer used")
-	USkeleton::AnimCurveUID DrivenUID = SmartName::MaxUID;
-
 	/** Pose buffer index */
 	int32 PoseCurveIndex;
 

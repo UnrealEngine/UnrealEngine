@@ -37,11 +37,6 @@
 #define LOCTEXT_NAMESPACE "Skeleton"
 #define ROOT_BONE_PARENT	INDEX_NONE
 
-// DEPRECATED - legacy support
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-TArray<uint16> USkeleton::DefaultCurveUIDList;
-FSmartNameMapping* USkeleton::AnimCurveMapping = nullptr;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITOR
 const FName USkeleton::AnimNotifyTag = FName(TEXT("AnimNotifyList"));
@@ -62,10 +57,6 @@ const FString USkeleton::CompatibleSkeletonsTagDelimiter = TEXT(";");
 #if WITH_EDITORONLY_DATA
 FAreAllSkeletonsCompatible USkeleton::AreAllSkeletonsCompatibleDelegate;
 #endif
-
-// Names of smartname containers for skeleton properties
-const FName USkeleton::AnimCurveMappingName = FName(TEXT("AnimationCurves"));
-const FName USkeleton::AnimTrackCurveMappingName = FName(TEXT("AnimationTrackCurves"));
 
 const FName FAnimSlotGroup::DefaultGroupName = FName(TEXT("DefaultGroup"));
 const FName FAnimSlotGroup::DefaultSlotName = FName(TEXT("DefaultSlot"));
@@ -406,6 +397,7 @@ void USkeleton::PostLoad()
 	{
 		// Move curve metadata over to asset user data
 		UAnimCurveMetaData* AnimCurveMetaData = GetOrCreateCurveMetaDataObject();
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		for(const TPair<FName, FSmartNameMapping>& NameMappingPair : SmartNames_DEPRECATED.NameMappings)
 		{
 			for(const TPair<FName, FCurveMetaData>& NameMetaDataPair : NameMappingPair.Value.CurveMetaDataMap)
@@ -413,6 +405,7 @@ void USkeleton::PostLoad()
 				AnimCurveMetaData->CurveMetaData.Add(NameMetaDataPair.Key, NameMetaDataPair.Value);
 			}
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	else
 	{
@@ -1935,21 +1928,6 @@ int32 USkeleton::GetNumCurveMetaData() const
 		return AnimCurveMetaData->GetNumCurveMetaData();
 	}
 	return 0;
-}
-
-const FCurveMetaData* USkeleton::GetCurveMetaData(const SmartName::UID_Type CurveUID) const
-{
-	return nullptr;
-}
-
-FCurveMetaData* USkeleton::GetCurveMetaData(const FSmartName& CurveName)
-{
-	return GetCurveMetaData(CurveName.DisplayName);
-}
-
-const FCurveMetaData* USkeleton::GetCurveMetaData(const FSmartName& CurveName) const
-{
-	return GetCurveMetaData(CurveName.DisplayName);
 }
 
 void USkeleton::AccumulateCurveMetaData(FName CurveName, bool bMaterialSet, bool bMorphtargetSet)
