@@ -175,6 +175,16 @@ void FOnlineSubsystemEOS::ModuleShutdown()
 /** Common method for creating the EOS platform */
 bool FOnlineSubsystemEOS::PlatformCreate()
 {
+	const FEOSSettings& EOSSettings = UEOSSettings::GetSettings();
+
+	if (EOSSettings.bUseNamedPlatformConfig)
+	{
+		EOSPlatformHandle = EOSSDKManager->CreatePlatform(EOSSettings.PlatformConfigName);
+		UE_CLOG_ONLINE(!EOSPlatformHandle.IsValid(), Error, TEXT("FOnlineSubsystemEOS::PlatformCreate() PlatformConfigName=%s failed"),
+			*EOSSettings.PlatformConfigName);
+		return EOSPlatformHandle.IsValid();
+	}
+
 	FEOSArtifactSettings ArtifactSettings;
 	if (!UEOSSettings::GetSelectedArtifactSettings(ArtifactSettings))
 	{
@@ -203,7 +213,6 @@ bool FOnlineSubsystemEOS::PlatformCreate()
 	PlatformOptions.Reserved = nullptr;
 	PlatformOptions.TaskNetworkTimeoutSeconds = nullptr;
 
-	FEOSSettings EOSSettings = UEOSSettings::GetSettings();
 	uint64 OverlayFlags = 0;
 	if (!EOSSettings.bEnableOverlay)
 	{

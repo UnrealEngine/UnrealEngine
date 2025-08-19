@@ -80,6 +80,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FString DefaultArtifactName;
 	FString SteamTokenType;
 	FString NintendoTokenType;
+	FString PlatformConfigName;
 	EOS_ERTCBackgroundMode RTCBackgroundMode;
 	int32 TickBudgetInMilliseconds;
 	int32 TitleStorageReadChunkLength;
@@ -90,6 +91,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool bUseEAS;
 	bool bUseEOSConnect;
 	bool bUseEOSRTC;
+	bool bUseNamedPlatformConfig;
 	UE_DEPRECATED(5.7, "bUseNewLoginFlow is deprecated, the legacy login flow has been removed from UserManagerEOS.")
 	bool bUseNewLoginFlow;
 	TArray<FEOSArtifactSettings> Artifacts;
@@ -115,6 +117,10 @@ public:
 	/** Used when launched from a store other than EGS or when the specified artifact name was not present */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="EOS Settings")
 	FString DefaultArtifactName;
+
+	/** When bUseNamedPlatformConfig is true, specifies the platform config name to use */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="EOS Settings")
+	FString PlatformConfigName;
 
 	/** The preferred background mode to be used by RTC services */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="EOS Settings")
@@ -167,6 +173,14 @@ public:
 	/** Whether real-time chat is initialized when creating the EOS platform */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="EOS Settings", DisplayName="Enable Real-Time chat")
 	bool bUseEOSRTC = true;
+
+	/**
+	 * Set to true to use the IEOSSDKManager "named platform config" mechanism, rather than
+	 * loading a config from OSSEOS ini. Specify the platform config name to use with the
+	 * "PlatformConfigName" setting.
+	 */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="EOS Settings")
+	bool bUseNamedPlatformConfig = false;
 
 	/** Set to true to use new EOS login flow */
 	UE_DEPRECATED(5.7, "bUseNewLoginFlow is deprecated, the legacy login flow has been removed from UserManagerEOS.")

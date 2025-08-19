@@ -179,6 +179,8 @@ const FEOSSettings& UEOSSettings::ManualGetSettings()
 		GConfig->GetString(INI_SECTION, TEXT("CacheDir"), GCachedSettings->CacheDir, GEngineIni);
 		GConfig->GetString(INI_SECTION, TEXT("DefaultArtifactName"), GCachedSettings->DefaultArtifactName, GEngineIni);
 		GConfig->GetString(INI_SECTION, TEXT("SteamTokenType"), GCachedSettings->SteamTokenType, GEngineIni);
+		GConfig->GetString(INI_SECTION, TEXT("NintendoTokenType"), GCachedSettings->NintendoTokenType, GEngineIni);
+		GConfig->GetString(INI_SECTION, TEXT("PlatformConfigName"), GCachedSettings->PlatformConfigName, GEngineIni);
 		GCachedSettings->RTCBackgroundMode = EOS_ERTCBackgroundMode::EOS_RTCBM_KeepRoomsAlive;
 		FString RTCBackgroundModeStr;
 		GConfig->GetString(INI_SECTION, TEXT("RTCBackgroundMode"), RTCBackgroundModeStr, GEngineIni);
@@ -195,6 +197,7 @@ const FEOSSettings& UEOSSettings::ManualGetSettings()
 		GConfig->GetBool(INI_SECTION, TEXT("bUseEAS"), GCachedSettings->bUseEAS, GEngineIni);
 		GConfig->GetBool(INI_SECTION, TEXT("bUseEOSConnect"), GCachedSettings->bUseEOSConnect, GEngineIni);
 		GConfig->GetBool(INI_SECTION, TEXT("bUseEOSRTC"), GCachedSettings->bUseEOSRTC, GEngineIni);
+		GConfig->GetBool(INI_SECTION, TEXT("bUseNamedPlatformConfig"), GCachedSettings->bUseNamedPlatformConfig, GEngineIni);
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		GConfig->GetBool(INI_SECTION, TEXT("bUseNewLoginFlow"), GCachedSettings->bUseNewLoginFlow, GEngineIni);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -213,6 +216,8 @@ FEOSSettings UEOSSettings::ToNative() const
 	Native.CacheDir = CacheDir;
 	Native.DefaultArtifactName = DefaultArtifactName;
 	Native.SteamTokenType = SteamTokenType;
+	Native.NintendoTokenType = NintendoTokenType;
+	Native.PlatformConfigName = PlatformConfigName;
 	Native.RTCBackgroundMode = EOS_ERTCBackgroundMode::EOS_RTCBM_KeepRoomsAlive;
 	if (!RTCBackgroundMode.IsEmpty())
 	{
@@ -227,6 +232,7 @@ FEOSSettings UEOSSettings::ToNative() const
 	Native.bUseEAS = bUseEAS;
 	Native.bUseEOSConnect = bUseEOSConnect;
 	Native.bUseEOSRTC = bUseEOSRTC;
+	Native.bUseNamedPlatformConfig = bUseNamedPlatformConfig;
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Native.bUseNewLoginFlow = bUseNewLoginFlow;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
