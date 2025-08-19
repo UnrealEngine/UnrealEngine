@@ -379,14 +379,17 @@ void FNetworkModularVehicleInputs::DecayData(float DecayAmount)
 
 uint64 FNetworkModularVehicleStateNetTokenData::GetUniqueKey() const
 {
-	uint64 HashOfHashes = CityHash64((const char*)Hashes.GetData(),sizeof(uint32)*Hashes.Num());
-	uint64 HashOfIndexes = CityHash64((const char*)Indexes.GetData(),sizeof(int32)*Indexes.Num());
-	uint64 HashOfShouldSerialize = CityHash64((const char*)ModuleShouldSerialize.GetData(),sizeof(bool)*ModuleShouldSerialize.Num());
-	return HashOfHashes ^ HashOfIndexes ^ HashOfShouldSerialize;
+	uint64 HashOfHashes = GetTypeHash(Hashes);
+	uint64 HashOfIndexes = GetTypeHash(Indexes);
+	uint64 HashOfShouldSerialize = GetTypeHash(ModuleShouldSerialize);
+	return (HashOfHashes<<32) ^ HashOfIndexes ^ HashOfShouldSerialize;
 }
 
 void FNetworkModularVehicleStateNetTokenData::Init(const Chaos::FModuleNetDataArray& ModuleData)
 {
+	Hashes.Reset(ModuleData.Num());
+	Indexes.Reset(ModuleData.Num());
+	ModuleShouldSerialize.Reset(ModuleData.Num());
 	for (int32 Idx = 0; Idx < ModuleData.Num(); Idx++)
 	{
 		uint32 Hash = Chaos::FModuleFactoryRegister::GetModuleHash(ModuleData[Idx]->GetSimType());

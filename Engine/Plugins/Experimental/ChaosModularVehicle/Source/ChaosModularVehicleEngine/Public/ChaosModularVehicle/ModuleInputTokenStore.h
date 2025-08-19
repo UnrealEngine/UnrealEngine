@@ -21,13 +21,15 @@ struct FModuleInputNetTokenData
 	
 	uint64 GetUniqueKey() const
 	{
-		uint64 HashOfTypes = CityHash64((const char*)Types.GetData(),sizeof(uint8)*Types.Num());
-		uint64 HashOfDecayValues = CityHash64((const char*)DecayValues.GetData(),sizeof(bool)*DecayValues.Num());
-		return HashOfTypes ^ HashOfDecayValues;
+		uint64 HashOfTypes = GetTypeHash(Types);
+		uint64 HashOfDecayValues = GetTypeHash(DecayValues);
+		return (HashOfTypes<<32) ^ HashOfDecayValues;
 	}
 
 	void Init(const TArray<FModuleInputValue>& ModuleInputs)
 	{
+		Types.Reset(ModuleInputs.Num());
+		DecayValues.Reset(ModuleInputs.Num());
 		for (int32 Idx = 0; Idx < ModuleInputs.Num(); Idx++)
 		{
 			Types.Add(static_cast<uint8>(ModuleInputs[Idx].GetValueType()));
