@@ -30,6 +30,9 @@
 #include "EngineUtils.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
+#include "LevelEditorViewport.h"
+#include "UnrealEdGlobals.h"
+#include "Editor/UnrealEdEngine.h"
 #include "Math/UnrealMathUtility.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
@@ -387,6 +390,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	
 	SelectionState = NewObject<USplineComponentVisualizerSelectionState>(GetTransientPackage(), TEXT("SelectionState"), RF_Transactional);
+
+	IModularFeatures::Get().RegisterModularFeature(ISplineDetailsProvider::GetModularFeatureName(), this);
 }
 
 void FSplineComponentVisualizer::OnRegister()
@@ -632,6 +637,7 @@ bool FSplineComponentVisualizer::ShouldShowForSelectedSubcomponents(const UActor
 
 FSplineComponentVisualizer::~FSplineComponentVisualizer()
 {
+	IModularFeatures::Get().UnregisterModularFeature(ISplineDetailsProvider::GetModularFeatureName(), this);
 	FSplineComponentVisualizerCommands::Unregister();
 }
 
@@ -3533,6 +3539,11 @@ bool FSplineComponentVisualizer::HandleSelectFirstLastSplinePoint(USplineCompone
 	return bResetEditedSplineComponent;
 }
 
+void FSplineComponentVisualizer::HandleSelectPrevNextSplinePoint(bool bNext, bool bAddToSelection)
+{
+	OnSelectPrevNextSplinePoint(bNext, bAddToSelection);
+}
+
 bool FSplineComponentVisualizer::HandleSelectAllSplinePoints(USplineComponent* InSplineComponent)
 {
 	const FScopedTransaction Transaction(LOCTEXT("SelectAllSplinePoints", "Select All Spline Points"));
@@ -4254,5 +4265,35 @@ void FSplineComponentVisualizer::OnDeselectedInEditor(TObjectPtr<USplineComponen
 	EndEditing();
 }
 
+
+bool FSplineComponentVisualizer::ShouldUseForSpline(const USplineComponent* SplineComponent) const
+{
+	if (!GetEditedSplineComponent())
+	{
+		return false;
+	}
+	
+	// This implementation should be used when the classic visualizer is enabled for this spline
+	return (GetEditedSplineComponent() == SplineComponent || GetEditedSplineComponent()->GetArchetype() == SplineComponent)
+		&& SplineComponentVisualizerLocals::IsEnabledForSpline(SplineComponent);
+}
+
+bool FSplineComponentVisualizer::IsEnabledForSpline(const USplineComponent* InSplineComponent) const
+{
+	auto ModularFeatureName = ISplineComponentVisualizerSuppressor::GetModularFeatureName();
+
+	if (IModularFeatures::Get().IsModularFeatureAvailable(ModularFeatureName))
+	{
+		return !IModularFeatures::Get().GetModularFeature<ISplineComponentVisualizerSuppressor>(ModularFeatureName).ShouldSuppress(InSplineComponent);
+	}
+	
+	return true;
+}
+
+void FSplineComponentVisualizer::ActivateVisualization()
+{
+	TSharedPtr<FComponentVisualizer> ComponentVis = StaticCastSharedPtr<FComponentVisualizer>(SharedThis(this).ToSharedPtr());
+	GUnrealEd->ComponentVisManager.SetActiveComponentVis(GCurrentLevelEditingViewportClient, ComponentVis);
+}
 
 #undef LOCTEXT_NAMESPACE

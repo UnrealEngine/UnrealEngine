@@ -21,6 +21,7 @@
 #include "Math/UnrealMathSSE.h"
 #include "Math/Vector.h"
 #include "Misc/AssertionMacros.h"
+#include "SplineDetailsProvider.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/GCObject.h"
 #include "UObject/Object.h"
@@ -258,6 +259,9 @@ enum class ESplineComponentSnapMode
 
 /** SplineComponent visualizer/edit functionality */
 class FSplineComponentVisualizer : public FComponentVisualizer, public FGCObject
+PRAGMA_DISABLE_INTERNAL_WARNINGS
+	, public ISplineDetailsProvider
+PRAGMA_DISABLE_INTERNAL_WARNINGS
 {
 public:
 	UE_API FSplineComponentVisualizer();
@@ -297,21 +301,23 @@ public:
 	UE_API virtual void GenerateContextMenuSections(FMenuBuilder& InMenuBuilder) const;
 
 	/** Get the spline component we are currently editing */
-	UE_API USplineComponent* GetEditedSplineComponent() const;
+	UE_API virtual USplineComponent* GetEditedSplineComponent() const override;
 
-	const TSet<int32>& GetSelectedKeys() const { check(SelectionState); return SelectionState->GetSelectedKeys(); }
+	const virtual TSet<int32>& GetSelectedKeys() const override { check(SelectionState); return SelectionState->GetSelectedKeys(); }
 
 	/** Select first or last spline point, returns true if the spline component being edited has changed */
-	UE_API bool HandleSelectFirstLastSplinePoint(USplineComponent* InSplineComponent, bool bFirstPoint);
+	UE_API virtual bool HandleSelectFirstLastSplinePoint(USplineComponent* InSplineComponent, bool bFirstPoint) override;
+
+	UE_API virtual void HandleSelectPrevNextSplinePoint(bool bNext, bool bAddToSelection) override;
 
 	/** Select all spline points, , returns true if the spline component being edited has changed */
-	UE_API bool HandleSelectAllSplinePoints(USplineComponent* InSplineComponent);
+	UE_API virtual bool HandleSelectAllSplinePoints(USplineComponent* InSplineComponent) override;
 
 	/** Select next or prev spline point, loops when last point is currently selected */
 	UE_API void OnSelectPrevNextSplinePoint(bool bNextPoint, bool bAddToSelection);
 
 	/** Sets the new cached rotation on the visualizer */
-	UE_API void SetCachedRotation(const FQuat& NewRotation);
+	UE_API virtual void SetCachedRotation(const FQuat& NewRotation) override;
 protected:
 
 	/** Determine if any selected key index is out of range (perhaps because something external has modified the spline) */
@@ -484,6 +490,10 @@ protected:
 	
 	UE_API void OnDeselectedInEditor(TObjectPtr<USplineComponent> SplineComponent);
 
+	UE_API bool ShouldUseForSpline(const USplineComponent* SplineComponent) const override;
+	UE_API void ActivateVisualization() override;
+	UE_API bool IsEnabledForSpline(const USplineComponent* InSplineComponent) const;
+	
 	// FGCObject interface
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector);
 	virtual FString GetReferencerName() const override
@@ -564,7 +574,7 @@ public:
 
 	virtual ~ISplineComponentVisualizerSuppressor() = default;
 	
-	static FName GetModularFeatureName() { return "SplineComponentVisualizerSuppressor"; }
+	static FName GetModularFeatureName() { return FName(TEXT("SplineComponentVisualizerSuppressor")); }
 	
 	virtual bool ShouldSuppress(const USplineComponent* SplineComponent) const = 0;
 };

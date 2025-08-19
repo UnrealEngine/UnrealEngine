@@ -21,6 +21,7 @@
 #include "Editor/EditorEngine.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Engine/Blueprint.h"
+#include "Features/IModularFeatures.h"
 #include "Fonts/SlateFontInfo.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandInfo.h"
@@ -59,6 +60,7 @@
 #include "Serialization/Archive.h"
 #include "SlotBase.h"
 #include "SplineComponentVisualizer.h"
+#include "SplineDetailsProvider.h"
 #include "SplineMetadataDetailsFactory.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateColor.h"
@@ -320,7 +322,9 @@ private:
 	FSharedRotatorValue Rotation;
 	TSharedValue<ESplinePointType::Type> PointType;
 
-	TSharedPtr<FSplineComponentVisualizer> SplineVisualizer;
+	void TryAcquireDetailsInterface();
+	ISplineDetailsProvider* SplineDetailsInterface = nullptr;
+	
 	TArray<FProperty*> SplineProperties;
 	TArray<TSharedPtr<FString>> SplinePointTypes;
 	TSharedPtr<ISplineMetadataDetails> SplineMetaDataDetails;
@@ -337,11 +341,6 @@ bool FSplinePointDetails::bAlreadyWarnedInvalidIndex = false;
 FSplinePointDetails::FSplinePointDetails(USplineComponent* InOwningSplineComponent)
 	: SplineComp(nullptr)
 {
-	if (TSharedPtr<FComponentVisualizer> Visualizer = GUnrealEd->FindComponentVisualizer(InOwningSplineComponent->GetClass()))
-	{
-		SplineVisualizer = StaticCastSharedPtr<FSplineComponentVisualizer>(Visualizer);
-	}
-
 	for (const FName& Property : USplineComponent::GetSplinePropertyNames())
 	{
 		SplineProperties.Add(FindFProperty<FProperty>(USplineComponent::StaticClass(), Property));
@@ -374,6 +373,41 @@ FSplinePointDetails::FSplinePointDetails(USplineComponent* InOwningSplineCompone
 	}
 
 	bAlreadyWarnedInvalidIndex = false;
+}
+
+void FSplinePointDetails::TryAcquireDetailsInterface()
+{
+	if (!SplineComp && !SplineCompArchetype)
+	{
+		return;
+	}
+	
+	if (!SplineDetailsInterface)
+	{
+		ISplineDetailsProvider* FoundInterface = nullptr;
+		for (ISplineDetailsProvider* Interface : IModularFeatures::Get().GetModularFeatureImplementations<ISplineDetailsProvider>(
+			ISplineDetailsProvider::GetModularFeatureName()))
+		{
+			if (Interface && Interface->ShouldUseForSpline(SplineComp ? SplineComp : SplineCompArchetype))
+			{
+				FoundInterface = Interface;
+			}
+		}
+
+		if (FoundInterface)
+		{
+			SplineDetailsInterface = FoundInterface;
+			
+			IModularFeatures::Get().OnModularFeatureUnregistered().AddSPLambda(this, [this](const FName& Type, class IModularFeature* ModularFeature)
+			{
+				if (SplineDetailsInterface == ModularFeature)
+				{
+					SplineDetailsInterface = nullptr;
+					IModularFeatures::Get().OnModularFeatureUnregistered().RemoveAll(this);
+				}
+			});
+		}
+	}
 }
 
 void FSplinePointDetails::SetOnRebuildChildren(FSimpleDelegate InOnRegenerateChildren)
@@ -771,7 +805,8 @@ void FSplinePointDetails::GenerateChildContent(IDetailChildrenBuilder& ChildrenB
 			];
 	}
 
-	if (SplineVisualizer.IsValid() && SplineVisualizer->GetSelectedKeys().Num() > 0)
+	TryAcquireDetailsInterface();
+	if (SplineDetailsInterface && SplineDetailsInterface->GetSelectedKeys().Num() > 0)
 	{
 		for (TObjectIterator<UClass> ClassIterator; ClassIterator; ++ClassIterator)
 		{
@@ -798,11 +833,13 @@ void FSplinePointDetails::Tick(float DeltaTime)
 
 void FSplinePointDetails::UpdateValues()
 {
+	TryAcquireDetailsInterface();
+	
 	// If this is a blueprint spline, always update the spline component based on 
 	// the spline component visualizer's currently edited spline component.
 	if (SplineCompArchetype)
 	{
-		USplineComponent* EditedSplineComp = SplineVisualizer.IsValid() ? SplineVisualizer->GetEditedSplineComponent() : nullptr;
+		USplineComponent* EditedSplineComp = SplineDetailsInterface ? SplineDetailsInterface->GetEditedSplineComponent() : nullptr;
 
 		if (!EditedSplineComp || (EditedSplineComp->GetArchetype() != SplineCompArchetype))
 		{
@@ -812,13 +849,13 @@ void FSplinePointDetails::UpdateValues()
 		SplineComp = EditedSplineComp;
 	}
 
-	if (!SplineComp || !SplineVisualizer.IsValid())
+	if (!SplineComp || !SplineDetailsInterface)
 	{
 		return;
 	}
 
 	bool bNeedsRebuild = false;
-	const TSet<int32>& NewSelectedKeys = SplineVisualizer->GetSelectedKeys();
+	const TSet<int32>& NewSelectedKeys = SplineDetailsInterface->GetSelectedKeys();
 
 	if (NewSelectedKeys.Num() != SelectedKeys.Num())
 	{
@@ -915,7 +952,9 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// I have made this assumption valid by introducing CanSetInputKey() which verifies this by checking with the selected component.
 	// This assumption is necessary because there is no interface on the component which allows us to modify input keys, we must directly write to SplineCurves.
 	
-	if ((CommitInfo != ETextCommit::OnEnter && CommitInfo != ETextCommit::OnUserMovedFocus) || !SplineComp)
+	TryAcquireDetailsInterface();
+	
+	if ((CommitInfo != ETextCommit::OnEnter && CommitInfo != ETextCommit::OnUserMovedFocus) || !SplineComp || !SplineDetailsInterface)
 	{
 		return;
 	}
@@ -996,7 +1035,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FSplinePointDetails::OnSetPosition(FVector::FReal NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis)
 {
-	if (!SplineComp)
+	TryAcquireDetailsInterface();
+	
+	if (!SplineComp || !SplineDetailsInterface)
 	{
 		return;
 	}
@@ -1041,7 +1082,9 @@ void FSplinePointDetails::OnSetPosition(FVector::FReal NewValue, ETextCommit::Ty
 
 void FSplinePointDetails::OnSetArriveTangent(FVector::FReal NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis)
 {
-	if (!SplineComp)
+	TryAcquireDetailsInterface();
+	
+	if (!SplineComp || !SplineDetailsInterface)
 	{
 		return;
 	}
@@ -1088,7 +1131,9 @@ void FSplinePointDetails::OnSetArriveTangent(FVector::FReal NewValue, ETextCommi
 
 void FSplinePointDetails::OnSetLeaveTangent(FVector::FReal NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis)
 {
-	if (!SplineComp)
+	TryAcquireDetailsInterface();
+	
+	if (!SplineComp || !SplineDetailsInterface)
 	{
 		return;
 	}
@@ -1134,7 +1179,9 @@ void FSplinePointDetails::OnSetLeaveTangent(FVector::FReal NewValue, ETextCommit
 
 void FSplinePointDetails::OnSetRotation(FRotator::FReal NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis)
 {
-	if (!SplineComp)
+	TryAcquireDetailsInterface();
+	
+	if (!SplineComp || !SplineDetailsInterface)
 	{
 		return;
 	}
@@ -1190,10 +1237,7 @@ void FSplinePointDetails::OnSetRotation(FRotator::FReal NewValue, ETextCommit::T
 		}
 	}
 
-	if (SplineVisualizer.IsValid())
-	{
-		SplineVisualizer->SetCachedRotation(NewRotationRelative);
-	}
+	SplineDetailsInterface->SetCachedRotation(NewRotationRelative);
 
 	if (CommitInfo == ETextCommit::OnEnter || CommitInfo == ETextCommit::OnUserMovedFocus)
 	{
@@ -1211,7 +1255,9 @@ void FSplinePointDetails::OnSetRotation(FRotator::FReal NewValue, ETextCommit::T
 
 void FSplinePointDetails::OnSetScale(FVector::FReal NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis)
 {
-	if (!SplineComp)
+	TryAcquireDetailsInterface();
+	
+	if (!SplineComp || !SplineDetailsInterface)
 	{
 		return;
 	}
@@ -1267,7 +1313,9 @@ FText FSplinePointDetails::GetPointType() const
 
 void FSplinePointDetails::OnSplinePointTypeChanged(TSharedPtr<FString> NewValue, ESelectInfo::Type SelectInfo)
 {
-	if (!SplineComp)
+	TryAcquireDetailsInterface();
+	
+	if (!SplineComp || !SplineDetailsInterface)
 	{
 		return;
 	}
@@ -1375,7 +1423,9 @@ USplineComponent* FSplinePointDetails::GetSplineComponentToVisualize() const
 
 FReply FSplinePointDetails::OnSelectFirstLastSplinePoint(bool bFirst)
 {
-	if (SplineVisualizer.IsValid())
+	TryAcquireDetailsInterface();
+	
+	if (SplineDetailsInterface)
 	{
 		bool bActivateComponentVis = false;
 
@@ -1387,12 +1437,11 @@ FReply FSplinePointDetails::OnSelectFirstLastSplinePoint(bool bFirst)
 
 		if (SplineComp)
 		{
-			if (SplineVisualizer->HandleSelectFirstLastSplinePoint(SplineComp, bFirst))
+			if (SplineDetailsInterface->HandleSelectFirstLastSplinePoint(SplineComp, bFirst))
 			{
 				if (bActivateComponentVis)
 				{
-					TSharedPtr<FComponentVisualizer> Visualizer = StaticCastSharedPtr<FComponentVisualizer>(SplineVisualizer);
-					GUnrealEd->ComponentVisManager.SetActiveComponentVis(GCurrentLevelEditingViewportClient, Visualizer);
+					SplineDetailsInterface->ActivateVisualization();
 				}
 			}
 		}
@@ -1402,16 +1451,20 @@ FReply FSplinePointDetails::OnSelectFirstLastSplinePoint(bool bFirst)
 
 FReply FSplinePointDetails::OnSelectPrevNextSplinePoint(bool bNext, bool bAddToSelection)
 {
-	if (SplineVisualizer.IsValid())
+	TryAcquireDetailsInterface();
+	
+	if (SplineDetailsInterface)
 	{
-		SplineVisualizer->OnSelectPrevNextSplinePoint(bNext, bAddToSelection);
+		SplineDetailsInterface->HandleSelectPrevNextSplinePoint(bNext, bAddToSelection);
 	}
 	return FReply::Handled();
 }
 
 FReply FSplinePointDetails::OnSelectAllSplinePoints()
 {
-	if (SplineVisualizer.IsValid())
+	TryAcquireDetailsInterface();
+
+	if (SplineDetailsInterface)
 	{
 		bool bActivateComponentVis = false;
 
@@ -1423,12 +1476,11 @@ FReply FSplinePointDetails::OnSelectAllSplinePoints()
 
 		if (SplineComp)
 		{
-			if (SplineVisualizer->HandleSelectAllSplinePoints(SplineComp))
+			if (SplineDetailsInterface->HandleSelectAllSplinePoints(SplineComp))
 			{
 				if (bActivateComponentVis)
 				{
-					TSharedPtr<FComponentVisualizer> Visualizer = StaticCastSharedPtr<FComponentVisualizer>(SplineVisualizer);
-					GUnrealEd->ComponentVisManager.SetActiveComponentVis(GCurrentLevelEditingViewportClient, Visualizer);
+					SplineDetailsInterface->ActivateVisualization();
 				}
 			}
 		}
