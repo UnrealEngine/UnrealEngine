@@ -1630,16 +1630,6 @@ class FOnDemandInstallCache final
 			Chunks.Add(MoveTemp(Chunk));
 		}
 
-		FIoBuffer Pop(FIoHash& OutChunkHash)
-		{
-			check(Chunks.Num() == ChunkHashes.Num());
-			check(Chunks.IsEmpty() == false);
-			FIoBuffer Chunk = Chunks.Pop(EAllowShrinking::No);
-			TotalSize		= TotalSize - Chunk.GetSize();
-			OutChunkHash	= ChunkHashes.Pop(EAllowShrinking::No);
-			return Chunk;
-		}
-
 		void Reset()
 		{
 			Chunks.Reset();
@@ -3277,10 +3267,14 @@ FIoStatus FOnDemandInstallCache::FlushPendingChunksImpl(FPendingChunks& Chunks, 
 {
 	ON_SCOPE_EXIT { Chunks.Reset(); };
 
+	FLargeMemoryWriter Ar(FMath::Min(Chunks.TotalSize, static_cast<uint64>(Cas.GetMaxBlockSize())));
+
 	// This should be the only thread writing to CurrentBlock
 	FCasBlockId CurrentBlockId = CurrentBlock;
 
-	while (Chunks.IsEmpty() == false)
+	int32 ChunkIdx = 0;
+
+	while (ChunkIdx < Chunks.Chunks.Num())
 	{
 		FCasJournal::FTransaction Transaction = FCasJournal::Begin(GetJournalFilename());
 		
@@ -3301,25 +3295,30 @@ FIoStatus FOnDemandInstallCache::FlushPendingChunksImpl(FPendingChunks& Chunks, 
 
 		const int64 CasBlockOffset = CasFileHandle->Tell();
 
-		FLargeMemoryWriter	Ar(Chunks.TotalSize);
 		TArray<FIoHash>		ChunkHashes;
 		TArray<int64>		Offsets;
 
-		while (Chunks.IsEmpty() == false)
+		while (ChunkIdx < Chunks.Chunks.Num())
 		{
-			if (CasBlockOffset > 0 && CasBlockOffset + Ar.Tell() + Chunks.Chunks[0].GetSize() > Cas.GetMaxBlockSize())
+			if (CasBlockOffset > 0 && CasBlockOffset + Ar.Tell() + Chunks.Chunks[ChunkIdx].GetSize() > Cas.GetMaxBlockSize())
 			{
 				break;
 			}
-			FIoBuffer Chunk = Chunks.Pop(ChunkHashes.AddDefaulted_GetRef());
+
+			FIoBuffer Chunk = MoveTemp(Chunks.Chunks[ChunkIdx]);
+			ChunkHashes.Add(MoveTemp(Chunks.ChunkHashes[ChunkIdx]));
 			Offsets.Add(CasBlockOffset + Ar.Tell());
 			Ar.Serialize(Chunk.GetData(), Chunk.GetSize());
+
+			++ChunkIdx;
 		}
 
 		if (Ar.Tell() > 0)
 		{
 			UE_LOG(LogIoStoreOnDemand, Log, TEXT("Writing %.2lf MiB to CAS block %u"),
 				ToMiB(Ar.Tell()), CurrentBlockId.Id);
+
+			check(CasBlockOffset + Ar.Tell() <= Cas.GetMaxBlockSize());
 
 			if (CasFileHandle->Write(Ar.GetData(), Ar.Tell()) == false)
 			{
@@ -3366,6 +3365,8 @@ FIoStatus FOnDemandInstallCache::FlushPendingChunksImpl(FPendingChunks& Chunks, 
 					Transaction.ChunkLocation(Loc, CasAddr);
 				}
 			}
+
+			Ar.Seek(0);
 		}
 
 		if (FIoStatus Status = FCasJournal::Commit(MoveTemp(Transaction)); Status.IsOk() == false)
@@ -3373,7 +3374,7 @@ FIoStatus FOnDemandInstallCache::FlushPendingChunksImpl(FPendingChunks& Chunks, 
 			return Status;
 		}
 
-		if (Chunks.IsEmpty() == false)
+		if (ChunkIdx < Chunks.Chunks.Num())
 		{
 			CurrentBlockId = FCasBlockId::Invalid;
 		}

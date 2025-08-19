@@ -919,6 +919,8 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 
 			if (ChunkEntry.Hash == ChunkHash)
 			{
+				check(ChunkEntry.GetDiskSize() == Chunk.GetSize());
+
 				if (FIoStatus Status = IoStore.InstallCache->PutChunk(MoveTemp(Chunk), ChunkHash); !Status.IsOk())
 				{
 					Request.ErrorCode	= Status.GetErrorCode();
