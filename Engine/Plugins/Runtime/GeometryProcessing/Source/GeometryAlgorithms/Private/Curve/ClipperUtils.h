@@ -44,6 +44,12 @@ namespace UE::Geometry::Private
 	 
 	template <typename InputType, typename RealType>
 	static void ConvertPolyTreeToPolygons(const Clipper2Lib::PolyPath<InputType>* InPaths, TArray<UE::Geometry::TGeneralPolygon2<RealType>>& OutPolygons, const TVector2<RealType>& InMin = {} , const RealType& InRange = {}, int ParentPolygonIdx = -1);
+
+	template<typename InputType, typename RealType>
+	TArray<TVector2<RealType>> ConvertPathToUEPath(const Clipper2Lib::Path<InputType>& InPath, const TVector2<RealType>& InMin, const RealType& InRange);
+
+	template<typename InputType, typename RealType>
+	TArray<TArray<TVector2<RealType>>> ConvertPathsToUEPaths(const Clipper2Lib::Paths<InputType>& InPaths, const TVector2<RealType>& InMin, const RealType& InRange);
 }
 
 #include "ClipperUtils.inl"

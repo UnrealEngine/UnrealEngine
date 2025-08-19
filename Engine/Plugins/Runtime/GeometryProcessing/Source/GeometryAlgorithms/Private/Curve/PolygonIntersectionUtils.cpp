@@ -82,6 +82,46 @@ namespace UE::Geometry::Private
 
 		return bExecuteResult;
 	}
+
+	// Clip paths in the subject array by the polygons in the clip array
+	template <typename RealType>
+	static bool ClipPaths(
+		const Clipper2Lib::ClipType& InClipType,
+		const TArray<TArrayView<FVector2D>>& SubjPaths,
+		TArrayView<const FGeneralPolygon2d> ClipPolygons,
+		TArray<TArray<FVector2D>>& ResultOut)
+	{
+		TAxisAlignedBox2<RealType> InputBounds;
+		for (TArrayView<FVector2D> Path : SubjPaths)
+		{
+			InputBounds.Contain(Path);
+		}
+		for (const FGeneralPolygon2d& Polygon : ClipPolygons)
+		{
+			InputBounds.Contain(Polygon.GetOuter().Bounds());
+		}
+		RealType InputRange = (InputBounds.Extents() * 2).GetMax();
+
+		Clipper2Lib::Clipper64 Clipper;
+
+		Clipper.AddOpenSubject(ConvertPolygonsToPaths<RealType, IntegralType>(SubjPaths, InputBounds.Min, InputRange));
+
+		for (const FGeneralPolygon2d& Polygon : ClipPolygons)
+		{
+			Clipper.AddClip(ConvertGeneralizedPolygonToPath<RealType, IntegralType>(Polygon, InputBounds.Min, InputRange));
+		}
+
+		Clipper2Lib::PolyTree<IntegralType> ResultTree;
+		Clipper2Lib::Paths64 ResultOpenPaths;
+		const bool bExecuteResult = Clipper.Execute(InClipType, Clipper2Lib::FillRule::NonZero, ResultTree, ResultOpenPaths);
+
+		if (bExecuteResult)
+		{
+			ResultOut = ConvertPathsToUEPaths(ResultOpenPaths, InputBounds.Min, InputRange);
+		}
+
+		return bExecuteResult;
+	}
 };
 
 
@@ -112,6 +152,14 @@ bool PolygonsIntersection(TArrayView<const FGeneralPolygon2d> SubjPolygons, TArr
 bool PolygonsExclusiveOr(TArrayView<const FGeneralPolygon2d> SubjPolygons, TArrayView<const FGeneralPolygon2d> ClipPolygons, TArray<FGeneralPolygon2d>& ResultOut)
 {
 	return Private::ClipArrays<double>(Clipper2Lib::ClipType::Xor, SubjPolygons, ClipPolygons, ResultOut);
+}
+bool PathsIntersection(const TArray<TArrayView<FVector2d>>& SubjPaths, TArrayView<const FGeneralPolygon2d> ClipPolygons, TArray<TArray<FVector2d>>& PathsOut)
+{
+	return Private::ClipPaths<double>(Clipper2Lib::ClipType::Intersection, SubjPaths, ClipPolygons, PathsOut);
+}
+bool PathsDifference(const TArray<TArrayView<FVector2d>>& SubjPaths, TArrayView<const FGeneralPolygon2d> ClipPolygons, TArray<TArray<FVector2d>>& PathsOut)
+{
+	return Private::ClipPaths<double>(Clipper2Lib::ClipType::Difference, SubjPaths, ClipPolygons, PathsOut);
 }
 } // namespace UE::Geometry
 
