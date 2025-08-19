@@ -1160,6 +1160,9 @@ private:
 	/** Returns wether AddToWorld should be skipped on a given level */
 	UE_API bool CanAddLoadedLevelToWorld(ULevel* Level) const;
 
+	/** Spawn an instance of ANoPawnPlayerController and set it as the value of Connection::PlayerController. */
+	void SpawnAndSetNoPawnPlayerController(UNetConnection* Connection, uint8 NetPlayerIndex, int32 LocalPlayerIdentifier);
+
 	/** Stores whether the game world supports for a client to use "making visible" transaction requests to the server. */
 	mutable TOptional<bool> bSupportsMakingVisibleTransactionRequests;
 
