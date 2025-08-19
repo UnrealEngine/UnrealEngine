@@ -2601,6 +2601,28 @@ bool UWorldPartition::HasRuntimeCellTransformerOfType(const UClass* InCellTransf
 	return false;
 }
 
+void UWorldPartition::AddRuntimeCellTransformerOfType(UClass* InCellTransformerClass, int32 PositionToInsert)
+{
+	int32 Index;
+	if (PositionToInsert >= 0)
+	{
+		Index = PositionToInsert;
+	}
+	else
+	{
+		// negative numbers insert at a location relative to the end: -1 inserts at the end, -2 second form the end, etc
+		Index = RuntimeCellsTransformerStack.Num() + 1 + PositionToInsert;
+	}
+	// Note that for insertion there are N+1 valid indices for a list of length N
+	if (ensure((Index >= 0) && (Index <= RuntimeCellsTransformerStack.Num())))
+	{
+		RuntimeCellsTransformerStack.InsertDefaulted(Index);
+		FRuntimeCellTransformerInstance& TransformerInstance = RuntimeCellsTransformerStack[Index];
+		TransformerInstance.Class = InCellTransformerClass;
+		TransformerInstance.Instance = TransformerInstance.Class ? NewObject<UWorldPartitionRuntimeCellTransformer>(this, TransformerInstance.Class, NAME_None) : nullptr;
+	}
+}
+
 #endif
 
 bool UWorldPartition::SupportsWorldAssetStreaming(const FName& InTargetGrid)
