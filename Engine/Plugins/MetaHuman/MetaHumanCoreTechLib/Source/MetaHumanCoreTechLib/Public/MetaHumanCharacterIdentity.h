@@ -88,8 +88,8 @@ public:
 	/** Retrieve all available presets */
 	UE_API TArray<FString> GetPresetNames() const;
 
-	/** Copy joint bind poses from body to the face dna */
-	UE_API TSharedPtr<class IDNAReader> CopyBodyJointsToFace(dna::Reader* InBodyDnaReader, dna::Reader* InFaceDnaReader) const;
+	/** Copy joint bind poses from body to the face dna. Optionally update descendent joints, default behaviour is for descendent joints to not move in world space. */
+	UE_API TSharedPtr<class IDNAReader> CopyBodyJointsToFace(dna::Reader* InBodyDnaReader, dna::Reader* InFaceDnaReader, bool bUpdateDescendentJoints = false) const;
 
 	/** Update skin weights for the overlapping joints in the face from the body and vertex normals */
 	UE_API TSharedPtr<class IDNAReader> UpdateFaceSkinWeightsFromBodyAndVertexNormals(const TArray<TPair<int32, TArray<FFloatTriplet>>>& InCombinedBodySkinWeights, dna::Reader* InFaceDnaReader, const FMetaHumanCharacterIdentity::FState& InState) const;

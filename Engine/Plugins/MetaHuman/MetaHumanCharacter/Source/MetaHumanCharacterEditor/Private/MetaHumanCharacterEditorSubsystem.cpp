@@ -1960,7 +1960,8 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull
 		{
 			TSharedPtr<IDNAReader> BodyDna = CharacterData->BodyState->StateToDna(BodyDNAAsset); // ensure body DNA is updated from body state
 			TSharedPtr<FMetaHumanCharacterIdentity> FaceCharacterIdentity = GetOrCreateCharacterIdentity(InCharacter->TemplateType).Face;
-			Dna = FaceCharacterIdentity->CopyBodyJointsToFace(BodyDna->Unwrap(), InFaceDNAReader->Unwrap());
+			const bool bUpdateDescendentFaceJoints = bInResettingToArchetypeDNA; 
+			Dna = FaceCharacterIdentity->CopyBodyJointsToFace(BodyDna->Unwrap(), InFaceDNAReader->Unwrap(), bUpdateDescendentFaceJoints);
 			// copy the vertex influence weights from the combined model
 			TArray<TPair<int32, TArray<FFloatTriplet>>>  CombinedModelVertexInfluenceWeights;
 			CharacterData->BodyState->CopyCombinedModelVertexInfluenceWeights(CombinedModelVertexInfluenceWeights);

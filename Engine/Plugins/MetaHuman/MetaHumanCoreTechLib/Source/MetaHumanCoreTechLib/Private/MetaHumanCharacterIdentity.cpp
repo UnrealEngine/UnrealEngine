@@ -133,7 +133,7 @@ TArray<FString> FMetaHumanCharacterIdentity::GetPresetNames() const
 	return Out;
 }
 
-TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::CopyBodyJointsToFace(dna::Reader* InBodyDnaReader, dna::Reader* InFaceDnaReader) const
+TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::CopyBodyJointsToFace(dna::Reader* InBodyDnaReader, dna::Reader* InFaceDnaReader, bool bUpdateDescendentJoints) const
 {
 	check(Impl->MHCAPI);
 
@@ -141,7 +141,7 @@ TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::CopyBodyJointsToFace(dna::Re
 	pma::ScopedPtr<dna::BinaryStreamWriter> DnaWriter = pma::makeScoped<dna::BinaryStreamWriter>(OutputStream.get());
 	DnaWriter->setFrom(InFaceDnaReader);
 
-	Impl->MHCAPI->CopyBodyJointsToFace(InBodyDnaReader, InFaceDnaReader, DnaWriter.get());
+	Impl->MHCAPI->CopyBodyJointsToFace(InBodyDnaReader, InFaceDnaReader, DnaWriter.get(), bUpdateDescendentJoints);
 
 	DnaWriter->write();
 

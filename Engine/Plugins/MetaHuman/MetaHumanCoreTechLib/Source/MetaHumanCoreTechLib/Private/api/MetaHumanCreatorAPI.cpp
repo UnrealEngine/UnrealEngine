@@ -493,7 +493,7 @@ struct MetaHumanCreatorAPI::Private
 
     std::vector<int> modelMeshIds;
 
-	std::vector<int> lod0MeshIds;
+    std::vector<int> lod0MeshIds;
 
     std::map<std::string, int> jointNameToIndex;
 
@@ -789,8 +789,8 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
             {
                 mhcApi->m->modelMeshIds = databaseDescriptionLoader.GetModelMeshIds();
             }
-			mhcApi->m->lod0MeshIds.resize(Impl->getMeshIndicesForLOD(0).size());
-			std::iota(mhcApi->m->lod0MeshIds.begin(), mhcApi->m->lod0MeshIds.end(), 0);
+            mhcApi->m->lod0MeshIds.resize(Impl->getMeshIndicesForLOD(0).size());
+            std::iota(mhcApi->m->lod0MeshIds.begin(), mhcApi->m->lod0MeshIds.end(), 0);
         }
         else
         {
@@ -1331,31 +1331,31 @@ int MetaHumanCreatorAPI::GetNeckRegionIndex() const
 
 int MetaHumanCreatorAPI::GetNumLOD0MeshVertices(HeadFitToTargetMeshes InMeshType) const
 {
-	int MeshIndex = -1;
-	switch (InMeshType)
-	{
-	case HeadFitToTargetMeshes::Head:
-		MeshIndex = 0;
-		break;
+    int MeshIndex = -1;
+    switch (InMeshType)
+    {
+    case HeadFitToTargetMeshes::Head:
+        MeshIndex = 0;
+        break;
 
-	case HeadFitToTargetMeshes::RightEye:
-		MeshIndex = 4;
-		break;
+    case HeadFitToTargetMeshes::RightEye:
+        MeshIndex = 4;
+        break;
 
-	case HeadFitToTargetMeshes::LeftEye:
-		MeshIndex = 3;
-		break;
+    case HeadFitToTargetMeshes::LeftEye:
+        MeshIndex = 3;
+        break;
 
-	case HeadFitToTargetMeshes::Teeth:
-		MeshIndex = 1;
-		break;
+    case HeadFitToTargetMeshes::Teeth:
+        MeshIndex = 1;
+        break;
 
-	default:
-		LOG_ERROR("Unknown mesh type");
-		return -1;
-	}
+    default:
+        LOG_ERROR("Unknown mesh type");
+        return -1;
+    }
 
-	return m->archetypeFaceGeometry->GetMesh(MeshIndex).NumVertices();
+    return m->archetypeFaceGeometry->GetMesh(MeshIndex).NumVertices();
 }
 
 const std::vector<int>& MetaHumanCreatorAPI::GetVertexSymmetries() const
@@ -1488,20 +1488,20 @@ bool MetaHumanCreatorAPI::Evaluate(const State& State, float* OutVertices) const
 
         std::map<std::string, Eigen::Matrix<float, 3, -1>> lod0MeshVertices;
 
-		// the teeth variant must be evaluated BEFORE asset generation, otherwise the saliva mesh which is calculated from the teeth mesh will be incorrect
-		const std::string teethVariantName = "teeth";
+        // the teeth variant must be evaluated BEFORE asset generation, otherwise the saliva mesh which is calculated from the teeth mesh will be incorrect
+        const std::string teethVariantName = "teeth";
 
-		if (State.m->variantValues.size() > 0)
-		{
-			for (const auto& [variantType, variantValues] : State.m->variantValues)
-			{
-				if (variantType == teethVariantName)
-				{
-					const int numVertices = m->variants[variantType]->NumVertices();
-					Vertices.leftCols(numVertices) += m->variants[variantType]->Evaluate(*variantValues);
-				}
-			}
-		}
+        if (State.m->variantValues.size() > 0)
+        {
+            for (const auto& [variantType, variantValues] : State.m->variantValues)
+            {
+                if (variantType == teethVariantName)
+                {
+                    const int numVertices = m->variants[variantType]->NumVertices();
+                    Vertices.leftCols(numVertices) += m->variants[variantType]->Evaluate(*variantValues);
+                }
+            }
+        }
 
 
         // evaluate the LOD0 assets
@@ -1545,17 +1545,17 @@ bool MetaHumanCreatorAPI::Evaluate(const State& State, float* OutVertices) const
         }
 
         // add variants (TODO: make much more efficient, this is very expensive)
-		// other variant(s) should be calculated AFTER asset generation as they depend on asset mesh(es)
+        // other variant(s) should be calculated AFTER asset generation as they depend on asset mesh(es)
         if (State.m->variantValues.size() > 0)
         {
-			for (const auto& [variantType, variantValues] : State.m->variantValues)
-			{
-				if (variantType != teethVariantName)
-				{
-					const int numVertices = m->variants[variantType]->NumVertices();
-					Vertices.leftCols(numVertices) += m->variants[variantType]->Evaluate(*variantValues);
-				}
-			}
+            for (const auto& [variantType, variantValues] : State.m->variantValues)
+            {
+                if (variantType != teethVariantName)
+                {
+                    const int numVertices = m->variants[variantType]->NumVertices();
+                    Vertices.leftCols(numVertices) += m->variants[variantType]->Evaluate(*variantValues);
+                }
+            }
         }
 
         // evaluate LOD > 0 vertices
@@ -2073,7 +2073,7 @@ bool MetaHumanCreatorAPI::StateToDna(const State& State, dna::Writer* InOutDnaWr
     }
 }
 
-bool TITAN_API MetaHumanCreatorAPI::CopyBodyJointsToFace(const dna::Reader* InBodyDnaReader, const dna::Reader* InFaceDnaReader, dna::Writer* InOutDnaWriter) const
+bool TITAN_API MetaHumanCreatorAPI::CopyBodyJointsToFace(const dna::Reader* InBodyDnaReader, const dna::Reader* InFaceDnaReader, dna::Writer* InOutDnaWriter, bool bUpdateDescendentJoints) const
 {
     try
     {
@@ -2084,31 +2084,95 @@ bool TITAN_API MetaHumanCreatorAPI::CopyBodyJointsToFace(const dna::Reader* InBo
         RigGeometry<float> faceRigGeometry;
         TITAN_CHECK_OR_RETURN(faceRigGeometry.Init(FaceImpl, true), false, "cannot load rig geometry");
 
-        std::vector<Affine<float, 3, 3>> faceJointWorldTransforms;
-        std::map<std::string, int> faceJointIndices;
-        for (int i = 0; i < faceRigGeometry.GetJointRig().NumJoints(); ++i)
-        {
-            faceJointWorldTransforms.push_back(Affine<float, 3, 3>(faceRigGeometry.GetBindMatrix(i)));
-            faceJointIndices[faceRigGeometry.GetJointRig().GetJointNames()[i]] = i;
-        }
+        const JointRig2<float>& faceJointRig = faceRigGeometry.GetJointRig();
+        const JointRig2<float>& bodyJointRig = bodyRigGeometry.GetJointRig();
+        const int numFaceJoints = faceJointRig.NumJoints();
+        const int numBodyJoints = bodyJointRig.NumJoints();
 
-        for (int i = 0; i < bodyRigGeometry.GetJointRig().NumJoints(); ++i)
+        if (bUpdateDescendentJoints) 
         {
-            std::string bodyJointName = bodyRigGeometry.GetJointRig().GetJointNames()[i];
-            auto it = faceJointIndices.find(bodyJointName);
-            if (it != faceJointIndices.end())
+            // copy shared joints from body to face in local space - descendent joints are updated in world space
+            std::vector<Affine<float, 3, 3>> faceJointLocalTransforms;
+            faceJointLocalTransforms.reserve(numFaceJoints);
+            std::map<std::string, int> faceJointIndices;
+
+            for (std::uint16_t faceJointIndex = 0; faceJointIndex < faceJointRig.NumJoints(); faceJointIndex++)
             {
-                faceJointWorldTransforms[it->second] = bodyRigGeometry.GetBindMatrix(i);
+                faceJointIndices[faceJointRig.GetJointNames()[faceJointIndex]] = faceJointIndex;
+
+                const int parentJointIndex = faceJointRig.GetParentIndex(faceJointIndex);
+                if (parentJointIndex >= 0)
+                {
+                    auto parentTransform = Affine<float, 3, 3>(faceRigGeometry.GetBindMatrix(parentJointIndex));
+                    faceJointLocalTransforms.push_back(parentTransform.Inverse() * faceRigGeometry.GetBindMatrix(faceJointIndex));
+                }
+                else
+                {
+                    faceJointLocalTransforms.push_back(faceRigGeometry.GetBindMatrix(faceJointIndex));
+                }
             }
+
+            for (std::uint16_t bodyJointIndex = 0; bodyJointIndex < numBodyJoints; bodyJointIndex++)
+            {
+                std::string bodyJointName= bodyJointRig.GetJointNames()[bodyJointIndex];
+                if (auto it = faceJointIndices.find(bodyJointName); it != faceJointIndices.end())
+                {
+                    Affine<float, 3, 3> parentTransform = Affine<float, 3, 3>(); // identity
+                    if (const int parentJointIndex = bodyRigGeometry.GetJointRig().GetParentIndex(bodyJointIndex); parentJointIndex >= 0)
+                    {
+                        std::string parentJointName = bodyRigGeometry.GetJointRig().GetJointNames()[parentJointIndex];
+                        if (auto parentItr = faceJointIndices.find(parentJointName); parentItr != faceJointIndices.end())
+                        {
+                            parentTransform = Affine<float, 3, 3>(bodyRigGeometry.GetBindMatrix(parentJointIndex));
+                        }
+                    }
+
+                    faceJointLocalTransforms[it->second] = parentTransform.Inverse() * bodyRigGeometry.GetBindMatrix(bodyJointIndex);
+                }
+            }
+
+            Eigen::Matrix<float, 3, -1> restPose = Eigen::Matrix<float, 3, -1>(3, numFaceJoints);
+            Eigen::Matrix<float, 3, -1> restOrientationEulers = Eigen::Matrix<float, 3, -1>(3, numFaceJoints);
+            const float convertToDegrees = 180 / CARBON_PI;
+
+            for (std::uint16_t jointIndex = 0; jointIndex < numFaceJoints; jointIndex++)
+            {
+                restPose.col(jointIndex) = faceJointLocalTransforms[jointIndex].Translation().template cast<float>();
+                restOrientationEulers.col(jointIndex) = RotationMatrixToEulerXYZ(faceJointLocalTransforms[jointIndex].Linear().template cast<float>()) * convertToDegrees;
+            }
+
+            faceRigGeometry.SetRestPose(restPose);
+            faceRigGeometry.SetRestOrientationEuler(restOrientationEulers);
+        }
+        else
+        {
+            // Copy shared joints from body to face in world space - descendent joints do not move in world space
+            std::vector<Affine<float, 3, 3>> faceJointWorldTransforms;
+            std::map<std::string, int> faceJointIndices;
+            for (std::uint16_t jointIndex = 0; jointIndex < numFaceJoints; jointIndex++)
+            {
+                faceJointWorldTransforms.push_back(Affine<float, 3, 3>(faceRigGeometry.GetBindMatrix(jointIndex)));
+                faceJointIndices[faceJointRig.GetJointNames()[jointIndex]] = jointIndex;
+            }
+
+            for (std::uint16_t bodyJointIndex = 0; bodyJointIndex < numBodyJoints; bodyJointIndex++)
+            {
+                std::string bodyJointName = bodyJointRig.GetJointNames()[bodyJointIndex];
+                if (auto it = faceJointIndices.find(bodyJointName); it != faceJointIndices.end())
+                {
+                    faceJointWorldTransforms[it->second] = bodyRigGeometry.GetBindMatrix(bodyJointIndex);
+                }
+            }
+
+            Eigen::Matrix3Xf restPose, restOrientationEuler;
+            faceRigGeometry.CalculateLocalJointTransformsFromWorldTransforms(faceJointWorldTransforms, restPose, restOrientationEuler);
+
+            faceRigGeometry.SetRestOrientationEuler(restOrientationEuler);
+            faceRigGeometry.SetRestPose(restPose);
+
         }
 
-        Eigen::Matrix3Xf restPose, restOrientationEuler;
-        faceRigGeometry.CalculateLocalJointTransformsFromWorldTransforms(faceJointWorldTransforms, restPose, restOrientationEuler);
-
-        faceRigGeometry.SetRestOrientationEuler(restOrientationEuler);
-        faceRigGeometry.SetRestPose(restPose);
         faceRigGeometry.SaveBindPoseToDna(InOutDnaWriter);
-
         return true;
     }
     catch (const std::exception& e)
