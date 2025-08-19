@@ -337,6 +337,8 @@ TUniquePtr<FArchiveFileWriterGeneric> FChaosVDTraceManager::OpenTraceFileForWrit
 {
 	TUniquePtr<FArchiveFileWriterGeneric> FileWriter = nullptr;
 
+#if WITH_CHAOS_VISUAL_DEBUGGER
+
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	FChaosVDRuntimeModule& CVDRuntimeModule = FChaosVDRuntimeModule::Get();
 	constexpr int32 MaxAttempts = 10;
@@ -347,8 +349,7 @@ TUniquePtr<FArchiveFileWriterGeneric> FChaosVDTraceManager::OpenTraceFileForWrit
 		CVDRuntimeModule.GenerateRecordingFileName(OutFileName);
 		OutFileName = FPaths::Combine(FPaths::ProfilingDir(), OutFileName);
 
-		IFileHandle* FileHandle = FileHandle = PlatformFile.OpenWrite(*OutFileName);
-		if (FileHandle)
+		if (IFileHandle* FileHandle = PlatformFile.OpenWrite(*OutFileName))
 		{
 			FileWriter = MakeUnique<FArchiveFileWriterGeneric>(FileHandle, *OutFileName, FileHandle->Tell());
 			break;
@@ -358,6 +359,8 @@ TUniquePtr<FArchiveFileWriterGeneric> FChaosVDTraceManager::OpenTraceFileForWrit
 
 		FPlatformProcess::Sleep(0.1f);
 	}
+
+#endif
 
 	return MoveTemp(FileWriter);
 }
