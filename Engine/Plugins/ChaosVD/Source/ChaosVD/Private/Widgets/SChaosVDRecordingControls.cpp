@@ -124,7 +124,7 @@ FText SChaosVDRecordingControls::GetCurrentSelectedSessionName() const
 		return FText::AsCultureInvariant(CurrentSessionPtr->SessionName);
 	}
 
-	static FText InvalidSessionName = LOCTEXT("InvalidSessionLabel", "Invalid Session");
+	static FText InvalidSessionName = LOCTEXT("InvalidSessionLabel", "Select a Session");
 
 	return InvalidSessionName;
 }
@@ -551,7 +551,28 @@ void SChaosVDRecordingControls::HandleRecordingStop(TWeakPtr<FChaosVDSessionInfo
 		return;
 	}
 
-	FText CurrentTraceTarget = FText::AsCultureInvariant(SessionInfoPtr->LastKnownRecordingState.TraceDetails.TraceTarget);
+	FString TraceTarget;
+
+	switch (SessionInfoPtr->LastKnownRecordingState.TraceDetails.TransportMode)
+	{
+		case EChaosVDTransportMode::FileSystem:
+			{
+				TraceTarget = SessionInfoPtr->LastKnownRecordingState.TraceDetails.TraceTarget;
+				break;
+			}
+		case EChaosVDTransportMode::TraceServer:
+			{
+				FTraceStoreConnectionSettings ConnectionDetails = GetTraceStoreConnectionSettings(SessionInfoPtr.ToSharedRef());
+				TraceTarget = FChaosVDModule::Get().GetTraceManager()->GetTraceFileNameFromStoreForSession(ConnectionDetails.SessionAddress, ConnectionDetails.TraceID);
+				break;
+			}
+		case EChaosVDTransportMode::Memory:
+		case EChaosVDTransportMode::Relay:
+		case EChaosVDTransportMode::Invalid:
+		default:
+		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Transport mode is not supported | [%s]"), __func__, *UEnum::GetValueAsString(SessionInfoPtr->LastKnownRecordingState.TraceDetails.TransportMode));
+			break;
+	}
 
 	const bool bIsLiveSession = SessionInfoPtr->GetRecordingMode() == EChaosVDRecordingMode::Live;
 
@@ -566,7 +587,7 @@ void SChaosVDRecordingControls::HandleRecordingStop(TWeakPtr<FChaosVDSessionInfo
 		}
 		else
 		{
-			const FText RecordingPathMessage = FText::Format(LOCTEXT("RecordingSavedPathMessage"," Recording saved at {0} "), CurrentTraceTarget);
+			const FText RecordingPathMessage = FText::Format(LOCTEXT("RecordingSavedPathMessage"," Recording saved at {0} "), FText::AsCultureInvariant(TraceTarget));
 			RecordingPathMessageHandle = StatusBarSubsystem->PushStatusBarMessage(StatusBarID, RecordingPathMessage);
 		}
 	}
@@ -575,7 +596,7 @@ void SChaosVDRecordingControls::HandleRecordingStop(TWeakPtr<FChaosVDSessionInfo
 	{
 		if (FMessageDialog::Open(EAppMsgType::YesNo, LOCTEXT("OpenLastRecordingMessage", "Do you want to load the recorded file now? ")) == EAppReturnType::Yes)
 		{
-			MainTabSharedPtr->GetChaosVDEngineInstance()->LoadRecording(CurrentTraceTarget.ToString(), EChaosVDLoadRecordedDataMode::SingleSource);
+			MainTabSharedPtr->GetChaosVDEngineInstance()->LoadRecording(TraceTarget, EChaosVDLoadRecordedDataMode::SingleSource);			
 		}
 	}
 }
@@ -660,9 +681,9 @@ void SChaosVDRecordingControls::ExecutePostRecordingAsyncTaskWithRetry_Internal(
 	}), IntervalBetweenAutoplayConnectionAttemptsSeconds);
 }
 
-SChaosVDRecordingControls::FLiveConnectionSettings SChaosVDRecordingControls::GetTargetLiveConnectionSettings(const TSharedRef<FChaosVDSessionInfo>& InSessionInfoRef)
+SChaosVDRecordingControls::FTraceStoreConnectionSettings SChaosVDRecordingControls::GetTraceStoreConnectionSettings(const TSharedRef<FChaosVDSessionInfo>& InSessionInfoRef)
 {
-	FLiveConnectionSettings ConnectionSettings;
+	FTraceStoreConnectionSettings ConnectionSettings;
 
 	if (!ensure(!EnumHasAnyFlags(InSessionInfoRef->GetSessionTypeAttributes(), EChaosVDRemoteSessionAttributes::IsMultiSessionWrapper)))
 	{
@@ -671,16 +692,13 @@ SChaosVDRecordingControls::FLiveConnectionSettings SChaosVDRecordingControls::Ge
 		return ConnectionSettings;
 	}
 
-	if (InSessionInfoRef->IsConnected() && InSessionInfoRef->GetRecordingMode() == EChaosVDRecordingMode::Live)
-	{
-		FChaosVDTraceDetails& RecordingSessionDetails = InSessionInfoRef->LastKnownRecordingState.TraceDetails;
+	FChaosVDTraceDetails& RecordingSessionDetails = InSessionInfoRef->LastKnownRecordingState.TraceDetails;
 
-		if (const UE::Trace::FStoreClient::FSessionInfo* TraceSessionInfo = FChaosVDTraceManager::GetTraceSessionInfo(RecordingSessionDetails.TraceTarget, RecordingSessionDetails.TraceGuid))
-		{
-			ConnectionSettings.SessionAddress = RecordingSessionDetails.TraceTarget;
-			ConnectionSettings.TraceID = TraceSessionInfo->GetTraceId();
-			return ConnectionSettings;
-		}
+	if (const UE::Trace::FStoreClient::FSessionInfo* TraceSessionInfo = FChaosVDTraceManager::GetTraceSessionInfo(RecordingSessionDetails.TraceTarget, RecordingSessionDetails.TraceGuid))
+	{
+		ConnectionSettings.SessionAddress = RecordingSessionDetails.TraceTarget;
+		ConnectionSettings.TraceID = TraceSessionInfo->GetTraceId();
+		return ConnectionSettings;
 	}
 
 	return ConnectionSettings;
@@ -728,10 +746,12 @@ void SChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, ECha
 		TArray<FString, TInlineAllocator<1>> RecordingArgs;
 
 		int32 RemainingRetries = 4;
+		EChaosVDTransportMode DataTransportOverrideMode = EChaosVDTransportMode::Invalid;
 
 		if (UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>())
 		{
 			RemainingRetries = Settings->MaxConnectionRetries;
+			DataTransportOverrideMode = Settings->DataTransportModeOverride;
 		}
 		else
 		{
@@ -757,6 +777,7 @@ void SChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, ECha
 		{
 			FChaosVDStartRecordingCommandMessage RecordingParams;
 			RecordingParams.RecordingMode = EChaosVDRecordingMode::Live;
+			RecordingParams.TransportMode = DataTransportOverrideMode != EChaosVDTransportMode::Invalid ? DataTransportOverrideMode : EChaosVDTransportMode::TraceServer;
 
 			check(GLog);
 			bool bOutCanBindAll = false;
@@ -776,36 +797,65 @@ void SChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, ECha
 				return true;
 			});
 #endif
-			RemoteSessionManager->SendStartRecordingCommand(SessionInfoRef->Address, RecordingParams);
 
-			// Once the start recording command is issue, we can try to connect to the created session (if everything went well).
-			// If it didn't go well, this will take care of update the UI to notify the user
-			ExecuteAsyncConnectionAttemptTaskWithRetry(RemainingRetries, [WeakThis = AsWeak(), SessionInstanceId = SessionInfoRef->InstanceId]()
+			if (RecordingParams.TransportMode == EChaosVDTransportMode::Memory)
 			{
-				TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManagerPtr = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager();
-				TSharedPtr<FChaosVDSessionInfo> SessionInfoPtr = RemoteSessionManagerPtr ? RemoteSessionManagerPtr->GetSessionInfo(SessionInstanceId).Pin() : nullptr;
-
-				if (!SessionInfoPtr)
-				{
-					return false;
-				}
-				
-				TSharedPtr<SChaosVDRecordingControls> Controls =  StaticCastSharedPtr<SChaosVDRecordingControls>(WeakThis.Pin());
-				const TSharedPtr<SChaosVDMainTab> MainTabSharedPtr = Controls ? Controls->MainTabWeakPtr.Pin() : nullptr;
+				// Using the memory transport or direct trace 
+				const TSharedPtr<SChaosVDMainTab> MainTabSharedPtr = MainTabWeakPtr.Pin();
 				if (!MainTabSharedPtr)
 				{
-					return false;
+					return;
 				}
 
-				FLiveConnectionSettings ConnectionDetails = Controls->GetTargetLiveConnectionSettings(SessionInfoPtr.ToSharedRef());
-				return MainTabSharedPtr->ConnectToLiveSession(ConnectionDetails.TraceID, ConnectionDetails.SessionAddress, Controls->CurrentLoadingMode);
-			},
-			RecordingAttemptFailedCallback);
+				// Memory Tracing mode requires opening a trace session in the editor side first before starting the recording
+				// so targets have something to connect to (Usually targets connect to a running trace server)
+				if (!MainTabSharedPtr->ConnectToLiveSession_Direct(CurrentLoadingMode))
+				{
+					UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed to connect to live session using direct trace mode"), __func__);
+					return;
+				}
+
+				// If we get here it means we have at least one valid session
+				const FChaosVDTraceSessionDescriptor& SessionDesc = MainTabSharedPtr->GetChaosVDEngineInstance()->GetCurrentSessionDescriptors().Last();
+
+				RecordingParams.Target.Appendf(TEXT(":%u"), SessionDesc.SessionPort);
+
+				RemoteSessionManager->SendStartRecordingCommand(SessionInfoRef->Address, RecordingParams);
+			}
+			else
+			{
+				RemoteSessionManager->SendStartRecordingCommand(SessionInfoRef->Address, RecordingParams);
+                
+                // Once the start recording command is issue, we can try to connect to the created session (if everything went well).
+                // If it didn't go well, this will take care of update the UI to notify the user
+                ExecuteAsyncConnectionAttemptTaskWithRetry(RemainingRetries, [WeakThis = AsWeak(), SessionInstanceId = SessionInfoRef->InstanceId]()
+                {
+                	TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManagerPtr = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager();
+                	TSharedPtr<FChaosVDSessionInfo> SessionInfoPtr = RemoteSessionManagerPtr ? RemoteSessionManagerPtr->GetSessionInfo(SessionInstanceId).Pin() : nullptr;
+    
+                	if (!SessionInfoPtr)
+                	{
+                		return false;
+                	}
+                	
+                	TSharedPtr<SChaosVDRecordingControls> Controls =  StaticCastSharedPtr<SChaosVDRecordingControls>(WeakThis.Pin());
+                	const TSharedPtr<SChaosVDMainTab> MainTabSharedPtr = Controls ? Controls->MainTabWeakPtr.Pin() : nullptr;
+                	if (!MainTabSharedPtr)
+                	{
+                		return false;
+                	}
+    
+                	FTraceStoreConnectionSettings ConnectionDetails = Controls->GetTraceStoreConnectionSettings(SessionInfoPtr.ToSharedRef());
+                	return MainTabSharedPtr->ConnectToLiveSession(ConnectionDetails.TraceID, ConnectionDetails.SessionAddress, Controls->CurrentLoadingMode);
+                },
+                RecordingAttemptFailedCallback);
+			}
 		}
 		else
 		{
 			FChaosVDStartRecordingCommandMessage RecordingParams;
 			RecordingParams.RecordingMode = EChaosVDRecordingMode::File;
+			RecordingParams.TransportMode = DataTransportOverrideMode != EChaosVDTransportMode::Invalid ? DataTransportOverrideMode : EChaosVDTransportMode::FileSystem;
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 			Chaos::VisualDebugger::FChaosVDDataChannelsManager::Get().EnumerateChannels([&RecordingParams](const TSharedRef<Chaos::VisualDebugger::FChaosVDOptionalDataChannel>& Channel)

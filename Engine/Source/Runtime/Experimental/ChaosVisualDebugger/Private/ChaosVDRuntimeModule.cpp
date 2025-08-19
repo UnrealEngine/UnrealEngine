@@ -91,6 +91,7 @@ void FChaosVDRuntimeModule::StartupModule()
 			FString CVDHostAddress;
 			if (FParse::Value(FCommandLine::Get(), TEXT("CVDHost="), CVDHostAddress))
 			{
+				CVDOptions.Emplace(TEXT("Server"));
 				CVDOptions.Emplace(MoveTemp(CVDHostAddress));
 			}
 		}
@@ -117,6 +118,24 @@ void FChaosVDRuntimeModule::ShutdownModule()
 	FTraceAuxiliary::OnTraceStopped.RemoveAll(this);
 }
 
+void FChaosVDRuntimeModule::StartRecording(TConstArrayView<FString> Args)
+{
+	FChaosVDStartRecordingCommandMessage StartRecordingCommand;
+	if (Args.Num() == 0 || Args[0] == TEXT("File"))
+	{
+		StartRecordingCommand.RecordingMode = EChaosVDRecordingMode::File;
+		StartRecordingCommand.TransportMode = EChaosVDTransportMode::FileSystem;
+	}
+	else if(Args[0] == TEXT("Server"))
+	{
+		StartRecordingCommand.RecordingMode = EChaosVDRecordingMode::Live;
+		StartRecordingCommand.TransportMode = EChaosVDTransportMode::TraceServer;
+		StartRecordingCommand.Target = Args.IsValidIndex(1) ? Args[1] : TEXT("127.0.0.1");
+	}
+
+	StartRecording(StartRecordingCommand);
+}
+
 int32 FChaosVDRuntimeModule::GenerateUniqueID()
 {
 	int32 NewID = 0;
@@ -130,7 +149,7 @@ int32 FChaosVDRuntimeModule::GenerateUniqueID()
 
 FString FChaosVDRuntimeModule::GetLastRecordingFileNamePath() const
 {
-	return LastRecordingFileNamePath;
+	return FString();
 }
 
 FChaosVDTraceDetails FChaosVDRuntimeModule::GetCurrentTraceSessionDetails() const
@@ -139,7 +158,8 @@ FChaosVDTraceDetails FChaosVDRuntimeModule::GetCurrentTraceSessionDetails() cons
 	if (bool bIsConnected = FTraceAuxiliary::IsConnected(Details.SessionGuid, Details.TraceGuid))
 	{
 		Details.TraceTarget = FTraceAuxiliary::GetTraceDestinationString();
-		Details.Mode = FTraceAuxiliary::GetConnectionType() == FTraceAuxiliary::EConnectionType::File ? EChaosVDRecordingMode::File : EChaosVDRecordingMode::Live;
+		Details.Mode = GetCurrentRecordingMode();
+		Details.TransportMode = CurrentTransportMode;
 		Details.bIsConnected = bIsConnected;
 		return Details;
 	}
@@ -217,7 +237,7 @@ void FChaosVDRuntimeModule::HandleTraceConnectionEstablished()
 }
 
 
-void FChaosVDRuntimeModule::StartRecording(TConstArrayView<FString> Args)
+void FChaosVDRuntimeModule::StartRecording(const FChaosVDStartRecordingCommandMessage& InRecordingStartCommand)
 {
 	if (!ensureAlwaysMsgf(!bIsRecording, TEXT("Received a recording start command while a recording is already active")))
 	{
@@ -254,29 +274,44 @@ void FChaosVDRuntimeModule::StartRecording(TConstArrayView<FString> Args)
 	FTraceAuxiliary::FOptions TracingOptions;
 	TracingOptions.bExcludeTail = true;
 
-	if (Args.Num() == 0 || Args[0] == TEXT("File"))
+	if (InRecordingStartCommand.RecordingMode == EChaosVDRecordingMode::File)
 	{
-		LastRecordingFileNamePath.Empty();
-		GenerateRecordingFileName(LastRecordingFileNamePath);
+		FString FileTarget;
+		GenerateRecordingFileName(FileTarget);
 
-		UE_LOG(LogChaosVDRuntime, Log, TEXT("[%s] Generated trace file name [%s]"), ANSI_TO_TCHAR(__FUNCTION__), *LastRecordingFileNamePath);
+		UE_LOG(LogChaosVDRuntime, Log, TEXT("[%hs] Generated trace file name [%s]"), __func__, *FileTarget);
 
-		bIsRecording = FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::File, *LastRecordingFileNamePath, nullptr, &TracingOptions);
-
-		LastRecordingFileNamePath = bIsRecording ? FTraceAuxiliary::GetTraceDestinationString() : TEXT("");
+		switch (InRecordingStartCommand.TransportMode)
+		{
+		case EChaosVDTransportMode::FileSystem:
+			bIsRecording = FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::File, *FileTarget, nullptr, &TracingOptions);
+			break;
+		case EChaosVDTransportMode::TraceServer:
+			bIsRecording = FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, *InRecordingStartCommand.Target, nullptr, &TracingOptions);
+			break;
+		case EChaosVDTransportMode::Memory:
+		case EChaosVDTransportMode::Relay:
+		case EChaosVDTransportMode::Invalid:
+			UE_LOG(LogChaosVDRuntime, Error, TEXT("[%hs] Unsupported Transport mode [%s]"), __func__, *UEnum::GetValueAsString(InRecordingStartCommand.TransportMode))
+			break;
+		}
 		
 		CurrentRecordingMode = EChaosVDRecordingMode::File;
 	}
-	else if(Args[0] == TEXT("Server"))
+	else if(InRecordingStartCommand.RecordingMode == EChaosVDRecordingMode::Live)
 	{
-		const FString Target = Args.IsValidIndex(1) ? Args[1] : TEXT("127.0.0.1");
-
-		LastRecordingFileNamePath = Target;
-
-		bIsRecording = FTraceAuxiliary::Start(
-		FTraceAuxiliary::EConnectionType::Network,
-		*Target,
-		nullptr, &TracingOptions);
+		switch (InRecordingStartCommand.TransportMode)
+		{
+		case EChaosVDTransportMode::Memory:
+		case EChaosVDTransportMode::TraceServer:
+			bIsRecording = FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, *InRecordingStartCommand.Target, nullptr, &TracingOptions);
+			break;
+		case EChaosVDTransportMode::Relay:
+		case EChaosVDTransportMode::Invalid:
+		case EChaosVDTransportMode::FileSystem:
+		UE_LOG(LogChaosVDRuntime, Error, TEXT("[%hs] Unsupported Transport mode [%s]"), __func__, *UEnum::GetValueAsString(InRecordingStartCommand.TransportMode))
+			break;
+		}
 
 		CurrentRecordingMode = EChaosVDRecordingMode::Live;
 	}
@@ -290,6 +325,8 @@ void FChaosVDRuntimeModule::StartRecording(TConstArrayView<FString> Args)
 
 	if (ensureMsgf(bIsRecording, TEXT("Failed to start CVD recording | Reason [%s]"), *FailureReason.ToString()))
 	{
+		CurrentTransportMode = InRecordingStartCommand.TransportMode;
+
 		if (ensureMsgf(!OnConnectionDelegateHandle.IsValid(), TEXT("Starting a trace while we are waiting for a pending connection")))
 		{
 			OnConnectionDelegateHandle = FTraceAuxiliary::OnConnection.AddRaw(this, &FChaosVDRuntimeModule::HandleTraceConnectionEstablished);
@@ -325,6 +362,9 @@ void FChaosVDRuntimeModule::StopRecording()
 
 	FTraceAuxiliary::OnTraceStopped.RemoveAll(this);
 	OnTraceStoppedDelegateHandle = FDelegateHandle();
+
+	CurrentRecordingMode = EChaosVDRecordingMode::Invalid;
+	CurrentTransportMode = EChaosVDTransportMode::Invalid;
 
 	if (!bIsRecording)
 	{

@@ -297,6 +297,31 @@ bool FChaosVDEngine::ConnectToLiveSession(uint32 SessionID, const FString& InSes
 	return bSuccess;
 }
 
+bool FChaosVDEngine::ConnectToLiveSession_Direct(EChaosVDLoadRecordedDataMode LoadingMode)
+{
+	FChaosVDTraceSessionDescriptor NewSessionFromFileDescriptor;
+
+	NewSessionFromFileDescriptor.bIsLiveSession = true;
+	
+	TSharedPtr<FChaosVDRecording> ExistingRecordingInstance = nullptr;
+	if (LoadingMode == EChaosVDLoadRecordedDataMode::MultiSource && PlaybackController)
+	{
+		ExistingRecordingInstance = PlaybackController->GetCurrentRecording().Pin();
+	}
+
+	NewSessionFromFileDescriptor.SessionName = FChaosVDModule::Get().GetTraceManager()->ConnectToLiveSession_Direct(NewSessionFromFileDescriptor.SessionPort, ExistingRecordingInstance);
+
+	bool bSuccess = false;
+
+	if (NewSessionFromFileDescriptor.IsValid())
+	{
+		OpenSession(NewSessionFromFileDescriptor, LoadingMode);
+		bSuccess = true;
+	}
+
+	return bSuccess;
+}
+
 void FChaosVDEngine::OpenSession(const FChaosVDTraceSessionDescriptor& SessionDescriptor, EChaosVDLoadRecordedDataMode LoadingMode)
 {
 	if (LoadingMode == EChaosVDLoadRecordedDataMode::SingleSource)

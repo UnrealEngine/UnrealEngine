@@ -107,6 +107,7 @@ public:
 	}
 	
 	bool ConnectToLiveSession(int32 SessionID, const FString& InSessionAddress, EChaosVDLoadRecordedDataMode LoadingMode) const;
+	bool ConnectToLiveSession_Direct(EChaosVDLoadRecordedDataMode LoadingMode) const;
 
 	/**
 	 * Evaluates a filename to determine if it is a supported filetype

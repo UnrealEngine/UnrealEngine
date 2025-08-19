@@ -94,6 +94,13 @@ FChaosVDRemoteSessionsManager::FChaosVDRemoteSessionsManager()
 {
 }
 
+void FChaosVDRemoteSessionsManager::Initialize(const TSharedPtr<IMessageBus>& InMessageBus)
+{
+	ensureMsgf(!InMessageBus, TEXT("Initialize(MessageBusPtr) is deprecated!. The provided message buss will be ignored"));
+
+	Initialize();
+}
+
 constexpr bool FChaosVDRemoteSessionsManager::IsController()
 {
 #if WITH_EDITOR
@@ -144,17 +151,21 @@ TSharedPtr<FMessageEndpoint> FChaosVDRemoteSessionsManager::CreateEndPoint(const
 	return EndPointBuilder.Build();
 }
 
-void FChaosVDRemoteSessionsManager::Initialize()
+void FChaosVDRemoteSessionsManager::ReInitializeMessagingSystem(const TSharedPtr<IMessageBus>& InMessageBus)
 {
-	TSharedPtr<IMessageBus> CVDMessageBus = IMessagingModule::Get().GetDefaultBus();
+	ShutdownMessagingSystem();
+	InitializeMessagingSystem(InMessageBus);
+}
 
-	if (!ensure(CVDMessageBus))
+void FChaosVDRemoteSessionsManager::InitializeMessagingSystem(const TSharedPtr<IMessageBus>& InMessageBus)
+{
+	if (!ensure(InMessageBus))
 	{
 		return;
 	}
 
-	MessageBusPtr = CVDMessageBus;
-	MessageEndpoint = CreateEndPoint(CVDMessageBus.ToSharedRef());
+	MessageBusPtr = InMessageBus;
+	MessageEndpoint = CreateEndPoint(InMessageBus.ToSharedRef());
 	
 	if (!ensure(MessageEndpoint))
 	{
@@ -174,15 +185,9 @@ void FChaosVDRemoteSessionsManager::Initialize()
 	MessageEndpoint->Subscribe<FChaosVDStopRecordingCommandMessage>();
 	MessageEndpoint->Subscribe<FChaosVDChannelStateChangeCommandMessage>();
 	MessageEndpoint->Subscribe<FChaosVDFullSessionInfoRequestMessage>();
-
-	ActiveSessionsByInstanceId.Add(AllRemoteSessionsWrapperGUID, CreatedWrapperSessionInfo(AllRemoteSessionsWrapperGUID, AllRemoteSessionsTargetName));
-	ActiveSessionsByInstanceId.Add(AllRemoteServersWrapperGUID, CreatedWrapperSessionInfo(AllRemoteServersWrapperGUID, AllRemoteServersTargetName));
-	ActiveSessionsByInstanceId.Add(AllRemoteClientsWrapperGUID, CreatedWrapperSessionInfo(AllRemoteClientsWrapperGUID, AllRemoteClientsTargetName));
-	ActiveSessionsByInstanceId.Add(AllSessionsWrapperGUID, CreatedWrapperSessionInfo(AllSessionsWrapperGUID, AllSessionsTargetName));
-	ActiveSessionsByInstanceId.Add(CustomSessionsWrapperGUID, CreatedWrapperSessionInfo(CustomSessionsWrapperGUID, CustomSessionsTargetName));
 }
 
-void FChaosVDRemoteSessionsManager::Shutdown()
+void FChaosVDRemoteSessionsManager::ShutdownMessagingSystem()
 {
 	if (MessageEndpoint)
 	{
@@ -196,6 +201,40 @@ void FChaosVDRemoteSessionsManager::Shutdown()
 		MessageEndpoint->Unsubscribe<FChaosVDFullSessionInfoResponseMessage>();
 		MessageEndpoint->Unsubscribe<FChaosVDChannelStateChangeResponseMessage>();
 	}
+
+	MessageBusPtr.Reset();
+	MessageEndpoint = nullptr;
+}
+
+void FChaosVDRemoteSessionsManager::Initialize()
+{
+#if !WITH_CHAOS_VISUAL_DEBUGGER_EXTERNAL_MESSAGING
+	InitializeMessagingSystem(IMessagingModule::Get().GetDefaultBus());
+#endif
+
+	ActiveSessionsByInstanceId.Add(AllRemoteSessionsWrapperGUID, CreatedWrapperSessionInfo(AllRemoteSessionsWrapperGUID, AllRemoteSessionsTargetName));
+	ActiveSessionsByInstanceId.Add(AllRemoteServersWrapperGUID, CreatedWrapperSessionInfo(AllRemoteServersWrapperGUID, AllRemoteServersTargetName));
+	ActiveSessionsByInstanceId.Add(AllRemoteClientsWrapperGUID, CreatedWrapperSessionInfo(AllRemoteClientsWrapperGUID, AllRemoteClientsTargetName));
+	ActiveSessionsByInstanceId.Add(AllSessionsWrapperGUID, CreatedWrapperSessionInfo(AllSessionsWrapperGUID, AllSessionsTargetName));
+	ActiveSessionsByInstanceId.Add(CustomSessionsWrapperGUID, CreatedWrapperSessionInfo(CustomSessionsWrapperGUID, CustomSessionsTargetName));
+}
+
+void FChaosVDRemoteSessionsManager::Shutdown()
+{
+	ShutdownMessagingSystem();
+}
+
+void FChaosVDRemoteSessionsManager::EnumerateMessageTypes(const FVisitorFunction& InVisitor)
+{
+	InVisitor(FChaosVDSessionPong::StaticStruct());
+	InVisitor(FChaosVDRecordingStatusMessage::StaticStruct());
+	InVisitor(FChaosVDSessionPing::StaticStruct());
+	InVisitor(FChaosVDStartRecordingCommandMessage::StaticStruct());
+	InVisitor(FChaosVDStopRecordingCommandMessage::StaticStruct());
+	InVisitor(FChaosVDChannelStateChangeCommandMessage::StaticStruct());
+	InVisitor(FChaosVDFullSessionInfoRequestMessage::StaticStruct());
+	InVisitor(FChaosVDFullSessionInfoResponseMessage::StaticStruct());
+	InVisitor(FChaosVDChannelStateChangeResponseMessage::StaticStruct());
 }
 
 void FChaosVDRemoteSessionsManager::StartSessionDiscovery()
@@ -337,7 +376,7 @@ void FChaosVDRemoteSessionsManager::SendPong(const FChaosVDSessionPing& InMessag
 	{
 		return;
 	}
-	
+
 	if (FChaosVDSessionPong* PongMessage = FMessageEndpoint::MakeMessage<FChaosVDSessionPong>())
 	{
 		PongMessage->InstanceId = FApp::GetInstanceId();
@@ -412,7 +451,10 @@ void FChaosVDRemoteSessionsManager::HandleSessionPongMessage(const FChaosVDSessi
 
 void FChaosVDRemoteSessionsManager::HandleSessionPingMessage(const FChaosVDSessionPing& InMessage, const TSharedRef<IMessageContext>& InContext)
 {
+	// If this instance is not running trace, don't answer to the ping as the CVD instance will not be able to do anything useful with it
+#if	!CHAOS_VISUAL_DEBUGGER_WITHOUT_TRACE
 	SendPong(InMessage);
+#endif
 }
 
 void FChaosVDRemoteSessionsManager::HandleRecordingStatusUpdateMessage(const FChaosVDRecordingStatusMessage& Message, const TSharedRef<IMessageContext>& InContext)
@@ -447,24 +489,8 @@ void FChaosVDRemoteSessionsManager::HandleRecordingStartCommandMessage(const FCh
 #if WITH_CHAOS_VISUAL_DEBUGGER
 	UE_AUTORTFM_ONCOMMIT(InMessage)
 	{
-		TArray<FString> RecordingParams;
-
-		if (InMessage.RecordingMode == EChaosVDRecordingMode::Live)
-		{
-			RecordingParams.Add(TEXT("Server"));
-
-			if (!InMessage.Target.IsEmpty())
-			{
-				RecordingParams.Add(InMessage.Target);
-			}
-		}
-		else if (InMessage.RecordingMode == EChaosVDRecordingMode::File)
-		{
-			RecordingParams.Add(TEXT("File"));
-		}
-
 		FChaosVisualDebuggerTrace::OverrideDefaultEnabledDataChannels(InMessage.DataChannelsEnabledOverrideList);
-		FChaosVDRuntimeModule::Get().StartRecording(RecordingParams);
+		FChaosVDRuntimeModule::Get().StartRecording(InMessage);
 	};
 
 #endif

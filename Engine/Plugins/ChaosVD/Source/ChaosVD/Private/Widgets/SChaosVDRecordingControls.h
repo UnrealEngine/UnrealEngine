@@ -120,13 +120,13 @@ protected:
 
 	void HandleConnectionAttemptResult(EChaosVDLiveConnectionAttemptResult Result, const TSharedPtr<SNotificationItem>& InNotification);
 
-	struct FLiveConnectionSettings
+	struct FTraceStoreConnectionSettings
 	{
 		int32 TraceID = INDEX_NONE;
 		FString SessionAddress;
 	};
 
-	FLiveConnectionSettings GetTargetLiveConnectionSettings(const TSharedRef<FChaosVDSessionInfo>& InSessionInfoRef);
+	FTraceStoreConnectionSettings GetTraceStoreConnectionSettings(const TSharedRef<FChaosVDSessionInfo>& InSessionInfoRef);
 
 	FText GetCurrentSelectedSessionName() const;
 

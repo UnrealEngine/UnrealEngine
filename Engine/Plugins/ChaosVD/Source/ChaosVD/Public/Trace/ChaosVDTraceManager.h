@@ -49,6 +49,7 @@ namespace Chaos::VD
 struct FChaosVDTraceSessionDescriptor
 {
 	FString SessionName;
+	uint16 SessionPort = 0;
 	bool bIsLiveSession = false;
 
 	bool IsValid() const { return !SessionName.IsEmpty(); }
@@ -83,9 +84,18 @@ public:
 	 * Connects to a live Trace Session and starts analyzing it.
 	 * @param InSessionHost Trace Store Address for this session
 	 * @param SessionID Trace ID in the Trace Store provided as host
+	 * @param ExistingRecordingPtr Ptr to an existing recording instance to append the new CVD data to, if any
 	 * @return Session Name
 	 */
 	FString ConnectToLiveSession(FStringView InSessionHost, uint32 SessionID, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr = nullptr);
+
+	/**
+	 * Opens up a direct trace stream and waits for data
+	 * @param OutSessionPort Number of the port we open for this session
+	 * @param ExistingRecordingPtr Ptr to an existing recording instance to append the new CVD data to, if any
+	 * @return Session Name
+	 */
+	FString ConnectToLiveSession_Direct(uint16& OutSessionPort, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr = nullptr);
 
 	/** Returns the path to the local trace store */
 	FString GetLocalTraceStoreDirPath();
@@ -107,7 +117,24 @@ public:
 	template<typename TVisitor>
 	void EnumerateActiveSessions(TVisitor Callback);
 
+	/** Access the trace store at the provided host address, and returns the file name for the trace file
+	 * @param InSessionHost Address of the Trace Store
+	 * @param SessionID Session id of the trace data from which get the file name from
+	 * @return Full Filename with path to the trace file if exist. Returns an empty string if a trace file cannot be found
+	 */
+	FString GetTraceFileNameFromStoreForSession(FStringView InSessionHost, uint32 SessionID);
+
+	/** Access the trace store at the provided host address, and returns a trace data stream ready to use
+	 * @param InSessionHost Address of the Trace Store
+	 * @param SessionID Session id of the trace data
+	 */
+	UE::Trace::FStoreClient::FTraceData GetTraceDataStreamFromStore(FStringView InSessionHost, uint32 SessionID);
+
 private:
+
+	TUniquePtr<FArchiveFileWriterGeneric>  OpenTraceFileForWrite();
+
+	bool ConnectToLiveSession_Internal(uint32 SessionID, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr, const FString& InRequestedSessionName, UE::Trace::FStoreClient::FTraceData&& InTraceDataStream);
 
 	TUniquePtr<UE::Trace::IInDataStream> CreateFileDataStream(TUniquePtr<IFileHandle>&& InFileHandle);
 

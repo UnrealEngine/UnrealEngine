@@ -41,15 +41,23 @@ public:
 	UE_API virtual void ShutdownModule() override;
 
 	/** Starts a CVD recording by starting a Trace session. It will stop any existing trace session
-	 * @param Args : Arguments array provided by the commandline. Used to determine if we want to record to file or a local trace server
+	 * @param Args : Arguments array usually provided by the commandline. Used to determine if we want to record to file or a local trace server
 	 */
 	UE_API void StartRecording(TConstArrayView<FString> Args);
+
+	/** Starts a CVD recording by starting a Trace session. It will stop any existing trace session
+	 * @param InRecordingStartCommand : Used to determine if we want to record to file or a local trace server among other settings
+	 */
+	UE_API void StartRecording(const FChaosVDStartRecordingCommandMessage& InRecordingStartCommand);
 	
 	/* Stops an active recording */
 	UE_API void StopRecording();
 
 	/** Returns true if we are currently recording a Physics simulation */
-	bool IsRecording() const { return bIsRecording; }
+	bool IsRecording() const
+	{
+		return bIsRecording;
+	}
 
 	/** Returns a unique ID used to be used to identify CVD (Chaos Visual Debugger) data */
 	UE_API int32 GenerateUniqueID();
@@ -115,9 +123,13 @@ public:
 	}
 
 	/** Returns the accumulated recording time in seconds since the recording started */
-	float GetAccumulatedRecordingTime() const { return AccumulatedRecordingTime; }
+	float GetAccumulatedRecordingTime() const
+	{
+		return AccumulatedRecordingTime;
+	}
 
-	/** Returns the full path of the active recording file*/
+	/** [Deprecated] Returns the full path of the active recording file*/
+	UE_DEPRECATED(5.7, "This method is no longer used. Use GetCurrentTraceSessionDetails")
 	UE_API FString GetLastRecordingFileNamePath() const;
 
 	UE_API FChaosVDTraceDetails GetCurrentTraceSessionDetails() const;
@@ -127,12 +139,13 @@ public:
 		return CurrentRecordingMode;
 	}
 
+	/** Finds a valid file name for a new file - Used to generate the file name for the Trace recording */
+	UE_API void GenerateRecordingFileName(FString& OutFileName);
+
 private:
 
 	/** Stops the current Trace session */
 	UE_API void StopTrace();
-	/** Finds a valid file name for a new file - Used to generate the file name for the Trace recording */
-	UE_API void GenerateRecordingFileName(FString& OutFileName);
 
 	/** Queues a full Capture of the simulation on the next frame */
 	UE_API bool RequestFullCapture(float DeltaTime);
@@ -172,11 +185,11 @@ private:
 
 	std::atomic<int32> LastGeneratedID;
 
-	FString LastRecordingFileNamePath;
-
 	TMap<FString, bool> OriginalTraceChannelsState;
 
 	EChaosVDRecordingMode CurrentRecordingMode = EChaosVDRecordingMode::Invalid;
+	EChaosVDTransportMode CurrentTransportMode = EChaosVDTransportMode::Invalid;
+
 
 	static UE_API FTransactionallySafeRWLock DelegatesRWLock;
 };

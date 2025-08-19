@@ -22,6 +22,10 @@ namespace Chaos
 	}
 }
 
+#ifndef WITH_CHAOS_VISUAL_DEBUGGER_EXTERNAL_MESSAGING
+	#define WITH_CHAOS_VISUAL_DEBUGGER_EXTERNAL_MESSAGING 0
+#endif
+
 /** Object that bridges the gap between the ChaosVD runtime module and the Engine & CVD editor.
  * As the ChaosVDRuntime module does not have access to the engine module, this object reacts to events and performs necessary operation the runtime module cannot do directly
  */

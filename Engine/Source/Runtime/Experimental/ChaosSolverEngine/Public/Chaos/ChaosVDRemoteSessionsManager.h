@@ -44,21 +44,6 @@ struct FChaosVDSessionPong
 };
 
 USTRUCT()
-struct FChaosVDStartRecordingCommandMessage
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	EChaosVDRecordingMode RecordingMode = EChaosVDRecordingMode::Invalid;
-	
-	UPROPERTY()
-	FString Target;
-
-	UPROPERTY()
-	TArray<FString> DataChannelsEnabledOverrideList;
-};
-
-USTRUCT()
 struct FChaosVDStopRecordingCommandMessage
 {
 	GENERATED_BODY()
@@ -253,13 +238,25 @@ public:
 
 	FChaosVDRemoteSessionsManager();
 
-	void Initialize();
-	void Shutdown();
+	UE_DEPRECATED(5.7, "Use Initialize()")
+	CHAOSSOLVERENGINE_API void Initialize(const TSharedPtr<IMessageBus>& InMessageBus);
+	CHAOSSOLVERENGINE_API void Initialize();
+	CHAOSSOLVERENGINE_API void Shutdown();
+
+	CHAOSSOLVERENGINE_API void ReInitializeMessagingSystem(const TSharedPtr<IMessageBus>& InMessageBus);
 
 	FSimpleMulticastDelegate& OnSessionsUpdated()
 	{
 		return SessionsUpdatedDelegate;
 	}
+
+	typedef TFunction<void(const UScriptStruct*)> FVisitorFunction;
+	
+	/**
+	 * Enumerate messages types allowed by this module.
+	 * @param InVisitor
+	 */
+	CHAOSSOLVERENGINE_API static void EnumerateMessageTypes(const FVisitorFunction& InVisitor);
 
 
 	/**
@@ -364,6 +361,9 @@ public:
 	CHAOSSOLVERENGINE_API static const FGuid LocalEditorSessionID;
 
 private:
+
+	void InitializeMessagingSystem(const TSharedPtr<IMessageBus>& InMessageBus);
+	void ShutdownMessagingSystem();
 	
 	/**
 	 * Returns true if this instance has controller capabilities (is either an editor or CVD Standalone, which is also an editor)

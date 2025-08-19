@@ -4,11 +4,14 @@
 
 #include "ChaosVDEngine.h"
 #include "ChaosVDModule.h"
+#include "ChaosVDRuntimeModule.h"
+#include "ChaosVDSettingsManager.h"
 #include "Features/IModularFeatures.h"
-#include "GenericPlatform/GenericPlatformFile.h"
+#include "HAL/PlatformFileManager.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/Paths.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
+#include "Settings/ChaosVDGeneralSettings.h"
 #include "Trace/ChaosVDTraceModule.h"
 #include "Trace/StoreClient.h"
 #include "TraceServices/AnalysisService.h"
@@ -154,6 +157,55 @@ const UE::Trace::FStoreClient::FSessionInfo* FChaosVDTraceManager::GetTraceSessi
 	return StoreClient->GetSessionInfoByGuid(TraceGuid);
 }
 
+FString FChaosVDTraceManager::GetTraceFileNameFromStoreForSession(FStringView InSessionHost, uint32 SessionID)
+{
+	using namespace UE::Trace;
+	FStoreClient* StoreClient = FStoreClient::Connect(InSessionHost.GetData());
+
+	if (!StoreClient)
+	{
+		return FString();
+	}
+
+	const FStoreClient::FTraceInfo* TraceInfo = StoreClient->GetTraceInfoById(SessionID);
+	if (!TraceInfo)
+	{
+		return FString();
+	}
+
+	const FStoreClient::FStatus* StoreStatus = StoreClient->GetStatus();
+	if (!StoreStatus)
+	{
+		return FString();
+	}
+
+	const FUtf8StringView Utf8NameView = TraceInfo->GetName();
+	FString FileName(Utf8NameView);
+	if (!FileName.EndsWith(TEXT(".utrace")))
+	{
+		FileName += TEXT(".utrace");
+	}
+	
+	FString FullFileName = FPaths::Combine(FString(StoreStatus->GetStoreDir()), FileName);
+	FPaths::NormalizeFilename(FullFileName);
+
+	return FullFileName;
+}
+
+
+UE::Trace::FStoreClient::FTraceData FChaosVDTraceManager::GetTraceDataStreamFromStore(FStringView InSessionHost, uint32 SessionID)
+{
+	using namespace UE::Trace;
+	FStoreClient* StoreClient = FStoreClient::Connect(InSessionHost.GetData());
+	if (!StoreClient)
+	{
+		return UE::Trace::FStoreClient::FTraceData();
+	}
+
+	return StoreClient->ReadTrace(SessionID);
+}
+
+
 TUniquePtr<UE::Trace::IInDataStream> FChaosVDTraceManager::CreateFileDataStream(TUniquePtr<IFileHandle>&& InFileHandle)
 {
 	check(InFileHandle);
@@ -227,60 +279,126 @@ void FChaosVDTraceManager::SetPendingExternalRecordingToProcess(const TSharedPtr
 	PendingRecording = ExistingRecordingPtr;
 }
 
-FString FChaosVDTraceManager::ConnectToLiveSession(FStringView InSessionHost, uint32 SessionID, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr)
+bool FChaosVDTraceManager::ConnectToLiveSession_Internal(uint32 SessionID, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr, const FString& InRequestedSessionName, UE::Trace::FStoreClient::FTraceData&& InTraceDataStream)
 {
-	FString SessionName;
-
-	if (InSessionHost.IsEmpty())
-	{
-		return SessionName;
-	}
-
-	using namespace UE::Trace;
-	FStoreClient* StoreClient = FStoreClient::Connect(InSessionHost.GetData());
-
-	if (!StoreClient)
-	{
-		return SessionName;
-	}
-
-	FStoreClient::FTraceData TraceData = StoreClient->ReadTrace(SessionID);
-	if (!TraceData.IsValid())
-	{
-		return SessionName;
-	}
-
-	FString TraceName(StoreClient->GetStatus()->GetStoreDir());
-	const FStoreClient::FTraceInfo* TraceInfo = StoreClient->GetTraceInfoById(SessionID);
-	if (TraceInfo != nullptr)
-	{
-		const FUtf8StringView Utf8NameView = TraceInfo->GetName();
-		FString Name(Utf8NameView);
-		if (!Name.EndsWith(TEXT(".utrace")))
-		{
-			Name += TEXT(".utrace");
-		}
-		TraceName = FPaths::Combine(TraceName, Name);
-		FPaths::NormalizeFilename(TraceName);
-	}
-
 	ITraceServicesModule& TraceServicesModule = FModuleManager::LoadModuleChecked<ITraceServicesModule>("TraceServices");
 	if (const TSharedPtr<TraceServices::IAnalysisService> TraceAnalysisService = TraceServicesModule.GetAnalysisService())
 	{
 		// Close this session in case we were already analysing it
-		CloseSession(TraceName);
+		CloseSession(InRequestedSessionName);
 		
 		SetPendingExternalRecordingToProcess(ExistingRecordingPtr);
 	
-		if (const TSharedPtr<const TraceServices::IAnalysisSession> NewSession = TraceAnalysisService->StartAnalysis(SessionID, *TraceName, MoveTemp(TraceData)))
+		if (const TSharedPtr<const TraceServices::IAnalysisSession> NewSession = TraceAnalysisService->StartAnalysis(SessionID, *InRequestedSessionName, MoveTemp(InTraceDataStream)))
 		{
-			AnalysisSessionByName.Add(TraceName, NewSession.ToSharedRef());
-
-			SessionName = NewSession->GetName();
+			AnalysisSessionByName.Add(InRequestedSessionName, NewSession.ToSharedRef());
+			return true;
 		}
 	}
 
-	return SessionName;
+	return false;
+}
+
+
+FString FChaosVDTraceManager::ConnectToLiveSession(FStringView InSessionHost, uint32 SessionID, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr)
+{
+	if (InSessionHost.IsEmpty())
+	{
+		return FString();
+	}
+
+	using namespace UE::Trace;
+
+	FString TraceName = GetTraceFileNameFromStoreForSession(InSessionHost, SessionID);
+	if (TraceName.IsEmpty())
+	{
+		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed to get the trace file name from the trace store | Host [%s] | Session ID [%u]"), __func__, InSessionHost.GetData(), SessionID);
+		return FString();
+	}
+
+	FStoreClient::FTraceData TraceData = GetTraceDataStreamFromStore(InSessionHost, SessionID);
+	if (!TraceData.IsValid())
+	{
+		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed to get trace data stream from the trace store | Host [%s] | Session ID [%u]"), __func__, InSessionHost.GetData(), SessionID);
+		return FString();
+	}
+
+	if (ConnectToLiveSession_Internal(SessionID, ExistingRecordingPtr, TraceName, MoveTemp(TraceData)))
+	{
+		 return TraceName;
+	}
+
+	UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed connect to session | Host [%s] | Session ID [%u]"), __func__, InSessionHost.GetData(), SessionID);
+
+	return FString();
+}
+
+TUniquePtr<FArchiveFileWriterGeneric> FChaosVDTraceManager::OpenTraceFileForWrite()
+{
+	TUniquePtr<FArchiveFileWriterGeneric> FileWriter = nullptr;
+
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+	FChaosVDRuntimeModule& CVDRuntimeModule = FChaosVDRuntimeModule::Get();
+	constexpr int32 MaxAttempts = 10;
+	int32 CurrentAttempts = 0;
+	while (CurrentAttempts < MaxAttempts)
+	{
+		FString OutFileName;
+		CVDRuntimeModule.GenerateRecordingFileName(OutFileName);
+		OutFileName = FPaths::Combine(FPaths::ProfilingDir(), OutFileName);
+
+		IFileHandle* FileHandle = FileHandle = PlatformFile.OpenWrite(*OutFileName);
+		if (FileHandle)
+		{
+			FileWriter = MakeUnique<FArchiveFileWriterGeneric>(FileHandle, *OutFileName, FileHandle->Tell());
+			break;
+		}
+	
+		CurrentAttempts++;
+
+		FPlatformProcess::Sleep(0.1f);
+	}
+
+	return MoveTemp(FileWriter);
+}
+
+FString FChaosVDTraceManager::ConnectToLiveSession_Direct(uint16& OutSessionPort, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr)
+{
+	TUniquePtr<FArchiveFileWriterGeneric> TraceFileWriter = nullptr;
+
+	if (UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>())
+	{
+		if (Settings->bSaveMemoryTracesToDisk)
+		{
+			TraceFileWriter = OpenTraceFileForWrite();
+			if (!TraceFileWriter)
+			{
+				UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed to open open file for direct trace stream"), __func__);
+				return FString();
+			}
+		}
+	}
+
+	TUniquePtr<UE::Trace::FDirectSocketStream> DirectSocketStream = MakeUnique<UE::Trace::FDirectSocketStream>(MoveTemp(TraceFileWriter));
+	OutSessionPort = DirectSocketStream->StartListening();
+
+	if (OutSessionPort == 0)
+	{
+		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed to open direct trace stream socket"), __func__);
+		return FString();
+	}
+
+	FString DirectSessionName = FString::Printf(TEXT("DirectSession[127.0.0.1:%u]"), OutSessionPort);
+	
+	if (ConnectToLiveSession_Internal(~0u, ExistingRecordingPtr, DirectSessionName, MoveTemp(DirectSocketStream)))
+	{
+		return DirectSessionName;
+	}
+	else
+	{
+		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed start trace analysis with direct trace stream socket | [%s]"), __func__, *DirectSessionName);
+		return FString();
+	}
 }
 
 FString FChaosVDTraceManager::GetLocalTraceStoreDirPath()
