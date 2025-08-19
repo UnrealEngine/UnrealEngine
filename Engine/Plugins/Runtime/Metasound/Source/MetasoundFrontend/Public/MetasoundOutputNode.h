@@ -77,7 +77,7 @@ namespace Metasound
 	{
 	public:
 		TOutputNode(const FVertexName& InInstanceName, const FGuid& InInstanceID, const FVertexName& InVertexName)
-		:	FOutputNode(InVertexName, InInstanceID, InVertexName, GetMetasoundDataTypeName<DataType>(), VertexAccess)
+		:	FOutputNode(InVertexName, InInstanceID, InInstanceName, GetMetasoundDataTypeName<DataType>(), VertexAccess)
 		{
 		}
 
