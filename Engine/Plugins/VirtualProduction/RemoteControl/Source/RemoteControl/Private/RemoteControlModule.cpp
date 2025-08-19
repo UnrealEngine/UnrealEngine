@@ -2898,9 +2898,8 @@ bool FRemoteControlModule::CanInterceptFunction(const FRCCall& RCCall) const
 		for (TFieldIterator<FProperty> It(RCCall.CallRef.Function.Get()); It; ++It)
 		{
 			// At the moment interceptors do not support return values.
-			if (It->HasAnyPropertyFlags(CPF_ReturnParm | CPF_OutParm))
+			if (It->HasAnyPropertyFlags(CPF_ReturnParm) || (It->HasAnyPropertyFlags(CPF_OutParm) && !It->HasAnyPropertyFlags(CPF_ConstParm)))
 			{
-				
 #if WITH_EDITOR
 				FString FunctionName = RCCall.CallRef.Function->GetDisplayNameText().ToString();
 #else
