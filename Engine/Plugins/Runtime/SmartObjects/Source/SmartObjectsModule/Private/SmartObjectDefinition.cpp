@@ -624,12 +624,18 @@ void USmartObjectDefinition::Serialize(FArchive& Ar)
 
 				return false;
 			});
+
+		if (CollectionToRestore.GetNumBindings())
+		{
+			UpdatePropertyBindings();
+		}
 	}
 	ON_SCOPE_EXIT
 	{
 		if (CollectionToRestore.GetNumBindings())
 		{
 			BindingCollection = MoveTemp(CollectionToRestore);
+			UpdatePropertyBindings();
 		}
 	};
 #endif // WITH_EDITORONLY_DATA
