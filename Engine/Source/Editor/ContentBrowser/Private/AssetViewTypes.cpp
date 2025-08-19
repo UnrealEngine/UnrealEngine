@@ -287,7 +287,8 @@ FName FAssetViewItem::GetPublicAssetAccessSpecifierIconStyleName(const TCHAR* In
 
 FName FAssetViewItem::GetPrivateAssetAccessSpecifierIconStyleName(const TCHAR* InSizeSuffix)
 {
-	return FName(*FString::Printf(TEXT("ContentBrowser.Private%s"), InSizeSuffix));
+	static const FName IconName("Icons.Lock");
+	return IconName;
 }
 
 FName FAssetViewItem::GetEpicInternalAssetAccessSpecifierIconStyleName(const TCHAR* InSizeSuffix)
