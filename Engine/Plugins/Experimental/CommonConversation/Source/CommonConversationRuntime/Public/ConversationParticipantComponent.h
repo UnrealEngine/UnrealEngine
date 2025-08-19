@@ -85,6 +85,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = Conversation)
 	UE_API AActor* GetParticipantActor(const FGameplayTag& ParticipantTag) const;
 
+	UFUNCTION(BlueprintCallable, Category = Conversation)
+	UE_API void GetOtherParticipantActors(TArray<AActor*>& OutParticipantActors) const;
+
 protected:
 	UFUNCTION(Server, Reliable)
 	UE_API void ServerAdvanceConversation(const FAdvanceConversationRequest& InChoicePicked);

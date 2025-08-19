@@ -78,6 +78,11 @@ public:
 		return Participants.List;
 	}
 
+	const TArray<FConversationParticipantEntry>& GetParticipantList() const
+	{
+		return Participants.List;
+	}
+
 	FConversationParticipants GetParticipantsCopy() const
 	{
 		return Participants;
