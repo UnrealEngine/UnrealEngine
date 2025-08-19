@@ -2,8 +2,10 @@
 
 #include "PosixOS/PosixOSPlatformProcess.h"
 #include "Containers/StringConv.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include <sys/fcntl.h>
 #include <sys/file.h>
