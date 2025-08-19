@@ -84,7 +84,7 @@ namespace UE::Tasks
 				return true;
 			}
 
-			if (!EmptyEventRef->WaitFor(Token, UE::FMonotonicTimeSpan::FromMilliseconds(Timeout.GetRemainingRoundedUpMilliseconds())))
+			if (!EmptyEventRef->WaitFor(Token, Timeout.WillNeverExpire() ? UE::FMonotonicTimeSpan::Infinity() : UE::FMonotonicTimeSpan::FromSeconds(Timeout.GetRemainingSeconds())))
 			{
 				break;
 			}
