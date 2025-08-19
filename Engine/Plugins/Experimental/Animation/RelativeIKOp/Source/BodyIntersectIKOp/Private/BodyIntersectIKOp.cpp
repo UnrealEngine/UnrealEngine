@@ -134,13 +134,13 @@ void FIKRetargetBodyIntersectIKOp::Run(
 		const FTransform TargetBoneTfm = OutTargetGlobalPose[TargetBoneIdx];
 		
 		double GoalRadius = CalcShapeSmallRadius(GoalShape);
-		// TODO: Handle actual capsule offsets w/ a lever arm for rotation?
-		FVector CompGoalUpdate = GetGoalLocToCompSpace(IKGoal, TargetBoneTfm);
 		if (FMath::IsNearlyZero(GoalRadius))
 		{
 			continue;
 		}
-			
+
+		// TODO: Handle actual capsule offsets w/ a lever arm for rotation?
+		FVector CompGoalUpdate = GoalLocBlendCompSpace(IKGoal, TargetBoneTfm);
 		for (FName BodyName : Settings.IntersectBodies)
 		{
 			if (TargetBoneName == BodyName)
@@ -201,37 +201,36 @@ void FIKRetargetBodyIntersectIKOp::Run(
 #endif
 }
 
-FVector FIKRetargetBodyIntersectIKOp::GetGoalLocToCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const
+FVector FIKRetargetBodyIntersectIKOp::GoalLocBlendCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const
 {
 	switch (Goal->PositionSpace)
 	{
 	case EIKRigGoalSpace::Additive:
 		{
-			const FVector GoalPos = FMath::Lerp(FVector::ZeroVector, Goal->Position, Goal->PositionAlpha);
-			return BoneTfm.TransformPositionNoScale(GoalPos);
+			return FMath::Lerp(FVector::ZeroVector, Goal->Position, Goal->PositionAlpha) + BoneTfm.GetLocation();
 		}
 	case EIKRigGoalSpace::Component:
 		{
-			const FVector GoalPos = FMath::Lerp(BoneTfm.GetLocation(), Goal->Position, Goal->PositionAlpha);
-			return GoalPos;
+			return FMath::Lerp(BoneTfm.GetLocation(), Goal->Position, Goal->PositionAlpha);
 		}
 	case EIKRigGoalSpace::World:
-	default:
 		{
-			// TODO: Handle world-space case
-			return Goal->Position;
+			// We assume no World-space goals will be set using retarget stack
 		}
 	}
+
+	return BoneTfm.GetLocation();
 }
 
 void FIKRetargetBodyIntersectIKOp::SetGoalPosFromCompSpace(FIKRigGoal* Goal, const FTransform& BoneTfm, const FVector& CompSpaceLoc) const
 {
 	// TODO: Alpha passthrough and/or alpha ignore
+	// Should we just update position space to be component always?
 	switch (Goal->PositionSpace)
 	{
 	case EIKRigGoalSpace::Additive:
 		{
-			Goal->Position = BoneTfm.InverseTransformPositionNoScale(CompSpaceLoc);
+			Goal->Position = CompSpaceLoc - BoneTfm.GetLocation();
 			Goal->PositionAlpha = 1.0f;
 			break;
 		}
@@ -244,7 +243,7 @@ void FIKRetargetBodyIntersectIKOp::SetGoalPosFromCompSpace(FIKRigGoal* Goal, con
 	case EIKRigGoalSpace::World:
 	default:
 		{
-			// TODO: Handle world-space case
+			// We assume no World-space goals will be set using retarget stack
 			Goal->Position = CompSpaceLoc;
 			Goal->PositionAlpha = 1.0f;
 			break;
@@ -478,6 +477,8 @@ void FIKRetargetBodyIntersectIKOp::DebugDrawPhysBody(FPrimitiveDrawInterface* In
 
 void FIKRetargetBodyIntersectIKOp::ResetDebugInfo()
 {
+	FScopeLock ScopeLock(&DebugDataMutex);
+	
 	DebugDrawInfo.TargetIntersectTfms.Reset();
 	DebugDrawInfo.TestSpheres.Reset();
 }

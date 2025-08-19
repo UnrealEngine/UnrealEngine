@@ -108,42 +108,9 @@ void FIKRetargetRelativeIKOp::Run(
 	{
 		return;
 	}
-
-	int32 NumBodies = CachedNotifyInfo->BodyPairs.Num();
-	int32 SampleIdx = FMath::Min(static_cast<int32>(NotifyTime * SampleRate), CachedNotifyInfo->NumSamples-1);
-	int32 FramePairIdx = NumBodies * SampleIdx;
-
-	// Testing temporal smoothing of local points
-	const int32 MinSmoothIdx = FMath::Max(SampleIdx - Settings.TestTemporalSmoothingRadius, 0);
-	const int32 MaxSmoothIdx = FMath::Min(SampleIdx + Settings.TestTemporalSmoothingRadius,CachedNotifyInfo->NumSamples-1) ;
-
+	
 	TArray<FVector3f> SmoothedPoints;
-	SmoothedPoints.SetNum(NumBodies);
-	if (Settings.TestTemporalSmoothingRadius > 0)
-	{
-		for (int BodyIdx = 0; BodyIdx < CachedNotifyInfo->BodyPairs.Num(); ++BodyIdx)
-		{
-			SmoothedPoints[BodyIdx] = FVector3f::Zero();
-			float SumWeight = 0.0f;
-			for (int32 FrameIdx = MinSmoothIdx; FrameIdx <= MaxSmoothIdx; ++FrameIdx)
-			{
-				// Finite support Gaussian smoothing (could approximate w/ triangle or bake out smoothed data)
-				const float Sigma = 0.25f * static_cast<float>(Settings.TestTemporalSmoothingRadius);
-				const float SmoothDist = static_cast<float>(FrameIdx - SampleIdx);
-				const float SmoothWeight = FMath::Exp(-0.5f*(SmoothDist*SmoothDist) / (Sigma*Sigma));
-				SmoothedPoints[BodyIdx] += SmoothWeight * CachedNotifyInfo->BodyPairsLocalReference[NumBodies * FrameIdx + BodyIdx];
-				SumWeight += SmoothWeight;
-			}
-			SmoothedPoints[BodyIdx] /= SumWeight;
-		}
-	}
-	else
-	{
-		for (int BodyIdx = 0; BodyIdx < CachedNotifyInfo->BodyPairs.Num(); ++BodyIdx)
-		{
-			SmoothedPoints[BodyIdx] = CachedNotifyInfo->BodyPairsLocalReference[NumBodies * SampleIdx + BodyIdx];
-		}
-	}
+	ApplyTemporalSmoothing(SmoothedPoints, NotifyTime);
 
 	FDebugRelativeIKDrawInfo LocalDebugInfo;
 	
@@ -194,6 +161,11 @@ void FIKRetargetRelativeIKOp::Run(
 			continue;
 		}
 
+		if (!CacheTargetSkelIndices.Contains(TargetPrimaryBone) || !CacheTargetSkelIndices.Contains(TargetOtherBone))
+		{
+			continue;
+		}
+
 		int32 SourcePrimaryPoseIdx = CacheSourceSkelIndices[SourcePrimaryBone];
 		int32 SourceOtherPoseIdx = CacheSourceSkelIndices[SourceOtherBone];
 
@@ -206,7 +178,7 @@ void FIKRetargetRelativeIKOp::Run(
 		// Compute source transforms and source-space vertex distance
 		// const FVector3f& LocalPrimaryVert = CachedNotifyInfo->BodyPairsLocalReference[FramePairIdx + 2*PairIdx];
 		const FVector3f& LocalPrimaryVert = SmoothedPoints[2*PairIdx];
-		// TODO: Swap and clean these up if we bake in rot invaraint space
+		// TODO: Swap and clean these up if we bake in rot invariant space
 		// FTransform SourcePrimaryBodyTfm = GetBodyTransformInvariant(SourcePhysicsAsset, SourcePrimaryBone) * SourceScaleTfm;
 		FTransform SourcePrimaryBodyTfm = SourcePrimaryBodyRot * GetBodyTransformInvariant(SourcePhysicsAsset, SourcePrimaryBone) * SourceScaleTfm;
 		FTransform SourcePrimaryCompTfm = SourcePrimaryBodyTfm * InSourceGlobalPose[SourcePrimaryPoseIdx] * InvScaleTfm;
@@ -319,6 +291,11 @@ void FIKRetargetRelativeIKOp::Run(
 			continue;
 		}
 
+		if (!CacheTargetSkelIndices.Contains(TargetBoneName))
+		{
+			continue;
+		}
+
 		double TotalWeight = 0;
 		FVector GoalPoint = FVector::ZeroVector;
 
@@ -364,7 +341,7 @@ void FIKRetargetRelativeIKOp::Run(
 			// TODO: Play with total weight functions to alpha goal
 			float GoalAlpha = FMath::Min(1.0f, static_cast<float>(TotalWeight*FMath::Clamp(Settings.ContributionSumWeight, 0.0f, 1.0f)));
 			int32 TargetBoneIdx = CacheTargetSkelIndices[TargetBoneName];
-			FVector PrevGoal = CalcCompSpaceBlendLocation(IKGoal, OutTargetGlobalPose[TargetBoneIdx]);
+			FVector PrevGoal = GoalLocBlendCompSpace(IKGoal, OutTargetGlobalPose[TargetBoneIdx]);
 			FVector BlendGoal = FMath::Lerp(PrevGoal, GoalPoint, GoalAlpha);
 
 			// TODO: Remove dry run for release
@@ -452,6 +429,45 @@ void FIKRetargetRelativeIKOp::UpdateCacheChainInfo(const TArray<FTransform>& Tar
 	CacheChainLengthMap.Emplace(BoneName, CacheBoneChains[BoneName]->GetChainLength(ChainTransforms));
 	CacheChainStartMap.Emplace(BoneName, TargetPose[CacheBoneChains[BoneName]->BoneIndices[0]].GetTranslation());
 }
+
+void FIKRetargetRelativeIKOp::ApplyTemporalSmoothing(TArray<FVector3f>& SmoothedPoints, float Time) const
+{
+	int32 NumBodies = CachedNotifyInfo->BodyPairs.Num();
+	int32 SampleIdx = FMath::Clamp(static_cast<int32>(Time * SampleRate), 0, CachedNotifyInfo->NumSamples-1);
+
+	SmoothedPoints.SetNumUninitialized(NumBodies);
+
+	// Testing temporal smoothing of local points
+	const int32 MinSmoothIdx = FMath::Max(SampleIdx - Settings.TestTemporalSmoothingRadius, 0);
+	const int32 MaxSmoothIdx = FMath::Min(SampleIdx + Settings.TestTemporalSmoothingRadius,CachedNotifyInfo->NumSamples-1) ;
+	
+	if (Settings.TestTemporalSmoothingRadius > 0 && CachedNotifyInfo->NumSamples > 0)
+	{
+		for (int BodyIdx = 0; BodyIdx < CachedNotifyInfo->BodyPairs.Num(); ++BodyIdx)
+		{
+			SmoothedPoints[BodyIdx] = FVector3f::Zero();
+			float SumWeight = 0.0f;
+			for (int32 FrameIdx = MinSmoothIdx; FrameIdx <= MaxSmoothIdx; ++FrameIdx)
+			{
+				// Finite support Gaussian smoothing (could approximate w/ triangle or bake out smoothed data)
+				const float Sigma = 0.25f * static_cast<float>(Settings.TestTemporalSmoothingRadius);
+				const float SmoothDist = static_cast<float>(FrameIdx - SampleIdx);
+				const float SmoothWeight = FMath::Exp(-0.5f*(SmoothDist*SmoothDist) / (Sigma*Sigma));
+				SmoothedPoints[BodyIdx] += SmoothWeight * CachedNotifyInfo->BodyPairsLocalReference[NumBodies * FrameIdx + BodyIdx];
+				SumWeight += SmoothWeight;
+			}
+			SmoothedPoints[BodyIdx] /= SumWeight;
+		}
+	}
+	else
+	{
+		for (int BodyIdx = 0; BodyIdx < CachedNotifyInfo->BodyPairs.Num(); ++BodyIdx)
+		{
+			SmoothedPoints[BodyIdx] = CachedNotifyInfo->BodyPairsLocalReference[NumBodies * SampleIdx + BodyIdx];
+		}
+	}
+}
+
 
 void FIKRetargetRelativeIKOp::ComputeFeasibilityRange(FDoubleInterval& OutFeasibleRange, FName BoneName, FVector BoneChainOffset, FVector TargetRelativeToBoneV, FVector TargetRelativeToOpposeBoneV)
 {
@@ -582,28 +598,31 @@ FTransform FIKRetargetRelativeIKOp::GetBodyTransformInvariant(const UPhysicsAsse
 	return BodyRotInv * ElementScale3D * BodyTransform;
 }
 
-FVector FIKRetargetRelativeIKOp::CalcCompSpaceBlendLocation(const FIKRigGoal* InGoal, const FTransform& InCompBoneTfm) const
+FVector FIKRetargetRelativeIKOp::GoalLocBlendCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const
 {
-	if (!InGoal->bEnabled)
+	if (!Goal->bEnabled)
 	{
-		return InCompBoneTfm.GetLocation();
+		return BoneTfm.GetLocation();
 	}
 
-	switch (InGoal->PositionSpace)
+	switch (Goal->PositionSpace)
 	{
 		case EIKRigGoalSpace::Additive:
 		{
-			return FMath::Lerp(FVector::ZeroVector, InGoal->Position, InGoal->PositionAlpha) + InCompBoneTfm.GetLocation();
+			return FMath::Lerp(FVector::ZeroVector, Goal->Position, Goal->PositionAlpha) + BoneTfm.GetLocation();
 		}
 		case EIKRigGoalSpace::Component:
 		{
-			return FMath::Lerp(InCompBoneTfm.GetLocation(), InGoal->Position, InGoal->PositionAlpha);
+			return FMath::Lerp(BoneTfm.GetLocation(), Goal->Position, Goal->PositionAlpha);
 		}
 		case EIKRigGoalSpace::World:
-		// TODO: How to support world-space goal blend?
 		default:
-		return InCompBoneTfm.GetLocation();
+		{
+			// We assume no World-space goals will be set using retarget stack
+		}
 	}
+
+	return BoneTfm.GetLocation();
 }
 
 FKShapeElem* FIKRetargetRelativeIKOp::FindBodyShape(const UPhysicsAsset* PhysAsset, FName BoneName)
@@ -1064,6 +1083,8 @@ void FIKRetargetRelativeIKOp::DebugDrawPhysBody(FPrimitiveDrawInterface* InPDI, 
 
 void FIKRetargetRelativeIKOp::ResetDebugInfo()
 {
+	FScopeLock ScopeLock(&DebugDataMutex);
+	
 	DebugDrawInfo.SourcePairVerts.Reset();
 	DebugDrawInfo.TargetPairVerts.Reset();
 	

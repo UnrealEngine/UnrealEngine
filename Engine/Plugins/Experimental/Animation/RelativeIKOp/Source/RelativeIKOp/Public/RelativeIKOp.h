@@ -168,7 +168,7 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	int32 TestTemporalSmoothingRadius = 15;
 };
 
-USTRUCT(BlueprintType, meta = (DisplayName = "Relative IK Goal Op"))
+USTRUCT(BlueprintType, meta = (DisplayName = "Relative IK Goals"))
 struct FIKRetargetRelativeIKOp : public FIKRetargetOpBase
 {
 	GENERATED_BODY()
@@ -213,9 +213,11 @@ private:
 
 	FName ApplyBodyMap(FName BodyName);
 	void UpdateCacheChainInfo(const TArray<FTransform>& TargetPose, FName BoneName);
+	
 	void ComputeFeasibilityRange(FDoubleInterval& OutFeasibleRange, FName BoneName, FVector BoneChainOffset, FVector TargetRelativeToBoneV, FVector TargetRelativeToOpposeBoneV);
+	void ApplyTemporalSmoothing(TArray<FVector3f>& SmoothedPoints, float tim) const;
 
-	FVector CalcCompSpaceBlendLocation(const FIKRigGoal* InGoal, const FTransform& InCompBoneTfm) const;
+	FVector GoalLocBlendCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const;
 
 	static double CalcLineSphereIntersect(const FVector& Center, double Radius, const FVector& StartPoint, const FVector& EndPoint);
 

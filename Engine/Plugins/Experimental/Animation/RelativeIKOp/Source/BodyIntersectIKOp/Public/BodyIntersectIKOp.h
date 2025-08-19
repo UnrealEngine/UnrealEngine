@@ -79,7 +79,7 @@ private:
 	void UpdateCacheSkelInfo(const FTargetSkeleton& InTargetSkeleton);
 	void UpdateTargetBoneMap(FName TargetBoneName);
 
-	FVector GetGoalLocToCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const;
+	FVector GoalLocBlendCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const;
 	void SetGoalPosFromCompSpace(FIKRigGoal* Goal, const FTransform& BoneTfm, const FVector& CompSpaceLoc) const;
 	
 	static double CalcIntersectionDelta(const FVector&  TargetPoint, double TargetRadius, const FTransform& ShapeTfm, FKShapeElem* ShapeElem, FVector& OutDeltaDir);
@@ -123,7 +123,7 @@ private:
 	TMap<FName,int32> CacheTargetSkelIndices;
 };
 
-/* The blueprint/python API for editing a Stride Warping Op */
+/* The blueprint/python API for editing BodyIntersectIK Op */
 UCLASS(MinimalAPI, BlueprintType)
 class UIKRetargetBodyIntersectController : public UIKRetargetOpControllerBase
 {
@@ -132,12 +132,12 @@ class UIKRetargetBodyIntersectController : public UIKRetargetOpControllerBase
 public:
 
 	/* Get the current op settings as a struct.
-	 * @return FIKRetargetRelativeIKOpSettings struct with the current settings used by the op. */
+	 * @return FIKRetargetBodyIntersectIKOp struct with the current settings used by the op. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
 	UE_API FIKRetargetBodyIntersectIKOpSettings GetSettings();
 
 	/* Set the solver settings. Input is a custom struct type for this solver.
-	 * @param InSettings a FIKRetargetRelativeIKOpSettings struct containing all the settings to apply to this op */
+	 * @param InSettings a FIKRetargetBodyIntersectIKOp struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
 	UE_API void SetSettings(FIKRetargetBodyIntersectIKOpSettings InSettings);
 };
