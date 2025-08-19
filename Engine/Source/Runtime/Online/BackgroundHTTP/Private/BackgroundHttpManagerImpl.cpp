@@ -220,8 +220,8 @@ void FBackgroundHttpManagerImpl::GatherTempFilesWithoutURLMappings(TArray<FStrin
 	TArray<FString>& FilesToCheckRef = *FileListToCheckPtr;
 	for (const FString& File : FilesToCheckRef)
 	{
-		const FString* FoundURL = GetFileHashHelper()->FindMappedURLForTempFilename(File);
-		if (nullptr == FoundURL)
+		FString FoundURL = {};
+		if (!GetFileHashHelper()->FindMappedURLForTempFilename(File, FoundURL))
 		{
 			OutTempFilesMissingURLMappings.Add(File);
 		}
@@ -389,10 +389,10 @@ bool FBackgroundHttpManagerImpl::CheckForExistingCompletedDownload(const FBackgr
 	const TArray<FString>& URLList = Request->GetURLList();
 	for (const FString& URL : URLList)
 	{
-		const FString* FoundTempFilename = GetFileHashHelper()->FindTempFilenameMappingForURL(URL);
-		if (nullptr != FoundTempFilename)
+		FString FoundTempFilename = {};
+		if (GetFileHashHelper()->FindTempFilenameMappingForURL(URL, FoundTempFilename))
 		{
-			const FString& FileDestination = FBackgroundHttpFileHashHelper::GetFullPathOfTempFilename(*FoundTempFilename);
+			const FString& FileDestination = FBackgroundHttpFileHashHelper::GetFullPathOfTempFilename(FoundTempFilename);
 			if (PlatformFile.FileExists(*FileDestination))
 			{
 				bDidFindExistingDownload = true;
