@@ -5,13 +5,15 @@
 
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
-#include "Timecode/Visualization/Sequencer/HitchVisualizationViewModel.h"
 #include "Hitching/FrameHitchSceneDecoration.h"
+#include "ISequencer.h"
 #include "MovieScene.h"
+#include "MovieSceneSequence.h"
 #include "ScopedTransaction.h"
 #include "TakeRecorderCommands.h"
 #include "TakeRecorderHitchVisualizationSettings.h"
 #include "Templates/SharedPointer.h"
+#include "Timecode/Visualization/Sequencer/HitchVisualizationViewModel.h"
 
 #define LOCTEXT_NAMESPACE "FHitchVisualizerInSequencer"
 
