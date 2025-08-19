@@ -94,7 +94,7 @@ namespace Metasound
 		// the signature of the CreateOperator function.
 		class FFactory : public IOperatorFactory
 		{
-			using FCreateOperatorFunction = TFunction<TUniquePtr<IOperator>(const FBuildOperatorParams& InParams, FBuildResults& OutResults)>;
+			using FCreateOperatorFunction = TUniquePtr<IOperator>(*)(const FBuildOperatorParams& InParams, FBuildResults& OutResults);
 			friend class FNodeFacade;
 
 			public:
