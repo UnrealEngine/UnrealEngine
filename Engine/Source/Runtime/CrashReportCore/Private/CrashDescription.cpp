@@ -195,14 +195,10 @@ void FPrimaryCrashProperties::Shutdown()
 
 void FPrimaryCrashProperties::UpdateIDs()
 {
+	// clear EpicAccountId if user doesn't want to be contacted
 	const bool bAddPersonalData = FCrashReportCoreConfig::Get().GetAllowToBeContacted();
 	bAllowToBeContacted = bAddPersonalData;
-	if (bAddPersonalData)
-	{
-		// The Epic ID can be looked up from this ID.
-		EpicAccountId = FPlatformMisc::GetEpicAccountId();
-	}
-	else
+	if (!bAddPersonalData)
 	{
 		EpicAccountId = FString();
 	}
