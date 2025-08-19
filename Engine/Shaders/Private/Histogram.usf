@@ -7,6 +7,7 @@
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Private/ScreenPass.ush"
 #include "/Engine/Private/PostProcessHistogramCommon.ush"
+#include "/Engine/Private/PostProcessExposureMaterial.ush"
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //ATOMIC HISTOGRAM
@@ -323,34 +324,11 @@ void MainAtomicCS(
 			LuminanceVal = SceneColor.r;
 #elif USE_APPROX_ILLUMINANCE
 			const uint2 GBufferTexelPos = View.ViewRectMinAndSize.xy + ScreenUV * View.ViewRectMinAndSize.zw;
-			const float2 GBufferUV = (GBufferTexelPos + 0.5f) * View.BufferSizeAndInvSize.zw;
-
-			FGBufferData GBufferData = GetGBufferDataFromSceneTextures(GBufferUV);
 			
-			if (GBufferData.ShadingModelID != SHADINGMODELID_UNLIT)
+			const FExposureMaterial Material = GetExposureMaterial(GBufferTexelPos);
+			if (Material.bIsValid)
 			{
-				float3 Denominator = GBufferData.DiffuseColor;
-
-				if (GBufferData.ShadingModelID == SHADINGMODELID_SUBSURFACE
-					|| GBufferData.ShadingModelID == SHADINGMODELID_PREINTEGRATED_SKIN
-					|| GBufferData.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE
-					|| GBufferData.ShadingModelID == SHADINGMODELID_CLOTH
-					|| GBufferData.ShadingModelID == SHADINGMODELID_EYE)
-				{
-					const float3 SubsurfaceColor = ExtractSubsurfaceColor(GBufferData);
-					Denominator += SubsurfaceColor;
-				}
-
-				{
-					const float3 TranslatedWorldPosition = ReconstructTranslatedWorldPositionFromDepth(GBufferUV, GBufferData.Depth);
-					const float3 N = GBufferData.WorldNormal;
-					const float3 V = -GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition);
-					const float3 EnvBrdf = EnvBRDF(GBufferData.SpecularColor, GBufferData.Roughness, max(0.0, dot(N, V)));
-
-					Denominator += EnvBrdf;
-				}
-
-				float BaseColorLuminanceVal = CalculateEyeAdaptationLuminance(Denominator);
+				float BaseColorLuminanceVal = CalculateEyeAdaptationLuminance(Material.DirectionalAlbedo);
 
 				LuminanceVal /= max(BaseColorLuminanceVal, EyeAdaptation_IgnoreMaterialsMinBaseColorLuminance);
 				LuminanceVal *= lerp(EyeAdaptation_IgnoreMaterialsLuminanceScale, 1.0f, EyeAdaptation_IgnoreMaterialsMinBaseColorLuminance);
