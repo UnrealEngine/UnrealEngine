@@ -395,11 +395,11 @@ const FDataflowConnection* FGroomAssetTerminalDataflowNode::OnDropConnectionOnNo
 {
 	if (DroppedConnection.GetType() == UE::Groom::Private::AttributeKeyTypeName && DroppedConnection.GetDirection() == UE::Dataflow::FPin::EDirection::OUTPUT)
 	{
-		const int32 Index = AttributeKeys.AddDefaulted();
-		FDataflowInput& NewInput = RegisterInputArrayConnection(GetConnectionReference(Index));
-
 		// Make sure we have the right number of names
 		AttributeNames.SetNum(AttributeKeys.Num());
+
+		const int32 Index = AttributeKeys.AddDefaulted();
+		FDataflowInput& NewInput = RegisterInputArrayConnection(GetConnectionReference(Index));
 
 		// infer the name for the new entry from the dropped connection
 		const FProperty* DroppedProperty = DroppedConnection.GetProperty();
