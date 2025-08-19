@@ -93,26 +93,35 @@ void FIngestAssetCreator::CreateTakeAssets_GameThread(const TArray<FCreateAssets
 			
 			if (AudioAsset == nullptr)
 			{
-				// Need to import it from the WAVFilePath
-				UAssetImportTask* ImportTask = NewObject<UAssetImportTask>();
-				ImportTask->bAutomated = true;
-				ImportTask->bReplaceExisting = true;
-				ImportTask->bSave = false;
-				ImportTask->DestinationPath = CreateAssetData.PackagePath;
-				ImportTask->DestinationName = Audio.AssetName;
-				ImportTask->Filename = Audio.WAVFile;
+				// If audio is disabled, USoundWave asset cannot be created as the required decoder will not be available
+				if (FApp::CanEverRenderAudio())
+				{
+					// Need to import it from the WAVFilePath
+					UAssetImportTask* ImportTask = NewObject<UAssetImportTask>();
+					ImportTask->bAutomated = true;
+					ImportTask->bReplaceExisting = true;
+					ImportTask->bSave = false;
+					ImportTask->DestinationPath = CreateAssetData.PackagePath;
+					ImportTask->DestinationName = Audio.AssetName;
+					ImportTask->Filename = Audio.WAVFile;
 
-				FTakeAssetImportTaskInfo ImportTaskInfo;
-				ImportTaskInfo.TakeEntryIndex = Index;
-				ImportTaskInfo.AudioClipIndex = AudioClipIndex;
-				ImportTasksMap.Emplace(ImportTask, MoveTemp(ImportTaskInfo));
+					FTakeAssetImportTaskInfo ImportTaskInfo;
+					ImportTaskInfo.TakeEntryIndex = Index;
+					ImportTaskInfo.AudioClipIndex = AudioClipIndex;
+					ImportTasksMap.Emplace(ImportTask, MoveTemp(ImportTaskInfo));
+				}
+				else
+				{
+					FText ErrorText = FText::Format(LOCTEXT("IngestAssetCreatorError_AudioDisabled", "Failed to create USoundWave '{0}' at package path '{1}'.\nAudio is disabled in UE. If this is not intentional, please check command line arguments for \"-nosound\"."), FText::FromString(Audio.AssetName), FText::FromString(CreateAssetData.PackagePath));
+					FPerTakeResult AudioResult = FPerTakeResult(CreateAssetData.TakeId, MakeError(FAssetCreationError(ErrorText)));
+					InPerTakeCallback(MoveTemp(AudioResult));
+				}
 			}
 			else
 			{
 				FText ErrorText = FText::Format(LOCTEXT("IngestAssetCreatorError_SoundWaveAlreadyExists", "Failed to create USoundWave '{0}'. Asset with name '{1}' already exists at package path '{2}'"), FText::FromString(Audio.AssetName), FText::FromString(Audio.AssetName), FText::FromString(CreateAssetData.PackagePath));
 				FPerTakeResult AudioResult = FPerTakeResult(CreateAssetData.TakeId, MakeError(FAssetCreationError(ErrorText)));
 				InPerTakeCallback(MoveTemp(AudioResult));
-				continue;
 			}
 		}
 

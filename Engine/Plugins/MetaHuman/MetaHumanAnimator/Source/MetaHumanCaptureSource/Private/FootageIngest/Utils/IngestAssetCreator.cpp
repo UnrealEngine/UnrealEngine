@@ -353,6 +353,8 @@ void FIngestAssetCreator::CreateTakeAssets_GameThread(TArray<FCreateAssetsData>&
 
 	TMap<TObjectPtr<UAssetImportTask>, FTakeAssetImportTaskInfo> ImportTasksMap;
 
+	TArray<FMetaHumanCaptureError> AudioCreationErrors;
+
 	for (int32 Index = 0; Index < InOutCreateAssetsData.Num(); ++Index)
 	{
 		FCreateAssetsData& CreateAssetData = InOutCreateAssetsData[Index];
@@ -383,19 +385,28 @@ void FIngestAssetCreator::CreateTakeAssets_GameThread(TArray<FCreateAssetsData>&
 
 			if (Audio.Asset == nullptr)
 			{
-				// Need to import it from the WAVFilePath
-				TObjectPtr<UAssetImportTask> ImportTask = NewObject<UAssetImportTask>();
-				ImportTask->bAutomated = true;
-				ImportTask->bReplaceExisting = true;
-				ImportTask->bSave = false;
-				ImportTask->DestinationPath = CreateAssetData.PackagePath;
-				ImportTask->DestinationName = Audio.Name;
-				ImportTask->Filename = Audio.WAVFile;
+				// If audio is disabled, USoundWave asset cannot be created as the required decoder will not be available
+				if (FApp::CanEverRenderAudio())
+				{
+					// Need to import it from the WAVFilePath
+					TObjectPtr<UAssetImportTask> ImportTask = NewObject<UAssetImportTask>();
+					ImportTask->bAutomated = true;
+					ImportTask->bReplaceExisting = true;
+					ImportTask->bSave = false;
+					ImportTask->DestinationPath = CreateAssetData.PackagePath;
+					ImportTask->DestinationName = Audio.Name;
+					ImportTask->Filename = Audio.WAVFile;
 
-				FTakeAssetImportTaskInfo ImportTaskInfo;
-				ImportTaskInfo.TakeEntryIndex = Index;
-				ImportTaskInfo.AudioClipIndex = AudioClipIndex;
-				ImportTasksMap.Emplace(MoveTemp(ImportTask), MoveTemp(ImportTaskInfo));
+					FTakeAssetImportTaskInfo ImportTaskInfo;
+					ImportTaskInfo.TakeEntryIndex = Index;
+					ImportTaskInfo.AudioClipIndex = AudioClipIndex;
+					ImportTasksMap.Emplace(MoveTemp(ImportTask), MoveTemp(ImportTaskInfo));
+				}
+				else
+				{
+					FText AudioFailedMessage = FText::Format(LOCTEXT("IngestAssetCreatorError_AudioDisabled", "Failed to create USoundWave '{0}' at package path '{1}'.\nAudio is disabled in UE. If this is not intentional, please check command line arguments for \"-nosound\"."), FText::FromString(Audio.Name), FText::FromString(CreateAssetData.PackagePath));
+					AudioCreationErrors.Emplace(FMetaHumanCaptureError(EMetaHumanCaptureError::InternalError, AudioFailedMessage.ToString()));
+				}
 			}
 			else
 			{
@@ -480,7 +491,12 @@ void FIngestAssetCreator::CreateTakeAssets_GameThread(TArray<FCreateAssetsData>&
 		}
 
 		TArray<TResult<void, FMetaHumanCaptureError>> TakeResults;
-		TakeResults.Reserve(TakeTasks.Num());
+		TakeResults.Reserve(TakeTasks.Num() + AudioCreationErrors.Num());
+
+		for (FMetaHumanCaptureError Error : AudioCreationErrors)
+		{
+			TakeResults.Add(Error);
+		}
 
 		for (const TPair<TObjectPtr<UAssetImportTask>, FTakeAssetImportTaskInfo>& TakeImportTask : TakeTasks)
 		{
