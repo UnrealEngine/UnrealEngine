@@ -34,22 +34,29 @@ enum class EAudioDrivenAnimationOutputControls : uint8
 UENUM(BlueprintType)
 enum class EAudioDrivenAnimationMood : uint8
 {
-	// Auto Detect (255)
-	AutoDetect = 255,
-	// Neutral (0)
-	Neutral = 0,
-	// Happy (1)
-	Happy = 1,
-	// Sad (2)
-	Sad = 2,
-	// Disgust (3)
-	Disgust = 3,
-	// Anger (4)
-	Anger = 4,
-	// Surprise (5)
-	Surprise = 5,
-	// Fear (6)
-	Fear = 6,
+	AutoDetect      = 255, // Auto-detect
+
+	Neutral         = 0,
+	Happiness       = 1,
+	Sadness         = 2,
+	Disgust         = 3,
+	Anger           = 4,
+	Surprise        = 5,
+	Fear            = 6,
+	Love            = 7,
+	Calm            = 8,
+	Embarrassment   = 9,
+	Confidence      = 10,
+	Envy            = 11,
+	Empathy         = 12,
+	Regret          = 13,
+	Excitement      = 14,
+	Boredom         = 15,
+	Contempt        = 16,
+	Playfulness     = 17,
+	Sulking         = 18,
+	Confusion       = 19,
+	Concern         = 20
 };
 
 USTRUCT(BlueprintType)
