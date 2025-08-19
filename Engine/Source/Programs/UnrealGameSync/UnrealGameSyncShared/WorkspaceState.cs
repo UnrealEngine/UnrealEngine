@@ -27,7 +27,6 @@ namespace UnrealGameSync
 		public string ProjectPath { get; set; } = String.Empty;
 		public string? StreamName { get; set; }
 
-		public IDictionary<string, DateTime> Streams { get; set; } = new Dictionary<string, DateTime>();
 		public string ProjectIdentifier { get; set; } = String.Empty; // Should be fully reset if this changes
 		public bool IsEnterpriseProject { get; set; }
 
@@ -89,11 +88,6 @@ namespace UnrealGameSync
 			BranchPath = other.BranchPath;
 			ProjectPath = other.ProjectPath;
 			StreamName = other.StreamName;
-			Streams.Clear();
-			foreach (KeyValuePair<string, DateTime> kvp in other.Streams)
-			{
-				Streams.Add(kvp.Key, kvp.Value);
-			}
 
 			ProjectIdentifier = other.ProjectIdentifier;
 			IsEnterpriseProject = other.IsEnterpriseProject;
@@ -155,7 +149,6 @@ namespace UnrealGameSync
 		public string BranchPath => _inner.BranchPath;
 		public string ProjectPath => _inner.ProjectPath;
 		public string? StreamName => _inner.StreamName;
-		public IDictionary<string, DateTime> Streams => _inner.Streams;
 		public string ProjectIdentifier => _inner.ProjectIdentifier;
 		public bool IsEnterpriseProject => _inner.IsEnterpriseProject;
 
@@ -291,6 +284,7 @@ namespace UnrealGameSync
 						stream.SetLength(stream.Position);
 
 						Current = new ReadOnlyWorkspaceState(state);
+
 						return Current;
 					}
 				}

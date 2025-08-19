@@ -17,6 +17,8 @@ namespace UnrealGameSync
 		readonly WorkspaceStateWrapper _stateWrapper;
 		public ReadOnlyWorkspaceState State { get; private set; }
 		public ProjectInfo Project { get; }
+		public DirectoryReference RootDir => _stateWrapper.RootDir;
+
 		public SynchronizationContext SynchronizationContext { get; }
 		public WorkspaceLock Lock { get; }
 		readonly ILogger _logger;

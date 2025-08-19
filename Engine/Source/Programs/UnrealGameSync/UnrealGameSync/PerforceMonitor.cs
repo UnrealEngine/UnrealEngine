@@ -4,7 +4,9 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -18,6 +20,33 @@ namespace UnrealGameSync
 	interface IArchiveInfoSource
 	{
 		IReadOnlyList<IArchiveChannel> AvailableArchiveChannels { get; }
+	}
+
+	internal class PerforceMonitorCache
+	{
+		public Dictionary<string, DateTime> Streams { get; set; } = new Dictionary<string, DateTime>();
+
+		public static bool Get(FileReference path, out PerforceMonitorCache? cache)
+		{
+			if (File.Exists(path.FullName))
+			{
+				string content = File.ReadAllText(path.FullName);
+				cache = JsonSerializer.Deserialize<PerforceMonitorCache>(content);
+				return cache != null;
+			}
+
+			cache = null;
+			return false;
+		}
+
+		public static void Set(FileReference path, PerforceMonitorCache? cache)
+		{
+			if(cache != null)
+			{
+				string content = JsonSerializer.Serialize(cache);
+				File.WriteAllText(path.FullName, content);
+			}
+		}
 	}
 
 	class PerforceMonitor : IDisposable, IArchiveInfoSource
@@ -34,7 +63,6 @@ namespace UnrealGameSync
 		public bool ShowChangesForAllProjects { get; set; } = true;
 
 		readonly IPerforceSettings _perforceSettings;
-		readonly Workspace _workspace;
 		readonly string _branchClientPath;
 		readonly string _selectedClientFileName;
 		readonly string _selectedProjectIdentifier;
@@ -59,6 +87,8 @@ namespace UnrealGameSync
 		private readonly ICloudStorage? _cloudStorage;
 		string[] prevCodeRules = Array.Empty<string>();
 
+		readonly FileReference CacheFile;
+
 		readonly SynchronizationContext _synchronizationContext;
 		public event Action? OnUpdate;
 		public event Action? OnUpdateMetadata;
@@ -76,7 +106,6 @@ namespace UnrealGameSync
 		public PerforceMonitor(IPerforceSettings perforceSettings, ProjectInfo projectInfo, Workspace workspace, ConfigFile projectConfigFile, DirectoryReference cacheFolder, List<KeyValuePair<FileReference, DateTime>> localConfigFiles, IServiceProvider serviceProvider)
 		{
 			_perforceSettings = perforceSettings;
-			_workspace = workspace;
 			_branchClientPath = projectInfo.ClientRootPath;
 			_selectedClientFileName = projectInfo.ClientFileName;
 			_selectedProjectIdentifier = projectInfo.ProjectIdentifier;
@@ -93,6 +122,9 @@ namespace UnrealGameSync
 			_cancellationSource = new CancellationTokenSource();
 			_hordeClient = serviceProvider.GetService<IHordeClient>();
 			_cloudStorage = serviceProvider.GetService<ICloudStorage>();
+
+			DirectoryReference configDir = UserSettings.GetConfigDir(workspace.RootDir);
+			CacheFile = FileReference.Combine(configDir, "perforce_monitor_cache.json");
 
 			AvailableArchiveChannels = (new List<IArchiveChannel>()).AsReadOnly();
 		}
@@ -239,41 +271,47 @@ namespace UnrealGameSync
 								}
 							}
 
-
-							bool streamHasChanged = false;
-							foreach (KeyValuePair<string, DateTime> kvp in currentStreamUpdate)
+							if (PerforceMonitorCache.Get(CacheFile, out PerforceMonitorCache ? cache))
 							{
-								if (_workspace.State.Streams.TryGetValue(kvp.Key, out DateTime value))
+								bool streamHasChanged = false;
+								foreach (KeyValuePair<string, DateTime> kvp in currentStreamUpdate)
 								{
-									if (DateTime.Compare(kvp.Value, value) != 0)
+									if (cache!.Streams.TryGetValue(kvp.Key, out DateTime value))
 									{
-										streamHasChanged = true;
-										break;
+										if (DateTime.Compare(kvp.Value, value) != 0)
+										{
+											streamHasChanged = true;
+											break;
+										}
 									}
 								}
-							}
 
-							streamHasChanged |= currentStreamUpdate.Keys.Any(k => !_workspace.State.Streams.ContainsKey(k));
-							streamHasChanged |= _workspace.State.Streams.Keys.Any(k => !currentStreamUpdate.ContainsKey(k));
+								streamHasChanged |= currentStreamUpdate.Keys.Any(k => !cache!.Streams.ContainsKey(k));
+								streamHasChanged |= cache!.Streams.Keys.Any(k => !currentStreamUpdate.ContainsKey(k));
 
-							if(streamHasChanged)
-							{
-								// Only refresh the sync state if we already have a stored out stream hierarchy
-								if (_workspace.State.Streams.Any())
+								if (streamHasChanged)
 								{
-									_synchronizationContext.Post(_ => OnStreamChange?.Invoke(), null);
-								}
-
-								_workspace.ModifyState((state) =>
-								{
-									state.Streams.Clear();
-									foreach (KeyValuePair<string, DateTime> item in currentStreamUpdate)
+									// Only refresh the sync state if we already have a stored out stream hierarchy
+									if (cache!.Streams.Any())
 									{
-										state.Streams.Add(item.Key, item.Value);
+										_synchronizationContext.Post(_ => OnStreamChange?.Invoke(), null);
 									}
-								});
+
+									PerforceMonitorCache newCache = new PerforceMonitorCache()
+									{
+										Streams = currentStreamUpdate
+									};
+									PerforceMonitorCache.Set(CacheFile, newCache);
+								}
 							}
-							
+							else
+							{
+								PerforceMonitorCache newCache = new PerforceMonitorCache()
+								{
+									Streams = currentStreamUpdate
+								};
+								PerforceMonitorCache.Set(CacheFile,newCache);
+							}
 						}
 
 						// Check for any p4 changes
