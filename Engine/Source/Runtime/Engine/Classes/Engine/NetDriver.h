@@ -363,6 +363,7 @@ namespace UE::Net
 {
 	class FNetTokenStore;
 	class FNetIDVariant;
+	struct FServerReplicateActors_ForConnectionParams;
 
 	class FScopedIgnoreStaticActorDestruction
 	{
@@ -2446,6 +2447,9 @@ private:
 	void UpdateCrashContext(ECrashContextUpdate UpdateType=ECrashContextUpdate::Default);
 
 	void RemoveDestroyedGuidsByLevel(const ULevel* Level, const TArray<FNetworkGUID>& RemovedGUIDs);
+
+	/** Private helper for ServerReplicateActors */
+	void ServerReplicateActors_ForConnection(UE::Net::FServerReplicateActors_ForConnectionParams& Params);
 
 	/** Handle to FNetDelegates::OnSyncLoadDetected delegate */
 	FDelegateHandle ReportSyncLoadDelegateHandle;
