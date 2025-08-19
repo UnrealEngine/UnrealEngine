@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once 
 
@@ -8,8 +8,11 @@
 #include "Dataflow/DataflowCore.h"
 #include "Dataflow/DataflowEngine.h"
 #include "Dataflow/DataflowConnectionTypes.h"
+#include "UObject/WeakObjectPtrTemplatesFwd.h"
 
 #include "GroomAssetTerminalNode.generated.h"
+
+class UDataflow;
 
 USTRUCT(meta = (Experimental, DataflowGroom, DataflowTerminal))
 struct FGroomAssetTerminalDataflowNode : public FDataflowTerminalNode
@@ -19,12 +22,7 @@ struct FGroomAssetTerminalDataflowNode : public FDataflowTerminalNode
 
 public:
 
-	FGroomAssetTerminalDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
-	: FDataflowTerminalNode(InParam, InGuid)
-	{
-		RegisterInputConnection(&Collection);
-		RegisterOutputConnection(&Collection, &Collection);
-	}
+	FGroomAssetTerminalDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 	//~ Begin FDataflowTerminalNode interface
 	virtual void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
@@ -45,9 +43,23 @@ public:
 	UPROPERTY()
 	TArray<FCollectionAttributeKey> AttributeKeys;
 
+	UPROPERTY(EditAnyWhere, Category = Attributes, EditFixedSize)
+	TArray<FName> AttributeNames;
+
 private :
 	/** Get the connection reference matching an attribute key index */
 	UE::Dataflow::TConnectionReference<FCollectionAttributeKey> GetConnectionReference(int32 Index) const;
+
+	virtual bool ShouldInvalidateOnPropertyChanged(const FPropertyChangedEvent& InPropertyChangedEvent) const override;
+	virtual void OnPropertyChanged(UE::Dataflow::FContext& Context, const FPropertyChangedEvent& InPropertyChangedEvent) override;
+
+	virtual bool SupportsDropConnectionOnNode(FName TypeName, UE::Dataflow::FPin::EDirection Direction) const override;
+	virtual const FDataflowConnection* OnDropConnectionOnNode(const FDataflowConnection& DroppedConnection) override;
+
+	void SyncInputNames();
+	FName GenerateUniqueInputName(FName BaseName) const;
+
+	TWeakObjectPtr<UDataflow> DataflowAssetWeakPtr;
 
 	static constexpr int32 NumOtherInputs = 1;
 };
