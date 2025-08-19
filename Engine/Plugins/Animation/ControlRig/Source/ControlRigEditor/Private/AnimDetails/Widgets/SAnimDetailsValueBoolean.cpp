@@ -37,14 +37,14 @@ namespace UE::ControlRigEditor
 
 		ChildSlot
 		[
-			SAssignNew(SelectionBorder, SAnimDetailsPropertySelectionBorder, InPropertyHandle)
+			SAssignNew(SelectionBorder, SAnimDetailsPropertySelectionBorder, *ProxyManager, InPropertyHandle)
 			.RequiresModifierKeys(true)
 			[
 				CheckBox.ToSharedRef()
 			]
 		];
 
-		NavigableWidgetRegistrar.Register(*ProxyManager, CheckBox.ToSharedRef());
+		NavigableWidgetRegistrar.RegisterAsNavigable(*ProxyManager, AsShared(), CheckBox.ToSharedRef());
 
 		FAnimDetailsMultiEditUtil::Get().Join(ProxyManager, InPropertyHandle);
 	}
@@ -66,7 +66,7 @@ namespace UE::ControlRigEditor
 						return SNullWidget::NullWidget;
 					}
 
-					const TSharedPtr<SWidget> NextWidget = WeakProxyManager->GetNavigableWidgetRegistry().GetNext(CheckBox.ToSharedRef());
+					const TSharedPtr<SWidget> NextWidget = WeakProxyManager->GetNavigableWidgetRegistry().GetNext(AsShared());
 					if (!NextWidget.IsValid())
 					{
 						return SNullWidget::NullWidget;

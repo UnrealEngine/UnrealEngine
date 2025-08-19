@@ -8,26 +8,58 @@ class SWidget;
 
 namespace UE::ControlRigEditor
 {
+	/** 
+	 * Registry for navigable widgets, assuming an owner widget and an inner widget that actually can receive navigation.
+	 * Used to navigate from property names or value wrappers (e.g. SAnimDetailsValueNumeric) to the actual value widgets. 
+	 * Given such an owner widget, GetNext will return the correct value widget to navigate to.
+	 */
 	class FAnimDetailsNavigableWidgetRegistry
 	{
 		// Let the registrar register and unregister widgets
 		friend struct FAnimDetailsNavigableWidgetRegistrar;
 
 	public:
-		/** Returns the next widget given the current, or nullptr if there is no next widget. Useful for navigation */
-		const TSharedPtr<SWidget> GetNext(const TSharedRef<SWidget>& Current) const;
+		/**
+		 * Returns the next widget given the owner widget, whereas the owner widget 
+		 * can be either registered as navigator or as navigable owner.
+		 * 
+		 * Returns nullptr if the widget is not registered with this registry. 
+		 */
+		const TSharedPtr<SWidget> GetNext(const TSharedRef<SWidget>& OwnerWidget) const;
 
 	private:
 		/** Does a deep test if a widget is truly visible. */
 		bool IsWidgetVisible(const TSharedRef<SWidget>& Widget) const;
 
-		/** Registers a widget */
-		void Register(const TSharedRef<SWidget>& InWidget);
+		/** Registers a widget that can be navigated to */
+		void RegisterNavigableWidget(
+			const TSharedRef<SWidget>& InOwnerWidget,
+			const TSharedRef<SWidget>& InNavigableWidget);
 
-		/** Unregisters a widget */
-		void Unregister(const TSharedRef<SWidget>& InWidget);
+		/** Unregisters a navigable widget by its owner */
+		void UnregisterNavigableWidget(const TSharedRef<SWidget>& InOwnerWidget);
 
-		/** The current widgets */
-		mutable TArray<TWeakPtr<SWidget>> WeakWidgets;
+		/** Registers a widget that can be navigated to a navigable widget. Requires the navigable widget to be registered. */
+		void RegisterNavigatorWidget(
+			const TSharedRef<SWidget>& InNavigatorWidget, 
+			const TSharedRef<SWidget>& InNavigateToWidget);
+
+		/** Unregisters a navigator widget */
+		void UnregisterNavigatorWidget(const TSharedRef<SWidget>& InOwnerWidget);
+
+		/** A widget that can be navigated to */
+		struct FNavigableWidget
+		{
+			FNavigableWidget(const TSharedRef<SWidget>& InWeakOwner, const TSharedRef<SWidget>& InWeakNavigableWidget);
+
+			const TWeakPtr<SWidget> WeakOwner;
+			const TWeakPtr<SWidget> WeakNavigableWidget;
+		};
+
+		/** The current navigable widgets */
+		mutable TArray<FNavigableWidget> NavigableWidgets;
+
+		/** The current navigator widgets with their navigate to widget */
+		mutable TMap<TWeakPtr<SWidget>, TWeakPtr<SWidget>> WeakNavigatorToNavigableWidgetMap;
 	};
 }

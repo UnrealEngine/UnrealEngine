@@ -2,28 +2,72 @@
 
 #include "AnimDetailsNavigableWidgetRegistry.h"
 
+#include "Algo/AnyOf.h"
 #include "Framework/Application/SlateApplication.h"
 
 namespace UE::ControlRigEditor
 {
-	const TSharedPtr<SWidget> FAnimDetailsNavigableWidgetRegistry::GetNext(const TSharedRef<SWidget>& Current) const
+	const TSharedPtr<SWidget> FAnimDetailsNavigableWidgetRegistry::GetNext(const TSharedRef<SWidget>& OwnerWidget) const
 	{
-		WeakWidgets.Remove(nullptr);
+		// Lazily cleanup
+		NavigableWidgets.RemoveAll(
+			[](const FNavigableWidget& NavigableWidget)
+			{
+				return 
+					!NavigableWidget.WeakOwner.IsValid() || 
+					!NavigableWidget.WeakNavigableWidget.IsValid();
+			});
 
-		const int32 CurrentIndex = WeakWidgets.IndexOfByKey(Current);
+		for (auto It = WeakNavigatorToNavigableWidgetMap.CreateIterator(); It; ++It)
+		{
+			if (!(*It).Key.IsValid() || !(*It).Value.IsValid())
+			{
+				It.RemoveCurrent();
+			}
+		}
+
+		// If the widget is a navigator, navigate to its navigable widget
+		const TWeakPtr<SWidget>* OwnerWidgetPtr = WeakNavigatorToNavigableWidgetMap.Find(OwnerWidget);
+		if (OwnerWidgetPtr)
+		{
+			const FNavigableWidget* NavigableWidgetPtr = NavigableWidgets.FindByPredicate(
+				[OwnerWidgetPtr](const FNavigableWidget& NavigableWidget)
+				{
+					return NavigableWidget.WeakOwner == *OwnerWidgetPtr;
+				});
+			
+			const TSharedPtr<SWidget> NavigateToWidget = NavigableWidgetPtr && NavigableWidgetPtr->WeakNavigableWidget.IsValid() ?
+				NavigableWidgetPtr->WeakNavigableWidget.Pin() :
+				nullptr;
+
+			if (NavigateToWidget.IsValid() &&
+				NavigateToWidget->IsEnabled() &&
+				IsWidgetVisible(NavigateToWidget.ToSharedRef()))
+			{
+				return NavigateToWidget;
+			}
+		}
+
+		// If the widget is navigable, navigate to the next index
+		const int32 CurrentIndex = NavigableWidgets.IndexOfByPredicate(
+			[&OwnerWidget](const FNavigableWidget& NavigableWidget)
+			{
+				return NavigableWidget.WeakOwner == OwnerWidget;
+			});
+
 		if (CurrentIndex == INDEX_NONE)
 		{
 			return nullptr;
 		}
 
-		for (int32 NextIndex = CurrentIndex + 1; NextIndex < WeakWidgets.Num(); NextIndex++)
+		for (int32 NextIndex = CurrentIndex + 1; NextIndex < NavigableWidgets.Num(); NextIndex++)
 		{
-			if (!WeakWidgets[NextIndex].IsValid())
+			if (!NavigableWidgets[NextIndex].WeakNavigableWidget.IsValid())
 			{
 				continue;
 			}
 
-			const TSharedRef<SWidget> NextWidget = WeakWidgets[NextIndex].Pin().ToSharedRef();
+			const TSharedRef<SWidget> NextWidget = NavigableWidgets[NextIndex].WeakNavigableWidget.Pin().ToSharedRef();
 			if (NextWidget->IsEnabled()) 
 			{
 				if (IsWidgetVisible(NextWidget))
@@ -53,13 +97,46 @@ namespace UE::ControlRigEditor
 		return true;
 	}
 
-	void FAnimDetailsNavigableWidgetRegistry::Register(const TSharedRef<SWidget>& InWidget)
+	void FAnimDetailsNavigableWidgetRegistry::RegisterNavigableWidget(
+		const TSharedRef<SWidget>& InOwnerWidget,
+		const TSharedRef<SWidget>& InNavigableWidget)
 	{
-		WeakWidgets.Add(InWidget);
+		NavigableWidgets.Emplace(InOwnerWidget, InNavigableWidget);
 	}
 
-	void FAnimDetailsNavigableWidgetRegistry::Unregister(const TSharedRef<SWidget>& InWidget)
+	void FAnimDetailsNavigableWidgetRegistry::UnregisterNavigableWidget(const TSharedRef<SWidget>& InOwnerWidget)
 	{
-		WeakWidgets.Remove(InWidget);
+		NavigableWidgets.RemoveAll(
+			[&InOwnerWidget](const FNavigableWidget& NavigableWidget)
+			{
+				return NavigableWidget.WeakOwner == InOwnerWidget;
+			});
 	}
+
+	void FAnimDetailsNavigableWidgetRegistry::RegisterNavigatorWidget(
+		const TSharedRef<SWidget>& InNavigatorWidget, 
+		const TSharedRef<SWidget>& InNavigateToWidget)
+	{
+		const bool bNavigableWidgetRegistered = Algo::AnyOf(NavigableWidgets, 
+			[&InNavigateToWidget](const FNavigableWidget& NavigableWidget)
+			{
+				return NavigableWidget.WeakOwner == InNavigateToWidget;
+			});
+		if (ensureMsgf(bNavigableWidgetRegistered, TEXT("Cannot register navigator widget if the navigate to widget is not already registered")))
+		{
+			WeakNavigatorToNavigableWidgetMap.Add(InNavigatorWidget, InNavigateToWidget);
+		}
+	}
+
+	void FAnimDetailsNavigableWidgetRegistry::UnregisterNavigatorWidget(const TSharedRef<SWidget>& InWidget)
+	{
+		WeakNavigatorToNavigableWidgetMap.Remove(InWidget);
+	}
+
+	FAnimDetailsNavigableWidgetRegistry::FNavigableWidget::FNavigableWidget(
+		const TSharedRef<SWidget>& InWeakOwner, 
+		const TSharedRef<SWidget>& InWeakNavigableWidget)
+		: WeakOwner(InWeakOwner)
+		, WeakNavigableWidget(InWeakNavigableWidget)
+	{}
 }

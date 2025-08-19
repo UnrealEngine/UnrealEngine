@@ -10,23 +10,44 @@ namespace UE::ControlRigEditor
 	{
 		if (!IsEngineExitRequested() &&
 			WeakProxyManager.IsValid() &&
-			WeakWidget.IsValid())
+			WeakOwnerWidget.IsValid())
 		{
-			WeakProxyManager->GetNavigableWidgetRegistry().Unregister(WeakWidget.Pin().ToSharedRef());
+			WeakProxyManager->GetNavigableWidgetRegistry().UnregisterNavigableWidget(WeakOwnerWidget.Pin().ToSharedRef());
+			WeakProxyManager->GetNavigableWidgetRegistry().UnregisterNavigatorWidget(WeakOwnerWidget.Pin().ToSharedRef());
 		}
 	}
 
-	void FAnimDetailsNavigableWidgetRegistrar::Register(UAnimDetailsProxyManager& ProxyManager, const TSharedRef<SWidget> Widget)
+	void FAnimDetailsNavigableWidgetRegistrar::RegisterAsNavigable(
+		UAnimDetailsProxyManager& ProxyManager, 
+		const TSharedRef<SWidget>& OwnerWidget,
+		const TSharedRef<SWidget>& NavigableWidget)
 	{
 		if (WeakProxyManager.IsValid() &&
-			WeakWidget.IsValid())
+			WeakOwnerWidget.IsValid())
 		{
-			WeakProxyManager->GetNavigableWidgetRegistry().Unregister(WeakWidget.Pin().ToSharedRef());
+			WeakProxyManager->GetNavigableWidgetRegistry().UnregisterNavigableWidget(WeakOwnerWidget.Pin().ToSharedRef());
 		}
 
-		ProxyManager.GetNavigableWidgetRegistry().Register(Widget);
+		ProxyManager.GetNavigableWidgetRegistry().RegisterNavigableWidget(OwnerWidget, NavigableWidget);
 
 		WeakProxyManager = &ProxyManager;
-		WeakWidget = Widget;
+		WeakOwnerWidget = NavigableWidget;
+	}
+
+	void FAnimDetailsNavigableWidgetRegistrar::RegisterAsNavigator(
+		UAnimDetailsProxyManager& ProxyManager, 
+		const TSharedRef<SWidget>& NavigatorWidget, 
+		const TSharedRef<SWidget>& NavigateToOwner)
+	{
+		if (WeakProxyManager.IsValid() &&
+			WeakOwnerWidget.IsValid())
+		{
+			WeakProxyManager->GetNavigableWidgetRegistry().UnregisterNavigatorWidget(WeakOwnerWidget.Pin().ToSharedRef());
+		}
+
+		ProxyManager.GetNavigableWidgetRegistry().RegisterNavigatorWidget(NavigatorWidget, NavigateToOwner);
+
+		WeakProxyManager = &ProxyManager;
+		WeakOwnerWidget = NavigatorWidget;
 	}
 }

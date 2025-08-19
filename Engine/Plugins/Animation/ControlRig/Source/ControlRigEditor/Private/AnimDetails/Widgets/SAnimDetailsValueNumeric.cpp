@@ -206,7 +206,7 @@ namespace UE::ControlRigEditor
 						return SNullWidget::NullWidget;
 					}
 
-					const TSharedPtr<SWidget> NextWidget = WeakProxyManager->GetNavigableWidgetRegistry().GetNext(SpinBox.ToSharedRef());
+					const TSharedPtr<SWidget> NextWidget = WeakProxyManager->GetNavigableWidgetRegistry().GetNext(AsShared());
 					if (!NextWidget.IsValid())
 					{
 						return SNullWidget::NullWidget;
@@ -267,7 +267,7 @@ namespace UE::ControlRigEditor
 			.ClearKeyboardFocusOnCommit(true)
 			.TypeInterface(TypeInterface);
 
-		NavigableWidgetRegistrar.Register(*ProxyManager, SpinBox.ToSharedRef());
+		NavigableWidgetRegistrar.RegisterAsNavigable(*ProxyManager, AsShared(), SpinBox.ToSharedRef());
 
 		const TSharedRef<SHorizontalBox> ContentBox = SNew(SHorizontalBox);
 

@@ -87,7 +87,11 @@ namespace UE::ControlRigEditor
 		IDetailChildrenBuilder& InStructBuilder, 
 		IPropertyTypeCustomizationUtils& InStructCustomizationUtils)
 	{
-		if (IsStructPropertyHiddenByFilter(InStructPropertyHandle))
+		FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+		UAnimDetailsProxyManager* ProxyManager = EditMode ? EditMode->GetAnimDetailsProxyManager() : nullptr;
+
+		if (!ProxyManager ||
+			IsStructPropertyHiddenByFilter(InStructPropertyHandle))
 		{
 			InStructPropertyHandle->MarkHiddenByCustomization();
 			return;
@@ -144,21 +148,20 @@ namespace UE::ControlRigEditor
 				.HAlign(HAlign_Fill)
 				.VAlign(VAlign_Fill)
 				[
-					SNew(SAnimDetailsPropertySelectionBorder, ChildHandle)
+					SNew(SAnimDetailsPropertySelectionBorder, *ProxyManager, ChildHandle)
+					.NavigateToWidget(ValueWidget)
 					[
 						SNew(STextBlock)
+						.Text(PropertyDisplayText)
 						.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
-						.Text_Lambda([PropertyDisplayText]()
-							{
-								return PropertyDisplayText;
-							})
 					]
 				]
 				.ValueContent()
 				.HAlign(HAlign_Fill)
 				[
-					SNew(SAnimDetailsPropertySelectionBorder, ChildHandle)
-					.RequiresModifierKeys(true)
+					SNew(SAnimDetailsPropertySelectionBorder, *ProxyManager, ChildHandle)
+					.NavigateToWidget(ValueWidget)
+					.RequiresModifierKeys(true)				
 					[
 						ValueWidget
 					]
@@ -328,6 +331,7 @@ namespace UE::ControlRigEditor
 		TSharedRef<IPropertyHandle>& PropertyHandle)
 	{
 		const FProperty* Property = PropertyHandle->GetProperty();
+
 		if (!Property)
 		{
 			return SNullWidget::NullWidget;
@@ -341,44 +345,32 @@ namespace UE::ControlRigEditor
 		if (PropertyClass == FDoubleProperty::StaticClass())
 		{
 			return
-				SNew(SAnimDetailsPropertySelectionBorder, PropertyHandle)
-				.RequiresModifierKeys(true)
+				SNew(SAnimDetailsValueNumeric<double>, PropertyHandle)
+				.IsEnabled(this, &FMathStructCustomization::IsValueEnabled, PropertyHandle.ToWeakPtr())
+				.LabelPadding(FMargin(3))
+				.LabelLocation(SAnimDetailsValueNumeric<double>::ELabelLocation::Inside)
+				.Label()
 				[
-					SNew(SAnimDetailsValueNumeric<double>, PropertyHandle)
-					.IsEnabled(this, &FMathStructCustomization::IsValueEnabled, PropertyHandle.ToWeakPtr())
-					.LabelPadding(FMargin(3))
-					.LabelLocation(SAnimDetailsValueNumeric<double>::ELabelLocation::Inside)
-					.Label()
-					[
-						Label
-					]
+					Label
 				];
 		}
 		else if (PropertyClass == FInt64Property::StaticClass())
 		{
 			return
-				SNew(SAnimDetailsPropertySelectionBorder, PropertyHandle)
-				.RequiresModifierKeys(true)
+				SNew(SAnimDetailsValueNumeric<int64>, PropertyHandle)
+				.IsEnabled(this, &FMathStructCustomization::IsValueEnabled, PropertyHandle.ToWeakPtr())
+				.LabelPadding(FMargin(3))
+				.LabelLocation(SAnimDetailsValueNumeric<int64>::ELabelLocation::Inside)
+				.Label()
 				[
-					SNew(SAnimDetailsValueNumeric<int64>, PropertyHandle)
-					.IsEnabled(this, &FMathStructCustomization::IsValueEnabled, PropertyHandle.ToWeakPtr())
-					.LabelPadding(FMargin(3))
-					.LabelLocation(SAnimDetailsValueNumeric<int64>::ELabelLocation::Inside)
-					.Label()
-					[
-						Label
-					]
+					Label
 				];
 		}
 		else if (PropertyClass == FBoolProperty::StaticClass())
 		{
 			return
-				SNew(SAnimDetailsPropertySelectionBorder, PropertyHandle)
-				.RequiresModifierKeys(true)
-				[
-					SNew(SAnimDetailsValueBoolean, PropertyHandle)
-					.IsEnabled(this, &FMathStructCustomization::IsValueEnabled, PropertyHandle.ToWeakPtr())
-				];
+				SNew(SAnimDetailsValueBoolean, PropertyHandle)
+				.IsEnabled(this, &FMathStructCustomization::IsValueEnabled, PropertyHandle.ToWeakPtr());
 		}
 
 		ensureMsgf(false, TEXT("Unsupported property class, cannot create an Anim Detail Values customization."));

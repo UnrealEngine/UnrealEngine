@@ -45,8 +45,6 @@ namespace UE::ControlRigEditor
 				{
 					Instance = MakeUnique<FAnimDetailsInteractiveSelection>();
 
-					FSlateApplication::Get().SetKeyboardFocus(InstigatorWidget);
-
 					FCoreDelegates::OnEndFrame.AddRaw(Instance.Get(), &FAnimDetailsInteractiveSelection::TickInteractiveSelection);
 				}
 			}
@@ -76,8 +74,6 @@ namespace UE::ControlRigEditor
 					FCoreDelegates::OnEndFrame.RemoveAll(Instance.Get());
 
 					Instance.Reset();
-
-					FSlateApplication::Get().ClearKeyboardFocus();
 				}
 			}
 
@@ -88,12 +84,21 @@ namespace UE::ControlRigEditor
 		TUniquePtr<FAnimDetailsInteractiveSelection> FAnimDetailsInteractiveSelection::Instance;
 	}
 
-	void SAnimDetailsPropertySelectionBorder::Construct(const FArguments& InArgs, const TSharedRef<IPropertyHandle>& PropertyHandle)
+	void SAnimDetailsPropertySelectionBorder::Construct(
+		const FArguments& InArgs, 
+		UAnimDetailsProxyManager& InProxyManager, 
+		const TSharedRef<IPropertyHandle>& PropertyHandle)
 	{
 		SetCanTick(true);
 
+		WeakProxyManager = &InProxyManager;
 		PropertyName = PropertyHandle->GetProperty()->GetFName();
 			
+		if (InArgs._NavigateToWidget.IsValid())
+		{
+			NavigableWidgetRegistrar.RegisterAsNavigator(InProxyManager, AsShared(), InArgs._NavigateToWidget.ToSharedRef());
+		}
+
 		TArray<UObject*> OuterObjects;
 		PropertyHandle->GetOuterObjects(OuterObjects);
 
@@ -153,18 +158,6 @@ namespace UE::ControlRigEditor
 						}
 					})
 				.OnMouseButtonDown(this, &SAnimDetailsPropertySelectionBorder::OnBorderMouseButtonDown)
-				.OnMouseButtonUp_Lambda([this](const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) 
-					{ 
-						// Prevent detail rows from handling events
-						if (bRequiresModifierKeys)
-						{
-							const bool bModifierKeyDown = FSlateApplication::Get().GetModifierKeys().IsControlDown() || FSlateApplication::Get().GetModifierKeys().IsShiftDown();
-
-							return bModifierKeyDown ? FReply::Handled() : FReply::Unhandled();
-						}
-						
-						return FReply::Handled();
-					})
 				.BorderImage(FAppStyle::GetBrush("NoBorder"))
 			]
 		];
@@ -200,10 +193,26 @@ namespace UE::ControlRigEditor
 	{
 		using namespace UE::ControlRigEditor::Private;
 
-		// Block any keyboard input to prevent from any keyboard shortcuts while interactively changing selection
-		return FAnimDetailsInteractiveSelection::IsChangingSelection() ?
-			FReply::Handled() :
-			FReply::Unhandled();
+		if (InKeyEvent.GetKey() == EKeys::Tab)
+		{
+			// Navigate to the value widget
+			const TSharedPtr<SWidget> NavigateToWidget = WeakProxyManager.IsValid() ?
+				WeakProxyManager->GetNavigableWidgetRegistry().GetNext(AsShared()) :
+				nullptr;
+
+			if (NavigateToWidget.IsValid())
+			{
+				return FReply::Handled().SetNavigation(NavigateToWidget.ToSharedRef(), ENavigationGenesis::Keyboard);
+			}
+		}
+		
+		// Block any keyboard besides tab-navigating to prevent from any keyboard shortcuts while interactively changing selection
+		if (FAnimDetailsInteractiveSelection::IsChangingSelection())
+		{
+			return FReply::Handled();
+		}
+
+		return FReply::Unhandled();
 	}
 
 	FReply SAnimDetailsPropertySelectionBorder::OnBorderMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -257,7 +266,7 @@ namespace UE::ControlRigEditor
 			Selection->SelectPropertyInProxies(Proxies, PropertyName, SelectionType);
 		}
 
-		// Always handle clicks, it should not get to the details row below
+		// Always handle clicks, it should not get to the details row below.
 		return FReply::Handled();
 	}
 
