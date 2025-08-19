@@ -4639,7 +4639,7 @@ inline bool UObject::Implements() const
  * @see GetMutableDefault
  */
 template< class T > 
-inline const T* GetDefault(UClass *Class)
+inline const T* GetDefault(const UClass* Class)
 {
 	check(Class->GetDefaultObject()->IsA(T::StaticClass()));
 	return (const T*)Class->GetDefaultObject();

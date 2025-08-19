@@ -2157,7 +2157,7 @@ inline const T* GetDefault()
  * @see Class.h
  */
 template< class T > 
-inline const T* GetDefault(UClass *Class);
+inline const T* GetDefault(const UClass* Class);
 
 /** Version of GetDefault() that allows modification */
 template< class T >
