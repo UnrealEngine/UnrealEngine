@@ -26,7 +26,6 @@
 #include "WorkspaceSchema.h"
 #include "WorkspaceTabPayload.h"
 #include "AdvancedPreviewScene.h"
-#include "ContextObjectStore.h"
 #include "SWorkspaceViewport.h"
 #include "WorkspaceAssetViewportClient.h"
 #include "WorkspaceViewportController.h"
@@ -207,17 +206,6 @@ void FWorkspaceEditor::CreateWidgets()
 
 void FWorkspaceEditor::PostInitAssetEditor()
 {
-	if (UContextObjectStore* ContextObjectStore = GetEditorModeManager().GetInteractiveToolsContext()->ContextObjectStore)
-	{
-		UAssetEditorToolkitMenuContext* AssetEditorContext = ContextObjectStore->FindContext<UAssetEditorToolkitMenuContext>();
-		if (!AssetEditorContext)
-		{
-			AssetEditorContext = NewObject<UAssetEditorToolkitMenuContext>();
-			AssetEditorContext->Toolkit = AsShared();
-			ContextObjectStore->AddContextObject(AssetEditorContext);
-		}
-	}
-	
 	Workspace->LoadState();
 	GetSchema()->OnLoadWorkspaceState(SharedThis(this), Workspace->GetState()->UserState);
 	RestoreEditedObjectState();
@@ -744,6 +732,10 @@ FLinearColor FWorkspaceEditor::GetWorldCentricTabColorScale() const
 
 void FWorkspaceEditor::InitToolMenuContext(FToolMenuContext& InMenuContext)
 {
+	UAssetEditorToolkitMenuContext* ToolkitMenuContext = NewObject<UAssetEditorToolkitMenuContext>();
+	ToolkitMenuContext->Toolkit = AsShared();
+	InMenuContext.AddObject(ToolkitMenuContext);
+	
 	IWorkspaceEditor::InitToolMenuContext(InMenuContext);
 
 	Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
