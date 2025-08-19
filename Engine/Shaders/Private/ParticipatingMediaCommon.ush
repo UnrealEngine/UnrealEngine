@@ -184,6 +184,12 @@ float3 ExtinctionToTransmittance(in float3 Extinction, in float ThicknessMeters)
 	return exp(-Extinction * ThicknessMeters);
 }
 
+float3 MeanFreePathToTransmittance(in float3 MeanFreePath, in float ThicknessMeters)
+{
+	return exp(-ThicknessMeters / max(MeanFreePath, PARTICIPATING_MEDIA_MIN_MFP_METER));
+}
+
+
 //---------------------------------------------
 // Lighting evaluation function for an Isotropic participating media a slab of 1 meter
 //---------------------------------------------
