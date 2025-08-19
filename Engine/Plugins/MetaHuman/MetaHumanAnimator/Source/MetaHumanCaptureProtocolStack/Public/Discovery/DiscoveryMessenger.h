@@ -39,8 +39,10 @@ private:
 
     FDiscoveryCommunication Communication;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
     FOnResponseArrived OnResponse;
     FOnNotifyArrived OnNotify;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 #undef UE_API
