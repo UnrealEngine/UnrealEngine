@@ -23,7 +23,7 @@ public:
 	ASTChild SourceMesh;
 	ASTChild Matrix;
 	FBoneName BoneName;
-	float ThresholdFactor;
+	float ThresholdFactor = 0.05f;
 public:
 
 	ASTOpMeshTransformWithBone();

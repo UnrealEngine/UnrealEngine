@@ -23,7 +23,7 @@ class UCONodeModifierTransformWithBone : public UCustomizableObjectNodeModifierB
 	GENERATED_BODY()
 
 public:
-	/** Transform to apply to the bounding mesh before selecting for vertices to transform. */
+	/** Transform to apply to the vertices. */
 	UPROPERTY(EditAnywhere, Category = Transform)
 	FTransform BoundingMeshTransform = FTransform::Identity;
 

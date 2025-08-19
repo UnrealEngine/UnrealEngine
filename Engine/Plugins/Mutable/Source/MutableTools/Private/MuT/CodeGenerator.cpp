@@ -2975,12 +2975,6 @@ namespace mu
 				// If a matrix node is not connected, the op won't do anything, so let's not create it at all.
 				if (TypedTransformNode->MatrixNode)
 				{
-					if (!TypedTransformNode->MatrixNode)
-					{
-						ErrorLog->Add("Matrix have not been generated", ELMT_ERROR, ErrorContext);
-						continue;
-					}
-
 					// Transform matrix.
 					Ptr<ASTOp> MatrixOp;
 					FMatrixGenerationResult ChildResult;
