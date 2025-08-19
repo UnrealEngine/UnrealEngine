@@ -853,6 +853,8 @@ void FRichCurve::ReadjustTimeRange(float NewMinTimeRange, float NewMaxTimeRange,
 	// delete the keys outside of range
 	if (bNeedToDeleteKey)
 	{
+		// Ensure this here as DeleteKey might do it while running through the loop, causing the keyhandle to become invalid
+		EnsureAllIndicesHaveHandles();
 		for (int32 KeyIndex=0; KeyIndex<Keys.Num(); ++KeyIndex)
 		{
 			if (Keys[KeyIndex].Time < NewMinTimeRange || Keys[KeyIndex].Time > NewMaxTimeRange)
