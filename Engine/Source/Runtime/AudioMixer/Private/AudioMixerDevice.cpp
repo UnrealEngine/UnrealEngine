@@ -1289,7 +1289,7 @@ namespace Audio
 			{
 				return;
 			}
-			OldSubmix->RemoveFromRoot();
+			LoadedSubmixes.Remove(OldSubmix->GetUniqueID());
 			FMixerSubmixPtr OldSubmixPtr = RequiredSubmixInstances[TypeIndex];
 			if (OldSubmixPtr.IsValid())
 			{
