@@ -667,15 +667,9 @@ void FPngImageWrapper::AddMetadata(const FString& InKey, const FString& InValue)
 	TextBlocks.Add(InKey, InValue);
 }
 
-bool FPngImageWrapper::TryGetMetadata(const FString& InKey, FString& OutValue) const
+void FPngImageWrapper::GetMetadata(TStringMap& OutMetadata) const
 {
-	if (const FString* Value = TextBlocks.Find(InKey))
-	{
-		OutValue = *Value;
-		return true;
-	}
-
-	return false;
+	OutMetadata = TextBlocks;
 }
 
 /* FPngImageWrapper static implementation

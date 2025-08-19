@@ -59,14 +59,11 @@ public:
 	virtual void AddMetadata(const FString& InKey, const FString& InValue) override;
 
 	/**
-	 * Queries a key from this image's metadata.  If it exists, returns its corresponding value.
+	 * Copies this image's metadata to the caller's map.
 	 *
-	 * @param InKey The key to locate.
-	 * @param outValue If the key exists, this is its value.
-	 *
-	 * Returns true if the key exists.
+	 * @param OutMetadata A copy of this image's metadata.
 	 */
-	virtual bool TryGetMetadata(const FString& InKey, FString& OutValue) const override;
+	virtual void GetMetadata(TStringMap& OutMetadata) const override;
 
 	using IImageWrapper::GetRaw;
 

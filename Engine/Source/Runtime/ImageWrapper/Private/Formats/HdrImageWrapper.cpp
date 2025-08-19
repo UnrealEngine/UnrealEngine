@@ -661,9 +661,9 @@ void FHdrImageWrapper::AddMetadata(const FString&, const FString&)
 {
 }
 
-bool FHdrImageWrapper::TryGetMetadata(const FString&, FString&) const
+void FHdrImageWrapper::GetMetadata(TStringMap& OutMetadata) const
 {
-	return false;
+	OutMetadata.Reset();
 }
 
 #undef LOCTEXT_NAMESPACE

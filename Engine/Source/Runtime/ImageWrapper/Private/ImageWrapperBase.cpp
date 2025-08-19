@@ -567,7 +567,7 @@ void FImageWrapperBase::AddMetadata(const FString&, const FString&)
 {
 }
 
-bool FImageWrapperBase::TryGetMetadata(const FString&, FString&) const
+void FImageWrapperBase::GetMetadata(TStringMap& OutMetadata) const
 {
-	return false;
+	OutMetadata.Reset();
 }
