@@ -2271,7 +2271,7 @@ void FAsyncPoseSearchDatabasesManagement::CollectDatabasesToSynchronize(UObject*
 		return;
 	}
 	
-	if (!Object->IsA<UAnimSequenceBase>() && Object->IsA<UAnimNotifyState_PoseSearchBranchIn>())
+	if (!Object->IsA<UAnimSequenceBase>() && !Object->IsA<UAnimNotifyState_PoseSearchBranchIn>())
 	{
 		return;
 	}
