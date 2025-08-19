@@ -1070,7 +1070,7 @@ void MergeAndSetRayTracingBindings(
 		bCopyDataToInlineStorage);
 }
 
-void SetRaytracingShaderBindings(FRHICommandList& RHICmdList, FSceneRenderingBulkObjectAllocator& Allocator, FViewInfo::FRayTracingData& RayTracingData)
+void SetRayTracingShaderBindings(FRHICommandList& RHICmdList, FSceneRenderingBulkObjectAllocator& Allocator, FViewInfo::FRayTracingData& RayTracingData)
 {
 	if (!RayTracingData.MaterialBindings.IsEmpty())
 	{
