@@ -45,6 +45,8 @@ void UClusterUnionReplicatedProxyComponent::GetLifetimeReplicatedProps(TArray<FL
 
 void UClusterUnionReplicatedProxyComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(UClusterUnionReplicatedProxyComponent_EndPlay);
+
 	UActorComponent::EndPlay(EndPlayReason);
 
 	MarkPendingDeletion();
