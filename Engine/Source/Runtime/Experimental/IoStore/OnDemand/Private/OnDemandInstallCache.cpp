@@ -2857,7 +2857,7 @@ FIoStatus FOnDemandInstallCache::Defrag(
 		// Append a critical error entry to clear the cache at next startup
 		FCasJournal::FTransaction Transaction = FCasJournal::Begin(GetJournalFilename());
 		Transaction.CriticalError(FCasJournal::EErrorCode::DefragOutOfDiskSpace);
-		if (FIoStatus JournalStatus = FCasJournal::Commit(MoveTemp(Transaction)); Status.IsOk() == false)
+		if (FIoStatus JournalStatus = FCasJournal::Commit(MoveTemp(Transaction)); JournalStatus.IsOk() == false)
 		{
 			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to append critical error to journal, reason '%s'"),
 				*JournalStatus.ToString());
