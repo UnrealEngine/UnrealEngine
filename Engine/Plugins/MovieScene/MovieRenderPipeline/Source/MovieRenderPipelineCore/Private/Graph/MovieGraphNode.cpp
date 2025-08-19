@@ -348,6 +348,11 @@ UMovieGraphConfig* UMovieGraphNode::GetGraph() const
 	return Cast<UMovieGraphConfig>(GetOuter());
 }
 
+FInstancedPropertyBag* UMovieGraphNode::GetMutableDynamicProperties_Unsafe() const
+{
+	return const_cast<FInstancedPropertyBag*>(&DynamicProperties);
+}
+
 UMovieGraphPin* UMovieGraphNode::GetInputPin(const FName& InPinLabel, const EMovieGraphPinQueryRequirement PinRequirement) const
 {
 	for (UMovieGraphPin* InputPin : InputPins)

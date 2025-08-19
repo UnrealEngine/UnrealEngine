@@ -499,6 +499,16 @@ void UMovieGraphCollectionModifier::AddCollection(UMovieGraphCollection* Collect
 	Collections.Add(Collection);
 }
 
+void UMovieGraphCollectionModifier::SetCollections(const TArray<UMovieGraphCollection*> InCollections)
+{
+	Collections = InCollections;
+}
+
+TArray<UMovieGraphCollection*> UMovieGraphCollectionModifier::GetCollections() const
+{
+	return Collections;
+}
+
 UMovieGraphConditionGroupQueryBase::UMovieGraphConditionGroupQueryBase()
 	: OpType(EMovieGraphConditionGroupQueryOpType::Add)
 	, bIsEnabled(true)
@@ -3553,14 +3563,15 @@ const FString& UMovieGraphCollection::GetCollectionName() const
 
 UMovieGraphCollection* UMovieGraphRenderLayer::GetCollectionByName(const FString& Name) const
 {
-	for (const UMovieGraphCollectionModifier* Modifier : Modifiers)
+	for (const UMovieGraphModifierBase* Modifier : Modifiers)
 	{
-		if (!Modifier)
+		const UMovieGraphCollectionModifier* CollectionModifier = Cast<UMovieGraphCollectionModifier>(Modifier);
+		if (!CollectionModifier)
 		{
 			continue;
 		}
 		
-		for (UMovieGraphCollection* Collection : Modifier->GetCollections())
+		for (UMovieGraphCollection* Collection : CollectionModifier->GetCollections())
 		{
 			if (Collection && Collection->GetCollectionName().Equals(Name))
 			{
@@ -3580,7 +3591,39 @@ void UMovieGraphRenderLayer::AddModifier(UMovieGraphCollectionModifier* Modifier
 	}
 }
 
+void UMovieGraphRenderLayer::AddLayerModifier(UMovieGraphModifierBase* InModifier)
+{
+	if (!Modifiers.Contains(InModifier))
+	{
+		Modifiers.Add(InModifier);
+	}
+}
+
+TArray<UMovieGraphCollectionModifier*> UMovieGraphRenderLayer::GetModifiers() const
+{
+	TArray<UMovieGraphCollectionModifier*> ConvertedModifiers;
+	for (const TObjectPtr<UMovieGraphModifierBase>& Modifier : Modifiers)
+	{
+		if (UMovieGraphCollectionModifier* CollectionModifier = Cast<UMovieGraphCollectionModifier>(Modifier))
+		{
+			ConvertedModifiers.Add(CollectionModifier);
+		}
+	}
+		
+	return ConvertedModifiers;
+}
+
+TArray<UMovieGraphModifierBase*> UMovieGraphRenderLayer::GetLayerModifiers() const
+{
+	return Modifiers;
+}
+
 void UMovieGraphRenderLayer::RemoveModifier(UMovieGraphCollectionModifier* Modifier)
+{
+	Modifiers.Remove(Modifier);
+}
+
+void UMovieGraphRenderLayer::RemoveLayerModifier(UMovieGraphModifierBase* Modifier)
 {
 	Modifiers.Remove(Modifier);
 }
@@ -3593,7 +3636,7 @@ void UMovieGraphRenderLayer::Apply(const UWorld* World)
 	}
 	
 	// Apply all modifiers
-	for (UMovieGraphCollectionModifier* Modifier : Modifiers)
+	for (UMovieGraphModifierBase* Modifier : Modifiers)
 	{
 		Modifier->ApplyModifier(World);
 	}
@@ -3605,13 +3648,12 @@ void UMovieGraphRenderLayer::Revert()
 	// state of one modifier may depend on modifiers that were previously applied.
 	for (int32 Index = Modifiers.Num() - 1; Index >= 0; Index--)
 	{
-		if (UMovieGraphCollectionModifier* Modifier = Modifiers[Index])
+		if (UMovieGraphModifierBase* Modifier = Modifiers[Index])
 		{
 			Modifier->UndoModifier();
 		}
 	}
 }
-
 
 UMovieGraphRenderLayerSubsystem* UMovieGraphRenderLayerSubsystem::GetFromWorld(const UWorld* World)
 {

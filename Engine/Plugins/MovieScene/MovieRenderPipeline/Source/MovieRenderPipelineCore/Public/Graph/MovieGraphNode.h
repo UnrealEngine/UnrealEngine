@@ -266,6 +266,14 @@ public:
 	MOVIERENDERPIPELINECORE_API class UMovieGraphConfig* GetGraph() const;
 
 	/**
+	 * Gets the property bag instance that backs the dynamic properties on this node.
+	 * 
+	 * Should not be used except for very specific, niche cases where the property bag needs to be accessed/modified directly, like
+	 * for details customizations. For normal uses, the other dynamic property methods should be used.
+	 */
+	MOVIERENDERPIPELINECORE_API FInstancedPropertyBag* GetMutableDynamicProperties_Unsafe() const;
+
+	/**
 	 * Gets the input pin with the specified name, or nullptr if one could not be found. Most pins on a node are
 	 * "built-in", meaning they ship with the node. Dynamic pins (pins which are not built-in) can potentially have the
 	 * same name as a built-in (eg, the option pins on the Select node). To disambiguate between built-in and dynamic

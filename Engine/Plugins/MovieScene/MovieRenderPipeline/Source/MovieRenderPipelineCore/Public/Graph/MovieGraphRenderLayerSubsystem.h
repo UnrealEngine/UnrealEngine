@@ -873,10 +873,23 @@ private:
 };
 
 /**
- * Base class for providing actor modification functionality via collections.
+ * The base class that all modifiers should inherit from. Does not support collections (see UMovieGraphCollectionModifier).
  */
 UCLASS(MinimalAPI, Abstract)
-class UMovieGraphCollectionModifier : public UObject
+class UMovieGraphModifierBase : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	MOVIERENDERPIPELINECORE_API virtual void ApplyModifier(const UWorld* World) PURE_VIRTUAL(UMovieGraphModifierBase::ApplyModifier, );
+	MOVIERENDERPIPELINECORE_API virtual void UndoModifier() PURE_VIRTUAL(UMovieGraphModifierBase::UndoModifier, );
+};
+
+/**
+ * Base class for providing actor modification functionality via collections. For modifiers without collections, see UMovieGraphModifierBase.
+ */
+UCLASS(MinimalAPI, Abstract)
+class UMovieGraphCollectionModifier : public UMovieGraphModifierBase
 {
 	GENERATED_BODY()
 
@@ -887,13 +900,11 @@ public:
 
 	/** Overwrites the existing collections with the provided array of collections. */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	void SetCollections(const TArray<UMovieGraphCollection*> InCollections) { Collections = InCollections; }
+	MOVIERENDERPIPELINECORE_API void SetCollections(const TArray<UMovieGraphCollection*> InCollections);
 	
+	/** Gets all collections that this modifier is using. */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	TArray<UMovieGraphCollection*> GetCollections() const { return Collections; }
-
-	virtual void ApplyModifier(const UWorld* World) PURE_VIRTUAL(UMovieGraphCollectionModifier::ApplyModifier, );
-	virtual void UndoModifier() PURE_VIRTUAL(UMovieGraphCollectionModifier::UndoModifier, );
+	MOVIERENDERPIPELINECORE_API TArray<UMovieGraphCollection*> GetCollections() const;
 
 protected:
 	/** The collections which this modifier will operate on. */
@@ -1078,14 +1089,26 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Settings")
 	MOVIERENDERPIPELINECORE_API UMovieGraphCollection* GetCollectionByName(const FString& Name) const;
 
-	UFUNCTION(BlueprintCallable, Category = "Settings")
+	UE_DEPRECATED(5.7, "Use AddLayerModifier() instead.")
+	UFUNCTION(BlueprintCallable, Category = "Settings", meta = (DeprecatedFunction, DeprecationMessage = "Use AddLayerModifier() instead."))
 	MOVIERENDERPIPELINECORE_API void AddModifier(UMovieGraphCollectionModifier* Modifier);
 
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	TArray<UMovieGraphCollectionModifier*> GetModifiers() const { return Modifiers; };
+	MOVIERENDERPIPELINECORE_API void AddLayerModifier(UMovieGraphModifierBase* InModifier);
+
+	UE_DEPRECATED(5.7, "Use GetLayerModifiers() instead.")
+	UFUNCTION(BlueprintCallable, Category = "Settings", meta = (DeprecatedFunction, DeprecationMessage = "Use GetLayerModifiers() instead."))
+	TArray<UMovieGraphCollectionModifier*> GetModifiers() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Settings")
+	TArray<UMovieGraphModifierBase*> GetLayerModifiers() const;
+
+	UE_DEPRECATED(5.7, "Use RemoveLayerModifier() instead.")
+	UFUNCTION(BlueprintCallable, Category = "Settings", meta = (DeprecatedFunction, DeprecationMessage = "Use RemoveLayerModifier() instead."))
 	MOVIERENDERPIPELINECORE_API void RemoveModifier(UMovieGraphCollectionModifier* Modifier);
+
+	UFUNCTION(BlueprintCallable, Category = "Settings")
+	MOVIERENDERPIPELINECORE_API void RemoveLayerModifier(UMovieGraphModifierBase* Modifier);
 
 	UFUNCTION(BlueprintCallable, Category = "Settings")
 	MOVIERENDERPIPELINECORE_API void Apply(const UWorld* World);
@@ -1100,7 +1123,7 @@ private:
 
 	/** The modifiers that are active when this render layer is active. */
 	UPROPERTY()
-	TArray<TObjectPtr<UMovieGraphCollectionModifier>> Modifiers;
+	TArray<TObjectPtr<UMovieGraphModifierBase>> Modifiers;
 };
 
 /**

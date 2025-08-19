@@ -153,6 +153,11 @@ void UMovieGraphModifierNode::PostEditChangeProperty(FPropertyChangedEvent& Prop
 }
 #endif // WITH_EDITOR
 
+FString UMovieGraphModifierNode::GetNodeInstanceName() const
+{
+	return ModifierName;
+}
+
 UMovieGraphCollectionModifier* UMovieGraphModifierNode::GetModifier(TSubclassOf<UMovieGraphCollectionModifier> ModifierType) const
 {
 	const TObjectPtr<UMovieGraphCollectionModifier>* FoundModifier =
@@ -167,6 +172,21 @@ UMovieGraphCollectionModifier* UMovieGraphModifierNode::GetModifier(TSubclassOf<
 const TArray<UMovieGraphCollectionModifier*>& UMovieGraphModifierNode::GetModifiers() const
 {
 	return ModifiersContainer->Modifiers;
+}
+
+TArray<UMovieGraphModifierBase*> UMovieGraphModifierNode::GetAllModifiers() const
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const TArray<UMovieGraphCollectionModifier*>& Modifiers = GetModifiers();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
+	TArray<UMovieGraphModifierBase*> BaseModifiers;
+	for (UMovieGraphCollectionModifier* CollectionModifier : Modifiers)
+	{
+		BaseModifiers.Add(Cast<UMovieGraphModifierBase>(CollectionModifier));
+	}
+	
+	return BaseModifiers;
 }
 
 UMovieGraphCollectionModifier* UMovieGraphModifierNode::AddModifier(TSubclassOf<UMovieGraphCollectionModifier> ModifierType)
@@ -241,6 +261,18 @@ bool UMovieGraphModifierNode::RemoveCollection(const FName& InCollectionName)
 const TArray<FName>& UMovieGraphModifierNode::GetCollections() const
 {
 	return Collections;
+}
+
+TArray<FName> UMovieGraphModifierNode::GetAllCollections() const
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return GetCollections();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+bool UMovieGraphModifierNode::SupportsCollections() const
+{
+	return true;
 }
 
 void UMovieGraphModifierNode::SetCollectionEnabled(const FName& InCollectionName, const bool bIsCollectionEnabled)

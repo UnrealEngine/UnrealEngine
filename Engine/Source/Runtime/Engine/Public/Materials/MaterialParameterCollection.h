@@ -154,7 +154,7 @@ public:
 	//~ End UObject Interface.
 
 	/** Finds a parameter name given an Id, returns NAME_None if the parameter was not found. */
-	FName GetParameterName(const FGuid& Id) const;
+	ENGINE_API FName GetParameterName(const FGuid& Id) const;
 
 	/** Finds a parameter id given a name, returns the default guid if the parameter was not found. */
 	ENGINE_API FGuid GetParameterId(FName ParameterName) const;

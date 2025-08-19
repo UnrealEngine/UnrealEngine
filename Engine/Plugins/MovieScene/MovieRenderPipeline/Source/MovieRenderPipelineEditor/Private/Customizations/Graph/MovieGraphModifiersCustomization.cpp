@@ -162,7 +162,7 @@ void FMovieGraphModifiersCustomization::CustomizeDetails(IDetailLayoutBuilder& I
 					{
 						if (ModifierNode.IsValid())
 						{
-							return !ModifierNode.Get()->GetCollections().Contains(CollectionName);
+							return !ModifierNode.Get()->GetAllCollections().Contains(CollectionName);
 						}
 
 						return false;
@@ -174,7 +174,7 @@ void FMovieGraphModifiersCustomization::CustomizeDetails(IDetailLayoutBuilder& I
 							const FScopedTransaction Transaction(LOCTEXT("AddCollectionToModifier", "Add Collection to Modifier"));
 							
 							ModifierNode->AddCollection(PickedCollectionName);
-							ListDataSource = ModifierNode->GetCollections();
+							ListDataSource = ModifierNode->GetAllCollections();
 							CollectionsList->Refresh();
 						}
 					});
@@ -210,7 +210,7 @@ void FMovieGraphModifiersCustomization::CustomizeDetails(IDetailLayoutBuilder& I
 					ModifierNode.Get()->RemoveCollection(DeletedCollectionName);
 				}
 				
-				ListDataSource = ModifierNode->GetCollections();
+				ListDataSource = ModifierNode->GetAllCollections();
 				CollectionsList->Refresh();
 			}
 		})
@@ -233,7 +233,7 @@ void FMovieGraphModifiersCustomization::CustomizeDetails(IDetailLayoutBuilder& I
 	];
 
 	// For all modifiers added to the node, add a category for each, and add each modifier's EditAnywhere properties to the category
-	for (UMovieGraphCollectionModifier* Modifier : ModifierNode->GetModifiers())
+	for (UMovieGraphModifierBase* Modifier : ModifierNode->GetAllModifiers())
 	{
 		if (!Modifier)
 		{
@@ -302,7 +302,7 @@ void FMovieGraphModifiersCustomization::RefreshListDataSource()
 	if (const TStrongObjectPtr<UMovieGraphModifierNode> ModifierNodePin = ModifierNode.Pin())
 	{
 		// Update the data source
-		ListDataSource = ModifierNodePin->GetCollections();
+		ListDataSource = ModifierNodePin->GetAllCollections();
 	}
 }
 

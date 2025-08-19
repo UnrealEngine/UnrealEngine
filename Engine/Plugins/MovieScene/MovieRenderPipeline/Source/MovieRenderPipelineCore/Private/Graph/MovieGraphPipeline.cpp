@@ -362,8 +362,8 @@ void UMovieGraphPipeline::UpdateLayerContentsInRenderLayerSubsystem(const UMovie
 		constexpr bool bExactMatch = true;
 		const TArray<UMovieGraphCollectionNode*> CollectionNodes =
 			EvaluatedConfig->GetSettingsForBranch<UMovieGraphCollectionNode>(LayerName, bIncludeCDOs, bExactMatch);
-		TArray<UMovieGraphModifierNode*> ModifierNodes =
-			EvaluatedConfig->GetSettingsForBranch<UMovieGraphModifierNode>(LayerName, bIncludeCDOs, bExactMatch);
+		TArray<IMovieGraphModifierNodeInterface*> ModifierNodes =
+			EvaluatedConfig->GetSettingsImplementing<IMovieGraphModifierNodeInterface>(UMovieGraphModifierNodeInterface::StaticClass(), LayerName);
 
 		// Graph evaluation discovers nodes working from the Outputs node, moving towards the Inputs node. Therefore modifiers (even if they are
 		// nodes which override an existing modifier) that are furthest downstream occur first in the array of modifiers returned by the evaluated
@@ -377,15 +377,33 @@ void UMovieGraphPipeline::UpdateLayerContentsInRenderLayerSubsystem(const UMovie
 		// Therefore, the modifier node array returned by the evaluated graph needs to be reversed.
 		Algo::Reverse(ModifierNodes);
 		
-		for (const UMovieGraphModifierNode* ModifierNode : ModifierNodes)
+		for (const IMovieGraphModifierNodeInterface* ModifierNode : ModifierNodes)
 		{
-			// For each modifier instance, find the collection(s) that it is modifying
-			for (UMovieGraphCollectionModifier* ModifierInstance : ModifierNode->GetModifiers())
+			// For modifiers that don't use collections, just add all of the modifiers unconditionally.
+			if (!ModifierNode->SupportsCollections())
 			{
-				ModifierInstance->SetCollections({});
+				for (UMovieGraphModifierBase* Modifier : ModifierNode->GetAllModifiers())
+				{
+					RenderLayer->AddLayerModifier(Modifier);
+				}
+				
+				continue;
+			}
+			
+			// For each modifier instance, find the collection(s) that it is modifying
+			for (UMovieGraphModifierBase* ModifierInstance : ModifierNode->GetAllModifiers())
+			{
+				// All of these modifiers should support collections (due to the SupportsCollections() call), but double-check anyway
+				UMovieGraphCollectionModifier* CollectionModifierInstance = Cast<UMovieGraphCollectionModifier>(ModifierInstance);
+				if (!ensureMsgf(CollectionModifierInstance, TEXT("Found a modifier node which declares it supports collections, but provided modifiers that don't use collections.")))
+				{
+					continue;
+				}
+				
+				CollectionModifierInstance->SetCollections({});
 				TArray<UMovieGraphCollection*> ModifierCollections;
 
-				for (const FName& ModifiedCollectionName : ModifierNode->GetCollections())
+				for (const FName& ModifiedCollectionName : ModifierNode->GetAllCollections())
 				{
 					bool bFoundModifiedCollection = false;
 					
@@ -413,7 +431,7 @@ void UMovieGraphPipeline::UpdateLayerContentsInRenderLayerSubsystem(const UMovie
 					if (!bFoundModifiedCollection)
 					{
 						UE_LOG(LogMovieRenderPipeline, Warning, TEXT("The modifier '%s' specified a collection '%s', but the collection couldn't be found."),
-							*ModifierNode->ModifierName, *ModifiedCollectionName.ToString());
+							*CollectionModifierInstance->GetName(), *ModifiedCollectionName.ToString());
 					}
 				}
 
@@ -421,9 +439,9 @@ void UMovieGraphPipeline::UpdateLayerContentsInRenderLayerSubsystem(const UMovie
 				// won't have any effect without collection(s) to act on.
 				if (!ModifierCollections.IsEmpty())
 				{
-					ModifierInstance->SetCollections(ModifierCollections);
+					CollectionModifierInstance->SetCollections(ModifierCollections);
 
-					RenderLayer->AddModifier(ModifierInstance);
+					RenderLayer->AddLayerModifier(CollectionModifierInstance);
 				}
 			}
 		}
