@@ -38,7 +38,7 @@ public class RenderCore : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "Core", "Projects", "ApplicationCore", "TraceLog", "CookOnTheFly" });
 		
-		PublicIncludePathModuleNames.AddRange(new string[] { "RHI" });
+		PublicIncludePathModuleNames.AddRange(new string[] { "Engine", "RHI" });
 
 		if (Target.bBuildEditor == true)
 		{

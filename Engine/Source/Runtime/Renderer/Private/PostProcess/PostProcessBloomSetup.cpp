@@ -250,7 +250,8 @@ FScreenPassTexture AddGaussianBloomPasses(FRDGBuilder& GraphBuilder, const FView
 		// Use bloom quality to select the number of downsample stages to use for bloom.
 		const uint32 BloomStageCount = BloomQualityToSceneDownsampleStage[BloomQualityIndex];
 
-		const float TintScale = (1.0f / BloomQualityCountMax) * Settings.BloomIntensity;
+		const float BloomIntensity = Settings.BloomIntensity * Settings.BloomGaussianIntensity;
+		const float TintScale = (1.0f / BloomQualityCountMax) * BloomIntensity;
 
 		for (uint32 StageIndex = 0, SourceIndex = BloomQualityCountMax - 1; StageIndex < BloomStageCount; ++StageIndex, --SourceIndex)
 		{

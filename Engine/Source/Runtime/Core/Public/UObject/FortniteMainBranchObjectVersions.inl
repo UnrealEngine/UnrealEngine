@@ -673,5 +673,8 @@ FORTNITE_MAIN_VERSION(HLODLayerEditorOnlyObject, 219)
 // Deduplicated particle debug names serialization in the Chaos Visual Debugger
 FORTNITE_MAIN_VERSION(DeduplicatedDebugNameSerializationInCVD, 220)
 
+// Add BloomGaussianIntensity and BloomConvolutionIntensity
+FORTNITE_MAIN_VERSION(SpecializeBloomIntensity, 221)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

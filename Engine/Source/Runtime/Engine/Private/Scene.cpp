@@ -89,7 +89,7 @@ void FFilmStockSettings::ExportToPostProcessSettings(FPostProcessSettings* OutPo
 
 void FGaussianSumBloomSettings::ExportToPostProcessSettings(FPostProcessSettings* OutPostProcessSettings) const
 {
-	OutPostProcessSettings->bOverride_BloomIntensity = true;
+	OutPostProcessSettings->bOverride_BloomGaussianIntensity = true;
 	OutPostProcessSettings->bOverride_BloomThreshold = true;
 	OutPostProcessSettings->bOverride_BloomSizeScale = true;
 	OutPostProcessSettings->bOverride_Bloom1Tint = true;
@@ -105,7 +105,7 @@ void FGaussianSumBloomSettings::ExportToPostProcessSettings(FPostProcessSettings
 	OutPostProcessSettings->bOverride_Bloom6Tint = true;
 	OutPostProcessSettings->bOverride_Bloom6Size = true;
 
-	OutPostProcessSettings->BloomIntensity = Intensity;
+	OutPostProcessSettings->BloomGaussianIntensity = Intensity;
 	OutPostProcessSettings->BloomThreshold = Threshold;
 	OutPostProcessSettings->BloomSizeScale = SizeScale;
 	OutPostProcessSettings->Bloom1Tint = Filter1Tint;
@@ -124,6 +124,7 @@ void FGaussianSumBloomSettings::ExportToPostProcessSettings(FPostProcessSettings
 
 void FConvolutionBloomSettings::ExportToPostProcessSettings(FPostProcessSettings* OutPostProcessSettings) const
 {
+	OutPostProcessSettings->bOverride_BloomConvolutionIntensity = true;
 	OutPostProcessSettings->bOverride_BloomConvolutionTexture = true;
 	OutPostProcessSettings->bOverride_BloomConvolutionSize = true;
 	OutPostProcessSettings->bOverride_BloomConvolutionScatterDispersion = true;
@@ -133,6 +134,7 @@ void FConvolutionBloomSettings::ExportToPostProcessSettings(FPostProcessSettings
 	OutPostProcessSettings->bOverride_BloomConvolutionPreFilterMult = true;
 	OutPostProcessSettings->bOverride_BloomConvolutionBufferScale = true;
 
+	OutPostProcessSettings->BloomConvolutionIntensity = Intensity;
 	OutPostProcessSettings->BloomConvolutionTexture = Texture;
 	OutPostProcessSettings->BloomConvolutionSize = Size;
 	OutPostProcessSettings->BloomConvolutionScatterDispersion = ScatterDispersion;
@@ -145,11 +147,33 @@ void FConvolutionBloomSettings::ExportToPostProcessSettings(FPostProcessSettings
 
 void FLensBloomSettings::ExportToPostProcessSettings(FPostProcessSettings* OutPostProcessSettings) const
 {
+	OutPostProcessSettings->bOverride_BloomIntensity = true;
+	OutPostProcessSettings->BloomIntensity = Intensity;
+	
 	GaussianSum.ExportToPostProcessSettings(OutPostProcessSettings);
 	Convolution.ExportToPostProcessSettings(OutPostProcessSettings);
 
 	OutPostProcessSettings->bOverride_BloomMethod = true;
 	OutPostProcessSettings->BloomMethod = Method;
+}
+
+bool FLensBloomSettings::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	return false;
+}
+
+void FLensBloomSettings::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::SpecializeBloomIntensity)
+		{
+			Intensity = GaussianSum.Intensity;
+			GaussianSum.Intensity = 1.0f;
+			Convolution.Intensity = 1.0f;
+		}
+	}
 }
 
 void FLensImperfectionSettings::ExportToPostProcessSettings(FPostProcessSettings* OutPostProcessSettings) const
@@ -246,20 +270,26 @@ void FCameraExposureSettings::ExportToPostProcessSettings(FPostProcessSettings* 
 static void VerifyPostProcessingProperties(
 	const FString& PropertyPrefix,
 	const TArray<const UStruct*>& NewStructs,
+	const TArray<FString>& NewStructPrefixes,
 	const TMap<FString, FString>& RenameMap)
 {
+	check(NewStructs.Num() == NewStructPrefixes.Num());
 	const UStruct* LegacyStruct = FPostProcessSettings::StaticStruct();
 
 	TMap<FString, const FProperty*> NewPropertySet;
 
 	// Walk new struct and build list of property name.
-	for (const UStruct* NewStruct : NewStructs)
+	for (int Index = 0; Index < NewStructs.Num(); ++Index)
 	{
+		const UStruct* NewStruct = NewStructs[Index];
+		const FString& NewStructPrefix = NewStructPrefixes[Index];
+
 		for (FProperty* Property = NewStruct->PropertyLink; Property; Property = Property->PropertyLinkNext)
 		{
 			// Make sure there is no duplicate.
-			check(!NewPropertySet.Contains(Property->GetNameCPP()));
-			NewPropertySet.Add(Property->GetNameCPP(), Property);
+			FString Name = NewStructPrefix + Property->GetNameCPP();
+			check(!NewPropertySet.Contains(Name));
+			NewPropertySet.Add(Name, Property);
 		}
 	}
 
@@ -301,40 +331,33 @@ static void DoPostProcessSettingsSanityCheck()
 {
 	{
 		TMap<FString, FString> RenameMap;
-		RenameMap.Add(TEXT("Bloom1Size"), TEXT("Filter1Size"));
-		RenameMap.Add(TEXT("Bloom2Size"), TEXT("Filter2Size"));
-		RenameMap.Add(TEXT("Bloom3Size"), TEXT("Filter3Size"));
-		RenameMap.Add(TEXT("Bloom4Size"), TEXT("Filter4Size"));
-		RenameMap.Add(TEXT("Bloom5Size"), TEXT("Filter5Size"));
-		RenameMap.Add(TEXT("Bloom6Size"), TEXT("Filter6Size"));
-		RenameMap.Add(TEXT("Bloom1Tint"), TEXT("Filter1Tint"));
-		RenameMap.Add(TEXT("Bloom2Tint"), TEXT("Filter2Tint"));
-		RenameMap.Add(TEXT("Bloom3Tint"), TEXT("Filter3Tint"));
-		RenameMap.Add(TEXT("Bloom4Tint"), TEXT("Filter4Tint"));
-		RenameMap.Add(TEXT("Bloom5Tint"), TEXT("Filter5Tint"));
-		RenameMap.Add(TEXT("Bloom6Tint"), TEXT("Filter6Tint"));
-
-		RenameMap.Add(TEXT("BloomConvolutionTexture"), TEXT(""));
-		RenameMap.Add(TEXT("BloomConvolutionSize"), TEXT(""));
-		RenameMap.Add(TEXT("BloomConvolutionScatterDispersion"), TEXT(""));
-		RenameMap.Add(TEXT("BloomConvolutionCenterUV"), TEXT(""));
-		RenameMap.Add(TEXT("BloomConvolutionPreFilterMin"), TEXT(""));
-		RenameMap.Add(TEXT("BloomConvolutionPreFilterMax"), TEXT(""));
-		RenameMap.Add(TEXT("BloomConvolutionPreFilterMult"), TEXT(""));
-		RenameMap.Add(TEXT("BloomConvolutionBufferScale"), TEXT(""));
+		RenameMap.Add(TEXT("BloomThreshold"), TEXT("GaussianThreshold"));
+		RenameMap.Add(TEXT("BloomSizeScale"), TEXT("GaussianSizeScale"));
+		RenameMap.Add(TEXT("Bloom1Size"), TEXT("GaussianFilter1Size"));
+		RenameMap.Add(TEXT("Bloom2Size"), TEXT("GaussianFilter2Size"));
+		RenameMap.Add(TEXT("Bloom3Size"), TEXT("GaussianFilter3Size"));
+		RenameMap.Add(TEXT("Bloom4Size"), TEXT("GaussianFilter4Size"));
+		RenameMap.Add(TEXT("Bloom5Size"), TEXT("GaussianFilter5Size"));
+		RenameMap.Add(TEXT("Bloom6Size"), TEXT("GaussianFilter6Size"));
+		RenameMap.Add(TEXT("Bloom1Tint"), TEXT("GaussianFilter1Tint"));
+		RenameMap.Add(TEXT("Bloom2Tint"), TEXT("GaussianFilter2Tint"));
+		RenameMap.Add(TEXT("Bloom3Tint"), TEXT("GaussianFilter3Tint"));
+		RenameMap.Add(TEXT("Bloom4Tint"), TEXT("GaussianFilter4Tint"));
+		RenameMap.Add(TEXT("Bloom5Tint"), TEXT("GaussianFilter5Tint"));
+		RenameMap.Add(TEXT("Bloom6Tint"), TEXT("GaussianFilter6Tint"));
 
 		VerifyPostProcessingProperties(TEXT("Bloom"),
 			TArray<const UStruct*>({
 				FGaussianSumBloomSettings::StaticStruct(),
+				FConvolutionBloomSettings::StaticStruct(),
 				FLensBloomSettings::StaticStruct(),
 				FLensImperfectionSettings::StaticStruct()}),
-			RenameMap);
-	}
-	
-	{
-		TMap<FString, FString> RenameMap;
-		VerifyPostProcessingProperties(TEXT("BloomConvolution"),
-			TArray<const UStruct*>({FConvolutionBloomSettings::StaticStruct()}),
+			TArray<FString>({
+				TEXT("Gaussian"),
+				TEXT("Convolution"),
+				TEXT(""),
+				TEXT(""),
+			}),
 			RenameMap);
 	}
 
@@ -343,6 +366,9 @@ static void DoPostProcessSettingsSanityCheck()
 		VerifyPostProcessingProperties(TEXT("Exposure"),
 			TArray<const UStruct*>({
 				FCameraExposureSettings::StaticStruct()}),
+			TArray<FString>({
+				TEXT(""),
+			}),
 			RenameMap);
 	}
 
@@ -360,6 +386,9 @@ static void DoPostProcessSettingsSanityCheck()
 		RenameMap.Add(TEXT("FilmGrainTexture"), TEXT(""));
 		VerifyPostProcessingProperties(TEXT("Film"),
 			TArray<const UStruct*>({FFilmStockSettings::StaticStruct()}),
+			TArray<FString>({
+				TEXT(""),
+			}),
 			RenameMap);
 	}
 }
@@ -422,6 +451,7 @@ FPostProcessSettings::FPostProcessSettings()
 	BloomMethod = BM_SOG;
 	// next value might get overwritten by r.DefaultFeature.Bloom
 	BloomIntensity = 0.675f;
+	BloomGaussianIntensity = 1.0f;
 	BloomThreshold = -1.0f;
 	// default is 4 to maintain old settings after fixing something that caused a factor of 4
 	BloomSizeScale = 4.0;
@@ -437,6 +467,7 @@ FPostProcessSettings::FPostProcessSettings()
 	Bloom5Size = 30.0f;
 	Bloom6Tint = FLinearColor(0.061f, 0.061f, 0.061f);
 	Bloom6Size = 64.0f;
+	BloomConvolutionIntensity = 1.0f;
 	BloomConvolutionScatterDispersion = 1.f;
 	BloomConvolutionSize = 1.f;
 	BloomConvolutionCenterUV = FVector2D(0.5f, 0.5f);

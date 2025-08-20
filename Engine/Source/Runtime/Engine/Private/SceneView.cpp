@@ -1628,6 +1628,7 @@ void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, fl
 		LERP_PP(SceneFringeIntensity);
 		LERP_PP(ChromaticAberrationStartOffset);
 		LERP_PP(BloomIntensity);
+		LERP_PP(BloomGaussianIntensity);
 		LERP_PP(BloomThreshold);
 		LERP_PP(Bloom1Tint);
 		LERP_PP(BloomSizeScale);
@@ -1644,6 +1645,7 @@ void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, fl
 		LERP_PP(Bloom6Size);
 		LERP_PP(BloomDirtMaskIntensity);
 		LERP_PP(BloomDirtMaskTint);
+		LERP_PP(BloomConvolutionIntensity);
 		LERP_PP(BloomConvolutionScatterDispersion);
 		LERP_PP(BloomConvolutionSize);
 		LERP_PP(BloomConvolutionCenterUV);

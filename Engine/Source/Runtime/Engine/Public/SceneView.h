@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Templates/SharedPointer.h"
 #include "ConvexVolume.h"
 #include "DebugViewModeHelpers.h"
 #include "DynamicRenderScaling.h"
@@ -31,6 +32,10 @@ class FVolumetricFogViewResources;
 class ISceneRenderer;
 class ISpatialUpscaler;
 struct FMinimalViewInfo;
+namespace UE::RenderViewportFeedback
+{
+	class FCollector;
+}
 
 namespace UE::Renderer::Private
 {
@@ -1754,6 +1759,9 @@ public:
 	TStaticArray<FLinearColor, 6> AdditionalSelectionOutlineColors;
 	/** True if any components are selected in isolation (independent of actor selection) */
 	bool bHasSelectedComponents;
+
+	/** In editor, this is used to feed rendering info back to the viewport. May be null. */
+	TSharedPtr<UE::RenderViewportFeedback::FCollector> ViewportFeedback;
 #endif
 
 	/**

@@ -120,6 +120,7 @@
 #include "ShaderCompiler.h"
 #include "Quantization.h"
 #include "MaterialCache/MaterialCacheTagProvider.h"
+#include "RenderViewportFeedback.h"
 
 /*-----------------------------------------------------------------------------
 	Globals
@@ -2758,7 +2759,7 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 			GEngine->LoadSMAATextures();
 		}
 
-		// Handle the FFT bloom kernel textire
+		// Handle the FFT bloom kernel texture
 		if (ViewInfo->FinalPostProcessSettings.BloomMethod == EBloomMethod::BM_FFT && ViewInfo->ViewState != nullptr)
 		{
 			UTexture2D* BloomConvolutionTexture = ViewInfo->FinalPostProcessSettings.BloomConvolutionTexture;
@@ -4984,6 +4985,13 @@ static void CleanupViewFamilies_RenderThread(FRHICommandListImmediate& RHICmdLis
 	{
 		for (FViewInfo& View : SceneRenderer->Views)
 		{
+#if WITH_EDITOR
+			if (View.ViewportFeedback)
+			{
+				View.ViewportFeedback->EndFrameRenderThread();
+			}
+#endif
+
 			// Copy relevant data from ViewInfo to ViewState->PrevFrameViewInfo
 			if (View.ViewState)
 			{

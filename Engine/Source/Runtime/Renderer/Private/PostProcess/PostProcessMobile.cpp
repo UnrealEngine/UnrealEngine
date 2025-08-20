@@ -1167,7 +1167,8 @@ FScreenPassTexture AddMobileSunMergePass(FRDGBuilder& GraphBuilder, const FViewI
 	SunColorVignetteIntensityParam.Z = MobileLightShaft.ColorApply.B;
 	SunColorVignetteIntensityParam.W = Settings.VignetteIntensity;
 
-	FLinearColor BloomColor = Settings.Bloom1Tint * Settings.BloomIntensity * 0.5;
+	const float BloomGaussianIntensity = Settings.BloomIntensity * Settings.BloomGaussianIntensity;
+	FLinearColor BloomColor = Settings.Bloom1Tint * BloomGaussianIntensity * 0.5;
 
 	FRHITexture* BloomDirtMaskTexture = GBlackTexture->TextureRHI;
 

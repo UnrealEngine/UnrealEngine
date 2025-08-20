@@ -42,6 +42,10 @@ class UTypedElementViewportInteraction;
 enum class EViewStatusForScreenPercentage;
 struct FGizmoState;
 struct FViewportClientNavigationHelper;
+namespace UE::RenderViewportFeedback
+{
+	class FReceiver;
+}
 
 /** Delegate called by FEditorViewportClient to check its visibility */
 DECLARE_DELEGATE_RetVal( bool, FViewportStateGetter );
@@ -1963,6 +1967,8 @@ public:
 
 	/** Whether view modifiers should be called and applied. */
 	bool bShouldApplyViewModifiers;
+
+	TSharedPtr<UE::RenderViewportFeedback::FReceiver, ESPMode::ThreadSafe> RenderViewportFeedback = nullptr;
 
 protected:
 	/** Editor mode tools provided to this instance. */

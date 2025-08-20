@@ -82,6 +82,7 @@
 #include "GPUSkinCache.h"
 #include "VT/VirtualTextureFeedbackResource.h"
 #include "VT/VirtualTextureVisualizationData.h"
+#include "RenderViewportFeedback.h"
 
 bool IsMobileEyeAdaptationEnabled(const FViewInfo& View);
 
@@ -725,8 +726,6 @@ void AddPostProcessingPasses(
 			View.FinalPostProcessSettings.LocalExposureShadowContrastCurve ||
 			!FMath::IsNearlyEqual(View.FinalPostProcessSettings.LocalExposureDetailStrength, 1.0f);
 
-		const bool bBloomEnabled = View.FinalPostProcessSettings.BloomIntensity > 0.0f && !bVisualizeTSR;
-
 		// Whether separate translucency is composed in TSR.
 		bool bComposeSeparateTranslucencyInTSR = PostDOFTranslucencyResources.IsValid() && TAAConfig == EMainTAAPassConfig::TSR && ComposeSeparateTranslucencyInTSR(View);
 
@@ -775,8 +774,19 @@ void AddPostProcessingPasses(
 
 		PassSequence.Finalize();
 
+		bool bFFTBloomEnabled = IsFFTBloomEnabled(View);
+#if WITH_EDITOR
+		if (View.ViewportFeedback)
+		{
+			View.ViewportFeedback->Data().BloomMethod = bFFTBloomEnabled ? EBloomMethod::BM_FFT : EBloomMethod::BM_SOG;
+		}
+#endif
+		const bool bBloomEnabled = !bVisualizeTSR
+			&& View.FinalPostProcessSettings.BloomIntensity > 0.0f
+			&& (bFFTBloomEnabled ? View.FinalPostProcessSettings.BloomConvolutionIntensity : View.FinalPostProcessSettings.BloomGaussianIntensity) > 0.0f;
+		bFFTBloomEnabled = bFFTBloomEnabled && bBloomEnabled;
+
 		const bool bLensFlareEnabled = bBloomEnabled && IsLensFlaresEnabled(View);
-		const bool bFFTBloomEnabled = bBloomEnabled && IsFFTBloomEnabled(View);
 
 		const bool bBasicEyeAdaptationEnabled = bEyeAdaptationEnabled && (AutoExposureMethod == EAutoExposureMethod::AEM_Basic);
 		const bool bLocalExposureBlurredLum = bLocalExposureEnabled && View.FinalPostProcessSettings.LocalExposureMethod == ELocalExposureMethod::Bilateral && View.FinalPostProcessSettings.LocalExposureBlurredLuminanceBlend > 0.0f;
@@ -2902,6 +2912,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 			};
 
 			const float BloomUpScale = 0.66f * 2.0f;
+			const float BloomGaussianIntensity = Settings.BloomIntensity * Settings.BloomGaussianIntensity;
 
 			const FLinearColor Tint[]{ Settings.Bloom1Tint, Settings.Bloom2Tint, Settings.Bloom3Tint, Settings.Bloom4Tint, Settings.Bloom5Tint, Settings.Bloom6Tint };
 
@@ -2911,8 +2922,8 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 				const int IndexB = NumDownsamplePasses - 1;
 				FVector4f TintA{ Tint[IndexA], 0.0f };
 				FVector4f TintB{ Tint[IndexB], 0.0f };
-				TintA *= Settings.BloomIntensity;
-				TintB *= Settings.BloomIntensity;
+				TintA *= BloomGaussianIntensity;
+				TintB *= BloomGaussianIntensity;
 
 				BloomUpOutputs = AddBloomUpPass(PostProcessDownsample_Bloom[IndexA], PostProcessDownsample_Bloom[IndexB], BloomUpScale, TintA, TintB);
 			}
@@ -2921,7 +2932,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 			{
 				// Upsample by 2
 				FVector4f TintA{ Tint[Index], 0.0f };
-				TintA *= Settings.BloomIntensity;
+				TintA *= BloomGaussianIntensity;
 				FVector4f TintB = FVector4f(1.0f, 1.0f, 1.0f, 0.0f);
 
 				BloomUpOutputs = AddBloomUpPass(PostProcessDownsample_Bloom[Index], BloomUpOutputs, BloomUpScale, TintA, TintB);
@@ -2930,7 +2941,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 			// Upsample by 2
 			{
 				FVector4f TintA = FVector4f(Settings.Bloom2Tint.R, Settings.Bloom2Tint.G, Settings.Bloom2Tint.B, 0.0f);
-				TintA *= Settings.BloomIntensity;
+				TintA *= BloomGaussianIntensity;
 				// Scaling Bloom2 by extra factor to match filter area difference between PC default and mobile.
 				TintA *= 0.5;
 				FVector4f TintB = FVector4f(1.0f, 1.0f, 1.0f, 0.0f);

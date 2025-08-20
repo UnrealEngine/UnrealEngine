@@ -235,8 +235,6 @@ bool IsFFTBloomEnabled(const FViewInfo& View)
 {
 	const bool bUseFFTBloom = View.FinalPostProcessSettings.BloomMethod == EBloomMethod::BM_FFT && View.ViewState != nullptr && DoesPlatformSupportFFTBloom(View.GetShaderPlatform());
 
-	static bool bWarnAboutOldMetalFFTOnce = false;
-
 	if (bUseFFTBloom)
 	{
 		return View.FFTBloomKernelTexture != nullptr;
@@ -873,8 +871,10 @@ FFFTBloomOutput AddFFTBloomPass(
 			FRDGBufferDesc::CreateStructuredDesc(sizeof(FLinearColor), /* NumElements = */ 1),
 			TEXT("Bloom.FFT.FFTMulitplyParameters"));
 
+		const float BloomIntensity = View.FinalPostProcessSettings.BloomIntensity * View.FinalPostProcessSettings.BloomConvolutionIntensity;
+
 		FBloomFinalizeApplyConstantsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FBloomFinalizeApplyConstantsCS::FParameters>();
-		PassParameters->ScatterDispersionIntensity = View.FinalPostProcessSettings.BloomConvolutionScatterDispersion * View.FinalPostProcessSettings.BloomIntensity;
+		PassParameters->ScatterDispersionIntensity = View.FinalPostProcessSettings.BloomConvolutionScatterDispersion * BloomIntensity;
 		PassParameters->KernelConstantsBuffer = GraphBuilder.CreateSRV(KernelConstantsBuffer);
 		PassParameters->SceneColorApplyOutput = GraphBuilder.CreateUAV(BloomOutput.SceneColorApplyParameters);
 		PassParameters->FFTMulitplyOutput = GraphBuilder.CreateUAV(FFTMulitplyParameters);

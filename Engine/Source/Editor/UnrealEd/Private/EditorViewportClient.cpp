@@ -89,6 +89,7 @@
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "ViewportInteractions/ViewportInteraction.h"
 #include "WorldPartition/WorldPartition.h"
+#include "RenderViewportFeedback.h"
 
 #define LOCTEXT_NAMESPACE "EditorViewportClient"
 
@@ -1580,6 +1581,11 @@ FSceneView* FEditorViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, c
 	}
 
 	View->EndFinalPostprocessSettings(ViewInitOptions);
+
+	if (RenderViewportFeedback && (StereoViewIndex == INDEX_NONE || StereoViewIndex == 0))
+	{
+		View->ViewportFeedback = RenderViewportFeedback->MakeCollector();
+	}
 
 	for (int ViewExt = 0; ViewExt < ViewFamily->ViewExtensions.Num(); ViewExt++)
 	{

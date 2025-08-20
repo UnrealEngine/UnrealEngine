@@ -11,6 +11,9 @@
 #include "DetailWidgetRow.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "LevelEditor.h"
+#include "SLevelViewport.h"
+#include "LevelEditorViewport.h"
 #include "Engine/BlendableInterface.h"
 #include "Factories/Factory.h"
 #include "Framework/Commands/UIAction.h"
@@ -57,6 +60,10 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Widgets/SToolTip.h"
+#include "Widgets/Images/SImage.h"
+#include "SWarningOrErrorBox.h"
+#include "RenderViewportFeedback.h"
 
 class IDetailPropertyRow;
 class SWidget;
@@ -117,12 +124,27 @@ struct FCategoryOrGroup
 	}
 };
 
+struct FAlert
+{
+	enum class EType
+	{
+		Warning,
+		Error
+	};
+
+	EType Type;
+	FText Text;
+	TAttribute<EVisibility> Visibility;
+};
 
 struct FPostProcessGroup
 {
 	FString RawGroupName;
 	FString DisplayName;
+	FString ParentPath;
 	FCategoryOrGroup RootCategory;
+	FCategoryOrGroup Detail;
+	TOptional<FAlert> Alert;
 	TArray<TSharedPtr<IPropertyHandle>> SimplePropertyHandles;
 	TArray<TSharedPtr<IPropertyHandle>> AdvancedPropertyHandles;
 
@@ -133,6 +155,7 @@ struct FPostProcessGroup
 
 	FPostProcessGroup()
 		: RootCategory()
+		, Detail()
 	{}
 };
 
@@ -252,16 +275,270 @@ private:
 	}
 };
 
-void FPostProcessSettingsCustomization::CustomizeChildren( TSharedRef<IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils )
+// See FDetailGroup::MakeNameWidget()
+static TSharedRef<SWidget> MakeNameWidget(FText LocalizedDisplayName, TOptional<FText> LocalizedToolTip)
+{
+	TSharedRef<STextBlock> TextBlock = 
+		SNew(STextBlock)
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+		.Text(LocalizedDisplayName);
+
+	if (LocalizedToolTip.IsSet() && !LocalizedToolTip->IsEmpty())
+	{
+		TextBlock->SetToolTipText(LocalizedToolTip.GetValue());
+	}
+
+	return
+		SNew(SButton)
+		.ButtonStyle(FAppStyle::Get(), "NoBorder")
+		.ContentPadding(FMargin(0, 2, 0, 2))
+		//.OnClicked(this, &FDetailGroup::OnNameClicked)
+		.ForegroundColor(FSlateColor::UseForeground())
+		.Content()
+		[
+			TextBlock
+		];
+};
+
+static bool GetRenderFeedbackForActiveViewport(FRenderViewportFeedback& OutValue)
+{
+	static FLevelEditorModule* LevelEditorModule = nullptr;
+	if (!LevelEditorModule && FModuleManager::Get().IsModuleLoaded("LevelEditor"))
+	{
+		LevelEditorModule = &FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
+	}
+
+	if (!LevelEditorModule)
+	{
+		return false;
+	}
+
+	const TSharedPtr<SLevelViewport> ActiveLevelViewport = LevelEditorModule->GetFirstActiveLevelViewport();
+	if (!ActiveLevelViewport)
+	{
+		return false;
+	}
+
+	FLevelEditorViewportClient& ViewportClient = ActiveLevelViewport->GetLevelViewportClient();
+	if (ViewportClient.RenderViewportFeedback)
+	{
+		OutValue = ViewportClient.RenderViewportFeedback->Data();
+		return true;
+	}
+	else
+	{
+		// Request data collection for next frame
+		ViewportClient.RenderViewportFeedback = MakeShared<UE::RenderViewportFeedback::FReceiver>();
+		return false;
+	}
+}
+
+static void CustomizeGroup(FPostProcessGroup& Owner, TSharedRef<IPropertyHandle>& StructPropertyHandle);
+
+static void MakeDetail(FPostProcessGroup& Elem, TMap<FString, FPostProcessGroup>& NameToGroupMap, TSharedRef<IPropertyHandle>& StructPropertyHandle)
+{
+	if (Elem.Detail.IsValid())
+	{
+		return;
+	}
+
+	FCategoryOrGroup* ParentDetail;
+	int _;
+	bool bIsRoot = !Elem.ParentPath.FindChar('|', _);
+	if (bIsRoot)
+	{
+		ParentDetail = &Elem.RootCategory;
+	}
+	else
+	{
+		ParentDetail = &NameToGroupMap.Find(Elem.ParentPath)->Detail;
+	}
+	Elem.Detail = ParentDetail->AddGroup(*Elem.RawGroupName, FText::FromString(Elem.DisplayName));
+	CustomizeGroup(Elem, StructPropertyHandle);
+}
+
+static FPostProcessGroup* FindOrCreateGroup(TMap<FString, FPostProcessGroup>& NameToGroupMap, FCategoryOrGroup* Root, FStringView GroupPath, TSharedRef<IPropertyHandle>& StructPropertyHandle)
+{
+	FPostProcessGroup* PPGroup = NameToGroupMap.Find(FString(GroupPath));
+
+	if (!PPGroup)
+	{
+		int32 LastSeperator;
+		bool bIsRoot = !GroupPath.FindLastChar('|', LastSeperator);
+		if (bIsRoot)
+		{
+			return nullptr;
+		}
+		else
+		{
+			PPGroup = &NameToGroupMap.Add(FString(GroupPath));
+		}
+	}
+
+	// Is this a new group?
+	if (!PPGroup->IsValid())
+	{
+		PPGroup->RootCategory = *Root;
+		PPGroup->RawGroupName = GroupPath;
+
+		int32 LastSeparatorIndex;
+		if (GroupPath.FindLastChar('|', LastSeparatorIndex))
+		{
+			PPGroup->ParentPath = GroupPath.Left(LastSeparatorIndex);
+			FPostProcessGroup* Parent = FindOrCreateGroup(NameToGroupMap, Root, PPGroup->ParentPath, StructPropertyHandle);
+			
+			// Parent is now certainly non-empty, so build its IDetailGroup that the child will go into
+			if (Parent)
+			{
+				MakeDetail(*Parent, NameToGroupMap, StructPropertyHandle);
+			}
+
+			PPGroup->DisplayName = GroupPath.RightChop(LastSeparatorIndex+1);
+		}
+		else
+		{
+			// Path is root
+			checkNoEntry();
+		}
+	}
+
+	return PPGroup;
+}
+
+static void CustomizeGroup(FPostProcessGroup& Group, TSharedRef<IPropertyHandle>& StructPropertyHandle)
+{
+	if (Group.RawGroupName == TEXT("Lens|Bloom|Gaussian"))
+	{
+		Group.Alert = FAlert {
+			.Type = FAlert::EType::Warning,
+			.Text = LOCTEXT("PostProcessBloomGaussianWarning", "Primary viewport currently shows convolution bloom"),
+			.Visibility = MakeAttributeLambda([=, CurVisibility = EVisibility::Collapsed]() mutable
+			{
+				// Show if Gaussian bloom is selected, but not currently used in the viewport.
+				// Visibility is updated only if we can access all the required data.
+				FRenderViewportFeedback RenderViewportFeedback;
+				if (GetRenderFeedbackForActiveViewport(RenderViewportFeedback))
+				{
+					FPostProcessSettings* PostProcessSettings;
+					if (StructPropertyHandle->GetValueData((void*&)PostProcessSettings) == FPropertyAccess::Success)
+					{
+						bool bBloomFFTSelected = PostProcessSettings->bOverride_BloomMethod && PostProcessSettings->BloomMethod == EBloomMethod::BM_FFT;
+						CurVisibility = 
+							bBloomFFTSelected && RenderViewportFeedback.BloomMethod == EBloomMethod::BM_SOG 
+							? EVisibility::Visible : EVisibility::Collapsed;
+					}
+				}
+
+				return CurVisibility;
+			})
+		};
+	}
+	else if (Group.RawGroupName == TEXT("Lens|Bloom|Convolution"))
+	{
+		Group.Alert = FAlert {
+			.Type = FAlert::EType::Warning,
+			.Text = LOCTEXT("PostProcessBloomConvolutionWarning", "Primary viewport currently shows Gaussian bloom"),
+			.Visibility = MakeAttributeLambda([=, CurVisibility = EVisibility::Collapsed]() mutable
+			{
+				// Show if convolution bloom is selected, but not currently used in the viewport.
+				// Visibility is updated only if we can access all the required data.
+				FRenderViewportFeedback RenderViewportFeedback;
+				if (GetRenderFeedbackForActiveViewport(RenderViewportFeedback))
+				{
+					FPostProcessSettings* PostProcessSettings;
+					if (StructPropertyHandle->GetValueData((void*&)PostProcessSettings) == FPropertyAccess::Success)
+					{
+						bool bBloomSOGSelected = PostProcessSettings->bOverride_BloomMethod && PostProcessSettings->BloomMethod == EBloomMethod::BM_SOG;
+						CurVisibility = 
+							bBloomSOGSelected && RenderViewportFeedback.BloomMethod == EBloomMethod::BM_FFT 
+							? EVisibility::Visible : EVisibility::Collapsed;
+					}
+				}
+
+				return CurVisibility;
+			})
+		};
+	}
+}
+
+// Return false to hide the property
+static bool CustomizeProperty(TSharedPtr<IPropertyHandle>& PropertyHandle, FProperty* Property, const FName& CategoryFName, TSharedRef<IPropertyHandle>& StructHandle, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
+{
+	static const FName ExposureCategory("Lens|Exposure");
+	static const FName TranslucencyCategory("Rendering Features|Translucency");
+
+	if (CategoryFName == ExposureCategory)
+	{
+		static const auto VarDefaultAutoExposureExtendDefaultLuminanceRange = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange"));
+		const bool bExtendedLuminanceRange = VarDefaultAutoExposureExtendDefaultLuminanceRange->GetValueOnGameThread() == 1;
+
+		if (bExtendedLuminanceRange)
+		{
+			if (Property->GetName() == GET_MEMBER_NAME_CHECKED(FPostProcessSettings, AutoExposureMinBrightness))
+			{
+				Property->SetMetaData(TEXT("DisplayName"), TEXT("Min EV100"));
+			}
+			else if (Property->GetName() == GET_MEMBER_NAME_CHECKED(FPostProcessSettings, AutoExposureMaxBrightness))
+			{
+				Property->SetMetaData(TEXT("DisplayName"), TEXT("Max EV100"));
+			}
+			else if (Property->GetName() == GET_MEMBER_NAME_CHECKED(FPostProcessSettings, HistogramLogMin))
+			{
+				Property->SetMetaData(TEXT("DisplayName"), TEXT("Histogram Min EV100"));
+			}
+			else if (Property->GetName() == GET_MEMBER_NAME_CHECKED(FPostProcessSettings, HistogramLogMax))
+			{
+				Property->SetMetaData(TEXT("DisplayName"), TEXT("Histogram Max EV100"));
+			}
+		}
+	}
+	// Special handling for the ray tracing translucency section, which needs to show or hide specific properties based on the translucency type
+	else if (CategoryFName == TranslucencyCategory)
+	{
+		TSharedPtr<IPropertyHandle> TranslucencyTypeHandle = StructHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FPostProcessSettings, TranslucencyType));
+		if (PropertyHandle->GetProperty()->GetFName() != TranslucencyTypeHandle->GetProperty()->GetName())
+		{
+			// Based on the translucency type property value, hide any properties that don't match the current translucency type
+			uint8 TranslucencyType = 0;
+			TranslucencyTypeHandle->GetValue(TranslucencyType);
+
+			const FString& TranslucencyTypeMetaData = PropertyHandle->GetMetaData(TEXT("TranslucencyType"));
+			const FString& TranslucencyTypeName = StaticEnum<ETranslucencyType>()->GetNameStringByValue(TranslucencyType);
+			if (!TranslucencyTypeMetaData.Equals(TranslucencyTypeName, ESearchCase::IgnoreCase))
+			{
+				PropertyHandle->MarkHiddenByCustomization();
+				return false;
+			}
+		}
+		else
+		{
+			// Add a property changed event on the translucency type property to refresh the details panel so that the necessary properties
+			// are made visible or hidden, as well as notifying the user if the project settings don't have hardware ray tracing enabled,
+			// which is required for ray traced translucency
+			PropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([StructHandle, &StructCustomizationUtils]()
+			{
+				TSharedPtr<IPropertyHandle> TranslucencyTypeHandle = StructHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FPostProcessSettings, TranslucencyType));
+								
+				uint8 TranslucencyType = 0;
+				TranslucencyTypeHandle->GetValue(TranslucencyType);
+
+				if (static_cast<ETranslucencyType>(TranslucencyType) == ETranslucencyType::RayTraced)
+				{
+					FPostProcessRayTracingDisabledWarning::DisplayRayTracingDisabledWarning();
+				}
+								
+				StructCustomizationUtils.GetPropertyUtilities()->ForceRefresh();
+			}));
+		}
+	}
+
+	return true;
+}
+
+void FPostProcessSettingsCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
 {
 	uint32 NumChildren = 0;
 	FPropertyAccess::Result Result = StructPropertyHandle->GetNumChildren(NumChildren);
-
-	FProperty* Prop = StructPropertyHandle->GetProperty();
-	FStructProperty* StructProp = CastField<FStructProperty>(Prop);
-
-	// a category with this name should be one level higher, should be "PostProcessSettings"
-	FName ClassName = StructProp->Struct->GetFName();
 
 	// Create new categories in the parent layout rather than adding all post process settings to one category
 	IDetailLayoutBuilder& LayoutBuilder = StructBuilder.GetParentCategory().GetParentLayout();
@@ -269,60 +546,34 @@ void FPostProcessSettingsCustomization::CustomizeChildren( TSharedRef<IPropertyH
 	TMap<FString, FCategoryOrGroup> NameToCategoryBuilderMap;
 	TMap<FString, FPostProcessGroup> NameToGroupMap;
 
-	static const auto VarDefaultAutoExposureExtendDefaultLuminanceRange = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange"));
-	const bool bExtendedLuminanceRange = VarDefaultAutoExposureExtendDefaultLuminanceRange->GetValueOnGameThread() == 1;
-	static const FName ExposureCategory("Lens|Exposure");
-	static const FName TranslucencyCategory("Rendering Features|Translucency");
+	TArray<FString> CategoryAndGroups;
 
 	bool bShowPostProcessCategories = StructPropertyHandle->HasMetaData(ShowPostProcessCategoriesName);
 
-	if(Result == FPropertyAccess::Success && NumChildren > 0)
+	if (Result == FPropertyAccess::Success && NumChildren > 0)
 	{
-		for( uint32 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex )
+		for (uint32 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex)
 		{
-			TSharedPtr<IPropertyHandle> ChildHandle = StructPropertyHandle->GetChildHandle( ChildIndex );
+			TSharedPtr<IPropertyHandle> ChildHandle = StructPropertyHandle->GetChildHandle(ChildIndex);
 
-			if( ChildHandle.IsValid() && ChildHandle->GetProperty() )
+			if (ChildHandle.IsValid() && ChildHandle->GetProperty())
 			{
 				FProperty* Property = ChildHandle->GetProperty();
 
 				FName CategoryFName = FObjectEditorUtils::GetCategoryFName(Property);
-					
-				if (CategoryFName == ExposureCategory && bExtendedLuminanceRange)
-				{
-					if (Property->GetName() == TEXT("AutoExposureMinBrightness"))
-					{
-						Property->SetMetaData(TEXT("DisplayName"), TEXT("Min EV100"));
-					}
-					else if (Property->GetName() == TEXT("AutoExposureMaxBrightness"))
-					{
-						Property->SetMetaData(TEXT("DisplayName"), TEXT("Max EV100"));
-					}
-					else if (Property->GetName() == TEXT("HistogramLogMin"))
-					{
-						Property->SetMetaData(TEXT("DisplayName"), TEXT("Histogram Min EV100"));
-					}
-					else if (Property->GetName() == TEXT("HistogramLogMax"))
-					{
-						Property->SetMetaData(TEXT("DisplayName"), TEXT("Histogram Max EV100"));
-					}
-				}
-				
-				
 				FString RawCategoryName = CategoryFName.ToString();
 
-				TArray<FString> CategoryAndGroups;
+				CategoryAndGroups.Reset();
 				RawCategoryName.ParseIntoArray(CategoryAndGroups, TEXT("|"), 1);
 
 				FString RootCategoryName = CategoryAndGroups.Num() > 0 ? CategoryAndGroups[0] : RawCategoryName;
 
-
 				FCategoryOrGroup* Category = NameToCategoryBuilderMap.Find(RootCategoryName);
-				if(!Category)
+				if (!Category)
 				{
-					if(bShowPostProcessCategories)
+					if (bShowPostProcessCategories)
 					{
-					IDetailCategoryBuilder& NewCategory = LayoutBuilder.EditCategory(*RootCategoryName, FText::GetEmpty(), ECategoryPriority::TypeSpecific);
+						IDetailCategoryBuilder& NewCategory = LayoutBuilder.EditCategory(*RootCategoryName, FText::GetEmpty(), ECategoryPriority::TypeSpecific);
 						Category = &NameToCategoryBuilderMap.Emplace(RootCategoryName, NewCategory);
 					}
 					else
@@ -332,85 +583,71 @@ void FPostProcessSettingsCustomization::CustomizeChildren( TSharedRef<IPropertyH
 					}
 				}
 
-				if(CategoryAndGroups.Num() > 1)
+				bool bVisible = CustomizeProperty(ChildHandle, Property, CategoryFName, StructPropertyHandle, StructCustomizationUtils);
+				if (!bVisible)
 				{
-					// Only handling one group for now
-					// There are sub groups so add them now
-					FPostProcessGroup& PPGroup = NameToGroupMap.FindOrAdd(RawCategoryName);
-					
-					// Is this a new group? It wont be valid if it is
-					if(!PPGroup.IsValid())
-					{
-						PPGroup.RootCategory = *Category;
-						PPGroup.RawGroupName = RawCategoryName;
-						PPGroup.DisplayName = CategoryAndGroups[1].TrimStartAndEnd();
-					}
-	
-					// Special handling for the ray tracing translucency section, which needs to show or hide specific properties based on the translucy type
-					if (RawCategoryName == TranslucencyCategory)
-					{
-						TSharedPtr<IPropertyHandle> TranslucencyTypeHandle = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FPostProcessSettings, TranslucencyType));
-						if (ChildHandle->GetProperty()->GetFName() != TranslucencyTypeHandle->GetProperty()->GetName())
-						{
-							// Based on the translucency type property value, hide any properties that don't match the current translucency type
-							uint8 TranslucencyType = 0;
-							TranslucencyTypeHandle->GetValue(TranslucencyType);
+					continue;
+				}
 
-							const FString& TranslucencyTypeMetaData = ChildHandle->GetMetaData(TEXT("TranslucencyType"));
-							const FString& TranslucencyTypeName = StaticEnum<ETranslucencyType>()->GetNameStringByValue(TranslucencyType);
-							if (!TranslucencyTypeMetaData.Equals(TranslucencyTypeName, ESearchCase::IgnoreCase))
-							{
-								ChildHandle->MarkHiddenByCustomization();
-								continue;
-							}
-						}
-						else
-						{
-							// Add a property changed event on the translucency type property to refresh the details panel so that the necessary properties
-							// are made visible or hidden, as well as notifying the user if the project settings don't have hardware ray tracing enabled,
-							// which is required for ray traced translucency
-							ChildHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([StructPropertyHandle, &StructCustomizationUtils]()
-							{
-								TSharedPtr<IPropertyHandle> TranslucencyTypeHandle = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FPostProcessSettings, TranslucencyType));
-								
-								uint8 TranslucencyType = 0;
-								TranslucencyTypeHandle->GetValue(TranslucencyType);
-
-								if (static_cast<ETranslucencyType>(TranslucencyType) == ETranslucencyType::RayTraced)
-								{
-									FPostProcessRayTracingDisabledWarning::DisplayRayTracingDisabledWarning();
-								}
-								
-								StructCustomizationUtils.GetPropertyUtilities()->ForceRefresh();
-							}));
-						}
-					}
+				if (CategoryAndGroups.Num() > 1)
+				{
+					FPostProcessGroup* PPGroup = FindOrCreateGroup(NameToGroupMap, Category, RawCategoryName, StructPropertyHandle);
+					check(PPGroup);
 					
 					bool bIsSimple = !ChildHandle->GetProperty()->HasAnyPropertyFlags(CPF_AdvancedDisplay);
-					if(bIsSimple)
+					if (bIsSimple)
 					{
-						PPGroup.SimplePropertyHandles.Add(ChildHandle);
+						PPGroup->SimplePropertyHandles.Add(ChildHandle);
 					}
 					else
 					{
-						PPGroup.AdvancedPropertyHandles.Add(ChildHandle);
+						PPGroup->AdvancedPropertyHandles.Add(ChildHandle);
 					}
 				}
 				else
 				{
 					Category->AddProperty(ChildHandle.ToSharedRef());
 				}
-
 			}
 		}
 
-		for(auto& NameAndGroup : NameToGroupMap)
+		for (auto& NameAndGroup : NameToGroupMap)
 		{
 			FPostProcessGroup& PPGroup = NameAndGroup.Value;
 
-			if(PPGroup.SimplePropertyHandles.Num() > 0 || PPGroup.AdvancedPropertyHandles.Num() > 0 )
+			if (PPGroup.SimplePropertyHandles.Num() > 0 || PPGroup.AdvancedPropertyHandles.Num() > 0)
 			{
-				IDetailGroup& SimpleGroup = PPGroup.RootCategory.AddGroup(*PPGroup.RawGroupName, FText::FromString(PPGroup.DisplayName));
+				MakeDetail(PPGroup, NameToGroupMap, StructPropertyHandle);
+				IDetailGroup& SimpleGroup = *PPGroup.Detail.Group;
+
+				if (PPGroup.Alert.IsSet())
+				{
+					FDetailWidgetRow Header = SimpleGroup.HeaderRow()
+					.NameContent()
+					[
+						MakeNameWidget(FText::FromString(PPGroup.DisplayName), {})
+					]
+					.ExtensionContent()
+					[
+						SNew(SBorder)
+						.Visibility(PPGroup.Alert->Visibility)
+						.ToolTip(
+							SNew(SToolTip)
+							.Text(PPGroup.Alert->Text)
+						)
+						.Padding(3, 3, 3, 3)
+						.BorderBackgroundColor(FColor::Transparent)
+						[
+							SNew(SImage)
+							.DesiredSizeOverride(FVector2D(16,16))
+							.Image_Lambda([Type=PPGroup.Alert->Type]()
+							{ 
+								return (Type == FAlert::EType::Warning) ? FAppStyle::Get().GetBrush("Icons.WarningWithColor") : FAppStyle::Get().GetBrush("Icons.ErrorWithColor"); 
+							})
+							.ColorAndOpacity(FSlateColor::UseForeground())
+						]
+					];
+				}
 
 				static const FString ColorGradingName = TEXT("Color Grading");
 
@@ -420,16 +657,16 @@ void FPostProcessSettingsCustomization::CustomizeChildren( TSharedRef<IPropertyH
 					SimpleGroup.EnableReset(true);
 				}
 
-				for(auto& SimpleProperty : PPGroup.SimplePropertyHandles)
+				for (auto& SimpleProperty : PPGroup.SimplePropertyHandles)
 				{
 					SimpleGroup.AddPropertyRow(SimpleProperty.ToSharedRef());
 				}
 
-				if(PPGroup.AdvancedPropertyHandles.Num() > 0)
+				if (PPGroup.AdvancedPropertyHandles.Num() > 0)
 				{
 					IDetailGroup& AdvancedGroup = SimpleGroup.AddGroup(*(PPGroup.RawGroupName+TEXT("Advanced")), LOCTEXT("PostProcessAdvancedGroup", "Advanced"));
 					
-					for(auto& AdvancedProperty : PPGroup.AdvancedPropertyHandles)
+					for (auto& AdvancedProperty : PPGroup.AdvancedPropertyHandles)
 					{
 						AdvancedGroup.AddPropertyRow(AdvancedProperty.ToSharedRef());
 					}
@@ -439,10 +676,10 @@ void FPostProcessSettingsCustomization::CustomizeChildren( TSharedRef<IPropertyH
 	}
 }
 
-void FPostProcessSettingsCustomization::CustomizeHeader( TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils )
+void FPostProcessSettingsCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
 {
 	bool bShowHeader = !StructPropertyHandle->HasMetaData(ShowPostProcessCategoriesName) && !StructPropertyHandle->HasMetaData(ShowOnlyInnerPropertiesName);
-	if(bShowHeader)
+	if (bShowHeader)
 	{
 		HeaderRow.NameContent()
 		[
@@ -466,7 +703,7 @@ void FWeightedBlendableCustomization::AddDirectAsset(TSharedRef<IPropertyHandle>
 
 		TArray<FString> Values;
 
-		for(TArray<UObject*>::TConstIterator It = Objects.CreateConstIterator(); It; It++)
+		for (TArray<UObject*>::TConstIterator It = Objects.CreateConstIterator(); It; It++)
 		{
 			UObject* Obj = *It;
 
@@ -523,9 +760,9 @@ TSharedRef<SWidget> FWeightedBlendableCustomization::GenerateContentWidget(TShar
 
 	FMenuBuilder MenuBuilder(true, NULL);
 	{
-		for(TObjectIterator<UClass> It; It; ++It)
+		for (TObjectIterator<UClass> It; It; ++It)
 		{
-			if( It->IsChildOf(UFactory::StaticClass()))
+			if (It->IsChildOf(UFactory::StaticClass()))
 			{
 				UFactory* Factory = It->GetDefaultObject<UFactory>();
 
@@ -533,13 +770,13 @@ TSharedRef<SWidget> FWeightedBlendableCustomization::GenerateContentWidget(TShar
 
 				UClass* SupportedClass = Factory->GetSupportedClass();
 
-				if(SupportedClass)
+				if (SupportedClass)
 				{
-					if(SupportedClass->ImplementsInterface(UBlendableInterface::StaticClass()))
+					if (SupportedClass->ImplementsInterface(UBlendableInterface::StaticClass()))
 					{
 						// At the moment we know about 3 Blendables: Material, UMaterialInstanceConstant, LightPropagationVolumeBlendable
 						// The materials are not that useful to have here (hard to reference) so we suppress them here
-						if(!(
+						if (!(
 							SupportedClass == UMaterial::StaticClass() ||
 							SupportedClass == UMaterialInstanceConstant::StaticClass()
 							))
@@ -558,7 +795,7 @@ TSharedRef<SWidget> FWeightedBlendableCustomization::GenerateContentWidget(TShar
 			}
 		}
 
-		if(bSeparatorIsNeeded)
+		if (bSeparatorIsNeeded)
 		{
 			MenuBuilder.AddMenuSeparator();
 		}
@@ -613,7 +850,7 @@ int32 FWeightedBlendableCustomization::ComputeSwitcherIndex(TSharedRef<IProperty
 	Weight->GetValue(WeightValue);
 	Value->GetValue(RefObject);
 
-	if(RefObject)
+	if (RefObject)
 	{
 		UPackage* PropPackage = RefObject->GetOutermost();
 
@@ -625,12 +862,12 @@ int32 FWeightedBlendableCustomization::ComputeSwitcherIndex(TSharedRef<IProperty
 	}
 }
 
-void FWeightedBlendableCustomization::CustomizeChildren( TSharedRef<class IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils )
+void FWeightedBlendableCustomization::CustomizeChildren(TSharedRef<class IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
 {
 	// we don't have children but this is a pure virtual so we need to override
 }
 
-void FWeightedBlendableCustomization::CustomizeHeader( TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils )
+void FWeightedBlendableCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
 {
 	TSharedPtr<IPropertyHandle> SharedWeightProp;
 	{
