@@ -853,6 +853,8 @@ public:
 	inline bool IsSkinnedMesh() const { return bSkinnedMesh; }
 	inline bool IsFirstPerson() const { return bIsFirstPerson; }
 	inline bool IsFirstPersonWorldSpaceRepresentation() const { return bIsFirstPersonWorldSpaceRepresentation; }
+	inline bool IsOwnerNoSee() const { return bOwnerNoSee; }
+	inline bool IsOnlyOwnerSee() const { return bOnlyOwnerSee; }
 
 	inline FRHIUniformBuffer* GetUniformBuffer() const
 	{

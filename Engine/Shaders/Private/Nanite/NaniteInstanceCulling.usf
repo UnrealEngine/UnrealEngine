@@ -381,6 +381,20 @@ void InstanceCull(
 			uint ViewId = ViewDrawGroup.FirstView + ViewIndex;
 
 			FNaniteView NaniteView = GetNaniteView(ViewId);
+
+			// Check if the primitive is hidden in this view due to bOwnerNoSee or bOnlyOwnerSee
+			const uint NumOwnerShipPrimsPerView = Scene.NaniteOwnershipVisibility.PrimitivesPerView;
+			BRANCH
+			if (NumOwnerShipPrimsPerView > 0 && NaniteView.SceneRendererPrimaryViewId >= 0)
+			{
+				const uint HiddenPrimitivesIdx = Scene.NaniteOwnershipVisibility.PrimitivesPerView * NaniteView.SceneRendererPrimaryViewId + InstanceData.PrimitiveId;
+				BRANCH
+				if ((Scene.NaniteOwnershipVisibility.HiddenPrimitives[HiddenPrimitivesIdx >> 5u] & BitFieldMaskU32(1u, HiddenPrimitivesIdx & 31u)) != 0u)
+				{
+					continue;
+				}
+			}
+
 			FInstanceDynamicData DynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData, true);
 
 			const bool bLightingChannelMismatch = NaniteView.bUseLightingChannelMask && ((NaniteView.LightingChannelMask & PrimLightingChannelMask) == 0u);
