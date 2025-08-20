@@ -1115,7 +1115,7 @@ void UPCGSettings::InitializeOverriddenSettingsPropertyBag()
 	for (TFieldIterator<FProperty> It(SettingsClass); It; ++It)
 	{
 		// Only include properties declared in classes *after* the abstract base class UPCGSettings (almost all properties in UPCGSettings are not interesting for override).
-		// @todo_pcg: We should probably whitelist some UPCGSettings properties (e.g. Seed).
+		// @todo_pcg: We should probably allow some UPCGSettings properties (e.g. Seed).
 		if (It->GetOwnerClass()->IsChildOf(BaseClass) && It->GetOwnerClass() != BaseClass)
 		{
 			Descriptors.Emplace(It->GetFName(), *It);

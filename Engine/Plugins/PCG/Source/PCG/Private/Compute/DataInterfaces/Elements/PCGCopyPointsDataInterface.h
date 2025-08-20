@@ -44,7 +44,7 @@ public:
 	//~ End UComputeDataProvider Interface
 
 public:
-	/** This property bag instance is owned by the KernelParamsCache, so we are not responsible for its lifetime. */
+	/** The kernel params are owned by the KernelParamsCache, so we are not responsible for its lifetime. */
 	const FPCGKernelParams* KernelParams = nullptr;
 
 	TArray<FUintVector2> SourceAndTargetDataIndices;
