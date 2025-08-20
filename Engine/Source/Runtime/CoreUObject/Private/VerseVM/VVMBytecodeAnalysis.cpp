@@ -480,12 +480,11 @@ bool MaySuspend(FOp& Op)
 }
 
 // Note, the `FBasicBlock`s passed to `F` represent successors prior to
-// `BytecodeOffset`'s corresponding `FOp`, as opposed to
-// `FBasicBlock::Successors`, which represent the succesors after evaluating
-// all bytecode of the block.  The transfer function at `BytecodeOffset` should
-// not yet be applied to the fact joined with the argument `FBasicBlock`'s fact
-// for forward analyses, but should be applied beforehand for backward
-// analyses.
+// `Op`, as opposed to `FBasicBlock::Successors`, which represent the succesors
+// after evaluating all bytecode of the block.  The transfer function at `Op`
+// should not yet be applied to the fact joined with the argument
+// `FBasicBlock`'s fact for forward analyses, but should be applied beforehand
+// for backward analyses.
 template <typename FunctionType>
 static void ForEachImplicitSuccessor(VProcedure& Procedure, FCFG& CFG, FOp& Op, FunctionType F)
 {
