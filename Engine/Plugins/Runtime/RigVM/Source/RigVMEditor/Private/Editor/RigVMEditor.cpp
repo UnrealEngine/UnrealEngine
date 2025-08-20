@@ -3651,13 +3651,31 @@ void FRigVMEditorBase::HandleVariableDroppedFromBlueprint(UObject* InSubject, FP
 	);
 }
 
-void FRigVMEditorBase::OnGraphNodeClicked(URigVMEdGraphNode* InNode)
+void FRigVMEditorBase::OnGraphNodeClicked(URigVMEdGraphNode* InNode, const FGeometry& InNodeGeometry, const FPointerEvent& InMouseEvent)
 {
 	if (InNode)
 	{
 		if (InNode->IsSelectedInEditor())
 		{
 			SetDetailViewForGraph(InNode->GetModel());
+		}
+
+		if (InMouseEvent.IsMouseButtonDown(EKeys::MiddleMouseButton))
+		{
+			if (URigVMController* Controller = GetFocusedController())
+			{
+				const bool ClearSelection = !InMouseEvent.GetModifierKeys().IsShiftDown();
+				const bool SelectSourceNodes = !InMouseEvent.GetModifierKeys().IsControlDown();
+				const bool SelectIsland = InMouseEvent.GetModifierKeys().IsAltDown();
+				if (SelectIsland)
+				{
+					Controller->SelectNodeIslands({InNode->GetModelNodeName()}, ClearSelection);
+				}
+				else
+				{
+					Controller->SelectLinkedNodes({InNode->GetModelNodeName()}, SelectSourceNodes, ClearSelection, true);
+				}
+			}
 		}
 	}
 }

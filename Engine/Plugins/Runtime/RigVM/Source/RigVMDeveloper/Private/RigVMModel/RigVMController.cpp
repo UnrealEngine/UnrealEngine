@@ -7663,6 +7663,172 @@ bool URigVMController::SetNodeSelection(const TArray<FName>& InNodeNames, bool b
 	return bSelectionChanged;
 }
 
+bool URigVMController::SelectLinkedNodes(const TArray<FName>& InNodeNames, bool bSelectSourceNodes, bool bClearSelection, bool bSetupUndoRedo,
+	bool bPrintPythonCommand)
+{
+	if (!IsValidGraph())
+	{
+		return false;
+	}
+
+	if (!bIsTransacting && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	URigVMGraph* Graph = GetGraph();
+	check(Graph);
+
+	TArray<FName> NewSelection;
+	for(const FName& NodeName : InNodeNames)
+	{
+		NewSelection.AddUnique(NodeName);
+	} 
+	
+	for (int32 Index = 0; Index < NewSelection.Num(); Index++)
+	{
+		const URigVMNode* Node = Graph->FindNodeByName(NewSelection[Index]);
+		if (!Node)
+		{
+			continue;
+		}
+
+		const bool bIsLinkedNode = !InNodeNames.Contains(Node->GetFName());
+		if (bSelectSourceNodes || bIsLinkedNode)
+		{
+			const bool bSkipMutableNodes = bIsLinkedNode && !bSelectSourceNodes;
+			const TArray<URigVMNode*> LinkedNodes = Node->GetLinkedSourceNodes();
+			for (const URigVMNode* LinkedNode : LinkedNodes)
+			{
+				if(bSkipMutableNodes && LinkedNode->IsMutable())
+				{
+					continue;
+				}
+				NewSelection.AddUnique(LinkedNode->GetFName());
+			}
+		}
+		if (!bSelectSourceNodes)
+		{
+			const TArray<URigVMNode*> LinkedNodes = Node->GetLinkedTargetNodes();
+			for (const URigVMNode* LinkedNode : LinkedNodes)
+			{
+				NewSelection.AddUnique(LinkedNode->GetFName());
+			}
+		}
+	}
+
+	if(!bClearSelection)
+	{
+		const TArray<FName> PreviousSelection = Graph->GetSelectNodes();	
+		for(const FName& NodeName : PreviousSelection)
+		{
+			NewSelection.AddUnique(NodeName);
+		} 
+	}
+
+	const bool bSelectionChanged = SetNodeSelection(NewSelection, bSetupUndoRedo, false);
+
+	if (bPrintPythonCommand)
+	{
+		FString ArrayStr = TEXT("[");
+		for (auto It = InNodeNames.CreateConstIterator(); It; ++It)
+		{
+			ArrayStr += TEXT("'") + GetSchema()->GetSanitizedNodeName(It->ToString()) + TEXT("'");
+			if (It.GetIndex() < InNodeNames.Num() - 1)
+			{
+				ArrayStr += TEXT(", ");
+			}
+		}
+		ArrayStr += TEXT("]");
+
+		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
+
+		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()), 
+							FString::Printf(TEXT("blueprint.get_controller_by_name('%s').select_linked_nodes(%s, %s, %s)"),
+											*GraphName,
+											*ArrayStr,
+											(bSelectSourceNodes) ? TEXT("True") : TEXT("False"),
+											(bClearSelection) ? TEXT("True") : TEXT("False")));
+	}
+
+	return bSelectionChanged;
+}
+
+bool URigVMController::SelectNodeIslands(const TArray<FName>& InNodeNames, bool bClearSelection, bool bSetupUndoRedo, bool bPrintPythonCommand)
+{
+	if (!IsValidGraph())
+	{
+		return false;
+	}
+
+	if (!bIsTransacting && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	URigVMGraph* Graph = GetGraph();
+	check(Graph);
+
+	TArray<FName> NewSelection;
+	for(const FName& NodeName : InNodeNames)
+	{
+		NewSelection.AddUnique(NodeName);
+	} 
+	
+	if(!bClearSelection)
+	{
+		const TArray<FName> PreviousSelection = Graph->GetSelectNodes();	
+		for(const FName& NodeName : PreviousSelection)
+		{
+			NewSelection.AddUnique(NodeName);
+		} 
+	}
+
+	for (int32 Index = 0; Index < NewSelection.Num(); Index++)
+	{
+		const URigVMNode* Node = Graph->FindNodeByName(NewSelection[Index]);
+		if (!Node)
+		{
+			continue;
+		}
+		
+		TArray<URigVMNode*> LinkedNodes;
+		LinkedNodes.Append(Node->GetLinkedSourceNodes());
+		LinkedNodes.Append(Node->GetLinkedTargetNodes());
+		
+		for (const URigVMNode* LinkedNode : LinkedNodes)
+		{
+			NewSelection.AddUnique(LinkedNode->GetFName());
+		}
+	}
+
+	const bool bSelectionChanged = SetNodeSelection(NewSelection, bSetupUndoRedo, false);
+
+	if (bPrintPythonCommand)
+	{
+		FString ArrayStr = TEXT("[");
+		for (auto It = InNodeNames.CreateConstIterator(); It; ++It)
+		{
+			ArrayStr += TEXT("'") + GetSchema()->GetSanitizedNodeName(It->ToString()) + TEXT("'");
+			if (It.GetIndex() < InNodeNames.Num() - 1)
+			{
+				ArrayStr += TEXT(", ");
+			}
+		}
+		ArrayStr += TEXT("]");
+
+		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
+
+		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()), 
+							FString::Printf(TEXT("blueprint.get_controller_by_name('%s').select_node_islands(%s, %s)"),
+											*GraphName,
+											*ArrayStr,
+											(bClearSelection) ? TEXT("True") : TEXT("False")));
+	}
+
+	return bSelectionChanged;
+}
+
 bool URigVMController::SetNodePosition(URigVMNode* InNode, const FVector2D& InPosition, bool bSetupUndoRedo, bool bMergeUndoAction, bool bPrintPythonCommand)
 {
 	if (!bIsTransacting && !IsGraphEditable())

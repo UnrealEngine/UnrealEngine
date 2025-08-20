@@ -998,7 +998,7 @@ FReply SRigVMGraphNode::OnMouseButtonDown(const FGeometry& MyGeometry, const FPo
 	{
 		if (URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(RigNode->GetGraph()))
 		{
-			RigGraph->OnGraphNodeClicked.Broadcast(RigNode);
+			RigGraph->OnGraphNodeClicked.Broadcast(RigNode, MyGeometry, MouseEvent);
 		}
 	}
 

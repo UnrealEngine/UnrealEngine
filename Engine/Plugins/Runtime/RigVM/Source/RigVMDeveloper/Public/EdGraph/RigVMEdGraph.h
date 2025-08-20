@@ -8,6 +8,7 @@
 #include "RigVMModel/RigVMGraph.h"
 #include "RigVMCore/RigVM.h"
 #include "RigVMModel/RigVMClient.h"
+#include "Input/Events.h"
 #include "RigVMEdGraph.generated.h"
 
 #define UE_API RIGVMDEVELOPER_API
@@ -129,7 +130,7 @@ private:
 	FRigVMStringTag Tag;
 };
 
-DECLARE_MULTICAST_DELEGATE_OneParam(FRigVMEdGraphNodeClicked, URigVMEdGraphNode*);
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FRigVMEdGraphNodeClicked, URigVMEdGraphNode*, const FGeometry&, const FPointerEvent&);
 
 UCLASS(MinimalAPI)
 class URigVMEdGraph : public UEdGraph, public IRigVMEditorSideObject

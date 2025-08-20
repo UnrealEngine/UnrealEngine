@@ -728,6 +728,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMController)
 	UE_API bool SetNodeSelection(const TArray<FName>& InNodeNames, bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
 
+	// Selects the linked nodes given the input node names
+	UFUNCTION(BlueprintCallable, Category = RigVMController)
+	UE_API bool SelectLinkedNodes(const TArray<FName>& InNodeNames, bool bSelectSourceNodes, bool bClearSelection, bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
+
+	// Selects the node islands given the input node names
+	UFUNCTION(BlueprintCallable, Category = RigVMController)
+	UE_API bool SelectNodeIslands(const TArray<FName>& InNodeNames, bool bClearSelection, bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
+
 	// Sets the position of a node in the graph.
 	// This causes a NodePositionChanged modified event.
 	UFUNCTION(BlueprintCallable, Category = RigVMController)
