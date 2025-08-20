@@ -4493,11 +4493,19 @@ void FActiveGameplayEffectsContainer::AddActiveGameplayEffectGrantedTagsAndModif
 
 
 	// Update our owner with the tags this GameplayEffect grants them
-	Owner->UpdateTagMap(Effect.Spec.Def->GetGrantedTags(), 1, ShouldUseMinimalReplication() ? EGameplayTagReplicationState::TagOnly : EGameplayTagReplicationState::None);
-	Owner->UpdateTagMap(Effect.Spec.DynamicGrantedTags, 1, ShouldUseMinimalReplication() ? EGameplayTagReplicationState::TagOnly : EGameplayTagReplicationState::None);
+	Owner->UpdateTagMap(Effect.Spec.Def->GetGrantedTags(), 1);
+	Owner->UpdateTagMap(Effect.Spec.DynamicGrantedTags, 1);
 
 	// Update our owner with the blocked ability tags this GameplayEffect adds to them
 	Owner->BlockAbilitiesWithTags(Effect.Spec.Def->GetBlockedAbilityTags());
+
+
+	// Update minimal replication if needed.
+	if (ShouldUseMinimalReplication())
+	{
+		Owner->AddMinimalReplicationGameplayTags(Effect.Spec.Def->GetGrantedTags());
+		Owner->AddMinimalReplicationGameplayTags(Effect.Spec.DynamicGrantedTags);
+	}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// Grant abilities
@@ -4542,7 +4550,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			else // ActiveGameplayEffects are replicating to everyone (this path can also execute on client)
 			{
 				// Do a pseudo-AddGameplayCue (but don't add to ActiveGameplayCues so it doesn't replicate in addition to the AGE we're replicating).
-				Owner->UpdateTagMap(Cue.GameplayCueTags, 1, EGameplayTagReplicationState::None);
+				Owner->UpdateTagMap(Cue.GameplayCueTags, 1);
 
 				if (bInvokeGameplayCueEvents)
 				{
@@ -4782,11 +4790,18 @@ void FActiveGameplayEffectsContainer::RemoveActiveGameplayEffectGrantedTagsAndMo
 	}
 
 	// Update gameplaytag count and broadcast delegate if we are at 0
-	Owner->UpdateTagMap(Effect.Spec.Def->GetGrantedTags(), -1, ShouldUseMinimalReplication() ? EGameplayTagReplicationState::TagOnly : EGameplayTagReplicationState::None);
-	Owner->UpdateTagMap(Effect.Spec.DynamicGrantedTags, -1, ShouldUseMinimalReplication() ? EGameplayTagReplicationState::TagOnly : EGameplayTagReplicationState::None);
+	Owner->UpdateTagMap(Effect.Spec.Def->GetGrantedTags(), -1);
+	Owner->UpdateTagMap(Effect.Spec.DynamicGrantedTags, -1);
 
 	// Update our owner with the blocked ability tags this GameplayEffect adds to them
 	Owner->UnBlockAbilitiesWithTags(Effect.Spec.Def->GetBlockedAbilityTags());
+
+	// Update minimal replication if needed.
+	if (ShouldUseMinimalReplication())
+	{
+		Owner->RemoveMinimalReplicationGameplayTags(Effect.Spec.Def->GetGrantedTags());
+		Owner->RemoveMinimalReplicationGameplayTags(Effect.Spec.DynamicGrantedTags);
+	}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// Cancel/remove granted abilities
@@ -4835,7 +4850,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			else
 			{
 				// Perform pseudo-RemoveCue (without affecting ActiveGameplayCues, as we were not inserted there - see AddActiveGameplayEffectGrantedTagsAndModifiers)
-				Owner->UpdateTagMap(Cue.GameplayCueTags, -1, EGameplayTagReplicationState::None);
+				Owner->UpdateTagMap(Cue.GameplayCueTags, -1);
 
 				if (bInvokeGameplayCueEvents)
 				{
