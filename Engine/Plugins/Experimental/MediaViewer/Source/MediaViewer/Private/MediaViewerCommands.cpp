@@ -3,6 +3,7 @@
 #include "MediaViewerCommands.h"
 
 #include "Framework/Commands/InputChord.h"
+#include "MediaViewerStyle.h"
 #include "Styling/AppStyle.h"
 
 #define LOCTEXT_NAMESPACE "MediaViewerCommands"
@@ -11,7 +12,7 @@ namespace UE::MediaViewer::Private
 {
 
 FMediaViewerCommands::FMediaViewerCommands()
-	: TCommands("MediaViewer", LOCTEXT("ContextDescription", "Media Viewer"), NAME_None, FAppStyle::Get().GetStyleSetName())
+	: TCommands("MediaViewer", LOCTEXT("ContextDescription", "Media Viewer"), NAME_None, FMediaViewerStyle::Get().GetStyleSetName())
 {
 }
 

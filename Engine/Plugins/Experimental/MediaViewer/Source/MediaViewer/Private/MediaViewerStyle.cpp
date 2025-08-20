@@ -20,6 +20,9 @@ const FName FMediaViewerStyle::StyleName("MediaViewerStyle");
 FMediaViewerStyle::FMediaViewerStyle()
 	: FSlateStyleSet(StyleName)
 {
+	const FVector2D Image16x16(16);
+	const FVector2D Image20x20(20);
+
 	FSlateStyleSet::SetContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
 	FSlateStyleSet::SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
@@ -49,16 +52,16 @@ FMediaViewerStyle::FMediaViewerStyle()
 	Set("MediaButtons", FButtonStyle(FAppStyle::Get().GetWidgetStyle<FButtonStyle>("Animation.PlayControlsButton"))
 		.SetNormal(FSlateNoResource())
 		.SetDisabled(FSlateNoResource())
-		.SetHovered(FSlateRoundedBoxBrush(FLinearColor(0.2, 0.2, 0.2, 0.5), 3.f, FVector2D(20.f)))
-		.SetPressed(FSlateRoundedBoxBrush(FLinearColor(0.1, 0.1, 0.1, 0.5), 3.f, FVector2D(20.f)))
+		.SetHovered(FSlateRoundedBoxBrush(FLinearColor(0.2, 0.2, 0.2, 0.5), 3.f, Image20x20))
+		.SetPressed(FSlateRoundedBoxBrush(FLinearColor(0.1, 0.1, 0.1, 0.5), 3.f, Image20x20))
 		.SetNormalPadding(FMargin(2.f, 2.f, 2.f, 2.f))
 		.SetPressedPadding(FMargin(2.f, 2.f, 2.f, 2.f)));
 
 	Set("LibraryButtons", FButtonStyle(FAppStyle::Get().GetWidgetStyle<FButtonStyle>("Animation.PlayControlsButton"))
 		.SetNormal(FSlateNoResource())
 		.SetDisabled(FSlateNoResource())
-		.SetHovered(FSlateRoundedBoxBrush(FLinearColor(0.2, 0.2, 0.2, 0.5), 3.f, FVector2D(20.f)))
-		.SetPressed(FSlateRoundedBoxBrush(FLinearColor(0.1, 0.1, 0.1, 0.5), 3.f, FVector2D(20.f)))
+		.SetHovered(FSlateRoundedBoxBrush(FLinearColor(0.2, 0.2, 0.2, 0.5), 3.f, Image20x20))
+		.SetPressed(FSlateRoundedBoxBrush(FLinearColor(0.1, 0.1, 0.1, 0.5), 3.f, Image20x20))
 		.SetNormalPadding(FMargin(2.f, 0.f, 2.f, 0.f))
 		.SetPressedPadding(FMargin(2.f, 0.f, 2.f, 0.f)));
 
@@ -67,6 +70,20 @@ FMediaViewerStyle::FMediaViewerStyle()
 		SetContentRoot(FPaths::Combine(Plugin->GetBaseDir(), TEXT("Content")));
 		Set("ColorChip", new IMAGE_BRUSH_SVG(TEXT("color-chip"), FVector2D(12.0)));
 	}
+
+	// Commands
+	FSlateStyleSet::SetContentRoot(FPaths::EngineContentDir() / "Slate");
+
+	Set("MediaViewer.CopyTransform", new IMAGE_BRUSH_SVG("Starship/Common/Copy",        Image16x16));
+	Set("MediaViewer.ToggleOverlay", new IMAGE_BRUSH_SVG("Starship/Common/visible",     Image16x16));
+
+	FSlateStyleSet::SetContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
+
+	Set("MediaViewer.ResetTransform",        new IMAGE_BRUSH_SVG("Starship/Common/ResetCamera",      Image16x16));
+	Set("MediaViewer.AddToLibrary",          new IMAGE_BRUSH_SVG("Starship/Common/Unpinned",         Image16x16));
+	Set("MediaViewer.ToggleLockedTransform", new IMAGE_BRUSH(    "Common/link",                      Image16x16));
+	Set("MediaViewer.ResetAllTransforms",    new IMAGE_BRUSH_SVG("Starship/Common/ResetCamera",      Image16x16));
+	Set("MediaViewer.SwapAB",                new IMAGE_BRUSH(    "Icons/Paint/Paint_SwapColors_40x", Image16x16));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }

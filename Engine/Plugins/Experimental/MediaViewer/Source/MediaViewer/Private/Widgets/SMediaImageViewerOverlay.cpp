@@ -475,10 +475,15 @@ void SMediaImageViewerOverlay::BindCommands()
 
 	CommandList->MapAction(
 		Commands.ResetTransform, 
-		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_ResetTransform),
+		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_ResetTransform)
+	);
+
+	CommandList->MapAction(
+		Commands.ResetAllTransforms,
+		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::ResetAllTransforms),
 		FCanExecuteAction(),
 		FGetActionCheckState(),
-		FIsActionButtonVisible::CreateSP(this, &SMediaImageViewerOverlay::CanResetTransform)
+		FIsActionButtonVisible::CreateSP(this, &SMediaImageViewerOverlay::CanResetAllTransforms)
 	);
 
 	CommandList->MapAction(
@@ -687,6 +692,16 @@ void SMediaImageViewerOverlay::ResetTransform()
 	ScaleToFit(/* Use transform lock */ false);
 }
 
+bool SMediaImageViewerOverlay::CanResetAllTransforms()
+{
+	return Delegates->GetActiveView.Execute() == EMediaImageViewerActivePosition::Both;
+}
+
+void SMediaImageViewerOverlay::ResetAllTransforms()
+{
+	Delegates->ResetTransformToAll.Execute();
+}
+
 FVector SMediaImageViewerOverlay::GetOffset() const
 {
 	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
@@ -835,11 +850,6 @@ void SMediaImageViewerOverlay::ScaleToFit(bool bInUseTransformLock)
 			SetScale(ScaleY);
 		}
 	}
-}
-
-bool SMediaImageViewerOverlay::CanResetTransform()
-{
-	return Delegates->GetActiveView.Execute() == EMediaImageViewerActivePosition::Both;
 }
 
 void SMediaImageViewerOverlay::Try_ResetTransform()

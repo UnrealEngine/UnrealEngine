@@ -144,8 +144,9 @@ protected:
 	void MultiplyScale(float InMultiple);
 
 	/** Interact with the image viewer's entire transform. */
-	bool CanResetTransform();
 	void ResetTransform();
+	bool CanResetAllTransforms();
+	void ResetAllTransforms();
 	void Try_ResetTransform(); // Either local or 'send to all' if transform is locked
 	void Try_SetTransform(FVector InOffset, FRotator InRotation, float InScale); // Either local or 'send to all' if transform is locked
 	bool CanCopyTransform();

@@ -373,8 +373,8 @@ bool FMediaViewerModule::ClearImage(EMediaImageViewerPosition InPosition)
 
 void FMediaViewerModule::StartupModule()
 {
-	FMediaViewerCommands::Register();
 	FMediaViewerStyle::Get();
+	FMediaViewerCommands::Register();
 	RegisterDefaultImageViewers();
 	FMediaViewerContentBrowserIntegration::Get()->Integrate();
 
