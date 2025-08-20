@@ -64,6 +64,8 @@ namespace Chaos
 			CHAOS_API virtual void GatherBodiesImpl(const FReal Dt, const int32 BeginBodyIndex, const int32 EndBodyIndex) override final;
 
 		private:
+			CHAOS_API void ApplyIterationSettingsOverrides();
+
 			FPBDIslandManager& IslandManager;
 
 			// Item counters used to initialize the solver containers

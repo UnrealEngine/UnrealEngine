@@ -5,6 +5,13 @@
 #include "Chaos/Island/IslandManager.h"
 #include "Chaos/PBDConstraintContainer.h"
 
+namespace Chaos::CVars
+{
+	extern int32 ChaosSolverPositionIterations;
+	extern int32 ChaosSolverVelocityIterations;
+	extern int32 ChaosSolverProjectionIterations;
+}
+
 namespace Chaos
 {
 	namespace Private
@@ -91,10 +98,48 @@ namespace Chaos
 
 		void FPBDIslandConstraintGroupSolver::SetIterationSettings(const FIterationSettings& InDefaultIterations)
 		{
-			Iterations = InDefaultIterations;
+			// Start with undefined iteration counts
+			Iterations = FIterationSettings::MakeEmpty();
+
+			// Here we set the iteration count for the island group to be the largest of any of the islands.
+			// @todo(chaos): we should support per-island iteration counts rather than pushing the max to all
+			// island solved in the same group.
 			for (FPBDIsland* Island : Islands)
 			{
 				Iterations = FIterationSettings::Merge(Iterations, Island->GetIterationSettings());
+			}
+
+			// If we still have undefined iterations counts, apply the defaults
+			if (Iterations.GetNumPositionIterations() < 0)
+			{
+				Iterations.SetNumPositionIterations(InDefaultIterations.GetNumPositionIterations());
+			}
+			if (Iterations.GetNumVelocityIterations() < 0)
+			{
+				Iterations.SetNumVelocityIterations(InDefaultIterations.GetNumVelocityIterations());
+			}
+			if (Iterations.GetNumProjectionIterations() < 0)
+			{
+				Iterations.SetNumProjectionIterations(InDefaultIterations.GetNumProjectionIterations());
+			}
+
+			// Apply cvar overrides
+			ApplyIterationSettingsOverrides();
+		}
+
+		void FPBDIslandConstraintGroupSolver::ApplyIterationSettingsOverrides()
+		{
+			if (CVars::ChaosSolverPositionIterations >= 0)
+			{
+				Iterations.SetNumPositionIterations(CVars::ChaosSolverPositionIterations);
+			}
+			if (CVars::ChaosSolverVelocityIterations >= 0)
+			{
+				Iterations.SetNumVelocityIterations(CVars::ChaosSolverVelocityIterations);
+			}
+			if (CVars::ChaosSolverProjectionIterations >= 0)
+			{
+				Iterations.SetNumProjectionIterations(CVars::ChaosSolverProjectionIterations);
 			}
 		}
 

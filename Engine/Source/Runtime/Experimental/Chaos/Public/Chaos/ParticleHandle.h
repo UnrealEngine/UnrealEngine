@@ -3514,19 +3514,19 @@ public:
 		MMiscData.Modify(true, MDirtyFlags, Proxy, [SolverIterationSettingsIn](auto& Data) { Data.SetIterationSettings(SolverIterationSettingsIn); });
 	}
 
-	void SetPositionSolverIterations(const uint32 PositionSolverIterationCount)
+	void SetPositionSolverIterations(const int32 PositionSolverIterationCount)
 	{
-		MMiscData.Modify(true, MDirtyFlags, Proxy, [PositionSolverIterationCount](auto& Data) { Data.SetPositionSolverIterationCount((int32)PositionSolverIterationCount); });
+		MMiscData.Modify(true, MDirtyFlags, Proxy, [PositionSolverIterationCount](auto& Data) { Data.SetPositionSolverIterationCount(PositionSolverIterationCount); });
 	}
 
-	void SetVelocitySolverIterations(const uint32 VelocitySolverIterationCount)
+	void SetVelocitySolverIterations(const int32 VelocitySolverIterationCount)
 	{
-		MMiscData.Modify(true, MDirtyFlags, Proxy, [VelocitySolverIterationCount](auto& Data) { Data.SetVelocitySolverIterationCount((int32)VelocitySolverIterationCount); });
+		MMiscData.Modify(true, MDirtyFlags, Proxy, [VelocitySolverIterationCount](auto& Data) { Data.SetVelocitySolverIterationCount(VelocitySolverIterationCount); });
 	}
 
-	void SetProjectionSolverIterations(const uint32 ProjectionSolverIterationCount)
+	void SetProjectionSolverIterations(const int32 ProjectionSolverIterationCount)
 	{
-		MMiscData.Modify(true, MDirtyFlags, Proxy, [ProjectionSolverIterationCount](auto& Data) { Data.SetProjectionSolverIterationCount((int32)ProjectionSolverIterationCount); });
+		MMiscData.Modify(true, MDirtyFlags, Proxy, [ProjectionSolverIterationCount](auto& Data) { Data.SetProjectionSolverIterationCount(ProjectionSolverIterationCount); });
 	}
 
 	bool InertiaConditioningEnabled() const { return MMiscData.Read().InertiaConditioningEnabled(); }

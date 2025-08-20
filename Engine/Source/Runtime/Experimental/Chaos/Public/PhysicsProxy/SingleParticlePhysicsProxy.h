@@ -1441,30 +1441,30 @@ public:
 		return Private::FIterationSettings(0, 0, 0);
 	}
 
-	void SetPositionSolverIterationCount(uint32 PositionSolverIterationCountIn)
+	void SetPositionSolverIterationCount(int32 PositionSolverIterationCountIn)
 	{
 		VerifyContext();
-		if (TPBDRigidParticle<FReal, 3>*Rigid = GetParticle_LowLevel()->CastToRigidParticle())
+		if (TPBDRigidParticle<FReal, 3>* Rigid = GetParticle_LowLevel()->CastToRigidParticle())
 		{
 			Rigid->SetPositionSolverIterations(PositionSolverIterationCountIn);
 		}
 	}
 
 
-	void SetVelocitySolverIterationCount(uint32 VelocitySolverIterationCountIn)
+	void SetVelocitySolverIterationCount(int32 VelocitySolverIterationCountIn)
 	{
 		VerifyContext();
-		if (TPBDRigidParticle<FReal, 3>*Rigid = GetParticle_LowLevel()->CastToRigidParticle())
+		if (TPBDRigidParticle<FReal, 3>* Rigid = GetParticle_LowLevel()->CastToRigidParticle())
 		{
 			Rigid->SetVelocitySolverIterations(VelocitySolverIterationCountIn);
 		}
 	}
 
 
-	void SetProjectionSolverIterationCount(uint32 ProjectionSolverIterationCountIn)
+	void SetProjectionSolverIterationCount(int32 ProjectionSolverIterationCountIn)
 	{
 		VerifyContext();
-		if (TPBDRigidParticle<FReal, 3>*Rigid = GetParticle_LowLevel()->CastToRigidParticle())
+		if (TPBDRigidParticle<FReal, 3>* Rigid = GetParticle_LowLevel()->CastToRigidParticle())
 		{
 			Rigid->SetProjectionSolverIterations(ProjectionSolverIterationCountIn);
 		}

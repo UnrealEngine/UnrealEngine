@@ -329,16 +329,16 @@ struct FBodyInstance : public FBodyInstanceCore
 	/** When we are a body within a SkeletalMeshComponent, we cache the index of the bone we represent, to speed up sync'ing physics to anim. */
 	int16 InstanceBoneIndex;
 
-	/** This physics body's solver iteration count for position. Increasing this will be more CPU intensive, but better stabilized.  */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=Physics, meta = (ClampMin = "1", UIMin = "1"))
+	/** Override the project default position iteration count for this body. Increasing this will be more CPU intensive, but better stabilized. 0 will lead to unresolved penetration and no static friction. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=Physics, meta = (editcondition = "bOverrideIterationCounts", InlineEditConditionToggle, ClampMin = "0", UIMin = "0"))
 	uint8 PositionSolverIterationCount;
 
-	/** This physics body's solver iteration count for velocity. Increasing this will be more CPU intensive, but better stabilized. */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Physics, meta = (ClampMin = "1", UIMin = "1"))
+	/** Override the project default velocity iteration count for this body. Increasing this will be more CPU intensive, but better stabilized. 0 will lead to unresolved restitution and lower quality dynamic friction. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Physics, meta = (editcondition = "bOverrideIterationCounts", InlineEditConditionToggle, ClampMin = "0", UIMin = "0"))
 	uint8 VelocitySolverIterationCount;
 
-	/** This physics body's solver iteration count for projection. Increasing this will be more CPU intensive, but better stabilized. */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Physics, meta = (ClampMin = "1", UIMin = "1"))
+	/** Override the project default position iteration count for this body. Usually 0 or 1. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Physics, meta = (editcondition = "bOverrideIterationCounts", InlineEditConditionToggle, ClampMin = "0", UIMin = "0"))
 	uint8 ProjectionSolverIterationCount;
 
 private:
@@ -478,6 +478,10 @@ protected:
 	/** Whether this instance of the object has its own custom walkable slope override setting. */
 	UPROPERTY(EditAnywhere, Category = Physics, meta = (InlineEditConditionToggle))
 	uint8 bOverrideWalkableSlopeOnInstance : 1;
+
+	/** Enable per-body iterations counts */
+	UPROPERTY(EditAnywhere, Category = Physics, meta = (InlineEditConditionToggle))
+	uint8 bOverrideIterationCounts : 1;
 
 	/** 
 	 * Internal flag to allow us to quickly check whether we should interpolate when substepping 
@@ -1049,21 +1053,32 @@ public:
 	 */
 	ENGINE_API void SetAllowPartialIslandSleep(bool bInAllowPartialIslandSleep);
 
+	// Set the per-body position iterations (only used if bOverrideIterationsCounts is true)
 	ENGINE_API void SetPositionSolverIterationCount(uint8 PositionSolverIterationCountIn);
 
+	// Set the per-body velocity iterations (only used if bOverrideIterationsCounts is true)
 	ENGINE_API void SetVelocitySolverIterationCount(uint8 VelocitySolverIterationCountIn);
 
+	// Set the per-body projection iterations (only used if bOverrideIterationsCounts is true)
 	ENGINE_API void SetProjectionSolverIterationCount(uint8 ProjectionSolverIterationCountIn);
+
+	// Enable or disable the use of iteration count overrides
+	ENGINE_API void SetOverrideIterationCounts(bool bOverride);
+
+	// Get the per-body position iterations (or -1 if bOverrideIterationsCounts is false)
+	int32 GetPositionSolverIterationCount() const { return (!!bOverrideIterationCounts) ? PositionSolverIterationCount : -1; }
+
+	// Get the per-body velocity iterations (or -1 if bOverrideIterationsCounts is false)
+	int32 GetVelocitySolverIterationCount() const { return (!!bOverrideIterationCounts) ? VelocitySolverIterationCount : -1; }
+
+	// Get the per-body projection iterations (or -1 if bOverrideIterationsCounts is false)
+	int32 GetProjectionSolverIterationCount() const { return (!!bOverrideIterationCounts) ? ProjectionSolverIterationCount : -1; }
 
 	/** [EXPERIMENTAL] Whether Motion-Aware Collision Detection is enabled */
 	bool GetUseMACD() const { return bUseMACD != 0; }
 
 	/** [EXPERIMENTAL] Whether Partial Island Sleep is permitted for the island this body is in */
 	bool GetAllowPartialIslandSleep() const { return bAllowPartialIslandSleep != 0; }
-
-	uint8 GetPositionSolverIterationCount() const { return PositionSolverIterationCount; }
-	uint8 GetVelocitySolverIterationCount() const { return VelocitySolverIterationCount; }
-	uint8 GetProjectionSolverIterationCount() const { return ProjectionSolverIterationCount; }
 
 	/** Disable/Re-Enable this body in the solver,  when disable, the body won't be part of the simulation ( regardless if it's dynamic or kinematic ) and no collision will occur 
 	* this can be used for performance control situation for example

@@ -2286,20 +2286,25 @@ namespace Chaos::Private
 				Island->SleepCounter = 0;
 			}
 
+			// @todo(chaos): this won't handle updates to per-body iterations after being added to an island, until the island
+			// changes for some other reason. Not a big deal but should probably be fixed at some point.
 			if (Island->Flags.bItemsAdded || Island->Flags.bItemsRemoved)
 			{
-				//Compute max of iteration settings by iterating through all the nodes:
+				// Compute max of iteration settings by iterating through all the nodes:
+				// NOTE: It is valid for any or all iteration counts to be undefined (-1) - this means "use project settings"
 				SCOPE_CYCLE_COUNTER(STAT_IslandManager_ComputeIterationSettings);
 				if (Chaos::CVars::bChaosSolverComputeIterationSettings)
 				{
-					Island->SetIterationSettings(FIterationSettings(0, 0, 0));
+					// Default to undefined (-1) - use project settings
+					FIterationSettings IslandIterations = FIterationSettings();
 					for (FPBDIslandParticle* Node : Island->Nodes)
 					{
 						if (Node->Flags.bIsDynamic)
 						{
-							Island->SetIterationSettings(FIterationSettings::Merge(Island->GetIterationSettings(), Node->GetIterationSettings()));
+							IslandIterations = FIterationSettings::Merge(IslandIterations, Node->GetIterationSettings());
 						}
 					}
+					Island->SetIterationSettings(IslandIterations);
 				}
 			}
 
