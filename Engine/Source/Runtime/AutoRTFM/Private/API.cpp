@@ -508,12 +508,17 @@ extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_pre_open(autortf
 
 extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_post_open()
 {
-	if (FTransaction* Transaction = FContext::Get()->GetCurrentTransaction())
+	FContext* Context = FContext::Get();
+	if (FTransaction* Transaction = Context->GetCurrentTransaction())
 	{
 		if (Transaction->IsOpenActive())  // Transaction may have been aborted.
 		{
 			Transaction->SetClosedActive();
 		}
+	}
+	if (Context->IsAborting())
+	{
+		Context->Throw();
 	}
 }
 

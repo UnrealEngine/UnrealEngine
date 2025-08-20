@@ -92,7 +92,7 @@ TEST_CASE("OpenAPI.WriteDataInTheOpen")
 	REQUIRE(Value == 1);
 }
 
-TEST_CASE("OpenAPI.RollbackTransaction")
+TEST_CASE("OpenAPI.RollbackTransaction.Lambda")
 {
 	auto TransactResult = AutoRTFM::Transact([&]()
 	{
@@ -101,6 +101,78 @@ TEST_CASE("OpenAPI.RollbackTransaction")
 			AutoRTFM::ForTheRuntime::RollbackTransaction();
 		});
 		FAIL("AutoRTFM::Open failed to throw after an abort");
+	});
+	REQUIRE(TransactResult == AutoRTFM::ETransactionResult::AbortedByRequest);
+}
+
+TEST_CASE("OpenAPI.RollbackTransaction.AUTORTFM_OPEN")
+{
+	struct S
+	{
+		AUTORTFM_OPEN static void RollbackTransaction()
+		{
+			AutoRTFM::ForTheRuntime::RollbackTransaction();
+		}
+	};
+
+	auto TransactResult = AutoRTFM::Transact([&]()
+	{
+		S::RollbackTransaction();
+		FAIL("AUTORTFM_OPEN failed to throw after an abort");
+	});
+	REQUIRE(TransactResult == AutoRTFM::ETransactionResult::AbortedByRequest);
+}
+
+TEST_CASE("OpenAPI.RollbackTransaction.AUTORTFM_OPEN_NO_VALIDATION")
+{
+	struct S
+	{
+		AUTORTFM_OPEN_NO_VALIDATION static void RollbackTransaction()
+		{
+			AutoRTFM::ForTheRuntime::RollbackTransaction();
+		}
+	};
+
+	auto TransactResult = AutoRTFM::Transact([&]()
+	{
+		S::RollbackTransaction();
+		FAIL("AUTORTFM_OPEN_NO_VALIDATION failed to throw after an abort");
+	});
+	REQUIRE(TransactResult == AutoRTFM::ETransactionResult::AbortedByRequest);
+}
+
+TEST_CASE("OpenAPI.RollbackTransaction.UE_AUTORTFM_ALWAYS_OPEN")
+{
+	struct S
+	{
+		UE_AUTORTFM_ALWAYS_OPEN static void RollbackTransaction()
+		{
+			AutoRTFM::ForTheRuntime::RollbackTransaction();
+		}
+	};
+
+	auto TransactResult = AutoRTFM::Transact([&]()
+	{
+		S::RollbackTransaction();
+		FAIL("UE_AUTORTFM_ALWAYS_OPEN failed to throw after an abort");
+	});
+	REQUIRE(TransactResult == AutoRTFM::ETransactionResult::AbortedByRequest);
+}
+
+TEST_CASE("OpenAPI.RollbackTransaction.UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION")
+{
+	struct S
+	{
+		UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION static void RollbackTransaction()
+		{
+			AutoRTFM::ForTheRuntime::RollbackTransaction();
+		}
+	};
+
+	auto TransactResult = AutoRTFM::Transact([&]()
+	{
+		S::RollbackTransaction();
+		FAIL("UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION failed to throw after an abort");
 	});
 	REQUIRE(TransactResult == AutoRTFM::ETransactionResult::AbortedByRequest);
 }

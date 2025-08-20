@@ -368,11 +368,99 @@ TEST_CASE("Abort.CascadeWithOnCompleteThroughOpen")
 
 			REQUIRE(AutoRTFM::EContextStatus::AbortedByCascadingAbort == Status);
 		});
+		FAIL("AutoRTFM::Open() failed to throw after an abort");
 	});
 
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == Result);
 	REQUIRE(!bTouched);
 	REQUIRE(bOnCompleteCallbackWasExecuted);
+}
+
+TEST_CASE("Abort.CascadeWithOnCompleteThroughFunctionAttribute")
+{
+	struct FState
+	{
+		AUTORTFM_OPEN void AutoRTFMOpen()
+		{
+			CallCloseTransactCascadingAbort();
+		}
+
+		AUTORTFM_OPEN_NO_VALIDATION void AutoRTFMOpenNoValidation()
+		{
+			CallCloseTransactCascadingAbort();
+		}
+
+		UE_AUTORTFM_ALWAYS_OPEN void UEAutoRTFMAlwaysOpen()
+		{
+			CallCloseTransactCascadingAbort();
+		}
+
+		UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION void UEAutoRTFMAlwaysOpenNoMemoryValidation()
+		{
+			CallCloseTransactCascadingAbort();
+		}
+
+		void CallCloseTransactCascadingAbort()
+		{
+			const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+			{
+				AutoRTFM::Transact([&]
+				{
+					AutoRTFM::OnComplete([&]
+					{
+						REQUIRE(!bTouched);  // Rollbacks must occur before the post-abort callback is invoked.
+						bOnCompleteCallbackWasExecuted = true;
+					});
+					AutoRTFM::CascadingAbortTransaction();
+				});
+			});
+		}
+		
+		bool bTouched = false;
+		bool bOnCompleteCallbackWasExecuted = false;
+	};
+	FState State;
+
+	AutoRTFM::ETransactionResult Result = AutoRTFM::ETransactionResult::Committed;
+	SECTION("AUTORTFM_OPEN")
+	{
+		Result = AutoRTFM::Transact([&]
+		{
+			State.bTouched = true;
+			State.AutoRTFMOpen();
+			FAIL("AUTORTFM_OPEN function failed to throw after an abort");
+		});
+	}
+	SECTION("AUTORTFM_OPEN_NO_VALIDATION")
+	{
+		Result = AutoRTFM::Transact([&]
+		{
+			State.bTouched = true;
+			State.AutoRTFMOpenNoValidation();
+			FAIL("AUTORTFM_OPEN_NO_VALIDATION function failed to throw after an abort");
+		});
+	}
+	SECTION("UE_AUTORTFM_ALWAYS_OPEN")
+	{
+		Result = AutoRTFM::Transact([&]
+		{
+			State.bTouched = true;
+			State.UEAutoRTFMAlwaysOpen();
+			FAIL("UE_AUTORTFM_ALWAYS_OPEN function failed to throw after an abort");
+		});
+	}
+	SECTION("UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION")
+	{
+		Result = AutoRTFM::Transact([&]
+		{
+			State.bTouched = true;
+			State.UEAutoRTFMAlwaysOpenNoMemoryValidation();
+			FAIL("UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION function failed to throw after an abort");
+		});
+	}
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == Result);
+	REQUIRE(!State.bTouched);
+	REQUIRE(State.bOnCompleteCallbackWasExecuted);
 }
 
 TEST_CASE("Abort.ForTheRuntime.CascadeThroughManualTransaction")
