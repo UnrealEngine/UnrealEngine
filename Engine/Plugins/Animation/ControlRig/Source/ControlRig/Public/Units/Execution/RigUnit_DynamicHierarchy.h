@@ -496,7 +496,7 @@ struct FRigUnit_HierarchyAddControl_Settings
 	GENERATED_BODY()
 
 	FRigUnit_HierarchyAddControl_Settings()
-		: DisplayName(NAME_None)
+		: DisplayName(NAME_None), bSelectable(true)
 	{}
 	virtual ~FRigUnit_HierarchyAddControl_Settings(){}
 
@@ -505,6 +505,9 @@ struct FRigUnit_HierarchyAddControl_Settings
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FName DisplayName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+	bool bSelectable;
 };
 
 USTRUCT(BlueprintType)

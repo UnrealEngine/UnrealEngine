@@ -490,11 +490,13 @@ FTransform FRigUnit_HierarchyAddControlElement::ProjectOffsetTransform(const FTr
 void FRigUnit_HierarchyAddControl_Settings::ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
 {
 	DisplayName = InSettings.DisplayName;
+	bSelectable = InSettings.AnimationType != ERigControlAnimationType::VisualCue;
 }
 
 void FRigUnit_HierarchyAddControl_Settings::Configure(FRigControlSettings& OutSettings) const
 {
 	OutSettings.DisplayName = DisplayName;
+	OutSettings.AnimationType = bSelectable ? ERigControlAnimationType::AnimationControl : ERigControlAnimationType::VisualCue;
 }
 
 void FRigUnit_HierarchyAddControl_ShapeSettings::ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
@@ -522,7 +524,10 @@ void FRigUnit_HierarchyAddControl_ProxySettings::ConfigureFrom(const FRigControl
 
 void FRigUnit_HierarchyAddControl_ProxySettings::Configure(FRigControlSettings& OutSettings) const
 {
-	OutSettings.AnimationType = bIsProxy ? ERigControlAnimationType::ProxyControl : ERigControlAnimationType::AnimationControl;
+	if (bIsProxy)
+	{
+		OutSettings.AnimationType = ERigControlAnimationType::ProxyControl;
+	}
 	OutSettings.DrivenControls = DrivenControls;
 	OutSettings.ShapeVisibility = ShapeVisibility;
 }
