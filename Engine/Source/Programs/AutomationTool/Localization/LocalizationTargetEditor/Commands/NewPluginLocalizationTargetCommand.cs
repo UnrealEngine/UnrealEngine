@@ -193,7 +193,7 @@ namespace EpicGames.Localization
 			else
 			{
 				int numLocalizationTargets = descriptor.LocalizationTargets.Length;
-				LocalizationTargetDescriptor[] newLocalizationTargets = new LocalizationTargetDescriptor[numLocalizationTargets];
+				LocalizationTargetDescriptor[] newLocalizationTargets = new LocalizationTargetDescriptor[numLocalizationTargets + 1];
 				Array.Copy(descriptor.LocalizationTargets, newLocalizationTargets, numLocalizationTargets);
 				newLocalizationTargets[numLocalizationTargets] = locTargetDescriptorToAdd;
 				descriptor.LocalizationTargets = newLocalizationTargets;
