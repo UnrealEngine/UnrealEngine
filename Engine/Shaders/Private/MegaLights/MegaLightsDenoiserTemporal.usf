@@ -225,7 +225,7 @@ void DenoiserTemporalCS(
 		bool bLightingValid = IsLightingValid(DiffuseLighting);
 		float2 DiffuseMoments = 0.0f;
 		float2 SpecularMoments = 0.0f;
-		float NumFramesAccumulated = 0.0f;
+		float NumFramesAccumulated = bLightingValid ? 1.0f : 0.0f;
 
 		float ShadingConfidence = ShadingConfidenceTexture[ScreenCoord];
 
