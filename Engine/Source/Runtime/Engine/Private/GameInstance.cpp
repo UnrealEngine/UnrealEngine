@@ -613,6 +613,8 @@ void UGameInstance::OnWorldChanged(UWorld* OldWorld, UWorld* NewWorld)
 		// Clear our world context if our world is cleared
 		WorldContext = nullptr;
 	}
+
+	FWorldDelegates::OnGameInstanceWorldChanged.Broadcast(this, OldWorld, NewWorld);
 }
 
 // This can be defined in the target.cs file to allow map overrides in shipping builds

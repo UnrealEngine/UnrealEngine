@@ -2,8 +2,10 @@
 
 #pragma once
 
+#include "Engine/EngineBaseTypes.h"
 #include "GameFeatureAction.h"
 #include "GameFeaturesSubsystem.h"
+#include "UObject/ObjectKey.h"
 
 #include "GameFeatureAction_AddComponents.generated.h"
 
@@ -88,11 +90,38 @@ private:
 		TArray<TSharedPtr<FComponentRequestHandle>> ComponentRequestHandles;
 	};
 
+	struct FGameInstanceData
+	{
+		// NetMode of the current world, used to determine if client/server components should be requested
+		ENetMode WorldNetMode = ENetMode::NM_MAX;
+
+		// May contain null entries, this array is parallel to ComponentList so that client/server components
+		// can be added or removed in-place when the world changes
+		TArray<TSharedPtr<FComponentRequestHandle>> ComponentRequestHandles;
+	};
+
+	struct FActivationContextData
+	{
+		// Map of GameInstance names to component data for it's world
+		TMap<FObjectKey, FGameInstanceData> GameInstanceDataMap;
+	};
+
 	void AddToWorld(const FWorldContext& WorldContext, FContextHandles& Handles);
 
 	void HandleGameInstanceStart(UGameInstance* GameInstance, FGameFeatureStateChangeContext ChangeContext);
 
+	void HandleGameInstanceStart_NewWorldTracking(UGameInstance* GameInstance);
+	void HandleGameInstanceWorldChanged(UGameInstance* GameInstance, UWorld* OldWorld, UWorld* NewWorld);
+	void AddGameInstanceForActivation(TNotNull<UGameInstance*> GameInstance, FActivationContextData& ActivationContextData);
+	void UpdateComponentsOnManager(TNotNull<UWorld*> World, TNotNull<UGameFrameworkComponentManager*> Manager, FGameInstanceData& ComponentData);
+	TSharedPtr<FComponentRequestHandle> AddComponentRequest(TNotNull<UWorld*> World, TNotNull<UGameFrameworkComponentManager*> Manager, const FGameFeatureComponentEntry& Entry);
+
 	TMap<FGameFeatureStateChangeContext, FContextHandles> ContextHandles;
+
+	FDelegateHandle GameInstanceStartHandle;
+	FDelegateHandle GameInstanceWorldChangedHandle;
+	TMap<FGameFeatureStateChangeContext, FActivationContextData> ActivationContextDataMap;
+	
 };
 
 #undef UE_API

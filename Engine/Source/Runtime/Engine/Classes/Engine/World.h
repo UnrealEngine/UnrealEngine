@@ -4536,6 +4536,9 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FGameInstanceEvent, UGameInstance* /*GameInstance*/);
 	static UE_API FGameInstanceEvent OnStartGameInstance;
 
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FGameInstanceWorldChangedEvent, UGameInstance* /*GameInstance*/, UWorld* /*OldWorld*/, UWorld* /*NewWorld*/);
+	static UE_API FGameInstanceWorldChangedEvent OnGameInstanceWorldChanged;
+
 private:
 	FWorldDelegates() {}
 };

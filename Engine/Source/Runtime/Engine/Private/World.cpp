@@ -788,6 +788,7 @@ FWorldDelegates::FOnSeamlessTravelTransition FWorldDelegates::OnSeamlessTravelTr
 FWorldDelegates::FOnNetDriverCreated FWorldDelegates::OnNetDriverCreated;
 FWorldDelegates::FOnCopyWorldData FWorldDelegates::OnCopyWorldData;
 FWorldDelegates::FGameInstanceEvent FWorldDelegates::OnStartGameInstance;
+FWorldDelegates::FGameInstanceWorldChangedEvent FWorldDelegates::OnGameInstanceWorldChanged;
 
 UWorld::FOnWorldInitializedActors FWorldDelegates::OnWorldInitializedActors;
 
