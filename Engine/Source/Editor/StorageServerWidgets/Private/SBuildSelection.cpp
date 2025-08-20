@@ -441,13 +441,17 @@ void SBuildSelection::RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& Li
 
 	auto MakeGroupKey = [](const FString& Namespace, const FString& CommitIdentifier, const FBuildServiceInstance::FBuildRecord& BuildRecord)
 	{
-		if (!CommitIdentifier.IsEmpty())
+		if (FCbFieldView BuildGroupField = BuildRecord.Metadata["buildgroup"]; BuildGroupField.HasValue() && !BuildGroupField.HasError())
 		{
-			return FString(WriteToString<64>(Namespace, ".", CommitIdentifier));
+			return FString(WriteToString<64>(Namespace, ".", BuildGroupField.AsString()));
 		}
 		if (FCbFieldView NameField = BuildRecord.Metadata["name"]; NameField.HasValue() && !NameField.HasError())
 		{
 			return FString(WriteToString<64>(Namespace, ".", NameField.AsString()));
+		}
+		if (!CommitIdentifier.IsEmpty())
+		{
+			return FString(WriteToString<64>(Namespace, ".", CommitIdentifier));
 		}
 		return FString(WriteToString<64>(BuildRecord.BuildId));
 	};
@@ -494,7 +498,12 @@ void SBuildSelection::RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& Li
 				}
 
 				FString ItemName;
-				if (FCbFieldView NameView = BuildRecord.Metadata["name"]; NameView.HasValue() && !NameView.HasError())
+				FCbFieldView GroupNameView = BuildRecord.Metadata["buildgroup"];
+				if (!GroupNameView.HasValue())
+				{
+					GroupNameView = BuildRecord.Metadata["name"];
+				}
+				if (FCbFieldView NameView = GroupNameView; NameView.HasValue() && !NameView.HasError())
 				{
 					// TODO: This name manipulation needs to be removed when the metadata is more consistent.
 					ItemName = FUTF8ToTCHAR(NameView.AsString());
