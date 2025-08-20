@@ -32,4 +32,10 @@ FArchive& operator<<(FArchive& Ar, FRecookPackagesResponse& Response)
 	return Ar;
 }
 
+FArchive& operator<<(FArchive& Ar, FGetAllOnDiskPackagesRequest& Request)
+{ 
+	Ar << Request.PackageIds;
+	return Ar;
+}
+
 }}} // namesapce UE::ZenCookOnTheFly::Messaging

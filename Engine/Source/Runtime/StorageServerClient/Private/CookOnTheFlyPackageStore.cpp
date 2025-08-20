@@ -18,17 +18,26 @@ FCookOnTheFlyPackageStoreBackend::FCookOnTheFlyPackageStoreBackend(UE::Cook::ICo
 	PackageEntries.Add();
 	CookOnTheFlyServerConnection.OnMessage().AddRaw(this, &FCookOnTheFlyPackageStoreBackend::OnCookOnTheFlyMessage);
 
+	GetCookedPackagesFromServer();
+	GetAllAvailablePackagesFromServer();
+
+	FPackageName::DoesPackageExistOverride().BindLambda([this](FName PackageName)
+	{
+		return DoesPackageExist(FPackageId::FromName(PackageName));
+	});
+}
+
+void FCookOnTheFlyPackageStoreBackend::GetCookedPackagesFromServer()
+{
 	using namespace UE::Cook;
 	using namespace UE::ZenCookOnTheFly::Messaging;
 
 	FCookOnTheFlyRequest Request(ECookOnTheFlyMessage::GetCookedPackages);
-	
 	FCookOnTheFlyResponse Response = CookOnTheFlyServerConnection.SendRequest(Request).Get();
-
 	if (Response.IsOk())
 	{
 		FCompletedPackages GetCookedPackagesResponse = Response.GetBodyAs<FCompletedPackages>();
-		
+
 		UE_LOG(LogCookOnTheFly, Log, TEXT("Got '%d' cooked and '%d' failed packages from server"),
 			GetCookedPackagesResponse.CookedPackages.Num(), GetCookedPackagesResponse.FailedPackages.Num());
 
@@ -41,11 +50,26 @@ FCookOnTheFlyPackageStoreBackend::FCookOnTheFlyPackageStoreBackend(UE::Cook::ICo
 	{
 		UE_LOG(LogCookOnTheFly, Warning, TEXT("Failed to send 'GetCookedPackages' request"));
 	}
+}
 
-	FPackageName::DoesPackageExistOverride().BindLambda([this](FName PackageName)
+void FCookOnTheFlyPackageStoreBackend::GetAllAvailablePackagesFromServer()
+{
+	using namespace UE::Cook;
+	using namespace UE::ZenCookOnTheFly::Messaging;
+
+	FCookOnTheFlyRequest Request(ECookOnTheFlyMessage::GetAllOnDiskPackages);
+	FCookOnTheFlyResponse Response = CookOnTheFlyServerConnection.SendRequest(Request).Get();
+	if (Response.IsOk())
 	{
-		return DoesPackageExist(FPackageId::FromName(PackageName));
-	});
+		FGetAllOnDiskPackagesRequest GetAllOnDiskPackagesResponse = Response.GetBodyAs<FGetAllOnDiskPackagesRequest>();
+		UE_LOG(LogCookOnTheFly, Display, TEXT("Received list of %d total on-disk packages from server"), GetAllOnDiskPackagesResponse.PackageIds.Num());
+
+		AddOnDiskPackages(GetAllOnDiskPackagesResponse.PackageIds);
+	}
+	else
+	{
+		UE_LOG(LogCookOnTheFly, Warning, TEXT("Failed to send 'GetAllOnDiskPackages' request"));
+	}
 }
 
 void FCookOnTheFlyPackageStoreBackend::BeginRead()
@@ -67,8 +91,16 @@ void FCookOnTheFlyPackageStoreBackend::EndRead()
 bool FCookOnTheFlyPackageStoreBackend::DoesPackageExist(FPackageId PackageId)
 {
 	FReadScopeLock ReadLock(EntriesLock);
-	FEntryInfo EntryInfo = PackageIdToEntryInfo.FindRef(PackageId);
-	return EntryInfo.Status != EPackageStoreEntryStatus::Missing;
+	const FEntryInfo* EntryInfo = PackageIdToEntryInfo.Find(PackageId);
+	if (EntryInfo == nullptr)	
+	{
+		// We didn't encounter a cooked version of this package yet, but it may still exist on the server
+		return AllServerOnDiskPackages.Find(PackageId) != nullptr;
+	}
+	else
+	{
+		return EntryInfo->Status != EPackageStoreEntryStatus::Missing;
+	}
 }
 
 EPackageStoreEntryStatus FCookOnTheFlyPackageStoreBackend::GetPackageStoreEntry(FPackageId PackageId,
@@ -189,6 +221,16 @@ void FCookOnTheFlyPackageStoreBackend::AddPackages(TArray<FPackageStoreEntryReso
 
 		UE_LOG(LogCookOnTheFly, Verbose, TEXT("0x%s '%s' [OK] (Cooked/Failed='%d/%d')"),
 			*LexToString(PackageId), *PackageEntries[EntryInfo.EntryIndex].PackageName.ToString(), PackageStats.Cooked.Load(), PackageStats.Failed.Load());
+	}
+}
+
+void FCookOnTheFlyPackageStoreBackend::AddOnDiskPackages(const TArray<FPackageId>& Packages)
+{
+	FWriteScopeLock WriteLock(EntriesLock);
+	AllServerOnDiskPackages.Reserve(Packages.Num());
+	for (const FPackageId& PackageID : Packages)
+	{
+		AllServerOnDiskPackages.Emplace(PackageID);
 	}
 }
 

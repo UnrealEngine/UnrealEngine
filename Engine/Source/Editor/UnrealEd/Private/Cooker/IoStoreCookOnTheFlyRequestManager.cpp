@@ -47,15 +47,33 @@ public:
 		PackageIdToName.Add(FPackageId::FromName(PackageName), PackageName);
 	}
 
-	FName Get(FPackageId PackageId)
+	FName Get(FPackageId PackageId) const
 	{
 		FScopeLock _(&CriticalSection);
 		return PackageIdToName.FindRef(PackageId);
 	}
 
+	uint64 Num() const
+	{
+		FScopeLock _(&CriticalSection);
+		return PackageIdToName.Num();
+	}
+
+	/**
+	 * Iterate over all entries in the registry
+	 */
+	void ForEachPackage(TFunction<void(const FPackageId&, const FName&)> Visitor) const
+	{
+		FScopeLock _(&CriticalSection);
+		for (const TPair<FPackageId, FName>& Entry : PackageIdToName)
+		{
+			Visitor(Entry.Key, Entry.Value);
+		}
+	}
+
 private:
 	TMap<FPackageId, FName> PackageIdToName;
-	FCriticalSection CriticalSection;
+	mutable FCriticalSection CriticalSection;
 };
 
 class FIoStoreCookOnTheFlyRequestManager final
@@ -74,6 +92,7 @@ public:
 		ConnectionServer->OnRequest(ECookOnTheFlyMessage::GetCookedPackages).BindRaw(this, &FIoStoreCookOnTheFlyRequestManager::HandleClientRequest);
 		ConnectionServer->OnRequest(ECookOnTheFlyMessage::CookPackage).BindRaw(this, &FIoStoreCookOnTheFlyRequestManager::HandleClientRequest);
 		ConnectionServer->OnRequest(ECookOnTheFlyMessage::RecookPackages).BindRaw(this, &FIoStoreCookOnTheFlyRequestManager::HandleClientRequest);
+		ConnectionServer->OnRequest(ECookOnTheFlyMessage::GetAllOnDiskPackages).BindRaw(this, &FIoStoreCookOnTheFlyRequestManager::HandleClientRequest);
 
 		MessageEndpoint = FMessageEndpoint::Builder("FCookOnTheFly");
 	}
@@ -574,6 +593,9 @@ private:
 			case UE::Cook::ECookOnTheFlyMessage::RecookPackages:
 				bRequestOk = HandleRecookPackagesRequest(Connection.GetPlatformName(), Request, Response);
 				break;
+			case UE::Cook::ECookOnTheFlyMessage::GetAllOnDiskPackages:
+				bRequestOk = HandleGetAllOnDiskPackagesRequest(Connection.GetPlatformName(), Request, Response);
+				break;
 			default:
 				return false;
 		}
@@ -703,6 +725,44 @@ private:
 			{
 				PackagesToRecook.Add(PackageId);
 			}
+		}
+
+		Response.SetStatus(UE::Cook::ECookOnTheFlyMessageStatus::Ok);
+
+		return true;
+	}
+
+	bool HandleGetAllOnDiskPackagesRequest(const FName& PlatformName, const UE::Cook::FCookOnTheFlyRequest& Request, UE::Cook::FCookOnTheFlyResponse& Response)
+	{
+		using namespace UE::ZenCookOnTheFly::Messaging;
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(CookOnTheFly::HandleGetAllOnDiskPackagesRequest);
+
+		if (PlatformName.IsNone())		// only accept this request from non-editor clients
+		{
+			UE_LOG(LogCookOnTheFly, Warning, TEXT("GetAllOnDiskPackages from editor client"));
+			Response.SetStatus(UE::Cook::ECookOnTheFlyMessageStatus::Error);
+			return true;
+		}
+		else
+		{
+			FPlatformContext& Context = GetContext(PlatformName);
+			Context.RequestCookSessionAndWait();		
+
+			// After this point the packages have been enumerated into FPlatformContext::PackageRegistry
+			check(bCookerGlobalsInitialized);		
+
+			FGetAllOnDiskPackagesRequest AllOnDiskPackages;
+			AllOnDiskPackages.PackageIds.Reserve(PackageRegistry.Num());
+			{
+				FScopeLock __(&Context.GetLock());
+				PackageRegistry.ForEachPackage([&AllOnDiskPackages](const FPackageId& ID, const FName& Name)
+					{
+						AllOnDiskPackages.PackageIds.Emplace(ID);
+					});
+			}
+
+			Response.SetBodyTo(MoveTemp(AllOnDiskPackages));
 		}
 
 		Response.SetStatus(UE::Cook::ECookOnTheFlyMessageStatus::Ok);

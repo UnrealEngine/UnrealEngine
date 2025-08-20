@@ -37,6 +37,10 @@ public:
 
 	virtual void EndRead() override;
 
+	/**
+	 *	Returns true if a cooked or uncooked package exists on-disk on the COTF server
+	 *	Note this may not be accurate for generated packages 
+	 */
 	bool DoesPackageExist(FPackageId PackageId);
 	virtual EPackageStoreEntryStatus GetPackageStoreEntry(FPackageId PackageId, FName PackageName,
 		FPackageStoreEntry& OutPackageStoreEntry) override;
@@ -47,10 +51,13 @@ public:
 	}
 	
 private:
+	void GetCookedPackagesFromServer();
+	void GetAllAvailablePackagesFromServer();
 	void SendCookRequest(TArray<TPair<FPackageId, FName>> PackageIds);
 	EPackageStoreEntryStatus CreatePackageStoreEntry(const FEntryInfo& EntryInfo, FPackageStoreEntry& OutPackageStoreEntry);
 	void AddPackages(TArray<FPackageStoreEntryResource> Entries, TArray<FPackageId> FailedPackageIds,
 		TArray<TPair<FPackageId, FName>> PackageIdsAndNames);
+	void AddOnDiskPackages(const TArray<FPackageId>& Packages);
 	void OnCookOnTheFlyMessage(const UE::Cook::FCookOnTheFlyMessage& Message);
 	void CheckActivity();
 
@@ -60,6 +67,11 @@ private:
 	TMap<FPackageId, FEntryInfo> PackageIdToEntryInfo;
 	TChunkedArray<FPackageStoreEntryResource> PackageEntries;
 	TArray<TPair<FPackageId, FName>> RequestedPackageIds;
+	/**
+	 * All packages available on-disk on the COTF server. 
+	 * Populated from server asset registry when connection is established. These may be cooked or uncooked
+	 */ 
+	TSet<FPackageId> AllServerOnDiskPackages;	
 	FPackageStats PackageStats;
 
 	const double MaxInactivityTime = 20;

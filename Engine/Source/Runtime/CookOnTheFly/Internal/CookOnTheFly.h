@@ -48,6 +48,8 @@ enum class ECookOnTheFlyMessage : uint32
 	RecookPackages		= 0x70,
 	/* Legacy message for NetworkPlatformFile */
 	NetworkPlatformFile	= 0x80,
+	/* Request for a list of on-disk packages, which may or may not be cooked or cookable for a given platform */
+	GetAllOnDiskPackages = 0x90
 };
 ENUM_CLASS_FLAGS(ECookOnTheFlyMessage);
 
