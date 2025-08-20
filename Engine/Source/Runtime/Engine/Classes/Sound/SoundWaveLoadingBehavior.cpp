@@ -16,6 +16,7 @@
 #if WITH_EDITOR
 #include "Algo/Sort.h"
 #include "Cooker/CookDependency.h"
+#include "Cooker/CookDependencyContext.h"
 #include "Cooker/CookEvents.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"

@@ -45,6 +45,7 @@
 #include "Algo/Sort.h"
 #include "Containers/AnsiString.h"
 #include "Cooker/CookDependency.h"
+#include "Cooker/CookDependencyContext.h"
 #include "Cooker/CookEvents.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "MaterialCachedData.h"

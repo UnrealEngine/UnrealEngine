@@ -31,6 +31,7 @@
 #include "ISourceControlModule.h"
 #include "Algo/Sort.h"
 #include "Cooker/CookDependency.h"
+#include "Cooker/CookDependencyContext.h"
 #include "UObject/ICookInfo.h"
 #include "Editor.h"
 #include "PropertyHandle.h"

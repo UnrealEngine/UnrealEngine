@@ -25,6 +25,7 @@
 #include "UObject/Package.h"
 
 #if WITH_EDITOR
+#include "Cooker/CookDependencyContext.h"
 #include "Cooker/CookEvents.h"
 #endif
 

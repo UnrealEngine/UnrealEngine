@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Cooker/CookDependencyContext.h"
 #include "Engine/Blueprint.h"
 #include "HAL/FileManager.h"
 #include "IO/IoHash.h"

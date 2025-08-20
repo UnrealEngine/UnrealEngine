@@ -9,6 +9,7 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Cooker/ConsoleVariableData.h"
+#include "Cooker/CookDependencyContext.h"
 #include "CoreGlobals.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -1049,57 +1050,6 @@ bool FCookDependency::ConsoleVariableDataLessThan(const FConsoleVariableData& A,
 bool FCookDependency::ConsoleVariableDataEqual(const FConsoleVariableData& A, const FConsoleVariableData& B)
 {
 	return A == B;
-}
-
-void FCookDependencyContext::Update(const void* Data, uint64 Size)
-{
-	FBlake3& Blake3Hasher = *(reinterpret_cast<FBlake3*>(Hasher));
-	Blake3Hasher.Update(Data, Size);
-}
-
-void FCookDependencyContext::ReportInvalidated()
-{
-	OnInvalidated(ELogVerbosity::Display);
-}
-
-void FCookDependencyContext::ReportError()
-{
-	OnInvalidated(ELogVerbosity::Error);
-}
-
-void FCookDependencyContext::Log(ELogVerbosity::Type Verbosity, FString Message)
-{
-	for (TUniqueFunction<FString(FString&&)>& Handler : ErrorHandlers)
-	{
-		Message = Handler(MoveTemp(Message));
-	}
-	OnLog(Verbosity, MoveTemp(Message));
-}
-
-FCookDependencyContext::FErrorHandlerScope::FErrorHandlerScope(FCookDependencyContext& InContext)
-	: Context(InContext)
-{
-}
-
-FCookDependencyContext::FErrorHandlerScope::~FErrorHandlerScope()
-{
-	check(!Context.ErrorHandlers.IsEmpty());
-	Context.ErrorHandlers.Pop(EAllowShrinking::No);
-}
-
-FCookDependencyContext::FErrorHandlerScope FCookDependencyContext::ErrorHandlerScope(
-	TUniqueFunction<FString(FString&&)>&& ErrorHandler)
-{
-	ErrorHandlers.Add(MoveTemp(ErrorHandler));
-	// We rely on Copy elision to not move-construct this scope, so that it only calls the destructor once.
-	return FErrorHandlerScope(*this);
-}
-
-void* FCookDependencyContext::SetHasher(void* NewHasher)
-{
-	void* Temp = Hasher;
-	Hasher = NewHasher;
-	return Temp;
 }
 
 } // namespace UE::Cook

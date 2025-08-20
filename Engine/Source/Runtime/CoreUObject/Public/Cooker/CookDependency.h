@@ -19,6 +19,7 @@ class UObject;
 namespace UE::ConfigAccessTracking { enum class ELoadType : uint8; }
 namespace UE::ConfigAccessTracking { struct FConfigAccessData; }
 namespace UE::Cook { class FConsoleVariableData; }
+namespace UE::Cook { struct FCookDependencyContext; }
 struct FARFilter;
 #endif
 
@@ -26,89 +27,6 @@ struct FARFilter;
 
 namespace UE::Cook
 {
-
-/** Context passed into UE_COOK_DEPENDENCY_FUNCTION functions to provide calling flags and receive hash output. */
-struct FCookDependencyContext
-{
-public:
-	/** InHasher is void* to mask the implementation details of the hashbuilder. See Update function. */
-	explicit FCookDependencyContext(void* InHasher,
-		TUniqueFunction<void(ELogVerbosity::Type, FString&&)>&& InOnLog,
-		TUniqueFunction<void(ELogVerbosity::Type)>&& InOnInvalidated,
-		FName InPackageName);
-
-	/**
-	 * Update the hashbuilder for the key being constructed (e.g. TargetDomainKey for cooked packages)
-	 * with the given Data of Size bytes.
-	 */
-	COREUOBJECT_API void Update(const void* Data, uint64 Size);
-
-	/**
-	 * Reports that current evaluation of the function is different from all previous evaluations for a reason that
-	 * cannot be reported as data passed into Update. When called while calculating the initial hash this call is
-	 * ignored. When called while testing incrementally skippable the package is marked modified and recooked.
-	 */
-	COREUOBJECT_API void ReportInvalidated();
-
-	/**
-	 * Reports failure to compute the hash (e.g. because a file cannot be read).
-	 * When called while calculating the initial hash the storage of the key fails and the package will be recooked on
-	 * the next cook. When called while testing incrementally skippable the package is marked modified and recooked.
-	 */
-	COREUOBJECT_API void ReportError();
-
-	/**
-	 * Send a message to the cook dependency context with the given severity. The message may be suppressed or
-	 * reduced in verbosity based on the calling context.
-	 */
-	COREUOBJECT_API void Log(ELogVerbosity::Type, FString Message);
-
-	/** Calls Log(Error, Message) and ReportError. */
-	void LogError(FString Message);
-
-	/** Calls Log(Display, Message) and ReportInvalidated. */
-	void LogInvalidated(FString Message);
-
-	/**
-	 * Private implementation struct used for AddErrorHandlerScope. Should only be used via
-	 * FCookDependencyContext::FErrorHandlerScope& Scope = Context.ErrorHandlerScope(<Function>);
-	 */
-	struct FErrorHandlerScope
-	{
-	public:
-		COREUOBJECT_API ~FErrorHandlerScope();
-	private:
-		COREUOBJECT_API FErrorHandlerScope(FCookDependencyContext& InContext);
-		friend FCookDependencyContext;
-		FCookDependencyContext& Context;
-	};
-
-	/**
-	 * Add a function that will be removed when the return value goes out of scope, to modify error strings reported
-	 * inside the scope before passing them on to higher scopes or the error consumer.
-	 * e.g. 
-	 * FCookDependencyContext::FErrorHandlerScope Scope = Context.ErrorHandlerScope([](FString&& Inner)
-	 * { return FString::Printf(TEXT("OuterClass for %s: %s"), *Name, *Inner);});
-	 */
-	[[nodiscard]] COREUOBJECT_API FErrorHandlerScope ErrorHandlerScope(
-		TUniqueFunction<FString(FString&&)>&& ErrorHandler);
-
-	/**
-	 * Get the name of the package being considered
-	 */
-	FName GetPackageName() const { return PackageName; }
-
-	/** Set a new hasher and return the old one. */
-	void* SetHasher(void* NewHasher);
-
-private:
-	TUniqueFunction<void(ELogVerbosity::Type, FString&&)> OnLog;
-	TUniqueFunction<void(ELogVerbosity::Type)> OnInvalidated;
-	TArray<TUniqueFunction<FString(FString&&)>, TInlineAllocator<1>> ErrorHandlers;
-	FName PackageName;
-	void* Hasher; // Type is void* to mask the implementation detail
-};
-
 /**
  * TypeSelector enum for the FCookDependency variable type. Values are serialized into the oplog as integers,
  * so do not change them without changing oplog version.
@@ -475,19 +393,6 @@ struct FCookDependencyFunctionRegistration
 #if WITH_EDITOR
 namespace UE::Cook
 {
-
-inline void FCookDependencyContext::LogError(FString Message)
-{
-	Log(ELogVerbosity::Error, MoveTemp(Message));
-	ReportError();
-}
-
-inline void FCookDependencyContext::LogInvalidated(FString Message)
-{
-	Log(ELogVerbosity::Display, MoveTemp(Message));
-	ReportInvalidated();
-}
-
 inline ECookDependency FCookDependency::GetType() const
 {
 	return Type;
@@ -754,17 +659,6 @@ inline void FCookDependency::SetValue(const FIoHash& Hash)
 inline void FCookDependency::SetValue(const FUtf8String& String)
 {
 	SetValue(ConvertToHash(String));
-}
-
-inline FCookDependencyContext::FCookDependencyContext(void* InHasher,
-	TUniqueFunction<void(ELogVerbosity::Type, FString&&)>&& InOnLog,
-	TUniqueFunction<void(ELogVerbosity::Type)>&& InOnInvalidated,
-	FName InPackageName)
-	: OnLog(MoveTemp(InOnLog))
-	, OnInvalidated(MoveTemp(InOnInvalidated))
-	, PackageName(InPackageName)
-	, Hasher(InHasher)
-{
 }
 
 } // namespace UE::Cook
