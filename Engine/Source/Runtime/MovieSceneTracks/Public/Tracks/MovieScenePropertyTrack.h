@@ -16,6 +16,11 @@
 #include "UObject/ObjectMacros.h"
 #include "MovieScenePropertyTrack.generated.h"
 
+namespace UE::MovieScene
+{
+	struct FPropertyDefinition;
+}
+
 /**
  * Base class for tracks that animate an object property
  */
@@ -36,6 +41,9 @@ public:
 	MOVIESCENETRACKS_API virtual void RemoveSectionAt(int32 SectionIndex) override;
 	MOVIESCENETRACKS_API virtual bool IsEmpty() const override;
 	MOVIESCENETRACKS_API virtual const TArray<UMovieSceneSection*>& GetAllSections() const override;
+	virtual void InitializeFromProperty(const FProperty* Property, const UE::MovieScene::FPropertyDefinition* Definition)
+	{
+	}
 
 #if WITH_EDITORONLY_DATA
 	MOVIESCENETRACKS_API virtual FText GetDefaultDisplayName() const override;

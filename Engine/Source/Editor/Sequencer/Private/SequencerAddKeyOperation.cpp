@@ -101,6 +101,9 @@ void FAddKeyOperation::AddPreFilteredNodes(TArrayView<const TWeakPtr<FViewModel>
 				{
 					TSharedPtr<ITrackExtension> TrackExtension = Child->CastThisShared<ITrackExtension>();
 					ConsiderKeyableAreas(TrackExtension, *Child);
+
+					// Stop recursively iterating everything within this Child again since we just considered all keyable areas for this and its children
+					Child.IgnoreCurrentChildren();
 				}
 			}
 		}
@@ -120,9 +123,10 @@ bool FAddKeyOperation::ConsiderKeyableAreas(TSharedPtr<ITrackExtension> InTrackM
 		UMovieSceneTrack* Track = Cast<UMovieSceneTrack>(Section->GetOuter());
 		if (Track && Track->GetSectionToKey() == Section)
 		{
-			for (TParentFirstChildIterator<FChannelGroupModel> ChannelGroupModelIt(SectionModel->AsShared(), bIncludeThis); ChannelGroupModelIt; ++ChannelGroupModelIt)
-			{
-				bKeyedAnything |= ProcessKeyArea(InTrackModel, *ChannelGroupModelIt);
+			ISequencerTrackEditor* TrackEditor = InTrackModel->GetTrackEditor().Get();
+			for (TParentFirstChildIterator<FChannelModel> ChannelModelIt(SectionModel->AsShared(), bIncludeThis); ChannelModelIt; ++ChannelModelIt)
+			{	
+				bKeyedAnything |= ProcessKeyArea(TrackEditor, ChannelModelIt->GetKeyArea());
 			}
 		}
 	}

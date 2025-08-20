@@ -11,7 +11,8 @@
 #include "MovieSceneTrack.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/SubclassOf.h"
-#include "TrackEditors/PropertyTrackEditors/BoolPropertyTrackEditor.h"
+#include "KeyframeTrackEditor.h"
+#include "Tracks/MovieSceneSpawnTrack.h"
 #include "UObject/NameTypes.h"
 
 #define UE_API MOVIESCENETOOLS_API
@@ -32,9 +33,7 @@ struct FGuid;
  * A property track editor for controlling the lifetime of a sapwnable object
  */
 class FSpawnTrackEditor
-	// TODO: Don't derive from bool property track editor here since it doesn't actually edit
-	// bool property tracks.
-	: public FBoolPropertyTrackEditor
+	: public FKeyframeTrackEditor<UMovieSceneSpawnTrack>
 {
 public:
 
@@ -64,7 +63,8 @@ public:
 	virtual TSharedPtr<SWidget> BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params) override  { return TSharedPtr<SWidget>(); }
 	virtual bool HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid) override { return false; }
 	UE_API virtual bool SupportsType(TSubclassOf<UMovieSceneTrack> Type) const override;
-    UE_API virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
+	UE_API virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
+	UE_API virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
 
 private:
 

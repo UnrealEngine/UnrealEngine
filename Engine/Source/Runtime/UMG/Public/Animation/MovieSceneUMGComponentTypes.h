@@ -8,7 +8,7 @@
 #include "EntitySystem/MovieSceneEntityIDs.h"
 #include "EntitySystem/MovieScenePropertySystemTypes.h"
 #include "EntitySystem/MovieScenePropertyTraits.h"
-#include "EntitySystem/MovieScenePropertyMetaDataTraits.h"
+#include "EntitySystem/MovieScenePropertyMetaData.h"
 
 #include "Containers/ArrayView.h"
 
@@ -51,8 +51,11 @@ struct FIntermediateMargin
 UMG_API void ConvertOperationalProperty(const FIntermediateMargin& In, FMargin& Out);
 UMG_API void ConvertOperationalProperty(const FMargin& In, FIntermediateMargin& Out);
 
-using FMarginTraits = TIndirectPropertyTraits<FMargin, FIntermediateMargin>;
-using FWidgetTransformPropertyTraits = TIndirectPropertyTraits<FWidgetTransform, FIntermediateWidgetTransform>;
+UMG_API void UnpackChannelsFromOperational(const FIntermediateMargin& In, const FProperty& Property, FUnpackedChannelValues& OutUnpackedValues);
+UMG_API void UnpackChannelsFromOperational(const FIntermediateWidgetTransform& In, const FProperty& Property, FUnpackedChannelValues& OutUnpackedValues);
+
+using FMarginTraits = TPropertyTraits<FMargin, FIntermediateMargin>;
+using FWidgetTransformPropertyTraits = TPropertyTraits<FWidgetTransform, FIntermediateWidgetTransform>;
 
 struct FMovieSceneUMGComponentTypes
 {

@@ -154,12 +154,12 @@ public:
 		bool bTrackExisted;
 
 		UMovieScene* MovieScene = GetSequencer()->GetFocusedMovieSceneSequence()->GetMovieScene();
-		Result.Track = MovieScene->FindTrack<TrackClass>();
+		Result.Track = MovieScene->template FindTrack<TrackClass>();
 		bTrackExisted = Result.Track != nullptr;
 
 		if (Result.Track == nullptr)
 		{
-			Result.Track = MovieScene->AddTrack<TrackClass>();
+			Result.Track = MovieScene->template AddTrack<TrackClass>();
 		}
 
 		Result.bWasCreated = bTrackExisted == false && Result.Track != nullptr;

@@ -155,6 +155,11 @@ FOnObjectPropertyChanged& FSequencerObjectChangeListener::GetOnAnyPropertyChange
 	return ObjectToPropertyChangedEvent.FindOrAdd(&Object);
 }
 
+void FSequencerObjectChangeListener::AddFindPropertyChangedHandler(FFindAnimatablePropertyChangedHandler&& Handler)
+{
+	FindPropertyChangedHandlers.Emplace(MoveTemp(Handler));
+}
+
 void FSequencerObjectChangeListener::ReportObjectDestroyed(UObject& Object)
 {
 	ObjectToPropertyChangedEvent.Remove(&Object);
@@ -357,6 +362,17 @@ bool FSequencerObjectChangeListener::CanKeyProperty_Internal(FCanKeyPropertyPara
 				InOutProperty = Property;
 				InOutDelegate = *DelegatePtr;
 				return true;
+			}
+
+			for (const FFindAnimatablePropertyChangedHandler& FindHandler : FindPropertyChangedHandlers)
+			{
+				FOnAnimatablePropertyChanged PropertyChanged = FindHandler.Execute(Property);
+				if (PropertyChanged.IsBound())
+				{
+					InOutProperty = Property;
+					InOutDelegate = MoveTemp(PropertyChanged);
+					return true;
+				}
 			}
 
 			const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property);

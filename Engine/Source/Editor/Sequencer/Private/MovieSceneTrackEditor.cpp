@@ -170,12 +170,15 @@ void FMovieSceneTrackEditor::AnimatablePropertyChanged( FOnKeyProperty OnKeyProp
 
 FMovieSceneTrackEditor::FFindOrCreateHandleResult FMovieSceneTrackEditor::FindOrCreateHandleToObject( UObject* Object, bool bCreateHandleIfMissing, const FName& CreatedFolderName)
 {
-	FFindOrCreateHandleResult Result;
-	bool bHandleWasValid = GetSequencer()->GetHandleToObject( Object, false ).IsValid();
-	
+	FGuid ObjectBindingID = GetSequencer()->GetHandleToObject(Object, false);
+	if (ObjectBindingID.IsValid() || !bCreateHandleIfMissing)
+	{
+		return FFindOrCreateHandleResult{ ObjectBindingID, false };
+	}
 
-	Result.Handle = GetSequencer()->GetHandleToObject( Object, bCreateHandleIfMissing, CreatedFolderName);
-	Result.bWasCreated = bHandleWasValid == false && Result.Handle.IsValid();
+	FFindOrCreateHandleResult Result;
+	Result.Handle      = GetSequencer()->GetHandleToObject(Object, true, CreatedFolderName);
+	Result.bWasCreated = Result.Handle.IsValid();
 	return Result;
 }
 

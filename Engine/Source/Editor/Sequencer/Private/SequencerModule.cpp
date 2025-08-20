@@ -23,6 +23,9 @@
 #include "MovieSceneSequence.h"
 #include "Sections/MovieSceneSubSection.h"
 
+#include "EntitySystem/MovieScenePropertyRegistry.h"
+#include "EntitySystem/BuiltInComponentTypes.h"
+
 #include "MVVM/CurveEditorExtension.h"
 #include "MVVM/CurveEditorIntegrationExtension.h"
 #include "MVVM/FolderModelStorageExtension.h"
@@ -597,6 +600,18 @@ public:
 		{
 			return true;
 		}
+
+		const UE::MovieScene::FPropertyRegistry& PropertyRegistry = UE::MovieScene::FBuiltInComponentTypes::Get()->PropertyRegistry;
+
+		// Find the property that applies to this
+		for (const UE::MovieScene::FPropertyDefinition& PropertyDefinition : PropertyRegistry.GetProperties())
+		{
+			if (PropertyDefinition.Handler->SupportsProperty(PropertyDefinition, *Property))
+			{
+				return true;
+			}
+		}
+
 
 		FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property);
 

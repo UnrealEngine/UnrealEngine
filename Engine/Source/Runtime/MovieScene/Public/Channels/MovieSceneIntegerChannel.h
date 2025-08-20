@@ -99,7 +99,17 @@ struct FMovieSceneIntegerChannel : public FMovieSceneChannel
 	 * @param OutValue   A value to receive the result
 	 * @return true if the channel was evaluated successfully, false otherwise
 	 */
-	MOVIESCENE_API bool Evaluate(FFrameTime InTime, int32& OutValue) const;
+	MOVIESCENE_API bool Evaluate(FFrameTime InTime, int64& OutValue) const;
+	bool Evaluate(FFrameTime InTime, int32& OutValue) const
+	{
+		int64 Value = 0;
+		if (Evaluate(InTime, Value))
+		{
+			OutValue = static_cast<int32>(Value);
+			return true;
+		}
+		return false;
+	}
 
 	/**
 	 * Evaluate the interpolated value when bInterpolateLinearKeys is true

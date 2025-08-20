@@ -1274,7 +1274,7 @@ struct FGatherControlRigParameterValues
 
 	void ForEachAllocation(FEntityAllocationIteratorItem Item, const FAccumulatedControlEntryIndex* EntryIndices,
 		const FName* ParameterNames,
-		const FMovieSceneControlRigSpaceBaseKey* OptSpaceResults, const bool* OptBoolResults, const uint8* OptByteResults, const int32* OptIntegerResults,
+		const FMovieSceneControlRigSpaceBaseKey* OptSpaceResults, const bool* OptBoolResults, const uint8* OptByteResults, const int64* OptIntegerResults,
 		const double* OptDoubleResults0, const double* OptDoubleResults1, const double* OptDoubleResults2,
 		const double* OptDoubleResults3, const double* OptDoubleResults4, const double* OptDoubleResults5,
 		const double* OptDoubleResults6, const double* OptDoubleResults7, const double* OptDoubleResults8
@@ -1314,7 +1314,7 @@ struct FGatherControlRigParameterValues
 			check(OptIntegerResults);
 			for (int32 Index = 0; Index < Num; ++Index)
 			{
-				AccumulatedValues->Store(EntryIndices[Index], OptIntegerResults[Index]);
+				AccumulatedValues->Store(EntryIndices[Index], static_cast<int32>(OptIntegerResults[Index]));
 			}
 		}
 		else if (AllocationType.Contains(TracksComponents->Parameters.Scalar.PropertyTag))

@@ -4,37 +4,15 @@
 
 #include "AnimatedPropertyKey.h"
 #include "Containers/Array.h"
-#include "Containers/ArrayView.h"
-#include "Containers/ContainerAllocationPolicies.h"
-#include "CoreMinimal.h"
-#include "Delegates/Delegate.h"
-#include "HAL/PlatformCrt.h"
-#include "ISequencer.h"
-#include "ISequencerSection.h"
-#include "ISequencerTrackEditor.h"
-#include "KeyframeTrackEditor.h"
-#include "Misc/Guid.h"
 #include "PropertyTrackEditor.h"
-#include "Sections/MovieSceneBoolSection.h"
-#include "Templates/SharedPointer.h"
-#include "Templates/UnrealTemplate.h"
 #include "Tracks/MovieSceneBoolTrack.h"
-#include "UObject/UnrealNames.h"
 
-#define UE_API MOVIESCENETOOLS_API
-
-class FPropertyChangedParams;
-class ISequencer;
-class ISequencerSection;
-class ISequencerTrackEditor;
-class UMovieSceneSection;
-class UMovieSceneTrack;
-struct FGuid;
+UE_DEPRECATED_HEADER(5.7, "This header is no longer in use.")
 
 /**
  * A property track editor for Booleans.
  */
-class FBoolPropertyTrackEditor
+class UE_DEPRECATED(5.7, "This class is no longer in use") FBoolPropertyTrackEditor
 	: public FPropertyTrackEditor<UMovieSceneBoolTrack>
 {
 public:
@@ -55,21 +33,4 @@ public:
 	{
 		return TArray<FAnimatedPropertyKey, TInlineAllocator<1>>({ FAnimatedPropertyKey::FromPropertyTypeName(NAME_BoolProperty) });
 	}
-
-	/**
-	 * Creates an instance of this class (called by a sequencer).
-	 *
-	 * @param OwningSequencer The sequencer instance to be used by this tool.
-	 * @return The new instance of this class.
-	 */
-	static UE_API TSharedRef<ISequencerTrackEditor> CreateTrackEditor( TSharedRef<ISequencer> OwningSequencer );
-
-protected:
-
-	//~ FPropertyTrackEditor interface
-	UE_API virtual FText GetDisplayName() const override;
-	UE_API virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
-	UE_API virtual void GenerateKeysFromPropertyChanged( const FPropertyChangedParams& PropertyChangedParams, UMovieSceneSection* SectionToKey, FGeneratedTrackKeys& OutGeneratedKeys ) override;
 };
-
-#undef UE_API

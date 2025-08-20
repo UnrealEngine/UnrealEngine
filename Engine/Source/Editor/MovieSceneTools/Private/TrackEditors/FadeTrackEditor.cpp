@@ -5,7 +5,6 @@
 #include "Channels/MovieSceneFloatChannel.h"
 #include "Containers/Array.h"
 #include "Delegates/Delegate.h"
-#include "TrackEditors/PropertyTrackEditors/FloatPropertyTrackEditor.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformCrt.h"
@@ -120,7 +119,7 @@ TSharedRef<ISequencerTrackEditor> FFadeTrackEditor::CreateTrackEditor(TSharedRef
  *****************************************************************************/
 
 FFadeTrackEditor::FFadeTrackEditor(TSharedRef<ISequencer> InSequencer)
-	: FFloatPropertyTrackEditor(InSequencer)
+	: FKeyframeTrackEditor(InSequencer)
 { }
 
 /* ISequencerTrackEditor interface

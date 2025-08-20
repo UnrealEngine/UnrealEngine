@@ -13,7 +13,12 @@ namespace MovieScene
 
 
 template<typename PropertyTraits, typename ...MetaDataTypes, int ...CompositeIndices, typename ...CompositeTypes>
-void TSetPartialPropertyValuesImpl<PropertyTraits, TPropertyMetaData<MetaDataTypes...>, TIntegerSequence<int, CompositeIndices...>, CompositeTypes...>::ForEachAllocation(const FEntityAllocation* Allocation, TRead<UObject*> BoundObjectComponents, FThreeWayAccessor PropertyBindingComponents, TRead<MetaDataTypes>... InMetaData, TReadOptional<CompositeTypes>... InCompositeComponents) const
+void TSetPartialPropertyValuesImpl<PropertyTraits, TPropertyMetaData<MetaDataTypes...>, TIntegerSequence<int, CompositeIndices...>, CompositeTypes...>::ForEachAllocation(
+	const FEntityAllocation* Allocation,
+	TRead<UObject*> BoundObjectComponents,
+	FThreeWayAccessor PropertyBindingComponents,
+	TRead<MetaDataTypes>... InMetaData,
+	TReadOptional<CompositeTypes>... InCompositeComponents) const
 {
 	// ----------------------------------------------------------------------------------------------------------------------------
 	// For partially animated composites, we first retrieve the current properties for the allocation, then go through and patch in
@@ -37,7 +42,12 @@ void TSetPartialPropertyValuesImpl<PropertyTraits, TPropertyMetaData<MetaDataTyp
 
 
 template<typename PropertyTraits, typename ...MetaDataTypes, int ...CompositeIndices, typename ...CompositeTypes>
-void TSetPartialPropertyValuesImpl<PropertyTraits, TPropertyMetaData<MetaDataTypes...>, TIntegerSequence<int, CompositeIndices...>, CompositeTypes...>::ForEachAllocation(const FEntityAllocation* Allocation, TRead<UObject*> BoundObjectComponents, FTwoWayAccessor PropertyBindingComponents, TRead<MetaDataTypes>... InMetaData, TReadOptional<CompositeTypes>... InCompositeComponents) const
+void TSetPartialPropertyValuesImpl<PropertyTraits, TPropertyMetaData<MetaDataTypes...>, TIntegerSequence<int, CompositeIndices...>, CompositeTypes...>::ForEachAllocation(
+	const FEntityAllocation* Allocation,
+	TRead<UObject*> BoundObjectComponents,
+	FTwoWayAccessor PropertyBindingComponents,
+	TRead<MetaDataTypes>... InMetaData,
+	TReadOptional<CompositeTypes>... InCompositeComponents) const
 {
 	// ----------------------------------------------------------------------------------------------------------------------------
 	// For partially animated composites, we first retrieve the current properties for the allocation, then go through and patch in
@@ -56,7 +66,12 @@ void TSetPartialPropertyValuesImpl<PropertyTraits, TPropertyMetaData<MetaDataTyp
 
 
 template<typename PropertyTraits, typename ...MetaDataTypes, int ...CompositeIndices, typename ...CompositeTypes>
-void TSetPartialPropertyValuesImpl<PropertyTraits, TPropertyMetaData<MetaDataTypes...>, TIntegerSequence<int, CompositeIndices...>, CompositeTypes...>::ForEachCustom(const FEntityAllocation* Allocation, UObject* const* Objects, const FCustomPropertyIndex* Custom, const MetaDataTypes*... InMetaData, const CompositeTypes*... InCompositeComponents) const
+void TSetPartialPropertyValuesImpl<PropertyTraits, TPropertyMetaData<MetaDataTypes...>, TIntegerSequence<int, CompositeIndices...>, CompositeTypes...>::ForEachCustom(
+	const FEntityAllocation* Allocation,
+	UObject* const* Objects,
+	const FCustomPropertyIndex* Custom,
+	const MetaDataTypes*... InMetaData,
+	const CompositeTypes*... InCompositeComponents) const
 {
 	const int32 Num = Allocation->Num();
 
@@ -65,17 +80,22 @@ void TSetPartialPropertyValuesImpl<PropertyTraits, TPropertyMetaData<MetaDataTyp
 		const FCustomPropertyIndex PropertyIndex = Custom[Index];
 
 		StorageType Storage{};
-		PropertyTraits::GetObjectPropertyValue(Objects[Index], InMetaData[Index]..., CustomAccessors[PropertyIndex.Value], Storage);
+		Traits->GetObjectPropertyValue(Objects[Index], InMetaData[Index]..., CustomAccessors[PropertyIndex.Value], Storage);
 
 		PatchCompositeValue(CompositeDefinitions, &Storage, InCompositeComponents ? &InCompositeComponents[Index] : nullptr...);
 
-		PropertyTraits::SetObjectPropertyValue(Objects[Index], InMetaData[Index]..., CustomAccessors[PropertyIndex.Value], Storage);
+		Traits->SetObjectPropertyValue(Objects[Index], InMetaData[Index]..., CustomAccessors[PropertyIndex.Value], Storage);
 	}
 }
 
 
 template<typename PropertyTraits, typename ...MetaDataTypes, int ...CompositeIndices, typename ...CompositeTypes>
-void TSetPartialPropertyValuesImpl<PropertyTraits, TPropertyMetaData<MetaDataTypes...>, TIntegerSequence<int, CompositeIndices...>, CompositeTypes...>::ForEachFast(const FEntityAllocation* Allocation, UObject* const* Objects, const uint16* Fast, const MetaDataTypes*... InMetaData, const CompositeTypes*... InCompositeComponents) const
+void TSetPartialPropertyValuesImpl<PropertyTraits, TPropertyMetaData<MetaDataTypes...>, TIntegerSequence<int, CompositeIndices...>, CompositeTypes...>::ForEachFast(
+	const FEntityAllocation* Allocation,
+	UObject* const* Objects,
+	const uint16* Fast,
+	const MetaDataTypes*... InMetaData,
+	const CompositeTypes*... InCompositeComponents) const
 {
 	const int32 Num = Allocation->Num();
 
@@ -85,17 +105,22 @@ void TSetPartialPropertyValuesImpl<PropertyTraits, TPropertyMetaData<MetaDataTyp
 		checkSlow(PropertyOffset != 0);
 
 		StorageType Storage{};
-		PropertyTraits::GetObjectPropertyValue(Objects[Index], InMetaData[Index]..., PropertyOffset, Storage);
+		Traits->GetObjectPropertyValue(Objects[Index], InMetaData[Index]..., PropertyOffset, Storage);
 
 		PatchCompositeValue(CompositeDefinitions, &Storage, InCompositeComponents ? &InCompositeComponents[Index] : nullptr...);
 
-		PropertyTraits::SetObjectPropertyValue(Objects[Index], InMetaData[Index]..., PropertyOffset, Storage);
+		Traits->SetObjectPropertyValue(Objects[Index], InMetaData[Index]..., PropertyOffset, Storage);
 	}
 }
 
 
 template<typename PropertyTraits, typename ...MetaDataTypes, int ...CompositeIndices, typename ...CompositeTypes>
-void TSetPartialPropertyValuesImpl<PropertyTraits, TPropertyMetaData<MetaDataTypes...>, TIntegerSequence<int, CompositeIndices...>, CompositeTypes...>::ForEachSlow(const FEntityAllocation* Allocation, UObject* const* Objects, const TSharedPtr<FTrackInstancePropertyBindings>* Slow, const MetaDataTypes*... InMetaData, const CompositeTypes*... InCompositeComponents) const
+void TSetPartialPropertyValuesImpl<PropertyTraits, TPropertyMetaData<MetaDataTypes...>, TIntegerSequence<int, CompositeIndices...>, CompositeTypes...>::ForEachSlow(
+	const FEntityAllocation* Allocation,
+	UObject* const* Objects,
+	const TSharedPtr<FTrackInstancePropertyBindings>* Slow,
+	const MetaDataTypes*... InMetaData,
+	const CompositeTypes*... InCompositeComponents) const
 {
 	const int32 Num = Allocation->Num();
 
@@ -104,11 +129,11 @@ void TSetPartialPropertyValuesImpl<PropertyTraits, TPropertyMetaData<MetaDataTyp
 		FTrackInstancePropertyBindings* Bindings = Slow[Index].Get();
 
 		StorageType Storage{};
-		PropertyTraits::GetObjectPropertyValue(Objects[Index], InMetaData[Index]..., Bindings, Storage);
+		Traits->GetObjectPropertyValue(Objects[Index], InMetaData[Index]..., Bindings, Storage);
 
 		PatchCompositeValue(CompositeDefinitions, &Storage, InCompositeComponents ? &InCompositeComponents[Index] : nullptr...);
 
-		PropertyTraits::SetObjectPropertyValue(Objects[Index], InMetaData[Index]..., Bindings, Storage);
+		Traits->SetObjectPropertyValue(Objects[Index], InMetaData[Index]..., Bindings, Storage);
 	}
 }
 

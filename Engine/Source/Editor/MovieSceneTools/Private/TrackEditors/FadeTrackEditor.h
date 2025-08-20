@@ -4,7 +4,8 @@
 
 #include "Templates/SharedPointer.h"
 #include "Templates/SubclassOf.h"
-#include "TrackEditors/PropertyTrackEditors/FloatPropertyTrackEditor.h"
+#include "KeyframeTrackEditor.h"
+#include "Tracks/MovieSceneFadeTrack.h"
 
 class FMenuBuilder;
 class ISequencer;
@@ -20,7 +21,7 @@ struct FSlateBrush;
 * A property track editor for fade control.
 */
 class FFadeTrackEditor
-	: public FFloatPropertyTrackEditor
+	: public FKeyframeTrackEditor<UMovieSceneFadeTrack>
 {
 public:
 

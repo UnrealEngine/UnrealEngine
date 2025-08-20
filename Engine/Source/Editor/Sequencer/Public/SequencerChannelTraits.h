@@ -451,6 +451,11 @@ namespace Sequencer
 		Section->SetRange(NewRange);
 	}
 
+	inline EMovieSceneKeyInterpolation GetInterpolationMode(const FMovieSceneChannel*, FFrameNumber, EMovieSceneKeyInterpolation InDefaultMode)
+	{
+		return InDefaultMode;
+	}
+
 	/**
 	 * Whether the specified channel handle supports curve models or not
 	 */

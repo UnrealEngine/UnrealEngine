@@ -66,7 +66,13 @@ struct TPreAnimatedPropertyTraits<PropertyTraits, TIntegerSequence<int, MetaData
 	using KeyType = TTuple<FObjectKey, FName>;
 	using StorageType = TPreAnimatedPropertyValue<typename PropertyTraits::StorageType, MetaDataTypes...>;
 
-	static void RestorePreAnimatedValue(const KeyType& InKey, StorageType& CachedValue, const FRestoreStateParams& Params)
+	const PropertyTraits* PropertyTraitsInstance;
+
+	TPreAnimatedPropertyTraits(const PropertyTraits* InPropertyTraitsInstance)
+		: PropertyTraitsInstance(InPropertyTraitsInstance)
+	{}
+
+	void RestorePreAnimatedValue(const KeyType& InKey, StorageType& CachedValue, const FRestoreStateParams& Params)
 	{
 		UObject* Object = InKey.Get<0>().ResolveObjectPtr();
 		if (!Object)
@@ -76,15 +82,15 @@ struct TPreAnimatedPropertyTraits<PropertyTraits, TIntegerSequence<int, MetaData
 
 		if (const uint16* FastOffset = CachedValue.Binding.template TryGet<uint16>())
 		{
-			PropertyTraits::SetObjectPropertyValue(Object, CachedValue.MetaData.template Get<MetaDataIndices>()..., *FastOffset, CachedValue.Data);
+			PropertyTraitsInstance->SetObjectPropertyValue(Object, CachedValue.MetaData.template Get<MetaDataIndices>()..., *FastOffset, CachedValue.Data);
 		}
 		else  if (const TSharedPtr<FTrackInstancePropertyBindings>* Bindings = CachedValue.Binding.template TryGet<TSharedPtr<FTrackInstancePropertyBindings>>())
 		{
-			PropertyTraits::SetObjectPropertyValue(Object, CachedValue.MetaData.template Get<MetaDataIndices>()..., Bindings->Get(), CachedValue.Data);
+			PropertyTraitsInstance->SetObjectPropertyValue(Object, CachedValue.MetaData.template Get<MetaDataIndices>()..., Bindings->Get(), CachedValue.Data);
 		}
 		else if (const FCustomPropertyAccessor* CustomAccessor = CachedValue.Binding.template Get<const FCustomPropertyAccessor*>())
 		{
-			PropertyTraits::SetObjectPropertyValue(Object, CachedValue.MetaData.template Get<MetaDataIndices>()..., *CustomAccessor, CachedValue.Data);
+			PropertyTraitsInstance->SetObjectPropertyValue(Object, CachedValue.MetaData.template Get<MetaDataIndices>()..., *CustomAccessor, CachedValue.Data);
 		}
 	}
 };
@@ -100,7 +106,13 @@ struct TPreAnimatedPropertyTraits<PropertyTraits, TPropertyMetaData<>, TIntegerS
 	using KeyType = TTuple<FObjectKey, FName>;
 	using StorageType = TPreAnimatedPropertyValue<typename PropertyTraits::StorageType>;
 
-	static void RestorePreAnimatedValue(const KeyType& InKey, StorageType& CachedValue, const FRestoreStateParams& Params)
+	const PropertyTraits* PropertyTraitsInstance;
+
+	TPreAnimatedPropertyTraits(const PropertyTraits* InPropertyTraitsInstance)
+		: PropertyTraitsInstance(InPropertyTraitsInstance)
+	{}
+
+	void RestorePreAnimatedValue(const KeyType& InKey, StorageType& CachedValue, const FRestoreStateParams& Params)
 	{
 		UObject* Object = InKey.Get<0>().ResolveObjectPtr();
 		if (!Object)
@@ -110,15 +122,15 @@ struct TPreAnimatedPropertyTraits<PropertyTraits, TPropertyMetaData<>, TIntegerS
 
 		if (const uint16* FastOffset = CachedValue.Binding.template TryGet<uint16>())
 		{
-			PropertyTraits::SetObjectPropertyValue(Object, *FastOffset, CachedValue.Data);
+			PropertyTraitsInstance->SetObjectPropertyValue(Object, *FastOffset, CachedValue.Data);
 		}
 		else  if (const TSharedPtr<FTrackInstancePropertyBindings>* Bindings = CachedValue.Binding.template TryGet<TSharedPtr<FTrackInstancePropertyBindings>>())
 		{
-			PropertyTraits::SetObjectPropertyValue(Object, Bindings->Get(), CachedValue.Data);
+			PropertyTraitsInstance->SetObjectPropertyValue(Object, Bindings->Get(), CachedValue.Data);
 		}
 		else if (const FCustomPropertyAccessor* CustomAccessor = CachedValue.Binding.template Get<const FCustomPropertyAccessor*>())
 		{
-			PropertyTraits::SetObjectPropertyValue(Object, *CustomAccessor, CachedValue.Data);
+			PropertyTraitsInstance->SetObjectPropertyValue(Object, *CustomAccessor, CachedValue.Data);
 		}
 	}
 };
@@ -138,7 +150,9 @@ struct TPreAnimatedPropertyStorageImpl<PropertyTraits, TPropertyMetaData<MetaDat
 	static_assert(StorageTraits::SupportsGrouping, "Pre-animated storage for properties should support grouping by object");
 
 	TPreAnimatedPropertyStorageImpl(const FPropertyDefinition& InPropertyDefinition)
-		: MetaDataComponents(InPropertyDefinition.MetaDataTypes)
+		: TPreAnimatedStateStorage<StorageTraits>(static_cast<const PropertyTraits*>(InPropertyDefinition.TraitsInstance))
+		, PropertyTraitsInstance(static_cast<const PropertyTraits*>(InPropertyDefinition.TraitsInstance))
+		, MetaDataComponents(InPropertyDefinition.MetaDataTypes)
 	{
 		check(MetaDataComponents.Num() == sizeof...(MetaDataIndices));
 
@@ -215,21 +229,21 @@ struct TPreAnimatedPropertyStorageImpl<PropertyTraits, TPropertyMetaData<MetaDat
 				if (Fast)
 				{
 					NewValue.Binding.template Set<uint16>(Fast[Index]);
-					PropertyTraits::GetObjectPropertyValue(BoundObjects[Index], MetaData.template Get<MetaDataIndices>()[Index]..., Fast[Index], NewValue.Data);
+					PropertyTraitsInstance->GetObjectPropertyValue(BoundObjects[Index], MetaData.template Get<MetaDataIndices>()[Index]..., Fast[Index], NewValue.Data);
 				}
 				else if (Custom)
 				{
 					const FCustomPropertyAccessor& Accessor = this->CustomAccessors[Custom[Index].Value];
 
 					NewValue.Binding.template Set<const FCustomPropertyAccessor*>(&Accessor);
-					PropertyTraits::GetObjectPropertyValue(BoundObjects[Index], MetaData.template Get<MetaDataIndices>()[Index]..., Accessor, NewValue.Data);
+					PropertyTraitsInstance->GetObjectPropertyValue(BoundObjects[Index], MetaData.template Get<MetaDataIndices>()[Index]..., Accessor, NewValue.Data);
 				}
 				else if (Slow)
 				{
 					const TSharedPtr<FTrackInstancePropertyBindings>& Bindings = Slow[Index];
 
 					NewValue.Binding.template Set<TSharedPtr<FTrackInstancePropertyBindings>>(Bindings);
-					PropertyTraits::GetObjectPropertyValue(BoundObjects[Index], MetaData.template Get<MetaDataIndices>()[Index]..., Bindings.Get(), NewValue.Data);
+					PropertyTraitsInstance->GetObjectPropertyValue(BoundObjects[Index], MetaData.template Get<MetaDataIndices>()[Index]..., Bindings.Get(), NewValue.Data);
 				}
 
 				this->AssignPreAnimatedValue(Entry.ValueHandle.StorageIndex, StorageRequirement, MoveTemp(NewValue));
@@ -244,6 +258,7 @@ struct TPreAnimatedPropertyStorageImpl<PropertyTraits, TPropertyMetaData<MetaDat
 
 protected:
 
+	const PropertyTraits* PropertyTraitsInstance;
 	TArrayView<const FComponentTypeID> MetaDataComponents;
 	FCustomAccessorView CustomAccessors;
 };

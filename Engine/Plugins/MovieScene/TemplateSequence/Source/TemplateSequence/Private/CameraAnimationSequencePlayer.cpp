@@ -52,12 +52,12 @@ struct TUpdateInitialPropertyValuesImpl<PropertyTraits, TIntegerSequence<int, Me
 
 		const FPropertyDefinition& PropertyDefinition = BuiltInComponents->PropertyRegistry.GetDefinition(PropertyComponents.CompositeID);
 
-		TGetPropertyValues<PropertyTraits> GetProperties(PropertyDefinition.CustomPropertyRegistration);
+		TGetPropertyValues<PropertyTraits> GetProperties(&PropertyComponents.PropertyTraits, PropertyDefinition.CustomPropertyRegistration);
 
 		FEntityTaskBuilder()
 			.Read(BuiltInComponents->BoundObject)
 			.ReadOneOf(BuiltInComponents->CustomPropertyIndex, BuiltInComponents->FastPropertyOffset, BuiltInComponents->SlowProperty)
-			.ReadAllOf(PropertyComponents.MetaDataComponents.template GetType<MetaDataIndices>()...)
+			.ReadAllOf(PropertyComponents.MetaDataComponents)
 			.Write(PropertyComponents.InitialValue)
 			.FilterAll({ PropertyComponents.PropertyTag })
 			.SetDesiredThread(Linker->EntityManager.GetGatherThread())

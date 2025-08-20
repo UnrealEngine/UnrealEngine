@@ -10,17 +10,14 @@
 #include "Templates/UnrealTypeTraits.h"
 #include "Containers/StringView.h"
 #include "EntitySystem/MovieSceneComponentAccessors.h"
+#include "EntitySystem/MovieScenePropertyMetaData.h"
 
 class UClass;
 class FTrackInstancePropertyBindings;
 
 
-namespace UE
+namespace UE::MovieScene
 {
-namespace MovieScene
-{
-
-template<typename...> struct TPropertyMetaData;
 
 struct FCustomPropertyIndex
 {
@@ -128,8 +125,12 @@ struct TCustomPropertyAccessorFunctionsImpl<PropertyTraits, TPropertyMetaData<Me
 	SetterFunc Setter;
 };
 
+
 template<typename PropertyTraits>
-using TCustomPropertyAccessorFunctions = TCustomPropertyAccessorFunctionsImpl<PropertyTraits, typename PropertyTraits::MetaDataType>;
+struct TCustomPropertyAccessorFunctions
+	: TCustomPropertyAccessorFunctionsImpl<PropertyTraits, TGetPublicPropertyMetaDataT<PropertyTraits>>
+{
+};
 
 struct FCustomPropertyAccessor
 {
@@ -285,35 +286,31 @@ protected:
 	TArray<TCustomPropertyAccessor<PropertyTraits>, TInlineAllocator<InlineSize>> CustomAccessors;
 };
 
-// #include MovieSceneEntityFactoryTemplates.h for specialization
-template<typename, typename>
-struct TPropertyMetaDataComponentsImpl;
-
-template<typename>
-struct TPropertyMetaDataComponents;
-
-
 /**
  * User-defined property type that is represented as an UE::MovieScene::FPropertyDefinition within UE::MovieScene::FPropertyRegistry
  *
  * This type must be templated on a traits class that defines the storage type for the property, and methods for retrieving and assigning
- * the property value from a UObject*. See TDirectPropertyTraits and TIndirectPropertyTraits for examples. TRuntimePropertyTraits shows
+ * the property value from a UObject*. See TPropertyTraits for an example. TRuntimePropertyTraits shows
  * an example trait for a property that requires additional meta-data components where multiple property types can be represented by
  * a single property definition at runtime (ie, for multi-channel vectors, or colors)
  */
-template<typename PropertyTraits>
+template<typename InPropertyTraits>
 struct TPropertyComponents
 {
+	using MetaDataType = typename InPropertyTraits::MetaDataType;
+
 	FComponentTypeID PropertyTag;
-	TComponentTypeID<typename PropertyTraits::StorageType> InitialValue;
+	TComponentTypeID<typename InPropertyTraits::StorageType> InitialValue;
 
-	TPropertyMetaDataComponents<typename PropertyTraits::MetaDataType> MetaDataComponents;
+	TPropertyMetaDataComponents<typename InPropertyTraits::MetaDataType> MetaDataComponents;
 
-	TCompositePropertyTypeID<PropertyTraits> CompositeID;
+	TCompositePropertyTypeID<InPropertyTraits> CompositeID;
+
+	InPropertyTraits PropertyTraits;
 };
 
 template<typename PropertyTraits, typename MetaDataType>
-struct TSetPropertyValuesImpl{};
+struct TSetPropertyValuesImpl;
 
 
 
@@ -321,10 +318,11 @@ template<typename PropertyTraits, typename ...MetaDataTypes>
 struct TSetPropertyValuesImpl<PropertyTraits, TPropertyMetaData<MetaDataTypes...>>
 {
 	using StorageType = typename PropertyTraits::StorageType;
-	using InParamType     = typename TCallTraits<typename PropertyTraits::StorageType>::ParamType;
+	using InParamType = typename TCallTraits<typename PropertyTraits::StorageType>::ParamType;
 
-	explicit TSetPropertyValuesImpl(ICustomPropertyRegistration* InCustomProperties)
-		: CustomProperties(InCustomProperties)
+	explicit TSetPropertyValuesImpl(const PropertyTraits* InTraits, const ICustomPropertyRegistration* InCustomProperties)
+		: Traits(InTraits)
+		, CustomProperties(InCustomProperties)
 	{
 		if (CustomProperties)
 		{
@@ -354,7 +352,7 @@ struct TSetPropertyValuesImpl<PropertyTraits, TPropertyMetaData<MetaDataTypes...
 	 *     .Read( TComponentTypeID<PropertyType>(...) )
 	 *     .Dispatch_PerEntity<TSetPropertyValues<PropertyType>>(...);
 	 */
-	static void ForEachEntity(UObject* InObject, uint16 PropertyOffset, typename TCallTraits<MetaDataTypes>::ParamType... MetaData, InParamType ValueToSet);
+	void ForEachEntity(UObject* InObject, uint16 PropertyOffset, typename TCallTraits<MetaDataTypes>::ParamType... MetaData, InParamType ValueToSet) const;
 
 
 	/**
@@ -367,7 +365,7 @@ struct TSetPropertyValuesImpl<PropertyTraits, TPropertyMetaData<MetaDataTypes...
 	 *     .Read( TComponentTypeID<PropertyType>(...) )
 	 *     .Dispatch_PerEntity<TSetPropertyValues<PropertyType>>(...);
 	 */
-	static void ForEachEntity(UObject* InObject, const TSharedPtr<FTrackInstancePropertyBindings>& PropertyBindings, typename TCallTraits<MetaDataTypes>::ParamType... MetaData, InParamType ValueToSet);
+	void ForEachEntity(UObject* InObject, const TSharedPtr<FTrackInstancePropertyBindings>& PropertyBindings, typename TCallTraits<MetaDataTypes>::ParamType... MetaData, InParamType ValueToSet) const;
 
 public:
 
@@ -401,7 +399,8 @@ public:
 
 private:
 
-	ICustomPropertyRegistration* CustomProperties;
+	const PropertyTraits* Traits;
+	const ICustomPropertyRegistration* CustomProperties;
 	FCustomAccessorView CustomAccessors;
 };
 
@@ -437,8 +436,8 @@ struct TSetPropertyValues : TSetPropertyValuesImpl<PropertyTraits, typename Prop
 {
 	using ParamType = typename TCallTraits<typename PropertyTraits::StorageType>::ParamType;
 
-	explicit TSetPropertyValues(ICustomPropertyRegistration* InCustomProperties)
-		: TSetPropertyValuesImpl<PropertyTraits, typename PropertyTraits::MetaDataType>(InCustomProperties)
+	explicit TSetPropertyValues(const PropertyTraits* InTraits, const ICustomPropertyRegistration* InCustomProperties)
+		: TSetPropertyValuesImpl<PropertyTraits, typename PropertyTraits::MetaDataType>(InTraits, InCustomProperties)
 	{}
 };
 
@@ -446,7 +445,7 @@ struct TSetPropertyValues : TSetPropertyValuesImpl<PropertyTraits, typename Prop
 
 
 template<typename PropertyTraits, typename MetaDataType>
-struct TGetPropertyValuesImpl{};
+struct TGetPropertyValuesImpl;
 
 
 
@@ -455,8 +454,9 @@ struct TGetPropertyValuesImpl<PropertyTraits, TPropertyMetaData<MetaDataTypes...
 {
 	using StorageType = typename PropertyTraits::StorageType;
 
-	explicit TGetPropertyValuesImpl(ICustomPropertyRegistration* InCustomProperties)
-		: CustomProperties(InCustomProperties)
+	explicit TGetPropertyValuesImpl(const PropertyTraits* InTraits, const ICustomPropertyRegistration* InCustomProperties)
+		: Traits(InTraits)
+		, CustomProperties(InCustomProperties)
 	{
 		if (CustomProperties)
 		{
@@ -537,7 +537,8 @@ public:
 
 private:
 
-	ICustomPropertyRegistration* CustomProperties;
+	const PropertyTraits* Traits;
+	const ICustomPropertyRegistration* CustomProperties;
 	FCustomAccessorView CustomAccessors;
 };
 
@@ -545,8 +546,8 @@ private:
 template<typename PropertyTraits>
 struct TGetPropertyValues : TGetPropertyValuesImpl<PropertyTraits, typename PropertyTraits::MetaDataType>
 {
-	explicit TGetPropertyValues(ICustomPropertyRegistration* InCustomProperties)
-		: TGetPropertyValuesImpl<PropertyTraits, typename PropertyTraits::MetaDataType>(InCustomProperties)
+	explicit TGetPropertyValues(const PropertyTraits* InTraits, const ICustomPropertyRegistration* InCustomProperties)
+		: TGetPropertyValuesImpl<PropertyTraits, typename PropertyTraits::MetaDataType>(InTraits, InCustomProperties)
 	{}
 };
 
@@ -590,8 +591,9 @@ struct TSetCompositePropertyValuesImpl<PropertyTraits, TPropertyMetaData<MetaDat
 {
 	using StorageType = typename PropertyTraits::StorageType;
 
-	explicit TSetCompositePropertyValuesImpl(ICustomPropertyRegistration* InCustomProperties)
-		: CustomProperties(InCustomProperties)
+	explicit TSetCompositePropertyValuesImpl(const PropertyTraits* InTraits, const ICustomPropertyRegistration* InCustomProperties)
+		: Traits(InTraits)
+		, CustomProperties(InCustomProperties)
 	{
 		if (CustomProperties)
 		{
@@ -680,7 +682,8 @@ public:
 
 private:
 
-	ICustomPropertyRegistration* CustomProperties;
+	const PropertyTraits* Traits;
+	const ICustomPropertyRegistration* CustomProperties;
 	FCustomAccessorView CustomAccessors;
 };
 
@@ -688,5 +691,4 @@ template<typename PropertyTraits, typename ...CompositeTypes>
 using TSetCompositePropertyValues = TSetCompositePropertyValuesImpl<PropertyTraits, typename PropertyTraits::MetaDataType, CompositeTypes...>;
 
 
-} // namespace MovieScene
-} // namespace UE
+} // namespace UE::MovieScene

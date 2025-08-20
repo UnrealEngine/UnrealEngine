@@ -9,6 +9,8 @@
 #include "EntitySystem/MovieScenePropertyComponentHandler.h"
 #include "MovieSceneTracksComponentTypes.h"
 #include "Systems/MovieScenePiecewiseDoubleBlenderSystem.h"
+#include "Animation/MovieSceneMarginSection.h"
+#include "Animation/MovieScene2DTransformSection.h"
 
 #include "Components/Widget.h"
 #include "Components/CanvasPanelSlot.h"
@@ -21,6 +23,24 @@ namespace MovieScene
 static bool GMovieSceneUMGComponentTypesDestroyed = false;
 static TUniquePtr<FMovieSceneUMGComponentTypes> GMovieSceneUMGComponentTypes;
 
+void UnpackChannelsFromOperational(const FIntermediateMargin& In, const FProperty& Property, FUnpackedChannelValues& OutUnpackedValues)
+{
+	OutUnpackedValues.Add(UE_MOVIESCENE_UNPACKED_MEMBER(decltype(UMovieSceneMarginSection::LeftCurve)   , 0, In, Left  ));
+	OutUnpackedValues.Add(UE_MOVIESCENE_UNPACKED_MEMBER(decltype(UMovieSceneMarginSection::TopCurve)    , 1, In, Top   ));
+	OutUnpackedValues.Add(UE_MOVIESCENE_UNPACKED_MEMBER(decltype(UMovieSceneMarginSection::RightCurve)  , 2, In, Right ));
+	OutUnpackedValues.Add(UE_MOVIESCENE_UNPACKED_MEMBER(decltype(UMovieSceneMarginSection::BottomCurve) , 3, In, Bottom));
+}
+
+void UnpackChannelsFromOperational(const FIntermediateWidgetTransform& In, const FProperty& Property, FUnpackedChannelValues& OutUnpackedValues)
+{
+	OutUnpackedValues.Add(FUnpackedChannelValue(TIndexedChannelValue<TDecay<decltype(UMovieScene2DTransformSection::Translation[0])>::Type>(In.TranslationX, 0), FName("Translation.X")));
+	OutUnpackedValues.Add(FUnpackedChannelValue(TIndexedChannelValue<TDecay<decltype(UMovieScene2DTransformSection::Translation[1])>::Type>(In.TranslationY, 1), FName("Translation.Y")));
+	OutUnpackedValues.Add(FUnpackedChannelValue(TIndexedChannelValue<decltype(UMovieScene2DTransformSection::Rotation)>(                    In.Rotation,     2), FName("Rotation")));
+	OutUnpackedValues.Add(FUnpackedChannelValue(TIndexedChannelValue<TDecay<decltype(UMovieScene2DTransformSection::Scale[0])>::Type>(      In.ScaleX,       3), FName("Scale.X")));
+	OutUnpackedValues.Add(FUnpackedChannelValue(TIndexedChannelValue<TDecay<decltype(UMovieScene2DTransformSection::Scale[1])>::Type>(      In.ScaleY,       4), FName("Scale.Y")));
+	OutUnpackedValues.Add(FUnpackedChannelValue(TIndexedChannelValue<TDecay<decltype(UMovieScene2DTransformSection::Shear[0])>::Type>(      In.ShearX,       5), FName("Shear.X")));
+	OutUnpackedValues.Add(FUnpackedChannelValue(TIndexedChannelValue<TDecay<decltype(UMovieScene2DTransformSection::Shear[1])>::Type>(      In.ShearY,       6), FName("Shear.Y")));
+}
 
 void ConvertOperationalProperty(const FIntermediateWidgetTransform& In, FWidgetTransform& Out)
 {

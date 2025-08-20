@@ -82,9 +82,6 @@ private:
 
 	void ProcessKeyOperation(UObject* ObjectToKey, TArrayView<const UE::Sequencer::FKeySectionOperation> SectionsToKey, ISequencer& InSequencer, FFrameNumber KeyTime, TArray<UE::Sequencer::FAddKeyResult>* OutResults = nullptr);
 
-	/** Returns whether or not a transform track can be added for an actor with a specific handle. */
-	bool CanAddTransformTrackForActorHandle(FGuid ActorHandle) const;
-
 	/** Whether the object has an existing transform track */
 	bool HasTransformTrack( UObject& InObject ) const;
 

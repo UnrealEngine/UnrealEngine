@@ -7,6 +7,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "EntitySystem/MovieSceneEntityIDs.h"
+#include "EntitySystem/MovieSceneIntermediatePropertyValue.h"
 #include "HAL/Platform.h"
 #include "Templates/Tuple.h"
 #include "Templates/TypeCompatibleBytes.h"
@@ -194,6 +195,11 @@ namespace MovieScene
 		}
 
 		TArray<PropertyType, TInlineAllocator<1>> Values;
+	};
+
+	struct FRecompositionResult
+	{
+		TArray<FIntermediatePropertyValue, TInlineAllocator<1>> Values;
 	};
 
 } // namespace MovieScene

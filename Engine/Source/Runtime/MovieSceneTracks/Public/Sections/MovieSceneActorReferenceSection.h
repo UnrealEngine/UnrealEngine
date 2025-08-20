@@ -219,3 +219,9 @@ inline bool EvaluateChannel(const FMovieSceneActorReferenceData* InChannel, FFra
 {
 	return InChannel->Evaluate(InTime, OutValue);
 }
+
+inline bool GetChannelDefault(const FMovieSceneActorReferenceData* Channel, FMovieSceneActorReferenceKey& OutDefaultValue)
+{
+	OutDefaultValue = Channel->GetDefault();
+	return true;
+}

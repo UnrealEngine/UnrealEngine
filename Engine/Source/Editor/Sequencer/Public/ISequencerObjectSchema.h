@@ -45,6 +45,7 @@ public:
 
 	virtual ~IObjectSchema(){}
 
+	/*~ Begin abstract interface */
 	virtual UObject* GetParentObject(UObject* Object) const = 0;
 
 	virtual FObjectSchemaRelevancy GetRelevancy(const UObject* InObject) const = 0;
@@ -52,6 +53,9 @@ public:
 	virtual TSharedPtr<FExtender> ExtendObjectBindingMenu(TSharedRef<FUICommandList> CommandList, TWeakPtr<ISequencer> WeakSequencer, TArrayView<UObject* const> ContextSensitiveObjects) const = 0;
 
 	UE_API virtual FText GetPrettyName(const UObject* Object) const;
+
+	UE_API virtual UObject* GetRedirectedBoundObject(UObject* Object) const;
+	/*~ End abstract implementation */
 };
 
 } // namespace UE::Sequencer

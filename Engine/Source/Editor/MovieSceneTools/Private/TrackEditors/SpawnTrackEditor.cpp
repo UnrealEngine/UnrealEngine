@@ -21,6 +21,7 @@
 #include "UObject/UnrealNames.h"
 #include "MovieSceneBindingReferences.h"
 #include "Bindings/MovieSceneSpawnableBinding.h"
+#include "Sections/BoolPropertySection.h"
 
 class ISequencerTrackEditor;
 
@@ -35,15 +36,20 @@ TSharedRef<ISequencerTrackEditor> FSpawnTrackEditor::CreateTrackEditor(TSharedRe
 
 
 FSpawnTrackEditor::FSpawnTrackEditor(TSharedRef<ISequencer> InSequencer)
-	: FBoolPropertyTrackEditor(InSequencer)
+	: FKeyframeTrackEditor(InSequencer)
 { }
+
+TSharedRef<ISequencerSection> FSpawnTrackEditor::MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding)
+{
+	return MakeShared<FBoolPropertySection>(SectionObject);
+}
 
 
 UMovieSceneTrack* FSpawnTrackEditor::AddTrack(UMovieScene* FocusedMovieScene, const FGuid& ObjectHandle, TSubclassOf<UMovieSceneTrack> TrackClass, FName UniqueTypeName)
 {
-	UMovieSceneTrack* NewTrack = FBoolPropertyTrackEditor::AddTrack(FocusedMovieScene, ObjectHandle, TrackClass, UniqueTypeName);
+	UMovieSceneTrack* NewTrack = FKeyframeTrackEditor::AddTrack(FocusedMovieScene, ObjectHandle, TrackClass, UniqueTypeName);
 
-	if (auto* SpawnTrack = Cast<UMovieSceneSpawnTrack>(NewTrack))
+	if (UMovieSceneSpawnTrack* SpawnTrack = Cast<UMovieSceneSpawnTrack>(NewTrack))
 	{
 		SpawnTrack->Modify();
 		SpawnTrack->SetObjectId(ObjectHandle);

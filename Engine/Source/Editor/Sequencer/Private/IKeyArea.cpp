@@ -515,3 +515,15 @@ bool IKeyArea::ShouldShowCurve() const
 
 	return false;
 }
+
+EMovieSceneKeyInterpolation IKeyArea::GetInterpolationMode(FFrameNumber InTime, EMovieSceneKeyInterpolation DefaultMode) const
+{
+	ISequencerChannelInterface* EditorInterface = FindChannelEditorInterface();
+	FMovieSceneChannel* Channel = ChannelHandle.Get();
+	if (EditorInterface && Channel)
+	{
+		return EditorInterface->GetInterpolationMode_Raw(Channel, InTime, DefaultMode);
+	}
+
+	return DefaultMode;
+}

@@ -606,16 +606,6 @@ void F3DTransformTrackEditor::BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuil
 	}
 }
 
-
-bool F3DTransformTrackEditor::CanAddTransformTrackForActorHandle( FGuid ObjectBinding ) const
-{
-	if (GetSequencer()->GetFocusedMovieSceneSequence()->GetMovieScene()->FindTrack<UMovieScene3DTransformTrack>(ObjectBinding, TransformPropertyName))
-	{
-		return false;
-	}
-	return true;
-}
-
 EVisibility F3DTransformTrackEditor::IsCameraVisible(FGuid ObjectGuid) const
 {
 	for (auto Object : GetSequencer()->FindObjectsInCurrentSequence(ObjectGuid))

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MovieSceneCommonHelpers.h"
+#include "EntitySystem/MovieSceneIntermediatePropertyValue.h"
 #include "Components/SceneComponent.h"
 #include "GameFramework/Actor.h"
 #include "Camera/CameraComponent.h"
@@ -24,6 +25,7 @@
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "Conditions/MovieSceneGroupCondition.h"
 #include "StructUtils/InstancedStruct.h"
+#include "String/ParseTokens.h"
 #include "StructUtils/PropertyBag.h"
 
 bool MovieSceneHelpers::IsSectionKeyable(const UMovieSceneSection* Section)
@@ -1207,10 +1209,10 @@ FTrackInstancePropertyBindings::FTrackInstancePropertyBindings(FName InPropertyN
 	FunctionName = FName(*FunctionString);
 }
 
-void FTrackInstancePropertyBindings::FindProperty(FTrackInstancePropertyBindings& Bindings, void* BasePointer, UStruct* InStruct, const FString& InPropertyName, FResolvedProperty& OutResolvedProperty)
+void FTrackInstancePropertyBindings::FindProperty(void* BasePointer, UStruct* InStruct, FStringView InPropertyName, FResolvedProperty& OutResolvedProperty)
 {
 	// Find a property via UObject reflection first.
-	FProperty* FoundProperty = FindFProperty<FProperty>(InStruct, *InPropertyName);
+	FProperty* FoundProperty = FindFProperty<FProperty>(InStruct, FName(InPropertyName, FNAME_Find));
 
 	if (FoundProperty)
 	{
@@ -1218,21 +1220,21 @@ void FTrackInstancePropertyBindings::FindProperty(FTrackInstancePropertyBindings
 	}
 }
 
-FTrackInstancePropertyBindings::FResolvedProperty FTrackInstancePropertyBindings::FindPropertyAndArrayIndex(FTrackInstancePropertyBindings& Bindings, void* BasePointer, UStruct* InStruct, const FString& PropertyName)
+FTrackInstancePropertyBindings::FResolvedProperty FTrackInstancePropertyBindings::FindPropertyAndArrayIndex(void* BasePointer, UStruct* InStruct, FStringView PropertyName)
 {
 	FResolvedProperty PropertyAndIndex;
 
 	// Calculate the array index if possible.
 	int32 ArrayIndex = -1;
-	if (PropertyName.Len() > 0 && PropertyName.GetCharArray()[PropertyName.Len() - 1] == ']')
+	if (PropertyName.Len() > 0 && PropertyName[PropertyName.Len() - 1] == ']')
 	{
 		int32 OpenIndex = 0;
 		if (PropertyName.FindLastChar('[', OpenIndex))
 		{
 			// We have a property name of the form "Foo[123]". Resolve the property itself ("Foo") and then
 			// parse the array element index (123).
-			FString TruncatedPropertyName = FString::ConstructFromPtrSize(*PropertyName, OpenIndex);
-			FindProperty(Bindings, BasePointer, InStruct, *TruncatedPropertyName, PropertyAndIndex);
+			FStringView TruncatedPropertyName(PropertyName.GetData(), OpenIndex);
+			FindProperty(BasePointer, InStruct, TruncatedPropertyName, PropertyAndIndex);
 
 			const int32 NumberLength = PropertyName.Len() - OpenIndex - 2;
 			if (NumberLength > 0 && NumberLength <= 10)
@@ -1247,14 +1249,53 @@ FTrackInstancePropertyBindings::FResolvedProperty FTrackInstancePropertyBindings
 	}
 
 	// Not index found in this property name, just find the property normally.
-	FindProperty(Bindings, BasePointer, InStruct, *PropertyName, PropertyAndIndex);
-
+	FindProperty(BasePointer, InStruct, PropertyName, PropertyAndIndex);
 	return PropertyAndIndex;
 }
 
-FTrackInstancePropertyBindings::FResolvedProperty FTrackInstancePropertyBindings::ResolvePropertyRecursive(FTrackInstancePropertyBindings& Bindings, void* BasePointer, UStruct* InStruct, TArray<FString>& InPropertyNames, uint32 Index)
+TOptional<TPair<const FProperty*, UE::MovieScene::FSourcePropertyValue>> FTrackInstancePropertyBindings::StaticPropertyAndValue(const UObject* Object, FStringView InPropertyPath)
 {
-	FResolvedProperty ResolvedProperty = FindPropertyAndArrayIndex(Bindings, BasePointer, InStruct, *InPropertyNames[Index]);
+	using namespace UE::MovieScene;
+
+	checkf(Object, TEXT("No object specified"));
+
+	FResolvedProperty Address = ResolveProperty(InPropertyPath, *Object);
+
+	if (const FProperty* Property = Address.Property.Get())
+	{
+		const void* PropertyAddress = Property->ContainerPtrToValuePtr<void>(Address.ContainerAddress);
+
+		// Bool property values are stored in a bit field so using a straight cast of the pointer to get their value does not
+		// work.  Instead use the actual property to get the correct value.
+		if (const FBoolProperty* BoolProperty = CastField<const FBoolProperty>(Property))
+		{
+			return MakeTuple(Property, FSourcePropertyValue::FromValue(BoolProperty->GetPropertyValue(PropertyAddress)));
+		}
+		// Object properties might have various different types of storage, but we always expose them as a raw ptr
+		else if (const FObjectPropertyBase* ObjectProperty = CastField<const FObjectPropertyBase>(Property))
+		{
+			return MakeTuple(Property, FSourcePropertyValue::FromValue(ObjectProperty->GetObjectPropertyValue(PropertyAddress)));
+		}
+
+		return MakeTuple(Property, FSourcePropertyValue::FromAddress(PropertyAddress, *Property));
+	}
+
+	return TOptional<TPair<const FProperty*, UE::MovieScene::FSourcePropertyValue>>();
+}
+
+TOptional<UE::MovieScene::FSourcePropertyValue> FTrackInstancePropertyBindings::StaticValue(const UObject* Object, FStringView InPropertyPath)
+{
+	TOptional<TPair<const FProperty*, UE::MovieScene::FSourcePropertyValue>> Result = StaticPropertyAndValue(Object, InPropertyPath);
+	if (Result.IsSet())
+	{
+		return MoveTemp(Result->Value);
+	}
+	return TOptional<UE::MovieScene::FSourcePropertyValue>();
+}
+
+FTrackInstancePropertyBindings::FResolvedProperty FTrackInstancePropertyBindings::ResolvePropertyRecursive(void* BasePointer, UStruct* InStruct, TArrayView<const FStringView> InPropertyNames, uint32 Index)
+{
+	FResolvedProperty ResolvedProperty = FindPropertyAndArrayIndex(BasePointer, InStruct, InPropertyNames[Index]);
 	
 	FResolvedProperty NewProperty;
 
@@ -1275,7 +1316,7 @@ FTrackInstancePropertyBindings::FResolvedProperty FTrackInstancePropertyBindings
 					{
 						// Move the BasePointer to the array element and keep resolving the property path on it.
 						void* ArrayElement = ArrayHelper.GetRawPtr(ResolvedProperty.ArrayIndex);
-						return ResolvePropertyRecursive(Bindings, ArrayElement, InnerStructProp->Struct, InPropertyNames, Index + 1);
+						return ResolvePropertyRecursive(ArrayElement, InnerStructProp->Struct, InPropertyNames, Index + 1);
 					}
 					else
 					{
@@ -1308,7 +1349,7 @@ FTrackInstancePropertyBindings::FResolvedProperty FTrackInstancePropertyBindings
 				FInstancedStruct* InstancedStruct = StructProp->ContainerPtrToValuePtr<FInstancedStruct>(BasePointer);
 				const UScriptStruct* InstancedStructType = InstancedStruct->GetScriptStruct();
 				uint8* InstancedStructMemory = InstancedStruct->GetMutableMemory();
-				return ResolvePropertyRecursive(Bindings, InstancedStructMemory, const_cast<UScriptStruct*>(InstancedStructType), InPropertyNames, Index + 1);
+				return ResolvePropertyRecursive(InstancedStructMemory, const_cast<UScriptStruct*>(InstancedStructType), InPropertyNames, Index + 1);
 			}
 			// As above but for a property bag, unless the property path is specifically targeting its inner instanced struct.
 			else if (StructProp->Struct == FInstancedPropertyBag::StaticStruct() && InPropertyNames[Index + 1] != TEXT("Value"))
@@ -1316,12 +1357,12 @@ FTrackInstancePropertyBindings::FResolvedProperty FTrackInstancePropertyBindings
 				FInstancedPropertyBag* PropertyBag = StructProp->ContainerPtrToValuePtr<FInstancedPropertyBag>(BasePointer);
 				const UPropertyBag* PropertyBagType = PropertyBag->GetPropertyBagStruct();
 				uint8* PropertyBagMemory = PropertyBag->GetMutableValue().GetMemory();
-				return ResolvePropertyRecursive(Bindings, PropertyBagMemory, const_cast<UPropertyBag*>(PropertyBagType), InPropertyNames, Index + 1);
+				return ResolvePropertyRecursive(PropertyBagMemory, const_cast<UPropertyBag*>(PropertyBagType), InPropertyNames, Index + 1);
 			}
 			else
 			{
 				void* StructContainer = StructProp->ContainerPtrToValuePtr<void>(BasePointer);
-				return ResolvePropertyRecursive(Bindings, StructContainer, StructProp->Struct, InPropertyNames, Index + 1);
+				return ResolvePropertyRecursive(StructContainer, StructProp->Struct, InPropertyNames, Index + 1);
 			}
 		}
 		else
@@ -1338,16 +1379,19 @@ FTrackInstancePropertyBindings::FResolvedProperty FTrackInstancePropertyBindings
 	return NewProperty;
 }
 
-FTrackInstancePropertyBindings::FResolvedProperty FTrackInstancePropertyBindings::ResolveProperty(FTrackInstancePropertyBindings& Bindings, const UObject& InObject)
+FTrackInstancePropertyBindings::FResolvedProperty FTrackInstancePropertyBindings::ResolveProperty(FStringView PropertyPath, const UObject& InObject)
 {
-	TArray<FString> PropertyNames;
+	using namespace UE::String;
 
-	const FString& PropertyPath = Bindings.PropertyPath;
-	PropertyPath.ParseIntoArray(PropertyNames, TEXT("."), true);
+	TArray<FStringView, TInlineAllocator<4>> PropertyNames;
+
+	// Parse property paths into component parts separated by '.'
+	auto ProcessToken = [&PropertyNames](FStringView Token) { PropertyNames.Emplace(Token); };
+	ParseTokens(PropertyPath, TEXT('.'), TFunctionRef<void(FWideStringView)>(ProcessToken), EParseTokensOptions::IgnoreCase | EParseTokensOptions::SkipEmpty);
 
 	if (IsValid(&InObject) && PropertyNames.Num() > 0)
 	{
-		return ResolvePropertyRecursive(Bindings, (void*)&InObject, InObject.GetClass(), PropertyNames, 0);
+		return ResolvePropertyRecursive((void*)&InObject, InObject.GetClass(), PropertyNames, 0);
 	}
 	else
 	{
@@ -1355,10 +1399,9 @@ FTrackInstancePropertyBindings::FResolvedProperty FTrackInstancePropertyBindings
 	}
 }
 
-FProperty* FTrackInstancePropertyBindings::FindProperty(const UObject* Object, const FString& InPropertyPath)
+FProperty* FTrackInstancePropertyBindings::FindProperty(const UObject* Object, FStringView InPropertyPath)
 {
-	FTrackInstancePropertyBindings Temp(NAME_None, InPropertyPath);
-	FResolvedProperty ResolvedProperty = ResolveProperty(Temp, *Object);
+	FResolvedProperty ResolvedProperty = ResolveProperty(InPropertyPath, *Object);
 	return ResolvedProperty.Property.Get();
 }
 
@@ -1415,7 +1458,7 @@ void FTrackInstancePropertyBindings::CacheBinding(const UObject& Object)
 {
 	FResolvedPropertyAndFunction PropAndFunction;
 	{
-		PropAndFunction.ResolvedProperty = ResolveProperty(*this, Object);
+		PropAndFunction.ResolvedProperty = ResolveProperty(PropertyPath, Object);
 
 		UFunction* SetterFunction = Object.FindFunction(FunctionName);
 		if (SetterFunction && SetterFunction->NumParms >= 1)

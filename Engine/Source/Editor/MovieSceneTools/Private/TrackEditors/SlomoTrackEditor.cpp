@@ -4,7 +4,6 @@
 
 #include "Containers/Array.h"
 #include "Delegates/Delegate.h"
-#include "TrackEditors/PropertyTrackEditors/FloatPropertyTrackEditor.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ISequencer.h"
@@ -42,7 +41,7 @@ TSharedRef<ISequencerTrackEditor> FSlomoTrackEditor::CreateTrackEditor(TSharedRe
  *****************************************************************************/
 
 FSlomoTrackEditor::FSlomoTrackEditor(TSharedRef<ISequencer> InSequencer)
-	: FFloatPropertyTrackEditor(InSequencer)
+	: FKeyframeTrackEditor(InSequencer)
 { }
 
 

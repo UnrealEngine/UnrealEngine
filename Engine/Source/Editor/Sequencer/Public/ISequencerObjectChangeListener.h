@@ -12,6 +12,8 @@ DECLARE_MULTICAST_DELEGATE_OneParam( FOnObjectPropertyChanged, UObject& );
 
 DECLARE_MULTICAST_DELEGATE_OneParam( FOnPropagateObjectChanges, UObject* );
 
+DECLARE_DELEGATE_RetVal_OneParam( FOnAnimatablePropertyChanged, FFindAnimatablePropertyChangedHandler, const FProperty* );
+
 /**
  * Listens for changes objects and calls delegates when those objects change
  */
@@ -37,7 +39,12 @@ public:
 	 * A delegate for when any property of a specific object is changed.
 	 */
 	virtual FOnObjectPropertyChanged& GetOnAnyPropertyChanged(UObject& Object) = 0;
-	
+
+	/**
+	 * Add a delegate that will be called before any other method to locate a property changed handler for a property
+	 */
+	virtual void AddFindPropertyChangedHandler(FFindAnimatablePropertyChangedHandler&&) = 0;
+
 	/**
 	 * Report that an object is about to be destroyed (removes any object change delegates bound to the object)
 	 */

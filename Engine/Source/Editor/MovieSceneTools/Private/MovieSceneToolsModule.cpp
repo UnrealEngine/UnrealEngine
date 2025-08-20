@@ -15,22 +15,27 @@
 #include "K2Node_CustomEvent.h"
 #include "K2Node_FunctionEntry.h"
 #include "KismetCompiler.h"
+
+#include "Tracks/MovieSceneTransformTrack.h"
+
 #include "Sections/MovieSceneEventSectionBase.h"
 #include "Sections/MovieSceneParticleSection.h"
 
-#include "TrackEditors/PropertyTrackEditors/BoolPropertyTrackEditor.h"
+#include "Sections/BoolPropertySection.h"
+#include "Sections/ColorPropertySection.h"
+
+#include "Sections/MovieSceneColorSection.h"
+#include "Tracks/MovieSceneColorTrack.h"
+
+#include "Sections/MovieSceneBoolSection.h"
+#include "Tracks/MovieSceneBoolTrack.h"
+
 #include "TrackEditors/PropertyTrackEditors/BytePropertyTrackEditor.h"
-#include "TrackEditors/PropertyTrackEditors/ColorPropertyTrackEditor.h"
-#include "TrackEditors/PropertyTrackEditors/FloatPropertyTrackEditor.h"
-#include "TrackEditors/PropertyTrackEditors/DoublePropertyTrackEditor.h"
-#include "TrackEditors/PropertyTrackEditors/IntegerPropertyTrackEditor.h"
-#include "TrackEditors/PropertyTrackEditors/VectorPropertyTrackEditor.h"
-#include "TrackEditors/PropertyTrackEditors/TransformPropertyTrackEditor.h"
-#include "TrackEditors/PropertyTrackEditors/EulerTransformPropertyTrackEditor.h"
 #include "TrackEditors/PropertyTrackEditors/RotatorPropertyTrackEditor.h"
 #include "TrackEditors/PropertyTrackEditors/VisibilityPropertyTrackEditor.h"
 #include "TrackEditors/PropertyTrackEditors/ActorReferencePropertyTrackEditor.h"
 #include "TrackEditors/PropertyTrackEditors/StringPropertyTrackEditor.h"
+#include "TrackEditors/PropertyTrackEditors/RegisteredPropertyTrackEditor.h"
 #include "TrackEditors/PropertyTrackEditors/TextPropertyTrackEditor.h"
 
 #include "TrackEditors/TransformTrackEditor.h"
@@ -104,6 +109,8 @@
 #include "Channels/ConstraintChannelCurveModel.h"
 #include "Channels/SCurveEditorKeyBarView.h"
 #include "Sections/MovieSceneEventSection.h"
+#include "Sections/TransformPropertySection.h"
+
 
 #include "Channels/MovieSceneDoublePerlinNoiseChannelContainer.h"
 #include "Channels/MovieSceneFloatPerlinNoiseChannelContainer.h"
@@ -143,6 +150,7 @@
 
 TAutoConsoleVariable<bool> CVarDuplicateLinkedAnimSequence(TEXT("Sequencer.DuplicateLinkedAnimSequence"), false, TEXT("When true when we duplicate a level sequence that has a linked anim sequence it will duplicate and link the anim sequencel, if false we leave any link alone."));
 
+
 void FMovieSceneToolsModule::StartupModule()
 {
 	using namespace UE::Sequencer;
@@ -160,17 +168,19 @@ void FMovieSceneToolsModule::StartupModule()
 
 		ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>( "Sequencer" );
 
+		RegisterPropertyType(MakeShared<TRegisteredProperty<UMovieSceneBoolTrack, UMovieSceneBoolSection>>([](UMovieSceneSection* SectionObject, UMovieSceneTrack* Track, const FGuid& ObjectBinding, TWeakPtr<ISequencer> WeakSequencer){
+			return TSharedPtr<ISequencerSection>(MakeShared<FBoolPropertySection>(*SectionObject));
+		}));
+		RegisterPropertyType(MakeShared<TRegisteredProperty<UMovieSceneTransformTrack, UMovieScene3DTransformSection>>([](UMovieSceneSection* SectionObject, UMovieSceneTrack* Track, const FGuid& ObjectBinding, TWeakPtr<ISequencer> WeakSequencer){
+			return TSharedPtr<ISequencerSection>(MakeShared<FTransformSection>(*SectionObject, WeakSequencer));
+		}));
+		RegisterPropertyType(MakeShared<TRegisteredProperty<UMovieSceneColorTrack, UMovieSceneColorSection>>([](UMovieSceneSection* SectionObject, UMovieSceneTrack* Track, const FGuid& ObjectBinding, TWeakPtr<ISequencer> WeakSequencer){
+			return TSharedPtr<ISequencerSection>(MakeShared<FColorPropertySection>(*SectionObject, ObjectBinding, WeakSequencer));
+		}));
+
+
 		// register property track editors
-		BoolPropertyTrackCreateEditorHandle = SequencerModule.RegisterPropertyTrackEditor<FBoolPropertyTrackEditor>();
 		BytePropertyTrackCreateEditorHandle = SequencerModule.RegisterPropertyTrackEditor<FBytePropertyTrackEditor>();
-		ColorPropertyTrackCreateEditorHandle = SequencerModule.RegisterPropertyTrackEditor<FColorPropertyTrackEditor>();
-		FloatPropertyTrackCreateEditorHandle = SequencerModule.RegisterPropertyTrackEditor<FFloatPropertyTrackEditor>();
-		DoublePropertyTrackCreateEditorHandle = SequencerModule.RegisterPropertyTrackEditor<FDoublePropertyTrackEditor>();
-		IntegerPropertyTrackCreateEditorHandle = SequencerModule.RegisterPropertyTrackEditor<FIntegerPropertyTrackEditor>();
-		FloatVectorPropertyTrackCreateEditorHandle = SequencerModule.RegisterPropertyTrackEditor<FFloatVectorPropertyTrackEditor>();
-		DoubleVectorPropertyTrackCreateEditorHandle = SequencerModule.RegisterPropertyTrackEditor<FDoubleVectorPropertyTrackEditor>();
-		TransformPropertyTrackCreateEditorHandle = SequencerModule.RegisterPropertyTrackEditor<FTransformPropertyTrackEditor>();
-		EulerTransformPropertyTrackCreateEditorHandle = SequencerModule.RegisterPropertyTrackEditor<FEulerTransformPropertyTrackEditor>();
 		RotatorPropertyTrackCreateEditorHandle = SequencerModule.RegisterPropertyTrackEditor<FRotatorPropertyTrackEditor>();
 		VisibilityPropertyTrackCreateEditorHandle = SequencerModule.RegisterPropertyTrackEditor<FVisibilityPropertyTrackEditor>();
 		ActorReferencePropertyTrackCreateEditorHandle = SequencerModule.RegisterPropertyTrackEditor<FActorReferencePropertyTrackEditor>();
@@ -204,6 +214,7 @@ void FMovieSceneToolsModule::StartupModule()
 		CustomPrimitiveDataTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor(FOnCreateTrackEditor::CreateStatic(&FCustomPrimitiveDataTrackEditor::CreateTrackEditor));
 		BindingLifetimeTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor(FOnCreateTrackEditor::CreateStatic(&FBindingLifetimeTrackEditor::CreateTrackEditor));
 		TimeWarpTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor(FOnCreateTrackEditor::CreateStatic(&FTimeWarpTrackEditor::CreateTrackEditor));
+		RegisteredPropertyTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor(FOnCreateTrackEditor::CreateStatic(&FRegisteredPropertyTrackEditor::CreateTrackEditor));
 
 		// register track models
 		CameraCutTrackModelHandle = SequencerModule.RegisterTrackModel(FOnCreateTrackModel::CreateStatic(&FCameraCutTrackModel::CreateTrackModel));
@@ -356,16 +367,7 @@ void FMovieSceneToolsModule::ShutdownModule()
 	ISequencerModule& SequencerModule = FModuleManager::Get().GetModuleChecked<ISequencerModule>( "Sequencer" );
 
 	// unregister property track editors
-	SequencerModule.UnRegisterTrackEditor( BoolPropertyTrackCreateEditorHandle );
 	SequencerModule.UnRegisterTrackEditor( BytePropertyTrackCreateEditorHandle );
-	SequencerModule.UnRegisterTrackEditor( ColorPropertyTrackCreateEditorHandle );
-	SequencerModule.UnRegisterTrackEditor( FloatPropertyTrackCreateEditorHandle );
-	SequencerModule.UnRegisterTrackEditor( DoublePropertyTrackCreateEditorHandle );
-	SequencerModule.UnRegisterTrackEditor( IntegerPropertyTrackCreateEditorHandle );
-	SequencerModule.UnRegisterTrackEditor( FloatVectorPropertyTrackCreateEditorHandle );
-	SequencerModule.UnRegisterTrackEditor( DoubleVectorPropertyTrackCreateEditorHandle );
-	SequencerModule.UnRegisterTrackEditor( TransformPropertyTrackCreateEditorHandle );
-	SequencerModule.UnRegisterTrackEditor( EulerTransformPropertyTrackCreateEditorHandle );
 	SequencerModule.UnRegisterTrackEditor( RotatorPropertyTrackCreateEditorHandle );
 	SequencerModule.UnRegisterTrackEditor( VisibilityPropertyTrackCreateEditorHandle );
 	SequencerModule.UnRegisterTrackEditor( ActorReferencePropertyTrackCreateEditorHandle );
@@ -399,6 +401,7 @@ void FMovieSceneToolsModule::ShutdownModule()
 	SequencerModule.UnRegisterTrackEditor( CustomPrimitiveDataTrackCreateEditorHandle );
 	SequencerModule.UnRegisterTrackEditor( BindingLifetimeTrackCreateEditorHandle );
 	SequencerModule.UnRegisterTrackEditor( TimeWarpTrackCreateEditorHandle );
+	SequencerModule.UnRegisterTrackEditor( RegisteredPropertyTrackCreateEditorHandle );
 
 	// unregister track models
 	SequencerModule.UnregisterTrackModel( CameraCutTrackModelHandle );

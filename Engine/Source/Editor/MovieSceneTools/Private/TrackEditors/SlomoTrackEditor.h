@@ -4,7 +4,8 @@
 
 #include "Templates/SharedPointer.h"
 #include "Templates/SubclassOf.h"
-#include "TrackEditors/PropertyTrackEditors/FloatPropertyTrackEditor.h"
+#include "KeyframeTrackEditor.h"
+#include "Tracks/MovieSceneSlomoTrack.h"
 
 class FMenuBuilder;
 class ISequencer;
@@ -17,7 +18,7 @@ struct FSlateBrush;
 * A property track editor for slow motion control.
 */
 class FSlomoTrackEditor
-	: public FFloatPropertyTrackEditor
+	: public FKeyframeTrackEditor<UMovieSceneSlomoTrack>
 {
 public:
 

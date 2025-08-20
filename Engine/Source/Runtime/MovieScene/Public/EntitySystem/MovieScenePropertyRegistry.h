@@ -21,12 +21,14 @@
 #include "Templates/UnrealTemplate.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/NameTypes.h"
+#include "Templates/SubclassOf.h"
 
 #include <initializer_list>
 
 class FTrackInstancePropertyBindings;
 class UClass;
 class UMovieSceneBlenderSystem;
+class UMovieSceneTrack;
 class UMovieSceneEntitySystemLinker;
 class UObject;
 struct FMovieScenePropertyBinding;
@@ -39,6 +41,7 @@ namespace MovieScene
 struct FFloatDecompositionParams;
 struct FPropertyCompositeDefinition;
 struct FPropertyDefinition;
+struct IPropertyTraits;
 
 DECLARE_CYCLE_STAT(TEXT("Apply properties"), MovieSceneEval_ApplyProperties,  STATGROUP_MovieSceneECS);
 
@@ -67,6 +70,7 @@ struct FPropertyDefinition
 			uint16 InVariableSizeCompositeOffset,
 			FComponentTypeID InPropertyType, FComponentTypeID InInitialValueType)
 		: CustomPropertyRegistration(nullptr)
+		, TraitsInstance(nullptr)
 		, DoubleCompositeMask(0)
 		, VariableSizeCompositeOffset(InVariableSizeCompositeOffset)
 		, CompositeSize(0)
@@ -97,6 +101,12 @@ struct FPropertyDefinition
 
 	/** Pointer to a custom getter/setter registry for short circuiting the UObject VM. Must outlive this definitions lifetime (usually these are static or singletons) */
 	ICustomPropertyRegistration* CustomPropertyRegistration = nullptr;
+
+	/** Pointer to the traits instance */
+	const IPropertyTraits* TraitsInstance = nullptr;
+
+	/** A default track type to use for this property */
+	TSubclassOf<UMovieSceneTrack> DefaultTrackType;
 
 	/** Stat ID for this property type */
 	TStatId StatID;
@@ -191,6 +201,7 @@ public:
 	{
 		DefinePropertyImpl(InOutPropertyComponents, InStatName);
 		FPropertyDefinition* Property = &Properties[InOutPropertyComponents.CompositeID.AsIndex()];
+		Property->TraitsInstance = &InOutPropertyComponents.PropertyTraits;
 		return TCompositePropertyDefinitionBuilder<PropertyTraits>(Property, this);
 	}
 
@@ -205,6 +216,7 @@ public:
 	{
 		DefinePropertyImpl(InOutPropertyComponents, InStatName);
 		FPropertyDefinition* Property = &Properties[InOutPropertyComponents.CompositeID.AsIndex()];
+		Property->TraitsInstance = &InOutPropertyComponents.PropertyTraits;
 		return TPropertyDefinitionBuilder<PropertyTraits>(Property, this);
 	}
 
@@ -223,6 +235,11 @@ public:
 	{
 		return Properties;
 	}
+
+	/**
+	 * Access all the properties currently registered
+	 */
+	MOVIESCENE_API const FPropertyDefinition* FindPropertyDefinition(FComponentTypeID ComponentTypeID) const;
 
 	/**
 	 * Retrieve a generic representation of all the composites that contribute to a given property

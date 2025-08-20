@@ -4,7 +4,11 @@
 
 #include "Templates/SharedPointer.h"
 #include "EntitySystem/MovieSceneEntityIDs.h"
+#include "EntitySystem/MovieSceneVariantPropertyTypeIndex.h"
+#include "EntitySystem/MovieSceneIntermediatePropertyValue.h"
 
+
+class UMovieSceneSection;
 class UMovieSceneBlenderSystem;
 class UMovieSceneEntitySystemLinker;
 
@@ -19,8 +23,10 @@ struct FInitialValueCache;
 struct FPropertyDefinition;
 struct IPreAnimatedStorage;
 struct FEntityComponentFilter;
+struct FUnpackedChannelValues;
 struct FSystemSubsequentTasks;
 struct FSystemTaskPrerequisites;
+struct FVariantPropertyTypeIndex;
 struct FValueDecompositionParams;
 struct FPreAnimatedStateExtension;
 struct FPropertyCompositeDefinition;
@@ -151,6 +157,10 @@ struct IPropertyComponentHandler
 {
 	virtual ~IPropertyComponentHandler(){}
 
+	virtual bool SupportsProperty(const FPropertyDefinition& Definition, const FProperty& InProperty) const = 0;
+	virtual FIntermediatePropertyValue CoercePropertyValue(const FPropertyDefinition& Definition, const FProperty& InProperty, const FSourcePropertyValue& InPropertyValue) const = 0;
+	virtual void UnpackChannels(const FPropertyDefinition& Definition, const FProperty& Property, const FIntermediatePropertyValueConstRef& Value, FUnpackedChannelValues& OutUnpackedValues) const = 0;
+
 	/**
 	 * Dispatch tasks that apply any entity that matches this property type to their final values
 	 *
@@ -193,7 +203,7 @@ struct IPropertyComponentHandler
 	 * @param InCurrentValue   The current value (of type StorageType) to recompose using. For instance, if a property comprises 3 additive values (a:1, b:2, c:3), and we recompose 'a' with an InCurrentValue of 10, the result for 'a' would be 5.
 	 * @param OutResult        The result to receieve recomposed values, one for every entitiy in Params.Query.Entities. Must be of type StorageType.
 	 */
-	virtual void RecomposeBlendOperational(const FPropertyDefinition& Definition, TArrayView<const FPropertyCompositeDefinition> Composites, const FValueDecompositionParams& Params, UMovieSceneBlenderSystem* Blender, FConstPropertyComponentView InCurrentValue, FPropertyComponentArrayView OutResult) = 0;
+	virtual void RecomposeBlendOperational(const FPropertyDefinition& Definition, TArrayView<const FPropertyCompositeDefinition> Composites, const FValueDecompositionParams& Params, UMovieSceneBlenderSystem* Blender, const FIntermediatePropertyValueConstRef& InCurrentValue, TArrayView<FIntermediatePropertyValue> OutResult) = 0;
 
 	/**
 	 * Run a recomposition using the specified params and values.

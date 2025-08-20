@@ -12,12 +12,12 @@
 #include "EntitySystem/MovieScenePropertySystemTypes.inl"
 #include "EntitySystem/MovieSceneOperationalTypeConversions.h"
 #include "EntitySystem/Interrogation/MovieSceneInterrogationExtension.h"
-#include "EntitySystem/Interrogation/MovieSceneInterrogationLinker.h"
 #include "Evaluation/PreAnimatedState/MovieScenePreAnimatedStateExtension.h"
 
 #include "Evaluation/PreAnimatedState/MovieScenePreAnimatedStateStorage.h"
 #include "Evaluation/PreAnimatedState/MovieScenePreAnimatedPropertyStorage.h"
 
+class UMovieSceneTrack;
 
 namespace UE
 {
@@ -25,7 +25,7 @@ namespace MovieScene
 {
 
 
-template<typename PropertyTraits, typename MetaDatatype, typename MetaDataIndices, typename CompositeIndices, typename ...CompositeTypes>
+template<typename PropertyTraits, typename MetaDataType, typename MetaDataIndices, typename CompositeIndices, typename ...CompositeTypes>
 struct TPropertyComponentHandlerImpl;
 
 template<typename PropertyTraits, typename ...CompositeTypes>
@@ -53,11 +53,13 @@ struct TInitialValueProcessorImpl<PropertyTraits, TPropertyMetaData<MetaDataType
 
 	// Transient properties reset on each usage.
 	IInterrogationExtension* Interrogation;
+	const PropertyTraits* Traits;
 	TPropertyValueStorage<PropertyTraits>* CacheStorage;
 
 	FEntityAllocationWriteContext WriteContext;
 
 	TInitialValueProcessorImpl(
+		const PropertyTraits* InTraits,
 		TComponentTypeID<StorageType> InInitialValueType,
 		TArrayView<const FComponentTypeID> InMetaDataComponents,
 		ICustomPropertyRegistration* InCustomPropertyRegistration
@@ -68,6 +70,7 @@ struct TInitialValueProcessorImpl<PropertyTraits, TPropertyMetaData<MetaDataType
 		, MetaDataComponents(InMetaDataComponents[MetaDataIndices].ReinterpretCast<MetaDataTypes>()...)
 		, WriteContext(FEntityAllocationWriteContext::NewAllocation())
 	{
+		Traits = InTraits;
 		Interrogation = nullptr;
 		CacheStorage = nullptr;
 	}
@@ -133,7 +136,7 @@ struct TInitialValueProcessorImpl<PropertyTraits, TPropertyMetaData<MetaDataType
 			const FCustomPropertyIndex* RawIndices = CustomIndices.AsPtr();
 			for (int32 Index = 0; Index < Num; ++Index)
 			{
-				PropertyTraits::GetObjectPropertyValue(BoundObjects[Index], MetaData.template Get<MetaDataIndices>()[Index]..., CustomAccessors[RawIndices[Index].Value], InitialValues[Index]);
+				Traits->GetObjectPropertyValue(BoundObjects[Index], MetaData.template Get<MetaDataIndices>()[Index]..., CustomAccessors[RawIndices[Index].Value], InitialValues[Index]);
 			}
 		}
 
@@ -142,7 +145,7 @@ struct TInitialValueProcessorImpl<PropertyTraits, TPropertyMetaData<MetaDataType
 			const uint16* RawOffsets = FastOffsets.AsPtr();
 			for (int32 Index = 0; Index < Num; ++Index)
 			{
-				PropertyTraits::GetObjectPropertyValue(BoundObjects[Index], MetaData.template Get<MetaDataIndices>()[Index]..., RawOffsets[Index], InitialValues[Index]);
+				Traits->GetObjectPropertyValue(BoundObjects[Index], MetaData.template Get<MetaDataIndices>()[Index]..., RawOffsets[Index], InitialValues[Index]);
 			}
 		}
 
@@ -151,7 +154,7 @@ struct TInitialValueProcessorImpl<PropertyTraits, TPropertyMetaData<MetaDataType
 			const TSharedPtr<FTrackInstancePropertyBindings>* RawProperties = SlowProperties.AsPtr();
 			for (int32 Index = 0; Index < Num; ++Index)
 			{
-				PropertyTraits::GetObjectPropertyValue(BoundObjects[Index], MetaData.template Get<MetaDataIndices>()[Index]..., RawProperties[Index].Get(), InitialValues[Index]);
+				Traits->GetObjectPropertyValue(BoundObjects[Index], MetaData.template Get<MetaDataIndices>()[Index]..., RawProperties[Index].Get(), InitialValues[Index]);
 			}
 		}
 	}
@@ -181,7 +184,7 @@ struct TInitialValueProcessorImpl<PropertyTraits, TPropertyMetaData<MetaDataType
 				else
 				{
 					StorageType Value{};
-					PropertyTraits::GetObjectPropertyValue(BoundObjects[Index], MetaData.template Get<MetaDataIndices>()[Index]..., CustomAccessors[RawIndices[Index].Value], Value);
+					Traits->GetObjectPropertyValue(BoundObjects[Index], MetaData.template Get<MetaDataIndices>()[Index]..., CustomAccessors[RawIndices[Index].Value], Value);
 
 					InitialValues[Index] = Value;
 					InitialValueIndices[Index] = CacheStorage->AddInitialValue(BoundObjects[Index], Value, RawIndices[Index]);
@@ -202,7 +205,7 @@ struct TInitialValueProcessorImpl<PropertyTraits, TPropertyMetaData<MetaDataType
 				else
 				{
 					StorageType Value{};
-					PropertyTraits::GetObjectPropertyValue(BoundObjects[Index], MetaData.template Get<MetaDataIndices>()[Index]..., RawOffsets[Index], Value);
+					Traits->GetObjectPropertyValue(BoundObjects[Index], MetaData.template Get<MetaDataIndices>()[Index]..., RawOffsets[Index], Value);
 
 					InitialValues[Index] = Value;
 					InitialValueIndices[Index] = CacheStorage->AddInitialValue(BoundObjects[Index], Value, RawOffsets[Index]);
@@ -223,7 +226,7 @@ struct TInitialValueProcessorImpl<PropertyTraits, TPropertyMetaData<MetaDataType
 				else
 				{
 					StorageType Value{};
-					PropertyTraits::GetObjectPropertyValue(BoundObjects[Index], MetaData.template Get<MetaDataIndices>()[Index]..., RawProperties[Index].Get(), Value);
+					Traits->GetObjectPropertyValue(BoundObjects[Index], MetaData.template Get<MetaDataIndices>()[Index]..., RawProperties[Index].Get(), Value);
 
 					InitialValues[Index] = Value;
 					InitialValueIndices[Index] = CacheStorage->AddInitialValue(BoundObjects[Index], Value, RawProperties[Index].Get());
@@ -294,16 +297,17 @@ struct TInitialValueProcessorImpl<PropertyTraits, TPropertyMetaData<MetaDataType
 
 			if (!Property.IsSet())
 			{
-				PropertyTraits::GetObjectPropertyValue(Object, MetaData.template Get<MetaDataIndices>()[Index]..., ChannelInfo->PropertyBinding.PropertyPath, CurrentValue.Emplace());
+				FTrackInstancePropertyBindings Bindings(ChannelInfo->PropertyBinding.PropertyName, ChannelInfo->PropertyBinding.PropertyPath.ToString());
+				Traits->GetObjectPropertyValue(Object, MetaData.template Get<MetaDataIndices>()[Index]..., &Bindings, CurrentValue.Emplace());
 			}
 			else if (const FCustomPropertyIndex* Custom = Property->TryGet<FCustomPropertyIndex>())
 			{
-				PropertyTraits::GetObjectPropertyValue(Object, MetaData.template Get<MetaDataIndices>()[Index]..., CustomAccessors[Custom->Value], CurrentValue.Emplace());
+				Traits->GetObjectPropertyValue(Object, MetaData.template Get<MetaDataIndices>()[Index]..., CustomAccessors[Custom->Value], CurrentValue.Emplace());
 			}
 			else
 			{
 				const uint16 FastPtrOffset = Property->Get<uint16>();
-				PropertyTraits::GetObjectPropertyValue(Object, MetaData.template Get<MetaDataIndices>()[Index]..., FastPtrOffset, CurrentValue.Emplace());
+				Traits->GetObjectPropertyValue(Object, MetaData.template Get<MetaDataIndices>()[Index]..., FastPtrOffset, CurrentValue.Emplace());
 			}
 
 			InitialValues[Index] = CurrentValue.GetValue();
@@ -320,10 +324,11 @@ struct TInitialValueProcessor : TInitialValueProcessorImpl<PropertyTraits, typen
 	TInitialValueProcessor() = delete;
 
 	TInitialValueProcessor(
+		const PropertyTraits* InTraits,
 		TComponentTypeID<typename PropertyTraits::StorageType> InInitialValueType,
 		TArrayView<const FComponentTypeID> InMetaDataComponents,
 		ICustomPropertyRegistration* InCustomPropertyRegistration
-	) : Super(InInitialValueType, InMetaDataComponents, InCustomPropertyRegistration)
+	) : Super(InTraits, InInitialValueType, InMetaDataComponents, InCustomPropertyRegistration)
 	{}
 };
 
@@ -338,7 +343,8 @@ constexpr bool IsCompositePropertyTraits(...)
 }
 
 template<typename PropertyTraits, typename ...MetaDataTypes, int ...MetaDataIndices, typename ...CompositeTypes, int ...CompositeIndices>
-struct TPropertyComponentHandlerImpl<PropertyTraits, TPropertyMetaData<MetaDataTypes...>, TIntegerSequence<int, MetaDataIndices...>, TIntegerSequence<int, CompositeIndices...>, CompositeTypes...> : IPropertyComponentHandler
+struct TPropertyComponentHandlerImpl<PropertyTraits, TPropertyMetaData<MetaDataTypes...>, TIntegerSequence<int, MetaDataIndices...>, TIntegerSequence<int, CompositeIndices...>, CompositeTypes...>
+	: IPropertyComponentHandler
 {
 	static constexpr bool bIsComposite = IsCompositePropertyTraits((PropertyTraits*)nullptr);
 
@@ -351,6 +357,20 @@ struct TPropertyComponentHandlerImpl<PropertyTraits, TPropertyMetaData<MetaDataT
 
 	TPropertyComponentHandlerImpl()
 	{
+	}
+
+	virtual bool SupportsProperty(const FPropertyDefinition& Definition, const FProperty& InProperty) const override
+	{
+		return static_cast<const PropertyTraits*>(Definition.TraitsInstance)->SupportsProperty(InProperty);
+	}
+	virtual FIntermediatePropertyValue CoercePropertyValue(const FPropertyDefinition& Definition, const FProperty& InProperty, const FSourcePropertyValue& InPropertyValue) const override
+	{
+		return static_cast<const PropertyTraits*>(Definition.TraitsInstance)->CoercePropertyValue(InProperty, InPropertyValue);
+	}
+	virtual void UnpackChannels(const FPropertyDefinition& Definition, const FProperty& Property, const FIntermediatePropertyValueConstRef& Value, FUnpackedChannelValues& OutUnpackedValues) const override
+	{
+		const PropertyTraits* Traits = static_cast<const PropertyTraits*>(Definition.TraitsInstance);
+		return Traits->UnpackChannels(*Value.Cast<StorageType>(), Property, OutUnpackedValues);
 	}
 
 	virtual TSharedPtr<IPreAnimatedStorage> GetPreAnimatedStateStorage(const FPropertyDefinition& Definition, FPreAnimatedStateExtension* Container) override
@@ -375,6 +395,8 @@ struct TPropertyComponentHandlerImpl<PropertyTraits, TPropertyMetaData<MetaDataT
 	{
 		FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
 
+		const PropertyTraits* TraitsInstance = static_cast<const PropertyTraits*>(Definition.TraitsInstance);
+
 		FEntityTaskBuilder()
 		.Read(BuiltInComponents->BoundObject)
 		.ReadOneOf(BuiltInComponents->CustomPropertyIndex, BuiltInComponents->FastPropertyOffset, BuiltInComponents->SlowProperty)
@@ -385,7 +407,7 @@ struct TPropertyComponentHandlerImpl<PropertyTraits, TPropertyMetaData<MetaDataT
 		.CombineFilter(AdditionalFilter)
 		.SetStat(Definition.StatID)
 		.SetDesiredThread(Linker->EntityManager.GetGatherThread())
-		.template Fork_PerAllocation<CompleteSetterTask>(&Linker->EntityManager, TaskScheduler, Definition.CustomPropertyRegistration);
+		.template Fork_PerAllocation<CompleteSetterTask>(&Linker->EntityManager, TaskScheduler, TraitsInstance, Definition.CustomPropertyRegistration);
 
 		if constexpr (bIsComposite)
 		{
@@ -411,7 +433,7 @@ struct TPropertyComponentHandlerImpl<PropertyTraits, TPropertyMetaData<MetaDataT
 				.FilterOut(CompletePropertyMask)
 				.SetStat(Definition.StatID)
 				.SetDesiredThread(Linker->EntityManager.GetGatherThread())
-				.template Fork_PerAllocation<PartialSetterTask>(&Linker->EntityManager, TaskScheduler, Definition.CustomPropertyRegistration, Composites);
+				.template Fork_PerAllocation<PartialSetterTask>(&Linker->EntityManager, TaskScheduler, TraitsInstance, Definition.CustomPropertyRegistration, Composites);
 			}
 		}
 	}
@@ -419,6 +441,8 @@ struct TPropertyComponentHandlerImpl<PropertyTraits, TPropertyMetaData<MetaDataT
 	virtual void DispatchSetterTasks(const FPropertyDefinition& Definition, TArrayView<const FPropertyCompositeDefinition> Composites, const FPropertyStats& Stats, FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents, UMovieSceneEntitySystemLinker* Linker)
 	{
 		FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
+
+		const PropertyTraits* TraitsInstance = static_cast<const PropertyTraits*>(Definition.TraitsInstance);
 
 		FEntityTaskBuilder()
 		.Read(BuiltInComponents->BoundObject)
@@ -429,7 +453,7 @@ struct TPropertyComponentHandlerImpl<PropertyTraits, TPropertyMetaData<MetaDataT
 		.FilterNone({ BuiltInComponents->Tags.Ignored })
 		.SetStat(Definition.StatID)
 		.SetDesiredThread(Linker->EntityManager.GetGatherThread())
-		.template Dispatch_PerAllocation<CompleteSetterTask>(&Linker->EntityManager, InPrerequisites, &Subsequents, Definition.CustomPropertyRegistration);
+		.template Dispatch_PerAllocation<CompleteSetterTask>(&Linker->EntityManager, InPrerequisites, &Subsequents, TraitsInstance, Definition.CustomPropertyRegistration);
 
 		if constexpr (bIsComposite)
 		{
@@ -454,7 +478,7 @@ struct TPropertyComponentHandlerImpl<PropertyTraits, TPropertyMetaData<MetaDataT
 				.FilterNone({ BuiltInComponents->Tags.Ignored })
 				.SetStat(Definition.StatID)
 				.SetDesiredThread(Linker->EntityManager.GetGatherThread())
-				.template Dispatch_PerAllocation<PartialSetterTask>(&Linker->EntityManager, InPrerequisites, &Subsequents, Definition.CustomPropertyRegistration, Composites);
+				.template Dispatch_PerAllocation<PartialSetterTask>(&Linker->EntityManager, InPrerequisites, &Subsequents, TraitsInstance, Definition.CustomPropertyRegistration, Composites);
 			}
 		}
 	}
@@ -462,18 +486,19 @@ struct TPropertyComponentHandlerImpl<PropertyTraits, TPropertyMetaData<MetaDataT
 	virtual TSharedPtr<IInitialValueProcessor> MakeInitialValueProcessor(const FPropertyDefinition& Definition) override
 	{
 		return MakeShared<TInitialValueProcessor<PropertyTraits>>(
+			static_cast<const PropertyTraits*>(Definition.TraitsInstance),
 			Definition.InitialValueType.ReinterpretCast<StorageType>(),
 			Definition.MetaDataTypes,
 			Definition.CustomPropertyRegistration
 			);
 	}
 
-	virtual void RecomposeBlendOperational(const FPropertyDefinition& PropertyDefinition, TArrayView<const FPropertyCompositeDefinition> Composites, const FValueDecompositionParams& InParams, UMovieSceneBlenderSystem* Blender, FConstPropertyComponentView InCurrentValue, FPropertyComponentArrayView OutResult) override
+	virtual void RecomposeBlendOperational(const FPropertyDefinition& PropertyDefinition, TArrayView<const FPropertyCompositeDefinition> Composites, const FValueDecompositionParams& InParams, UMovieSceneBlenderSystem* Blender, const FIntermediatePropertyValueConstRef& InCurrentValue, TArrayView<FIntermediatePropertyValue> OutResult) override
 	{
-		RecomposeBlendImpl(PropertyDefinition, Composites, InParams, Blender, InCurrentValue.ReinterpretCast<StorageType>(), OutResult.ReinterpretCast<StorageType>());
+		RecomposeBlendImpl(PropertyDefinition, Composites, InParams, Blender, *InCurrentValue.Cast<StorageType>(), OutResult);
 	}
 
-	void RecomposeBlendImpl(const FPropertyDefinition& PropertyDefinition, TArrayView<const FPropertyCompositeDefinition> Composites, const FValueDecompositionParams& InParams, UMovieSceneBlenderSystem* Blender, const StorageType& InCurrentValue, TArrayView<StorageType> OutResults)
+	void RecomposeBlendImpl(const FPropertyDefinition& PropertyDefinition, TArrayView<const FPropertyCompositeDefinition> Composites, const FValueDecompositionParams& InParams, UMovieSceneBlenderSystem* Blender, const StorageType& InCurrentValue, TArrayView<FIntermediatePropertyValue> OutResults)
 	{
 		check(OutResults.Num() == InParams.Query.Entities.Num());
 
@@ -526,7 +551,7 @@ struct TPropertyComponentHandlerImpl<PropertyTraits, TPropertyMetaData<MetaDataT
 		{
 			FMovieSceneEntityID EntityID = LocalParams.Query.Entities[Index];
 
-			uint8* Result = reinterpret_cast<uint8*>(&OutResults[Index]);
+			uint8* Result = reinterpret_cast<uint8*>(OutResults[Index].Cast<StorageType>());
 
 			for (int32 CompositeIndex = 0; CompositeIndex < NumComposites; ++CompositeIndex)
 			{
@@ -638,6 +663,12 @@ struct TPropertyComponentHandlerImpl<PropertyTraits, TPropertyMetaData<MetaDataT
 
 
 
+struct CPropertyTraitsDefineHandler
+{
+	template<typename T, typename ...Composites>
+	auto Requires() -> decltype(T::MakeHandler());
+};
+
 
 template<typename PropertyTraits>
 struct TPropertyDefinitionBuilder
@@ -688,9 +719,22 @@ struct TPropertyDefinitionBuilder
 		return *this;
 	}
 
+	TPropertyDefinitionBuilder<PropertyTraits>& SetDefaultTrackType(TSubclassOf<UMovieSceneTrack> InDefaultTrackType)
+	{
+		Definition->DefaultTrackType = InDefaultTrackType;
+		return *this;
+	}
+
 	void Commit()
 	{
-		Definition->Handler = TPropertyComponentHandler<PropertyTraits, typename PropertyTraits::StorageType>();
+		if constexpr (TModels_V<CPropertyTraitsDefineHandler, PropertyTraits>)
+		{
+			Definition->Handler = PropertyTraits::template MakeHandler<typename PropertyTraits::StorageType>();
+		}
+		else
+		{
+			Definition->Handler = TPropertyComponentHandler<PropertyTraits, typename PropertyTraits::StorageType>();
+		}
 		Definition->SetupInitialValueProcessor();
 	}
 
@@ -781,9 +825,22 @@ struct TCompositePropertyDefinitionBuilder
 		return *this;
 	}
 
+	TCompositePropertyDefinitionBuilder<PropertyTraits, Composites...>& SetDefaultTrackType(TSubclassOf<UMovieSceneTrack> InDefaultTrackType)
+	{
+		Definition->DefaultTrackType = InDefaultTrackType;
+		return *this;
+	}
+
 	void Commit()
 	{
-		Definition->Handler = TPropertyComponentHandler<PropertyTraits, Composites...>();
+		if constexpr (TModels_V<CPropertyTraitsDefineHandler, PropertyTraits, Composites...>)
+		{
+			Definition->Handler = PropertyTraits::template MakeHandler<Composites...>();
+		}
+		else
+		{
+			Definition->Handler = TPropertyComponentHandler<PropertyTraits, Composites...>();
+		}
 		Definition->SetupInitialValueProcessor();
 	}
 	
@@ -821,6 +878,8 @@ struct FPropertyRecomposerImpl
 {
 	template<typename PropertyTraits>
 	TRecompositionResult<typename PropertyTraits::StorageType> RecomposeBlendOperational(const TPropertyComponents<PropertyTraits>& InComponents, const FDecompositionQuery& InQuery, const typename PropertyTraits::StorageType& InCurrentValue);
+
+	MOVIESCENE_API FRecompositionResult RecomposeBlendOperational(const FPropertyDefinition& InPropertyDefinition, const FDecompositionQuery& InQuery, const FIntermediatePropertyValueConstRef& InCurrentValue);
 
 	FOnGetPropertyRecomposerPropertyInfo OnGetPropertyInfo;
 };
@@ -861,8 +920,17 @@ TRecompositionResult<typename PropertyTraits::StorageType> FPropertyRecomposerIm
 
 	TArrayView<const FPropertyCompositeDefinition> Composites = BuiltInComponents->PropertyRegistry.GetComposites(PropertyDefinition);
 
-	PropertyDefinition.Handler->RecomposeBlendOperational(PropertyDefinition, Composites, Params, Blender, InCurrentValue, Result.Values);
+	// Make an array of type-erased values that reference each element of Result.Values.
+	// These will be written to inside RecomposeBlendOperational on success
+	TArray<FIntermediatePropertyValue, TInlineAllocator<16>> ErasedValues;
+	ErasedValues.Reserve(Result.Values.Num());
+	for (int32 Index = 0; Index < Result.Values.Num(); ++Index)
+	{
+		ErasedValues.Emplace(FIntermediatePropertyValue::FromAddress(&Result.Values[Index]));
+	}
 
+	FIntermediatePropertyValueConstRef CurrentValueErased(&InCurrentValue);
+	PropertyDefinition.Handler->RecomposeBlendOperational(PropertyDefinition, Composites, Params, Blender, CurrentValueErased, ErasedValues);
 	return Result;
 }
 

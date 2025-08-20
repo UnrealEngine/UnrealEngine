@@ -297,6 +297,11 @@ public:
 	 */
 	UE_API TUniquePtr<FCurveModel> CreateCurveEditorModel(TSharedRef<ISequencer> InSequencer) const;
 
+	/**
+	 * Retrieve the interpolation mode for this key area's channel for the specified time
+	 */
+	UE_API EMovieSceneKeyInterpolation GetInterpolationMode(FFrameNumber InTime, EMovieSceneKeyInterpolation DefaultMode) const;
+
 public:
 
 	FRichCurve* GetRichCurve() const { return nullptr; }

@@ -237,6 +237,19 @@ struct TSequencerChannelInterfaceCommon : ISequencerChannelInterface
 		return DrawExtra(static_cast<ChannelType*>(InChannel), InOwner, PaintArgs, LayerId);
 	}
 
+	/**
+	 * Retrieve the interpolation mode for this curve at the current time
+	 *
+	 * @param InChannel          The channel to query
+	 * @param InTime             The time at which to compute the interpolation mode
+	 * @param InDefaultMode      Default interp mode to use
+	 * @return This curve's desired interpolation mode
+	 */
+	virtual EMovieSceneKeyInterpolation GetInterpolationMode_Raw(FMovieSceneChannel* InChannel, FFrameNumber InTime, EMovieSceneKeyInterpolation InDefaultMode) const override
+	{
+		using namespace Sequencer;
+		return GetInterpolationMode(static_cast<ChannelType*>(InChannel), InTime, InDefaultMode);
+	}
 
 	/**
 	 * Whether this channel supports curve models

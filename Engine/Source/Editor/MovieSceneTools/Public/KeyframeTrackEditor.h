@@ -14,6 +14,7 @@
 #include "MovieSceneTrackEditor.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "MovieSceneCommonHelpers.h"
+#include "Channels/MovieSceneUnpackedChannelValues.h"
 #include "Channels/MovieSceneChannelTraits.h"
 #include "Channels/MovieSceneChannel.h"
 #include "Channels/MovieSceneChannelProxy.h"
@@ -418,11 +419,26 @@ struct FMovieSceneChannelValueSetter
 
 	/** Templated construction function that can add a key (and potentially also set a default) for the specified channel and value */
 	template<typename ChannelType, typename ValueType>
-	static FMovieSceneChannelValueSetter Create(int32 ChannelIndex, ValueType InNewValue, bool bAddKey)
+	static FMovieSceneChannelValueSetter Create(int32 ChannelIndex, ValueType&& InNewValue, bool bAddKey)
+	{
+		//FMovieSceneChannelValueSetter NewValue;
+		using namespace UE::MovieScene;
+
+		FUnpackedChannelValue Value(TIndexedChannelValue<ChannelType>(Forward<ValueType>(InNewValue), ChannelIndex), NAME_None);
+
+		FMovieSceneChannelValueSetter NewValue;
+		NewValue.Impl = FUnpackedChannelValueSetter(MoveTemp(Value), bAddKey);
+		return MoveTemp(NewValue);
+		//NewValue.Impl = TAddKeyImpl<ChannelType, typename TDecay<ValueType>::Type>(ChannelIndex, bAddKey, Forward<ValueType>(InNewValue));
+		
+		//return MoveTemp(NewValue);
+	}
+
+	/** Templated construction function that can add a key (and potentially also set a default) for the specified channel and value */
+	static FMovieSceneChannelValueSetter Create(UE::MovieScene::FUnpackedChannelValue&& InValue, bool bAddKey)
 	{
 		FMovieSceneChannelValueSetter NewValue;
-		NewValue.Impl = TAddKeyImpl<ChannelType, typename TDecay<ValueType>::Type>(ChannelIndex, bAddKey, Forward<ValueType>(InNewValue));
-		
+		NewValue.Impl = FUnpackedChannelValueSetter(MoveTemp(InValue), bAddKey);
 		return MoveTemp(NewValue);
 	}
 
@@ -441,7 +457,67 @@ private:
 	FMovieSceneChannelValueSetter()
 	{}
 
-	
+	struct FUnpackedChannelValueSetter : IImpl
+	{
+		UE::MovieScene::FUnpackedChannelValue ChannelValue;
+		bool bAddKey;
+
+		FUnpackedChannelValueSetter(UE::MovieScene::FUnpackedChannelValue&& InValue, bool bInAddKey)
+			: ChannelValue(MoveTemp(InValue)), bAddKey(bInAddKey)
+		{}
+
+		virtual bool Apply(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, EMovieSceneKeyInterpolation InterpolationMode, bool bKeyEvenIfUnchanged, bool bKeyEvenIfEmpty) const override
+		{
+			bool bKeyCreated = false;
+			using namespace UE::MovieScene;
+
+			FMovieSceneChannel* Channel = ChannelValue->RetrieveChannel(Proxy);
+			if (bAddKey && Channel)
+			{
+				bool bShouldKeyChannel = bKeyEvenIfUnchanged;
+				if (!bShouldKeyChannel)
+				{
+					bShouldKeyChannel = !ChannelValue->AlreadyExistsAtTime(Channel, InTime);
+				}
+
+				if (bShouldKeyChannel)
+				{
+					if (Channel->GetNumKeys() != 0 || bKeyEvenIfEmpty)
+					{
+						if (Section->TryModify())
+						{
+							ChannelValue->AddKey(Channel, InTime, InterpolationMode);
+							bKeyCreated = true;
+						}
+					}
+				}
+			}
+
+			return bKeyCreated;
+		}
+
+		virtual void ApplyDefault(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const override
+		{
+			using namespace UE::MovieScene;
+
+			const bool bShouldSetDefault = SetDefault == EKeyFrameTrackEditorSetDefault::SetDefault || (SetDefault == EKeyFrameTrackEditorSetDefault::SetDefaultOnAddKeys && bAddKey);
+			FMovieSceneChannel* Channel = ChannelValue->RetrieveChannel(Proxy);
+			if (bShouldSetDefault && Channel && Channel->GetNumKeys() == 0 && !ChannelValue->IsAlreadyDefault(Channel))
+			{
+				if (Section->TryModify())
+				{
+					ChannelValue->SetDefault(Channel);
+				}
+			}
+		}
+
+		virtual bool ModifyByCurrentAndWeight(FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, void* VCurrentValue, float Weight) override
+		{
+			ensure(!"This should never be called any more");
+			return false;
+		}
+	};
+
 	TInlineValue<IImpl> Impl;
 };
 
@@ -647,11 +723,6 @@ private:
 			{
 				FGeneratedTrackKeys GeneratedKeys;
 				OnGenerateKeys(SectionToKey, GeneratedKeys);
-
-				if (!bTrackCreated)
-				{
-					ModifyGeneratedKeysByCurrentAndWeight(Object, Track, SectionToKey, KeyTime, GeneratedKeys, Weight);
-				}
 				KeyPropertyResult |= AddKeysToSection( SectionToKey, KeyTime, GeneratedKeys, KeyMode );
 			}
 		}
@@ -711,21 +782,7 @@ protected:
 		return KeyPropertyResult;
 	}
 
-	/**
-	* Scale the generated keys by the the current value and the weight. This is used for supporting layered workflows
-	* so the keyed value is set correctly.
-	* The issue is that the Generated Property Values are the Globa Values that we want to meet but we need to set the local
-    * value on a particular section based upon
-	* The algorithm to implement should be NewGeneratedValue = (GeneratedTotalValue - CurrentValue) * Weight + CurrentChannelValue
-	* Expect that this will only be called if blended sections are occuring, it will not get called if no blending is happening.
-	* @param Object Object we are keying
-	* @param Track The track we are on
-	* @param SectionToKey the section we are on
-	* @param Time Time we are at
-	* @param GeneratedKeys Array of keys that are modified from the changed property. This is the same one that's calculdate but it's the Total/Global
-	* @param Weight The Weight used in the algorithm above. Note it maybe be greater than one since it's the actual inverse of the weight on that section.
-	* @return Return true if this is actually implemented false if not. Usually only TrackEditors with valid BlendTypes will implement this.
-	*/
+	UE_DEPRECATED(5.7, "This function is no longer called. Please ensure that generated keys populated through GenerateKeysCallback have already been compensated.")
 	virtual bool ModifyGeneratedKeysByCurrentAndWeight(UObject *Object, UMovieSceneTrack *Track, UMovieSceneSection* SectionToKey, FFrameNumber Time, FGeneratedTrackKeys& GeneratedTotalKeys, float Weight) const
 	{
 		return false;

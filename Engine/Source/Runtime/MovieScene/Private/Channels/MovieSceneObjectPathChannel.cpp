@@ -173,4 +173,8 @@ void FMovieSceneObjectPathChannel::ClearDefault()
 	RemoveDefault();
 }
 
+void FMovieSceneObjectPathChannel::SetDefault(const FMovieSceneObjectPathChannelKeyValue& InDefaultValue)
+{
+	DefaultValue = InDefaultValue;
+}
 

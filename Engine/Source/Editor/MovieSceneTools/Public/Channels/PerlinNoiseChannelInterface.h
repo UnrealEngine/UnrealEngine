@@ -207,5 +207,9 @@ struct TPerlinNoiseChannelInterface : ISequencerChannelInterface
 	{
 		return nullptr;
 	}
+	virtual EMovieSceneKeyInterpolation GetInterpolationMode_Raw(FMovieSceneChannel* InChannel, FFrameNumber InTime, EMovieSceneKeyInterpolation InDefaultMode) const override
+	{
+		return InDefaultMode;
+	}
 };
 

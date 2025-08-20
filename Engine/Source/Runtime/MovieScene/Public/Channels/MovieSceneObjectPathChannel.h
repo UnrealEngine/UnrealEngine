@@ -29,6 +29,11 @@ struct FMovieSceneObjectPathChannelKeyValue
 	 */
 	MOVIESCENE_API FMovieSceneObjectPathChannelKeyValue& operator=(UObject* NewObject);
 
+	friend bool operator==(const FMovieSceneObjectPathChannelKeyValue& A, const FMovieSceneObjectPathChannelKeyValue& B)
+	{
+		return A.SoftPtr == B.SoftPtr;
+	}
+
 public:
 
 	/**
@@ -48,6 +53,11 @@ public:
 	 * Attempt to find this object either by returning the internally kept raw pointer, or by resolving (but not loading) the soft object path
 	 */
 	MOVIESCENE_API UObject* Get() const;
+
+	UObject* GetValue() const
+	{
+		return Get();
+	}
 
 private:
 
@@ -147,11 +157,7 @@ public:
 	{
 		DefaultValue = InDefaultValue;
 	}
-
-	inline void SetDefault(FMovieSceneObjectPathChannelKeyValue InDefaultValue)
-	{
-		DefaultValue = InDefaultValue;
-	}
+	MOVIESCENE_API void SetDefault(const FMovieSceneObjectPathChannelKeyValue& InDefaultValue);
 
 	/**
 	 * Get this channel's default value that will be used when no keys are present
@@ -190,6 +196,22 @@ private:
 	FMovieSceneKeyHandleMap KeyHandles;
 };
 
+inline bool GetChannelDefault(const FMovieSceneObjectPathChannel* Channel, FMovieSceneObjectPathChannelKeyValue& OutDefaultValue)
+{
+	OutDefaultValue = Channel->GetDefault();
+	return true;
+}
+inline bool EvaluateChannel(const FMovieSceneObjectPathChannel* InChannel, FFrameTime InTime, FMovieSceneObjectPathChannelKeyValue& OutValue)
+{
+	UObject* Object = nullptr;
+	if (InChannel->Evaluate(InTime, Object))
+	{
+		OutValue = Object;
+		return true;
+	}
+	return false;
+}
+
 template<>
 struct TMovieSceneChannelTraits<FMovieSceneObjectPathChannel> : TMovieSceneChannelTraitsBase<FMovieSceneObjectPathChannel>
 {
@@ -200,11 +222,3 @@ struct TMovieSceneChannelTraits<FMovieSceneObjectPathChannel> : TMovieSceneChann
 
 #endif
 };
-
-inline bool EvaluateChannel(const FMovieSceneObjectPathChannel* InChannel, FFrameTime InTime, FMovieSceneObjectPathChannelKeyValue& OutValue)
-{
-	UObject* Value = nullptr;
-	bool bSuccess = InChannel->Evaluate(InTime, Value);
-	OutValue = FMovieSceneObjectPathChannelKeyValue(Value);
-	return bSuccess;
-}

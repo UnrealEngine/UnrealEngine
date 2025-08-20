@@ -110,6 +110,47 @@ static void ResetCopiedTracksFlags(UMovieSceneTrack* Track)
 	}
 }
 
+
+namespace UE::Sequencer
+{
+
+	bool IteratePathToObject(UObject* CurrentObject, TFunctionRef<void(UObject*, const IObjectSchema&)> InCallback)
+	{
+		static ISequencerModule& Module = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
+		if (!CurrentObject)
+		{
+			return false;
+		}
+
+		TSharedPtr<IObjectSchema> Schema = Module.FindObjectSchema(CurrentObject);
+		if (Schema)
+		{
+			CurrentObject = Schema->GetRedirectedBoundObject(CurrentObject);
+
+			// Add the parent first
+			UObject* ParentObject = Schema->GetParentObject(CurrentObject);
+			if (ParentObject && !IteratePathToObject(ParentObject, InCallback))
+			{
+				return false;
+			}
+
+			InCallback(CurrentObject, *Schema);
+			return true;
+		}
+		return false;
+	}
+
+
+	bool GetPathToObject(UObject* InObject, TArray<UObject*>& OutObjectPath)
+	{
+		return IteratePathToObject(InObject, [&](UObject* CurrentObject, const IObjectSchema& Schema)
+		{
+			OutObjectPath.Add(CurrentObject);
+		});
+	}
+
+} // namespace UE::Sequencer
+
 TSharedRef<SWidget> FSequencerUtilities::MakeAddButton(FText HoverText, FOnGetContent MenuContent, const TAttribute<bool>& HoverState, TWeakPtr<ISequencer> InSequencer)
 {
 	TAttribute<bool> IsEnabled = MakeAttributeLambda([InSequencer]() -> bool { return InSequencer.IsValid() ? !InSequencer.Pin()->IsReadOnly() : false; });
@@ -2973,38 +3014,24 @@ FGuid CreateGenericBinding(TSharedPtr<ISequencer> Sequencer, UMovieSceneSequence
 	
 	// Otherwise, create a possessable.
 
-	TArray<TPair<UObject*, FString>> ObjectsToPossess;
 
-	// Build up the list of child->parent bindings required for this object
+
+
+	TArray<TPair<UObject*, const IObjectSchema*>> ObjectsToPossess;
+	auto Iterator = [&ObjectsToPossess, &InParams](UObject* CurrentObject, const IObjectSchema& Schema)
+	{
+		ObjectsToPossess.Add(MakeTuple(CurrentObject, &Schema));
+	};
+
 	if (!InObject)
 	{
-		ObjectsToPossess.Add(MakeTuple(InObject, InParams.BindingNameOverride.IsEmpty() ? TEXT("EmptyBinding") : InParams.BindingNameOverride));
+		ObjectsToPossess.Add(MakeTuple(InObject, nullptr));
 	}
-	else
+	else if (!IteratePathToObject(InObject, Iterator))
 	{
-		UObject* CurrentObject = InObject;
-		while (CurrentObject)
-		{
-			TSharedPtr<IObjectSchema> Schema = Module.FindObjectSchema(CurrentObject);
-			if (Schema)
-			{
-				if (ObjectsToPossess.Num() == 0 && InParams.BindingNameOverride.Len() != 0)
-				{
-					ObjectsToPossess.Add(MakeTuple(CurrentObject, InParams.BindingNameOverride));
-				}
-				else
-				{
-					ObjectsToPossess.Add(MakeTuple(CurrentObject, Schema->GetPrettyName(CurrentObject).ToString()));
-				}
-
-				CurrentObject = Schema->GetParentObject(CurrentObject);
-			}
-			else
-			{
-				break;
-			}
-		}
+		return FGuid();
 	}
+
 
 	// Nothing to possess?
 	if (ObjectsToPossess.Num() == 0)
@@ -3021,15 +3048,17 @@ FGuid CreateGenericBinding(TSharedPtr<ISequencer> Sequencer, UMovieSceneSequence
 
 	FGuid ParentID;
 
-	// Iterate in reverse (parent -> child)
-	for (int32 Index = ObjectsToPossess.Num() - 1; Index >= 0; --Index)
+	for (int32 Index = 0; Index < ObjectsToPossess.Num(); ++Index)
 	{
-		UObject* CurrentObject = ObjectsToPossess[Index].Key;
+		UObject*             CurrentObject = ObjectsToPossess[Index].Key;
+		const IObjectSchema* Schema        = ObjectsToPossess[Index].Value;
+
+		check(CurrentObject);
 
 		// If we're not purposefully replacing a binding, then check to see if we already have one, and use that
 		if (Sequencer && !InParams.ReplacementGuid.IsValid())
 		{
-			FGuid    ObjectGuid = Sequencer->GetHandleToObject(CurrentObject, false);
+			FGuid    ObjectGuid = Sequencer->FindCachedObjectId(*CurrentObject, Sequencer->GetFocusedTemplateID());
 
 			// If the object already has a binding, use that and move on
 			if (ObjectGuid.IsValid())
@@ -3043,9 +3072,8 @@ FGuid CreateGenericBinding(TSharedPtr<ISequencer> Sequencer, UMovieSceneSequence
 			}
 		}
 
-		// Create a new binding for this object
-		FString CurrentName = MoveTemp(ObjectsToPossess[Index].Value);
 
+		// Create a new binding for this object
 		FMovieScenePossessable* NewPossessable = nullptr;
 		FGuid NewID;
 		if (InParams.ReplacementGuid.IsValid() && !ParentID.IsValid())
@@ -3055,15 +3083,19 @@ FGuid CreateGenericBinding(TSharedPtr<ISequencer> Sequencer, UMovieSceneSequence
 		}
 		if (!NewPossessable)
 		{
-			NewID = OwnerMovieScene->AddPossessable(CurrentName, CurrentObject ? CurrentObject->GetClass() : UObject::StaticClass());
+			FString CurrentName = (Index == ObjectsToPossess.Num()-1 && InParams.BindingNameOverride.Len() != 0)
+				? InParams.BindingNameOverride
+				: Schema->GetPrettyName(CurrentObject).ToString();
+
+			NewID = OwnerMovieScene->AddPossessable(CurrentName, CurrentObject->GetClass());
 			NewPossessable = OwnerMovieScene->FindPossessable(NewID);
 		}
 
 		// If we're not trying to replace a binding, and the object is a spawnable, try and bind to that first
-		if (InParams.ReplacementGuid.IsValid() || (Sequencer && (!CurrentObject || !NewPossessable->BindSpawnableObject(Sequencer->GetFocusedTemplateID(), CurrentObject, Sequencer->GetSharedPlaybackState()))))
+		if (InParams.ReplacementGuid.IsValid() || (Sequencer && !NewPossessable->BindSpawnableObject(Sequencer->GetFocusedTemplateID(), CurrentObject, Sequencer->GetSharedPlaybackState())))
 		{
 			FUniversalObjectLocator Locator;
-			if (CurrentObject && (!OwnerSequence->MakeLocatorForObject(CurrentObject, Context, Locator) || Locator.IsEmpty()))
+			if (!OwnerSequence->MakeLocatorForObject(CurrentObject, Context, Locator) || Locator.IsEmpty())
 			{
 				// Unable to possess this object
 				return FGuid();
@@ -3087,6 +3119,9 @@ FGuid CreateGenericBinding(TSharedPtr<ISequencer> Sequencer, UMovieSceneSequence
 					BindingReferences->AddBinding(NewID, MoveTemp(Locator));
 				}
 			}
+
+			// Fixup the possessed class in case the bound object is actually different than the one we tried to possess
+			NewPossessable->FixupPossessedObjectClass(OwnerSequence, Context);
 		}
 
 		if (ParentID.IsValid())

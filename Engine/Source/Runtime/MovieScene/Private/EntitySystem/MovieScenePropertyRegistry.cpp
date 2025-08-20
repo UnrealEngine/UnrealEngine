@@ -8,6 +8,8 @@
 #include "EntitySystem/MovieSceneInitialValueSystem.h"
 #include "MovieSceneCommonHelpers.h"
 
+#include "Algo/Find.h"
+
 
 namespace UE
 {
@@ -206,6 +208,11 @@ TOptional<FResolvedProperty> FPropertyRegistry::ResolveProperty(UObject* Object,
 	}
 
 	return FResolvedProperty(TInPlaceType<TSharedPtr<FTrackInstancePropertyBindings>>(), SlowBindings);
+}
+
+const FPropertyDefinition* FPropertyRegistry::FindPropertyDefinition(FComponentTypeID ComponentTypeID) const
+{
+	return Algo::FindBy(Properties, ComponentTypeID, &FPropertyDefinition::PropertyType);
 }
 
 

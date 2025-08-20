@@ -28,6 +28,11 @@ class UMovieSceneTrack;
 
 namespace UE::MovieScene
 {
+	struct FSourcePropertyValue;
+} // namespace UE::MovieScene
+
+namespace UE::MovieScene
+{
 	struct FSharedPlaybackState;
 }
 
@@ -416,13 +421,22 @@ public:
 	 * @param InPropertyPath	The path to the property to retrieve
 	 * @return (Optional) The current value of the property on the object
 	 */
+	MOVIESCENE_API static TOptional<UE::MovieScene::FSourcePropertyValue> StaticValue(const UObject* Object, FStringView InPropertyPath);
+	MOVIESCENE_API static TOptional<TPair<const FProperty*, UE::MovieScene::FSourcePropertyValue>> StaticPropertyAndValue(const UObject* Object, FStringView InPropertyPath);
+
+	/**
+	 * Static function for accessing a property value on an object without caching its address
+	 *
+	 * @param Object			The object to get the property from
+	 * @param InPropertyPath	The path to the property to retrieve
+	 * @return (Optional) The current value of the property on the object
+	 */
 	template <typename ValueType>
-	static TOptional<ValueType> StaticValue(const UObject* Object, const FString& InPropertyPath)
+	static TOptional<ValueType> StaticValue(const UObject* Object, FStringView InPropertyPath)
 	{
 		checkf(Object, TEXT("No object specified"));
 
-		FTrackInstancePropertyBindings Temp(NAME_None, InPropertyPath);
-		FResolvedProperty ResolvedProperty = ResolveProperty(Temp, *Object);
+		FResolvedProperty ResolvedProperty = ResolveProperty(InPropertyPath, *Object);
 
 		ValueType Value;
 		if (TryGetPropertyValue<ValueType>(ResolvedProperty, Value))
@@ -475,7 +489,7 @@ public:
 		return PropertyName;
 	}
 
-	static MOVIESCENE_API FProperty* FindProperty(const UObject* Object, const FString& InPropertyPath);
+	static MOVIESCENE_API FProperty* FindProperty(const UObject* Object, FStringView InPropertyPath);
 
 private:
 
@@ -560,11 +574,11 @@ private:
 		return false;
 	}
 
-	static MOVIESCENE_API FResolvedProperty ResolvePropertyRecursive(FTrackInstancePropertyBindings& Bindings, void* BasePointer, UStruct* InStruct, TArray<FString>& InPropertyNames, uint32 Index);
-	static MOVIESCENE_API FResolvedProperty ResolveProperty(FTrackInstancePropertyBindings& Bindings, const UObject& Object);
+	static MOVIESCENE_API FResolvedProperty ResolvePropertyRecursive(void* BasePointer, UStruct* InStruct, TArrayView<const FStringView> InPropertyNames, uint32 Index);
+	static MOVIESCENE_API FResolvedProperty ResolveProperty(FStringView PropertyPath, const UObject& Object);
 
-	static MOVIESCENE_API void FindProperty(FTrackInstancePropertyBindings& Bindings, void* BasePointer, UStruct* InStruct, const FString& InPropertyName, FResolvedProperty& OutResolvedProperty);
-	static MOVIESCENE_API FResolvedProperty FindPropertyAndArrayIndex(FTrackInstancePropertyBindings& Bindings, void* BasePointer, UStruct* InStruct, const FString& PropertyName);
+	static MOVIESCENE_API void FindProperty(void* BasePointer, UStruct* InStruct, FStringView InPropertyName, FResolvedProperty& OutResolvedProperty);
+	static MOVIESCENE_API FResolvedProperty FindPropertyAndArrayIndex(void* BasePointer, UStruct* InStruct, FStringView InPropertyName);
 
 	/** Find or add the FResolvedPropertyAndFunction for the specified object */
 	MOVIESCENE_API FResolvedPropertyAndFunction FindOrAdd(const UObject& InObject);

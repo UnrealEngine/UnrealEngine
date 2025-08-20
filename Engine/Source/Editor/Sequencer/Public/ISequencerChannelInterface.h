@@ -256,4 +256,16 @@ struct ISequencerChannelInterface
 	 */
 	virtual int32 DrawExtra_Raw(FMovieSceneChannel* InChannel, const UMovieSceneSection* InOwner, const FSequencerChannelPaintArgs& PaintArgs, int32 LayerId) const = 0;
 
+	/**
+	 * Retrieve the interpolation mode for this curve at the current time
+	 *
+	 * @param InChannel          The channel to query
+	 * @param InTime             The time at which to compute the interpolation mode
+	 * @param InDefaultMode      Default interp mode to use
+	 * @return This curve's desired interpolation mode
+	 */
+	virtual EMovieSceneKeyInterpolation GetInterpolationMode_Raw(FMovieSceneChannel* InChannel, FFrameNumber InTime, EMovieSceneKeyInterpolation InDefaultMode) const
+	{
+		return InDefaultMode;
+	}
 };

@@ -65,6 +65,8 @@ struct FSpaceRange
 USTRUCT()
 struct FMovieSceneControlRigSpaceChannel : public FMovieSceneChannel
 {
+	using CurveValueType = FMovieSceneControlRigSpaceBaseKey;
+
 	GENERATED_BODY()
 
 	FMovieSceneControlRigSpaceChannel()

@@ -106,16 +106,7 @@ private:
 private:
 
 	/** Registered delegate handles */
-	FDelegateHandle BoolPropertyTrackCreateEditorHandle;
 	FDelegateHandle BytePropertyTrackCreateEditorHandle;
-	FDelegateHandle ColorPropertyTrackCreateEditorHandle;
-	FDelegateHandle FloatPropertyTrackCreateEditorHandle;
-	FDelegateHandle DoublePropertyTrackCreateEditorHandle;
-	FDelegateHandle IntegerPropertyTrackCreateEditorHandle;
-	FDelegateHandle FloatVectorPropertyTrackCreateEditorHandle;
-	FDelegateHandle DoubleVectorPropertyTrackCreateEditorHandle;
-	FDelegateHandle TransformPropertyTrackCreateEditorHandle;
-	FDelegateHandle EulerTransformPropertyTrackCreateEditorHandle;
 	FDelegateHandle RotatorPropertyTrackCreateEditorHandle;
 	FDelegateHandle VisibilityPropertyTrackCreateEditorHandle;
 	FDelegateHandle ActorReferencePropertyTrackCreateEditorHandle;
@@ -148,6 +139,7 @@ private:
 	FDelegateHandle CustomPrimitiveDataTrackCreateEditorHandle;
 	FDelegateHandle BindingLifetimeTrackCreateEditorHandle;
 	FDelegateHandle TimeWarpTrackCreateEditorHandle;
+	FDelegateHandle RegisteredPropertyTrackCreateEditorHandle;
 
 	FDelegateHandle CameraCutTrackModelHandle;
 	FDelegateHandle CinematicShotTrackModelHandle;

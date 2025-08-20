@@ -83,6 +83,7 @@
 #include "SequencerPropertyKeyedStatus.h"
 #include "SequencerSettings.h"
 #include "SequencerLog.h"
+#include "ISequencerObjectSchema.h"
 #include "SequencerEdMode.h"
 #include "MovieSceneBindingProxy.h"
 #include "MovieSceneSequence.h"
@@ -4280,6 +4281,8 @@ UMovieSceneFolder* FSequencer::CreateFoldersRecursively(const TArray<FName>& Fol
 
 FGuid FSequencer::GetHandleToObject( UObject* Object, bool bCreateHandleIfMissing, const FName& CreatedFolderName )
 {
+	using namespace UE::Sequencer;
+
 	if (Object == nullptr)
 	{
 		return FGuid();
@@ -4296,6 +4299,16 @@ FGuid FSequencer::GetHandleToObject( UObject* Object, bool bCreateHandleIfMissin
 	if (FocusedMovieScene->IsReadOnly())
 	{
 		return FGuid();
+	}
+
+	ISequencerModule& Module = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
+	if (TSharedPtr<IObjectSchema> Schema = Module.FindObjectSchema(Object))
+	{
+		Object = Schema->GetRedirectedBoundObject(Object);
+		if (!Object)
+		{
+			return FGuid();
+		}
 	}
 
 	// Attempt to resolve the object through the movie scene instance first, 

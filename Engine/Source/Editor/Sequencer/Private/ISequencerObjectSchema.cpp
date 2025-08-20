@@ -73,4 +73,9 @@ FText IObjectSchema::GetPrettyName(const UObject* Object) const
 	return FText::FromString(Object->GetName());
 }
 
+UObject* IObjectSchema::GetRedirectedBoundObject(UObject* Object) const
+{
+	return Object;
+}
+
 } // namespace UE::Sequencer

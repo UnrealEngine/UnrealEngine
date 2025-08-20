@@ -54,8 +54,9 @@ struct TSetPartialPropertyValuesImpl<PropertyTraits, TPropertyMetaData<MetaDataT
 	using FThreeWayAccessor  = TMultiReadOptional<FCustomPropertyIndex, uint16, TSharedPtr<FTrackInstancePropertyBindings>>;
 	using FTwoWayAccessor    = TMultiReadOptional<uint16, TSharedPtr<FTrackInstancePropertyBindings>>;
 
-	explicit TSetPartialPropertyValuesImpl(ICustomPropertyRegistration* InCustomProperties, TArrayView<const FPropertyCompositeDefinition> InCompositeDefinitions)
-		: CustomProperties(InCustomProperties)
+	explicit TSetPartialPropertyValuesImpl(const PropertyTraits* InTraits, const ICustomPropertyRegistration* InCustomProperties, TArrayView<const FPropertyCompositeDefinition> InCompositeDefinitions)
+		: Traits(InTraits)
+		, CustomProperties(InCustomProperties)
 		, CompositeDefinitions(InCompositeDefinitions)
 	{
 		if (CustomProperties)
@@ -76,8 +77,8 @@ private:
 	void ForEachSlow(const FEntityAllocation* Allocation, UObject* const* Objects, const TSharedPtr<FTrackInstancePropertyBindings>* Slow, const MetaDataTypes*... InMetaData, const CompositeTypes*... InCompositeComponents) const;
 
 private:
-
-	ICustomPropertyRegistration* CustomProperties;
+	const PropertyTraits* Traits;
+	const ICustomPropertyRegistration* CustomProperties;
 	FCustomAccessorView CustomAccessors;
 	TArrayView<const FPropertyCompositeDefinition> CompositeDefinitions;
 };

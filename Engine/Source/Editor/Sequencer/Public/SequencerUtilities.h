@@ -83,6 +83,8 @@ struct FCreateBindingParams
 	bool bSetupDefaults = true;
 };
 
+SEQUENCER_API bool GetPathToObject(UObject* InObject, TArray<UObject*>& OutObjectPath);
+
 } // namespace UE::Sequencer
 
 /* Paste folders params */

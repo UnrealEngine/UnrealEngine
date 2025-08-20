@@ -164,7 +164,7 @@ struct FGatherAudioInputs
 				double, double, double,
 				double, double, double,
 				double, double, double,
-				FString, int32, bool>
+				FString, int64, bool>
 			AudioInputResults) const
 	{
 		FAudioInputsBySectionKey& AudioInputsBySectionKey = AudioSystem->AudioInputsBySectionKey;
@@ -182,7 +182,7 @@ struct FGatherAudioInputs
 			DoubleResults[8] = AudioInputResults.Get<8>();
 		}
 		const FString* StringResults = AudioInputResults.Get<9>();
-		const int32* IntegerResults = AudioInputResults.Get<10>();
+		const int64* IntegerResults = AudioInputResults.Get<10>();
 		const bool* BoolResults = AudioInputResults.Get<11>();
 
 		for (int32 Index = 0; Index < Allocation->Num(); ++Index)

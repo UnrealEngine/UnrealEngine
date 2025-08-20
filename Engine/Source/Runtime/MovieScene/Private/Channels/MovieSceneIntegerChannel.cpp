@@ -43,7 +43,7 @@ bool FMovieSceneIntegerChannel::SerializeFromMismatchedTag(const FPropertyTag& T
 	return false;
 }
 
-bool FMovieSceneIntegerChannel::Evaluate(FFrameTime InTime, int32& OutValue) const
+bool FMovieSceneIntegerChannel::Evaluate(FFrameTime InTime, int64& OutValue) const
 {
 	double InterpValue = 0.;
 	bool bReturnValue = EvaluateInterp(InTime, InterpValue);

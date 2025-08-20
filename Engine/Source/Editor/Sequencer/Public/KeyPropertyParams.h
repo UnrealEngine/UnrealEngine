@@ -11,6 +11,7 @@
 #include "UObject/Field.h"
 #include "UObject/UnrealType.h"
 #include "UObject/WeakFieldPtr.h"
+#include "EntitySystem/MovieSceneIntermediatePropertyValue.h"
 
 #define UE_API SEQUENCER_API
 
@@ -88,7 +89,14 @@ struct FKeyPropertyParams
 class FPropertyChangedParams
 {
 public:
+
+	using FSourcePropertyValue = UE::MovieScene::FSourcePropertyValue;
+
 	UE_API FPropertyChangedParams(TArray<UObject*> InObjectsThatChanged, const FPropertyPath& InPropertyPath, const FPropertyPath& InStructPathToKey, ESequencerKeyMode InKeyMode);
+
+
+	UE_API TPair<const FProperty*, FSourcePropertyValue> GetPropertyAndValue() const;
+	UE_API FSourcePropertyValue GetPropertyValue() const;
 
 	/**
 	 * Gets the value of the property that changed.
@@ -96,55 +104,10 @@ public:
 	template<typename ValueType>
 	ValueType GetPropertyValue() const
 	{
-		void* ContainerPtr = ObjectsThatChanged[0];
-		for (int32 i = 0; i < PropertyPath.GetNumProperties(); i++)
-		{
-			const FPropertyInfo& PropertyInfo = PropertyPath.GetPropertyInfo(i);
-			if (const FProperty* Property = PropertyInfo.Property.Get())
-			{
-				if (const FArrayProperty* ArrayProp = CastField<FArrayProperty>(Property))
-				{
-					// Sometimes property paths have the array property twice, first with no array index,
-					// then a second so we skip over this property if that's the case
-					int32 ArrayIndex = FMath::Max(0, PropertyInfo.ArrayIndex);
-					if (PropertyInfo.ArrayIndex == INDEX_NONE && i < PropertyPath.GetNumProperties()-1) //-V1051
-					{
-						const FPropertyInfo& InnerPropertyInfo = PropertyPath.GetPropertyInfo(i+1);
-						const FProperty* InnerProperty = InnerPropertyInfo.Property.Get();
-						if (InnerProperty && InnerProperty->GetOwner<FProperty>() == ArrayProp)
-						{
-							ArrayIndex = InnerPropertyInfo.ArrayIndex;
-							++i;
-						}
-					}
+		FSourcePropertyValue Value = GetPropertyValue();
 
-					FScriptArrayHelper ParentArrayHelper(ArrayProp, ArrayProp->ContainerPtrToValuePtr<void>(ContainerPtr));
-					if (!ParentArrayHelper.IsValidIndex(ArrayIndex))
-					{
-						return ValueType();
-					}
-					ContainerPtr = ParentArrayHelper.GetRawPtr(ArrayIndex);
-				}
-				else if (const FStructProperty* StructProp = CastField<FStructProperty>(Property))
-				{
-					if (StructProp->Struct == FInstancedStruct::StaticStruct())
-					{
-						FInstancedStruct* InstancedStruct = Property->ContainerPtrToValuePtr<FInstancedStruct>(ContainerPtr);
-						ContainerPtr = InstancedStruct->GetMutableMemory();
-					}
-					else
-					{
-						ContainerPtr = Property->ContainerPtrToValuePtr<void>(ContainerPtr);
-					}
-				}
-				else
-				{
-					ContainerPtr = Property->ContainerPtrToValuePtr<void>(ContainerPtr);
-				}
-			}
-		}
-
-		return GetPropertyValueImpl<ValueType>(ContainerPtr, PropertyPath.GetLeafMostProperty());
+		// This is unsafe, but it is assumed that the user knows the cast is safe in calling this function
+		return *Value.Cast<ValueType>();
 	}
 
 	/** Gets the property path as a period seperated string of property names. */
@@ -162,17 +125,6 @@ public:
 
 	/** Keyframing params */
 	const ESequencerKeyMode KeyMode;
-
-private:
-
-	template<typename ValueType>
-	static ValueType GetPropertyValueImpl(void* Data, const FPropertyInfo& Info)
-	{
-		return *((ValueType*)Data);
-	}
 };
-
-template<> SEQUENCER_API bool FPropertyChangedParams::GetPropertyValueImpl<bool>(void* Data, const FPropertyInfo& Info);
-template<> SEQUENCER_API UObject* FPropertyChangedParams::GetPropertyValueImpl<UObject*>(void* Data, const FPropertyInfo& Info);
 
 #undef UE_API

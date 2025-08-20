@@ -46,6 +46,13 @@ template<typename, typename...> struct TEntityAllocationTask;
 template<typename, typename...> struct TEntityAllocationTaskBase;
 template<typename> struct TUnstructuredTask;
 
+namespace Private
+{
+	template<typename...> struct TComponentTypeIDsImpl;
+}
+template<typename...T>
+using TComponentTypeIDs = Private::TComponentTypeIDsImpl<TMakeIntegerSequence<int, sizeof...(T)>, T...>;
+
 
 template<int32 NumComponents, bool AutoExpandAccessors>
 struct TEntityTaskCaller;
@@ -682,6 +689,22 @@ struct TEntityTaskComponentsImpl<TIntegerSequence<int, Indices...>, T...>
 	TEntityTaskComponents<T..., TReadAccess<U>...> ReadAllOf(TComponentTypeID<U>... ComponentTypes) const
 	{
 		return TEntityTaskComponents<T..., TReadAccess<U>... >( CommonParams, Accessors.template Get<Indices>()..., TReadAccess<U>(ComponentTypes)... );
+	}
+
+	/**
+	 * Read all of the specified components and pass them through to the task as individual parameters
+	 *
+	 * @param ComponentTypes  The component types to visit
+	 */
+	template<typename... U>
+	TEntityTaskComponents<T..., TReadAccess<U>...> ReadAllOf(const TComponentTypeIDs<U...>& TypeIDs) const
+	{
+		return ReadAllOf(TypeIDs, TMakeIntegerSequence<int, sizeof...(U)>());
+	}
+	template<typename... U, int... ExtraIndices>
+	TEntityTaskComponents<T..., TReadAccess<U>...> ReadAllOf(const TComponentTypeIDs<U...>& TypeIDs, TIntegerSequence<int, ExtraIndices...>&& In) const
+	{
+		return TEntityTaskComponents<T..., TReadAccess<U>... >( CommonParams, Accessors.template Get<Indices>()..., TReadAccess<U>(TypeIDs.GetType(ExtraIndices).template ReinterpretCast<U>())... );
 	}
 
 	/**

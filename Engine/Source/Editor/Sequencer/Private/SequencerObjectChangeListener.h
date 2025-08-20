@@ -29,6 +29,7 @@ public:
 	virtual FOnAnimatablePropertyChanged& GetOnAnimatablePropertyChanged(const FProperty* Property) override;
 	virtual FOnPropagateObjectChanges& GetOnPropagateObjectChanges() override;
 	virtual FOnObjectPropertyChanged& GetOnAnyPropertyChanged(UObject& Object) override;
+	virtual void AddFindPropertyChangedHandler(FFindAnimatablePropertyChangedHandler&& Handler) override;
 	virtual void ReportObjectDestroyed(UObject& Object) override;
 	UE_DEPRECATED(5.4, "CanKeyProperty taking in only FCanKeyPropertyParams is deprecated. Please use the alternative CanKeyProperty that takes in FCanKeyPropertyParams and an out FPropertyPath.")
 	virtual bool CanKeyProperty(FCanKeyPropertyParams KeyPropertyParams) const override;
@@ -89,6 +90,10 @@ private:
 	bool CanKeyProperty_Internal(FCanKeyPropertyParams KeyPropertyParams, FOnAnimatablePropertyChanged& InOutDelegate, const FProperty*& InOutProperty, FPropertyPath& InOutPropertyPath) const;
 
 private:
+
+	/** Array of delegates that are called before any other method to attempt to retrieve a property changed handler */
+	TArray<FFindAnimatablePropertyChangedHandler> FindPropertyChangedHandlers;
+
 	/** Mapping of object to a listener used to check for property changes */
 	TMap< TWeakObjectPtr<UObject>, TSharedPtr<class IPropertyChangeListener> > ActivePropertyChangeListeners;
 
