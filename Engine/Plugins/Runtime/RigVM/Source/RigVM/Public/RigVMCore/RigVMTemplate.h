@@ -615,7 +615,7 @@ private:
 
 	static FLinearColor GetColorFromMetadata(FString InMetadata);
 
-	void UpdateTypesIndicesToPermutationIndices(FRigVMRegistryHandle& InRegistry);
+	void UpdateTypesIndicesToPermutationIndices(int32 InPermutationIndex, const FRigVMRegistryHandle& InRegistry);
 	void InvalidateHash() { Hash = UINT32_MAX; }
 	RIGVM_API const TArray<FRigVMExecuteArgument>& GetExecuteArguments(const FRigVMDispatchContext& InContext) const;
 	RIGVM_API const TArray<FRigVMExecuteArgument>& GetExecuteArguments_NoLock(const FRigVMDispatchContext& InContext, const FRigVMRegistryHandle& InRegistry) const;
@@ -644,7 +644,6 @@ private:
 	TMap<uint32, int32> TypesHashToPermutation;
 	TMap<TRigVMTypeIndex, TArray<int32>> TypesIndicesToPermutationIndices;
 	TArray<int32> RemovedPermutationIndices;
-	bool bTypesIndicesToPermutationIndicesDirty;
 	mutable uint32 Hash;
 	FRigVMRegistry_NoLock* OwnerRegistry;
 
