@@ -250,4 +250,25 @@ namespace FPhysicsAssetUtils
 	PHYSICSUTILITIES_API bool CanCreateConstraints();
 
 	PHYSICSUTILITIES_API void SanitizeRestrictedContent(UPhysicsAsset* PhysAsset);
+
+	/**
+	 * Compute a covariance matrix describing the distribution of points in the provided set
+	 * 
+	 * @param PointView An array view of a vector type to calculate the covariance matrix for
+	 * @return Calculated covariance matrix
+	 */
+	template<typename RealType>
+	FMatrix ComputeViewCovarianceMatrix(TArrayView<const UE::Math::TVector<RealType>, int> PointView);
+	PHYSICSUTILITIES_API FMatrix ComputeCovarianceMatrix(const FBoneVertInfo& VertInfo);
+
+	extern template FMatrix ComputeViewCovarianceMatrix(TArrayView<const UE::Math::TVector<float>, int> PointView);
+	extern template FMatrix ComputeViewCovarianceMatrix(TArrayView<const UE::Math::TVector<double>, int> PointView);
+
+	/**
+	 * Compute the dominant eigenvector of a provided matrix
+	 * 
+	 * @param InMatrix Matrix input
+	 * @return Domininant eigenvector of InMatrix
+	 */
+	PHYSICSUTILITIES_API FVector ComputeEigenVector(const FMatrix& InMatrix);
 };

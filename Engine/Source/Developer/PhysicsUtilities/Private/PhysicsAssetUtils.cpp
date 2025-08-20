@@ -621,54 +621,61 @@ bool CreateFromSkeletalMesh(UPhysicsAsset* PhysicsAsset, USkeletalMesh* SkelMesh
 	return bSuccess;
 }
 
-FMatrix ComputeCovarianceMatrix(const FBoneVertInfo& VertInfo)
+template<typename RealType>
+FMatrix ComputeViewCovarianceMatrix(TArrayView<const UE::Math::TVector<RealType>, int> PointView)
 {
-	if (VertInfo.Positions.Num() == 0)
+	using FVectorType = UE::Math::TVector<RealType>;
+
+	if(PointView.Num() == 0)
 	{
 		return FMatrix::Identity;
 	}
 
-	const TArray<FVector3f> & Positions = VertInfo.Positions;
-
 	//get average
-	const float N = Positions.Num();
-	FVector U = FVector::ZeroVector;
-	for (int32 i = 0; i < N; ++i)
+	const RealType N = PointView.Num();
+	FVectorType U = FVectorType::ZeroVector;
+	
+	for(const FVectorType& Point : PointView)
 	{
-		U += (FVector)Positions[i];
+		U += Point;
 	}
-
+	
 	U = U / N;
 
 	//compute error terms
-	TArray<FVector> Errors;
+	TArray<FVectorType> Errors;
 	Errors.AddUninitialized(N);
 
-	for (int32 i = 0; i < N; ++i)
+	for(int32 i = 0; i < N; ++i)
 	{
-		Errors[i] = (FVector)Positions[i] - U;
+		Errors[i] = PointView[i] - U;
 	}
 
 	FMatrix Covariance = FMatrix::Identity;
-	for (int32 j = 0; j < 3; ++j)
+	for(int32 j = 0; j < 3; ++j)
 	{
-		FVector Axis = FVector::ZeroVector;
-		FVector::FReal* Cj = &Axis.X;
-		for (int32 k = 0; k < 3; ++k)
+		FVectorType Axis = FVectorType::ZeroVector;
+		RealType* Cj = &Axis.X;
+		for(int32 k = 0; k < 3; ++k)
 		{
-			float Cjk = 0.f;
-			for (int32 i = 0; i < N; ++i)
+			RealType Cjk = 0.f;
+			for(int32 i = 0; i < N; ++i)
 			{
-				const FVector::FReal* error = &Errors[i].X;
-				Cj[k] += error[j] * error[k];
+				const RealType* Error = &Errors[i].X;
+				Cj[k] += Error[j] * Error[k];
 			}
 			Cj[k] /= N;
 		}
 
-		Covariance.SetAxis(j, Axis);
+		Covariance.SetAxis(j, UE::Math::TVector<double>(Axis));
 	}
 
 	return Covariance;
+}
+
+FMatrix ComputeCovarianceMatrix(const FBoneVertInfo& VertInfo)
+{
+	return ComputeViewCovarianceMatrix(MakeArrayView(VertInfo.Positions));
 }
 
 FVector ComputeEigenVector(const FMatrix& A)
@@ -1518,6 +1525,11 @@ void SanitizeRestrictedContent(UPhysicsAsset* PhysAsset)
 	check(PhysAsset);
 }
 
+// Explicitly instantiate and export covariance matrix calc
+template PHYSICSUTILITIES_API FMatrix ComputeViewCovarianceMatrix(TArrayView<const UE::Math::TVector<float>, int> PointView);
+template PHYSICSUTILITIES_API FMatrix ComputeViewCovarianceMatrix(TArrayView<const UE::Math::TVector<double>, int> PointView);
+
 }; // namespace FPhysicsAssetUtils
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, PhysicsUtilities)
+
