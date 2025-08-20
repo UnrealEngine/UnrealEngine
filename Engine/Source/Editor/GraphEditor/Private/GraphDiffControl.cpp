@@ -497,7 +497,11 @@ static bool CheckGraphNodePin(UEdGraphPin* OldLinkedPin, UEdGraphPin* NewLinkedP
 	for (int32 i = 0; i < OldLinkedPin->LinkedTo.Num(); ++i)
 	{
 		UEdGraphPin* OldLinkedToPin = OldLinkedPin->LinkedTo[i];
-		UEdGraphPin* NewLinkedToPin = NewLinkedPin->LinkedTo.IsValidIndex(i) ? FindOtherLink(NewLinkedPin->LinkedTo, i, OldLinkedToPin) : nullptr;
+		UEdGraphPin* NewLinkedToPin = nullptr;
+		if(NewLinkedPin && OldLinkedToPin)
+		{
+			NewLinkedToPin = NewLinkedPin->LinkedTo.IsValidIndex(i) ? FindOtherLink(NewLinkedPin->LinkedTo, i, OldLinkedToPin) : nullptr;
+		}
 
 		if (!OldLinkedToPin || !NewLinkedToPin)
 		{
