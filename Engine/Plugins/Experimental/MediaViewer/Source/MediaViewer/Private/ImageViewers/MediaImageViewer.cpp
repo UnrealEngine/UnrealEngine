@@ -196,12 +196,15 @@ void FMediaImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintParams, c
 		return;
 	}
 
-	FSlateDrawElement::MakeBox(
+	FSlateDrawElement::MakeRotatedBox(
 		InPaintParams.DrawElements,
 		InPaintParams.LayerId,
 		InPaintGeometry.Geometry,
 		Brush.Get(),
 		DrawEffects,
+		GetPaintSettings().Rotation.Yaw * 2.f * PI / 360.f,
+		{},
+		FSlateDrawElement::ERotationSpace::RelativeToElement,
 		GetPaintSettings().Tint * FLinearColor(1.f, 1.f, 1.f, InPaintParams.ImageOpacity)
 	);
 
@@ -308,21 +311,17 @@ void FMediaImageViewer::PaintImage(const FMediaImageCanvasPaintParams& InPaintPa
 
 			const float PositionX = InPaintGeometry.Position.X + (ImageUVRangeMinX * InPaintGeometry.Size.X);
 			const float SizeX = InPaintGeometry.Size.X * ImageUVRangeSize;
-			const float U = ImageUVRangeMinX * ForegroundTexture->GetSurfaceWidth();
-			const float UL = ForegroundTexture->GetSurfaceWidth() * ImageUVRangeSize;
 
-			InPaintParams.Canvas->DrawTile(
+			InPaintParams.Canvas->K2_DrawTexture(
 				ForegroundTexture,
-				PositionX,
-				InPaintGeometry.Position.Y,
-				SizeX,
-				InPaintGeometry.Size.Y,
-				U,
-				0,
-				UL,
-				ForegroundTexture->GetSurfaceHeight()
+				{PositionX, InPaintGeometry.Position.Y},
+				{SizeX, InPaintGeometry.Size.Y},
+				FVector2D(ImageUVRangeMinX, 0),
+				FVector2D(ImageUVRangeSize, 1),
+				GetPaintSettings().Tint * FLinearColor(1.f, 1.f, 1.f, InPaintParams.ImageOpacity),
+				BLEND_Translucent,
+				GetPaintSettings().Rotation.Yaw
 			);
-
 			break;
 		}
 
@@ -350,19 +349,16 @@ void FMediaImageViewer::PaintImage(const FMediaImageCanvasPaintParams& InPaintPa
 
 			const float PositionY = InPaintGeometry.Position.Y + (ImageUVRangeMinY * InPaintGeometry.Size.Y);
 			const float SizeY = InPaintGeometry.Size.Y * ImageUVRangeSize;
-			const float V = ImageUVRangeMinY * ForegroundTexture->GetSurfaceHeight();
-			const float VL = ForegroundTexture->GetSurfaceHeight() * ImageUVRangeSize;
 
-			InPaintParams.Canvas->DrawTile(
+			InPaintParams.Canvas->K2_DrawTexture(
 				ForegroundTexture,
-				InPaintGeometry.Position.X,
-				PositionY,
-				InPaintGeometry.Size.X,
-				SizeY,
-				0,
-				V,
-				ForegroundTexture->GetSurfaceWidth(),
-				VL
+				{InPaintGeometry.Position.X, PositionY},
+				{InPaintGeometry.Size.X, SizeY},
+				FVector2D(0, ImageUVRangeMinY),
+				FVector2D(1, ImageUVRangeSize),
+				GetPaintSettings().Tint * FLinearColor(1.f, 1.f, 1.f, InPaintParams.ImageOpacity),
+				BLEND_Translucent,
+				GetPaintSettings().Rotation.Yaw
 			);
 
 			break;

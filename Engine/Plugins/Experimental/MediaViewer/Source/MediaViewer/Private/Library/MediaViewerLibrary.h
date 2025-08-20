@@ -18,7 +18,7 @@ namespace UE::MediaViewer::Private
 constexpr int32 MaxHistoryEntries = 20;
 
 /**
- * Implementation of @see FMediaViewerLibrary.
+ * Implementation of @see IMediaViewerLibrary.
  */
 class FMediaViewerLibrary : public IMediaViewerLibrary, public TSharedFromThis<FMediaViewerLibrary>
 {

@@ -55,7 +55,7 @@ public:
 	/** If the settings differ from the currently opened tab's settings, it will regenerate the entire display. */
 	virtual bool OpenTab(const FMediaViewerArgs& InMediaViewerArgs) = 0;
 
-	/** Gets the Library for the open tab. */
+	/** Returns the Library, which is common between all tabs. */
 	virtual TSharedRef<IMediaViewerLibrary> GetLibrary() const = 0;
 
 	virtual TSharedPtr<FMediaViewerLibraryItem> CreateLibraryItem(const FAssetData& InAssetData) const = 0;
