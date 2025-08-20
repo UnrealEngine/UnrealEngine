@@ -837,12 +837,11 @@ TObjectCacheIterator<UInstancedSkinnedMeshComponent> FObjectCacheContext::GetIns
 	return InstancedSkinnedMeshCache.Get<TObjectIterator<UInstancedSkinnedMeshComponent>>();
 }
 
-TObjectCacheIterator<UInstancedSkinnedMeshComponent> FObjectCacheContext::GetInstancedSkinnedMeshComponents(UAnimBank* InAnimBank)
+TObjectCacheIterator<UInstancedSkinnedMeshComponent> FObjectCacheContext::GetInstancedSkinnedMeshComponents(UTransformProviderData* InTransformProvider)
 {
-	return InstancedSkinnedMeshCache.Get<TObjectIterator<UInstancedSkinnedMeshComponent>>(InAnimBank,
-		[](UInstancedSkinnedMeshComponent* Component){ return Component->GetAnimBankItems().Num();  },
-		[](UInstancedSkinnedMeshComponent* Component, int32 Index)->const UAnimBank* { return Component->GetAnimBankItems()[Index].BankAsset; }
-	);
+	return InstancedSkinnedMeshCache.Get<TObjectIterator<UInstancedSkinnedMeshComponent>>(InTransformProvider,
+		[](UInstancedSkinnedMeshComponent* Component) { return 1; },
+		[](UInstancedSkinnedMeshComponent* Component, int32) { return Component->GetTransformProvider(); });
 }
 
 TObjectCacheIterator<UMaterialInterface> FObjectCacheContext::GetUsedMaterials(IPrimitiveComponent* Component)

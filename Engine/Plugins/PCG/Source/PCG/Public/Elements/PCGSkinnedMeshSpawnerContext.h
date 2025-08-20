@@ -56,8 +56,8 @@ struct FPCGSkinnedMeshSpawnerContext : public FPCGContext, public IPCGAsyncLoadi
 	// Keeping track of all touched resources to allow for correct cleanup on abort
 	TArray<TWeakObjectPtr<UPCGManagedISKMComponent>> TouchedResources;
 
-	TArray<FSoftObjectPath> PointBankValues;
-	TArray<int32> PointSequenceIndexValues;
+	TArray<FSoftObjectPath> PointProviderValues;
+	TArray<int32> PointAnimationValues;
 
 	void ResetInputIterationData();
 };

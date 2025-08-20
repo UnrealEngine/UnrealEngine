@@ -4018,8 +4018,8 @@ public:
 		BeginSlowTask();
 
 		// Find wedge influences.
-		TArray<int32>	WedgeInfluenceIndices; // GW-TODO: Reserve
-		TMap<uint32, uint32> VertexIndexToInfluenceIndexMap; // GW-TODO: Reserve
+		TArray<int32>	WedgeInfluenceIndices; // TODO: Reserve
+		TMap<uint32, uint32> VertexIndexToInfluenceIndexMap; // TODO: Reserve
 
 		for (uint32 LookIdx = 0; LookIdx < (uint32)BuildData.Influences.Num(); LookIdx++)
 		{

@@ -34,8 +34,8 @@ namespace PCGSkinnedMeshSelector
 		for (FPCGSkinnedMeshInstanceList& InstanceList : InstanceLists)
 		{
 			if (InstanceList.Descriptor.SkinnedAsset == Asset &&
-				// GW-TODO: InstanceList.Descriptor.bReverseCulling == bReverseCulling &&
-				// GW-TODO: InstanceList.Descriptor.OverrideMaterials == MaterialOverrides &&
+				// TODO: InstanceList.Descriptor.bReverseCulling == bReverseCulling &&
+				// TODO: InstanceList.Descriptor.OverrideMaterials == MaterialOverrides &&
 				InstanceList.AttributePartitionIndex == AttributePartitionIndex)
 			{
 				return InstanceList;
@@ -44,8 +44,8 @@ namespace PCGSkinnedMeshSelector
 
 		FPCGSkinnedMeshInstanceList& NewInstanceList = InstanceLists.Emplace_GetRef(TemplateDescriptor);
 		NewInstanceList.Descriptor.SkinnedAsset = Asset;
-		// GW-TODO: NewInstanceList.Descriptor.OverrideMaterials = MaterialOverrides;
-		// GW-TODO: NewInstanceList.Descriptor.bReverseCulling = bReverseCulling;
+		// TODO: NewInstanceList.Descriptor.OverrideMaterials = MaterialOverrides;
+		// TODO: NewInstanceList.Descriptor.bReverseCulling = bReverseCulling;
 		NewInstanceList.AttributePartitionIndex = AttributePartitionIndex;
 		NewInstanceList.PointData = InPointData;
 
@@ -207,8 +207,8 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 			Overrides.Apply(AnyPointIndexOnThisPartition);
 		}
 
-		Context.PointBankValues.Reset();
-		Context.PointSequenceIndexValues.Reset();
+		Context.PointProviderValues.Reset();
+		Context.PointAnimationValues.Reset();
 
 		// Given partitioning is expensive, check if we're out of time for this frame
 		Context.bPartitionDone = true;
@@ -225,10 +225,10 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSkinnedMeshSelector::SelectEntries::PushingPointsToInstanceLists);
 
-		if (Context.PointBankValues.IsEmpty() || Context.PointSequenceIndexValues.IsEmpty())
+		if (Context.PointProviderValues.IsEmpty() || Context.PointAnimationValues.IsEmpty())
 		{
-			PCGAttributeAccessorHelpers::ExtractAllValues(InPointData, BankAttribute, Context.PointBankValues, &Context);
-			PCGAttributeAccessorHelpers::ExtractAllValues(InPointData, SequenceIndexAttribute, Context.PointSequenceIndexValues, &Context);
+			PCGAttributeAccessorHelpers::ExtractAllValues(InPointData, BankAttribute, Context.PointProviderValues, &Context);
+			PCGAttributeAccessorHelpers::ExtractAllValues(InPointData, SequenceIndexAttribute, Context.PointAnimationValues, &Context);
 		}
 
 		// TODO: Revisit this when attribute partitioning is returned in a more optimized form
@@ -240,22 +240,6 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 			const FPCGSoftSkinnedMeshComponentDescriptor& CurrentPartitionDescriptor = Context.OverriddenDescriptors[PartitionIndex];
 			
 			if (Partition.IsEmpty() || CurrentPartitionDescriptor.SkinnedAsset.IsNull())
-			{
-				continue;
-			}
-
-			bool bSkip = false;
-
-			for (const FSoftAnimBankItem& BankItem : CurrentPartitionDescriptor.BankItems)
-			{
-				if (BankItem.BankAsset.IsNull())
-				{
-					bSkip = true;
-					break;
-				}
-			}
-
-			if (bSkip)
 			{
 				continue;
 			}
@@ -312,14 +296,15 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 							PartitionIndex
 						);
 
-						FSoftAnimBankItem BankItem;
-						{
-							BankItem.BankAsset = Context.PointBankValues[InstanceToPoint];
-							BankItem.SequenceIndex = Context.PointSequenceIndexValues[InstanceToPoint];
-						}
+						// GW-TODO: 
+						//FSoftAnimBankItem BankItem;
+						//{
+						//	BankItem.BankAsset = Context.PointBankValues[InstanceToPoint];
+						//	BankItem.SequenceIndex = Context.PointSequenceIndexValues[InstanceToPoint];
+						//}
 
 						FPCGSkinnedMeshInstance Instance;
-						Instance.BankIndex = InstanceList.Descriptor.GetOrAddBankIndex(BankItem);
+						Instance.AnimationIndex = INDEX_NONE;// InstanceList.Descriptor.GetOrAddAnimationIndex(BankItem);
 						Instance.Transform = Point.Transform;
 
 						InstanceList.Instances.Emplace(Instance);
@@ -352,11 +337,12 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 
 						FSoftAnimBankItem BankItem;
 						{
-							BankItem.BankAsset = Context.PointBankValues[InstanceToPoint];
-							BankItem.SequenceIndex = Context.PointSequenceIndexValues[InstanceToPoint];
+							//BankItem.BankAsset = Context.PointProviderValues[InstanceToPoint];
+							//BankItem.SequenceIndex = Context.PointAnimationValues[InstanceToPoint];
 						}
 
-						Instance.BankIndex = InstanceList.Descriptor.GetOrAddBankIndex(BankItem);
+						// GW-TODO: 
+						Instance.AnimationIndex = InstanceList.Descriptor.GetOrAddAnimationIndex(BankItem);
 						Instance.Transform = Points[InstanceToPoint].Transform;
 					}
 				}

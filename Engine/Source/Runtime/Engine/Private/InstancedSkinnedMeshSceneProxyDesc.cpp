@@ -12,6 +12,8 @@ void FInstancedSkinnedMeshSceneProxyDesc::InitializeFromInstancedSkinnedMeshComp
 {
 	InitializeFromSkinnedMeshComponent(InComponent);
 
+	TransformProvider = InComponent->TransformProvider;
+
 	AnimationMinScreenSize = InComponent->AnimationMinScreenSize;
 	InstanceMinDrawDistance = InComponent->InstanceMinDrawDistance;
 	InstanceStartCullDistance = InComponent->InstanceStartCullDistance;
@@ -20,8 +22,6 @@ void FInstancedSkinnedMeshSceneProxyDesc::InitializeFromInstancedSkinnedMeshComp
 	SelectedInstances = InComponent->SelectedInstances;
 #endif
 
-	AnimBankItems = InComponent->AnimBankItems;
-	bAnimBankEnabled = InComponent->bAnimBankEnabled;
 	bAllowAlwaysVisible = true;
 
 	InstanceDataSceneProxy = InComponent->GetInstanceDataSceneProxy();

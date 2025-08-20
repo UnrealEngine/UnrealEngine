@@ -85,4 +85,16 @@ void UAnimBankFactory::OnTargetSkeletonSelected(const FAssetData& SelectedAsset)
 	PickerWindow->RequestDestroyWindow();
 }
 
+UAnimBankDataFactory::UAnimBankDataFactory(const FObjectInitializer& ObjectInitializer)
+: Super(ObjectInitializer)
+{
+	SupportedClass = UAnimBankData::StaticClass();
+	ProviderDataClass = UAnimBankData::StaticClass();
+}
+
+bool UAnimBankDataFactory::ConfigureProperties()
+{
+	return true;
+}
+
 #undef LOCTEXT_NAMESPACE

@@ -11,8 +11,8 @@ FPCGSoftSkinnedMeshComponentDescriptor::FPCGSoftSkinnedMeshComponentDescriptor()
 	// Override defaults from base class
 	ComponentClass = UInstancedSkinnedMeshComponent::StaticClass();
 	Mobility = EComponentMobility::Static;
-	// GW-TODO: bGenerateOverlapEvents = 0;
-	// GW-TODO: BodyInstance.SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	// TODO: bGenerateOverlapEvents = 0;
+	// TODO: BodyInstance.SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 }
 
 FPCGSoftSkinnedMeshComponentDescriptor::FPCGSoftSkinnedMeshComponentDescriptor(const FSkinnedMeshComponentDescriptor& Other)
@@ -31,10 +31,12 @@ void FPCGSoftSkinnedMeshComponentDescriptor::InitComponent(UInstancedSkinnedMesh
 	Super::InitComponent(ABMComponent);
 }
 
-int32 FPCGSoftSkinnedMeshComponentDescriptor::GetOrAddBankIndex(const FSoftAnimBankItem& BankItem)
+int32 FPCGSoftSkinnedMeshComponentDescriptor::GetOrAddAnimationIndex(const FSoftAnimBankItem& BankItem)
 {
 	int32 BankIndex = INDEX_NONE;
 
+	// GW-TODO: 
+#if 0
 	for (int32 ExistingBankIndex = 0; ExistingBankIndex < BankItems.Num(); ++ExistingBankIndex)
 	{
 		if (BankItems[ExistingBankIndex] == BankItem)
@@ -49,6 +51,7 @@ int32 FPCGSoftSkinnedMeshComponentDescriptor::GetOrAddBankIndex(const FSoftAnimB
 		BankIndex = BankItems.Num();
 		BankItems.Emplace(BankItem);
 	}
+#endif
 
 	return BankIndex;
 }

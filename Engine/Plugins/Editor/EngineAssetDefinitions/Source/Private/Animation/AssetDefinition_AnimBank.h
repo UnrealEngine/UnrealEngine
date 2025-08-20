@@ -4,7 +4,7 @@
 
 #include "Animation/AnimBank.h"
 #include "Animation/AssetDefinition_AnimationAsset.h"
-
+#include "Animation/AssetDefinition_TransformProviderData.h"
 #include "AssetDefinition_AnimBank.generated.h"
 
 class UAssetDefinition_AnimationAsset;
@@ -32,3 +32,16 @@ public:
 
 	virtual TSharedPtr<SWidget> GetThumbnailOverlay(const FAssetData& AssetData) const override;
 };
+
+UCLASS()
+class UAssetDefinition_AnimBankData : public UAssetDefinition_TransformProviderData
+{
+	GENERATED_BODY()
+
+public:
+	// UAssetDefinition Begin
+	virtual FText GetAssetDisplayName() const override { return NSLOCTEXT("AssetTypeActions", "AssetTypeActions_AnimBankData", "Animation Bank Data"); }
+	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UAnimBankData::StaticClass(); }
+	// UAssetDefinition End
+};
+

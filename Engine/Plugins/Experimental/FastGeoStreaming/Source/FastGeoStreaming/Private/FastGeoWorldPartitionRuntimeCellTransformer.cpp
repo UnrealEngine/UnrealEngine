@@ -966,12 +966,10 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 
 	if (UInstancedSkinnedMeshComponent* InstancedSkinnedMeshComponent = Cast<UInstancedSkinnedMeshComponent>(PrimitiveComponent))
 	{
-		for (const FAnimBankItem& AnimBankItem : InstancedSkinnedMeshComponent->GetAnimBankItems())
+		const UTransformProviderData* TransformProvider = InstancedSkinnedMeshComponent->GetTransformProvider();
+		if (TransformProvider != nullptr && TransformProvider->IsEnabled())
 		{
-			if (AnimBankItem.BankAsset != nullptr)
-			{
-				return { EFastGeoTransform::Reject, [PrimitiveComponent] { return FString::Printf(TEXT("Instanced skinned mesh component %s is animated"), *FastGeo::GetComponentShortName(PrimitiveComponent)); } };
-			}
+			return { EFastGeoTransform::Reject, [PrimitiveComponent] { return FString::Printf(TEXT("Instanced skinned mesh component %s is animated"), *FastGeo::GetComponentShortName(PrimitiveComponent)); } };
 		}
 
 		if (InstancedSkinnedMeshComponent->GetInstanceCount() == 0)

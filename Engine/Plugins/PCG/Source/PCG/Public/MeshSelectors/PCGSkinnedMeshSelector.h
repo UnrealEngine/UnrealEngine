@@ -23,7 +23,7 @@ struct FPCGSkinnedMeshInstance
 	GENERATED_BODY()
 
 	FTransform Transform;
-	int32 BankIndex = 0;
+	int32 AnimationIndex = 0;
 };
 
 USTRUCT(BlueprintType)

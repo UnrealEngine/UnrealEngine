@@ -219,9 +219,27 @@ void FAnimBankCompilingManager::PostCompilation(UAnimBank* AnimBank)
 		AnimBank->InitResources();
 
 		FObjectCacheContextScope ObjectCacheScope;
-		for (UInstancedSkinnedMeshComponent* Component : ObjectCacheScope.GetContext().GetInstancedSkinnedMeshComponents(AnimBank))
+
+		for (UInstancedSkinnedMeshComponent* Component : ObjectCacheScope.GetContext().GetInstancedSkinnedMeshComponents())
 		{
-			Component->PostAssetCompilation();
+			UTransformProviderData* ProviderData = Component->GetTransformProvider();
+			if (UAnimBankData* AnimBankData = Cast<UAnimBankData>(ProviderData))
+			{
+				bool bMatched = false;
+				for (const FAnimBankItem& BankItem : AnimBankData->AnimBankItems)
+				{
+					if (BankItem.BankAsset == AnimBank)
+					{
+						bMatched = true;
+						break;
+					}
+				}
+
+				if (bMatched)
+				{
+					Component->PostAssetCompilation();
+				}
+			}
 		}
 
 		// Calling this delegate during app exit might be quite dangerous and lead to crash

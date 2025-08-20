@@ -140,5 +140,5 @@ protected:
 	TArray<FInstancedStaticMeshRandomSeed> AdditionalRandomSeeds; 
 
 	// For ISKMC only
-	TArray<int32> BankIndices;
+	TArray<int32> AnimationIndices;
 };

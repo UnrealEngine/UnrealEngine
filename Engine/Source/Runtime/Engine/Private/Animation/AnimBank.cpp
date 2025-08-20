@@ -18,7 +18,9 @@
 #include "Misc/App.h"
 #include "ReferenceSkeleton.h"
 #include "RenderUtils.h"
+#include "SceneInterface.h"
 #include "SkeletalRenderPublic.h"
+#include "SkeletalMeshSceneProxyBase.h"
 #include "UObject/FrameworkObjectVersion.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
@@ -1200,6 +1202,196 @@ void UAnimBank::NotifyOnGPUDataChanged()
 
 #endif
 
+bool UAnimBankData::IsEnabled() const
+{
+	for (const FAnimBankItem& BankItem : AnimBankItems)
+	{
+		if (BankItem.BankAsset == nullptr)
+		{
+			return false;
+		}
+
+	#if WITH_EDITORONLY_DATA
+		if (BankItem.BankAsset->Asset == nullptr)
+		{
+			return false;
+		}
+
+		if (BankItem.SequenceIndex >= BankItem.BankAsset->Sequences.Num())
+		{
+			return false;
+		}
+	#endif
+
+		if (BankItem.SequenceIndex >= BankItem.BankAsset->GetData().Entries.Num())
+		{
+			return false;
+		}
+	}
+
+	return bEnabled;
+}
+
+const FGuid& UAnimBankData::GetTransformProviderID() const
+{
+	static FGuid AnimBankGPUProviderId(ANIM_BANK_GPU_TRANSFORM_PROVIDER_GUID);
+	static FGuid AnimBankCPUProviderId(ANIM_BANK_CPU_TRANSFORM_PROVIDER_GUID);
+
+	static const auto AnimBankGPUVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.AnimBank.GPU"));
+	if (AnimBankGPUVar && AnimBankGPUVar->GetValueOnAnyThread() == 1)
+	{
+		return AnimBankGPUProviderId;
+	}
+	else
+	{
+		return AnimBankCPUProviderId;
+	}
+}
+
+const uint32 UAnimBankData::GetUniqueAnimationCount() const
+{
+	return AnimBankItems.Num();
+}
+
+bool UAnimBankData::HasAnimationBounds() const
+{
+	return true;
+}
+
+bool UAnimBankData::GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& OutBounds) const
+{
+	if (AnimationIndex < uint32(AnimBankItems.Num()))
+	{
+		const FAnimBankItem& BankItem = AnimBankItems[AnimationIndex];
+		if (BankItem.BankAsset != nullptr)
+		{
+			const FAnimBankData& BankData = BankItem.BankAsset->GetData();
+			if (BankItem.SequenceIndex < BankData.Entries.Num())
+			{
+				OutBounds = BankData.Entries[BankItem.SequenceIndex].SampledBounds;
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+FTransformProviderRenderProxy* UAnimBankData::CreateRenderThreadResources(FSkeletalMeshSceneProxyBase* SceneProxy, FSceneInterface& Scene, FRHICommandListBase& RHICmdList)
+{
+	FAnimBankDataRenderProxy* ProviderProxy = new FAnimBankDataRenderProxy(this, SceneProxy, Scene);
+	ProviderProxy->CreateRenderThreadResources(RHICmdList);
+	return ProviderProxy;
+}
+
+void UAnimBankData::DestroyRenderThreadResources(FTransformProviderRenderProxy* ProviderProxy)
+{
+	ProviderProxy->DestroyRenderThreadResources();
+	delete ProviderProxy;
+}
+
+bool UAnimBankData::IsCompiling() const
+{
+	for (const FAnimBankItem& BankItem : AnimBankItems)
+	{
+		if (BankItem.BankAsset && BankItem.BankAsset->IsCompiling())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+#if WITH_EDITOR
+
+void UAnimBankData::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
+{
+	for (FAnimBankItem& BankItem : AnimBankItems)
+	{
+		if (BankItem.BankAsset)
+		{
+			BankItem.BankAsset->BeginCacheForCookedPlatformData(TargetPlatform);
+		}
+	}
+}
+
+bool UAnimBankData::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform)
+{
+	return !IsCompiling();
+}
+
+#endif
+
+FAnimBankDataRenderProxy::FAnimBankDataRenderProxy(UAnimBankData* BankData, FSkeletalMeshSceneProxyBase* InSceneProxy, FSceneInterface& InScene)
+: SceneProxy(InSceneProxy)
+, Scene(InScene)
+{
+	UniqueAnimationCount = SceneProxy->GetUniqueAnimationCount();
+	SkinnedAsset = SceneProxy->GetSkinnedAsset();
+	AnimBankItems = BankData->AnimBankItems;
+	check(SkinnedAsset != nullptr);
+}
+
+FAnimBankDataRenderProxy::~FAnimBankDataRenderProxy()
+{
+}
+
+void FAnimBankDataRenderProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmdList)
+{
+	TArray<FAnimBankDesc> Descs;
+	Descs.Reserve(AnimBankItems.Num());
+
+	for (const FAnimBankItem& Item : AnimBankItems)
+	{
+		if (Item.BankAsset == nullptr || SkinnedAsset == nullptr)
+		{
+			Descs.Emplace(FAnimBankDesc());
+			continue;
+		}
+
+		const FAnimBankData& BankData = Item.BankAsset->GetData();
+
+		if (Item.SequenceIndex >= BankData.Entries.Num())
+		{
+			Descs.Emplace(FAnimBankDesc());
+			continue;
+		}
+
+		const FAnimBankEntry& BankEntry = BankData.Entries[Item.SequenceIndex];
+
+		FAnimBankDesc& Desc = Descs.Emplace_GetRef();
+
+		Desc.BankAsset = MakeWeakObjectPtr(Item.BankAsset);
+		Desc.SequenceIndex = Item.SequenceIndex;
+		Desc.Asset = MakeWeakObjectPtr(SkinnedAsset);
+		Desc.Position = BankEntry.Position;
+		Desc.PlayRate = BankEntry.PlayRate;
+		Desc.bLooping = BankEntry.IsLooping() ? 1 : 0;
+		Desc.bAutoStart = BankEntry.IsAutoStart() ? 1 : 0;
+	}
+
+	AnimBankHandles = Scene.RegisterAnimBank(Descs);
+	AnimBankIds.Reset(AnimBankHandles.Num());
+	for (const FAnimBankRecordHandle& Handle : AnimBankHandles)
+	{
+		AnimBankIds.Emplace((uint64)Handle.Id);
+	}
+}
+
+void FAnimBankDataRenderProxy::DestroyRenderThreadResources()
+{
+	Scene.UnregisterAnimBank(AnimBankHandles);
+	AnimBankHandles.Reset();
+	AnimBankIds.Reset();
+}
+
+const TConstArrayView<uint64> FAnimBankDataRenderProxy::GetProviderData(bool& bOutValid) const
+{
+	bOutValid = (AnimBankIds.Num() == UniqueAnimationCount);
+	return AnimBankIds;
+}
+
 void FAnimBankSequence::ValidatePosition()
 {
 	float Min = 0.0f, Max = 0.0f;
@@ -1539,7 +1731,7 @@ FSkinnedMeshComponentDescriptor::FSkinnedMeshComponentDescriptor(const FSoftSkin
 	: FSkinnedMeshComponentDescriptorBase(InDescriptor)
 {
 	SkinnedAsset = InDescriptor.SkinnedAsset.LoadSynchronous();
-	Algo::Transform(InDescriptor.BankItems, BankItems, [](const FSoftAnimBankItem& BankItem) { return FAnimBankItem(BankItem); });
+	TransformProvider = InDescriptor.TransformProvider.LoadSynchronous();
 	// AB-TODO: Algo::Transform(InDescriptor.OverrideMaterials, OverrideMaterials, [](TSoftObjectPtr<UMaterialInterface> Material) { return Material.LoadSynchronous(); });
 	// AB-TODO: OverlayMaterial = InDescriptor.OverlayMaterial.LoadSynchronous();
 	// AB-TODO: Algo::Transform(InDescriptor.RuntimeVirtualTextures, RuntimeVirtualTextures, [](TSoftObjectPtr<URuntimeVirtualTexture> RVT) { return RVT.LoadSynchronous(); });
@@ -1558,7 +1750,7 @@ void FSkinnedMeshComponentDescriptor::InitFrom(const UInstancedSkinnedMeshCompon
 	Super::InitFrom(Template, bInitBodyInstance);
 
 	SkinnedAsset = Template->GetSkinnedAsset();
-	BankItems = Template->GetAnimBankItems();
+	TransformProvider = Template->GetTransformProvider();
 }
 
 uint32 FSkinnedMeshComponentDescriptor::ComputeHash() const
@@ -1577,7 +1769,7 @@ void FSkinnedMeshComponentDescriptor::InitComponent(UInstancedSkinnedMeshCompone
 {
 	Super::InitComponent(Component);
 	Component->SetSkinnedAsset(SkinnedAsset);
-	Component->SetAnimBankItems(BankItems);
+	Component->SetTransformProvider(TransformProvider);
 }
 
 void FSkinnedMeshComponentDescriptor::PostLoadFixup(UObject* Loader)
@@ -1595,7 +1787,7 @@ bool FSkinnedMeshComponentDescriptor::operator==(const FSkinnedMeshComponentDesc
 	return
 		(Hash == 0 || Other.Hash == 0 || Hash == Other.Hash) && // Check hash first, other checks are in case of Hash collision
 		SkinnedAsset == Other.SkinnedAsset &&
-		BankItems == Other.BankItems &&
+		TransformProvider == Other.TransformProvider &&
 		Super::operator==(Other);
 }
 
@@ -1614,7 +1806,7 @@ FSoftSkinnedMeshComponentDescriptor::FSoftSkinnedMeshComponentDescriptor(const F
 	: FSkinnedMeshComponentDescriptorBase(InDescriptor)
 {
 	SkinnedAsset = InDescriptor.SkinnedAsset;
-	Algo::Transform(InDescriptor.BankItems, BankItems, [](const FAnimBankItem& BankItem) { return FSoftAnimBankItem(BankItem); });
+	TransformProvider = InDescriptor.TransformProvider;
 	// AB-TODO: Algo::Transform(InDescriptor.OverrideMaterials, OverrideMaterials, [](TObjectPtr<UMaterialInterface> Material) { return Material; });
 	// AB-TODO: OverlayMaterial = InDescriptor.OverlayMaterial;
 	// AB-TODO: Algo::Transform(InDescriptor.RuntimeVirtualTextures, RuntimeVirtualTextures, [](TObjectPtr<URuntimeVirtualTexture> RVT) { return RVT; });
@@ -1632,7 +1824,7 @@ void FSoftSkinnedMeshComponentDescriptor::InitFrom(const UInstancedSkinnedMeshCo
 {
 	Super::InitFrom(Template, bInitBodyInstance);
 	SkinnedAsset = Template->GetSkinnedAsset();
-	BankItems = Template->GetAnimBankItems();
+	TransformProvider = Template->GetTransformProvider();
 }
 
 uint32 FSoftSkinnedMeshComponentDescriptor::ComputeHash() const
@@ -1651,12 +1843,7 @@ void FSoftSkinnedMeshComponentDescriptor::InitComponent(UInstancedSkinnedMeshCom
 	Super::InitComponent(Component);
 
 	Component->SetSkinnedAsset(SkinnedAsset.LoadSynchronous());
-	TArray<FAnimBankItem> AnimBankItems;
-	for (const FSoftAnimBankItem& BankItem : BankItems)
-	{
-		AnimBankItems.Emplace(BankItem);
-	}
-	Component->SetAnimBankItems(AnimBankItems);
+	Component->SetTransformProvider(TransformProvider.LoadSynchronous());
 }
 
 void FSoftSkinnedMeshComponentDescriptor::PostLoadFixup(UObject* Loader)
@@ -1674,7 +1861,7 @@ bool FSoftSkinnedMeshComponentDescriptor::operator==(const FSoftSkinnedMeshCompo
 	return
 		(Hash == 0 || Other.Hash == 0 || Hash == Other.Hash) && // Check hash first, other checks are in case of Hash collision
 		SkinnedAsset == Other.SkinnedAsset &&
-		BankItems == Other.BankItems &&
+		TransformProvider == Other.TransformProvider &&
 		Super::operator==(Other);
 }
 

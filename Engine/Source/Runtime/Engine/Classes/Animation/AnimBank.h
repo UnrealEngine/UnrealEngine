@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AnimationAsset.h"
+#include "Animation/TransformProviderData.h"
 #include "Experimental/Containers/RobinHoodHashTable.h"
 #include "HLOD/HLODBatchingPolicy.h"
 #include "Interfaces/Interface_AsyncCompilation.h"
@@ -21,6 +22,7 @@ class FQueuedThreadPool;
 enum class EQueuedWorkPriority : uint8;
 struct FPropertyChangedEvent;
 
+struct FRenderBounds;
 struct FReferenceSkeleton;
 class USkinnedAsset;
 class UInstancedSkinnedMeshComponent;
@@ -486,7 +488,7 @@ public:
 	TObjectPtr<class USkinnedAsset> SkinnedAsset;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (DisplayAfter = "SkinnedAsset"))
-	TArray<FAnimBankItem> BankItems;
+	TObjectPtr<class UTransformProviderData> TransformProvider;
 };
 
 USTRUCT()
@@ -530,7 +532,7 @@ public:
 	TSoftObjectPtr<class USkinnedAsset> SkinnedAsset;
 
 	UPROPERTY()
-	TArray<FSoftAnimBankItem> BankItems;
+	TSoftObjectPtr<class UTransformProviderData> TransformProvider;
 };
 
 struct FAnimBankDesc
@@ -606,6 +608,52 @@ struct FAnimBankDescKeyFuncs : TDefaultMapHashableKeyFuncs<FAnimBankDesc, FAnimB
 	{
 		return Key.GetHash();
 	}
+};
+
+UCLASS(config=Engine, hidecategories=Object, MinimalAPI, BlueprintType)
+class UAnimBankData : public UTransformProviderData
+{
+	GENERATED_BODY()
+
+public:
+	virtual bool IsEnabled() const override;
+	virtual const FGuid& GetTransformProviderID() const override;
+	virtual const uint32 GetUniqueAnimationCount() const override;
+	virtual bool HasAnimationBounds() const override;
+	virtual bool GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& OutBounds) const override;
+	virtual FTransformProviderRenderProxy* CreateRenderThreadResources(FSkeletalMeshSceneProxyBase* SceneProxy, FSceneInterface& Scene, FRHICommandListBase& RHICmdList) override;
+	virtual void DestroyRenderThreadResources(FTransformProviderRenderProxy* ProviderProxy) override;
+	virtual bool IsCompiling() const override;
+
+#if WITH_EDITOR
+	void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
+	bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
+#endif
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TransformProvider, meta = (ShowOnlyInnerProperties))
+	TArray<struct FAnimBankItem> AnimBankItems;
+};
+
+class FAnimBankDataRenderProxy : public FTransformProviderRenderProxy
+{
+	friend class UAnimBankData;
+
+public:
+	ENGINE_API FAnimBankDataRenderProxy(UAnimBankData* BankData, FSkeletalMeshSceneProxyBase* SceneProxy, FSceneInterface& Scene);
+	ENGINE_API virtual ~FAnimBankDataRenderProxy();
+	ENGINE_API virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override;
+	ENGINE_API virtual void DestroyRenderThreadResources() override;
+	ENGINE_API virtual const TConstArrayView<uint64> GetProviderData(bool& bOutValid) const override;
+
+private:
+	FSkeletalMeshSceneProxyBase* SceneProxy = nullptr;
+	TObjectPtr<const class USkinnedAsset> SkinnedAsset = nullptr;
+	FSceneInterface& Scene;
+	TArray<uint64> AnimBankIds;
+	TArray<FAnimBankRecordHandle> AnimBankHandles;
+	TArray<FAnimBankItem> AnimBankItems;
+	uint32 UniqueAnimationCount = 0;
 };
 
 using FAnimBankRecordMap = Experimental::TRobinHoodHashMap<FAnimBankDesc, FAnimBankRecord, FAnimBankDescKeyFuncs>;

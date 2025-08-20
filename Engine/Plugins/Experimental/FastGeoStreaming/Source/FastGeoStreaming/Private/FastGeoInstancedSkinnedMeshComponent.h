@@ -49,9 +49,9 @@ protected:
 		return InstanceData.Num();
 	}
 
-	TArrayView<const struct FAnimBankItem> GetAnimBankItems() const
+	UTransformProviderData* GetTransformProvider() const
 	{
-		return TArrayView<const struct FAnimBankItem>();
+		return nullptr;
 	}
 	//~ End FFastGeoSkinnedMeshComponentBase interface
 

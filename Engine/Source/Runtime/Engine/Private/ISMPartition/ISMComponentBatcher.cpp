@@ -181,7 +181,7 @@ void FISMComponentBatcher::AddInternal(const UActorComponent* InComponent, TOpti
 				}
 				InstancesTransformsWS.Add(InstanceTransformWS);
 
-				ISKMC->GetInstanceBankIndex(InstanceId, BankIndices.AddZeroed_GetRef());
+				ISKMC->GetInstanceAnimationIndex(InstanceId, AnimationIndices.AddZeroed_GetRef());
 
 				// Add per instance custom data, if any
 				if (NumCustomDataFloats > 0)
@@ -212,7 +212,7 @@ void FISMComponentBatcher::InitComponent(UInstancedStaticMeshComponent* ISMCompo
 void FISMComponentBatcher::InitComponent(UInstancedSkinnedMeshComponent* ISMComponent) const
 {
 	ISMComponent->SetNumCustomDataFloats(NumCustomDataFloats);
-	ISMComponent->AddInstances(InstancesTransformsWS, BankIndices, /*bShouldReturnIndices*/false, /*bWorldSpace*/true);
+	ISMComponent->AddInstances(InstancesTransformsWS, AnimationIndices, /*bShouldReturnIndices*/false, /*bWorldSpace*/true);
 
 	if (NumCustomDataFloats)
 	{
@@ -238,7 +238,7 @@ void FISMComponentBatcher::ComputeHash() const
 	Ar << This.InstancesCustomData;
 	Ar << This.InstancingRandomSeed;
 	Ar << This.AdditionalRandomSeeds;
-	Ar << This.BankIndices;
+	Ar << This.AnimationIndices;
 
 	Hash = Ar.GetCrc();
 }

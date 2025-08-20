@@ -41,10 +41,10 @@ static TAutoConsoleVariable<int32> CVarInstancedSkinnedMeshesForceRefPose(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarInstancedSkinnedMeshesSampledBounds(
-	TEXT("r.InstancedSkinnedMeshes.SampledBounds"),
+static TAutoConsoleVariable<int32> CVarInstancedSkinnedMeshesAnimationBounds(
+	TEXT("r.InstancedSkinnedMeshes.AnimationBounds"),
 	1,
-	TEXT("Whether to use sampled bounds for anim bank meshes"),
+	TEXT("Whether to use animation bounds for instanced skinned meshes"),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
 	{
 		FGlobalComponentRecreateRenderStateContext Context;
@@ -64,8 +64,8 @@ public:
 
 	FInstancedSkinnedMeshSceneProxy(const Nanite::FMaterialAudit& MaterialAudit, const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InRenderData)
 		: Super(MaterialAudit, InMeshDesc, InRenderData, false /* bAllowScale */)
+		, TransformProviderData(InMeshDesc.TransformProvider)
 		, AnimationMinScreenSize(InMeshDesc.AnimationMinScreenSize)
-		, bAnimBankEnabled(InMeshDesc.bAnimBankEnabled)
 	{
 #if WITH_EDITOR
 		const bool bSupportInstancePicking = HasPerInstanceHitProxies() && SMInstanceElementDataUtil::SMInstanceElementsEnabled();
@@ -81,8 +81,6 @@ public:
 			}
 		}
 #endif
-		const bool bForceRefPose = CVarInstancedSkinnedMeshesForceRefPose.GetValueOnAnyThread() != 0;
-		const bool bUseAnimBank = !bForceRefPose && bAnimBankEnabled && InMeshDesc.AnimBankItems.Num() > 0;
 
 		InstanceMinDrawDistance = InMeshDesc.InstanceMinDrawDistance;
 		InstanceStartCullDistance = InMeshDesc.InstanceStartCullDistance;
@@ -100,97 +98,52 @@ public:
 		// ISKM doesn't currently support skinning in ray tracing geometry
 		bDynamicRayTracingGeometry = false;
 
-		if (bUseAnimBank)
-		{
-			static FGuid AnimBankGPUProviderId(ANIM_BANK_GPU_TRANSFORM_PROVIDER_GUID);
-			static FGuid AnimBankCPUProviderId(ANIM_BANK_CPU_TRANSFORM_PROVIDER_GUID);
+		UniqueAnimationCount = 1; // Ref Pose
+		static FGuid RefPoseProviderId(REF_POSE_TRANSFORM_PROVIDER_GUID);
+		TransformProviderId = RefPoseProviderId;
 
-			static const auto AnimBankGPUVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.AnimBank.GPU"));
-			if (AnimBankGPUVar && AnimBankGPUVar->GetValueOnAnyThread() == 1)
-			{
-				TransformProviderId = AnimBankGPUProviderId;
-			}
-			else
-			{
-				TransformProviderId = AnimBankCPUProviderId;
-			}
-
-			AnimBankItems = InMeshDesc.AnimBankItems;
-			AnimBankIds.Reset(AnimBankItems.Num());
-			AnimBankHandles.Reset(AnimBankItems.Num());
-			UniqueAnimationCount = AnimBankItems.Num();
-		}
-		else
+		const bool bForceRefPose = CVarInstancedSkinnedMeshesForceRefPose.GetValueOnAnyThread() != 0;
+		if (!bForceRefPose && GetSkinnedAsset() && TransformProviderData != nullptr && TransformProviderData->IsEnabled())
 		{
-			UniqueAnimationCount = 1; // Ref Pose
-			static FGuid RefPoseProviderId(REF_POSE_TRANSFORM_PROVIDER_GUID);
-			TransformProviderId = RefPoseProviderId;
+			TransformProviderId = TransformProviderData->GetTransformProviderID();
+			UniqueAnimationCount = TransformProviderData->GetUniqueAnimationCount();
 		}
 	}
 
 	virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override
 	{
 		Super::CreateRenderThreadResources(RHICmdList);
-
-		if (bAnimBankEnabled)
+		if (TransformProviderData != nullptr && TransformProviderData->GetTransformProviderID() == TransformProviderId)
 		{
-			TArray<FAnimBankDesc> Descs;
-			Descs.Reserve(AnimBankItems.Num());
-
-			for (const FAnimBankItem& Item : AnimBankItems)
-			{
-				if (Item.BankAsset == nullptr || SkinnedAsset == nullptr)
-				{
-					Descs.Emplace(FAnimBankDesc());
-					continue;
-				}
-
-				const FAnimBankData& BankData = Item.BankAsset->GetData();
-
-				if (Item.SequenceIndex >= BankData.Entries.Num())
-				{
-					Descs.Emplace(FAnimBankDesc());
-					continue;
-				}
-
-				const FAnimBankEntry& BankEntry = BankData.Entries[Item.SequenceIndex];
-
-				FAnimBankDesc& Desc = Descs.Emplace_GetRef();
-
-				Desc.BankAsset		= MakeWeakObjectPtr(Item.BankAsset);
-				Desc.SequenceIndex	= Item.SequenceIndex;
-				Desc.Asset			= MakeWeakObjectPtr(SkinnedAsset);
-				Desc.Position		= BankEntry.Position;
-				Desc.PlayRate		= BankEntry.PlayRate;
-				Desc.bLooping		= BankEntry.IsLooping()   ? 1 : 0;
-				Desc.bAutoStart		= BankEntry.IsAutoStart() ? 1 : 0;
-			}
-
-			AnimBankHandles = GetScene().RegisterAnimBank(Descs);
-			AnimBankIds.Reset(AnimBankHandles.Num());
-			for (const FAnimBankRecordHandle& Handle : AnimBankHandles)
-			{
-				AnimBankIds.Emplace((uint64)Handle.Id);
-			}
+			TransformProviderProxy = TransformProviderData->CreateRenderThreadResources(this, GetScene(), RHICmdList);
+		}
+		else
+		{
+			TransformProviderProxy = nullptr;
 		}
 	}
 
 	virtual void DestroyRenderThreadResources() override
 	{
-		if (bAnimBankEnabled)
+		if (TransformProviderProxy != nullptr)
 		{
-			GetScene().UnregisterAnimBank(AnimBankHandles);
-			AnimBankHandles.Reset();
-			AnimBankIds.Reset();
+			TransformProviderData->DestroyRenderThreadResources(TransformProviderProxy);
+			TransformProviderProxy = nullptr;
 		}
+
 		Super::DestroyRenderThreadResources();
 	}
 
 	// FSkinnedSceneProxy interface
 	virtual const TConstArrayView<uint64> GetAnimationProviderData(bool& bOutValid) const override
 	{
-		bOutValid = (AnimBankIds.Num() == UniqueAnimationCount);
-		return AnimBankIds; // TODO: Rename generic
+		if (TransformProviderProxy != nullptr)
+		{
+			return TransformProviderProxy->GetProviderData(bOutValid);
+		}
+
+		bOutValid = false;
+		return {};
 	}
 
 #if RHI_RAYTRACING
@@ -243,17 +196,13 @@ public:
 	virtual float GetAnimationMinScreenSize() const  override { return AnimationMinScreenSize; }
 
 private:
+	TObjectPtr<class UTransformProviderData> TransformProviderData;
+	FTransformProviderRenderProxy* TransformProviderProxy = nullptr;
 	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> InstanceDataSceneProxy; 
-	TArray<uint64> AnimBankIds;
-	TArray<FAnimBankRecordHandle> AnimBankHandles;
-	TArray<FAnimBankItem> AnimBankItems;
-	uint64 BankRegistration = 0;
 	float AnimationMinScreenSize = 0.0f;
 	uint32 InstanceMinDrawDistance = 0;
 	uint32 InstanceStartCullDistance = 0;
 	uint32 InstanceEndCullDistance = 0;
-
-	uint8 bAnimBankEnabled : 1 = false;
 };
 
 /** 
@@ -265,7 +214,7 @@ class FInstancedSkinnedMeshData
 public:
 	FInstancedSkinnedMeshData(
 		const USkinnedAsset* InSkinnedAsset,
-		TConstArrayView<FAnimBankItem> AnimBankItems,
+		TObjectPtr<UTransformProviderData> InTransformProviderData,
 		int32 InLODIndex,
 		EPreviousBoneTransformUpdateMode InPreviousBoneTransformUpdateMode
 	);
@@ -300,7 +249,7 @@ private:
 
 FInstancedSkinnedMeshData::FInstancedSkinnedMeshData(
 	const USkinnedAsset* InSkinnedAsset,
-	TConstArrayView<FAnimBankItem> AnimBankItems,
+	TObjectPtr<UTransformProviderData> InTransformProviderData,
 	int32 InLODIndex,
 	EPreviousBoneTransformUpdateMode InPreviousBoneTransformUpdateMode
 )
@@ -358,9 +307,9 @@ void FInstancedSkinnedMeshData::GetResourceSizeEx(FResourceSizeEx& CumulativeRes
 class FInstancedSkinnedMeshObject : public FSkeletalMeshObject
 {
 public:
-	FInstancedSkinnedMeshObject(const FSkinnedMeshSceneProxyDesc& InMeshDesc, TConstArrayView<FAnimBankItem> InAnimBankItems, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel)
+	FInstancedSkinnedMeshObject(const FSkinnedMeshSceneProxyDesc& InMeshDesc, TObjectPtr<UTransformProviderData> InTransformProvider, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel)
 		: FSkeletalMeshObject(InMeshDesc, InRenderData, InFeatureLevel)
-		, AnimBankItems(InAnimBankItems)
+		, TransformProvider(InTransformProvider)
 	{
 		for (int32 LODIndex = 0; LODIndex < InRenderData->LODRenderData.Num(); ++LODIndex)
 		{
@@ -371,7 +320,7 @@ public:
 	}
 
 	FInstancedSkinnedMeshObject(USkinnedMeshComponent* InComponent, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel)
-	: FInstancedSkinnedMeshObject(FSkinnedMeshSceneProxyDesc(InComponent), CastChecked<UInstancedSkinnedMeshComponent>(InComponent)->AnimBankItems, InRenderData, InFeatureLevel)
+	: FInstancedSkinnedMeshObject(FSkinnedMeshSceneProxyDesc(InComponent), CastChecked<UInstancedSkinnedMeshComponent>(InComponent)->TransformProvider, InRenderData, InFeatureLevel)
 	{
 	}
 
@@ -420,7 +369,7 @@ public:
 	{
 		// Create the new dynamic data for use by the rendering thread
 		// this data is only deleted when another update is sent
-		TUniquePtr<FInstancedSkinnedMeshData> NewDynamicData = MakeUnique<FInstancedSkinnedMeshData>(InSkinnedAsset, AnimBankItems, LODIndex, PreviousBoneTransformUpdateMode);
+		TUniquePtr<FInstancedSkinnedMeshData> NewDynamicData = MakeUnique<FInstancedSkinnedMeshData>(InSkinnedAsset, TransformProvider, LODIndex, PreviousBoneTransformUpdateMode);
 
 		uint64 FrameNumberToPrepare = GFrameCounter;
 		uint32 RevisionNumber = 0;
@@ -657,7 +606,7 @@ private:
 		}
 	};
 
-	TConstArrayView<FAnimBankItem> AnimBankItems;
+	TObjectPtr<UTransformProviderData> TransformProvider;
 	TArray<FInstancedSkinnedMeshObjectLOD> LODs;
 
 	mutable int32 CachedLOD;
@@ -696,29 +645,29 @@ bool UInstancedSkinnedMeshComponent::ShouldForceRefPose()
 	return CVarInstancedSkinnedMeshesForceRefPose.GetValueOnAnyThread() != 0;
 }
 
-bool UInstancedSkinnedMeshComponent::ShouldUseSampledBounds()
+bool UInstancedSkinnedMeshComponent::ShouldUseAnimationBounds()
 {
-	return CVarInstancedSkinnedMeshesSampledBounds.GetValueOnAnyThread() != 0;
+	return CVarInstancedSkinnedMeshesAnimationBounds.GetValueOnAnyThread() != 0;
 }
 
 struct FSkinnedMeshInstanceData_Deprecated
 {
 	FMatrix Transform;
-	uint32 BankIndex;
+	uint32 AnimationIndex;
 	uint32 Padding[3]; // Need to respect 16 byte alignment for bulk-serialization
 
 	FSkinnedMeshInstanceData_Deprecated()
 	: Transform(FMatrix::Identity)
-	, BankIndex(0)
+	, AnimationIndex(0)
 	{
 		Padding[0] = 0;
 		Padding[1] = 0;
 		Padding[2] = 0;
 	}
 
-	FSkinnedMeshInstanceData_Deprecated(const FMatrix& InTransform, uint32 InBankIndex)
+	FSkinnedMeshInstanceData_Deprecated(const FMatrix& InTransform, uint32 InAnimationIndex)
 	: Transform(InTransform)
-	, BankIndex(InBankIndex)
+	, AnimationIndex(InAnimationIndex)
 	{
 		Padding[0] = 0;
 		Padding[1] = 0;
@@ -730,7 +679,7 @@ struct FSkinnedMeshInstanceData_Deprecated
 		// @warning BulkSerialize: FSkinnedMeshInstanceData is serialized as memory dump
 		// See TArray::BulkSerialize for detailed description of implied limitations.
 		Ar << InstanceData.Transform;
-		Ar << InstanceData.BankIndex;
+		Ar << InstanceData.AnimationIndex;
 		Ar << InstanceData.Padding[0];
 		Ar << InstanceData.Padding[1];
 		Ar << InstanceData.Padding[2];
@@ -772,7 +721,7 @@ void UInstancedSkinnedMeshComponent::Serialize(FArchive& Ar)
 				TempInstanceData.Reserve(TempInstanceData_Deprecated.Num());
 				for (const auto& Item : TempInstanceData_Deprecated)
 				{
-					TempInstanceData.Emplace(FTransform3f(FMatrix44f(Item.Transform)), Item.BankIndex);
+					TempInstanceData.Emplace(FTransform3f(FMatrix44f(Item.Transform)), Item.AnimationIndex);
 				}
 			}
 			else
@@ -869,14 +818,14 @@ int32 UInstancedSkinnedMeshComponent::GetInstanceCount() const
 	return bIsInstanceDataGPUOnly ? NumInstancesGPUOnly : InstanceData.Num();
 }
 
-TArrayView<const struct FAnimBankItem> UInstancedSkinnedMeshComponent::GetAnimBankItems() const
+UTransformProviderData* UInstancedSkinnedMeshComponent::GetTransformProvider() const
 {
-	return MakeArrayView(AnimBankItems);
+	return TransformProvider.Get();
 }
 
-void UInstancedSkinnedMeshComponent::SetAnimBankItems(TArrayView<const struct FAnimBankItem> InAnimBankItems)
+void UInstancedSkinnedMeshComponent::SetTransformProvider(UTransformProviderData* InTransformProvider)
 {
-	AnimBankItems = InAnimBankItems;
+	TransformProvider = InTransformProvider;
 	// We use the transform dirty state to drive the update of the animation data (to defer the need to add more bits), so we mark those as dirty here.
 	InstanceDataManager.TransformsChangedAll();
 	MarkRenderStateDirty();
@@ -946,10 +895,10 @@ void UInstancedSkinnedMeshComponent::SetInstanceDataGPUOnly(bool bInInstancesGPU
 	}
 }
 
-void UInstancedSkinnedMeshComponent::SetupNewInstanceData(FSkinnedMeshInstanceData& InOutNewInstanceData, int32 InInstanceIndex, const FTransform3f& InInstanceTransform, int32 InBankIndex)
+void UInstancedSkinnedMeshComponent::SetupNewInstanceData(FSkinnedMeshInstanceData& InOutNewInstanceData, int32 InInstanceIndex, const FTransform3f& InInstanceTransform, int32 InAnimationIndex)
 {
 	InOutNewInstanceData.Transform = InInstanceTransform;
-	InOutNewInstanceData.BankIndex = InBankIndex;
+	InOutNewInstanceData.AnimationIndex = InAnimationIndex;
 
 	if (bPhysicsStateCreated)
 	{
@@ -990,7 +939,6 @@ FInstanceDataManagerSourceDataDesc UInstancedSkinnedMeshComponent::GetComponentD
 {
 	FInstanceDataManagerSourceDataDesc ComponentDesc;
 
-
 	ComponentDesc.PrimitiveMaterialDesc = GetUsedMaterialPropertyDesc(GetFeatureLevelShaderPlatform_Checked(FeatureLevel));
 
 	FInstanceDataFlags Flags;
@@ -1001,13 +949,14 @@ FInstanceDataManagerSourceDataDesc UInstancedSkinnedMeshComponent::GetComponentD
 #endif
 	
 	const bool bForceRefPose = CVarInstancedSkinnedMeshesForceRefPose.GetValueOnAnyThread() != 0;
-	const bool bUseAnimBank = !bForceRefPose && bAnimBankEnabled && AnimBankItems.Num() > 0;
+	const bool bValidTransformProvider = !bForceRefPose && TransformProvider != nullptr && TransformProvider->IsEnabled();
+
+	const uint32 UniqueAnimationCount = TransformProvider ? TransformProvider->GetUniqueAnimationCount() : 1;
 
 	Flags.bHasPerInstanceHierarchyOffset = false;
-	Flags.bHasPerInstanceLocalBounds = bUseAnimBank && AnimBankItems.Num() > 1;
+	Flags.bHasPerInstanceLocalBounds = TransformProvider ? TransformProvider->HasAnimationBounds() : false;
 	Flags.bHasPerInstanceDynamicData = false;
 	Flags.bHasPerInstanceSkinningData = true;
-
 
 	Flags.bHasPerInstanceLMSMUVBias = false;//IsStaticLightingAllowed();
 
@@ -1032,37 +981,36 @@ FInstanceDataManagerSourceDataDesc UInstancedSkinnedMeshComponent::GetComponentD
 
 		ChangeSet.GetSkinningDataWriter().Gather(
 			[&](int32 InstanceIndex) -> uint32 
-			{ 
-				return bUseAnimBank ? (InstanceData[InstanceIndex].BankIndex * MaxBoneTransformCount * 2u) : 0;
+			{
+				const uint32 AnimationIndex = InstanceData[InstanceIndex].AnimationIndex;
+				if (bValidTransformProvider && AnimationIndex < UniqueAnimationCount)
+				{
+					return AnimationIndex * MaxBoneTransformCount * 2u;
+				}
+
+				return 0u;
 			});
 
 		ChangeSet.GetLocalBoundsWriter().Gather(
 			[&](int32 InstanceIndex) -> FRenderBounds 
 			{
-				if (bUseAnimBank)
+				const uint32 AnimationIndex = InstanceData[InstanceIndex].AnimationIndex;
+				if (bValidTransformProvider && Flags.bHasPerInstanceLocalBounds)
 				{
-					uint32 BankIndex = InstanceData[InstanceIndex].BankIndex;
-					if (BankIndex < uint32(AnimBankItems.Num()))
+					FRenderBounds AnimationBounds;
+					if (TransformProvider->GetAnimationBounds(AnimationIndex, AnimationBounds))
 					{
-						const FAnimBankItem& BankItem = AnimBankItems[BankIndex];
-						if (BankItem.BankAsset != nullptr)
-						{
-							const FAnimBankData& BankData = BankItem.BankAsset->GetData();
-							if (BankItem.SequenceIndex < BankData.Entries.Num())
-							{
-								return BankData.Entries[BankItem.SequenceIndex].SampledBounds;
-							}
-						}
+						return AnimationBounds;
 					}
 				}
-
+				
 				return MeshBounds;
 			});
 
 #if WITH_EDITOR
 	if (ChangeSet.Flags.bHasPerInstanceEditorData)
 	{
-		// TODO: the way hit proxies are managed seems daft, why don't we just add them when needed and store them in an array alonside the instances?
+		// TODO: the way hit proxies are managed seems daft, why don't we just add them when needed and store them in an array alongside the instances?
 		//       this will always force us to update all the hit proxy data for every instances.
 		TArray<TRefCountPtr<HHitProxy>> HitProxies;
 		CreateHitProxyData(HitProxies);
@@ -1150,16 +1098,14 @@ void UInstancedSkinnedMeshComponent::ComputeHLODHash(FHLODHashBuilder& HashBuild
 	for (const FSkinnedMeshInstanceData& SkinnedMeshInstanceData : InstanceData)
 	{
 		HashBuilder << FTransform(SkinnedMeshInstanceData.Transform);
-		HashBuilder << SkinnedMeshInstanceData.BankIndex;
+		HashBuilder << SkinnedMeshInstanceData.AnimationIndex;
 	}
 	HashBuilder << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UInstancedSkinnedMeshComponent, InstanceData));
 
-	for (FAnimBankItem AnimBankItem : AnimBankItems)
 	{
-		HashBuilder << AnimBankItem.BankAsset;
-		HashBuilder << AnimBankItem.SequenceIndex;
+		UObject* TransformProviderObject = GetTransformProvider();
+		HashBuilder << TransformProviderObject << FHLODHashContext(TEXT("TransformProvider"));
 	}
-	HashBuilder << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UInstancedSkinnedMeshComponent, AnimBankItems));
 
 	HashBuilder << InstanceCustomData << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UInstancedSkinnedMeshComponent, InstanceCustomData));
 	HashBuilder << InstanceMinDrawDistance << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UInstancedSkinnedMeshComponent, InstanceMinDrawDistance));
@@ -1202,9 +1148,9 @@ FPrimitiveSceneProxy* UInstancedSkinnedMeshComponent::CreateSceneProxy()
 		return nullptr;
 	}
 
-	for (FAnimBankItem& BankItem : AnimBankItems)
+	if (TransformProvider != nullptr && TransformProvider->IsEnabled())
 	{
-		if (BankItem.BankAsset && BankItem.BankAsset->IsCompiling())
+		if (TransformProvider->IsCompiling())
 		{
 			return nullptr;
 		}
@@ -1259,7 +1205,7 @@ void UInstancedSkinnedMeshComponent::PostEditChangeChainProperty(FPropertyChange
 				AddInstanceInternal(
 					AddedAtIndex,
 					PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd ? FTransform::Identity : FTransform(InstanceData[AddedAtIndex].Transform),
-					PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd ? 0 : InstanceData[AddedAtIndex].BankIndex,
+					PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd ? 0 : InstanceData[AddedAtIndex].AnimationIndex,
 					/*bWorldSpace*/false
 				);
 
@@ -1283,7 +1229,7 @@ void UInstancedSkinnedMeshComponent::PostEditChangeChainProperty(FPropertyChange
 			MarkRenderStateDirty();
 		}
 		else if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FSkinnedMeshInstanceData, Transform)
-			 || PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FSkinnedMeshInstanceData, BankIndex))
+			 || PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FSkinnedMeshInstanceData, AnimationIndex))
 		{
 			MarkRenderStateDirty();
 		}
@@ -1300,37 +1246,8 @@ void UInstancedSkinnedMeshComponent::PostEditChangeChainProperty(FPropertyChange
 			}
 			MarkRenderStateDirty();
 		}
-		else if (
-			(PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UInstancedSkinnedMeshComponent, AnimBankItems)) ||
-			(PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FAnimBankItem, BankAsset))
-			)
+		else if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UInstancedSkinnedMeshComponent, TransformProvider))
 		{
-			for (FAnimBankItem& BankItem : AnimBankItems)
-			{
-				// TODO: BankItem.ValidatePosition();
-
-				// Make sure the animation skeleton is valid
-				bool bInvalid = true;
-				if (BankItem.BankAsset && BankItem.BankAsset->Asset && BankItem.BankAsset->Asset->GetSkeleton())
-				{
-					USkeletalMesh* SkeletalMeshPtr = Cast<USkeletalMesh>(GetSkinnedAsset());
-					if (SkeletalMeshPtr)
-					{
-						// Make sure the skeletons match!
-						if (BankItem.BankAsset->Asset->GetSkeleton() == SkeletalMeshPtr->GetSkeleton())
-						{
-							bInvalid = false;
-						}
-					}
-				}
-
-				if (bInvalid)
-				{
-					UE_LOG(LogAnimation, Warning, TEXT("Invalid animation skeleton"));
-					BankItem.BankAsset = nullptr;
-				}
-			}
-
 			MarkRenderStateDirty();
 		}
 	}
@@ -1345,21 +1262,17 @@ void UInstancedSkinnedMeshComponent::PostEditUndo()
 
 void UInstancedSkinnedMeshComponent::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
 {
-	for (FAnimBankItem& BankItem : AnimBankItems)
+	if (TransformProvider != nullptr && TransformProvider->IsEnabled())
 	{
-		if (BankItem.BankAsset)
-		{
-			BankItem.BankAsset->BeginCacheForCookedPlatformData(TargetPlatform);
-		}
+		TransformProvider->BeginCacheForCookedPlatformData(TargetPlatform);
 	}
-
 }
 
-bool UInstancedSkinnedMeshComponent::IsCachedCookedPlatformDataLoaded( const ITargetPlatform* TargetPlatform ) 
+bool UInstancedSkinnedMeshComponent::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform)
 {
-	for (FAnimBankItem& BankItem : AnimBankItems)
+	if (TransformProvider != nullptr)
 	{
-		if (BankItem.BankAsset->IsCompiling())
+		if (!TransformProvider->IsCachedCookedPlatformDataLoaded(TargetPlatform))
 		{
 			return false;
 		}
@@ -1493,15 +1406,15 @@ void UInstancedSkinnedMeshComponent::SetNumGPUInstances(int32 InCount)
 	NumInstancesGPUOnly = InCount;
 }
 
-FPrimitiveInstanceId UInstancedSkinnedMeshComponent::AddInstance(const FTransform& InstanceTransform, int32 BankIndex, bool bWorldSpace)
+FPrimitiveInstanceId UInstancedSkinnedMeshComponent::AddInstance(const FTransform& InstanceTransform, int32 AnimationIndex, bool bWorldSpace)
 {
-	return AddInstanceInternal(InstanceData.Num(), InstanceTransform, BankIndex, bWorldSpace);
+	return AddInstanceInternal(InstanceData.Num(), InstanceTransform, AnimationIndex, bWorldSpace);
 }
 
-TArray<FPrimitiveInstanceId> UInstancedSkinnedMeshComponent::AddInstances(const TArray<FTransform>& Transforms, const TArray<int32>& BankIndices, bool bShouldReturnIds, bool bWorldSpace)
+TArray<FPrimitiveInstanceId> UInstancedSkinnedMeshComponent::AddInstances(const TArray<FTransform>& Transforms, const TArray<int32>& AnimationIndices, bool bShouldReturnIds, bool bWorldSpace)
 {
 	TArray<FPrimitiveInstanceId> NewInstanceIds;
-	if (Transforms.IsEmpty() || (Transforms.Num() != BankIndices.Num()))
+	if (Transforms.IsEmpty() || (Transforms.Num() != AnimationIndices.Num()))
 	{
 		return NewInstanceIds;
 	}
@@ -1526,8 +1439,8 @@ TArray<FPrimitiveInstanceId> UInstancedSkinnedMeshComponent::AddInstances(const 
 	for (int32 AddIndex = 0; AddIndex < NumToAdd; ++AddIndex)
 	{
 		const FTransform& Transform = Transforms[AddIndex];
-		const int32 BankIndex = BankIndices[AddIndex];
-		FPrimitiveInstanceId InstanceId = AddInstanceInternal(InstanceData.Num(), Transform, BankIndex, bWorldSpace);
+		const int32 AnimationIndex = AnimationIndices[AddIndex];
+		FPrimitiveInstanceId InstanceId = AddInstanceInternal(InstanceData.Num(), Transform, AnimationIndex, bWorldSpace);
 		if (bShouldReturnIds)
 		{
 			NewInstanceIds[AddIndex] = InstanceId;
@@ -1620,7 +1533,7 @@ bool UInstancedSkinnedMeshComponent::GetInstanceTransform(FPrimitiveInstanceId I
 	return true;
 }
 
-bool UInstancedSkinnedMeshComponent::GetInstanceBankIndex(FPrimitiveInstanceId InstanceId, int32& OutBankIndex) const
+bool UInstancedSkinnedMeshComponent::GetInstanceAnimationIndex(FPrimitiveInstanceId InstanceId, int32& OutAnimationIndex) const
 {
 	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
 	if (!InstanceData.IsValidIndex(InstanceIndex))
@@ -1628,7 +1541,7 @@ bool UInstancedSkinnedMeshComponent::GetInstanceBankIndex(FPrimitiveInstanceId I
 		return false;
 	}
 
-	OutBankIndex = InstanceData[InstanceIndex].BankIndex;
+	OutAnimationIndex = InstanceData[InstanceIndex].AnimationIndex;
 	return true;
 }
 
@@ -1666,13 +1579,6 @@ void UInstancedSkinnedMeshComponent::ClearInstances()
 	SelectedInstances.Empty();
 #endif
 	InstanceDataManager.ClearInstances();
-}
-
-int32 UInstancedSkinnedMeshComponent::AddAnimBankItem(const FAnimBankItem& BankItem)
-{
-	int32 ItemIndex = AnimBankItems.Num();
-	AnimBankItems.Emplace(BankItem);
-	return ItemIndex;
 }
 
 struct HSkinnedMeshInstance : public HHitProxy
@@ -1743,7 +1649,7 @@ void UInstancedSkinnedMeshComponent::CreateHitProxyData(TArray<TRefCountPtr<HHit
 	}
 }
 
-FPrimitiveInstanceId UInstancedSkinnedMeshComponent::AddInstanceInternal(int32 InstanceIndex, const FTransform& InstanceTransform, int32 BankIndex, bool bWorldSpace)
+FPrimitiveInstanceId UInstancedSkinnedMeshComponent::AddInstanceInternal(int32 InstanceIndex, const FTransform& InstanceTransform, int32 AnimationIndex, bool bWorldSpace)
 {
 	// This happens because the editor modifies the InstanceData array _before_ callbacks. If we could change the UI to not do that we could remove this ugly hack.
 	if (!InstanceData.IsValidIndex(InstanceIndex))
@@ -1755,7 +1661,7 @@ FPrimitiveInstanceId UInstancedSkinnedMeshComponent::AddInstanceInternal(int32 I
 	FPrimitiveInstanceId InstanceId = InstanceDataManager.Add(InstanceIndex);
 
 	const FTransform3f LocalTransform = FTransform3f(bWorldSpace ? InstanceTransform.GetRelativeTransform(GetComponentTransform()) : InstanceTransform);
-	SetupNewInstanceData(InstanceData[InstanceIndex], InstanceIndex, LocalTransform, BankIndex);
+	SetupNewInstanceData(InstanceData[InstanceIndex], InstanceIndex, LocalTransform, AnimationIndex);
 
 	// Add custom data to instance
 	InstanceCustomData.AddZeroed(NumCustomDataFloats);
@@ -1796,9 +1702,9 @@ bool UInstancedSkinnedMeshComponent::RemoveInstanceInternal(int32 InstanceIndex,
 	return true;
 }
 
-FSkeletalMeshObject* UInstancedSkinnedMeshComponent::CreateMeshObject(const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc, TConstArrayView<FAnimBankItem> InAnimBankItems, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel)
+FSkeletalMeshObject* UInstancedSkinnedMeshComponent::CreateMeshObject(const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc, TObjectPtr<UTransformProviderData> InTransformProvider, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel)
 {
-	return ::new FInstancedSkinnedMeshObject(InMeshDesc, InAnimBankItems, InRenderData, InFeatureLevel);
+	return ::new FInstancedSkinnedMeshObject(InMeshDesc, InTransformProvider, InRenderData, InFeatureLevel);
 }
 
 FPrimitiveSceneProxy* UInstancedSkinnedMeshComponent::CreateSceneProxy(const FInstancedSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin, bool bShouldNaniteSkin, bool bIsEnabled, int32 MinLODIndex)

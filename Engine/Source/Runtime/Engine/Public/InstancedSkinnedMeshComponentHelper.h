@@ -33,7 +33,6 @@ FInstanceDataManagerSourceDataDesc FInstancedSkinnedMeshComponentHelper::GetComp
 {
 	FInstanceDataManagerSourceDataDesc ComponentDesc;
 
-
 	ComponentDesc.PrimitiveMaterialDesc = FPrimitiveComponentHelper::GetUsedMaterialPropertyDesc(InComponent, ShaderPlatform);
 
 	FInstanceDataFlags Flags;
@@ -47,13 +46,16 @@ FInstanceDataManagerSourceDataDesc FInstancedSkinnedMeshComponentHelper::GetComp
 #endif
 
 	USkinnedAsset* SkinnedAsset = InComponent.GetSkinnedAsset();
-	TArrayView<const struct FAnimBankItem> AnimBankItems = InComponent.GetAnimBankItems();
+
+	const UTransformProviderData* TransformProvider = InComponent.GetTransformProvider();
 
 	const bool bForceRefPose = UInstancedSkinnedMeshComponent::ShouldForceRefPose();
-	const bool bUseAnimBank = !bForceRefPose && AnimBankItems.Num() > 0;
+	const bool bValidTransformProvider = !bForceRefPose && TransformProvider != nullptr && TransformProvider->IsEnabled();
+
+	const uint32 UniqueAnimationCount = TransformProvider ? TransformProvider->GetUniqueAnimationCount() : 1;
 
 	Flags.bHasPerInstanceHierarchyOffset = false;
-	Flags.bHasPerInstanceLocalBounds = bUseAnimBank && AnimBankItems.Num() > 1;
+	Flags.bHasPerInstanceLocalBounds = TransformProvider ? TransformProvider->HasAnimationBounds() : false;
 	Flags.bHasPerInstanceDynamicData = false;
 	Flags.bHasPerInstanceSkinningData = true;
 
@@ -82,25 +84,28 @@ FInstanceDataManagerSourceDataDesc FInstancedSkinnedMeshComponentHelper::GetComp
 		ChangeSet.GetSkinningDataWriter().Gather(
 			[&](int32 InstanceIndex) -> uint32
 			{
-				return InComponent.InstanceData[InstanceIndex].BankIndex * MaxBoneTransformCount * 2u;
+				const uint32 AnimationIndex = InComponent.InstanceData[InstanceIndex].AnimationIndex;
+				if (bValidTransformProvider && AnimationIndex < UniqueAnimationCount)
+				{
+					return AnimationIndex * MaxBoneTransformCount * 2u;
+				}
+
+				return 0u;
 			});
 
 		ChangeSet.GetLocalBoundsWriter().Gather(
 			[&](int32 InstanceIndex) -> FRenderBounds
 			{
-				uint32 BankIndex = InComponent.InstanceData[InstanceIndex].BankIndex;
-				if (BankIndex < uint32(AnimBankItems.Num()))
+				const uint32 AnimationIndex = InComponent.InstanceData[InstanceIndex].AnimationIndex;
+				if (bValidTransformProvider && Flags.bHasPerInstanceLocalBounds)
 				{
-					const FAnimBankItem& BankItem = AnimBankItems[BankIndex];
-					if (BankItem.BankAsset != nullptr)
+					FRenderBounds AnimationBounds;
+					if (TransformProvider->GetAnimationBounds(AnimationIndex, AnimationBounds))
 					{
-						const FAnimBankData& BankData = BankItem.BankAsset->GetData();
-						if (BankItem.SequenceIndex < BankData.Entries.Num())
-						{
-							return BankData.Entries[BankItem.SequenceIndex].SampledBounds;
-						}
+						return AnimationBounds;
 					}
 				}
+
 				return MeshBounds;
 			});
 
@@ -109,7 +114,7 @@ FInstanceDataManagerSourceDataDesc FInstancedSkinnedMeshComponentHelper::GetComp
 		{
 			if (ChangeSet.Flags.bHasPerInstanceEditorData)
 			{
-				// TODO: the way hit proxies are managed seems daft, why don't we just add them when needed and store them in an array alonside the instances?
+				// TODO: the way hit proxies are managed seems daft, why don't we just add them when needed and store them in an array alongside the instances?
 				//       this will always force us to update all the hit proxy data for every instances.
 				TArray<TRefCountPtr<HHitProxy>> HitProxies;
 				InComponent.CreateHitProxyData(HitProxies);
@@ -133,27 +138,25 @@ FBoxSphereBounds FInstancedSkinnedMeshComponentHelper::CalcBounds(const T& InCom
 		const FMatrix BoundTransformMatrix = LocalToWorld.ToMatrixWithScale();
 
 		FBoxSphereBounds::Builder BoundsBuilder;
-		
-		TArrayView<const struct FAnimBankItem> AnimBankItems = InComponent.GetAnimBankItems();
-		const bool bUseSampledBounds = UInstancedSkinnedMeshComponent::ShouldUseSampledBounds();
-		
-		if (bUseSampledBounds && AnimBankItems.Num() > 0)
+
+		const bool bUseAnimationBounds = UInstancedSkinnedMeshComponent::ShouldUseAnimationBounds();
+		const UTransformProviderData* TransformProvider = InComponent.GetTransformProvider();
+		if (TransformProvider != nullptr && TransformProvider->IsEnabled() && TransformProvider->HasAnimationBounds() && !TransformProvider->IsCompiling())
 		{
-			// Trade per sequence bounds (tigher fitting) for faster builds with high instance counts.
+			const uint32 AnimationCount = TransformProvider->GetUniqueAnimationCount();
+
+			// Trade per sequence bounds (tighter fitting) for faster builds with high instance counts.
 			const bool bFastBuild = false;
 			if (bFastBuild)
 			{
 				FBox MergedBounds;
 
-				for (const FAnimBankItem& BankItem : AnimBankItems)
+				for (uint32 AnimationIndex = 0; AnimationIndex < AnimationCount; ++AnimationIndex)
 				{
-					if (BankItem.BankAsset != nullptr)
+					FRenderBounds AnimationBounds;
+					if (TransformProvider->GetAnimationBounds(AnimationIndex, AnimationBounds))
 					{
-						const FAnimBankData& BankData = BankItem.BankAsset->GetData();
-						for (const FAnimBankEntry& BankEntry : BankData.Entries)
-						{
-							MergedBounds += BankEntry.SampledBounds.GetBox();
-						}
+						MergedBounds += AnimationBounds.ToBox();
 					}
 				}
 
@@ -171,33 +174,21 @@ FBoxSphereBounds FInstancedSkinnedMeshComponentHelper::CalcBounds(const T& InCom
 				for (int32 InstanceIndex = 0; InstanceIndex < InComponent.InstanceData.Num(); InstanceIndex++)
 				{
 					const FSkinnedMeshInstanceData& Instance = InComponent.InstanceData[InstanceIndex];
-					if (Instance.BankIndex < uint32(AnimBankItems.Num()))
+					FRenderBounds AnimationBounds;
+					if (TransformProvider->GetAnimationBounds(Instance.AnimationIndex, AnimationBounds))
 					{
-						const FAnimBankItem& BankItem = AnimBankItems[Instance.BankIndex];
-						if (BankItem.BankAsset != nullptr
-#if WITH_EDITOR
-							&& !BankItem.BankAsset->IsCompiling()
-#endif
-							)
-						{
-							const FAnimBankData& BankData = BankItem.BankAsset->GetData();
-							if (BankItem.SequenceIndex < BankData.Entries.Num())
-							{
-								const FBox BankBounds = BankData.Entries[BankItem.SequenceIndex].SampledBounds.GetBox();
-								BoundsBuilder += BankBounds.TransformBy(FTransform(Instance.Transform) * LocalToWorld);
-							}
-						}
+						BoundsBuilder += AnimationBounds.ToBox().TransformBy(FTransform(Instance.Transform) * LocalToWorld);
 					}
 				}
 			}
 
-			// Only use bounds if valid, else continue with implementation not using AnimBankItems
+			// Only use bounds if valid, otherwise use the skinned asset bounds in ref pose.
 			if (BoundsBuilder.IsValid())
 			{
 				return BoundsBuilder;
 			}
 		}
-		
+
 		const FBox InstanceBounds = SkinnedAssetPtr->GetBounds().GetBox();
 		if (InstanceBounds.IsValid)
 		{
@@ -216,7 +207,7 @@ FBoxSphereBounds FInstancedSkinnedMeshComponentHelper::CalcBounds(const T& InCom
 template <class T>
 FSkeletalMeshObject* FInstancedSkinnedMeshComponentHelper::CreateMeshObject(const T& InComponent, const FInstancedSkinnedMeshSceneProxyDesc& InSceneProxyDesc)
 {
-	return UInstancedSkinnedMeshComponent::CreateMeshObject(InSceneProxyDesc, InComponent.GetAnimBankItems(), FSkinnedMeshComponentHelper::GetSkeletalMeshRenderData(InComponent), InComponent.GetScene()->GetFeatureLevel());
+	return UInstancedSkinnedMeshComponent::CreateMeshObject(InSceneProxyDesc, InComponent.GetTransformProvider(), FSkinnedMeshComponentHelper::GetSkeletalMeshRenderData(InComponent), InComponent.GetScene()->GetFeatureLevel());
 }
 
 template <class T>

@@ -35,7 +35,8 @@ struct FPCGSoftSkinnedMeshComponentDescriptor : public FSoftSkinnedMeshComponent
 	PCG_API virtual void InitFrom(const UInstancedSkinnedMeshComponent* Component, bool bInitBodyInstance = true) override;
 	PCG_API virtual void InitComponent(UInstancedSkinnedMeshComponent* Component) const override;
 
-	PCG_API int32 GetOrAddBankIndex(const FSoftAnimBankItem& BankItem);
+	// GW-TODO: 
+	PCG_API int32 GetOrAddAnimationIndex(const FSoftAnimBankItem& BankItem);
 
 public:
 	UPROPERTY(EditAnywhere, Category="Component Settings|Tags", meta = (DisplayAfter = "ComponentClass"))

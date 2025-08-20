@@ -16,6 +16,8 @@ struct FInstancedSkinnedMeshSceneProxyDesc : public FSkinnedMeshSceneProxyDesc
 
 	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> InstanceDataSceneProxy;
 
+	TObjectPtr<class UTransformProviderData> TransformProvider;
+
 	// Properties
 	float AnimationMinScreenSize = 0.0f;
 	int32 InstanceMinDrawDistance = 0;
@@ -26,7 +28,4 @@ struct FInstancedSkinnedMeshSceneProxyDesc : public FSkinnedMeshSceneProxyDesc
 	/** One bit per instance if the instance is selected. */
 	TBitArray<> SelectedInstances;
 #endif
-
-	TArrayView<const struct FAnimBankItem> AnimBankItems;
-	uint8 bAnimBankEnabled : 1 = false;
 };

@@ -477,20 +477,20 @@ void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpa
 	ISKMC->SetNumCustomDataFloats(NumCustomDataFloats);
 
 	TArray<FTransform> Transforms;
-	TArray<int32> BankIndices;
+	TArray<int32> AnimationIndices;
 
 	Transforms.Reserve(NewInstanceCount);
-	BankIndices.Reserve(NewInstanceCount);
+	AnimationIndices.Reserve(NewInstanceCount);
 
 	// TODO: Remove allocs/copies
 	for (const FPCGSkinnedMeshInstance& Instance : InstanceList.Instances)
 	{
 		Transforms.Emplace(Instance.Transform);
-		BankIndices.Emplace(Instance.BankIndex);
+		AnimationIndices.Emplace(Instance.AnimationIndex);
 	}
 
 	// Populate the instances
-	TArray<FPrimitiveInstanceId> NewIds = ISKMC->AddInstances(Transforms, BankIndices, /*bShouldReturnIndices=*/true, /*bWorldSpace=*/true);
+	TArray<FPrimitiveInstanceId> NewIds = ISKMC->AddInstances(Transforms, AnimationIndices, /*bShouldReturnIndices=*/true, /*bWorldSpace=*/true);
 
 	// Copy new CustomData into the ABMC PerInstanceSMCustomData
 	if (NumCustomDataFloats > 0)
