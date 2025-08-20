@@ -52,19 +52,19 @@ namespace UE::UAF
 		 * True if the cached mirror maps were generated using exactly these assets.
 		 * Any mismatch (different mesh/mirror table, size mismatch) means you must rebuild the mirror maps.
 		 */
-		bool AreMirrorMapsValid(const UE::UAF::FReferencePose& InReferencePose, const TWeakObjectPtr<const UMirrorDataTable>& InMirrorTable) const;
+		bool AreMirrorMapsValid(const UE::UAF::FReferencePose& InReferencePose, const TWeakObjectPtr<const UMirrorDataTable>& InMirrorTable, bool bInShouldMirrorBones, bool bInShouldMirrorAttributes) const;
 
 		/**
 		 * True if the cached bind/reference-pose data matches this mesh.
 		 * Any mismatch (different mesh table, size mismatch)  means you must rebuild the reference-pose arrays.
 		 */
-		bool IsReferencePoseDataValid(const UE::UAF::FReferencePose& InReferencePose) const;
+		bool IsReferencePoseDataValid(const UE::UAF::FReferencePose& InReferencePose, bool bInShouldMirrorBones) const;
 
 		/**
 		 * True if the cache was generated using exactly these assets.
 		 * Any mismatch (different mesh/mirror table, size mismatch) means you must rebuild the cache.
 		 */
-		bool IsValid(const UE::UAF::FReferencePose& InReferencePose, const TWeakObjectPtr<const UMirrorDataTable>& InMirrorTable) const;
+		bool IsValid(const UE::UAF::FReferencePose& InReferencePose, const TWeakObjectPtr<const UMirrorDataTable>& InMirrorTable, bool bInShouldMirrorBones, bool bInShouldMirrorAttributes) const;
 
 		/** Empty arrays and reset ptrs to assets */
 		void Clear();
