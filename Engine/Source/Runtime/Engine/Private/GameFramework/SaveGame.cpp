@@ -283,7 +283,8 @@ bool ULocalPlayerSaveGame::WasLoaded() const
 
 bool ULocalPlayerSaveGame::IsSaveInProgress() const
 {
-	return (CurrentSaveRequest > LastErrorSaveRequest) || (CurrentSaveRequest > LastSuccessfulSaveRequest);
+	// If the current request is greater than both the last error and last success, that must mean it is in progress
+	return (CurrentSaveRequest > LastErrorSaveRequest) && (CurrentSaveRequest > LastSuccessfulSaveRequest);
 }
 
 bool ULocalPlayerSaveGame::WasLastSaveSuccessful() const
