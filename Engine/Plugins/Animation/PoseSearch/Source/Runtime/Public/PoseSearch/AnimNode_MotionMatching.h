@@ -172,7 +172,7 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<const UPoseSearchDatabase>> DatabasesToSearch;
 
-	// Applied EPoseSearchInterruptMode on the next update that controls the continuing pose search eveluation. This is set back to EPoseSearchInterruptMode::DoNotInterrupt after each update.
+	// Applied EPoseSearchInterruptMode on the next update that controls the continuing pose search evaluation. This is set back to EPoseSearchInterruptMode::DoNotInterrupt after each update.
 	EPoseSearchInterruptMode NextUpdateInterruptMode = EPoseSearchInterruptMode::DoNotInterrupt;
 
 	// True if the Database property on this node has been overridden by SetDatabaseToSearch/SetDatabasesToSearch.

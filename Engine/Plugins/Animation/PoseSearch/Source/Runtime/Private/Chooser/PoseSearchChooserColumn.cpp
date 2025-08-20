@@ -8,6 +8,7 @@
 #include "ChooserTrace.h"
 #include "ChooserTypes.h"
 #include "IChooserParameterBool.h"
+#include "IChooserParameterEnum.h"
 #include "IChooserParameterFloat.h"
 #include "PoseSearch/PoseSearchContext.h"
 #include "PoseSearch/PoseSearchDatabase.h"
@@ -371,7 +372,12 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 			ContinuingProperties.PlayingAssetAccumulatedTime = ChooserPlayerSettings->PlayingAssetAccumulatedTime;
 			ContinuingProperties.bIsPlayingAssetMirrored = ChooserPlayerSettings->bIsPlayingAssetMirrored;
 			ContinuingProperties.PlayingAssetBlendParameters = ChooserPlayerSettings->PlayingAssetBlendParameters;
-			ContinuingProperties.InterruptMode = InterruptMode;
+
+			uint8 InterruptModeValue = 0;
+			if (InterruptMode.IsValid() && InterruptMode.Get<FChooserParameterEnumBase>().GetValue(Context, InterruptModeValue))
+			{
+				ContinuingProperties.InterruptMode = (EPoseSearchInterruptMode)InterruptModeValue;
+			}
 		}
 
 		FSearchResult BestSearchResult;
