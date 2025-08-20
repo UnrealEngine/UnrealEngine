@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraShader.h"
+#include "NiagaraSettings.h"
 #include "NiagaraShared.h"
 #include "NiagaraScriptBase.h"
 #include "RenderingThread.h"
@@ -49,6 +50,14 @@ static FAutoConsoleVariableRef CVarNiagaraShaderForceBindEverything(
 	TEXT("fx.Niagara.Shader.ForceBindEverything"),
 	GNiagaraShaderForceBindEverything,
 	TEXT("Forces Niagara to display errors about missing shader bindings.")
+);
+
+bool GNiagaraEnableHLSL2021 = false;
+static FAutoConsoleVariableRef CVarNiagaraEnableHLSL2021(
+	TEXT("fx.Niagara.Shader.EnableHLSL2021"),
+	GNiagaraEnableHLSL2021,
+	TEXT("Enable HLSL 2021 compilation flag.\n")
+	TEXT("Note: Only GPU simulations on some platforms will work with HLSL 2021.")
 );
 
 #if ENABLE_COOK_STATS
@@ -358,6 +367,11 @@ void FNiagaraShaderType::BeginCompileShader(
 	NewJob->Input.Environment.SetDefine(TEXT("THREADGROUP_SIZE_Y"), ThreadGroupSize.Y);
 	NewJob->Input.Environment.SetDefine(TEXT("THREADGROUP_SIZE_Z"), ThreadGroupSize.Z);
 
+	if (GNiagaraEnableHLSL2021)
+	{
+		NewJob->Input.Environment.CompilerFlags.Add(CFLAG_HLSL2021);
+	}
+
 	Script->ModifyCompilationEnvironment(Platform, NewJob->Input.Environment);
 
 	AddUniformBufferIncludesToEnvironment(NewJob->Input.Environment, Platform);
@@ -435,6 +449,11 @@ void FNiagaraShaderType::BeginCompileShaderFromSource(
 	NewJob->Input.Environment.SetDefine(TEXT("THREADGROUP_SIZE_X"), ThreadGroupSize.X);
 	NewJob->Input.Environment.SetDefine(TEXT("THREADGROUP_SIZE_Y"), ThreadGroupSize.Y);
 	NewJob->Input.Environment.SetDefine(TEXT("THREADGROUP_SIZE_Z"), ThreadGroupSize.Z);
+
+	if (GNiagaraEnableHLSL2021)
+	{
+		NewJob->Input.Environment.CompilerFlags.Add(CFLAG_HLSL2021);
+	}
 
 	AddUniformBufferIncludesToEnvironment(NewJob->Input.Environment, Platform);
 

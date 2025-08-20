@@ -201,6 +201,13 @@ class UNiagaraSettings : public UDeveloperSettings
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(config, EditAnywhere, Category = Niagara, meta = (DisplayName = "Option for how to compile Niagara scripts"))
 	ENiagaraCompilationMode CompilationMode = ENiagaraCompilationMode::AsyncTasks;
+
+	/**
+	Enable HLSL 2021 compilation flag.
+	Note: Only GPU simulations on some platforms will work with HLSL 2021.
+	*/
+	UPROPERTY(config, EditAnywhere, Category = Niagara, meta = (ConfigRestartRequired = true, ConsoleVariable="fx.Niagara.Shader.EnableHLSL2021"))
+	bool bEnableHLSL2021 = false;
 #endif
 
 	/** The quality levels Niagara uses. */
@@ -316,4 +323,6 @@ public:
 protected:
 	static NIAGARA_API FOnNiagaraSettingsChanged SettingsChangedDelegate;
 #endif
+
+	NIAGARA_API virtual void PostInitProperties() override;
 };
