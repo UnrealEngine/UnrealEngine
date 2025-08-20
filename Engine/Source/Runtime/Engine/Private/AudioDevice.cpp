@@ -133,14 +133,6 @@ FAutoConsoleVariableRef CVarDisableLegacyReverb(
 	TEXT("0: Enabled, 1: Disabled"),
 	ECVF_Default);
 
-static int32 DisableOwnerNotify = 0;
-FAutoConsoleVariableRef CVarDisableOwnerNotify(
-	TEXT("au.DisableOwnerNotify"),
-	DisableOwnerNotify,
-	TEXT("Disables SetOwner notifications.\n")
-	TEXT("0: Enabled, 1: Disabled"),
-	ECVF_Default);
-
 static float SoundDistanceOptimizationLengthCVar = 1.0f;
 FAutoConsoleVariableRef CVarSoundDistanceOptimizationLength(
 	TEXT("au.SoundDistanceOptimizationLength"),
@@ -6823,10 +6815,6 @@ void FAudioDevice::PlaySoundAtLocation(USoundBase* Sound, UWorld* World, float V
 		NewActiveSound.Priority = Sound->Priority;
 
 		NewActiveSound.SetOwner(OwningActor);
-		if (!DisableOwnerNotify)
-		{
-			OnAudioDeviceSetSoundOwner.Broadcast(NewActiveSound, OwningActor);
-		}
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 		const FString* EventLogID = &Audio::Trace::EventLog::ID::PlayRequestSoundAtLocation;

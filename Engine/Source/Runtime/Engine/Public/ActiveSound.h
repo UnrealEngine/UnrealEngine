@@ -304,6 +304,8 @@ private:
 	FName AudioComponentName;
 	FName OwnerName;
 
+	FObjectKey OwnerKey;
+
 	uint32 PlayOrder;
 
 public:
@@ -775,6 +777,9 @@ public:
 
 	/** Returns the unique ID of the active sound's owner if it exists. Returns 0 if the sound doesn't have an owner. */
 	FSoundOwnerObjectID GetOwnerID() const { return OwnerID; }
+
+	/** Returns the unique Key of the active sound's owner if it exists. Returns default FObjectKey() if the sound doesn't have an owner. */
+	FObjectKey GetOwnerKey() const { return OwnerKey; }
 
 	/** Gets the sound concurrency handles applicable to this sound instance*/
 	ENGINE_API void GetConcurrencyHandles(TArray<FConcurrencyHandle>& OutConcurrencyHandles) const;

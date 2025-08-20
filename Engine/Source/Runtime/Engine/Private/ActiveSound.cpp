@@ -512,11 +512,13 @@ void FActiveSound::SetOwner(const AActor* Actor)
 	{
 		OwnerID = Actor->GetUniqueID();
 		OwnerName = Actor->GetFName();
+		OwnerKey = FObjectKey{Actor};
 	}
 	else
 	{
 		OwnerID = 0;
 		OwnerName = NAME_None;
+		OwnerKey = FObjectKey{};
 	}
 }
 

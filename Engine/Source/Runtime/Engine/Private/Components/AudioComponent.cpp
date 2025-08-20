@@ -870,6 +870,8 @@ void UAudioComponent::PlayInternal(const PlayInternalRequestData& InPlayRequestD
 		TArray<FAudioParameter> ActorParams;
 		UActorSoundParameterInterface::Fill(Owner, ActorParams);
 		FAudioParameter::Merge(MoveTemp(ActorParams), SoundParams);
+
+		NewActiveSound.SetOwner(Owner);
 	}
 
 	TArray<FAudioParameter> InstanceParamsCopy = InstanceParameters;
