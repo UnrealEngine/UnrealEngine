@@ -16,7 +16,7 @@ namespace ProjectLauncher
 	{
 		FGenericProfileTreeBuilder::Construct();
 
-		FLaunchProfileTreeNode& GeneralSettingsHeader = TreeData->AddHeading( LOCTEXT("GeneralSettingsHeading", "General Settings") );
+		FLaunchProfileTreeNode& GeneralSettingsHeader = TreeData->AddHeading( TEXT("GeneralSettings"), LOCTEXT("GeneralSettingsHeading", "General Settings") );
 		AddProjectProperty(GeneralSettingsHeader);
 		AddTargetProperty(GeneralSettingsHeader);
 		AddConfigurationProperty(GeneralSettingsHeader);

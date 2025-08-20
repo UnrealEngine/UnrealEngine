@@ -101,6 +101,17 @@ namespace ProjectLauncher
 		 */
 		UE_API virtual FText GetCustomExtensionMenuSection() const;
 
+		/**
+		 * Create the default heading for this extension
+		 */
+		UE_API FLaunchProfileTreeNode& AddDefaultHeading(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData) const;
+
+
+		/**
+		 * Create the default heading for this extension, with a bespoke display name
+		 */
+		UE_API FLaunchProfileTreeNode& AddDefaultHeading(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData, FText OverrideDisplayName) const;
+
 		/*
 		 * Populate the custom extension menu for this extension. This menu would typically contain
 		 * items that might enable bespoke tree customization options for example.

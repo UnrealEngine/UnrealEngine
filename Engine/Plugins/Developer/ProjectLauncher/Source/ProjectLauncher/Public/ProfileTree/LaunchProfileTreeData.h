@@ -150,7 +150,8 @@ namespace ProjectLauncher
 		UE_API ~FLaunchProfileTreeData();
 
 		// node creation
-		UE_API FLaunchProfileTreeNode& AddHeading( FText InName );
+		UE_API FLaunchProfileTreeNode& AddHeading( const TCHAR* InName, FText InDisplayName );
+		UE_API FLaunchProfileTreeNode& GetHeading( const TCHAR* InName ) const;
 		UE_API void CreateExtensionsUI();
 
 		UE_API void OnPropertyChanged();
@@ -160,6 +161,7 @@ namespace ProjectLauncher
 		ILauncherProfilePtr Profile;
 		TSharedRef<FModel> Model;
 		TArray<FLaunchProfileTreeNodePtr> Nodes;
+		TMap<FString,FLaunchProfileTreeNodePtr> HeadingNodes;
 		ILaunchProfileTreeBuilder* TreeBuilder;
 		TArray<TSharedPtr<FLaunchExtensionInstance>> ExtensionInstances;
 		bool bHasAnyMenuExtensions = false;

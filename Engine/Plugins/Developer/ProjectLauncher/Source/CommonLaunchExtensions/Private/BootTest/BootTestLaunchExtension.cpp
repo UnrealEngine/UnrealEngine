@@ -17,7 +17,7 @@ void FBootTestLaunchExtensionInstance::CustomizeTree( ProjectLauncher::FLaunchPr
 		return IsTestActive();
 	};
 
-	ProfileTreeData.AddHeading(GetExtension()->GetDisplayName())
+	AddDefaultHeading(ProfileTreeData)
 		.AddBoolean(LOCTEXT("WindowedLabel","Windowed"),
 		{
 			.GetValue = [this]()          { return GetConfigBool(EConfig::PerProfile, TEXT("Windowed"));},

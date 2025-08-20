@@ -194,8 +194,8 @@ void FAutomatedPerfTestLaunchExtensionInstance::CustomizeTree(ProjectLauncher::F
 	// extensible in the future.
 
 	constexpr EConfig ConfigTypeCommon = EConfig::User_PerProfile;
-	FLaunchProfileTreeNode& TreeNode = ProfileTreeData
-		.AddHeading(GetExtension()->GetDisplayName())
+	FLaunchProfileTreeNode& TreeNode = 
+		AddDefaultHeading(ProfileTreeData)
 		.AddBoolean(LOCTEXT("APTEnableCSVLabel", "Enable CSV Profiler"), 
 		{
 			.GetValue = [this]() { return GetConfigBool(ConfigTypeCommon, EnableCSVProfilerConfig, true); },

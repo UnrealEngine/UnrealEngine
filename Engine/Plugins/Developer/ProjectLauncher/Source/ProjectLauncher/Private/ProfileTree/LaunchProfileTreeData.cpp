@@ -145,12 +145,25 @@ namespace ProjectLauncher
 	}
 
 
-	FLaunchProfileTreeNode& FLaunchProfileTreeData::AddHeading( FText InName )
+	FLaunchProfileTreeNode& FLaunchProfileTreeData::AddHeading( const TCHAR* InName, FText InDisplayName )
 	{
+		if (HeadingNodes.Contains(InName))
+		{
+			return GetHeading(InName);
+		}
+
 		FLaunchProfileTreeNodePtr TreeNode = MakeShared<FLaunchProfileTreeNode>(this);
-		TreeNode->Name = InName;
+		TreeNode->Name = InDisplayName;
 		Nodes.Add(TreeNode);
 
+		HeadingNodes.Add(InName, TreeNode);
+
+		return *TreeNode.Get();
+	}
+
+	FLaunchProfileTreeNode& FLaunchProfileTreeData::GetHeading( const TCHAR* InName ) const
+	{
+		FLaunchProfileTreeNodePtr TreeNode = HeadingNodes.FindChecked(InName);
 		return *TreeNode.Get();
 	}
 

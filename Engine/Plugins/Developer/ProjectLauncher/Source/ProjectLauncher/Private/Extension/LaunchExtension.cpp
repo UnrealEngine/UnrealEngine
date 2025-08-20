@@ -639,6 +639,16 @@ namespace ProjectLauncher
 		return Extension->GetDisplayName();
 	}
 
+	FLaunchProfileTreeNode& FLaunchExtensionInstance::AddDefaultHeading(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData) const
+	{
+		return AddDefaultHeading(ProfileTreeData, Extension->GetDisplayName());
+	}
+
+	FLaunchProfileTreeNode& FLaunchExtensionInstance::AddDefaultHeading(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData, FText OverrideDisplayName) const
+	{
+		return ProfileTreeData.AddHeading(Extension->GetInternalName(), OverrideDisplayName);
+	}
+
 
 
 
