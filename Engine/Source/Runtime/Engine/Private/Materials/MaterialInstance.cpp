@@ -3672,6 +3672,15 @@ bool UMaterialInstance::IsStaticPermutationAllowedForCandidateParent(UMaterialIn
 		return true;
 	}
 
+	// If parent is a material instance, we need to verify that itself allows for shader permutations to protect against
+	// the situation where the user copies locally a material instance that wouldn't otherwise allow for permutations
+	// and parents a new instance against the copy.
+	UMaterialInstance* ParentAsInstance = Cast<UMaterialInstance>(CandidateParent);
+	if (ParentAsInstance && !IsStaticPermutationAllowedForCandidateParent(ParentAsInstance->Parent))
+	{
+		return false;
+	}
+
 	// Allow candidate material if it is included in base game.
 	if (CandidateParent->bIncludedInBaseGame)
 	{

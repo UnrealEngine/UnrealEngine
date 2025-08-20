@@ -47,6 +47,7 @@
 #include "Materials/MaterialInsights.h"
 #include "UnrealEngine.h"
 #include "UObject/ObjectEditorOptionalSupport.h"
+#include "UObject/ICookInfo.h"
 
 #if WITH_EDITOR
 #include "ObjectCacheEventSink.h"
@@ -199,12 +200,14 @@ void UMaterialInterface::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
 
-	if (Ar.IsCooking())
+#if WITH_EDITOR
+	if (FArchiveCookContext* CookContext = Ar.GetCookContext())
 	{
-		// Mark whether this material is part of the base game. This provides information on whether it is safe to be
-		// used as a parent safely in child modules.
-		bIncludedInBaseGame = Ar.GetCookContext()->GetCookingDLC() == UE::Cook::ECookingDLC::No;
+		// Mark whether this material is part of the base game or of a DLC shipped with the base game.
+		// This provides information on whether it is safe to be used as a parent safely in child modules.
+		bIncludedInBaseGame = Ar.GetCookContext()->GetCookingDLC() == UE::Cook::ECookingDLC::No || CookContext->GetCookInfo()->ExperimentalDoNotUse_IsCookingDLCBaseGamePlugin();
 	}
+#endif
 
 	Super::Serialize(Ar);
 
