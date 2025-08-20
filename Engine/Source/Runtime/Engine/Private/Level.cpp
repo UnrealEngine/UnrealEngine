@@ -1199,6 +1199,7 @@ void ULevel::RemoveLoadedActors(const TArray<AActor*>& ActorList, const FTransfo
 		// UnregisterAllComponents can destroy child actors
 		if (IsValid(Actor))
 		{
+			Actor->DetachFromActor(FDetachmentTransformRules(EDetachmentRule::KeepWorld, /*bCallModify=*/false));
 			Actor->UnregisterAllComponents();
 			Actor->RegisterAllActorTickFunctions(false, true);
 			Actor->OnLoadedActorRemovedFromLevel();
