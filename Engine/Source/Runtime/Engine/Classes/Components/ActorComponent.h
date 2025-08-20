@@ -425,6 +425,24 @@ private:
 	/** Calculate the UCS serialization index for a component that was saved before we started saving this data */
 	ENGINE_API void DetermineUCSSerializationIndexForLegacyComponent();
 
+#if WITH_EDITOR
+	/**
+	 * Creates an uninitialized component descriptor from this component. Meant to be called on the class CDO.
+	 */
+	ENGINE_API virtual TUniquePtr<class FWorldPartitionComponentDesc> CreateClassComponentDesc() const;
+
+public:
+	/**
+	 * Creates an initialized component descriptor from this component.
+	 */
+	ENGINE_API TUniquePtr<class FWorldPartitionComponentDesc> CreateComponentDesc() const;
+
+	/**
+	 * Creates an uninitialized component descriptor from a specific class.
+	 */
+	static ENGINE_API TUniquePtr<class FWorldPartitionComponentDesc> StaticCreateClassComponentDesc(const TSubclassOf<UActorComponent>& ComponentClass);
+#endif
+
 public:
 
 	/** Whether asynchronous physics state creation is running or not. */

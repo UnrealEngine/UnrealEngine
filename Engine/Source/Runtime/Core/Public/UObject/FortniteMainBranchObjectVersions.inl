@@ -676,5 +676,8 @@ FORTNITE_MAIN_VERSION(DeduplicatedDebugNameSerializationInCVD, 220)
 // Add BloomGaussianIntensity and BloomConvolutionIntensity
 FORTNITE_MAIN_VERSION(SpecializeBloomIntensity, 221)
 
+// Add support for world partition actor component descriptors
+FORTNITE_MAIN_VERSION(WorldPartitionActorComponentDesc, 222)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

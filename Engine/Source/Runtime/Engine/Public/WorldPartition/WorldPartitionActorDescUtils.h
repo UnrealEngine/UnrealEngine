@@ -121,5 +121,7 @@ struct FWorldPartitionActorDescUtils
 
 	UE_DEPRECATED(5.3, "Use FWorldPartitionHelpers::FixupRedirectedAssetPath instead")
 	static ENGINE_API bool FixupRedirectedAssetPath(FName& InOutAssetPath);
+
+	static ENGINE_API UClass* GetNativeClassFromClassName(FName InClassName);
 };
 #endif

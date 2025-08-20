@@ -17,13 +17,48 @@
 FActorDescArchive::FActorDescArchive(FArchive& InArchive, FWorldPartitionActorDesc* InActorDesc, const FWorldPartitionActorDesc* InBaseActorDesc)
 	: FArchiveProxy(InArchive)
 	, ActorDesc(InActorDesc)
+	, ComponentDesc(nullptr)
 	, BaseDesc(InBaseActorDesc)
+	, BaseComponentDesc(nullptr)
+	, BaseDescSizeof(0)
+	, BaseComponentDescSizeof(0)
 	, bIsMissingBaseDesc(false)
 {
 	check(InArchive.IsPersistent());
 
 	SetIsPersistent(true);
 	SetIsLoading(InArchive.IsLoading());
+}
+
+void FActorDescArchive::SetComponentDesc(FWorldPartitionComponentDesc* InComponentDesc)
+{
+	if (InComponentDesc)
+	{
+		check(!ComponentDesc);
+		check(!BaseComponentDesc);
+		check(!BaseComponentDescSizeof);
+
+		ComponentDesc = InComponentDesc;
+		BaseComponentDesc = nullptr;
+
+		for (const TUniquePtr<FWorldPartitionComponentDesc>& TargetBaseComponentDesc : BaseDesc->ComponentDescs)
+		{
+			if (TargetBaseComponentDesc->ComponentName == ComponentDesc->ComponentName)
+			{
+				BaseComponentDesc = TargetBaseComponentDesc.Get();
+				BaseComponentDescSizeof = BaseComponentDesc->GetSizeOf();
+				break;
+			}
+		}
+	}
+	else
+	{
+		check(ComponentDesc);
+
+		ComponentDesc = nullptr;
+		BaseComponentDesc = nullptr;
+		BaseComponentDescSizeof = 0;
+	}
 }
 
 void FActorDescArchive::Init(const FTopLevelAssetPath InClassPath)

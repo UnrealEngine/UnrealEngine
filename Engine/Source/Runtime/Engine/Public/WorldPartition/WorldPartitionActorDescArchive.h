@@ -8,6 +8,7 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
 class FWorldPartitionActorDesc;
+class FWorldPartitionComponentDesc;
 struct FWorldPartitionAssetDataPatcher;
 
 class FActorDescArchive : public FArchiveProxy
@@ -16,6 +17,7 @@ public:
 	FActorDescArchive(FArchive& InArchive, FWorldPartitionActorDesc* InActorDesc, const FWorldPartitionActorDesc* InBaseActorDesc = nullptr);
 
 	void Init(const FTopLevelAssetPath InClassPath = FTopLevelAssetPath());
+	void SetComponentDesc(FWorldPartitionComponentDesc* InComponentDesc);
 
 	//~ Begin FArchive Interface
 	virtual FArchive& operator<<(FName& Value) override { FArchiveProxy::operator<<(Value); return *this; }
@@ -54,17 +56,16 @@ public:
 
 			Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
-			auto GetBaseDefaultValue = [&V, &ActorDescAr]() -> const DestPropertyType*
+			auto GetBaseDefaultValue = [&V, &ActorDescAr](UPTRINT BasePtr, UPTRINT DefaultPtr, uint32 SizeOf) -> const DestPropertyType*
 			{
-				const UPTRINT PropertyOffset = (UPTRINT)&V.Value - *(UPTRINT*)&ActorDescAr.ActorDesc;
+				const UPTRINT PropertyOffset = (UPTRINT)&V.Value - BasePtr;
 
-				if ((PropertyOffset + sizeof(V.Value)) <= ActorDescAr.BaseDescSizeof)
+				if ((PropertyOffset + sizeof(V.Value)) <= SizeOf)
 				{
-					const DestPropertyType* RefValue = (const DestPropertyType*)(*(UPTRINT*)&ActorDescAr.BaseDesc + PropertyOffset);
+					const DestPropertyType* RefValue = (const DestPropertyType*)(DefaultPtr + PropertyOffset);
 					return RefValue;
 				}
 
-				check(ActorDescAr.bIsMissingBaseDesc);
 				return nullptr;
 			};
 
@@ -72,15 +73,32 @@ public:
 
 			if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::WorldPartitionActorClassDescSerialize)
 			{
-				if (Ar.IsSaving() && ActorDescAr.BaseDesc)
+				if (Ar.IsSaving())
 				{
-					if constexpr (std::is_same_v<DestPropertyType, SourcePropertyType>)
+					if (ActorDescAr.ComponentDesc)
 					{
-						// When saving, we expect the class descriptor to be the exact type as what we are serializing.
-						const DestPropertyType* BaseDefaultValue = GetBaseDefaultValue();
-						check(BaseDefaultValue);
+						if (ActorDescAr.BaseComponentDesc)
+						{
+							if constexpr (std::is_same_v<DestPropertyType, SourcePropertyType>)
+							{
+								// When saving, we expect the class descriptor to be the exact type as what we are serializing.
+								const DestPropertyType* BaseDefaultValue = GetBaseDefaultValue(*(UPTRINT*)&ActorDescAr.ComponentDesc, *(UPTRINT*)&ActorDescAr.BaseComponentDesc, ActorDescAr.BaseComponentDescSizeof);
+								check(BaseDefaultValue);
 
-						bSerialize = (V.Value != *BaseDefaultValue) ? 1 : 0;
+								bSerialize = (V.Value != *BaseDefaultValue) ? 1 : 0;
+							}
+						}
+					}
+					else if (ActorDescAr.BaseDesc)
+					{
+						if constexpr (std::is_same_v<DestPropertyType, SourcePropertyType>)
+						{
+							// When saving, we expect the class descriptor to be the exact type as what we are serializing.
+							const DestPropertyType* BaseDefaultValue = GetBaseDefaultValue(*(UPTRINT*)&ActorDescAr.ActorDesc, *(UPTRINT*)&ActorDescAr.BaseDesc, ActorDescAr.BaseDescSizeof);
+							check(BaseDefaultValue);
+
+							bSerialize = (V.Value != *BaseDefaultValue) ? 1 : 0;
+						}
 					}
 				}
 
@@ -105,9 +123,20 @@ public:
 			else if (Ar.IsLoading())
 			{
 				// When loading, we need to handle a different class descriptor in case of missing classes, etc.
-				if (const DestPropertyType* BaseDefaultValue = GetBaseDefaultValue())
+				if (ActorDescAr.ComponentDesc)
 				{
+					if (const DestPropertyType* BaseDefaultValue = GetBaseDefaultValue(*(UPTRINT*)&ActorDescAr.ComponentDesc, *(UPTRINT*)&ActorDescAr.BaseComponentDesc, ActorDescAr.BaseComponentDescSizeof))
+					{
+						V.Value = *BaseDefaultValue;
+					}
+				}
+				else if (const DestPropertyType* BaseDefaultValue = GetBaseDefaultValue(*(UPTRINT*)&ActorDescAr.ActorDesc, *(UPTRINT*)&ActorDescAr.BaseDesc, ActorDescAr.BaseDescSizeof))
+				{				
 					V.Value = *BaseDefaultValue;
+				}
+				else
+				{
+					check(ActorDescAr.bIsMissingBaseDesc);
 				}
 			}
 
@@ -119,8 +148,11 @@ public:
 	};
 
 	FWorldPartitionActorDesc* ActorDesc;
+	FWorldPartitionComponentDesc* ComponentDesc;
 	const FWorldPartitionActorDesc* BaseDesc;
+	const FWorldPartitionComponentDesc* BaseComponentDesc;
 	uint32 BaseDescSizeof;
+	uint32 BaseComponentDescSizeof;
 	bool bIsMissingBaseDesc;
 };
 

@@ -3,12 +3,15 @@
 #if WITH_EDITOR
 #include "WorldPartition/WorldPartitionActorDesc.h"
 #include "WorldPartition/WorldPartitionActorDescArchive.h"
+#include "WorldPartition/WorldPartitionActorDescUtils.h"
 
 #include "Misc/Paths.h"
 #include "Misc/ArchiveMD5.h"
 #include "UObject/MetaData.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
+#include "Engine/SimpleConstructionScript.h"
+#include "Engine/SCS_Node.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
@@ -41,6 +44,35 @@ static FGuid GetDefaultActorDescGuid(const FWorldPartitionActorDesc* ActorDesc)
 	FString ClassPath = ActorDesc->GetBaseClass().IsValid() ? ActorDesc->GetBaseClass().ToString() : ActorDesc->GetNativeClass().ToString();	
 	ArMD5 << ClassPath;
 	return ArMD5.GetGuidFromHash();
+}
+
+FWorldPartitionComponentDesc::FWorldPartitionComponentDesc()
+{}
+
+void FWorldPartitionComponentDesc::Init(const UActorComponent* InComponent)
+{
+	check(IsValid(InComponent));
+
+	UClass* ComponentClass = InComponent->GetClass();
+
+	// Get the first native class in the hierarchy
+	ComponentNativeClass = GetParentNativeClass(ComponentClass);
+	NativeClass = *ComponentNativeClass->GetPathName();
+	
+	// For native class, don't set this
+	if (!ComponentNativeClass->IsNative())
+	{
+		BaseClass = *ComponentClass->GetPathName();
+	}
+
+	FString CleanComponentName = InComponent->GetName();
+	CleanComponentName.RemoveFromEnd(UActorComponent::ComponentTemplateNameSuffix);
+	ComponentName = *CleanComponentName;
+}
+
+void FWorldPartitionComponentDesc::Serialize(FArchive& Ar)
+{
+	Ar << BaseClass << ComponentName;		
 }
 
 FWorldPartitionActorDesc::FWorldPartitionActorDesc()
@@ -76,7 +108,7 @@ void FWorldPartitionActorDesc::Init(const AActor* InActor)
 	// For native class, don't set this
 	if (!ActorClass->IsNative())
 	{
-		BaseClass = *InActor->GetClass()->GetPathName();
+		BaseClass = *ActorClass->GetPathName();
 	}
 
 	if (InActor->HasAnyFlags(RF_ArchetypeObject | RF_ClassDefaultObject))
@@ -173,7 +205,7 @@ void FWorldPartitionActorDesc::Init(const AActor* InActor)
 	InActor->GetActorDescProperties(Properties);
 
 	ActorPackage = InActor->GetPackage()->GetFName();
-	ActorPath = bIsDefaultActorDesc ? *InActor->GetClass()->GetPathName() : *InActor->GetPathName();
+	ActorPath = bIsDefaultActorDesc ? *ActorClass->GetPathName() : *InActor->GetPathName();
 	ActorName = InActor->GetFName();
 	ActorNameString = ActorName.ToString();
 
@@ -218,6 +250,28 @@ void FWorldPartitionActorDesc::Init(const AActor* InActor)
 
 	ActorLabelString = ActorLabel.ToString();
 	ActorDisplayClassNameString = GetDisplayClassName().ToString();
+
+	if (!bIsDefaultActorDesc)
+	{
+		InActor->ForEachComponent(false, [this](const UActorComponent* ActorComponent)
+		{
+			if (TUniquePtr<FWorldPartitionComponentDesc> ComponentDesc = ActorComponent->CreateComponentDesc())
+			{
+				ComponentDescs.Add(MoveTemp(ComponentDesc));
+			}
+		});
+	}
+	else
+	{
+		AActor::ForEachComponentOfActorClassDefault<UActorComponent>(ActorClass, [this](const UActorComponent* ActorComponent)
+		{
+			if (TUniquePtr<FWorldPartitionComponentDesc> ComponentDesc = ActorComponent->CreateComponentDesc())
+			{
+				ComponentDescs.Add(MoveTemp(ComponentDesc));
+			}
+			return true;
+		});
+	}
 
 	Container = nullptr;
 }
@@ -369,6 +423,7 @@ bool FWorldPartitionActorDesc::Equals(const FWorldPartitionActorDesc* Other) con
 		FolderGuid == Other->FolderGuid &&
 		ParentActor == Other->ParentActor &&
 		ContentBundleGuid == Other->ContentBundleGuid &&
+		ComponentDescs == Other->ComponentDescs &&
 		CompareUnsortedArrays(DataLayers, Other->DataLayers) &&
 		CompareUnsortedArrays(References, Other->References) &&
 		CompareUnsortedArrays(EditorOnlyReferences, Other->EditorOnlyReferences) &&
@@ -553,6 +608,15 @@ FString FWorldPartitionActorDesc::ToString(EToStringMode Mode) const
 			AppendToString(TEXT("ActorPath"), ActorPath);
 		}
 
+		if (ComponentDescs.Num())
+		{
+			AppendFromString(TEXT("Components"), FString::JoinBy(ComponentDescs, TEXT(","), 
+				[&](const TUniquePtr<FWorldPartitionComponentDesc>& ComponentDesc)
+				{
+					return ComponentDesc->ToString();
+				}));
+		}
+
 		AppendToString(TEXT("Label"), GetActorLabel());
 		AppendFromBool(TEXT("SpatiallyLoaded"), bIsSpatiallyLoaded);
 		AppendToString(TEXT("EditorBounds"), EditorBounds);
@@ -590,17 +654,29 @@ FString FWorldPartitionActorDesc::ToString(EToStringMode Mode) const
 		{
 			if (References.Num())
 			{
-				AppendFromString(TEXT("References"), FString::JoinBy(References, TEXT(","), [&](const FGuid& ReferenceGuid) { return ReferenceGuid.ToString(); }));
+				AppendFromString(TEXT("References"), FString::JoinBy(References, TEXT(","), 
+					[&](const FGuid& ReferenceGuid)
+					{
+						return ReferenceGuid.ToString();
+					}));
 			}
 
 			if (EditorOnlyReferences.Num())
 			{
-				AppendFromString(TEXT("EditorOnlyReferences"), FString::JoinBy(EditorOnlyReferences, TEXT(","), [&](const FGuid& ReferenceGuid) { return ReferenceGuid.ToString(); }));
+				AppendFromString(TEXT("EditorOnlyReferences"), FString::JoinBy(EditorOnlyReferences, TEXT(","), 
+					[&](const FGuid& ReferenceGuid)
+					{
+						return ReferenceGuid.ToString();
+					}));
 			}
 
 			if (Tags.Num())
 			{
-				AppendFromString(TEXT("Tags"), FString::JoinBy(Tags, TEXT(","), [&](const FName& TagName) { return TagName.ToString(); }));
+				AppendFromString(TEXT("Tags"), FString::JoinBy(Tags, TEXT(","), 
+					[&](const FName& TagName)
+					{
+						return TagName.ToString();
+					}));
 			}
 
 			if (Properties.Num())
@@ -610,7 +686,11 @@ FString FWorldPartitionActorDesc::ToString(EToStringMode Mode) const
 
 			if (DataLayers.Num())
 			{
-				AppendFromString(TEXT("DataLayers"), FString::JoinBy(DataLayers, TEXT(","), [&](const FName& DataLayerName) { return DataLayerName.ToString(); }));
+				AppendFromString(TEXT("DataLayers"), FString::JoinBy(DataLayers, TEXT(","), 
+					[&](const FName& DataLayerName)
+					{
+						return DataLayerName.ToString();
+					}));
 			}
 
 			if (ExternalDataLayerAsset.IsValid())
@@ -877,6 +957,47 @@ void FWorldPartitionActorDesc::Serialize(FArchive& Ar)
 		for (FName& DataLayer : DataLayers)
 		{
 			UAssetRegistryHelpers::FixupRedirectedAssetPath(DataLayer);
+		}
+	}
+
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::WorldPartitionActorComponentDesc)
+	{
+		TArray<FTopLevelAssetPath> ComponentDescsType;
+
+		if (Ar.IsSaving())
+		{
+			ComponentDescsType.Reserve(ComponentDescs.Num());
+			for (const TUniquePtr<FWorldPartitionComponentDesc>& ComponentDesc : ComponentDescs)
+			{
+				ComponentDescsType.Add(ComponentDesc->NativeClass);
+			}
+		}
+
+		Ar << ComponentDescsType;
+
+		if (Ar.IsLoading())
+		{
+			for (const FTopLevelAssetPath& ComponentDescType : ComponentDescsType)
+			{
+				UClass* ComponentNativeClass = FWorldPartitionActorDescUtils::GetNativeClassFromClassName(*ComponentDescType.ToString());
+				check(ComponentNativeClass);
+
+				TUniquePtr<class FWorldPartitionComponentDesc> ComponentDesc = UActorComponent::StaticCreateClassComponentDesc(ComponentNativeClass);
+				ComponentDesc->NativeClass = *ComponentNativeClass->GetPathName();
+				ComponentDesc->ComponentNativeClass = ComponentNativeClass;
+
+				ComponentDescs.Add(MoveTemp(ComponentDesc));
+			}
+		}
+
+		for (const TUniquePtr<FWorldPartitionComponentDesc>& ComponentDesc : ComponentDescs)
+		{
+			FActorDescArchive& ActorDescAr = (FActorDescArchive&)Ar;
+			ActorDescAr.SetComponentDesc(ComponentDesc.Get());
+			
+			ComponentDesc->Serialize(Ar);
+
+			ActorDescAr.SetComponentDesc(nullptr);
 		}
 	}
 }

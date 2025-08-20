@@ -51,6 +51,7 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "DataStorage/Features.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+#include "WorldPartition/WorldPartitionActorDesc.h"
 #endif
 
 #if UE_WITH_IRIS
@@ -1008,6 +1009,28 @@ void UActorComponent::DetermineUCSSerializationIndexForLegacyComponent()
 #endif
 
 #if WITH_EDITOR
+TUniquePtr<FWorldPartitionComponentDesc> UActorComponent::CreateClassComponentDesc() const
+{
+	return nullptr;
+}
+
+TUniquePtr<FWorldPartitionComponentDesc> UActorComponent::CreateComponentDesc() const
+{
+	TUniquePtr<FWorldPartitionComponentDesc> ComponentDesc(CreateClassComponentDesc());
+
+	if (ComponentDesc.IsValid())
+	{
+		ComponentDesc->Init(this);
+	}
+
+	return ComponentDesc;
+}
+
+TUniquePtr<class FWorldPartitionComponentDesc> UActorComponent::StaticCreateClassComponentDesc(const TSubclassOf<UActorComponent>& ComponentClass)
+{
+	return CastChecked<UActorComponent>(ComponentClass->GetDefaultObject())->CreateClassComponentDesc();
+}
+
 void UActorComponent::CheckForErrors()
 {
 	if (AActor* MyOwner = GetOwner())

@@ -18,6 +18,7 @@
 #include "WorldPartition/Filter/WorldPartitionActorFilter.h"
 
 class FActorDescArchive;
+class UActorComponent;
 
 // Struct used to create actor descriptor
 struct FWorldPartitionActorDescInitData
@@ -227,12 +228,41 @@ inline bool CompareUnsortedArrays(const TArray<FName>& Array1, const TArray<FNam
 {
 	return CompareUnsortedArrays(Array1, Array2, [](const FName& A, const FName& B) { return A.LexicalLess(B); });
 }
-
 #endif // WITH_EDITOR
 
 /**
  * Represents a Actor Metadata (editor-only)
  */
+class FWorldPartitionComponentDesc
+{
+#if WITH_EDITOR
+	friend class FActorDescArchive;
+	friend class FWorldPartitionActorDesc;
+
+public:
+	virtual ~FWorldPartitionComponentDesc() {}
+
+	virtual uint32 GetSizeOf() const = 0;
+	ENGINE_API virtual void Init(const UActorComponent* InComponent);
+	ENGINE_API virtual void Serialize(FArchive& Ar);
+	
+	UClass* GetComponentNativeClass() const { return ComponentNativeClass; }
+
+	FString ToString() const
+	{
+		return FString::Printf(TEXT("BaseClass=%s, NativeClass=%s, ComponentName=%s"), *BaseClass.ToString(), *NativeClass.ToString(), *ComponentName.ToString());
+	}
+
+protected:
+	ENGINE_API FWorldPartitionComponentDesc();
+
+	FTopLevelAssetPath BaseClass;
+	FTopLevelAssetPath NativeClass;
+	UClass* ComponentNativeClass;
+	FName ComponentName;
+#endif // WITH_EDITOR
+};
+
 class FWorldPartitionActorDesc
 {
 #if WITH_EDITOR
@@ -305,6 +335,7 @@ public:
 	inline void AddProperty(FName PropertyName, FName PropertyValue = NAME_None) { Properties.AddProperty(PropertyName, PropertyValue); }
 	inline bool GetProperty(FName PropertyName, FName* PropertyValue) const { return Properties.GetProperty(PropertyName, PropertyValue); }
 	inline bool HasProperty(FName PropertyName) const { return Properties.HasProperty(PropertyName); }
+	inline const TArray<TUniquePtr<FWorldPartitionComponentDesc>>& GetComponentDescs() const { return ComponentDescs; }
 
 	ENGINE_API FName GetActorName() const;
 	ENGINE_API FName GetActorLabelOrName() const;
@@ -563,6 +594,8 @@ protected:
 	FGuid							FolderGuid;
 	FGuid							ParentActor; // Used to validate settings against parent (to warn on layer/placement compatibility issues)
 	FGuid							ContentBundleGuid;
+
+	TArray<TUniquePtr<FWorldPartitionComponentDesc>> ComponentDescs;
 	
 	// Transient
 	UClass*							ActorNativeClass;

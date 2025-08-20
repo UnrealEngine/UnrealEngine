@@ -38,22 +38,6 @@ namespace FWorldPartitionActorDescUtilsPrivate
 
 		return NewClassName.ToString();
 	}
-
-	static UClass* GetActorNativeClassFromClassName(FName InClassName)
-	{
-		// Avoid an assert when calling StaticFindObject during save to retrieve the actor's class.
-		// Since we are only looking for a native class, the call to StaticFindObject is legit.
-		TGuardValue<bool> GIsSavingPackageGuard(GIsSavingPackage, false);
-
-		// Look for a class redirectors
-		const FString ActorNativeClassName = FWorldPartitionActorDescUtilsPrivate::ResolveClassRedirector(InClassName.ToString());
-		
-		// Handle deprecated short class names
-		const FTopLevelAssetPath ClassPath = FAssetData::TryConvertShortClassNameToPathName(*ActorNativeClassName, ELogVerbosity::Log);
-
-		// Lookup the native class
-		return UClass::TryFindTypeSlow<UClass>(ClassPath.ToString(), EFindFirstObjectOptions::ExactClass);
-	}
 }
 
 FWorldPartitionActorDescUtils::FActorDescInitParams::FActorDescInitParams(const AActor* InActor)
@@ -131,7 +115,7 @@ UClass* FWorldPartitionActorDescUtils::GetActorNativeClassFromString(const FStri
 TUniquePtr<FWorldPartitionActorDesc> FWorldPartitionActorDescUtils::GetActorDescriptorFromInitParams(const FActorDescInitParams& InActorDescInitParams, FName InPackageName)
 {
 	FWorldPartitionActorDescInitData ActorDescInitData = FWorldPartitionActorDescInitData()
-		.SetNativeClass(FWorldPartitionActorDescUtilsPrivate::GetActorNativeClassFromClassName(InActorDescInitParams.NativeClassName))
+		.SetNativeClass(GetNativeClassFromClassName(InActorDescInitParams.NativeClassName))
 		.SetPackageName(InPackageName)
 		.SetActorPath(InActorDescInitParams.PathName.ToString());
 
@@ -286,4 +270,21 @@ bool FWorldPartitionActorDescUtils::FixupRedirectedAssetPath(FName& InOutAssetPa
 	UAssetRegistryHelpers::FixupRedirectedAssetPath(InOutAssetPath);
 	return true;
 }
+
+UClass* FWorldPartitionActorDescUtils::GetNativeClassFromClassName(FName InClassName)
+{
+	// Avoid an assert when calling StaticFindObject during save to retrieve the class.
+	// Since we are only looking for a native class, the call to StaticFindObject is legit.
+	TGuardValue<bool> GIsSavingPackageGuard(GIsSavingPackage, false);
+
+	// Look for a class redirectors
+	const FString NativeClassName = FWorldPartitionActorDescUtilsPrivate::ResolveClassRedirector(InClassName.ToString());
+		
+	// Handle deprecated short class names
+	const FTopLevelAssetPath ClassPath = FAssetData::TryConvertShortClassNameToPathName(*NativeClassName, ELogVerbosity::Log);
+
+	// Lookup the native class
+	return UClass::TryFindTypeSlow<UClass>(ClassPath.ToString(), EFindFirstObjectOptions::ExactClass);
+}
+
 #endif
