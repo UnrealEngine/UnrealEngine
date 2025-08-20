@@ -512,12 +512,15 @@ void FTimingGraphTrack::UpdateTimerSeries(FTimingGraphSeries& Series, const FTim
 				{
 					for (auto& Array : Events)
 					{
-						for (auto& Event : Array)
+						if (Array.Num())
 						{
-							Series.CachedEvents.Add(Event);
-						}
+							for (auto& Event : Array)
+							{
+								Series.CachedEvents.Add(Event);
+							}
 
-						Array.Empty();
+							Array.Empty();
+						}
 					}
 				}
 
