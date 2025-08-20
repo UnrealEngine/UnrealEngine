@@ -5,6 +5,7 @@
 #include "Logging/StructuredLog.h"
 #include "Misc/ScopeLock.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/CommandLine.h"
 
 #include "EOSShared.h"
 #include "eos_auth.h"
@@ -219,8 +220,11 @@ namespace UE::MetaHuman::Authentication
 	void EOS_CALL LoginPersistCompleteCallbackFn(const EOS_Auth_LoginCallbackInfo* Data)
 	{
 		FCallbackContext* CallbackContext = FCallbackContext::Get(Data);
-		if (Data->ResultCode != EOS_EResult::EOS_Success && ((CallbackContext->ClientState->LoginFlags & EOS_LF_NO_USER_INTERFACE) != EOS_LF_NO_USER_INTERFACE))
-		{			
+
+		static bool bCanUsePortalAccountFallback = !FParse::Param(FCommandLine::Get(), TEXT("NoMetaHumanAccountPortalLoginFallback"));
+
+		if (Data->ResultCode != EOS_EResult::EOS_Success && ((CallbackContext->ClientState->LoginFlags & EOS_LF_NO_USER_INTERFACE) != EOS_LF_NO_USER_INTERFACE) && bCanUsePortalAccountFallback)
+		{
 			CallbackContext->ClientState->LoginUsingAccountPortal(CallbackContext);
 		}
 		else
@@ -269,6 +273,13 @@ namespace UE::MetaHuman::Authentication
 		ECVF_Default
 	);
 
+	static TAutoConsoleVariable<FString> CVarMhCloudExchangeCode(
+		TEXT("MetaHuman.Cloud.Config.ExchangeCode"),
+		{},
+		TEXT("Exchange code to use for login to MH Cloud"),
+		ECVF_Default
+	);
+
 	void FClientState::LoginUsingPersist(FCallbackContext* CallbackContext)
 	{
 		if (!CheckedGetAuthHandle())
@@ -276,14 +287,13 @@ namespace UE::MetaHuman::Authentication
 			CallbackContext->OnLoginFailedDelegate.ExecuteIfBound();
 			return;
 		}
-		
+
 		EOS_Auth_Credentials Credentials = { 0 };
 		Credentials.ApiVersion = EOS_AUTH_CREDENTIALS_API_LATEST;
 
-		TAutoConsoleVariable<FString>* CloudUserEmailCvar = &CVarMhCloudUserEmail;
-
-		const FString UserEmail = CloudUserEmailCvar->GetValueOnAnyThread();
+		const FString UserEmail = CVarMhCloudUserEmail.GetValueOnAnyThread();
 		const FString Password = CVarMhCloudPassword.GetValueOnAnyThread();
+		const FString ExchangeCode = CVarMhCloudExchangeCode.GetValueOnAnyThread();
 
 		if (!UserEmail.IsEmpty() && !Password.IsEmpty())
 		{
@@ -293,6 +303,14 @@ namespace UE::MetaHuman::Authentication
 			Credentials.Id = Utf8UserEmail.Get();
 			const FTCHARToUTF8 Utf8Password(*Password);
 			Credentials.Token = Utf8Password.Get();
+		}
+		else if (!ExchangeCode.IsEmpty())
+		{
+			UE_LOGFMT(LogMetaHumanAuth, Display, "Logging in user from exchange code");
+			Credentials.Type = EOS_ELoginCredentialType::EOS_LCT_ExchangeCode;
+			Credentials.Id = "";
+			const FTCHARToUTF8 Utf8ExchangeCode(*ExchangeCode);
+			Credentials.Token = Utf8ExchangeCode.Get();
 		}
 		else
 		{
