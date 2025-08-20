@@ -507,14 +507,18 @@ void FTimingGraphTrack::UpdateTimerSeries(FTimingGraphSeries& Series, const FTim
 				Timeline.EnumerateEventsDownSampledAsync(Params);
 
 				int32 NumOfCachedEvents = Series.CachedEvents.Num();
-				for (auto& Array : Events)
-				{
-					for (auto& Event : Array)
-					{
-						Series.CachedEvents.Add(Event);
-					}
 
-					Array.Empty();
+				if (Events.Num())
+				{
+					for (auto& Array : Events)
+					{
+						for (auto& Event : Array)
+						{
+							Series.CachedEvents.Add(Event);
+						}
+
+						Array.Empty();
+					}
 				}
 
 				if (NumOfCachedEvents != Series.CachedEvents.Num())
