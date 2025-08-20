@@ -193,21 +193,36 @@ bool AAvaScene::CreateDirectorInstance(UAvaSequence& InSequence
 
 bool AAvaScene::AddSequence(UAvaSequence* InSequence)
 {
-	if (IsValid(InSequence) && !Animations.Contains(InSequence))
+	return AddSequences(MakeArrayView(&InSequence, 1)) > 0;
+}
+
+uint32 AAvaScene::AddSequences(TConstArrayView<UAvaSequence*> InSequences)
+{
+	uint32 AddedCount = 0;
+
+	for (UAvaSequence* Sequence : InSequences)
 	{
-		Animations.Add(InSequence);
-		ScheduleRebuildSequenceTree();
+		if (Sequence && !Animations.Contains(Sequence))
+		{
+			Animations.Add(Sequence);
+			++AddedCount;
+		}
+	}
+
+	if (AddedCount == 0)
+	{
+		return false;
+	}
+
+	ScheduleRebuildSequenceTree();
 
 #if WITH_EDITOR
-		if (FEngineAnalytics::IsAvailable())
-		{
-			FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.MotionDesign.Sequence"), TEXT("Action"), TEXT("AddedSequence"));
-		}
-#endif
-
-		return true;
+	if (FEngineAnalytics::IsAvailable())
+	{
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.MotionDesign.Sequence"), TEXT("Action"), TEXT("AddedSequence"));
 	}
-	return false;
+#endif
+	return true;
 }
 
 void AAvaScene::RemoveSequence(UAvaSequence* InSequence)

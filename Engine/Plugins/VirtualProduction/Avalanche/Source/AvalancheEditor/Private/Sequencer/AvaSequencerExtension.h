@@ -37,6 +37,7 @@ public:
 	virtual void Activate() override;
 	virtual void Deactivate() override;
 	virtual void Cleanup() override;
+	virtual void OnSceneObjectCreated(UObject* InSceneObject) override;
 	virtual void OnSceneObjectChanged(UObject* InOldSceneObject, UObject* InNewSceneObject) override;
 	virtual void RegisterTabSpawners(const TSharedRef<IAvaEditor>& InEditor) const override;
 	virtual void ExtendLevelEditorLayout(FLayoutExtender& InExtender) const override;
@@ -69,6 +70,9 @@ private:
 
 	void UnregisterSequenceDrawerWidget();
 
+	/** Creates the default sequences gotten from the default preset group to use */
+	void ConditionallyCreateDefaultSequences();
+
 	/** Temporary fix ensuring that any Director Blueprint that got renamed to the incorrect outer gets fixed to the correct outer*/
 	void ValidateDirectorBlueprints();
 
@@ -78,4 +82,10 @@ private:
 	const FName SequencerTabId;
 
 	const bool bSupportsDrawerWidget;
+
+	/**
+	 * Flag to indicate whether to create the default sequences when activating
+	 * Set to true when the scene object is first created, but before the editor itself is activated.
+	 */
+	bool bCreateDefaultSequences = false;
 };

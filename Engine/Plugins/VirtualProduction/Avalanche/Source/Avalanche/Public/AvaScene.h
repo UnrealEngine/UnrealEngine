@@ -80,6 +80,7 @@ public:
 	virtual UWorld* GetContextWorld() const override;
 	virtual bool CreateDirectorInstance(UAvaSequence& InSequence, IMovieScenePlayer& InPlayer, const FMovieSceneSequenceID& InSequenceID, UObject*& OutDirectorInstance) override;
 	virtual bool AddSequence(UAvaSequence* InSequence) override;
+	virtual uint32 AddSequences(TConstArrayView<UAvaSequence*> InSequences) override;
 	virtual void RemoveSequence(UAvaSequence* InSequence) override;
 	virtual void SetDefaultSequence(UAvaSequence* InSequence) override;
 	virtual UAvaSequence* GetDefaultSequence() const override;

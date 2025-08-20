@@ -21,6 +21,7 @@ class SWidget;
 class UAvaSequence;
 class UObject;
 class USequencerSettings;
+struct FAvaSequencePreset;
 
 class IAvaSequencer
 {
@@ -73,6 +74,9 @@ public:
 
 	virtual bool CanAddSequence() const = 0;
 	virtual UAvaSequence* AddSequence(UAvaSequence* const InParentSequence = nullptr) = 0;
+
+	/** Creates new sequences based on the given presets */
+	virtual uint32 AddSequenceFromPresets(TConstArrayView<const FAvaSequencePreset*> InPresets) = 0;
 
 	virtual void DeleteSequences(const TSet<UAvaSequence*>& InSequences) = 0;
 };

@@ -10,10 +10,11 @@ class FAvaSequencer;
 class FUICommandList;
 class ITableRow;
 class SHeaderRow;
-template<typename ItemType> class STreeView;
 class SSearchBox;
 class STableViewBase;
 class UAvaSequence;
+class UToolMenu;
+template<typename ItemType> class STreeView;
 
 class SAvaSequenceTree : public SCompoundWidget
 {
@@ -39,8 +40,6 @@ public:
 
 	void OnSelectionChanged(FAvaSequenceItemPtr InSelectedItem, ESelectInfo::Type InSelectionInfo);
 
-	FReply OnNewSequenceClicked();
-
 	void OnSearchChanged(const FText& InSearchText);
 
 	//~ Begin SWidget
@@ -48,6 +47,12 @@ public:
 	//~ End SWidget
 	
 protected:
+	/** Adds the preset options in the add sequence menu */
+	static void CreateAddSequencePresetMenu(UToolMenu* InMenu);
+
+	/** Creates the add sequence menu when the 'add' button gets clicked */
+	TSharedRef<SWidget> CreateAddSequenceMenu() const;
+
 	TWeakPtr<FAvaSequencer> SequencerWeak;
 	
 	TSharedPtr<STreeView<FAvaSequenceItemPtr>> SequenceTreeView;

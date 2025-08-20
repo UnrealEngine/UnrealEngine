@@ -54,6 +54,13 @@ public:
 
 	virtual bool AddSequence(UAvaSequence* InSequence) = 0;
 
+	/**
+	 * Adds the given sequences to the sequence provider
+	 * @param InSequences the sequences to add, if valid and not already in the list.
+	 * @return the number of sequences that were successfully added.
+	 */
+	virtual uint32 AddSequences(TConstArrayView<UAvaSequence*> InSequences) = 0;
+
 	virtual void RemoveSequence(UAvaSequence* InSequence) = 0;
 
 	/** Sets the Default Sequence to use when no particular sequence is active */

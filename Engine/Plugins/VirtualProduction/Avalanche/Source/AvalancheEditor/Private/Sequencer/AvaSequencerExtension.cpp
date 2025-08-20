@@ -14,6 +14,7 @@
 #include "LevelEditor.h"
 #include "Misc/PackageName.h"
 #include "MovieScene.h"
+#include "Settings/AvaSequencerSettings.h"
 #include "StatusBarSubsystem.h"
 #include "UObject/Package.h"
 #include "Viewport/AvaViewportExtension.h"
@@ -67,6 +68,7 @@ void FAvaSequencerExtension::Activate()
 		if (UAvaSequencerSubsystem* SequencerSubsystem = World->GetSubsystem<UAvaSequencerSubsystem>())
 		{
 			AvaSequencer = SequencerSubsystem->GetOrCreateSequencer(*this, MakeSequencerArgs());
+			ConditionallyCreateDefaultSequences();
 			ValidateDirectorBlueprints();
 		}
 		else
@@ -105,6 +107,11 @@ void FAvaSequencerExtension::Cleanup()
 			Sequence->Cleanup();
 		}
 	}
+}
+
+void FAvaSequencerExtension::OnSceneObjectCreated(UObject* InSceneObject)
+{
+	bCreateDefaultSequences = true;
 }
 
 void FAvaSequencerExtension::OnSceneObjectChanged(UObject* InOldSceneObject, UObject* InNewSceneObject)
@@ -304,6 +311,24 @@ void FAvaSequencerExtension::UnregisterSequenceDrawerWidget()
 			StatusBarSubsystem->UnregisterDrawer(ToolkitHost->GetStatusBarName(), GetSequencerTabId());
 		}
 	}
+}
+
+void FAvaSequencerExtension::ConditionallyCreateDefaultSequences()
+{
+	if (!bCreateDefaultSequences || !AvaSequencer.IsValid())
+	{
+		return;
+	}
+
+	const UAvaSequencerSettings* const SequencerSettings = GetDefault<UAvaSequencerSettings>();
+	if (!SequencerSettings)
+	{
+		return;
+	}
+
+	const TArray<const FAvaSequencePreset*> SequencePresets = SequencerSettings->GatherPresetsFromGroup(UAvaSequencerSettings::TransitionLogicStarterGroup);
+	AvaSequencer->AddSequenceFromPresets(SequencePresets);
+	bCreateDefaultSequences = false;
 }
 
 void FAvaSequencerExtension::ValidateDirectorBlueprints()

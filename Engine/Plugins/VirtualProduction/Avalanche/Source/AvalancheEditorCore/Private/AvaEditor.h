@@ -76,6 +76,9 @@ protected:
 	void DeactivateExtensions();
 
 private:
+	/** Called when the scene object has been created for the first time */
+	void NotifySceneObjectCreated(UObject* InSceneObject) const;
+
 	bool CopyToString(FString& OutCopyData) const;
 
 	bool PasteFromString(FString& InPastedData) const;

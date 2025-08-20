@@ -1337,6 +1337,68 @@ void FAvaSequencer::DeleteSequences(const TSet<UAvaSequence*>& InSequences)
 	}
 }
 
+uint32 FAvaSequencer::AddSequenceFromPresets(TConstArrayView<const FAvaSequencePreset*> InPresets)
+{
+	IAvaSequenceProvider* const SequenceProvider = Provider.GetSequenceProvider();
+	if (!SequenceProvider)
+	{
+		return 0;
+	}
+
+	TArray<UAvaSequence*> NewSequences;
+	NewSequences.Reserve(InPresets.Num());
+
+	for (const FAvaSequencePreset* Preset : InPresets)
+	{
+		if (!Preset)
+		{
+			continue;
+		}
+
+		if (UAvaSequence* const Sequence = CreateSequence())
+		{
+			Preset->ApplyPreset(Sequence);
+			NewSequences.Add(Sequence);
+		}
+	}
+
+	return SequenceProvider->AddSequences(NewSequences);
+}
+
+void FAvaSequencer::AddSequencesFromPresetGroup(FName InPresetGroup)
+{
+	const UAvaSequencerSettings* SequencerSettings = GetDefault<UAvaSequencerSettings>();
+	if (!SequencerSettings)
+	{
+		return;
+	}
+
+	TArray<const FAvaSequencePreset*> Presets = SequencerSettings->GatherPresetsFromGroup(InPresetGroup);
+	if (Presets.IsEmpty())
+	{
+		return;
+	}
+
+	IAvaSequenceProvider* const SequenceProvider = Provider.GetSequenceProvider();
+	if (!SequenceProvider)
+	{
+		return;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("AddSequencesFromPresetGroup", "Add Sequences from Preset Group"));
+
+	if (UObject* SequenceProviderObject = SequenceProvider->ToUObject())
+	{
+		SequenceProviderObject->Modify();
+	}
+
+	const uint32 AddedCount = AddSequenceFromPresets(Presets);
+	if (AddedCount == 0)
+	{
+		Transaction.Cancel();
+	}
+}
+
 UObject* FAvaSequencer::FindObjectToPossess(UObject* InParentObject, const FMovieScenePossessable& InPossessable)
 {
 	if (!InParentObject)

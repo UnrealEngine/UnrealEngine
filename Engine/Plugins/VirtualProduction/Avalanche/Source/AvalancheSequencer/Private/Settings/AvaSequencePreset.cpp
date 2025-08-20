@@ -48,12 +48,21 @@ void FAvaSequencePreset::ApplyPreset(UAvaSequence* InSequence) const
 		MovieScene->Modify();	
 	}
 
+	const FFrameRate TickResolution = MovieScene->GetTickResolution();
+
+	if (bEnableEndTime)
+	{
+		const FFrameTime EndFrame = EndTime * TickResolution;
+
+		const FFrameNumber StartFrame = FMath::Min(FFrameNumber(0), EndFrame.FrameNumber);
+		MovieScene->SetPlaybackRange(TRange<FFrameNumber>(StartFrame, EndFrame.FrameNumber+1));
+	}
+
 	if (bEnableMarks)
 	{
 		MovieScene->DeleteMarkedFrames();
 
 		const FFrameRate DisplayRate = MovieScene->GetDisplayRate();
-		const FFrameRate TickResolution = MovieScene->GetTickResolution();
 
 		for (const FAvaMarkSetting& MarkSetting : Marks)
 		{

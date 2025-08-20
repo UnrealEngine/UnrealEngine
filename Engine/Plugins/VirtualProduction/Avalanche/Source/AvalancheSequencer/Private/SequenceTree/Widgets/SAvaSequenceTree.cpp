@@ -113,7 +113,7 @@ void SAvaSequenceTree::Construct(const FArguments& InArgs
 				.AutoWidth()
 				[
 					SNew(SPositiveActionButton)
-					.OnClicked(this, &SAvaSequenceTree::OnNewSequenceClicked)
+					.OnGetMenuContent(this, &SAvaSequenceTree::CreateAddSequenceMenu)
 					.Text(LOCTEXT("AddSequenceText", "Add"))
 				]
 				+ SHorizontalBox::Slot()
@@ -219,6 +219,10 @@ void SAvaSequenceTree::BindCommands(const TSharedRef<FAvaSequencer>& InSequencer
 		, FExecuteAction::CreateSP(InSequencer, &FAvaSequencer::StopSequences_Execute)
 		, FCanExecuteAction::CreateSP(InSequencer, &FAvaSequencer::StopSequences_CanExecute));
 
+	CommandList->MapAction(AvaSequencerCommands.AddNew
+		, FExecuteAction::CreateSP(InSequencer, &FAvaSequencer::AddSequence_Execute)
+		, FCanExecuteAction::CreateSP(InSequencer, &FAvaSequencer::AddSequence_CanExecute));
+
 	CommandList->MapAction(AvaSequencerCommands.ExportSequence
 		, FExecuteAction::CreateSP(InSequencer, &FAvaSequencer::ExportSequences_Execute)
 		, FCanExecuteAction::CreateSP(InSequencer, &FAvaSequencer::ExportSequences_CanExecute));
@@ -320,14 +324,87 @@ FReply SAvaSequenceTree::OnKeyDown(const FGeometry& InGeometry, const FKeyEvent&
 	return FReply::Unhandled();
 }
 
-FReply SAvaSequenceTree::OnNewSequenceClicked()
+void SAvaSequenceTree::CreateAddSequencePresetMenu(UToolMenu* InMenu)
 {
-	if (SequencerWeak.IsValid())
+	const UAvaSequencerMenuContext* const MenuContext = InMenu->FindContext<UAvaSequencerMenuContext>();
+	if (!MenuContext)
 	{
-		SequencerWeak.Pin()->AddSequence_Execute();
-		return FReply::Handled();
+		return;
 	}
-	return FReply::Unhandled();
+
+	const TSharedPtr<FAvaSequencer> AvaSequencer = MenuContext->GetAvaSequencer();
+	if (!AvaSequencer.IsValid())
+	{
+		return;
+	}
+
+	const UAvaSequencerSettings* const SequencerSettings = GetDefault<UAvaSequencerSettings>();
+	if (!SequencerSettings)
+	{
+		return;
+	}
+
+	auto AddGroup = [AvaSequenceRef = AvaSequencer.ToSharedRef()](FToolMenuSection& InSection, const FAvaSequencePresetGroup& InGroup)
+		{
+			FUIAction Action;
+			Action.ExecuteAction.BindSP(AvaSequenceRef, &FAvaSequencer::AddSequencesFromPresetGroup, InGroup.GroupName);
+			Action.CanExecuteAction.BindSP(AvaSequenceRef, &FAvaSequencer::CanAddSequence);
+
+			InSection.AddMenuEntry(InGroup.GroupName
+				, FText::FromName(InGroup.GroupName)
+				, FText::FromName(InGroup.GroupName)
+				, FSlateIcon()
+				, FToolUIActionChoice(Action));
+		};
+
+	// Transition Logic Groups
+	FToolMenuSection& TransitionLogicSection = InMenu->FindOrAddSection(TEXT("TransitionLogicGroups"));
+	TransitionLogicSection.Label = LOCTEXT("TransitionLogicGroupsLabel", "Transition Logic");
+	for (const FAvaSequencePresetGroup& Group : SequencerSettings->GetTransitionLogicPresetGroups())
+	{
+		AddGroup(TransitionLogicSection, Group);
+	}
+
+	// Custom Groups
+	if (!SequencerSettings->GetCustomPresetGroups().IsEmpty())
+	{
+		FToolMenuSection& CustomSection = InMenu->FindOrAddSection(TEXT("CustomGroups"));
+		TransitionLogicSection.Label = LOCTEXT("CustomGroupsLabel", "Custom");
+		for (const FAvaSequencePresetGroup& Group : SequencerSettings->GetCustomPresetGroups())
+		{
+			AddGroup(CustomSection, Group);
+		}
+	}
+}
+
+TSharedRef<SWidget> SAvaSequenceTree::CreateAddSequenceMenu() const
+{
+	UToolMenus* ToolMenus = UToolMenus::Get();
+	if (!ToolMenus)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	constexpr const TCHAR* ContextMenuName = TEXT("SAvaSequenceAddNewContextMenu");
+
+	if (!ToolMenus->IsMenuRegistered(ContextMenuName))
+	{
+		UToolMenu* const ToolMenu = ToolMenus->RegisterMenu(ContextMenuName, NAME_None, EMultiBoxType::Menu);
+
+		FToolMenuSection& Section = ToolMenu->FindOrAddSection(NAME_None);
+		Section.AddMenuEntry(FAvaSequencerCommands::Get().AddNew
+			, LOCTEXT("AddSequenceLabel", "New sequence")
+			, LOCTEXT("AddSequenceTooltip", "Adds a new Motion Design sequence.")
+			, FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Plus")));
+
+		ToolMenu->AddDynamicSection(TEXT("SequencePresets"), FNewToolMenuDelegate::CreateStatic(&SAvaSequenceTree::CreateAddSequencePresetMenu));
+	}
+
+	UAvaSequencerMenuContext* MenuContext = NewObject<UAvaSequencerMenuContext>();
+	MenuContext->SetAvaSequencer(SequencerWeak);
+
+	FToolMenuContext ToolMenuContext(CommandList, /*Extender*/nullptr, MenuContext);	
+	return ToolMenus->GenerateWidget(ContextMenuName, ToolMenuContext);
 }
 
 #undef LOCTEXT_NAMESPACE

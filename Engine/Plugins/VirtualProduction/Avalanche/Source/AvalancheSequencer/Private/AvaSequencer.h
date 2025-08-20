@@ -171,7 +171,6 @@ public:
 	TArrayView<TWeakObjectPtr<>> ResolveBoundObjects(const FGuid& InBindingId, UMovieSceneSequence* Sequence) const;
 
 	//~ Begin IAvaSequencer
-
 	virtual const IAvaSequencerProvider& GetProvider() const override { return Provider; }
 	virtual TSharedRef<ISequencer> GetSequencer() const override;
 	virtual USequencerSettings* GetSequencerSettings() const override;
@@ -186,15 +185,15 @@ public:
 	virtual void OnEditorSelectionChanged(const FAvaEditorSelection& InEditorSelection) override;
 	virtual void NotifyOnSequenceTreeChanged() override;
 	virtual const TArray<TWeakObjectPtr<UAvaSequence>>& GetRootSequences() const override;
-
 	virtual bool CanAddSequence() const override;
 	virtual UAvaSequence* AddSequence(UAvaSequence* const InParentSequence = nullptr) override;
-
 	virtual void DeleteSequences(const TSet<UAvaSequence*>& InSequences) override;
-
+	virtual uint32 AddSequenceFromPresets(TConstArrayView<const FAvaSequencePreset*> InPresets) override;
 	//~ End IAvaSequencer
 
-	// BEGIN REMOVE AFTER OLD TREE VIEW REMOVAL
+	/** Creates new sequences based on a given preset group */
+	void AddSequencesFromPresetGroup(FName InPresetGroup);
+
 	bool AddSequence_CanExecute() const;
 	void AddSequence_Execute();
 
@@ -221,7 +220,6 @@ public:
 
 	bool StopSequences_CanExecute() const;
 	void StopSequences_Execute();
-	// END REMOVE AFTER OLD TREE VIEW REMOVAL
 
 	/** Called when PostUndo has been called for the given sequence */
 	void OnSequenceEditUndo(UAvaSequence* InSequence);
