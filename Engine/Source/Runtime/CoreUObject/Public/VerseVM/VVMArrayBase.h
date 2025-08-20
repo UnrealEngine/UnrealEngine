@@ -286,7 +286,7 @@ protected:
 		if (NumValues)
 		{
 			// If an uninitialized VValue is returned from the InitFunc, the caller is requesting an immediate halt.
-			// Stop processing and leave the array in a partially-initialized state.
+			// Stop processing and leave the array with an empty buffer.
 			if (VValue Elem0 = InitFunc(0); Elem0)
 			{
 				// Initialize the VBuffer based on the type of the initial VValue.
