@@ -363,6 +363,8 @@ EActiveTimerReturnType STableViewBase::EnsureTickToRefresh(double InCurrentTime,
 
 void STableViewBase::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(STableViewBase::Tick);
+
 	if (ItemsPanel.IsValid())
 	{
 		FGeometry PanelGeometry = FindChildGeometry( AllottedGeometry, ItemsPanel.ToSharedRef() );

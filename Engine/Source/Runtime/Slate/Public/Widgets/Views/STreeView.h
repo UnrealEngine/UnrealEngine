@@ -567,6 +567,8 @@ public:
 	 */
 	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(STreeView::Tick);
+
 		if ( bTreeItemsAreDirty )
 		{
 			// Check that ItemsPanel was made; we never make it if the user failed to specify all the parameters necessary to make the tree work.
@@ -657,6 +659,7 @@ public:
 		bool bAddingItems,
 		int32 ParentIndex)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(STreeView::PopulateLinearizedItems);
 
 		NeedsParentWire.Add(false);
 		const int32 NestingDepthIndex = NeedsParentWire.Num()-1;
@@ -668,7 +671,10 @@ public:
 
 			// Find this items children.
 			TArray<ItemType> ChildItems;
-			OnGetChildren.Execute(InItemsSource[ItemIndex], ChildItems );
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(STreeView_GetChildren);
+				OnGetChildren.Execute(InItemsSource[ItemIndex], ChildItems);
+			}
 
 			const bool bHasChildren = ChildItems.Num() > 0;
 

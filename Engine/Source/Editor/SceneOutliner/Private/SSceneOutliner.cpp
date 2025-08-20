@@ -2480,6 +2480,8 @@ void SSceneOutliner::RequestSort()
 
 void SSceneOutliner::SortItems(TArray<FSceneOutlinerTreeItemPtr>& Items) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SSceneOutliner::SortItems);
+
 	auto Column = Columns.FindRef(SortByColumn);
 	if (Column.IsValid())
 	{
