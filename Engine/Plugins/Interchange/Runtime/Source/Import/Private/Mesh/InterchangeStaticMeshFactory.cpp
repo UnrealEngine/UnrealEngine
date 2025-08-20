@@ -943,6 +943,9 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::EndIm
 	{
 		UStaticMesh::RemoveUnusedMaterialSlots(StaticMesh);
 	}
+
+	// Clear the mesh descriptions to free memory, we don't need them anymore since all the meshes have been committed at this point.
+	StaticMesh->ClearMeshDescriptions();
 #endif
 
 	ImportAssetResult.ImportedObject = StaticMesh;

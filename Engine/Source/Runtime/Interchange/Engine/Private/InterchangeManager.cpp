@@ -2453,7 +2453,6 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 		AnalyticsHelper->AddThreadSafe(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("Canceled"), bImportCanceled));
 
 		AsyncHelper->InitCancel();
-		AsyncHelper->CleanUp();
 
 		//if it is a re-import, re-instate the backedup source data:
 		if (UObject* ReimportCandidate = AsyncHelper->TaskData.ReimportObject)
@@ -2485,7 +2484,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 	QueuedTaskData.TranslatorClass = AsyncTranslator->GetClass();
 
 	//If we cancel or abort the task we want to avoid putting it in the NonParallelTranslatorQueueTasks (the locks will not be release if the task doesn't start)
-	bool bTranslatorIsThreadSafe = AsyncTranslator->IsThreadSafe() || (bImportCanceled || bImportAborted);
+	bool bTranslatorIsThreadSafe = (bImportCanceled || bImportAborted) || AsyncTranslator->IsThreadSafe();
 	if (bTranslatorIsThreadSafe)
 	{
 		QueuedTasks.Enqueue(QueuedTaskData);
