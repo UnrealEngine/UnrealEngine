@@ -156,23 +156,80 @@ public:
 	explicit FThreadTimingSharedState(STimingView* InTimingView);
 	virtual ~FThreadTimingSharedState() override = default;
 
+	//////////////////////////////////////////////////
+	// GPU
+
 	TSharedPtr<FGpuTimingTrack> GetOldGpu1Track() { return OldGpu1Track; }
 	TSharedPtr<FGpuTimingTrack> GetOldGpu2Track() { return OldGpu2Track; }
-	TSharedPtr<FGpuQueueTimingTrack> GetGpuTrack(uint32 InQueueId);
-	TSharedPtr<FVerseTimingTrack> GetVerseSamplingTrack() { return VerseSamplingTrack; }
-	TSharedPtr<FCpuTimingTrack> GetCpuTrack(uint32 InThreadId);
-	const TMap<uint32, TSharedPtr<FCpuTimingTrack>> GetAllCpuTracks() { return CpuTracks; }
-
 	bool IsOldGpu1TrackVisible() const;
 	bool IsOldGpu2TrackVisible() const;
+
+	TSharedPtr<FGpuQueueTimingTrack> GetGpuTrack(uint32 InQueueId);
 	bool IsAnyGpuTrackVisible() const;
 	bool IsGpuTrackVisible(uint32 InQueueId) const;
-	bool IsVerseSamplingTrackVisible() const;
-	bool IsCpuTrackVisible(uint32 InThreadId) const;
-
 	void GetVisibleGpuQueues(TSet<uint32>& OutSet) const;
+
+	bool IsAllGpuTracksToggleOn() const { return TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowAllGpuTracks); }
+	void SetAllGpuTracksToggle(bool bOnOff);
+	void ShowAllGpuTracks() { SetAllGpuTracksToggle(true); }
+	void HideAllGpuTracks() { SetAllGpuTracksToggle(false); }
+	void ShowHideAllGpuTracks() { SetAllGpuTracksToggle(!IsAllGpuTracksToggleOn()); }
+
+	bool AreOverlaysVisibleInGpuQueueTracks() const { return TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowGpuWorkOverlays); }
+	bool AreExtendedLinesVisibleInGpuQueueTracks() const { return TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowGpuWorkExtendedLines); }
+
+	bool AreGpuWorkTracksVisible() const { return TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowGpuWorkTracks); }
+	void SetGpuWorkTracksVisibility(bool bOnOff);
+
+	bool AreGpuFencesTracksVisible() const { return TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowGpuFencesTracks); }
+	void SetGpuFencesTracksVisibility(bool bOnOff);
+
+	bool AreGpuFencesExtendedLinesVisible() const { return TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowGpuFencesExtendedLines); }
+	bool AreGpuFenceRelationsVisible() const { return TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowGpuFencesRelations); }
+
+	//////////////////////////////////////////////////
+	// Verse Sampling
+
+	bool AreVerseTracksAvailable() const;
+
+	TSharedPtr<FVerseTimingTrack> GetVerseSamplingTrack() { return VerseSamplingTrack; }
+	bool IsVerseSamplingTrackVisible() const;
+
+	bool IsAllVerseTracksToggleOn() const { return TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowAllVerseTracks); }
+	void SetAllVerseTracksToggle(bool bOnOff);
+	void ShowAllVerseTracks() { SetAllVerseTracksToggle(true); }
+	void HideAllVerseTracks() { SetAllVerseTracksToggle(false); }
+	void ShowHideAllVerseTracks() { SetAllVerseTracksToggle(!IsAllVerseTracksToggleOn()); }
+
+	//////////////////////////////////////////////////
+	// CPU
+
+	TSharedPtr<FCpuTimingTrack> GetCpuTrack(uint32 InThreadId);
+	const TMap<uint32, TSharedPtr<FCpuTimingTrack>>& GetAllCpuTracks() { return CpuTracks; }
+	bool IsCpuTrackVisible(uint32 InThreadId) const;
 	void GetVisibleCpuThreads(TSet<uint32>& OutSet) const;
-	void GetVisibleTimelineIndexes(TSet<uint32>& OutSet) const;
+
+	bool IsAllCpuTracksToggleOn() const { return TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowAllCpuTracks); }
+	void SetAllCpuTracksToggle(bool bOnOff);
+	void ShowAllCpuTracks() { SetAllCpuTracksToggle(true); }
+	void HideAllCpuTracks() { SetAllCpuTracksToggle(false); }
+	void ShowHideAllCpuTracks() { SetAllCpuTracksToggle(!IsAllCpuTracksToggleOn()); }
+
+	//////////////////////////////////////////////////
+	// CPU Sampling
+
+	bool AreCpuSamplingTracksAvailable() const;
+
+	TSharedPtr<FCpuStackSampleTimingTrack> GetCpuSamplingTrack(uint32 InSystemThreadId);
+	const TMap<uint32, TSharedPtr<FCpuStackSampleTimingTrack >>& GetAllCpuSamplingTracks() { return CpuStackSampleTracks; }
+	bool IsCpuSamplingTrackVisible(uint32 InSystemThreadId) const;
+	void GetVisibleCpuSamplingThreads(TSet<uint32>& OutSet) const;
+
+	bool IsAllCpuSamplingTracksToggleOn() const { return TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowAllCpuSamplingTracks); }
+	void SetAllCpuSamplingTracksToggle(bool bOnOff);
+	void ShowAllCpuSamplingTracks() { SetAllCpuSamplingTracksToggle(true); }
+	void HideAllCpuSamplingTracks() { SetAllCpuSamplingTracksToggle(false); }
+	void ShowHideAllCpuSamplingTracks() { SetAllCpuSamplingTracksToggle(!IsAllCpuSamplingTracksToggleOn()); }
 
 	//////////////////////////////////////////////////
 	// ITimingViewExtender interface
@@ -189,44 +246,7 @@ public:
 
 	void ResetToDefaultValues();
 
-	bool AreCpuSamplingTracksAvailable() const;
-	bool AreVerseTracksAvailable() const;
-
-	bool IsAllGpuTracksToggleOn() const { return TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowAllGpuTracks); }
-	void SetAllGpuTracksToggle(bool bOnOff);
-	void ShowAllGpuTracks() { SetAllGpuTracksToggle(true); }
-	void HideAllGpuTracks() { SetAllGpuTracksToggle(false); }
-	void ShowHideAllGpuTracks() { SetAllGpuTracksToggle(!IsAllGpuTracksToggleOn()); }
-
-	bool IsAllVerseTracksToggleOn() const { return TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowAllVerseTracks); }
-	void SetAllVerseTracksToggle(bool bOnOff);
-	void ShowAllVerseTracks() { SetAllVerseTracksToggle(true); }
-	void HideAllVerseTracks() { SetAllVerseTracksToggle(false); }
-	void ShowHideAllVerseTracks() { SetAllVerseTracksToggle(!IsAllVerseTracksToggleOn()); }
-
-	bool IsAllCpuTracksToggleOn() const { return TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowAllCpuTracks); }
-	void SetAllCpuTracksToggle(bool bOnOff);
-	void ShowAllCpuTracks() { SetAllCpuTracksToggle(true); }
-	void HideAllCpuTracks() { SetAllCpuTracksToggle(false); }
-	void ShowHideAllCpuTracks() { SetAllCpuTracksToggle(!IsAllCpuTracksToggleOn()); }
-
-	bool IsAllCpuSamplingTracksToggleOn() const { return TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowAllCpuSamplingTracks); }
-	void SetAllCpuSamplingTracksToggle(bool bOnOff);
-	void ShowAllCpuSamplingTracks() { SetAllCpuSamplingTracksToggle(true); }
-	void HideAllCpuSamplingTracks() { SetAllCpuSamplingTracksToggle(false); }
-	void ShowHideAllCpuSamplingTracks() { SetAllCpuSamplingTracksToggle(!IsAllCpuSamplingTracksToggleOn()); }
-
-	bool AreOverlaysVisibleInGpuQueueTracks() const { return TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowGpuWorkOverlays); }
-	bool AreExtendedLinesVisibleInGpuQueueTracks() const { return TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowGpuWorkExtendedLines); }
-
-	bool AreGpuWorkTracksVisible() const { return TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowGpuWorkTracks); }
-	void SetGpuWorkTracksVisibility(bool bOnOff);
-
-	bool AreGpuFencesTracksVisible() const { return TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowGpuFencesTracks); }
-	void SetGpuFencesTracksVisibility(bool bOnOff);
-
-	bool AreGpuFencesExtendedLinesVisible() const { return TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowGpuFencesExtendedLines); }
-	bool AreGpuFenceRelationsVisible() const { return TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowGpuFencesRelations); }
+	void GetVisibleTimelineIndexes(TSet<uint32>& OutSet) const;
 
 	TSharedPtr<const ITimingEvent> FindMaxEventInstance(uint32 TimerId, double StartTime, double EndTime);
 	TSharedPtr<const ITimingEvent> FindMinEventInstance(uint32 TimerId, double StartTime, double EndTime);
@@ -237,6 +257,9 @@ private:
 	bool ToggleTrackVisibilityByGroup_IsChecked(const TCHAR* InGroupName) const;
 	void ToggleTrackVisibilityByGroup_Execute(const TCHAR* InGroupName);
 	void ToggleOptionState(const TCHAR* CommandName);
+
+	//////////////////////////////////////////////////
+	// GPU
 
 	void Command_ShowGpuWorkTracks_Execute() { SetGpuWorkTracksVisibility(!AreGpuWorkTracksVisible()); }
 	bool Command_ShowGpuWorkTracks_CanExecute() { return GpuTracks.Num() > 0; }
@@ -267,6 +290,8 @@ private:
 
 	void AddGpuFencesChildTracks();
 	void RemoveGpuFencesChildTracks();
+
+	//////////////////////////////////////////////////
 
 	void OnTimingEventSelected(TSharedPtr<const ITimingEvent> InSelectedEvent);
 

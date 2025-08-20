@@ -8,6 +8,11 @@
 
 #include <atomic>
 
+namespace TraceServices
+{
+	class ITimingProfilerProvider;
+}
+
 namespace UE::Insights::TimingProfiler
 {
 
@@ -41,7 +46,11 @@ public:
 	static void ComputeFrameStatsForTimer(TArray<FFrameStatsCachedEvent>& FrameStatsEvents, uint32 TimerId);
 
 private:
-	static void ProcessTimeline(TArray<FFrameStatsCachedEvent>& FrameStatsEvents, uint32 TimerId, uint32 TimelineIndex);
+	static void ProcessTimeline(const TraceServices::ITimingProfilerProvider& TimingProfilerProvider,
+								double SessionDuration,
+								TArray<FFrameStatsCachedEvent>& FrameStatsEvents,
+								uint32 TimerId,
+								uint32 TimelineIndex);
 };
 
 } // namespace UE::Insights::TimingProfiler

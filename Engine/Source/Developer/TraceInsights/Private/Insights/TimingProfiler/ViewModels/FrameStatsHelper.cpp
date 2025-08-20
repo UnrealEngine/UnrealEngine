@@ -18,9 +18,16 @@ void FFrameStatsHelper::ComputeFrameStatsForTimer(TArray<FFrameStatsCachedEvent>
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 	if (Session.IsValid())
 	{
-		for (uint32 TimelineIndex : Timelines)
+		const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		if (TimingProfilerProvider)
 		{
-			ProcessTimeline(FrameStatsEvents, TimerId, TimelineIndex);
+			Session->ReadAccessCheck();
+			const double SessionDuration = Session->GetDurationSeconds();
+
+			for (uint32 TimelineIndex : Timelines)
+			{
+				ProcessTimeline(*TimingProfilerProvider, SessionDuration, FrameStatsEvents, TimerId, TimelineIndex);
+			}
 		}
 	}
 }
@@ -32,57 +39,55 @@ void FFrameStatsHelper::ComputeFrameStatsForTimer(TArray<FFrameStatsCachedEvent>
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 	if (Session.IsValid())
 	{
-		Session->ReadAccessCheck();
-
-		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
-
-		for (uint32 TimelineIndex = 0; TimelineIndex < TimingProfilerProvider.GetTimelineCount(); ++TimelineIndex)
+		const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		if (TimingProfilerProvider)
 		{
-			ProcessTimeline(FrameStatsEvents, TimerId, TimelineIndex);
+			Session->ReadAccessCheck();
+			const double SessionDuration = Session->GetDurationSeconds();
+
+			const uint32 TimelineCount = TimingProfilerProvider->GetTimelineCount();
+			for (uint32 TimelineIndex = 0; TimelineIndex < TimelineCount; ++TimelineIndex)
+			{
+				ProcessTimeline(*TimingProfilerProvider, SessionDuration, FrameStatsEvents, TimerId, TimelineIndex);
+			}
 		}
 	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FFrameStatsHelper::ProcessTimeline(TArray<FFrameStatsCachedEvent>& FrameStatsEvents, uint32 TimerId, uint32 TimelineIndex)
+void FFrameStatsHelper::ProcessTimeline(const TraceServices::ITimingProfilerProvider& TimingProfilerProvider, double SessionDuration, TArray<FFrameStatsCachedEvent>& FrameStatsEvents, uint32 TimerId, uint32 TimelineIndex)
 {
-	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-	if (Session.IsValid())
-	{
-		Session->ReadAccessCheck();
+	const TraceServices::ITimingProfilerTimerReader* TimerReader;
+	TimingProfilerProvider.ReadTimers([&TimerReader](const TraceServices::ITimingProfilerTimerReader& Out) { TimerReader = &Out; });
 
-		const double SessionDuration = Session->GetDurationSeconds();
-
-		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
-
-		const TraceServices::ITimingProfilerTimerReader* TimerReader;
-		TimingProfilerProvider.ReadTimers([&TimerReader](const TraceServices::ITimingProfilerTimerReader& Out) { TimerReader = &Out; });
-
-		TimingProfilerProvider.ReadTimeline(TimelineIndex,
-			[SessionDuration, &FrameStatsEvents, TimerReader, TimerId](const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
+	TimingProfilerProvider.ReadTimeline(TimelineIndex,
+		[SessionDuration, &FrameStatsEvents, TimerReader, TimerId]
+		(const TraceServices::ITimingProfilerTimeline& Timeline)
+		{
+			struct FEnumerateAsyncTaskData
 			{
-				struct TaskData
-				{
-					double StartTime;
-					int32 NestedDepth = 0;
-				};
+				double StartTime;
+				int32 NestedDepth = 0;
+			};
 
-				TArray<TaskData> DataArray;
+			TArray<FEnumerateAsyncTaskData> DataArray;
 
-				TraceServices::ITimeline<TraceServices::FTimingProfilerEvent>::EnumerateAsyncParams Params;
-				Params.IntervalStart = 0;
-				Params.IntervalEnd = SessionDuration;
-				Params.Resolution = 0.0;
-				Params.SetupCallback = [&DataArray](uint32 NumTasks) { DataArray.AddDefaulted(NumTasks); };
-				Params.EventCallback = [TimerReader, &FrameStatsEvents, TimerId, &DataArray](bool bIsEnter, double Time, const TraceServices::FTimingProfilerEvent& Event, uint32 TaskIndex)
+			TraceServices::ITimingProfilerTimeline::EnumerateAsyncParams Params;
+			Params.IntervalStart = 0;
+			Params.IntervalEnd = SessionDuration;
+			Params.Resolution = 0.0;
+			Params.SetupCallback = [&DataArray](uint32 NumTasks) { DataArray.AddDefaulted(NumTasks); };
+			Params.EventCallback =
+				[TimerReader, &FrameStatsEvents, TimerId, &DataArray]
+				(bool bIsEnter, double Time, const TraceServices::FTimingProfilerEvent& Event, uint32 TaskIndex)
 				{
 					const TraceServices::FTimingProfilerTimer* Timer = TimerReader->GetTimer(Event.TimerIndex);
 					if (ensure(Timer != nullptr))
 					{
 						if (Timer->Id == TimerId)
 						{
-							TaskData& CurrentTaskData = DataArray[TaskIndex];
+							FEnumerateAsyncTaskData& CurrentTaskData = DataArray[TaskIndex];
 							if (bIsEnter)
 							{
 								if (CurrentTaskData.NestedDepth == 0)
@@ -106,7 +111,7 @@ void FFrameStatsHelper::ProcessTimeline(TArray<FFrameStatsCachedEvent>& FrameSta
 									--Index;
 								}
 
-								// This can can happen when the event is between frames.
+								// This can happen when the event is between frames.
 								if (CurrentTaskData.StartTime > FrameStatsEvents[Index].FrameEndTime)
 								{
 									Index++;
@@ -136,16 +141,16 @@ void FFrameStatsHelper::ProcessTimeline(TArray<FFrameStatsCachedEvent>& FrameSta
 									for (double Value = Entry.Duration.load(); !Entry.Duration.compare_exchange_strong(Value, Value + Duration););
 
 									Index++;
-								} while (Index < FrameStatsEvents.Num());
+								}
+								while (Index < FrameStatsEvents.Num());
 							}
 						}
 					}
 					return TraceServices::EEventEnumerate::Continue;
 				};
 
-				Timeline.EnumerateEventsDownSampledAsync(Params);
-			});
-	}
+			Timeline.EnumerateEventsDownSampledAsync(Params);
+		});
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

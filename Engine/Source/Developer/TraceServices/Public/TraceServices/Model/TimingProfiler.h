@@ -2,22 +2,35 @@
 
 #pragma once
 
+#include "CoreTypes.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/StringFwd.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformMath.h"
+#include "UObject/NameTypes.h"
+
+// TraceServices
 #include "Model/MonotonicTimeline.h"
 #include "TraceServices/Common/CancellationToken.h"
 #include "TraceServices/Containers/Tables.h"
 #include "TraceServices/Containers/Timelines.h"
 #include "TraceServices/Model/AnalysisSession.h"
-#include "UObject/NameTypes.h"
 
 namespace TraceServices
 {
+
+template <typename InEventType> class ITimeline;
 template <typename InEventType> class IEditableTimeline;
 template <typename RowType> class ITable;
+
+struct FTimingProfilerEvent
+{
+	uint32 TimerIndex = uint32(-1);
+};
+
+typedef ITimeline<FTimingProfilerEvent> ITimingProfilerTimeline;
+typedef IEditableTimeline<FTimingProfilerEvent> ITimingProfilerEditableTimeline;
 
 struct FMetadataSpec
 {
@@ -62,11 +75,6 @@ struct FTimingProfilerTimer
 	{
 		return MetadataSpecId != FMetadataSpec::InvalidMetadataSpecId;
 	}
-};
-
-struct FTimingProfilerEvent
-{
-	uint32 TimerIndex = uint32(-1);
 };
 
 struct FTimingProfilerAggregatedStats
@@ -118,7 +126,7 @@ struct FCreateAggregationParams
 	// The end timestamp in seconds.
 	double IntervalEnd = 0.0;
 
-	// A function to filter the GPU queues to aggregate.
+	// A function to filter (by GPU Queue Id) the GPU queues to aggregate.
 	TFunction<bool(uint32)> GpuQueueFilter;
 
 	// A boolean value to specify if aggregation should include the old GPU timeline.
@@ -130,13 +138,16 @@ struct FCreateAggregationParams
 	// A boolean value to specify if aggregation should include the Verse Sampling timeline.
 	bool bIncludeVerseSampling = false;
 
-	// A function to filter the CPU threads to aggregate.
+	// A function to filter (by Thread Id) the CPU threads to aggregate.
 	TFunction<bool(uint32)> CpuThreadFilter;
 
-	// Whether to sort the table by a field
+	// A list of additional custom timelines to aggregate.
+	TArray<const ITimingProfilerTimeline*> CustomTimelines;
+
+	// Whether to sort the table by a field.
 	ESortBy SortBy = ESortBy::DontSort;
 
-	// Descending or ascending
+	// The sorting order
 	ESortOrder SortOrder = ESortOrder::DontSort;
 
 	// Limit the entries in aggregation (e.g. "top 100")
@@ -170,6 +181,9 @@ struct FCreateButterflyParams
 
 	// A function to filter the CPU threads to aggregate.
 	TFunction<bool(uint32)> CpuThreadFilter;
+
+	// A list of additional custom timelines to aggregate.
+	TArray<const ITimingProfilerTimeline*> CustomTimelines;
 };
 
 class ITimingProfilerButterfly

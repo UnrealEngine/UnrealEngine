@@ -761,7 +761,7 @@ ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregati
 {
 	Session.ReadAccessCheck();
 
-	TArray<const TimelineInternal*> IncludedTimelines;
+	TArray<const ITimingProfilerTimeline*> IncludedTimelines;
 
 	//////////////////////////////////////////////////
 	// GPU
@@ -808,6 +808,21 @@ ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregati
 	}
 
 	//////////////////////////////////////////////////
+	// Custom Timelines
+
+	for (const ITimingProfilerTimeline* Timeline : Params.CustomTimelines)
+	{
+		IncludedTimelines.Add(Timeline);
+	}
+
+	//////////////////////////////////////////////////
+
+	return CreateAggregationInternal(IncludedTimelines, Params);
+}
+
+ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregationInternal(TArray<const ITimingProfilerTimeline*>& IncludedTimelines, const FCreateAggregationParams& Params) const
+{
+	Session.ReadAccessCheck();
 
 	auto BucketMappingFunc = [this](const TimelineInternal::EventType& Event) -> const FTimingProfilerTimer*
 	{
@@ -828,7 +843,9 @@ ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregati
 	{
 		TArray<FFrameData> Frames;
 		const IFrameProvider& FrameProvider = ReadFrameProvider(Session);
-		FrameProvider.EnumerateFrames(Params.FrameType, Params.IntervalStart, Params.IntervalEnd, [&Frames](const FFrame& Frame)
+		FrameProvider.EnumerateFrames(Params.FrameType, Params.IntervalStart, Params.IntervalEnd,
+			[&Frames]
+			(const FFrame& Frame)
 			{
 				FFrameData NewFrameData;
 				NewFrameData.StartTime = Frame.StartTime;
@@ -1054,10 +1071,9 @@ struct FTimingProfilerCallstackKey
 
 ITimingProfilerButterfly* FTimingProfilerProvider::CreateButterfly(const FCreateButterflyParams& Params) const
 {
-	FTimingProfilerButterfly* Butterfly = new FTimingProfilerButterfly();
-	Butterfly->TimerCallstacksMap.AddDefaulted(Timers.Num());
+	Session.ReadAccessCheck();
 
-	TArray<const TimelineInternal*> IncludedTimelines;
+	TArray<const ITimingProfilerTimeline*> IncludedTimelines;
 
 	//////////////////////////////////////////////////
 	// GPU
@@ -1104,6 +1120,26 @@ ITimingProfilerButterfly* FTimingProfilerProvider::CreateButterfly(const FCreate
 	}
 
 	//////////////////////////////////////////////////
+	// Custom Timelines
+
+	for (const ITimingProfilerTimeline* Timeline : Params.CustomTimelines)
+	{
+		IncludedTimelines.Add(Timeline);
+	}
+
+	//////////////////////////////////////////////////
+
+	return CreateButterflyInternal(IncludedTimelines, Params);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+ITimingProfilerButterfly* FTimingProfilerProvider::CreateButterflyInternal(TArray<const ITimingProfilerTimeline*>& IncludedTimelines, const FCreateButterflyParams& Params) const
+{
+	Session.ReadAccessCheck();
+
+	FTimingProfilerButterfly* Butterfly = new FTimingProfilerButterfly();
+	Butterfly->TimerCallstacksMap.AddDefaulted(Timers.Num());
 
 	FTimingProfilerCallstackKey CurrentCallstackKey;
 	CurrentCallstackKey.TimerStack.Reserve(1024);
@@ -1123,88 +1159,90 @@ ITimingProfilerButterfly* FTimingProfilerProvider::CreateButterfly(const FCreate
 	TMap<FTimingProfilerCallstackKey, TTuple<FTimingProfilerButterflyNode*, bool>> CallstackNodeMap;
 
 	double LastTime = 0.0;
-	for (const TimelineInternal* Timeline : IncludedTimelines)
+	for (const ITimingProfilerTimeline* Timeline : IncludedTimelines)
 	{
-		Timeline->EnumerateEvents(Params.IntervalStart, Params.IntervalEnd, [this, &Params, &CurrentCallstackKey, &CurrentCallstack, &CallstackNodeMap, &LastTime, Butterfly](bool IsEnter, double Time, const FTimingProfilerEvent& Event)
-		{
-			Time = FMath::Clamp(Time, Params.IntervalStart, Params.IntervalEnd);
-			FTimingProfilerButterflyNode* ParentNode = nullptr;
-			uint32 ParentCallstackHash = 17;
-			if (CurrentCallstack.Num())
+		Timeline->EnumerateEvents(Params.IntervalStart, Params.IntervalEnd,
+			[this, &Params, &CurrentCallstackKey, &CurrentCallstack, &CallstackNodeMap, &LastTime, Butterfly]
+			(bool IsEnter, double Time, const FTimingProfilerEvent& Event)
 			{
-				FLocalStackEntry& Stackentry = CurrentCallstack.Top();
-				ParentNode = Stackentry.Node;
-				ParentCallstackHash = Stackentry.CurrentCallstackHash;
-				Stackentry.ExclusiveTime += Time - LastTime;
-			}
-			LastTime = Time;
-			if (IsEnter)
-			{
-				const FTimingProfilerTimer* Timer = GetTimer(Event.TimerIndex);
-				check(Timer != nullptr);
-
-				FLocalStackEntry& StackEntry = CurrentCallstack.AddDefaulted_GetRef();
-				StackEntry.StartTime = Time;
-				StackEntry.CurrentCallstackHash = ParentCallstackHash * 17 + Timer->Id;
-
-				CurrentCallstackKey.TimerStack.Push(Timer->Id);
-				CurrentCallstackKey.Hash = StackEntry.CurrentCallstackHash;
-
-				TTuple<FTimingProfilerButterflyNode*, bool>* FindIt = CallstackNodeMap.Find(CurrentCallstackKey);
-				if (FindIt)
+				Time = FMath::Clamp(Time, Params.IntervalStart, Params.IntervalEnd);
+				FTimingProfilerButterflyNode* ParentNode = nullptr;
+				uint32 ParentCallstackHash = 17;
+				if (CurrentCallstack.Num())
 				{
-					StackEntry.Node = FindIt->Get<0>();
-					StackEntry.bIsRecursive = FindIt->Get<1>();
+					FLocalStackEntry& StackEntry = CurrentCallstack.Top();
+					ParentNode = StackEntry.Node;
+					ParentCallstackHash = StackEntry.CurrentCallstackHash;
+					StackEntry.ExclusiveTime += Time - LastTime;
+				}
+				LastTime = Time;
+				if (IsEnter)
+				{
+					const FTimingProfilerTimer* Timer = GetTimer(Event.TimerIndex);
+					check(Timer != nullptr);
+
+					FLocalStackEntry& StackEntry = CurrentCallstack.AddDefaulted_GetRef();
+					StackEntry.StartTime = Time;
+					StackEntry.CurrentCallstackHash = ParentCallstackHash * 17 + Timer->Id;
+
+					CurrentCallstackKey.TimerStack.Push(Timer->Id);
+					CurrentCallstackKey.Hash = StackEntry.CurrentCallstackHash;
+
+					TTuple<FTimingProfilerButterflyNode*, bool>* FindIt = CallstackNodeMap.Find(CurrentCallstackKey);
+					if (FindIt)
+					{
+						StackEntry.Node = FindIt->Get<0>();
+						StackEntry.bIsRecursive = FindIt->Get<1>();
+					}
+					else
+					{
+						for (int32 StackIndex = 0, StackEnd = CurrentCallstack.Num() - 1; StackIndex < StackEnd; ++StackIndex)
+						{
+							if (CurrentCallstack[StackIndex].Node->Timer == Timer)
+							{
+								StackEntry.Node = CurrentCallstack[StackIndex].Node;
+								StackEntry.bIsRecursive = true;
+								break;
+							}
+						}
+
+						if (!StackEntry.Node)
+						{
+							StackEntry.Node = &Butterfly->Nodes.PushBack();
+							StackEntry.Node->InclusiveTime = 0.0;
+							StackEntry.Node->ExclusiveTime = 0.0;
+							StackEntry.Node->Count = 0;
+							StackEntry.Node->Timer = Timer;
+							Butterfly->TimerCallstacksMap[Timer->Id].Add(StackEntry.Node);
+
+							StackEntry.Node->Parent = ParentNode;
+							if (ParentNode)
+							{
+								ParentNode->Children.Add(StackEntry.Node);
+							}
+						}
+						CallstackNodeMap.Add(CurrentCallstackKey, MakeTuple(StackEntry.Node, StackEntry.bIsRecursive));
+					}
 				}
 				else
 				{
-					for (int32 StackIndex = 0, StackEnd = CurrentCallstack.Num() - 1; StackIndex < StackEnd; ++StackIndex)
+					FLocalStackEntry& StackEntry = CurrentCallstack.Top();
+					double InclusiveTime = Time - StackEntry.StartTime;
+					check(InclusiveTime >= 0.0);
+					check(StackEntry.ExclusiveTime >= 0.0 && StackEntry.ExclusiveTime <= InclusiveTime);
+					if (!StackEntry.bIsRecursive)
 					{
-						if (CurrentCallstack[StackIndex].Node->Timer == Timer)
-						{
-							StackEntry.Node = CurrentCallstack[StackIndex].Node;
-							StackEntry.bIsRecursive = true;
-							break;
-						}
+						StackEntry.Node->InclusiveTime += InclusiveTime;
 					}
+					StackEntry.Node->ExclusiveTime += StackEntry.ExclusiveTime;
+					++StackEntry.Node->Count;
 
-					if (!StackEntry.Node)
-					{
-						StackEntry.Node = &Butterfly->Nodes.PushBack();
-						StackEntry.Node->InclusiveTime = 0.0;
-						StackEntry.Node->ExclusiveTime = 0.0;
-						StackEntry.Node->Count = 0;
-						StackEntry.Node->Timer = Timer;
-						Butterfly->TimerCallstacksMap[Timer->Id].Add(StackEntry.Node);
-
-						StackEntry.Node->Parent = ParentNode;
-						if (ParentNode)
-						{
-							ParentNode->Children.Add(StackEntry.Node);
-						}
-					}
-					CallstackNodeMap.Add(CurrentCallstackKey, MakeTuple(StackEntry.Node, StackEntry.bIsRecursive));
+					CurrentCallstack.Pop(EAllowShrinking::No);
+					CurrentCallstackKey.TimerStack.Pop(EAllowShrinking::No);
 				}
-			}
-			else
-			{
-				FLocalStackEntry& StackEntry = CurrentCallstack.Top();
-				double InclusiveTime = Time - StackEntry.StartTime;
-				check(InclusiveTime >= 0.0);
-				check(StackEntry.ExclusiveTime >= 0.0 && StackEntry.ExclusiveTime <= InclusiveTime);
-				if (!StackEntry.bIsRecursive)
-				{
-					StackEntry.Node->InclusiveTime += InclusiveTime;
-				}
-				StackEntry.Node->ExclusiveTime += StackEntry.ExclusiveTime;
-				++StackEntry.Node->Count;
 
-				CurrentCallstack.Pop(EAllowShrinking::No);
-				CurrentCallstackKey.TimerStack.Pop(EAllowShrinking::No);
-			}
-
-			return EEventEnumerate::Continue;
-		});
+				return EEventEnumerate::Continue;
+			});
 	}
 	return Butterfly;
 }

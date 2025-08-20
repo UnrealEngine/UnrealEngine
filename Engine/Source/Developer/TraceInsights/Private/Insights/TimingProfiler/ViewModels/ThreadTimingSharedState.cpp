@@ -258,7 +258,7 @@ TSharedPtr<FCpuTimingTrack> FThreadTimingSharedState::GetCpuTrack(uint32 InThrea
 
 bool FThreadTimingSharedState::IsCpuTrackVisible(uint32 InThreadId) const
 {
-	const TSharedPtr<FCpuTimingTrack>*const TrackPtrPtr = CpuTracks.Find(InThreadId);
+	const TSharedPtr<FCpuTimingTrack>* const TrackPtrPtr = CpuTracks.Find(InThreadId);
 	return TrackPtrPtr && (*TrackPtrPtr)->IsVisible();
 }
 
@@ -279,17 +279,40 @@ void FThreadTimingSharedState::GetVisibleCpuThreads(TSet<uint32>& OutSet) const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+TSharedPtr<FCpuStackSampleTimingTrack> FThreadTimingSharedState::GetCpuSamplingTrack(uint32 InSystemThreadId)
+{
+	TSharedPtr<FCpuStackSampleTimingTrack>* const TrackPtrPtr = CpuStackSampleTracks.Find(InSystemThreadId);
+	return TrackPtrPtr ? *TrackPtrPtr : nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FThreadTimingSharedState::IsCpuSamplingTrackVisible(uint32 InSystemThreadId) const
+{
+	const TSharedPtr<FCpuStackSampleTimingTrack>* const TrackPtrPtr = CpuStackSampleTracks.Find(InSystemThreadId);
+	return TrackPtrPtr && (*TrackPtrPtr)->IsVisible();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FThreadTimingSharedState::GetVisibleCpuSamplingThreads(TSet<uint32>& OutSet) const
+{
+	OutSet.Reset();
+	for (const auto& KV : CpuStackSampleTracks)
+	{
+		const FCpuStackSampleTimingTrack& Track = *KV.Value;
+		if (Track.IsVisible())
+		{
+			OutSet.Add(KV.Key);
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void FThreadTimingSharedState::GetVisibleTimelineIndexes(TSet<uint32>& OutSet) const
 {
 	OutSet.Reset();
-	for (const auto& KV : CpuTracks)
-	{
-		const FCpuTimingTrack& Track = *KV.Value;
-		if (Track.IsVisible())
-		{
-			OutSet.Add(Track.GetTimelineIndex());
-		}
-	}
 
 	if (OldGpu1Track.IsValid() && OldGpu1Track->IsVisible())
 	{
@@ -304,6 +327,20 @@ void FThreadTimingSharedState::GetVisibleTimelineIndexes(TSet<uint32>& OutSet) c
 	for (const auto& KV : GpuTracks)
 	{
 		const FGpuQueueTimingTrack& Track = *KV.Value;
+		if (Track.IsVisible())
+		{
+			OutSet.Add(Track.GetTimelineIndex());
+		}
+	}
+
+	if (VerseSamplingTrack.IsValid() && VerseSamplingTrack->IsVisible())
+	{
+		OutSet.Add(VerseSamplingTrack->GetTimelineIndex());
+	}
+
+	for (const auto& KV : CpuTracks)
+	{
+		const FCpuTimingTrack& Track = *KV.Value;
 		if (Track.IsVisible())
 		{
 			OutSet.Add(Track.GetTimelineIndex());
@@ -343,7 +380,7 @@ void FThreadTimingSharedState::ResetToDefaultValues()
 	TimingViewSettings->SetToggleOption(FTimingViewSettings::Option_ShowGpuFencesExtendedLines, true);
 	SetGpuFencesTracksVisibility(true);
 }
-	
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool FThreadTimingSharedState::AreCpuSamplingTracksAvailable() const
@@ -727,7 +764,7 @@ void FThreadTimingSharedState::ExtendCpuTracksFilterMenu(Timing::ITimingViewSess
 		InOutMenuBuilder.AddMenuEntry(FThreadTimingViewCommands::Get().ShowHideAllCpuSamplingTracks);
 	}
 	InOutMenuBuilder.EndSection();
-	
+
 	InOutMenuBuilder.BeginSection("VerseTracks", LOCTEXT("ContextMenu_Section_VerseTracks", "Verse Tracks"));
 	{
 		InOutMenuBuilder.AddMenuEntry(FThreadTimingViewCommands::Get().ShowHideAllVerseTracks);
@@ -899,7 +936,7 @@ void FThreadTimingSharedState::SetAllCpuTracksToggle(bool bOnOff)
 		TimingView->HandleTrackVisibilityChanged();
 	}
 }
-	
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FThreadTimingSharedState::SetAllCpuSamplingTracksToggle(bool bOnOff)

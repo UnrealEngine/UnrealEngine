@@ -2,6 +2,11 @@
 
 #include "TimerAggregator.h"
 
+// TraceServices
+#include "Common/ProviderLock.h"
+#include "TraceServices/Model/AnalysisSession.h"
+#include "TraceServices/Model/StackSamples.h"
+
 // TraceInsights
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
 #include "Insights/TimingProfiler/ViewModels/ThreadTimingSharedState.h"
@@ -22,7 +27,8 @@ struct FTimerAggregationParams
 
 	bool bIncludeVerseSampling = false;
 
-	TSet<uint32> CpuThreads;
+	TSet<uint32> CpuThreads;  // [Thread Id]
+	TSet<uint32> CpuSamplingThreads; // [System Thread Id]
 
 	ETraceFrameType FrameType = ETraceFrameType::TraceFrameType_Count;
 };
@@ -43,6 +49,7 @@ public:
 		, bIncludeOldGpu2(InParams.bIncludeOldGpu2)
 		, bIncludeVerseSampling(InParams.bIncludeVerseSampling)
 		, CpuThreads(InParams.CpuThreads)
+		, CpuSamplingThreads(InParams.CpuSamplingThreads)
 		, FrameType(InParams.FrameType)
 		, ResultTable()
 	{
@@ -63,7 +70,8 @@ private:
 	bool bIncludeOldGpu1;
 	bool bIncludeOldGpu2;
 	bool bIncludeVerseSampling;
-	TSet<uint32> CpuThreads;
+	TSet<uint32> CpuThreads; // [Thread Id]
+	TSet<uint32> CpuSamplingThreads; // [System Thread Id]
 	ETraceFrameType FrameType;
 	TUniquePtr<TraceServices::ITable<TraceServices::FTimingProfilerAggregatedStats>> ResultTable;
 };
@@ -72,23 +80,55 @@ private:
 
 void FTimerAggregationWorker::DoWork(TSharedPtr<TraceServices::FCancellationToken> CancellationToken)
 {
-	if (Session.IsValid() && TraceServices::ReadTimingProfilerProvider(*Session.Get()))
+	if (!Session.IsValid())
+	{
+		return;
+	}
+
+	const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+	if (!TimingProfilerProvider)
+	{
+		return;
+	}
+
+	TraceServices::FCreateAggregationParams Params;
+	Params.IntervalStart = StartTime;
+	Params.IntervalEnd = EndTime;
+	Params.GpuQueueFilter = [this](uint32 QueueId) { return GpuQueues.Contains(QueueId); };
+	Params.bIncludeOldGpu1 = bIncludeOldGpu1;
+	Params.bIncludeOldGpu2 = bIncludeOldGpu2;
+	Params.bIncludeVerseSampling = bIncludeVerseSampling;
+	Params.CpuThreadFilter = [this](uint32 ThreadId) { return CpuThreads.Contains(ThreadId); };
+	Params.FrameType = FrameType;
+	Params.CancellationToken = CancellationToken;
+
+	bool bHasCpuSamplingTimelines = false;
+	if (CpuSamplingThreads.Num() > 0)
+	{
+		if (const TraceServices::IStackSamplesProvider* StackSamplesProvider = TraceServices::ReadStackSamplesProvider(*Session.Get()))
+		{
+			TraceServices::FProviderReadScopeLock _(*StackSamplesProvider);
+			for (uint32 SystemThreadId : CpuSamplingThreads)
+			{
+				const TraceServices::FStackSampleTimeline* Timeline = StackSamplesProvider->GetTimeline(SystemThreadId);
+				if (Timeline)
+				{
+					Params.CustomTimelines.Add(Timeline);
+					bHasCpuSamplingTimelines = true;
+				}
+			}
+			// Aggregation needs to execute under the read locks of both Session and StackSamplesProvider.
+			if (bHasCpuSamplingTimelines)
+			{
+				TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+				ResultTable.Reset(TimingProfilerProvider->CreateAggregation(Params));
+			}
+		}
+	}
+	if (!bHasCpuSamplingTimelines)
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
-
-		TraceServices::FCreateAggregationParams Params;
-		Params.IntervalStart = StartTime;
-		Params.IntervalEnd = EndTime;
-		Params.GpuQueueFilter = [this](uint32 QueueId) { return GpuQueues.Contains(QueueId); };
-		Params.bIncludeOldGpu1 = bIncludeOldGpu1;
-		Params.bIncludeOldGpu2 = bIncludeOldGpu2;
-		Params.bIncludeVerseSampling = bIncludeVerseSampling;
-		Params.CpuThreadFilter = [this](uint32 ThreadId) { return CpuThreads.Contains(ThreadId); };
-		Params.FrameType = FrameType;
-		Params.CancellationToken = CancellationToken;
-
-		ResultTable.Reset(TimingProfilerProvider.CreateAggregation(Params));
+		ResultTable.Reset(TimingProfilerProvider->CreateAggregation(Params));
 	}
 }
 
@@ -118,6 +158,7 @@ IStatsAggregationWorker* FTimerAggregator::CreateWorker(TSharedPtr<const TraceSe
 				Params.bIncludeOldGpu2 = ThreadTimingSharedState->IsOldGpu2TrackVisible();
 				Params.bIncludeVerseSampling = ThreadTimingSharedState->IsVerseSamplingTrackVisible();
 				ThreadTimingSharedState->GetVisibleCpuThreads(Params.CpuThreads);
+				ThreadTimingSharedState->GetVisibleCpuSamplingThreads(Params.CpuSamplingThreads);
 			}
 		}
 	}

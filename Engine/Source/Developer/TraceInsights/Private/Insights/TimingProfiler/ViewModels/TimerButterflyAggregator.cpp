@@ -3,7 +3,9 @@
 #include "TimerButterflyAggregator.h"
 
 // TraceServices
+#include "Common/ProviderLock.h"
 #include "TraceServices/Model/AnalysisSession.h"
+#include "TraceServices/Model/StackSamples.h"
 #include "TraceServices/Model/TimingProfiler.h"
 
 // TraceInsights
@@ -27,7 +29,8 @@ struct FTimerButterflyAggregationParams
 
 	bool bIncludeVerseSampling = false;
 
-	TSet<uint32> CpuThreads;
+	TSet<uint32> CpuThreads; // [Thread Id]
+	TSet<uint32> CpuSamplingThreads; // [System Thread Id]
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -46,6 +49,7 @@ public:
 		, bIncludeOldGpu2(InParams.bIncludeOldGpu2)
 		, bIncludeVerseSampling(InParams.bIncludeVerseSampling)
 		, CpuThreads(InParams.CpuThreads)
+		, CpuSamplingThreads(InParams.CpuSamplingThreads)
 		, ResultButterfly()
 	{
 	}
@@ -65,7 +69,8 @@ private:
 	bool bIncludeOldGpu1;
 	bool bIncludeOldGpu2;
 	bool bIncludeVerseSampling;
-	TSet<uint32> CpuThreads;
+	TSet<uint32> CpuThreads; // [Thread Id]
+	TSet<uint32> CpuSamplingThreads; // [System Thread Id]
 	TUniquePtr<TraceServices::ITimingProfilerButterfly> ResultButterfly;
 };
 
@@ -73,34 +78,72 @@ private:
 
 void FTimerButterflyAggregationWorker::DoWork(TSharedPtr<TraceServices::FCancellationToken> CancellationToken)
 {
-	if (Session.IsValid() && TraceServices::ReadTimingProfilerProvider(*Session.Get()))
+	if (!Session.IsValid())
+	{
+		return;
+	}
+
+	const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+	if (!TimingProfilerProvider)
+	{
+		return;
+	}
+
+	double SessionDuration = 0.0;
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		SessionDuration = Session->GetDurationSeconds();
+	}
+	const double AdjustedEndTime = FMath::Min(SessionDuration, EndTime);
+	if (StartTime <= AdjustedEndTime)
+	{
+		TraceServices::FCreateButterflyParams Params;
+		Params.IntervalStart = StartTime;
+		Params.IntervalEnd = AdjustedEndTime;
+		Params.GpuQueueFilter = [this](uint32 QueueId) { return GpuQueues.Contains(QueueId); };
+		Params.bIncludeOldGpu1 = bIncludeOldGpu1;
+		Params.bIncludeOldGpu2 = bIncludeOldGpu2;
+		Params.bIncludeVerseSampling = bIncludeVerseSampling;
+		Params.CpuThreadFilter = [this](uint32 ThreadId) { return CpuThreads.Contains(ThreadId); };
 
-		const double AdjustedEndTime = FMath::Min(Session->GetDurationSeconds(), EndTime);
-		if (StartTime <= AdjustedEndTime)
+		bool bHasCpuSamplingTimelines = false;
+		if (CpuSamplingThreads.Num() > 0)
 		{
-			TraceServices::FCreateButterflyParams Params;
-			Params.IntervalStart = StartTime;
-			Params.IntervalEnd = AdjustedEndTime;
-			Params.GpuQueueFilter = [this](uint32 QueueId) { return GpuQueues.Contains(QueueId); };
-			Params.bIncludeOldGpu1 = bIncludeOldGpu1;
-			Params.bIncludeOldGpu2 = bIncludeOldGpu2;
-			Params.bIncludeVerseSampling = bIncludeVerseSampling;
-			Params.CpuThreadFilter = [this](uint32 ThreadId) { return CpuThreads.Contains(ThreadId); };
-
-			ResultButterfly.Reset(TimingProfilerProvider.CreateButterfly(Params));
+			if (const TraceServices::IStackSamplesProvider* StackSamplesProvider = TraceServices::ReadStackSamplesProvider(*Session.Get()))
+			{
+				TraceServices::FProviderReadScopeLock _(*StackSamplesProvider);
+				for (uint32 SystemThreadId : CpuSamplingThreads)
+				{
+					const TraceServices::FStackSampleTimeline* Timeline = StackSamplesProvider->GetTimeline(SystemThreadId);
+					if (Timeline)
+					{
+						Params.CustomTimelines.Add(Timeline);
+						bHasCpuSamplingTimelines = true;
+					}
+				}
+				// Aggregation needs to execute under the read locks of both Session and StackSamplesProvider.
+				if (bHasCpuSamplingTimelines)
+				{
+					TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+					ResultButterfly.Reset(TimingProfilerProvider->CreateButterfly(Params));
+				}
+			}
 		}
-		else
+		if (!bHasCpuSamplingTimelines)
 		{
-			// Generate empty results (invalid time range selection).
-			TraceServices::FCreateButterflyParams Params;
-			Params.IntervalStart = 0.0;
-			Params.IntervalEnd = -1.0;
-
-			ResultButterfly.Reset(TimingProfilerProvider.CreateButterfly(Params));
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+			ResultButterfly.Reset(TimingProfilerProvider->CreateButterfly(Params));
 		}
+	}
+	else
+	{
+		// Generate empty results (invalid time range selection).
+		TraceServices::FCreateButterflyParams Params;
+		Params.IntervalStart = 0.0;
+		Params.IntervalEnd = -1.0;
+
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+		ResultButterfly.Reset(TimingProfilerProvider->CreateButterfly(Params));
 	}
 }
 
@@ -129,6 +172,7 @@ IStatsAggregationWorker* FTimerButterflyAggregator::CreateWorker(TSharedPtr<cons
 				Params.bIncludeOldGpu2 = ThreadTimingSharedState->IsOldGpu2TrackVisible();
 				Params.bIncludeVerseSampling = ThreadTimingSharedState->IsVerseSamplingTrackVisible();
 				ThreadTimingSharedState->GetVisibleCpuThreads(Params.CpuThreads);
+				ThreadTimingSharedState->GetVisibleCpuSamplingThreads(Params.CpuSamplingThreads);
 			}
 		}
 	}
