@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LearningAgentsImitationTrainerEditor.h"
+#include "LearningExternalTrainer.h"
 #include "LearningLog.h"
 #include "Containers/Ticker.h"
 
@@ -59,6 +60,13 @@ void ALearningAgentsImitationTrainerEditor::StopTraining()
 
 	UE_LOG(LogLearning, Display, TEXT("%s: Ending training..."), *GetName());
 	LearningAgentsImitationTrainer->EndTraining();
+}
+
+FLearningAgentsCommunicator ALearningAgentsImitationTrainerEditor::MakeFileCommunicator(FDirectoryPath EditorIntermediateRelativePath)
+{
+	FLearningAgentsCommunicator Communicator;
+	Communicator.Trainer = MakeShared<UE::Learning::FFileTrainer>(UE::Learning::Trainer::GetIntermediatePath(EditorIntermediateRelativePath.Path));
+	return Communicator;
 }
 
 bool ALearningAgentsImitationTrainerEditor::IsTraining() const

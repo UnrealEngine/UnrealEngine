@@ -33,6 +33,7 @@ public:
 	/** Time in seconds to wait for the training process before timing out. */
 	UPROPERTY(EditAnywhere, Category = "LearningAgents", meta = (ClampMin = "0.0", UIMin = "0.0"))
 	float TrainerCommunicationTimeout = 10.0f;
+
 };
 
 /** The configurable settings for the training process. */
@@ -93,6 +94,12 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, Category = "LearningAgents", meta = (ClampMin = "0.0", UIMin = "0.0"))
 	float ActionEntropyWeight = 0.0f;
+
+	/**
+	 * A multiplicative scaling factor that controls the observation noise that increases the perturbations added to observations.
+	 */
+	UPROPERTY(EditAnywhere, Category = "LearningAgents", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	float ObservationNoiseScale = 0.0f;
 
 	/** The seed used for any random sampling the trainer will perform, e.g. for weight initialization. */
 	UPROPERTY(EditAnywhere, Category = "LearningAgents", meta = (ClampMin = "0", UIMin = "0"))

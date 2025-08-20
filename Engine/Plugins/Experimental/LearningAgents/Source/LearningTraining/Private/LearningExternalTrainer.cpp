@@ -6,6 +6,7 @@
 #include "LearningNeuralNetwork.h"
 #include "LearningSharedMemoryTraining.h"
 #include "LearningSocketTraining.h"
+#include "LearningProgress.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 
@@ -1048,4 +1049,156 @@ namespace UE::Learning
 			Timeout,
 			LogSettings);
 	}
+
+	FFileTrainer::FFileTrainer(const FString& InIntermediatePath)
+	{
+		IntermediatePath = InIntermediatePath;
+		FileSaveDirectory = IntermediatePath / TEXT("TrainingMaterials") / FDateTime::Now().ToString(TEXT("%Y%m%d%H%M%S"));
+	}
+
+	FFileTrainer::~FFileTrainer(){}
+
+	ETrainerResponse FFileTrainer::SendConfigs(
+		const TSharedRef<FJsonObject>& DataConfigObject,
+		const TSharedRef<FJsonObject>& TrainerConfigObject,
+		const ELogSetting LogSettings)
+	{
+		IFileManager& FileManager = IFileManager::Get();
+
+		// Add intermediate path as a temp directory for the artifacts logging on python side
+		TrainerConfigObject->SetStringField(TEXT("TempDirectory"), *FileManager.ConvertToAbsolutePathForExternalAppForRead(*IntermediatePath));
+
+		FString DataConfigString;
+		TSharedRef<TJsonWriter<>> DataJsonWriter = TJsonWriterFactory<>::Create(&DataConfigString, 0);
+		FJsonSerializer::Serialize(DataConfigObject, DataJsonWriter, true);
+		FFileHelper::SaveStringToFile(DataConfigString, *(FileSaveDirectory / "data-config.json"));
+
+		FString TrainerConfigString;
+		TSharedRef<TJsonWriter<>> TrainerJsonWriter = TJsonWriterFactory<>::Create(&TrainerConfigString, 0);
+		FJsonSerializer::Serialize(TrainerConfigObject, TrainerJsonWriter, true);
+		FFileHelper::SaveStringToFile(TrainerConfigString, *(FileSaveDirectory / "trainer-config.json"));
+
+		UE_LOG(LogLearning, Display, TEXT("FileTrainer: wrote config files to %s."), *IntermediatePath);
+
+		return ETrainerResponse::Success;
+	}
+
+	int32 FFileTrainer::AddNetwork(const ULearningNeuralNetworkData& Network)
+	{
+		const int32 Id = NetworksCount;
+		NetworksCount++;
+		return Id;
+	}
+
+	ETrainerResponse FFileTrainer::SendNetwork(
+		const int32 NetworkId,
+		const ULearningNeuralNetworkData& Network,
+		FRWLock* NetworkLock,
+		const ELogSetting LogSettings)
+	{
+		if (!ensureMsgf(NetworksCount > NetworkId, TEXT("Network %d has not been added. Call AddNetwork prior to SendNetwork."), NetworkId))
+		{
+			return ETrainerResponse::Unexpected;
+		}
+
+		IPlatformFile& FileManager = FPlatformFileManager::Get().GetPlatformFile();
+		const FString NetworksDir = FileSaveDirectory / TEXT("Networks");
+		FileManager.CreateDirectoryTree(*NetworksDir);
+
+		const int32 ByteNum = Network.GetSnapshotByteNum();
+		TLearningArray<1, uint8> Snapshot;
+		Snapshot.SetNumUninitialized({ ByteNum });
+
+		FScopeNullableReadLock ScopeLock(NetworkLock);
+		Network.SaveToSnapshot(MakeArrayView(Snapshot.GetData(), Snapshot.Num()));
+
+		const FString Base = FString::Printf(TEXT("network_%d"), NetworkId);
+		const FString BinPath = NetworksDir / (Base + TEXT(".bin"));
+		const FString TmpPath = BinPath + TEXT(".tmp");
+
+		TUniquePtr<FArchive> FileWriter(IFileManager::Get().CreateFileWriter(*TmpPath));
+		if (!FileWriter) 
+		{
+			return ETrainerResponse::Unexpected; 
+		}
+
+		FileWriter->Serialize(Snapshot.GetData(), Snapshot.Num());
+		FileWriter->Close();
+
+		if (!FileManager.MoveFile(*BinPath, *TmpPath))
+		{
+			FileManager.DeleteFile(*TmpPath);
+			return ETrainerResponse::Unexpected;
+		}
+
+		if (LogSettings != ELogSetting::Silent)
+		{
+			UE_LOG(LogLearning, Display, TEXT("FileTrainer: saved network %d snapshot to %s"), NetworkId, *BinPath);
+		}
+
+		return ETrainerResponse::Success;
+	}
+
+	int32 FFileTrainer::AddReplayBuffer(const FReplayBuffer& ReplayBuffer)
+	{
+		const int32 Id = ReplayBufferCount++;
+		return Id;
+	}
+
+	ETrainerResponse FFileTrainer::SendReplayBuffer(const int32 ReplayBufferId, const FReplayBuffer& ReplayBuffer, const ELogSetting LogSettings)
+	{
+		if (ReplayBufferId < 0)
+		{
+			return ETrainerResponse::Unexpected;
+		}
+
+		IPlatformFile& FileManager = FPlatformFileManager::Get().GetPlatformFile();
+		FileManager.CreateDirectoryTree(*FileSaveDirectory);
+
+		const FString BinPath = FileSaveDirectory / TEXT("ReplayBuffers") / FString::Printf(TEXT("replaybuffer_%d.bin"), ReplayBufferId);
+		const FString TempPath = BinPath + TEXT(".tmp");
+
+		TUniquePtr<FArchive> FileWriter(IFileManager::Get().CreateFileWriter(*TempPath));
+		if (!FileWriter)
+		{
+			return ETrainerResponse::Unexpected;
+		}
+
+		FileWriter->Serialize((void*)&ReplayBufferId, sizeof(int32));
+
+		const int32 EpisodeNum = ReplayBuffer.GetEpisodeNum();
+		FileWriter->Serialize((void*)&EpisodeNum, sizeof(int32));
+
+		const int32 StepNum = ReplayBuffer.GetStepNum();
+		FileWriter->Serialize((void*)&StepNum, sizeof(int32));
+
+		FileWriter->Serialize((void*)ReplayBuffer.GetEpisodeStarts().GetData(), sizeof(int32) * ReplayBuffer.GetEpisodeStarts().Num());
+		FileWriter->Serialize((void*)ReplayBuffer.GetEpisodeLengths().GetData(), sizeof(int32) * ReplayBuffer.GetEpisodeLengths().Num());
+	
+		for (int32 Index = 0; Index < ReplayBuffer.GetObservationsNum(); Index++)
+		{
+			FileWriter->Serialize((void*)ReplayBuffer.GetObservations(Index).GetData(), ReplayBuffer.GetObservations(Index).Num() * sizeof(float));
+		}
+
+		for (int32 Index = 0; Index < ReplayBuffer.GetActionsNum(); Index++)
+		{
+			FileWriter->Serialize((void*)ReplayBuffer.GetActions(Index).GetData(), ReplayBuffer.GetActions(Index).Num() * sizeof(float));
+		}
+
+		FileWriter->Close();
+
+		if (!FileManager.MoveFile(*BinPath, *TempPath))
+		{
+			FileManager.DeleteFile(*TempPath);
+			return ETrainerResponse::Unexpected;
+		}
+
+		if (LogSettings != ELogSetting::Silent)
+		{
+			UE_LOG(LogLearning, Display, TEXT("FileTrainer: wrote replay buffer (%d eps, %d steps) to %s"), ReplayBuffer.GetEpisodeNum(), ReplayBuffer.GetStepNum(), *BinPath);
+		}
+
+		return ETrainerResponse::Success;
+	}
 }
+

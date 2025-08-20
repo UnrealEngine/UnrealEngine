@@ -10,6 +10,7 @@
 #include "Misc/Guid.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
+#include "UObject/ObjectPtr.h"  
 
 #define UE_API LEARNINGTRAINING_API
 
@@ -474,6 +475,68 @@ namespace UE::Learning
 		FSocket* Socket = nullptr;
 
 		int32 NetworksVersion = -1;
+	};
+	
+	struct FFileTrainer : public IExternalTrainer
+	{
+		/**
+		* Creates a new trainer that dumps training materials to file.
+		*
+		* @param InIntermediatePath				The Intermediate Path - for writing temporary files.
+		*/
+		UE_API FFileTrainer(const FString& InIntermediatePath = FString());
+
+		UE_API ~FFileTrainer();
+
+		UE_API virtual bool IsValid() override final { return true; }
+
+		UE_API virtual void Terminate() override final {}
+
+		UE_API virtual ETrainerResponse SendStop() override final { return ETrainerResponse::Success; }
+
+		UE_API virtual ETrainerResponse Wait() override final { return ETrainerResponse::Success; }
+
+		UE_API virtual bool HasNetworkOrCompleted() override final { return true; }
+
+		UE_API virtual ETrainerResponse SendConfigs(
+			const TSharedRef<FJsonObject>& DataConfigObject,
+			const TSharedRef<FJsonObject>& TrainerConfigObject,
+			const ELogSetting LogSettings = Trainer::DefaultLogSettings) override final;
+
+		UE_API virtual int32 AddNetwork(const ULearningNeuralNetworkData& Network) override final;
+
+		UE_API virtual ETrainerResponse ReceiveNetwork(
+			const int32 NetworkId,
+			ULearningNeuralNetworkData& OutNetwork,
+			FRWLock* NetworkLock = nullptr,
+			const ELogSetting LogSettings = Trainer::DefaultLogSettings) override final { return ETrainerResponse::Completed; }
+
+		UE_API virtual TArray<ETrainerResponse> ReceiveNetworks(
+			const TArray<int32>& NetworkIds,
+			TArray<TObjectPtr<ULearningNeuralNetworkData>> Networks,
+			TArray<FRWLock*> NetworkLocks = TArray<FRWLock*>(),
+			const ELogSetting LogSettings = Trainer::DefaultLogSettings) override final { return TArray<ETrainerResponse>(); }
+
+		UE_API virtual ETrainerResponse SendNetwork(
+			const int32 NetworkId,
+			const ULearningNeuralNetworkData& Network,
+			FRWLock* NetworkLock = nullptr,
+			const ELogSetting LogSettings = Trainer::DefaultLogSettings) override final;
+
+		UE_API virtual int32 AddReplayBuffer(const FReplayBuffer& ReplayBuffer) override final;
+
+		UE_API virtual ETrainerResponse SendReplayBuffer(
+			const int32 ReplayBufferId,
+			const FReplayBuffer& ReplayBuffer,
+			const ELogSetting LogSettings = Trainer::DefaultLogSettings) override final;
+
+	private:
+		FString IntermediatePath;
+		FString FileSaveDirectory;
+		int32 ReplayBufferCount = 0;
+		int32 NetworksCount = 0;
+
+		TArray<TSharedMemoryArrayView<1, uint8>> NeuralNetworkSharedMemoryArrayViews;
 	};
 }
 

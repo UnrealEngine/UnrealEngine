@@ -53,12 +53,8 @@ TSharedRef<FJsonObject> FLearningAgentsPPOTrainingSettings::AsJsonConfig() const
 	ConfigObject->SetNumberField(TEXT("TrimEpisodeEndStepNum"), NumberOfStepsToTrimAtEndOfEpisode);
 	ConfigObject->SetNumberField(TEXT("Seed"), RandomSeed);
 	ConfigObject->SetNumberField(TEXT("DiscountFactor"), DiscountFactor);
-	ConfigObject->SetStringField(TEXT("Device"), UE::Learning::Trainer::GetDeviceString(UE::Learning::Agents::GetTrainingDevice(Device)));
-	ConfigObject->SetBoolField(TEXT("UseTensorBoard"), bUseTensorboard);
 	ConfigObject->SetBoolField(TEXT("SaveSnapshots"), bSaveSnapshots);
 	ConfigObject->SetNumberField(TEXT("IterationsPerSnapshot"), IterationsPerSnapshot);
-	ConfigObject->SetBoolField(TEXT("UseMLflow"), bUseMLflow);
-	ConfigObject->SetStringField(TEXT("MLflowTrackingUri"), MLflowTrackingUri);
 
 	return ConfigObject;
 }
@@ -459,6 +455,12 @@ TSharedRef<FJsonObject> ULearningAgentsPPOTrainer::CreateTrainerConfig(const FLe
 
 	// Add PPO-specific Config Entries
 	ConfigObject->SetObjectField(TEXT("PPOSettings"), TrainingSettings.AsJsonConfig());
+
+	// Add Training Workflow Config Entries
+	ConfigObject->SetStringField(TEXT("Device"), UE::Learning::Trainer::GetDeviceString(UE::Learning::Agents::GetTrainingDevice(TrainingSettings.Device)));
+	ConfigObject->SetBoolField(TEXT("UseTensorBoard"), TrainingSettings.bUseTensorboard);
+	ConfigObject->SetBoolField(TEXT("UseMLflow"), TrainingSettings.bUseMLflow);
+	ConfigObject->SetStringField(TEXT("MLflowTrackingUri"), TrainingSettings.MLflowTrackingUri);
 
 	return ConfigObject;
 }

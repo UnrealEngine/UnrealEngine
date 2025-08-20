@@ -5,8 +5,8 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "LearningAgentsManager.h"
+#include "LearningAgentsCommunicator.h"
 #include "LearningAgentsImitationTrainer.h"
-
 #include "LearningAgentsImitationTrainerEditor.generated.h"
 
 #define UE_API LEARNINGAGENTSTRAININGEDITOR_API
@@ -31,6 +31,10 @@ public:
 	/** Stop training. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
 	UE_API void StopTraining();
+
+	/** Make File communicator to file training materials for external training. */
+	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
+	UE_API FLearningAgentsCommunicator MakeFileCommunicator(FDirectoryPath EditorIntermediateRelativePath);
 
 	UE_API bool IsTraining() const;
 
