@@ -900,8 +900,11 @@ static FString GetCookedPlatformName()
 	FString PlatformName;
 	if (IsRunningHybridCookedEditor())
 	{
-		bool bIsServer = UE_SERVER || FParse::Param(FCommandLine::Get(), TEXT("server"));
-		const TCHAR* Key = bIsServer ? TEXT("RuntimeServerPlatform") : TEXT("RuntimeTargetPlatform");
+#if UE_SERVER
+		const TCHAR* Key = TEXT("RuntimeServerPlatform");
+#else
+		const TCHAR* Key = FParse::Param(FCommandLine::Get(), TEXT("server")) ? TEXT("RuntimeServerPlatform") : TEXT("RuntimeTargetPlatform");
+#endif
 
 		// manually look in DefaultEngine.ini, or BaseEngine.ini, for the name of the platform to use to find the ue.projectstore file
 		FConfigFile Default;
