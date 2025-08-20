@@ -1,9 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AvaTransitionTreeEditorData.h"
+#include "AvaTransitionDefaultLayerTags.h"
 
 UAvaTransitionTreeEditorData::UAvaTransitionTreeEditorData()
 {
+	const UE::AvaTransition::FDefaultTags& DefaultTags = UE::AvaTransition::FDefaultTags::Get();
+	TransitionLayer = DefaultTags.DefaultLayer.MakeTagHandle();
+
 	FStateTreeEditorColor DefaultColor;
 	DefaultColor.ColorRef = FStateTreeEditorColorRef(UE::AvaTransitionEditor::ColorId_Default);
 	DefaultColor.Color = FLinearColor(0, 0.15, 0.2);
