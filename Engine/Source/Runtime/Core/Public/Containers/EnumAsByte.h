@@ -50,7 +50,7 @@ public:
 	}
 
 	/**
-	 * Constructor, initialize to the int32 value.
+	 * Constructor, initialize to the uint8 value.
 	 *
 	 * @param InValue value to construct with.
 	 */
