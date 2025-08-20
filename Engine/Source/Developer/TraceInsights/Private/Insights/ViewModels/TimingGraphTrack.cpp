@@ -508,11 +508,11 @@ void FTimingGraphTrack::UpdateTimerSeries(FTimingGraphSeries& Series, const FTim
 
 				int32 NumOfCachedEvents = Series.CachedEvents.Num();
 
-				if (Events.Num())
+				if (Events.Num() > 0)
 				{
 					for (auto& Array : Events)
 					{
-						if (Array.Num())
+						if (Array.Num() > 0)
 						{
 							for (auto& Event : Array)
 							{
