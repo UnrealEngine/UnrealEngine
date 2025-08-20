@@ -368,6 +368,9 @@ void UTestReplicatedIrisObjectWithObjectReference::GetLifetimeReplicatedProps( T
 	DOREPLIFETIME(ThisClass, RawObjectPtrRef);
 	DOREPLIFETIME(ThisClass, WeakObjectPtrObjectRef);
 	DOREPLIFETIME(ThisClass, SoftObjectPtrRef);
+	DOREPLIFETIME(ThisClass, TypedRawObjectPtrRef);
+	DOREPLIFETIME(ThisClass, TypedWeakObjectPtrObjectRef);
+	DOREPLIFETIME(ThisClass, TypedSoftObjectPtrRef);
 }
 
 UTestReplicatedIrisObjectWithObjectReference::UTestReplicatedIrisObjectWithObjectReference()

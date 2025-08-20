@@ -386,6 +386,15 @@ public:
 	UPROPERTY(Transient, Replicated)
 	TSoftObjectPtr<UObject> SoftObjectPtrRef;
 
+	UPROPERTY(Transient, Replicated)
+	TObjectPtr<UTestReplicatedIrisObjectWithObjectReference> TypedRawObjectPtrRef;
+
+	UPROPERTY(Transient, Replicated)
+	TWeakObjectPtr<UTestReplicatedIrisObjectWithObjectReference> TypedWeakObjectPtrObjectRef;
+
+	UPROPERTY(Transient, Replicated)
+	TSoftObjectPtr<UTestReplicatedIrisObjectWithObjectReference> TypedSoftObjectPtrRef;
+
 public:
 	// Network data only for test
 	TArray<UE::Net::FReplicationFragment*> ReplicationFragments;

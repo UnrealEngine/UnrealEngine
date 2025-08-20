@@ -17,27 +17,27 @@ USTRUCT()
 struct FObjectNetSerializerConfig : public FNetSerializerConfig
 {
 	GENERATED_BODY()
-};
-
-USTRUCT()
-struct FObjectPtrNetSerializerConfig : public FNetSerializerConfig
-{
-	GENERATED_BODY()
-};
-
-USTRUCT()
-struct FWeakObjectNetSerializerConfig : public FNetSerializerConfig
-{
-	GENERATED_BODY()
-};
-
-USTRUCT()
-struct FScriptInterfaceNetSerializerConfig : public FNetSerializerConfig
-{
-	GENERATED_BODY()
 
 	UPROPERTY()
-	TObjectPtr<UClass> InterfaceClass = nullptr;
+	TObjectPtr<UClass> PropertyClass = nullptr;
+};
+
+USTRUCT()
+struct FObjectPtrNetSerializerConfig : public FObjectNetSerializerConfig
+{
+	GENERATED_BODY()
+};
+
+USTRUCT()
+struct FWeakObjectNetSerializerConfig : public FObjectNetSerializerConfig
+{
+	GENERATED_BODY()
+};
+
+USTRUCT()
+struct FScriptInterfaceNetSerializerConfig : public FObjectNetSerializerConfig
+{
+	GENERATED_BODY()
 };
 
 namespace UE::Net

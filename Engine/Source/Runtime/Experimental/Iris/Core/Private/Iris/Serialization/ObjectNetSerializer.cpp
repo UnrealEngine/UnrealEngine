@@ -132,6 +132,7 @@ protected:
 	// Raw pointer getters/setters
 	static UObject* GetRawPtrValue(UObject* Value) { return Value; }
 	static TObjectPtr<UObject> GetObjectPtrValue(UObject* Value) { return Value; }
+	static UObject* GetValidatedRawPtrValue(UObject* Value, const UClass* PropertyClass);
 
 	static void SetRawPtrValue(UObject*& Dst, UObject* Value) { Dst = Value; }
 
@@ -341,13 +342,14 @@ void FObjectNetSerializerBase<T>::Quantize(FNetSerializationContext& Context, co
 template<typename T>
 void FObjectNetSerializerBase<T>::Dequantize(FNetSerializationContext& Context, const FNetDequantizeArgs& Args)
 {
+	const FObjectNetSerializerConfig& Config = *static_cast<const FObjectNetSerializerConfig*>(Args.NetSerializerConfig);
 	const QuantizedType& Source = *reinterpret_cast<const QuantizedType*>(Args.Source);
 	T& Target = *reinterpret_cast<T*>(Args.Target);
-	
+
 	if (Source.IsNetReference())
 	{
 		UObject* DequantizedObject = ResolveObjectReference(Context, Source.NetReference);
-		SetRawPtrValue(Target, DequantizedObject);
+		SetRawPtrValue(Target, GetValidatedRawPtrValue(DequantizedObject, Config.PropertyClass));
 		return;
 	}
 
@@ -419,6 +421,20 @@ void FObjectNetSerializerBase<T>::FreeDynamicState(FNetSerializationContext& Con
 }
 
 template<typename T>
+UObject* FObjectNetSerializerBase<T>::GetValidatedRawPtrValue(UObject* Value, const UClass* PropertyClass)
+{
+	if (PropertyClass && Value && !Value->IsA(PropertyClass))
+	{
+		UE_LOG(LogIris, Warning, TEXT("Forged object: got %s, expecting %s"), *Value->GetFullName(), *PropertyClass->GetFullName());
+		return nullptr;
+	}
+	else
+	{
+		return Value;
+	}
+}
+
+template<typename T>
 UObject* FObjectNetSerializerBase<T>::ResolveObjectReference(FNetSerializationContext& Context, const FNetObjectReference& NetObjectReference)
 {
 	const FInternalNetSerializationContext* InternalContext = Context.GetInternalContext();
@@ -481,7 +497,8 @@ void FScriptInterfaceNetSerializer::Dequantize(FNetSerializationContext& Context
 	if (Object != nullptr)
 	{
 		const FScriptInterfaceNetSerializerConfig& Config = *static_cast<const FScriptInterfaceNetSerializerConfig*>(Args.NetSerializerConfig);
-		void* Interface = Object->GetInterfaceAddress(Config.InterfaceClass);
+		UClass* ConfigInterfaceClass = Config.PropertyClass;
+		void* Interface = Object->GetInterfaceAddress(ConfigInterfaceClass);
 
 		Target.SetObject(Object);
 		Target.SetInterface(Interface);
@@ -498,9 +515,10 @@ bool FScriptInterfaceNetSerializer::Validate(FNetSerializationContext& Context, 
 	const SourceType& Value = *reinterpret_cast<const SourceType*>(Args.Source);
 	if (UObject* Object = Value.GetObject())
 	{
-		void* Interface = Value.GetInterface();
+		void* Interface = Value.GetInterface();		
 		const FScriptInterfaceNetSerializerConfig& Config = *static_cast<const FScriptInterfaceNetSerializerConfig*>(Args.NetSerializerConfig);
-		if (Interface != Object->GetInterfaceAddress(Config.InterfaceClass))
+		UClass* ConfigInterfaceClass = Config.PropertyClass;
+		if (Interface != Object->GetInterfaceAddress(ConfigInterfaceClass))
 		{
 			return false;
 		}

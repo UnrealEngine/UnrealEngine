@@ -220,4 +220,45 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestGarbageObject
 	Server->UpdateAndSend({Client});
 }
 
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTypedObjectReference)
+{
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Object on which we conduct the test
+	UTestReplicatedIrisObjectWithObjectReference* ServerObject = Server->CreateObject<UTestReplicatedIrisObjectWithObjectReference>();
+
+	// Spawn different types of objects on server
+	UTestReplicatedIrisObjectWithObjectReference* ReplicatedIrisObjectWithObjectReference = Server->CreateObject<UTestReplicatedIrisObjectWithObjectReference>();
+	UTestReplicatedIrisObject* ReplicatedIrisObject = Server->CreateObject<UTestReplicatedIrisObject>();
+
+	// Untyped should always work
+	ServerObject->RawObjectPtrRef = ReplicatedIrisObject;
+	ServerObject->WeakObjectPtrObjectRef = ReplicatedIrisObject;
+	ServerObject->SoftObjectPtrRef = ReplicatedIrisObject;
+
+	// HACK: to set invalid types.
+ 	// We expect this to serialize as an invalid object reference
+	*(TObjectPtr<UTestReplicatedIrisObject>*)(&ServerObject->TypedRawObjectPtrRef) = ReplicatedIrisObject;
+	*(TWeakObjectPtr<UTestReplicatedIrisObject>*)(&ServerObject->TypedWeakObjectPtrObjectRef) = ReplicatedIrisObject;
+	*(TSoftObjectPtr<UTestReplicatedIrisObject>*)(&ServerObject->TypedSoftObjectPtrRef) = ReplicatedIrisObject;
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	UTestReplicatedIrisObjectWithObjectReference* ClientObject = Client->GetObjectAs<UTestReplicatedIrisObjectWithObjectReference>(ServerObject->NetRefHandle);
+	UE_NET_ASSERT_NE(ClientObject, nullptr);
+
+	// We expect these to be resolvable
+	UE_NET_ASSERT_NE(ClientObject->RawObjectPtrRef.Get(), nullptr);
+	UE_NET_ASSERT_NE(ClientObject->WeakObjectPtrObjectRef.Get(), nullptr);
+	UE_NET_ASSERT_NE(ClientObject->SoftObjectPtrRef.Get(), nullptr);
+
+	// We expect these to be invalid
+	UE_NET_ASSERT_EQ(ClientObject->TypedRawObjectPtrRef.Get(), nullptr);
+	UE_NET_ASSERT_EQ(ClientObject->TypedWeakObjectPtrObjectRef.Get(), nullptr);
+	UE_NET_ASSERT_EQ(ClientObject->TypedSoftObjectPtrRef.Get(), nullptr);
+}
+
+
 }
