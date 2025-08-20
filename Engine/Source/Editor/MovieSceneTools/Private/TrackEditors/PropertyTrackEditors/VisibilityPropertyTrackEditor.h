@@ -35,16 +35,8 @@ public:
 
 	/** Constructor. */
 	FVisibilityPropertyTrackEditor(TSharedRef<ISequencer> InSequencer)
-		: FPropertyTrackEditor(InSequencer, GetAnimatedPropertyTypes())
+		: FPropertyTrackEditor(InSequencer)
 	{ }
-
-	/**
-	 * Retrieve a list of all property types that this track editor animates
-	 */
-	static TArray<FAnimatedPropertyKey, TInlineAllocator<1>> GetAnimatedPropertyTypes()
-	{
-		return TArray<FAnimatedPropertyKey, TInlineAllocator<1>>({ FAnimatedPropertyKey::FromPropertyTypeName(NAME_BoolProperty) });
-	}
 
 	/**
 	 * Creates an instance of this class.  Called by a sequencer 

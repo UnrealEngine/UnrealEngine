@@ -12,6 +12,7 @@
 #include "Tracks/MovieSceneVectorTrack.h"
 #include "Tracks/MovieSceneTransformTrack.h"
 #include "Tracks/MovieSceneEulerTransformTrack.h"
+#include "Tracks/MovieSceneBoolTrack.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "EntitySystem/MovieSceneEntityManager.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
@@ -599,6 +600,7 @@ FMovieSceneTracksComponentTypes::FMovieSceneTracksComponentTypes()
 	BuiltInComponents->PropertyRegistry.DefineProperty(Bool, TEXT("Apply bool Properties"))
 	.AddSoleChannel(BuiltInComponents->BoolResult)
 	.SetBlenderSystem<UMovieScenePiecewiseBoolBlenderSystem>()
+	.SetDefaultTrackType(UMovieSceneBoolTrack::StaticClass())
 	.SetCustomAccessors(&Accessors.Bool)
 	.Commit(FBoolHandler());
 
