@@ -25,6 +25,7 @@ static UTimecodeRegressionProvider* CreateTimecodeEstimator(
 	
 	// How many frames do we need to sample?
 	// E.g. if FrameRate is 60 FPS of 60 frames, then Numerator = 60 meaning 60 / 1 = 60. We want
+	InRegressionFramesInSeconds = FMath::Clamp(InRegressionFramesInSeconds, 0.0166, 60);
 	TimecodeRegression->NumSampledFrames = InRecordFrameRate.Denominator == 0
 		? 1 : InRegressionFramesInSeconds * InRecordFrameRate.Numerator / InRecordFrameRate.Denominator;
 	

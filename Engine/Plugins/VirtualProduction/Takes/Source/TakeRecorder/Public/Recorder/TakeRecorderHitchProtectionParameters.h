@@ -30,7 +30,7 @@ struct FTakeRecorderHitchProtectionParameters
 	 * phyiscal time will have moved by a certain amount but the world's simulation time will have remained the same (as simulation time advances only
 	 * when the engine ticks). Then, frame n+1 uses the world's simulation time to perform linear regression on what the frame's timecode should be.
 	 */
-	UPROPERTY(Config, AdvancedDisplay, EditAnywhere, Category = "Take Recorder", meta = (EditCondition = "bEnableHitchProtection", EditConditionHides))
+	UPROPERTY(Config, AdvancedDisplay, EditAnywhere, Category = "Take Recorder", meta = (EditCondition = "bEnableHitchProtection", EditConditionHides, ClampMin = 0.01666, ClampMax = 10))
 	float RegressionBufferSizeInSeconds = 1.f;
 
 	/** The custom engine timestep class to use. Allows you to customize the behavior. */
