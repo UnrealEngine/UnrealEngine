@@ -2441,7 +2441,7 @@ class FInterpreter
 			}
 
 			// TODO: Native functions should require this shape (and by proxy the UClass) to be concrete before being called.
-			UStruct* Struct = Class.GetOrCreateNativeType(Context);
+			UStruct* Struct = Class.GetOrCreateNativeType(Context, false);
 			VShape* Shape = Class.BindNativeClass(Context, Op.bImported);
 			if (UVerseClass* VerseClass = Cast<UVerseClass>(Struct))
 			{
@@ -2667,7 +2667,7 @@ class FInterpreter
 		}
 
 		return Context.PushNativeFrame(GetFailureContext(), CurrentTask, CurrentAwaitPC, IncomingEffectToken, nullptr, State.PC, State.Frame, [&]() -> FOpResult {
-			UStruct* Struct = Class.GetOrCreateNativeType(Context);
+			UStruct* Struct = Class.GetOrCreateNativeType(Context, false);
 			if (UVerseClass* VerseClass = Cast<UVerseClass>(Struct))
 			{
 				REQUIRE_CONCRETE(VerseClass->Shape.Get(Context));
@@ -2791,7 +2791,7 @@ class FInterpreter
 			{
 				UStruct* Struct = Context.PushNativeFrame(
 					GetFailureContext(), CurrentTask, CurrentAwaitPC, IncomingEffectToken, nullptr, State.PC, State.Frame,
-					[&] { return Class.GetOrCreateNativeType(Context); });
+					[&] { return Class.GetOrCreateNativeType(Context, false); });
 				if (UVerseClass* VerseClass = Cast<UVerseClass>(Struct))
 				{
 					REQUIRE_CONCRETE(VerseClass->Shape.Get(Context));
