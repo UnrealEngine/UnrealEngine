@@ -73,6 +73,7 @@ namespace UE::Editor::DataStorage
 				FMassFragmentBitSet FragmentsToRemove, FMassTagBitSet TagsToRemove);
 	
 			void ProcessCommands();
+			void ClearCommands();
 	
 		private:
 			struct FAddColumnCommand

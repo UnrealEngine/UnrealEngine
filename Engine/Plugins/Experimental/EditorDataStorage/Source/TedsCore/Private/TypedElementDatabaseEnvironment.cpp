@@ -19,6 +19,11 @@ namespace UE::Editor::DataStorage
 		DynamicColumnGenerator.SetQueryStore(Queries);
 	}
 
+	FEnvironment::~FEnvironment()
+	{
+		DirectDeferredCommands.ClearCommands();
+	}
+
 	Legacy::FCommandBuffer& FEnvironment::GetDirectDeferredCommands()
 	{
 		return DirectDeferredCommands;

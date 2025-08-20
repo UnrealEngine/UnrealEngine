@@ -23,6 +23,8 @@ namespace UE::Editor::DataStorage
 		FEnvironment(UEditorDataStorage& InDataStorage,
 			FMassEntityManager& InMassEntityManager, FMassProcessingPhaseManager& InMassPhaseManager);
 
+		~FEnvironment();
+
 		Legacy::FCommandBuffer& GetDirectDeferredCommands();
 		const Legacy::FCommandBuffer& GetDirectDeferredCommands() const;
 

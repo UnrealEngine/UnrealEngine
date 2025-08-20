@@ -346,6 +346,12 @@ namespace UE::Editor::DataStorage::Legacy
 		Commands.Reset();
 	}
 
+	void FCommandBuffer::ClearCommands()
+	{
+		PendingColumns.Reset();
+		Commands.Reset();
+	}
+
 	// 
 	// misc
 	//
