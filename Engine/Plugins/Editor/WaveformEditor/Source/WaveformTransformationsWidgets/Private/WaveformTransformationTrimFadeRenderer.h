@@ -51,7 +51,8 @@ private:
 	TRange<float> FadeOutInteractionXRange = TRange<float>::Inclusive(0.f, 0.f);
 
 	double PixelsPerFrame = 0.0;
-	const float InteractionHandleWidth = 20.0f;
+	const float InteractionHandleSize = 30.0f;
+	FVector2D MousePosition;
 
 	enum class ETrimFadeInteractionType : uint8
 	{
