@@ -31,6 +31,7 @@
 #if WITH_EDITOR
 #include "LevelEditor.h"
 #include "Modules/ModuleManager.h"
+#include "Misc/TransactionObjectEvent.h"
 
 /** The editor object. */
 extern UNREALED_API class UEditorEngine* GEditor;
@@ -452,6 +453,28 @@ void ACompositeActor::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 		if (IsValid(ViewProjectionComponent))
 		{
 			ViewProjectionComponent->SetTargetComponent(Camera);
+		}
+	}
+}
+
+void ACompositeActor::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
+{
+	Super::PostTransacted(TransactionEvent);
+
+	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo)
+	{
+		const FName RenderResolutionName = GET_MEMBER_NAME_CHECKED(ThisClass, RenderResolution);
+		if (TransactionEvent.GetChangedProperties().Contains(RenderResolutionName))
+		{
+			/**
+			* When a resolution change is undone, the previous render targets are deserialized & replaced.
+			* This leaves previous assignments invalid so we make sure to return them to the pool.
+			*/
+			TInlineComponentArray<USceneCaptureComponent2D*> SceneCaptureComponents(this);
+			for (USceneCaptureComponent2D* CaptureComponent : SceneCaptureComponents)
+			{
+				FCompositeRenderTargetPool::Get().ReleaseAssigneeTargets(CaptureComponent);
+			}
 		}
 	}
 }

@@ -284,13 +284,9 @@ void UCompositeLayerPlate::PostEditChangeProperty(FPropertyChangedEvent& Propert
 
 		if (bChangeWasRemoval)
 		{
-			if (IsValid(TextureProcessed) && GetValidPreprocessingPassNum() == 0)
+			if (GetValidPreprocessingPassNum() == 0)
 			{
-				TextureProcessed->ConditionalBeginDestroy();
-				TextureProcessed->ReleaseResource();
-				TextureProcessed = nullptr;
-
-				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+				FCompositeRenderTargetPool::Get().ReleaseTarget(TextureProcessed);
 			}
 		}
 		else if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd)

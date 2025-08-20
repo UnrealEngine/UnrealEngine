@@ -62,6 +62,9 @@ public:
 	*/
 	void ReleaseTarget(TObjectPtr<UTextureRenderTarget2D>& InTarget);
 
+	/** Release previously assigned render targets to specified UObject.*/
+	void ReleaseAssigneeTargets(UObject* InAssignee);
+
 	/** Destroy available pool render targets. */
 	void EmptyPool(bool bInForceCollectGarbage = true);
 

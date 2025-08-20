@@ -16,6 +16,27 @@ static TAutoConsoleVariable<int32> CVarCompositePoolFramesUntilFlush(
 
 const FIntPoint FCompositeRenderTargetPool::DefaultSize = FIntPoint(1920, 1080);
 
+namespace UE
+{
+	namespace Composite
+	{
+		namespace Private
+		{
+			/** Convenience function to release & mark as garbage a render target. */
+			void Release(TObjectPtr<UTextureRenderTarget2D>& InTarget)
+			{
+				if (IsValid(InTarget))
+				{
+					InTarget->ReleaseResource();
+					InTarget->RemoveFromRoot();
+					InTarget->MarkAsGarbage();
+				}
+				InTarget = nullptr;
+			}
+		}
+	}
+}
+
 FCompositeRenderTargetPool& FCompositeRenderTargetPool::Get()
 {
 	static TUniquePtr<FCompositeRenderTargetPool> PoolInstance = MakeUnique<FCompositeRenderTargetPool>();
@@ -116,6 +137,26 @@ void FCompositeRenderTargetPool::ReleaseTarget(TObjectPtr<UTextureRenderTarget2D
 	}
 }
 
+void FCompositeRenderTargetPool::ReleaseAssigneeTargets(UObject* InAssignee)
+{
+	if (!IsValid(InAssignee))
+	{
+		return;
+	}
+
+	for (auto TargetIt = AssignedTargets.CreateIterator(); TargetIt; ++TargetIt)
+	{
+		if (InAssignee == TargetIt->Value)
+		{
+			const TObjectPtr<UTextureRenderTarget2D>& RenderTarget = TargetIt->Key;
+			const FRenderTargetDesc Desc{ FIntPoint(RenderTarget->SizeX, RenderTarget->SizeY), RenderTarget->RenderTargetFormat };
+			PooledTargets.FindOrAdd(Desc).Push(RenderTarget);
+
+			TargetIt.RemoveCurrent();
+		}
+	}
+}
+
 void FCompositeRenderTargetPool::EmptyPool(bool bInForceCollectGarbage)
 {
 	UE_LOG(LogComposite, VeryVerbose, TEXT("Empty pool."));
@@ -124,10 +165,7 @@ void FCompositeRenderTargetPool::EmptyPool(bool bInForceCollectGarbage)
 	{
 		for (auto TargetIt = DescIt->Value.CreateIterator(); TargetIt; ++TargetIt)
 		{
-			TObjectPtr<UTextureRenderTarget2D>& Target = TargetIt->Texture;
-			Target->ReleaseResource();
-			Target->ConditionalBeginDestroy();
-			Target = nullptr;
+			UE::Composite::Private::Release(TargetIt->Texture);
 
 			TargetIt.RemoveCurrent();
 		}
@@ -150,10 +188,7 @@ void FCompositeRenderTargetPool::Empty()
 
 	for (auto TargetIt = AssignedTargets.CreateIterator(); TargetIt; ++TargetIt)
 	{
-		TObjectPtr<UTextureRenderTarget2D>& Target = TargetIt->Key;
-		Target->ReleaseResource();
-		Target->ConditionalBeginDestroy();
-		Target = nullptr;
+		UE::Composite::Private::Release(TargetIt->Key);
 	}
 
 	AssignedTargets.Empty();
@@ -208,9 +243,7 @@ void FCompositeRenderTargetPool::Tick(float /*DeltaSeconds*/)
 					TObjectPtr<UTextureRenderTarget2D>& Target = TargetIt->Texture;
 					UE_LOGFMT(LogComposite, Verbose, "Releasing stale pooled render target {Name}", Target->GetFName());
 
-					Target->ReleaseResource();
-					Target->ConditionalBeginDestroy();
-					Target = nullptr;
+					UE::Composite::Private::Release(Target);
 
 					TargetIt.RemoveCurrent();
 
