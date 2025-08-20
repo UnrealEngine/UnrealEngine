@@ -153,6 +153,13 @@ static FAutoConsoleVariableRef CVar_WriteOnlyDecoding(
 	TEXT("Enables the use of 'WriteOnly' flag when decoding to buffers with the 'HardwareTargetBuffer' flag")
 );
 
+bool GIasEnableRequestHandleClear = true;
+static FAutoConsoleVariableRef CVar_EnableRequestHandleClear(
+	TEXT("ias.EnableRequestHandleClear"),
+	GIasEnableRequestHandleClear,
+	TEXT("When enabled FChunkRequest::HttpRequest will be cleared when the request callback is triggered")
+);
+
 #if UE_ALLOW_DISABLE_CANCELLING
 bool GIasCancelationEnabled = true;
 static FAutoConsoleVariableRef CVar_IasCancelationEnabled(
@@ -600,6 +607,15 @@ class FOnDemandIoBackend final
 			return false;
 		}
 
+		void OnHttpRequestCompleted(FChunkRequest* Request)
+		{
+			if (GIasEnableRequestHandleClear)
+			{
+				FScopeLock _(&Mutex);
+				Request->HttpRequest = 0;
+			}
+		}
+
 		FIoChunkId GetChunkId(FChunkRequest* Request)
 		{
 			FScopeLock _(&Mutex);
@@ -844,6 +860,7 @@ void FOnDemandIoBackend::IssueHttpRequest(FChunkRequest* ChunkRequest)
 	ChunkRequest->HttpRequest = HttpClient.IssueRequest(ChunkRequest->Params.ChunkInfo, ChunkRequest->Params.ChunkRange, ChunkRequest->Priority,
 		[this, ChunkRequest](uint32 StatusCode, FStringView ErrorReason, FIoBuffer&& Data)
 		{
+			ChunkRequests.OnHttpRequestCompleted(ChunkRequest); // Sets HttpRequest to 0
 			ChunkRequest->Chunk = MoveTemp(Data);
 
 			if (IsHttpStatusOk(StatusCode))
