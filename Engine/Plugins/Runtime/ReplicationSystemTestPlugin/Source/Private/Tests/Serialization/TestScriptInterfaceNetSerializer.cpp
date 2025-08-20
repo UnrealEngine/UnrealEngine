@@ -12,7 +12,7 @@ namespace UE::Net::Private
 static FTestMessage& PrintScriptInterfaceNetSerializerConfig(FTestMessage& Message, const FNetSerializerConfig& InConfig)
 {
 	const FScriptInterfaceNetSerializerConfig& Config = static_cast<const FScriptInterfaceNetSerializerConfig&>(InConfig);
-	return Message << TEXT("Interface: ") << Config.InterfaceClass->GetName();
+	return Message << TEXT("Interface: ") << Config.PropertyClass->GetName();
 }
 
 class FTestScriptInterfaceNetSerializer : public FReplicationSystemServerClientTestFixture
