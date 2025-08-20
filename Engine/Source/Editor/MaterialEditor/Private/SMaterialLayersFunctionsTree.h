@@ -23,6 +23,7 @@ class IPropertyHandle;
 class SMaterialLayersFunctionsInstanceTree;
 class UDEditorParameterValue;
 class UMaterialEditorInstanceConstant;
+class FNotifyHook;
 
 class SMaterialLayersFunctionsInstanceTreeItem : public STableRow< TSharedPtr<FSortedParamData> >, public IDraggableItem
 {
@@ -110,12 +111,14 @@ public:
 	SLATE_BEGIN_ARGS(SMaterialLayersFunctionsInstanceWrapper)
 		: _InMaterialEditorInstance(nullptr),
 		_InGenerator(nullptr),
-		_InShowHiddenDelegate()
+		_InShowHiddenDelegate(),
+		_InNotifyHook(nullptr)
 	{}
 
 	SLATE_ARGUMENT(UMaterialEditorParameters*, InMaterialEditorInstance)
 	SLATE_ARGUMENT(TSharedPtr<class IPropertyRowGenerator>, InGenerator)
 	SLATE_ARGUMENT(FGetShowHiddenParameters, InShowHiddenDelegate)
+	SLATE_ARGUMENT(FNotifyHook*, InNotifyHook)
 	SLATE_END_ARGS()
 	
 	void Construct(const FArguments& InArgs);
@@ -154,11 +157,13 @@ class SMaterialLayersFunctionsInstanceTree : public SMaterialLayersTree
 public:
 	SLATE_BEGIN_ARGS(SMaterialLayersFunctionsInstanceTree)
 		: _InMaterialEditorInstance(nullptr)
+		, _InNotifyHook(nullptr)
 	{}
 
 	SLATE_ARGUMENT(UMaterialEditorInstanceConstant*, InMaterialEditorInstance)
 	SLATE_ARGUMENT(SMaterialLayersFunctionsInstanceWrapper*, InWrapper)
 	SLATE_ARGUMENT(FGetShowHiddenParameters, InShowHiddenDelegate)
+	SLATE_ARGUMENT(FNotifyHook*, InNotifyHook)
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
@@ -225,6 +230,7 @@ private:
 	/** Delegate to call to determine if hidden parameters should be shown */
 	FGetShowHiddenParameters ShowHiddenDelegate;
 
+	FNotifyHook* NotifyHook = nullptr;
 };
 
 class UMaterialEditorPreviewParameters;

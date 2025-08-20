@@ -805,6 +805,7 @@ void SMaterialLayersFunctionsInstanceTree::Construct(const FArguments& InArgs)
 	MaterialEditorInstance = InArgs._InMaterialEditorInstance;
 	Wrapper = InArgs._InWrapper;
 	ShowHiddenDelegate = InArgs._InShowHiddenDelegate;
+	NotifyHook = InArgs._InNotifyHook;
 	CreateGroupsWidget();
 
 #if WITH_EDITOR
@@ -1047,6 +1048,8 @@ void SMaterialLayersFunctionsInstanceTree::CreateGroupsWidget()
 	if (!Generator.IsValid())
 	{
 		FPropertyRowGeneratorArgs Args;
+		Args.NotifyHook = NotifyHook;
+
 		Generator = Module.CreatePropertyRowGenerator(Args);
 		// the sizes of the parameter lists are only based on the parent material and not changed out from under the details panel 
 		// When a parameter is added open MI editors are refreshed
@@ -1681,7 +1684,8 @@ void SMaterialLayersFunctionsInstanceWrapper::Construct(const FArguments& InArgs
 		NestedTree = SNew(SMaterialLayersFunctionsInstanceTree)
 			.InMaterialEditorInstance(Cast<UMaterialEditorInstanceConstant>(InArgs._InMaterialEditorInstance))
 			.InWrapper(this)
-			.InShowHiddenDelegate(InArgs._InShowHiddenDelegate);
+			.InShowHiddenDelegate(InArgs._InShowHiddenDelegate)
+			.InNotifyHook(InArgs._InNotifyHook);
 	}
 	
 
