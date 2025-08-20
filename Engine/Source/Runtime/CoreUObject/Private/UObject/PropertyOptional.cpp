@@ -475,7 +475,7 @@ void FOptionalProperty::InstanceSubobjects(void* Data, void const* DefaultData, 
 		&& IsSet(Data)
 		&& (ValueProperty->ContainsInstancedObjectProperty() || InOwner->GetClass()->ShouldUseDynamicSubobjectInstancing()))
 	{
-		ValueProperty->InstanceSubobjects(Data, DefaultData, InOwner, InstanceGraph);
+		ValueProperty->InstanceSubobjects(Data, DefaultData ? GetValuePointerForReadIfSet(DefaultData) : nullptr, InOwner, InstanceGraph);
 	}
 }
 
