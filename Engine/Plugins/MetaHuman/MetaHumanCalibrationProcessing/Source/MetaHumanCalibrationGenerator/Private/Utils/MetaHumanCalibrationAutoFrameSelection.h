@@ -25,6 +25,6 @@ public:
 
 private:
 
-	struct FImpl;
+	class FImpl;
 	TPimplPtr<FImpl> Impl;
 };

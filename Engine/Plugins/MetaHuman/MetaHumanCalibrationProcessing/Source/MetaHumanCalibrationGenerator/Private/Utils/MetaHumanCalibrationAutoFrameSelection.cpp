@@ -59,11 +59,13 @@ static bool IsPoseValid(const cv::Mat& InR, const cv::Mat& InT, const std::vecto
 
 }
 
-struct FMetaHumanCalibrationAutoFrameSelection::FImpl
+class FMetaHumanCalibrationAutoFrameSelection::FImpl
 {
-	FMetaHumanCalibrationAutoFrameSelection::FImpl(TPair<FString, FString> InCameraNames,
-												   TPair<FIntVector2, FIntVector2> InImageSizes,
-												   TPair<FBox2D, FBox2D> InAreaOfInterest);
+public:
+
+	FImpl(TPair<FString, FString> InCameraNames,
+		  TPair<FIntVector2, FIntVector2> InImageSizes,
+		  TPair<FBox2D, FBox2D> InAreaOfInterest);
 
 	TArray<int32> RunSelection(const FPatternInfo& InPattern,
 								const TMap<int32, FDetectedFrame>& InDetectedFrames);
