@@ -330,6 +330,11 @@ struct FDebugDumpIRState
 			Out.Appendf(TEXT(" SamplerSourceMode=\"%s\""), *StaticEnum<ESamplerSourceMode>()->GetDisplayNameTextByValue(TextureRead->SamplerSourceMode).ToString());
 			Out.Appendf(TEXT(" SamplerType=\"%s\""), *StaticEnum<EMaterialSamplerType>()->GetDisplayNameTextByValue(TextureRead->SamplerType).ToString());
 		}
+		else if (const FPreshaderParameter* PreshaderParameter = Instr->As<FPreshaderParameter>())
+		{
+			Out.Appendf(TEXT(" TextureIndex=%d"), PreshaderParameter->TextureIndex);
+			Out.Appendf(TEXT(" PreshaderOffset=%u"), PreshaderParameter->Analysis_PreshaderOffset);
+		}
 		else if (const FInlineHLSL* InlineHLSL = Instr->As<FInlineHLSL>())
 		{
 			if (InlineHLSL->HasFlags(EValueFlags::HasDynamicHLSLCode))

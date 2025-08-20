@@ -974,6 +974,7 @@ FValueRef FEmitter::TextureObject(UTexture* Texture, EMaterialSamplerType Sample
 	FTextureObject Proto = MakePrototype<FTextureObject>(FType::MakeTexture());
 	Proto.Texture = Texture;
 	Proto.SamplerType = SamplerType;
+	Proto.Analysis_UniformParameterIndex = INDEX_NONE;
 	return EmitPrototype(*this, Proto);
 }
 
@@ -995,6 +996,15 @@ FValueRef FEmitter::Parameter(FName Name, FMaterialParameterMetadata& Metadata, 
 		return Id;
 	};
 
+	auto MakeUniformParameter = [this, &RegisterParameter](FType Type, FMaterialParameterInfo InInfo, const FMaterialParameterMetadata& InMetadata, EMaterialSamplerType InSamplerType = SAMPLERTYPE_Color) -> FValueRef
+	{
+		FUniformParameter Prototype = MakePrototype<FUniformParameter>(MoveTemp(Type));
+		Prototype.ParameterIdInModule = RegisterParameter(Module, MoveTemp(InInfo), InMetadata);
+		Prototype.SamplerType = InSamplerType;
+		Prototype.Analysis_UniformParameterIndex = INDEX_NONE;
+		return EmitPrototype(*this, Prototype);
+	};
+
 	FMaterialParameterInfo Info{ Name };
 
 	switch (Metadata.Value.Type)
@@ -1005,10 +1015,7 @@ FValueRef FEmitter::Parameter(FName Name, FMaterialParameterMetadata& Metadata, 
 			{
 				return CustomPrimitiveData(Metadata.PrimitiveDataIndex);
 			}
-
-			FUniformParameter Prototype = MakePrototype<FUniformParameter>(FType::MakeFloatScalar());
-			Prototype.ParameterIdInModule = RegisterParameter(Module, Info, Metadata);
-			return EmitPrototype(*this, Prototype);
+			return MakeUniformParameter(FType::MakeFloatScalar(), Info, Metadata);
 		}
 
 		case EMaterialParameterType::Vector:
@@ -1023,19 +1030,14 @@ FValueRef FEmitter::Parameter(FName Name, FMaterialParameterMetadata& Metadata, 
 				return Vector4(X, Y, Z, W);
 			}
 
-			EScalarKind ScalarKind = Metadata.Value.Type == EMaterialParameterType::Vector ? EScalarKind::Float : EScalarKind::Double;
-			FUniformParameter Prototype = MakePrototype<FUniformParameter>(FType::MakeVector(ScalarKind, 4));
-			Prototype.ParameterIdInModule = RegisterParameter(Module, Info, Metadata);
-			return EmitPrototype(*this, Prototype);
+			const EScalarKind ScalarKind = Metadata.Value.Type == EMaterialParameterType::Vector ? EScalarKind::Float : EScalarKind::Double;
+			return MakeUniformParameter(FType::MakeVector(ScalarKind, 4), Info, Metadata);
 		}
 
 		case EMaterialParameterType::Texture:
 		case EMaterialParameterType::Font:
 		{
-			FUniformParameter Prototype = MakePrototype<FUniformParameter>(FType::MakeTexture());
-			Prototype.ParameterIdInModule = RegisterParameter(Module, Info, Metadata);
-			Prototype.SamplerType = SamplerType;
-			return EmitPrototype(*this, Prototype);
+			return MakeUniformParameter(FType::MakeTexture(), Info, Metadata, SamplerType);
 		}
 
 		case EMaterialParameterType::StaticSwitch:
@@ -3824,6 +3826,7 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 		// Custom HLSL calls are not derivative aware, so we also return constant zero for VK_Call.
 		case VK_Constant:
 		case VK_UniformParameter:
+		case VK_PreshaderParameter:
 		case VK_TextureRead:
 		case VK_Call:
 			return Cast(ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);

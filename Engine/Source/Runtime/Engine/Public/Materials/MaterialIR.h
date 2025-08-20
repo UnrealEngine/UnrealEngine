@@ -494,7 +494,7 @@ struct FTextureObject : TValue<VK_TextureObject>
 
 	// Index of this parameter in the uniform expression set.
 	// Note: This field is automatically set by the builder.
-	uint32 Analysis_UniformParameterIndex;
+	int32 Analysis_UniformParameterIndex;
 };
 
 // It represents a material uniform parameter.
@@ -508,7 +508,7 @@ struct FUniformParameter: TValue<VK_UniformParameter>
 
 	// Index of this parameter in the uniform expression set
 	// Note: This field is automatically set by the builder.
-	uint32 Analysis_UniformParameterIndex;
+	int32 Analysis_UniformParameterIndex;
 };
 
 enum class EScreenTexture : uint8
@@ -1112,7 +1112,7 @@ struct FPreshaderParameter : TInstruction<VK_PreshaderParameter, 1>
 	int32 TextureIndex;
 
 	// Offset into the preshader buffer of the material resource.
-	uint32_t Analysis_PreshaderOffset;
+	uint32 Analysis_PreshaderOffset;
 };
 
 } // namespace MIR

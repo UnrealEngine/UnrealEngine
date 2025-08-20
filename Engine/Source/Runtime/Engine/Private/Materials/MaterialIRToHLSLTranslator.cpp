@@ -876,10 +876,10 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		{
 			Printer << TEXTVIEW(".");
 
-			static const TCHAR* Components = TEXT("xyzw");
+			const TCHAR* Components = TEXT("xyzw");
 			for (int32 i = 0; i < NumComponents; ++i)
 			{
-				check(BufferSlotOffset + i < sizeof(Components));
+				check(BufferSlotOffset + i < 4);
 				Printer.Buffer.AppendChar(Components[BufferSlotOffset + i]);
 			}
 		}
@@ -1859,6 +1859,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 
 	ENoOp LowerTextureReference(EMaterialValueType TextureType, int32 TextureParameterIndex)
 	{
+		checkf(TextureParameterIndex != INDEX_NONE, TEXT("Texture uniform parameter not assigned! A texture is used for sampling but hasn't been properly registered during IR analysis."));
 		Printer << TEXTVIEW("Material.") << LowerTextureMaterialType(TextureType, true) << TEXTVIEW("_") << TextureParameterIndex;
 		return NoOp;
 	}

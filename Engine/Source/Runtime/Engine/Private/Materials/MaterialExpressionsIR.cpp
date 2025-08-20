@@ -1462,57 +1462,14 @@ void UMaterialExpressionTextureProperty::Build(MIR::FEmitter& Em)
 	MIR::FValueRef TextureValue = Em.Input(&TextureObject);
 	UE_MIR_CHECKPOINT(Em);
 
-	UTexture* InputTexture = Em.GetTextureFromValue(TextureValue);
-	if (!InputTexture)
-	{
-		Em.Error(TEXT("Missing texture object"));
-		return;
-	}
-
 	const bool bTexelSizeInUVSpace = Property == TMTM_TexelSize;
 
-	if (MIR::FUniformParameter* UniformParameter = TextureValue->As<MIR::FUniformParameter>())
-	{
-		// If the property is connected to a texture paramter, the property needs to be evaluated at runtime via preshaders
-		const UE::Shader::EPreshaderOpcode PreshaderOpcode =
-			bTexelSizeInUVSpace
-				? UE::Shader::EPreshaderOpcode::TexelSize
-				: UE::Shader::EPreshaderOpcode::TextureSize;
+	const UE::Shader::EPreshaderOpcode PreshaderOpcode =
+		bTexelSizeInUVSpace
+			? UE::Shader::EPreshaderOpcode::TexelSize
+			: UE::Shader::EPreshaderOpcode::TextureSize;
 
-		Em.Output(0, Em.PreshaderParameter(PreshaderOpcode, UniformParameter));
-	}
-	else
-	{
-		// If the property is connected to a texture object directly, evaluate the property directly and emit a constant expression
-		const EMaterialValueType TextureType = InputTexture->GetMaterialType();
-		const EMaterialValueType PropertyType = UE::MaterialTranslatorUtils::GetTexturePropertyValueType(TextureType);
-
-		FTextureResource* TextureResource = InputTexture->GetResource();
-		if (!TextureResource)
-		{
-			Em.Error(TEXT("Missing texture resource to encode texture property expression"));
-			return;
-		}
-
-		const FVector3f TextureSize
-		{
-			static_cast<float>(TextureResource->GetSizeX()),
-			static_cast<float>(TextureResource->GetSizeY()),
-			static_cast<float>(TextureResource->GetSizeZ())
-		};
-		if (bTexelSizeInUVSpace)
-		{
-			Em.Output(0, PropertyType == MCT_Float3
-				? Em.ConstantFloat3(FVector3f{ 1.0f / TextureSize.X, 1.0f / TextureSize.Y, 1.0f / TextureSize.Z })
-				: Em.ConstantFloat2(FVector2f{ 1.0f / TextureSize.X, 1.0f / TextureSize.Y }));
-		}
-		else
-		{
-			Em.Output(0, PropertyType == MCT_Float3
-				? Em.ConstantFloat3(TextureSize)
-				: Em.ConstantFloat2(FVector2f{ TextureSize.X, TextureSize.Y }));
-		}
-	}
+	Em.Output(0, Em.PreshaderParameter(PreshaderOpcode, TextureValue));
 }
 
 #if WITH_EDITOR
