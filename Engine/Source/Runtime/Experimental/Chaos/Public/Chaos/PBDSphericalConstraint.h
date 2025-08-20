@@ -170,11 +170,12 @@ public:
 	FPBDSphericalBackstopConstraint(
 		const int32 InParticleOffset,
 		const int32 InParticleCount,
-		const TArray<FSolverVec3>& InAnimationPositions,  // Use global indexation (will need adding ParticleOffset)
-		const TArray<FSolverVec3>& InAnimationNormals,  // Use global indexation (will need adding ParticleOffset)
+		const TArray<FSolverVec3>& InAnimationPositions,
+		const TArray<FSolverVec3>& InAnimationNormals,
 		const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,  // Use local indexation
 		const FCollectionPropertyConstFacade& PropertyCollection,
-		FSolverReal MeshScale
+		FSolverReal MeshScale, 
+		bool bInUseGlobalIndexation = true   // Use global indexation (will need adding ParticleOffset)
 	)
 		: AnimationPositions(InAnimationPositions)
 		, AnimationNormals(InAnimationNormals)
@@ -188,6 +189,7 @@ public:
 		, BackstopDistanceBase((FSolverReal)GetLowBackstopDistance(PropertyCollection, 0.f))
 		, BackstopDistanceRange((FSolverReal)GetHighBackstopDistance(PropertyCollection, 1.f) - BackstopDistanceBase)
 		, bUseLegacyBackstop(GetUseLegacyBackstop(PropertyCollection, false))  // Only set the legacy backstop in constructor
+		, bMeshUseGlobalIndexation(bInUseGlobalIndexation)
 		, BackstopDistanceIndex(PropertyCollection)
 		, BackstopRadiusIndex(PropertyCollection)
 		, UseLegacyBackstopIndex(PropertyCollection)
@@ -197,11 +199,12 @@ public:
 	FPBDSphericalBackstopConstraint(
 		const int32 InParticleOffset,
 		const int32 InParticleCount,
-		const TArray<FSolverVec3>& InAnimationPositions,  // Use global indexation (will need adding ParticleOffset)
-		const TArray<FSolverVec3>& InAnimationNormals,  // Use global indexation (will need adding ParticleOffset)
+		const TArray<FSolverVec3>& InAnimationPositions,
+		const TArray<FSolverVec3>& InAnimationNormals,
 		const TConstArrayView<FRealSingle>& InSphereRadii,  // Use local indexation
 		const TConstArrayView<FRealSingle>& InSphereOffsetDistances,  // Use local indexation
-		const bool bInUseLegacyBackstop  // Do not include the sphere radius in the distance calculations when this is true
+		const bool bInUseLegacyBackstop,  // Do not include the sphere radius in the distance calculations when this is true, 
+		bool bInUseGlobalIndexation = true  // Use global indexation (will need adding ParticleOffset)
 	)
 		: AnimationPositions(InAnimationPositions)
 		, AnimationNormals(InAnimationNormals)
@@ -212,6 +215,7 @@ public:
 		, Scale((FSolverReal)1.)
 		, bEnabled(true)
 		, bUseLegacyBackstop(bInUseLegacyBackstop)
+		, bMeshUseGlobalIndexation(bInUseGlobalIndexation)
 		, BackstopDistanceIndex(ForceInit)
 		, BackstopRadiusIndex(ForceInit)
 		, UseLegacyBackstopIndex(ForceInit)
@@ -331,14 +335,15 @@ public:
 	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(BackstopDistance, float);
 	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(BackstopRadius, float);
 	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(UseLegacyBackstop, bool);
+	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(BackstopMeshName, bool); // Actually just using for string name
 
 private:
 
 	template<bool bHasBackstopDistance, bool bHasBackstopRadius, typename SolverParticlesOrRange>
 	void ApplyHelper(SolverParticlesOrRange& Particles, const FSolverReal Dt) const
 	{
-		const TConstArrayView<FSolverVec3> AnimationPositionsView = Particles.GetConstArrayView(AnimationPositions);
-		const TConstArrayView<FSolverVec3> AnimationNormalsView = Particles.GetConstArrayView(AnimationNormals);
+		const TConstArrayView<FSolverVec3> AnimationPositionsView = bMeshUseGlobalIndexation ? Particles.GetConstArrayView(AnimationPositions) : TConstArrayView<FSolverVec3>(AnimationPositions);
+		const TConstArrayView<FSolverVec3> AnimationNormalsView = bMeshUseGlobalIndexation ? Particles.GetConstArrayView(AnimationNormals) : TConstArrayView<FSolverVec3>(AnimationNormals);
 		PhysicsParallelFor(ParticleCount, [this, &Particles, Dt, &AnimationPositionsView, &AnimationNormalsView](int32 Index)  // TODO: profile need for parallel loop based on particle count
 		{
 			const int32 ParticleIndex = ParticleOffset + Index;
@@ -375,8 +380,8 @@ private:
 	template<bool bHasBackstopDistance, bool bHasBackstopRadius, typename SolverParticlesOrRange>
 	void ApplyLegacyHelper(SolverParticlesOrRange& Particles, const FSolverReal Dt) const
 	{
-		const TConstArrayView<FSolverVec3> AnimationPositionsView = Particles.GetConstArrayView(AnimationPositions);
-		const TConstArrayView<FSolverVec3> AnimationNormalsView = Particles.GetConstArrayView(AnimationNormals);
+		const TConstArrayView<FSolverVec3> AnimationPositionsView = bMeshUseGlobalIndexation ? Particles.GetConstArrayView(AnimationPositions) : TConstArrayView<FSolverVec3>(AnimationPositions);
+		const TConstArrayView<FSolverVec3> AnimationNormalsView = bMeshUseGlobalIndexation ? Particles.GetConstArrayView(AnimationNormals) : TConstArrayView<FSolverVec3>(AnimationNormals);
 		PhysicsParallelFor(ParticleCount, [this, &Particles, Dt, &AnimationPositionsView, &AnimationNormalsView](int32 Index)  // TODO: profile need for parallel loop based on particle count
 		{
 			const int32 ParticleIndex = ParticleOffset + Index;
@@ -416,8 +421,8 @@ private:
 	CHAOS_API void ApplyHelperISPC(SolverParticlesOrRange& Particles, const FSolverReal Dt) const;
 
 private:
-	const TArray<FSolverVec3>& AnimationPositions;  // Positions of spheres, use global indexation (will need adding ParticleOffset)
-	const TArray<FSolverVec3>& AnimationNormals; // Sphere offset directions, use global indexation (will need adding ParticleOffset)
+	const TArray<FSolverVec3>& AnimationPositions;  // Positions of spheres
+	const TArray<FSolverVec3>& AnimationNormals; // Sphere offset directions
 	TConstArrayView<FRealSingle> SphereRadii; // Start at index 0, use local indexation
 	TConstArrayView<FRealSingle> SphereOffsetDistances;  // Sphere position offsets, use local indexation
 	const int32 ParticleOffset;
@@ -429,6 +434,7 @@ private:
 	FSolverReal BackstopDistanceRange = (FSolverReal)1.;
 	bool bEnabled = true;
 	bool bUseLegacyBackstop = false;
+	bool bMeshUseGlobalIndexation = true; // use global indexation (will need adding ParticleOffset)
 
 	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(BackstopDistance, float);
 	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(BackstopRadius, float);

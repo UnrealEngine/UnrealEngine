@@ -41,5 +41,7 @@ namespace UE::Chaos::ClothAsset
 		inline const FName SimMorphTargetVertices = FName(TEXT("SimMorphTargetVertices"));
 		/** Contains custom region resizing data */
 		inline const FName CustomResizingRegions = FName(TEXT("CustomResizingRegions"));
+		/** Contains sim accessory mesh relationships to other groups. */
+		inline const FName SimAccessoryMeshes = FName(TEXT("SimAccessoryMeshes"));
 	}
 }  // End namespace UE::Chaos::ClothAsset

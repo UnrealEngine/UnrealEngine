@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "ChaosCloth/ChaosClothingSimulationDefaultAccessoryMesh.h"
 #include "Chaos/Core.h"
 #include "Chaos/PBDSoftsEvolutionFwd.h"
 #include "Containers/ContainersFwd.h"
@@ -13,15 +14,11 @@ struct FMeshToMeshVertData;
 struct FClothVertBoneData;
 struct FManagedArrayCollection;
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-class USkeletalMeshComponent;
-class UClothingAssetCommon;
-class FClothingSimulationContextCommon;
-#endif
 
 namespace Chaos
 {
 	class FClothingSimulationSolver;
+	class FClothingSimulationAccessoryMesh;
 
 	// Mesh simulation node
 	class FClothingSimulationMesh
@@ -173,6 +170,22 @@ namespace Chaos
 			return TConstArrayView<int32>();
 		}
 
+		virtual TConstArrayView<FName> GetAllAccessoryMeshNames(int32 LODIndex) const
+		{
+			return TConstArrayView<FName>();
+		}
+
+		/** Return the Accessory Mesh if it exists.*/
+		virtual const FClothingSimulationAccessoryMesh* GetAccessoryMesh(int32 LODIndex, const FName& AccessoryMeshName) const
+		{
+			return nullptr;
+		}
+
+		FClothingSimulationDefaultAccessoryMesh GetDefaultAccessoryMesh(int32 LODIndex) const
+		{
+			return FClothingSimulationDefaultAccessoryMesh(*this, LODIndex);
+		}
+
 		/** Deform the specified positions to match the shape of the previous LOD. */
 		UE_API bool WrapDeformLOD(
 			int32 PrevLODIndex,
@@ -212,16 +225,8 @@ namespace Chaos
 		// ---- End of the Cloth interface ----
 
 	private:
-		UE_API void SkinPhysicsMesh(
-			int32 LODIndex,
-			int32 ActiveMorphTargetIndex,
-			float ActiveMorphTargetWeight,
-			const FReal LocalSpaceScale,
-			const FVec3& LocalSpaceLocation,
-			TArrayView<Softs::FSolverVec3>& OutPositions,
-			TArrayView<Softs::FSolverVec3>& OutNormals) const;
 
-		UE_API bool WrapDeformLOD(
+		bool WrapDeformLOD(
 			int32 PrevLODIndex,
 			int32 LODIndex,
 			const TConstArrayView<Softs::FSolverVec3>& Positions,
@@ -233,26 +238,12 @@ namespace Chaos
 		/** Debug name of the source component. */
 		FString DebugName;
 #endif
+
 	protected:
 #if UE_ENABLE_DEBUG_DRAWING
 		FName ReferenceBoneName = NAME_None;
 #endif
 	};
 } // namespace Chaos
-
-#if !defined(CHAOS_SKIN_PHYSICS_MESH_ISPC_ENABLED_DEFAULT)
-#define CHAOS_SKIN_PHYSICS_MESH_ISPC_ENABLED_DEFAULT 1
-#endif
-
-#if !defined(USE_ISPC_KERNEL_CONSOLE_VARIABLES_IN_SHIPPING)
-#define USE_ISPC_KERNEL_CONSOLE_VARIABLES_IN_SHIPPING 0
-#endif
-
-// Support run-time toggling on supported platforms in non-shipping configurations
-#if !INTEL_ISPC || (UE_BUILD_SHIPPING && !USE_ISPC_KERNEL_CONSOLE_VARIABLES_IN_SHIPPING)
-static constexpr bool bChaos_SkinPhysicsMesh_ISPC_Enabled = INTEL_ISPC && CHAOS_SKIN_PHYSICS_MESH_ISPC_ENABLED_DEFAULT;
-#else
-extern bool bChaos_SkinPhysicsMesh_ISPC_Enabled;
-#endif
 
 #undef UE_API

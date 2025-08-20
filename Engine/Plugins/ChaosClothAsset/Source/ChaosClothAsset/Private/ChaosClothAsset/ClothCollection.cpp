@@ -87,6 +87,7 @@ namespace UE::Chaos::ClothAsset::Private
 	{
 		ClothCollectionAttribute::SimPosition2D,
 		ClothCollectionAttribute::SimVertex3DLookup,
+		ClothCollectionAttribute::SimImportVertexID,
 	};
 
 	// Sim Vertices 3D Group
@@ -103,6 +104,13 @@ namespace UE::Chaos::ClothAsset::Private
 		ClothCollectionAttribute::SimVertex2DLookup,
 		ClothCollectionAttribute::SeamStitchLookup,
 		ClothCollectionAttribute::SimCustomResizingBlend,
+	};
+	static const TArray<FName> SimAccessoryMeshVertices3DGroupAttributePrefixes =
+	{
+		ClothCollectionAttribute::SimAccessoryMeshPosition3DPrefix,
+		ClothCollectionAttribute::SimAccessoryMeshNormalPrefix,
+		ClothCollectionAttribute::SimAccessoryMeshBoneIndicesPrefix,
+		ClothCollectionAttribute::SimAccessoryMeshBoneWeightsPrefix,
 	};
 
 	//~ Sim Morph Targets Group
@@ -154,6 +162,16 @@ namespace UE::Chaos::ClothAsset::Private
 		ClothCollectionAttribute::CustomResizingRegionType
 	};
 
+	//~ Sim Accessory Meshes Group
+	static const TArray<FName> SimAccessoryMeshesGroupAttributes =
+	{
+		ClothCollectionAttribute::SimAccessoryMeshName,
+		ClothCollectionAttribute::SimAccessoryMeshPosition3DAttribute,
+		ClothCollectionAttribute::SimAccessoryMeshNormalAttribute,
+		ClothCollectionAttribute::SimAccessoryMeshBoneIndicesAttribute,
+		ClothCollectionAttribute::SimAccessoryMeshBoneWeightsAttribute,
+	};
+
 	// All fixed attributes for this collection
 	static const TMap<FName, TArray<FName>> FixedAttributeNamesMap =
 	{
@@ -172,6 +190,13 @@ namespace UE::Chaos::ClothAsset::Private
 		{ ClothCollectionGroup::Fabrics, SimFabricGroupAttributes },
 		{ ClothCollectionGroup::Solvers, SolverGroupAttributes },
 		{ ClothCollectionGroup::CustomResizingRegions, GroupResizingGroupAttributes },
+		{ ClothCollectionGroup::SimAccessoryMeshes, SimAccessoryMeshesGroupAttributes },
+	};
+
+	// All fixed attribute prefixes for this collection (see SimAccessoryMesh SimVertex3D)
+	static const TMap<FName, TArray<FName>> FixedAttributePrefixNamesMap =
+	{
+		{ ClothCollectionGroup::SimVertices3D, SimAccessoryMeshVertices3DGroupAttributePrefixes },
 	};
 
 	// All paintable attributes for this collection
@@ -180,6 +205,45 @@ namespace UE::Chaos::ClothAsset::Private
 		{ ClothCollectionGroup::SimVertices3D, { ClothCollectionAttribute::SimCustomResizingBlend } },  // Can be painted if required
 		{ ClothCollectionGroup::RenderVertices, { ClothCollectionAttribute::RenderDeformerSkinningBlend, ClothCollectionAttribute::RenderCustomResizingBlend } },  // Can be painted if required
 	};
+
+	static bool NamesHaveMatchingPrefix(const FName& Name, const FName& Prefix)
+	{
+#if UE_FNAME_OUTLINE_NUMBER
+		// Comparison index includes number. Create a new FName without a number and compare it to prefix.
+		FName NumberlessName(Name);
+		NumberlessName.SetNumber(NAME_NO_NUMBER_INTERNAL);
+		return NumberlessName == Prefix;
+#else
+		// Comparison index does not include number
+		return Name.GetComparisonIndex() == Prefix.GetComparisonIndex();
+#endif
+	}
+
+	template<typename T>
+	FName AddUniquePrefixedAttribute(const FName& Group, const FName& AttributePrefix, const TManagedArray<FName>* ExistingAttributes, TSharedRef<FManagedArrayCollection> Collection)
+	{
+		int32 MaxExistingNumber = 0;
+		if (ExistingAttributes)
+		{
+			for (const FName& ExistingAttr : *ExistingAttributes)
+			{
+				if (ExistingAttr == NAME_None)
+				{
+					continue;
+				}
+				if (ensure(NamesHaveMatchingPrefix(ExistingAttr, AttributePrefix)))
+				{
+					MaxExistingNumber = FMath::Max(MaxExistingNumber, ExistingAttr.GetNumber());
+				}
+			}
+		}
+
+		const FName NewAttributeName(AttributePrefix, MaxExistingNumber + 1);
+		check(!Collection->HasAttribute(NewAttributeName, Group));
+
+		Collection->AddAttribute<T>(NewAttributeName, Group);
+		return NewAttributeName;
+	}
 }  // End namespace UE::Chaos::ClothAsset::Private
 
 namespace UE::Chaos::ClothAsset
@@ -241,6 +305,7 @@ namespace UE::Chaos::ClothAsset
 		// Sim Vertices 2D Group
 		SimPosition2D = ManagedArrayCollection->FindAttribute<FVector2f>(ClothCollectionAttribute::SimPosition2D, ClothCollectionGroup::SimVertices2D);
 		SimVertex3DLookup = ManagedArrayCollection->FindAttribute<int32>(ClothCollectionAttribute::SimVertex3DLookup, ClothCollectionGroup::SimVertices2D);
+		SimImportVertexID = ManagedArrayCollection->FindAttribute<int32>(ClothCollectionAttribute::SimImportVertexID, ClothCollectionGroup::SimVertices2D);
 
 		// Sim Vertices 3D Group
 		SimPosition3D = ManagedArrayCollection->FindAttribute<FVector3f>(ClothCollectionAttribute::SimPosition3D, ClothCollectionGroup::SimVertices3D);
@@ -287,6 +352,13 @@ namespace UE::Chaos::ClothAsset
 		// Group Resizing Group
 		CustomResizingRegionSet = ManagedArrayCollection->FindAttribute<FString>(ClothCollectionAttribute::CustomResizingRegionSet, ClothCollectionGroup::CustomResizingRegions);
 		CustomResizingRegionType = ManagedArrayCollection->FindAttribute<int32>(ClothCollectionAttribute::CustomResizingRegionType, ClothCollectionGroup::CustomResizingRegions);
+
+		// Sim Accessory Meshes Group
+		SimAccessoryMeshName = ManagedArrayCollection->FindAttribute<FName>(ClothCollectionAttribute::SimAccessoryMeshName, ClothCollectionGroup::SimAccessoryMeshes);
+		SimAccessoryMeshPosition3DAttribute = ManagedArrayCollection->FindAttribute<FName>(ClothCollectionAttribute::SimAccessoryMeshPosition3DAttribute, ClothCollectionGroup::SimAccessoryMeshes);
+		SimAccessoryMeshNormalAttribute = ManagedArrayCollection->FindAttribute<FName>(ClothCollectionAttribute::SimAccessoryMeshNormalAttribute, ClothCollectionGroup::SimAccessoryMeshes);
+		SimAccessoryMeshBoneIndicesAttribute = ManagedArrayCollection->FindAttribute<FName>(ClothCollectionAttribute::SimAccessoryMeshBoneIndicesAttribute, ClothCollectionGroup::SimAccessoryMeshes);
+		SimAccessoryMeshBoneWeightsAttribute = ManagedArrayCollection->FindAttribute<FName>(ClothCollectionAttribute::SimAccessoryMeshBoneWeightsAttribute, ClothCollectionGroup::SimAccessoryMeshes);
 	}
 
 	FConstClothCollection::FConstClothCollection(const TSharedRef<const FManagedArrayCollection>& InManagedArrayCollection)
@@ -310,7 +382,14 @@ namespace UE::Chaos::ClothAsset
 				SimMorphTargetSimVertex3DIndex &&
 
 				// Sim Vertices 3D Group
-				PreResizedSimPosition3D;
+				PreResizedSimPosition3D &&
+
+				// Sim Accessory Meshes Group
+				SimAccessoryMeshName &&
+				SimAccessoryMeshPosition3DAttribute &&
+				SimAccessoryMeshNormalAttribute &&
+				SimAccessoryMeshBoneIndicesAttribute &&
+				SimAccessoryMeshBoneWeightsAttribute;
 		}
 
 		return
@@ -341,7 +420,6 @@ namespace UE::Chaos::ClothAsset
 			SimFacesEnd &&
 			SimPatternFabric &&
 
-
 			// Render Patterns Group
 			RenderVerticesStart &&
 			RenderVerticesEnd &&
@@ -371,6 +449,8 @@ namespace UE::Chaos::ClothAsset
 			// Sim Vertices 2D Group
 			SimPosition2D &&
 			SimVertex3DLookup &&
+			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::Import) ||
+				(SimImportVertexID)) &&
 
 			// Sim Vertices 3D Group
 			SimPosition3D &&
@@ -421,7 +501,15 @@ namespace UE::Chaos::ClothAsset
 			// Group Resizing Group
 			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::Resizing) ||
 				(CustomResizingRegionSet &&
-					CustomResizingRegionType));
+					CustomResizingRegionType)) &&
+
+			// Sim Accessory Meshes Group
+			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::SimAccessoryMeshes) ||
+				(SimAccessoryMeshName &&
+					SimAccessoryMeshPosition3DAttribute &&
+					SimAccessoryMeshNormalAttribute &&
+					SimAccessoryMeshBoneIndicesAttribute &&
+					SimAccessoryMeshBoneWeightsAttribute));
 	}
 
 	FClothCollection::FClothCollection(const TSharedRef<FManagedArrayCollection>& InManagedArrayCollection)
@@ -523,6 +611,10 @@ namespace UE::Chaos::ClothAsset
 		// Sim Vertices 2D Group
 		SimPosition2D = &GetManagedArrayCollection()->AddAttribute<FVector2f>(ClothCollectionAttribute::SimPosition2D, ClothCollectionGroup::SimVertices2D);
 		SimVertex3DLookup = &GetManagedArrayCollection()->AddAttribute<int32>(ClothCollectionAttribute::SimVertex3DLookup, ClothCollectionGroup::SimVertices2D, SimVertices3DDependency);
+		if (EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::Import))
+		{
+			SimImportVertexID = &GetManagedArrayCollection()->AddAttribute<int32>(ClothCollectionAttribute::SimImportVertexID, ClothCollectionGroup::SimVertices2D);
+		}
 
 		// Sim Vertices 3D Group
 		SimPosition3D = &GetManagedArrayCollection()->AddAttribute<FVector3f>(ClothCollectionAttribute::SimPosition3D, ClothCollectionGroup::SimVertices3D);
@@ -586,6 +678,16 @@ namespace UE::Chaos::ClothAsset
 			// Group Resizing Group
 			CustomResizingRegionSet = &GetManagedArrayCollection()->AddAttribute<FString>(ClothCollectionAttribute::CustomResizingRegionSet, ClothCollectionGroup::CustomResizingRegions);
 			CustomResizingRegionType = &GetManagedArrayCollection()->AddAttribute<int32>(ClothCollectionAttribute::CustomResizingRegionType, ClothCollectionGroup::CustomResizingRegions);
+		}
+
+		if (EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::SimAccessoryMeshes))
+		{
+			// Sim Accessory Meshes Group
+			SimAccessoryMeshName = &GetManagedArrayCollection()->AddAttribute<FName>(ClothCollectionAttribute::SimAccessoryMeshName, ClothCollectionGroup::SimAccessoryMeshes);
+			SimAccessoryMeshPosition3DAttribute = &GetManagedArrayCollection()->AddAttribute<FName>(ClothCollectionAttribute::SimAccessoryMeshPosition3DAttribute, ClothCollectionGroup::SimAccessoryMeshes);
+			SimAccessoryMeshNormalAttribute = &GetManagedArrayCollection()->AddAttribute<FName>(ClothCollectionAttribute::SimAccessoryMeshNormalAttribute, ClothCollectionGroup::SimAccessoryMeshes);
+			SimAccessoryMeshBoneIndicesAttribute = &GetManagedArrayCollection()->AddAttribute<FName>(ClothCollectionAttribute::SimAccessoryMeshBoneIndicesAttribute, ClothCollectionGroup::SimAccessoryMeshes);
+			SimAccessoryMeshBoneWeightsAttribute = &GetManagedArrayCollection()->AddAttribute<FName>(ClothCollectionAttribute::SimAccessoryMeshBoneWeightsAttribute, ClothCollectionGroup::SimAccessoryMeshes);
 		}
 	}
 
@@ -881,13 +983,19 @@ namespace UE::Chaos::ClothAsset
 
 		if (const TArray<FName>* const FixedAttributeNames = FixedAttributeNamesMap.Find(GroupName))  // Also checks that the group name is a recognized group name
 		{
+			const TArray<FName>* const FixedAttributePrefixNames = FixedAttributePrefixNamesMap.Find(GroupName);
+
 			const TArray<FName> AttributeNames = ManagedArrayCollection->AttributeNames(GroupName);
 
 			for (const FName& AttributeName : AttributeNames)
 			{
-				if (!FixedAttributeNames->Contains(AttributeName) && ManagedArrayCollection->FindAttributeTyped<T>(AttributeName, GroupName))
+				if (!FixedAttributeNames->Contains(AttributeName) && ManagedArrayCollection->FindAttributeTyped<T>(AttributeName, GroupName)
+					&& (!FixedAttributePrefixNames || !FixedAttributePrefixNames->ContainsByPredicate([&AttributeName](const FName& Prefix)
+						{
+							return Private::NamesHaveMatchingPrefix(AttributeName, Prefix);
+						})))
 				{
-					UserDefinedAttributeNames.Add(AttributeName);
+						UserDefinedAttributeNames.Add(AttributeName);
 				}
 			}
 		}
@@ -904,6 +1012,17 @@ namespace UE::Chaos::ClothAsset
 	TManagedArray<T>* FClothCollection::FindOrAddUserDefinedAttribute(const FName& Name, const FName& GroupName, const FName& GroupDependency)
 	{
 		using namespace UE::Chaos::ClothAsset::Private;
+		if (const TArray<FName>* const FixedAttributePrefixes = FixedAttributePrefixNamesMap.Find(GroupName))
+		{
+			// Don't allow adding a name reserved as a fixed attribute prefix.
+			if (FixedAttributePrefixes->ContainsByPredicate([&Name](const FName& Prefix)
+				{
+					return NamesHaveMatchingPrefix(Name, Prefix);
+				}))
+			{
+				return nullptr;
+			}
+		}
 		if (const TArray<FName>* const FixedAttributeNames = FixedAttributeNamesMap.Find(GroupName))
 		{
 			// Only allow adding to known groups. Do not allow adding a name reserved as a fixed attribute.
@@ -933,6 +1052,17 @@ namespace UE::Chaos::ClothAsset
 		using namespace UE::Chaos::ClothAsset::Private;
 		if (const TArray<FName>* const FixedAttributeNames = FixedAttributeNamesMap.Find(GroupName))
 		{
+			if (const TArray<FName>* const FixedAttributePrefixes = FixedAttributePrefixNamesMap.Find(GroupName))
+			{
+				// Don't allow removing a reserved attribute
+				if (FixedAttributePrefixes->ContainsByPredicate([&Name](const FName& Prefix)
+					{
+						return NamesHaveMatchingPrefix(Name, Prefix);
+					}))
+				{
+					return;
+				}
+			}
 			// User defined attributes are only allowed in known group names. Do not allow removing fixed attributes through this method.
 			if (!FixedAttributeNames->Contains(Name))
 			{
@@ -945,6 +1075,17 @@ namespace UE::Chaos::ClothAsset
 	bool FConstClothCollection::HasUserDefinedAttribute(const FName& Name, const FName& GroupName) const
 	{
 		using namespace UE::Chaos::ClothAsset::Private;
+		if (const TArray<FName>* const FixedAttributePrefixes = FixedAttributePrefixNamesMap.Find(GroupName))
+		{
+			// Don't consider reserved attribute prefixes as user defined.
+			if (FixedAttributePrefixes->ContainsByPredicate([&Name](const FName& Prefix)
+				{
+					return NamesHaveMatchingPrefix(Name, Prefix);
+				}))
+			{
+				return false;
+			}
+		}
 		if (const TArray<FName>* const FixedAttributeNames = FixedAttributeNamesMap.Find(GroupName))
 		{
 			// User defined attributes are only allowed in known group names.
@@ -973,6 +1114,17 @@ namespace UE::Chaos::ClothAsset
 	const TManagedArray<T>* FConstClothCollection::GetUserDefinedAttribute(const FName& Name, const FName& GroupName) const
 	{
 		using namespace UE::Chaos::ClothAsset::Private;
+		if (const TArray<FName>* const FixedAttributePrefixes = FixedAttributePrefixNamesMap.Find(GroupName))
+		{
+			// Don't consider reserved attribute prefixes as user defined.
+			if (FixedAttributePrefixes->ContainsByPredicate([&Name](const FName& Prefix)
+				{
+					return NamesHaveMatchingPrefix(Name, Prefix);
+				}))
+			{
+				return nullptr;
+			}
+		}
 		if (const TArray<FName>* const FixedAttributeNames = FixedAttributeNamesMap.Find(GroupName))
 		{
 			// User defined attributes are only allowed in known group names.
@@ -1001,6 +1153,17 @@ namespace UE::Chaos::ClothAsset
 	TManagedArray<T>* FClothCollection::GetUserDefinedAttribute(const FName& Name, const FName& GroupName)
 	{
 		using namespace UE::Chaos::ClothAsset::Private;
+		if (const TArray<FName>* const FixedAttributePrefixes = FixedAttributePrefixNamesMap.Find(GroupName))
+		{
+			// Don't consider reserved attribute prefixes as user defined.
+			if (FixedAttributePrefixes->ContainsByPredicate([&Name](const FName& Prefix)
+				{
+					return NamesHaveMatchingPrefix(Name, Prefix);
+				}))
+			{
+				return nullptr;
+			}
+		}
 		if (const TArray<FName>* const FixedAttributeNames = FixedAttributeNamesMap.Find(GroupName))
 		{
 			// User defined attributes are only allowed in known group names.
@@ -1042,6 +1205,17 @@ namespace UE::Chaos::ClothAsset
 	bool FConstClothCollection::IsValidUserDefinedAttributeName(const FName& Name, const FName& GroupName) const
 	{
 		using namespace UE::Chaos::ClothAsset::Private;
+		if (const TArray<FName>* const FixedAttributePrefixes = FixedAttributePrefixNamesMap.Find(GroupName))
+		{
+			// Don't consider reserved attribute prefixes as user defined.
+			if (FixedAttributePrefixes->ContainsByPredicate([&Name](const FName& Prefix)
+				{
+					return NamesHaveMatchingPrefix(Name, Prefix);
+				}))
+			{
+				return false;
+			}
+		}
 		if (const TArray<FName>* const FixedAttributeNames = FixedAttributeNamesMap.Find(GroupName))
 		{
 			// User defined attributes are only allowed in known group names and cannot be reserved by FixedAttributeNames.
@@ -1060,4 +1234,90 @@ namespace UE::Chaos::ClothAsset
 		}
 		return false;
 	}
+
+	const TManagedArray<FVector3f>* FConstClothCollection::GetSimAccessoryMeshPosition3D(const FName& AttributeName) const
+	{
+		if (AttributeName == NAME_None)
+		{
+			return nullptr;
+		}
+		check(Private::NamesHaveMatchingPrefix(AttributeName, ClothCollectionAttribute::SimAccessoryMeshPosition3DPrefix));
+		return ManagedArrayCollection->FindAttribute<FVector3f>(AttributeName, ClothCollectionGroup::SimVertices3D);
+	}
+
+	const TManagedArray<FVector3f>* FConstClothCollection::GetSimAccessoryMeshNormal(const FName& AttributeName) const
+	{
+		if (AttributeName == NAME_None)
+		{
+			return nullptr;
+		}
+		check(Private::NamesHaveMatchingPrefix(AttributeName, ClothCollectionAttribute::SimAccessoryMeshNormalPrefix));
+		return ManagedArrayCollection->FindAttribute<FVector3f>(AttributeName, ClothCollectionGroup::SimVertices3D);
+	}
+
+	const TManagedArray<TArray<int32>>* FConstClothCollection::GetSimAccessoryMeshBoneIndices(const FName& AttributeName) const
+	{
+		if (AttributeName == NAME_None)
+		{
+			return nullptr;
+		}
+		check(Private::NamesHaveMatchingPrefix(AttributeName, ClothCollectionAttribute::SimAccessoryMeshBoneIndicesPrefix));
+		return ManagedArrayCollection->FindAttribute<TArray<int32>>(AttributeName, ClothCollectionGroup::SimVertices3D);
+	}
+
+	const TManagedArray<TArray<float>>* FConstClothCollection::GetSimAccessoryMeshBoneWeights(const FName& AttributeName) const
+	{
+		if (AttributeName == NAME_None)
+		{
+			return nullptr;
+		}
+		check(Private::NamesHaveMatchingPrefix(AttributeName, ClothCollectionAttribute::SimAccessoryMeshBoneWeightsPrefix));
+		return ManagedArrayCollection->FindAttribute<TArray<float>>(AttributeName, ClothCollectionGroup::SimVertices3D);
+	}
+
+	FName FClothCollection::AddSimAccessoryMeshPosition3D()
+	{
+		return Private::AddUniquePrefixedAttribute<FVector3f>(ClothCollectionGroup::SimVertices3D, ClothCollectionAttribute::SimAccessoryMeshPosition3DPrefix, GetSimAccessoryMeshPosition3DAttribute(), GetManagedArrayCollection());
+	}
+
+	FName FClothCollection::AddSimAccessoryMeshNormal()
+	{
+		return Private::AddUniquePrefixedAttribute<FVector3f>(ClothCollectionGroup::SimVertices3D, ClothCollectionAttribute::SimAccessoryMeshNormalPrefix, GetSimAccessoryMeshNormalAttribute(), GetManagedArrayCollection());
+	}
+
+	FName FClothCollection::AddSimAccessoryMeshBoneIndices()
+	{
+		return Private::AddUniquePrefixedAttribute<TArray<int32>>(ClothCollectionGroup::SimVertices3D, ClothCollectionAttribute::SimAccessoryMeshBoneIndicesPrefix, GetSimAccessoryMeshBoneIndicesAttribute(), GetManagedArrayCollection());
+	}
+
+	FName FClothCollection::AddSimAccessoryMeshBoneWeights()
+	{
+		return Private::AddUniquePrefixedAttribute<TArray<float>>(ClothCollectionGroup::SimVertices3D, ClothCollectionAttribute::SimAccessoryMeshBoneWeightsPrefix, GetSimAccessoryMeshBoneWeightsAttribute(), GetManagedArrayCollection());
+	}
+
+	void FClothCollection::RemoveSimAccessoryMeshPosition3D(const FName& AttributeName)
+	{
+		check(Private::NamesHaveMatchingPrefix(AttributeName, ClothCollectionAttribute::SimAccessoryMeshPosition3DPrefix));
+		GetManagedArrayCollection()->RemoveAttribute(AttributeName, ClothCollectionGroup::SimVertices3D);
+	}
+
+	void FClothCollection::RemoveSimAccessoryMeshNormal(const FName& AttributeName)
+	{
+		check(Private::NamesHaveMatchingPrefix(AttributeName, ClothCollectionAttribute::SimAccessoryMeshNormalPrefix));
+		GetManagedArrayCollection()->RemoveAttribute(AttributeName, ClothCollectionGroup::SimVertices3D);
+	}
+
+	void FClothCollection::RemoveSimAccessoryMeshBoneIndices(const FName& AttributeName)
+	{
+		check(Private::NamesHaveMatchingPrefix(AttributeName, ClothCollectionAttribute::SimAccessoryMeshBoneIndicesPrefix));
+		GetManagedArrayCollection()->RemoveAttribute(AttributeName, ClothCollectionGroup::SimVertices3D);
+	}
+
+	void FClothCollection::RemoveSimAccessoryMeshBoneWeights(const FName& AttributeName)
+	{
+		check(Private::NamesHaveMatchingPrefix(AttributeName, ClothCollectionAttribute::SimAccessoryMeshBoneWeightsPrefix));
+		GetManagedArrayCollection()->RemoveAttribute(AttributeName, ClothCollectionGroup::SimVertices3D);
+	}
+
+
 } // End namespace UE::Chaos::ClothAsset

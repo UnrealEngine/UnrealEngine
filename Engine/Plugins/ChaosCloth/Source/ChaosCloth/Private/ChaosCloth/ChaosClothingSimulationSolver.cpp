@@ -1666,106 +1666,106 @@ void FClothingSimulationSolver::ApplyPreSimulationTransforms()
 	{
 		const TArray<uint32> ActiveGroups = Evolution->GetActiveGroupsArray();
 		PhysicsParallelFor(ActiveGroups.Num(), [this, &ActiveGroups, &DeltaLocalSpaceLocation, MaxVelocitySquared](int32 ActiveGroupIndex)
-		{
-			const uint32 GroupId = ActiveGroups[ActiveGroupIndex];
+			{
+				const uint32 GroupId = ActiveGroups[ActiveGroupIndex];
 
-		// Update particles
-		const TSet<int32>& ActiveSoftBodies = Evolution->GetGroupActiveSoftBodies(GroupId);
-		const Softs::FSolverRigidTransform3& GroupSpaceTransform = PreSimulationTransforms[GroupId];
-		for (const int32 SoftBodyId : ActiveSoftBodies)
-		{
-			Softs::FSolverParticlesRange& Particles = Evolution->GetSoftBodyParticles(SoftBodyId);
+				// Update particles
+				const TSet<int32>& ActiveSoftBodies = Evolution->GetGroupActiveSoftBodies(GroupId);
+				const Softs::FSolverRigidTransform3& GroupSpaceTransform = PreSimulationTransforms[GroupId];
+				for (const int32 SoftBodyId : ActiveSoftBodies)
+				{
+					Softs::FSolverParticlesRange& Particles = Evolution->GetSoftBodyParticles(SoftBodyId);
 #if INTEL_ISPC
-			if (bRealTypeCompatibleWithISPC && bChaos_PreSimulationTransforms_ISPC_Enabled)  // TODO: Make the ISPC works with both Single and Double depending on the FSolverReal type
-			{
-				if (MaxVelocitySquared == TNumericLimits<FSolverReal>::Max())
-				{
-					ispc::ApplyPreSimulationTransform(
-						(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
-						(ispc::FVector3f*)Particles.GetV().GetData(),
-						(ispc::FVector3f*)Particles.XArray().GetData(),
-						(ispc::FVector3f*)Particles.GetArrayView(OldAnimationPositions).GetData(),
-						(ispc::FVector3f*)Particles.GetArrayView(AnimationVelocities).GetData(),
-						Particles.GetInvM().GetData(),
-						(const ispc::FVector3f*)Particles.GetConstArrayView(AnimationPositions).GetData(),
-						(const ispc::FTransform3f&)GroupSpaceTransform,
-						(const ispc::FVector3f&)DeltaLocalSpaceLocation,
-						DeltaTime,
-						Particles.GetRangeSize());
-				}
-				else
-				{
-					ispc::ApplyPreSimulationTransformAndClampVelocity(
-						(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
-						(ispc::FVector3f*)Particles.GetV().GetData(),
-						(ispc::FVector3f*)Particles.XArray().GetData(),
-						(ispc::FVector3f*)Particles.GetArrayView(OldAnimationPositions).GetData(),
-						(ispc::FVector3f*)Particles.GetArrayView(AnimationVelocities).GetData(),
-						Particles.GetInvM().GetData(),
-						(const ispc::FVector3f*)Particles.GetConstArrayView(AnimationPositions).GetData(),
-						(const ispc::FTransform3f&)GroupSpaceTransform,
-						(ispc::FVector3f&)DeltaLocalSpaceLocation,
-						DeltaTime,
-						Particles.GetRangeSize(),
-						MaxVelocitySquared);
-				}
-			}
-			else
-#endif
-			{
-				TArrayView<Softs::FSolverVec3> OldAnimationPositionsView = Particles.GetArrayView(OldAnimationPositions);
-				TArrayView<Softs::FSolverVec3> AnimationVelocitiesView = Particles.GetArrayView(AnimationVelocities);
-				TConstArrayView<Softs::FSolverVec3> AnimationPositionsView = Particles.GetConstArrayView(AnimationPositions);
-
-				PhysicsParallelFor(Particles.GetRangeSize(),
-					[this, &GroupSpaceTransform, &OldAnimationPositionsView, &AnimationVelocitiesView, &AnimationPositionsView, &DeltaLocalSpaceLocation, &Particles, MaxVelocitySquared](int32 Index)
-				{
-
-					// Update initial state for particles
-					Particles.P(Index) = Particles.X(Index) = GroupSpaceTransform.TransformPositionNoScale(Particles.X(Index)) - DeltaLocalSpaceLocation;
-					Particles.V(Index) = GroupSpaceTransform.TransformVector(Particles.V(Index));
-
-					// Copy InvM over to PAndInvM
-					Particles.PAndInvM(Index).InvM = Particles.InvM(Index);
-
-					// Update anim initial state (target updated by skinning)
-					OldAnimationPositionsView[Index] = GroupSpaceTransform.TransformPositionNoScale(OldAnimationPositionsView[Index]) - DeltaLocalSpaceLocation;
-
-					// Update Animation velocities
-					AnimationVelocitiesView[Index] = (AnimationPositionsView[Index] - OldAnimationPositionsView[Index]) / DeltaTime;
-
-					// Clamp relative velocity
-					const FSolverVec3 RelVelocity = Particles.V(Index) - AnimationVelocitiesView[Index];
-					const FSolverReal RelVelocitySquaredLength = RelVelocity.SquaredLength();
-					if (RelVelocitySquaredLength > MaxVelocitySquared)
+					if (bRealTypeCompatibleWithISPC && bChaos_PreSimulationTransforms_ISPC_Enabled)  // TODO: Make the ISPC works with both Single and Double depending on the FSolverReal type
 					{
-						Particles.V(Index) = AnimationVelocitiesView[Index] + RelVelocity * FMath::Sqrt(MaxVelocitySquared / RelVelocitySquaredLength);
+						if (MaxVelocitySquared == TNumericLimits<FSolverReal>::Max())
+						{
+							ispc::ApplyPreSimulationTransform(
+								(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
+								(ispc::FVector3f*)Particles.GetV().GetData(),
+								(ispc::FVector3f*)Particles.XArray().GetData(),
+								(ispc::FVector3f*)Particles.GetArrayView(OldAnimationPositions).GetData(),
+								(ispc::FVector3f*)Particles.GetArrayView(AnimationVelocities).GetData(),
+								Particles.GetInvM().GetData(),
+								(const ispc::FVector3f*)Particles.GetConstArrayView(AnimationPositions).GetData(),
+								(const ispc::FTransform3f&)GroupSpaceTransform,
+								(const ispc::FVector3f&)DeltaLocalSpaceLocation,
+								DeltaTime,
+								Particles.GetRangeSize());
+						}
+						else
+						{
+							ispc::ApplyPreSimulationTransformAndClampVelocity(
+								(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
+								(ispc::FVector3f*)Particles.GetV().GetData(),
+								(ispc::FVector3f*)Particles.XArray().GetData(),
+								(ispc::FVector3f*)Particles.GetArrayView(OldAnimationPositions).GetData(),
+								(ispc::FVector3f*)Particles.GetArrayView(AnimationVelocities).GetData(),
+								Particles.GetInvM().GetData(),
+								(const ispc::FVector3f*)Particles.GetConstArrayView(AnimationPositions).GetData(),
+								(const ispc::FTransform3f&)GroupSpaceTransform,
+								(ispc::FVector3f&)DeltaLocalSpaceLocation,
+								DeltaTime,
+								Particles.GetRangeSize(),
+								MaxVelocitySquared);
+						}
 					}
-					}, Particles.GetRangeSize() < ClothSolverMinParallelBatchSize);
-				}
-			}
+					else
+#endif
+					{
+						TArrayView<Softs::FSolverVec3> OldAnimationPositionsView = Particles.GetArrayView(OldAnimationPositions);
+						TArrayView<Softs::FSolverVec3> AnimationVelocitiesView = Particles.GetArrayView(AnimationVelocities);
+						TConstArrayView<Softs::FSolverVec3> AnimationPositionsView = Particles.GetConstArrayView(AnimationPositions);
 
-			// Update collision particles
-			const TSet<int32>& ActiveCollisionRanges = Evolution->GetGroupActiveCollisionParticleRanges(GroupId);
-			for (const int32 CollisionRangeId : ActiveCollisionRanges)
-			{
-				Softs::FSolverCollisionParticlesRange& CollisionParticles = Evolution->GetCollisionParticleRange(CollisionRangeId);
-				TArrayView<Softs::FSolverRigidTransform3> OldCollisionTransformsView = CollisionParticles.GetArrayView(OldCollisionTransforms);
-				for (int32 Index = 0; Index < CollisionParticles.GetRangeSize(); ++Index)
-				{
-					// Update initial state for collisions
-					OldCollisionTransformsView[Index] = OldCollisionTransformsView[Index] * GroupSpaceTransform;
-					OldCollisionTransformsView[Index].AddToTranslation(-DeltaLocalSpaceLocation);
-					CollisionParticles.X(Index) = OldCollisionTransformsView[Index].GetTranslation();
-					CollisionParticles.SetR(Index, OldCollisionTransformsView[Index].GetRotation());
+						PhysicsParallelFor(Particles.GetRangeSize(),
+							[this, &GroupSpaceTransform, &OldAnimationPositionsView, &AnimationVelocitiesView, &AnimationPositionsView, &DeltaLocalSpaceLocation, &Particles, MaxVelocitySquared](int32 Index)
+							{
+
+								// Update initial state for particles
+								Particles.P(Index) = Particles.X(Index) = GroupSpaceTransform.TransformPositionNoScale(Particles.X(Index)) - DeltaLocalSpaceLocation;
+								Particles.V(Index) = GroupSpaceTransform.TransformVector(Particles.V(Index));
+
+								// Copy InvM over to PAndInvM
+								Particles.PAndInvM(Index).InvM = Particles.InvM(Index);
+
+								// Update anim initial state (target updated by skinning)
+								OldAnimationPositionsView[Index] = GroupSpaceTransform.TransformPositionNoScale(OldAnimationPositionsView[Index]) - DeltaLocalSpaceLocation;
+
+								// Update Animation velocities
+								AnimationVelocitiesView[Index] = (AnimationPositionsView[Index] - OldAnimationPositionsView[Index]) / DeltaTime;
+
+								// Clamp relative velocity
+								const FSolverVec3 RelVelocity = Particles.V(Index) - AnimationVelocitiesView[Index];
+								const FSolverReal RelVelocitySquaredLength = RelVelocity.SquaredLength();
+								if (RelVelocitySquaredLength > MaxVelocitySquared)
+								{
+									Particles.V(Index) = AnimationVelocitiesView[Index] + RelVelocity * FMath::Sqrt(MaxVelocitySquared / RelVelocitySquaredLength);
+								}
+							}, Particles.GetRangeSize() < ClothSolverMinParallelBatchSize);
+					}
 				}
-				if (FClothComplexColliders* const Colliders = GetComplexColliders(CollisionRangeId))
+
+				// Update collision particles
+				const TSet<int32>& ActiveCollisionRanges = Evolution->GetGroupActiveCollisionParticleRanges(GroupId);
+				for (const int32 CollisionRangeId : ActiveCollisionRanges)
 				{
-					Colliders->ApplyPreSimulationTransforms(GroupSpaceTransform, DeltaLocalSpaceLocation, CollisionParticles.GetConstArrayView(OldCollisionTransforms),
-						CollisionParticles.GetConstArrayView(CollisionTransforms), DeltaTime);
+					Softs::FSolverCollisionParticlesRange& CollisionParticles = Evolution->GetCollisionParticleRange(CollisionRangeId);
+					TArrayView<Softs::FSolverRigidTransform3> OldCollisionTransformsView = CollisionParticles.GetArrayView(OldCollisionTransforms);
+					for (int32 Index = 0; Index < CollisionParticles.GetRangeSize(); ++Index)
+					{
+						// Update initial state for collisions
+						OldCollisionTransformsView[Index] = OldCollisionTransformsView[Index] * GroupSpaceTransform;
+						OldCollisionTransformsView[Index].AddToTranslation(-DeltaLocalSpaceLocation);
+						CollisionParticles.X(Index) = OldCollisionTransformsView[Index].GetTranslation();
+						CollisionParticles.SetR(Index, OldCollisionTransformsView[Index].GetRotation());
+					}
+					if (FClothComplexColliders* const Colliders = GetComplexColliders(CollisionRangeId))
+					{
+						Colliders->ApplyPreSimulationTransforms(GroupSpaceTransform, DeltaLocalSpaceLocation, CollisionParticles.GetConstArrayView(OldCollisionTransforms),
+							CollisionParticles.GetConstArrayView(CollisionTransforms), DeltaTime);
+					}
 				}
-			}
-		}, /*bForceSingleThreaded =*/ !bClothSolverParallelClothPreUpdate);
+			}, /*bForceSingleThreaded =*/ !bClothSolverParallelClothPreUpdate);
 	}
 	else
 	{
@@ -1876,6 +1876,12 @@ void FClothingSimulationSolver::ApplyPreSimulationTransforms()
 				CollisionParticles.SetR(Index, OldCollisionTransforms[Index].GetRotation());
 			});
 		}
+	}
+
+	for (FClothingSimulationCloth* const Cloth : Cloths)
+	{
+		check(Cloth);
+		Cloth->ApplyPreSimulationTransforms(this, DeltaLocalSpaceLocation, PreSimulationTransforms[Cloth->GetGroupId()], DeltaTime);
 	}
 }
 
@@ -1999,6 +2005,12 @@ void FClothingSimulationSolver::PreSubstep( const Softs::FSolverReal Interpolati
 				}, RangeSize < ClothSolverMinParallelBatchSize);
 			}
 		}, /*bForceSingleThreaded =*/ !bClothSolverParallelClothPreUpdate);
+	}
+
+	for (FClothingSimulationCloth* const Cloth : Cloths)
+	{
+		check(Cloth);
+		Cloth->PreSubstep(this, InterpolationAlpha);
 	}
 }
 

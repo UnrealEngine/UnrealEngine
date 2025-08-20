@@ -10,6 +10,7 @@
 #include "ChaosClothAsset/CollectionClothFabricFacade.h"
 #include "ChaosClothAsset/CollectionClothRenderPatternFacade.h"
 #include "ChaosClothAsset/CollectionClothSeamFacade.h"
+#include "ChaosClothAsset/CollectionClothSimAccessoryMeshFacade.h"
 #include "ChaosClothAsset/CollectionClothSimMorphTargetFacade.h"
 #include "ChaosClothAsset/CollectionClothSimPatternFacade.h"
 #include "ChaosClothAsset/IsUserAttributeType.h"
@@ -104,6 +105,7 @@ namespace UE::Chaos::ClothAsset
 		UE_API int32 GetNumSimVertices2D() const;
 		UE_API TConstArrayView<FVector2f> GetSimPosition2D() const;
 		UE_API TConstArrayView<int32> GetSimVertex3DLookup() const;
+		UE_API TConstArrayView<int32> GetSimImportVertexID() const;
 
 		//~ Sim Vertices 3D Group
 		/** Return the total number of 3D simulation vertices for this collection. */
@@ -144,6 +146,19 @@ namespace UE::Chaos::ClothAsset
 		UE_API FCollectionClothSimMorphTargetConstFacade GetSimMorphTarget(int32 MorphTargetIndex) const;
 		/** Return a view of all sim morph target names */
 		UE_API TConstArrayView<FString> GetSimMorphTargetName() const;
+
+		//~ Sim Accessory Meshes Group
+		/** Return the number of accessory meshes in this collection. */
+		UE_API int32 GetNumSimAccessoryMeshes() const;
+		/** Lookup sim accessory mesh by name. Returns INDEX_NONE if not found. */
+		UE_API int32 FindSimAccessoryMeshIndexByName(const FName& AccessoryMeshName) const;
+		/** Return the sim accessory mesh facade for the specified accessor mesh index */
+		UE_API FCollectionClothSimAccessoryMeshConstFacade GetSimAccessoryMesh(int32 MeshIndex) const;
+		UE_API TConstArrayView<FName> GetSimAccessoryMeshName() const;
+		UE_API TConstArrayView<FName> GetSimAccessoryMeshPosition3DAttribute() const;
+		UE_API TConstArrayView<FName> GetSimAccessoryMeshNormalAttribute() const;
+		UE_API TConstArrayView<FName> GetSimAccessoryMeshBoneIndicesAttribute() const;
+		UE_API TConstArrayView<FName> GetSimAccessoryMeshBoneWeightsAttribute() const;
 
 		//~ Sim Morph Target Vertices Group
 		/** Return the total number of sim morph target vertices in this collection. */
@@ -308,6 +323,7 @@ namespace UE::Chaos::ClothAsset
 		//~ Pattern Sim Vertices 2D Group
 		/** SetNumSimVertices2D per pattern within pattern facade. */
 		UE_API TArrayView<FVector2f> GetSimPosition2D();
+		UE_API TArrayView<int32> GetSimImportVertexID();
 
 		//~ Pattern Sim Vertices 3D Group
 		UE_API TArrayView<FVector3f> GetSimPosition3D();
@@ -368,6 +384,23 @@ namespace UE::Chaos::ClothAsset
 		UE_API TArrayView<int32> GetSimMorphTargetSimVertex3DIndex();
 		/** Remove a sorted list of sim morph target vertices. */
 		UE_API void RemoveSimMorphTargetVertices3D(const TArray<int32>& SortedDeletionList);
+
+		//~ Sim Accessory Meshes Group
+		/** Set the new number of accessory meshes to this cloth. */
+		UE_API void SetNumSimAccessoryMeshes(int32 NumMeshes, bool bCookedOnly = false);
+		/** Add a new accessory mesh to this cloth and return its index in the accessory mesh list. */
+		UE_API int32 AddSimAccessoryMesh();
+		/** Return an accessory mesh facade for the specified accessory mesh index. */
+		UE_API FCollectionClothSimAccessoryMeshFacade GetSimAccessoryMesh(int32 MeshIndex);
+		/** Add a new accessory mesh to this cloth and return the accessory mesh facade set to its index. */
+		FCollectionClothSimAccessoryMeshFacade AddGetSimAccessoryMesh() { return GetSimAccessoryMesh(AddSimAccessoryMesh()); }
+		/** Remove a sorted list of accessory meshes. */
+		UE_API void RemoveSimAccessoryMeshes(const TArray<int32>& SortedDeletionList);
+		UE_API TArrayView<FName> GetSimAccessoryMeshName();
+		UE_API TArrayView<FName> GetSimAccessoryMeshPosition3DAttribute();
+		UE_API TArrayView<FName> GetSimAccessoryMeshNormalAttribute();
+		UE_API TArrayView<FName> GetSimAccessoryMeshBoneIndicesAttribute();
+		UE_API TArrayView<FName> GetSimAccessoryMeshBoneWeightsAttribute();
 
 		//~ Render Patterns Group
 		/** Set the new number of patterns to this cloth LOD. */

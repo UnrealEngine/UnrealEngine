@@ -439,6 +439,32 @@ const FVisualizationOption FVisualizationOption::OptionData[] =
 			EditorVisualization.ExtendViewportShowMenuMorphTargetSelector(MenuBuilder);
 		})),
 	FVisualizationOption(
+		FClothVisualizationDebugDraw::CreateLambda([](const FClothEditorSimulationVisualization& EditorVisualization, const ::Chaos::FClothVisualizationNoGC& Visualization, FPrimitiveDrawInterface* PDI)
+		{
+			const FString* const AccessoryMeshName = EditorVisualization.GetCurrentlySelectedAccessoryMesh();
+			Visualization.DrawAccessoryMesh(PDI, AccessoryMeshName ? FName(*AccessoryMeshName) : NAME_None);
+		}),
+		LOCTEXT("ChaosVisName_DrawAccessoryMesh", "Accessory Mesh"), 
+		LOCTEXT("ChaosVisName_DrawAccessoryMesh_ToolTip", "Draw an accessory mesh."), 
+		/*bDisablesSimulation =*/false, /*bHidesClothSections=*/false, /*bDefaultFlagValue=*/false,
+		FAdditionalMenus::CreateLambda([](FClothEditorSimulationVisualization& EditorVisualization, FMenuBuilder& MenuBuilder)
+		{
+			EditorVisualization.ExtendViewportShowMenuAccessoryMeshSelector(MenuBuilder);
+		})),
+	FVisualizationOption(
+		FClothVisualizationDebugDraw::CreateLambda([](const FClothEditorSimulationVisualization& EditorVisualization, const ::Chaos::FClothVisualizationNoGC& Visualization, FPrimitiveDrawInterface* PDI)
+		{
+			const FString* const AccessoryMeshName = EditorVisualization.GetCurrentlySelectedAccessoryMesh();
+			Visualization.DrawAccessoryMeshNormals(PDI, AccessoryMeshName ? FName(*AccessoryMeshName) : NAME_None, EditorVisualization.GetAccessoryMeshNormalLength());
+		}),
+		LOCTEXT("ChaosVisName_DrawAccessoryMeshNormals", "Accessory Mesh Normals"), 
+		LOCTEXT("ChaosVisName_DrawAccessoryMeshNormals_ToolTip", "Draw an accessory mesh's normals."), 
+		/*bDisablesSimulation =*/false, /*bHidesClothSections=*/false, /*bDefaultFlagValue=*/false,
+		FAdditionalMenus::CreateLambda([](FClothEditorSimulationVisualization& EditorVisualization, FMenuBuilder& MenuBuilder)
+		{
+			EditorVisualization.ExtendViewportShowMenuAccessoryMeshNormalsLength(MenuBuilder);
+		})),
+	FVisualizationOption(
 		FClothVisualizationDebugDraw::CreateLambda([](const FClothEditorSimulationVisualization&, const ::Chaos::FClothVisualizationNoGC& Visualization, FPrimitiveDrawInterface* PDI)
 		{
 			Visualization.DrawInpaintWeightsMatched(PDI);
@@ -583,10 +609,17 @@ void FClothEditorSimulationVisualization::RefreshMenusForClothComponent(const UC
 {
 	TArray<FString> WeightMaps;
 	TArray<FString> MorphTargets;
+	TArray<FString> AccessoryMeshes;
 	if (const ::Chaos::FClothVisualizationNoGC* const Visualization = ClothComponent && ClothComponent->GetClothSimulationProxy() ? ClothComponent->GetClothSimulationProxy()->GetClothVisualization() : nullptr)
 	{
 		WeightMaps = Visualization->GetAllWeightMapNames();
 		MorphTargets = Visualization->GetAllMorphTargetNames();
+		const TArray<FName> AccessoryMeshNames = Visualization->GetAllAccessoryMeshNames();
+		AccessoryMeshes.Reserve(AccessoryMeshNames.Num());
+		for (const FName& AccessoryMeshName : AccessoryMeshNames)
+		{
+			AccessoryMeshes.Add(AccessoryMeshName.ToString());
+		}
 	}
 
 	auto RefreshMenuNames = [](const TArray<FString>& AllNames, FNameSelectionData& SelectionData)
@@ -622,6 +655,7 @@ void FClothEditorSimulationVisualization::RefreshMenusForClothComponent(const UC
 
 	RefreshMenuNames(WeightMaps, WeightMapSelection);
 	RefreshMenuNames(MorphTargets, MorphTargetSelection);
+	RefreshMenuNames(AccessoryMeshes, AccessoryMeshSelection);
 }
 
 void FClothEditorSimulationVisualization::DebugDrawSimulation(const UChaosClothComponent* ClothComponent, FPrimitiveDrawInterface* PDI)

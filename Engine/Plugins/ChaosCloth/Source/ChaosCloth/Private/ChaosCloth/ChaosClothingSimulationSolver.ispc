@@ -87,6 +87,30 @@ export void ApplyPreSimulationTransform(uniform FVector4f ParticlesPandInvM[],
 	}
 }
 
+export void ApplyAnimationPreSimulationTransform(uniform FVector3f OldAnimationPositions[],
+										uniform FVector3f AnimationVelocities[],
+										const uniform FVector3f AnimationPositions[],
+										const uniform FTransform3f& GroupSpaceTransform,
+										const uniform FVector3f &DeltaLocalSpaceLocation,
+										const uniform float DeltaTime,
+										const uniform int32 NumParticles)
+{
+	foreach(i = 0 ... NumParticles)
+	{
+		const uniform int32 Index = extract(i, 0);
+
+		const varying FVector3f OldAnimationPosition = VectorLoad(&OldAnimationPositions[Index]);
+		const varying FVector3f AP = TransformPosition(GroupSpaceTransform, OldAnimationPosition) - DeltaLocalSpaceLocation;
+
+		VectorStore(&OldAnimationPositions[Index], AP);
+
+		const varying FVector3f AnimationPosition = VectorLoad(&AnimationPositions[Index]);
+		const varying FVector3f AV = (AnimationPosition - AP) / DeltaTime;
+
+		VectorStore(&AnimationVelocities[Index], AV);
+	}
+}
+
 export void ApplyPreSimulationTransformAndClampVelocity(uniform FVector4f ParticlesPandInvM[],
 										uniform FVector3f ParticlesV[],
 										uniform FVector3f ParticlesX[],

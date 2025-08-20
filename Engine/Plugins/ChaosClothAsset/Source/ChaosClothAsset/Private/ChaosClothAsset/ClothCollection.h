@@ -188,6 +188,7 @@ namespace UE::Chaos::ClothAsset
 		//~ Sim Vertices 2D Group
 		const TManagedArray<FVector2f>* GetSimPosition2D() const { return SimPosition2D; }
 		const TManagedArray<int32>* GetSimVertex3DLookup() const { return SimVertex3DLookup; }
+		const TManagedArray<int32>* GetSimImportVertexID() const { return SimImportVertexID; }
 
 		//~ Sim Vertices 3D Group
 		const TManagedArray<FVector3f>* GetSimPosition3D() const { return SimPosition3D; }
@@ -200,6 +201,12 @@ namespace UE::Chaos::ClothAsset
 		const TManagedArray<TArray<int32>>* GetSimVertex2DLookup() const { return SimVertex2DLookup; }
 		const TManagedArray<TArray<int32>>* GetSeamStitchLookup() const { return SeamStitchLookup; }
 		const TManagedArray<float>* GetSimCustomResizingBlend() const { return SimCustomResizingBlend; }
+
+		//~ Sim Vertices 3D Group -- Sim Accessory Mesh
+		const TManagedArray<FVector3f>* GetSimAccessoryMeshPosition3D(const FName& AttributeName) const;
+		const TManagedArray<FVector3f>* GetSimAccessoryMeshNormal(const FName& AttributeName) const;
+		const TManagedArray<TArray<int32>>* GetSimAccessoryMeshBoneIndices(const FName& AttributeName) const;
+		const TManagedArray<TArray<float>>* GetSimAccessoryMeshBoneWeights(const FName& AttributeName) const;
 
 		//~ Sim Morph Targets Group
 		const TManagedArray<FString>* GetSimMorphTargetName() const { return SimMorphTargetName; }
@@ -234,6 +241,13 @@ namespace UE::Chaos::ClothAsset
 		//~ Custom Resizing Regions Group
 		const TManagedArray<FString>* GetCustomResizingRegionSet() const { return CustomResizingRegionSet; }
 		const TManagedArray<int32>* GetCustomResizingRegionType() const { return CustomResizingRegionType; }
+
+		//~ Sim Accessory Meshes Group
+		const TManagedArray<FName>* GetSimAccessoryMeshName() const { return SimAccessoryMeshName; }
+		const TManagedArray<FName>* GetSimAccessoryMeshPosition3DAttribute() const { return SimAccessoryMeshPosition3DAttribute; }
+		const TManagedArray<FName>* GetSimAccessoryMeshNormalAttribute() const { return SimAccessoryMeshNormalAttribute; }
+		const TManagedArray<FName>* GetSimAccessoryMeshBoneIndicesAttribute() const { return SimAccessoryMeshBoneIndicesAttribute; }
+		const TManagedArray<FName>* GetSimAccessoryMeshBoneWeightsAttribute() const { return SimAccessoryMeshBoneWeightsAttribute; }
 
 	protected:
 		struct TProtectedInit {};
@@ -303,6 +317,7 @@ namespace UE::Chaos::ClothAsset
 		//~ Sim Vertices 2D Group
 		const TManagedArray<FVector2f>* SimPosition2D;
 		const TManagedArray<int32>* SimVertex3DLookup; // Lookup into corresponding 3D vertices
+		const TManagedArray<int32>* SimImportVertexID; // Can be populated by importers to match data 
 
 		//~ Sim Vertices 3D Group
 		const TManagedArray<FVector3f>* SimPosition3D;
@@ -349,6 +364,13 @@ namespace UE::Chaos::ClothAsset
 		//~ Group Resizing Group
 		const TManagedArray<FString>* CustomResizingRegionSet; // Name of the set associated with this binding type
 		const TManagedArray<int32>* CustomResizingRegionType; // Actually an Enum for binding type
+
+		//~ Sim Accessory Meshes Group
+		const TManagedArray<FName>* SimAccessoryMeshName;
+		const TManagedArray<FName>* SimAccessoryMeshPosition3DAttribute;
+		const TManagedArray<FName>* SimAccessoryMeshNormalAttribute;
+		const TManagedArray<FName>* SimAccessoryMeshBoneIndicesAttribute;
+		const TManagedArray<FName>* SimAccessoryMeshBoneWeightsAttribute;
 	};
 
 	/**
@@ -456,6 +478,7 @@ namespace UE::Chaos::ClothAsset
 		//~ Sim Vertices 2D Group
 		TManagedArray<FVector2f>* GetSimPosition2D() { return const_cast<TManagedArray<FVector2f>*>(SimPosition2D); }
 		TManagedArray<int32>* GetSimVertex3DLookup() { return const_cast<TManagedArray<int32>*>(SimVertex3DLookup); }
+		TManagedArray<int32>* GetSimImportVertexID() { return const_cast<TManagedArray<int32>*>(SimImportVertexID); }
 
 		//~ Sim Vertices 3D Group
 		TManagedArray<FVector3f>* GetSimPosition3D() { return const_cast<TManagedArray<FVector3f>*>(SimPosition3D); }
@@ -468,6 +491,25 @@ namespace UE::Chaos::ClothAsset
 		TManagedArray<TArray<int32>>* GetSimVertex2DLookup() { return const_cast<TManagedArray<TArray<int32>>*>(SimVertex2DLookup); }
 		TManagedArray<TArray<int32>>* GetSeamStitchLookup() { return const_cast<TManagedArray<TArray<int32>>*>(SeamStitchLookup); }
 		TManagedArray<float>* GetSimCustomResizingBlend() { return const_cast<TManagedArray<float>*>(SimCustomResizingBlend); }
+
+		//~ Sim Vertices 3D Group -- Sim Accessory Mesh
+		TManagedArray<FVector3f>* GetSimAccessoryMeshPosition3D(const FName& AttributeName) { return const_cast<TManagedArray<FVector3f>*>(((FConstClothCollection*)this)->GetSimAccessoryMeshPosition3D(AttributeName)); }
+		TManagedArray<FVector3f>* GetSimAccessoryMeshNormal(const FName& AttributeName) const { return const_cast<TManagedArray<FVector3f>*>(((FConstClothCollection*)this)->GetSimAccessoryMeshNormal(AttributeName)); }
+		TManagedArray<TArray<int32>>* GetSimAccessoryMeshBoneIndices(const FName& AttributeName) const { return const_cast<TManagedArray<TArray<int32>>*>(((FConstClothCollection*)this)->GetSimAccessoryMeshBoneIndices(AttributeName)); }
+		TManagedArray<TArray<float>>* GetSimAccessoryMeshBoneWeights(const FName& AttributeName) const { return const_cast<TManagedArray<TArray<float>>*>(((FConstClothCollection*)this)->GetSimAccessoryMeshBoneWeights(AttributeName)); }
+
+		// Add accessory mesh attribute and return resulting attribute's name. Note: these currently do a linear search through existing attributes to generate a unique name.
+		// This does not record the new attribute in the associated SimAccessoryMesh group Attribute 
+		FName AddSimAccessoryMeshPosition3D();
+		FName AddSimAccessoryMeshNormal();
+		FName AddSimAccessoryMeshBoneIndices();
+		FName AddSimAccessoryMeshBoneWeights();
+		// Remove accessory mesh attribute by name.
+		// This does not reset the attribute in the associated SimAccessoryMesh group Attribute 
+		void RemoveSimAccessoryMeshPosition3D(const FName& AttributeName);
+		void RemoveSimAccessoryMeshNormal(const FName& AttributeName);
+		void RemoveSimAccessoryMeshBoneIndices(const FName& AttributeName);
+		void RemoveSimAccessoryMeshBoneWeights(const FName& AttributeName);
 
 		//~ Sim Morph Targets Group
 		TManagedArray<FString>* GetSimMorphTargetName() { return const_cast<TManagedArray<FString>*>(SimMorphTargetName); }
@@ -502,6 +544,13 @@ namespace UE::Chaos::ClothAsset
 		//~ Group Resizing Group
 		TManagedArray<FString>* GetCustomResizingRegionSet() { return const_cast<TManagedArray<FString>*>(CustomResizingRegionSet); }
 		TManagedArray<int32>* GetCustomResizingRegionType() { return const_cast<TManagedArray<int32>*>(CustomResizingRegionType); }
+
+		//~ Sim Accessory Meshes Group
+		TManagedArray<FName>* GetSimAccessoryMeshName() const { return const_cast<TManagedArray<FName>*>(SimAccessoryMeshName); }
+		TManagedArray<FName>* GetSimAccessoryMeshPosition3DAttribute() const { return const_cast<TManagedArray<FName>*>(SimAccessoryMeshPosition3DAttribute); }
+		TManagedArray<FName>* GetSimAccessoryMeshNormalAttribute() const { return const_cast<TManagedArray<FName>*>(SimAccessoryMeshNormalAttribute); }
+		TManagedArray<FName>* GetSimAccessoryMeshBoneIndicesAttribute() const { return const_cast<TManagedArray<FName>*>(SimAccessoryMeshBoneIndicesAttribute); }
+		TManagedArray<FName>* GetSimAccessoryMeshBoneWeightsAttribute() const { return const_cast<TManagedArray<FName>*>(SimAccessoryMeshBoneWeightsAttribute); }
 
 	private:
 		TSharedRef<FManagedArrayCollection> GetManagedArrayCollection()

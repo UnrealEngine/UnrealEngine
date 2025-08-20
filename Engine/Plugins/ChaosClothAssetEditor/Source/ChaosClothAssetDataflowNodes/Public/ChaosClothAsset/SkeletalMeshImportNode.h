@@ -70,7 +70,7 @@ public:
 	bool bSetPhysicsAsset = false;
 
 	/** Import morph targets as Sim Mesh Morph Targets */
-	UPROPERTY(EditAnywhere, Category = "Skeletal Mesh Import")
+	UPROPERTY(EditAnywhere, Category = "Skeletal Mesh Import", Meta = (EditCondition = "bImportSimMesh"))
 	bool bImportSimMorphTargets = false;
 
 	FChaosClothAssetSkeletalMeshImportNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());

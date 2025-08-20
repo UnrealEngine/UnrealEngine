@@ -1216,6 +1216,83 @@ namespace Chaos
 		}
 	}
 
+	void FClothVisualizationNoGC::DrawAccessoryMesh(FPrimitiveDrawInterface* PDI, const FName& AccessoryMeshName) const
+	{
+		if (!Solver)
+		{
+			return;
+		}
+
+		static const FLinearColor AccessoryColor = FColor::Turquoise;
+
+		for (const FClothingSimulationCloth* const Cloth : Solver->GetCloths())
+		{
+			const int32 ParticleRangeId = Cloth->GetParticleRangeId(Solver);
+			if (ParticleRangeId == INDEX_NONE)
+			{
+				continue;
+			}
+			if (!Cloth->AccessoryMeshExists(Solver, AccessoryMeshName))
+			{
+				continue;
+			}
+
+			// Elements are local indexed for new solver
+			const int32 Offset = Solver->IsLegacySolver() ? ParticleRangeId : 0;
+
+			const TConstArrayView<TVec3<int32>> Elements = Cloth->GetTriangleMesh(Solver).GetElements();
+			const TConstArrayView<Softs::FSolverVec3> Positions = Cloth->GetAccessoryMeshPositions(Solver, AccessoryMeshName);
+
+			for (int32 ElementIndex = 0; ElementIndex < Elements.Num(); ++ElementIndex)
+			{
+				const TVec3<int32>& Element = Elements[ElementIndex];
+
+				const FVector Pos0 = GetWorldPosition(*Solver, Positions[Element.X - Offset]); // TODO: Triangle Mesh shouldn't really be solver dependent (ie not use an offset)
+				const FVector Pos1 = GetWorldPosition(*Solver, Positions[Element.Y - Offset]);
+				const FVector Pos2 = GetWorldPosition(*Solver, Positions[Element.Z - Offset]);
+
+				DrawLine(PDI, Pos0, Pos1, AccessoryColor);
+				DrawLine(PDI, Pos1, Pos2, AccessoryColor);
+				DrawLine(PDI, Pos2, Pos0, AccessoryColor);
+			}
+		}
+	}
+
+
+	void FClothVisualizationNoGC::DrawAccessoryMeshNormals(FPrimitiveDrawInterface* PDI, const FName& AccessoryMeshName, const FReal NormalLength) const
+	{
+		if (!Solver)
+		{
+			return;
+		}
+
+		static const FLinearColor AccessoryColor = FColor::Turquoise;
+
+		for (const FClothingSimulationCloth* const Cloth : Solver->GetCloths())
+		{
+			if (Cloth->GetParticleRangeId(Solver) == INDEX_NONE)
+			{
+				continue;
+			}
+			if (!Cloth->AccessoryMeshExists(Solver, AccessoryMeshName))
+			{
+				continue;
+			}
+
+			const TConstArrayView<Softs::FSolverVec3> Positions = Cloth->GetAccessoryMeshPositions(Solver, AccessoryMeshName);
+			const TConstArrayView<Softs::FSolverVec3> Normals = Cloth->GetAccessoryMeshNormals(Solver, AccessoryMeshName);
+			check(Normals.Num() == Positions.Num());
+
+			for (int32 Index = 0; Index < Positions.Num(); ++Index)
+			{
+				const FVector Pos0 = GetWorldPosition(*Solver, Positions[Index]);
+				const FVector Pos1 = Pos0 + GetWorldVector(*Solver, Normals[Index]) * NormalLength;
+
+				DrawLine(PDI, Pos0, Pos1, AccessoryColor);
+			}
+		}
+	}
+
 	void FClothVisualizationNoGC::DrawOpenEdges(FPrimitiveDrawInterface* PDI) const
 	{
 		auto MakeSortedUintVector2 = [](uint32 Index0, uint32 Index1) -> FUintVector2
@@ -1721,9 +1798,11 @@ namespace Chaos
 			if (const Softs::FPBDSphericalBackstopConstraint* const BackstopConstraint = ClothConstraints.GetBackstopConstraints().Get())
 			{
 				const bool bUseLegacyBackstop = BackstopConstraint->UseLegacyBackstop();
+				const FName BackstopMeshName = FName(Cloth->GetPropertyString(Solver, Softs::FPBDSphericalBackstopConstraint::BackstopMeshNameName));
+				const bool AccessoryMeshExists = Cloth->AccessoryMeshExists(Solver, BackstopMeshName);
 
-				const TConstArrayView<Softs::FSolverVec3> AnimationPositions = Cloth->GetAnimationPositions(Solver);
-				const TConstArrayView<Softs::FSolverVec3> AnimationNormals = Cloth->GetAnimationNormals(Solver);
+				const TConstArrayView<Softs::FSolverVec3> AnimationPositions = AccessoryMeshExists ? Cloth->GetAccessoryMeshPositions(Solver, BackstopMeshName) : Cloth->GetAnimationPositions(Solver);
+				const TConstArrayView<Softs::FSolverVec3> AnimationNormals = AccessoryMeshExists ? Cloth->GetAccessoryMeshNormals(Solver, BackstopMeshName) : Cloth->GetAnimationNormals(Solver);
 				const TConstArrayView<Softs::FSolverVec3> ParticlePositions = Cloth->GetParticlePositions(Solver);
 
 				if (AnimationPositions.IsValidIndex(Private::BackstopVertexIndex))
@@ -1811,8 +1890,11 @@ namespace Chaos
 			if (const Softs::FPBDSphericalBackstopConstraint* const BackstopConstraint = ClothConstraints.GetBackstopConstraints().Get())
 			{
 				const bool bUseLegacyBackstop = BackstopConstraint->UseLegacyBackstop();
-				const TConstArrayView<Softs::FSolverVec3> AnimationPositions = Cloth->GetAnimationPositions(Solver);
-				const TConstArrayView<Softs::FSolverVec3> AnimationNormals = Cloth->GetAnimationNormals(Solver);
+				const FName BackstopMeshName = FName(Cloth->GetPropertyString(Solver, Softs::FPBDSphericalBackstopConstraint::BackstopMeshNameName));
+				const bool AccessoryMeshExists = Cloth->AccessoryMeshExists(Solver, BackstopMeshName);
+
+				const TConstArrayView<Softs::FSolverVec3> AnimationPositions = AccessoryMeshExists ? Cloth->GetAccessoryMeshPositions(Solver, BackstopMeshName) : Cloth->GetAnimationPositions(Solver);
+				const TConstArrayView<Softs::FSolverVec3> AnimationNormals = AccessoryMeshExists ? Cloth->GetAccessoryMeshNormals(Solver, BackstopMeshName) : Cloth->GetAnimationNormals(Solver);
 
 				for (int32 Index = 0; Index < AnimationPositions.Num(); ++Index)
 				{
@@ -3220,6 +3302,16 @@ namespace Chaos
 		for (const FClothingSimulationCloth* const Cloth : Solver->GetCloths())
 		{
 			AllNames.Append(Cloth->GetAllMorphTargetNames());
+		}
+		return AllNames.Array();
+	}
+
+	TArray<FName> FClothVisualizationNoGC::GetAllAccessoryMeshNames() const
+	{
+		TSet<FName> AllNames;
+		for (const FClothingSimulationCloth* const Cloth : Solver->GetCloths())
+		{
+			AllNames.Append(Cloth->GetAllAccessoryMeshNames());
 		}
 		return AllNames.Array();
 	}

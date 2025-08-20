@@ -8,7 +8,7 @@
 namespace UE::Chaos::ClothAsset
 {
 	/** Cloth collection extended schemas. */
-	enum class EClothCollectionExtendedSchemas : uint8
+	enum class EClothCollectionExtendedSchemas : uint32
 	{
 		None = 0,
 		RenderDeformer = 1 << 1,
@@ -17,6 +17,8 @@ namespace UE::Chaos::ClothAsset
 		SimMorphTargets = 1 << 4,
 		CookedOnly = 1 << 5, // If this flag is found, only cooked schemas will be considered.
 		Resizing = 1 << 6,
+		SimAccessoryMeshes = 1 << 7,
+		Import = 1 << 8
 	};
 	ENUM_CLASS_FLAGS(EClothCollectionExtendedSchemas)
 }  // End namespace UE::Chaos::ClothAsset

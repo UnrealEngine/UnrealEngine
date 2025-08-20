@@ -47,6 +47,12 @@ public:
 	{
 		ExtendViewportShowMenuNameSelector(MenuBuilder, MorphTargetSelection);
 	}
+	// Accessory Meshes
+	const FString* GetCurrentlySelectedAccessoryMesh() const { return AccessoryMeshSelection.CurrentlySelectedName.Get(); }
+	void ExtendViewportShowMenuAccessoryMeshSelector(FMenuBuilder& MenuBuilder)
+	{
+		ExtendViewportShowMenuNameSelector(MenuBuilder, AccessoryMeshSelection);
+	}
 	// Normals
 	void ExtendViewportShowMenuPointNormalsLength(FMenuBuilder& MenuBuilder)
 	{
@@ -60,8 +66,13 @@ public:
 	{
 		ExtendViewportShowMenuSpinBox(MenuBuilder, AerodynamicsLengthScale, 0.f, FLT_MAX, 0.f, 40.f);
 	}
+	void ExtendViewportShowMenuAccessoryMeshNormalsLength(FMenuBuilder& MenuBuilder)
+	{
+		ExtendViewportShowMenuSpinBox(MenuBuilder, AccessoryMeshNormalLength, 0.f, FLT_MAX, 0.f, 40.f);
+	}
 	float GetPointNormalLength() const { return PointNormalLength; }
 	float GetAnimatedNormalLength() const { return AnimatedNormalLength; }
+	float GetAccessoryMeshNormalLength() const { return AccessoryMeshNormalLength; }
 	float GetAerodynamicsLengthScale() const { return AerodynamicsLengthScale; }
 
 private:
@@ -87,8 +98,10 @@ private:
 	TBitArray<> Flags;
 	FNameSelectionData WeightMapSelection;
 	FNameSelectionData MorphTargetSelection;
+	FNameSelectionData AccessoryMeshSelection;
 	float PointNormalLength = 20.f;
 	float AnimatedNormalLength = 20.f;
+	float AccessoryMeshNormalLength = 20.f;
 	float AerodynamicsLengthScale = 10.f;
 	
 };

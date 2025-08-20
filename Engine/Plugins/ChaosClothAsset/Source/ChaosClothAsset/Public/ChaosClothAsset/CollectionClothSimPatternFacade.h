@@ -40,6 +40,7 @@ namespace UE::Chaos::ClothAsset
 		UE_API int32 GetSimVertices2DOffset() const;
 		UE_API TConstArrayView<FVector2f> GetSimPosition2D() const;
 		UE_API TConstArrayView<int32> GetSimVertex3DLookup() const;
+		UE_API TConstArrayView<int32> GetSimImportVertexID() const;
 
 		//~ Sim Faces Group
 		// Note: SimIndices points to the collection arrays, not the pattern arrays
@@ -101,6 +102,7 @@ namespace UE::Chaos::ClothAsset
 		//~ Sim Vertices 2D Group
 		// Note: Use the FCollectionClothConstFacade accessors instead of these for the array indices to match the SimIndices2D values
 		UE_API TArrayView<FVector2f> GetSimPosition2D();
+		UE_API TArrayView<int32> GetSimImportVertexID();
 
 		/** This will remove the 2D vertices, but the associated seams and 3D vertices will still exist, and point to INDEX_NONE */
 		UE_API void RemoveSimVertices2D(int32 NumSimVertices);

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosClothAsset/ClothSimulationMesh.h"
+#include "ChaosClothAsset/ClothSimulationAccessoryMesh.h"
 #include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
 #include "ChaosClothAsset/ClothSimulationContext.h"
@@ -29,9 +30,16 @@ namespace UE::Chaos::ClothAsset
 		}
 #endif
 		ClothFacades.Reserve(ManagedArrayCollections.Num());
+		AccessoryMeshes.Reserve(ManagedArrayCollections.Num());
 		for (const TSharedRef<const FManagedArrayCollection>& Collection : ManagedArrayCollections)
 		{
-			ClothFacades.Emplace(MakeShared<FCollectionClothConstFacade>(Collection));
+			const TSharedRef<FCollectionClothConstFacade>& ClothFacade = ClothFacades.Emplace_GetRef(MakeShared<FCollectionClothConstFacade>(Collection));
+			TMap<FName, TUniquePtr<FClothSimulationAccessoryMesh>>& LODAccessoryMeshes = AccessoryMeshes.AddDefaulted_GetRef();
+			for (int32 AccessoryIndex = 0; AccessoryIndex < ClothFacade->GetNumSimAccessoryMeshes(); ++AccessoryIndex)
+			{
+				const FCollectionClothSimAccessoryMeshConstFacade AccessoryFacade = ClothFacade->GetSimAccessoryMesh(AccessoryIndex);
+				LODAccessoryMeshes.Add(AccessoryFacade.GetSimAccessoryMeshName(), MakeUnique<FClothSimulationAccessoryMesh>(ClothFacade, *this, AccessoryIndex));
+			}
 		}
 	}
 
@@ -288,5 +296,26 @@ namespace UE::Chaos::ClothAsset
 			return MorphTargetFacade.GetSimMorphTargetSimVertex3DIndex();
 		}
 		return TConstArrayView<int32>();
+	}
+
+	TConstArrayView<FName> FClothSimulationMesh::GetAllAccessoryMeshNames(int32 LODIndex) const
+	{
+		if (ClothFacades.IsValidIndex(LODIndex))
+		{
+			return ClothFacades[LODIndex]->GetSimAccessoryMeshName();
+		}
+		return TConstArrayView<FName>();
+	}
+
+	const ::Chaos::FClothingSimulationAccessoryMesh* FClothSimulationMesh::GetAccessoryMesh(int32 LODIndex, const FName& AccessoryMeshName) const
+	{
+		if (AccessoryMeshes.IsValidIndex(LODIndex))
+		{
+			if (const TUniquePtr<FClothSimulationAccessoryMesh>* FoundMesh = AccessoryMeshes[LODIndex].Find(AccessoryMeshName))
+			{
+				return FoundMesh->Get();
+			}
+		}
+		return nullptr;
 	}
 }

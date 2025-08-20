@@ -4,6 +4,7 @@
 #include "Misc/Build.h"      // For CHAOS_DEBUG_DRAW
 #include "Chaos/Declares.h"  //
 #include "Misc/CoreMiscDefines.h"
+#include "UObject/NameTypes.h"
 
 #if WITH_EDITOR
 #include "UObject/GCObject.h"
@@ -61,6 +62,8 @@ namespace Chaos
 		CHAOSCLOTH_API void DrawClothClothConstraints(FPrimitiveDrawInterface* PDI = nullptr) const;
 		CHAOSCLOTH_API void DrawTeleportReset(FPrimitiveDrawInterface* PDI = nullptr) const;
 		CHAOSCLOTH_API void DrawExtremlyDeformedEdges(FPrimitiveDrawInterface* PDI = nullptr) const;
+		CHAOSCLOTH_API void DrawAccessoryMesh(FPrimitiveDrawInterface* PDI = nullptr, const FName& AccessoryMeshName = NAME_None) const;
+		CHAOSCLOTH_API void DrawAccessoryMeshNormals(FPrimitiveDrawInterface* PDI = nullptr, const FName& AccessoryMeshName = NAME_None, const FReal Length = 20.) const;
 	
 #else  // #if CHAOS_DEBUG_DRAW
 		void SetSolver(const ::Chaos::FClothingSimulationSolver* /*InSolver*/) {}
@@ -108,6 +111,7 @@ namespace Chaos
 		CHAOSCLOTH_API void DrawSimMorphTarget(FPrimitiveDrawInterface* PDI = nullptr, const FString& Name = "") const;
 		CHAOSCLOTH_API TArray<FString> GetAllWeightMapNames() const;
 		CHAOSCLOTH_API TArray<FString> GetAllMorphTargetNames() const;
+		CHAOSCLOTH_API TArray<FName> GetAllAccessoryMeshNames() const;
 #else  // #if WITH_EDITOR && CHAOS_DEBUG_DRAW
 		void DrawPhysMeshShaded(FPrimitiveDrawInterface* /*PDI*/) const {}
 		void DrawKinematicColliderShaded(FPrimitiveDrawInterface* /*PDI*/) const {}

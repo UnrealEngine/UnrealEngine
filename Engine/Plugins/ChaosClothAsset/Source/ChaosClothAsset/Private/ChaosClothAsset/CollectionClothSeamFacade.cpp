@@ -741,6 +741,24 @@ static FAutoConsoleVariableRef CVarEnableSeamChecks(TEXT("p.ChaosCloth.EnableSea
 				// Split Tethers
 				SplitTethers(SplittingGroups, Cloth.GetTetherKinematicIndex(), Cloth.GetTetherReferenceLength());
 
+				// Split accessory mesh data
+				for (int32 AccessoryMeshIndex = 0; AccessoryMeshIndex < Cloth.GetNumSimAccessoryMeshes(); ++AccessoryMeshIndex)
+				{
+					FCollectionClothSimAccessoryMeshFacade AccessoryMesh = Cloth.GetSimAccessoryMesh(AccessoryMeshIndex);
+
+					// Split 3D positions
+					SplitCopyVertexData(SplittingGroups, AccessoryMesh.GetSimAccessoryMeshPosition3D());
+
+					// Split normals
+					SplitCopyVertexData(SplittingGroups, AccessoryMesh.GetSimAccessoryMeshNormal());
+
+					// Split BoneIndices
+					SplitCopyVertexData(SplittingGroups, AccessoryMesh.GetSimAccessoryMeshBoneIndices());
+
+					// Split BoneWeights
+					SplitCopyVertexData(SplittingGroups, AccessoryMesh.GetSimAccessoryMeshBoneWeights());
+				}
+
 				// Split Faces
 				// The easiest thing to do here is actually to regenerate the 3D faces from the 2D faces.
 				UpdateSimIndicesAfterSplitting(Cloth.GetSimIndices2D(), Cloth.GetSimVertex3DLookup(), Cloth.GetSimIndices3D());
@@ -845,6 +863,22 @@ static FAutoConsoleVariableRef CVarEnableSeamChecks(TEXT("p.ChaosCloth.EnableSea
 		// Weld Tethers
 		WeldTethers(WeldingMap, WeldingGroups, Cloth.GetTetherKinematicIndex(), Cloth.GetTetherReferenceLength());
 
+		// Weld accessory mesh data
+		for (int32 AccessoryMeshIndex = 0; AccessoryMeshIndex < Cloth.GetNumSimAccessoryMeshes(); ++AccessoryMeshIndex)
+		{
+			FCollectionClothSimAccessoryMeshFacade AccessoryMesh = Cloth.GetSimAccessoryMesh(AccessoryMeshIndex);
+
+			// Weld 3D positions
+			WeldByWeightedAverage(WeldingGroups, AccessoryMesh.GetSimAccessoryMeshPosition3D());
+
+			// Weld normals
+			WeldNormals(WeldingGroups, AccessoryMesh.GetSimAccessoryMeshNormal());
+
+			// Weld BoneIndices and Weights
+			WeldIndexAndFloatArrays<true, FClothCollection::MaxNumBoneInfluences>(WeldingGroups, AccessoryMesh.GetSimAccessoryMeshBoneIndices(), AccessoryMesh.GetSimAccessoryMeshBoneWeights(),
+				[](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A > B; });
+		}
+
 		// Weld Faces
 		// Just go through all faces and fix up. We could store vertex -> face lookups, but we'd have to ensure they stay in sync
 		for (FIntVector3& Index3D : Cloth.GetSimIndices3D())
@@ -871,8 +905,6 @@ static FAutoConsoleVariableRef CVarEnableSeamChecks(TEXT("p.ChaosCloth.EnableSea
 		{
 			WeldByWeightedAverage(WeldingGroups, Cloth.GetWeightMap(WeightMapName));
 		}
-
-
 
 		// Gather list of vertices to remove
 		TArray<int32> VerticesToRemove;

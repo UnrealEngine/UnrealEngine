@@ -64,6 +64,7 @@ namespace UE::Chaos::ClothAsset
 		// Sim Vertices 2D Group
 		inline const FName SimPosition2D(TEXT("SimPosition2D"));
 		inline const FName SimVertex3DLookup(TEXT("SimVertex3DLookup"));
+		inline const FName SimImportVertexID(TEXT("SimImportVertexID"));
 
 		// Sim Vertices 3D Group
 		inline const FName SimPosition3D(TEXT("SimPosition3D"));
@@ -76,6 +77,12 @@ namespace UE::Chaos::ClothAsset
 		inline const FName SimVertex2DLookup(TEXT("SimVertex2DLookup"));
 		inline const FName SeamStitchLookup(TEXT("SeamStitchLookup"));
 		inline const FName SimCustomResizingBlend(TEXT("SimCustomResizingBlend"));
+
+		// Sim Vertices 3D Group -- Sim Accessory Mesh
+		inline const FName SimAccessoryMeshPosition3DPrefix(TEXT("SimAccessoryMeshPosition3D"));
+		inline const FName SimAccessoryMeshNormalPrefix(TEXT("SimAccessoryMeshNormal"));
+		inline const FName SimAccessoryMeshBoneIndicesPrefix(TEXT("SimAccessoryMeshBoneIndices"));
+		inline const FName SimAccessoryMeshBoneWeightsPrefix(TEXT("SimAccessoryMeshBoneWeights"));
 
 		// Sim Morph Targets Group
 		inline const FName SimMorphTargetName(TEXT("SimMorphTargetName"));
@@ -110,6 +117,12 @@ namespace UE::Chaos::ClothAsset
 		// Custom Resizing Regions Group
 		inline const FName CustomResizingRegionSet(TEXT("CustomResizingRegionSet"));
 		inline const FName CustomResizingRegionType(TEXT("CustomResizingRegionType"));
+		// Sim Accessory Meshes Group
+		inline const FName SimAccessoryMeshName(TEXT("SimAccessoryMeshName"));
+		inline const FName SimAccessoryMeshPosition3DAttribute(TEXT("SimAccessoryMeshPosition3DAttribute"));
+		inline const FName SimAccessoryMeshNormalAttribute(TEXT("SimAccessoryMeshNormalAttribute"));
+		inline const FName SimAccessoryMeshBoneIndicesAttribute(TEXT("SimAccessoryMeshBoneIndicesAttribute"));
+		inline const FName SimAccessoryMeshBoneWeightsAttribute(TEXT("SimAccessoryMeshBoneWeightsAttribute"));
 
 		//~ Deprecated attributes
 		// Lods Group

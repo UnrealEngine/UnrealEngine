@@ -81,8 +81,17 @@ namespace Chaos
 		CHAOSCLOTH_API TConstArrayView<Softs::FSolverVec3> GetOldAnimationPositions(const FClothingSimulationSolver* Solver) const;
 		// Return the solver's input normals for this cloth source current LOD, not thread safe, call must be done right after the solver update.
 		CHAOSCLOTH_API TConstArrayView<Softs::FSolverVec3> GetAnimationNormals(const FClothingSimulationSolver* Solver) const;
-		// Return the solver's input normals for this cloth source current LOD, not thread safe, call must be done right after the solver update.
+		// Return the solver's input velocities for this cloth source current LOD, not thread safe, call must be done right after the solver update.
 		CHAOSCLOTH_API TConstArrayView<Softs::FSolverVec3> GetAnimationVelocities(const FClothingSimulationSolver* Solver) const;
+		CHAOSCLOTH_API bool AccessoryMeshExists(const FClothingSimulationSolver* Solver, const FName& AccessoryMeshName) const;
+		// Return the solver's input positions for this cloth source current LOD, not thread safe, call must be done right after the solver update.
+		CHAOSCLOTH_API TConstArrayView<Softs::FSolverVec3> GetAccessoryMeshPositions(const FClothingSimulationSolver* Solver, const FName& AccessoryMeshName) const;
+		// Return the solver's input positions for this cloth source current LOD, not thread safe, call must be done right after the solver update.
+		CHAOSCLOTH_API TConstArrayView<Softs::FSolverVec3> GetOldAccessoryMeshPositions(const FClothingSimulationSolver* Solver, const FName& AccessoryMeshName) const;
+		// Return the solver's input normals for this cloth source current LOD, not thread safe, call must be done right after the solver update.
+		CHAOSCLOTH_API TConstArrayView<Softs::FSolverVec3> GetAccessoryMeshNormals(const FClothingSimulationSolver* Solver, const FName& AccessoryMeshName) const;
+		// Return the solver's input velocities for this cloth source current LOD, not thread safe, call must be done right after the solver update.
+		CHAOSCLOTH_API TConstArrayView<Softs::FSolverVec3> GetAccessoryMeshVelocities(const FClothingSimulationSolver* Solver, const FName& AccessoryMeshName) const;
 		// Return the solver's positions for this cloth current LOD, not thread safe, call must be done right after the solver update.
 		CHAOSCLOTH_API TConstArrayView<Softs::FSolverVec3> GetParticlePositions(const FClothingSimulationSolver* Solver) const;
 		// Return the solver's velocities for this cloth current LOD, not thread safe, call must be done right after the solver update.
@@ -126,6 +135,7 @@ namespace Chaos
 		{
 			return GetFaceIntMapByProperty(Solver, FName(Property));
 		}
+		CHAOSCLOTH_API FString GetPropertyString(const FClothingSimulationSolver* Solver, const FName& Name) const;
 		// Return the current LOD tethers.
 		CHAOSCLOTH_API const TArray<TConstArrayView<TTuple<int32, int32, float>>>& GetTethers(const FClothingSimulationSolver* Solver) const;
 		// Return the reference bone index for this cloth.
@@ -135,6 +145,7 @@ namespace Chaos
 		CHAOSCLOTH_API int32 GetCurrentMorphTargetIndex(const FClothingSimulationSolver* Solver) const;
 		CHAOSCLOTH_API FRealSingle GetCurrentMorphTargetWeight(const FClothingSimulationSolver* Solver) const;
 		CHAOSCLOTH_API TSet<FString> GetAllMorphTargetNames() const;
+		CHAOSCLOTH_API TSet<FName> GetAllAccessoryMeshNames() const;
 #if CHAOS_DEBUG_DRAW
 		FRealSingle GetTimeSinceLastTeleport() const { return TimeSinceLastTeleport; }
 		FRealSingle GetTimeSinceLastReset() const { return TimeSinceLastReset; }
@@ -150,6 +161,9 @@ namespace Chaos
 		CHAOSCLOTH_API void PostUpdate(FClothingSimulationSolver* Solver);
 
 		CHAOSCLOTH_API void UpdateFromCache(const FClothingSimulationCacheData& CacheData);
+
+		CHAOSCLOTH_API void ApplyPreSimulationTransforms(FClothingSimulationSolver* Solver, const Softs::FSolverVec3& DeltaLocalSpaceLocation, const Softs::FSolverRigidTransform3& GroupSpaceTransform, const Softs::FSolverReal DeltaTime);
+		CHAOSCLOTH_API void PreSubstep(FClothingSimulationSolver* Solver, const Softs::FSolverReal InterpolationAlpha);
 		// ---- End of the Solver interface ----
 
 

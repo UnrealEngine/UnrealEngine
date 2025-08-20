@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ChaosCloth/ChaosClothConstraints.h"
+#include "ChaosCloth/ChaosClothingAccessoryMeshData.h"
 #include "ChaosCloth/ChaosClothingSimulationConfig.h"
 #include "ChaosCloth/ChaosWeightMapTarget.h"
 #include "ChaosCloth/ChaosClothingPatternData.h"
@@ -788,7 +789,8 @@ void FClothConstraints::AddRules(
 	const int32 MultiResCoarseLODParticleRangeId,
 	const TSharedPtr<Softs::FMultiResConstraints>& FineLODMultiResConstraint,
 	const TArray<const FClothComplexColliders*>& ComplexColliders,
-	const TSharedPtr<const FManagedArrayCollection>& ManagedArrayCollection)
+	const TSharedPtr<const FManagedArrayCollection>& ManagedArrayCollection,
+	const TMap<FName, FClothingAccessoryMeshData>* AccessoryMeshes)
 {
 	// Self collisions
 	CreateSelfCollisionConstraints(ConfigProperties, WeightMaps, VertexSets, FaceSets, FaceIntMaps, TriangleMesh);
@@ -812,7 +814,7 @@ void FClothConstraints::AddRules(
 	CreateMaxDistanceConstraints(ConfigProperties, WeightMaps, MeshScale);
 
 	// Backstop Constraints
-	CreateBackstopConstraints(ConfigProperties, WeightMaps, MeshScale);
+	CreateBackstopConstraints(ConfigProperties, WeightMaps, MeshScale, AccessoryMeshes);
 
 	// Animation Drive Constraints
 	CreateAnimDriveConstraints(ConfigProperties, WeightMaps);
@@ -1382,7 +1384,8 @@ void FClothConstraints::CreateMaxDistanceConstraints(
 void FClothConstraints::CreateBackstopConstraints(
 	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
 	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-	Softs::FSolverReal MeshScale)
+	Softs::FSolverReal MeshScale,
+	const TMap<FName, FClothingAccessoryMeshData>* AccessoryMeshes)
 {
 	if (ConfigProperties.GetValue(FClothingSimulationConfig::UseLegacyConfigName, false))
 	{
@@ -1401,14 +1404,35 @@ void FClothConstraints::CreateBackstopConstraints(
 
 	if (Softs::FPBDSphericalBackstopConstraint::IsEnabled(ConfigProperties))
 	{
+		// Get name of backstop mesh
+		const TArray<Softs::FSolverVec3>* BackstopPositions = AnimationPositions;
+		const TArray<Softs::FSolverVec3>* BackstopNormals = AnimationNormals;
+		bool bUseGlobalIndexation = true;
+
+		if (AccessoryMeshes)
+		{
+			const FName BackstopMeshName = FName(Softs::FPBDSphericalBackstopConstraint::GetBackstopMeshNameString(ConfigProperties, TEXT("")));
+			if (const FClothingAccessoryMeshData* const BackstopMeshData = AccessoryMeshes->Find(BackstopMeshName))
+			{
+				if (BackstopMeshData->GetInterpolatedAnimationPositions().Num() == NumParticles && BackstopMeshData->GetInterpolatedAnimationNormals().Num() == NumParticles)
+				{
+					BackstopPositions = &BackstopMeshData->GetInterpolatedAnimationPositions();
+					BackstopNormals = &BackstopMeshData->GetInterpolatedAnimationNormals();
+					bUseGlobalIndexation = false;
+				}
+			}
+		}
+
+
 		BackstopConstraints = MakeShared<Softs::FPBDSphericalBackstopConstraint>(
 			ParticleOffset,
 			NumParticles,
-			*AnimationPositions,
-			*AnimationNormals,
+			*BackstopPositions,
+			*BackstopNormals,
 			WeightMaps,
 			ConfigProperties,
-			MeshScale);
+			MeshScale,
+			bUseGlobalIndexation);
 
 		++NumConstraintRules;
 	}

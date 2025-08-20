@@ -33,6 +33,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Backstop Properties", Meta = (UIMin = "0", UIMax = "100", ClampMin = "0", InteractorName = "BackstopRadius"))
 	FChaosClothAssetWeightedValue BackstopRadius = { true, 0.f, 100.f, TEXT("BackstopRadius") };
 
+	/** The name of the accessory mesh to use as the backstop mesh. If none is specified, the default animated mesh will be used */
+	UPROPERTY(EditAnywhere, Category = "Backstop Properties")
+	FChaosClothAssetConnectableIStringValue BackstopMeshName;
+
+
 	FChaosClothAssetSimulationBackstopConfigNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 private:

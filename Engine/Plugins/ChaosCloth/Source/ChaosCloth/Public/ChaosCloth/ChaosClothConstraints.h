@@ -18,6 +18,7 @@ namespace Chaos
 {
 
 	struct FClothingPatternData;
+	struct FClothingAccessoryMeshData;
 	class FClothComplexColliders;
 
 	class FClothConstraints final
@@ -78,7 +79,8 @@ namespace Chaos
 			const int32 MultiResCoarseLODParticleRangeId = INDEX_NONE,
 			const TSharedPtr<Softs::FMultiResConstraints>& FineLODMultiResConstraint = TSharedPtr<Softs::FMultiResConstraints>(nullptr),
 			const TArray<const FClothComplexColliders*>& ComplexColliders = TArray<const FClothComplexColliders*>(),
-			const TSharedPtr<const FManagedArrayCollection>& ManagedArrayCollection = TSharedPtr<const FManagedArrayCollection>());
+			const TSharedPtr<const FManagedArrayCollection>& ManagedArrayCollection = TSharedPtr<const FManagedArrayCollection>(),
+			const TMap<FName, FClothingAccessoryMeshData>* AccessoryMeshes = nullptr);
 
 		void Update(
 			const Softs::FCollectionPropertyConstFacade& ConfigProperties,
@@ -177,7 +179,8 @@ namespace Chaos
 		void CreateBackstopConstraints(
 			const Softs::FCollectionPropertyConstFacade& ConfigProperties,
 			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-			Softs::FSolverReal MeshScale);
+			Softs::FSolverReal MeshScale,
+			const TMap<FName, FClothingAccessoryMeshData>* AccessoryMeshes);
 		void CreateAnimDriveConstraints(
 			const Softs::FCollectionPropertyConstFacade& ConfigProperties,
 			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps);

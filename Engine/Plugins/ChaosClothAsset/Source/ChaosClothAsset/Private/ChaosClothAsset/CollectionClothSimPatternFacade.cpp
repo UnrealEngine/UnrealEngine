@@ -53,6 +53,15 @@ namespace UE::Chaos::ClothAsset
 			GetElementIndex());
 	}
 
+	TConstArrayView<int32> FCollectionClothSimPatternConstFacade::GetSimImportVertexID() const
+	{
+		return ClothCollection->GetElements(
+			ClothCollection->GetSimImportVertexID(),
+			ClothCollection->GetSimVertices2DStart(),
+			ClothCollection->GetSimVertices2DEnd(),
+			GetElementIndex());
+	}
+
 	int32 FCollectionClothSimPatternConstFacade::GetNumSimFaces() const
 	{
 		return ClothCollection->GetNumElements(
@@ -209,12 +218,39 @@ namespace UE::Chaos::ClothAsset
 		const int32 SimVertex2DOffset = GetSimVertices2DOffset() - Other.GetSimVertices2DOffset();
 		FClothCollection::CopyArrayViewDataAndApplyOffset(GetSimIndices2D(), Other.GetSimIndices2D(), FIntVector(SimVertex2DOffset));
 		FClothCollection::CopyArrayViewDataAndApplyOffset(GetSimIndices3D(), Other.GetSimIndices3D(), FIntVector(SimVertex3DOffset));
+		if (Other.ClothCollection->IsValid(EClothCollectionExtendedSchemas::Import))
+		{
+			FClothCollection::CopyArrayViewData(GetSimImportVertexID(), Other.GetSimImportVertexID());
+		}
+		else if (ClothCollection->IsValid(EClothCollectionExtendedSchemas::Import))
+		{
+			// Initialize to INDEX_NONE
+			TArrayView<int32> SimImportVertexID = GetSimImportVertexID();
+			for (int32 Index = 0; Index < SimImportVertexID.Num(); ++Index)
+			{
+				SimImportVertexID[Index] = INDEX_NONE;
+			}
+		}
 	}
 
 	TArrayView<FVector2f> FCollectionClothSimPatternFacade::GetSimPosition2D()
 	{
 		return GetClothCollection()->GetElements(
 			GetClothCollection()->GetSimPosition2D(),
+			GetClothCollection()->GetSimVertices2DStart(),
+			GetClothCollection()->GetSimVertices2DEnd(),
+			GetElementIndex());
+	}
+
+	TArrayView<int32> FCollectionClothSimPatternFacade::GetSimImportVertexID()
+	{
+		if (!GetClothCollection()->IsValid(EClothCollectionExtendedSchemas::Import))
+		{
+			GetClothCollection()->DefineSchema(EClothCollectionExtendedSchemas::Import);
+		}
+
+		return GetClothCollection()->GetElements(
+			GetClothCollection()->GetSimImportVertexID(),
 			GetClothCollection()->GetSimVertices2DStart(),
 			GetClothCollection()->GetSimVertices2DEnd(),
 			GetElementIndex());
@@ -234,6 +270,8 @@ namespace UE::Chaos::ClothAsset
 		TArrayView<TArray<int32>> SimVertex2DLookup = GetClothCollection()->GetElements(
 			GetClothCollection()->GetSimVertex2DLookup());
 
+		const bool bSetImportVertexID = ClothCollection->IsValid(EClothCollectionExtendedSchemas::Import);
+		TArrayView<int32> SimImportVertexID = bSetImportVertexID ? GetSimImportVertexID() : TArrayView<int32>();
 		for (int32 NewVertexIndex = 0; NewVertexIndex < NumSimVertices; ++NewVertexIndex)
 		{
 			const int32 LocalVertex2D = OrigNumVertices[0] + NewVertexIndex;
@@ -241,6 +279,10 @@ namespace UE::Chaos::ClothAsset
 			const int32 Vertex3D = OrigNumVertices[1] + NewVertexIndex;
 			SimVertex3DLookup[LocalVertex2D] = Vertex3D;
 			SimVertex2DLookup[Vertex3D].Init(GlobalVertex2D, 1);
+			if (bSetImportVertexID)
+			{
+				SimImportVertexID[LocalVertex2D] = INDEX_NONE;
+			}
 		}
 
 		return OrigNumVertices;

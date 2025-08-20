@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosCloth/ChaosClothingSimulationCloth.h"
+#include "ChaosCloth/ChaosClothingAccessoryMeshData.h"
 #include "ChaosCloth/ChaosClothingSimulationSolver.h"
 #include "ChaosCloth/ChaosClothingSimulationMesh.h"
 #include "ChaosCloth/ChaosClothingSimulationCollider.h"
@@ -83,6 +84,8 @@ struct FClothingSimulationCloth::FLODData
 		int32 ParticleRangeId;
 		FTriangleMesh OffsetTriangleMesh; // Only used if using PBD solver
 		int32 MultiResCoarseLODIndex = INDEX_NONE;
+
+		TMap<FName, FClothingAccessoryMeshData> AccessoryMeshData;
 	};
 	TMap<FClothingSimulationSolver*, FSolverData> SolverData;
 
@@ -117,7 +120,11 @@ struct FClothingSimulationCloth::FLODData
 
 	void Enable(FClothingSimulationSolver* Solver, bool bEnable) const;
 
-	void ResetStartPose(FClothingSimulationSolver* Solver) const;
+	void UpdateAccessoryMeshes(FClothingSimulationSolver* Solver);
+	void ResetAccessoryMeshes(FClothingSimulationSolver* Solver);
+	void ResetStartPose(FClothingSimulationSolver* Solver);
+	void ApplyPreSimulationTransformsToAccessoryMeshes(FClothingSimulationSolver* Solver, const Softs::FSolverVec3& DeltaLocalSpaceLocation, const Softs::FSolverRigidTransform3& GroupSpaceTransform, const Softs::FSolverReal DeltaTime);
+	void PreSubstepAccessoryMeshes(FClothingSimulationSolver* Solver, const Softs::FSolverReal InterpolationAlpha);
 
 	void UpdateNormals(FClothingSimulationSolver* Solver) const;
 
@@ -224,10 +231,22 @@ void FClothingSimulationCloth::FLODData::AddParticles(FClothingSimulationSolver*
 		SolverDatum.OffsetTriangleMesh.GetPointToTriangleMap(); // Builds map for later use by GetPointNormals(), and the velocity fields
 	}
 
+	TConstArrayView<FName> AccessoryMeshes = Cloth->Mesh->GetAllAccessoryMeshNames(InLODIndex);
+	SolverDatum.AccessoryMeshData.Reserve(AccessoryMeshes.Num());
+	for (const FName& AccessoryMeshName : AccessoryMeshes)
+	{
+		if (const FClothingSimulationAccessoryMesh* const AccessoryMesh = Cloth->Mesh->GetAccessoryMesh(InLODIndex, AccessoryMeshName))
+		{
+			FClothingAccessoryMeshData& MeshData = SolverDatum.AccessoryMeshData.Add(AccessoryMeshName, FClothingAccessoryMeshData(NumParticles, *AccessoryMesh));
+			MeshData.AllocateParticles();
+		}
+	}
+
 	const FTriangleMesh& TriangleMesh = Solver->IsLegacySolver() ? SolverDatum.OffsetTriangleMesh : NoOffsetTriangleMesh;
 
 	// Update source mesh for this LOD, this is required prior to reset the start pose
 	Cloth->Mesh->Update(Solver, INDEX_NONE, InLODIndex, 0, SolverDatum.ParticleRangeId);
+	UpdateAccessoryMeshes(Solver);
 
 	// Reset the particles start pose before setting up mass and constraints
 	ResetStartPose(Solver);
@@ -373,7 +392,7 @@ void FClothingSimulationCloth::FLODData::Add(FClothingSimulationSolver* Solver, 
 
 	// Create constraints
 	const bool bEnabled = false;  // Set constraint disabled by default
-	ClothConstraints.AddRules(ConfigProperties, TriangleMesh, &PatternData, WeightMaps, VertexSets, FaceSets, FaceIntMaps, Tethers, MeshScale, bEnabled, CoarseLODTriangleMesh, CoarseLODParticleRangeId, FineLODMultiResConstraint, ComplexColliders, ManagedArrayCollection);
+	ClothConstraints.AddRules(ConfigProperties, TriangleMesh, &PatternData, WeightMaps, VertexSets, FaceSets, FaceIntMaps, Tethers, MeshScale, bEnabled, CoarseLODTriangleMesh, CoarseLODParticleRangeId, FineLODMultiResConstraint, ComplexColliders, ManagedArrayCollection, &SolverDatum.AccessoryMeshData);
 
 	// Update LOD stats
 	const TConstArrayView<Softs::FSolverReal> InvMasses(Solver->GetParticleInvMasses(ParticleRangeId), NumParticles);
@@ -428,13 +447,60 @@ void FClothingSimulationCloth::FLODData::Enable(FClothingSimulationSolver* Solve
 	Solver->EnableParticles(ParticleRangeId, bEnable);
 }
 
-void FClothingSimulationCloth::FLODData::ResetStartPose(FClothingSimulationSolver* Solver) const
+void FClothingSimulationCloth::FLODData::ResetStartPose(FClothingSimulationSolver* Solver)
 {
 	check(Solver);
-	const int32 ParticleRangeId = SolverData.FindChecked(Solver).ParticleRangeId;
+
+	FSolverData& SolverDatum = SolverData.FindChecked(Solver);
+	const int32 ParticleRangeId = SolverDatum.ParticleRangeId;
 	check(ParticleRangeId != INDEX_NONE);
 
 	Solver->ResetStartPose(ParticleRangeId, NumParticles);
+	ResetAccessoryMeshes(Solver);
+}
+
+void FClothingSimulationCloth::FLODData::UpdateAccessoryMeshes(FClothingSimulationSolver* Solver)
+{
+	check(Solver);
+
+	FSolverData& SolverDatum = SolverData.FindChecked(Solver);
+	for (TPair<FName, FClothingAccessoryMeshData>& AccessoryMesh : SolverDatum.AccessoryMeshData)
+	{
+		AccessoryMesh.Get<1>().Update(Solver);
+	}
+}
+
+void FClothingSimulationCloth::FLODData::ResetAccessoryMeshes(FClothingSimulationSolver* Solver)
+{
+	check(Solver);
+
+	FSolverData& SolverDatum = SolverData.FindChecked(Solver);
+	for (TPair<FName, FClothingAccessoryMeshData>& AccessoryMesh : SolverDatum.AccessoryMeshData)
+	{
+		AccessoryMesh.Get<1>().ResetStartPose();
+	}
+}
+
+void FClothingSimulationCloth::FLODData::ApplyPreSimulationTransformsToAccessoryMeshes(FClothingSimulationSolver* Solver, const Softs::FSolverVec3& DeltaLocalSpaceLocation, const Softs::FSolverRigidTransform3& GroupSpaceTransform, const Softs::FSolverReal DeltaTime)
+{
+	check(Solver);
+
+	FSolverData& SolverDatum = SolverData.FindChecked(Solver);
+	for (TPair<FName, FClothingAccessoryMeshData>& AccessoryMesh : SolverDatum.AccessoryMeshData)
+	{
+		AccessoryMesh.Get<1>().ApplyPreSimulationTransforms(DeltaLocalSpaceLocation, GroupSpaceTransform, DeltaTime);
+	}
+}
+
+void FClothingSimulationCloth::FLODData::PreSubstepAccessoryMeshes(FClothingSimulationSolver* Solver, const Softs::FSolverReal InterpolationAlpha)
+{
+	check(Solver);
+
+	FSolverData& SolverDatum = SolverData.FindChecked(Solver);
+	for (TPair<FName, FClothingAccessoryMeshData>& AccessoryMesh : SolverDatum.AccessoryMeshData)
+	{
+		AccessoryMesh.Get<1>().PreSubstep(InterpolationAlpha);
+	}
 }
 
 void FClothingSimulationCloth::FLODData::UpdateNormals(FClothingSimulationSolver* Solver) const
@@ -770,6 +836,12 @@ TConstArrayView<FRealSingle> FClothingSimulationCloth::GetWeightMapByName(const 
 	return LODData.IsValidIndex(LODIndex) ? LODData[LODIndex]->WeightMaps.FindRef(Name) : TConstArrayView<FRealSingle>();
 }
 
+FString FClothingSimulationCloth::GetPropertyString(const FClothingSimulationSolver* Solver, const FName& Property) const
+{
+	check(Config);
+	return Config->GetProperties(GetLODIndex(Solver)).GetStringValue(Property);
+}
+
 TConstArrayView<FRealSingle> FClothingSimulationCloth::GetWeightMapByProperty(const FClothingSimulationSolver* Solver, const FName& Property) const
 {
 	check(Config);
@@ -832,6 +904,16 @@ TSet<FString> FClothingSimulationCloth::GetAllMorphTargetNames() const
 	for (int32 LODIndex = 0; LODIndex < LODData.Num(); ++LODIndex)
 	{
 		Names.Append(Mesh->GetAllMorphTargetNames(LODIndex));
+	}
+	return Names;
+}
+
+TSet<FName> FClothingSimulationCloth::GetAllAccessoryMeshNames() const
+{
+	TSet<FName> Names;
+	for (int32 LODIndex = 0; LODIndex < LODData.Num(); ++LODIndex)
+	{
+		Names.Append(Mesh->GetAllAccessoryMeshNames(LODIndex));
 	}
 	return Names;
 }
@@ -906,6 +988,7 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 		LODData[LODIndex]->UpdateCachedProperties(*Mesh, LODIndex, ConfigProperties);
 		CurrentLODMorphTargetIndex = LODData[LODIndex]->ActiveMorphTarget;
 		CurrentLODMorphTargetWeight = LODData[LODIndex]->ActiveMorphTargetWeight;
+		LODData[LODIndex]->UpdateAccessoryMeshes(Solver);
 	}
 
 	Mesh->Update(Solver, PrevLODIndex, LODIndex, PrevParticleRangeId, ParticleRangeId, CurrentLODMorphTargetIndex, CurrentLODMorphTargetWeight);
@@ -918,6 +1001,7 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 		LODData[CoarseLODIndex]->Enable(Solver, true);
 		// TODO: interpolate/ reset when LOD switching to enable multires
 		Mesh->Update(Solver, CoarseLODIndex, CoarseLODIndex, CoarseParticleRangeId, CoarseParticleRangeId, LODData[CoarseLODIndex]->ActiveMorphTarget, LODData[CoarseLODIndex]->ActiveMorphTargetWeight);
+		LODData[CoarseLODIndex]->UpdateAccessoryMeshes(Solver);
 	}
 
 	// LOD Switching
@@ -954,6 +1038,11 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 				Solver->GetParticlePandInvMs(ParticleRangeId),
 				Solver->GetParticleXs(ParticleRangeId),
 				Solver->GetParticleVs(ParticleRangeId));
+
+			if (!bNeedsReset)
+			{
+				LODData[LODIndex]->ResetAccessoryMeshes(Solver);
+			}
 
 			if (Solver->IsLegacySolver())
 			{
@@ -1184,6 +1273,24 @@ void FClothingSimulationCloth::UpdateFromCache(const FClothingSimulationCacheDat
 	}
 }
 
+void FClothingSimulationCloth::ApplyPreSimulationTransforms(FClothingSimulationSolver* Solver, const Softs::FSolverVec3& DeltaLocalSpaceLocation, const Softs::FSolverRigidTransform3& GroupSpaceTransform, const Softs::FSolverReal DeltaTime)
+{
+	const int32 LODIndex = LODIndices.FindChecked(Solver);
+	if (LODIndex != INDEX_NONE)
+	{
+		LODData[LODIndex]->ApplyPreSimulationTransformsToAccessoryMeshes(Solver, DeltaLocalSpaceLocation, GroupSpaceTransform, DeltaTime);
+	}
+}
+
+void FClothingSimulationCloth::PreSubstep(FClothingSimulationSolver* Solver, const Softs::FSolverReal InterpolationAlpha)
+{
+	const int32 LODIndex = LODIndices.FindChecked(Solver);
+	if (LODIndex != INDEX_NONE)
+	{
+		LODData[LODIndex]->PreSubstepAccessoryMeshes(Solver, InterpolationAlpha);
+	}
+}
+
 TConstArrayView<Softs::FSolverVec3> FClothingSimulationCloth::GetAnimationPositions(const FClothingSimulationSolver* Solver) const
 {
 	check(Solver);
@@ -1214,6 +1321,78 @@ TConstArrayView<Softs::FSolverVec3> FClothingSimulationCloth::GetAnimationNormal
 	const int32 LODIndex = LODIndices.FindChecked(Solver);
 	check(GetParticleRangeId(Solver, LODIndex) != INDEX_NONE);
 	return TConstArrayView<Softs::FSolverVec3>(Solver->GetAnimationNormals(GetParticleRangeId(Solver, LODIndex)), GetNumParticles(LODIndex));
+}
+
+bool FClothingSimulationCloth::AccessoryMeshExists(const FClothingSimulationSolver* Solver, const FName& AccessoryMeshName) const
+{
+	check(Solver);
+	const int32 LODIndex = LODIndices.FindChecked(Solver);
+	if (LODData.IsValidIndex(LODIndex))
+	{
+		const FLODData::FSolverData& SolverDatum = LODData[LODIndex]->SolverData.FindChecked(Solver);
+		return SolverDatum.AccessoryMeshData.Find(AccessoryMeshName) != nullptr;
+	}
+	return false;
+}
+
+TConstArrayView<Softs::FSolverVec3> FClothingSimulationCloth::GetAccessoryMeshPositions(const FClothingSimulationSolver* Solver, const FName& AccessoryMeshName) const
+{
+	check(Solver);
+	const int32 LODIndex = LODIndices.FindChecked(Solver);
+	if (LODData.IsValidIndex(LODIndex))
+	{
+		const FLODData::FSolverData& SolverDatum = LODData[LODIndex]->SolverData.FindChecked(Solver);
+		if (const FClothingAccessoryMeshData* const AccessoryMesh = SolverDatum.AccessoryMeshData.Find(AccessoryMeshName))
+		{
+			return TConstArrayView<Softs::FSolverVec3>(AccessoryMesh->GetAnimationPositions());
+		}
+	}
+	return TConstArrayView<Softs::FSolverVec3>();
+}
+
+TConstArrayView<Softs::FSolverVec3> FClothingSimulationCloth::GetOldAccessoryMeshPositions(const FClothingSimulationSolver* Solver, const FName& AccessoryMeshName) const
+{
+	check(Solver);
+	const int32 LODIndex = LODIndices.FindChecked(Solver);
+	if (LODData.IsValidIndex(LODIndex))
+	{
+		const FLODData::FSolverData& SolverDatum = LODData[LODIndex]->SolverData.FindChecked(Solver);
+		if (const FClothingAccessoryMeshData* const AccessoryMesh = SolverDatum.AccessoryMeshData.Find(AccessoryMeshName))
+		{
+			return TConstArrayView<Softs::FSolverVec3>(AccessoryMesh->GetOldAnimationPositions());
+		}
+	}
+	return TConstArrayView<Softs::FSolverVec3>();
+}
+
+TConstArrayView<Softs::FSolverVec3> FClothingSimulationCloth::GetAccessoryMeshNormals(const FClothingSimulationSolver* Solver, const FName& AccessoryMeshName) const
+{
+	check(Solver);
+	const int32 LODIndex = LODIndices.FindChecked(Solver);
+	if (LODData.IsValidIndex(LODIndex))
+	{
+		const FLODData::FSolverData& SolverDatum = LODData[LODIndex]->SolverData.FindChecked(Solver);
+		if (const FClothingAccessoryMeshData* const AccessoryMesh = SolverDatum.AccessoryMeshData.Find(AccessoryMeshName))
+		{
+			return TConstArrayView<Softs::FSolverVec3>(AccessoryMesh->GetAnimationNormals());
+		}
+	}
+	return TConstArrayView<Softs::FSolverVec3>();
+}
+
+TConstArrayView<Softs::FSolverVec3> FClothingSimulationCloth::GetAccessoryMeshVelocities(const FClothingSimulationSolver* Solver, const FName& AccessoryMeshName) const
+{
+	check(Solver);
+	const int32 LODIndex = LODIndices.FindChecked(Solver);
+	if (LODData.IsValidIndex(LODIndex))
+	{
+		const FLODData::FSolverData& SolverDatum = LODData[LODIndex]->SolverData.FindChecked(Solver);
+		if (const FClothingAccessoryMeshData* const AccessoryMesh = SolverDatum.AccessoryMeshData.Find(AccessoryMeshName))
+		{
+			return TConstArrayView<Softs::FSolverVec3>(AccessoryMesh->GetAnimationVelocities());
+		}
+	}
+	return TConstArrayView<Softs::FSolverVec3>();
 }
 
 TConstArrayView<Softs::FSolverVec3> FClothingSimulationCloth::GetParticlePositions(const FClothingSimulationSolver* Solver) const

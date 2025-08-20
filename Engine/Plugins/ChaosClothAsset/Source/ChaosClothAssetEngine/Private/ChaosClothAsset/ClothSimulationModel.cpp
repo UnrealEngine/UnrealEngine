@@ -304,6 +304,24 @@ FChaosClothSimulationModel::FChaosClothSimulationModel(const TArray<TSharedRef<c
 			}
 		}
 
+		// Add any accessory mesh required bones
+		for (int32 AccessoryMeshIndex = 0; AccessoryMeshIndex < Cloth.GetNumSimAccessoryMeshes(); ++AccessoryMeshIndex)
+		{
+			FCollectionClothSimAccessoryMeshConstFacade AccessoryMesh = Cloth.GetSimAccessoryMesh(AccessoryMeshIndex);
+
+			TConstArrayView<TArray<int32>> AccessoryBoneIndices = AccessoryMesh.GetSimAccessoryMeshBoneIndices();
+			for (const TArray<int32>& BoneIndices : AccessoryBoneIndices)
+			{
+				for (const int32 BoneIndex : BoneIndices)
+				{
+					if (BoneIndex != INDEX_NONE)
+					{
+						RequiredExtraSimBones.Add(BoneIndex);
+					}
+				}
+			}
+		}
+
 		// Batch tethers
 		LodModel.TetherData.GenerateTethers(MoveTemp(MergedTetherData));
 

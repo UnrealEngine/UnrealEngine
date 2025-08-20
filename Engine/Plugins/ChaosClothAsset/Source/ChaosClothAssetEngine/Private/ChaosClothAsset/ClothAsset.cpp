@@ -174,7 +174,7 @@ namespace UE::Chaos::ClothAsset::Private
 					EmbeddedSpringFacade.Append(InEmbeddedSpringFacade, VertexOffset);
 				}
 
-				// Morph targets
+				// Morph targets and accessory meshes
 				const UE::Chaos::ClothAsset::FCollectionClothConstFacade InClothFacade(ClothCollection);
 				if (InClothFacade.IsValid(UE::Chaos::ClothAsset::EClothCollectionExtendedSchemas::CookedOnly))
 				{

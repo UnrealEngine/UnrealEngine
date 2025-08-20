@@ -10,6 +10,7 @@ namespace UE::Chaos::ClothAsset
 {
 	struct FClothSimulationContext;
 	class FCollectionClothConstFacade;
+	class FClothSimulationAccessoryMesh;
 
 	class FClothSimulationMesh : public ::Chaos::FClothingSimulationMesh
 	{
@@ -63,6 +64,8 @@ namespace UE::Chaos::ClothAsset
 		virtual TConstArrayView<FVector3f> GetMorphTargetPositionDeltas(int32 LODIndex, int32 MorphTargetIndex) const override;
 		virtual TConstArrayView<FVector3f> GetMorphTargetTangentZDeltas(int32 LODIndex, int32 MorphTargetIndex) const override;
 		virtual TConstArrayView<int32> GetMorphTargetIndices(int32 LODIndex, int32 MorphTargetIndex) const override;
+		virtual TConstArrayView<FName> GetAllAccessoryMeshNames(int32 LODIndex) const override;
+		virtual const ::Chaos::FClothingSimulationAccessoryMesh* GetAccessoryMesh(int32 LODIndex, const FName& AccessoryMeshName) const override;
 		//~ End FClothingSimulationMesh Interface
 
 	private:
@@ -70,5 +73,6 @@ namespace UE::Chaos::ClothAsset
 		const FClothSimulationContext& ClothSimulationContext;
 		const TArray<TSharedRef<const FManagedArrayCollection>>& ManagedArrayCollections;
 		TArray<TSharedRef<FCollectionClothConstFacade>> ClothFacades;
+		TArray<TMap<FName,TUniquePtr<FClothSimulationAccessoryMesh>>> AccessoryMeshes;
 	};
 }

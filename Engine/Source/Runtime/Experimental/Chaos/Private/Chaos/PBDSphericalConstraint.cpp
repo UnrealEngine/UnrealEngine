@@ -112,8 +112,8 @@ void FPBDSphericalBackstopConstraint::ApplyLegacyHelperISPC(SolverParticlesOrRan
 {
 	check(bRealTypeCompatibleWithISPC);
 
-	const TConstArrayView<FSolverVec3> AnimationPositionsView = Particles.GetConstArrayView(AnimationPositions);
-	const TConstArrayView<FSolverVec3> AnimationNormalsView = Particles.GetConstArrayView(AnimationNormals);
+	const TConstArrayView<FSolverVec3> AnimationPositionsView = bMeshUseGlobalIndexation ? Particles.GetConstArrayView(AnimationPositions) : TConstArrayView<FSolverVec3>(AnimationPositions);
+	const TConstArrayView<FSolverVec3> AnimationNormalsView = bMeshUseGlobalIndexation ? Particles.GetConstArrayView(AnimationNormals) : TConstArrayView<FSolverVec3>(AnimationNormals);
 #if INTEL_ISPC
 	if (SphereRadii.Num() == ParticleCount)
 	{
@@ -180,8 +180,8 @@ void FPBDSphericalBackstopConstraint::ApplyHelperISPC(SolverParticlesOrRange& Pa
 {
 	check(bRealTypeCompatibleWithISPC);
 
-	const TConstArrayView<FSolverVec3> AnimationPositionsView = Particles.GetConstArrayView(AnimationPositions);
-	const TConstArrayView<FSolverVec3> AnimationNormalsView = Particles.GetConstArrayView(AnimationNormals);
+	const TConstArrayView<FSolverVec3> AnimationPositionsView = bMeshUseGlobalIndexation ? Particles.GetConstArrayView(AnimationPositions) : TConstArrayView<FSolverVec3>(AnimationPositions);
+	const TConstArrayView<FSolverVec3> AnimationNormalsView = bMeshUseGlobalIndexation ? Particles.GetConstArrayView(AnimationNormals) : TConstArrayView<FSolverVec3>(AnimationNormals);
 #if INTEL_ISPC
 	if (SphereRadii.Num() == ParticleCount)
 	{
