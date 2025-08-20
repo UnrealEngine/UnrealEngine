@@ -242,6 +242,15 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 		.FillWidth(7.0f)
 	);
 
+	HeaderRowWidget->AddColumn(
+		SHeaderRow::Column(SourceControlFileViewColumn::Type::Id())
+		.DefaultLabel(SourceControlFileViewColumn::Type::GetDisplayText())
+		.DefaultTooltip(SourceControlFileViewColumn::Type::GetToolTipText())
+		.SortMode(this, &SSourceControlSubmitWidget::GetColumnSortMode, SourceControlFileViewColumn::Type::Id())
+		.OnSort(this, &SSourceControlSubmitWidget::OnColumnSortModeChanged)
+		.FillWidth(1.0f)
+	);
+
 	TSharedPtr<SVerticalBox> Contents;
 
 	ChildSlot
