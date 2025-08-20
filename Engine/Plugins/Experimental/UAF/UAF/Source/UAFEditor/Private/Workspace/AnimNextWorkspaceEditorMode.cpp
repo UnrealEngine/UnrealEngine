@@ -2,12 +2,12 @@
 
 #include "AnimNextWorkspaceEditorMode.h"
 
-#include "AnimNextEditorContext.h"
 #include "AnimNextEditorModule.h"
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "AnimNextScopedCompileJob.h"
 #include "ContextObjectStore.h"
+#include "EditorModeManager.h"
 #include "IAssetCompilationHandler.h"
 #include "InteractiveToolManager.h"
 #include "IWorkspaceEditor.h"
@@ -16,7 +16,9 @@
 #include "UncookedOnlyUtils.h"
 #include "Logging/MessageLog.h"
 #include "Modules/ModuleManager.h"
+#include "Toolkits/AssetEditorToolkitMenuContext.h"
 #include "Toolkits/BaseToolkit.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextWorkspaceEditorMode)
 
@@ -35,7 +37,7 @@ UAnimNextWorkspaceEditorMode::UAnimNextWorkspaceEditorMode()
 void UAnimNextWorkspaceEditorMode::Enter()
 {
 	Super::Enter();
-
+	
 	TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = GetWorkspaceEditor();
 	if(!WorkspaceEditor.IsValid())
 	{
@@ -363,11 +365,14 @@ void UAnimNextWorkspaceEditorMode::HandleRigVMModifiedEvent(ERigVMGraphNotifType
 
 TSharedPtr<UE::Workspace::IWorkspaceEditor> UAnimNextWorkspaceEditorMode::GetWorkspaceEditor() const
 {
-	if (const UContextObjectStore* ContextObjectStore = GetToolManager()->GetContextObjectStore())
+	if (const UContextObjectStore* ContextObjectStore = GetModeManager()->GetInteractiveToolsContext()->ContextObjectStore)
 	{
-		if (const UAnimNextEditorContext* Context = ContextObjectStore->FindContext<UAnimNextEditorContext>())
+		if (UAssetEditorToolkitMenuContext* Context = ContextObjectStore->FindContext<UAssetEditorToolkitMenuContext>())
 		{
-			return Context->WeakWorkspaceEditor.Pin();
+			if (TSharedPtr<FAssetEditorToolkit> ToolkitShared = Context->Toolkit.Pin())
+			{
+				return StaticCastSharedPtr<UE::Workspace::IWorkspaceEditor>(ToolkitShared);
+			}
 		}
 	}
 
