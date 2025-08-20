@@ -417,12 +417,34 @@ void UAssetRegistryHelpers::FixupRedirectedAssetPath(FName& InOutAssetPath)
 }
 
 #if WITH_EDITOR
-TArray<FAssetData> UAssetRegistryHelpers::GetAssetsWithOuterForPaths(const TArray<FName>& InPackagePaths, FName InOuterPath, bool bInRecursivePaths, bool bInIncludeOnlyOnDiskAssets, bool bInExactOuter, bool bScanPaths)
+TArray<FAssetData> UAssetRegistryHelpers::GetAssetsWithOuterForPaths(const TArray<FName>& InPackagePaths, FName InOuterPath, bool bInRecursivePaths, bool bInIncludeOnlyOnDiskAssets, bool bInExactOuter)
+{
+	EAssetsWithOuterForPathsFlags Flags = EAssetsWithOuterForPathsFlags::ScanPaths;
+	if (bInRecursivePaths)
+	{
+		Flags |= EAssetsWithOuterForPathsFlags::RecursivePaths;
+	}
+
+	if (bInIncludeOnlyOnDiskAssets)
+	{
+		Flags |= EAssetsWithOuterForPathsFlags::IncludeOnlyOnDiskAsset;
+	}
+
+	if (bInExactOuter)
+	{
+		Flags |= EAssetsWithOuterForPathsFlags::ExactOuter;
+	}
+
+	return GetAssetsWithOuterForPaths(InPackagePaths, InOuterPath, Flags);
+}
+
+
+TArray<FAssetData> UAssetRegistryHelpers::GetAssetsWithOuterForPaths(const TArray<FName>& InPackagePaths, FName InOuterPath, EAssetsWithOuterForPathsFlags InFlags)
 {
 	FARFilter Filter;
 	Filter.PackagePaths = InPackagePaths;
-	Filter.bRecursivePaths = bInRecursivePaths;
-	Filter.bIncludeOnlyOnDiskAssets = bInIncludeOnlyOnDiskAssets;
+	Filter.bRecursivePaths = EnumHasAnyFlags(InFlags, EAssetsWithOuterForPathsFlags::RecursivePaths);
+	Filter.bIncludeOnlyOnDiskAssets = EnumHasAnyFlags(InFlags, EAssetsWithOuterForPathsFlags::IncludeOnlyOnDiskAsset);
 
 	TArray<FString> PathsToScan;
 	PathsToScan.Reserve(Filter.PackagePaths.Num());
@@ -430,12 +452,13 @@ TArray<FAssetData> UAssetRegistryHelpers::GetAssetsWithOuterForPaths(const TArra
 
 	TArray<FAssetData> Assets;
 	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-	if (bScanPaths)
+	if (EnumHasAnyFlags(InFlags, EAssetsWithOuterForPathsFlags::ScanPaths))
 	{
 		AssetRegistry.ScanSynchronous(PathsToScan, TArray<FString>());
 	}
 	AssetRegistry.GetAssets(Filter, Assets);
 
+	bool bInExactOuter = EnumHasAnyFlags(InFlags, EAssetsWithOuterForPathsFlags::ExactOuter);
 	Assets.SetNum(
 		Algo::RemoveIf(Assets, [InOuterPath, bInExactOuter](const FAssetData& InAssetData)
 		{

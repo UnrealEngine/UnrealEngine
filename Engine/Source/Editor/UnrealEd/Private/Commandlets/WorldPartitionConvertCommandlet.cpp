@@ -806,7 +806,8 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 			}
 		}
 
-		if (TArray<FAssetData> EntityAssets = UAssetRegistryHelpers::GetAssetsWithOuterForPaths({ *OldLevelName }, *OldLevelName, true, true, false); !EntityAssets.IsEmpty())
+		EAssetsWithOuterForPathsFlags OuterForPathsFlags = (EAssetsWithOuterForPathsFlags::RecursivePaths | EAssetsWithOuterForPathsFlags::IncludeOnlyOnDiskAsset | EAssetsWithOuterForPathsFlags::ScanPaths);
+		if (TArray<FAssetData> EntityAssets = UAssetRegistryHelpers::GetAssetsWithOuterForPaths({ *OldLevelName }, *OldLevelName, OuterForPathsFlags); !EntityAssets.IsEmpty())
 		{
 			for (const FAssetData& EntityAsset : EntityAssets)
 			{

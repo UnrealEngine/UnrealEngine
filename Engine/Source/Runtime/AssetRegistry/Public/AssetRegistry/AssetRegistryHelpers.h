@@ -42,6 +42,20 @@ enum class EAssetRegistrySortOrder : uint8
 	Descending
 };
 
+enum class EAssetsWithOuterForPathsFlags
+{
+	None					= 0,
+	// If we should scan recursively or not
+	RecursivePaths			= (1 << 0),
+	// If we should only include on disk assets
+	IncludeOnlyOnDiskAsset	= (1 << 1),
+	// If we should only return assets directly outered to the provided outer
+	ExactOuter				= (1 << 2),
+	// Scan the AssetRegistry for each path passed in
+	ScanPaths				= (1 << 3)
+};
+ENUM_CLASS_FLAGS(EAssetsWithOuterForPathsFlags);
+
 UCLASS(transient)
 class UAssetRegistryHelpers : public UObject
 {
@@ -200,6 +214,15 @@ public:
 	 * @param	bInExactOuter If we should only return assets directly outered to the provided outer.
 	 * @param	bScanPaths Scan the AssetRegistry for each path passed in
 	 */
-	 static ASSETREGISTRY_API TArray<FAssetData> GetAssetsWithOuterForPaths(const TArray<FName>& InPackagePaths, FName InOuterPath, bool bInRecursivePaths = false, bool bInIncludeOnlyOnDiskAsset = false, bool bInExactOuter = true, bool bScanPaths = true);
+	UE_DEPRECATED(5.7, "Please use GetAssetsWithOuterForPaths with enum flags")
+	static ASSETREGISTRY_API TArray<FAssetData> GetAssetsWithOuterForPaths(const TArray<FName>& InPackagePaths, FName InOuterPath, bool bInRecursivePaths = false, bool bInIncludeOnlyOnDiskAsset = false, bool bInExactOuter = true);
+
+	/**
+	 * Returns all the corresponding assets from the provided paths that are outered to the provided outer name.
+	 * @param	InPackagePaths List of package paths to scan for assets.
+	 * @param	InOuterPath The outer path to filter asset with.
+	 * @param	bInFlags The flags to control the behavior of this function, see EAssetsWithOuterForPathsFlags
+	 */
+	static ASSETREGISTRY_API TArray<FAssetData> GetAssetsWithOuterForPaths(const TArray<FName>& InPackagePaths, FName InOuterPath, EAssetsWithOuterForPathsFlags Flags = (EAssetsWithOuterForPathsFlags::ExactOuter | EAssetsWithOuterForPathsFlags::ScanPaths));
 #endif
 };
