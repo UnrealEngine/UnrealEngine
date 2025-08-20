@@ -308,7 +308,7 @@ namespace UE::MetaHuman::Authentication
 		{
 			UE_LOGFMT(LogMetaHumanAuth, Display, "Logging in user from exchange code");
 			Credentials.Type = EOS_ELoginCredentialType::EOS_LCT_ExchangeCode;
-			Credentials.Id = "";
+			Credentials.Id = nullptr;
 			const FTCHARToUTF8 Utf8ExchangeCode(*ExchangeCode);
 			Credentials.Token = Utf8ExchangeCode.Get();
 		}
