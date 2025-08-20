@@ -20,7 +20,7 @@ class FSlateWindowElementList;
 class SImage
 	: public SLeafWidget
 {
-	SLATE_DECLARE_WIDGET_API(SImage, SLeafWidget, SLATECORE_API)
+	SLATE_DECLARE_WIDGET_SUPPORTING_INVALIDATION_API(SImage, SLeafWidget, SLATECORE_API)
 
 public:
 	SLATE_BEGIN_ARGS( SImage )

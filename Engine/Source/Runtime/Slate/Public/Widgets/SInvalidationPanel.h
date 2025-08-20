@@ -20,6 +20,7 @@ class SWindow;
 
 class SInvalidationPanel : public SCompoundWidget, public FSlateInvalidationRoot
 {
+	SLATE_DECLARE_WIDGET_SUPPORTING_INVALIDATION_API(SInvalidationPanel, SCompoundWidget, SLATE_API)
 public:
 	SLATE_BEGIN_ARGS( SInvalidationPanel )
 	{
@@ -40,9 +41,24 @@ public:
 #endif
 	SLATE_API void Construct( const FArguments& InArgs );
 
-	SLATE_API bool GetCanCache() const;
+	SLATE_API virtual FChildren* GetAllChildren() override;
+
+	/** Returns true when the invalidation panel is able to cache the widgets. **/
+	SLATE_API virtual bool GetCanCache() const;
 
 	SLATE_API void SetCanCache(bool InCanCache);
+
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+	/**
+	 * Returns true when the invalidation panel uses Dynamic Invalidation.
+	 * Dynamic Invalidation means that the widget's content will only be cached if all descendant widgets support invalidation.
+	**/
+	SLATE_API virtual bool GetUseDynamicInvalidation() const;
+
+	SLATE_API void SetUseDynamicInvalidation(bool InUseDynamicInvalidation);
+
+	SLATE_API virtual bool SupportsInvalidationRecursive(bool bUseCachedValue = true) const override;
+#endif
 
 	//~ SWidget overrides
 	SLATE_API virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
@@ -75,6 +91,9 @@ private:
 	mutable FLinearColor LastIncomingColorAndOpacity;
 
 	bool bCanCache;
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+	bool bUseDynamicInvalidation;
+#endif
 
 	mutable bool bPaintedSinceLastPrepass;
 #if SLATE_VERBOSE_NAMED_EVENTS

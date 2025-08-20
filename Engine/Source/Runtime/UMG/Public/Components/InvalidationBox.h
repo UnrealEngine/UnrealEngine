@@ -43,6 +43,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Invalidation Box")
 	UMG_API void SetCanCache(bool CanCache);
 
+	/**
+	 * @returns true when the invalidation box uses Dynamic Invalidation.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Invalidation Box")
+	UMG_API bool GetUseDynamicInvalidation() const;
+
+	/**
+	 * Tell the InvalidationBox to use Dynamic Invalidation. This option is Editor only.
+	 * Dynamic Invalidation means that the widget's content will only be cached if all descendant widgets support invalidation.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Invalidation Box")
+	UMG_API void SetUseDynamicInvalidation(bool UseDynamicInvalidation);
+
 	UMG_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 
 #if WITH_EDITOR
@@ -68,6 +81,13 @@ protected:
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter = "GetCanCache", Setter = "SetCanCache", BlueprintGetter = "GetCanCache", BlueprintSetter = "SetCanCache", Category = "Caching")
 	bool bCanCache;
+
+	/**
+	 * Should Dynamic Invalidation be enabled for this Invalidation Panel?
+	 * Dynamic Invalidation means that the widget's content will only be cached if all descendant widgets support invalidation.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter = "GetUseDynamicInvalidation", Setter = "SetUseDynamicInvalidation", BlueprintGetter = "GetUseDynamicInvalidation", BlueprintSetter = "SetUseDynamicInvalidation", Category = "Caching")
+	bool bUseDynamicInvalidation;
 
 protected:
 	TSharedPtr<class SInvalidationPanel> MyInvalidationPanel;

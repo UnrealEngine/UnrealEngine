@@ -22,6 +22,7 @@ class FSlateWindowElementList;
 class SPanel
 	: public SWidget
 {
+	SLATE_DECLARE_WIDGET_SUPPORTING_INVALIDATION_API(SPanel, SWidget, SLATECORE_API)
 public:	
 
 	/**

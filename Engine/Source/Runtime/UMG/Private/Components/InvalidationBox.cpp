@@ -44,6 +44,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		MyInvalidationPanel->SetContent(GetContentSlot()->Content ? GetContentSlot()->Content->TakeWidget() : SNullWidget::NullWidget);
 	}
 	
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+	MyInvalidationPanel->SetUseDynamicInvalidation(IsDesignTime() ? false : bUseDynamicInvalidation);
+#endif
+
 	return MyInvalidationPanel.ToSharedRef();
 }
 
@@ -89,6 +93,31 @@ void UInvalidationBox::SetCanCache(bool CanCache)
 	}
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+bool UInvalidationBox::GetUseDynamicInvalidation() const
+{
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+	if ( MyInvalidationPanel.IsValid() )
+	{
+		return MyInvalidationPanel->GetUseDynamicInvalidation();
+	}
+	return bUseDynamicInvalidation;
+#else
+	return false;
+#endif
+}
+
+void UInvalidationBox::SetUseDynamicInvalidation(bool UseDynamicInvalidation)
+{
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+	bUseDynamicInvalidation = UseDynamicInvalidation;
+	if ( MyInvalidationPanel.IsValid() )
+	{
+		MyInvalidationPanel->SetUseDynamicInvalidation(UseDynamicInvalidation);
+	}
+#endif
+}
+
 
 #if WITH_EDITOR
 

@@ -96,6 +96,16 @@ private:
 		return (WidgetInfo->GetWidgetVisibilityInherited()) ? TrueText : FalseText;
 	}
 
+	FText GetSupportsInvalidation() const
+	{
+		return (WidgetInfo->GetWidgetSupportsInvalidation()) ? TrueText : FalseText;
+	}
+	
+	FText GetSupportsInvalidationRecursive() const
+	{
+		return (WidgetInfo->GetSupportsInvalidationRecursive()) ? TrueText : FalseText;
+	}
+
 private:
 
 	static const FText TrueText;

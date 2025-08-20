@@ -25,7 +25,7 @@ class FArrangedChildren;
  */
 class SBoxPanel : public SPanel
 {
-	SLATE_DECLARE_WIDGET_API(SBoxPanel, SPanel, SLATECORE_API)
+	SLATE_DECLARE_WIDGET_SUPPORTING_INVALIDATION_API(SBoxPanel, SPanel, SLATECORE_API)
 
 protected:
 	/**
@@ -156,7 +156,7 @@ protected:
 /** A Horizontal Box Panel. See SBoxPanel for more info. */
 class SHorizontalBox : public SBoxPanel
 {
-	SLATE_DECLARE_WIDGET_API(SHorizontalBox, SBoxPanel, SLATECORE_API)
+	SLATE_DECLARE_WIDGET_SUPPORTING_INVALIDATION_API(SHorizontalBox, SBoxPanel, SLATECORE_API)
 public:
 	class FSlot : public SBoxPanel::TSlot<FSlot>
 	{
@@ -300,7 +300,7 @@ public:
 /** A Vertical Box Panel. See SBoxPanel for more info. */
 class SVerticalBox : public SBoxPanel
 {
-	SLATE_DECLARE_WIDGET_API(SVerticalBox, SBoxPanel, SLATECORE_API)
+	SLATE_DECLARE_WIDGET_SUPPORTING_INVALIDATION_API(SVerticalBox, SBoxPanel, SLATECORE_API)
 public:
 	class FSlot : public SBoxPanel::TSlot<FSlot>
 	{
@@ -446,7 +446,7 @@ public:
 /** A Stack Box Panel that stack vertically or horizontally. See SBoxPanel for more info. */
 class SStackBox : public SBoxPanel
 {
-	SLATE_DECLARE_WIDGET_API(SStackBox, SBoxPanel, SLATECORE_API)
+	SLATE_DECLARE_WIDGET_SUPPORTING_INVALIDATION_API(SStackBox, SBoxPanel, SLATECORE_API)
 public:
 	class FSlot : public SBoxPanel::TSlot<FSlot>
 	{

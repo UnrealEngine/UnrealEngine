@@ -11,6 +11,7 @@
 class SLATECORE_API SNullWidgetContent
 	: public SWidget
 {
+	SLATE_DECLARE_WIDGET_SUPPORTING_INVALIDATION(SNullWidgetContent, SWidget)
 public:
 
 	SLATE_BEGIN_ARGS(SNullWidgetContent)
@@ -67,6 +68,9 @@ protected:
 
 	// End of SWidget interface
 };
+
+SLATE_IMPLEMENT_WIDGET(SNullWidgetContent)
+void SNullWidgetContent::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer) {}
 
 namespace NullWidgetPrivate
 {

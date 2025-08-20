@@ -5,6 +5,7 @@
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Input/SHyperlink.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Widgets/SInvalidationPanel.h"
 #include "Widgets/Input/SCheckBox.h"
 
 #define LOCTEXT_NAMESPACE "SWidgetReflector"
@@ -65,6 +66,90 @@ TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn(const FNam
 			.IndentAmount(16)
 			.ShouldDrawWires(true)
 		];
+
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+		// Here we show an indication for Dynamic Invalidation Panels and their children.
+		// Dynamic Invalidation Panels are Invalidation Panels with UseDynamicInvalidation set to true.
+		static FName InvalidationPanelName = TEXT("SInvalidationPanel");
+
+		const TSharedPtr<SWidget> LiveWidget = WidgetInfo->GetLiveWidget();
+		TSharedPtr<SWidget> InvalidationPanel = LiveWidget;
+		while (InvalidationPanel && InvalidationPanel->GetType() != InvalidationPanelName)
+		{
+			InvalidationPanel = InvalidationPanel->GetParentWidget();
+		}
+
+		if (InvalidationPanel && StaticCastSharedPtr<SInvalidationPanel>(InvalidationPanel)->GetUseDynamicInvalidation()) // if we found a Dynamic Invalidation Panel
+		{
+			const bool CanCache = StaticCastSharedPtr<SInvalidationPanel>(InvalidationPanel)->GetCanCache();
+			// we always show a color block for the Dynamic Invalidation Panel, but for its children we only show the color if it can cache
+			const bool bShowCachingIndicator = CanCache || LiveWidget == InvalidationPanel; 
+			if (bShowCachingIndicator)
+			{
+				TPair<FLinearColor, FText> ColorAndTooltip;
+			
+				if (LiveWidget == InvalidationPanel)
+				{
+					if (!CanCache)
+					{
+						ColorAndTooltip = TPair<FLinearColor, FText> {
+							FLinearColor(1.0f, 0.0f, 0.0f), // Red for disabled Dynamic Invalidation Panel
+							LOCTEXT("DynamicInvalidationPanel_Disabled", "Dynamic Invalidation Panel cannot cache")
+						};
+					}
+					else if (LiveWidget->SupportsInvalidationRecursive())
+					{
+						ColorAndTooltip = TPair<FLinearColor, FText> {
+							FLinearColor(0.0f, 0.5f, 1.0f), // Blue for Dynamic Invalidation Panel that recursively supports invalidation
+							LOCTEXT("DynamicInvalidationPanel_SupportingInvalidationRecursive", "Dynamic Invalidation Panel is caching all its children")
+						} ;
+					}
+					else
+					{
+						ColorAndTooltip = TPair<FLinearColor, FText> {
+							FLinearColor(1.f, 0.f, 1.f), // Magenta for Dynamic Invalidation Panel that is not able to recursively supports invalidation
+							LOCTEXT("DynamicInvalidationPanel_NotSupportingInvalidationRecursive", "Dynamic Invalidation Panel supports invalidation but not all its children do")
+						};
+					}
+				}
+				else
+				{
+					if (!LiveWidget->SupportsInvalidation())
+					{
+						ColorAndTooltip = TPair<FLinearColor, FText> {
+							FLinearColor(1.0f, 0.0f, 0.0f), // Red for widgets not supporting invalidation
+							LOCTEXT("DynamicInvalidationPanel_WidgetNotSupportingInvalidation", "Widget does not support invalidation")
+						};
+					}
+					else if (LiveWidget->SupportsInvalidationRecursive())
+					{
+						ColorAndTooltip = TPair<FLinearColor, FText> {
+							FLinearColor(0.0f, 1.0f, 0.0f), // Green for widgets recursively supporting invalidation
+							LOCTEXT("DynamicInvalidationPanel_WidgetSupportingInvalidationRecursive", "Widget and children all support invalidation")
+						};
+					}
+					else
+					{
+						ColorAndTooltip = TPair<FLinearColor, FText> {
+							FLinearColor(1.0f, .5f, 0.0f), // Orange for widgets supporting invalidation but having children that do not
+							LOCTEXT("DynamicInvalidationPanel_WidgetNotSupportingInvalidationRecursive", "Widget supports invalidation but not all its children do")
+						};
+					}
+				}
+
+				HorizontalBox->AddSlot()
+				.AutoWidth()
+				.Padding(2.0f, 0.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SColorBlock)
+					.Size(FVector2D{10.0f, 10.0f})
+					.Color(ColorAndTooltip.Key)
+					.ToolTipText(ColorAndTooltip.Value)
+				];
+			}
+		}
+#endif
 
 		if (WidgetInfo->GetWidgetIsInvalidationRoot())
 		{

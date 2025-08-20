@@ -4,6 +4,9 @@
 #include "Types/PaintArgs.h"
 #include "Layout/ArrangedChildren.h"
 
+SLATE_IMPLEMENT_WIDGET(SPanel);
+void SPanel::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer) {}
+
 SPanel::SPanel() = default;
 SPanel::~SPanel() = default;
 

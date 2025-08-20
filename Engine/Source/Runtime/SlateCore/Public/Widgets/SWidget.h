@@ -1515,8 +1515,26 @@ public:
 	virtual bool Advanced_IsInvalidationRoot() const { return false; }
 	virtual const FSlateInvalidationRoot* Advanced_AsInvalidationRoot() const { return nullptr; }
 
-protected:
 
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+
+	/** Returns true if this widget's class supports invalidation. */
+	SLATECORE_API bool SupportsInvalidation() const;
+
+	/**
+	 * Returns true if this widget and all of its children support invalidation.
+	 * This value is cached and reused unless bUseCachedValue is set to true.
+	 */
+	SLATECORE_API virtual bool SupportsInvalidationRecursive(bool bUseCachedValue = true) const;
+private:
+	/** Fast path to invalidate all parents when a descendant widget is not supporting invalidation.. */
+	SLATECORE_API void SetSelfAndParentAsNotSupportingInvalidationRecursive();
+;
+	/** The cached value of the last SupportsInvalidationRecursive call. */
+	mutable bool CachedSupportsInvalidationRecursive = false;
+#endif
+
+protected:
 	/**
 	 * Hidden default constructor.
 	 *

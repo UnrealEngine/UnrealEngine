@@ -140,6 +140,16 @@ bool FLiveWidgetReflectorNode::GetWidgetVisibilityInherited() const
 	return FWidgetReflectorNodeUtils::GetWidgetVisibilityInherited(Widget.Pin());
 }
 
+bool FLiveWidgetReflectorNode::GetWidgetSupportsInvalidation() const
+{
+	return FWidgetReflectorNodeUtils::GetWidgetSupportsInvalidation(Widget.Pin());
+}
+
+bool FLiveWidgetReflectorNode::GetSupportsInvalidationRecursive() const
+{
+	return FWidgetReflectorNodeUtils::GetWidgetSupportsInvalidationRecursive(Widget.Pin());
+}
+
 FText FLiveWidgetReflectorNode::GetWidgetClippingText() const
 {
 	return FWidgetReflectorNodeUtils::GetWidgetClippingText(Widget.Pin());
@@ -270,6 +280,8 @@ FSnapshotWidgetReflectorNode::FSnapshotWidgetReflectorNode(const FArrangedWidget
 	, CachedWidgetVisibilityText(FWidgetReflectorNodeUtils::GetWidgetVisibilityText(InArrangedWidget.Widget))
 	, bCachedWidgetVisible(FWidgetReflectorNodeUtils::GetWidgetVisibility(InArrangedWidget.Widget))
 	, bCachedWidgetVisibleInherited(FWidgetReflectorNodeUtils::GetWidgetVisibilityInherited(InArrangedWidget.Widget))
+	, bCachedSupportsInvalidation(FWidgetReflectorNodeUtils::GetWidgetSupportsInvalidation(InArrangedWidget.Widget))
+	, bCachedSupportsInvalidationRecursive(FWidgetReflectorNodeUtils::GetWidgetSupportsInvalidationRecursive(InArrangedWidget.Widget))
 	, bCachedWidgetFocusable(FWidgetReflectorNodeUtils::GetWidgetFocusable(InArrangedWidget.Widget))
 	, bCachedWidgetNeedsTick(FWidgetReflectorNodeUtils::GetWidgetNeedsTick(InArrangedWidget.Widget))
 	, bCachedWidgetIsVolatile(FWidgetReflectorNodeUtils::GetWidgetIsVolatile(InArrangedWidget.Widget))
@@ -330,6 +342,16 @@ bool FSnapshotWidgetReflectorNode::GetWidgetVisible() const
 bool FSnapshotWidgetReflectorNode::GetWidgetVisibilityInherited() const
 {
 	return bCachedWidgetVisibleInherited;
+}
+
+bool FSnapshotWidgetReflectorNode::GetWidgetSupportsInvalidation() const
+{
+	return bCachedSupportsInvalidation;
+}
+
+bool FSnapshotWidgetReflectorNode::GetSupportsInvalidationRecursive() const
+{
+	return bCachedSupportsInvalidationRecursive;
 }
 
 FText FSnapshotWidgetReflectorNode::GetWidgetClippingText() const
@@ -952,6 +974,24 @@ bool FWidgetReflectorNodeUtils::GetWidgetVisibility(const TSharedPtr<const SWidg
 bool FWidgetReflectorNodeUtils::GetWidgetVisibilityInherited(const TSharedPtr<const SWidget>& InWidget)
 {
 	return InWidget.IsValid() ? InWidget->GetProxyHandle().GetWidgetVisibility(InWidget.Get()).IsVisible() : false;
+}
+
+bool FWidgetReflectorNodeUtils::GetWidgetSupportsInvalidation(const TSharedPtr<const SWidget>& InWidget)
+{
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+	return InWidget.IsValid() ? InWidget->SupportsInvalidation() : false;
+#else
+	return false;
+#endif
+}
+
+bool FWidgetReflectorNodeUtils::GetWidgetSupportsInvalidationRecursive(const TSharedPtr<const SWidget>& InWidget)
+{
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+	return InWidget.IsValid() ? InWidget->SupportsInvalidationRecursive() : false;
+#else
+	return false;
+#endif
 }
 
 bool FWidgetReflectorNodeUtils::GetWidgetFocusable(const TSharedPtr<const SWidget>& InWidget)

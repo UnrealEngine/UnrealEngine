@@ -98,6 +98,16 @@ public:
 	virtual bool GetWidgetVisibilityInherited() const = 0;
 
 	/**
+	 * @return The bool indicating whether or not the widget we were initialized from reports as supporting invalidation
+	 */
+	virtual bool GetWidgetSupportsInvalidation() const = 0;
+
+	/**
+	 * @return The bool indicating whether or not the widget we were initialized from reports as recursively supporting invalidation
+	 */
+	virtual bool GetSupportsInvalidationRecursive() const = 0;
+
+	/**
 	 * @return The bool indicating whether or not the widget we were initialized from reports needs tick
 	 */
 	virtual bool GetWidgetNeedsTick() const = 0;
@@ -286,6 +296,8 @@ public:
 	virtual FText GetWidgetVisibilityText() const override;
 	virtual bool GetWidgetVisible() const override;
 	virtual bool GetWidgetVisibilityInherited() const override;
+	virtual bool GetWidgetSupportsInvalidation() const override;
+	virtual bool GetSupportsInvalidationRecursive() const override;
 	virtual FText GetWidgetClippingText() const override;
 	virtual int32 GetWidgetLayerId() const override;
 	virtual int32 GetWidgetLayerIdOut() const override;
@@ -351,6 +363,8 @@ public:
 	virtual int32 GetWidgetLayerIdOut() const override;
 	virtual bool GetWidgetVisible() const override;
 	virtual bool GetWidgetVisibilityInherited() const override;
+	virtual bool GetWidgetSupportsInvalidation() const override;
+	virtual bool GetSupportsInvalidationRecursive() const override;
 	virtual bool GetWidgetFocusable() const override;
 	virtual bool GetWidgetNeedsTick() const override;
 	virtual bool GetWidgetIsVolatile() const override;
@@ -402,6 +416,12 @@ private:
 	
 	/** The visible inherited of the widget at the point it was passed to Initialize */
 	bool bCachedWidgetVisibleInherited;
+	
+	/** Did the widget support invalidation at the point it was passed to Initialize */
+	bool bCachedSupportsInvalidation;
+	
+	/** Did the widget recursively support invalidation at the point it was passed to Initialize */
+	bool bCachedSupportsInvalidationRecursive;
 
 	/** The focusability of the widget at the point it was passed to Initialize */
 	bool bCachedWidgetFocusable;
@@ -567,6 +587,12 @@ public:
 
 	/** Is the widget visible and its parents are also visible? */
 	static bool GetWidgetVisibilityInherited(const TSharedPtr<const SWidget>& InWidget);
+	
+	/** Does the widget supports invalidation? */
+	static bool GetWidgetSupportsInvalidation(const TSharedPtr<const SWidget>& InWidget);
+
+	/** Does this widget and all its children support invalidation? */
+	static bool GetWidgetSupportsInvalidationRecursive(const TSharedPtr<const SWidget>& InWidget);
 
 	/**
 	 * @return The current clipping string for the given widget

@@ -81,6 +81,8 @@ void SReflectorToolTipWidget::Construct( const FArguments& InArgs )
 		{
 			BuildLabelAndValue(LOCTEXT("IsVisible", "Is Visible"), { this, &SReflectorToolTipWidget::GetIsVisible });
 			BuildLabelAndValue(LOCTEXT("IsVisibleInherited", "Is Visible Inherited"), { this, &SReflectorToolTipWidget::GetIsVisibleInherited });
+			BuildLabelAndValue(LOCTEXT("SupportsInvalidation", "Supports Invalidation"), { this, &SReflectorToolTipWidget::GetSupportsInvalidation });
+			BuildLabelAndValue(LOCTEXT("SupportsInvalidationRecursive", "Recursively Supports Invalidation"), { this, &SReflectorToolTipWidget::GetSupportsInvalidationRecursive });
 		}
 		BuildLabelAndValue(LOCTEXT("HasActiveTimers", "Has Active Timer"), { this, &SReflectorToolTipWidget::GetHasActiveTimers });
 		if (WidgetInfo->GetNodeType() == EWidgetReflectorNodeType::Live)

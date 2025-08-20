@@ -35,11 +35,33 @@ FAutoConsoleVariableRef CVarAlwaysInvalidate(
 
 #endif // WITH_SLATE_DEBUGGING
 
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+namespace DynamicInvalidationCVars
+{
+	static int32 bDynamicInvalidationOptions = 2;
+	static FAutoConsoleVariableRef CVarEnableDynamicInvalidation(
+		TEXT("Slate.DynamicInvalidationOptions"),
+		bDynamicInvalidationOptions,
+		TEXT("Toggle Dynamic Invalidation options for Invalidation Panels.\n")
+		TEXT(" A Dynamic Invalidation Panel refers to an Invalidation Panel with bUseDynamicInvalidation set to true.\n")
+		TEXT(" 0. Disable Dynamic Invalidation and disable caching for all Dynamic Invalidation Panels\n")
+		TEXT(" 1. Disable Dynamic Invalidation and makes the Dynamic Invalidation Panels act like regular Invalidation Panels\n")
+		TEXT(" 2. Enable Dynamic Invalidation for Dynamic Invalidation Panels\n")
+		TEXT(" 3. Forces Dynamic Invalidation on all Invalidation Panels")
+	);
+}
+#endif
 
+
+SLATE_IMPLEMENT_WIDGET(SInvalidationPanel)
+void SInvalidationPanel::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer) {}
 
 SInvalidationPanel::SInvalidationPanel()
 	: HittestGrid(MakeShared<FHittestGrid>())
 	, bCanCache(true)
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+	, bUseDynamicInvalidation(false)
+#endif
 	, bPaintedSinceLastPrepass(true)
 	, bWasCachable(false)
 {
@@ -66,6 +88,12 @@ void SInvalidationPanel::Construct( const FArguments& InArgs )
 	DebugTickName = InArgs._DebugName + TEXT("_Tick");
 	DebugPaintName = InArgs._DebugName + TEXT("_Paint");
 #endif
+}
+
+FChildren* SInvalidationPanel::GetAllChildren()
+{
+	// The default implementation would call SInvalidationPanel::GetChildren would is always empty if we can cache
+	return SCompoundWidget::GetChildren();
 }
 
 SInvalidationPanel::~SInvalidationPanel()
@@ -112,6 +140,18 @@ void SInvalidationPanel::EnableInvalidationPanels(bool bEnable)
 
 bool SInvalidationPanel::GetCanCache() const
 {
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+	const bool bForcedDynamicInvalidation = DynamicInvalidationCVars::bDynamicInvalidationOptions == 3;
+	const bool bDynamicInvalidationEnabled = bForcedDynamicInvalidation || (bUseDynamicInvalidation && DynamicInvalidationCVars::bDynamicInvalidationOptions == 2);
+	if (!bDynamicInvalidationEnabled)
+	{
+		const bool bRevertToRegularInvalidation = !bUseDynamicInvalidation || DynamicInvalidationCVars::bDynamicInvalidationOptions == 1;
+		if (!bRevertToRegularInvalidation)
+		{
+			return false;
+		}
+	}
+#endif
 	return bCanCache && !GSlateEnableGlobalInvalidation && bInvalidationPanelsEnabled;
 }
 
@@ -180,6 +220,22 @@ void SInvalidationPanel::SetCanCache(bool InCanCache)
 	}
 }
 
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+bool SInvalidationPanel::GetUseDynamicInvalidation() const
+{
+	return bUseDynamicInvalidation;
+}
+
+void SInvalidationPanel::SetUseDynamicInvalidation(bool InUseDynamicInvalidation)
+{
+	bUseDynamicInvalidation = InUseDynamicInvalidation;
+	
+	// Make sure we update the cached value
+	const bool bUseCachedValue = false;
+	SupportsInvalidationRecursive(bUseCachedValue);
+}
+#endif
+
 FChildren* SInvalidationPanel::GetChildren()
 {
 	if (GetCanCache())
@@ -199,6 +255,16 @@ FChildren* SInvalidationPanel::Debug_GetChildrenForReflector()
 }
 #endif
 
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+bool SInvalidationPanel::SupportsInvalidationRecursive(bool bUseCachedValue) const
+{
+	const bool bForcedDynamicInvalidation = DynamicInvalidationCVars::bDynamicInvalidationOptions == 3;
+	const bool bDynamicInvalidationEnabled = bForcedDynamicInvalidation || (bUseDynamicInvalidation && DynamicInvalidationCVars::bDynamicInvalidationOptions == 2);
+	// For an invalidation panel without bUseDynamicInvalidation, we force the caching of all children, so we always support invalidation
+	return !bDynamicInvalidationEnabled || SWidget::SupportsInvalidationRecursive(bUseCachedValue);
+}
+#endif
+
 int32 SInvalidationPanel::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const
 {
 #if SLATE_VERBOSE_NAMED_EVENTS
@@ -209,7 +275,11 @@ int32 SInvalidationPanel::OnPaint( const FPaintArgs& Args, const FGeometry& Allo
 	bPaintedSinceLastPrepass = true;
 	SInvalidationPanel* MutableThis = const_cast<SInvalidationPanel*>(this);
 
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+	const bool bCanCacheThisFrame = GetCanCache() && SupportsInvalidationRecursive();
+#else
 	const bool bCanCacheThisFrame = GetCanCache();
+#endif
 	if (bCanCacheThisFrame != bWasCachable)
 	{
 		MutableThis->InvalidateRootChildOrder();
