@@ -101,7 +101,7 @@ public:
 		/** Gets the minimum value relative to originating direction */
 		double GetAlignedMin() const { return AlignedMin; }
 		/** Gets the maximum value relative to originating direction */
-		double GetAlignedMax() const { return AlignedMin; }
+		double GetAlignedMax() const { return AlignedMax; }
 		
 		/** Get the point of the position on the line starting at the origin, facing along the forward. */
 		double GetAlignedPosition(const FVector& Position) const;

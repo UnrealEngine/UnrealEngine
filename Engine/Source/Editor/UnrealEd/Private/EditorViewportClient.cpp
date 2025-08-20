@@ -1634,7 +1634,7 @@ void FEditorViewportClient::Tick(float DeltaTime)
 						}
 						else
 						{
-							CachedWorldBounds = ALevelBounds::CalculateLevelBounds(Level);
+							CachedWorldBounds += ALevelBounds::CalculateLevelBounds(Level);
 						}
 					}
 				}
