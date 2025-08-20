@@ -144,7 +144,7 @@ void FVirtualShadowMapVisualizationMenuCommands::BindCommands(FUICommandList& Co
 		);
 	}
 
-	IConsoleVariable* ShowStatsVisibleCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.ShowStats.Visible"));
+	IConsoleVariable* ShowStatsVisibleCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.Stats.Visible"));
 	check(ShowStatsVisibleCVar);
 	CommandList.MapAction(
 		ShowStatsCommand,
