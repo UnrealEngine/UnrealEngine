@@ -427,6 +427,8 @@ protected:
 		PrintPolicy::WriteTabs(Stream, IndentLevel);
 		WriteStringValue(TStringView<InCharType>(Identifier));
 		PrintPolicy::WriteChar(Stream, CharType(':'));
+
+		PreviousTokenWritten = EJsonToken::Identifier;
 	}
 	
 	template <typename InCharType>
