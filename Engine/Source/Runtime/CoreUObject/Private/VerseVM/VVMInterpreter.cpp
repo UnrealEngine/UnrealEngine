@@ -4096,7 +4096,7 @@ class FInterpreter
 // Macros to be used in both the interpreter loops.
 // Parameterized over the implementation of BEGIN/END_OP_CASE as well as ENQUEUE_SUSPENSION, FAIL, YIELD, and RUNTIME_ERROR
 #define OP_IMPL_HELPER(OpImpl, ...)                              \
-	FOpResult Result = {FOpResult::Error};                       \
+	FOpResult Result{FOpResult::Error};                          \
 	[[clang::always_inline]] Result = OpImpl(Op, ##__VA_ARGS__); \
 	OP_RESULT_HELPER(Result)
 
@@ -4126,14 +4126,15 @@ class FInterpreter
 
 // Use when an instruction CreatesNewReturnEffectToken, typically because it is Call-like.
 #define OP_IMPL_CAPTURE_EFFECTS(OpName, ...) OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(OpName, OpName##Impl, ##__VA_ARGS__)
-#define OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(OpName, OpImpl, ...)                                                                                  \
-	BEGIN_OP_CASE(OpName)                                                                                                                       \
-	{                                                                                                                                           \
-		VValue IncomingEffectToken = EffectToken.Get(Context);                                                                                  \
-		[[clang::always_inline]] FOpResult Result = OpImpl(Op, NextPC, IncomingEffectToken, GET_FAILURE_CONTEXT, Task, AwaitPC, ##__VA_ARGS__); \
-		EffectToken.Set(Context, IncomingEffectToken);                                                                                          \
-		OP_RESULT_HELPER(Result);                                                                                                               \
-	}                                                                                                                                           \
+#define OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(OpName, OpImpl, ...)                                                                        \
+	BEGIN_OP_CASE(OpName)                                                                                                             \
+	{                                                                                                                                 \
+		VValue IncomingEffectToken = EffectToken.Get(Context);                                                                        \
+		FOpResult Result{FOpResult::Error};                                                                                           \
+		[[clang::always_inline]] Result = OpImpl(Op, NextPC, IncomingEffectToken, GET_FAILURE_CONTEXT, Task, AwaitPC, ##__VA_ARGS__); \
+		EffectToken.Set(Context, IncomingEffectToken);                                                                                \
+		OP_RESULT_HELPER(Result);                                                                                                     \
+	}                                                                                                                                 \
 	END_OP_CASE(OpName)
 
 #define NEXT_OP(bSuspended, bFailed)   \
