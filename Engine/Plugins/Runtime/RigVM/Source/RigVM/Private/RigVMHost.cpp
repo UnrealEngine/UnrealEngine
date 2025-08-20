@@ -484,19 +484,12 @@ bool URigVMHost::Execute(const FName& InEventName)
 #if WITH_EDITOR
 	ExtendedExecuteContext.SetInstructionVisitInfo(&InstructionVisitInfo);
 
-	if (IsInDebugMode())
+	if (CDO)
 	{
-		if (CDO)
-		{
-			DebugInfo.CopyFrom(CDO->DebugInfo);
-		}
+		DebugInfo.CopyFrom(CDO->DebugInfo);
+	}
 
-		ExtendedExecuteContext.SetDebugInfo(&DebugInfo);
-	}
-	else
-	{
-		ExtendedExecuteContext.SetDebugInfo(nullptr);
-	}
+	ExtendedExecuteContext.SetDebugInfo(&DebugInfo);
 	
 	if (IsProfilingEnabled())
 	{

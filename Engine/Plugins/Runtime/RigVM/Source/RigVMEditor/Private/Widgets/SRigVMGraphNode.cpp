@@ -356,6 +356,7 @@ void SRigVMGraphNode::Construct( const FArguments& InArgs )
 		[
 			SNew(SImage)
 			.Image(FAppStyle::GetBrush(TEXT("Icons.Preview")))
+			.DesiredSizeOverride(FVector2D(16, 16))
 			.ColorAndOpacity(this, &SRigVMGraphNode::GetPreviewHereColor)
 			.Visibility(EVisibility::Visible)
 		];
@@ -587,11 +588,11 @@ int32 SRigVMGraphNode::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 {
 	FWidgetStyle WidgetStyle = InWidgetStyle;
 	
-	if (const URigVMEdGraphNode* DependencyGraphNode = Cast<URigVMEdGraphNode>(GraphNode))
+	if (const URigVMEdGraphNode* RigVMEdGraphNode = Cast<URigVMEdGraphNode>(GraphNode))
 	{
-		WidgetStyle.BlendOpacity(DependencyGraphNode->GetFadedOutState());
+		WidgetStyle.BlendOpacity(RigVMEdGraphNode->GetFadedOutState());
 	}
-	
+		
 	return SGraphNode::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, WidgetStyle, bParentEnabled);
 }
 
@@ -1283,7 +1284,7 @@ TArray<FOverlayWidgetInfo> SRigVMGraphNode::GetOverlayWidgets(bool bSelected, co
 			const FVector2f ImageSize = PreviewHereIndicatorWidget->GetDesiredSize();
 
 			FOverlayWidgetInfo Info;
-			Info.OverlayOffset = FVector2f(WidgetSize.X - ImageSize.X - 6.f - HorizontalOffset, 6.f);
+			Info.OverlayOffset = FVector2f(WidgetSize.X - ImageSize.X - 6.f - HorizontalOffset, 4.f);
 			HorizontalOffset += ImageSize.X + 6.f;
 			Info.Widget = PreviewHereIndicatorWidget;
 

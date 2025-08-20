@@ -115,9 +115,6 @@ private:
 
 	UE_API void OnVMCompiled(UObject* InCompiledObject, URigVM* InCompiledVM, FRigVMExtendedExecuteContext& InVMContext);
 
-	//* Focus on the instruction when the execution is halted */
-	UE_API void HandleExecutionHalted(const int32 HaltedAtInstruction, UObject* InNode, const FName& InEntryName);
-
 	/** Search box widget */
 	TSharedPtr<SSearchBox> FilterBox;
 	FText FilterText;
@@ -143,8 +140,6 @@ private:
 	TWeakObjectPtr<UObject> WeakRigVMBlueprint;
 
 	TArray<TSharedPtr<FRigStackEntry>> Operators;
-
-	int32 HaltedAtInstruction;
 
 	FDelegateHandle OnModelModified;
 	FDelegateHandle OnHostInitializedHandle;

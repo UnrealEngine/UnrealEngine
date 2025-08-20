@@ -935,20 +935,13 @@ bool UControlRig::Execute(const FName& InEventName)
 #if WITH_EDITOR
 	ExtendedExecuteContext.SetInstructionVisitInfo(&InstructionVisitInfo);
 
-	if (IsInDebugMode())
+	if (UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>())
 	{
-		if (UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>())
-		{
-			// Copy the breakpoints. This will not override the state of the breakpoints
-			DebugInfo.CopyFrom(CDO->DebugInfo);
-		}
+		// Copy the breakpoints. This will not override the state of the breakpoints
+		DebugInfo.CopyFrom(CDO->DebugInfo);
+	}
 
-		ExtendedExecuteContext.SetDebugInfo(&DebugInfo);
-	}
-	else
-	{
-		ExtendedExecuteContext.SetDebugInfo(nullptr);
-	}
+	ExtendedExecuteContext.SetDebugInfo(&DebugInfo);
 	
 	if (IsProfilingEnabled())
     {

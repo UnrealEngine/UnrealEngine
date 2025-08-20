@@ -77,7 +77,7 @@ static TArray<UClass*> GetClassObjectsInPackage(UPackage* InPackage)
 
 FRigVMEdGraphDisplaySettings::FRigVMEdGraphDisplaySettings(): bShowNodeInstructionIndex(false)
                                                             , bShowNodeRunCounts(false)
-                                                            , NodeRunLowerBound(1)
+                                                            , NodeRunLowerBound(0)
                                                             , NodeRunLimit(256)
                                                             , MinMicroSeconds(0.0)
                                                             , MaxMicroSeconds(1.0)
@@ -927,9 +927,10 @@ const FLazyName& IRigVMAssetInterface::GetPanelPinFactoryName() const
 
 bool IRigVMAssetInterface::SetEarlyExitInstruction(int32 InInstructionIndex)
 {
+	const bool bResetResult = ResetEarlyExitInstruction();
 	if (InInstructionIndex == INDEX_NONE)
 	{
-		return ResetEarlyExitInstruction();
+		return bResetResult;
 	}
 
 	const FRigVMByteCode* ByteCode = GetController()->GetCurrentByteCode();
@@ -948,6 +949,68 @@ bool IRigVMAssetInterface::SetEarlyExitInstruction(int32 InInstructionIndex)
 	if (URigVMHost* DebuggedHost = GetDebuggedRigVMHost())
 	{
 		DebuggedHost->GetDebugInfo().CopyFrom(GetDebugInfo());
+		DebuggedHost->SetIsInDebugMode(true);
+	}
+
+	URigVMNode* Node = Cast<URigVMNode>(ByteCode->GetSubjectForInstruction(InInstructionIndex));
+	if (Node)
+	{
+		Node->SetHasEarlyExitMarker(true);
+
+		TArray<URigVMNode*> ExcludedNodes = {Node};
+		for (int32 ExcludedNodeIndex = 0; ExcludedNodeIndex < ExcludedNodes.Num(); ExcludedNodeIndex++)
+		{
+			URigVMNode* ExcludedNode = ExcludedNodes[ExcludedNodeIndex];
+			if (!ExcludedNode->IsMutable())
+			{
+				continue;
+			}
+
+			if (ExcludedNode != Node)
+			{
+				ExcludedNode->SetIsExcludedByEarlyExit(true);
+			}
+
+			const TArray<URigVMNode*> LinkedNodes = ExcludedNode->GetLinkedTargetNodes();
+			for (URigVMNode* LinkedNode : LinkedNodes)
+			{
+				if (!LinkedNode->IsMutable())
+				{
+					continue;
+				}
+				ExcludedNodes.AddUnique(LinkedNode);
+			}
+		}
+
+		for (int32 ExcludedNodeIndex = 0; ExcludedNodeIndex < ExcludedNodes.Num(); ExcludedNodeIndex++)
+		{
+			URigVMNode* ExcludedNode = ExcludedNodes[ExcludedNodeIndex];
+
+			if (!ExcludedNode->IsMutable())
+			{
+				const TArray<URigVMNode*> LinkedTargetNodes = ExcludedNode->GetLinkedTargetNodes();
+				const bool bHasIncludedTargetNode = LinkedTargetNodes.ContainsByPredicate([](const URigVMNode* LinkedTargetNode) -> bool {
+					return !LinkedTargetNode->IsExcludedByEarlyExit();
+				});
+
+				if (bHasIncludedTargetNode)
+				{
+					continue;
+				}
+
+				ExcludedNode->SetIsExcludedByEarlyExit(true);
+			}
+
+			const TArray<URigVMNode*> LinkedSourceNodes = ExcludedNode->GetLinkedSourceNodes();
+			for (URigVMNode* LinkedNode : LinkedSourceNodes)
+			{
+				if (LinkedNode->IsMutable())
+				{
+					continue;
+				}
+				ExcludedNodes.AddUnique(LinkedNode);
+			}
+		}
 	}
 	
 	return true;
@@ -972,7 +1035,14 @@ bool IRigVMAssetInterface::SetEarlyExitInstruction(URigVMNode* InNodeToExitEarly
 		return false;
 	}
 
-	return SetEarlyExitInstruction(InstructionIndices.Last());
+	// find the last consecutive instruction for a node in the first block
+	int32 Instruction = InstructionIndices[0];
+	while (Instruction < InstructionIndices.Num() - 1 && Instruction == InstructionIndices[Instruction + 1] - 1)
+	{
+		Instruction++;
+	}
+	
+	return SetEarlyExitInstruction(Instruction);
 }
 
 bool IRigVMAssetInterface::ResetEarlyExitInstruction()
@@ -982,6 +1052,16 @@ bool IRigVMAssetInterface::ResetEarlyExitInstruction()
 	if (URigVMHost* DebuggedHost = GetDebuggedRigVMHost())
 	{
 		DebuggedHost->GetDebugInfo().CopyFrom(GetDebugInfo());
+	}
+
+	TArray<URigVMGraph*> AllGraphs = GetAllModels();
+	for (URigVMGraph* Graph : AllGraphs)
+	{
+		for (URigVMNode* Node : Graph->GetNodes())
+		{
+			Node->SetHasEarlyExitMarker(false);
+			Node->SetIsExcludedByEarlyExit(false);
+		}
 	}
 
 	return true;
@@ -1517,6 +1597,8 @@ void IRigVMAssetInterface::RecompileVM()
 		TGuardValue<bool> ReentrantGuardSelf(bSuspendModelNotificationsForSelf, true);
 		TGuardValue<bool> ReentrantGuardOthers(RigVMClient->bSuspendModelNotificationsForOthers, true);
 
+		ResetEarlyExitInstruction();
+		
 		PreCompile();
 
 		GetObject()->Modify(false);
@@ -2442,6 +2524,7 @@ void IRigVMAssetInterface::SetObjectBeingDebugged(UObject* NewObject)
 		PreviousRigBeingDebugged->RigVMLog = nullptr;
 #if WITH_EDITOR
 		PreviousRigBeingDebugged->bIsBeingDebugged = false;
+		PreviousRigBeingDebugged->GetDebugInfo().Reset();
 #endif
 	}
 
@@ -2452,6 +2535,8 @@ void IRigVMAssetInterface::SetObjectBeingDebugged(UObject* NewObject)
 	{
 		NewRigBeingDebugged->bIsBeingDebugged = true;
 	}
+	
+	ResetEarlyExitInstruction();
 #endif
 }
 
@@ -2986,6 +3071,7 @@ void IRigVMAssetInterface::HandleModifiedEvent(ERigVMGraphNotifType InNotifType,
 					}
 
 					RequestAutoVMRecompilation();
+					ResetEarlyExitInstruction();
 
 					(void)MarkPackageDirty();
 					MarkBlueprintAsStructurallyModified();
@@ -3018,6 +3104,7 @@ void IRigVMAssetInterface::HandleModifiedEvent(ERigVMGraphNotifType InNotifType,
 			case ERigVMGraphNotifType::PinDirectionChanged:
 			{
 				RequestAutoVMRecompilation();
+				ResetEarlyExitInstruction();
 				(void)MarkPackageDirty();
 
 				// we don't need to mark the blueprint as modified since we only

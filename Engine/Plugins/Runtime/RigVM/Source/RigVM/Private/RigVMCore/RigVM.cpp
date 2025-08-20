@@ -1637,19 +1637,66 @@ ERigVMExecuteResult URigVM::ExecuteVM(FRigVMExtendedExecuteContext& Context, con
 	
 #endif
 
-	Context.CurrentExecuteResult = ExecuteInstructions(Context, ContextPublicData.InstructionIndex, Instructions.Num() - 1);
+	// find the last instruction
+	int32 LastInstruction = Instructions.Num() - 1;
+	for (int32 InstructionIndex = ContextPublicData.InstructionIndex + 1; InstructionIndex < Instructions.Num(); InstructionIndex++)
+	{
+		if (Instructions[InstructionIndex].OpCode == ERigVMOpCode::Exit)
+		{
+			LastInstruction = InstructionIndex;
+			break;
+		}
+	}
+
+#if WITH_EDITOR
+	FRigVMDebugInfo* RigVMDebugInfo = Context.GetRigVMDebugInfo();
+	FRigVMDebugInfo PreviousDebugInfo;
+	if(bIsRootEntry && RigVMDebugInfo)
+	{
+		PreviousDebugInfo.CopyFrom(*RigVMDebugInfo);
+		
+		if (!RigVMDebugInfo->IsEmpty())
+		{
+			// if the instruction we are about to early exit from is outside of the set of instructions
+			// we are about to run - disable the debug info.
+			const int32 EarlyExistInstructionIndex = RigVMDebugInfo->GetInstructionForEarlyExit();
+			if (EarlyExistInstructionIndex != FMath::Clamp(EarlyExistInstructionIndex, ContextPublicData.InstructionIndex, LastInstruction))
+			{
+				RigVMDebugInfo->Reset();
+			}
+			else
+			{
+				LastInstruction = EarlyExistInstructionIndex;
+			}
+		}
+		
+		if (!RigVMDebugInfo->IsEmpty())
+		{
+			RigVMDebugInfo->ExecutionHalted().Broadcast(INDEX_NONE, nullptr, InEntryName);
+		}
+	}
+#endif
+
+	Context.CurrentExecuteResult = ExecuteInstructions(Context, ContextPublicData.InstructionIndex, LastInstruction);
 
 #if WITH_EDITOR
 	if(bIsRootEntry)
 	{
 		Context.CurrentVMMemory.Reset();
 		
-		if (FRigVMDebugInfo* RigVMDebugInfo = Context.GetRigVMDebugInfo())
+		if (RigVMDebugInfo)
 		{
 			if (!RigVMDebugInfo->IsEmpty())
 			{
-				RigVMDebugInfo->ExecutionHalted().Broadcast(INDEX_NONE, nullptr, InEntryName);
+				if (Context.CurrentExecuteResult != ERigVMExecuteResult::Failed)
+				{
+					Context.CurrentExecuteResult = ERigVMExecuteResult::Halted;
+					RigVMDebugInfo->ExecutionHalted().Broadcast(RigVMDebugInfo->GetInstructionForEarlyExit(), nullptr, InEntryName);
+				}
 			}
+
+			// restore it
+			RigVMDebugInfo->CopyFrom(PreviousDebugInfo);
 		}
 	}
 #endif
@@ -1680,7 +1727,6 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 #if WITH_EDITOR
 	TArray<FName>& FunctionNames = GetFunctionNames();
 	FRigVMInstructionVisitInfo* RigVMInstructionVisitInfo = Context.GetRigVMInstructionVisitInfo();
-	FRigVMDebugInfo* RigVMDebugInfo = Context.GetRigVMDebugInfo();
 	FRigVMProfilingInfo* RigVMProfilingInfo = Context.GetRigVMProfilingInfo();
 #endif
 	
@@ -1951,13 +1997,6 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 					}
 
 #if WITH_EDITOR					
-					if (RigVMDebugInfo != nullptr)
-					{
-						if (RigVMDebugInfo && !RigVMDebugInfo->IsEmpty())
-						{
-							RigVMDebugInfo->ExecutionHalted().Broadcast(INDEX_NONE, nullptr, Context.CurrentEntryName);
-						}
-					}
 #if UE_RIGVM_DEBUG_EXECUTION
 					if (CVarControlRigDebugAllVMExecutions->GetBool() || ContextPublicData.bDebugExecution)
 					{
@@ -1999,14 +2038,6 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 					{
 						return Context.CurrentExecuteResult = ExecuteResult;
 					}
-
-#if WITH_EDITOR
-					// if we are halted at a break point we need to exit here
-					if (RigVMDebugInfo && RigVMDebugInfo->ShouldEarlyExitBeforeInstruction(ContextPublicData.InstructionIndex))
-					{
-						return Context.CurrentExecuteResult = ERigVMExecuteResult::Halted;
-					}
-#endif
 				}
 					
 				ContextPublicData.InstructionIndex++;
@@ -2164,21 +2195,6 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 				RigVMProfilingInfo->AddOverallCycles(Cycles);
 			}
 		}
-
-		if (RigVMDebugInfo && RigVMDebugInfo->ShouldEarlyExitBeforeInstruction(ContextPublicData.InstructionIndex))
-		{
-#if UE_RIGVM_DEBUG_EXECUTION
-			if (CVarControlRigDebugAllVMExecutions->GetBool() || ContextPublicData.bDebugExecution)
-			{
-				ContextPublicData.Log(EMessageSeverity::Info, ContextPublicData.DebugMemoryString);
-			}
-#endif
-			// we'll recursively exit all invoked
-			// entries here.
-			RigVMDebugInfo->ExecutionHalted().Broadcast(ContextPublicData.InstructionIndex, nullptr, Context.CurrentEntryName);
-			return Context.CurrentExecuteResult = ERigVMExecuteResult::Halted;
-		}
-
 #if UE_RIGVM_DEBUG_EXECUTION
 		if (CVarControlRigDebugAllVMExecutions->GetBool() || ContextPublicData.bDebugExecution)
 		{

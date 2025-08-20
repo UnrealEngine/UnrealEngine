@@ -290,7 +290,6 @@ void SRigVMExecutionStackView::Construct( const FArguments& InArgs, TSharedRef<I
 	CommandList = MakeShared<FUICommandList>();
 	bSuspendModelNotifications = false;
 	bSuspendControllerSelection = false;
-	HaltedAtInstruction = INDEX_NONE;
 
 	BindCommands();
 
@@ -783,8 +782,6 @@ void SRigVMExecutionStackView::RefreshTreeView(URigVM* InVM, FRigVMExtendedExecu
 						}
 					}
 				}
-
-				Host->GetDebugInfo().ExecutionHalted().AddSP(this, &SRigVMExecutionStackView::HandleExecutionHalted);
 			}
 		}
 	}
@@ -1066,30 +1063,6 @@ void SRigVMExecutionStackView::OnVMCompiled(UObject* InCompiledObject, URigVM* I
 			}
 		}
 	}
-}
-
-void SRigVMExecutionStackView::HandleExecutionHalted(const int32 InHaltedAtInstruction, UObject* InNode, const FName& InEntryName)
-{
-	if (HaltedAtInstruction == InHaltedAtInstruction)
-	{
-		return;
-	}
-
-	if (TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin())
-	{
-		if (InHaltedAtInstruction == INDEX_NONE && InEntryName == Editor->GetRigVMHost()->GetEventQueue().Last())
-		{
-			HaltedAtInstruction = InHaltedAtInstruction;
-			return;
-		}
-	}
-	
-	if (InHaltedAtInstruction != INDEX_NONE && Operators.Num() > InHaltedAtInstruction)
-	{
-		HaltedAtInstruction = InHaltedAtInstruction;
-		TreeView->SetSelection(Operators[InHaltedAtInstruction]);
-		TreeView->SetScrollOffset(static_cast<float>(FMath::Max(InHaltedAtInstruction-5, 0)));
-	}	
 }
 
 void SRigVMExecutionStackView::OnFilterTextChanged(const FText& SearchText)

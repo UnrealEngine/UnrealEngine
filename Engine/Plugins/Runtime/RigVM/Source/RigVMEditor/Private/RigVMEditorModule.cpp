@@ -896,7 +896,6 @@ void FRigVMEditorModule::GetNodeDebugContextMenuActions(TScriptInterface<IRigVMC
 		bool bAnyNodeIsEarlyExit = false;
 
 		const URigVMGraph* Model = ModelNode->GetGraph();
-		URigVMController* Controller = RigVMBlueprint->GetController(Model);
 
 		TArray<URigVMNode*> SelectedNodes;
 		TArray<FName> SelectedNodeNames = Model->GetSelectNodes();
@@ -921,12 +920,12 @@ void FRigVMEditorModule::GetNodeDebugContextMenuActions(TScriptInterface<IRigVMC
 			LOCTEXT("PreviewHere", "Preview Here"),
 			LOCTEXT("PreviewHere_Tooltip", "Preview the result of the node here"),
 			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateLambda([Controller, SelectedNodes, RigVMBlueprint]()
+			FUIAction(FExecuteAction::CreateLambda([SelectedNodes, RigVMBlueprint]()
 			{
 				for (URigVMNode* SelectedNode : SelectedNodes)
 				{
-					// todooooo
-					//if (RigVMBlueprint->AddBreakpoint(SelectedNode))
+					RigVMBlueprint->SetEarlyExitInstruction(SelectedNode);
+					break;
 				}
 			})));
 		}
@@ -937,16 +936,9 @@ void FRigVMEditorModule::GetNodeDebugContextMenuActions(TScriptInterface<IRigVMC
 			LOCTEXT("StopPreview", "Stop Preview Here"),
 			LOCTEXT("StopPreview_Tooltip", "Stops the preview from here functionality and runs the whole graph"),
 			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateLambda([Controller, SelectedNodes, RigVMBlueprint]()
+			FUIAction(FExecuteAction::CreateLambda([RigVMBlueprint]()
 			{
-				for (URigVMNode* SelectedNode : SelectedNodes)
-				{
-					if (SelectedNode->HasEarlyExitMarker())
-					{
-						// todooooo
-						//if (RigVMBlueprint->RemoveBreakpoint(SelectedNode))
-					}
-				}                            
+					RigVMBlueprint->ResetEarlyExitInstruction();
 			})));
 		}
 	}

@@ -390,7 +390,7 @@ float URigDependencyGraphNode::GetFadedOutState() const
 	{
 		return FadedOutOverride.GetValue();
 	}
-	return bIsFadedOut.Get(false) ? 0.1f : 1.f;
+	return bIsFadedOut.Get(false) ? 0.25f : 1.f;
 }
 
 void URigDependencyGraphNode::OverrideFadeOutState(TOptional<float> InFadedOutState)
