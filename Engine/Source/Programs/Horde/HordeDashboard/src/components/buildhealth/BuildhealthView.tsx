@@ -353,7 +353,7 @@ const StepDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptio
         let listParam: BuildHealthOptionData = {
             id: encodeStepKey(step),
             text: step.name,
-            group: step.templateId
+            group: `${step.streamId}${KEY_SEPARATOR}${step.templateId}`
         };
         return listParam;
     }).sort((a, b) => a.text.localeCompare(b.text));
@@ -396,6 +396,7 @@ const BuildHealthUrlSync: React.FC<{ buildHealthController: BuildHealthOptionsCo
 
         initializeFromUrl();
     }, []);
+    
     useEffect(() => {
         const desiredSearch = buildHealthController.toNavigationQuery().toString();
         if (desiredSearch && location.search !== `?${desiredSearch}`) {
@@ -434,7 +435,7 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                         <Label>Step Outcome Filter</Label>
                     </Stack>
                     <ProjectDropdownSingle handler={handler} buildHealthOptions={buildHealthOptions} />
-                    <StreamDropdownSingle handler={handler} buildHealthOptions={buildHealthOptions} />
+                    <StreamDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
                     <TemplateDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
                     <StepDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
                     <Stack>

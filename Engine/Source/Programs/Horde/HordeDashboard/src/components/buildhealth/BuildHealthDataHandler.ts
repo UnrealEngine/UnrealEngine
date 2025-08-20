@@ -207,7 +207,7 @@ export class BuildHealthDataHandler {
                         for (const step of batch.steps) {
                             const stepKey = step.name;
                             if (!stepMap.has(stepKey)) {
-                                stepMap.set(stepKey, { ...step, templateId: decodeTemplateKey(key).templateId });
+                                stepMap.set(stepKey, { ...step, streamId: templateData.streamId, templateId: decodeTemplateKey(key).templateId });
                             }
                         }
                     }

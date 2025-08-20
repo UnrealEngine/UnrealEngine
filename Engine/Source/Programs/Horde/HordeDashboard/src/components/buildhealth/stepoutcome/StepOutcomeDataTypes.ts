@@ -2,6 +2,8 @@
 
 import { GetStepResponse } from "horde/backend/Api";
 
+const KEY_SEPARATOR: string = "::";
+
 /**
  * Model for a table entry.
  */
@@ -13,6 +15,7 @@ export class StepOutcomeTableEntry {
     jobId: string;
     jobName: string;
     streamId: string;
+    jobCreateTime: string;
 
     // #endregion -- Public Members --
 
@@ -24,9 +27,10 @@ export class StepOutcomeTableEntry {
      * @param jobId The owning job's Id.
      * @param jobName The owning job's name.
      * @param streamId The owning streams's Id.
+     * @param jobCreateTime The owning job's create time.
      * @param change The change associated with the stepResponse.
      */
-    constructor(stepResponse: GetStepResponse, jobId: string, jobName: string, streamId: string, change?: number) {
+    constructor(stepResponse: GetStepResponse, jobId: string, jobName: string, streamId: string, jobCreateTime: string, change?: number) {
         this.stepResponse = stepResponse;
         if (change !== undefined) {
             this.change = change;
@@ -34,9 +38,46 @@ export class StepOutcomeTableEntry {
         this.jobId = jobId;
         this.jobName = jobName;
         this.streamId = streamId;
+        this.jobCreateTime = jobCreateTime
     }
 
     // #endregion -- Constructor --
+}
+
+/**
+ * Encodes a step outcome table entry to a stream qualified step name.
+ * Note: The template is not included in the hierarchy qualification since two separate templates within the same stream will collocate the same step row.
+ * @param stepOutcomeTableEntry The stepOutcomeTableEntry to encode.
+ * @returns The hierarchical stream qualified step name.
+ */
+function encodeStepName(stepOutcomeTableEntry: StepOutcomeTableEntry) {
+    return `${stepOutcomeTableEntry.streamId.toLocaleLowerCase()}${KEY_SEPARATOR}${stepOutcomeTableEntry.stepResponse.name.toLocaleLowerCase()}`;
+}
+
+/**
+ * Encodes a step outcome table entry to a stream qualified step name.
+ * Note: The template is not included in the hierarchy qualification since two separate templates within the same stream will collocate the same step row.
+ * @param stepNameHeader The stepNameHeader to encode.
+ * @returns The hierarchical stream qualified step name.
+ */
+export function encodeStepNameFromStepNameHeader(stepNameHeader: StepNameHeader) {
+    return `${stepNameHeader.streamId.toLocaleLowerCase()}${KEY_SEPARATOR}${stepNameHeader.stepName.toLocaleLowerCase()}`;
+}
+
+/**
+ * Data struct that represents a change header. This header contains associated data related to rendering & ordering the header.
+ */
+export type ChangeHeader = {
+    change: number;
+    date?: string;
+}
+
+/**
+ * Data struct that represents a step name header. This header contains associated data related to rendering & ordering the header.
+ */
+export type StepNameHeader = {
+    stepName: string;
+    streamId: string;
 }
 
 /**
@@ -49,13 +90,15 @@ export class StepOutcomeTable {
      * Change column headers.
      */
     changeColLookup: Map<number, number> = new Map<number, number>();
-    changeColHeaders: number[] = [];
+    changeColHeaders: ChangeHeader[] = [];
 
     /**
      * Step name row headers.
      */
     stepRowLookup: Map<string, number> = new Map<string, number>();
-    stepNameRowHeaders: string[] = [];
+    stepNameRowHeaders: StepNameHeader[] = [];
+
+    tableStreamMetadata: Map<string, number> = new Map<string, number>();
 
     /**
      * Table data structure
@@ -72,6 +115,15 @@ export class StepOutcomeTable {
         }
     }
 
+    private annotateStreamRow(streamId: string) {
+        let priorCount: number = this.tableStreamMetadata.get(streamId) ?? 0;
+        if (priorCount) {
+            this.tableStreamMetadata.set(streamId, priorCount);
+        }
+        priorCount = priorCount + 1;
+        this.tableStreamMetadata.set(streamId, priorCount);
+    }
+
     // #endregion -- Private API --
 
     // #region -- Public API --
@@ -85,6 +137,7 @@ export class StepOutcomeTable {
         this.stepRowLookup.clear();
         this.changeColHeaders = [];
         this.changeColLookup.clear();
+        this.tableStreamMetadata.clear();
     }
 
     /**
@@ -97,14 +150,15 @@ export class StepOutcomeTable {
             return;
         }
 
-        const normalizedStepName = tableEntry.stepResponse.name.toLocaleLowerCase();
+        const normalizedStepName = encodeStepName(tableEntry);
 
         // Resolve or create row index
         let insertionRow = this.stepRowLookup.get(normalizedStepName);
         if (insertionRow === undefined) {
+            this.annotateStreamRow(tableEntry.streamId);
             insertionRow = this.stepNameRowHeaders.length;
             this.stepRowLookup.set(normalizedStepName, insertionRow);
-            this.stepNameRowHeaders.push(tableEntry.stepResponse.name);
+            this.stepNameRowHeaders.push({ streamId: tableEntry.streamId, stepName: tableEntry.stepResponse.name });
         }
 
         // Resolve or create column index
@@ -112,7 +166,7 @@ export class StepOutcomeTable {
         if (insertionCol === undefined) {
             insertionCol = this.changeColHeaders.length;
             this.changeColLookup.set(tableEntry.change, insertionCol);
-            this.changeColHeaders.push(tableEntry.change);
+            this.changeColHeaders.push({ change: tableEntry.change, date: tableEntry.jobCreateTime });
 
             for (const row of this.tableEntries) {
                 if (row) {
@@ -130,7 +184,7 @@ export class StepOutcomeTable {
 
         const existingEntry = this.tableEntries[insertionRow][insertionCol];
         if (existingEntry !== null) {
-            console.warn(`Duplicate entry for step new (${tableEntry.jobName}::${tableEntry.jobId}::${tableEntry.stepResponse.name} (pre-existing: ${existingEntry.jobName}::${existingEntry.jobId}::${existingEntry.stepResponse.name})) and change ("${tableEntry.change}" (${existingEntry.change})). Ambiguous selector needed.`, {
+            console.warn(`Duplicate entry for step new (${tableEntry.streamId}::${tableEntry.jobName}::${tableEntry.jobId}::${tableEntry.stepResponse.name} (pre-existing: ${existingEntry.streamId}::${existingEntry.jobName}::${existingEntry.jobId}::${existingEntry.stepResponse.name})) and change ("${tableEntry.change}" (${existingEntry.change})). Ambiguous selector needed.`, {
                 existingEntry,
                 newEntry: tableEntry
             });
@@ -163,7 +217,7 @@ export class StepOutcomeTable {
         let rowEntries = this.tableEntries[rowIdx];
 
         for (const entry of this.changeColHeaders) {
-            let colIdx = this.changeColLookup.get(entry);
+            let colIdx = this.changeColLookup.get(entry.change);
             if (colIdx === undefined) {
                 continue;
             }
@@ -188,7 +242,7 @@ export class StepOutcomeTable {
         }
 
         for (const entry of this.stepNameRowHeaders) {
-            let rowIdx: (number | undefined) = this.stepRowLookup.get(entry);
+            let rowIdx: (number | undefined) = this.stepRowLookup.get(encodeStepNameFromStepNameHeader(entry));
             if (rowIdx === undefined) {
                 continue;
             }
@@ -205,7 +259,7 @@ export class StepOutcomeTable {
      * @param ascending True for ascending order; false for descending order.
      */
     orderTableDataByChange(ascending: boolean): void {
-        this.changeColHeaders.sort((a, b) => ascending ? a - b : b - a);
+        this.changeColHeaders.sort((a, b) => ascending ? a.change - b.change : b.change - a.change);
     }
 
     /**

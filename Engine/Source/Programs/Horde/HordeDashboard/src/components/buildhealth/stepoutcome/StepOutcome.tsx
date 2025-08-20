@@ -1,14 +1,40 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Stack, DetailsList, IColumn, mergeStyleSets, SelectionMode, TooltipHost, DetailsListLayoutMode, ConstrainMode, Dialog, DialogType } from "@fluentui/react";
+import { Stack, DetailsList, IColumn, mergeStyleSets, SelectionMode, TooltipHost, DetailsListLayoutMode, ConstrainMode, Dialog, DialogType, Label, IGroup, Spinner, SpinnerSize } from "@fluentui/react";
 import { observer } from "mobx-react-lite";
 import { getHordeStyling } from 'horde/styles/Styles';
 import React, { useEffect, useRef, useState } from 'react';
 import { Text } from '@fluentui/react/lib/Text';
-import { StepOutcomeTable, StepOutcomeTableEntry } from "./StepOutcomeDataTypes";
+import { encodeStepNameFromStepNameHeader, StepNameHeader, StepOutcomeTable, StepOutcomeTableEntry } from "./StepOutcomeDataTypes";
 import { StepOutcomeFilters, StepOutcomeDataHandler } from "./StepOutcomeDataHandler";
 
 // #region -- UI Helper Methods --
+
+const ROW_HEADER_NAME: string = "stepName" as const;
+
+/**
+ * Produces Fluent UI compatible groups from the provided Step Outcome Table. Groups are currently derived based on Streams.
+ * @param stepOutcomeTable The step outcome table to use in producing Fluent UI groups.
+ * @returns The Fluent UI compatible groups.
+ */
+function getFluentGroups(stepOutcomeTable: StepOutcomeTable): any[] {
+    let returnGroups: IGroup[] = [];
+    let startIdx = 0;
+
+    for (const [key, value] of stepOutcomeTable.tableStreamMetadata) {
+        let streamGroup: IGroup = {
+            key: key,
+            name: key,
+            count: value,
+            startIndex: startIdx,
+            isCollapsed: false
+        };
+        startIdx += value;
+        returnGroups.push(streamGroup);
+    }
+    return returnGroups;
+}
+
 
 /**
  * Produces Fluent UI compatible columns from the provided Step Outcome Table.
@@ -18,15 +44,30 @@ import { StepOutcomeFilters, StepOutcomeDataHandler } from "./StepOutcomeDataHan
 function getFluentColumns(stepOutcomeTable: StepOutcomeTable): IColumn[] {
     const columns: IColumn[] = [
         {
-            key: 'stepName',
+            key: ROW_HEADER_NAME,
             name: '',
-            fieldName: 'stepName',
+            fieldName: ROW_HEADER_NAME,
             minWidth: 300,
             onRender: (item) => {
                 return (
-                    <TooltipHost content={`Step: ${item.stepName}`}>
+                    <TooltipHost content={
+                        <div>
+                            <Stack>
+                                <Label>Step:</Label>
+                                <Text style={{ paddingLeft: 8 }}>
+                                    {item.stepName.stepName}
+                                </Text>
+                            </Stack>
+                            <Stack>
+                                <Label>Stream:</Label>
+                                <Text style={{ paddingLeft: 8 }}>
+                                    {item.stepName.streamId}
+                                </Text>
+                            </Stack>
+                        </div>
+                    }>
                         <div style={{ whiteSpace: 'normal', wordWrap: 'break-word', minHeight: 20, maxHeight: 20 }}>
-                            {item.stepName}
+                            {` ${item.stepName.stepName}`}
                         </div>
                     </TooltipHost>
                 );
@@ -34,15 +75,74 @@ function getFluentColumns(stepOutcomeTable: StepOutcomeTable): IColumn[] {
         }
     ];
 
+    // We want to inject dates into the DetailsList column headers in order to assist with data consumption.
+    // Keep accumulators for the corresponding date strings.
+    let prevDay: string | null = null;
+    let prevChangelist: string | null = null;
+
     for (let i: number = 0; i < stepOutcomeTable.changeColHeaders.length; ++i) {
-        let change = stepOutcomeTable.changeColHeaders[i];
+
+        // If the date associated with the changelist header has changed since the last, we are on a new day. Set that as the colimn.
+        let changeHeader = stepOutcomeTable.changeColHeaders[i];
+        if (changeHeader.date !== undefined) {
+            const headerDate = new Date(changeHeader.date!);
+            const headerChangelist = changeHeader.change.toString();
+
+            // Extract the day portion as YYYY-MM-DD
+            const dayStr = `${headerDate.getUTCFullYear()}-${headerDate.getUTCMonth() + 1}-${headerDate.getUTCDate()}`;
+
+            if (prevDay !== dayStr) {
+                prevDay = dayStr;
+                prevChangelist = headerChangelist;
+                columns.push({
+                    key: `${prevDay}_${changeHeader.change}`,
+                    name: changeHeader.change.toString(),
+                    minWidth: 10,
+
+                    onRenderHeader: (props, defaultRender) => {
+                        if (!props || !defaultRender) return null;
+
+                        return (
+                            <div className={headerStylesHighlight.headerCell}>
+                                <TooltipHost>
+                                    {dayStr}
+                                </TooltipHost>
+                            </div>
+                        );
+                    }
+                });
+            }
+        }
+
+        // Push all columns that relate to changelists.
         columns.push({
-            key: change.toString(),
-            name: change.toString(),
-            fieldName: change.toString(),
+            key: changeHeader.change.toString(),
+            name: changeHeader.change.toString(),
+            fieldName: changeHeader.change.toString(),
             minWidth: 10,
+            onRenderHeader: (props, defaultRender) => {
+                if (!props) {
+                    return null;
+                }
+                let innerChange = stepOutcomeTable.changeColHeaders[props?.columnIndex];
+                return props && defaultRender ? (
+                    <TooltipHost content={
+                        <Stack>
+                            <Label>Change:  </Label>
+                            <Text style={{ paddingLeft: 8 }}>{changeHeader.change}</Text>
+                            <Label>Date (UTC): </Label>
+                            <Text style={{ paddingLeft: 8 }} >{new Date(changeHeader.date!).toISOString()}</Text>
+                            <Label>Date (Local): </Label>
+                            <Text style={{ paddingLeft: 8 }} >{new Date(changeHeader.date!).toString()}</Text>
+                        </Stack>
+                    }
+                    >
+                        {defaultRender(props)}
+                    </TooltipHost>
+                ) : null
+            },
             onRender: (item: any) => {
-                const entry = item[change.toString()] as StepOutcomeTableEntry | null;
+                const entry = item[changeHeader.change.toString()] as StepOutcomeTableEntry | null;
                 let bgColor = 'transparent';
 
                 if (entry) {
@@ -51,18 +151,32 @@ function getFluentColumns(stepOutcomeTable: StepOutcomeTable): IColumn[] {
                 }
 
                 return (
-                    <div
-                        title={
-                            `Change: ${change}\nJob: ${entry?.jobName}\nStep: ${entry?.stepResponse.name}`}
-                        className={stepOutcomeTableClasses.fillLink}
-                        style={{
-                            backgroundColor: bgColor,
-                            minHeight: 20, maxHeight: 20,
-                            minWidth: 20, maxWidth: 20,
-                        }}
-                    >
-                        &nbsp;
-                    </div>
+                    <TooltipHost content={
+                        <Stack>
+                            <Label>Change:</Label>
+                            <Text style={{ paddingLeft: 8 }}>{changeHeader.change}</Text>
+                            {entry && (
+                                <>
+                                    <Label>Stream:</Label>
+                                    <Text style={{ paddingLeft: 8 }}>{entry.streamId}</Text>
+                                    <Label>Job:</Label>
+                                    <Text style={{ paddingLeft: 8 }}>{entry.jobName}</Text>
+                                    <Label>Step:</Label>
+                                    <Text style={{ paddingLeft: 8 }}>{entry.stepResponse.name}</Text>
+                                </>)}
+                        </Stack>
+                    }>
+                        <div
+                            style={{
+                                backgroundColor: bgColor,
+                                minHeight: 20, maxHeight: 20,
+                                minWidth: 20, maxWidth: 20,
+                            }}
+                        >
+                            &nbsp;
+                        </div>
+                    </ TooltipHost>
+
                 );
             }
         });
@@ -76,12 +190,12 @@ function getFluentColumns(stepOutcomeTable: StepOutcomeTable): IColumn[] {
  * @param stepOutcomeTable The step outcome table to use in producing Fluent UI rows.
  * @returns The Fluent UI compatible rows.
  */
-function getFluentRows(stepOutcomeTable: StepOutcomeTable): any[] {
+function getFluentRows(stepOutcomeTable: StepOutcomeTable): StepOutcomeFluentRow[] {
     let items: StepOutcomeFluentRow[] = [];
 
     for (let i: number = 0; i < stepOutcomeTable.stepNameRowHeaders.length; ++i) {
-        let rows: StepOutcomeTableEntry[] = [...handler.stepOutcomeTableData.getStepOutputRow(stepOutcomeTable.stepNameRowHeaders[i].toLocaleLowerCase())];
-        let fluentRowEntry: StepOutcomeFluentRow = { 'stepName': stepOutcomeTable.stepNameRowHeaders[i] };
+        let rows: StepOutcomeTableEntry[] = [...handler.StepOutcomeTableData.getStepOutputRow(encodeStepNameFromStepNameHeader(stepOutcomeTable.stepNameRowHeaders[i]))];
+        let fluentRowEntry: StepOutcomeFluentRow = { [ROW_HEADER_NAME]: stepOutcomeTable.stepNameRowHeaders[i] };
         for (let y: number = 0; y < rows.length; ++y) {
             let tableEntry: StepOutcomeTableEntry = rows[y];
             if (tableEntry.change === undefined) {
@@ -100,8 +214,8 @@ function getFluentRows(stepOutcomeTable: StepOutcomeTable): any[] {
 // #region -- View Components --
 
 type StepOutcomeFluentRow = {
-    stepName: string;
-    [change: string]: StepOutcomeTableEntry | string | undefined;
+    [ROW_HEADER_NAME]: StepNameHeader;
+    [change: string]: StepOutcomeTableEntry | StepNameHeader | string | undefined;
 };
 
 type StepOutcomeTableProps = {
@@ -121,28 +235,40 @@ interface StepOutcomeViewProps {
  * Defines the style for column headers.
  */
 
+const headerStylesHighlight = mergeStyleSets({
+    headerCell: {
+        fontWeight: '700 !important',
+        fontSize: 'larger !important'
+    },
+});
+
 const stepOutcomeTableClasses = mergeStyleSets({
     stepOutcomeTableHeaders: {
         selectors: {
+            '.ms-DetailsHeader-cellName': {
+                fontWeight: 200
+            },
             '.ms-DetailsList-headerWrapper': {
                 position: 'sticky'
             },
             '.ms-DetailsHeader-cellTitle': {
-                writingMode: 'vertical-rl',
-                transform: 'rotate(190deg)',
+                writingMode: 'vertical-lr',
+                transform: 'rotate(180deg)',
                 whiteSpace: 'nowrap',
                 textAlign: 'center',
-                padding: '4px 2px',
                 paddingBottom: '10px',
                 width: '36px !important',
                 userSelect: 'text',
             },
             '.ms-DetailsHeader': {
-                minHeight: '80px',
+                minHeight: '100px',
                 lineHeight: 'normal',
+                paddingTop: '0 !important',
             },
             '.ms-DetailsHeader-cell': {
-                verticalAlign: 'bottom'
+                verticalAlign: 'bottom',
+                minHeight: '80px',
+                borderLeft: '1px solid rgba(41, 41, 41, 0.35)', borderRight: '1px solid  rgba(41, 41, 41, 0.35)'
             },
             '.ms-DetailsHeader-cell span': {
                 overflow: 'visible',
@@ -154,13 +280,12 @@ const stepOutcomeTableClasses = mergeStyleSets({
             '.ms-SelectionZone': {
                 display: 'none',
             },
-
         },
     },
     removeCellContentPadding: {
         selectors: {
             '.ms-DetailsRow-cell': {
-                paddingLeft: '0 !important'
+                paddingLeft: '0 !important',
             }
         }
     },
@@ -189,8 +314,14 @@ const stepOutcomeTableClasses = mergeStyleSets({
                 width: '0 !important',
             },
             '.ms-DetailsRow-cell': {
-                paddingLeft: '0 !important'
-            }
+                padding: '10px 4px',
+                // Cleanup work for proper squares
+                // maxHeight: '35px',
+                // width: '35px !important',
+                // maxWdith: '35px',
+                borderLeft: '1px solid  rgba(41, 41, 41, 0.35)', borderRight: '1px solid  rgba(41, 41, 41, 0.35)'
+            },
+
         },
     },
     disableGroupCollapseButton: {
@@ -206,7 +337,6 @@ const stepOutcomeTableClasses = mergeStyleSets({
         selectors: {
             '.ms-DetailsHeader-cellTitle': {
                 writingMode: 'vertical-rl',
-                transform: 'rotate(190deg)',
                 whiteSpace: 'nowrap',
                 textAlign: 'center',
                 padding: '4px 2px',
@@ -217,11 +347,6 @@ const stepOutcomeTableClasses = mergeStyleSets({
                 minHeight: '100px',
             },
         },
-    },
-    fillLink: {
-        color: 'inherit',
-        padding: '2px',
-        boxSizing: 'border-box',
     },
 });
 
@@ -410,7 +535,7 @@ function GenerateClassicTable(stepOutcomeTable: StepOutcomeTable): JSX.Element {
                                         padding: '8px 0',
                                     }}
                                 >
-                                    {col}
+                                    {col.change}
                                 </div>
                             </th>
                         ))}
@@ -420,7 +545,7 @@ function GenerateClassicTable(stepOutcomeTable: StepOutcomeTable): JSX.Element {
                     {stepOutcomeTable.stepNameRowHeaders.slice(0, 20).map((key, rIdx) => (
                         <tr key={rIdx} style={{ height: '40px' }}>
                             <td
-                                title={key}
+                                title={key.stepName}
                                 style={{
                                     position: 'sticky',
                                     left: 0,
@@ -435,9 +560,9 @@ function GenerateClassicTable(stepOutcomeTable: StepOutcomeTable): JSX.Element {
                                     height: '40px',
                                 }}
                             >
-                                {key}
+                                {`${key.stepName}(${key.streamId})`}
                             </td>
-                            {[...stepOutcomeTable.getStepOutputRow(key.toLocaleLowerCase())]
+                            {[...stepOutcomeTable.getStepOutputRow(encodeStepNameFromStepNameHeader(key))]
                                 .slice(0, 20)
                                 .map((entry, cIdx) => {
                                     const { bgColor } = getCellStyle(entry);
@@ -476,6 +601,24 @@ function GenerateClassicTable(stepOutcomeTable: StepOutcomeTable): JSX.Element {
 }
 
 /**
+ * React Component that provides refresh spinner on incremental refresh. 
+ * Note: This is a separate component to prevent rerender of primary table @see GenerateFluentUITable upon refresh spinner.
+ * @returns React Component.
+ */
+const IncrementalRefreshIndicatorPanel: React.FC<{ handler: StepOutcomeDataHandler }> = observer(({ handler }) => (
+    <div
+        style={{
+            gridRow: '1 / span 2',
+            gridColumn: 3,
+            overflowY: 'auto',
+            width: 25,
+        }}
+    >
+        {handler.isInIncrementalDataRefresh && <Spinner size={SpinnerSize.small} />}
+    </div>
+));
+
+/**
  * React Component that represents the provided stepOutcomeTable. This is a Fluent UI table.
  * @param stepOutcomeTable The data to base the table off of.
  * @returns React Component.
@@ -505,10 +648,10 @@ function GenerateFluentUITable(stepOutcomeTable: StepOutcomeTable, onCellClick: 
 
     const allColumns = getFluentColumns(stepOutcomeTable);
     const items = getFluentRows(stepOutcomeTable);
+    const groups = getFluentGroups(stepOutcomeTable);
 
     const firstColumn = allColumns.slice(0, 1);
     const restColumns = allColumns.slice(1);
-
     const [hasScrollbar, setHasScrollbar] = useState(false);
 
     useEffect(() => {
@@ -523,28 +666,41 @@ function GenerateFluentUITable(stepOutcomeTable: StepOutcomeTable, onCellClick: 
         return () => resizeObserver.disconnect();
     }, []);
 
-    const handleScroll = (direction: 'vertical' | 'horizontal', source: 'left' | 'rightTop' | 'rightBottom') =>
-        (e: React.UIEvent<HTMLDivElement>) => {
-            const scrollValue = direction === 'vertical' ? e.currentTarget.scrollTop : e.currentTarget.scrollLeft;
-            const syncRef = direction === 'vertical' ? isSyncingVertical : isSyncingHorizontal;
+    // Stash data structure to not create on all scroll events.
+    const targetMap = {
+        vertical: {
+            left: rightBottomPaneRef,
+            rightBottom: leftPaneRef,
+        },
+        horizontal: {
+            rightTop: rightBottomPaneRef,
+            rightBottom: rightTopPaneRef,
+        },
+    };
 
+    const VERTICAL_SCROLL_AFFORDANCE = 8;
+
+    const handleScroll = (direction: 'vertical' | 'horizontal', source: 'left' | 'rightTop' | 'rightBottom') => {
+        const isVertical = direction === 'vertical';
+        const syncRef = isVertical ? isSyncingVertical : isSyncingHorizontal;
+        const targetRef = targetMap[direction][source];
+
+        return (e: React.UIEvent<HTMLDivElement>) => {
             if (syncRef.current) return;
             syncRef.current = true;
 
-            const targetMap = {
-                vertical: {
-                    left: rightBottomPaneRef,
-                    rightBottom: leftPaneRef,
-                },
-                horizontal: {
-                    rightTop: rightBottomPaneRef,
-                    rightBottom: rightTopPaneRef,
-                },
-            };
+            const el = e.currentTarget;
+            let scrollValue = isVertical ? el.scrollTop : el.scrollLeft;
 
-            const targetRef = targetMap[direction][source];
+            // Clamp for rightTop horizontal due to how we need to overlay the top DetailList as a "sticky row header".
+            if (!isVertical && source === 'rightTop') {
+                const maxAllowed = el.scrollWidth - el.clientWidth - VERTICAL_SCROLL_AFFORDANCE;
+                scrollValue = Math.min(scrollValue, maxAllowed);
+                el.scrollLeft = scrollValue; // keep UI in sync immediately
+            }
+
             if (targetRef?.current) {
-                if (direction === 'vertical') {
+                if (isVertical) {
                     targetRef.current.scrollTop = scrollValue;
                 } else {
                     targetRef.current.scrollLeft = scrollValue;
@@ -555,6 +711,7 @@ function GenerateFluentUITable(stepOutcomeTable: StepOutcomeTable, onCellClick: 
                 syncRef.current = false;
             });
         };
+    };
 
     const gridStyle = {
         display: 'grid',
@@ -587,6 +744,7 @@ function GenerateFluentUITable(stepOutcomeTable: StepOutcomeTable, onCellClick: 
                 <DetailsList
                     items={items}
                     columns={firstColumn}
+                    groups={groups}
                     selectionMode={SelectionMode.none}
                     layoutMode={DetailsListLayoutMode.fixedColumns}
                     constrainMode={ConstrainMode.unconstrained}
@@ -640,6 +798,7 @@ function GenerateFluentUITable(stepOutcomeTable: StepOutcomeTable, onCellClick: 
                 <DetailsList
                     items={items}
                     columns={restColumns}
+                    groups={groups}
                     selectionMode={SelectionMode.none}
                     layoutMode={DetailsListLayoutMode.fixedColumns}
                     constrainMode={ConstrainMode.unconstrained}
@@ -663,6 +822,7 @@ function GenerateFluentUITable(stepOutcomeTable: StepOutcomeTable, onCellClick: 
                     }}
                 />
             </div>
+            <IncrementalRefreshIndicatorPanel handler={handler} />
         </div>
     );
 };
@@ -672,7 +832,13 @@ function GenerateFluentUITable(stepOutcomeTable: StepOutcomeTable, onCellClick: 
  */
 const StepOutcomeTableComponent: React.FC<StepOutcomeTableProps> = observer(({ handler, onCellSelected }) => {
     handler.updated;
-    return GenerateFluentUITable(handler.stepOutcomeTableData, onCellSelected);
+    const table = GenerateFluentUITable(handler.StepOutcomeTableData, onCellSelected);
+
+    return (
+        <Stack>
+            {handler.isInFullDataRefresh ? <Spinner size={SpinnerSize.large} /> : table}
+        </Stack>
+    );
 });
 
 /**

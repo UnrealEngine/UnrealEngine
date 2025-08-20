@@ -5,6 +5,8 @@ import { PROJECTS_URL_PARAM_NAME, STEPS_URL_PARAM_NAME, STREAMS_URL_PARAM_NAME, 
 import { BuildHealthDataHandler } from "./BuildHealthDataHandler";
 import { decodeStepKey, decodeTemplateKey, encodeStepKey, encodeTemplateKey } from "./BuildHealthUtilities";
 import { Location } from 'react-router-dom';
+import LZString from "lz-string"
+import { useQuery } from "horde/base/utilities/hooks";
 
 // #region -- Options Utilities & Data Types --
 
@@ -30,7 +32,7 @@ export type TimeSpan = {
 
 /**
 * List of currently supported time spans.
-*/ 
+*/
 export const JobHistoryTimeSpans: TimeSpan[] = [
     {
         text: "Past 15 Minutes", key: "time_15_minutes", minutes: 15
@@ -64,14 +66,26 @@ export const DEFAULT_JOB_HISTORY_TIME_SPAN: TimeSpan = JobHistoryTimeSpans[1];
  */
 export function parseBuildHealthQueryParams(location: Location): BuildHealthQueryParams {
     const searchParams = new URLSearchParams(location.search);
-    const getList = (key: string) => searchParams.get(key)?.split(",").filter(Boolean) ?? [];
+    const getList = (key: string) => {
+        const raw = searchParams.get(key);
+        if (!raw) return [];
+
+        const decompressed = LZString.decompressFromEncodedURIComponent(raw);
+        if (!decompressed) return [];
+
+        return decompressed.split(",").filter(Boolean);
+    };
 
     const projectIds = getList(PROJECTS_URL_PARAM_NAME);
     const streamIds = getList(STREAMS_URL_PARAM_NAME);
     const templateIds = getList(TEMPLATES_URL_PARAM_NAME);
     const stepNames = getList(STEPS_URL_PARAM_NAME);
 
-    let timeSpanKey: string = searchParams.get(TIME_SPAN_URL_PARAM) ?? "";
+    let timeSpanKey: string = (() => {
+        const raw = searchParams.get(TIME_SPAN_URL_PARAM);
+        return raw ? LZString.decompressFromEncodedURIComponent(raw) ?? "" : "";
+    })();
+    
     if (!JobHistoryTimeSpans.some(ts => ts.key === timeSpanKey)) {
         timeSpanKey = DEFAULT_JOB_HISTORY_TIME_SPAN.key;
     }
@@ -131,8 +145,10 @@ export async function loadBuildHealthOptionsFromParams(
 
     runInAction(() => {
         options.clearTemplates();
-        params.templateIds.forEach(tid => {
-            const template = handler.templatesData.find(t => t.id === tid);
+        const decodedTemplates = params.templateIds.map(templateKey => decodeTemplateKey(templateKey));
+
+        decodedTemplates.forEach(tid => {
+            const template = handler.templatesData.find(t => t.id === tid.templateId && t.streamId == tid.streamId);
             if (template) {
                 options.toggleTemplate(encodeTemplateKey(template), template.name, true);
             }
@@ -146,8 +162,9 @@ export async function loadBuildHealthOptionsFromParams(
 
     runInAction(() => {
         options.clearSteps();
-        params.stepNames.forEach(name => {
-            const step = handler.stepData.find(s => s.name.toLowerCase() === name.toLowerCase());
+        const decodedStepNames = params.stepNames.map(stepNameKey => decodeStepKey(stepNameKey));
+        decodedStepNames.forEach(stepData => {
+            const step = handler.stepData.find(s => s.name.toLowerCase() === stepData.stepName.toLowerCase() && s.streamId == stepData.streamId && s.templateId == stepData.templateId);
             if (step) {
                 options.toggleStep(encodeStepKey(step), step.name, true);
             }
@@ -393,8 +410,8 @@ export class BuildHealthOptionsController {
     synchronizeDerivedKeys() {
         if (this.lastSynchronize < this.optionsChangeVersion) {
             this.state.stepOutcomeEnabledStreamKeys = Object.keys(this.state.enabledStreams);
-            this.state.stepOutcomeEnabledJobKeys = Object.keys(this.state.enabledTemplates).map(key => decodeTemplateKey(key).templateId);
-            this.state.stepOutcomeEnabledStepKeys = Object.keys(this.state.enabledSteps).map(key => decodeStepKey(key).stepName);
+            this.state.stepOutcomeEnabledJobKeys = Object.keys(this.state.enabledTemplates);
+            this.state.stepOutcomeEnabledStepKeys = Object.keys(this.state.enabledSteps);
             this.state.startDate = new Date(new Date().valueOf() - (this.state.jobHistoryTimeSpan.minutes * 60000));
             this.state.endDate = new Date();
 
@@ -417,11 +434,11 @@ export class BuildHealthOptionsController {
 
         if (!projects.length) return params;
 
-        params.set(PROJECTS_URL_PARAM_NAME, projects);
-        params.set(STREAMS_URL_PARAM_NAME, streams);
-        params.set(TEMPLATES_URL_PARAM_NAME, jobs);
-        params.set(STEPS_URL_PARAM_NAME, steps);
-        params.set(TIME_SPAN_URL_PARAM, lastTimeRange);
+        params.set(PROJECTS_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(projects));
+        params.set(STREAMS_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(streams));
+        params.set(TEMPLATES_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(jobs));
+        params.set(STEPS_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(steps));
+        params.set(TIME_SPAN_URL_PARAM, LZString.compressToEncodedURIComponent(lastTimeRange));
 
         return params;
     }

@@ -27,7 +27,7 @@ export function decodeTemplateKey(templateKey: string): { streamId: string; temp
  * @returns The key representing the step.
  */
 export function encodeStepKey(step: StepRefData) {
-    return `${step.templateId}${KEY_SEPARATOR}${step.name}`;
+    return `${step.streamId}${KEY_SEPARATOR}${step.templateId}${KEY_SEPARATOR}${step.name}`;
 }
 
 /**
@@ -35,7 +35,7 @@ export function encodeStepKey(step: StepRefData) {
  * @param templateKey The step key to decode.
  * @returns The constituent parts.
  */
-export function decodeStepKey(stepKey: string): { templateId: string, stepName: string } {
-    const [templateId, stepName] = stepKey.split(KEY_SEPARATOR);
-    return { templateId, stepName };
+export function decodeStepKey(stepKey: string): { streamId: string, templateId: string, stepName: string } {
+    const [streamId, templateId, stepName] = stepKey.split(KEY_SEPARATOR);
+    return { streamId, templateId, stepName };
 }

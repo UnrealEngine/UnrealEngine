@@ -4,18 +4,21 @@ import { GetJobResponse, JobStreamQuery } from "horde/backend/Api";
 import { PollBase } from "horde/backend/PollBase";
 import { StepOutcomeTable, StepOutcomeTableEntry } from "./StepOutcomeDataTypes";
 import backend from "horde/backend";
+import { decodeStepKey, decodeTemplateKey } from "../BuildHealthUtilities";
+import { action, computed, makeObservable, observable, runInAction } from "mobx";
 
 // #region -- API Data Types & Utilities --
 
 /**
  * Data structure that controls the filtering & queries of the Data Handler.
+ * @todo UE-309726 - This data structure can be simplified to reduce duplication, and reduce the need for the internal container to decode.
  */
 export interface StepOutcomeFilters {
     streams: string[];
     jobHistorySpan: { start: Date; end?: Date };
     jobs?: string[];
     steps?: string[];
-    maxJobCount? : number;
+    maxJobCount?: number;
 }
 
 // #endregion -- API Data Types & Utilities --
@@ -30,10 +33,14 @@ export class StepOutcomeDataHandler extends PollBase {
 
     // #region -- Private Members -- 
 
-    activeRefresh : boolean = false;
-    activeFilter: StepOutcomeFilters;
-    jobData: GetJobResponse[] = [];
-    stepOutcomeTableData: StepOutcomeTable = new StepOutcomeTable();
+    @observable
+    private intialRefresh = true;
+    @observable
+    private activeRefresh: boolean = false;
+
+    private activeFilter: StepOutcomeFilters;
+    private jobData: GetJobResponse[] = [];
+    private stepOutcomeTableData: StepOutcomeTable = new StepOutcomeTable();
 
     //#endregion -- Private Members
 
@@ -45,14 +52,16 @@ export class StepOutcomeDataHandler extends PollBase {
      */
     constructor(pollTime: number) {
         super(pollTime);
+        makeObservable(this);
     }
 
     //#endregion -- Constructor --
 
     // #region -- Interface --
 
+    @action
     async poll(): Promise<void> {
-        if (this.activeRefresh || 
+        if (this.activeRefresh ||
             this.activeFilter === undefined ||
             !this.activeFilter.streams?.length ||
             !this.activeFilter.jobs?.length
@@ -61,21 +70,37 @@ export class StepOutcomeDataHandler extends PollBase {
             this.setUpdated();
             return;
         }
+        runInAction(() => {
+            this.activeRefresh = true;
+        });
 
-        this.activeRefresh = true;
         this.stepOutcomeTableData.reset();
 
-        const stepSet = new Set(this.activeFilter.steps?.map(s => s.toLowerCase()));
-        const jobList = this.activeFilter.jobs ?? [];
+        // @todo UE-309726 - The poll should not need to understand internal data structure; the filter object should be already decoded.
+        const stepSet = new Set(this.activeFilter.steps?.map(s => decodeStepKey(s).stepName.toLowerCase()));
         const streamList = this.activeFilter.streams ?? [];
-        const queries: { streamId: string; query: JobStreamQuery }[] = [];
         const modifiedAfter = this.activeFilter.jobHistorySpan.start.toISOString();
         const jobCount = this.activeFilter.maxJobCount ?? this.MAX_JOB_COUNT_DEFAULT;
 
+        // Group jobs by streamId
+        const jobsByStream: Record<string, string[]> = {};
+
+        (this.activeFilter.jobs ?? []).forEach(jobKey => {
+            // @todo UE-309726 - The poll should not need to understand internal data structure; the filter object should be already decoded.
+            const { streamId, templateId } = decodeTemplateKey(jobKey);
+            if (!jobsByStream[streamId]) {
+                jobsByStream[streamId] = [];
+            }
+            jobsByStream[streamId].push(templateId);
+        });
+
+        const queries: { streamId: string; query: JobStreamQuery }[] = [];
+
         for (const streamId of streamList) {
-            for (const job of jobList) {
+            const jobsForStream = jobsByStream[streamId] ?? [];
+            for (const templateId of jobsForStream) {
                 const query: JobStreamQuery = {
-                    template: [job],
+                    template: [templateId],
                     count: jobCount,
                     filter: this.STREAM_JOBS_FILTER,
                     modifiedAfter: modifiedAfter
@@ -89,21 +114,24 @@ export class StepOutcomeDataHandler extends PollBase {
             queries.map(({ streamId, query }) => backend.getStreamJobs(streamId, query))
         );
 
+
         // Flatten all jobData
         this.jobData = results.flat();
 
-        // Process all job responses
-        for (const jobResponse of this.jobData) {
-            const batchResponses = jobResponse.batches ?? [];
-            for (const batch of batchResponses) {
-                for (const step of batch.steps) {
-                    if (
-                        stepSet.size === 0 ||
-                        stepSet.has(step.name.toLowerCase())
-                    ) {
-                        this.stepOutcomeTableData.addEntry(
-                            new StepOutcomeTableEntry(step, jobResponse.id, jobResponse.name, jobResponse.streamId, jobResponse.change)
-                        );
+        for (const streamResult of results) {
+            // Process all job responses
+            for (const jobResponse of streamResult) {
+                const batchResponses = jobResponse.batches ?? [];
+                for (const batch of batchResponses) {
+                    for (const step of batch.steps) {
+                        if (
+                            stepSet.size === 0 ||
+                            stepSet.has(step.name.toLowerCase())
+                        ) {
+                            this.stepOutcomeTableData.addEntry(
+                                new StepOutcomeTableEntry(step, jobResponse.id, jobResponse.name, jobResponse.streamId, jobResponse.createTime.toString(), jobResponse.change)
+                            );
+                        }
                     }
                 }
             }
@@ -113,8 +141,12 @@ export class StepOutcomeDataHandler extends PollBase {
 
         this.stepOutcomeTableData.orderTableDataByChange(true);
         this.setUpdated();
-        
-        this.activeRefresh = false;
+
+        runInAction(() => {
+            this.activeRefresh = false;
+            this.intialRefresh = false;
+        });
+
         return Promise.resolve();
     }
 
@@ -123,11 +155,39 @@ export class StepOutcomeDataHandler extends PollBase {
     // #region -- Public API  --
 
     /**
+     * Gets whether an full data refresh is occurring.
+     * @returns True if an full data refresh is occurring, false otherwise.
+     */
+    @computed
+    get isInFullDataRefresh(): boolean {
+        return this.activeRefresh && this.intialRefresh;
+    }
+
+    /**
+     * Gets whether an incremental data refresh is occurring.
+     * @returns True if an incremental data refresh is occurring, false otherwise.
+     */
+    @computed
+    get isInIncrementalDataRefresh(): boolean {
+        return this.activeRefresh && !this.intialRefresh;
+    }
+
+    /**
+     * Gets the step outcome table data.
+     * @returns The instance Step Outcome Data Table.
+     */
+    get StepOutcomeTableData(): StepOutcomeTable {
+        return this.stepOutcomeTableData;
+    }
+
+    /**
      * Sets a new filter for the handler, which will control the underlying dataset.
      * @param filter The new filter to use.
      */
+    @action
     setFilter(filter: StepOutcomeFilters) {
         this.activeFilter = filter;
+        this.intialRefresh = true;
         this.poll();
     }
 

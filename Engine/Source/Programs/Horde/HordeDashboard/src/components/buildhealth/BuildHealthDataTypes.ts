@@ -23,4 +23,5 @@ export type TemplateRefData = GetTemplateRefResponse & {
  */
 export type StepRefData = GetStepResponse & {
     templateId?: string;
+    streamId?: string;
 }
