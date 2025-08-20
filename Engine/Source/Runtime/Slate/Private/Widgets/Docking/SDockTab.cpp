@@ -405,6 +405,13 @@ void SDockTab::ActivateInParent(ETabActivationCause InActivationCause)
 	}
 
 	OnTabActivated.ExecuteIfBound(SharedThis(this), InActivationCause);
+
+	if (InActivationCause != UserClickedOnTab || !GetContent()->SupportsKeyboardFocus())
+	{
+		return;
+	}
+
+	FSlateApplication::Get().SetKeyboardFocus(GetContent(), EFocusCause::SetDirectly);
 }
 
 void SDockTab::SetTabManager( const TSharedPtr<FTabManager>& InTabManager)
