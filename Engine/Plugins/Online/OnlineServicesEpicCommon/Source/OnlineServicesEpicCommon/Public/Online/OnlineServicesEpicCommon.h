@@ -4,6 +4,9 @@
 
 #include "Online/OnlineServicesCommon.h"
 
+#if defined(EOS_PLATFORM_BASE_FILE_NAME)
+#include EOS_PLATFORM_BASE_FILE_NAME
+#endif
 #include "eos_common.h"
 
 #define UE_API ONLINESERVICESEPICCOMMON_API
