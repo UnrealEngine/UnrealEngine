@@ -62,7 +62,7 @@ void FAudioGameplayVolumeListener::Update(const FAudioProxyMutatorSearchResult& 
 
 	Position = InPosition;
 
-	Swap(PreviousProxies, CurrentProxies);
+	PreviousProxies = MoveTemp(CurrentProxies);
 	CurrentProxies = Result.VolumeSet;
 
 	TSet<uint32> EnteredProxies = CurrentProxies.Difference(PreviousProxies);

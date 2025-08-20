@@ -660,25 +660,32 @@ void UAudioGameplayVolumeSubsystem::UpdateFromListeners()
 
 	// We need to drop references, but we can at least prevent some allocs from using a member variable
 	TransientProxyList.Reset();
-
+	
+	// For all our worlds, update which proxies each listener is in and determine if there was a change
 	FAudioGameplayProxyUpdateResult ProxyUpdateResult;
-	TWeakObjectPtr<UAudioGameplayVolumeSubsystem> WeakThis(this);
-
-	// Update our world proxy lists
+	TArray<FAudioGameplayProxyUpdateResult> UpdateResultsForProxyWithPresenceChanges;
 	for (TPair<uint32, FAudioGameplayVolumeProxyInfo>& WorldProxyInfo : WorldProxyLists)
 	{
 		WorldProxyInfo.Value.Update(AGVListeners, ProxyUpdateResult);
 		if (!ProxyUpdateResult.EnteredProxies.IsEmpty() || !ProxyUpdateResult.ExitedProxies.IsEmpty())
 		{
-			FAudioThread::RunCommandOnGameThread([WeakThis, ProxyUpdateResult]
-			{
-				QUICK_SCOPE_CYCLE_COUNTER(STAT_AudioCommand_UpdateComponentsFromProxyInfo);
-				if (WeakThis.IsValid())
-				{
-					WeakThis->UpdateComponentsFromProxyInfo(ProxyUpdateResult);
-				}
-			});
+			UpdateResultsForProxyWithPresenceChanges.Add(ProxyUpdateResult);
 		}
 	}
-}
 
+	// If we had some changes, batch-broadcast the proxy entries/exits notifications
+	if (!UpdateResultsForProxyWithPresenceChanges.IsEmpty())
+	{
+		FAudioThread::RunCommandOnGameThread([WeakThis = TWeakObjectPtr(this), ProxyUpdateResults = MoveTemp(UpdateResultsForProxyWithPresenceChanges)]
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_AudioCommand_UpdateComponentsFromProxyInfo);
+			if (ThisClass* This = WeakThis.Get())
+			{
+				for (const FAudioGameplayProxyUpdateResult& ProxyUpdateResult : ProxyUpdateResults)
+				{
+					This->UpdateComponentsFromProxyInfo(ProxyUpdateResult);
+				}
+			}
+		});
+	}
+}

@@ -31,9 +31,11 @@ protected:
 };
 
 /**
- *  UAttenuationVolumeComponent - Audio Gameplay Volume component for occlusion settings (volume attenuation)
+ *  Component driving the volume of sounds playing inside or outside the associated AGV according to where
+ *  the audio listener lays relative to this spatial volume.
+ *  Note: This component is only compatible with Audio Toggles using a "Listener in Primitives" or "Listener in Range" condition.
  */
-UCLASS(MinimalAPI, Blueprintable, Config = Game, ClassGroup = ("AudioGameplayVolume"), meta = (BlueprintSpawnableComponent, DisplayName = "Attenuation"))
+UCLASS(MinimalAPI, Blueprintable, Config = Game, ClassGroup = ("AudioGameplayVolume"), meta = (BlueprintSpawnableComponent, DisplayName = "Interior-Exterior Attenuation"))
 class UAttenuationVolumeComponent : public UAudioGameplayVolumeMutator
 {
 	GENERATED_UCLASS_BODY()

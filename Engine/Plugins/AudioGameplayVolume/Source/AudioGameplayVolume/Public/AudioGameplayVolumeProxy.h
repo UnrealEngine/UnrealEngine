@@ -19,7 +19,11 @@ struct FAudioProxyMutatorSearchResult;
 struct FBodyInstance;
 
 /**
- *  UAudioGameplayVolumeProxy - Abstract proxy used on audio thread to represent audio gameplay volumes.
+ *  Abstract condition type for Audio Toggles (UAudioGameplayVolumeComponent).
+ *  
+ *  The way Audio Toggles evaluate to On or Off is implemented in child classes by overriding
+ *  the ContainsPosition function (because toggles were originally only implemented as the
+ *  audio listener being inside or outside some 3D area (or "volume")).
  */
 UCLASS(MinimalAPI, Abstract, EditInlineNew, HideDropdown)
 class UAudioGameplayVolumeProxy : public UObject
@@ -58,9 +62,13 @@ protected:
 };
 
 /**
- *  UAGVPrimitiveComponentProxy - Proxy based on a volume's primitive component
+ *  Sets the Audio Toggle to On if the audio listener is in any of the primitives
+ *  (as in, Primitive Components) of the owning actor, sets to Off otherwise.
+ *  
+ *  Note: The primitive components must have some physics enabled (for instance,
+ *  OverlapAll - Primitives with the NoCollision profile are ignored).
  */
-UCLASS(MinimalAPI, meta = (DisplayName = "AGV Primitive Proxy"))
+UCLASS(MinimalAPI, meta = (DisplayName = "Audio Listener in Primitives"))
 class UAGVPrimitiveComponentProxy : public UAudioGameplayVolumeProxy
 {
 	GENERATED_UCLASS_BODY()
@@ -79,9 +87,15 @@ protected:
 };
 
 /**
- *  UAGVConditionProxy - Proxy for use with the UAudioGameplayCondition interface
+ *  Sets the Audio Toggle state according to some arbitrary condition, regularly re-evaluated.
+ *  
+ *  If the owner actor implements IAudioGameplayCondition, sets the Audio Toggle to On
+ *  when either ConditionMet or ConditionMet_Position is true, and sets it to Off when
+ *  they are both false.
+ *  If the owner actor does not implement it, looks for the first component on the
+ *  actor found implementing IAudioGameplayCondition, then follows the same rules as above.
  */
-UCLASS(MinimalAPI, meta = (DisplayName = "AGV Condition Proxy"))
+UCLASS(MinimalAPI, meta = (DisplayName = "Arbitrary"))
 class UAGVConditionProxy : public UAudioGameplayVolumeProxy
 {
 	GENERATED_UCLASS_BODY()

@@ -15,10 +15,17 @@ class UAudioGameplayVolumeSubsystem;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnAudioGameplayVolumeProxyStateChange);
 
 /**
- *  UAudioGameplayVolumeComponent - Component used to drive interaction with AudioGameplayVolumeSubsystem.
- *   NOTE: Do not inherit from this class, use UAudioGameplayVolumeComponentBase or UAudioGameplayVolumeMutator to create extendable functionality
+ *  Component used to drive interaction with AudioGameplayVolumeSubsystem ("Audio Toggle" subsystem).
+ *
+ *  This is the component that makes the owning actor behave like an Audio Toggle, and where you can configure how a toggle
+ *  can be active or inactive (through its Toggle Condition). Blueprints can bind arbitrary effects to the toggle becoming
+ *  On or Off through this component's "On Toggled On" and "On Toggled Off" events. But you will usually want to add
+ *  Audio
+ *  
+ *  NOTE: Do not inherit from this class, use UAudioGameplayVolumeComponentBase or UAudioGameplayVolumeMutator to create
+ *  extendable functionality.
  */
-UCLASS(MinimalAPI, Config = Game, ClassGroup = ("AudioGameplay"), meta = (BlueprintSpawnableComponent, IsBlueprintBase = false, DisplayName = "Volume Proxy"))
+UCLASS(MinimalAPI, Config = Game, ClassGroup = ("AudioGameplay"), meta = (BlueprintSpawnableComponent, IsBlueprintBase = false, DisplayName = "Audio Toggle"))
 class UAudioGameplayVolumeComponent final : public UAudioGameplayComponent
 {
 	GENERATED_UCLASS_BODY()
@@ -40,17 +47,20 @@ public:
 	UE_API void ExitProxy() const;
 
 	/** Blueprint event for proxy enter */
-	UPROPERTY(BlueprintAssignable, Category = Events)
+	UPROPERTY(BlueprintAssignable, Category = Events, meta = (DisplayName = "On Toggled On"))
 	FOnAudioGameplayVolumeProxyStateChange OnProxyEnter;
 
 	/** Blueprint event for proxy exit */
-	UPROPERTY(BlueprintAssignable, Category = Events)
+	UPROPERTY(BlueprintAssignable, Category = Events, meta = (DisplayName = "On Toggled Off"))
 	FOnAudioGameplayVolumeProxyStateChange OnProxyExit;
 
 protected:
 
-	// A representation of this volume for the audio thread
-	UPROPERTY(Instanced, EditAnywhere, BlueprintReadWrite, Category = "AudioGameplay", Meta = (ShowOnlyInnerProperties, AllowPrivateAccess = "true"))
+	/**
+	 * The kind of condition that this Audio Toggle uses to evaluate its On/Off state.
+	 * See the tooltip for each choice to see how they work and can be further configured.
+	 */
+	UPROPERTY(Instanced, EditAnywhere, BlueprintReadWrite, Category = "AudioGameplay", Meta = (ShowOnlyInnerProperties, AllowPrivateAccess = "true", DisplayName = "Toggle Condition"))
 	TObjectPtr<UAudioGameplayVolumeProxy> Proxy = nullptr;
 
 #if WITH_EDITOR
