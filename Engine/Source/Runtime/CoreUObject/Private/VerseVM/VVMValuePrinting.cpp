@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+
 #include "VerseVM/VVMValuePrinting.h"
 #include "Containers/UnrealString.h"
 #include "VerseVM/Inline/VVMCellInline.h"
@@ -17,10 +18,11 @@
 #include "VerseVM/VVMPlaceholder.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMRational.h"
+#include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMTextPrinting.h"
-#include "VerseVM/VVMVar.h"
-#include <inttypes.h>
+
+#include <cinttypes>
 
 namespace Verse
 {
@@ -250,4 +252,5 @@ FUtf8String ToString(VValue Value, FAllocationContext Context, EValueStringForma
 	return FUtf8String(Builder);
 }
 } // namespace Verse
+
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)

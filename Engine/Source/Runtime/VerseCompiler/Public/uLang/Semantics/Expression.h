@@ -1113,7 +1113,7 @@ public:
     // The variable this expression is referring to
     const CDataDefinition& _DataDefinition;
 
-    UE_API CExprIdentifierData(const CSemanticProgram& Program, const CDataDefinition& DataDefinition, TSPtr<CExpressionBase>&& Context = nullptr, TSPtr<CExpressionBase>&& Qualifier = nullptr);
+    UE_API CExprIdentifierData(const CSemanticProgram& Program, const CDataDefinition& DataDefinition, TSPtr<CExpressionBase> Context = nullptr, TSPtr<CExpressionBase>&& Qualifier = nullptr);
 
     virtual const CSymbol&   GetName() const                { return _DataDefinition.GetName(); }
 
@@ -2051,7 +2051,7 @@ public:
 class CExprReferenceToValue : public CExprUnaryOp
 {
 public:
-    UE_API CExprReferenceToValue(TSPtr<CExpressionBase>&& Operand);
+    UE_API explicit CExprReferenceToValue(TSPtr<CExpressionBase> Operand);
 
     //~ Begin CExpressionBase interface
     virtual bool CanFail(const CAstPackage* Package) const override { return Operand()->CanFail(Package); }

@@ -1529,6 +1529,9 @@ namespace SemanticTypeUtils
     VERSECOMPILER_API const CNormalType& StripVariableAndConstraints(const CNormalType&);
     VERSECOMPILER_API const CNormalType& StripVariableAndConstraints(const CNormalType&, ETypeConstraintFlags& outConstraintFlags);
     VERSECOMPILER_API CClassDefinition* EnclosingClassOfDataDefinition(const CDataDefinition* Def /* can be null */);
+
+    VERSECOMPILER_API const CTypeBase* DecayReference(const CTypeBase*);
+    VERSECOMPILER_API const CTypeBase* DecayReference(const CTypeBase&);
 }
 
 

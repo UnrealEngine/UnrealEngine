@@ -10,6 +10,7 @@
 #include "Templates/TypeCompatibleBytes.h"
 #include "VVMMarkStack.h"
 #include "VerseVM/VVMFloat.h"
+
 #include <cinttypes>
 
 class UObject;
@@ -17,16 +18,19 @@ class UObject;
 namespace Verse
 {
 enum class EValueStringFormat;
+struct FAccessContext;
+struct FAllocationContext;
+struct FOp;
+struct FOpResult;
 struct FPlaceholder;
 struct VCell;
 struct VContext;
 struct VFrame;
 struct VInt;
-struct FAccessContext;
-struct FAllocationContext;
 struct VPlaceholder;
 struct VSuspension;
-struct FOpResult;
+struct VTask;
+struct VRef;
 
 enum class ECompares : uint8
 {
@@ -97,7 +101,7 @@ struct VValue
 
 	// This may return a placeholder which is suspended upon as a FOpResult::Block result would be.
 	static VValue Melt(FAllocationContext Context, VValue Value);
-	static FOpResult Freeze(FAllocationContext Context, VValue Value);
+	static FOpResult Freeze(FAllocationContext Context, VValue Value, VTask*, FOp* AwaitPC);
 
 	static VValue Decode(uint64 EncodedBits)
 	{
@@ -129,6 +133,20 @@ struct VValue
 	{
 		checkSlow(IsPlaceholder());
 		return *BitCast<VPlaceholder*>(EncodedBits & ~PlaceholderTag);
+	}
+
+	VRef* ExtractTransparentRef()
+	{
+		if ((EncodedBits & NonCellTagMask) == TransparentRefTag)
+		{
+			return BitCast<VRef*>(EncodedBits & ~TransparentRefTag);
+		}
+		return nullptr;
+	}
+
+	static VValue TransparentRef(VRef& Ref)
+	{
+		return VValue::Decode(BitCast<uint64>(&Ref) | TransparentRefTag);
 	}
 
 	bool IsInt32() const { return (EncodedBits & NumberTagMask) == Int32Tag; }
@@ -311,7 +329,7 @@ public:
 	// 0bX011... UObject
 	// 0b0100... char8
 	// 0b0101... char32
-	// 0b0110... unused
+	// 0b0110... transparent VRef
 	// 0b0111... unused
 	// 0b1XXX... unused (except for 0xb1011)
 
@@ -336,6 +354,7 @@ public:
 	static constexpr uint64 UObjectTag = 0x3ull;
 	static constexpr uint64 CharTag = 0x4ull;
 	static constexpr uint64 Char32Tag = 0x5ull;
+	static constexpr uint64 TransparentRefTag = 06ull;
 };
 
 } // namespace Verse

@@ -16,6 +16,8 @@
 
 namespace Verse
 {
+struct FOp;
+struct VTask;
 
 /*
  * The following types can be used as keys:
@@ -31,7 +33,6 @@ namespace Verse
  * A map if both the key and the value types are comparable
  * A tuple if all elements in the tuple are comparable
  */
-
 struct VMapBase : VHeapValue
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
@@ -111,8 +112,11 @@ public:
 		SequenceType* SequenceTable = GetSequenceTable();
 		return PairTable[SequenceTable[Index]].Value.Follow();
 	}
+
 	void Add(FAllocationContext Context, VValue Key, VValue Value);
+
 	void AddTransactionally(FAllocationContext Context, VValue Key, VValue Value);
+
 	COREUOBJECT_API void Reserve(FAllocationContext Context, uint32 InCapacity);
 
 	size_t GetPairTableSizeForCapacity(uint32 InCapacity) const
@@ -158,14 +162,23 @@ public:
 	{
 		std::byte* Cell = Context.AllocateFastCell(sizeof(MapType));
 		VEmergentType& EmergentType = MapType::GlobalTrivialEmergentType.Get(Context);
-		return (new (Cell) VMapBase{Context, InitialCapacity, &EmergentType})->StaticCast<MapType>();
+		return *new (Cell) MapType{Context, InitialCapacity, &EmergentType};
 	}
 
 	template <typename MapType, typename GetEntryByIndex>
-	static VMapBase& New(FAllocationContext Context, uint32 MaxNumEntries, const GetEntryByIndex& GetEntry);
+	static MapType& New(FAllocationContext Context, uint32 MaxNumEntries, const GetEntryByIndex& GetEntry);
 
-	template <typename MapType, typename TranslationFunc>
-	VValue FreezeMeltImpl(FAllocationContext Context, TranslationFunc&& Func);
+	template <typename FunctionType>
+	void ForEachImpl(FunctionType);
+
+	template <typename FunctionType>
+	void ForEach(FunctionType);
+
+	template <typename MapType, typename FunctionType>
+	MapType& TraverseImpl(FAllocationContext, FunctionType);
+
+	template <typename MapType, typename FunctionType>
+	MapType& Traverse(FAllocationContext, FunctionType);
 
 	COREUOBJECT_API VValue MeltImpl(FAllocationContext Context);
 
@@ -205,6 +218,8 @@ struct VMap : VMapBase
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VMapBase);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
+	using VMapBase::VMapBase;
+
 	static void SerializeLayout(FAllocationContext Context, VMap*& This, FStructuredArchiveVisitor& Visitor) { SerializeLayoutImpl<VMap>(Context, This, Visitor); }
 };
 
@@ -213,7 +228,9 @@ struct VMutableMap : VMapBase
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VMapBase);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	FOpResult FreezeImpl(FAllocationContext Context);
+	using VMapBase::VMapBase;
+
+	FOpResult FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC);
 
 	static void SerializeLayout(FAllocationContext Context, VMutableMap*& This, FStructuredArchiveVisitor& Visitor) { SerializeLayoutImpl<VMutableMap>(Context, This, Visitor); }
 };

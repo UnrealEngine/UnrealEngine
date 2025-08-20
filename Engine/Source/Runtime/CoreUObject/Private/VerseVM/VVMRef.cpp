@@ -2,7 +2,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-#include "VerseVM/VVMVar.h"
+#include "VerseVM/VVMRef.h"
 #include "VerseVM/Inline/VVMAbstractVisitorInline.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
@@ -16,13 +16,13 @@
 
 namespace Verse
 {
-DEFINE_DERIVED_VCPPCLASSINFO(VVarRareData);
-TGlobalTrivialEmergentTypePtr<&VVarRareData::StaticCppClassInfo> VVarRareData::EmergentType;
+DEFINE_DERIVED_VCPPCLASSINFO(VRefRareData);
+TGlobalTrivialEmergentTypePtr<&VRefRareData::StaticCppClassInfo> VRefRareData::EmergentType;
 
 COREUOBJECT_API extern FOpErr StopInterpreterSentry;
 
 template <typename TVisitor>
-void VVarRareData::VisitReferencesImpl(TVisitor& Visitor)
+void VRefRareData::VisitReferencesImpl(TVisitor& Visitor)
 {
 	if (LiveTask)
 	{
@@ -51,17 +51,17 @@ void VVarRareData::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.ReportNativeBytes(GetAllocatedSize());
 }
 
-void VVarRareData::SetLiveTask(FAllocationContext Context, VTask* Task)
+void VRefRareData::SetLiveTask(FAllocationContext Context, VTask* Task)
 {
 	LiveTask.SetTransactionally(Context, Task);
 }
 
-VTask* VVarRareData::GetLiveTask() const
+VTask* VRefRareData::GetLiveTask() const
 {
 	return LiveTask.Get();
 }
 
-void VVarRareData::AddAwaitTask(FAccessContext Context, VTask& Task, const FOp& AwaitPC)
+void VRefRareData::AddAwaitTask(FAccessContext Context, VTask& Task, const FOp& AwaitPC)
 {
 	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
 	UE::TUniqueLock Lock(ExternalMutex);
@@ -75,7 +75,7 @@ void VVarRareData::AddAwaitTask(FAccessContext Context, VTask& Task, const FOp& 
 	}
 }
 
-bool VVarRareData::ContainsAwaitTask(VTask& Task, const FOp& AwaitPC)
+bool VRefRareData::ContainsAwaitTask(VTask& Task, const FOp& AwaitPC)
 {
 	if (Task.bRunning)
 	{
@@ -91,38 +91,39 @@ bool VVarRareData::ContainsAwaitTask(VTask& Task, const FOp& AwaitPC)
 	return true;
 }
 
-DEFINE_DERIVED_VCPPCLASSINFO(VVar);
-TGlobalTrivialEmergentTypePtr<&VVar::StaticCppClassInfo> VVar::GlobalTrivialEmergentType;
+DEFINE_DERIVED_VCPPCLASSINFO(VRef);
+TGlobalTrivialEmergentTypePtr<&VRef::StaticCppClassInfo> VRef::GlobalTrivialEmergentType;
 
 template <typename TVisitor>
-void VVar::VisitReferencesImpl(TVisitor& Visitor)
+void VRef::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(Value, TEXT("Value"));
 	Visitor.Visit(RareData, TEXT("RareData"));
 }
 
-void VVar::AddAwaitTask(FAllocationContext Context, VTask& AwaitTask, const FOp& AwaitPC)
+void VRef::AddAwaitTask(FAllocationContext Context, VTask& AwaitTask, const FOp& AwaitPC)
 {
 	if (!RareData)
 	{
-		RareData.Set(Context, VVarRareData::New(Context));
+		RareData.Set(Context, VRefRareData::New(Context));
 	}
 	RareData->AddAwaitTask(Context, AwaitTask, AwaitPC);
 }
 
-void VVar::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
+void VRef::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
 	Get(Context).AppendToString(Builder, Context, Format, RecursionDepth + 1);
 }
-void VVar::SerializeLayout(FAllocationContext Context, VVar*& This, FStructuredArchiveVisitor& Visitor)
+
+void VRef::SerializeLayout(FAllocationContext Context, VRef*& This, FStructuredArchiveVisitor& Visitor)
 {
 	if (Visitor.IsLoading())
 	{
-		This = &VVar::New(Context);
+		This = &VRef::New(Context);
 	}
 }
 
-void VVar::VisitMembersImpl(FAllocationContext Context, FDebuggerVisitor& Visitor)
+void VRef::VisitMembersImpl(FAllocationContext Context, FDebuggerVisitor& Visitor)
 {
 	if (Value.IsRoot())
 	{
@@ -136,24 +137,25 @@ void VVar::VisitMembersImpl(FAllocationContext Context, FDebuggerVisitor& Visito
 	Cell->VisitMembers(Context, Visitor);
 }
 
-void VVar::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+void VRef::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
 {
 	Visitor.Visit(Value, TEXT("Value"));
 	Visitor.Visit(RareData, TEXT("RareData"));
 }
 
-VTask* VVar::GetLiveTask() const
+VTask* VRef::GetLiveTask() const
 {
 	return RareData ? RareData->GetLiveTask() : nullptr;
 }
 
-void VVar::SetLiveTask(FAllocationContext Context, VTask* Task)
+void VRef::SetLiveTask(FAllocationContext Context, VTask* Task)
 {
 	if (!RareData)
 	{
-		RareData.Set(Context, VVarRareData::New(Context));
+		RareData.Set(Context, VRefRareData::New(Context));
 	}
 	RareData->SetLiveTask(Context, Task);
 }
 } // namespace Verse
+
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)

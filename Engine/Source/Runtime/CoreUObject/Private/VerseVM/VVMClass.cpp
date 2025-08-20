@@ -31,9 +31,9 @@
 #include "VerseVM/VVMNativeFunction.h"
 #include "VerseVM/VVMNativeStruct.h"
 #include "VerseVM/VVMProcedure.h"
+#include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMTypeInitOrValidate.h"
 #include "VerseVM/VVMValuePrinting.h"
-#include "VerseVM/VVMVar.h"
 #include "VerseVM/VVMVerse.h"
 #include "VerseVM/VVMVerseFunction.h"
 

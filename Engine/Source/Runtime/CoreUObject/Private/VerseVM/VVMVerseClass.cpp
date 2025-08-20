@@ -1049,9 +1049,9 @@ void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty
 			void* Address = ValueProp->ContainerPtrToValuePtr<void>(ContainerPtr, Index);
 			Verse::VRestValue RestValue = ValueProp->GetPropertyValue(Address);
 			Verse::VValue Value = RestValue.Get(Context);
-			if (Verse::VVar* Var = Value.DynamicCast<Verse::VVar>())
+			if (Verse::VRef* Ref = Value.DynamicCast<Verse::VRef>())
 			{
-				Value = Var->Get(Context).Follow();
+				Value = Ref->Get(Context).Follow();
 			}
 
 			TraverseValue(TraverseValue, Prefix, Index, Value);

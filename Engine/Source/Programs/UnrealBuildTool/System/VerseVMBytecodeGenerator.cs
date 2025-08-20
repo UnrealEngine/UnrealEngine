@@ -937,24 +937,24 @@ namespace UnrealBuildTool
 				.Arg("Value", Role.Use);
 			Inst("ResumeUnwind");
 
-			Inst("NewVar")
+			Inst("NewRef")
 				.Arg("Dest", Role.UnifyDef);
-			Inst("VarGet")
+			
+			Inst("RefGet")
 				.Arg("Dest", Role.UnifyDef)
-				.Arg("Var", Role.Use)
+				.Arg("Ref", Role.Use)
 				.CapturesEffectToken()
 				.Suspends();
-			Inst("VarSet")
-				.Arg("Var", Role.Use)
-				.Arg("Value", Role.Use)
-				.CapturesEffectToken()
-				.CreatesNewReturnEffectToken()
-				.Suspends();
-			Inst("VarSetLive")
-				.Arg("Var", Role.Use)
-				.Arg("Value", Role.Use)
-				.CapturesEffectToken()
-				.Suspends();
+
+			foreach (string Op in (string[])["RefSet", "RefSetLive"])
+			{
+				Inst(Op)
+					.Arg("Ref", Role.Use)
+					.Arg("Value", Role.Use)
+					.CapturesEffectToken()
+					.CreatesNewReturnEffectToken()
+					.Suspends();
+			}
 
 			Inst("Freeze")
 				.Arg("Dest", Role.UnifyDef)
@@ -973,13 +973,16 @@ namespace UnrealBuildTool
 				.Arg("Container", Role.Use)
 				.Suspends();
 
-			Inst("CallSet")
-				.Arg("Container", Role.Use)
-				.Arg("Index", Role.Use)
-				.Arg("ValueToSet", Role.Use)
-				.CapturesEffectToken()
-				.CreatesNewReturnEffectToken()
-				.Suspends();
+			foreach (string Op in (string[])["CallSet", "CallSetLive"])
+			{
+				Inst(Op)
+					.Arg("Container", Role.Use)
+					.Arg("Index", Role.Use)
+					.Arg("ValueToSet", Role.Use)
+					.CapturesEffectToken()
+					.CreatesNewReturnEffectToken()
+					.Suspends();
+			}
 
 			Inst("NewArray")
 				.Arg("Dest", Role.UnifyDef)
@@ -1148,13 +1151,16 @@ namespace UnrealBuildTool
 				.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
 				.Suspends();
 
-			Inst("SetField")
-				.Arg("Object", Role.Use)
-				.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
-				.Arg("Value", Role.Use)
-				.CapturesEffectToken()
-				.CreatesNewReturnEffectToken()
-				.Suspends();
+			foreach (string Op in (string[])["SetField", "SetFieldLive"])
+			{
+				Inst(Op)
+					.Arg("Object", Role.Use)
+					.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
+					.Arg("Value", Role.Use)
+					.CapturesEffectToken()
+					.CreatesNewReturnEffectToken()
+					.Suspends();
+			}
 
 			Inst("UnifyNativeObject")
 				.Arg("Token", Role.Use)

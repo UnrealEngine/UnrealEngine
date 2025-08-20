@@ -150,7 +150,7 @@ VValue VValueObject::MeltImpl(FAllocationContext Context)
 	return VValue(NewObject);
 }
 
-FOpResult VValueObject::FreezeImpl(FAllocationContext Context)
+FOpResult VValueObject::FreezeImpl(FAllocationContext Context, VTask* Task, FOp* AwaitPC)
 {
 	V_DIE_UNLESS(IsStruct());
 
@@ -164,9 +164,15 @@ FOpResult VValueObject::FreezeImpl(FAllocationContext Context)
 
 	VRestValue* Data = GetFieldData(*EmergentType.CppClassInfo);
 	VRestValue* TargetData = NewObject.GetFieldData(*EmergentType.CppClassInfo);
-	for (uint64 I = 0; I < NumIndexedFields; ++I)
+	for (uint64 I = 0; I != NumIndexedFields; ++I)
 	{
-		FOpResult Result = VValue::Freeze(Context, Data[I].Get(Context));
+		VValue FieldValue = UnwrapTransparentRef(
+			Context,
+			Data[I].Get(Context),
+			Task,
+			AwaitPC,
+			[&](VValue FieldValue) { Data[I].Set(Context, FieldValue); });
+		FOpResult Result = VValue::Freeze(Context, FieldValue, Task, AwaitPC);
 		V_DIE_UNLESS(Result.IsReturn()); // Verse objects should always contain valid data.
 		TargetData[I].Set(Context, Result.Value);
 	}

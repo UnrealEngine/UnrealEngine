@@ -648,13 +648,29 @@ public:
         InReferenceableContext
     };
 
+    enum ESetContext
+    {
+        NotInSetContext,
+        InSetContext
+    };
+
+    enum EUsingContext
+    {
+        InUsingContext,
+        NotInUsingContext
+    };
+
     //-------------------------------------------------------------------------------------------------
     struct SExprCtx
     {
         SExprCtx With(EReturnContext NewReturnCtx) const { SExprCtx Temp = *this; Temp.ReturnContext = NewReturnCtx; return Temp; }
-        
+
         SExprCtx With(EReferenceableContext NewReferenceableCtx) const { SExprCtx Temp = *this; Temp.ReferenceableContext = NewReferenceableCtx; return Temp; }
-        
+
+        SExprCtx With(ESetContext NewSetCtx) const { SExprCtx Temp = *this; Temp.SetContext = NewSetCtx; return Temp; }
+
+        SExprCtx With(EUsingContext NewUsingCtx) const { SExprCtx Temp = *this; Temp.UsingContext = NewUsingCtx; return Temp; }
+
         SExprCtx With(const CTypeBase* NewRequiredType) const
         {
             SExprCtx Temp = *this;
@@ -664,22 +680,35 @@ public:
 
         SExprCtx WithResultIsUsedAsType() const
         {
-            return With(ResultIsUsedAsType).With(EffectSets::Computes).With(nullptr).With(NotInReferenceableContext);
+            return With(ResultIsUsedAsType)
+                .With(EffectSets::Computes)
+                .With(nullptr)
+                .With(NotInReferenceableContext)
+                .With(NotInSetContext);
         }
 
         SExprCtx WithResultIsUsedAsQualifier() const
         {
-            return With(ResultIsUsedAsQualifier).With(EffectSets::Computes).With(nullptr).With(NotInReferenceableContext);
+            return With(ResultIsUsedAsQualifier)
+                .With(EffectSets::Computes)
+                .With(nullptr).With(NotInReferenceableContext)
+                .With(NotInSetContext);
         }
 
         SExprCtx WithResultIsIgnored() const
         {
-            return With(ResultIsIgnored).With(nullptr).With(NotInReferenceableContext);
+            return With(ResultIsIgnored)
+                .With(nullptr)
+                .With(NotInReferenceableContext)
+                .With(NotInSetContext);
         }
 
         SExprCtx WithResultIsUsed(const CTypeBase* NewRequiredType) const
         {
-            return With(ResultIsUsed).With(NewRequiredType).With(NotInReferenceableContext);
+            return With(ResultIsUsed)
+                .With(NewRequiredType)
+                .With(NotInReferenceableContext)
+                .With(NotInSetContext);;
         }
 
         SExprCtx WithResultIsCalled() const
@@ -689,7 +718,11 @@ public:
 
         SExprCtx WithResultIsCalledAsMacro() const
         {
-            return With(ResultIsCalledAsMacro).With(EffectSets::Computes).With(nullptr).With(NotInReferenceableContext);
+            return With(ResultIsCalledAsMacro)
+                .With(EffectSets::Computes)
+                .With(nullptr)
+                .With(NotInReferenceableContext)
+                .With(NotInSetContext);
         }
 
         SExprCtx WithResultIsDotted() const
@@ -704,7 +737,11 @@ public:
 
         SExprCtx WithResultIsUsedAsAttribute(const CTypeBase* NewRequiredType) const
         {
-            return With(ResultIsUsedAsAttribute).With(EffectSets::Computes).With(NewRequiredType).With(NotInReferenceableContext);
+            return With(ResultIsUsedAsAttribute)
+                .With(EffectSets::Computes)
+                .With(NewRequiredType)
+                .With(NotInReferenceableContext)
+                .With(NotInSetContext);
         }
         
         SExprCtx WithResultIsReturned(const CTypeBase* ReturnType) const
@@ -719,17 +756,27 @@ public:
                 NewReturnContext = ReturnContext;
             }
 
-            return With(ResultIsReturned).With(ReturnType).With(NewReturnContext).With(NotInReferenceableContext);
+            return With(ResultIsReturned)
+                .With(ReturnType)
+                .With(NewReturnContext)
+                .With(NotInReferenceableContext)
+                .With(NotInSetContext);
         }
 
         SExprCtx WithResultIsIterated() const
         {
-            return With(ResultIsIterated).With(nullptr).With(NotInReferenceableContext);
+            return With(ResultIsIterated)
+                .With(nullptr)
+                .With(NotInReferenceableContext)
+                .With(NotInSetContext);
         }
         
         SExprCtx WithResultIsSpawned(const CTypeBase* NewRequiredType) const
         {
-            return With(ResultIsSpawned).With(NewRequiredType).With(NotInReferenceableContext);
+            return With(ResultIsSpawned)
+                .With(NewRequiredType)
+                .With(NotInReferenceableContext)
+                .With(NotInSetContext);
         }
 
         SExprCtx WithOuterIsAssignmentLhs(bool X) const
@@ -806,6 +853,8 @@ public:
         EResultContext ResultContext{ResultIsUsed};
         EReturnContext ReturnContext{ReturnIsDisallowedDueToNoFunction};
         EReferenceableContext ReferenceableContext{NotInReferenceableContext};
+        ESetContext SetContext{NotInSetContext};
+        EUsingContext UsingContext{NotInUsingContext};
         const CTypeBase* RequiredType{nullptr}; // If set the this is the required type
         bool bAllowReservedUnderscoreFunctionIdentifier{false}; // this is temporary while '_' is a reserved identifier for future use
         bool bAllowExternalMacroCallInNonExternalRole{false};
@@ -854,7 +903,6 @@ public:
         Default,
         CalleeAlreadyAnalyzed,
         FirstTupleElementAlreadyAnalyzed,
-        IsInUsingExpression,
         ContextAlreadyAnalyzed,
     };
     ULANG_ENUM_BIT_FLAGS(EAnalysisContext, friend);
@@ -867,7 +915,7 @@ public:
 
     struct SExprArgs
     {
-        SExprArgs() {};
+        SExprArgs() {}
         EArchetypeInstantiationContext ArchetypeInstantiationContext = NotInArchetypeInstantiationContext;
         SMacroCallDefinitionContext* MacroCallDefinitionContext = nullptr;
         EAnalysisContext AnalysisContext = EAnalysisContext::Default;
@@ -4672,11 +4720,11 @@ private:
         }
     }
 
-	void ValidateClassUniqueAttribute(CClass* Class, const TSRef<CExprClassDefinition>& DefinitionAst)
-	{
-		// If the <unique> attribute is present, then it requires at least <allocates>
-		if (Class->IsUnique())
-		{
+    void ValidateClassUniqueAttribute(CClass* Class, const TSRef<CExprClassDefinition>& DefinitionAst)
+    {
+        // If the <unique> attribute is present, then it requires at least <allocates>
+        if (Class->IsUnique())
+        {
             if (_Context._Package->_EffectiveVerseVersion >= Verse::Version::UniqueAttributeRequiresAllocatesEffect)
             {
                 RequireEffects(*DefinitionAst, EffectSets::Allocates, Class->_ConstructorEffects, "<unique> specifier", "the class's declared constructor effects");
@@ -4685,8 +4733,8 @@ private:
             {
                 RequireEffects(*DefinitionAst, EffectSets::Allocates, Class->_ConstructorEffects, "<unique> specifier in a future version of the Verse language", "the class's declared constructor effects", EDiagnostic::WarnSemantic_DeprecatedUniqueWithoutAllocates);
             }
-		}
-	}
+        }
+    }
 
     //-------------------------------------------------------------------------------------------------
     // insert "OnChange" hook for each member variable of anything that
@@ -4948,14 +4996,14 @@ private:
             PredictsServerRegisterObjectFunc->_Signature.GetFunctionType();
 
         // PredictsServerRegisterObject(Self)
-		ClassBlockClause->AppendSubExpr(
-			TSRef<CExprInvocation>::New(
-				CExprInvocation::EBracketingStyle::Parentheses,
-				TSRef<CExprIdentifierFunction>::New(*PredictsServerRegisterObjectFunc, PredictsServerRegisterObjectFuncType),
-				TSRef<CExprSelf>::New(Class)
-			)
-			.Map(&CExpressionBase::SetResultType, &_Program->_anyType)
-			.Map(&CExprInvocation::SetResolvedCalleeType, PredictsServerRegisterObjectFuncType));
+        ClassBlockClause->AppendSubExpr(
+            TSRef<CExprInvocation>::New(
+                CExprInvocation::EBracketingStyle::Parentheses,
+                TSRef<CExprIdentifierFunction>::New(*PredictsServerRegisterObjectFunc, PredictsServerRegisterObjectFuncType),
+                TSRef<CExprSelf>::New(Class)
+            )
+            .Map(&CExpressionBase::SetResultType, &_Program->_anyType)
+            .Map(&CExprInvocation::SetResolvedCalleeType, PredictsServerRegisterObjectFuncType));
 
         ClassAst->PrependMember(ClassBlockClause.AsRef());
         _Program->_PredictsClasses.Insert(Class);
@@ -5295,7 +5343,7 @@ private:
                     }
                 }
 
-				ValidateClassUniqueAttribute(Class, DefinitionAst);
+                ValidateClassUniqueAttribute(Class, DefinitionAst);
 
                 TrySynthesizePropertyChangedInterfaceVarOnChangeHooks(Class, DefinitionAst, ExprCtx);
             });
@@ -5963,11 +6011,8 @@ private:
         if (bControlScope)
         {
             // Specified `using` in a local scope - this generally occurs during the `Deferred_OpenFunctionBodyExpressions` phase
-            SExprArgs ExprArgs = {};
-
-            ExprArgs.AnalysisContext = EAnalysisContext::IsInUsingExpression;
-
-            TSPtr<CExpressionBase> AnalyzedContext = AnalyzeExpressionAst(UsingExpr->_Context, ExprCtx.WithResultIsDotted(), ExprArgs);
+            SExprCtx ContextExprCtx = ExprCtx.With(InUsingContext).WithResultIsDotted();
+            TSPtr<CExpressionBase> AnalyzedContext = AnalyzeExpressionAst(UsingExpr->_Context, ContextExprCtx);
 
             if (AnalyzedContext)
             {
@@ -6134,9 +6179,8 @@ private:
                     // NOTE: (yiliang.siew) If we are in a `using` macro, we pass that information along so that the
                     // semantic analysis requirements can be relaxed for identifiers within those since type definitions
                     // would not have been analyzed yet in that case.
-                    SExprArgs ExprArgs = {};
-                    ExprArgs.AnalysisContext = EAnalysisContext::IsInUsingExpression;
-                    TSPtr<CExpressionBase> AnalyzedContext = AnalyzeExpressionAst(UsingExpr->_Context, ExprCtx.WithResultIsDotted(), ExprArgs);
+                    SExprCtx ContextExprCtx = ExprCtx.With(InUsingContext).WithResultIsDotted();
+                    TSPtr<CExpressionBase> AnalyzedContext = AnalyzeExpressionAst(UsingExpr->_Context, ContextExprCtx);
                     if (AnalyzedContext)
                     {
                         UsingExpr->_Context = AnalyzedContext.AsRef();
@@ -6461,9 +6505,8 @@ private:
             else if (ModuleRefExpr->GetNodeType() == EAstNodeType::Identifier_Unresolved)
             {
                 // Probably just a module reference, so do a generic semantic analysis and see if what comes back is a module
-                SExprArgs ExprArgs;
-                ExprArgs.AnalysisContext = EAnalysisContext::IsInUsingExpression;  // scoped and using are both done early 
-                TSPtr<CExpressionBase> AnalyzedPath = AnalyzeExpressionAst(ModuleRefExpr, ExprCtx.WithResultIsDotted(), ExprArgs);
+                SExprCtx ContextExprCtx = ExprCtx.With(InUsingContext).WithResultIsDotted();
+                TSPtr<CExpressionBase> AnalyzedPath = AnalyzeExpressionAst(ModuleRefExpr, ContextExprCtx);
 
                 if (AnalyzedPath.IsValid())
                 {
@@ -6497,7 +6540,7 @@ private:
 
     }
 
-    void SeparateAccessAttributes(TArray<SAttribute>& OutAccessAttributes, TArray<SAttribute>& OutNameAttributes, const TArray<SAttribute>& Attributes, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs = SExprArgs())
+    void SeparateAccessAttributes(TArray<SAttribute>& OutAccessAttributes, TArray<SAttribute>& OutNameAttributes, const TArray<SAttribute>& Attributes, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs = {})
     {
         for (const SAttribute& Attribute : Attributes)
         {
@@ -9598,11 +9641,66 @@ private:
         }
     }
 
-    //-------------------------------------------------------------------------------------------------
+    TSPtr<CExpressionBase> DecayReference(const TSPtr<CExpressionBase>& Expr)
+    {
+        if (!Expr)
+        {
+            return nullptr;
+        }
+        const CTypeBase* Type = Expr->GetResultType(*_Program);
+        if (!Type)
+        {
+            return nullptr;
+        }
+        if (SemanticTypeUtils::IsUnknownType(Type))
+        {
+            return nullptr;
+        }
+        const CNormalType& NormalType = Type->GetNormalType();
+        const CReferenceType* ReferenceType = NormalType.AsNullable<CReferenceType>();
+        if (!ReferenceType)
+        {
+            return nullptr;
+        }
+        CExpressionBase& OldExpr = *Expr;
+        TSRef<CExpressionBase> DecayedExpr = ReplaceMapping(OldExpr, TSRef<CExprReferenceToValue>::New(Expr));
+        DecayedExpr->SetResultType(ReferenceType->PositiveValueType());
+        return Move(DecayedExpr);
+    }
+
+    TSPtr<CExpressionBase> DecayReference(const TSPtr<CExpressionBase>& Expr, EReferenceableContext ReferenceableContext)
+    {
+        if (ReferenceableContext != NotInReferenceableContext)
+        {
+            return nullptr;
+        }
+        return DecayReference(Expr);
+    }
+
     TSPtr<CExpressionBase> AnalyzeExpressionAst(
         const TSRef<CExpressionBase>& AstNode,
         const SExprCtx& ExprCtx,
-        const SExprArgs& ExprArgs = SExprArgs())
+        const SExprArgs& ExprArgs = {})
+    {
+        if (TSPtr<CExpressionBase> Result = AnalyzeExpressionAstImpl(AstNode, ExprCtx, ExprArgs))
+        {
+            if (TSPtr<CExpressionBase> DecayedResult = DecayReference(Result, ExprCtx.ReferenceableContext))
+            {
+                return DecayedResult;
+            }
+            return Result;
+        }
+        if (TSPtr<CExpressionBase> DecayedAstNode = DecayReference(AstNode, ExprCtx.ReferenceableContext))
+        {
+            return DecayedAstNode;
+        }
+        return nullptr;
+    }
+
+    TSPtr<CExpressionBase> AnalyzeExpressionAstImpl(
+        const TSRef<CExpressionBase>& AstNode,
+        const SExprCtx& ExprCtx,
+        const SExprArgs& ExprArgs = {})
     {
         const EAstNodeType NodeType = AstNode->GetNodeType();
         if (!AstNode->MayHaveAttributes())
@@ -10327,7 +10425,7 @@ private:
         // The only forms supported are when Lhs is a numeric and the Rhs looks like a range.
         if (LhsType->GetNormalType().IsA<CIntType>())
         {
-			FIntOrNegativeInfinity MinConstraint = FIntOrNegativeInfinity::Infinity();
+            FIntOrNegativeInfinity MinConstraint = FIntOrNegativeInfinity::Infinity();
             FIntOrPositiveInfinity MaxConstraint = FIntOrPositiveInfinity::Infinity();
 
             auto UpdateBounds = [&](Vst::BinaryOpCompare::op Comparator, int64_t Bound) -> TSPtr<CExpressionBase>
@@ -10854,7 +10952,7 @@ private:
         CExprIdentifierUnresolved& Identifier,
         bool bIsExtensionField, 
         const SResolvedDefinitionArray& Definitions,
-        TSPtr<CExpressionBase>&& Context, 
+        TSPtr<CExpressionBase> Context, 
         TSPtr<CExpressionBase>&& Qualifier,
         const SExprCtx& ExprCtx,
         const SExprArgs ExprArgs)
@@ -10981,6 +11079,11 @@ private:
                         {
                             ULANG_ERRORF("Unexpected non-function definition");
                         }
+                    }
+
+                    if (TSPtr<CExpressionBase> DecayedContext = DecayReference(Context))
+                    {
+                        Context = Move(DecayedContext);
                     }
 
                     TSRef<CExprIdentifierOverloadedFunction> FunctionIdentifier = TSRef<CExprIdentifierOverloadedFunction>::New(
@@ -11234,12 +11337,43 @@ private:
         CaptureScope->MaybeAddCapture(Definition);
     }
 
+    static bool IsDeeplyMutable(const CClass& Class)
+    {
+        if (!Class.IsStruct())
+        {
+            return false;
+        }
+        if (Class._ConstructorEffects != EffectSets::Computes)
+        {
+            return false;
+        }
+        return true;
+    }
+
+    static bool IsDeeplyMutable(const CNormalType& Type)
+    {
+        if (const CReferenceType* ReferenceType = Type.AsNullable<CReferenceType>())
+        {
+            return IsDeeplyMutable(ReferenceType->PositiveValueType());
+        }
+        if (const CClass* Class = Type.AsNullable<CClass>())
+        {
+            return IsDeeplyMutable(*Class);
+        }
+        return false;
+    }
+
+    static bool IsDeeplyMutable(const CTypeBase* Type)
+    {
+        return IsDeeplyMutable(Type->GetNormalType());
+    }
+
     //-------------------------------------------------------------------------------------------------
     TSPtr<CExpressionBase> ResolveIdentifierToDefinition(
         CExprIdentifierUnresolved& Identifier,
         bool bIsExtensionField,
         const CDefinition* Definition,
-        TSPtr<CExpressionBase>&& Context,
+        TSPtr<CExpressionBase> Context,
         TSPtr<CExpressionBase>&& Qualifier,
         const SExprCtx& ExprCtx,
         const SExprArgs& ExprArgs)
@@ -11366,6 +11500,11 @@ private:
 
             MaybeAddCapture(*Function);
 
+            if (TSPtr<CExpressionBase> DecayedContext = DecayReference(Context))
+            {
+                Context = Move(DecayedContext);
+            }
+
             TSRef<CExprIdentifierFunction> FunctionIdentifier = TSRef<CExprIdentifierFunction>::New(
                 *Function,
                 Move(InstFunction._InstantiatedTypeVariables),
@@ -11478,67 +11617,70 @@ private:
 
             MaybeAddCapture(*DataDefinition);
 
-            auto IdentifierContext = Context;
+            if (Context && !IsDeeplyMutable(Context->GetResultType(*_Program)))
+            {
+                if (TSPtr<CExpressionBase> DecayedContext = DecayReference(Context.AsRef()))
+                {
+                    Context = Move(DecayedContext);
+                }
+            }
+
             TSRef<CExpressionBase> Result = ReplaceMapping(Identifier, TSRef<CExprIdentifierData>::New(
                 *_Program,
                 *DataDefinition,
-                Move(Context),
+                Context,
                 Move(Qualifier)));
-
-            const bool bIsPredictsAccess =
-                WITH_VERSE_BPVM
-                && _Context._Function
-                && DataDefinition->GetPrototypeDefinition()->CanBeAccessedFromPredicts()
-                && SemanticTypeUtils::EnclosingClassOfDataDefinition(DataDefinition->GetPrototypeDefinition());
 
             if (DataDefinition->IsVar())
             {
                 TSRef<CExpressionBase> IdentifierData = Result;
                 Result = ReplaceMapping(*IdentifierData, TSRef<CExprPointerToReference>::New(Move(Result)));
-                if (ExprCtx.ReferenceableContext == NotInReferenceableContext
-                    || !DataDefinition->IsVarWritableFrom(*_Context._Scope))
+
+                if (ExprCtx.SetContext == InSetContext && !DataDefinition->IsVarWritableFrom(*_Context._Scope))
                 {
-					TSRef<CExpressionBase> PointerToReference = Result;
-
-					{
-						SEffectSet RequiredEffects = EffectSets::Reads;
-						if (DataDefinition->HasPredictsAttribute() || IsLocalVar(*DataDefinition))
-						{
-							RequiredEffects &= ~EffectSets::Dictates;
-						}
-						RequireEffects(*IdentifierData, RequiredEffects, ExprCtx.AllowedEffects, "mutable data read");
-					}
-
-					Result = ReplaceMapping(*PointerToReference, TSRef<CExprReferenceToValue>::New(Move(Result)));
-
-					EnqueueDeferredTask(Deferred_Type, [this, DataDefinition, Result, PointerToReference]
-					{
-						if (DataDefinition->GetType())
-						{
-							const CNormalType& DataType = DataDefinition->GetType()->GetNormalType();
-							const CPointerType& DataPointerType = DataType.AsChecked<CPointerType>();
-							Result->SetResultType(DataPointerType.PositiveValueType());
-						}
-						else
-						{
-							AppendGlitch(*PointerToReference,
-										 EDiagnostic::ErrSemantic_Unimplemented,
-										 "Can't access a data definition's value from a preceding expression.");
-							Result->SetResultType(_Program->GetDefaultUnknownType());
-						}
-					});
+                    TSRef<CExpressionBase> PointerToReference = Result;
+                    Result = ReplaceMapping(*PointerToReference, TSRef<CExprReferenceToValue>::New(Move(Result)));
+                    EnqueueDeferredTask(Deferred_Type, [this, DataDefinition, Result, PointerToReference]
+                    {
+                        if (DataDefinition->GetType())
+                        {
+                            const CNormalType& DataType = DataDefinition->GetType()->GetNormalType();
+                            const CPointerType& DataPointerType = DataType.AsChecked<CPointerType>();
+                            Result->SetResultType(DataPointerType.PositiveValueType());
+                        }
+                        else
+                        {
+                            Result->SetResultType(_Program->GetDefaultUnknownType());
+                        }
+                    });
                 }
-                else if (ExprCtx.ReferenceableContext == InReferenceableContext && bIsPredictsAccess)
-                {
-					{
-						SEffectSet RequiredEffects = EffectSets::Reads & ~EffectSets::Dictates;
-						RequireEffects(*IdentifierData, RequiredEffects, ExprCtx.AllowedEffects, "mutable data read");
-					}
 
-                    Result = ReplaceMapping(*Result,
-                                            SynthesizePredictsVarAccess(EPredictsVarAccess::Write,
-                                                                        IdentifierContext,
-                                                                        DataDefinition));
+                if (ExprCtx.SetContext == NotInSetContext)
+                {
+                    SEffectSet RequiredEffects = EffectSets::Reads;
+                    if (DataDefinition->HasPredictsAttribute() || IsLocalVar(*DataDefinition))
+                    {
+                        RequiredEffects &= ~EffectSets::Dictates;
+                    }
+                    RequireEffects(*IdentifierData, RequiredEffects, ExprCtx.AllowedEffects, "mutable data read");
+                }
+
+                const bool bIsPredictsAccess =
+                    WITH_VERSE_BPVM
+                    && _Context._Function
+                    && DataDefinition->GetPrototypeDefinition()->CanBeAccessedFromPredicts()
+                    && SemanticTypeUtils::EnclosingClassOfDataDefinition(DataDefinition->GetPrototypeDefinition());
+
+                if (ExprCtx.SetContext == InSetContext && bIsPredictsAccess)
+                {
+                    SEffectSet RequiredEffects = EffectSets::Reads & ~EffectSets::Dictates;
+                    RequireEffects(*IdentifierData, RequiredEffects, ExprCtx.AllowedEffects, "mutable data read");
+                    Result = ReplaceMapping(
+                        *Result,
+                        SynthesizePredictsVarAccess(
+                            EPredictsVarAccess::Write,
+                            Context,
+                            DataDefinition));
                 }
 
                 if (DataDefinition->_EnclosingScope.GetLogicalScope().GetKind() == CScope::EKind::Module
@@ -11722,7 +11864,7 @@ private:
         }
 
         return true;
-    }	
+    }
 
     static CUTF8String ConvertFullVersePathToRelativeDotSyntax(const CUTF8StringView& FullVersePath, const CUTF8StringView& BaseVersePath)
     {
@@ -11864,7 +12006,10 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<CExpressionBase> AnalyzeIdentifier(CExprIdentifierUnresolved& Identifier, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
+    TSPtr<CExpressionBase> AnalyzeIdentifier(
+        CExprIdentifierUnresolved& Identifier,
+        const SExprCtx& ExprCtx,
+        const SExprArgs& ExprArgs)
     {
         // The desugarer creates identifiers for infix operator calls that don't have an associated VST node,
         // so we have to use FindMappedVstNode instead of GetMappedVstNode to find an appropriate error context.
@@ -11900,7 +12045,7 @@ private:
         // If a `(super:)`/`(local:)` qualifier is present, then the qualifier is already consumed
         if (!bIsExplicitlySuperQualified && Identifier.Qualifier())
         {
-            Qualifier = AnalyzeQualifier(Identifier.Qualifier(), Identifier, ExprCtx, ExprArgs);
+            Qualifier = AnalyzeQualifier(Identifier.Qualifier(), Identifier, ExprCtx);
             if (Qualifier.IsUnspecified())
             {
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
@@ -11945,7 +12090,12 @@ private:
             TSPtr<CExpressionBase> Context = Identifier.TakeContext();
             if (ExprArgs.AnalysisContext != EAnalysisContext::ContextAlreadyAnalyzed)
             {
-                if (TSPtr<CExpressionBase> NewContext = AnalyzeExpressionAst(Context.AsRef(), ExprCtx.WithResultIsDotted(), ExprArgs))
+#if WITH_VERSE_VM
+                SExprCtx ContextExprCtx = ExprCtx.WithResultIsDotted().With(InReferenceableContext);
+#else
+                SExprCtx ContextExprCtx = ExprCtx.WithResultIsDotted();
+#endif
+                if (TSPtr<CExpressionBase> NewContext = AnalyzeExpressionAst(Context.AsRef(), ContextExprCtx))
                 {
                     Context = Move(NewContext);
                 }
@@ -11995,6 +12145,10 @@ private:
                         NegativeArrayType = &_Program->GetOrCreateReferenceType(PositiveArrayType, NegativeArrayType);
                     }
                     AssertConstrain(ContextResultType, NegativeArrayType);
+                    if (TSPtr<CExpressionBase> DecayedContext = DecayReference(Context))
+                    {
+                        Context = Move(DecayedContext);
+                    }
                     // HACK: make the postfix dot operators work for arrays and maps without exposing too much postfix dot operator power to abuse.
                     CSymbol PostfixOperatorName = VerifyAddSymbol(Identifier, CUTF8String("operator'array.%s'", Identifier._Symbol.AsCString()));
                     Definitions = _Program->_VerseModule->ResolveDefinition(PostfixOperatorName);
@@ -12013,6 +12167,10 @@ private:
                         NegativeMapType = &_Program->GetOrCreateReferenceType(PositiveMapType, NegativeMapType);
                     }
                     AssertConstrain(ContextResultType, NegativeMapType);
+                    if (TSPtr<CExpressionBase> DecayedContext = DecayReference(Context))
+                    {
+                        Context = Move(DecayedContext);
+                    }
                     // HACK: make the postfix dot operators work for arrays and maps without exposing too much postfix dot operator power to abuse.
                     CSymbol PostfixOperatorName = VerifyAddSymbol(Identifier, CUTF8String("operator'map.%s'", Identifier._Symbol.AsCString()));
                     Definitions = _Program->_VerseModule->ResolveDefinition(PostfixOperatorName);
@@ -12974,16 +13132,6 @@ private:
 
         const CReferenceType& ReferenceType = _Program->GetOrCreateReferenceType(NegativeValueType, PositiveValueType);
         PointerToReference->SetResultType(&ReferenceType);
-        
-        if (ExprCtx.ReferenceableContext != InReferenceableContext)
-        {
-            // convert from ref to value
-            RequireEffects(*PointerToReference, EffectSets::Reads, ExprCtx.AllowedEffects, "pointer read");
-
-            TSRef<CExprReferenceToValue> ReferenceToValue = TSRef<CExprReferenceToValue>::New(PointerToReference);
-            ReferenceToValue->SetResultType(ReferenceType.PositiveValueType());
-            return ReplaceMapping(*PointerToReference, ReferenceToValue);
-        }
 
         return nullptr;
     }
@@ -13047,7 +13195,8 @@ private:
             }
             ExprCtx = ExprCtx.WithOuterIsAssignmentLhs(false);
         }
-        if (auto NewOperand = AnalyzeExpressionAst(Set->Operand().AsRef(), ExprCtx.With(InReferenceableContext)))
+        SExprCtx SetExprCtx = ExprCtx.With(InReferenceableContext).With(InSetContext);
+        if (auto NewOperand = AnalyzeExpressionAst(Set->Operand().AsRef(), SetExprCtx))
         {
             Set->SetOperand(Move(NewOperand));
         }
@@ -13464,7 +13613,6 @@ private:
             TupleElemExpr->_ElemIdxExpr = NewSubExpr;
         }
 
-
         if ((TupleElemExpr->_ElemIdxExpr->GetNodeType() != EAstNodeType::Literal_Number) || (static_cast<CExprNumber&>(*TupleElemExpr->_ElemIdxExpr).IsFloat()))
         {
             AppendGlitch(
@@ -13482,8 +13630,8 @@ private:
 
         const CTypeBase* TupleExprType = TupleElemExpr->_TupleExpr->GetResultType(*_Program);
 
-		// _TupleExpr comes into this function as the invocation callee, already analyzed. if it's
-		// a reference type, insert an ReferenceToValue conversion node
+        // _TupleExpr comes into this function as the invocation callee, already analyzed. if it's
+        // a reference type, insert an ReferenceToValue conversion node
         if(const CReferenceType* TupleReferenceType = TupleExprType->GetNormalType().AsNullable<CReferenceType>())
         {
             TupleExprType = TupleReferenceType->PositiveValueType();
@@ -13545,6 +13693,10 @@ private:
     {
         if (TSPtr<CExpressionBase> Context = GetContextOfCallee(Invocation.GetCallee().Get()))
         {
+            if (TSPtr<CExpressionBase> DecayedContext = DecayReference(Context.AsRef()))
+            {
+                Context = DecayedContext;
+            }
             return CreateExtensionArguments(Invocation, Context);
         }
         return nullptr;
@@ -13619,6 +13771,15 @@ private:
         // Analyze the invocation's callee subexpression.
         if (ExprArgs.AnalysisContext != EAnalysisContext::CalleeAlreadyAnalyzed)
         {
+            SExprCtx CalleeCtx = ExprCtx;
+            if (ExprCtx.ResultContext != ResultIsUsedAsAttribute)
+            {
+#if WITH_VERSE_VM
+                CalleeCtx = CalleeCtx.WithResultIsCalled().With(InReferenceableContext);
+#else
+                CalleeCtx = CalleeCtx.WithResultIsCalled();
+#endif
+            }
             SExprArgs CalleeArgs;
             CalleeArgs.ArchetypeInstantiationContext = ExprArgs.ArchetypeInstantiationContext == ArchetypeInstantiationArgument ?
                 ConstructorInvocationCallee :
@@ -13630,7 +13791,7 @@ private:
             }
             if (TSPtr<CExpressionBase> NewCallee = AnalyzeExpressionAst(
                 Invocation->GetCallee().AsRef(),
-                ExprCtx.ResultContext == ResultIsUsedAsAttribute ? ExprCtx : ExprCtx.WithResultIsCalled(),
+                CalleeCtx,
                 CalleeArgs))
             {
                 Invocation->SetCallee(Move(NewCallee));
@@ -13649,13 +13810,13 @@ private:
         }
 
         // Handle accessing a tuple element with Tuple(<int literal>).
-        const CNormalType& CalleeNormalType = CalleeType->GetNormalType();
-        if (const CTupleType* CalleeTupleType = CalleeNormalType.AsNullable<CTupleType>())
+        const CTypeBase* DecayedCalleeType = SemanticTypeUtils::DecayReference(*CalleeType);
+        if (const CTupleType* CalleeTupleType = DecayedCalleeType->GetNormalType().AsNullable<CTupleType>())
         {
             const CTupleType& TupleType = _Program->GetOrCreateTupleType(CTupleType::ElementArray(
                 CalleeTupleType->Num(),
                 &_Program->_anyType));
-            if (!Constrain(CalleeType, &TupleType))
+            if (!Constrain(DecayedCalleeType, &TupleType))
             {
                 AppendGlitch(
                     *Invocation->GetCallee(),
@@ -13685,7 +13846,7 @@ private:
         // Transform non-function callee from <expr>[<args>] to operator'()'[<expr>, (args)]
         if (Invocation->GetCallee()->GetNodeType() != EAstNodeType::Identifier_OverloadedFunction
             && !SemanticTypeUtils::IsUnknownType(CalleeType)
-            && !CalleeType->GetNormalType().IsA<CFunctionType>())
+            && !DecayedCalleeType->GetNormalType().IsA<CFunctionType>())
         {
             TSPtr<CExpressionBase> Callee = Invocation->TakeCallee();
             TSPtr<CExpressionBase> Argument = Invocation->TakeArgument();
@@ -13700,6 +13861,11 @@ private:
                 Invocation->SetCallee(Move(NewCallee));
             }
             CalleeType = Invocation->GetCallee()->GetResultType(*_Program);
+        }
+        else if (TSPtr<CExpressionBase> DecayedCallee = DecayReference(Invocation->GetCallee().AsRef()))
+        {
+            CalleeType = DecayedCallee->GetResultType(*_Program);
+            Invocation->SetCallee(Move(DecayedCallee));
         }
 
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -16206,7 +16372,7 @@ private:
         const CTypeBase* RangeResultType = &_Program->_voidType;
         {
             SExprCtx RangeCtx = ExprCtx
-                .With(ExprCtx.AllowedEffects & (EffectSets::Transacts | EffectSets::NoRollback | EffectSets::Dictates))
+                .With(ExprCtx.AllowedEffects & ~EffectSets::NoRollback)
                 .WithResultIsSpawned(nullptr);
             TSRef<CControlScope> RangeControlScope = _Context._Scope->CreateNestedControlScope();
             TGuardValue<CScope*> RangeCurrentScopeGuard(_Context._Scope, RangeControlScope.Get());
@@ -16894,13 +17060,13 @@ private:
         }
     }
 
-    SQualifier AnalyzeQualifier(TSPtr<CExpressionBase> Qualifier, CExpressionBase& ExpressionForGlitch, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs = SExprArgs())
+    SQualifier AnalyzeQualifier(TSPtr<CExpressionBase> Qualifier, CExpressionBase& ExpressionForGlitch, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs = {})
     {
         if (Qualifier)
         {
             // We cannot analyze qualified identifiers before we've completed analysis of type definitions since we cannot determine if the type being referred to exists.
             // If we are in a `using` macro, the type definitions would not have been analyzed yet at this point, so we relax this requirement.
-            if (_CurrentTaskPhase < Deferred_Type && ExprArgs.AnalysisContext != EAnalysisContext::IsInUsingExpression)
+            if (_CurrentTaskPhase < Deferred_Type && ExprCtx.UsingContext != EUsingContext::InUsingContext)
             {
                 AppendGlitch(ExpressionForGlitch, EDiagnostic::ErrSemantic_InvalidQualifier, "A qualified identifier was unable to be resolved.");
                 return SQualifier::Unknown();
@@ -18833,7 +18999,7 @@ private:
         }
 
         return &IdentifierFunc->_Function == _Program->_PredictsGetDataRef;
-	}
+    }
     
     //-------------------------------------------------------------------------------------------
     struct SCustomAccessorClassVarLhs
@@ -19089,7 +19255,7 @@ private:
             AnalyzeInPlace(
                 Assignment->Lhs(),
                 &CSemanticAnalyzerImpl::AnalyzeExpressionAst,
-                ExprCtx.WithOuterIsAssignmentLhs(true),
+                ExprCtx.WithOuterIsAssignmentLhs(true).With(InReferenceableContext),
                 SExprArgs{}));
 
         if (TSPtr<CExpressionBase> Replacement = TryAnalyzePropertyInterfaceVarAssignment(Assignment, ExprCtx))

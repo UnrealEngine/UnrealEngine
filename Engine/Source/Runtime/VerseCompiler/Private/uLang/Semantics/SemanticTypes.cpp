@@ -5040,4 +5040,22 @@ CClassDefinition* SemanticTypeUtils::EnclosingClassOfDataDefinition(const CDataD
     return nullptr;
 }
 
+const CTypeBase* SemanticTypeUtils::DecayReference(const CTypeBase* Type)
+{
+    if (!Type)
+    {
+        return nullptr;
+    }
+    return DecayReference(*Type);
+}
+
+const CTypeBase* SemanticTypeUtils::DecayReference(const CTypeBase& Type)
+{
+    const CReferenceType* ReferenceType = Type.GetNormalType().AsNullable<CReferenceType>();
+    if (!ReferenceType)
+    {
+        return &Type;
+    }
+    return ReferenceType->PositiveValueType();
+}
 } // namespace uLang

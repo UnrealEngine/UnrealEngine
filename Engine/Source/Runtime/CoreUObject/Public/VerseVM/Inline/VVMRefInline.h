@@ -4,10 +4,10 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMTask.h"
 #include "VerseVM/VVMTransaction.h"
-#include "VerseVM/VVMVar.h"
 
 namespace Verse
 {
@@ -24,7 +24,7 @@ inline void VRestValue::SetTrailed(FAllocationContext Context, VValue NewValue)
 }
 
 template <typename UnaryFunction>
-inline bool VVarRareData::AnyAwaitTask(UnaryFunction F) const
+inline bool VRefRareData::AnyAwaitTask(UnaryFunction F) const
 {
 	for (auto I = AwaitTasks.CreateConstIterator(); I; ++I)
 	{
@@ -40,7 +40,7 @@ inline bool VVarRareData::AnyAwaitTask(UnaryFunction F) const
 	return false;
 }
 
-inline void VVar::Set(FAllocationContext Context, VValue NewValue)
+inline void VRef::Set(FAllocationContext Context, VValue NewValue)
 {
 	return Value.SetTransactionally(Context, NewValue);
 }

@@ -17,7 +17,7 @@ struct VNativeStruct;
 /*
   This is a wrapper around a native object for us to know what fields have been initialized or not in the object. Why?
   - For pure-Verse objects, we rely on our emergent type to track field initialization and can directly store placeholders for uninitialized fields.
-  - Native objects don't have an emergent type and since the data lives in the `UObject` itself we can't directly store placeholders for unintialized fields.
+  - Native objects don't have an emergent type and since the data lives in the `UObject` itself we can't directly store placeholders for uninitialized fields.
 
   To handle this, we wrap native objects in a `VNativeConstructorWrapper` object uses its emergent types bitmap of the fields
   created and placeholders for self/fields used before they are created. When we are done with archetype construction,

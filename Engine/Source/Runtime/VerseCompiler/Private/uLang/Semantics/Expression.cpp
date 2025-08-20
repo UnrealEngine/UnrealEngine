@@ -315,7 +315,7 @@ CInterface const* CExprInterfaceType::GetInterface(const CSemanticProgram& Progr
 //=======================================================================================
 
 //---------------------------------------------------------------------------------------
-CExprIdentifierData::CExprIdentifierData(const CSemanticProgram& Program, const CDataDefinition& DataDefinition, TSPtr<CExpressionBase>&& Context, TSPtr<CExpressionBase>&& Qualifier )
+CExprIdentifierData::CExprIdentifierData(const CSemanticProgram& Program, const CDataDefinition& DataDefinition, TSPtr<CExpressionBase> Context, TSPtr<CExpressionBase>&& Qualifier )
     : CExprIdentifierBase(Move(Context), Move(Qualifier))
     , _DataDefinition(DataDefinition)
 {
@@ -330,26 +330,18 @@ const CTypeBase* CExprIdentifierData::GetResultType(const CSemanticProgram& Prog
     // wrapped in a reference if it has a context and the 
     // context is a reference type
 
-    if (Context())
+    if (!Context())
     {
-        const CTypeBase* ContextType = Context()->GetResultType(Program);
-        if (const CReferenceType* ReferenceType = ContextType->GetNormalType().AsNullable<CReferenceType>())
-        {
-            // Only allow forming a reference to a data member of a pure struct.
-            const CTypeBase* ReferenceValueType = ReferenceType->PositiveValueType();
-            if (const CClass* Class = ReferenceValueType->GetNormalType().AsNullable<CClass>())
-            {
-                if(Class->IsStruct() && Class->_ConstructorEffects == EffectSets::Computes)
-                {
-                    return &const_cast<CSemanticProgram&>(Program).GetOrCreateReferenceType(
-                        _DataDefinition._NegativeType,
-                        DataDefinitionPositiveValueType);
-                }
-            }
-        }
+        return DataDefinitionPositiveValueType;
     }
-
-    return DataDefinitionPositiveValueType;
+    const CTypeBase* ContextType = Context()->GetResultType(Program);
+    if (!ContextType->GetNormalType().IsA<CReferenceType>())
+    {
+        return DataDefinitionPositiveValueType;
+    }
+    return &const_cast<CSemanticProgram&>(Program).GetOrCreateReferenceType(
+        _DataDefinition._NegativeType,
+        DataDefinitionPositiveValueType);
 }
 
 
@@ -942,7 +934,7 @@ bool CExprNewPointer::operator==(const CExpressionBase& Other) const
 //=======================================================================================
 
 //---------------------------------------------------------------------------------------
-CExprReferenceToValue::CExprReferenceToValue(TSPtr<CExpressionBase>&& Operand)
+CExprReferenceToValue::CExprReferenceToValue(TSPtr<CExpressionBase> Operand)
     : CExprUnaryOp(Move(Operand))
 {}
 

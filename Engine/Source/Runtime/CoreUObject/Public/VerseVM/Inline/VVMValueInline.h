@@ -205,7 +205,7 @@ inline VValue VValue::Melt(FAllocationContext Context, VValue Value)
 	return Value;
 }
 
-inline FOpResult VValue::Freeze(FAllocationContext Context, VValue Value)
+inline FOpResult VValue::Freeze(FAllocationContext Context, VValue Value, VTask* Task, FOp* AwaitPC)
 {
 	if (Value.IsPlaceholder())
 	{
@@ -213,7 +213,7 @@ inline FOpResult VValue::Freeze(FAllocationContext Context, VValue Value)
 	}
 	else if (Value.IsCell() && Value.AsCell().IsDeeplyMutable())
 	{
-		return Value.AsCell().Freeze(Context);
+		return Value.AsCell().Freeze(Context, Task, AwaitPC);
 	}
 	V_RETURN(Value);
 }

@@ -20,9 +20,11 @@ struct FAbstractVisitor;
 struct FAllocationContext;
 struct FDebuggerVisitor;
 struct FMarkStackVisitor;
+struct FOp;
 struct FRunningContext;
 struct FStructuredArchiveVisitor;
 struct VCell;
+struct VTask;
 struct VValue;
 
 // MSVC and clang-cl have a non-portable __super that can be used to validate the user's super-class declaration.
@@ -95,8 +97,8 @@ public:                                                                         
 		[](::Verse::FAllocationContext Context, ::Verse::VCell* This) -> ::Verse::VValue {                                                                                                       \
 			return This->StaticCast<CellType>().MeltImpl(Context);                                                                                                                               \
 		},                                                                                                                                                                                       \
-		[](::Verse::FAllocationContext Context, ::Verse::VCell* This) -> ::Verse::FOpResult {                                                                                                    \
-			return This->StaticCast<CellType>().FreezeImpl(Context);                                                                                                                             \
+		[](::Verse::FAllocationContext Context, ::Verse::VCell* This, ::Verse::VTask* Task, ::Verse::FOp* AwaitPC) -> ::Verse::FOpResult {                                                       \
+			return This->StaticCast<CellType>().FreezeImpl(Context, Task, AwaitPC);                                                                                                              \
 		},                                                                                                                                                                                       \
 		[](::Verse::FAllocationContext Context, ::Verse::VCell* This, ::Verse::VValue InputValue) -> bool {                                                                                      \
 			return This->StaticCast<CellType>().SubsumesImpl(Context, InputValue);                                                                                                               \
@@ -167,7 +169,7 @@ struct VCppClassInfo
 	ECompares (*Equal)(FAllocationContext Context, VCell* This, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 	uint32 (*GetTypeHash)(VCell* This);
 	VValue (*Melt)(FAllocationContext Context, VCell* This);
-	FOpResult (*Freeze)(FAllocationContext Context, VCell* This);
+	FOpResult (*Freeze)(FAllocationContext Context, VCell* This, VTask*, FOp* AwaitPC);
 	bool (*Subsumes)(FAllocationContext Context, VCell* This, VValue);
 	void (*VisitMembers)(FAllocationContext Context, VCell* This, FDebuggerVisitor& Visitor);
 	void (*AppendToString)(VCell* This, FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);

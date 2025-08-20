@@ -13,14 +13,14 @@ namespace Verse
 enum class EValueStringFormat;
 struct VTask;
 
-struct VVarRareData : VCell
+struct VRefRareData : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> EmergentType;
 
-	static VVarRareData& New(FAllocationContext Context)
+	static VRefRareData& New(FAllocationContext Context)
 	{
-		return *new (Context.Allocate(FHeap::DestructorSpace, sizeof(VVarRareData))) VVarRareData{Context};
+		return *new (Context.Allocate(FHeap::DestructorSpace, sizeof(VRefRareData))) VRefRareData{Context};
 	}
 
 	VTask* GetLiveTask() const;
@@ -38,21 +38,21 @@ struct VVarRareData : VCell
 	}
 
 private:
-	explicit VVarRareData(FAllocationContext Context)
+	explicit VRefRareData(FAllocationContext Context)
 		: VCell{Context, &EmergentType.Get(Context)}
 	{
 		FHeap::ReportAllocatedNativeBytes(GetAllocatedSize());
 	}
 
-	VVarRareData(const VVarRareData&) = delete;
+	VRefRareData(const VRefRareData&) = delete;
 
-	VVarRareData(VVarRareData&&) = delete;
+	VRefRareData(VRefRareData&&) = delete;
 
-	VVarRareData& operator=(const VVarRareData&) = delete;
+	VRefRareData& operator=(const VRefRareData&) = delete;
 
-	VVarRareData& operator=(VVarRareData&&) = delete;
+	VRefRareData& operator=(VRefRareData&&) = delete;
 
-	~VVarRareData()
+	~VRefRareData()
 	{
 		FHeap::ReportDeallocatedNativeBytes(GetAllocatedSize());
 	}
@@ -63,14 +63,14 @@ private:
 	TMap<TWriteBarrier<VTask>, const FOp*> AwaitTasks;
 };
 
-struct VVar : VHeapValue
+struct VRef : VHeapValue
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	static VVar& New(FAllocationContext Context)
+	static VRef& New(FAllocationContext Context)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VVar))) VVar(Context);
+		return *new (Context.AllocateFastCell(sizeof(VRef))) VRef(Context);
 	}
 
 	VValue Get(FAllocationContext Context)
@@ -86,7 +86,7 @@ struct VVar : VHeapValue
 	}
 
 	void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
-	static void SerializeLayout(FAllocationContext Context, VVar*& This, FStructuredArchiveVisitor& Visitor);
+	static void SerializeLayout(FAllocationContext Context, VRef*& This, FStructuredArchiveVisitor& Visitor);
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 	VTask* GetLiveTask() const;
@@ -105,9 +105,9 @@ struct VVar : VHeapValue
 
 private:
 	VRestValue Value;
-	TWriteBarrier<VVarRareData> RareData;
+	TWriteBarrier<VRefRareData> RareData;
 
-	explicit VVar(FAllocationContext Context)
+	explicit VRef(FAllocationContext Context)
 		: VHeapValue{Context, &GlobalTrivialEmergentType.Get(Context)}
 		// TODO: Figure out what split depth meets here.
 		, Value{0}
@@ -115,5 +115,30 @@ private:
 	}
 };
 
+template <typename SetType>
+VValue UnwrapTransparentRef(
+	FAllocationContext Context,
+	VValue Value,
+	VTask* Task,
+	FOp* AwaitPC,
+	SetType Set)
+{
+	if (VRef* TransparentRef = Value.ExtractTransparentRef())
+	{
+		if (AwaitPC)
+		{
+			TransparentRef->AddAwaitTask(Context, *Task, *AwaitPC);
+		}
+		return TransparentRef->Get(Context);
+	}
+	if (AwaitPC)
+	{
+		VRef& NewRef = VRef::New(Context);
+		NewRef.SetNonTransactionally(Context, Value);
+		NewRef.AddAwaitTask(Context, *Task, *AwaitPC);
+		Set(VValue::TransparentRef(NewRef));
+	}
+	return Value;
+}
 } // namespace Verse
 #endif // WITH_VERSE_VM

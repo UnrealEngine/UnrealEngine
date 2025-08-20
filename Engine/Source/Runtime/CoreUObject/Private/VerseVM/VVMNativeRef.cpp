@@ -11,8 +11,8 @@
 #include "VerseVM/Inline/VVMEnumerationInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMObjectInline.h"
+#include "VerseVM/Inline/VVMRefInline.h"
 #include "VerseVM/Inline/VVMShapeInline.h"
-#include "VerseVM/Inline/VVMVarInline.h"
 #include "VerseVM/VBPVMDynamicProperty.h"
 #include "VerseVM/VBPVMRuntimeType.h"
 #include "VerseVM/VVMNativeConverter.h"
@@ -542,7 +542,7 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 
 #undef OP_RESULT_HELPER
 
-FOpResult VNativeRef::FreezeImpl(FAllocationContext Context)
+FOpResult VNativeRef::FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC)
 {
 	return Get(Context);
 }

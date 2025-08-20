@@ -33,9 +33,10 @@ protected:
 	ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 	uint32 GetTypeHashImpl();
 	VValue MeltImpl(FAllocationContext Context);
-	FOpResult FreezeImpl(FAllocationContext Context);
+	FOpResult FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC);
 	static void SerializeLayout(FAllocationContext Context, VValueObject*& This, FStructuredArchiveVisitor& Visitor);
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 };
 } // namespace Verse
+
 #endif // WITH_VERSE_VM

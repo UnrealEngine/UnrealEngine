@@ -78,9 +78,18 @@ struct VRestValue
 	}
 
 	VValue Get(FAllocationContext Context);
+
+	VValue GetRaw()
+	{
+		return Value.Get();
+	}
+
 	COREUOBJECT_API VValue GetSlow(FAllocationContext Context);
+
 	VValue GetTransactionally(FAllocationContext Context);
+
 	COREUOBJECT_API VValue GetSlowTransactionally(FAllocationContext Context);
+
 	bool IsUninitialized() const
 	{
 		return Value.Get().IsUninitialized();

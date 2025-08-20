@@ -20,7 +20,7 @@ namespace uLang
     v(dictates)     \
     v(no_rollback)
 
-enum class EEffect
+enum class EEffect : uint8_t
 {
 #define VISIT_EFFECT(Name) Name,
     VERSE_ENUM_EFFECTS(VISIT_EFFECT)

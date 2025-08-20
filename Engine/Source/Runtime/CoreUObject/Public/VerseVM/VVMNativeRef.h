@@ -53,7 +53,7 @@ struct VNativeRef : VCell
 		return *new (Context.AllocateFastCell(sizeof(VNativeRef))) VNativeRef(Context, *Base, Property);
 	}
 
-	COREUOBJECT_API FOpResult FreezeImpl(FAllocationContext Context);
+	COREUOBJECT_API FOpResult FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC);
 
 private:
 	VNativeRef(FAllocationContext Context, VValue InBase, FProperty* InProperty)

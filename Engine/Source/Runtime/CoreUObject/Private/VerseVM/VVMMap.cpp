@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+
 #include "VerseVM/VVMMap.h"
 #include "Async/ExternalMutex.h"
 #include "Async/UniqueLock.h"
@@ -12,6 +13,7 @@
 #include "VerseVM/Inline/VVMWriteBarrierInline.h"
 #include "VerseVM/VVMDebuggerVisitor.h"
 #include "VerseVM/VVMOpResult.h"
+#include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMTransaction.h"
 #include "VerseVM/VVMValuePrinting.h"
@@ -289,46 +291,67 @@ TPair<uint32, bool> VMapBase::AddWithoutLocking(FAllocationContext Context, uint
 	return {Slot, bReplacedExistingEntry};
 }
 
-template <typename MapType, typename TranslationFunc>
-VValue VMapBase::FreezeMeltImpl(FAllocationContext Context, TranslationFunc&& Func)
+template <typename FunctionType>
+void VMapBase::ForEachImpl(FunctionType F)
 {
-	VMapBase& MapCopy = VMapBase::New<MapType>(Context, Num());
-
 	PairType* PairTable = GetPairTable();
 	SequenceType* SequenceTable = GetSequenceTable();
-	for (uint32 I = 0; I < NumElements; ++I)
+	for (uint32 I = 0, Last = NumElements; I != Last; ++I)
 	{
-		PairType* Pair = PairTable + SequenceTable[I];
-		VValue Key = Pair->Key.Get();
-		VValue Val = Func(Context, Pair->Value.Get().Follow());
-		if (Val.IsPlaceholder())
-		{
-			return Val;
-		}
-		MapCopy.AddWithoutLocking(Context, GetTypeHash(Key), Key, Val);
+		F(PairTable[SequenceTable[I]]);
 	}
-	return MapCopy;
+}
+
+template <typename FunctionType>
+void VMapBase::ForEach(FunctionType F)
+{
+	ForEachImpl([&](PairType& Pair) {
+		F(Pair.Key.Get(), Pair.Value.Get());
+	});
+}
+
+template <typename MapType, typename FunctionType>
+MapType& VMapBase::TraverseImpl(FAllocationContext Context, FunctionType F)
+{
+	MapType& Result = VMapBase::New<MapType>(Context, Num());
+	ForEachImpl([&](PairType& Pair) {
+		VValue Key = Pair.Key.Get();
+		Result.AddWithoutLocking(Context, GetTypeHash(Key), Key, F(Pair));
+	});
+	return Result;
+}
+
+template <typename MapType, typename FunctionType>
+MapType& VMapBase::Traverse(FAllocationContext Context, FunctionType F)
+{
+	return TraverseImpl<MapType>(Context, [&](PairType& Pair) {
+		return F(Pair.Key.Get(), Pair.Value.Get());
+	});
 }
 
 VValue VMapBase::MeltImpl(FAllocationContext Context)
 {
-	return FreezeMeltImpl<VMutableMap>(
-		Context,
-		[](FAllocationContext Context, VValue Value) {
-			return VValue::Melt(Context, Value);
-		});
+	return Traverse<VMutableMap>(Context, [&](VValue Key, VValue Value) {
+		return VValue::Melt(Context, Value.Follow());
+	});
 }
 
-FOpResult VMutableMap::FreezeImpl(FAllocationContext Context)
+FOpResult VMutableMap::FreezeImpl(FAllocationContext Context, VTask* Task, FOp* AwaitPC)
 {
-	VValue MapCopy = FreezeMeltImpl<VMap>(
-		Context,
-		[](FAllocationContext Context, VValue Value) {
-			FOpResult Result = VValue::Freeze(Context, Value);
-			V_DIE_UNLESS(Result.IsReturn()); // Map values should always be valid.
-			return Result.Value;
-		});
-	V_RETURN(MapCopy);
+	VValue Result = TraverseImpl<VMap>(Context, [&](PairType& Pair) {
+		VValue Key = Pair.Key.Get();
+		VValue Value = Pair.Value.Get();
+		VValue UnwrappedValue = UnwrapTransparentRef(
+			Context,
+			Value,
+			Task,
+			AwaitPC,
+			[&](VValue Value) { Pair.Value.Set(Context, Value); });
+		FOpResult FrozenValue = VValue::Freeze(Context, UnwrappedValue, Task, AwaitPC);
+		V_DIE_UNLESS(FrozenValue.IsReturn());
+		return FrozenValue.Value;
+	});
+	V_RETURN(Result);
 }
 
 DEFINE_DERIVED_VCPPCLASSINFO(VMap);
@@ -338,6 +361,6 @@ TGlobalTrivialEmergentTypePtr<&VMap::StaticCppClassInfo> VMap::GlobalTrivialEmer
 DEFINE_DERIVED_VCPPCLASSINFO(VMutableMap);
 DEFINE_TRIVIAL_VISIT_REFERENCES(VMutableMap);
 TGlobalTrivialEmergentTypePtr<&VMutableMap::StaticCppClassInfo> VMutableMap::GlobalTrivialEmergentType;
-
 } // namespace Verse
+
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)

@@ -462,6 +462,23 @@ static void ForEachUse(VProcedure& Procedure, FOp* Op, FunctionType&& Function)
 	});
 }
 
+template <typename T>
+concept COpCall = std::is_same_v<T, FOpCall> || std::is_same_v<T, FOpCallWithSelf>;
+
+bool MaySuspend(FOp& Op)
+{
+	auto HandleOp = [](FOp&) {
+		return false;
+	};
+	auto HandleOpYield = [](FOpYield& Op) {
+		return true;
+	};
+	auto HandleOpCall = []<COpCall TOpCall>(TOpCall& Op) {
+		return Op.bSuspends;
+	};
+	return DispatchOp(Op, FOverloaded{HandleOp, HandleOpYield, HandleOpCall});
+}
+
 // Note, the `FBasicBlock`s passed to `F` represent successors prior to
 // `BytecodeOffset`'s corresponding `FOp`, as opposed to
 // `FBasicBlock::Successors`, which represent the succesors after evaluating
@@ -470,25 +487,29 @@ static void ForEachUse(VProcedure& Procedure, FOp* Op, FunctionType&& Function)
 // for forward analyses, but should be applied beforehand for backward
 // analyses.
 template <typename FunctionType>
-static void ForEachImplicitSuccessor(VProcedure& Procedure, FCFG& CFG, uint32 BytecodeOffset, FunctionType F)
+static void ForEachImplicitSuccessor(VProcedure& Procedure, FCFG& CFG, FOp& Op, FunctionType F)
 {
+	uint32 BytecodeOffset = Procedure.BytecodeOffset(Op);
 	if (FFailureContext* FailureContext = CFG.FindCurrentFailureContext(BytecodeOffset))
 	{
 		uint32 FailureOffset = Procedure.BytecodeOffset(FailureContext->FailurePC);
 		FBasicBlock& FailureBlock = CFG.GetJumpTarget(FailureOffset);
 		Invoke(F, FailureBlock);
 	}
-	if (FTask* Task = CFG.FindCurrentTask(BytecodeOffset))
+	if (MaySuspend(Op))
 	{
-		uint32 YieldOffset = Procedure.BytecodeOffset(Task->YieldPC);
-		FBasicBlock& YieldBlock = CFG.GetJumpTarget(YieldOffset);
-		Invoke(F, YieldBlock);
-	}
-	if (FOp* UnwindPC = CFG.FindCurrentUnwindPC(BytecodeOffset))
-	{
-		uint32 UnwindOffset = Procedure.BytecodeOffset(UnwindPC);
-		FBasicBlock& UnwindBlock = CFG.GetJumpTarget(UnwindOffset);
-		Invoke(F, UnwindBlock);
+		if (FTask* Task = CFG.FindCurrentTask(BytecodeOffset))
+		{
+			uint32 YieldOffset = Procedure.BytecodeOffset(Task->YieldPC);
+			FBasicBlock& YieldBlock = CFG.GetJumpTarget(YieldOffset);
+			Invoke(F, YieldBlock);
+		}
+		if (FOp* UnwindPC = CFG.FindCurrentUnwindPC(BytecodeOffset))
+		{
+			uint32 UnwindOffset = Procedure.BytecodeOffset(UnwindPC);
+			FBasicBlock& UnwindBlock = CFG.GetJumpTarget(UnwindOffset);
+			Invoke(F, UnwindBlock);
+		}
 	}
 }
 
@@ -510,7 +531,7 @@ void FLiveness::FLocalCalc::Step(FOp* Op)
 
 	// Everything live at the failure PC, yield PC, or unwind PC is live
 	// throughout the body of the failure context or task body.
-	ForEachImplicitSuccessor(Procedure, *Liveness->CFG, Procedure.BytecodeOffset(Op), [&](FBasicBlock& Successor) {
+	ForEachImplicitSuccessor(Procedure, *Liveness->CFG, *Op, [&](FBasicBlock& Successor) {
 		Live.Union(Liveness->LiveIn[Successor.Index]);
 	});
 }
@@ -857,13 +878,13 @@ static void ForwardAnalyzeAndTransform(
 		BlockTransformedOps.Empty();
 		for (uint32 BytecodeOffset : Block.Bytecodes)
 		{
-			ForEachImplicitSuccessor(Procedure, CFG, BytecodeOffset, [&](FBasicBlock& Successor) {
+			FOp* Op = Procedure.GetPCForOffset(BytecodeOffset);
+			ForEachImplicitSuccessor(Procedure, CFG, *Op, [&](FBasicBlock& Successor) {
 				if (Join(Facts[Successor.Index], static_cast<const TFact&>(BlockFact)))
 				{
 					Push(Buffer, Set, Successor.Index);
 				}
 			});
-			FOp* Op = Procedure.GetPCForOffset(BytecodeOffset);
 			DispatchOp(*Op, [&](auto&& Op) {
 				auto PrevOp = Op;
 				if (Transform(Procedure, CFG, Op, static_cast<const TFact&>(BlockFact)))
@@ -908,9 +929,6 @@ static bool Join(FFact& Left, const FFact& Right)
 {
 	return Union(Left.BytecodeOffsets, Right.BytecodeOffsets);
 }
-
-template <typename T>
-concept COpCall = std::is_same_v<T, FOpCall> || std::is_same_v<T, FOpCallWithSelf>;
 
 static bool Analyze(VProcedure& Procedure, FCFG&, FOp& Op, FFact& Fact)
 {

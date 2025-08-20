@@ -13,8 +13,8 @@
 #include "VerseVM/VVMNativeStruct.h"
 #include "VerseVM/VVMObject.h"
 #include "VerseVM/VVMProcedure.h"
+#include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMUnreachable.h"
-#include "VerseVM/VVMVar.h"
 
 namespace Verse
 {
@@ -55,7 +55,7 @@ inline FOpResult VObject::SetField(FAllocationContext Context, const VShape::VEn
 		case EFieldType::FProperty:
 			return VNativeRef::Set<false>(Context, nullptr, Data, Field.UProperty, Value);
 		case EFieldType::FPropertyVar:
-			return VNativeRef::Set<false>(Context, nullptr, Data, Field.UProperty, Value.StaticCast<VVar>().Get(Context));
+			return VNativeRef::Set<false>(Context, nullptr, Data, Field.UProperty, Value.StaticCast<VRef>().Get(Context));
 		case EFieldType::FVerseProperty:
 			Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Set(Context, Value);
 			return {FOpResult::Return};

@@ -5,8 +5,8 @@
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/ObjectInstancingGraph.h"
 #include "VerseVM/Inline/VVMEnterVMInline.h"
+#include "VerseVM/Inline/VVMRefInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
-#include "VerseVM/Inline/VVMVarInline.h"
 #include "VerseVM/VVMAbstractVisitor.h"
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMEngineEnvironment.h"
@@ -186,9 +186,9 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 			// We treat structs differently as not all member fields might be present in the serialized data
 			// So we need to initialize them with defaults before we deserialize
 			Verse::VValue DefaultValue = GetPropertyValuePtr_InContainer(const_cast<uint8*>(Defaults), Tag.ArrayIndex)->Get(Context);
-			if (Verse::VVar* DefaultVar = DefaultValue.DynamicCast<Verse::VVar>())
+			if (Verse::VRef* DefaultRef = DefaultValue.DynamicCast<Verse::VRef>())
 			{
-				DefaultValue = DefaultVar->Get(Context);
+				DefaultValue = DefaultRef->Get(Context);
 			}
 
 			Verse::FOpResult Result = Verse::VNativeRef::Set<false>(Context, nullptr, DeserializedData, LegacyProperty, DefaultValue);
@@ -224,15 +224,15 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 		Verse::VRestValue& RestValue = *GetPropertyValuePtr_InContainer(Data, Tag.ArrayIndex);
 		if (Type.Follow().IsCellOfType<Verse::VPointerType>())
 		{
-			if (Verse::VVar* ExistingVar = RestValue.Get(Context).DynamicCast<Verse::VVar>())
+			if (Verse::VRef* ExistingRef = RestValue.Get(Context).DynamicCast<Verse::VRef>())
 			{
-				ExistingVar->SetNonTransactionally(Context, Result.Value);
+				ExistingRef->SetNonTransactionally(Context, Result.Value);
 			}
 			else
 			{
-				Verse::VVar& NewVar = Verse::VVar::New(Context);
-				NewVar.SetNonTransactionally(Context, Result.Value);
-				RestValue.Set(Context, NewVar);
+				Verse::VRef& NewRef = Verse::VRef::New(Context);
+				NewRef.SetNonTransactionally(Context, Result.Value);
+				RestValue.Set(Context, NewRef);
 			}
 		}
 		else
@@ -266,15 +266,15 @@ void FVRestValueProperty::CopyValuesInternal(void* Dest, const void* Src, int32 
 			V_DIE_IF(DestSlot.CanDefQuickly() || SrcSlot.CanDefQuickly());
 
 			Verse::VValue SrcValue = SrcSlot.Get(Context);
-			if (Verse::VVar* SrcVar = SrcValue.DynamicCast<Verse::VVar>())
+			if (Verse::VRef* SrcRef = SrcValue.DynamicCast<Verse::VRef>())
 			{
-				Verse::FOpResult Result = Verse::VValue::Freeze(Context, SrcVar->Get(Context));
+				Verse::FOpResult Result = Verse::VValue::Freeze(Context, SrcRef->Get(Context), nullptr, nullptr);
 				V_DIE_UNLESS(Result.IsReturn());
 				SrcValue = Verse::VValue::Melt(Context, Result.Value);
 
-				Verse::VVar& DestVar = Verse::VVar::New(Context);
-				DestVar.SetNonTransactionally(Context, SrcValue);
-				SrcValue = DestVar;
+				Verse::VRef& DestRef = Verse::VRef::New(Context);
+				DestRef.SetNonTransactionally(Context, SrcValue);
+				SrcValue = DestRef;
 			}
 
 			if (bWasClosed)
@@ -327,7 +327,7 @@ void FVRestValueProperty::InstanceSubobjects(void* Data, const void* DefaultData
 					{
 						Verse::VValue MeltedStruct = Verse::VValue::Melt(Context, *NativeStruct);
 						InstanceStruct(&MeltedStruct.StaticCast<Verse::VNativeStruct>());
-						Verse::FOpResult Result = Verse::VValue::Freeze(Context, MeltedStruct);
+						Verse::FOpResult Result = Verse::VValue::Freeze(Context, MeltedStruct, nullptr, nullptr);
 						V_DIE_UNLESS(Result.IsReturn());
 						return Result.Value;
 					}
@@ -368,7 +368,7 @@ void FVRestValueProperty::InstanceSubobjects(void* Data, const void* DefaultData
 					{
 						Verse::VValue MeltedStruct = Verse::VValue::Melt(Context, *Struct);
 						InstanceStruct(&MeltedStruct.StaticCast<Verse::VValueObject>());
-						Verse::FOpResult Result = Verse::VValue::Freeze(Context, MeltedStruct);
+						Verse::FOpResult Result = Verse::VValue::Freeze(Context, MeltedStruct, nullptr, nullptr);
 						V_DIE_UNLESS(Result.IsReturn());
 						return Result.Value;
 					}
@@ -465,22 +465,22 @@ void FVRestValueProperty::InstanceSubobjects(void* Data, const void* DefaultData
 
 			Verse::VValue Value = Slot.Get(Context);
 			Verse::VValue DefaultValue = DefaultSlot ? DefaultSlot->Get(Context) : Verse::VValue();
-			if (Verse::VVar* Var = Value.DynamicCast<Verse::VVar>())
+			if (Verse::VRef* Ref = Value.DynamicCast<Verse::VRef>())
 			{
-				Verse::VVar* DefaultVar = DefaultValue.DynamicCast<Verse::VVar>();
-				Value = InstanceValue(InstanceValue, true, Var->Get(Context), DefaultVar ? DefaultVar->Get(Context) : Verse::VValue());
+				Verse::VRef* DefaultRef = DefaultValue.DynamicCast<Verse::VRef>();
+				Value = InstanceValue(InstanceValue, true, Ref->Get(Context), DefaultRef ? DefaultRef->Get(Context) : Verse::VValue());
 
 				if (GUObjectArray.IsDisregardForGC(Owner))
 				{
-					Var->AddRef(Context);
+					Ref->AddRef(Context);
 				}
 				if (bWasClosed)
 				{
-					Var->Set(Context, Verse::VValue::Melt(Context, Value));
+					Ref->Set(Context, Verse::VValue::Melt(Context, Value));
 				}
 				else
 				{
-					Var->SetNonTransactionally(Context, Verse::VValue::Melt(Context, Value));
+					Ref->SetNonTransactionally(Context, Verse::VValue::Melt(Context, Value));
 				}
 			}
 			else

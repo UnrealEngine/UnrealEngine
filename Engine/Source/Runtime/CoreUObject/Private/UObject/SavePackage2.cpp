@@ -56,8 +56,8 @@
 #include "VerseVM/VVMGlobalProgram.h"
 #include "VerseVM/VVMMap.h"
 #include "VerseVM/VVMPackage.h"
+#include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMValueObject.h"
-#include "VerseVM/VVMVar.h"
 #include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseStruct.h"
 #endif
@@ -1689,7 +1689,7 @@ void GetCellsWithOuter(Verse::FAllocationContext Context, FSaveContext& SaveCont
 		{
 			if (InCell != nullptr)
 			{
-				if (InCell->IsA<Verse::VVar>() ||
+				if (InCell->IsA<Verse::VRef>() ||
 					InCell->IsA<Verse::VNativeStruct>() ||
 					InCell->IsA<Verse::VValueObject>() ||
 					InCell->IsA<Verse::VArrayBase>() ||

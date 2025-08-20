@@ -1138,6 +1138,7 @@ void CSemanticProgram::PopulateCoreAPI()
     // Create all the effects sets we use in intrinsics here and assert if any of them are technically illegal (ie. couldn't be created from Verse code)
     SEffectSet ConvergesEffectSet             = ConvertEffectClassesToEffectSet({ _convergesClass },                             EffectSets::FunctionDefault).GetValue();
     SEffectSet ConvergesDecidesEffectSet      = ConvertEffectClassesToEffectSet({ _convergesClass, _decidesClass },              EffectSets::FunctionDefault).GetValue();
+    SEffectSet ConvergesReadsDecidesPredictsEffectSet = ConvertEffectClassesToEffectSet({ _convergesClass, _readsClass, _decidesClass, _predictsClass }, EffectSets::FunctionDefault).GetValue();
     SEffectSet ConvergesReadsDecidesEffectSet = ConvertEffectClassesToEffectSet({ _convergesClass, _readsClass, _decidesClass }, EffectSets::FunctionDefault).GetValue();
     SEffectSet ComputesEffectSet              = ConvertEffectClassesToEffectSet({ _computesClass },                              EffectSets::FunctionDefault).GetValue();
     SEffectSet TransactsEffectSet             = ConvertEffectClassesToEffectSet({ _transactsClass },                             EffectSets::FunctionDefault).GetValue();
@@ -1359,7 +1360,7 @@ void CSemanticProgram::PopulateCoreAPI()
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
             GetOrCreateTupleType({&ArrayReferenceType, _intType}),
             GetOrCreateReferenceType(ElementType.Get(), ElementType.Get()),
-            TransactsDecidesPredictsEffectSet,
+            ConvergesReadsDecidesPredictsEffectSet,
             {ElementType.Get()},
             true);
         _ArrayRefCallOp->_NegativeType = &FunctionType;
@@ -1390,7 +1391,7 @@ void CSemanticProgram::PopulateCoreAPI()
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
             GetOrCreateTupleType({&MapReferenceType, KeyType.Get()}),
             GetOrCreateReferenceType(ValueType.Get(), ValueType.Get()),
-            TransactsDecidesPredictsEffectSet,
+            ConvergesReadsDecidesPredictsEffectSet,
             {KeyType.Get(), ValueType.Get()},
             true);
         _MapRefCallOp->_NegativeType = &FunctionType;
@@ -1479,7 +1480,7 @@ void CSemanticProgram::PopulateCoreAPI()
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
             GetOrCreateTupleType({&MapReferenceType, KeyType.Get()}),
             GetOrCreateReferenceType(ValueType.Get(), ValueType.Get()),
-            TransactsDecidesEffectSet,
+            ConvergesReadsDecidesPredictsEffectSet,
             {KeyType.Get(), ValueType.Get()},
             true);
         _WeakMapRefCallOp->_NegativeType = &FunctionType;

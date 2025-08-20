@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+
 #include "VerseVM/VVMMutableArray.h"
 #include "VerseVM/Inline/VVMAbstractVisitorInline.h"
 #include "VerseVM/Inline/VVMArrayBaseInline.h"
@@ -10,6 +11,7 @@
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMOpResult.h"
+#include "VerseVM/VVMRef.h"
 
 namespace Verse
 {
@@ -110,11 +112,11 @@ void VMutableArray::Append(FAllocationContext Context, VArrayBase& Array)
 	}
 }
 
-FOpResult VMutableArray::FreezeImpl(FAllocationContext Context)
+FOpResult VMutableArray::FreezeImpl(FAllocationContext Context, VTask* Task, FOp* AwaitPC)
 {
 	EArrayType ArrayType = GetArrayType();
 	VArray& FrozenArray = VArray::New(Context, Num(), ArrayType);
-	if (ArrayType != EArrayType::VValue)
+	if (!AwaitPC && ArrayType != EArrayType::VValue)
 	{
 		if (Num())
 		{
@@ -123,15 +125,21 @@ FOpResult VMutableArray::FreezeImpl(FAllocationContext Context)
 	}
 	else
 	{
-		for (uint32 I = 0; I < Num(); ++I)
+		for (uint32 I = 0, Last = Num(); I != Last; ++I)
 		{
-			FOpResult Result = VValue::Freeze(Context, GetValue(I));
+			VValue Element = UnwrapTransparentRef(
+				Context,
+				GetValue(I),
+				Task,
+				AwaitPC,
+				[&](VValue Element) { SetValue(Context, I, Element); });
+			FOpResult Result = VValue::Freeze(Context, Element, Task, AwaitPC);
 			V_DIE_UNLESS(Result.IsReturn()); // Values inside a Verse-native array should always be valid.
 			FrozenArray.SetValue(Context, I, Result.Value);
 		}
 	}
 	V_RETURN(FrozenArray);
 }
-
 } // namespace Verse
+
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)

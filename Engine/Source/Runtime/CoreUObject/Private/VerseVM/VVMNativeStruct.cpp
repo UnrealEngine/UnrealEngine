@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+
 #include "VerseVM/VVMNativeStruct.h"
 #include "Templates/TypeCompatibleBytes.h"
 #include "Templates/TypeHash.h"
@@ -11,6 +12,7 @@
 #include "VerseVM/Inline/VVMShapeInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMEmergentTypeCreator.h"
+#include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMValue.h"
 
 namespace Verse
@@ -170,7 +172,7 @@ VValue VNativeStruct::MeltImpl(FAllocationContext Context)
 	return VValue(NewObject);
 }
 
-FOpResult VNativeStruct::FreezeImpl(FAllocationContext Context)
+FOpResult VNativeStruct::FreezeImpl(FAllocationContext Context, VTask* Task, FOp* AwaitPC)
 {
 	// First make a native copy, then run the freeze process on top of that
 	VNativeStruct& NewObject = Duplicate(Context);
@@ -191,9 +193,20 @@ FOpResult VNativeStruct::FreezeImpl(FAllocationContext Context)
 					break;
 				case EFieldType::FVerseProperty:
 				{
-					FOpResult FreezeResult = VValue::Freeze(Context, It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Get(Context));
-					V_DIE_UNLESS(FreezeResult.IsReturn()); // Verse properties should always contain valid data.
-					It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(NewData)->Set(Context, FreezeResult.Value);
+					VRestValue* FieldRestValue = It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(Data);
+					VValue FieldValue = UnwrapTransparentRef(
+						Context,
+						FieldRestValue->Get(Context),
+						Task,
+						AwaitPC,
+						[&](VValue FieldValue) { FieldRestValue->Set(Context, FieldValue); });
+					FOpResult FrozenValue = VValue::Freeze(
+						Context,
+						FieldValue,
+						Task,
+						AwaitPC);
+					V_DIE_UNLESS(FrozenValue.IsReturn()); // Verse properties should always contain valid data.
+					It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(NewData)->Set(Context, FrozenValue.Value);
 					break;
 				}
 				case EFieldType::Offset:
@@ -247,4 +260,5 @@ void VNativeStruct::SerializeImpl(FAllocationContext Context, FStructuredArchive
 }
 
 } // namespace Verse
+
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)
