@@ -502,7 +502,11 @@ namespace UE
 /** Whether the cooker is currently loading a package or not */
 extern CORE_API bool GIsCookerLoadingPackage;
 
-/** Whether GWorld points to the play in editor world */
+/**
+ * Whether GWorld should point to the play in editor world.
+ * @warning There are times when GIsPlayInEditorWorld == true and GWorld == nullptr! Notably during LoadMap 
+ * during PIE, which can happen when PIE initiates a Browse to another level.
+ */
 extern CORE_API bool GIsPlayInEditorWorld;
 
 namespace UE

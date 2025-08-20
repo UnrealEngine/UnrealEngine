@@ -390,7 +390,11 @@ const TCHAR* LexToString(ELoaderType Type)
 
 /** Whether the cooker is currently loading a package or not												*/
 bool					GIsCookerLoadingPackage			= false;
-/** Whether GWorld points to the play in editor world														*/
+/**
+ * Whether GWorld should point to the play in editor world.
+ * @warning There are times when GIsPlayInEditorWorld == true and GWorld == nullptr! Notably during LoadMap 
+ * during PIE, which can happen when PIE initiates a Browse to another level.
+ */
 bool					GIsPlayInEditorWorld			= false;
 /** Whether or not PIE was attempting to play from PlayerStart												*/
 bool					GIsPIEUsingPlayerStart			= false;
