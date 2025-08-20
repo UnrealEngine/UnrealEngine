@@ -383,7 +383,11 @@ FPrimitiveSceneData GetPrimitiveData(uint PrimitiveId)
 	return (FPrimitiveSceneData)0;
 #else
 	FPrimitiveSceneData PrimitiveData = (FPrimitiveSceneData)0;
-	// Note: layout must match FPrimitiveSceneShaderData in C++
+
+	// short-circuit to avoid redundant indirection (as this is always the same value it is no longer stored in the buffer)
+	PrimitiveData.PersistentPrimitiveIndex = PrimitiveId;
+
+	// Note: layout must match FPrimitiveSceneShaderData::Setup in C++
 	// Relying on optimizer to remove unused loads
 	uint PrimitiveIndex = PrimitiveId * PRIMITIVE_SCENE_DATA_STRIDE;
 	
@@ -476,7 +480,7 @@ FPrimitiveSceneData GetPrimitiveData(uint PrimitiveId)
 	PrimitiveData.WireframeColor						= UnpackColorRGB24(LoadPrimitivePrimitiveSceneDataElement(PrimitiveIndex, 30).x);
 	PrimitiveData.PrimitiveColor						= UnpackColorRGB24(LoadPrimitivePrimitiveSceneDataElement(PrimitiveIndex, 30).y);
 	PrimitiveData.PackedNaniteFlags						= asuint(LoadPrimitivePrimitiveSceneDataElement(PrimitiveIndex, 30).z);
-	PrimitiveData.PersistentPrimitiveIndex				= asint(LoadPrimitivePrimitiveSceneDataElement(PrimitiveIndex, 30).w);
+	// 30.w is unused
 	PrimitiveData.InstanceDrawDistanceMinMaxSquared		= LoadPrimitivePrimitiveSceneDataElement(PrimitiveIndex, 31).xy;
 	PrimitiveData.InstanceWPODisableDistanceSquared		= LoadPrimitivePrimitiveSceneDataElement(PrimitiveIndex, 31).z;
 	PrimitiveData.NaniteRayTracingDataOffset			= asuint(LoadPrimitivePrimitiveSceneDataElement(PrimitiveIndex, 31).w);
