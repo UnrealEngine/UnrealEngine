@@ -55,6 +55,7 @@
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequenceHelpers.h"
 #include "AnimationBlueprintLibrary.h"
+#include "ClothingSimulationInstance.h"
 
 TAutoConsoleVariable<bool> CVarShowEngineDebugMessageOnAnimViewport(TEXT("Persona.AnimationEditorViewportClient.ShowEngineDebugMessageOnAnimViewport"), true, TEXT("When true show engine onscreen debug messages on animation editor viewport clients."));
 
@@ -1381,46 +1382,52 @@ FText FAnimationViewportClient::GetDisplayInfo(bool bDisplayAllInfo) const
 		}
 		
 		const bool bMirroring = PreviewMeshComponent->PreviewInstance && PreviewMeshComponent->PreviewInstance->GetMirrorDataTable();
-        if (bMirroring)
-        {
-        	TextValue = ConcatenateLine(TextValue,FText::Format(LOCTEXT("Preview_mirrored", "Mirrored with {0} "), FText::FromString(PreviewMeshComponent->PreviewInstance->GetMirrorDataTable()->GetName())));
-        }
+		if (bMirroring)
+		{
+			TextValue = ConcatenateLine(TextValue,FText::Format(LOCTEXT("Preview_mirrored", "Mirrored with {0} "), FText::FromString(PreviewMeshComponent->PreviewInstance->GetMirrorDataTable()->GetName())));
+		}
 	}
 
-	if (const IClothingSimulation* const ClothingSimulation = PreviewMeshComponent->GetClothingSimulation())
+	const TArray<FClothingSimulationInstance>& ClothingSimulationInstances = PreviewMeshComponent->GetClothingSimulationInstances();
+	for (int32 Index = 0; Index < ClothingSimulationInstances.Num(); ++Index)
 	{
-		// Cloth stats
-		if (const int32 NumActiveCloths = ClothingSimulation->GetNumCloths())
+		const FClothingSimulationInstance& ClothingSimulationInstance = ClothingSimulationInstances[Index];
+
+		if (const IClothingSimulation* const ClothingSimulation = ClothingSimulationInstance.GetClothingSimulation())
 		{
-			TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("NumActiveCloths", "Active Cloths: {0}"), NumActiveCloths));
-		}
-		if (const int32 NumKinematicParticles = ClothingSimulation->GetNumKinematicParticles())
-		{
-			TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("NumKinematicParticles", "Kinematic Particles: {0}"), NumKinematicParticles));
-		}
-		if (const int32 NumDynamicParticles = ClothingSimulation->GetNumDynamicParticles())
-		{
-			TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("NumDynamicParticles", "Dynamic Particles: {0}"), NumDynamicParticles));
-		}
-		if (const int32 NumIterations = ClothingSimulation->GetNumIterations())
-		{
-			TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("NumIterations", "Iterations: {0}"), NumIterations));
-		}
-		if (const float SimulationTime = ClothingSimulation->GetSimulationTime())
-		{
-			FNumberFormattingOptions NumberFormatOptions;
-			NumberFormatOptions.AlwaysSign = false;
-			NumberFormatOptions.UseGrouping = false;
-			NumberFormatOptions.RoundingMode = ERoundingMode::HalfFromZero;
-			NumberFormatOptions.MinimumIntegralDigits = 1;
-			NumberFormatOptions.MaximumIntegralDigits = 6;
-			NumberFormatOptions.MinimumFractionalDigits = 2;
-			NumberFormatOptions.MaximumFractionalDigits = 2;
-			TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("SimulationTime", "Simulation Time: {0}ms"), FText::AsNumber(SimulationTime, &NumberFormatOptions)));
-		}
-		if (ClothingSimulation->IsTeleported())
-		{
-			TextValue = ConcatenateLine(TextValue, LOCTEXT("IsTeleported", "Simulation Teleport Activated"));
+			// Cloth stats
+			if (const int32 NumActiveCloths = ClothingSimulation->GetNumCloths())
+			{
+				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("NumActiveCloths", "{0}>Active Cloths: {1}"), Index, NumActiveCloths));
+			}
+			if (const int32 NumKinematicParticles = ClothingSimulation->GetNumKinematicParticles())
+			{
+				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("NumKinematicParticles", "{0}>Kinematic Particles: {1}"), Index, NumKinematicParticles));
+			}
+			if (const int32 NumDynamicParticles = ClothingSimulation->GetNumDynamicParticles())
+			{
+				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("NumDynamicParticles", "#{0}>Dynamic Particles: {1}"), Index, NumDynamicParticles));
+			}
+			if (const int32 NumIterations = ClothingSimulation->GetNumIterations())
+			{
+				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("NumIterations", "{0}:>Iterations: {1}"), Index, NumIterations));
+			}
+			if (const float SimulationTime = ClothingSimulation->GetSimulationTime())
+			{
+				FNumberFormattingOptions NumberFormatOptions;
+				NumberFormatOptions.AlwaysSign = false;
+				NumberFormatOptions.UseGrouping = false;
+				NumberFormatOptions.RoundingMode = ERoundingMode::HalfFromZero;
+				NumberFormatOptions.MinimumIntegralDigits = 1;
+				NumberFormatOptions.MaximumIntegralDigits = 6;
+				NumberFormatOptions.MinimumFractionalDigits = 2;
+				NumberFormatOptions.MaximumFractionalDigits = 2;
+				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("SimulationTime", "{0}>Simulation Time: {1}ms"), Index, FText::AsNumber(SimulationTime, &NumberFormatOptions)));
+			}
+			if (ClothingSimulation->IsTeleported())
+			{
+				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("IsTeleported", "{0}>Simulation Teleport Activated"), Index));
+			}
 		}
 	}
 

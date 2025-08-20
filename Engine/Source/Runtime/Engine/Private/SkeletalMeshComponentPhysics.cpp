@@ -2,7 +2,9 @@
 
 #include "BodySetupEnums.h"
 #include "Misc/ConfigCacheIni.h"
-#include "ClothingSimulationInterface.h"
+#include "ClothingAssetBase.h"
+#include "ClothingSimulationFactory.h"
+#include "ClothingSimulationInstance.h"
 #include "Misc/ConfigCacheIni.h"
 #include "ClothCollisionSource.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -2904,9 +2906,12 @@ bool USkeletalMeshComponent::ComponentOverlapMultiImpl(TArray<struct FOverlapRes
 
 void USkeletalMeshComponent::AddClothingBounds(FBoxSphereBounds& InOutBounds, const FTransform& LocalToWorld) const
 {
-	if(ClothingSimulation && ClothingSimulation->ShouldSimulate())
+	for (const FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
 	{
-		InOutBounds = InOutBounds + ClothingSimulation->GetBounds(this).TransformBy(LocalToWorld);
+		if (ClothingSimulationInstance.ShouldSimulate())
+		{
+			InOutBounds = InOutBounds + ClothingSimulationInstance.GetBounds(this).TransformBy(LocalToWorld);
+		}
 	}
 }
 
@@ -2916,118 +2921,97 @@ void USkeletalMeshComponent::RecreateClothingActors()
 
 	ReleaseAllClothingResources();
 
-	USkeletalMesh* SkelMesh = GetSkeletalMeshAsset();
+	const USkeletalMesh* const SkelMesh = GetSkeletalMeshAsset();
 	if (SkelMesh == nullptr || !IsRegistered())
 	{
 		return;
 	}
 
-	if (bAllowClothActors && CVarEnableClothPhysics.GetValueOnGameThread() && (SkelMesh->GetMeshClothingAssets().Num() > 0))
+	if (bAllowClothActors && CVarEnableClothPhysics.GetValueOnGameThread())
 	{
-		UClass* SimFactoryClass = *ClothingSimulationFactory;
-		if (SimFactoryClass)
+		const TArray<UClothingAssetBase*>& MeshClothingAssets = SkelMesh->GetMeshClothingAssets();
+		if (MeshClothingAssets.Num())
 		{
-			UClothingSimulationFactory* SimFactory = SimFactoryClass->GetDefaultObject<UClothingSimulationFactory>();
-			if(ClothingSimulation == nullptr)
+			// Group assets per factory, as to only create one simulation per asset of the same type
+			TArray<UClothingAssetBase*> ClothingAssetsInUse;
+			SkelMesh->GetClothingAssetsInUse(ClothingAssetsInUse);
+
+			TArray<FClothingSimulationInstance::FFactoryAssetGroup, TInlineAllocator<8>> FactoryAssetGroups;
+			FactoryAssetGroups.Reserve(ClothingAssetsInUse.Num());
+
+			for (int32 ClothingAssetIndex = 0; ClothingAssetIndex < MeshClothingAssets.Num(); ++ClothingAssetIndex)
 			{
-				ClothingSimulation = SimFactory->CreateSimulation();
-
-				if(ClothingSimulation)
+				const UClothingAssetBase* const ClothingAsset = MeshClothingAssets[ClothingAssetIndex];
+				if (ClothingAsset && ClothingAsset->IsValid() && ClothingAssetsInUse.Contains(ClothingAsset))
 				{
-					ClothingSimulation->Initialize();
-					ClothingSimulationContext = ClothingSimulation->CreateContext();
-
-					if(SimFactory->SupportsRuntimeInteraction())
+					if (UClothingSimulationFactory* const ClothingAssetFactory = UClothingSimulationFactory::GetClothingSimulationFactory(ClothingAsset))
 					{
-						ClothingInteractor = SimFactory->CreateInteractor();
-					}
-				}
-			}
-		}
-
-		if (ClothingSimulation)
-		{
-			// Only create cloth sim actors when the world is ready for it
-			const UWorld* const World = GetWorld();
-#if WITH_EDITORONLY_DATA
-			if (World && (World->bShouldSimulatePhysics || bUpdateClothInEditor) && World->GetPhysicsScene())
-#else
-			if (World && World->bShouldSimulatePhysics && World->GetPhysicsScene())
-#endif
-			{
-				UE_LOG(LogSkeletalMesh, Log, TEXT("USkeletalMeshComponent: Recreating Clothing Actors for '%s' with '%s'"), *GetName(), *SkelMesh->GetName());
-				TArray<UClothingAssetBase*> AssetsInUse;
-				SkelMesh->GetClothingAssetsInUse(AssetsInUse);
-
-				const bool bIsInitialization = true;
-				ClothingSimulation->FillContext(this, 0.f, ClothingSimulationContext, bIsInitialization);
-
-				const int32 NumMeshAssets = SkelMesh->GetMeshClothingAssets().Num();
-				for (int32 BaseAssetIndex = 0; BaseAssetIndex < NumMeshAssets; ++BaseAssetIndex)
-				{
-					UClothingAssetBase* const Asset = SkelMesh->GetMeshClothingAssets()[BaseAssetIndex];
-					if (Asset && AssetsInUse.Contains(Asset))
-					{
-						ClothingSimulation->CreateActor(this, Asset, BaseAssetIndex);
-						
-						if (ClothingInteractor)
+						FClothingSimulationInstance::FFactoryAssetGroup* FactoryAssetGroup = FactoryAssetGroups.FindByPredicate(
+							[&ClothingAssetFactory](const FClothingSimulationInstance::FFactoryAssetGroup& FactoryAssetGroup)
+							{
+								return FactoryAssetGroup.GetClothingSimulationFactory() == ClothingAssetFactory;
+							});
+						if (!FactoryAssetGroup)
 						{
-							ClothingInteractor->CreateClothingInteractor(Asset, BaseAssetIndex);
+							FactoryAssetGroup = &FactoryAssetGroups.Emplace_GetRef(ClothingAssetFactory, MeshClothingAssets.Num());
 						}
+						FactoryAssetGroup->AddClothingAsset(ClothingAsset, ClothingAssetIndex);
 					}
 				}
 			}
 
-			// Retrieve the cloth sim data, or clear the data if the world isn't ready to sim
-			WritebackClothingSimulationData();
-		}
-	}
-	else
-	{
-		// No clothing assets, so destroy any clothing sim we have
-		UClothingSimulationFactory* SimFactory = GetClothingSimFactory();
-		if(ClothingSimulation && SimFactory)
-		{
-			ClothingSimulation->DestroyContext(ClothingSimulationContext);
-			ClothingSimulation->DestroyActors();
-			ClothingSimulation->Shutdown();
+			// Create clothing simulation instances
+			checkf(!ClothingSimulationInstances.Num(), TEXT("ReleaseAllClothingResources() should have been called to clear all clothing simulation instances before this point."));
+			ClothingSimulationInstances.Reserve(FactoryAssetGroups.Num());
+			for (FClothingSimulationInstance::FFactoryAssetGroup& FactoryAssetGroup : FactoryAssetGroups)
+			{
+				// Initialize a new clothing simulation instance for this asset group, add actors, create interactors, ...etc
+				FClothingSimulationInstance& ClothingSimulationInstance = ClothingSimulationInstances.Emplace_GetRef(this, FactoryAssetGroup);
+			}
 
-			SimFactory->DestroySimulation(ClothingSimulation);
-			ClothingSimulation = nullptr;
-			ClothingSimulationContext = nullptr;
+			if (ClothingSimulationInstances.Num())
+			{
+				// Retrieve the cloth sim data, or clear the data if the world isn't ready to sim
+				WritebackClothingSimulationData();
+			}
 		}
 	}
 }
 
+// UE_DEPRECATED(5.7, "Use ReleaseAllClothingResources instead.")
 void USkeletalMeshComponent::RemoveAllClothingActors()
 {
-	if(ClothingSimulation)
+	if (ClothingSimulationInstances.Num())
 	{
 		// Can't destroy our actors if we're still simulating
 		HandleExistingParallelClothSimulation();
 
-		if(ClothingInteractor)
+		for (FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
 		{
-			ClothingInteractor->DestroyClothingInteractors();
+			ClothingSimulationInstance.RemoveAllClothingActors();
 		}
-
-		ClothingSimulation->DestroyActors();
 	}
 }
 
 void USkeletalMeshComponent::ReleaseAllClothingResources()
 {
-#if WITH_CLOTH_COLLISION_DETECTION
-	if(ClothingSimulation)
+	if (ClothingSimulationInstances.Num())
 	{
 		// Ensure no running simulation first
 		HandleExistingParallelClothSimulation();
 
-		ClothingSimulation->ClearExternalCollisions();
-	}
+		for (FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
+		{
+#if WITH_CLOTH_COLLISION_DETECTION
+			ClothingSimulationInstance.ClearExternalCollisions();
 #endif // #if WITH_CLOTH_COLLISION_DETECTION
+			
+			ClothingSimulationInstance.RemoveAllClothingActors();
+		}
 
-	RemoveAllClothingActors();
+		// Remove all clothing simulations
+		ClothingSimulationInstances.Reset();
+	}
 }
 
 void USkeletalMeshComponent::GetWindForCloth_GameThread(FVector& WindDirection, float& WindAdaption) const
@@ -3060,11 +3044,18 @@ void USkeletalMeshComponent::GetWindForCloth_GameThread(FVector& WindDirection, 
 
 void USkeletalMeshComponent::FindClothCollisions(FClothCollisionData& OutCollisions) const
 {
-	if(ClothingSimulation)
+	if (ClothingSimulationInstances.Num())
 	{
-		// Get collisions for this simulation, ignoring any externally added collisions
-		// (i.e. on grab the asset collisions, not environment etc.)
-		ClothingSimulation->GetCollisions(OutCollisions, false);
+		// append skeletal component collisions
+		constexpr bool bIncludeExternal = false;
+
+		ClothingSimulationInstances[0].GetCollisions(OutCollisions, bIncludeExternal);
+
+		// AppendUnique is quite expensive, so let's only call it for subsequent clothing simulation instances
+		for (int32 Index = 1; Index < ClothingSimulationInstances.Num(); ++Index)
+		{
+			ClothingSimulationInstances[Index].AppendUniqueCollisions(OutCollisions, bIncludeExternal);
+		}
 	}
 }
 
@@ -3085,36 +3076,40 @@ void USkeletalMeshComponent::ExtractCollisionsForCloth(
 
 void USkeletalMeshComponent::CopyClothCollisionsToChildren()
 {
-	// 3 steps
-	// 1. release all previous parent collisions
-	// 2. find new collisions from parent(this class)
-	// 3. add new collisions to children
+	// Find all suitable children
+	const TArray<TObjectPtr<USceneComponent>>& AttachedChildren = USceneComponent::GetAttachChildren();
 
 	TArray<USkeletalMeshComponent*> ClothChildren;
+	ClothChildren.Reserve(AttachedChildren.Num());
 
-	for (USceneComponent* AttachedChild : GetAttachChildren())
+	for (const TObjectPtr<USceneComponent>& AttachedChild : AttachedChildren)
 	{
-		USkeletalMeshComponent* pChild = Cast<USkeletalMeshComponent>(AttachedChild);
-		if(pChild && pChild->ClothingSimulation && pChild->ClothingSimulation->ShouldSimulate())
+		if (USkeletalMeshComponent* const Child = Cast<USkeletalMeshComponent>(AttachedChild))
 		{
-			ClothChildren.Add(pChild);
+			for (const FClothingSimulationInstance& ClothingSimulationInstance : Child->ClothingSimulationInstances)
+			{
+				if (ClothingSimulationInstance.ShouldSimulate())
+				{
+					ClothChildren.Add(Child);
+					break;
+				}
+			}
 		}
 	}
 
-	const int32 NumClothChildren = ClothChildren.Num();
-
-	if(NumClothChildren == 0)
+	// Add new collision to children
+	if (ClothChildren.Num())
 	{
-		return;
-	}
+		FClothCollisionData NewCollisions;
+		FindClothCollisions(NewCollisions);
 
-	FClothCollisionData NewCollisions;
-
-	FindClothCollisions(NewCollisions);
-
-	for(USkeletalMeshComponent* Child : ClothChildren)
-	{
-		Child->ClothingSimulation->AddExternalCollisions(NewCollisions);
+		for (USkeletalMeshComponent* const Child : ClothChildren)
+		{
+			for (FClothingSimulationInstance& ClothingSimulationInstance : Child->ClothingSimulationInstances)
+			{
+				ClothingSimulationInstance.AddExternalCollisions(NewCollisions);
+			}
+		}
 	}
 }
 
@@ -3122,13 +3117,15 @@ void USkeletalMeshComponent::CopyClothCollisionSources()
 {
 	FClothCollisionData ExternalCollisions;
 
-	for(FClothCollisionSource& ClothCollisionSource : ClothCollisionSources)
+	for (FClothCollisionSource& ClothCollisionSource : ClothCollisionSources)
 	{
 		ClothCollisionSource.ExtractCollisions(this, ExternalCollisions);
 	}
 
-
-	ClothingSimulation->AddExternalCollisions(ExternalCollisions);
+	for (FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
+	{
+		ClothingSimulationInstance.AddExternalCollisions(ExternalCollisions);
+	}
 }
 
 void USkeletalMeshComponent::CopyChildrenClothCollisionsToParent()
@@ -3144,20 +3141,28 @@ void USkeletalMeshComponent::CopyChildrenClothCollisionsToParent()
 		}
 	}
 
-	ClothingSimulation->AddExternalCollisions(NewCollisions);
+	// Add new collisions to parent (this component)
+	for (FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
+	{
+		ClothingSimulationInstance.AddExternalCollisions(NewCollisions);
+	}
 }
 
 void USkeletalMeshComponent::ProcessClothCollisionWithEnvironment()
 {
 	// don't handle collision detection if this component is in editor
-	if(!GetWorld()->IsGameWorld() || !ClothingSimulation)
+	if (!GetWorld()->IsGameWorld() || !ClothingSimulationInstances.Num())
 	{
 		return;
 	}
 
 	FClothCollisionData NewCollisionData;
 	FEnvironmentalCollisions::AppendCollisionDataFromEnvironment(this, NewCollisionData);
-	ClothingSimulation->AddExternalCollisions(NewCollisionData);
+
+	for (FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
+	{
+		ClothingSimulationInstance.AddExternalCollisions(NewCollisionData);
+	}
 }
 
 #endif// #if WITH_CLOTH_COLLISION_DETECTION
@@ -3268,10 +3273,16 @@ void USkeletalMeshComponent::EndPhysicsTickComponent(FSkeletalMeshComponentEndPh
 void USkeletalMeshComponent::UpdateClothTransformImp()
 {
 #if WITH_CLOTH_COLLISION_DETECTION
-	if (ClothingSimulation && ClothingSimulation->ShouldSimulate())
+	if (ClothingSimulationInstances.Num())
 	{
-		// Component has moved, and there is something to simulate, update all external cloth collisions
-		ClothingSimulation->ClearExternalCollisions();
+		for (FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
+		{
+			if (ClothingSimulationInstance.ShouldSimulate())
+			{
+				// Component has moved, and there is something to simulate, update all external cloth collisions
+				ClothingSimulationInstance.ClearExternalCollisions();
+			}
+		}
 
 		if (bCollideWithAttachedChildren)
 		{
@@ -3382,11 +3393,11 @@ FAutoConsoleTaskPriority CPrio_FParallelClothTask(
 
 class FParallelClothTask
 {
-	const USkeletalMeshComponent& SkeletalMeshComponent;
+	USkeletalMeshComponent& SkeletalMeshComponent;
 	float DeltaTime;
 
 public:
-	FParallelClothTask(const USkeletalMeshComponent& InSkeletalMeshComponent, float InDeltaTime)
+	FParallelClothTask(USkeletalMeshComponent& InSkeletalMeshComponent, float InDeltaTime)
 		: SkeletalMeshComponent(InSkeletalMeshComponent)
 		, DeltaTime(InDeltaTime)
 	{
@@ -3415,9 +3426,9 @@ public:
 		SCOPE_CYCLE_COUNTER(STAT_ClothTotalTime);
 		CSV_SCOPED_TIMING_STAT(Animation, Cloth);
 
-		if(SkeletalMeshComponent.ClothingSimulation)
+		for (FClothingSimulationInstance& ClothingSimulationInstance : SkeletalMeshComponent.ClothingSimulationInstances)
 		{
-			SkeletalMeshComponent.ClothingSimulation->Simulate(SkeletalMeshComponent.ClothingSimulationContext);
+			ClothingSimulationInstance.Simulate();
 		}
 	}
 };
@@ -3462,7 +3473,7 @@ public:
 
 bool USkeletalMeshComponent::RequiresPreEndOfFrameSync() const
 {
-	if ((ClothingSimulation != nullptr) && (CVarEnableClothPhysics.GetValueOnGameThread() != 0))
+	if (ClothingSimulationInstances.Num() && CVarEnableClothPhysics.GetValueOnGameThread())
 	{
 		// By default we await the cloth task in the ClothTickFunction, but...
 		// If we have cloth and have no game-thread dependencies on the cloth output, 
@@ -3503,7 +3514,7 @@ const TMap<int32, FClothSimulData>& USkeletalMeshComponent::GetCurrentClothingDa
 		return SEmptyClothSimulationData;
 	}
 
-	return ClothingSimulation ? CurrentSimulationData : SEmptyClothSimulationData;
+	return ClothingSimulationInstances.Num() ? CurrentSimulationData : SEmptyClothSimulationData;
 }
 
 const TMap<int32, FClothSimulData>& USkeletalMeshComponent::GetCurrentClothingData_AnyThread() const
@@ -3511,7 +3522,7 @@ const TMap<int32, FClothSimulData>& USkeletalMeshComponent::GetCurrentClothingDa
 	// This is called during EndOfFrameUpdates, usually in a parallel-for loop. We need to be sure that
 	// the cloth task (if there is one) is complete, but it cannpt be waited for here. See OnPreEndOfFrameUpdateSync
 	// which is called just before EOF updates and is where we would have waited for the cloth task.
-	if (ClothingSimulation && (!IsValidRef(ParallelClothTask) || ParallelClothTask->IsComplete()))
+	if (ClothingSimulationInstances.Num() && (!IsValidRef(ParallelClothTask) || ParallelClothTask->IsComplete()))
 	{
 		return CurrentSimulationData;
 	}
@@ -3524,7 +3535,7 @@ void USkeletalMeshComponent::UpdateClothStateAndSimulate(float DeltaTime, FTickF
 	check(IsInGameThread());
 
 	// If disabled or no simulation
-	if (CVarEnableClothPhysics.GetValueOnGameThread() == 0 || !ClothingSimulation || bDisableClothSimulation)
+	if (CVarEnableClothPhysics.GetValueOnGameThread() == 0 || !ClothingSimulationInstances.Num() || bDisableClothSimulation)
 	{
 		return;
 	}
@@ -3543,7 +3554,10 @@ void USkeletalMeshComponent::UpdateClothStateAndSimulate(float DeltaTime, FTickF
 #if WITH_CLOTH_COLLISION_DETECTION
 	if (bCollideWithAttachedChildren)
 	{
-		ClothingSimulation->ClearExternalCollisions();
+		for (FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
+		{
+			ClothingSimulationInstance.ClearExternalCollisions();
+		}
 
 		CopyClothCollisionsToChildren();
 		CopyChildrenClothCollisionsToParent();
@@ -3598,7 +3612,7 @@ void USkeletalMeshComponent::TickClothing(float DeltaTime, FTickFunction& ThisTi
 #if WITH_EDITOR
 	bIsCompiling = (GetSkeletalMeshAsset() && GetSkeletalMeshAsset()->IsCompiling());
 #endif
-	if (GetSkeletalMeshAsset() == nullptr || !ClothingSimulation || CVarEnableClothPhysics.GetValueOnGameThread() == 0 || bIsCompiling)
+	if (GetSkeletalMeshAsset() == nullptr || !ClothingSimulationInstances.Num() || CVarEnableClothPhysics.GetValueOnGameThread() == 0 || bIsCompiling)
 	{
 		return;
 	}
@@ -3637,10 +3651,9 @@ void USkeletalMeshComponent::GetUpdateClothSimulationData(TMap<int32, FClothSimu
 		return;
 	}
 
-	if(ClothingSimulation)
+	for (const FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
 	{
-		ClothingSimulation->GetSimulationData(OutClothSimData, this, OverrideLocalRootComponent);
-		return;
+		ClothingSimulationInstance.GetSimulationData(OutClothSimData, this, OverrideLocalRootComponent);
 	}
 }
 
@@ -3682,16 +3695,18 @@ void USkeletalMeshComponent::DebugDrawClothing(FPrimitiveDrawInterface* PDI)
 {
 #if WITH_EDITOR && ENABLE_DRAW_DEBUG
 
-	if(ClothingSimulation)
+	if (ClothingSimulationInstances.Num())
 	{
 		FClothingSystemEditorInterfaceModule& ClothingEditorModule = FModuleManager::LoadModuleChecked<FClothingSystemEditorInterfaceModule>(TEXT("ClothingSystemEditorInterface"));
 
-		if(ISimulationEditorExtender* Extender = ClothingEditorModule.GetSimulationEditorExtender(ClothingSimulationFactory->GetFName()))
+		for (const FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
 		{
-			Extender->DebugDrawSimulation(ClothingSimulation, this, PDI);
+			const FName ClothingSimulationFactoryName = ClothingSimulationInstance.GetClothingSimulationFactory()->GetClass()->GetFName();
+			if (ISimulationEditorExtender* const Extender = ClothingEditorModule.GetSimulationEditorExtender(ClothingSimulationFactoryName))
+			{
+				Extender->DebugDrawSimulation(ClothingSimulationInstance.GetClothingSimulation(), this, PDI);
+			}
 		}
-
-		return;
 	}
 
 #endif
@@ -3701,16 +3716,18 @@ void USkeletalMeshComponent::DebugDrawClothingTexts(FCanvas* Canvas, const FScen
 {
 #if WITH_EDITOR && ENABLE_DRAW_DEBUG
 
-	if(ClothingSimulation)
+	if (ClothingSimulationInstances.Num())
 	{
 		FClothingSystemEditorInterfaceModule& ClothingEditorModule = FModuleManager::LoadModuleChecked<FClothingSystemEditorInterfaceModule>(TEXT("ClothingSystemEditorInterface"));
 
-		if(ISimulationEditorExtender* Extender = ClothingEditorModule.GetSimulationEditorExtender(ClothingSimulationFactory->GetFName()))
+		for (const FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
 		{
-			Extender->DebugDrawSimulationTexts(ClothingSimulation, this, Canvas, SceneView);
+			const FName ClothingSimulationFactoryName = ClothingSimulationInstance.GetClothingSimulationFactory()->GetClass()->GetFName();
+			if (ISimulationEditorExtender* const Extender = ClothingEditorModule.GetSimulationEditorExtender(ClothingSimulationFactoryName))
+			{
+				Extender->DebugDrawSimulationTexts(ClothingSimulationInstance.GetClothingSimulation(), this, Canvas, SceneView);
+			}
 		}
-
-		return;
 	}
 
 #endif

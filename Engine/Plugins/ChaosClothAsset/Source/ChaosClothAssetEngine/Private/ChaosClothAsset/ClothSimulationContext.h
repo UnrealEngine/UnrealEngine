@@ -4,12 +4,12 @@
 
 #include "Containers/Array.h"
 #include "Math/Transform.h"
-#include "ClothingSimulation.h"
-
-class UChaosClothComponent;
+#include "ClothingSimulationCacheData.h"
 
 namespace UE::Chaos::ClothAsset
 {
+	class IClothComponentAdapter;
+
 	/**
 	 * Cloth simulation context.
 	 * Class used to pass data between the cloth component and its simulation proxy.
@@ -59,7 +59,7 @@ namespace UE::Chaos::ClothAsset
 		FClothingSimulationCacheData CacheData;
 
 		/** Fill the context from data collected from the specified component. */
-		void Fill(const UChaosClothComponent& ClothComponent, float InDeltaTime, float MaxDeltaTime, bool bIsInitialization = false, FClothingSimulationCacheData* CacheData = nullptr);
+		void Fill(const IClothComponentAdapter& ClothComponentAdapter, float InDeltaTime, float MaxDeltaTime, bool bIsInitialization = false, FClothingSimulationCacheData* CacheData = nullptr);
 
 	private:
 		TArray<uint16> RequiredExtraBones;  // Avoids reallocations while calculating RefToLocalMatrices

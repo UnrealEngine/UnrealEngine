@@ -3,6 +3,7 @@
 #include "ChaosCloth/ChaosClothPrivate.h"
 
 #include "ClothingSimulation.h"
+#include "ClothingSimulationInstance.h"
 #include "ClothingAsset.h"
 #include "ChaosCloth/ChaosClothConfig.h"
 
@@ -331,7 +332,7 @@ IClothingSimulationContext* FClothingSimulation::CreateContext()
 	return new FClothingSimulationContext();
 }
 
-void FClothingSimulation::CreateActor(USkeletalMeshComponent* InOwnerComponent, UClothingAssetBase* InAsset, int32 InSimDataIndex)
+void FClothingSimulation::CreateActor(USkeletalMeshComponent* InOwnerComponent, const UClothingAssetBase* InAsset, int32 InSimDataIndex)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FClothingSimulation_CreateActor);
 	SCOPE_CYCLE_COUNTER(STAT_ChaosClothCreateActor);
@@ -345,7 +346,7 @@ void FClothingSimulation::CreateActor(USkeletalMeshComponent* InOwnerComponent, 
 	}
 
 	// ClothSharedSimConfig should either be a nullptr, or point to an object common to the whole skeletal mesh
-	UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(InAsset);
+	const UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(InAsset);
 	if (!ClothSharedSimConfig)
 	{
 		ClothSharedSimConfig = Asset->GetClothConfig<UChaosClothSharedSimConfig>();
@@ -353,7 +354,7 @@ void FClothingSimulation::CreateActor(USkeletalMeshComponent* InOwnerComponent, 
 		UpdateSimulationFromSharedSimConfig();
 
 		// Must set the local space location prior to adding any mesh/cloth, as otherwise the start poses would be in the wrong local space
-		const FClothingSimulationContext* const Context = static_cast<const FClothingSimulationContext*>(InOwnerComponent->GetClothingSimulationContext());
+		const FClothingSimulationContext* const Context = GetClothingSimulationContext(InOwnerComponent);
 		check(Context);
 		static const bool bReset = true;
 		const FReal WorldToSolverScale = bUseLocalSpaceSimulation ? Context->SolverGeometryScale : 1.;
@@ -494,7 +495,7 @@ bool FClothingSimulation::ShouldSimulate() const
 	return false;
 }
 
-void FClothingSimulation::Simulate(IClothingSimulationContext* InContext)
+void FClothingSimulation::Simulate(const IClothingSimulationContext* InContext)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FClothingSimulation_Simulate);
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -502,7 +503,7 @@ void FClothingSimulation::Simulate(IClothingSimulationContext* InContext)
 #endif
 	{
 		SCOPE_CYCLE_COUNTER(STAT_ChaosClothSimulate);
-		const FClothingSimulationContext* const Context = static_cast<FClothingSimulationContext*>(InContext);
+		const FClothingSimulationContext* const Context = static_cast<const FClothingSimulationContext*>(InContext);
 		if (Context->DeltaSeconds == 0.f)
 		{
 			return;
@@ -612,8 +613,8 @@ void FClothingSimulation::Simulate(IClothingSimulationContext* InContext)
 
 void FClothingSimulation::GetSimulationData(
 	TMap<int32, FClothSimulData>& OutData,
-	USkeletalMeshComponent* InOwnerComponent,
-	USkinnedMeshComponent* InOverrideComponent) const
+	const USkeletalMeshComponent* InOwnerComponent,
+	const USkinnedMeshComponent* InOverrideComponent) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FClothingSimulation_GetSimulationData);
 	SCOPE_CYCLE_COUNTER(STAT_ChaosClothGetSimulationData);
@@ -635,7 +636,7 @@ void FClothingSimulation::GetSimulationData(
 	const FReal LocalSpaceScale = Solver->GetLocalSpaceScale();
 
 	// Retrieve the component transforms
-	const FClothingSimulationContext* const Context = static_cast<const FClothingSimulationContext*>(InOwnerComponent->GetClothingSimulationContext());
+	const FClothingSimulationContext* const Context = GetClothingSimulationContext(InOwnerComponent);
 	check(Context);  // A simulation can't be created without context
 	const FTransform& OwnerTransform = Context->ComponentToWorld;
 
@@ -752,7 +753,7 @@ FBoxSphereBounds FClothingSimulation::GetBounds(const USkeletalMeshComponent* In
 	}
 	else if (InOwnerComponent)
 	{
-		const FClothingSimulationContext* const Context = static_cast<const FClothingSimulationContext*>(InOwnerComponent->GetClothingSimulationContext());
+		const FClothingSimulationContext* const Context = GetClothingSimulationContext(InOwnerComponent);
 		check(Context);  // A simulation can't be created without context
 		const FTransform& OwnerTransform = Context->ComponentToWorld;
 		// Return local bounds
@@ -876,6 +877,18 @@ FClothingSimulationCloth* Chaos::FClothingSimulation::GetCloth(int32 ClothId)
 		});
 
 	return Cloth ? Cloth->Get(): nullptr;
+}
+
+const FClothingSimulationContext* FClothingSimulation::GetClothingSimulationContext(const USkeletalMeshComponent* SkeletalMeshComponent) const
+{
+	for (const FClothingSimulationInstance& ClothingSimulationInstance : SkeletalMeshComponent->GetClothingSimulationInstances())
+	{
+		if (ClothingSimulationInstance.GetClothingSimulation() == this)
+		{
+			return static_cast<const FClothingSimulationContext*>(ClothingSimulationInstance.GetClothingSimulationContext());
+		}
+	}
+	return nullptr;
 }
 
 }  // End namespace Chaos

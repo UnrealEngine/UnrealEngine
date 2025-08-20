@@ -1,0 +1,84 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ClothingSimulationInstance.h"
+#include "ClothCollisionData.h"
+#include "ClothingSimulationInteractor.h"
+#include "ClothingSimulationFactory.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ClothingSimulationInstance)
+
+FClothingSimulationInstance::FClothingSimulationInstance(USkeletalMeshComponent* SkeletalMeshComponent, const FFactoryAssetGroup& FactoryAssetGroup)
+	: ClothingSimulation(FactoryAssetGroup.ClothingSimulationFactory->CreateSimulation())
+	, ClothingSimulationContext(ClothingSimulation->CreateContext())
+	, ClothingSimulationInteractor(static_cast<const UClothingSimulationFactory*>(FactoryAssetGroup.ClothingSimulationFactory)->SupportsRuntimeInteraction() ? FactoryAssetGroup.ClothingSimulationFactory->CreateInteractor() : nullptr)
+	, ClothingSimulationFactory(FactoryAssetGroup.ClothingSimulationFactory)
+{
+	check(ClothingSimulation);
+	ClothingSimulation->Initialize();
+
+	const bool bIsInitialization = true;
+	FillContext(SkeletalMeshComponent, 0.f, bIsInitialization);
+
+	for (int32 ClothingAssetIndex = 0; ClothingAssetIndex < FactoryAssetGroup.ClothingAssets.Num(); ++ClothingAssetIndex)
+	{
+		if (const UClothingAssetBase* const ClothingAsset = FactoryAssetGroup.ClothingAssets[ClothingAssetIndex])
+		{
+			ClothingSimulation->CreateActor(SkeletalMeshComponent, ClothingAsset, ClothingAssetIndex);
+
+			if (ClothingSimulationInteractor)
+			{
+				ClothingSimulationInteractor->CreateClothingInteractor(ClothingAsset, ClothingAssetIndex);
+			}
+		}
+	}
+	ClothingSimulation->EndCreateActor();
+}
+
+FClothingSimulationInstance::FClothingSimulationInstance() = default;
+
+FClothingSimulationInstance::~FClothingSimulationInstance()
+{
+	if (ClothingSimulation)
+	{
+		if (ClothingSimulationContext)
+		{
+			ClothingSimulation->DestroyContext(ClothingSimulationContext);
+		}
+		ClothingSimulation->DestroyActors();
+		ClothingSimulation->Shutdown();
+		if (ClothingSimulationFactory)
+		{
+			ClothingSimulationFactory->DestroySimulation(ClothingSimulation);
+		}
+	}
+}
+
+void FClothingSimulationInstance::RemoveAllClothingActors()
+{
+	if (ClothingSimulationInteractor)
+	{
+		ClothingSimulationInteractor->DestroyClothingInteractors();
+	}
+	ClothingSimulation->DestroyActors();
+}
+
+void FClothingSimulationInstance::SyncClothingInteractor(bool bNeedsHardReset)
+{
+	if (ClothingSimulationInteractor)
+	{
+		if (bNeedsHardReset)
+		{
+			ClothingSimulationInteractor->ClothConfigUpdated();
+		}
+
+		ClothingSimulationInteractor->Sync(ClothingSimulation, ClothingSimulationContext);
+	}
+}
+
+void FClothingSimulationInstance::AppendUniqueCollisions(FClothCollisionData& OutCollisions, bool bIncludeExternal) const
+{
+	FClothCollisionData CollisionsToAppend;
+	ClothingSimulation->GetCollisions(CollisionsToAppend, bIncludeExternal);
+
+	OutCollisions.AppendUnique(CollisionsToAppend);
+}

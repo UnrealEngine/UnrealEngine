@@ -119,12 +119,14 @@ namespace UE::LevelSnapshots::Private::EngineTypesRestorationFence
 
 	static void DisableClothingSimulationFactory(ILevelSnapshotsModule& Module)
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		// This property is directly set by RegisterComponent and similar functions... we have no chance of restoring this property properly
 		const FProperty* ClothingSimulationFactory = USkeletalMeshComponent::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(USkeletalMeshComponent, ClothingSimulationFactory));
 		if (ensure(ClothingSimulationFactory))
 		{
 			Module.AddExplicitlyUnsupportedProperties({ ClothingSimulationFactory });
 		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	
 	void RegisterSpecialEngineTypeSupport(FLevelSnapshotsModule& Module)

@@ -14,6 +14,8 @@
 
 #include "ClothingSimulationFactory.generated.h"
 
+#define UE_API CLOTHINGSYSTEMRUNTIMEINTERFACE_API
+
 class FName;
 class IClothingSimulation;
 class UClass;
@@ -29,7 +31,7 @@ class IClothingSimulationFactoryClassProvider : public IModularFeature
 public:
 
 	// The feature name to register against for providers
-	static CLOTHINGSYSTEMRUNTIMEINTERFACE_API const FName FeatureName;
+	static UE_API const FName FeatureName;
 
 	// Called by the engine to get the clothing simulation factory associated with this
 	// provider for skeletal mesh components (see USkeletalMeshComponent constructor).
@@ -47,7 +49,12 @@ public:
 	// Return the default clothing simulation factory class as set by the build or by
 	// the p.Cloth.DefaultClothingSimulationFactoryClass console variable if any available.
 	// Otherwise return the last registered factory.
-	static CLOTHINGSYSTEMRUNTIMEINTERFACE_API TSubclassOf<class UClothingSimulationFactory> GetDefaultClothingSimulationFactoryClass();
+	static UE_API TSubclassOf<class UClothingSimulationFactory> GetDefaultClothingSimulationFactoryClass();
+
+	// Return the clothing simulation factory class for.the specified asset.
+	// Calls SupportsAsset() internally.
+	// If multiple simulation classes support this asset then this returns the first one registered through IClothingSimulationFactoryClassProvider.
+	static UE_API UClothingSimulationFactory* GetClothingSimulationFactory(const UClothingAssetBase* InAsset);
 
 	// Create a simulation object for a skeletal mesh to use (see IClothingSimulation)
 	virtual IClothingSimulation* CreateSimulation()
@@ -59,13 +66,25 @@ public:
 
 	// Given an asset, decide whether this factory can create a simulation to use the data inside
 	// (return false if data is invalid or missing in the case of custom data)
-	virtual bool SupportsAsset(UClothingAssetBase* InAsset)
+	virtual bool SupportsAsset(const UClothingAssetBase* InAsset) const
 	PURE_VIRTUAL(UClothingSimulationFactory::SupportsAsset, return false;);
+
+	UE_DEPRECATED(5.7, "Use const version instead.")
+	virtual bool SupportsAsset(UClothingAssetBase* InAsset)
+	{
+		return static_cast<const UClothingSimulationFactory*>(this)->SupportsAsset(InAsset);
+	}
 
 	// Whether or not we provide an interactor object to manipulate the simulation at runtime.
 	// If true is returned then CreateInteractor *must* create a valid object to handle this
-	virtual bool SupportsRuntimeInteraction()
+	virtual bool SupportsRuntimeInteraction() const
 	PURE_VIRTUAL(UClothingSimulationFactory::SupportsRuntimeInteraction, return false;);
+
+	UE_DEPRECATED(5.7, "Use const version instead.")
+	virtual bool SupportsRuntimeInteraction()
+	{
+		return static_cast<const UClothingSimulationFactory*>(this)->SupportsRuntimeInteraction();
+	}
 
 	// Creates the runtime interactor object for a clothing simulation. This object will
 	// receive events allowing it to write data to the simulation context in a safe manner
@@ -80,3 +99,5 @@ public:
 	virtual const UEnum* GetWeightMapTargetEnum() const
 	PURE_VIRTUAL(UClothingSimulationFactory::GetWeightMapTargetEnum, return nullptr;);
 };
+
+#undef UE_API

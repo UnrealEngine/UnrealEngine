@@ -2,6 +2,7 @@
 
 #include "ChaosCloth/SkeletalMeshComponentCacheAdapter.h"
 #include "ChaosCloth/ChaosClothingCacheSchema.h"
+#include "ChaosCloth/ChaosClothPrivate.h"
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/ChaosCache.h"
 #include "Chaos/CacheManagerActor.h"
@@ -73,10 +74,19 @@ namespace Chaos
 		{
 			if( USkeletalMeshComponent* MeshComp = CastChecked<USkeletalMeshComponent>(InComponent) )
 			{
+				if (MeshComp->GetClothingSimulationInstances().Num() > 1)
+				{
+					static bool bErroredOnce = false;
+					UE_CLOG(!bErroredOnce, LogChaosCloth, Error,
+						TEXT("SkeletalMeshComponent [%s] has more than one clothing simulation running, but cloth caching can only deal with a single one."), *MeshComp->GetName());
+					bErroredOnce = true;
+				}
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				if(MeshComp->GetClothingSimulation())
 				{
 					return StaticCast<FClothingSimulation*>(MeshComp->GetClothingSimulation())->Solver.Get();
 				}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 		return nullptr;

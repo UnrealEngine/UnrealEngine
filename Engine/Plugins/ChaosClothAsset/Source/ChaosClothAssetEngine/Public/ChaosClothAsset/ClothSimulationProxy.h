@@ -11,10 +11,9 @@
 
 #define UE_API CHAOSCLOTHASSETENGINE_API
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-namespace Dataflow = UE::Dataflow;
-#else
-namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
+class UChaosClothAsset;
+class UChaosClothComponent;
 #endif
 
 namespace Chaos
@@ -28,8 +27,7 @@ namespace Chaos
 	class FClothVisualizationNoGC;
 }
 
-class UChaosClothComponent;
-class UChaosClothAsset;
+class UChaosClothAssetBase;
 struct FChaosClothSimulationModel;
 struct FReferenceSkeleton;
 struct FClothingSimulationCacheData;
@@ -37,19 +35,20 @@ struct FClothingSimulationCacheData;
 namespace UE::Chaos::ClothAsset
 {
 	class FCollisionSourcesProxy;
+	class IClothComponentAdapter;
 	struct FClothSimulationContext;
 
 	/**
 	 * Cloth simulation proxy.
-	 * Class used to share data between the cloth simulation and the cloth component.
+	 * Class used to share data between the cloth simulation and the component.
 	 */
 	class FClothSimulationProxy : public FDataflowPhysicsSolverProxy
 	{
 	public:
-		UE_API explicit FClothSimulationProxy(const UChaosClothComponent& InClothComponent);
+		UE_API explicit FClothSimulationProxy(const IClothComponentAdapter& ClothComponentAdapter);
 		UE_API ~FClothSimulationProxy();
 
-		FClothSimulationProxy() = delete;  // This object cannot be created without a valid reference to a parent UChaosClothComponent 
+		FClothSimulationProxy() = delete;  // This object cannot be created without a valid reference to an owner component 
 		FClothSimulationProxy(const FClothSimulationProxy&) = delete;  // Disable the copy as there must be a single unique proxy per component
 		FClothSimulationProxy(FClothSimulationProxy&&) = delete;  // Disable the move to force it to be associated with a valid component reference
 		FClothSimulationProxy& operator=(const FClothSimulationProxy&) = delete;
@@ -58,7 +57,7 @@ namespace UE::Chaos::ClothAsset
 		UE_API virtual void PostConstructor();
 
 		/** Start the simulation if it isn't paused or suspended and return true, or simply update the existing simulation data and return false otherwise. */
-		UE_API bool Tick_GameThread(float DeltaTime);
+		UE_API bool Tick_GameThread(float DeltaTime, bool bUseParallelTask = true);
 
 		/** Wait for the parallel task to complete if one was running, and update the simulation data. */
 		UE_API void CompleteParallelSimulation_GameThread();
@@ -153,7 +152,7 @@ UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TMap<int32, FClothSimulData> CurrentSimulationData;
 
 		// Owner component
-		const UChaosClothComponent& ClothComponent;
+		const IClothComponentAdapter& ClothComponentAdapter;
 
 		// Simulation context used to store the required component data for the duration of the simulation
 		TUniquePtr<FClothSimulationContext> ClothSimulationContext;
@@ -198,20 +197,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		std::atomic<int32> LastLinearSolveIterations; // For single cloth only.
 		std::atomic<float> LastLinearSolveError; // For single cloth only.
 
-		mutable bool bHasInvalidReferenceBoneTransforms = false;
-		bool bNeedResetClothFromNanCheck = false;
-
 		// Cached value of the MaxPhysicsDeltaTime setting for the life of this proxy
 		const float MaxDeltaTime;
 
-		// Whether the proxy has been running the simulation, for internal use only
-		bool bIsSimulating;
-
-		// Whether the proxy has finished initialization, for internal use only
-		bool bIsInitialized = false;
-
-		// Whether the proxy was initialized when Tick_GameThread/PreProcess_GameThread was called, for internal use only
-		bool bIsPreProcessed = false;
+		mutable bool bHasInvalidReferenceBoneTransforms : 1 = false;
+		mutable bool bHasNonMatchingReferenceBones : 1 = false;
+		bool bNeedResetClothFromNanCheck : 1 = false;
+		bool bIsSimulating : 1 = false;  // Whether the proxy has been running the simulation, for internal use only
+		bool bIsInitialized : 1 = false;  // Whether the proxy has finished initialization, for internal use only
+		bool bIsPreProcessed : 1 = false;  // Whether the proxy was initialized when Tick_GameThread/PreProcess_GameThread was called, for internal use only
 	};
 
 #if !defined(CHAOS_TRANSFORM_CLOTH_SIMUL_DATA_ISPC_ENABLED_DEFAULT)

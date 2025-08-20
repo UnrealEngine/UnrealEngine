@@ -45,6 +45,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "ClothingSimulationInstance.h"
 #include "ClothingSimulationInteractor.h"
 #include "UnrealExporter.h"
 #include "Exporters/Exporter.h"
@@ -3732,9 +3733,15 @@ void FPhysicsAssetEditorSharedData::ForceDisableSimulation()
 
 void FPhysicsAssetEditorSharedData::UpdateClothPhysics()
 {
-	if(EditorSkelComp && EditorSkelComp->GetClothingSimulationInteractor())
+	if (EditorSkelComp)
 	{
-		EditorSkelComp->GetClothingSimulationInteractor()->PhysicsAssetUpdated();
+		for (const FClothingSimulationInstance& ClothingSimulationInstance : EditorSkelComp->GetClothingSimulationInstances())
+		{
+			if (ClothingSimulationInstance.GetClothingSimulationInteractor())
+			{
+				ClothingSimulationInstance.GetClothingSimulationInteractor()->PhysicsAssetUpdated();
+			}
+		}
 	}
 }
 

@@ -13,6 +13,7 @@
 #include "Engine/World.h"
 #include "Misc/ConfigCacheIni.h"
 #include "ClothCollisionData.h"
+#include "ClothingSimulationInstance.h"
 
 void FEnvironmentalCollisions::AppendCollisionDataFromEnvironment(const USceneComponent* SceneComponent, FClothCollisionData& CollisionData)
 {
@@ -341,11 +342,21 @@ void FEnvironmentalCollisions::AppendCollisionDataFromEnvironment(const USceneCo
 						continue;
 					}
 
-					if (SkelComp->GetClothingSimulation())
+					const TArray<FClothingSimulationInstance>& ClothingSimulationInstances = SkelComp->GetClothingSimulationInstances();
+					if (ClothingSimulationInstances.Num())
 					{
 						// append skeletal component collisions
 						FClothCollisionData SkelCollisionData;
-						SkelComp->GetClothingSimulation()->GetCollisions(SkelCollisionData, false);
+						constexpr bool bIncludeExternal = false;
+
+						ClothingSimulationInstances[0].GetCollisions(SkelCollisionData, bIncludeExternal);
+
+						// AppendUnique is quite expensive, so let's only call it for subsequent clothing simulation instances
+						for (int32 Index = 1 ; Index < ClothingSimulationInstances.Num(); ++Index)
+						{
+							ClothingSimulationInstances[Index].AppendUniqueCollisions(SkelCollisionData, bIncludeExternal);
+						}
+
 						CollisionData.Append(SkelCollisionData);
 					}
 				}

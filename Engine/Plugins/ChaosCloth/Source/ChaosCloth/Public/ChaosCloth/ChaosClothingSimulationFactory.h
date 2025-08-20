@@ -13,9 +13,9 @@ class UChaosClothingSimulationFactory final : public UClothingSimulationFactory
 public:
 	CHAOSCLOTH_API virtual IClothingSimulation* CreateSimulation() override;
 	CHAOSCLOTH_API virtual void DestroySimulation(IClothingSimulation* InSimulation) override;
-	CHAOSCLOTH_API virtual bool SupportsAsset(UClothingAssetBase* InAsset) override;
+	CHAOSCLOTH_API virtual bool SupportsAsset(const UClothingAssetBase* InAsset) const override;
 
-	CHAOSCLOTH_API virtual bool SupportsRuntimeInteraction() override;
+	CHAOSCLOTH_API virtual bool SupportsRuntimeInteraction() const override;
 	CHAOSCLOTH_API virtual UClothingSimulationInteractor* CreateInteractor() override;
 
 	CHAOSCLOTH_API virtual TArrayView<const TSubclassOf<UClothConfigBase>> GetClothConfigClasses() const override;

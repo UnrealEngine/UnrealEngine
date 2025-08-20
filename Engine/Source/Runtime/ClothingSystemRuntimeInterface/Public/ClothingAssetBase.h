@@ -89,6 +89,12 @@ public:
 	virtual void RefreshBoneMapping(USkeletalMesh* InSkelMesh)
 	PURE_VIRTUAL(UClothingAssetBase::RefreshBoneMapping, );
 
+	/** Check the validity of this clothing data, for example for when it is dependent from an asset that isn't ready or accessible. */
+	virtual bool IsValid() const
+	{
+		return true;
+	}
+
 	/** Check the validity of a LOD index */
 	UE_DEPRECATED(5.7, "Use UClothingAssetCommon::IsValidLod() instead.")
 	virtual bool IsValidLod(int32 InLodIndex) const

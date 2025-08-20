@@ -40,6 +40,7 @@ protected:
 
 	friend class USkeletalMeshComponent;
 	friend class FParallelClothTask;
+	friend struct FClothingSimulationInstance;
 	friend struct FEnvironmentalCollisions;
 
 	/**
@@ -49,7 +50,16 @@ protected:
 	 * @param InAsset - The asset to create an actor from
 	 * @param SimDataIndex - the sim data index to use when doing the writeback in GetSimulationData
 	 */
-	virtual void CreateActor(USkeletalMeshComponent* InOwnerComponent, UClothingAssetBase* InAsset, int32 SimDataIndex) = 0;
+	virtual void CreateActor(USkeletalMeshComponent* InOwnerComponent, const UClothingAssetBase* InAsset, int32 SimDataIndex) {}
+
+	UE_DEPRECATED(5.7, "Use const arguments version instead,")
+	virtual void CreateActor(USkeletalMeshComponent* InOwnerComponent, UClothingAssetBase* InAsset, int32 SimDataIndex)
+	{
+		return CreateActor(InOwnerComponent, static_cast<const UClothingAssetBase*>(InAsset), SimDataIndex);
+	}
+
+	/** Called once all CreateActor have been called. */
+	virtual void EndCreateActor() {}
 
 	/** Create a new context, will not be filled, call FillContext before simulating with this context */
 	virtual IClothingSimulationContext* CreateContext() = 0;
@@ -58,16 +68,20 @@ protected:
 	 * Fills an existing context for a single simulation step, called by the engine on the game thread prior to simulation 
 	 * @param InComponent - The component to fill the context for
 	 * @param InOutContext - The context to fill
-	 */
-	virtual void FillContext(USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext) = 0;
-
-	/**
-	 * Fills an existing context for a single simulation step, called by the engine on the game thread prior to simulation 
-	 * @param InComponent - The component to fill the context for
-	 * @param InOutContext - The context to fill
 	 * @param bIsInitialization - Whether this fill is occurring as part of the actor creation stage
 	 */
-	virtual void FillContext(USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization) = 0;
+	virtual void FillContext(const USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization) const {}
+
+	UE_DEPRECATED(5.7, "Use const version instead.")
+	virtual void FillContext(USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization)
+	{
+		return static_cast<const IClothingSimulation*>(this)->FillContext(InComponent, InDeltaTime, InOutContext, bIsInitialization);
+	}
+	UE_DEPRECATED(5.7, "Use const version instead.")
+	virtual void FillContext(USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext)
+	{
+		return static_cast<const IClothingSimulation*>(this)->FillContext(InComponent, InDeltaTime, InOutContext, false);
+	}
 
 	/** Initialize the simulation, will be called before any Simulate calls */
 	virtual void Initialize() = 0;
@@ -91,7 +105,13 @@ protected:
 	 * New callers should make care to make sure only the correct context is ever passed through
 	 * @param InContext - The context to use during simulation, will have been filled in FillContext
 	 */
-	virtual void Simulate(IClothingSimulationContext* InContext) = 0;
+	virtual void Simulate(const IClothingSimulationContext* InContext) {}
+	
+	UE_DEPRECATED(5.7, "Use const argument version instead,")
+	virtual void Simulate(IClothingSimulationContext* InContext)
+	{
+		return Simulate(static_cast<const IClothingSimulationContext*>(InContext));
+	}
 
 	/** Simulation should remove all of it's actors when next possible and free them */
 	virtual void DestroyActors() = 0;
@@ -105,10 +125,16 @@ protected:
 	/** 
 	 * Fill FClothSimulData map for the clothing simulation. Should fill a map pair per-actor 
 	 * @param OutData - The simulation data to write to
-	 * @param InOwnerComponent - the component that owns the simulation
-	 * @param InOverrideComponent - An override component if bound to a leader pose component
+	 * @param OwnerComponent - the component that owns the simulation
+	 * @param OverrideComponent - An override component if bound to a leader pose component
 	 */
-	virtual void GetSimulationData(TMap<int32, FClothSimulData>& OutData, USkeletalMeshComponent* InOwnerComponent, USkinnedMeshComponent* InOverrideComponent) const = 0;
+	virtual void GetSimulationData(TMap<int32, FClothSimulData>& OutData, const USkeletalMeshComponent* OwnerComponent, const USkinnedMeshComponent* OverrideComponent) const {}
+
+	UE_DEPRECATED(5.7, "Use const version instead.")
+	virtual void GetSimulationData(TMap<int32, FClothSimulData>& OutData, USkeletalMeshComponent* InOwnerComponent, USkinnedMeshComponent* InOverrideComponent) const
+	{
+		return GetSimulationData(OutData, static_cast<const USkeletalMeshComponent*>(InOwnerComponent), static_cast<const USkinnedMeshComponent*>(InOverrideComponent));
+	}
 
 	/** Get the bounds of the simulation mesh in local simulation space */
 	virtual FBoxSphereBounds GetBounds(const USkeletalMeshComponent* InOwnerComponent) const = 0;

@@ -5,6 +5,8 @@
 #include "ChaosWeightMapTarget.h"
 #include "ClothingAsset.h"
 #include "ClothingSimulation.h"
+#include "ClothingSimulationInstance.h"
+#include "ClothingSimulationFactory.h"
 #include "Engine/SkeletalMesh.h"
 
 namespace Chaos
@@ -275,8 +277,19 @@ namespace Chaos
 
 	const FClothingSimulationContextCommon* FClothingSimulationSkeletalMesh::GetContext() const
 	{
-		return GetSkeletalMeshComponent() ?
-			static_cast<const FClothingSimulationContextCommon*>(GetSkeletalMeshComponent()->GetClothingSimulationContext()) :
-			nullptr;
+		if (SkeletalMeshComponent)
+		{
+			for (const FClothingSimulationInstance& ClothingSimulationInstance : SkeletalMeshComponent->GetClothingSimulationInstances())
+			{
+				if (UClothingSimulationFactory* const ClothingSimulationFactory = ClothingSimulationInstance.GetClothingSimulationFactory())
+				{
+					if (ClothingSimulationFactory->SupportsAsset(Asset))
+					{
+						return static_cast<const FClothingSimulationContextCommon*>(ClothingSimulationInstance.GetClothingSimulationContext());
+					}
+				}
+			}
+		}
+		return nullptr;
 	}
 }  // End namespace Chaos

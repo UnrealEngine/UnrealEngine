@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "ChaosClothAsset/ClothComponentAdapter.h"
+#include "Containers/Array.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "Dataflow/Interfaces/DataflowPhysicsSolver.h"
 #include "ClothComponent.generated.h"
@@ -41,25 +43,32 @@ USTRUCT()
 struct FChaosClothSimulationProperties final
 {
 	GENERATED_BODY()
-private:
-	friend UChaosClothComponent;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UChaosClothAssetInteractor> ClothOutfitInteractor;
 	TArray<TSharedPtr<const FManagedArrayCollection>> PropertyCollections;
 	TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>> CollectionPropertyFacades;
 
+	FChaosClothSimulationProperties() = default;
+	explicit FChaosClothSimulationProperties(const TArray<TSharedRef<const FManagedArrayCollection>>& AssetPropertyCollections)
+	{
+		Initialize(AssetPropertyCollections);
+	}
 	void Initialize(const TArray<TSharedRef<const FManagedArrayCollection>>& AssetPropertyCollections);
 };
 
 /**
  * Cloth simulation component.
  */
-UCLASS(MinimalAPI, 
-	ClassGroup = Physics, 
+UCLASS(MinimalAPI,
+	ClassGroup = Physics,
 	Meta = (BlueprintSpawnableComponent, ToolTip = "Chaos Cloth Component"),
 	DisplayName = "Chaos Cloth Component",
 	HideCategories = (Object, "Mesh|SkeletalAsset", Constraints, Advanced, Cooking, Collision, Navigation))
-class UChaosClothComponent : public USkinnedMeshComponent, public IDataflowPhysicsSolverInterface
+	class UChaosClothComponent
+	: public USkinnedMeshComponent
+	, public IDataflowPhysicsSolverInterface
+	, public UE::Chaos::ClothAsset::IClothComponentAdapter
 {
 	GENERATED_BODY()
 public:
@@ -107,11 +116,15 @@ public:
 	/** Return whether reseting the pose is currently requested. Use GetClothTeleportMode to get teleport mode including any auto-teleport based on teleport thresholds*/
 	bool NeedsReset() const { return bReset || bResetOnce; }
 
-	bool NeedsResetRestLengths() const { return bResetRestLengthsFromMorphTarget; }
-	const FString& GetRestLengthsMorphTargetName() const { return ResetRestLengthsMorphTargetName; }
+	/** Part of the IClothComponentAdapter implementation. */
+	virtual bool NeedsResetRestLengths() const override { return bResetRestLengthsFromMorphTarget; }
+	virtual const FString& GetRestLengthsMorphTargetName() const override { return ResetRestLengthsMorphTargetName; }
 
-	/** Get currently calculated teleport mode. */
-	EClothingTeleportMode GetClothTeleportMode() const { return ClothTeleportMode; }
+	/**
+	 * Get currently calculated teleport mode.
+	 * Part of the IClothComponentAdapter implementation.
+	 */
+	virtual EClothingTeleportMode GetClothTeleportMode() const override { return ClothTeleportMode; }
 
 	/** Stop the simulation, and keep the cloth in its last pose. */
 	UFUNCTION(CallInEditor, BlueprintCallable, Category = "ClothComponent", Meta = (UnsafeDuringActorConstruction, Keywords = "Chaos Cloth Simulation Suspend"))
@@ -121,17 +134,23 @@ public:
 	UFUNCTION(CallInEditor, BlueprintCallable, Category = "ClothComponent", Meta = (UnsafeDuringActorConstruction, Keywords = "Chaos Cloth Simulation Resume"))
 	void ResumeSimulation() { bSuspendSimulation = false; }
 
-	/** Return whether or not the simulation is currently suspended. */
+	/**
+	 * Return whether or not the simulation is currently suspended.
+	 * Part of the IClothComponentAdapter implementation.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Simulation Suspend"))
-	UE_API bool IsSimulationSuspended() const;
+	UE_API virtual bool IsSimulationSuspended() const override;
 
 	/** Set whether or not to enable simulation. */
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (UnsafeDuringActorConstruction, Keywords = "Chaos Cloth Simulation Enable"))
 	void SetEnableSimulation(bool bEnable) { bEnableSimulation = bEnable; }
 
-	/** Return whether or not the simulation is currently enabled. */
+	/**
+	 * Return whether or not the simulation is currently enabled.
+	 * Part of the IClothComponentAdapter implementation.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Simulation Enable"))
-	UE_API bool IsSimulationEnabled() const;
+	UE_API virtual bool IsSimulationEnabled() const override;
 
 	/** Reset all cloth simulation config properties to the values stored in the original cloth asset.*/
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Config Property"))
@@ -174,8 +193,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Collision Source"))
 	UE_API void ResetCollisionSources();
 
-	/** Return all collision sources currently assigned to this component. */
-	UE::Chaos::ClothAsset::FCollisionSources& GetCollisionSources() const { return *CollisionSources; }
+	/**
+	 * Return all collision sources currently assigned to this component.
+	 * Part of the IClothComponentAdapter implementation.
+	 */
+	virtual UE::Chaos::ClothAsset::FCollisionSources& GetCollisionSources() const override { return *CollisionSources; }
 
 	/** Set whether or not to collide with the environment. */
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Collide Environment"))
@@ -201,8 +223,11 @@ public:
 	{
 		return ClothSimulationProperties[ModelIndex].PropertyCollections;
 	}
-	/** Return the solver property collections. */
-	const TArray<TSharedPtr<const FManagedArrayCollection>>& GetSolverPropertyCollections() const
+	/**
+	 * Return the solver property collections.
+	 * Part of the IClothComponentAdapter implementation.
+	 */
+	virtual const TArray<TSharedPtr<const FManagedArrayCollection>>& GetSolverPropertyCollections() const override
 	{
 		return ClothSimulationProperties[0].PropertyCollections;
 	}
@@ -214,10 +239,13 @@ public:
 
 	const UE::Chaos::ClothAsset::FClothSimulationProxy* GetClothSimulationProxy() const { return ClothSimulationProxy.Get(); }
 
-	/** This scale is applied to all cloth geometry (e.g., cloth meshes and collisions) in order to simulate in a different scale space than world.This scale is not applied to distance-based simulation parameters such as MaxDistance.
-	* This property is currently only read by the cloth solver when creating cloth actors, but may become animatable in the future.
-	*/
-	float GetClothGeometryScale() const { return ClothGeometryScale; }
+	/**
+	 * This scale is applied to all cloth geometry (e.g., cloth meshes and collisions) in order to simulate in a different scale space than world.
+	 * This scale is not applied to distance-based simulation parameters such as MaxDistance.
+	 * This property is currently only read by the cloth solver when creating cloth actors, but may become animatable in the future.
+	 * Part of the IClothComponentAdapter implementation.
+	 */
+	virtual float GetClothGeometryScale() const override { return ClothGeometryScale; }
 	void SetClothGeometryScale(float Scale) { ClothGeometryScale = Scale; }
 
 	/**
@@ -317,7 +345,7 @@ protected:
 	UE_API virtual void UnregisterOnBoneTransformsFinalizedDelegate(const FDelegateHandle& DelegateHandle) override;
 	//~ End USkinnedMeshComponent Interface
 
-	// Begin IDataflowPhysicsSolverInterface overrides
+	//~ Begin IDataflowPhysicsSolverInterface Interface
 	virtual FString GetSimulationName() const override {return GetName();};
 	virtual FDataflowSimulationAsset& GetSimulationAsset() override {return SimulationAsset;};
 	virtual const FDataflowSimulationAsset& GetSimulationAsset() const override {return SimulationAsset;};
@@ -329,7 +357,25 @@ protected:
 	UE_API virtual void ReadFromSimulation(const float DeltaTime, const bool bAsyncTask) override;
 	UE_API virtual void PreProcessSimulation(const float DeltaTime) override;
 	UE_API virtual void PostProcessSimulation(const float DeltaTime) override;
-	// End IDataflowPhysicsSolverInterface overrides
+	//~ End IDataflowPhysicsSolverInterface Interface
+
+	//~ Begin IClothComponentAdapter Interface
+	virtual const USkinnedMeshComponent& GetOwnerComponent() const override
+	{
+		return *this;
+	}
+	UE_API virtual const FReferenceSkeleton* GetReferenceSkeleton() const override;
+	virtual TArray<const UChaosClothAssetBase*> GetAssets() const override
+	{
+		return GetAsset() ? TArray<const UChaosClothAssetBase*>{ GetAsset() } : TArray<const UChaosClothAssetBase*>{};
+	}
+	UE_API virtual int32 GetSimulationGroupId(const UChaosClothAssetBase* InAsset, int32 ModelIndex) const override;
+	virtual const TArray<TSharedPtr<const FManagedArrayCollection>>& GetPropertyCollections(const UChaosClothAssetBase* InAsset, int32 ModelIndex) const override
+	{
+		checkf(GetSimulationGroupId(InAsset, ModelIndex) != INDEX_NONE, TEXT("Invalid arguments"));
+		return GetPropertyCollections(ModelIndex);  // There's only this one asset for now, therefore this is the same as calling GetPropertyCollections(ModelIndex)
+	}
+	//~ End IClothComponentAdapter Interface
 
 	/** Override this function for setting up custom simulation proxies when the component is registered. */
 	UE_API virtual TSharedPtr<UE::Chaos::ClothAsset::FClothSimulationProxy> CreateClothSimulationProxy();

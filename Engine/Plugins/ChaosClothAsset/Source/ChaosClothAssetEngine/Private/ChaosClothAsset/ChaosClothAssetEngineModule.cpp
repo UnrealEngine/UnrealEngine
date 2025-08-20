@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosClothAsset/ClothAssetPrivate.h"
-#include "ChaosClothAsset/ClothAssetSKMSimulationFactory.h"
+#include "ChaosClothAsset/ClothAssetSKMClothingSimulation.h"
 #include "ChaosClothAsset/ClothComponentCacheAdapter.h"
 #include "Features/IModularFeatures.h"
 #include "Modules/ModuleInterface.h"
@@ -55,7 +55,7 @@ namespace UE::Chaos::ClothAsset
 		//~ Begin IClothingSimulationFactoryClassProvider
 		virtual TSubclassOf<class UClothingSimulationFactory> GetClothingSimulationFactoryClass() const override
 		{
-			return UChaosClothAssetSKMSimulationFactory::StaticClass();
+			return UChaosClothAssetSKMClothingSimulationFactory::StaticClass();
 		}
 		//~ End IClothingSimulationFactoryClassProvider
 

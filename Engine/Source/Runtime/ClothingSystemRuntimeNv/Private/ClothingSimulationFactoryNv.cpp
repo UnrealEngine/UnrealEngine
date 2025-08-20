@@ -16,12 +16,12 @@ void UClothingSimulationFactoryNv::DestroySimulation(IClothingSimulation* InSimu
 {
 }
 
-bool UClothingSimulationFactoryNv::SupportsAsset(UClothingAssetBase* InAsset)
+bool UClothingSimulationFactoryNv::SupportsAsset(const UClothingAssetBase* InAsset) const
 {
 	return false;
 }
 
-bool UClothingSimulationFactoryNv::SupportsRuntimeInteraction()
+bool UClothingSimulationFactoryNv::SupportsRuntimeInteraction() const
 {
 	return true;
 }

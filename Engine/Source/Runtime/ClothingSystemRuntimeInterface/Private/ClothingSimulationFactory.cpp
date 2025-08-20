@@ -52,3 +52,25 @@ TSubclassOf<class UClothingSimulationFactory> UClothingSimulationFactory::GetDef
 	return DefaultClothingSimulationFactoryClass;
 }
 
+UClothingSimulationFactory* UClothingSimulationFactory::GetClothingSimulationFactory(const UClothingAssetBase* InAsset)
+{
+	IModularFeatures::Get().LockModularFeatureList();
+	const TArray<IClothingSimulationFactoryClassProvider*> ClassProviders = IModularFeatures::Get().GetModularFeatureImplementations<IClothingSimulationFactoryClassProvider>(IClothingSimulationFactoryClassProvider::FeatureName);
+	IModularFeatures::Get().UnlockModularFeatureList();
+
+	for (const IClothingSimulationFactoryClassProvider* const ClassProvider : ClassProviders)
+	{
+		if (ClassProvider)
+		{
+			const TSubclassOf<UClothingSimulationFactory> ClothingSimulationFactoryClass = ClassProvider->GetClothingSimulationFactoryClass();
+			UClothingSimulationFactory* const ClothingSimulationFactory = ClothingSimulationFactoryClass.GetDefaultObject();
+			if (ClothingSimulationFactory && ClothingSimulationFactory->SupportsAsset(InAsset))
+			{
+				return ClothingSimulationFactory;
+			}
+		}
+	}
+
+	return nullptr;
+}
+

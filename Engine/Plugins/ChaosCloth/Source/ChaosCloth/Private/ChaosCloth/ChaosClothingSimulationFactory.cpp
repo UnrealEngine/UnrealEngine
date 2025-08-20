@@ -17,17 +17,17 @@ IClothingSimulation* UChaosClothingSimulationFactory::CreateSimulation()
 
 void UChaosClothingSimulationFactory::DestroySimulation(IClothingSimulation* InSimulation)
 {
-    delete InSimulation;
+	delete InSimulation;
 }
 
-bool UChaosClothingSimulationFactory::SupportsAsset(UClothingAssetBase* InAsset)
+bool UChaosClothingSimulationFactory::SupportsAsset(const UClothingAssetBase* InAsset) const
 {
-    return true;
+	return Cast<UClothingAssetCommon>(InAsset) != nullptr;
 }
 
-bool UChaosClothingSimulationFactory::SupportsRuntimeInteraction()
+bool UChaosClothingSimulationFactory::SupportsRuntimeInteraction() const
 {
-    return true;
+	return true;
 }
 
 UClothingSimulationInteractor* UChaosClothingSimulationFactory::CreateInteractor()

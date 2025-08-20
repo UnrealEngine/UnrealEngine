@@ -10,6 +10,8 @@
 #include "Algo/AnyOf.h"
 #include "ClothingAsset.generated.h"
 
+#define UE_API CLOTHINGSYSTEMRUNTIMECOMMON_API
+
 class UPhysicsAsset;
 struct FSkelMeshSection;
 
@@ -30,29 +32,47 @@ namespace ClothingAssetUtils
 
 #if WITH_EDITOR
 	/**
-	 * Given a skeletal mesh model, find all of the currently bound clothing assets and their binding information
-	 * @param MeshModel - The skeletal mesh imported model to extract binding from
-	 * @param OutBindings - The list of bindings to write to
+	 * Unbind this clothing asset from the provided skeletal mesh, will remove all LODs.
+	 * @param SkeletalMesh skeletal mesh to remove from.
 	 */
-	void CLOTHINGSYSTEMRUNTIMECOMMON_API
-	GetAllMeshClothingAssetBindings(
-		const USkeletalMesh* InSkelMesh,
-		TArray<FClothingAssetMeshBinding>& OutBindings);
+	UE_API void UnbindFromSkeletalMesh(const UClothingAssetBase& Asset, USkeletalMesh& SkeletalMesh);
 
 	/**
-	 * Similar to above, but only inspects the specified LOD.
+	 * Unbind this clothing asset from the provided skeletal mesh.
+	 * @param Asset The clothing data to unbind.
+	 * @param SkeletalMesh The Skeletal mesh to remove from.
+	 * @param MeshLodIndex Mesh LOD to remove this asset from (could still be bound to other LODs).
 	 */
-	void CLOTHINGSYSTEMRUNTIMECOMMON_API
-	GetAllLodMeshClothingAssetBindings(
-		const USkeletalMesh* InSkelMesh,
+	UE_API void UnbindFromSkeletalMesh(const UClothingAssetBase& Asset, USkeletalMesh& SkeletalMesh, const int32 MeshLodIndex);
+
+	/**
+	 * Given a skeletal mesh model, find all of the currently bound clothing assets and their binding information.
+	 * @param SkeletalMesh The skeletal mesh to extract binding from.
+	 * @param OutBindings The list of bindings to write to.
+	 */
+	UE_API void GetAllMeshClothingAssetBindings(const USkeletalMesh* SkeletalMesh, TArray<FClothingAssetMeshBinding>& OutBindings);
+
+	/**
+	 * Given a skeletal mesh model, find all of the currently bound clothing assets and their binding information.
+	 * @param SkeletalMesh The skeletal mesh to extract binding from.
+	 * @param OutBindings The list of bindings to write to.
+	 * @param LodIndex The specified LOD.
+	 */
+	UE_API void GetAllLodMeshClothingAssetBindings(
+		const USkeletalMesh* SkeletalMesh,
 		TArray<FClothingAssetMeshBinding>& OutBindings,
-		int32 InLodIndex);
+		int32 LodIndex);
 
 	/**
-	 * Clears the clothing tracking struct of a section.
+	 * Clear all defomer section that relies on the specified cloth sim data bound to a LOD section.
+	 * @param SkeletalMesh The skeletal mesh to clear.
+	 * @param UpdatedLodIndex The recently updated Skeletal Mesh LOD index from which the bias mapping needs to be cleared.
+	 * @param SectionIndex The section to clear.
 	 */
-	CLOTHINGSYSTEMRUNTIMECOMMON_API void 
-	ClearSectionClothingData(FSkelMeshSection& InSection);
+	UE_API void ClearLODBiasMappings(USkeletalMesh& SkeletalMesh, const int32 UpdatedLodIndex, const int32 SectionIndex);
+
+	UE_DEPRECATED(5.7, "Unused low level function, will be removed or re-added as a member to FSkelMeshSection.")
+	UE_API void ClearSectionClothingData(FSkelMeshSection& Section);
 #endif
 }
 
@@ -94,7 +114,7 @@ class UClothingAssetCommon : public UClothingAssetBase
 	GENERATED_BODY()
 public:
 
-	CLOTHINGSYSTEMRUNTIMECOMMON_API UClothingAssetCommon(const FObjectInitializer& ObjectInitializer);
+	UE_API UClothingAssetCommon(const FObjectInitializer& ObjectInitializer);
 
 #if WITH_EDITOR
 
@@ -102,45 +122,45 @@ public:
 	 * Create weights for skinning the render mesh to our simulation mesh, and 
 	 * weights to drive our sim mesh from the skeleton.
 	 */
-	CLOTHINGSYSTEMRUNTIMECOMMON_API virtual bool BindToSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex, const int32 InSectionIndex, const int32 InAssetLodIndex) override;
+	UE_API virtual bool BindToSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex, const int32 InSectionIndex, const int32 InAssetLodIndex) override;
 
 	/**
 	 * Helper that invokes \c UnbindFromSkeletalMesh() for each avilable entry in 
 	 * \p InSkelMesh->GetImportedModel()'s LODModel.
 	 */
-	CLOTHINGSYSTEMRUNTIMECOMMON_API virtual void UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh) override;
-	CLOTHINGSYSTEMRUNTIMECOMMON_API virtual void UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex) override;
+	UE_API virtual void UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh) override;
+	UE_API virtual void UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex) override;
 
 	/**
 	 * Update all extra LOD deformer mappings.
 	 * This should be called whenever the raytracing LOD bias has changed.
 	 */
-	CLOTHINGSYSTEMRUNTIMECOMMON_API virtual void UpdateAllLODBiasMappings(USkeletalMesh* SkeletalMesh) override;
+	UE_API virtual void UpdateAllLODBiasMappings(USkeletalMesh* SkeletalMesh) override;
 
 	/** 
 	 * Callback envoked after weights have been edited.
 	 * Calls \c PushWeightsToMesh() on each \c ClothLodData, and invalidates cached data. 
 	 * Optionaly recalculate the owner's sections fixed vertex data based on this asset masks, and invalidate the DDC for this asset.
 	 */
-	CLOTHINGSYSTEMRUNTIMECOMMON_API void ApplyParameterMasks(bool bUpdateFixedVertData = false, bool bInvalidateDerivedDataCache = true);
+	UE_API void ApplyParameterMasks(bool bUpdateFixedVertData = false, bool bInvalidateDerivedDataCache = true);
 
 	/**
 	 * Builds the LOD transition data.
 	 * When we transition between LODs we skin the incoming mesh to the outgoing mesh
 	 * in exactly the same way the render mesh is skinned to create a smooth swap
 	 */
-	CLOTHINGSYSTEMRUNTIMECOMMON_API void BuildLodTransitionData();
+	UE_API void BuildLodTransitionData();
 
 	//~ Begin UObject interface
 	/**
 	 * Stop any simulation from using this asset.
 	 */
-	CLOTHINGSYSTEMRUNTIMECOMMON_API virtual void PreEditUndo() override;
+	UE_API virtual void PreEditUndo() override;
 
 	/**
 	 * Restart simulation using this asset after undo change.
 	 */
-	CLOTHINGSYSTEMRUNTIMECOMMON_API virtual void PostEditUndo() override;
+	UE_API virtual void PostEditUndo() override;
 	//~ End UObject interface
 #endif // WITH_EDITOR
 
@@ -148,16 +168,16 @@ public:
 	 * Rebuilds the \c UsedBoneIndices array from looking up the entries in the
 	 * \c UsedBoneNames array, in the \p InSkelMesh's reference skeleton.
 	 */
-	CLOTHINGSYSTEMRUNTIMECOMMON_API virtual void RefreshBoneMapping(USkeletalMesh* InSkelMesh) override;
+	UE_API virtual void RefreshBoneMapping(USkeletalMesh* InSkelMesh) override;
 
 	/** Calculates the preferred root bone for the simulation. */
-	CLOTHINGSYSTEMRUNTIMECOMMON_API void CalculateReferenceBoneIndex();
+	UE_API void CalculateReferenceBoneIndex();
 
 	/** Returns \c true if \p InLodIndex is a valid LOD id (index into \c ClothLodData). */
-	CLOTHINGSYSTEMRUNTIMECOMMON_API virtual bool IsValidLod(int32 InLodIndex) const override;
+	UE_API virtual bool IsValidLod(int32 InLodIndex) const override;
 
 	/** Returns the number of valid LOD's (length of the \c ClothLodData array). */
-	CLOTHINGSYSTEMRUNTIMECOMMON_API virtual int32 GetNumLods() const override;
+	UE_API virtual int32 GetNumLods() const override;
 
 #if WITH_EDITORONLY_DATA
 	/**
@@ -170,15 +190,15 @@ public:
 	 * Called on the clothing asset when the base data (physical mesh, config etc.)
 	 * has changed, so any intermediate generated data can be regenerated.
 	 */
-	CLOTHINGSYSTEMRUNTIMECOMMON_API void InvalidateFlaggedCachedData(EClothingCachedDataFlagsCommon Flags);
+	UE_API void InvalidateFlaggedCachedData(EClothingCachedDataFlagsCommon Flags);
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
 	/** * Add a new LOD class instance. */
-	CLOTHINGSYSTEMRUNTIMECOMMON_API virtual int32 AddNewLod() override;
+	UE_API virtual int32 AddNewLod() override;
 
 	/* Called after changes in any of the asset properties. */
-	CLOTHINGSYSTEMRUNTIMECOMMON_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& ChainEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& ChainEvent) override;
 #endif // WITH_EDITOR
 
 	/** Return a const cloth config pointer of the desired cloth config type, or nullptr if there isn't any suitable. */
@@ -198,16 +218,16 @@ public:
 	}
 
 	/** Migrate deprecated objects. */
-	CLOTHINGSYSTEMRUNTIMECOMMON_API virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 #if WITH_EDITORONLY_DATA
-	static CLOTHINGSYSTEMRUNTIMECOMMON_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
+	static UE_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 #endif
 
 	/** Serialize deprecated objects. */
-	CLOTHINGSYSTEMRUNTIMECOMMON_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 	/** Propagate the shared simulation configs between assets. Called after all cloth assets sharing the same simulation are loaded. */
-	CLOTHINGSYSTEMRUNTIMECOMMON_API virtual void PostUpdateAllAssets() override;
+	UE_API virtual void PostUpdateAllAssets() override;
 
 	// The physics asset to extract collisions from when building a simulation.
 	UPROPERTY(EditAnywhere, Category = "Skeletal Mesh Clothing")
@@ -263,12 +283,6 @@ public:
 	int32 ReferenceBoneIndex;
 
 #if WITH_EDITORONLY_DATA
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.5, "This property is obsolete.")
-	UPROPERTY(Meta = (DeprecatedProperty, DeprecationMessage = "This property is obsolete."))
-	TObjectPtr<UClothingAssetCustomData> CustomData;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	/** 
 	 * Deprecated property for transitioning the \c FClothConfig struct to the 
 	 * \c UClothConfigBase array, in a new property called \c ClothConfigs.
@@ -291,12 +305,12 @@ private:
 	// If a config from a different factory exists already, the newly
 	// created config will attempt to initialize its parameters from it.
 	// Return true when at least one config has been added, false otherwise.
-	CLOTHINGSYSTEMRUNTIMECOMMON_API bool AddClothConfigs();
+	bool AddClothConfigs();
 
 	// Propagate the shared simulation configs between assets.
 	// Also migrate all deprecated shared parameters which have been moved to the per cloth configs if required.
 	// Called after a cloth asset is created or loaded.
-	CLOTHINGSYSTEMRUNTIMECOMMON_API void PropagateSharedConfigs(bool bMigrateSharedConfigToConfig=false);
+	void PropagateSharedConfigs(bool bMigrateSharedConfigToConfig=false);
 
 	// Return true when any one of the cloth configs fullfill the predicate.
 	// Used to select which type of data to cache.
@@ -311,13 +325,12 @@ private:
 
 #if WITH_EDITOR
 	// Add extra cloth deformer mappings to cope with a different raytracing LOD than the one currently rendered.
-	CLOTHINGSYSTEMRUNTIMECOMMON_API void UpdateLODBiasMappings(const USkeletalMesh* SkeletalMesh, int32 UpdatedLODIndex, int32 SectionIndex);
-
-	// Clear all defomer section that relies on the specified cloth sim data bound to the specified LOD section 
-	CLOTHINGSYSTEMRUNTIMECOMMON_API void ClearLODBiasMappings(const USkeletalMesh* SkeletalMesh, int32 UpdatedLODIndex, int32 SectionIndex);
+	void UpdateLODBiasMappings(const USkeletalMesh* SkeletalMesh, int32 UpdatedLODIndex, int32 SectionIndex);
 
 	// Helper functions used in PostPropertyChangeCb
-	CLOTHINGSYSTEMRUNTIMECOMMON_API void ReregisterComponentsUsingClothing();
-	CLOTHINGSYSTEMRUNTIMECOMMON_API void ForEachInteractorUsingClothing(TFunction<void (UClothingSimulationInteractor*)> Func);
+	void ReregisterComponentsUsingClothing();
+	void ForEachInteractorUsingClothing(TFunction<void (UClothingSimulationInteractor*)> Func);
 #endif // WITH_EDITOR
 };
+
+#undef UE_API

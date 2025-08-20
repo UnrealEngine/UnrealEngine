@@ -4,10 +4,12 @@
 #if WITH_EDITORONLY_DATA
 #include "Animation/AnimationAsset.h"
 #endif
+#include "ChaosClothAsset/ClothAssetSKMClothingAsset.h"
 #include "ChaosClothAsset/ClothAssetPrivate.h"
 #include "ChaosClothAsset/ClothComponent.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
 #include "ChaosClothAsset/SkeletalMeshConverterClassProvider.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
@@ -599,7 +601,7 @@ bool UChaosClothAssetBase::ExportToSkeletalMesh(USkeletalMesh& SkeletalMesh) con
 
 void UChaosClothAssetBase::ReregisterComponents()
 {
-	// Recreate the simulation proxies with the updated physics asset
+	// Reregister cloth components
 	for (TObjectIterator<UChaosClothComponent> ObjectIterator; ObjectIterator; ++ObjectIterator)
 	{
 		if (UChaosClothComponent* const Component = *ObjectIterator)
@@ -607,6 +609,34 @@ void UChaosClothAssetBase::ReregisterComponents()
 			if (Component->GetAsset() == this)
 			{
 				const FComponentReregisterContext Context(Component);  // Context goes out of scope, causing the Component to be re-registered
+			}
+		}
+	}
+	// Reregister skeletal mesh components
+	for (TObjectIterator<UChaosClothAssetSKMClothingAsset> ObjectIterator; ObjectIterator; ++ObjectIterator)
+	{
+		if (UChaosClothAssetSKMClothingAsset* const ClothingAsset = *ObjectIterator)
+		{
+			if (ClothingAsset->GetAsset() == this)
+			{
+#if WITH_EDITOR
+				ClothingAsset->OnAssetChanged();  // ReregisterComponents is called, therefore the asset must have changed, this will update the Clothing Data and redo the bindings
+#endif
+
+				if (USkeletalMesh* const OwnerMesh = Cast<USkeletalMesh>(ClothingAsset->GetOuter()))
+				{
+					for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
+					{
+						if (USkeletalMeshComponent* const Component = *It)
+						{
+							if (Component->GetSkeletalMeshAsset() == OwnerMesh)
+							{
+								FComponentReregisterContext Context(Component);
+								// Context goes out of scope, causing Component to be re-registered
+							}
+						}
+					}
+				}
 			}
 		}
 	}

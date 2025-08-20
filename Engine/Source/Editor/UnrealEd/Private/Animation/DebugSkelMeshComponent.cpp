@@ -22,7 +22,7 @@
 #include "Rendering/SkeletalMeshModel.h"
 
 #include "ClothingAsset.h"
-#include "ClothingSimulation.h"
+#include "ClothingSimulationInstance.h"  // UE_DEPRECATED(5.7, "Use GetClothingSimulationInstances instead.")
 #include "Utils/ClothingMeshUtils.h"
 #include "DynamicMeshBuilder.h"
 #include "SkeletalDebugRendering.h"
@@ -1284,9 +1284,12 @@ void UDebugSkelMeshComponent::GetUsedMaterials(TArray<UMaterialInterface *>& Out
 	}
 }
 
+// UE_DEPRECATED(5.7, "Use GetClothingSimulationInstances instead.")
 IClothingSimulation* UDebugSkelMeshComponent::GetMutableClothingSimulation()
 {
-	return ClothingSimulation;
+	// This function seems unused, and therefore a const_cast is probably a better idea than compromising the const version of GetClothingSimulation()
+	return GetClothingSimulationInstances().Num() ?
+		const_cast<IClothingSimulation*>(GetClothingSimulationInstances()[0].GetClothingSimulation()) : nullptr;
 }
 
 void UDebugSkelMeshComponent::RebuildCachedClothBounds()

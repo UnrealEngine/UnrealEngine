@@ -38,6 +38,7 @@
 #include "RHI.h"
 #include "CineCameraComponent.h"
 #include "EngineUtils.h"
+#include "ClothingSimulationInstance.h"
 #include "ClothingSimulationInteractor.h"
 #include "ClothingSimulationInterface.h"
 #include "ChaosClothAsset/ClothComponent.h"
@@ -1275,26 +1276,26 @@ namespace UE
 					TArray<USkeletalMeshComponent*> SkeletalMeshComponents;
 					FoundActor->GetComponents(SkeletalMeshComponents);
 
-					for (USkeletalMeshComponent* Component : SkeletalMeshComponents)
+					for (const USkeletalMeshComponent* const Component : SkeletalMeshComponents)
 					{
-						UClothingSimulationInteractor* ClothInteractor = Component->GetClothingSimulationInteractor();
-						if (ClothInteractor)
+						for (const FClothingSimulationInstance& ClothingSimulationInstance : Component->GetClothingSimulationInstances())
 						{
-							const int32 LODIndex = 0;  // There is only a NumSubSteps for LOD 0 in the Skeletal Mesh clothing system
-							TWeakObjectPtr<UObject> WeakPtr = TWeakObjectPtr<UClothingSimulationInteractor>(ClothInteractor);
-
-							TArray<::MoviePipeline::FClothSimSettingsCache>* ExistingCacheEntry = InClothSimCache.Find(WeakPtr);
-							if (!ExistingCacheEntry)
+							const IClothingSimulation* const ClothingSimulation = ClothingSimulationInstance.GetClothingSimulation();
+							UClothingSimulationInteractor* const ClothingSimulationInteractor = ClothingSimulationInstance.GetClothingSimulationInteractor();
+							if (ClothingSimulation && ClothingSimulationInteractor)
 							{
-								InClothSimCache.Add(WeakPtr);
-								ExistingCacheEntry = InClothSimCache.Find(WeakPtr);
-								ExistingCacheEntry->SetNumZeroed(1);  // Only store LOD 0
-								const int32 NumSubsteps = Component->GetClothingSimulation() ? FMath::Max(Component->GetClothingSimulation()->GetNumSubsteps(), 1)
-									: 1; // If there's no clothing simulation component just fall back to assuming they only had 1.
-								(*ExistingCacheEntry)[LODIndex].NumSubSteps = NumSubsteps;
-							}
+								constexpr int32 LODIndex = 0;  // There is only a NumSubSteps for LOD 0 in the Skeletal Mesh clothing system
+								const TWeakObjectPtr<UObject> WeakPtr(ClothingSimulationInteractor);
 
-							ClothInteractor->SetNumSubsteps((*ExistingCacheEntry)[LODIndex].NumSubSteps * InSubdivisionCount);
+								TArray<::MoviePipeline::FClothSimSettingsCache>* ExistingCacheEntry = InClothSimCache.Find(WeakPtr);
+								if (!ExistingCacheEntry)
+								{
+									ExistingCacheEntry = &InClothSimCache.Add(WeakPtr);
+									ExistingCacheEntry->SetNumZeroed(1);  // Only store LOD 0
+									(*ExistingCacheEntry)[LODIndex] = { ClothingSimulation->GetNumSubsteps(), 0.f };
+								}
+								ClothingSimulationInteractor->SetNumSubsteps((*ExistingCacheEntry)[LODIndex].NumSubSteps * InSubdivisionCount);
+							}
 						}
 					}
 

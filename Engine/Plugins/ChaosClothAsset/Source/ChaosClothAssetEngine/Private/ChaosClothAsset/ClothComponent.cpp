@@ -841,6 +841,20 @@ void UChaosClothComponent::PostProcessSimulation(const float /*DeltaTime*/)
 	}
 }
 
+const FReferenceSkeleton* UChaosClothComponent::GetReferenceSkeleton() const
+{
+	return GetAsset() ? &GetAsset()->GetRefSkeleton() : nullptr;
+}
+
+int32 UChaosClothComponent::GetSimulationGroupId(const UChaosClothAssetBase* InAsset, int32 ModelIndex) const
+{
+	return
+		InAsset == GetAsset() &&
+		ModelIndex >= 0 &&
+		ModelIndex < InAsset->GetNumClothSimulationModels() &&
+		InAsset->GetClothSimulationModel(ModelIndex).IsValid() ? ModelIndex : INDEX_NONE;
+}
+
 FDataflowSimulationProxy* UChaosClothComponent::GetSimulationProxy()
 {
 	return ClothSimulationProxy.Get();

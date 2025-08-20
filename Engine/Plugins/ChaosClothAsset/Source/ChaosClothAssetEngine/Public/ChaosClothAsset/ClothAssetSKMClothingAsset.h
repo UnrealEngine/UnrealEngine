@@ -20,7 +20,28 @@ class UChaosClothAssetSKMClothingAsset final : public UClothingAssetBase
 public:
 	UE_API UChaosClothAssetSKMClothingAsset(const FObjectInitializer& ObjectInitializer);
 
+#if WITH_EDITOR
+	/**
+	 * Assign a Cloth or an Outfit Asset to this clothing data.
+	 * @Note this is only possible WITH_EDITOR since the Skeletal Mesh might need to be rebuild when the asset is changed.
+	 */
 	UE_API void SetAsset(const UChaosClothAssetBase* InAsset);
+
+	/** Call this function whenever the Cloth or Outfit Asset has changed (e.g. once rebuilt in Dataflow). */
+	UE_API void OnAssetChanged();
+#endif
+	
+	/** Return the underlaying Cloth or Outfit Asset used in this clothing data. */
+	const UChaosClothAssetBase* GetAsset() const
+	{
+		return Asset;
+	}
+
+	/** Return the index of the simulation model used from the Cloth or Outfit Asset. */
+	int32 GetClothSimulationModelIndex() const
+	{
+		return ClothSimulationModelIndex;
+	}
 
 private:
 #if WITH_EDITOR
@@ -30,50 +51,43 @@ private:
 
 	//~ Begin UClothingAssetBase Interface
 	virtual bool BindToSkeletalMesh(USkeletalMesh* SkeletalMesh, const int32 MeshLodIndex, const int32 SectionIndex, const int32 AssetLodIndex) override;
-
-	virtual void UnbindFromSkeletalMesh(USkeletalMesh* SkeletalMesh) override
-	{
-		// TODO
-	}
-
-	virtual void UnbindFromSkeletalMesh(USkeletalMesh* SkeletalMesh, const int32 MeshLodIndex) override
-	{
-		// TODO
-	}
-
-	virtual void UpdateAllLODBiasMappings(USkeletalMesh* SkeletalMesh) override
-	{
-		// TODO
-	}
+	virtual void UnbindFromSkeletalMesh(USkeletalMesh* SkeletalMesh) override;
+	virtual void UnbindFromSkeletalMesh(USkeletalMesh* SkeletalMesh, const int32 MeshLodIndex) override;
+	virtual void UpdateAllLODBiasMappings(USkeletalMesh* SkeletalMesh) override;
 #endif  // #if WITH_EDITOR
-
-	virtual void RefreshBoneMapping(USkeletalMesh* SkeletalMesh) override
+	virtual void RefreshBoneMapping(USkeletalMesh* SkeletalMesh) override {}
+	virtual bool IsValid() const override
 	{
+		return GetClothSimulationModelIndex() != INDEX_NONE;
 	}
-
-	virtual void PostUpdateAllAssets() override
-	{
-		// TODO
-	}
+	virtual void PostUpdateAllAssets() override {}
 	//~ End UClothingAssetBase Interface
 
+#if WITH_EDITOR
+	void OnModelChanged();
+
+	FName GetClothSimulationModelName() const;
+	FGuid GetClothSimulationModelGuid() const;
+#endif  // #if WITH_EDITOR
+
 	UFUNCTION(CallInEditor)
-	TArray<FName> GetClothSimulationModelNames() const;
-
-	int32 GetClothSimulationModelIndex() const
-	{
-		return GetClothSimulationModelNames().Find(ClothSimulationModelName);
-	}
-
-	void OnAssetChanged();
+	TArray<FString> GetClothSimulationModelIds() const;
 
 	/** Cloth or Outfit Asset to use with this Skeletal Mesh. */
-	UPROPERTY(EditAnywhere, Setter = "SetAsset", Category = "Chaos Cloth Asset")
+	UPROPERTY(EditAnywhere, Category = "Chaos Cloth Asset")
 	TObjectPtr<const UChaosClothAssetBase> Asset;
 
-	/** The Simulation Model to use for this Clothing Data. Useful for Outfit Assets that may contain multiple models. */
-	UPROPERTY(EditAnywhere, Category = "Chaos Cloth Asset", Meta = (DisplayName = "Cloth Simulation Model", GetOptions = "GetClothSimulationModelNames"))
-	FName ClothSimulationModelName;
+#if WITH_EDITORONLY_DATA
+	/**
+	 * The Simulation Model to use for this Clothing Data. Useful for Outfit Assets that may contain multiple models.
+	 * The name is followed by the model GUID, since it is technically possible to have two pieces of clothing with the same name in an Outfit Asset.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Chaos Cloth Asset", Meta = (DisplayName = "Cloth Simulation Model", GetOptions = "GetClothSimulationModelIds"))
+	FString ClothSimulationModelId;
+#endif  // #if WITH_EDITORONLY_DATA
+
+	UPROPERTY()
+	int32 ClothSimulationModelIndex = INDEX_NONE;
 };
 
 #undef UE_API

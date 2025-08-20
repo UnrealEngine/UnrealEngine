@@ -40,12 +40,12 @@ namespace Chaos
 		virtual IClothingSimulationContext* CreateContext() override;
 		virtual void DestroyContext(IClothingSimulationContext* InContext) override { delete InContext; }
 
-		virtual void CreateActor(USkeletalMeshComponent* InOwnerComponent, UClothingAssetBase* InAsset, int32 SimDataIndex) override;
+		virtual void CreateActor(USkeletalMeshComponent* InOwnerComponent, const UClothingAssetBase* InAsset, int32 SimDataIndex) override;
 		virtual void DestroyActors() override;
 
 		virtual bool ShouldSimulate() const override;
-		virtual void Simulate(IClothingSimulationContext* InContext) override;
-		virtual void GetSimulationData(TMap<int32, FClothSimulData>& OutData, USkeletalMeshComponent* InOwnerComponent, USkinnedMeshComponent* InOverrideComponent) const override;
+		virtual void Simulate(const IClothingSimulationContext* InContext) override;
+		virtual void GetSimulationData(TMap<int32, FClothSimulData>& OutData, const USkeletalMeshComponent* InOwnerComponent, const USkinnedMeshComponent* InOverrideComponent) const override;
 
 		// Return bounds in local space (or in world space if InOwnerComponent is null).
 		virtual FBoxSphereBounds GetBounds(const USkeletalMeshComponent* InOwnerComponent) const override;
@@ -124,6 +124,8 @@ namespace Chaos
 
 		void UpdateSimulationFromSharedSimConfig();
 
+		const FClothingSimulationContext* GetClothingSimulationContext(const USkeletalMeshComponent* SkeletalMeshComponent) const;
+
 	private:
 		// Visualization object
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -141,7 +143,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FClothCollisionData ExternalCollisionData;
 
 		// Shared cloth config
-		UChaosClothSharedSimConfig* ClothSharedSimConfig;
+		const UChaosClothSharedSimConfig* ClothSharedSimConfig;
 
 		// Properties that must be readable from all threads
 		TAtomic<int32> NumCloths;

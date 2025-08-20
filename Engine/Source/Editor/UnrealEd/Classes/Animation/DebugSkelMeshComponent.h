@@ -594,6 +594,7 @@ public:
 	 * To normal game/runtime code we don't want to expose a non-const pointer to the simulation, so we can only get
 	 * one from this editor-only component. Intended for debug options/visualisations/editor-only code to poke the sim
 	 */
+	UE_DEPRECATED(5.7, "Use GetClothingSimulationInstances instead.")
 	UNREALED_API IClothingSimulation* GetMutableClothingSimulation();
 
 	/** to avoid clothing reset while modifying properties in Persona */

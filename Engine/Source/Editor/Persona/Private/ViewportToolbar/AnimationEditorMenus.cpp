@@ -13,6 +13,8 @@
 #include "BoneSelectionWidget.h"
 #include "BufferVisualizationMenuCommands.h"
 #include "NaniteVisualizationMenuCommands.h"
+#include "ClothingSimulationFactory.h"
+#include "ClothingSimulationInstance.h"
 #include "ClothingSystemEditorInterfaceModule.h"
 #include "ContentBrowserModule.h"
 #include "EditorViewportCommands.h"
@@ -264,7 +266,7 @@ void FillCharacterClothingMenu(UToolMenu* InMenu)
 		TSharedRef<IPersonaPreviewScene> PreviewScene = AnimationViewportClient->GetPreviewScene();
 		if (UDebugSkelMeshComponent* PreviewComponent = PreviewScene->GetPreviewMeshComponent())
 		{
-			if (PreviewComponent->ClothingSimulationFactory) // The cloth plugin could be disabled, and the factory would be null in this case
+			if (PreviewComponent->GetClothingSimulationInstances().Num())
 			{
 				// Currently using FNewToolMenuDelegateLegacy since this extension is being done via
 				// ISimulationEditorExtender::ExtendViewportShowMenu(FMenuBuilder&InMenuBuilder, TSharedRef<IPersonaPreviewScene> InPreviewScene)
@@ -295,15 +297,25 @@ void FillCharacterClothingMenu(UToolMenu* InMenu)
 								FModuleManager::LoadModuleChecked<FClothingSystemEditorInterfaceModule>(
 									TEXT("ClothingSystemEditorInterface")
 								);
-
-							if (ISimulationEditorExtender* Extender = ClothingEditorModule.GetSimulationEditorExtender(
-									PreviewComponent->ClothingSimulationFactory->GetFName()
-								))
+							bool bHasExtender = false;
+							for (const FClothingSimulationInstance& ClothingSimulationInstance : PreviewComponent->GetClothingSimulationInstances())
 							{
-								// Calling end section will set bSectionNeedsToBeApplied to false.
-								// Without doing so, calling ExtendViewportShowMenu will end up triggering an ensure
-								InMenuBuilder.EndSection();
-								Extender->ExtendViewportShowMenu(InMenuBuilder, PreviewScene);
+								UClothingSimulationFactory* const ClothingSimulationFactory = ClothingSimulationInstance.GetClothingSimulationFactory();
+								if (ClothingSimulationFactory && ClothingSimulationFactory->GetClass())
+								{
+									if (ISimulationEditorExtender* const Extender = ClothingEditorModule.GetSimulationEditorExtender(
+										ClothingSimulationFactory->GetClass()->GetFName()))
+									{
+										if (!bHasExtender)
+										{
+											// Calling end section will set bSectionNeedsToBeApplied to false.
+											// Without doing so, calling ExtendViewportShowMenu will end up triggering an ensure
+											InMenuBuilder.EndSection();
+											bHasExtender = true;
+										}
+										Extender->ExtendViewportShowMenu(InMenuBuilder, PreviewScene);
+									}
+								}
 							}
 						}
 					)
