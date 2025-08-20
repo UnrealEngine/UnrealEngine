@@ -84,3 +84,5 @@ void FMetaHumanCalibrationNotificationManager::NotificationOnEnd_GameThread(bool
 	CurrentNotification->ExpireAndFadeout();
 	CurrentNotification = nullptr;
 }
+
+#undef LOCTEXT_NAMESPACE
