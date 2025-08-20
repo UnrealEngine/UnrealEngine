@@ -62,6 +62,16 @@ enum class ENiagaraDistributionLookupValueMode : uint8
 	ParticlesNormalizedAge = 0 UMETA(TimeRangeMode = "Normalized", DisplayName = "Particles.NormalizedAge"),
 };
 
+// Distribution type generally used in initial modules
+UENUM()
+enum class ENiagaraDistributionInitialLookupValueMode : uint8
+{
+	// Use a randomly generated value, evaluted at birth only
+	Random = 0xff UMETA(TimeRangeMode = "Normalized"),
+	// Bound to the variable Particles.UniqueID
+	UniqueID = 0 UMETA(TimeRangeMode = "Direct", DisplayName = "Particles.UniqueID"),
+};
+
 enum class ENiagaraDistributionCurveLUTMode
 {
 	Sample,		// Each sample in the LUT represents the curve evaulation
@@ -469,6 +479,7 @@ struct FNiagaraDistributionColor : public FNiagaraDistributionBase
 	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
 	NIAGARA_API virtual void UpdateTimeRangeFromDistribution(ENiagaraDistributionTimeRangeMode TimeRangeMode, const FVector2f& CustomTimeRange) override;
 	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetColorDef(); }
+	bool SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 #endif
 };
 
@@ -566,3 +577,14 @@ struct TStructOpsTypeTraits<FNiagaraDistributionRangeRotator> : public TStructOp
 		WithStructuredSerializeFromMismatchedTag = true,
 	};
 };
+
+#if WITH_EDITORONLY_DATA
+template<>
+struct TStructOpsTypeTraits<FNiagaraDistributionColor> : public TStructOpsTypeTraitsBase2<FNiagaraDistributionColor>
+{
+	enum
+	{
+		WithStructuredSerializeFromMismatchedTag = true,
+	};
+};
+#endif

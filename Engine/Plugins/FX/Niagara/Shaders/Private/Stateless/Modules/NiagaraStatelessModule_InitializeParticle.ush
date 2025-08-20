@@ -5,8 +5,7 @@ static const uint EInitializeParticleModuleFlag_UniformMeshScale	= 1 << 1;
 
 uint	InitializeParticle_ModuleFlags;
 FNiagaraStatelessBuiltDistributionType	InitializeParticle_InitialPosition;
-float4	InitializeParticle_ColorScale;
-float4	InitializeParticle_ColorBias;
+FNiagaraStatelessBuiltDistributionType	InitializeParticle_InitialColor;
 float2	InitializeParticle_SpriteSizeScale;
 float2	InitializeParticle_SpriteSizeBias;
 float	InitializeParticle_SpriteRotationScale;
@@ -23,8 +22,8 @@ void InitializeParticle_Simulate(inout FStatelessParticle Particle)
 	const bool bUniformSpriteSize = (InitializeParticle_ModuleFlags & EInitializeParticleModuleFlag_UniformSpriteSize) != 0;
 	const bool bUniformMeshScale  = (InitializeParticle_ModuleFlags & EInitializeParticleModuleFlag_UniformMeshScale) != 0;
 
-	Particle.Position		= SampleDistributionValueFloat3(InitializeParticle_InitialPosition, 0, 0.0f);
-	Particle.Color			= RandomScaleBiasFloat(1, InitializeParticle_ColorScale, InitializeParticle_ColorBias);
+	Particle.Position		= SampleDistributionValueFloat3(InitializeParticle_InitialPosition, 0, float(Particle.UniqueID));
+	Particle.Color			= SampleDistributionValueFloat4(InitializeParticle_InitialColor, 1, float(Particle.UniqueID));
 	Particle.RibbonWidth	= RandomScaleBiasFloat(2, InitializeParticle_RibbonWidthScale, InitializeParticle_RibbonWidthBias);
 	Particle.SpriteSize		= RandomScaleBiasFloat(3, InitializeParticle_SpriteSizeScale, InitializeParticle_SpriteSizeBias, bUniformSpriteSize);
 	Particle.SpriteRotation	= RandomScaleBiasFloat(4, InitializeParticle_SpriteRotationScale, InitializeParticle_SpriteRotationBias);

@@ -1175,6 +1175,39 @@ void FNiagaraDistributionCurveVector3::UpdateValuesFromDistribution()
 }
 #endif
 
+#if WITH_EDITORONLY_DATA
+bool FNiagaraDistributionColor::SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
+{
+	if (Tag.GetType().IsStruct(FNiagaraDistributionRangeColor::StaticStruct()->GetFName()))
+	{
+		FNiagaraDistributionRangeColor RangeValue;
+		FNiagaraDistributionRangeColor::StaticStruct()->SerializeItem(Slot, &RangeValue, nullptr);
+
+		*static_cast<FNiagaraDistributionBase*>(this) = static_cast<FNiagaraDistributionBase&>(RangeValue);
+
+		// Range would use UniformConstant / UniformRange when meaning non uniform so we need to convert to the correct mode here
+		switch (Mode)
+		{
+			case ENiagaraDistributionMode::UniformConstant:
+			case ENiagaraDistributionMode::NonUniformConstant:
+				Mode = ENiagaraDistributionMode::NonUniformConstant;
+				break;
+
+			case ENiagaraDistributionMode::UniformRange:
+			case ENiagaraDistributionMode::NonUniformRange:
+				Mode = ENiagaraDistributionMode::NonUniformRange;
+				break;
+		}
+
+		UpdateValuesFromDistribution();
+
+		return true;
+	}
+
+	return false;
+}
+#endif
+
 bool FNiagaraDistributionRangeFloat::SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
 {
 	if (Tag.Type == NAME_FloatProperty)

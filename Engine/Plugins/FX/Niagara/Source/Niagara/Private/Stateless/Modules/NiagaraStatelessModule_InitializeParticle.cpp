@@ -22,9 +22,9 @@ namespace NSMInitializeParticlePrivate
 	struct FModuleBuiltData
 	{
 		uint32							ModuleFlags = 0;
-		FUintVector3					InitialPosition = FUintVector3::ZeroValue;
 		FNiagaraStatelessRangeFloat		LifetimeRange;
-		FNiagaraStatelessRangeColor		ColorRange;
+		FUintVector3					InitialPosition = FUintVector3::ZeroValue;
+		FUintVector3					InitialColor = FUintVector3::ZeroValue;
 		FNiagaraStatelessRangeFloat		MassRange;
 		FNiagaraStatelessRangeVector2	SpriteSizeRange;
 		FNiagaraStatelessRangeFloat		SpriteRotationRange;
@@ -55,10 +55,12 @@ namespace NSMInitializeParticlePrivate
 		const bool bUniformSpriteSize = (ModuleBuiltData->ModuleFlags & EInitializeParticleModuleFlag_UniformSpriteSize) != 0;
 		const bool bUniformMeshScale = (ModuleBuiltData->ModuleFlags & EInitializeParticleModuleFlag_UniformMeshScale) != 0;
 
+		const int32* ParticleUniqueIDs = ParticleSimulationContext.GetParticleUniqueID();
+
 		for (uint32 i = 0; i < ParticleSimulationContext.GetNumInstances(); ++i)
 		{
-			const FVector3f		Position = ParticleSimulationContext.SampleDistributionValue<FVector3f>(ModuleBuiltData->InitialPosition, i, 0, 0.0f);
-			const FLinearColor	Color = ParticleSimulationContext.RandomScaleBiasFloat(i, 1, ShaderParameters->InitializeParticle_ColorScale, ShaderParameters->InitializeParticle_ColorBias);
+			const FVector3f		Position = ParticleSimulationContext.SampleDistributionValue<FVector3f>(ModuleBuiltData->InitialPosition, i, 0, float(ParticleUniqueIDs[i]));
+			const FLinearColor	Color = ParticleSimulationContext.SampleDistributionValue<FLinearColor>(ModuleBuiltData->InitialColor, i, 1, float(ParticleUniqueIDs[i]));
 			const float			RibbonWidth = ParticleSimulationContext.RandomScaleBiasFloat(i, 2, ShaderParameters->InitializeParticle_RibbonWidthScale, ShaderParameters->InitializeParticle_RibbonWidthBias);
 			const FVector2f		SpriteSize = ParticleSimulationContext.RandomScaleBiasFloat(i, 3, ShaderParameters->InitializeParticle_SpriteSizeScale, ShaderParameters->InitializeParticle_SpriteSizeBias, bUniformSpriteSize);
 			const float			SpriteRot = ParticleSimulationContext.RandomScaleBiasFloat(i, 4, ShaderParameters->InitializeParticle_SpriteRotationScale, ShaderParameters->InitializeParticle_SpriteRotationBias);
@@ -90,9 +92,9 @@ void UNiagaraStatelessModule_InitializeParticle::BuildEmitterData(const FNiagara
 	BuiltData->ModuleFlags				 = SpriteSizeDistribution.IsUniform() ? EInitializeParticleModuleFlag_UniformSpriteSize : 0;
 	BuiltData->ModuleFlags				|= MeshScaleDistribution.IsUniform() ? EInitializeParticleModuleFlag_UniformMeshScale : 0;
 
-	BuiltData->InitialPosition			= BuildContext.AddDistribution(InitialPositionDistribution);
 	BuiltData->LifetimeRange			= LifetimeDistribution.CalculateRange(FNiagaraStatelessGlobals::GetDefaultLifetimeValue());
-	BuiltData->ColorRange				= BuildContext.ConvertDistributionToRange(ColorDistribution, FNiagaraStatelessGlobals::GetDefaultColorValue());
+	BuiltData->InitialPosition			= BuildContext.AddDistribution(InitialPositionDistribution);
+	BuiltData->InitialColor				= BuildContext.AddDistribution(ColorDistribution);
 	BuiltData->MassRange				= BuildContext.ConvertDistributionToRange(MassDistribution, FNiagaraStatelessGlobals::GetDefaultMassValue());
 	BuiltData->SpriteSizeRange			= BuildContext.ConvertDistributionToRange(SpriteSizeDistribution, FNiagaraStatelessGlobals::GetDefaultSpriteSizeValue());
 	BuiltData->SpriteRotationRange		= BuildContext.ConvertDistributionToRange(SpriteRotationDistribution, FNiagaraStatelessGlobals::GetDefaultSpriteRotationValue());
@@ -132,7 +134,7 @@ void UNiagaraStatelessModule_InitializeParticle::SetShaderParameters(const FNiag
 
 	Parameters->InitializeParticle_ModuleFlags			= ModuleBuiltData->ModuleFlags;
 	Parameters->InitializeParticle_InitialPosition		= ModuleBuiltData->InitialPosition;
-	SetShaderParameterContext.ConvertRangeToScaleBias(ModuleBuiltData->ColorRange,			Parameters->InitializeParticle_ColorScale, Parameters->InitializeParticle_ColorBias);
+	Parameters->InitializeParticle_InitialColor			= ModuleBuiltData->InitialColor;
 	SetShaderParameterContext.ConvertRangeToScaleBias(ModuleBuiltData->SpriteSizeRange,		Parameters->InitializeParticle_SpriteSizeScale, Parameters->InitializeParticle_SpriteSizeBias);
 	SetShaderParameterContext.ConvertRangeToScaleBias(ModuleBuiltData->SpriteRotationRange, Parameters->InitializeParticle_SpriteRotationScale, Parameters->InitializeParticle_SpriteRotationBias);
 	SetShaderParameterContext.ConvertRangeToScaleBias(ModuleBuiltData->MeshScaleRange,		Parameters->InitializeParticle_MeshScaleScale, Parameters->InitializeParticle_MeshScaleBias);
