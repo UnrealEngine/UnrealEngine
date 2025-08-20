@@ -84,6 +84,8 @@ namespace UE::Chaos::ClothAsset
 			static const FString EmptyString;
 			return EmptyString;
 		}
+		/** Return the reference bone name used for this collection. */
+		UE_API FName GetReferenceBoneName() const;
 
 		//~ Solver (single per collection) Group
 		/** Return true if the solver group has one element*/
@@ -290,6 +292,8 @@ namespace UE::Chaos::ClothAsset
 		void SetPhysicsAssetPathName(const FString& PathName){}
 		UE_DEPRECATED(5.7, "Use SetSkeletalMeshSoftObjectPathName instead")
 		void SetSkeletalMeshPathName(const FString& PathName){}
+		/** Set the reference bone name for this asset.*/
+		UE_API void SetReferenceBoneName(const FName& BoneName);
 
 		//~ Solver (max 1 per collection) Group
 		/** Set the solver gravity */

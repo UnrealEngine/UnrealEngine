@@ -136,6 +136,7 @@ namespace UE::Chaos::ClothAsset
 		const TManagedArray<FString>* GetPhysicsAssetPathName() const { return nullptr; }
 		UE_DEPRECATED(5.7, "Use GetSkeletalMeshSoftObjectPathName instead")
 		const TManagedArray<FString>* GetSkeletalMeshPathName() const { return nullptr; }
+		const TManagedArray<FName>* GetReferenceBoneName() const { return ReferenceBoneName; }
 
 		// ~ Solvers Group
 		const TManagedArray<FVector3f>* GetSolverGravity() const { return SolverGravity; }
@@ -250,6 +251,7 @@ namespace UE::Chaos::ClothAsset
 		const TManagedArray<FString>* PhysicsAssetPathName;
 		UE_DEPRECATED(5.7, "Use SkeletalMeshSoftObjectPathName instead")
 		const TManagedArray<FString>* SkeletalMeshPathName;
+		const TManagedArray<FName>* ReferenceBoneName;
 
 		//~ Solvers group
 		const TManagedArray<FVector3f>* SolverGravity;
@@ -402,6 +404,7 @@ namespace UE::Chaos::ClothAsset
 		TManagedArray<FString>* GetPhysicsAssetPathName() { return nullptr; }
 		UE_DEPRECATED(5.7, "Use GetSkeletalMeshSoftObjectPathName instead")
 		TManagedArray<FString>* GetSkeletalMeshPathName() { return nullptr; }
+		TManagedArray<FName>* GetReferenceBoneName() { return  const_cast<TManagedArray<FName>*>(ReferenceBoneName); }
 
 		//~ Solver Group
 		TManagedArray<FVector3f>* GetSolverGravity() { return const_cast<TManagedArray<FVector3f>*>(SolverGravity); }

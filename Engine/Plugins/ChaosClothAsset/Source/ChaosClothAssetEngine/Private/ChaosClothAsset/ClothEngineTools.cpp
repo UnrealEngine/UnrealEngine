@@ -7,6 +7,7 @@
 #include "ChaosClothAsset/ClothCollectionGroup.h"
 #include "ChaosClothAsset/ClothGeometryTools.h"
 #include "ClothTetherData.h"
+#include "ReferenceSkeleton.h"
 
 namespace UE::Chaos::ClothAsset
 {
@@ -175,4 +176,100 @@ FPointWeightMap FClothEngineTools::GetMaxDistanceWeightMap(const FCollectionClot
 		FPointWeightMap(NumLodSimVertices, MaxDistanceOffset);
 }
 
+int32 FClothEngineTools::CalculateReferenceBoneIndex(const TArray<int32>& UsedBones, const FReferenceSkeleton& ReferenceSkeleton)
+{
+	// Starts at root
+	int32 ReferenceBoneIndex = 0;
+
+	// List of valid paths to the root bone from each weighted bone
+	TArray<TArray<int32>> PathsToRoot;
+
+	const int32 NumUsedBones = UsedBones.Num();
+	PathsToRoot.Reserve(NumUsedBones);
+
+	// Compute paths to the root bone
+	for (int32 UsedBoneIndex = 0; UsedBoneIndex < NumUsedBones; ++UsedBoneIndex)
+	{
+		PathsToRoot.AddDefaulted();
+		TArray<int32>& Path = PathsToRoot.Last();
+
+		int32 CurrentBone = UsedBones[UsedBoneIndex];
+		Path.Add(CurrentBone);
+
+		while (CurrentBone != 0 && CurrentBone != INDEX_NONE)
+		{
+			CurrentBone = ReferenceSkeleton.GetParentIndex(CurrentBone);
+			Path.Add(CurrentBone);
+		}
+	}
+
+	// Paths are from leaf->root, we want the other way
+	for (TArray<int32>& Path : PathsToRoot)
+	{
+		Algo::Reverse(Path);
+	}
+
+	// Verify the last common bone in all paths as the root of the sim space
+	const int32 NumPaths = PathsToRoot.Num();
+	if (NumPaths > 0)
+	{
+		TArray<int32>& FirstPath = PathsToRoot[0];
+
+		const int32 FirstPathSize = FirstPath.Num();
+		for (int32 PathEntryIndex = 0; PathEntryIndex < FirstPathSize; ++PathEntryIndex)
+		{
+			const int32 CurrentQueryIndex = FirstPath[PathEntryIndex];
+			bool bValidRoot = true;
+
+			for (int32 PathIndex = 1; PathIndex < NumPaths; ++PathIndex)
+			{
+				if (!PathsToRoot[PathIndex].Contains(CurrentQueryIndex))
+				{
+					bValidRoot = false;
+					break;
+				}
+			}
+
+			if (bValidRoot)
+			{
+				ReferenceBoneIndex = CurrentQueryIndex;
+			}
+			else
+			{
+				// Once we fail to find a valid root we're done.
+				break;
+			}
+		}
+	}
+	else
+	{
+		// Just use the root
+		ReferenceBoneIndex = 0;
+	}
+	return ReferenceBoneIndex;
+}
+
+
+int32 FClothEngineTools::CalculateReferenceBoneIndex(const TSharedRef<const FManagedArrayCollection>& ClothCollection, const FReferenceSkeleton& ReferenceSkeleton)
+{
+	FCollectionClothConstFacade ClothFacade(ClothCollection);
+	TConstArrayView<TArray<int32>> SimBoneIndices = ClothFacade.GetSimBoneIndices();
+	TConstArrayView<TArray<float>> SimBoneWeights = ClothFacade.GetSimBoneWeights();
+
+	TSet<int32> UsedBones;
+	UsedBones.Reserve(ReferenceSkeleton.GetRawBoneNum());
+	for (int32 VertexIndex = 0; VertexIndex < SimBoneIndices.Num(); ++VertexIndex)
+	{
+		check(SimBoneIndices[VertexIndex].Num() == SimBoneWeights[VertexIndex].Num());
+		for (int32 BoneIndex = 0; BoneIndex < SimBoneIndices[VertexIndex].Num(); ++BoneIndex)
+		{
+			if (SimBoneWeights[VertexIndex][BoneIndex] > UE_SMALL_NUMBER)
+			{
+				UsedBones.Add(SimBoneIndices[VertexIndex][BoneIndex]);
+			}
+		}
+	}
+
+	return CalculateReferenceBoneIndex(UsedBones.Array(), ReferenceSkeleton);
+}
 }  // End namespace UE::Chaos::ClothAsset

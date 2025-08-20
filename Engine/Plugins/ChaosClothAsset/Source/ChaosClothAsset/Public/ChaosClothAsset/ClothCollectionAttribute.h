@@ -14,6 +14,7 @@ namespace UE::Chaos::ClothAsset
 		// Lods Group
 		inline const FName PhysicsAssetSoftObjectPathName(TEXT("PhysicsAssetSoftObjectPathName"));
 		inline const FName SkeletalMeshSoftObjectPathName(TEXT("SkeletalMeshSoftObjectPathName"));
+		inline const FName ReferenceBoneName(TEXT("ReferenceBoneName"));
 
 		// Solvers Group
 		inline const FName SolverGravity(TEXT("SolverGravity"));

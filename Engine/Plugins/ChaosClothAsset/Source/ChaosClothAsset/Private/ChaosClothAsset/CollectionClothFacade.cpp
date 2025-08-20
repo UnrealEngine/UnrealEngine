@@ -62,6 +62,7 @@ namespace UE::Chaos::ClothAsset
 		//~ LOD (single per collection) Group
 		ResultHash = HashCombineFast(ResultHash, GetTypeHash(GetPhysicsAssetSoftObjectPathName()));
 		ResultHash = HashCombineFast(ResultHash, GetTypeHash(GetSkeletalMeshSoftObjectPathName()));
+		ResultHash = HashCombineFast(ResultHash, GetTypeHash(GetReferenceBoneName()));
 
 		//~ Solvers Group
 		ResultHash = HashCombineFast(ResultHash, GetTypeHash(GetSolverGravity()));
@@ -204,6 +205,11 @@ namespace UE::Chaos::ClothAsset
 	{
 		static const FSoftObjectPath EmptyString;
 		return ClothCollection->GetSkeletalMeshSoftObjectPathName() && ClothCollection->GetNumElements(ClothCollectionGroup::Lods) > 0 ? (*ClothCollection->GetSkeletalMeshSoftObjectPathName())[0] : EmptyString;
+	}
+
+	FName FCollectionClothConstFacade::GetReferenceBoneName() const
+	{
+		return ClothCollection->GetReferenceBoneName() && ClothCollection->GetNumElements(ClothCollectionGroup::Lods) > 0 ? (*ClothCollection->GetReferenceBoneName())[0] : NAME_None;
 	}
 
 	bool FCollectionClothConstFacade::HasSolverElement() const
@@ -710,6 +716,10 @@ namespace UE::Chaos::ClothAsset
 		{
 			SetSkeletalMeshSoftObjectPathName(Other.GetSkeletalMeshSoftObjectPathName());
 		}
+		if (GetReferenceBoneName() == NAME_None)
+		{
+			SetReferenceBoneName(Other.GetReferenceBoneName());
+		}
 
 		const bool bOtherHasResizingData = Other.IsValid(EClothCollectionExtendedSchemas::Resizing);
 		if (bOtherHasResizingData)
@@ -884,6 +894,14 @@ namespace UE::Chaos::ClothAsset
 		if (ClothCollection->GetNumElements(ClothCollectionGroup::Lods) && GetClothCollection()->GetSkeletalMeshSoftObjectPathName())
 		{
 			(*GetClothCollection()->GetSkeletalMeshSoftObjectPathName())[0] = PathName;
+		}
+	}
+
+	void FCollectionClothFacade::SetReferenceBoneName(const FName& BoneName)
+	{
+		if (ClothCollection->GetNumElements(ClothCollectionGroup::Lods))
+		{
+			(*GetClothCollection()->GetReferenceBoneName())[0] = BoneName;
 		}
 	}
 	

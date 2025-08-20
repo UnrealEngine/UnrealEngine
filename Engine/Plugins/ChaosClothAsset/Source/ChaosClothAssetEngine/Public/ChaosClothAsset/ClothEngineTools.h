@@ -11,6 +11,7 @@
 struct FManagedArrayCollection;
 class FName;
 class FSkeletalMeshLODModel;
+struct FReferenceSkeleton;
 namespace Chaos
 {
 	namespace Softs
@@ -38,6 +39,11 @@ namespace UE::Chaos::ClothAsset
 		static FPointWeightMap GetMaxDistanceWeightMap(const FCollectionClothConstFacade& ClothFacade, const ::Chaos::Softs::FCollectionPropertyConstFacade& PropertyFacade, const int32 NumLodSimVertices);
 		/** Retrieve the MaxDistance weight map from the cloth collection. Return an empty map if the collection doesn't match the requested NumLodSimVertices. */
 		static FPointWeightMap GetMaxDistanceWeightMap(const TSharedRef<const FManagedArrayCollection>& ClothCollection, const int32 NumLodSimVertices);
+
+		/** Calculate ReferenceBone from bone closest to the root of all used bones */
+		static UE_API int32 CalculateReferenceBoneIndex(const TArray<int32>& UsedBones, const FReferenceSkeleton& ReferenceSkeleton);
+		/** Calculate ReferenceBone from bone closest to the root of all used weighted sim bones in a collection */
+		static UE_API int32 CalculateReferenceBoneIndex(const TSharedRef<const FManagedArrayCollection>& ClothCollection, const FReferenceSkeleton& ReferenceSkeleton);
 	};
 }  // End namespace UE::Chaos::ClothAsset
 

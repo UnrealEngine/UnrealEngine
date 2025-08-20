@@ -6,6 +6,7 @@
 #include "ChaosClothAsset/ClothAssetPrivate.h"
 #include "ChaosClothAsset/ClothCollectionGroup.h"
 #include "ChaosClothAsset/ClothGeometryTools.h"
+#include "ChaosClothAsset/ClothEngineTools.h"
 #include "ChaosClothAsset/ClothLodTransitionDataCache.h"
 #include "Chaos/CollectionPropertyFacade.h"
 #include "Utils/ClothingMeshUtils.h"
@@ -37,12 +38,6 @@ namespace UE::Chaos::ClothAsset::Private
 	// Find the root bone for this cloth asset (common bone for all used bones)
 	static int32 CalculateReferenceBoneIndex(const TArray<FChaosClothSimulationLodModel> ClothSimulationLodModels, const FReferenceSkeleton& ReferenceSkeleton, const TArray<int32>& UsedBoneIndices)
 	{
-		// Starts at root
-		int32 ReferenceBoneIndex = 0;
-
-		// List of valid paths to the root bone from each weighted bone
-		TArray<TArray<int32>> PathsToRoot;
-
 		// First build a list per used bone for it's path to root
 		TArray<int32> WeightedBones;  // List of actually weighted (not just used) bones
 
@@ -67,69 +62,7 @@ namespace UE::Chaos::ClothAsset::Private
 			}
 		}
 
-		const int32 NumWeightedBones = WeightedBones.Num();
-		PathsToRoot.Reserve(NumWeightedBones);
-
-		// Compute paths to the root bone
-		for (int32 WeightedBoneIndex = 0; WeightedBoneIndex < NumWeightedBones; ++WeightedBoneIndex)
-		{
-			PathsToRoot.AddDefaulted();
-			TArray<int32>& Path = PathsToRoot.Last();
-
-			int32 CurrentBone = WeightedBones[WeightedBoneIndex];
-			Path.Add(CurrentBone);
-
-			while (CurrentBone != 0 && CurrentBone != INDEX_NONE)
-			{
-				CurrentBone = ReferenceSkeleton.GetParentIndex(CurrentBone);
-				Path.Add(CurrentBone);
-			}
-		}
-
-		// Paths are from leaf->root, we want the other way
-		for (TArray<int32>& Path : PathsToRoot)
-		{
-			Algo::Reverse(Path);
-		}
-
-		// Verify the last common bone in all paths as the root of the sim space
-		const int32 NumPaths = PathsToRoot.Num();
-		if (NumPaths > 0)
-		{
-			TArray<int32>& FirstPath = PathsToRoot[0];
-
-			const int32 FirstPathSize = FirstPath.Num();
-			for (int32 PathEntryIndex = 0; PathEntryIndex < FirstPathSize; ++PathEntryIndex)
-			{
-				const int32 CurrentQueryIndex = FirstPath[PathEntryIndex];
-				bool bValidRoot = true;
-
-				for (int32 PathIndex = 1; PathIndex < NumPaths; ++PathIndex)
-				{
-					if (!PathsToRoot[PathIndex].Contains(CurrentQueryIndex))
-					{
-						bValidRoot = false;
-						break;
-					}
-				}
-
-				if (bValidRoot)
-				{
-					ReferenceBoneIndex = CurrentQueryIndex;
-				}
-				else
-				{
-					// Once we fail to find a valid root we're done.
-					break;
-				}
-			}
-		}
-		else
-		{
-			// Just use the root
-			ReferenceBoneIndex = 0;
-		}
-		return ReferenceBoneIndex;
+		return FClothEngineTools::CalculateReferenceBoneIndex(WeightedBones, ReferenceSkeleton);
 	}
 
 	FMD5Hash CalculateTransitionDataHash(const FChaosClothSimulationLodModel& CurrModel)
@@ -255,9 +188,18 @@ FChaosClothSimulationModel::FChaosClothSimulationModel(const TArray<TSharedRef<c
 	const int32 NumLods = ClothCollections.Num();
 	ClothSimulationLodModels.SetNum(NumLods);
 
+	ReferenceBoneIndex = INDEX_NONE;
 	for (int32 LodIndex = 0; LodIndex < NumLods; ++LodIndex)
 	{
 		const FCollectionClothConstFacade Cloth(ClothCollections[LodIndex]);
+
+		if (LodIndex == 0)
+		{
+			// Get reference bone
+			const FName ReferenceBoneName = Cloth.GetReferenceBoneName();
+
+			ReferenceBoneIndex = ReferenceSkeleton.FindRawBoneIndex(ReferenceBoneName);
+		}
 
 		// Retrieve weigh map names
 		const TArray<FName> WeightMapNames = Cloth.GetWeightMapNames();
@@ -337,6 +279,10 @@ FChaosClothSimulationModel::FChaosClothSimulationModel(const TArray<TSharedRef<c
 		MergedTetherData.SetNum(NumSimVertices3D);
 		TSet<FBoneIndexType> RequiredExtraSimBones;
 		RequiredExtraSimBones.Reserve(ReferenceSkeleton.GetRawBoneNum());
+		if (ReferenceBoneIndex != INDEX_NONE)
+		{
+			RequiredExtraSimBones.Add(ReferenceBoneIndex);
+		}
 
 		for (int32 VertexIndex = 0; VertexIndex < NumSimVertices3D; ++VertexIndex)
 		{
@@ -382,8 +328,11 @@ FChaosClothSimulationModel::FChaosClothSimulationModel(const TArray<TSharedRef<c
 		UsedBoneIndices.Add(Index);
 	}
 
-	// Initialize Reference bone index
-	ReferenceBoneIndex = Private::CalculateReferenceBoneIndex(ClothSimulationLodModels, ReferenceSkeleton, UsedBoneIndices);
+	// Initialize Reference bone index if not set in the cloth collection
+	if (ReferenceBoneIndex == INDEX_NONE)
+	{
+		ReferenceBoneIndex = Private::CalculateReferenceBoneIndex(ClothSimulationLodModels, ReferenceSkeleton, UsedBoneIndices);
+	}
 
 	CalculateLODTransitionUpDownData(InOutTransitionCache);
 }
