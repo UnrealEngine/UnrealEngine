@@ -19,6 +19,7 @@
 #include "Framework/Commands/Commands.h"
 #include "Editor.h"
 #include "ViewportClient.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "Settings/EditorViewportSettings.h"
 
 struct FAssetData;
@@ -1340,6 +1341,9 @@ public:
 	
 	/** Set the orthographic far plane override for this viewport. */
 	UNREALED_API void SetOrthographicFarPlaneOverride(const TOptional<double>& InValue);
+	
+	/** Gets the bounds of the world being represented. */
+	UNREALED_API FBox GetWorldBounds() const;
 
 	/** When collision draw mode changes, this function allows hidden objects to be drawn, so hidden colliding objects can be seen */
 	UNREALED_API void UpdateHiddenCollisionDrawing();
@@ -2161,6 +2165,9 @@ public:
 
 private:
 
+	void OnObjectTransacted(UObject* Object, const FTransactionObjectEvent& Event);
+	void OnPostLoadMap(uint32 MapChangeFlags);
+
 	TSharedPtr<ICustomTemporalUpscalerData> CustomTemporalUpscalerData;
 
 private:
@@ -2206,7 +2213,10 @@ private:
 	
 	/** The location of the far clipping plane in orthographic view. */
 	TOptional<double> OrthographicFarPlane;
-
+	
+	/** The cached bounds of the world. */
+	FBox CachedWorldBounds;
+	
 	/** If true, we are in Game View mode*/
 	bool bInGameViewMode;
 

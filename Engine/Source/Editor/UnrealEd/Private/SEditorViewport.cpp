@@ -588,13 +588,19 @@ void SEditorViewport::BindCommands()
 		FExecuteAction::CreateSP( this, &SEditorViewport::OnCycleCoordinateSystem )
 		);
 
-							
 	CommandListRef.MapAction( 
 		Commands.FocusViewportToSelection, 
 		FExecuteAction::CreateSP( this, &SEditorViewport::OnFocusViewportToSelection )
 		//FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::ExecuteExecCommand, FString( TEXT("CAMERA ALIGN ACTIVEVIEWPORTONLY") ) )
 		);
-
+		
+	CommandListRef.MapAction(
+		Commands.UseOrthographicClippingPlanes,
+		FExecuteAction::CreateSP( this, &SEditorViewport::OnToggleUseDepthBar ),
+		FCanExecuteAction::CreateSP( this, &SEditorViewport::CanUseDepthBar ),
+		FIsActionChecked::CreateSP( this, &SEditorViewport::IsDepthBarActive )
+		);
+	
 	CommandListRef.MapAction(
 		Commands.SurfaceSnapping,
 		FExecuteAction::CreateStatic( &SEditorViewport::OnToggleSurfaceSnap ),
@@ -1102,6 +1108,31 @@ void SEditorViewport::OnCycleCoordinateSystem()
 	}
 
 	Client->SetWidgetCoordSystemSpace( (ECoordSystem)CoordSystemAsInt );
+}
+
+void SEditorViewport::OnToggleUseDepthBar()
+{
+	if (Client->IsOrtho())
+	{
+		if (bShowDepthBar)
+		{
+			DismissDepthBar();
+		}
+		else
+		{
+			bShowDepthBar = true;
+		}
+	}
+}
+
+bool SEditorViewport::CanUseDepthBar() const
+{
+	return Client->IsOrtho();	
+}
+
+bool SEditorViewport::IsDepthBarActive() const
+{
+	return bShowDepthBar;
 }
 
 UWorld* SEditorViewport::GetWorld() const

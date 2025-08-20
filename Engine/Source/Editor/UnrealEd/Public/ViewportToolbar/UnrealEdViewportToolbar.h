@@ -284,6 +284,8 @@ UNREALED_API FToolMenuEntry CreateResetScalabilitySubmenu();
 
 UNREALED_API FText GetCameraSpeedTooltip();
 
+UNREALED_API FToolMenuEntry CreateOrthographicClippingPlanesSubmenu();
+
 /**
  * Returns Visible if the provided Viewport Client is in perspective view, Collapsed if not
  */
@@ -292,6 +294,10 @@ UNREALED_API TAttribute<EVisibility> GetPerspectiveOnlyVisibility(const TSharedP
  * Creates an attribute that provides whether the viewport client is in perspective view.
  */
 UNREALED_API TAttribute<bool> GetIsPerspectiveAttribute(const TSharedPtr<FEditorViewportClient>& InViewportClient);
+/**
+ * Creates an attribute that provides whether the viewport client is in an orthographic view.
+ */
+UNREALED_API TAttribute<bool> GetIsOrthographicAttribute(const TSharedPtr<FEditorViewportClient>& InViewportClient);
 
 // Camera Menu Widgets
 TSharedRef<SWidget> CreateCameraMenuWidget(const TSharedRef<SEditorViewport>& InViewport, bool bInShowExposureSettings = false);

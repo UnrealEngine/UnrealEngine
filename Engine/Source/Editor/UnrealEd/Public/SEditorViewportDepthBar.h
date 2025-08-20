@@ -66,7 +66,7 @@ public:
 	
 	UNREALED_API FDepthIndicatorSlot& GetDepthIndicatorSlot(int32 Index);
 	UNREALED_API const FDepthIndicatorSlot& GetDepthIndicatorSlot(int32 Index) const;
-	UNREALED_API void ClearChildren();
+	UNREALED_API void ClearDepthIndicators();
 	
 	SEditorViewportDepthBar()
 		: DepthIndicatorChildren(this)
@@ -83,7 +83,6 @@ public:
 	
 	UNREALED_API void Construct(const FArguments& InArgs, const TSharedPtr<FEditorViewportClient>& Client);
 	
-	UNREALED_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	UNREALED_API virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
 	UNREALED_API virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const override;
 	
@@ -92,28 +91,54 @@ public:
 	UNREALED_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	UNREALED_API virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 	
+	struct FDepthSpace
+	{
+		FDepthSpace(const FVector& InOrigin, const FVector& InForward, const FBox& Bounds);
+		
+		const FVector& GetPosition() const { return Origin; }
+		const FVector& GetForward() const { return Forward; } 
+		
+		/** Gets the minimum value relative to originating direction */
+		double GetAlignedMin() const { return AlignedMin; }
+		/** Gets the maximum value relative to originating direction */
+		double GetAlignedMax() const { return AlignedMin; }
+		
+		/** Get the point of the position on the line starting at the origin, facing along the forward. */
+		double GetAlignedPosition(const FVector& Position) const;
+		
+		/** Get the relative value of the given axis-aligned position */
+		double AlignedToRelativePosition(double AlignedPosition) const;
+		
+		/** Get the axis-aligned value of the given relative position */
+		double RelativeToAlignedPosition(double RelativePosition) const;
+		
+		/** Get the bounds position of the given relative position */
+		double RelativeToBoundsPosition(double RelativePosition) const;
+		
+		/** Get the relative value of the given bounds position */
+		double BoundsToRelativePosition(double BoundsPosition) const;
+		
+	private:
+		FVector Origin;
+		FVector Forward;	
+		
+		double AlignedMin;
+		double AlignedMax;
+		
+		bool bFlipped;
+	};
+	
 protected:
 	UNREALED_API virtual FChildren* GetChildren() override;
 	UNREALED_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	UNREALED_API virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
 	
 private:
-	struct FDepthSpace
-	{
-		FVector Origin;
-		FVector Forward;
-		
-		/** Get the point of the position on the line starting at the origin, facing along the forward. */
-		double GetAxisPosition(const FVector& Position) const;
-	};
-
+	
 	struct FBarPositions
 	{
 		FDepthSpace DepthSpace;
 	
-		double RealMax;
-		double RealMin;
-		
 		float BarMin;
 		float BarMax;
 		
@@ -121,9 +146,8 @@ private:
 		float BarNearPlane;
 		
 		float WorldToBarPosition(const FVector& WorldPosition) const;
-		double AxisToRelativePosition(double AxisPosition) const;
 		float RelativeToBarPosition(double RelativePosition) const;
-		double BarToRealPosition(float BarPosition) const;
+		double BarToAlignedPosition(float BarPosition) const;
 	};
 
 	DECLARE_DELEGATE_RetVal_OneParam(float, FGetBarPosition, const FBarPositions& BarPositions)
@@ -184,7 +208,6 @@ private:
 	FText GetFarPlaneText() const;
 	FText GetNearPlaneText() const;
 	
-	FBox WorldBounds;
 	TWeakPtr<FEditorViewportClient> WeakClient;
 	
 	TPanelChildren<FDepthIndicatorSlot> DepthIndicatorChildren;

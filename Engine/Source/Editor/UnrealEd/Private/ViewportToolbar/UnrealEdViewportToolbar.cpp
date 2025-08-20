@@ -20,6 +20,7 @@
 #include "LevelEditorActions.h"
 #include "RayTracingDebugVisualizationMenuCommands.h"
 #include "SEditorViewport.h"
+#include "SEditorViewportDepthBar.h"
 #include "SScalabilitySettings.h"
 #include "ShowFlagMenuCommands.h"
 #include "Settings/EditorProjectSettings.h"
@@ -771,6 +772,175 @@ void SetCameraSpeed(const TSharedRef<SEditorViewport>& InEditorViewport, float N
 		UE::UnrealEd::OnViewportClientCamSpeedChanged().ExecuteIfBound(InEditorViewport, Settings.GetCurrentSpeed());
 	}
 }
+
+class SOrthographicViewPlaneSlider : public SCompoundWidget
+{
+public:
+	enum class EMode
+	{
+		Near,
+		Far
+	};
+
+	SLATE_BEGIN_ARGS(SOrthographicViewPlaneSlider) {}
+	SLATE_END_ARGS()
+	
+	void Construct(const FArguments& InArgs, TWeakPtr<FEditorViewportClient> InClient, EMode InMode)
+	{
+		WeakClient = InClient;
+		Mode = InMode;
+		
+		ChildSlot
+		[
+			SNew(SBox)
+			.Padding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
+			.WidthOverride(100.0f)
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::Get().GetBrush("Menu.WidgetBorder"))
+				.Padding(FMargin(1.0f))
+				[
+					SNew(SSpinBox<float>)
+					.Style(&FAppStyle::Get(), "Menu.SpinBox")
+					.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
+					.MinValue(this, &SOrthographicViewPlaneSlider::GetMin)
+					.MaxValue(this, &SOrthographicViewPlaneSlider::GetMax)
+					.OnGetDisplayValue(this, &SOrthographicViewPlaneSlider::GetDisplayValue)
+					.Value(this, &SOrthographicViewPlaneSlider::GetValue)
+					.OnValueChanged(this, &SOrthographicViewPlaneSlider::OnValueChanged)
+					.MaxFractionalDigits(2)
+				]
+			]
+		];
+	}
+	
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override
+	{
+		if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+		{
+			const FBox Bounds = Client->GetWorldBounds();
+			if (Bounds.IsValid)
+			{
+				const SEditorViewportDepthBar::FDepthSpace DepthSpace = GetDepthSpace();
+				const double BoundsMin = DepthSpace.RelativeToBoundsPosition(0.0f);
+				const double BoundsMax = DepthSpace.RelativeToBoundsPosition(1.0f);
+				
+				Min = BoundsMin;
+				Max = BoundsMax;
+			}
+		}
+	
+		SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+	}
+	
+private:
+	TOptional<float> GetMin() const
+	{
+		return Min < Max ? Min : Max;
+	}
+	
+	TOptional<float> GetMax() const
+	{
+		return Min < Max ? Max : Min;
+	}
+	
+	TOptional<double> GetRawValue() const
+	{
+		if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+		{
+			if (Mode == EMode::Far)
+			{
+				return Client->GetOrthographicFarPlaneOverride();
+			}
+			return Client->GetOrthographicNearPlaneOverride();
+		}
+	
+		return TOptional<double>();
+	}
+	
+	float GetValue() const
+	{
+		TOptional<double> ValueD = GetRawValue();
+		if (const double* Value = ValueD.GetPtrOrNull())
+		{
+			// The overrides are "aligned" offsets relative to the camera position
+			// we want to present them as world coordinates.
+			const SEditorViewportDepthBar::FDepthSpace DepthSpace = GetDepthSpace();
+			const double RelativePosition = DepthSpace.AlignedToRelativePosition(*Value);
+			return static_cast<float>(DepthSpace.RelativeToBoundsPosition(RelativePosition));
+		}
+		return Mode == EMode::Far ? Max : Min;
+	}
+	
+	void OnValueChanged(float NewValue)
+	{
+		if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+		{
+			const SEditorViewportDepthBar::FDepthSpace DepthSpace = GetDepthSpace();
+			const double RelativePosition = DepthSpace.BoundsToRelativePosition(NewValue);
+			
+			if (Mode == EMode::Near && FMath::IsNearlyEqual(RelativePosition, 0.0))
+			{
+				Client->SetOrthographicNearPlaneOverride(TOptional<double>());
+			}
+			else if (Mode == EMode::Far && FMath::IsNearlyEqual(RelativePosition, 1.0f))
+			{
+				Client->SetOrthographicFarPlaneOverride(TOptional<double>());
+			}
+			else
+			{
+				const double AlignedPosition = DepthSpace.RelativeToAlignedPosition(RelativePosition);
+			
+				if (Mode == EMode::Far)
+				{
+					Client->SetOrthographicFarPlaneOverride(AlignedPosition);
+					if (const double* NearPlane = Client->GetOrthographicNearPlaneOverride().GetPtrOrNull())
+					{
+						if (*NearPlane >= AlignedPosition)
+						{
+							Client->SetOrthographicNearPlaneOverride(AlignedPosition - 1.0f);
+						}
+					}
+				}
+				else
+				{
+					Client->SetOrthographicNearPlaneOverride(AlignedPosition);
+					if (const double* FarPlane = Client->GetOrthographicFarPlaneOverride().GetPtrOrNull())
+					{
+						if (*FarPlane <= AlignedPosition)
+						{
+							Client->SetOrthographicFarPlaneOverride(AlignedPosition + 1.0f);
+						}
+					}
+				}
+			}
+			
+			Client->Invalidate();
+		}
+	}
+	
+	SEditorViewportDepthBar::FDepthSpace GetDepthSpace() const
+	{
+		TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin();
+		
+		return SEditorViewportDepthBar::FDepthSpace(Client->GetViewLocation(), Client->GetForwardVector(), Client->GetWorldBounds());
+	}
+	
+	TOptional<FText> GetDisplayValue(float Value) const
+	{
+		if (!GetRawValue().IsSet())
+		{
+			return TOptional<FText>(LOCTEXT("Infinity", "Infinity"));
+		}
+		return TOptional<FText>();
+	}
+
+	TWeakPtr<FEditorViewportClient> WeakClient;
+	EMode Mode = EMode::Near;
+	
+	float Min = -10000.0f;
+	float Max = 10000.0f;
+};
 
 } // namespace UE::UnrealEd::Private
 
@@ -3505,6 +3675,7 @@ void PopulateCameraMenu(UToolMenu* InMenu, const FViewportCameraMenuOptions& InO
 	// View
 	{
 		FToolMenuSection& ViewSection = InMenu->FindOrAddSection("View", LOCTEXT("CameraViewSectionLabel", "View"));
+		const TAttribute<bool> IsPerspectiveAttribute = UE::UnrealEd::GetIsPerspectiveAttribute(EditorViewport->GetViewportClient());  
 
 		if (InOptions.bShowFieldOfView)
 		{
@@ -3515,10 +3686,9 @@ void PopulateCameraMenu(UToolMenu* InMenu, const FViewportCameraMenuOptions& InO
 			);
 			CameraFOV.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.FieldOfView");
 			CameraFOV.ToolTip = LOCTEXT("CameraMovementTooltip", "Sets the field of view of the viewport's camera.");
+			CameraFOV.Visibility = IsPerspectiveAttribute;
 			ViewSection.AddEntry(CameraFOV);
 		}
-
-		ViewSection.Visibility = UE::UnrealEd::GetIsPerspectiveAttribute(EditorViewport->GetViewportClient());
 
 		if (InOptions.bShowNearAndFarPlanes)
 		{
@@ -3528,6 +3698,7 @@ void PopulateCameraMenu(UToolMenu* InMenu, const FViewportCameraMenuOptions& InO
 				LOCTEXT("CameraSubmenu_NearViewPlaneLabel", "Near View Plane")
 			);
 			CameraNearViewPlane.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.NearViewPlane");
+			CameraNearViewPlane.Visibility = IsPerspectiveAttribute;
 			ViewSection.AddEntry(CameraNearViewPlane);
 
 			FToolMenuEntry CameraFarViewPlane = FToolMenuEntry::InitWidget(
@@ -3536,10 +3707,17 @@ void PopulateCameraMenu(UToolMenu* InMenu, const FViewportCameraMenuOptions& InO
 				LOCTEXT("CameraSubmenu_FarViewPlaneLabel", "Far View Plane")
 			);
 			CameraFarViewPlane.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.FarViewPlane");
+			CameraFarViewPlane.Visibility = IsPerspectiveAttribute;
 			ViewSection.AddEntry(CameraFarViewPlane);
+			
+			FToolMenuEntry& UseOrthoClippingPlanes = ViewSection.AddMenuEntry(FEditorViewportCommands::Get().UseOrthographicClippingPlanes);
+			UseOrthoClippingPlanes.Visibility = UE::UnrealEd::GetIsOrthographicAttribute(EditorViewport->GetViewportClient());
+					
+			FToolMenuEntry& OrthoSubmenu = ViewSection.AddEntry(CreateOrthographicClippingPlanesSubmenu());
+			OrthoSubmenu.Visibility = UE::UnrealEd::GetIsOrthographicAttribute(EditorViewport->GetViewportClient());
 		}
 	}
-
+	
 	// Auto Exposure
 	{
 		if (UE::UnrealEd::Private::ViewModesSubmenu::IsMenuSectionAvailable(
@@ -4116,6 +4294,40 @@ FText GetCameraSpeedTooltip()
 	return LOCTEXT("CameraSpeedSubMenu_ToolTip", "Set the camera speed.\nShortcut: Hold either mouse button and use the scroll wheel.");
 }
 
+FToolMenuEntry CreateOrthographicClippingPlanesSubmenu()
+{
+	return FToolMenuEntry::InitSubMenu(
+		"OrthographicClippingPlanes",
+		LOCTEXT("OrthographicClippingPlanesSubMenuLabel", "Ortho Clipping Planes"),
+		LOCTEXT("OrthographicClippingPlanesSubMenuTooltip", "Control the Orthographic Clipping Planes"),
+		FNewToolMenuDelegate::CreateLambda([](UToolMenu* Menu)
+		{
+			TSharedPtr<SEditorViewport> Viewport = UUnrealEdViewportToolbarContext::GetEditorViewport(Menu->Context);
+			if (!Viewport || !Viewport->GetViewportClient())
+			{
+				return;
+			}
+			
+			FToolMenuSection& ClippingSection = Menu->AddSection("ClippingPlanes", LOCTEXT("OrthographicClippingPlanesSectionLabel", "Ortho Clipping Planes"));
+			
+			TSharedRef<UE::UnrealEd::Private::SOrthographicViewPlaneSlider> FarSlider = SNew(
+				UE::UnrealEd::Private::SOrthographicViewPlaneSlider,
+				Viewport->GetViewportClient(),
+				UE::UnrealEd::Private::SOrthographicViewPlaneSlider::EMode::Far
+			);
+			
+			TSharedRef<UE::UnrealEd::Private::SOrthographicViewPlaneSlider> NearSlider = SNew(
+				UE::UnrealEd::Private::SOrthographicViewPlaneSlider,
+				Viewport->GetViewportClient(),
+				UE::UnrealEd::Private::SOrthographicViewPlaneSlider::EMode::Near
+			);
+			
+			ClippingSection.AddEntry(FToolMenuEntry::InitWidget("FarPlane", FarSlider, LOCTEXT("OrthoFarPlaneLabel", "Far Plane")));
+			ClippingSection.AddEntry(FToolMenuEntry::InitWidget("NearPlane", NearSlider, LOCTEXT("OrthoNearPlaneLabel", "Near Plane")));
+		})
+	);
+}
+
 bool ShouldShowViewportRealtimeWarning(const FEditorViewportClient& ViewportClient)
 {
 	// Almost all usages of viewport realtime overrides are for overriding realtime to be true.
@@ -4548,6 +4760,25 @@ TAttribute<bool> GetIsPerspectiveAttribute(const TSharedPtr<FEditorViewportClien
 			if (const TSharedPtr<FEditorViewportClient>& ViewportClient = WeakViewport.Pin())
 			{
 				return ViewportClient->IsPerspective();
+			}
+			return false;
+		}
+	);
+}
+
+TAttribute<bool> GetIsOrthographicAttribute(const TSharedPtr<FEditorViewportClient>& InViewportClient)
+{
+	if (!InViewportClient.IsValid())
+	{
+		return false;
+	}
+
+	return TAttribute<bool>::CreateLambda(
+		[WeakViewport = InViewportClient.ToWeakPtr()]
+		{
+			if (const TSharedPtr<FEditorViewportClient>& ViewportClient = WeakViewport.Pin())
+			{
+				return ViewportClient->IsOrtho();
 			}
 			return false;
 		}

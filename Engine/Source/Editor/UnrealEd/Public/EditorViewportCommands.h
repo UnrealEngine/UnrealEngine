@@ -228,6 +228,8 @@ public:
 	TSharedPtr< FUICommandInfo > FocusViewportToSelection;
 	TSharedPtr< FUICommandInfo > FocusOutlinerToSelection;
 	TSharedPtr< FUICommandInfo > FocusOutlinerToContextFolder;
+	
+	TSharedPtr<FUICommandInfo> UseOrthographicClippingPlanes;
 
 	/** Toggle automatic exposure */
 	TSharedPtr< FUICommandInfo > ToggleAutoExposure;

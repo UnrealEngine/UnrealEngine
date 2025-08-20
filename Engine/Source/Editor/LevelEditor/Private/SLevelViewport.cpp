@@ -3604,7 +3604,7 @@ void SLevelViewport::OnElementSelectionChanged(const UTypedElementSelectionSet* 
 		return;
 	}
 	
-	DepthBar->ClearChildren();
+	DepthBar->ClearDepthIndicators();
 	FTypedElementListConstRef ElementList = SelectionSet->GetElementList();
 	for (int32 Index = 0; Index < ElementList->Num(); ++Index)
 	{

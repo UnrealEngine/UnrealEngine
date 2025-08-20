@@ -270,6 +270,21 @@ protected:
 	 * Called when the user wants to focus the viewport to the current selection
 	 */
 	virtual void OnFocusViewportToSelection(){}
+	
+	/**
+	 * Called when enabling or disabling the depth bar.
+	 */
+	void OnToggleUseDepthBar();
+
+	/**
+	 * @return True if the depth bar can be enabled. 
+	 */
+	bool CanUseDepthBar() const;
+
+	/**
+	 * @return True if the depth bar is active 
+	 */
+	bool IsDepthBarActive() const;
 
 	/** Gets the world this viewport is for */
 	UNREALED_API virtual UWorld* GetWorld() const;

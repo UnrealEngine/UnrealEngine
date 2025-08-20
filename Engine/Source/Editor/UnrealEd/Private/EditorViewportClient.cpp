@@ -85,8 +85,10 @@
 #include "Misc/AxisDisplayInfo.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "ViewportClientNavigationHelper.h"
+#include "Engine/LevelBounds.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "ViewportInteractions/ViewportInteraction.h"
+#include "WorldPartition/WorldPartition.h"
 
 #define LOCTEXT_NAMESPACE "EditorViewportClient"
 
@@ -533,6 +535,7 @@ FEditorViewportClient::FEditorViewportClient(FEditorModeTools* InModeTools, FPre
 	, ViewModeParam(-1)
 	, NearPlane(-1.0f)
 	, FarPlane(0.0f)
+	, CachedWorldBounds(ForceInit)
 	, bInGameViewMode(false)
 	, bInVREditViewMode(false)
 	, bShouldInvalidateViewportWidget(false)
@@ -604,6 +607,9 @@ FEditorViewportClient::FEditorViewportClient(FEditorModeTools* InModeTools, FPre
 	}
 	ViewTransformPerspective.SetMaxLocation(MaxViewLocation);
 	ViewTransformOrthographic.SetMaxLocation(MaxViewLocation);
+	
+	FCoreUObjectDelegates::OnObjectTransacted.AddRaw(this, &FEditorViewportClient::OnObjectTransacted);
+	FEditorDelegates::MapChange.AddRaw(this, &FEditorViewportClient::OnPostLoadMap);
 }
 
 FEditorViewportClient::~FEditorViewportClient()
@@ -643,6 +649,9 @@ FEditorViewportClient::~FEditorViewportClient()
 	}
 
 	ModeTools.Reset();
+	
+	FCoreUObjectDelegates::OnObjectTransacted.RemoveAll(this);
+	FEditorDelegates::MapChange.RemoveAll(this);
 }
 
 FLevelEditorViewportClient::FRealtimeOverride::FRealtimeOverride(bool bInIsRealtime, FText InSystemDisplayName)
@@ -1602,6 +1611,36 @@ void FEditorViewportClient::LostFocus(FViewport* InViewport)
 void FEditorViewportClient::Tick(float DeltaTime)
 {
 	SCOPED_NAMED_EVENT(FEditorViewportClient_Tick, FColor::Red);
+	
+	if (!CachedWorldBounds.IsValid)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			if (UWorldPartition* WorldPartition = World->GetWorldPartition())
+			{
+				CachedWorldBounds = WorldPartition->GetEditorWorldBounds();
+			}
+			else
+			{
+				CachedWorldBounds = FBox(ForceInitToZero);
+				
+				for (int32 LevelIndex = 0; LevelIndex < World->GetNumLevels(); ++LevelIndex)
+				{
+					if (ULevel* Level = World->GetLevel(LevelIndex))
+					{
+						if (ALevelBounds* LevelBounds = Level->LevelBoundsActor.Get())
+						{
+							CachedWorldBounds += LevelBounds->GetComponentsBoundingBox();
+						}
+						else
+						{
+							CachedWorldBounds = ALevelBounds::CalculateLevelBounds(Level);
+						}
+					}
+				}
+			}
+		}
+	}
 	
 	ConditionalCheckHoveredHitProxy();
 
@@ -5691,6 +5730,11 @@ void FEditorViewportClient::SetOrthographicFarPlaneOverride(const TOptional<doub
 	OrthographicFarPlane = InValue;
 }
 
+FBox FEditorViewportClient::GetWorldBounds() const
+{
+	return CachedWorldBounds;
+}
+
 float FEditorViewportClient::GetSceneDepthAtLocation(int32 X, int32 Y)
 {
 	// #todo: in the future we will just sample the depth buffer
@@ -6915,6 +6959,29 @@ void FEditorViewportClient::DisableOverrideEngineShowFlags()
 float FEditorViewportClient::GetMinimumOrthoZoom() const
 {
 	return FMath::Max(GetDefault<ULevelEditorViewportSettings>()->MinimumOrthographicZoom, MIN_ORTHOZOOM);
+}
+
+void FEditorViewportClient::OnObjectTransacted(UObject* Object, const FTransactionObjectEvent& Event)
+{
+	if (Event.GetEventType() == ETransactionObjectEventType::Snapshot)
+	{
+		return;
+	}
+
+	if (Object->GetWorld() == GetWorld())
+	{
+		CachedWorldBounds.Init();
+	}
+}
+
+void FEditorViewportClient::OnPostLoadMap(uint32 MapChangeFlags)
+{
+	if (GWorld == GetWorld())
+	{
+		CachedWorldBounds.Init();
+		OrthographicFarPlane.Reset();
+		OrthographicNearPlane.Reset();
+	}
 }
 
 ////////////////
