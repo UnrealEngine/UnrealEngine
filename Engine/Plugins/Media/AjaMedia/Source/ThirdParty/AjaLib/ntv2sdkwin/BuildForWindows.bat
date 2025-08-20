@@ -3,8 +3,8 @@ rem Copyright Epic Games, Inc. All Rights Reserved.
 
 rem Setup part
 setlocal
-set AJANTV2_VERSION=17.0.1
-set AJANTV2_LIB_NAME=AjaNTV2-%AJANTV2_VERSION%
+set AJANTV2_VERSION=17_5_0
+set AJANTV2_LIB_NAME=ntv2_%AJANTV2_VERSION%
 set AJANTV2_LIB_FOLDER=ntv2
 set DEPLOY_FOLDER=..\..\..\..\ntv2lib-deploy
 set AJANTV2_BUILD_FOLDER=cmake-build
@@ -15,11 +15,9 @@ if "%1"=="" (
 )
 set ARCH=%1
 
-
-
 rem Download library source if not present
 if not exist %AJANTV2_LIB_NAME%.zip (
-	powershell -Command "Invoke-WebRequest https://github.com/aja-video/libajantv2/archive/refs/tags/ntv2_17_0_1.zip -OutFile %AJANTV2_LIB_NAME%.zip"
+	powershell -Command "Invoke-WebRequest https://github.com/aja-video/libajantv2/archive/refs/tags/%AJANTV2_LIB_NAME%.zip -OutFile %AJANTV2_LIB_NAME%.zip"
 )
 rem Remove previously extracted build library folder
 if exist .\%AJANTV2_LIB_FOLDER% (
@@ -48,20 +46,20 @@ echo Configuring %ARCH% build environment...
 if /i "%ARCH%"=="arm64" (
 	REM this is needed to work around the fact __cpuid is not present in ntv2 until 17.5.0 beta 1
 	set CMAKE_ARCH_ARGS=-DCMAKE_CXX_FLAGS="/DWIN32 /D_WINDOWS /GR /EHsc /D__cpuid=__noop"
-	call "C:\Program Files (x86)\Microsoft Visual Studio\2019\Professional\VC\Auxiliary\Build\vcvarsall.bat" x64_arm64
+	call "C:\Program Files (x86)\Microsoft Visual Studio\2022\Professional\VC\Auxiliary\Build\vcvarsall.bat" x64_arm64
 ) else (
 	set CMAKE_ARCH_ARGS=
-	call "C:\Program Files (x86)\Microsoft Visual Studio\2019\Professional\VC\Auxiliary\Build\vcvars64.bat" 
+	call "C:\Program Files (x86)\Microsoft Visual Studio\2022\Professional\VC\Auxiliary\Build\vcvars64.bat" 
 )
 
 echo Configuring %ARCH% debug cmake config...
-cmake -DCMAKE_BUILD_TYPE=Debug -G "Visual Studio 16 2019" -A %ARCH% %CMAKE_ARCH_ARGS% ..
+cmake -DCMAKE_BUILD_TYPE=Debug -DAJANTV2_DISABLE_PLUGIN_LOAD=ON -G "Visual Studio 17 2022" -A %ARCH% %CMAKE_ARCH_ARGS% ..
  
 echo Building %ARCH% Debug build...
 cmake --build . --config Debug
 
 echo Configuring %ARCH% Release cmake config...
-cmake -DCMAKE_BUILD_TYPE=Release -G "Visual Studio 16 2019" -A %ARCH% %CMAKE_ARCH_ARGS% ..
+cmake -DCMAKE_BUILD_TYPE=Release -DAJANTV2_DISABLE_PLUGIN_LOAD=ON -G "Visual Studio 17 2022" -A %ARCH% %CMAKE_ARCH_ARGS% ..
 
 echo Building %ARCH% Release build...
 cmake --build . --config Release

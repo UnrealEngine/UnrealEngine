@@ -90,7 +90,7 @@ public:
 	/**
 	 * Set the default value string for this command line option.
 	 *
-	 * @param[in] desc	The default value string.
+	 * @param[in] value	The default value string.
 	 */
 	void SetDefaultValue(const std::string &value);
 
@@ -112,6 +112,8 @@ private:
 	AJAStringList mValues;
 	std::string mDefaultValue;
 };
+
+typedef AJACommandLineOption	AJACmdLineOption;
 
 typedef std::vector<AJACommandLineOption> AJACommandLineOptionList;
 typedef AJACommandLineOptionList::const_iterator AJACommandLineOptionListIter;
@@ -158,11 +160,18 @@ public:
 	/**
 	 * Parse a list of strings containing command line args.
 	 *
-	 * @param[in] desc	The list of arg strings.
+	 * @param[in] args	The list of arg strings.
 	 *
 	 * @return	Returns `true` if the command line args were parsed successfully, otherwise `false`.
 	 */
 	void ParseArgs(const AJAStringList &args);
+	/**
+	 * Parse a list of strings containing command line args.
+	 *
+	 * @param[in] argc	The arg count.
+	 * @param[in] argv	The list of arg strings.
+	 */
+	void ParseArgs(int argc, const char *argv[]);
 	/**
 	 * Parse a list of strings containing command line args.
 	 *
@@ -246,7 +255,7 @@ public:
 	/**
 	 * Set the usage text string to print if help is invoked by the args parser.
 	 *
-	 * @param[in] name	The usage text string.
+	 * @param[in] usageText	The usage text string.
 	 */
 	void SetUsageText(const std::string &usageText);
 	/**
@@ -258,7 +267,7 @@ public:
 	/**
 	 * Set the help text string to print if help is invoked by the args parser.
 	 *
-	 * @param[in] name	The help text string.
+	 * @param[in] helpText	The help text string.
 	 */
 	void SetHelpText(const std::string &helpText);
 	/**
@@ -306,5 +315,7 @@ private:
 	AJAStringList mUnknownOptions;
 	SubParserMap mSubParsers;
 };
+
+typedef AJACommandLineParser	AJACmdLineParser;
 
 #endif // AJA_COMMANDLINE_H

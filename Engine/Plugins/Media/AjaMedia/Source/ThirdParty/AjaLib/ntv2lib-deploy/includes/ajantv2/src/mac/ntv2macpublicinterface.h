@@ -70,6 +70,7 @@ typedef enum
 	kDriverKernelLog									= 32,
 	kDriverReadAudioBuffer								= 33,	//	Unsupported starting in 15.2
 	kDriverNTV2Message									= 34,	//	Added in 12.0 -- all new driver functionality goes thru this NTV2Message call
+	kDriverWaitForInterruptDQ							= 35,	//	Added in 17.1
 	kNumberUserClientCommands	// number of driver commands
 } UserClientCommandCodes;
 

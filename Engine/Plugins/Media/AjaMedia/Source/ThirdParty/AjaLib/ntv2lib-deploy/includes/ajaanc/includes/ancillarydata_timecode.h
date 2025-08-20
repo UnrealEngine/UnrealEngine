@@ -50,7 +50,7 @@ public:
 		@param[in]	inRHS	The value to be assigned to me.
 		@return		A reference to myself.
 	**/
-	virtual AJAAncillaryData_Timecode &		operator = (const AJAAncillaryData_Timecode & inRHS);
+	AJAAncillaryData_Timecode &				operator = (const AJAAncillaryData_Timecode & inRHS);
 
 	virtual inline AJAAncillaryData_Timecode *		Clone (void) const	{return new AJAAncillaryData_Timecode (this);}	///< @return	A clone of myself.
 
@@ -165,10 +165,10 @@ public:
 	/**
 		@brief		Answers with my timecode "time" as an AJATimeCode.
 		@param[out]	outTimecode		Receives the timecode.
- 		@param[out]	outTimeBase		Receives the time base (frame rate).
+ 		@param[in]	inTimeBase		Specifies the time base (frame rate).
 		@return		AJA_STATUS_SUCCESS if successful.
 	**/
-	virtual AJAStatus GetTimecode (AJATimeCode & outTimecode, AJATimeBase & outTimeBase) const;
+	virtual AJAStatus GetTimecode (AJATimeCode & outTimecode, const AJATimeBase & inTimeBase) const;
 
 
 	/**

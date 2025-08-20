@@ -19,251 +19,21 @@
 #endif
 #include "ntv2signalrouter.h"
 #include "ntv2utils.h"
-#include <set>
-#include <string>
-#include <iostream>
-#include <vector>
-#include <bitset>
+#include "ntv2devicecapabilities.h"
 
-
-typedef std::set <NTV2AudioChannelPair>			NTV2AudioChannelPairs;			///< @brief A set of distinct NTV2AudioChannelPair values.
-typedef NTV2AudioChannelPairs::const_iterator	NTV2AudioChannelPairsConstIter; ///< @brief Handy const iterator to iterate over a set of distinct NTV2AudioChannelPair values.
-AJAExport std::ostream &	operator << (std::ostream & inOutStr, const NTV2AudioChannelPairs & inSet); ///<	@brief	Handy ostream writer for NTV2AudioChannelPairs.
-
-typedef std::set <NTV2AudioChannelQuad>			NTV2AudioChannelQuads;			///< @brief A set of distinct NTV2AudioChannelQuad values.
-typedef NTV2AudioChannelQuads::const_iterator	NTV2AudioChannelQuadsConstIter; ///< @brief Handy const iterator to iterate over a set of distinct NTV2AudioChannelQuad values.
-AJAExport std::ostream &	operator << (std::ostream & inOutStr, const NTV2AudioChannelQuads & inSet); ///<	@brief	Handy ostream writer for NTV2AudioChannelQuads.
-
-typedef std::set <NTV2AudioChannelOctet>		NTV2AudioChannelOctets;			///< @brief A set of distinct NTV2AudioChannelOctet values.
-typedef NTV2AudioChannelOctets::const_iterator	NTV2AudioChannelOctetsConstIter;///< @brief Handy const iterator to iterate over a set of distinct NTV2AudioChannelOctet values.
-AJAExport std::ostream &	operator << (std::ostream & inOutStr, const NTV2AudioChannelOctets & inSet); ///<	@brief	Handy ostream writer for NTV2AudioChannelOctets.
-
-typedef std::vector <double>					NTV2DoubleArray;				///< @brief An array of double-precision floating-point values.
-typedef NTV2DoubleArray::iterator				NTV2DoubleArrayIter;			///< @brief Handy non-const iterator to iterate over an NTV2DoubleArray.
-typedef NTV2DoubleArray::const_iterator			NTV2DoubleArrayConstIter;		///< @brief Handy const iterator to iterate over an NTV2DoubleArray.
-AJAExport std::ostream &	operator << (std::ostream & inOutStr, const NTV2DoubleArray & inVector);	///<	@brief	Handy ostream writer for NTV2DoubleArray.
-
-typedef UByte						NTV2DID;				///< @brief An ancillary Data IDentifier.
-typedef std::set <UByte>			NTV2DIDSet;				///< @brief A set of distinct NTV2DID values.
-typedef NTV2DIDSet::iterator		NTV2DIDSetIter;			///< @brief Handy non-const iterator to iterate over an NTV2DIDSet.
-typedef NTV2DIDSet::const_iterator	NTV2DIDSetConstIter;	///< @brief Handy const iterator to iterate over an NTV2DIDSet.
-AJAExport std::ostream &	operator << (std::ostream & inOutStr, const NTV2DIDSet & inDIDs);	///<	@brief	Handy ostream writer for NTV2DIDSet.
-
-
-typedef std::bitset<16>		NTV2AudioChannelsMuted16;		///< @brief Per-audio-channel mute state for up to 16 audio channels.
-const NTV2AudioChannelsMuted16	NTV2AudioChannelsMuteAll = NTV2AudioChannelsMuted16(0xFFFF);	///< @brief All 16 audio channels muted/disabled.
-const NTV2AudioChannelsMuted16	NTV2AudioChannelsEnableAll = NTV2AudioChannelsMuted16(0x0000);	///< @brief All 16 audio channels unmuted/enabled.
-const ULWord LUTTablePartitionSize = ULWord(0x40000);
-
-#if defined(NTV2_INCLUDE_DEVICE_CAPABILITIES_API)
-/**
-	@brief	Convenience class/API for inquiring about device capabilities of physical and virtual devices.
-			Instead of calling the old global ::NTV2DeviceCanDoXXX(mDeviceID) functions,
-			call mCard.features().CanDoXXX().
-			Instead of calling ::NTV2DeviceGetNumYYY(mDeviceID), call mCard.features().GetNumYYY().
-**/
-class AJAExport DeviceCapabilities
-{
-	public:
-		explicit inline	DeviceCapabilities (CNTV2DriverInterface & inDev)	: dev(inDev)	{}
-		inline bool	CanChangeEmbeddedAudioClock (void)		{return dev.IsSupported(kDeviceCanChangeEmbeddedAudioClock);}
-		inline bool	CanChangeFrameBufferSize (void)			{return dev.IsSupported(kDeviceCanChangeFrameBufferSize);}
-		inline bool	CanDisableUFC (void)					{return dev.IsSupported(kDeviceCanDisableUFC);}
-		inline bool	CanDo12gRouting (void)					{return dev.IsSupported(kDeviceCanDo12gRouting);}
-		inline bool	CanDo12GSDI (void)						{return dev.IsSupported(kDeviceCanDo12GSDI);}
-		inline bool	CanDo2110 (void)						{return dev.IsSupported(kDeviceCanDo2110);}
-		inline bool	CanDo2KVideo (void)						{return dev.IsSupported(kDeviceCanDo2KVideo);}
-		inline bool	CanDo3GLevelConversion (void)			{return dev.IsSupported(kDeviceCanDo3GLevelConversion);}
-		inline bool	CanDo425Mux (void)						{return dev.IsSupported(kDeviceCanDo425Mux);}
-		inline bool	CanDo4KVideo (void)						{return dev.IsSupported(kDeviceCanDo4KVideo);}
-		inline bool	CanDo8KVideo (void)						{return dev.IsSupported(kDeviceCanDo8KVideo);}
-		inline bool	CanDoAESAudioIn (void)					{return dev.IsSupported(kDeviceCanDoAESAudioIn);}
-		inline bool	CanDoAnalogAudio (void)					{return dev.IsSupported(kDeviceCanDoAnalogAudio);}
-		inline bool	CanDoAnalogVideoIn (void)				{return dev.IsSupported(kDeviceCanDoAnalogVideoIn);}
-		inline bool	CanDoAnalogVideoOut (void)				{return dev.IsSupported(kDeviceCanDoAnalogVideoOut);}
-		inline bool	CanDoAudio192K (void)					{return dev.IsSupported(kDeviceCanDoAudio192K);}
-		inline bool	CanDoAudio2Channels (void)				{return dev.IsSupported(kDeviceCanDoAudio2Channels);}
-		inline bool	CanDoAudio6Channels (void)				{return dev.IsSupported(kDeviceCanDoAudio6Channels);}
-		inline bool	CanDoAudio8Channels (void)				{return dev.IsSupported(kDeviceCanDoAudio8Channels);}
-		inline bool	CanDoAudio96K (void)					{return dev.IsSupported(kDeviceCanDoAudio96K);}
-		inline bool	CanDoAudioDelay (void)					{return dev.IsSupported(kDeviceCanDoAudioDelay);}
-		inline bool	CanDoAudioMixer (void)					{return dev.IsSupported(kDeviceCanDoAudioMixer);}
-		inline bool	CanDoBreakoutBox (void)					{return dev.IsSupported(kDeviceCanDoBreakoutBox);}
-		inline bool	CanDoCapture (void)						{return dev.IsSupported(kDeviceCanDoCapture);}
-		inline bool	CanDoCustomAnc (void)					{return dev.IsSupported(kDeviceCanDoCustomAnc);}
-		inline bool	CanDoCustomAux (void)					{return dev.IsSupported(kDeviceCanDoCustomAux);}
-		inline bool	CanDoDSKOpacity (void)					{return dev.IsSupported(kDeviceCanDoDSKOpacity);}
-		inline bool	CanDoDualLink (void)					{return dev.IsSupported(kDeviceCanDoDualLink);}
-		inline bool	CanDoDVCProHD (void)					{return dev.IsSupported(kDeviceCanDoDVCProHD);}
-		inline bool	CanDoEnhancedCSC (void)					{return dev.IsSupported(kDeviceCanDoEnhancedCSC);}
-		inline bool	CanDoFramePulseSelect (void)			{return dev.IsSupported(kDeviceCanDoFramePulseSelect);}
-		inline bool	CanDoFrameStore1Display (void)			{return dev.IsSupported(kDeviceCanDoFrameStore1Display);}
-		inline bool	CanDoHDMIHDROut (void)					{return dev.IsSupported(kDeviceCanDoHDMIHDROut);}
-		inline bool	CanDoHDMIMultiView (void)				{return dev.IsSupported(kDeviceCanDoHDMIMultiView);}
-		inline bool	CanDoHDMIOutStereo (void)				{return dev.IsSupported(kDeviceCanDoHDMIOutStereo);}
-		inline bool	CanDoHDV (void)							{return dev.IsSupported(kDeviceCanDoHDV);}
-		inline bool	CanDoHDVideo (void)						{return dev.IsSupported(kDeviceCanDoHDVideo);}
-		inline bool	CanDoHFRRGB (void)						{return dev.IsSupported(kDeviceCanDoHFRRGB);}
-		inline bool	CanDoIP (void)							{return dev.IsSupported(kDeviceCanDoIP);}
-		inline bool	CanDoIsoConvert (void)					{return dev.IsSupported(kDeviceCanDoIsoConvert);}
-		inline bool	CanDoJ2K (void)							{return dev.IsSupported(kDeviceCanDoJ2K);}
-		inline bool	CanDoLTC (void)							{return dev.IsSupported(kDeviceCanDoLTC);}
-		inline bool	CanDoLTCInOnRefPort (void)				{return dev.IsSupported(kDeviceCanDoLTCInOnRefPort);}
-		inline bool	CanDoMSI (void)							{return dev.IsSupported(kDeviceCanDoMSI);}
-		inline bool	CanDoMultiFormat (void)					{return dev.IsSupported(kDeviceCanDoMultiFormat);}
-		inline bool	CanDoMultiLinkAudio (void)				{return dev.IsSupported(kDeviceCanDoMultiLinkAudio);}
-		inline bool	CanDoPCMControl (void)					{return dev.IsSupported(kDeviceCanDoPCMControl);}
-		inline bool	CanDoPCMDetection (void)				{return dev.IsSupported(kDeviceCanDoPCMDetection);}
-		inline bool	CanDoPIO (void)							{return dev.IsSupported(kDeviceCanDoPIO);}
-		inline bool	CanDoPlayback (void)					{return dev.IsSupported(kDeviceCanDoPlayback);}
-		inline bool	CanDoProgrammableRS422 (void)			{return dev.IsSupported(kDeviceCanDoProgrammableRS422);}
-		inline bool	CanDoProRes (void)						{return dev.IsSupported(kDeviceCanDoProRes);}
-		inline bool	CanDoQREZ (void)						{return dev.IsSupported(kDeviceCanDoQREZ);}
-		inline bool	CanDoQuarterExpand (void)				{return dev.IsSupported(kDeviceCanDoQuarterExpand);}
-		inline bool	CanDoRateConvert (void)					{return dev.IsSupported(kDeviceCanDoRateConvert);}
-		inline bool	CanDoRGBLevelAConversion (void)			{return dev.IsSupported(kDeviceCanDoRGBLevelAConversion);}
-		inline bool	CanDoRGBPlusAlphaOut (void)				{return dev.IsSupported(kDeviceCanDoRGBPlusAlphaOut);}
-		inline bool	CanDoRP188 (void)						{return dev.IsSupported(kDeviceCanDoRP188);}
-		inline bool	CanDoSDIErrorChecks (void)				{return dev.IsSupported(kDeviceCanDoSDIErrorChecks);}
-		inline bool	CanDoSDVideo (void)						{return dev.IsSupported(kDeviceCanDoSDVideo);}
-		inline bool	CanDoStackedAudio (void)				{return dev.IsSupported(kDeviceCanDoStackedAudio);}
-		inline bool	CanDoStereoIn (void)					{return dev.IsSupported(kDeviceCanDoStereoIn);}
-		inline bool	CanDoStereoOut (void)					{return dev.IsSupported(kDeviceCanDoStereoOut);}
-		inline bool	CanDoThunderbolt (void)					{return dev.IsSupported(kDeviceCanDoThunderbolt);}
-		inline bool	CanDoVideoProcessing (void)				{return dev.IsSupported(kDeviceCanDoVideoProcessing);}
-		inline bool	CanDoVITC2 (void)						{return dev.IsSupported(kDeviceCanDoVITC2);}
-		inline bool	CanDoWarmBootFPGA (void)				{return dev.IsSupported(kDeviceCanDoWarmBootFPGA);}
-		inline bool	CanMeasureTemperature (void)			{return dev.IsSupported(kDeviceCanMeasureTemperature);}
-		inline bool	CanReportFailSafeLoaded (void)			{return dev.IsSupported(kDeviceCanReportFailSafeLoaded);}
-		inline bool	CanReportFrameSize (void)				{return dev.IsSupported(kDeviceCanReportFrameSize);}
-		inline bool	CanReportRunningFirmwareDate (void)		{return dev.IsSupported(kDeviceCanReportRunningFirmwareDate);}
-		inline bool	CanThermostat (void)					{return dev.IsSupported(kDeviceCanThermostat);}
-		inline bool	HasAudioMonitorRCAJacks (void)			{return dev.IsSupported(kDeviceHasAudioMonitorRCAJacks);}
-		inline bool	HasBiDirectionalAnalogAudio (void)		{return dev.IsSupported(kDeviceHasBiDirectionalAnalogAudio);}
-		inline bool	HasBiDirectionalSDI (void)				{return dev.IsSupported(kDeviceHasBiDirectionalSDI);}
-		inline bool	HasColorSpaceConverterOnChannel2 (void)	{return dev.IsSupported(kDeviceHasColorSpaceConverterOnChannel2);}
-		inline bool	HasGenlockv2 (void)						{return dev.IsSupported(kDeviceHasGenlockv2);}
-		inline bool	HasGenlockv3 (void)						{return dev.IsSupported(kDeviceHasGenlockv3);}
-		inline bool	HasHeadphoneJack (void)					{return dev.IsSupported(kDeviceHasHeadphoneJack);}
-		inline bool	HasHEVCM30 (void)						{return dev.IsSupported(kDeviceHasHEVCM30);}
-		inline bool	HasHEVCM31 (void)						{return dev.IsSupported(kDeviceHasHEVCM31);}
-		inline bool	HasLEDAudioMeters (void)				{return dev.IsSupported(kDeviceHasLEDAudioMeters);}
-		inline bool	HasMicInput (void)						{return dev.IsSupported(kDeviceHasMicrophoneInput);}
-		inline bool	HasNWL (void)							{return dev.IsSupported(kDeviceHasNWL);}
-		inline bool	HasPCIeGen2 (void)						{return dev.IsSupported(kDeviceHasPCIeGen2);}
-		inline bool	HasRetailSupport (void)					{return dev.IsSupported(kDeviceHasRetailSupport);}
-		inline bool	HasRotaryEncoder (void)					{return dev.IsSupported(kDeviceHasRotaryEncoder);}
-		inline bool	HasSDIRelays (void)						{return dev.IsSupported(kDeviceHasSDIRelays);}
-		inline bool	HasSPIFlash (void)						{return dev.IsSupported(kDeviceHasSPIFlash);}
-		inline bool	HasSPIFlashSerial (void)				{return dev.IsSupported(kDeviceHasSPIFlashSerial);}
-		inline bool	HasSPIv2 (void)							{return dev.IsSupported(kDeviceHasSPIv2);}
-		inline bool	HasSPIv3 (void)							{return dev.IsSupported(kDeviceHasSPIv3);}
-		inline bool	HasSPIv4 (void)							{return dev.IsSupported(kDeviceHasSPIv4);}
-		inline bool	HasSPIv5 (void)							{return dev.IsSupported(kDeviceHasSPIv5);}
-		inline bool	HasXilinxDMA (void)						{return dev.IsSupported(kDeviceHasXilinxDMA);}
-		inline bool	Is64Bit (void)							{return dev.IsSupported(kDeviceIs64Bit);}
-		inline bool	IsDirectAddressable (void)				{return dev.IsSupported(kDeviceIsDirectAddressable);}
-		inline bool	IsDNxIV (void)							{return dev.IsSupported(kDeviceHasMicrophoneInput);}
-		inline bool	IsExternalToHost (void)					{return dev.IsSupported(kDeviceIsExternalToHost);}
-		inline bool	IsSupported (void)						{return dev.IsSupported(kDeviceIsSupported);}
-		inline bool	NeedsRoutingSetup (void)				{return dev.IsSupported(kDeviceNeedsRoutingSetup);}
-		inline bool	SoftwareCanChangeFrameBufferSize (void)	{return dev.IsSupported(kDeviceSoftwareCanChangeFrameBufferSize);}
-		inline ULWord	GetActiveMemorySize (void)				{return dev.GetNumSupported(kDeviceGetActiveMemorySize);}
-		inline UWord	GetDACVersion (void)					{return UWord(dev.GetNumSupported(kDeviceGetDACVersion));}
-		inline UWord	GetDownConverterDelay (void)			{return UWord(dev.GetNumSupported(kDeviceGetDownConverterDelay));}
-		inline ULWord	GetHDMIVersion (void)					{return dev.GetNumSupported(kDeviceGetHDMIVersion);}
-		inline ULWord	GetLUTVersion (void)					{return dev.GetNumSupported(kDeviceGetLUTVersion);}
-		inline UWord	GetMaxAudioChannels (void)				{return UWord(dev.GetNumSupported(kDeviceGetMaxAudioChannels));}
-		inline ULWord	GetMaxRegisterNumber (void)				{return dev.GetNumSupported(kDeviceGetMaxRegisterNumber);}
-		inline ULWord	GetMaxTransferCount (void)				{return dev.GetNumSupported(kDeviceGetMaxTransferCount);}
-		inline UWord	GetNum2022ChannelsSFP1 (void)			{return UWord(dev.GetNumSupported(kDeviceGetNum2022ChannelsSFP1));}
-		inline UWord	GetNum2022ChannelsSFP2 (void)			{return UWord(dev.GetNumSupported(kDeviceGetNum2022ChannelsSFP2));}
-		inline UWord	GetNum4kQuarterSizeConverters (void)	{return UWord(dev.GetNumSupported(kDeviceGetNum4kQuarterSizeConverters));}
-		inline UWord	GetNumAESAudioInputChannels (void)		{return UWord(dev.GetNumSupported(kDeviceGetNumAESAudioInputChannels));}
-		inline UWord	GetNumAESAudioOutputChannels (void)		{return UWord(dev.GetNumSupported(kDeviceGetNumAESAudioOutputChannels));}
-		inline UWord	GetNumAnalogAudioInputChannels (void)	{return UWord(dev.GetNumSupported(kDeviceGetNumAnalogAudioInputChannels));}
-		inline UWord	GetNumAnalogAudioOutputChannels (void)	{return UWord(dev.GetNumSupported(kDeviceGetNumAnalogAudioOutputChannels));}
-		inline UWord	GetNumAnalogVideoInputs (void)			{return UWord(dev.GetNumSupported(kDeviceGetNumAnalogVideoInputs));}
-		inline UWord	GetNumAnalogVideoOutputs (void)			{return UWord(dev.GetNumSupported(kDeviceGetNumAnalogVideoOutputs));}
-		inline UWord	GetNumAudioSystems (void)				{return UWord(dev.GetNumSupported(kDeviceGetNumAudioSystems));}
-		inline UWord	GetNumCrossConverters (void)			{return UWord(dev.GetNumSupported(kDeviceGetNumCrossConverters));}
-		inline UWord	GetNumCSCs (void)						{return UWord(dev.GetNumSupported(kDeviceGetNumCSCs));}
-		inline ULWord	GetNumDMAEngines (void)					{return dev.GetNumSupported(kDeviceGetNumDMAEngines);}
-		inline UWord	GetNumDownConverters (void)				{return UWord(dev.GetNumSupported(kDeviceGetNumDownConverters));}
-		inline UWord	GetNumEmbeddedAudioInputChannels (void)	{return UWord(dev.GetNumSupported(kDeviceGetNumEmbeddedAudioInputChannels));}
-		inline UWord	GetNumEmbeddedAudioOutputChannels (void){return UWord(dev.GetNumSupported(kDeviceGetNumEmbeddedAudioOutputChannels));}
-		inline UWord	GetNumFrameStores (void)				{return UWord(dev.GetNumSupported(kDeviceGetNumFrameStores));}
-		inline UWord	GetNumFrameSyncs (void)					{return UWord(dev.GetNumSupported(kDeviceGetNumFrameSyncs));}
-		inline UWord	GetNumHDMIAudioInputChannels (void)		{return UWord(dev.GetNumSupported(kDeviceGetNumHDMIAudioInputChannels));}
-		inline UWord	GetNumHDMIAudioOutputChannels (void)	{return UWord(dev.GetNumSupported(kDeviceGetNumHDMIAudioOutputChannels));}
-		inline UWord	GetNumHDMIVideoInputs (void)			{return UWord(dev.GetNumSupported(kDeviceGetNumHDMIVideoInputs));}
-		inline UWord	GetNumHDMIVideoOutputs (void)			{return UWord(dev.GetNumSupported(kDeviceGetNumHDMIVideoOutputs));}
-		inline UWord	GetNumInputConverters (void)			{return UWord(dev.GetNumSupported(kDeviceGetNumInputConverters));}
-		inline UWord	GetNumLTCInputs (void)					{return UWord(dev.GetNumSupported(kDeviceGetNumLTCInputs));}
-		inline UWord	GetNumLTCOutputs (void)					{return UWord(dev.GetNumSupported(kDeviceGetNumLTCOutputs));}
-		inline UWord	GetNumLUTBanks (void)					{return UWord(dev.GetNumSupported(kDeviceGetNumLUTBanks));}
-		inline UWord	GetNumLUTs (void)						{return UWord(dev.GetNumSupported(kDeviceGetNumLUTs));}
-		inline UWord	GetNumMicInputs (void)					{return UWord(dev.GetNumSupported(kDeviceGetNumMicInputs));}
-		inline UWord	GetNumMixers (void)						{return UWord(dev.GetNumSupported(kDeviceGetNumMixers));}
-		inline UWord	GetNumOutputConverters (void)			{return UWord(dev.GetNumSupported(kDeviceGetNumOutputConverters));}
-		inline UWord	GetNumReferenceVideoInputs (void)		{return UWord(dev.GetNumSupported(kDeviceGetNumReferenceVideoInputs));}
-		inline UWord	GetNumSerialPorts (void)				{return UWord(dev.GetNumSupported(kDeviceGetNumSerialPorts));}
-		inline UWord	GetNumUpConverters (void)				{return UWord(dev.GetNumSupported(kDeviceGetNumUpConverters));}
-		inline ULWord	GetNumVideoChannels (void)				{return dev.GetNumSupported(kDeviceGetNumVideoChannels);}
-		inline UWord	GetNumVideoInputs (void)				{return UWord(dev.GetNumSupported(kDeviceGetNumVideoInputs));}
-		inline UWord	GetNumVideoOutputs (void)				{return UWord(dev.GetNumSupported(kDeviceGetNumVideoOutputs));}
-		inline ULWord	GetPingLED (void)						{return dev.GetNumSupported(kDeviceGetPingLED);}
-		inline UWord	GetTotalNumAudioSystems (void)			{return UWord(dev.GetNumSupported(kDeviceGetTotalNumAudioSystems));}
-		inline UWord	GetNumBufferedAudioSystems (void)		{return UWord(dev.GetNumSupported(kDeviceGetNumBufferedAudioSystems));}
-		inline ULWord	GetUFCVersion (void)					{return dev.GetNumSupported(kDeviceGetUFCVersion);}
-		bool			CanDoChannel (const NTV2Channel inChannel)
-						{	const ULWordSet itms (dev.GetSupportedItems(kNTV2EnumsID_Channel));
-							return itms.find(ULWord(inChannel)) != itms.end();
-						}
-		bool			CanDoConversionMode (const NTV2ConversionMode inMode)
-						{	const ULWordSet itms (dev.GetSupportedItems(kNTV2EnumsID_ConversionMode));
-							return itms.find(ULWord(inMode)) != itms.end();
-						}
-		bool			CanDoDSKMode (const NTV2DSKMode inMode)
-						{	const ULWordSet itms (dev.GetSupportedItems(kNTV2EnumsID_DSKMode));
-							return itms.find(ULWord(inMode)) != itms.end();
-						}
-		bool			CanDoFrameBufferFormat (const NTV2PixelFormat inPF)
-						{	const ULWordSet itms (dev.GetSupportedItems(kNTV2EnumsID_PixelFormat));
-							return itms.find(ULWord(inPF)) != itms.end();
-						}
-		bool			CanDoInputSource (const NTV2InputSource inSrc)
-						{	const ULWordSet itms (dev.GetSupportedItems(kNTV2EnumsID_InputSource));
-							return itms.find(ULWord(inSrc)) != itms.end();
-						}
-		bool			CanDoOutputDestination (const NTV2OutputDestination inDest)
-						{	const ULWordSet itms (dev.GetSupportedItems(kNTV2EnumsID_OutputDest));
-							return itms.find(ULWord(inDest)) != itms.end();
-						}
-		bool			CanDoVideoFormat (const NTV2VideoFormat inVF)
-						{	const ULWordSet itms (dev.GetSupportedItems(kNTV2EnumsID_VideoFormat));
-							return itms.find(ULWord(inVF)) != itms.end();
-						}
-		bool			CanDoWidget (const NTV2WidgetID inWgtID)
-						{	const ULWordSet itms (dev.GetSupportedItems(kNTV2EnumsID_WidgetID));
-							return itms.find(ULWord(inWgtID)) != itms.end();
-						}
-	private:
-		CNTV2DriverInterface &	dev;	//	My reference to the physical or virtual NTV2 device
-};	//	DeviceCapabilities
-#endif	//	defined(NTV2_INCLUDE_DEVICE_CAPABILITIES_API)
 
 /**
 	@brief	I interrogate and control an AJA video/audio capture/playout device.
 **/
+class AJAExport CNTV2Card
 #if defined (MSWindows)
-	class AJAExport CNTV2Card	: public CNTV2WinDriverInterface
+	: public CNTV2WinDriverInterface
 #elif defined (AJAMac)
-	class CNTV2Card				: public CNTV2MacDriverInterface
+	: public CNTV2MacDriverInterface
 #elif defined (AJALinux)
-	class CNTV2Card				: public CNTV2LinuxDriverInterface
+	: public CNTV2LinuxDriverInterface
 #elif defined (AJABareMetal)
-	class CNTV2Card				: public CNTV2BareMetalDriverInterface
+	: public CNTV2BareMetalDriverInterface
 #endif
 {
 public:
@@ -274,7 +44,7 @@ public:
 	/**
 		@brief	My default constructor.
 	**/
-										CNTV2Card ();
+									CNTV2Card ();
 
 	/**
 		@brief	Constructor that opens the device.
@@ -284,13 +54,13 @@ public:
 									AJA devices. Defaults to empty string (the local host).
 		@nosubgrouping
 	**/
-	explicit							CNTV2Card ( const UWord		inDeviceIndex,
-													const std::string & inHostName		= std::string());
+	explicit						CNTV2Card ( const UWord		inDeviceIndex,
+												const std::string & inHostName		= std::string());
 
 	/**
 		@brief	My destructor.
 	**/
-	virtual								~CNTV2Card();
+	virtual							~CNTV2Card();
 	///@}
 
 
@@ -328,6 +98,8 @@ public:
 	**/
 	AJA_VIRTUAL std::string			GetDriverVersionString (void);
 
+	AJA_VIRTUAL std::string			GetDescription (void) const;	///< @return	String containing device description
+
 	/**
 		@brief	Answers with the individual version components of this device's driver.
 		@param[out] outMajor	Receives the driver's major version number.
@@ -358,32 +130,27 @@ public:
 	**/
 	AJA_VIRTUAL bool				GetPCIDeviceID (ULWord & outPCIDeviceID);
 
-
 	/**
 		@return My current breakout box hardware type, if any is attached.
 	**/
 	AJA_VIRTUAL NTV2BreakoutType	GetBreakoutHardware (void);
-	///@}
+	
+	/**
+		@return The Local Proc Managment port URL
+	**/
+	AJA_VIRTUAL bool GetLPExternalConfigurationURLString (std::string & outURLString);
+	AJA_VIRTUAL bool GetLPTunnelConfigurationURLString (std::string & outURLString);
+	AJA_VIRTUAL int GetSFPURLs(std::vector<std::string> & sfpURLStrings);
 
 	/**
-		@name	Device Features
-	**/
-	///@{
-#if defined(NTV2_INCLUDE_DEVICE_CAPABILITIES_API)
-	/**
-		@return A reference to my DeviceCapabilities API, for querying my capabilities,
-				even if I'm a virtual device.
+		@return A reference to my DeviceCapabilities API, for querying my capabilities.
 	**/
 	AJA_VIRTUAL inline class DeviceCapabilities & features (void)	{return mDevCap;}	//	New in SDK 17.0
-#endif	//	defined(NTV2_INCLUDE_DEVICE_CAPABILITIES_API)
 #if !defined(NTV2_DEPRECATE_16_3)
 	AJA_VIRTUAL NTV2_DEPRECATED_f(bool DeviceCanDoFormat (const NTV2FrameRate inFR,
 														const NTV2FrameGeometry	inFG, 
 														const NTV2Standard inStd));	///< @deprecated	This function is obsolete. Do not use it.
-	AJA_VIRTUAL NTV2_DEPRECATED_f(bool DeviceCanDo3GOut (const UWord index0));	///< @deprecated	This function is obsolete. Do not use it.
-	AJA_VIRTUAL NTV2_DEPRECATED_f(bool DeviceCanDoLTCEmbeddedN (const UWord index0));	///< @deprecated	This function is obsolete. Do not use it.
 	AJA_VIRTUAL NTV2_DEPRECATED_f(ULWord DeviceGetFrameBufferSize(void));	///< @deprecated	This function is obsolete. Do not use it.
-	AJA_VIRTUAL NTV2_DEPRECATED_f(ULWord DeviceGetNumberFrameBuffers(void));	///< @deprecated	This function is obsolete. Do not use it.
 	AJA_VIRTUAL NTV2_DEPRECATED_f(ULWord DeviceGetAudioFrameBuffer(void));	///< @deprecated	This function is obsolete. Do not use it.
 	AJA_VIRTUAL NTV2_DEPRECATED_f(ULWord DeviceGetAudioFrameBuffer2(void));	///< @deprecated	This function is obsolete. Do not use it.
 	AJA_VIRTUAL NTV2_DEPRECATED_f(ULWord DeviceGetFrameBufferSize (const NTV2FrameGeometry inFrameGeometry, const NTV2FrameBufferFormat inFBFormat));	///< @deprecated	This function is obsolete. Do not use it.
@@ -396,11 +163,11 @@ public:
 	AJA_VIRTUAL NTV2_DEPRECATED_f(bool DeviceCanDoConversionMode (const NTV2ConversionMode inCM));	///< @deprecated	Use DeviceCapabilities::CanDoConversionMode instead.
 	AJA_VIRTUAL NTV2_DEPRECATED_f(bool DeviceCanDoDSKMode (const NTV2DSKMode inDSKM));	///< @deprecated	This function is obsolete. Do not use it.
 	AJA_VIRTUAL NTV2_DEPRECATED_f(bool DeviceCanDoInputSource (const NTV2InputSource inSrc));	///< @deprecated	Use DeviceCapabilities::CanDoInputSource instead.
-	AJA_VIRTUAL NTV2_DEPRECATED_f(bool DeviceCanDoAudioMixer(void));	///< @deprecated	Use CNTV2DriverInterface::IsSupported with kDeviceCanDoAudioMixer instead.
-	AJA_VIRTUAL NTV2_DEPRECATED_f(bool DeviceCanDoHDMIQuadRasterConversion(void));	///< @deprecated	This function is obsolete. Do not use it.
-	AJA_VIRTUAL NTV2_DEPRECATED_f(bool DeviceIsDNxIV(void));	///< @deprecated	Use DeviceCapabilities::IsDNxIV instead.
-	AJA_VIRTUAL NTV2_DEPRECATED_f(bool DeviceHasMicInput(void));	///< @deprecated	Use CNTV2DriverInterface::IsSupported with kDeviceHasMicrophoneInput instead.
+	AJA_VIRTUAL inline NTV2_DEPRECATED_f(bool DeviceCanDoAudioMixer(void)) {return IsSupported(kDeviceCanDoAudioMixer);}	///< @deprecated	Use CNTV2DriverInterface::IsSupported with kDeviceCanDoAudioMixer instead.
+	AJA_VIRTUAL inline NTV2_DEPRECATED_f(bool DeviceIsDNxIV(void)) {return IsSupported(kDeviceHasMicrophoneInput);}	///< @deprecated	Use DeviceCapabilities::IsDNxIV instead.
+	AJA_VIRTUAL inline NTV2_DEPRECATED_f(bool DeviceHasMicInput(void)) {return IsSupported(kDeviceHasMicrophoneInput);}	///< @deprecated	Call DeviceCapabilities::HasMicInput via CNTV2Card::features or call CNTV2DriverInterface::IsSupported using ::kDeviceHasMicrophoneInput
 #endif	//	defined(NTV2_DEPRECATE_16_3)
+	AJA_VIRTUAL ULWord DeviceGetNumberFrameBuffers(void);
 	///@}
 
 
@@ -411,7 +178,7 @@ public:
 	/**
 		@brief		Transfers data from the AJA device to the host.
 		@param[in]	inFrameNumber	Specifies the zero-based frame index number of the starting frame to be read from the device.
-									For \ref vidop-fbindexing purposes, this function assumes the intrinsic frame size of the device.
+									For \ref vidop-indexing purposes, this function assumes the intrinsic frame size of the device.
 		@param[in]	pFrameBuffer	Specifies the non-NULL address of the host buffer that is to receive the frame data.
 									The memory it points to must be writeable.
 		@param[in]	inOffsetBytes	Specifies the byte offset into the device frame buffer.
@@ -426,7 +193,7 @@ public:
 	/**
 		@brief		Transfers data from the host to the AJA device.
 		@param[in]	inFrameNumber	Specifies the zero-based frame number of the frame to be written on the device.
-									For \ref vidop-fbindexing purposes, this function assumes the intrinsic frame size of the device.
+									For \ref vidop-indexing purposes, this function assumes the intrinsic frame size of the device.
 		@param[in]	pFrameBuffer	Specifies the non-NULL address of the host buffer that is to supply the frame data.
 									The memory it points to must be readable.
 		@param[in]	inOffsetBytes	Specifies the byte offset into the device frame buffer.
@@ -442,7 +209,7 @@ public:
 	/**
 		@brief		Transfers a single frame from the AJA device to the host.
 		@param[in]	inFrameNumber	Specifies the zero-based frame number of the frame to be read from the device.
-									For \ref vidop-fbindexing purposes, this function assumes the intrinsic frame size of the device.
+									For \ref vidop-indexing purposes, this function assumes the intrinsic frame size of the device.
 		@param[in]	pOutFrameBuffer Specifies the non-NULL address of the host buffer that is to receive the frame data.
 									The memory it points to must be writeable.
 		@param[in]	inByteCount		Specifies the total number of bytes to transfer.
@@ -456,12 +223,12 @@ public:
 	/**
 		@brief		Transfers a single frame from the AJA device to the host. This call is multi-format compatible.
 		@param[in]	inFrameNumber	Specifies the zero-based frame number of the frame to be read from the device.
-									For \ref vidop-fbindexing purposes, this function assumes frame offsets/sizes
+									For \ref vidop-indexing purposes, this function assumes frame offsets/sizes
 									based on the FrameStore identified by the \c inChannel parameter (below).
 		@param[in]	pHostBuffer		Specifies the non-NULL address of the host buffer that is to receive the frame data.
 									The memory it points to must be writeable.
 		@param[in]	inByteCount		Specifies the total number of bytes to transfer.
-		@param[in]	inChannel		Specifies the FrameStore to supply the \ref vidop-fbindexing context to use with the
+		@param[in]	inChannel		Specifies the FrameStore to supply the \ref vidop-indexing context to use with the
 									\c inFrameNumber parameter. If the FrameStore, for example, is configured for UHD/4K,
 									the intrinsic frame size (8MB or 16MB) will be quadrupled when calculating the starting
 									source address in device SDRAM.
@@ -475,7 +242,7 @@ public:
 	/**
 		@brief		Transfers a single frame from the host to the AJA device.
 		@param[in]	inFrameNumber	Specifies the zero-based frame number of the frame to be written to the device.
-									For \ref vidop-fbindexing purposes, this function assumes the intrinsic frame size of the device.
+									For \ref vidop-indexing purposes, this function assumes the intrinsic frame size of the device.
 		@param[in]	pInFrameBuffer	Specifies the non-NULL address of the host buffer that is to supply the frame data.
 									The memory it points to must be readable.
 		@param[in]	inByteCount		Specifies the total number of bytes to transfer.
@@ -489,12 +256,12 @@ public:
 	/**
 		@brief		Transfers a single frame from the host to the AJA device. This function is multi-format compatible.
 		@param[in]	inFrameNumber	Specifies the zero-based frame number of the frame to be written to the device.
-									For \ref vidop-fbindexing purposes, this function assumes frame offsets/sizes
+									For \ref vidop-indexing purposes, this function assumes frame offsets/sizes
 									based on the FrameStore identified by the \c inChannel parameter (below).
 		@param[in]	pInFrameBuffer	Specifies the non-NULL address of the host buffer that is to supply the frame data.
 									The memory it points to must be readable.
 		@param[in]	inByteCount		Specifies the total number of bytes to transfer.
-		@param[in]	inChannel		Specifies the FrameStore to supply the \ref vidop-fbindexing context to use with the
+		@param[in]	inChannel		Specifies the FrameStore to supply the \ref vidop-indexing context to use with the
 									\c inFrameNumber parameter. If the FrameStore, for example, is configured for UHD/4K,
 									the intrinsic frame size (8MB or 16MB) will be quadrupled when calculating the starting
 									destination address in device SDRAM.
@@ -567,17 +334,6 @@ public:
 											 ULWord segmentTargetPitch,			// target frame pitch (0 if not a segmented transfer)
 											 ULWord segmentCardPitch,			// source frame pitch (0 if not a segmented transfer)
 											 PCHANNEL_P2P_STRUCT pP2PData);		// p2p target data
-
-	/**
-		@brief		Streaming transfers
-	**/
-	AJA_VIRTUAL bool	DMAStreamStart  (ULWord * inBuffer,
-										 const ULWord inByteCount,
-										 const NTV2Channel inChannel,
-										 const bool inToHost);
-
-	AJA_VIRTUAL bool	DMAStreamStop  (const NTV2Channel inChannel,
-										const bool inToHost);
 
 	/**
 		@brief		Synchronously transfers audio data from a given Audio System's buffer memory on the AJA device to the specified host
@@ -698,7 +454,7 @@ public:
 		@param[in]	inMap		Also lock the segment map.
 		@param[in]	inRDMA		Lock a GPUDirect buffer for p2p DMA.
 		@return		True if successful; otherwise false.
-		@see		CNTV2Card::DMABufferUnlock, CNTV2Card::DMABufferAutoLock, CNTV2Card::DMABufferUnlockAll, \ref vidop-fblocking
+		@see		CNTV2Card::DMABufferUnlock, CNTV2Card::DMABufferAutoLock, CNTV2Card::DMABufferUnlockAll, \ref vidop-locking
 	**/
 	AJA_VIRTUAL bool	DMABufferLock (const NTV2Buffer & inBuffer, bool inMap = false, bool inRDMA = false); //	New in SDK 15.5
 
@@ -712,7 +468,7 @@ public:
 		@note		On the Windows platform, buffers allocated using GlobalAlloc or VirtualAlloc often won't map properly because
 					these functions allocate the virtual address space but not the memory pages, which only get allocated and committed
 					when the memory gets written (touched). Instead, we recommend using _aligned_malloc for mapped host memory.
-		@see		CNTV2Card::DMABufferUnlock, CNTV2Card::DMABufferAutoLock, CNTV2Card::DMABufferUnlockAll, \ref vidop-fblocking
+		@see		CNTV2Card::DMABufferUnlock, CNTV2Card::DMABufferAutoLock, CNTV2Card::DMABufferUnlockAll, \ref vidop-locking
 	**/
 	AJA_VIRTUAL inline bool DMABufferLock (const ULWord * pInBuffer, const ULWord inByteCount, bool inMap = false, bool inRDMA = false)
 	{
@@ -724,7 +480,7 @@ public:
 		@brief		Unlocks the given host buffer that was previously locked using CNTV2Card::DMABufferLock.
 		@param[in]	inBuffer	Specifies the host buffer to unlock.
 		@return		True if successful; otherwise false.
-		@see		CNTV2Card::DMABufferLock, CNTV2Card::DMABufferUnlockAll, \ref vidop-fblocking
+		@see		CNTV2Card::DMABufferLock, CNTV2Card::DMABufferUnlockAll, \ref vidop-locking
 	**/
 	AJA_VIRTUAL bool	DMABufferUnlock (const NTV2Buffer & inBuffer);
 
@@ -733,7 +489,7 @@ public:
 		@param[in]	pInBuffer		Specifies the starting address of the previously locked host buffer.
 		@param[in]	inByteCount		Specifies the total length of the previously locked host buffer.
 		@return		True if successful; otherwise false.
-		@see		CNTV2Card::DMABufferLock, CNTV2Card::DMABufferUnlockAll, \ref vidop-fblocking
+		@see		CNTV2Card::DMABufferLock, CNTV2Card::DMABufferUnlockAll, \ref vidop-locking
 	**/
 	AJA_VIRTUAL inline bool DMABufferUnlock (const ULWord * pInBuffer, const ULWord inByteCount)
 	{
@@ -743,7 +499,7 @@ public:
 	/**
 		@brief		Unlocks all previously-locked buffers used for DMA transfers.
 		@return		True if successful; otherwise false.
-		@see		CNTV2Card::DMABufferLock, CNTV2Card::DMABufferUnlock, \ref vidop-fblocking
+		@see		CNTV2Card::DMABufferLock, CNTV2Card::DMABufferUnlock, \ref vidop-locking
 	**/
 	AJA_VIRTUAL bool	DMABufferUnlockAll ();
 
@@ -753,7 +509,7 @@ public:
 		@param[in]	inMap			If enabling automatic locking, also try to lock the segment map.
 		@param[in]	inMaxLockSize	Specify the maximum number of locked bytes.
 		@return		True if successful; otherwise false.
-		@see		CNTV2Card::DMABufferLock, CNTV2Card::DMABufferUnlock, CNTV2Card::DMABufferUnlockAll, \ref vidop-fblocking
+		@see		CNTV2Card::DMABufferLock, CNTV2Card::DMABufferUnlock, CNTV2Card::DMABufferUnlockAll, \ref vidop-locking
 	**/
 	AJA_VIRTUAL bool	DMABufferAutoLock (const bool inEnable, const bool inMap = false, const ULWord64 inMaxLockSize = 0);
 
@@ -925,12 +681,12 @@ public:
 											  const NTV2HDRLuminance inLuminance = NTV2_VPID_Luminance_YCbCr);
 
 	/**
-		@brief		Sets the device's clock reference source. See \ref deviceclockingandsync for more information.
+		@brief		Sets the device's clock reference source. See \ref vidop-clocking for more information.
 		@param[in]	inRefSource				Specifies the ::NTV2ReferenceSource to use.
 		@param[in]	inKeepFramePulseSelect	For devices that support a frame pulse source that's independent of the
 											reference source, specify true to prevent resetting the frame pulse source.
 		@return		True if successful; otherwise false.
-		@see		GetReference, GetReferenceVideoFormat, \ref deviceclockingandsync
+		@see		GetReference, GetReferenceVideoFormat, \ref vidop-clocking
 	**/
 	AJA_VIRTUAL bool		SetReference (const NTV2ReferenceSource inRefSource, const bool inKeepFramePulseSelect = false);
 
@@ -938,7 +694,7 @@ public:
 		@brief		Answers with the device's current clock reference source.
 		@param[out]	outRefSource	Receives the current ::NTV2ReferenceSource value.
 		@return		True if successful; otherwise false.
-		@see		SetReference, GetReferenceVideoFormat, \ref deviceclockingandsync
+		@see		SetReference, GetReferenceVideoFormat, \ref vidop-clocking
 	**/
 	AJA_VIRTUAL bool		GetReference (NTV2ReferenceSource & outRefSource);
 	
@@ -946,24 +702,24 @@ public:
 		@brief		Enables the device's frame pulse reference select.
 		@param[in]	inEnable	Specify true to enable the frame pulse reference; otherwise specify false.
 		@return		True if successful; otherwise false.
-		@see		GetEnableFramePulseReference, GetFramePulseReference, \ref deviceclockingandsync
+		@see		GetEnableFramePulseReference, GetFramePulseReference, \ref vidop-clocking
 	**/
 	AJA_VIRTUAL bool		EnableFramePulseReference (const bool inEnable);	//	New in SDK 15.5
 	
 	/**
 		@brief		Answers whether or not the device's current frame pulse reference source is enabled.
-					See \ref deviceclockingandsync for more information.
+					See \ref vidop-clocking for more information.
 		@param[out]	outEnabled		Receives true if the frame pulse reference is enabled; otherwise false.
 		@return		True if successful; otherwise false.
-		@see		EnableFramePulseReference, GetFramePulseReference, \ref deviceclockingandsync
+		@see		EnableFramePulseReference, GetFramePulseReference, \ref vidop-clocking
 	**/
 	AJA_VIRTUAL bool		GetEnableFramePulseReference (bool & outEnabled);	//	New in SDK 15.5
 	
 	/**
-		@brief		Sets the device's frame pulse reference source. See \ref deviceclockingandsync for more information.
+		@brief		Sets the device's frame pulse reference source. See \ref vidop-clocking for more information.
 		@param[in]	inRefSource		Specifies the ::NTV2ReferenceSource to use for the device's frame pulse reference.
 		@return		True if successful; otherwise false.
-		@see		GetFramePulseReference, GetEnableFramePulseReference, \ref deviceclockingandsync
+		@see		GetFramePulseReference, GetEnableFramePulseReference, \ref vidop-clocking
 	**/
 	AJA_VIRTUAL bool		SetFramePulseReference (const NTV2ReferenceSource inRefSource); //	New in SDK 15.5
 	
@@ -971,7 +727,7 @@ public:
 		@brief		Answers with the device's current frame pulse reference source.
 		@param[out]	outRefSource	Receives the ::NTV2ReferenceSource value.
 		@return		True if successful; otherwise false.
-		@see		SetFramePulseReference, GetEnableFramePulseReference, \ref deviceclockingandsync
+		@see		SetFramePulseReference, GetEnableFramePulseReference, \ref vidop-clocking
 	**/
 	AJA_VIRTUAL bool		GetFramePulseReference (NTV2ReferenceSource & outRefSource);	//	New in SDK 15.5
 
@@ -1009,7 +765,7 @@ public:
 	/**
 		@brief		Sets the capture or playout mode of a set of FrameStores on the AJA device.
 		@param[in]	inChannels		Specifies the FrameStore(s) of interest.
-		@param[in]	inNewValue		Specifies the desired mode (::NTV2_MODE_DISPLAY or ::NTV2_MODE_CAPTURE).
+		@param[in]	inMode			Specifies the desired mode (::NTV2_MODE_DISPLAY or ::NTV2_MODE_CAPTURE).
 		@return		True if all FrameStore(s) were successfully configured; otherwise false.
 		@details	In ::NTV2_MODE_CAPTURE mode, device frame memory is written;  in ::NTV2_MODE_DISPLAY mode, it's read from.
 		@note		\ref aboutautocirculate automatically sets the ::NTV2Mode (but doesn't automatically un-set it after use).
@@ -1042,14 +798,6 @@ public:
 	AJA_VIRTUAL bool		GetFrameBufferFormat (NTV2Channel inChannel, NTV2FrameBufferFormat & outValue);
 
 
-	/**
-		@brief		Returns a std::set of ::NTV2VideoFormat values that I support.
-		@param[out] outFormats	Receives the set of ::NTV2VideoFormat values, or empty upon failure.
-		@return		True if successful;	 otherwise false.
-	**/
-	AJA_VIRTUAL bool		GetSupportedVideoFormats (NTV2VideoFormatSet & outFormats);
-
-
 	// The rest of the routines
 	AJA_VIRTUAL bool		GetVideoFormat (NTV2VideoFormat & outValue, NTV2Channel inChannel = NTV2_CHANNEL1);
 
@@ -1066,7 +814,7 @@ public:
 		@param[in]	inNewValue		Specifies the new ::NTV2FrameRate value the AJA device is to be configured with.
 		@param[in]	inChannel		Specifies the ::NTV2Channel of interest.
 		@note		The frame rate setting for ::NTV2_CHANNEL1 dictates the device reference clock for both single
-					and multi-format mode (see \ref deviceclockingandsync).
+					and multi-format mode (see \ref vidop-clocking).
 	**/
 	AJA_VIRTUAL bool		SetFrameRate (NTV2FrameRate inNewValue, NTV2Channel inChannel = NTV2_CHANNEL1);
 
@@ -1076,7 +824,7 @@ public:
 		@param[out] outValue	Receives the device's current ::NTV2FrameRate value.
 		@param[in]	inChannel	Specifies the ::NTV2Channel of interest.
 		@note		The frame rate setting for ::NTV2_CHANNEL1 dictates the device reference clock for both single
-					and multi-format mode (see \ref deviceclockingandsync).
+					and multi-format mode (see \ref vidop-clocking).
 	**/
 	AJA_VIRTUAL bool		GetFrameRate (NTV2FrameRate & outValue, NTV2Channel inChannel = NTV2_CHANNEL1);
 
@@ -1263,7 +1011,7 @@ public:
 		@brief		Sets the output frame index number for the given FrameStore. This identifies which frame in device
 					SDRAM will be used for playout after the next VBI.
 		@param[in]	inChannel	Specifies the FrameStore of interest as an ::NTV2Channel, a zero-based index number.
-		@param[in]	inValue		Specifies the desired output frame index number in device memory. See \ref vidop-fbindexing
+		@param[in]	inValue		Specifies the desired output frame index number in device memory. See \ref vidop-indexing
 								for more information.
 		@return		True if successful;	 otherwise false.
 		@note		For the effect to be noticeable, the FrameStore should be enabled (see CNTV2Card::EnableChannel)
@@ -1275,13 +1023,13 @@ public:
 		@note		If the FrameStore's ::NTV2RegisterWriteMode is ::NTV2_REGWRITE_SYNCTOFIELD, the new value takes effect
 					at the next output <b>field</b> interrupt, which makes it possible to playout lines for ::NTV2_FIELD0
 					and ::NTV2_FIELD1 from separate frame buffers, if desired. See CNTV2Card::SetRegisterWriteMode and/or
-					\ref fieldframeinterrupts for more information.
+					\ref vidop-fldfrmint for more information.
 		@warning	If the designated FrameStore is enabled and in ::NTV2_MODE_DISPLAY mode, and the given frame is within
 					the frame range being used by another FrameStore/channel, this will likely result in wrong/torn/bad
 					output video. See \ref vidop-fbconflict
 		@warning	If the designated FrameStore is enabled and in ::NTV2_MODE_DISPLAY mode, and the given frame is in
 					Audio Buffer memory that's in use by a running Audio System, this will likely result in wrong/torn/bad
-					output video. See \ref audioclobber
+					output video. See \ref audop-clobber
 		@see		CNTV2Card::GetOutputFrame, \ref vidop-fs
 	**/
 	AJA_VIRTUAL bool		SetOutputFrame (const NTV2Channel inChannel, const ULWord inValue);
@@ -1300,7 +1048,7 @@ public:
 		@brief		Sets the input frame index number for the given FrameStore. This identifies which frame in device
 					SDRAM will be written after the next VBI.
 		@param[in]	inChannel	Specifies the FrameStore of interest as an ::NTV2Channel, a zero-based index number.
-		@param[in]	inValue		Specifies the desired frame index number in device memory to be written. See \ref vidop-fbindexing
+		@param[in]	inValue		Specifies the desired frame index number in device memory to be written. See \ref vidop-indexing
 								for more information.
 		@return		True if successful;	 otherwise false.
 		@note		For the effect to be noticeable, the FrameStore should be enabled (see CNTV2Card::EnableChannel)
@@ -1313,13 +1061,13 @@ public:
 		@note		If the FrameStore's ::NTV2RegisterWriteMode is ::NTV2_REGWRITE_SYNCTOFIELD, the new value takes effect
 					at the next input <b>field</b> interrupt. This makes it possible to record lines from ::NTV2_FIELD0
 					and ::NTV2_FIELD1 in separate frame buffers, if desired. See CNTV2Card::SetRegisterWriteMode and/or
-					\ref fieldframeinterrupts for more information.
+					\ref vidop-fldfrmint for more information.
 		@warning	If the designated FrameStore/channel is enabled and in ::NTV2_MODE_CAPTURE mode, and the given frame
 					is within the frame range being used by another FrameStore/channel, this will likely result in torn/bad
 					video in either or both channels. See \ref vidop-fbconflict
 		@warning	If the designated FrameStore/channel is enabled and in ::NTV2_MODE_CAPTURE mode, and the given frame is
 					in Audio Buffer memory that's in use by a running Audio System, this will likely result in torn/bad video
-					and/or bad audio. See \ref audioclobber
+					and/or bad audio. See \ref audop-clobber
 		@see		CNTV2Card::GetInputFrame, \ref vidop-fs
 	**/
 	AJA_VIRTUAL bool		SetInputFrame (const NTV2Channel inChannel, const ULWord inValue);
@@ -1330,7 +1078,7 @@ public:
 		@param[in]	inChannel	Specifies the FrameStore of interest as an ::NTV2Channel, a zero-based index number.
 								(The FrameStore should be enabled and set for capture mode.)
 		@param[out] outValue	Receives the current input frame index number of the frame in device memory being written.
-								See \ref vidop-fbindexing for more information.
+								See \ref vidop-indexing for more information.
 		@return		True if successful;	 otherwise false.
 		@see		CNTV2Card::SetInputFrame, \ref vidop-fs
 	**/
@@ -1342,7 +1090,20 @@ public:
 	AJA_VIRTUAL bool		SetDualLinkInputEnable (const bool inIsEnabled);
 	AJA_VIRTUAL bool		GetDualLinkInputEnable (bool & outIsEnabled);
 
+	/**
+		@brief		Sets the device's video range limiting mode.
+		@param[in]	inValue		Specifies the NTV2VideoLimiting setting to be used.
+		@return		True if successful;	 otherwise false.
+		@see		CNTV2Card::GetVideoLimiting
+	**/
 	AJA_VIRTUAL bool		SetVideoLimiting (const NTV2VideoLimiting inValue);
+
+	/**
+		@brief		Answers with the current video range limiting mode for the device.
+		@param[out]	outValue	Receives the device's current NTV2VideoLimiting setting.
+		@return		True if successful;	 otherwise false.
+		@see		CNTV2Card::SetVideoLimiting
+	**/
 	AJA_VIRTUAL bool		GetVideoLimiting (NTV2VideoLimiting & outValue);
 
 	AJA_VIRTUAL bool		SetEnableVANCData (const bool inVANCenabled, const bool inTallerVANC, const NTV2Standard inStandard, const NTV2FrameGeometry inGeometry, const NTV2Channel inChannel = NTV2_CHANNEL1);
@@ -1711,12 +1472,12 @@ public:
 	/**
 		@brief		Changes the size of the audio buffer used for the given Audio System(s).
 		@return		True if successful; otherwise false.
-		@param[in]	inValue			Specifies the desired size of the capture/playout audio buffer to be used on the AJA device.
+		@param[in]	inSize			Specifies the desired size of the capture/playout audio buffer to be used on the AJA device.
 									All modern AJA devices use ::NTV2_AUDIO_BUFFER_BIG (4 MB).
 		@param[in]	inAudioSystems	Specifies the Audio System(s) of interest.
 		@see		CNTV2Card::GetAudioBufferSize
 	**/
-	AJA_VIRTUAL bool		SetAudioBufferSize (const NTV2AudioBufferSize inMode, const NTV2AudioSystemSet & inAudioSystems);	//	New in SDK 16.2
+	AJA_VIRTUAL bool		SetAudioBufferSize (const NTV2AudioBufferSize inSize, const NTV2AudioSystemSet & inAudioSystems);	//	New in SDK 16.2
 
 	/**
 		@brief		Retrieves the size of the input or output audio buffer being used for a given Audio System on the AJA device.
@@ -1754,7 +1515,7 @@ public:
 									from the Audio System's input de-embedder.
 									Specify ::NTV2_AUDIO_LOOPBACK_OFF to have the output embedder emit silence (zeroes).
 		@param[in]	inAudioSystem	Optionally specifies the Audio System on the device to be affected. Defaults to ::NTV2_AUDIOSYSTEM_1.
-		@see		CNTV2Card::GetAudioLoopBack, \ref audioplayout
+		@see		CNTV2Card::GetAudioLoopBack, \ref audop-playout
 	**/
 	AJA_VIRTUAL bool		SetAudioLoopBack (const NTV2AudioLoopBack inMode, const NTV2AudioSystem inAudioSystem = NTV2_AUDIOSYSTEM_1);
 
@@ -1764,7 +1525,7 @@ public:
 		@param[in]	inMode			Specify ::NTV2_AUDIO_LOOPBACK_ON to force each Audio System's output embedder to pull audio samples
 									from its corresponding SDI input de-embedder;  otherwise specify ::NTV2_AUDIO_LOOPBACK_OFF.
 		@param[in]	inAudioSystems	Specifies the Audio System(s) on the device to be affected.
-		@see		CNTV2Card::GetAudioLoopBack, \ref audioplayout
+		@see		CNTV2Card::GetAudioLoopBack, \ref audop-playout
 	**/
 	AJA_VIRTUAL bool		SetAudioLoopBack (const NTV2AudioLoopBack inMode, const NTV2AudioSystemSet & inAudioSystems);	//	New in SDK 16.2
 
@@ -1775,7 +1536,7 @@ public:
 									the Audio System's input de-embedder;  otherwise receives ::NTV2_AUDIO_LOOPBACK_OFF if the output
 									embedder emits silence (zeroes).
 		@param[in]	inAudioSystem	Optionally specifies the Audio System on the device to be affected. Defaults to ::NTV2_AUDIOSYSTEM_1.
-		@see		CNTV2Card::SetAudioLoopBack, \ref audioplayout
+		@see		CNTV2Card::SetAudioLoopBack, \ref audop-playout
 	**/
 	AJA_VIRTUAL bool		GetAudioLoopBack (NTV2AudioLoopBack & outMode, const NTV2AudioSystem inAudioSystem = NTV2_AUDIOSYSTEM_1);
 
@@ -1790,7 +1551,7 @@ public:
 		@return		True if successful; otherwise false.
 		@param[in]	inValue			Specifies the ::NTV2EmbeddedAudioClock setting to use.
 		@param[in]	inAudioSystem	Specifies the ::NTV2AudioSystem of interest. Defaults to ::NTV2_AUDIOSYSTEM_1.
-		@see		CNTV2Card::SetEmbeddedAudioClock, ::NTV2DeviceCanChangeEmbeddedAudioClock, \ref audiocapture
+		@see		CNTV2Card::SetEmbeddedAudioClock, ::NTV2DeviceCanChangeEmbeddedAudioClock, \ref audop-capture
 	**/
 	AJA_VIRTUAL bool		SetEmbeddedAudioClock (const NTV2EmbeddedAudioClock inValue, const NTV2AudioSystem inAudioSystem = NTV2_AUDIOSYSTEM_1);
 
@@ -1799,7 +1560,7 @@ public:
 		@return		True if successful; otherwise false.
 		@param[out] outValue		Receives the current ::NTV2EmbeddedAudioClock setting.
 		@param[in]	inAudioSystem	Specifies the ::NTV2AudioSystem of interest. Defaults to ::NTV2_AUDIOSYSTEM_1.
-		@see		CNTV2Card::SetEmbeddedAudioClock, ::NTV2DeviceCanChangeEmbeddedAudioClock, \ref audiocapture
+		@see		CNTV2Card::SetEmbeddedAudioClock, ::NTV2DeviceCanChangeEmbeddedAudioClock, \ref audop-capture
 	**/
 	AJA_VIRTUAL bool		GetEmbeddedAudioClock (NTV2EmbeddedAudioClock & outValue, const NTV2AudioSystem inAudioSystem = NTV2_AUDIOSYSTEM_1);
 
@@ -1853,7 +1614,7 @@ public:
 									measured from the start of the device playback buffer.
 		@param[in]	inAudioSystem	Specifies the ::NTV2AudioSystem of interest.
 		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::WriteAudioLastOut, \ref audioplayout
+		@see		CNTV2Card::WriteAudioLastOut, \ref audop-playout
 	**/
 	AJA_VIRTUAL bool		ReadAudioLastOut (ULWord & outValue, const NTV2AudioSystem inAudioSystem = NTV2_AUDIOSYSTEM_1);
 
@@ -1865,7 +1626,7 @@ public:
 									audio buffer. This offset is measured from the start of the device capture buffer.
 		@param[in]	inAudioSystem	Specifies the ::NTV2AudioSystem of interest.
 		@return		True if successful;	 otherwise false.
-		@see		\ref audiocapture
+		@see		\ref audop-capture
 	**/
 	AJA_VIRTUAL bool		ReadAudioLastIn (ULWord & outValue, const NTV2AudioSystem inAudioSystem = NTV2_AUDIOSYSTEM_1);
 
@@ -1881,7 +1642,7 @@ public:
 		@note		It is not an error to call this function when the Audio System's playout side is already running.
 		@note		Applications using \ref aboutautocirculate won't need to call this function, since AutoCirculate
 					configures the Audio System automatically.
-		@see		CNTV2Card::StopAudioOutput, CNTV2Card::IsAudioOutputRunning, CNTV2Card::CanDoAudioWaitForVBI, \ref audioplayout
+		@see		CNTV2Card::StopAudioOutput, CNTV2Card::IsAudioOutputRunning, CNTV2Card::CanDoAudioWaitForVBI, \ref audop-playout
 	**/
 	AJA_VIRTUAL bool		StartAudioOutput (const NTV2AudioSystem inAudioSystem, const bool inWaitForVBI = false);	//	New in SDK 14.3
 
@@ -1893,7 +1654,7 @@ public:
 		@note		It is not an error to call this function when the Audio System's playout side is already stopped.
 		@note		Applications using \ref aboutautocirculate won't need to call this function, since AutoCirculate
 					configures the Audio System automatically.
-		@see		CNTV2Card::StartAudioOutput, CNTV2Card::IsAudioOutputRunning, \ref audioplayout
+		@see		CNTV2Card::StartAudioOutput, CNTV2Card::IsAudioOutputRunning, \ref audop-playout
 	**/
 	AJA_VIRTUAL bool		StopAudioOutput (const NTV2AudioSystem inAudioSystem);	//	New in SDK 14.3
 
@@ -1904,7 +1665,7 @@ public:
 		@param[out] outIsRunning		Receives 'true' if the Audio System's playout side is currently running;
 										otherwise receives 'false'.
 		@see		CNTV2Card::StartAudioOutput, CNTV2Card::StopAudioOutput, CNTV2Card::SetAudioOutputPause,
-					CNTV2Card::GetAudioOutputPause, \ref audioplayout
+					CNTV2Card::GetAudioOutputPause, \ref audop-playout
 	**/
 	AJA_VIRTUAL bool		IsAudioOutputRunning (const NTV2AudioSystem inAudioSystem, bool & outIsRunning);	//	New in SDK 14.3
 
@@ -1917,7 +1678,7 @@ public:
 										Specify 'false' to resume producing audio samples ("running").
 		@note		This function doesn't alter the Audio Output Buffer Pointer ("play head") position.
 					To reset the "play head" back to the beginning of the buffer, use CNTV2Card::SetAudioOutputReset instead.
-		@see		CNTV2Card::GetAudioOutputPause, CNTV2Card::StartAudioOutput, CNTV2Card::StopAudioOutput, \ref audioplayout
+		@see		CNTV2Card::GetAudioOutputPause, CNTV2Card::StartAudioOutput, CNTV2Card::StopAudioOutput, \ref audop-playout
 	**/
 	AJA_VIRTUAL bool		SetAudioOutputPause (const NTV2AudioSystem inAudioSystem, const bool inPausePlayout);	//	New in SDK 12.3
 
@@ -1927,7 +1688,7 @@ public:
 		@param[in]	inAudioSystem		Specifies the Audio System of interest.
 		@param[out] outIsPaused			Receives 'true' if audio output is paused, or 'false' if audio
 										playout is running normally.
-		@see		CNTV2Card::SetAudioOutputPause, CNTV2Card::IsAudioOutputRunning, \ref audioplayout
+		@see		CNTV2Card::SetAudioOutputPause, CNTV2Card::IsAudioOutputRunning, \ref audop-playout
 	**/
 	AJA_VIRTUAL bool		GetAudioOutputPause (const NTV2AudioSystem inAudioSystem, bool & outIsPaused);	//	New in SDK 12.3
 
@@ -1943,7 +1704,7 @@ public:
 		@note		It is not an error to call this function when the Audio System's capture side is already running.
 		@note		Applications using \ref aboutautocirculate won't need to call this function, since AutoCirculate
 					configures the Audio System automatically.
-		@see		CNTV2Card::StopAudioInput, CNTV2Card::IsAudioInputRunning, \ref audiocapture
+		@see		CNTV2Card::StopAudioInput, CNTV2Card::IsAudioInputRunning, \ref audop-capture
 	**/
 	AJA_VIRTUAL bool		StartAudioInput (const NTV2AudioSystem inAudioSystem, const bool inWaitForVBI = false);	//	New in SDK 14.3
 
@@ -1956,7 +1717,7 @@ public:
 		@note		It is not an error to call this function when the Audio System's capture side is already stopped.
 		@note		Applications using \ref aboutautocirculate won't need to call this function, since AutoCirculate
 					configures the Audio System automatically.
-		@see		CNTV2Card::StartAudioInput, CNTV2Card::IsAudioInputRunning, \ref audiocapture
+		@see		CNTV2Card::StartAudioInput, CNTV2Card::IsAudioInputRunning, \ref audop-capture
 	**/
 	AJA_VIRTUAL bool		StopAudioInput (const NTV2AudioSystem inAudioSystem);	//	New in SDK 14.3
 
@@ -1966,7 +1727,7 @@ public:
 		@param[in]	inAudioSystem		Specifies the Audio System of interest.
 		@param[out] outIsRunning		Receives 'true' if the Audio System's capture side is currently running;
 										otherwise receives 'false'.
-		@see		CNTV2Card::StartAudioInput, CNTV2Card::StopAudioInput, \ref audiocapture
+		@see		CNTV2Card::StartAudioInput, CNTV2Card::StopAudioInput, \ref audop-capture
 	**/
 	AJA_VIRTUAL bool		IsAudioInputRunning (const NTV2AudioSystem inAudioSystem, bool & outIsRunning);	//	New in SDK 14.3
 
@@ -1979,7 +1740,7 @@ public:
 									samples into device audio buffer memory.
 		@note		Applications using \ref aboutautocirculate won't need to call this function, since AutoCirculate
 					configures the Audio System automatically.
-		@see		CNTV2Card::GetAudioCaptureEnable, \ref audiocapture
+		@see		CNTV2Card::GetAudioCaptureEnable, \ref audop-capture
 	**/
 	AJA_VIRTUAL bool		SetAudioCaptureEnable (const NTV2AudioSystem inAudioSystem, const bool inEnable);	//	New in SDK 12.3
 
@@ -1991,7 +1752,7 @@ public:
 		@param[out] outEnable			Receives 'true' if the Audio System will write captured samples into device
 										audio buffer memory when running;  otherwise 'false' if the Audio System is
 										prohibited from writing captured samples into device audio buffer memory.
-		@see		CNTV2Card::SetAudioCaptureEnable, \ref audiocapture
+		@see		CNTV2Card::SetAudioCaptureEnable, \ref audop-capture
 	**/
 	AJA_VIRTUAL bool		GetAudioCaptureEnable (const NTV2AudioSystem inAudioSystem, bool & outEnable);	//	New in SDK 12.3
 
@@ -2026,7 +1787,7 @@ public:
 									Values from 0 thru 8159 are valid, which gives a maximum delay of about
 									1.36 seconds.
 		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::GetAudioInputDelay, \ref audiocapture
+		@see		CNTV2Card::GetAudioInputDelay, \ref audop-capture
 	**/
 	AJA_VIRTUAL bool		SetAudioInputDelay (const NTV2AudioSystem inAudioSystem, const ULWord inDelay);
 
@@ -2038,7 +1799,7 @@ public:
 									audio buffer on the device. This can be translated into microseconds by multiplying
 									the received value by 166.7.
 		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::SetAudioInputDelay, \ref audiocapture
+		@see		CNTV2Card::SetAudioInputDelay, \ref audop-capture
 	**/
 	AJA_VIRTUAL bool		GetAudioInputDelay (const NTV2AudioSystem inAudioSystem, ULWord & outDelay);
 
@@ -2051,7 +1812,7 @@ public:
 									about 166.7 microseconds (when configured for 16 audio channels). Values from 0 to 8159
 									are valid, which gives a maximum delay of about 1.36 seconds.
 		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::GetAudioOutputDelay, \ref audioplayout
+		@see		CNTV2Card::GetAudioOutputDelay, \ref audop-playout
 	**/
 	AJA_VIRTUAL bool		SetAudioOutputDelay (const NTV2AudioSystem inAudioSystem, const ULWord inDelay);
 
@@ -2063,7 +1824,7 @@ public:
 									audio buffer on the device. This can be translated into microseconds by multiplying
 									the received value by 166.7.
 		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::SetAudioOutputDelay, \ref audioplayout
+		@see		CNTV2Card::SetAudioOutputDelay, \ref audop-playout
 	**/
 	AJA_VIRTUAL bool		GetAudioOutputDelay (const NTV2AudioSystem inAudioSystem, ULWord & outDelay);
 
@@ -2077,7 +1838,7 @@ public:
 		@return		True if successful;	 otherwise false.
 		@note		This setting, if non-PCM, overrides per-audio-channel-pair PCM control on those devices that support it
 					(see ::NTV2DeviceCanDoPCMControl).
-		@see		CNTV2Card::GetAudioPCMControl, \ref audioplayout
+		@see		CNTV2Card::GetAudioPCMControl, \ref audop-playout
 	**/
 	AJA_VIRTUAL bool		SetAudioPCMControl (const NTV2AudioSystem inAudioSystem, const bool inIsNonPCM);	//	New in SDK 12.1
 
@@ -2089,7 +1850,7 @@ public:
 		@param[out] outIsNonPCM		Receives true if all outgoing audio channel pairs are currently flagged as non-PCM;
 									otherwise receives false if the non-PCM indicator is set "Off".
 		@return		True if successful; otherwise false.
-		@see		CNTV2Card::SetAudioPCMControl, \ref audioplayout
+		@see		CNTV2Card::SetAudioPCMControl, \ref audop-playout
 	**/
 	AJA_VIRTUAL bool		GetAudioPCMControl (const NTV2AudioSystem inAudioSystem, bool & outIsNonPCM);	//	New in SDK 12.1
 
@@ -2105,7 +1866,7 @@ public:
 		@note		Call ::NTV2DeviceCanDoPCMControl to determine if per-audio-channel-pair PCM control capability is available on this device.
 		@note		This function has no effect if the Audio-System-wide non-PCM control setting is set to non-PCM.
 					(See the two-parameter overloaded version of this function.)
-		@see		CNTV2Card::GetAudioPCMControl, \ref audioplayout
+		@see		CNTV2Card::GetAudioPCMControl, \ref audop-playout
 	**/
 	AJA_VIRTUAL bool		SetAudioPCMControl (const NTV2AudioSystem inAudioSystem, const NTV2AudioChannelPair inChannelPair, const bool inIsNonPCM);	//	New in SDK 12.2
 
@@ -2116,7 +1877,7 @@ public:
 		@param[in]	inNonPCMChannelPairs	Specifies the audio channel pairs whose non-PCM indicators will be set "On".
 		@return		True if successful; otherwise false.
 		@note		Call ::NTV2DeviceCanDoPCMControl to determine if this device supports per-audio-channel-pair PCM control.
-		@see		CNTV2Card::GetAudioPCMControl, \ref audioplayout
+		@see		CNTV2Card::GetAudioPCMControl, \ref audop-playout
 	**/
 	AJA_VIRTUAL bool		SetAudioPCMControl (const NTV2AudioSystem inAudioSystem, const NTV2AudioChannelPairs & inNonPCMChannelPairs);	//	New in SDK 12.4
 
@@ -2132,7 +1893,7 @@ public:
 		@note		Call ::NTV2DeviceCanDoPCMControl to determine if this device supports per-audio-channel-pair PCM control.
 		@note		This function's answer is irrelevant if the Audio-System-wide non-PCM control setting is set to non-PCM.
 					(See the two-parameter overloaded version of this function.)
-		@see		CNTV2Card::SetAudioPCMControl, \ref audioplayout
+		@see		CNTV2Card::SetAudioPCMControl, \ref audop-playout
 	**/
 	AJA_VIRTUAL bool		GetAudioPCMControl (const NTV2AudioSystem inAudioSystem, const NTV2AudioChannelPair inChannelPair, bool & outIsNonPCM);	//	New in SDK 12.2
 
@@ -2144,7 +1905,7 @@ public:
 		@param[out] outNonPCMChannelPairs	Receives the ::NTV2AudioChannelPairs that are currently being flagged as non-PCM.
 		@return		True if successful; otherwise false.
 		@note		Call ::NTV2DeviceCanDoPCMControl to determine if this device supports per-audio-channel-pair PCM control.
-		@see		CNTV2Card::SetAudioPCMControl, \ref audioplayout
+		@see		CNTV2Card::SetAudioPCMControl, \ref audop-playout
 	**/
 	AJA_VIRTUAL bool		GetAudioPCMControl (const NTV2AudioSystem inAudioSystem, NTV2AudioChannelPairs & outNonPCMChannelPairs);	//	New in SDK 12.4
 
@@ -2155,7 +1916,7 @@ public:
 		@param[in]	inChannelPair	Specifies the ::NTV2AudioChannelPair of interest.
 		@param[out] outIsPresent	Receives true if the ::NTV2AudioChannelPair is present;	 otherwise false if it's not present.
 		@return		True if successful; otherwise false.
-		@see		CNTV2Card::GetDetectedAudioChannelPairs, \ref audiocapture
+		@see		CNTV2Card::GetDetectedAudioChannelPairs, \ref audop-capture
 	**/
 	AJA_VIRTUAL bool		IsAudioChannelPairPresent (const NTV2AudioSystem inAudioSystem, const NTV2AudioChannelPair inChannelPair, bool & outIsPresent);	//	New in SDK 12.5
 
@@ -2168,7 +1929,7 @@ public:
 		@note		NTV2 device firmware performs this detection using a simple method of detecting the presence of the Audio Group's data packet.
 					It does not perform detailed inspection of the packet -- i.e., checking bits b1/b2 of the AES sub-frame per SMPTE 272, nor
 					checking the V/U/C/P bits per SMPTE 299.
-		@see		CNTV2Card::IsAudioChannelPairPresent, \ref audiocapture
+		@see		CNTV2Card::IsAudioChannelPairPresent, \ref audop-capture
 	**/
 	AJA_VIRTUAL bool		GetDetectedAudioChannelPairs (const NTV2AudioSystem inAudioSystem, NTV2AudioChannelPairs & outDetectedChannelPairs);	//	New in SDK 12.5
 
@@ -2177,7 +1938,7 @@ public:
 		@brief		Answers which AES/EBU audio channel pairs are present on the device.
 		@param[out] outDetectedChannelPairs		Receives the set of unique audio channel pairs that are present in any of the device's AES/EBU inputs.
 		@return		True if successful; otherwise false.
-		@see		CNTV2Card::IsAudioChannelPairPresent, \ref audiocapture
+		@see		CNTV2Card::IsAudioChannelPairPresent, \ref audop-capture
 	**/
 	AJA_VIRTUAL bool		GetDetectedAESChannelPairs (NTV2AudioChannelPairs & outDetectedChannelPairs);	//	New in SDK 13.0
 
@@ -2193,7 +1954,7 @@ public:
 		@note		Use the ::NTV2DeviceGetNumAudioSystems function to determine how many independent Audio Systems are available on the device.
 		@note		The \ref corvid88 has a firmware limitation where audio systems 5/6/7/8 cannot record or playback embedded audio on SDIs 1/2/3/4,
 					nor can audio systems 1/2/3/4 record or playback embedded audio on SDIs 5/6/7/8.
-		@see		CNTV2Card::GetAudioSystemInputSource, \ref audiocapture
+		@see		CNTV2Card::GetAudioSystemInputSource, \ref audop-capture
 	**/
 	AJA_VIRTUAL bool		SetAudioSystemInputSource (const NTV2AudioSystem inAudioSystem, const NTV2AudioSource inAudioSource, const NTV2EmbeddedAudioInput inEmbeddedInput);
 
@@ -2206,7 +1967,7 @@ public:
 										Ignore this result if the audio source is not ::NTV2_AUDIO_EMBEDDED.
 		@return		True if successful; otherwise false.
 		@note		Use the ::NTV2DeviceGetNumAudioSystems function to determine how many independent Audio Systems are available on the device.
-		@see		CNTV2Card::SetAudioSystemInputSource, \ref audiocapture
+		@see		CNTV2Card::SetAudioSystemInputSource, \ref audop-capture
 	**/
 	AJA_VIRTUAL bool		GetAudioSystemInputSource (const NTV2AudioSystem inAudioSystem, NTV2AudioSource & outAudioSource, NTV2EmbeddedAudioInput & outEmbeddedSource);
 
@@ -2221,7 +1982,7 @@ public:
 					Usually it's best to call CNTV2Card::SetAudioSystemInputSource instead of this function.
 		@note		The \ref corvid88 has a firmware limitation where audio systems 5/6/7/8 cannot record or playback embedded audio on SDIs 1/2/3/4,
 					nor can audio systems 1/2/3/4 record or playback embedded audio on SDIs 5/6/7/8.
-		@see		CNTV2Card::GetEmbeddedAudioInput, CNTV2Card::SetAudioSystemInputSource, \ref audiocapture
+		@see		CNTV2Card::GetEmbeddedAudioInput, CNTV2Card::SetAudioSystemInputSource, \ref audop-capture
 	**/
 	AJA_VIRTUAL bool		SetEmbeddedAudioInput (const NTV2EmbeddedAudioInput inEmbeddedSource, const NTV2AudioSystem inAudioSystem = NTV2_AUDIOSYSTEM_1);
 
@@ -2233,76 +1994,9 @@ public:
 		@note		Use the ::NTV2DeviceGetNumAudioSystems function to determine how many independent Audio Systems are available on the device.
 		@note		This function assumes the device's current ::NTV2AudioSource is ::NTV2_AUDIO_EMBEDDED.
 					Usually it's best to call CNTV2Card::GetAudioSystemInputSource instead of this function.
-		@see		CNTV2Card::SetEmbeddedAudioInput, CNTV2Card::GetAudioSystemInputSource, \ref audiocapture
+		@see		CNTV2Card::SetEmbeddedAudioInput, CNTV2Card::GetAudioSystemInputSource, \ref audop-capture
 	**/
 	AJA_VIRTUAL bool		GetEmbeddedAudioInput (NTV2EmbeddedAudioInput & outEmbeddedSource, const NTV2AudioSystem inAudioSystem = NTV2_AUDIOSYSTEM_1);
-
-	/**
-		@brief		Sets the device's ::NTV2AudioSystem that will provide audio for the given SDI output's audio embedder.
-					For 3G-capable SDI outputs, this affects Data Stream 1 (or Link A).
-		@param[in]	inSDIOutputConnector	Specifies the SDI output connector of interest as an ::NTV2Channel (a zero-based index number).
-		@param[in]	inAudioSystem			Specifies the Audio System to be used (e.g., ::NTV2_AUDIOSYSTEM_1).
-		@return		True if successful; otherwise false.
-		@note		Use the ::NTV2DeviceGetNumAudioSystems function to determine how many independent Audio Systems are available on the device.
-		@note		Use the ::NTV2DeviceGetNumVideoOutputs function to determine the number of SDI output jacks the device has.
-		@note		The \ref corvid88 has a firmware limitation where audio systems 5/6/7/8 cannot playback embedded audio on SDIs 1/2/3/4,
-					nor can audio systems 1/2/3/4 playback embedded audio on SDIs 5/6/7/8.
-		@see		CNTV2Card::GetSDIOutputAudioSystem, CNTV2Card::SetSDIOutputDS2AudioSystem, CNTV2Card::GetSDIOutputDS2AudioSystem, \ref audioplayout
-	**/
-	AJA_VIRTUAL bool		SetSDIOutputAudioSystem (const NTV2Channel inSDIOutputConnector, const NTV2AudioSystem inAudioSystem);
-
-	/**
-		@brief		Sets the device's ::NTV2AudioSystem that will provide audio for the given SDI outputs' audio embedders.
-					For 3G-capable SDI outputs, this affects Data Stream 1 (or Link A).
-		@param[in]	inSDIOutputs	Specifies the SDI output connectors of interest as an ::NTV2ChannelSet (a set of zero-based index numbers).
-		@param[in]	inAudioSystem	Specifies the Audio System to be used (e.g., ::NTV2_AUDIOSYSTEM_1).
-		@param[in]	inDS2			Optionally specifies if Data Stream 2 should be configured. Defaults to false (DS1).
-		@return		True if successful; otherwise false.
-		@note		Use the ::NTV2DeviceGetNumAudioSystems function to determine how many independent Audio Systems are available on the device.
-		@note		Use the ::NTV2DeviceGetNumVideoOutputs function to determine the number of SDI output jacks the device has.
-		@note		The \ref corvid88 has a firmware limitation where audio systems 5/6/7/8 cannot playback embedded audio on SDIs 1/2/3/4,
-					nor can audio systems 1/2/3/4 playback embedded audio on SDIs 5/6/7/8.
-		@see		CNTV2Card::GetSDIOutputAudioSystem, CNTV2Card::GetSDIOutputDS2AudioSystem, \ref audioplayout
-	**/
-	AJA_VIRTUAL bool		SetSDIOutputAudioSystem (const NTV2ChannelSet & inSDIOutputs, const NTV2AudioSystem inAudioSystem, const bool inDS2 = false);	//	New in SDK 16.2
-
-	/**
-		@brief		Answers with the device's ::NTV2AudioSystem that is currently providing audio for the given SDI output's audio embedder.
-					(For 3G-capable SDI outputs, this is for Data Stream 1, or Link A.)
-		@param[in]	inSDIOutputConnector	Specifies the SDI output connector of interest as an ::NTV2Channel (a zero-based index number).
-		@param[out] outAudioSystem			Receives the Audio System that's currently being used (e.g., ::NTV2_AUDIOSYSTEM_1).
-		@return		True if successful; otherwise false.
-		@note		Use the ::NTV2DeviceGetNumAudioSystems function to determine how many independent Audio Systems are available on the device.
-		@note		Use the ::NTV2DeviceGetNumVideoOutputs function to determine the number of SDI output jacks the device has.
-		@see		CNTV2Card::SetSDIOutputAudioSystem, CNTV2Card::GetSDIOutputDS2AudioSystem, CNTV2Card::SetSDIOutputDS2AudioSystem, \ref audioplayout
-	**/
-	AJA_VIRTUAL bool		GetSDIOutputAudioSystem (const NTV2Channel inSDIOutputConnector, NTV2AudioSystem & outAudioSystem);
-
-	/**
-		@brief		Sets the Audio System that will supply audio for the given SDI output's audio embedder for Data Stream 2
-					(Link B) for dual-link playout.
-		@param[in]	inSDIOutputConnector	Specifies the SDI output connector of interest as an ::NTV2Channel (a zero-based index number).
-		@param[in]	inAudioSystem			Specifies the Audio System that is to be used by the SDI output's embedder (e.g., ::NTV2_AUDIOSYSTEM_1).
-		@return		True if successful; otherwise false.
-		@note		Use the ::NTV2DeviceGetNumAudioSystems function to determine how many independent Audio Systems are available on the device.
-		@note		The \ref corvid88 has a firmware limitation where audio systems 5/6/7/8 cannot playback embedded audio on SDIs 1/2/3/4,
-					nor can audio systems 1/2/3/4 playback embedded audio on SDIs 5/6/7/8.
-		@see		CNTV2Card::GetSDIOutputAudioSystem, CNTV2Card::SetSDIOutputAudioSystem, CNTV2Card::GetSDIOutputDS2AudioSystem, \ref audioplayout
-	**/
-	AJA_VIRTUAL bool		SetSDIOutputDS2AudioSystem (const NTV2Channel inSDIOutputConnector, const NTV2AudioSystem inAudioSystem);
-
-	/**
-		@brief		Answers with the device's Audio System that is currently providing audio for the given SDI output's audio
-					embedder for Data Stream 2 (Link B) for dual-link output.
-		@param[in]	inSDIOutputConnector	Specifies the SDI output connector of interest as an ::NTV2Channel (a zero-based index number).
-		@param[out] outAudioSystem			Receives the Audio System that's currently being used (e.g., ::NTV2_AUDIOSYSTEM_1).
-		@return		True if successful; otherwise false.
-		@note		Use the ::NTV2DeviceGetNumAudioSystems function to determine how many independent Audio Systems are available on the device.
-		@note		The \ref corvid88 has a firmware limitation where audio systems 5/6/7/8 cannot playback embedded audio on SDIs 1/2/3/4,
-					nor can audio systems 1/2/3/4 playback embedded audio on SDIs 5/6/7/8.
-		@see		CNTV2Card::SetSDIOutputAudioSystem, CNTV2Card::GetSDIOutputAudioSystem, CNTV2Card::SetSDIOutputDS2AudioSystem, \ref audioplayout
-	**/
-	AJA_VIRTUAL bool		GetSDIOutputDS2AudioSystem (const NTV2Channel inSDIOutputConnector, NTV2AudioSystem & outAudioSystem);
 
 	/**
 		@brief		For the given SDI input (specified as a channel number), answers if the specified audio channel pair is currently PCM-encoded or not.
@@ -2360,7 +2054,7 @@ public:
 		@param[out] outSrcAudioSystem		Receives the NTV2AudioSystem that is currently driving the given AES audio output channel quad.
 		@param[out] outSrcAudioChannels		Receives the audio channel quad from the Audio System that's sourcing the given AES audio output channel quad.
 		@return		True if successful; otherwise false.
-		@see		CNTV2Card::SetAESOutputSource, \ref audioplayout
+		@see		CNTV2Card::SetAESOutputSource, \ref audop-playout
 	**/
 	AJA_VIRTUAL bool		GetAESOutputSource (const NTV2Audio4ChannelSelect inAESAudioChannels, NTV2AudioSystem & outSrcAudioSystem, NTV2Audio4ChannelSelect & outSrcAudioChannels);	//	New in SDK 12.5
 
@@ -2372,7 +2066,7 @@ public:
 		@param[in]	inSrcAudioSystem		Specifies the NTV2AudioSystem that should drive the given AES audio output channel quad.
 		@param[in]	inSrcAudioChannels		Specifies the audio channel quad from the given Audio System that should drive the given AES audio output channel quad.
 		@return		True if successful; otherwise false.
-		@see		CNTV2Card::GetAESOutputSource, \ref audioplayout
+		@see		CNTV2Card::GetAESOutputSource, \ref audop-playout
 	**/
 	AJA_VIRTUAL bool		SetAESOutputSource (const NTV2Audio4ChannelSelect inAESAudioChannels, const NTV2AudioSystem inSrcAudioSystem, const NTV2Audio4ChannelSelect inSrcAudioChannels);	//	New in SDK 12.5
 
@@ -2382,7 +2076,7 @@ public:
 		@param[in]	inAudioSystem	Specifies the audio system to use.
 		@param[in]	inChannelPair	Specifies the audio channel pair to use.
 		@return		True if successful; otherwise false.
-		@see		CNTV2Card::GetAudioOutputMonitorSource, \ref audioplayout
+		@see		CNTV2Card::GetAudioOutputMonitorSource, \ref audop-playout
 	**/
 	AJA_VIRTUAL bool		SetAudioOutputMonitorSource (const NTV2AudioChannelPair inChannelPair, const NTV2AudioSystem inAudioSystem = NTV2_AUDIOSYSTEM_1);
 
@@ -2392,30 +2086,9 @@ public:
 		@param[out] outAudioSystem		Receives the current audio system being used.
 		@param[out] outChannelPair		Receives the current audio channel pair being used.
 		@return		True if successful; otherwise false.
-		@see		CNTV2Card::SetAudioOutputMonitorSource, \ref audioplayout
+		@see		CNTV2Card::SetAudioOutputMonitorSource, \ref audop-playout
 	**/
 	AJA_VIRTUAL bool		GetAudioOutputMonitorSource (NTV2AudioChannelPair & outChannelPair, NTV2AudioSystem & outAudioSystem);
-
-	/**
-		@brief		Answers with the current state of the audio output embedder for the given SDI output connector (specified as a channel number).
-					When the embedder is disabled, the device will not embed any SMPTE 299M (HD) or SMPTE 272M (SD) packets in the HANC in the SDI output stream.
-		@param[in]	inSDIOutputConnector	Specifies the SDI output of interest.
-		@param[out] outIsEnabled			Receives 'true' if the audio output embedder is enabled;  otherwise 'false' if disabled.
-		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::SetAudioOutputEmbedderState, \ref audioplayout
-	**/
-	AJA_VIRTUAL bool		GetAudioOutputEmbedderState (const NTV2Channel inSDIOutputConnector, bool & outIsEnabled);	//	New in SDK 13.0
-
-	/**
-		@brief		Enables or disables the audio output embedder for the given SDI output connector (specified as a channel number).
-					When the embedder is disabled, the device will not embed any SMPTE 299M (HD) or SMPTE 272M (SD) packets in the HANC in the SDI output stream.
-		@param[in]	inSDIOutputConnector	Specifies the SDI output of interest.
-		@param[in]	inEnable				Specify 'true' to enable the audio output embedder (normal operation).
-											Specify 'false' to disable the embedder.
-		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::GetAudioOutputEmbedderState, \ref audioplayout
-	**/
-	AJA_VIRTUAL bool		SetAudioOutputEmbedderState (const NTV2Channel inSDIOutputConnector, const bool & inEnable);	//	New in SDK 13.0
 
 	/**
 		@brief		Answers with the current state of the audio output erase mode for the given Audio System.
@@ -2423,7 +2096,7 @@ public:
 		@param[in]	inAudioSystem			Specifies the audio system of interest.
 		@param[out] outEraseModeEnabled		Receives 'true' if enabled;	 otherwise 'false' if disabled (normal operation).
 		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::SetAudioOutputEraseMode, \ref audioplayout
+		@see		CNTV2Card::SetAudioOutputEraseMode, \ref audop-playout
 	**/
 	AJA_VIRTUAL bool		GetAudioOutputEraseMode (const NTV2AudioSystem inAudioSystem, bool & outEraseModeEnabled);	//	New in SDK 13.0
 
@@ -2433,7 +2106,7 @@ public:
 		@param[in]	inAudioSystem			Specifies the audio system of interest.
 		@param[in]	inEraseModeEnabled		Specify 'true' to enable output erase mode;	 otherwise 'false' for normal operation.
 		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::GetAudioOutputEraseMode, \ref audioplayout
+		@see		CNTV2Card::GetAudioOutputEraseMode, \ref audop-playout
 	**/
 	AJA_VIRTUAL bool		SetAudioOutputEraseMode (const NTV2AudioSystem inAudioSystem, const bool & inEraseModeEnabled);	//	New in SDK 13.0
 
@@ -2442,7 +2115,7 @@ public:
 		@param[in]	inAudioSystem			Specifies the audio system of interest.
 		@param[out] outAESSyncModeBitSet	Receives 'true' if the bit is set;	otherwise 'false' (normal operation).
 		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::SetAudioOutputAESSyncModeBit, \ref audioplayout
+		@see		CNTV2Card::SetAudioOutputAESSyncModeBit, \ref audop-playout
 	**/
 	AJA_VIRTUAL bool		GetAudioOutputAESSyncModeBit (const NTV2AudioSystem inAudioSystem, bool & outAESSyncModeBitSet);	//	New in SDK 15.2
 
@@ -2451,7 +2124,7 @@ public:
 		@param[in]	inAudioSystem			Specifies the audio system of interest.
 		@param[in]	inAESSyncModeBitSet		Specify 'true' to set the AES Sync Mode bit;  otherwise 'false' for normal operation.
 		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::GetAudioOutputAESSyncModeBit, \ref audioplayout
+		@see		CNTV2Card::GetAudioOutputAESSyncModeBit, \ref audop-playout
 	**/
 	AJA_VIRTUAL bool		SetAudioOutputAESSyncModeBit (const NTV2AudioSystem inAudioSystem, const bool & inAESSyncModeBitSet);	//	New in SDK 15.2
 
@@ -2487,26 +2160,20 @@ public:
 	AJA_VIRTUAL bool		GetRawAudioTimer (ULWord & outValue, const NTV2AudioSystem inAudioSystem = NTV2_AUDIOSYSTEM_1);	//	New in SDK 15.5
 	
 	/**
-		@brief		Enables BOB analog audio XLR inputs.
+		@brief		Enables breakout board analog audio XLR inputs.
 		@param[in]	inEnable		If true, specifies that the XLR connectors are enabled.
 									If false, breakout board audio reverts to digital AES inputs.
 		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::EnableBOBAnalogAudioIn
+		@see		kDeviceCanDoBreakoutBoard, kDeviceHasBreakoutBoard
 	**/
 	AJA_VIRTUAL bool		EnableBOBAnalogAudioIn (bool inEnable);	//	New in SDK 17.0
-
-	/**
-		@return		True if the running device firmware supports audio start delay-til-VBI.
-		@see		CNTV2Card::StartAudioOutput, \ref audioplayout
-	**/
-	AJA_VIRTUAL bool		CanDoAudioWaitForVBI (void);	//	New in SDK 16.0
 	
 	/**
 		@brief		Sets the multi-link audio mode for the given audio system.
 		@return		True if successful; otherwise false.
 		@param[in]	inAudioSystem	Specifies the ::NTV2AudioSystem of interest.
 		@param[in]	inEnable		Specify true to enable multi-link audio mode;  otherwise specify false.
-		@see		CNTV2Card::GetMultiLinkAudioMode, ::NTV2DeviceCanDoMultiLinkAudio, \ref audiomultilink
+		@see		CNTV2Card::GetMultiLinkAudioMode, ::NTV2DeviceCanDoMultiLinkAudio, \ref audop-multilink
 	**/
 	AJA_VIRTUAL bool		SetMultiLinkAudioMode (const NTV2AudioSystem inAudioSystem, const bool inEnable);	//	New in SDK 16.2
 
@@ -2514,8 +2181,8 @@ public:
 		@brief		Answers with the current multi-link audio mode for the given audio system.
 		@return		True if successful; otherwise false.
 		@param[in]	inAudioSystem	Specifies the ::NTV2AudioSystem of interest.
-		@param[out]	outEnable		Receives true if multi-link audio mode is currently enabled;  otherwise false if disabled.
-		@see		CNTV2Card::SetMultiLinkAudioMode, ::NTV2DeviceCanDoMultiLinkAudio, \ref audiomultilink
+		@param[out]	outEnabled		Receives true if multi-link audio mode is currently enabled;  otherwise false if disabled.
+		@see		CNTV2Card::SetMultiLinkAudioMode, ::NTV2DeviceCanDoMultiLinkAudio, \ref audop-multilink
 	**/
 	AJA_VIRTUAL bool		GetMultiLinkAudioMode (const NTV2AudioSystem inAudioSystem, bool & outEnabled);	//	New in SDK 16.2
 
@@ -2537,6 +2204,13 @@ public:
 #if !defined(NTV2_DEPRECATE_16_3)
 	AJA_VIRTUAL inline NTV2_DEPRECATED_f(bool WriteAudioLastOut (const ULWord inValue, const NTV2AudioSystem inAudioSystem = NTV2_AUDIOSYSTEM_1)) {(void)inValue;(void)inAudioSystem; return false;}	///< @deprecated	This function is obsolete.
 #endif	//	!defined(NTV2_DEPRECATE_16_1)
+#if !defined(NTV2_DEPRECATE_17_0)
+	AJA_VIRTUAL inline NTV2_DEPRECATED_f(bool CanDoAudioWaitForVBI(void)) {return IsSupported(kDeviceAudioCanWaitForVBI);}	///< @deprecated	Use CNTV2DriverInterface::IsSupported instead. (Was new in SDK 16.0)
+#endif	//	!defined(NTV2_DEPRECATE_17_0)
+#if !defined(NTV2_DEPRECATE_17_5)
+	AJA_VIRTUAL inline NTV2_DEPRECATED_f(bool GetAudioOutputEmbedderState (const NTV2Channel sdi, bool & enb)) {return GetSDIOutputAudioEnabled(sdi,enb);} ///< @deprecated	Introduced in SDK 13.0, replaced in SDK 17.5 with CNTV2Card::GetSDIOutputAudioEnabled
+	AJA_VIRTUAL inline NTV2_DEPRECATED_f(bool SetAudioOutputEmbedderState (const NTV2Channel sdi, const bool & enb)) {return SetSDIOutputAudioEnabled(sdi,enb);} ///< @deprecated	Introduced in SDK 13.0, replaced in SDK 17.5 with CNTV2Card::SetSDIOutputAudioEnabled
+#endif	//	defined(NTV2_DEPRECATE_17_5)
 	///@}
 
 	/**
@@ -2549,7 +2223,7 @@ public:
 		@param[in]	inMixerInput	Specifies the Audio Mixer's input of interest.
 		@param[out] outAudioSystem	Receives the ::NTV2AudioSystem that's currently driving the Audio Mixer's input.
 		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::SetAudioMixerInputAudioSystem, \ref audiomixer
+		@see		CNTV2Card::SetAudioMixerInputAudioSystem, \ref audop-mixer
 	**/
 	AJA_VIRTUAL bool		GetAudioMixerInputAudioSystem (const NTV2AudioMixerInput inMixerInput, NTV2AudioSystem & outAudioSystem);	//	New in SDK 15.5
 
@@ -2558,7 +2232,7 @@ public:
 		@param[in]	inMixerInput	Specifies the Audio Mixer's input of interest.
 		@param[in]	inAudioSystem	Specifies the new ::NTV2AudioSystem that is to drive the Audio Mixer's input.
 		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::GetAudioMixerInputAudioSystem, \ref audiomixer
+		@see		CNTV2Card::GetAudioMixerInputAudioSystem, \ref audop-mixer
 	**/
 	AJA_VIRTUAL bool		SetAudioMixerInputAudioSystem (const NTV2AudioMixerInput inMixerInput, const NTV2AudioSystem inAudioSystem);	//	New in SDK 15.5
 
@@ -2568,7 +2242,7 @@ public:
 		@param[out] outChannelPair	Receives the ::NTV2AudioChannelPair that's currently driving the audio mixer's input.
 		@return		True if successful;	 otherwise false.
 		@note		Audio mixer inputs ::NTV2_AudioMixerInputAux1 and ::NTV2_AudioMixerInputAux2 currently return ::NTV2_AudioChannel1_2.
-		@see		CNTV2Card::SetAudioMixerInputChannelSelect, \ref audiomixer
+		@see		CNTV2Card::SetAudioMixerInputChannelSelect, \ref audop-mixer
 	**/
 	AJA_VIRTUAL bool		GetAudioMixerInputChannelSelect (const NTV2AudioMixerInput inMixerInput, NTV2AudioChannelPair & outChannelPair);	//	New in SDK 15.5
 
@@ -2578,7 +2252,7 @@ public:
 		@param[in]	inChannelPair	Specifies the new ::NTV2AudioChannelPair that is to drive the audio mixer's input.
 		@return		True if successful;	 otherwise false.
 		@note		Audio mixer inputs ::NTV2_AudioMixerInputAux1 and ::NTV2_AudioMixerInputAux2 are currently fixed to ::NTV2_AudioChannel1_2 and cannot be changed.
-		@see		CNTV2Card::SetAudioMixerInputChannelSelect, \ref audiomixer
+		@see		CNTV2Card::SetAudioMixerInputChannelSelect, \ref audop-mixer
 	**/
 	AJA_VIRTUAL bool		SetAudioMixerInputChannelSelect (const NTV2AudioMixerInput inMixerInput, const NTV2AudioChannelPair inChannelPair); //	New in SDK 15.5
 
@@ -2591,7 +2265,7 @@ public:
 		@return		True if successful;	 otherwise false.
 		@note		Currently, the Audio Mixer's Main input gain control affects both audio channels 1 & 2 (L & R),
 					while the Aux 1 & 2 inputs have separate gain settings for audio channels 1 & 2 (L & R).
-		@see		CNTV2Card::GetAudioMixerInputGain, \ref audiomixer
+		@see		CNTV2Card::GetAudioMixerInputGain, \ref audop-mixer
 	**/
 	AJA_VIRTUAL bool		GetAudioMixerInputGain (const NTV2AudioMixerInput inMixerInput, const NTV2AudioMixerChannel inChannel, ULWord & outGainValue);	//	New in SDK 15.5
 
@@ -2604,7 +2278,7 @@ public:
 		@return		True if successful;	 otherwise false.
 		@note		Currently, the Audio Mixer's Main input gain control affects both audio channels 1 & 2 (L & R),
 					while the Aux 1 & 2 inputs have separate gain settings for audio channels 1 & 2 (L & R).
-		@see		CNTV2Card::SetAudioMixerInputGain, \ref audiomixer
+		@see		CNTV2Card::SetAudioMixerInputGain, \ref audop-mixer
 	**/
 	AJA_VIRTUAL bool		SetAudioMixerInputGain (const NTV2AudioMixerInput inMixerInput, const NTV2AudioMixerChannel inChannel, const ULWord inGainValue);	//	New in SDK 15.5
 	
@@ -2613,7 +2287,7 @@ public:
 		@param[out] outGainValue	Receives the current main input gain level.
 									This is a signed 18-bit value, where unity gain is 0x10000.
 		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::GetAudioMixerOutputGain, \ref audiomixer
+		@see		CNTV2Card::GetAudioMixerOutputGain, \ref audop-mixer
 	**/
 	AJA_VIRTUAL bool		GetAudioMixerOutputGain (ULWord & outGainValue);	//	New in SDK 15.5
 
@@ -2622,7 +2296,7 @@ public:
 		@param[in]	inGainValue		Specifies the new input gain level.
 									This is a signed 18-bit value, where unity gain is 0x10000.
 		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::SetAudioMixerOutputGain, \ref audiomixer
+		@see		CNTV2Card::SetAudioMixerOutputGain, \ref audop-mixer
 	**/
 	AJA_VIRTUAL bool		SetAudioMixerOutputGain (const ULWord inGainValue); //	New in SDK 15.5
 	
@@ -2633,7 +2307,7 @@ public:
 		@param[out] outLevels			A std::vector of ULWord values, one per audio channel, in ascending audio
 										channel order (per the ::NTV2AudioChannelPairs that were specified).
 		@return		True if successful;	 otherwise false.
-		@see		See \ref audiomixer
+		@see		See \ref audop-mixer
 	**/
 	AJA_VIRTUAL bool		GetAudioMixerOutputLevels (const NTV2AudioChannelPairs & inChannelPairs, std::vector<uint32_t> & outLevels);	//	New in SDK 15.5
 	
@@ -2642,7 +2316,7 @@ public:
 		@param[out] outGainValue	Receives the current headphone gain level.
 									This is a signed 18-bit value, where unity gain is 0x10000.
 		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::GetHeadphoneOutputGain, \ref audiomixer
+		@see		CNTV2Card::GetHeadphoneOutputGain, \ref audop-mixer
 	**/
 	AJA_VIRTUAL bool		GetHeadphoneOutputGain (ULWord & outGainValue);
 
@@ -2651,7 +2325,7 @@ public:
 		@param[in]	inGainValue		Specifies the new headphone gain level.
 									This is a signed 18-bit value, where unity gain is 0x10000.
 		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::SetHeadphoneOutputGain, \ref audiomixer
+		@see		CNTV2Card::SetHeadphoneOutputGain, \ref audop-mixer
 	**/
 	AJA_VIRTUAL bool		SetHeadphoneOutputGain (const ULWord inGainValue);
 
@@ -2662,7 +2336,7 @@ public:
 									to determine if that channel is muted (true) or not (false).
 									Note that only audio channels ::NTV2_AudioMixerChannel1 and ::NTV2_AudioMixerChannel2 are relevant.
 		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::SetAudioMixerInputChannelsMute, \ref audiomixer
+		@see		CNTV2Card::SetAudioMixerInputChannelsMute, \ref audop-mixer
 	**/
 	AJA_VIRTUAL bool		GetAudioMixerInputChannelsMute (const NTV2AudioMixerInput inMixerInput, NTV2AudioChannelsMuted16 & outMutes);	//	New in SDK 15.5
 
@@ -2674,7 +2348,7 @@ public:
 									Set the bit to mute the channel;  clear/reset the bit to unmute/enable the channel.
 									Note that only audio channels ::NTV2_AudioMixerChannel1 and ::NTV2_AudioMixerChannel2 are relevant.
 		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::GetAudioMixerInputChannelsMute, \ref audiomixer
+		@see		CNTV2Card::GetAudioMixerInputChannelsMute, \ref audop-mixer
 	**/
 	AJA_VIRTUAL bool		SetAudioMixerInputChannelsMute (const NTV2AudioMixerInput inMixerInput, const NTV2AudioChannelsMuted16 inMutes);	//	New in SDK 15.5
 
@@ -2686,7 +2360,7 @@ public:
 		@param[out] outLevels			A std::vector of ULWord values, one per audio channel, in ascending audio
 										channel order (per the ::NTV2AudioChannelPairs that were specified).
 		@return		True if successful;	 otherwise false.
-		@see		See \ref audiomixer
+		@see		See \ref audop-mixer
 	**/
 	AJA_VIRTUAL bool		GetAudioMixerInputLevels (const NTV2AudioMixerInput inMixerInput, const NTV2AudioChannelPairs & inChannelPairs, std::vector<uint32_t> & outLevels); //	New in SDK 15.5
 
@@ -2694,7 +2368,7 @@ public:
 		@brief		Answers with the Audio Mixer's current sample count used for measuring audio levels.
 		@param[out] outSampleCount		Receives the current sample count.
 		@return		True if successful;	 otherwise false.
-		@see		See \ref audiomixer
+		@see		See \ref audop-mixer
 	**/
 	AJA_VIRTUAL bool		GetAudioMixerLevelsSampleCount (ULWord & outSampleCount);	//	New in SDK 15.5
 
@@ -2703,7 +2377,7 @@ public:
 		@param[in]	inSampleCount	Specifies the new sample count. Must be a power of two
 									(e.g. 1, 2, 4, 8 ...) up to 0x8000 maximum.
 		@return		True if successful;	 otherwise false.
-		@see		See \ref audiomixer
+		@see		See \ref audop-mixer
 	**/
 	AJA_VIRTUAL bool		SetAudioMixerLevelsSampleCount (const ULWord inSampleCount);	//	New in SDK 15.5
 
@@ -2712,7 +2386,7 @@ public:
 		@param[out] outMutes	Receives the bitset. Call its "test" method, passing it a valid ::NTV2AudioMixerChannel
 								to determine if that channel is muted (true) or not (false).
 		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::SetAudioMixerOutputChannelsMute, \ref audiomixer
+		@see		CNTV2Card::SetAudioMixerOutputChannelsMute, \ref audop-mixer
 	**/
 	AJA_VIRTUAL bool		GetAudioMixerOutputChannelsMute (NTV2AudioChannelsMuted16 & outMutes);	//	New in SDK 15.5
 
@@ -2722,7 +2396,7 @@ public:
 								The index in the bitset directly correlates with the ::NTV2AudioMixerChannel.
 								Set the bit to mute the channel;  clear/reset the bit to unmute/enable the channel.
 		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::GetAudioMixerOutputChannelsMute, \ref audiomixer
+		@see		CNTV2Card::GetAudioMixerOutputChannelsMute, \ref audop-mixer
 	**/
 	AJA_VIRTUAL bool		SetAudioMixerOutputChannelsMute (const NTV2AudioChannelsMuted16 inMutes);	//	New in SDK 15.5
 	///@}
@@ -2759,7 +2433,7 @@ public:
 		@return		True if successful;	 otherwise false.
 		@note		This may differ from the revision number of the installed firmware if, after
 					erasing or reflashing, the device was not power-cycled to force its FPGA to reload.
-		@see		CNTV2Card::GetRunningFirmwareDate, CNTV2Card::GetRunningFirmwareTime, \ref devicefirmware.
+		@see		CNTV2Card::GetRunningFirmwareDate, CNTV2Card::GetRunningFirmwareTime, \ref devfw-section.
 	**/
 	AJA_VIRTUAL bool	GetRunningFirmwareRevision (UWord & outRevision);
 
@@ -2774,7 +2448,8 @@ public:
 		@return		True if successful;	 otherwise false.
 		@note		This date may differ from the build date of the installed firmware if, after erasing
 					or reflashing, the device was never power-cycled to force its FPGA to reload.
-		@see		CNTV2Card::GetRunningFirmwareTime, CNTV2Card::GetRunningFirmwareRevision, \ref devicefirmware.
+		@see		CNTV2Card::GetRunningFirmwareTime, CNTV2Card::GetRunningFirmwareRevision,
+					CNTV2Card::GetInstalledBitfileInfo, \ref devfw-section
 	**/
 	AJA_VIRTUAL bool	GetRunningFirmwareDate (UWord & outYear, UWord & outMonth, UWord & outDay);
 
@@ -2789,7 +2464,8 @@ public:
 		@return		True if successful;	 otherwise false.
 		@note		This date may differ from the build date of the installed firmware if, after erasing
 					or reflashing, the device was never power-cycled to force its FPGA to reload.
-		@see		CNTV2Card::GetRunningFirmwareDate, CNTV2Card::GetRunningFirmwareRevision, \ref devicefirmware.
+		@see		CNTV2Card::GetRunningFirmwareDate, CNTV2Card::GetRunningFirmwareRevision,
+					CNTV2Card::GetInstalledBitfileInfo, \ref devfw-section
 	**/
 	AJA_VIRTUAL bool	GetRunningFirmwareTime (UWord & outHours, UWord & outMinutes, UWord & outSeconds);
 
@@ -2805,7 +2481,7 @@ public:
 		@return		True if successful;	 otherwise false.
 		@note		This date/time may differ from the build date/time of the installed firmware if, after erasing
 					or reflashing, the device was never power-cycled to force its FPGA to reload.
-		@see		CNTV2Card::GetRunningFirmwareTime, CNTV2Card::GetRunningFirmwareRevision, \ref devicefirmware.
+		@see		CNTV2Card::GetRunningFirmwareTime, CNTV2Card::GetRunningFirmwareRevision, \ref devfw-section.
 	**/
 	AJA_VIRTUAL bool	GetRunningFirmwareDate (std::string & outDate, std::string & outTime);
 
@@ -2813,7 +2489,7 @@ public:
 		@brief		Reports the UserID number of the currently-running firmware.
 		@param[out] outUserID		Receives the UserID.
 		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::GetRunningFirmwareDate, CNTV2Card::GetRunningFirmwareTime, \ref devicefirmware.
+		@see		CNTV2Card::GetRunningFirmwareDate, CNTV2Card::GetRunningFirmwareTime, \ref devfw-section.
 	**/
 	AJA_VIRTUAL bool	GetRunningFirmwareUserID (ULWord & outUserID);	//	 New in SDK 16.1
 	///@}
@@ -3062,7 +2738,7 @@ public:
 		@param[in]	inEventCode		Specifies the INTERRUPT_ENUMS of interest.
 		@return		True if successful; otherwise false, which can indicate communication with the device has been lost,
 					or on the Windows platform, there are no more event subscription handles available.
-		@see		CNTV2Card::UnsubscribeEvent, \ref fieldframeinterrupts
+		@see		CNTV2Card::UnsubscribeEvent, \ref vidop-fldfrmint
 	**/
 	AJA_VIRTUAL bool	SubscribeEvent (const INTERRUPT_ENUMS inEventCode);						//	GENERIC!
 
@@ -3073,7 +2749,7 @@ public:
 					or on the Windows platform, there are no more event subscription handles available.
 		@note		<b>Windows Users:</b> AJA recommends calling this function on the same thread that will call
 					CNTV2Card::WaitForOutputVerticalInterrupt or CNTV2Card::WaitForOutputFieldID.
-		@see		CNTV2Card::UnsubscribeOutputVerticalEvent, CNTV2Card::SubscribeEvent, \ref fieldframeinterrupts
+		@see		CNTV2Card::UnsubscribeOutputVerticalEvent, CNTV2Card::SubscribeEvent, \ref vidop-fldfrmint
 	**/
 	AJA_VIRTUAL bool	SubscribeOutputVerticalEvent (const NTV2Channel inChannel);
 
@@ -3084,7 +2760,7 @@ public:
 					or on the Windows platform, there are no more event subscription handles available.
 		@note		<b>Windows Users:</b> AJA recommends calling this function on the same thread that will call
 					CNTV2Card::WaitForOutputVerticalInterrupt or CNTV2Card::WaitForOutputFieldID.
-		@see		CNTV2Card::UnsubscribeOutputVerticalEvents, CNTV2Card::SubscribeEvent, \ref fieldframeinterrupts
+		@see		CNTV2Card::UnsubscribeOutputVerticalEvents, CNTV2Card::SubscribeEvent, \ref vidop-fldfrmint
 	**/
 	AJA_VIRTUAL bool	SubscribeOutputVerticalEvent (const NTV2ChannelSet & inChannels);
 
@@ -3096,7 +2772,7 @@ public:
 					or on the Windows platform, there are no more event subscription handles available.
 		@note		<b>Windows Users:</b> AJA recommends calling this function on the same thread that will call
 					CNTV2Card::WaitForInputVerticalInterrupt or CNTV2Card::WaitForInputFieldID.
-		@see		CNTV2Card::UnsubscribeInputVerticalEvent, CNTV2Card::SubscribeEvent, \ref fieldframeinterrupts
+		@see		CNTV2Card::UnsubscribeInputVerticalEvent, CNTV2Card::SubscribeEvent, \ref vidop-fldfrmint
 	**/
 	AJA_VIRTUAL bool	SubscribeInputVerticalEvent (const NTV2Channel inChannel = NTV2_CHANNEL1);
 
@@ -3107,7 +2783,7 @@ public:
 					or on the Windows platform, there are no more event subscription handles available.
 		@note		<b>Windows Users:</b> AJA recommends calling this function on the same thread that will call
 					CNTV2Card::WaitForInputVerticalInterrupt or CNTV2Card::WaitForInputFieldID.
-		@see		CNTV2Card::UnsubscribeInputVerticalEvent, CNTV2Card::SubscribeEvent, \ref fieldframeinterrupts
+		@see		CNTV2Card::UnsubscribeInputVerticalEvent, CNTV2Card::SubscribeEvent, \ref vidop-fldfrmint
 	**/
 	AJA_VIRTUAL bool	SubscribeInputVerticalEvent (const NTV2ChannelSet & inChannels);
 
@@ -3119,7 +2795,7 @@ public:
 		@brief		Unregisters me so I'm no longer notified when the given event/interrupt is triggered on the AJA device.
 		@param[in]	inEventCode		Specifies the INTERRUPT_ENUMS of interest.
 		@return		True if successful; otherwise false.
-		@see		CNTV2Card::SubscribeEvent, \ref fieldframeinterrupts
+		@see		CNTV2Card::SubscribeEvent, \ref vidop-fldfrmint
 	**/
 	AJA_VIRTUAL bool	UnsubscribeEvent (const INTERRUPT_ENUMS inEventCode);						//	GENERIC!
 
@@ -3128,7 +2804,7 @@ public:
 		@param[in]	inChannel	Specifies the output channel of interest. Defaults to ::NTV2_CHANNEL1.
 		@return		True if successful; otherwise false.
 		@details	This function undoes the effect of a prior call to SubscribeOutputVerticalEvent.
-		@see		CNTV2Card::SubscribeOutputVerticalEvent, CNTV2Card::UnsubscribeEvent, \ref fieldframeinterrupts
+		@see		CNTV2Card::SubscribeOutputVerticalEvent, CNTV2Card::UnsubscribeEvent, \ref vidop-fldfrmint
 	**/
 	AJA_VIRTUAL bool	UnsubscribeOutputVerticalEvent (const NTV2Channel inChannel);
 
@@ -3137,7 +2813,7 @@ public:
 		@param[in]	inChannels	Specifies the output channel(s) of interest.
 		@return		True if successful; otherwise false.
 		@details	This function undoes the effect of a prior call to SubscribeOutputVerticalEvents.
-		@see		CNTV2Card::SubscribeOutputVerticalEvents, CNTV2Card::UnsubscribeEvent, \ref fieldframeinterrupts
+		@see		CNTV2Card::SubscribeOutputVerticalEvents, CNTV2Card::UnsubscribeEvent, \ref vidop-fldfrmint
 	**/
 	AJA_VIRTUAL bool	UnsubscribeOutputVerticalEvent (const NTV2ChannelSet & inChannels);
 
@@ -3146,7 +2822,7 @@ public:
 		@param[in]	inChannel	Specifies the input channel of interest. Defaults to ::NTV2_CHANNEL1.
 		@return		True if successful; otherwise false.
 		@details	This function undoes the effects of a prior call to SubscribeInputVerticalEvent.
-		@see		CNTV2Card::SubscribeInputVerticalEvent, CNTV2Card::UnsubscribeEvent, \ref fieldframeinterrupts
+		@see		CNTV2Card::SubscribeInputVerticalEvent, CNTV2Card::UnsubscribeEvent, \ref vidop-fldfrmint
 	**/
 	AJA_VIRTUAL bool	UnsubscribeInputVerticalEvent (const NTV2Channel inChannel = NTV2_CHANNEL1);
 
@@ -3155,7 +2831,7 @@ public:
 		@param[in]	inChannels	Specifies the input channel(s) of interest.
 		@return		True if successful; otherwise false.
 		@details	This function undoes the effects of a prior call to SubscribeInputVerticalEvents.
-		@see		CNTV2Card::SubscribeInputVerticalEvents, CNTV2Card::UnsubscribeEvent, \ref fieldframeinterrupts
+		@see		CNTV2Card::SubscribeInputVerticalEvents, CNTV2Card::UnsubscribeEvent, \ref vidop-fldfrmint
 	**/
 	AJA_VIRTUAL bool	UnsubscribeInputVerticalEvent (const NTV2ChannelSet & inChannels);
 
@@ -3168,7 +2844,7 @@ public:
 		@param[out] outCount	Receives the number of output VBIs handled by the driver since it was loaded.
 		@param[in]	inChannel	Specifies the output channel of interest. Defaults to ::NTV2_CHANNEL1.
 		@return		True if successful; otherwise false.
-		@see		CNTV2Card::SetOutputVerticalEventCount, CNTV2DriverInterface::GetInterruptEventCount, \ref fieldframeinterrupts
+		@see		CNTV2Card::SetOutputVerticalEventCount, CNTV2DriverInterface::GetInterruptEventCount, \ref vidop-fldfrmint
 	**/
 	AJA_VIRTUAL bool	GetOutputVerticalInterruptCount (ULWord & outCount, const NTV2Channel inChannel = NTV2_CHANNEL1);
 
@@ -3177,7 +2853,7 @@ public:
 		@param[out] outCount	Receives the number of input VBIs handled by the driver since it was loaded.
 		@param[in]	inChannel	Specifies the input channel of interest. Defaults to ::NTV2_CHANNEL1.
 		@return		True if successful; otherwise false.
-		@see		CNTV2Card::SetInputVerticalEventCount, CNTV2DriverInterface::GetInterruptEventCount, \ref fieldframeinterrupts
+		@see		CNTV2Card::SetInputVerticalEventCount, CNTV2DriverInterface::GetInterruptEventCount, \ref vidop-fldfrmint
 	**/
 	AJA_VIRTUAL bool	GetInputVerticalInterruptCount (ULWord & outCount, const NTV2Channel inChannel = NTV2_CHANNEL1);
 
@@ -3186,7 +2862,7 @@ public:
 		@param[out] outCount		Receives the number of output interrupt events that were successfully waited for.
 		@param[in]	inChannel		Specifies the NTV2Channel of interest.
 		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::SetOutputVerticalEventCount, CNTV2DriverInterface::GetInterruptEventCount, \ref fieldframeinterrupts
+		@see		CNTV2Card::SetOutputVerticalEventCount, CNTV2DriverInterface::GetInterruptEventCount, \ref vidop-fldfrmint
 	**/
 	AJA_VIRTUAL bool	GetOutputVerticalEventCount (ULWord & outCount, const NTV2Channel inChannel = NTV2_CHANNEL1);
 
@@ -3195,7 +2871,7 @@ public:
 		@param[out] outCount		Receives the number of input interrupt events that were successfully waited for.
 		@param[in]	inChannel		Specifies the NTV2Channel of interest.
 		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::SetInputVerticalEventCount, CNTV2Card::GetInterruptEventCount, \ref fieldframeinterrupts
+		@see		CNTV2Card::SetInputVerticalEventCount, CNTV2Card::GetInterruptEventCount, \ref vidop-fldfrmint
 	**/
 	AJA_VIRTUAL bool	GetInputVerticalEventCount (ULWord & outCount, const NTV2Channel inChannel = NTV2_CHANNEL1);
 
@@ -3204,7 +2880,7 @@ public:
 		@param[in]	inCount			Specifies the new count value. Use zero to reset the tally.
 		@param[in]	inChannel		Specifies the [output] channel.
 		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::GetOutputVerticalEventCount, CNTV2Card::SetInterruptEventCount, \ref fieldframeinterrupts
+		@see		CNTV2Card::GetOutputVerticalEventCount, CNTV2Card::SetInterruptEventCount, \ref vidop-fldfrmint
 	**/
 	AJA_VIRTUAL bool	SetOutputVerticalEventCount (const ULWord inCount, const NTV2Channel inChannel = NTV2_CHANNEL1);
 
@@ -3213,7 +2889,7 @@ public:
 		@param[in]	inCount			Specifies the new count value. Use zero to reset the tally.
 		@param[in]	inChannel		Specifies the [input] channel.
 		@return		True if successful;	 otherwise false.
-		@see		CNTV2Card::GetInputVerticalEventCount, CNTV2Card::SetInterruptEventCount, \ref fieldframeinterrupts
+		@see		CNTV2Card::GetInputVerticalEventCount, CNTV2Card::SetInterruptEventCount, \ref vidop-fldfrmint
 	**/
 	AJA_VIRTUAL bool	SetInputVerticalEventCount (const ULWord inCount, const NTV2Channel inChannel = NTV2_CHANNEL1);
 
@@ -3227,7 +2903,7 @@ public:
 		@param[out] outFieldID		The current field ID of the specified output channel.
 		@return		True if successful; otherwise false.
 	**/
-	AJA_VIRTUAL bool	GetOutputFieldID (const NTV2Channel channel, NTV2FieldID & outFieldID);
+	AJA_VIRTUAL bool	GetOutputFieldID (const NTV2Channel inChannel, NTV2FieldID & outFieldID);
 
 	/**
 		@brief		Returns the current field ID of the specified input channel.
@@ -3235,7 +2911,7 @@ public:
 		@param[out] outFieldID		The current field ID of the specified input channel.
 		@return		True if successful; otherwise false.
 	**/
-	AJA_VIRTUAL bool	GetInputFieldID (const NTV2Channel channel, NTV2FieldID & outFieldID);
+	AJA_VIRTUAL bool	GetInputFieldID (const NTV2Channel inChannel, NTV2FieldID & outFieldID);
 
 	//
 	//	Wait for event
@@ -3249,7 +2925,7 @@ public:
 		@param[in]	inRepeatCount	Specifies the number of output VBIs to wait for until returning. Defaults to 1.
 		@return		True if successful; otherwise false. A <b>false</b> result usually indicates the wait timed out.
 		@note		The device's timing reference source affects how often -- or even if -- the VBI occurs.
-					See \ref deviceclockingandsync for more information.
+					See \ref vidop-clocking for more information.
 		@note		For interlaced video, callers that need to know whether the field or frame interrupt occurred should
 					call CNTV2Card::WaitForOutputFieldID instead.
 		@bug		On the Windows platform, the SDK uses an event to wait on, which only gets cleared by a prior call to
@@ -3259,7 +2935,7 @@ public:
 						that an interrupt really occurred;
 					-	Call CNTV2WinDriverInterface::GetInterruptEvent to obtain the Windows event \c HANDLE, and
 						manually clear it before calling this function.
-		@see		CNTV2Card::WaitForOutputFieldID, \ref fieldframeinterrupts, \ref deviceclockingandsync
+		@see		CNTV2Card::WaitForOutputFieldID, \ref vidop-fldfrmint, \ref vidop-clocking
 	**/
 	AJA_VIRTUAL bool	WaitForOutputVerticalInterrupt (const NTV2Channel inChannel = NTV2_CHANNEL1, UWord inRepeatCount = 1);
 
@@ -3274,7 +2950,7 @@ public:
 								supported NTV2 devices, which use one common hardware clock that drives all SDI outputs.
 		@return		True if successful; otherwise false. A <b>false</b> result usually indicates the wait timed out.
 		@note		The device's timing reference source affects how often -- or even if -- the VBI occurs.
-					See \ref deviceclockingandsync for more information.
+					See \ref vidop-clocking for more information.
 		@bug		On the Windows platform, the SDK uses an event to wait on, which only gets cleared by a prior call to
 					CNTV2Card::WaitForOutputFieldID. This is historically different from Linux and MacOS, where the event
 					is always cleared before the Wait. Each method has advantages and disadvantages. To work around this:
@@ -3282,7 +2958,7 @@ public:
 						that an interrupt really occurred;
 					-	Call CNTV2WinDriverInterface::GetInterruptEvent to get the event handle, and manually clear the
 						event before calling this function.
-		@see		CNTV2Card::WaitForOutputVerticalInterrupt, \ref fieldframeinterrupts, \ref deviceclockingandsync
+		@see		CNTV2Card::WaitForOutputVerticalInterrupt, \ref vidop-fldfrmint, \ref vidop-clocking
 	**/
 	AJA_VIRTUAL bool	WaitForOutputFieldID (const NTV2FieldID inFieldID, const NTV2Channel inChannel = NTV2_CHANNEL1);
 
@@ -3302,7 +2978,7 @@ public:
 						interrupt really occurred;
 					-	Call CNTV2WinDriverInterface::GetInterruptEvent to get the event handle, and manually clear the
 						event before calling this function.
-		@see		CNTV2Card::WaitForInputFieldID, \ref fieldframeinterrupts, \ref deviceclockingandsync
+		@see		CNTV2Card::WaitForInputFieldID, \ref vidop-fldfrmint, \ref vidop-clocking
 	**/
 	AJA_VIRTUAL bool	WaitForInputVerticalInterrupt (const NTV2Channel inChannel = NTV2_CHANNEL1, UWord inRepeatCount = 1);
 
@@ -3324,7 +3000,7 @@ public:
 						interrupt really occurred;
 					-	Call CNTV2WinDriverInterface::GetInterruptEvent to get the event handle, and manually clear the
 						event before calling this function.
-		@see		CNTV2Card::WaitForInputVerticalInterrupt, \ref fieldframeinterrupts, \ref deviceclockingandsync
+		@see		CNTV2Card::WaitForInputVerticalInterrupt, \ref vidop-fldfrmint, \ref vidop-clocking
 	**/
 	AJA_VIRTUAL bool	WaitForInputFieldID (const NTV2FieldID inFieldID, const NTV2Channel inChannel = NTV2_CHANNEL1);
 
@@ -3337,7 +3013,7 @@ public:
 		@param[in]	inValue			Specifies the ::NTV2RegisterWriteMode to set for the FrameStore.
 		@param[in]	inFrameStore	Specifies the FrameStore of interest as an ::NTV2Channel, a zero-based index number.
 									If omitted, defaults to ::NTV2_CHANNEL1.
-		@see		CNTV2Card::GetRegisterWriteMode, CNTV2Card::SetInputFrame, CNTV2Card::SetOutputFrame, \ref fieldframeinterrupts
+		@see		CNTV2Card::GetRegisterWriteMode, CNTV2Card::SetInputFrame, CNTV2Card::SetOutputFrame, \ref vidop-fldfrmint
 	**/
 	AJA_VIRTUAL bool	SetRegisterWriteMode (const NTV2RegisterWriteMode inValue, const NTV2Channel inFrameStore = NTV2_CHANNEL1);
 
@@ -3347,7 +3023,7 @@ public:
 		@param[out] outValue		Receives the ::NTV2RegisterWriteMode that's currently being used by the FrameStore.
 		@param[in]	inFrameStore	Specifies the FrameStore of interest as an ::NTV2Channel, a zero-based index number.
 									If omitted, defaults to ::NTV2_CHANNEL1.
-		@see		CNTV2Card::SetRegisterWriteMode, CNTV2Card::SetInputFrame, CNTV2Card::SetOutputFrame, \ref fieldframeinterrupts
+		@see		CNTV2Card::SetRegisterWriteMode, CNTV2Card::SetInputFrame, CNTV2Card::SetOutputFrame, \ref vidop-fldfrmint
 	**/
 	AJA_VIRTUAL bool	GetRegisterWriteMode (NTV2RegisterWriteMode & outValue, const NTV2Channel inFrameStore = NTV2_CHANNEL1);
 
@@ -3388,11 +3064,11 @@ public:
 										CNTV2Card::AutoCirculateStop are called. Defaults to 1. Must be greater than zero.
 		@param[in]	inStartFrameNumber	Specifies the starting frame index number as a zero-based unsigned decimal integer. Defaults to zero.
 										This parameter always overrides \c inFrameCount if, when specified with \c inEndFrameNumber,
-										are both non-zero. If specified, must be less than \c inEndFrameNumber -- see \ref vidop-fbindexing
+										are both non-zero. If specified, must be less than \c inEndFrameNumber -- see \ref vidop-indexing
 										for more information.
 		@param[in]	inEndFrameNumber	Specifies the ending frame number as a zero-based unsigned decimal integer. Defaults to zero.
 										This parameter always overrides \c inFrameCount if, when specified with \c inEndFrameNumber,
-										are both non-zero. If specified, must be larger than \c inStartFrameNumber -- see \ref vidop-fbindexing
+										are both non-zero. If specified, must be larger than \c inStartFrameNumber -- see \ref vidop-indexing
 										for more information.
 		@note		For Multi-Channel or 4K/8K applications (i.e. where more than one channel is used for streaming video), AJA
 					recommends specifying zero for \c inFrameCount, and explicitly specifying a frame range using \c inStartFrameNumber
@@ -3436,14 +3112,14 @@ public:
 		@param[in]	inOptionFlags		A bit mask that specifies additional AutoCirculate options (e.g., ::AUTOCIRCULATE_WITH_RP188,
 										::AUTOCIRCULATE_WITH_LTC, ::AUTOCIRCULATE_WITH_ANC, etc.). Defaults to zero (no options).
 		@param[in]	inNumChannels		Optionally specifies the number of channels to operate on when CNTV2Card::AutoCirculateStart or
-										CNTV2Card::AutoCirculateStop are called. Defaults to 7. Must be greater than zero.
+										CNTV2Card::AutoCirculateStop are called. Defaults to 1. Must be greater than zero.
 		@param[in]	inStartFrameNumber	Specifies the starting frame index number as a zero-based unsigned decimal integer. Defaults to zero.
 										This parameter always overrides \c inFrameCount if, when specified with \c inEndFrameNumber,
-										are both non-zero. If specified, must be less than \c inEndFrameNumber -- see \ref vidop-fbindexing
+										are both non-zero. If specified, must be less than \c inEndFrameNumber -- see \ref vidop-indexing
 										for more information.
 		@param[in]	inEndFrameNumber	Specifies the ending frame index number as a zero-based unsigned decimal integer. Defaults to zero.
 										This parameter always overrides \c inFrameCount if, when specified with \c inEndFrameNumber,
-										are both non-zero. If specified, must be larger than \c inStartFrameNumber -- see \ref vidop-fbindexing
+										are both non-zero. If specified, must be larger than \c inStartFrameNumber -- see \ref vidop-indexing
 										for more information.
 		@note		For Multi-Channel or 4K/8K applications (i.e. where more than one channel is used for streaming video), AJA
 					recommends specifying zero for \c inFrameCount, and explicitly specifying a frame range using \c inStartFrameNumber
@@ -3636,7 +3312,7 @@ public:
 					that an outgoing frame won't suddenly change mid-frame.
 		@note		This method does nothing if the channel's AutoCirculate state is not currently ::NTV2_AUTOCIRCULATE_STARTING,
 					::NTV2_AUTOCIRCULATE_RUNNING or ::NTV2_AUTOCIRCULATE_PAUSED.
-		@see		See \ref aboutautocirculate, \ref videooperation
+		@see		See \ref aboutautocirculate, \ref vidop-section
 	**/
 	AJA_VIRTUAL bool	AutoCirculateSetActiveFrame (const NTV2Channel inChannel, const ULWord inNewActiveFrame);
 
@@ -3700,86 +3376,97 @@ public:
 												const NTV2Channel inFrameStore = NTV2_CHANNEL_INVALID);
 	///@}
 
-
+	/**
+		@name	Streaming API
+	**/
+	///@{
 #define NTV2_STREAM_SUCCESS(__status__)  (__status__ == NTV2_STREAM_SUCCESS)
 #define NTV2_STREAM_FAIL(__status__)  (__status__ != NTV2_STREAM_SUCCESS)
 
 	/**
 		@brief		Initialize a stream.  Put the stream queue and hardware in a known good state ready for use.  Releases
-                    all buffers remaining in the queue.  At least one new buffer must be queued before starting the stream.
-    **/
+					all buffers remaining in the queue.  At least one new buffer must be queued before starting the stream.
+		@see		See \ref streamingdma
+	**/
 	AJA_VIRTUAL ULWord	StreamChannelInitialize (const NTV2Channel inChannel);
 
    	/**
 		@brief		Release a stream.  Releases all buffers remaining in the queue.
-    **/
+		@see		See \ref streamingdma
+	**/
 	AJA_VIRTUAL ULWord	StreamChannelRelease (const NTV2Channel inChannel);
 
 	/**
 		@brief		Start a stream.  Put the stream is the active state to start processing queued buffers.  For frame
-                    based video, the stream will start with the current buffer on the next frame sync.
+					based video, the stream will start with the current buffer on the next frame sync.
 		@return		The current stream status.
-    **/
+		@see		See \ref streamingdma
+	**/
 	AJA_VIRTUAL ULWord	StreamChannelStart (const NTV2Channel inChannel,
-                                            NTV2StreamChannel& status);
+											NTV2StreamChannel& status);
 
 	/**
 		@brief		Stop a stream.  Put the stream is the idle state.  For frame based video, the stream will idle on 
-                    the buffer on air after the next frame sync.
+					the buffer on air after the next frame sync.
 		@return		The current stream status.
-    **/
+		@see		See \ref streamingdma
+	**/
 	AJA_VIRTUAL ULWord	StreamChannelStop (const NTV2Channel inChannel,
-                                           NTV2StreamChannel& status);
+										   NTV2StreamChannel& status);
 
 	/**
 		@brief		Flush a stream.  Remove all the buffers from the stream except a currently active idle buffer.
-                    The stream must be in the initialize or idle state.
+					The stream must be in the initialize or idle state.
 		@return		The current stream status.
-    **/
-    AJA_VIRTUAL ULWord	StreamChannelFlush (const NTV2Channel inChannel,
-                                            NTV2StreamChannel& status);
+		@see		See \ref streamingdma
+	**/
+	AJA_VIRTUAL ULWord	StreamChannelFlush (const NTV2Channel inChannel,
+											NTV2StreamChannel& status);
 
 	/**
 		@brief		Get the current stream status.
 		@return		The current stream status.
-    **/
+		@see		See \ref streamingdma
+	**/
 	AJA_VIRTUAL ULWord	StreamChannelStatus (const NTV2Channel inChannel,
-                                             NTV2StreamChannel& status);
+											 NTV2StreamChannel& status);
 
 	/**
 		@brief		Wait for any stream event.  Returns for any state or buffer change.
 		@return		The current stream status.
-    **/
+		@see		See \ref streamingdma
+	**/
 	AJA_VIRTUAL ULWord	StreamChannelWait (const NTV2Channel inChannel,
-                                           NTV2StreamChannel& status);
+										   NTV2StreamChannel& status);
 
 	/**
 		@brief		Queue a buffer to the stream.  The bufferCookie is a user defined identifier of the buffer
-                    used by the stream methods.
+					used by the stream methods.
 		@return		The queued buffer status.
-    **/
+		@see		See \ref streamingdma
+	**/
 	AJA_VIRTUAL ULWord	StreamBufferQueue (const NTV2Channel inChannel,
-                                           NTV2_POINTER inBuffer,
-                                           ULWord64 bufferCookie,
-                                           NTV2StreamBuffer& status);
+										   NTV2Buffer& inBuffer,
+										   ULWord64 bufferCookie,
+										   NTV2StreamBuffer& status);
 
 	/**
 		@brief		Remove the oldest buffer released by the streaming engine from the buffer queue.
 		@return		The removed buffer status.
-    **/
+		@see		See \ref streamingdma
+	**/
 	AJA_VIRTUAL ULWord	StreamBufferRelease (const NTV2Channel inChannel,
-                                             NTV2StreamBuffer& status);
+											NTV2StreamBuffer& status);
 
 	/**
 		@brief		Get the status of the buffer identified by the bufferCookie.
 		@return		The buffer status.
-    **/
+		@see		See \ref streamingdma
+	**/
 	AJA_VIRTUAL ULWord	StreamBufferStatus (const NTV2Channel inChannel,
 											ULWord64 bufferCookie,
 											NTV2StreamBuffer& status);
-
-
-
+	///@}
 
 
 #if defined(READREGMULTICHANGE)
@@ -3855,7 +3542,7 @@ public:
 		@param[in]	inSize		Specifies the intrinsic frame size the hardware should use.
 		@return		True if successful; otherwise false. Failure usually indicates the intrinsic frame size is not
 					software-changeable.
-		@see		\ref vidop-fbindexing, CNTV2Card::GetFrameBufferSize
+		@see		\ref vidop-indexing, CNTV2Card::GetFrameBufferSize
 	**/
 	AJA_VIRTUAL bool	SetFrameBufferSize (const NTV2Framesize inSize);
 
@@ -3864,7 +3551,7 @@ public:
 		@param[in]	inChannel	Specifies the FrameStore to be affected. (Currently ignored -- see note below.)
 		@param[in]	inValue		Specifies the new frame size. Must be NTV2_FRAMESIZE_8MB or NTV2_FRAMESIZE_16MB.
 		@return		True if successful;	 otherwise false.
-		@see		\ref vidop-fbindexing, CNTV2Card::GetFrameBufferSize
+		@see		\ref vidop-indexing, CNTV2Card::GetFrameBufferSize
 	**/
 	AJA_VIRTUAL bool	SetFrameBufferSize (const NTV2Channel inChannel, const NTV2Framesize inValue);
 
@@ -3873,7 +3560,7 @@ public:
 		@param[in]	inChannel	Currently ignored. Use ::NTV2_CHANNEL1.
 		@param[out] outValue	Receives the device's current frame size.
 		@return		True if successful;	 otherwise false.
-		@see		\ref vidop-fbindexing, CNTV2Card::SetFrameBufferSize
+		@see		\ref vidop-indexing, CNTV2Card::SetFrameBufferSize
 	**/
 	AJA_VIRTUAL bool	GetFrameBufferSize (const NTV2Channel inChannel, NTV2Framesize & outValue);
 	using CNTV2DriverInterface::GetFrameBufferSize;		//	Keep CNTV2DriverInterface::GetFrameBufferSize visible after being shadowed by CNTV2Card::GetFrameBufferSize
@@ -3881,7 +3568,7 @@ public:
 	/**
 		@return		True if the device intrinsic frame buffer size is currently settable and set by software
 					(overriding the firmware);  otherwise false.
-		@see		\ref vidop-fbindexing
+		@see		\ref vidop-indexing
 	**/
 	AJA_VIRTUAL bool			IsBufferSizeSetBySW (void);
 
@@ -4288,24 +3975,30 @@ public:
 	AJA_VIRTUAL bool		SetLUTV2HostAccessBank (const NTV2ColorCorrectionHostAccessBank inValue);
 	AJA_VIRTUAL bool		GetLUTV2HostAccessBank (NTV2ColorCorrectionHostAccessBank & outValue, const NTV2Channel inChannel);
 
+    AJA_VIRTUAL bool        SetLUTV3HostAccessBank (const NTV2ColorCorrectionHostAccessBank inValue);
+    AJA_VIRTUAL bool        GetLUTV3HostAccessBank (NTV2ColorCorrectionHostAccessBank & outValue, const NTV2Channel inChannel);
+    
 	AJA_VIRTUAL bool		SetLUTV2OutputBank (const NTV2Channel inLUTWidget, const ULWord inBank);
 	AJA_VIRTUAL bool		GetLUTV2OutputBank (const NTV2Channel inLUTWidget, ULWord & outBank);
 
-	AJA_VIRTUAL bool		Has12BitLUTSupport (void);
+	AJA_VIRTUAL bool		SetLUTV3OutputBank (const NTV2Channel inLUTWidget, const ULWord inBank);
+	AJA_VIRTUAL bool		GetLUTV3OutputBank (const NTV2Channel inLUTWidget, ULWord & outBank);
+    
+	AJA_VIRTUAL bool		Has12BitLUTSupport (const NTV2Channel inChannel = NTV2_CHANNEL1);
 	
 	/**
 		@brief		Sets the LUT plane.
 		@param[in]	inLUTPlane	Specifies the LUT plane of interest.
 		@return		True if successful;	 otherwise false.
 	**/
-	AJA_VIRTUAL bool		Set12BitLUTPlaneSelect (const NTV2LUTPlaneSelect inLUTPlane);
+	AJA_VIRTUAL bool		Set12BitLUTPlaneSelect (const NTV2LUTPlaneSelect inLUTPlane, const NTV2Channel inChannel = NTV2_MAX_NUM_CHANNELS);
 
 	/**
 		@brief		Answers with the current LUT plane.
 		@param[out] outLUTPlane Receives the current LUT plane.
 		@return		True if successful;	 otherwise false.
 	**/
-	AJA_VIRTUAL bool		Get12BitLUTPlaneSelect (NTV2LUTPlaneSelect & outLUTPlane);
+	AJA_VIRTUAL bool		Get12BitLUTPlaneSelect (NTV2LUTPlaneSelect & outLUTPlane, const NTV2Channel inChannel = NTV2_MAX_NUM_CHANNELS);
 
 	/**
 		@brief		Sets the RGB range for the given CSC.
@@ -4494,7 +4187,7 @@ public:
 		@note		If the device is capable of reading analog LTC from its reference input connector
 					(i.e. if ::NTV2DeviceCanDoLTCInOnRefPort returns true), then CNTV2Card::GetLTCInputEnable
 					should be called to confirm that the reference port is reading reference, and not LTC.
-		@see		GetReference, SetReference, \ref deviceclockingandsync
+		@see		GetReference, SetReference, \ref vidop-clocking
 	**/
 	AJA_VIRTUAL NTV2VideoFormat GetReferenceVideoFormat (void);
 	
@@ -4557,6 +4250,17 @@ public:
 	AJA_VIRTUAL bool	Connect (const NTV2InputCrosspointID inInputXpt, const NTV2OutputCrosspointID inOutputXpt, const bool inValidate = false);
 
 	/**
+		@brief		Makes the given connection.
+		@param[in]	inConnection	Specifies the connection of interest.
+		@param[in]	inValidate		If true, calls NTV2Card::CanConnect to verify that the connection exists in
+									firmware before writing the crosspoint register;  otherwise writes the
+									crosspoint register regardless. Defaults to false.
+		@return		True if successful;	 otherwise false.
+		@see		\ref ntv2signalrouting, CNTV2Card::Disconnect, CNTV2Card::IsConnected
+	**/
+	AJA_VIRTUAL bool	Connect (const NTV2XptConnection & inConnection, const bool inValidate = false);
+
+	/**
 		@brief		Disconnects the given widget signal input (sink) from whatever output (source) it may be connected.
 		@param[in]	inInputXpt		Specifies the input (signal sink) to be disconnected.
 		@return		True if successful;	 otherwise false.
@@ -4575,6 +4279,17 @@ public:
 	AJA_VIRTUAL bool	IsConnected (const NTV2InputCrosspointID inInputXpt, bool & outIsConnected);
 
 	/**
+		@brief		Answers if the given connection is established or not.
+		@param[in]	inConnection	Specifies the connection of interest.
+									Its NTV2OutputXptID must not be NTV2_XptBlack.
+		@param[out] outIsConnected	Receives true if the connection is established.
+		@return		True if successful;	 otherwise false.
+		@note		If the input is connected to NTV2_XptBlack, "outIsConnected" will be "false".
+		@see		\ref ntv2signalrouting, CNTV2Card::IsConnectedTo
+	**/
+	AJA_VIRTUAL bool	IsConnected (const NTV2XptConnection inConnection, bool & outIsConnected);
+
+	/**
 		@brief		Answers whether or not the given widget signal input (sink) is connected to another output (source).
 		@param[in]	inInputXpt		Specifies the input (signal sink) of interest.
 		@param[in]	inOutputXpt		Specifies the output (signal source) of interest. It's okay to specify NTV2_XptBlack.
@@ -4583,7 +4298,6 @@ public:
 		@see		CNTV2Card::IsConnected, \ref ntv2signalrouting
 	**/
 	AJA_VIRTUAL bool	IsConnectedTo (const NTV2InputCrosspointID inInputXpt, const NTV2OutputCrosspointID inOutputXpt, bool & outIsConnected);
-
 
 	/**
 		@brief		Answers whether or not the given widget signal input (sink) can legally be connected to the given signal output (source).
@@ -4595,6 +4309,26 @@ public:
 		@see		\ref ntv2signalrouting, CNTV2Card::Connect
 	**/
 	AJA_VIRTUAL bool	CanConnect (const NTV2InputCrosspointID inInputXpt, const NTV2OutputCrosspointID inOutputXpt, bool & outCanConnect);
+
+	/**
+		@brief		Answers whether or not the given connection can legally be made.
+		@param[in]	inConnection	Specifies the connection of interest.
+		@param[out] outCanConnect	Receives true if the connection can be made;  otherwise false.
+		@return		True if successful;	 otherwise false.
+		@note		This function will return false (failure) if the device firmware doesn't support route validation.
+		@see		\ref ntv2signalrouting, CNTV2Card::Connect
+	**/
+	AJA_VIRTUAL bool	CanConnect (const NTV2XptConnection & inConnection, bool & outCanConnect);
+
+	/**
+		@brief		Answers with the set of output (sources) that can legally be connected to the given input (sink).
+		@param[in]	inInputXptID	Specifies the input (signal sink) of interest.
+		@param[out]	outOutputXpts	Receives the supported outputs (signal sources) for this device.
+		@return		True if successful;	 otherwise false.
+		@note		This function will return false (failure) if the device firmware doesn't support route validation.
+		@see		\ref ntv2signalrouting, CNTV2Card::CanConnect
+	**/
+	AJA_VIRTUAL bool	SupportedOutputXptsForInputXpt (const NTV2InputXptID inInputXptID, NTV2OutputXptIDSet & outOutputXpts);
 
 
 	/**
@@ -4680,7 +4414,9 @@ public:
 	**/
 	AJA_VIRTUAL bool	GetRoutingForChannel (const NTV2Channel inChannel, CNTV2SignalRouter & outRouting);
 
-	AJA_VIRTUAL bool	HasCanConnectROM (void);	///< @return	True if the device firmware has ROM containing legal xpt routes
+#if !defined(NTV2_DEPRECATE_17_0)
+	AJA_VIRTUAL inline NTV2_SHOULD_BE_DEPRECATED(bool HasCanConnectROM(void)) {return IsSupported(kDeviceHasXptConnectROM);}	///< @deprecated	Call IsSupported(kDeviceHasXptConnectROM) or features().HasCrosspointConnectROM() instead
+#endif	//	!defined(NTV2_DEPRECATE_17_0)
 	/**
 		@brief		Answers with the implemented crosspoint connections (if known).
 		@param[out] outConnections	Receives the device's ::NTV2PossibleConnections.
@@ -4862,7 +4598,7 @@ public:
 
 	/**
 		@brief						Answers with the given HDMI input's video dynamic range and mastering information.
-		@param[out] outRegValue		Receives the HDMI input's current HDRRegValues data.
+		@param[out] outRegValues	Receives the HDMI input's current HDRRegValues data.
 		@param[in]	inChannel		Specifies the HDMI input of interest as an ::NTV2Channel (a zero-based index number). Defaults to NTV2_CHANNEL1.
 		@return						True if successful;	 false if no information present.
 	**/
@@ -4870,7 +4606,7 @@ public:
 
 	/**
 		@brief						Answers with the given HDMI input's video dynamic range and mastering information.
-		@param[out] outFloatValue	Receives the HDMI input's current HDRFloatValues data.
+		@param[out] outFloatValues	Receives the HDMI input's current HDRFloatValues data.
 		@param[in]	inChannel		Specifies the HDMI input of interest as an ::NTV2Channel (a zero-based index number). Defaults to NTV2_CHANNEL1.
 		@return						True if successful;	 false if no information present.
 	**/
@@ -5134,8 +4870,8 @@ public:
 	/**
 		@brief		Answers true if the device is currently configured to read analog LTC from the reference
 					input connector (instead of reference).
-		@param[out]	outEnabled	Receives true if the device is set to read analog LTC from its reference connector,
-								or false if it's configured to read reference.
+		@param[out]	outIsEnabled	Receives true if the device is set to read analog LTC from its reference connector,
+									or false if it's configured to read reference.
 		@return		True if successful; otherwise false.
 		@note		Not all devices are able to read analog LTC from their reference input.
 					Call ::NTV2DeviceCanDoLTCInOnRefPort to find out.
@@ -5280,7 +5016,7 @@ public:
 	///@}
 
 	/**
-		@name	Bi-directional SDI
+		@name	SDI Connectors
 	**/
 	///@{
 	/**
@@ -5293,7 +5029,7 @@ public:
 					it may take the hardware on the device up to approximately 10 frames to synchronize with
 					the input signal such that the device can accurately report the video format seen at the
 					input.
-		@see		::NTV2DeviceHasBiDirectionalSDI, \ref devicesignalinputsoutputs
+		@see		::NTV2DeviceHasBiDirectionalSDI, \ref vidop-signalio
 	**/
 	AJA_VIRTUAL bool		SetSDITransmitEnable (const NTV2Channel inChannel, const bool inEnable);
 
@@ -5307,7 +5043,7 @@ public:
 					it may take the hardware on the device up to approximately 10 frames to synchronize with
 					the input signal such that the device can accurately report the video format seen at the
 					input.
-		@see		::NTV2DeviceHasBiDirectionalSDI, \ref devicesignalinputsoutputs
+		@see		::NTV2DeviceHasBiDirectionalSDI, \ref vidop-signalio
 	**/
 	AJA_VIRTUAL bool		SetSDITransmitEnable (const NTV2ChannelSet & inSDIConnectors, const bool inEnable);
 
@@ -5318,7 +5054,7 @@ public:
 		@param[out] outEnabled		Receives true if the SDI channel connector is currently a transmitter (output),
 									or false if it's acting as an input.
 		@return		True if successful; otherwise false.
-		@see		::NTV2DeviceHasBiDirectionalSDI, \ref devicesignalinputsoutputs
+		@see		::NTV2DeviceHasBiDirectionalSDI, \ref vidop-signalio
 	**/
 	AJA_VIRTUAL bool		GetSDITransmitEnable (const NTV2Channel inChannel, bool & outEnabled);
 
@@ -5329,7 +5065,7 @@ public:
 		@note		This function returns valid results for devices with or without bi-directional SDIs.
 		@note		This function does not take into account an SDI output that's designated as a "monitor"
 					(i.e. ::NTV2WidgetType_SDIMonOut or ::NTV2_WgtSDIMonOut1).
-		@see		::NTV2DeviceHasBiDirectionalSDI, \ref devicesignalinputsoutputs
+		@see		::NTV2DeviceHasBiDirectionalSDI, \ref vidop-signalio
 	**/
 	AJA_VIRTUAL bool		GetTransmitSDIs (NTV2ChannelSet & outXmitSDIs);	//	New in SDK 17.0
 	///@}
@@ -5348,6 +5084,96 @@ public:
 
 	AJA_VIRTUAL bool		SetSDIOut12GEnable(const NTV2Channel inChannel, const bool inEnable);
 	AJA_VIRTUAL bool		GetSDIOut12GEnable(const NTV2Channel inChannel, bool & outIsEnabled);
+
+	/**
+		@brief		Sets the device's ::NTV2AudioSystem that will provide audio for the given SDI output's audio embedder.
+					For 3G-capable SDI outputs, this affects Data Stream 1 (or Link A).
+		@param[in]	inSDIOutputConnector	Specifies the SDI output connector of interest as an ::NTV2Channel (a zero-based index number).
+		@param[in]	inAudioSystem			Specifies the Audio System to be used (e.g., ::NTV2_AUDIOSYSTEM_1).
+		@return		True if successful; otherwise false.
+		@note		Use the ::NTV2DeviceGetNumAudioSystems function to determine how many independent Audio Systems are available on the device.
+		@note		Use the ::NTV2DeviceGetNumVideoOutputs function to determine the number of SDI output jacks the device has.
+		@note		The \ref corvid88 has a firmware limitation where audio systems 5/6/7/8 cannot playback embedded audio on SDIs 1/2/3/4,
+					nor can audio systems 1/2/3/4 playback embedded audio on SDIs 5/6/7/8.
+		@see		CNTV2Card::GetSDIOutputAudioSystem, CNTV2Card::SetSDIOutputDS2AudioSystem, CNTV2Card::GetSDIOutputDS2AudioSystem, \ref audop-playout
+	**/
+	AJA_VIRTUAL bool		SetSDIOutputAudioSystem (const NTV2Channel inSDIOutputConnector, const NTV2AudioSystem inAudioSystem);
+
+	/**
+		@brief		Sets the device's ::NTV2AudioSystem that will provide audio for the given SDI outputs' audio embedders.
+					For 3G-capable SDI outputs, this affects Data Stream 1 (or Link A).
+		@param[in]	inSDIOutputs	Specifies the SDI output connectors of interest as an ::NTV2ChannelSet (a set of zero-based index numbers).
+		@param[in]	inAudioSystem	Specifies the Audio System to be used (e.g., ::NTV2_AUDIOSYSTEM_1).
+		@param[in]	inDS2			Optionally specifies if Data Stream 2 should be configured. Defaults to false (DS1).
+		@return		True if successful; otherwise false.
+		@note		Use the ::NTV2DeviceGetNumAudioSystems function to determine how many independent Audio Systems are available on the device.
+		@note		Use the ::NTV2DeviceGetNumVideoOutputs function to determine the number of SDI output jacks the device has.
+		@note		The \ref corvid88 has a firmware limitation where audio systems 5/6/7/8 cannot playback embedded audio on SDIs 1/2/3/4,
+					nor can audio systems 1/2/3/4 playback embedded audio on SDIs 5/6/7/8.
+		@see		CNTV2Card::GetSDIOutputAudioSystem, CNTV2Card::GetSDIOutputDS2AudioSystem, \ref audop-playout
+	**/
+	AJA_VIRTUAL bool		SetSDIOutputAudioSystem (const NTV2ChannelSet & inSDIOutputs, const NTV2AudioSystem inAudioSystem, const bool inDS2 = false);	//	New in SDK 16.2
+
+	/**
+		@brief		Answers with the device's ::NTV2AudioSystem that is currently providing audio for the given SDI output's audio embedder.
+					(For 3G-capable SDI outputs, this is for Data Stream 1, or Link A.)
+		@param[in]	inSDIOutputConnector	Specifies the SDI output connector of interest as an ::NTV2Channel (a zero-based index number).
+		@param[out] outAudioSystem			Receives the Audio System that's currently being used (e.g., ::NTV2_AUDIOSYSTEM_1).
+		@return		True if successful; otherwise false.
+		@note		Use the ::NTV2DeviceGetNumAudioSystems function to determine how many independent Audio Systems are available on the device.
+		@note		Use the ::NTV2DeviceGetNumVideoOutputs function to determine the number of SDI output jacks the device has.
+		@see		CNTV2Card::SetSDIOutputAudioSystem, CNTV2Card::GetSDIOutputDS2AudioSystem, CNTV2Card::SetSDIOutputDS2AudioSystem, \ref audop-playout
+	**/
+	AJA_VIRTUAL bool		GetSDIOutputAudioSystem (const NTV2Channel inSDIOutputConnector, NTV2AudioSystem & outAudioSystem);
+
+	/**
+		@brief		Sets the Audio System that will supply audio for the given SDI output's audio embedder for Data Stream 2
+					(Link B) for dual-link playout.
+		@param[in]	inSDIOutputConnector	Specifies the SDI output connector of interest as an ::NTV2Channel (a zero-based index number).
+		@param[in]	inAudioSystem			Specifies the Audio System that is to be used by the SDI output's embedder (e.g., ::NTV2_AUDIOSYSTEM_1).
+		@return		True if successful; otherwise false.
+		@note		Use the ::NTV2DeviceGetNumAudioSystems function to determine how many independent Audio Systems are available on the device.
+		@note		The \ref corvid88 has a firmware limitation where audio systems 5/6/7/8 cannot playback embedded audio on SDIs 1/2/3/4,
+					nor can audio systems 1/2/3/4 playback embedded audio on SDIs 5/6/7/8.
+		@see		CNTV2Card::GetSDIOutputAudioSystem, CNTV2Card::SetSDIOutputAudioSystem, CNTV2Card::GetSDIOutputDS2AudioSystem, \ref audop-playout
+	**/
+	AJA_VIRTUAL bool		SetSDIOutputDS2AudioSystem (const NTV2Channel inSDIOutputConnector, const NTV2AudioSystem inAudioSystem);
+
+	/**
+		@brief		Answers with the device's Audio System that is currently providing audio for the given SDI output's audio
+					embedder for Data Stream 2 (Link B) for dual-link output.
+		@param[in]	inSDIOutputConnector	Specifies the SDI output connector of interest as an ::NTV2Channel (a zero-based index number).
+		@param[out] outAudioSystem			Receives the Audio System that's currently being used (e.g., ::NTV2_AUDIOSYSTEM_1).
+		@return		True if successful; otherwise false.
+		@note		Use the ::NTV2DeviceGetNumAudioSystems function to determine how many independent Audio Systems are available on the device.
+		@note		The \ref corvid88 has a firmware limitation where audio systems 5/6/7/8 cannot playback embedded audio on SDIs 1/2/3/4,
+					nor can audio systems 1/2/3/4 playback embedded audio on SDIs 5/6/7/8.
+		@see		CNTV2Card::SetSDIOutputAudioSystem, CNTV2Card::GetSDIOutputAudioSystem, CNTV2Card::SetSDIOutputDS2AudioSystem, \ref audop-playout
+	**/
+	AJA_VIRTUAL bool		GetSDIOutputDS2AudioSystem (const NTV2Channel inSDIOutputConnector, NTV2AudioSystem & outAudioSystem);
+
+	/**
+		@brief		Answers with the current state of the audio output embedder for the given SDI output connector
+					(specified as a channel number). When the embedder is disabled, the device will not embed any SMPTE 299M (HD)
+					or SMPTE 272M (SD) packets in the HANC in the SDI output stream.
+		@param[in]	inSDIOutput		Specifies the SDI output of interest.
+		@param[out] outIsEnabled	Receives 'true' if the SDI output's audio embedder is enabled;  otherwise 'false' if disabled.
+		@return		True if successful;	 otherwise false.
+		@see		CNTV2Card::SetSDIOutputAudioEnabled, \ref audop-playout
+	**/
+	AJA_VIRTUAL bool		GetSDIOutputAudioEnabled (const NTV2Channel inSDIOutput, bool & outIsEnabled);	//	New in SDK 17.5
+
+	/**
+		@brief		Enables or disables the audio output embedder for the given SDI output connector (specified as a channel number).
+					When the embedder is disabled, the device will not embed any SMPTE 299M (HD) or SMPTE 272M (SD) packets in the
+					HANC in the SDI output stream.
+		@param[in]	inSDIOutput	Specifies the SDI output of interest.
+		@param[in]	inEnable	Specify 'true' to enable the SDI output's audio embedder (normal operation).
+								Specify 'false' to disable the embedder.
+		@return		True if successful;	 otherwise false.
+		@see		CNTV2Card::GetSDIOutputAudioEnabled, \ref audop-playout
+	**/
+	AJA_VIRTUAL bool		SetSDIOutputAudioEnabled (const NTV2Channel inSDIOutput, const bool & inEnable);	//	New in SDK 17.5
 
 
 	/**
@@ -5626,7 +5452,7 @@ public:
 		@deprecated	Uniformat mode is deprecated starting in SDK 17.0.
 					Passing false for inEnable will cause this function to return false (fail).
 					Eventually this function will be removed from the class.
-		@see		::NTV2DeviceCanDoMultiFormat, CNTV2Card::GetMultiFormatMode, \ref deviceclockingandsync
+		@see		::NTV2DeviceCanDoMultiFormat, CNTV2Card::GetMultiFormatMode, \ref vidop-clocking
 	**/
 	AJA_VIRTUAL bool	   SetMultiFormatMode (const bool inEnable);
 
@@ -5639,7 +5465,7 @@ public:
 									or false if it's in uni-format mode.
 		@deprecated	Uniformat mode is deprecated starting in SDK 17.0.
 					Eventually this function will be removed from the class.
-		@see		::NTV2DeviceCanDoMultiFormat, CNTV2Card::SetMultiFormatMode, \ref deviceclockingandsync
+		@see		::NTV2DeviceCanDoMultiFormat, CNTV2Card::SetMultiFormatMode, \ref vidop-clocking
 	**/
 	AJA_VIRTUAL bool		GetMultiFormatMode (bool & outIsEnabled);
 
@@ -5707,14 +5533,15 @@ public:
 	///@{
 
 	/**
-		@brief		Sets the capacity of the ANC buffers in device frame memory.
+		@brief		Sets the capacity of the SDI ANC or HDMI AUX buffers in device frame memory.
 					(Call ::NTV2DeviceCanDoCustomAnc to determine if the device supports custom Anc inserter firmware.)
 		@return		True if successful; otherwise false.
 		@param[in]	inF1Size		Specifies the capacity of the Field 1 anc buffer, in bytes.
 		@param[in]	inF2Size		Specifies the capacity of the Field 2 anc buffer, in bytes.
 		@note		This function should be used before configuring the anc extractors/inserters.
-		@note		Size changes apply to all anc extractors/inserters.
-		@warning	Setting these values too large will result in anc data occupying the bottom of the video raster.
+		@note		Size changes apply to all SDI anc and HDMI aux extractors/inserters.
+		@warning	Setting these values too large will result in SDI anc or HDMI aux data occupying the
+					bottom of the video raster.
 		@see		CNTV2Card::GetAncRegionOffsetAndSize, \ref anccapture-dataspace
 	**/
 	AJA_VIRTUAL bool	AncSetFrameBufferSize (const ULWord inF1Size, const ULWord inF2Size);	//	New in SDK 16.0
@@ -5836,7 +5663,7 @@ public:
 		@brief		Initializes the given SDI input's Anc extractor for custom Anc packet detection and de-embedding.
 					(Call ::NTV2DeviceCanDoCustomAnc to determine if the device supports custom Anc extractor firmware.)
 		@return		True if successful; otherwise false.
-		@param[in]	inSDIInput		Specifies the SDI input of interest (e.g., 0=SDIOut1, 1=SDIOut2, etc.).
+		@param[in]	inSDIInput		Specifies the SDI input of interest (e.g., 0=SDIIn1, 1=SDIIn2, etc.).
 		@param[in]	inChannel		Optionally specifies the ::NTV2Channel (FrameStore) that's fed from the SDI input,
 									if different from the SDI input. The default is to use the same ::NTV2Channel
 									that corresponds to the given SDI input (e.g., ::NTV2_CHANNEL1 == 0 == SDIIn1).
@@ -5893,7 +5720,7 @@ public:
 					(Call ::NTV2DeviceCanDoCustomAnc to determine if the device supports custom Anc inserter firmware.)
 		@return		True if successful; otherwise false.
 		@param[in]	inSDIInput		Specifies the SDI input of interest (e.g., 0=SDIIn1, 1=SDIIn2, etc.).
-		@param[in]	inFrameNumber	Tells the Anc inserter where to write the received Anc data, specified as a
+		@param[in]	inFrameNumber	Tells the Anc extractor where to write the received Anc data, specified as a
 									frame number.
 		@param[in]	inChannel		Optionally specifies the ::NTV2Channel (FrameStore) that's driving the SDI input,
 									if different from the SDI input. The default is to use the same ::NTV2Channel
@@ -5913,7 +5740,7 @@ public:
 					(Call ::NTV2DeviceCanDoCustomAnc to determine if the device supports custom Anc inserter firmware.)
 		@return		True if successful; otherwise false.
 		@param[in]	inSDIInput		Specifies the SDI input of interest (e.g., 0=SDIIn1, 1=SDIIn2, etc.).
-		@param[in]	inFrameNumber	Tells the Anc inserter where to write the received Anc data, specified as a
+		@param[in]	inFrameNumber	Tells the Anc extractor where to write the received Anc data, specified as a
 									frame number.
 		@param[in]	inChannel		Optionally specifies the ::NTV2Channel (FrameStore) that's driving the SDI input,
 									if different from the SDI input. The default is to use the same ::NTV2Channel
@@ -6000,6 +5827,15 @@ public:
 	AJA_VIRTUAL bool	AncExtractGetBufferOverrun (const UWord inSDIInput, bool & outIsOverrun, const UWord inField = 0);	//	New in SDK 15.0
 
 	/**
+		@brief		Answers whether or not the given SDI input's Anc extractor was configured with a progressive video format.
+					(Call ::NTV2DeviceCanDoCustomAnc to determine if the device supports Anc extractor firmware.)
+		@return		True if successful; otherwise false.
+		@param[in]	inSDIInput			Specifies the SDI input of interest (e.g., 0=SDIIn1, 1=SDIIn2, etc.).
+		@param[out] outIsProgressive	Receives true if the extractor was configured with a progressive format. Otherwise false.
+	**/
+	AJA_VIRTUAL bool 	AncExtractIsProgressive (const UWord inSDIInput, bool & outIsProgressive); // New in SDK 17.1
+
+	/**
 		@return		The maximum number of distinct DIDs that the device Anc extractor filter can accommodate.
 		@see		CNTV2Card::AncExtractSetFilterDIDs, CNTV2Card::AncExtractGetDefaultDIDs, \ref anccapture-filter
 	**/
@@ -6014,6 +5850,310 @@ public:
 	**/
 	static NTV2DIDSet	AncExtractGetDefaultDIDs (const bool inHDAudio = true);	//	New in SDK 13.0
 	///@}
+
+	/**
+		@name	Auxillary Data
+	**/
+	///@{
+	/**
+		@brief		Sets the capacity of the HDMI AUX buffers in device frame memory.
+		@note		As of SDK & driver 17.1, Aux buffers use the same virtual registers that Anc uses: 
+					kVRegAncField1Offset & kVRegAncField2Offset. So for now, simply redirect to AncSetFrameBufferSize.
+		@return		True if successful; otherwise false.
+		@param[in]	inF1Size		Specifies the capacity of the Field 1 aux buffer, in bytes.
+		@param[in]	inF2Size		Specifies the capacity of the Field 2 aux buffer, in bytes.
+		@see		CNTV2Card::GetAuxRegionOffsetAndSize, \ref auxcapture-dataspace
+	**/
+	AJA_VIRTUAL bool	AuxSetFrameBufferSize (const ULWord inF1Size, const ULWord inF2Size)	//	New in SDK 17.1
+											{return IsSupported(kDeviceCanDoHDMIAuxCapture)  &&  AncSetFrameBufferSize(inF1Size,inF2Size);}
+
+
+	/**
+		@brief		Initializes the given HDMI output's Aux inserter for custom Aux packet insertion.
+		@return		True if successful; otherwise false.
+		@param[in]	inHDMIOutput		Specifies the HDMI output of interest (e.g., 0=HDMIOut1, 1=HDMIOut2, etc.).
+		@param[in]	inChannel		Optionally specifies the ::NTV2Channel (FrameStore) that's driving the HDMI output,
+									if different from the HDMI output. The default is to use the same ::NTV2Channel
+									that corresponds to the given HDMI output (e.g., ::NTV2_CHANNEL1 == 0 == HDMIOut1).
+		@param[in]	inStandard		Optionally overrides the ::NTV2Standard used to initialize the Aux inserter.
+									Defaults to using the ::NTV2Standard of the ::NTV2Channel being used.
+		@note		This function is provided for playback methods that don't use \ref aboutautocirculate.
+					\ref aboutautocirculate based applications should not call this function.
+	**/
+	AJA_VIRTUAL bool	AuxInsertInit (const UWord inHDMIOutput, const NTV2Channel inChannel = NTV2_CHANNEL_INVALID,
+										const NTV2Standard inStandard = NTV2_STANDARD_INVALID);	//	New in SDK 17.1
+
+	/**
+		@brief		Enables or disables individual Aux insertion components for the given HDMI output.
+		@return		True if successful; otherwise false.
+		@param[in]	inHDMIOutput		Specifies the HDMI output of interest (e.g., 0=HDMIOut1, 1=HDMIOut2, etc.).
+		@param[in]	inVauxY			Specify true to enable Vaux Y component insertion;	otherwise false to disable it.
+		@param[in]	inVauxC			Specify true to enable Vaux C component insertion;	otherwise false to disable it.
+		@param[in]	inHauxY			Specify true to enable Haux Y component insertion;	otherwise false to disable it.
+		@param[in]	inHauxC			Specify true to enable Haux C component insertion;	otherwise false to disable it.
+		@note		This function is provided for playback methods that don't use \ref aboutautocirculate.
+					\ref aboutautocirculate based applications should not call this function.
+	**/
+	AJA_VIRTUAL bool	AuxInsertSetComponents (const UWord inHDMIOutput,
+												const bool inVauxY, const bool inVauxC,
+												const bool inHauxY, const bool inHauxC);	//	New in SDK 17.1
+
+	/**
+		@brief		Enables or disables the given HDMI output's Aux inserter frame buffer reads.
+		@return		True if successful; otherwise false.
+		@param[in]	inHDMIOutput		Specifies the HDMI output of interest (e.g., 0=HDMIOut1, 1=HDMIOut2, etc.).
+		@param[in]	inIsEnabled		Specify true to enable the Aux inserter;  otherwise false to disable it.
+		@note		This function is provided for playback methods that don't use \ref aboutautocirculate.
+					\ref aboutautocirculate based applications should not call this function.
+	**/
+	AJA_VIRTUAL bool	AuxInsertSetEnable (const UWord inHDMIOutput, const bool inIsEnabled);	//	New in SDK 17.1
+
+	/**
+		@brief		Answers with the run state of the given Aux inserter -- i.e. if its "memory reader" is enabled or not.
+		@return		True if successful; otherwise false.
+		@param[in]	inHDMIOutput		Specifies the HDMI output of interest as a zero-based index value (e.g., 0 == HDMIOut1).
+		@param[out] outIsEnabled	Receives 'true' if the Aux inserter is enabled (running);  otherwise false.
+	**/
+	AJA_VIRTUAL bool	AuxInsertIsEnabled (const UWord inHDMIOutput, bool & outIsEnabled);	//	New in SDK 17.1
+
+	/**
+		@brief		Configures the Aux inserter for the next frame's F1 Aux data to embed/transmit.
+		@return		True if successful; otherwise false.
+		@param[in]	inHDMIOutput		Specifies the HDMI output of interest (e.g., 0=HDMIOut1, 1=HDMIOut2, etc.).
+		@param[in]	inFrameNumber	Tells the Aux inserter where to find the Aux data to transmit, specified as a
+									zero-based frame number.
+		@param[in]	inF1Size		Specifies the maximum number of F1 bytes to process in the Aux data buffer in the frame.
+		@param[in]	inChannel		Optionally specifies the ::NTV2Channel (FrameStore) that's driving the HDMI output,
+									if different from the HDMI output. The default is to use the same ::NTV2Channel
+									that corresponds to the given HDMI output (e.g., ::NTV2_CHANNEL1 == 0 == HDMIOut1).
+		@param[in]	inFrameSize		Optionally overrides the ::NTV2Framesize used to calculate the Aux buffer location
+									in device SDRAM. Defaults to using the ::NTV2Framesize of the ::NTV2Channel being used.
+		@note		This function is provided for playback methods that don't use \ref aboutautocirculate.
+					\ref aboutautocirculate based applications should not call this function.
+	**/
+	AJA_VIRTUAL bool	AuxInsertSetReadParams (const UWord inHDMIOutput, const ULWord inFrameNumber, const ULWord inF1Size,
+												const NTV2Channel inChannel = NTV2_CHANNEL_INVALID,
+												const NTV2Framesize inFrameSize = NTV2_FRAMESIZE_INVALID);	//	New in SDK 17.1
+
+	/**
+		@brief		Configures the Aux inserter for the next frame's F2 Aux data to embed/transmit.
+		@return		True if successful; otherwise false.
+		@param[in]	inHDMIOutput		Specifies the HDMI output of interest (e.g., 0=HDMIOut1, 1=HDMIOut2, etc.).
+		@param[in]	inFrameNumber	Tells the Aux inserter where to find the Aux data to transmit, specified as a
+									zero-based frame number.
+		@param[in]	inF2Size		Specifies the maximum number of F2 bytes to process in the Aux data buffer in the frame.
+		@param[in]	inChannel		Optionally specifies the ::NTV2Channel (FrameStore) that's driving the HDMI output,
+									if different from the HDMI output. The default is to use the same ::NTV2Channel
+									that corresponds to the given HDMI output (e.g., ::NTV2_CHANNEL1 == 0 == HDMIOut1).
+		@param[in]	inFrameSize		Optionally overrides the ::NTV2Framesize used to calculate the Aux buffer location
+									in device SDRAM. Defaults to using the ::NTV2Framesize of the ::NTV2Channel being used.
+		@note		This function is provided for playback methods that don't use \ref aboutautocirculate.
+					\ref aboutautocirculate based applications should not call this function.
+	**/
+	AJA_VIRTUAL bool	AuxInsertSetField2ReadParams (const UWord inHDMIOutput, const ULWord inFrameNumber, const ULWord inF2Size,
+														const NTV2Channel inChannel = NTV2_CHANNEL_INVALID,
+														const NTV2Framesize inFrameSize = NTV2_FRAMESIZE_INVALID);	//	New in SDK 17.1
+
+	/**
+		@brief		Configures the Aux inserter IP specific params.
+		@return		True if successful; otherwise false.
+		@param[in]	inHDMIOutput		Specifies the HDMI output of interest (e.g., 0=HDMIOut1, 1=HDMIOut2, etc.).
+		@param[in]	auxChannel		Tells the IP packetizer which Aux inserter to use (4-7).
+		@param[in]	payloadID		Tells the IP packetizer what the RTP Payload Id is.
+		@param[in]	ssrc			Tells the IP packetizer what the RTP SSRC is.
+	**/
+	AJA_VIRTUAL bool	AuxInsertSetIPParams (const UWord inHDMIOutput, const UWord auxChannel, const ULWord payloadID, const ULWord ssrc);	//	New in SDK 17.1
+
+	/**
+		@brief		Answers where, in device SDRAM, the given HDMI connector's Aux inserter is currently reading Aux data for playout.
+		@return		True if successful; otherwise false.
+		@param[in]	inHDMIOutput		Specifies the HDMI output of interest (e.g., 0=HDMIOut1, 1=HDMIOut2, etc.).
+		@param[out]	outF1StartAddr	Receives the Aux inserter's current F1 starting address.
+		@param[out]	outF2StartAddr	Receives the Aux inserter's current F2 starting address.
+	**/
+	AJA_VIRTUAL bool	AuxInsertGetReadInfo (const UWord inHDMIOutput, uint64_t & outF1StartAddr, uint64_t & outF2StartAddr);	//	New in SDK 17.1
+
+
+	/**
+		@brief		Initializes the given HDMI input's Aux extractor for custom Aux packet detection and de-embedding.
+		@return		True if successful; otherwise false.
+		@param[in]	inHDMIInput		Specifies the HDMI input of interest (e.g., 0=HDMIIn1, 1=HDMIIn2, etc.).
+		@param[in]	inChannel		Optionally specifies the ::NTV2Channel (FrameStore) that's fed from the HDMI input,
+									if different from the HDMI input. The default is to use the same ::NTV2Channel
+									that corresponds to the given HDMI input (e.g., ::NTV2_CHANNEL1 == 0 == HDMIIn1).
+		@param[in]	inStandard		Optionally overrides the ::NTV2Standard used to initialize the Aux extractor.
+									Defaults to using the ::NTV2Standard of the ::NTV2Channel being used.
+		@note		This function is provided for capture methods that don't use \ref aboutautocirculate.
+					\ref aboutautocirculate based applications should not call this function.
+		@see		CNTV2Card::AuxExtractSetEnable, CNTV2Card::AuxExtractSetWriteParams,
+					CNTV2Card::AuxExtractSetPacketFilters, \ref auxcapture
+	**/
+	AJA_VIRTUAL bool	AuxExtractInit (const UWord inHDMIInput, const NTV2Channel inChannel = NTV2_CHANNEL_INVALID,
+										const NTV2Standard inStandard = NTV2_STANDARD_INVALID);	//	New in SDK 17.1
+	/**
+		@brief		Enables or disables the given HDMI input's Aux extractor.
+		@return		True if successful; otherwise false.
+		@param[in]	inHDMIInput		Specifies the HDMI input of interest (e.g., 0=HDMIIn1, 1=HDMIIn2, etc.).
+		@param[in]	inIsEnabled		Specify true to enable the Aux extractor;  otherwise false to disable it.
+		@note		This function is provided for capture methods that don't use \ref aboutautocirculate.
+					\ref aboutautocirculate based applications should not call this function.
+		@see		CNTV2Card::AuxExtractIsEnabled, \ref auxcapture
+	**/
+	AJA_VIRTUAL bool	AuxExtractSetEnable (const UWord inHDMIInput, const bool inIsEnabled);	//	New in SDK 17.1
+
+	/**
+		@brief		Answers whether the given HDMI input's Aux extractor is enabled/active or not.
+		@return		True if successful; otherwise false.
+		@param[in]	inHDMIInput		Specifies the HDMI input of interest as a zero-based index value (e.g., 0 == HDMIIn1).
+		@param[out] outIsEnabled	Receives 'true' if the Aux extractor is enabled (running);	otherwise false.
+		@see		CNTV2Card::AuxExtractSetEnable, \ref auxcapture
+	**/
+	AJA_VIRTUAL bool	AuxExtractIsEnabled (const UWord inHDMIInput, bool & outIsEnabled);	//	New in SDK 17.1
+
+	/**
+		@brief		Configures the given HDMI input's Aux extractor to receive the next frame's F1 Aux data.
+		@return		True if successful; otherwise false.
+		@param[in]	inHDMIInput		Specifies the HDMI input of interest (e.g., 0=HDMIIn1, 1=HDMIIn2, etc.).
+		@param[in]	inFrameNumber	Tells the Aux extractor where to write the received Aux data, specified as a
+									frame number.
+		@param[in]	inChannel		Optionally specifies the ::NTV2Channel (FrameStore) that's driving the HDMI input,
+									if different from the HDMI input. The default is to use the same ::NTV2Channel
+									that corresponds to the HDMI input (e.g., ::NTV2_CHANNEL1 == 0 == HDMIIn1).
+		@param[in]	inFrameSize		Optionally overrides the ::NTV2Framesize used to calculate the Aux buffer location
+									in device SDRAM. Defaults to using the ::NTV2Framesize of the ::NTV2Channel being used.
+		@note		This function is provided for capture methods that don't use \ref aboutautocirculate.
+					\ref aboutautocirculate based applications should not call this function.
+		@see		CNTV2Card::AuxExtractSetField2WriteParams, \ref auxcapture
+	**/
+	AJA_VIRTUAL bool	AuxExtractSetWriteParams (const UWord inHDMIInput, const ULWord inFrameNumber,
+													const NTV2Channel inChannel = NTV2_CHANNEL_INVALID,
+													const NTV2Framesize inFrameSize = NTV2_FRAMESIZE_INVALID);	//	New in SDK 17.1
+
+	/**
+		@brief		Configures the given HDMI input's Aux extractor to receive the next frame's F2 Aux data.
+		@return		True if successful; otherwise false.
+		@param[in]	inHDMIInput		Specifies the HDMI input of interest as a zero-based index number (e.g., 0 = HDMIIn1).
+		@param[in]	inFrameNumber	Tells the Aux extractor where to write the received Aux data, specified as a
+									frame number.
+		@param[in]	inChannel		Optionally specifies the ::NTV2Channel (FrameStore) that's driving the HDMI input,
+									if different from the HDMI input. The default is to use the same ::NTV2Channel
+									that corresponds to the HDMI input (e.g., ::NTV2_CHANNEL1 == 0 == HDMIIn1).
+		@param[in]	inFrameSize		Optionally overrides the ::NTV2Framesize used to calculate the Aux buffer location
+									in device SDRAM. Defaults to using the ::NTV2Framesize of the ::NTV2Channel being used.
+		@note		This function is provided for capture methods that don't use \ref aboutautocirculate.
+					\ref aboutautocirculate based applications should not call this function.
+		@see		CNTV2Card::AuxExtractSetWriteParams, \ref auxcapture
+	**/
+	AJA_VIRTUAL bool	AuxExtractSetField2WriteParams (const UWord inHDMIInput, const ULWord inFrameNumber,
+														const NTV2Channel inChannel = NTV2_CHANNEL_INVALID,
+														const NTV2Framesize inFrameSize = NTV2_FRAMESIZE_INVALID);	//	New in SDK 17.1
+
+	/**
+		@brief		Answers with the given HDMI input's current Aux extractor info.
+		@return		True if successful; otherwise false.
+		@param[in]	inHDMIInput		Specifies the HDMI input of interest (e.g., 0=HDMIIn1, 1=HDMIIn2, etc.).
+		@param[out]	outF1StartAddr	Receives the device SDRAM offset where the extractor starts writing F1 aux data.
+		@param[out]	outF1EndAddr	Receives the device SDRAM offset where the extractor will stop writing F1 aux data.
+		@param[out]	outF2StartAddr	Receives the device SDRAM offset where the extractor starts writing F2 aux data.
+		@param[out]	outF2EndAddr	Receives the device SDRAM offset where the extractor will stop writing F2 aux data.
+		@see		\ref auxcapture
+	**/
+	AJA_VIRTUAL bool	AuxExtractGetWriteInfo	(const UWord inHDMIInput,
+												uint64_t & outF1StartAddr, uint64_t & outF1EndAddr,
+												uint64_t & outF2StartAddr, uint64_t & outF2EndAddr);	//	New in SDK 17.1
+
+	/**
+		@brief		Answers with the number of bytes of field 1 ANC extracted.
+		@return		True if successful; otherwise false.
+		@param[in]	inHDMIInput		Specifies the HDMI input of interest (e.g., 0=HDMIIn1, 1=HDMIIn2, etc.).
+		@param[out] outF1Size		Receives the number of bytes of field 1 HDMI AUX data extracted
+		@see		CNTV2Card::AuxExtractGetField2Size, \ref auxcapture
+	**/
+	AJA_VIRTUAL bool	AuxExtractGetField1Size (const UWord inHDMIInput, ULWord & outF1Size);	//	New in SDK 17.1
+
+	/**
+		@brief		Answers with the number of bytes of field 2 HDMI AUX data extracted.
+		@return		True if successful; otherwise false.
+		@param[in]	inHDMIInput		Specifies the HDMI input of interest (e.g., 0=HDMIIn1, 1=HDMIIn2, etc.).
+		@param[out] outF2Size		Receives the number of bytes of field 2 HDMI AUX data extracted
+		@see		CNTV2Card::AuxExtractGetField1Size, \ref auxcapture
+	**/
+	AJA_VIRTUAL bool	AuxExtractGetField2Size (const UWord inHDMIInput, ULWord & outF2Size);	//	New in SDK 17.1
+
+	/**
+		@brief		Answers with the HDMI packet types currently being excluded (filtered) by the HDMI input's Aux extractor.
+		@return		True if successful; otherwise false.
+		@param[in]	inHDMIInput		Specifies the HDMI input of interest (e.g., 0=HDMIIn1, 1=HDMIIn2, etc.).
+		@param[out] outDIDs			Receives the ::NTV2DIDSet that contain the packet types that are currently being
+									filtered (excluded).
+		@see		CNTV2Card::AuxExtractSetPacketFilters, \ref auxcapture-filter
+	**/
+	AJA_VIRTUAL bool	AuxExtractGetPacketFilters (const UWord inHDMIInput, NTV2DIDSet & outDIDs);	//	New in SDK 17.1
+
+	/**
+		@brief		Replaces the HDMI packet types to be excluded (filtered) by the given HDMI input's Aux extractor.
+		@return		True if successful; otherwise false.
+		@param[in]	inHDMIInput		Specifies the HDMI input of interest (e.g., 0=HDMIIn1, 1=HDMIIn2, etc.).
+		@param[in]	inDIDs			Specifies the DIDs to be filtered (excluded). Specify an empty set to
+									disable all packet filtering.
+		@note		DIDs having the value 0 (zero) are ignored.
+		@see		CNTV2Card::AuxExtractGetPacketFilters, \ref auxcapture-filter
+	**/
+	AJA_VIRTUAL bool	AuxExtractSetPacketFilters (const UWord inHDMIInput, const NTV2DIDSet & inDIDs);	//	New in SDK 17.1
+
+	/**
+		@brief		Enables or disables HDMI AUX packet filtering for the given HDMI input.
+		@param[in]	inHDMIInput		Specifies the HDMI input of interest (e.g., 0=HDMIIn1, 1=HDMIIn2, etc.).
+		@param[in]	inEnable		Specify \c true to include only those HDMI AUX packets that match the filter values.
+									Specify \c false for the default behavior (no packet filtering).
+		@see		CNTV2Card::AuxExtractGetPacketFilters, CNTV2Card::AuxExtractSetPacketFilters, \ref auxcapture-filter
+	**/
+	AJA_VIRTUAL bool	AuxExtractSetFilterInclusionMode (const UWord inHDMIInput, const bool inEnable);	//	New in SDK 17.1
+
+	/**
+		@brief		Answers whether or not HDMI AUX packet filtering is enabled for the given HDMI input.
+		@param[in]	inHDMIInput		Specifies the HDMI input of interest (e.g., 0=HDMIIn1, 1=HDMIIn2, etc.).
+		@param[out]	outEnabled		Receives \c true if HDMI AUX packet filtering is enabled; otherwise receives
+									\c false.
+		@see		CNTV2Card::AuxExtractGetPacketFilters, CNTV2Card::AuxExtractSetFilterInclusionMode, \ref auxcapture-filter
+	**/
+	AJA_VIRTUAL bool	AuxExtractGetFilterInclusionMode (const UWord inHDMIInput, bool & outEnabled);	//	New in SDK 17.1
+
+	/**
+		@brief		Answers whether or not the given HDMI input's Aux extractor reached its buffer limits.
+		@return		True if successful; otherwise false.
+		@param[in]	inHDMIInput		Specifies the HDMI input of interest (e.g., 0=HDMIIn1, 1=HDMIIn2, etc.).
+		@param[out] outIsOverrun	Receives true if the extractor is reporting that it overran its buffer limits;
+									otherwise false if it didn't.
+		@param[in]	inField			Optionally specifies the field of interest. Specify 0 for the "total" buffer
+									overflow between the F1 and F2 buffers;	 specify 1 for Field 1;	 specify 2 for Field 2.
+									Defaults to zero (the "total"). (Added in SDK 16.1)
+		@note		The extractor will not actually write any Aux bytes past its "stop" address, but it will
+					report that it was about to via this "overrun" flag.
+	**/
+	AJA_VIRTUAL bool	AuxExtractGetBufferOverrun (const UWord inHDMIInput, bool & outIsOverrun, const UWord inField = 0);	//	New in SDK 17.1
+
+	/**
+		@brief		Answers whether or not the given HDMI input's Aux extractor was configured with a progressive video format.
+		@return		True if successful; otherwise false.
+		@param[in]	inHDMIInput		Specifies the HDMI input of interest (e.g., 0=HDMIIn1, 1=HDMIIn2, etc.).
+		@param[out] outIsProgressive Receives true if the extractor was configured with a progressive format. Otherwise false.
+	**/
+	AJA_VIRTUAL bool 	AuxExtractIsProgressive (const UWord inHDMIInput, bool & outIsProgressive); //	New in SDK 17.1
+
+	/**
+		@return		The maximum number of distinct packet filters that the device Aux extractor filter can accommodate.
+		@see		CNTV2Card::AuxExtractSetPacketFilters, CNTV2Card::AuxExtractGetDefaultPacketFilters, \ref auxcapture-filter
+	**/
+	static UWord		AuxExtractGetMaxNumPacketFilters (void);	//	New in SDK 17.1
+
+	/**
+		@return		The default packet filters that the device Aux extractor filter is started with.
+		@see		CNTV2Card::AuxExtractSetPacketFilters, CNTV2Card::AuxExtractGetMaxNumPacketFilters, \ref auxcapture-filter
+	**/
+	static NTV2DIDSet	AuxExtractGetDefaultPacketFilters (void);	//	New in SDK 17.1
+	///@}
+
 
 	/**
 		@name	TCP/IP
@@ -6045,13 +6185,18 @@ public:
 	///@}
 
 public:
-	AJA_VIRTUAL std::string		GetFPGAVersionString (const NTV2XilinxFPGA inFPGA = eFPGAVideoProc);
+	/**
+		@return		Convenience method for accessing my CNTV2DriverInterface.
+	**/
+	AJA_VIRTUAL inline CNTV2DriverInterface & driverInterface (void)	{return *this;}	//	New in SDK 17.1
 
+	AJA_VIRTUAL std::string		GetFPGAVersionString (const NTV2XilinxFPGA inFPGA = eFPGAVideoProc);
 	AJA_VIRTUAL Word			GetPCIFPGAVersion (void);		//	From CNTV2Status
 	AJA_VIRTUAL std::string		GetPCIFPGAVersionString (void);
 
 	/**
-		@brief		Returns the size and time/date stamp of the device's currently-installed firmware.
+		@brief		Returns the bitfile size and time/date stamp from the header of the bitfile that's currently
+					installed in device EEPROM.
 		@param[out] outNumBytes		Receives the size of the installed firmware image, in bytes.
 		@param[out] outDateStr		Receives a human-readable string containing the date the currently-installed firmware was built.
 									The string has the format "YYYY/MM/DD", where "YYYY" is the year, "MM" is the month ("00" thru "12"),
@@ -6060,7 +6205,11 @@ public:
 									(in local Pacific time). The string has the format "HH:MM:SS", where HH is "00" thru "23",
 									and both MM and SS are "00" thru "59".
 		@return		True if successful;	 otherwise false.
-		@note		This function has nothing to do with the firmware bitfiles that are currently installed on the local host's file system.
+		@note		It's possible that the date returned from this function is one calendar day past the date returned from
+					CNTV2Card::GetRunningFirmwareDate, which can happen when a firmware compile is started late on one day,
+					and finishes the following day.
+		@note		This function has nothing to do with firmware bitfiles that may be installed on the local host's file system.
+		@see		CNTV2Card::GetRunningFirmwareDate, CNTV2Card::GetRunningFirmwareTime
 	**/
 	AJA_VIRTUAL bool			GetInstalledBitfileInfo (ULWord & outNumBytes, std::string & outDateStr, std::string & outTimeStr);
 
@@ -6425,13 +6574,13 @@ public:
 	AJA_VIRTUAL bool Load1DLUTTable (const NTV2Channel inChannel);	//	New in SDK 16.0
 
 	//	MultiViewer/MultiRasterizer
-	AJA_VIRTUAL bool HasMultiRasterWidget (void);						//	New in SDK 16.1
-	AJA_VIRTUAL bool SetMultiRasterBypassEnable (const bool inEnable);	//	New in SDK 16.1
-	AJA_VIRTUAL bool GetMultiRasterBypassEnable (bool & outEnabled);	//	New in SDK 16.1
+	AJA_VIRTUAL inline bool HasMultiRasterWidget (void)	{return IsSupported(kDeviceCanDoHDMIMultiView);}	//	New in SDK 16.1
+	AJA_VIRTUAL bool SetMultiRasterBypassEnable (const bool inEnable);			//	New in SDK 16.1
+	AJA_VIRTUAL bool GetMultiRasterBypassEnable (bool & outEnabled);			//	New in SDK 16.1
 	AJA_VIRTUAL bool IsMultiRasterWidgetChannel (const NTV2Channel inChannel);	//	New in SDK 16.2
 	///@}
-	
-	AJA_VIRTUAL bool IsBreakoutBoardConnected (void);	//	New in SDK 17.0
+
+	AJA_VIRTUAL bool	IsBreakoutBoardConnected (void);	//	New in SDK 17.0
 
 #if !defined(NTV2_DEPRECATE_16_1)
 	AJA_VIRTUAL inline NTV2_DEPRECATED_f(bool SetAudioOutputMonitorSource (const NTV2AudioMonitorSelect inChannelPair, const NTV2Channel inAudioSystem = NTV2_CHANNEL1))	{return SetAudioOutputMonitorSource(inChannelPair, NTV2AudioSystem(inAudioSystem));}	///< @deprecated	Use the function that uses NTV2AudioChannelPair and NTV2AudioSystem params.
@@ -6443,8 +6592,9 @@ protected:
 	AJA_VIRTUAL ULWord			GetSerialNumberHigh (void);			//	From CNTV2Status
 	AJA_VIRTUAL inline bool		IS_CHANNEL_VALID (const NTV2Channel inChannel) const	{return !IS_CHANNEL_INVALID(inChannel);}	//	New in SDK 16.2
 	AJA_VIRTUAL bool			IS_CHANNEL_INVALID (const NTV2Channel inChannel) const;
-	AJA_VIRTUAL bool			IS_OUTPUT_SPIGOT_INVALID (const UWord inOutputSpigot) const;
-	AJA_VIRTUAL bool			IS_INPUT_SPIGOT_INVALID (const UWord inInputSpigot) const;
+	AJA_VIRTUAL bool			IS_OUTPUT_SPIGOT_INVALID (const UWord inOutputSpigot);
+	AJA_VIRTUAL bool			IS_INPUT_SPIGOT_INVALID (const UWord inInputSpigot);
+	AJA_VIRTUAL bool			IS_HDMI_INPUT_SPIGOT_INVALID (const UWord inInputHDMIPort);
 	AJA_VIRTUAL bool			SetWarmBootFirmwareReload(bool enable);
 
 	//	Seamless Anc Playout & Capture
@@ -6466,7 +6616,7 @@ private:
 													NTV2FrameBufferFormat format);
 	AJA_VIRTUAL bool	IsBufferSizeChangeRequired(NTV2Channel channel, NTV2FrameGeometry geometry,
 									NTV2FrameBufferFormat currentFormat, NTV2FrameBufferFormat newFormat);
-	AJA_VIRTUAL bool	GetFBSizeAndCountFromHW(ULWord* size, ULWord* count);
+	AJA_VIRTUAL bool	GetFBSizeAndCountFromHW(ULWord & outSize, ULWord & outCount);
 
 	AJA_VIRTUAL bool	IsMultiFormatActive (void); ///< @return	True if the device supports the multi format feature and it's enabled; otherwise false.
 	AJA_VIRTUAL bool	CopyVideoFormat(const NTV2Channel inSrc, const NTV2Channel inFirst, const NTV2Channel inLast);

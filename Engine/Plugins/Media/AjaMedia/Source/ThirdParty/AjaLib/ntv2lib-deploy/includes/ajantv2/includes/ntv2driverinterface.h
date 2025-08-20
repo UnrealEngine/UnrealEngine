@@ -45,10 +45,6 @@
 #endif
 
 
-#define	AsNTV2DriverInterfaceRef(_x_)	reinterpret_cast<CNTV2DriverInterface&>(_x_)
-#define	AsNTV2DriverInterfacePtr(_x_)	reinterpret_cast<CNTV2DriverInterface*>(_x_)
-
-
 typedef struct
 {
 	std::string		buildNumber;
@@ -77,7 +73,7 @@ class AJAExport CNTV2DriverInterface
 		static bool				GetShareMode (void);	///< @return	True if local devices will be opened in shared mode; otherwise false. (New in SDK 16.0)
 
 		/**
-			@brief		Specifies if the next Open call should try to open the device in shared mode or not.
+			@brief		Specifies if the next Open call should try to open the device in overlapped mode or not.
 			@note		On some platforms,  this function may have no effect.
 			@param[in]	inOverlapMode	Specify true for overlapped mode;  otherwise use false.
 		**/
@@ -99,7 +95,7 @@ class AJAExport CNTV2DriverInterface
 			@param[in]	inRHS	The rvalue to be assigned to the lvalue.
 			@return	A non-constant reference to the lvalue.
 		**/
-		AJA_VIRTUAL CNTV2DriverInterface & operator = (const CNTV2DriverInterface & inRHS);
+		CNTV2DriverInterface & operator = (const CNTV2DriverInterface & inRHS);
 
 		/**
 			@brief	My copy constructor.
@@ -129,6 +125,8 @@ class AJAExport CNTV2DriverInterface
 		AJA_VIRTUAL bool		IsMBSystemValid (void);	///< @return	True if microblaze system exists (is valid); otherwise false.
 		AJA_VIRTUAL bool		IsMBSystemReady (void);	///< @return	True if microblaze system is in ready state; otherwise false.
 		AJA_VIRTUAL inline bool	IsIPDevice (void)	{return ::NTV2DeviceCanDoIP(GetDeviceID());}	///< @return	True if I am an IP device; otherwise false.
+        AJA_VIRTUAL inline bool	Is25GIPDevice (void)	{return ::NTV2DeviceCanDo25GIP(GetDeviceID());}	///< @return	True if I am an IP device; otherwise false.
+        AJA_VIRTUAL bool        IsLPSystemReady (void);
 	///@}
 
 	/**
@@ -237,7 +235,7 @@ class AJAExport CNTV2DriverInterface
 		**/
 		AJA_VIRTUAL bool	ReadRegisters (NTV2RegisterReads & inOutValues);
 #endif	//	!defined(READREGMULTICHANGE)
-		AJA_VIRTUAL bool	RestoreHardwareProcampRegisters() = 0;
+		//AJA_VIRTUAL inline bool	RestoreHardwareProcampRegisters (void) {return false;}
 	///@}
 
 	/**
@@ -305,7 +303,7 @@ class AJAExport CNTV2DriverInterface
 										const ULWord			inNumSegments,
 										const ULWord			inHostPitchPerSeg,
 										const ULWord			inCardPitchPerSeg,
-										const bool				inSynchronous = true)	= 0;
+										const bool				inSynchronous = true);
 
 		AJA_VIRTUAL bool	DmaTransfer (const NTV2DMAEngine		inDMAEngine,
 										const NTV2Channel			inDMAChannel,
@@ -316,7 +314,7 @@ class AJAExport CNTV2DriverInterface
 										const ULWord				inNumSegments,
 										const ULWord				inSegmentHostPitch,
 										const ULWord				inSegmentCardPitch,
-										const PCHANNEL_P2P_STRUCT &	inP2PData)	= 0;
+										const PCHANNEL_P2P_STRUCT &	inP2PData);
 	///@}
 
 	/**
@@ -324,14 +322,14 @@ class AJAExport CNTV2DriverInterface
 	**/
 	///@{
 		AJA_VIRTUAL bool	ConfigureSubscription (const bool bSubscribe, const INTERRUPT_ENUMS inInterruptType, PULWord & outSubcriptionHdl);
-		AJA_VIRTUAL bool	ConfigureInterrupt (const bool bEnable,  const INTERRUPT_ENUMS eInterruptType) = 0;
+		AJA_VIRTUAL bool	ConfigureInterrupt (const bool bEnable,  const INTERRUPT_ENUMS eInterruptType);
 		/**
 			@brief	Answers with the number of interrupts of the given type processed by the driver.
 			@param[in]	eInterrupt	The interrupt type of interest.
 			@param[out]	outCount	Receives the count value.
 			@return	True if successful;  otherwise false.
 		**/
-		AJA_VIRTUAL bool	GetInterruptCount (const INTERRUPT_ENUMS eInterrupt,  ULWord & outCount) = 0;
+		AJA_VIRTUAL bool	GetInterruptCount (const INTERRUPT_ENUMS eInterrupt,  ULWord & outCount);
 
 		AJA_VIRTUAL bool	WaitForInterrupt (const INTERRUPT_ENUMS eInterrupt, const ULWord timeOutMs = 68);
 
@@ -341,7 +339,7 @@ class AJAExport CNTV2DriverInterface
 			@param[in]	inEventCode		Specifies the interrupt of interest.
 			@param[out]	outCount		Receives the number of interrupt events that I successfully waited for.
 			@return		True if successful;  otherwise false.
-			@see		CNTV2DriverInterface::SetInterruptEventCount, \ref fieldframeinterrupts
+			@see		CNTV2DriverInterface::SetInterruptEventCount, \ref vidop-fldfrmint
 		**/
 		AJA_VIRTUAL bool	GetInterruptEventCount (const INTERRUPT_ENUMS inEventCode, ULWord & outCount);
 
@@ -350,7 +348,7 @@ class AJAExport CNTV2DriverInterface
 			@param[in]	inEventCode		Specifies the interrupt type.
 			@param[in]	inCount			Specifies the new count value. Use zero to reset the tally.
 			@return		True if successful;  otherwise false.
-			@see		CNTV2DriverInterface::GetInterruptEventCount, \ref fieldframeinterrupts
+			@see		CNTV2DriverInterface::GetInterruptEventCount, \ref vidop-fldfrmint
 		**/
 		AJA_VIRTUAL bool	SetInterruptEventCount (const INTERRUPT_ENUMS inEventCode, const ULWord inCount);
 	///@}
@@ -381,7 +379,7 @@ class AJAExport CNTV2DriverInterface
 		**/
 		AJA_VIRTUAL inline bool	HevcSendMessage (HevcMessageHeader * pMessage)		{(void) pMessage; return false;}
 
-		AJA_VIRTUAL bool	ControlDriverDebugMessages (NTV2_DriverDebugMessageSet msgSet,  bool enable) = 0;
+		AJA_VIRTUAL bool	ControlDriverDebugMessages (NTV2_DriverDebugMessageSet msgSet,  bool enable);
 	///@}
 
 		AJA_VIRTUAL inline ULWord	GetNumFrameBuffers (void) const				{return _ulNumFrameBuffers;}
@@ -421,25 +419,30 @@ class AJAExport CNTV2DriverInterface
 		/**
 			@return		True if the requested device feature is supported.
 			@param[in]	inParamID	The NTV2BoolParamID of interest.
+			@see		vidop-features
 		**/
 		AJA_VIRTUAL bool		IsSupported (const NTV2BoolParamID inParamID)	//	New in SDK 17.0
 									{	ULWord value(0);
-										GetBoolParam (ULWord(inParamID), value);
+										if (IsOpen())
+											GetBoolParam (ULWord(inParamID), value);
 										return bool(value);
 									}
 		/**
 			@return		The requested quantity for the given device feature.
 			@param[in]	inParamID	The NTV2NumericParamID of interest.
+			@see		vidop-features
 		**/
 		AJA_VIRTUAL ULWord		GetNumSupported (const NTV2NumericParamID inParamID)	//	New in SDK 17.0
 									{	ULWord value(0);
-										GetNumericParam (ULWord(inParamID), value);
+										if (IsOpen())
+											GetNumericParam (ULWord(inParamID), value);
 										return value;
 									}
 
 		/**
 			@param[in]	inEnumsID	The NTV2EnumsID of interest.
 			@return		The supported items.
+			@see		vidop-features
 		**/
 		AJA_VIRTUAL ULWordSet	GetSupportedItems (const NTV2EnumsID inEnumsID);	//	New in SDK 17.0
 	///@}
@@ -451,11 +454,11 @@ class AJAExport CNTV2DriverInterface
 
 		// stream buffer operations
 		AJA_VIRTUAL bool	StreamBufferOps (const NTV2Channel inChannel,
-												NTV2_POINTER inBuffer,
+												NTV2Buffer& inBuffer,
 												ULWord64 bufferCookie,
 												ULWord flags,
 												NTV2StreamBuffer& status);
-    
+
 	/**
 		@name	Device Ownership
 	**/
@@ -571,10 +574,14 @@ class AJAExport CNTV2DriverInterface
 		/**
 			@return		String containing remote device description.
 		**/
-		AJA_VIRTUAL inline std::string	GetDescription (void) const	{return IsRemote() ? _pRPCAPI->Description() : "";}	//	New in SDK 17.0
-#if defined(NTV2_NUB_CLIENT_SUPPORT)  &&  !defined(NTV2_DEPRECATE_16_0)
-		AJA_VIRTUAL inline NTV2NubProtocolVersion	GetNubProtocolVersion (void) const	{return 0;}	///< @return	My nub protocol version.
+		AJA_VIRTUAL std::string			GetDescription (void) const;	//	New in SDK 17.0
+#if defined(NTV2_NUB_CLIENT_SUPPORT)  &&  !defined(NTV2_DEPRECATE_16_3)
+		AJA_VIRTUAL inline NTV2NubProtocolVersion GetNubProtocolVersion (void) const	{return 0;}	///< @return	My nub protocol version.
 #endif
+		/**
+			@return		Const reference to my connection parameters dictionary (currently valid only for remote/software devices).
+		**/
+		virtual NTV2Dictionary			ConnectParams (void) const;		//	New in SDK 17.1
 
 		//	DEPRECATED FUNCTIONS
 #if !defined(NTV2_DEPRECATE_16_0)
@@ -594,8 +601,8 @@ class AJAExport CNTV2DriverInterface
 	AJA_VIRTUAL inline NTV2_DEPRECATED_f(bool PrepareMemoryForDMA(ULWord * pHostBuffer, const ULWord inNumBytes))	{(void)pHostBuffer; (void)inNumBytes; return false;}	///< @deprecated	Obsolete starting in SDK 16.0.
 	AJA_VIRTUAL inline NTV2_SHOULD_BE_DEPRECATED(bool GetInterruptCount(const INTERRUPT_ENUMS eInt, ULWord *pCnt))	{return pCnt ? GetInterruptCount(eInt, *pCnt) : false;}	///< @deprecated	Use version of this function that accepts a non-const reference.
 	AJA_VIRTUAL NTV2_SHOULD_BE_DEPRECATED(bool ReadRegisterMulti(const ULWord numRegs, ULWord * pOutWhichRegFailed, NTV2RegInfo aRegs[]));	///< @deprecated	Use CNTV2DriverInterface::ReadRegisters instead.
-	AJA_VIRTUAL inline NTV2_SHOULD_BE_DEPRECATED(ULWord	GetPCISlotNumber(void) const)	{return _pciSlot;}			///< @deprecated	Obsolete starting in SDK 16.0.
-	AJA_VIRTUAL NTV2_SHOULD_BE_DEPRECATED(Word SleepMs(const LWord msec));	///< @deprecated	Obsolete starting in SDK 16.0. Use AJATime::Sleep instead.
+	AJA_VIRTUAL inline NTV2_DEPRECATED_f(ULWord	GetPCISlotNumber(void) const)	{return _pciSlot;}			///< @deprecated	Obsolete starting in SDK 16.0.
+	AJA_VIRTUAL NTV2_DEPRECATED_f(Word SleepMs(const LWord msec));	///< @deprecated	Obsolete starting in SDK 16.0. Use AJATime::Sleep instead.
 	AJA_VIRTUAL inline NTV2_SHOULD_BE_DEPRECATED(ULWord	GetAudioFrameBufferNumber(void) const)	{return GetNumFrameBuffers() - 1;}	///< @deprecated	Obsolete starting in SDK 16.0.
 #endif	//	!defined(NTV2_DEPRECATE_16_0)
 #if !defined(NTV2_DEPRECATE_16_3)
@@ -622,11 +629,11 @@ class AJAExport CNTV2DriverInterface
 	//	PROTECTED METHODS
 	protected:
 		/**
-			@brief		Peforms the housekeeping details of opening the specified local, remote or software device.
-			@param[in]	inURLSpec	Specifies the local, remote or software device to be opened.
+			@brief		Peforms the housekeeping details of opening the remote/virtual device using the given specParser.
+			@param[in]	inSpec	Specifies a valid NTV2DeviceSpecParser that has successfully parsed a remote device URL spec.
 			@result		True if successful; otherwise false.
 		**/
-		AJA_VIRTUAL bool	OpenRemote (const std::string & inURLSpec);
+		AJA_VIRTUAL bool	OpenRemote (const NTV2DeviceSpecParser & inSpec);
 		AJA_VIRTUAL bool	CloseRemote (void);	///< @brief	Releases host resources associated with the remote/special device connection.
 		AJA_VIRTUAL bool	OpenLocalPhysical (const UWord inDeviceIndex);	///< @brief	Opens the local/physical device connection.
 		AJA_VIRTUAL bool	CloseLocalPhysical (void);	///< @brief	Releases host resources associated with the local/physical device connection.
@@ -695,7 +702,9 @@ class AJAExport CNTV2DriverInterface
 #endif	//	!defined(NTV2_DEPRECATE_16_0)
 		ULWord				_ulNumFrameBuffers;
 		ULWord				_ulFrameBufferSize;
+#if !defined(NTV2_DEPRECATE_16_0)
 		ULWord				_pciSlot;					//	DEPRECATE!
+#endif	//	!defined(NTV2_DEPRECATE_16_0)
 
 };	//	CNTV2DriverInterface
 

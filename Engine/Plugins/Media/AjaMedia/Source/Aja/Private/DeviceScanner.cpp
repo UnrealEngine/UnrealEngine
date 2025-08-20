@@ -95,7 +95,7 @@ namespace AJA
 				OutDeviceInfo.bSupportPixelFormat10bitRGB = ::NTV2DeviceCanDoFrameBufferFormat(DeviceInfo.deviceID, Helpers::ConvertPixelFormatToFrameBufferFormat(EPixelFormat::PF_10BIT_RGB));
 				OutDeviceInfo.bSupportPixelFormat10bitYCBCR = ::NTV2DeviceCanDoFrameBufferFormat(DeviceInfo.deviceID, Helpers::ConvertPixelFormatToFrameBufferFormat(EPixelFormat::PF_10BIT_YCBCR));
 
-				if (OutDeviceInfo.NumSdiInput > 0 && !::NTV2DeviceCanDoProgrammableCSC(DeviceInfo.deviceID))
+				if (OutDeviceInfo.NumSdiInput > 0 && !DeviceInfo.programmableCSCSupport)
 				{
 					OutDeviceInfo.bSupportPixelFormat8bitARGB = false;
 					OutDeviceInfo.bSupportPixelFormat10bitRGB = false;

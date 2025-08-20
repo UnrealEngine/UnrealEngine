@@ -57,6 +57,7 @@ typedef enum
 	AJAAncDataType_HDR_SDR,
 	AJAAncDataType_HDR_HDR10,
 	AJAAncDataType_HDR_HLG,
+	AJAAncDataType_HDMI_Aux,			///< @brief	HDMI Auxiliary data
 	AJAAncDataType_Size
 } AJAAncDataType;
 
@@ -260,9 +261,9 @@ typedef struct AJAExport AJAAncDataLoc
 
 		inline bool		IsValid (void) const
 		{
-			return IS_VALID_AJAAncDataLink(link)
-					&& IS_VALID_AJAAncDataStream(stream)
-						&& IS_VALID_AJAAncDataChannel(channel)
+			return IS_VALID_AJAAncDataLink(mLink)
+					&& IS_VALID_AJAAncDataStream(mStream)
+						&& IS_VALID_AJAAncDataChannel(mChannel)
 							&& (IS_VALID_AJAAncDataSpace(GetDataSpace())
 									|| (GetDataSpace() == AJAAncDataSpace_Unknown));
 		}
@@ -288,23 +289,23 @@ typedef struct AJAExport AJAAncDataLoc
 		**/
 		inline AJAAncDataLoc &	Reset (void)
 		{
-			link		= AJAAncDataLink_Unknown;
-			stream		= AJAAncDataStream_Unknown;
-			channel		= AJAAncDataChannel_Unknown;
-			lineNum		= AJAAncDataLineNumber_Unknown;
-			horizOffset	= AJAAncDataHorizOffset_Unknown;
+			mLink			= AJAAncDataLink_Unknown;
+			mStream			= AJAAncDataStream_Unknown;
+			mChannel		= AJAAncDataChannel_Unknown;
+			mLineNum		= AJAAncDataLineNumber_Unknown;
+			mHorizOffset	= AJAAncDataHorizOffset_Unknown;
 			return *this;
 		}
 
-		inline AJAAncDataLink			GetDataLink (void) const				{return link;}		///< @return	My data link.
-		inline bool						IsDataLinkA (void) const				{return link == AJAAncDataLink_A;}
-		inline bool						IsDataLinkB (void) const				{return link == AJAAncDataLink_B;}
+		inline AJAAncDataLink			GetDataLink (void) const				{return mLink;}		///< @return	My data link.
+		inline bool						IsDataLinkA (void) const				{return mLink == AJAAncDataLink_A;}
+		inline bool						IsDataLinkB (void) const				{return mLink == AJAAncDataLink_B;}
 
-		inline AJAAncDataStream			GetDataStream (void) const				{return stream;}		///< @return	My data stream.
+		inline AJAAncDataStream			GetDataStream (void) const				{return mStream;}		///< @return	My data stream.
 
-		inline AJAAncDataChannel		GetDataChannel (void) const				{return channel;}		///< @return	My data channel.
-		inline bool						IsLumaChannel (void) const				{return channel == AJAAncDataChannel_Y;}
-		inline bool						IsChromaChannel (void) const			{return channel == AJAAncDataChannel_C;}
+		inline AJAAncDataChannel		GetDataChannel (void) const				{return mChannel;}		///< @return	My data channel.
+		inline bool						IsLumaChannel (void) const				{return mChannel == AJAAncDataChannel_Y;}
+		inline bool						IsChromaChannel (void) const			{return mChannel == AJAAncDataChannel_C;}
 
 		/**
 			@return	"VANC" if my horizontal offset is "Any VANC", or "HANC" if my H offset is "Any HANC";
@@ -314,16 +315,16 @@ typedef struct AJAExport AJAAncDataLoc
 		**/
 		inline AJAAncDataSpace	GetDataSpace (void) const
 		{
-			if (horizOffset == AJAAncDataHorizOffset_AnyVanc)
+			if (mHorizOffset == AJAAncDataHorizOffset_AnyVanc)
 				return AJAAncDataSpace_VANC;
-			if (horizOffset == AJAAncDataHorizOffset_AnyHanc)
+			if (mHorizOffset == AJAAncDataHorizOffset_AnyHanc)
 				return AJAAncDataSpace_HANC;
 			return AJAAncDataSpace_Unknown;
 		}
 		inline bool				IsVanc (void) const						{return GetDataSpace() == AJAAncDataSpace_VANC;}
 		inline bool				IsHanc (void) const						{return GetDataSpace() == AJAAncDataSpace_HANC;}
 
-		inline uint16_t			GetLineNumber (void) const				{return lineNum;}		///< @return	My SMPTE line number.
+		inline uint16_t			GetLineNumber (void) const				{return mLineNum;}		///< @return	My SMPTE line number.
 
 		/**
 			@return		The 12-bit horizontal offset of the packet.
@@ -335,7 +336,7 @@ typedef struct AJAExport AJAAncDataLoc
 						-	::AJAAncDataHorizOffset_AnyHanc -- i.e., any legal area of the raster line after EAV.
 						-	::AJAAncDataHorizOffset_AnyVanc -- i.e., any legal area of raster line after SAV, but before EAV.
 		**/
-		inline uint16_t			GetHorizontalOffset (void) const		{return horizOffset & 0x0FFF;}
+		inline uint16_t			GetHorizontalOffset (void) const		{return mHorizOffset & 0x0FFF;}
 
 		/**
 			@brief		Writes a human-readable rendition of me into the given output stream.
@@ -350,21 +351,21 @@ typedef struct AJAExport AJAAncDataLoc
 			@param[in]	inLink		Specifies the new data link value to use. Must be valid.
 			@return	A non-const reference to myself.
 		**/
-		inline AJAAncDataLoc &	SetDataLink (const AJAAncDataLink inLink)						{link = inLink;	return *this;}
+		inline AJAAncDataLoc &	SetDataLink (const AJAAncDataLink inLink)						{mLink = inLink;	return *this;}
 
 		/**
 			@brief	Sets my data link value to the given value (if valid).
 			@param[in]	inStream		Specifies the new data stream value to use. Must be valid.
 			@return	A non-const reference to myself.
 		**/
-		inline AJAAncDataLoc &	SetDataStream (const AJAAncDataStream inStream)					{stream = inStream;	return *this;}
+		inline AJAAncDataLoc &	SetDataStream (const AJAAncDataStream inStream)					{mStream = inStream;	return *this;}
 
 		/**
 			@brief	Sets my data video stream value to the given value (if valid).
 			@param[in]	inChannel	Specifies the new data channel value to use. Must be valid.
 			@return	A non-const reference to myself.
 		**/
-		inline AJAAncDataLoc &	SetDataChannel (const AJAAncDataChannel inChannel)				{channel = inChannel; return *this;}
+		inline AJAAncDataLoc &	SetDataChannel (const AJAAncDataChannel inChannel)				{mChannel = inChannel; return *this;}
 #if AJA_NTV2_SDK_VERSION_AT_LEAST(16,3)
 		inline AJAAncDataLoc &	SetDataVideoStream (const AJAAncDataChannel inChannel)			{return SetDataChannel(inChannel);}
 #endif
@@ -377,9 +378,9 @@ typedef struct AJAExport AJAAncDataLoc
 		inline AJAAncDataLoc &	SetDataSpace (const AJAAncDataSpace inSpace)
 		{
 			if (IS_VANC_AJAAncDataSpace(inSpace))
-				horizOffset = AJAAncDataHorizOffset_AnyVanc;
+				mHorizOffset = AJAAncDataHorizOffset_AnyVanc;
 			else if (IS_HANC_AJAAncDataSpace(inSpace))
-				horizOffset = AJAAncDataHorizOffset_AnyHanc;
+				mHorizOffset = AJAAncDataHorizOffset_AnyHanc;
 			return *this;
 		}
 
@@ -389,7 +390,7 @@ typedef struct AJAExport AJAAncDataLoc
 										Can also be AJAAncDataLineNumber_DontCare.
 			@return		A non-const reference to myself.
 		**/
-		inline AJAAncDataLoc &	SetLineNumber (const uint16_t inLineNum)							{lineNum = inLineNum; return *this;}
+		inline AJAAncDataLoc &	SetLineNumber (const uint16_t inLineNum)							{mLineNum = inLineNum; return *this;}
 
 
 		/**
@@ -407,19 +408,16 @@ typedef struct AJAExport AJAAncDataLoc
 		inline AJAAncDataLoc &	SetHorizontalOffset (uint16_t inHOffset)
 		{	inHOffset &= 0x0FFF;
 			if (inHOffset == AJAAncDataHorizOffset_AnyVanc)
-				horizOffset = inHOffset;	//	Force [any] VANC
+				mHorizOffset = inHOffset;	//	Force [any] VANC
 			else if (inHOffset == AJAAncDataHorizOffset_AnyHanc)
-				horizOffset = inHOffset;	//	Force [any] HANC
+				mHorizOffset = inHOffset;	//	Force [any] HANC
 			else if (inHOffset == AJAAncDataHorizOffset_Anywhere)
-				horizOffset = inHOffset;	//	Anywhere (unknown DataSpace)
+				mHorizOffset = inHOffset;	//	Anywhere (unknown DataSpace)
 			else
-				horizOffset = inHOffset;	//	Trust the caller;  don't mess with existing DataSpace
+				mHorizOffset = inHOffset;	//	Trust the caller;  don't mess with existing DataSpace
 			return *this;
 		}
 
-#if AJA_NTV2_SDK_VERSION_AT_LEAST(16,3)
-	private:	//	Ordinarily, this is a private API
-#endif	//	defined(_DEBUG)
 		/**
 			@return		A 64-bit unsigned ordinal value used for sorting/comparing.
 						In highest to lowest order of magnitude:
@@ -432,23 +430,21 @@ typedef struct AJAExport AJAAncDataLoc
 		**/
 		inline uint64_t			OrdinalValue (void) const
 		{	//	64-bit unsigned compare:					LLLLLLLLLLLLSSSHHHHHHHHHHHHCCCDDDDDDDKK
-			const uint64_t	hOffset	(horizOffset == AJAAncDataHorizOffset_AnyVanc || horizOffset == AJAAncDataHorizOffset_Anywhere ? 0 : horizOffset);
-			return ((uint64_t(lineNum) << 27)			//	LLLLLLLLLLLL
+			const uint64_t	hOffset	(mHorizOffset == AJAAncDataHorizOffset_AnyVanc || mHorizOffset == AJAAncDataHorizOffset_Anywhere ? 0 : mHorizOffset);
+			return ((uint64_t(mLineNum) << 27)			//	LLLLLLLLLLLL
 					| (uint64_t(GetDataSpace()) << 24)	//	            SSS
 					| (hOffset << 12)					//	               HHHHHHHHHHHH
-					| (uint64_t(channel) << 9)			//	                           CCC
-					| (uint64_t(stream) << 2)			//	                              DDDDDDD
-					| uint64_t(link));					//	                                     KK
+					| (uint64_t(mChannel) << 9)			//	                           CCC
+					| (uint64_t(mStream) << 2)			//	                              DDDDDDD
+					| uint64_t(mLink));					//	                                     KK
 		}
 
-#if AJA_NTV2_SDK_VERSION_AT_LEAST(15,2)
-	private:	//	First proposed to make my member data private in SDK 15.2
-#endif
-		AJAAncDataLink		link;			///< @brief	Which data link (A or B)?
-		AJAAncDataStream	stream;			///< @brief	Which data stream (DS1, DS2... etc.)?
-		AJAAncDataChannel	channel;		///< @brief	Which channel (Y or C)?
-		uint16_t			lineNum;		///< @brief	Which SMPTE line number?
-		uint16_t			horizOffset;	///< @brief	12-bit horizontal offset in raster line
+	private:	//	Made private in SDK 15.2
+		AJAAncDataLink		mLink;			///< @brief	Which data link (A or B)?
+		AJAAncDataStream	mStream;		///< @brief	Which data stream (DS1, DS2... etc.)?
+		AJAAncDataChannel	mChannel;		///< @brief	Which channel (Y or C)?
+		uint16_t			mLineNum;		///< @brief	Which SMPTE line number?
+		uint16_t			mHorizOffset;	///< @brief	12-bit horizontal offset in raster line
 
 } AJAAncDataLoc;
 
@@ -499,11 +495,12 @@ AJAExport const std::string &	AJAAncDataCodingToString (const AJAAncDataCoding i
 **/
 typedef enum
 {
-	AJAAncBufferFormat_Unknown,		///< @brief	Unknown or "don't care".
-	AJAAncBufferFormat_FBVANC,		///< @brief	Frame buffer VANC line.
-	AJAAncBufferFormat_SDI,			///< @brief	SDI ("GUMP").
-	AJAAncBufferFormat_RTP,			///< @brief	RTP/IP.
-	AJAAncBufferFormat_Invalid,		///< @brief	Invalid.
+	AJAAncBufferFormat_Unknown,		///< @brief	Unknown or "don't care"
+	AJAAncBufferFormat_FBVANC,		///< @brief	Frame buffer VANC lines
+	AJAAncBufferFormat_SDI,			///< @brief	SDI (AJA "GUMP")
+	AJAAncBufferFormat_RTP,			///< @brief	RTP/IP
+	AJAAncBufferFormat_HDMI,		///< @brief HDMI
+	AJAAncBufferFormat_Invalid,		///< @brief	Invalid
 	AJAAncBufferFormat_Size	= AJAAncBufferFormat_Invalid
 
 } AJAAncBufferFormat;
@@ -609,6 +606,10 @@ public:
 	virtual uint16_t						GetStreamInfo (void) const;																			///< @return	My 7-bit stream info (if relevant)
 	virtual inline const uint64_t &			UserData (void) const						{return m_userData;}					///< @return	My user data (if any).
 
+	virtual uint8_t							GetAuxType (void) const						{return m_auxType;}						///< @return	My 8-bit HDMI Aux Packet Type / Header Byte 0 (HB0).
+	virtual uint8_t							GetAuxHB1 (void) const						{return m_auxHB1;}						///< @return	My 8-bit HDMI Aux Header Byte 1 (HB1)
+	virtual uint8_t							GetAuxHB2 (void) const						{return m_auxHB2;}						///< @return	My 8-bit HDMI Aux Header Byte 2 (HB2)
+
 	/**
 		@return	True if I have valid DataLink/DataStream stream information (rather than unknown).
 	**/
@@ -619,7 +620,18 @@ public:
 	virtual inline bool						IsVanc (void) const							{return GetDataLocation().IsVanc ();}					///< @return	True if my location data space is VANC.
 	virtual inline bool						IsHanc (void) const							{return GetDataLocation().IsHanc ();}					///< @return	True if my location data space is HANC.
 	virtual inline bool						IsDigital (void) const						{return GetDataCoding() == AJAAncDataCoding_Digital;}	///< @return	True if my coding type is digital.
-	virtual inline bool						IsRaw (void) const							{return GetDataCoding() == AJAAncDataCoding_Raw;}		///< @return	True if my coding type is "raw" (i.e., from an digitized waveform).
+	virtual inline bool						IsRaw (void) const							{return GetDataCoding() == AJAAncDataCoding_Raw;}		///< @return	True if my coding type is "raw" (i.e., from a digitized waveform).
+	virtual inline bool						IsFBVANC (void) const						{return GetBufferFormat() == AJAAncBufferFormat_FBVANC;}	///< @return	True if my buffer format was VANC
+	virtual inline bool						IsSDI (void) const							{return GetBufferFormat() == AJAAncBufferFormat_SDI;}		///< @return	True if my buffer format is SDI
+	virtual inline bool						IsRTP (void) const							{return GetBufferFormat() == AJAAncBufferFormat_RTP;}		///< @return	True if my buffer format is RTP
+	virtual inline bool						IsHDMI (void) const							{return GetBufferFormat() == AJAAncBufferFormat_HDMI;}		///< @return	True if my buffer format is HDMI
+								
+	/**
+		@brief		Returns whether or not this is an HDMI Aux Info Frame Packet
+		@note		This abstract method is overridden if it is an HDMI Aux packet.
+		@return		Returns false unless there is a method override that determines otherwise.
+	**/
+	virtual bool 							isHDMIAuxInfoFrame(void) const				{return false;}
 
 	/**
 		@brief	Generates an 8-bit checksum from the DID + SID + DC + payload data.
@@ -643,7 +655,7 @@ public:
 	**/
 	virtual bool							ChecksumOK (void) const						{return m_checksum == Calculate8BitChecksum ();}
 
-	virtual AJAAncillaryData &				operator = (const AJAAncillaryData & inRHS);
+	AJAAncillaryData &						operator = (const AJAAncillaryData & inRHS);
 
 	/**
 		@param[in]	inRHS	The packet I am to be compared with.
@@ -902,6 +914,19 @@ public:
 																	uint32_t &				outPacketByteCount);
 	/**
 		@brief		Initializes me from "raw" ancillary data received from hardware (ingest) -- see \ref ancgumpformat.
+		@param[in]	pInData				Specifies the starting address of the "raw" packet data that was received from the AJA device.
+		@param[in]	inMaxBytes			Specifies the maximum number of bytes left in the source buffer.
+		@param[in]	inLocationInfo		Specifies the default location info.
+		@param[out]	outPacketByteCount	Receives the size (in bytes) of the parsed packet.
+		@return		AJA_STATUS_SUCCESS if successful.
+	**/
+	virtual AJAStatus						InitAuxWithReceivedData (	const uint8_t *			pInData,
+																	const size_t			inMaxBytes,
+																	//const AJAAncDataLoc &	inLocationInfo,
+																	uint32_t &				outPacketByteCount);
+
+	/**
+		@brief		Initializes me from "raw" ancillary data received from hardware (ingest) -- see \ref ancgumpformat.
 		@param[in]	inData				Specifies the "raw" packet data.
 		@param[in]	inLocationInfo		Specifies the default location info.
 		@return		AJA_STATUS_SUCCESS if successful.
@@ -993,7 +1018,7 @@ public:
 	**/
 	virtual std::string						CompareWithInfo (const AJAAncillaryData & inRHS, const bool inIgnoreLocation = true, const bool inIgnoreChecksum = true) const;
 
-	virtual inline std::string				IDAsString (void) const	{return DIDSIDToString (GetDID(), GetSID());}	///< @return	A string representing my DID/SID.
+	virtual std::string						IDAsString (void) const;	///< @return	A string that describes what kind of packet I am.
 
 	/**
 		@return		Converts me into a compact, human-readable string.
@@ -1001,7 +1026,6 @@ public:
 	**/
 	virtual std::string						AsString (const uint16_t inDumpMaxBytes = 0) const;
 	
-
 	/**
 		@return	A string containing a human-readable representation of the given DID/SDID values,
 				or empty for invalid or unknown values.
@@ -1009,6 +1033,22 @@ public:
 		@param[in]	inSDID	Specifies the Secondary Data ID value.
 	**/
 	static std::string						DIDSIDToString (const uint8_t inDID, const uint8_t inSDID);
+
+	/**
+		@return	A string containing a human-readable representation of a given HDMI Aux Packet Type value,
+				or empty for invalid or unknown values.
+		@param[in]	inAuxPktType	Specifies the packet type of interest.
+	**/
+	static std::string						AuxPacketTypeToString (const uint8_t inAuxPktType);
+
+	/**
+		@returns	true if the given HDMI Aux Packet Type value is valid;  otherwise false.
+		@param[in]	inAuxPktType	Specifies the packet type of interest.
+	**/
+	static bool								AuxPacketTypeIsValid (const uint8_t inAuxPktType);
+
+
+
 	///@}
 
 	/**
@@ -1043,22 +1083,48 @@ public:
 																		U16Packets &					outRawPackets,
 																		U16Packet &						outWordOffsets);
 	/**
-		@brief		Converts a single line of ::NTV2_FBF_8BIT_YCBCR data from the given source buffer into an ordered sequence of uint16_t
-					values that contain the resulting 10-bit even-parity data.
-		@param[in]	pInYUV8Line			A valid, non-NULL pointer to the start of the VANC line in an ::NTV2_FBF_8BIT_YCBCR video buffer.
-		@param[out]	outU16YUVLine		Receives the converted 10-bit-per-component values as an ordered sequence of uint16_t values,
-										which will include even parity and valid checksums.
+		@brief		Converts a single line of ::NTV2_FBF_8BIT_YCBCR data from the given source buffer into an ordered
+					sequence of uint16_t values that contain the resulting 10-bit even-parity data.
+		@param[in]	pInYUV8Line			A valid, non-NULL pointer to the start of the VANC line in an ::NTV2_FBF_8BIT_YCBCR
+										video buffer.
+		@param[out]	outU16YUVLine		Receives the converted 10-bit-per-component values as an ordered sequence of
+										uint16_t values, which will include even parity and valid checksums.
 		@param[in]	inNumPixels			Specifies the length of the line to be converted, in pixels.
 		@return		True if successful;  otherwise false.
-		@note		If SMPTE ancillary data is detected in the video, this routine "intelligently" stretches it by copying the 8-bits to
-					the LS 8-bits of the 10-bit output, recalculating parity and checksums as needed. (This emulates what NTV2 device
-					firmware does during playout of ::NTV2_FBF_8BIT_YCBCR frame buffers with ::NTV2_VANCDATA_8BITSHIFT_ENABLE.)
-		@note		NTV2 firmware is expected to start the first anc packet at the first pixel position in the VANC line, and place
-					subsequent packets, if any, in immediate succession, without any gaps. Therefore, a line that does not start with
-					the 0x00/0xFF/0xFF packet header is assumed to not contain any packets. This saves a substantial amount of CPU time.
+		@warning	Do not use this function for SD rasters!
+		@note		If SMPTE ancillary data is detected in the video, this routine "intelligently" stretches it by copying
+					the 8-bits to the LS 8-bits of the 10-bit output, recalculating parity and checksums as needed.
+					(This emulates what NTV2 device firmware does during playout of ::NTV2_FBF_8BIT_YCBCR frame buffers
+					with ::NTV2_VANCDATA_8BITSHIFT_ENABLE.)
+		@note		This function assumes any line that doesn't start with 0x00/0xFF/0xFF has no anc packets. This is done
+					not only to save CPU time, but also because NTV2 firmware anc embedders/inserters always start the
+					first anc packet at the first pixel position in the VANC line, and place subsequent packets, if any,
+					in immediate succession, without gaps.
 	**/
 	static bool								Unpack8BitYCbCrToU16sVANCLine (const void * pInYUV8Line,
 																			U16Packet & outU16YUVLine,
+																			const uint32_t inNumPixels);
+	/**
+		@brief		SD version of Unpack8BitYCbCrToU16sVANCLine.
+		@param[in]	pInYUV8Line			A valid, non-NULL pointer to the start of the VANC line in an ::NTV2_FBF_8BIT_YCBCR
+										video buffer.
+		@param[out]	outU16YUVLine		Receives the converted 10-bit-per-component values as an ordered sequence of
+										uint16_t values. Anc packets begin with a 0x000/0xFFF/0xFFF sequence. Packet
+										data includes even parity and valid checksums.
+		@param[in]	inNumPixels			Specifies the length of the line to be converted, in pixels.
+		@return		True if successful;  otherwise false.
+		@warning	Do not use this function for HD rasters!
+		@note		If SMPTE ancillary data is detected in the video, this routine "intelligently" stretches it by copying
+					the 8-bits to the LS 8-bits of the 10-bit output, recalculating parity and checksums as needed.
+					(This emulates what NTV2 device firmware does during playout of ::NTV2_FBF_8BIT_YCBCR frame buffers
+					with ::NTV2_VANCDATA_8BITSHIFT_ENABLE.)
+		@note		This function assumes any line that doesn't start with 0x00/0xFF/0xFF has no anc packets. This is done
+					not only to save CPU time, but also because NTV2 firmware anc embedders/inserters always start the
+					first anc packet at the first pixel position in the VANC line, and place subsequent packets, if any,
+					in immediate succession, without gaps.
+	**/
+	static bool								Unpack8BitYCbCrToU16sVANCLineSD (const void * pInYUV8Line,
+																			UWordSequence & outU16YUVLine,
 																			const uint32_t inNumPixels);
 
 	static void								GetInstanceCounts (uint32_t & outConstructed, uint32_t & outDestructed);
@@ -1094,10 +1160,14 @@ public:
 		AJAAncBufferFormat	m_bufferFmt;	///< @brief	My originating buffer format, if known
 		uint32_t			m_frameID;		///< @brief	ID of my originating frame, if known
 		uint64_t			m_userData;		///< @brief	User data (for client use)
+		//HDMI Aux specific types	
+		uint8_t				m_auxType;		///< @brief	HDMI Aux Header Byte 0 (Packet Type)
+		uint8_t				m_auxHB1;		///< @brief	HDMI Aux Header Byte 1 (Header Data)
+		uint8_t				m_auxHB2;		///< @brief	HDMI Aux Header Byte 2 (Header Data)
 
 };	//	AJAAncillaryData
 
-typedef AJAAncillaryData	AJAAncPacket, AJAAncData;
+typedef AJAAncillaryData	AJAAuxiliaryData, AJAAncPacket, AJAAuxPacket, AJAAncData, AJAAuxData;
 
 
 /**

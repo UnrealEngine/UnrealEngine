@@ -98,6 +98,11 @@ template <typename T> class AJAMovingAvg
 		inline bool				isEmpty (void) const			{AJAAutoLock tmp(&mLock);  return mValues.empty();}
 
 		/**
+		 *	@returns true if I've received at least enough samples to fill my deque.
+		 */
+		inline bool				isFilled (void) const			{AJAAutoLock tmp(&mLock);  return totalSamples() >= sampleCapacity();}
+
+		/**
 		 *	@returns my recent average.
 		 */
 		inline T				average (void) const
@@ -167,8 +172,8 @@ template <typename T> class AJAMovingAvg
 			if (isValid())
 			{
 				if (inDetailed)
-					oss << averageF() << " (avg) for last " << numStoredSamples() << " of " << totalSamples() << " samples, "
-						<< minimum() << " (min), " << maximum() << " (max)";
+					oss << averageF() << " (avg) for last " << numStoredSamples() << " of " << totalSamples() << " samples" << std::endl
+						<< recentMinimum() << " (min), " << recentMaximum() << " (max)";
 				else oss << averageF();
 			}
 			else oss << "n/a";
@@ -263,8 +268,8 @@ template <typename T> class AJAMovingAvg
 /**
  *	Streams the AJAMovingAvg into the given output stream.
  *
- *	@param		oss				The target output stream.
- *	@param[in]	inDetailed		Specifies the AJAMovingAvg of interest.
+ *	@param		oss			The target output stream.
+ *	@param[in]	inAvg		Specifies the AJAMovingAvg of interest.
  */
 template <typename T> inline std::ostream & operator << (std::ostream & oss,  const AJAMovingAvg<T> & inAvg)
 {

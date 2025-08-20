@@ -13,7 +13,6 @@
 #include "ntv2macpublicinterface.h"
 #include "ntv2driverinterface.h"
 
-//#define USE_DEVICE_MAP			//	Define to use one io_connect_t for all CNTV2Card instances (per device)
 //#define OPEN_UNSUPPORTED_DEVICES	//	Define to open device, even if it's not support (see NTV2GetSupportedDevices)
 
 
@@ -81,7 +80,7 @@ class CNTV2MacDriverInterface : public CNTV2DriverInterface
 	AJA_VIRTUAL bool	AutoCirculate (AUTOCIRCULATE_DATA & autoCircData);
 	AJA_VIRTUAL bool	NTV2Message (NTV2_HEADER * pInMessage);
 	AJA_VIRTUAL bool	ControlDriverDebugMessages (NTV2_DriverDebugMessageSet /*msgSet*/, bool /*enable*/) {return false;}
-	AJA_VIRTUAL bool	RestoreHardwareProcampRegisters (void);
+	//AJA_VIRTUAL bool	RestoreHardwareProcampRegisters (void);
 	///@}
 
 #if !defined(NTV2_DEPRECATE_16_0)
@@ -101,7 +100,7 @@ class CNTV2MacDriverInterface : public CNTV2DriverInterface
 	AJA_VIRTUAL bool	SetAudioOutputMode(NTV2_GlobalAudioPlaybackMode mode);
 	AJA_VIRTUAL bool	GetAudioOutputMode(NTV2_GlobalAudioPlaybackMode* mode);
 
-	AJA_VIRTUAL bool	SystemStatus( void* dataPtr, SystemStatusCode systemStatusCode );
+	//AJA_VIRTUAL bool	SystemStatus( void* dataPtr, SystemStatusCode systemStatusCode );
 	AJA_VIRTUAL bool	KernelLog( void* dataPtr, UInt32 dataSize );
 	AJA_VIRTUAL bool	ConfigureInterrupt( bool /*bEnable*/, INTERRUPT_ENUMS /*eInterruptType*/ ) {return true;}
 	AJA_VIRTUAL std::string	GetConnectionType (void) const	{return IsOpen() && !IsRemote()  ?  (mIsDEXT ? "DEXT" : "KEXT")  :  "";}	//	New in SDK 17.0
@@ -114,12 +113,8 @@ class CNTV2MacDriverInterface : public CNTV2DriverInterface
 
 private:
 	bool			mIsDEXT;		//	Uses DEXT interface?
-#if defined(USE_DEVICE_MAP)
-	AJA_VIRTUAL io_connect_t	GetIOConnect (const bool inDoNotAllocate = false) const;	//	For internal use only
-#else
 	AJA_VIRTUAL inline io_connect_t	GetIOConnect (void) const	{return mConnection;}	//	For internal use only
 	io_connect_t	mConnection;	//	My io_connect_t
-#endif
 
 	// 64 bit thunking - only for structures that contain pointers
 	AJA_VIRTUAL void CopyTo_AUTOCIRCULATE_DATA_64 (AUTOCIRCULATE_DATA *p, AUTOCIRCULATE_DATA_64 *p64);
