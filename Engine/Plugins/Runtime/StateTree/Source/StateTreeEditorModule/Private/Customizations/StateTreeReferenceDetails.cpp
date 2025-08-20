@@ -144,7 +144,7 @@ void FStateTreeReferenceDetails::CustomizeHeader(const TSharedRef<IPropertyHandl
 
 	// Registers a delegate to be notified when the associated StateTree asset get successfully recompiled
 	// to make sure that the parameters in the StateTreeReference are still valid.
-	OnTreeCompiledHandle = UE::StateTree::Delegates::OnPostCompile.AddSP(this, &FStateTreeReferenceDetails::OnTreeCompiled);
+	UE::StateTree::Delegates::OnPostCompile.AddSP(this, &FStateTreeReferenceDetails::OnTreeCompiled);
 }
 
 void FStateTreeReferenceDetails::CustomizeChildren(const TSharedRef<IPropertyHandle> InStructPropertyHandle, IDetailChildrenBuilder& InChildrenBuilder, IPropertyTypeCustomizationUtils& InCustomizationUtils)
@@ -152,11 +152,6 @@ void FStateTreeReferenceDetails::CustomizeChildren(const TSharedRef<IPropertyHan
 	// Show parameter values.
 	const TSharedRef<FStateTreeRefParametersDetails> ParameterInstanceDetails = MakeShareable(new FStateTreeRefParametersDetails(StructPropertyHandle, ParametersHandle, PropUtils));
 	InChildrenBuilder.AddCustomBuilder(ParameterInstanceDetails);
-}
-
-FStateTreeReferenceDetails::~FStateTreeReferenceDetails()
-{
-	UE::StateTree::Delegates::OnPostCompile.Remove(OnTreeCompiledHandle);
 }
 
 void FStateTreeReferenceDetails::OnTreeCompiled(const UStateTree& StateTree) const
