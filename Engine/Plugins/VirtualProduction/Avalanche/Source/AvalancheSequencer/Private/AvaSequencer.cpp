@@ -566,6 +566,7 @@ void FAvaSequencer::NotifyViewedSequenceChanged(UAvaSequence* InOldSequence)
 	if (Sequencer.IsValid() && ViewedSequence)
 	{
 		Sequencer->ResetToNewRootSequence(*ViewedSequence);
+		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::ActiveMovieSceneChanged);
 	}
 
 	if (SequenceTree.IsValid())
