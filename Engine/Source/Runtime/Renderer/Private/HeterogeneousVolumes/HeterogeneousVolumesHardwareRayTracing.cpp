@@ -256,7 +256,7 @@ void GenerateRayTracingScene(
 
 	// Create RayTracingScene
 	const FGPUScene* EmptyGPUScene = nullptr;
-	RayTracingScene.Create(GraphBuilder, View, EmptyGPUScene, ERDGPassFlags::Compute);
+	RayTracingScene.Create(GraphBuilder, View.GetSceneUniforms(), View, EmptyGPUScene, ERDGPassFlags::Compute);
 	RayTracingScene.Build(GraphBuilder, ERDGPassFlags::Compute | ERDGPassFlags::NeverCull | ERDGPassFlags::NeverParallel, nullptr);
 
 	GraphBuilder.AddDispatchHint();

@@ -112,7 +112,7 @@ public:
 
 	// Allocates GPU memory to fit at least the current number of instances.
 	// Kicks off instance buffer build to parallel thread along with RDG pass.
-	void Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FGPUScene* GPUScene, ERDGPassFlags ComputePassFlags);
+	void Create(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, const FViewInfo& View, const FGPUScene* GPUScene, ERDGPassFlags ComputePassFlags);
 
 	void Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags, FRDGBufferRef DynamicGeometryScratchBuffer);
 
@@ -193,6 +193,8 @@ public:
 
 	// Used for transforming to translated world space in which TLAS was built.
 	FVector PreViewTranslation {};
+
+	UE::Tasks::FTask InitTask; // Task to asynchronously call BuildInitializationData()
 
 private:
 

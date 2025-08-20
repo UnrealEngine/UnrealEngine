@@ -339,6 +339,9 @@ namespace RayTracing
 		UE::Tasks::FTaskEvent GatherDynamicRayTracingInstancesPrerequisites{ UE_SOURCE_LOCATION };
 		bool bGatherDynamicRayTracingInstancesPrerequisitesTriggered = false;
 
+		UE::Tasks::FTask VisibleRayTracingShaderBindingsFinalizeTask;
+		FRayTracingShaderBindingDataOneFrameArray VisibleShaderBindings;
+
 		// Array of primitives that should update their cached ray tracing instances via FPrimitiveSceneInfo::UpdateCachedRaytracingData()
 		TArray<FPrimitiveSceneInfo*> DirtyCachedRayTracingPrimitives; // TODO: remove this since it seems to be transient
 
@@ -1799,7 +1802,7 @@ namespace RayTracing
 			}, TaskData.GatherRelevantStaticPrimitivesTask);
 
 		// Scene init task can run only when all pre-init tasks are complete (including culling tasks that are spawned while adding instances)
-		View.RayTracingSceneInitTask = GraphBuilder.AddSetupTask(
+		RayTracingScene.InitTask = GraphBuilder.AddSetupTask(
 			[&RayTracingScene, bLightingChannelsUsingAHS = TaskData.SceneOptions.bLightingChannelsUsingAHS]
 			{
 				FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
@@ -1809,8 +1812,8 @@ namespace RayTracing
 			}, AddInstancesTask);
 
 		// Finalizing VisibleRayTracingShaderBindings can run only when all pre-init tasks are complete (including culling tasks that are spawned while adding instances)
-		View.VisibleRayTracingShaderBindingsFinalizeTask = GraphBuilder.AddSetupTask(
-			[&View, &RayTracingSBT]
+		TaskData.VisibleRayTracingShaderBindingsFinalizeTask = GraphBuilder.AddSetupTask(
+			[&TaskData, &View, &RayTracingSBT]
 			{
 				FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
 
@@ -1830,7 +1833,7 @@ namespace RayTracing
 							DeduplicatedVisibleShaderBindingData.Add(VisibleBinding);
 						}
 					}
-					View.VisibleRayTracingShaderBindings = MoveTemp(DeduplicatedVisibleShaderBindingData);
+					TaskData.VisibleShaderBindings = MoveTemp(DeduplicatedVisibleShaderBindingData);
 				}
 
 				// reset static allocation lock again now that the final array of dirty shader bindings is build
@@ -1842,6 +1845,30 @@ namespace RayTracing
 		TaskData.AddUsedStreamingHandlesTask.Wait();
 
 		return true;
+	}
+
+	bool FinishGatherVisibleShaderBindings(FGatherInstancesTaskData& TaskData)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(RayTracing_FinishGatherVisibleShaderBindings);
+
+		TaskData.VisibleRayTracingShaderBindingsFinalizeTask.Wait();
+
+		// merge dynamic bindings
+		{
+			for (int32 TaskIndex = 0; TaskIndex < TaskData.View.DynamicRayTracingShaderBindingsPerTask.Num(); TaskIndex++)
+			{
+				TaskData.VisibleShaderBindings.Append(*TaskData.View.DynamicRayTracingShaderBindingsPerTask[TaskIndex]);
+			}
+
+			TaskData.View.DynamicRayTracingShaderBindingsPerTask.Empty();
+		}
+
+		return true;
+	}
+
+	TConstArrayView<FRayTracingShaderBindingData> GetVisibleShaderBindings(FGatherInstancesTaskData& TaskData)
+	{
+		return TaskData.VisibleShaderBindings;
 	}
 
 	bool ShouldExcludeDecals()

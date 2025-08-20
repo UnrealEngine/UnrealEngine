@@ -995,18 +995,16 @@ bool FDeferredShadingSceneRenderer::DispatchRayTracingWorldUpdates(FRDGBuilder& 
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::DispatchRayTracingWorldUpdates);
 
-	const int32 ReferenceViewIndex = 0;
-	FViewInfo& ReferenceView = Views[ReferenceViewIndex];
+	FRayTracingScene& RayTracingScene = Scene->RayTracingScene;
 
 	{
 		SCOPE_CYCLE_COUNTER(STAT_WaitRayTracingSceneInitTask);
-		ReferenceView.RayTracingSceneInitTask.Wait();
+		RayTracingScene.InitTask.Wait();
+		RayTracingScene.InitTask = {};
 	}
 
 	const bool bRayTracingAsyncBuild = CVarRayTracingAsyncBuild.GetValueOnRenderThread() != 0 && GRHISupportsRayTracingAsyncBuildAccelerationStructure;
 	const ERDGPassFlags ComputePassFlags = bRayTracingAsyncBuild ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
-
-	FRayTracingScene& RayTracingScene = Scene->RayTracingScene;
 	if (RayTracingScene.GeometriesToBuild.Num() > 0)
 	{
 		// Force update all the collected geometries (use stack allocator?)
@@ -1042,7 +1040,11 @@ bool FDeferredShadingSceneRenderer::DispatchRayTracingWorldUpdates(FRDGBuilder& 
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, RayTracingScene, "RayTracingScene");
 		RDG_GPU_STAT_SCOPE(GraphBuilder, RayTracingScene);
-		RayTracingScene.Create(GraphBuilder, ReferenceView, &Scene->GPUScene, ComputePassFlags);
+
+		const int32 ReferenceViewIndex = 0;
+		const FViewInfo& ReferenceView = Views[ReferenceViewIndex];
+
+		RayTracingScene.Create(GraphBuilder, GetSceneUniforms(), ReferenceView, &Scene->GPUScene, ComputePassFlags);
 		RayTracingScene.Build(GraphBuilder, ComputePassFlags | ERDGPassFlags::NeverCull, OutDynamicGeometryScratchBuffer);
 	}
 
@@ -1051,7 +1053,7 @@ bool FDeferredShadingSceneRenderer::DispatchRayTracingWorldUpdates(FRDGBuilder& 
 	return true;
 }
 
-void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& GraphBuilder)
+void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& GraphBuilder, RayTracing::FGatherInstancesTaskData& RayTracingGatherInstancesTaskData)
 {
 	check(FamilyPipelineState[&FFamilyPipelineState::bRayTracing]);
 
@@ -1095,30 +1097,22 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 			// need to wait for dynamic mesh batches tasks to finish before executing SetupRayTracingPipelineStatesAndSBT(...)
 			// since they can request new materials that need to be included in RTPSO 
 			UE::Tasks::Wait(View.AddDynamicRayTracingMeshBatchTaskList);
+
+			View.AddDynamicRayTracingMeshBatchTaskList.Empty();
 		}
 	}
 
 	bool bIsUsingFallbackRTPSO = false;
 	SetupRayTracingPipelineStatesAndSBT(GraphBuilder, bAnyInlineHardwareRayTracingPassEnabled, bIsUsingFallbackRTPSO);
 
-	const int32 ReferenceViewIndex = 0;
-	FViewInfo& ReferenceView = Views[ReferenceViewIndex];
-
 	{
 		SCOPE_CYCLE_COUNTER(STAT_WaitRayTracingVisibleShaderBindingsFinalizeTask);
-		ReferenceView.VisibleRayTracingShaderBindingsFinalizeTask.Wait();
+		RayTracing::FinishGatherVisibleShaderBindings(RayTracingGatherInstancesTaskData);
 	}
 
-	// merge dynamic bindings from all views into ReferenceView visible bindings
-	for (FViewInfo& View : Views)
-	{
-		for (int32 TaskIndex = 0; TaskIndex < View.AddDynamicRayTracingMeshBatchTaskList.Num(); TaskIndex++)
-		{
-			ReferenceView.VisibleRayTracingShaderBindings.Append(*View.DynamicRayTracingShaderBindingsPerTask[TaskIndex]);
-		}
+	TConstArrayView<FRayTracingShaderBindingData> VisibleRayTracingShaderBindings = RayTracing::GetVisibleShaderBindings(RayTracingGatherInstancesTaskData);
 
-		View.AddDynamicRayTracingMeshBatchTaskList.Empty();
-	}
+	FRayTracingShaderBindingDataOneFrameArray DirtyPersistentRayTracingShaderBindings;
 
 	bool bRequireBindingsUpdate = false;
 
@@ -1133,7 +1127,7 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 		const bool bForceAllDirty = bIsUsingFallbackRTPSO;
 
 		// Build the dirty persistent shader bindings from the visible shader bindings (SBT version is updated after the PSO and SBTs have been created)
-		ReferenceView.DirtyPersistentRayTracingShaderBindings = Scene->RayTracingSBT.GetDirtyBindings(ReferenceView.VisibleRayTracingShaderBindings, bForceAllDirty);
+		DirtyPersistentRayTracingShaderBindings = Scene->RayTracingSBT.GetDirtyBindings(VisibleRayTracingShaderBindings, bForceAllDirty);
 	}
 
 	GraphBuilder.AddPass(RDG_EVENT_NAME("FlushRayTracingSBTAllocationsToClear"), ERDGPassFlags::NeverCull,
@@ -1150,7 +1144,7 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 	{
 		// TODO: Could have a persistent HardwareRayTracingHitDataBuffer and update using DirtyPersistentRayTracingShaderBindings
 		// instead of always recreating the buffer using VisibleRayTracingShaderBindings
-		LumenHardwareRayTracingHitDataBuffer = SetupLumenHardwareRayTracingHitGroupBuffer(GraphBuilder, ReferenceView.VisibleRayTracingShaderBindings);
+		LumenHardwareRayTracingHitDataBuffer = SetupLumenHardwareRayTracingHitGroupBuffer(GraphBuilder, VisibleRayTracingShaderBindings);
 	}
 
 	for (FViewInfo& View : Views)
@@ -1162,15 +1156,15 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 			continue;
 		}
 
-		// Prepare the local ray tracing shader binding data to update on RHI timeline for Material, Lumen
+		// Prepare the local ray tracing shader binding data to update on RHI timeline for Material and Lumen
 		if (View.MaterialRayTracingData.ShaderBindingTable)
 		{
-			SetupMaterialRayTracingHitGroupBindings(GraphBuilder, View);
+			SetupMaterialRayTracingHitGroupBindings(GraphBuilder, View, DirtyPersistentRayTracingShaderBindings);
 		}
 
 		if (View.LumenRayTracingData.ShaderBindingTable)
 		{
-			SetupLumenHardwareRayTracingHitGroupBindings(GraphBuilder, View);
+			SetupLumenHardwareRayTracingHitGroupBindings(GraphBuilder, View, DirtyPersistentRayTracingShaderBindings);
 		}
 
 		FSetRayTracingBindingsPassParams* PassParams = GraphBuilder.AllocParameters<FSetRayTracingBindingsPassParams>();
@@ -1233,7 +1227,7 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 			TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::SetupInlineHardwareRaytracingHitGroupBindings);
 
 			const uint32 ShaderSlotsPerSegment = Scene->RayTracingSBT.GetNumShaderSlotsPerSegment();
-			AddRayTracingLocalShaderBindingWriterTasks(GraphBuilder, ReferenceView.DirtyPersistentRayTracingShaderBindings, InlineRayTracingData.MaterialBindings,
+			AddRayTracingLocalShaderBindingWriterTasks(GraphBuilder, DirtyPersistentRayTracingShaderBindings, InlineRayTracingData.MaterialBindings,
 				[ShaderSlotsPerSegment, &RayTracingMeshCommands = Scene->CachedRayTracingMeshCommands](const FRayTracingShaderBindingData& RTShaderBindingData, FRayTracingLocalShaderBindingWriter* BindingWriter)
 				{
 					const FRayTracingMeshCommand& MeshCommand = RTShaderBindingData.GetRayTracingMeshCommand(RayTracingMeshCommands);
@@ -2126,7 +2120,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			if (!ViewFamily.EngineShowFlags.PathTracing)
 			{
 				// get the default lighting miss shader (to implicitly fill in the MissShader library before the RT pipeline is created)
-				GetRayTracingLightingMissShader(ReferenceView.ShaderMap);
+				GetRayTracingLightingMissShader(GetGlobalShaderMap(FeatureLevel));
 				RayTracingSBT.NumMissShaderSlots++;
 			}
 
@@ -2136,11 +2130,11 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				FRayTracingLightFunctionMap RayTracingLightFunctionMap;
 				if (ViewFamily.EngineShowFlags.PathTracing)
 				{
-					RayTracingLightFunctionMap = GatherLightFunctionLightsPathTracing(Scene, ViewFamily.EngineShowFlags, ReferenceView.GetFeatureLevel());
+					RayTracingLightFunctionMap = GatherLightFunctionLightsPathTracing(Scene, ViewFamily.EngineShowFlags, FeatureLevel);
 				}
 				else
 				{
-					RayTracingLightFunctionMap = GatherLightFunctionLights(Scene, ViewFamily.EngineShowFlags, ReferenceView.GetFeatureLevel());
+					RayTracingLightFunctionMap = GatherLightFunctionLights(Scene, ViewFamily.EngineShowFlags, FeatureLevel);
 				}
 				if (!RayTracingLightFunctionMap.IsEmpty())
 				{
@@ -2913,7 +2907,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			// Lumen scene lighting requires ray tracing scene to be ready if HWRT shadows are desired
 			if (bNeedToSetupRayTracingRenderingData && Lumen::UseHardwareRayTracedSceneLighting(ViewFamily))
 			{
-				SetupRayTracingRenderingData(GraphBuilder);
+				SetupRayTracingRenderingData(GraphBuilder, *InitViewTaskDatas.RayTracingGatherInstances);
 				bNeedToSetupRayTracingRenderingData = false;
 			}
 #endif
@@ -3094,7 +3088,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			// When Lumen HWRT is running async we need to wait for ray tracing scene before dispatching the work
 			if (bNeedToSetupRayTracingRenderingData && Lumen::UseAsyncCompute(ViewFamily))
 			{
-				SetupRayTracingRenderingData(GraphBuilder);
+				SetupRayTracingRenderingData(GraphBuilder, *InitViewTaskDatas.RayTracingGatherInstances);
 				bNeedToSetupRayTracingRenderingData = false;
 			}
 #endif // RHI_RAYTRACING
@@ -3143,7 +3137,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			// Lumen scene lighting requires ray tracing scene to be ready if HWRT shadows are desired
 			if (bNeedToSetupRayTracingRenderingData && Lumen::UseHardwareRayTracedSceneLighting(ViewFamily))
 			{
-				SetupRayTracingRenderingData(GraphBuilder);
+				SetupRayTracingRenderingData(GraphBuilder, *InitViewTaskDatas.RayTracingGatherInstances);
 				bNeedToSetupRayTracingRenderingData = false;
 			}
 #endif // RHI_RAYTRACING
@@ -3162,7 +3156,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				{
 					if (bNeedToSetupRayTracingRenderingData)
 					{
-						SetupRayTracingRenderingData(GraphBuilder);
+						SetupRayTracingRenderingData(GraphBuilder, *InitViewTaskDatas.RayTracingGatherInstances);
 						bNeedToSetupRayTracingRenderingData = false;
 					}
 
@@ -3257,7 +3251,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		// If Lumen did not force an earlier ray tracing scene sync, we must wait for it here.
 		if (bNeedToSetupRayTracingRenderingData)
 		{
-			SetupRayTracingRenderingData(GraphBuilder);
+			SetupRayTracingRenderingData(GraphBuilder, *InitViewTaskDatas.RayTracingGatherInstances);
 			bNeedToSetupRayTracingRenderingData = false;
 		}
 #endif // RHI_RAYTRACING

@@ -3631,12 +3631,6 @@ namespace MegaLights
 				Writer.DrawLine(Message);
 			}
 
-			if (!(ViewFamily.Views.Num() == 1 || (ViewFamily.Views.Num() == 2 && IStereoRendering::IsStereoEyeView(*ViewFamily.Views[0]))))
-			{
-				static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToMultipleViews", "- Multiple views are not supported.");
-				Writer.DrawLine(Message);
-			}
-
 			if (!ViewFamily.Views[0]->IsRayTracingAllowedForView())
 			{
 				static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToView", "- Ray Tracing not allowed on the View.");

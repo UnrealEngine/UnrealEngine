@@ -103,7 +103,7 @@ public:
 	/**
 	 * Retrive the current SBT version - needed to collect the current dirty shader bindings for all the persistent SBTs
 	 */
-	RENDERER_API FRayTracingShaderBindingDataOneFrameArray GetDirtyBindings(const FRayTracingShaderBindingDataOneFrameArray& VisibleBindings, bool bForceAllDirty);
+	RENDERER_API FRayTracingShaderBindingDataOneFrameArray GetDirtyBindings(TConstArrayView<FRayTracingShaderBindingData> VisibleBindings, bool bForceAllDirty);
 
 	/**
 	 * Allocate persistent SBT ID - can be used to retrieve the rhi object during rendering

@@ -137,7 +137,7 @@ void FRayTracingScene::InitPreViewTranslation(const FViewMatrices& ViewMatrices)
 	PreViewTranslation = ViewMatrices.GetPreViewTranslation();
 }
 
-void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FGPUScene* GPUScene, ERDGPassFlags ComputePassFlags)
+void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, const FViewInfo& View, const FGPUScene* GPUScene, ERDGPassFlags ComputePassFlags)
 {
 	// Round up buffer sizes to some multiple to avoid pathological growth reallocations.
 	static constexpr uint32 AllocationGranularity = 8 * 1024;
@@ -322,7 +322,7 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 			FBuildInstanceBufferPassParams* PassParams = GraphBuilder.AllocParameters<FBuildInstanceBufferPassParams>();
 			PassParams->InstanceBuffer = GraphBuilder.CreateUAV(Layer.InstanceBuffer);
 			PassParams->InstanceExtraDataBuffer = InstanceExtraDataBufferUAV;
-			PassParams->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
+			PassParams->Scene = SceneUniformBuffer.GetBuffer(GraphBuilder);
 			PassParams->OutputStats = bCompactInstanceBuffer || bStatsEnabled ? InstanceStatsBufferUAV : nullptr;
 
 			GraphBuilder.AddPass(
