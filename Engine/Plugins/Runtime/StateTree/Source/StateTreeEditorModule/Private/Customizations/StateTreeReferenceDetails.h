@@ -21,6 +21,8 @@ public:
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> InStructPropertyHandle, FDetailWidgetRow& InHeaderRow, IPropertyTypeCustomizationUtils& InCustomizationUtils) override;
 	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> InStructPropertyHandle, IDetailChildrenBuilder& InChildrenBuilder, IPropertyTypeCustomizationUtils& InCustomizationUtils) override;
 
+	virtual ~FStateTreeReferenceDetails() override;
+
 private:
 	/**
 	 * Callback registered to StateTree post compilation delegate used to synchronize parameters.
@@ -39,4 +41,6 @@ private:
 	TSharedPtr<IPropertyHandle> StructPropertyHandle;
 	TSharedPtr<IPropertyHandle> ParametersHandle;
 	TSharedPtr<IPropertyUtilities> PropUtils;
+
+	FDelegateHandle OnTreeCompiledHandle;
 };

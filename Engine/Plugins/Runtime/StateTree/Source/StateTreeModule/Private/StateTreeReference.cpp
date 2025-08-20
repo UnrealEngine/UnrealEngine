@@ -90,7 +90,11 @@ void FStateTreeReference::ConditionallySyncParameters() const
 	{
 		FStateTreeReference* NonConstThis = const_cast<FStateTreeReference*>(this);
 		NonConstThis->SyncParameters();
+
+#if !WITH_EDITORONLY_DATA
+		// Parameters might get fixed up on PIE, but shouldn't at runtime.
 		UE_LOG(LogStateTree, Warning, TEXT("Parameters for '%s' stored in StateTreeReference were auto-fixed to be usable at runtime."), *GetNameSafe(StateTree));	
+#endif //!WITH_EDITORONLY_DATA
 	}
 }
 
@@ -115,16 +119,33 @@ bool FStateTreeReference::Serialize(FStructuredArchive::FSlot Slot)
 
 void FStateTreeReference::PostSerialize(const FArchive& Ar)
 {
-	const int32 CurrentVersion = Ar.CustomVer(FStateTreeCustomVersion::GUID);
-	if (CurrentVersion < FStateTreeCustomVersion::OverridableParameters)
+	if (Ar.IsLoading())
 	{
-		// In earlier versions, all parameters were overwritten.
-		if (const UPropertyBag* Bag = Parameters.GetPropertyBagStruct())
+		const int32 CurrentVersion = Ar.CustomVer(FStateTreeCustomVersion::GUID);
+		if (CurrentVersion < FStateTreeCustomVersion::OverridableParameters)
 		{
-			for (const FPropertyBagPropertyDesc& Desc : Bag->GetPropertyDescs())
+			// In earlier versions, all parameters were overwritten.
+			if (const UPropertyBag* Bag = Parameters.GetPropertyBagStruct())
 			{
-				PropertyOverrides.Add(Desc.ID);
+				for (const FPropertyBagPropertyDesc& Desc : Bag->GetPropertyDescs())
+				{
+					PropertyOverrides.Add(Desc.ID);
+				}
 			}
 		}
+
+#if WITH_EDITORONLY_DATA
+		// This is not a perfect solution. In case there is a circular dependency between two assets,
+		// StateTree might not have been loaded or was only partially loaded, in which case the tree data
+		// won't be ready for parameters sync. We would need to sync parameters in the outer UObject's PostLoad.
+		// We also can't always preload StateTree here because if there is a circular dependency, that would deadlock.
+		if (StateTree && StateTree->HasAnyFlags(RF_LoadCompleted))
+		{
+			StateTree->ConditionalPostLoad();
+
+			ConditionallySyncParameters();
+		}
+#endif //WITH_EDITORONLY_DATA
 	}
+
 }
