@@ -11,9 +11,8 @@
 
 #define LOCTEXT_NAMESPACE "PCGCopyPointsKernel"
 
-bool PCGCopyPointsKernel::IsKernelDataValid(const UPCGComputeKernel* InKernel, const UPCGCopyPointsSettings* InCopyPointSettings, const FPCGComputeGraphContext* InContext)
+bool PCGCopyPointsKernel::IsKernelDataValid(const UPCGComputeKernel* InKernel, const FPCGComputeGraphContext* InContext)
 {
-	check(InCopyPointSettings);
 	check(InContext);
 	check(InKernel);
 
@@ -33,22 +32,34 @@ bool PCGCopyPointsKernel::IsKernelDataValid(const UPCGComputeKernel* InKernel, c
 			return false;
 		}
 
+		const UPCGSettings* Settings = InKernel->GetSettings();
+		const FPCGKernelParams* KernelParams = DataBinding->GetCachedKernelParams(InKernel);
+
+		if (!ensure(KernelParams))
+		{
+			return false;
+		}
+
+		const bool bCopyEachSourceOnEveryTarget = KernelParams->GetValueBool(GET_MEMBER_NAME_CHECKED(UPCGCopyPointsSettings, bCopyEachSourceOnEveryTarget));
+		const bool bMatchBasedOnAttribute = KernelParams->GetValueBool(GET_MEMBER_NAME_CHECKED(UPCGCopyPointsSettings, bMatchBasedOnAttribute));
+		const FName MatchAttribute = KernelParams->GetValueName(GET_MEMBER_NAME_CHECKED(UPCGCopyPointsSettings, MatchAttribute));
+
 		const int32 NumSources = SourcePinDesc->DataDescs.Num();
 		const int32 NumTargets = TargetPinDesc->DataDescs.Num();
 
-		if (!InCopyPointSettings->bCopyEachSourceOnEveryTarget && (NumSources != NumTargets && NumSources != 1 && NumTargets != 1 && NumSources != 0 && NumTargets != 0))
+		if (!bCopyEachSourceOnEveryTarget && (NumSources != NumTargets && NumSources != 1 && NumTargets != 1 && NumSources != 0 && NumTargets != 0))
 		{
-			PCG_KERNEL_VALIDATION_ERR(InContext, InCopyPointSettings, FText::Format(
+			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(
 				LOCTEXT("NumDataMismatch", "Num Sources ({0}), mismatches with Num Targets ({1}). Only supports N:N, 1:N and N:1 operation."),
 				NumSources,
 				NumTargets));
 		}
 
-		if (InCopyPointSettings->bMatchBasedOnAttribute)
+		if (bMatchBasedOnAttribute)
 		{
-			auto ValidateAttributeExists = [InContext, InCopyPointSettings](const FPCGDataCollectionDesc* PinDataDesc) -> bool
+			auto ValidateAttributeExists = [InContext, Settings, MatchAttribute](const FPCGDataCollectionDesc* PinDataDesc) -> bool
 			{
-				const FName MatchAttributeName = InCopyPointSettings->MatchAttribute;
+				const FName MatchAttributeName = MatchAttribute;
 
 				// todo_pcg: Can generalize this to any type?
 				constexpr EPCGKernelAttributeType MatchAttributeType = EPCGKernelAttributeType::Int;
@@ -57,7 +68,7 @@ bool PCGCopyPointsKernel::IsKernelDataValid(const UPCGComputeKernel* InKernel, c
 				{
 					if (!DataDesc.ContainsAttribute(MatchAttributeName, MatchAttributeType))
 					{
-						PCG_KERNEL_VALIDATION_ERR(InContext, InCopyPointSettings, FText::Format(
+						PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(
 							LOCTEXT("MatchAttributeMissing", "Match attribute '{0}' not found, this attribute must be present on all input data, and be of type Integer."),
 							FText::FromName(MatchAttributeName)));
 

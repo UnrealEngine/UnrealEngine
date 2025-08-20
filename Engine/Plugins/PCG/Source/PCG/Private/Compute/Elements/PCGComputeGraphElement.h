@@ -22,6 +22,7 @@ enum class EPCGComputeGraphExecutionPhase : uint8
 	None,
 	GetComputeGraph,
 	InitializeDataBindingAndComputeGraph,
+	InitializeKernelParams,
 	PreExecuteReadbacks,
 	PrimeDataDescriptionsAndValidateData,
 	PrepareForExecute,

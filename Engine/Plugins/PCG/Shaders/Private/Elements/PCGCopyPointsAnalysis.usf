@@ -33,7 +33,7 @@ void PCGCopyPointsAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gr
 	uint SourceDataIndex = 0;
 	uint TargetDataIndex = 0;
 
-	if (CopyPoints_GetCopyEachSourceOnEveryTarget())
+	if (bCopyEachSourceOnEveryTarget_GetOverridableValue())
 	{
 		// Output is attribute set with SourceNumData * TargetNumData bools. Kernel executes one thread per output.
 		// copypoints(S = ((src 0), (src 1)), T = ((tgt 0), (tgt 1))) = (src 0 x tgt 0), (src 0 x tgt 1), (src 1 x tgt 0), (src 1 tgt 1))

@@ -10,6 +10,8 @@
 #include "Compute/PCGComputeKernel.h"
 #include "Compute/PCGDataBinding.h"
 
+#include "ComputeFramework/ShaderParamTypeDefinition.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGComputeDataInterface)
 
 #if WITH_EDITOR
@@ -218,3 +220,33 @@ bool UPCGExportableDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* I
 
 	return true;
 }
+
+void UPCGKernelParamsDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
+{
+	if (ProducerKernel)
+	{
+		for (const FPCGKernelOverridableParam& OverridableParam : ProducerKernel->GetCachedOverridableParams())
+		{
+			// @todo_pcg: Broaden type support
+			OutFunctions.AddDefaulted_GetRef()
+				.SetName(FString::Format(TEXT("Get{0}Internal"), { OverridableParam.Label.ToString(), }))
+				.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Uint));
+		}
+	}
+}
+
+void UPCGKernelParamsDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const
+{
+	if (ProducerKernel)
+	{
+		for (const FPCGKernelOverridableParam& OverridableParam : ProducerKernel->GetCachedOverridableParams())
+		{
+			// @todo_pcg: Broaden type support.
+			OutHLSL += FString::Format(TEXT(
+				"uint {0}_{1};\n"
+				"uint Get{1}Internal_{0}() { return {0}_{1}; }\n"
+			), { InDataInterfaceName, OverridableParam.Label.ToString(), });
+		}
+	}
+}
+

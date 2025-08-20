@@ -43,6 +43,7 @@ namespace PCGKernelHelpers
 		FPCGComputeKernelParams KernelParams;
 		KernelParams.Settings = InParams.OwnerSettings;
 		KernelParams.bLogDescriptions = InParams.bDumpDataDescriptions;
+		KernelParams.bRequiresOverridableParams = InParams.bRequiresOverridableParams;
 
 		KernelType* Kernel = InCompilationContext.NewObject_AnyThread<KernelType>(InParams.ObjectOuter);
 

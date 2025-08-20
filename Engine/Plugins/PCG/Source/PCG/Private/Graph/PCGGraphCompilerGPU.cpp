@@ -124,24 +124,52 @@ void FPCGGraphCompilerGPU::CollectGPUNodeSubsets(
 				}
 			};
 
-			// GPU task. Split at output if the kernel requests it.
+			// GPU task. Split at edges if the kernel requests it.
 			if (InGPUCompatibleTaskIds.Contains(InTaskId))
 			{
 				UPCGComputeKernel* const* FoundKernel = InTaskIdToKernel.Find(InTaskId);
-				if (FoundKernel && (*FoundKernel)->SplitGraphAtOutput())
-				{
-					if (const TArray<FPCGTaskId>* Successors = InTaskSuccessors.Find(InTaskId))
-					{
-						for (FPCGTaskId SuccessorTaskId : *Successors)
-						{
-							if (InGPUCompatibleTaskIds.Contains(SuccessorTaskId))
-							{
-								const uint32 SuccessorIsland = ConnectedGPUNodeIslandIDs[SuccessorTaskId];
+				UPCGComputeKernel* ProducerKernel = FoundKernel ? *FoundKernel : nullptr;
 
-								if (ConnectedGPUNodeIslandIDs[InTaskId] == SuccessorIsland)
+				if (ProducerKernel)
+				{
+					for (const FPCGGraphTaskInput& TaskInput : InCompiledTasks[InTaskId].Inputs)
+					{
+						if (!TaskInput.DownstreamPin.IsSet())
+						{
+							continue;
+						}
+
+						if (ProducerKernel->SplitGraphAtInput(TaskInput.DownstreamPin->Label))
+						{
+							// Don't need to split if the upstream task is already on a different GPU island.
+							if (InGPUCompatibleTaskIds.Contains(TaskInput.TaskId))
+							{
+								const uint32 UpstreamIslandId = ConnectedGPUNodeIslandIDs[TaskInput.TaskId];
+
+								if (ConnectedGPUNodeIslandIDs[InTaskId] == UpstreamIslandId)
 								{
 									// Propagate a new island ID to all downstream GPU tasks within the island.
-									PropagateIslandIDDownstream(SuccessorTaskId, SuccessorIsland, NextIslandId++, PropagateIslandIDDownstream);
+									PropagateIslandIDDownstream(InTaskId, ConnectedGPUNodeIslandIDs[InTaskId], NextIslandId++, PropagateIslandIDDownstream);
+								}
+							}
+						}
+					}
+
+					if (ProducerKernel->SplitGraphAtOutput())
+					{
+						if (const TArray<FPCGTaskId>* Successors = InTaskSuccessors.Find(InTaskId))
+						{
+							for (FPCGTaskId SuccessorTaskId : *Successors)
+							{
+								if (InGPUCompatibleTaskIds.Contains(SuccessorTaskId))
+								{
+									const uint32 SuccessorIsland = ConnectedGPUNodeIslandIDs[SuccessorTaskId];
+
+									if (ConnectedGPUNodeIslandIDs[InTaskId] == SuccessorIsland)
+									{
+										// Propagate a new island ID to all downstream GPU tasks within the island.
+										PropagateIslandIDDownstream(SuccessorTaskId, SuccessorIsland, NextIslandId++, PropagateIslandIDDownstream);
+									}
 								}
 							}
 						}
@@ -291,14 +319,11 @@ void FPCGGraphCompilerGPU::ExpandGPUNodeKernelsToTasks(
 		// Wire up overridden parameters for any kernels that require them.
 		for (UPCGComputeKernel* NodeKernel : NodeKernels)
 		{
-			if (NodeKernel->RequiresOverridableParams())
+			for (const FPCGKernelOverridableParam& OverridableParam : NodeKernel->GetCachedOverridableParams())
 			{
-				for (const FPCGSettingsOverridableParam& OverridableParam : Settings->OverridableParamsForGPU())
+				if (OverridableParam.bIsPropertyOverriddenByPin)
 				{
-					if (Settings->IsPropertyOverriddenByPin(OverridableParam.Label))
-					{
-						NodeKernelEdges.Emplace(FPCGPinReference(OverridableParam.Label), FPCGPinReference(NodeKernel, OverridableParam.Label));
-					}
+					NodeKernelEdges.Emplace(FPCGPinReference(OverridableParam.Label), FPCGPinReference(NodeKernel, OverridableParam.Label));
 				}
 			}
 		}
@@ -373,7 +398,7 @@ void FPCGGraphCompilerGPU::ExpandGPUNodeKernelsToTasks(
 
 			// Get kernel inputs in preparation for wiring.
 			KernelInputs.Reset();
-			Kernel->GetInputPins(KernelInputs);
+			Kernel->GetInputPinsAndOverridablePins(KernelInputs);
 
 			if (Settings->bTriggerRenderCapture)
 			{
@@ -1476,7 +1501,36 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 			KernelSource->GroupSize = FIntVector(PCGComputeConstants::THREAD_GROUP_SIZE, 1, 1);
 
 			// All kernels require ComputeShaderUtils.ush, so inject that before anything else.
-			FString Source = TEXT("#include \"/Engine/Private/ComputeShaderUtils.ush\"\n\n") + KernelWithBindings.Kernel->GetCookedSource(InOutContext);
+			FString Source = TEXT("#include \"/Engine/Private/ComputeShaderUtils.ush\"\n\n");
+
+			// Generate parameter override functions.
+			for (const FPCGSettingsOverridableParam& OverridableParam : Settings->OverridableParams())
+			{
+				if (OverridableParam.bSupportsGPU)
+				{
+					// @todo_pcg: Broaden type support.
+					if (!OverridableParam.bRequiresGPUReadback && Settings->IsPropertyOverriddenByPin(OverridableParam.PropertiesNames))
+					{
+						Source += FString::Format(TEXT(
+							"uint {0}_GetOverridableValue()\n"
+							"{\n"
+							"	return {0}_GetFirstAttributeAsUint();\n"
+							"}\n"
+							"\n"), { OverridableParam.Label.ToString() });
+					}
+					else
+					{
+						Source += FString::Format(TEXT(
+							"uint {0}_GetOverridableValue()\n"
+							"{\n"
+							"	return Get{0}Internal();\n"
+							"}\n"
+							"\n"), { OverridableParam.Label.ToString() });
+					}
+				}
+			}
+ 
+			Source += KernelWithBindings.Kernel->GetCookedSource(InOutContext);
 			KernelSource->SetSource(MoveTemp(Source));
 			KernelWithBindings.Kernel->GatherAdditionalSources(KernelSource->AdditionalSources);
 

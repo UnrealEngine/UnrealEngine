@@ -22,6 +22,7 @@ class UPCGComputeKernel;
 class UPCGGraph;
 class UPCGNode;
 class UPCGSettings;
+class UPropertyBag;
 struct FPCGGPUCompilationContext;
 struct FPCGKernelEdge;
 struct FPCGPinProperties;
@@ -110,6 +111,16 @@ struct FPCGSettingsOverridableParam
 	// If this flag is true, Label will be the full property path.
 	UPROPERTY()
 	bool bHasNameClash = false;
+
+	/** Whether this overridable param is supported on the GPU. */
+	UPROPERTY()
+	bool bSupportsGPU = false;
+
+	/** Whether this overridable param requires a readback to CPU when overridden on the GPU. Necessary for params which can drive CPU logic during
+	 * ComputeGraph dispatch, for example any params that affect thread counts, buffer sizes, data descriptions, etc.
+	 */
+	UPROPERTY()
+	bool bRequiresGPUReadback = false;
 
 	bool HasAliases() const { return !MapOfAliases.IsEmpty(); }
 
@@ -466,9 +477,6 @@ public:
 	/** List of all the overridable params available for these settings. */
 	virtual const TArray<FPCGSettingsOverridableParam>& OverridableParams() const { return CachedOverridableParams; }
 
-	/** List of all the overridable params available for these settings on the GPU. */
-	const TArray<FPCGSettingsOverridableParam>& OverridableParamsForGPU() const { return CachedOverridableParamsGPU; }
-
 	/** Check if we have some override. Can be overriden to force params pin for example */
 	virtual bool HasOverridableParams() const { return !CachedOverridableParams.IsEmpty(); }
 
@@ -478,6 +486,9 @@ public:
 	/** Check if we need to hook the output of the pre-task to this. One use is to compute overrides in the subgraph element and pass the overrides as data, to all nodes that needs it. */
 	virtual bool RequiresDataFromPreTask() const { return false; }
 
+	/** Creates an empty property bag instance from this settings. Values will be default initialized, not set from the settings instance. */
+	FInstancedPropertyBag CreateEmptyPropertyBagInstance() const;
+
 protected:
 	/** Iterate over OverridableParams to automatically add param pins to the list. */
 	UE_API void FillOverridableParamsPins(TArray<FPCGPinProperties>& OutPins) const;
@@ -485,7 +496,6 @@ protected:
 #if WITH_EDITOR
 	/** Can be overridden to add more custom params (like in BP). */
 	UE_API virtual TArray<FPCGSettingsOverridableParam> GatherOverridableParams() const;
-	TArray<FPCGSettingsOverridableParam> GatherOverridableParamsGPU() const;
 #endif // WITH_EDITOR
 
 	/** Called after intialization to construct the list of all overridable params. 
@@ -494,6 +504,10 @@ protected:
 	* And then, in Editor and Runtime, will gather the FProperty*.
 	*/
 	UE_API void InitializeCachedOverridableParams(bool bReset = false);
+
+	// @todo_pcg: This could potentially be done once per class rather than once per class instance.
+	/** Called on load to cache the overridden settings property bag. */
+	void InitializeOverriddenSettingsPropertyBag();
 
 	/**
 	* There is a weird issue where the BP class is not set correctly in some Server cases.
@@ -505,9 +519,8 @@ protected:
 	UPROPERTY(meta = (PCGNoHash))
 	TArray<FPCGSettingsOverridableParam> CachedOverridableParams;
 
-	/** Needs to be serialized since property metadata (used to populate this array) is not available at runtime. */
-	UPROPERTY()
-	TArray<FPCGSettingsOverridableParam> CachedOverridableParamsGPU;
+	/** Property bag used to create instances of overridden parameter structs for execution. Lifetime is managed by the reflection system. */
+	const UPropertyBag* OverriddenSettingsPropertyBag = nullptr;
 
 	// We need to make sure that if we have hard references that are overridable, and they are overriden by paths
 	// on objects that are not yet loaded, that we are loading it on the main thread.

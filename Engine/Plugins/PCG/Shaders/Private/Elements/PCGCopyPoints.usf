@@ -21,9 +21,7 @@ void PCGCopyPointsCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex
 
 	const uint SourceNumData = Source_GetNumData();
 	const uint TargetNumData = Target_GetNumData();
-
-	// @todo_pcg: Must be known statically, so graph splits are required in order to support overriding this property.
-	const uint CopyEachSourceOnEveryTarget = CopyPoints_GetCopyEachSourceOnEveryTarget();
+	const uint CopyEachSourceOnEveryTarget = bCopyEachSourceOnEveryTarget_GetOverridableValue();
 
 	// Get source and target data indices for this output data index.
 	uint SourceDataIndex, TargetDataIndex;
@@ -53,6 +51,7 @@ void PCGCopyPointsCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex
 	const uint TargetSeed = Target_GetSeed(TargetDataIndex, TargetPointIndexInData);
 
 	const uint RotationInheritance = RotationInheritance_GetOverridableValue();
+
 	uint ApplyTargetRotationToPositions = 1;
 	if (RotationInheritance == PCG_COPY_POINTS_INHERITANCE_MODE_Source)
 	{
@@ -67,9 +66,9 @@ void PCGCopyPointsCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex
 	}
 
 	// @todo_pcg: Must be known statically, so graph splits are required in order to support overriding these properties.
-	const uint ColorInheritance = CopyPoints_GetColorInheritance();
-	const uint SeedInheritance = CopyPoints_GetSeedInheritance();
-	const uint AttributeInheritance = CopyPoints_GetAttributeInheritance();
+	const uint ColorInheritance = ColorInheritance_GetOverridableValue();
+	const uint SeedInheritance = SeedInheritance_GetOverridableValue();
+	const uint AttributeInheritance = AttributeInheritance_GetOverridableValue();
 
 	const float3 ScaleForPosition = ApplyTargetScaleToPositions > 0 ? TargetScale : float3(1, 1, 1);
 

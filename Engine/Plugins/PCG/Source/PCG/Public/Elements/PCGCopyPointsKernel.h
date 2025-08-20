@@ -16,15 +16,22 @@ class UPCGCopyPointsKernel : public UPCGComputeKernel
 	GENERATED_BODY()
 
 public:
+	//~ Begin UPCGComputeKernel Interface
 	virtual bool IsKernelDataValid(FPCGContext* InContext) const override;
 	virtual bool ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const override;
 	virtual int ComputeThreadCount(const UPCGDataBinding* Binding) const override;
 #if WITH_EDITOR
-	virtual FString GetCookedSource(FPCGGPUCompilationContext& InOutContext) const override;
 	virtual const TCHAR* GetSourceFilePath() const override { return TEXT("/Plugin/PCG/Private/Elements/PCGCopyPoints.usf"); }
 	virtual FString GetEntryPoint() const override { return TEXT("PCGCopyPointsCS"); }
 	void CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const override;
 #endif
 	virtual void GetInputPins(TArray<FPCGPinProperties>& OutPins) const override;
 	virtual void GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const override;
+	//~ End UPCGComputeKernel Interface
+
+	void SetMatchBasedOnAttribute(bool bInMatchBasedOnAttribute) { bMatchBasedOnAttribute = bInMatchBasedOnAttribute; }
+
+protected:
+	UPROPERTY()
+	bool bMatchBasedOnAttribute = false;
 };

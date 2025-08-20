@@ -3,7 +3,9 @@
 #pragma once
 
 #include "PCGData.h"
+#include "PCGSettings.h"
 #include "Compute/PCGDataForGPU.h"
+#include "Compute/PCGKernelParamsCache.h"
 
 #include "PCGDataBinding.generated.h"
 
@@ -148,6 +150,15 @@ public:
 
 	void DebugLogDataDescriptions() const;
 
+	/** Initialize the kernel params cache. Performs readbacks of overridable params that require it, and caches all values for quick access from kernels and data providers.
+	* Returns false while readback is in progress.
+	*/
+	bool InitializeKernelParams(FPCGContext* InContext);
+
+	/** Look up the cached parameter struct for a kernel. */
+	const FPCGKernelParams* GetCachedKernelParams(const UPCGComputeKernel* InKernel) const;
+	const FPCGKernelParams* GetCachedKernelParams(int32 InKernelIndex) const;
+
 private:
 	/** Loop over all metadata attributes in all input data ensure all attributes are registered in attribute table. */
 	void AddInputDataAttributesToTable();
@@ -207,4 +218,7 @@ protected:
 	std::atomic<bool> bIsDataDescriptionCachePrimed = false;
 
 	std::atomic<bool> bTablesInitialized = false;
+
+	/** Cache of overridden settings/values per-kernel, built during compute graph execution. */
+	FPCGKernelParamsCache KernelParamsCache;
 };

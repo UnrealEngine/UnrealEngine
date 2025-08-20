@@ -20,6 +20,8 @@
 
 void UPCGCopyPointsAnalysisDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
 {
+	Super::GetSupportedInputs(OutFunctions);
+
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("CopyPoints_GetMatchAttributeId"))
 		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Int));
@@ -27,16 +29,12 @@ void UPCGCopyPointsAnalysisDataInterface::GetSupportedInputs(TArray<FShaderFunct
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("CopyPoints_GetSelectedFlagAttributeId"))
 		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Int));
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("CopyPoints_GetCopyEachSourceOnEveryTarget"))
-		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Uint));
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGCopyPointsAnalysisDataInterfaceParameters,)
 	SHADER_PARAMETER(int32, MatchAttributeId)
 	SHADER_PARAMETER(int32, SelectedFlagAttributeId)
-	SHADER_PARAMETER(uint32, CopyEachSourceOnEveryTarget)
+	SHADER_PARAMETER(uint32, bCopyEachSourceOnEveryTarget)
 END_SHADER_PARAMETER_STRUCT()
 
 void UPCGCopyPointsAnalysisDataInterface::GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const
@@ -46,6 +44,8 @@ void UPCGCopyPointsAnalysisDataInterface::GetShaderParameters(TCHAR const* UID, 
 
 void UPCGCopyPointsAnalysisDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const
 {
+	Super::GetHLSL(OutHLSL, InDataInterfaceName);
+
 	TMap<FString, FStringFormatArg> TemplateArgs =
 	{
 		{ TEXT("DataInterfaceName"), InDataInterfaceName },
@@ -54,31 +54,15 @@ void UPCGCopyPointsAnalysisDataInterface::GetHLSL(FString& OutHLSL, FString cons
 	OutHLSL += FString::Format(TEXT(
 		"int {DataInterfaceName}_MatchAttributeId;\n"
 		"int {DataInterfaceName}_SelectedFlagAttributeId;\n"
-		"uint {DataInterfaceName}_CopyEachSourceOnEveryTarget;\n"
 		"\n"
 		"int CopyPoints_GetMatchAttributeId_{DataInterfaceName}() { return {DataInterfaceName}_MatchAttributeId; }\n"
 		"int CopyPoints_GetSelectedFlagAttributeId_{DataInterfaceName}() { return {DataInterfaceName}_SelectedFlagAttributeId; }\n"
-		"uint CopyPoints_GetCopyEachSourceOnEveryTarget_{DataInterfaceName}() { return {DataInterfaceName}_CopyEachSourceOnEveryTarget; }\n"
 		), TemplateArgs);
 }
 
 UComputeDataProvider* UPCGCopyPointsAnalysisDataInterface::CreateDataProvider() const
 {
 	return NewObject<UPCGCopyPointsAnalysisDataProvider>();
-}
-
-void UPCGCopyPointsAnalysisDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCopyPointsAnalysisDataProvider::Initialize);
-
-	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
-
-	const UPCGCopyPointsAnalysisDataInterface* DataInterface = CastChecked<UPCGCopyPointsAnalysisDataInterface>(InDataInterface);
-	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
-
-	Settings = CastChecked<UPCGCopyPointsSettings>(DataInterface->ProducerKernel->GetSettings());
-
-	bCopyEachSourceOnEveryTarget = Settings->bCopyEachSourceOnEveryTarget;
 }
 
 bool UPCGCopyPointsAnalysisDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
@@ -88,32 +72,42 @@ bool UPCGCopyPointsAnalysisDataProvider::PrepareForExecute_GameThread(UPCGDataBi
 		return false;
 	}
 
-	// Resolve attribute IDs from incoming data.
-	const FName MatchAttributeName = Settings->MatchAttribute;
-	MatchAttributeId = InBinding->GetAttributeId(MatchAttributeName, EPCGKernelAttributeType::Int);
-	ensure(MatchAttributeId != INDEX_NONE);
+	const FPCGKernelParams* KernelParams = InBinding->GetCachedKernelParams(ProducerKernel);
 
-	SelectedFlagAttributeId = InBinding->GetAttributeId(PCGCopyPointsConstants::SelectedFlagAttributeName, EPCGKernelAttributeType::Bool);
-	ensure(SelectedFlagAttributeId != INDEX_NONE);
+	if (!ensure(KernelParams))
+	{
+		return true;
+	}
+
+	Params.bCopyEachSourceOnEveryTarget = KernelParams->GetValueBool(GET_MEMBER_NAME_CHECKED(UPCGCopyPointsSettings, bCopyEachSourceOnEveryTarget));
+
+	// Resolve attribute IDs from incoming data.
+	const FName MatchAttributeName = KernelParams->GetValueName(GET_MEMBER_NAME_CHECKED(UPCGCopyPointsSettings, MatchAttribute));
+	Params.MatchAttributeId = InBinding->GetAttributeId(MatchAttributeName, EPCGKernelAttributeType::Int);
+	ensure(Params.MatchAttributeId != INDEX_NONE);
+
+	Params.SelectedFlagAttributeId = InBinding->GetAttributeId(PCGCopyPointsConstants::SelectedFlagAttributeName, EPCGKernelAttributeType::Bool);
+	ensure(Params.SelectedFlagAttributeId != INDEX_NONE);
 
 	return true;
 }
 
 FComputeDataProviderRenderProxy* UPCGCopyPointsAnalysisDataProvider::GetRenderProxy()
 {
-	FPCGCopyPointsAnalysisDataProviderProxy::FCopyPointsAnalysisData_RenderThread ProxyData;
-	ProxyData.MatchAttributeId = MatchAttributeId;
-	ProxyData.SelectedFlagAttributeId = SelectedFlagAttributeId;
-	ProxyData.bCopyEachSourceOnEveryTarget = bCopyEachSourceOnEveryTarget;
+	return new FPCGCopyPointsAnalysisDataProviderProxy(Params);
+}
 
-	return new FPCGCopyPointsAnalysisDataProviderProxy(MoveTemp(ProxyData));
+void UPCGCopyPointsAnalysisDataProvider::Reset()
+{
+	Params = {};
+	Super::Reset();
 }
 
 bool FPCGCopyPointsAnalysisDataProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
 	return InValidationData.ParameterStructSize == sizeof(FParameters)
-		&& Data.MatchAttributeId != INDEX_NONE
-		&& Data.SelectedFlagAttributeId != INDEX_NONE;
+		&& Params.MatchAttributeId != INDEX_NONE
+		&& Params.SelectedFlagAttributeId != INDEX_NONE;
 }
 
 void FPCGCopyPointsAnalysisDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
@@ -122,8 +116,8 @@ void FPCGCopyPointsAnalysisDataProviderProxy::GatherDispatchData(FDispatchData c
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
 		FParameters& Parameters = ParameterArray[InvocationIndex];
-		Parameters.MatchAttributeId = Data.MatchAttributeId;
-		Parameters.SelectedFlagAttributeId = Data.SelectedFlagAttributeId;
-		Parameters.CopyEachSourceOnEveryTarget = Data.bCopyEachSourceOnEveryTarget ? 1 : 0;
+		Parameters.MatchAttributeId = Params.MatchAttributeId;
+		Parameters.SelectedFlagAttributeId = Params.SelectedFlagAttributeId;
+		Parameters.bCopyEachSourceOnEveryTarget = Params.bCopyEachSourceOnEveryTarget ? 1 : 0;
 	}
 }

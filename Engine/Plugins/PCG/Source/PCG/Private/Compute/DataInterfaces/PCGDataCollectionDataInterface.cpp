@@ -258,6 +258,10 @@ void UPCGDataCollectionDataInterface::GetSupportedInputs(TArray<FShaderFunctionD
 			.AddReturnType(EShaderFundamentalType::Bool);
 
 		OutFunctions.AddDefaulted_GetRef()
+			.SetName(TEXT("GetFirstAttributeAsUint"))
+			.AddReturnType(EShaderFundamentalType::Uint);
+
+		OutFunctions.AddDefaulted_GetRef()
 			.SetName(TEXT("GetFirstAttributeAsInt"))
 			.AddReturnType(EShaderFundamentalType::Int);
 

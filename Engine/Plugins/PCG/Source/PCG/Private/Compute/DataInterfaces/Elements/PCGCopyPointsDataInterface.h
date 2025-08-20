@@ -3,16 +3,15 @@
 #pragma once
 
 #include "Compute/DataInterfaces/PCGComputeDataInterface.h"
-#include "ComputeFramework/ComputeDataProvider.h"
 
 #include "PCGCopyPointsDataInterface.generated.h"
 
 class FPCGCopyPointsDataInterfaceParameters;
-class UPCGCopyPointsSettings;
+struct FPCGKernelParams;
 
 /** Data Interface to marshal Copy Points settings to the GPU. */
 UCLASS(ClassGroup = (Procedural))
-class UPCGCopyPointsDataInterface : public UPCGComputeDataInterface
+class UPCGCopyPointsDataInterface : public UPCGKernelParamsDataInterface
 {
 	GENERATED_BODY()
 
@@ -29,7 +28,7 @@ public:
 };
 
 UCLASS()
-class UPCGCopyPointsDataProvider : public UPCGComputeDataProvider
+class UPCGCopyPointsDataProvider : public UPCGKernelParamsDataProvider
 {
 	GENERATED_BODY()
 
@@ -45,7 +44,9 @@ public:
 	//~ End UComputeDataProvider Interface
 
 public:
-	UPROPERTY()
+	/** This property bag instance is owned by the KernelParamsCache, so we are not responsible for its lifetime. */
+	const FPCGKernelParams* KernelParams = nullptr;
+
 	TArray<FUintVector2> SourceAndTargetDataIndices;
 };
 

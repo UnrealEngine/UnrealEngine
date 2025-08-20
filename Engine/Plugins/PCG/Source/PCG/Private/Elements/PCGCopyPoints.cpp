@@ -31,13 +31,11 @@ void UPCGCopyPointsSettings::CreateKernels(FPCGGPUCompilationContext& InOutConte
 	CreateParams.bRequiresOverridableParams = true;
 	CreateParams.NodeInputPinsToWire = { PCGCopyPointsConstants::SourcePointsLabel, PCGCopyPointsConstants::TargetPointsLabel };
 
-	UPCGComputeKernel* CopyKernel = PCGKernelHelpers::CreateKernel<UPCGCopyPointsKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
+	UPCGCopyPointsKernel* CopyKernel = PCGKernelHelpers::CreateKernel<UPCGCopyPointsKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
+	CopyKernel->SetMatchBasedOnAttribute(bMatchBasedOnAttribute);
 
 	if (bMatchBasedOnAttribute)
 	{
-		// Analysis kernel does not require any of the overridden properties used by the CopyPoints settings.
-		CreateParams.bRequiresOverridableParams = false;
-		
 		// Don't wire analysis kernel to node output pin, wire manually to the copy kernel below.
 		CreateParams.NodeOutputPinsToWire.Empty();
 

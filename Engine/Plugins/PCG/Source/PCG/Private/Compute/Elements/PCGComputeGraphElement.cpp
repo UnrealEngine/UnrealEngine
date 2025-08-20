@@ -292,6 +292,27 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 		InitializeBindingTask.Wait();
 
+		Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::InitializeKernelParams;
+
+		if (Context->AsyncState.ShouldStop())
+		{
+			return false;
+		}
+	}
+	case EPCGComputeGraphExecutionPhase::InitializeKernelParams: // Fallthrough
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(InitializeKernelParams);
+
+		if (UPCGDataBinding* DataBinding = Context->DataBinding.Get(); ensure(DataBinding))
+		{
+			// @todo_pcg: Move this to a worker thread.
+			if (!DataBinding->InitializeKernelParams(Context))
+			{
+				SleepUntilNextFrame();
+				return false;
+			}
+		}
+
 		Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::PreExecuteReadbacks;
 
 		if (Context->AsyncState.ShouldStop())

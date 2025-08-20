@@ -88,6 +88,9 @@ public:
 	/** Populates an array with all of the kernel pins in the compute graph. */
 	void GetKernelPins(TArray<FPCGKernelPin>& OutKernelPins) const;
 
+	int32 GetNumKernels() const;
+	const UComputeKernel* GetKernel(int32 InKernelIndex) const;
+
 	/** Validates and logs information about the graph known at compile time. */
 	bool AreGraphSettingsValid(FPCGContext* InContext) const;
 

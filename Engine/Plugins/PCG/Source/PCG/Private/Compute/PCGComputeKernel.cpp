@@ -57,9 +57,20 @@ void UPCGComputeKernel::Initialize(const FPCGComputeKernelParams& InParams)
 		PCGKernelFlags |= EPCGComputeKernelFlags::LogDataDescriptions;
 	}
 
-	if (InParams.bRequiresOverridableParams)
+	if (InParams.bRequiresOverridableParams && ResolvedSettings)
 	{
-		PCGKernelFlags |= EPCGComputeKernelFlags::RequiresOverridableParams;
+		// Copy any GPU supported overridable params from the settings.
+		for (const FPCGSettingsOverridableParam& OverridableParam : ResolvedSettings->OverridableParams())
+		{
+			if (OverridableParam.bSupportsGPU)
+			{
+				FPCGKernelOverridableParam& KernelOverridableParam = CachedOverridableParams.Emplace_GetRef();
+				KernelOverridableParam.Label = OverridableParam.Label;
+				KernelOverridableParam.PropertiesNames = OverridableParam.PropertiesNames;
+				KernelOverridableParam.bRequiresGPUReadback = OverridableParam.bRequiresGPUReadback;
+				KernelOverridableParam.bIsPropertyOverriddenByPin = ResolvedSettings->IsPropertyOverriddenByPin(OverridableParam.PropertiesNames);
+			}
+		}
 	}
 
 	bInitialized = true;
@@ -218,6 +229,19 @@ void UPCGComputeKernel::GatherAdditionalSources(TArray<TObjectPtr<UComputeSource
 			UE_LOG(LogPCG, Error, TEXT("Default additional compute source '%s' could not be resolved for kernel '%s'."), *AdditionalSourcePath.ToString(), *GetName());
 		}
 	}
+}
+
+bool UPCGComputeKernel::SplitGraphAtInput(FName InPinLabel) const
+{
+	for (const FPCGKernelOverridableParam& OverridableParam : CachedOverridableParams)
+	{
+		if (OverridableParam.bRequiresGPUReadback && OverridableParam.Label == InPinLabel)
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 UPCGComputeDataInterface* UPCGComputeKernel::CreateOutputPinDataInterface(const PCGComputeHelpers::FCreateDataInterfaceParams& InParams) const
@@ -524,6 +548,12 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 	}
 }
 
+void UPCGComputeKernel::GetInputPinsAndOverridablePins(TArray<FPCGPinProperties>& OutPins) const
+{
+	GetInputPins(OutPins);
+	GetOverridableParamPins(OutPins);
+}
+
 #if WITH_EDITOR
 bool UPCGComputeKernel::PerformStaticValidation()
 {
@@ -541,10 +571,8 @@ bool UPCGComputeKernel::ValidatePCGNode(TArray<FPCGKernelLogEntry>& OutLogEntrie
 #if PCG_KERNEL_LOGGING_ENABLED
 	if (PCGComputeKernel::CVarWarnOnOverridePinUsage.GetValueOnAnyThread())
 	{
-		// @todo_pcg: There are three classes of properties that still do not support overrides:
-		// 1. Properties which must be known at dispatch time (e.g. UPCGCopyPointsSettings::bCopyEachSourceToEveryTarget), so to support them we will need injected graph splits when they are overridden.
-		// 2. Properties which must be known at compile time (e.g. UPCGCopyPointsSettings::bMatchBasedOnAttribute), which would require compiling two versions of the kernel graph and branching dynamically at execution time.
-		// 3. Generic 'Overrides' pin available on all nodes with override pins.
+		// Note: Properties which must be known at compile time (e.g. UPCGCopyPointsSettings::bMatchBasedOnAttribute), are not supported.
+		// They would require compiling two versions of the kernel graph and branching dynamically at execution time.
 		// Note, nothing currently validates that params of this nature are not overridden, so implement new overrides with caution.
 
 		const UPCGNode* Node = Cast<UPCGNode>(Settings->GetOuter());
@@ -559,19 +587,14 @@ bool UPCGComputeKernel::ValidatePCGNode(TArray<FPCGKernelLogEntry>& OutLogEntrie
 				EPCGKernelLogVerbosity::Warning);
 		}
 
-		for (TFieldIterator<FProperty> PropIt(Settings->GetClass()); PropIt; ++PropIt)
+		for (const FPCGSettingsOverridableParam& OverridableParam : Settings->OverridableParams())
 		{
-			const FName PropertyName = (*PropIt)->GetFName();
-
-			if (!Settings->OverridableParamsForGPU().ContainsByPredicate([PropertyName](const FPCGSettingsOverridableParam& OverridableParam) { return OverridableParam.Label == PropertyName; }))
+			if (!OverridableParam.bSupportsGPU && Settings->IsPropertyOverriddenByPin(OverridableParam.PropertiesNames))
 			{
-				if (Settings->IsPropertyOverriddenByPin(PropertyName))
-				{
-					OutLogEntries.Emplace(FText::Format(
-						LOCTEXT("UnsupportedOverrideError", "Tried to override parameter '{0}', but this parameter does not support overrides when executing on the GPU at this time."),
-						FText::FromName(PropertyName)),
-						EPCGKernelLogVerbosity::Warning);
-				}
+				OutLogEntries.Emplace(FText::Format(
+					LOCTEXT("UnsupportedOverrideError", "Tried to override parameter '{0}', but this parameter does not support overrides when executing on the GPU at this time."),
+					FText::FromName(OverridableParam.Label)),
+					EPCGKernelLogVerbosity::Warning);
 			}
 		}
 	}
@@ -618,17 +641,14 @@ bool UPCGComputeKernel::AreInputEdgesValid(TArray<FPCGKernelLogEntry>& OutLogEnt
 }
 #endif
 
-void UPCGComputeKernel::FillOverridableParamsPins(TArray<FPCGPinProperties>& OutPins) const
+void UPCGComputeKernel::GetOverridableParamPins(TArray<FPCGPinProperties>& OutPins) const
 {
-	if (const UPCGSettings* Settings = GetSettings())
+	for (const FPCGKernelOverridableParam& OverridableParam : CachedOverridableParams)
 	{
-		for (const FPCGSettingsOverridableParam& OverridableParam : Settings->OverridableParamsForGPU())
+		if (OverridableParam.bIsPropertyOverriddenByPin)
 		{
-			if (Settings->IsPropertyOverriddenByPin(OverridableParam.Label))
-			{
-				FPCGPinProperties& ParamPin = OutPins.Emplace_GetRef(OverridableParam.Label, EPCGDataType::Param, /*bInAllowMultipleConnections=*/false, /*bAllowMultipleData=*/false);
-				ParamPin.SetOverrideOrUserParamPin();
-			}
+			FPCGPinProperties& ParamPin = OutPins.Emplace_GetRef(OverridableParam.Label, EPCGDataType::Param, /*bInAllowMultipleConnections=*/false, /*bAllowMultipleData=*/false);
+			ParamPin.SetOverrideOrUserParamPin();
 		}
 	}
 }

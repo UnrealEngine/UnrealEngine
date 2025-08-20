@@ -234,7 +234,8 @@ namespace Icons
 namespace PCGObjectMetadata
 {
 	const FName Overridable = TEXT("PCG_Overridable");
-	const FName OverridableGPU = TEXT("PCG_OverridableGPU");
+	const FName OverridableCPUAndGPU = TEXT("PCG_OverridableCPUAndGPU");
+	const FName OverridableCPUAndGPUWithReadback = TEXT("PCG_OverridableCPUAndGPUWithReadback");
 	const FName NotOverridable = TEXT("PCG_NotOverridable");
 	const FName OverridableChildProperties = TEXT("PCG_OverridableChildProperties");
 	const FName OverrideAliases = TEXT("PCG_OverrideAliases");
@@ -245,11 +246,14 @@ namespace PCGObjectMetadata
 	// Metadata usable in UPROPERTY for customizing the behavior when displaying the property in a property panel or graph node
 	enum
 	{
-		/// [PropertyMetadata] Indicates that the property is overridable by params.
+		/// [PropertyMetadata] Indicates that the property is overridable by params on the CPU.
 		PCG_Overridable,
 
-		/// [PropertyMetadata] Indicates that the property is overridable by params on the GPU.
-		PCG_OverridableGPU,
+		/// [PropertyMetadata] Indicates that the property is overridable by params on the CPU and GPU.
+		PCG_OverridableCPUAndGPU,
+
+		/// [PropertyMetadata] Indicates that the property is overridable by params on the CPU and GPU and the overridden value will be read back for use in CPU computation during compute graph dispatch.
+		PCG_OverridableCPUAndGPUWithReadback,
 
 		/// [PropertyMetadata] Indicates that the property is not-overridable by params. Used in structs to hide some parameters
 		PCG_NotOverridable,

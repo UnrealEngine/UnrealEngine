@@ -5,7 +5,6 @@
 #include "PCGContext.h"
 #include "PCGNode.h"
 #include "PCGParamData.h"
-#include "PCGSettings.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGComputeKernel.h"
@@ -63,6 +62,7 @@ void UPCGDataBinding::InitializeTables(FPCGContext* InContext)
 
 void UPCGDataBinding::ReleaseTransientResources()
 {
+	KernelParamsCache.Reset();
 	SourceBufferAttributeToGraphAttributeIndex.Reset();
 	GraphAttributeToSourceBufferAttributeIndex.Reset();
 	SourceBufferToGraphStringKey.Reset();
@@ -318,6 +318,21 @@ bool UPCGDataBinding::ReadbackInputDataToCPU(int32 InInputDataIndex)
 	}
 
 	return true;
+}
+
+bool UPCGDataBinding::InitializeKernelParams(FPCGContext* InContext)
+{
+	return KernelParamsCache.Initialize(InContext, this);
+}
+
+const FPCGKernelParams* UPCGDataBinding::GetCachedKernelParams(const UPCGComputeKernel* InKernel) const
+{
+	return InKernel ? GetCachedKernelParams(InKernel->GetKernelIndex()) : nullptr;
+}
+
+const FPCGKernelParams* UPCGDataBinding::GetCachedKernelParams(int32 InKernelIndex) const
+{
+	return KernelParamsCache.GetCachedKernelParams(InKernelIndex);
 }
 
 void UPCGDataBinding::AddInputDataAttributesToTable()

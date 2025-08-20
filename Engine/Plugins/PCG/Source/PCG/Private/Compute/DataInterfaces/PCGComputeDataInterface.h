@@ -161,3 +161,24 @@ protected:
 	TWeakObjectPtr<UPCGDataBinding> Binding;
 	const FPCGDataCollectionDesc* PinDesc = nullptr;
 };
+
+/** Interface for marshalling settings/params to the GPU. */
+UCLASS(Abstract, ClassGroup = (Procedural))
+class UPCGKernelParamsDataInterface : public UPCGComputeDataInterface
+{
+	GENERATED_BODY()
+
+public:
+	//~ Begin UComputeDataInterface Interface
+	void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
+	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
+	//~ End UComputeDataInterface Interface
+};
+
+UCLASS(Abstract, ClassGroup (Procedural))
+class UPCGKernelParamsDataProvider : public UPCGComputeDataProvider
+{
+	GENERATED_BODY()
+
+	// Nothing implemented, but provided to avoid breaking changes in the future in case it becomes necessary.
+};

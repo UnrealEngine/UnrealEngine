@@ -11,15 +11,11 @@
 #include "PCGPin.h"
 #include "PCGSubgraph.h"
 #include "PCGSubsystem.h"
-#include "Compute/PCGComputeCommon.h"
-#include "Compute/PCGComputeGraph.h"
-#include "Compute/PCGDataBinding.h"
-#include "Compute/PCGDataForGPU.h"
 #include "Elements/PCGAddTag.h"
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
-#include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
+#include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
 #include "Misc/Crc.h"
 #include "Serialization/ArchiveObjectCrc32.h"
@@ -282,6 +278,7 @@ void UPCGSettings::PostEditUndo()
 	// CachedOverridableParams was reset to previous value
 	// Therefore we need to rebuild the properties array since it is transient.
 	InitializeCachedOverridableParams();
+	InitializeOverriddenSettingsPropertyBag();
 
 	Super::PostEditUndo();
 }
@@ -307,6 +304,8 @@ void UPCGSettings::PostLoad()
 	InitializeCachedOverridableParams(/*bReset=*/false);
 #endif // WITH_EDITOR
 
+	InitializeOverriddenSettingsPropertyBag();
+
 #if WITH_EDITOR
 	if (ExecutionMode_DEPRECATED != EPCGSettingsExecutionMode::Enabled)
 	{
@@ -326,6 +325,8 @@ void UPCGSettings::PostInitProperties()
 #if WITH_EDITOR
 	InitializeCachedOverridableParams();
 #endif //WITH_EDITOR
+
+	InitializeOverriddenSettingsPropertyBag();
 
 	// For new objects, use type hash as a seed so we don't get multiple nodes doing randomness in an identical way (we had a case where
 	// a Point Subset followed by a Density Noise produced uniform densities because the random seeds/streams were correllated).
@@ -418,6 +419,16 @@ bool UPCGSettings::HasOverridableParam(FName InParamName) const
 	{
 		return !ParamToCheck.PropertiesNames.IsEmpty() && ParamToCheck.PropertiesNames.Last() == InParamName;
 	}) != nullptr;
+}
+
+FInstancedPropertyBag UPCGSettings::CreateEmptyPropertyBagInstance() const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSettings::CreateEmptyPropertyBagInstance);
+
+	FInstancedPropertyBag Instance;
+	Instance.InitializeFromBagStruct(OverriddenSettingsPropertyBag);
+
+	return Instance;
 }
 
 void UPCGSettings::AddExecutionDependencyPin(TArray<FPCGPinProperties>& OutPins) const
@@ -730,6 +741,7 @@ void UPCGSettings::PostPaste()
 	// Params are not properly built when importing from pasted text (because param
 	// Properties are transient/unserialized), so we should reinitialize in post
 	InitializeCachedOverridableParams(/*bReset=*/true);
+	InitializeOverriddenSettingsPropertyBag();
 }
 
 bool UPCGSettings::CanUseExecutionDependencyPinForCulling() const
@@ -911,9 +923,11 @@ bool UPCGSettings::IsPinUsedByNodeExecution(const UPCGPin* InPin) const
 	{
 		auto MatchesPinLabel = [PinLabel = InPin->Properties.Label](const FPCGSettingsOverridableParam& OverridableParam) { return OverridableParam.Label == PinLabel; };
 
+		const FPCGSettingsOverridableParam* Param = OverridableParams().FindByPredicate(MatchesPinLabel);
+
 		// Pin is not in use if we are in GPU execution mode and the pin is an OverridableParam that doesn't support GPU overrides.
 		// Generic overrides pin is also not supported.
-		if ((OverridableParams().ContainsByPredicate(MatchesPinLabel) && !OverridableParamsForGPU().ContainsByPredicate(MatchesPinLabel)) || InPin->Properties.Label == PCGPinConstants::DefaultParamsLabel)
+		if ((Param && !Param->bSupportsGPU) || InPin->Properties.Label == PCGPinConstants::DefaultParamsLabel)
 		{
 			return false;
 		}
@@ -951,15 +965,8 @@ TArray<FPCGSettingsOverridableParam> UPCGSettings::GatherOverridableParams() con
 	PCGSettingsHelpers::FPCGGetAllOverridableParamsConfig Config;
 	Config.bUseSeed = UseSeed();
 	Config.IncludeMetadataValues.Add(PCGObjectMetadata::Overridable);
-	Config.ExcludeMetadataValues.Add(PCGObjectMetadata::NotOverridable);
-
-	return PCGSettingsHelpers::GetAllOverridableParams(GetClass(), Config);
-}
-
-TArray<FPCGSettingsOverridableParam> UPCGSettings::GatherOverridableParamsGPU() const
-{
-	PCGSettingsHelpers::FPCGGetAllOverridableParamsConfig Config;
-	Config.IncludeMetadataValues.Add(PCGObjectMetadata::OverridableGPU);
+	Config.IncludeMetadataValues.Add(PCGObjectMetadata::OverridableCPUAndGPU);
+	Config.IncludeMetadataValues.Add(PCGObjectMetadata::OverridableCPUAndGPUWithReadback);
 	Config.ExcludeMetadataValues.Add(PCGObjectMetadata::NotOverridable);
 
 	return PCGSettingsHelpers::GetAllOverridableParams(GetClass(), Config);
@@ -1020,11 +1027,6 @@ void UPCGSettings::InitializeCachedOverridableParams(bool bReset)
 				}
 			}
 		}
-	}
-
-	if (CachedOverridableParamsGPU.IsEmpty() || bReset)
-	{
-		CachedOverridableParamsGPU = GatherOverridableParamsGPU();
 	}
 #endif // WITH_EDITOR
 
@@ -1099,6 +1101,28 @@ void UPCGSettings::InitializeCachedOverridableParams(bool bReset)
 			bHasAnyOverridableHardReferences = true;
 		}
 	}
+}
+
+void UPCGSettings::InitializeOverriddenSettingsPropertyBag()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSettings::InitializeOverriddenSettingsPropertyBag);
+
+	const UClass* BaseClass = UPCGSettings::StaticClass();
+	const UClass* SettingsClass = GetClass();
+
+	TArray<FPropertyBagPropertyDesc> Descriptors;
+
+	for (TFieldIterator<FProperty> It(SettingsClass); It; ++It)
+	{
+		// Only include properties declared in classes *after* the abstract base class UPCGSettings (almost all properties in UPCGSettings are not interesting for override).
+		// @todo_pcg: We should probably whitelist some UPCGSettings properties (e.g. Seed).
+		if (It->GetOwnerClass()->IsChildOf(BaseClass) && It->GetOwnerClass() != BaseClass)
+		{
+			Descriptors.Emplace(It->GetFName(), *It);
+		}
+	}
+
+	OverriddenSettingsPropertyBag = UPropertyBag::GetOrCreateFromDescs(Descriptors);
 }
 
 void UPCGSettings::FixingOverridableParamPropertyClass(FPCGSettingsOverridableParam& Param) const

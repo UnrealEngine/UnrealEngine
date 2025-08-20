@@ -162,6 +162,16 @@ void UPCGComputeGraph::GetKernelPins(TArray<FPCGKernelPin>& OutKernelPins) const
 	KernelPinToFirstBinding.GenerateKeyArray(OutKernelPins);
 }
 
+int32 UPCGComputeGraph::GetNumKernels() const
+{
+	return KernelInvocations.Num();
+}
+
+const UComputeKernel* UPCGComputeGraph::GetKernel(int32 InKernelIndex) const
+{
+	return KernelInvocations.IsValidIndex(InKernelIndex) ? KernelInvocations[InKernelIndex] : nullptr;
+}
+
 bool UPCGComputeGraph::AreGraphSettingsValid(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGComputeGraph::AreGraphSettingsValid);
@@ -305,7 +315,7 @@ void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding
 			UE_LOG(LogPCG, Display, TEXT("Kernel: %s"), *PCGKernel->GetName());
 
 			TArray<FPCGPinProperties> InputPins;
-			PCGKernel->GetInputPins(InputPins);
+			PCGKernel->GetInputPinsAndOverridablePins(InputPins);
 			for (const FPCGPinProperties& Pin : InputPins)
 			{
 				if (Pin.Label != NAME_None)

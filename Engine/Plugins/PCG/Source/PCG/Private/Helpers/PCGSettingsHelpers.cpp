@@ -437,6 +437,8 @@ namespace PCGSettingsHelpers
 					}
 
 #if WITH_EDITOR
+					Param.bSupportsGPU = ChildParam.bSupportsGPU;
+					Param.bRequiresGPUReadback = ChildParam.bRequiresGPUReadback;
 					GatherAliases(Property, Param);
 					// For all already found aliases, add them to the current param, with the index incremented by 1.
 					for (TPair<int32, FPCGPropertyAliases>& It : ChildParam.MapOfAliases)
@@ -486,6 +488,8 @@ namespace PCGSettingsHelpers
 				Param.bHasNameClash = bHasNameClash;
 #if WITH_EDITOR
 				Param.Label = bHasNameClash ? FName(Param.GetPropertyPath()) : Label;
+				Param.bSupportsGPU = Property->HasMetaData(PCGObjectMetadata::OverridableCPUAndGPU) || Property->HasMetaData(PCGObjectMetadata::OverridableCPUAndGPUWithReadback);
+				Param.bRequiresGPUReadback = Property->HasMetaData(PCGObjectMetadata::OverridableCPUAndGPUWithReadback);
 				GatherAliases(Property, Param);
 #endif // WITH_EDITOR
 			}

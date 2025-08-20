@@ -348,4 +348,12 @@ namespace PCGAttributeAccessorHelpers
 
 		InArray = MoveTemp(SortedArray);
 	}
+
+	template <typename T>
+	bool GetOverrideParamValue(const IPCGAttributeAccessor& InAccessor, T& OutValue)
+	{
+		// Override were using the first entry (0) by default.
+		FPCGAttributeAccessorKeysEntries FirstEntry(PCGFirstEntryKey);
+		return InAccessor.Get<T>(OutValue, FirstEntry, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible);
+	}
 }

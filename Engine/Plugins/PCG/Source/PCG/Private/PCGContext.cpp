@@ -36,14 +36,6 @@ TAutoConsoleVariable<bool> CVarPCGEnablePointArrayData(
 namespace PCGContextHelpers
 {
 	thread_local bool bIsInitializingSettings = false;
-
-	template <typename T>
-	bool GetOverrideParamValue(const IPCGAttributeAccessor& InAccessor, T& OutValue)
-	{
-		// Override were using the first entry (0) by default.
-		FPCGAttributeAccessorKeysEntries FirstEntry(PCGFirstEntryKey);
-		return InAccessor.Get<T>(OutValue, FirstEntry, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible);
-	}
 }
 
 FPCGContext::~FPCGContext()
@@ -252,7 +244,7 @@ void FPCGContext::InitializeSettings(bool bSkipPostLoad)
 						}
 
 						FSoftObjectPath ObjectPath;
-						if (PCGContextHelpers::GetOverrideParamValue(*AttributeAccessor, ObjectPath))
+						if (PCGAttributeAccessorHelpers::GetOverrideParamValue(*AttributeAccessor, ObjectPath))
 						{
 							FGCScopeGuard GCScope;
 							if (!ObjectPath.ResolveObject())
@@ -422,7 +414,7 @@ void FPCGContext::OverrideSettings()
 			FPCGAttributeAccessorKeysEntries FirstEntry(PCGFirstEntryKey);
 					
 			PropertyType Value{};
-			if (!PCGContextHelpers::GetOverrideParamValue(*AttributeAccessor, Value))
+			if (!PCGAttributeAccessorHelpers::GetOverrideParamValue(*AttributeAccessor, Value))
 			{
 				PCGE_LOG_C(Warning, GraphAndLog, this, FText::Format(LOCTEXT("ConversionFailed", "Parameter '{0}' cannot be converted from attribute '{1}'"), FText::FromName(Param.Label), FText::FromName(AttributeName)));
 				return false;
