@@ -89,14 +89,9 @@ namespace Metasound::Engine
 			TObjectPtr<UMetaSoundBuilderBase> NewBuilder = 
 				CastChecked<UMetaSoundBuilderBase>(NewObject<UObject>(GetTransientPackage(), &BuilderUClass, NewName, RF_Transactional | RF_Transient));
 
-			FMetaSoundFrontendDocumentBuilder& BuilderRef = NewBuilder->GetBuilder();
-			BuilderRef = FMetaSoundFrontendDocumentBuilder(DocInterface);
+			NewBuilder->Initialize(DocInterface);
 			const FMetasoundFrontendDocument& Document = DocInterface->GetConstDocument();
 			const FMetasoundFrontendClassName& ClassName = Document.RootGraph.Metadata.GetClassName();
-			if (!ClassName.IsValid())
-			{
-				BuilderRef.InitDocument();
-			}
 
 			checkf(ClassName.IsValid(), TEXT("Document initialization must result in a valid class name being generated"));
 			AddBuilderInternal(ClassName, NewBuilder);

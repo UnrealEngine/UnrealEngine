@@ -506,19 +506,21 @@ void UMetaSoundSourceBuilder::OnEdgeAdded(int32 EdgeIndex) const
 void UMetaSoundSourceBuilder::OnInputAdded(int32 InputIndex)
 {
 	using namespace Metasound::DynamicGraph;
+	using namespace Metasound::Frontend;
 
-	ExecuteAuditionableTransaction([this, InputIndex](FDynamicOperatorTransactor& Transactor)
+	const FMetasoundFrontendDocument& Doc = Builder.GetConstDocumentChecked();
+	const FMetasoundFrontendGraphClass& GraphClass = Doc.RootGraph;
+	const FMetasoundFrontendClassInput& NewInput = GraphClass.GetDefaultInterface().Inputs[InputIndex];
+
+	constexpr bool bCreateUObjectProxies = true;
+	UMetaSoundSource& Source = GetMetaSoundSource();
+	Source.RuntimeInputData.InputMap.Add(NewInput.Name, UMetaSoundSource::CreateRuntimeInput(IDataTypeRegistry::Get(), NewInput, bCreateUObjectProxies, UMetaSoundSettings::GetPageOrder()));
+
+	ExecuteAuditionableTransaction([this, InputIndex, &NewInput](FDynamicOperatorTransactor& Transactor)
 	{
 		using namespace Metasound;
 		using namespace Metasound::Frontend;
 
-		const FMetasoundFrontendDocument& Doc = Builder.GetConstDocumentChecked();
-		const FMetasoundFrontendGraphClass& GraphClass = Doc.RootGraph;
-		const FMetasoundFrontendClassInput& NewInput = GraphClass.GetDefaultInterface().Inputs[InputIndex];
-
-		constexpr bool bCreateUObjectProxies = true;
-		UMetaSoundSource& Source = GetMetaSoundSource();
-		Source.RuntimeInputData.InputMap.Add(NewInput.Name, UMetaSoundSource::CreateRuntimeInput(IDataTypeRegistry::Get(), NewInput, bCreateUObjectProxies, UMetaSoundSettings::GetPageOrder()));
 
 		for (uint64 AudioComponentID : LiveComponentIDs)
 		{
@@ -846,17 +848,17 @@ void UMetaSoundSourceBuilder::OnRemovingInput(int32 InputIndex)
 {
 	using namespace Metasound::DynamicGraph;
 
-	ExecuteAuditionableTransaction([this, InputIndex](FDynamicOperatorTransactor& Transactor)
+	const FMetasoundFrontendDocument& Doc = Builder.GetConstDocumentChecked();
+	const FMetasoundFrontendGraphClass& GraphClass = Doc.RootGraph;
+	const FMetasoundFrontendClassInput& InputBeingRemoved = GraphClass.GetDefaultInterface().Inputs[InputIndex];
+
+	UMetaSoundSource& Source = GetMetaSoundSource();
+	Source.RuntimeInputData.InputMap.Remove(InputBeingRemoved.Name);
+
+	ExecuteAuditionableTransaction([this, InputIndex, &InputBeingRemoved](FDynamicOperatorTransactor& Transactor)
 	{
 		using namespace Metasound;
 		using namespace Metasound::Frontend;
-
-		const FMetasoundFrontendDocument& Doc = Builder.GetConstDocumentChecked();
-		const FMetasoundFrontendGraphClass& GraphClass = Doc.RootGraph;
-		const FMetasoundFrontendClassInput& InputBeingRemoved = GraphClass.GetDefaultInterface().Inputs[InputIndex];
-
-		UMetaSoundSource& Source = GetMetaSoundSource();
-		Source.RuntimeInputData.InputMap.Remove(InputBeingRemoved.Name);
 
 		Transactor.RemoveInputDataDestination(InputBeingRemoved.Name);
 

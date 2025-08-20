@@ -574,6 +574,9 @@ public:
 
 	// Resets FrontendBuilder instance, creating a transient MetaSound document that is managed by this UObject Builder.
 	UE_API void Initialize();
+	// Initializes builder given an existing document interface 
+	UE_API void Initialize(TScriptInterface<IMetaSoundDocumentInterface>& DocInterface);
+
 
 protected:
 	virtual void BuildAndOverwriteMetaSoundInternal(TScriptInterface<IMetaSoundDocumentInterface> ExistingMetaSound, bool bForceUniqueClassName) const PURE_VIRTUAL(UMetaSoundBuilderBase::BuildAndOverwriteMetaSoundInternal, ;);

@@ -1026,6 +1026,22 @@ void UMetaSoundBuilderBase::Initialize()
 	InitDelegates(*DocumentDelegates);
 }
 
+void UMetaSoundBuilderBase::Initialize(TScriptInterface<IMetaSoundDocumentInterface>& DocInterface)
+{
+	using namespace Metasound::Frontend;
+	
+	TSharedRef<FDocumentModifyDelegates> DocumentDelegates = MakeShared<FDocumentModifyDelegates>(DocInterface->GetConstDocument());
+	Builder = FMetaSoundFrontendDocumentBuilder(DocInterface, DocumentDelegates);
+	const FMetasoundFrontendDocument& Document = DocInterface->GetConstDocument();
+	const FMetasoundFrontendClassName& DocClassName = Document.RootGraph.Metadata.GetClassName();
+	if (!DocClassName.IsValid())
+	{
+		Builder.InitDocument();
+	}
+
+	InitDelegates(*DocumentDelegates);
+}
+
 void UMetaSoundBuilderBase::InitNodeLocations()
 {
 	Builder.InitNodeLocations();
