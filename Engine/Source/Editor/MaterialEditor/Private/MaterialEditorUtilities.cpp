@@ -124,6 +124,14 @@ FText FMaterialEditorUtilities::GetOriginalObjectName(const class UEdGraph* Grap
 	{
 		return MaterialEditor->GetOriginalObjectName();
 	}
+
+	// When diffing Material, there might not be any MaterialEditor opened for the Material
+	// So we have to get the MaterialGraph's name another way
+	if (UMaterial* GraphMaterial = Cast<UMaterial>(Graph->GetOuter()))
+	{
+		return FText::FromString(GraphMaterial->GetName());
+	}
+	
 	return FText::GetEmpty();
 }
 

@@ -249,6 +249,8 @@ void FMaterialEditorViewportClient::FocusViewportOnBounds(const FBoxSphereBounds
 void SMaterialEditor3DPreviewViewport::Construct(const FArguments& InArgs)
 {
 	MaterialEditorPtr = InArgs._MaterialEditor;
+	PreviewMaterialPtr = InArgs._PreviewMaterial;
+
 	AdvancedPreviewScene = MakeShareable(new FAdvancedPreviewScene(FPreviewScene::ConstructionValues()));
 
 	// restore last used feature level
@@ -273,13 +275,10 @@ void SMaterialEditor3DPreviewViewport::Construct(const FArguments& InArgs)
 	PreviewMeshComponent = nullptr;
 	PostProcessVolumeActor = nullptr;
 
-	if (MaterialEditorPtr.IsValid())
+	UMaterialInterface* Material = GetPreviewingMaterialInterface();
+	if (Material)
 	{
-		UMaterialInterface* Material = MaterialEditorPtr.Pin()->GetMaterialInterface();
-		if (Material)
-		{
-			SetPreviewMaterial(Material);
-		}
+		SetPreviewMaterial(Material);
 	}
 
 	SetPreviewAsset( GUnrealEd->GetThumbnailManager()->EditorSphere );
@@ -347,7 +346,7 @@ void SMaterialEditor3DPreviewViewport::RefreshViewport()
 
 bool SMaterialEditor3DPreviewViewport::SetPreviewAsset(UObject* InAsset)
 {
-	if (!MaterialEditorPtr.Pin()->ApproveSetPreviewAsset(InAsset))
+	if (MaterialEditorPtr.IsValid() && !MaterialEditorPtr.Pin()->ApproveSetPreviewAsset(InAsset))
 	{
 		return false;
 	}
@@ -724,8 +723,10 @@ void SMaterialEditor3DPreviewViewport::BindCommands()
 
 	const FMaterialEditorCommands& Commands = FMaterialEditorCommands::Get();
 
-	check(MaterialEditorPtr.IsValid());
-	CommandList->Append(MaterialEditorPtr.Pin()->GetToolkitCommands());
+	if(MaterialEditorPtr.IsValid())
+	{
+		CommandList->Append(MaterialEditorPtr.Pin()->GetToolkitCommands());
+	}
 
 	// Add the commands to the toolkit command list so that the toolbar buttons can find them
 	CommandList->MapAction(
@@ -773,6 +774,11 @@ void SMaterialEditor3DPreviewViewport::OnFocusViewportToSelection()
 	}
 }
 
+UMaterialInterface* SMaterialEditor3DPreviewViewport::GetPreviewingMaterialInterface()
+{
+	return MaterialEditorPtr.IsValid() ? MaterialEditorPtr.Pin()->GetMaterialInterface() : PreviewMaterialPtr.Get();
+}
+
 void SMaterialEditor3DPreviewViewport::OnSetPreviewPrimitive(EThumbnailPrimType PrimType, bool bInitialLoad)
 {
 	if (SceneViewport.IsValid())
@@ -791,7 +797,7 @@ void SMaterialEditor3DPreviewViewport::OnSetPreviewPrimitive(EThumbnailPrimType 
 			SetPreviewAsset(Primitive);
 			
 			// Clear the thumbnail preview mesh
-			if (UMaterialInterface* MaterialInterface = MaterialEditorPtr.Pin()->GetMaterialInterface())
+			if (UMaterialInterface* MaterialInterface = GetPreviewingMaterialInterface())
 			{
 				MaterialInterface->PreviewMesh = nullptr;
 				FMaterialEditor::UpdateThumbnailInfoPreviewMesh(MaterialInterface);
@@ -816,7 +822,7 @@ void SMaterialEditor3DPreviewViewport::OnSetPreviewMeshFromSelection()
 	bool bFoundPreviewMesh = false;
 	FEditorDelegates::LoadSelectedAssetsIfNeeded.Broadcast();
 
-	UMaterialInterface* MaterialInterface = MaterialEditorPtr.Pin()->GetMaterialInterface();
+	UMaterialInterface* MaterialInterface = GetPreviewingMaterialInterface();
 
 	// Look for a selected asset that can be converted to a mesh component
 	for (FSelectionIterator SelectionIt(*GEditor->GetSelectedObjects()); SelectionIt && !bFoundPreviewMesh; ++SelectionIt)
@@ -1005,7 +1011,7 @@ TSharedPtr<IPreviewProfileController> SMaterialEditor3DPreviewViewport::CreatePr
 void SMaterialEditor3DPreviewViewport::PopulateViewportOverlays(TSharedRef<class SOverlay> Overlay)
 {
 	// only show topology widget for material instances
-	if (Substrate::IsMaterialLayeringSupportEnabled() && Cast<UMaterialInstance>(MaterialEditorPtr.Pin()->GetMaterialInterface()))
+	if (Substrate::IsMaterialLayeringSupportEnabled() && MaterialEditorPtr.IsValid() && Cast<UMaterialInstance>(MaterialEditorPtr.Pin()->GetMaterialInterface()))
 	{
 		Overlay->AddSlot()
 			// clang-format off

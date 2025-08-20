@@ -487,9 +487,39 @@ static UEdGraphPin* FindOtherLink(TArray<UEdGraphPin*>& Links2, int32 OriginalIn
 	return BestMatch;
 }
 
+static bool CheckGraphNodePin(UEdGraphPin* OldLinkedPin, UEdGraphPin* NewLinkedPin)
+{
+	if (!OldLinkedPin || !NewLinkedPin)
+	{
+		return false;
+	}
+
+	for (int32 i = 0; i < OldLinkedPin->LinkedTo.Num(); ++i)
+	{
+		UEdGraphPin* OldLinkedToPin = OldLinkedPin->LinkedTo[i];
+		UEdGraphPin* NewLinkedToPin = NewLinkedPin->LinkedTo.IsValidIndex(i) ? FindOtherLink(NewLinkedPin->LinkedTo, i, OldLinkedToPin) : nullptr;
+
+		if (!OldLinkedToPin || !NewLinkedToPin)
+		{
+			continue;
+		}
+
+		UEdGraphNode* OldLinkedToNode = OldLinkedToPin->GetOwningNode();
+		UEdGraphNode* NewLinkedToNode = NewLinkedToPin->GetOwningNode();
+
+		if (OldLinkedToNode && NewLinkedToNode && !FGraphDiffControl::IsNodeMatch(OldLinkedToNode, NewLinkedToNode))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 /** Determine if the LinkedTo pins are the same */
 static bool LinkedToDifferent(UEdGraphPin* OldPin, UEdGraphPin* NewPin, const TArray<UEdGraphPin*>& OldLinks, TArray<UEdGraphPin*>& NewLinks, FDiffResults& Results)
 {
+	const UPackage* const TransientPackage = GetTransientPackage();
 	const int32 Size = OldLinks.Num();
 	bool bHasResult = false;
 	for(int32 i = 0;i<Size;++i)
@@ -511,6 +541,13 @@ static bool LinkedToDifferent(UEdGraphPin* OldPin, UEdGraphPin* NewPin, const TA
 		{
 			DiffR_LinkedToNode(Results, OldPin, NewPin, OldNode, NewNode);
 			KEEP_GOING_IF_RESULTS()
+		}
+		// ignore PinId for generated graphs, like the material graphs - instead do a more expensive comparison
+		// of the pin's node to detect changed links:
+		else if (OldNode->GetPackage() == TransientPackage && NewNode->GetPackage() == TransientPackage
+			&& CheckGraphNodePin(OldLinkedPin, NewLinkedPin))
+		{
+			continue;
 		}
 		else if (OldLinkedPin->PinId != NewLinkedPin->PinId)
 		{

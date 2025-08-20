@@ -4,7 +4,7 @@
 
 #include "AsyncStateTreeDiff.h"
 #include "DiffUtils.h"
-#include "Editor/Kismet/Private/DiffControl.h"
+#include "DiffControl.h"
 #include "Internationalization/Text.h"
 #include "UObject/ObjectKey.h"
 #include "UObject/StrongObjectPtr.h"

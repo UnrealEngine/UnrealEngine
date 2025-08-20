@@ -28,8 +28,10 @@ class UMeshComponent;
 class SMaterialEditor3DPreviewViewport : public SEditorViewport, public FGCObject, public ICommonEditorViewportToolbarInfoProvider
 {
 public:
-	SLATE_BEGIN_ARGS( SMaterialEditor3DPreviewViewport ){}
+	SLATE_BEGIN_ARGS( SMaterialEditor3DPreviewViewport )
+		: _PreviewMaterial(nullptr){}
 		SLATE_ARGUMENT(TWeakPtr<IMaterialEditor>, MaterialEditor)
+		SLATE_ARGUMENT(UMaterialInterface*, PreviewMaterial)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -100,6 +102,8 @@ protected:
 	virtual void BindCommands() override;
 	virtual void OnFocusViewportToSelection() override;
 private:
+	/** If we have a MaterialEditor, it will look up the preview material from that. Otherwise it will fallback to previewing this material */
+	UMaterialInterface* GetPreviewingMaterialInterface();
 
 	void OnPropertyChanged(UObject* ObjectBeingModified, FPropertyChangedEvent& PropertyChangedEvent);
 
@@ -113,6 +117,9 @@ private:
 
 	/** Pointer back to the material editor tool that owns us */
 	TWeakPtr<IMaterialEditor> MaterialEditorPtr;
+
+	/** The material we're previewing if we're not hosted by a material editor. Used for diffs. */
+	TWeakObjectPtr<UMaterialInterface> PreviewMaterialPtr;
 
 	/** Level viewport client */
 	TSharedPtr<class FMaterialEditorViewportClient> EditorViewportClient;

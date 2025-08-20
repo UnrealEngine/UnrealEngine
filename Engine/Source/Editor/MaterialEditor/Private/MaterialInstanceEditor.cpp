@@ -68,6 +68,8 @@
 #include "SMaterialEditorSubstrateWidget.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
+#include "DiffTool/Widgets/SMaterialRevisionMenu.h"
+
 #define LOCTEXT_NAMESPACE "MaterialInstanceEditor"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMaterialInstanceEditor, Log, All);
@@ -997,6 +999,8 @@ void FMaterialInstanceEditor::RegisterToolBar()
 
 		FToolMenuSection& UISection = ToolBar->AddSection("Stats", TAttribute<FText>(), InsertAfterAssetSection);
 		UISection.AddEntry(FToolMenuEntry::InitToolBarButton(FMaterialEditorCommands::Get().TogglePlatformStats));
+
+		SMaterialRevisionMenu::MakeDiffMenu(ToolBar);
 	}
 }
 

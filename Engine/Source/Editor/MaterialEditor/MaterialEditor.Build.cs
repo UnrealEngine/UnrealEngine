@@ -15,7 +15,6 @@ public class MaterialEditor : ModuleRules
 			new string[] 
 			{
 				"AssetTools",
-				"Kismet",
 				"EditorWidgets",
 				"MessageLog",
 			}
@@ -44,7 +43,9 @@ public class MaterialEditor : ModuleRules
                 "AssetRegistry",
 				"ToolMenus",
 				"MainFrame",
-				"Landscape"
+				"Landscape",
+				"Kismet", // for rich diffing machinery which was mostly implemented in the kismet module
+				"SourceControl"
 			}
 		);
 

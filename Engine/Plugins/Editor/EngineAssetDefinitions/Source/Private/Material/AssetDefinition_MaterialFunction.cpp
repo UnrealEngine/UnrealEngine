@@ -12,6 +12,11 @@
 #include "Misc/PackageName.h"
 #include "ToolMenu.h"
 #include "ToolMenuSection.h"
+#include "BlueprintEditor.h"
+#include "DiffTool/Widgets/SMaterialDiff.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "MaterialGraph/MaterialGraph.h"
+#include "MaterialGraph/MaterialGraphSchema.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_MaterialFunction)
 
@@ -37,6 +42,47 @@ EAssetCommandResult UAssetDefinition_MaterialFunction::OpenAssets(const FAssetOp
 UThumbnailInfo* UAssetDefinition_MaterialFunction::LoadThumbnailInfo(const FAssetData& InAsset) const
 {
 	return UE::Editor::FindOrCreateThumbnailInfo(InAsset.GetAsset(), USceneThumbnailInfoWithPrimitive::StaticClass());
+}
+
+EAssetCommandResult UAssetDefinition_MaterialFunction::PerformAssetDiff(const FAssetDiffArgs& DiffArgs) const
+{
+	UMaterialFunction* OldMaterialFunction = Cast<UMaterialFunction>(DiffArgs.OldAsset);
+	UMaterialFunction* NewMaterialFunction = Cast<UMaterialFunction>(DiffArgs.NewAsset);
+
+	if (OldMaterialFunction && NewMaterialFunction)
+	{
+		/** We create transient graphs so that the material asset is not dirtied by graph/package modifications */
+		UMaterialGraph* OldMaterialGraph = CastChecked<UMaterialGraph>(FBlueprintEditorUtils::CreateNewGraph(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UMaterialGraph::StaticClass()), UMaterialGraph::StaticClass(), UMaterialGraphSchema::StaticClass()));
+		UMaterialGraph* NewMaterialGraph = CastChecked<UMaterialGraph>(FBlueprintEditorUtils::CreateNewGraph(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UMaterialGraph::StaticClass()), UMaterialGraph::StaticClass(), UMaterialGraphSchema::StaticClass()));
+
+		OldMaterialGraph->MaterialFunction = OldMaterialFunction;
+		OldMaterialGraph->Material = NewObject<UMaterial>();
+		{
+			FArchiveUObject DummyArchive;
+			// Hack: serialize the new material with an archive that does nothing so that its material resources are created
+			OldMaterialGraph->Material->Serialize(DummyArchive);
+		}
+		OldMaterialGraph->Material->SetShadingModel(MSM_Unlit);
+		OldMaterialGraph->Material->AssignExpressionCollection(OldMaterialGraph->MaterialFunction->GetExpressionCollection());
+
+		NewMaterialGraph->MaterialFunction = NewMaterialFunction;
+		NewMaterialGraph->Material = NewObject<UMaterial>();
+		{
+			FArchiveUObject DummyArchive;
+			// Hack: serialize the new material with an archive that does nothing so that its material resources are created
+			NewMaterialGraph->Material->Serialize(DummyArchive);
+		}
+		NewMaterialGraph->Material->SetShadingModel(MSM_Unlit);
+		NewMaterialGraph->Material->AssignExpressionCollection(NewMaterialGraph->MaterialFunction->GetExpressionCollection());
+
+		OldMaterialGraph->RebuildGraph();
+		NewMaterialGraph->RebuildGraph();
+
+		SMaterialDiff::CreateDiffWindow(OldMaterialGraph, NewMaterialGraph, DiffArgs.OldRevision, DiffArgs.NewRevision, GetAssetClass().Get());
+		return EAssetCommandResult::Handled;
+	}
+
+	return EAssetCommandResult::Unhandled;
 }
 
 // Menu Extensions
