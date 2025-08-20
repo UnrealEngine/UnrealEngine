@@ -468,10 +468,12 @@ void FMetalDevice::EnumerateFeatureSupport()
 		Features |= EMetalFeaturesCountingQueries | EMetalFeaturesBaseVertexInstance | EMetalFeaturesIndirectBuffer | EMetalFeaturesMSAADepthResolve | EMetalFeaturesMSAAStoreAndResolve;
 	}
 	
+#if PLATFORM_MAC // on iOS we use emulate_cube_array with SPIRV
 	if(bSupportsMac2Minimum || Device->supportsFamily(MTL::GPUFamilyApple4))
 	{
 		Features |= EMetalFeaturesCubemapArrays;
 	}
+#endif // PLATFORM_MAC
 	
 	if(bSupportsMac2Minimum || Device->supportsFamily(MTL::GPUFamilyApple5))
 	{
