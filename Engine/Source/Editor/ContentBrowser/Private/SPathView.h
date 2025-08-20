@@ -356,6 +356,11 @@ protected:
 	/** Should be call after a populate */
 	void SharedPostPopulate();
 
+	constexpr virtual bool ShouldDoJustInTimePopulation() const
+	{
+		return true;
+	}
+
 private:
 	/** Selects the given path only if it exists. Returns true if selected. */
 	bool ExplicitlyAddPathToSelection(const FName Path);
@@ -638,6 +643,12 @@ public:
 
 	DECLARE_DELEGATE_OneParam(FOnFolderFavoriteAdd, const TArray<FString>& /*FoldersToAdd*/)
 	void SetOnFolderFavoriteAdd(const FOnFolderFavoriteAdd& InOnFolderFavoriteAdd);
+
+protected:
+	constexpr virtual bool ShouldDoJustInTimePopulation() const override
+	{
+		return false;
+	}
 
 private:
 	virtual TSharedRef<ITableRow> GenerateTreeRow(TSharedPtr<FTreeItem> TreeItem, const TSharedRef<STableViewBase>& OwnerTable) override;

@@ -1443,6 +1443,7 @@ void SPathView::SetSelectedPaths(const TArray<FString>& Paths)
 	LastSelectedPaths.Empty();
 	TreeViewPtr->ClearSelection();
 
+	if (ShouldDoJustInTimePopulation())
 	{
 		TArray<const FName> InPathToPopulate;
 		for (const FString& Path : Paths)
@@ -1799,6 +1800,8 @@ void SPathView::SyncToVirtualPaths(TArrayView<const FName> VirtualPathsToSync, c
 	{
 		TArray<const FName> VirtualPathsNotFound;
 
+		bool bShouldDoJustInTimePopulation = ShouldDoJustInTimePopulation();
+
 		for (const FName& VirtualPathToSync : VirtualPathsToSync)
 		{
 			TSharedPtr<FTreeItem> Item = TreeData->FindTreeItem(VirtualPathToSync);
@@ -1806,7 +1809,7 @@ void SPathView::SyncToVirtualPaths(TArrayView<const FName> VirtualPathsToSync, c
 			{
 				SyncTreeItems.Add(Item.ToSharedRef());
 			}
-			else
+			else if (bShouldDoJustInTimePopulation)
 			{
 				VirtualPathsNotFound.Add(VirtualPathToSync);
 			}
@@ -1815,7 +1818,7 @@ void SPathView::SyncToVirtualPaths(TArrayView<const FName> VirtualPathsToSync, c
 		if (!VirtualPathsNotFound.IsEmpty())
 		{
 			TreeData->ProcessVirtualPaths(VirtualPathsNotFound,
-		[this]() { return CreateCompiledFolderFilter(); },
+			[this]() { return CreateCompiledFolderFilter(); },
 				SyncTreeItems);
 		}
 	}
