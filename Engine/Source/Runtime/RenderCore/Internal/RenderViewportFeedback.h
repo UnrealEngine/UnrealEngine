@@ -7,7 +7,8 @@
 #include "Async/Mutex.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
-#include "Engine/Scene.h"
+
+enum EBloomMethod : int; // from Engine/Scene.h
 
 /** 
   * Feedback from the renderer to the viewport, gathered while rendering. 
