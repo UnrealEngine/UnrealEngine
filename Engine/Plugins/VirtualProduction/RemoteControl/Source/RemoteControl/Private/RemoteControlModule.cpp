@@ -35,6 +35,7 @@
 #include "Serialization/PropertyMapStructDeserializerBackendWrapper.h"
 #include "StructDeserializer.h"
 #include "StructSerializer.h"
+#include "Tests/RemoteControlInterceptionForwardInterceptor.h"
 #include "UObject/Class.h"
 #include "UObject/FieldPath.h"
 #include "UObject/UnrealType.h"
@@ -936,10 +937,34 @@ void FRemoteControlModule::StartupModule()
 	RegisterPropertyIdHandler();
 
 	PopulateDisallowedFunctions();
+
+	ConsoleObjects.Add(IConsoleManager::Get().RegisterConsoleCommand(
+		TEXT("RemoteControl.EnableLocalForwardingInterceptor"),
+		TEXT("Enables/Disables the local forwarding interceptor debugging mode.\n")
+		TEXT("This allows to emulate remote control interception and processing locally.\n")
+		TEXT("Usage: \"RemoteControl.EnableLocalForwardingInterceptor [true/false] or [0/1]\""),
+		FConsoleCommandWithArgsDelegate::CreateLambda([this](const TArray<FString>& InArgs)
+		{
+			const bool bEnable = InArgs.Num() > 0 ? InArgs[0].ToBool() : true;
+			if (bEnable)
+			{
+				RegisterLocalForwardingInterceptor();
+				UE_LOG(LogRemoteControl, Log, TEXT("Local Forwarding Interception is enabled."));
+			}
+			else
+			{
+				UnregisterLocalForwardingInterceptor();
+				UE_LOG(LogRemoteControl, Log, TEXT("Local Forwarding Interception is disabled."));
+			}
+		}),
+		ECVF_Default
+		));
 }
 
 void FRemoteControlModule::ShutdownModule()
 {
+	UnregisterConsoleObjects();
+
 #if WITH_EDITOR
 	FCoreUObjectDelegates::PreLoadMap.RemoveAll(this);
 	UnregisterEditorDelegates();
@@ -956,6 +981,8 @@ void FRemoteControlModule::ShutdownModule()
 
 	// Unregister the interceptor feature on module shutdown
 	IModularFeatures::Get().UnregisterModularFeature(IRemoteControlInterceptionFeatureProcessor::GetName(), RCIProcessor.Get());
+	
+	UnregisterLocalForwardingInterceptor();
 
 	if (UObjectInitialized())
 	{
@@ -3183,6 +3210,33 @@ FRemoteControlModule::FOngoingChange::FOngoingChange(FRCCallReference InReferenc
 }
 
 #endif
+
+void FRemoteControlModule::RegisterLocalForwardingInterceptor()
+{
+	if (!RCILocalForwardingInterceptor)
+	{
+		RCILocalForwardingInterceptor =  MakeUnique<FRemoteControlInterceptionForwardInterceptor>();
+		IModularFeatures::Get().RegisterModularFeature(IRemoteControlInterceptionFeatureInterceptor::GetName(), RCILocalForwardingInterceptor.Get());
+	}
+}
+
+void FRemoteControlModule::UnregisterLocalForwardingInterceptor()
+{
+	if (RCILocalForwardingInterceptor)
+	{
+		IModularFeatures::Get().UnregisterModularFeature(IRemoteControlInterceptionFeatureInterceptor::GetName(), RCILocalForwardingInterceptor.Get());
+		RCILocalForwardingInterceptor.Reset();
+	}
+}
+
+void FRemoteControlModule::UnregisterConsoleObjects()
+{
+	for (IConsoleObject* ConsoleObject : ConsoleObjects)
+	{
+		IConsoleManager::Get().UnregisterConsoleObject(ConsoleObject);
+	}
+	ConsoleObjects.Empty();
+}
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 

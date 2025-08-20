@@ -3,6 +3,7 @@
 #include "SRCPanelExposedField.h"
 
 #include "Algo/Transform.h"
+#include "Backends/CborStructSerializerBackend.h"
 #include "Components/MeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "DetailTreeNode.h"
@@ -25,9 +26,9 @@
 #include "RemoteControlPreset.h"
 #include "RemoteControlSettings.h"
 #include "RemoteControlUIModule.h"
-#include "ScopedTransaction.h"
 #include "SRCPanelTreeNode.h"
 #include "SResetToDefaultPropertyEditor.h"
+#include "StructSerializer.h"
 #include "Styling/AppStyle.h"
 #include "Styling/RemoteControlStyles.h"
 #include "Styling/SlateBrush.h"
@@ -876,9 +877,6 @@ TSharedRef<SWidget> SRCPanelExposedField::ConstructCallFunctionButton(bool bIsEn
 
 FReply SRCPanelExposedField::OnClickFunctionButton()
 {
-	FScopedTransaction FunctionTransaction(LOCTEXT("CallExposedFunction", "Called a function through preset."));
-	FEditorScriptExecutionGuard ScriptGuard;
-
 	if (URemoteControlPreset* RCPreset = Preset.Get())
 	{
 		if (TSharedPtr<FRemoteControlFunction> Function = RCPreset->GetExposedEntity<FRemoteControlFunction>(EntityId).Pin())
@@ -887,8 +885,21 @@ FReply SRCPanelExposedField::OnClickFunctionButton()
 			{
 				if (Function->FunctionArguments && Function->FunctionArguments->IsValid())
 				{
-					Object->Modify();
-					Object->ProcessEvent(Function->GetFunction(), Function->FunctionArguments->GetStructMemory());
+					FRCCallReference CallRef;
+					CallRef.Object = Object;
+					CallRef.Function = Function->GetFunction();
+
+					FRCCall Call;
+					Call.CallRef = MoveTemp(CallRef);
+					Call.TransactionMode = ERCTransactionMode::AUTOMATIC;
+					Call.ParamStruct = FStructOnScope(Function->FunctionArguments->GetStruct(), Function->FunctionArguments->GetStructMemory());
+
+					TArray<uint8> FunctionPayload;
+					FMemoryWriter Writer(FunctionPayload);
+					FCborStructSerializerBackend SerializerBackend{ Writer, EStructSerializerBackendFlags::Default };
+					FStructSerializer::Serialize(Function->FunctionArguments->GetStructMemory(), *const_cast<UStruct*>(Function->FunctionArguments->GetStruct()), SerializerBackend);
+					
+					IRemoteControlModule::Get().InvokeCall(Call, ERCPayloadType::Cbor, FunctionPayload);
 				}
 				else
 				{

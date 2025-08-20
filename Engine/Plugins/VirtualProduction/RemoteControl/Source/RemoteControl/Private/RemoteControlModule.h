@@ -208,6 +208,15 @@ private:
 
 #endif // WITH_EDITOR
 
+	/** Registers the local forwarding interceptor. */
+	void RegisterLocalForwardingInterceptor();
+
+	/** Unregisters the local forwarding interceptor. */
+	void UnregisterLocalForwardingInterceptor();
+
+	/** Unregisters the console objects from the console manager. */
+	void UnregisterConsoleObjects();
+	
 private:
 	/** Cache of preset names to preset assets */
 	mutable TMap<FName, TArray<FAssetData>> CachedPresetsByName;
@@ -241,6 +250,12 @@ private:
 
 	/** RC Processor feature instance */
 	TUniquePtr<IRemoteControlInterceptionFeatureProcessor> RCIProcessor;
+
+	/**
+	 * RC Local Forwarding interceptor instance.
+	 * When this is enabled it can locally emulate interception and forwarding to the RCI processor.
+	 */
+	TUniquePtr<IRemoteControlInterceptionFeatureInterceptor> RCILocalForwardingInterceptor;
 
 #if WITH_EDITOR
 	/** Flags for a given RC change. */
@@ -299,6 +314,9 @@ private:
 
 	/** List of functions that can't be called remotely. */
 	TSet<TWeakObjectPtr<UFunction>> FunctionDisallowList;
+
+	/** Keep track of the registered console objects for automatic unregistration on module shutdown. */
+	TArray<IConsoleObject*> ConsoleObjects;
 };
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
