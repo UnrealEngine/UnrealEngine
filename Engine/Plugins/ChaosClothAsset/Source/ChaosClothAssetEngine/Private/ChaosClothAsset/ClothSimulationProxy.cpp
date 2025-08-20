@@ -831,7 +831,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			// Transform into the cloth reference simulation space used at the time of simulation
 			bool bSimDataIsFinite = true;
-			if (bHasCloth)
+			if (bHasCloth && Data)
 			{
 	#if INTEL_ISPC
 				if (bTransformClothSimulData_ISPC_Enabled)
