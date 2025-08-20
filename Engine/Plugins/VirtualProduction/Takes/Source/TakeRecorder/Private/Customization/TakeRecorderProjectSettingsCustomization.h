@@ -23,6 +23,8 @@ class FTakeRecorderProjectSettingsCustomization : public IDetailCustomization
 
 		// Pop the take recorder category to the top
 		DetailLayout.EditCategory("Take Recorder");
+		// Show the Hitch Protection category after "Take Recorder"
+		CustomizeHitchProtection(DetailLayout);
 
 		TArray<TWeakObjectPtr<UObject>> CustomizedObjects;
 		DetailLayout.GetObjectsBeingCustomized(CustomizedObjects);
@@ -65,6 +67,28 @@ class FTakeRecorderProjectSettingsCustomization : public IDetailCustomization
 					}
 				}
 			}
+		}
+	}
+
+private:
+
+	void CustomizeHitchProtection(IDetailLayoutBuilder& DetailLayout)
+	{
+		// Create a separate "Hitch Protection" category right under.
+		// ShowOnlyInnerProperties does not work correctly... we need to manually add the children ... otherwise they end up under the Take Recorder category.
+		IDetailCategoryBuilder& HitchProtectionCategory = DetailLayout.EditCategory("Hitch Protection");
+		const TSharedRef<IPropertyHandle> HitchProtectionSettings = DetailLayout.GetProperty(
+			GET_MEMBER_NAME_CHECKED(UTakeRecorderProjectSettings, HitchProtectionSettings)
+		);
+		
+		// Structs have a root node, under which their properties are nested. Since we're promoting them up, we need to hide this node.
+		HitchProtectionCategory.AddProperty(HitchProtectionSettings).EditCondition(false, {}).EditConditionHides(true);
+		
+		uint32 NumChildren = 0;
+		HitchProtectionSettings->GetNumChildren(NumChildren);
+		for (uint32 Index = 0; Index < NumChildren; ++Index)
+		{
+			HitchProtectionCategory.AddProperty(HitchProtectionSettings->GetChildHandle(Index));
 		}
 	}
 };

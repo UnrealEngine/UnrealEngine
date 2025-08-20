@@ -30,7 +30,7 @@ private:
 	 * E.g. when a 1s hitch occurs at time 14:11:06:01, then the next frame should be 14:11:06:02 even though the real timecode is 14:11:07:02 meaning
 	 * that the engine has to catch up. This sets up the relevant systems.
 	 */
-	FTimecodeRegressionRecordSetup TimecodeRegressionRecording;
+	FTimecodeRegressionRecordSetup TimecodeRegressor;
 	
 	struct FRecordingState
 	{

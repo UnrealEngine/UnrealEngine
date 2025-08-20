@@ -2,30 +2,13 @@
 
 #include "HitchlessProtectionRootLogic.h"
 
+#include "PropertyEditorModule.h"
+#include "Recorder/TakeRecorderHitchProtectionParameters.h"
 #include "Recorder/TakeRecorderSubsystem.h"
+#include "TakeRecorderSettings.h"
 
 namespace UE::TakeRecorder
 {
-namespace Private
-{
-static TAutoConsoleVariable<bool> CVarEnableHitchlessTimecodeProvider(
-	TEXT("TakeRecorder.EnableHitchlessTimecode"),
-	false,
-	TEXT("If true, we'll try to handle engine hitching. This requires that the UEngineCustomTimestep implements the IClockedTimeStep interface.")
-	);
-static TAutoConsoleVariable<float> CVarTimecodeLinearRegressionSeconds(
-	TEXT("TakeRecorder.TimecodeLinearRegressionSeconds"),
-	1.0f,
-	TEXT("When using linear regression to predict timecode, how many seconds worth of frames to sample.")
-	);
-
-static TAutoConsoleVariable<bool> CVarTestWithSource(
-	TEXT("Dominik.TestWithSource"),
-	true,
-	TEXT("When using linear regression to predict timecode, how many seconds worth of frames to sample.")
-);
-}
-	
 FHitchlessProtectionRootLogic::FHitchlessProtectionRootLogic()
 {
 	if (IsEngineStartupModuleLoadingComplete())
@@ -63,14 +46,13 @@ void FHitchlessProtectionRootLogic::SetupTakeRecorderDelegates()
 
 void FHitchlessProtectionRootLogic::OnInitializeRecording(UTakeRecorder* TakeRecorder)
 {
-	if (!Private::CVarEnableHitchlessTimecodeProvider.GetValueOnAnyThread())
+	const FTakeRecorderHitchProtectionParameters& Settings = GetMutableDefault<UTakeRecorderProjectSettings>()->HitchProtectionSettings;
+	if (!Settings.bEnableHitchProtection)
 	{
 		return;
 	}
 
-	const FTimecodeEstimationSetupResult TimecodeSetupResult = TimecodeRegressionRecording.SetupEngineEnvironmentForRecording(
-		Private::CVarTimecodeLinearRegressionSeconds.GetValueOnAnyThread()
-		);
+	const FTimecodeEstimationSetupResult TimecodeSetupResult = TimecodeRegressor.SetupEngineEnvironmentForRecording(Settings);
 	if (!TimecodeSetupResult)
 	{
 		return;
@@ -92,6 +74,6 @@ void FHitchlessProtectionRootLogic::OnCancelRecording(UTakeRecorder* TakeRecorde
 void FHitchlessProtectionRootLogic::CleanupRecording()
 {
 	RecordingState.Reset();
-	TimecodeRegressionRecording.CleanupRecording();
+	TimecodeRegressor.CleanupRecording();
 }
 }

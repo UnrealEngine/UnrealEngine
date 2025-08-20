@@ -9,6 +9,8 @@
 #include "Recorder/TakeRecorder.h"
 #include "Templates/UnrealTemplate.h"
 
+struct FTakeRecorderHitchProtectionParameters;
+
 namespace UE::TakeRecorder
 {
 /** Holds info about when the engine environment has been set up to estimate timecode. */
@@ -31,11 +33,10 @@ public:
 
 	/**
 	 * Sets up timecode and optionally the custom time step.
-	 * @param InRegressionFramesInSeconds Determines size of the linear regression buffer. This is the number of seconds worth of frames we should use.
-	 *	Example: 1s worth of frames means a buffer size of 24 timecode samples if the UTakeRecorder is set to record at 24 FPS.
+	 * @param InParams Settings for setting up recording.
 	 * @return The real timecode provider that we will be estimating. Unset if initialization failed.
 	 */
-	FTimecodeEstimationSetupResult SetupEngineEnvironmentForRecording(float InRegressionFramesInSeconds);
+	FTimecodeEstimationSetupResult SetupEngineEnvironmentForRecording(const FTakeRecorderHitchProtectionParameters& InParams);
 
 	/** Clears the time step and timecode provider overrides. */
 	void CleanupRecording() { RecordData.Reset(); }
