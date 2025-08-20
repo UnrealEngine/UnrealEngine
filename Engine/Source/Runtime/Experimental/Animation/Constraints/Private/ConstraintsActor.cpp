@@ -78,10 +78,9 @@ void AConstraintsActor::RegisterConstraintsTickFunctions() const
 			});
 			
 			// ensure registration, we now do this by adding it to the controller (which registers and sets it with the subsystem)
-			FConstraintsManagerController& Controller = FConstraintsManagerController::Get(GetWorld());
 			for (const TObjectPtr<UTickableConstraint>& ConstPtr: ConstraintsManager->Constraints)
 			{
-				Controller.AddConstraint(ConstPtr);
+				FConstraintsManagerController::Get(GetWorld()).AddConstraint(ConstPtr);
 			}
 		}
 	}

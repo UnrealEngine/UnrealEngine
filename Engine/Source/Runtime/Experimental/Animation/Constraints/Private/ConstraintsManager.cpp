@@ -251,12 +251,13 @@ void UConstraintsManager::OnActorDestroyed(AActor* InActor)
 
 		if (!IndicesToRemove.IsEmpty())
 		{
-			FConstraintsManagerController& Controller = FConstraintsManagerController::Get(InActor->GetWorld());
 			if (FConstraintsManagerController::bDoNotRemoveConstraint == false)
 			{
+				UWorld* ActorWorld = InActor->GetWorld();
+				constexpr bool bDoNotCompensate = true;
 				for (int32 Index = IndicesToRemove.Num() - 1; Index >= 0; --Index)
 				{
-					Controller.RemoveConstraint(Index,/*do not compensate*/ true);
+					FConstraintsManagerController::Get(ActorWorld).RemoveConstraint(Index, bDoNotCompensate);
 				}
 			}
 		}

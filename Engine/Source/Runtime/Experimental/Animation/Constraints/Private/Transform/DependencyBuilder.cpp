@@ -171,7 +171,6 @@ void FDependencyBuilder::BuildSelfDependencies(UWorld* InWorld, UTickableTransfo
 
 	const UObject* SelfTarget = ChildTarget;
 
-	const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(InWorld);
 	auto SelfTargetPredicate = [InConstraint, SelfTarget](const ConstraintWeakPtr& Constraint)
 	{
 		const UTickableTransformConstraint* TransformConstraint = Cast<UTickableTransformConstraint>(Constraint.Get());
@@ -183,7 +182,7 @@ void FDependencyBuilder::BuildSelfDependencies(UWorld* InWorld, UTickableTransfo
 		const UObject* ChildTarget = GetHandleTarget(TransformConstraint->ChildTRSHandle);
 		return ParentTarget == SelfTarget && ChildTarget == SelfTarget;
 	};
-	const TArray< ConstraintWeakPtr > SelfConstraints = Controller.GetConstraintsByPredicate(SelfTargetPredicate);
+	const TArray< ConstraintWeakPtr > SelfConstraints = FConstraintsManagerController::Get(InWorld).GetConstraintsByPredicate(SelfTargetPredicate);
 	
 	for (const ConstraintWeakPtr& SelfConstraint: SelfConstraints)
 	{
@@ -192,24 +191,24 @@ void FDependencyBuilder::BuildSelfDependencies(UWorld* InWorld, UTickableTransfo
 		// if the new handles depend on that constraint child then, TransformConstraint should tick before
 		if (ParentHandle->HasDirectDependencyWith(*TransformConstraint->ChildTRSHandle))
 		{
-			Controller.SetConstraintsDependencies(TransformConstraint->ConstraintID, InConstraint->ConstraintID);
+			FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(TransformConstraint->ConstraintID, InConstraint->ConstraintID);
 			LogDependency(SelfDependencyDesc, TransformConstraint->ChildTRSHandle, ParentHandle, TransformConstraint, InConstraint);
 		}
 		else if (ChildHandle->HasDirectDependencyWith(*TransformConstraint->ChildTRSHandle))
 		{
-			Controller.SetConstraintsDependencies(TransformConstraint->ConstraintID, InConstraint->ConstraintID);
+			FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(TransformConstraint->ConstraintID, InConstraint->ConstraintID);
 			LogDependency(SelfDependencyDesc, TransformConstraint->ChildTRSHandle, ChildHandle, TransformConstraint, InConstraint);
 		}
 
 		// if the TransformConstraint handles depend on the new constraint child then, TransformConstraint should tick after
 		if (TransformConstraint->ParentTRSHandle->HasDirectDependencyWith(*ChildHandle))
 		{
-			Controller.SetConstraintsDependencies(InConstraint->ConstraintID, TransformConstraint->ConstraintID);
+			FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(InConstraint->ConstraintID, TransformConstraint->ConstraintID);
 			LogDependency(SelfDependencyDesc, ChildHandle, TransformConstraint->ParentTRSHandle, InConstraint, TransformConstraint);
 		}
 		else if (TransformConstraint->ChildTRSHandle->HasDirectDependencyWith(*ChildHandle))
 		{
-			Controller.SetConstraintsDependencies(InConstraint->ConstraintID, TransformConstraint->ConstraintID);
+			FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(InConstraint->ConstraintID, TransformConstraint->ConstraintID);
 			LogDependency(SelfDependencyDesc, ChildHandle, TransformConstraint->ChildTRSHandle, InConstraint, TransformConstraint);
 		}
 	}
@@ -236,8 +235,6 @@ void FDependencyBuilder::BuildExternalDependencies(UWorld* InWorld, UTickableTra
 	{
 		return;
 	}
-
-	const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(InWorld);
 	
 	{
 		// get all constraints acting on the same target 
@@ -251,7 +248,7 @@ void FDependencyBuilder::BuildExternalDependencies(UWorld* InWorld, UTickableTra
 			const UObject* OtherChildTarget = GetHandleTarget(TransformConstraint->ChildTRSHandle);
 			return OtherChildTarget && OtherChildTarget == ChildTarget;
 		};
-		TArray< ConstraintWeakPtr > ChildTargetParentConstraints = Controller.GetConstraintsByPredicate(SameChildTargetPredicate);
+		TArray< ConstraintWeakPtr > ChildTargetParentConstraints = FConstraintsManagerController::Get(InWorld).GetConstraintsByPredicate(SameChildTargetPredicate);
 
 		// store constraint index in this array
 		const int32 ConstrainIndex = ChildTargetParentConstraints.IndexOfByKey(InConstraint);
@@ -276,13 +273,13 @@ void FDependencyBuilder::BuildExternalDependencies(UWorld* InWorld, UTickableTra
 				// if the new handles depend on that constraint child then, TransformConstraint should tick before
 				if (ParentHandle->HasDirectDependencyWith(*TransformConstraint->ChildTRSHandle))
 				{
-					Controller.SetConstraintsDependencies(TransformConstraint->ConstraintID, InConstraint->ConstraintID);
+					FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(TransformConstraint->ConstraintID, InConstraint->ConstraintID);
 					ManagedDependencies[Index] = true;
 					LogDependency(ExternalDependencyDesc, TransformConstraint->ChildTRSHandle, ParentHandle, TransformConstraint, InConstraint);
 				}
 				else if (ChildHandle->HasDirectDependencyWith(*TransformConstraint->ChildTRSHandle))
 				{
-					Controller.SetConstraintsDependencies(TransformConstraint->ConstraintID, InConstraint->ConstraintID);
+					FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(TransformConstraint->ConstraintID, InConstraint->ConstraintID);
 					ManagedDependencies[Index] = true;
 					LogDependency(ExternalDependencyDesc, TransformConstraint->ChildTRSHandle, ChildHandle, TransformConstraint, InConstraint);
 				}
@@ -290,13 +287,13 @@ void FDependencyBuilder::BuildExternalDependencies(UWorld* InWorld, UTickableTra
 				// if the TransformConstraint handles depend on the new constraint child then, TransformConstraint should tick after
 				if (TransformConstraint->ParentTRSHandle->HasDirectDependencyWith(*ChildHandle))
 				{
-					Controller.SetConstraintsDependencies(InConstraint->ConstraintID, TransformConstraint->ConstraintID);
+					FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(InConstraint->ConstraintID, TransformConstraint->ConstraintID);
 					ManagedDependencies[Index] = true;
 					LogDependency(ExternalDependencyDesc, ChildHandle, TransformConstraint->ParentTRSHandle, InConstraint, TransformConstraint);
 				}
 				else if (TransformConstraint->ChildTRSHandle->HasDirectDependencyWith(*ChildHandle))
 				{
-					Controller.SetConstraintsDependencies(InConstraint->ConstraintID, TransformConstraint->ConstraintID);
+					FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(InConstraint->ConstraintID, TransformConstraint->ConstraintID);
 					ManagedDependencies[Index] = true;
 					LogDependency(ExternalDependencyDesc, ChildHandle, TransformConstraint->ChildTRSHandle, InConstraint, TransformConstraint);
 				}
@@ -317,7 +314,7 @@ void FDependencyBuilder::BuildExternalDependencies(UWorld* InWorld, UTickableTra
 						if (!FConstraintCycleChecker::HasPrerequisiteDependencyWith(&TickFunction, &ParentTickFunctionToCheck, VisitedFunctions) &&
 							!FConstraintCycleChecker::HasPrerequisiteDependencyWith(&ParentTickFunctionToCheck, &TickFunction, VisitedFunctions))
 						{
-							Controller.SetConstraintsDependencies(LastConstraintSharingSameTarget->ConstraintID, InConstraint->ConstraintID);
+							FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(LastConstraintSharingSameTarget->ConstraintID, InConstraint->ConstraintID);
 							if (bDebugDependencies)
 							{
 								UE_LOG(LogTemp, Warning, TEXT("Creation Order Dependency: '%s' must tick before '%s' to respect creation order."),
@@ -343,7 +340,7 @@ void FDependencyBuilder::BuildExternalDependencies(UWorld* InWorld, UTickableTra
 			const UObject* OtherChildTarget = GetHandleTarget(TransformConstraint->ChildTRSHandle);
 			return OtherChildTarget && OtherChildTarget == ParentTarget;
 		};
-		TArray< ConstraintWeakPtr > ParentTargetParentConstraints = Controller.GetConstraintsByPredicate(SameParentTargetPredicate);
+		TArray< ConstraintWeakPtr > ParentTargetParentConstraints = FConstraintsManagerController::Get(InWorld).GetConstraintsByPredicate(SameParentTargetPredicate);
 
 		// store constraint index in this array
 		const int32 ConstrainIndex = ParentTargetParentConstraints.IndexOfByKey(InConstraint);
@@ -368,7 +365,7 @@ void FDependencyBuilder::BuildExternalDependencies(UWorld* InWorld, UTickableTra
 				// if the new handles depend on that constraint child then, TransformConstraint should tick before
 				if (ParentHandle->HasDirectDependencyWith(*TransformConstraint->ChildTRSHandle))
 				{
-					Controller.SetConstraintsDependencies(TransformConstraint->ConstraintID, InConstraint->ConstraintID);
+					FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(TransformConstraint->ConstraintID, InConstraint->ConstraintID);
 					ManagedDependencies[Index] = true;
 					LogDependency(ExternalDependencyDesc, TransformConstraint->ChildTRSHandle, ParentHandle, TransformConstraint, InConstraint);
 				}
@@ -390,7 +387,7 @@ void FDependencyBuilder::BuildExternalDependencies(UWorld* InWorld, UTickableTra
 						if (!FConstraintCycleChecker::HasPrerequisiteDependencyWith(&TickFunction, &ParentTickFunctionToCheck, VisitedFunctions) &&
 							!FConstraintCycleChecker::HasPrerequisiteDependencyWith(&ParentTickFunctionToCheck, &TickFunction, VisitedFunctions))
 						{
-							Controller.SetConstraintsDependencies(LastConstraintSharingSameTarget->ConstraintID, InConstraint->ConstraintID);
+							FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(LastConstraintSharingSameTarget->ConstraintID, InConstraint->ConstraintID);
 							if (bDebugDependencies)
 							{
 								UE_LOG(LogTemp, Warning, TEXT("Creation Order Dependency: '%s' must tick before '%s' to respect creation order."),
@@ -416,7 +413,7 @@ void FDependencyBuilder::BuildExternalDependencies(UWorld* InWorld, UTickableTra
 			const UObject* OtherParentTarget = GetHandleTarget(TransformConstraint->ParentTRSHandle);
 			return OtherParentTarget && OtherParentTarget == ChildTarget;
 		};
-		TArray< ConstraintWeakPtr > ParentTargetChildConstraints = Controller.GetConstraintsByPredicate(SameParentAsChildTargetPredicate);
+		TArray< ConstraintWeakPtr > ParentTargetChildConstraints = FConstraintsManagerController::Get(InWorld).GetConstraintsByPredicate(SameParentAsChildTargetPredicate);
 
 		const FConstraintTickFunction& TickFunction = InConstraint->GetTickFunction(InWorld);
 		for (const ConstraintWeakPtr& Constraint: ParentTargetChildConstraints)
@@ -429,7 +426,7 @@ void FDependencyBuilder::BuildExternalDependencies(UWorld* InWorld, UTickableTra
 			if (!FConstraintCycleChecker::HasPrerequisiteDependencyWith(&TickFunction, &ParentTickFunctionToCheck, VisitedFunctions0) &&
 				!FConstraintCycleChecker::HasPrerequisiteDependencyWith(&ParentTickFunctionToCheck, &TickFunction, VisitedFunctions1))
 			{
-				Controller.SetConstraintsDependencies(InConstraint->ConstraintID, ConstraintSharingParentTarget->ConstraintID);
+				FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(InConstraint->ConstraintID, ConstraintSharingParentTarget->ConstraintID);
 				if (bDebugDependencies)
 				{
 					UE_LOG(LogTemp, Warning, TEXT("External Dependency: '%s' must tick before '%s' as it acts on its parent."),
@@ -464,8 +461,7 @@ bool FDependencyBuilder::BuildDependencies(UWorld* InWorld, UTickableTransformCo
 	const UTransformableHandle* ChildHandle = InConstraint->ChildTRSHandle.Get();
 	
  	// get previous child constraints
-	const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(InWorld);
-	TArray<ConstraintWeakPtr> ChildParentConstraints = Controller.GetParentConstraints(ChildHandle->GetHash(), true);
+	TArray<ConstraintWeakPtr> ChildParentConstraints = FConstraintsManagerController::Get(InWorld).GetParentConstraints(ChildHandle->GetHash(), true);
 	ChildParentConstraints.Remove(InConstraint);
 
 	// add dependencies with the last child constraint
@@ -476,7 +472,7 @@ bool FDependencyBuilder::BuildDependencies(UWorld* InWorld, UTickableTransformCo
 		{
 			UE_LOG(LogTemp, Warning, TEXT("Order Dependency: tick after last constraint."));
 		}
-		Controller.SetConstraintsDependencies(LastChildConstraintID, InConstraint->ConstraintID);
+		FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(LastChildConstraintID, InConstraint->ConstraintID);
 	}
 
 	const UObject* ParentTarget = ParentHandle->GetTarget().Get();
@@ -499,7 +495,7 @@ bool FDependencyBuilder::BuildDependencies(UWorld* InWorld, UTickableTransformCo
 	UE::TransformConstraintUtil::GetChildrenConstraints(InWorld, InConstraint, ChildChildConstraints, !bSelf);
 	for (const ConstraintWeakPtr& ChildConstraint: ChildChildConstraints)
 	{
-		Controller.SetConstraintsDependencies(InConstraint->ConstraintID, ChildConstraint->ConstraintID);
+		FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(InConstraint->ConstraintID, ChildConstraint->ConstraintID);
 		if (const UTickableTransformConstraint* TransformConstraint = Cast<UTickableTransformConstraint>(ChildConstraint))
 		{
 			LogDependency(ChildDependencyDesc, ChildHandle, TransformConstraint->ChildTRSHandle, InConstraint, TransformConstraint);
@@ -521,7 +517,7 @@ bool FDependencyBuilder::BuildDependencies(UWorld* InWorld, UTickableTransformCo
 	}
 
 	// invalidate graph
-	Controller.InvalidateEvaluationGraph();
+	FConstraintsManagerController::Get(InWorld).InvalidateEvaluationGraph();
 	
 	return true;
 }
@@ -540,8 +536,6 @@ void FDependencyBuilder::BuildAttachmentsDependencies(UWorld* InWorld, const UTi
 	{
 		return;
 	}
-
-	const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(InWorld);
 	
 	static const TCHAR* AttachmentDependencyDesc = TEXT("Attachment Dependency");
 	
@@ -569,10 +563,10 @@ void FDependencyBuilder::BuildAttachmentsDependencies(UWorld* InWorld, const UTi
 					return ChildHandle->GetHash() == ChildHash;
 				};
 				
-				const TArray< ConstraintWeakPtr > AttachChildConstraints = Controller.GetConstraintsByPredicate(IsHashChildOfConstraint);
+				const TArray< ConstraintWeakPtr > AttachChildConstraints = FConstraintsManagerController::Get(InWorld).GetConstraintsByPredicate(IsHashChildOfConstraint);
 				for (const ConstraintWeakPtr& AttachChildConstraint: AttachChildConstraints)
 				{
-					Controller.SetConstraintsDependencies(InConstraint->ConstraintID, AttachChildConstraint->ConstraintID);
+					FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(InConstraint->ConstraintID, AttachChildConstraint->ConstraintID);
 					if (const UTickableTransformConstraint* AttachTransformConstraint = Cast<UTickableTransformConstraint>(AttachChildConstraint))
 					{
 						LogAttachmentDependency(AttachmentDependencyDesc, ChildHandle, AttachTransformConstraint->ChildTRSHandle,  InConstraint, AttachTransformConstraint);

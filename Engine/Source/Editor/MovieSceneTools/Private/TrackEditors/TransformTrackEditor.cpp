@@ -1899,12 +1899,12 @@ void F3DTransformTrackEditor::HandleConstraintPropertyChanged(UTickableTransform
 void F3DTransformTrackEditor::ClearOutConstraintDelegates() 
 {
 	UWorld* World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
-	FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
+	FConstraintsManagerNotifyDelegate& NotifyDelegate = FConstraintsManagerController::Get(World).GetNotifyDelegate();
 	for (FDelegateHandle& Handle : ConstraintHandlesToClear)
 	{
 		if (Handle.IsValid())
 		{
-			Controller.GetNotifyDelegate().Remove(Handle);
+			NotifyDelegate.Remove(Handle);
 		}
 	}
 	ConstraintHandlesToClear.Reset();

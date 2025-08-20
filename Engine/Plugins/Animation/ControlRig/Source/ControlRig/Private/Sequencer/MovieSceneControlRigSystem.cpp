@@ -147,10 +147,9 @@ UTickableConstraint* CreateConstraintIfNeeded(UWorld* InWorld, UTickableConstrai
 	// it's possible that we have it but it's not in the manager, due to manager not being saved with it (due to spawning or undo/redo).
 	if (InWorld)
 	{
-		const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(InWorld);
-		if (Controller.GetConstraint(Constraint->ConstraintID) == nullptr)
+		if (!FConstraintsManagerController::Get(InWorld).GetConstraint(Constraint->ConstraintID))
 		{
-			Controller.AddConstraint(Constraint);
+			FConstraintsManagerController::Get(InWorld).AddConstraint(Constraint);
 			//need to reconstruct channels here.. note this is now lazy and so will recreate it next time view requests it
 			//but only do it if the control rig has a valid world it may not for example in PIE
 			if (InSection->GetControlRig() && InSection->GetControlRig()->GetWorld())

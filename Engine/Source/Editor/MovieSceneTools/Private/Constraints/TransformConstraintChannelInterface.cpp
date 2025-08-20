@@ -183,12 +183,11 @@ void ITransformConstraintChannelInterface::UnregisterConstraints(IMovieSceneCons
 		return;
 	}
 
-	FConstraintsManagerController& Controller = FConstraintsManagerController::Get(InWorld);
 	for (const FConstraintAndActiveChannel& ConstraintAndActiveChannel : Constraints)
 	{
 		if (UTickableConstraint* Constraint = ConstraintAndActiveChannel.GetConstraint())
 		{
-			Controller.UnregisterConstraint(Constraint);
+			FConstraintsManagerController::Get(InWorld).UnregisterConstraint(Constraint);
 		}
 	}		
 }
