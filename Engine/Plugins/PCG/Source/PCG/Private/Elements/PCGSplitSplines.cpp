@@ -18,6 +18,151 @@ namespace PCGSplitSplineConstants
 	const FName SplitInfoLabel = TEXT("SplitInfo");
 }
 
+namespace PCGSplitSpline
+{
+	void SplitSpline(const UPCGSplineData* Spline, UPCGSplineData* OutSplitSpline, TConstArrayView<FSplinePoint> SplinePoints, TConstArrayView<PCGMetadataEntryKey> SplinePointsEntryKeys, double StartKey, double EndKey)
+	{
+		check(Spline);
+		check(OutSplitSpline);
+		check(StartKey < EndKey || !Spline || Spline->IsClosed());
+
+		TArray<FSplinePoint> SplitSplinePoints;
+		TArray<int64> SplitSplinePointsEntryKeys;
+
+		auto AddExistingControlPoint = [&SplitSplinePoints, &SplitSplinePointsEntryKeys, &SplinePoints, &SplinePointsEntryKeys](const int ControlPointIndex)
+		{
+			SplitSplinePoints.Add(SplinePoints[ControlPointIndex]);
+			// Add metadata if needed, e.g. if the original data had entry keys.
+			if (!SplinePointsEntryKeys.IsEmpty())
+			{
+				SplitSplinePointsEntryKeys.Add(SplinePointsEntryKeys[ControlPointIndex]);
+			}
+		};
+
+		auto AddSplitPoint = [&OutSplitSpline, &SplitSplinePoints, &SplitSplinePointsEntryKeys, &Spline, &SplinePointsEntryKeys](const double Key)
+		{
+			FSplinePoint SplitPoint;
+			SplitPoint.InputKey = Key;
+			SplitPoint.Position = Spline->SplineStruct.GetLocationAtSplineInputKey(Key, ESplineCoordinateSpace::Local);
+			SplitPoint.ArriveTangent = Spline->SplineStruct.GetTangentAtSplineInputKey(Key, ESplineCoordinateSpace::Local);
+			SplitPoint.LeaveTangent = SplitPoint.ArriveTangent;
+			SplitPoint.Rotation = Spline->SplineStruct.GetQuaternionAtSplineInputKey(Key, ESplineCoordinateSpace::Local).Rotator();
+			SplitPoint.Scale = Spline->SplineStruct.GetScaleAtSplineInputKey(Key);
+			SplitPoint.Type = ESplinePointType::CurveCustomTangent;
+
+			// The tangent is always computed from the original spline's perspective so we will assume the key range is always one.
+			SplitPoint.ArriveTangent *= FMath::Frac(Key);
+			SplitPoint.LeaveTangent *= 1.0 - FMath::Frac(Key);
+
+			SplitSplinePoints.Add(SplitPoint);
+
+			// Add metadata if needed, e.g. if the original data had entry keys.
+			if (!SplinePointsEntryKeys.IsEmpty())
+			{
+				PCGMetadataEntryKey& EntryKey = SplitSplinePointsEntryKeys.Add_GetRef(PCGInvalidEntryKey);
+				Spline->WriteMetadataToEntry(Key, EntryKey, OutSplitSpline->MutableMetadata());
+			}
+		};
+
+		int FirstControlPointInSegment = FMath::CeilToInt(StartKey);
+		int LastControlPointInSegment = FMath::FloorToInt(EndKey);
+
+		if (Spline->IsClosed() && EndKey <= StartKey) // allow for loop
+		{
+			LastControlPointInSegment += SplinePoints.Num();
+		}
+
+		bool bNeedsStartTangentAdjustment = false;
+		bool bNeedsEndTangentAdjustment = false;
+
+		// Add left split point, prioritize existing control points when possible
+		const double KeyEpsilon = 1.0e-6f;
+		const double FracStartKey = FMath::Frac(StartKey);
+		if (FracStartKey < KeyEpsilon)
+		{
+			if (FracStartKey > 0) // otherwise point is already added in the control point loop
+			{
+				AddExistingControlPoint(FMath::FloorToInt(StartKey));
+			}
+		}
+		else if (1.0 - FracStartKey < KeyEpsilon)
+		{
+			// will be added by the control point loop
+		}
+		else
+		{
+			AddSplitPoint(StartKey);
+			bNeedsStartTangentAdjustment = true;
+		}
+
+		// Add control points that are taken as-is from the original spline points
+		for (int ControlPointIndex = FirstControlPointInSegment; ControlPointIndex <= LastControlPointInSegment; ++ControlPointIndex)
+		{
+			AddExistingControlPoint((ControlPointIndex % SplinePoints.Num()));
+		}
+
+		// Add right split point
+		const double FracEndKey = FMath::Frac(EndKey);
+		if (FracEndKey < KeyEpsilon)
+		{
+			// will be already added by the control point loop
+		}
+		else if (1.0 - FracEndKey < KeyEpsilon)
+		{
+			AddExistingControlPoint(FMath::CeilToInt(EndKey));
+		}
+		else
+		{
+			AddSplitPoint(EndKey);
+			bNeedsEndTangentAdjustment = true;
+		}
+
+		// Adjust tangents if required
+		if (bNeedsStartTangentAdjustment)
+		{
+			check(SplitSplinePoints.Num() >= 1);
+			// assumes key range is 1.
+			const double Ratio = (1.0 - FMath::Frac(SplitSplinePoints[0].InputKey));
+			SplitSplinePoints[1].ArriveTangent *= Ratio;
+		}
+
+		if (bNeedsEndTangentAdjustment && SplitSplinePoints.Num() >= 2)
+		{
+			// assumes key range is 1.
+			const double Ratio = FMath::Frac(SplitSplinePoints.Last().InputKey);
+			SplitSplinePoints[SplitSplinePoints.Num() - 2].LeaveTangent *= Ratio;
+		}
+
+		// Finally, mark all tangents as custom and reset the keys.
+		for (int SPIndex = 0; SPIndex < SplitSplinePoints.Num(); ++SPIndex)
+		{
+			FSplinePoint& SplinePoint = SplitSplinePoints[SPIndex];
+			SplinePoint.InputKey = static_cast<float>(SPIndex);
+			if (SplinePoint.Type == ESplinePointType::Curve || SplinePoint.Type == ESplinePointType::CurveClamped)
+			{
+				SplitSplinePoints[SPIndex].Type = ESplinePointType::CurveCustomTangent;
+			}
+		}
+
+		// Initialize data now
+		OutSplitSpline->Initialize(SplitSplinePoints,
+			/*bIsClosedLoop*/false,
+			Spline->SplineStruct.GetTransform(),
+			SplitSplinePointsEntryKeys);
+	}
+
+	void SplitSpline(const UPCGSplineData* Spline, UPCGSplineData* OutSplitSpline, double StartKey, double EndKey)
+	{
+		check(Spline);
+		check(OutSplitSpline);
+
+		TArray<FSplinePoint> SplinePoints = Spline->GetSplinePoints();
+		TConstArrayView<PCGMetadataEntryKey> SplinePointsEntryKeys = Spline->GetConstVerticesEntryKeys();
+
+		SplitSpline(Spline, OutSplitSpline, SplinePoints, SplinePointsEntryKeys, StartKey, EndKey);
+	}
+}
+
 UPCGSplitSplinesSettings::UPCGSplitSplinesSettings()
 {
 	OutputOriginatingSplineIndex = FPCGAttributePropertySelector::CreateAttributeSelector<FPCGAttributePropertyOutputSelector>(TEXT("OriginatingSplineIndex"), TEXT("Data"));
@@ -112,7 +257,7 @@ bool FPCGSplitSplineElement::ExecuteInternal(FPCGContext* Context) const
 		}
 
 		TArray<FSplinePoint> SplinePoints = SplineData->GetSplinePoints();
-		TArray<int64> SplinePointsEntryKeys = SplineData->GetMetadataEntryKeysForSplinePoints();
+		TConstArrayView<PCGMetadataEntryKey> SplinePointsEntryKeys = SplineData->GetConstVerticesEntryKeys();
 		check(SplinePoints.Num() == SplinePointsEntryKeys.Num() || SplinePointsEntryKeys.IsEmpty());
 
 		// Build keys list
@@ -252,126 +397,7 @@ bool FPCGSplitSplineElement::ExecuteInternal(FPCGContext* Context) const
 			UPCGSplineData* NewSplineData = FPCGContext::NewObject_AnyThread<UPCGSplineData>(Context);
 			NewSplineData->InitializeFromData(SplineData);
 
-			TArray<FSplinePoint> NewSplinePoints;
-			TArray<int64> NewSplinePointsEntryKeys;
-
-			auto AddExistingControlPoint = [&NewSplinePoints, &NewSplinePointsEntryKeys, &SplinePoints, &SplinePointsEntryKeys](const int ControlPointIndex)
-			{
-				NewSplinePoints.Add(SplinePoints[ControlPointIndex]);
-				if (!SplinePointsEntryKeys.IsEmpty())
-				{
-					NewSplinePointsEntryKeys.Add(SplinePointsEntryKeys[ControlPointIndex]);
-				}
-			};
-
-			auto AddSplitPoint = [&SplineData, &NewSplineData, &NewSplinePoints, &NewSplinePointsEntryKeys, &SplinePoints, &SplinePointsEntryKeys](const double Key)
-			{
-					FSplinePoint SplitPoint;
-					SplitPoint.InputKey = Key;
-					SplitPoint.Position = SplineData->SplineStruct.GetLocationAtSplineInputKey(Key, ESplineCoordinateSpace::Local);
-					SplitPoint.ArriveTangent = SplineData->SplineStruct.GetTangentAtSplineInputKey(Key, ESplineCoordinateSpace::Local);
-					SplitPoint.LeaveTangent = SplitPoint.ArriveTangent;
-					SplitPoint.Rotation = SplineData->SplineStruct.GetQuaternionAtSplineInputKey(Key, ESplineCoordinateSpace::Local).Rotator();
-					SplitPoint.Scale = SplineData->SplineStruct.GetScaleAtSplineInputKey(Key);
-					SplitPoint.Type = ESplinePointType::CurveCustomTangent;
-
-					// The tangent is always computed from the original spline's perspective so we will assume the key range is always one.
-					SplitPoint.ArriveTangent *= FMath::Frac(Key);
-					SplitPoint.LeaveTangent *= 1.0 - FMath::Frac(Key);
-
-					NewSplinePoints.Add(SplitPoint);
-
-					// Add metadata if needed
-					if (!SplinePointsEntryKeys.IsEmpty())
-					{
-						PCGMetadataEntryKey EntryKey = PCGInvalidEntryKey;
-						SplineData->WriteMetadataToEntry(Key, EntryKey, NewSplineData->MutableMetadata());
-					}
-			};
-
-			int FirstControlPointInSegment = FMath::CeilToInt(StartKey);
-			int LastControlPointInSegment = FMath::FloorToInt(EndKey);
-
-			if (bIsClosed && EndKey <= StartKey) // allow for loop
-			{
-				LastControlPointInSegment += SplinePoints.Num();
-			}
-
-			bool bNeedsStartTangentAdjustment = false;
-			bool bNeedsEndTangentAdjustment = false;
-
-			// Add left split point, prioritize existing control points when possible
-			const double FracStartKey = FMath::Frac(StartKey);
-			if (FracStartKey < KeyEpsilon)
-			{
-				if (FracStartKey > 0) // otherwise point is already added in the control point loop
-				{
-					AddExistingControlPoint(FMath::FloorToInt(StartKey));
-				}
-			}
-			else if (1.0 - FracStartKey < KeyEpsilon)
-			{
-				// will be added by the control point loop
-			}
-			else
-			{
-				AddSplitPoint(StartKey);
-				bNeedsStartTangentAdjustment = true;
-			}
-			
-			// Add control points that are taken as-is from the original spline points
-			for (int ControlPointIndex = FirstControlPointInSegment; ControlPointIndex <= LastControlPointInSegment; ++ControlPointIndex)
-			{
-				AddExistingControlPoint((ControlPointIndex % SplinePoints.Num()));
-			}
-
-			// Add right split point
-			const double FracEndKey = FMath::Frac(EndKey);
-			if (FracEndKey < KeyEpsilon)
-			{
-				// will be already added by the control point loop
-			}
-			else if (1.0 - FracEndKey < KeyEpsilon)
-			{
-				AddExistingControlPoint(FMath::CeilToInt(EndKey));
-			}
-			else
-			{
-				AddSplitPoint(EndKey);
-				bNeedsEndTangentAdjustment = true;
-			}
-
-			// Adjust tangents if required
-			if (bNeedsStartTangentAdjustment)
-			{
-				// assumes key range is 1.
-				const double Ratio = (1.0 - FMath::Frac(NewSplinePoints[0].InputKey));
-				NewSplinePoints[1].ArriveTangent *= Ratio;
-			}
-
-			if (bNeedsEndTangentAdjustment)
-			{
-				// assumes key range is 1.
-				const double Ratio = FMath::Frac(NewSplinePoints.Last().InputKey);
-				NewSplinePoints[NewSplinePoints.Num() - 2].LeaveTangent *= Ratio;
-			}
-
-			// Finally, mark all tangents as custom and reset the keys.
-			for (int SPIndex = 0; SPIndex < NewSplinePoints.Num(); ++SPIndex)
-			{
-				FSplinePoint& SplinePoint = NewSplinePoints[SPIndex];
-				SplinePoint.InputKey = static_cast<float>(SPIndex);
-				if (SplinePoint.Type == ESplinePointType::Curve || SplinePoint.Type == ESplinePointType::CurveClamped)
-				{
-					NewSplinePoints[SPIndex].Type = ESplinePointType::CurveCustomTangent;
-				}
-			}
-
-			// Initialize data now
-			NewSplineData->Initialize(NewSplinePoints,
-				/*bIsClosedLoop*/false,
-				SplineData->SplineStruct.GetTransform(),
-				NewSplinePointsEntryKeys);
+			PCGSplitSpline::SplitSpline(SplineData, NewSplineData, SplinePoints, SplinePointsEntryKeys, StartKey, EndKey);
 
 			// Write originating spline index if required
 			if (Settings->bShouldOutputOriginatingSplineIndex)

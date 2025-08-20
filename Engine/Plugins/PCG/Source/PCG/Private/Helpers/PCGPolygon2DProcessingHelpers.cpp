@@ -11,6 +11,220 @@
 namespace PCGPolygon2DProcessingHelpers
 {
 
+bool GetPath(const UPCGData* InData, const FTransform& PolyTransform, double DiscretizationError, TArray<FVector2D>& OutPath)
+{
+	OutPath.Reset();
+
+	TArray<FVector> Positions;
+
+	if (const UPCGSplineData* SplineData = Cast<UPCGSplineData>(InData))
+	{
+		const double ErrorTolerance = FMath::Max(DiscretizationError, 0.001);
+		// Implementation note: we will not remove the last point in the case of a closed spline because we want the full path regardless.
+		SplineData->SplineStruct.ConvertSplineToPolyLine(ESplineCoordinateSpace::World, ErrorTolerance, Positions);
+	}
+	else if(const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(InData))
+	{
+		const TConstPCGValueRange<FTransform> TransformRange = PointData->GetConstTransformValueRange();
+		Positions.Reserve(TransformRange.Num());
+		for (const FTransform& Transform : TransformRange)
+		{
+			Positions.Emplace(Transform.GetLocation());
+		}
+	}
+	else
+	{
+		// Unsupported type
+		return false;
+	}
+
+	OutPath.Reserve(Positions.Num());
+	for (const FVector& Position : Positions)
+	{
+		FVector Position2D = PolyTransform.InverseTransformPosition(Position);
+		OutPath.Emplace(Position2D.X, Position2D.Y);
+	}
+
+	return true;
+}
+
+bool GetEnclosingPolygonFromPath(const UPCGData* InData, const FTransform& PolyTransform, double DiscretizationError, UE::Geometry::FAxisAlignedBox2d Bounds, UE::Geometry::FGeneralPolygon2d& OutPoly)
+{
+	// Idea: 
+	// 1. create a polygon where the first segment(s) is the input path
+	// 2. complete the polygon using the points from the bounding box,
+	//      where we will select the first vertex on the left from either the other points on the bounding box or the segment start.
+	TArray<FVector2D> Path;
+	if (!GetPath(InData, PolyTransform, DiscretizationError, Path))
+	{
+		// Unsupported type
+		return false;
+	}
+
+	if (Path.Num() < 2)
+	{
+		// Invalid path
+		return false;
+	}
+
+	// Make bounds slightly larger to prevent issues with edges on the polygons that are directly on the bounds.
+	const double SafeBoundarySize = FMath::Max(1.0, 0.01 * FMath::Max(Bounds.Width(), Bounds.Height()));
+	Bounds.Expand(SafeBoundarySize);
+
+	TStaticArray<FVector2D, 4> Corners;
+	for (int CornerIndex = 0; CornerIndex < 4; ++CornerIndex)
+	{
+		Corners[CornerIndex] = Bounds.GetCorner(CornerIndex);
+	}
+
+	TArray<FVector2D> TargetPoints;
+
+	TargetPoints.Reset();
+	TargetPoints.Append(Corners);
+	TargetPoints.Add(Path[0]);
+
+	bool bDone = false;
+	while (!bDone)
+	{
+		FVector2D LastPosition = Path.Last();
+		FVector2D LastDirection = (Path.Last() - Path.Last(1)).GetSafeNormal();
+		double MinAngle = DBL_MAX;
+		int MinIndex = INDEX_NONE;
+
+		// We'll select the point that has the smallest angle vs. the previous direction, counting 0 from the left, up to 2*pi at the right.
+		// e.g. we're doing similar to a convex hull with point sorting.
+		for (int TargetIndex = 0; TargetIndex < TargetPoints.Num(); ++TargetIndex)
+		{
+			// Compute angle from (Target - Last) vs last direction.
+			FVector2D TargetDirection = (TargetPoints[TargetIndex] - LastPosition).GetSafeNormal();
+			FVector2D ProjectedVector = FVector2D(TargetDirection | LastDirection, LastDirection ^ TargetDirection);
+			double Angle = FMath::Atan2(ProjectedVector.Y, ProjectedVector.X);
+
+			// Atan2 returns a value in the ]-pi, pi] range, but we want a value in the [0, 2pi[ range (left to right).
+			if (Angle < 0)
+			{
+				Angle += 2.0 * UE_DOUBLE_PI;
+			}
+
+			ensure(Angle >= 0);
+
+			if (Angle < MinAngle)
+			{
+				MinAngle = Angle;
+				MinIndex = TargetIndex;
+			}
+		}
+
+		// Two conditions here:
+		// Either we're adding a point from the bounding box, or we're done with the polygon.
+		if (MinIndex == TargetPoints.Num() - 1)
+		{
+			// we're done, we selected the first path point.
+			bDone = true;
+		}
+		else
+		{
+			Path.Add(TargetPoints[MinIndex]);
+			TargetPoints.RemoveAt(MinIndex);
+		}
+	}
+
+	OutPoly = UE::Geometry::FGeneralPolygon2d(UE::Geometry::FPolygon2d(MoveTemp(Path)));
+	return true;
+}
+
+TArray<UE::Geometry::FGeneralPolygon2d> GetPolygons(const TArray<const UPCGPolygon2DData*>& InPolygonData, bool& bTransformSet, FTransform& ReferenceTransform)
+{
+	TArray<UE::Geometry::FGeneralPolygon2d> OutPolys;
+	OutPolys.Reserve(InPolygonData.Num());
+
+	for (const UPCGPolygon2DData* PolyData : InPolygonData)
+	{
+		AddPolygon(PolyData, OutPolys, bTransformSet, ReferenceTransform);
+	}
+
+	return OutPolys;
+}
+
+void AddPolygon(const UPCGPolygon2DData* InPolygonData, TArray<UE::Geometry::FGeneralPolygon2d>& OutPolys, bool& bTransformSet, FTransform& ReferenceTransform)
+{
+	AddPolygon(InPolygonData, OutPolys, nullptr, nullptr, bTransformSet, ReferenceTransform);
+}
+
+void AddPolygon(const UPCGPolygon2DData* InPolygonData,
+	TArray<UE::Geometry::FGeneralPolygon2d>& OutPolys,
+	TArray<TArray<PCGMetadataEntryKey>>* OutPolyVertexEntryKeysList,
+	TArray<const UPCGMetadata*>* OutMetadataList,
+	bool& bTransformSet, 
+	FTransform& ReferenceTransform)
+{
+	check(InPolygonData);
+	const UE::Geometry::FGeneralPolygon2d& InPoly = InPolygonData->GetPolygon();
+	const FTransform& InTransform = InPolygonData->GetTransform();
+	TConstArrayView<PCGMetadataEntryKey> InEntryKeys = InPolygonData->GetConstVerticesEntryKeys();
+
+	if (OutMetadataList)
+	{
+		OutMetadataList->Add(InPolygonData->ConstMetadata());
+	}
+
+	if (!bTransformSet)
+	{
+		OutPolys.Add(InPoly);
+
+		if (OutPolyVertexEntryKeysList)
+		{
+			OutPolyVertexEntryKeysList->Emplace(InEntryKeys);
+		}
+
+		ReferenceTransform = InTransform;
+		bTransformSet = true;
+	}
+	else
+	{
+		// @todo_pcg: we could validate that the normal are parallel.
+		UE::Geometry::FGeneralPolygon2d& Poly = OutPolys.Emplace_GetRef();
+
+		if (OutPolyVertexEntryKeysList)
+		{
+			OutPolyVertexEntryKeysList->Emplace(InEntryKeys);
+		}
+
+		// Important note: since this can technically flip the normal, that would in turn change the polygon orientation.
+		// Unfortunately, this means that the winding of the polygon might change.
+		// However, the polygon transform isn't aware of this, so we need to rebuild the polygon from scratch here instead.
+		const FTransform RelativeTransform = InTransform.GetRelativeTransform(ReferenceTransform);
+
+		Poly = InPoly;
+		Poly.Transform([&RelativeTransform](const FVector2D& InVertex)
+		{
+			const FVector TransformedVertex = RelativeTransform.TransformPosition(FVector(InVertex, 0.0));
+			return FVector2D(TransformedVertex.X, TransformedVertex.Y);
+		});
+
+		// If the outer was reversed because of the operation (due to a normal sign toggle, for example - and because the Transform doesn't update the flag),
+		// We need to fix this up so that the reported type of the polygon is in line with the reported type of the outer.
+		if (Poly.OuterIsClockwise() != Poly.GetOuter().IsClockwise())
+		{
+			if (OutPolyVertexEntryKeysList)
+			{
+				PCGPolygon2DData::ReversePolygon(Poly, OutPolyVertexEntryKeysList->Last());
+			}
+			else
+			{
+				Poly.Reverse();
+			}
+
+			// Finally, reupdate the outer so the flag is put back to its good value
+			UE::Geometry::FPolygon2d TempOuter = Poly.GetOuter();
+			Poly.SetOuter(MoveTemp(TempOuter));
+
+			// At this point, the polygon should have been properly reset, but it might not appear so if it is degenerate, in which case we'll just take it as is.
+			check(Poly.OuterIsClockwise() == InPoly.OuterIsClockwise() || FMath::Abs(Poly.SignedArea()) < UE_KINDA_SMALL_NUMBER);
+		}
+	}
+}
+
 void ForAllVertices(UE::Geometry::FGeneralPolygon2d& InPoly, TFunctionRef<bool(const FVector2D&, int /*VertexIndex*/, int /*SegmentIndex*/, int /*HoleIndex*/)> InFunc)
 {
 	bool bExit = false;

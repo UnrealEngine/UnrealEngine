@@ -10,11 +10,6 @@
 
 #define LOCTEXT_NAMESPACE "PCGPolygon2DOperation"
 
-namespace PCGPolygon2DOperationConstants
-{
-	const FName ClipPolysLabel = TEXT("Clip Polygons");
-}
-
 #if WITH_EDITOR
 FText UPCGPolygon2DOperationSettings::GetDefaultNodeTitle() const
 {
@@ -55,9 +50,16 @@ TArray<FPCGPinProperties> UPCGPolygon2DOperationSettings::InputPinProperties() c
 {
 	TArray<FPCGPinProperties> PinProperties = PCGPolygon2DUtils::DefaultPolygonInputPinProperties();
 
-	if (Operation != EPCGPolygonOperation::Union && Operation != EPCGPolygonOperation::InnerIntersection)
+	if(Operation == EPCGPolygonOperation::Difference ||
+		Operation == EPCGPolygonOperation::Intersection ||
+		Operation == EPCGPolygonOperation::PairwiseIntersection ||
+		Operation == EPCGPolygonOperation::ExclusiveOr)
 	{
-		PinProperties.Emplace_GetRef(PCGPolygon2DOperationConstants::ClipPolysLabel, EPCGDataType::Polygon2D).SetRequiredPin();
+		PinProperties.Emplace(PCGPolygon2DUtils::Constants::ClipPolysLabel, EPCGDataType::Polygon2D);
+	}
+	else if (Operation == EPCGPolygonOperation::CutWithPaths)
+	{
+		PinProperties.Emplace(PCGPolygon2DUtils::Constants::ClipPathsLabel, EPCGDataType::Point | EPCGDataType::Spline);
 	}
 
 	return PinProperties;
@@ -84,7 +86,16 @@ bool FPCGPolygon2DOperationElement::ExecuteInternal(FPCGContext* Context) const
 	check(Settings);
 
 	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
-	TArray<FPCGTaggedData> ClipInputs = Context->InputData.GetInputsByPin(PCGPolygon2DOperationConstants::ClipPolysLabel);
+	TArray<FPCGTaggedData> ClipInputs;
+	
+	if (Settings->Operation == EPCGPolygonOperation::CutWithPaths)
+	{
+		ClipInputs = Context->InputData.GetInputsByPin(PCGPolygon2DUtils::Constants::ClipPathsLabel);
+	}
+	else
+	{
+		ClipInputs = Context->InputData.GetInputsByPin(PCGPolygon2DUtils::Constants::ClipPolysLabel);
+	}
 
 	bool bHasTransform = false;
 	FTransform Transform = FTransform::Identity;
@@ -96,69 +107,42 @@ bool FPCGPolygon2DOperationElement::ExecuteInternal(FPCGContext* Context) const
 	TArray<TArray<PCGMetadataEntryKey>> ClipPolygonsVertexEntryKeys;
 	TArray<const UPCGMetadata*> ClipPolygonsMetadata;
 
-	auto AddPolygon = [&bHasTransform, &Transform](const UPCGPolygon2DData* InData, TArray<UE::Geometry::FGeneralPolygon2d>& OutPolyList, TArray<TArray<PCGMetadataEntryKey>>& OutPolyVertexEntryKeysList, TArray<const UPCGMetadata*>& OutMetadataList)
-	{
-		check(InData);
-		const UE::Geometry::FGeneralPolygon2d& InPoly = InData->GetPolygon();
-		const FTransform& InTransform = InData->GetTransform();
-		TConstArrayView<PCGMetadataEntryKey> InEntryKeys = InData->GetConstVerticesEntryKeys();
-
-		OutMetadataList.Add(InData->ConstMetadata());
-
-		if (!bHasTransform)
-		{
-			UE::Geometry::FGeneralPolygon2d& OutPoly = OutPolyList.Add_GetRef(InPoly);
-			OutPolyVertexEntryKeysList.Emplace(InEntryKeys);
-
-			Transform = InTransform;
-			bHasTransform = true;
-		}
-		else
-		{
-			// @todo_pcg: we could validate that the normal are parallel.
-			UE::Geometry::FGeneralPolygon2d& Poly = OutPolyList.Emplace_GetRef();
-			TArray<PCGMetadataEntryKey>& EntryKeys = OutPolyVertexEntryKeysList.Emplace_GetRef(InEntryKeys);
-			// Important note: since this can technically flip the normal, that would in turn change the polygon orientation.
-			// Unfortunately, this means that the winding of the polygon might change.
-			// However, the polygon transform isn't aware of this, so we need to rebuild the polygon from scratch here instead.
-			const FTransform RelativeTransform = InTransform.GetRelativeTransform(Transform);
-
-			Poly = InPoly;
-			Poly.Transform([&RelativeTransform](const FVector2D& InVertex)
-			{
-				const FVector TransformedVertex = RelativeTransform.TransformPosition(FVector(InVertex, 0.0));
-				return FVector2D(TransformedVertex.X, TransformedVertex.Y);
-			});
-
-			// If the outer was reversed because of the operation (due to a normal sign toggle, for example - and because the Transform doesn't update the flag),
-			// We need to fix this up so that the reported type of the polygon is in line with the reported type of the outer.
-			if (Poly.OuterIsClockwise() != Poly.GetOuter().IsClockwise())
-			{
-				PCGPolygon2DData::ReversePolygon(Poly, EntryKeys);
-
-				// Finally, reupdate the outer so the flag is put back to its good value
-				UE::Geometry::FPolygon2d TempOuter = Poly.GetOuter();
-				Poly.SetOuter(MoveTemp(TempOuter));
-
-				check(Poly.OuterIsClockwise() == InPoly.OuterIsClockwise());
-			}
-		}
-	};
-
 	for(int InputIndex = 0; InputIndex < Inputs.Num(); ++InputIndex)
 	{
 		if (const UPCGPolygon2DData* Polygon = Cast<UPCGPolygon2DData>(Inputs[InputIndex].Data))
 		{
 			PolyIndexToInputIndex.Add(InputIndex);
-			AddPolygon(Polygon, Polygons, PolygonsVertexEntryKeys, PolygonsMetadata);
+			PCGPolygon2DProcessingHelpers::AddPolygon(Polygon, Polygons, &PolygonsVertexEntryKeys, &PolygonsMetadata, bHasTransform, Transform);
 		}
 	}
 
-	for (int ClipIndex = 0; ClipIndex < ClipInputs.Num(); ++ClipIndex)
+	if (Settings->Operation == EPCGPolygonOperation::CutWithPaths)
 	{
-		if (const UPCGPolygon2DData* Polygon = Cast<UPCGPolygon2DData>(ClipInputs[ClipIndex].Data))
+		UE::Geometry::FAxisAlignedBox2d PolyBounds;
+		for (const UE::Geometry::FGeneralPolygon2d& Poly : Polygons)
 		{
-			AddPolygon(Polygon, ClipPolygons, ClipPolygonsVertexEntryKeys, ClipPolygonsMetadata);
+			PolyBounds.Contain(Poly.Bounds());
+		}
+
+		for (int ClipIndex = 0; ClipIndex < ClipInputs.Num(); ++ClipIndex)
+		{
+			UE::Geometry::FGeneralPolygon2d ClipPoly;
+			if (PCGPolygon2DProcessingHelpers::GetEnclosingPolygonFromPath(ClipInputs[ClipIndex].Data, Transform, Settings->SplineMaxDiscretizationError, PolyBounds, ClipPoly))
+			{
+				ClipPolygons.Add(MoveTemp(ClipPoly));
+				ClipPolygonsVertexEntryKeys.Emplace(); // no metadata
+				ClipPolygonsMetadata.Add(nullptr); // no metadata
+			}
+		}
+	}
+	else
+	{
+		for (int ClipIndex = 0; ClipIndex < ClipInputs.Num(); ++ClipIndex)
+		{
+			if (const UPCGPolygon2DData* Polygon = Cast<UPCGPolygon2DData>(ClipInputs[ClipIndex].Data))
+			{
+				PCGPolygon2DProcessingHelpers::AddPolygon(Polygon, ClipPolygons, &ClipPolygonsVertexEntryKeys, &ClipPolygonsMetadata, bHasTransform, Transform);
+			}
 		}
 	}
 
@@ -289,12 +273,9 @@ bool FPCGPolygon2DOperationElement::ExecuteInternal(FPCGContext* Context) const
 			const FPCGTaggedData& CurrentInput = Inputs[PolyIndexToInputIndex[PolygonIndex]];
 
 			UE::Geometry::FGeneralPolygon2d& Poly = Polygons[PolygonIndex];
-			TArray<PCGMetadataEntryKey>& EntryKeys = PolygonsVertexEntryKeys[PolygonIndex];
 			OutPolys.Reset();
-			bool bOperationOk = false;
 
 			TArrayView<UE::Geometry::FGeneralPolygon2d> SubjPolygons = MakeArrayView(&Poly, 1);
-			TArrayView<TArray<PCGMetadataEntryKey>> SubjEntryKeys = MakeArrayView(&EntryKeys, 1);
 
 			if (Settings->Operation == EPCGPolygonOperation::Difference ||
 				Settings->Operation == EPCGPolygonOperation::Intersection ||
@@ -318,7 +299,6 @@ bool FPCGPolygon2DOperationElement::ExecuteInternal(FPCGContext* Context) const
 					OutPolys.Reset();
 
 					TArrayView<UE::Geometry::FGeneralPolygon2d> ClipSubsetPolygons = MakeArrayView(&ClipPolygons[ClipIndex], 1);
-					TArrayView<TArray<PCGMetadataEntryKey>> ClipSubsetEntryKeys = MakeArrayView(&ClipPolygonsVertexEntryKeys[ClipIndex], 1);
 
 					if (UE::Geometry::PolygonsIntersection(SubjPolygons, ClipSubsetPolygons, OutPolys))
 					{
@@ -328,6 +308,61 @@ bool FPCGPolygon2DOperationElement::ExecuteInternal(FPCGContext* Context) const
 					{
 						PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("PairwiseIntersectionFailed", "Pairwise polygon intersection failed at polygon '{0}' and clip polygon '{1}'."), PolygonIndex, ClipIndex), Context);
 					}
+				}
+			}
+			else if (Settings->Operation == EPCGPolygonOperation::CutWithPaths)
+			{
+				// Cutting with paths is a bit more involved, as we need to take the polygon, then intersect + difference it, and get 1-2 polygons out.
+				// Then we need to cut these individually with the next path polygon and so on.
+				TArray<UE::Geometry::FGeneralPolygon2d> OutPositivePolys;
+				TArray<UE::Geometry::FGeneralPolygon2d> OutNegativePolys;
+				TArray<UE::Geometry::FGeneralPolygon2d> CurrentGenerationPolygons;
+				TArray<UE::Geometry::FGeneralPolygon2d> NextGenerationPolygons;
+
+				CurrentGenerationPolygons.Add(Poly);
+				bool bSuccess = true;
+
+				for (int ClipIndex = 0; ClipIndex < ClipPolygons.Num(); ++ClipIndex)
+				{
+					TArrayView<UE::Geometry::FGeneralPolygon2d> ClipSubsetPolygons = MakeArrayView(&ClipPolygons[ClipIndex], 1);
+
+					for (int GenerationPolyIndex = 0; GenerationPolyIndex < CurrentGenerationPolygons.Num(); ++GenerationPolyIndex)
+					{
+						TArrayView<UE::Geometry::FGeneralPolygon2d> CurrentSubjPolygons = MakeArrayView(&CurrentGenerationPolygons[GenerationPolyIndex], 1);
+						if (UE::Geometry::PolygonsIntersection(CurrentSubjPolygons, ClipSubsetPolygons, OutPositivePolys) && UE::Geometry::PolygonsDifference(CurrentSubjPolygons, ClipSubsetPolygons, OutNegativePolys))
+						{
+							NextGenerationPolygons.Append(OutPositivePolys);
+							NextGenerationPolygons.Append(OutNegativePolys);
+
+							OutPositivePolys.Reset();
+							OutNegativePolys.Reset();
+						}
+						else
+						{
+							bSuccess = false;
+							break;
+						}
+					}
+
+					if (bSuccess)
+					{
+						CurrentGenerationPolygons = MoveTemp(NextGenerationPolygons);
+						NextGenerationPolygons.Reset();
+					}
+					else
+					{
+						break;
+					}
+				}
+
+				if (bSuccess)
+				{
+					OutPolys = MoveTemp(CurrentGenerationPolygons);
+					AddToOutput(OutPolys, &CurrentInput, SubjPolygons, ClipPolygons);
+				}
+				else if(!Settings->bQuiet)
+				{
+					PCGLog::LogWarningOnGraph(LOCTEXT("OperationCutWithPathsFailed", "Polygon operation (cut with paths) failed."), Context);
 				}
 			}
 			else

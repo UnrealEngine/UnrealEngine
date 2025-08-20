@@ -6,11 +6,26 @@
 
 #include "Curve/GeneralPolygon2.h"
 
+class UPCGData;
 class UPCGMetadata;
+class UPCGPolygon2DData;
 class UPCGSpatialData;
 
 namespace PCGPolygon2DProcessingHelpers
 {
+	/** Returns the path representing the input data, projected in the PolyTransform local space. */
+	bool GetPath(const UPCGData* InData, const FTransform& PolyTransform, double DiscretizationError, TArray<FVector2D>& OutPath);
+
+	/** Gets the path from the input data and builds a closed polygon using provided bounds. Output polygon will be counterclockwise. */
+	bool GetEnclosingPolygonFromPath(const UPCGData* InData, const FTransform& PolyTransform, double DiscretizationError, UE::Geometry::FAxisAlignedBox2d Bounds, UE::Geometry::FGeneralPolygon2d& OutPoly);
+
+	/** Returns the polygons from the input data, normalizing their orientation/transforms based on the input/output transform. */
+	[[nodiscard]] TArray<UE::Geometry::FGeneralPolygon2d> GetPolygons(const TArray<const UPCGPolygon2DData*>& InPolygonData, bool& bTransformSet, FTransform& ReferenceTransform);
+
+	/** Adds & normalizes a polygon to a polygon array, conforming or setting the given transform. */
+	void AddPolygon(const UPCGPolygon2DData* InPolygonData, TArray<UE::Geometry::FGeneralPolygon2d>& OutPolys, bool& bTransformSet, FTransform& ReferenceTransform);
+	void AddPolygon(const UPCGPolygon2DData* InPolygonData, TArray<UE::Geometry::FGeneralPolygon2d>& OutPolys, TArray<TArray<PCGMetadataEntryKey>>* OutEntryKeys, TArray<const UPCGMetadata*>* OutMetadataList, bool& bTransformSet, FTransform& ReferenceTransform);
+
 	/** Visits all vertices in the polygon, starting from the outer. Return false in the InFunc to exit the loop prematurely. */
 	void ForAllVertices(UE::Geometry::FGeneralPolygon2d& InPoly, TFunctionRef<bool(const FVector2D& /*VertexPosition*/, int /*VertexIndex*/, int /*SegmentIndex*/, int /*HoleIndex*/)> InFunc);
 	
@@ -39,15 +54,15 @@ namespace PCGPolygon2DProcessingHelpers
 	/** Builds a mapping for all vertices of all polys to their nearest vertex/edge in the primary & secondary polygons.
 	* Warning: this is an expensive operation.
 	*/
-	TArray<PolygonVertexMapping> BuildVertexMapping(TArray<UE::Geometry::FGeneralPolygon2d>& Polys, TConstArrayView<UE::Geometry::FGeneralPolygon2d> PrimaryPolygons, TConstArrayView<UE::Geometry::FGeneralPolygon2d> SecondaryPolygons);
+	[[nodiscard]] TArray<PolygonVertexMapping> BuildVertexMapping(TArray<UE::Geometry::FGeneralPolygon2d>& Polys, TConstArrayView<UE::Geometry::FGeneralPolygon2d> PrimaryPolygons, TConstArrayView<UE::Geometry::FGeneralPolygon2d> SecondaryPolygons);
 
 	/** Collates vertex mapping information to allocate metadata entries with proper interpolation. */
-	TArray<PCGMetadataEntryKey> ComputeEntryKeysAndInitializeAttributes(UPCGMetadata* OutMetadata, const PolygonVertexMapping& InVertexMapping, const PolyToMetadataInfoMap& InInfoMap);
+	[[nodiscard]] TArray<PCGMetadataEntryKey> ComputeEntryKeysAndInitializeAttributes(UPCGMetadata* OutMetadata, const PolygonVertexMapping& InVertexMapping, const PolyToMetadataInfoMap& InInfoMap);
 
 	/** Computes entry keys from given positions and the original input data (spline or points), on a sampling basis. Assumes that the positions are "on" the existing edges. */
-	TArray<PCGMetadataEntryKey> ComputeEntryKeysBySampling(const UPCGSpatialData* InputData, TConstArrayView<FVector> Positions, UPCGMetadata* OutMetadata);
+	[[nodiscard]] TArray<PCGMetadataEntryKey> ComputeEntryKeysBySampling(const UPCGSpatialData* InputData, TConstArrayView<FVector> Positions, UPCGMetadata* OutMetadata);
 
 	/** Computes entry keys for polygon vertices by sampling against nearest segments on spatial data (spline or points). */
-	TArray<PCGMetadataEntryKey> ComputeEntryKeysByNearestSegmentSampling(const UPCGSpatialData* InputData, double InSearchRadius, UE::Geometry::FGeneralPolygon2d& InPoly, const FTransform& InPolyTransform, UPCGMetadata* OutMetadata);
+	[[nodiscard]] TArray<PCGMetadataEntryKey> ComputeEntryKeysByNearestSegmentSampling(const UPCGSpatialData* InputData, double InSearchRadius, UE::Geometry::FGeneralPolygon2d& InPoly, const FTransform& InPolyTransform, UPCGMetadata* OutMetadata);
 
 }

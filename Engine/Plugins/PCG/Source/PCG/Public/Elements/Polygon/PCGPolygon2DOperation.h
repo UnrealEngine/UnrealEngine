@@ -16,14 +16,15 @@ enum class EPCGPolygonOperation : uint8
 	PairwiseIntersection,
 	InnerIntersection,
 	ExclusiveOr,
+	CutWithPaths UMETA(Tooltip="Cuts polygons with paths if and only if both ends of the path are outside the input polygons.")
 };
 
 UENUM()
 enum class EPCGPolygonOperationMetadataMode : uint8
 {
-	None,
-	SourceOnly,
-	Full
+	None UMETA(Tooltip="Output polygons will have their default attribute values only."),
+	SourceOnly UMETA(Tooltip="Output polygons will have their attribute values based on the input polygons only."),
+	Full UMETA(Tooltip="Output polygons will have their attribute values be based on input polygons first, then on clip polygons.")
 };
 
 class FPCGPolygon2DOperationElement : public IPCGElement
@@ -60,12 +61,19 @@ protected:
 	//~End UPCGSettings interface
 
 public:
+	/** Controls operation to be performed on the input polygons (vs. the clip polygons). */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	EPCGPolygonOperation Operation = EPCGPolygonOperation::Intersection;
 
+	/** Controls whether metadata on the resulting output will be either not computed & defaulted ('None'), based on the input polygons only ('SourceOnly') or using both the source and the clip polygons. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	EPCGPolygonOperationMetadataMode MetadataMode = EPCGPolygonOperationMetadataMode::Full;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	/** Maximum squared distance before we need to subdivide a segment again as part of the spline discretization to a path. **/
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay, meta = (ClampMin = 0.001, PCG_Overridable, EditCondition = "Operation==EPCGPolygonOperation::CutWithPaths", EditConditionHides))
+	double SplineMaxDiscretizationError = 1.0;
+
+	/** Controls whether the operation can log warnings/errors if it fails. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay)
 	bool bQuiet = false;
 };

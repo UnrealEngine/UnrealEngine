@@ -59,7 +59,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (EditCondition = "InputType != EPCGCreatePolygonInputType::ForceClosed", PCG_Overridable))
 	double OpenPolygonWidth = 100.0;
 
-	/* Maximum squared distance before we need to subdivide a segment again as part of the spline discretization to a polygon. */
+	/** Maximum squared distance before we need to subdivide a segment again as part of the spline discretization to a polygon. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, AdvancedDisplay, meta = (ClampMin = 0.001, PCG_Overridable))
 	double SplineMaxDiscretizationError = 1.0;
 };

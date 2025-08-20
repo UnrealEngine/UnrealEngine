@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGSettings.h"
+#include "Data/PCGSplineData.h"
 
 #include "PCGSplitSplines.generated.h"
 
@@ -14,6 +15,12 @@ enum class EPCGSplitSplineMode
 	ByAlpha,
 	ByPredicateOnControlPoints,
 };
+
+namespace PCGSplitSpline
+{
+	void SplitSpline(const UPCGSplineData* Spline, UPCGSplineData* SplitSpline, double StartKey, double EndKey);
+	void SplitSpline(const UPCGSplineData* Spline, UPCGSplineData* SplitSpline, TConstArrayView<FSplinePoint> SplinePoints, TConstArrayView<PCGMetadataEntryKey> SplinePointsEntryKeys, double StartKey, double EndKey);
+}
 
 /** Splits spline at a specific distance(s), key(s) or at certain values. */
 UCLASS(MinimalAPI, BlueprintType, ClassGroup=(Procedural))
