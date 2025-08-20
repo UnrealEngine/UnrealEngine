@@ -16,7 +16,7 @@ enum class EPCGPolygonOperation : uint8
 	PairwiseIntersection,
 	InnerIntersection,
 	ExclusiveOr,
-	CutWithPaths UMETA(Tooltip="Cuts polygons with paths if and only if both ends of the path are outside the input polygons.")
+	CutWithPaths UMETA(Tooltip="Cuts polygons with paths by completing them using the polygon bounds. If both ends of the path are not outside the input polygons, the results might be incorrect.")
 };
 
 UENUM()

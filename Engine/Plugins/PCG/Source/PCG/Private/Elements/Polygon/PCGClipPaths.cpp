@@ -176,7 +176,7 @@ bool FPCGClipPathsElement::ExecuteInternal(FPCGContext* Context) const
 				if (bHasMetadata)
 				{
 					TPCGValueRange<PCGMetadataEntryKey> SplitPointEntryKeysRange = SplitPointPath->GetMetadataEntryValueRange(/*bAllocate=*/false);
-					TArray<PCGMetadataEntryKey> SplitPointEntryKeys = PCGPolygon2DProcessingHelpers::ComputeEntryKeysBySampling(InputPointData, Positions, SplitPointPath->MutableMetadata());
+					TArray<PCGMetadataEntryKey> SplitPointEntryKeys = PCGPolygon2DProcessingHelpers::ComputeEntryKeysBySampling(InputPointData, PathPositions, SplitPointPath->MutableMetadata());
 					for (int Index = 0; Index < SplitPointEntryKeys.Num(); ++Index)
 					{
 						SplitPointEntryKeysRange[Index] = SplitPointEntryKeys[Index];

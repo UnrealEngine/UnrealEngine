@@ -24,7 +24,13 @@ namespace PCGSplitSpline
 	{
 		check(Spline);
 		check(OutSplitSpline);
-		check(StartKey < EndKey || !Spline || Spline->IsClosed());
+
+		if (!Spline->IsClosed() && StartKey > EndKey)
+		{
+			double TempKey = StartKey;
+			StartKey = EndKey;
+			EndKey = TempKey;
+		}
 
 		TArray<FSplinePoint> SplitSplinePoints;
 		TArray<int64> SplitSplinePointsEntryKeys;
@@ -118,19 +124,21 @@ namespace PCGSplitSpline
 		}
 
 		// Adjust tangents if required
-		if (bNeedsStartTangentAdjustment)
+		if (SplitSplinePoints.Num() >= 2)
 		{
-			check(SplitSplinePoints.Num() >= 1);
-			// assumes key range is 1.
-			const double Ratio = (1.0 - FMath::Frac(SplitSplinePoints[0].InputKey));
-			SplitSplinePoints[1].ArriveTangent *= Ratio;
-		}
+			if (bNeedsStartTangentAdjustment)
+			{
+				// assumes key range is 1.
+				const double Ratio = (1.0 - FMath::Frac(SplitSplinePoints[0].InputKey));
+				SplitSplinePoints[1].ArriveTangent *= Ratio;
+			}
 
-		if (bNeedsEndTangentAdjustment && SplitSplinePoints.Num() >= 2)
-		{
-			// assumes key range is 1.
-			const double Ratio = FMath::Frac(SplitSplinePoints.Last().InputKey);
-			SplitSplinePoints[SplitSplinePoints.Num() - 2].LeaveTangent *= Ratio;
+			if (bNeedsEndTangentAdjustment)
+			{
+				// assumes key range is 1.
+				const double Ratio = FMath::Frac(SplitSplinePoints.Last().InputKey);
+				SplitSplinePoints[SplitSplinePoints.Num() - 2].LeaveTangent *= Ratio;
+			}
 		}
 
 		// Finally, mark all tangents as custom and reset the keys.
