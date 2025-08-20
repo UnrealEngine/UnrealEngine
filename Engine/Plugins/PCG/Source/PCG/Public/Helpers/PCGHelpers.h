@@ -20,6 +20,7 @@ class ALandscapeProxy;
 class IPCGGraphExecutionSource;
 class UPCGComponent;
 class UPCGGraph;
+class UPCGData;
 class UPCGMetadata;
 class UPCGSettings;
 class UWorld;
@@ -185,6 +186,10 @@ namespace PCGHelpers
 			::ExecuteOnGameThread(DebugName, std::forward<FunctorType>(Functor));
 		}
 	}
+
+	// Create keys for a hypothetical attribute in the 'Elements' domain, get its count, and create a const value accessor for retrieving it
+	// Only available if the data supports the Elements domain 
+	PCG_API int32 GetNumberOfElements(const UPCGData* InData);
 
 #if UE_ENABLE_DEBUG_DRAWING 
 	PCG_API void DebugDrawGenerationVolume(FPCGContext* InContext, const FColor* InOverrideColor = nullptr);

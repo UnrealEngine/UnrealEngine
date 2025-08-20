@@ -4,10 +4,12 @@
 
 #include "PCGModule.h"
 #include "Data/PCGSpatialData.h"
+#include "Helpers/PCGHelpers.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/PCGMetadataAttribute.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
+#include "Metadata/Accessors/PCGCustomAccessor.h"
 
 namespace PCGAttributeAccessorFactory
 {
@@ -24,7 +26,7 @@ namespace PCGAttributeAccessorFactory
 			{
 				if (!bQuiet)
 				{
-					UE_LOG(LogPCG, Error, TEXT("[FPCGAttributeAccessorFactory::DefaultAccessor] Expected to select an extra property but the data doesn't support this property."));
+					UE_LOG(LogPCG, Error, TEXT("[FPCGAttributeAccessorFactory::DefaultAccessor] Expected to select an extra property '%s' but the data doesn't support it or is only constant."), *InSelector.GetName().ToString());
 				}
 				
 				return nullptr;
@@ -62,13 +64,28 @@ namespace PCGAttributeAccessorFactory
 	
 		if (InSelector.GetSelection() == EPCGAttributePropertySelection::ExtraProperty)
 		{
+			if (InSelector.GetExtraProperty() == EPCGExtraProperties::NumElements)
+			{
+				if (InSelector.GetDomainName() != PCGDataConstants::DataDomainName || !InData->IsSupportedMetadataDomainID(PCGMetadataDomainID::Elements))
+				{
+					if (!bQuiet)
+					{
+						UE_LOG(LogPCG, Error, TEXT("[FPCGAttributeAccessorFactory::DefaultConstAccessor] Num elements is only supported on @Data domain and for data that have elements."));
+					}
+					
+					return nullptr;
+				}
+				
+				return MakeUnique<FPCGConstantValueAccessor<int32>>(PCGHelpers::GetNumberOfElements(InData));
+			}
+			
 			Accessor = PCGAttributeAccessorHelpers::CreateExtraAccessor(InSelector.GetExtraProperty());
 
 			if (!Accessor.IsValid())
 			{
 				if (!bQuiet)
 				{
-					UE_LOG(LogPCG, Error, TEXT("[FPCGAttributeAccessorFactory::DefaultConstAccessor] Expected to select an extra property but the data doesn't support this property."));
+					UE_LOG(LogPCG, Error, TEXT("[FPCGAttributeAccessorFactory::DefaultAccessor] Expected to select an extra property '%s' but the data doesn't support it."), *InSelector.GetName().ToString());
 				}
 				
 				return nullptr;
@@ -121,6 +138,19 @@ namespace PCGAttributeAccessorFactory
 	
 	TUniquePtr<const IPCGAttributeAccessorKeys> CreateDefaultConstAccessorKeys(const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, const bool bQuiet)
 	{
+		if (InSelector.GetSelection() == EPCGAttributePropertySelection::ExtraProperty && InSelector.GetExtraProperty() == EPCGExtraProperties::NumElements)
+		{
+			if (InSelector.GetDomainName() == PCGDataConstants::DataDomainName && InData->IsSupportedMetadataDomainID(PCGMetadataDomainID::Elements))
+			{
+				// Make a dummy key
+				return MakeUnique<const FPCGAttributeAccessorKeysEntries>(PCGInvalidEntryKey);
+			}
+			else
+			{
+				return nullptr;
+			}
+		}
+		
 		const UPCGMetadata* Metadata = InData->ConstMetadata();
 		if (!Metadata)
 		{
@@ -218,7 +248,9 @@ void FPCGAttributeAccessorMethods::FillSelectorMenuEntryFromEnum(const UEnum* En
 			Selector.SetDomainName(*MetadataDomain);
 		}
 
-		CurrentMenu->Entries.Emplace(std::move(EnumName), std::move(Tooltip), std::move(Selector));
+		const bool bReadOnly = EnumType->HasMetaData(*PCGObjectMetadata::PropertyReadOnly.ToString(), i);
+
+		CurrentMenu->Entries.Emplace(std::move(EnumName), std::move(Tooltip), std::move(Selector), bReadOnly);
 	}
 }
 #endif // WITH_EDITOR

@@ -48,9 +48,9 @@ void PCGExtractAttribute::ExtractAttribute(const PCGExtractAttribute::FExtractAt
 			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("IndexOutOfBounds", "Index for input {0} is out of bounds. Index: {1}; Number of Elements: {2}"), InputIndex, Index, Keys->GetNum()), Params.Context);
 			continue;
 		}
-		
+
 		const FName OutputAttributeName = OutputTarget.GetName();
-		
+
 		UPCGParamData* OutputParamData = FPCGContext::NewObject_AnyThread<UPCGParamData>(Params.Context);
 
 		auto ExtractAttribute = [&Params, OutputAttributeName, &OutputParamData, &Accessor, &Index, &Keys]<typename AttributeType>(AttributeType) -> bool
@@ -104,7 +104,8 @@ FText UPCGExtractAttributeSettings::GetDefaultNodeTitle() const
 
 FText UPCGExtractAttributeSettings::GetNodeTooltipText() const
 {
-	return LOCTEXT("NodeTooltip", "Extract Attribute");
+	return LOCTEXT("NodeTooltip", "Extract an attribute at a given index into a new attribute set.\n"
+		"Support any domain. Index needs to be in range of valid indexes for the given domain.");
 }
 #endif // WITH_EDITOR
 
@@ -116,14 +117,14 @@ FPCGElementPtr UPCGExtractAttributeSettings::CreateElement() const
 TArray<FPCGPinProperties> UPCGExtractAttributeSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> Properties;
-	Properties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, EPCGDataType::Any).SetRequiredPin();	
+	Properties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, EPCGDataType::Any).SetRequiredPin();
 	return Properties;
 }
 
 TArray<FPCGPinProperties> UPCGExtractAttributeSettings::OutputPinProperties() const
 { 
 	TArray<FPCGPinProperties> Properties;
-	Properties.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Param);	
+	Properties.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Param);
 	return Properties;
 }
 

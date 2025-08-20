@@ -25,13 +25,13 @@ namespace PCGAttributePropertySelectorDetails
 	static const FText SetAttributePropertyNameTransaction = LOCTEXT("SetAttributePropertyName", "[PCG] Set Attribute/Property Name");
 
 	template <typename EnumType>
-	void BuildMenuSectionFromEnum(FMenuBuilder& InMenuBuilder, FPCGAttributePropertySelectorDetails* InDetailsObject, void(FPCGAttributePropertySelectorDetails::*InCallback)(EnumType))
+	void BuildMenuSectionFromEnum(FMenuBuilder& InMenuBuilder, FPCGAttributePropertySelectorDetails* InDetailsObject, void(FPCGAttributePropertySelectorDetails::*InCallback)(EnumType), bool bIsInput)
 	{
 		if (const UEnum* EnumPtr = StaticEnum<EnumType>())
 		{
 			for (int32 i = 0; i < EnumPtr->NumEnums() - 1; ++i)
 			{
-				if (EnumPtr->HasMetaData(TEXT("Hidden"), i))
+				if (EnumPtr->HasMetaData(TEXT("Hidden"), i) || (!bIsInput && EnumPtr->HasMetaData(*PCGObjectMetadata::PropertyReadOnly.ToString(), i)))
 				{
 					continue;
 				}
@@ -264,7 +264,7 @@ TSharedRef<SWidget> FPCGAttributePropertySelectorDetails::GenerateExtraMenu()
 	FMenuBuilder MenuBuilder(true, nullptr);
 
 	FStructProperty* StructProperty = CastFieldChecked<FStructProperty>(PropertyHandle->GetProperty());
-	const bool bIsInput = StructProperty->Struct == FPCGAttributePropertyInputSelector::StaticStruct();
+	const bool bIsInput = StructProperty->Struct->IsChildOf<FPCGAttributePropertyInputSelector>();
 
 	// @todo_pcg: This submenu could be context friendly to the property type an only show when relevant.
 	MenuBuilder.AddSubMenu(
@@ -312,7 +312,7 @@ TSharedRef<SWidget> FPCGAttributePropertySelectorDetails::GenerateExtraMenu()
 
 		TWeakPtr<FPCGAttributePropertySelectorDetails> ThisWeak = StaticCastWeakPtr<FPCGAttributePropertySelectorDetails>(AsWeak());
 
-		auto BuildMenu = [ThisWeak](const FPCGAttributeSelectorMenu& InSelectorMenu, FMenuBuilder& MenuBuilder, auto RecurseCallback) -> void
+		auto BuildMenu = [ThisWeak, bIsInput](const FPCGAttributeSelectorMenu& InSelectorMenu, FMenuBuilder& MenuBuilder, auto RecurseCallback) -> void
 		{
 			for (const FPCGAttributeSelectorMenu& SubMenu : InSelectorMenu.SubMenus)
 			{
@@ -326,6 +326,11 @@ TSharedRef<SWidget> FPCGAttributePropertySelectorDetails::GenerateExtraMenu()
 
 			for (const FPCGAttributeSelectorMenuEntry& MenuEntry : InSelectorMenu.Entries)
 			{
+				if (!bIsInput && MenuEntry.bReadOnly)
+				{
+					continue;
+				}
+				
 				auto SetSelector = [ThisWeak, Selector = MenuEntry.Selector]()
 				{
 					if (FPCGAttributePropertySelectorDetails* This = ThisWeak.Pin().Get())
@@ -357,7 +362,7 @@ TSharedRef<SWidget> FPCGAttributePropertySelectorDetails::GenerateExtraMenu()
 	{
 		MenuBuilder.BeginSection(TEXT("OtherProperties"), LOCTEXT("OtherPropertiesHeader", "Other Properties"));
 		{
-			PCGAttributePropertySelectorDetails::BuildMenuSectionFromEnum<EPCGExtraProperties>(MenuBuilder, this, &FPCGAttributePropertySelectorDetails::SetExtraProperty);
+			PCGAttributePropertySelectorDetails::BuildMenuSectionFromEnum<EPCGExtraProperties>(MenuBuilder, this, &FPCGAttributePropertySelectorDetails::SetExtraProperty, bIsInput);
 		}
 		MenuBuilder.EndSection();
 	}
@@ -410,7 +415,21 @@ void FPCGAttributePropertySelectorDetails::SetAttributeName(FName NewName)
 
 void FPCGAttributePropertySelectorDetails::SetExtraProperty(EPCGExtraProperties EnumValue)
 {
-	PCGAttributePropertySelectorDetails::SetValue(GetStruct(), PropertyHandle, EnumValue, [](FPCGAttributePropertySelector* InStruct, EPCGExtraProperties InValue) -> bool { return InStruct && InStruct->SetExtraProperty(InValue); });
+	const UEnum* EnumPtr = StaticEnum<EPCGExtraProperties>();
+	const int32 EnumIndex = EnumPtr ? EnumPtr->GetIndexByValue(static_cast<int64>(EnumValue)) : INDEX_NONE;
+	const FName DomainName = EnumPtr ? FName(EnumPtr->GetMetaData(*PCGObjectMetadata::EnumMetadataDomain.ToString(), EnumIndex)) : FName(NAME_None);
+	
+	PCGAttributePropertySelectorDetails::SetValue(GetStruct(), PropertyHandle, EnumValue, [DomainName](FPCGAttributePropertySelector* InStruct, EPCGExtraProperties InValue) -> bool
+		{
+			if (!InStruct)
+			{
+				return false;
+			}
+
+			bool bHasChanged = InStruct->SetExtraProperty(InValue);
+			bHasChanged |= InStruct->SetDomainName(DomainName);
+			return bHasChanged;
+		});
 }
 
 void FPCGAttributePropertySelectorDetails::SetSelector(FPCGAttributePropertySelector InSelector)

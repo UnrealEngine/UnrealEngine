@@ -22,7 +22,8 @@ enum class EPCGAttributePropertySelection
 UENUM()
 enum class EPCGExtraProperties : uint8
 {
-	Index
+	Index UMETA(PCG_PropertyReadOnly),
+	NumElements UMETA(ToolTip = "Data domain property. Only supported on data that have elements.", PCG_PropertyReadOnly, PCG_MetadataDomain="Data")
 };
 
 class FArchiveCrc32;

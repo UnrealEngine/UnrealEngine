@@ -233,15 +233,16 @@ namespace Icons
 // Metadata used by PCG
 namespace PCGObjectMetadata
 {
-	const FName Overridable = TEXT("PCG_Overridable");
-	const FName OverridableCPUAndGPU = TEXT("PCG_OverridableCPUAndGPU");
-	const FName OverridableCPUAndGPUWithReadback = TEXT("PCG_OverridableCPUAndGPUWithReadback");
-	const FName NotOverridable = TEXT("PCG_NotOverridable");
-	const FName OverridableChildProperties = TEXT("PCG_OverridableChildProperties");
-	const FName OverrideAliases = TEXT("PCG_OverrideAliases");
-	const FName DiscardPropertySelection = TEXT("PCG_DiscardPropertySelection");
-	const FName DiscardExtraSelection = TEXT("PCG_DiscardExtraSelection");
-	const FName EnumMetadataDomain = TEXT("PCG_MetadataDomain");
+	const FLazyName Overridable = TEXT("PCG_Overridable");
+	const FLazyName OverridableCPUAndGPU = TEXT("PCG_OverridableCPUAndGPU");
+	const FLazyName OverridableCPUAndGPUWithReadback = TEXT("PCG_OverridableCPUAndGPUWithReadback");
+	const FLazyName NotOverridable = TEXT("PCG_NotOverridable");
+	const FLazyName OverridableChildProperties = TEXT("PCG_OverridableChildProperties");
+	const FLazyName OverrideAliases = TEXT("PCG_OverrideAliases");
+	const FLazyName DiscardPropertySelection = TEXT("PCG_DiscardPropertySelection");
+	const FLazyName DiscardExtraSelection = TEXT("PCG_DiscardExtraSelection");
+	const FLazyName EnumMetadataDomain = TEXT("PCG_MetadataDomain");
+	const FLazyName PropertyReadOnly = TEXT("PCG_PropertyReadOnly");
 
 	// Metadata usable in UPROPERTY for customizing the behavior when displaying the property in a property panel or graph node
 	enum
@@ -282,7 +283,10 @@ namespace PCGObjectMetadata
 	enum
 	{
 		/// [EnumMetadata] Specify the domain for this entry.
-		PCG_MetadataDomain
+		PCG_MetadataDomain,
+
+		/// [EnumMetadata] Mark the property read-only, won't show in Output selectors
+		PCG_PropertyReadOnly
 	};
 }
 

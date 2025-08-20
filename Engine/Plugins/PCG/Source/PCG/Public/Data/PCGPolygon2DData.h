@@ -15,27 +15,27 @@ UENUM()
 enum class EPCGPolygon2DProperties : uint8
 {
 	Position UMETA(Tooltip = "Location of the vertex in world coordinates."),
-	Rotation UMETA(Tooltip = "Rotation of the vertex in world coordinates."),
-	SegmentIndex UMETA(Tooltip = "Segment index of the vertex in the current polygon (outer or hole)"),
-	HoleIndex UMETA(Tooltip = "Index of the hole the vertex is inside of. -1 on the Outer polygon."),
-	SegmentLength UMETA(Tooltip = "Length of the segment starting from the vertex."),
+	Rotation UMETA(Tooltip = "Rotation of the vertex in world coordinates.", PCG_PropertyReadOnly),
+	SegmentIndex UMETA(Tooltip = "Segment index of the vertex in the current polygon (outer or hole)", PCG_PropertyReadOnly),
+	HoleIndex UMETA(Tooltip = "Index of the hole the vertex is inside of. -1 on the Outer polygon.", PCG_PropertyReadOnly),
+	SegmentLength UMETA(Tooltip = "Length of the segment starting from the vertex.", PCG_PropertyReadOnly),
 	LocalPosition UMETA(Tooltip = "Location of the vertex in 2d coordinates."),
-	LocalRotation UMETA(Tooltip = "Rotation of the vertex in 2d coordinates.")
+	LocalRotation UMETA(Tooltip = "Rotation of the vertex in 2d coordinates.", PCG_PropertyReadOnly)
 };
 
 UENUM()
 enum class EPCGPolygon2DDataProperties : uint8
 {
 	Transform UMETA(Tooltip = "Transform of the 2d polygon.", PCG_MetadataDomain="Data"),
-	Area UMETA(Tooltip = "Area of the 2d polygon.", PCG_MetadataDomain = "Data"),
-	Perimeter UMETA(Tooltip = "Perimeter of the 2d polygon.", PCG_MetadataDomain = "Data"),
-	BoundsMin UMETA(Tooltip = "Minimum point of the bounds of the 2d polygon in 2d space.", PCG_MetadataDomain = "Data"),
-	BoundsMax UMETA(Tooltip = "Minimum point of the bounds of the 2d polygon in 2d space.", PCG_MetadataDomain = "Data"),
-	SegmentCount UMETA(Tooltip = "Number of segments in the 2d polygon (includes hole segments).", PCG_MetadataDomain = "Data"),
-	OuterSegmentCount UMETA(Tooltip = "Number of segments in the 2d polygon (only the outer polygon).", PCG_MetadataDomain = "Data"),
-	HoleCount UMETA(Tooltip = "Number of holes in the 2d polygon.", PCG_MetadataDomain = "Data"),
-	LongestOuterSegmentIndex UMETA(Tooltip = "Index of the longest segment in the polygon.", PCG_MetadataDomain = "Data"),
-	IsClockwise UMETA(Tooltip = "Returns whether the 2d polygon is clockwise or counter-clocwise.", PCG_MetadataDomain = "Data")
+	Area UMETA(Tooltip = "Area of the 2d polygon.", PCG_MetadataDomain = "Data", PCG_PropertyReadOnly),
+	Perimeter UMETA(Tooltip = "Perimeter of the 2d polygon.", PCG_MetadataDomain = "Data", PCG_PropertyReadOnly),
+	BoundsMin UMETA(Tooltip = "Minimum point of the bounds of the 2d polygon in 2d space.", PCG_MetadataDomain = "Data", PCG_PropertyReadOnly),
+	BoundsMax UMETA(Tooltip = "Minimum point of the bounds of the 2d polygon in 2d space.", PCG_MetadataDomain = "Data", PCG_PropertyReadOnly),
+	SegmentCount UMETA(Tooltip = "Number of segments in the 2d polygon (includes hole segments).", PCG_MetadataDomain = "Data", PCG_PropertyReadOnly),
+	OuterSegmentCount UMETA(Tooltip = "Number of segments in the 2d polygon (only the outer polygon).", PCG_MetadataDomain = "Data", PCG_PropertyReadOnly),
+	HoleCount UMETA(Tooltip = "Number of holes in the 2d polygon.", PCG_MetadataDomain = "Data", PCG_PropertyReadOnly),
+	LongestOuterSegmentIndex UMETA(Tooltip = "Index of the longest segment in the polygon.", PCG_MetadataDomain = "Data", PCG_PropertyReadOnly),
+	IsClockwise UMETA(Tooltip = "Returns whether the 2d polygon is clockwise or counter-clocwise.", PCG_MetadataDomain = "Data", PCG_PropertyReadOnly)
 };
 
 namespace PCGPolygon2DData

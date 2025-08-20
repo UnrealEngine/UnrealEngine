@@ -30,10 +30,11 @@ struct FPCGAttributeSelectorMenu
 
 struct FPCGAttributeSelectorMenuEntry
 {
-	FPCGAttributeSelectorMenuEntry(FText InLabel, FText InTooltip, FPCGAttributePropertySelector InSelector)
+	FPCGAttributeSelectorMenuEntry(FText InLabel, FText InTooltip, FPCGAttributePropertySelector InSelector, bool bInReadOnly = false)
 		: Label(std::move(InLabel))
 		, Tooltip(std::move(InTooltip))
 		, Selector(std::move(InSelector))
+		, bReadOnly(bInReadOnly)
 	{}
 
 	/** Label for the entry. */
@@ -44,6 +45,9 @@ struct FPCGAttributeSelectorMenuEntry
 
 	/** Selector to copy if this entry is selected. */
 	FPCGAttributePropertySelector Selector;
+
+	/** If the entry is read-only, it will only show for FPCGAttributePropertyInputSelector. */
+	bool bReadOnly = false;
 };
 #endif // WITH_EDITOR
 

@@ -4,6 +4,7 @@
 
 #include "PCGComponent.h"
 #include "PCGContext.h"
+#include "PCGData.h"
 #include "PCGGraph.h"
 #include "PCGModule.h"
 #include "PCGSettings.h"
@@ -11,6 +12,7 @@
 #include "PCGWorldActor.h"
 #include "Grid/PCGPartitionActor.h"
 #include "Helpers/PCGActorHelpers.h"
+#include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
 #include "Components/BillboardComponent.h"
 #include "Landscape.h"
@@ -786,7 +788,21 @@ namespace PCGHelpers
 		}
 	}
 
+	int32 GetNumberOfElements(const UPCGData* InData)
+	{
+		if (!InData->IsSupportedMetadataDomainID(PCGMetadataDomainID::Elements))
+		{
+			return 0;
+		}
+		
+		FPCGAttributePropertyInputSelector ElementSelector;
+		ElementSelector.SetAttributeName(NAME_None);
+		InData->SetDomainFromDomainID(PCGMetadataDomainID::Elements, ElementSelector);
+		TUniquePtr<const IPCGAttributeAccessorKeys> ElementKeys = PCGAttributeAccessorHelpers::CreateConstKeys(InData, ElementSelector);
+		return ElementKeys ? ElementKeys->GetNum() : 0;
+	}
 #if UE_ENABLE_DEBUG_DRAWING
+
 	void DebugDrawGenerationVolume(FPCGContext* InContext, const FColor* InOverrideColor)
 	{
 		if (!InContext || !InContext->ExecutionSource.IsValid())
