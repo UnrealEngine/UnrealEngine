@@ -77,7 +77,7 @@ namespace EpicGames.Localization
 			configSection.AddValues("InputKeys", gatherTextParams.InputKeys.ToArray());
 			configSection.AddValues("OutputKeys", gatherTextParams.OutputKeys.ToArray());
 
-			configSection.AddValues("InputNamespaceses", gatherTextParams.InputNamespaceses.ToArray());
+			configSection.AddValues("InputNamespaces", gatherTextParams.InputNamespaceses.ToArray());
 			configSection.AddValues("OutputNamespaces", gatherTextParams.OutputNamespaces.ToArray());
 
 			configSection.AddValue("ShouldGatherFromEditorOnlyData", gatherTextParams.bShouldGatherFromEditorOnlyData);
