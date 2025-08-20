@@ -2114,6 +2114,8 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
 	[IOSNotificationHandler handleWhenReady:response.notification withCompletionHandler:completionHandler];
 }
 
+#else
+static bool HandleReceivedNotification(UNNotification* notification) { return true; }
 #endif
 
 /**
