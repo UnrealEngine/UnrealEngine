@@ -2,12 +2,12 @@
 
 #pragma once
 
-#include "AssetDefinition.h"
+#include "AssetDefinitionDefault.h"
 #include "AssetDefinition_ActorModifierCoreBlueprint.generated.h"
 
 /** Asset definition for UActorModifierCoreBlueprint objects available in editor */
 UCLASS()
-class UAssetDefinition_ActorModifierCoreBlueprint : public UAssetDefinition
+class UAssetDefinition_ActorModifierCoreBlueprint : public UAssetDefinitionDefault
 {
 	GENERATED_BODY()
 

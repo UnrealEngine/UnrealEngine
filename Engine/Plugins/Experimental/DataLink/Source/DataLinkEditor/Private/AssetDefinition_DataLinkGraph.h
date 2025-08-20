@@ -2,11 +2,11 @@
 
 #pragma once
 
-#include "AssetDefinition.h"
+#include "AssetDefinitionDefault.h"
 #include "AssetDefinition_DataLinkGraph.generated.h"
 
 UCLASS()
-class UAssetDefinition_DataLinkGraph : public UAssetDefinition
+class UAssetDefinition_DataLinkGraph : public UAssetDefinitionDefault
 {
 	GENERATED_BODY()
 

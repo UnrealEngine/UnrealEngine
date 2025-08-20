@@ -2,11 +2,11 @@
 
 #pragma once
 
-#include "AssetDefinition.h"
+#include "AssetDefinitionDefault.h"
 #include "AssetDefinition_SceneStateTaskBlueprint.generated.h"
 
 UCLASS()
-class UAssetDefinition_SceneStateTaskBlueprint : public UAssetDefinition
+class UAssetDefinition_SceneStateTaskBlueprint : public UAssetDefinitionDefault
 {
 	GENERATED_BODY()
 
