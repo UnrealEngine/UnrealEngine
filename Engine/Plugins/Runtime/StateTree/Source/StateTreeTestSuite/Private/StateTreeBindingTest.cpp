@@ -537,7 +537,6 @@ struct FStateTreeTest_MutableArray : FStateTreeTestBase
 				RootPropertyBag.AddProperty("Value", EPropertyBagPropertyType::Int32);
 				RootPropertyBag.SetValueInt32("Value", -111);
 				RootPropertyBag.AddContainerProperty("ArrayValue", FPropertyBagContainerTypes(EPropertyBagContainerType::Array), EPropertyBagPropertyType::Int32, nullptr);
-				RootPropertyBag.AddProperty("ArrayValue", EPropertyBagPropertyType::Int32);
 				FPropertyBagArrayRef ValueArrayRef = RootPropertyBag.GetMutableArrayRef("ArrayValue").GetValue();
 				ValueArrayRef.EmptyAndAddValues(4);
 				ValueArrayRef.SetValueInt32(0, -11);
