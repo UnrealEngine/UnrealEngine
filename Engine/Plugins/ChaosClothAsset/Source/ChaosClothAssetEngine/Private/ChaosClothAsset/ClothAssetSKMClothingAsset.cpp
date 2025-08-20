@@ -436,6 +436,7 @@ FName UChaosClothAssetSKMClothingAsset::GetClothSimulationModelName() const
 }
 #endif  // #if WITH_EDITOR
 
+#if WITH_EDITORONLY_DATA
 TArray<FString> UChaosClothAssetSKMClothingAsset::GetClothSimulationModelIds() const
 {
 	using namespace UE::Chaos::ClothAsset::Private;
@@ -457,5 +458,6 @@ TArray<FString> UChaosClothAssetSKMClothingAsset::GetClothSimulationModelIds() c
 	}
 	return ClothSimulationModelIds;
 }
+#endif  // #if WITH_EDITORONLY_DATA
 
 #undef LOCTEXT_NAMESPACE
