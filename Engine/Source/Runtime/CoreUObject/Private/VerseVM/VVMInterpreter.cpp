@@ -4847,16 +4847,17 @@ class FInterpreter
 	}                                                                                                                                                     \
 	END_OP_CASE()
 
-#define OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(OpName, OpImpl, ...)                                                                                                                            \
-	BEGIN_OP_CASE(OpName)                                                                                                                                                                 \
-	{                                                                                                                                                                                     \
-		FOp* NextPC = nullptr;                                                                                                                                                            \
-		VValue IncomingEffectToken = GetOperand(Op.EffectToken);                                                                                                                          \
-		[[clang::always_inline]] FOpResult Result = OpImpl(Op, NextPC, IncomingEffectToken, GetFailureContext, BytecodeSuspension.Task.Get(), BytecodeSuspension.AwaitPC, ##__VA_ARGS__); \
-		Op.EffectToken.Set(Context, IncomingEffectToken);                                                                                                                                 \
-		OP_RESULT_HELPER(Result)                                                                                                                                                          \
-		DEF(Op.ReturnEffectToken, IncomingEffectToken);                                                                                                                                   \
-	}                                                                                                                                                                                     \
+#define OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(OpName, OpImpl, ...)                                                                                                                  \
+	BEGIN_OP_CASE(OpName)                                                                                                                                                       \
+	{                                                                                                                                                                           \
+		FOp* NextPC = nullptr;                                                                                                                                                  \
+		VValue IncomingEffectToken = GetOperand(Op.EffectToken);                                                                                                                \
+		FOpResult Result{FOpResult::Error};                                                                                                                                     \
+		[[clang::always_inline]] Result = OpImpl(Op, NextPC, IncomingEffectToken, GetFailureContext, BytecodeSuspension.Task.Get(), BytecodeSuspension.AwaitPC, ##__VA_ARGS__); \
+		Op.EffectToken.Set(Context, IncomingEffectToken);                                                                                                                       \
+		OP_RESULT_HELPER(Result)                                                                                                                                                \
+		DEF(Op.ReturnEffectToken, IncomingEffectToken);                                                                                                                         \
+	}                                                                                                                                                                           \
 	END_OP_CASE(OpName)
 
 #define BEGIN_OP_CASE(Name)                                                                              \
