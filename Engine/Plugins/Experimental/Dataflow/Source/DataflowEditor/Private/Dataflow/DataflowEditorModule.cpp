@@ -35,6 +35,12 @@
 #include "Dataflow/DataflowColorRamp.h"
 #include "Dataflow/DataflowColorRampCustomization.h"
 
+#include "DataflowRendering/DataflowStaticMeshRenderableType.h"
+#include "DataflowRendering/DataflowSkeletalMeshRenderableType.h"
+#include "DataflowRendering/DataflowDynamicMeshRenderableType.h"
+#include "DataflowRendering/DataflowGeometryCollectionRenderableType.h"
+#include "DataflowRendering/DataflowGeometryCollectionProximityRenderableType.h"
+
 #define LOCTEXT_NAMESPACE "DataflowEditor"
 
 namespace UE::Dataflow::Private
@@ -188,6 +194,13 @@ void FDataflowEditorModule::StartupModule()
 	ConstructionVisualizationRegistry.RegisterVisualization(MakeUnique<UE::Dataflow::FDebugDrawText3dVisualization>());
 	
 	FDataflowEditorCommands::Register();
+
+	// register rendering types
+	UE::Dataflow::Private::RegisterStaticMeshRenderableTypes();
+	UE::Dataflow::Private::RegisterSkeletalMeshRenderableTypes();
+	UE::Dataflow::Private::RegisterDynamicMeshRenderableTypes();
+	UE::Dataflow::Private::RegisterGeometryCollectionRenderableTypes();
+	UE::Dataflow::Private::RegisterGeometryCollectionProximityRenderableTypes();
 }
 
 void FDataflowEditorModule::ShutdownModule()
