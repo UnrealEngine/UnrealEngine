@@ -1158,12 +1158,6 @@ void AActor::PostLoad()
 	{
 		// Propagate the hidden at editor startup flag to the transient hidden flag
 		bHiddenEdTemporary = bHiddenEd;
-
-		// Check/warning when loading actors in editor. Should never load invalid Actors!
-		if ( !IsValidChecked(this) )
-		{
-			UE_LOG(LogActor, Log,  TEXT("Loaded Actor (%s) with IsValid() == false"), *GetName() );
-		}
 	}
 
 	// Fixup DataLayers
