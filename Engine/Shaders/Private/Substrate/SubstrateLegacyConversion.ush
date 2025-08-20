@@ -104,7 +104,7 @@ FSubstrateData CreateLegacySlab(
 	float3 DiffuseAlbedo = In.DiffuseAlbedo;
 	float3 F0 = In.F0;
 	float3 F90 = In.F90;
-	if (In.UseMetalness > 0.0f)
+	if (In.UseMetalness)
 	{
 		DiffuseAlbedo = ComputeDiffuseAlbedo(In.BaseColor, In.Metallic);
 		F0 = ComputeF0(In.Specular, In.BaseColor, In.Metallic);
@@ -133,7 +133,7 @@ FSubstrateData CreateLegacySlab(
 		In.ClearCoatBottomNormal,							// ClearCoatBottomNormal;
 		In.FuzzAmount,										// FuzzAmount
 		In.FuzzColor,										// FuzzColor
-		In.Roughness,										// FuzzRoughness
+		0.5 + 0.5 * In.Roughness,							// FuzzRoughness (adjust range because the legacy model has a very different response)
 		1.0f, (GLINT_UV_TYPE)0,								// GlintData
 		0.0f,												// Specular profile
 		In.Thickness,
@@ -430,9 +430,12 @@ FSubstrateData SubstrateConvertLegacyMaterialDynamic(
 	#if MATERIAL_SHADINGMODEL_CLOTH
 	if (ShadingModel == SHADINGMODELID_CLOTH)
 	{
-		LegacySlab.BaseColor = BaseColor;
-		LegacySlab.Specular = Specular;
-		LegacySlab.Metallic = Metallic;
+		LegacySlab.UseMetalness = false;
+		LegacySlab.DiffuseAlbedo = ComputeDiffuseAlbedo(BaseColor, Metallic);
+		LegacySlab.F0 = ComputeF0(Specular, BaseColor, Metallic);
+		LegacySlab.F90 = 1;
+		// Mask by cloth amount to emulate the old behavior where the cloth lobe gradually replaces the spec lobe depending on FuzzAmount
+		LegacySlab.F0 *= 1 - ClearCoat;
 		LegacySlab.Roughness = Roughness;
 		LegacySlab.Anisotropy = Anisotropy;
 		LegacySlab.SSSProfileID = 0.f;
