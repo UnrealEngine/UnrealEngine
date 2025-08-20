@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { GetStepResponse } from "horde/backend/Api";
+import { GetStepResponse, IssueData } from "horde/backend/Api";
 
 const KEY_SEPARATOR: string = "::";
 
@@ -16,6 +16,7 @@ export class StepOutcomeTableEntry {
     jobName: string;
     streamId: string;
     jobCreateTime: string;
+    issuesData : IssueData[] = [];
 
     // #endregion -- Public Members --
 

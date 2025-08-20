@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { GetJobResponse, JobStreamQuery } from "horde/backend/Api";
+import { GetJobResponse, IssueQuery, JobStreamQuery } from "horde/backend/Api";
 import { PollBase } from "horde/backend/PollBase";
 import { StepOutcomeTable, StepOutcomeTableEntry } from "./StepOutcomeDataTypes";
 import backend from "horde/backend";
@@ -147,6 +147,23 @@ export class StepOutcomeDataHandler extends PollBase {
             this.intialRefresh = false;
         });
 
+        return Promise.resolve();
+    }
+
+    /**
+     * Will populate the provided stepOutcomeTableEntry's issue data field,
+     * @param stepOutcomeTableEntry The step outcome table entry to attempt to populate with issue data.
+     */
+    async populateStepOutcomeTableEntryIssueData(stepOutcomeTableEntry : StepOutcomeTableEntry, onCompleteCallback? : (boolean) => void) : Promise<void> {
+        let unresolvedIssueQuery : IssueQuery = {jobId: stepOutcomeTableEntry.jobId, stepId : stepOutcomeTableEntry.stepResponse.id, resolved:false}
+        const unresolvedIssueResults = await backend.getIssues(unresolvedIssueQuery);
+        stepOutcomeTableEntry.issuesData = unresolvedIssueResults;
+
+        let resolvedIssueQuery : IssueQuery = {jobId: stepOutcomeTableEntry.jobId, stepId : stepOutcomeTableEntry.stepResponse.id, resolved:true}
+        const resolvedIssueResults = await backend.getIssues(resolvedIssueQuery);
+        stepOutcomeTableEntry.issuesData.push(...resolvedIssueResults);
+
+        onCompleteCallback?.(true);
         return Promise.resolve();
     }
 
