@@ -89,79 +89,104 @@ void UInterchangeActorFactory::ExecuteResetObjectProperties(const UInterchangeBa
 
 namespace UE::Interchange::Private
 {
-	USceneComponent* CreateSceneComponent(AActor* Owner, UClass* ComponentClass, USceneComponent* ParentComponent, const FString& DisplayName)
+	//Per Actor (important for Name uniqueness tracker.
+	struct FComponentProcessHelper
 	{
-		USceneComponent* SceneComponent = NewObject<USceneComponent>(Owner, ComponentClass, *DisplayName);
-		SceneComponent->SetupAttachment(ParentComponent);
-		SceneComponent->RegisterComponent();
-		Owner->AddInstanceComponent(SceneComponent);
-		return SceneComponent;
-	};
+		AActor* Owner;
+		const UInterchangeBaseNodeContainer* NodeContainer;
+		TMap<FString, uint64> NameUniquenessTracker;
 
-	void ProcessComponents(AActor* Owner, const UInterchangeBaseNodeContainer* NodeContainer, const TArray<FString>& ComponentUids, USceneComponent* ParentComponent, EComponentMobility::Type MobilityToSet)
-	{
-		for (const FString& ComponentUid : ComponentUids)
+		FComponentProcessHelper() = delete;
+		FComponentProcessHelper(AActor* InOwner, const UInterchangeBaseNodeContainer* InNodeContainer)
+			: Owner(InOwner)
+			, NodeContainer(InNodeContainer)
 		{
-			if (const UInterchangeSceneComponentFactoryNode* SceneComponentFactoryNode = Cast<const UInterchangeSceneComponentFactoryNode>(NodeContainer->GetNode(ComponentUid)))
+		}
+
+		USceneComponent* CreateSceneComponent(UClass* ComponentClass, USceneComponent* ParentComponent, const FString& DisplayName)
+		{
+			FString UniqueDisplayName = DisplayName;
+			if (NameUniquenessTracker.Contains(UniqueDisplayName))
 			{
-				UClass* ComponentClass = SceneComponentFactoryNode->GetObjectClass();
-				FString Name = SceneComponentFactoryNode->GetDisplayLabel();
-				
-				USceneComponent* CreatedSceneComponent = CreateSceneComponent(Owner, ComponentClass, ParentComponent, Name);
-
-				if (const UInterchangeInstancedStaticMeshComponentFactoryNode * ISMComponentNode = Cast<const UInterchangeInstancedStaticMeshComponentFactoryNode >(NodeContainer->GetNode(ComponentUid)))
-				{
-					if (UInstancedStaticMeshComponent* ISMComponent = Cast<UInstancedStaticMeshComponent>(CreatedSceneComponent))
-					{
-						TArray<FTransform> InstanceTransforms;
-						ISMComponentNode->GetInstanceTransforms(InstanceTransforms);
-						for (const FTransform& InstanceTransform : InstanceTransforms)
-						{
-							ISMComponent->AddInstance(InstanceTransform);
-						}
-
-						FString AssetInstanceUid;
-						ISMComponentNode->GetCustomInstancedAssetUid(AssetInstanceUid);
-
-						if (const UInterchangeStaticMeshFactoryNode* StaticMeshFactoryNode = Cast<const UInterchangeStaticMeshFactoryNode>(NodeContainer->GetNode(AssetInstanceUid)))
-						{
-							FSoftObjectPath ReferenceObject;
-							StaticMeshFactoryNode->GetCustomReferenceObject(ReferenceObject);
-							if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(ReferenceObject.TryLoad()))
-							{
-								ISMComponent->SetStaticMesh(StaticMesh);
-							}
-						}
-					}
-				}
-
-				//General setups:
-				{
-					FTransform LocalTransform;
-					SceneComponentFactoryNode->GetCustomLocalTransform(LocalTransform);
-
-					CreatedSceneComponent->SetMobility(EComponentMobility::Type::Movable); //so that RelativeTransform can be set
-					CreatedSceneComponent->SetRelativeTransform(LocalTransform);
-					CreatedSceneComponent->SetMobility(MobilityToSet);
-
-					bool bComponentVisibility = true;
-					if (SceneComponentFactoryNode->GetCustomComponentVisibility(bComponentVisibility))
-					{
-						CreatedSceneComponent->SetVisibility(bComponentVisibility);
-					}
-
-					TArray<FString> ChildrenComponentUids;
-					SceneComponentFactoryNode->GetComponentUids(ChildrenComponentUids);
-
-					ProcessComponents(Owner, NodeContainer, ChildrenComponentUids, CreatedSceneComponent, MobilityToSet);
-				}
+				UniqueDisplayName += TEXT("_") + FString::FromInt(++NameUniquenessTracker[UniqueDisplayName]);
 			}
 			else
 			{
-				ensureMsgf(false, TEXT("Unexpected Component class type in ComponentUids."));
+				NameUniquenessTracker.Add(UniqueDisplayName, 0);
+			}
+
+			USceneComponent* SceneComponent = NewObject<USceneComponent>(Owner, ComponentClass, *UniqueDisplayName);
+			SceneComponent->SetupAttachment(ParentComponent);
+			SceneComponent->RegisterComponent();
+			Owner->AddInstanceComponent(SceneComponent);
+			return SceneComponent;
+		};
+
+		void ProcessComponents(const TArray<FString>& ComponentUids, USceneComponent* ParentComponent, EComponentMobility::Type MobilityToSet)
+		{
+			for (const FString& ComponentUid : ComponentUids)
+			{
+				if (const UInterchangeSceneComponentFactoryNode* SceneComponentFactoryNode = Cast<const UInterchangeSceneComponentFactoryNode>(NodeContainer->GetNode(ComponentUid)))
+				{
+					UClass* ComponentClass = SceneComponentFactoryNode->GetObjectClass();
+					FString Name = SceneComponentFactoryNode->GetDisplayLabel();
+
+					USceneComponent* CreatedSceneComponent = CreateSceneComponent(ComponentClass, ParentComponent, Name);
+
+					if (const UInterchangeInstancedStaticMeshComponentFactoryNode* ISMComponentNode = Cast<const UInterchangeInstancedStaticMeshComponentFactoryNode >(NodeContainer->GetNode(ComponentUid)))
+					{
+						if (UInstancedStaticMeshComponent* ISMComponent = Cast<UInstancedStaticMeshComponent>(CreatedSceneComponent))
+						{
+							TArray<FTransform> InstanceTransforms;
+							ISMComponentNode->GetInstanceTransforms(InstanceTransforms);
+							for (const FTransform& InstanceTransform : InstanceTransforms)
+							{
+								ISMComponent->AddInstance(InstanceTransform);
+							}
+
+							FString AssetInstanceUid;
+							ISMComponentNode->GetCustomInstancedAssetUid(AssetInstanceUid);
+
+							if (const UInterchangeStaticMeshFactoryNode* StaticMeshFactoryNode = Cast<const UInterchangeStaticMeshFactoryNode>(NodeContainer->GetNode(AssetInstanceUid)))
+							{
+								FSoftObjectPath ReferenceObject;
+								StaticMeshFactoryNode->GetCustomReferenceObject(ReferenceObject);
+								if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(ReferenceObject.TryLoad()))
+								{
+									ISMComponent->SetStaticMesh(StaticMesh);
+								}
+							}
+						}
+					}
+
+					//General setups:
+					{
+						FTransform LocalTransform;
+						SceneComponentFactoryNode->GetCustomLocalTransform(LocalTransform);
+
+						CreatedSceneComponent->SetMobility(EComponentMobility::Type::Movable); //so that RelativeTransform can be set
+						CreatedSceneComponent->SetRelativeTransform(LocalTransform);
+						CreatedSceneComponent->SetMobility(MobilityToSet);
+
+						bool bComponentVisibility = true;
+						if (SceneComponentFactoryNode->GetCustomComponentVisibility(bComponentVisibility))
+						{
+							CreatedSceneComponent->SetVisibility(bComponentVisibility);
+						}
+
+						TArray<FString> ChildrenComponentUids;
+						SceneComponentFactoryNode->GetComponentUids(ChildrenComponentUids);
+
+						ProcessComponents(ChildrenComponentUids, CreatedSceneComponent, MobilityToSet);
+					}
+				}
+				else
+				{
+					ensureMsgf(false, TEXT("Unexpected Component class type in ComponentUids."));
+				}
 			}
 		}
-	}
+	};
 }
 
 
@@ -192,7 +217,8 @@ UObject* UInterchangeActorFactory::ImportSceneObject_GameThread(const UInterchan
 				TArray<FString> ComponentUids;
 				FactoryNode->GetComponentUids(ComponentUids);
 
-				UE::Interchange::Private::ProcessComponents(SpawnedActor, CreateSceneObjectsParams.NodeContainer, ComponentUids, RootComponent, CachedMobility);
+				UE::Interchange::Private::FComponentProcessHelper ComponentProcessHelper(SpawnedActor, CreateSceneObjectsParams.NodeContainer);
+				ComponentProcessHelper.ProcessComponents(ComponentUids, RootComponent, CachedMobility);
 				
 				// Restore mobility value
 				if (CachedMobility != EComponentMobility::Type::Movable)
