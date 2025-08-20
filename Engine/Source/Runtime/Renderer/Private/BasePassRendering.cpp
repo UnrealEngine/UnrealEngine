@@ -1347,9 +1347,9 @@ static void RenderEditorPrimitivesForDPG(
 		ERDGPassFlags::Raster,
 		[&View, DrawRenderState, DepthPriorityGroup](FRHICommandList& RHICmdList)
 	{
-		RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
+		FSceneRenderer::SetStereoViewport(RHICmdList, View, 1.0f);
 
-		View.SimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, DepthPriorityGroup);
+		View.SimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, DepthPriorityGroup, View.GetStereoPassInstanceFactor());
 
 		if (!View.Family->EngineShowFlags.CompositeEditorPrimitives)
 		{
@@ -1396,7 +1396,7 @@ static void RenderEditorPrimitivesForDPG(
 			});
 
 			// Draw the view's batched simple elements(lines, sprites, etc).
-			View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, View.GetFeatureLevel(), View, false);
+			View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, View.GetFeatureLevel(), View, false, 1.0f, EBlendModeFilter::All, View.GetStereoPassInstanceFactor());
 		}
 	});
 }

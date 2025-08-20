@@ -3946,6 +3946,19 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 							TSRFlickeringInput = TSRFlickeringInputTextures[ViewIndex];
 						}
 
+						// If we're using instanced stereo, only the primary view simple element collectors will be populated with elements.
+						// However, since post processing is always rendered per-view, we need to mirror the collectors to any instanced secondary views.
+						if (View.bIsSinglePassStereo && View.StereoPass == EStereoscopicPass::eSSP_SECONDARY)
+						{
+							const FViewInfo& PrimaryView = Views[View.PrimaryViewIndex];
+
+							View.SimpleElementCollector = PrimaryView.SimpleElementCollector;
+							View.EditorSimpleElementCollector = PrimaryView.EditorSimpleElementCollector;
+#if UE_ENABLE_DEBUG_DRAWING
+							View.DebugSimpleElementCollector = PrimaryView.DebugSimpleElementCollector;
+#endif
+						}
+
 						AddPostProcessingPasses(
 							GraphBuilder,
 							View, ViewIndex,

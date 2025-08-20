@@ -26,14 +26,18 @@ FSimpleElementVS::FSimpleElementVS(const ShaderMetaType::CompiledShaderInitializ
 
 void FSimpleElementVS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FMatrix& WorldToClipMatrix)
 {
-	SetShaderValue(BatchedParameters, RelativeTransform, FMatrix44f(WorldToClipMatrix));
-	SetShaderValue(BatchedParameters, TransformPositionHigh, FVector3f::ZeroVector);
+	const FMatrix44f FinalMats[2] = { FMatrix44f(WorldToClipMatrix) , FMatrix44f(WorldToClipMatrix) };
+	const FVector4f PositionsHigh[2] = { FVector3f::ZeroVector, FVector3f::ZeroVector };
+	SetShaderValue(BatchedParameters, RelativeTransform, FinalMats);
+	SetShaderValue(BatchedParameters, TransformPositionHigh, PositionsHigh);
 }
 
-void FSimpleElementVS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FDFRelativeViewMatrices& Matrices)
+void FSimpleElementVS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FDFRelativeViewMatrices& Matrices, const FDFRelativeViewMatrices& InstancedViewMatrices)
 {
-	SetShaderValue(BatchedParameters, RelativeTransform, Matrices.RelativeWorldToClip);
-	SetShaderValue(BatchedParameters, TransformPositionHigh, Matrices.PositionHigh);
+	const FMatrix44f FinalMats[2] = { Matrices.RelativeWorldToClip , InstancedViewMatrices.RelativeWorldToClip };
+	const FVector4f PositionsHigh[2] = { Matrices.PositionHigh, InstancedViewMatrices.PositionHigh };
+	SetShaderValue(BatchedParameters, RelativeTransform, FinalMats);
+	SetShaderValue(BatchedParameters, TransformPositionHigh, PositionsHigh);
 }
 
 void FSimpleElementVS::ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)

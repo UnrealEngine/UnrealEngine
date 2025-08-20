@@ -134,7 +134,8 @@ bool FCubemapTexturePropertiesVS::ShouldCompilePermutation(const FGlobalShaderPe
 
 void FCubemapTexturePropertiesVS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FMatrix& TransformValue )
 {
-	SetShaderValue(BatchedParameters, Transform, (FMatrix44f)TransformValue);
+	FMatrix44f TransformValues[2] = { FMatrix44f(TransformValue), FMatrix44f(TransformValue) };
+	SetShaderValue(BatchedParameters, Transform, TransformValues);
 }
 
 FCubemapTexturePropertiesPS::FCubemapTexturePropertiesPS() = default;
