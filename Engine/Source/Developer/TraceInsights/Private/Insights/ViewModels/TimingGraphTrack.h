@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 
 // TraceInsights
+#include "Insights/TimingProfiler/ViewModels/ThreadTimingSharedState.h"
 #include "Insights/ViewModels/GraphSeries.h"
 #include "Insights/ViewModels/GraphTrack.h"
 
@@ -109,7 +110,9 @@ protected:
 	void UpdateFrameStatsTimerSeries(FTimingGraphSeries& Series, const FTimingTrackViewport& Viewport);
 	void UpdateStatsCounterSeries(FTimingGraphSeries& Series, const FTimingTrackViewport& Viewport);
 
+	TSharedPtr<UE::Insights::TimingProfiler::FThreadTimingSharedState> GetThreadTimingSharedState() const;
 	void GetVisibleTimelineIndexes(TSet<uint32>& TimelineIndexes);
+	void GetVisibleCpuSamplingThreads(TSet<uint32>& Threads);
 
 	virtual void DrawVerticalAxisGrid(const ITimingTrackDrawContext& Context) const override;
 
