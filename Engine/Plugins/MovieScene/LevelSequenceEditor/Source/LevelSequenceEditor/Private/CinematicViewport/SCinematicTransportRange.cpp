@@ -133,7 +133,6 @@ void SCinematicTransportRange::SetTime(const FGeometry& MyGeometry, const FPoint
 		{
 			FFrameTime NearestKey = Sequencer->OnGetNearestKey(ScrubTime, NearestKeyOption);
 
-			// Anything within 3 pixel's worth of time is a duplicate as far as we're concerned
 			FTimeToPixel TimeToPixelConverter(MyGeometry, ViewRange, Sequencer->GetFocusedTickResolution());
 
 			const float ScrubPixel = TimeToPixelConverter.FrameToPixel(ScrubTime);
