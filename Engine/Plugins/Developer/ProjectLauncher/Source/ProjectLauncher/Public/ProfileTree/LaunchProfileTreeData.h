@@ -38,7 +38,7 @@ namespace ProjectLauncher
 	 *
 	 *  .Validation = FValidation( {ELauncherProfileValidationErrors::NoProjectSelected, ...} ),
 	 *     or
-	 *  .Validation = FValidation( {TEXT("Validation_SomeCustomValidation", ...} ),
+	 *  .Validation = FValidation( {TEXT("Validation_SomeCustomValidation"), ...} ),
 	 * 
 	 */
 	class FValidation
