@@ -160,19 +160,15 @@ namespace UE::MeshClusterSimplifyLocals
 	static TArray<float> InitTargetLengths(const MeshType& InMesh, const FSimplifyOptions& SimplifyOptions)
 	{
 		TArray<float> TargetLengths;
-		if (SimplifyOptions.OptionalTargetEdgeLengthScale)
-		{
-			TargetLengths.SetNumUninitialized(InMesh.MaxVertexID());
-			ParallelFor(InMesh.MaxVertexID(), [&InMesh, &TargetLengths, &SimplifyOptions](int32 VID)
-				{
-					if (!InMesh.IsVertex(VID))
-					{
-						return;
-					}
-					TargetLengths[VID] = float(SimplifyOptions.TargetEdgeLength * SimplifyOptions.OptionalTargetEdgeLengthScale(VID));
-				}
-			);
-		}
+		// Currently we always initialize to empty target lengths, which is treated as all vertices requesting SimplifyOptions.TargetEdgeLength.
+		// 
+		// Note that arbitrary target lengths may lead to bad results w/ the current algorithm. To support arbitrary lengths,
+		// the algorithm needs to prevent clusters from larger-target-length source vertices from running through or around those w/ 
+		// smaller target lengths. This is additionally complicated by the multi-pass strategy for handling constrained 
+		// edges. So for now, we just don't support arbitrary initial target lengths.
+		// 
+		// Note this is not as problematic for the lengths we currently automatically set when running 'preserve collapsed cluster' passes,
+		// because in those cases we tend to set locally consistent lengths in the regions where we locally re-run the clustering.
 		return TargetLengths;
 	}
 
