@@ -239,6 +239,7 @@ private:
 	UE::Tasks::FPipe				InstallerPipe;
 
 	FMutex							Mutex;
+	FMutex							HttpMutex;
 	FRequestAllocator				RequestAllocator;
 	TArray<FRequest*>				RequestQueue;
 	FRequest*						CurrentRequest = nullptr;
