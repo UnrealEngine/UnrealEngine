@@ -28,7 +28,4 @@ public:
 	ONLINESERVICESEOS_API virtual void RegisterComponents() override;
 };
 
-ONLINESERVICESEOS_API EOS_OnlinePlatformType EOnlinePlatformType_To_EOS_OnlinePlatformType(const EOnlinePlatformType& InType);
-ONLINESERVICESEOS_API EOnlinePlatformType EOS_OnlinePlatformType_To_EOnlinePlatformType(const EOS_OnlinePlatformType& InType);
-
 /* UE::Online */ }

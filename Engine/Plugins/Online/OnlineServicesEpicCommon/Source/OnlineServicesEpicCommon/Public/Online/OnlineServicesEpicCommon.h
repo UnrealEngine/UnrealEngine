@@ -4,6 +4,8 @@
 
 #include "Online/OnlineServicesCommon.h"
 
+#include "eos_common.h"
+
 #define UE_API ONLINESERVICESEPICCOMMON_API
 
 using IEOSPlatformHandlePtr = TSharedPtr<class IEOSPlatformHandle>;
@@ -37,6 +39,9 @@ protected:
 
 	bool bEnableAsyncOpFastTick = true;
 };
+
+UE_API EOS_OnlinePlatformType EOnlinePlatformType_To_EOS_OnlinePlatformType(const EOnlinePlatformType& InType);
+UE_API EOnlinePlatformType EOS_OnlinePlatformType_To_EOnlinePlatformType(const EOS_OnlinePlatformType& InType);
 
 /* UE::Online */ }
 
