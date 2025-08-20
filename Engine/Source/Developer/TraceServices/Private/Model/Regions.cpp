@@ -3,11 +3,13 @@
 #include "TraceServices/Model/Regions.h"
 #include "Model/RegionsPrivate.h"
 
-#include "AnalysisServicePrivate.h"
 #include "Algo/ForEach.h"
+#include "Internationalization/Internationalization.h"
+
+// TraceServices
+#include "AnalysisServicePrivate.h"
 #include "Common/FormatArgs.h"
 #include "Common/Utils.h"
-#include "Internationalization/Internationalization.h"
 
 #define LOCTEXT_NAMESPACE "RegionProvider"
 
@@ -16,24 +18,38 @@ namespace TraceServices
 
 thread_local FProviderLock::FThreadLocalState GRegionsProviderLockState;
 
-// ####################### FRegionTimeline ##########################
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// FRegionTimeline
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
-const TCHAR* FRegionTimeline::GetCategory() const
+const TCHAR* FRegionTimeline::GetCategoryName() const
+{
+	Provider.ReadAccessCheck();
+	return Category ? Category->Name : nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+const FRegionCategory* FRegionTimeline::GetCategory() const
 {
 	Provider.ReadAccessCheck();
 	return Category;
 }
-	
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 int32 FRegionTimeline::GetLaneCount() const
 {
 	Provider.ReadAccessCheck();
 	return Lanes.Num();
 }
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 const FRegionLane* FRegionTimeline::GetLane(int32 Index) const
 {
 	Provider.ReadAccessCheck();
-	
+
 	if (Index >= 0 && Index < Lanes.Num())
 	{
 		return &(Lanes[Index]);
@@ -41,26 +57,13 @@ const FRegionLane* FRegionTimeline::GetLane(int32 Index) const
 	return nullptr;
 }
 
-const bool FRegionTimeline::EnumerateUniqueRegionNames(TFunctionRef<bool(const TCHAR*)> Callback) const
-{
-	Provider.ReadAccessCheck();
-
-	for (const TCHAR* RegionName : TimelineUniqueRegions)
-	{
-		if (!Callback(RegionName))
-		{
-			return false;
-		}
-	}
-
-	return true;
-}
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool FRegionTimeline::EnumerateRegions(double IntervalStart, double IntervalEnd,
 	TFunctionRef<bool(const FTimeRegion&)> Callback) const
 {
 	Provider.ReadAccessCheck();
-	
+
 	if (IntervalStart > IntervalEnd)
 	{
 		return false;
@@ -70,16 +73,16 @@ bool FRegionTimeline::EnumerateRegions(double IntervalStart, double IntervalEnd,
 	for (const FRegionLane& Lane: Lanes)
 	{
 		const FInt32Interval OverlapRange = GetElementRangeOverlappingGivenRange<FTimeRegion>(Lane.Regions, IntervalStart, IntervalEnd,
-[](const FTimeRegion& r) { return r.BeginTime; },
-[](const FTimeRegion& r) { return r.EndTime; });
-		
+			[](const FTimeRegion& r) { return r.BeginTime; },
+			[](const FTimeRegion& r) { return r.EndTime; });
+
 		if (OverlapRange.Min != -1 && OverlapRange.Size() >= 0)
 		{
-			FLaneEnumeration EnumLane = {Lane, OverlapRange.Min, OverlapRange.Max};
+			FLaneEnumeration EnumLane = { Lane, OverlapRange.Min, OverlapRange.Max };
 			SearchLanes.Add(EnumLane);
 		}
 	}
-	
+
 	SearchLanes.Heapify([](const FLaneEnumeration& A, const FLaneEnumeration& B)
 	{
 		return A < B;
@@ -111,11 +114,13 @@ bool FRegionTimeline::EnumerateRegions(double IntervalStart, double IntervalEnd,
 	return true;
 }
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 bool FRegionTimeline::EnumerateRegionsBackwards(double IntervalEnd, double IntervalStart,
 	TFunctionRef<bool(const FTimeRegion&)> Callback) const
 {
 	Provider.ReadAccessCheck();
-	
+
 	if (IntervalStart > IntervalEnd)
 	{
 		return false;
@@ -125,16 +130,16 @@ bool FRegionTimeline::EnumerateRegionsBackwards(double IntervalEnd, double Inter
 	for (const FRegionLane& Lane: Lanes)
 	{
 		const FInt32Interval OverlapRange = GetElementRangeOverlappingGivenRange<FTimeRegion>(Lane.Regions, IntervalStart, IntervalEnd,
-[](const FTimeRegion& r) { return r.BeginTime; },
-[](const FTimeRegion& r) { return r.EndTime; });
-		
+			[](const FTimeRegion& r) { return r.BeginTime; },
+			[](const FTimeRegion& r) { return r.EndTime; });
+
 		if (OverlapRange.Min != -1 && OverlapRange.Size() >= 0)
 		{
-			FLaneEnumeration EnumLane = {Lane, OverlapRange.Min, OverlapRange.Max};
+			FLaneEnumeration EnumLane = { Lane, OverlapRange.Min, OverlapRange.Max };
 			SearchLanes.Add(EnumLane);
 		}
 	}
-	
+
 	SearchLanes.Heapify([](const FLaneEnumeration& A, const FLaneEnumeration& B)
 	{
 		return A > B;
@@ -166,34 +171,40 @@ bool FRegionTimeline::EnumerateRegionsBackwards(double IntervalEnd, double Inter
 	return true;
 }
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void FRegionTimeline::EnumerateLanes(TFunctionRef<void(const FRegionLane&, const int32)> Callback) const
 {
 	Provider.ReadAccessCheck();
-	
+
 	for (int32 LaneIndex = 0; LaneIndex < Lanes.Num(); ++LaneIndex)
 	{
 		Callback(Lanes[LaneIndex], LaneIndex);
 	}
 }
 
-FTimeRegion* FRegionTimeline::InsertNewRegion(double BeginTime, const TCHAR* Name, uint64 Id, const TCHAR* RegionCategory)
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FTimeRegion* FRegionTimeline::InsertNewRegion(const FRegionTimerImpl& Timer, double BeginTime, uint64 Id)
 {
 	Provider.EditAccessCheck();
-	
+
 	FTimeRegion Region;
+	Region.Timer = &Timer;
 	Region.BeginTime = BeginTime;
-	Region.Text = Name;
 	Region.Id = Id;
-	Region.Category = RegionCategory;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Region.Text = Timer.Name;
+	Region.Category = Timer.Category ? Timer.Category->Name : nullptr;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	Region.Depth = CalculateRegionDepth(Region);
 
 	if (Region.Depth == Lanes.Num())
 	{
 		Lanes.Emplace(Session.GetLinearAllocator());
 	}
-	FRegionLane& NewLane = Lanes[Region.Depth];	
+	FRegionLane& NewLane = Lanes[Region.Depth];
 	NewLane.Regions.EmplaceBack(Region);
-	TimelineUniqueRegions.FindOrAdd(Region.Text);
 
 	FTimeRegion* NewOpenRegion = &(Lanes[Region.Depth].Regions.Last());
 
@@ -212,7 +223,7 @@ int32 FRegionTimeline::CalculateRegionDepth(const FTimeRegion& Region) const
 		{
 			break;
 		}
-		
+
 		const FTimeRegion& LastRegion = Lanes[NewDepth].Regions.Last();
 		if (LastRegion.EndTime <= Region.BeginTime)
 		{
@@ -224,123 +235,253 @@ int32 FRegionTimeline::CalculateRegionDepth(const FTimeRegion& Region) const
 	ensureMsgf(NewDepth < DepthLimit, TEXT("Regions are nested too deep."));
 
 	return NewDepth;
-}	
-	
-// ##################### RegionProvider #####################	
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// FRegionProvider
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 
 FRegionProvider::FRegionProvider(IAnalysisSession& InSession)
-	: Session(InSession), AllRegions(*this, InSession, nullptr)
+	: Session(InSession)
+	, Categories(InSession.GetLinearAllocator(), 1024)
+	, Timers(InSession.GetLinearAllocator(), 1024)
+	, AllRegionsTimeline(*this, InSession, nullptr)
 {
 }
 
-void FRegionProvider::EnumerateTimelinesByCategory(
-	TFunctionRef<void(const IRegionTimeline&, const TCHAR*)> Callback) const
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FRegionProvider::EnumerateCategories(TFunctionRef<bool(const FRegionCategory&)> Callback) const
 {
 	ReadAccessCheck();
-	
-	for (auto& KV: RegionsPerCategory)
+
+	auto CategoryIterator = Categories.GetIterator();
+	const FRegionCategory* Category = CategoryIterator.GetCurrentItem();
+	while (Category)
 	{
-		Callback(KV.Value, KV.Key);
+		if (!Callback(*Category))
+		{
+			return false;
+		}
+		Category = CategoryIterator.NextItem();
+	}
+
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FRegionProvider::EnumerateTimers(TFunctionRef<bool(const FRegionTimer&)> Callback) const
+{
+	ReadAccessCheck();
+
+	auto TimerIterator = Timers.GetIterator();
+	const FRegionTimer* Timer = TimerIterator.GetCurrentItem();
+	while (Timer)
+	{
+		if (!Callback(*Timer))
+		{
+			return false;
+		}
+		Timer = TimerIterator.NextItem();
+	}
+
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FRegionProvider::EnumerateTimelinesByCategory(TFunctionRef<void(const IRegionTimeline&, const TCHAR*)> Callback) const
+{
+	ReadAccessCheck();
+
+	auto CategoryIterator = Categories.GetIterator();
+	const FRegionCategoryImpl* Category = CategoryIterator.GetCurrentItem();
+	while (Category)
+	{
+		Callback(Category->Timeline, Category->Name);
+		Category = CategoryIterator.NextItem();
 	}
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 const IRegionTimeline& FRegionProvider::GetDefaultTimeline() const
 {
 	ReadAccessCheck();
-	
-	return AllRegions;
+
+	return AllRegionsTimeline;
 }
 
-const IRegionTimeline* FRegionProvider::GetTimelineForCategory(const TCHAR* Category) const
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+const IRegionTimeline* FRegionProvider::GetTimelineForCategory(const TCHAR* CategoryName) const
 {
 	ReadAccessCheck();
 
-	if (!Category)
+	if (!CategoryName)
 	{
-		return &AllRegions;
+		return &AllRegionsTimeline;
 	}
-	
-	if (const FRegionTimeline* Timeline = RegionsPerCategory.Find(Category))
+
+	FRegionCategoryImpl* const* FoundCategory = CategoriesByName.Find(CategoryName);
+	if (FoundCategory)
 	{
-		return Timeline;
+		return &(*FoundCategory)->Timeline;
 	}
+
 	return nullptr;
 }
-	
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 uint64 FRegionProvider::GetRegionCount() const
 {
 	ReadAccessCheck();
 
 	uint64 RegionCount = 0;
-	AllRegions.EnumerateLanes([&RegionCount](const FRegionLane& Lane, const int32 Index) {
-		RegionCount += Lane.Num();
-	});
+	AllRegionsTimeline.EnumerateLanes([&RegionCount](const FRegionLane& Lane, const int32 Index) { RegionCount += Lane.Num(); });
 	return RegionCount;
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 const FRegionLane* FRegionProvider::GetLane(int32 index) const
 {
 	ReadAccessCheck();
-	return AllRegions.GetLane(index);
+
+	return AllRegionsTimeline.GetLane(index);
 }
 
-void FRegionProvider::AppendRegionBegin(const TCHAR* Name, double Time, const TCHAR* Category)
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FRegionCategoryImpl& FRegionProvider::GetOrAddRegionCategory(const TCHAR* CategoryName)
+{
+	check(CategoryName);
+
+	FRegionCategoryImpl** FoundCategory = CategoriesByName.Find(CategoryName);
+	if (FoundCategory)
+	{
+		return **FoundCategory;
+	}
+
+	FRegionCategoryImpl& Category = Categories.EmplaceBack(*this, Session);
+	Category.Name = CategoryName;
+	CategoriesByName.Add(CategoryName, &Category);
+
+	return Category;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FRegionTimerImpl& FRegionProvider::GetOrAddRegionTimer(const TCHAR* TimerName, const FRegionCategory* Category)
+{
+	check(TimerName);
+
+	FRegionTimerImpl** FoundTimer = TimersByName.Find(TimerName);
+	if (FoundTimer)
+	{
+		return **FoundTimer;
+	}
+
+	FRegionTimerImpl& Timer = Timers.EmplaceBack();
+	Timer.Name = TimerName;
+	Timer.Category = Category;
+	TimersByName.Add(TimerName, &Timer);
+
+	return Timer;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FRegionProvider::FOpenRegions FRegionProvider::AddRegionToTimelines(double BeginTime, const TCHAR* Name, uint64 Id, const TCHAR* CategoryName)
+{
+	const TCHAR* StoredCategoryName = CategoryName ? Session.StoreString(CategoryName) : UncategorizedName;
+	FRegionCategoryImpl& Category = GetOrAddRegionCategory(StoredCategoryName);
+
+	const TCHAR* StoredName = Session.StoreString(Name);
+	FRegionTimerImpl& Timer = GetOrAddRegionTimer(StoredName, &Category);
+
+	FOpenRegions OpenRegions;
+
+	// Insert a region in the AllRegions timeline.
+	OpenRegions.Region = AllRegionsTimeline.InsertNewRegion(Timer, BeginTime, Id);
+	check(OpenRegions.Region);
+
+	// Also insert a region in the category timeline.
+	OpenRegions.CategoryRegion = Category.Timeline.InsertNewRegion(Timer, BeginTime, Id);
+	check(OpenRegions.CategoryRegion);
+
+	return OpenRegions;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FRegionProvider::AppendRegionBegin(const TCHAR* Name, double Time, const TCHAR* CategoryName)
 {
 	EditAccessCheck();
 
-	check(Name)
+	check(Name);
 
-	TArray<FTimeRegion*>* OpenRegions = OpenRegionsByName.Find(Name);
+	FOpenRegions* FoundOpenRegions = OpenRegionsByName.Find(Name);
 
-	if (OpenRegions)
+	if (FoundOpenRegions)
 	{
 		++NumWarnings;
 		if (NumWarnings <= MaxWarningMessages)
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[Regions] A region begin event (BeginTime=%f, Name=\"%s\") was encountered while a region with same name is already open."), Time, Name)
+			UE_LOG(LogTraceServices, Warning, TEXT("[Regions] A region begin event (BeginTime=%f, Name=\"%s\", Category=\"%s\") was encountered while a region with same name is already open."),
+				Time, Name, CategoryName ? CategoryName : TEXT(""))
 		}
 
 		// Automatically end the previous region.
 		AppendRegionEnd(Name, Time);
 	}
 
-	TArray<FTimeRegion*> NewRegions = InsertNewRegion(Time, Name, 0, Category);
-	OpenRegionsByName.Add(NewRegions[0]->Text, NewRegions);
+	FOpenRegions OpenRegions = AddRegionToTimelines(Time, Name, 0, CategoryName);
+	OpenRegionsByName.Add(OpenRegions.Region->Timer->Name, OpenRegions);
 
 	UpdateCounter++;
 }
 
-void FRegionProvider::AppendRegionBeginWithId(const TCHAR* Name, uint64 Id, double Time, const TCHAR* Category)
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FRegionProvider::AppendRegionBeginWithId(const TCHAR* Name, uint64 Id, double Time, const TCHAR* CategoryName)
 {
 	EditAccessCheck();
 
-	check(Name && Id)
-	TArray<FTimeRegion*>* OpenRegions = OpenRegionsById.Find(Id);
+	check(Name && Id);
 
-	if (OpenRegions)
+	FOpenRegions* FoundOpenRegions = OpenRegionsById.Find(Id);
+
+	if (FoundOpenRegions)
 	{
 		++NumWarnings;
 		if (NumWarnings <= MaxWarningMessages)
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[Regions] A region begin event (BeginTime=%f, Name=\"%s\", Id=%llu) was encountered while a region with same name is already open."), Time, Name, Id)
+			UE_LOG(LogTraceServices, Warning, TEXT("[Regions] A region begin event (BeginTime=%f, Id=%llu, Name=\"%s\", Category=\"%s\") was encountered while a region with same name is already open."),
+				Time, Id, Name, CategoryName ? CategoryName : TEXT(""))
 		}
 
 		// Automatically end the previous region.
 		AppendRegionEndWithId(Id, Time);
 	}
 
-	TArray<FTimeRegion*> NewRegions = InsertNewRegion(Time, Name, Id, Category);
-	OpenRegionsById.Add(Id, NewRegions);
-	
+	FOpenRegions OpenRegions = AddRegionToTimelines(Time, Name, Id, CategoryName);
+	OpenRegionsById.Add(Id, OpenRegions);
+
 	UpdateCounter++;
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FRegionProvider::AppendRegionEnd(const TCHAR* Name, double Time)
 {
 	EditAccessCheck();
 
 	check(Name)
-	TArray<FTimeRegion*>* OpenRegionsPos = OpenRegionsByName.Find(Name);
+	FOpenRegions* OpenRegionsPos = OpenRegionsByName.Find(Name);
 
 	if (!OpenRegionsPos)
 	{
@@ -355,16 +496,18 @@ void FRegionProvider::AppendRegionEnd(const TCHAR* Name, double Time)
 		check(OpenRegionsPos);
 	}
 
-	for (FTimeRegion* OpenRegion: *OpenRegionsPos )
-	{
-		check(OpenRegion);
-		OpenRegion->EndTime = Time;
-	}	
+	check(OpenRegionsPos->Region);
+	OpenRegionsPos->Region->EndTime = Time;
+
+	check(OpenRegionsPos->CategoryRegion);
+	OpenRegionsPos->CategoryRegion->EndTime = Time;
 
 	OpenRegionsByName.Remove(Name);
-	
+
 	UpdateCounter++;
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FRegionProvider::AppendRegionEndWithId(uint64 Id, double Time)
 {
@@ -379,7 +522,8 @@ void FRegionProvider::AppendRegionEndWithId(uint64 Id, double Time)
 		}
 		return;
 	}
-	TArray<FTimeRegion*>* OpenRegionsPos = OpenRegionsById.Find(Id);
+
+	FOpenRegions* OpenRegionsPos = OpenRegionsById.Find(Id);
 
 	if (!OpenRegionsPos)
 	{
@@ -397,34 +541,40 @@ void FRegionProvider::AppendRegionEndWithId(uint64 Id, double Time)
 		check(OpenRegionsPos);
 	}
 
-	for (FTimeRegion* OpenRegion: *OpenRegionsPos )
-	{
-		check(OpenRegion);
-		OpenRegion->EndTime = Time;
-	}
+	check(OpenRegionsPos->Region);
+	OpenRegionsPos->Region->EndTime = Time;
+
+	check(OpenRegionsPos->CategoryRegion);
+	OpenRegionsPos->CategoryRegion->EndTime = Time;
 
 	OpenRegionsById.Remove(Id);
-	
+
 	UpdateCounter++;
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FRegionProvider::OnAnalysisSessionEnded()
 {
 	EditAccessCheck();
 
-	auto printOpenRegionMessage = [this](const auto& KV)
+	auto PrintOpenRegionMessage = [this](const auto& KV)
 	{
-		const TArray<FTimeRegion*> Regions = KV.Value;
-		const auto Region = Regions[0];
-		
 		++NumWarnings;
 		if (NumWarnings <= MaxWarningMessages)
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[Regions] A region (BeginTime=%f, Name=\"%s\", Id=%llu) was never closed."), Region->BeginTime, Region->Text, Region->Id)
+			check(KV.Value.Region);
+			const FTimeRegion& Region = *KV.Value.Region;
+			check(Region.Timer && Region.Timer->Name);
+			UE_LOG(LogTraceServices, Warning, TEXT("[Regions] A region (BeginTime=%f, Id=%llu, Name=\"%s\", Category=\"%s\") was never closed."),
+				Region.BeginTime,
+				Region.Id,
+				Region.Timer->Name,
+				Region.Timer->Category && Region.Timer->Category->Name ? Region.Timer->Category->Name : TEXT(""));
 		}
 	};
-	Algo::ForEach(OpenRegionsById, printOpenRegionMessage);
-	Algo::ForEach(OpenRegionsByName, printOpenRegionMessage);
+	Algo::ForEach(OpenRegionsById, PrintOpenRegionMessage);
+	Algo::ForEach(OpenRegionsByName, PrintOpenRegionMessage);
 
 	if (NumWarnings > 0)
 	{
@@ -435,43 +585,30 @@ void FRegionProvider::OnAnalysisSessionEnded()
 		UE_LOG(LogTraceServices, Error, TEXT("[Regions] %u errors"), NumErrors);
 	}
 
-	uint64 TotalRegionCount = GetRegionCount();
-	UE_LOG(LogTraceServices, Log, TEXT("[Regions] Analysis completed (%llu regions, %d lanes)."), TotalRegionCount, AllRegions.Lanes.Num());
+	const uint64 TotalRegionCount = GetRegionCount();
+	UE_LOG(LogTraceServices, Log, TEXT("[Regions] Analysis completed (%llu timers, %llu categories, %llu timing regions, %d lanes)."),
+		Timers.Num(), Categories.Num(), TotalRegionCount, AllRegionsTimeline.Lanes.Num());
 }
 
-
-TArray<FTimeRegion*> FRegionProvider::InsertNewRegion(double BeginTime, const TCHAR* Name, uint64 Id,
-                                                      const TCHAR* Category)
-{
-	const TCHAR* StoredName = Session.StoreString(Name);
-	const TCHAR* StoredCategory = Category ? Session.StoreString(Category) : UncategorizedName;
-	
-	TArray<FTimeRegion*> Regions;
-	Regions.Add(AllRegions.InsertNewRegion(BeginTime, StoredName, Id, StoredCategory));
-	
-	FRegionTimeline* Timeline = RegionsPerCategory.Find(StoredCategory);
-	if (!Timeline)
-	{
-		FRegionTimeline NewTimeline{*this, Session, StoredCategory};
-		Timeline = &RegionsPerCategory.Emplace(StoredCategory, NewTimeline);
-	}
-	Regions.Add(Timeline->InsertNewRegion(BeginTime, StoredName, Id, StoredCategory));
-	return Regions;
-}
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FRegionProvider::EnumerateLanes(TFunctionRef<void(const FRegionLane&, int32)> Callback) const
 {
 	ReadAccessCheck();
-	AllRegions.EnumerateLanes(Callback);
+	AllRegionsTimeline.EnumerateLanes(Callback);
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool FRegionProvider::EnumerateRegions(double IntervalStart, double IntervalEnd, TFunctionRef<bool(const FTimeRegion&)> Callback) const
 {
 	ReadAccessCheck();
-	return AllRegions.EnumerateRegions(IntervalStart, IntervalEnd, Callback);
+	return AllRegionsTimeline.EnumerateRegions(IntervalStart, IntervalEnd, Callback);
 }
 
-// ###################### FRegionLane #########################
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// FRegionLane
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool FRegionLane::EnumerateRegions(double IntervalStart, double IntervalEnd, TFunctionRef<bool(const FTimeRegion&)> Callback) const
 {
@@ -495,6 +632,8 @@ bool FRegionLane::EnumerateRegions(double IntervalStart, double IntervalEnd, TFu
 	return true;
 }
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 bool FRegionLane::EnumerateRegionsBackwards(double IntervalEnd, double IntervalStart, TFunctionRef<bool(const FTimeRegion&)> Callback) const
 {
 	const FInt32Interval OverlapRange = GetElementRangeOverlappingGivenRange<FTimeRegion>(Regions, IntervalStart, IntervalEnd,
@@ -517,20 +656,30 @@ bool FRegionLane::EnumerateRegionsBackwards(double IntervalEnd, double IntervalS
 	return true;
 }
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 FName GetRegionProviderName()
 {
 	static const FName Name("RegionProvider");
 	return Name;
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 const IRegionProvider& ReadRegionProvider(const IAnalysisSession& Session)
 {
 	return *Session.ReadProvider<IRegionProvider>(GetRegionProviderName());
 }
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 IEditableRegionProvider& EditRegionProvider(IAnalysisSession& Session)
 {
 	return *Session.EditProvider<IEditableRegionProvider>(GetRegionProviderName());
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace TraceServices
 

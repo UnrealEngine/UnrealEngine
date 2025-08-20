@@ -49,6 +49,7 @@ namespace UE::Insights
 	class FFilterConfigurator;
 	enum class ETimingEventsColoringMode : uint32;
 	class SLogView;
+	class FFilterConfiguratorNode;
 }
 
 namespace UE::Insights::Timing
@@ -562,6 +563,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void FindMaxEvent();
 	void FindMinEvent();
 	void PostFindEvent(TSharedPtr<const ITimingEvent> BestMatchEvent);
+	TSharedPtr<const FBaseTimingTrack> FindPriorityTrack(FFilterConfiguratorNode& Node);
 	void FilterAllTracks();
 	void ClearFilters();
 

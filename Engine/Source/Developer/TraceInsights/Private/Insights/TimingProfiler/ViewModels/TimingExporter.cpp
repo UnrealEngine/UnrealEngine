@@ -713,21 +713,23 @@ void FTimingExporter::GetRegions(const FString& InRegionNamePattern, TMap<FStrin
 		RegionProvider.GetDefaultTimeline().EnumerateRegions(0.0, std::numeric_limits<double>::max(),
 			[&RegionCount, &RegionNameSpec, &OutRegionGroups](const TraceServices::FTimeRegion& InRegion) -> bool
 			{
-				if (!RegionNameSpec.Match(InRegion.Text))
+				if (InRegion.Timer == nullptr || InRegion.Timer->Name == nullptr)
 				{
 					return true;
 				}
-
-				// Handle duplicate region names, individual regions may appear multiple times
-				// we append numbers to allow for unique export filenames.
-				FString RegionName = InRegion.Text;
-				FTimeRegionGroup* ExistingRegionGroup = OutRegionGroups.Find(RegionName);
-				if (!ExistingRegionGroup)
+				const FString RegionName = InRegion.Timer->Name;
+				if (RegionNameSpec.Match(RegionName))
 				{
-					ExistingRegionGroup = &OutRegionGroups.Add(RegionName, FTimeRegionGroup{});
+					// Handle duplicate region names. Regions with same name may appear multiple times.
+					// We append numbers to allow for unique export filenames.
+					FTimeRegionGroup* ExistingRegionGroup = OutRegionGroups.Find(RegionName);
+					if (!ExistingRegionGroup)
+					{
+						ExistingRegionGroup = &OutRegionGroups.Add(RegionName, FTimeRegionGroup{});
+					}
+					ExistingRegionGroup->Intervals.Add(FTimeRegionInterval{ InRegion.BeginTime, InRegion.EndTime });
+					++RegionCount;
 				}
-				ExistingRegionGroup->Intervals.Add(FTimeRegionInterval{ InRegion.BeginTime, InRegion.EndTime });
-				++RegionCount;
 				return true;
 			});
 	}
