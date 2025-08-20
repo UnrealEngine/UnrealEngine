@@ -104,6 +104,14 @@ protected:
 
 
 UENUM()
+enum class EMeshAttributePaintMaterialMode
+{
+	Shaded,
+	ColorOnly
+};
+
+
+UENUM()
 enum class EBrushActionMode
 {
 	// Clicking adds to the weight, Ctrl subtracts, Shift smooths
@@ -142,7 +150,18 @@ public:
 };
 
 
+UCLASS(MinimalAPI)
+class UMeshAttributePaintToolVisualizationProperties : public UInteractiveToolPropertySet
+{
+	GENERATED_BODY()
+public:
 
+	UPROPERTY(EditAnywhere, Category = Rendering)
+	EMeshAttributePaintMaterialMode MaterialMode = EMeshAttributePaintMaterialMode::Shaded;
+
+	UPROPERTY(EditAnywhere, Category = Rendering, meta = (EditCondition ="MaterialMode==EMeshAttributePaintMaterialMode::Shaded"))
+	bool bFlatShading = true;
+};
 
 
 UCLASS(MinimalAPI)
@@ -287,10 +306,16 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UMeshAttributePaintToolProperties> AttribProps;
 
+	UPROPERTY()
+	TObjectPtr<UMeshAttributePaintToolVisualizationProperties> ViewProperties;
+
 	TValueWatcher<int32> SelectedAttributeWatcher;
 
 	//UPROPERTY()
 	//UMeshAttributePaintEditActions* AttributeEditActions;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> ActiveOverrideMaterial;
 
 protected:
 	UWorld* TargetWorld;
@@ -354,6 +379,9 @@ private:
 	UE_API bool ShouldFilterTriangles() const;
 	// bInvert is ignored if bSmooth is true
 	void ApplyStamp_Paint(const FBrushStampData& Stamp, FStampActionData& ActionData, bool bSmooth, bool bInvert);
+
+	void UpdateMaterialMode(EMeshAttributePaintMaterialMode MaterialMode);
+	void UpdateFlatShadingSetting(bool bNewValue);
 };
 
 

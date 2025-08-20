@@ -50,6 +50,16 @@ UMaterialInstanceDynamic* ToolSetupUtil::GetVertexColorMaterial(UInteractiveTool
 	return nullptr;
 }
 
+UMaterialInterface* ToolSetupUtil::GetVertexColorSculptMaterial(UInteractiveToolManager* ToolManager)
+{
+	UMaterialInterface* Material = LoadObject<UMaterial>(nullptr, TEXT("/MeshModelingToolsetExp/Materials/MeshVertexColorSculptMaterial"));
+	if (Material == nullptr && ToolManager != nullptr)
+	{
+		return ToolManager->GetContextQueriesAPI()->GetStandardMaterial(EStandardToolContextMaterials::VertexColorMaterial);
+	}
+	return Material;
+}
+
 
 UMaterialInterface* ToolSetupUtil::GetDefaultWorkingMaterial(UInteractiveToolManager* ToolManager)
 {

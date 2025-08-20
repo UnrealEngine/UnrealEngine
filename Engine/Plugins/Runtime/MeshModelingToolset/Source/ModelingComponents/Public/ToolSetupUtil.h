@@ -37,6 +37,11 @@ namespace ToolSetupUtil
 	 */
 	MODELINGCOMPONENTS_API UMaterialInstanceDynamic* GetVertexColorMaterial(UInteractiveToolManager* ToolManager, bool bTwoSided = false);
 
+	/**
+	 * @return a vertex color material with sculpt-material shading
+	 */
+	MODELINGCOMPONENTS_API UMaterialInterface* GetVertexColorSculptMaterial(UInteractiveToolManager* ToolManager);
+
 
 	/**
 	 * @return default material to use for "Working"/In-Progress animations

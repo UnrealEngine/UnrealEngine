@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshAttributePaintTool.h"
+#include "Engine/Engine.h" // for GEngine->VertexColorViewModeMaterial_ColorOnly
+#include "Materials/Material.h"
 #include "InteractiveToolManager.h"
 #include "ToolBuilderUtil.h"
 #include "Drawing/MeshDebugDrawing.h"
@@ -310,6 +312,10 @@ void UMeshAttributePaintTool::Setup()
 	BrushActionProps->RestoreProperties(this);
 	AddToolPropertySource(BrushActionProps);
 
+	ViewProperties = NewObject<UMeshAttributePaintToolVisualizationProperties>(this);
+	ViewProperties->RestoreProperties(this);
+	AddToolPropertySource(ViewProperties);
+
 	UDynamicMeshBrushTool::Setup();
 	if (ensure(BrushProperties))
 	{
@@ -371,11 +377,7 @@ void UMeshAttributePaintTool::Setup()
 	// build octree
 	VerticesOctree.Initialize(PreviewMesh->GetMesh(), true);
 
-	UMaterialInterface* VtxColorMaterial = ToolSetupUtil::GetVertexColorMaterial(GetToolManager());
-	if (VtxColorMaterial != nullptr)
-	{
-		PreviewMesh->SetOverrideRenderMaterial(VtxColorMaterial);
-	}
+	UpdateMaterialMode(ViewProperties->MaterialMode);
 
 	RecalculateBrushRadius();
 
@@ -416,6 +418,11 @@ void UMeshAttributePaintTool::Setup()
 	{
 		PreviewMesh->SetSecondaryBuffersVisibility(!BrushActionProps->bIsolateGeometrySelection);
 	});
+
+	ViewProperties->WatchProperty(ViewProperties->MaterialMode,
+		[this](EMeshAttributePaintMaterialMode NewMode) { UpdateMaterialMode(NewMode); });
+	ViewProperties->WatchProperty(ViewProperties->bFlatShading,
+		[this](bool bNewValue) { UpdateFlatShadingSetting(bNewValue); });
 }
 
 void UMeshAttributePaintTool::RegisterActions(FInteractiveToolActionSet& ActionSet)
@@ -768,6 +775,41 @@ void UMeshAttributePaintTool::ApplyStamp(const FBrushStampData& Stamp)
 	PreviewMesh->NotifyDeferredEditCompleted(UPreviewMesh::ERenderUpdateMode::FastUpdate, EMeshRenderAttributeFlags::VertexColors, false);
 }
 
+void UMeshAttributePaintTool::UpdateMaterialMode(EMeshAttributePaintMaterialMode MaterialMode)
+{
+	if (MaterialMode == EMeshAttributePaintMaterialMode::Shaded)
+	{
+		UMaterialInterface* SculptMaterial = ToolSetupUtil::GetVertexColorSculptMaterial(GetToolManager());
+		if (SculptMaterial != nullptr)
+		{
+			ActiveOverrideMaterial = UMaterialInstanceDynamic::Create(SculptMaterial, this);
+		}
+	}
+	else if (MaterialMode == EMeshAttributePaintMaterialMode::ColorOnly && 
+			GEngine && GEngine->VertexColorViewModeMaterial_ColorOnly)
+	{
+		// use the engine color-only material, which has no shading
+		ActiveOverrideMaterial = nullptr;
+		PreviewMesh->SetOverrideRenderMaterial(GEngine->VertexColorViewModeMaterial_ColorOnly);
+	}
+
+	if (ActiveOverrideMaterial != nullptr)
+	{
+		PreviewMesh->SetOverrideRenderMaterial(ActiveOverrideMaterial);
+		ActiveOverrideMaterial->SetScalarParameterValue(TEXT("FlatShading"), (ViewProperties->bFlatShading) ? 1.0f : 0.0f);
+	}
+
+	PreviewMesh->SetShadowsEnabled(false);
+}
+
+void UMeshAttributePaintTool::UpdateFlatShadingSetting(bool bNewValue)
+{
+	if (ActiveOverrideMaterial != nullptr)
+	{
+		ActiveOverrideMaterial->SetScalarParameterValue(TEXT("FlatShading"), (bNewValue) ? 1.0f : 0.0f);
+	}
+}
+
 void UMeshAttributePaintTool::ApplyStamp_Paint(const FBrushStampData& Stamp, FStampActionData& ActionData)
 {
 	ApplyStamp_Paint(Stamp, ActionData, bInSmoothStroke, bInRemoveStroke);
@@ -929,6 +971,7 @@ void UMeshAttributePaintTool::OnShutdown(EToolShutdownType ShutdownType)
 {
 	BrushProperties->SaveProperties(this);
 	BrushActionProps->SaveProperties(this);
+	ViewProperties->SaveProperties(this);
 
 	StoreCurrentAttribute();
 
