@@ -107,11 +107,12 @@ FOpResult VNativeRef::Get(FAllocationContext Context, const void* Container, FPr
 	else if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 	{
 		const void* NativeValue = StructProperty->ContainerPtrToValuePtr<void>(Container);
-		TOptional<VValue> Result = GetStruct(Context, NativeValue, StructProperty->Struct);
-		if (Result)
+		FOpResult Result = GetStruct(Context, NativeValue, StructProperty->Struct);
+		if (Result.IsReturn() || Result.IsError())
 		{
-			V_RETURN(*Result);
+			return Result;
 		}
+		V_DIE_UNLESS(Result.Kind == FOpResult::Fail);
 	}
 	else if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 	{
@@ -179,7 +180,7 @@ FOpResult VNativeRef::Get(FAllocationContext Context, const void* Container, FPr
 #endif
 }
 
-TOptional<VValue> VNativeRef::GetStruct(FAllocationContext Context, const void* Data, UScriptStruct* Struct)
+FOpResult VNativeRef::GetStruct(FAllocationContext Context, const void* Data, UScriptStruct* Struct)
 {
 	VClass* Class = nullptr;
 	VShape* Shape = nullptr;
@@ -193,14 +194,25 @@ TOptional<VValue> VNativeRef::GetStruct(FAllocationContext Context, const void* 
 				++NumElements;
 			}
 			TFieldIterator<FProperty> Iterator(UeStruct);
-			// We assume here that the element initializer gets invoked in ascending index order
+			// We assume here that the element initializer gets invoked in ascending index order.
 			VArray& Array = VArray::New(Context, NumElements, [Context, Data, &Iterator](uint32 Index) {
 				FOpResult TupleElem = VNativeRef::Get(Context, Data, *Iterator);
 				++Iterator;
-				V_DIE_UNLESS(TupleElem.IsReturn()); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
+				if (!TupleElem.IsReturn())
+				{
+					// When a runtime error occurs, we can immediately halt VArray construction by returning an
+					// uninitialized VValue.
+					V_DIE_UNLESS(TupleElem.IsError());
+					return VValue();
+				}
 				return TupleElem.Value;
 			});
-			return {Array};
+			if (Array.GetArrayType() == EArrayType::None)
+			{
+				// If the array has no backing store, that means a runtime error occurred mid-construction.
+				return {FOpResult::Error};
+			}
+			V_RETURN(Array);
 		}
 
 		Class = UeStruct->Class.Get();
@@ -215,39 +227,43 @@ TOptional<VValue> VNativeRef::GetStruct(FAllocationContext Context, const void* 
 		}
 	}
 
-	if (Class)
+	if (!Class)
 	{
-		if (Class->IsNativeRepresentation())
-		{
-			VEmergentType& EmergentType = Class->GetOrCreateEmergentTypeForNativeStruct(Context);
-			VNativeStruct& NativeStruct = VNativeStruct::NewUninitialized(Context, EmergentType);
-			Struct->CopyScriptStruct(NativeStruct.GetStruct(), Data);
-			return {NativeStruct};
-		}
-
-		V_DIE_UNLESS(Shape); // Must have a shape at this point
-		TArray<VArchetype::VEntry> ArchetypeEntries;
-		ArchetypeEntries.Reserve(Shape->GetNumFields());
-		for (auto ShapeEntry = Shape->CreateFieldsIterator(); ShapeEntry; ++ShapeEntry)
-		{
-			ArchetypeEntries.Add(VArchetype::VEntry::Field(Context, *ShapeEntry->Key, false, false, false, VValue()));
-		}
-		VArchetype& Archetype = VArchetype::New(Context, *Class, Class->GetArchetype(), ArchetypeEntries);
-		VValueObject& ValueStruct = Class->NewVObject(Context, Archetype);
-		for (auto ShapeEntry = Shape->CreateFieldsIterator(); ShapeEntry; ++ShapeEntry)
-		{
-			bool bCreated = ValueStruct.CreateField(Context, *ShapeEntry->Key);
-			V_DIE_UNLESS(bCreated);
-			V_DIE_UNLESS(ShapeEntry->Value.Type == EFieldType::FProperty || ShapeEntry->Value.Type == EFieldType::FVerseProperty); // Shapes of UStructs must have only properties
-			FOpResult Value = VNativeRef::Get(Context, Data, ShapeEntry->Value.UProperty);
-			V_DIE_UNLESS(Value.IsReturn());
-			FOpResult Result = ValueStruct.SetField(Context, *ShapeEntry->Key, Value.Value);
-			V_DIE_UNLESS(Result.IsReturn());
-		}
-		return {ValueStruct};
+		return {FOpResult::Fail};
 	}
 
-	return {};
+	if (Class->IsNativeRepresentation())
+	{
+		VEmergentType& EmergentType = Class->GetOrCreateEmergentTypeForNativeStruct(Context);
+		VNativeStruct& NativeStruct = VNativeStruct::NewUninitialized(Context, EmergentType);
+		Struct->CopyScriptStruct(NativeStruct.GetStruct(), Data);
+		V_RETURN(NativeStruct);
+	}
+
+	V_DIE_UNLESS(Shape); // Must have a shape at this point
+	TArray<VArchetype::VEntry> ArchetypeEntries;
+	ArchetypeEntries.Reserve(Shape->GetNumFields());
+	for (auto ShapeEntry = Shape->CreateFieldsIterator(); ShapeEntry; ++ShapeEntry)
+	{
+		ArchetypeEntries.Add(VArchetype::VEntry::Field(Context, *ShapeEntry->Key, false, false, false, VValue()));
+	}
+	VArchetype& Archetype = VArchetype::New(Context, *Class, Class->GetArchetype(), ArchetypeEntries);
+	VValueObject& ValueStruct = Class->NewVObject(Context, Archetype);
+	for (auto ShapeEntry = Shape->CreateFieldsIterator(); ShapeEntry; ++ShapeEntry)
+	{
+		bool bCreated = ValueStruct.CreateField(Context, *ShapeEntry->Key);
+		V_DIE_UNLESS(bCreated);
+		V_DIE_UNLESS(ShapeEntry->Value.Type == EFieldType::FProperty || ShapeEntry->Value.Type == EFieldType::FVerseProperty); // Shapes of UStructs must have only properties
+		FOpResult Value = VNativeRef::Get(Context, Data, ShapeEntry->Value.UProperty);
+		if (!Value.IsReturn())
+		{
+			V_DIE_UNLESS(Value.IsError());
+			return Value;
+		}
+		FOpResult Result = ValueStruct.SetField(Context, *ShapeEntry->Key, Value.Value);
+		V_DIE_UNLESS(Result.IsReturn());
+	}
+	V_RETURN(ValueStruct);
 }
 
 FOpResult VNativeRef::Set(FAllocationContext Context, VValue Value)

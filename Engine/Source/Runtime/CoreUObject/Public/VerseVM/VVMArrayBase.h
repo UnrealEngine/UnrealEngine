@@ -23,7 +23,6 @@ namespace Verse
 enum class ECompares : uint8;
 enum class EValueStringFormat;
 struct VInt;
-struct FOpResult;
 
 enum class EArrayType : uint8
 {
@@ -272,6 +271,7 @@ protected:
 			uint32 Index = 0;
 			for (VValue Value : InitList)
 			{
+				V_DIE_UNLESS(Value);
 				SetValue(Context, Index++, Value);
 			}
 		}
@@ -285,11 +285,32 @@ protected:
 
 		if (NumValues)
 		{
-			VValue Elem0 = InitFunc(0); // Avoid invoking InitFunc twice for element 0
-			SetBufferWithoutStoreBarrier(Context, VBuffer(Context, NumValues, DetermineArrayType(Elem0)));
-			for (uint32 Index = 0; Index < NumValues; ++Index)
+			// If an uninitialized VValue is returned from the InitFunc, the caller is requesting an immediate halt.
+			// Stop processing and leave the array in a partially-initialized state.
+			if (VValue Elem0 = InitFunc(0); Elem0)
 			{
-				SetValue(Context, Index, Index > 0 ? InitFunc(Index) : Elem0);
+				// Initialize the VBuffer based on the type of the initial VValue.
+				SetBufferWithoutStoreBarrier(Context, VBuffer(Context, NumValues, DetermineArrayType(Elem0)));
+				SetValue(Context, 0, Elem0);
+			}
+			else
+			{
+				return;
+			}
+
+			// Populate the rest of the buffer. As before, stop immediately (and jettison the buffer) if an
+			// uninitialized VValue is returned.
+			for (uint32 Index = 1; Index < NumValues; ++Index)
+			{
+				if (VValue ElemN = InitFunc(Index); ElemN)
+				{
+					SetValue(Context, Index, ElemN);
+				}
+				else
+				{
+					SetBufferWithoutStoreBarrier(Context, VBuffer());
+					return;
+				}
 			}
 		}
 	}
