@@ -793,11 +793,21 @@ public class Win64Platform : Platform
 		}
 
 		List<FileReference> CopiedSymbolFiles = new List<FileReference>();
+		List<FileReference> SkippedSymbolFiles = new List<FileReference>();
 
 		// Copy all the symbol files to the given directory.
 		foreach (FileReference File in SymbolFiles)
 		{
 			string RelativePath = File.MakeRelativeTo(Unreal.RootDirectory);
+
+			if (RelativePath == File.FullName)
+			{
+				Logger.LogInformation("Skipping source indexing for \"{File}\" because it is not under the root directory \"{RootDirectory}\"", File.FullName, Unreal.RootDirectory);
+
+				SkippedSymbolFiles.Add(File);
+
+				continue;
+			}
 
 			FileReference DestinationFile = FileReference.Combine(TargetDirectory, RelativePath);
 
@@ -815,6 +825,10 @@ public class Win64Platform : Platform
 
 		// Index all symbol files in one go (indexing source code from the source control is shared work between all pdbs).
 		AddSourceIndexToSymbols(CopiedSymbolFiles, SourceFiles, Branch, Change);
+
+		// If we skipped copying and source indexing of some files, we want to preserve the original references as this list
+		// is later used for symbol uploading.
+		CopiedSymbolFiles.AddRange(SkippedSymbolFiles);
 
 		return CopiedSymbolFiles;
 	}
