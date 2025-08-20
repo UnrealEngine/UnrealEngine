@@ -93,7 +93,7 @@ public:
 						{
 							SpillID = SpillIDtoTIDs.Emplace();
 						}
-						SpillIDtoTIDs[FoundEID].Add(TID);
+						SpillIDtoTIDs[SpillID].Add(TID);
 					}
 				}
 				// edge didn't exist yet; create it
