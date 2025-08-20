@@ -1,7 +1,20 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "MuCO/CustomizableObject.h"
+#include "MuCO/CustomizableObjectCompilerTypes.h"
 #include "MuCO/CustomizableObjectInstance.h"
+
+
+/**
+ * Schedules the async compilation of a given Customizable object and, if a Customizable Object Instance is provided, tries to compile only the data required
+ * for that given COI. Use the delegate to know when the operation has completed.
+ * @param InCustomizableObject The Customizable Object we want to compile.
+ * @param InTargetInstance The Customizable Object Instance generated from the provided COI that we want to use to limit the scope of the CO compilation.
+ * @param InCustomizableObjectCompilationDelegate Delegate invoked once the compilation has completed. 
+ */
+CUSTOMIZABLEOBJECTEDITOR_API void ScheduleCOCompilationForBaking(UCustomizableObjectInstance& InTargetInstance, const FCompileNativeDelegate& InCustomizableObjectCompilationDelegate);
+
 
 /**
  * Schedules the async update of the target instance. It will clear previous update data.

@@ -1606,6 +1606,8 @@ protected:
 
 void FCustomizableObjectEditorViewportClient::BakeInstance()
 {
+	// TODO: UE-314349 Try merging both code paths that end up calling the "CustomizableObjectInstanceBakingUtils" file to remove COI and CO defensive code
+	
 	// Early exit if no instance is set in the editor 
 	UCustomizableObjectInstance* Instance = CustomizableObjectEditorPtr.Pin()->GetPreviewInstance();
 	if (!Instance)
@@ -1614,67 +1616,88 @@ void FCustomizableObjectEditorViewportClient::BakeInstance()
 		return;
 	}
 	
-	BakeTempInstance = TStrongObjectPtr<UCustomizableObjectInstance>(Instance->Clone());
+	// Call the instance CO compilation async method
+	TObjectPtr<UCustomizableObject> InstanceToBakeCO = Instance->GetCustomizableObject();
+	if (!InstanceToBakeCO)
+	{
+		UE_LOG(LogMutable, Error, TEXT("The Customizable Object instance provided for the baking does not have a Customizable Object set."));
+		return;
+	}
 
-	// Call the instance update async method
-	FInstanceUpdateNativeDelegate UpdateDelegate;
-	UpdateDelegate.AddRaw(this, &FCustomizableObjectEditorViewportClient::OnInstanceForBakingUpdate);
-	ScheduleInstanceUpdateForBaking(*BakeTempInstance, UpdateDelegate);
+	// Store a clone of the initial COI so it is kept alive during the runtime of the bake
+	BakeTempInstance = TStrongObjectPtr<UCustomizableObjectInstance>(Instance->Clone());
+	
+	// Request the async compilation of the CO so we can later perform the update safely
+	if (ensure(BakeTempInstance))
+	{
+		FCompileNativeDelegate OnCompilationCallbackNative;
+		OnCompilationCallbackNative.BindRaw(this, &FCustomizableObjectEditorViewportClient::OnCOForBakingCompilationEnd);
+		ScheduleCOCompilationForBaking(*BakeTempInstance, OnCompilationCallbackNative );
+	}
+}
+
+
+void FCustomizableObjectEditorViewportClient::OnCOForBakingCompilationEnd(const FCompileCallbackParams& CompileCallbackParams)
+{
+	if (CompileCallbackParams.bRequestFailed)
+	{
+		UE_LOG(LogMutable, Warning ,TEXT("The Customizable Object failed the compilation. Skipping instance baking"));
+		return;
+	}
+	
+	if (ensure(BakeTempInstance))
+	{
+		// Call the instance update async method
+    	FInstanceUpdateNativeDelegate UpdateDelegate;
+    	UpdateDelegate.AddRaw(this, &FCustomizableObjectEditorViewportClient::OnInstanceForBakingUpdate);
+    	ScheduleInstanceUpdateForBaking(*BakeTempInstance, UpdateDelegate);
+	}
 }
 
 
 void FCustomizableObjectEditorViewportClient::OnInstanceForBakingUpdate(const FUpdateContext& Result)
 {
-	// Early exit if no instance was provided
-	if (!BakeTempInstance)
-	{
-		UE_LOG(LogMutable, Error, TEXT("No Mutable Customizable Object instance was provided for the baking."));
-		return;
-	}
-
 	// Early exit if update result is not success
-	if ( !UCustomizableObjectSystem::IsUpdateResultValid(Result.UpdateResult) )
+	if (!UCustomizableObjectSystem::IsUpdateResultValid(Result.UpdateResult))
 	{
 		UE_LOG(LogMutable, Warning ,TEXT("Instance finished update with an error state : %s. Skipping instance baking"), *UEnum::GetValueAsString(Result.UpdateResult));
 		BakeTempInstance = nullptr;
 		return;
 	}
 	
-	const UCustomizableObject* CO = BakeTempInstance->GetCustomizableObject();
-
-	if (!CO)
-	{
-		UE_LOG(LogMutable, Error, TEXT("The Customizable Object instance provided for the baking does not have a Customizable Object."));
-		return;
-	}
-	
 	// Let the user set some configurations at the editor level
-	const FText DefaultFileName = FText::Format(LOCTEXT("DefaultFileNameForBakeInstance", "{0}"), FText::AsCultureInvariant(CO->GetName()));
-	
-	TSharedRef<SMutableSelectFolderDlg> FolderDlg =
-		SNew(SMutableSelectFolderDlg)
-		.DefaultAssetPath(FText())
-		.DefaultFileName(DefaultFileName);
-	
-	if (FolderDlg->ShowModal() != EAppReturnType::Cancel)
+	if (ensure(BakeTempInstance))
 	{
-		FBakingConfiguration Configuration;
-		Configuration.OutputFilesBaseName = FolderDlg->GetFileName();
-		Configuration.OutputPath = FolderDlg->GetAssetPath();
-		Configuration.bExportAllResourcesOnBake = FolderDlg->GetExportAllResources();
-		Configuration.bGenerateConstantMaterialInstancesOnBake = FolderDlg->GetGenerateConstantMaterialInstances();
-
-		// TODO: UE-266716 Add a way to setup the prefixes from the editor dialog
-		
-		TMap<UPackage*, EPackageSaveResolutionType> SavedPackages;
-		BakeCustomizableObjectInstance(
-			*BakeTempInstance,
-			Configuration,
-			false,
-			SavedPackages);
-	}
+		const UCustomizableObject* CO = BakeTempInstance->GetCustomizableObject();
+		check(CO)
+		const FText DefaultFileName = FText::Format(LOCTEXT("DefaultFileNameForBakeInstance", "{0}"), CO ? FText::AsCultureInvariant(CO->GetName()) : FText::GetEmpty());
 	
-	BakeTempInstance = nullptr;
+		TSharedRef<SMutableSelectFolderDlg> FolderDlg =
+			SNew(SMutableSelectFolderDlg)
+			.DefaultAssetPath(FText())
+			.DefaultFileName(DefaultFileName);
+	
+		if (FolderDlg->ShowModal() != EAppReturnType::Cancel)
+		{
+			FBakingConfiguration Configuration;
+			Configuration.OutputFilesBaseName = FolderDlg->GetFileName();
+			Configuration.OutputPath = FolderDlg->GetAssetPath();
+			Configuration.bExportAllResourcesOnBake = FolderDlg->GetExportAllResources();
+			Configuration.bGenerateConstantMaterialInstancesOnBake = FolderDlg->GetGenerateConstantMaterialInstances();
+
+			// TODO: UE-266716 Add a way to setup the prefixes from the editor dialog
+		
+			TMap<UPackage*, EPackageSaveResolutionType> SavedPackages;
+			BakeCustomizableObjectInstance(
+				*BakeTempInstance,
+				Configuration,
+				false,
+				SavedPackages);
+		}
+	
+		BakeTempInstance = nullptr;
+	}
+
 }
 
 

@@ -17,6 +17,7 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 
 #include "MuCO/CustomizableObject.h"
+#include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCO/CustomizableObjectInstanceAssetUserData.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCO/CustomizableObjectMipDataProvider.h"
@@ -295,23 +296,40 @@ void OnInstanceUpdateFinish(const FUpdateContext& Result)
 }
 
 
-void ScheduleInstanceUpdateForBaking(UCustomizableObjectInstance& InInstance, FInstanceUpdateNativeDelegate& InInstanceUpdateDelegate)
+void ScheduleCOCompilationForBaking(UCustomizableObjectInstance& InTargetInstance, const FCompileNativeDelegate& InCustomizableObjectCompilationDelegate)
 {
 	// This prevents the queue of updates to have more than one instance for baking.
 	if (bIsBakeOperationAlreadyScheduled)
 	{
-		UE_LOG(LogMutable, Error, TEXT("The COInstance update for baking could not be scheduled. Another instance is being updated for baking."));
-		InInstanceUpdateDelegate.Broadcast({EUpdateResult::Error});
+		UE_LOG(LogMutable, Error, TEXT("The CO compilation for baking could not be scheduled. Another instance is being processed at this time."));
+		InCustomizableObjectCompilationDelegate.ExecuteIfBound({true,false,false,false, false});
 		return;
 	}
 
-	// TODO UE-262123: Compile Instance with correct settings instead
-	if (!InInstance.GetCustomizableObject() || !InInstance.GetCustomizableObject()->IsCompiled())
+	TObjectPtr<UCustomizableObject> CustomizableObject = InTargetInstance.GetCustomizableObject();
+	if (!CustomizableObject)
 	{
-		UE_LOG(LogMutable, Error, TEXT("The COInstance update for baking could not be scheduled. Instance not compiled."));
-		InInstanceUpdateDelegate.Broadcast({ EUpdateResult::Error });
+		UE_LOG(LogMutable, Error, TEXT("The CO compilation for baking could not be scheduled. The provided instance does not have a CO set."));
+		InCustomizableObjectCompilationDelegate.ExecuteIfBound({true,false,false,false, false});
 		return;
 	}
+	
+	// Tell the baking system that an instance for baking will be processed
+	bIsBakeOperationAlreadyScheduled = true;
+
+	FCompileParams CompileParams;
+	CompileParams.bAsync = true;
+	CompileParams.CallbackNative = InCustomizableObjectCompilationDelegate;
+	CompileParams.CompileOnlySelectedInstance = &InTargetInstance;
+	
+	CustomizableObject->Compile(CompileParams);
+}
+
+
+void ScheduleInstanceUpdateForBaking(UCustomizableObjectInstance& InInstance, FInstanceUpdateNativeDelegate& InInstanceUpdateDelegate)
+{
+	check(InInstance.GetCustomizableObject() && InInstance.GetCustomizableObject()->IsCompiled());
+	ensure(bIsBakeOperationAlreadyScheduled);	
 
 	InInstanceUpdateDelegate.AddStatic(&OnInstanceUpdateFinish);
 	
@@ -329,8 +347,6 @@ void ScheduleInstanceUpdateForBaking(UCustomizableObjectInstance& InInstance, FI
 	UCustomizableObjectSystemPrivate* SystemPrivate = UCustomizableObjectSystem::GetInstance()->GetPrivate();
 	SystemPrivate->EnqueueUpdateSkeletalMesh(Context);
 	
-	// Tell the baking system that an instance for baking will be processed
-	bIsBakeOperationAlreadyScheduled = true;
 
 	FCustomizableObjectEditorLogger::CreateLog(
 	LOCTEXT("CustomizableObjectInstanceBakingUtils_UpdateScheduled", "The COInstance Update operation for baking has been scheduled. Please hold."))

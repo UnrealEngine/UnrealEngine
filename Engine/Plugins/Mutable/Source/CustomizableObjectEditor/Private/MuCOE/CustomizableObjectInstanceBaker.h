@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectInstance.h"
 
 #include "CustomizableObjectInstanceBaker.generated.h"
@@ -19,6 +20,7 @@ DECLARE_DELEGATE(FOnBakerFinishedWork);
  * Utility class designed to allow tbe baking of the resources of a target Mutable Customizable Object instance onto disk.
  *
  * The actual baking operation does require some work done before the baking itself.
+ *		- Compilation of the instance's Customizable Object : The mutable CO should be compiled to allow for the update of the instance.
  *		- Updating of the instance (async) : The mutable COInstance gets updated prior to the bake to make sure the instance resources to bake are the latest
  *		- Baking of the instance resources (sync) : The resources of the instance get baked onto disk.
  *
@@ -46,6 +48,12 @@ public:
 private:
 	
 	/**
+	 * Callback executed once the compilation of the CO has finished.
+	 * @param InCompileCallbackParams The compilation parameters that the compilation callback invocation provides to the caller.
+	 */
+	UE_API void OnCompilationEnd(const FCompileCallbackParams& InCompileCallbackParams);
+	
+	/**
 	 * Takes care of updating and generating the instance resources so we can later bake them.
 	 */
 	UE_API void UpdateInstance();
@@ -54,7 +62,7 @@ private:
 	 * Callback executed when the instance finishes its update. It does not matter if it is successful or not
 	 * @param Result The result returned by the instance updating operation once the operation is completed.
 	 */
-	UE_API void OnInstanceUpdate(const FUpdateContext& Result) const;
+	UE_API void OnInstanceUpdated(const FUpdateContext& Result) const;
 
 	/**
 	 * Actual baking method. It will take care of baking the already updated instance and saving it's resources to disk. It will also log the paths

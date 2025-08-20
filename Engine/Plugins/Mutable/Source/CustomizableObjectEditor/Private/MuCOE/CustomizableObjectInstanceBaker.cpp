@@ -12,13 +12,20 @@
 
 void UCustomizableObjectInstanceBaker::BakeInstance(UCustomizableObjectInstance* InTargetInstance, const FBakingConfiguration& InBakingConfig, const TSharedPtr<const FOnBakerFinishedWork> InOnBakerFinishedWork)
 {
-	// Cache the configuration and the callback used to report the baking results
-	Configuration = InBakingConfig;
-
-	// Cache a delegate that we will later invoke once the baking operation has finished all the work (so we can delete this object safelly)
+	// Cache a delegate that we will later invoke once the baking operation has finished all the work (so we can safely delete this object )
 	if (InOnBakerFinishedWork)
 	{
 		OnWorkFinished = InOnBakerFinishedWork;
+	}
+	
+	// Cache the configuration and the callback used to report the baking results
+	Configuration = InBakingConfig;
+
+	if (Configuration.OutputPath.IsEmpty())
+	{
+		UE_LOG(LogMutable,Error,TEXT("No target save path has been provided."))
+		FinishBakingOperation(false, nullptr);
+		return;
 	}
 	
 	if (!InTargetInstance)
@@ -27,19 +34,40 @@ void UCustomizableObjectInstanceBaker::BakeInstance(UCustomizableObjectInstance*
 		FinishBakingOperation(false, nullptr);
 		return;
 	}
-
-	// We clone the InTargetInstance to ensure that the baked it is not open in a COI editor.
-	InstanceToBake = InTargetInstance->Clone();
 	
-	if (Configuration.OutputPath.IsEmpty())
+	if (!InTargetInstance->GetCustomizableObject())
 	{
-		UE_LOG(LogMutable,Error,TEXT("No target save path has been provided."))
+		UE_LOG(LogMutable,Error,TEXT("The provided instance does not have a Customizable Object defined."))
 		FinishBakingOperation(false, nullptr);
 		return;
 	}
+	
+	// We clone the InTargetInstance to ensure that the baked it is not open in a COI editor.
+	InstanceToBake = InTargetInstance->Clone();
 
-	// If no name is provided then compose one (allow not having a name)
-	// Configuration.OutputFilesBaseName = !Configuration.OutputFilesBaseName.IsEmpty() ? Configuration.OutputFilesBaseName : InstanceToBake.GetName();	
+	if (ensure(InstanceToBake))
+	{
+		// Request the async compilation of the CO so we can later perform the update safely
+		FCompileNativeDelegate OnCompilationCallbackNative;
+		OnCompilationCallbackNative.BindUObject(this, &UCustomizableObjectInstanceBaker::OnCompilationEnd);
+		ScheduleCOCompilationForBaking(*InstanceToBake, OnCompilationCallbackNative );
+	}
+	else
+	{
+		FinishBakingOperation(false, nullptr);
+	}
+}
+
+
+void UCustomizableObjectInstanceBaker::OnCompilationEnd(const FCompileCallbackParams& InCompileCallbackParams)
+{
+	if (InCompileCallbackParams.bRequestFailed)
+	{
+		// Exit if the compilation failed
+		UE_LOG(LogMutable, Display, TEXT("The Customizable Object compilation for baking failed. Aborting instance baking operation."));
+		FinishBakingOperation(false, nullptr);
+		return;
+	}
 
 	// Schedule update of the instance for baking
 	UpdateInstance();
@@ -50,19 +78,26 @@ void UCustomizableObjectInstanceBaker::UpdateInstance()
 {
 	// Call the instance update async method
 	FInstanceUpdateNativeDelegate UpdateDelegate;
-	UpdateDelegate.AddUObject(this, &UCustomizableObjectInstanceBaker::OnInstanceUpdate);
+	UpdateDelegate.AddUObject(this, &UCustomizableObjectInstanceBaker::OnInstanceUpdated);
 	
 	// Once the update finishes successfully the baking operation will engage
-	ScheduleInstanceUpdateForBaking(*InstanceToBake, UpdateDelegate);
+	if (ensure(InstanceToBake))
+	{
+		ScheduleInstanceUpdateForBaking(*InstanceToBake, UpdateDelegate);
+	}
+	else
+	{
+		FinishBakingOperation(false, nullptr);
+	}
 }
 
 
-void UCustomizableObjectInstanceBaker::OnInstanceUpdate(const FUpdateContext& Result) const
+void UCustomizableObjectInstanceBaker::OnInstanceUpdated(const FUpdateContext& Result) const
 {
 	const EUpdateResult InstanceUpdateResult = Result.UpdateResult;
 	UE_LOG(LogMutable, Display, TEXT("Instance finished update with state : %s."), *UEnum::GetValueAsString(InstanceUpdateResult));
 	
-	if (InstanceToBake->GetPrivate()->SkeletalMeshStatus == ESkeletalMeshStatus::Success)
+	if (ensure(InstanceToBake) && InstanceToBake->GetPrivate()->SkeletalMeshStatus == ESkeletalMeshStatus::Success)
 	{
 		Bake();
 	}
@@ -83,11 +118,19 @@ void UCustomizableObjectInstanceBaker::Bake() const
 	
 	// Array with all the packages that did get saved. Packages that failed the saving procedure will not appear in this array.
 	TMap<UPackage*, EPackageSaveResolutionType> SavedPackages;
-
-	// Ensures no interaction from the user will be required (alongside GIsRunningUnattendedScript)
-	constexpr bool bIsUnhandledExecution = true;
 	
-	const bool bBakeWasSuccessful = BakeCustomizableObjectInstance(*InstanceToBake, Configuration, bIsUnhandledExecution, SavedPackages);
+	bool bBakeWasSuccessful = false;
+	if (ensure(InstanceToBake))
+	{
+		// Ensures no interaction from the user will be required (alongside GIsRunningUnattendedScript)
+		constexpr bool bIsUnhandledExecution = true;		// TODO: UE-314349
+		bBakeWasSuccessful = BakeCustomizableObjectInstance(*InstanceToBake, Configuration, bIsUnhandledExecution, SavedPackages);
+	}
+	else
+	{
+		FinishBakingOperation(false, nullptr);
+		return;
+	}
 	
 	// Generate the array of structs to output based on the packages reported as saved
 	TArray<FBakedResourceData> SavedPackagesData;

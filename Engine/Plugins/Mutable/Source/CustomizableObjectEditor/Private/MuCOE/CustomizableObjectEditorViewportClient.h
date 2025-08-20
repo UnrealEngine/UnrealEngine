@@ -3,6 +3,7 @@
 #pragma once
 
 #include "EditorViewportClient.h"
+#include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectInstance.h"
 #include "MuCO/CustomizableObjectParameterTypeDefinitions.h"
 
@@ -129,16 +130,20 @@ public:
 	void DrawUVs(FViewport* InViewport, FCanvas* InCanvas, int32 InTextYPos);
 
 	/**
-	 * Bake the instance currently present in the editor. Internally will schedule the update of the instance before baking it's resources
-	 * Note : It updates the UCustomizableObjectSystem so it is in the desired config for baking
+	 * Bake the instance currently present in the editor. Internally will schedule the compilation and later the update of the instance before baking
+	 * its resources.
 	 */
 	void BakeInstance();
 	
 private:
+	/**
+	 * Callback executed after the Customizable Object instance for baking had it's customizable object compiled
+	 * @param CompileCallbackParams Data returned on compilation that includes the end state of the compilation
+	 */
+	void OnCOForBakingCompilationEnd(const FCompileCallbackParams& CompileCallbackParams);
 	
 	/**
 	 * Callback executed after the instance in the editor gets updated for baking its contents.
-	 * Note : It updates the UCustomizableObjectSystem so it resets it to the state it had prior to the invocation of BakeEditorInstance
 	 */
 	void OnInstanceForBakingUpdate(const FUpdateContext& Result);
 	
