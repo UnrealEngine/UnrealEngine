@@ -16,9 +16,9 @@
 #include "VerseVM/VBPVMDynamicProperty.h"
 #include "VerseVM/VBPVMRuntimeType.h"
 #include "VerseVM/VVMNativeConverter.h"
+#include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMValueObject.h"
 #include "VerseVM/VVMVerseEnum.h"
-#include "VerseVM/VVMVerseException.h"
 #include "VerseVM/VVMVerseStruct.h"
 
 namespace Verse

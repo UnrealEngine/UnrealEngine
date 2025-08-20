@@ -59,6 +59,7 @@
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMProfilingLibrary.h"
 #include "VerseVM/VVMRational.h"
+#include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMSamplingProfiler.h"
 #include "VerseVM/VVMSuspension.h"
 #include "VerseVM/VVMTask.h"
@@ -68,7 +69,6 @@
 #include "VerseVM/VVMValuePrinting.h"
 #include "VerseVM/VVMVar.h"
 #include "VerseVM/VVMVerse.h"
-#include "VerseVM/VVMVerseException.h"
 
 #include <cstdio>
 

@@ -27,4 +27,6 @@ TAutoConsoleVariable<bool> CVarEditInlineSubobjectProperties(TEXT("verse.EditInl
 
 TAutoConsoleVariable<bool> CVarForceCompileFramework(TEXT("verse.ForceCompileFramework"), WITH_VERSE_VM, TEXT("When true, compile framework packages from source instead of loading cooked packages."), ECVF_Default);
 
+TAutoConsoleVariable<bool> CVarBreakOnVerseRuntimeError(TEXT("verse.Diagnostics.BreakOnVerseRuntimeError"), false, TEXT("If set to `true`, will break into the debugger on encountering a Verse runtime error."));
+
 } // namespace Verse

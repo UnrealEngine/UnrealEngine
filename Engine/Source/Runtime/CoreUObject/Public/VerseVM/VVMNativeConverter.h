@@ -34,10 +34,10 @@
 #include "VerseVM/VVMNativeType.h"
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMOption.h"
+#include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMUnreachable.h"
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMVerseClass.h"
-#include "VerseVM/VVMVerseException.h"
 
 enum class EVerseFalse : uint8;
 enum class EVerseTrue : uint8;

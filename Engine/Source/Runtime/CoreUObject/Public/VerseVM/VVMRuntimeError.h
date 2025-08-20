@@ -7,6 +7,8 @@
 
 #define UE_API COREUOBJECT_API
 
+UE_API DECLARE_LOG_CATEGORY_EXTERN(LogVerseRuntimeError, Log, All);
+
 namespace Verse
 {
 // NOTE: (yiliang.siew) Right now, these are all errors, but in the future there could be warnings potentially.
@@ -54,18 +56,60 @@ struct SRuntimeDiagnosticInfo
 	ERuntimeDiagnosticSeverity Severity;
 };
 
-COREUOBJECT_API const SRuntimeDiagnosticInfo& GetRuntimeDiagnosticInfo(const ERuntimeDiagnostic Diagnostic);
+UE_API const SRuntimeDiagnosticInfo& GetRuntimeDiagnosticInfo(const ERuntimeDiagnostic Diagnostic);
 
-COREUOBJECT_API FString AsFormattedString(const ERuntimeDiagnostic& Diagnostic, const FText& MessageText);
+UE_API FString AsFormattedString(const ERuntimeDiagnostic& Diagnostic, const FText& MessageText);
 
+UE_API void RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText);
 } // namespace Verse
 
+DECLARE_MULTICAST_DELEGATE_TwoParams(FVerseUnwindRuntimeErrorHandler, const Verse::ERuntimeDiagnostic, const FText&);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FVerseRuntimeErrorReportHandler, const Verse::ERuntimeDiagnostic, const FText&);
 
-class FVerseExceptionReporter
+class FVerseRuntimeErrorDelegates
 {
 public:
+#if !WITH_VERSE_VM
+	static UE_API FVerseUnwindRuntimeErrorHandler OnUnwindRuntimeError;
+#endif
+
 	static UE_API FVerseRuntimeErrorReportHandler OnVerseRuntimeError;
 };
+
+// Mechanism for raising a Verse runtime error.
+#define RAISE_VERSE_RUNTIME_ERROR_CODE(Diagnostic)                                                    \
+	do                                                                                                \
+	{                                                                                                 \
+		const ::Verse::SRuntimeDiagnosticInfo& DiagnosticInfo = GetRuntimeDiagnosticInfo(Diagnostic); \
+		::Verse::RaiseVerseRuntimeError(Diagnostic, FText::FromString(DiagnosticInfo.Description));   \
+	}                                                                                                 \
+	while (0)
+
+#define RAISE_VERSE_RUNTIME_ERROR(Diagnostic, Message)              \
+	do                                                              \
+	{                                                               \
+		const FText MessageAsText(FText::FromString(Message));      \
+		::Verse::RaiseVerseRuntimeError(Diagnostic, MessageAsText); \
+	}                                                               \
+	while (0)
+
+#define RAISE_VERSE_RUNTIME_ERROR_FORMAT(Diagnostic, FormatString, ...)                             \
+	do                                                                                              \
+	{                                                                                               \
+		const FText MessageAsText(FText::FromString(FString::Printf(FormatString, ##__VA_ARGS__))); \
+		::Verse::RaiseVerseRuntimeError(Diagnostic, MessageAsText);                                 \
+	}                                                                                               \
+	while (0)
+
+#define RETURN_RAISE_VERSE_RUNTIME_ERROR_UNLESS(Cond, ErrCode, ErrStr, ...)                                \
+	do                                                                                                     \
+	{                                                                                                      \
+		if (!(Cond))                                                                                       \
+		{                                                                                                  \
+			RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrCode, ErrStr, ##__VA_ARGS__); \
+			return;                                                                                        \
+		}                                                                                                  \
+	}                                                                                                      \
+	while (false)
 
 #undef UE_API
