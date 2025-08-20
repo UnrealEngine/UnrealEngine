@@ -980,6 +980,7 @@ class Localize : BuildCommand
 					}
 					LocalizationConfigFileGenerator Generator = LocalizationConfigFileGenerator.GetGeneratorForFileFormat(LocalizationConfigFileFormat.Latest);
 					LocalizationConfigFileGeneratorParams GeneratorParams = new();
+					GeneratorParams.LoadingPolicy = Target.LoadingPolicy;
 					GeneratorParams.LocalizationTargetName = Target.Name;
 					GeneratorParams.LocalizationTargetRootDirectory = Info.Directory.MakeRelativeTo(PluginsRootDirectoryReference);
 					List<LocalizationConfigFile> PluginLocalizationConfigFiles;

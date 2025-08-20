@@ -60,6 +60,29 @@ namespace EpicGames.Localization
 			configSection.AddValue("SkipGatherCache", gatherTextParams.bSkipGatherCache);
 		}
 
+		public void AddGatherTextFromMetadataSection(GatherTextFromMetaDataParams gatherTextParams)
+		{
+			LocalizationConfigFileSection configSection = _configFile.FindOrAddSection($"GatherTextStep{_gatherTextStepCount}");
+			++_gatherTextStepCount;
+
+			configSection.AddValue("CommandletClass", gatherTextParams.CommandletClass);
+
+			configSection.AddValues("ModulesToPreload", gatherTextParams.ModulesToPreload.ToArray());
+			configSection.AddValues("IncludePathFilters", gatherTextParams.IncludePathFilters.ToArray());
+			configSection.AddValues("ExcludePathFilters", gatherTextParams.ExcludePathFilters.ToArray());
+
+			configSection.AddValues("FieldTypesToInclude", gatherTextParams.FieldTypesToInclude.ToArray());
+			configSection.AddValues("FieldOwnerTypesToInclude", gatherTextParams.FieldOwnerTypesToInclude.ToArray());
+			
+			configSection.AddValues("InputKeys", gatherTextParams.InputKeys.ToArray());
+			configSection.AddValues("OutputKeys", gatherTextParams.OutputKeys.ToArray());
+
+			configSection.AddValues("InputNamespaceses", gatherTextParams.InputNamespaceses.ToArray());
+			configSection.AddValues("OutputNamespaces", gatherTextParams.OutputNamespaces.ToArray());
+
+			configSection.AddValue("ShouldGatherFromEditorOnlyData", gatherTextParams.bShouldGatherFromEditorOnlyData);
+		}
+
 		public void AddGenerateGatherManifestSection(GenerateGatherManifestParams generateGatherManifestParams)
 		{
 			LocalizationConfigFileSection configSection = _configFile.FindOrAddSection($"GatherTextStep{_gatherTextStepCount}");

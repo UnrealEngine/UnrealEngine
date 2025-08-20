@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Microsoft.Extensions.Logging;
+using UnrealBuildTool;
 
 using static AutomationTool.CommandUtils;
 
@@ -10,6 +11,7 @@ namespace EpicGames.Localization
 {
 	public class LocalizationConfigFileGeneratorParams
 	{
+		public LocalizationTargetDescriptorLoadingPolicy LoadingPolicy { get; set; } = LocalizationTargetDescriptorLoadingPolicy.Never;
 		public string LocalizationTargetName { get; set; } = "";
 		public string LocalizationTargetRootDirectory { get; set; } = "";
 	}
@@ -82,11 +84,20 @@ namespace EpicGames.Localization
 			LocalizationConfigFileBuilder builder = new LocalizationConfigFileBuilder(generatorParam.LocalizationTargetName + ModularLocalizationConfigFileSuffixes.GatherSuffix + LocalizationFileExtensions.ModularLocalizationConfigFileExtension);
 			builder.AddCommonSettingsSection(commonSettings);
 
-			GatherTextFromSourceParams gatherTextFromSourceParams = GatherTextFromSourceParams.CreateDefault(generatorParam.LocalizationTargetName, generatorParam.LocalizationTargetRootDirectory); 
-			builder.AddGatherTextFromSourceSection(gatherTextFromSourceParams);
+			if (generatorParam.LoadingPolicy != LocalizationTargetDescriptorLoadingPolicy.ToolTips &&
+				generatorParam.LoadingPolicy != LocalizationTargetDescriptorLoadingPolicy.PropertyNames)
+			{
+				GatherTextFromSourceParams gatherTextFromSourceParams = GatherTextFromSourceParams.CreateDefault(generatorParam.LocalizationTargetName, generatorParam.LocalizationTargetRootDirectory);
+				builder.AddGatherTextFromSourceSection(gatherTextFromSourceParams);
 
-			GatherTextFromAssetsParams gatherTextFromAssetsParams = GatherTextFromAssetsParams.CreateDefault(generatorParam.LocalizationTargetName, generatorParam.LocalizationTargetRootDirectory);
-			builder.AddGatherTextFromAssetsSection(gatherTextFromAssetsParams);
+				GatherTextFromAssetsParams gatherTextFromAssetsParams = GatherTextFromAssetsParams.CreateDefault(generatorParam.LocalizationTargetName, generatorParam.LocalizationTargetRootDirectory);
+				builder.AddGatherTextFromAssetsSection(gatherTextFromAssetsParams);
+			}
+			else
+			{
+				GatherTextFromMetaDataParams gatherTextFromMetadata = GatherTextFromMetaDataParams.CreateDefault(generatorParam.LocalizationTargetRootDirectory, generatorParam.LoadingPolicy);
+				builder.AddGatherTextFromMetadataSection(gatherTextFromMetadata);
+			}
 
 			GenerateGatherManifestParams generateGatherManifestParams = GenerateGatherManifestParams.CreateDefault(generatorParam.LocalizationTargetName, generatorParam.LocalizationTargetRootDirectory);
 			builder.AddGenerateGatherManifestSection(generateGatherManifestParams);
