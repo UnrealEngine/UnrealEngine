@@ -5,10 +5,8 @@
 #include "Templates/SharedPointer.h"
 
 #include "MetaHumanStereoCalibrator.h"
-#include "MetaHumanCalibrationPatternDetector.h"
-
-#include "Widgets/MetaHumanCalibrationGeneratorOptions.h"
-#include "Widgets/MetaHumanCalibrationGeneratorConfig.h"
+#include "MetaHumanCalibrationGeneratorOptions.h"
+#include "MetaHumanCalibrationGeneratorConfig.h"
 
 #include "CaptureData.h"
 
@@ -32,15 +30,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman | Calibration Generator")
 	bool Process(UFootageCaptureData* InCaptureData, const UMetaHumanCalibrationGeneratorOptions* InOptions);
 
-	FMetaHumanCalibrationPatternDetector* GetPatternDetector();
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman | Calibration Generator")
+	double GetLastRMSError() const;
 
 	bool Reset(const UMetaHumanCalibrationGeneratorConfig* InConfig, const UFootageCaptureData* InCaptureData);
 
 private:
 
-	TStrongObjectPtr<const UMetaHumanCalibrationGeneratorConfig> Config;
 	TSharedPtr<UE::Wrappers::FMetaHumanStereoCalibrator> StereoCalibrator;
-	TUniquePtr<FMetaHumanCalibrationPatternDetector> PatternDetector;
-
+	double LastRMSError = 0.0f;
+	bool bInitialized = false;
 	bool bCamerasConfigured = false;
 };

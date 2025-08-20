@@ -14,6 +14,11 @@ TValueOrError<void, FString> UMetaHumanCalibrationGeneratorOptions::CheckOptions
 	return MakeValue();
 }
 
+void UMetaHumanCalibrationGeneratorOptions::SetSelectedFrames(TArray<int32> InSelectedFrames)
+{
+	SelectedFrames = MoveTemp(InSelectedFrames);
+}
+
 bool UMetaHumanCalibrationGeneratorOptions::IsSelectedFramesEmpty() const
 {
 	return SelectedFrames.IsEmpty();

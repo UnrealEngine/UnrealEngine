@@ -5,12 +5,6 @@
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
 
-#include "Widgets/Images/SImage.h"
-#include "Widgets/SViewport.h"
-#include "Widgets/Layout/SScrollBox.h"
-#include "Widgets/Input/SButton.h"
-#include "SSimpleComboButton.h"
-#include "Widgets/Layout/SSpacer.h"
 #include "Async/Async.h"
 
 #include "ImageUtils.h"
@@ -18,8 +12,6 @@
 #include "ImageSequenceUtils.h"
 
 #include "Engine/Texture2D.h"
-#include "PropertyEditorModule.h"
-#include "ISequencerWidgetsModule.h"
 
 #include "JsonObjectConverter.h"
 #include "HAL/FileManager.h"
@@ -33,11 +25,34 @@
 #include "Interfaces/IMainFrameModule.h"
 
 #include "ParseTakeUtils.h"
+#include "Utils/MetaHumanCalibrationUtils.h"
+#include "ISettingsModule.h"
+#include "Settings/MetaHumanCalibrationGeneratorSettings.h"
+
+#include "Utils/MetaHumanCalibrationAutoFrameSelection.h"
+
+#include "Misc/MessageDialog.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCalibrationGeneratorWindow"
 
 namespace UE::MetaHuman::Private
 {
+
+TArray<FString> GetImageSequenceFiles(const UImgMediaSource* InImageSequence)
+{
+	FString ImageDirectoryPath;
+	TArray<FString> ImageNames;
+
+	FImageSequenceUtils::GetImageSequencePathAndFilesFromAsset(InImageSequence, ImageDirectoryPath, ImageNames);
+
+	TArray<FString> ImagePaths;
+	for (FString ImageName : ImageNames)
+	{
+		ImagePaths.Add(FPaths::Combine(ImageDirectoryPath, ImageName));
+	}
+
+	return ImagePaths;
+}
 
 TSharedRef<FJsonObject> ConfigToJson(const UMetaHumanCalibrationGeneratorConfig* InConfig)
 {
@@ -51,6 +66,24 @@ UMetaHumanCalibrationGeneratorConfig* JsonToConfig(TSharedRef<FJsonObject> InJso
 {
 	UMetaHumanCalibrationGeneratorConfig* OutConfigData = NewObject<UMetaHumanCalibrationGeneratorConfig>(GetTransientPackage());
 	FJsonObjectConverter::JsonObjectToUStruct(InJsonObject, UMetaHumanCalibrationGeneratorConfig::StaticClass(), OutConfigData);
+
+	return OutConfigData;
+}
+
+FString ConfigToString(const UMetaHumanCalibrationGeneratorConfig* InConfig)
+{
+	FString JsonObject;
+
+	FJsonObjectConverter::UStructToJsonObjectString(UMetaHumanCalibrationGeneratorConfig::StaticClass(), InConfig, JsonObject, 0, 0, 0, nullptr, false);
+
+	return JsonObject;
+}
+
+UMetaHumanCalibrationGeneratorConfig* StringToConfig(const FString& InConfig)
+{
+	UMetaHumanCalibrationGeneratorConfig* OutConfigData = NewObject<UMetaHumanCalibrationGeneratorConfig>(GetTransientPackage());
+
+	FJsonObjectConverter::JsonObjectStringToUStruct(InConfig, OutConfigData);
 
 	return OutConfigData;
 }
@@ -89,25 +122,48 @@ UMetaHumanCalibrationGeneratorConfig* OpenConfig(const FString& InPath)
 	return nullptr;
 }
 
-static const FName CalibrationMainMenuName("MetaHuman.Calibration.MainMenu");
 static const FName ImageViewerTabName("ImageViewerTab");
+static const FName OptionsTabName("OptionsTab");
+static const FName ConfigTabName("ConfigTab");
 
 }
 
+const FName SMetaHumanCalibrationGeneratorWindow::CalibrationMainMenuName("MetaHuman.Calibration.Toolbar");
+
 SMetaHumanCalibrationGeneratorWindow::SMetaHumanCalibrationGeneratorWindow()
-	: DetailsView(nullptr)
-	, CaptureData(nullptr)
+	: CaptureData(nullptr)
 	, ToolkitUICommandList(MakeShared<FUICommandList>())
 {
 }
 
 void SMetaHumanCalibrationGeneratorWindow::Construct(const FArguments& InArgs, const TSharedPtr<SWindow>& OwningWindow, const TSharedRef<class SDockTab>& OwningTab)
 {
-	Style = InArgs._Style;
+	CaptureData = TStrongObjectPtr<UFootageCaptureData>(InArgs._CaptureData);
 
-	Options.Reset(NewObject<UMetaHumanCalibrationGeneratorOptions>());
+	Engine.Reset(NewObject<UMetaHumanCalibrationGenerator>());
+	State = MakeShared<FMetaHumanCalibrationGeneratorState>();
+
+	FString LastConfig = GetDefault<UMetaHumanCalibrationGeneratorSettings>()->LastConfigUsed;
+	if (LastConfig.IsEmpty())
+	{
+		State->Config.Reset(NewObject<UMetaHumanCalibrationGeneratorConfig>());
+	}
+	else
+	{
+		State->Config.Reset(UE::MetaHuman::Private::StringToConfig(LastConfig));
+	}
+
+	State->Options.Reset(NewObject<UMetaHumanCalibrationGeneratorOptions>());
+
+	Engine->Init(State->Config.Get());
 
 	TabManager = FGlobalTabmanager::Get()->NewTabManager(OwningTab);
+
+	const TSharedRef<FWorkspaceItem> TargetSetsWorkspaceMenuCategory = 
+		TabManager->AddLocalWorkspaceMenuCategory(LOCTEXT("CalibrationGeneratorWorkspaceMenuCategory", "Calibration Generator"));
+	RegisterImageViewerTabSpawner(TabManager.ToSharedRef(), TargetSetsWorkspaceMenuCategory);
+	RegisterOptionsTabSpawner(TabManager.ToSharedRef(), TargetSetsWorkspaceMenuCategory);
+	RegisterConfigTabSpawner(TabManager.ToSharedRef(), TargetSetsWorkspaceMenuCategory);
 
 	const auto& PersistLayout = [](const TSharedRef<FTabManager::FLayout>& LayoutToSave)
 		{
@@ -115,10 +171,6 @@ void SMetaHumanCalibrationGeneratorWindow::Construct(const FArguments& InArgs, c
 		};
 
 	TabManager->SetOnPersistLayout(FTabManager::FOnPersistLayout::CreateLambda(PersistLayout));
-
-	const TSharedRef<FWorkspaceItem> TargetSetsWorkspaceMenuCategory = 
-		TabManager->AddLocalWorkspaceMenuCategory(LOCTEXT("CalibrationGeneratorWorkspaceMenuCategory", "Calibration Generator"));
-	RegisterImageViewerTabSpawner(TabManager.ToSharedRef(), TargetSetsWorkspaceMenuCategory);
 
 	TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("CalibrationGenerator")
 		->AddArea
@@ -128,99 +180,87 @@ void SMetaHumanCalibrationGeneratorWindow::Construct(const FArguments& InArgs, c
 			->Split
 			(
 				FTabManager::NewStack()
-				->SetSizeCoefficient(0.2f)
 				->SetHideTabWell(false)
+				->SetSizeCoefficient(0.75)
 				->AddTab(UE::MetaHuman::Private::ImageViewerTabName, ETabState::OpenedTab)
 			)
+			->Split
+			(
+				FTabManager::NewSplitter()
+				->SetSizeCoefficient(0.25)
+				->SetOrientation(Orient_Horizontal)
+				->Split
+				(
+					FTabManager::NewStack()
+					->SetSizeCoefficient(0.5)
+					->SetHideTabWell(false)
+					->AddTab(UE::MetaHuman::Private::ConfigTabName, ETabState::OpenedTab)
+				)
+				->Split
+				(
+					FTabManager::NewStack()
+					->SetSizeCoefficient(0.5)
+					->SetHideTabWell(false)
+					->AddTab(UE::MetaHuman::Private::OptionsTabName, ETabState::OpenedTab)
+				)
+			)	
 		);
-
-	CalibrationGenerator.Reset(NewObject<UMetaHumanCalibrationGenerator>());
 
 	FMetaHumanCalibrationWindowCommands::Register();
 
 	RegisterCommandHandlers();
 
-	FDetailsViewArgs DetailsViewArgs;
-	DetailsViewArgs.bLockable = false;
-	DetailsViewArgs.bUpdatesFromSelection = false;
-	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::ENameAreaSettings::HideNameArea;
-	DetailsViewArgs.bAllowMultipleTopLevelObjects = true;
-	DetailsViewArgs.bShowPropertyMatrixButton = false;
+	UToolMenus* ToolMenus = UToolMenus::Get();
+	UToolMenu* ToolbarMenu = ToolMenus->FindMenu(CalibrationMainMenuName);
+	if (!ToolbarMenu)
+	{
+		// Automatically deleted when UE shuts down
+		ToolbarMenu = ToolMenus->RegisterMenu(CalibrationMainMenuName,
+											  NAME_None,
+											  EMultiBoxType::SlimHorizontalToolBar);
 
-	ISequencerWidgetsModule& SequencerWidgets =
-		FModuleManager::Get().LoadModuleChecked<ISequencerWidgetsModule>("SequencerWidgets");
+	}
+	check(ToolbarMenu);
 
-	FPropertyEditorModule& PropertyEditorModule = 
-		FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-	DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+	ToolbarMenu->bToolBarForceSmallIcons = false;
+	ToolbarMenu->bToolBarIsFocusable = false;
+
+	RegisterToolbar(ToolbarMenu);
+	Toolbar = GenerateToolbarWidget(ToolbarMenu);
 
 	ChildSlot
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(0.0, 0.0, 0.0, 4.0)
+			[
+				Toolbar.ToSharedRef()
+			]
+			+ SVerticalBox::Slot()
+			.FillHeight(1.0f)
 			[
 				TabManager->RestoreFrom(Layout, OwningWindow).ToSharedRef()
 			]
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SScrollBox)
-				+SScrollBox::Slot()
-				[
-					DetailsView->AsShared()
-				]
-			]
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SBorder)
-				.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Right)
-				[
-					SNew(SHorizontalBox)
-					+SHorizontalBox::Slot()
-					.Padding(2.0f)
-					.AutoWidth()
-					[
-						SNew(SButton)
-						.ContentPadding(FCoreStyle::Get().GetMargin("StandardDialog.ContentPadding"))
-						.Text(LOCTEXT("ProcessButton", "Process"))
-						.HAlign(HAlign_Center)
-						.OnClicked_Lambda([this, InArgs]()
-						{
-							Execute();
-							return FReply::Handled(); 
-						})
-					]
-				]
-			]
 		];
 
-	SetConfig(NewObject<UMetaHumanCalibrationGeneratorConfig>());
-
-	DetailsView->OnFinishedChangingProperties().AddSP(this, &SMetaHumanCalibrationGeneratorWindow::OnDetailsPropertyChanged);
-
-	RegisterMainMenu();
+	ResetState();
 }
 
-void SMetaHumanCalibrationGeneratorWindow::SetCaptureData(UFootageCaptureData* InFootageCaptureData)
+void SMetaHumanCalibrationGeneratorWindow::ResetState()
 {
-	CaptureData = TStrongObjectPtr<UFootageCaptureData>(InFootageCaptureData);
-	ImageViewer->SetCaptureData(InFootageCaptureData);
+	Engine->ConfigureCameras(CaptureData.Get());
 
-	CalibrationGenerator->ConfigureCameras(CaptureData.Get());
+	State->Options->PackagePath.Path = GetDefaultPackagePath();
 
-	Options->PackagePath.Path = GetDefaultPackagePath();
-
-	DetailsView->ForceRefresh();
+	OptionsTab->Refresh();
 }
 
 void SMetaHumanCalibrationGeneratorWindow::OnClose()
 {
-	FMetaHumanCalibrationWindowCommands::Unregister();
+	ImageViewer->OnClose();
 
-	UToolMenus::Get()->RemoveMenu(UE::MetaHuman::Private::CalibrationMainMenuName);
+	FMetaHumanCalibrationWindowCommands::Unregister();
 }
 
 FString SMetaHumanCalibrationGeneratorWindow::GetDefaultPackagePath()
@@ -231,90 +271,129 @@ FString SMetaHumanCalibrationGeneratorWindow::GetDefaultPackagePath()
 
 void SMetaHumanCalibrationGeneratorWindow::OnFrameSelectionChanged(int32 InFrame)
 {
-	DetailsView->ForceRefresh();
+	OptionsTab->Refresh();
 }
 
-void SMetaHumanCalibrationGeneratorWindow::RegisterMainMenu()
+void SMetaHumanCalibrationGeneratorWindow::RegisterToolbar(UToolMenu* InToolbarMenu)
 {
-	UToolMenus* ToolMenus = UToolMenus::Get();
+	FMetaHumanCalibrationWindowCommands& Commands = FMetaHumanCalibrationWindowCommands::Get();
 
-	if (ToolMenus->IsMenuRegistered(UE::MetaHuman::Private::CalibrationMainMenuName))
+	FToolMenuSection& ConfigSection = InToolbarMenu->AddSection(TEXT("Config"));
 	{
-		return;
+		ConfigSection.AddEntry(FToolMenuEntry::InitComboButton(
+			"Config",
+			FUIAction(),
+			FNewToolMenuDelegate::CreateLambda([this](UToolMenu* InNewToolMenu)
+			{
+				FMetaHumanCalibrationWindowCommands& Commands = FMetaHumanCalibrationWindowCommands::Get();
+				FToolMenuSection& ConfigSection = InNewToolMenu->AddSection(TEXT("Config"));
+
+				ConfigSection.AddEntry(FToolMenuEntry::InitMenuEntry(
+					Commands.OpenConfig,
+					Commands.OpenConfig->GetLabel(),
+					Commands.OpenConfig->GetDescription(),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "MainFrame.OpenCurrentProjectDirectory")
+				));
+
+				ConfigSection.AddEntry(FToolMenuEntry::InitMenuEntry(
+					Commands.SaveConfig,
+					Commands.SaveConfig->GetLabel(),
+					Commands.SaveConfig->GetDescription(),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "MainFrame.AutoSaveImage")
+				));
+			}),
+			LOCTEXT("CalibrationGenerator_ConfigLabel", "Config"),
+			LOCTEXT("CalibrationGenerator_ConfigTooltip", "Opens config commands")
+		));
+
+		ConfigSection.AddSeparator(NAME_None);
 	}
 
-	UToolMenu* MenuBar = ToolMenus->RegisterMenu(UE::MetaHuman::Private::CalibrationMainMenuName, NAME_None, EMultiBoxType::MenuBar);
-	MenuBar->StyleName = FName("WindowMenuBar");
-
-	UToolMenu* FileMenu = MenuBar->AddSubMenu(
-		"MainMenu",
-		NAME_None,
-		TEXT("CalibrationFileMenuPoint"), // Prevents showing other submenus that would've been registered to File, which we don't care about.
-		LOCTEXT("FileMenu", "File"),
-		FText::GetEmpty()
-	);
-
-	FToolMenuSection& FileOpenSection = 
-		FileMenu->AddSection("FileOpen", LOCTEXT("FileOpenHeading", "Open"), FToolMenuInsert(NAME_None, EToolMenuInsertType::First));
-
+	FToolMenuSection& ProcessSection = InToolbarMenu->AddSection(TEXT("Process"));
 	{
-		FMetaHumanCalibrationWindowCommands& Commands = FMetaHumanCalibrationWindowCommands::Get();
-		FileOpenSection.AddMenuEntry(Commands.NewConfig);
-		FileOpenSection.AddMenuEntry(Commands.OpenConfig);
+		// TODO: Icon
+		ProcessSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+			Commands.RunAutoFrameSelection,
+			Commands.RunAutoFrameSelection->GetLabel(),
+			Commands.RunAutoFrameSelection->GetDescription()
+			//FSlateIcon(Style->GetStyleSetName(), "MetaHumanCalibrationGeneratorWindow.StartAutoFrameSelection")
+		));
+
+		ProcessSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+			Commands.RunCalibration,
+			Commands.RunCalibration->GetLabel(),
+			Commands.RunCalibration->GetDescription()
+			// FSlateIcon(Style->GetStyleSetName(), "MetaHumanCalibrationGeneratorWindow.StartProcess")
+		));
+
+		ProcessSection.AddSeparator(NAME_None);
 	}
 
-	FToolMenuSection& FileSaveSection =
-		FileMenu->AddSection("FileSave", LOCTEXT("FileSaveHeading", "Save"));
-
+	FToolMenuSection& SettingsSection = InToolbarMenu->AddSection(TEXT("Settings"));
 	{
-		FMetaHumanCalibrationWindowCommands& Commands = FMetaHumanCalibrationWindowCommands::Get();
-		FileSaveSection.AddMenuEntry(Commands.SaveConfig);
-	}
+		SettingsSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+			Commands.OpenSettings,
+			Commands.OpenSettings->GetLabel(),
+			Commands.OpenSettings->GetDescription(),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "ProjectSettings.TabIcon")
+		));
 
+		SettingsSection.Alignment = EToolMenuSectionAlign::Last;
+	}
+}
+
+TSharedPtr<SWidget> SMetaHumanCalibrationGeneratorWindow::GenerateToolbarWidget(UToolMenu* InToolbarMenu)
+{
 	FToolMenuContext MenuContext(ToolkitUICommandList);
-	MenuContext.AppendCommandList(ToolkitUICommandList);
-
 	UMetaHumanCalibrationMenuContext* ContextObject = NewObject<UMetaHumanCalibrationMenuContext>();
 	ContextObject->Widget = SharedThis(this);
 	MenuContext.AddObject(ContextObject);
-	
-	TabManager->SetAllowWindowMenuBar(true);
 
-	IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
-	MainFrameModule.MakeMainMenu(TabManager, UE::MetaHuman::Private::CalibrationMainMenuName, MenuContext);
+	UToolMenu* GeneratedMenu = UToolMenus::Get()->GenerateMenu(CalibrationMainMenuName, MenuContext);
+	
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0)
+		[
+			UToolMenus::Get()->GenerateWidget(GeneratedMenu)
+		];
 }
 
 void SMetaHumanCalibrationGeneratorWindow::RegisterCommandHandlers()
 {
 	FMetaHumanCalibrationWindowCommands& Commands = FMetaHumanCalibrationWindowCommands::Get();
 
-	ToolkitUICommandList->MapAction(Commands.NewConfig,
-									FExecuteAction::CreateSP(this, &SMetaHumanCalibrationGeneratorWindow::NewConfig), nullptr);
 	ToolkitUICommandList->MapAction(Commands.OpenConfig,
 									FExecuteAction::CreateSP(this, &SMetaHumanCalibrationGeneratorWindow::OpenConfig), nullptr);
 	ToolkitUICommandList->MapAction(Commands.SaveConfig,
 									FExecuteAction::CreateSP(this, &SMetaHumanCalibrationGeneratorWindow::SaveConfig), nullptr);
+
+	ToolkitUICommandList->MapAction(Commands.RunAutoFrameSelection,
+									FExecuteAction::CreateSP(this, &SMetaHumanCalibrationGeneratorWindow::RunAutomaticFrameSelection), nullptr);
+	ToolkitUICommandList->MapAction(Commands.RunCalibration,
+									FExecuteAction::CreateSP(this, &SMetaHumanCalibrationGeneratorWindow::RunCalibration), nullptr);
+
+	ToolkitUICommandList->MapAction(Commands.OpenSettings,
+									FExecuteAction::CreateSP(this, &SMetaHumanCalibrationGeneratorWindow::OpenSettings), nullptr);
 }
 
 void SMetaHumanCalibrationGeneratorWindow::SetConfig(UMetaHumanCalibrationGeneratorConfig* InConfig)
 {
-	Config.Reset(InConfig);
+	State->Config.Reset(InConfig);
+
 	if (CaptureData)
 	{
-		CalibrationGenerator->Reset(Config.Get(), CaptureData.Get());
+		Engine->Reset(InConfig, CaptureData.Get());
 	}
 	else
 	{
-		CalibrationGenerator->Init(Config.Get());
+		Engine->Init(InConfig);
 	}
 
-	TArray<UObject*> DetailsViewObjects = { Config.Get(), Options.Get() };
-	DetailsView->SetObjects(DetailsViewObjects, true);
-}
-
-void SMetaHumanCalibrationGeneratorWindow::NewConfig()
-{
-	SetConfig(NewObject<UMetaHumanCalibrationGeneratorConfig>());
+	if (ConfigTab)
+	{
+		ConfigTab->Reset(InConfig);
+	}
 }
 
 void SMetaHumanCalibrationGeneratorWindow::OpenConfig()
@@ -374,8 +453,190 @@ void SMetaHumanCalibrationGeneratorWindow::SaveConfig()
 
 	if (bFileSelected && SaveFileNames.Num() > 0)
 	{
-		UE::MetaHuman::Private::SaveConfig(Config.Get(), SaveFileNames[0]);
+		UE::MetaHuman::Private::SaveConfig(State->Config.Get(), SaveFileNames[0]);
 	}
+}
+
+void SMetaHumanCalibrationGeneratorWindow::RunCalibration()
+{
+	AsyncTask(ENamedThreads::AnyThread,
+			  [this]()
+			  {
+				  bool bSuccess = Engine->Process(CaptureData.Get(), State->Options.Get());
+
+				  UMetaHumanCalibrationGeneratorSettings* Settings = 
+					  GetMutableDefault<UMetaHumanCalibrationGeneratorSettings>();
+				  Settings->LastConfigUsed = UE::MetaHuman::Private::ConfigToString(State->Config.Get());
+				  Settings->SaveConfig();
+
+				  if (bSuccess)
+				  {
+					  ShowCalibrationRMS();
+				  }
+			  });
+}
+
+void SMetaHumanCalibrationGeneratorWindow::ShowCalibrationRMS()
+{
+	ExecuteOnGameThread(TEXT("CalibrationSuccessDialog"),
+			  [this]()
+			  {
+				  FTextBuilder TextBuilder;
+				  TextBuilder.AppendLineFormat(
+					  LOCTEXT("SuccessfullCalibration", "Calibration has completed with the RMS (Root Mean Squared) reprojection error of {0}."), Engine->GetLastRMSError());
+
+				  TextBuilder.AppendLine();
+				  TextBuilder.AppendLine(LOCTEXT("SuccessfullCalibration_Guidance", "RMS reprojection error guidance:"));
+				  TextBuilder.Indent();
+				  TextBuilder.AppendLine(FText::FromString(TEXT("0.0 px < RMS < 0.3 px : Excellent")));
+				  TextBuilder.AppendLine(FText::FromString(TEXT("0.3 px < RMS < 0.7 px : Good")));
+				  TextBuilder.AppendLine(FText::FromString(TEXT("0.7 px < RMS < 1.0 px : Acceptable")));
+				  TextBuilder.AppendLine(FText::FromString(TEXT("1.0 px < RMS < 1.5 px : Borderline")));
+				  TextBuilder.AppendLine(FText::FromString(TEXT("1.5 px < RMS          : Bad")));
+
+				  FMessageDialog::Open(EAppMsgCategory::Success, EAppMsgType::Ok, TextBuilder.ToText());
+			  });
+}
+
+void SMetaHumanCalibrationGeneratorWindow::RunAutomaticFrameSelection()
+{
+	using FDetectedFrame = FMetaHumanCalibrationPatternDetector::FDetectedFrame;
+
+	SMetaHumanCalibrationImageViewer::FPairArray FramePaths = ImageViewer->GetFramePaths();
+
+	const UMetaHumanCalibrationGeneratorSettings* Settings =
+		GetDefault<UMetaHumanCalibrationGeneratorSettings>();
+
+	TArray<int32> FilteredFrameIndices =
+		UE::MetaHuman::FilterFrameIndices(FramePaths, [SampleRate = Settings->AutomaticFrameSelectionSampleRate](int32 InFrame)
+	{
+		return InFrame % SampleRate == 0;
+	});
+
+	TMap<int32, FDetectedFrame> DetectedFrames;
+
+	FScopedSlowTask AutoFrameSelectionTask(FilteredFrameIndices.Num(), LOCTEXT("AutoFrameSelection_TaskMessage", "Running automatic frame selection process"));
+	AutoFrameSelectionTask.MakeDialog(true);
+
+	for (int32 FrameIndex : FilteredFrameIndices)
+	{
+		if (AutoFrameSelectionTask.ShouldCancel())
+		{
+			return;
+		}
+
+		FDetectedFrame DetectedFrame = DetectForFrame(FrameIndex);
+		if (DetectedFrame.IsEmpty())
+		{
+			for (int32 TryAttempt = 1; TryAttempt < 5; ++TryAttempt)
+			{
+				int32 NewFrameIndex = FrameIndex + TryAttempt;
+
+				if (!FramePaths.Key.IsValidIndex(NewFrameIndex) ||
+					!FramePaths.Value.IsValidIndex(NewFrameIndex))
+				{
+					break;
+				}
+
+				if (FilteredFrameIndices.Contains(NewFrameIndex))
+				{
+					break;
+				}
+
+				DetectedFrame = DetectForFrame(NewFrameIndex);
+				if (!DetectedFrame.IsEmpty())
+				{
+					break;
+				}
+			}
+		}
+
+		if (!DetectedFrame.IsEmpty())
+		{
+			DetectedFrames.Add(FrameIndex, MoveTemp(DetectedFrame));
+		}
+
+		AutoFrameSelectionTask.EnterProgressFrame();
+	}
+
+	FMetaHumanCalibrationPatternDetector::FPatternInfo PatternInfo =
+	{
+		.Width = State->Config->BoardPatternWidth - 1,
+		.Height = State->Config->BoardPatternHeight - 1,
+		.SquareSize = State->Config->BoardSquareSize
+	};
+
+	TPair<FBox2D, FBox2D> AreaOfInterest =
+	{
+		State->Options->AreaOfInterestsForCameras[0].GetBox2D(), State->Options->AreaOfInterestsForCameras[1].GetBox2D()
+	};
+
+	FMetaHumanCalibrationAutoFrameSelection AutoFrameSelector(ImageViewer->GetCameraNames(), 
+															  ImageViewer->GetFrameDimensions(),
+															  MoveTemp(AreaOfInterest));
+
+	TArray<int32> SelectedFrames = AutoFrameSelector.RunSelection(PatternInfo, DetectedFrames);
+	SelectedFrames.Sort();
+
+	for (int32 FrameIndex : SelectedFrames)
+	{
+		ImageViewer->SetDetectedPointsForFrame(FrameIndex, DetectedFrames[FrameIndex]);
+	}
+
+	const int32 NumberOfSelectedFrames = SelectedFrames.Num();
+
+	if (NumberOfSelectedFrames < Settings->TargetNumberOfFrames)
+	{
+		FTextBuilder TextBuilder;
+		TextBuilder.AppendLineFormat(
+			LOCTEXT("InsufficientNumberOfFrames", "The number of frames ({0}) selected after automatic frame selection is lower than the specified Target Frames threshold of ({1})."), 
+			NumberOfSelectedFrames, Settings->TargetNumberOfFrames);
+
+		TextBuilder.AppendLine();
+		TextBuilder.AppendLine(LOCTEXT("InsufficientNumberOfFramesAdvice", "Consider manually adding additional frames or decreasing the automatic frame selection sample rate"));
+
+		FMessageDialog::Open(EAppMsgType::Ok, TextBuilder.ToText());
+	}
+
+	State->Options->SelectedFrames = MoveTemp(SelectedFrames);
+}
+
+void SMetaHumanCalibrationGeneratorWindow::OpenSettings()
+{
+	ISettingsModule& SettingsModule = FModuleManager::GetModuleChecked<ISettingsModule>("Settings");
+	SettingsModule.ShowViewer("Project", "Plugins", "MetaHuman Calibration Generator");
+}
+
+FMetaHumanCalibrationPatternDetector::FDetectedFrame
+SMetaHumanCalibrationGeneratorWindow::DetectForFrame(int32 InFrame)
+{
+	// Counting only the inner corners
+	FMetaHumanCalibrationPatternDetector::FPatternInfo PatternInfo =
+	{
+		.Width = State->Config->BoardPatternWidth - 1,
+		.Height = State->Config->BoardPatternHeight - 1,
+		.SquareSize = State->Config->BoardSquareSize
+	};
+
+	SMetaHumanCalibrationImageViewer::FPairString CameraNames = ImageViewer->GetCameraNames();
+	SMetaHumanCalibrationImageViewer::FPairVector Dimensions = ImageViewer->GetFrameDimensions();
+
+	TMap<FString, FIntVector2> Cameras;
+	Cameras.Add(CameraNames.Key, Dimensions.Key);
+	Cameras.Add(CameraNames.Value, Dimensions.Value);
+
+	TUniquePtr<FMetaHumanCalibrationPatternDetector> PatternDetector =
+		FMetaHumanCalibrationPatternDetector::CreateFromNew(PatternInfo, Cameras, GetDefault<UMetaHumanCalibrationGeneratorSettings>()->ScaleFactor);
+
+	TOptional< FMetaHumanCalibrationPatternDetector::FDetectedFrame> FrameOpt =
+		PatternDetector->DetectPattern(CameraNames, ImageViewer->GetFramePath(InFrame), State->Options->SharpnessThreshold);
+
+	if (FrameOpt.IsSet())
+	{
+		return FrameOpt.GetValue();
+	}
+
+	return FMetaHumanCalibrationPatternDetector::FDetectedFrame();
 }
 
 void SMetaHumanCalibrationGeneratorWindow::OnDetailsPropertyChanged(const FPropertyChangedEvent& InPropertyChangedEvent)
@@ -384,17 +645,9 @@ void SMetaHumanCalibrationGeneratorWindow::OnDetailsPropertyChanged(const FPrope
 		InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCalibrationGeneratorConfig, BoardPatternHeight) ||
 		InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCalibrationGeneratorConfig, BoardSquareSize))
 	{
-		CalibrationGenerator->Reset(Config.Get(), CaptureData.Get());
+		Engine->Reset(State->Config.Get(), CaptureData.Get());
+		ImageViewer->ResetState();
 	}
-}
-
-void SMetaHumanCalibrationGeneratorWindow::Execute()
-{
-	AsyncTask(ENamedThreads::AnyThread,
-			  [this]()
-			  {
-				  CalibrationGenerator->Process(CaptureData.Get(), Options.Get());
-			  });
 }
 
 void SMetaHumanCalibrationGeneratorWindow::RegisterImageViewerTabSpawner(TSharedRef<FTabManager> InTabManager, const TSharedRef<FWorkspaceItem> InWorkspaceItem)
@@ -410,9 +663,10 @@ void SMetaHumanCalibrationGeneratorWindow::RegisterImageViewerTabSpawner(TShared
 									  });
 
 			ImageViewer = SNew(SMetaHumanCalibrationImageViewer, SpawnTabArgs.GetOwnerWindow(), DockTab)
-				.Style(Style)
-				.Options(Options)
-				.FrameSelected(this, &SMetaHumanCalibrationGeneratorWindow::OnFrameSelectionChanged);
+				.FootageCaptureData(CaptureData.Get())
+				.State(State.ToWeakPtr())
+				.FrameSelected(this, &SMetaHumanCalibrationGeneratorWindow::OnFrameSelectionChanged)
+				.DetectForFrame(this, &SMetaHumanCalibrationGeneratorWindow::DetectForFrame);
 
 			DockTab->SetContent(
 				ImageViewer.ToSharedRef()
@@ -422,9 +676,108 @@ void SMetaHumanCalibrationGeneratorWindow::RegisterImageViewerTabSpawner(TShared
 		};
 
 	FTabSpawnerEntry& TabSpawnerEntry = InTabManager->RegisterTabSpawner(UE::MetaHuman::Private::ImageViewerTabName, FOnSpawnTab::CreateLambda(ImageViewerTabSpawner))
-		.SetDisplayName(LOCTEXT("ImageViewerTabSpawner", "Image Viewer Sources"));
+		.SetDisplayName(LOCTEXT("ImageViewerTabSpawner", "Image Viewer"));
 
 	InWorkspaceItem->AddItem(TabSpawnerEntry.AsShared());
+}
+
+void SMetaHumanCalibrationGeneratorWindow::RegisterOptionsTabSpawner(TSharedRef<FTabManager> InTabManager, const TSharedRef<FWorkspaceItem> InWorkspaceItem)
+{
+	const auto& OptionsTabSpawner = [this](const FSpawnTabArgs& SpawnTabArgs) -> TSharedRef<SDockTab>
+	{
+		const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
+			.Label(LOCTEXT("OptionsTabLabel", "Options"))
+			.CanEverClose(false)
+			.OnCanCloseTab_Lambda([]()
+			{
+				return false;
+			});
+
+		OptionsTab = SNew(SMetaHumanCalibrationOptionsWidget)
+			.Object(State->Options.Get());
+
+		DockTab->SetContent(
+			OptionsTab.ToSharedRef()
+		);
+
+		return DockTab;
+	};
+
+	FTabSpawnerEntry& TabSpawnerEntry = InTabManager->RegisterTabSpawner(UE::MetaHuman::Private::OptionsTabName, FOnSpawnTab::CreateLambda(OptionsTabSpawner))
+		.SetDisplayName(LOCTEXT("OptionsTabSpawner", "Options"));
+
+	InWorkspaceItem->AddItem(TabSpawnerEntry.AsShared());
+}
+
+void SMetaHumanCalibrationGeneratorWindow::RegisterConfigTabSpawner(TSharedRef<FTabManager> InTabManager, const TSharedRef<FWorkspaceItem> InWorkspaceItem)
+{
+	const auto& ConfigTabSpawner = [this](const FSpawnTabArgs& SpawnTabArgs) -> TSharedRef<SDockTab>
+	{
+		const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
+			.Label(LOCTEXT("ConfigTabLabel", "Config"))
+			.CanEverClose(false)
+			.OnCanCloseTab_Lambda([]()
+			{
+				return false;
+			});
+
+		ConfigTab = SNew(SMetaHumanCalibrationConfigWidget)
+			.Object(State->Config.Get())
+			.OnObjectChanged(this, &SMetaHumanCalibrationGeneratorWindow::OnDetailsPropertyChanged);
+
+		DockTab->SetContent(
+			ConfigTab.ToSharedRef()
+		);
+
+		return DockTab;
+	};
+
+	FTabSpawnerEntry& TabSpawnerEntry = InTabManager->RegisterTabSpawner(UE::MetaHuman::Private::ConfigTabName, FOnSpawnTab::CreateLambda(ConfigTabSpawner))
+		.SetDisplayName(LOCTEXT("ConfigTabSpawner", "Config"));
+
+	InWorkspaceItem->AddItem(TabSpawnerEntry.AsShared());
+}
+
+FReply SMetaHumanCalibrationGeneratorWindow::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (InKeyEvent.IsShiftDown())
+	{
+		if (InKeyEvent.GetKey() == EKeys::A)
+		{
+			ImageViewer->PreviousFrame(CaptureData->Metadata.FrameRate);
+		}
+		else if (InKeyEvent.GetKey() == EKeys::D)
+		{
+			ImageViewer->NextFrame(CaptureData->Metadata.FrameRate);
+		}
+	}
+	else
+	{
+		if (InKeyEvent.GetKey() == EKeys::A)
+		{
+			ImageViewer->PreviousFrame();
+		}
+		else if (InKeyEvent.GetKey() == EKeys::D)
+		{
+			ImageViewer->NextFrame();
+		}
+	}
+
+	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
+}
+
+FReply SMetaHumanCalibrationGeneratorWindow::OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (InKeyEvent.GetKey() == EKeys::SpaceBar)
+	{
+		ImageViewer->SelectCurrentFrame();
+	}
+	else if (InKeyEvent.GetKey() == EKeys::F)
+	{
+		ImageViewer->ResetView();
+	}
+
+	return SCompoundWidget::OnKeyUp(MyGeometry, InKeyEvent);
 }
 
 #undef LOCTEXT_NAMESPACE

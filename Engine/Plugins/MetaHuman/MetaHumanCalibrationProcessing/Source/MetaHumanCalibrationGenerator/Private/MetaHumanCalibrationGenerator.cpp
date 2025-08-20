@@ -6,15 +6,18 @@
 #include "ImgMediaSource.h"
 
 #include "Async/Async.h"
+#include "Async/Monitor.h"
+#include "Async/ParallelFor.h"
 
 #include "IAssetTools.h"
 #include "AssetToolsModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "FileHelpers.h"
 
-#include "Framework/Notifications/NotificationManager.h"
-#include "Widgets/Notifications/SNotificationList.h"
-#include "OutputLogModule.h"
+#include "Utils/MetaHumanCalibrationNotificationManager.h"
+#include "Utils/MetaHumanCalibrationUtils.h"
+
+#include "MetaHumanCalibrationPatternDetector.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCalibrationGenerator)
 
@@ -24,87 +27,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanCalibrationGenerator, Log, All);
 
 namespace UE::MetaHuman::Private
 {
-
-class FCalibrationNotificationManager : public TSharedFromThis<FCalibrationNotificationManager>
-{
-public:
-
-	void NotificationOnBegin(const FText& InInfoText)
-	{
-		if (IsInGameThread())
-		{
-			NotificationOnBegin_GameThread(InInfoText);
-		}
-		else
-		{
-			ExecuteOnGameThread(TEXT("CalibrationNotificationOnBegin"), [This = AsShared(), InInfoText]()
-								{
-									This->NotificationOnBegin_GameThread(InInfoText);
-								});
-		}
-	}
-
-	void NotificationOnEnd(bool bIsSuccess)
-	{
-		if (IsInGameThread())
-		{
-			NotificationOnEnd_GameThread(bIsSuccess);
-		}
-		else
-		{
-			ExecuteOnGameThread(TEXT("CalibrationNotificationOnEnd"), [This = AsShared(), bIsSuccess]()
-								{
-									This->NotificationOnEnd_GameThread(bIsSuccess);
-								});
-		}
-	}
-
-private:
-
-	void NotificationOnBegin_GameThread(const FText& InInfoText)
-	{
-		FNotificationInfo Info(InInfoText);
-		Info.bFireAndForget = false;
-		Info.ExpireDuration = 1.0f;
-
-		FScopeLock Lock(&Mutex);
-		checkf(!CurrentNotification.IsValid(), TEXT("Missing NotificationOnEnd call"));
-
-		CurrentNotification = FSlateNotificationManager::Get().AddNotification(Info);
-		if (CurrentNotification)
-		{
-			CurrentNotification->SetCompletionState(SNotificationItem::CS_Pending);
-		}
-	}
-
-	void NotificationOnEnd_GameThread(bool bIsSuccess)
-	{
-		FScopeLock Lock(&Mutex);
-		checkf(CurrentNotification.IsValid(), TEXT("Missing NotificationOnBegin call"));
-
-		if (!bIsSuccess)
-		{
-			CurrentNotification->SetHyperlink(FSimpleDelegate::CreateLambda([]()
-											  {
-												  FOutputLogModule& OutputLogModule = FModuleManager::Get().LoadModuleChecked<FOutputLogModule>("OutputLog");
-												  OutputLogModule.FocusOutputLog();
-											  }), LOCTEXT("CalibrationOpenLog", "Open Output Log"));
-
-			CurrentNotification->SetExpireDuration(5.0f);
-			CurrentNotification->SetCompletionState(SNotificationItem::CS_Fail);
-		}
-		else
-		{
-			CurrentNotification->SetCompletionState(SNotificationItem::CS_Success);
-		}
-
-		CurrentNotification->ExpireAndFadeout();
-		CurrentNotification = nullptr;
-	}
-
-	FCriticalSection Mutex;
-	TSharedPtr<SNotificationItem> CurrentNotification;
-};
 
 UCameraCalibration* CreateCameraCalibrationAsset(const FString& InTargetPackagePath, const FString& InDesiredAssetName)
 {
@@ -155,7 +77,7 @@ void SaveCalibrationProcessCreatedAssets(const FString& InAssetPath)
 void CreateCalibrationAsset_GameThread(TStrongObjectPtr<const UMetaHumanCalibrationGenerator> InOwner,
 									   TStrongObjectPtr<const UMetaHumanCalibrationGeneratorOptions> InOptions,
 									   TArray<FCameraCalibration> InCameraCalibrations,
-									   TSharedPtr<FCalibrationNotificationManager> InNotificationManager,
+									   TSharedPtr<FMetaHumanCalibrationNotificationManager> InNotificationManager,
 									   TStrongObjectPtr<UFootageCaptureData> OutCaptureData)
 {
 	TObjectPtr<UCameraCalibration> CalibrationAsset =
@@ -177,7 +99,7 @@ void CreateCalibrationAsset_GameThread(TStrongObjectPtr<const UMetaHumanCalibrat
 void CreateCalibrationAssetOnGameThread(TStrongObjectPtr<const UMetaHumanCalibrationGenerator> InOwner,
 										TStrongObjectPtr<const UMetaHumanCalibrationGeneratorOptions> InOptions,
 										TArray<FCameraCalibration> InCameraCalibrations,
-										TSharedPtr<FCalibrationNotificationManager> InNotificationManager,
+										TSharedPtr<FMetaHumanCalibrationNotificationManager> InNotificationManager,
 										TStrongObjectPtr<UFootageCaptureData> OutCaptureData)
 {
 	if (IsInGameThread())
@@ -208,56 +130,17 @@ void CreateCalibrationAssetOnGameThread(TStrongObjectPtr<const UMetaHumanCalibra
 							});
 	}
 }
-template<typename Predicate>
-TPair<TArray<FString>, TArray<FString>> FilterFramePaths(UFootageCaptureData* InCaptureData, Predicate&& InPredicate)
-{
-	FString FirstCameraName = InCaptureData->ImageSequences[0]->GetName();
-	FString SecondCameraName = InCaptureData->ImageSequences[1]->GetName();
-
-	TArray<FString> FirstCameraImageNames;
-	TArray<FString> SecondCameraImageNames;
-	FImageSequenceUtils::GetImageSequenceFilesFromPath(InCaptureData->ImageSequences[0]->GetFullPath(), FirstCameraImageNames);
-	FImageSequenceUtils::GetImageSequenceFilesFromPath(InCaptureData->ImageSequences[1]->GetFullPath(), SecondCameraImageNames);
-
-	check(FirstCameraImageNames.Num() == SecondCameraImageNames.Num());
-	
-	TArray<FString> FirstCameraImagePaths;
-	TArray<FString> SecondCameraImagePaths;
-	for (int32 FrameIndex = 0; FrameIndex < FirstCameraImageNames.Num(); ++FrameIndex)
-	{
-		if (InPredicate(FrameIndex))
-		{
-			FString FirstCameraImagePath = FPaths::Combine(InCaptureData->ImageSequences[0]->GetFullPath(), FirstCameraImageNames[FrameIndex]);
-			FString SecondCameraImagePath = FPaths::Combine(InCaptureData->ImageSequences[1]->GetFullPath(), SecondCameraImageNames[FrameIndex]);
-
-			FirstCameraImagePaths.Add(MoveTemp(FirstCameraImagePath));
-			SecondCameraImagePaths.Add(MoveTemp(SecondCameraImagePath));
-		}
-	}
-
-	TPair<TArray<FString>, TArray<FString>> Output;
-	Output.Key = MoveTemp(FirstCameraImagePaths);
-	Output.Value = MoveTemp(SecondCameraImagePaths);
-
-	check(Output.Key.Num() == Output.Value.Num());
-
-	return Output;
-}
 
 }
 
 UMetaHumanCalibrationGenerator::UMetaHumanCalibrationGenerator()
-	: Config(nullptr)
-	, StereoCalibrator(MakeShared<UE::Wrappers::FMetaHumanStereoCalibrator>())
-	, PatternDetector(MakeUnique<FMetaHumanCalibrationPatternDetector>(StereoCalibrator))
+	: StereoCalibrator(MakeShared<UE::Wrappers::FMetaHumanStereoCalibrator>())
 {
 }
 
 bool UMetaHumanCalibrationGenerator::Init(const UMetaHumanCalibrationGeneratorConfig* InConfig)
 {
-	Config.Reset(InConfig);
-
-	TValueOrError<void, FString> ConfigValidity = Config->CheckConfigValidity();
+	TValueOrError<void, FString> ConfigValidity = InConfig->CheckConfigValidity();
 
 	if (ConfigValidity.HasError())
 	{
@@ -265,7 +148,8 @@ bool UMetaHumanCalibrationGenerator::Init(const UMetaHumanCalibrationGeneratorCo
 		return false;
 	}
 
-	return StereoCalibrator->Init(Config->BoardPatternWidth, Config->BoardPatternHeight, Config->BoardSquareSize);
+	bInitialized = StereoCalibrator->Init(InConfig->BoardPatternWidth - 1, InConfig->BoardPatternHeight - 1, InConfig->BoardSquareSize);
+	return bInitialized;
 }
 
 bool UMetaHumanCalibrationGenerator::ConfigureCameras(const UFootageCaptureData* InCaptureData)
@@ -285,22 +169,17 @@ bool UMetaHumanCalibrationGenerator::ConfigureCameras(const UFootageCaptureData*
 	FString SecondCameraName = SecondCameraImageSource->GetName();
 
 	FIntVector2 ImageDimensions;
-	int32 NumberOfImages = 0;
-	FImageSequenceUtils::GetImageSequenceInfoFromAsset(FirstCameraImageSource, ImageDimensions, NumberOfImages);
+	int32 FirstNumberOfImages = 0;
+	FImageSequenceUtils::GetImageSequenceInfoFromAsset(FirstCameraImageSource, ImageDimensions, FirstNumberOfImages);
 
-	FString FirstCameraImagePath;
-	TArray<FString> FirstCameraImageNames;
-	FImageSequenceUtils::GetImageSequencePathAndFilesFromAsset(FirstCameraImageSource, FirstCameraImagePath, FirstCameraImageNames);
+	int32 SecondNumberOfImages = 0;
+	FImageSequenceUtils::GetImageSequenceInfoFromAsset(SecondCameraImageSource, ImageDimensions, SecondNumberOfImages);
 
-	FString SecondCameraImagePath;
-	TArray<FString> SecondCameraImageNames;
-	FImageSequenceUtils::GetImageSequencePathAndFilesFromAsset(SecondCameraImageSource, SecondCameraImagePath, SecondCameraImageNames);
-
-	if (FirstCameraImageNames.Num() != SecondCameraImageNames.Num())
+	if (FirstNumberOfImages != SecondNumberOfImages)
 	{
 		UE_LOG(LogMetaHumanCalibrationGenerator, Error,
 			   TEXT("Number of frames for stereo camera pair is different:\n%s: %d \n%s: %d)"),
-			   *FirstCameraName, FirstCameraImageNames.Num(), *SecondCameraName, SecondCameraImageNames.Num());
+			   *FirstCameraName, FirstNumberOfImages, *SecondCameraName, SecondNumberOfImages);
 		return false;
 	}
 
@@ -316,10 +195,20 @@ bool UMetaHumanCalibrationGenerator::ConfigureCameras(const UFootageCaptureData*
 
 bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData, const UMetaHumanCalibrationGeneratorOptions* InOptions)
 {
-	if (!Config)
+	using namespace UE::MetaHuman::Private;
+	using namespace UE::CaptureManager;
+
+	if (!bInitialized)
 	{
-		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("Calibration generator is not initialized"));
-		return false;
+		// Backwards compatibility with old Options.
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		UMetaHumanCalibrationGeneratorConfig* Config = NewObject<UMetaHumanCalibrationGeneratorConfig>();
+		Config->BoardPatternHeight = InOptions->BoardPatternHeight_DEPRECATED + 1;
+		Config->BoardPatternWidth = InOptions->BoardPatternWidth_DEPRECATED + 1;
+		Config->BoardSquareSize = InOptions->BoardSquareSize_DEPRECATED;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		Init(Config);
 	}
 
 	TValueOrError<void, FString> OptionsValidity = InOptions->CheckOptionsValidity();
@@ -337,34 +226,80 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 	FString FirstCameraName = InCaptureData->ImageSequences[0]->GetName();
 	FString SecondCameraName = InCaptureData->ImageSequences[1]->GetName();
 
-	using namespace UE::MetaHuman::Private;
-	TSharedPtr<FCalibrationNotificationManager> NotificationManager = MakeShared<FCalibrationNotificationManager>();
-	NotificationManager->NotificationOnBegin(LOCTEXT("CalibrationDetectionInProgress", "MetaHumanCalibrationGenerator: Waiting for checkerboard pattern detection..."));
-
-	FMetaHumanCalibrationPatternDetector::FDetectedFrames DetectedFrames = PatternDetector->GetDetectedFrames();
-
-	if (DetectedFrames.IsEmpty())
+	using FFrameCameraPaths = TPair<TArray<FString>, TArray<FString>>;
+	FFrameCameraPaths AllCameraPaths = UE::MetaHuman::FilterFramePaths(InCaptureData, [&](int32 InFrameIndex) -> bool
 	{
-		TPair<TArray<FString>, TArray<FString>> SelectedFramePaths;
-		if (!InOptions->SelectedFrames.IsEmpty())
-		{
-			SelectedFramePaths = FilterFramePaths(InCaptureData, [&](int32 InFrameIndex) -> bool
-			{
-				return InOptions->SelectedFrames.Contains(InFrameIndex);
-			});
-		}
-		else
-		{
-			SelectedFramePaths = FilterFramePaths(InCaptureData, [&](int32 InFrameIndex) -> bool
-			{
-				return (InFrameIndex % InOptions->SampleRate) == 0;
-			});
-		}
+		return true;
+	});
 
-		PatternDetector->DetectPatterns({ FirstCameraName, SecondCameraName }, SelectedFramePaths, InOptions->SharpnessThreshold);
+	TSharedPtr<FMetaHumanCalibrationNotificationManager> NotificationManager = 
+		MakeShared<FMetaHumanCalibrationNotificationManager>();
+	NotificationManager->NotificationOnBegin(LOCTEXT("CalibrationDetectionInProgress", "MetaHumanCalibrationGenerator: Waiting for chessboard pattern detection..."));
 
-		DetectedFrames = PatternDetector->GetDetectedFrames();
+	FFrameCameraPaths SelectedFramePaths;
+	if (!InOptions->SelectedFrames.IsEmpty())
+	{
+		SelectedFramePaths = UE::MetaHuman::FilterFramePaths(AllCameraPaths, [&](int32 InFrameIndex) -> bool
+		{
+			return InOptions->SelectedFrames.Contains(InFrameIndex);
+		});
 	}
+	else
+	{
+		SelectedFramePaths = UE::MetaHuman::FilterFramePaths(AllCameraPaths, [&](int32 InFrameIndex) -> bool
+		{
+			return (InFrameIndex % InOptions->SampleRate) == 0;
+		});
+	}
+
+	TUniquePtr<FMetaHumanCalibrationPatternDetector> PatternDetector =
+		FMetaHumanCalibrationPatternDetector::CreateFromExistingCalibrator(StereoCalibrator);
+
+	TMonitor<FFrameCameraPaths> ProtectedPaths(MoveTemp(AllCameraPaths));
+	TMonitor<FFrameCameraPaths> ProtectedSelectedPaths(MoveTemp(SelectedFramePaths));
+
+	auto OnFailureLambda = [&ProtectedPaths, &ProtectedSelectedPaths](const FMetaHumanCalibrationPatternDetector::FFramePaths& InFailedPaths, int32 InTry)
+		-> TOptional<FMetaHumanCalibrationPatternDetector::FFramePaths>
+		{
+			FString NewFirstCameraPath;
+			FString NewSecondCameraPath;
+			{
+				TMonitor<FFrameCameraPaths>::FHelper ScopeLock = ProtectedPaths.Lock();
+				int32 FirstCameraPathIndex = ScopeLock->Key.IndexOfByKey(InFailedPaths.Key);
+				int32 SecondCameraPathIndex = ScopeLock->Value.IndexOfByKey(InFailedPaths.Value);
+
+				if (FirstCameraPathIndex == INDEX_NONE ||
+					SecondCameraPathIndex == INDEX_NONE)
+				{
+					return {};
+				}
+
+				NewFirstCameraPath = ScopeLock->Key[FirstCameraPathIndex + InTry];
+				NewSecondCameraPath = ScopeLock->Value[SecondCameraPathIndex + InTry];
+			}
+
+			{
+				TMonitor<FFrameCameraPaths>::FHelper ScopeSelectedLock = ProtectedSelectedPaths.Lock();
+				if (ScopeSelectedLock->Key.Contains(NewFirstCameraPath) ||
+					ScopeSelectedLock->Value.Contains(NewSecondCameraPath))
+				{
+					return {};
+				}
+			}
+
+			check(!NewFirstCameraPath.IsEmpty() && !NewSecondCameraPath.IsEmpty());
+
+			FMetaHumanCalibrationPatternDetector::FFramePaths NewFrame = { MoveTemp(NewFirstCameraPath), MoveTemp(NewSecondCameraPath) };
+			return NewFrame;
+		};
+
+	FMetaHumanCalibrationPatternDetector::FOnFailureFrameProvider OnFailureFrameProvider =
+		FMetaHumanCalibrationPatternDetector::FOnFailureFrameProvider::CreateLambda(MoveTemp(OnFailureLambda));
+
+	FMetaHumanCalibrationPatternDetector::FDetectedFrames DetectedFrames =
+		PatternDetector->DetectPatterns({ FirstCameraName, SecondCameraName }, ProtectedSelectedPaths.GetUnsafe(), InOptions->SharpnessThreshold, MoveTemp(OnFailureFrameProvider));
+
+	PatternDetector = nullptr;
 
 	static constexpr int32 MinimumRequiredFrames = 3;
 	bool bDetectionSuccess = !DetectedFrames.IsEmpty() && (DetectedFrames.Num() >= MinimumRequiredFrames);
@@ -382,7 +317,8 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 	double OutReprojectionError = 0.0f;
 	bool bResult = StereoCalibrator->Calibrate(DetectedFrames, CameraCalibrations, OutReprojectionError);
 
-	NotificationManager->NotificationOnEnd(bResult);
+	TOptional<FText> NewMessage = bResult ? FText::Format(LOCTEXT("CalibrationSuccess", "Calibrated Successfully {0}"), OutReprojectionError) : TOptional<FText>();
+	NotificationManager->NotificationOnEnd(bResult, MoveTemp(NewMessage));
 
 	if (!bResult)
 	{
@@ -391,6 +327,8 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 	}
 
 	UE_LOG(LogMetaHumanCalibrationGenerator, Display, TEXT("Successfully calibrated with reprojection error of %lf"), OutReprojectionError);
+
+	LastRMSError = OutReprojectionError;
 
 	CreateCalibrationAssetOnGameThread(TStrongObjectPtr<const UMetaHumanCalibrationGenerator>(this),
 									   TStrongObjectPtr<const UMetaHumanCalibrationGeneratorOptions>(InOptions),
@@ -401,15 +339,14 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 	return true;
 }
 
-FMetaHumanCalibrationPatternDetector* UMetaHumanCalibrationGenerator::GetPatternDetector()
+double UMetaHumanCalibrationGenerator::GetLastRMSError() const
 {
-	return PatternDetector.Get();
+	return LastRMSError;
 }
 
 bool UMetaHumanCalibrationGenerator::Reset(const UMetaHumanCalibrationGeneratorConfig* InConfig, const UFootageCaptureData* InCaptureData)
 {
 	StereoCalibrator = MakeShared<UE::Wrappers::FMetaHumanStereoCalibrator>();
-	PatternDetector.Reset(new FMetaHumanCalibrationPatternDetector(StereoCalibrator));
 
 	bool bSuccess = Init(InConfig);
 

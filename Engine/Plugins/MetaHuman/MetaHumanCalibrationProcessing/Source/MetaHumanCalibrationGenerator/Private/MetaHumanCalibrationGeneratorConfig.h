@@ -19,15 +19,15 @@ public:
 
 	GENERATED_BODY()
 
-	/** The width of the checkerboard used to record the calibration footage. */
+	/** The width of the chessboard used to record the calibration footage. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config")
-	int32 BoardPatternWidth = 15;
+	int32 BoardPatternWidth = 16;
 
-	/** The width of the checkerboard used to record the calibration footage. */
+	/** The height of the chessboard used to record the calibration footage. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config")
-	int32 BoardPatternHeight = 10;
+	int32 BoardPatternHeight = 11;
 
-	/** The square size of the checkerboard used to record the calibration footage. */
+	/** The square size of the chessboard used to record the calibration footage. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config", meta = (Units = "Centimeters"))
 	float BoardSquareSize = 0.75f;
 

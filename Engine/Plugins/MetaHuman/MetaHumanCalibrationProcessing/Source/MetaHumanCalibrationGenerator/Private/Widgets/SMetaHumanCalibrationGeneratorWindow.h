@@ -5,11 +5,10 @@
 #include "MetaHumanCalibrationGeneratorOptions.h"
 #include "MetaHumanCalibrationGeneratorConfig.h"
 
-#include "../MetaHumanCalibrationGenerator.h"
+#include "MetaHumanCalibrationGeneratorState.h"
+#include "MetaHumanCalibrationGenerator.h"
 
-#include "Style/MetaHumanCalibrationGeneratorStyle.h"
-
-#include "IDetailsView.h"
+#include "Style/MetaHumanCalibrationStyle.h"
 
 #include "CaptureData.h"
 
@@ -19,6 +18,7 @@
 #include "Framework/Docking/WorkspaceItem.h"
 
 #include "Widgets/SMetaHumanCalibrationImageViewer.h"
+#include "Widgets/SMetaHumanCalibrationObjectWidget.h"
 
 #include "SMetaHumanCalibrationGeneratorWindow.generated.h"
 
@@ -44,20 +44,31 @@ public:
 	//~ TCommands interface
 	virtual void RegisterCommands() override
 	{
-		UI_COMMAND(NewConfig, "New Config...", "Create new config", EUserInterfaceActionType::Button, FInputChord(EKeys::N, EModifierKey::Control));
-		UI_COMMAND(OpenConfig, "Open Config...", "Open an existing config", EUserInterfaceActionType::Button, FInputChord(EKeys::O, EModifierKey::Control));
-		UI_COMMAND(SaveConfig, "Save Config...", "Save config", EUserInterfaceActionType::Button, FInputChord(EKeys::S, EModifierKey::Control));
+		UI_COMMAND(OpenConfig, "Open Config", "Open an existing config", EUserInterfaceActionType::Button, FInputChord());
+		UI_COMMAND(SaveConfig, "Save Config", "Save config", EUserInterfaceActionType::Button, FInputChord());
+
+		UI_COMMAND(RunCalibration, "Run Calibration", "Runs the calibration process", EUserInterfaceActionType::Button, FInputChord());
+		UI_COMMAND(RunAutoFrameSelection, "Run Auto Frame Selection", "Runs the automatic frame selection", EUserInterfaceActionType::Button, FInputChord());
+
+		UI_COMMAND(OpenSettings, "Project Settings", "Opens project settings for the calibration generator", EUserInterfaceActionType::Button, FInputChord());
 	}
 
 public:
-	/** Create new config. */
-	TSharedPtr<FUICommandInfo> NewConfig;
 
 	/** Open an existing config. */
 	TSharedPtr<FUICommandInfo> OpenConfig;
 
 	/** Save config. */
 	TSharedPtr<FUICommandInfo> SaveConfig;
+
+	/** Run calibration. */
+	TSharedPtr<FUICommandInfo> RunCalibration;
+
+	/** Run automatic frame selection. */
+	TSharedPtr<FUICommandInfo> RunAutoFrameSelection;
+
+	/** Open project settings. */
+	TSharedPtr<FUICommandInfo> OpenSettings;
 };
 
 UCLASS()
@@ -75,6 +86,8 @@ class SMetaHumanCalibrationGeneratorWindow :
 {
 public:
 
+	static const FName CalibrationMainMenuName;
+
 	SMetaHumanCalibrationGeneratorWindow();
 
 	SLATE_BEGIN_ARGS(SMetaHumanCalibrationGeneratorWindow)
@@ -83,48 +96,57 @@ public:
 		}
 
 		SLATE_ARGUMENT(UFootageCaptureData*, CaptureData)
-		SLATE_ARGUMENT(TSharedPtr<FMetaHumanCalibrationGeneratorStyle>, Style)
 
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedPtr<SWindow>& OwningWindow, const TSharedRef<class SDockTab>& OwningTab);
-	void SetCaptureData(UFootageCaptureData* InCaptureData);
 
 	void OnClose();
 
 private:
+	void ResetState();
 
 	FString GetDefaultPackagePath();
 	void OnFrameSelectionChanged(int32 InFrame);
 
-	void RegisterMainMenu();
+	void RegisterToolbar(class UToolMenu* InToolbarMenu);
+	TSharedPtr<SWidget> GenerateToolbarWidget(class UToolMenu* InToolbarMenu);
 	void RegisterCommandHandlers();
 
 	void SetConfig(UMetaHumanCalibrationGeneratorConfig* InConfig);
-	void NewConfig();
 	void OpenConfig();
 	void SaveConfig();
+	void RunCalibration();
+	void ShowCalibrationRMS();
+	void RunAutomaticFrameSelection();
+	void OpenSettings();
+
+	FMetaHumanCalibrationPatternDetector::FDetectedFrame DetectForFrame(int32 InFrame);
 
 	void OnDetailsPropertyChanged(const FPropertyChangedEvent& InPropertyChangedEvent);
 
-	void Execute();
-
 	void RegisterImageViewerTabSpawner(TSharedRef<FTabManager> InTabManager, const TSharedRef<FWorkspaceItem> InWorkspaceItem);
+	void RegisterOptionsTabSpawner(TSharedRef<FTabManager> InTabManager, const TSharedRef<FWorkspaceItem> InWorkspaceItem);
+	void RegisterConfigTabSpawner(TSharedRef<FTabManager> InTabManager, const TSharedRef<FWorkspaceItem> InWorkspaceItem);
+
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+
+	using SMetaHumanCalibrationConfigWidget = SMetaHumanCalibrationObjectWidget<UMetaHumanCalibrationGeneratorConfig>;
+	using SMetaHumanCalibrationOptionsWidget = SMetaHumanCalibrationObjectWidget<UMetaHumanCalibrationGeneratorOptions>;
 
 	TSharedPtr<SMetaHumanCalibrationImageViewer> ImageViewer;
-	TSharedPtr<IDetailsView> DetailsView;
+	TSharedPtr<SMetaHumanCalibrationOptionsWidget> OptionsTab;
+	TSharedPtr<SMetaHumanCalibrationConfigWidget> ConfigTab;
+	TSharedPtr<SWidget> Toolbar;
 
 	TStrongObjectPtr<UFootageCaptureData> CaptureData;
 
-	TSharedPtr<FMetaHumanCalibrationGeneratorStyle> Style;
-
 	TSharedRef<FUICommandList> ToolkitUICommandList;
-
-	TStrongObjectPtr<UMetaHumanCalibrationGeneratorConfig> Config;
-	TStrongObjectPtr<UMetaHumanCalibrationGeneratorOptions> Options;
-	TStrongObjectPtr<UMetaHumanCalibrationGenerator> CalibrationGenerator;
-
 	TSharedPtr<FTabManager> TabManager;
+
+	TStrongObjectPtr<UMetaHumanCalibrationGenerator> Engine;
+	TSharedPtr<FMetaHumanCalibrationGeneratorState> State;
 };
 
 #undef LOCTEXT_NAMESPACE

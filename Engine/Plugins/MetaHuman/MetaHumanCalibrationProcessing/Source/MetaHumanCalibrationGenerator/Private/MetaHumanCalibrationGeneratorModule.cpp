@@ -3,6 +3,7 @@
 #include "Modules/ModuleManager.h"
 #include "CaptureData.h"
 #include "Widgets/SMetaHumanCalibrationGeneratorWindow.h"
+#include "Settings/MetaHumanCalibrationGeneratorSettings.h"
 #include "ContentBrowserMenuContexts.h"
 #include "ToolMenu.h"
 #include "ToolMenuDelegates.h"
@@ -11,6 +12,8 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "WorkspaceMenuStructureModule.h"
 #include "WorkspaceMenuStructure.h"
+
+#include "ISettingsModule.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCalibrationGeneratorModule"
 
@@ -24,7 +27,7 @@ public:
 
 	virtual void StartupModule() override
 	{
-		Style = MakeShared<FMetaHumanCalibrationGeneratorStyle>();
+		RegisterSettings();
 
 		RegisterTabSpawner();
 
@@ -46,8 +49,13 @@ public:
 					UFootageCaptureData* FootageCaptureData = Context->LoadFirstSelectedObject<UFootageCaptureData>();
 					if (FootageCaptureData)
 					{
-						FGlobalTabmanager::Get()->TryInvokeTab(TabName);
-						GenerateCalibrationWindow->SetCaptureData(FootageCaptureData);
+						TSharedPtr<SDockTab> DockTab = FGlobalTabmanager::Get()->TryInvokeTab(TabName);
+						if (DockTab)
+						{
+							DockTab->SetContent(
+								SNew(SMetaHumanCalibrationGeneratorWindow, DockTab->GetParentWindow(), DockTab.ToSharedRef())
+								.CaptureData(FootageCaptureData));
+						}
 					}
 				});
 				InSection.AddMenuEntry("GenerateFootageCaptureDataCalibration", Label, ToolTip, Icon, UIAction);
@@ -58,8 +66,6 @@ public:
 	virtual void ShutdownModule() override
 	{
 		FGlobalTabmanager::Get()->UnregisterTabSpawner(TabName);
-
-		Style = nullptr;
 	}
 
 private:
@@ -73,11 +79,6 @@ private:
 					.TabRole(ETabRole::MajorTab)
 					.OnTabClosed_Raw(this, &FMetaHumanCalibrationGeneratorModule::OnClose);
 
-				DockTab->SetContent(
-					SAssignNew(GenerateCalibrationWindow, SMetaHumanCalibrationGeneratorWindow, Args.GetOwnerWindow(), DockTab)
-					.Style(Style)
-				);
-
 				return DockTab;
 			};
 
@@ -88,16 +89,39 @@ private:
 			.SetMenuType(ETabSpawnerMenuType::Hidden);
 	}
 
-	void OnClose(TSharedRef<SDockTab> InClosingTab)
+	void RegisterSettings()
 	{
-		if (GenerateCalibrationWindow)
+		ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
+		if (SettingsModule != nullptr)
 		{
-			GenerateCalibrationWindow->OnClose();
+			SettingsModule->RegisterSettings("Project", "Plugins", "MetaHuman Calibration Generator",
+											 LOCTEXT("MHCalibrationGeneratorSettingsName", "MetaHuman Calibration Generator"),
+											 LOCTEXT("MHCalibrationGeneratorSettingsDescription", "Settings for MetaHuman Calibration Generator plugin"),
+											 GetMutableDefault<UMetaHumanCalibrationGeneratorSettings>());
+
 		}
 	}
 
-	TSharedPtr<SMetaHumanCalibrationGeneratorWindow> GenerateCalibrationWindow;
-	TSharedPtr<FMetaHumanCalibrationGeneratorStyle> Style;
+	void UnregisterSettings()
+	{
+		ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
+
+		if (SettingsModule != nullptr)
+		{
+			SettingsModule->UnregisterSettings("Project", "Plugins", "MetaHuman Calibration Generator");
+		}
+	}
+
+	void OnClose(TSharedRef<SDockTab> InClosingTab)
+	{
+		TSharedPtr<SMetaHumanCalibrationGeneratorWindow> Window =
+			StaticCastSharedPtr<SMetaHumanCalibrationGeneratorWindow>(InClosingTab->GetContent().ToSharedPtr());
+
+		if (Window)
+		{
+			Window->OnClose();
+		}
+	}
 };
 
 const FName FMetaHumanCalibrationGeneratorModule::TabName = TEXT("MetaHumanCalibration");

@@ -5,37 +5,52 @@
 #include "Templates/SharedPointer.h"
 
 #include "Containers/Map.h"
-#include "Async/Monitor.h"
 
 #include "MetaHumanStereoCalibrator.h"
 
 class FMetaHumanCalibrationPatternDetector
 {
+private:
+
+	struct FPrivateToken {};
+
 public:
 
 	using FDetectedFrame = TMap<FString, TArray<FVector2D>>;
 	using FDetectedFrames = TArray<FDetectedFrame>;
 
-	FMetaHumanCalibrationPatternDetector(TWeakPtr<UE::Wrappers::FMetaHumanStereoCalibrator> InStereoCalibrator);
+	struct FPatternInfo
+	{
+		int32 Width;
+		int32 Height;
+		float SquareSize;
+	};
 
-	void DetectPatterns(const TPair<FString, FString>& InCameraNames,
-						const TPair<TArray<FString>, TArray<FString>>& InFilteredFrames,
-						float InSharpnessThreshold);
+	DECLARE_DELEGATE_OneParam(FProgressReporter, double);
 
-	void DetectPattern(const TPair<FString, FString>& InCameraNames,
-					   const TPair<FString, FString>& InFramePath,
-					   float InSharpnessThreshold);
+	using FFramePaths = TPair<FString, FString>;
+	DECLARE_DELEGATE_RetVal_TwoParams(TOptional<FFramePaths>, FOnFailureFrameProvider, const FFramePaths&, int32);
 
-	FDetectedFrames GetDetectedFrames() const;
-	int32 NumOfDetectedFrames() const;
+	static TUniquePtr<FMetaHumanCalibrationPatternDetector> CreateFromExistingCalibrator(TSharedPtr<UE::Wrappers::FMetaHumanStereoCalibrator> InStereoCalibrator);
+	static TUniquePtr<FMetaHumanCalibrationPatternDetector> CreateFromNew(const FPatternInfo& InBoardInfo, const TMap<FString, FIntVector2>& InCameras, float InScale);
+
+	FMetaHumanCalibrationPatternDetector(FPrivateToken, TSharedPtr<UE::Wrappers::FMetaHumanStereoCalibrator> InStereoCalibrator, TOptional<float> InScale = {});
+
+	void SetOnProgressReporter(FProgressReporter InProgressReporter);
+
+	FDetectedFrames DetectPatterns(const TPair<FString, FString>& InCameraNames,
+								   const TPair<TArray<FString>, TArray<FString>>& InFilteredFrames,
+								   float InSharpnessThreshold, 
+								   FOnFailureFrameProvider InOnFailureFrameProvider = nullptr);
+
+	TOptional<FDetectedFrame> DetectPattern(const TPair<FString, FString>& InCameraNames,
+											const TPair<FString, FString>& InFramePath,
+											float InSharpnessThreshold);
 
 private:
 
-	TOptional<FDetectedFrame> DetectPattern_Private(const TPair<FString, FString>& InCameraNames,
-													const TPair<FString, FString>& InFramePath,
-													float InSharpnessThreshold);
+	TSharedPtr<UE::Wrappers::FMetaHumanStereoCalibrator> StereoCalibrator;
+	TOptional<float> Scale;
 
-	TWeakPtr<UE::Wrappers::FMetaHumanStereoCalibrator> StereoCalibrator;
-
-	mutable UE::CaptureManager::TMonitor<FDetectedFrames> DetectedFrames;
+	FProgressReporter ProgressReporter;
 };

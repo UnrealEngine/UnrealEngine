@@ -3,10 +3,11 @@
 #pragma once
 
 #include "UObject/Object.h"
-
 #include "UObject/SoftObjectPath.h"
 
 #include "Templates/ValueOrError.h"
+
+#include "MetaHumanAreaOfInterest.h"
 
 #include "MetaHumanCalibrationGeneratorOptions.generated.h"
 
@@ -32,7 +33,7 @@ public:
 	bool bAutoSaveAssets = true;
 
 	/** Frames selected for the calibration process */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options", meta = (EditCondition = "!IsSelectedFramesEmpty", EditConditionHides))
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Options", meta = (EditCondition = "!IsSelectedFramesEmpty", EditConditionHides, BlueprintSetter="SetSelectedFrames"))
 	TArray<int32> SelectedFrames;
 
 	/** Rate at which the camera calibration process will sample frames.
@@ -44,17 +45,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options", meta = (EditCondition = "IsSelectedFramesEmpty", EditConditionHides))
 	int32 SampleRate = 30;
 
-	/** The width of the checkerboard used to record the calibration footage. */
+	/** The width of the chessboard used to record the calibration footage. */
 	UE_DEPRECATED(5.7, "Board Pattern Width is deprecated. Use UMetaHumanCalibrationGeneratorConfig object.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Board Pattern Width is deprecated. Use UMetaHumanCalibrationGeneratorConfig object."))
 	int32 BoardPatternWidth_DEPRECATED = 15;
 
-	/** The width of the checkerboard used to record the calibration footage. */
+	/** The width of the chessboard used to record the calibration footage. */
 	UE_DEPRECATED(5.7, "Board Pattern Height is deprecated. Use UMetaHumanCalibrationGeneratorConfig object.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Board Pattern Height is deprecated. Use UMetaHumanCalibrationGeneratorConfig object."))
 	int32 BoardPatternHeight_DEPRECATED = 10;
 
-	/** The square size of the checkerboard used to record the calibration footage. */
+	/** The square size of the chessboard used to record the calibration footage. */
 	UE_DEPRECATED(5.7, "Board Square Size is deprecated. Use UMetaHumanCalibrationGeneratorConfig object.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Board Square Size is deprecated. Use UMetaHumanCalibrationGeneratorConfig object."))
 	float BoardSquareSize_DEPRECATED = 0.75f;
@@ -65,9 +66,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
 	float SharpnessThreshold = 5.0f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
+	TArray<FMetaHumanAreaOfInterest> AreaOfInterestsForCameras;
+
 	TValueOrError<void, FString> CheckOptionsValidity() const;
 
 private:
+
+	UFUNCTION(BlueprintCallable, Category = "Options")
+	void SetSelectedFrames(TArray<int32> InSelectedFrames);
 
 	UFUNCTION()
 	bool IsSelectedFramesEmpty() const;

@@ -3,58 +3,63 @@
 #include "MetaHumanCalibrationPatternDetector.h"
 
 #include "Async/ParallelFor.h"
-
-#include "IImageWrapper.h"
-#include "IImageWrapperModule.h"
-#include "Modules/ModuleManager.h"
+#include "Async/Monitor.h"
+#include "Async/TaskProgress.h"
 
 #include "Misc/FileHelper.h"
 
-namespace UE::MetaHuman::Private
+#include "Utils/MetaHumanCalibrationUtils.h"
+
+TUniquePtr<FMetaHumanCalibrationPatternDetector> 
+FMetaHumanCalibrationPatternDetector::CreateFromExistingCalibrator(TSharedPtr<UE::Wrappers::FMetaHumanStereoCalibrator> InStereoCalibrator)
 {
-
-TArray64<uint8> GetGrayscaleImage(const FString& InFullImagePath)
-{
-	IImageWrapperModule& ImageWrapperModule =
-		FModuleManager::Get().LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
-
-	EImageFormat ImageFormat = ImageWrapperModule.GetImageFormatFromExtension(*InFullImagePath);
-	if (ImageFormat == EImageFormat::Invalid)
-	{
-		return TArray64<uint8>();
-	}
-
-	TArray<uint8> RawFileData;
-	if (!FFileHelper::LoadFileToArray(RawFileData, *InFullImagePath))
-	{
-		return TArray64<uint8>();
-	}
-
-	TSharedPtr<IImageWrapper> ImageWrapper = ImageWrapperModule.CreateImageWrapper(ImageFormat);
-	ImageWrapper->SetCompressed(RawFileData.GetData(), RawFileData.Num());
-
-	TArray64<uint8> ImageData;
-	static constexpr int32 BitDepth = 8;
-	ImageWrapper->GetRaw(ERGBFormat::Gray, BitDepth, ImageData);
-
-	if (ImageData.IsEmpty())
-	{
-		return TArray64<uint8>();
-	}
-
-	return ImageData;
+	return MakeUnique<FMetaHumanCalibrationPatternDetector>(FPrivateToken(), MoveTemp(InStereoCalibrator));
 }
 
+TUniquePtr<FMetaHumanCalibrationPatternDetector> 
+FMetaHumanCalibrationPatternDetector::CreateFromNew(const FPatternInfo& InBoardInfo, const TMap<FString, FIntVector2>& InCameras, float InScale)
+{
+	TSharedPtr<UE::Wrappers::FMetaHumanStereoCalibrator> StereoCalibrator = 
+		MakeShared<UE::Wrappers::FMetaHumanStereoCalibrator>();
+
+	bool bResult = StereoCalibrator->Init(InBoardInfo.Width, InBoardInfo.Height, InBoardInfo.SquareSize);
+	if (!bResult)
+	{
+		return nullptr;
+	}
+
+	for (const TPair<FString, FIntVector2>& Camera : InCameras)
+	{
+		bResult &= StereoCalibrator->AddCamera(Camera.Key, Camera.Value.X * InScale, Camera.Value.Y * InScale);
+	}
+
+	if (!bResult)
+	{
+		return nullptr;
+	}
+
+	return MakeUnique<FMetaHumanCalibrationPatternDetector>(FPrivateToken(), MoveTemp(StereoCalibrator), InScale);
 }
 
-FMetaHumanCalibrationPatternDetector::FMetaHumanCalibrationPatternDetector(TWeakPtr<UE::Wrappers::FMetaHumanStereoCalibrator> InStereoCalibrator)
+FMetaHumanCalibrationPatternDetector::FMetaHumanCalibrationPatternDetector(
+	FPrivateToken,
+	TSharedPtr<UE::Wrappers::FMetaHumanStereoCalibrator> InStereoCalibrator,
+	TOptional<float> InScale)
 	: StereoCalibrator(MoveTemp(InStereoCalibrator))
+	, Scale(MoveTemp(InScale))
 {
 }
 
-void FMetaHumanCalibrationPatternDetector::DetectPatterns(const TPair<FString, FString>& InCameraNames,
-														  const TPair<TArray<FString>, TArray<FString>>& InFilteredFrames,
-														  float InSharpnessThreshold)
+void FMetaHumanCalibrationPatternDetector::SetOnProgressReporter(FProgressReporter InProgressReporter)
+{
+	ProgressReporter = MoveTemp(InProgressReporter);
+}
+
+FMetaHumanCalibrationPatternDetector::FDetectedFrames 
+FMetaHumanCalibrationPatternDetector::DetectPatterns(const TPair<FString, FString>& InCameraNames,
+													 const TPair<TArray<FString>, TArray<FString>>& InFilteredFrames,
+													 float InSharpnessThreshold,
+													 FOnFailureFrameProvider InOnFailureFrameProvider)
 {
 	using namespace UE::CaptureManager;
 	using namespace UE::Wrappers;
@@ -65,11 +70,24 @@ void FMetaHumanCalibrationPatternDetector::DetectPatterns(const TPair<FString, F
 	const FString& SecondCameraName = InCameraNames.Value;
 
 	static constexpr int32 NumberOfThreads = 4;
-	const int32 NumberOfImagesPerThread = InFilteredFrames.Key.Num() / NumberOfThreads;
 	const int32 TotalNumberOfImages = InFilteredFrames.Key.Num();
+	int32 NumberOfThreadsActuallyUsed = NumberOfThreads > TotalNumberOfImages ? TotalNumberOfImages : NumberOfThreads;
 
-	ParallelFor(NumberOfThreads, [&](int32 InChunkIndex)
+	const int32 NumberOfImagesPerThread = InFilteredFrames.Key.Num() / NumberOfThreadsActuallyUsed;
+
+	TSharedPtr<FTaskProgress> TaskProgress;
+	if (ProgressReporter.IsBound())
 	{
+		TaskProgress = 
+			MakeShared<FTaskProgress>(NumberOfThreadsActuallyUsed, FTaskProgress::FProgressReporter::CreateLambda([this](double InProgress)
+			{
+				ProgressReporter.Execute(InProgress);
+			}));
+	}
+
+	ParallelFor(NumberOfThreadsActuallyUsed, [&](int32 InChunkIndex)
+	{
+		FTaskProgress::FTask Task = TaskProgress ? TaskProgress->StartTask() : FTaskProgress::FTask();
 		int32 StartIndex = InChunkIndex * NumberOfImagesPerThread;
 
 		if (StartIndex > TotalNumberOfImages)
@@ -77,7 +95,7 @@ void FMetaHumanCalibrationPatternDetector::DetectPatterns(const TPair<FString, F
 			return;
 		}
 
-		int32 NumberOfFrames = (StartIndex + NumberOfImagesPerThread) < TotalNumberOfImages ?
+		int32 NumberOfFrames = (StartIndex + NumberOfImagesPerThread) <= TotalNumberOfImages ?
 			NumberOfImagesPerThread : FMath::Min(TotalNumberOfImages - NumberOfImagesPerThread, 0);
 
 		const int32 Left = TotalNumberOfImages - (StartIndex + NumberOfImagesPerThread);
@@ -88,87 +106,101 @@ void FMetaHumanCalibrationPatternDetector::DetectPatterns(const TPair<FString, F
 
 		for (int32 Index = StartIndex; Index < StartIndex + NumberOfFrames; ++Index)
 		{
-			TOptional<FDetectedFrame> DetectedFrame = 
-				DetectPattern_Private({ FirstCameraName, SecondCameraName }, { InFilteredFrames.Key[Index], InFilteredFrames.Value[Index] }, InSharpnessThreshold);
+			FFramePaths CurrentFrame = { InFilteredFrames.Key[Index], InFilteredFrames.Value[Index] };
+			TOptional<FDetectedFrame> DetectedFrame =
+				DetectPattern({ FirstCameraName, SecondCameraName }, CurrentFrame, InSharpnessThreshold);
+
+			if (!DetectedFrame.IsSet() && InOnFailureFrameProvider.IsBound())
+			{
+				for (int32 Try = 1; Try <= 5; ++Try)
+				{
+					TOptional<FFramePaths> NewFrame = InOnFailureFrameProvider.Execute(CurrentFrame, Try);
+
+					if (!NewFrame.IsSet())
+					{
+						break;
+					}
+
+					DetectedFrame =
+						DetectPattern({ FirstCameraName, SecondCameraName }, NewFrame.GetValue(), InSharpnessThreshold);
+
+					if (DetectedFrame.IsSet())
+					{
+						break;
+					}
+				}
+			}
+
+			Task.Update(1.0 / (StartIndex + NumberOfFrames));
 
 			if (DetectedFrame.IsSet())
 			{
-				TMonitor<FDetectedFrames>::FHelper Helper = DetectedFrames.Lock();
+				TMonitor<FDetectedFrames>::FHelper Helper = ValidFrames.Lock();
 				Helper->Emplace(MoveTemp(DetectedFrame.GetValue()));
 			}
 		}
 	});
-}
 
-void FMetaHumanCalibrationPatternDetector::DetectPattern(const TPair<FString, FString>& InCameraNames,
-														 const TPair<FString, FString>& InFramePath,
-														 float InSharpnessThreshold)
-{
-	using namespace UE::CaptureManager;
-
-	TOptional<FDetectedFrame> DetectedFrame = DetectPattern_Private(InCameraNames, InFramePath, InSharpnessThreshold);
-
-	if (DetectedFrame.IsSet())
-	{
-		TMonitor<FDetectedFrames>::FHelper Helper = DetectedFrames.Lock();
-		Helper->Emplace(MoveTemp(DetectedFrame.GetValue()));
-	}
+	return ValidFrames.Claim();
 }
 
 TOptional<FMetaHumanCalibrationPatternDetector::FDetectedFrame> 
-FMetaHumanCalibrationPatternDetector::DetectPattern_Private(const TPair<FString, FString>& InCameraNames,
-															const TPair<FString, FString>& InFramePath,
-															float InSharpnessThreshold)
+FMetaHumanCalibrationPatternDetector::DetectPattern(const TPair<FString, FString>& InCameraNames,
+													const TPair<FString, FString>& InFramePath,
+													float InSharpnessThreshold)
 {
 	using namespace UE::Wrappers;
-	if (TSharedPtr<FMetaHumanStereoCalibrator> StereoCalibratorShared = StereoCalibrator.Pin())
+
+	FString FirstCameraImagePath = InFramePath.Key;
+	TOptional<FImage> FirstCameraImageOpt = UE::MetaHuman::GetGrayscaleImage(FirstCameraImagePath);
+	if (!FirstCameraImageOpt.IsSet())
 	{
-		FString FirstCameraImagePath = InFramePath.Key;
-		TArray64<uint8> FirstCameraImage = UE::MetaHuman::Private::GetGrayscaleImage(FirstCameraImagePath);
-		if (FirstCameraImage.IsEmpty())
+		return {};
+	}
+
+	FString SecondCameraImagePath = InFramePath.Value;
+	TOptional<FImage> SecondCameraImageOpt = UE::MetaHuman::GetGrayscaleImage(SecondCameraImagePath);
+	if (!SecondCameraImageOpt.IsSet())
+	{
+		return {};
+	}
+
+	FImage FirstCameraImage = MoveTemp(FirstCameraImageOpt.GetValue());
+	FImage SecondCameraImage = MoveTemp(SecondCameraImageOpt.GetValue());
+
+	if (Scale.IsSet())
+	{
+		float ScaleValue = Scale.GetValue();
+
+		FImageCore::ResizeImageInPlace(FirstCameraImage, FirstCameraImage.SizeX * ScaleValue, FirstCameraImage.SizeY * ScaleValue);
+		FImageCore::ResizeImageInPlace(SecondCameraImage, SecondCameraImage.SizeX * ScaleValue, SecondCameraImage.SizeY * ScaleValue);
+	}
+
+	TArray<FVector2D> FirstCameraImageCornerPoints;
+	double FirstCameraImageChessboardSharpness;
+	bool bFirstCameraDetectResult = StereoCalibrator->DetectPattern(InCameraNames.Key, FirstCameraImage.RawData.GetData(), FirstCameraImageCornerPoints, FirstCameraImageChessboardSharpness);
+
+	TArray<FVector2D> SecondCameraImageCornerPoints;
+	double SecondCameraImageChessboardSharpness;
+	bool bSecondCameraDetectResult = StereoCalibrator->DetectPattern(InCameraNames.Value, SecondCameraImage.RawData.GetData(), SecondCameraImageCornerPoints, SecondCameraImageChessboardSharpness);
+
+	if (bFirstCameraDetectResult &&
+		bSecondCameraDetectResult &&
+		FirstCameraImageChessboardSharpness < InSharpnessThreshold &&
+		SecondCameraImageChessboardSharpness < InSharpnessThreshold)
+	{
+		if (Scale.IsSet())
 		{
-			return {};
+			UE::MetaHuman::ScalePointsInPlace(FirstCameraImageCornerPoints, Scale.GetValue());
+			UE::MetaHuman::ScalePointsInPlace(SecondCameraImageCornerPoints, Scale.GetValue());
 		}
 
-		TArray<FVector2D> FirstCameraImageCornerPoints;
-		double FirstCameraImageChessboardSharpness = 0.0;
+		FDetectedFrame ValidFrame;
+		ValidFrame.Emplace(InCameraNames.Key, FirstCameraImageCornerPoints);
+		ValidFrame.Emplace(InCameraNames.Value, SecondCameraImageCornerPoints);
 
-		bool bFirstCameraDetectResult = StereoCalibratorShared->DetectPattern(InCameraNames.Key, FirstCameraImage.GetData(), FirstCameraImageCornerPoints, FirstCameraImageChessboardSharpness);
-
-		FString SecondCameraImagePath = InFramePath.Value;
-		TArray64<uint8> SecondCameraImage = UE::MetaHuman::Private::GetGrayscaleImage(SecondCameraImagePath);
-		if (SecondCameraImage.IsEmpty())
-		{
-			return {};
-		}
-
-		TArray<FVector2D> SecondCameraImageCornerPoints;
-		double SecondCameraImageChessboardSharpness = 0.0;
-
-		bool bSecondCameraDetectResult = StereoCalibratorShared->DetectPattern(InCameraNames.Value, SecondCameraImage.GetData(), SecondCameraImageCornerPoints, SecondCameraImageChessboardSharpness);
-
-		if (bFirstCameraDetectResult &&
-			bSecondCameraDetectResult &&
-			FirstCameraImageChessboardSharpness < InSharpnessThreshold &&
-			SecondCameraImageChessboardSharpness < InSharpnessThreshold)
-		{
-			FDetectedFrame ValidFrame;
-			ValidFrame.Emplace(InCameraNames.Key, FirstCameraImageCornerPoints);
-			ValidFrame.Emplace(InCameraNames.Value, SecondCameraImageCornerPoints);
-
-			return ValidFrame;
-		}
+		return ValidFrame;
 	}
 
 	return {};
-}
-
-FMetaHumanCalibrationPatternDetector::FDetectedFrames FMetaHumanCalibrationPatternDetector::GetDetectedFrames() const
-{
-	return DetectedFrames.GetUnsafe();
-}
-
-int32 FMetaHumanCalibrationPatternDetector::NumOfDetectedFrames() const
-{
-	return DetectedFrames.Lock()->Num();
 }
