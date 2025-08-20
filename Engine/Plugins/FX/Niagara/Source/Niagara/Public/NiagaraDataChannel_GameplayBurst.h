@@ -40,7 +40,7 @@ struct FNDCAccessContext_GameplayBurst : public FNDCAccessContext_MapBase
 	Use with care. Overriding cell size provides more flexibility for users but can cause problems if not done correctly.
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input", meta = (NDCAccessContextInput, EditCondition="bOverrideCellSize"))
-	int32 CellSizeOverride = 2500;
+	FVector CellSizeOverride = FVector(2500.0);
 
 	/** 
 	Padding applied to the bounds of spawned handler systems. 
@@ -48,7 +48,7 @@ struct FNDCAccessContext_GameplayBurst : public FNDCAccessContext_MapBase
 	When systems are attached to the owning component, bounds are the component bounds + SystemBoundsPadding.
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input", meta = (NDCAccessContextInput, EditCondition="bOverrideBoundsPadding"))
-	int32 SystemBoundsPadding = 250;
+	FVector SystemBoundsPadding = FVector(250.0);
 
 	/** Data can optionally be routed by a given Gameplay Tag for additional variation. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input", meta = (NDCAccessContextInput))
@@ -98,8 +98,8 @@ public:
 
 	[[nodiscard]] virtual TNDCAccessContextType GetAccessContextType()const override { return TNDCAccessContextType(FNDCAccessContext_GameplayBurst::StaticStruct()); }
 	[[nodiscard]] const FNDCGameplayBurstAttachmentSettings& GetAttachmentSettings()const{ return AttachmentSettings; }
-	[[nodiscard]] float GetGridCellSize()const { return CellSize; }
-	[[nodiscard]] float GetSystemBoundsPadding()const { return SystemBoundsPadding; }
+	[[nodiscard]] FVector GetGridCellSize()const { return CellSize; }
+	[[nodiscard]] FVector GetSystemBoundsPadding()const { return SystemBoundsPadding; }
 
 protected:
 	
@@ -108,7 +108,7 @@ protected:
 	Internal data and their spawned handler FX are bucketed internally in a world aligned grid of cells.
 	*/
 	UPROPERTY(EditAnywhere, Category = "Grid", meta = (NDCAccessContextInput))
-	int32 CellSize = 2500;
+	FVector CellSize = FVector(2500.0);
 
 	/** 
 	Default System Bounds Padding. Can be overridden by users via the AccessContext.
@@ -117,7 +117,7 @@ protected:
 	For non attached, the bounds will be the CellSize + padding.
 	*/
 	UPROPERTY(EditAnywhere, Category = "Grid", meta = (NDCAccessContextInput))
-	int32 SystemBoundsPadding = 250;
+	FVector SystemBoundsPadding = FVector(250.0);
 
 	/** 
 	Settings controlling whether incoming data should route to the main world aligned spatial grids or use a special bucket attached to and owned by a specific component.
@@ -165,8 +165,8 @@ protected:
 	UPROPERTY()
 	FNDCGameplayBurstAttachmentSettings AttachmentSettings;
 
-	int32 DefaultCellSize = 2500;
-	int32 DefaultSystemBoundsPadding = 250;
+	FVector DefaultCellSize = FVector(2500.0);
+	FVector DefaultSystemBoundsPadding = FVector(250.0);
 
 	/** A tag we use to mark spawned attached components to skip some work re-checking attachment settings. */
 	static const FName AttachedComponentTag;
