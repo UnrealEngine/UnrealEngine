@@ -89,7 +89,7 @@ void UInterchangeActorFactory::ExecuteResetObjectProperties(const UInterchangeBa
 
 namespace UE::Interchange::Private
 {
-	//Per Actor (important for Name uniqueness tracker.
+	//Per Actor (important for Name uniqueness tracker).
 	struct FComponentProcessHelper
 	{
 		AActor* Owner;
