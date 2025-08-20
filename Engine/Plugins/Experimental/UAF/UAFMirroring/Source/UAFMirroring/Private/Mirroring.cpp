@@ -21,7 +21,7 @@ namespace UE::UAF
 	}
 	
 	void BuildReferencePoseMirrorData(
-		const FReferencePose & InReferencePose,
+		const FReferencePose& InReferencePose,
 		EAxis::Type InMirrorAxis,
 		TConstArrayView<FBoneIndexType> InMeshBoneIndexToMirroredMeshBoneIndexMap,
 		TArrayView<FQuat> OutRefPoseMeshSpaceRotations,
@@ -75,7 +75,7 @@ namespace UE::UAF
 	
 	// Get a map from source bone index to mirrored bone index.
 	void BuildMeshBoneIndexMirrorMap(
-		const FReferencePose & InReferencePose,
+		const FReferencePose& InReferencePose,
 		const UMirrorDataTable& InMirrorDataTable,
 		TArrayView<FBoneIndexType> OutMeshBoneIndexToMirroredMeshBoneIndexMap)
 	{
@@ -188,7 +188,12 @@ namespace UE::UAF
 		TConstArrayView<FQuat> InRefPoseMeshSpaceRotations,
 		TConstArrayView<FQuat> InRefPoseMeshSpaceRotationCorrections)
 	{
+		// @todo: check mirror map size
+		
 		const int32 SourceLODBoneNum = InOutLODPose.LocalTransformsView.Num();
+		
+		const int32 RefPoseBoneNum = InOutLODPose.GetRefPose().ReferenceLocalTransforms.Num();
+		checkf(RefPoseBoneNum == InMeshBoneIndexToMirroredMeshBoneIndexMap.Num(), TEXT("Buffer mismatch: %d:%d"), RefPoseBoneNum, InMeshBoneIndexToMirroredMeshBoneIndexMap.Num());
 		
 		if (InMirrorAxis == EAxis::None )
 		{

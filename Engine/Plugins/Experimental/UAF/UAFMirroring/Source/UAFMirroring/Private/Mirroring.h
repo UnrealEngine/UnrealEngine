@@ -22,7 +22,7 @@ namespace UE::UAF
 	 * @note Output arrays are expected to be pre-sized to the number of bones in the reference pose's skeleton (i.e. LOD0).
 	 */
 	void BuildReferencePoseMirrorData(
-		const FReferencePose & InReferencePose,
+		const FReferencePose& InReferencePose,
 		EAxis::Type InMirrorAxis,
 		TConstArrayView<FBoneIndexType> InMeshBoneIndexToMirroredMeshBoneIndexMap,
 		TArrayView<FQuat> OutRefPoseMeshSpaceRotations,
@@ -38,7 +38,7 @@ namespace UE::UAF
 	 * @note Output map is expected to be pre-sized to the number of bones in the reference pose's skeleton (i.e. LOD0)
 	 */
 	void BuildMeshBoneIndexMirrorMap(
-		const FReferencePose & InReferencePose,
+		const FReferencePose& InReferencePose,
 		const UMirrorDataTable& InMirrorDataTable,
 		TArrayView<FBoneIndexType> OutMeshBoneIndexToMirroredMeshBoneIndexMap);
 	

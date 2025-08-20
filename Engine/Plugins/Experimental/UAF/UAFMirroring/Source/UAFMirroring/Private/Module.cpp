@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
+#include "MirroringTraitData.h"
 #include "Animation/MirrorDataTable.h"
 #include "Module/AnimNextModule.h"
 #include "Modules/ModuleInterface.h"
@@ -20,7 +21,14 @@ public:
 			{ UMirrorDataTable::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 		};
 
+		static UScriptStruct* const AllowedStructTypes[] =
+		{
+			FMirroringTraitSetupParams::StaticStruct(),
+			FMirroringTraitApplyToParams::StaticStruct(),
+		};
+		
 		FRigVMRegistry::Get().RegisterObjectTypes(AllowedObjectTypes);
+		FRigVMRegistry::Get().RegisterStructTypes(AllowedStructTypes);
 	}
 
 	virtual void ShutdownModule() override

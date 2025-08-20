@@ -4,19 +4,20 @@
 
 #include "TraitCore/TraitBinding.h"
 #include "TraitCore/TraitSharedData.h"
-#include "Animation/MirrorDataTable.h"
 
 #include "MirroringTraitData.generated.h"
 
+class UMirrorDataTable;
+
 /**
- * Mirroring Settings
+ * Mirroring Setup Parameters
  *
- * This struct holds all the information need to mirror keyframe data (i.e. Bones, Curves, Attributes)
+ * This struct holds the minimal configuration needed to enable a mirror pass.
  *
  * @see UMirrorDataTable, FMirroringTrait, FMirroringAdditiveTrait
  */
-USTRUCT(BlueprintType, meta = (DisplayName = "Mirroring Trait Settings"))
-struct FUAFMirroringTraitSettings
+USTRUCT(BlueprintType, meta = (DisplayName = "Mirroring Trait Setup Parameters"))
+struct FUAFMirroringTraitSetupParams
 {
 	GENERATED_BODY()
 
@@ -24,23 +25,34 @@ struct FUAFMirroringTraitSettings
 	UPROPERTY(EditAnywhere, Category = Settings, meta=(DisplayName = "Mirror"))
 	bool bShouldMirror = true;
 
-	// Whether to mirror bone transforms
-	UPROPERTY(EditAnywhere, Category = Channels, meta=(DisplayName = "Bones", EditCondition="bShouldMirror", EditConditionHides))
-	bool bShouldMirrorBones = true;
-
-	// Whether to mirror animation curves
-	UPROPERTY(EditAnywhere, Category = Channels, meta=(DisplayName = "Curves", EditCondition="bShouldMirror", EditConditionHides))
-	bool bShouldMirrorCurves = true;
-
-	// Whether to mirror attributes
-	UPROPERTY(EditAnywhere, Category = Channels, meta=(DisplayName = "Attributes", EditCondition="bShouldMirror", EditConditionHides))
-	bool bShouldMirrorAttributes = true;
-
 	// Data table to map bones to their mirrored counterpart
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (ExportAsReference="true"))
 	TObjectPtr<const UMirrorDataTable> MirrorDataTable = nullptr;
+};
 
-	// @todo: We need transitions settings (to properly handle DeadBlending).
+/**
+ * Mirroring Apply/Filter Parameters
+ *
+ * This struct holds flags for the channels that can be affected during the mirror pass (i.e. Bones, Curves, Attributes).
+ *
+ * @see FMirroringTrait, FMirroringAdditiveTrait, FAnimNextEvaluationMirroringTask
+ */
+USTRUCT(BlueprintType, meta = (DisplayName = "Mirroring Trait Apply To Parameters"))
+struct FUAFMirroringTraitApplyToParams
+{
+	GENERATED_BODY()
+
+	// Whether to mirror bone transforms
+	UPROPERTY(EditAnywhere, Category = Channels, meta=(DisplayName = "Bones"))
+	bool bShouldMirrorBones = true;
+
+	// Whether to mirror animation curves
+	UPROPERTY(EditAnywhere, Category = Channels, meta=(DisplayName = "Curves"))
+	bool bShouldMirrorCurves = true;
+
+	// Whether to mirror attributes
+	UPROPERTY(EditAnywhere, Category = Channels, meta=(DisplayName = "Attributes"))
+	bool bShouldMirrorAttributes = true;
 };
 
 /** A trait that can mirror an input's keyframe data. */
@@ -48,17 +60,24 @@ USTRUCT(meta = (DisplayName = "Mirroring", ShowTooltip = true))
 struct FMirroringTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()
-	
+
+	// Input node to query the keyframe to be mirrored.
 	UPROPERTY()
 	FAnimNextTraitHandle Input;
 
-	UPROPERTY(EditAnywhere, Category = "Settings", meta=(ShowOnlyInnerProperties))
-	FUAFMirroringTraitSettings Settings;
+	// Defines whether to perform mirror pass (and what data table to use).
+	UPROPERTY(EditAnywhere, Category = "Setup", meta=(ShowOnlyInnerProperties))
+	FUAFMirroringTraitSetupParams Setup;
+
+	// Defines what channels will be affected during the mirror pass.
+	UPROPERTY(EditAnywhere, Category = "Apply To", meta=(ShowOnlyInnerProperties))
+	FUAFMirroringTraitApplyToParams ApplyTo;
 	
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
 	GeneratorMacro(Input) \
-	GeneratorMacro(Settings) \
+	GeneratorMacro(Setup) \
+	GeneratorMacro(ApplyTo) \
 
 	GENERATE_TRAIT_LATENT_PROPERTIES(FMirroringTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
@@ -70,12 +89,18 @@ struct FMirroringAdditiveTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Settings", meta=(ShowOnlyInnerProperties))
-	FUAFMirroringTraitSettings Settings;
+	// Defines whether to perform mirror pass (and what data table to use).
+	UPROPERTY(EditAnywhere, Category = "Setup", meta=(ShowOnlyInnerProperties))
+	FUAFMirroringTraitSetupParams Setup;
 
+	// Defines what channels will be affected during the mirror pass.
+	UPROPERTY(EditAnywhere, Category = "Apply To", meta=(ShowOnlyInnerProperties))
+	FUAFMirroringTraitApplyToParams ApplyTo;
+	
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
-	GeneratorMacro(Settings) \
+	GeneratorMacro(Setup) \
+	GeneratorMacro(ApplyTo) \
 
 	GENERATE_TRAIT_LATENT_PROPERTIES(FMirroringAdditiveTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
@@ -84,7 +109,8 @@ struct FMirroringAdditiveTraitSharedData : public FAnimNextTraitSharedData
 namespace UE::UAF
 {
 	// Namespaced alias
-	using FMirroringTraitSettings = FUAFMirroringTraitSettings;
+	using FMirroringTraitSetupParams = FUAFMirroringTraitSetupParams;
+	using FMirroringTraitApplyToParams = FUAFMirroringTraitApplyToParams;
 	using FMirroringTraitData = FMirroringTraitSharedData;
 	using FMirroringAdditiveTraitData = FMirroringAdditiveTraitSharedData;
 	
