@@ -6,6 +6,7 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "GeometryScript/GeometryScriptSelectionTypes.h"
+#include "OrientedBoxTypes.h"
 #include "ContainmentFunctions.generated.h"
 
 #define UE_API GEOMETRYSCRIPTINGCORE_API
@@ -83,7 +84,29 @@ public:
 	int SimplifyToFaceCount = 0;
 };
 
+UENUM()
+enum class FGeometryScriptFitOrientedBoxMethod : uint8
+{
+	// Use an iterative method to fit the oriented box, starting from a fast initial guess and locally refining
+	FastIterative,
+	// Use a precise method to fit the oriented box, testing a potentially large space of options for the best fit
+	Precise
+};
 
+USTRUCT(BlueprintType)
+struct FGeometryScriptFitOrientedBoxOptions
+{
+	GENERATED_BODY()
+public:
+	/* Minimum length of the resulting bounding box along any of its principal directions */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta=(ClampMin=0))
+	double MinBoxDimension = .01;
+
+	/* Method to use for fitting the bounding box */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	FGeometryScriptFitOrientedBoxMethod FitMethod = FGeometryScriptFitOrientedBoxMethod::FastIterative;
+
+};
 
 
 UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_Containment"))
@@ -140,6 +163,20 @@ public:
 		UPARAM(DisplayName = "Hull Mesh", ref) UDynamicMesh* CopyToMesh, 
 		UPARAM(DisplayName = "Hull Mesh") UDynamicMesh*& CopyToMeshOut, 
 		FGeometryScriptConvexDecompositionOptions Options,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
+	 * Compute an oriented box fitting a given Target Mesh, or optionally a selection of the mesh
+	 *
+	 * @param Selection	Selection of mesh faces/vertices to contain in the oriented box. If not provided, entire mesh is used.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Containment", meta = (ScriptMethod, KeyWords = "Fit Bounding OBB"))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	ComputeMeshOrientedBox(
+		UDynamicMesh* TargetMesh,
+		FOrientedBox& OrientedBoxOut,
+		FGeometryScriptMeshSelection Selection,
+		FGeometryScriptFitOrientedBoxOptions Options,
 		UGeometryScriptDebug* Debug = nullptr);
 
 };

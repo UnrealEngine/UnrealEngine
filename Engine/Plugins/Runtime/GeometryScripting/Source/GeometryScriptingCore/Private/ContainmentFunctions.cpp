@@ -8,6 +8,7 @@
 #include "Operations/MeshConvexHull.h"
 #include "Operations/MeshProjectionHull.h"
 #include "ShapeApproximation/MeshSimpleShapeApproximation.h"
+#include "MinVolumeBox3.h"
 #include "UDynamicMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ContainmentFunctions)
@@ -200,6 +201,81 @@ UDynamicMesh* UGeometryScriptLibrary_ContainmentFunctions::ComputeMeshConvexDeco
 }
 
 
+
+UDynamicMesh* UGeometryScriptLibrary_ContainmentFunctions::ComputeMeshOrientedBox(
+	UDynamicMesh* TargetMesh,
+	FOrientedBox& OrientedBoxOut,
+	FGeometryScriptMeshSelection Selection,
+	FGeometryScriptFitOrientedBoxOptions Options,
+	UGeometryScriptDebug* Debug)
+{
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ComputeMeshOrientedBox_InvalidInput", "ComputeMeshOrientedBox: TargetMesh is Null"));
+		return TargetMesh;
+	}
+
+	TargetMesh->ProcessMesh([&OrientedBoxOut, &Selection, &Options, Debug](const FDynamicMesh3& ProcessMesh)
+		{
+			TArray<int32> SelectedVertices;
+
+			if (!Selection.IsEmpty())
+			{
+				Selection.ProcessByVertexID(ProcessMesh, 
+					[&SelectedVertices](int32 VertexID) { SelectedVertices.Add(VertexID); }
+				);
+			}
+			else
+			{
+				SelectedVertices.Reserve(ProcessMesh.VertexCount());
+				for (int32 VID : ProcessMesh.VertexIndicesItr())
+				{
+					SelectedVertices.Add(VID);
+				}
+			}
+
+			int32 VertexCount = SelectedVertices.Num();
+			if (VertexCount == 0)
+			{
+				UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::OperationFailed, LOCTEXT("ComputeMeshOrientedBox_Failed", "ComputeMeshOrientedBox: Cannot find bounds of zero vertices"));
+				return;
+			}
+
+			FOrientedBox3d ResultBox;
+			
+			bool bUseExactComputationForBox = Options.FitMethod == FGeometryScriptFitOrientedBoxMethod::Precise;
+			double MinDimension = FMath::Max(0., Options.MinBoxDimension);
+			FMinVolumeBox3d MinBoxCalc;
+			bool bMinBoxOK = MinBoxCalc.Solve(SelectedVertices.Num(),
+				[&ProcessMesh, &SelectedVertices](int32 Index)
+				{ return ProcessMesh.GetVertex(SelectedVertices[Index]); },
+				bUseExactComputationForBox, nullptr
+			);
+				
+			if (bMinBoxOK && MinBoxCalc.IsSolutionAvailable())
+			{
+				MinBoxCalc.GetResult(ResultBox);
+				double MinHalfDimension = MinDimension * .5;
+				for (int32 SubIdx = 0; SubIdx < 3; ++SubIdx)
+				{
+					ResultBox.Extents[SubIdx] = FMath::Max(MinHalfDimension, ResultBox.Extents[SubIdx]);
+				}
+				ResultBox = ResultBox.ReparameterizedCloserToWorldFrame();
+			}
+			else
+			{
+				// Fitting failed; fall back to AABB
+				ResultBox = ProcessMesh.GetBounds();
+				UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::OperationFailed, LOCTEXT("ComputeMeshOrientedBox_Failed", "ComputeMeshOrientedBox: Failed to fit oriented box; falling back to axis-aligned box."));
+			}
+			
+			// convert result to the BP-accessible oriented box type
+			OrientedBoxOut = (FOrientedBox)ResultBox;
+		}
+	);
+
+	return TargetMesh;
+}
 
 
 
