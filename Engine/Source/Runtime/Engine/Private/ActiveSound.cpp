@@ -481,6 +481,7 @@ void FActiveSound::ClearAudioComponent()
 
 	OwnerID = 0;
 	OwnerName = NAME_None;
+	OwnerKey = FObjectKey{};
 }
 
 void FActiveSound::SetAudioComponent(const FActiveSound& ActiveSound)
@@ -491,6 +492,7 @@ void FActiveSound::SetAudioComponent(const FActiveSound& ActiveSound)
 
 	OwnerID = ActiveSound.OwnerID;
 	OwnerName = ActiveSound.OwnerName;
+	OwnerKey = ActiveSound.OwnerKey;
 }
 
 void FActiveSound::SetAudioComponent(const UAudioComponent& Component)
