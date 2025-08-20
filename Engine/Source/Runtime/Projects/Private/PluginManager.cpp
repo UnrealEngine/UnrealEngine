@@ -2897,6 +2897,24 @@ bool FPluginManager::LoadModulesForEnabledPlugins( const ELoadingPhase::Type Loa
 		LogPluginManager, Error, TEXT("LoadModulesForEnabledPlugins called on phase %d after already being called on later phase %d."),
 		static_cast<int32>(LoadingPhase), static_cast<int32>(LastCompletedLoadingPhase));
 
+#if WITH_ENGINE
+	// Engine Startup needs to process all phases, even phases not relevant to the current engine configuration,
+	// (e.g. PostSplashScreen on Server) because some plugins might load themselves on that phase to ensure
+	// they occur before/after related code is intialized on the platforms that have code related to the phase
+	// but they still need to be loaded at SOME point on the platforms that do not have any related code. Rather
+	// than writing code to find those plugins and have them register on the next phase that occurs, just make
+	// sure that every platform processes every phase.
+	// Since the constraint enforced above means we can never go backwards in phases, this constraint means that
+	// every new phase must be the exact successor of the last completed phase (or a repeat of the last phase).
+	UE_CLOG((LastCompletedLoadingPhase == ELoadingPhase::None && LoadingPhase != ELoadingPhase::EarliestPossible)
+		|| (LastCompletedLoadingPhase != ELoadingPhase::None
+			&& static_cast<int32>(LoadingPhase) > static_cast<int32>(LastCompletedLoadingPhase) + 1),
+		LogPluginManager, Error,
+		TEXT("LoadModulesForEnabledPlugins called on phase %d after last being called on phase %d, which skipped phase %d."),
+		static_cast<int32>(LoadingPhase), static_cast<int32>(LastCompletedLoadingPhase),
+		static_cast<int32>(LastCompletedLoadingPhase) + 1);
+#endif
+
 	// We send the broadcast event each time, even if this function is called multiple times with the same phase
 	LastCompletedLoadingPhase = LoadingPhase;
 	LoadingPhaseCompleteEvent.Broadcast(LoadingPhase, bSuccess);

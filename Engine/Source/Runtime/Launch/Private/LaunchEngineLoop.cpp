@@ -3269,6 +3269,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 				PreInitContext.SlateRenderer = SlateRenderer;
 			}
 			else
+#endif // !UE_SERVER
 			{
 				{
 					SCOPED_BOOT_TIMING("LoadModulesForProject(ELoadingPhase::PostSplashScreen)");
@@ -3279,7 +3280,6 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 					}
 				}
 			}
-#endif // !UE_SERVER
 		}
 	}
 #endif // WITH_ENGINE
@@ -3479,12 +3479,27 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 				FPlatformMisc::PlatformHandleSplashScreen(true);
 			}
 		}
-		else if (IsRunningCommandlet())
+		else
+#endif // !UE_SERVER
 		{
-			// Create the engine font services now that the Slate renderer is ready
-			FEngineFontServices::Create();
+#if !UE_SERVER
+			if (IsRunningCommandlet())
+			{
+				// Create the engine font services now that the Slate renderer is ready
+				FEngineFontServices::Create();
+			}
+#endif
+			{
+				SCOPED_BOOT_TIMING("LoadModulesForProject(ELoadingPhase::PreEarlyLoadingScreen)");
+				// Load up all modules that need to hook into the loading screen, even though there
+				// is no loading screen we still need to load the modules registered in that phase.
+				if (!IProjectManager::Get().LoadModulesForProject(ELoadingPhase::PreEarlyLoadingScreen)
+					|| !IPluginManager::Get().LoadModulesForEnabledPlugins(ELoadingPhase::PreEarlyLoadingScreen))
+				{
+					return 1;
+				}
+			}
 		}
-#endif //!UE_SERVER
 
 		//Now that our EarlyStartupScreen is finished, lets take the necessary steps to mount paks, apply .ini cvars, and open the shader libraries if we installed content we expect to handle
 		//If using a bundle manager, assume its handling all this stuff and that we don't have to do it.
