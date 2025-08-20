@@ -369,7 +369,7 @@ void SAvaSequenceTree::CreateAddSequencePresetMenu(UToolMenu* InMenu)
 	if (!SequencerSettings->GetCustomPresetGroups().IsEmpty())
 	{
 		FToolMenuSection& CustomSection = InMenu->FindOrAddSection(TEXT("CustomGroups"));
-		TransitionLogicSection.Label = LOCTEXT("CustomGroupsLabel", "Custom");
+		CustomSection.Label = LOCTEXT("CustomGroupsLabel", "Custom");
 		for (const FAvaSequencePresetGroup& Group : SequencerSettings->GetCustomPresetGroups())
 		{
 			AddGroup(CustomSection, Group);

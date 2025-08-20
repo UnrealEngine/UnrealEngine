@@ -103,7 +103,7 @@ struct FAvaSequencePresetGroup
 	UPROPERTY(EditAnywhere, Category="Sequence")
 	FName GroupName;
 
-	/** The preset that this group represents */
+	/** The presets that this group represents */
 	UPROPERTY(EditAnywhere, Category="Sequence")
 	TArray<FName> PresetNames;
 };

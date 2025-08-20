@@ -211,7 +211,7 @@ uint32 AAvaScene::AddSequences(TConstArrayView<UAvaSequence*> InSequences)
 
 	if (AddedCount == 0)
 	{
-		return false;
+		return 0;
 	}
 
 	ScheduleRebuildSequenceTree();
@@ -222,7 +222,7 @@ uint32 AAvaScene::AddSequences(TConstArrayView<UAvaSequence*> InSequences)
 		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.MotionDesign.Sequence"), TEXT("Action"), TEXT("AddedSequence"));
 	}
 #endif
-	return true;
+	return AddedCount;
 }
 
 void AAvaScene::RemoveSequence(UAvaSequence* InSequence)
