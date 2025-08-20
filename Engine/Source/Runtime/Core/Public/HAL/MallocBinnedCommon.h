@@ -97,6 +97,14 @@
 #	define UE_MBC_LOG_LARGE_ALLOCATION 0
 #endif
 
+#ifndef UE_MBC_LIGHTWEIGHT_BIN_CALLSTACK_TRACKER
+#	define UE_MBC_LIGHTWEIGHT_BIN_CALLSTACK_TRACKER		0
+#endif
+
+#if UE_MBC_LIGHTWEIGHT_BIN_CALLSTACK_TRACKER && !UE_MBC_ALLOCATOR_STATS
+#	error "MB lightweight bin callstack tracker needs UE_MBC_ALLOCATOR_STATS to be enabled."
+#endif
+
 CSV_DECLARE_CATEGORY_EXTERN(MallocBinned);
 
 extern CORE_API float GMallocBinnedFlushThreadCacheMaxWaitTime;
@@ -187,6 +195,8 @@ public:
 	};
 
 	static_assert(sizeof(FBundleNode) <= UE_MBC_MIN_SMALL_POOL_ALIGNMENT, "Bundle nodes must fit into the smallest block size");
+
+	CORE_API virtual void OnMallocInitialized() override; 
 
 protected:
 	struct FPtrToPoolMapping
@@ -418,9 +428,13 @@ protected:
 	}
 
 #if UE_MBC_LOG_LARGE_ALLOCATION
-		void LogLargeAllocation(SIZE_T Size) const;
+	void LogLargeAllocation(SIZE_T Size) const;
 #else
-		void LogLargeAllocation(SIZE_T Size) const {};
+	void LogLargeAllocation(SIZE_T Size) const {};
+#endif
+
+#if UE_MBC_LIGHTWEIGHT_BIN_CALLSTACK_TRACKER
+	void TrackBinAllocation(uint32 BinSize, uint32 TotalAllocatedMem);
 #endif
 };
 

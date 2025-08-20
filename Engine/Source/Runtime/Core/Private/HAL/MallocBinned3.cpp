@@ -740,6 +740,11 @@ void* FMallocBinned3::MallocExternal(SIZE_T Size, uint32 Alignment)
 		Table.HeadEndAlloc(Size);
 		AllocatedSmallPoolMemory.fetch_add(Table.BinSize, std::memory_order_relaxed);
 #endif
+
+#if UE_MBC_LIGHTWEIGHT_BIN_CALLSTACK_TRACKER
+		TrackBinAllocation(Table.BinSize, Table.TotalAllocatedMem);
+#endif
+
 		if (GMallocBinnedAllocExtra)
 		{
 			if (Lists)
@@ -1077,7 +1082,7 @@ void FMallocBinned3::DumpAllocatorStats(class FOutputDevice& Ar)
 	{
 		const float Fragmentation = 1.0f - (float)SmallPoolTables[i].TotalUsedBins / (float)SmallPoolTables[i].TotalAllocatedBins;
 		const float TotalMem = (float)SmallPoolTables[i].TotalAllocatedMem / 1024.0f / 1024.0f;
-		Ar.Logf(TEXT("Bin %6d Fragrmentation %d %%, Wasted Mem %.2f MB, Total Allocated Mem %.2f MB"), 
+		Ar.Logf(TEXT("Bin %6d Fragmentation %d %%, Wasted Mem %.2f MB, Total Allocated Mem %.2f MB"), 
 			PoolIndexToBinSize(i), int(Fragmentation * 100.0f), TotalMem * Fragmentation, TotalMem);
 	}
 

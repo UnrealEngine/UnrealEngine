@@ -452,6 +452,8 @@ FMallocBinned2::~FMallocBinned2()
 
 void FMallocBinned2::OnMallocInitialized()
 {
+	TMallocBinnedCommon::OnMallocInitialized();
+
 #if UE_USE_VERYLARGEPAGEALLOCATOR
 	FCoreDelegates::GetLowLevelAllocatorMemoryTrimDelegate().AddLambda([this]()
 		{
@@ -466,7 +468,6 @@ void FMallocBinned2::OnMallocInitialized()
 			CachedOSPageAllocator.Refresh();
 		}
 	);
-
 #endif
 }
 
@@ -581,6 +582,10 @@ void* FMallocBinned2::MallocExternalSmall(SIZE_T Size, uint32 Alignment)
 #if UE_MB2_ALLOCATOR_STATS
 	++Table.TotalUsedBins;
 	AllocatedSmallPoolMemory.fetch_add(Table.BinSize, std::memory_order_relaxed);
+#endif
+
+#if UE_MBC_LIGHTWEIGHT_BIN_CALLSTACK_TRACKER
+	TrackBinAllocation(Table.BinSize, Table.TotalAllocatedMem);
 #endif
 
 	if (GMallocBinnedAllocExtra)
@@ -928,6 +933,14 @@ void FMallocBinned2::DumpAllocatorStats(class FOutputDevice& Ar)
 			AllocatedOSSmallPoolMemory + AllocatedLargePoolMemoryWAlignment + PoolInfoMemory + Binned2HashMemory + TLSMemory.load(std::memory_order_relaxed)
 			) / (1024.0f * 1024.0f));
 	Ar.Logf(TEXT("Cached free OS pages: %fmb"), ((double)OSPageAllocatorCachedFreeSize) / (1024.0f * 1024.0f));
+
+	for (int32 i = 0; i < UE_MB2_SMALL_POOL_COUNT; i++)
+	{
+		const float Fragmentation = 1.0f - (float)SmallPoolTables[i].TotalUsedBins / (float)SmallPoolTables[i].TotalAllocatedBins;
+		const float TotalMem = (float)SmallPoolTables[i].TotalAllocatedMem / 1024.0f / 1024.0f;
+		Ar.Logf(TEXT("Bin %6d Fragmentation %d %%, Wasted Mem %.2f MB, Total Allocated Mem %.2f MB"),
+				PoolIndexToBinSize(i), int(Fragmentation * 100.0f), TotalMem * Fragmentation, TotalMem);
+	}
 
 #if !PLATFORM_UNIX && !PLATFORM_ANDROID
 	// Doesn't implemented
