@@ -753,10 +753,6 @@ class FWorldPartitionStreamingGenerator
 		{
 			ActorDescView.SetForcedNoRuntimeGrid();
 		}
-		else if (ActorDescView.GetRuntimeGrid().IsNone())
-		{			
-			ActorDescView.SetRuntimeGrid(DefaultGrid);
-		}
 	}
 
 	void ResolveRuntimeDataLayers(FStreamingGenerationActorDescView& ActorDescView, const TArray<const FWorldDataLayersActorDesc*>& InDataLayerResolvers)
