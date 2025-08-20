@@ -112,7 +112,7 @@ void SAssetTableTreeView::Tick(const FGeometry& AllottedGeometry, const double I
 			RebuildTree(true);
 			if (bNeedsToRebuildColumns)
 			{
-				// This resets the column information only. It does NOT nuke the table data.
+				// This resets the column information only. It does NOT reset the table data.
 				GetAssetTable()->Reset();
 				RebuildColumns();
 				bNeedsToRebuildColumns = false;

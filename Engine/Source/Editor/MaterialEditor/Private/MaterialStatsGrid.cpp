@@ -700,7 +700,7 @@ void FMaterialStatsGrid::OnShaderChanged()
 
 void FMaterialStatsGrid::OnColumnNumChanged()
 {
-	// nuke all rows to rebuild columns
+	// reset all rows to rebuild columns
 	BuildStaticRows();
 	OnShaderChanged();
 }
