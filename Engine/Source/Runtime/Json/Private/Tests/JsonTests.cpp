@@ -1110,7 +1110,12 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 					"			\"InnerData1\": \"value\""	LINE_TERMINATOR_ANSI
 					"		},"								LINE_TERMINATOR_ANSI
 					"		[],"							LINE_TERMINATOR_ANSI
-					"		[ 1, 2, 3, 4 ],"				LINE_TERMINATOR_ANSI
+					"		["								LINE_TERMINATOR_ANSI
+					"			1,"							LINE_TERMINATOR_ANSI
+					"			2,"							LINE_TERMINATOR_ANSI
+					"			3,"							LINE_TERMINATOR_ANSI
+					"			4"							LINE_TERMINATOR_ANSI		
+					"		],"								LINE_TERMINATOR_ANSI
 					"		{"								LINE_TERMINATOR_ANSI
 					"		},"								LINE_TERMINATOR_ANSI
 					"		\"value\","						LINE_TERMINATOR_ANSI

@@ -111,7 +111,7 @@ public:
 		check(CanWriteObjectWithoutIdentifier());
 		WriteCommaIfNeeded();
 
-		if ( PreviousTokenWritten != EJsonToken::Comma && PreviousTokenWritten != EJsonToken::None )
+		if (PreviousTokenWritten != EJsonToken::None )
 		{
 			PrintPolicy::WriteLineTerminator(Stream);
 			PrintPolicy::WriteTabs(Stream, IndentLevel);
@@ -155,7 +155,7 @@ public:
 		check(CanWriteValueWithoutIdentifier());
 		WriteCommaIfNeeded();
 
-		if ( PreviousTokenWritten != EJsonToken::Comma && PreviousTokenWritten != EJsonToken::None )
+		if (PreviousTokenWritten != EJsonToken::None )
 		{
 			PrintPolicy::WriteLineTerminator(Stream);
 			PrintPolicy::WriteTabs(Stream, IndentLevel);
@@ -185,16 +185,13 @@ public:
 		check( Stack.Top() == EJson::Array );
 
 		--IndentLevel;
-		if ( PreviousTokenWritten == EJsonToken::SquareClose || PreviousTokenWritten == EJsonToken::CurlyClose || PreviousTokenWritten == EJsonToken::String )
+
+		if (PreviousTokenWritten != EJsonToken::SquareOpen)
 		{
 			PrintPolicy::WriteLineTerminator(Stream);
 			PrintPolicy::WriteTabs(Stream, IndentLevel);
 		}
-		else if ( PreviousTokenWritten != EJsonToken::SquareOpen )
-		{
-			PrintPolicy::WriteSpace( Stream );
-		}
-
+		
 		PrintPolicy::WriteChar(Stream, CharType(']'));
 		Stack.Pop();
 		PreviousTokenWritten = EJsonToken::SquareClose;
