@@ -28,6 +28,9 @@ public:
 	/** Returns body setups that needs to create their physics meshes before physics state asynchronous creation */
 	virtual void CollectBodySetupsWithPhysicsMeshesToCreate(TSet<UBodySetup*>& OutBodySetups) const {}
 
+	/** Called on the GameThread before the component's physic engine information is created. */
+	virtual void OnAsyncCreatePhysicsStateBegin_GameThread() {}
+
 	/** Used to create any physics engine information for this component outside of the GameThread. */
 	virtual bool OnAsyncCreatePhysicsState(const UE::FTimeout& TimeOut) { return true; }
 

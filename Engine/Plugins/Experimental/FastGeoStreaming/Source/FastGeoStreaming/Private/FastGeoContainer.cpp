@@ -737,28 +737,34 @@ void UFastGeoContainer::OnCreatePhysicsStateBegin_GameThread()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnCreatePhysicsStateBegin_GameThread);
 
-	PendingCreate.PhysicsState.ComponentsToProcess = &CollisionComponents;
-	check(PendingCreate.PhysicsState.TotalNumProcessed == 0);
+	if (!CollisionComponents.IsEmpty())
+	{
+		PendingCreate.PhysicsState.ComponentsToProcess = &CollisionComponents;
+		check(PendingCreate.PhysicsState.TotalNumProcessed == 0);
 
-	UWorld* World = GetWorld();
-	check(World);
-	FPhysScene* PhysScene = World->GetPhysicsScene();
-	check(PhysScene);
-	PhysScene->PushAsyncCreatePhysicsStateJob(this);
+		UWorld* World = GetWorld();
+		check(World);
+		FPhysScene* PhysScene = World->GetPhysicsScene();
+		check(PhysScene);
+		PhysScene->PushAsyncCreatePhysicsStateJob(this);
+	}
 }
 
 void UFastGeoContainer::OnDestroyPhysicsStateBegin_GameThread()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnDestroyPhysicsStateBegin_GameThread);
 
-	PendingDestroy.PhysicsState.ComponentsToProcess = &CollisionComponents;
-	check(PendingDestroy.PhysicsState.TotalNumProcessed == 0);
+	if (!CollisionComponents.IsEmpty())
+	{
+		PendingDestroy.PhysicsState.ComponentsToProcess = &CollisionComponents;
+		check(PendingDestroy.PhysicsState.TotalNumProcessed == 0);
 
-	UWorld* World = GetWorld();
-	check(World);
-	FPhysScene* PhysScene = World->GetPhysicsScene();
-	check(PhysScene);
-	verify(PhysScene->PushAsyncDestroyPhysicsStateJob(this));
+		UWorld* World = GetWorld();
+		check(World);
+		FPhysScene* PhysScene = World->GetPhysicsScene();
+		check(PhysScene);
+		verify(PhysScene->PushAsyncDestroyPhysicsStateJob(this));
+	}
 }
 
 bool UFastGeoContainer::AllowsAsyncPhysicsStateCreation() const
@@ -783,14 +789,19 @@ UObject* UFastGeoContainer::GetAsyncPhysicsStateObject() const
 	return const_cast<UFastGeoContainer*>(this);
 }
 
+void UFastGeoContainer::OnAsyncCreatePhysicsStateBegin_GameThread()
+{
+	check(PhysicsStateCreation == EPhysicsStateCreation::NotCreated);
+	check(PendingCreate.PhysicsState.ComponentsToProcess);
+	check(PendingCreate.PhysicsState.ComponentsToProcess->Num());
+	PhysicsStateCreation = EPhysicsStateCreation::Creating;
+}
+
 bool UFastGeoContainer::OnAsyncCreatePhysicsState(const UE::FTimeout& Timeout)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnAsyncCreatePhysicsState);
-	check((PhysicsStateCreation == EPhysicsStateCreation::NotCreated) || 
-		  ((PhysicsStateCreation == EPhysicsStateCreation::Creating) && (PendingCreate.PhysicsState.TotalNumProcessed > 0) && !PendingCreate.PhysicsState.IsCompleted()));
-	PhysicsStateCreation = EPhysicsStateCreation::Creating;
-
-	check(PendingCreate.PhysicsState.ComponentsToProcess);
+	check((PhysicsStateCreation == EPhysicsStateCreation::Creating) && !PendingCreate.PhysicsState.IsCompleted());
+	
 	for (int Index = PendingCreate.PhysicsState.TotalNumProcessed; Index < PendingCreate.PhysicsState.ComponentsToProcess->Num(); ++Index)
 	{
 		FFastGeoComponent* Component = (*PendingCreate.PhysicsState.ComponentsToProcess)[Index];
@@ -824,6 +835,8 @@ void UFastGeoContainer::OnAsyncDestroyPhysicsStateBegin_GameThread()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnAsyncDestroyPhysicsStateBegin_GameThread);
 	check(PhysicsStateCreation == EPhysicsStateCreation::Created);
+	check(PendingDestroy.PhysicsState.ComponentsToProcess);
+	check(PendingDestroy.PhysicsState.ComponentsToProcess->Num());
 	PhysicsStateCreation = EPhysicsStateCreation::Destroying;
 
 	for (FFastGeoComponent* Component : CollisionComponents)
@@ -836,8 +849,6 @@ bool UFastGeoContainer::OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnAsyncDestroyPhysicsState);
 
-	//for (FFastGeoComponent* Component : CollisionComponents)
-	check(PendingDestroy.PhysicsState.ComponentsToProcess);
 	for (int Index = PendingDestroy.PhysicsState.TotalNumProcessed; Index < PendingDestroy.PhysicsState.ComponentsToProcess->Num(); ++Index)
 	{
 		FFastGeoComponent* Component = (*PendingDestroy.PhysicsState.ComponentsToProcess)[Index];

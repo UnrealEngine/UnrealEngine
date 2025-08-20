@@ -242,6 +242,11 @@ void FPhysScene_AsyncPhysicsStateJobQueue::FJob::OnPreExecute_GameThread() const
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPhysScene_AsyncPhysicsStateJobQueue::OnPreExecute_GameThread);
 	switch (Type)
 	{
+		case EJobType::CreatePhysicsState:
+		{
+			Processor->OnAsyncCreatePhysicsStateBegin_GameThread();
+		}
+		break;
 		case EJobType::DestroyPhysicsState:
 		{
 			Processor->OnAsyncDestroyPhysicsStateBegin_GameThread();
