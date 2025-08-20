@@ -21,6 +21,7 @@
 #include "ProfilingDebugging/TraceScreenshot.h"
 #include "UnrealClient.h"
 #include "UnrealEngine.h"
+#include "GauntletModule.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AutomatedPerfTestControllerBase)
 
@@ -119,6 +120,7 @@ UAutomatedPerfTestControllerBase::UAutomatedPerfTestControllerBase(const FObject
 	, bRequestsVideoCapture(false)
 	, bRequestsLockedDynRes(false)
 	, InsightsRegionID(0)
+	, ArtifactOutputPath()
     , CSVOutputMode(EAutomatedPerfTestCSVOutputMode::Single)
 {
 	// cache this off once, so that it's consistent throughout a session
@@ -203,7 +205,8 @@ bool UAutomatedPerfTestControllerBase::TryStopInsightsTrace()
 
 bool UAutomatedPerfTestControllerBase::TryStartCSVProfiler()
 {
-	return TryStartCSVProfiler(GetCSVFilename());
+	const FString DestinationFolder = ArtifactOutputPath.IsEmpty() ? FString() : FPaths::Combine(ArtifactOutputPath, "CSV");
+	return TryStartCSVProfiler(GetCSVFilename(), DestinationFolder);
 }
 
 bool UAutomatedPerfTestControllerBase::TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder, int32 Frames)
@@ -222,6 +225,9 @@ bool UAutomatedPerfTestControllerBase::TryStartCSVProfiler(FString CSVFileName, 
 		CsvProfiler->SetMetadata(TEXT("Datetime"), *TestDatetime);
 		CsvProfiler->SetMetadata(TEXT("ResX"), *FString::FromInt(GSystemResolution.ResX));
 		CsvProfiler->SetMetadata(TEXT("ResY"), *FString::FromInt(GSystemResolution.ResY));
+
+		UE_LOG(LogGauntlet, Log, TEXT("CSV Profiler Destination Filename: %s, Destination Folder: %s"), 
+				*CSVFileName, DestinationFolder.IsEmpty()? TEXT("<Default>") : *DestinationFolder);
 		
 		CsvProfiler->BeginCapture(Frames, DestinationFolder, CSVFileName);
 		CsvProfiler->SetDeviceProfileName(GetDeviceProfile());
@@ -348,6 +354,7 @@ void UAutomatedPerfTestControllerBase::SetupTest()
 	// Subclasses should implement their own transitions from SetupTest to RunTest depending on their needs
 
 	UE_LOG(LogAutomatedPerfTest, Log, TEXT("CSV Output Mode: %s"), *UEnum::GetValueAsString(CSVOutputMode))
+	UE_LOG(LogGauntlet, Log, TEXT("Setup Test: %s"), *GetTestID());
 }
 
 void UAutomatedPerfTestControllerBase::RunTest()
@@ -358,6 +365,8 @@ void UAutomatedPerfTestControllerBase::RunTest()
 	{
 		IAutomatedPerfTestInterface::Execute_RunTest(GameMode);
 	}
+
+	UE_LOG(LogGauntlet, Log, TEXT("Running Test: %s"), *GetTestID());
 }
 
 void UAutomatedPerfTestControllerBase::TeardownTest(bool bExitAfterTeardown)
@@ -373,13 +382,27 @@ void UAutomatedPerfTestControllerBase::TeardownTest(bool bExitAfterTeardown)
 	{
 		TriggerExitAfterDelay();
 	}
+
+	UE_LOG(LogGauntlet, Log, TEXT("Teardown Test: %s"), *GetTestID());
 }
 
 void UAutomatedPerfTestControllerBase::TriggerExitAfterDelay()
 {
-	FTimerHandle UnusedHandle;
-	
-	GetWorld()->GetTimerManager().SetTimer(UnusedHandle, this, &UAutomatedPerfTestControllerBase::Exit, 1.0, false, GetDefault<UAutomatedPerfTestProjectSettings>()->TeardownToExitDelay);	
+	const float Delay = GetDefault<UAutomatedPerfTestProjectSettings>()->TeardownToExitDelay;
+
+	// Gauntlet test controllers are UObject types.
+	TObjectPtr<UAutomatedPerfTestControllerBase> ControllerInstance(this);
+	FTSTicker::GetCoreTicker().AddTicker(TEXT("ReplayComplete"), Delay, [ControllerInstance](float)
+	{
+		// Capturing this here is safe as this controller is only destroyed after 
+		// Exit is called below and the Gauntlet test ends. When running Gauntlet 
+		// tests, the controller instances are owned by the Gauntlet Module 
+		if(ControllerInstance)
+		{
+			ControllerInstance->Exit();
+		}
+		return false;
+	});
 }
 
 void UAutomatedPerfTestControllerBase::Exit()
@@ -610,10 +633,16 @@ void UAutomatedPerfTestControllerBase::OnInit()
 		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Locking dynamic res requested"))
 		bRequestsLockedDynRes = true;
 	}
+	if (FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.ArtifactOutputPath="), ArtifactOutputPath))
+	{
+		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Artifact Output Path: %s"), *ArtifactOutputPath)
+	}
 	
 	FWorldDelegates::OnPreWorldInitialization.AddUObject(this, &ThisClass::OnPreWorldInitializeInternal);
 
 	InitializeInsights();
+
+	UE_LOG(LogGauntlet, Log, TEXT("Initializing Test: %s"), *GetTestID());
 }
 
 void UAutomatedPerfTestControllerBase::OnTick(float TimeDelta)

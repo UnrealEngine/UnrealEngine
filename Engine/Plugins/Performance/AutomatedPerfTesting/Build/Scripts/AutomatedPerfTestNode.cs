@@ -17,6 +17,7 @@ using System.Reflection;
 using System.Text;
 using static Gauntlet.HordeReport.AutomatedTestSessionData;
 using AutomatedTestSessionData = Gauntlet.HordeReport.AutomatedTestSessionData;
+using AutomatedPerfTesting;
 
 namespace AutomatedPerfTest
 {
@@ -44,6 +45,7 @@ namespace AutomatedPerfTest
 			Log.Info("Your Test GUID is :\n" + TestGuid.ToString() + '\n');
 
 			InitHandledErrors();
+			AutoTestBridge.ActivateTestBridges(GetType(), InContext.BuildInfo.ProjectName);
 
 			LogParser = null;
 		}
@@ -101,14 +103,14 @@ namespace AutomatedPerfTest
 		/// </summary>
 		/// <param name="Platform"></param>
 		/// <returns>{ProjectName}/Saved/Performance/{SubTest}/{Platform}</returns>
-		public string GetPerformanceReportArtifactOutputPath(UnrealTargetPlatform Platform)
-		{ 
-			if(BaseOutputPath == null)
+		public string GetPerformanceReportArtifactOutputPath(UnrealTargetPlatform Platform, TConfigClass Config = null)
+		{
+			if (BaseOutputPath == null)
 			{
 				return TempPerfCSVDir.FullName;
 			}
 
-			return Path.Combine(BaseOutputPath, GetSubtestName(GetCachedConfiguration()), Platform.ToString());
+			return Path.Combine(BaseOutputPath, GetSubtestName(Config ?? GetCachedConfiguration()), Platform.ToString());
 		}
 
 		/// <summary>
@@ -906,6 +908,41 @@ namespace AutomatedPerfTest
 				ClientRole.CommandLineParams.Add("WaitForDebugger");
 			}
 
+			// Get config bridge if specified. This is useful if we want project
+			// specific configuration which can be injected via params 
+			if (!string.IsNullOrEmpty(Config.ConfigBridges))
+			{
+				AutoTestBridge.Initialize(Config.ConfigBridges.Split(","));
+			}
+
+			AutoTestBridge.Configure(Context, Config);
+			AutoTestBridge.ConfigureClient(ClientRole, Context, Config);
+
+			if (AutoTestBridge.IsServerRoleRequired())
+			{
+				string DefaultClientSenderId = $"{Context.BuildInfo.ProjectName}Client";
+				ConfigureServerRole(Config);
+
+				// Some fun necessary commandlines to make sure our sockets are working properly. 
+				string BindAddress = Context.TestParams.ParseValue("bindaddress", "any");
+				ClientRole.CommandLineParams.Add("ini:Engine:[HTTPServer.Listeners]:DefaultBindAddress", BindAddress);
+				ClientRole.CommandLineParams.Add("ini:Engine:[HTTPServer.Listeners]:DefaultReuseAddressAndPort", true);
+				ClientRole.CommandLineParams.Add("logcmds", "LogSockets VeryVerbose");
+
+				// Tell client and server where to send messages to communicate with Gauntlet, and give them standardized names.
+				ClientRole.CommandLineParams.AddUnique("externalrpclistenaddress", RpcExecutor.GetListenAddressAndPort());
+				ClientRole.CommandLineParams.AddUnique("rpcsenderid", DefaultClientSenderId);
+			}
+
+			if (!string.IsNullOrEmpty(Config.ManagedAcountPool))
+			{
+				OverrideManagedAccountPool(Config.ManagedAcountPool);
+			}
+
+			UnrealTargetPlatform Platform = Context.GetRoleContext(UnrealTargetRole.Client).Platform;
+			string ArtifactOutputPath = GetPerformanceReportArtifactOutputPath(Platform, Config);
+			ClientRole.CommandLineParams.AddUnique("AutomatedPerfTest.ArtifactOutputPath", ArtifactOutputPath);
+
 			return Config;
 		}
 
@@ -1064,14 +1101,17 @@ namespace AutomatedPerfTest
 			{
 				Config.TestBuildVersion = OriginalBuildName;
 			}
-			else
+
+			if(string.IsNullOrEmpty(Config.BuildVersion))
 			{
 				// If build version has been overridden for any reason,
 				// this ensures that the CSV metadata matches the test
 				// build version since this var is used while instantiating
 				// perf report importer. 
-				OriginalBuildName = Config.TestBuildVersion;
+				Config.BuildVersion = OriginalBuildName;
 			}
+
+			OriginalBuildName = Config.BuildVersion;
 
 			Log.Info($"Using Test Build Version {Config.TestBuildVersion}");
 
@@ -1081,7 +1121,7 @@ namespace AutomatedPerfTest
 				$"testname={Context.BuildInfo.ProjectName}",
 				"gauntletTestType=AutomatedPerfTest",
 				$"gauntletSubTest={GetSubtestName(Config)}",
-				"testBuildIsPreflight=" + (ReportGenUtils.IsTestingPreflightBuild(OriginalBuildName) ? "1" : "0"),
+				"testBuildIsPreflight=" + (ReportGenUtils.IsTestingPreflightBuild(Config.TestBuildVersion) ? "1" : "0"),
 				$"testBuildVersion={Config.TestBuildVersion}",
 				"testconfigname=" + Config.TestConfigName,
 			];
@@ -1098,6 +1138,36 @@ namespace AutomatedPerfTest
 			}
 
 			ClientRole.CommandLineParams.Add("csvMetadata", "\"" + String.Join(",", CsvMetadata) + "\"");
+		}
+
+		private void ConfigureServerRole(TConfigClass Config)
+		{
+			// Assumed default base port. TODO: Should be overridable. 
+			const int DefaultBasePort = 12321;
+			string DefaultServerSenderId = $"{Context.BuildInfo.ProjectName}Server";
+			UnrealTestRole ServerRole = Config.RequireRole(UnrealTargetRole.Server);
+
+			ServerRole.CommandLineParams.AddUnique("rpcport", DefaultBasePort + 1);
+			ServerRole.CommandLineParams.AddUnique("externalrpclistenaddress", RpcExecutor.GetListenAddressAndPort());
+			ServerRole.CommandLineParams.AddUnique("rpcsenderid", DefaultServerSenderId);
+
+			AutoTestBridge.ConfigureServer(ServerRole, Context, Config);
+		}
+
+		private static void OverrideManagedAccountPool(string ManagedAccountPool)
+		{
+			if (!string.IsNullOrEmpty(ManagedAccountPool))
+			{
+				Type ManagedAccountPoolType = Util.GetTypeWithInterface<IManagedAccountPool>(ManagedAccountPool);
+				MethodInfo InitGenericMethod = typeof(AccountPool).GetMethods(BindingFlags.Static | BindingFlags.Public)
+					.Where(Info => Info.Name == "Initialize" && Info.IsGenericMethod)
+					.First();
+
+				// Invokes Initialize<T>() with given Managed Account Pool implementation
+				// type which will override the existing instance, if any.
+				MethodInfo InitMethodRef = InitGenericMethod.MakeGenericMethod(ManagedAccountPoolType);
+				InitMethodRef.Invoke(null, null);
+			}
 		}
 
 		static protected void GetConfigValues(UnrealTestContext Context, string IniSection, string IniElement, out IReadOnlyList<string> Values)

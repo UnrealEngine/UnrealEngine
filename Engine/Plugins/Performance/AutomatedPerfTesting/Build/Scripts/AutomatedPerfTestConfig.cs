@@ -12,7 +12,7 @@ using Log = EpicGames.Core.Log;
 
 namespace AutomatedPerfTest
 {
-	public class AutomatedPerfTestConfigBase : UnrealTestConfiguration
+	public class AutomatedPerfTestConfigBase : EpicGameTestConfig
 	{
 		/// <summary>
 		/// Used to override the test controller portion of the data source name
@@ -185,6 +185,24 @@ namespace AutomatedPerfTest
 		/// </summary>
 		[AutoParamWithNames("", "AutomatedPerfTest.TestBuildVersion")]
 		public string TestBuildVersion = "";
+
+		/// <summary>
+		/// Overrides build version. If empty, default build version will be used. 
+		/// </summary>
+		[AutoParamWithNames("", "AutomatedPerfTest.BuildVersion")]
+		public string BuildVersion = "";
+
+		/// <summary>
+		/// Comma separated list of Bridges which will be initialized and invoked during configuration.
+		/// </summary>
+		[AutoParamWithNames("AutomatedPerfTest.NullBridge", "AutomatedPerfTest.ConfigBridges")]
+		public string ConfigBridges = "";
+
+		/// <summary>
+		/// Overrides managed account pool instance with the one provided. 
+		/// </summary>
+		[AutoParamWithNames("", "AutomatedPerfTest.ManagedAccountPool")]
+		public string ManagedAcountPool;
 
 		public string DataSourceName;
 

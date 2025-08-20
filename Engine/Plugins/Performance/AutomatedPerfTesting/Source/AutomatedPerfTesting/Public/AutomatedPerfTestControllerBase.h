@@ -163,6 +163,7 @@ private:
 	bool bRequestsVideoCapture;
 	bool bRequestsLockedDynRes;
 	uint64 InsightsRegionID;
+	FString ArtifactOutputPath;
 
 	FText VideoRecordingTitle;
 	

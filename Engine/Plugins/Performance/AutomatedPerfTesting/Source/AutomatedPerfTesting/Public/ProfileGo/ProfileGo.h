@@ -110,7 +110,7 @@ struct FProfileGoCollectionAPT
 	FString Name;
 
 	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "APT")
-	FString Scenarios;
+	TArray<FString> Scenarios;
 };
 
 USTRUCT(BlueprintType, Category = "APT")

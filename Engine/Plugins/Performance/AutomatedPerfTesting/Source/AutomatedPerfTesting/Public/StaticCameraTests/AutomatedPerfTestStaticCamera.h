@@ -13,5 +13,5 @@ public:
 	AAutomatedPerfTestStaticCamera(const FObjectInitializer& ObjectInitializer);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ProfileGo | Scenario", meta = (DefaultValue = "Default"))
-	FString Group;
+	FString CollectionName;
 };

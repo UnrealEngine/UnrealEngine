@@ -426,8 +426,31 @@ void FAutomatedPerfTestLaunchExtensionInstance::AddProfileGoTestNodeOptions(Proj
 		.Text(LOCTEXT("TestExportLabelButton", "Export JSON"))
 		.OnClicked_Lambda([this]() -> FReply
 		{
+			// TEMP: Will be removed once ProfileGo scenario workflow creation is finalized.
 			const TCHAR* ProfileGoFilename = TEXT("ProfileGo.json");
 			ExportProfileGoScenarios(ProfileGoFilename);
+			return FReply::Handled();
+		})
+		.IsEnabled_Lambda([this]() { return GetTestType() == EAutomatedPerfTestType::ProfileGo && IsEditorBuild(); })
+	)
+	.AddWidget(LOCTEXT("SettingsUpdateLabel", "Update ProfileGo Settings"),
+		MoveTemp(Callbacks),
+		SNew(SButton)
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		.Text(LOCTEXT("SettingsUpdateLabelButton", "Update"))
+		.OnClicked_Lambda([this]() -> FReply
+		{
+		#if WITH_EDITOR
+			// TEMP: Will be removed once ProfileGo scenario workflow creation is finalized.
+			UWorld* World = GWorld;
+			UEditorEngine* EditorEngine = Cast<UEditorEngine>(GEngine);
+			if (GIsEditor && EditorEngine != nullptr && EditorEngine->PlayWorld != nullptr)
+			{
+				World = EditorEngine->PlayWorld.Get();
+			}
+			UProfileGo::GetCDO().AddScenariosInLevel(World);
+		#endif
 			return FReply::Handled();
 		})
 		.IsEnabled_Lambda([this]() { return GetTestType() == EAutomatedPerfTestType::ProfileGo && IsEditorBuild(); })
