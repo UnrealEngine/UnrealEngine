@@ -88,6 +88,7 @@ public:
 	// Accessors.
 	UWorld* GetWorld() const { return PreviewWorld; }
 	FSceneInterface* GetScene() const { return PreviewWorld->Scene; }
+	bool IsInitialized() const { return PreviewWorld != nullptr; }
 
 	/** Access to line drawing */
 	class ULineBatchComponent* GetLineBatcher() const { return LineBatcher; }
