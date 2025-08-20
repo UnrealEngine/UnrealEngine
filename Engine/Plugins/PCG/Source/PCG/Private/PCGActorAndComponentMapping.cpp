@@ -1914,7 +1914,7 @@ void FPCGActorAndComponentMapping::OnSelectionKeyChanged(const FPCGSelectionKey&
 	//   * It is one of the objects that changed.
 	//   * We should not refresh the owner and its owner is one of the objects that changed.
 	//   * The objects that changed are managed by it (safe-guard, would probably induce an infinite loop).
-	//   * The objects that changed are managed by a lower tracking priority component.
+	//   * The objects that changed are managed by a lower tracking priority component. (lower tracking priority value means higher priority)
 	//   * One of the objects that changed is ignored by its original component.
 	auto ShouldDiscardComponent = [&ChangedObjects, &ChangedObjectDynamicTrackingPriority, bInNoRefreshOwner](const UPCGComponent* InComponent)
 	{
@@ -1923,7 +1923,7 @@ void FPCGActorAndComponentMapping::OnSelectionKeyChanged(const FPCGSelectionKey&
 			|| (bInNoRefreshOwner && ChangedObjects.Contains(InComponent->GetOwner()))
 			|| InComponent->IsCleaningUp()
 			|| InComponent->IsAnyObjectManagedByResource(ChangedObjects)
-			|| (ChangedObjectDynamicTrackingPriority.IsSet() && InComponent->GetExecutionState().GetDynamicTrackingPriority() > ChangedObjectDynamicTrackingPriority.GetValue()))
+			|| (ChangedObjectDynamicTrackingPriority.IsSet() && InComponent->GetExecutionState().GetDynamicTrackingPriority() < ChangedObjectDynamicTrackingPriority.GetValue()))
 		{
 			return true;
 		}

@@ -23,7 +23,7 @@ namespace PCGUtils
 	class FExtraCapture;
 }
 
-using FPCGDynamicTrackingPriority = uint64;
+using FPCGDynamicTrackingPriority = double;
 
 /**
 * Interface returned by a IPCGGraphExecutionSource that is queried / updated during execution of a PCG Graph.

@@ -153,6 +153,13 @@ namespace PCGComponent
 		bool bShouldLoadActors;
 #endif
 	};
+
+	[[nodiscard]] double RoundTrackingPriority(double InTrackingPriority)
+	{
+		// Round to 4 decimals (10^4)
+		constexpr double Factor = 10000;
+		return FMath::RoundToDouble(InTrackingPriority * Factor) / Factor;
+	}
 }
 
 UPCGComponent::UPCGComponent(const FObjectInitializer& InObjectInitializer)
@@ -2497,6 +2504,13 @@ void UPCGComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 		DirtyGenerated();
 		Refresh();
 	}
+	else if (PropName == GET_MEMBER_NAME_CHECKED(UPCGComponent, TrackingPriority))
+	{
+		TrackingPriority = PCGComponent::RoundTrackingPriority(TrackingPriority);
+
+		DirtyGenerated();
+		Refresh();
+	}
 	else if (PropName == GET_MEMBER_NAME_CHECKED(UPCGComponent, SchedulingPolicyClass))
 	{
 		// We don't need to refresh the component here because this does not effect generation behavior, only scheduling behavior.
@@ -4138,6 +4152,7 @@ void FPCGComponentInstanceData::ApplyToComponent(UActorComponent* Component, con
 			PCGComponent->bWasGeneratedThisSession = ConstructionSourceComponent->bWasGeneratedThisSession;
 
 			PCGComponent->ExecutionInspection.InspectionCounter = ConstructionSourceComponent->ExecutionInspection.InspectionCounter;
+			PCGComponent->TrackingPriority = PCGComponent::RoundTrackingPriority(PCGComponent->TrackingPriority);
 #endif
 		}
 
@@ -4317,8 +4332,14 @@ FPCGDynamicTrackingPriority FPCGComponentExecutionState::GetDynamicTrackingPrior
 {
 	check(Component);
 
-	// Give user control over priority by making UPCGComponent::Priority the most significant part of the resulting priority
-	return static_cast<uint64>((static_cast<uint64>(Component->TrackingPriority) << 32) | GetTypeHash(Component->GetPathName()));
+	// Hash [0, 1] 
+	double Fraction = static_cast<double>(GetTypeHash(Component->GetPathName())) / std::numeric_limits<uint32>::max();
+	// Divide Fraction by 2^14 so that max value most significant decimal is the 5th (1.0 / 16384 -> 0.00006103515625)
+	// TrackingPriority is rounded to 4 decimals so that Fraction (Hash) doesn't interfere with it (or almost never, in which case difference in value would be minimal).
+	Fraction /= 16384;
+
+	// So that leading integer and fractional user part stay the same add or subtract the hash based fraction based on sign
+	return Component->TrackingPriority >= 0 ? (double)Component->TrackingPriority + Fraction : (double)Component->TrackingPriority - Fraction;
 }
 
 #endif // WITH_EDITOR
