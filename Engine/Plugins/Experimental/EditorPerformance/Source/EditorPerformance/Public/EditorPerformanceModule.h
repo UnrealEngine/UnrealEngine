@@ -73,6 +73,8 @@ private:
 	UE_API void HeartBeatCallback();
 	UE_API void HitchSamplerCallback();
 
+	FText GetMemoryPressureDisplayValue(const float) const;
+
 	FKPIRegistry					KPIRegistry;
 	TMap<FString,FKPIProfile>		KPIProfiles;
 	FString							KPIProfileName=TEXT("Default");
@@ -120,9 +122,8 @@ private:
 	FGuid							TotalDDCEfficiencyKPI;
 	FGuid							LocalDDCEfficiencyKPI;
 	FGuid							VirtualAssetEfficiencyKPI;
-	FGuid							CoreCountKPI;
-	FGuid							TotalMemoryKPI;
 	FGuid							AvailableMemoryKPI;
+	FGuid							MemoryPressureKPI;
 };
 
 

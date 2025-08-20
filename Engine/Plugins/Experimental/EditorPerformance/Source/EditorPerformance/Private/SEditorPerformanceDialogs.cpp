@@ -21,6 +21,9 @@
 #include "Modules/ModuleManager.h"
 #include "ISettingsModule.h"
 #include "Editor/EditorPerformanceSettings.h"
+#include "SEnumCombo.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SEditorPerformanceDialogs)
 
 #define LOCTEXT_NAMESPACE "EditorPerformance"
 
@@ -57,7 +60,7 @@ void SEditorPerformanceReportDialog::Construct(const FArguments& InArgs)
 					.Justification(ETextJustify::Left)
 					.Text_Lambda([this,&EditorPerfModule]
 						{ 
-							return FText::FromString(*FString::Printf(TEXT("Profile : %s"), *EditorPerfModule.GetKPIProfileName())); 
+							return FText::Format(LOCTEXT("Profile", "Profile: {0}"), FText::FromString(*EditorPerfModule.GetKPIProfileName())); 
 						}
 					)
 				]
@@ -379,7 +382,7 @@ TSharedRef<SWidget> SEditorPerformanceReportDialog::GetHintGridPanel()
 						.Margin(TitleMarginFirstColumn)
 						.ColorAndOpacity(EStyleColor::Foreground)
 						.Font(TitleFont)
-						.Text(FText::FromString(*FString::Printf(TEXT("%s %s"), *KPIValue.Category.ToString(), *KPIValue.Name.ToString())))
+						.Text(FText::Format(LOCTEXT("KPICategoryAndName", "{0} {1}"), KPIValue.DisplayCategory, KPIValue.DisplayName))
 				];
 
 			Row++;
@@ -474,32 +477,32 @@ TSharedRef<SWidget> SEditorPerformanceReportDialog::GetKPIGridPanel()
 	Panel->AddSlot(0, Row)
 		.HAlign(HAlign_Left)
 		[
-			SNew(SComboBox<FName>)
-			.OptionsSource(&WarningFilterOptions)
-			.InitiallySelectedItem( EditorPerformanceSettings && EditorPerformanceSettings->bShowWarningsOnly ? WarningFilterOptions[1] : WarningFilterOptions[0] )
-			.OnGenerateWidget_Lambda([](FName Name)
-				{	
-					return SNew(STextBlock)
-						.Text(FText::FromString(*Name.ToString()));
-				})
-			.OnSelectionChanged_Lambda([this](FName Name, ESelectInfo::Type)
+			SNew(SEnumComboBox, StaticEnum<EEditorPerformanceFilterOptions>())
+			.CurrentValue_Lambda([]() -> int32
+			{
+				UEditorPerformanceSettings* EditorPerformanceSettings = GetMutableDefault<UEditorPerformanceSettings>();
+				if (EditorPerformanceSettings)
+				{
+					return static_cast<int32>(EditorPerformanceSettings->bShowWarningsOnly ? EEditorPerformanceFilterOptions::WarningsOnly : EEditorPerformanceFilterOptions::ShowAll);
+				}
+				else
+				{
+					return static_cast<int32>(EEditorPerformanceFilterOptions::ShowAll);
+				}
+			})
+			.OnEnumSelectionChanged_Lambda([this](int32 OptionValue, ESelectInfo::Type)
 			{
 				UEditorPerformanceSettings* EditorPerformanceSettings = GetMutableDefault<UEditorPerformanceSettings>();
 
 				if (EditorPerformanceSettings)
 				{
-					EditorPerformanceSettings->bShowWarningsOnly = (Name == WarningFilterOptions[1]);
+					EditorPerformanceSettings->bShowWarningsOnly = ((EEditorPerformanceFilterOptions)OptionValue == EEditorPerformanceFilterOptions::WarningsOnly);
 					EditorPerformanceSettings->PostEditChange();
 					EditorPerformanceSettings->SaveConfig();
 				}
 
 				UpdateGridPanels(0.0f, 0.0f);
 			})
-			.Content()
-			[
-				SNew(STextBlock)
-				.Text(FText::FromString((EditorPerformanceSettings && EditorPerformanceSettings->bShowWarningsOnly) ? *WarningFilterOptions[1].ToString() : *WarningFilterOptions[0].ToString()) )
-			]
 		];
 
 	Row++;
@@ -575,7 +578,13 @@ TSharedRef<SWidget> SEditorPerformanceReportDialog::GetKPIGridPanel()
 	for (TMap<FName, TArray<FKPIValue>>::TConstIterator It(SortedKPIValues); It; ++It)
 	{
 		const TArray<FKPIValue>& KPIValues = It->Value;
-		const FName& Category = It->Key;
+
+		FText CategoryText;
+
+		if (KPIValues.Num() > 0)
+		{
+			CategoryText = KPIValues[0].DisplayCategory;
+		}
 
 		// Render the category name
 		Panel->AddSlot(0, Row)
@@ -585,7 +594,7 @@ TSharedRef<SWidget> SEditorPerformanceReportDialog::GetKPIGridPanel()
 				.Margin(TitleMarginFirstColumn)
 				.ColorAndOpacity(EStyleColor::Foreground)
 				.Font(TitleFont)
-				.Text(FText::FromString(*Category.ToString()))
+				.Text(CategoryText)
 			];
 		
 		Row++;
@@ -597,63 +606,80 @@ TSharedRef<SWidget> SEditorPerformanceReportDialog::GetKPIGridPanel()
 			const FSlateColor KPIColor = KPIValueState==FKPIValue::Bad ? EStyleColor::Warning : EStyleColor::Foreground;
 			const FSlateBrush* KPIWarningIcon = FAppStyle::Get().GetBrush("EditorPerformance.Report.Warning");
 			const float KPIIconSize = 8.0f;
-			const FName& KPIName = KPIValue.Name;
+			const FText& KPIDisplayName = KPIValue.DisplayName;
 			const FName& KPIPath = KPIValue.Path;
 
 			Panel->AddSlot(0, Row)
 				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
 				[
 					SNew(STextBlock)
 					.Margin(DefaultMarginFirstColumn)
 					.ColorAndOpacity(EStyleColor::Foreground)
-					.Text(FText::FromString(*KPIName.ToString()))
+					.Text(KPIDisplayName)
 				];
 
 			if (KPIValueState != FKPIValue::NotSet)
 			{
 				Panel->AddSlot(1, Row)
 					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
 					[
 						SNew(STextBlock)
 						.Margin(DefaultMargin)
 						.ColorAndOpacity(KPIColor)
-						.Text(FText::FromString(*FKPIValue::GetValueAsString(KPIValue.CurrentValue, KPIValue.DisplayType)))
+						.Text(FText::FromString(*FKPIValue::GetValueAsString(KPIValue.CurrentValue, KPIValue.DisplayType, KPIValue.CustomDisplayValueGetter)))
 					];
 
-				Panel->AddSlot(2, Row)
-					.HAlign(HAlign_Left)
-					[
-						SNew(STextBlock)
-						.Margin(DefaultMargin)
-						.ColorAndOpacity(KPIColor)
-						.Text(FText::FromString(*FKPIValue::GetComparisonAsString(KPIValue.Compare)))
-					];
-
-				Panel->AddSlot(3, Row)
-					.HAlign(HAlign_Left)
-					[
-						SNew(STextBlock)
-						.Margin(DefaultMargin)
-						.ColorAndOpacity(KPIColor)
-						.Text(FText::FromString(*FKPIValue::GetValueAsString(KPIValue.ThresholdValue, KPIValue.DisplayType)))
-					];
-
-				Panel->AddSlot(4, Row)
-					.HAlign(HAlign_Left)
-					[
-						SNew(STextBlock)
+				if (KPIValue.ThresholdValue)
+				{
+					Panel->AddSlot(2, Row)
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
 							.Margin(DefaultMargin)
 							.ColorAndOpacity(KPIColor)
-							.Text(FText::FromString(*FString::Printf(TEXT("%d"),KPIValue.FailureCount)))
-					];
-
-				if (KPIValueState != FKPIValue::Good)
-				{
-					Panel->AddSlot(5, Row)
-						[
-							SNew(SImage)
-							.Image(KPIWarningIcon)
+							.Text(FText::FromString(*FKPIValue::GetComparisonAsString(KPIValue.Compare)))
 						];
+
+					Panel->AddSlot(3, Row)
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Margin(DefaultMargin)
+							.ColorAndOpacity(KPIColor)
+							.Text(FText::FromString(*FKPIValue::GetValueAsString(KPIValue.ThresholdValue.GetValue(), KPIValue.DisplayType, KPIValue.CustomDisplayValueGetter)))
+						];
+
+					Panel->AddSlot(4, Row)
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+								.Margin(DefaultMargin)
+								.ColorAndOpacity(KPIColor)
+								.Text(FText::FromString(*FString::Printf(TEXT("%d"), KPIValue.FailureCount)))
+						];
+
+					if (KPIValueState != FKPIValue::Good)
+					{
+						Panel->AddSlot(5, Row)
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						[
+							SNew(SBorder)
+							.BorderImage(FAppStyle::GetBrush("NoBorder"))
+							.Padding(DefaultMargin)
+							.HAlign(HAlign_Center)
+							.VAlign(VAlign_Center)
+							[
+								SNew(SImage)
+								.Image(KPIWarningIcon)
+							]
+						];
+					}
 				}
 			}
 			else
@@ -668,26 +694,31 @@ TSharedRef<SWidget> SEditorPerformanceReportDialog::GetKPIGridPanel()
 					];
 			}
 
-			if (EnableNotifcations)
+			if (EnableNotifcations && KPIValue.ThresholdValue)
 			{
 				Panel->AddSlot(6, Row)
 					.HAlign(HAlign_Left)
 					[
-						SNew(SComboBox<FName>)
-						.OptionsSource(&NotifcationOptions)
-						.InitiallySelectedItem(EditorPerformanceSettings->NotificationList.Find(KPIPath) != INDEX_NONE ? NotifcationOptions[0] : NotifcationOptions[1])
-						.OnGenerateWidget_Lambda([](FName Name)
+						SNew(SEnumComboBox, StaticEnum<EEditorPerformanceNotificationOptions>())
+						.CurrentValue_Lambda([KPIPath]() -> int32
 							{
-								return SNew(STextBlock)
-									.Text(FText::FromString(*Name.ToString()));
+								UEditorPerformanceSettings* EditorPerformanceSettings = GetMutableDefault<UEditorPerformanceSettings>();
+								if (EditorPerformanceSettings)
+								{
+									return static_cast<int32>(EditorPerformanceSettings->NotificationList.Find(KPIPath) != INDEX_NONE ? EEditorPerformanceNotificationOptions::Notify : EEditorPerformanceNotificationOptions::Ignore);
+								}
+								else
+								{
+									return static_cast<int32>(EEditorPerformanceNotificationOptions::Ignore);
+								}
 							})
-						.OnSelectionChanged_Lambda([this, KPIPath, &EditorPerfModule](FName Name, ESelectInfo::Type)
+						.OnEnumSelectionChanged_Lambda([this, KPIPath](int32 OptionValue, ESelectInfo::Type)
 						{
 							UEditorPerformanceSettings* EditorPerformanceSettings = GetMutableDefault<UEditorPerformanceSettings>();
 
 							if (EditorPerformanceSettings)
 							{
-								if (Name == NotifcationOptions[0])
+								if ((EEditorPerformanceNotificationOptions)OptionValue == EEditorPerformanceNotificationOptions::Notify)
 								{
 									if (EditorPerformanceSettings->NotificationList.Find(KPIPath) == INDEX_NONE)
 									{
@@ -707,11 +738,6 @@ TSharedRef<SWidget> SEditorPerformanceReportDialog::GetKPIGridPanel()
 
 							UpdateGridPanels(0.0f, 0.0f);
 						})
-						.Content()
-						[
-							SNew(STextBlock)
-							.Text(FText::FromString(EditorPerformanceSettings->NotificationList.Find(KPIPath) != INDEX_NONE ? *NotifcationOptions[0].ToString() : *NotifcationOptions[1].ToString() ))
-						]
 					];
 			}
 

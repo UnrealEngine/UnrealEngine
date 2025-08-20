@@ -179,6 +179,8 @@ EActiveTimerReturnType SEditorPerformanceStatusBarWidget::UpdateState(double InC
 
 	EditorPerfModule.UpdateKPIs(InDeltaTime);
 
+	FText NotificationTitle;
+
 	// Check for KPIs that have exceeded their value
 	for (FKPIValues::TConstIterator It(EditorPerfModule.GetKPIRegistry().GetKPIValues()); It; ++It)
 	{
@@ -193,12 +195,22 @@ EActiveTimerReturnType SEditorPerformanceStatusBarWidget::UpdateState(double InC
 			{
 				if (EditorPerformanceSettings->NotificationList.Find(KPIValue.Path) != INDEX_NONE && AcknowledgedNotifications.Find(KPIValue.Path) == INDEX_NONE && CurrentNotificationName.IsNone())
 				{
-					CurrentNotificationMessage = FText::FromString(*FString::Printf(TEXT("%s - %s was %s but should be %s than %s"),
-						*KPIValue.Category.ToString(),
-						*KPIValue.Name.ToString(),
-						*FKPIValue::GetValueAsString(KPIValue.CurrentValue, KPIValue.DisplayType),
-						*FKPIValue::GetComparisonAsPrettyString(KPIValue.Compare),
-						*FKPIValue::GetValueAsString(KPIValue.ThresholdValue, KPIValue.DisplayType)));
+					NotificationTitle = KPIValue.DisplayName;
+
+					FKPIHint Hint;
+					if (EditorPerfModule.GetKPIRegistry().GetKPIHint(KPIValue.Id, Hint))
+					{
+						CurrentNotificationMessage = Hint.Message;
+					}
+					else
+					{
+						CurrentNotificationMessage = FText::FromString(*FString::Printf(TEXT("%s - %s was %s but should be %s %s"),
+							*KPIValue.Category.ToString(),
+							*KPIValue.Name.ToString(),
+							*FKPIValue::GetValueAsString(KPIValue.CurrentValue, KPIValue.DisplayType, KPIValue.CustomDisplayValueGetter),
+							*FKPIValue::GetComparisonAsPrettyString(KPIValue.Compare),
+							*FKPIValue::GetValueAsString(KPIValue.ThresholdValue.GetValue(), KPIValue.DisplayType, KPIValue.CustomDisplayValueGetter)));
+					}
 
 					CurrentNotificationName = KPIValue.Path;
 				}
@@ -232,9 +244,9 @@ EActiveTimerReturnType SEditorPerformanceStatusBarWidget::UpdateState(double InC
 		{	
 			if (NotificationItem.IsValid() == false || NotificationItem->GetCompletionState() == SNotificationItem::CS_None)
 			{
-				FNotificationInfo Info(LOCTEXT("NotificationTitle", "Editor Performance Warning"));
+				FNotificationInfo Info(FText::Format(LOCTEXT("NotificationTitle", "{0} Warning"), NotificationTitle));
 
-				Info.SubText= CurrentNotificationMessage;
+				Info.SubText = CurrentNotificationMessage;
 				Info.bUseSuccessFailIcons = true;
 				Info.bFireAndForget = false;
 				Info.bUseThrobber = true;

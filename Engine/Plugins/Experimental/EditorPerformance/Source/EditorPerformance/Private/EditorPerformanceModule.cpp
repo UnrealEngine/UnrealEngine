@@ -30,56 +30,82 @@ IMPLEMENT_MODULE(FEditorPerformanceModule, EditorPerformance );
 
 // Declare the KPI names and limits
 const FName EditorCategoryName = TEXT("Editor");
+const FText EditorCategoryText = LOCTEXT("Editor", "Editor");
+
 const FName PIECategoryName = TEXT("PIE");
+const FText PIECategoryText = LOCTEXT("PIE", "PIE");
+
 const FName CacheCategoryName = TEXT("Cache");
-const FName HardwareCategoryName = TEXT("Hardware");
+const FText CacheCategoryText = LOCTEXT("Cache", "Cache");
+
+const FName MemoryCategoryName = TEXT("Memory");
+const FText MemoryCategoryText = LOCTEXT("Memory", "Memory");
 
 const FName EditorBootKPIName = TEXT("Boot");
+const FText EditorBootKPIText = LOCTEXT("EditorBoot", "Boot");
+
 const FName EditorInitializeKPIName = TEXT("Initialize");
+const FText EditorInitializeKPIText = LOCTEXT("EditorInitialize", "Initialize");
+
 const FName EditorLoadMapKPIName = TEXT("Load Map");
+const FText EditorLoadMapKPIText = LOCTEXT("EditorLoadMap", "Load Map");
+
 const FName EditorHitchRateKPIName = TEXT("Hitch Rate");
+const FText EditorHitchRateKPIText = LOCTEXT("EditorHitchRate", "Hitch Rate");
+
 const FName EditorStallRateKPIName = TEXT("Stall Rate");
+const FText EditorStallRateKPIText = LOCTEXT("EditorStallRate", "Stall Rate");
+
 const FName EditorAssetRegistryScanKPIName = TEXT("Asset Registry Scan");
+const FText EditorAssetRegistryScanKPIText = LOCTEXT("EditorAssetRegistryScan", "Asset Registry Scan");
+
 const FName EditorPluginCountKPIName = TEXT("Plugin Count");
+const FText EditorPluginCountKPIText = LOCTEXT("EditorPluginCount", "Plugin Count");
+
 const FName TotalTimeToEditorKPIName = TEXT("Total Time To Editor");
+const FText TotalTimeToEditorKPIText = LOCTEXT("TotalTimeToEditor", "Total Time To Editor");
+
 const FName TotalTimeToPIEKPIName = TEXT("Total Time To PIE");
+const FText TotalTimeToPIEKPIText = LOCTEXT("TotalTimeToPIE", "Total Time To PIE");
+
 const FName PIEFirstTransitionKPIName = TEXT("First Transition");
+const FText PIEFirstTransitionKPIText = LOCTEXT("PIEFirstTransition", "First Transition");
+
 const FName PIETransitionKPIName = TEXT("Iterative Transition");
+const FText PIETransitionKPIText = LOCTEXT("PIEIterativeTransition", "Iterative Transition");
+
 const FName PIEShutdownKPIName = TEXT("Shutdown");
+const FText PIEShutdownKPIText = LOCTEXT("PIEShutdown", "Shutdown");
+
 const FName PIEHitchRateKPIName = TEXT("Hitch Rate");
+const FText PIEHitchRateKPIText = LOCTEXT("PIEHitchRate", "Hitch Rate");
+
 const FName PIEStallRateKPIName = TEXT("Stall Rate");
+const FText PIEStallRateKPIText = LOCTEXT("PIEStallRate", "Stall Rate");
+
 const FName CloudDDCLatencyKPIName = TEXT("Unreal Cloud DDC Latency");
+const FText CloudDDCLatencyKPIText = LOCTEXT("CloudDDCLatency", "Unreal Cloud Latency");
+
 const FName CloudDDCReadSpeedKPIName = TEXT("Unreal Cloud DDC Speed");
-const FName TotalDDCEfficiencyKPIName = TEXT("Effective Efficiency");
+const FText CloudDDCReadSpeedKPIText = LOCTEXT("CloudDDCReadSpeed", "Unreal Cloud DDC Speed");
+
 const FName LocalDDCEfficiencyKPIName = TEXT("Local Efficiency");
+const FText LocalDDCEfficiencyKPIText = LOCTEXT("LocalDDCEfficiency", "Local Efficiency");
+
 const FName VirtualAssetEfficiencyKPIName = TEXT("Virtual Asset Efficiency");
-const FName CoreCountKPIName = TEXT("Core Count");
-const FName TotalMemoryKPIName = TEXT("Total Memory");
+const FText VirtualAssetEfficiencyKPIText = LOCTEXT("VirtualAssetEfficiency", "Virtual Asset Efficiency");
+
 const FName AvailableMemoryKPIName = TEXT("Available Memory");
+const FText AvailableMemoryKPIText = LOCTEXT("AvailableMemory", "Available Memory");
 
-float EditorBootKPILimit = 100;
-float EditorInitializeKPILimit = 160;
-float EditorLoadMapKPILimit = 120;
-float EditorHitchRateKPILimit = 25;
-float EditorStallRateKPILimit = 25;
-float EditorAssetRegistryScanKPILimit = 140;
-float EditorPluginCountKPILimit = 1500;
-float TotalTimeToEditorKPILimit = 160;
-float PIEFirstTransitionKPILimit = 220;
-float PIETransitionKPILimit = 40;
-float PIEShutdownKPILimit = 10;
-float PIEHitchRateKPILimit = 25;
-float PIEStallRateKPILimit = 25;
-float TotalTimeToPIEKPILimit = 600;
-float CloudDDCLatencyKPILimit = 100;
-float CloudDDCReadSpeedKPILimit = 10;
-float TotalDDCEffciencyKPILimit = 90;
-float LocalDDCEffciencyKPILimit = 85;
-float VirtualAssetEfficiencyKPILimit = 95;
-float CoreCountKPILimit = 32;
-float TotalMemoryKPILimit = 64;
-float AvailableMemoryKPILimit = 16;
+const FName MemoryPressureKPIName = TEXT("Memory Pressure");
+const FText MemoryPressureKPIText = LOCTEXT("MemoryPressure", "Memory Pressure");
 
+// Thresholds
+TOptional<float> NoSetLimit;
+float LocalDDCEffciencyKPILimit = 85.f;
+float VirtualAssetEfficiencyKPILimit = 95.f;
+float MemoryPressureKPILimit = (float)FGenericPlatformMemoryStats::EMemoryPressureStatus::Warning;
  
 static const FName EditorPerformanceReportTabName = FName(TEXT("EditorPerformanceReportTab"));
 
@@ -109,22 +135,10 @@ void FEditorPerformanceModule::InitializeEditor()
 		// Enable any experimental features
 		if (EditorPerformanceSettings->bEnableExperimentalFeatures)
 		{
-			CloudDDCLatencyKPI			= KPIRegistry.DeclareKPIValue(CacheCategoryName, CloudDDCLatencyKPIName, 0.0, CloudDDCLatencyKPILimit, FKPIValue::LessThan, FKPIValue::Milliseconds);
-			CloudDDCReadSpeedKPI		= KPIRegistry.DeclareKPIValue(CacheCategoryName, CloudDDCReadSpeedKPIName, 100.0, CloudDDCReadSpeedKPILimit, FKPIValue::GreaterThan, FKPIValue::MegaBitsPerSecond);
-			EditorStallRateKPI			= KPIRegistry.DeclareKPIValue(EditorCategoryName, EditorStallRateKPIName, 0.0, EditorStallRateKPILimit, FKPIValue::LessThan, FKPIValue::Percent);
-			PIEStallRateKPI				= KPIRegistry.DeclareKPIValue(PIECategoryName, PIEStallRateKPIName, 0.0, PIEStallRateKPILimit, FKPIValue::LessThan, FKPIValue::Percent);
-		}
-
-		// Populate the notification list with all KPI values if it is empty. 
-		if (EditorPerformanceSettings->NotificationList.IsEmpty())
-		{
-			for (FKPIValues::TConstIterator It(KPIRegistry.GetKPIValues()); It; ++It)
-			{
-				EditorPerformanceSettings->NotificationList.Emplace(It->Value.Path);
-			}
-
-			EditorPerformanceSettings->PostEditChange();
-			EditorPerformanceSettings->SaveConfig();
+			CloudDDCLatencyKPI			= KPIRegistry.DeclareKPIValue(CacheCategoryName, CacheCategoryText, CloudDDCLatencyKPIName, CloudDDCLatencyKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::Milliseconds);
+			CloudDDCReadSpeedKPI		= KPIRegistry.DeclareKPIValue(CacheCategoryName, CacheCategoryText, CloudDDCReadSpeedKPIName, CloudDDCReadSpeedKPIText, 100.0, NoSetLimit, FKPIValue::GreaterThan, FKPIValue::MegaBitsPerSecond);
+			EditorStallRateKPI			= KPIRegistry.DeclareKPIValue(EditorCategoryName, EditorCategoryText, EditorStallRateKPIName, EditorStallRateKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::Percent);
+			PIEStallRateKPI				= KPIRegistry.DeclareKPIValue(PIECategoryName, PIECategoryText, PIEStallRateKPIName, PIEStallRateKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::Percent);
 		}
 	}
 
@@ -208,23 +222,28 @@ void FEditorPerformanceModule::ShowPerformanceReportTab()
 void FEditorPerformanceModule::InitializeKPIs()
 {
 	// Declare the KPIs 
-	EditorBootKPI				= KPIRegistry.DeclareKPIValue(EditorCategoryName, EditorBootKPIName, 0.0, EditorBootKPILimit, FKPIValue::LessThan, FKPIValue::Minutes);
-	EditorInitializeKPI			= //KPIRegistry.DeclareKPIValue(EditorCategoryName, EditorInitializeKPIName, 0.0, EditorInitializeKPILimit, FKPIValue::LessThan, FKPIValue::Minutes);
-	EditorLoadMapKPI			= KPIRegistry.DeclareKPIValue(EditorCategoryName, EditorLoadMapKPIName, 0.0, EditorLoadMapKPILimit, FKPIValue::LessThan, FKPIValue::Minutes);
-	EditorAssetRegistryScanKPI	= KPIRegistry.DeclareKPIValue(EditorCategoryName, EditorAssetRegistryScanKPIName, 0.0, EditorAssetRegistryScanKPILimit, FKPIValue::LessThan, FKPIValue::Minutes);
-	EditorPluginCountKPI		= KPIRegistry.DeclareKPIValue(EditorCategoryName, EditorPluginCountKPIName, 0.0, EditorPluginCountKPILimit, FKPIValue::LessThan, FKPIValue::Decimal);
-	EditorHitchRateKPI			= KPIRegistry.DeclareKPIValue(EditorCategoryName, EditorHitchRateKPIName, 0.0, EditorHitchRateKPILimit, FKPIValue::LessThan, FKPIValue::Percent);
-	TotalTimeToEditorKPI		= KPIRegistry.DeclareKPIValue(EditorCategoryName, TotalTimeToEditorKPIName, 0.0, TotalTimeToEditorKPILimit, FKPIValue::LessThan, FKPIValue::Minutes);
-	PIEFirstTransitionKPI		= KPIRegistry.DeclareKPIValue(PIECategoryName, PIEFirstTransitionKPIName, 0.0, PIEFirstTransitionKPILimit, FKPIValue::LessThan, FKPIValue::Minutes);
-	PIETransitionKPI			= KPIRegistry.DeclareKPIValue(PIECategoryName, PIETransitionKPIName, 0.0, PIETransitionKPILimit, FKPIValue::LessThan, FKPIValue::Minutes);
-	PIEShutdownKPI				= KPIRegistry.DeclareKPIValue(PIECategoryName, PIEShutdownKPIName, 0.0, PIEShutdownKPILimit, FKPIValue::LessThan, FKPIValue::Minutes);
-	PIEHitchRateKPI				= KPIRegistry.DeclareKPIValue(PIECategoryName, PIEHitchRateKPIName, 0.0, PIEHitchRateKPILimit, FKPIValue::LessThan, FKPIValue::Percent);
-	TotalTimeToPIEKPI			= KPIRegistry.DeclareKPIValue(PIECategoryName, TotalTimeToPIEKPIName, 0.0, TotalTimeToPIEKPILimit, FKPIValue::LessThan, FKPIValue::Minutes);
-	LocalDDCEfficiencyKPI		= KPIRegistry.DeclareKPIValue(CacheCategoryName, LocalDDCEfficiencyKPIName, 100.0, LocalDDCEffciencyKPILimit, FKPIValue::GreaterThan, FKPIValue::Percent);
-	VirtualAssetEfficiencyKPI	= KPIRegistry.DeclareKPIValue(CacheCategoryName, VirtualAssetEfficiencyKPIName, 100.0, VirtualAssetEfficiencyKPILimit, FKPIValue::GreaterThan, FKPIValue::Percent);
-	CoreCountKPI				= KPIRegistry.DeclareKPIValue(HardwareCategoryName, CoreCountKPIName, 128.0, CoreCountKPILimit, FKPIValue::GreaterThanOrEqual, FKPIValue::Decimal);
-	//TotalMemoryKPI				= KPIRegistry.DeclareKPIValue(HardwareCategoryName, TotalMemoryKPIName, 128.0, TotalMemoryKPILimit, FKPIValue::GreaterThanOrEqual, FKPIValue::GigaBytes);
-	AvailableMemoryKPI			= KPIRegistry.DeclareKPIValue(HardwareCategoryName, AvailableMemoryKPIName, 128.0, AvailableMemoryKPILimit, FKPIValue::GreaterThanOrEqual, FKPIValue::GigaBytes);
+	EditorBootKPI				= KPIRegistry.DeclareKPIValue(EditorCategoryName, EditorCategoryText, EditorBootKPIName, EditorBootKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::Minutes);
+	EditorInitializeKPI			= //KPIRegistry.DeclareKPIValue(EditorCategoryName, EditorCategoryText, EditorInitializeKPIName, EditorInitializeKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::Minutes);
+	EditorLoadMapKPI			= KPIRegistry.DeclareKPIValue(EditorCategoryName, EditorCategoryText, EditorLoadMapKPIName, EditorLoadMapKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::Minutes);
+	EditorAssetRegistryScanKPI	= KPIRegistry.DeclareKPIValue(EditorCategoryName, EditorCategoryText, EditorAssetRegistryScanKPIName, EditorAssetRegistryScanKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::Minutes);
+	EditorPluginCountKPI		= KPIRegistry.DeclareKPIValue(EditorCategoryName, EditorCategoryText, EditorPluginCountKPIName, EditorPluginCountKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::Decimal);
+	EditorHitchRateKPI			= KPIRegistry.DeclareKPIValue(EditorCategoryName, EditorCategoryText, EditorHitchRateKPIName, EditorHitchRateKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::Percent);
+	TotalTimeToEditorKPI		= KPIRegistry.DeclareKPIValue(EditorCategoryName, EditorCategoryText, TotalTimeToEditorKPIName, TotalTimeToEditorKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::Minutes);
+	PIEFirstTransitionKPI		= KPIRegistry.DeclareKPIValue(PIECategoryName, PIECategoryText, PIEFirstTransitionKPIName, PIEFirstTransitionKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::Minutes);
+	PIETransitionKPI			= KPIRegistry.DeclareKPIValue(PIECategoryName, PIECategoryText, PIETransitionKPIName, PIETransitionKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::Minutes);
+	PIEShutdownKPI				= KPIRegistry.DeclareKPIValue(PIECategoryName, PIECategoryText, PIEShutdownKPIName, PIEShutdownKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::Minutes);
+	PIEHitchRateKPI				= KPIRegistry.DeclareKPIValue(PIECategoryName, PIECategoryText, PIEHitchRateKPIName, PIEHitchRateKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::Percent);
+	TotalTimeToPIEKPI			= KPIRegistry.DeclareKPIValue(PIECategoryName, PIECategoryText, TotalTimeToPIEKPIName, TotalTimeToPIEKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::Minutes);
+	LocalDDCEfficiencyKPI		= KPIRegistry.DeclareKPIValue(CacheCategoryName, CacheCategoryText, LocalDDCEfficiencyKPIName, LocalDDCEfficiencyKPIText, 100.0, LocalDDCEffciencyKPILimit, FKPIValue::GreaterThan, FKPIValue::Percent);
+	VirtualAssetEfficiencyKPI	= KPIRegistry.DeclareKPIValue(CacheCategoryName, CacheCategoryText, VirtualAssetEfficiencyKPIName, VirtualAssetEfficiencyKPIText, 100.0, VirtualAssetEfficiencyKPILimit, FKPIValue::GreaterThan, FKPIValue::Percent);
+	AvailableMemoryKPI			= KPIRegistry.DeclareKPIValue(MemoryCategoryName, MemoryCategoryText, AvailableMemoryKPIName, AvailableMemoryKPIText, 128.0, NoSetLimit, FKPIValue::GreaterThanOrEqual, FKPIValue::GigaBytes);
+
+	FKPIValue MemoryPressureKPIValue = FKPIValue(MemoryCategoryName, MemoryCategoryText, MemoryPressureKPIName, MemoryPressureKPIText,
+									(int)FGenericPlatformMemoryStats::EMemoryPressureStatus::Nominal, MemoryPressureKPILimit,
+									FKPIValue::LessThan, FKPIValue::Custom);
+	MemoryPressureKPIValue.CustomDisplayValueGetter.BindRaw(this, &FEditorPerformanceModule::GetMemoryPressureDisplayValue);
+
+	MemoryPressureKPI			= KPIRegistry.DeclareKPIValue(MoveTemp(MemoryPressureKPIValue));
 	
 	// Declare the KPI Hints
 	KPIRegistry.DeclareKPIHint(EditorBootKPI, LOCTEXT("EditorBootHintMessage", "The Editor boot time is slow.\nCheck you have enabled a Game Feature Plugin profile for your project and that the expected local cache efficiency is met.\nIf you are booting the Editor in the background then disable the Use Less CPU in Background option in the settings."), LOCTEXT("EditorBootHintURL","https://docs.unrealengine.com/5.0/en-US/"));
@@ -233,11 +252,11 @@ void FEditorPerformanceModule::InitializeKPIs()
 
 	KPIRegistry.DeclareKPIHint(PIETransitionKPI, LOCTEXT("PIETransitionHintMessage", "The Editor transition to PIE is slow.\nCheck that the expected local cache efficiency is met.\nIf you are transitioning to PIE with the Editor in the background then disable the Use Less CPU in Background option in the settings."), LOCTEXT("PIETransitionHintURL", "https://docs.unrealengine.com/5.0/en-US/"));
 	
-	KPIRegistry.DeclareKPIHint(LocalDDCEfficiencyKPI, LOCTEXT("LocalCacheEfficencyHintMessage", "The Editor will not perform well if the local cache efficiency has not yet met the expected value.\nIf this is the first time you have booted the Editor after a sync then this is to be expected."), LOCTEXT("EditorCacheHintURL","https://docs.unrealengine.com/5.3/en-US/derived-data-cache/"));
+	KPIRegistry.DeclareKPIHint(LocalDDCEfficiencyKPI, LOCTEXT("LocalCacheEfficiencyHintMessage", "The Editor will not perform well if the local cache efficiency has not yet met the expected value.\nIf this is the first time you have booted the Editor after a sync then this is to be expected."), LOCTEXT("EditorCacheHintURL","https://docs.unrealengine.com/5.3/en-US/derived-data-cache/"));
 	
-	KPIRegistry.DeclareKPIHint(CoreCountKPI, LOCTEXT("LowCoreCountHintMessage", "Your hardware has a low CPU core count.\nUsing a lower than recommended hardware specification for development is not recommended for good developer efficiency."), LOCTEXT("LowCoreCountHintURL", "https://docs.unrealengine.com/5.0/en-US/"));
-	KPIRegistry.DeclareKPIHint(TotalMemoryKPI, LOCTEXT("LowTotalMemoryHintMessage", "Your hardware has a low Total Memory.\nUsing a lower than recommended hardware specification for development is not recommended for good developer efficiency."), LOCTEXT("LowTotalMemoryHintURL", "https://docs.unrealengine.com/5.0/en-US/"));
-	KPIRegistry.DeclareKPIHint(AvailableMemoryKPI, LOCTEXT("LowAvaliableMemoryHintMessage", "You hardware is running low on memory.\nTry closing applications that are no longer needed to recover available memory."), LOCTEXT("LowAvailableMemoryHintURL", "https://docs.unrealengine.com/5.0/en-US/"));
+	KPIRegistry.DeclareKPIHint(AvailableMemoryKPI, LOCTEXT("LowAvailableMemoryHintMessage", "Your hardware is running low on memory.\nTry closing applications that are no longer needed to recover available memory."), LOCTEXT("LowAvailableMemoryHintURL", "https://docs.unrealengine.com/5.0/en-US/"));
+	KPIRegistry.DeclareKPIHint(MemoryPressureKPI, LOCTEXT("MemoryPressureHintMessage", "Your system is running low on memory.\nTry closing applications that are no longer needed to recover available memory."), LOCTEXT("LowAvailableMemoryHintURL", "https://docs.unrealengine.com/5.0/en-US/"));
+
 
 	// Load the KPI profiles
 	KPIRegistry.LoadKPIProfiles(TEXT("EditorPerformance.Profile"), GEditorIni);
@@ -253,10 +272,6 @@ void FEditorPerformanceModule::InitializeKPIs()
 			KPIRegistry.ApplyKPIProfile(It->Value);
 		}
 	}
-
-	// Gather hardware stats
-	KPIRegistry.SetKPIValue(CoreCountKPI, float(FPlatformMisc::NumberOfCores()));
-	KPIRegistry.SetKPIValue(TotalMemoryKPI, (float)FMath::CeilToInt(static_cast<float>(FPlatformMemory::GetStats().TotalPhysical) / (1024.0f * 1024.0f * 1024.0f)));
 
 	EditorState = EEditorState::Editor_Boot;
 
@@ -462,8 +477,10 @@ void FEditorPerformanceModule::HeartBeatCallback()
 
 void FEditorPerformanceModule::UpdateKPIs(float InDeltaTime)
 {
-	// Gather live hardware stats
-	KPIRegistry.SetKPIValue(AvailableMemoryKPI, static_cast<float>(FPlatformMemory::GetStats().AvailablePhysical) / (1024.0f * 1024.0f * 1024.0f));
+	// Gather memory stats
+	const FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
+	KPIRegistry.SetKPIValue(AvailableMemoryKPI, static_cast<float>(MemoryStats.AvailablePhysical) / (1024.0f * 1024.0f * 1024.0f));
+	KPIRegistry.SetKPIValue(MemoryPressureKPI, static_cast<float>(MemoryStats.GetMemoryPressureStatus()));
 
 	// Update stats that may have been captures before initialization
 	KPIRegistry.SetKPIValue(EditorPluginCountKPI, (float)TotalPluginCount);
@@ -635,6 +652,19 @@ void FEditorPerformanceModule::UpdateKPIs(float InDeltaTime)
 	}
 }
 
+FText FEditorPerformanceModule::GetMemoryPressureDisplayValue(const float InValue) const
+{
+	switch (FGenericPlatformMemoryStats::EMemoryPressureStatus(InValue))
+	{
+		case FGenericPlatformMemoryStats::EMemoryPressureStatus::Warning:
+			return LOCTEXT("MemoryPressureWarning", "Warning");
+		case FGenericPlatformMemoryStats::EMemoryPressureStatus::Critical:
+			return LOCTEXT("MemoryPressureCritical", "Critical");
+		default:
+			return LOCTEXT("MemoryPressureNormal", "Normal");
+	}
+}
+
 bool FEditorPerformanceModule::IsHotLocalCacheCase() const
 {
 	FKPIValue KPIValue;
@@ -686,10 +716,14 @@ bool FEditorPerformanceModule::RecordTelemetryEvent(const FKPIValue& KPIValue)
 		Attributes.Emplace(TEXT("KPI_Name"), *KPIValue.Name.ToString());
 		Attributes.Emplace(TEXT("KPI_Category"), *KPIValue.Category.ToString());
 		Attributes.Emplace(TEXT("KPI_CurrentValue"), KPIValue.CurrentValue);
-		Attributes.Emplace(TEXT("KPI_ThresholdValue"), KPIValue.ThresholdValue);
 		Attributes.Emplace(TEXT("KPI_DisplayType"), *FKPIValue::GetDisplayTypeAsString(KPIValue.DisplayType));
 		Attributes.Emplace(TEXT("KPI_Profile"), KPIProfileName);
 		
+		if (KPIValue.ThresholdValue)
+		{
+			Attributes.Emplace(TEXT("KPI_ThresholdValue"), KPIValue.ThresholdValue.GetValue());
+		}
+
 		FStudioTelemetry::Get().RecordEvent(TEXT("Editor.Performance.Warning"), Attributes);
 
 		return true;

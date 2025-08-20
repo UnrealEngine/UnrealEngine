@@ -8,9 +8,13 @@ FKPIValue::EState FKPIValue::GetState() const
 	return State;
 }
 
-void FKPIValue::SetValue(float Value)
+void FKPIValue::UpdateState()
 {
-	CurrentValue = Value;
+	if (!ThresholdValue)
+	{
+		State = EState::Good;
+		return;
+	}
 
 	EState PreviousState = State;
 
@@ -19,25 +23,25 @@ void FKPIValue::SetValue(float Value)
 		default:
 		case FKPIValue::LessThan:
 		{
-			State = CurrentValue < ThresholdValue ? FKPIValue::Good : FKPIValue::Bad;
+			State = CurrentValue < ThresholdValue.GetValue() ? FKPIValue::Good : FKPIValue::Bad;
 			break;
 		}
 
 		case FKPIValue::LessThanOrEqual:
 		{
-			State = CurrentValue <= ThresholdValue ? FKPIValue::Good : FKPIValue::Bad;
+			State = CurrentValue <= ThresholdValue.GetValue() ? FKPIValue::Good : FKPIValue::Bad;
 			break;
 		}
 
 		case FKPIValue::GreaterThan:
 		{
-			State = CurrentValue > ThresholdValue ? FKPIValue::Good : FKPIValue::Bad;
+			State = CurrentValue > ThresholdValue.GetValue() ? FKPIValue::Good : FKPIValue::Bad;
 			break;
 		}
 
 		case FKPIValue::GreaterThanOrEqual:
 		{
-			State = CurrentValue >= ThresholdValue ? FKPIValue::Good : FKPIValue::Bad;
+			State = CurrentValue >= ThresholdValue.GetValue() ? FKPIValue::Good : FKPIValue::Bad;
 			break;
 		}
 	}
@@ -46,6 +50,13 @@ void FKPIValue::SetValue(float Value)
 	{
 		FailureCount++;
 	}
+}
+
+void FKPIValue::SetValue(float Value)
+{
+	CurrentValue = Value;
+
+	UpdateState();
 }
 
 
@@ -156,13 +167,18 @@ FString FKPIValue::GetDisplayTypeAsString(FKPIValue::EDisplayType DisplayType)
 }
 
 
-FString	FKPIValue::GetValueAsString( float Value, FKPIValue::EDisplayType DisplayType)
+FString	FKPIValue::GetValueAsString( float Value, FKPIValue::EDisplayType DisplayType, const FGetCustomDisplayValue& CustomDisplayValueGetter)
 {
 	switch (DisplayType)
 	{
 		default:
 		{
 			return FString::Printf(TEXT("%.2f"), Value);
+		}
+
+		case EDisplayType::Number:
+		{
+			return FString::Printf(TEXT("%d"), (int)Value);
 		}
 
 		case EDisplayType::Decimal:
@@ -211,12 +227,24 @@ FString	FKPIValue::GetValueAsString( float Value, FKPIValue::EDisplayType Displa
 		{
 			return FString::Printf(TEXT("%.2f%%"), Value);
 		}
+
+		case EDisplayType::Custom:
+		{
+			if (CustomDisplayValueGetter.IsBound())
+			{
+				return CustomDisplayValueGetter.Execute(Value).ToString();
+			}
+			else
+			{
+				return FString();
+			}
+		}
 	}
 }
 
-FGuid FKPIRegistry::DeclareKPIValue(const FName Category, const FName Name, float InitialValue, float ThresholdValue, FKPIValue::ECompare Compare, FKPIValue::EDisplayType Type)
+FGuid FKPIRegistry::DeclareKPIValue(const FName Category, const FText DisplayCategory, const FName Name, const FText DisplayName, float InitialValue, TOptional<float> ThresholdValue, FKPIValue::ECompare Compare, FKPIValue::EDisplayType Type)
 {
-	return DeclareKPIValue(FKPIValue(Category, Name, InitialValue, ThresholdValue, Compare, Type, FKPIValue::EState::NotSet));
+	return DeclareKPIValue(FKPIValue(Category, DisplayCategory, Name, DisplayName, InitialValue, ThresholdValue, Compare, Type, FKPIValue::EState::NotSet));
 }
 
 FGuid FKPIRegistry::DeclareKPIValue( const FKPIValue& Value )

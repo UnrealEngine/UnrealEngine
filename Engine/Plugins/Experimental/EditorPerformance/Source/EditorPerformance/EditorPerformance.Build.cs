@@ -18,6 +18,7 @@ public class EditorPerformance : ModuleRules
 				"SlateCore",
 				"InputCore",
 				"EditorFramework",
+				"EditorWidgets",
 				"UnrealEd",
 				"ToolMenus",
 				"OutputLog",

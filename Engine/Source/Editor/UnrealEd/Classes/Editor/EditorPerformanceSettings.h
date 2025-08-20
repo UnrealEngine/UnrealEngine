@@ -38,7 +38,7 @@ class UEditorPerformanceSettings : public UDeveloperSettings
 	bool bEnableEditorPeformanceTool = false;
 
 	/** Whether to enable Editor Perf Warnings */
-	UPROPERTY(EditAnywhere, config, Category = EditorPerformanceTool, meta = (DisplayName = "Enable Notifcations", ConfigRestartRequired = false, EditCondition = "bEnableEditorPeformanceTool"))
+	UPROPERTY(EditAnywhere, config, Category = EditorPerformanceTool, meta = (DisplayName = "Enable Notifications", ConfigRestartRequired = false, EditCondition = "bEnableEditorPeformanceTool"))
 	bool bEnableNotifications = false;
 
 	/** Specific measurements to notify */
@@ -58,7 +58,7 @@ class UEditorPerformanceSettings : public UDeveloperSettings
 	bool bShowWarningsOnly = false;
 
 	/** Whether to enable Editor Perf Tool Experimental Features */
-	UPROPERTY(EditAnywhere, config, Category = EditorPerformanceTool, meta = (DisplayName = "Experiemntal Features", ConfigRestartRequired = true, EditCondition = "bEnableEditorPeformanceTool"))
+	UPROPERTY(EditAnywhere, config, Category = EditorPerformanceTool, meta = (DisplayName = "Experimental Features", ConfigRestartRequired = true, EditCondition = "bEnableEditorPeformanceTool"))
 	bool bEnableExperimentalFeatures = false;
 
 	/** When enabled, the application frame rate, memory and Unreal object count will be displayed in the main editor UI */

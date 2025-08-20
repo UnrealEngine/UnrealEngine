@@ -10,6 +10,7 @@
 class FKPIValue
 {
 public:
+	DECLARE_DELEGATE_RetVal_OneParam(FText, FGetCustomDisplayValue, const float);
 
 	enum ECompare : uint8
 	{
@@ -30,7 +31,8 @@ public:
 		MegaBytes,
 		GigaBytes,
 		MegaBitsPerSecond,
-		Percent
+		Percent,
+		Custom
 	};
 
 	enum EState : uint8
@@ -40,10 +42,12 @@ public:
 		Bad,
 	};
 
-	FKPIValue(FName NewCategory, FName NewName, float NewInitialValue, float NewThresholdValue, FKPIValue::ECompare NewCompare = ECompare::LessThan, FKPIValue::EDisplayType NewDisplayType=EDisplayType::Number, FKPIValue::EState NewState= NotSet):
+	FKPIValue(FName NewCategory, FText NewDisplayCategory, FName NewName, FText NewDisplayName, float NewInitialValue, TOptional<float> NewThresholdValue, FKPIValue::ECompare NewCompare = ECompare::LessThan, FKPIValue::EDisplayType NewDisplayType=EDisplayType::Number, FKPIValue::EState NewState= NotSet):
 		Id(FGuid::NewGuid()),
 		Category(NewCategory),
+		DisplayCategory(NewDisplayCategory),
 		Name(NewName),
+		DisplayName(NewDisplayName),
 		CurrentValue(NewInitialValue),
 		ThresholdValue(NewThresholdValue),
 		State(NewState),
@@ -58,22 +62,32 @@ public:
 
 	EState				GetState() const;
 	void				SetValue(float Value);
-	static FString		GetValueAsString( float Value, FKPIValue::EDisplayType Type );
+	static FString		GetValueAsString(float Value, FKPIValue::EDisplayType Type, const FGetCustomDisplayValue& CustomDisplayValueGetter);
 	static FString		GetComparisonAsString(FKPIValue::ECompare Compare);
 	static FString		GetComparisonAsPrettyString(FKPIValue::ECompare Compare);
 	static FString		GetDisplayTypeAsString(FKPIValue::EDisplayType Type);
 
-	FGuid			Id;
-	FName			Category;
-	FName			Name;
-	FName			Path;
-	float			CurrentValue = 0;
-	float			ThresholdValue = 0;
-	uint32			FailureCount =0;
-	EState			State = EState::NotSet;
-	ECompare		Compare = ECompare::LessThan;
-	EDisplayType	DisplayType = EDisplayType::Number;
-	
+	FGuid				Id;
+
+	FName				Category;
+	FText				DisplayCategory;
+
+	FName				Name;
+	FText				DisplayName;
+
+	FName				Path;
+
+	float				CurrentValue = 0;
+	TOptional<float>	ThresholdValue;
+	uint32				FailureCount = 0;
+	EState				State = EState::NotSet;
+	ECompare			Compare = ECompare::LessThan;
+	EDisplayType		DisplayType = EDisplayType::Number;
+	FGetCustomDisplayValue	CustomDisplayValueGetter;
+
+protected:
+	void UpdateState();
+
 };
 
 typedef TMap<FGuid, FKPIValue> FKPIValues;
@@ -102,7 +116,7 @@ class FKPIRegistry
 {
 public:
 
-	FGuid							DeclareKPIValue(const FName Category, const FName Name, float InitialValue, float ThresholdValue, FKPIValue::ECompare Compare, FKPIValue::EDisplayType Type);
+	FGuid							DeclareKPIValue(const FName Category, const FText DisplayCategory, const FName Name, const FText DisplayName, float InitialValue, TOptional<float> ThresholdValue, FKPIValue::ECompare Compare, FKPIValue::EDisplayType Type);
 	FGuid							DeclareKPIValue(const FKPIValue& Value);
 	bool							DeclareKPIHint(FGuid Id, const FText& HintMessage, const FText& HintURL);
 

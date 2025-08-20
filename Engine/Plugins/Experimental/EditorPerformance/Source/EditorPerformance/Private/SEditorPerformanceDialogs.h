@@ -9,7 +9,24 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SCompoundWidget.h"
 
+#include "SEditorPerformanceDialogs.generated.h"
+
 class SWidget;
+
+UENUM()
+enum class EEditorPerformanceNotificationOptions : uint8
+{
+	Notify,
+	Ignore
+};
+
+UENUM()
+enum class EEditorPerformanceFilterOptions : uint8
+{
+	ShowAll,
+	WarningsOnly
+};
+
 
 class SEditorPerformanceReportDialog : public SCompoundWidget
 {
@@ -29,9 +46,6 @@ private:
 	SVerticalBox::FSlot* SettingsGridSlot = nullptr;
 	SVerticalBox::FSlot* KPIGridSlot = nullptr;
 	SVerticalBox::FSlot* HintGridSlot = nullptr;
-	uint32 CurrentHintIndex=0;
-
-	const TArray<FName> NotifcationOptions = { FName("Notify"), FName("Ignore") };
-	const TArray<FName> WarningFilterOptions = { FName("Show All"), FName("Warnings Only") };
+	uint32 CurrentHintIndex = 0;
 };
 
