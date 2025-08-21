@@ -24,7 +24,7 @@ FText UCustomizableObjectNodeStaticString::GetTooltipText() const
 
 FLinearColor UCustomizableObjectNodeStaticString::GetNodeTitleColor() const
 {
-	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_String);
+	return GetDefault<UEdGraphSchema_CustomizableObject>()->GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_String);
 }
 
 

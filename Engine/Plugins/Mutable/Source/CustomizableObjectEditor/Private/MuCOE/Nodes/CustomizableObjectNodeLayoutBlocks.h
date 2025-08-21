@@ -45,16 +45,10 @@ public:
 	TObjectPtr<UCustomizableObjectLayout> Layout = nullptr;
 
 	// EdGraphNode interface
-	UE_API void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 	// UCustomizableObjectNode interface
 	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
-	UE_API void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-
-	UEdGraphPin* OutputPin() const
-	{
-		return FindPin(TEXT("Layout"));
-	}
 };
 
 #undef UE_API

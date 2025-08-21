@@ -17,7 +17,7 @@ void UCustomizableObjectNodeTextureFromFloats::AllocateDefaultPins(UCustomizable
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
 	FString PinName = TEXT("Texture");
-	UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Image, FName(*PinName));
+	UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Texture, FName(*PinName));
 	OutputPin->bDefaultValueIsIgnored = true;
 
 	PinName = TEXT("R");
@@ -47,7 +47,7 @@ FText UCustomizableObjectNodeTextureFromFloats::GetNodeTitle(ENodeTitleType::Typ
 FLinearColor UCustomizableObjectNodeTextureFromFloats::GetNodeTitleColor() const
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(Schema->PC_Image);
+	return Schema->GetPinTypeColor(Schema->PC_Texture);
 }
 
 

@@ -31,10 +31,10 @@ public:
 	static UE_API const FName PC_MeshSection;
 	static UE_API const FName PC_Modifier;
 	static UE_API const FName PC_Mesh;
-	static UE_API const FName PC_PassThroughMesh;
-	static UE_API const FName PC_Layout;
-	static UE_API const FName PC_Image;
-	static UE_API const FName PC_PassThroughImage;
+	static UE_API const FName PC_SkeletalMesh;
+	static UE_API const FName PC_PassthroughSkeletalMesh;
+	static UE_API const FName PC_Texture;
+	static UE_API const FName PC_PassthroughTexture;
 	static UE_API const FName PC_Projector;
 	static UE_API const FName PC_GroupProjector;
 	static UE_API const FName PC_Color;
@@ -54,6 +54,8 @@ public:
 	static UE_API const FText NC_Experimental;
 	static UE_API const FText NC_Material;
 
+	mutable TMap<FName, FLinearColor> PinCategoryColors;
+	
 	// EdGraphSchema interface
 	UE_API virtual void GetAssetsGraphHoverMessage(const TArray<FAssetData>& Assets, const UEdGraph* HoverGraph, FString& OutTooltipText, bool& OutOkIcon) const override;
 	UE_API virtual void GetGraphContextActions(FGraphContextMenuBuilder& ContextMenuBuilder) const override;
@@ -70,8 +72,8 @@ public:
 	UE_API virtual FPinConnectionResponse MovePinLinks(UEdGraphPin& MoveFromPin, UEdGraphPin& MoveToPin, bool bIsIntermediateMove, bool bNotifyLinkedNodes) const override;
 	UE_API virtual FConnectionDrawingPolicy* CreateConnectionDrawingPolicy(int32 InBackLayerID, int32 InFrontLayerID, float InZoomFactor, const FSlateRect& InClippingRect, FSlateWindowElementList& InDrawElements, UEdGraph* InGraphObj) const override;
 
-	//  Own interface
-	static UE_API FLinearColor GetPinTypeColor(const FName& PinType);
+	// Own interface
+	UE_API FLinearColor GetPinTypeColor(const FName& PinType) const;
 	
 	/** Given a pin category name, get its friendly name (user readable). */
 	static UE_API FName GetPinCategoryName(const FName& PinCategory);

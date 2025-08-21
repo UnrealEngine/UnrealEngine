@@ -37,14 +37,6 @@ void UCustomizableObjectNodeLayoutBlocks::BackwardsCompatibleFixup(int32 Customi
 }
 
 
-void UCustomizableObjectNodeLayoutBlocks::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
-{
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
-	UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Layout, FName("Layout"));
-	OutputPin->bDefaultValueIsIgnored = true;
-}
-
 void UCustomizableObjectNodeLayoutBlocks::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);

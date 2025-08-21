@@ -320,7 +320,7 @@ mu::Ptr<mu::NodeImage> GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutab
 					GenerationContext.Log(LOCTEXT("ModulateWithoutMask", "Texture layer effect uses Modulate without a mask. It will replace everything below it!"), Node);
 				}
 				
-				if (OtherPin->PinType.PinCategory == Schema->PC_Image)
+				if (OtherPin->PinType.PinCategory == Schema->PC_Texture)
 				{
 					mu::Ptr<mu::NodeImage> BlendNode = GenerateMutableSourceImage(OtherPin, GenerationContext, ReferenceTextureSize);
 
@@ -1092,7 +1092,7 @@ mu::Ptr<mu::NodeImage> GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutab
 							}
 
 							// Encoding the texture mode of the type to allow different texture modes from the same pin
-							if (Pin->PinType.PinCategory == Schema->PC_PassThroughImage)
+							if (Pin->PinType.PinCategory == Schema->PC_PassthroughTexture)
 							{
 								ColumnName += "--PassThrough";
 							}
@@ -1124,7 +1124,7 @@ mu::Ptr<mu::NodeImage> GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutab
 							ImageTableNode->bNoneOption = TypedNodeTable->bAddNoneOption;
 							ImageTableNode->DefaultRowName = TypedNodeTable->DefaultRowName.ToString();
 
-							bool bIsPassthrough = (Pin->PinType.PinCategory == Schema->PC_PassThroughImage);
+							bool bIsPassthrough = (Pin->PinType.PinCategory == Schema->PC_PassthroughTexture);
 
 							UTexture2D* DefaultTexture2D = Cast<UTexture2D>(DefaultTexture);
 							if (!bIsPassthrough && DefaultTexture2D)

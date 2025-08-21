@@ -32,7 +32,7 @@ void UCustomizableObjectNodeTexture::AllocateDefaultPins(UCustomizableObjectNode
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
 	FString PinName = TEXT("Texture");
-	UEdGraphPin* PinImagePin = CustomCreatePin(EGPD_Output, Schema->PC_Image, FName(*PinName));
+	UEdGraphPin* PinImagePin = CustomCreatePin(EGPD_Output, Schema->PC_Texture, FName(*PinName));
 	PinImagePin->bDefaultValueIsIgnored = true;
 }
 
@@ -70,7 +70,7 @@ FText UCustomizableObjectNodeTexture::GetNodeTitle(ENodeTitleType::Type TitleTyp
 FLinearColor UCustomizableObjectNodeTexture::GetNodeTitleColor() const
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(Schema->PC_Image);
+	return Schema->GetPinTypeColor(Schema->PC_Texture);
 }
 
 

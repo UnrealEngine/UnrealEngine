@@ -38,7 +38,7 @@ void UCustomizableObjectNodeTextureToChannels::AllocateDefaultPins(UCustomizable
 
 	{
 		FString PinName = TEXT("Texture");
-		UEdGraphPin* InputPin = CustomCreatePin(EGPD_Input, Schema->PC_Image, FName(*PinName));
+		UEdGraphPin* InputPin = CustomCreatePin(EGPD_Input, Schema->PC_Texture, FName(*PinName));
 		InputPin->bDefaultValueIsIgnored = true;
 
 		InputPinReference = FEdGraphPinReference(InputPin);
@@ -46,25 +46,25 @@ void UCustomizableObjectNodeTextureToChannels::AllocateDefaultPins(UCustomizable
 
 	{
 		FString PinName = TEXT("R");
-		UEdGraphPin* RPin = CustomCreatePin(EGPD_Output, Schema->PC_Image, FName(*PinName));
+		UEdGraphPin* RPin = CustomCreatePin(EGPD_Output, Schema->PC_Texture, FName(*PinName));
 		RPin->bDefaultValueIsIgnored = true;
 	}
 
 	{
 		FString PinName = TEXT("G");
-		UEdGraphPin* GPin = CustomCreatePin(EGPD_Output, Schema->PC_Image, FName(*PinName));
+		UEdGraphPin* GPin = CustomCreatePin(EGPD_Output, Schema->PC_Texture, FName(*PinName));
 		GPin->bDefaultValueIsIgnored = true;
 	}
 
 	{
 		FString PinName = TEXT("B");
-		UEdGraphPin* BPin = CustomCreatePin(EGPD_Output, Schema->PC_Image, FName(*PinName));
+		UEdGraphPin* BPin = CustomCreatePin(EGPD_Output, Schema->PC_Texture, FName(*PinName));
 		BPin->bDefaultValueIsIgnored = true;
 	}
 
 	{
 		FString PinName = TEXT("A");
-		UEdGraphPin* APin = CustomCreatePin(EGPD_Output, Schema->PC_Image, FName(*PinName));
+		UEdGraphPin* APin = CustomCreatePin(EGPD_Output, Schema->PC_Texture, FName(*PinName));
 		APin->bDefaultValueIsIgnored = true;
 	}
 }
@@ -99,7 +99,7 @@ FText UCustomizableObjectNodeTextureToChannels::GetNodeTitle(ENodeTitleType::Typ
 FLinearColor UCustomizableObjectNodeTextureToChannels::GetNodeTitleColor() const
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(Schema->PC_Image);
+	return Schema->GetPinTypeColor(Schema->PC_Texture);
 }
 
 

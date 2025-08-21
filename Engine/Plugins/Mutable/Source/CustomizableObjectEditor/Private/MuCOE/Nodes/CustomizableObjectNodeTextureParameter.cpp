@@ -41,7 +41,7 @@ void UCustomizableObjectNodeTextureParameter::BackwardsCompatibleFixup(int32 Cus
 
 FName UCustomizableObjectNodeTextureParameter::GetCategory() const
 {
-	return UEdGraphSchema_CustomizableObject::PC_Image;
+	return UEdGraphSchema_CustomizableObject::PC_Texture;
 }
 
 #undef LOCTEXT_NAMESPACE

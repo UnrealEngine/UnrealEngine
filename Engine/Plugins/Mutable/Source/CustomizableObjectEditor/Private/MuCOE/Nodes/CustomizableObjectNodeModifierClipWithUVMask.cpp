@@ -18,7 +18,7 @@ void UCustomizableObjectNodeModifierClipWithUVMask::AllocateDefaultPins(UCustomi
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
-	UEdGraphPin* ClipMaskPin = CustomCreatePin(EGPD_Input, Schema->PC_Image, FName("Clip Mask"));
+	UEdGraphPin* ClipMaskPin = CustomCreatePin(EGPD_Input, Schema->PC_Texture, FName("Clip Mask"));
 	ClipMaskPin->bDefaultValueIsIgnored = true;
 
 	UEdGraphPin* OutputPin_p = CustomCreatePin(EGPD_Output, Schema->PC_Modifier, FName("Modifier"));

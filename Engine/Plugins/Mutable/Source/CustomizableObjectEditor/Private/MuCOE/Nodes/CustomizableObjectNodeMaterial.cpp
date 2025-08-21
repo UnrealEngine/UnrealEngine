@@ -176,9 +176,9 @@ FName UCustomizableObjectNodeMaterial::NodePinModeToImagePinMode(const ENodePinM
 	switch (NodePinMode)
 	{
 	case ENodePinMode::Mutable:
-		return UEdGraphSchema_CustomizableObject::PC_Image;
+		return UEdGraphSchema_CustomizableObject::PC_Texture;
 	case ENodePinMode::Passthrough:
-		return UEdGraphSchema_CustomizableObject::PC_PassThroughImage;
+		return UEdGraphSchema_CustomizableObject::PC_PassthroughTexture;
 	default:
 		unimplemented();
 		return {};
@@ -193,9 +193,9 @@ FName UCustomizableObjectNodeMaterial::GetImagePinMode(const EPinMode PinMode) c
 	case EPinMode::Default:
 		return NodePinModeToImagePinMode(TextureParametersMode);
 	case EPinMode::Mutable:
-		return UEdGraphSchema_CustomizableObject::PC_Image;
+		return UEdGraphSchema_CustomizableObject::PC_Texture;
 	case EPinMode::Passthrough:
-		return UEdGraphSchema_CustomizableObject::PC_PassThroughImage;
+		return UEdGraphSchema_CustomizableObject::PC_PassthroughTexture;
 	default:
 		unimplemented();
 		return {};
@@ -503,14 +503,14 @@ void UCustomizableObjectNodeMaterial::BackwardsCompatibleFixup(int32 Customizabl
 		// Check if there are still pins which where not present in the Images, ScalarParams and ScalarParams arrays.
 		for (const UEdGraphPin* Pin : GetAllNonOrphanPins())
 		{
-			if ((Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Image ||
+			if ((Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture ||
  				 Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Color ||
 				 Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Float) &&
 				!GetPinData(*Pin))
 			{
 				UCustomizableObjectNodeMaterialPinDataParameter* PinData = [&](UObject* Outer) -> UCustomizableObjectNodeMaterialPinDataParameter*
 				{
-					if (Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Image)
+					if (Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture)
 					{
 						return NewObject<UCustomizableObjectNodeMaterialPinDataImage>(Outer);	
 					}
@@ -666,7 +666,7 @@ void UCustomizableObjectNodeMaterial::BackwardsCompatibleFixup(int32 Customizabl
 		
 		for (UEdGraphPin* Pin : GetAllPins())
 		{
-			if (Pin->PinType.PinCategory != UEdGraphSchema_CustomizableObject::PC_Image)
+			if (Pin->PinType.PinCategory != UEdGraphSchema_CustomizableObject::PC_Texture)
 			{
 				continue;
 			}
@@ -677,9 +677,9 @@ void UCustomizableObjectNodeMaterial::BackwardsCompatibleFixup(int32 Customizabl
 
 				UCustomizableObjectNodeMaterialPinDataImage& PinData = GetPinData<UCustomizableObjectNodeMaterialPinDataImage>(*Pin);
 
-				if (LinkedPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Image)
+				if (LinkedPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture)
 				{
-					Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_Image;
+					Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_Texture;
 
 					if (PinData.PinMode == EPinMode::Default &&
 						TextureParametersMode == ENodePinMode::Passthrough)
@@ -691,9 +691,9 @@ void UCustomizableObjectNodeMaterial::BackwardsCompatibleFixup(int32 Customizabl
 						PinData.PinMode = EPinMode::Mutable;
 					}
 				}
-				else if (LinkedPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_PassThroughImage)
+				else if (LinkedPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_PassthroughTexture)
 				{
-					Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_PassThroughImage;
+					Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_PassthroughTexture;
 
 					if (PinData.PinMode == EPinMode::Default &&
 						TextureParametersMode == ENodePinMode::Mutable)
@@ -710,7 +710,7 @@ void UCustomizableObjectNodeMaterial::BackwardsCompatibleFixup(int32 Customizabl
 			{
 				if (!IsImageMutableMode(*Pin))
 				{
-					Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_PassThroughImage;
+					Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_PassthroughTexture;
 				}				
 			}
 		}
@@ -950,14 +950,14 @@ bool UCustomizableObjectNodeMaterial::IsImageMutableMode(const int32 ImageIndex)
 	}
 	else
 	{
-		return NodePinModeToImagePinMode(TextureParametersMode) == UEdGraphSchema_CustomizableObject::PC_Image;
+		return NodePinModeToImagePinMode(TextureParametersMode) == UEdGraphSchema_CustomizableObject::PC_Texture;
 	}
 }
 
 
 bool UCustomizableObjectNodeMaterial::IsImageMutableMode(const UEdGraphPin& Pin) const
 {
-	return GetImagePinMode(Pin) == UEdGraphSchema_CustomizableObject::PC_Image; // The ImageMutableMode is stored in the PinData, not in the PinCategory
+	return GetImagePinMode(Pin) == UEdGraphSchema_CustomizableObject::PC_Texture; // The ImageMutableMode is stored in the PinData, not in the PinCategory
 }
 
 
@@ -1434,11 +1434,11 @@ void UCustomizableObjectNodeMaterial::AllocateDefaultParameterPins(const EMateri
 		case EMaterialParameterType::Texture:
 			if (IsImageMutableMode(ParameterIndex)) // If a pin exists, we store the PinMode in its PinData.
 			{
-				PinCategory = UEdGraphSchema_CustomizableObject::PC_Image;				
+				PinCategory = UEdGraphSchema_CustomizableObject::PC_Texture;				
 			}
 			else
 			{
-				PinCategory = UEdGraphSchema_CustomizableObject::PC_PassThroughImage;
+				PinCategory = UEdGraphSchema_CustomizableObject::PC_PassthroughTexture;
 			}
 			break;
 
@@ -1526,11 +1526,11 @@ void UCustomizableObjectNodeMaterial::PinConnectionListChanged(UEdGraphPin* Pin)
 			{
 				EPinMode PinMode = EPinMode::Default;
 		
-				if (LinkedPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Image)
+				if (LinkedPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture)
 				{
 					PinMode = EPinMode::Mutable;
 				}
-				else if (LinkedPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_PassThroughImage)
+				else if (LinkedPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_PassthroughTexture)
 				{
 					PinMode = EPinMode::Passthrough;
 				}
@@ -1559,14 +1559,13 @@ bool UCustomizableObjectNodeMaterial::CanConnect(const UEdGraphPin* InOwnedInput
 
 	if (InOwnedInputPin && InOutputPin)
 	{
-		if ((InOwnedInputPin->PinType.PinCategory == Schema->PC_Image && InOutputPin->PinType.PinCategory == Schema->PC_PassThroughImage) ||
-			(InOwnedInputPin->PinType.PinCategory == Schema->PC_PassThroughImage && InOutputPin->PinType.PinCategory == Schema->PC_Image))
+		if ((InOwnedInputPin->PinType.PinCategory == Schema->PC_Texture && InOutputPin->PinType.PinCategory == Schema->PC_PassthroughTexture) ||
+			(InOwnedInputPin->PinType.PinCategory == Schema->PC_PassthroughTexture && InOutputPin->PinType.PinCategory == Schema->PC_Texture))
 		{
 			return true;
 		}
 		
-		if (InOwnedInputPin->PinType.PinCategory == Schema->PC_Mesh &&
-			InOutputPin->PinType.PinCategory == Schema->PC_PassThroughMesh)
+		if (InOwnedInputPin->PinType.PinCategory == Schema->PC_Mesh)
 		{
 			return true;
 		}

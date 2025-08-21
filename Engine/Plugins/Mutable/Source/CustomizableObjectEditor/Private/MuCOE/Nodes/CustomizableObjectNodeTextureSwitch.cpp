@@ -32,7 +32,7 @@ void UCustomizableObjectNodeTextureSwitch::BackwardsCompatibleFixup(int32 Custom
 
 FName UCustomizableObjectNodeTextureSwitch::GetCategory() const
 {
-	return UEdGraphSchema_CustomizableObject::PC_Image;
+	return UEdGraphSchema_CustomizableObject::PC_Texture;
 }
 
 

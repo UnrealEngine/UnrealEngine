@@ -18,7 +18,7 @@ void SCustomizableObjectNodeReroutePin::Construct(const FArguments& InArgs, UEdG
 
 const FSlateBrush* SCustomizableObjectNodeReroutePin::GetPinIcon() const
 {
-	if (GraphPinObj->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_PassThroughImage)
+	if (GraphPinObj->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_PassthroughTexture)
 	{
 		return GraphPinObj->LinkedTo.Num() ?
 			PassThroughImageConnected :

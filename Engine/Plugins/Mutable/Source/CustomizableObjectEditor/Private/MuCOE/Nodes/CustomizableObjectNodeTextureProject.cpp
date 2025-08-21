@@ -83,13 +83,13 @@ void UCustomizableObjectNodeTextureProject::AllocateDefaultPins(UCustomizableObj
 	for ( uint32 LayerIndex = 0; LayerIndex < Textures; ++LayerIndex )
 	{
 		FString PinName = FString::Printf(TEXT("Texture %u"), LayerIndex);
-		UEdGraphPin* TexturePin = CustomCreatePin(EGPD_Input, Schema->PC_Image, FName(*PinName));
+		UEdGraphPin* TexturePin = CustomCreatePin(EGPD_Input, Schema->PC_Texture, FName(*PinName));
 		TexturePin->bDefaultValueIsIgnored = true;
 
 		TexturePinsReferences.Add(FEdGraphPinReference(TexturePin));
 		
 		PinName = FString::Printf(TEXT("Texture %u"), LayerIndex);
-		UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Image, FName(*PinName));
+		UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Texture, FName(*PinName));
 		OutputPin->bDefaultValueIsIgnored = true;
 
 		OutputPinsReferences.Add(FEdGraphPinReference(OutputPin));
@@ -100,7 +100,7 @@ void UCustomizableObjectNodeTextureProject::AllocateDefaultPins(UCustomizableObj
 	MeshPin->bDefaultValueIsIgnored = true;
 
 	PinName = TEXT("Mesh Mask");
-	UEdGraphPin* MeshMaskPin = CustomCreatePin(EGPD_Input, Schema->PC_Image, FName(*PinName));
+	UEdGraphPin* MeshMaskPin = CustomCreatePin(EGPD_Input, Schema->PC_Texture, FName(*PinName));
 	MeshMaskPin->bDefaultValueIsIgnored = true;
 
 	PinName = TEXT("Fade Start Angle");
@@ -181,7 +181,7 @@ FText UCustomizableObjectNodeTextureProject::GetNodeTitle(ENodeTitleType::Type T
 FLinearColor UCustomizableObjectNodeTextureProject::GetNodeTitleColor() const
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(Schema->PC_Image);
+	return Schema->GetPinTypeColor(Schema->PC_Texture);
 }
 
 

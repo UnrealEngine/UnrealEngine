@@ -20,7 +20,7 @@ void UCustomizableObjectNodeComponent::AllocateDefaultPins(UCustomizableObjectNo
 
 FLinearColor UCustomizableObjectNodeComponent::GetNodeTitleColor() const
 {
-	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Component);
+	return GetDefault<UEdGraphSchema_CustomizableObject>()->GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Component);
 }
 
 

@@ -94,7 +94,7 @@ void UCustomizableObjectNodeComponentMeshAddTo::OnRenameNode(const FString& NewN
 
 FLinearColor UCustomizableObjectNodeComponentMeshAddTo::GetNodeTitleColor() const
 {
-	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Component);
+	return GetDefault<UEdGraphSchema_CustomizableObject>()->GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Component);
 }
 
 

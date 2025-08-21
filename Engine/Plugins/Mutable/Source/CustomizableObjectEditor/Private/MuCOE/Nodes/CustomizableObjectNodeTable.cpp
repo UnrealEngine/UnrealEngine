@@ -65,8 +65,8 @@ bool UCustomizableObjectNodeTableRemapPins::Equal(const UCustomizableObjectNode&
 	}
 
 	// In this case pin type may have changed but we consider them the same type
-	if (OldPin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Image ||
-		OldPin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_PassThroughImage)
+	if (OldPin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture ||
+		OldPin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_PassthroughTexture)
 	{
 		return true;
 	}
@@ -136,7 +136,7 @@ void UCustomizableObjectNodeTable::BackwardsCompatibleFixup(int32 CustomizableOb
 	{
 		for (UEdGraphPin* Pin : Pins)
 		{
-			if (Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Image)
+			if (Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture)
 			{
 				UCustomizableObjectNodeTableObjectPinData* OldPinData = Cast<UCustomizableObjectNodeTableObjectPinData>(GetPinData(*(Pin)));
 				UCustomizableObjectNodeTableImagePinData* NewPinData = NewObject<UCustomizableObjectNodeTableImagePinData>(this);
@@ -616,7 +616,7 @@ void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRe
 						PinData->bIsNotTexture2D = false;
 						PinData->NodeTable = this;
 
-						FName PinCategory = PinData->ImageMode == ETableTextureType::PASSTHROUGH_TEXTURE ? Schema->PC_PassThroughImage : Schema->PC_Image;
+						FName PinCategory = PinData->ImageMode == ETableTextureType::PASSTHROUGH_TEXTURE ? Schema->PC_PassthroughTexture : Schema->PC_Texture;
 
 						for (UEdGraphPin* OldPin : OldPins)
 						{
@@ -625,7 +625,7 @@ void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRe
 							{
 								if (OldPinData->ColumnPropertyName == PropertyName)
 								{
-									PinCategory = OldPinData->ImageMode == ETableTextureType::PASSTHROUGH_TEXTURE ? Schema->PC_PassThroughImage : Schema->PC_Image;
+									PinCategory = OldPinData->ImageMode == ETableTextureType::PASSTHROUGH_TEXTURE ? Schema->PC_PassthroughTexture : Schema->PC_Texture;
 									break;
 								}
 							}
@@ -646,7 +646,7 @@ void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRe
 						PinData->bIsNotTexture2D = true;
 						PinData->NodeTable = this;
 
-						OutPin = CustomCreatePin(EGPD_Output, Schema->PC_PassThroughImage, FName(*PinName), PinData);
+						OutPin = CustomCreatePin(EGPD_Output, Schema->PC_PassthroughTexture, FName(*PinName), PinData);
 					}
 
 					else if (Object->IsA(UMaterialInterface::StaticClass()))
@@ -844,7 +844,7 @@ bool UCustomizableObjectNodeTable::IsNodeOutDatedAndNeedsRefresh()
 				}
 				else if (Object->IsA(UTexture2D::StaticClass()))
 				{
-					if (CheckPinUpdated(PinName, Schema->PC_Image) && CheckPinUpdated(PinName, Schema->PC_PassThroughImage))
+					if (CheckPinUpdated(PinName, Schema->PC_Texture) && CheckPinUpdated(PinName, Schema->PC_PassthroughTexture))
 					{
 						bNeedsUpdate = true;
 					}
@@ -853,7 +853,7 @@ bool UCustomizableObjectNodeTable::IsNodeOutDatedAndNeedsRefresh()
 				}
 				else if (Object->IsA(UTexture2DArray::StaticClass()))
 				{
-					if (CheckPinUpdated(PinName, Schema->PC_PassThroughImage))
+					if (CheckPinUpdated(PinName, Schema->PC_PassthroughTexture))
 					{
 						bNeedsUpdate = true;
 					}
@@ -967,7 +967,7 @@ void UCustomizableObjectNodeTable::RemapPinsData(const TMap<UEdGraphPin*, UEdGra
 				}
 			}
 		}
-		else if (Pair.Key->PinType.PinCategory == Schema->PC_Image || Pair.Key->PinType.PinCategory == Schema->PC_PassThroughImage)
+		else if (Pair.Key->PinType.PinCategory == Schema->PC_Texture || Pair.Key->PinType.PinCategory == Schema->PC_PassthroughTexture)
 		{
 			UCustomizableObjectNodeTableImagePinData* PinDataOldPin = Cast<UCustomizableObjectNodeTableImagePinData>(GetPinData(*(Pair.Key)));
 			UCustomizableObjectNodeTableImagePinData* PinDataNewPin = Cast<UCustomizableObjectNodeTableImagePinData>(GetPinData(*(Pair.Value)));
@@ -994,8 +994,8 @@ bool UCustomizableObjectNodeTable::IsPinRelevant(const UEdGraphPin* Pin) const
 	
 	return Pin->Direction == EGPD_Input &&
 		(Pin->PinType.PinCategory == Schema->PC_Material ||
-		Pin->PinType.PinCategory == Schema->PC_Image ||
-		Pin->PinType.PinCategory == Schema->PC_PassThroughImage ||
+		Pin->PinType.PinCategory == Schema->PC_Texture ||
+		Pin->PinType.PinCategory == Schema->PC_PassthroughTexture ||
 		Pin->PinType.PinCategory == Schema->PC_Color ||
 		Pin->PinType.PinCategory == Schema->PC_Float ||
 		Pin->PinType.PinCategory == Schema->PC_Mesh);

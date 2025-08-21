@@ -290,7 +290,7 @@ TSharedRef<SWidget> SCOMacroPinTypeSelector::OnGenerateRow(TSharedPtr<FPinNameRo
 	[
 		SNew(SImage)
 		.Image(IconBrush)
-		.ColorAndOpacity(UEdGraphSchema_CustomizableObject::GetPinTypeColor(Option->PinCategory))
+		.ColorAndOpacity(GetDefault<UEdGraphSchema_CustomizableObject>()->GetPinTypeColor(Option->PinCategory))
 	]
 	+ SHorizontalBox::Slot()
 	.AutoWidth()
@@ -317,7 +317,7 @@ TSharedRef<SWidget> SCOMacroPinTypeSelector::GenerateSelectedContent() const
 		.Image(IconBrush)
 		.ColorAndOpacity_Lambda([this]() 
 		{
-			return UEdGraphSchema_CustomizableObject::GetPinTypeColor(Variable->PinCategoryType); 
+			return GetDefault<UEdGraphSchema_CustomizableObject>()->GetPinTypeColor(Variable->PinCategoryType); 
 		})
 	]
 	+ SHorizontalBox::Slot()

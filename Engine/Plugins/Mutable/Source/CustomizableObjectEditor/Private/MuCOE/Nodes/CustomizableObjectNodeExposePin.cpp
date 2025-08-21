@@ -111,17 +111,12 @@ void UCustomizableObjectNodeExposePin::BackwardsCompatibleFixup(int32 Customizab
 				Pin->PinName = TEXT("Mesh");
 				Pin->PinFriendlyName = LOCTEXT("Mesh_Pin_Category", "Mesh");
 			}
-			else if (PinType == UEdGraphSchema_CustomizableObject::PC_Layout)
-			{
-				Pin->PinName = TEXT("Layout");
-				Pin->PinFriendlyName = LOCTEXT("Layout_Pin_Category", "Layout");
-			}
-			else if (PinType == UEdGraphSchema_CustomizableObject::PC_Image)
+			else if (PinType == UEdGraphSchema_CustomizableObject::PC_Texture)
 			{
 				Pin->PinName = TEXT("Texture");
 				Pin->PinFriendlyName = LOCTEXT("Image_Pin_Category", "Texture");
 			}
-			else if (PinType == UEdGraphSchema_CustomizableObject::PC_PassThroughImage)
+			else if (PinType == UEdGraphSchema_CustomizableObject::PC_PassthroughTexture)
 			{
 				Pin->PinName = TEXT("PassThrough Texture");
 				Pin->PinFriendlyName = LOCTEXT("PassThrough_Image_Pin_Category", "PassThrough Texture");

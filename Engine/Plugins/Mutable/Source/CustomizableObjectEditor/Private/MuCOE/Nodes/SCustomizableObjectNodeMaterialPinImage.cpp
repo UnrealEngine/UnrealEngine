@@ -49,7 +49,7 @@ FText SCustomizableObjectNodeMaterialPinImage::GetPinTooltipText() const
 		return LOCTEXT("PinModeMutableOrpahan", "Pin not disapearing due to being connected or having a property modified.");
 	}
 	
-	if (GraphPinObj->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Image)
+	if (GraphPinObj->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture)
 	{
 		return LOCTEXT("PinModeMutableTooltip", "Texture Parameter goes through Mutable.");
 	}
@@ -62,7 +62,7 @@ FText SCustomizableObjectNodeMaterialPinImage::GetPinTooltipText() const
 
 FText SCustomizableObjectNodeMaterialPinImage::GetDefaultValueText() const
 {
-	if (GraphPinObj->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Image)
+	if (GraphPinObj->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture)
 	{
 		return LOCTEXT("PinModeMutable", "mutable");
 	}

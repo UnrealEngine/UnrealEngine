@@ -487,7 +487,7 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 		{
 			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeLayer->LayerPin(LayerIndex)))
 			{
-				if (ConnectedPin->PinType.PinCategory == Schema->PC_Image)
+				if (ConnectedPin->PinType.PinCategory == Schema->PC_Texture)
 				{
 					Result = FindReferenceImage(ConnectedPin, GenerationContext);
 				}

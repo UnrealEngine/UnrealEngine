@@ -142,7 +142,7 @@ void UCustomizableObjectNodeStaticMesh::AllocateDefaultPins(UCustomizableObjectN
 					for (int32 ImageIndex = 0; ImageIndex < ImageNames.Num(); ++ImageIndex)
 					{
 						FString ImageName = ImageNames[ImageIndex].Name.ToString();
-						Pin = CustomCreatePin(EGPD_Output, Schema->PC_Image, *ImageName);
+						Pin = CustomCreatePin(EGPD_Output, Schema->PC_Texture, *ImageName);
 						Pin->bDefaultValueIsIgnored = true;
 						LODs[i].Materials[MaterialIndex].ImagePinsRef.Add(Pin);
 					}
@@ -221,31 +221,9 @@ UTexture2D* UCustomizableObjectNodeStaticMesh::FindTextureForPin(const UEdGraphP
 }
 
 
-TArray<class UCustomizableObjectLayout*> UCustomizableObjectNodeStaticMesh::GetLayouts(const UEdGraphPin& OutPin) const
+TArray<UCustomizableObjectLayout*> UCustomizableObjectNodeStaticMesh::GetLayouts(const UEdGraphPin& OutPin) const
 {
-	TArray<class UCustomizableObjectLayout*> Result;
-
-	for (int LODIndex = 0; LODIndex<LODs.Num(); ++LODIndex)
-	{
-		for (int MaterialIndex = 0; MaterialIndex<LODs[LODIndex].Materials.Num(); ++MaterialIndex)
-		{
-			if (LODs[LODIndex].Materials[MaterialIndex].MeshPinRef.Get() == &OutPin)
-			{
-				if (UEdGraphPin* LayoutInPin = LODs[LODIndex].Materials[MaterialIndex].LayoutPinRef.Get())
-				{
-					if (const UEdGraphPin* ConnectedPin = FollowInputPin(*LayoutInPin))
-					{
-						const UCustomizableObjectNodeLayoutBlocks* LayoutNode = Cast<UCustomizableObjectNodeLayoutBlocks>(ConnectedPin->GetOwningNode());
-						if (LayoutNode && LayoutNode->Layout)
-						{
-							Result.Add(LayoutNode->Layout);
-						}
-					}
-				}
-			}
-		}
-	}
-
+	TArray<UCustomizableObjectLayout*> Result;
 	return Result;
 }
 

@@ -36,7 +36,7 @@ public:
 	
 	const UEdGraphPin* TexturePin() const
 	{
-		const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(UEdGraphSchema_CustomizableObject::PC_Image);
+		const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(UEdGraphSchema_CustomizableObject::PC_Texture);
 		return FindPin(PinName);
 	}
 

@@ -11,7 +11,7 @@
 
 FName UCustomizableObjectNodePassThroughTextureSwitch::GetCategory() const
 {
-	return UEdGraphSchema_CustomizableObject::PC_PassThroughImage;
+	return UEdGraphSchema_CustomizableObject::PC_PassthroughTexture;
 }
 
 

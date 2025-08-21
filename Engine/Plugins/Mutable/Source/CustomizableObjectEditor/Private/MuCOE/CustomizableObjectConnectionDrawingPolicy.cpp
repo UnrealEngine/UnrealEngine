@@ -9,7 +9,7 @@ void FCustomizableObjectConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPi
 {
 	FConnectionDrawingPolicy::DetermineWiringStyle(OutputPin, InputPin, Params);
 
-	Params.WireColor = UEdGraphSchema_CustomizableObject::GetPinTypeColor(OutputPin->PinType.PinCategory); // Color.
+	Params.WireColor = GetDefault<UEdGraphSchema_CustomizableObject>()->GetPinTypeColor(OutputPin->PinType.PinCategory); // Color.
 
 	if (HoveredPins.Num() > 0)
 	{
