@@ -261,9 +261,10 @@ uint32 FRDGTransientRenderTarget::AddRef() const
 uint32 FRDGTransientRenderTarget::Release()
 {
 	const int32 Refs = FPlatformAtomics::InterlockedDecrement(&RefCount);
-	check(Refs >= 0 && LifetimeState == ERDGTransientResourceLifetimeState::Allocated);
+	check(Refs >= 0);
 	if (Refs == 0)
 	{
+		check(LifetimeState == ERDGTransientResourceLifetimeState::Allocated);
 		if (GRDGTransientResourceAllocator.IsValid())
 		{
 			GRDGTransientResourceAllocator.AddPendingDeallocation(this);
