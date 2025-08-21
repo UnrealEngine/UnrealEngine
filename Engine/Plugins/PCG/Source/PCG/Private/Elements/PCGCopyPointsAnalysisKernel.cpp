@@ -116,7 +116,7 @@ void UPCGCopyPointsAnalysisKernel::GetInputPins(TArray<FPCGPinProperties>& OutPi
 
 void UPCGCopyPointsAnalysisKernel::GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const
 {
-	OutPins.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Point);
+	OutPins.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Param);
 }
 
 #undef LOCTEXT_NAMESPACE
