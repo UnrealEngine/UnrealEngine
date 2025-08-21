@@ -1099,7 +1099,7 @@ TSharedRef<SWidget> SMediaImageViewerOverlay::CreateMenu()
 		MenuBuilder.AddSubMenu(
 			LOCTEXT("SaveBookmarkMenu", "Save Bookmark"),
 			LOCTEXT("SaveBookmarkMenuTooltip", "Save a bookmark of the current state."),
-			LoadBookmarksMenu
+			SaveBookmarksMenu
 		);
 	}
 
