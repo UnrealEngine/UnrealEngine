@@ -231,8 +231,13 @@ public:
 	void SetEnabled(bool bInEnabled) { bEnabled = bInEnabled; }
 	bool IsEnabled() const { return bEnabled; }
 
-	template<typename SolverParticlesOrRange>
-	void Apply(SolverParticlesOrRange& Particles, const FSolverReal Dt) const
+	void Apply(FSolverParticles& Particles, const FSolverReal Dt) const
+	{
+		FSolverParticlesRange ParticlesAsRange(&Particles, ParticleOffset, ParticleCount);
+		return Apply(ParticlesAsRange, Dt);
+	}
+
+	void Apply(FSolverParticlesRange& Particles, const FSolverReal Dt) const
 	{
 		SCOPE_CYCLE_COUNTER(STAT_PBD_SphericalBackstop);
 
@@ -339,15 +344,13 @@ public:
 
 private:
 
-	template<bool bHasBackstopDistance, bool bHasBackstopRadius, typename SolverParticlesOrRange>
-	void ApplyHelper(SolverParticlesOrRange& Particles, const FSolverReal Dt) const
+	template<bool bHasBackstopDistance, bool bHasBackstopRadius>
+	void ApplyHelper(FSolverParticlesRange& Particles, const FSolverReal Dt) const
 	{
 		const TConstArrayView<FSolverVec3> AnimationPositionsView = bMeshUseGlobalIndexation ? Particles.GetConstArrayView(AnimationPositions) : TConstArrayView<FSolverVec3>(AnimationPositions);
 		const TConstArrayView<FSolverVec3> AnimationNormalsView = bMeshUseGlobalIndexation ? Particles.GetConstArrayView(AnimationNormals) : TConstArrayView<FSolverVec3>(AnimationNormals);
-		PhysicsParallelFor(ParticleCount, [this, &Particles, Dt, &AnimationPositionsView, &AnimationNormalsView](int32 Index)  // TODO: profile need for parallel loop based on particle count
+		PhysicsParallelFor(ParticleCount, [this, &Particles, Dt, &AnimationPositionsView, &AnimationNormalsView](int32 ParticleIndex)  // TODO: profile need for parallel loop based on particle count
 		{
-			const int32 ParticleIndex = ParticleOffset + Index;
-
 			if (Particles.InvM(ParticleIndex) == 0)
 			{
 				return;
@@ -356,8 +359,8 @@ private:
 			const FSolverVec3& AnimationPosition = AnimationPositionsView[ParticleIndex];
 			const FSolverVec3& AnimationNormal = AnimationNormalsView[ParticleIndex];
 
-			const FSolverReal SphereOffsetDistance = (bHasBackstopDistance ? BackstopDistanceBase + BackstopDistanceRange * SphereOffsetDistances[Index] : BackstopDistanceBase) * Scale;
-			const FSolverReal Radius = (bHasBackstopRadius ? BackstopRadiusBase + BackstopRadiusRange * SphereRadii[Index] : BackstopRadiusBase) * Scale;
+			const FSolverReal SphereOffsetDistance = (bHasBackstopDistance ? BackstopDistanceBase + BackstopDistanceRange * SphereOffsetDistances[ParticleIndex] : BackstopDistanceBase) * Scale;
+			const FSolverReal Radius = (bHasBackstopRadius ? BackstopRadiusBase + BackstopRadiusRange * SphereRadii[ParticleIndex] : BackstopRadiusBase) * Scale;
 
 			const FSolverVec3 Center = AnimationPosition - (Radius + SphereOffsetDistance) * AnimationNormal;  // Non legacy version adds radius to the distance
 			const FSolverVec3 CenterToParticle = Particles.P(ParticleIndex) - Center;
@@ -377,15 +380,13 @@ private:
 		});
 	}
 
-	template<bool bHasBackstopDistance, bool bHasBackstopRadius, typename SolverParticlesOrRange>
-	void ApplyLegacyHelper(SolverParticlesOrRange& Particles, const FSolverReal Dt) const
+	template<bool bHasBackstopDistance, bool bHasBackstopRadius>
+	void ApplyLegacyHelper(FSolverParticlesRange& Particles, const FSolverReal Dt) const
 	{
 		const TConstArrayView<FSolverVec3> AnimationPositionsView = bMeshUseGlobalIndexation ? Particles.GetConstArrayView(AnimationPositions) : TConstArrayView<FSolverVec3>(AnimationPositions);
 		const TConstArrayView<FSolverVec3> AnimationNormalsView = bMeshUseGlobalIndexation ? Particles.GetConstArrayView(AnimationNormals) : TConstArrayView<FSolverVec3>(AnimationNormals);
-		PhysicsParallelFor(ParticleCount, [this, &Particles, Dt, &AnimationPositionsView, &AnimationNormalsView](int32 Index)  // TODO: profile need for parallel loop based on particle count
+		PhysicsParallelFor(ParticleCount, [this, &Particles, Dt, &AnimationPositionsView, &AnimationNormalsView](int32 ParticleIndex)  // TODO: profile need for parallel loop based on particle count
 		{
-			const int32 ParticleIndex = ParticleOffset + Index;
-
 			if (Particles.InvM(ParticleIndex) == 0)
 			{
 				return;
@@ -394,8 +395,8 @@ private:
 			const FSolverVec3& AnimationPosition = AnimationPositionsView[ParticleIndex];
 			const FSolverVec3& AnimationNormal = AnimationNormalsView[ParticleIndex];
 
-			const FSolverReal SphereOffsetDistance = (bHasBackstopDistance ? BackstopDistanceBase + BackstopDistanceRange * SphereOffsetDistances[Index] : BackstopDistanceBase) * Scale;
-			const FSolverReal Radius = (bHasBackstopRadius ? BackstopRadiusBase + BackstopRadiusRange * SphereRadii[Index] : BackstopRadiusBase) * Scale;
+			const FSolverReal SphereOffsetDistance = (bHasBackstopDistance ? BackstopDistanceBase + BackstopDistanceRange * SphereOffsetDistances[ParticleIndex] : BackstopDistanceBase) * Scale;
+			const FSolverReal Radius = (bHasBackstopRadius ? BackstopRadiusBase + BackstopRadiusRange * SphereRadii[ParticleIndex] : BackstopRadiusBase) * Scale;
 
 			const FSolverVec3 Center = AnimationPosition - SphereOffsetDistance * AnimationNormal;  // Legacy version already includes the radius within the distance
 			const FSolverVec3 CenterToParticle = Particles.P(ParticleIndex) - Center;
@@ -415,10 +416,8 @@ private:
 		});
 	}
 
-	template<typename SolverParticlesOrRange>
-	CHAOS_API void ApplyLegacyHelperISPC(SolverParticlesOrRange& Particles, const FSolverReal Dt) const;
-	template<typename SolverParticlesOrRange>
-	CHAOS_API void ApplyHelperISPC(SolverParticlesOrRange& Particles, const FSolverReal Dt) const;
+	CHAOS_API void ApplyLegacyHelperISPC(FSolverParticlesRange& Particles, const FSolverReal Dt) const;
+	CHAOS_API void ApplyHelperISPC(FSolverParticlesRange& Particles, const FSolverReal Dt) const;
 
 private:
 	const TArray<FSolverVec3>& AnimationPositions;  // Positions of spheres

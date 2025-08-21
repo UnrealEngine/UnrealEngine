@@ -107,8 +107,7 @@ void FPBDSphericalBackstopConstraint::SetProperties(
 	SetScale(MeshScale);
 }
 
-template<typename SolverParticlesOrRange>
-void FPBDSphericalBackstopConstraint::ApplyLegacyHelperISPC(SolverParticlesOrRange& Particles, const FSolverReal /*Dt*/) const
+void FPBDSphericalBackstopConstraint::ApplyLegacyHelperISPC(FSolverParticlesRange& Particles, const FSolverReal /*Dt*/) const
 {
 	check(bRealTypeCompatibleWithISPC);
 
@@ -129,7 +128,7 @@ void FPBDSphericalBackstopConstraint::ApplyLegacyHelperISPC(SolverParticlesOrRan
 				BackstopDistanceRange * GetScale(),
 				BackstopRadiusBase * GetScale(),
 				BackstopRadiusRange * GetScale(),
-				ParticleOffset,
+				0,
 				ParticleCount);
 		}
 		else
@@ -142,7 +141,7 @@ void FPBDSphericalBackstopConstraint::ApplyLegacyHelperISPC(SolverParticlesOrRan
 				BackstopDistanceBase * GetScale(),
 				BackstopRadiusBase * GetScale(),
 				BackstopRadiusRange * GetScale(),
-				ParticleOffset,
+				0,
 				ParticleCount);
 		}
 	}
@@ -156,7 +155,7 @@ void FPBDSphericalBackstopConstraint::ApplyLegacyHelperISPC(SolverParticlesOrRan
 			BackstopDistanceBase * GetScale(),
 			BackstopDistanceRange * GetScale(),
 			BackstopRadiusBase * GetScale(),
-			ParticleOffset,
+			0,
 			ParticleCount);
 	}
 	else
@@ -167,16 +166,13 @@ void FPBDSphericalBackstopConstraint::ApplyLegacyHelperISPC(SolverParticlesOrRan
 			(const ispc::FVector3f*)AnimationNormalsView.GetData(),
 			BackstopDistanceBase * GetScale(),
 			BackstopRadiusBase * GetScale(),
-			ParticleOffset,
+			0,
 			ParticleCount);
 	}
 #endif
 }
-template CHAOS_API void FPBDSphericalBackstopConstraint::ApplyLegacyHelperISPC(FSolverParticles& Particles, const FSolverReal /*Dt*/) const;
-template CHAOS_API void FPBDSphericalBackstopConstraint::ApplyLegacyHelperISPC(FSolverParticlesRange& Particles, const FSolverReal /*Dt*/) const;
 
-template<typename SolverParticlesOrRange>
-void FPBDSphericalBackstopConstraint::ApplyHelperISPC(SolverParticlesOrRange& Particles, const FSolverReal /*Dt*/) const
+void FPBDSphericalBackstopConstraint::ApplyHelperISPC(FSolverParticlesRange& Particles, const FSolverReal /*Dt*/) const
 {
 	check(bRealTypeCompatibleWithISPC);
 
@@ -197,7 +193,7 @@ void FPBDSphericalBackstopConstraint::ApplyHelperISPC(SolverParticlesOrRange& Pa
 				BackstopDistanceRange * GetScale(),
 				BackstopRadiusBase * GetScale(),
 				BackstopRadiusRange * GetScale(),
-				ParticleOffset,
+				0,
 				ParticleCount);
 		}
 		else
@@ -210,7 +206,7 @@ void FPBDSphericalBackstopConstraint::ApplyHelperISPC(SolverParticlesOrRange& Pa
 				BackstopDistanceBase * GetScale(),
 				BackstopRadiusBase * GetScale(),
 				BackstopRadiusRange * GetScale(),
-				ParticleOffset,
+				0,
 				ParticleCount);
 		}
 	}
@@ -224,7 +220,7 @@ void FPBDSphericalBackstopConstraint::ApplyHelperISPC(SolverParticlesOrRange& Pa
 			BackstopDistanceBase * GetScale(),
 			BackstopDistanceRange * GetScale(),
 			BackstopRadiusBase * GetScale(),
-			ParticleOffset,
+			0,
 			ParticleCount);
 	}
 	else
@@ -235,12 +231,10 @@ void FPBDSphericalBackstopConstraint::ApplyHelperISPC(SolverParticlesOrRange& Pa
 			(const ispc::FVector3f*)AnimationNormalsView.GetData(),
 			BackstopDistanceBase * GetScale(),
 			BackstopRadiusBase * GetScale(),
-			ParticleOffset,
+			0,
 			ParticleCount);
 	}
 #endif
 }
-template CHAOS_API void FPBDSphericalBackstopConstraint::ApplyHelperISPC(FSolverParticles& Particles, const FSolverReal /*Dt*/) const;
-template CHAOS_API void FPBDSphericalBackstopConstraint::ApplyHelperISPC(FSolverParticlesRange& Particles, const FSolverReal /*Dt*/) const;
 
 }  // End namespace Chaos::Softs

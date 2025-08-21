@@ -1978,7 +1978,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			// Can just initialize directly 
 			const int32 NumToSimVertices3D = ToCloth.GetNumSimVertices3D();
 			FCollectionClothSimAccessoryMeshFacade AccessoryFacade = ToCloth.AddGetSimAccessoryMesh();
-			AccessoryFacade.Initialize(GenerateUniqueAccessoryMeshName(), ToCloth.GetSimPosition3D().Left(NumToSimVertices3D), ToCloth.GetSimNormal().Left(NumToSimVertices3D), ToCloth.GetSimBoneIndices().Left(NumToSimVertices3D), ToCloth.GetSimBoneWeights().Left(NumToSimVertices3D));
+			AccessoryFacade.Initialize(GenerateUniqueAccessoryMeshName(), FromCloth.GetSimPosition3D().Left(NumToSimVertices3D), FromCloth.GetSimNormal().Left(NumToSimVertices3D), FromCloth.GetSimBoneIndices().Left(NumToSimVertices3D), FromCloth.GetSimBoneWeights().Left(NumToSimVertices3D));
 			return AccessoryFacade.GetSimAccessoryMeshIndex();
 		}
 

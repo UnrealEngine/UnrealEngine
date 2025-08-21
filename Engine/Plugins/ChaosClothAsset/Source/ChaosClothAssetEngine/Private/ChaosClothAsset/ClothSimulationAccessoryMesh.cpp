@@ -23,7 +23,7 @@ namespace UE::Chaos::ClothAsset
 			check(SimBoneIndices[VertexIndex].Num() == SimBoneWeights[VertexIndex].Num());
 			check(SimBoneIndices[VertexIndex].Num() <= FClothVertBoneData::MaxTotalInfluences);
 			
-			BoneData[VertexIndex].NumInfluences = SimBoneIndices[VertexIndex].Num();
+			BoneData[VertexIndex].NumInfluences = FMath::Min(SimBoneIndices[VertexIndex].Num(), FClothVertBoneData::MaxTotalInfluences);
 			for (int32 BoneIndex = 0; BoneIndex < BoneData[VertexIndex].NumInfluences; ++BoneIndex)
 			{
 				BoneData[VertexIndex].BoneIndices[BoneIndex] = SimBoneIndices[VertexIndex][BoneIndex];
