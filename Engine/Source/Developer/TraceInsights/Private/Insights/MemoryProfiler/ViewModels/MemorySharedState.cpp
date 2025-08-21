@@ -27,7 +27,6 @@
 #include "Insights/MemoryProfiler/ViewModels/ReportXmlParser.h"
 #include "Insights/ViewModels/TimingEvent.h"
 #include "Insights/ViewModels/TimingEventSearch.h"
-#include "Insights/ViewModels/TimingGraphTrack.h"
 #include "Insights/ViewModels/TimingTrackViewport.h"
 #include "Insights/ViewModels/TooltipDrawState.h"
 #include "Insights/Widgets/STimingView.h"

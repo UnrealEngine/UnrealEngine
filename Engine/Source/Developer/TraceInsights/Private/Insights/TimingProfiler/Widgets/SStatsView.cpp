@@ -37,6 +37,7 @@
 // TraceInsights
 #include "Insights/InsightsStyle.h"
 #include "Insights/Log.h"
+#include "Insights/TimingProfiler/GraphTracks/TimingGraphTrack.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
 #include "Insights/TimingProfiler/ViewModels/CounterAggregator.h"
 #include "Insights/TimingProfiler/ViewModels/StatsNodeHelper.h"
@@ -46,7 +47,6 @@
 #include "Insights/TimingProfiler/Widgets/SStatsViewTooltip.h"
 #include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
 #include "Insights/TimingProfilerCommon.h"
-#include "Insights/ViewModels/TimingGraphTrack.h"
 #include "Insights/Widgets/STimingView.h"
 #include "Insights/Table/ViewModels/TableCommands.h"
 
