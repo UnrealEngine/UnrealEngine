@@ -3079,7 +3079,7 @@ public:
 			}
 			bAlreadySynced = true;
 			SceneInstanceCullResult = SceneInstanceCullingQuery->GetResult();
-			check(SceneInstanceCullResult->NumInstanceGroups >= 0 && SceneInstanceCullResult->NumInstanceGroups < 4 * 1024 * 1024);
+			ensure(SceneInstanceCullResult->NumInstanceGroups >= 0 && SceneInstanceCullResult->NumInstanceGroups < 4 * 1024 * 1024);
 			MaxInstanceWorkGroups = FMath::RoundUpToPowerOfTwo(SceneInstanceCullResult->NumInstanceGroups);
 			NumViewDrawRanges = SceneInstanceCullingQuery->GetViewDrawGroups().Num();
 			MaxOccludedChunkDrawsPOT = FMath::RoundUpToPowerOfTwo(SceneInstanceCullResult->MaxOccludedChunkDraws);
