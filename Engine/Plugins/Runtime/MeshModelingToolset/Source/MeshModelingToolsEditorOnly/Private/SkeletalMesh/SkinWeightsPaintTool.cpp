@@ -22,7 +22,9 @@
 #include "Preferences/PersonaOptions.h"
 #include "PreviewProfileController.h"
 #include "BaseGizmos/BrushStampIndicator.h"
+#include "BaseGizmos/VolumetricBrushStampIndicator.h"
 
+#include "InteractiveGizmoManager.h"
 #include "InteractiveToolManager.h"
 #include "ToolSetupUtil.h"
 #include "ToolTargetManager.h"
@@ -1981,6 +1983,55 @@ void USkinWeightsPaintTool::Render(IToolsContextRenderAPI* RenderAPI)
 	}
 }
 
+namespace SkinWeightsPaintTool::Private
+{
+	const FString BaseVolumetricBrushIndicatorGizmoType = TEXT("VolumetricBrushIndicatorGizmoType");
+}
+
+void USkinWeightsPaintTool::SetupBrushStampIndicator()
+{
+	if (!BrushStampIndicator)
+	{
+		// register and spawn brush indicator gizmo
+		GetToolManager()->GetPairedGizmoManager()->RegisterGizmoType(SkinWeightsPaintTool::Private::BaseVolumetricBrushIndicatorGizmoType, NewObject<UVolumetricBrushStampIndicatorBuilder>());
+		BrushStampIndicator = GetToolManager()->GetPairedGizmoManager()->CreateGizmo<UVolumetricBrushStampIndicator>(SkinWeightsPaintTool::Private::BaseVolumetricBrushIndicatorGizmoType, FString(), this);
+		if (UVolumetricBrushStampIndicator* VolumetricBrushIndicator = Cast<UVolumetricBrushStampIndicator>(BrushStampIndicator))
+		{
+			VolumetricBrushIndicator->MakeBrushIndicatorMesh(this, GetTargetWorld());
+		}
+	}
+}
+
+void USkinWeightsPaintTool::UpdateBrushStampIndicator()
+{
+	Super::UpdateBrushStampIndicator();
+}
+
+void USkinWeightsPaintTool::ShutdownBrushStampIndicator()
+{
+	if (BrushStampIndicator)
+	{
+		GetToolManager()->GetPairedGizmoManager()->DestroyGizmo(BrushStampIndicator);
+		BrushStampIndicator = nullptr;
+		GetToolManager()->GetPairedGizmoManager()->DeregisterGizmoType(SkinWeightsPaintTool::Private::BaseVolumetricBrushIndicatorGizmoType);
+	}
+}
+
+void USkinWeightsPaintTool::UpdateBrushIndicators()
+{
+	const bool bUseVolumnetricBrush = WeightToolProperties? (WeightToolProperties->GetBrushConfig().FalloffMode == EWeightBrushFalloffMode::Volume): false;
+	const bool bIsInBrushMode = WeightToolProperties ? (WeightToolProperties->EditingMode == EWeightEditMode::Brush) : false;
+
+	if (BrushStampIndicator)
+	{
+		BrushStampIndicator->bVisible = (bIsInBrushMode && !bUseVolumnetricBrush);
+		if (UVolumetricBrushStampIndicator* VolumetricBrushIndicator = Cast<UVolumetricBrushStampIndicator>(BrushStampIndicator))
+		{
+			VolumetricBrushIndicator->SetVolumetricBrushVisible(bIsInBrushMode && bUseVolumnetricBrush);
+		}
+	}
+}
+
 FBox USkinWeightsPaintTool::GetWorldSpaceFocusBox()
 {
 	if (!WeightToolProperties)
@@ -2210,6 +2261,7 @@ void USkinWeightsPaintToolProperties::SetFalloffMode(EWeightBrushFalloffMode InF
 	GetBrushConfig().FalloffMode = InFalloffMode;
 	SaveConfig();
 
+	WeightTool->UpdateBrushIndicators();
 	WeightTool->SetFocusInViewport();
 }
 
@@ -4090,8 +4142,7 @@ void USkinWeightsPaintTool::ToggleEditingMode()
 {
 	Weights.Deformer.SetAllVerticesToBeUpdated();
 
-	// toggle brush mode
-	SetBrushEnabled(WeightToolProperties->EditingMode == EWeightEditMode::Brush);
+	UpdateBrushIndicators();
 
 	// toggle which mesh we're selecting and what components (vert/edge/face)
 	UpdateSelectorState();

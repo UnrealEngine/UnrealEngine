@@ -30,6 +30,7 @@ class USkinWeightsPaintTool;
 class UPolygonSelectionMechanic;
 class UPersonaEditorModeManagerContext;
 class FEditorViewportClient;
+class UVolumetricBrushStampIndicator;
 
 namespace UE::Geometry 
 {
@@ -653,6 +654,9 @@ public:
 	UE_API virtual void OnEndDrag(const FRay& Ray) override;
 	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
 	UE_API virtual double EstimateMaximumTargetDimension() override;
+	UE_API virtual void SetupBrushStampIndicator() override;
+	UE_API virtual void UpdateBrushStampIndicator() override;
+	UE_API virtual void ShutdownBrushStampIndicator() override;
 
 	UE_API void Init(const FToolBuilderState& InSceneState);
 	
@@ -787,6 +791,9 @@ public:
 		const USkeletalMeshComponent* Component,
 		const FDynamicMesh3& InDynamicMesh,
 		const FMeshDescription& InMeshDescription);
+
+	// Update the brush indicators visibility state
+	UE_API void UpdateBrushIndicators();
 
 	// called whenever the selection is modified
 	DECLARE_MULTICAST_DELEGATE(FOnSelectionChanged);
