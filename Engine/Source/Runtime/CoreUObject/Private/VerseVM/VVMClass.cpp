@@ -335,6 +335,24 @@ VNativeConstructorWrapper& VClass::NewUObject(FAllocationContext Context, VArche
 	return VNativeConstructorWrapper::New(Context, *Object);
 }
 
+// Iterate over the fields in a VArchetype chain, in the order they are visited by constructor bytecode.
+// This is used to construct a VShape ahead of time, before or without actually executing constructors.
+//
+// A VArchetype chain can include an archetype expression, constructor functions, and class bodies:
+// - When an expression or constructor function delegates to a constructor function, NextArchetype points
+//   to that function's VArchetype.
+// - Otherwise, NextArchetype points to the VArchetype of the expression or constructor's class.
+// - Once the chain reaches a class body VArchetype, NextArchetype points to the superclass's VArchetype.
+//
+// The caller can override how a subclass constructs its superclass with the optional WalkSuper parameter.
+//
+// The VArchetype for an expression does not set its Class field, and only sets its NextArchetype field
+// if it calls a constructor (because the class may not be known at compile time), so WalkArchetypeFields
+// takes InClass and InNextArchetype parameters to be used in place of InArchetype.Class/NextArchetype.
+//
+// For example, in WalkArchetypeFields for this expression, InClass holds the runtime value of SomeType:
+//   SomeType:concrete_subtype(t)
+//   SomeType{}
 void VClass::WalkArchetypeFields(
 	FAllocationContext Context,
 	VArchetype& InArchetype,
@@ -344,49 +362,6 @@ void VClass::WalkArchetypeFields(
 	TFunction<void(int32&)> WalkSuper,
 	TFunction<void(VArchetype::VEntry&, int32)> FieldCallbackProc)
 {
-	/*
-	  This function walks the entries of the given archetype recursively and helps to figure out the final shape for the
-	  object to be allocated. The reason we track the object-only fields is so that we can calculate a hash for the emergent
-	  type that distinguishes between different archetype instantiations that may override a field's default value (thus
-	  demoting the data to be stored in the object instead of the shape).
-
-	  It accounts for both actual class archetypes, and ones for constructor functions - those that represent the
-	  initializers within a body of said function.
-
-	  We can identify if we are currently walking a archetype that represents a class body, because of the backpointer
-	  each archetype has to its class, along with each class also having a pointer to its archetype - we check that
-	  the archetype points to a class that again points to said archetype for the former case.
-
-	  In the case of a constructor function with no nested constructor function calls, the delegating archetype is set
-	  to the class archetype that the constructor function is creating an instance of. This is because it needs to
-	  finish initialization of the fields in the class since the class body itself may initialize fields that the
-	  constructor function does not.
-
-	  In the case of a constructor function that has a nested constructor call, but the nested constructor call returns
-	  the same class type, the delegating archetype of the current archetype is set to that nested archetype as
-	  per-normal, since _that_ archetype will be of the case mentioned directly prior.
-
-	  In the case of a constructor function that has a nested constructor call that returns a superclass type, the
-	  delegating archetype will be set to the delegating constructor function's archetype - however, as we iterate
-	  over it here, we first walk the _current_ class body's archetype first. This follows the object archetype
-	  construction semantics.
-
-	  The `bShouldConstructBases` flag essentially acts as a check to help implement that fact that we're going to call
-	  the current subclass's body constructor first to finish initializing the fields that the subclass would normally,
-	  but we don't want it to also call the base class body constructor as part of its procedure since that would be
-	  handled by the delegating constructor of the base class type. (Each class body procedure takes an argument for
-	  this as well, which is done in the code generator.)
-
-	  For a subclass's archetype - the delegating archetype should be set to the base class's archetype.
-	  For a base class's archetype - there is no next constructor to be called, and thus we can finish walking at this point.
-
-	  The `InClass/InNextArchetype` param allows us to pass in a dynamically evaluated class which is what we are actually walking.
-	   ie:
-		 Type<public>:concrete_subtype(base_type) = sub_type1{}
-		 MakeType():base_type = Type{}
-		 ^-- this archetype will statically have a type of 'base_type' but dynamically will have any possible concrete subtype of `base_type`
-			 that dynamic concrete subtype is what `InClass` will be in this situation when we go to walk archetypes
-	 */
 	for (int32 Index = 0; Index < InArchetype.NumEntries; ++Index)
 	{
 		FieldCallbackProc(InArchetype.Entries[Index], BaseIndex + Index);
@@ -407,6 +382,8 @@ void VClass::WalkArchetypeFields(
 		};
 
 		// If NextArchetype corresponds to a constructor function for a base class, finish constructing the current class first.
+		// This mimics the constructor bytecode's use of the InitSuper parameter, here called WalkSuper.
+		// VArchetype A represents a class body if and only if A == A.Class.Archetype.
 		VClass& NextArchetypeClass = InNextArchetype->Class.Get(Context).StaticCast<VClass>();
 		bool bNextArchetypeForConstructor = InNextArchetype != &NextArchetypeClass.GetArchetype();
 		bool bNextArchetypeForBase = &InClass != &NextArchetypeClass;
