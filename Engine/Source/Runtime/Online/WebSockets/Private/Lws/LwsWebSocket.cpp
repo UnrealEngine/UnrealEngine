@@ -164,6 +164,8 @@ void FLwsWebSocket::Close(int32 Code, const FString& Reason)
 		CloseRequest.Code = Code;
 		CloseRequest.Reason = ANSIReason;
 	}
+
+	FLwsWebSocketsManager::Get().WakeService();
 }
 
 void FLwsWebSocket::Send(const void* Data, SIZE_T Size, bool bIsBinary)
