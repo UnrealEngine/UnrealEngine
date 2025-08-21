@@ -205,7 +205,8 @@ TSharedPtr<SWidget> FAssetDragDropOp::GetDefaultDecorator() const
 							.Padding(0,0,8,0)
 							.VAlign(VAlign_Center)
 							[
-								SNew(STextBlock) 
+								SNew(STextBlock)
+								.WrapTextAt(800.f)
 								.Text(this, &FAssetDragDropOp::GetDecoratorText)
 							]
 						]
@@ -289,7 +290,8 @@ TSharedPtr<SWidget> FAssetDragDropOp::GetDefaultDecorator() const
 					.Padding(0,0,3,0)
 					.VAlign(VAlign_Center)
 					[
-						SNew(STextBlock) 
+						SNew(STextBlock)
+						.WrapTextAt(800.f)
 						.Text(this, &FAssetDragDropOp::GetDecoratorText)
 					]
 				]
