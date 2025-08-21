@@ -857,7 +857,7 @@ void F3DTransformTrackEditor::GetTransformKeys( const TOptional<FTransformData>&
 
 	USceneComponent* SceneComponent = MovieSceneHelpers::SceneComponentFromRuntimeObject(Object);
 	USceneComponent* AttachParent = SceneComponent ? SceneComponent->GetAttachParent() : nullptr;
-	bool bHasNeutralRotationSpace = IsValid(AttachParent) || GetTransformOrigin().GetRotation() == FQuat::Identity;
+	bool bHasNeutralRotationSpace = IsValid(AttachParent) || (GetTransformOrigin().GetRotation() == FQuat::Identity && GetRootMotionOffset(Object).Equals(FTransform::Identity));
 
 	// Set translation keys/defaults
 	{
