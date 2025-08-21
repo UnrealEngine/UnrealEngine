@@ -1301,6 +1301,45 @@ namespace {
 
     const CTypeBase* CanonicalizeImpl(const CTypeBase&);
 
+    const CTypeType* CanonicalizeTypeTypeImpl(const CTypeType& Type)
+    {
+        bool bChanged = false;
+        const CTypeBase* PositiveType = Type.PositiveType();
+        ETypeConstraintFlags TypeConstraintFlags = ETypeConstraintFlags::None;
+        const CNormalType& StrippedPositiveType = SemanticTypeUtils::StripVariableAndConstraints(PositiveType->GetNormalType(), TypeConstraintFlags);
+        if (&StrippedPositiveType != PositiveType)
+        {
+            PositiveType = &StrippedPositiveType;
+            bChanged = true;
+        }
+        if (const CTypeBase* CanonicalizedPositiveType = CanonicalizeImpl(*PositiveType))
+        {
+            PositiveType = CanonicalizedPositiveType;
+            bChanged = true;
+        }
+        if (Enum_HasAnyFlags(TypeConstraintFlags, ETypeConstraintFlags::Castable))
+        {
+            PositiveType = &PositiveType->GetProgram().GetOrCreateCastableType(*PositiveType);
+            bChanged = true;
+        }
+        if (Enum_HasAnyFlags(TypeConstraintFlags, ETypeConstraintFlags::Concrete))
+        {
+            PositiveType = &PositiveType->GetProgram().GetOrCreateConcreteType(*PositiveType);
+            bChanged = true;
+        }
+        const CTypeBase* NegativeType = Type.NegativeType();
+        if (const CTypeBase* CanonicalizedNegativeType = CanonicalizeImpl(*NegativeType))
+        {
+            NegativeType = CanonicalizedNegativeType;
+            bChanged = true;
+        }
+        if (!bChanged)
+        {
+            return nullptr;
+        }
+        return &Type.GetProgram().GetOrCreateTypeType(NegativeType, PositiveType);
+    }
+
     const CFunctionType* CanonicalizeFunctionImpl(const CFunctionType& Type)
     {
         bool bChanged = false;
@@ -1345,6 +1384,10 @@ namespace {
             return CanonicalizedAliasedType ? CanonicalizedAliasedType : &AliasedType;
         }
         const CNormalType& NormalType = Type.GetNormalType();
+        if (const CTypeType* TypeType = NormalType.AsNullable<CTypeType>())
+        {
+            return CanonicalizeTypeTypeImpl(*TypeType);
+        }
         if (const CFunctionType* FunctionType = NormalType.AsNullable<CFunctionType>())
         {
             return CanonicalizeFunctionImpl(*FunctionType);
@@ -1371,11 +1414,11 @@ namespace {
         }
         if (const CConcreteType* ConcreteType = NormalType.AsNullable<CConcreteType>())
         {
-            return &ConcreteType->GetProgram().GetOrCreateConcreteType(ConcreteType->SuperType());
+            return &SemanticTypeUtils::Canonicalize(ConcreteType->SuperType());
         }
         if (const CCastableType* CastableType = NormalType.AsNullable<CCastableType>())
         {
-            return &CastableType->GetProgram().GetOrCreateCastableType(CastableType->SuperType());
+            return &SemanticTypeUtils::Canonicalize(CastableType->SuperType());
         }
         if (const CClass* Class = NormalType.AsNullable<CClass>())
         {
@@ -1393,7 +1436,7 @@ namespace {
             }
             return Interface->_GeneralizedInterface;
         }
-        if (const CMapType* MapType = NormalType.AsNullable<CMapType>())
+        if (const CMapType* MapType = NormalType.AsNullable<CMapType>(); MapType && !MapType->IsWeak())
         {
             return &MapType->GetProgram().GetOrCreateMapType(
                 SemanticTypeUtils::Canonicalize(*MapType->GetKeyType()),
