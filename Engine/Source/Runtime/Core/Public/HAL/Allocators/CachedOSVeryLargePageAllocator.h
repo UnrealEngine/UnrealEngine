@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+#include "Templates/UnrealTemplate.h"
 #include "Containers/List.h"
 #include "CoreTypes.h"
 #include "HAL/Allocators/CachedOSPageAllocator.h"
