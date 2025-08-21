@@ -252,7 +252,7 @@ FD3D12BuddyAllocator::FD3D12BuddyAllocator(FD3D12Device* ParentDevice,
 	// maxBlockSize / MinBlockSize should be a power of two  
 	check((MaxBlockSize / MinBlockSize) * MinBlockSize == MaxBlockSize); // Evenly dividable  
 	check(0 == ((MaxBlockSize / MinBlockSize) & ((MaxBlockSize / MinBlockSize) - 1))); // Power of two  
-
+	check(0 == (MinBlockSize % 16)); // Always 16 byte aligned
 	MaxOrder = UnitSizeToOrder(SizeToUnitSize(MaxBlockSize));
 
 	Reset();
@@ -424,6 +424,9 @@ void FD3D12BuddyAllocator::Allocate(uint32 SizeInBytes, uint32 Alignment, FD3D12
 	}
 
 	uint32 SizeToAllocate = SizeInBytes;
+
+	// Need to always align to a multiple of 16
+	Alignment = Align(Alignment, 16u);
 
 	// If the alignment doesn't match the block size
 	if (Alignment != 0 && MinBlockSize % Alignment != 0)
@@ -896,6 +899,9 @@ bool FD3D12BucketAllocator::TryAllocate(uint32 SizeInBytes, uint32 Alignment, FD
 	FScopeLock Lock(&CS);
 
 	FD3D12Adapter* Adapter = GetParentDevice()->GetParentAdapter();
+
+	// Alignment needs to be a multiple of 16 bytes
+	Alignment = Align(Alignment, 16u);
 
 	// Size cannot be smaller than the requested alignment
 	SizeInBytes = FMath::Max(SizeInBytes, Alignment);

@@ -11,6 +11,7 @@
 #include "RHIReadbackTests.h"
 #include "RHIReservedResourceTests.h"
 #include "RHIGraphicsUAVTests.h"
+#include "RHIAllocatorTests.h"
 
 BEGIN_DEFINE_SPEC(FAutomationRHITest, "Rendering.RHI", EAutomationTestFlags::EngineFilter | EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::NonNullRHI)
 END_DEFINE_SPEC(FAutomationRHITest)
@@ -200,4 +201,14 @@ void FAutomationRHITest::Define()
 			TestEqual("Vixel shader UAV failed", bResult, 1);
 		});
 	});
+
+	Describe("Test RHI Allocators", [this]()
+	{
+		It("LockBuffer 16 Byte Alignment", [this]()
+		{
+			bool bResult = RunOnRenderThreadSynchronous(FRHIAllocatorTests::Test_LockBuffer16ByteAlignment);
+			TestEqual("LockBuffer 16 Byte Alignment Failed", bResult, 1);
+		});
+	});
+
 }
