@@ -14,6 +14,7 @@ public:
 		: Input(InInput)
 		, ParameterParser(InParameterParser)
 		, bUseBindlessUniformBuffer(InInput.IsRayTracingShader() && ((EShaderFrequency)InInput.Target.Frequency != SF_RayGen))
+		, bUseStaticUniformBufferBindings((EShaderFrequency)InInput.Target.Frequency == SF_RayGen)
 		, bIsRayHitGroupShader(InInput.IsRayTracingShader() && ((EShaderFrequency)InInput.Target.Frequency == SF_RayHitGroup))
 		, bSupportsBindless(InInput.IsBindlessEnabled())
 		, bDebugDump(InInput.DumpDebugInfoEnabled())
@@ -33,6 +34,7 @@ public:
 	const FShaderParameterParser* ParameterParser;
 
 	const bool bUseBindlessUniformBuffer;
+	const bool bUseStaticUniformBufferBindings;
 	const bool bIsRayHitGroupShader;
 
 	const bool bSupportsBindless;
@@ -52,6 +54,7 @@ public:
 	FString IntersectionEntry;
 
 	TArray<FString> AllBindlessUBs;
+	TArray<FString> PushConstantUBs;
 	uint32 ShaderRecordGlobalsSize = 0;
 
 	// Forwarded calls for convenience
@@ -596,11 +599,14 @@ static void GatherSpirvReflectionBindings(
 				const FString BindingName(ANSI_TO_TCHAR(pBinding->name));
 				if (BindingName.StartsWith(kBindlessCBPrefix))
 				{
-					check(InternalState.bUseBindlessUniformBuffer);
+					check(InternalState.bUseBindlessUniformBuffer || InternalState.bUseStaticUniformBufferBindings);
 					Reflection.ChangeDescriptorBindingNumbers(pBinding, 0, VulkanBindless::BindlessUniformBufferSet);
 					const FString BindlessUBName = GetBindlessUBNameFromHeap(BindingName);
-					checkf(InternalState.AllBindlessUBs.Contains(BindlessUBName), TEXT("Bindless Uniform Buffer was found in SPIRV but not tracked in internal state"));
-					OutBindlessUB.Add(BindlessUBName);
+					if (!InternalState.PushConstantUBs.Contains(BindlessUBName))
+					{
+						checkf(InternalState.AllBindlessUBs.Contains(BindlessUBName), TEXT("Bindless Uniform Buffer was found in SPIRV but not tracked in internal state"));
+						OutBindlessUB.Add(BindlessUBName);
+					}
 					OutBindings.UniformBuffers.RemoveAtSwap(Index);
 				}
 				else
@@ -1453,6 +1459,9 @@ static void ModifyCompilerInput(FSpirvShaderCompilerInternalState& InternalState
 		// Name of the structure in raytracing shader records in VulkanCommon.usf
 		Input.RequiredSymbols.Add(TEXT("HitGroupSystemRootConstants"));
 
+		// Name of the structure for static uniform buffers in VulkanCommon.usf
+		Input.RequiredSymbols.Add(TEXT("VulkanPushConstants"));
+
 		// Always remove dead code for ray tracing shaders regardless of cvar settings, 
 		// we can't support multiple entrypoints remaining in the binaries
 		Input.Environment.CompilerFlags.Add(CFLAG_RemoveDeadCode);
@@ -1479,17 +1488,29 @@ static void UpdateBindlessUBs(const FSpirvShaderCompilerInternalState& InternalS
 	}
 }
 
+enum class EBindlessUniformBufferType
+{
+	ShaderRecord,
+	PushConstant
+};
+
 // :todo-jn: TEMPORARY EXPERIMENT - will eventually move into preprocessing step
-static TArray<FString> ConvertUBToBindless(FString& PreprocessedShaderSource)
+static TArray<FString> ConvertUBToBindless(FString& PreprocessedShaderSource, 
+	EBindlessUniformBufferType BindlessUniformBufferType = EBindlessUniformBufferType::ShaderRecord, 
+	TArrayView<FString> UBNames = {})
 {
 	// Fill a map so we pull our bindless sampler/resource indices from the right struct
 	// :todo-jn: Do we not have the layout somewhere instead of calculating offsets?  there must be a better way...
-	auto GenerateNewDecl = [](const int32 CBIndex, const FString& Members, const FString& CBName)
+	auto GenerateNewDecl = [BindlessUniformBufferType](const int32 CBIndex, const FString& Members, const FString& CBName)
 	{
 		const FString PrefixedCBName = FString::Printf(TEXT("%s%d_%s"), *SpirvShaderCompiler::kBindlessCBPrefix, CBIndex, *CBName);
 		const FString BindlessCBType = PrefixedCBName + TEXT("_Type");
 		const FString BindlessCBHeapName = PrefixedCBName + SpirvShaderCompiler::kBindlessHeapSuffix;
 		const FString PaddingName = FString::Printf(TEXT("%s_Padding"), *CBName);
+		const TCHAR* BindlessIndexName = 
+			(BindlessUniformBufferType == EBindlessUniformBufferType::ShaderRecord) ?
+			TEXT("VulkanHitGroupSystemParameters.BindlessUniformBuffers") :
+			TEXT("VulkanPushConstants.StaticUniformBufferBindings");
 
 		FString CBDecl;
 		CBDecl.Reserve(Members.Len() * 3);  // start somewhere approx less bad
@@ -1501,8 +1522,8 @@ static TArray<FString> ConvertUBToBindless(FString& PreprocessedShaderSource)
 		CBDecl += FString::Printf(TEXT("ConstantBuffer<%s> %s[];\n"), *BindlessCBType, *BindlessCBHeapName);
 
 		// Now bring in the CB
-		CBDecl += FString::Printf(TEXT("static const %s %s = %s[VulkanHitGroupSystemParameters.BindlessUniformBuffers[%d]];\n"),
-			*BindlessCBType, *PrefixedCBName, *BindlessCBHeapName, CBIndex);
+		CBDecl += FString::Printf(TEXT("static const %s %s = %s[%s[%d]];\n"),
+			*BindlessCBType, *PrefixedCBName, *BindlessCBHeapName, BindlessIndexName, CBIndex);
 
 		// Now create a global scope var for each value (as the cbuffer would provide) to patch in seemlessly with the rest of the code
 		uint32 MemberOffset = 0;
@@ -1564,6 +1585,11 @@ static TArray<FString> ConvertUBToBindless(FString& PreprocessedShaderSource)
 
 	// replace "cbuffer" decl with a struct filled from bindless constant buffer
 	TArray<FString> BindlessUBs;
+	if (!UBNames.IsEmpty())
+	{
+		BindlessUBs.SetNum(UBNames.Num());
+	}
+
 	{
 		const FString UniformBufferDeclIdentifier = TEXT("cbuffer");
 
@@ -1574,23 +1600,41 @@ static TArray<FString> ConvertUBToBindless(FString& PreprocessedShaderSource)
 			const TCHAR* StructNameEndPtr = ParseHLSLSymbolName(&PreprocessedShaderSource[SearchIndex + UniformBufferDeclIdentifier.Len()], StructName);
 			check(StructName.Len() > 0);
 
-			const int32 CBIndex = BindlessUBs.Add(StructName);
-			check(CBIndex < 16);
-
 			const TCHAR* OpeningBracePtr = FCString::Strstr(&PreprocessedShaderSource[SearchIndex + UniformBufferDeclIdentifier.Len()], TEXT("{"));
 			check(OpeningBracePtr);
 			const TCHAR* ClosingBracePtr = FindMatchingClosingBrace(OpeningBracePtr + 1);
 			check(ClosingBracePtr);
 			const int32 ClosingBraceIndex = ClosingBracePtr - (*PreprocessedShaderSource);
 
-			const FString Members = FString::ConstructFromPtrSize(OpeningBracePtr + 1, ClosingBracePtr - OpeningBracePtr - 1);
-			const FString NewDecl = GenerateNewDecl(CBIndex, Members, StructName);
+			int32 CBIndex;
+			if (UBNames.IsEmpty())
+			{
+				CBIndex = BindlessUBs.Add(StructName);
+				check(CBIndex < 16);
+			}
+			else
+			{
+				CBIndex = UBNames.Find(*StructName);
+				if (CBIndex != INDEX_NONE)
+				{
+					BindlessUBs[CBIndex] = StructName;
+				}
+			}
 
-			const int32 OldDeclLen = ClosingBraceIndex - SearchIndex + 1;
-			PreprocessedShaderSource.RemoveAt(SearchIndex, OldDeclLen, EAllowShrinking::No);
-			PreprocessedShaderSource.InsertAt(SearchIndex, NewDecl);
+			int32 NextStartIndex = ClosingBraceIndex;
+			if (CBIndex != INDEX_NONE)
+			{
+				const FString Members = FString::ConstructFromPtrSize(OpeningBracePtr + 1, ClosingBracePtr - OpeningBracePtr - 1);
+				const FString NewDecl = GenerateNewDecl(CBIndex, Members, StructName);
 
-			SearchIndex = PreprocessedShaderSource.Find(UniformBufferDeclIdentifier, ESearchCase::CaseSensitive, ESearchDir::FromStart, SearchIndex + NewDecl.Len());
+				const int32 OldDeclLen = ClosingBraceIndex - SearchIndex + 1;
+				PreprocessedShaderSource.RemoveAt(SearchIndex, OldDeclLen, EAllowShrinking::No);
+				PreprocessedShaderSource.InsertAt(SearchIndex, NewDecl);
+
+				NextStartIndex = SearchIndex + NewDecl.Len();
+			}
+
+			SearchIndex = PreprocessedShaderSource.Find(UniformBufferDeclIdentifier, ESearchCase::CaseSensitive, ESearchDir::FromStart, NextStartIndex);
 		}
 	}
 	return BindlessUBs;

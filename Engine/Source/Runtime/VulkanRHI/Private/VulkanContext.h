@@ -415,6 +415,15 @@ public:
 
 	bool AcquirePoolSetAndDescriptorsIfNeeded(const class FVulkanDescriptorSetsLayout& Layout, bool bNeedDescriptors, VkDescriptorSet* OutDescriptors);
 
+	bool IsSwapchainImage(FRHITexture* InTexture) const;
+	VkFormat GetSwapchainImageFormat() const;
+	FVulkanSwapChain* GetSwapChain() const;
+
+	FVulkanRenderPass* PrepareRenderPassForPSOCreation(const FGraphicsPipelineStateInitializer& Initializer);
+	FVulkanRenderPass* PrepareRenderPassForPSOCreation(const FVulkanRenderTargetLayout& Initializer);
+
+	void ApplyShaderBindingLayout(VkShaderStageFlags ShaderStageFlags);
+
 protected:
 	void ExtractDepthStencilLayouts(const FRHIRenderPassInfo& InInfo, VkImageLayout& OutDepthLayout, VkImageLayout& OutStencilLayout);
 	void FillDynamicRenderingInfo(const FRHIRenderPassInfo& RenderPassInfo, FVulkanDynamicRenderingInfo& OutRenderingInfo);
@@ -450,14 +459,6 @@ protected:
 	TMap<uint32, class FVulkanTypedDescriptorPoolSet*> TypedDescriptorPoolSets;
 	void AcquirePoolSetContainer();
 
-public:
-	bool IsSwapchainImage(FRHITexture* InTexture) const;
-	VkFormat GetSwapchainImageFormat() const;
-	FVulkanSwapChain* GetSwapChain() const;
-
-	FVulkanRenderPass* PrepareRenderPassForPSOCreation(const FGraphicsPipelineStateInitializer& Initializer);
-	FVulkanRenderPass* PrepareRenderPassForPSOCreation(const FVulkanRenderTargetLayout& Initializer);
-
 private:
 	void RHIClearMRT(bool bClearColor, int32 NumClearColors, const FLinearColor* ColorArray, bool bClearDepth, float Depth, bool bClearStencil, uint32 Stencil);
 
@@ -476,6 +477,7 @@ private:
 	void ApplyStaticUniformBuffers(TRHIShader* Shader);
 
 	TArray<FRHIUniformBuffer*> GlobalUniformBuffers;
+	const FRHIShaderBindingLayout* ShaderBindingLayout = nullptr;
 };
 
 class FVulkanCommandListContextImmediate : public FVulkanCommandListContext

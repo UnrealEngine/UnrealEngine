@@ -1945,6 +1945,9 @@ static void SetRayGenResources(FVulkanDevice& Device, FVulkanCommandListContext&
 		Device.GetBindlessDescriptorManager()->RegisterUniformBuffers(Context, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, StageUBs);
 	}
 
+	// Static uniform buffers
+	Context.ApplyShaderBindingLayout(VK_SHADER_STAGE_RAYGEN_BIT_KHR);
+
 	// Add all the UBs references by the shader table
 	TArrayView<TRefCountPtr<FRHIUniformBuffer>> ShaderTableUBs = ShaderTable->GetUBRefs();
 	for (TRefCountPtr<FRHIUniformBuffer>& UniformBuffer : ShaderTableUBs)

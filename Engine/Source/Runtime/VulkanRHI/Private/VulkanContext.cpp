@@ -10,6 +10,7 @@
 #include "VulkanDevice.h"
 #include "VulkanPendingState.h"
 #include "VulkanQuery.h"
+#include "VulkanBindlessDescriptorManager.h"
 #include "DynamicRHI.h"
 
 
@@ -709,6 +710,30 @@ bool FVulkanCommandListContext::AcquirePoolSetAndDescriptorsIfNeeded(const FVulk
 	}
 
 	return false;
+}
+
+void FVulkanCommandListContext::ApplyShaderBindingLayout(VkShaderStageFlags ShaderStageFlags)
+{
+	if (ShaderBindingLayout && ShaderBindingLayout->GetNumUniformBufferEntries())
+	{
+		checkf(Device.GetBindlessDescriptorManager()->IsSupported(), TEXT("Static uniform buffer require bindless."));
+
+		uint32 UBBindlessIndices[FRHIShaderBindingLayout::MaxUniformBufferEntries];
+		for (uint32 Index = 0; Index < ShaderBindingLayout->GetNumUniformBufferEntries(); ++Index)
+		{
+			checkf(GlobalUniformBuffers[Index], TEXT("Missing static uniform buffer for shader binding layout (%s)."),
+				*ShaderBindingLayout->GetUniformBufferEntry(Index).LayoutName);
+
+			FVulkanUniformBuffer* StaticUniformBuffer = ResourceCast(GlobalUniformBuffers[Index]);
+			const FRHIDescriptorHandle BindlessHandle = StaticUniformBuffer->GetBindlessHandle();
+			check(BindlessHandle.IsValid());
+
+			UBBindlessIndices[Index] = BindlessHandle.GetIndex();
+		}
+
+		VulkanRHI::vkCmdPushConstants( GetCommandBuffer().GetHandle(), Device.GetBindlessDescriptorManager()->GetPipelineLayout(),
+			ShaderStageFlags, 0 /*offset*/, sizeof(uint32) * ShaderBindingLayout->GetNumUniformBufferEntries(), UBBindlessIndices);
+	}
 }
 
 

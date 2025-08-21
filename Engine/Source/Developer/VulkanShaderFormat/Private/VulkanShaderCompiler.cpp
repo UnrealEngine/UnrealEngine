@@ -300,13 +300,25 @@ void CompileVulkanShader(const FShaderCompilerInput& Input, const FShaderPreproc
 
 	FVulkanShaderCompilerInternalState InternalState(Input, &ShaderParameterParser);
 
+	if (InternalState.bUseStaticUniformBufferBindings)
+	{
+		// Match uniform buffers listed in FRaytracingShaderBindingLayout
+		TArray<FString> RayTracingStaticUniformBufferNames;
+		RayTracingStaticUniformBufferNames.Add(TEXT("Scene"));
+		RayTracingStaticUniformBufferNames.Add(TEXT("View"));
+		RayTracingStaticUniformBufferNames.Add(TEXT("NaniteRayTracing"));
+		RayTracingStaticUniformBufferNames.Add(TEXT("LumenHardwareRayTracingUniformBuffer"));
+
+		InternalState.PushConstantUBs = SpirvShaderCompiler::ConvertUBToBindless(PreprocessedSource, SpirvShaderCompiler::EBindlessUniformBufferType::PushConstant, RayTracingStaticUniformBufferNames);
+	}
+
 	if (InternalState.bUseBindlessUniformBuffer)
 	{
 		InternalState.ShaderRecordGlobalsSize = ConvertGlobalsToShaderRecord(ShaderParameterParser, ReplacedGlobals, PreprocessedSource, Output);
-		InternalState.AllBindlessUBs = SpirvShaderCompiler::ConvertUBToBindless(PreprocessedSource);
+		InternalState.AllBindlessUBs = SpirvShaderCompiler::ConvertUBToBindless(PreprocessedSource, SpirvShaderCompiler::EBindlessUniformBufferType::ShaderRecord);
 	}
 
-	if (ShaderParameterParser.DidModifyShader() || InternalState.AllBindlessUBs.Num() || InternalState.ShaderRecordGlobalsSize)
+	if (ShaderParameterParser.DidModifyShader() || InternalState.AllBindlessUBs.Num() || InternalState.ShaderRecordGlobalsSize || InternalState.PushConstantUBs.Num())
 	{
 		Output.ModifiedShaderSource = PreprocessedSource;
 	}
