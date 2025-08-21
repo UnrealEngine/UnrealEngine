@@ -712,10 +712,6 @@ bool FPreLoadScreenManager::ArePreLoadScreensEnabled()
 	bEnabled &= !FParse::Param(FCommandLine::Get(), TEXT("NoLoadingScreen"));
 #endif
 
-#if PLATFORM_UNIX
-	bEnabled = false;
-#endif
-
 	return bEnabled;
 }
 
