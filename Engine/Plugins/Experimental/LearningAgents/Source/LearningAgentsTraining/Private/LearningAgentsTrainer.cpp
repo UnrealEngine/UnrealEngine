@@ -164,19 +164,6 @@ namespace UE::Learning::Agents
 		}
 #endif
 	}
-
-	namespace Trainer
-	{
-		FString GetIntermediatePath(const FString& IntermediateDir)
-		{
-			return IntermediateDir / TEXT("LearningAgents");
-		}
-
-		FString GetPythonContentPath(const FString& EngineDir)
-		{
-			return EngineDir / TEXT("Plugins/Experimental/LearningAgents/Content/Python/");
-		}
-	}
 }
 
 FLearningAgentsTrainerProcessSettings::FLearningAgentsTrainerProcessSettings()

@@ -38,14 +38,14 @@ FLearningAgentsSharedMemoryTrainerProcess ULearningAgentsCommunicatorLibrary::Sp
 		return TrainerProcess;
 	}
 
-	const FString PythonContentPath = UE::Learning::Agents::Trainer::GetPythonContentPath(TrainerProcessSettings.GetEditorEnginePath());
+	const FString PythonContentPath = UE::Learning::Trainer::GetPythonContentPath(TrainerProcessSettings.GetEditorEnginePath());
 	if (!FPaths::DirectoryExists(PythonContentPath))
 	{
 		UE_LOG(LogLearning, Error, TEXT("SpawnSharedMemoryTrainingProcess: Can't find LearningAgents plugin Content \"%s\"."), *PythonContentPath);
 		return TrainerProcess;
 	}
 
-	const FString IntermediatePath = UE::Learning::Agents::Trainer::GetIntermediatePath(TrainerProcessSettings.GetIntermediatePath());
+	const FString IntermediatePath = UE::Learning::Trainer::GetIntermediatePath(TrainerProcessSettings.GetIntermediatePath());
 
 	const FString CustomTrainerModulePath = TrainerProcessSettings.GetCustomTrainerModulePath();
 	if (!CustomTrainerModulePath.IsEmpty() and !FPaths::DirectoryExists(CustomTrainerModulePath))
@@ -145,14 +145,14 @@ FLearningAgentsSocketTrainerProcess ULearningAgentsCommunicatorLibrary::SpawnSoc
 		return TrainerProcess;
 	}
 
-	const FString PythonContentPath = UE::Learning::Agents::Trainer::GetPythonContentPath(TrainerProcessSettings.GetEditorEnginePath());
+	const FString PythonContentPath = UE::Learning::Trainer::GetPythonContentPath(TrainerProcessSettings.GetEditorEnginePath());
 	if (!FPaths::DirectoryExists(PythonContentPath))
 	{
 		UE_LOG(LogLearning, Error, TEXT("SpawnSocketTrainingProcess: Can't find LearningAgents plugin Content \"%s\"."), *PythonContentPath);
 		return TrainerProcess;
 	}
 
-	const FString IntermediatePath = UE::Learning::Agents::Trainer::GetIntermediatePath(TrainerProcessSettings.GetIntermediatePath());
+	const FString IntermediatePath = UE::Learning::Trainer::GetIntermediatePath(TrainerProcessSettings.GetIntermediatePath());
 
 	const FString CustomTrainerModulePath = TrainerProcessSettings.GetCustomTrainerModulePath();
 	if (!CustomTrainerModulePath.IsEmpty() and !FPaths::DirectoryExists(CustomTrainerModulePath))
