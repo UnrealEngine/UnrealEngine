@@ -21,6 +21,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogContentBrowserAliasDataSource, Log, All);
 
 class IAssetTools;
 struct FContentBrowserCompiledAssetDataFilter;
+class FContentBrowserModule;
 
 /** A unique alias is a pair of SourceObjectPath:AliasPath, eg /Game/MyAsset.MyAsset:/Game/SomeFolder/MyAlias */
 typedef TPair<FSoftObjectPath, FName> FContentBrowserUniqueAlias;
@@ -197,6 +198,7 @@ private:
 
 	IAssetRegistry* AssetRegistry = nullptr;
 	IAssetTools* AssetTools = nullptr;
+	FContentBrowserModule* ContentBrowserModule = nullptr;
 
 	struct FAliasData
 	{

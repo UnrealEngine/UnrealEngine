@@ -27,6 +27,7 @@ class UToolMenu;
 class FAssetFolderContextMenu;
 class FAssetFileContextMenu;
 struct FCollectionNameType;
+class FContentBrowserModule;
 class UContentBrowserAssetDataSource;
 class UContentBrowserToolbarMenuContext;
 
@@ -461,9 +462,11 @@ private:
 
 	UE_API void RemoveRootContentPathFromStateMachine(const FString& InAssetPath);
 
-	IAssetRegistry* AssetRegistry;
+	IAssetRegistry* AssetRegistry = nullptr;
 
-	IAssetTools* AssetTools;
+	IAssetTools* AssetTools = nullptr;
+
+	FContentBrowserModule* ContentBrowserModule = nullptr;
 
 	ICollectionManager* CollectionManager;
 

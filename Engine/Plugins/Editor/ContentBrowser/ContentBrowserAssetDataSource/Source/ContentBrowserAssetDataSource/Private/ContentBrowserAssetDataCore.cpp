@@ -845,7 +845,7 @@ bool CanPrivatizeAssetFileItem(IAssetTools* InAssetTools, const FContentBrowserA
 	return true;
 }
 
-bool DeleteItems(IAssetTools* InAssetTools, IAssetRegistry* InAssetRegistry, const UContentBrowserDataSource* InOwnerDataSource, TArrayView<const FContentBrowserItemData> InItems)
+bool DeleteItems(FContentBrowserModule* InContentBrowserModule, IAssetTools* InAssetTools, IAssetRegistry* InAssetRegistry, const UContentBrowserDataSource* InOwnerDataSource, TArrayView<const FContentBrowserItemData> InItems)
 {
 	TArray<TSharedRef<const FContentBrowserAssetFolderItemDataPayload>, TInlineAllocator<16>> FolderPayloads;
 	TArray<FAssetData> AssetDatas;
@@ -887,7 +887,7 @@ bool DeleteItems(IAssetTools* InAssetTools, IAssetRegistry* InAssetRegistry, con
 
 	if (FolderPayloads.Num() > 0)
 	{
-		bDidDelete |= DeleteAssetFolderItems(FolderPayloads);
+		bDidDelete |= DeleteAssetFolderItems(InContentBrowserModule, FolderPayloads);
 	}
 
 	if (AssetDatas.Num() > 0)
@@ -933,7 +933,7 @@ bool PrivatizeItems(IAssetTools* InAssetTools, IAssetRegistry* InAssetRegistry, 
 	return ObjectTools::PrivatizeAssets(AssetsToPrivatize, /*bShowConfirmation*/true, InAssetAccessSpecifier) > 0;
 }
 
-bool DeleteAssetFolderItems(TArrayView<const TSharedRef<const FContentBrowserAssetFolderItemDataPayload>> InFolderPayloads)
+bool DeleteAssetFolderItems(FContentBrowserModule* InContentBrowserModule, TArrayView<const TSharedRef<const FContentBrowserAssetFolderItemDataPayload>> InFolderPayloads)
 {
 	TArray<FContentBrowserItemPath> ItemPathsToDelete;
 	ItemPathsToDelete.Reserve(InFolderPayloads.Num());
@@ -943,8 +943,7 @@ bool DeleteAssetFolderItems(TArrayView<const TSharedRef<const FContentBrowserAss
 		ItemPathsToDelete.Add(FContentBrowserItemPath(FolderPayload->GetInternalPath(), EContentBrowserPathType::Internal));
 	}
 
-	FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().GetModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
-	ContentBrowserModule.GetOnDeleteFolders().Broadcast(ItemPathsToDelete);
+	InContentBrowserModule->GetOnDeleteFolders().Broadcast(ItemPathsToDelete);
 
 	TArray<FString> FoldersToDelete;
 	Algo::Transform(ItemPathsToDelete, FoldersToDelete, [](FContentBrowserItemPath ItemPath) { return ItemPath.GetInternalPathString(); });
@@ -1734,11 +1733,10 @@ void GetGenericItemAttribute(const FName InTagKey, const FString& InTagValue, co
 	}
 }
 
-bool GetItemAttribute(const UContentBrowserDataSource* InOwnerDataSource, const FContentBrowserItemData& InItem, const bool InIncludeMetaData, const FName InAttributeKey, FContentBrowserItemDataAttributeValue& OutAttributeValue)
+bool GetItemAttribute(FContentBrowserModule* InContentBrowserModule, const UContentBrowserDataSource* InOwnerDataSource, const FContentBrowserItemData& InItem, const bool InIncludeMetaData, const FName InAttributeKey, FContentBrowserItemDataAttributeValue& OutAttributeValue)
 {
 	// First see if another module hooked this to provide its own customizations. If it did, we can be done here.
-	FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().GetModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
-	for(const FGetItemDataAttribute& Delegate : ContentBrowserModule.GetAllItemDataAttributeDelegates())
+	for(const FGetItemDataAttribute& Delegate : InContentBrowserModule->GetAllItemDataAttributeDelegates())
 	{
 		if (Delegate.Execute(InItem, InIncludeMetaData, InAttributeKey, OutAttributeValue))
 		{
