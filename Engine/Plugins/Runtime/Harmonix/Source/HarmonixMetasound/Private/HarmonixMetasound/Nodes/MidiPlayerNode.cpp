@@ -319,6 +319,7 @@ namespace HarmonixMetasound::Nodes::MidiPlayerNode
 	void FExternallyClockedMidiPlayerOperator::Reset(const FResetParams& Params)
 	{
 		FMidiPlayerOperator::Reset(Params);
+		MidiClockOut->SetDrivingClock(MidiClockIn->AsShared().ToSharedPtr());
 	}
 
 	void FSelfClockedMidiPlayerOperator::BindInputs(FInputVertexInterfaceData& InVertexData)
@@ -524,10 +525,11 @@ namespace HarmonixMetasound::Nodes::MidiPlayerNode
 	{
 		BlockSize = Params.OperatorSettings.GetNumFramesPerBlock();
 		CurrentBlockSpanStart = 0;
-
+		CurrentRenderBlockFrame = 0;
+		CurrentMidiFile = nullptr;
+		
 		MidiOutPin->SetClock(*MidiClockOut);
-		MidiClockOut->SeekTo(0, 0, 0);
-		MidiClockOut->SetTransportState(0, EMusicPlayerTransportState::Prepared);
+		MidiClockOut->Reset(Params.OperatorSettings);
 
 		NeedsTransportInit = true;
 	}

@@ -206,11 +206,15 @@ namespace HarmonixMetasound::Nodes::MetronomeNode
 
 	void FMetronomeOperatorBase::Reset(const FResetParams& Params)
 	{
+		MidiClockOutPin->Reset(Params.OperatorSettings);
 		BlockSize = Params.OperatorSettings.GetNumFramesPerBlock();
 		SampleRate = Params.OperatorSettings.GetSampleRate();
-		
 		LastProcessedClockTick = -1;
 		NextClockTickToProcess = 0;
+		CurrentTempo = GetInputTempoClamped();
+		CurrentTimeSigNum = GetInputTimeSigNumeratorClamped();
+		CurrentTimeSigDenom = GetInputTimeSigDenominatorClamped();
+        Init();
 	}
 
 	void FMetronomeOperatorBase::Init()

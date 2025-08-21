@@ -51,6 +51,7 @@ namespace HarmonixMetasound
 		UE_API void AttachToSongMapEvaluator(TSharedPtr<ISongMapEvaluator> SongMaps, bool ResetToStart = true);
 		UE_API void SongMapsChanged();
 		UE_API void DetachFromSongMaps();
+		UE_API void Reset(const Metasound::FOperatorSettings& InSettings);
 
 		const ISongMapEvaluator& GetSongMapEvaluator() const { return *SongMapEvaluator; }
 

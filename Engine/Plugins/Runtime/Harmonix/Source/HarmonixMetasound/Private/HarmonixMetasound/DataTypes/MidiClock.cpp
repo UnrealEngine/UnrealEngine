@@ -200,6 +200,44 @@ namespace HarmonixMetasound
 		AttachToSongMapEvaluator(nullptr, false);
 	}
 
+	void FMidiClock::Reset(const FOperatorSettings& InSettings)
+	{
+		SongMapEvaluator = MakeShared<FSongMapsWithAlternateTempoSource>(MakeShared<FSongMaps>(120.0f, 4, 4));
+		CurrentTempoInfoPointIndex = 0;
+		CurrentTimeSignaturePointIndex = 0;
+		TickResidualWhenDriven = 0.0f;
+		BlockSize = InSettings.GetNumFramesPerBlock();
+		CurrentBlockFrameIndex = 0;
+		FirstTickProcessedThisBlock = -1;
+		LastProcessedMidiTick = -1;
+		NextMidiTickToProcess = 0;
+		NextTempoMapTickToProcess = 0;
+		SampleRate = InSettings.GetSampleRate();
+		SampleCount = 0;
+		FramesUntilNextProcess = 0;
+		TransportAtBlockStart = EMusicPlayerTransportState::Invalid;
+		TransportAtBlockEnd = EMusicPlayerTransportState::Invalid;
+		SpeedAtBlockStart = 0.0f;
+		SpeedAtBlockEnd = 0.0f;
+		CurrentLocalSpeed = -1.0f;
+		TempoAtBlockStart = 0.0f;
+		TempoAtBlockEnd = 0.0f;
+		TimeSignatureAtBlockStart = FTimeSignature(0, 1);
+		TimeSignatureAtBlockEnd = FTimeSignature(0, 1);
+		NumTransportChangeInBlock = 0;
+		NumSpeedChangeInBlock = 0;
+		NumTempoChangeInBlock = 0;
+		NumTimeSignatureChangeInBlock = 0;
+		NextTempoChangeTick = std::numeric_limits<int32>::max();
+		NextTimeSigChangeTick = std::numeric_limits<int32>::max();
+		NextTempoOrTimeSigChangeTick = std::numeric_limits<int32>::max();
+		FirstTickInLoop = -1;
+		LoopLengthTicks = 0;
+		MidiDataChangedInBlock = false;
+		NeedsSeekToDrivingClock = false;
+		MidiClockEventsInBlock.Reset();
+	}
+
 	void FMidiClock::SetDrivingClock(FConstSharedMidiClockPtr NewExternalClockDriver)
 	{
 		MidiDataChangedInBlock = true;
