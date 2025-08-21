@@ -22,7 +22,9 @@ FName UBrowseToAssetOverrideSubsystem::GetBrowseToAssetOverride(const UObject* O
 	// If set, that takes priority over any per-class overrides
 	if (const AActor* Actor = Cast<AActor>(Object))
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const FString& ActorBrowseToAssetOverride = Actor->GetBrowseToAssetOverride();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (!ActorBrowseToAssetOverride.IsEmpty())
 		{
 			return *ActorBrowseToAssetOverride;
