@@ -4745,8 +4745,29 @@ void FShaderPipelineCompileJob::OnComplete(FShaderDebugDataContext& Ctx)
 	bool bShouldDump = !Ctx.DebugSourceFiles.IsEmpty() && (CVarDumpDebugInfoForCacheHits.GetValueOnAnyThread() || !JobStatusPtr->WasCompilationSkipped());
 	if (bShouldDump)
 	{
-		check(Ctx.DebugSourceFiles.Num() == StageJobs.Num());
-		FShaderCompileWorkerUtil::DumpDebugCompileInput(*this, Ctx);
+		if (Ctx.DebugSourceFiles.Num() == StageJobs.Num())
+		{
+			FShaderCompileWorkerUtil::DumpDebugCompileInput(*this, Ctx);
+		}
+		else
+		{
+			TArray<const FShaderCompileJob*> MissingStages;
+			for (int32 Index = 0, Num = StageJobs.Num(); Index < Num; ++Index)
+			{
+				FShaderCompileJob* StageJob = StageJobs[Index];
+				if (!Ctx.DebugSourceFiles.Contains(StageJob->Input.Target.GetFrequency()))
+				{
+					MissingStages.Add(StageJob);
+				}
+			}
+			FString MissingStagesStr = FString::JoinBy(MissingStages, TEXT("\n"), [](const FShaderCompileJob* StageJob)
+				{
+					bool bDebugInfoEnabled = StageJob->Input.DumpDebugInfoEnabled();
+					return FString::Printf(TEXT("%s (debug info %s)"), *StageJob->Input.DebugGroupName, (bDebugInfoEnabled ? TEXT("enabled") : TEXT("disabled")));
+				}
+			);
+			UE_LOG(LogShaders, Warning, TEXT("Cannot dump debug compile input for pipeline job; the following stage job(s) failed to dump source files: \n%s"), *MissingStagesStr);
+		}
 	}
 }
 

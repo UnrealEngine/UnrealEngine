@@ -635,8 +635,9 @@ static void WriteShaderCompileWorkerDebugCommandLine(FShaderCommonCompileJob& Jo
 	CmdLine << " -DebugSourceFiles=";
 	TArray<FString> RelativeSourcePaths;
 	RelativeSourcePaths.Reserve(Ctx.DebugSourceFiles.Num());
-	for (FString SourceFile : Ctx.DebugSourceFiles) // note: intentional copy of path here since MakePathRelativeTo modifies in-place
+	for (const TPair<EShaderFrequency, FString>& SourceFilePair : Ctx.DebugSourceFiles) 
 	{
+		FString SourceFile = SourceFilePair.Value; // note: intentional copy of path here since MakePathRelativeTo modifies in-place
 		// as above this may refer to multiple source files for different stages of a pipeline job
 		// so make all paths relative to the working directory for this specific job.
 		FPaths::MakePathRelativeTo(SourceFile, JobArgsPath.ToString());

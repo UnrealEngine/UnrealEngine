@@ -197,7 +197,7 @@ using FShaderCompilerInputHash = FBlake3Hash;
 struct FShaderDebugDataContext
 {
 	bool bIsPipeline = false;
-	TArray<FString> DebugSourceFiles;
+	TMap<EShaderFrequency, FString> DebugSourceFiles;
 };
 
 /** Struct that gathers all readonly inputs needed for the compilation of a single shader. */
