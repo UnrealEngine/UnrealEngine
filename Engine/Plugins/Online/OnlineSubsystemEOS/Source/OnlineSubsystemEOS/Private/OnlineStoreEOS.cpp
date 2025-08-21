@@ -380,7 +380,7 @@ void FOnlineStoreEOS::QueryReceipts(const FUniqueNetId& UserId, bool bRestoreRec
 		const FEOSSettings& EOSSettings = UEOSSettings::GetSettings();
 		if (EOSSettings.bUseNamedPlatformConfig)
 		{
-			const FEOSSDKPlatformConfig* const PlatformConfig = IEOSSDKManager::Get()->GetPlatformConfig(EOSSettings.PlatformConfigName);
+			const FEOSSDKPlatformConfig* const PlatformConfig = EOSSubsystem->EOSSDKManager->GetPlatformConfig(EOSSettings.PlatformConfigName);
 			if (!PlatformConfig)
 			{
 				UE_LOG_ONLINE(Warning, TEXT("QueryReceipts - GetPlatformConfig failed - EOS_Ecom_QueryOwnershipBySandboxIds not called"));
