@@ -41,7 +41,7 @@ FArchive& FHLODHashBuilder::operator<<(UObject*& InObject)
 		*this << FHLODHashContext(TEXT("%s (%s)"), *InObject->GetClass()->GetName(), *InObject->GetName());
 
 		TArray<UTexture*> Textures;
-		MaterialInterface->GetUsedTextures(Textures, EMaterialQualityLevel::High, true, GMaxRHIShaderPlatform, true);
+		MaterialInterface->GetUsedTextures(Textures);
 		*this << Textures;
 	
 		if (UMaterialInterface* NaniteOverride = MaterialInterface->GetNaniteOverride())
@@ -50,7 +50,7 @@ FArchive& FHLODHashBuilder::operator<<(UObject*& InObject)
 			*this << FHLODHashContext(TEXT("%s (%s)"), *NaniteOverride->GetClass()->GetName(), *NaniteOverride->GetName());
 
 			Textures.Reset();
-			NaniteOverride->GetUsedTextures(Textures, EMaterialQualityLevel::High, true, GMaxRHIShaderPlatform, true);
+			NaniteOverride->GetUsedTextures(Textures);
 			*this << Textures;
 		}
 	}

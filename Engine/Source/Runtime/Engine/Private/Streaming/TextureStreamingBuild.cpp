@@ -746,7 +746,7 @@ void FStreamingTextureLevelContext::ProcessMaterial(const FBoxSphereBounds& Comp
 #endif
 		{
 			TArray<UTexture*> Textures;
-			MaterialData.Material->GetUsedTextures(Textures, QualityLevel, false, GetFeatureLevelShaderPlatform_Checked(FeatureLevel), false);
+			MaterialData.Material->GetUsedTextures(Textures, QualityLevel, GetFeatureLevelShaderPlatform_Checked(FeatureLevel));
 			for (UTexture* Texture : Textures)
 			{
 				ProcessTexture(Texture);

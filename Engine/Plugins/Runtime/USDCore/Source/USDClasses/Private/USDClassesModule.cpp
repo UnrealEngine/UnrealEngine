@@ -553,9 +553,7 @@ TSet<UObject*> IUsdClassesModule::GetAssetDependencies(UObject* Asset)
 	if (UMaterial* Material = Cast<UMaterial>(Asset))
 	{
 		TArray<UTexture*> UsedTextures;
-		const bool bAllQualityLevels = true;
-		const bool bAllShaderPlatforms = true;
-		Material->GetUsedTextures(UsedTextures, EMaterialQualityLevel::High, bAllQualityLevels, GMaxRHIShaderPlatform, bAllShaderPlatforms);
+		Material->GetUsedTextures(UsedTextures);
 
 		Result.Reserve(Result.Num() + UsedTextures.Num());
 		for (UTexture* UsedTexture : UsedTextures)

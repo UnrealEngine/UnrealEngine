@@ -246,7 +246,7 @@ void UBakeMeshAttributeTool::ProcessComponentTextures(const UPrimitiveComponent*
 		TArray<UTexture*> Textures;
 		if (MaterialInterface)
 		{
-			MaterialInterface->GetUsedTextures(Textures, EMaterialQualityLevel::High, true, EShaderPlatform::SP_NumPlatforms, true);
+			MaterialInterface->GetUsedTextures(Textures);
 		}
 		ProcessFunc(NumMaterials, MaterialID, Textures);
 	}

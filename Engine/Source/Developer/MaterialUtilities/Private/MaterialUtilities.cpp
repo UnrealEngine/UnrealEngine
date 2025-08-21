@@ -952,7 +952,7 @@ FIntPoint FMaterialUtilities::FindMaxTextureSize(UMaterialInterface* InMaterialI
 
 	TArray<UTexture*> MaterialTextures;
 
-	InMaterialInterface->GetUsedTextures(MaterialTextures, EMaterialQualityLevel::Num, false, GMaxRHIShaderPlatform, false);
+	InMaterialInterface->GetUsedTextures(MaterialTextures, GetCurrentMaterialQualityLevelChecked(), GetMaxShaderPlatformChecked());
 	FTextureCompilingManager::Get().FinishCompilation(MaterialTextures);
 
 	// find the largest texture in the list (applying it's LOD bias)

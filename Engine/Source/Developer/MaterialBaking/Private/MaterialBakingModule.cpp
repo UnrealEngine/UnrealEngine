@@ -676,7 +676,7 @@ private:
 			const FMaterialDataEx* CurrentMaterialSettings = MaterialSettings[MaterialIndex];
 
 			TArray<UTexture*> MaterialTextures;
-			CurrentMaterialSettings->Material->GetUsedTextures(MaterialTextures, EMaterialQualityLevel::Num, true, GMaxRHIShaderPlatform, true);
+			CurrentMaterialSettings->Material->GetUsedTextures(MaterialTextures);
 
 			// Force load materials used by the current material
 			{

@@ -1222,29 +1222,33 @@ FMaterialResource* UMaterial::AllocateResource()
 	return new FMaterialResource();
 }
 
-void UMaterial::GetUsedTextures(TArray<UTexture*>& OutTextures, EMaterialQualityLevel::Type QualityLevel, bool bAllQualityLevels, EShaderPlatform ShaderPlatform, bool bAllShaderPlatforms) const
+void UMaterial::GetUsedTextures(TArray<UTexture*>& OutTextures, TOptional<EMaterialQualityLevel::Type> InSpecificQualityLevel, TOptional<EShaderPlatform> InSpecificShaderPlatform) const
 {
 	OutTextures.Empty();
 
 	if (!FPlatformProperties::IsServerOnly())
 	{
 		FInt32Range QualityLevelRange(0, EMaterialQualityLevel::Num - 1);
-		if (!bAllQualityLevels)
+		if (InSpecificQualityLevel.IsSet())
 		{
+			EMaterialQualityLevel::Type QualityLevel = InSpecificQualityLevel.GetValue();
+			ensure(QualityLevel != EMaterialQualityLevel::Num);
 			if (QualityLevel == EMaterialQualityLevel::Num)
 			{
-				QualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
+				QualityLevel = GetCurrentMaterialQualityLevelChecked();
 			}
 			QualityLevelRange = FInt32Range(QualityLevel, QualityLevel);
 		}
 
 #if WITH_EDITOR
 		FInt32Range ShaderPlatformRange(0, EShaderPlatform::SP_NumPlatforms - 1);
-		if (!bAllShaderPlatforms)
+		if (InSpecificShaderPlatform.IsSet())
 		{
+			EShaderPlatform ShaderPlatform = InSpecificShaderPlatform.GetValue();
+			ensure(ShaderPlatform != EShaderPlatform::SP_NumPlatforms);
 			if (ShaderPlatform == EShaderPlatform::SP_NumPlatforms)
 			{
-				ShaderPlatform = GMaxRHIShaderPlatform;
+				ShaderPlatform = GetMaxShaderPlatformChecked();
 			}
 			ShaderPlatformRange = FInt32Range(ShaderPlatform, ShaderPlatform);
 		}
@@ -1481,27 +1485,50 @@ void UMaterial::OverrideTexture(const UTexture* InTextureToOverride, UTexture* O
 #endif // WITH_EDITOR
 }
 
-void UMaterial::OverrideNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, const UE::Shader::FValue& Value, bool bOverride, EShaderPlatform InShaderPlatform)
+bool ShouldRecacheMaterialExpressions(const FMaterialResource* Resource, const FHashedMaterialParameterInfo& ParameterInfo)
+{
+	if (!Resource)
+	{
+		return false;
+	}
+
+	const TArrayView<const FMaterialNumericParameterInfo> Parameters = Resource->GetUniformNumericParameterExpressions();
+	// Iterate over each of the material's vector expressions.
+	for (int32 i = 0; i < Parameters.Num(); ++i)
+	{
+		const FMaterialNumericParameterInfo& Parameter = Parameters[i];
+		if (Parameter.ParameterInfo == ParameterInfo)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void UMaterial::SetNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, const UE::Shader::FValue& Value, EShaderPlatform InShaderPlatform)
 {
 #if WITH_EDITOR
 	FMaterialResource* Resource = GetMaterialResource(InShaderPlatform);
 	if (Resource)
 	{
-		Resource->TransientOverrides.SetNumericOverride(Type, ParameterInfo, Value, bOverride);
-
-		const TArrayView<const FMaterialNumericParameterInfo> Parameters = Resource->GetUniformNumericParameterExpressions();
-		bool bShouldRecacheMaterialExpressions = false;
-		// Iterate over each of the material's vector expressions.
-		for (int32 i = 0; i < Parameters.Num(); ++i)
+		Resource->TransientOverrides.SetNumericOverride(Type, ParameterInfo, Value);
+		if (ShouldRecacheMaterialExpressions(Resource, ParameterInfo))
 		{
-			const FMaterialNumericParameterInfo& Parameter = Parameters[i];
-			if (Parameter.ParameterInfo == ParameterInfo)
-			{
-				bShouldRecacheMaterialExpressions = true;
-			}
+			RecacheUniformExpressions(false);
 		}
+	}
+#endif // #if WITH_EDITOR
+}
 
-		if (bShouldRecacheMaterialExpressions)
+void UMaterial::ClearNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, EShaderPlatform InShaderPlatform)
+{
+#if WITH_EDITOR
+	FMaterialResource* Resource = GetMaterialResource(InShaderPlatform);
+	if (Resource)
+	{
+		Resource->TransientOverrides.ClearNumericOverride(Type, ParameterInfo);
+		if (ShouldRecacheMaterialExpressions(Resource, ParameterInfo))
 		{
 			RecacheUniformExpressions(false);
 		}
@@ -6390,7 +6417,7 @@ bool UMaterial::UpdateLightmassTextureTracking()
 #if WITH_EDITORONLY_DATA
 	TArray<UTexture*> UsedTextures;
 	
-	GetUsedTextures(UsedTextures, EMaterialQualityLevel::Num, true, GMaxRHIShaderPlatform, true);
+	GetUsedTextures(UsedTextures);
 	if (UsedTextures.Num() != ReferencedTextureGuids.Num())
 	{
 		bTexturesHaveChanged = true;

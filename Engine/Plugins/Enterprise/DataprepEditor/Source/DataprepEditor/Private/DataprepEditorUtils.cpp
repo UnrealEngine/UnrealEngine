@@ -452,7 +452,7 @@ TSet<UObject*> FDataprepEditorUtils::GetReferencedAssets(const TSet<AActor*>& In
 	for (UObject* Material : Materials)
 	{
 		TArray<UTexture*> MaterialTextures;
-		Cast<UMaterialInterface>(Material)->GetUsedTextures(MaterialTextures, EMaterialQualityLevel::Num, true, EShaderPlatform::SP_NumPlatforms, true);
+		Cast<UMaterialInterface>(Material)->GetUsedTextures(MaterialTextures);
 		for (UTexture* Texture : MaterialTextures)
 		{
 			if (Texture)
@@ -501,7 +501,7 @@ TSet<TWeakObjectPtr<UObject>> FDataprepEditorUtils::GetActorsReferencingAssets(U
 	auto DoesMaterialUseTexture = [](const UMaterialInterface* Material, const UTexture* CheckTexture)
 	{
 		TArray<UTexture*> Textures;
-		Material->GetUsedTextures(Textures, EMaterialQualityLevel::Num, true, EShaderPlatform::SP_NumPlatforms, true);
+		Material->GetUsedTextures(Textures);
 		for (int32 i = 0; i < Textures.Num(); i++)
 		{
 			if (Textures[i] == CheckTexture)

@@ -98,6 +98,8 @@ enum EMaterialUsage : int
 	MATUSAGE_MAX,
 };
 
+ENGINE_API EMaterialQualityLevel::Type GetCurrentMaterialQualityLevelChecked();
+
 /** 
  *	UMaterial interface settings for Lightmass
  */
@@ -558,10 +560,15 @@ public:
 		GetQualityLevelUsage(QualityLevelsUsed, ShaderPlatform, true);
 	}
 
-	/** Return the textures used to render this material. */
-	UE_DEPRECATED(5.7, "Please use GetUsedTextures with EShaderPlatform argument and not ERHIFeatureLevel::Type")
+	UE_DEPRECATED(5.7, "Deprecated: Use the version with the optional parameters InSpecificQualityLevel and InSpecificShaderPlatform. If unset, we search used textures for this material for all Quality Levels and Shader Platforms.")
 	virtual void GetUsedTextures(TArray<UTexture*>& OutTextures, EMaterialQualityLevel::Type QualityLevel, bool bAllQualityLevels, ERHIFeatureLevel::Type FeatureLevel, bool bAllFeatureLevels) const final {}
-	virtual void GetUsedTextures(TArray<UTexture*>& OutTextures, EMaterialQualityLevel::Type QualityLevel, bool bAllQualityLevels, EShaderPlatform ShaderPlatform, bool bAllShaderPlatforms) const
+
+	/** Return the textures used to render this material.
+	* @param	OutTextures	Output of used textures for this material.
+	* @param	InSpecificQualityLevel	If set, only search textures for the given Quality Level, otherwise search for all Quality levels.
+	* @param	InSpecificShaderPlatform	If set, only search textures for the given Shader Platform, otherwise search for all Shader Platforms.
+	*/
+	virtual void GetUsedTextures(TArray<UTexture*>& OutTextures, TOptional<EMaterialQualityLevel::Type> InSpecificQualityLevel = TOptional<EMaterialQualityLevel::Type>(), TOptional<EShaderPlatform> InSpecificShaderPlatform = TOptional<EShaderPlatform>()) const
 		PURE_VIRTUAL(UMaterialInterface::GetUsedTextures, );
 	/** 
 	* Return the textures used to render this material and the material indices bound to each. 
@@ -585,9 +592,10 @@ public:
 	 * This is used to implement realtime previewing of parameter defaults. 
 	 * Handles updating dependent MI's and cached uniform expressions.
 	 */
-	UE_DEPRECATED(5.7, "Please use OverrideNumericParameterDefault with EShaderPlatform argument and not ERHIFeatureLevel::Type")
+	UE_DEPRECATED(5.7, "Please use SetNumericParameterDefault/ClearNumericParameterDefault instead with EShaderPlatform argument and not ERHIFeatureLevel::Type")
 	virtual void OverrideNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, const UE::Shader::FValue& Value, bool bOverride, ERHIFeatureLevel::Type FeatureLevel) final {}
-	virtual void OverrideNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, const UE::Shader::FValue& Value, bool bOverride, EShaderPlatform InShaderPlatform) PURE_VIRTUAL(UMaterialInterface::OverrideNumericParameterDefault, return;);
+	virtual void SetNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, const UE::Shader::FValue& Value, EShaderPlatform InShaderPlatform) PURE_VIRTUAL(UMaterialInterface::SetNumericParameterDefault, return;);
+	virtual void ClearNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, EShaderPlatform InShaderPlatform) PURE_VIRTUAL(UMaterialInterface::ClearNumericParameterDefault, return;);
 
 	/**
 	 * Checks if the material can be used with the given usage flag.  

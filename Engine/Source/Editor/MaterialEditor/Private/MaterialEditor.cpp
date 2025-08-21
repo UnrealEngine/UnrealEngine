@@ -1127,7 +1127,7 @@ FMaterialEditor::~FMaterialEditor()
 
 	for (const auto& It : OverriddenNumericParametersToRevert)
 	{
-		SetNumericParameterDefaultOnDependentMaterials(It.Key, It.Value, UE::Shader::FValue(), false);
+		ClearNumericParameterDefaultOnDependentMaterials(It.Key, It.Value);
 	}
 
 	// Unregister this delegate
@@ -5545,21 +5545,17 @@ void FMaterialEditor::OnMaterialUsageFlagsChanged(UMaterial* MaterialThatChanged
 	}
 }
 
-void FMaterialEditor::SetNumericParameterDefaultOnDependentMaterials(EMaterialParameterType Type, FName ParameterName, const UE::Shader::FValue& Value, bool bOverride)
+void GatherMaterialsToOverride(const TObjectPtr<UMaterialFunction>& MaterialFunction, const TObjectPtr<UMaterial>& Material, TObjectPtr<UMaterial> OriginalMaterial, TArray<UMaterial*>& OutMaterialsToOverride)
 {
-	TArray<UMaterial*> MaterialsToOverride;
-
 	if (MaterialFunction)
 	{
 		// Find all materials that reference this function
 		for (TObjectIterator<UMaterial> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
 		{
 			UMaterial* CurrentMaterial = *It;
-
 			if (CurrentMaterial != Material)
 			{
 				bool bUpdate = false;
-
 				for (int32 FunctionIndex = 0; FunctionIndex < CurrentMaterial->GetCachedExpressionData().FunctionInfos.Num(); FunctionIndex++)
 				{
 					if (CurrentMaterial->GetCachedExpressionData().FunctionInfos[FunctionIndex].Function == MaterialFunction->ParentFunction)
@@ -5571,7 +5567,7 @@ void FMaterialEditor::SetNumericParameterDefaultOnDependentMaterials(EMaterialPa
 
 				if (bUpdate)
 				{
-					MaterialsToOverride.Add(CurrentMaterial);
+					OutMaterialsToOverride.Add(CurrentMaterial);
 				}
 			}
 		}
@@ -5580,18 +5576,22 @@ void FMaterialEditor::SetNumericParameterDefaultOnDependentMaterials(EMaterialPa
 	{
 		// When a parameter changes...
 		// Update the preview material.
-		MaterialsToOverride.Add(Material);
+		OutMaterialsToOverride.Add(Material);
 		// The original Material we are editing.
-		MaterialsToOverride.Add(OriginalMaterial);
+		OutMaterialsToOverride.Add(OriginalMaterial);
 	}
+}
+
+void FMaterialEditor::SetNumericParameterDefaultOnDependentMaterials(EMaterialParameterType Type, FName ParameterName, const UE::Shader::FValue& Value)
+{
+	TArray<UMaterial*> MaterialsToOverride;
+	GatherMaterialsToOverride(MaterialFunction, Material, OriginalMaterial, MaterialsToOverride);
 
 	EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform_Checked(GEditor->GetEditorWorldContext().World()->GetFeatureLevel());
-
 	for (int32 MaterialIndex = 0; MaterialIndex < MaterialsToOverride.Num(); MaterialIndex++)
 	{
 		UMaterial* CurrentMaterial = MaterialsToOverride[MaterialIndex];
-
-		CurrentMaterial->OverrideNumericParameterDefault(Type, ParameterName, Value, bOverride, ShaderPlatform);
+		CurrentMaterial->SetNumericParameterDefault(Type, ParameterName, Value, ShaderPlatform);
 	}
 
 	// Update MI's that reference any of the materials affected
@@ -5604,10 +5604,39 @@ void FMaterialEditor::SetNumericParameterDefaultOnDependentMaterials(EMaterialPa
 		if (CurrentMaterialInstance->bHasStaticPermutationResource)
 		{
 			UMaterial* BaseMaterial = CurrentMaterialInstance->GetMaterial();
-
 			if (MaterialsToOverride.Contains(BaseMaterial))
 			{
-				CurrentMaterialInstance->OverrideNumericParameterDefault(Type, ParameterName, Value, bOverride, ShaderPlatform);
+				CurrentMaterialInstance->SetNumericParameterDefault(Type, ParameterName, Value, ShaderPlatform);
+			}
+		}
+	}
+}
+
+void FMaterialEditor::ClearNumericParameterDefaultOnDependentMaterials(EMaterialParameterType Type, FName ParameterName)
+{
+	TArray<UMaterial*> MaterialsToOverride;
+	GatherMaterialsToOverride(MaterialFunction, Material, OriginalMaterial, MaterialsToOverride);
+
+	EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform_Checked(GEditor->GetEditorWorldContext().World()->GetFeatureLevel());
+	for (int32 MaterialIndex = 0; MaterialIndex < MaterialsToOverride.Num(); MaterialIndex++)
+	{
+		UMaterial* CurrentMaterial = MaterialsToOverride[MaterialIndex];
+		CurrentMaterial->ClearNumericParameterDefault(Type, ParameterName, ShaderPlatform);
+	}
+
+	// Update MI's that reference any of the materials affected
+	for (TObjectIterator<UMaterialInstance> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+	{
+		UMaterialInstance* CurrentMaterialInstance = *It;
+
+		// Only care about MI's with static parameters, because we are overriding parameter defaults, 
+		// And only MI's with static parameters contain uniform expressions, which contain parameter defaults
+		if (CurrentMaterialInstance->bHasStaticPermutationResource)
+		{
+			UMaterial* BaseMaterial = CurrentMaterialInstance->GetMaterial();
+			if (MaterialsToOverride.Contains(BaseMaterial))
+			{
+				CurrentMaterialInstance->ClearNumericParameterDefault(Type, ParameterName, ShaderPlatform);
 			}
 		}
 	}
@@ -5619,7 +5648,7 @@ void FMaterialEditor::OnNumericParameterDefaultChanged(class UMaterialExpression
 
 	if (Expression->Material == Material && OriginalMaterial)
 	{
-		SetNumericParameterDefaultOnDependentMaterials(Type, ParameterName, Value, true);
+		SetNumericParameterDefaultOnDependentMaterials(Type, ParameterName, Value);
 		OverriddenNumericParametersToRevert.Add(MakeTuple(Type, ParameterName));
 	}
 

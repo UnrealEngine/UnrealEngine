@@ -890,7 +890,8 @@ private:
 	void OnNumericParameterDefaultChanged(class UMaterialExpression*, EMaterialParameterType Type, FName ParameterName, const UE::Shader::FValue& Value);
 	void OnParameterDefaultChanged();
 
-	void SetNumericParameterDefaultOnDependentMaterials(EMaterialParameterType Type, FName ParameterName, const UE::Shader::FValue& Value, bool bOverride);
+	void SetNumericParameterDefaultOnDependentMaterials(EMaterialParameterType Type, FName ParameterName, const UE::Shader::FValue& Value);
+	void ClearNumericParameterDefaultOnDependentMaterials(EMaterialParameterType Type, FName ParameterName);
 
 	// FEditorUndoClient Interface
 	virtual void PostUndo(bool bSuccess) override;

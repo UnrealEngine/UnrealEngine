@@ -8,6 +8,7 @@
 #include "Streaming/StreamingManagerTexture.h"
 #include "Components/PrimitiveComponent.h"
 #include "Async/ParallelFor.h"
+#include "Materials/MaterialInterface.h"
 
 // TODO: Remove this cvar and old code path once effectiveness and correctness is verified
 static int32 GStreamingDeferredRemoveDyanmicInstances = 1;
@@ -122,7 +123,7 @@ void FDynamicRenderAssetInstanceManager::IncrementalUpdate(FRemovedRenderAssetAr
 				check(Component);
 				if (!Component->bAttachedToStreamingManagerAsDynamic && CanManage(Component) && Component->IsRegistered() && (!Component->IsRenderStateCreated() || Component->SceneProxy))
 				{
-					FStreamingTextureLevelContext LevelContext(EMaterialQualityLevel::Num, Component);
+					FStreamingTextureLevelContext LevelContext(GetCurrentMaterialQualityLevelChecked(), Component);
 					// Because LevelContext is not thread-safe when ComponentBuildData is valid, we force not to use built data
 					LevelContext.SetForceNoUseBuiltData(true);
 					FRenderAssetInstanceState::PreAddComponentIgnoreBounds(Component, LevelContext, Payloads[Index]);
@@ -151,7 +152,7 @@ void FDynamicRenderAssetInstanceManager::IncrementalUpdate(FRemovedRenderAssetAr
 				// Check bAttachedToStreamingManagerAsDynamic here to prevent handling the component twice.
 				if (!Component->bAttachedToStreamingManagerAsDynamic && CanManage(Component) && Component->IsRegistered() && (!Component->IsRenderStateCreated() || Component->SceneProxy))
 				{
-					FStreamingTextureLevelContext LevelContext(EMaterialQualityLevel::Num, Component);
+					FStreamingTextureLevelContext LevelContext(GetCurrentMaterialQualityLevelChecked(), Component);
 					if (State->AddComponentIgnoreBounds(Component, LevelContext) == EAddComponentResult::Success)
 					{
 						Component->bAttachedToStreamingManagerAsDynamic = true;

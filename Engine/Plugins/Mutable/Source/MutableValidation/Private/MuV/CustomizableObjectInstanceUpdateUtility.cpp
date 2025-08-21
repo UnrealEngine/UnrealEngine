@@ -10,7 +10,7 @@
 #include "ScopedLogSection.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
-
+#include "Materials/MaterialInterface.h"
 
 bool FCustomizableObjectInstanceUpdateUtility::UpdateInstance(UCustomizableObjectInstance& InInstance)
 {
@@ -62,7 +62,7 @@ bool FCustomizableObjectInstanceUpdateUtility::UpdateInstance(UCustomizableObjec
 			{
 				TStrongObjectPtr<USkeletalMeshComponent>& ComponentBeingUpdated = *It;
             		
-				FStreamingTextureLevelContext LevelContext(EMaterialQualityLevel::Num, ComponentBeingUpdated.Get());
+				FStreamingTextureLevelContext LevelContext(GetCurrentMaterialQualityLevelChecked(), ComponentBeingUpdated.Get());
 				TArray<FStreamingRenderAssetPrimitiveInfo> RenderAssetInfoArray;
 				ComponentBeingUpdated->GetStreamingRenderAssetInfo(LevelContext, RenderAssetInfoArray);
 
@@ -120,7 +120,7 @@ void FCustomizableObjectInstanceUpdateUtility::OnInstanceUpdateResult(const FUpd
 			TStrongObjectPtr<USkeletalMeshComponent> SkeletalComponent = TStrongObjectPtr(NewObject<USkeletalMeshComponent>());
 			SkeletalComponent->SetSkeletalMesh(Instance->GetComponentMeshSkeletalMesh(ComponentName));
 
-			FStreamingTextureLevelContext LevelContext(EMaterialQualityLevel::Num, SkeletalComponent.Get());
+			FStreamingTextureLevelContext LevelContext(GetCurrentMaterialQualityLevelChecked(), SkeletalComponent.Get());
 			TArray<FStreamingRenderAssetPrimitiveInfo> RenderAssetInfoArray;
 			SkeletalComponent->GetStreamingRenderAssetInfo(LevelContext, RenderAssetInfoArray);
 

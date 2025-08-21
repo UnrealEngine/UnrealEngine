@@ -93,7 +93,7 @@ uint32 ULandscapeHLODBuilder::ComputeHLODHash(const UActorComponent* InSourceCom
 					UsedMaterialsCRC.Add(MaterialCRC);
 
 					TArray<UTexture*> Textures;
-					MaterialInterface->GetUsedTextures(Textures, EMaterialQualityLevel::High, true, GMaxRHIShaderPlatform, true);
+					MaterialInterface->GetUsedTextures(Textures);
 					UsedTextures.Append(Textures);
 				}
 			}

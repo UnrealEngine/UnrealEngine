@@ -46,9 +46,7 @@ namespace UE::MDLShadeTranslator::Private
 		if (UMaterial* Material = Cast<UMaterial>(MaterialInterface))
 		{
 			TArray<UTexture*> UsedTextures;
-			const bool bAllQualityLevels = true;
-			const bool bAllShaderPlatforms = true;
-			Material->GetUsedTextures(UsedTextures, EMaterialQualityLevel::High, bAllQualityLevels, EShaderPlatform::SP_NumPlatforms, bAllShaderPlatforms);
+			Material->GetUsedTextures(UsedTextures);
 
 			for (UTexture* UsedTexture : UsedTextures)
 			{

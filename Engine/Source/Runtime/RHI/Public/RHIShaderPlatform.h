@@ -85,6 +85,12 @@ private:
 // The maximum shader platform available on this system
 extern RHI_API EShaderPlatform GMaxRHIShaderPlatform;
 
+inline EShaderPlatform GetMaxShaderPlatformChecked()
+{
+	checkf(!IsRunningCookCommandlet(), TEXT("Calling GetMaxShaderPlatformChecked while inside a cook commandlet is not correct, as it will return the cookers GMaxRHIShaderPlatform and not the ShaderPlatform you are cooking for"));
+	return GMaxRHIShaderPlatform;
+}
+
 inline bool IsCustomPlatform(const FStaticShaderPlatform Platform)
 {
 	return (Platform >= SP_CUSTOM_PLATFORM_FIRST && Platform < SP_CUSTOM_PLATFORM_LAST);

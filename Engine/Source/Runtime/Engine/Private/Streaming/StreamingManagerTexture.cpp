@@ -1282,7 +1282,7 @@ void FRenderAssetStreamingManager::NotifyPrimitiveUpdated( const UPrimitiveCompo
 
 		if (bUpdatePrimitive)
 		{
-			FStreamingTextureLevelContext LevelContext(EMaterialQualityLevel::Num, Primitive);
+			FStreamingTextureLevelContext LevelContext(GetCurrentMaterialQualityLevelChecked(), Primitive);
 			DynamicComponentManager.Add(Primitive, LevelContext);
 		}
 	}
@@ -1308,7 +1308,7 @@ void FRenderAssetStreamingManager::NotifyPrimitiveUpdated_Concurrent( const UPri
 	if (bUseDynamicStreaming && Primitive)
 	{
 		FScopeLock ScopeLock(&CriticalSection);
-		FStreamingTextureLevelContext LevelContext(EMaterialQualityLevel::Num);
+		FStreamingTextureLevelContext LevelContext(GetCurrentMaterialQualityLevelChecked());
 		if (DynamicComponentManager.Add(Primitive, LevelContext) == EAddComponentResult::Success)
 		{
 			if (GRenderAssetStreamingEnableStrippingDuplicatePrimitiveComponent>0)

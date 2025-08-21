@@ -621,7 +621,7 @@ void UPrimitiveComponent::GetUsedTextures(TArray<UTexture*>& OutTextures, EMater
 			auto World = GetWorld();
 
 			UsedTextures.Reset();
-			UsedMaterials[MatIndex]->GetUsedTextures(UsedTextures, QualityLevel, false, World ? GetFeatureLevelShaderPlatform_Checked(World->GetFeatureLevel()) : GMaxRHIShaderPlatform, false);
+			UsedMaterials[MatIndex]->GetUsedTextures(UsedTextures, QualityLevel, World ? GetFeatureLevelShaderPlatform_Checked(World->GetFeatureLevel()) : GetMaxShaderPlatformChecked());
 
 			for( int32 TextureIndex=0; TextureIndex<UsedTextures.Num(); TextureIndex++ )
 			{

@@ -52,7 +52,7 @@ void UDataprepReferenceSelectionTransform::OnExecution_Implementation(const TArr
 
 		// Collect textures
 		TArray<UTexture*> Textures;
-		InMaterial->GetUsedTextures(Textures, EMaterialQualityLevel::Num, true, EShaderPlatform::SP_NumPlatforms, true);
+		InMaterial->GetUsedTextures(Textures);
 		for (UTexture* Texture : Textures)
 		{
 			Assets.Add(Texture);
@@ -167,7 +167,7 @@ void UDataprepReferencedSelectionTransform::OnExecution_Implementation(const TAr
 	TFunction<bool(const UMaterialInterface*, const UTexture*)> DoesMaterialUseTexture = [](const UMaterialInterface* Material, const UTexture* CheckTexture) -> bool
 	{
 		TArray<UTexture*> Textures;
-		Material->GetUsedTextures(Textures, EMaterialQualityLevel::Num, true, EShaderPlatform::SP_NumPlatforms, true);
+		Material->GetUsedTextures(Textures);
 		for (int32 i = 0; i < Textures.Num(); i++)
 		{
 			if (Textures[i] == CheckTexture)

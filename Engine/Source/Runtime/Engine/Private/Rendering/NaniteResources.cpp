@@ -3551,7 +3551,7 @@ void GetNaniteResourcesSizeEx(const Nanite::FResources& InResources, FResourceSi
 
 void Nanite::FSceneProxyBase::GetStreamableRenderAssetInfo(const FBoxSphereBounds& InPrimitiveBounds, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamableRenderAssets) const
 {
-	FStreamingTextureLevelContext LevelContext(EMaterialQualityLevel::Num);
+	FStreamingTextureLevelContext LevelContext(GetCurrentMaterialQualityLevelChecked());
 	LevelContext.SetForceNoUseBuiltData(true);
 		
 	for (const FMaterialSection& Section : MaterialSections)

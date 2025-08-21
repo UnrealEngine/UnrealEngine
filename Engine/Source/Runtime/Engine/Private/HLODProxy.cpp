@@ -649,7 +649,7 @@ FName UHLODProxy::GenerateKeyForActor(const ALODActor* LODActor, bool bMustUndoL
 							ComponentCRC = GetCRC(MaterialInterface, ComponentCRC);
 
 							TArray<UTexture*> Textures;
-							MaterialInterface->GetUsedTextures(Textures, EMaterialQualityLevel::High, true, GMaxRHIShaderPlatform, true);
+							MaterialInterface->GetUsedTextures(Textures);
 							for (UTexture* Texture : Textures)
 							{
 								ComponentCRC = GetCRC(Texture, ComponentCRC);
@@ -751,7 +751,7 @@ void UHLODProxy::RemoveAssets(const FHLODProxyMesh& ProxyMesh)
 			{
 				// Destroy every textures
 				TArray<UTexture*> Textures;
-				Material->GetUsedTextures(Textures, EMaterialQualityLevel::High, true, GMaxRHIShaderPlatform, true);
+				Material->GetUsedTextures(Textures);
 				for (UTexture* Texture : Textures)
 				{
 					if (Texture->GetOutermost() == Outermost)

@@ -170,19 +170,18 @@ void FMaterialUniformExpression::WriteNumberOpcodes(UE::Shader::FPreshaderData& 
 	OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::ConstantZero).Write(UE::Shader::FType(UE::Shader::EValueType::Float1));
 }
 
-void FUniformParameterOverrides::SetNumericOverride(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, const UE::Shader::FValue& Value, bool bOverride)
+void FUniformParameterOverrides::SetNumericOverride(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, const UE::Shader::FValue& Value)
 {
 	const FNumericParameterKey Key{ ParameterInfo, Type };
-	if (bOverride)
-	{
-		const UE::Shader::EValueType ShaderType = GetShaderValueType(Type);
-		check(ShaderType == Value.GetType());
-		NumericOverrides.FindOrAdd(Key) = Value;
-	}
-	else
-	{
-		NumericOverrides.Remove(Key);
-	}
+	const UE::Shader::EValueType ShaderType = GetShaderValueType(Type);
+	check(ShaderType == Value.GetType());
+	NumericOverrides.FindOrAdd(Key) = Value;
+}
+
+void FUniformParameterOverrides::ClearNumericOverride(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo)
+{
+	const FNumericParameterKey Key{ ParameterInfo, Type };
+	NumericOverrides.Remove(Key);
 }
 
 bool FUniformParameterOverrides::GetNumericOverride(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, UE::Shader::FValue& OutValue) const

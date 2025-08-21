@@ -21,6 +21,7 @@ namespace UnrealBuildTool.Rules
 					"SlateCore",
 					"Slate",
 					"DeveloperSettings",
+					"RHI",
 				});
 
 			PrivateIncludePathModuleNames.Add("Settings");

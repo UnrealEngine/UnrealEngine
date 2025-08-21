@@ -536,7 +536,7 @@ bool FStaticMeshSceneProxy::GetInstanceWorldPositionOffsetDisableDistance(float&
 
 void FStaticMeshSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBounds& InPrimitiveBounds, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamableRenderAssets) const
 {
-	FStreamingTextureLevelContext LevelContext(EMaterialQualityLevel::Num);
+	FStreamingTextureLevelContext LevelContext(GetCurrentMaterialQualityLevelChecked());
 	LevelContext.SetForceNoUseBuiltData(true);
 	
 	for (const FLODInfo& LOD : LODs)

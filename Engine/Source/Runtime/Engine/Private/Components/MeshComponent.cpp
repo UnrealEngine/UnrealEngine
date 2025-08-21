@@ -364,7 +364,7 @@ void UMeshComponent::PrestreamTextures( float Seconds, bool bPrioritizeCharacter
 	}
 
 	TArray<UTexture*> Textures;
-	GetUsedTextures(/*out*/ Textures, EMaterialQualityLevel::Num);
+	GetUsedTextures(/*out*/ Textures, GetCurrentMaterialQualityLevelChecked());
 
 #if WITH_EDITOR
 	FTextureCompilingManager::Get().FinishCompilation(Textures);
@@ -397,7 +397,7 @@ void UMeshComponent::SetTextureForceResidentFlag( bool bForceMiplevelsToBeReside
 	const float Seconds = -1.0f;
 
 	TArray<UTexture*> Textures;
-	GetUsedTextures(/*out*/ Textures, EMaterialQualityLevel::Num);
+	GetUsedTextures(/*out*/ Textures, GetCurrentMaterialQualityLevelChecked());
 
 #if WITH_EDITOR
 	FTextureCompilingManager::Get().FinishCompilation(Textures);
@@ -417,7 +417,7 @@ void UMeshComponent::SetTextureForceResidentFlag( bool bForceMiplevelsToBeReside
 void UMeshComponent::SetMarkTextureAsEditorStreamingPool(bool bInMarkAsEditorStreamingPool)
 {
 	TArray<UTexture*> Textures;
-	GetUsedTextures(/*out*/ Textures, EMaterialQualityLevel::Num);
+	GetUsedTextures(/*out*/ Textures, GetCurrentMaterialQualityLevelChecked());
 	FTextureCompilingManager::Get().FinishCompilation(Textures);
 
 	for (UTexture* Texture : Textures)

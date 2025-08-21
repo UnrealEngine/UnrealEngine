@@ -372,7 +372,7 @@ bool FMaterialItemView::IsTexturesMenuEnabled() const
 	{
 		// Don't enable the menu unless there are textures, otherwise, the user might want to think the button is broken while really, it just has nothing to display
 		TArray<UTexture*> Textures;
-		Material->GetUsedTextures(Textures, EMaterialQualityLevel::Num, false, EShaderPlatform::SP_NumPlatforms, true);
+		Material->GetUsedTextures(Textures, GetCurrentMaterialQualityLevelChecked());
 		return !Textures.IsEmpty();
 	}
 	return false;
@@ -384,7 +384,7 @@ FText FMaterialItemView::GetTexturesMenuToolTipText() const
 	{
 		// Don't enable the menu unless there are textures, otherwise, the user might want to think the button is broken while really, it just has nothing to display
 		TArray<UTexture*> Textures;
-		Material->GetUsedTextures(Textures, EMaterialQualityLevel::Num, false, EShaderPlatform::SP_NumPlatforms, true);
+		Material->GetUsedTextures(Textures, GetCurrentMaterialQualityLevelChecked());
 
 		FFormatNamedArguments Arguments;
 		Arguments.Add(TEXT("MaterialName"), FText::AsCultureInvariant(Material->GetName()));
@@ -410,7 +410,7 @@ TSharedRef<SWidget> FMaterialItemView::OnGetTexturesMenuForMaterial()
 		UMaterialInterface* Material = MaterialItem.Material.Get();
 
 		TArray< UTexture* > Textures;
-		Material->GetUsedTextures(Textures, EMaterialQualityLevel::Num, false, EShaderPlatform::SP_NumPlatforms, true);
+		Material->GetUsedTextures(Textures, GetCurrentMaterialQualityLevelChecked());
 
 		// Add a menu item for each texture.  Clicking on the texture will display it in the content browser
 		// UObject for delegate compatibility

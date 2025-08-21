@@ -541,7 +541,7 @@ void SPrimitiveDebuggerDetailView::CreateMaterialEntry(const UMaterialInterface*
 		MaterialPath = MI->GetMaterial()->GetPathName().LeftChop(MaterialName.Len() + 1);
 		
 		TArray<UTexture*> Textures;
-		MI->GetUsedTextures(Textures, EMaterialQualityLevel::Num, false, EShaderPlatform::SP_NumPlatforms, false);
+		MI->GetUsedTextures(Textures, GetCurrentMaterialQualityLevelChecked(), GetMaxShaderPlatformChecked());
 		const int32 TexCount = Textures.Num();
 		for (int t = 0; t < TexCount; t++)
 		{
@@ -1164,7 +1164,7 @@ void SDrawPrimitiveDebugger::UpdateVisibleRows()
 							break;
 						}
 						TArray<UTexture*> Textures;
-						Material->GetUsedTextures(Textures, EMaterialQualityLevel::Num, false, EShaderPlatform::SP_NumPlatforms, false);
+						Material->GetUsedTextures(Textures, GetCurrentMaterialQualityLevelChecked(), GetMaxShaderPlatformChecked());
 						const int32 TexCount = Textures.Num();
 						for (int t = 0; t < TexCount; t++)
 						{

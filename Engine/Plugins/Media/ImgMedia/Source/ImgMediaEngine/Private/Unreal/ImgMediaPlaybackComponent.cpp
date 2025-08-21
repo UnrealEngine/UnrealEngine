@@ -56,7 +56,7 @@ void UDEPRECATED_ImgMediaPlaybackComponent::RegisterWithMipMapInfo()
 				{
 					// Get textures from material.
 					TArray<UTexture*> Textures;
-					Material->GetUsedTextures(Textures, EMaterialQualityLevel::Num, true, EShaderPlatform::SP_NumPlatforms, true);
+					Material->GetUsedTextures(Textures);
 					for (UTexture* Texture : Textures)
 					{
 						// Is this a media texture?

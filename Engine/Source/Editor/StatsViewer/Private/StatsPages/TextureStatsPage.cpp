@@ -344,7 +344,7 @@ struct TextureStatsGenerator : public FFindReferencedAssets
 						{
 							TArray<UTexture*> UsedTextures;
 
-							CurrentMaterial->GetUsedTextures(UsedTextures, EMaterialQualityLevel::Num, false, GMaxRHIShaderPlatform, true);
+							CurrentMaterial->GetUsedTextures(UsedTextures, GetCurrentMaterialQualityLevelChecked());
 							for(int32 TextureIndex = 0; TextureIndex < UsedTextures.Num(); TextureIndex++)
 							{
 								UTexture* CurrentUsedTexture = UsedTextures[TextureIndex];

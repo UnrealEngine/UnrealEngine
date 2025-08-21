@@ -30,20 +30,23 @@ namespace
 	void WaitForTextures(const UMaterialInterface* Material)
 	{
 		TArray<UTexture*> MaterialTextures;
-		Material->GetUsedTextures(MaterialTextures, EMaterialQualityLevel::Num, true, GMaxRHIShaderPlatform, true);
-
-		FTextureCompilingManager::Get().FinishCompilation(MaterialTextures);
-
-		// Force load materials used by the current material
-		for (UTexture* Texture : MaterialTextures)
+		if (Material != nullptr)
 		{
-			if (Texture != NULL)
+			Material->GetUsedTextures(MaterialTextures);
+
+			FTextureCompilingManager::Get().FinishCompilation(MaterialTextures);
+
+			// Force load materials used by the current material
+			for (UTexture* Texture : MaterialTextures)
 			{
-				UTexture2D* Texture2D = Cast<UTexture2D>(Texture);
-				if (Texture2D)
+				if (Texture != NULL)
 				{
-					Texture2D->SetForceMipLevelsToBeResident(30.0f);
-					Texture2D->WaitForStreaming();
+					UTexture2D* Texture2D = Cast<UTexture2D>(Texture);
+					if (Texture2D)
+					{
+						Texture2D->SetForceMipLevelsToBeResident(30.0f);
+						Texture2D->WaitForStreaming();
+					}
 				}
 			}
 		}

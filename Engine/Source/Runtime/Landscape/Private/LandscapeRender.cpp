@@ -4381,7 +4381,7 @@ void ULandscapeComponent::GetStreamingRenderAssetInfo(FStreamingTextureLevelCont
 		if (MaterialInterface)
 		{
 			TArray<UTexture*> Textures;
-			MaterialInterface->GetUsedTextures(Textures, EMaterialQualityLevel::Num, false, GetFeatureLevelShaderPlatform_Checked(FeatureLevel), false);
+			MaterialInterface->GetUsedTextures(Textures, GetCurrentMaterialQualityLevelChecked(), GetFeatureLevelShaderPlatform_Checked(FeatureLevel));
 
 			const ULandscapeMaterialInstanceConstant* LandscapeMaterial = Cast<ULandscapeMaterialInstanceConstant>(MaterialInterface);
 

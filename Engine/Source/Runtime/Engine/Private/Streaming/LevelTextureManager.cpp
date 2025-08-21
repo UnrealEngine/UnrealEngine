@@ -13,6 +13,7 @@
 #include "Streaming/StaticTextureInstanceManager.h"
 #include "Streaming/StreamingManagerTexture.h"
 #include "Async/ParallelFor.h"
+#include "Materials/MaterialInterface.h"
 
 FLevelRenderAssetManager::FLevelRenderAssetManager(ULevel* InLevel, RenderAssetInstanceTask::FDoWorkTask& AsyncTask)
 	: Level(InLevel)
@@ -150,7 +151,7 @@ void FLevelRenderAssetManager::IncrementalBuild(FDynamicRenderAssetInstanceManag
 		BuildStep = EStaticBuildStep::ProcessActors;
 
 		// Update the level context with the texture guid map. This is required in case the incremental build runs more steps.
-		LevelContext.UpdateContext(EMaterialQualityLevel::Num, Level, &TextureGuidToLevelIndex);
+		LevelContext.UpdateContext(GetCurrentMaterialQualityLevelChecked(), Level, &TextureGuidToLevelIndex);
 		break;
 	}
 	case EStaticBuildStep::ProcessActors:
@@ -384,7 +385,7 @@ void FLevelRenderAssetManager::IncrementalUpdate(
 
 	if (NeedsIncrementalBuild(NumStepsLeftForIncrementalBuild))
 	{
-		FStreamingTextureLevelContext LevelContext(EMaterialQualityLevel::Num, Level, &TextureGuidToLevelIndex);
+		FStreamingTextureLevelContext LevelContext(GetCurrentMaterialQualityLevelChecked(), Level, &TextureGuidToLevelIndex);
 		do
 		{
 			IncrementalBuild(DynamicComponentManager, LevelContext, Level->bIsVisible, NumStepsLeftForIncrementalBuild);

@@ -231,7 +231,7 @@ TiledBlobPtr UTG_Expression_MaterialBase::CreateRenderMaterialJob(FTG_Evaluation
 
 	TArray<UTexture*> ReferencedTextures;
 	
-	InRenderMaterial->Instance()->GetUsedTextures(ReferencedTextures, EMaterialQualityLevel::Num, false, EShaderPlatform::SP_NumPlatforms, true);
+	InRenderMaterial->Instance()->GetUsedTextures(ReferencedTextures, GetCurrentMaterialQualityLevelChecked());
 
 	for (int32 i = 0; i < ReferencedTextures.Num(); ++i)
 	{

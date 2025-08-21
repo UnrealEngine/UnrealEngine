@@ -979,7 +979,7 @@ void UMaterialEditingLibrary::GetMaterialExpressionNodePosition(UMaterialExpress
 TArray<UTexture*> UMaterialEditingLibrary::GetUsedTextures(UMaterial* Material)
 {
 	TArray<UTexture*> OutTextures;
-	Material->GetUsedTextures(OutTextures, EMaterialQualityLevel::Num, false, GMaxRHIShaderPlatform, true);
+	Material->GetUsedTextures(OutTextures, GetCurrentMaterialQualityLevelChecked());
 	return OutTextures;
 }
 

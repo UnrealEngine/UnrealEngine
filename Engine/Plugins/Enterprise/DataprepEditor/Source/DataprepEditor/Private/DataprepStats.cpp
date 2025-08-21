@@ -207,7 +207,7 @@ private:
 	{
 		TArray<UTexture*> UsedTextures;
 
-		InMaterial->GetUsedTextures(UsedTextures, EMaterialQualityLevel::Num, false, GMaxRHIShaderPlatform, true);
+		InMaterial->GetUsedTextures(UsedTextures, GetCurrentMaterialQualityLevelChecked());
 		for (int32 TextureIndex = 0; TextureIndex < UsedTextures.Num(); TextureIndex++)
 		{
 			UTexture* CurrentUsedTexture = UsedTextures[TextureIndex];

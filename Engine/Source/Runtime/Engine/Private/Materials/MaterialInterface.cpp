@@ -94,6 +94,13 @@ bool IsCompatibleWithHairStrands(EShaderPlatform Platform, const FMaterialShader
 		IsOpaqueOrMaskedBlendMode(Parameters);
 }
 
+EMaterialQualityLevel::Type GetCurrentMaterialQualityLevelChecked()
+{
+	checkf(!IsRunningCookCommandlet(), TEXT("Calling GetCurrentMaterialQualityLevelChecked while inside a cook commandlet is not correct, as it will return the cookers MaterialQualityLevel and not the MaterialQualityLevel you are cooking for"));
+	check(GetCachedScalabilityCVars().bInitialized);
+	return GetCachedScalabilityCVars().MaterialQualityLevel;
+}
+
 static EMaterialGetParameterValueFlags MakeParameterValueFlags(bool bOveriddenOnly)
 {
 	EMaterialGetParameterValueFlags Result = EMaterialGetParameterValueFlags::CheckInstanceOverrides;
@@ -393,7 +400,7 @@ void UMaterialInterface::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTexture
 
 void UMaterialInterface::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures, TArray< TArray<int32> >& OutIndices, EMaterialQualityLevel::Type QualityLevel, EShaderPlatform InShaderPlatform) const
 {
-	GetUsedTextures(OutTextures, QualityLevel, false, InShaderPlatform, false);
+	GetUsedTextures(OutTextures, QualityLevel, InShaderPlatform);
 	OutIndices.AddDefaulted(OutTextures.Num());
 }
 
@@ -625,7 +632,7 @@ void UMaterialInterface::SetForceMipLevelsToBeResident( bool OverrideForceMiplev
 {
 	TArray<UTexture*> Textures;
 	
-	GetUsedTextures(Textures, EMaterialQualityLevel::Num, false, EShaderPlatform::SP_NumPlatforms, true);
+	GetUsedTextures(Textures, GetCurrentMaterialQualityLevelChecked());
 	
 #if WITH_EDITOR
 	FTextureCompilingManager::Get().FinishCompilation(Textures);
@@ -1381,7 +1388,7 @@ bool DoesMaterialUseTexture(const UMaterialInterface* Material,const UTexture* C
 	}
 
 	TArray<UTexture*> Textures;
-	Material->GetUsedTextures(Textures, EMaterialQualityLevel::Num, true, GMaxRHIShaderPlatform, true);
+	Material->GetUsedTextures(Textures);
 	for (int32 i = 0; i < Textures.Num(); i++)
 	{
 		if (Textures[i] == CheckTexture)
@@ -1977,7 +1984,7 @@ uint32 UMaterialInterface::GetFeatureLevelsToCompileForAllMaterials()
 bool UMaterialInterface::UseAnyStreamingTexture() const
 {
 	TArray<UTexture*> Textures;
-	GetUsedTextures(Textures, EMaterialQualityLevel::Num, true, EShaderPlatform::SP_NumPlatforms, true);
+	GetUsedTextures(Textures);
 
 	for (UTexture* Texture : Textures)
 	{
@@ -2152,7 +2159,7 @@ void UMaterialInterface::CacheTexturesSamplingInfo()
 		TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialInterface::CacheTexturesSamplingInfo);
 
 		TArray<UTexture*> Textures;
-		GetUsedTextures(Textures, GetCachedScalabilityCVars().MaterialQualityLevel, false, GMaxRHIShaderPlatform, false);
+		GetUsedTextures(Textures, GetCachedScalabilityCVars().MaterialQualityLevel, GetMaxShaderPlatformChecked());
 
 		FMaterialCachedTexturesSamplingInfo Cache;
 		for (UTexture* Texture : Textures)
@@ -2233,7 +2240,7 @@ void UMaterialInterfaceEditorOnlyData::Serialize(FArchive& Ar)
 void UMaterialInterface::SetMarkTextureAsEditorStreamingPool(bool bInMarkAsEditorStreamingPool)
 {
 	TArray<UTexture*> Textures;
-	GetUsedTextures(Textures, EMaterialQualityLevel::High, true, GMaxRHIShaderPlatform, true);
+	GetUsedTextures(Textures);
 
 	for (UTexture* Texture : Textures)
 	{
