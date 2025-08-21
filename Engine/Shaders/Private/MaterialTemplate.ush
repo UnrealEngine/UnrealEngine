@@ -3124,6 +3124,10 @@ MaterialFloat4 MobileSceneTextureLookup(inout FMaterialPixelParameters Parameter
 		return 1;
 	case PPI_CustomStencil:
 		return GBuffer.CustomStencil;
+	case PPI_StoredBaseColor:
+		return MaterialFloat4(GBuffer.StoredBaseColor, 0);
+	case PPI_StoredSpecular:
+		return MaterialFloat4(GBuffer.StoredSpecular.rrr, 0);
 	case PPI_WorldTangent:
 		return MaterialFloat4(GBuffer.WorldTangent, 0);
 #ifdef POST_PROCESS_PROPAGATE_ALPHA_INPUT
