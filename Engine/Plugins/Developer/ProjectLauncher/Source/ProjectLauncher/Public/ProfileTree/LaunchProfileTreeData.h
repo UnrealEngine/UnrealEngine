@@ -188,7 +188,6 @@ namespace ProjectLauncher
 		TMap<FString,FLaunchProfileTreeNodePtr> HeadingNodes;            // named top-level headings
 		ILaunchProfileTreeBuilder* TreeBuilder;                          // UI builder interface
 		TArray<TSharedPtr<FLaunchExtensionInstance>> ExtensionInstances; // extension instances attached
-		bool bHasAnyMenuExtensions = false;                              // whether any extensions add menus
 		bool bRequestTreeRefresh = false;                                // request to refresh tree UI
 	};
 

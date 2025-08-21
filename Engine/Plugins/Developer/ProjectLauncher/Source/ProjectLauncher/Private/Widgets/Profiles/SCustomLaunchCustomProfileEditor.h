@@ -32,7 +32,6 @@ public:
 	void SetProfile( const ILauncherProfilePtr& Profile );
 	ILauncherProfilePtr GetProfile() const { return CurrentProfile; }
 
-	bool HasAnyMenuExtensions() const;
 	TSharedRef<SWidget> MakeExtensionsMenu();
 
 	// IScrollableWidget interface

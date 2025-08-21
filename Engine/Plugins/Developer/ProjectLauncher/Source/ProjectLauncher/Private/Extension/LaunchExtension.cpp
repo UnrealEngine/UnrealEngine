@@ -634,11 +634,6 @@ namespace ProjectLauncher
 		PropertyChangedDelegate.Broadcast();
 	}
 
-	FText FLaunchExtensionInstance::GetCustomExtensionMenuSection() const
-	{
-		return Extension->GetDisplayName();
-	}
-
 	FLaunchProfileTreeNode& FLaunchExtensionInstance::AddDefaultHeading(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData) const
 	{
 		return AddDefaultHeading(ProfileTreeData, Extension->GetDisplayName());
@@ -647,6 +642,18 @@ namespace ProjectLauncher
 	FLaunchProfileTreeNode& FLaunchExtensionInstance::AddDefaultHeading(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData, FText OverrideDisplayName) const
 	{
 		return ProfileTreeData.AddHeading(Extension->GetInternalName(), OverrideDisplayName);
+	}
+
+	void FLaunchExtensionInstance::GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const
+	{
+		// put the extension in its own section by default
+		MenuEntry.Type = FExtensionsMenuEntry::Type_Section;
+		MenuEntry.SectionName = Extension->GetInternalName();
+		MenuEntry.SectionDisplayName = Extension->GetDisplayName();
+		
+		// fill in the default submenu details anyway - an extension can then just change MenuEntry.Type = Type_SubMenu to appear in a named submenu
+		MenuEntry.SubmenuName = Extension->GetInternalName();
+		MenuEntry.SubmenuDisplayName = Extension->GetDisplayName();
 	}
 
 
@@ -703,15 +710,18 @@ namespace ProjectLauncher
 		return GetProfile()->GetAutomatedTest(*GetTestInternalName());
 	}
 
-	FText FAutomatedTestLaunchExtensionInstance::GetDefaultExtensionMenuSection()
+	void FAutomatedTestLaunchExtensionInstance::GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const
 	{
-		return LOCTEXT("AutotestMenuSection", "Automated Tests");
+		// put all automated tests in shared submenu by default
+		MenuEntry.Type = FExtensionsMenuEntry::Type_SubMenu;
+		MenuEntry.SubmenuName = TEXT("AutomatedTestsSection");
+		MenuEntry.SubmenuDisplayName = LOCTEXT("AutotestMenuSection", "Automated Tests");
+
+		// put the submenu into the 'common' category
+		MenuEntry.SectionName = FString();
+
 	}
 
-	FText FAutomatedTestLaunchExtensionInstance::GetCustomExtensionMenuSection() const
-	{
-		return GetDefaultExtensionMenuSection();
-	}
 
 	void FAutomatedTestLaunchExtensionInstance::CustomizeAutomatedTestCommandLine( const ILauncherProfileAutomatedTestRef& InAutomatedTest, FString& InOutCommandLine )
 	{

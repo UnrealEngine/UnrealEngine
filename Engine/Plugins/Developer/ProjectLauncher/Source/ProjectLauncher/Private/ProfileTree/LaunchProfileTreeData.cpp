@@ -123,15 +123,9 @@ namespace ProjectLauncher
 		{
 			ExtensionInstances = FLaunchExtension::CreateExtensionInstancesForProfile(Profile.ToSharedRef(), InModel);
 
-			bHasAnyMenuExtensions = false;
 			for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : ExtensionInstances)
 			{
 				ExtensionInstance->GetPropertyChangedDelegate().AddRaw(TreeBuilder, &ILaunchProfileTreeBuilder::OnPropertyChanged );
-
-				if (ExtensionInstance->HasCustomExtensionMenu())
-				{
-					bHasAnyMenuExtensions = true;
-				}
 			}
 		}
 	}

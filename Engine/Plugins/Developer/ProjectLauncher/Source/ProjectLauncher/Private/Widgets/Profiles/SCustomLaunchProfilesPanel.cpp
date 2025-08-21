@@ -564,7 +564,7 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 EVisibility SCustomLaunchProfilesPanel::GetExtensionsBarVisibility() const
 {
-	if (IsProfileEditorVisible() && Model->AreExtensionsEnabled() && PropertyEditor->HasAnyMenuExtensions())
+	if (IsProfileEditorVisible() && Model->AreExtensionsEnabled())
 	{
 		return EVisibility::Visible;
 	}

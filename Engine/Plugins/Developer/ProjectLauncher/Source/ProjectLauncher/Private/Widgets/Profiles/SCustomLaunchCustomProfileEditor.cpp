@@ -524,49 +524,120 @@ void SCustomLaunchCustomProfileEditor::SetProfile( const ILauncherProfilePtr& Pr
 	TreeView->RequestTreeRefresh();
 }
 
-bool SCustomLaunchCustomProfileEditor::HasAnyMenuExtensions() const
-{
-	if (TreeBuilder && TreeBuilder->GetProfileTree()->bHasAnyMenuExtensions)
-	{
-		return true;
-	}
-
-	return false;
-}
-
 TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
 {
 	ProjectLauncher::FLaunchProfileTreeDataRef TreeData = TreeBuilder->GetProfileTree();
+
+	// ...build extension submenu structure...
+
+	struct FExtensionMenuSubMenu
+	{
+		FText DisplayName;
+		TArray<TSharedPtr<ProjectLauncher::FLaunchExtensionInstance>> ExtensionInstances;
+	};
+
+	struct FExtensionMenuSection
+	{
+		FText DisplayName;
+		TMap<FString,TSharedPtr<FExtensionMenuSubMenu>> SubMenus;
+		TArray<TSharedPtr<ProjectLauncher::FLaunchExtensionInstance>> ExtensionInstances;
+	};
+
+	TMap<FString,FExtensionMenuSection> Sections;
+
+	for (TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> ExtensionInstance : TreeData->ExtensionInstances)
+	{
+		ProjectLauncher::FLaunchExtensionInstance::FExtensionsMenuEntry ExtensionMenuEntry;
+		ExtensionInstance->GetExtensionsMenuEntry(ExtensionMenuEntry);
+		if (ExtensionMenuEntry.Type == ProjectLauncher::FLaunchExtensionInstance::FExtensionsMenuEntry::Type_None)
+		{
+			continue;
+		}
+
+		// get section
+		FExtensionMenuSection* Section = Sections.Find(ExtensionMenuEntry.SectionName);
+		if (Section == nullptr)
+		{
+			Section = &Sections.Add(ExtensionMenuEntry.SectionName);
+			Section->DisplayName = ExtensionMenuEntry.SectionName.IsEmpty() ? FText::GetEmpty() : ExtensionMenuEntry.SectionDisplayName;
+		}
+
+		if (ExtensionMenuEntry.Type == ProjectLauncher::FLaunchExtensionInstance::FExtensionsMenuEntry::Type_SubMenu)
+		{
+			// get submenu
+			TSharedPtr<FExtensionMenuSubMenu>* SubMenu = Section->SubMenus.Find(ExtensionMenuEntry.SubmenuName);
+			if (SubMenu == nullptr)
+			{
+				SubMenu = &Section->SubMenus.Add(ExtensionMenuEntry.SubmenuName, MakeShared<FExtensionMenuSubMenu>());
+				(*SubMenu)->DisplayName = ExtensionMenuEntry.SubmenuDisplayName;
+			}
+
+			(*SubMenu)->ExtensionInstances.Add(ExtensionInstance);
+		}
+		else if (ExtensionMenuEntry.Type == ProjectLauncher::FLaunchExtensionInstance::FExtensionsMenuEntry::Type_Section)
+		{
+			Section->ExtensionInstances.Add(ExtensionInstance);
+		}
+	}
+
+	// sort sections alphabetically : this should leave the 'empty' section at the top
+	Sections.ValueSort([](const FExtensionMenuSection& A, const FExtensionMenuSection& B)
+	{
+		return A.DisplayName.CompareToCaseIgnored(B.DisplayName) < 0; 
+	});
+
+
+
+	// ...construct the extensions menu...
 
 	const bool bShouldCloseWindowAfterMenuSelection = false;
 	const bool bCloseSelfOnly = false;
 	const bool bSearchable = false;
 	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr, nullptr, bCloseSelfOnly, &FCoreStyle::Get(), bSearchable );
-
-	for (TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> ExtensionInstance : TreeData->ExtensionInstances)
+	
+	for (const auto& SectionItr : Sections)
 	{
-		if (!ExtensionInstance->HasCustomExtensionMenu())
+		// start the section if necessary
+		if (!SectionItr.Key.IsEmpty())
 		{
-			continue;
+			MenuBuilder.BeginSection(NAME_None, SectionItr.Value.DisplayName);
 		}
 
-#if 1
-		// flat list of extensions - easier to see but risks getting cluttered later on
-		MenuBuilder.BeginSection(NAME_None, ExtensionInstance->GetCustomExtensionMenuSection());
-		ExtensionInstance->MakeCustomExtensionSubmenu(MenuBuilder);
-		MenuBuilder.EndSection();
-#else 
-		// extensions in submenus - more scalable, but harder to see everything at a glance
-		const bool bInOpenSubMenuOnClick = false;
-		MenuBuilder.AddSubMenu(
-			ExtensionInstance->GetCustomExtensionMenuSection()),
-			FText::GetEmpty(),
-			FNewMenuDelegate::CreateSP( ExtensionInstance.ToSharedRef(), &FLaunchExtensionInstance::MakeExtensionSubmenu),
-			bInOpenSubMenuOnClick,
-			FSlateIcon(),
-			bShouldCloseWindowAfterMenuSelection
-		);
-#endif
+		// add all extensions
+		for (TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> ExtensionInstance : SectionItr.Value.ExtensionInstances)
+		{
+			ExtensionInstance->MakeCustomExtensionSubmenu(MenuBuilder);
+		}
+
+		// add all submenus
+		for (const auto& SubMenuItr : SectionItr.Value.SubMenus)
+		{
+			auto MakeExtensionSubMenu = [](FMenuBuilder& MenuBuilder, TSharedPtr<FExtensionMenuSubMenu> SubMenu)
+			{
+				MenuBuilder.BeginSection(NAME_None, SubMenu->DisplayName);
+				for (TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> ExtensionInstance : SubMenu->ExtensionInstances)
+				{
+					ExtensionInstance->MakeCustomExtensionSubmenu(MenuBuilder);
+				}
+				MenuBuilder.EndSection();
+			};
+
+			const bool bInOpenSubMenuOnClick = false;
+			MenuBuilder.AddSubMenu(
+				SubMenuItr.Value->DisplayName,
+				FText::GetEmpty(),
+				FNewMenuDelegate::CreateLambda( MakeExtensionSubMenu, SubMenuItr.Value),
+				bInOpenSubMenuOnClick,
+				FSlateIcon(),
+				bShouldCloseWindowAfterMenuSelection
+			);
+		}
+
+		// end the section, if necessary
+		if (!SectionItr.Key.IsEmpty())
+		{
+			MenuBuilder.EndSection();
+		}
 	}
 
 	return MenuBuilder.MakeWidget();

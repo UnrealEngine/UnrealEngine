@@ -92,20 +92,33 @@ namespace ProjectLauncher
 		virtual void OnValidateProfile() {};
 
 		/**
-		 * Determine if this extension also provides items in the bespoke extensions menu
+		 * Describes how this extension is represented in the extensions menu
 		 */
-		virtual bool HasCustomExtensionMenu() const { return false; }
+		struct FExtensionsMenuEntry
+		{
+			// internal names
+			FString SectionName; // if this is empty, item will be placed in the common section & SectionDisplayName will be ignored
+			FString SubmenuName;
 
-		/**
-		 * Get the custom extension menu section. Default is the extension's friendly name
-		 */
-		UE_API virtual FText GetCustomExtensionMenuSection() const;
+			// friendly names
+			FText SectionDisplayName;
+			FText SubmenuDisplayName;
+
+			// type of menu entry
+			enum EType
+			{
+				Type_None,		// does not appear in the extensions menu
+				Type_Section,	// appears in the extensions menu in the SectionName section.
+				Type_SubMenu,	// appears in the extensions menu in a submenu of the SectionName section
+			};
+			EType Type;
+		};
+		UE_API virtual void GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const;
 
 		/**
 		 * Create the default heading for this extension
 		 */
 		UE_API FLaunchProfileTreeNode& AddDefaultHeading(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData) const;
-
 
 		/**
 		 * Create the default heading for this extension, with a bespoke display name
@@ -116,7 +129,7 @@ namespace ProjectLauncher
 		 * Populate the custom extension menu for this extension. This menu would typically contain
 		 * items that might enable bespoke tree customization options for example.
 		 */
-		virtual void MakeCustomExtensionSubmenu(FMenuBuilder& MenuBuilder) { checkNoEntry(); }
+		virtual void MakeCustomExtensionSubmenu(FMenuBuilder& MenuBuilder) {}
 
 		/** 
 		 * Get the extension that instantiated us
@@ -351,15 +364,9 @@ namespace ProjectLauncher
 		UE_API virtual void MakeCustomExtensionSubmenu( FMenuBuilder& MenuBuilder ) override;
 
 		/**
-		 * Get the custom extension menu section. Default is a common section for all automated tests
+		 * Describes how this extension is represented in the extensions menu - a common section for all automated tests
 		 */
-		UE_API FText GetCustomExtensionMenuSection() const override;
-
-		/**
-		 * Returns the common menu section name for all automated tests
-		 * Can be used to insert things into this menu that may not inherit from this class
-		 */
-		UE_API static FText GetDefaultExtensionMenuSection();
+		UE_API virtual void GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const override;
 		
 		/**
 		 * Determine if this automated test is currently active
