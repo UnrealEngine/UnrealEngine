@@ -18036,18 +18036,6 @@ private:
                         // of package role
                         RightCtx.bAllowExternalMacroCallInNonExternalRole = true;
                     }
-                    TOptional<TGuardValue<CScope*>> MaybeScopeGuard;
-                    if (uLang::AnyOf(_Context._DataMembers, EnclosingScopeIsNotControl))
-                    {
-                        if (VerseFN::UploadedAtFNVersion::EnforceConvergesInDefaultInitializers(_Context._Package->_UploadedAtFNVersion))
-                        {
-                            Ctx = Ctx.WithOuterIsDefaultInitializer();
-                        }
-                        if (VerseFN::UploadedAtFNVersion::ScopeDefinitionsToDefaultInitializers(_Context._Package->_UploadedAtFNVersion))
-                        {
-                            MaybeScopeGuard.Emplace(_Context._Scope, _Context._Scope->CreateNestedControlScope().Get());
-                        }
-                    }
                     // Analyze the value expression.
                     RightCtx = RightCtx.WithResultIsUsed(DesiredValueType);
 
@@ -18060,6 +18048,19 @@ private:
                     if (DataDefAst->_DataMember->IsLive())
                     {
                         RightCtx = RightCtx.With(EffectSets::Computes | EffectSets::Reads);
+                    }
+
+                    TOptional<TGuardValue<CScope*>> MaybeScopeGuard;
+                    if (uLang::AnyOf(_Context._DataMembers, EnclosingScopeIsNotControl))
+                    {
+                        if (VerseFN::UploadedAtFNVersion::EnforceConvergesInDefaultInitializers(_Context._Package->_UploadedAtFNVersion))
+                        {
+                            RightCtx = RightCtx.WithOuterIsDefaultInitializer();
+                        }
+                        if (VerseFN::UploadedAtFNVersion::ScopeDefinitionsToDefaultInitializers(_Context._Package->_UploadedAtFNVersion))
+                        {
+                            MaybeScopeGuard.Emplace(_Context._Scope, _Context._Scope->CreateNestedControlScope().Get());
+                        }
                     }
                     TGuardValue<const CExpressionBase*> BreakableGuard{_Context._Breakable, DataDefAst->_DataMember->IsLive()?
                         DataDefAst.Get() :
