@@ -150,6 +150,7 @@ private:
 	{
 		None,
 		Cell,
+		TransparentRef,
 		Object,
 		Char,
 		Char32,

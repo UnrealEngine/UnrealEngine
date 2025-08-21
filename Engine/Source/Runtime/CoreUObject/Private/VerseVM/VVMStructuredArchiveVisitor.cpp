@@ -12,6 +12,7 @@
 #include "VerseVM/VVMOverloaded.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMPlaceholder.h"
+#include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMValue.h"
 
@@ -93,6 +94,7 @@ const TArray<FName, TFixedAllocator<uint32(FStructuredArchiveVisitor::EEncodedTy
 	static TArray<FName, TFixedAllocator<uint32(EEncodedType::Count)>> Names{
 		FName("None"),
 		FName("Cell"),
+		FName("TransparentRef"),
 		FName("Object"),
 		FName("Char"),
 		FName("Char32"),
@@ -150,6 +152,12 @@ void FStructuredArchiveVisitor::WriteValueBody(FStructuredArchiveRecord Record, 
 		WriteElementType(Record, EEncodedType::Cell);
 		Record.EnterField(TEXT("Value")) << Cell;
 	}
+	else if (VCell* Ref = InValue.ExtractTransparentRef())
+	{
+		// Serailized as VCell, but with TransparentRef type.
+		WriteElementType(Record, EEncodedType::TransparentRef);
+		Record.EnterField(TEXT("Value")) << Ref;
+	}
 	else if (UObject* Object = InValue.ExtractUObject())
 	{
 		WriteElementType(Record, EEncodedType::Object);
@@ -197,6 +205,13 @@ VValue FStructuredArchiveVisitor::ReadValueBody(FStructuredArchiveRecord Record,
 			VCell* Cell = nullptr;
 			Record.EnterField(TEXT("Value")) << Cell;
 			return VValue(*Cell);
+		}
+
+		case EEncodedType::TransparentRef:
+		{
+			VCell* Cell = nullptr;
+			Record.EnterField(TEXT("Value")) << Cell;
+			return VValue::TransparentRef(Cell->StaticCast<VRef>());
 		}
 
 		case EEncodedType::Object:

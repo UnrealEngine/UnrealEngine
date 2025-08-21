@@ -7,8 +7,9 @@
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "UObject/GarbageCollection.h"
-#include "VVMMarkStack.h"
-#include "VVMRestValue.h"
+#include "VerseVM/VVMMarkStack.h"
+#include "VerseVM/VVMRef.h"
+#include "VerseVM/VVMRestValue.h"
 
 namespace Verse
 {
@@ -69,6 +70,10 @@ struct FMarkStackVisitor
 		if (VCell* Cell = Value.ExtractCell())
 		{
 			Visit(Cell, TEXT(""));
+		}
+		else if (VRef* Ref = Value.ExtractTransparentRef())
+		{
+			Visit(static_cast<VCell*>(Ref), TEXT(""));
 		}
 		else if (UObject* Object = Value.ExtractUObject())
 		{

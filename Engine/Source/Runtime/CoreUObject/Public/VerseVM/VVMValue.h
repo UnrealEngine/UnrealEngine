@@ -135,7 +135,7 @@ struct VValue
 		return *BitCast<VPlaceholder*>(EncodedBits & ~PlaceholderTag);
 	}
 
-	VRef* ExtractTransparentRef()
+	VRef* ExtractTransparentRef() const
 	{
 		if ((EncodedBits & NonCellTagMask) == TransparentRefTag)
 		{
@@ -177,10 +177,7 @@ struct VValue
 		{
 			return reinterpret_cast<VCell*>(&AsPlaceholder());
 		}
-		else
-		{
-			return nullptr;
-		}
+		return nullptr;
 	}
 
 	template <typename ObjectType>

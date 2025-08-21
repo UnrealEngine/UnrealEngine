@@ -83,6 +83,18 @@ void VValue::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext 
 	{
 		AsCell().AppendToString(Builder, Context, Format, RecursionDepth);
 	}
+	else if (VRef* Ref = ExtractTransparentRef())
+	{
+		if (Format != EValueStringFormat::Verse)
+		{
+			Builder.Append(UTF8TEXT("TransparentRef("));
+		}
+		Ref->AppendToStringImpl(Builder, Context, Format, RecursionDepth);
+		if (Format != EValueStringFormat::Verse)
+		{
+			Builder.Append(UTF8TEXT(")"));
+		}
+	}
 	else if (IsUObject())
 	{
 		::Verse::AppendToString(Builder, AsUObject(), Format, RecursionDepth);
@@ -95,7 +107,7 @@ void VValue::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext 
 		{
 			if (Pointee.IsPlaceholder())
 			{
-				Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"_\"") : UTF8TEXT("_"));
+				Builder.Append(UTF8TEXT("_"));
 			}
 			else
 			{
