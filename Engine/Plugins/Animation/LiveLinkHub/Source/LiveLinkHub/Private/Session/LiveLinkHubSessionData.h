@@ -58,6 +58,10 @@ public:
 	UPROPERTY(Instanced) // Instanced so that the contained types are serialized inline.
 	TMap<TSubclassOf<ULiveLinkHubSessionExtraData>, TObjectPtr<ULiveLinkHubSessionExtraData>> ExtraDatas;
 
+	/** ID of the process that created this session. Used by LiveLinkHub's CrashRecovery system to know which autosave files to consider. */
+	UPROPERTY()
+	uint32 ProcessId = 0;
+
 public:
 	ULiveLinkHubSessionExtraData* GetExtraData(TSubclassOf<ULiveLinkHubSessionExtraData> InExtraDataClass)
 	{

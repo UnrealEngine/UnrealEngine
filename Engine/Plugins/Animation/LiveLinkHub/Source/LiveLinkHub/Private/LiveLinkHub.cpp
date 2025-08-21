@@ -17,6 +17,7 @@
 #include "LiveLinkEditorSettings.h"
 #include "LiveLinkHubClient.h"
 #include "LiveLinkHubCommands.h"
+#include "LiveLinkHubCrashRecovery.h"
 #include "LiveLinkHubCreatorAppMode.h"
 #include "LiveLinkHubMessageBusSourceSettings.h"
 #include "LiveLinkHubModule.h"
@@ -210,6 +211,8 @@ void FLiveLinkHub::InitializePostEngineInit()
 	LiveLinkModule.OnSubjectOutboundNameModified().AddSP(this, &FLiveLinkHub::OnSubjectOutboundNameModified);
 
 	GIsRunning = true;
+
+	CrashRecoveryHandler = MakePimpl<FLiveLinkHubCrashRecovery>();
 
 	FString SessionPath;
 	if (FParse::Value(FCommandLine::Get(), TEXT("SessionPath="), SessionPath) && SessionPath.Len())

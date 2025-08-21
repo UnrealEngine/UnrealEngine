@@ -177,6 +177,8 @@ private:
 	TUniquePtr<FConsoleCommandExecutor> CommandExecutor;
 	/** Handles triggering an autosave. */
 	TSharedPtr<FLiveLinkHubAutosaveHandler> AutosaveHandler;
+	/** Crash recovery handler. */
+	TPimplPtr<class FLiveLinkHubCrashRecovery> CrashRecoveryHandler;
 	/** The last opened config path. */
 	FString LastConfigPath;
 	/** LiveLinkHub instance Id, used to disambiguate different instances. */
