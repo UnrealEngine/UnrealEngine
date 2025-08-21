@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -24,15 +24,15 @@ struct FPCGDataTypeIdentifier
 
 	FPCGDataTypeIdentifier() = default;
 
-	FPCGDataTypeIdentifier(FPCGDataTypeBaseId ID)
+	FPCGDataTypeIdentifier(FPCGDataTypeBaseId Id)
 	{
-		IDs.Emplace(ID);
+		Ids.Emplace(Id);
 	}
 	
 	PCG_API explicit FPCGDataTypeIdentifier(TSubclassOf<UPCGData> Class);
 
     /** Composition ctors. */
-    PCG_API explicit FPCGDataTypeIdentifier(TConstArrayView<FPCGDataTypeIdentifier> InIDs);
+    PCG_API explicit FPCGDataTypeIdentifier(TConstArrayView<FPCGDataTypeIdentifier> InIds);
     PCG_API explicit FPCGDataTypeIdentifier(TConstArrayView<TSubclassOf<UPCGData>> Classes);
 
 	// ------- Begin deprecation with EPCGDataType --------
@@ -84,6 +84,9 @@ struct FPCGDataTypeIdentifier
 	PCG_API FPCGDataTypeIdentifier& operator&=(const FPCGDataTypeIdentifier& Other);
 	PCG_API FPCGDataTypeIdentifier operator&(const FPCGDataTypeIdentifier& Other) const;
 
+	// Faster to determine if there is intersection instead of !!(A & B)
+	PCG_API bool Intersects(const FPCGDataTypeIdentifier& Other) const;
+
 	// Return the composition with other types, with reduction. (ie. if Data B and C are child of Data A, Composition of B and C gives A)
 	// CAREFUL: This can't be used before the Data Type Registry is done initializing (so can't be used before the Engine Post Init).
 	PCG_API FPCGDataTypeIdentifier Compose(const FPCGDataTypeIdentifier& Other);
@@ -93,25 +96,25 @@ struct FPCGDataTypeIdentifier
 	static FPCGDataTypeIdentifier Construct()
 	{
 		FPCGDataTypeIdentifier Result;
-		Result.IDs.Reserve(sizeof...(T));
-		(Result.IDs.AddUnique(FPCGDataTypeIdentifier(T::StaticClass()).GetID()), ...);
+		Result.Ids.Reserve(sizeof...(T));
+		(Result.Ids.AddUnique(FPCGDataTypeIdentifier(T::StaticClass()).GetId()), ...);
 		return Result;
 	}
 
-	/** Can't be called when the identifier is a composition. Need to use GetIDs in that case. */
-	FPCGDataTypeBaseId GetID() const { check(!IsComposition() && IsValid()); return IDs[0]; };
+	/** Can't be called when the identifier is a composition. Need to use GetIds in that case. */
+	PCG_API FPCGDataTypeBaseId GetId() const;
 	
-	PCG_API TConstArrayView<FPCGDataTypeBaseId> GetIDs() const;
+	PCG_API TConstArrayView<FPCGDataTypeBaseId> GetIds() const;
 
 	/** A type identifier can be a composition of multiple types. */
-	bool IsComposition() const {return IDs.Num() > 1; }
+	bool IsComposition() const {return Ids.Num() > 1; }
 	
-	bool IsValid() const { return !IDs.IsEmpty() && Algo::AllOf(IDs, [](const FPCGDataTypeBaseId& ID) { return ID.IsValid(); }); }
+	bool IsValid() const { return !Ids.IsEmpty() && Algo::AllOf(Ids, [](const FPCGDataTypeBaseId& Id) { return Id.IsValid(); }); }
 
 	/** Return true if the IDs are the same, but not necessary the subtype. */
 	PCG_API bool IsSameType(const FPCGDataTypeIdentifier& Other) const;
 
-	/** Equivalent to IsSameType if it is not a composition. Otherwise, return true if the OtherID is in the IDs. */
+	/** Equivalent to IsSameType if it is not a composition. Otherwise, return true if the OtherId is in the Ids. */
 	PCG_API bool SupportsType(const FPCGDataTypeIdentifier& Other) const;
 
 	/** Return true if this identifier supports different/more types than Other. Equivalent of !!(*this & ~Other) in bit flags form. */
@@ -123,9 +126,9 @@ struct FPCGDataTypeIdentifier
 	/** To support previously saved types, that used EPCGDataType, we need to define this function to de-serialize the new class using the old. And add a trait (see below). */
 	PCG_API bool SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 
-	friend uint32 GetTypeHash(const FPCGDataTypeIdentifier& ID)
+	friend uint32 GetTypeHash(const FPCGDataTypeIdentifier& Id)
 	{
-		return HashCombine(GetTypeHash(ID.IDs), ID.CustomSubtype);
+		return HashCombine(GetTypeHash(Id.Ids), Id.CustomSubtype);
 	}
 
 	PCG_API FString ToString() const;
@@ -133,7 +136,7 @@ struct FPCGDataTypeIdentifier
 	
 private:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "PCG", meta = (AllowPrivateAccess))
-	TArray<FPCGDataTypeBaseId> IDs;
+	TArray<FPCGDataTypeBaseId> Ids;
 
 public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "PCG")
@@ -162,7 +165,7 @@ public:
 	static FPCGDataTypeIdentifier GetIdentifierFromClass(TSubclassOf<UPCGData> Class) { return FPCGDataTypeIdentifier(Class); };
 
 	UFUNCTION(BlueprintCallable, Category = "PCG|PCGDataTypeIdentifier")
-	static PCG_API FPCGDataTypeIdentifier GetIdentifierFromDefaultType(EPCGExclusiveDataType DataType);
+	static PCG_API FPCGDataTypeIdentifier GetIdentifierFromLegacyType(EPCGExclusiveDataType LegacyDataType);
 
 	UFUNCTION(BlueprintCallable, Category = "PCG|PCGDataTypeIdentifier", meta = (ScriptMethod))
 	static bool IsValid(UPARAM(Ref) const FPCGDataTypeIdentifier& This) { return This.IsValid(); }

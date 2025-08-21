@@ -17,7 +17,7 @@ class UDynamicMeshComponent;
 class UMaterialInterface;
 
 USTRUCT()
-struct FPCGDataTypeInfoDynamicMesh: public FPCGDataTypeInfo
+struct FPCGDataTypeInfoDynamicMesh: public FPCGDataTypeInfoConcrete
 {
 	GENERATED_BODY()
 

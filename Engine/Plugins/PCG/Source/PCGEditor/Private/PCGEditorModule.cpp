@@ -38,11 +38,13 @@
 #include "DataVisualizations/PCGSplineDataVisualization.h"
 #include "DataVisualizations/PCGStaticMeshDataVisualization.h"
 #include "DataVisualizations/PCGVolumeDataVisualization.h"
+#include "Details/EnumSelectorDetails.h"
 #include "Details/PCGAttributePropertySelectorDetails.h"
 #include "Details/PCGBlueprintSettingsDetails.h"
 #include "Details/PCGComponentDetails.h"
 #include "Details/PCGComputeSourceDetails.h"
 #include "Details/PCGCustomHLSLSettingsDetails.h"
+#include "Details/PCGDataTypeIdentifierDetails.h"
 #include "Details/PCGEditableUserParameterDetails.h"
 #include "Details/PCGGraphDetails.h"
 #include "Details/PCGGraphInstanceDetails.h"
@@ -64,7 +66,6 @@
 #include "PropertyEditorModule.h"
 #include "ScopedTransaction.h"
 #include "ToolMenus.h"
-#include "Details/EnumSelectorDetails.h"
 #include "Editor/SceneOutliner/Public/ISceneOutliner.h"
 #include "EditorMode/PCGEdMode.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -304,6 +305,7 @@ void FPCGEditorModule::RegisterDetailsCustomizations()
 	PropertyEditor.RegisterCustomPropertyTypeLayout("PCGAttributePropertyOutputNoSourceSelector", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPCGAttributePropertySelectorDetails::MakeInstance));
 	PropertyEditor.RegisterCustomPropertyTypeLayout("PCGOverrideInstancedPropertyBag", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPCGOverrideInstancedPropertyBagDetails::MakeInstance));
 	PropertyEditor.RegisterCustomPropertyTypeLayout("EnumSelector", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FEnumSelectorDetails::MakeInstance));
+	PropertyEditor.RegisterCustomPropertyTypeLayout("PCGDataTypeIdentifier", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPCGDataTypeIdentifierDetails::MakeInstance));
 
 	PropertyEditor.NotifyCustomizationModuleChanged();
 }
@@ -312,17 +314,22 @@ void FPCGEditorModule::UnregisterDetailsCustomizations()
 {
 	if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 	{
-		PropertyModule->UnregisterCustomClassLayout("PCGBlueprintSettings");
-		PropertyModule->UnregisterCustomClassLayout("PCGComponent");
-		PropertyModule->UnregisterCustomClassLayout("PCGGraph");
-		PropertyModule->UnregisterCustomClassLayout("PCGGraphInstance");
+		PropertyModule->UnregisterCustomClassLayout("PCGComputeSource");
+		PropertyModule->UnregisterCustomClassLayout("PCGCustomHLSLSettings");
+		PropertyModule->UnregisterCustomClassLayout("PCGUserParameterGetSettings");
 		PropertyModule->UnregisterCustomClassLayout("PCGVolume");
+		PropertyModule->UnregisterCustomClassLayout("PCGGraphInstance");
+		PropertyModule->UnregisterCustomClassLayout("PCGGraph");
+		PropertyModule->UnregisterCustomClassLayout("PCGComponent");
+		PropertyModule->UnregisterCustomClassLayout("PCGBlueprintSettings");
 
-		PropertyModule->UnregisterCustomPropertyTypeLayout("PCGAttributePropertySelector");
-		PropertyModule->UnregisterCustomPropertyTypeLayout("PCGAttributePropertyInputSelector");
-		PropertyModule->UnregisterCustomPropertyTypeLayout("PCGAttributePropertyOutputSelector");
-		PropertyModule->UnregisterCustomPropertyTypeLayout("PCGAttributePropertyOutputNoSourceSelector");
+		PropertyModule->UnregisterCustomPropertyTypeLayout("PCGDataTypeIdentifier");
+		PropertyModule->UnregisterCustomPropertyTypeLayout("EnumSelector");
 		PropertyModule->UnregisterCustomPropertyTypeLayout("PCGOverrideInstancedPropertyBag");
+		PropertyModule->UnregisterCustomPropertyTypeLayout("PCGAttributePropertyOutputNoSourceSelector");
+		PropertyModule->UnregisterCustomPropertyTypeLayout("PCGAttributePropertyOutputSelector");
+		PropertyModule->UnregisterCustomPropertyTypeLayout("PCGAttributePropertyInputSelector");
+		PropertyModule->UnregisterCustomPropertyTypeLayout("PCGAttributePropertySelector");
 
 		PropertyModule->NotifyCustomizationModuleChanged();
 	}

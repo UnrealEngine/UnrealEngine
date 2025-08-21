@@ -140,7 +140,12 @@ enum class EPCGDataType : uint32
 
 	Settings = 1 << 28 UMETA(Hidden),
 	Other = 1 << 29,
-	Any = (1 << 30) - 1
+	Any = (1 << 30) - 1,
+
+	// Used as an indication that a function that returns a EPCGDataType that has gone through a default implementation.
+	// If a function returns something else than a DeprecationSentinel, it means the function is overridden, and we want to use the result,
+	// even if we have a loss of info. Show deprecation message and indicate how to upgrade the code.
+	DeprecationSentinel = (1u << 31) UMETA(Hidden)
 };
 ENUM_CLASS_FLAGS(EPCGDataType);
 
@@ -243,6 +248,7 @@ namespace PCGObjectMetadata
 	const FLazyName DiscardExtraSelection = TEXT("PCG_DiscardExtraSelection");
 	const FLazyName EnumMetadataDomain = TEXT("PCG_MetadataDomain");
 	const FLazyName PropertyReadOnly = TEXT("PCG_PropertyReadOnly");
+	const FLazyName DataTypeIdentifierSupportsComposition = TEXT("PCG_SupportsComposition");
 
 	// Metadata usable in UPROPERTY for customizing the behavior when displaying the property in a property panel or graph node
 	enum
@@ -277,6 +283,9 @@ namespace PCGObjectMetadata
 
 		/// [PropertyMetadata] For FPCGAttributePropertySelector, won't display the extra property items in the dropdown
 		PCG_DiscardExtraSelection,
+
+		/// [PropertyMetadata] For FPCGDataTypeIdentifier, will enable selecting types like BitFlag, to compose types.
+		PCG_SupportsComposition,
 	};
 
 	// Metadata usable in UENUM for customizing the entry in the attribute property selector

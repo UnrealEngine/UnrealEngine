@@ -49,7 +49,7 @@ FPCGDataTypeIdentifier::FPCGDataTypeIdentifier(EPCGDataType LegacyType)
 	FPCGDataTypeBaseId BaseId = FPCGDataTypeBaseId::MakeFromLegacyType(LegacyType);
 	if (BaseId.IsValid())
 	{
-		IDs.Emplace(BaseId);
+		Ids.Emplace(BaseId);
 		return;
 	}
 
@@ -61,7 +61,7 @@ FPCGDataTypeIdentifier::FPCGDataTypeIdentifier(EPCGDataType LegacyType)
 			BaseId = FPCGDataTypeBaseId::MakeFromLegacyType(Type);
 			if (BaseId.IsValid())
 			{
-				IDs.Add(BaseId);
+				Ids.Add(BaseId);
 				LegacyType &= ~Type;
 			}
 		}
@@ -81,9 +81,9 @@ FPCGDataTypeIdentifier::FPCGDataTypeIdentifier(TConstArrayView<FPCGDataTypeIdent
 {
 	for (const FPCGDataTypeIdentifier& ID : InIDs)
 	{
-		for (const FPCGDataTypeBaseId& BaseID : ID.GetIDs())
+		for (const FPCGDataTypeBaseId& BaseID : ID.GetIds())
 		{
-			IDs.AddUnique(BaseID);
+			Ids.AddUnique(BaseID);
 		}
 	}
 }
@@ -92,14 +92,14 @@ FPCGDataTypeIdentifier::FPCGDataTypeIdentifier(TConstArrayView<TSubclassOf<UPCGD
 {
 	for (TSubclassOf<UPCGData> Class : Classes)
 	{
-		IDs.AddUnique(Class->GetDefaultObject<UPCGData>()->GetDataTypeId());
+		Ids.AddUnique(Class->GetDefaultObject<UPCGData>()->GetDataTypeId());
 	}
 }
 
 FPCGDataTypeIdentifier::operator EPCGDataType() const
 {
 	EPCGDataType Result = EPCGDataType::None;
-	for (const FPCGDataTypeBaseId& ID : IDs)
+	for (const FPCGDataTypeBaseId& ID : Ids)
 	{
 		Result |= ID.AsLegacyType();
 	}
@@ -115,11 +115,11 @@ FPCGDataTypeIdentifier& FPCGDataTypeIdentifier::operator|=(EPCGDataType OtherLeg
 
 FPCGDataTypeIdentifier& FPCGDataTypeIdentifier::operator|=(const FPCGDataTypeIdentifier& Other)
 {
-	for (const FPCGDataTypeBaseId& ID : Other.GetIDs())
+	for (const FPCGDataTypeBaseId& ID : Other.GetIds())
 	{
 		if (ID.IsValid())
 		{
-			IDs.AddUnique(ID);
+			Ids.AddUnique(ID);
 		}
 	}
 	
@@ -148,14 +148,14 @@ FPCGDataTypeIdentifier& FPCGDataTypeIdentifier::operator&=(const FPCGDataTypeIde
 {
 	TArray<FPCGDataTypeBaseId> CommonTypes;
 	
-	for (const FPCGDataTypeBaseId& ThisID : IDs)
+	for (const FPCGDataTypeBaseId& ThisID : Ids)
 	{
 		if (!ensure(ThisID.IsValid()))
 		{
 			continue;
 		}
 		
-		for (const FPCGDataTypeBaseId& OtherID : Other.GetIDs())
+		for (const FPCGDataTypeBaseId& OtherID : Other.GetIds())
 		{
 			if (!ensure(OtherID.IsValid()))
 			{
@@ -173,7 +173,7 @@ FPCGDataTypeIdentifier& FPCGDataTypeIdentifier::operator&=(const FPCGDataTypeIde
 		}
 	}
 
-	IDs = MoveTemp(CommonTypes);
+	Ids = MoveTemp(CommonTypes);
 	
 	return *this;
 }
@@ -185,9 +185,43 @@ FPCGDataTypeIdentifier FPCGDataTypeIdentifier::operator&(EPCGDataType OtherLegac
 
 FPCGDataTypeIdentifier FPCGDataTypeIdentifier::operator&(const FPCGDataTypeIdentifier& Other) const
 {
-	FPCGDataTypeIdentifier Result = *this;
-	Result &= Other;
+	TArray<FPCGDataTypeBaseId> CommonTypes;
+	
+	for (const FPCGDataTypeBaseId& ThisID : Ids)
+	{
+		for (const FPCGDataTypeBaseId& OtherID : Other.GetIds())
+		{
+			if (ThisID.IsChildOf(OtherID))
+			{
+				CommonTypes.AddUnique(ThisID);
+			}
+			else if (OtherID.IsChildOf(ThisID))
+			{
+				CommonTypes.AddUnique(OtherID);
+			}
+		}
+	}
+
+	FPCGDataTypeIdentifier Result;
+	Result.Ids = MoveTemp(CommonTypes);
+
 	return Result;
+}
+
+bool FPCGDataTypeIdentifier::Intersects(const FPCGDataTypeIdentifier& Other) const
+{
+	for (const FPCGDataTypeBaseId& ThisID : Ids)
+	{
+		for (const FPCGDataTypeBaseId& OtherID : Other.GetIds())
+		{
+			if (ThisID.IsChildOf(OtherID) || OtherID.IsChildOf(ThisID))
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
 }
 
 FPCGDataTypeIdentifier FPCGDataTypeIdentifier::Compose(const FPCGDataTypeIdentifier& Other)
@@ -210,7 +244,7 @@ bool FPCGDataTypeIdentifier::SupportsType(EPCGDataType OtherLegacyType) const
 	const FPCGDataTypeIdentifier OtherID(OtherLegacyType);
 	if (OtherID.IsComposition())
 	{
-		return Algo::AllOf(OtherID.GetIDs(), [this](const FPCGDataTypeBaseId& ID) { return IDs.Contains(ID); });
+		return Algo::AllOf(OtherID.GetIds(), [this](const FPCGDataTypeBaseId& ID) { return Ids.Contains(ID); });
 	}
 	else
 	{
@@ -218,19 +252,31 @@ bool FPCGDataTypeIdentifier::SupportsType(EPCGDataType OtherLegacyType) const
 	}
 }
 
-TConstArrayView<FPCGDataTypeBaseId> FPCGDataTypeIdentifier::GetIDs() const
+FPCGDataTypeBaseId FPCGDataTypeIdentifier::GetId() const
 {
-	return IDs;
+	if (ensure(!IsComposition() && IsValid()))
+	{
+		return Ids[0];
+	}
+	else
+	{
+		return FPCGDataTypeBaseId{};
+	}
+}
+
+TConstArrayView<FPCGDataTypeBaseId> FPCGDataTypeIdentifier::GetIds() const
+{
+	return Ids;
 };
 
 bool FPCGDataTypeIdentifier::IsSameType(const FPCGDataTypeIdentifier& Other) const
 {
-	return (!IsValid() && !Other.IsValid()) || (IDs.Num() == Other.IDs.Num() && SupportsType(Other));
+	return (!IsValid() && !Other.IsValid()) || (Ids.Num() == Other.Ids.Num() && SupportsType(Other));
 }
 
 bool FPCGDataTypeIdentifier::SupportsType(const FPCGDataTypeIdentifier& Other) const
 {
-	return IsValid() && Algo::AllOf(Other.GetIDs(), [this](const FPCGDataTypeBaseId& ID) { return IDs.Contains(ID); });
+	return IsValid() && Algo::AllOf(Other.GetIds(), [this](const FPCGDataTypeBaseId& ID) { return Ids.Contains(ID); });
 }
 
 bool FPCGDataTypeIdentifier::IsWider(const FPCGDataTypeIdentifier& Other) const
@@ -241,7 +287,7 @@ bool FPCGDataTypeIdentifier::IsWider(const FPCGDataTypeIdentifier& Other) const
 	}
 	
 	const FPCGDataTypeIdentifier Intersection = *this & Other;
-	return Intersection != *this;
+	return !Intersection.IsSameType(*this);
 }
 
 bool FPCGDataTypeIdentifier::IsIdentical(const FPCGDataTypeIdentifier& Other) const
@@ -266,7 +312,7 @@ bool FPCGDataTypeIdentifier::SerializeFromMismatchedTag(const struct FPropertyTa
         	if (EnumValue != INDEX_NONE)
         	{
         		FPCGDataTypeIdentifier Temp = FPCGDataTypeIdentifier(static_cast<EPCGDataType>(EnumValue));
-        		IDs = Temp.GetIDs();
+        		Ids = Temp.GetIds();
         	}
         }
 
@@ -280,7 +326,7 @@ bool FPCGDataTypeIdentifier::SerializeFromMismatchedTag(const struct FPropertyTa
 
 FString FPCGDataTypeIdentifier::ToString() const
 {
-	return IsValid() ? FString::JoinBy(IDs, TEXT(" | "), [](const FPCGDataTypeBaseId& ID) { return ID.ToString(); }) : TEXT("None");
+	return IsValid() ? FString::JoinBy(Ids, TEXT(" | "), [](const FPCGDataTypeBaseId& ID) { return ID.ToString(); }) : TEXT("None");
 }
 
 FText FPCGDataTypeIdentifier::ToDisplayText() const
@@ -288,7 +334,7 @@ FText FPCGDataTypeIdentifier::ToDisplayText() const
 	return FText::FromString(ToString());
 }
 
-FPCGDataTypeIdentifier UPCGDataTypeIdentifierHelpers::GetIdentifierFromDefaultType(EPCGExclusiveDataType DataType)
+FPCGDataTypeIdentifier UPCGDataTypeIdentifierHelpers::GetIdentifierFromLegacyType(EPCGExclusiveDataType LegacyDataType)
 {
 	const UEnum* DataTypeEnum = StaticEnum<EPCGDataType>();
 	const UEnum* ExclusiveDataTypeEnum = StaticEnum<EPCGExclusiveDataType>();
@@ -297,7 +343,7 @@ FPCGDataTypeIdentifier UPCGDataTypeIdentifierHelpers::GetIdentifierFromDefaultTy
 
 	if (DataTypeEnum && ExclusiveDataTypeEnum)
 	{
-		FName ExclusiveDataTypeName = ExclusiveDataTypeEnum->GetNameByValue(static_cast<__underlying_type(EPCGExclusiveDataType)>(DataType));
+		FName ExclusiveDataTypeName = ExclusiveDataTypeEnum->GetNameByValue(static_cast<__underlying_type(EPCGExclusiveDataType)>(LegacyDataType));
 		if (ensure(ExclusiveDataTypeName != NAME_None))
 		{
 			const int64 MatchingType = DataTypeEnum->GetValueByName(ExclusiveDataTypeName);

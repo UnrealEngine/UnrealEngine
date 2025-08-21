@@ -36,7 +36,7 @@ bool FPCGDataTypeBaseId::IsValid() const
 
 bool FPCGDataTypeBaseId::IsChildOf(const FPCGDataTypeBaseId& Other) const
 {
-	return IsValid() && Other.IsValid() && Struct->IsChildOf(Other.Struct);
+	return Struct && Struct->IsChildOf(Other.Struct);
 }
 
 FString FPCGDataTypeBaseId::ToString() const
@@ -90,6 +90,18 @@ TSubclassOf<UPCGSettings> FPCGDataTypeInfo::GetDefaultConversionSettings(const F
 	return nullptr;
 }
 
+#if WITH_EDITOR
+FText FPCGDataTypeInfo::GetTooltip() const
+{
+	return FText{};
+}
+
+bool FPCGDataTypeInfo::Hidden() const
+{
+	return false;
+}
+#endif //WITH_EDITOR
+
 FPCGDataTypeBaseId FPCGDataTypeBaseId::MakeFromLegacyType(EPCGDataType DataType)
 {
 	switch (DataType)
@@ -136,9 +148,8 @@ FPCGDataTypeBaseId FPCGDataTypeBaseId::MakeFromLegacyType(EPCGDataType DataType)
 		return Construct<FPCGDataTypeInfoProxyForGPU>();
 	case EPCGDataType::Param:
 		return Construct<FPCGDataTypeInfoParam>();
-	// @todo_pcg To be uncommented when we do the switch. 
-	// case EPCGDataType::Settings:
-	// 	return Construct<FPCGDataTypeInfoSettings>();
+	//case EPCGDataType::Settings:
+	//	return Construct<FPCGDataTypeInfoSettings>();
 	case EPCGDataType::Other:
 		return Construct<FPCGDataTypeInfoOther>();
 	case EPCGDataType::None: // fall-through
@@ -176,8 +187,7 @@ EPCGDataType FPCGDataTypeBaseId::AsLegacyType() const
 	PCG_DATA_TYPE_TEST(FPCGDataTypeInfoSpatial)
 	PCG_DATA_TYPE_TEST(FPCGDataTypeInfoProxyForGPU)
 	PCG_DATA_TYPE_TEST(FPCGDataTypeInfoParam)
-	// @todo_pcg To be uncommented when we do the switch.
-	// PCG_DATA_TYPE_TEST(FPCGDataTypeInfoSettings)
+	//PCG_DATA_TYPE_TEST(FPCGDataTypeInfoSettings)
 	PCG_DATA_TYPE_TEST(FPCGDataTypeInfoOther)
 		
 #undef PCG_DATA_TYPE_TEST

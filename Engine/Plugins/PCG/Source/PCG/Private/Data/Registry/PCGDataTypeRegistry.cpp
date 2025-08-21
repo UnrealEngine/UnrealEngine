@@ -48,24 +48,17 @@ struct FTree
 	 * returns false if identifiers are invalid.
 	 */
 	bool QueryHierarchy(const FPCGDataTypeIdentifier& TypeA, const FPCGDataTypeIdentifier& TypeB, FPCGDataTypeIdentifier& OutCommonAncestor) const;
-
-	enum class ESearchCommand
-	{
-		ExpandAndContinue,
-		Continue,
-		Stop
-	};
 	
-	template <typename Func> requires std::is_invocable_r_v<FTree::ESearchCommand, Func, FNode*, int32>
+	template <typename Func> requires std::is_invocable_r_v<FPCGDataTypeRegistry::ESearchCommand, Func, FNode*, int32>
 	void BreadthSearch(Func InFunc) const;
 
-	template <typename Func> requires std::is_invocable_r_v<FTree::ESearchCommand, Func, FNode*, int32>
+	template <typename Func> requires std::is_invocable_r_v<FPCGDataTypeRegistry::ESearchCommand, Func, FNode*, int32>
 	void DepthSearch(Func InFunc) const;
 
 	FNode Root;
 };
 	
-template <typename Func> requires std::is_invocable_r_v<FTree::ESearchCommand, Func, FNode*, int32>
+template <typename Func> requires std::is_invocable_r_v<FPCGDataTypeRegistry::ESearchCommand, Func, FNode*, int32>
 void FTree::BreadthSearch(Func InFunc) const
 {
 	// Const-cast to not have 2 versions, const and non-const, since those are private.
@@ -78,14 +71,14 @@ void FTree::BreadthSearch(Func InFunc) const
 		FNode* Curr = List[i].Get<0>();
 		const int32 Depth = List[i++].Get<1>();
 
-		const ESearchCommand Command = InFunc(Curr, Depth);
+		const FPCGDataTypeRegistry::ESearchCommand Command = InFunc(Curr, Depth);
 	
-		if (Command == ESearchCommand::Stop)
+		if (Command == FPCGDataTypeRegistry::ESearchCommand::Stop)
 		{
 			return;
 		}
 
-		if (Command == ESearchCommand::ExpandAndContinue)
+		if (Command == FPCGDataTypeRegistry::ESearchCommand::ExpandAndContinue)
 		{
 			for (FNode* Child : Curr->Children)
 			{
@@ -95,7 +88,7 @@ void FTree::BreadthSearch(Func InFunc) const
 	}
 }
 
-template <typename Func> requires std::is_invocable_r_v<FTree::ESearchCommand, Func, FNode*, int32>
+template <typename Func> requires std::is_invocable_r_v<FPCGDataTypeRegistry::ESearchCommand, Func, FNode*, int32>
 void FTree::DepthSearch(Func InFunc) const
 {
 	// Const-cast to not have 2 versions, const and non-const, since those are private.
@@ -108,14 +101,14 @@ void FTree::DepthSearch(Func InFunc) const
 		FNode* Curr = It.Get<0>();
 		const int32 Depth = It.Get<1>();
 	
-		const ESearchCommand Command = InFunc(Curr, Depth);
+		const FPCGDataTypeRegistry::ESearchCommand Command = InFunc(Curr, Depth);
 	
-		if (Command == ESearchCommand::Stop)
+		if (Command == FPCGDataTypeRegistry::ESearchCommand::Stop)
 		{
 			return;
 		}
 
-		if (Command == ESearchCommand::ExpandAndContinue)
+		if (Command == FPCGDataTypeRegistry::ESearchCommand::ExpandAndContinue)
 		{
 			for (FNode* Child : Curr->Children)
 			{
@@ -153,7 +146,7 @@ void FTree::AddEntry(const FPCGDataTypeBaseId& BaseID)
 
 	const UScriptStruct* EntryStruct = BaseID.GetStruct();
 
-	BreadthSearch([&Parent, EntryStruct](FNode* Curr, int32 Depth) -> ESearchCommand
+	BreadthSearch([&Parent, EntryStruct](FNode* Curr, int32 Depth) -> FPCGDataTypeRegistry::ESearchCommand
 	{
 		if (EntryStruct->IsChildOf(Curr->BaseID.GetStruct()))
 		{
@@ -161,7 +154,7 @@ void FTree::AddEntry(const FPCGDataTypeBaseId& BaseID)
 		}
 
 		// Don't stop until the end.
-		return ESearchCommand::ExpandAndContinue;
+		return FPCGDataTypeRegistry::ESearchCommand::ExpandAndContinue;
 	});
 
 	// If the parent have children, we need to check for all of them if they are a child of the new entry
@@ -186,7 +179,7 @@ void FTree::AddEntry(const FPCGDataTypeBaseId& BaseID)
 
 void FTree::RemoveEntry(const FPCGDataTypeBaseId& BaseID)
 {
-	DepthSearch([&BaseID](FNode* Curr, int32 Depth) -> ESearchCommand
+	DepthSearch([&BaseID](FNode* Curr, int32 Depth) -> FPCGDataTypeRegistry::ESearchCommand
 	{
 		if (Curr->BaseID == BaseID)
 		{
@@ -196,15 +189,18 @@ void FTree::RemoveEntry(const FPCGDataTypeBaseId& BaseID)
 			}
 
 			Curr->Parent->Children.Remove(Curr);
+			// Transfer ownership
 			Curr->Parent->Children.Append(Curr->Children);
+			// Make sure to empty to avoid the delete to destroy the children.
+			Curr->Children.Empty();
 
 			delete Curr;
 		
-			return ESearchCommand::Stop;
+			return FPCGDataTypeRegistry::ESearchCommand::Stop;
 		}
 		else
 		{
-			return ESearchCommand::ExpandAndContinue;
+			return FPCGDataTypeRegistry::ESearchCommand::ExpandAndContinue;
 		}
 	});
 }
@@ -242,7 +238,7 @@ bool FTree::QueryHierarchy(const FPCGDataTypeIdentifier& TypeA, const FPCGDataTy
 	// Breadth search to find which comes first in the hierarchy
 	const FNode* FirstFound = nullptr;
 	const FNode* SecondFound = nullptr;
-	BreadthSearch([&FirstFound, &SecondFound, &TypeA, &TypeB](const FNode* Curr, int32 Depth) -> ESearchCommand
+	BreadthSearch([&FirstFound, &SecondFound, &TypeA, &TypeB](const FNode* Curr, int32 Depth) -> FPCGDataTypeRegistry::ESearchCommand
 	{
 		bool bFound = false;
 		const FPCGDataTypeIdentifier CurrID{Curr->BaseID};
@@ -252,7 +248,7 @@ bool FTree::QueryHierarchy(const FPCGDataTypeIdentifier& TypeA, const FPCGDataTy
 			if (!FirstFound)
 			{
 				FirstFound = Curr;
-				return ESearchCommand::ExpandAndContinue;
+				return FPCGDataTypeRegistry::ESearchCommand::ExpandAndContinue;
 			}
 
 			bFound = true;
@@ -263,7 +259,7 @@ bool FTree::QueryHierarchy(const FPCGDataTypeIdentifier& TypeA, const FPCGDataTy
 			if (!FirstFound)
 			{
 				FirstFound = Curr;
-				return ESearchCommand::ExpandAndContinue;
+				return FPCGDataTypeRegistry::ESearchCommand::ExpandAndContinue;
 			}
 
 			bFound = true;
@@ -271,12 +267,12 @@ bool FTree::QueryHierarchy(const FPCGDataTypeIdentifier& TypeA, const FPCGDataTy
 
 		if (!bFound)
 		{
-			return ESearchCommand::ExpandAndContinue;
+			return FPCGDataTypeRegistry::ESearchCommand::ExpandAndContinue;
 		}
 		else
 		{
 			SecondFound = Curr;
-			return ESearchCommand::Stop;
+			return FPCGDataTypeRegistry::ESearchCommand::Stop;
 		}
 	});
 
@@ -323,7 +319,7 @@ bool FTree::QueryHierarchy(const FPCGDataTypeIdentifier& TypeA, const FPCGDataTy
 
 FPCGDataTypeRegistry::FPCGDataTypeRegistry()
 {
-	HierarchyTree = new PCGDataTypeHierarchy::FTree();
+	HierarchyTree = MakeUnique<PCGDataTypeHierarchy::FTree>();
 	
 	// Pre-register the base type
 	Mapping.Emplace(FPCGDataTypeInfo::StaticStruct(), FPCGDataTypeInfo::StaticStruct());
@@ -342,10 +338,7 @@ void FPCGDataTypeRegistry::RegisterEntry(const FPCGDataTypeBaseId& BaseID)
 	HierarchyTree->AddEntry(BaseID);
 }
 
-FPCGDataTypeRegistry::~FPCGDataTypeRegistry()
-{
-	delete HierarchyTree;
-}
+FPCGDataTypeRegistry::~FPCGDataTypeRegistry() = default;
 
 EPCGDataTypeCompatibilityResult FPCGDataTypeRegistry::IsCompatible(const FPCGDataTypeIdentifier& InType, const FPCGDataTypeIdentifier& OutType) const
 {
@@ -374,8 +367,8 @@ EPCGDataTypeCompatibilityResult FPCGDataTypeRegistry::IsCompatible(const FPCGDat
 	{
 		if (!InType.IsComposition() && !OutType.IsComposition())
 		{
-			const TInstancedStruct<FPCGDataTypeInfo>* InDefIt = Mapping.Find(InType.GetID());
-			const TInstancedStruct<FPCGDataTypeInfo>* OutDefIt = Mapping.Find(OutType.GetID());
+			const TInstancedStruct<FPCGDataTypeInfo>* InDefIt = Mapping.Find(InType.GetId());
+			const TInstancedStruct<FPCGDataTypeInfo>* OutDefIt = Mapping.Find(OutType.GetId());
 
 			if (!InDefIt || !OutDefIt)
 			{
@@ -398,8 +391,8 @@ EPCGDataTypeCompatibilityResult FPCGDataTypeRegistry::IsCompatible(const FPCGDat
 	}
 
 	// Finally we check if we have a conversion
-	const TInstancedStruct<FPCGDataTypeInfo>* InDefIt = Mapping.Find(InType.GetID());
-	const TInstancedStruct<FPCGDataTypeInfo>* OutDefIt = Mapping.Find(OutType.GetID());
+	const TInstancedStruct<FPCGDataTypeInfo>* InDefIt = Mapping.Find(InType.GetId());
+	const TInstancedStruct<FPCGDataTypeInfo>* OutDefIt = Mapping.Find(OutType.GetId());
 
 	if (!InDefIt || !OutDefIt)
 	{
@@ -436,7 +429,7 @@ FPCGDataTypeIdentifier FPCGDataTypeRegistry::GetIdentifiersUnion(TConstArrayView
 
 	for (const FPCGDataTypeIdentifier& Identifier : Identifiers)
 	{
-		for (const FPCGDataTypeBaseId& ID : Identifier.GetIDs())
+		for (const FPCGDataTypeBaseId& ID : Identifier.GetIds())
 		{
 			// If we have the "Any" type in our composition, it is the parent of all the types, so the composition is "Any"
 			if (ID == AnyType)
@@ -510,7 +503,7 @@ FPCGDataTypeIdentifier FPCGDataTypeRegistry::GetIdentifiersComposition(TConstArr
 
 	for (const FPCGDataTypeIdentifier& Identifier : Identifiers)
 	{
-		for (const FPCGDataTypeBaseId& ID : Identifier.GetIDs())
+		for (const FPCGDataTypeBaseId& ID : Identifier.GetIds())
 		{
 			// If we have the "Any" type in our composition, it is the parent of all the types, so the composition is "Any"
 			if (ID == AnyType)
@@ -538,11 +531,11 @@ FPCGDataTypeIdentifier FPCGDataTypeRegistry::GetIdentifiersComposition(TConstArr
 		{
 			Nodes.Emplace(Node, Depth);
 			// We found one, no need to check the children, as they won't contribute to the composition.
-			return PCGDataTypeHierarchy::FTree::ESearchCommand::Continue;
+			return ESearchCommand::Continue;
 		}
 
 		// Continue until we find them all.
-		return PCGDataTypeHierarchy::FTree::ESearchCommand::ExpandAndContinue;
+		return ESearchCommand::ExpandAndContinue;
 	});
 
 	// Sort by depth, starting at the deepest.
@@ -589,13 +582,109 @@ FPCGDataTypeIdentifier FPCGDataTypeRegistry::GetIdentifiersComposition(TConstArr
 
 	// Returns the aggregation of the types after the reduce
 	FPCGDataTypeIdentifier Result{};
-	Result.IDs.Reserve(Nodes.Num());
+	Result.Ids.Reserve(Nodes.Num());
 	for (const auto& Node : Nodes)
 	{
-		Result.IDs.Emplace(Node.Get<0>()->BaseID);
+		Result.Ids.Emplace(Node.Get<0>()->BaseID);
 	}
 
 	return Result;
+}
+
+/**
+ * Goal: From a source and list of difference, return the source type without any type that are in the difference.
+ * Algorithm overview:
+ * - Get all the leaves for the source type
+ * - Remove any leaf that is a child of a type in the difference
+ * - Re-compose everything.
+ */
+FPCGDataTypeIdentifier FPCGDataTypeRegistry::GetIdentifiersDifference(const FGetIdentifiersDifferenceParams& Params) const
+{
+	if (Params.DifferenceIdentifiers.IsEmpty() || !Params.SourceIdentifier || !Params.SourceIdentifier->IsValid())
+	{
+		return Params.SourceIdentifier ? *Params.SourceIdentifier : FPCGDataTypeIdentifier{};
+	}
+
+	const FPCGDataTypeIdentifier& SourceIdentifier = *Params.SourceIdentifier; 
+	
+	// Extract all leaves
+	TArray<FPCGDataTypeBaseId, TInlineAllocator<32>> SourceLeaves;
+	int32 CurrentFoundDepth = -1;
+	int32 Found = 0;
+
+	HierarchyTree->DepthSearch([&CurrentFoundDepth, &SourceIdentifier, &Params, &Found, &SourceLeaves](PCGDataTypeHierarchy::FNode* Curr, int32 Depth) -> ESearchCommand
+	{
+		if (CurrentFoundDepth == Depth)
+		{
+			CurrentFoundDepth = -1;
+		}
+			
+		if (CurrentFoundDepth == -1 && SourceIdentifier.GetIds().Contains(Curr->BaseID))
+		{
+			CurrentFoundDepth = Depth;
+			Found++;
+		}
+			
+		if (CurrentFoundDepth != -1 && CurrentFoundDepth <= Depth && Curr->Children.IsEmpty())
+		{
+			const bool bShouldInclude = (Params.Filter == FGetIdentifiersDifferenceParams::IncludeFilteredTypes) == (Params.FilteredTypes.Contains(Curr->BaseID));
+
+			if (bShouldInclude)
+			{
+				SourceLeaves.Add(Curr->BaseID);
+			}
+		}
+
+		return CurrentFoundDepth == -1 && Found == SourceIdentifier.GetIds().Num() ? ESearchCommand::Stop : ESearchCommand::ExpandAndContinue;
+	});
+
+	bool bHasRemoved = false;
+	for (const FPCGDataTypeIdentifier& Difference : Params.DifferenceIdentifiers)
+	{
+		for (const FPCGDataTypeBaseId& DifferenceId : Difference.GetIds())
+		{
+			while (!SourceLeaves.IsEmpty())
+			{
+				int32 Index = SourceLeaves.IndexOfByPredicate([&DifferenceId](const FPCGDataTypeBaseId& SourceId) { return SourceId.IsChildOf(DifferenceId);});
+				if (Index == INDEX_NONE)
+				{
+					break;
+				}
+
+				bHasRemoved = true;
+				SourceLeaves.RemoveAtSwap(Index);
+			}
+
+			if (SourceLeaves.IsEmpty())
+			{
+				break;
+			}
+		}
+
+		if (SourceLeaves.IsEmpty())
+		{
+			break;
+		}
+	}
+
+	if (!bHasRemoved)
+	{
+		return SourceIdentifier;
+	}
+
+	TArray<FPCGDataTypeIdentifier, TInlineAllocator<32>> FinalIdentifiers;
+	FinalIdentifiers.Reserve(SourceLeaves.Num());
+	Algo::Transform(SourceLeaves, FinalIdentifiers, [](const FPCGDataTypeBaseId& Id) { return Id; });
+	return GetIdentifiersComposition(FinalIdentifiers);
+}
+
+void FPCGDataTypeRegistry::HierarchyDepthSearch(TFunctionRef<ESearchCommand(const FPCGDataTypeBaseId& Id, int32 Depth)> Callback) const
+{
+	HierarchyTree->DepthSearch([&Callback](const PCGDataTypeHierarchy::FNode* Node, int32 Depth)
+	{
+		check(Node);
+		return Callback(Node->BaseID, Depth);
+	});
 }
 
 void FPCGDataTypeRegistry::RegisterKnownTypes()
@@ -611,7 +700,6 @@ void FPCGDataTypeRegistry::RegisterKnownTypes()
 		}
 	}
 }
-
 
 // Tests for hierarchy
 #if WITH_EDITOR

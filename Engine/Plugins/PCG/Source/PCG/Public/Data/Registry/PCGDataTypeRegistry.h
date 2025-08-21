@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGCommon.h"
+#include "Containers/AdderRef.h"
 
 #include "Data/Registry/PCGDataTypeIdentifier.h"
 #include "StructUtils/InstancedStruct.h"
@@ -70,6 +71,34 @@ public:
 
 	/** Returns the data type for the composition of all the identifiers passed as input. It will be simplified if possible (like composition of spline and landscape spline gives a polyline). */
 	PCG_API FPCGDataTypeIdentifier GetIdentifiersComposition(TConstArrayView<FPCGDataTypeIdentifier> Identifiers) const;
+
+	struct FGetIdentifiersDifferenceParams
+	{
+		const FPCGDataTypeIdentifier* SourceIdentifier = nullptr;
+		TConstArrayView<FPCGDataTypeIdentifier> DifferenceIdentifiers;
+
+		enum EFilter
+		{
+			IncludeFilteredTypes,
+			ExcludeFilteredTypes
+		};
+
+		EFilter Filter = ExcludeFilteredTypes;
+		TConstArrayView<FPCGDataTypeBaseId> FilteredTypes;
+	};
+
+	/** Returns the data type for the difference between the Source and all the differences. Example: Difference(Spatial, Composite) gives Concrete. If there is no intersection between both, it returns SourceIdentifier. */
+	PCG_API FPCGDataTypeIdentifier GetIdentifiersDifference(const FGetIdentifiersDifferenceParams& Params) const;
+
+	enum class ESearchCommand
+	{
+		ExpandAndContinue,
+		Continue,
+		Stop
+	};
+	
+	/** Do a depth search in the hierarchy tree. Functor should return ESearchCommand to continue/stop. ExpandAndContinue will continue searching deeper in a branch. */
+	PCG_API void HierarchyDepthSearch(TFunctionRef<ESearchCommand(const FPCGDataTypeBaseId& Id, int32 Depth)> Callback) const;
 	
 private:
 	friend FPCGDataTypeRegistryTestBase;
@@ -82,7 +111,6 @@ private:
 	bool IsRegistered(const FPCGDataTypeBaseId& BaseID) const { return Mapping.Contains(BaseID); }
 	
 	TMap<FPCGDataTypeBaseId, TInstancedStruct<FPCGDataTypeInfo>> Mapping;
-	// Can't be a UniquePtr because of incomplete type.
-	PCGDataTypeHierarchy::FTree* HierarchyTree = nullptr;
+	TUniquePtr<PCGDataTypeHierarchy::FTree> HierarchyTree;
 };
 

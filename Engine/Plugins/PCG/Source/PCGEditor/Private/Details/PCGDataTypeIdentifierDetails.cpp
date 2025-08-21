@@ -1,0 +1,220 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Details/PCGDataTypeIdentifierDetails.h"
+
+#include "PCGModule.h"
+#include "Helpers/PCGHelpers.h"
+
+#include "DetailLayoutBuilder.h"
+#include "DetailWidgetRow.h"
+#include "ScopedTransaction.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Widgets/Input/SComboButton.h"
+
+namespace PCGDataTypeIdentifierDetails
+{
+	// Check if the identifier is a superset of other.
+	bool IsSuperSet(const FPCGDataTypeIdentifier& Identifier, const FPCGDataTypeBaseId& Other)
+	{
+		return (Identifier & Other) == Other;
+	}
+
+	/**
+	 * Look for a function on the outer object of the property or a flag in the property metadata to check if the widget
+	 * should support composition (have its bitflag-like behavior enabled) or not. 
+	 */
+	bool SupportComposition(TSharedRef<IPropertyHandle> InPropertyHandle)
+	{
+		const FString& SupportCompositionFunctionName = InPropertyHandle->GetMetaData(PCGObjectMetadata::DataTypeIdentifierSupportsComposition);
+		if (!SupportCompositionFunctionName.IsEmpty())
+		{
+			TArray<UObject*> OutObjects;
+			InPropertyHandle->GetOuterObjects(OutObjects);
+
+			if (OutObjects.IsEmpty() || !OutObjects[0])
+			{
+				return false;
+			}
+
+			UObject* Object = OutObjects[0];
+			// Strip `()` that could be at the end of the function name
+			const FString FunctionName = SupportCompositionFunctionName.Replace(TEXT("()"), TEXT(""));
+			
+			if (!Object->GetClass() || !Object->GetClass()->FindFunctionByName(*FunctionName))
+			{
+				return false;
+			}
+
+			DECLARE_DELEGATE_RetVal(bool, FSupportComposition);
+			auto Func = FSupportComposition::CreateUFunction(Object, *FunctionName);
+			return Func.IsBound() ? Func.Execute() : false;
+		}
+		else if (InPropertyHandle->HasMetaData(PCGObjectMetadata::DataTypeIdentifierSupportsComposition))
+		{
+			return true;
+		}
+		else
+		{
+			return false;
+		}
+	}
+}
+
+void FPCGDataTypeIdentifierDetails::CustomizeHeader(TSharedRef<IPropertyHandle> InPropertyHandle, FDetailWidgetRow& HeaderRow,
+	IPropertyTypeCustomizationUtils& CustomizationUtils)
+{
+	PropertyHandle = InPropertyHandle;
+	check(PropertyHandle.IsValid());
+
+	TSharedRef<SWidget> PropertyNameWidget = PropertyHandle->CreatePropertyNameWidget();
+	
+	bSupportComposition = PCGDataTypeIdentifierDetails::SupportComposition(InPropertyHandle);
+
+	const FPCGDataTypeRegistry& Registry = FPCGModule::GetConstDataTypeRegistry();
+	
+	HiddenTypes.Empty();
+	VisibleTypes.Empty();
+
+	// Do a depth search so types are ordered by category.
+	Registry.HierarchyDepthSearch([this, &Registry](const FPCGDataTypeBaseId& DataType, int32 Depth) -> FPCGDataTypeRegistry::ESearchCommand
+	{
+		const FPCGDataTypeInfo* TypeInfo = Registry.GetTypeInfo(DataType);
+		check(TypeInfo);
+
+		// Remove hidden types
+		if (TypeInfo->Hidden())
+		{
+			HiddenTypes.Add(DataType);
+		}
+		else
+		{
+			VisibleTypes.Emplace(DataType, Depth);
+		}
+
+		return FPCGDataTypeRegistry::ESearchCommand::ExpandAndContinue;
+	});
+
+	HeaderRow
+		.NameContent()
+		[
+			PropertyNameWidget
+		]
+		.ValueContent()
+		[
+			SNew(SComboButton)
+			.OnGetMenuContent(this, &FPCGDataTypeIdentifierDetails::OnGetMenuContent)
+			.ButtonContent()
+			[
+				SNew(STextBlock)
+				.Text(this, &FPCGDataTypeIdentifierDetails::GetText)
+				.ToolTipText(this, &FPCGDataTypeIdentifierDetails::GetTooltip)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+			]
+		];
+}
+
+TSharedRef<SWidget> FPCGDataTypeIdentifierDetails::OnGetMenuContent()
+{
+	const bool bCloseAfterSelection = !bSupportComposition;
+	FMenuBuilder MenuBuilder(bCloseAfterSelection, nullptr, nullptr, true);
+
+	const FPCGDataTypeRegistry& Registry = FPCGModule::GetConstDataTypeRegistry();
+
+	for (const auto& [DataType, Depth] : VisibleTypes)
+	{
+		const FPCGDataTypeInfo* TypeInfo = Registry.GetTypeInfo(DataType);
+		check(TypeInfo);
+		
+		MenuBuilder.AddMenuEntry(
+			FText::FromString(DataType.ToString()),
+			TypeInfo->GetTooltip(),
+			FSlateIcon(),
+			FUIAction
+			(
+				FExecuteAction::CreateLambda([this, DataType = DataType]()
+				{
+					FPCGDataTypeIdentifier* Identifier = GetStruct();
+					if (!ensure(Identifier))
+					{
+						return;
+					}
+
+					FScopedTransaction Transaction(NSLOCTEXT("PCGDataTypeIdentifierDetails", "ModifyIdentifier", "Modify PCG Data Type Identifier."));
+
+					PropertyHandle->NotifyPreChange();
+
+					if (bSupportComposition && FSlateApplication::Get().GetModifierKeys().IsControlDown())
+					{
+						if (!PCGDataTypeIdentifierDetails::IsSuperSet(*Identifier, DataType))
+						{
+							*Identifier = Identifier->Compose(DataType);
+						}
+						else
+						{
+							const FPCGDataTypeIdentifier DataTypeIdentifier{DataType};
+							FPCGDataTypeRegistry::FGetIdentifiersDifferenceParams Params = {
+								.SourceIdentifier = Identifier,
+								.DifferenceIdentifiers = MakeConstArrayView<FPCGDataTypeIdentifier>(&DataTypeIdentifier, 1),
+								.Filter = FPCGDataTypeRegistry::FGetIdentifiersDifferenceParams::ExcludeFilteredTypes,
+								.FilteredTypes = HiddenTypes
+							};
+							
+							FPCGDataTypeIdentifier TempIdentifier = FPCGModule::GetConstDataTypeRegistry().GetIdentifiersDifference(Params);
+							if (TempIdentifier.IsValid())
+							{
+								*Identifier = MoveTemp(TempIdentifier);
+							}
+						}
+					}
+					else
+					{
+						*Identifier = DataType;
+					}
+
+					PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+				}),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda([this, DataType = DataType]() -> bool
+				{
+					FPCGDataTypeIdentifier* Identifier = GetStruct();
+					return ensure(Identifier) ? PCGDataTypeIdentifierDetails::IsSuperSet(*Identifier, DataType) : false;
+				})
+			),
+			NAME_None,
+			bSupportComposition ? EUserInterfaceActionType::Check : EUserInterfaceActionType::None);
+	}
+
+	return MenuBuilder.MakeWidget();
+}
+
+FText FPCGDataTypeIdentifierDetails::GetText() const
+{
+	static const FPCGDataTypeIdentifier DefaultInvalidDataType{};
+
+	const FPCGDataTypeIdentifier* DataType = GetStruct();
+	return DataType ? DataType->ToDisplayText() : DefaultInvalidDataType.ToDisplayText();
+}
+
+FText FPCGDataTypeIdentifierDetails::GetTooltip() const
+{
+	static const FText CompositionTooltip = NSLOCTEXT("PCGDataTypeIdentifierDetails", "CompositionTooltip", "\n---\nTypes can be composed like bitflags.\n"
+	"By default, selecting a type will remove all the others, no composition.\n"
+	"A broader type will select all its subtypes (like BaseTexture selects Texture and RenderTarget, or Any selects everything)\n"
+	"Use 'Ctrl + Click' to add/remove another type to the composition.");
+
+	return FText::Format(INVTEXT("{0}{1}"), GetText(), bSupportComposition ? CompositionTooltip : FText{});
+}
+
+FPCGDataTypeIdentifier* FPCGDataTypeIdentifierDetails::GetStruct()
+{
+	void* Data = nullptr;
+	FPropertyAccess::Result Result = PropertyHandle->GetValueData(Data);
+
+	return (Result == FPropertyAccess::Success) ? static_cast<FPCGDataTypeIdentifier*>(Data) : nullptr;
+}
+
+const FPCGDataTypeIdentifier* FPCGDataTypeIdentifierDetails::GetStruct() const
+{
+	return const_cast<FPCGDataTypeIdentifierDetails&>(*this).GetStruct();
+}

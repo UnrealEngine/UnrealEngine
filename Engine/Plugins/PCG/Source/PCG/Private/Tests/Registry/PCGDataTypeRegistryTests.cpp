@@ -124,7 +124,7 @@ bool FPCGByDefaultTypeTest::RunTest(const FString& Parameters)
 	for (const auto& [TypeName, Identifier] : TestValues)
 	{
 		UTEST_TRUE(FString::Printf(TEXT("%s type is valid"), TypeName), Identifier.IsValid());
-		bool bRegistered = Algo::AllOf(Identifier.GetIDs(), [](const FPCGDataTypeBaseId ID) { return IsRegistered(ID); });
+		bool bRegistered = Algo::AllOf(Identifier.GetIds(), [](const FPCGDataTypeBaseId ID) { return IsRegistered(ID); });
 		
 		UTEST_TRUE(FString::Printf(TEXT("%s type is registered"), TypeName), bRegistered);
 		
@@ -449,32 +449,32 @@ bool FPCGCompositionTest::RunTest(const FString& Parameters)
 bool FPCGUnicityTest::RunTest(const FString& Parameters)
 {
 	const FPCGDataTypeIdentifier SameTypeWithClassTpl = FPCGDataTypeIdentifier::Construct<UPCGData, UPCGData>();
-	UTEST_EQUAL("Construct with same class in template gives just 1 ID", SameTypeWithClassTpl.GetIDs().Num(), 1);
+	UTEST_EQUAL("Construct with same class in template gives just 1 ID", SameTypeWithClassTpl.GetIds().Num(), 1);
 
 	const FPCGDataTypeIdentifier SameTypeWithClass = FPCGDataTypeIdentifier({UPCGPointData::StaticClass(), UPCGPointData::StaticClass()});
-	UTEST_EQUAL("Construct with same class gives just 1 ID", SameTypeWithClass.GetIDs().Num(), 1);
+	UTEST_EQUAL("Construct with same class gives just 1 ID", SameTypeWithClass.GetIds().Num(), 1);
 
 	const FPCGDataTypeIdentifier SameTypeWithBaseIds = FPCGDataTypeIdentifier({FPCGDataTypeBaseId::Construct<FPCGDataTypeInfoLandscape>(), FPCGDataTypeBaseId::Construct<FPCGDataTypeInfoLandscape>()});
-	UTEST_EQUAL("Construct with same base ids gives just 1 ID", SameTypeWithBaseIds.GetIDs().Num(), 1);
+	UTEST_EQUAL("Construct with same base ids gives just 1 ID", SameTypeWithBaseIds.GetIds().Num(), 1);
 
 	const FPCGDataTypeIdentifier SameTypeWithIds = FPCGDataTypeIdentifier({SameTypeWithClassTpl, SameTypeWithClassTpl, SameTypeWithClassTpl});
-	UTEST_EQUAL("Construct with same ids gives just 1 ID", SameTypeWithIds.GetIDs().Num(), 1);
+	UTEST_EQUAL("Construct with same ids gives just 1 ID", SameTypeWithIds.GetIds().Num(), 1);
 
 	const FPCGDataTypeIdentifier SameTypeWithDefaultTypeOr = SameTypeWithClass | EPCGDataType::Point;
-	UTEST_EQUAL("Bitwise Or with same default type gives just 1 ID", SameTypeWithDefaultTypeOr.GetIDs().Num(), 1);
+	UTEST_EQUAL("Bitwise Or with same default type gives just 1 ID", SameTypeWithDefaultTypeOr.GetIds().Num(), 1);
 
 	const FPCGDataTypeIdentifier SameTypeWithOr = SameTypeWithClass | SameTypeWithClass;
-	UTEST_EQUAL("Bitwise Or with same ids gives just 1 ID", SameTypeWithOr.GetIDs().Num(), 1);
+	UTEST_EQUAL("Bitwise Or with same ids gives just 1 ID", SameTypeWithOr.GetIds().Num(), 1);
 
 	FPCGDataTypeIdentifier SameTypeOr = SameTypeWithClass;
 	SameTypeOr |= SameTypeWithClass;
-	UTEST_EQUAL("Bitwise Or with self gives just 1 ID", SameTypeOr.GetIDs().Num(), 1);
+	UTEST_EQUAL("Bitwise Or with self gives just 1 ID", SameTypeOr.GetIds().Num(), 1);
 
 	SameTypeOr |= EPCGDataType::Point;
-	UTEST_EQUAL("Bitwise Or on self with default type gives just 1 ID", SameTypeOr.GetIDs().Num(), 1);
+	UTEST_EQUAL("Bitwise Or on self with default type gives just 1 ID", SameTypeOr.GetIds().Num(), 1);
 
 	const FPCGDataTypeIdentifier SameTypeCompose = SameTypeWithClass.Compose({SameTypeWithClass, SameTypeWithClass});
-	UTEST_EQUAL("Compose with same type gives just 1 ID", SameTypeCompose.GetIDs().Num(), 1);
+	UTEST_EQUAL("Compose with same type gives just 1 ID", SameTypeCompose.GetIds().Num(), 1);
 
 	return true;
 }

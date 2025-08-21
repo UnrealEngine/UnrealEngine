@@ -26,7 +26,7 @@ class UPCGSettings;
 #define PCG_DECLARE_TYPE_INFO(DLL_EXPORT_NAME) \
 	DLL_EXPORT_NAME static TSubclassOf<UPCGData> GetStaticAssociatedClass(); \
 	DLL_EXPORT_NAME virtual TSubclassOf<UPCGData> GetAssociatedClass() const override; \
-	static FPCGDataTypeBaseId AsID() { return FPCGDataTypeBaseId(StaticStruct()); }
+	static FPCGDataTypeBaseId AsId() { return FPCGDataTypeBaseId(StaticStruct()); }
 
 #define PCG_DEFINE_TYPE_INFO(PCGDataTypeInfoClass, PCGDataClass) \
 	TSubclassOf<UPCGData> PCGDataTypeInfoClass::GetStaticAssociatedClass() { return PCGDataClass::StaticClass(); } \
@@ -72,6 +72,13 @@ struct FPCGDataTypeInfo
 	PCG_API virtual bool SupportsConversion(const FPCGDataTypeIdentifier& Other) const;
 	PCG_API virtual UPCGNode* AddConversionNode(const FPCGDataTypeIdentifier& Other, UPCGGraph* InGraph, UPCGPin* InUpstreamPin, UPCGPin* InDownstreamPin) const;
 	PCG_API virtual TSubclassOf<UPCGSettings> GetDefaultConversionSettings(const FPCGDataTypeIdentifier& Other) const;
+
+#if WITH_EDITOR
+	PCG_API virtual FText GetTooltip() const;
+	
+	// If the type should be hidden to the user.
+	PCG_API virtual bool Hidden() const;
+#endif // WITH_EDITOR
 };
 
 /**

@@ -81,7 +81,7 @@ public:
 
 	/** If this data is a proxy, returns the underlying data type, otherwise returns this data type. */
 	// @todo_pcg To be deprecated when we switch to the new type
-	// UE_DEPRECATED(5.7, "Use the new GetUnderlyingDataTypeInfo")
+	// UE_DEPRECATED(5.7, "Use the new GetUnderlyingDataTypeId")
 	virtual EPCGDataType GetUnderlyingDataType() const
 	{
 		return GetUnderlyingDataTypeId().AsLegacyType();

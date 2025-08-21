@@ -16,6 +16,10 @@ struct FPCGDataTypeInfoResource : public FPCGDataTypeInfo
 	GENERATED_BODY()
 
 	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::Resource)
+
+#if WITH_EDITOR
+	virtual bool Hidden() const override { return true; }
+#endif // WITH_EDITOR
 };
 
 /** Data that wrap/represent an asset, like a Static Mesh or Texture. */

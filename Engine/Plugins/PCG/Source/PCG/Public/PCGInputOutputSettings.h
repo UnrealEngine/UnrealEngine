@@ -71,6 +71,11 @@ public:
 	// the one passed as argument. It will change if its label collides with existing pins.
 	[[nodiscard]] PCG_API const FPCGPinProperties& AddPin(const FPCGPinProperties& NewCustomPinProperties);
 
+#if WITH_EDITOR
+	UFUNCTION()
+	static bool SupportsComposition() { return true; }
+#endif // WITH_EDITOR
+
 protected:
 	TArray<FPCGPinProperties> DefaultPinProperties(bool bInvisiblePin) const;
 	void FixPinProperties();

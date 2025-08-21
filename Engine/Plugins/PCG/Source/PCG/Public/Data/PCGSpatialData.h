@@ -87,6 +87,10 @@ struct FPCGDataTypeInfoComposite : public FPCGDataTypeInfoSpatial
 	GENERATED_BODY()
 
 	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::Composite)
+
+#if WITH_EDITOR
+	virtual bool Hidden() const override { return true; }
+#endif // WITH_EDITOR
 };
 
 /**
