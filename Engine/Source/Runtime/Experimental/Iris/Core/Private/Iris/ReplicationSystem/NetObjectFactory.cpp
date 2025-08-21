@@ -91,7 +91,7 @@ bool UNetObjectFactory::WriteHeader(UE::Net::FNetRefHandle Handle, UE::Net::FNet
 	const bool bSuccess = SerializeHeader(FCreationHeaderContext(Handle, Bridge, this, Serialization), Header);
 
 #if IRIS_CREATIONHEADER_BITGUARD
-	if (bSuccess)
+	if (bSuccess && !Writer->IsOverflown())
 	{
 		// Go back and write the final header bit size
 		const uint32 BitsWritten = Writer->GetPosBits() - StartPos;
