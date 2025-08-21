@@ -34,7 +34,6 @@ bool FRHIAllocatorTests::Test_LockBuffer16ByteAlignment(FRHICommandListImmediate
 		const FBufferRHIRef TestBuffer = RHICmdList.CreateBuffer(TestBufferCreateDesc);
 
 		uintptr_t MappedAddr = (uintptr_t)RHICmdList.LockBuffer(TestBuffer, 0, sizeof(FVector4f) * 5, RLM_WriteOnly);
-		check(MappedAddr % ExpectedOutAlignment == 0);
 		bool bResult = (MappedAddr % ExpectedOutAlignment) == 0;
 
 		if (!bResult)
