@@ -22,6 +22,7 @@
 #include "SMessageDialog.h"
 #include "StandaloneRenderer.h"
 #include "BuildStorageToolStyle.h"
+#include "BuildStorageToolHelpWidget.h"
 #include "Tasks/Task.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/Input/SButton.h"
@@ -32,6 +33,7 @@
 #include "ZenServiceInstanceManager.h"
 #include "BuildServiceInstanceManager.h"
 #include "Version/AppVersionDefines.h"
+#include "Parameters/BuildStorageToolParametersBuilder.h"
 
 #if PLATFORM_WINDOWS
 #include "Runtime/Launch/Resources/Windows/Resource.h"
@@ -56,6 +58,8 @@
 #define IMPLEMENT_SIGNING_KEY_REGISTRATION()
 IMPLEMENT_APPLICATION(BuildStorageTool, "BuildStorageTool");
 
+DEFINE_LOG_CATEGORY(LogBuildStorageTool);
+
 static void OnRequestExit()
 {
 	RequestEngineExit(TEXT("BuildStorageTool Closed"));
@@ -74,12 +78,48 @@ class FBuildStorageToolApp
 	TSharedPtr<SNotificationItem> CompileNotification;
 	TSharedPtr<UE::Zen::FServiceInstanceManager> ZenServiceInstanceManager;
 	TSharedPtr<UE::Zen::Build::FServiceInstanceManager> BuildServiceInstanceManager;
+	const FBuildStorageToolParameters& ToolParameters;
 
 	std::atomic<bool> bLatentExclusiveOperationActive = false;
 
 	void ExitTool()
 	{
 		FSlateApplication::Get().RequestDestroyWindow(Window.ToSharedRef());
+	}
+
+	void OnHelpCommandPressed()
+	{
+		FSlateApplication& SlateApplicaton = FSlateApplication::Get();
+
+		if (SlateApplicaton.GetActiveModalWindow() != nullptr)
+		{
+			return;
+		}
+
+		TSharedPtr<SWidget> ParentWidget = SlateApplicaton.GetUserFocusedWidget(0);
+		if (!ensure(ParentWidget))
+		{
+			return;
+		}
+
+		// Determine the position of the window so that it will spawn near the mouse, but not go off the screen.
+		const FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
+		FSlateRect Anchor(CursorPos.X, CursorPos.Y, CursorPos.X, CursorPos.Y);
+		FVector2D AdjustedSummonLocation = FSlateApplication::Get().CalculatePopupWindowPosition(Anchor, FVector2D(441, 537), true, FVector2D::ZeroVector, Orient_Horizontal);
+
+		TSharedPtr<SWindow> WindowDialog = SNew(SWindow)
+			.AutoCenter(EAutoCenter::None)
+			.ScreenPosition(AdjustedSummonLocation)
+			.SupportsMaximize(false)
+			.SupportsMinimize(false)
+			.SizingRule(ESizingRule::Autosized)
+			.Title(LOCTEXT("WindowHeader", "Help"));
+
+		WindowDialog->SetContent(SNew(SBuildStorageToolHelpWidget)
+			.ToolParameters(&ToolParameters)
+		);
+
+		FSlateApplication::Get().AddModalWindow(WindowDialog.ToSharedRef(), ParentWidget);
 	}
 
 	bool CanExecuteExclusiveAction()
@@ -121,6 +161,18 @@ class FBuildStorageToolApp
 			bRecursivelySearchable);
 
 		MenuBuilder.AddMenuEntry(
+			LOCTEXT("Help", "Help"),
+			LOCTEXT("Help_ToolTip", "Show the help dialog"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateRaw( this, &FBuildStorageToolApp::OnHelpCommandPressed ),
+				FCanExecuteAction::CreateRaw(this, &FBuildStorageToolApp::CanExecuteExclusiveAction)
+			),
+			NAME_None,
+			EUserInterfaceActionType::Button
+		);
+
+		MenuBuilder.AddMenuEntry(
 			LOCTEXT("Exit", "Exit"),
 			LOCTEXT("Exit_ToolTip", "Exits the Storage Server UI"),
 			FSlateIcon(),
@@ -136,8 +188,8 @@ class FBuildStorageToolApp
 	}
 
 public:
-	FBuildStorageToolApp(FSlateApplication& InSlate)
-		: Slate(InSlate)
+	FBuildStorageToolApp(FSlateApplication& InSlate, const FBuildStorageToolParameters& InToolParameters)
+		: Slate(InSlate), ToolParameters(InToolParameters)
 	{
 		ZenServiceInstanceManager = MakeShared<UE::Zen::FServiceInstanceManager>();
 		BuildServiceInstanceManager = MakeShared<UE::Zen::Build::FServiceInstanceManager>();
@@ -300,6 +352,9 @@ int BuildStorageToolMain(const TCHAR* CmdLine)
 	// Initialize high DPI mode
 	FSlateApplication::InitHighDPI(true);
 
+	FBuildStorageToolParametersBuilder ParametersBuilder;
+	FBuildStorageToolParameters Parameters = ParametersBuilder.Build();
+	
 	{
 		// Create the platform slate application (what FSlateApplication::Get() returns)
 		TSharedRef<FSlateApplication> Slate = FSlateApplication::Create(MakeShareable(FPlatformApplicationMisc::CreateApplication()));
@@ -327,7 +382,7 @@ int BuildStorageToolMain(const TCHAR* CmdLine)
 			FAppStyle::SetAppStyleSet(FBuildStorageToolStyle::Get());
 
 			// Run the inner application loop
-			FBuildStorageToolApp App(Slate.Get());
+			FBuildStorageToolApp App(Slate.Get(), Parameters);
 			App.Run();
 
 			// Clean up the custom styles
