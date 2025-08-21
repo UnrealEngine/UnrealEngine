@@ -25,7 +25,7 @@ uint32 UHLODBuilderInstancingSettings::GetCRC() const
 	FArchiveCrc32 Ar;
 
 	// Base key, changing this will force a rebuild of all HLODs from this builder
-	FString HLODBaseKey = "53809597CD9C4FB7AC75827A628513D6";
+	FString HLODBaseKey = "5197F75BF850402EABA5D29E4D8BB1DA";
 	Ar << HLODBaseKey;
 
 	Ar << This.bDisallowNanite;

@@ -29,11 +29,22 @@ void FHLODISMComponentDescriptor::InitFrom(const UStaticMeshComponent* Component
 {
 	Super::InitFrom(Component, bInitBodyInstance);
 
-	// Stationnary can be considered as static for the purpose of HLODs
-	if (Mobility == EComponentMobility::Stationary)
-	{
-		Mobility = EComponentMobility::Static;
-	}
+	// Improve instance batching by ignoring some of the fields that aren't relevant for HLOD
+	Mobility = EComponentMobility::Static;
+	bHasCustomNavigableGeometry = EHasCustomNavigableGeometry::No;
+	HLODBatchingPolicy = EHLODBatchingPolicy::Instancing;
+	bSelectable = true;
+	bHasPerInstanceHitProxies = false;
+	bConsiderForActorPlacementWhenHidden = false;
+	bUseDefaultCollision = true;
+	bGenerateOverlapEvents = false;
+	bOverrideNavigationExport = false;
+	bForceNavigationObstacle = false;
+	bCanEverAffectNavigation = false;
+	bFillCollisionUnderneathForNavmesh = false;	
+
+	// Force the correct ISM component class as it can be changed by the parent InitFrom() implementation
+	ComponentClass = UHLODBuilder::GetInstancedStaticMeshComponentClass();
 }
 
 
