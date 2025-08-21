@@ -116,16 +116,19 @@ void UChaosMoverSubsystem::InjectInputs_External(int32 PhysicsStep, int32 NumSte
 				AsyncInput->PhysicsSolver = Solver;
 
 				TimeStep.BaseSimTimeMs = Solver->GetPhysicsResultsTime_External() * 1000.0;
-				TimeStep.ServerFrame = Solver->GetCurrentFrame() + NetPhysicsTickOffset;
-
+				
 				if (Solver->IsUsingAsyncResults())
 				{
+					TimeStep.ServerFrame = FMath::FloorToInt(Solver->GetPhysicsResultsTime_External() / (Solver->GetAsyncDeltaTime()));
 					TimeStep.StepMs = Solver->GetAsyncDeltaTime() * 1000.0f;
 				}
 				else
 				{
+					TimeStep.ServerFrame = Solver->GetCurrentFrame();
 					TimeStep.StepMs = FMath::Clamp(World->GetDeltaSeconds(), Solver->GetMinDeltaTime_External(), Solver->GetMaxDeltaTime_External()) * 1000.0f;
 				}
+
+				TimeStep.ServerFrame += NetPhysicsTickOffset;
 			}
 		}
 	}

@@ -238,10 +238,12 @@ void UChaosMoverBackendComponent::HandleUpdatedComponentPhysicsStateChanged(UPri
 	if (StateChange == EComponentPhysicsStateChange::Destroyed)
 	{
 		bWantsDestroySim = true;
+		DestroyPhysics();
 	}
 	else if (StateChange == EComponentPhysicsStateChange::Created)
 	{
 		bWantsCreateSim = true;
+		CreatePhysics();
 	}
 }
 
@@ -282,6 +284,37 @@ void UChaosMoverBackendComponent::InitSimulation()
 {
 	UMoverComponent& MoverComp = GetMoverComponent();
 
+	Chaos::FCharacterGroundConstraintHandle* CharacterConstraintHandle = nullptr;
+	if (CharacterGroundConstraint)
+	{
+		if (Chaos::FCharacterGroundConstraintProxy* Proxy = CharacterGroundConstraint->GetProxy<Chaos::FCharacterGroundConstraintProxy>())
+		{
+			CharacterConstraintHandle = Proxy->GetPhysicsThreadAPI();
+		}
+	}
+	if (!CharacterConstraintHandle)
+	{
+		return;
+	}
+
+	Chaos::FPBDJointConstraintHandle* JointConstraintHandle = nullptr;
+	Chaos::FKinematicGeometryParticleHandle* JointEndPointParticle = nullptr;
+	if (ActuationConstraintHandle.IsValid())
+	{
+		if (Chaos::FJointConstraintPhysicsProxy* Proxy = ActuationConstraintHandle->GetProxy<Chaos::FJointConstraintPhysicsProxy>())
+		{
+			JointConstraintHandle = Proxy->GetHandle();
+			if (Chaos::FSingleParticlePhysicsProxy* EndPointProxy = Proxy->GetConstraint()->GetKinematicEndPoint())
+			{
+				JointEndPointParticle = EndPointProxy->GetHandle_LowLevel()->CastToKinematicParticle();
+			}
+		}
+	}
+	if (!JointConstraintHandle || !JointEndPointParticle)
+	{
+		return;
+	}
+
 	UChaosMoverSimulation::FInitParams Params;
 	for (const TPair<FName, TObjectPtr<UBaseMovementMode>>& Pair : MoverComp.MovementModes)
 	{
@@ -295,9 +328,9 @@ void UChaosMoverBackendComponent::InitSimulation()
 	Params.ImmediateModeTransition = TWeakObjectPtr<UImmediateMovementModeTransition>(ImmediateModeTransition.Get());
 	Params.NullMovementMode = TWeakObjectPtr<UNullMovementMode>(NullMovementMode.Get());
 	Params.StartingMovementMode = MoverComp.StartingMovementMode;
-	Params.CharacterConstraintProxy = CharacterGroundConstraint ? CharacterGroundConstraint->GetProxy<Chaos::FCharacterGroundConstraintProxy>() : nullptr;
-	Params.ActuationConstraintProxy = ActuationConstraintHandle.IsValid() ? ActuationConstraintHandle->GetProxy<Chaos::FJointConstraintPhysicsProxy>() : nullptr;
-	Params.ActuationConstraintKinematicEndPointProxy = Params.ActuationConstraintProxy && Params.ActuationConstraintProxy->GetConstraint() ? Params.ActuationConstraintProxy->GetConstraint()->GetKinematicEndPoint() : nullptr;
+	Params.CharacterConstraintHandle = CharacterConstraintHandle;
+	Params.ActuationConstraintHandle = JointConstraintHandle;
+	Params.ActuationConstraintEndPointParticleHandle = JointEndPointParticle;
 	Params.TransformOnInit = TransformOnInit;
 	Params.PhysicsObject = GetPhysicsObject();
 	Params.Solver = GetPhysicsSolver();
@@ -322,11 +355,14 @@ void UChaosMoverBackendComponent::InitSimulation()
 	Params.InitialSyncState = OutputData.SyncState;
 
 	Simulation->Init(Params);
+
+	bWantsCreateSim = false;
 }
 
 void UChaosMoverBackendComponent::DeinitSimulation()
 {
 	Simulation->Deinit();
+	bWantsDestroySim = false;
 }
 
 void UChaosMoverBackendComponent::BeginPlay()
@@ -336,7 +372,6 @@ void UChaosMoverBackendComponent::BeginPlay()
 	if (UWorld* World = GetWorld(); World && World->IsGameWorld())
 	{
 		CreatePhysics();
-		InitSimulation();
 
 		// Register with the world subsystem
 		if (UChaosMoverSubsystem* ChaosMoverSubsystem = UWorld::GetSubsystem<UChaosMoverSubsystem>(GetWorld()))
@@ -430,17 +465,17 @@ void UChaosMoverBackendComponent::ProduceInputData(int32 PhysicsStep, int32 NumS
 	if (bWantsDestroySim)
 	{
 		DeinitSimulation();
-		DestroyPhysics();
-		bWantsDestroySim = false;
 		return;
 	}
 	if (bWantsCreateSim)
 	{
-		CreatePhysics();
 		InitSimulation();
-		bWantsCreateSim = false;
 	}
 
+	if (bWantsCreateSim)
+	{
+		return;
+	}
 
 	bool bIsGeneratingInputsLocally = !NetworkPhysicsComponent || NetworkPhysicsComponent->IsLocallyControlled();
 	if (bIsGeneratingInputsLocally)
@@ -557,12 +592,22 @@ void UChaosMoverBackendComponent::ConsumeOutputData(const FMoverTimeStep& TimeSt
 {
 	Chaos::EnsureIsInGameThreadContext();
 
+	if (bWantsCreateSim)
+	{
+		return;
+	}
+
 	SimOutputRecord.Add(TimeStep, OutputData);
 }
 
 void UChaosMoverBackendComponent::FinalizeFrame(double ResultsTimeInMs)
 {
 	Chaos::EnsureIsInGameThreadContext();
+
+	if (bWantsCreateSim)
+	{
+		return;
+	}
 
 	UMoverComponent& MoverComp = GetMoverComponent();
 

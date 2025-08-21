@@ -10,15 +10,15 @@
 #include "MoveLibrary/MoverBlackboard.h"
 #include "MoverTypes.h"
 #include "MoverSimulation.h"
-#include "UObject/WeakObjectPtrTemplates.h"
 #include "PhysicsEngine/ConstraintInstance.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include "ChaosMoverSimulation.generated.h"
 
 namespace Chaos
 {
-	class FCharacterGroundConstraintProxy;
-	class FJointConstraintPhysicsProxy;
+	class FCharacterGroundConstraintHandle;
+	class FPBDJointConstraintHandle;
 	class FCollisionContactModifier;
 }
 
@@ -88,9 +88,9 @@ public:
 		TWeakObjectPtr<UImmediateMovementModeTransition> ImmediateModeTransition = nullptr;
 		TWeakObjectPtr<UMovementMixer> MovementMixer = nullptr;
 		FTransform TransformOnInit = FTransform::Identity;
-		Chaos::FCharacterGroundConstraintProxy* CharacterConstraintProxy = nullptr;
-		Chaos::FJointConstraintPhysicsProxy* ActuationConstraintProxy = nullptr;
-		Chaos::FSingleParticlePhysicsProxy* ActuationConstraintKinematicEndPointProxy = nullptr;
+		Chaos::FCharacterGroundConstraintHandle* CharacterConstraintHandle = nullptr;
+		Chaos::FPBDJointConstraintHandle* ActuationConstraintHandle = nullptr;
+		Chaos::FKinematicGeometryParticleHandle* ActuationConstraintEndPointParticleHandle = nullptr;
 		Chaos::FConstPhysicsObjectHandle PhysicsObject = nullptr;
 		Chaos::FPhysicsSolver* Solver = nullptr;
 		UWorld* World = nullptr;
@@ -194,11 +194,11 @@ protected:
 	Chaos::FConstPhysicsObjectHandle PhysicsObject = nullptr;
 
 	// Character ground constraint, specifically for moving on ground like characters
-	Chaos::FCharacterGroundConstraintProxy* CharacterConstraintProxy = nullptr;
+	Chaos::FCharacterGroundConstraintHandle* CharacterConstraintHandle = nullptr;
 
 	// General purpose actuation joint constraint
-	Chaos::FJointConstraintPhysicsProxy* ActuationConstraintProxy = nullptr;
-	Chaos::FSingleParticlePhysicsProxy* ActuationConstraintKinematicEndPointProxy = nullptr;
+	Chaos::FPBDJointConstraintHandle* ActuationConstraintHandle = nullptr;
+	Chaos::FKinematicGeometryParticleHandle* ActuationConstraintEndPointParticleHandle= nullptr;
 	
 	// Some movement modes are relative to a movement basis transform, stored here
 	FTransform MovementBasisTransform = FTransform::Identity;
@@ -215,4 +215,6 @@ private:
 	bool bSyncStateOverridden = false;
 
 	int32 InternalServerFrame = 0;
+
+	bool bInitialized = false;
 };

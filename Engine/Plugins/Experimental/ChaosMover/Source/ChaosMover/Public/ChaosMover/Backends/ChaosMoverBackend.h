@@ -103,7 +103,7 @@ protected:
 
 	bool bIsUsingAsyncPhysics = false;
 	bool bWantsDestroySim = false;
-	bool bWantsCreateSim = false;
+	bool bWantsCreateSim = true;
 
 	// Transfers queued instant movement effects from the mover component to the simulation input.
 	// This is used in the input producing case.
