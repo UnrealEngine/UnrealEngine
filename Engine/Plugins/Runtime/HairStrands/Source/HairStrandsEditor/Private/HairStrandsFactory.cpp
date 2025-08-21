@@ -43,7 +43,7 @@ namespace UE::Groom
 		}
 
 		/** Build dataflow template buttons from data*/
-		TArray<SMessageDialog::FButton> BuildDataflowTemplateButtons(TFunctionRef<void(FString)> OnButtonClicked) const
+		TArray<SMessageDialog::FButton> BuildDataflowTemplateButtons(TFunction<void(FString)> OnButtonClicked) const
 		{
 			TArray<SMessageDialog::FButton> DataflowButtons;
 			DataflowButtons.Reserve(TemplateData.Num());

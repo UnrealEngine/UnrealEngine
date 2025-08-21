@@ -204,7 +204,7 @@ void FGroomEditor::ShutdownModule()
 	}
 
 	UE::Groom::UnregisterGroomDataflowTemplate("SelectNoDataflowTemplate");
-	UE::Groom::RegisterGroomDataflowTemplatePath(TEXT("/HairStrands/Dataflow"));
+	UE::Groom::UnregisterGroomDataflowTemplatePath(TEXT("/HairStrands/Dataflow"));
 }
 
 void FGroomEditor::RegisterMenus()
