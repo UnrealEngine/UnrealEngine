@@ -2821,6 +2821,8 @@ void UWorld::ShrinkLevel()
 
 void UWorld::ClearWorldComponents()
 {
+	TGuardValue<bool> IsBeingCleanedUp(bIsBeingCleanedUp, true);
+	
 	for( int32 LevelIndex=0; LevelIndex<Levels.Num(); LevelIndex++ )
 	{
 		ULevel* Level = Levels[LevelIndex];
