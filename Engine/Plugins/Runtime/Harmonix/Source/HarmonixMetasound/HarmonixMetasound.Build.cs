@@ -44,5 +44,13 @@ public class HarmonixMetasound : ModuleRules
 			PrivateDependencyModuleNames.Add("AssetRegistry");
 			PrivateDependencyModuleNames.Add("UnrealEd");
 		}
+
+		PrivateDefinitions.AddRange(
+			new string[]
+			{
+				"METASOUND_PLUGIN=Harmonix",
+				"METASOUND_MODULE=HarmonixMetasound"
+			}
+		);
 	}
 }

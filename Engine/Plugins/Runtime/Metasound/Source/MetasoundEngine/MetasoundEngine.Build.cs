@@ -45,6 +45,9 @@ namespace UnrealBuildTool.Rules
 					"WaveTable"
 				}
 			);
+
+			PrivateDefinitions.Add("METASOUND_PLUGIN=Metasound");
+			PrivateDefinitions.Add("METASOUND_MODULE=MetasoundEngine");
 		}
 	}
 }

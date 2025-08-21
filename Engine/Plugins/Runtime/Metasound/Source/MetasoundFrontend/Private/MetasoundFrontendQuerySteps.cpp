@@ -68,48 +68,91 @@ namespace Metasound
 	{
 		using namespace Frontend;
 
-		InOutEntries.Sort([](const FFrontendQueryEntry& A, const FFrontendQueryEntry& B)
+		// Track number of times each type of entry has been seen
+		struct FTransactionStats
 		{
-			return GetTransactionTimestamp(A) < GetTransactionTimestamp(B);
-		});
+			int32 Num = 0;
+			const FFrontendQueryEntry* MostRecent = nullptr;
 
-		// Registration - Unregistration pairs result in no net change, 
-		// so reduce to most recent transaction that is not a pair
-		int32 MostRecentNonPairedIndex = INDEX_NONE;
-		int32 Index = 0;
-		while (Index < InOutEntries.Num())
+			void Update(const FFrontendQueryEntry& InEntry)
+			{
+				Num++;
+				if (nullptr == MostRecent)
+				{
+					MostRecent = &InEntry;
+				}
+				else
+				{
+					if (FReduceRegistrationEventsToCurrentStatus::GetTransactionTimestamp(InEntry) > FReduceRegistrationEventsToCurrentStatus::GetTransactionTimestamp(*MostRecent))
+					{
+						MostRecent = &InEntry;
+					}
+				}
+			}
+		};
+
+		// Accumulate the counts of each transaction type
+		FTransactionStats NodeRegistrationStats;
+		FTransactionStats NodeUnregistrationStats;
+		FTransactionStats MigrationRegistrationStats;
+		FTransactionStats MigrationUnregistrationStats;
+
+		for (const FFrontendQueryEntry& Entry : InOutEntries)
 		{
-			// If last entry, cannot be a pair 
-			if (Index == InOutEntries.Num() - 1)
+			const FNodeClassRegistryTransaction& Transaction = Entry.Value.Get<FNodeRegistryTransaction>();
+			switch (Transaction.GetTransactionType())
 			{
-				MostRecentNonPairedIndex = Index;
-				break;
-			}
-			// Skip if valid pair
-			if (InOutEntries[Index].Value.Get<FNodeRegistryTransaction>().GetTransactionType() == FNodeRegistryTransaction::ETransactionType::NodeRegistration &&
-				InOutEntries[Index + 1].Value.Get<FNodeRegistryTransaction>().GetTransactionType() == FNodeRegistryTransaction::ETransactionType::NodeUnregistration)
-			{
-				Index += 2;
-			}
-			// If not valid pair, this is the current most recent non paired index
-			else
-			{
-				MostRecentNonPairedIndex = Index;
-				Index++;
+				case FNodeClassRegistryTransaction::ETransactionType::NodeRegistration:
+					NodeRegistrationStats.Update(Entry);
+					break;
+
+				case FNodeClassRegistryTransaction::ETransactionType::NodeUnregistration:
+					NodeUnregistrationStats.Update(Entry);
+					break;
+
+				case FNodeClassRegistryTransaction::ETransactionType::NodeMigrationRegistration:
+					MigrationRegistrationStats.Update(Entry);
+					break;
+
+				case FNodeClassRegistryTransaction::ETransactionType::NodeMigrationUnregistration:
+					MigrationUnregistrationStats.Update(Entry);
+					break;
+
+				default:
+					{
+						checkNoEntry();
+					}
 			}
 		}
 
-		// Empty or entries were all pairs 
-		if (MostRecentNonPairedIndex == INDEX_NONE)
+		// Use the final number of each transaction type to determine the final state
+		FFrontendQueryPartition RemainingEntries;
+		if (NodeRegistrationStats.Num > NodeUnregistrationStats.Num)
 		{
-			InOutEntries.Reset();
+			// Registration trumps migration, so we do not consider migration at all here.
+			RemainingEntries.Add(*NodeRegistrationStats.MostRecent);
 		}
-		else
+		else 
 		{
-			const FFrontendQueryEntry Entry = InOutEntries[MostRecentNonPairedIndex];
-			InOutEntries.Reset();
-			InOutEntries.Add(Entry);
+			// Make sure to propagate unregistration actions since reduce steps may get called
+			// on subpartitions. 
+			if (NodeUnregistrationStats.Num > NodeRegistrationStats.Num)
+			{
+				RemainingEntries.Add(*NodeUnregistrationStats.MostRecent);
+			}
+			
+			// If  not registered, check if migrated
+			if (MigrationRegistrationStats.Num > MigrationUnregistrationStats.Num)
+			{
+				RemainingEntries.Add(*MigrationRegistrationStats.MostRecent);
+			}
+			else if (MigrationUnregistrationStats.Num > MigrationRegistrationStats.Num)
+			{
+				RemainingEntries.Add(*MigrationUnregistrationStats.MostRecent);
+			}
 		}
+
+		InOutEntries = MoveTemp(RemainingEntries);
 	}
 
 	FReduceRegistrationEventsToCurrentStatus::FTimeType FReduceRegistrationEventsToCurrentStatus::GetTransactionTimestamp(const FFrontendQueryEntry& InEntry)

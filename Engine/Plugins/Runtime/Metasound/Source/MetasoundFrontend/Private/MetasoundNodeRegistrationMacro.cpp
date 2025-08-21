@@ -10,10 +10,14 @@ namespace Metasound::Frontend
 {
 	namespace NodeRegistrationPrivate
 	{
-		FNodeRegistryEntryBase::FNodeRegistryEntryBase(const FNodeClassMetadata& InMetadata)
+		FNodeRegistryEntryBase::FNodeRegistryEntryBase(const Metasound::FNodeClassMetadata& InMetadata, const FModuleInfo& InOwningModuleInfo)
 		: ClassMetadata(MakeShared<FNodeClassMetadata>(InMetadata))
 		, ClassInfo(FMetasoundFrontendClassMetadata::GenerateClassMetadata(InMetadata, EMetasoundFrontendClassType::External))
 		, FrontendClass(GenerateClass(InMetadata))
+#if WITH_EDITORONLY_DATA
+		, PluginName(InOwningModuleInfo.PluginName)
+		, ModuleName(InOwningModuleInfo.ModuleName)
+#endif
 		{
 		}
 
@@ -51,6 +55,17 @@ namespace Metasound::Frontend
 		{
 			return ClassMetadata;
 		}
+#if WITH_EDITORONLY_DATA
+		FName FNodeRegistryEntryBase::GetPluginName() const
+		{
+			return PluginName;
+		}
+
+		FName FNodeRegistryEntryBase::GetModuleName() const
+		{
+			return ModuleName;
+		}
+#endif
 
 		// This adapter class forwards the correct FBuilderOperatorParams
 		// to the node's operator creation method. Many operator creation
@@ -105,21 +120,9 @@ namespace Metasound::Frontend
 			return bSuccessfullyRegisteredNode;
 		}
 
-		FORCENOINLINE bool RegisterNodeUsingMacroCheck(bool& bAlreadyRegistered)
+		bool UnregisterNodeInternal(const FNodeClassMetadata& InMetadata)
 		{
-			if (bAlreadyRegistered)
-			{
-				UE_LOG(LogMetaSound, Display, TEXT("Tried to call METASOUND_REGISTER_NODE twice with the same class. ignoring the second call. Likely because METASOUND_REGISTER_NODE is in a header that's used in multiple modules. Consider moving it to a private header or cpp file."));
-				return false;
-			}
-
-			bAlreadyRegistered = true;
-			return true;
-		}
-
-		FORCENOINLINE bool RegisterNodeDeferred(void (*InRegisterFunc)())
-		{
-			return INodeClassRegistry::Get()->EnqueueInitCommand(InRegisterFunc);
+			return INodeClassRegistry::Get()->UnregisterNode(FNodeClassRegistryKey(InMetadata));
 		}
 	}
 }

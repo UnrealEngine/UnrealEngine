@@ -23,6 +23,7 @@
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendGraph.h"
+#include "MetasoundFrontendModuleRegistrationMacros.h"
 #include "MetasoundFrontendPages.h"
 #include "MetasoundFrontendProxyDataCache.h"
 #include "MetasoundFrontendRegistryTransaction.h"
@@ -232,6 +233,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif
 
+#if WITH_EDITORONLY_DATA
+		FName INodeClassRegistryEntry::GetPluginName() const
+		{
+			// Default implementation returns default FName
+			return FName();
+		}
+
+		FName INodeClassRegistryEntry::GetModuleName() const
+		{
+			// Default implementation returns default FName
+			return FName();
+		}
+#endif
+
 	FNodeClassRegistryTransaction::FNodeClassRegistryTransaction(ETransactionType InType, const FNodeClassInfo& InNodeClassInfo, FNodeClassRegistryTransaction::FTimeType InTimestamp)
 	: Type(InType)
 	, NodeClassInfo(InNodeClassInfo)
@@ -340,6 +355,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return FNodeClassRegistryKey(InClassInfo);
 		}
 	} // namespace NodeClassRegistryKey
+	  
 
 	void FNodeClassRegistry::BuildAndRegisterGraphFromDocument(const FMetasoundFrontendDocument& InDocument, const FProxyDataCache& InProxyDataCache, FNodeClassInfo&& InNodeClassInfo, const FTopLevelAssetPath& AssetPath, TArrayView<const FGuid> InPageOrder)
 	{
@@ -424,6 +440,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			LazyInitCommands.Empty();
 		}
+
+		// For backwards compatibility, also register global registration list
+		// to mimic behavior before the introduction of the module specific registration
+		// lists.
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		RegistrationPrivate::FGlobalRegistrationList::RegisterAll(FModuleInfo{}, RegistrationPrivate::FGlobalRegistrationList::GetHeadAction());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (!IsRunningCommandlet())
 		{
@@ -905,6 +928,77 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Key;
 	}
 
+#if WITH_EDITORONLY_DATA
+	bool FNodeClassRegistry::RegisterNodeMigration(const FNodeMigrationInfo& InMigrationInfo)
+	{
+		FNodeClassInfo ClassInfo;
+		ClassInfo.ClassName = InMigrationInfo.ClassName;
+		ClassInfo.Version = FMetasoundFrontendVersionNumber{ .Major=InMigrationInfo.MajorVersion, .Minor=InMigrationInfo.MinorVersion };
+		ClassInfo.Type = EMetasoundFrontendClassType::External;
+
+		const FNodeClassRegistryKey Key{ClassInfo};
+
+		// Attempts to register the exact same migration info twice will result in bSuccess=false
+		bool bSuccess = false;
+
+		// Add to map of migrations
+		{
+			FScopeLock Lock(&RegistryMapsCriticalSection);
+			if (nullptr == NodeMigrations.FindPair(Key, InMigrationInfo))
+			{
+				NodeMigrations.Add(Key, InMigrationInfo);
+				bSuccess = true;
+			}
+		}
+
+		if (bSuccess)
+		{
+			// Add to transactions so that the search engine knows it exists. 
+			const FNodeClassRegistryTransaction::FTimeType Timestamp = FPlatformTime::Cycles64();
+			TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeMigrationRegistration, ClassInfo, Timestamp));
+		}
+
+		UE_CLOG(!bSuccess, LogMetaSound, Error, TEXT("Invalid attempt to register node migration more than once: %s. Please ensure node migration info is unique."), *InMigrationInfo.ToString());
+
+
+		return bSuccess;
+	}
+
+	bool FNodeClassRegistry::UnregisterNodeMigration(const FNodeMigrationInfo& InMigrationInfo)
+	{
+		FNodeClassInfo ClassInfo;
+		ClassInfo.ClassName = InMigrationInfo.ClassName;
+		ClassInfo.Version = FMetasoundFrontendVersionNumber{ .Major=InMigrationInfo.MajorVersion, .Minor=InMigrationInfo.MinorVersion };
+		ClassInfo.Type = EMetasoundFrontendClassType::External;
+
+		const FNodeClassRegistryKey Key{ClassInfo};
+
+		// Attempts to unregister a migration that does not exist will result in bSuccess=false
+		bool bSuccess = false;
+
+		// remove from map of migrations
+		{
+			FScopeLock Lock(&RegistryMapsCriticalSection);
+			int32 NumRemoved = NodeMigrations.Remove(Key, InMigrationInfo);
+			if (NumRemoved > 0)
+			{
+				bSuccess = true;
+			}
+		}
+
+		if (bSuccess)
+		{
+			// Add to transactions so that the search engine knows it exists. 
+			const FNodeClassRegistryTransaction::FTimeType Timestamp = FPlatformTime::Cycles64();
+			TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeMigrationUnregistration, ClassInfo, Timestamp));
+		}
+
+		UE_CLOG(!bSuccess, LogMetaSound, Error, TEXT("Invalid attempt to unregister node migration more than once: %s. Please ensure node migration info is unique."), *InMigrationInfo.ToString());
+
+		return bSuccess;
+	}
+#endif // WITH_EDITORONLY_DATA
+
 	FNodeClassRegistryKey FNodeClassRegistry::RegisterNodeTemplate(TUniquePtr<INodeTemplateRegistryEntry>&& InEntry)
 	{
 		METASOUND_LLM_SCOPE;
@@ -1237,6 +1331,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				InFunc(*(*Entry));
 				return true;
 			}
+#if WITH_EDITORONLY_DATA
+			else if (const FNodeMigrationInfo* Migration = NodeMigrations.Find(InKey))
+			{
+				TArray<const FNodeMigrationInfo*> Migrations;
+				NodeMigrations.MultiFindPointer(InKey, Migrations);
+				for (const FNodeMigrationInfo* Info : Migrations)
+				{
+					UE_LOG(LogMetaSound, Error, TEXT("Node cannot be found because it has been migrated. %s. Please update your MetaSound Graph or add plugin %s as a depedency."), *Info->ToString(), *Info->ToPlugin.ToString());
+				}
+			}
+#endif // if WITH_EDITORONLY_DATA
 			return false;
 		};
 
@@ -1304,6 +1409,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	INodeClassRegistry* INodeClassRegistry::Get()
 	{
 		return &Metasound::Frontend::FNodeClassRegistry::Get();
+	}
+
+	INodeClassRegistry& INodeClassRegistry::GetChecked()
+	{
+		return Metasound::Frontend::FNodeClassRegistry::Get();
 	}
 
 	void INodeClassRegistry::ShutdownMetasoundFrontend()

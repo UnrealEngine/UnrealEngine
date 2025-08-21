@@ -61,119 +61,119 @@ namespace Metasound
 		};
 
 		template<typename ArrayType, typename std::enable_if<TArrayNodeSupport<ArrayType>::bIsArrayGetSupported, bool>::type = true>
-		bool RegisterArrayGetNode()
+		bool RegisterArrayGetNode(const Frontend::FModuleInfo& InModuleInfo)
 		{
 			using FNodeType = typename Metasound::TArrayGetNode<ArrayType>;
-			return Frontend::RegisterNode<FNodeType>();
+			return Frontend::RegisterNode<FNodeType>(InModuleInfo);
 		}
 
 		template<typename ArrayType, typename std::enable_if<!TArrayNodeSupport<ArrayType>::bIsArrayGetSupported, bool>::type = true>
-		bool RegisterArrayGetNode()
+		bool RegisterArrayGetNode(const Frontend::FModuleInfo& InModuleInfo)
 		{
 			// No op if not supported
 			return true;
 		}
 
 		template<typename ArrayType, typename std::enable_if<TArrayNodeSupport<ArrayType>::bIsArraySetSupported, bool>::type = true>
-		bool RegisterArraySetNode()
+		bool RegisterArraySetNode(const Frontend::FModuleInfo& InModuleInfo)
 		{
 			using FNodeType = typename Metasound::TArraySetNode<ArrayType>;
 
 			static_assert(TArrayNodeSupport<ArrayType>::bIsArraySetSupported, "TArraySetNode<> is not supported by array type");
 
-			return Frontend::RegisterNode<FNodeType>();
+			return Frontend::RegisterNode<FNodeType>(InModuleInfo);
 		}
 
 		template<typename ArrayType, typename std::enable_if<!TArrayNodeSupport<ArrayType>::bIsArraySetSupported, bool>::type = true>
-		bool RegisterArraySetNode()
+		bool RegisterArraySetNode(const Frontend::FModuleInfo& InModuleInfo)
 		{
 			// No op if not supported
 			return true;
 		}
 
 		template<typename ArrayType, typename std::enable_if<TArrayNodeSupport<ArrayType>::bIsArraySubsetSupported, bool>::type = true>
-		bool RegisterArraySubsetNode()
+		bool RegisterArraySubsetNode(const Frontend::FModuleInfo& InModuleInfo)
 		{
 			using FNodeType = typename Metasound::TArraySubsetNode<ArrayType>;
 
 			static_assert(TArrayNodeSupport<ArrayType>::bIsArraySubsetSupported, "TArraySubsetNode<> is not supported by array type");
 
-			return Frontend::RegisterNode<FNodeType>();
+			return Frontend::RegisterNode<FNodeType>(InModuleInfo);
 		}
 
 		template<typename ArrayType, typename std::enable_if<!TArrayNodeSupport<ArrayType>::bIsArraySubsetSupported, bool>::type = true>
-		bool RegisterArraySubsetNode()
+		bool RegisterArraySubsetNode(const Frontend::FModuleInfo& InModuleInfo)
 		{
 			// No op if not supported
 			return true;
 		}
 
 		template<typename ArrayType, typename std::enable_if<TArrayNodeSupport<ArrayType>::bIsArrayConcatSupported, bool>::type = true>
-		bool RegisterArrayConcatNode()
+		bool RegisterArrayConcatNode(const Frontend::FModuleInfo& InModuleInfo)
 		{
 			using FNodeType = typename Metasound::TArrayConcatNode<ArrayType>;
 
 			static_assert(TArrayNodeSupport<ArrayType>::bIsArrayConcatSupported, "TArrayConcatNode<> is not supported by array type");
 
-			return Frontend::RegisterNode<FNodeType>();
+			return Frontend::RegisterNode<FNodeType>(InModuleInfo);
 		}
 
 		template<typename ArrayType, typename std::enable_if<!TArrayNodeSupport<ArrayType>::bIsArrayConcatSupported, bool>::type = true>
-		bool RegisterArrayConcatNode()
+		bool RegisterArrayConcatNode(const Frontend::FModuleInfo& InModuleInfo)
 		{
 			// No op if not supported
 			return true;
 		}
 
 		template<typename ArrayType, typename std::enable_if<TArrayNodeSupport<ArrayType>::bIsArrayNumSupported, bool>::type = true>
-		bool RegisterArrayNumNode()
+		bool RegisterArrayNumNode(const Frontend::FModuleInfo& InModuleInfo)
 		{
-			return Frontend::RegisterNode<Metasound::TArrayNumNode<ArrayType>>();
+			return Frontend::RegisterNode<Metasound::TArrayNumNode<ArrayType>>(InModuleInfo);
 		}
 
 		template<typename ArrayType, typename std::enable_if<!TArrayNodeSupport<ArrayType>::bIsArrayNumSupported, bool>::type = true>
-		bool RegisterArrayNumNode()
+		bool RegisterArrayNumNode(const Frontend::FModuleInfo& InModuleInfo)
 		{
 			// No op if not supported
 			return true;
 		}
 
 		template<typename ArrayType, typename std::enable_if<TArrayNodeSupport<ArrayType>::bIsArrayShuffleSupported, bool>::type = true>
-		bool RegisterArrayShuffleNode()
+		bool RegisterArrayShuffleNode(const Frontend::FModuleInfo& InModuleInfo)
 		{
 			using FNodeType = typename Metasound::TArrayShuffleNode<ArrayType>;
-			return Frontend::RegisterNode<FNodeType>();
+			return Frontend::RegisterNode<FNodeType>(InModuleInfo);
 		}
 
 		template<typename ArrayType, typename std::enable_if<!TArrayNodeSupport<ArrayType>::bIsArrayShuffleSupported, bool>::type = true>
-		bool RegisterArrayShuffleNode()
+		bool RegisterArrayShuffleNode(const Frontend::FModuleInfo& InModuleInfo)
 		{
 			// No op if not supported
 			return true;
 		}
 
 		template<typename ArrayType, typename std::enable_if<TArrayNodeSupport<ArrayType>::bIsArrayRandomGetSupported, bool>::type = true>
-		bool RegisterArrayRandomGetNode()
+		bool RegisterArrayRandomGetNode(const Frontend::FModuleInfo& InModuleInfo)
 		{
 			using FNodeType = typename Metasound::TArrayRandomGetNode<ArrayType>;
-			return Frontend::RegisterNode<FNodeType>();
+			return Frontend::RegisterNode<FNodeType>(InModuleInfo);
 		}
 
 		template<typename ArrayType, typename std::enable_if<!TArrayNodeSupport<ArrayType>::bIsArrayRandomGetSupported, bool>::type = true>
-		bool RegisterArrayRandomGetNode()
+		bool RegisterArrayRandomGetNode(const Frontend::FModuleInfo& InModuleInfo)
 		{
 			// No op if not supported
 			return true;
 		}
 
 		template<typename ArrayType, typename std::enable_if<TArrayNodeSupport<ArrayType>::bIsArrayNumSupported, bool>::type = true>
-		bool RegisterArrayLastIndexNode()
+		bool RegisterArrayLastIndexNode(const Frontend::FModuleInfo& InModuleInfo)
 		{
-			return Frontend::RegisterNode<Metasound::TArrayLastIndexNode<ArrayType>>();
+			return Frontend::RegisterNode<Metasound::TArrayLastIndexNode<ArrayType>>(InModuleInfo);
 		}
 
 		template<typename ArrayType, typename std::enable_if<!TArrayNodeSupport<ArrayType>::bIsArrayNumSupported, bool>::type = true>
-		bool RegisterArrayLastIndexNode()
+		bool RegisterArrayLastIndexNode(const Frontend::FModuleInfo& InModuleInfo)
 		{
 			// No op if not supported
 			return true;
@@ -187,18 +187,18 @@ namespace Metasound
 		 * array elements.
 		 */
 		template<typename ArrayType>
-		bool RegisterArrayNodes()
+		bool RegisterArrayNodes(const FModuleInfo& InModuleInfo)
 		{
 			using namespace MetasoundArrayNodesPrivate;
 
-			bool bSuccess = RegisterArrayNumNode<ArrayType>();
-			bSuccess = bSuccess && RegisterArrayGetNode<ArrayType>();
-			bSuccess = bSuccess && RegisterArraySetNode<ArrayType>();
-			bSuccess = bSuccess && RegisterArraySubsetNode<ArrayType>();
-			bSuccess = bSuccess && RegisterArrayConcatNode<ArrayType>();
-			bSuccess = bSuccess && RegisterArrayShuffleNode<ArrayType>();
-			bSuccess = bSuccess && RegisterArrayRandomGetNode<ArrayType>();
-			bSuccess = bSuccess && RegisterArrayLastIndexNode<ArrayType>();
+			bool bSuccess = RegisterArrayNumNode<ArrayType>(InModuleInfo);
+			bSuccess = bSuccess && RegisterArrayGetNode<ArrayType>(InModuleInfo);
+			bSuccess = bSuccess && RegisterArraySetNode<ArrayType>(InModuleInfo);
+			bSuccess = bSuccess && RegisterArraySubsetNode<ArrayType>(InModuleInfo);
+			bSuccess = bSuccess && RegisterArrayConcatNode<ArrayType>(InModuleInfo);
+			bSuccess = bSuccess && RegisterArrayShuffleNode<ArrayType>(InModuleInfo);
+			bSuccess = bSuccess && RegisterArrayRandomGetNode<ArrayType>(InModuleInfo);
+			bSuccess = bSuccess && RegisterArrayLastIndexNode<ArrayType>(InModuleInfo);
 			return bSuccess;
 		}
 	}

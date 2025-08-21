@@ -192,22 +192,19 @@ class FMetasoundFrontendModule : public IModuleInterface
 		RegisterNodeTemplate(MakeUnique<FAudioAnalyzerNodeTemplate>());
 		RegisterNodeTemplate(MakeUnique<FInputNodeTemplate>());
 		RegisterNodeTemplate(MakeUnique<FRerouteNodeTemplate>());
-
-		FMetasoundFrontendRegistryContainer* Registry = FMetasoundFrontendRegistryContainer::Get();
-		if (ensure(nullptr != Registry))
-		{
-			Registry->RegisterPendingNodes();
-		}
+		METASOUND_REGISTER_ITEMS_IN_MODULE
 	}
 
 	virtual void ShutdownModule() override
 	{
 		using namespace Metasound::Frontend;
 
+		METASOUND_UNREGISTER_ITEMS_IN_MODULE
 		UnregisterNodeTemplate(FAudioAnalyzerNodeTemplate::ClassName, FAudioAnalyzerNodeTemplate::VersionNumber);
 		UnregisterNodeTemplate(FInputNodeTemplate::ClassName, FInputNodeTemplate::VersionNumber);
 		UnregisterNodeTemplate(FRerouteNodeTemplate::ClassName, FRerouteNodeTemplate::VersionNumber);
 	}
 };
 
+METASOUND_IMPLEMENT_MODULE_REGISTRATION_LIST
 IMPLEMENT_MODULE(FMetasoundFrontendModule, MetasoundFrontend);

@@ -3,6 +3,7 @@
 #include "HarmonixMetasoundModule.h"
 
 #include "MetasoundDataTypeRegistrationMacro.h"
+#include "MetasoundFrontendModuleRegistrationMacros.h"
 #include "MetasoundGeneratorHandle.h"
 #include "MusicEnvironmentSubsystem.h"
 #include "Analysis/MetasoundFrontendAnalyzerRegistry.h"
@@ -29,7 +30,7 @@ void FHarmonixMetasoundModule::StartupModule()
 {
 	using namespace Metasound;
 
-	FMetasoundFrontendRegistryContainer::Get()->RegisterPendingNodes();
+	METASOUND_REGISTER_ITEMS_IN_MODULE
 
 	// Register passthrough analyzers for output watching
 	UMetasoundGeneratorHandle::RegisterPassthroughAnalyzerForType(
@@ -76,6 +77,8 @@ void FHarmonixMetasoundModule::StartupModule()
 
 void FHarmonixMetasoundModule::ShutdownModule()
 {
+	METASOUND_UNREGISTER_ITEMS_IN_MODULE
 }
 
+METASOUND_IMPLEMENT_MODULE_REGISTRATION_LIST
 IMPLEMENT_MODULE(FHarmonixMetasoundModule, HarmonixMetasound);

@@ -84,8 +84,13 @@ namespace Metasound::Frontend
 		 * @return True on success.
 		 */
 		virtual FNodeClassRegistryKey RegisterNode(TUniquePtr<Metasound::Frontend::INodeClassRegistryEntry>&& InEntry) override;
-
 		virtual bool UnregisterNode(const FNodeClassRegistryKey& InKey) override;
+
+#if WITH_EDITORONLY_DATA
+		virtual bool RegisterNodeMigration(const FNodeMigrationInfo& InMigrationInfo) override;
+		virtual bool UnregisterNodeMigration(const FNodeMigrationInfo& InMigrationInfo) override;
+#endif // if WITH_EDITORONLY_DATA
+
 		virtual bool IsNodeRegistered(const FNodeClassRegistryKey& InKey) const override;
 		virtual bool IsGraphRegistered(const FGraphRegistryKey& InKey) const override;
 
@@ -181,6 +186,10 @@ namespace Metasound::Frontend
 
 		// Registry in which we keep all information about nodes implemented in C++.
 		TMultiMap<FNodeClassRegistryKey, TSharedRef<INodeClassRegistryEntry, ESPMode::ThreadSafe>> RegisteredNodes;
+
+#if WITH_EDITORONLY_DATA
+		TMultiMap<FNodeClassRegistryKey, FNodeMigrationInfo> NodeMigrations;
+#endif
 
 		// Registry in which we keep all information about dynamically-generated templated nodes via in C++.
 		TMap<FNodeClassRegistryKey, TSharedRef<INodeTemplateRegistryEntry, ESPMode::ThreadSafe>> RegisteredNodeTemplates;

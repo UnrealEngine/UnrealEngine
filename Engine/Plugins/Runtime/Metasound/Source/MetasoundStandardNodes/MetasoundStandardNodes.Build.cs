@@ -31,6 +31,13 @@ namespace UnrealBuildTool.Rules
 			);
 
 			NumIncludedBytesPerUnityCPPOverride = 120 * 1024;
+
+			PrivateDefinitions.AddRange(
+				new string[]
+				{
+					"METASOUND_PLUGIN=Metasound",
+					"METASOUND_MODULE=MetasoundStandardNodes"
+				});
 		}
 	}
 }

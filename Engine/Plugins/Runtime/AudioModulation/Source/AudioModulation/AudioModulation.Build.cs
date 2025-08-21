@@ -66,6 +66,13 @@ namespace UnrealBuildTool.Rules
 			{
 				PublicDefinitions.Add("WITH_AUDIOMODULATION_METASOUND_SUPPORT=0");
 			}
+
+			PrivateDefinitions.AddRange(
+				new string[]
+				{
+					"METASOUND_PLUGIN=AudioModulation",
+					"METASOUND_MODULE=AudioModulation"
+				});
 		}
 	}
 }

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "MetasoundFrontendDocument.h"
+#include "MetasoundFrontendNodeMigration.h"
 #include "MetasoundFrontendRegistryKey.h"
 #include "MetasoundNodeInterface.h"
 #include "MetasoundNodeConstructorParams.h"
@@ -112,6 +113,14 @@ namespace Metasound::Frontend
 #else
 		UE_API virtual TInstancedStruct<FMetaSoundFrontendNodeConfiguration> CreateFrontendNodeConfiguration() const;
 #endif
+
+#if WITH_EDITORONLY_DATA
+		/** Name of the plugin registering this node. */
+		UE_API virtual FName GetPluginName() const;
+		
+		/** Name of the module registering this node. */
+		UE_API virtual FName GetModuleName() const;
+#endif
 	};
 
 	using INodeRegistryEntry UE_DEPRECATED(5.6, "Use INodeClassRegistryEntry instead") = INodeClassRegistryEntry;
@@ -173,6 +182,8 @@ namespace Metasound::Frontend
 		{
 			NodeRegistration,     //< Something was added to the registry.
 			NodeUnregistration,  //< Something was removed from the registry.
+			NodeMigrationRegistration, //< Something migrated.
+			NodeMigrationUnregistration, //< Module doing migration is unloaded.
 			Invalid
 		};
 
@@ -190,6 +201,16 @@ namespace Metasound::Frontend
 				case ETransactionType::NodeUnregistration:
 				{
 					return TEXT("Node Unregistration");
+				}
+
+				case ETransactionType::NodeMigrationRegistration:
+				{
+					return TEXT("Node Migration Registration");
+				}
+
+				case ETransactionType::NodeMigrationUnregistration:
+				{
+					return TEXT("Node Migration Unregistration");
 				}
 
 				case ETransactionType::Invalid:
@@ -254,6 +275,7 @@ namespace Metasound::Frontend
 
 
 		static UE_API INodeClassRegistry* Get();
+		static UE_API INodeClassRegistry& GetChecked();
 
 		UE_DEPRECATED(5.6, "This function is no longer supported")
 		static UE_API void ShutdownMetasoundFrontend();
@@ -275,11 +297,13 @@ namespace Metasound::Frontend
 
 		// Enqueue and init command for registering a node or data type.
 		// The command queue will be processed on module init or when calling `RegisterPendingNodes()`
+		UE_DEPRECATED(5.7, "Enqueuing init commands is no longer support. See MetasoundFrontendModuleRegistrationMacros.h for information on queuing up registeration actions.")
 		virtual bool EnqueueInitCommand(TUniqueFunction<void()>&& InFunc) = 0;
 
 		virtual void SetObjectReferencer(TUniquePtr<IObjectReferencer> InReferencer) = 0;
 
 		// This is called on module startup. This invokes any registration commands enqueued by our registration macros.
+		UE_DEPRECATED(5.7, "Replace with METASOUND_REGISTER_ITEMS_IN_MODULE. See MetasoundFrontendModuleRegistrationMacros.h for more info on triggering registration of nodes and data types.")
 		virtual void RegisterPendingNodes() = 0;
 
 		// Wait for async graph registration to complete for a specific graph
@@ -307,6 +331,14 @@ namespace Metasound::Frontend
 		 * @return True on success, false on failure.
 		 */
 		virtual bool UnregisterNode(const FNodeClassRegistryKey& InKey) = 0;
+
+#if WITH_EDITORONLY_DATA
+		/** Register a node migration from one plugin and/or module to another. */
+		virtual bool RegisterNodeMigration(const FNodeMigrationInfo& InMigrationInfo) = 0;
+		
+		/** Unregister a node migration from one plugin and/or module to another. This should be used during module shutdown. */
+		virtual bool UnregisterNodeMigration(const FNodeMigrationInfo& InMigrationInfo) = 0;
+#endif
 
 		/** Returns true if the provided registry key corresponds to a valid registered node. */
 		virtual bool IsNodeRegistered(const FNodeClassRegistryKey& InKey) const = 0;

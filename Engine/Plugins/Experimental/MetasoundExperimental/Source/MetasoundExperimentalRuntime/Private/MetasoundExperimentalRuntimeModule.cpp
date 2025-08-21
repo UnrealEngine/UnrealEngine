@@ -2,26 +2,20 @@
 
 #include "MetasoundExperimentalRuntimeModule.h"
 
-#include "MetasoundCatMixerNode.h"
-#include "MetasoundChannelAgnosticType.h"
-#include "MetasoundDataTypeRegistrationMacro.h"
-#include "Misc/Paths.h"
+#include "MetasoundFrontendModuleRegistrationMacros.h"
 #include "Modules/ModuleManager.h"
 
 void FMetasoundExperimentalRuntimeModule::StartupModule()
 {
 	FModuleManager::Get().LoadModule("AudioExperimentalRuntime");
-	FMetasoundFrontendRegistryContainer::Get()->RegisterPendingNodes();
-
-	// Datatypes.
-	//Metasound::Frontend::RegisterDataType<Metasound::FChannelAgnosticType>();
+	METASOUND_REGISTER_ITEMS_IN_MODULE
 }
 
 void FMetasoundExperimentalRuntimeModule::ShutdownModule()
 {
+	METASOUND_UNREGISTER_ITEMS_IN_MODULE
 }
+
+METASOUND_IMPLEMENT_MODULE_REGISTRATION_LIST
 IMPLEMENT_MODULE(FMetasoundExperimentalRuntimeModule, MetasoundExperimentalRuntime);
 
-//#if WITH_ENGINE
-//#error ("Being linked with Engine")
-//#endif //

@@ -15,7 +15,8 @@
 
 #define LOCTEXT_NAMESPACE "MetasoundStandardNodes_Conversion"
 
-#define METASOUND_REGISTER_CONVERSION(NodeClass, FromDataType, ToDataType) static bool bSuccessfullyRegisteredConversion##NodeClass = FMetasoundFrontendRegistryContainer::Get()->EnqueueInitCommand([]() { Metasound::RegisterConversionOperator<FromDataType, ToDataType>(); });
+#define METASOUND_REGISTER_CONVERSION(NodeClass, FromDataType, ToDataType) \
+	METASOUND_IMPLEMENT_REGISTRATION_ACTION(UE_JOIN(Conversion,NodeClass), (&Metasound::RegisterConversionOperator<FromDataType, ToDataType>), nullptr)
 
 namespace Metasound
 {
@@ -299,7 +300,7 @@ namespace Metasound
 
 
 	template<typename TFromType, typename TToType>
-	void RegisterConversionOperator()
+	bool RegisterConversionOperator(const Frontend::FModuleInfo& InModuleInfo)
 	{
 		using FConverterNodeRegistryKey = ::Metasound::Frontend::FConverterNodeRegistryKey;
 		using FConverterNodeInfo = ::Metasound::Frontend::FConverterNodeInfo;
@@ -318,7 +319,7 @@ namespace Metasound
 			Metasound::Frontend::FNodeRegistryKey(Metadata)
 		};
 
-		FMetasoundFrontendRegistryContainer::Get()->RegisterConversionNode(RegistryKey, ConverterNodeInfo);
+		return FMetasoundFrontendRegistryContainer::Get()->RegisterConversionNode(RegistryKey, ConverterNodeInfo);
 	}
 
 	METASOUND_REGISTER_CONVERSION(FConversionFloatToTime, float, FTime)

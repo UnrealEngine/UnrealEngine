@@ -18,6 +18,7 @@
 
 #if WITH_AUDIOMODULATION_METASOUND_SUPPORT
 #include "MetasoundDataTypeRegistrationMacro.h"
+#include "MetasoundFrontendModuleRegistrationMacros.h"
 #include "MetasoundFrontendRegistries.h"
 
 REGISTER_METASOUND_DATATYPE(AudioModulation::FSoundModulatorAsset, "Modulator", Metasound::ELiteralType::UObjectProxy, USoundModulatorBase);
@@ -329,7 +330,7 @@ void FAudioModulationModule::StartupModule()
 	// so check that the MetaSoundEngine is loaded prior to pending Modulation defined classes
 	FModuleManager::Get().LoadModuleChecked("MetasoundEngine");
 
-	FMetasoundFrontendRegistryContainer::Get()->RegisterPendingNodes();
+	METASOUND_REGISTER_ITEMS_IN_MODULE
 #endif // WITH_AUDIOMODULATION_METASOUND_SUPPORT
 
 	UE_LOG(LogAudioModulation, Log, TEXT("Audio Modulation Initialized"));
@@ -339,8 +340,16 @@ void FAudioModulationModule::ShutdownModule()
 {
 	LLM_SCOPE(ELLMTag::AudioMixerPlugins);
 	IModularFeatures::Get().UnregisterModularFeature(FAudioModulationPluginFactory::GetModularFeatureName(), &ModulationPluginFactory);
+
+#if WITH_AUDIOMODULATION_METASOUND_SUPPORT
+	UE_LOG(LogAudioModulation, Log, TEXT("Unregistering Modulation MetaSound Nodes..."));
+	METASOUND_UNREGISTER_ITEMS_IN_MODULE
+#endif // WITH_AUDIOMODULATION_METASOUND_SUPPORT
+
 	UE_LOG(LogAudioModulation, Log, TEXT("Audio Modulation Shutdown"));
 }
 
-
+#if WITH_AUDIOMODULATION_METASOUND_SUPPORT
+METASOUND_IMPLEMENT_MODULE_REGISTRATION_LIST
+#endif
 IMPLEMENT_MODULE(FAudioModulationModule, AudioModulation);

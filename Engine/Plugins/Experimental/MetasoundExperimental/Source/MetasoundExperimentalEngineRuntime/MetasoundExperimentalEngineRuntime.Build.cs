@@ -37,5 +37,13 @@ public class MetasoundExperimentalEngineRuntime : ModuleRules
 				"SignalProcessing"
 			}
 		);
+
+		PrivateDefinitions.AddRange(
+			new string[]
+			{
+				"METASOUND_PLUGIN=MetasoundExperimental",
+				"METASOUND_MODULE=MetasoundExperimentalEngineRuntime"
+			}
+		);
 	}
 }
