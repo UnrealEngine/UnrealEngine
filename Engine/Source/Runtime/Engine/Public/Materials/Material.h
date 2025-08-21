@@ -1309,8 +1309,6 @@ public:
 #if WITH_EDITORONLY_DATA
 	/** Return true if the material support shading model override */
 	ENGINE_API bool SupportsShadingModelOverride() const;
-
-	ENGINE_API virtual void SyncLayersRuntimeGraphCache(FMaterialLayersFunctions* OverrideLayers) override;
 #endif
 
 #if WITH_EDITOR

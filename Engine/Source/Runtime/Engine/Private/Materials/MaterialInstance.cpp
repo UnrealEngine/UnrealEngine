@@ -3745,14 +3745,6 @@ void UMaterialInstance::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutC
 	Super::DeclareConstructClasses(OutConstructClasses, SpecificSubclass);
 	OutConstructClasses.Add(FTopLevelAssetPath(UMaterialInstanceEditorOnlyData::StaticClass()));
 }
-
-void UMaterialInstance::SyncLayersRuntimeGraphCache(FMaterialLayersFunctions* OverrideLayers)
-{
-	if (Parent)
-	{
-		Parent->SyncLayersRuntimeGraphCache(OverrideLayers);
-	}
-}
 #endif
 
 void UMaterialInstance::BeginDestroy()

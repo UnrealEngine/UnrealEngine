@@ -119,25 +119,6 @@ struct FMaterialLayersFunctionsEditorOnlyData
 #endif // WITH_EDITOR
 };
 
-
-USTRUCT() 
-struct FMaterialLayersFunctionsRuntimeGraphCache
-{
-	GENERATED_BODY()
-
-
-	TArray<TObjectPtr<UMaterialExpressionMaterialFunctionCall>> LayerCallers;
-	TArray<TObjectPtr<UMaterialExpressionMaterialFunctionCall>> BlendCallers;
-
-#if WITH_EDITOR
-	FMaterialExpressionCollection								ExpressionCollection;
-
-	TArray<TObjectPtr<UMaterialExpressionMaterialFunctionCall>> NodeMaterialGraphExpressions;
-	TArray<TObjectPtr<UMaterialExpressionMaterialFunctionCall>> NodeMaterialGraphExpressionsBlends;
-	TArray<TObjectPtr<UMaterial>>								NodePreviewMaterials;
-#endif
-};
-
 struct FMaterialLayerStackFunctionsCache
 {
 	//Helper struct for managing available layers and blends across parent/instance materials utilising the LayerStack node.
@@ -156,8 +137,6 @@ struct FMaterialLayersFunctionsRuntimeData
 	UPROPERTY(EditAnywhere, Category = MaterialLayers)
 	TArray<TObjectPtr<class UMaterialFunctionInterface>> Blends;
 
-	mutable TSharedPtr<FMaterialLayersFunctionsRuntimeGraphCache> RuntimeGraphCache;
-
 	// In multiple locations there are const references to this runtime data/it's children, 
 	// so this mutable entry is required to ensure we can keep available layers/blend up to date across all instances.
 	mutable TSharedPtr<FMaterialLayerStackFunctionsCache> LayerStackCache;
@@ -166,7 +145,6 @@ struct FMaterialLayersFunctionsRuntimeData
 	FMaterialLayersFunctionsRuntimeData(const FMaterialLayersFunctionsRuntimeData& Rhs)
 		: Layers(Rhs.Layers)
 		, Blends(Rhs.Blends)
-		, RuntimeGraphCache(Rhs.RuntimeGraphCache)
 		, LayerStackCache(Rhs.LayerStackCache)
 	{}
 
@@ -176,7 +154,6 @@ struct FMaterialLayersFunctionsRuntimeData
 	{
 		Layers = Rhs.Layers;
 		Blends = Rhs.Blends;
-		RuntimeGraphCache = Rhs.RuntimeGraphCache;
 		LayerStackCache = Rhs.LayerStackCache;
 		return *this;
 	}
@@ -189,7 +166,6 @@ struct FMaterialLayersFunctionsRuntimeData
 	{
 		Layers.Empty();
 		Blends.Empty();
-		RuntimeGraphCache.Reset();
 		LayerStackCache.Reset();
 	}
 
