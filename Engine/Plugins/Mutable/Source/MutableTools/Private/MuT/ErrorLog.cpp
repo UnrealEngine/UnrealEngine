@@ -248,11 +248,6 @@ namespace mu
 		TEXT("ED_SWITCH        "),
 		TEXT("MI_SWITCH        "),
 
-		TEXT("SC_MATERIAL_BREAK"),
-		TEXT("CO_MATERIAL_BREAK"),
-		TEXT("IM_MATERIAL_BREAK"),
-		TEXT("IM_PARAMETER_FROM_MATERIAL"),
-
 		TEXT("BO_EQUAL_SC_CONST"),
 		TEXT("BO_AND           "),
 		TEXT("BO_OR            "),

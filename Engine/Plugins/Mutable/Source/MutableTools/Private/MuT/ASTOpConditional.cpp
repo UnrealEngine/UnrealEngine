@@ -147,7 +147,7 @@ namespace mu
 			}
 		}
 
-		if (type == EOpType::IM_CONDITIONAL || type == EOpType::MI_CONDITIONAL)
+		if (type == EOpType::IM_CONDITIONAL)
 		{
 			// In a conditional we cannot guarantee the size and format.
 			// We check both options, and if they are the same we return that.

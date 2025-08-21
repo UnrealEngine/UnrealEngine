@@ -19,7 +19,6 @@
 #include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectGraphEditorToolkit.h"
 #include "MuCOE/CustomizableObjectEditor.h"
-#include "MuCOE/Nodes/CONodeMaterialBreak.h"
 #include "MuCOE/Nodes/CONodeMaterialConstant.h"
 #include "MuCOE/Nodes/CONodeMaterialVariation.h"
 #include "MuCOE/Nodes/CONodeMaterialSwitch.h"
@@ -638,8 +637,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 		{
 			ContextMenuBuilder.CreateTemplateNode<UCONodeMaterialConstant>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeMaterialVariation>(),
-			ContextMenuBuilder.CreateTemplateNode<UCONodeMaterialSwitch>(),
-			ContextMenuBuilder.CreateTemplateNode<UCONodeMaterialBreak>()
+			ContextMenuBuilder.CreateTemplateNode<UCONodeMaterialSwitch>()
 		};
 
 		AddNewNodeCategoryActionsFiltered(MaterialTemplateNodes, ContextMenuBuilder, NC_Material.ToString(), 2, Filter);

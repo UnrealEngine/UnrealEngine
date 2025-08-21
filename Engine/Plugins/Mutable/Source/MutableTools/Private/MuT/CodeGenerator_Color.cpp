@@ -21,7 +21,6 @@
 #include "MuT/ASTOpColorSampleImage.h"
 #include "MuT/ASTOpColorFromScalars.h"
 #include "MuT/ASTOpColorToSRGB.h"
-#include "MuT/ASTOpMaterialBreak.h"
 #include "MuT/CodeGenerator.h"
 #include "MuT/CodeGenerator_FirstPass.h"
 #include "MuT/ErrorLog.h"
@@ -30,7 +29,6 @@
 #include "MuT/NodeColourArithmeticOperation.h"
 #include "MuT/NodeColourConstant.h"
 #include "MuT/NodeColourFromScalars.h"
-#include "MuT/NodeColourMaterialBreak.h"
 #include "MuT/NodeColourParameter.h"
 #include "MuT/NodeColourSampleImage.h"
 #include "MuT/NodeColourSwitch.h"
@@ -119,11 +117,6 @@ namespace mu
 		{
 			const NodeColourTable* Table = static_cast<const NodeColourTable*>(Untyped.get());
 			GenerateColor_Table(Result, Options, Table);
-		}
-		else if (Untyped->GetType() == NodeColourMaterialBreak::GetStaticType())
-		{
-			const NodeColourMaterialBreak* Table = static_cast<const NodeColourMaterialBreak*>(Untyped.get());
-			GenerateColor_MaterialBreak(Result, Options, Table);
 		}
 		else
 		{
@@ -544,26 +537,6 @@ namespace mu
 				GenerateColor(BranchResults, Options, CellData );
 				return BranchResults.op;
 			});
-	}
-
-
-	//-------------------------------------------------------------------------------------------------
-	void CodeGenerator::GenerateColor_MaterialBreak(FColorGenerationResult& Result, const FGenericGenerationOptions& Options, const Ptr<const NodeColourMaterialBreak>& Typed)
-	{
-		Ptr<ASTOpMaterialBreak> MaterialOp = new ASTOpMaterialBreak();
-
-		// Set the parameter name that this break node will generate
-		MaterialOp->ParameterName = Typed->ParameterName;
-
-		// Generate Material Source
-		FMaterialGenerationOptions MaterialSourceOptions;
-		FMaterialGenerationResult MaterialSourceResult;
-
-		GenerateMaterial(MaterialSourceOptions, MaterialSourceResult, Typed->MaterialSource);
-		MaterialOp->Material = MaterialSourceResult.op;
-		MaterialOp->Type = EOpType::CO_MATERIAL_BREAK;
-
-		Result.op = MaterialOp;
 	}
 
 

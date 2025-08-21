@@ -550,8 +550,6 @@ namespace mu
 					case EOpType::IM_PARAMETER:
 					case EOpType::ME_PARAMETER:
 					case EOpType::MA_PARAMETER:
-					case EOpType::MI_PARAMETER:
-					case EOpType::IM_PARAMETER_FROM_MATERIAL:
 						bIsConstantSubgraph = false;
 						break;
 					default:

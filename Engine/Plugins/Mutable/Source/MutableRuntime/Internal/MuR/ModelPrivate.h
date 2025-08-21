@@ -373,9 +373,6 @@ namespace mu
 		 */
 		TArray<TArray<uint16>> ParameterLists;
 
-		/** Constant Material Data */
-		TArray<TSharedPtr<const FMaterial>> ConstantMaterials;
-
 #if WITH_EDITOR
 		/** 
 		 * State of the program. True unless the streamed resources were destroyed,
@@ -410,7 +407,6 @@ namespace mu
             Arch << Parameters;
             Arch << Ranges;
             Arch << ParameterLists;
-			Arch << ConstantMaterials;
         }
 
         /** */
@@ -440,7 +436,6 @@ namespace mu
             Arch >> Parameters;
             Arch >> Ranges;
             Arch >> ParameterLists;
-            Arch >> ConstantMaterials;
         }
 
         /** Debug method that sanity-checks the program with a variety of tests. */
@@ -458,7 +453,6 @@ namespace mu
 					return ConstantImageLODsStreamed.Contains(RomIndex);
 				case uint32(ERomDataType::Mesh):
 					return ConstantMeshesStreamed.Contains(RomIndex);
-				//TODO(Max): Make materials loadable and unloadable from a rom
 				default:
 					check(false);
 					break;
@@ -502,7 +496,6 @@ namespace mu
 				}
 				break;
 			}
-			//TODO(Max): Make materials loadable and unloadable from a rom
 			default:
 				check(false);
 				break;
@@ -683,11 +676,6 @@ namespace mu
             return index;
         }
 
-		OP::ADDRESS AddConstant(TSharedPtr<const FMaterial> Material)
-		{
-			OP::ADDRESS index = OP::ADDRESS(ConstantMaterials.AddUnique(Material));
-			return index;
-		}
 
 		inline TSharedPtr<const FImage> GetImageLOD(FConstantResourceIndex Index) const
 		{

@@ -9,10 +9,7 @@
 #include "MuR/Material.h"
 #include "MuT/AST.h"
 #include "MuT/ASTOpConditional.h"
-#include "MuT/ASTOpConstantResource.h"
-#include "MuT/ASTOpImagePixelFormat.h"
-#include "MuT/ASTOpImageResize.h"
-#include "MuT/ASTOpMaterialBreak.h"
+#include "MuT/ASTOpConstantMaterial.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/CodeGenerator.h"
 #include "MuT/CodeGenerator_FirstPass.h"
@@ -35,97 +32,29 @@ namespace mu
 
 	void CodeGenerator::GenerateMaterial(const FMaterialGenerationOptions& InOptions, FMaterialGenerationResult& Result , const Ptr<const NodeMaterial>& InUntypedNode)
 	{
-		// Early out
 		if (!InUntypedNode)
 		{
-			Result = FMaterialGenerationResult();
 			return;
 		}
 
-		// See if it was already generated
-		FGeneratedCacheKey Key;
-		Key.Node = InUntypedNode;
-		Key.Options = InOptions;
-		{
-			UE::TUniqueLock Lock(GeneratedMaterials.Mutex);
-			FGeneratedMaterialsMap::ValueType* Found = GeneratedMaterials.Map.Find(Key);
-			if (Found)
-			{
-				Result = *Found;
-				return;
-			}
-		}
+		const NodeMaterial* Node = InUntypedNode.get();
 
 		// Generate for each different type of node
-		const NodeMaterial* Node = InUntypedNode.get();
 		switch (Node->GetType()->Type)
 		{
-		case Node::EType::MaterialConstant:
-			GenerateMaterial_Constant(InOptions, Result, static_cast<const NodeMaterialConstant*>(Node)); 
-			break;
-		
-		case Node::EType::MaterialSwitch:
-			GenerateMaterial_Switch(InOptions, Result, static_cast<const NodeMaterialSwitch*>(Node));
-			break;
-
-		case Node::EType::MaterialVariation:
-			GenerateMaterial_Variation(InOptions, Result, static_cast<const NodeMaterialVariation*>(Node));
-			break;
-
-		case Node::EType::MaterialTable:
-			GenerateMaterial_Table(InOptions, Result, static_cast<const NodeMaterialTable*>(Node));
-			break;
-
-		case Node::EType::MaterialParameter:
-			GenerateMaterial_Parameter(InOptions, Result, static_cast<const NodeMaterialParameter*>(Node));
-			break;
-
-		default: 
-			check(false);
+		case Node::EType::MaterialConstant: GenerateMaterial_Constant(InOptions, Result, static_cast<const NodeMaterialConstant*>(Node)); break;
+		case Node::EType::MaterialSwitch: GenerateMaterial_Switch(InOptions, Result, static_cast<const NodeMaterialSwitch*>(Node)); break;
+		case Node::EType::MaterialVariation: GenerateMaterial_Variation(InOptions, Result, static_cast<const NodeMaterialVariation*>(Node)); break;
+		case Node::EType::MaterialTable: GenerateMaterial_Table(InOptions, Result, static_cast<const NodeMaterialTable*>(Node)); break;
+		case Node::EType::MaterialParameter: GenerateMaterial_Parameter(InOptions, Result, static_cast<const NodeMaterialParameter*>(Node)); break;
+		default: check(false);
 		}
 	}
-
 
 	void CodeGenerator::GenerateMaterial_Constant(const FMaterialGenerationOptions& Options, FMaterialGenerationResult& Result, const NodeMaterialConstant* Node)
 	{
-		// Constant Material Resource
-		TSharedPtr<FMaterial> MaterialResource = MakeShared<FMaterial>();
-		MaterialResource->ReferenceID = Node->MaterialId;
-		MaterialResource->ColorParameters = Node->ColorValues;
-		MaterialResource->ScalarParameters = Node->ScalarValues;
-
-		// Constant Material Operation
-		Ptr<ASTOpConstantResource> ConstantMaterial = new ASTOpConstantResource();
-		ConstantMaterial->Type = EOpType::MI_CONSTANT;
-
-		//TODO: each image should have its own generation options
-		FImageGenerationOptions ImageOptions(Options.ComponentId, Options.LODIndex);
-		ImageOptions.ImageLayoutStrategy = Options.ImageLayoutStrategy;
-		ImageOptions.RectSize = Options.RectSize;
-		ImageOptions.LayoutBlockId = Options.LayoutBlockId;
-		ImageOptions.LayoutToApply = Options.LayoutToApply;
-
-		const TArray<TPair<FName, Ptr<NodeImage>>>& ImageValuesArray = Node->ImageValues.Array();
-
-		//Store the images into the operation so that we can link them later
-		for (int32 ImageIndex = 0; ImageIndex < ImageValuesArray.Num(); ++ImageIndex)
-		{
-			FName ImageParameterName = ImageValuesArray[ImageIndex].Key;
-			Ptr<NodeImage> ImageNode = ImageValuesArray[ImageIndex].Value;
-			FImageGenerationResult ImageResult;
-
-			GenerateImage(ImageOptions, ImageResult, ImageNode);
-
-			// Store lazy branches
-			ConstantMaterial->ImageOperations.Add(ImageParameterName, ASTChild(ConstantMaterial, ImageResult.op));
-		}
-
-		// Store the constant material
-		ConstantMaterial->SetValue(MaterialResource, CompilerOptions->OptimisationOptions.DiskCacheContext);
-
-		Result.op = ConstantMaterial;
+		Result.op = new ASTOpConstantMaterial(Node->MaterialId);
 	}
-
 
 	void CodeGenerator::GenerateMaterial_Switch(const FMaterialGenerationOptions& Options, FMaterialGenerationResult& Result, const NodeMaterialSwitch* Node)
 	{
@@ -165,7 +94,7 @@ namespace mu
 			else
 			{
 				// This argument is required. Empty material
-				OptionResult.op = GenerateMissingMaterialCode(TEXT("Material Switch"), Node->GetMessageContext());
+				OptionResult.op = new ASTOpConstantMaterial();
 			}
 
 			SwitchOp->Cases.Emplace(int16(OptionIndex), SwitchOp, OptionResult.op);
@@ -173,7 +102,6 @@ namespace mu
 
 		Result.op = SwitchOp;
 	}
-
 
 	void CodeGenerator::GenerateMaterial_Variation(const FMaterialGenerationOptions& Options, FMaterialGenerationResult& Result, const NodeMaterialVariation* Node)
 	{
@@ -218,7 +146,7 @@ namespace mu
 			else
 			{
 				// This argument is required
-				VariationOp = GenerateMissingMaterialCode(TEXT("Material Variation"), Node->GetMessageContext());
+				VariationOp = new ASTOpConstantMaterial();
 			}
 
 			Ptr<ASTOpConditional> conditional = new ASTOpConditional;
@@ -233,7 +161,6 @@ namespace mu
 		Result.op = LastOp;
 	}
 
-
 	void CodeGenerator::GenerateMaterial_Table(const FMaterialGenerationOptions& Options, FMaterialGenerationResult& Result, const NodeMaterialTable* Node)
 	{
 		Result.op = GenerateTableSwitch<NodeMaterialTable, ETableColumnType::Material, EOpType::MI_SWITCH>(*Node,
@@ -244,25 +171,12 @@ namespace mu
 				int32 MaterialId = Node.Table->GetPrivate()->Rows[RowIndex].Values[ColumnIndex].Int;
 				if (MaterialId != INDEX_NONE)
 				{
-					// TODO(Max): UE-314401
-					// Constant Material Resource
-					TSharedPtr<FMaterial> MaterialResource = MakeShared<FMaterial>();
-					MaterialResource->ReferenceID = MaterialId;
-
-					// Constant Material Operation
-					Ptr<ASTOpConstantResource> ConstantMaterial = new ASTOpConstantResource();
-					ConstantMaterial->Type = EOpType::MI_CONSTANT;
-
-					// Store the constant material
-					ConstantMaterial->SetValue(MaterialResource, CompilerOptions->OptimisationOptions.DiskCacheContext);
-
-					Op = ConstantMaterial;
+					Op = new ASTOpConstantMaterial(MaterialId);
 				}
 
 				return Op;
 			});
 	}
-
 
 	void CodeGenerator::GenerateMaterial_Parameter(const FMaterialGenerationOptions& InOptions, FMaterialGenerationResult& Result, const NodeMaterialParameter* InNode)
 	{
@@ -291,51 +205,9 @@ namespace mu
 			GenerateRange(RangeResult, InOptions, RangeNode);
 			MaterialOp->Ranges.Emplace(MaterialOp.get(), RangeResult.sizeOp, RangeResult.rangeName, RangeResult.rangeUID);
 		}
-		
-		// Copy Scalar and Color Names
-		MaterialOp->ColorParameterNames = InNode->ColorParameterNames;
-		MaterialOp->ScalarParameterNames = InNode->ScalarParameterNames;
-
-		// Generate Image Nodes
-		FImageGenerationResult ImageResult;
-		FImageGenerationOptions ImageOptions(InOptions.ComponentId, InOptions.LODIndex);
-		ImageOptions.ImageLayoutStrategy = InOptions.ImageLayoutStrategy;
-		ImageOptions.RectSize = InOptions.RectSize;
-		ImageOptions.LayoutBlockId = InOptions.LayoutBlockId;
-		ImageOptions.LayoutToApply = InOptions.LayoutToApply;
-		ImageOptions.MaterialParameter = MaterialOp->Parameter;
-
-		for (const TPair<FString, Ptr<NodeImage>>& ImageNode : InNode->ImageParameterNodes)
-		{
-			GenerateImage(ImageOptions, ImageResult, ImageNode.Value);
-
-			// Store lazy branches
-			MaterialOp->ImageOperations.Add(ImageNode.Key, ASTChild(MaterialOp, ImageResult.op));
-		}
 
 		Result.op = MaterialOp;
 
 		FirstPass.ParameterNodes.GenericParametersCache.Add(InNode, MaterialOp);
-	}
-
-
-	Ptr<ASTOp> CodeGenerator::GenerateMissingMaterialCode(const TCHAR* strWhere, const void* ErrorContext)
-	{
-		// Log an error message
-		FString Msg = FString::Printf(TEXT("Required connection not found: %s"), strWhere);
-		ErrorLog->Add(Msg, ELMT_ERROR, ErrorContext);
-
-		// Constant Material Operation
-		Ptr<ASTOpConstantResource> ConstantMaterial = new ASTOpConstantResource();
-		ConstantMaterial->Type = EOpType::MI_CONSTANT;
-
-		// Make a checkered debug image
-		TSharedPtr<FMaterial> GenerateMaterial = MakeShared<FMaterial>();
-		GenerateMaterial->ReferenceID = INDEX_NONE;
-
-		// Store the constant material
-		ConstantMaterial->SetValue(GenerateMaterial, CompilerOptions->OptimisationOptions.DiskCacheContext);
-
-		return ConstantMaterial;
 	}
 }

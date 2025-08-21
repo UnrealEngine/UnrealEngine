@@ -6,7 +6,6 @@
 
 #include "MuR/MutableMath.h"
 #include "MuR/MutableTrace.h"
-#include "MuR/Operations.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Serialisation.h"
@@ -14,7 +13,6 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/Platform.h"
 #include "Misc/AssertionMacros.h"
-#include "Engine/Texture.h"
 
 #include "MuR/ImageDataStorage.h"
 
@@ -128,12 +126,8 @@ namespace mu
 		uint16 RelevancyMinY = 0;
 		uint16 RelevancyMaxY = 0;
 
-		TStrongObjectPtr<UTexture> Texture;
-
 		/** Only valid if the right flags are set, this identifies a referenced image. */
 		uint32 ReferenceID = 0;
-
-		OP::ADDRESS LazyAddress = 0;
 
 		/** Pixel data for all lods. */
 		FImageDataStorage DataStorage;
@@ -154,7 +148,6 @@ namespace mu
 			Result->RelevancyMaxY = RelevancyMaxY;
 			Result->DataStorage = DataStorage;
 			Result->ReferenceID = ReferenceID;
-			Result->LazyAddress = LazyAddress;
 
 			return Result;
 		}
@@ -175,7 +168,6 @@ namespace mu
 			RelevancyMaxY = Other->RelevancyMaxY;
 			DataStorage = Other->DataStorage;
 			ReferenceID = Other->ReferenceID;
-			LazyAddress = Other->LazyAddress;
 		}
 
 		void CopyMove(FImage* Other)
@@ -192,8 +184,7 @@ namespace mu
 			RelevancyMinY = Other->RelevancyMinY;
 			RelevancyMaxY = Other->RelevancyMaxY;
 			ReferenceID = Other->ReferenceID;
-			LazyAddress = Other->LazyAddress;
-
+			
 			DataStorage = MoveTemp(Other->DataStorage);
 		}
 
@@ -209,8 +200,7 @@ namespace mu
 		{
 			return 
 				(DataStorage == Other.DataStorage) &&
-				(ReferenceID == Other.ReferenceID) &&
-				(LazyAddress == Other.LazyAddress);
+				(ReferenceID == Other.ReferenceID);
 		}
 
 		//-----------------------------------------------------------------------------------------
@@ -253,8 +243,6 @@ namespace mu
 		//! Get the rect inside the image bounding the non-black content of the image.
 		UE_API void GetNonBlackRect(FImageRect& OutRect) const;
 		UE_API void GetNonBlackRect_Reference(FImageRect& OutRect) const;
-
-		UE_API bool IsLazy() const;
 	};
 
 	/** This struct contains image operations that may need to allocate and free temporary images to work.
