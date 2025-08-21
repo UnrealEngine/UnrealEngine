@@ -44,7 +44,7 @@ public:
 
 	/** Format used to serialize the messages on the server's WebSockets.*/
 	UPROPERTY(Config, EditAnywhere, Category=Transport)
-	EWebSocketMessagingTransportFormat ServerTransportFormat = EWebSocketMessagingTransportFormat::Cbor;
+	EWebSocketMessagingTransportFormat ServerTransportFormat = EWebSocketMessagingTransportFormat::Json;
 
 	/**
 	 * For Json formatting only:
