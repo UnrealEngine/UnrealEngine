@@ -39,50 +39,69 @@ FIoStatus::~FIoStatus()
 {
 }
 
-FIoStatus::FIoStatus(EIoErrorCode Code)
-:	ErrorCode(Code)
+FIoStatus::FIoStatus(EIoErrorCode InErrorCode)
+	: ErrorCode(InErrorCode)
 {
-	ErrorMessage[0] = TEXT('\0');
 }
 
-FIoStatus::FIoStatus(EIoErrorCode Code, const FStringView& InErrorMessage)
-: ErrorCode(Code)
+FIoStatus::FIoStatus(EIoErrorCode InErrorCode, uint32 InSystemErrorCode)
+	: ErrorCode(InErrorCode)
+	, SystemErrorCode(InSystemErrorCode)
 {
-	const int32 ErrorMessageLength = FMath::Min(MaxErrorMessageLength - 1, InErrorMessage.Len());
-	FPlatformString::Convert(ErrorMessage, ErrorMessageLength, InErrorMessage.GetData(), ErrorMessageLength);
-	ErrorMessage[ErrorMessageLength] = TEXT('\0');
+}
+
+FIoStatus::FIoStatus(EIoErrorCode InErrorCode, const FStringView& InErrorMessage)
+	: ErrorMessage(InErrorMessage)
+	, ErrorCode(InErrorCode)
+{
+}
+
+FIoStatus::FIoStatus(EIoErrorCode InErrorCode, uint32 InSystemErrorCode, const FStringView& InErrorMessage)
+	: ErrorMessage(InErrorMessage)
+	, ErrorCode(InErrorCode)
+	, SystemErrorCode(InSystemErrorCode)
+{
 }
 
 FIoStatus& FIoStatus::operator=(const FIoStatus& Other)
 {
+	ErrorMessage = Other.ErrorMessage;
 	ErrorCode = Other.ErrorCode;
-	FMemory::Memcpy(ErrorMessage, Other.ErrorMessage, MaxErrorMessageLength * sizeof(TCHAR));
+	SystemErrorCode	= Other.SystemErrorCode;
 
 	return *this;
 }
 
 FIoStatus& FIoStatus::operator=(const EIoErrorCode InErrorCode)
 {
+	ErrorMessage.Reset();
 	ErrorCode = InErrorCode;
-	ErrorMessage[0] = TEXT('\0');
+	SystemErrorCode = 0;
 
 	return *this;
 }
 
 bool FIoStatus::operator==(const FIoStatus& Other) const
 {
-	return ErrorCode == Other.ErrorCode &&
-		FPlatformString::Stricmp(ErrorMessage, Other.ErrorMessage) == 0;
+	return ErrorMessage == Other.ErrorMessage && ErrorCode == Other.ErrorCode && SystemErrorCode == Other.SystemErrorCode;
 }
 
 FString FIoStatus::ToString() const
 {
-	if (ErrorMessage[0] == TEXT('\0'))
+	if (ErrorMessage.IsEmpty())
 	{
-		return FString::Format(TEXT("({0})"), { GetIoErrorText(ErrorCode) });
+		if (LIKELY(SystemErrorCode == 0))
+		{
+			return FString::Format(TEXT("({0})"), { GetIoErrorText(ErrorCode) });
+		}
+		return FString::Format(TEXT("({0}, SystemErrorCode={1})"), { GetIoErrorText(ErrorCode), SystemErrorCode });
 	}
 
-	return FString::Format(TEXT("{0} ({1})"), { ErrorMessage, GetIoErrorText(ErrorCode) });
+	if (LIKELY(SystemErrorCode == 0))
+	{
+		return FString::Format(TEXT("{0} ({1})"), { *ErrorMessage, GetIoErrorText(ErrorCode) });
+	}
+	return FString::Format(TEXT("{0} ({1}, SystemErrorCode={2})"), { *ErrorMessage, GetIoErrorText(ErrorCode), SystemErrorCode });
 }
 
 void StatusOrCrash(const FIoStatus& Status)
