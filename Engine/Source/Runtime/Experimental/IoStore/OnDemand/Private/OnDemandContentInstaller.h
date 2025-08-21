@@ -85,7 +85,6 @@ class FOnDemandContentInstaller
 			TArray<Private::FResolvedContainerChunks>	ResolvedChunks;
 			TArray<FChunkHttpRequestHandle>				HttpRequestHandles;
 			FOnDemandInstallProgress					Progress;
-			uint64										ResolvedChunkCount = 0;
 			uint64										DownloadedChunkCount = 0;
 			uint64										LastProgressCycles = 0;
 			std::atomic_bool							bHttpRequestsIssued{false};
@@ -213,8 +212,9 @@ public:
 private:
 	void							TryExecuteNextRequest();
 	void							ExecuteRequest(FRequest& Request);
+	void							PinCachedChunks(FRequest::FInstall& InstallRequest, TFunctionRef<void(int32, int32, bool)> OnChunkFound) const;
 	void							ProcessInstallRequest(FRequest& Request);
-	void							ExecuteInstallRequest(FRequest& Request, bool bRemoveAlreadyCachedChunks);
+	void							ExecuteInstallRequest(FRequest& Request);
 	void							ExecutePurgeRequest(FRequest& Request);
 	void							ExecuteDefragRequest(FRequest& Request);
 	void							ExecuteVerifyRequest(FRequest& Request);

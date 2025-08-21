@@ -2,6 +2,7 @@
 
 #include "OnDemandContentInstaller.h"
 
+#include "Algo/Accumulate.h"
 #include "Algo/RemoveIf.h"
 #include "Async/UniqueLock.h"
 #include "Containers/RingBuffer.h"
@@ -427,7 +428,7 @@ void FOnDemandContentInstaller::ExecuteRequest(FRequest& Request)
 
 		void operator()(FRequest::FInstall&)
 		{
-			Installer.ExecuteInstallRequest(Request, /*bRemoveAlreadyCachedChunks*/ true);
+			Installer.ExecuteInstallRequest(Request);
 		}
 
 		void operator()(FRequest::FPurge&)
@@ -456,6 +457,43 @@ void FOnDemandContentInstaller::ExecuteRequest(FRequest& Request)
 
 	FVisitor Visitor { .Installer = *this, .Request = Request };
 	Visit(Visitor, Request.Variant);
+}
+
+void FOnDemandContentInstaller::PinCachedChunks(FOnDemandContentInstaller::FRequest::FInstall& InstallRequest, TFunctionRef<void(int32, int32, bool)> OnChunkFound) const
+{
+	const TSharedPtr<FOnDemandInternalContentHandle>& ContentHandle = InstallRequest.Args.ContentHandle.Handle;
+
+	// Find all chunks we need to fetch from the resolved chunk(s)
+	
+	for (int32 ContainerIndex = 0; Private::FResolvedContainerChunks& ResolvedChunks : InstallRequest.ResolvedChunks)
+	{
+		TArray<int32, TInlineAllocator<64>> CachedEntryIndices;
+		for (int32 EntryIndex : ResolvedChunks.EntryIndices)
+		{
+			const FOnDemandChunkEntry& Entry = ResolvedChunks.Container->ChunkEntries[EntryIndex];
+			const bool bCached = IoStore.InstallCache->IsChunkCached(Entry.Hash);
+			if (bCached)
+			{
+				CachedEntryIndices.Add(EntryIndex);
+			}
+			
+			OnChunkFound(ContainerIndex, EntryIndex, bCached);
+		}
+
+		// Add references to existing chunk(s)
+		if (CachedEntryIndices.IsEmpty() == false)
+		{
+			TUniqueLock Lock(IoStore.ContainerMutex);
+
+			FOnDemandChunkEntryReferences& References = ResolvedChunks.Container->FindOrAddChunkEntryReferences(*ContentHandle);
+			for (int32 EntryIndex : CachedEntryIndices)
+			{
+				References.Indices[EntryIndex] = true;
+			}
+		}
+
+		ContainerIndex++;
+	}
 }
 
 void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
@@ -564,57 +602,47 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 		return CompleteInstallRequest(Request);
 	}
 
+	bool bExecuteRequest = false;
+	{
+		TUniqueLock Lock(Mutex);
+		if (CurrentRequest == nullptr)
+		{
+			CurrentRequest = &Request;
+			bExecuteRequest = true;
+		}
+	}
+
+	if (bExecuteRequest)
+	{
+		// Execute immediately, let ExecuteInstallRequest handle chunk pinning
+
+		check(CurrentRequest == &Request);
+		ExecuteInstallRequest(Request);
+		return;
+	}
+
 	uint64 TotalContentSize	= 0;
 	uint64 TotalInstallSize	= 0;
 
-	// Find all chunks we need to fetch from the resolved chunk(s)
+	// Pin any already cached chunks while waiting for execution
+	PinCachedChunks(InstallRequest, [&InstallRequest, &TotalContentSize, &TotalInstallSize](const int32 ContainerIndex, const int32 EntryIndex, const bool bCached)
 	{
-		for (int32 ContainerIndex = 0; FResolvedContainerChunks& ResolvedChunks : InstallRequest.ResolvedChunks)
+		const FOnDemandChunkEntry& Entry = InstallRequest.ResolvedChunks[ContainerIndex].Container->ChunkEntries[EntryIndex];
+		TotalContentSize += Entry.GetDiskSize();
+
+		if (bCached)
 		{
-			TArray<int32, TInlineAllocator<64>> CachedEntryIndices;
-			for (int32 EntryIndex : ResolvedChunks.EntryIndices)
-			{
-				const FOnDemandChunkEntry& Entry = ResolvedChunks.Container->ChunkEntries[EntryIndex];
-				const bool bCached = IoStore.InstallCache->IsChunkCached(Entry.Hash);
-				if (bCached)
-				{
-					CachedEntryIndices.Add(EntryIndex);
-				}
-				else
-				{
-					InstallRequest.HttpRequestHandles.Add(FChunkHttpRequestHandle
-					{
-						.Handle			= nullptr,
-						.ContainerIndex = ContainerIndex,
-						.EntryIndex		= EntryIndex
-					});
-					TotalInstallSize += Entry.GetDiskSize();
-				}
-				++InstallRequest.ResolvedChunkCount;
-				TotalContentSize += Entry.GetDiskSize();
-			}
-
-			// Add references to existing chunk(s)
-			if (CachedEntryIndices.IsEmpty() == false)
-			{
-				TUniqueLock Lock(IoStore.ContainerMutex);
-
-				FOnDemandChunkEntryReferences& References = ResolvedChunks.Container->FindOrAddChunkEntryReferences(*ContentHandle);
-				for (int32 EntryIndex : CachedEntryIndices)
-				{
-					References.Indices[EntryIndex] = true;
-				}
-			}
-
-			ContainerIndex++;
+			return;
 		}
-	}
+		
+		TotalInstallSize += Entry.GetDiskSize();
+	});
 
 	InstallRequest.Progress.TotalContentSize	= TotalContentSize;
 	InstallRequest.Progress.TotalInstallSize	= TotalInstallSize;
 	InstallRequest.Progress.CurrentInstallSize	= 0;
 
-	if (InstallRequest.HttpRequestHandles.IsEmpty())
+	if (TotalInstallSize == 0)
 	{
 		Request.ErrorCode = EIoErrorCode::Ok;
 
@@ -626,35 +654,19 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 		return CompleteInstallRequest(Request);
 	}
 
-	bool bExecuteRequest = false;
 	{
 		TUniqueLock Lock(Mutex);
-		if (CurrentRequest == nullptr)
-		{
-			CurrentRequest	= &Request;
-			bExecuteRequest	= true;
-		}
-		else
-		{
-			RequestQueue.HeapPush(&Request, RequestSortPredicate);
-		}
-	}
-
-	if (bExecuteRequest)
-	{
-		check(CurrentRequest == &Request);
-		const bool bRemoveAlreadyCachedChunks = false;
-		ExecuteInstallRequest(Request, bRemoveAlreadyCachedChunks);
+		RequestQueue.HeapPush(&Request, RequestSortPredicate);
 	}
 }
 
-void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request, bool bRemoveAlreadyCachedChunks)
+void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 {
 	check(Request.IsInstall());
 	check(&Request == CurrentRequest);
 
 	FRequest::FInstall& InstallRequest = Request.AsInstall();
-	check(InstallRequest.HttpRequestHandles.IsEmpty() == false);
+	check(InstallRequest.HttpRequestHandles.IsEmpty());
 
 	UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Executing install request, SeqNo=%u, Priority=%d, ContentHandle=(%s)"),
 		Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle));
@@ -664,30 +676,37 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request, bool bR
 		return CompleteInstallRequest(Request);
 	}
 
-	if (bRemoveAlreadyCachedChunks)
+	uint64 TotalContentSize = 0;
+	uint64 TotalInstallSize	= 0;
+
+	PinCachedChunks(InstallRequest, [&InstallRequest, &TotalContentSize, &TotalInstallSize](const int32 ContainerIndex, const int32 EntryIndex, const bool bCached)
 	{
-		InstallRequest.HttpRequestHandles.SetNum(
-			Algo::RemoveIf(
-				InstallRequest.HttpRequestHandles,
-				[this, &InstallRequest](FChunkHttpRequestHandle& HttpRequest)
-				{
-					FSharedOnDemandContainer& Container		= InstallRequest.ResolvedChunks[HttpRequest.ContainerIndex].Container;
-					const FOnDemandChunkEntry& ChunkEntry	= Container->ChunkEntries[HttpRequest.EntryIndex];
+		const FOnDemandChunkEntry& Entry = InstallRequest.ResolvedChunks[ContainerIndex].Container->ChunkEntries[EntryIndex];
+		TotalContentSize += Entry.GetDiskSize();
 
-					if (IoStore.InstallCache->IsChunkCached(ChunkEntry.Hash))
-					{
-						InstallRequest.Progress.TotalInstallSize -= ChunkEntry.GetDiskSize();
-						return true;
-					}
-
-					return false;
-				}));
-
-		if (InstallRequest.HttpRequestHandles.IsEmpty())
+		if (bCached)
 		{
-			Request.ErrorCode = EIoErrorCode::Ok;
-			return CompleteInstallRequest(Request);
+			return;
 		}
+
+		InstallRequest.HttpRequestHandles.Add(FChunkHttpRequestHandle
+		{
+			.Handle			= nullptr,
+			.ContainerIndex = ContainerIndex,
+			.EntryIndex		= EntryIndex
+		});
+		TotalInstallSize += Entry.GetDiskSize();
+	});
+
+	// TotalInstallSize may be different now
+	InstallRequest.Progress.TotalContentSize = TotalContentSize;
+	InstallRequest.Progress.TotalInstallSize = TotalInstallSize;
+	InstallRequest.Progress.CurrentInstallSize = 0;
+
+	if (InstallRequest.HttpRequestHandles.IsEmpty())
+	{
+		Request.ErrorCode = EIoErrorCode::Ok;
+		return CompleteInstallRequest(Request);
 	}
 
 	// Make sure we have enough space in the cache
@@ -1057,8 +1076,18 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 #if !UE_BUILD_SHIPPING
 	TArray<FString> DebugInfo;
 #endif
+
+	const uint64 ResolvedChunkCount = Algo::TransformAccumulate(
+		InstallRequest.ResolvedChunks, 
+		[](const Private::FResolvedContainerChunks& ContainerChunks)
+		{
+			return ContainerChunks.EntryIndices.Num();
+		},
+		uint64(0)
+	);
+
 	// Mark all resolved chunk(s) as referenced by the content handle and notify the package store to update
-	if (Request.ErrorCode == EIoErrorCode::Ok && InstallRequest.ResolvedChunkCount > 0)
+	if (Request.ErrorCode == EIoErrorCode::Ok && ResolvedChunkCount > 0)
 	{
 		{
 			FOnDemandContentHandle& ContentHandle = InstallRequest.Args.ContentHandle;
@@ -1095,7 +1124,7 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 	InstallResult.DurationInSeconds		= FPlatformTime::ToSeconds64(DurationCycles);
 
 	FOnDemandContentInstallerStats::OnRequestCompleted(
-		InstallRequest.ResolvedChunkCount,
+		ResolvedChunkCount,
 		InstallResult.Progress.TotalContentSize,
 		static_cast<uint64>(InstallRequest.HttpRequestHandles.Num()),
 		InstallResult.Progress.TotalInstallSize,
