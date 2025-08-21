@@ -1508,7 +1508,7 @@ namespace UE::Learning::Trainer
 
 	FString GetPythonContentPath(const FString& EngineDir)
 	{
-		return EngineDir / TEXT("Plugins/Experimental/LearningAgents/Content/Python/");
+		return EngineDir / TEXT("Plugins/Experimental/LearningCore/Content/Python/");
 	}
 
 	FString GetProjectPythonContentPath()
@@ -1518,7 +1518,7 @@ namespace UE::Learning::Trainer
 
 	FString GetIntermediatePath(const FString& IntermediateDir)
 	{
-		return IntermediateDir / TEXT("LearningAgents");
+		return IntermediateDir / TEXT("LearningCore");
 	}
 
 }

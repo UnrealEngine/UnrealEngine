@@ -185,7 +185,7 @@ namespace UE::Learning
 		UE_API FString GetSitePackagesPath(const FString& EngineDir);
 
 		/**
-		* Gets the LearningAgents Content path from the engine directory.
+		* Gets the LearningCore Content path from the engine directory.
 		*/
 		UE_API FString GetPythonContentPath(const FString& EngineDir);
 
@@ -195,7 +195,7 @@ namespace UE::Learning
 		UE_API FString GetProjectPythonContentPath();
 
 		/**
-		* Gets the LearningAgents Intermediate path from the intermediate directory.
+		* Gets the LearningCore Intermediate path from the intermediate directory.
 		*/
 		UE_API FString GetIntermediatePath(const FString& IntermediateDir);
 

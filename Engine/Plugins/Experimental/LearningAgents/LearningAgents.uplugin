@@ -17,16 +17,6 @@
 	"Installed": false,
 	"Modules": [
 		{
-			"Name": "Learning",
-			"Type": "Runtime",
-			"LoadingPhase": "Default"
-		},
-		{
-			"Name": "LearningTraining",
-			"Type": "Runtime",
-			"LoadingPhase": "Default"
-		},
-		{
 			"Name": "LearningAgents",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
@@ -49,26 +39,16 @@
 	],
 	"Plugins": [
 		{
+			"Name": "LearningCore",
+			"Enabled": true
+		},
+		{
 			"Name": "PythonMLPackages",
 			"Enabled": true
 		},
 		{
 			"Name": "NNERuntimeBasicCpu",
 			"Enabled": true
-		}
-	],
-	"PythonRequirements": [
-		{
-			"Platform": "All",
-			"Requirements": [
-				"boto3==1.40.11 --hash=sha256:9d2d211d9cb3efc9a2b2ceec3c510b4e62e389618fd5c871e74d2cbca4561ff5",
-				"botocore==1.40.11 --hash=sha256:4beca0c5f92201da1bf1bc0a55038538ad2defded32ab0638cb68f5631dcc665",
-				"jmespath==1.0.1 --hash=sha256:02e2e4cc71b5bcab88332eebf907519190dd9e6e82107fa7f83b1003a6252980",
-				"python_dateutil==2.9.0 --hash=sha256:cbf2f1da5e6083ac2fbfd4da39a25f34312230110440f424a14c7558bb85d82e",
-				"s3transfer==0.13.1 --hash=sha256:a981aa7429be23fe6dfc13e80e4020057cbab622b08c0315288758d67cabc724",
-				"six==1.16.0 --hash=sha256:8abb2f1d86890a2dfb989f9a77cfcfd3e47c2a354b01111771326f8aa26e0254",
-				"smart_open==7.3.0 --hash=sha256:0fc37c7144868e2619a088537094aa3cb0fe5fd8c17162149fa6c983fa8efe6a"
-			]
 		}
 	]
 }
