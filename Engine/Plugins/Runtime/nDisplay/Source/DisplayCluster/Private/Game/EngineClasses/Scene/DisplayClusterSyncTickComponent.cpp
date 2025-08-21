@@ -12,6 +12,7 @@ UDisplayClusterSyncTickComponent::UDisplayClusterSyncTickComponent(const FObject
 	: Super(ObjectInitializer)
 {
 	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bTickEvenWhenPaused = true;
 	PrimaryComponentTick.TickGroup = TG_PostPhysics;
 	PrimaryComponentTick.bStartWithTickEnabled = true;
 	bAutoActivate = true;
