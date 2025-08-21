@@ -8,6 +8,7 @@
 #include "MediaIOCoreEncodeTime.h"
 #include "SSE2MemCpy.h"
 
+#include <chrono>
 #include <iostream>
 #include <fstream>
 
