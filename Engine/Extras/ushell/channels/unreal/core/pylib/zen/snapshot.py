@@ -19,7 +19,7 @@ class BuildIndexException(Exception):
 #-------------------------------------------------------------------------------
 class BuildIndex(ABC):
     @abstractmethod
-    def get_available_changelists(self, project, platform, branch, runtime, flavor):
+    def get_available_changelists(self, project, platform, branch, runtime, flavor, buildtype = ""):
         pass
 
     @abstractmethod
@@ -112,8 +112,8 @@ class UnrealCloudDDCBuildIndex(BuildIndex):
 
         return results
 
-    def get_available_changelists(self, project, platform, branch, runtime, flavor):
-        builds = self.query_builds(project, platform, branch, runtime, flavor)
+    def get_available_changelists(self, project, platform, branch, runtime, flavor, buildtype):
+        builds = self.query_builds(project, platform, branch, runtime, flavor, buildtype)
         return list(map(lambda build : int(build["metadata"]["changelist"]), builds))
 
     def find_build(self, project, platform, branch, runtime, flavor, buildtype, changelist):
@@ -221,12 +221,27 @@ class FileshareBuildIndex(BuildIndex):
 
         return builds_dir
 
-    def get_available_changelists(self, project, platform, branch, runtime, flavor):
+    def get_available_changelists(self, project, platform, branch, runtime, flavor, buildtype):
         builds_dir = self.get_builds_dir(project, platform, branch, runtime)
         if builds_dir == None:
             return []
 
-        return [int(dir.name) for dir in os.scandir(builds_dir) if dir.name.isdecimal()]
+        builds = []
+
+        try:
+            changelists_unfiltered = os.scandir(builds_dir)
+            if buildtype:
+                for changelist in changelists_unfiltered:
+                    builds_for_changelist = os.scandir(os.path.join(builds_dir, changelist.name))
+                    build_name_lower = build.name.lower()
+                    if build_name_lower.startswith(buildtype.lower() and changelist.name.isdecimal()):
+                        builds.append(changelist.name)
+            else:
+                builds = [int(dir.name) for dir in changelists_unfiltered if dir.name.isdecimal()]
+        except:
+            pass
+
+        return builds
 
     def get_filtered_builds(self, project, platform, branch, runtime, buildtype, changelist):
         builds_dir_for_changelist = os.path.join(self.get_builds_dir(project, platform, branch, runtime), str(changelist))
@@ -498,7 +513,7 @@ class List(_Base):
         branch_name = self.get_branch_name()
 
         try:
-            changelists = self.get_build_index().get_available_changelists(project_name, self.args.platform, branch_name, self.args.runtime, self.get_cook_flavor())
+            changelists = self.get_build_index().get_available_changelists(project_name, self.args.platform, branch_name, self.args.runtime, self.get_cook_flavor(), self.args.buildtype)
         except BuildIndexException as e:
             self.print_error(e)
             return []

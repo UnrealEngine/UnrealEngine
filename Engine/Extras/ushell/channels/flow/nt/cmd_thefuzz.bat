@@ -53,7 +53,7 @@ goto:eof
 set _base="%~f2"
 if "%~2"=="" set _base=\
 echo %~1 ^^
-fd -d8 -td . %_base:\"="% | %_fzf% --scheme=default --history=%temp%/thefuzz_chdir
+fd --follow -d8 -td . %_base:\"="% | %_fzf% --scheme=default --history=%temp%/thefuzz_chdir
 goto:eof
 
 ::------------------------------------------------------------------------------
@@ -61,5 +61,5 @@ goto:eof
 set _base="%~f1"
 if "%~1"=="" set _base=\
 echo explorer.exe ^^
-fd -d8 -td . %_base:\"="% | %_fzf% --scheme=default --history=%temp%/thefuzz_chdir
+fd --follow -d8 -td . %_base:\"="% | %_fzf% --scheme=default --history=%temp%/thefuzz_chdir
 goto:eof

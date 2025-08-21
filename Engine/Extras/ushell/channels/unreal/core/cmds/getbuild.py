@@ -19,24 +19,29 @@ Unless otherwise specified it is downloaded to <projectdir>/Staged/<platform>.
 
 If your search only matches one build that build is downloaded for you, to add filtering you can use --match as follows:
     * --match 8v93f39cvn3           - If you know the build id:
-    * --match 1337                  - To search for the build cloest to a changelist
+    * --match 1337                  - To search for the build closest to a changelist
     * --match job=v99f3;step=39f983 - For advanced searching you can specify key values
 
 If you find multiple builds that match you will be given the option to pick one, were the * indicates the build closest to your current commit."""
 
-    buildtype   = unrealcmd.Arg(str, "The type of build to download. Usually packaged or staged builds.")
-    platforms   = unrealcmd.Arg([str], "The platform(s) you want to download from a build")
-    runargs     = unrealcmd.Arg([str], "Additional arguments to pass to the process being launched")
+    buildtype           = unrealcmd.Arg(str, "The type of build to download. Usually packaged or staged builds.")
+    platforms           = unrealcmd.Arg([str], "The platform(s) you want to download from a build")
+    runargs             = unrealcmd.Arg([str], "Additional arguments to pass to the process being launched")
 
-    project     = unrealcmd.Opt("", "The project you want to download a build for. Defaults to the current project in ushell.")
-    branch      = unrealcmd.Opt("", "Branch/Stream to fetch data for, defaults to current p4 stream")
-    namespace   = unrealcmd.Opt("", "The namespace to use overriding what is defined in engine ini")
-    host        = unrealcmd.Opt("", "The host name of the server to connect to, defaults to your cloud storage server in engine ini")
-    clean       = unrealcmd.Opt(False, "Ignore any previously downloaded data and fetch it all again")
-    verbose     = unrealcmd.Opt(False, "Enable verbose logging output")
+    project             = unrealcmd.Opt("", "The project you want to download a build for. Defaults to the current project in ushell.")
+    branch              = unrealcmd.Opt("", "Branch/Stream to fetch data for, defaults to current p4 stream")
+    namespace           = unrealcmd.Opt("", "The namespace to use overriding what is defined in engine ini")
+    host                = unrealcmd.Opt("", "The host name of the server to connect to, defaults to your cloud storage server in engine ini")
+    clean               = unrealcmd.Opt(False, "Ignore any previously downloaded data and fetch it all again")
+    verbose             = unrealcmd.Opt(False, "Enable verbose logging output")
+    wildcard            = unrealcmd.Opt("", "Windows style wildcard (using * and ?) to match file paths to include")
 
-    dest        = unrealcmd.Opt("", "The directory to download the build to. Local contents will be overwritten. Defaults to `<projectdir>/Staged/<platform>`")
-    match       = unrealcmd.Opt("", "Either a build id (hexadecimal string), a changelist (number) or a key value seperate list of key=values you want to find a build for. e.g. changelist=1337;job=foo")
+    dest                = unrealcmd.Opt("", "The directory to download the build to. Local contents will be overwritten. Defaults to `<projectdir>/Staged/<platform>`")
+    match               = unrealcmd.Opt("", "Either a build id (hexadecimal string), a changelist (number) or a key value separate list of key=values you want to find a build for. e.g. changelist=1337;job=foo")
+
+    def __init__(self):
+        setattr(type(self), "exclude-wildcard", unrealcmd.Opt("", "Windows style wildcard (using * and ?) to match file paths to exclude. Applied after --wildcard include filter"))
+        super().__init__()
 
     def lookup_service_name(self):
         config = self.get_unreal_context().get_config()
@@ -228,7 +233,7 @@ If you find multiple builds that match you will be given the option to pick one,
         with open(result_file_path, "r") as result_fd:
             results = json.load(result_fd)["results"]
 
-        return [{"name" : r["metadata"]["name"], "bucket": r["bucketId"], "platforms": {r["metadata"]["platform"]: r["buildId"]}, "commit": r["metadata"].get("commit", "")} for r in results]
+        return [{"name" : r["metadata"]["name"], "bucket": r["bucketId"], "platforms": {r["metadata"]["platform"]: r["buildId"]}, "buildgroup" : r["metadata"].get("buildgroup", ""), "commit": r["metadata"].get("commit", "")} for r in results]
 
     def _show_select_build_prompt(self, branch_cl, builds):
         closest_cl = 1 << 30
@@ -257,7 +262,10 @@ If you find multiple builds that match you will be given the option to pick one,
         def list_available(closest_cl, available_builds):
             for build in available_builds:
                 cl = build["commit"]
-                name = build["name"]
+                # group on build group first if present
+                name = build.get("buildgroup", "")
+                if not name:
+                    name = build["name"]
                 platforms = build["platforms"].keys()
                 middle = ""
                 for column_platform,short_name in columns.items():
@@ -357,7 +365,9 @@ If you find multiple builds that match you will be given the option to pick one,
         builds = self.search_build(host, override_host, namespace, request)
         print(f"Found {len(builds)} builds")
         for build in builds:
-            build_name = build["name"]
+            build_name = build.get("buildgroup", None)
+            if not build_name:
+                build_name = build["name"]
             commit_str = str(build.get("commit", ""))
             build_key = build_name + commit_str
 
@@ -415,7 +425,9 @@ If you find multiple builds that match you will be given the option to pick one,
                 "--clean" if self.args.clean else "",
                 "--verbose" if self.args.verbose else "",
                 "--local-path=\"" + build_dest + "\"",
-                "--build-id=" + build_id
+                "--build-id=" + build_id,
+                "--wildcard={self.args.wildcard}" if self.args.wildcard else "",
+                "--exclude-wildcard=" + getattr(self.args, "exclude-wildcard", "")
             )
 
             result = self.run_zen(args)
