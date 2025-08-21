@@ -287,6 +287,11 @@ void FIKRigStretchLimbSolver::RunFABRIK(FIKRigSkeleton& InIKRigSkeleton, const F
 		return;
 	}
 
+	if (Settings.Iterations <= 0)
+	{
+		return;
+	}
+
 	// clamp goal to percent distance along chain (optionally prevents overextension)
 	const FVector FABRIKStart = InIKRigSkeleton.CurrentPoseGlobal[BoneIndices[0]].GetLocation();
 	FVector FABRIKEnd = GoalLocation;
