@@ -20,18 +20,18 @@ namespace UE::Groom::Private
 
 	FORCEINLINE USkeletalMeshComponent* GetGroupSkelMesh(const UGroomComponent* GroomComponent, const int32 GroupIndex, int32& MeshLOD)
 	{
-		if(GroomComponent)
+		if (GroomComponent)
 		{
 			TArray<UActorComponent*> ActorComponents;
-			if(AActor* RootActor = GroomComponent->GetAttachmentRootActor())
+			if (AActor* RootActor = GroomComponent->GetAttachmentRootActor())
 			{
 				RootActor->GetComponents(USkeletalMeshComponent::StaticClass(), ActorComponents);
 			}
-			for(UActorComponent* ActorComponent : ActorComponents)
+			for (UActorComponent* ActorComponent : ActorComponents)
 			{
-				if(USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ActorComponent))
+				if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ActorComponent))
 				{
-					if(GroomComponent->GroomAsset && (SkeletalMeshComponent->GetSkeletalMeshAsset() ==
+					if (GroomComponent->GroomAsset && (SkeletalMeshComponent->GetSkeletalMeshAsset() ==
 						GroomComponent->GroomAsset->GetDataflowSettings().GetSkeletalMesh(GroupIndex)))
 					{
 						MeshLOD = GroomComponent->GroomAsset->GetDataflowSettings().GetMeshLOD(GroupIndex);
@@ -47,9 +47,9 @@ namespace UE::Groom::Private
 	FORCEINLINE void GroomComponentsToInstances(const TArray<const UGroomComponent*>& GroomComponents, TArray<const FHairGroupInstance*>& GroupInstances)
  	{
  		GroupInstances.Reset();
- 		for(const UGroomComponent* GroomComponent : GroomComponents)
+ 		for (const UGroomComponent* GroomComponent : GroomComponents)
  		{
- 			if(GroomComponent)
+ 			if (GroomComponent)
  			{
  				const uint32 NumGroups = GroomComponent->GetGroupCount();
  				for (uint32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
@@ -63,32 +63,34 @@ namespace UE::Groom::Private
  		}
  	}
 	FORCEINLINE void GroomComponentsToSkelmeshes(const TArray<const UGroomComponent*>& GroomComponents, TArray<const FSkeletalMeshObject*>& SkeletalMeshes, TArray<FMatrix44f>& SkeletalTransforms,
-		TArray<TArray<FMatrix44f>>& BonesRefToLocals, TArray<const FHairGroupInstance*>& GroupInstances)
+		TArray<TArray<FMatrix44f>>& BonesRefToLocals, TArray<TArray<FMatrix44f>>& BindTransforms, TArray<const FHairGroupInstance*>& GroupInstances)
 	{
 		SkeletalMeshes.Reset();
 		SkeletalTransforms.Reset();
 		BonesRefToLocals.Reset();
+		BindTransforms.Reset();
 		GroupInstances.Reset();
 
 		TArray<FTransform> BonesTransforms;
 		TArray<FMatrix44f> RefToLocals;
+		TArray<FMatrix44f> RefBases;
 		int32 MeshLOD = INDEX_NONE;
 		
-		for(const UGroomComponent* GroomComponent : GroomComponents)
+		for (const UGroomComponent* GroomComponent : GroomComponents)
 		{
-			if(GroomComponent)
+			if (GroomComponent)
 			{
 				const uint32 NumGroups = GroomComponent->GetGroupCount();
 				for (uint32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
 				{
-					if(GroomComponent->IsDeformationEnable(GroupIndex) && GroomComponent->GetGroupInstance(GroupIndex))
+					if (GroomComponent->IsDeformationEnable(GroupIndex) && GroomComponent->GetGroupInstance(GroupIndex))
 					{
-						if(USkeletalMeshComponent* SkelMesh =  GetGroupSkelMesh(GroomComponent, GroupIndex, MeshLOD))
+						if (USkeletalMeshComponent* SkelMesh =  GetGroupSkelMesh(GroomComponent, GroupIndex, MeshLOD))
 						{
-							if(USkinnedAsset* SkinnedAsset = SkelMesh->GetSkinnedAsset())
+							if (USkinnedAsset* SkinnedAsset = SkelMesh->GetSkinnedAsset())
 							{
 								const FSkeletalMeshRenderData* const RenderData = SkinnedAsset->GetResourceForRendering();
-								if(RenderData && RenderData->LODRenderData.IsValidIndex(MeshLOD))
+								if (RenderData && RenderData->LODRenderData.IsValidIndex(MeshLOD))
 								{
 									// Get the matching active indices used for skinning
 									TArray<FBoneIndexType> GuidesBones = RenderData->LODRenderData[MeshLOD].ActiveBoneIndices;
@@ -102,20 +104,22 @@ namespace UE::Groom::Private
 									SkelMesh->GetSkinnedAsset()->FillComponentSpaceTransforms(
 										SkelMesh->GetBoneSpaceTransforms(), GuidesBones, BonesTransforms);
 
-									// Fill ref to local matrices
+									// Fill ref to local and bind matrices
 									RefToLocals.Init(FMatrix44f::Identity, RefBasesInvMatrix->Num());
+									RefBases.Init(FMatrix44f::Identity, RefBasesInvMatrix->Num());
 								
 									for (int32 BoneIndex = 0; BoneIndex < RefToLocals.Num(); ++BoneIndex)
 									{
 										RefToLocals[BoneIndex] = (*RefBasesInvMatrix)[BoneIndex] * (FMatrix44f)BonesTransforms[BoneIndex].ToMatrixWithScale();
+										RefBases[BoneIndex] = (*RefBasesInvMatrix)[BoneIndex].Inverse();
 									}
 							
 									const FTransform& BonesTransform = SkelMesh->GetComponentTransform();
 									const FTransform& GroupTransform = GroomComponent->GetGroupInstance(GroupIndex)->GetCurrentLocalToWorld();
-									//SkelMesh->GetCurrentRefToLocalMatrices(RefToLocals, SkelMesh->MeshObject->GetLOD(), &RequiredExtraBoneIndices);//MeshLOD);
 		
 									SkeletalTransforms.Add(FMatrix44f(BonesTransform.ToMatrixWithScale() * GroupTransform.ToInverseMatrixWithScale()));
 									BonesRefToLocals.Add(RefToLocals);
+									BindTransforms.Add(RefBases);
 									SkeletalMeshes.Add(SkelMesh->MeshObject);
 									GroupInstances.Add(GroomComponent->GetGroupInstance(GroupIndex));
 								}
@@ -130,13 +134,13 @@ namespace UE::Groom::Private
 	FORCEINLINE void GatherGroomComponents(const UActorComponent* ActorComponent, TArray<const UGroomComponent*>& GroomComponents)
 	{
 		GroomComponents.Reset();
-		if(const UGroomComponent* GroomComponent = Cast<UGroomComponent>(ActorComponent))
+		if (const UGroomComponent* GroomComponent = Cast<UGroomComponent>(ActorComponent))
 		{
 			GroomComponents.Add(GroomComponent);
 		}
-		else if(const UGroomSolverComponent* GroomSolver = Cast<UGroomSolverComponent>(ActorComponent))
+		else if (const UGroomSolverComponent* GroomSolver = Cast<UGroomSolverComponent>(ActorComponent))
 		{
-			for(const TObjectPtr<UGroomComponent>& SolverGroom : GroomSolver->GetGroomComponents())
+			for (const TObjectPtr<UGroomComponent>& SolverGroom : GroomSolver->GetGroomComponents())
 			{
 				GroomComponents.Add(SolverGroom);
 			}
@@ -151,12 +155,13 @@ namespace UE::Groom::Private
 		GroomComponentsToInstances(GroomComponents, GroupInstances);
 	}
 
-	FORCEINLINE void GatherGroupSkelmeshes(const UActorComponent* ActorComponent, TArray<const FSkeletalMeshObject*>& SkeletalMeshes, TArray<FMatrix44f>& SkeletalTransforms, TArray<TArray<FMatrix44f>>& BonesRefToLocals, TArray<const FHairGroupInstance*>& GroupInstances)
+	FORCEINLINE void GatherGroupSkelmeshes(const UActorComponent* ActorComponent, TArray<const FSkeletalMeshObject*>& SkeletalMeshes, TArray<FMatrix44f>& SkeletalTransforms,
+		TArray<TArray<FMatrix44f>>& BonesRefToLocals, TArray<TArray<FMatrix44f>>& BindTransforms, TArray<const FHairGroupInstance*>& GroupInstances)
 	{
 		TArray<const UGroomComponent*> GroomComponents;
 		GatherGroomComponents(ActorComponent, GroomComponents);
 
-		GroomComponentsToSkelmeshes(GroomComponents, SkeletalMeshes, SkeletalTransforms, BonesRefToLocals, GroupInstances);
+		GroomComponentsToSkelmeshes(GroomComponents, SkeletalMeshes, SkeletalTransforms, BonesRefToLocals, BindTransforms, GroupInstances);
 	}
 
 	template<typename DataType>

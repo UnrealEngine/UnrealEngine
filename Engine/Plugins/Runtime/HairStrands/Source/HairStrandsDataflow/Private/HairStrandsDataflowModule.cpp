@@ -10,6 +10,7 @@
 #include "GetGroomAttributesNodes.h"
 #include "ResampleGuidesPointsNode.h"
 #include "BuildGroomSkinningNodes.h"
+#include "BuildGroomSplineSkinningNode.h"
 #include "GenerateGuidesCurvesNode.h"
 #include "SmoothGuidesCurvesNode.h"
 #include "GroomDataflowRendering.h"
@@ -58,7 +59,10 @@ void FHairStrandsDataflowModule::StartupModule()
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSmoothGuidesCurvesDataflowNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAttachGuidesRootsDataflowNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBuildGuidesLODsDataflowNode);
-	
+	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBuildGroomSplineSkinWeightsNode);
+	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertLinearToSplineSkinWeightsNode);
+	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertSplineToLinearSkinWeightsNode);
+
 	UE::Groom::RegisterRenderingCallbacks();
 	
 	FDataflowAddScalarVertexPropertyCallbackRegistry::Get().RegisterCallbacks(

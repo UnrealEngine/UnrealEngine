@@ -85,6 +85,9 @@ private:
 	/** Bones refs to locals matrices */
 	TArray<TArray<FMatrix44f>> BonesRefToLocals;
 
+	/** Bind Transforms */
+	TArray<TArray<FMatrix44f>> BindTransforms;
+
 	/** List of instances (invocations) used in that data interface */
 	TArray<const FHairGroupInstance*> GroupInstances;
 	
