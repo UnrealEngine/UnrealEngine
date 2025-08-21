@@ -187,7 +187,7 @@ namespace GeometryCollectionTest
 			SimulationParams.UseMACD = false;
 			SimulationParams.AllowPartialIslandSleep = true;
 			SimulationParams.PositionSolverIterations = 8;
-			SimulationParams.VelocitySolverIterations = 1;
+			SimulationParams.VelocitySolverIterations = 2;
 			SimulationParams.ProjectionSolverIterations = 1;
 			SimulationParams.UserData = reinterpret_cast<void*>(&Wrapper->UserData);
 
