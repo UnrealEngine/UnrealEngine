@@ -903,11 +903,14 @@ int32 URigVMEdGraph::GetInstructionIndex(const URigVMEdGraphNode* InNode, bool b
 		}
 	};
 
-	if (const FRigVMByteCode* ByteCode = GetController()->GetCurrentByteCode())
+	if (URigVMController* Controller = GetController())
 	{
-		const int32 SourceInstructionIndex = Local::GetInstructionIndex(InNode->GetModelNode(), ByteCode, CachedInstructionIndices, true);
-		const int32 TargetInstructionIndex = Local::GetInstructionIndex(InNode->GetModelNode(), ByteCode, CachedInstructionIndices, false);
-		return bAsInput ? SourceInstructionIndex : TargetInstructionIndex;
+		if (const FRigVMByteCode* ByteCode = Controller->GetCurrentByteCode())
+		{
+			const int32 SourceInstructionIndex = Local::GetInstructionIndex(InNode->GetModelNode(), ByteCode, CachedInstructionIndices, true);
+			const int32 TargetInstructionIndex = Local::GetInstructionIndex(InNode->GetModelNode(), ByteCode, CachedInstructionIndices, false);
+			return bAsInput ? SourceInstructionIndex : TargetInstructionIndex;
+		}
 	}
 
 	return INDEX_NONE;

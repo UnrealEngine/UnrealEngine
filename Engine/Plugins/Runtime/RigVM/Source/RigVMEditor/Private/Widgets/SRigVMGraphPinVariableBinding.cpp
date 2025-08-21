@@ -57,12 +57,15 @@ void SRigVMGraphVariableBinding::Construct(const FArguments& InArgs)
 		nullptr,
 		FMenuExtensionDelegate::CreateSP(this, &SRigVMGraphVariableBinding::FillLocalVariableMenu));
 
-	TArray<FBindingContextStruct> BindingContexts;
-	BindingContexts.Add(Blueprint->GetRigVMGeneratedClass());
-	this->ChildSlot
-	[
-		PropertyAccessEditor.MakePropertyBindingWidget(BindingContexts, BindingArgs)
-	];
+	if (Blueprint)
+	{
+		TArray<FBindingContextStruct> BindingContexts;
+		BindingContexts.Add(Blueprint->GetRigVMGeneratedClass());
+		this->ChildSlot
+		[
+			PropertyAccessEditor.MakePropertyBindingWidget(BindingContexts, BindingArgs)
+		];
+	}
 }
 
 FText SRigVMGraphVariableBinding::GetBindingText(URigVMPin* ModelPin) const
