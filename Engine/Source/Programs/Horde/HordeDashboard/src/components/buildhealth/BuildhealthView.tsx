@@ -1,19 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { ComboBox, Dropdown, DropdownMenuItemType, IDropdownOption, Label, Slider, Stack, TooltipHost } from "@fluentui/react";
+import { ComboBox, DirectionalHint, Dropdown, DropdownMenuItemType, IDropdownOption, Label, Slider, Stack, TooltipHost } from "@fluentui/react";
+import { GetProjectResponse, GetStreamResponse } from "horde/backend/Api";
+import { observer } from "mobx-react-lite";
+import { useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router";
 import { useWindowSize } from "../../base/utilities/hooks";
 import { getHordeStyling } from "../../styles/Styles";
 import { Breadcrumbs } from "../Breadcrumbs";
 import { TopNav } from "../TopNav";
 import { StepOutcomeView } from "../buildhealth/stepoutcome/StepOutcome";
-import { useEffect, useMemo, useState } from "react";
-import { GetProjectResponse, GetStreamResponse } from "horde/backend/Api";
-import { observer } from "mobx-react-lite";
-import { useLocation, useNavigate } from "react-router";
 import { BuildHealthDataHandler, DataHandlerRefreshRequest, expandRefreshRequest } from "./BuildHealthDataHandler";
-import { BuildHealthOptionsController, BuildHealthOptionsState, loadBuildHealthOptionsFromParams, parseBuildHealthQueryParams, TimeSpan, JobHistoryTimeSpans } from "./BuildHealthOptions";
-import { encodeStepKey, encodeTemplateKey } from "./BuildHealthUtilities";
 import { KEY_SEPARATOR, PARAMETER_KEY_PREFIX, StepRefData, TemplateRefData } from "./BuildHealthDataTypes";
+import { BuildHealthOptionsController, BuildHealthOptionsState, JobHistoryTimeSpans, loadBuildHealthOptionsFromParams, parseBuildHealthQueryParams, TimeSpan } from "./BuildHealthOptions";
+import { encodeStepKey, encodeTemplateKey } from "./BuildHealthUtilities";
 
 // #region -- Dropdown Components --
 
@@ -54,10 +54,13 @@ const BasicListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealt
     return (<Dropdown id={changeVersion.toString() + key}
         key={key}
         label={param.label}
-        options={doptions}
-        dropdownWidth={200}
-        selectedKey={selectedKey}
         placeholder={"Select option"}
+        options={doptions}
+        selectedKey={selectedKey}
+        dropdownWidth={200}
+        calloutProps={{
+            directionalHint: DirectionalHint.rightCenter
+        }}
         onChange={(_ev, option) => {
             let castedOption = option as IDropdownOption<BuildHealthOptionData>;
             if (!castedOption) {
@@ -79,7 +82,7 @@ const BasicListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealt
 const MultiListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController, param: BuildHealthOptionList, disabled?: boolean, selectedKeys: string[], request: DataHandlerRefreshRequest, onChange: (option: IDropdownOption<BuildHealthOptionData>) => void }> = function ConstructMultilistParamter({ param, buildHealthOptions, selectedKeys, request, onChange }) {
     const changeVersion = buildHealthOptions.optionsChangeVersion;
     const { modeColors } = getHordeStyling();
-    const key = `${PARAMETER_KEY_PREFIX}${KEY_SEPARATOR}${param.label}`;// + `_${options.currentRenderKey}`;
+    const key = `${PARAMETER_KEY_PREFIX}${KEY_SEPARATOR}${param.label}`;
     const gset: Set<string> = new Set();
 
     param.items.forEach(item => {
@@ -93,10 +96,9 @@ const MultiListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealt
 
     const groups = Array.from(gset).sort((a, b) => a.localeCompare(b));
 
-    const doptions: IDropdownOption[] = [];
+    const doptions: IDropdownOption<BuildHealthOptionData>[] = [];
 
     groups.forEach(group => {
-
         if (group !== "__nogroup") {
             doptions.push({
                 key: `group_${group}`,
@@ -105,20 +107,13 @@ const MultiListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealt
             });
         }
 
-        const dupes = new Map<string, number>();
-
-        param.items.forEach(item => {
-            const v = dupes.get(item.text);
-            dupes.set(item.text, !v ? 1 : v + 1);
-        });
-
         param.items.forEach(item => {
             if (item.group === group) {
                 const key = item.id;
                 doptions.push({
                     key: key,
                     data: item,
-                    text: (item.group !== "__nogroup" && dupes.get(item.text)! > 1) ? `${item.text} - ${item.group}` : item.text,
+                    text: item.text
                 });
             }
         });
@@ -127,9 +122,16 @@ const MultiListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealt
     return (
         <Dropdown id={changeVersion.toString() + key}
             key={key}
+            label={param.label}
             placeholder={"Select options"}
-            dropdownWidth={300}
+            options={doptions}
+            selectedKeys={selectedKeys}
+            dropdownWidth={400}
+            calloutProps={{
+                directionalHint: DirectionalHint.rightCenter
+            }}
             styles={{
+                dropdown: { width: 300 },
                 callout: {
                     selectors: {
                         ".ms-Callout-main": {
@@ -160,8 +162,35 @@ const MultiListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                     }
                 }
             }}
-            label={param.label}
-            selectedKeys={selectedKeys}
+            onRenderItem={(item, defaultRender) => {
+                let castedOption = item as IDropdownOption<BuildHealthOptionData>;
+                if (!castedOption || !defaultRender) return null;
+
+                if (!castedOption.data) {
+                    return defaultRender(item);
+                }
+                return (
+                    <TooltipHost key={`tooltip_${castedOption.text}`} content={
+                        <div>
+                            <Stack>
+                                <Label>{castedOption.data?.group}</Label>
+                            </Stack>
+                            <Stack>
+                                {castedOption.text}
+                            </Stack>
+                        </div>
+                    }
+                        directionalHint={DirectionalHint.rightCenter}
+                        calloutProps={{
+                            styles: {
+                                root: { maxWidth: 600 }
+                            }
+                        }}
+                    >
+                        {defaultRender(item)}
+                    </TooltipHost>
+                );
+            }}
             onChange={(_ev, option) => {
                 let castedOption = option as IDropdownOption<BuildHealthOptionData>;
                 if (!castedOption) {
@@ -174,7 +203,6 @@ const MultiListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                 buildHealthOptions.synchronizeDerivedKeys();
             }}
             multiSelect
-            options={doptions}
         />);
 };
 
@@ -353,7 +381,7 @@ const StepDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptio
         let listParam: BuildHealthOptionData = {
             id: encodeStepKey(step),
             text: step.name,
-            group: `${step.streamId}${KEY_SEPARATOR}${step.templateId}`
+            group: `${step.streamId} - ${step.templateId}`
         };
         return listParam;
     }).sort((a, b) => a.text.localeCompare(b.text));
@@ -396,7 +424,7 @@ const BuildHealthUrlSync: React.FC<{ buildHealthController: BuildHealthOptionsCo
 
         initializeFromUrl();
     }, []);
-    
+
     useEffect(() => {
         const desiredSearch = buildHealthController.toNavigationQuery().toString();
         if (desiredSearch && location.search !== `?${desiredSearch}`) {

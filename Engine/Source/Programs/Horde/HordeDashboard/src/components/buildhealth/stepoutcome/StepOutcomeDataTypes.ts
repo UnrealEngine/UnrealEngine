@@ -1,8 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { GetStepResponse, IssueData } from "horde/backend/Api";
+import { computeDuration, DURATION_NOT_SET, formatDurationFromMs, toDate } from "./StepOutcomeUtilities";
 
 const KEY_SEPARATOR: string = "::";
+
+/*
+ * Convenience type to fold in extra metadata relevant for the StepResponse.
+ */
+export type StepReponseData = GetStepResponse & {
+    stepDurationMs: number;
+}
 
 /**
  * Model for a table entry.
@@ -11,12 +19,12 @@ export class StepOutcomeTableEntry {
     // #region -- Public Members --
 
     change?: number;
-    stepResponse: GetStepResponse;
+    stepResponse: StepReponseData;
     jobId: string;
     jobName: string;
     streamId: string;
     jobCreateTime: string;
-    issuesData : IssueData[] = [];
+    issuesData: IssueData[] = [];
 
     // #endregion -- Public Members --
 
@@ -32,10 +40,11 @@ export class StepOutcomeTableEntry {
      * @param change The change associated with the stepResponse.
      */
     constructor(stepResponse: GetStepResponse, jobId: string, jobName: string, streamId: string, jobCreateTime: string, change?: number) {
-        this.stepResponse = stepResponse;
         if (change !== undefined) {
             this.change = change;
         }
+
+        this.stepResponse = { ...stepResponse, stepDurationMs: computeDuration(stepResponse.startTime, stepResponse.finishTime) };
         this.jobId = jobId;
         this.jobName = jobName;
         this.streamId = streamId;
@@ -43,6 +52,23 @@ export class StepOutcomeTableEntry {
     }
 
     // #endregion -- Constructor --
+
+    // #region -- Public API --
+
+    /**
+     * Gets the duration of the underyling @see StepReponseData in string representation.
+     * @returns The string representation of the step duration.
+     */
+    getDurationString(): string {
+        let durationStr: string = this.stepResponse.state === "Skipped" ? "N/A" : "Ongoing";
+
+        if (this.stepResponse.stepDurationMs != DURATION_NOT_SET) {
+            durationStr = formatDurationFromMs(this.stepResponse.stepDurationMs);
+        }
+
+        return durationStr;
+    }
+    // #endregion -- Public API --
 }
 
 /**

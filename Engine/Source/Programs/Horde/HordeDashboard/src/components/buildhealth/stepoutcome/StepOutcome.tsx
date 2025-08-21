@@ -1,13 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Stack, DetailsList, IColumn, mergeStyleSets, SelectionMode, TooltipHost, DetailsListLayoutMode, ConstrainMode, Dialog, DialogType, Label, IGroup, ScrollablePane, Spinner, SpinnerSize } from "@fluentui/react";
-import { observer } from "mobx-react-lite";
-import { getHordeStyling } from 'horde/styles/Styles';
-import React, { useEffect, useRef, useState } from 'react';
+import { ConstrainMode, DetailsList, DetailsListLayoutMode, Dialog, DialogType, IColumn, IGroup, Label, mergeStyleSets, ScrollablePane, SelectionMode, Spinner, SpinnerSize, Stack, TooltipHost } from "@fluentui/react";
 import { Text } from '@fluentui/react/lib/Text';
-import { encodeStepNameFromStepNameHeader, StepNameHeader, StepOutcomeTable, StepOutcomeTableEntry } from "./StepOutcomeDataTypes";
-import { StepOutcomeFilters, StepOutcomeDataHandler } from "./StepOutcomeDataHandler";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
+import { getHordeStyling } from 'horde/styles/Styles';
+import { observer } from "mobx-react-lite";
+import React, { useEffect, useRef, useState } from 'react';
+import { StepOutcomeDataHandler, StepOutcomeFilters } from "./StepOutcomeDataHandler";
+import { encodeStepNameFromStepNameHeader, StepNameHeader, StepOutcomeTable, StepOutcomeTableEntry } from "./StepOutcomeDataTypes";
+import { toDate } from "./StepOutcomeUtilities";
 
 // #region -- UI Helper Methods --
 
@@ -129,11 +130,11 @@ function getFluentColumns(stepOutcomeTable: StepOutcomeTable): IColumn[] {
                 return props && defaultRender ? (
                     <TooltipHost content={
                         <Stack>
-                            <Label>Change:  </Label>
+                            <Label>Change:</Label>
                             <Text style={{ paddingLeft: 8 }}>{changeHeader.change}</Text>
-                            <Label>Date (UTC): </Label>
+                            <Label>Date (UTC):</Label>
                             <Text style={{ paddingLeft: 8 }} >{new Date(changeHeader.date!).toISOString()}</Text>
-                            <Label>Date (Local): </Label>
+                            <Label>Date (Local):</Label>
                             <Text style={{ paddingLeft: 8 }} >{new Date(changeHeader.date!).toString()}</Text>
                         </Stack>
                     }
@@ -155,9 +156,13 @@ function getFluentColumns(stepOutcomeTable: StepOutcomeTable): IColumn[] {
                     <TooltipHost content={
                         <Stack>
                             <Label>Change:</Label>
-                            <Text style={{ paddingLeft: 8 }}>{changeHeader.change}</Text>
+                            <Text className={stepOutcomeTooltipClasses.bottomBorder} style={{ paddingLeft: 8 }}>{changeHeader.change}</Text>
                             {entry && (
                                 <>
+                                    <Label>Duration:</Label>
+                                    <Text style={{ paddingLeft: 8 }}>{entry.getDurationString()}</Text>
+                                    <Label>State:</Label>
+                                    <Text className={stepOutcomeTooltipClasses.bottomBorder} style={{ paddingLeft: 8 }}>{entry.stepResponse.state}</Text>
                                     <Label>Stream:</Label>
                                     <Text style={{ paddingLeft: 8 }}>{entry.streamId}</Text>
                                     <Label>Job:</Label>
@@ -236,13 +241,15 @@ interface StepOutcomeViewProps {
  * Defines the style for column headers.
  */
 
-const stepOutcomeModalClasses = mergeStyleSets(
-    {
-        issueModalDividers: {
-            borderBottom: `1px solid rgba(80, 80, 80, 1)`
-        }
+const sharedBorderStyle = {
+    bottomBorder: {
+        borderBottom: `1px solid rgba(80, 80, 80, 1)`
     }
-);
+};
+
+const stepOutcomeTooltipClasses = mergeStyleSets(sharedBorderStyle);
+
+const stepOutcomeModalClasses = mergeStyleSets(sharedBorderStyle);
 
 const headerStylesHighlight = mergeStyleSets({
     headerCell: {
@@ -361,7 +368,6 @@ const stepOutcomeTableClasses = mergeStyleSets({
 
 // #endregion -- Styles  --
 
-
 // #region -- Modal Popup View --
 
 type StepOutcomeFocusModalProps = {
@@ -370,47 +376,10 @@ type StepOutcomeFocusModalProps = {
 };
 
 /**
- * Normalizes an ambiguous input (Date | string) to a Date object. 
- * @param input 
- * @returns 
- */
-function toDate(input?: Date | string): Date | undefined {
-    if (!input) return undefined;
-
-    if (input instanceof Date) {
-        return input;
-    }
-
-    const parsed = new Date(input);
-    return isNaN(parsed.getTime()) ? undefined : parsed;
-}
-
-/**
- * Generates a formatted duration provided a start and finish time.
- * @param startISO The start time, in string representation.
- * @param finishISO The finish time, in string representation.
- * @returns The formated duration.
- */
-function formatDuration(startISO: string, finishISO: string): string {
-    const start = new Date(startISO);
-    const finish = new Date(finishISO);
-    const diffMs = finish.getTime() - start.getTime();
-    const diffSeconds = Math.floor(diffMs / 1000);
-
-    const hours = Math.floor(diffSeconds / 3600);
-    const minutes = Math.floor((diffSeconds % 3600) / 60);
-    const seconds = diffSeconds % 60;
-
-    return `${hours}h ${minutes}m ${seconds}s`;
-}
-
-/**
  * React Component representing the Step Outcome focus.
  */
 const StepOutcomeFocusModal: React.FC<StepOutcomeFocusModalProps> = ({ item, onDismiss }) => {
     const startDate = toDate(item.stepResponse.startTime);
-    const finishDate = toDate(item.stepResponse.finishTime);
-    let duration: string = item.stepResponse.state === "Skipped" ? "N/A" : "Ongoing";
 
     const [issueRequestComplete, setIssueRequestComplete] = useState(false);
 
@@ -419,10 +388,6 @@ const StepOutcomeFocusModal: React.FC<StepOutcomeFocusModalProps> = ({ item, onD
             handler.populateStepOutcomeTableEntryIssueData(item, setIssueRequestComplete);
         }
     }, []);
-
-    if (startDate && finishDate) {
-        duration = formatDuration(startDate.toISOString(), finishDate.toISOString());
-    }
 
     return (
         <Dialog
@@ -459,7 +424,7 @@ const StepOutcomeFocusModal: React.FC<StepOutcomeFocusModalProps> = ({ item, onD
                             ['Code Change', item.change],
                             ['Job', item.jobName],
                             ['Step', item.stepResponse.name],
-                            ['Duration', duration],
+                            ['Duration', item.getDurationString()],
                             ['State', item.stepResponse.state],
                             ['Outcome', item.stepResponse.outcome],
                             ['Job Link', <a href={`/job/${item.jobId}`} target="_blank" rel="noopener noreferrer">View Job</a>],
@@ -476,7 +441,7 @@ const StepOutcomeFocusModal: React.FC<StepOutcomeFocusModalProps> = ({ item, onD
                     <div style={{ width: '65%', maxHeight: 400, overflow: 'auto', position: 'relative' }}>
                         <ScrollablePane styles={{ root: { height: '100%' } }}>
                             <Stack tokens={{ childrenGap: 8 }}>
-                                <Stack horizontal tokens={{ childrenGap: 4 }} className={stepOutcomeModalClasses.issueModalDividers}>
+                                <Stack horizontal tokens={{ childrenGap: 4 }} className={stepOutcomeModalClasses.bottomBorder}>
                                     <Label styles={{ root: { padding: 0 } }}>Issue Count:</Label>
                                     <Text>{item.issuesData.length}</Text>
                                     <Text>[{item.issuesData.filter((issue) => !issue.resolvedAt).length} unresolved, {item.issuesData.filter((issue) => issue.resolvedAt).length} resolved]</Text>
@@ -484,7 +449,7 @@ const StepOutcomeFocusModal: React.FC<StepOutcomeFocusModalProps> = ({ item, onD
                                 {item.issuesData.length > 0 ?
                                     <Stack tokens={{ childrenGap: 10 }} styles={{ root: { paddingLeft: 16 } }}>
                                         {item.issuesData.map((issue, index) => (
-                                            <Stack key={`modal_issue_item_${index}`} tokens={{ childrenGap: 4 }} className={stepOutcomeModalClasses.issueModalDividers}>
+                                            <Stack key={`modal_issue_item_${index}`} tokens={{ childrenGap: 4 }} className={stepOutcomeModalClasses.bottomBorder}>
                                                 {[
                                                     ['Issue', issue.id],
                                                     ['Issue Link', <a href={`/job/${item.jobId}?step=${item.stepResponse.id}&issue=${issue.id}`} target="_blank" rel="noopener noreferrer">View Issue</a>],
