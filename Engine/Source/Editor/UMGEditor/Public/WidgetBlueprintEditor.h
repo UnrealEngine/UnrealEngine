@@ -27,6 +27,7 @@ class UWidgetAnimation;
 class UWidgetBlueprint;
 class FPaletteViewModel;
 class FLibraryViewModel;
+struct FPropertyChangedEvent;
 namespace UE::UMG::Editor { class FPreviewMode; }
 
 struct FNamedSlotSelection
@@ -184,7 +185,7 @@ public:
 	TSharedPtr<class FWidgetBlueprintEditorToolbar> GetWidgetToolbarBuilder() { return WidgetToolbar; }
 
 	/** Migrate a property change from the preview GUI to the template GUI. */
-	UE_API void MigrateFromChain(FEditPropertyChain* PropertyThatChanged, bool bIsModify);
+	UE_API void MigrateFromChain(const FPropertyChangedEvent* PropertyChangedEvent, FEditPropertyChain* PropertyThatChanged, bool bIsModify);
 
 	/** Event called when an undo/redo transaction occurs */
 	DECLARE_EVENT(FWidgetBlueprintEditor, FOnWidgetBlueprintTransaction)
