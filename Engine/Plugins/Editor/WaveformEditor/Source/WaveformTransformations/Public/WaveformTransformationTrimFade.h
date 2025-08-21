@@ -20,6 +20,11 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Fade", BlueprintReadWrite, meta = (ClampMin = 0.0, DisplayName = "Fade Duration"))
 	float Duration = 0.5f;
+
+private: 
+#if WITH_EDITOR
+	virtual void PostEditUndo() override;
+#endif // WITH_EDITOR
 };
 
 UCLASS(MinimalAPI, Abstract, EditInlineNew, DefaultToInstanced, CollapseCategories, NotBlueprintable)
@@ -129,7 +134,7 @@ enum class EWaveEditorFadeMode : uint8
 class FWaveTransformationTrimFade : public Audio::IWaveTransformation
 {
 public:
-	UE_API explicit FWaveTransformationTrimFade(const FFadeFunctionData& InFadeFunctions, double InStartTime, double InEndTime, float InStartFadeTime, float InStartFadeCurve, float InStartSCurveSharpness, float InEndFadeTime, float InEndFadeCurve, float InEndSCurveSharpness);
+	UE_API explicit FWaveTransformationTrimFade(const FFadeFunctionData& InFadeFunctions, double InStartTime, double InEndTime);
 	UE_API virtual void ProcessAudio(Audio::FWaveformTransformationWaveInfo& InOutWaveInfo) const override;
 
 	virtual constexpr Audio::ETransformationPriority FileChangeLengthPriority() const override { return Audio::ETransformationPriority::High; }
@@ -140,14 +145,6 @@ private:
 
 	double StartTime = 0.0;
 	double EndTime = 0.0;
-
-	float StartFadeTime = 0.f;
-	float StartFadeCurve = 0.f;
-	float StartSCurveSharpness = 0.f;
-
-	float EndFadeTime = 0.f;
-	float EndFadeCurve = 0.f;
-	float EndSCurveSharpness = 0.f;
 };
 
 UCLASS(MinimalAPI)
@@ -174,21 +171,21 @@ public:
 	 * Relative to StartTime
 	 * Individual fade properties have been deprecated. Use FadeFunctions instead.
 	 */ 
-	UPROPERTY(EditAnywhere, Category = "Fade", meta = (ClampMin = 0.0, DisplayName = "Fade-In Duration"))
+	UPROPERTY(EditAnywhere, Category = "Fade", meta = (ClampMin = 0.0, DisplayName = "Fade-In Duration", EditCondition = "StartFadeTime != 0", EditConditionHides))
 	float StartFadeTime = 0.f;
 	
 	UE_DEPRECATED(5.7, "Individual fade properties have been deprecated. Use FadeFunctions instead.")
 	/*
 	 * Individual fade properties have been deprecated. Use FadeFunctions instead.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Fade", meta=(ClampMin = -0.1, ClampMax = 10.0, DisplayName = "Fade-In Curve"))
+	UPROPERTY(EditAnywhere, Category = "Fade", meta=(ClampMin = -0.1, ClampMax = 10.0, DisplayName = "Fade-In Curve", EditCondition = "StartFadeTime != 0", EditConditionHides))
 	float StartFadeCurve = 1.f;
 
 	UE_DEPRECATED(5.7, "Individual fade properties have been deprecated. Use FadeFunctions instead.")
 	/*
 	 * Individual fade properties have been deprecated. Use FadeFunctions instead.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Fade", meta = (ClampMin = 0, ClampMax = 1.0, DisplayName = "S-Curve Sharpness", EditCondition = "StartFadeCurve < 0", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Fade", meta = (ClampMin = 0, ClampMax = 1.0, DisplayName = "S-Curve Sharpness", EditCondition = "StartFadeTime != 0 && StartFadeCurve < 0", EditConditionHides))
 	float StartSCurveSharpness = 0.75f;
 
 	UE_DEPRECATED(5.7, "Individual fade properties have been deprecated. Use FadeFunctions instead.")
@@ -196,21 +193,21 @@ public:
 	 * Relative to EndTime. Fade out starts at EndTime - EndFadeTime and ends at EndTime
 	 * Individual fade properties have been deprecated. Use FadeFunctions instead.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Fade", meta = (ClampMin = 0.0, DisplayName = "Fade-Out Duration"))
+	UPROPERTY(EditAnywhere, Category = "Fade", meta = (ClampMin = 0.0, DisplayName = "Fade-Out Duration", EditCondition = "EndFadeTime != 0", EditConditionHides))
 	float EndFadeTime = 0.f;
 
 	UE_DEPRECATED(5.7, "Individual fade properties have been deprecated. Use FadeFunctions instead.")
 	/*
 	 * Individual fade properties have been deprecated. Use FadeFunctions instead.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Fade", meta=(ClampMin = -0.1, ClampMax = 10.0, DisplayName = "Fade-Out Curve"))
+	UPROPERTY(EditAnywhere, Category = "Fade", meta=(ClampMin = -0.1, ClampMax = 10.0, DisplayName = "Fade-Out Curve", EditCondition = "EndFadeTime != 0", EditConditionHides))
 	float EndFadeCurve = 1.f;
 
 	UE_DEPRECATED(5.7, "Individual fade properties have been deprecated. Use FadeFunctions instead.")
 	/*
 	 * Individual fade properties have been deprecated. Use FadeFunctions instead.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Fade", meta = (ClampMin = 0, ClampMax = 1.0, DisplayName = "S-Curve Sharpness", EditCondition = "EndFadeCurve < 0", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Fade", meta = (ClampMin = 0, ClampMax = 1.0, DisplayName = "S-Curve Sharpness", EditCondition = "EndFadeTime != 0 && EndFadeCurve < 0", EditConditionHides))
 	float EndSCurveSharpness = 0.75;
 
 	UE_DEPRECATED(5.7, "Individual fade properties have been deprecated. Use FadeFunctions instead.")
@@ -219,13 +216,15 @@ public:
 	UE_DEPRECATED(5.7, "Individual fade properties have been deprecated. Use FadeFunctions instead.")
 	static UE_API const float MaxFadeCurve;
 	
+	UE_DEPRECATED(5.7, "Individual fade properties have been deprecated. Use FadeFunctions instead.")
 	static UE_API const TMap<EWaveEditorFadeMode, float> FadeModeToCurveValueMap;
+
 	static UE_API const TMap<EWaveEditorFadeMode, TSubclassOf<UFadeFunction>> FadeModeToFadeFunctionMap;
 
 	UE_API virtual Audio::FTransformationPtr CreateTransformation() const override;
 
 	UE_API void UpdateConfiguration(FWaveTransformUObjectConfiguration& InOutConfiguration) override;
-	virtual constexpr Audio::ETransformationPriority GetTransformationPriority() const { return Audio::ETransformationPriority::High; }
+	virtual constexpr Audio::ETransformationPriority GetTransformationPriority() const { return Audio::ETransformationPriority::High; }	
 
 	UE_DEPRECATED(5.7, "Individual fade properties have been deprecated. Use FadeFunctions::FadeIn::GetFadeInCurveValue instead.")
 	static UE_API const double GetFadeInCurveValue(const float StartFadeCurve, const double FadeFraction, const float SCurveSharpness = 0);
@@ -234,6 +233,10 @@ public:
 	static UE_API const double GetFadeOutCurveValue(const float EndFadeCurve, const double FadeFraction, const float SCurveSharpness = 0);
 	
 private:	
+
+	UE_API virtual void PostInitProperties() override;
+	virtual void PostLoad() override;
+
 	UE_API void UpdateDurationProperties(const float InAvailableDuration);
 	float AvailableWaveformDuration = -1.f;
 };
