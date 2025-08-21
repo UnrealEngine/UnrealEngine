@@ -1920,11 +1920,8 @@ void UGeometryCollectionComponent::PostEditChangeProperty(FPropertyChangedEvent&
 
 	if (PropertyChangedEvent.Property && PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UGeometryCollectionComponent, ChaosSolverActor))
 	{
-		// Reset the dynamic collection 
-		ResetDynamicCollection();
-
-		// Recreate the dynamic state since the dynamic collection has been reset
-		RecreatePhysicsState();
+		// call the setter method to make sure everything is proeprly reset
+		SetSolverActor(ChaosSolverActor);
 	}
 }
 #endif
@@ -5077,6 +5074,18 @@ void UGeometryCollectionComponent::SetRestCollection(const UGeometryCollection* 
 	}
 }
 
+void UGeometryCollectionComponent::ResetState()
+{
+	// Reset the dynamic collection
+	ResetDynamicCollection();
+
+	// Rebuild the physics state since the dynamic collection has changed
+	RecreatePhysicsState();
+
+	// if we are using a custom render, make sure everything is properly reset 
+	RefreshCustomRenderer();
+}
+
 FString UGeometryCollectionComponent::GetDebugInfo()
 {
 	// print the game thread side of things
@@ -5165,6 +5174,8 @@ FGeometryCollectionEdit::~FGeometryCollectionEdit()
 			{
 				ToProcess->RecreatePhysicsState();
 			}
+
+			ToProcess->RefreshCustomRenderer();
 		};
 
 		if (bPropagateToAllMatchingComponents)
@@ -5969,11 +5980,7 @@ void UGeometryCollectionComponent::SetSolverActor(AChaosSolverActor* InSolverAct
 {
 	ChaosSolverActor = InSolverActor;
 
-	// Reset the dynamic collection
-	ResetDynamicCollection();
-
-	// Rebuild the physics state since the proxy could now be registered to another actor
-	RecreatePhysicsState();
+	ResetState();
 }
 
 bool UGeometryCollectionComponent::CanRunSimulationInEditor() const

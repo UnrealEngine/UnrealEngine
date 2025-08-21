@@ -857,6 +857,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "ChaosPhysics")
 	GEOMETRYCOLLECTIONENGINE_API void SetRestCollection(const UGeometryCollection * RestCollectionIn, bool bApplyAssetDefaults = true);
 
+	/** Reset the state of the component : object will be rest to be unbroken and physics will reset accordingly */
+	UFUNCTION(BlueprintCallable, CallInEditor, Category = "ChaosPhysics")
+	GEOMETRYCOLLECTIONENGINE_API void ResetState();
+
 	/** RestCollection */
 	UFUNCTION(BlueprintCallable, Category = "ChaosPhysics")
 	GEOMETRYCOLLECTIONENGINE_API FString GetDebugInfo();
