@@ -573,6 +573,7 @@ void FPBDRigidsEvolutionGBF::AdvanceOneTimeStepImpl(const FReal Dt, const FSubSt
 			CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_ComputeIntermediateSpatialAcceleration);
 			Base::ComputeIntermediateSpatialAcceleration();
 		}
+		TaskDispatcher.WaitTaskEndSpatial(); 
 	}
 
 	// Collision detection is sensitive to duplication bugs in the particle views
@@ -824,30 +825,17 @@ void FPBDRigidsEvolutionGBF::Integrate(FReal Dt)
 	const bool bForceMACD = CVars::bChaosForceMACD;
 
 	const TArray<FPBDRigidParticleHandle*>& ParticlesArray = Particles.GetActiveParticlesArray();
-	const int32 NumParticles = ParticlesArray.Num();
-	int32 NumTasks = !!GSingleThreadedPhysics ? 1 : FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), Chaos::MaxNumWorkers);
-	NumTasks = FMath::Max(FMath::Min(NumTasks, NumParticles), 1);
-	constexpr int32 MinParticlePerTask = 40;
-	const int32 ParticleByTask = FMath::Max(FMath::DivideAndRoundUp(NumParticles, NumTasks), MinParticlePerTask);
-	int32 NumBatches = FMath::DivideAndRoundUp(NumParticles, ParticleByTask);
 
-	IntegrationPendingTasks.Reset(NumBatches);
-	for (int32 BatchIndex = 0; BatchIndex < NumBatches; BatchIndex++)
-	{
-		const int32 StartIndex = BatchIndex * ParticleByTask;
-		int32 EndIndex = (BatchIndex + 1) * ParticleByTask;
-		EndIndex = FMath::Min(NumParticles, EndIndex);
-
-		UE::Tasks::FTask PendingTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, StartIndex, EndIndex, &ParticlesArray,
+	auto IntegrateWork = [this, &ParticlesArray,
 		Dt, HackMaxAngularSpeedSq, HackMaxLinearSpeedSq, bAllowMACD, bForceMACD, VelocityBoundsMultiplierMACD, MaxVelocityBoundsExpansionMACD,
-		VelocityBoundsMultiplier, MaxVelocityBoundsExpansion, BoundsThickness]()
+		VelocityBoundsMultiplier, MaxVelocityBoundsExpansion, BoundsThickness](int32 BatchIndex, int32 StartIndex, int32 EndIndex)
+	{
+		for (int32 Index = StartIndex; Index < EndIndex; Index++)
 		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_IntegrateTask);
-			for (int32 Index = StartIndex; Index < EndIndex; Index++)
+			//question: can we enforce this at the API layer? Right now islands contain non dynamic which makes this hard
+			if (FPBDRigidParticleHandle* PBDParticle = ParticlesArray[Index]->CastToRigidParticle();  PBDParticle)
 			{
-				//question: can we enforce this at the API layer? Right now islands contain non dynamic which makes this hard
-				FPBDRigidParticleHandle* PBDParticle = ParticlesArray[Index]->CastToRigidParticle();
-				if (PBDParticle && PBDParticle->ObjectState() == EObjectStateType::Dynamic)
+				if (PBDParticle->ObjectState() == EObjectStateType::Dynamic)
 				{
 					FPBDRigidParticleHandle& Particle = *PBDParticle;
 
@@ -980,19 +968,45 @@ void FPBDRigidsEvolutionGBF::Integrate(FReal Dt)
 						}
 					}
 				}
-			}
-		}, LowLevelTasks::ETaskPriority::High);
-		IntegrationPendingTasks.Add(PendingTask);
-	}
 
-	DirtyParticleTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, &ParticlesArray]()
+				if (!Base::IsADisableCluster(*PBDParticle) && (PBDParticle->HasCollision() || ForceNoCollisionIntoSQ))
+				{
+					const FUniqueIdx UniqueIdx = PBDParticle->UniqueIdx();
+					FPendingSpatialData& PendingData = InternalAccelerationQueue.Add(BatchIndex + 1, UniqueIdx);
+					PendingData.Operation = EPendingSpatialDataOperation::Update;
+					PendingData.AccelerationHandle = FAccelerationStructureHandle(*PBDParticle);
+					PendingData.SpatialIdx = PBDParticle->SpatialIdx();
+				}
+			}
+		}
+	};
+
+	auto DirtyAsync = [this, &ParticlesArray]()
 	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_DirtyDynamicParticleTask);
 		for (FPBDRigidParticleHandle* Particle : ParticlesArray)
 		{
-			Base::DirtyParticle(*Particle);
+			Base::DirtyParticleAsync(*Particle);
 		}
-	}, LowLevelTasks::ETaskPriority::High);
+	};
+	
+
+	if (GSingleThreadedPhysics)
+	{
+		// In single threaded mode keep same logic with three batches inside PendingDataArrays: 
+		// 0 Dirty particles from the PushData
+		// 1 Dynamic particles added in Integrate
+		// 2 Kinematic particles added in Apply Kinematic Target
+		InternalAccelerationQueue.PendingDataArrays.SetNum(3);
+		InternalAccelerationQueue.KinematicBatchStartIndex = 2;
+		const int32 NumDynParticles = ParticlesArray.Num();
+		IntegrateWork(0, 0, NumDynParticles);
+		DirtyAsync();
+	}
+	else
+	{
+		TaskDispatcher.DispatchIntegrate(IntegrateWork);
+		TaskDispatcher.DispatchDynAsyncDirty(DirtyAsync);
+	}
 }
 
 void FPBDRigidsEvolutionGBF::ApplyKinematicTargets(const FReal Dt, const FReal StepFraction)
@@ -1000,14 +1014,14 @@ void FPBDRigidsEvolutionGBF::ApplyKinematicTargets(const FReal Dt, const FReal S
 	check(StepFraction > (FReal)0);
 	check(StepFraction <= (FReal)1);
 
-	const bool IsLastStep = (FMath::IsNearlyEqual(StepFraction, (FReal)1, (FReal)UE_KINDA_SMALL_NUMBER));
+	const bool bIsLastStep = (FMath::IsNearlyEqual(StepFraction, (FReal)1, (FReal)UE_KINDA_SMALL_NUMBER));
 
 	TParticleView<FPBDRigidParticles>& KienamticParticles = Particles.GetActiveMovingKinematicParticlesView();
 	using TSOA = typename TParticleView<FPBDRigidParticles>::TSOA;
 	using THandle = typename TSOA::THandleType;
 	using THandleBase = typename THandle::THandleBase;
 	using TTransientHandle = typename THandle::TTransientHandle;
-
+	int32 DispatchBatchIndex = 0;
 	for (int32 ViewIndex = 0; ViewIndex < KienamticParticles.SOAViews.Num(); ++ViewIndex)
 	{
 		const TSOAView<TSOA>& SOAView = KienamticParticles.SOAViews[ViewIndex];
@@ -1026,51 +1040,65 @@ void FPBDRigidsEvolutionGBF::ApplyKinematicTargets(const FReal Dt, const FReal S
 				};
 			using LambdaType = decltype(ReturnHandle);
 			const int32 NumHandles = CurHandlesArray->Num();
-			DispatchKinematicTargetsTasks<LambdaType>(NumHandles, Dt, StepFraction, IsLastStep, ReturnHandle);
+			DispatchKinematicTargetsTasks<LambdaType>(DispatchBatchIndex++, NumHandles, Dt, StepFraction, bIsLastStep, ReturnHandle);
 		}
 		else if (TSOA* Soa = SOAView.SOA)
 		{
 			auto ReturnHandle = [Soa](int32 Index) { return THandleBase(Soa, Index); };
 			using LambdaType = decltype(ReturnHandle);
-			DispatchKinematicTargetsTasks<LambdaType>(NumParticles, Dt, StepFraction, IsLastStep, ReturnHandle);
+			DispatchKinematicTargetsTasks<LambdaType>(DispatchBatchIndex++, NumParticles, Dt, StepFraction, bIsLastStep, ReturnHandle);
 		}
 	}
 
-	// To start dirtying Kinematics particles, the Dynamics particles must be finished
-	UE::Tasks::Wait(DirtyParticleTask);
-	DirtyParticleTask = UE::Tasks::FTask();
-	for(FTransientPBDRigidParticleHandle& Particle : Particles.GetActiveMovingKinematicParticlesView())
+	if (GSingleThreadedPhysics)
 	{
-		// Moving kinematics need to have SQ updates queued to apply substepped movement to the
-		// physics thread acceleration structure in order to get correct kinematic collisions
-		// and pass a correct structure back to the external thread
-		DirtyParticle(Particle);
+		for (FTransientPBDRigidParticleHandle& Particle : Particles.GetActiveMovingKinematicParticlesView())
+		{
+			// Moving kinematics need to have SQ updates queued to apply substepped movement to the
+			// physics thread acceleration structure in order to get correct kinematic collisions
+			// and pass a correct structure back to the external thread
+			DirtyParticleAsync(Particle);
+		}
+		// done with update, let's clear the tracking structures
+		if (bIsLastStep)
+		{
+			constexpr bool bUpdateView = false;
+			Particles.UpdateAllMovingKinematic(bUpdateView);
+		}
+		Particles.UpdateDirtyViews();
 	}
-
-	UE::Tasks::Wait(KinematicPendingTasks);
-	KinematicPendingTasks.Reset();
-	// done with update, let's clear the tracking structures
-	if (IsLastStep)
+	else
 	{
-		Particles.UpdateAllMovingKinematic();
-	}
+		auto DirtyKinAsync = [this]()
+		{
+			for (FTransientPBDRigidParticleHandle& Particle : Particles.GetActiveMovingKinematicParticlesView())
+			{
+				// Moving kinematics need to have SQ updates queued to apply substepped movement to the
+				// physics thread acceleration structure in order to get correct kinematic collisions
+				// and pass a correct structure back to the external thread
+				DirtyParticleAsync(Particle);
+			}
+		};
 
-	// Updating the views can be done only when all kinematics and dynamics update are finished.
-	UE::Tasks::Wait(IntegrationPendingTasks);
-	IntegrationPendingTasks.Reset();
-	// If we changed any particle state, the views need to be refreshed
-	Particles.UpdateDirtyViews();
+		TaskDispatcher.DispatchKinAsyncDirtyAndUpdateKinematic(DirtyKinAsync, bIsLastStep);
+	}
+}
+
+void FPBDRigidsEvolutionGBF::WaitIntegrationComplete()
+{
+	TaskDispatcher.WaitIntegrationComplete();
 }
 
 template <typename LambdaType>
-void FPBDRigidsEvolutionGBF::DispatchKinematicTargetsTasks(int32 NumParticles, FReal Dt, FReal StepFraction, bool IsLastStep, LambdaType ReturnHandle)
+void FPBDRigidsEvolutionGBF::DispatchKinematicTargetsTasks(int32 DispatchBatchIndex, int32 NumParticles, FReal Dt, FReal StepFraction, bool bIsLastStep, LambdaType ReturnHandle)
 {
 	using TSOA = typename TParticleView<FPBDRigidParticles>::TSOA;
 	using THandle = typename TSOA::THandleType;
 	using THandleBase = typename THandle::THandleBase;
 
-	auto KinematicTargetsLambda = [this, ReturnHandle, Dt, StepFraction, IsLastStep](int32 StartIndex, int32 EndIndex)
+	auto KinematicTargetsLambda = [this, ReturnHandle, Dt, StepFraction, bIsLastStep](int32 StartIndex, int32 EndIndex, int32 BatchIndex)
 	{
+		InternalAccelerationQueue.PendingDataArrays[InternalAccelerationQueue.KinematicBatchStartIndex + BatchIndex].Reserve(EndIndex- StartIndex);
 		for (int32 Index = StartIndex; Index < EndIndex; Index++)
 		{
 			THandleBase Handle = ReturnHandle(Index);
@@ -1106,7 +1134,7 @@ void FPBDRigidsEvolutionGBF::DispatchKinematicTargetsTasks(int32 NumParticles, F
 					// Target positions only need to be processed once, and we reset the velocity next frame (if no new target is set)
 					FVec3 NewX;
 					FRotation3f NewR;
-					if (IsLastStep)
+					if (bIsLastStep)
 					{
 						NewX = KinematicTarget.GetPosition();
 						NewR = KinematicTarget.GetRotation();
@@ -1176,35 +1204,24 @@ void FPBDRigidsEvolutionGBF::DispatchKinematicTargetsTasks(int32 NumParticles, F
 					}
 				}
 			}
+			if (!Base::IsADisableCluster(Particle) && (Particle.HasCollision() || ForceNoCollisionIntoSQ))
+			{
+				const FUniqueIdx UniqueIdx = Particle.UniqueIdx();
+				FPendingSpatialData& PendingData = InternalAccelerationQueue.Add(InternalAccelerationQueue.KinematicBatchStartIndex + BatchIndex, UniqueIdx);
+				PendingData.Operation = EPendingSpatialDataOperation::Update;
+				PendingData.AccelerationHandle = FAccelerationStructureHandle(Particle);
+				PendingData.SpatialIdx = Particle.SpatialIdx();
+			}
 		}
 	};
 
-	int32 NumTasks = !!GSingleThreadedPhysics ? 1 : FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), Chaos::MaxNumWorkers);
-	NumTasks = FMath::Max(FMath::Min(NumTasks, NumParticles), 1);
-	constexpr int32 MinParticlePerTask = 40;
-	const int32 ParticleByTask = FMath::Max(FMath::DivideAndRoundUp(NumParticles, NumTasks), MinParticlePerTask);
-	int32 NumBatches = FMath::DivideAndRoundUp(NumParticles, ParticleByTask);
-
-	if (NumBatches > 1)
+	if (GSingleThreadedPhysics)
 	{
-		// We only write to particle state
-		for (int32 BatchIndex = 0; BatchIndex < NumBatches; BatchIndex++)
-		{
-			const int32 StartIndex = BatchIndex * ParticleByTask;
-			int32 EndIndex = (BatchIndex + 1) * ParticleByTask;
-			EndIndex = FMath::Min(NumParticles, EndIndex);
-
-			UE::Tasks::FTask PendingTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [KinematicTargetsLambda, StartIndex, EndIndex]()
-			{
-				QUICK_SCOPE_CYCLE_COUNTER(STAT_KinematicTargetsTasks);
-				KinematicTargetsLambda(StartIndex, EndIndex);
-			}, LowLevelTasks::ETaskPriority::High);
-			KinematicPendingTasks.Add(PendingTask);
-		}
+		KinematicTargetsLambda(0, NumParticles, 0);
 	}
 	else
 	{
-		KinematicTargetsLambda(0, NumParticles);
+		TaskDispatcher.DispatchKinematicsTarget(KinematicTargetsLambda, NumParticles, DispatchBatchIndex); 
 	}
 }
 
