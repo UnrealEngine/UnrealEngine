@@ -33,6 +33,7 @@ namespace ClothingAssetUtils
 #if WITH_EDITOR
 	/**
 	 * Unbind this clothing asset from the provided skeletal mesh, will remove all LODs.
+	 * @param Asset The clothing data to unbind.
 	 * @param SkeletalMesh skeletal mesh to remove from.
 	 */
 	UE_API void UnbindFromSkeletalMesh(const UClothingAssetBase& Asset, USkeletalMesh& SkeletalMesh);

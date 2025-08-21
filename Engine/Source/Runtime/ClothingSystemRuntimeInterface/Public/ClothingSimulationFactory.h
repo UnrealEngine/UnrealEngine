@@ -51,9 +51,9 @@ public:
 	// Otherwise return the last registered factory.
 	static UE_API TSubclassOf<class UClothingSimulationFactory> GetDefaultClothingSimulationFactoryClass();
 
-	// Return the clothing simulation factory class for.the specified asset.
+	// Return the clothing simulation factory for the specified asset.
 	// Calls SupportsAsset() internally.
-	// If multiple simulation classes support this asset then this returns the first one registered through IClothingSimulationFactoryClassProvider.
+	// If multiple simulation support the specified asset type then this returns the first one registered through IClothingSimulationFactoryClassProvider.
 	static UE_API UClothingSimulationFactory* GetClothingSimulationFactory(const UClothingAssetBase* InAsset);
 
 	// Create a simulation object for a skeletal mesh to use (see IClothingSimulation)

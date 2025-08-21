@@ -50,13 +50,15 @@ protected:
 	 * @param InAsset - The asset to create an actor from
 	 * @param SimDataIndex - the sim data index to use when doing the writeback in GetSimulationData
 	 */
-	virtual void CreateActor(USkeletalMeshComponent* InOwnerComponent, const UClothingAssetBase* InAsset, int32 SimDataIndex) {}
+	virtual void CreateActor(USkeletalMeshComponent* InOwnerComponent, const UClothingAssetBase* InAsset, int32 SimDataIndex)
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return CreateActor(InOwnerComponent, const_cast<UClothingAssetBase*>(InAsset), SimDataIndex);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	UE_DEPRECATED(5.7, "Use const arguments version instead,")
-	virtual void CreateActor(USkeletalMeshComponent* InOwnerComponent, UClothingAssetBase* InAsset, int32 SimDataIndex)
-	{
-		return CreateActor(InOwnerComponent, static_cast<const UClothingAssetBase*>(InAsset), SimDataIndex);
-	}
+	virtual void CreateActor(USkeletalMeshComponent* InOwnerComponent, UClothingAssetBase* InAsset, int32 SimDataIndex) {}
 
 	/** Called once all CreateActor have been called. */
 	virtual void EndCreateActor() {}
@@ -70,18 +72,22 @@ protected:
 	 * @param InOutContext - The context to fill
 	 * @param bIsInitialization - Whether this fill is occurring as part of the actor creation stage
 	 */
-	virtual void FillContext(const USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization) const {}
+	virtual void FillContext(const USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization) const
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return const_cast<IClothingSimulation*>(this)->FillContext(InComponent, InDeltaTime, InOutContext, bIsInitialization);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	UE_DEPRECATED(5.7, "Use const version instead.")
 	virtual void FillContext(USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization)
 	{
-		return static_cast<const IClothingSimulation*>(this)->FillContext(InComponent, InDeltaTime, InOutContext, bIsInitialization);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return FillContext(InComponent, InDeltaTime, InOutContext);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	UE_DEPRECATED(5.7, "Use const version instead.")
-	virtual void FillContext(USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext)
-	{
-		return static_cast<const IClothingSimulation*>(this)->FillContext(InComponent, InDeltaTime, InOutContext, false);
-	}
+	virtual void FillContext(USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext) {}
 
 	/** Initialize the simulation, will be called before any Simulate calls */
 	virtual void Initialize() = 0;
@@ -105,13 +111,15 @@ protected:
 	 * New callers should make care to make sure only the correct context is ever passed through
 	 * @param InContext - The context to use during simulation, will have been filled in FillContext
 	 */
-	virtual void Simulate(const IClothingSimulationContext* InContext) {}
+	virtual void Simulate(const IClothingSimulationContext* InContext)
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return Simulate(const_cast<IClothingSimulationContext*>(InContext));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 	
 	UE_DEPRECATED(5.7, "Use const argument version instead,")
-	virtual void Simulate(IClothingSimulationContext* InContext)
-	{
-		return Simulate(static_cast<const IClothingSimulationContext*>(InContext));
-	}
+	virtual void Simulate(IClothingSimulationContext* InContext) {}
 
 	/** Simulation should remove all of it's actors when next possible and free them */
 	virtual void DestroyActors() = 0;
@@ -128,13 +136,15 @@ protected:
 	 * @param OwnerComponent - the component that owns the simulation
 	 * @param OverrideComponent - An override component if bound to a leader pose component
 	 */
-	virtual void GetSimulationData(TMap<int32, FClothSimulData>& OutData, const USkeletalMeshComponent* OwnerComponent, const USkinnedMeshComponent* OverrideComponent) const {}
+	virtual void GetSimulationData(TMap<int32, FClothSimulData>& OutData, const USkeletalMeshComponent* OwnerComponent, const USkinnedMeshComponent* OverrideComponent) const
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return GetSimulationData(OutData, const_cast<USkeletalMeshComponent*>(OwnerComponent), const_cast<USkinnedMeshComponent*>(OverrideComponent));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	UE_DEPRECATED(5.7, "Use const version instead.")
-	virtual void GetSimulationData(TMap<int32, FClothSimulData>& OutData, USkeletalMeshComponent* InOwnerComponent, USkinnedMeshComponent* InOverrideComponent) const
-	{
-		return GetSimulationData(OutData, static_cast<const USkeletalMeshComponent*>(InOwnerComponent), static_cast<const USkinnedMeshComponent*>(InOverrideComponent));
-	}
+	virtual void GetSimulationData(TMap<int32, FClothSimulData>& OutData, USkeletalMeshComponent* InOwnerComponent, USkinnedMeshComponent* InOverrideComponent) const {}
 
 	/** Get the bounds of the simulation mesh in local simulation space */
 	virtual FBoxSphereBounds GetBounds(const USkeletalMeshComponent* InOwnerComponent) const = 0;

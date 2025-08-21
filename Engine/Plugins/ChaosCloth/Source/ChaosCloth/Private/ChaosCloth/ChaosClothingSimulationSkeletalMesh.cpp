@@ -234,7 +234,8 @@ namespace Chaos
 
 	const TArray<FTransform>& FClothingSimulationSkeletalMesh::GetBoneTransforms() const
 	{
-		return GetContext()->BoneTransforms;
+		static TArray<FTransform> EmptyArray;
+		return GetContext() ? GetContext()->BoneTransforms : EmptyArray;
 	}
 
 	const FTransform& FClothingSimulationSkeletalMesh::GetComponentToWorldTransform() const

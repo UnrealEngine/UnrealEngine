@@ -61,7 +61,7 @@ namespace UE::Chaos::ClothAsset
 		{
 			return UChaosClothAssetSKMClothingAssetFactory::StaticClass()->GetDefaultObject<UClothingAssetFactoryBase>();
 		}
-		//~ End IClothingSimulationFactoryClassProvider
+		//~ End IClothingAssetFactoryProvider
 	};
 }
 

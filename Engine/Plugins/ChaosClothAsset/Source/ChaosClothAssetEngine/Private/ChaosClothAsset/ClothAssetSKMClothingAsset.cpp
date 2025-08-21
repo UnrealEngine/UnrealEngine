@@ -29,13 +29,13 @@ namespace UE::Chaos::ClothAsset::Private
 
 #if WITH_EDITOR
 	// Modified version of FLODUtilities::UnbindClothingAndBackup to only unbind specified assets
-	static void UnbindClothingAndBackup(USkeletalMesh& SkeletalMesh, const UChaosClothAssetSKMClothingAsset& ClothingAsset, TArray<ClothingAssetUtils::FClothingAssetMeshBinding> ClothingBindings)
+	static void UnbindClothingAndBackup(USkeletalMesh& SkeletalMesh, const UChaosClothAssetSKMClothingAsset& ClothingAsset, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings)
 	{
 		ClothingBindings.Reset();
 
 		if (SkeletalMesh.GetImportedModel())
 		{
-			auto UnbindClothingLODAndBackup = [&SkeletalMesh, &ClothingAsset](const int32 LODIndex, TArray<ClothingAssetUtils::FClothingAssetMeshBinding> ClothingLODBindings)
+			auto UnbindClothingLODAndBackup = [&SkeletalMesh, &ClothingAsset](const int32 LODIndex, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingLODBindings)
 				{
 					ClothingLODBindings.Reset();
 
@@ -74,7 +74,7 @@ namespace UE::Chaos::ClothAsset::Private
 		}
 	}
 
-	// Modified version of FLODUtilities::RestoreClothingFromBackup to only unbind specified assets
+	// Modified version of FLODUtilities::RestoreClothingFromBackup to only rebind specified assets
 	static void RestoreClothingFromBackup(USkeletalMesh& SkeletalMesh, const UChaosClothAssetSKMClothingAsset& ClothingAsset, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings)
 	{
 		if (SkeletalMesh.GetImportedModel())
