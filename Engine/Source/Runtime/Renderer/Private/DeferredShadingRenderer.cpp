@@ -1718,7 +1718,13 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 }
 
 #if RHI_RAYTRACING
-extern void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const FViewInfo& View, FSceneTextures& SceneTextures, FRayTracingPickingFeedback& PickingFeedback);
+extern void RenderRayTracingDebug(
+	FRDGBuilder& GraphBuilder,
+	const FScene& Scene,
+	const FViewInfo& View,
+	FSceneTextures& SceneTextures,
+	TConstArrayView<FRayTracingShaderBindingData> VisibleRayTracingShaderBindings,
+	FRayTracingPickingFeedback& PickingFeedback);
 extern void RayTracingDebugDisplayOnScreenMessages(FScreenMessageWriter& Writer, const FViewInfo& View);
 #endif // RHI_RAYTRACING
 
@@ -3768,10 +3774,14 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			}
 			else if (ViewFamily.EngineShowFlags.RayTracingDebug)
 			{
+				// TODO: This will include visible bindings for all views, but we could potentially also provide a way to get visible bindings for a single view
+				// Although that would require running deduplication logic separately for each view in VisibleRayTracingShaderBindingsFinalizeTask
+				TConstArrayView<FRayTracingShaderBindingData> VisibleRayTracingShaderBindings = RayTracing::GetVisibleShaderBindings(*InitViewTaskDatas.RayTracingGatherInstances);
+
 				for (const FViewInfo& View : Views)
 				{
 					FRayTracingPickingFeedback PickingFeedback = {};
-					RenderRayTracingDebug(GraphBuilder, *Scene, View, SceneTextures, PickingFeedback);
+					RenderRayTracingDebug(GraphBuilder, *Scene, View, SceneTextures, VisibleRayTracingShaderBindings, PickingFeedback);
 
 					OnGetOnScreenMessages.AddLambda([this, &View, PickingFeedback](FScreenMessageWriter& ScreenMessageWriter)->void
 						{
