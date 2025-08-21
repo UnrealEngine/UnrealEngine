@@ -19,6 +19,7 @@
 #include "PropertyTextUtilities.h"
 #include "PropertyEditorEditConstPolicy.h"
 #include "PropertyEditorArchetypePolicy.h"
+#include "PropertyPermissionList.h"
 #include "StringPrefixTree.h"
 #include "StructurePropertyNode.h"
 
@@ -396,6 +397,37 @@ void FPropertyNode::InitNode(const FPropertyNodeInitParams& InitParams)
 		bRequiresValidation |= HasNodeFlags(EPropertyNodeFlags::SupportsDynamicInstancing);
 		
 		SetNodeFlags( EPropertyNodeFlags::RequiresValidation, bRequiresValidation );
+
+		UEnum* Enum = nullptr;
+		if (const FByteProperty* ByteProperty = CastField<FByteProperty>(MyProperty))
+		{
+			if (ByteProperty->IsEnum())
+			{
+				Enum = ByteProperty->Enum;
+			}
+		}
+		else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(MyProperty))
+		{
+			Enum = EnumProperty->GetEnum();
+		}
+
+		if (Enum && FEnumValuePermissionList::Get().HasFiltering(Enum))
+		{
+			TSharedRef<FPropertyRestriction> Restriction = MakeShared<FPropertyRestriction>(FText::FromString(TEXT("Not available")));
+
+			for (int32 Index = 0; Index < Enum->NumEnums(); ++Index)
+			{
+				const FString NameString = Enum->GetNameStringByIndex(Index);
+
+				if (!FEnumValuePermissionList::Get().DoesEnumValuePassFilter(Enum, FName(NameString)))
+				{
+					Restriction->AddHiddenValue(NameString);
+					Restriction->AddDisabledValue(NameString);
+				}
+			}
+
+			AddRestriction(MoveTemp(Restriction));
+		}
 	}
 
 	InitExpansionFlags();

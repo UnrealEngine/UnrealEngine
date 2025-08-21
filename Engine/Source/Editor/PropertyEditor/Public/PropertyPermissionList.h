@@ -187,4 +187,36 @@ private:
 	~FHiddenPropertyPermissionList() = default;
 };
 
+class FEnumValuePermissionList
+{
+public:
+	/** Add a set of rules for a specific UEnum to determine which values are visible in all details panels */
+	UE_API void AddPermissionList(TSoftObjectPtr<const UEnum> Enum, const FNamePermissionList& PermissionList);
+	/** Remove a set of rules for a specific UEnum to determine which values are visible in all details panels */
+	UE_API void RemovePermissionList(TSoftObjectPtr<const UEnum> Enum);
+	/** Remove all rules */
+	UE_API void ClearPermissionList();
+
+	/** Check whether the specified value is permitted for the provided UEnum */
+	UE_API bool DoesEnumValuePassFilter(const UEnum* Enum, FName ValueName) const;
+
+	/** Checks if the provided enum has any entries in the permission list and returns true in that case. */
+	UE_API bool HasFiltering(const UEnum* Enum) const;
+
+	/** When false, DoesEnumValuePassFilter will always return true. */
+	bool IsEnabled() const { return bEnablePermissionList; }
+	/** Turn on or off the enum PermissionList. When off, DoesEnumValuePassFilter will always return true. */
+	void SetEnabled(bool bEnable) { bEnablePermissionList = bEnable; }
+
+	/** Gets a read-only copy of the original, un-flattened PermissionList. */
+	const TMap<TSoftObjectPtr<const UEnum>, FNamePermissionList>& GetRawPermissionList() const { return PermissionList; }
+
+	static UE_API FEnumValuePermissionList& Get();
+
+private:
+	TMap<TSoftObjectPtr<const UEnum>, FNamePermissionList> PermissionList;
+
+	bool bEnablePermissionList = false;
+};
+
 #undef UE_API

@@ -464,3 +464,52 @@ FHiddenPropertyPermissionList& FHiddenPropertyPermissionList::Get()
 	static FHiddenPropertyPermissionList PermissionList;
 	return PermissionList;
 }
+
+
+void FEnumValuePermissionList::AddPermissionList(TSoftObjectPtr<const UEnum> Enum, const FNamePermissionList& InPermissionList)
+{
+	FNamePermissionList& Entry = PermissionList.FindOrAdd(Enum);
+	Entry = InPermissionList;
+}
+
+void FEnumValuePermissionList::RemovePermissionList(TSoftObjectPtr<const UEnum> Enum)
+{
+	PermissionList.Remove(Enum);
+}
+
+void FEnumValuePermissionList::ClearPermissionList()
+{
+	PermissionList.Reset();
+}
+
+bool FEnumValuePermissionList::DoesEnumValuePassFilter(const UEnum* Enum, FName ValueName) const
+{
+	if (!bEnablePermissionList)
+	{
+		return true;
+	}
+
+	const FNamePermissionList* Entry = PermissionList.Find(Enum);
+	if (Entry)
+	{
+		return Entry->PassesFilter(ValueName);
+	}
+	return true;
+}
+
+bool FEnumValuePermissionList::HasFiltering(const UEnum* Enum) const
+{
+	if (!bEnablePermissionList)
+	{
+		return false;
+	}
+
+	const FNamePermissionList* Entry = PermissionList.Find(Enum);
+	return Entry != nullptr;
+}
+
+FEnumValuePermissionList& FEnumValuePermissionList::Get()
+{
+	static FEnumValuePermissionList Instance;
+	return Instance;
+}
