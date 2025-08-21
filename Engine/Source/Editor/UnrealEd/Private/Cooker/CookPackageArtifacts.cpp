@@ -96,18 +96,19 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 
 	ECurrentKeyResult Result = ECurrentKeyResult::Success;
 	FCookDependencyContext Context(&KeyBuilder,
-		[&Result, OutMessages](ELogVerbosity::Type Verbosity, FString&& Message)
+		[&Result, OutMessages](ELogVerbosity::Type Verbosity, FString&& Message, bool bInvalidated)
 		{
 			if (OutMessages)
 			{
 				OutMessages->Emplace(Verbosity, MoveTemp(Message));
 			}
-		},
-		[&Result](ELogVerbosity::Type Verbosity)
-		{
-			ECurrentKeyResult NewResult = Verbosity <= ELogVerbosity::Error
-				? ECurrentKeyResult::Error : ECurrentKeyResult::Invalidated;
-			Result = FMath::Max(Result, NewResult);
+
+			if (bInvalidated)
+			{
+				ECurrentKeyResult NewResult = Verbosity <= ELogVerbosity::Error
+					? ECurrentKeyResult::Error : ECurrentKeyResult::Invalidated;
+				Result = FMath::Max(Result, NewResult);
+			}
 		},
 		PackageName);
 
@@ -263,18 +264,6 @@ bool FBuildDependencySet::TryGetModifiedDependencies(FName PackageName, const IT
 		return false;
 	}
 
-	bool bInvalidated = false;
-	FBlake3 KeyBuilder;
-	FCookDependencyContext Context(&KeyBuilder,
-		[](ELogVerbosity::Type Verbosity, FString&& Message)
-		{
-		},
-		[&bInvalidated](ELogVerbosity::Type Verbosity)
-		{
-			bInvalidated = true;
-		},
-		PackageName);
-
 	for (const FCookDependency& Dependency : Dependencies)
 	{
 		// Some CookDependency types can not handle Update being called, because their Update relies on functions
@@ -367,7 +356,18 @@ bool FBuildDependencySet::TryGetModifiedDependencies(FName PackageName, const IT
 
 		default:
 		{
-			bInvalidated = false;
+			FBlake3 KeyBuilder;
+			FCookDependencyContext Context(&KeyBuilder,
+				[&OutModifiedDependencies, &Dependency](ELogVerbosity::Type Verbosity, FString&& Message, bool bInvalidated)
+				{
+					if (bInvalidated)
+					{
+						OutModifiedDependencies.Add(FString::Printf(TEXT("%s: %s: ReportInvalidated was called : %s"),
+							LexToString(Dependency.GetType()), *Dependency.GetDebugIdentifier(), *Message));
+					}
+				},
+				PackageName);
+	
 			FBlake3Hash CurrentValue;
 			Dependency.UpdateHash(Context, &CurrentValue);
 			if (CurrentValue != Dependency.GetHashValue())
@@ -375,11 +375,6 @@ bool FBuildDependencySet::TryGetModifiedDependencies(FName PackageName, const IT
 				OutModifiedDependencies.Add(FString::Printf(TEXT("%s: %s: %s -> %s"),
 					LexToString(Dependency.GetType()), *Dependency.GetDebugIdentifier(),
 					*LexToString(Dependency.GetHashValue()), *LexToString(CurrentValue)));
-			}
-			else if (bInvalidated)
-			{
-				OutModifiedDependencies.Add(FString::Printf(TEXT("%s: %s: ReportInvalidated was called"),
-					LexToString(Dependency.GetType()), *Dependency.GetDebugIdentifier()));
 			}
 			break;
 		}

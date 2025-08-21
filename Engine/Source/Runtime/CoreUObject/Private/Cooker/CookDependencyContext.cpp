@@ -12,22 +12,35 @@ FCookDependencyContext::FCookDependencyContext(void* InHasher,
 	TUniqueFunction<void(ELogVerbosity::Type, FString&&)>&& InOnLog,
 	TUniqueFunction<void(ELogVerbosity::Type)>&& InOnInvalidated,
 	FName InPackageName)
+	: PackageName(InPackageName)
+	, Hasher(InHasher)
+{
+	OnLog = ([ParamOnLog = MoveTemp(InOnLog), ParamOnInvalidated = MoveTemp(InOnInvalidated)](ELogVerbosity::Type Type, FString&& Message, bool bInvalidated)
+		{ 
+			ParamOnLog(Type, MoveTemp(Message));
+			if (bInvalidated)
+			{
+				ParamOnInvalidated(Type);
+			}
+		});
+}
+
+FCookDependencyContext::FCookDependencyContext(void* InHasher,
+	TUniqueFunction<void(ELogVerbosity::Type, FString&&, bool)>&& InOnLog,
+	FName InPackageName)
 	: OnLog(MoveTemp(InOnLog))
-	, OnInvalidated(MoveTemp(InOnInvalidated))
 	, PackageName(InPackageName)
 	, Hasher(InHasher)
 { }
 
 void FCookDependencyContext::LogError(FString Message)
 {
-	Log(ELogVerbosity::Error, MoveTemp(Message));
-	ReportError();
+	Log(ELogVerbosity::Error, MoveTemp(Message), /*bInvalidated*/ true);
 }
 
 void FCookDependencyContext::LogInvalidated(FString Message)
 {
-	Log(ELogVerbosity::Display, MoveTemp(Message));
-	ReportInvalidated();
+	Log(ELogVerbosity::Display, MoveTemp(Message), /*bInvalidated*/ true);
 }
 
 void FCookDependencyContext::Update(const void* Data, uint64 Size)
@@ -38,21 +51,21 @@ void FCookDependencyContext::Update(const void* Data, uint64 Size)
 
 void FCookDependencyContext::ReportInvalidated()
 {
-	OnInvalidated(ELogVerbosity::Display);
+	Log(ELogVerbosity::Display, "", /*bInvalidated*/ true);
 }
 
 void FCookDependencyContext::ReportError()
 {
-	OnInvalidated(ELogVerbosity::Error);
+	Log(ELogVerbosity::Error, "", /*bInvalidated*/ true);
 }
 
-void FCookDependencyContext::Log(ELogVerbosity::Type Verbosity, FString Message)
+void FCookDependencyContext::Log(ELogVerbosity::Type Verbosity, FString Message, bool bInvalidated)
 {
 	for (TUniqueFunction<FString(FString&&)>& Handler : ErrorHandlers)
 	{
 		Message = Handler(MoveTemp(Message));
 	}
-	OnLog(Verbosity, MoveTemp(Message));
+	OnLog(Verbosity, MoveTemp(Message), bInvalidated);
 }
 
 void* FCookDependencyContext::SetHasher(void* NewHasher)

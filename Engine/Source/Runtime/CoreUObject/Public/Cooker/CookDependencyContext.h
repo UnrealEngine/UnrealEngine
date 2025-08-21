@@ -16,9 +16,14 @@ struct FCookDependencyContext
 {
 public:
 	/** InHasher is void* to mask the implementation details of the hashbuilder. See Update function. */
+	UE_DEPRECATED(5.7, "OnInvalidated doesn't exist anymore. Use the new constructor instead.")
 	COREUOBJECT_API explicit FCookDependencyContext(void* InHasher,
 		TUniqueFunction<void(ELogVerbosity::Type, FString&&)>&& InOnLog,
 		TUniqueFunction<void(ELogVerbosity::Type)>&& InOnInvalidated,
+		FName InPackageName);
+
+	COREUOBJECT_API explicit FCookDependencyContext(void* InHasher,
+		TUniqueFunction<void(ELogVerbosity::Type, FString&&, bool)>&& InOnLog,
 		FName InPackageName);
 
 	/**
@@ -32,6 +37,7 @@ public:
 	 * cannot be reported as data passed into Update. When called while calculating the initial hash this call is
 	 * ignored. When called while testing incrementally skippable the package is marked modified and recooked.
 	 */
+	UE_DEPRECATED(5.7, "Use function LogInvalidated instead.")
 	COREUOBJECT_API void ReportInvalidated();
 
 	/**
@@ -39,13 +45,14 @@ public:
 	 * When called while calculating the initial hash the storage of the key fails and the package will be recooked on
 	 * the next cook. When called while testing incrementally skippable the package is marked modified and recooked.
 	 */
+	UE_DEPRECATED(5.7, "Use function LogError instead.")
 	COREUOBJECT_API void ReportError();
 
 	/**
 	 * Send a message to the cook dependency context with the given severity. The message may be suppressed or
 	 * reduced in verbosity based on the calling context.
 	 */
-	COREUOBJECT_API void Log(ELogVerbosity::Type, FString Message);
+	COREUOBJECT_API void Log(ELogVerbosity::Type, FString Message, bool bInvalidated = false);
 
 	/** Calls Log(Error, Message) and ReportError. */
 	COREUOBJECT_API void LogError(FString Message);
@@ -86,8 +93,7 @@ public:
 	void* SetHasher(void* NewHasher);
 
 private:
-	TUniqueFunction<void(ELogVerbosity::Type, FString&&)> OnLog;
-	TUniqueFunction<void(ELogVerbosity::Type)> OnInvalidated;
+	TUniqueFunction<void(ELogVerbosity::Type, FString&&, bool)> OnLog;
 	TArray<TUniqueFunction<FString(FString&&)>, TInlineAllocator<1>> ErrorHandlers;
 	FName PackageName;
 	void* Hasher; // Type is void* to mask the implementation detail
