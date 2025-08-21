@@ -1777,6 +1777,17 @@ void SMutableCodeViewer::GenerateElementRecursive(const int32& InStateIndex, mu:
 		break;
 	}
 
+	case mu::EOpType::SC_MATERIAL_BREAK:
+	case mu::EOpType::CO_MATERIAL_BREAK:
+	case mu::EOpType::IM_MATERIAL_BREAK:
+	{
+		mu::OP::MaterialBreakArgs Args = InProgram.GetOpArgs<mu::OP::MaterialBreakArgs>(InParentAddress);
+		AddOpFunc(Args.Material, TEXT("Material "));
+		break;
+	}
+
+	//TODO(Max) Add MI_Parameter and MI_CONSTANT
+
 	// Add here more operation types to define how they are exposed in the tree (set a Caption)
 		
 	default:

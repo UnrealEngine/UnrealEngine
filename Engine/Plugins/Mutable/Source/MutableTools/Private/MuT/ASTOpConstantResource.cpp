@@ -232,10 +232,13 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	//-------------------------------------------------------------------------------------------------
-	//-------------------------------------------------------------------------------------------------
-	void ASTOpConstantResource::ForEachChild(const TFunctionRef<void(ASTChild&)>)
+	void ASTOpConstantResource::ForEachChild(const TFunctionRef<void(ASTChild&)> f)
 	{
+		/** Image Parameters are evaluated at runtime. */
+		for (TPair<FName, ASTChild >& Element : ImageOperations)
+		{
+			f(Element.Value);
+		}
 	}
 
 
@@ -247,21 +250,28 @@ namespace mu
 			const ASTOpConstantResource* Other = static_cast<const ASTOpConstantResource*>(&OtherUntyped);
 			return Type == Other->Type && ValueHash == Other->ValueHash &&
 				LoadedValue == Other->LoadedValue && Proxy == Other->Proxy
-				&& SourceDataDescriptor == Other->SourceDataDescriptor;
+				&& SourceDataDescriptor == Other->SourceDataDescriptor
+				&& ImageOperations == Other->ImageOperations;
 		}
 		return false;
 	}
 
 
 	//-------------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> ASTOpConstantResource::Clone(MapChildFuncRef) const
+	mu::Ptr<ASTOp> ASTOpConstantResource::Clone(MapChildFuncRef MapChild) const
 	{
 		Ptr<ASTOpConstantResource> n = new ASTOpConstantResource();
 		n->Type = Type;
 		n->Proxy = Proxy;
 		n->LoadedValue = LoadedValue;
 		n->ValueHash = ValueHash;
-		n->SourceDataDescriptor = SourceDataDescriptor; 
+		n->SourceDataDescriptor = SourceDataDescriptor;
+
+		for (const TPair<FName, ASTChild>& ImageOperation : ImageOperations)
+		{
+			n->ImageOperations.Add(ImageOperation.Key, ASTChild(n, MapChild(ImageOperation.Value.child())));
+		}
+		
 		return n;
 	}
 
@@ -664,6 +674,24 @@ namespace mu
 					Args.value = Program.AddConstant(pTyped);
 					break;
 				}
+				case EOpType::MI_CONSTANT:
+				{
+					TSharedPtr<FMaterial> MaterialValue = StaticCastSharedPtr<const FMaterial>(GetValue())->Clone();
+					check(MaterialValue);
+
+					// Store linked child images into the material constant
+					for (const TPair<FName, ASTChild>& ImageOperation : ImageOperations)
+					{
+						TSharedPtr<FImage> NewImage = MakeShared<FImage>();
+						NewImage->LazyAddress = ImageOperation.Value->linkedAddress;
+
+						MaterialValue->ImageParameters.Add(FName(ImageOperation.Key), NewImage);
+					}
+
+					Args.value = Program.AddConstant(MaterialValue);
+					
+					break;
+				}
 				default:
 					check(false);
 				}
@@ -702,6 +730,13 @@ namespace mu
 			Result.m_format = ConstImage->GetFormat();
 			Result.m_lods = ConstImage->GetLODCount();
 			Result.m_size = ConstImage->GetSize();
+		}
+		else if (Type == EOpType::MI_CONSTANT)
+		{
+			if (TMap<FName, ASTChild>::TConstIterator Iterator = ImageOperations.CreateConstIterator())
+			{
+				Result = Iterator.Value()->GetImageDesc();
+			}
 		}
 		else
 		{
@@ -931,6 +966,23 @@ namespace mu
 			ValueHash = stream.GetHash();
 
 			LoadedValue = Resource;
+			break;
+		}
+		
+		case EOpType::MI_CONSTANT:
+		{
+			TSharedPtr<const FMaterial> Resource = StaticCastSharedPtr<const FMaterial>(Value);
+
+			FOutputHashStream stream;
+			{
+				MUTABLE_CPUPROFILER_SCOPE(Serialize);
+				FOutputArchive arch(&stream);
+				FMaterial::Serialise(Resource.Get(), arch);
+			}
+
+			ValueHash = stream.GetHash();
+			LoadedValue = Resource;
+
 			break;
 		}
 

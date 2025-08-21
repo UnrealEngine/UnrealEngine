@@ -774,6 +774,12 @@ bool UCustomizableObjectNode::HasPinViewer() const
 }
 
 
+bool UCustomizableObjectNode::CanCreatePinsFromPinViewer() const
+{
+	return false;
+}
+
+
 TSharedPtr<IDetailsView> UCustomizableObjectNode::CustomizePinDetails(const UEdGraphPin& Pin) const
 {
 	return nullptr;
@@ -827,6 +833,12 @@ bool UCustomizableObjectNode::IsInMacro() const
 bool UCustomizableObjectNode::CreateStaticStringPinWidget() const
 {
 	return true;
+}
+
+
+TArray<FName> UCustomizableObjectNode::GetAllowedPinViewerCreationTypes() const
+{
+	return UEdGraphSchema_CustomizableObject::SupportedMacroPinTypes;
 }
 
 

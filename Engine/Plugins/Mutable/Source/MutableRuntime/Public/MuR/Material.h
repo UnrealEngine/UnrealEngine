@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "HAL/PlatformMath.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
@@ -14,6 +13,7 @@
 
 namespace mu
 {
+	class FImage;
 
     /** Material type resource */
 	class FMaterial : public FResource
@@ -24,20 +24,35 @@ namespace mu
 		// Life cycle
 		//-----------------------------------------------------------------------------------------
 
+		//! Serialisation
+		static UE_API void Serialise(const FMaterial* MaterialPtr, FOutputArchive& Arch);
+		static UE_API TSharedPtr<FMaterial> StaticUnserialise(FInputArchive& Arch);
+
         //! Clone this material
 		UE_API TSharedPtr<FMaterial> Clone() const;
 
 		// Resource interface
-		int32 GetDataSize() const override { return 0; };
+		virtual int32 GetDataSize() const override { return 0; };
 
 		//-----------------------------------------------------------------------------------------
 		// Own interface
 		//-----------------------------------------------------------------------------------------
 		UE_API bool operator==(const FMaterial& Other) const;
 
+
+		UE_API void Serialise(FOutputArchive&) const;
+		UE_API void Unserialise(FInputArchive&);
+
+
+	public:
+
 		TStrongObjectPtr<UMaterialInterface> Material;
 
 		int32 ReferenceID = INDEX_NONE;
+
+		TMap<FName, TSharedPtr<const FImage>> ImageParameters;
+		TMap<FName, FVector4f> ColorParameters;
+		TMap<FName, float> ScalarParameters;
 	};
 }
 

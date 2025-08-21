@@ -159,6 +159,7 @@ namespace mu
 				InSettings, InSystem, InExecutionStrategy, InModel, InParams, At, InLODMask, ExecutionOptions, InImageLOD, Type, ExternalResourceProvider);
 	}
 
+
     CodeRunner::CodeRunner(FPrivateToken PrivateToken, 
 		const FSettings& InSettings,
 		FSystem::Private* InSystem,
@@ -1179,11 +1180,10 @@ namespace mu
 		case EOpType::MI_CONSTANT:
 		{
 			OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
+			TSharedPtr<const FMaterial> SourceConst = Program.ConstantMaterials[Args.value];
+			check(SourceConst);
 
-			TSharedPtr<FMaterial> Source = MakeShared<FMaterial>();
-			Source->ReferenceID = Args.value;
-
-			StoreMaterial(Item, Source);
+			StoreMaterial(Item, SourceConst);
 			break;
 		}
 
@@ -5488,6 +5488,73 @@ namespace mu
 			break;
 		}
 
+		case EOpType::IM_MATERIAL_BREAK:
+		{
+			const OP::MaterialBreakArgs Args = Program.GetOpArgs<OP::MaterialBreakArgs>(Item.At);
+
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				AddOp(FScheduledOp(Item.At, Item, 1),
+					FScheduledOp(Args.Material, Item));
+				break;
+			}
+			case 1:
+			{
+				TSharedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
+
+				if (!Material)
+				{
+					StoreImage(Item, nullptr);
+					break;
+				}
+
+				check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
+				const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
+				const TSharedPtr<const FImage>* Image = Material->ImageParameters.Find(FName(ParameterName));
+				
+				if (!Image)
+				{
+					StoreImage(Item, nullptr);
+				}
+				else
+				{
+					if (Image->Get()->IsLazy())
+					{
+						FScheduledOp ItemNextStage(Item.At, Item, 2);
+						ItemNextStage.CustomState = Image->Get()->LazyAddress;
+
+						AddOp(ItemNextStage,
+							FScheduledOp(Image->Get()->LazyAddress, Item));
+					}
+					else
+					{
+						StoreImage(Item, *Image);
+					}
+				}
+				break;
+			}
+			case 2:
+			{
+				TSharedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
+
+				check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
+				const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
+				const TSharedPtr<const FImage>* Image = Material->ImageParameters.Find(FName(ParameterName));
+
+				TSharedPtr<const FImage> pImage = LoadImage(FCacheAddress(Image->Get()->LazyAddress, Item));
+				StoreImage(Item, pImage);
+				break;
+			}
+
+			default:
+				unimplemented();
+			}
+
+			break;
+		}
+
         default:
             if (type!=EOpType::NONE)
             {
@@ -5746,7 +5813,7 @@ namespace mu
             break;
         }
     }
-
+	
     //---------------------------------------------------------------------------------------------
     void CodeRunner::RunCode_Int(const FScheduledOp& Item, const FParameters* pParams, const FModel* InModel )
     {
@@ -5906,6 +5973,44 @@ namespace mu
             }
             break;
         }
+
+		case EOpType::SC_MATERIAL_BREAK:
+		{
+			const OP::MaterialBreakArgs Args = Program.GetOpArgs<OP::MaterialBreakArgs>(Item.At);
+
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				AddOp(FScheduledOp(Item.At, Item, 1),
+					FScheduledOp(Args.Material, Item));
+				break;
+			}
+			case 1:
+			{
+				TSharedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
+
+				if (!Material)
+				{
+					StoreScalar(Item, 0.0f);
+					break;
+				}
+
+				check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
+				const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
+				const float* Value = Material->ScalarParameters.Find(FName(ParameterName));
+
+				StoreScalar(Item, Value ? *Value : 0.0f);
+
+				break;
+			}
+
+			default:
+				unimplemented();
+			}
+
+			break;
+		}
 
         default:
             check( false );
@@ -6190,6 +6295,44 @@ namespace mu
 			break;
 		}
 
+		case EOpType::CO_MATERIAL_BREAK:
+		{
+			const OP::MaterialBreakArgs Args = Program.GetOpArgs<OP::MaterialBreakArgs>(Item.At);
+
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				AddOp(FScheduledOp(Item.At, Item, 1),
+					FScheduledOp(Args.Material, Item));
+				break;
+			}
+			case 1:
+			{
+				TSharedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
+
+				if (!Material)
+				{
+					StoreColor(Item, FVector4f::Zero());
+					break;
+				}
+
+				check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
+				const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
+				const FVector4f* Value = Material->ColorParameters.Find(FName(ParameterName));
+
+				StoreColor(Item, Value ? *Value : FVector4f::Zero());
+
+				break;
+			}
+
+			default:
+				unimplemented();
+			}
+			
+			break;
+		}
+
         default:
             check( false );
             break;
@@ -6282,13 +6425,61 @@ namespace mu
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_MI_PARAMETER);
 			check(Item.Stage == 0);
 
-			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.variable);
+			OP::MaterialParameterArgs Args = Program.GetOpArgs<OP::MaterialParameterArgs >(Item.At);
+			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.Variable);
 
 			TSharedPtr<FMaterial> Material = MakeShared<FMaterial>();
-			Material->Material = TStrongObjectPtr(InParams->GetMaterialValue(Args.variable, Index.Get()));
-			
-			StoreMaterial(Item, Material);
+			Material->Material = TStrongObjectPtr(InParams->GetMaterialValue(Args.Variable, Index.Get()));
+
+			if (Material->Material)
+			{
+				// Images
+				const TArray<uint32>& ImageParameterNames = Program.ConstantUInt32Lists[Args.ImageParameterNames];
+				const TArray<uint32>& ImageParameterOperations = Program.ConstantUInt32Lists[Args.ImageParameterAddress];
+
+				for (int32 ParameterIndex = 0; ParameterIndex < ImageParameterNames.Num(); ++ParameterIndex)
+				{
+					const FString& ParameterName = Program.ConstantStrings[ImageParameterNames[ParameterIndex]];
+
+					UTexture* Texture;
+					bool bParameterFound = Material->Material->GetTextureParameterValue(FName(ParameterName), Texture);
+
+					if (bParameterFound)
+					{
+						TSharedPtr<FImage> NewParameterImage = MakeShared<FImage>();
+						NewParameterImage->Texture = TStrongObjectPtr(Texture);
+						NewParameterImage->LazyAddress = ImageParameterOperations[ParameterIndex];
+
+						Material->ImageParameters.Add(FName(ParameterName), NewParameterImage);
+					}
+				}
+
+				// Scalars
+				const TArray<uint32>& ScalarParameterNames = Program.ConstantUInt32Lists[Args.ScalarParameterNames];
+
+				for (int32 ParameterIndex = 0; ParameterIndex < ScalarParameterNames.Num(); ++ParameterIndex)
+				{
+					const FString& ParameterName = Program.ConstantStrings[ScalarParameterNames[ParameterIndex]];
+
+					float ScalarValue;
+					Material->Material->GetScalarParameterValue(FName(ParameterName), ScalarValue);
+					Material->ScalarParameters.Add(FName(ParameterName), ScalarValue);
+				}
+
+				// Vectors
+				const TArray<uint32>& ColorParameterNames = Program.ConstantUInt32Lists[Args.ColorParameterNames];
+
+				for (int32 ParameterIndex = 0; ParameterIndex < ColorParameterNames.Num(); ++ParameterIndex)
+				{
+					const FString& ParameterName = Program.ConstantStrings[ColorParameterNames[ParameterIndex]];
+
+					FLinearColor VectorValue;
+					Material->Material->GetVectorParameterValue(FName(ParameterName), VectorValue);
+					Material->ColorParameters.Add(FName(ParameterName), VectorValue);
+				}
+
+				StoreMaterial(Item, Material);
+			}
 			break;
 		}
 		default: unimplemented();
@@ -7643,6 +7834,124 @@ namespace mu
             default:
                 check(false);
             }
+
+			break;
+		}
+
+		case EOpType::IM_MATERIAL_BREAK:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_MATERIAL_BREAK);
+			const OP::MaterialBreakArgs Args = Program.GetOpArgs<OP::MaterialBreakArgs>(Item.At);
+
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				FScheduledOp MaterialOp(Args.Material, Item);
+				MaterialOp.Type = FScheduledOp::EType::Full;
+
+				AddOp(FScheduledOp(Item.At, Item, 1),
+					MaterialOp);
+				break;
+			}
+			case 1:
+			{
+				FCacheAddress CacheMaterialOp(Args.Material, Item);
+				CacheMaterialOp.Type = FScheduledOp::EType::Full;
+
+				TSharedPtr<const FMaterial> Material = LoadMaterial(CacheMaterialOp);
+
+				if (!Material)
+				{
+					ImageDescResults.FindOrAdd(Item.At);
+					StoreValidDesc(Item);
+				}
+				else
+				{
+					check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
+					const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
+					const TSharedPtr<const FImage>* Image = Material->ImageParameters.Find(FName(ParameterName));
+
+					if (!Image)
+					{
+						ImageDescResults.FindOrAdd(Item.At);
+						StoreValidDesc(Item);
+					}
+					else
+					{
+						if (Image->Get()->IsLazy())
+						{
+							FScheduledOp ItemNextStage(Item.At, Item, 2);
+							ItemNextStage.CustomState = Image->Get()->LazyAddress;
+
+							AddOp(ItemNextStage,
+								FScheduledOp(Image->Get()->LazyAddress, Item));
+						}
+					}
+				}
+
+				break;
+			}
+			case 2:
+			{
+				FCacheAddress CacheMaterialOp(Args.Material, Item);
+				CacheMaterialOp.Type = FScheduledOp::EType::Full;
+
+				TSharedPtr<const FMaterial> Material = LoadMaterial(CacheMaterialOp);
+
+				if (!Material)
+				{
+					ImageDescResults.FindOrAdd(Item.At);
+				}
+				else
+				{
+					check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
+					const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
+					const TSharedPtr<const FImage>* Image = Material->ImageParameters.Find(FName(ParameterName));
+
+					FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
+					Result = ImageDescResults.FindChecked(Image->Get()->LazyAddress);
+				}
+
+				StoreValidDesc(Item);
+				break;
+			}
+
+			default:
+				check(false);
+			}
+
+			break;
+		}
+
+		case EOpType::IM_PARAMETER_FROM_MATERIAL:
+		{
+			check(Item.Stage == 0);
+
+			const OP::MaterialBreakImageParameterArgs Args = Program.GetOpArgs<OP::MaterialBreakImageParameterArgs>(Item.At);
+
+			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.MaterialParameter);
+
+			// Get material parameter from the array of parameters
+			TSharedPtr<FMaterial> Material = MakeShared<FMaterial>();
+			Material->Material = TStrongObjectPtr(pParams->GetMaterialValue(Args.MaterialParameter, Index.Get()));
+
+			// Get the texture parameter name
+			check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
+			const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
+
+			UTexture* Image = nullptr;
+
+			// Get the parameter texture from the UMaterial
+			if (Material->Material)
+			{
+				Material->Material->GetTextureParameterValue(FName(ParameterName), Image);
+			}
+
+			FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
+			Result = GetExternalImageDesc(Image);
+
+			StoreValidDesc(Item);
 
 			break;
 		}
