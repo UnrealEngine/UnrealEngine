@@ -234,6 +234,29 @@ namespace AudioModulation
 	class TModulatorBase
 	{
 	private:
+#if !UE_BUILD_SHIPPING
+		FString ResolveName(const FString& InNamePath)
+		{
+			const FSoftObjectPath SoftObjectPath = FSoftObjectPath(InNamePath);
+
+			if (SoftObjectPath.IsAsset())
+			{
+				return SoftObjectPath.GetAssetName();
+			}
+			else if (SoftObjectPath.IsSubobject())
+			{
+				FString Left;
+				FString Right;
+				if (SoftObjectPath.GetSubPathString().Split(".", &Left, &Right, ESearchCase::IgnoreCase, ESearchDir::FromEnd))
+				{
+					return Right;
+				}
+			}
+
+			return InNamePath;
+		}
+#endif // !UE_BUILD_SHIPPING
+
 		IdType Id;
 
 #if !UE_BUILD_SHIPPING
@@ -250,7 +273,7 @@ namespace AudioModulation
 		TModulatorBase(const FName InPath, const uint32 InId)
 			: Id(static_cast<IdType>(InId))
 #if !UE_BUILD_SHIPPING
-			, Name(FSoftObjectPath(InPath.ToString()).GetAssetName())
+			, Name(ResolveName(InPath.ToString()))
 			, Path(InPath)
 #endif // !UE_BUILD_SHIPPING
 		{
@@ -259,7 +282,7 @@ namespace AudioModulation
 		TModulatorBase(const FString& InPath, const uint32 InId)
 			: Id(static_cast<IdType>(InId))
 #if !UE_BUILD_SHIPPING
-			, Name(FSoftObjectPath(InPath).GetAssetName())
+			, Name(ResolveName(InPath))
 			, Path(InPath)
 #endif // !UE_BUILD_SHIPPING
 		{
