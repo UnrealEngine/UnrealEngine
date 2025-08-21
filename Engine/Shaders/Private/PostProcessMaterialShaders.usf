@@ -25,6 +25,8 @@ uint YCbCrSrgbToLinear;
 #define POST_PROCESS_MATERIAL 0
 #endif
 
+#define ALLOW_SUBSTRATE_PUBLIC_ACCESS (SUBSTRATE_ENABLED)
+
 #if (POST_PROCESS_MATERIAL == 0)
 #error POST_PROCESS_MATERIAL must be defined to non-zero in the shader compilation environment.
 #endif
