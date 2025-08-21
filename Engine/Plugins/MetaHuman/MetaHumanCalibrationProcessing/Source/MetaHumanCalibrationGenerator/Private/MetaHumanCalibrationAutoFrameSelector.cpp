@@ -18,13 +18,13 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 														  const UMetaHumanCalibrationGeneratorConfig* InConfig,
 														  const UMetaHumanCalibrationGeneratorOptions* InOptions)
 {
-	if (IsValid(InCaptureData))
+	if (!IsValid(InCaptureData))
 	{
 		UE_LOG(LogMetaHumanCalibrationAutoFrameSelector, Error, TEXT("Invalid Capture Data asset provided"));
 		return TArray<int32>();
 	}
 
-	if (IsValid(InConfig))
+	if (!IsValid(InConfig))
 	{
 		UE_LOG(LogMetaHumanCalibrationAutoFrameSelector, Error, TEXT("Invalid Config object provided"));
 		return TArray<int32>();
@@ -37,7 +37,7 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 		return TArray<int32>();
 	}
 
-	if (IsValid(InOptions))
+	if (!IsValid(InOptions))
 	{
 		UE_LOG(LogMetaHumanCalibrationAutoFrameSelector, Error, TEXT("Invalid Options object provided"));
 		return TArray<int32>();
