@@ -33,9 +33,14 @@ namespace UE::Groom
 	/** Register dataflow template to the manager */
 	HAIRSTRANDSEDITOR_API void RegisterGroomDataflowTemplate(const FGroomDataflowTemplateData& DataflowTemplate);
 
-
 	/** Unregister dataflow template to the manager */
 	HAIRSTRANDSEDITOR_API void UnregisterGroomDataflowTemplate(const FString& TemplateName);
+
+	/** Register a dataflow template path to the manager. this will be used to dynamically load template from it whenever the list of templates is requested */
+	HAIRSTRANDSEDITOR_API void RegisterGroomDataflowTemplatePath(const FString& DataflowTemplatePath);
+
+	/** Unregister a dataflow template path from the manager */
+	HAIRSTRANDSEDITOR_API void UnregisterGroomDataflowTemplatePath(const FString& DataflowTemplatePath);
 
 	/** Build groom dataflow asset from templates */
 	HAIRSTRANDSEDITOR_API void BuildGroomDataflowAsset(UGroomAsset* GroomAsset);
