@@ -611,6 +611,93 @@ public:
 
 
     //-------------------------------------------------------------------------------------------------
+    struct SAllowedEffects
+    {
+        SEffectSet AllowedEffects;
+        SEffectSet AllowedConstructorEffects;
+
+        constexpr SAllowedEffects() = default;
+
+        constexpr SAllowedEffects(EEffect Effect)
+            : SAllowedEffects(SEffectSet(Effect))
+        {
+        }
+
+        constexpr SAllowedEffects(SEffectSet Effects)
+            : AllowedEffects(Effects), AllowedConstructorEffects(Effects)
+        {
+        }
+
+        operator SEffectSet() const
+        {
+            return AllowedEffects;
+        }
+
+        friend constexpr SAllowedEffects operator~(const SAllowedEffects Operand)
+        {
+            SAllowedEffects Result;
+            Result.AllowedEffects = ~Operand.AllowedEffects;
+            Result.AllowedConstructorEffects = ~Operand.AllowedConstructorEffects;
+            return Result;
+        }
+
+        friend constexpr SAllowedEffects operator|(const SAllowedEffects Lhs, const SEffectSet Rhs)
+        {
+            SAllowedEffects Result;
+            Result.AllowedEffects = Lhs.AllowedEffects | Rhs;
+            Result.AllowedConstructorEffects = Lhs.AllowedConstructorEffects | Rhs;
+            return Result;
+        }
+        SAllowedEffects& operator|=(SEffectSet Rhs)
+        {
+            AllowedEffects |= Rhs;
+            AllowedConstructorEffects |= Rhs;
+            return *this;
+        }
+
+        friend constexpr SAllowedEffects operator&(SAllowedEffects Lhs, SEffectSet Rhs)
+        {
+            SAllowedEffects Result;
+            Result.AllowedEffects = Lhs.AllowedEffects & Rhs;
+            Result.AllowedConstructorEffects = Lhs.AllowedConstructorEffects & Rhs;
+            return Result;
+        }
+        SAllowedEffects& operator&=(SEffectSet Rhs)
+        {
+            AllowedEffects &= Rhs;
+            AllowedConstructorEffects &= Rhs;
+            return *this;
+        }
+
+        friend constexpr SAllowedEffects operator^(SAllowedEffects Lhs, SEffectSet Rhs)
+        {
+            SAllowedEffects Result;
+            Result.AllowedEffects = Lhs.AllowedEffects ^ Rhs;
+            Result.AllowedConstructorEffects = Lhs.AllowedConstructorEffects ^ Rhs;
+            return Result;
+        }
+        SAllowedEffects& operator^=(SEffectSet Rhs)
+        {
+            AllowedEffects ^= Rhs;
+            AllowedConstructorEffects ^= Rhs;
+            return *this;
+        }
+
+        bool operator[](EEffect Effect) const
+        {
+            return AllowedEffects[Effect];
+        }
+
+        SAllowedEffects With(EEffect SingleEffect, bool bEnable = true) const
+        {
+            SAllowedEffects Result = *this;
+            Result.AllowedEffects = Result.AllowedEffects.With(SingleEffect, bEnable);
+            Result.AllowedConstructorEffects = Result.AllowedConstructorEffects.With(SingleEffect, bEnable);
+            return Result;
+        }
+    };
+
+    //-------------------------------------------------------------------------------------------------
     // Whether the result of an expression is used or ignored.
     enum EResultContext
     {
@@ -801,7 +888,7 @@ public:
             }
         }
 
-        SExprCtx With(SEffectSet NewAllowedEffects) const
+        SExprCtx With(SAllowedEffects NewAllowedEffects) const
         {
             SExprCtx Temp = *this;
             if (!Temp.AllowedEffects[EEffect::decides] && NewAllowedEffects[EEffect::decides])
@@ -815,6 +902,13 @@ public:
         SExprCtx WithDecides() const
         {
             return With(AllowedEffects.With(EEffect::decides).With(EEffect::no_rollback, false).With(EEffect::suspends, false));
+        }
+
+        SExprCtx WithOuterIsDefaultInitializer() const
+        {
+            SExprCtx Temp = *this;
+            Temp.AllowedEffects.AllowedEffects = EffectSets::Converges;
+            return Temp;
         }
 
         SExprCtx AllowReservedUnderscoreFunctionIdentifier() const
@@ -849,7 +943,7 @@ public:
 
         static SExprCtx Default() { return SExprCtx{}; }
 
-        SEffectSet AllowedEffects{EffectSets::Computes};
+        SAllowedEffects AllowedEffects{EffectSets::Computes};
         EResultContext ResultContext{ResultIsUsed};
         EReturnContext ReturnContext{ReturnIsDisallowedDueToNoFunction};
         EReferenceableContext ReferenceableContext{NotInReferenceableContext};
@@ -4523,6 +4617,7 @@ private:
 
         enum EDeferredPri DeferredTo =
             VerseFN::UploadedAtFNVersion::StricterCheckForDefaultInConcreteClasses(_Context._Package->_UploadedAtFNVersion)
+            && !VerseFN::UploadedAtFNVersion::ScopeDefinitionsToDefaultInitializers(_Context._Package->_UploadedAtFNVersion)
             ? Deferred_FinalValidation
             : Deferred_ValidateAttributes;  // This is too early, _False is not visible yet
 
@@ -6267,7 +6362,7 @@ private:
         // We only allow profile statements inside code blocks. You can't
         // use them to initialize class members for example because the required 
         // management contexts won't exist when that's run.
-        if (!_Context._Scope->IsControlScope())
+        if (!_Context._Scope->IsControlScope() || uLang::AnyOf(_Context._DataMembers, EnclosingScopeIsNotControl))
         {
             AppendGlitch(MacroCallAst,
                 EDiagnostic::ErrSemantic_ProfileOnlyAllowedInFunctions,
@@ -6375,7 +6470,7 @@ private:
         TSPtr<CExpressionBase> ThenClause;
         {
             // `dictate` re-adds the <dictates> effect
-            SEffectSet AllowedEffects = ExprCtx.AllowedEffects | EEffect::dictates;
+            SAllowedEffects AllowedEffects = ExprCtx.AllowedEffects | EEffect::dictates;
             if (ExprCtx.ResultContext == ResultIsSpawned)
             {
                 AllowedEffects |= EEffect::suspends;
@@ -13988,7 +14083,7 @@ private:
         // Does the invocation agree with if the function can fail? If the invocation is "undefined" 
         // then it's likely an operator invocation, and we'll just conform to the function's signature (so skip this error -- 
         // at least until we have different semantics for invocations using square brackets)
-        SEffectSet AllowedEffects = ExprCtx.AllowedEffects;
+        SAllowedEffects AllowedEffects = ExprCtx.AllowedEffects;
         if (Invocation->_CallsiteBracketStyle != CExprInvocation::EBracketingStyle::Undefined)
         {
             if (bSquareBracketInvoke && !FunctionType->GetEffects()[EEffect::decides])
@@ -15924,7 +16019,7 @@ private:
                     else
                     {
                         // Require that the class's constructor effects are allowed in the current context.
-                        RequireEffects(*InstantiationAst, Class->_ConstructorEffects, ExprCtx.AllowedEffects, "archetype instantiation constructs a class that");
+                        RequireEffects(*InstantiationAst, Class->_ConstructorEffects, ExprCtx.AllowedEffects.AllowedConstructorEffects, "archetype instantiation constructs a class that");
 
                         SDataMemberIndex DataMemberIndex = PopulateArchetypeInstantiationMemberIndex(*Class);
                         AnalyzeArchetypeInstantiation(*InstantiationAst, Class, DataMemberIndex, ExprCtx, ExprArgs);
@@ -15946,7 +16041,7 @@ private:
                         else
                         {
                             // Require that the class's constructor effects are allowed in the current context.
-                            RequireEffects(*InstantiationAst, Class->_ConstructorEffects, ExprCtx.AllowedEffects, "archetype instantiation constructs a class that");
+                            RequireEffects(*InstantiationAst, Class->_ConstructorEffects, ExprCtx.AllowedEffects.AllowedConstructorEffects, "archetype instantiation constructs a class that");
                             SDataMemberIndex DataMemberIndex;// = PopulateArchetypeInstantiationMemberIndex(*Class);
                             AnalyzeArchetypeInstantiation(*InstantiationAst, nullptr, DataMemberIndex, ExprCtx, ExprArgs);
                         }
@@ -16885,7 +16980,7 @@ private:
         // Analyze the macro clause as a code block, and set it as the defer body.
         // Do not pass on failure context since a fail may not cross the `defer` boundary.
         // Also do not allow the async effect in defer.
-        SEffectSet BodyAllowedEffects = ExprCtx.AllowedEffects;
+        SAllowedEffects BodyAllowedEffects = ExprCtx.AllowedEffects;
         BodyAllowedEffects &= ~(EEffect::decides | EEffect::suspends);
         DeferAst->SetExpr(AnalyzeMacroClauseAsCodeBlock(MacroCallAst.Clauses()[0], DeferAst->GetMappedVstNode(), ExprCtx.With(BodyAllowedEffects).WithResultIsIgnored()));
 
@@ -17940,6 +18035,18 @@ private:
                         // optional accessors must be initialized with `= external{}` regardless
                         // of package role
                         RightCtx.bAllowExternalMacroCallInNonExternalRole = true;
+                    }
+                    TOptional<TGuardValue<CScope*>> MaybeScopeGuard;
+                    if (uLang::AnyOf(_Context._DataMembers, EnclosingScopeIsNotControl))
+                    {
+                        if (VerseFN::UploadedAtFNVersion::EnforceConvergesInDefaultInitializers(_Context._Package->_UploadedAtFNVersion))
+                        {
+                            Ctx = Ctx.WithOuterIsDefaultInitializer();
+                        }
+                        if (VerseFN::UploadedAtFNVersion::ScopeDefinitionsToDefaultInitializers(_Context._Package->_UploadedAtFNVersion))
+                        {
+                            MaybeScopeGuard.Emplace(_Context._Scope, _Context._Scope->CreateNestedControlScope().Get());
+                        }
                     }
                     // Analyze the value expression.
                     RightCtx = RightCtx.WithResultIsUsed(DesiredValueType);
