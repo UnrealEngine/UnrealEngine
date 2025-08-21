@@ -637,9 +637,13 @@ struct FEnvQueryItemDetails
 	}
 };
 
+USTRUCT()
 struct FEnvQueryContextData
 {
+	GENERATED_BODY()
+
 	/** type of context values */
+	UPROPERTY(Transient)
 	TSubclassOf<UEnvQueryItemType> ValueType;
 
 	/** number of stored values */
@@ -655,24 +659,33 @@ struct FEnvQueryContextData
 	inline uint32 GetAllocatedSize() const { return sizeof(*this) + RawData.GetAllocatedSize(); }
 };
 
+USTRUCT()
 struct FEnvQueryOptionInstance
 {
-	/** generator object, raw pointer can be used safely because it will be always referenced by EnvQueryManager */
-	UEnvQueryGenerator* Generator;
+	GENERATED_BODY()
 
-	/** test objects, raw pointer can be used safely because it will be always referenced by EnvQueryManager */
-	TArray<UEnvQueryTest*> Tests;
+	/** generator object */
+	UPROPERTY(transient)
+	TObjectPtr<UEnvQueryGenerator> Generator;
+
+	/** test objects */
+	UPROPERTY(transient)
+	TArray<TObjectPtr<UEnvQueryTest>> Tests;
 
 	/** index of option in source asset */
 	int32 SourceOptionIndex;
 
 	/** type of generated items */
+	UPROPERTY(transient)
 	TSubclassOf<UEnvQueryItemType> ItemType;
 
 	/** if set, items will be shuffled after tests */
 	uint32 bHasNavLocations : 1;
 
-	inline uint32 GetAllocatedSize() const { return sizeof(*this) + Tests.GetAllocatedSize(); }
+	uint32 GetAllocatedSize() const
+	{
+		return sizeof(*this) + Tests.GetAllocatedSize();
+	}
 };
 
 #if NO_LOGGING
@@ -763,8 +776,23 @@ public:
 	static AIMODULE_API FText DescribeContext(TSubclassOf<UEnvQueryContext> ContextClass);
 };
 
+USTRUCT()
+struct FEnvQueryInstanceContextCacheItem
+{
+	GENERATED_BODY()
+
+	UPROPERTY(transient)
+	TObjectPtr<UClass> Class;
+
+	UPROPERTY(transient)
+	FEnvQueryContextData ContextData;
+};
+
+USTRUCT()
 struct FEnvQueryInstance : public FEnvQueryResult
 {
+	GENERATED_BODY()
+
 	typedef float FNamedParamValueType;
 
 	/** short name of query template - friendly name for debugging */
@@ -774,7 +802,8 @@ struct FEnvQueryInstance : public FEnvQueryResult
 	FName UniqueName;
 
 	/** world owning this query instance */
-	UWorld* World;
+	UPROPERTY(transient)
+	TObjectPtr<UWorld> World;
 
 	/** observer's delegate */
 	FQueryFinishedSignature FinishDelegate;
@@ -783,9 +812,11 @@ struct FEnvQueryInstance : public FEnvQueryResult
 	TMap<FName, FNamedParamValueType> NamedParams;
 
 	/** contexts in use */
-	TMap<UClass*, FEnvQueryContextData> ContextCache;
+	UPROPERTY(transient)
+	TArray<FEnvQueryInstanceContextCacheItem> ContextCache;
 
 	/** list of options */
+	UPROPERTY(transient)
 	TArray<FEnvQueryOptionInstance> Options;
 
 	/** currently processed test (-1 = generator) */
@@ -842,10 +873,12 @@ struct FEnvQueryInstance : public FEnvQueryResult
 	EEnvQueryRunMode::Type Mode;
 
 	/** item type's CDO for location tests */
-	UEnvQueryItemType_VectorBase* ItemTypeVectorCDO;
+	UPROPERTY(transient)
+	TObjectPtr<UEnvQueryItemType_VectorBase> ItemTypeVectorCDO;
 
 	/** item type's CDO for actor tests */
-	UEnvQueryItemType_ActorBase* ItemTypeActorCDO;
+	UPROPERTY(transient)
+	TObjectPtr<UEnvQueryItemType_ActorBase> ItemTypeActorCDO;
 
 	AIMODULE_API FEnvQueryInstance();
 	AIMODULE_API FEnvQueryInstance(const FEnvQueryInstance& Other);

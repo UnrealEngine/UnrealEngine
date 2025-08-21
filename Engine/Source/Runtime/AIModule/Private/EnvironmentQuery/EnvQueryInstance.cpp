@@ -109,15 +109,18 @@ bool FEnvQueryInstance::bDebuggingInfoEnabled = true;
 
 bool FEnvQueryInstance::PrepareContext(UClass* ContextClass, FEnvQueryContextData& ContextData)
 {
-	if (ContextClass == NULL)
+	if (ContextClass == nullptr)
 	{
 		return false;
 	}
 
 	if (ContextClass != UEnvQueryContext_Item::StaticClass())
 	{
-		FEnvQueryContextData* CachedData = ContextCache.Find(ContextClass);
-		if (CachedData == NULL)
+		const FEnvQueryInstanceContextCacheItem* CachedData = ContextCache.FindByPredicate([ContextClass](const FEnvQueryInstanceContextCacheItem& Item)
+			{
+				return Item.Class == ContextClass;
+			});
+		if (CachedData == nullptr)
 		{
 			UEnvQueryManager* QueryManager = UEnvQueryManager::GetCurrent(World);
 			const UEnvQueryContext* ContextOb = QueryManager->PrepareLocalContext(ContextClass);
@@ -131,13 +134,13 @@ bool FEnvQueryInstance::PrepareContext(UClass* ContextClass, FEnvQueryContextDat
 			DEC_MEMORY_STAT_BY(STAT_AI_EQS_InstanceMemory, AllocatedSize);
 #endif // STATS
 
-			ContextCache.Add(ContextClass, ContextData);
+			ContextCache.Add({ContextClass, ContextData});
 
 			INC_MEMORY_STAT_BY(STAT_AI_EQS_InstanceMemory, GetContextAllocatedSize());
 		}
 		else
 		{
-			ContextData = *CachedData;
+			ContextData = CachedData->ContextData;
 		}
 	}
 
@@ -953,9 +956,9 @@ uint32 FEnvQueryInstance::GetAllocatedSize() const
 uint32 FEnvQueryInstance::GetContextAllocatedSize() const
 {
 	SIZE_T MemSize = ContextCache.GetAllocatedSize();
-	for (TMap<UClass*, FEnvQueryContextData>::TConstIterator It(ContextCache); It; ++It)
+	for (const FEnvQueryInstanceContextCacheItem& CacheItem : ContextCache)
 	{
-		MemSize += It.Value().GetAllocatedSize();
+		MemSize += CacheItem.ContextData.GetAllocatedSize();
 	}
 
 	return IntCastChecked<uint32>(MemSize);

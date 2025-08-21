@@ -80,6 +80,7 @@ private:
 protected:
 	TSharedPtr<FEnvQueryInstance> QueryInstance;
 
+	UPROPERTY(Transient)
 	TArray<FEnvQueryInstance> StepResults;
 
 public:
@@ -93,6 +94,10 @@ public:
 	AIMODULE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 	AIMODULE_API void OnPropertyChanged(const FName PropName);
 #endif // WITH_EDITOR
+
+	//~ Begin UObject Interface
+	static AIMODULE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	//~ End UObject Interface
 
 	// IEQSQueryResultSourceInterface start
 	AIMODULE_API virtual const FEnvQueryResult* GetQueryResult() const override;

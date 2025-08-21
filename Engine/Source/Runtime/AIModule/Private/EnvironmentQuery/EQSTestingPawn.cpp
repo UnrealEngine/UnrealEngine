@@ -221,6 +221,17 @@ void AEQSTestingPawn::PostLoad()
 	}
 }
 
+void AEQSTestingPawn::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	const AEQSTestingPawn* This = CastChecked<AEQSTestingPawn>(InThis);
+	if (This->QueryInstance)
+	{
+		Collector.AddPropertyReferencesWithStructARO(FEnvQueryInstance::StaticStruct(), This->QueryInstance.Get(), This);
+	}
+
+	Super::AddReferencedObjects(InThis, Collector);
+}
+
 void AEQSTestingPawn::RunEQSQuery()
 {
 	if (HasAnyFlags(RF_ClassDefaultObject) == true)

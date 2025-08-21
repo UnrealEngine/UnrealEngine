@@ -136,6 +136,7 @@ struct FEnvQueryInstanceCache
 	TObjectPtr<UEnvQuery> Template = nullptr;
 
 	/** instance to duplicate */
+	UPROPERTY(Transient)
 	FEnvQueryInstance Instance;
 
 	/** the name of the source query */
