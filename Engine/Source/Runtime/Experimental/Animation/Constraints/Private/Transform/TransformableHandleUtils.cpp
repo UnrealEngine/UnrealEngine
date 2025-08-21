@@ -10,7 +10,7 @@ namespace TransformableHandleUtils
 {
 
 static int32 SkeletalMeshTickingMode = 2;
-static bool	bNewEvaluation = false;
+static bool	bNewEvaluation = true;
 
 static FAutoConsoleVariableRef CVarSkeletalMeshTickingMode(
 	TEXT("Constraints.SkeletalMesh.TickingMode"),
