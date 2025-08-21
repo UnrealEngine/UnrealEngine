@@ -83,6 +83,10 @@ void SInvalidationPanel::Construct( const FArguments& InArgs )
 		InArgs._Content.Widget
 	];
 
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+	bUseDynamicInvalidation = InArgs._UseDynamicInvalidation;
+#endif
+
 #if SLATE_VERBOSE_NAMED_EVENTS
 	DebugName = InArgs._DebugName;
 	DebugTickName = InArgs._DebugName + TEXT("_Tick");

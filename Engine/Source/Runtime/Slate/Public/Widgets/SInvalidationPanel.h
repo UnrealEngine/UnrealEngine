@@ -23,10 +23,16 @@ class SInvalidationPanel : public SCompoundWidget, public FSlateInvalidationRoot
 	SLATE_DECLARE_WIDGET_SUPPORTING_INVALIDATION_API(SInvalidationPanel, SCompoundWidget, SLATE_API)
 public:
 	SLATE_BEGIN_ARGS( SInvalidationPanel )
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+		: _UseDynamicInvalidation(false)
+#endif
 	{
 		_Visibility = EVisibility::SelfHitTestInvisible;
 	}
 		SLATE_DEFAULT_SLOT(FArguments, Content)
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+		SLATE_ARGUMENT(bool, UseDynamicInvalidation)
+#endif
 #if !UE_BUILD_SHIPPING
 		SLATE_ARGUMENT(FString, DebugName)
 #endif
