@@ -732,7 +732,12 @@ void FWaveformEditor::ModifyMarkerLoopRegion(ELoopModificationControls Modificat
 	TArray<float> PCMArray = WaveformView.DataProvider->GetTransformedPCMData();
 	check(PCMArray.Num() > 0);
 
-	MarkersTransformation->ModifyMarkerLoopRegion(Modification, PCMArray);
+	const UWaveformEditorTransformationsSettings* TransformationsSettings = GetWaveformEditorTransformationsSettings();
+	check(TransformationsSettings);
+
+	const float NoiseThresholdValue = powf(10.0f, TransformationsSettings->NoiseThreshold / 20.0f);
+
+	MarkersTransformation->ModifyMarkerLoopRegion(Modification, PCMArray, NoiseThresholdValue);
 }
 
 void FWaveformEditor::CycleMarkerLoopRegion(ELoopModificationControls Modification)

@@ -110,7 +110,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Loop Preview")
 	bool bIsPreviewingLoopRegion = false;
 
-	
 	UE_API virtual Audio::FTransformationPtr CreateTransformation() const override;
 
 	UE_API void UpdateConfiguration(FWaveTransformUObjectConfiguration& InOutConfiguration) override;
@@ -122,12 +121,12 @@ public:
 	UE_API void CycleMarkerLoopRegion(ELoopModificationControls Modification) const;
 
 	// Shift marker and loop region bounds with toolkit commands bound in the waveform editor
-	UE_API void ModifyMarkerLoopRegion(ELoopModificationControls Modification, const TArray<float> &PCMArray);
+	UE_API void ModifyMarkerLoopRegion(ELoopModificationControls Modification, const TArray<float> &PCMArray, float NoiseThreshold = 0.01f);
 	// Set SelectedCue by cycling through cues and loops with toolkit commands bound in the waveform editor
 	UE_API void CycleMarkerLoopRegion(ELoopModificationControls Modification);
 
-	UE_API int64 GetFramesToNextZeroCrossing(int64 StartFrame, int64 EndFrame, const TArray<float>& PCMArray, bool bCheckIncrementing) const;
-	UE_API int64 CheckZeroCrossingFrame(int64 CurrentFrame, const TArray<float>& PCMArray, bool& bAllFramesPositiveLastFrame, bool& bAllFramesNegativeLastFrame) const;
+	UE_API int64 GetFramesToNextZeroCrossing(int64 StartFrame, int64 EndFrame, const TArray<float>& PCMArray, bool bCheckIncrementing, float NoiseThreshold) const;
+	UE_API int64 CheckZeroCrossingFrame(int64 CurrentFrame, const TArray<float>& PCMArray, bool& bAllFramesPositiveLastFrame, bool& bAllFramesNegativeLastFrame, bool& bAllFramesLowNoiseLastFrame, float NoiseThreshold) const;
 
 	UE_API bool IsLoopRegionActive() const;
 	UE_API void SetLoopPreviewing();

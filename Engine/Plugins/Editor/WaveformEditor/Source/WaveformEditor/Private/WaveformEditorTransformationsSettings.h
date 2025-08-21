@@ -34,4 +34,7 @@ public:
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Launch Options")
 	TSet<TSubclassOf<UWaveformTransformationBase>> LaunchTransformations;
+
+	UPROPERTY(config, EditAnywhere, Category = "Zero Crossing Options", meta = (ClampMin = "-144.0", ClampMax = "0.0"))
+	float NoiseThreshold = -60.0f;
 };
