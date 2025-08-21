@@ -2779,7 +2779,12 @@ void FLevelEditorViewportClient::ReceivedFocus(FViewport* InViewport)
 
 void FLevelEditorViewportClient::LostFocus(FViewport* InViewport)
 {
-	FEditorViewportClient::LostFocus(InViewport);
+	// Make sure we are calling LostFocus on currently focused viewport
+	// We don't need to call LostFocus multiple times on the same viewport if it's already un-focused.
+	if (InViewport == ModeTools->GetFocusedViewportClient()->Viewport)
+	{
+		FEditorViewportClient::LostFocus(InViewport);
+	}
 
 	GEditor->SetPreviewMeshMode(false);
 }
@@ -3492,6 +3497,18 @@ bool FLevelEditorViewportClient::InputKey(const FInputKeyEventArgs& InEventArgs)
 	// Compute the click location.
 	if ( InputState.IsMouseButtonEvent() && InputState.IsAnyMouseButtonDown() )
 	{
+		// This Viewport Client received a click press, let's retrieve the currently focused viewport client.
+		// If that's not This viewport client, let's make sure This is focused, instead of the currently focused one.
+		FEditorViewportClient* CurrentlyFocusedViewport = ModeTools->GetFocusedViewportClient();
+		if (CurrentlyFocusedViewport != this)
+		{
+			// Call LostFocus on the Viewport Client losing focus
+			LostFocus(CurrentlyFocusedViewport->Viewport);
+
+			// Focusing on This viewport
+			ReceivedFocus(Viewport);
+		}
+
 		const FViewportCursorLocation Cursor(View, this, HitX, HitY);
 		const FActorPositionTraceResult TraceResult = FActorPositioning::TraceWorldForPositionWithDefault(Cursor, *View);
 		GEditor->UnsnappedClickLocation = TraceResult.Location;
