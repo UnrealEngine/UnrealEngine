@@ -117,16 +117,11 @@ void UChaosCharacterMoverComponent::ProduceInput(const int32 DeltaTimeMS, FMover
 		ClearQueuedMode();
 	}
 
-	if (bCrouchInputPending)
-	{
-		if ((bWantsToCrouch && CanCrouch()) || !bWantsToCrouch)
-		{
-			FChaosMoverCrouchInputs& CrouchInputs = Cmd->InputCollection.FindOrAddMutableDataByType<FChaosMoverCrouchInputs>();
-			CrouchInputs.bWantsToCrouch = bWantsToCrouch;
-		}
-
-		bCrouchInputPending = false;
-	}
+	// TODO @Harsha Making bWantsToCrouch sticky because the server is missing the one time crouch input.
+	// Investigate the input drops and after the fix, revert this change back to making it non-sticky.
+	bWantsToCrouch &= CanCrouch();
+	FChaosMoverCrouchInputs& CrouchInputs = Cmd->InputCollection.FindOrAddMutableDataByType<FChaosMoverCrouchInputs>();
+	CrouchInputs.bWantsToCrouch = bWantsToCrouch;
 
 	if (bCancelMovementOverrides)
 	{

@@ -1139,6 +1139,17 @@ bool UChaosMoverSimulation::HasGameplayTag(FGameplayTag TagToFind, bool bExactMa
 
 const FMovementModifierBase* UChaosMoverSimulation::FindMovementModifierByType(const UScriptStruct* DataStructType) const
 {
+	// Check active modifiers for modifier handle
+	for (auto ActiveModifierFromSyncStateIt = CurrentSyncState.MovementModifiers.GetActiveModifiersIterator(); ActiveModifierFromSyncStateIt; ++ActiveModifierFromSyncStateIt)
+	{
+		const TSharedPtr<FMovementModifierBase> ActiveModifierFromSyncState = *ActiveModifierFromSyncStateIt;
+
+		if (DataStructType == ActiveModifierFromSyncState->GetScriptStruct())
+		{
+			return ActiveModifierFromSyncState.Get();
+		}
+	}
+
 	return StateMachine.FindQueuedModifierByType(DataStructType);
 }
 

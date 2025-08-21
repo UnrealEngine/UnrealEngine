@@ -295,6 +295,28 @@ struct FStanceModifiedEventData : public FMoverSimulationEventData
 	EStanceMode NewStance = EStanceMode::Invalid;
 };
 
+USTRUCT()
+struct FStanceModifierModeChangedEventData : public FMoverSimulationEventData
+{
+	GENERATED_BODY()
+	
+	FStanceModifierModeChangedEventData(double InEventTimeMs, FName InOldMode, FName InNewMode, FEventProcessedCallbackPtr InEventProcessedCallback = nullptr)
+	: FMoverSimulationEventData(InEventTimeMs, InEventProcessedCallback)
+	, OldMode(InOldMode)
+	, NewMode(InNewMode)
+	{
+	}
+	FStanceModifierModeChangedEventData() {}
+
+	virtual UScriptStruct* GetScriptStruct() const override
+	{
+		return FStanceModifierModeChangedEventData::StaticStruct();
+	}
+
+	FName OldMode = NAME_None;
+	FName NewMode = NAME_None;
+};
+
 // Version of a FScheduledInstantMovementEffect with Issuance Server Frame
 USTRUCT()
 struct FChaosScheduledInstantMovementEffect

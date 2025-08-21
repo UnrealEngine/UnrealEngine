@@ -488,11 +488,20 @@ struct FMoverPredictTrajectoryParams
 };
 
 USTRUCT()
+struct FMoverSimEventGameThreadContext
+{
+	GENERATED_BODY()
+
+public:
+	UMoverComponent* MoverComp = nullptr;
+};
+
+USTRUCT()
 struct FMoverSimulationEventData
 {
 	GENERATED_BODY()
 
-	using FEventProcessedCallbackPtr = std::function<void(const FMoverSimulationEventData& Data)>;
+	using FEventProcessedCallbackPtr = std::function<void(const FMoverSimulationEventData& Data, const FMoverSimEventGameThreadContext& GameThreadContext)>;
 
 	FMoverSimulationEventData(double InEventTimeMs, FEventProcessedCallbackPtr InEventProcessedCallback = nullptr)
 		: EventProcessedCallback(InEventProcessedCallback)
@@ -517,11 +526,11 @@ struct FMoverSimulationEventData
 		return const_cast<const T*>(const_cast<FMoverSimulationEventData*>(this)->CastTo_Mutable<T>());
 	}
 
-	void OnEventProcessed() const
+	void OnEventProcessed(const FMoverSimEventGameThreadContext& GameThreadContext) const
 	{
 		if (EventProcessedCallback)
 		{
-			EventProcessedCallback(*this);
+			EventProcessedCallback(*this, GameThreadContext);
 		}
 	}
 
