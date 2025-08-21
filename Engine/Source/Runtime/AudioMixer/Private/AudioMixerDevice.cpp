@@ -528,7 +528,6 @@ namespace Audio
 
 	void FMixerDevice::AddReferencedObjects(FReferenceCollector& Collector)
 	{
-		Collector.AddReferencedObjects(LoadedSubmixes);
 	}
 
 	void FMixerDevice::CheckAudioThread() const
@@ -1289,7 +1288,7 @@ namespace Audio
 			{
 				return;
 			}
-			LoadedSubmixes.Remove(OldSubmix->GetUniqueID());
+			OldSubmix->RemoveFromRoot();
 			FMixerSubmixPtr OldSubmixPtr = RequiredSubmixInstances[TypeIndex];
 			if (OldSubmixPtr.IsValid())
 			{
@@ -1329,7 +1328,7 @@ namespace Audio
 		}
 
 		check(NewSubmix);
-		LoadedSubmixes.Add(NewSubmix->GetUniqueID(), NewSubmix);
+		NewSubmix->AddToRoot();
 
 		// If sharing submix with other explicitly defined MainSubmix, create
 		// shared pointer directed to already existing submix instance. Otherwise,
@@ -1365,6 +1364,7 @@ namespace Audio
 			LLM_SCOPE(ELLMTag::AudioMixerPlugins);
 			USoundSubmix* ReverbPluginSubmix = ReverbPluginInterface->LoadSubmix();
 			check(ReverbPluginSubmix);
+			ReverbPluginSubmix->AddToRoot();
 
 			LoadSoundSubmix(*ReverbPluginSubmix);
 			InitSoundfieldAndEndpointDataForSubmix(*ReverbPluginSubmix, GetSubmixInstance(ReverbPluginSubmix).Pin(), false);
@@ -2149,8 +2149,8 @@ namespace Audio
 		FMixerSubmixPtr MixerSubmix = GetSubmixInstance(&InSoundSubmix).Pin();
 		if (!MixerSubmix.IsValid())
 		{
-			LoadedSubmixes.Add(InSoundSubmix.GetUniqueID(), TObjectPtr<USoundSubmixBase>(&InSoundSubmix));
-			
+			InSoundSubmix.AddToRoot();
+
 			MixerSubmix = MakeShared<FMixerSubmix, ESPMode::ThreadSafe>(this);
 			Submixes.Add(InSoundSubmix.GetUniqueID(), MixerSubmix);
 		}
@@ -2269,7 +2269,6 @@ namespace Audio
 		}
 
 		Submixes.Remove(InSoundSubmix.GetUniqueID());
-		LoadedSubmixes.Remove(InSoundSubmix.GetUniqueID());
 	}
 
 	FMixerSubmixPtr FMixerDevice::FindSubmixInstanceByObjectId(uint32 InObjectId)

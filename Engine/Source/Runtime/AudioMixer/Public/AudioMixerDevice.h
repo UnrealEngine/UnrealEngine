@@ -462,9 +462,6 @@ namespace Audio
 		/** Map of USoundSubmix static data objects to the dynamic audio mixer submix. */
 		FSubmixMap Submixes;
 
-		/** A map of all currently loaded submixes, so that they can be tracked for GC */
-		TMap<uint32, TObjectPtr<USoundSubmixBase>> LoadedSubmixes;
-		
 		// Submixes that will sum their audio and send it directly to AudioMixerPlatform.
 		// Submixes are added to this list in RegisterSoundSubmix, and removed in UnregisterSoundSubmix.
 		TArray<FMixerSubmixPtr> DefaultEndpointSubmixes;
