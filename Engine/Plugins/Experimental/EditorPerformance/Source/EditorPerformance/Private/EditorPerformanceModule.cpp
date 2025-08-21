@@ -109,6 +109,13 @@ float MemoryPressureKPILimit = (float)FGenericPlatformMemoryStats::EMemoryPressu
  
 static const FName EditorPerformanceReportTabName = FName(TEXT("EditorPerformanceReportTab"));
 
+static FString GForceBadKPIState = TEXT("");
+static FAutoConsoleVariableRef CVarForceBadKPIState(
+	TEXT("Editor.PerformanceKPI.ForceBadState"),
+	GForceBadKPIState,
+	TEXT("The name (category_name) of a KPI to force into a bad state. The KPI will stay in a bad state as long as this cvar isn't cleared."),
+	ECVF_Default);
+
 void FEditorPerformanceModule::StartupModule()
 {
 	InitializeKPIs();
@@ -648,6 +655,25 @@ void FEditorPerformanceModule::UpdateKPIs(float InDeltaTime)
 		{
 			// No longer exceeding threshold, so next time this KPI is exceeded we will record the event
 			RecordedKPIEvent.Remove(KPIValue.Id);
+		}
+	}
+
+	DebugForceKPIIntoBadStateIfNeeded();
+}
+
+void FEditorPerformanceModule::DebugForceKPIIntoBadStateIfNeeded()
+{
+	if (!GForceBadKPIState.IsEmpty())
+	{
+		for (FKPIValues::TConstIterator KPIValueIt(GetKPIRegistry().GetKPIValues()); KPIValueIt; ++KPIValueIt)
+		{
+			const FKPIValue& KPIValue = KPIValueIt->Value;
+
+			if (KPIValue.Path == FName(GForceBadKPIState))
+			{
+				const_cast<FKPIValue&>(KPIValue).State = FKPIValue::Bad;
+				break;
+			}
 		}
 	}
 }

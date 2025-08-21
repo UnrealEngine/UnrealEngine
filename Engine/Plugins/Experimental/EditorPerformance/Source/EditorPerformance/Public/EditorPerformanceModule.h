@@ -73,6 +73,8 @@ private:
 	UE_API void HeartBeatCallback();
 	UE_API void HitchSamplerCallback();
 
+	void DebugForceKPIIntoBadStateIfNeeded();
+
 	FText GetMemoryPressureDisplayValue(const float) const;
 
 	FKPIRegistry					KPIRegistry;
