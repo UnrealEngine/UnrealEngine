@@ -193,11 +193,37 @@ struct FStateTreePropertyRef
 		return RefAccessIndex;
 	}
 
+	//~ Begin TStructOpsTypeTraits interface
+	bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
+	{
+		static const FName StateTreeStructRefName("StateTreeStructRef");
+		if (Tag.GetType().IsStruct(StateTreeStructRefName))
+		{
+			// Serialize the data, but we don't have anything to do with it.
+			// StructRef and PropertyRef are used for input and existing bindings will set them if needed.
+			FStateTreeStructRef TempStructRef;
+			FStateTreeStructRef::StaticStruct()->SerializeItem(Slot, &TempStructRef, nullptr);
+			return true;
+		}
+
+		return false;
+	}
+	//~ End TStructOpsTypeTraits interface
+
 private:
 	UPROPERTY()
 	FStateTreeIndex16 RefAccessIndex;
 
 	friend FStateTreePropertyBindingCompiler;
+};
+
+template <>
+struct TStructOpsTypeTraits<FStateTreePropertyRef> : public TStructOpsTypeTraitsBase2<FStateTreePropertyRef>
+{
+	enum
+	{
+		WithStructuredSerializeFromMismatchedTag = true,
+	};
 };
 
 /**
