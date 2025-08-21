@@ -1171,7 +1171,11 @@ void SModularRigModel::HandleSwapClassForModules(const TArray<FName>& InModuleNa
 		return;
 	}
 
-	const FAssetData SourceAsset = UE::RigVM::Editor::Tools::FindAssetFromAnyPath(SourceClass.GetLongPackageName(), true);
+	FAssetData SourceAsset;
+	if (UPackage* Package = SourceClass->GetPackage())
+	{
+		SourceAsset = FAssetData(Package);
+	}
 	
 	SRigVMSwapAssetReferencesWidget::FArguments WidgetArgs;
 	FRigVMAssetDataFilter FilterModules = FRigVMAssetDataFilter::CreateLambda([](const FAssetData& AssetData)
@@ -1193,6 +1197,10 @@ void SModularRigModel::HandleSwapClassForModules(const TArray<FName>& InModuleNa
 			if (const UControlRigBlueprint* ModuleBlueprint = Cast<UControlRigBlueprint>(NewModuleAsset.GetAsset()))
 			{
 				NewModuleClass = ModuleBlueprint->GetRigVMBlueprintGeneratedClass();
+			}
+			else if (UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(NewModuleAsset.GetAsset()))
+			{
+				NewModuleClass = GeneratedClass;
 			}
 			if (NewModuleClass)
 			{

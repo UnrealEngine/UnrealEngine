@@ -4824,6 +4824,10 @@ void FControlRigBaseEditor::SwapModuleWithinAsset()
 			{
 				NewModuleClass = ModuleBlueprint->GetRigVMBlueprintGeneratedClass();
 			}
+			else if (UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(NewModuleAsset.GetAsset()))
+			{
+				NewModuleClass = GeneratedClass;
+			}
 			if (NewModuleClass)
 			{
 				if (UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(ModulePath.GetWithoutSubPath().ResolveObject()))
