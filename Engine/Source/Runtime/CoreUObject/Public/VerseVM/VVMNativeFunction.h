@@ -31,7 +31,7 @@ struct VNativeFunction : VHeapValue
 
 	// Interface between VerseVM and C++
 	using Args = TArrayView<VValue>;
-	using FThunkFn = FNativeCallResult (*)(FRunningContext, VValue Scope, Args Arguments);
+	using FThunkFn = FNativeCallResult (*)(FRunningContext, VValue Self, Args Arguments);
 
 	uint32 NumPositionalParameters;
 
