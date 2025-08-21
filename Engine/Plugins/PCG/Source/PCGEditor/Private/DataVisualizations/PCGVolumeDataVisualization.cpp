@@ -53,7 +53,7 @@ const UPCGBasePointData* FPCGPrimitiveDataVisualization::CollapseToDebugBasePoin
 	}
 }
 
-FPCGSetupSceneFunc FPCGPrimitiveDataVisualization::GetViewportSetupFunc(const UPCGData* Data) const
+FPCGSetupSceneFunc FPCGPrimitiveDataVisualization::GetViewportSetupFunc(const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data) const
 {
 	return [this, Data](FPCGSceneSetupParams& InOutParams)
 	{

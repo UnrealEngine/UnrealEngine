@@ -125,7 +125,7 @@ FPCGTableVisualizerInfo FPCGPolygon2DDataVisualization::GetTableVisualizerInfoWi
 	return Info;
 }
 
-FPCGSetupSceneFunc FPCGPolygon2DDataVisualization::GetViewportSetupFunc(const UPCGData* Data) const
+FPCGSetupSceneFunc FPCGPolygon2DDataVisualization::GetViewportSetupFunc(const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data) const
 {
 	return[this, Data](FPCGSceneSetupParams& InOutParams)
 	{

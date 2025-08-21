@@ -30,7 +30,7 @@ TArray<TSharedPtr<FStreamableHandle>> IPCGStaticMeshDataVisualization::LoadRequi
 	return LoadHandles;
 }
 
-FPCGSetupSceneFunc IPCGStaticMeshDataVisualization::GetViewportSetupFunc(const UPCGData* Data) const
+FPCGSetupSceneFunc IPCGStaticMeshDataVisualization::GetViewportSetupFunc(const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data) const
 {
 	return [this](FPCGSceneSetupParams& InOutParams)
 	{

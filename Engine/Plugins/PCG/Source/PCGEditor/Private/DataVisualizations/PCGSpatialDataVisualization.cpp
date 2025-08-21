@@ -422,7 +422,7 @@ TArray<FPCGMetadataDomainID> IPCGSpatialDataVisualization::GetAllSupportedDomain
 	return GetDefault<UPCGBasePointData>()->GetAllSupportedMetadataDomainIDs();
 }
 
-FPCGSetupSceneFunc IPCGSpatialDataVisualization::GetViewportSetupFunc(const UPCGData* Data) const
+FPCGSetupSceneFunc IPCGSpatialDataVisualization::GetViewportSetupFunc(const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data) const
 {
 	return [this, WeakData=TWeakObjectPtr<const UPCGData>(Data)](FPCGSceneSetupParams& InOutParams)
 	{

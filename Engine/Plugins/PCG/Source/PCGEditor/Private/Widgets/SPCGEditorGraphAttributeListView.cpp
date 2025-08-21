@@ -1245,7 +1245,10 @@ void SPCGEditorGraphAttributeListView::RefreshViewport()
 		return;
 	}
 
-	ViewportWidget->SetupScene(LoadedResources, DataVisualization->GetViewportSetupFunc(Data));
+	const UPCGNode* PCGNode = PCGEditorGraphNode.IsValid() ? PCGEditorGraphNode->GetPCGNode() : nullptr;
+	const UPCGSettingsInterface* Settings = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
+
+	ViewportWidget->SetupScene(LoadedResources, DataVisualization->GetViewportSetupFunc(Settings, Data));
 }
 
 void SPCGEditorGraphAttributeListView::LaunchUpdateTask()

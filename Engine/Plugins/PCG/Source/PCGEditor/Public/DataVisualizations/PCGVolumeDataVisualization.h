@@ -15,7 +15,7 @@ class FPCGPrimitiveDataVisualization : public IPCGSpatialDataVisualization
 public:
 	// ~Begin IPCGSpatialDataVisualization interface
 	UE_API virtual const UPCGBasePointData* CollapseToDebugBasePointData(FPCGContext* Context, const UPCGData* Data) const override;
-	UE_API FPCGSetupSceneFunc GetViewportSetupFunc(const UPCGData* Data) const override;
+	UE_API FPCGSetupSceneFunc GetViewportSetupFunc(const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data) const override;
 	// ~End IPCGSpatialDataVisualization interface
 
 protected:

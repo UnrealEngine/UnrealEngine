@@ -14,7 +14,7 @@ class FPCGBaseTextureDataVisualization : public IPCGSpatialDataVisualization
 public:
 	// ~Begin IPCGDataVisualization interface
 	UE_API virtual TArray<TSharedPtr<FStreamableHandle>> LoadRequiredResources(const UPCGData* Data) const override;
-	UE_API virtual FPCGSetupSceneFunc GetViewportSetupFunc(const UPCGData* Data) const override;
+	UE_API virtual FPCGSetupSceneFunc GetViewportSetupFunc(const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data) const override;
 	// ~End IPCGDataVisualization interface
 };
 

@@ -126,7 +126,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Initiates an async load on any resources this data needs in order to be visualized. */
 	virtual TArray<TSharedPtr<FStreamableHandle>> LoadRequiredResources(const UPCGData* Data) const { return {}; }
 
-	/** Optionally provide a function to setup the data viewport. */
+	UE_DEPRECATED(5.7, "Use the version taking the settings and data.")
 	virtual FPCGSetupSceneFunc GetViewportSetupFunc(const UPCGData* Data) const { return FPCGSetupSceneFunc(); }
+
+	/** Optionally provide a function to setup the data viewport. */
+	virtual FPCGSetupSceneFunc GetViewportSetupFunc(const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data) const
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		// For deprecation, call the old virtual by default.
+		return GetViewportSetupFunc(Data);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 };
 #endif
