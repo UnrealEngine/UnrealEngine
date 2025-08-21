@@ -1,5 +1,5 @@
 {
-	"FileVersion": 1,
+	"FileVersion": 3,
 	"Version": 1,
 	"VersionName": "1.0.0",
 	"FriendlyName": "MetaHuman Animator Calibration Processing",
@@ -76,6 +76,23 @@
 		{
 			"Name": "MetaHumanCoreTech",
 			"Enabled": true
+		}
+	],
+	"LocalizationTargets": [
+		{
+			"Name": "MetaHumanCalibrationProcessing",
+			"LoadingPolicy": "Editor",
+			"ConfigGenerationPolicy": "Auto"
+		},
+		{
+			"Name": "MetaHumanCalibrationProcessing_Properties",
+			"LoadingPolicy": "PropertyNames",
+			"ConfigGenerationPolicy": "Auto"
+		},
+		{
+			"Name": "MetaHumanCalibrationProcessing_Tooltips",
+			"LoadingPolicy": "ToolTips",
+			"ConfigGenerationPolicy": "Auto"
 		}
 	]
 }

@@ -16,7 +16,8 @@
 	"Modules": [
 		{
 			"Name": "MetaHumanSDKEditor",
-			"Type": "Editor"
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "MetaHumanSDKRuntime",
@@ -58,13 +59,23 @@
 			"Enabled": true,
 			"TargetAllowList": [
 				"Editor"
-			]			
+			]
 		}
 	],
 	"LocalizationTargets": [
 		{
 			"Name": "MetaHumanSDK",
 			"LoadingPolicy": "Editor",
+			"ConfigGenerationPolicy": "Auto"
+		},
+		{
+			"Name": "MetaHumanSDK_Properties",
+			"LoadingPolicy": "PropertyNames",
+			"ConfigGenerationPolicy": "Auto"
+		},
+		{
+			"Name": "MetaHumanSDK_Tooltips",
+			"LoadingPolicy": "ToolTips",
 			"ConfigGenerationPolicy": "Auto"
 		}
 	]
