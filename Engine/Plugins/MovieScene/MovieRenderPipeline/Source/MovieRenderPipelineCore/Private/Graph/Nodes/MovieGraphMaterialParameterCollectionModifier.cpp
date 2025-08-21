@@ -24,6 +24,12 @@ void UMovieGraphMaterialParameterCollectionModifier::UndoModifier()
 	PriorVectorValues.Reset();
 }
 
+FText UMovieGraphMaterialParameterCollectionModifier::GetModifierName()
+{
+	static const FText ModifierName = NSLOCTEXT("MovieGraphNode", "MaterialParameterCollectionModifierName", "Material Parameter Collection");
+	return ModifierName;
+}
+
 void UMovieGraphMaterialParameterCollectionModifier::ClearParameterValues()
 {
 	ScalarParameterUpdates.Reset();

@@ -20,8 +20,9 @@ class UMovieGraphMaterialParameterCollectionModifier : public UMovieGraphModifie
 
 public:
 	//~ Begin UMovieGraphModifierBase Interface
-	virtual void ApplyModifier(const UWorld* World) override;
-	virtual void UndoModifier() override;
+	UE_API virtual void ApplyModifier(const UWorld* World) override;
+	UE_API virtual void UndoModifier() override;
+	UE_API virtual FText GetModifierName() override;
 	//~ End UMovieGraphModifierBase Interface
 
 	/** Clear the scalar and vector parameter values that have been set on this modifier. */

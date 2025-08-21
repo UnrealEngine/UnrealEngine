@@ -241,7 +241,7 @@ void FMovieGraphModifiersCustomization::CustomizeDetails(IDetailLayoutBuilder& I
 		}
 		
 		const UClass* ModifierClass = Modifier->GetClass();
-		const FText DisplayName = ModifierClass->GetDisplayNameText();
+		const FText DisplayName = Modifier->GetModifierName();
 
 		// Add category as "Uncommon" to display after the general modifier properties
 		IDetailCategoryBuilder& Category = InDetailBuilder.EditCategory(FName(DisplayName.ToString()), DisplayName, ECategoryPriority::Uncommon);

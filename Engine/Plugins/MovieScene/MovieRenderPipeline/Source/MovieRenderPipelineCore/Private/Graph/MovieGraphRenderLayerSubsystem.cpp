@@ -172,6 +172,12 @@ void UMovieGraphMaterialModifier::UndoModifier()
 	ModifiedComponents.Empty();
 }
 
+FText UMovieGraphMaterialModifier::GetModifierName()
+{
+	static const FText ModifierName = LOCTEXT("MaterialModifierName", "Material");
+	return ModifierName;
+}
+
 UMovieGraphRenderPropertyModifier::UMovieGraphRenderPropertyModifier()
 	: bIsHidden(false)
 	, bCastsShadows(true)
@@ -314,6 +320,12 @@ void UMovieGraphRenderPropertyModifier::UndoModifier()
 
 	CachedActorState.Empty();
 	CachedComponentState.Empty();
+}
+
+FText UMovieGraphRenderPropertyModifier::GetModifierName()
+{
+	static const FText ModifierName = LOCTEXT("RenderPropertyModifierName", "Visibility");
+	return ModifierName;
 }
 
 void UMovieGraphRenderPropertyModifier::SetActorAndComponentState(const TArray<FActorState>& InActorState, const TArray<FComponentState>& InComponentState, const bool bUseStateFromNode)
@@ -507,6 +519,13 @@ void UMovieGraphCollectionModifier::SetCollections(const TArray<UMovieGraphColle
 TArray<UMovieGraphCollection*> UMovieGraphCollectionModifier::GetCollections() const
 {
 	return Collections;
+}
+
+FText UMovieGraphCollectionModifier::GetModifierName()
+{
+	// Derived classes should override this method
+	static const FText ModifierName = LOCTEXT("CollectionModifierName", "Unknown Collection Modifier");
+	return ModifierName;
 }
 
 UMovieGraphConditionGroupQueryBase::UMovieGraphConditionGroupQueryBase()

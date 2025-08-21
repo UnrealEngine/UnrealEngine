@@ -881,8 +881,17 @@ class UMovieGraphModifierBase : public UObject
 	GENERATED_BODY()
 
 public:
+	/** Applies this modifier in the provided world. Called once per layer. */
+	UFUNCTION(BlueprintCallable, Category = "Modifier")
 	MOVIERENDERPIPELINECORE_API virtual void ApplyModifier(const UWorld* World) PURE_VIRTUAL(UMovieGraphModifierBase::ApplyModifier, );
+
+	/** Undoes the effects of this modifier. The modifier is responsible for tracking changes that it makes. Called once per layer. */
+	UFUNCTION(BlueprintCallable, Category = "Modifier")
 	MOVIERENDERPIPELINECORE_API virtual void UndoModifier() PURE_VIRTUAL(UMovieGraphModifierBase::UndoModifier, );
+
+	/** Gets the name of this modifier. Typically used for UI display purposes. */
+	UFUNCTION(BlueprintCallable, Category = "Modifier")
+	MOVIERENDERPIPELINECORE_API virtual FText GetModifierName() PURE_VIRTUAL(UMovieGraphModifierBase::GetModifierName, return FText::GetEmpty(););
 };
 
 /**
@@ -906,6 +915,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Settings")
 	MOVIERENDERPIPELINECORE_API TArray<UMovieGraphCollection*> GetCollections() const;
 
+	//~ Begin UMovieGraphModifierBase Interface
+	MOVIERENDERPIPELINECORE_API virtual FText GetModifierName() override;
+	//~ End UMovieGraphModifierBase Interface
+
 protected:
 	/** The collections which this modifier will operate on. */
 	UPROPERTY()
@@ -915,7 +928,7 @@ protected:
 /**
  * Modifies actor materials.
  */
-UCLASS(MinimalAPI, BlueprintType, DisplayName="Material")
+UCLASS(MinimalAPI, BlueprintType)
 class UMovieGraphMaterialModifier : public UMovieGraphCollectionModifier
 {
 	GENERATED_BODY()
@@ -924,11 +937,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Settings")
 	void SetMaterial(TSoftObjectPtr<UMaterialInterface> InMaterial) { Material = InMaterial; }
 
-	UFUNCTION(BlueprintCallable, Category = "Settings")
+	//~ Begin UMovieGraphModifierBase Interface
 	MOVIERENDERPIPELINECORE_API virtual void ApplyModifier(const UWorld* World) override;
-
-	UFUNCTION(BlueprintCallable, Category = "Settings")
 	MOVIERENDERPIPELINECORE_API virtual void UndoModifier() override;
+	MOVIERENDERPIPELINECORE_API virtual FText GetModifierName() override;
+	//~ End UMovieGraphModifierBase Interface
 
 private:
 	typedef TTuple<int32, TSoftObjectPtr<UMaterialInterface>> FMaterialSlotAssignment;
@@ -948,7 +961,7 @@ public:
 /**
  * Modifies actor visibility.
  */
-UCLASS(MinimalAPI, BlueprintType, DisplayName="Visibility")
+UCLASS(MinimalAPI, BlueprintType)
 class UMovieGraphRenderPropertyModifier : public UMovieGraphCollectionModifier
 {
 	GENERATED_BODY()
@@ -969,11 +982,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Settings")
 	bool IsHidden() const { return bIsHidden; }
 
-	UFUNCTION(BlueprintCallable, Category = "Settings")
+	//~ Begin UMovieGraphModifierBase Interface
 	MOVIERENDERPIPELINECORE_API virtual void ApplyModifier(const UWorld* World) override;
-
-	UFUNCTION(BlueprintCallable, Category = "Settings")
 	MOVIERENDERPIPELINECORE_API virtual void UndoModifier() override;
+	MOVIERENDERPIPELINECORE_API virtual FText GetModifierName() override;
+	//~ End UMovieGraphModifierBase Interface
 
 private:
 	/** Various visibility properties for an actor. */
