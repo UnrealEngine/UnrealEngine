@@ -921,20 +921,6 @@ void UInstancedSkinnedMeshComponent::PostAssetCompilation()
 
 #endif 
 
-void UInstancedSkinnedMeshComponent::BuildSceneDesc(FPrimitiveSceneProxyDesc* InSceneProxyDesc, FPrimitiveSceneDesc& OutPrimitiveSceneDesc) // TODO try add FPrimitiveSceneDesc::InitFromPrimitiveComponent
-{
-	check(InSceneProxyDesc);
-
-	OutPrimitiveSceneDesc.SceneProxy = GetSceneProxy();
-	OutPrimitiveSceneDesc.ProxyDesc = InSceneProxyDesc;
-	OutPrimitiveSceneDesc.PrimitiveSceneData = &GetSceneData();
-	OutPrimitiveSceneDesc.RenderMatrix = GetRenderMatrix();
-	OutPrimitiveSceneDesc.AttachmentRootPosition = GetComponentLocation();
-	OutPrimitiveSceneDesc.LocalBounds = CalcBounds(FTransform::Identity);
-	OutPrimitiveSceneDesc.Bounds = CalcBounds(GetComponentToWorld());
-	OutPrimitiveSceneDesc.Mobility = InSceneProxyDesc->Mobility;
-}
-
 FInstanceDataManagerSourceDataDesc UInstancedSkinnedMeshComponent::GetComponentDesc(ERHIFeatureLevel::Type FeatureLevel)
 {
 	FInstanceDataManagerSourceDataDesc ComponentDesc;

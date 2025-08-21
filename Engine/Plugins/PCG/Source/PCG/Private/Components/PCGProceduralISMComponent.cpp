@@ -519,20 +519,6 @@ void UPCGProceduralISMComponent::GetSceneProxyDesc(FInstancedStaticMeshSceneProx
 	OutSceneProxyDesc.bUseGpuLodSelection = true;
 }
 
-void UPCGProceduralISMComponent::BuildSceneDesc(FPrimitiveSceneProxyDesc* InSceneProxyDesc, FPrimitiveSceneDesc& OutPrimitiveSceneDesc)
-{
-	check(InSceneProxyDesc);
-
-	OutPrimitiveSceneDesc.SceneProxy = GetSceneProxy();
-	OutPrimitiveSceneDesc.ProxyDesc = InSceneProxyDesc;
-	OutPrimitiveSceneDesc.PrimitiveSceneData = &GetSceneData();
-	OutPrimitiveSceneDesc.RenderMatrix = GetRenderMatrix();
-	OutPrimitiveSceneDesc.AttachmentRootPosition = GetComponentLocation();
-	OutPrimitiveSceneDesc.Bounds = WorldBounds;
-	OutPrimitiveSceneDesc.LocalBounds = GetLocalBounds();
-	OutPrimitiveSceneDesc.Mobility = InSceneProxyDesc->Mobility;
-}
-
 void UPCGProceduralISMComponent::ValidateComponentSetup()
 {
 	if (bAffectDynamicIndirectLighting)

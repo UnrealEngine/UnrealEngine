@@ -128,8 +128,6 @@ protected:
 public:
 	void GetSceneProxyDesc(FInstancedStaticMeshSceneProxyDesc& OutSceneProxyDesc) const;
 
-	void BuildSceneDesc(FPrimitiveSceneProxyDesc* InSceneProxyDesc, FPrimitiveSceneDesc& OutPrimitiveSceneDesc);
-
 protected:
 	/** Validate component setup, disable features that are not supported (typically those that require instance transforms on CPU). */
 	virtual void ValidateComponentSetup();

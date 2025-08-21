@@ -9,6 +9,7 @@
 
 #include "PCGDataBinding.generated.h"
 
+class IPCGRuntimePrimitiveFactory;
 class UComputeKernel;
 class UPCGComponent;
 class UPCGComputeGraph;
@@ -35,8 +36,7 @@ struct FPCGSpawnerPrimitives
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
-	TArray<FPCGSpawnerPrimitive> Primitives;
+	TArray<TSharedPtr<IPCGRuntimePrimitiveFactory>> PrimitiveFactories;
 
 	TArray<FBox> PrimitiveMeshBounds;
 

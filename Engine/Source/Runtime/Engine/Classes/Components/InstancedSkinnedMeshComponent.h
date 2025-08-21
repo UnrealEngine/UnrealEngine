@@ -155,8 +155,6 @@ public:
 #endif
 	//~ End USkinnedMeshComponent Interface
 
-	ENGINE_API void BuildSceneDesc(FPrimitiveSceneProxyDesc* InSceneProxyDesc, FPrimitiveSceneDesc& OutPrimitiveSceneDesc);
-
 public:
 	void SetNumGPUInstances(int32 InCount);
 
@@ -292,6 +290,10 @@ private:
 
 private:
 	void SetSkinnedAssetCallback();
+
+public:
+	UE_DEPRECATED(5.7, "Method removed.")
+	ENGINE_API void BuildSceneDesc(FPrimitiveSceneProxyDesc* InSceneProxyDesc, FPrimitiveSceneDesc& OutPrimitiveSceneDesc) {}
 };
 
 /** Helper class used to preserve state across blueprint re-instancing */

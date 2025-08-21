@@ -12,8 +12,9 @@ class FPCGInstanceDataInterfaceParameters;
 class FPrimitiveSceneProxy;
 class UPCGSettings;
 class UComputeKernel;
+struct FPCGContextHandle;
 
-using FPCGPrimitiveComponentAndNumInstances = TPair<TWeakObjectPtr<UPrimitiveComponent>, int>;
+using FPCGPrimitiveAndNumInstances = TPair<FPrimitiveSceneProxy*, int32>;
 
 /** Data Interface for writing instance data (transform and custom floats) to an intermediate buffer, which is then injected into the GPU Scene. */
 UCLASS(ClassGroup = (Procedural))
@@ -56,7 +57,7 @@ public:
 	virtual void Reset() override;
 	//~ End UComputeDataProvider Interface
 
-	TArray<FPCGPrimitiveComponentAndNumInstances> Primitives;
+	TArray<FPCGPrimitiveAndNumInstances> Primitives;
 
 	uint32 NumInstancesAllPrimitives = 0;
 
@@ -65,14 +66,13 @@ public:
 	/** Whether instance data has been applied to scene and operation is complete. */
 	bool bWroteInstances = false;
 
-	/** Bumped each time the data provider is initialized or reset, so that async callbacks can detect if they originated from a previous usage of the data provider and no-op. */
-	std::atomic<uint64> GenerationCounter = 0;
+	TWeakPtr<FPCGContextHandle> ContextHandle;
 };
 
 class FPCGInstanceDataProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	FPCGInstanceDataProviderProxy(TArray<FPCGPrimitiveComponentAndNumInstances> InPrimitives, uint32 InNumInstancesAllPrimitives, uint32 InNumCustomFloatsPerInstance, TWeakObjectPtr<UPCGInstanceDataProvider> InDataProvider/*, uint64 InDataProviderGeneration*/);
+	FPCGInstanceDataProviderProxy(TArray<FPCGPrimitiveAndNumInstances> InPrimitives, uint32 InNumInstancesAllPrimitives, uint32 InNumCustomFloatsPerInstance, TWeakObjectPtr<UPCGInstanceDataProvider> InDataProvider, TWeakPtr<FPCGContextHandle> InContextHandle);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;
@@ -86,7 +86,7 @@ protected:
 
 	bool bIsValid = false;
 
-	TArray<FPCGPrimitiveComponentAndNumInstances> Primitives;
+	TArray<FPCGPrimitiveAndNumInstances> Primitives;
 
 	/** Instance transforms of all instances across all primitives. Three float4s per instance. */
 	FRDGBufferRef InstanceData = nullptr;
@@ -108,4 +108,6 @@ protected:
 
 	TWeakObjectPtr<UPCGInstanceDataProvider> DataProvider;
 	uint64 DataProviderGeneration = 0;
+
+	TWeakPtr<FPCGContextHandle> ContextHandle;
 };

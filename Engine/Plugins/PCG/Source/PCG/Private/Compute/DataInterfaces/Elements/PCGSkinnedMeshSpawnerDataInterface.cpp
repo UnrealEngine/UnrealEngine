@@ -11,6 +11,7 @@
 #include "Compute/PCGDataBinding.h"
 #include "Compute/BuiltInKernels/PCGCountUniqueAttributeValuesKernel.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
+#include "Compute/PrimitiveFactories/PCGPrimitiveFactoryISKMC.h"
 #include "Elements/PCGSkinnedMeshSpawner.h"
 #include "Elements/PCGSkinnedMeshSpawnerKernel.h"
 #include "InstanceDataPackers/PCGSkinnedMeshInstanceDataPackerBase.h"
@@ -653,37 +654,11 @@ bool UPCGSkinnedMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext,
 	{
 		const FPCGSoftSkinnedMeshComponentDescriptor& Desc = PrimitiveDescriptors[NumPrimitivesProcessed];
 
-		FPCGSkinnedMeshComponentBuilderParams Params;
-		Params.Descriptor = Desc;
-		Params.NumCustomDataFloats = 0; // This is the num custom floats allocated in CPU memory.
+		TSharedPtr<FPCGPrimitiveFactoryISKMC> Primitive = MakeShared<FPCGPrimitiveFactoryISKMC>();
 
-		// If the root actor we're binding to is movable, then the component should be movable by default
-		if (USceneComponent* SceneComponent = TargetActor->GetRootComponent())
+		if (Primitive->Create(InContext, TargetActor, Desc, Settings->UID, Settings->GetSettingsCrc()))
 		{
-			Params.Descriptor.Mobility = SceneComponent->Mobility;
-		}
-
-		Params.SettingsCrc = Settings->GetSettingsCrc();
-		ensure(Params.SettingsCrc.IsValid());
-
-		UPCGComponent* SourceComponent = Cast<UPCGComponent>(InContext->ExecutionSource.Get());
-		check(SourceComponent);
-
-		// TODO - not sure this is a good managed resource object to use, could make procedural variant?
-		UPCGManagedISKMComponent* ManagedComponent = UPCGActorHelpers::GetOrCreateManagedABMC(TargetActor, SourceComponent, Params, InContext);
-
-		if (ManagedComponent)
-		{
-			ManagedComponent->SetCrc(InContext->DependenciesCrc);
-
-			// Don't bother registering the resource change as we're transient anyway.
-			//InContext->TouchedResources.Emplace(MISMC);
-
-			FPCGSpawnerPrimitive Primitive;
-			Primitive.Component = ManagedComponent->GetComponent();
-			Primitive.NumInstances = Desc.NumInstancesGPUOnly;
-
-			Primitives->Primitives.Add(MoveTemp(Primitive));
+			Primitives->PrimitiveFactories.Add(Primitive);
 
 			if (Settings->bApplyMeshBoundsToPoints)
 			{

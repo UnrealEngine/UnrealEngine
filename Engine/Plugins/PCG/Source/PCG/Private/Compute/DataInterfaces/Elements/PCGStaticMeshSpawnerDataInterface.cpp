@@ -10,6 +10,7 @@
 #include "Compute/PCGDataBinding.h"
 #include "Compute/BuiltInKernels/PCGCountUniqueAttributeValuesKernel.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
+#include "Compute/PrimitiveFactories/PCGPrimitiveFactoryPISMC.h"
 #include "Elements/PCGStaticMeshSpawner.h"
 #include "Elements/PCGStaticMeshSpawnerKernel.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
@@ -738,27 +739,11 @@ bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, 
 	{
 		const FPCGProceduralISMComponentDescriptor& Desc = PrimitiveDescriptors[NumPrimitivesProcessed];
 
-		FPCGProceduralISMCBuilderParameters Params;
-		Params.Descriptor = Desc;
-		Params.bAllowDescriptorChanges = false;
-
-		UPCGComponent* SourceComponent = Cast<UPCGComponent>(InContext->ExecutionSource.Get());
-		check(SourceComponent);
-
-		UPCGManagedProceduralISMComponent* MISMC = PCGManagedProceduralISMComponent::GetOrCreateManagedProceduralISMC(TargetActor, SourceComponent, Settings->UID, Params);
-
-		if (MISMC)
+		TSharedPtr<FPCGPrimitiveFactoryPISMC> Factory = MakeShared<FPCGPrimitiveFactoryPISMC>();
+		
+		if (Factory->Create(InContext, TargetActor, Desc, Settings->UID))
 		{
-			MISMC->SetCrc(InContext->DependenciesCrc);
-
-			// Don't bother registering the resource change as we're transient anyway.
-			//InContext->TouchedResources.Emplace(MISMC);
-
-			FPCGSpawnerPrimitive Primitive;
-			Primitive.Component = MISMC->GetComponent();
-			Primitive.NumInstances = Desc.NumInstances;
-
-			Primitives->Primitives.Add(MoveTemp(Primitive));
+			Primitives->PrimitiveFactories.Add(Factory);
 
 			if (Settings->bApplyMeshBoundsToPoints)
 			{
