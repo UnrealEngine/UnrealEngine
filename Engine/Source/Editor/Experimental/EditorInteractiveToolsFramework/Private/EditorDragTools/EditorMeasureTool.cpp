@@ -89,7 +89,7 @@ FInputRayHit FEditorMeasureTool::CanBeginClickDragSequence(const FInputDeviceRay
 		if (IsCurrentModeSupported())
 		{
 			// This Box Selection is for Orthographic viewports only
-			if (EditorViewportClient->IsOrtho() && ! IEditorViewportClientProxy::IsMouseOnWidgetAxis(EditorViewportClientProxy))
+			if (EditorViewportClient->IsOrtho())
 			{
 				return FInputRayHit(TNumericLimits<float>::Max());
 			}

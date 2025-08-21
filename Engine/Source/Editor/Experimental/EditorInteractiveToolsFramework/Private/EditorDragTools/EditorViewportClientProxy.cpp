@@ -1,54 +1,39 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorDragTools/EditorViewportClientProxy.h"
+#include "EditorModeManager.h"
 #include "GameFramework/Volume.h"
 #include "LevelEditorViewport.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "UnrealWidget.h"
 
 IEditorViewportClientProxy* IEditorViewportClientProxy::CreateViewportClientProxy(FEditorViewportClient* InViewportClient)
 {
-	if (InViewportClient->IsLevelEditorClient())
+	if (FEditorModeTools* ModeTool = InViewportClient->GetModeTools())
 	{
-		if (FLevelEditorViewportClient* LevelEditorViewportClient = static_cast<FLevelEditorViewportClient*>(InViewportClient))
-		{
-			return new FLevelEditorViewportClientProxy(LevelEditorViewportClient);
-		}
+		return CreateViewportClientProxy(ModeTool->GetInteractiveToolsContext());
 	}
-
-	return new FEditorViewportClientProxy(InViewportClient);
+	return nullptr;
 }
 
-bool IEditorViewportClientProxy::IsMouseOnWidgetAxis(IEditorViewportClientProxy* InEditorViewportClientProxy)
+IEditorViewportClientProxy* IEditorViewportClientProxy::CreateViewportClientProxy(UModeManagerInteractiveToolsContext* InInteractiveToolsContext)
 {
-	if (InEditorViewportClientProxy)
+	if (InInteractiveToolsContext)
 	{
-		if (FEditorViewportClient* const EditorViewportClient = InEditorViewportClientProxy->GetEditorViewportClient())
+		if (FEditorViewportClient* EditorViewportClient = InInteractiveToolsContext->GetFocusedViewportClient())
 		{
-			if (FViewport* const Viewport = EditorViewportClient->Viewport)
+			if (EditorViewportClient->IsLevelEditorClient())
 			{
-				FIntPoint MousePos;
-				EditorViewportClient->Viewport->GetMousePos(MousePos);
-
-				// Since some drag tool does not involve any keyboard modifier (Alt, Shift, Ctrl),
-				// in some cases we need to make sure the user is not hovering over widget axis proxies.
-				// Intercepting input in that case prevents TRS gizmos from working.
-				if (const HHitProxy* const Proxy = Viewport->GetHitProxy(MousePos.X, MousePos.Y))
-				{
-					// We hit a widget axis, so we don't start the drag sequence
-					if (Proxy->IsA(HWidgetAxis::StaticGetType()))
-					{
-						return true;
-					}
-				}
+				return new FLevelEditorViewportClientProxy(InInteractiveToolsContext);
 			}
 		}
 	}
 
-	return false;
+	return new FEditorViewportClientProxy(InInteractiveToolsContext);
 }
 
-FEditorViewportClientProxy::FEditorViewportClientProxy(FEditorViewportClient* InEditorViewportClient)
-	: EditorViewportClient(InEditorViewportClient)
+FEditorViewportClientProxy::FEditorViewportClientProxy(UModeManagerInteractiveToolsContext* InInteractiveToolsContext)
+    : InteractiveToolsContextWeak(InInteractiveToolsContext)
 {
 }
 
@@ -67,21 +52,34 @@ const TArray<FName> FEditorViewportClientProxy::GetHiddenLayers() const
 	return TArray<FName>();
 }
 
-FEditorViewportClient* FEditorViewportClientProxy::GetEditorViewportClient()
+FEditorViewportClient* FEditorViewportClientProxy::GetEditorViewportClient() const
 {
-	return EditorViewportClient.Get();
+	if (TStrongObjectPtr<UModeManagerInteractiveToolsContext> InteractiveToolsContext = InteractiveToolsContextWeak.Pin())
+	{
+		return InteractiveToolsContext->GetFocusedViewportClient();
+	}
+
+	return nullptr;
 }
 
-FLevelEditorViewportClientProxy::FLevelEditorViewportClientProxy(FLevelEditorViewportClient* InLevelEditorViewportClient)
-	:LevelEditorViewportClient(InLevelEditorViewportClient)
+FLevelEditorViewportClientProxy::FLevelEditorViewportClientProxy(UModeManagerInteractiveToolsContext* InInteractiveToolsContext)
+	: InteractiveToolsContextWeak(InInteractiveToolsContext)
 {
 }
 
 bool FLevelEditorViewportClientProxy::IsActorVisible(const AActor* InActor) const
 {
-	if (InActor && LevelEditorViewportClient)
+	if (InActor)
 	{
-		return !InActor->IsA(AVolume::StaticClass()) || !LevelEditorViewportClient->IsVolumeVisibleInViewport(*InActor);
+		if (!InActor->IsA(AVolume::StaticClass()))
+		{
+			return true;
+		}
+
+		if (FLevelEditorViewportClient* LevelEditorViewportClient = GetLevelEditorViewportClient())
+		{
+			return !LevelEditorViewportClient->IsVolumeVisibleInViewport(*InActor);
+		}
 	}
 
 	return false;
@@ -89,7 +87,7 @@ bool FLevelEditorViewportClientProxy::IsActorVisible(const AActor* InActor) cons
 
 const TArray<FName> FLevelEditorViewportClientProxy::GetHiddenLayers() const
 {
-	if (LevelEditorViewportClient)
+	if (FLevelEditorViewportClient* LevelEditorViewportClient = GetLevelEditorViewportClient())
 	{
 		return LevelEditorViewportClient->ViewHiddenLayers;
 	}
@@ -97,7 +95,17 @@ const TArray<FName> FLevelEditorViewportClientProxy::GetHiddenLayers() const
 	return TArray<FName>();
 }
 
-FEditorViewportClient* FLevelEditorViewportClientProxy::GetEditorViewportClient()
+FEditorViewportClient* FLevelEditorViewportClientProxy::GetEditorViewportClient() const
 {
-	return LevelEditorViewportClient.Get();
+	if (TStrongObjectPtr<UModeManagerInteractiveToolsContext> InteractiveToolsContext = InteractiveToolsContextWeak.Pin())
+	{
+		return InteractiveToolsContext->GetFocusedViewportClient();
+	}
+
+	return nullptr;
+}
+
+FLevelEditorViewportClient* FLevelEditorViewportClientProxy::GetLevelEditorViewportClient() const
+{
+	return static_cast<FLevelEditorViewportClient*>(GetEditorViewportClient());
 }

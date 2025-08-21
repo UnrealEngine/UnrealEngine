@@ -63,7 +63,7 @@ FEditorDragToolBehaviorTarget::FEditorDragToolBehaviorTarget(FEditorViewportClie
 		ModeTools = InEditorViewportClient->GetModeTools();
 	}
 
-	EditorViewportClientProxy = IEditorViewportClientProxy::CreateViewportClientProxy(InEditorViewportClient);
+	EditorViewportClientProxy = IEditorViewportClientProxy::CreateViewportClientProxy(ModeTools->GetInteractiveToolsContext());
 }
 
 void FEditorDragToolBehaviorTarget::OnUpdateModifierState(int InModifierID, bool bInIsOn)

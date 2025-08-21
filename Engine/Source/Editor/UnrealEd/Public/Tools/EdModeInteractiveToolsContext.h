@@ -315,6 +315,12 @@ public:
 	/** @return Ray into 3D scene at last mouse event */
 	UE_API virtual FRay GetLastWorldRay() const override;
 
+	/** @return currently Hovered viewport client */
+	UE_API FEditorViewportClient* GetHoveredViewportClient() const;
+
+	/** @return currently Focused viewport client */
+	UE_API FEditorViewportClient* GetFocusedViewportClient() const;
+
 protected:
 	UE_API virtual void DeactivateAllActiveTools(EToolShutdownType ShutdownType) override;
 	UE_API virtual void Initialize(IToolsContextQueriesAPI* QueriesAPIIn, IToolsContextTransactionsAPI* TransactionsAPIIn) override;

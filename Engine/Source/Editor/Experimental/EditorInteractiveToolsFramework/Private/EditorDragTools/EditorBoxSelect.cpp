@@ -71,8 +71,7 @@ FInputRayHit FEditorBoxSelect::CanBeginClickDragSequence(const FInputDeviceRay& 
 	{
 		if (IsCurrentModeSupported())
 		{
-			if (EditorViewportClient->IsOrtho()
-				&& !IEditorViewportClientProxy::IsMouseOnWidgetAxis(EditorViewportClientProxy))
+			if (EditorViewportClient->IsOrtho())
 			{
 				return FInputRayHit(TNumericLimits<float>::Max());
 			}

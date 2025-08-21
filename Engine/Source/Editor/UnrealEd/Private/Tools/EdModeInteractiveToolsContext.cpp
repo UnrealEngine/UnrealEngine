@@ -1256,6 +1256,58 @@ FRay UModeManagerInteractiveToolsContext::GetLastWorldRay() const
 	return CurrentMouseState.Mouse.WorldRay;
 }
 
+FEditorViewportClient* UModeManagerInteractiveToolsContext::GetHoveredViewportClient() const
+{
+	FEditorViewportClient* HoveredViewportClient = nullptr;
+
+	if (const FEditorModeTools* const ModeManager = GetParentEditorModeManager())
+	{
+		HoveredViewportClient = ModeManager->GetHoveredViewportClient();
+	}
+
+	if (!HoveredViewportClient)
+	{
+		if (ToolManager)
+		{
+			if (const IToolsContextQueriesAPI* const ContextQueriesAPI = ToolManager->GetContextQueriesAPI())
+			{
+				if (const FViewport* const Viewport = ContextQueriesAPI->GetHoveredViewport())
+				{
+					HoveredViewportClient = static_cast<FEditorViewportClient*>(Viewport->GetClient());
+				}
+			}
+		}
+	}
+
+	return HoveredViewportClient;
+}
+
+FEditorViewportClient* UModeManagerInteractiveToolsContext::GetFocusedViewportClient() const
+{
+	FEditorViewportClient* FocusedViewportClient = nullptr;
+
+	if (const FEditorModeTools* const ModeManager = GetParentEditorModeManager())
+	{
+		FocusedViewportClient = ModeManager->GetFocusedViewportClient();
+	}
+
+	if (!FocusedViewportClient)
+	{
+		if (ToolManager)
+		{
+			if (const IToolsContextQueriesAPI* const ContextQueriesAPI = ToolManager->GetContextQueriesAPI())
+			{
+				if (const FViewport* const Viewport = ContextQueriesAPI->GetFocusedViewport())
+				{
+					FocusedViewportClient = static_cast<FEditorViewportClient*>(Viewport->GetClient());
+				}
+			}
+		}
+	}
+
+	return FocusedViewportClient;
+}
+
 void UModeManagerInteractiveToolsContext::Initialize(IToolsContextQueriesAPI* QueriesAPIIn, IToolsContextTransactionsAPI* TransactionsAPIIn)
 {
 	Super::Initialize(QueriesAPIIn, TransactionsAPIIn);
