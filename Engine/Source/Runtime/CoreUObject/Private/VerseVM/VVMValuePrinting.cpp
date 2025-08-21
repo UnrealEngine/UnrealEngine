@@ -85,12 +85,12 @@ void VValue::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext 
 	}
 	else if (VRef* Ref = ExtractTransparentRef())
 	{
-		if (Format != EValueStringFormat::Verse)
+		if (Format != EValueStringFormat::VerseSyntax)
 		{
 			Builder.Append(UTF8TEXT("TransparentRef("));
 		}
 		Ref->AppendToStringImpl(Builder, Context, Format, RecursionDepth);
-		if (Format != EValueStringFormat::Verse)
+		if (Format != EValueStringFormat::VerseSyntax)
 		{
 			Builder.Append(UTF8TEXT(")"));
 		}
