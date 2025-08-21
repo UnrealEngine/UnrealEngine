@@ -51,6 +51,17 @@ DEFINE_LOG_CATEGORY_STATIC(LogInteractiveToolsContext, Log, All);
 
 #define LOCTEXT_NAMESPACE "EdModeInteractiveToolsContext"
 
+namespace UE::Editor::Private
+{
+	static TAutoConsoleVariable<int32> CVarUnboundedCursorDrag(
+		TEXT("Editor.UnboundedCursorDrag"),
+		0,
+		TEXT("Whether to allow (ITF) mouse drag operations to continue beyond the viewport bounds.\n")
+		TEXT("0: Do not allow mouse drag operations to continue beyond the viewport bounds (default)\n")
+		TEXT("1: Allow mouse drag operations to continue beyond the viewport bounds"),
+		ECVF_Default);
+}
+
 class FEdModeToolsContextQueriesImpl : public IToolsContextQueriesAPI
 {
 public:
@@ -697,6 +708,12 @@ bool UEditorInteractiveToolsContext::ProcessEditDelete()
 
 FRay UEditorInteractiveToolsContext::GetRayFromMousePos(FEditorViewportClient* ViewportClient, FViewport* Viewport, int MouseX, int MouseY)
 {
+	constexpr bool bClampMouseToBounds = true;
+	return GetRayFromMousePos(ViewportClient, Viewport, MouseX, MouseY, bClampMouseToBounds);
+}
+
+FRay UEditorInteractiveToolsContext::GetRayFromMousePos(FEditorViewportClient* ViewportClient, FViewport* Viewport, int MouseX, int MouseY, const bool bInClampMouseToBounds)
+{
 	if (!ViewportClient)
 	{
 		return FRay();
@@ -708,7 +725,7 @@ FRay UEditorInteractiveToolsContext::GetRayFromMousePos(FEditorViewportClient* V
 		ViewportClient->EngineShowFlags).SetRealtimeUpdate(ViewportClient->IsRealtime()));		// why SetRealtimeUpdate here??
 	// this View is deleted by the FSceneViewFamilyContext destructor
 	FSceneView* View = ViewportClient->CalcSceneView(&ViewFamily);
-	FViewportCursorLocation MouseViewportRay(View, ViewportClient, MouseX, MouseY);
+	FViewportCursorLocation MouseViewportRay(View, ViewportClient, MouseX, MouseY, bInClampMouseToBounds);
 
 	FVector RayOrigin = MouseViewportRay.GetOrigin();
 	FVector RayDirection = MouseViewportRay.GetDirection();
@@ -1155,11 +1172,14 @@ bool UModeManagerInteractiveToolsContext::StartTracking(FEditorViewportClient* I
 
 bool UModeManagerInteractiveToolsContext::CapturedMouseMove(FEditorViewportClient* InViewportClient, FViewport* InViewport, int32 InMouseX, int32 InMouseY)
 {
+	const bool bClampMouseToBoundsWhenCaptured = UE::Editor::Private::CVarUnboundedCursorDrag.GetValueOnGameThread() == 0;
+	const bool bHasActiveMouseCapture = InputRouter->HasActiveMouseCapture();
+
 	FVector2D OldPosition = CurrentMouseState.Mouse.Position2D;
 	CurrentMouseState.Mouse.Position2D = FVector2D(InMouseX, InMouseY);
-	CurrentMouseState.Mouse.WorldRay = GetRayFromMousePos(InViewportClient, InViewport, InMouseX, InMouseY);
+	CurrentMouseState.Mouse.WorldRay = GetRayFromMousePos(InViewportClient, InViewport, InMouseX, InMouseY, bHasActiveMouseCapture && bClampMouseToBoundsWhenCaptured);
 
-	if (InputRouter->HasActiveMouseCapture())
+	if (bHasActiveMouseCapture)
 	{
 #ifdef ENABLE_DEBUG_PRINTING
 		UE_LOG(LogInteractiveToolsContext, Warning, TEXT("CAPTURED MOUSE MOVE"));

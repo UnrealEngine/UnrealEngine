@@ -235,6 +235,10 @@ protected:
 	// Copy-pasted from other Editor code, seems kind of expensive?
 	static UE_API FRay GetRayFromMousePos(FEditorViewportClient* ViewportClient, FViewport* Viewport, int MouseX, int MouseY);
 
+	// Utility function to convert viewport x/y from mouse events (and others?) into scene ray.
+	// Copy-pasted from other Editor code, seems kind of expensive?
+	static UE_API FRay GetRayFromMousePos(FEditorViewportClient* ViewportClient, FViewport* Viewport, int MouseX, int MouseY, const bool bInClampMouseToBounds);
+
 	// editor UI state that we set before starting tool and when exiting tool
 	// Currently disabling anti-aliasing during active Tools because it causes PDI flickering
 	UE_API void SetEditorStateForTool();

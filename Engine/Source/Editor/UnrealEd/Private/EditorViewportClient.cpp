@@ -237,11 +237,13 @@ public:
 //	coordinate system for the viewport.
 //
 ///////////////////////////////////////////////////////////////////////////////////////////////////
-FViewportCursorLocation::FViewportCursorLocation(const FSceneView* View, FEditorViewportClient* InViewportClient, int32 X, int32 Y)
+FViewportCursorLocation::FViewportCursorLocation(const FSceneView* View, FEditorViewportClient* InViewportClient, int32 X, int32 Y, const bool bInClampToBounds)
 	: Origin(ForceInit), Direction(ForceInit), CursorPos(X, Y)
 {
-
-	FVector4 ScreenPos = View->CursorToScreen(static_cast<float>(X), static_cast<float>(Y), 0);
+	const FVector4 ScreenPos =
+		bInClampToBounds
+		? View->CursorToScreen(static_cast<float>(X), static_cast<float>(Y), 0)
+		: View->PixelToScreen(static_cast<float>(X), static_cast<float>(Y), 0);
 
 	const FMatrix InvViewMatrix = View->ViewMatrices.GetInvViewMatrix();
 	const FMatrix InvProjMatrix = View->ViewMatrices.GetInvProjectionMatrix();
