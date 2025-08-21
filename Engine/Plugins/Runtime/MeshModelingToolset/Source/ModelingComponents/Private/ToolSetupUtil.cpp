@@ -335,7 +335,7 @@ UMaterialInterface* ToolSetupUtil::GetDefaultEditVolumeMaterial()
 UMaterialInterface* ToolSetupUtil::GetDefaultPointComponentMaterial(UInteractiveToolManager* ToolManager, bool bDepthTested)
 {
 	UMaterialInterface* Material = (bDepthTested) ?
-		LoadObject<UMaterial>(nullptr, TEXT("/MeshModelingToolsetExp/Materials/PointSetComponentMaterial"))
+		LoadObject<UMaterial>(nullptr, TEXT("/Engine/EngineMaterials/PointSetComponentMaterial"))
 		: LoadObject<UMaterial>(nullptr, TEXT("/MeshModelingToolsetExp/Materials/PointSetOverlaidComponentMaterial"));
 	if (Material == nullptr && ToolManager != nullptr)
 	{
@@ -359,7 +359,7 @@ UMaterialInterface* ToolSetupUtil::GetRoundPointComponentMaterial(UInteractiveTo
 UMaterialInterface* ToolSetupUtil::GetDefaultLineComponentMaterial(UInteractiveToolManager* ToolManager, bool bDepthTested)
 {
 	UMaterialInterface* Material = (bDepthTested) ?
-		LoadObject<UMaterial>(nullptr, TEXT("/MeshModelingToolsetExp/Materials/LineSetComponentMaterial"))
+		LoadObject<UMaterial>(nullptr, TEXT("/Engine/EngineMaterials/LineSetComponentMaterial"))
 		: LoadObject<UMaterial>(nullptr, TEXT("/MeshModelingToolsetExp/Materials/LineSetOverlaidComponentMaterial"));
 	if (Material == nullptr && ToolManager != nullptr)
 	{
