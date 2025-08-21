@@ -22,5 +22,7 @@ public:
     //~ Begin CScope interface
     virtual CSymbol GetScopeName() const override { return {}; }
     //~ End CScope interface
+
+    virtual const CCaptureScope* AsCaptureScopeNullable() const { return nullptr; }
 };
 }

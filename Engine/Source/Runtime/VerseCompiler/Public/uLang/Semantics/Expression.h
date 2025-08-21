@@ -22,6 +22,7 @@ namespace uLang
 // Forward declarations
 class CAstNode;
 class CAstCompilationUnit;
+class CCaptureScope;
 class CControlScope;
 class CEnumeration;
 class CEnumerator;
@@ -1172,6 +1173,7 @@ public:
     // `CFlowType`s created as part of instantiating `_Function`.
     TArray<SInstantiatedTypeVariable> _InstantiatedTypeVariables;
     const CTypeBase* _ConstructorNegativeReturnType;
+    const CCaptureScope* _ConstructorCaptureScope = nullptr;
     const bool _bSuperQualified;
 
     CExprIdentifierFunction(
@@ -1179,7 +1181,7 @@ public:
         const CTypeBase* ResultType,
         TSPtr<CExpressionBase>&& Context = nullptr,
         TSPtr<CExpressionBase>&& Qualifier = nullptr)
-        : CExprIdentifierFunction(Function, {}, ResultType, nullptr, Move(Context), Move(Qualifier), false)
+        : CExprIdentifierFunction(Function, {}, ResultType, nullptr, nullptr, Move(Context), Move(Qualifier), false)
     {}
 
     UE_API CExprIdentifierFunction(
@@ -1187,6 +1189,7 @@ public:
         TArray<SInstantiatedTypeVariable> InstTypeVariables,
         const CTypeBase* ResultType,
         const CTypeBase* ConstructorNegativeReturnType,
+        const CCaptureScope* ConstructorCaptureScope,
         TSPtr<CExpressionBase>&& Context,
         TSPtr<CExpressionBase>&& Qualifier,
         bool bSuperQualified);

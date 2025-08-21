@@ -98,12 +98,13 @@ struct VArchetype : VCell
 		EArchetypeEntryFlags Flags;
 	};
 
-	/// The class that this archetype initializes.
+	/// The class that this archetype initializes. Not set for operands of NewObject.
 	/// If `this == Class->Archetype`, then this archetype describes the class body itself.
 	/// This is a VRestValue because it can be non-concrete during module top-level initialization.
 	VRestValue Class{0};
 
 	/// The remaining chain of archetypes that this archetype overrides.
+	/// For operands of NewObject, only set if the archetype calls a constructor function.
 	/// If this archetype describes a class body, then this is the archetype of the superclass.
 	/// This is a VRestValue because it can be non-concrete during module top-level initialization.
 	VRestValue NextArchetype{0};
@@ -112,7 +113,7 @@ struct VArchetype : VCell
 	uint32 NumEntries;
 	VEntry Entries[];
 
-	static VArchetype& New(FAllocationContext Context, VValue InClass, VValue InNextArchetype, const TArray<VEntry>& InEntries);
+	static VArchetype& New(FAllocationContext Context, VValue InNextArchetype, const TArray<VEntry>& InEntries);
 
 	void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
@@ -129,7 +130,7 @@ private:
 		return *new (Context.AllocateFastCell(NumBytes)) VArchetype(Context, InNumEntries);
 	}
 
-	VArchetype(FAllocationContext Context, VValue InClass, VValue InNextArchetype, const TArray<VEntry>& InEntries);
+	VArchetype(FAllocationContext Context, VValue InNextArchetype, const TArray<VEntry>& InEntries);
 	VArchetype(FAllocationContext Context, const uint32 InNumEntries);
 
 	friend struct VClass;
@@ -251,8 +252,8 @@ private:
 		VArchetype& InArchetype,
 		VClass& InClass,
 		VArchetype* InNextArchetype,
-		int32 BaseIndex,
-		bool bConstructBases,
+		int32& BaseIndex,
+		TFunction<void(int32&)> WalkSuper,
 		TFunction<void(VArchetype::VEntry&, int32)> FieldCallbackProc);
 
 	/// Prepare for the loader to request an associated UClass.
@@ -273,6 +274,7 @@ private:
 	UFunction* MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VValue Callee);
 
 	void ConstructNativeDefaultObject(FRunningContext Context, bool bRequireConcreteEffectToken);
+	static FOpResult MarkSuperFieldsCreated(FRunningContext Context, VValue Self, TArrayView<VValue> Arguments);
 
 	EKind Kind;
 	EFlags Flags;

@@ -340,8 +340,8 @@ void VClass::WalkArchetypeFields(
 	VArchetype& InArchetype,
 	VClass& InClass,
 	VArchetype* InNextArchetype,
-	int32 BaseIndex,
-	bool bConstructBases,
+	int32& BaseIndex,
+	TFunction<void(int32&)> WalkSuper,
 	TFunction<void(VArchetype::VEntry&, int32)> FieldCallbackProc)
 {
 	/*
@@ -395,42 +395,57 @@ void VClass::WalkArchetypeFields(
 
 	if (InNextArchetype)
 	{
-		VClass& NextArchetypeClass = InNextArchetype->Class.Get(Context).StaticCast<VClass>();
+		auto WalkNextArchetype = [Context, InNextArchetype, FieldCallbackProc](int32& BaseIndex) {
+			WalkArchetypeFields(
+				Context,
+				*InNextArchetype,
+				InNextArchetype->Class.Get(Context).StaticCast<VClass>(),
+				InNextArchetype->NextArchetype.Get(Context).DynamicCast<VArchetype>(),
+				BaseIndex,
+				{},
+				FieldCallbackProc);
+		};
+
 		// If NextArchetype corresponds to a constructor function for a base class, finish constructing the current class first.
+		VClass& NextArchetypeClass = InNextArchetype->Class.Get(Context).StaticCast<VClass>();
 		bool bNextArchetypeForConstructor = InNextArchetype != &NextArchetypeClass.GetArchetype();
 		bool bNextArchetypeForBase = &InClass != &NextArchetypeClass;
 		if (bNextArchetypeForConstructor && bNextArchetypeForBase)
 		{
 			VArchetype& ClassArchetype = InClass.GetArchetype();
-			WalkArchetypeFields(Context, ClassArchetype, InClass, ClassArchetype.NextArchetype.Get(Context).DynamicCast<VArchetype>(), BaseIndex, /*bConstructBases*/ false, FieldCallbackProc);
-			BaseIndex += InNextArchetype->NumEntries;
-		}
-
-		if (bConstructBases)
-		{
-			WalkArchetypeFields(Context,
-				*InNextArchetype,
-				InNextArchetype->Class.Get(Context).StaticCast<VClass>(),
-				InNextArchetype->NextArchetype.Get(Context).DynamicCast<VArchetype>(),
+			WalkArchetypeFields(
+				Context,
+				ClassArchetype,
+				InClass,
+				ClassArchetype.NextArchetype.Get(Context).DynamicCast<VArchetype>(),
 				BaseIndex,
-				/*bConstructBases*/ true,
+				WalkNextArchetype,
 				FieldCallbackProc);
+		}
+		else if (WalkSuper)
+		{
+			WalkSuper(BaseIndex);
+		}
+		else
+		{
+			WalkNextArchetype(BaseIndex);
 		}
 	}
 
 	bool bIsClassArchetype = &InArchetype == &InClass.GetArchetype();
-	if (bConstructBases && bIsClassArchetype && InClass.NumInherited > 0)
+	if (bIsClassArchetype && InClass.NumInherited > 0)
 	{
 		int32 Index = InClass.Inherited[0]->GetKind() == VClass::EKind::Class;
 		for (; Index < InClass.NumInherited; ++Index)
 		{
 			VArchetype& ClassArchetype = InClass.Inherited[Index]->GetArchetype();
-			WalkArchetypeFields(Context,
+			WalkArchetypeFields(
+				Context,
 				ClassArchetype,
 				*InClass.Inherited[Index],
 				ClassArchetype.NextArchetype.Get(Context).DynamicCast<VArchetype>(),
 				BaseIndex,
-				/*bConstructBases*/ true,
+				{},
 				FieldCallbackProc);
 		}
 	}
@@ -445,7 +460,8 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForVObject(FAllocationContext Cont
 	// TODO: This in the future shouldn't even require a hash table lookup when we introduce inline caching for this.
 	VShape::FieldsMap ShapeFields;
 	ShapeFields.Reserve(InArchetype.NumEntries);
-	WalkArchetypeFields(Context, InArchetype, *this, NextArchetype, 0, /*bConstructBases*/ true,
+	int32 BaseIndex = 0;
+	WalkArchetypeFields(Context, InArchetype, *this, NextArchetype, BaseIndex, {},
 		[&ShapeFields, &Context](VArchetype::VEntry& Entry, int32) {
 			// e.g. for `c := class { var X:int = 0 }`, `X`'s data is stored in the object, not the shape.
 			if (!Entry.IsConstant())
@@ -546,7 +562,8 @@ VShape* VClass::CreateShapeForUStruct(
 
 	VShape::FieldsMap ShapeFields;
 	ShapeFields.Reserve(Archetype->NumEntries);
-	WalkArchetypeFields(Context, *Archetype.Get(), *this, Archetype->NextArchetype.Get(Context).DynamicCast<VArchetype>(), 0, /*bConstructBases*/ true,
+	int32 BaseIndex = 0;
+	WalkArchetypeFields(Context, *Archetype.Get(), *this, Archetype->NextArchetype.Get(Context).DynamicCast<VArchetype>(), BaseIndex, {},
 		[this, Context, &CreateProperty, &CreateFunction, SuperShape, &ShapeFields](VArchetype::VEntry& Entry, int32 Index) {
 			if (ShapeFields.Contains({Context, *Entry.Name}))
 			{
@@ -1082,19 +1099,58 @@ VShape* VClass::BindNativeClass(FRunningContext Context, bool bImported)
 	return Shape;
 }
 
+namespace
+{
+TGlobalHeapPtr<VNativeFunction> MarkSuperFieldsCreatedFunction;
+}
+
 void VClass::ConstructNativeDefaultObject(FRunningContext Context, bool bRequireConcreteEffectToken)
 {
 	V_DIE_IF(IsStruct());
 
 	UVerseClass* VerseClass = GetUETypeChecked<UVerseClass>();
 
+	// TODO: Suppress field initializers for overridden fields.
+	// These would be relatively harmless, but they currently interfere with the CVar Verse.ForceCompileFramework,
+	// because the extra objects get GCed and mark the containing package as incomplete.
 	UObject* CDO = VerseClass->GetDefaultObject();
 	V_DIE_UNLESS(CDO);
 
+	if (!MarkSuperFieldsCreatedFunction)
+	{
+		VNativeFunction& Function = VNativeFunction::New(Context, 1, MarkSuperFieldsCreated, VUniqueString::New(Context, "InitSuper"), VValue());
+		MarkSuperFieldsCreatedFunction.Set(Context, &Function);
+	}
+
 	VNativeConstructorWrapper& Self = VNativeConstructorWrapper::New(Context, *CDO);
-	VFunction::Args Arguments{/*CreateFieldToken = */ VValue::EffectDoneMarker(), /*SkipSupers = */ GlobalTrue(), /*SkipBlocks = */ GlobalTrue()};
+	VFunction::Args Arguments{/*CreateFieldToken = */ VValue::EffectDoneMarker(), /*SkipBlocks = */ GlobalTrue(), /*InitSuper = */ *MarkSuperFieldsCreatedFunction};
 	FOpResult Result = Constructor->InvokeWithSelf(Context, Self, MoveTemp(Arguments), nullptr, nullptr, bRequireConcreteEffectToken);
 	V_DIE_UNLESS(Result.IsReturn());
+}
+
+FOpResult VClass::MarkSuperFieldsCreated(FRunningContext Context, VValue Self, TArrayView<VValue> Arguments)
+{
+	checkSlow(Arguments.Num() == 1);
+	V_REQUIRE_CONCRETE(Arguments[0]);
+	VNativeConstructorWrapper& Wrapper = Self.StaticCast<VNativeConstructorWrapper>();
+	UObject* Object = Wrapper.WrappedObject().AsUObject();
+	if (UVerseClass* SuperVerseClass = Cast<UVerseClass>(Object->GetClass()->GetSuperClass()))
+	{
+		VEmergentType* EmergentType = Wrapper.GetEmergentType();
+		for (auto It = SuperVerseClass->Shape.Get(Context).StaticCast<VShape>().CreateFieldsIterator(); It; ++It)
+		{
+			if (It.Value().IsProperty() || It.Value().IsAccessor())
+			{
+				int32 FieldIndex = It.GetId().AsInteger();
+				if (!EmergentType->IsFieldCreated(FieldIndex))
+				{
+					EmergentType = EmergentType->MarkFieldAsCreated(Context, FieldIndex);
+				}
+			}
+		}
+		Wrapper.SetEmergentType(Context, EmergentType);
+	}
+	V_RETURN(Arguments[0]);
 }
 
 bool VClass::SubsumesImpl(FAllocationContext Context, VValue Value)

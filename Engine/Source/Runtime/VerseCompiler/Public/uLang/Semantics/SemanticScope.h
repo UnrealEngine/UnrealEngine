@@ -24,6 +24,7 @@ struct SAccessLevel;
 struct SQualifier;
 class CAstPackage;
 class CAstCompilationUnit;
+class CCaptureControlScope;
 class CControlScope;
 class CClass;
 class CClassDefinition;
@@ -179,6 +180,8 @@ public:
     UE_API SResolvedDefinitionArray ResolveDefinition(const CSymbol& Name, const SQualifier& Qualifier = SQualifier::Unknown(), const CAstPackage* ContextPackage = nullptr) const;
 
     UE_API TSRef<CControlScope> CreateNestedControlScope();
+
+    TSRef<CCaptureControlScope> CreateNestedCaptureControlScope();
 
     const TSRefArray<CControlScope>& GetNestedControlScopes() const { return _NestedControlScopes; }
 

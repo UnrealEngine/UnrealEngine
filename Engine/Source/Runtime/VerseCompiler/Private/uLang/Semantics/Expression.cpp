@@ -392,6 +392,7 @@ CExprIdentifierFunction::CExprIdentifierFunction(
     TArray<SInstantiatedTypeVariable> InstTypeVariables,
     const CTypeBase* ResultType,
     const CTypeBase* ConstructorNegativeReturnType,
+    const CCaptureScope* ConstructorCaptureScope,
     TSPtr<CExpressionBase>&& Context,
     TSPtr<CExpressionBase>&& Qualifier,
     bool bSuperQualified)
@@ -399,6 +400,7 @@ CExprIdentifierFunction::CExprIdentifierFunction(
     , _Function(Function)
     , _InstantiatedTypeVariables(Move(InstTypeVariables))
     , _ConstructorNegativeReturnType(ConstructorNegativeReturnType)
+    , _ConstructorCaptureScope(ConstructorCaptureScope)
     , _bSuperQualified(bSuperQualified)
 {
     if (ResultType)

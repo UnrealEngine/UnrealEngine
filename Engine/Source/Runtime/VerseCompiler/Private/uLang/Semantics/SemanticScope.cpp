@@ -4,6 +4,7 @@
 
 #include "uLang/Common/Algo/AnyOf.h"
 #include "uLang/Semantics/AvailableAttributeUtils.h"
+#include "uLang/Semantics/CaptureControlScope.h"
 #include "uLang/Semantics/ControlScope.h"
 #include "uLang/Semantics/MemberOrigin.h"
 #include "uLang/Semantics/ModuleAlias.h"
@@ -219,7 +220,11 @@ T* CScope::GetCaptureScope(U* This)
     {
         if (Scope->_Kind == EKind::ControlScope)
         {
-            continue;
+            if (!static_cast<const CControlScope*>(Scope)->AsCaptureScopeNullable())
+            {
+                continue;
+            }
+            return static_cast<std::conditional_t<std::is_const_v<T>, const CCaptureControlScope, CCaptureControlScope>*>(Scope);
         }
         if (Scope->_Kind == EKind::Function)
         {
@@ -539,6 +544,13 @@ TSRef<CControlScope> CScope::CreateNestedControlScope()
 {
     _NestedControlScopes.AddNew(this, _Program);
     return _NestedControlScopes.Last();
+}
+
+TSRef<CCaptureControlScope> CScope::CreateNestedCaptureControlScope()
+{
+    TSRef<CCaptureControlScope> Scope = TSRef<CCaptureControlScope>::New(this, _Program);
+    _NestedControlScopes.Add(Scope);
+    return Scope;
 }
 
 TSRef<CTypeScope> CScope::CreateNestedTypeScope()

@@ -702,7 +702,7 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 				}
 			}
 			WrappedObject.SetEmergentType(Context, Verse::VEmergentType::New(Context, WrappedObject.GetEmergentType(), &CreatedFields));
-			Verse::VFunction::Args Arguments{/*CreateFieldToken = */ Verse::VValue::EffectDoneMarker(), /*SkipSupers = */ {}, /*SkipBlocks = */ {}};
+			Verse::VFunction::Args Arguments{/*CreateFieldToken = */ Verse::VValue::EffectDoneMarker(), /*SkipBlocks = */ {}, /*InitSuper = */ {}};
 			OpResult = Class->GetConstructor().InvokeWithSelf(Context, Verse::VValue(WrappedObject), MoveTemp(Arguments));
 		});
 	});
@@ -1028,6 +1028,7 @@ void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty
 					Verse::FOpResult LoadResult = Struct->LoadField(Context, *It->Key);
 					V_DIE_UNLESS(LoadResult.IsReturn());
 
+					// TODO: Compute the property name for It->Key and incorporate it into NewPrefix.
 					TraverseValue(TraverseValue, NewPrefix, 0, LoadResult.Value);
 				}
 			}

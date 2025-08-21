@@ -1607,6 +1607,7 @@ private:
             TArray<SInstantiatedTypeVariable>{},
             SourceType,
             AstNode._ConstructorNegativeReturnType,
+            AstNode._ConstructorCaptureScope,
             Move(IrContext),
             GenNode(AstNode.Qualifier()),
             AstNode._bSuperQualified);
@@ -1659,6 +1660,7 @@ private:
             TArray<SInstantiatedTypeVariable>{},
             PrototypeCalleeType,
             AstIdentifierFunction._ConstructorNegativeReturnType,
+            AstIdentifierFunction._ConstructorCaptureScope,
             Move(IrContext),
             Move(IrQualifier),
             AstIdentifierFunction._bSuperQualified);

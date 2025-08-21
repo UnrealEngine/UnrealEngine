@@ -20,6 +20,7 @@
 #include "uLang/Semantics/AccessibilityScope.h"
 #include "uLang/Semantics/Attributable.h"
 #include "uLang/Semantics/AvailableAttributeUtils.h"
+#include "uLang/Semantics/CaptureControlScope.h"
 #include "uLang/Semantics/Effects.h"
 #include "uLang/Semantics/MemberOrigin.h"
 #include "uLang/Semantics/ModuleAlias.h"
@@ -11605,6 +11606,7 @@ private:
                 Move(InstFunction._InstantiatedTypeVariables),
                 FunctionType,
                 nullptr,
+                nullptr,
                 Move(Context),
                 Move(Qualifier),
                 bSuperQualified); // Qualifier is consumed if bSuperQualified is true!
@@ -11620,6 +11622,7 @@ private:
                     if (FunctionIdentifier->HasAttributeClass(_Program->_constructorClass, *_Program))
                     {
                         FunctionIdentifier->_ConstructorNegativeReturnType = NegativeReturnType;
+                        FunctionIdentifier->_ConstructorCaptureScope = static_cast<CCaptureControlScope*>(_Context._Scope);
                     }
                 });
 
@@ -13552,6 +13555,7 @@ private:
                     ResolvedOverload._InstantiatedTypeVariables,
                     ResolvedOverload._FunctionType,
                     OverloadedCallee._bConstructor ? ResolvedOverload._NegativeReturnType : nullptr,
+                    OverloadedCallee._bConstructor ? static_cast<CCaptureControlScope*>(_Context._Scope) : nullptr,
                     OverloadedCallee.TakeContext(),
                     OverloadedCallee.TakeQualifier(),
                     false)));
@@ -13563,6 +13567,7 @@ private:
                     ResolvedOverload._InstantiatedTypeVariables,
                     ResolvedOverload._FunctionType,
                     OverloadedCallee._bConstructor ? ResolvedOverload._NegativeReturnType : nullptr,
+                    OverloadedCallee._bConstructor ? static_cast<CCaptureControlScope*>(_Context._Scope) : nullptr,
                     TSPtr<CExpressionBase>(), // Context is used as first argument
                     OverloadedCallee.TakeQualifier(),
                     false)));
@@ -15798,6 +15803,14 @@ private:
                 }
                 else
                 {
+                    // Wrap delegating <constructor> calls in a capture scope. If they construct the superclass, the scope will
+                    // be lifted to a function that is passed to the current class's body.
+                    TOptional<TGuardValue<CScope*>> MaybeScopeGuard;
+                    if (Expr->GetNodeType() == EAstNodeType::Invoke_Invocation)
+                    {
+                        MaybeScopeGuard.Emplace(_Context._Scope, _Context._Scope->CreateNestedCaptureControlScope().Get());
+                    }
+
                     SExprArgs AnalyzeExprArgs;
                     AnalyzeExprArgs.ArchetypeInstantiationContext = ArchetypeInstantiationArgument;
                     if (TSPtr<CExpressionBase> NewExpr = AnalyzeExpressionAst(
