@@ -20,7 +20,6 @@
 #include "LevelEditorActions.h"
 #include "RayTracingDebugVisualizationMenuCommands.h"
 #include "SEditorViewport.h"
-#include "SEditorViewportDepthBar.h"
 #include "SScalabilitySettings.h"
 #include "ShowFlagMenuCommands.h"
 #include "Settings/EditorProjectSettings.h"
@@ -821,7 +820,7 @@ public:
 			const FBox Bounds = Client->GetWorldBounds();
 			if (Bounds.IsValid)
 			{
-				const SEditorViewportDepthBar::FDepthSpace DepthSpace = GetDepthSpace();
+				const SDepthBar::FDepthSpace DepthSpace = GetDepthSpace();
 				const double BoundsMin = DepthSpace.RelativeToBoundsPosition(0.0f);
 				const double BoundsMax = DepthSpace.RelativeToBoundsPosition(1.0f);
 				
@@ -865,7 +864,7 @@ private:
 		{
 			// The overrides are "aligned" offsets relative to the camera position
 			// we want to present them as world coordinates.
-			const SEditorViewportDepthBar::FDepthSpace DepthSpace = GetDepthSpace();
+			const SDepthBar::FDepthSpace DepthSpace = GetDepthSpace();
 			const double RelativePosition = DepthSpace.AlignedToRelativePosition(*Value);
 			return static_cast<float>(DepthSpace.RelativeToBoundsPosition(RelativePosition));
 		}
@@ -876,7 +875,7 @@ private:
 	{
 		if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
 		{
-			const SEditorViewportDepthBar::FDepthSpace DepthSpace = GetDepthSpace();
+			const SDepthBar::FDepthSpace DepthSpace = GetDepthSpace();
 			const double RelativePosition = DepthSpace.BoundsToRelativePosition(NewValue);
 			
 			if (Mode == EMode::Near && FMath::IsNearlyEqual(RelativePosition, 0.0))
@@ -919,11 +918,11 @@ private:
 		}
 	}
 	
-	SEditorViewportDepthBar::FDepthSpace GetDepthSpace() const
+	SDepthBar::FDepthSpace GetDepthSpace() const
 	{
 		TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin();
 		
-		return SEditorViewportDepthBar::FDepthSpace(Client->GetViewLocation(), Client->GetForwardVector(), Client->GetWorldBounds());
+		return SDepthBar::FDepthSpace(Client->GetViewLocation(), Client->GetForwardVector(), Client->GetWorldBounds());
 	}
 	
 	TOptional<FText> GetDisplayValue(float Value) const

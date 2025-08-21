@@ -7,14 +7,58 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Layout/Children.h"
 
-class FEditorViewportClient;
-
 /**
  * A bar that allows for visualization and manipulation of a viewport's depth
  */
-class SEditorViewportDepthBar : public SPanel
+class SDepthBar : public SPanel
 {
 public:
+	enum class EMode
+	{
+		Perspective,
+		Orthographic
+	};
+	
+	struct FDepthSpace
+	{
+		EDITORFRAMEWORK_API FDepthSpace(const FVector& InOrigin, const FVector& InForward, const FBox& Bounds);
+		
+		const FVector& GetPosition() const { return Origin; }
+		const FVector& GetForward() const { return Forward; } 
+		
+		/** Gets the minimum value relative to originating direction */
+		double GetAlignedMin() const { return AlignedMin; }
+		/** Gets the maximum value relative to originating direction */
+		double GetAlignedMax() const { return AlignedMax; }
+		
+		/** Get the point of the position on the line starting at the origin, facing along the forward. */
+		EDITORFRAMEWORK_API double GetAlignedPosition(const FVector& Position) const;
+		
+		/** Get the relative value of the given axis-aligned position */
+		EDITORFRAMEWORK_API double AlignedToRelativePosition(double AlignedPosition) const;
+		
+		/** Get the axis-aligned value of the given relative position */
+		EDITORFRAMEWORK_API double RelativeToAlignedPosition(double RelativePosition) const;
+		
+		/** Get the bounds position of the given relative position */
+		EDITORFRAMEWORK_API double RelativeToBoundsPosition(double RelativePosition) const;
+		
+		/** Get the relative value of the given bounds position */
+		EDITORFRAMEWORK_API double BoundsToRelativePosition(double BoundsPosition) const;
+		
+	private:
+		FVector Origin;
+		FVector Forward;	
+		
+		double AlignedMin;
+		double AlignedMax;
+		
+		bool bFlipped;
+	};
+
+	/**
+	 * A slot that is placed along the depth bar, representing a range within the depth space
+	 */
 	class FDepthIndicatorSlot : public TSlotBase<FDepthIndicatorSlot>
 	{
 	public:
@@ -45,12 +89,21 @@ public:
 	{
 		return FDepthIndicatorSlot::FSlotArguments(MakeUnique<FDepthIndicatorSlot>());
 	}
-
-	SLATE_BEGIN_ARGS(SEditorViewportDepthBar)
+	
+	DECLARE_DELEGATE_OneParam(FOnDepthChanged, const TOptional<double>&)
+	
+	SLATE_BEGIN_ARGS(SDepthBar)
 	{}
-		SLATE_ATTRIBUTE(TAttribute<FMargin>, Padding)
+		SLATE_ATTRIBUTE(EMode, Mode)
+		SLATE_ATTRIBUTE(TOptional<FDepthSpace>, DepthSpace)
 		
-		SLATE_SLOT_ARGUMENT(SEditorViewportDepthBar::FDepthIndicatorSlot, Slots)
+		SLATE_ATTRIBUTE(TOptional<double>, NearPlane)
+		SLATE_ATTRIBUTE(TOptional<double>, FarPlane)
+		
+		SLATE_EVENT(FOnDepthChanged, OnNearPlaneChanged)
+		SLATE_EVENT(FOnDepthChanged, OnFarPlaneChanged)
+		
+		SLATE_SLOT_ARGUMENT(SDepthBar::FDepthIndicatorSlot, Slots)
 	SLATE_END_ARGS()
 	
 	using FScopedWidgetDepthIndicatorSlotArguments = TPanelChildren<FDepthIndicatorSlot>::FScopedWidgetSlotArguments;
@@ -64,11 +117,11 @@ public:
 		return FScopedWidgetDepthIndicatorSlotArguments(MakeUnique<FDepthIndicatorSlot>(), this->DepthIndicatorChildren, Index);
 	}
 	
-	UNREALED_API FDepthIndicatorSlot& GetDepthIndicatorSlot(int32 Index);
-	UNREALED_API const FDepthIndicatorSlot& GetDepthIndicatorSlot(int32 Index) const;
-	UNREALED_API void ClearDepthIndicators();
+	EDITORFRAMEWORK_API FDepthIndicatorSlot& GetDepthIndicatorSlot(int32 Index);
+	EDITORFRAMEWORK_API const FDepthIndicatorSlot& GetDepthIndicatorSlot(int32 Index) const;
+	EDITORFRAMEWORK_API void ClearDepthIndicators();
 	
-	SEditorViewportDepthBar()
+	SDepthBar()
 		: DepthIndicatorChildren(this)
 		, DepthLabelChildren(this)
 		, AllChildren(this)
@@ -81,57 +134,20 @@ public:
 		AllChildren.AddChildren(DepthLabelChildren);
 	}
 	
-	UNREALED_API void Construct(const FArguments& InArgs, const TSharedPtr<FEditorViewportClient>& Client);
+	EDITORFRAMEWORK_API void Construct(const FArguments& InArgs);
 	
-	UNREALED_API virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
-	UNREALED_API virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const override;
+	EDITORFRAMEWORK_API virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
+	EDITORFRAMEWORK_API virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const override;
 	
-	UNREALED_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	UNREALED_API virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	UNREALED_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	UNREALED_API virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
-	
-	struct FDepthSpace
-	{
-		FDepthSpace(const FVector& InOrigin, const FVector& InForward, const FBox& Bounds);
-		
-		const FVector& GetPosition() const { return Origin; }
-		const FVector& GetForward() const { return Forward; } 
-		
-		/** Gets the minimum value relative to originating direction */
-		double GetAlignedMin() const { return AlignedMin; }
-		/** Gets the maximum value relative to originating direction */
-		double GetAlignedMax() const { return AlignedMax; }
-		
-		/** Get the point of the position on the line starting at the origin, facing along the forward. */
-		double GetAlignedPosition(const FVector& Position) const;
-		
-		/** Get the relative value of the given axis-aligned position */
-		double AlignedToRelativePosition(double AlignedPosition) const;
-		
-		/** Get the axis-aligned value of the given relative position */
-		double RelativeToAlignedPosition(double RelativePosition) const;
-		
-		/** Get the bounds position of the given relative position */
-		double RelativeToBoundsPosition(double RelativePosition) const;
-		
-		/** Get the relative value of the given bounds position */
-		double BoundsToRelativePosition(double BoundsPosition) const;
-		
-	private:
-		FVector Origin;
-		FVector Forward;	
-		
-		double AlignedMin;
-		double AlignedMax;
-		
-		bool bFlipped;
-	};
+	EDITORFRAMEWORK_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	EDITORFRAMEWORK_API virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	EDITORFRAMEWORK_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	EDITORFRAMEWORK_API virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 	
 protected:
-	UNREALED_API virtual FChildren* GetChildren() override;
-	UNREALED_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	UNREALED_API virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
+	EDITORFRAMEWORK_API virtual FChildren* GetChildren() override;
+	EDITORFRAMEWORK_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	EDITORFRAMEWORK_API virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
 	
 private:
 	
@@ -208,8 +224,6 @@ private:
 	FText GetFarPlaneText() const;
 	FText GetNearPlaneText() const;
 	
-	TWeakPtr<FEditorViewportClient> WeakClient;
-	
 	TPanelChildren<FDepthIndicatorSlot> DepthIndicatorChildren;
 	TPanelChildren<FDepthLabelSlot> DepthLabelChildren;
 	FCombinedChildren AllChildren;
@@ -226,6 +240,13 @@ private:
 	float DragOffset = 0.0f;
 	
 	TAttribute<FMargin> Padding;
+	TAttribute<EMode> Mode;
+	TAttribute<TOptional<FDepthSpace>> DepthSpace;
+	TAttribute<TOptional<double>> NearPlane;
+	TAttribute<TOptional<double>> FarPlane;
+	FOnDepthChanged OnNearPlaneChanged;
+	FOnDepthChanged OnFarPlaneChanged;
+	
 	float SliderMargin;
 	float SliderHeadMargin;
 	float SliderHeadHeight;
@@ -236,3 +257,4 @@ private:
 	const FSlateBrush* HoveredSliceTopBrush = nullptr;
 	const FSlateBrush* HoveredSliceBottomBrush = nullptr;
 };
+

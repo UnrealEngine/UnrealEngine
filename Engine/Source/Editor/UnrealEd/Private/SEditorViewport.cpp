@@ -36,7 +36,7 @@
 	#include "RenderGraph.h"
 #endif
 #include "LevelEditorViewport.h"
-#include "SEditorViewportDepthBar.h"
+#include "Viewports/SDepthBar.h"
 #include "SEditorViewportGridPanel.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "Widgets/Input/SButton.h"
@@ -304,7 +304,13 @@ void SEditorViewport::Construct( const FArguments& InArgs )
 			+ SVerticalBox::Slot()
 			.FillHeight(1.0f)
 			[
-				SAssignNew(DepthBar, SEditorViewportDepthBar, GetViewportClient())
+				SAssignNew(DepthBar, SDepthBar)
+				.Mode(this, &SEditorViewport::GetDepthBarMode)
+				.DepthSpace(this, &SEditorViewport::GetDepthBarSpace)
+				.NearPlane(this, &SEditorViewport::GetDepthBarNearPlane)
+				.FarPlane(this, &SEditorViewport::GetDepthBarFarPlane)
+				.OnNearPlaneChanged(this, &SEditorViewport::OnDepthBarNearPlaneChanged)
+				.OnFarPlaneChanged(this, &SEditorViewport::OnDepthBarFarPlaneChanged)
 			]
 			+ SVerticalBox::Slot()
 			.Padding(0.0f, 6.0f, 0.0f, 0.0f)
@@ -754,6 +760,60 @@ EVisibility SEditorViewport::OnGetDepthBarVisibility() const
 	}
 	
 	return EVisibility::Collapsed;
+}
+
+SDepthBar::EMode SEditorViewport::GetDepthBarMode() const
+{
+	return Client->IsOrtho() ? SDepthBar::EMode::Orthographic : SDepthBar::EMode::Perspective;
+}
+
+TOptional<SDepthBar::FDepthSpace> SEditorViewport::GetDepthBarSpace() const
+{
+	FBox WorldBounds = Client->GetWorldBounds();
+	if (!WorldBounds.IsValid)
+	{
+		return TOptional<SDepthBar::FDepthSpace>();
+	}
+	
+	return SDepthBar::FDepthSpace(Client->GetViewLocation(), Client->GetForwardVector(), WorldBounds);
+}
+
+TOptional<double> SEditorViewport::GetDepthBarNearPlane() const
+{
+	if (Client->IsOrtho())
+	{
+		return Client->GetOrthographicNearPlaneOverride();
+	}
+	return TOptional<double>();
+}
+
+TOptional<double> SEditorViewport::GetDepthBarFarPlane() const
+{
+	if (Client->IsOrtho())
+    {
+    	return Client->GetOrthographicFarPlaneOverride();
+    }
+    return TOptional<double>();
+}
+
+void SEditorViewport::OnDepthBarNearPlaneChanged(const TOptional<double>& InNearPlane)
+{
+	if (Client->IsOrtho())
+	{
+		Client->SetOrthographicNearPlaneOverride(InNearPlane);
+	}
+	
+	Client->Invalidate();
+}
+
+void SEditorViewport::OnDepthBarFarPlaneChanged(const TOptional<double>& InFarPlane)
+{
+	if (Client->IsOrtho())
+	{
+		Client->SetOrthographicFarPlaneOverride(InFarPlane);
+	}
+	
+	Client->Invalidate();
 }
 
 FReply SEditorViewport::DismissDepthBar()

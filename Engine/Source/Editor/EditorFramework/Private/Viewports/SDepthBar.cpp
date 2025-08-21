@@ -1,19 +1,14 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-
-#include "SEditorViewportDepthBar.h"
-#include "EditorViewportClient.h"
-#include "Misc/CoreMiscDefines.h"
-#include "EngineUtils.h"
-#include "Elements/Interfaces/TypedElementWorldInterface.h"
+#include "Viewports/SDepthBar.h"
 #include "Math/UnitConversion.h"
-#include "WorldPartition/WorldPartition.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Layout/ArrangedChildren.h"
 
-#define LOCTEXT_NAMESPACE "EditorViewportDepthBar"
+#define LOCTEXT_NAMESPACE "DepthBar"
 
-namespace UE::Editor::ViewportDepthBar::Private
+namespace UE::EditorWidgets::Private
 {
 	constexpr float IndicatorExtraHover = 2.0f;
 	constexpr float MinIndicatorDifference = 2.0f;
@@ -40,10 +35,16 @@ namespace UE::Editor::ViewportDepthBar::Private
 	}
 }
 
-void SEditorViewportDepthBar::Construct(const FArguments& InArgs, const TSharedPtr<FEditorViewportClient>& Client)
+void SDepthBar::Construct(const FArguments& InArgs)
 {
-	WeakClient = Client;
+	Mode = InArgs._Mode;
 	
+	DepthSpace = InArgs._DepthSpace;
+	NearPlane = InArgs._NearPlane;
+	FarPlane = InArgs._FarPlane;
+	OnNearPlaneChanged = InArgs._OnNearPlaneChanged;
+	OnFarPlaneChanged = InArgs._OnFarPlaneChanged;
+
 	BackgroundBrush = FAppStyle::Get().GetBrush("EditorViewport.DepthBar.Background");
 	SliceBrush = FAppStyle::Get().GetBrush("EditorViewport.DepthBar.Slice");
 	HoveredSliceBrush = FAppStyle::Get().GetBrush("EditorViewport.DepthBar.SliceHovered");
@@ -59,10 +60,10 @@ void SEditorViewportDepthBar::Construct(const FArguments& InArgs, const TSharedP
 		SNew(SBorder)
 		.BorderImage(BackgroundBrush)
 		.Padding(6.0f, 2.0f)
-		.Visibility(this, &SEditorViewportDepthBar::GetFarPlaneLabelVisibility)
+		.Visibility(this, &SDepthBar::GetFarPlaneLabelVisibility)
 		[
 			SNew(STextBlock)
-			.Text(this, &SEditorViewportDepthBar::GetFarPlaneText)
+			.Text(this, &SDepthBar::GetFarPlaneText)
 		]
 	];
 	
@@ -73,17 +74,17 @@ void SEditorViewportDepthBar::Construct(const FArguments& InArgs, const TSharedP
 		SNew(SBorder)
 		.BorderImage(BackgroundBrush)
 		.Padding(6.0f, 2.0f)
-		.Visibility(this, &SEditorViewportDepthBar::GetNearPlaneLabelVisibility)
+		.Visibility(this, &SDepthBar::GetNearPlaneLabelVisibility)
 		[
 			SNew(STextBlock)
-			.Text(this, &SEditorViewportDepthBar::GetNearPlaneText)
+			.Text(this, &SDepthBar::GetNearPlaneText)
 		]
 	];
 }
 
-FCursorReply SEditorViewportDepthBar::OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
+FCursorReply SDepthBar::OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
 {
-	using namespace UE::Editor::ViewportDepthBar::Private;
+	using namespace UE::EditorWidgets::Private;
 	
 	switch (DragTarget)
 	{
@@ -106,24 +107,24 @@ FCursorReply SEditorViewportDepthBar::OnCursorQuery(const FGeometry& MyGeometry,
 	}
 }
 
-SEditorViewportDepthBar::FDepthIndicatorSlot& SEditorViewportDepthBar::GetDepthIndicatorSlot(int32 Index)
+SDepthBar::FDepthIndicatorSlot& SDepthBar::GetDepthIndicatorSlot(int32 Index)
 {
 	return DepthIndicatorChildren[Index];
 }
 
-const SEditorViewportDepthBar::FDepthIndicatorSlot& SEditorViewportDepthBar::GetDepthIndicatorSlot(int32 Index) const
+const SDepthBar::FDepthIndicatorSlot& SDepthBar::GetDepthIndicatorSlot(int32 Index) const
 {
 	return DepthIndicatorChildren[Index];
 }
 
-void SEditorViewportDepthBar::ClearDepthIndicators()
+void SDepthBar::ClearDepthIndicators()
 {
 	DepthIndicatorChildren.Empty();
 }
 
-FReply SEditorViewportDepthBar::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply SDepthBar::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	using namespace UE::Editor::ViewportDepthBar::Private;
+	using namespace UE::EditorWidgets::Private;
 
 	if (HoverTarget != EDragTarget::None)
 	{
@@ -144,33 +145,31 @@ FReply SEditorViewportDepthBar::OnMouseButtonDown(const FGeometry& MyGeometry, c
 	return FReply::Unhandled();
 }
 
-FReply SEditorViewportDepthBar::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply SDepthBar::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	using namespace UE::Editor::ViewportDepthBar::Private;
+	using namespace UE::EditorWidgets::Private;
 
 	if (DragTarget != EDragTarget::None)
 	{
-		TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin();
-		const FBarPositions* Positions = GetBarPositions(MyGeometry).GetPtrOrNull();
-		if (Client && Positions)
+		if (const FBarPositions* Positions = GetBarPositions(MyGeometry).GetPtrOrNull())
 		{
 			const FVector2f MousePosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 			
-			if (Client->IsOrtho())
+			if (Mode.Get() == EMode::Orthographic)
 			{
 				if (DragTarget == EDragTarget::Far)
 				{
 					const float ClampedBarPosition = FMath::Clamp(MousePosition.Y, Positions->BarMin, Positions->BarNearPlane - MinIndicatorDifference);
+					
 					if (ClampedBarPosition == Positions->BarMin)
 					{
-						Client->SetOrthographicFarPlaneOverride(TOptional<double>());
+						OnFarPlaneChanged.ExecuteIfBound(TOptional<double>());
 					}
 					else
 					{
-						Client->SetOrthographicFarPlaneOverride(Positions->BarToAlignedPosition(ClampedBarPosition));
+						OnFarPlaneChanged.ExecuteIfBound(Positions->BarToAlignedPosition(ClampedBarPosition));
 					}
 					
-					Client->Invalidate();
 					return FReply::Handled();
 				}
 				if (DragTarget == EDragTarget::Near)
@@ -178,14 +177,13 @@ FReply SEditorViewportDepthBar::OnMouseMove(const FGeometry& MyGeometry, const F
 					const float ClampedBarPosition = FMath::Clamp(MousePosition.Y, Positions->BarFarPlane + MinIndicatorDifference, Positions->BarMax);
 					if (ClampedBarPosition == Positions->BarMax)
 					{
-						Client->SetOrthographicNearPlaneOverride(TOptional<double>());
+						OnNearPlaneChanged.ExecuteIfBound(TOptional<double>());
 					}
 					else
 					{
-						Client->SetOrthographicNearPlaneOverride(Positions->BarToAlignedPosition(ClampedBarPosition));
+						OnNearPlaneChanged.ExecuteIfBound(Positions->BarToAlignedPosition(ClampedBarPosition));
 					}
 					
-					Client->Invalidate();
 					return FReply::Handled();
 				}
 				if (DragTarget == EDragTarget::Slice)
@@ -193,10 +191,9 @@ FReply SEditorViewportDepthBar::OnMouseMove(const FGeometry& MyGeometry, const F
 					const float RawPosition = MousePosition.Y - DragOffset;
 					const float ClampedBarPosition = FMath::Clamp(RawPosition, Positions->BarMin, Positions->BarMax - (Positions->BarNearPlane - Positions->BarFarPlane));
 					
-					Client->SetOrthographicFarPlaneOverride(Positions->BarToAlignedPosition(ClampedBarPosition));
-					Client->SetOrthographicNearPlaneOverride(Positions->BarToAlignedPosition(ClampedBarPosition + (Positions->BarNearPlane - Positions->BarFarPlane)));
+					OnFarPlaneChanged.ExecuteIfBound(Positions->BarToAlignedPosition(ClampedBarPosition));
+					OnNearPlaneChanged.ExecuteIfBound(Positions->BarToAlignedPosition(ClampedBarPosition + (Positions->BarNearPlane - Positions->BarFarPlane)));
 					
-					Client->Invalidate();
 					return FReply::Handled();
 				}
 			}
@@ -228,7 +225,7 @@ FReply SEditorViewportDepthBar::OnMouseMove(const FGeometry& MyGeometry, const F
 	return FReply::Unhandled();
 }
 
-FReply SEditorViewportDepthBar::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply SDepthBar::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	if (DragTarget != EDragTarget::None)
 	{
@@ -239,7 +236,7 @@ FReply SEditorViewportDepthBar::OnMouseButtonUp(const FGeometry& MyGeometry, con
 	return FReply::Unhandled();
 }
 
-void SEditorViewportDepthBar::OnMouseLeave(const FPointerEvent& MouseEvent)
+void SDepthBar::OnMouseLeave(const FPointerEvent& MouseEvent)
 {
 	SPanel::OnMouseLeave(MouseEvent);
 	
@@ -249,7 +246,7 @@ void SEditorViewportDepthBar::OnMouseLeave(const FPointerEvent& MouseEvent)
 	}
 }
 
-void SEditorViewportDepthBar::OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const
+void SDepthBar::OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const
 {
 	if (FBarPositions* BarPositions = GetBarPositions(AllottedGeometry).GetPtrOrNull())
 	{
@@ -326,14 +323,14 @@ void SEditorViewportDepthBar::OnArrangeChildren(const FGeometry& AllottedGeometr
 	}	
 }
 
-FChildren* SEditorViewportDepthBar::GetChildren()
+FChildren* SDepthBar::GetChildren()
 {
 	return &AllChildren;
 }
 
-int32 SEditorViewportDepthBar::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+int32 SDepthBar::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
-	using namespace UE::Editor::ViewportDepthBar::Private;
+	using namespace UE::EditorWidgets::Private;
 
 	FSlateDrawElement::MakeBox(OutDrawElements,
 		LayerId++,
@@ -396,40 +393,35 @@ int32 SEditorViewportDepthBar::OnPaint(const FPaintArgs& Args, const FGeometry& 
 	return LayerId;
 }
 
-FVector2D SEditorViewportDepthBar::ComputeDesiredSize(float LayoutScaleMultiplier) const
+FVector2D SDepthBar::ComputeDesiredSize(float LayoutScaleMultiplier) const
 {
 	return FVector2D(20.0, 800.0);
 }
 
-TOptional<SEditorViewportDepthBar::FBarPositions> SEditorViewportDepthBar::GetBarPositions(const FGeometry& InGeometry) const
+TOptional<SDepthBar::FBarPositions> SDepthBar::GetBarPositions(const FGeometry& InGeometry) const
 {
-	TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin();
-	if (!Client)
+	TOptional<FDepthSpace> Space = DepthSpace.Get();
+	if (!Space.IsSet())
 	{
 		return TOptional<FBarPositions>();
 	}
-	
-	const FBox WorldBounds = Client->GetWorldBounds();
-	if (!WorldBounds.IsValid)
-	{
-		return TOptional<FBarPositions>();
-	}
-	
-	const FDepthSpace DepthSpace(Client->GetViewTransform().GetLocation(), Client->GetForwardVector(), WorldBounds);
 	
 	const FMargin Inset = Padding.Get();
 	
-	if (Client->IsOrtho())
+	if (Mode.Get() == EMode::Orthographic)
 	{
 		FBarPositions Positions
 		{
-			.DepthSpace = DepthSpace,
+			.DepthSpace = Space.GetValue(),
 			.BarMin = Inset.Top,
 			.BarMax = InGeometry.GetLocalSize().Y - Inset.Bottom
 		};
+	
+		TOptional<double> Near = NearPlane.Get();
+		TOptional<double> Far = FarPlane.Get();
 		
-		Positions.BarFarPlane = Positions.RelativeToBarPosition(Client->GetOrthographicFarPlaneOverride().IsSet() ? DepthSpace.AlignedToRelativePosition(Client->GetOrthographicFarPlaneOverride().GetValue()) : 1.0);
-		Positions.BarNearPlane = Positions.RelativeToBarPosition(Client->GetOrthographicNearPlaneOverride().IsSet() ? DepthSpace.AlignedToRelativePosition(Client->GetOrthographicNearPlaneOverride().GetValue()) : 0.0f);
+		Positions.BarFarPlane = Positions.RelativeToBarPosition(Far.IsSet() ? Space->AlignedToRelativePosition(Far.GetValue()) : 1.0);
+		Positions.BarNearPlane = Positions.RelativeToBarPosition(Near.IsSet() ? Space->AlignedToRelativePosition(Near.GetValue()) : 0.0f);
 		
 		return Positions;
 	}
@@ -437,13 +429,13 @@ TOptional<SEditorViewportDepthBar::FBarPositions> SEditorViewportDepthBar::GetBa
 	return TOptional<FBarPositions>();
 }
 
-SEditorViewportDepthBar::FDepthSpace::FDepthSpace(const FVector& InOrigin, const FVector& InForward, const FBox& Bounds)
+SDepthBar::FDepthSpace::FDepthSpace(const FVector& InOrigin, const FVector& InForward, const FBox& Bounds)
 {
 	Origin = InOrigin;
 	Forward = InForward;
 	
-	const float BoundsMax = GetAlignedPosition(Bounds.Max);
-	const float BoundsMin = GetAlignedPosition(Bounds.Min);
+	const double BoundsMax = GetAlignedPosition(Bounds.Max);
+	const double BoundsMin = GetAlignedPosition(Bounds.Min);
 	
 	if (BoundsMax > BoundsMin)
 	{
@@ -459,25 +451,25 @@ SEditorViewportDepthBar::FDepthSpace::FDepthSpace(const FVector& InOrigin, const
 	}
 }
 
-double SEditorViewportDepthBar::FDepthSpace::GetAlignedPosition(const FVector& Position) const
+double SDepthBar::FDepthSpace::GetAlignedPosition(const FVector& Position) const
 {
 	const FVector OriginToPosition = Position - Origin;
 	const FVector ProjectedPosition = OriginToPosition.ProjectOnToNormal(Forward);
 	return ProjectedPosition.Dot(Forward); 
 }
 
-double SEditorViewportDepthBar::FDepthSpace::AlignedToRelativePosition(double AlignedPosition) const
+double SDepthBar::FDepthSpace::AlignedToRelativePosition(double AlignedPosition) const
 {
 	const double Size = AlignedMax - AlignedMin;
 	return Size != 0.0 ? ((AlignedPosition - AlignedMin) / Size) : 0.0;
 }
 
-double SEditorViewportDepthBar::FDepthSpace::RelativeToAlignedPosition(double RelativePosition) const
+double SDepthBar::FDepthSpace::RelativeToAlignedPosition(double RelativePosition) const
 {
 	return FMath::Lerp(AlignedMin, AlignedMax, RelativePosition);
 }
 
-double SEditorViewportDepthBar::FDepthSpace::RelativeToBoundsPosition(double RelativePosition) const
+double SDepthBar::FDepthSpace::RelativeToBoundsPosition(double RelativePosition) const
 {
 	const double Adjust = Origin.ProjectOnToNormal(Forward).Dot(Forward);
 	if (bFlipped)
@@ -487,7 +479,7 @@ double SEditorViewportDepthBar::FDepthSpace::RelativeToBoundsPosition(double Rel
 	return FMath::Lerp(AlignedMin, AlignedMax, RelativePosition) + Adjust;
 }
 
-double SEditorViewportDepthBar::FDepthSpace::BoundsToRelativePosition(double BoundsPosition) const
+double SDepthBar::FDepthSpace::BoundsToRelativePosition(double BoundsPosition) const
 {
 	const double Adjusted = BoundsPosition - Origin.ProjectOnToNormal(Forward).Dot(Forward);
 	if (bFlipped)
@@ -498,50 +490,47 @@ double SEditorViewportDepthBar::FDepthSpace::BoundsToRelativePosition(double Bou
 	return AlignedToRelativePosition(Adjusted);
 }
 
-float SEditorViewportDepthBar::FBarPositions::WorldToBarPosition(const FVector& WorldPosition) const
+float SDepthBar::FBarPositions::WorldToBarPosition(const FVector& WorldPosition) const
 {
 	const double AxisPosition = DepthSpace.GetAlignedPosition(WorldPosition);
 	const double RelativePosition = DepthSpace.AlignedToRelativePosition(AxisPosition);
 	return RelativeToBarPosition(RelativePosition);
 }
 
-float SEditorViewportDepthBar::FBarPositions::RelativeToBarPosition(double RelativePosition) const
+float SDepthBar::FBarPositions::RelativeToBarPosition(double RelativePosition) const
 {
-	return FMath::Clamp(1.0f - RelativePosition, 0.0f, 1.0f) * (BarMax - BarMin) + BarMin;
+	return FMath::Clamp(1.0f - static_cast<float>(RelativePosition), 0.0f, 1.0f) * (BarMax - BarMin) + BarMin;
 }
 
-double SEditorViewportDepthBar::FBarPositions::BarToAlignedPosition(float BarPosition) const
+double SDepthBar::FBarPositions::BarToAlignedPosition(float BarPosition) const
 {
 	const float BarSize = BarMax - BarMin;
 	const float RelativePosition = BarSize > 0.0f ? (1.0f - (BarPosition - BarMin) / BarSize) : 0.0f;
 	return DepthSpace.RelativeToAlignedPosition(RelativePosition);
 }
 
-EVisibility SEditorViewportDepthBar::GetFarPlaneLabelVisibility() const
+EVisibility SDepthBar::GetFarPlaneLabelVisibility() const
 {
 	return HoverTarget == EDragTarget::Far || HoverTarget == EDragTarget::Slice ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
-EVisibility SEditorViewportDepthBar::GetNearPlaneLabelVisibility() const
+EVisibility SDepthBar::GetNearPlaneLabelVisibility() const
 {
 	return HoverTarget == EDragTarget::Near || HoverTarget == EDragTarget::Slice ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
-FText SEditorViewportDepthBar::GetFarPlaneText() const
+FText SDepthBar::GetFarPlaneText() const
 {
-	if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+	if (Mode.Get() == EMode::Orthographic)
 	{
-		if (Client->IsOrtho())
+		if (const FDepthSpace* Space = DepthSpace.Get().GetPtrOrNull())
 		{
-			if (const double* FarPlane = Client->GetOrthographicFarPlaneOverride().GetPtrOrNull())
+			if (const double* Far = FarPlane.Get().GetPtrOrNull())
 			{
-				FBox Bounds = Client->GetWorldBounds();
-				FDepthSpace Space(Client->GetViewLocation(), Client->GetForwardVector(), Bounds);
-
-				const float RelativePosition = Space.AlignedToRelativePosition(*FarPlane);
-				const float WorldPosition = Space.RelativeToBoundsPosition(RelativePosition);	
+				const double RelativePosition = Space->AlignedToRelativePosition(*Far);
+				const double WorldPosition = Space->RelativeToBoundsPosition(RelativePosition);
 			
-				return FText::Format(LOCTEXT("OrthoFarPlaneFormat", "Far Plane: {0}"), UE::Editor::ViewportDepthBar::Private::GetDistanceDisplayText(WorldPosition));
+				return FText::Format(LOCTEXT("OrthoFarPlaneFormat", "Far Plane: {0}"), UE::EditorWidgets::Private::GetDistanceDisplayText(WorldPosition));
 			}
 			return LOCTEXT("OrthoFarPlaneDefault", "Infinite Far Plane");
 		}
@@ -549,21 +538,18 @@ FText SEditorViewportDepthBar::GetFarPlaneText() const
 	return FText::GetEmpty();
 }
 
-FText SEditorViewportDepthBar::GetNearPlaneText() const
+FText SDepthBar::GetNearPlaneText() const
 {
-	if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+	if (Mode.Get() == EMode::Orthographic)
 	{
-		if (Client->IsOrtho())
+		if (const FDepthSpace* Space = DepthSpace.Get().GetPtrOrNull())
 		{
-			if (const double* NearPlane = Client->GetOrthographicNearPlaneOverride().GetPtrOrNull())
+			if (const double* Near = NearPlane.Get().GetPtrOrNull())
 			{
-				FBox Bounds = Client->GetWorldBounds();
-				FDepthSpace Space(Client->GetViewLocation(), Client->GetForwardVector(), Bounds);
+				const double RelativePosition = Space->AlignedToRelativePosition(*Near);
+				const double WorldPosition = Space->RelativeToBoundsPosition(RelativePosition);
 
-				const float RelativePosition = Space.AlignedToRelativePosition(*NearPlane);
-				const float WorldPosition = Space.RelativeToBoundsPosition(RelativePosition);			
-
-				return FText::Format(LOCTEXT("OrthoNearPlaneFormat", "Near Plane: {0}"), UE::Editor::ViewportDepthBar::Private::GetDistanceDisplayText(WorldPosition));
+				return FText::Format(LOCTEXT("OrthoNearPlaneFormat", "Near Plane: {0}"), UE::EditorWidgets::Private::GetDistanceDisplayText(WorldPosition));
 			}
 			return LOCTEXT("OrthoNearPlaneDefault", "Infinite Near Plane");
 		}

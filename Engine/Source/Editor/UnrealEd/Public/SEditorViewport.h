@@ -10,6 +10,7 @@
 #include "Widgets/SViewport.h"
 #include "UnrealWidgetFwd.h"
 #include "EditorViewportClient.h"
+#include "Viewports/SDepthBar.h"
 
 class FActiveTimerHandle;
 class FSceneViewport;
@@ -20,7 +21,7 @@ class UModeManagerInteractiveToolsContext;
 class UViewportInteractionsBehaviorSource;
 struct FSlateBrush;
 struct FToolMenuContext;
-class SEditorViewportDepthBar;
+class SDepthBar;
 
 class SEditorViewport
 	: public SCompoundWidget
@@ -355,7 +356,7 @@ protected:
 	TSharedPtr<FEditorViewportClient> Client;
 	
 	/** The depth bar used by this viewport */
-	TSharedPtr<SEditorViewportDepthBar> DepthBar;
+	TSharedPtr<SDepthBar> DepthBar;
 	
 	/** Commandlist used in the viewport (Maps commands to viewport specific actions) */
 	TSharedPtr<FUICommandList> CommandList;
@@ -382,6 +383,24 @@ private:
 	
 	/** @return The visibility of the viewport depth bar. */
 	EVisibility OnGetDepthBarVisibility() const;
+	
+	/** @return The current mode of the depth bar. */
+	SDepthBar::EMode GetDepthBarMode() const;
+	
+	/** @return The current depth space of the depth bar. */
+	TOptional<SDepthBar::FDepthSpace> GetDepthBarSpace() const;
+	
+	/** @return The current near plane for the depth bar. */
+	TOptional<double> GetDepthBarNearPlane() const;
+	
+	/** @return The current near plane for the depth bar. */
+	TOptional<double> GetDepthBarFarPlane() const;
+	
+	/** Called to change the depth bar near plane. */
+	void OnDepthBarNearPlaneChanged(const TOptional<double>& InNearPlane);
+	
+	/** Called to change the depth bar far plane. */
+	void OnDepthBarFarPlaneChanged(const TOptional<double>& InFarPlane);
 	
 	/** Reset the depth bar back to the default state. */
 	FReply DismissDepthBar();
