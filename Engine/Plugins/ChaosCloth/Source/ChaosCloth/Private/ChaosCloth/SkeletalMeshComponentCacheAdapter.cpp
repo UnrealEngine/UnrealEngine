@@ -86,7 +86,7 @@ namespace Chaos
 
 				for (FClothingSimulationInstance& ClothingSimulationInstance : MeshComp->GetClothingSimulationInstances())
 				{
-					if (ClothingSimulationInstance.GetClothingSimulationFactory())
+					if (ClothingSimulationInstance.GetClothingSimulation() && ClothingSimulationInstance.GetClothingSimulationFactory())
 					{
 						// TODO: Manage multiple solvers and solver types as to process all instances
 						if (ClothingSimulationInstance.GetClothingSimulationFactory()->GetClass() == UChaosClothingSimulationFactory::StaticClass())
