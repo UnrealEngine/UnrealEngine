@@ -5229,7 +5229,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				const FName InputName = GraphInput.Name;
 				UMetasoundEditorGraph& MetaSoundGraph = ParentPtr->GetMetaSoundGraphChecked();
 				UMetasoundEditorGraphInput* EditorGraphInput = MetaSoundGraph.FindInput(InputName);
-				if (EditorGraphInput)
+				
+				// Literal does not need to be updated if the data type doesn't match,
+				// as it should be getting overwritten by the new literal type after this delegate call
+				if (EditorGraphInput && GraphInput.TypeName == EditorGraphInput->GetDataType())
 				{
 					UMetasoundEditorGraphMemberDefaultLiteral* Literal = EditorGraphInput->GetLiteral();
 					if (Literal)

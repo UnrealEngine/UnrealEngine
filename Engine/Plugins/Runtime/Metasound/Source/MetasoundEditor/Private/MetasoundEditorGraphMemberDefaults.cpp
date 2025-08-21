@@ -288,7 +288,7 @@ namespace Metasound::Editor
 								{
 									bModified = true;
 
-									LiteralType NewValue;
+									LiteralType NewValue {};
 									if (!TestLiteral.TryGet(NewValue))
 									{
 										UE_LOG(LogMetasoundEditor, Verbose, TEXT("Synchronizing Page Default: Setting member '%s' (type '%s') to literal value '%s'. Type has changed or literal could not be set and will be set to type's default constructed value."),
