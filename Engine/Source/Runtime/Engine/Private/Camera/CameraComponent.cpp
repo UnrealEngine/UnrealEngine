@@ -439,7 +439,7 @@ void UCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& DesiredV
 	{
 		// TODO maybe we should do the lookat logic here instead?  Maybe with some blend amount if that can be determined.
 		// Or defer the Camera tick group until the latest it can be.
-		if (Cam->LookatTrackingSettings.bFixupLastLookatTrackingRotation && Cam->LookatTrackingSettings.LastLookatTrackingRotationFrame == GFrameNumber)
+		if (Cam->LookatTrackingSettings.LastLookatTrackingRotationFrame == GFrameNumber)
 		{
 			SetWorldRotation(Cam->LookatTrackingSettings.LastLookatTrackingRotation);
 		}
