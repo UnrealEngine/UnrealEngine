@@ -477,8 +477,8 @@ void FReplicationSystemTestNode::RecvUpdate(uint32 ConnectionId, FNetSerializati
 
 	Connection.DataStreamManager->ReadData(Context);
 
-	check(!Context.HasErrorOrOverflow());
-	check(Context.GetBitStreamReader()->GetBitsLeft() == 0U);
+	ensure(!Context.HasErrorOrOverflow());
+	ensure(Context.GetBitStreamReader()->GetBitsLeft() == 0U);
 }
 
 uint32 FReplicationSystemTestNode::GetReplicationSystemId() const

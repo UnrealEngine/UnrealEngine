@@ -823,7 +823,7 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 	if (!CacheObjectPtr->RelativePath.IsValid())
 	{
 		// If we don't have a path, assume this is a dynamic handle
-		check(RefHandle.IsDynamic());
+		ensure(RefHandle.IsDynamic());
 		
 		return nullptr;
 	}
@@ -1092,19 +1092,19 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 		if (FCachedNetObjectReference* ExistingCachedObjectPtr = ReferenceHandleToCachedReference.Find(*ExistingHandle))
 		{
 			FCachedNetObjectReference& ExistingCachedObject = *ExistingCachedObjectPtr;
-		if (ExistingCachedObject.Object.IsStale())
-		{
-			UE_LOG_REFERENCECACHE(Verbose, TEXT("Invalidating object for Stale Ref %s with %s as the object has been reused"), *ExistingCachedObject.NetRefHandle.ToString(), *CompleteRefHandle.ToString());
-		}
-		else if (ExistingCachedObject.Object.HasSameIndexAndSerialNumber(CacheObjectPtr->Object))
-		{
-			bShouldAssign = CompleteRefHandle.GetId() > (*ExistingHandle).GetId();
-			if (bShouldAssign)
+			if (ExistingCachedObject.Object.IsStale())
 			{
-				UE_LOG_REFERENCECACHE(Verbose, TEXT("Invalidating object for conflicting Ref %s with %s"), *ExistingCachedObject.NetRefHandle.ToString(), *CompleteRefHandle.ToString());
-			}	
+				UE_LOG_REFERENCECACHE(Verbose, TEXT("Invalidating object for Stale Ref %s with %s as the object has been reused"), *ExistingCachedObject.NetRefHandle.ToString(), *CompleteRefHandle.ToString());
+			}
+			else if (ExistingCachedObject.Object.HasSameIndexAndSerialNumber(CacheObjectPtr->Object))
+			{
+				bShouldAssign = CompleteRefHandle.GetId() > (*ExistingHandle).GetId();
+				if (bShouldAssign)
+				{
+					UE_LOG_REFERENCECACHE(Verbose, TEXT("Invalidating object for conflicting Ref %s with %s"), *ExistingCachedObject.NetRefHandle.ToString(), *CompleteRefHandle.ToString());
+				}
+			}
 		}
-	}
 		else
 		{
 			UE_LOG_REFERENCECACHE(Warning, TEXT("ObjectReferenceCache::ResolveObjectReferenceHandleInternal removed %s from ObjectToNetReferenceHandle due to mismatch with cache. Object %s (0x%p) "), *ExistingHandle->ToString(), *GetNameSafe(Object), Object);
@@ -1351,8 +1351,7 @@ void FObjectReferenceCache::ReadFullReferenceInternal(FNetSerializationContext& 
 	if (RecursionCount > INTERNAL_READ_REF_RECURSION_LIMIT) 
 	{
 		UE_LOG_REFERENCECACHE(Warning, TEXT("ReadFullReferenceInternal: Hit recursion limit."));
-		check(false);
-		Reader->DoOverflow();
+		Context.SetError(GNetError_InternalError);
 		OutObjectRef = FNetObjectReference();
 
 		return;
@@ -1371,7 +1370,8 @@ void FObjectReferenceCache::ReadFullReferenceInternal(FNetSerializationContext& 
 	const bool bIsExported = Reader->ReadBool();
 	if (Reader->IsOverflown())
 	{
-		check(false);
+		UE_LOG_REFERENCECACHE(Error, TEXT("ReadFullReferenceInternal: Bitstream overflow"));
+		Context.SetError(GNetError_BitStreamOverflow);
 		OutObjectRef = FNetObjectReference();
 		return;
 	}
@@ -1392,7 +1392,8 @@ void FObjectReferenceCache::ReadFullReferenceInternal(FNetSerializationContext& 
 		bNoLoad = Reader->ReadBits(1U) & 1;
 		if (Reader->IsOverflown())
 		{
-			check(false);
+			UE_LOG_REFERENCECACHE(Error, TEXT("ReadFullReferenceInternal: Bitstream overflow"));
+			Context.SetError(GNetError_BitStreamOverflow);
 			OutObjectRef = FNetObjectReference();
 			return;
 		}
@@ -1407,7 +1408,8 @@ void FObjectReferenceCache::ReadFullReferenceInternal(FNetSerializationContext& 
 
 	if (Reader->IsOverflown())
 	{
-		check(false);
+		UE_LOG_REFERENCECACHE(Error, TEXT("ReadFullReferenceInternal: Bitstream overflow"));
+		Context.SetError(GNetError_BitStreamOverflow);
 		OutObjectRef = FNetObjectReference();
 		return;
 	}
@@ -1488,8 +1490,22 @@ void FObjectReferenceCache::ReadFullReference(FNetSerializationContext& Context,
 		FNetToken RelativePath = StringTokenStore->ReadNetToken(Context);
 		NetTokenStore->ConditionalReadNetTokenData(Context, RelativePath);
 
-		OutRef.RefHandle = NetRefHandle;
-		OutRef.PathToken = RelativePath;
+		// We expect a valid RelativePath
+		if (!RelativePath.IsValid())
+		{
+			UE_LOG_REFERENCECACHE(Error, TEXT("ReadFullReference: Invalid relative path"));
+			Context.SetError(GNetError_InvalidValue);
+		}
+
+		if (Context.HasErrorOrOverflow())
+		{
+			OutRef = FNetObjectReference();
+		}
+		else
+		{
+			OutRef.RefHandle = NetRefHandle;
+			OutRef.PathToken = RelativePath;
+		}
 
 		return;
 	}
@@ -1596,8 +1612,22 @@ void FObjectReferenceCache::ReadReference(FNetSerializationContext& Context, FNe
 		const FNetRefHandle NetRefHandle = ReadNetRefHandle(Context);
 		FNetToken RelativePath = StringTokenStore->ReadNetToken(Context);
 
-		OutRef.RefHandle = NetRefHandle;
-		OutRef.PathToken = RelativePath;
+		// We expect a valid RelativePath
+		if (!RelativePath.IsValid())
+		{
+			UE_LOG_REFERENCECACHE(Error, TEXT("ReadReference: Invalid relative path"));
+			Context.SetError(GNetError_InvalidValue);
+		}
+
+		if (Context.HasErrorOrOverflow())
+		{
+			OutRef = FNetObjectReference();
+		}
+		else
+		{
+			OutRef.RefHandle = NetRefHandle;
+			OutRef.PathToken = RelativePath;
+		}
 
 		return;
 	}
@@ -1606,7 +1636,8 @@ void FObjectReferenceCache::ReadReference(FNetSerializationContext& Context, FNe
 
 	if (Reader->IsOverflown())
 	{
-		check(false);
+		UE_LOG_REFERENCECACHE(Error, TEXT("ReadReference: Bitstream overflow"));
+		Context.SetError(GNetError_BitStreamOverflow);
 		OutRef = FNetObjectReference();
 		return;
 	}
@@ -1763,7 +1794,14 @@ FObjectReferenceCache::EWriteExportsResult FObjectReferenceCache::WritePendingEx
 
 bool FObjectReferenceCache::ReadExports(const FNetRefHandle& NetObjectHandle, FNetSerializationContext& Context, TArray<FNetRefHandle>* MustBeMappedExports, EIrisAsyncLoadingPriority& OutIrisAsyncLoadingPriority)
 {
-	check(MustBeMappedExports);
+	if (!MustBeMappedExports)
+	{
+		Context.SetError(GNetError_InvalidValue);
+		UE_LOG_REFERENCECACHE(Error, TEXT("ReadExports: Null MustBeMappedExports"));
+		ensure(false);
+		return false;
+	}
+
 	FNetBitStreamReader& Reader = *Context.GetBitStreamReader();
 
 	// Read NetToken exports
@@ -1871,7 +1909,13 @@ bool FObjectReferenceCache::WriteMustBeMappedExports(FNetSerializationContext& C
 
 void FObjectReferenceCache::ReadMustBeMappedExports(const FNetRefHandle& NetObjectHandle, FNetSerializationContext& Context, TArray<FNetRefHandle>* MustBeMappedExports, EIrisAsyncLoadingPriority& OutIrisAsyncLoadingPriority)
 {
-	check(MustBeMappedExports);
+	if (!MustBeMappedExports)
+	{
+		Context.SetError(GNetError_InvalidValue);
+		UE_LOG_REFERENCECACHE(Error, TEXT("ReadMustBeMappedExports: Null MustBeMappedExports"));
+		ensure(false);
+		return;
+	}
 
 	FNetBitStreamReader& Reader = *Context.GetBitStreamReader();
 

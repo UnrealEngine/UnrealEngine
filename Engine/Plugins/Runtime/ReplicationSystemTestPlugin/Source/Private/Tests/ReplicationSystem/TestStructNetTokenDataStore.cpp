@@ -5,6 +5,8 @@
 #include "Iris/ReplicationSystem/ReplicationFragmentUtil.h"
 #include "Iris/ReplicationSystem/StructNetTokenDataStore.h"
 #include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
+#include "Iris/Serialization/NetBitStreamUtil.h"
+#include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 
 // Note: this is in engine code.
@@ -201,6 +203,107 @@ UE_NET_TEST_FIXTURE(FTestStructNetTokensFixture, StructAsNetTokenUsingLastResort
 
 	// They should match
 	UE_NET_ASSERT_EQ(ServerToken, ClientToken);
+}
+
+// Test that we can receive corrupt token data in the form a bad token index without crashing
+UE_NET_TEST_FIXTURE(FTestStructNetTokensFixture, CanReceiveInvalidTokenIndexGracefully)
+{
+	// Create token which is fairly large since we're going to corrupt the packet and need some leeway.
+	FTestStructNetTokenStoreStruct StructA;
+	StructA.IntA = 1;
+	StructA.IntB = 2;
+	StructA.ByteArray.SetNumZeroed(64);
+
+	FNetToken StructTokenA = CreateAndExportNetToken(StructA);
+
+	// Send  packet
+	Server->NetUpdate();
+	Server->SendTo(Client);
+	Server->PostSendUpdate();
+
+	// Corrupt packet
+	{
+		FReplicationSystemTestNode::FConnectionInfo& ConnectionInfo = Server->GetConnectionInfo(Client->ConnectionIdOnServer);
+		UE_NET_ASSERT_GT(ConnectionInfo.WrittenPackets.Count(), SIZE_T(0));
+
+		FReplicationSystemTestNode::FPacketData& Packet = ConnectionInfo.WrittenPackets.Poke();
+
+		FNetBitStreamWriter Writer;
+		Writer.InitBytes(Packet.PacketBuffer, sizeof(Packet.PacketBuffer));
+
+		// The bit offset for the FNetToken at the time this test was written.
+		constexpr uint32 ExpectedTokenBitOffset = 9U;
+		Writer.Seek(ExpectedTokenBitOffset);
+
+		// Mimic FNetTokenStore::InternalWriteNetToken but write a bad token index
+		constexpr uint32 BadTokenIndex = FNetToken::MaxNetTokenCount + 4711U;
+		WritePackedUint32(&Writer, BadTokenIndex);
+		Writer.WriteBool(StructTokenA.IsAssignedByAuthority());
+		Writer.WriteBits(StructTokenA.GetTypeId(), FNetToken::TokenTypeIdBits);
+
+		Writer.CommitWrites();
+	}
+
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogNetToken, ELogVerbosity::Fatal);
+
+	// Deliver packet
+	{
+		FTestEnsureScope SuppressEnsureScope;
+		Server->DeliverTo(Client, DeliverPacket);
+	}
+
+	// If corruption occured we should not be able to resolve the token on the client and we'll get some sort of invalid state back which shouldn't match the server state.
+	UE_NET_ASSERT_NE(StructA, ClientStructTokenStore->ResolveRemoteToken(StructTokenA, *ClientRemoteNetTokenState));
+}
+
+// Test that we can receive corrupt token data in the form a non-existing token type without crashing
+UE_NET_TEST_FIXTURE(FTestStructNetTokensFixture, CanReceiveInvalidTokenTypeGracefully)
+{
+	// Create token which is fairly large since we're going to corrupt the packet and need some leeway.
+	FTestStructNetTokenStoreStruct StructA;
+	StructA.IntA = 1;
+	StructA.IntB = 2;
+	StructA.ByteArray.SetNumZeroed(64);
+
+	FNetToken StructTokenA = CreateAndExportNetToken(StructA);
+
+	// Send  packet
+	Server->NetUpdate();
+	Server->SendTo(Client);
+	Server->PostSendUpdate();
+
+	// Corrupt packet
+	{
+		FReplicationSystemTestNode::FConnectionInfo& ConnectionInfo = Server->GetConnectionInfo(Client->ConnectionIdOnServer);
+		UE_NET_ASSERT_GT(ConnectionInfo.WrittenPackets.Count(), SIZE_T(0));
+
+		FReplicationSystemTestNode::FPacketData& Packet = ConnectionInfo.WrittenPackets.Poke();
+
+		FNetBitStreamWriter Writer;
+		Writer.InitBytes(Packet.PacketBuffer, sizeof(Packet.PacketBuffer));
+
+		// The bit offset for the FNetToken at the time this test was written.
+		constexpr uint32 ExpectedTokenBitOffset = 9U;
+		Writer.Seek(ExpectedTokenBitOffset);
+
+		// Mimic FNetTokenStore::InternalWriteNetToken but write a bad token type ID
+		WritePackedUint32(&Writer, StructTokenA.GetIndex());
+		Writer.WriteBool(StructTokenA.IsAssignedByAuthority());
+		Writer.WriteBits(FNetToken::MaxTypeIdCount - 1U, FNetToken::TokenTypeIdBits);
+
+		Writer.CommitWrites();
+	}
+
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogNetToken, ELogVerbosity::Fatal);
+
+	// Deliver packet
+	{
+		FTestEnsureScope SuppressEnsureScope;
+		Server->DeliverTo(Client, DeliverPacket);
+	}
+
+	// If corruption occured we should not be able to resolve the token on the client and we'll get some sort of invalid state back which shouldn't match the server state.
+	UE_NET_ASSERT_NE(StructA, ClientStructTokenStore->ResolveRemoteToken(StructTokenA, *ClientRemoteNetTokenState));
 }
 
 } // end namespace UE::Net::Private

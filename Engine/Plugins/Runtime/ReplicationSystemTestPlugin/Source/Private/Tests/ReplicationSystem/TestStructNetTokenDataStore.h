@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "ReplicatedTestObject.h"
 #include "Iris/Serialization/NetSerializer.h"
 #include "Iris/ReplicationSystem/NetTokenStructDefines.h"
@@ -16,7 +17,7 @@ struct FTestStructNetTokenStoreStruct
 
 	uint64 GetUniqueKey() const
 	{
-		return HashCombineFast(IntA, IntB);
+		return HashCombineFast(HashCombineFast(IntA, IntB), GetTypeHash(ByteArray));
 	}
 
 	UPROPERTY(Transient)
@@ -24,6 +25,9 @@ struct FTestStructNetTokenStoreStruct
 
 	UPROPERTY(Transient)
 	int32 IntB;
+
+	UPROPERTY(Transient)
+	TArray<uint8> ByteArray;
 };
 	
 UE_NET_DECLARE_NAMED_NETTOKEN_STRUCT_SERIALIZERS(TestStructNetTokenStoreStruct, REPLICATIONSYSTEMTESTPLUGIN_API)

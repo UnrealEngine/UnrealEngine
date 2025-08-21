@@ -393,10 +393,12 @@ private:
 
 	static FNetToken MakeNetToken(uint32 TypeId, uint32 Index, FNetToken::ENetTokenAuthority Authority)
 	{ 
-		check(TypeId < FNetToken::MaxTypeIdCount);
-		check(Index < FNetToken::MaxNetTokenCount);
-
-		return FNetToken(TypeId, Index, Authority);
+		if ((TypeId < FNetToken::MaxTypeIdCount) && (Index < FNetToken::MaxNetTokenCount))
+		{
+			return FNetToken(TypeId, Index, Authority);
+		}
+		
+		return FNetToken();
 	}
 
 	TUniquePtr<FNetTokenStoreState> LocalNetTokenStoreState;

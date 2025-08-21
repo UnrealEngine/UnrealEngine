@@ -134,10 +134,18 @@ FNetToken FNetTokenStore::InternalReadNetToken(UE::Net::FNetSerializationContext
 			TokenTypeId = Reader->ReadBits(FNetToken::TokenTypeIdBits);
 		}
 
-		if (!Reader->IsOverflown())
+		if (!Context.HasErrorOrOverflow())
 		{
 			ReadToken = FNetTokenStore::MakeNetToken(TokenTypeId, TokenIndex, bIsAssignedByAuthority ? FNetToken::ENetTokenAuthority::Authority : FNetToken::ENetTokenAuthority::None);
 			UE_NET_TRACE_SET_SCOPE_NAME(TokenScope, *ReadToken.ToString());
+
+			// We expected a valid token
+			if (!ReadToken.IsValid())
+			{
+				Context.SetError(GNetError_InvalidValue);
+				UE_LOG(LogNetToken, Error, TEXT("Expected a valid token but got an invalid one. TokenTypeId: %u TokenIndex: %u."), TokenTypeId, TokenIndex);
+				ensure(false);
+			}
 		}
 	}
 
@@ -435,7 +443,7 @@ void FNetTokenStore::ReadTokenData(FNetSerializationContext& Context, const FNet
 
 		if (TokenTypeId >= (uint32)TokenDataStores.Num())
 		{
-			Reader->DoOverflow();
+			Context.SetError(GNetError_InvalidValue);
 			UE_LOG(LogNetToken, Error, TEXT("Failed to read ReadTokenData for %s."), *NetToken.ToString());
 			ensure(false);
 			return;
@@ -446,7 +454,7 @@ void FNetTokenStore::ReadTokenData(FNetSerializationContext& Context, const FNet
 
 		if (!ValidateAndStoreNetTokenData(*DataStore, RemoteNetTokenStoreState, NetToken, StoreKey))
 		{
-			Reader->DoOverflow();
+			Context.SetError(GNetError_InvalidValue);
 			UE_LOG(LogNetToken, Error, TEXT("Failed to read ReadTokenData for %s."), *NetToken.ToString());
 			ensure(false);
 			return;
