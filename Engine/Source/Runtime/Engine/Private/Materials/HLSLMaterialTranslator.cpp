@@ -294,6 +294,7 @@ struct FHLSLMaterialTranslator::FEnvironmentDefines
 	bool bMaterialVolumetricAdvancedAdvancedGroundContribution;
 	bool bMaterialVolumetricCloudEmptySpaceSkippingOutput;
 	bool bMaterialIsSubstrate;
+	bool bUseRootNodeToSubstrateHiddenConversion;
 	bool bDualSourceColorBlendingEnabled;
 	bool bSubstratePremultipliedAlphaOpacityOverridden;
 	bool bSubstrateUsesConversionFromLegacy;
@@ -401,6 +402,7 @@ struct FHLSLMaterialTranslator::FEnvironmentDefines
 		Ar << bMaterialVolumetricAdvancedAdvancedGroundContribution;
 		Ar << bMaterialVolumetricCloudEmptySpaceSkippingOutput;
 		Ar << bMaterialIsSubstrate;
+		Ar << bUseRootNodeToSubstrateHiddenConversion;
 		Ar << bDualSourceColorBlendingEnabled;
 		Ar << bSubstratePremultipliedAlphaOpacityOverridden;
 		Ar << bSubstrateUsesConversionFromLegacy;
@@ -720,6 +722,7 @@ FHLSLMaterialTranslator::FHLSLMaterialTranslator(FMaterial* InMaterial,
 ,	bAllowCodeChunkGeneration(true)
 ,	bUsesAnisotropy(false)
 ,	bMaterialIsSubstrate(false)
+,	bUseRootNodeToSubstrateHiddenConversion(false)
 ,	bUsesCurvature(false)
 ,	bUsesPerInstanceFadeAmount(false)
 ,	bCullIntermediateUniformExpressions(GCullIntermediateUniformExpressions)
@@ -1467,7 +1470,7 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 	FExpressionInput* ClearCoatNormal = &NullInput;
 	FExpressionInput* CustomTangent = &NullInput;
 
-	const bool bUseRootNodeToSubstrateHiddenConversion = bSubstrateEnabled && bSubstrateHiddenMaterialAssetConversion && !FrontMaterialExpr;
+	bUseRootNodeToSubstrateHiddenConversion = bSubstrateEnabled && bSubstrateHiddenMaterialAssetConversion && !FrontMaterialExpr;
 	if (bUseRootNodeToSubstrateHiddenConversion)
 	{
 		UMaterialInterface* MaterialInterface = Material->GetMaterialInterface();
@@ -2992,6 +2995,7 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 	}
 
 	OutEnvironment.SetDefine(TEXT("MATERIAL_IS_SUBSTRATE"), EnvironmentDefines->bMaterialIsSubstrate);
+	OutEnvironment.SetDefine(TEXT("MATERIAL_IS_SUBSTRATEHIDDENCONVERSION"), EnvironmentDefines->bUseRootNodeToSubstrateHiddenConversion);
 	OutEnvironment.SetDefine(TEXT("DUAL_SOURCE_COLOR_BLENDING_ENABLED"), EnvironmentDefines->bDualSourceColorBlendingEnabled);
 	OutEnvironment.SetDefine(TEXT("SUBSTRATE_PREMULTIPLIED_ALPHA_OPACITY_OVERRIDEN"), EnvironmentDefines->bSubstratePremultipliedAlphaOpacityOverridden);
 
@@ -11604,12 +11608,14 @@ int32 FHLSLMaterialTranslator::CalculatePeriodicWorldPositionOrigin(int TileScal
 
 int32 FHLSLMaterialTranslator::TransformNormalFromRequestedBasisToWorld(int32 NormalCodeChunk)
 {
+	// When feeding tangent space or world space, we want to have the final normal/tangent normalized when stored in SharedLocalBases.
+	// So that we do not have to normalise it later in any forward processes and avoid overhead in instructions.
 	if (IsTangentSpaceNormal())
 	{
 		// See TransformTangentNormalToWorld definitions in MaterialTemplate.ush
 		return AddCodeChunk(MCT_Float3, TEXT("TransformTangentNormalToWorld(Parameters.TangentToWorld, %s)"), *GetParameterCode(NormalCodeChunk));
 	}
-	return NormalCodeChunk;
+	return Normalize(NormalCodeChunk);
 }
 
 int32 FHLSLMaterialTranslator::DynamicParameter(FLinearColor& DefaultValue, uint32 ParameterIndex)
@@ -16146,6 +16152,7 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 	}
 
 	EnvironmentDefines->bMaterialIsSubstrate = bMaterialIsSubstrate;
+	EnvironmentDefines->bUseRootNodeToSubstrateHiddenConversion = bUseRootNodeToSubstrateHiddenConversion;
 
 	// Substrate requests dual source blending only for BLEND_TranslucentColoredTransmittance
 	bMaterialRequestsDualSourceBlending |= bMaterialIsSubstrate && Material->GetBlendMode() == EBlendMode::BLEND_TranslucentColoredTransmittance;

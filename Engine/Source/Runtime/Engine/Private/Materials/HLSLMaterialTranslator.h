@@ -449,6 +449,9 @@ protected:
 	 */
 	uint32 bMaterialIsSubstrate : 1;
 
+	/** True if the material is using a hidden conversion from the root node. */
+	uint32 bUseRootNodeToSubstrateHiddenConversion : 1;
+
 	/** True if the opacity input is plugged in */
 	uint32 bOpacityPropertyIsUsed : 1;
 	

@@ -9,7 +9,7 @@
 
 #ifndef __cplusplus
 // Change this to force recompilation of all Substrate dependent shaders (for instance https://guidgenerator.com/online-guid-generator.aspx)
-#pragma message("UESHADERMETADATA_VERSION 161BBFDB-EBFE-41F0-8449-5FAB98EDAA82")
+#pragma message("UESHADERMETADATA_VERSION 96CDF7E5-2EB8-4E48-8C1E-23B557A7B5BB")
 #endif
 
 // Closure offsets are packed into 32bits, each entry using SUBSTRATE_CLOSURE_OFFSET_BIT_COUNT bits

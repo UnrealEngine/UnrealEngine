@@ -148,8 +148,9 @@ void MainPixelShader(
 	float Anisotropy = Export.Anisotropy;
 
 	// Similar to CalculateAnisotropyTangent. SUBSTRATE_TODO: merge the code and account for bottom normal.
-	float3 WorldTangent = normalize(Export.WorldTangent);
-	float3 WorldNormal = normalize(Export.WorldNormal);
+	// Exported tangent and normal are already normalized (from storage in SharedLocalNormal).
+	float3 WorldTangent = Export.WorldTangent;
+	float3 WorldNormal = Export.WorldNormal;
 	float3 WorldBiTangent = cross(WorldNormal, WorldTangent);
 	WorldTangent = normalize(cross(WorldBiTangent, WorldNormal));
 

@@ -915,13 +915,24 @@ void PackSubstrateOut(
 
 #if SUBSTRATE_ENABLED && (SUBSTRATE_MATERIAL_EXPORT_TYPE > 0 || SUBSTRATE_GPU_LIGHTMASS > 0 || SUBSTRATE_GBUFFER_FORMAT==0 || defined(SUBSTRATE_MATERIAL_EXPORT_REQUESTED))
 
+#ifndef MATERIAL_IS_SUBSTRATEHIDDENCONVERSION
+#define MATERIAL_IS_SUBSTRATEHIDDENCONVERSION 0
+#endif
+#ifndef SUBSTRATE_OPAQUE_DEFERRED
+#define SUBSTRATE_OPAQUE_DEFERRED 0
+#endif
+
+// Hidden conversion from root node for opaque material guarantee that there is a BSDF output with Coverage=1 and Transmittance=0 that is always visible.
+// SUBSTRATE_TODO a simple more general way to make this work would be to make sure there is no CoverageWeight node in the graph instead of MATERIAL_IS_SUBSTRATEHIDDENCONVERSION? In this case that optimisation would be valid too.
+#define SUBTRATE_OPTIMISED_LEGACY_OPAQUE_EXPORT (SUBSTRATE_OPAQUE_DEFERRED && MATERIAL_IS_SUBSTRATEHIDDENCONVERSION)
+
 struct FExportResult
 {
 	float  Coverage;
 	float3 TransmittancePreCoverage;
 	float3 BaseColorPostCoverage;
 	float3 BaseColor;
-	float3 WorldNormal;
+	float3 WorldNormal;					// Already normalized
 	float3 EmissiveLuminance;
 	float  Specular;
 	float  Roughness;
@@ -931,7 +942,7 @@ struct FExportResult
 	float3 SubsurfaceColor;
 	float  SubsurfaceProfileIDFloat;
 	float  SubsurfaceProfileRadiusScale;
-	float3 WorldTangent;
+	float3 WorldTangent;				// Already normalized
 	float  ShadingModelID;
 	float IndirectIrradianceScale;
 	float Curvature;
@@ -952,16 +963,34 @@ FExportResult SubstrateMaterialExportOut(
 	Out.IndirectIrradianceScale = 1.0;
 	Out.SubsurfaceProfileRadiusScale = 1.0;
 
+	const int BSDFIdx = 0;
+	#define CurrentBSDF SubstratePixelHeader.SubstrateTree.BSDFs[BSDFIdx]
+
+#if SUBTRATE_OPTIMISED_LEGACY_OPAQUE_EXPORT
+	{
+		// In this case, there is always a BSDF and it is always 100% visible.
+		// Sanitize BSDF before it is exported.
+		CurrentBSDF.SubstrateSanitizeBSDF();
+		{
+#else
 	if (SubstratePixelHeader.SubstrateTree.BSDFCount > 0)
 	{
-		// Update tree (coverage/transmittance/luminace weights)
+
+		// Update tree (coverage/transmittance/luminace weights) and Sanitize its content.
 		SubstratePixelHeader.SubstrateUpdateTree(SubstrateData, V, Settings, Out.Coverage, Out.TransmittancePreCoverage);
 
-		const int BSDFIdx = 0;
-		if(SubstratePixelHeader.SubstrateTree.BSDFCount > 0)
+		if (SubstrateIsBSDFVisible(CurrentBSDF))
 		{
-		#define CurrentBSDF SubstratePixelHeader.SubstrateTree.BSDFs[BSDFIdx]
+#endif
+			const uint BSDFType = BSDF_GETTYPE(CurrentBSDF);
+			const uint SSSType  = BSDF_GETSSSTYPE(CurrentBSDF);
 
+			const float3x3 TangentBasis = SubstrateGetBSDFSharedBasis_InlineShading(SubstratePixelHeader, CurrentBSDF);
+			const float3 N = TangentBasis[2];
+			const float3 T = TangentBasis[0];
+
+			const float GreyScaleWeight = dot(CurrentBSDF.LuminanceWeightV, (1.0 / 3.0).xxx);
+			
 			// Bake the Specular Profiles into F0/F90 of BSDFs to blend in order to retain some of the original look when using parameter blending or fully simplified materials.
 		#if SUBSTRATE_SPECPROFILE_ENABLED && MATERIAL_USES_SPECULAR_PROFILE
 			const float NoV = saturate(dot(SurfaceWorldNormal, V));
@@ -969,167 +998,173 @@ FExportResult SubstrateMaterialExportOut(
 			BSDF_SETHASSPECPROFILE(CurrentBSDF, 0);
 		#endif
 
-			if (SubstrateIsBSDFVisible(CurrentBSDF))
+			Out.BaseColorPostCoverage	= SubstrateGetBSDFBaseColor(CurrentBSDF)	* CurrentBSDF.LuminanceWeightV;
+			Out.BaseColor				= SubstrateGetBSDFBaseColor(CurrentBSDF);
+			Out.WorldNormal				= N;
+			Out.EmissiveLuminance		= BSDF_GETEMISSIVE(CurrentBSDF)				* CurrentBSDF.LuminanceWeightV;
+			Out.Specular				= SubstrateGetBSDFSpecular(CurrentBSDF);
+			Out.Roughness				= SubstrateGetBSDFRoughness(CurrentBSDF);
+			Out.Anisotropy				= SubstrateGetBSDFAnisotropy(CurrentBSDF);
+			Out.Metallic				= SubstrateGetBSDFMetallic(CurrentBSDF);
+
+			Out.SubsurfaceColor			= SubstrateGetBSDFSubSurfaceColor(CurrentBSDF);
+			Out.SubsurfaceProfileIDFloat= ConvertSubsurfaceProfileToFloat(SubstrateGetBSDFSubSurfaceProfileID(CurrentBSDF));
+			Out.WorldTangent			= T;
+			Out.ShadingModelID			= SubstrateGetLegacyShadingModels(CurrentBSDF);
+
+
+#if MATERIAL_SHADINGMODEL_HAIR || !MATERIAL_IS_SUBSTRATEHIDDENCONVERSION // Hair shading model or if not a hidden conversion, then we cannot fully trust the shading model from simplified substrate nodes.
+			if (BSDFType == SUBSTRATE_BSDF_TYPE_HAIR)
 			{
-				const uint BSDFType = BSDF_GETTYPE(CurrentBSDF);
-				const uint SSSType  = BSDF_GETSSSTYPE(CurrentBSDF);
+				Out.Metallic	= HAIR_SCATTER(CurrentBSDF);
+				Out.CustomData  = float4(0.0, 0.0, HAIR_BACKLIT(CurrentBSDF), 0.0);
+			}
+			else 
+#endif
+#if MATERIAL_SHADINGMODEL_EYE || !MATERIAL_IS_SUBSTRATEHIDDENCONVERSION
+				if (BSDFType == SUBSTRATE_BSDF_TYPE_EYE)
+			{
+				const float3 IrisNormal		= EYE_IRISNORMAL(CurrentBSDF);
+				const float3 IrisPlaneNormal= EYE_IRISPLANENORMAL(CurrentBSDF);
+				const float IrisMask		= saturate(EYE_IRISMASK(CurrentBSDF));
+				const float IrisDistance	= saturate(EYE_IRISDISTANCE(CurrentBSDF));
 
-				const float3x3 TangentBasis = SubstrateGetBSDFSharedBasis_InlineShading(SubstratePixelHeader, CurrentBSDF);
-				const float3 N = TangentBasis[2];
-				const float3 T = TangentBasis[0];
+				Out.CustomData.x = EncodeSubsurfaceProfile(Out.SubsurfaceProfileIDFloat).x;
+				Out.CustomData.w = 1.0f - IrisMask;	// Opacity
 
-				const float GreyScaleWeight = dot(CurrentBSDF.LuminanceWeightV, (1.0 / 3.0).xxx);
+				const float3 GBufferWorldNormal = N;
+			#if IRIS_NORMAL
+				float2 WorldNormalOct = UnitVectorToOctahedron(GBufferWorldNormal);
 
-				Out.BaseColorPostCoverage	= SubstrateGetBSDFBaseColor(CurrentBSDF)	* CurrentBSDF.LuminanceWeightV;
-				Out.BaseColor				= SubstrateGetBSDFBaseColor(CurrentBSDF);
-				Out.WorldNormal				= N;
-				Out.EmissiveLuminance		= BSDF_GETEMISSIVE(CurrentBSDF)				* CurrentBSDF.LuminanceWeightV;
-				Out.Specular				= SubstrateGetBSDFSpecular(CurrentBSDF);
-				Out.Roughness				= SubstrateGetBSDFRoughness(CurrentBSDF);
-				Out.Anisotropy				= SubstrateGetBSDFAnisotropy(CurrentBSDF);
-				Out.Metallic				= SubstrateGetBSDFMetallic(CurrentBSDF);
-
-				Out.SubsurfaceColor			= SubstrateGetBSDFSubSurfaceColor(CurrentBSDF);
-				Out.SubsurfaceProfileIDFloat= ConvertSubsurfaceProfileToFloat(SubstrateGetBSDFSubSurfaceProfileID(CurrentBSDF));
-				Out.WorldTangent			= T;
-				Out.ShadingModelID			= SubstrateGetLegacyShadingModels(CurrentBSDF);
-
-				if (BSDFType == SUBSTRATE_BSDF_TYPE_HAIR)
-				{
-					Out.Metallic	= HAIR_SCATTER(CurrentBSDF);
-					Out.CustomData  = float4(0.0, 0.0, HAIR_BACKLIT(CurrentBSDF), 0.0);
-				}
-				else if (BSDFType == SUBSTRATE_BSDF_TYPE_EYE)
-				{
-					const float3 IrisNormal		= EYE_IRISNORMAL(CurrentBSDF);
-					const float3 IrisPlaneNormal= EYE_IRISPLANENORMAL(CurrentBSDF);
-					const float IrisMask		= saturate(EYE_IRISMASK(CurrentBSDF));
-					const float IrisDistance	= saturate(EYE_IRISDISTANCE(CurrentBSDF));
-
-					Out.CustomData.x = EncodeSubsurfaceProfile(Out.SubsurfaceProfileIDFloat).x;
-					Out.CustomData.w = 1.0f - IrisMask;	// Opacity
-
-					const float3 GBufferWorldNormal = N;
-				#if IRIS_NORMAL
-					float2 WorldNormalOct = UnitVectorToOctahedron(GBufferWorldNormal);
-
-					// CausticNormal stored as octahedron
-					#if NUM_MATERIAL_OUTPUTS_GETTANGENTOUTPUT > 0
-						// Blend in the negative intersection normal to create some concavity
-						// Not great as it ties the concavity to the convexity of the cornea surface
-						// No good justification for that. On the other hand, if we're just looking to
-						// introduce some concavity, this does the job.
-						float3 PlaneNormal = normalize( T /*GetTangentOutput0(MaterialParameters)*/);
-						float3 CausticNormal = normalize( lerp( PlaneNormal, -GBufferWorldNormal, IrisMask*IrisDistance ) );
-						float2 CausticNormalOct  = UnitVectorToOctahedron( CausticNormal );
-						float2 CausticNormalDelta = ( CausticNormalOct - WorldNormalOct ) * 0.5 + (128.0/255.0);
-						Out.Metallic = CausticNormalDelta.x;
-						Out.Specular = CausticNormalDelta.y;
-					#else
-						float3 PlaneNormal = GBufferWorldNormal;
-						Out.Metallic = 128.0/255.0;
-						Out.Specular = 128.0/255.0;
-					#endif
-
-					// IrisNormal CustomData.yz
-					//#if NUM_MATERIAL_OUTPUTS_CLEARCOATBOTTOMNORMAL > 0
-					//	float3 IrisNormal = normalize( ClearCoatBottomNormal0(MaterialParameters) );
-					//	#if MATERIAL_TANGENTSPACENORMAL
-					//		IrisNormal = normalize( TransformTangentVectorToWorld( MaterialParameters.TangentToWorld, IrisNormal ) );
-					//	#endif
-					//#else
-					//	float3 IrisNormal = PlaneNormal;
-					//#endif
-
-					float2 IrisNormalOct  = UnitVectorToOctahedron( IrisNormal );
-					float2 IrisNormalDelta = ( IrisNormalOct - WorldNormalOct ) * 0.5 + (128.0/255.0);
-					Out.CustomData.yz = IrisNormalDelta;
+				// CausticNormal stored as octahedron
+				#if NUM_MATERIAL_OUTPUTS_GETTANGENTOUTPUT > 0
+					// Blend in the negative intersection normal to create some concavity
+					// Not great as it ties the concavity to the convexity of the cornea surface
+					// No good justification for that. On the other hand, if we're just looking to
+					// introduce some concavity, this does the job.
+					float3 PlaneNormal = normalize( T /*GetTangentOutput0(MaterialParameters)*/);
+					float3 CausticNormal = normalize( lerp( PlaneNormal, -GBufferWorldNormal, IrisMask*IrisDistance ) );
+					float2 CausticNormalOct  = UnitVectorToOctahedron( CausticNormal );
+					float2 CausticNormalDelta = ( CausticNormalOct - WorldNormalOct ) * 0.5 + (128.0/255.0);
+					Out.Metallic = CausticNormalDelta.x;
+					Out.Specular = CausticNormalDelta.y;
 				#else
-					Out.Metallic = IrisDistance;
-
-					#if NUM_MATERIAL_OUTPUTS_GETTANGENTOUTPUT > 0
-						float3 Tangent = IrisNormal;
-						Out.CustomData.yz = UnitVectorToOctahedron( normalize(Tangent) ) * 0.5 + 0.5;
-					#endif
+					float3 PlaneNormal = GBufferWorldNormal;
+					Out.Metallic = 128.0/255.0;
+					Out.Specular = 128.0/255.0;
 				#endif
 
-				#if SHADING_PATH_MOBILE
-					#if MATERIAL_SHADINGMODEL_EYE_USE_CURVATURE
-						Out.Curvature = Metallic;
-					#else
-						Out.Curvature = CalculateCurvature(GBufferWorldNormal, WorldPosition_CamRelative);
-					#endif
+				// IrisNormal CustomData.yz
+				//#if NUM_MATERIAL_OUTPUTS_CLEARCOATBOTTOMNORMAL > 0
+				//	float3 IrisNormal = normalize( ClearCoatBottomNormal0(MaterialParameters) );
+				//	#if MATERIAL_TANGENTSPACENORMAL
+				//		IrisNormal = normalize( TransformTangentVectorToWorld( MaterialParameters.TangentToWorld, IrisNormal ) );
+				//	#endif
+				//#else
+				//	float3 IrisNormal = PlaneNormal;
+				//#endif
 
-						Out.Curvature = clamp(Out.Curvature, 0.001f, 1.0f);
+				float2 IrisNormalOct  = UnitVectorToOctahedron( IrisNormal );
+				float2 IrisNormalDelta = ( IrisNormalOct - WorldNormalOct ) * 0.5 + (128.0/255.0);
+				Out.CustomData.yz = IrisNormalDelta;
+			#else
+				Out.Metallic = IrisDistance;
+
+				#if NUM_MATERIAL_OUTPUTS_GETTANGENTOUTPUT > 0
+					float3 Tangent = IrisNormal;
+					Out.CustomData.yz = UnitVectorToOctahedron( normalize(Tangent) ) * 0.5 + 0.5;
 				#endif
-				}
-				else if (SSSType == SSS_TYPE_DIFFUSION_PROFILE)  // Thin and not thin, Subsurface and TwoSided Foliage
-				{
-					// Roughness has been modify when calling GetSubstrateSlabBSDF(), but expending SSS Profile roughness
-					// Revert roughness to its original average value to get correct result
-					Out.Roughness = GetSubsurfaceProfileOriginalRoughness(SLAB_SSSPROFILEID(CurrentBSDF), Out.Roughness, SLAB_SSSPROFILERADIUSSCALE(CurrentBSDF));
+			#endif
 
-					Out.SubsurfaceProfileRadiusScale = SLAB_SSSPROFILERADIUSSCALE(CurrentBSDF);
-					Out.CustomData.rgb = EncodeSubsurfaceProfile(Out.SubsurfaceProfileIDFloat);
-					Out.CustomData.a   = Out.SubsurfaceProfileRadiusScale;
+			#if SHADING_PATH_MOBILE
+				#if MATERIAL_SHADINGMODEL_EYE_USE_CURVATURE
+					Out.Curvature = Metallic;
+				#else
+					Out.Curvature = CalculateCurvature(GBufferWorldNormal, WorldPosition_CamRelative);
+				#endif
 
-					const float3 GBufferWorldNormal = N;
-					const float Opacity = SLAB_SSSPROFILERADIUSSCALE(CurrentBSDF);
+					Out.Curvature = clamp(Out.Curvature, 0.001f, 1.0f);
+			#endif
+			}
+			else
+#endif
+#if MATERIAL_SHADINGMODEL_SUBSURFACE_PROFILE || !MATERIAL_IS_SUBSTRATEHIDDENCONVERSION
+				if (SSSType == SSS_TYPE_DIFFUSION_PROFILE)  // Thin and not thin, Subsurface and TwoSided Foliage
+			{
+				// Roughness has been modify when calling GetSubstrateSlabBSDF(), but expending SSS Profile roughness
+				// Revert roughness to its original average value to get correct result
+				Out.Roughness = GetSubsurfaceProfileOriginalRoughness(SLAB_SSSPROFILEID(CurrentBSDF), Out.Roughness, SLAB_SSSPROFILERADIUSSCALE(CurrentBSDF));
+
+				Out.SubsurfaceProfileRadiusScale = SLAB_SSSPROFILERADIUSSCALE(CurrentBSDF);
+				Out.CustomData.rgb = EncodeSubsurfaceProfile(Out.SubsurfaceProfileIDFloat);
+				Out.CustomData.a   = Out.SubsurfaceProfileRadiusScale;
+
+				const float3 GBufferWorldNormal = N;
+				const float Opacity = SLAB_SSSPROFILERADIUSSCALE(CurrentBSDF);
 					
-					// Optimization: if opacity is 0 then revert to default shading model 
-				#if SUBSURFACE_PROFILE_OPACITY_THRESHOLD
-					if (Opacity > SSSS_OPACITY_THRESHOLD_EPS)
-				#endif
-					{
-					#if SHADING_PATH_MOBILE
-						#if MATERIAL_SUBSURFACE_PROFILE_USE_CURVATURE
-						Out.Curvature = MobileShadingPathCurvature;
-						#else
-						Out.Curvature = CalculateCurvature(GBufferWorldNormal, WorldPosition_CamRelative);
-						#endif
-
-						Out.Curvature = clamp(Out.Curvature, 0.001f, 1.0f);
-					#endif
-					}
-				#if SUBSURFACE_PROFILE_OPACITY_THRESHOLD
-					else
-					{
-						Out.ShadingModelID = SHADINGMODELID_DEFAULT_LIT;
-						Out.CustomData = 0;
-					}
-				#endif
-				}
-				else if (SSSType == SSS_TYPE_WRAP || SSSType == SSS_TYPE_TWO_SIDED_WRAP)
+				// Optimization: if opacity is 0 then revert to default shading model 
+			#if SUBSURFACE_PROFILE_OPACITY_THRESHOLD
+				if (Opacity > SSSS_OPACITY_THRESHOLD_EPS)
+			#endif
 				{
-					Out.CustomData.rgb = EncodeSubsurfaceColor(Out.SubsurfaceColor);
-					Out.CustomData.a   = SubstrateSubSurfaceGetWrapOpacityFromAnisotropy(SLAB_SSSPHASEANISOTROPY(CurrentBSDF));
-				}
-				else if (BSDF_GETHASFUZZ(CurrentBSDF))
-				{
-					Out.CustomData.rgb = EncodeSubsurfaceColor(SLAB_FUZZ_COLOR(CurrentBSDF));
-					Out.CustomData.a   = SLAB_FUZZ_AMOUNT(CurrentBSDF); 
-					Out.IndirectIrradianceScale *= 1 - Out.CustomData.a;
-				}
-				else if (BSDF_GETHASHAZINESS(CurrentBSDF))
-				{
-					FHaziness LocalHaziness = UnpackHaziness(SLAB_HAZINESS(CurrentBSDF));
-					if (LocalHaziness.bSimpleClearCoat)
-					{
-						Out.CustomData.x = LocalHaziness.Weight;
-						Out.CustomData.y = LocalHaziness.Roughness;
-
-					#if CLEAR_COAT_BOTTOM_NORMAL
-						Out.CustomData.wz = LocalHaziness.BottomNormalOct.xy;
+				#if SHADING_PATH_MOBILE
+					#if MATERIAL_SUBSURFACE_PROFILE_USE_CURVATURE
+					Out.Curvature = MobileShadingPathCurvature;
 					#else
-						Out.CustomData.wz = DEFAULT_CLEAR_COAT_BOTTOM_NORMAL_OCT;
+					Out.Curvature = CalculateCurvature(GBufferWorldNormal, WorldPosition_CamRelative);
 					#endif
-					}
+
+					Out.Curvature = clamp(Out.Curvature, 0.001f, 1.0f);
+				#endif
+				}
+			#if SUBSURFACE_PROFILE_OPACITY_THRESHOLD
+				else
+				{
+					Out.ShadingModelID = SHADINGMODELID_DEFAULT_LIT;
+					Out.CustomData = 0;
+				}
+			#endif
+			}
+			else
+#endif
+#if MATERIAL_SHADINGMODEL_SUBSURFACE || MATERIAL_SHADINGMODEL_TWOSIDED_FOLIAGE || !MATERIAL_IS_SUBSTRATEHIDDENCONVERSION
+				if (SSSType == SSS_TYPE_WRAP || SSSType == SSS_TYPE_TWO_SIDED_WRAP)
+			{
+				Out.CustomData.rgb = EncodeSubsurfaceColor(Out.SubsurfaceColor);
+				Out.CustomData.a   = SubstrateSubSurfaceGetWrapOpacityFromAnisotropy(SLAB_SSSPHASEANISOTROPY(CurrentBSDF));
+			}
+			else
+#endif
+#if MATERIAL_SHADINGMODEL_CLOTH || !MATERIAL_IS_SUBSTRATEHIDDENCONVERSION
+				if (BSDF_GETHASFUZZ(CurrentBSDF))
+			{
+				Out.CustomData.rgb = EncodeSubsurfaceColor(SLAB_FUZZ_COLOR(CurrentBSDF));
+				Out.CustomData.a   = SLAB_FUZZ_AMOUNT(CurrentBSDF); 
+				Out.IndirectIrradianceScale *= 1 - Out.CustomData.a;
+			}
+			else
+#endif
+#if MATERIAL_SHADINGMODEL_CLEAR_COAT || !MATERIAL_IS_SUBSTRATEHIDDENCONVERSION
+				if (BSDF_GETHASHAZINESS(CurrentBSDF))
+			{
+				FHaziness LocalHaziness = UnpackHaziness(SLAB_HAZINESS(CurrentBSDF));
+				if (LocalHaziness.bSimpleClearCoat)
+				{
+					Out.CustomData.x = LocalHaziness.Weight;
+					Out.CustomData.y = LocalHaziness.Roughness;
+
+				#if CLEAR_COAT_BOTTOM_NORMAL
+					Out.CustomData.wz = LocalHaziness.BottomNormalOct.xy;
+				#else
+					Out.CustomData.wz = DEFAULT_CLEAR_COAT_BOTTOM_NORMAL_OCT;
+				#endif
 				}
 			}
-		#undef CurrentBSDF
+#endif
+			// In case of an else, we need to provide a code block.
+			{}
 		}
-
-		Out.WorldNormal = all(Out.WorldNormal == 0) ? float3(0.0, 0.0, 0.0) : normalize(Out.WorldNormal);
+		#undef CurrentBSDF
 	}
 
 	return Out;

@@ -3350,6 +3350,11 @@ float3 SanitizeSSSMFP(float3 InMFP)
 	return clamp(InMFP, 0.0f, Max111110BitsFloat3);
 }
 
+float SanitizeAnisotropy(float Anisotropy)
+{
+	return clamp(Anisotropy, -1.f, 1.f);
+}
+
 void FSubstrateBSDF::SubstrateSanitizeBSDF()
 {
 	switch (BSDF_GETTYPE(this))
@@ -3370,7 +3375,7 @@ void FSubstrateBSDF::SubstrateSanitizeBSDF()
 				SLAB_HAZINESS(this) = PackHaziness(LocalHaziness);
 			}
 			SLAB_ROUGHNESS(this) = SanitizeRoughness(SLAB_ROUGHNESS(this)); // 
-			SLAB_ANISOTROPY(this) = clamp(SLAB_ANISOTROPY(this), -1.f, 1.f);
+			SLAB_ANISOTROPY(this) = SanitizeAnisotropy(SLAB_ANISOTROPY(this));
 			// SLAB_HAZINESS is sanitize when packed, see PackHaziness.
 		#if SUBSTRATE_INLINE_SHADING && SUBSTRATE_OPAQUE_MATERIAL
 			// We only clamp MFP when we are going to export it packed into the GBuffer.
