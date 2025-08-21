@@ -1074,6 +1074,9 @@ void FLevelEditorContextMenuImpl::FillActorVisibilityMenu(UToolMenu* Menu)
 		Section.AddMenuEntry(FLevelEditorCommands::Get().ToggleSelectedVisibility);
 		Section.AddMenuEntry(FLevelEditorCommands::Get().HideSelected);
 		Section.AddMenuEntry(FLevelEditorCommands::Get().ShowSelected);
+		Section.AddMenuEntry(FLevelEditorCommands::Get().ToggleSelectedHierarchyVisibility);
+		Section.AddMenuEntry(FLevelEditorCommands::Get().HideSelectedHierarchy);
+		Section.AddMenuEntry(FLevelEditorCommands::Get().ShowSelectedHierarchy);
 	}
 
 	{
@@ -1087,6 +1090,8 @@ void FLevelEditorContextMenuImpl::FillActorVisibilityMenu(UToolMenu* Menu)
 		Section.AddMenuEntry(FLevelEditorCommands::Get().ShowAllStartup);
 		Section.AddMenuEntry(FLevelEditorCommands::Get().ShowSelectedStartup);
 		Section.AddMenuEntry(FLevelEditorCommands::Get().HideSelectedStartup);
+		Section.AddMenuEntry(FLevelEditorCommands::Get().ShowSelectedHierarchyStartup);
+		Section.AddMenuEntry(FLevelEditorCommands::Get().HideSelectedHierarchyStartup);
 	}
 }
 

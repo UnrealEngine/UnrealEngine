@@ -363,6 +363,15 @@ public:
 	/** Hides or shows selected actors */
 	TSharedPtr< FUICommandInfo > ToggleSelectedVisibility;
 
+	/** Unhides selected actors and their children */
+	TSharedPtr< FUICommandInfo > ShowSelectedHierarchy;
+	
+	/** Hides selected actors and their children */
+	TSharedPtr< FUICommandInfo > HideSelectedHierarchy;
+
+	/** Hides or shows selected actors and their children */
+	TSharedPtr< FUICommandInfo > ToggleSelectedHierarchyVisibility;
+
 	/** Shows all actors at startup */
 	TSharedPtr< FUICommandInfo > ShowAllStartup;
 
@@ -371,6 +380,12 @@ public:
 
 	/** Hides selected actors at startup */
 	TSharedPtr< FUICommandInfo > HideSelectedStartup;
+
+	/** Shows selected actors and their current children at startup */
+	TSharedPtr< FUICommandInfo > ShowSelectedHierarchyStartup;
+
+	/** Hides selected actors and their current children at startup */
+	TSharedPtr< FUICommandInfo > HideSelectedHierarchyStartup;
 
 	/** Cycles through all navigation data to show one at a time */
 	TSharedPtr< FUICommandInfo > CycleNavigationDataDrawn;

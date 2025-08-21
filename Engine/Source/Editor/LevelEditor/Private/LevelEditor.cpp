@@ -1119,6 +1119,24 @@ void FLevelEditorModule::BindGlobalLevelEditorCommands()
 		);
 
 	ActionList.MapAction(
+		Commands.ShowSelectedHierarchy,
+		FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::ExecuteExecCommand, FString( TEXT("ACTOR UNHIDE SELECTED HIERARCHY") ) ),
+		FCanExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::CanShowSelectedActors )
+		);
+
+	ActionList.MapAction(
+		Commands.HideSelectedHierarchy,
+		FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::ExecuteExecCommand, FString( TEXT("ACTOR HIDE SELECTED HIERARCHY") ) ),
+		FCanExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::CanHideSelectedActors )
+		);
+
+	ActionList.MapAction(
+		Commands.ToggleSelectedHierarchyVisibility,
+		FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::ExecuteExecCommand, FString( TEXT("ACTOR TOGGLE SELECTED VISIBILITY HIERARCHY") ) ),
+		FCanExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::CanToggleSelectedActorsVisibility )
+		);
+
+	ActionList.MapAction(
 		Commands.ShowAllStartup,
 		FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::ExecuteExecCommand, FString( TEXT("ACTOR UNHIDE ALL STARTUP") ) )
 		);
@@ -1132,6 +1150,16 @@ void FLevelEditorModule::BindGlobalLevelEditorCommands()
 		Commands.HideSelectedStartup,
 		FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::ExecuteExecCommand, FString( TEXT("ACTOR HIDE SELECTED STARTUP") ) )
 		);
+
+	ActionList.MapAction(
+		Commands.ShowSelectedHierarchyStartup,
+		FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::ExecuteExecCommand, FString( TEXT("ACTOR UNHIDE SELECTED STARTUP HIERARCHY") ) )
+		);
+		
+	ActionList.MapAction(
+        Commands.HideSelectedHierarchyStartup,
+        FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::ExecuteExecCommand, FString( TEXT("ACTOR HIDE SELECTED STARTUP HIERARCHY") ) )
+        );
 
 	ActionList.MapAction(
 		Commands.CycleNavigationDataDrawn,
