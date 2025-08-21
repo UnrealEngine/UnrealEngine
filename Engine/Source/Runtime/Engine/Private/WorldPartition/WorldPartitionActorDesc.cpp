@@ -60,7 +60,7 @@ void FWorldPartitionComponentDesc::Init(const UActorComponent* InComponent)
 	NativeClass = *ComponentNativeClass->GetPathName();
 	
 	// For native class, don't set this
-	if (!ComponentNativeClass->IsNative())
+	if (!ComponentClass->IsNative())
 	{
 		BaseClass = *ComponentClass->GetPathName();
 	}
