@@ -35,6 +35,7 @@ class FCompositePassDeltaKeyerShader : public FGlobalShader
 		SHADER_PARAMETER(FVector4f, Params1)
 		SHADER_PARAMETER(uint32, ScreenType)
 		SHADER_PARAMETER(uint32, Visualization)
+		SHADER_PARAMETER(uint32, bPreserveVignetteAfterKey)
 		SHADER_PARAMETER(uint32, bInvertAlpha)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -93,6 +94,7 @@ namespace UE
 				PassParameters->Params1 = Params1;
 				PassParameters->ScreenType = static_cast<uint32>(ScreenType);
 				PassParameters->Visualization = static_cast<uint32>(Visualization);
+				PassParameters->bPreserveVignetteAfterKey = static_cast<uint32>(bPreserveVignetteAfterKey);
 				PassParameters->bInvertAlpha = static_cast<uint32>(bInvertAlpha);
 	
 				bool bUseCleanPlate = false;
@@ -130,6 +132,7 @@ namespace UE
 			FVector4f Params0;
 			FVector4f Params1;
 			ECompositeDeltaKeyerVisualization Visualization;
+			bool bPreserveVignetteAfterKey;
 			bool bInvertAlpha;
 			TWeakObjectPtr<UTexture> CleanPlateWeakPtr;
 		};
@@ -146,6 +149,8 @@ UCompositePassDeltaKeyer::UCompositePassDeltaKeyer(const FObjectInitializer& Obj
 	, BlueWeight(0.5f)
 	, AlphaThreshold(0.0f, 1.0f)
 	, DespillStrength(1.0f)
+	, DevignetteStrength(0.0f)
+	, bPreserveVignetteAfterKey(true)
 	, Visualization(ECompositeDeltaKeyerVisualization::Key)
 	, bInvertAlpha(false)
 { 
@@ -162,6 +167,7 @@ bool UCompositePassDeltaKeyer::GetProxy(const UE::CompositeCore::FPassInputDecl&
 	Proxy->Params0 = FVector4f(RedWeight, GreenWeight, BlueWeight, DespillStrength);
 	Proxy->Params1 = FVector4f(AlphaThreshold.X, AlphaThreshold.Y, DevignetteStrength, 0.0f);
 	Proxy->ScreenType = ScreenType;
+	Proxy->bPreserveVignetteAfterKey = bPreserveVignetteAfterKey;
 	Proxy->bInvertAlpha = bInvertAlpha;
 	Proxy->Visualization = Visualization;
 	Proxy->CleanPlateWeakPtr = CleanPlate;

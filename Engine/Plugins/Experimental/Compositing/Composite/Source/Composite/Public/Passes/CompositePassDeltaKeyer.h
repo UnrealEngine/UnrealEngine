@@ -88,6 +88,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.0f))
 	float DevignetteStrength;
 
+	/** When enabled, we undo devignetting before outputting the keyed plate. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
+	bool bPreserveVignetteAfterKey;
+
 	/** Vizualize the alpha key or fill. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
 	ECompositeDeltaKeyerVisualization Visualization;

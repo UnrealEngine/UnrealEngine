@@ -26,6 +26,7 @@ float4 Params1;
 uint ScreenType;
 uint Visualization;
 uint bInvertAlpha;
+uint bPreserveVignetteAfterKey;
 
 float2 UVToScreenPos(float2 UV, float2 Extent)
 {
@@ -84,13 +85,12 @@ void MainCS(
 
 	float4 Result = Foreground;
 
-	BRANCH
+	float2 ScreenPos = UVToScreenPos(UV, Input_Extent);
+	float AspectRatio = Output_ViewportSize.y * Output_ViewportSizeInverse.x;
+	float VignetteMask = Vignette(ScreenPos, AspectRatio, DevignetteStrength);
+
 	if(DevignetteStrength > ZeroEpsilon)
 	{
-		float2 ScreenPos = UVToScreenPos(UV, Input_Extent);
-		float AspectRatio = Output_ViewportSize.y * Output_ViewportSizeInverse.x;
-		float VignetteMask = Vignette(ScreenPos, AspectRatio, DevignetteStrength);
-
 		Result.rgb *= rcp(VignetteMask);
 	}
 
@@ -124,6 +124,11 @@ void MainCS(
 
     	// Convert back to RGB
 		Result.rgb = Luv_to_RGB(Foreground_Luv);
+	}
+
+	if(bPreserveVignetteAfterKey > 0 && DevignetteStrength > ZeroEpsilon)
+	{
+		Result.rgb *= VignetteMask;
 	}
 
 	// Apply final alpha threshold
