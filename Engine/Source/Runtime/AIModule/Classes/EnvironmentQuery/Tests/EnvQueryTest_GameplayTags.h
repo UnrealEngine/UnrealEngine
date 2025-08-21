@@ -48,6 +48,11 @@ protected:
 	UPROPERTY(EditAnywhere, Category=GameplayTagCheck)
 	FGameplayTagQuery TagQueryToMatch;
 
+	// If the actor-item being tested doesn't implement IGameplayTagAssetInterface this flag controls whether the actor's components will be traversed in search of a one implementing IGameplayTagAssetInterface. 
+	// Note that only the first found component will be used. 
+	UPROPERTY(EditAnywhere, Config, Category=GameplayTagCheck)
+	bool bSearchComponentsForTags = false;
+
 	// This controls how to treat actors that do not implement IGameplayTagAssetInterface.
 	// When set to True, actors that do not implement the interface will be ignored, meaning
 	// they will not be scored and will not be considered when filtering.

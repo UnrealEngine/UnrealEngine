@@ -103,7 +103,13 @@ void UEnvQueryTest_GameplayTags::RunTest(FEnvQueryInstance& QueryInstance) const
 	for (FEnvQueryInstance::ItemIterator It(this, QueryInstance); It; ++It)
 	{
 		const AActor* ItemActor = GetItemActor(QueryInstance, It.GetIndex());
-		if (const IGameplayTagAssetInterface* GameplayTagAssetInterface = Cast<const IGameplayTagAssetInterface>(ItemActor))
+		const IGameplayTagAssetInterface* GameplayTagAssetInterface = Cast<const IGameplayTagAssetInterface>(ItemActor);
+		if (bSearchComponentsForTags && GameplayTagAssetInterface == nullptr)
+		{
+			GameplayTagAssetInterface = ItemActor->FindComponentByInterface<const IGameplayTagAssetInterface>();
+		}
+
+		if (GameplayTagAssetInterface)
 		{
 			bool bSatisfiesTest = SatisfiesTest(GameplayTagAssetInterface);
 
