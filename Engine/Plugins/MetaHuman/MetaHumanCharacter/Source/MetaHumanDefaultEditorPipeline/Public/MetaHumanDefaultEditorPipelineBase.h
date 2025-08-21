@@ -393,6 +393,10 @@ public:
 		TArray<FMetaHumanGeneratedAssetMetadata>& AssemblyAssetMetadata,
 		const FString& TargetFolder) const override;
 
+	virtual bool IsWardrobeItemCompatibleWithSlot(FName InSlotName, TNotNull<const UMetaHumanWardrobeItem*> InWardrobeItem) const override;
+
+	virtual void SetValidationContext(TScriptInterface<class IMetaHumanValidationContext> InValidationContext) override;
+
 	virtual TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
 	virtual TSubclassOf<AActor> GetEditorActorClass() const override;
 
@@ -503,6 +507,9 @@ protected:
 
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorPipelineSpecification> Specification;
+
+	UPROPERTY(Transient)
+	TScriptInterface<class IMetaHumanValidationContext> ValidationContext;
 
 private:
 

@@ -61,9 +61,17 @@ public:
 	METAHUMANCHARACTERPALETTE_API bool IsPrincipalAssetClassCompatibleWithSlot(FName SlotName, TNotNull<const UClass*> AssetClass) const;
 	
 	/** Returns true if the given Wardrobe Item can be added to the given slot on a palette. */
-	METAHUMANCHARACTERPALETTE_API bool IsWardrobeItemCompatibleWithSlot(FName SlotName, TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem) const;
+	METAHUMANCHARACTERPALETTE_API virtual bool IsWardrobeItemCompatibleWithSlot(FName SlotName, TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem) const;
 		
 	virtual TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const
 		PURE_VIRTUAL(UMetaHumanCharacterEditorPipeline::GetSpecification, return NewObject<UMetaHumanCharacterEditorPipelineSpecification>(););
+
+	/**
+	 * @brief Sets the validation context to be used when validating items during assembly. Can be set to nullptr
+	 * 
+	 * The validation context is ignored unless a pipeline chooses to use it
+	 */
+	METAHUMANCHARACTERPALETTE_API virtual void SetValidationContext(TScriptInterface<class IMetaHumanValidationContext> InValidationContext) {}
+
 #endif // WITH_EDITOR
 };

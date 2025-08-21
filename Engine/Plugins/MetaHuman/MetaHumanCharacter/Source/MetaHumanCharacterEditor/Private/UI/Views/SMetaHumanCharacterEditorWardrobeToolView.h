@@ -68,7 +68,10 @@ private:
 	/** Gets the sections array for the wardrobe asset views panel. */
 	TArray<FMetaHumanCharacterAssetsSection> GetWardrobeAssetViewsSections(const UMetaHumanCharacter* InCharacter, const UMetaHumanCharacterPipelineSpecification* InSpec) const;
 
-	/** True is the item asset is compatible to the given section. */
+	/** True if item is considered valid to be applied in the character */
+	bool IsItemValid(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const;
+
+	/** True is the item asset is compatible to the given section. Called when new items are dropped into the wardrobe panel */
 	bool IsItemCompatible(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item, const FMetaHumanCharacterAssetsSection& Section) const;
 
 	/** True is the item asset is checked. */

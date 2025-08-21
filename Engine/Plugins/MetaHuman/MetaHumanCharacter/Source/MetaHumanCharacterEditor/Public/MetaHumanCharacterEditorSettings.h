@@ -120,6 +120,15 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Wardrobe", meta=(DisplayName="New Wardrobe Default Asset Paths"))
 	TArray<FMetaHumanCharacterAssetsSection> WardrobePaths;
 
+	// Whether or not to run validation of wardrobe items. Disabling this will allow potentially incompatible items to be applied
+	// to a MetaHuman Character
+	UPROPERTY(config, EditAnywhere, Category = "Wardrobe|Validation")
+	bool bEnableWardrobeItemValidation = true;
+
+	// If enabled, prevents the Message Log from automatically opening even if there are warnings or errors.
+	UPROPERTY(config, EditAnywhere, Category = "Wardrobe|Validation")
+	bool bSupressMessageLogWhenValidatingItems = false;
+	
 	UPROPERTY(config, EditAnywhere, Category = "RenderingQuality", EditFixedSize, NoClear)
 	TMap<EMetaHumanCharacterRenderingQuality, FPostProcessSettings> DefaultRenderingQualities;
 

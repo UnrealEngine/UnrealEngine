@@ -13,6 +13,7 @@
 #include "MetaHumanCharacterPaletteUnpackHelpers.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCharacterTextureUtils.h"
+#include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanDefaultEditorPipelineLog.h"
 #include "MetaHumanDefaultPipelineBase.h"
@@ -21,6 +22,7 @@
 #include "ProjectUtilities/MetaHumanProjectUtilities.h"
 #include "MetaHumanTypesEditor.h"
 #include "MetaHumanCharacterPalette.h"
+#include "IMetaHumanValidationContext.h"
 
 #include "ChaosClothAsset/ClothAssetBase.h"
 #include "ChaosOutfitAsset/BodyUserData.h"
@@ -70,7 +72,6 @@
 #include "MetaHumanRigLogicUnpackLibrary.h"
 #include "MetaHumanCommonDataUtils.h"
 
-extern UNREALED_API UEditorEngine* GEditor;
 
 #define LOCTEXT_NAMESPACE "MetaHumanDefaultEditorPipelineBase"
 
@@ -717,11 +718,11 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 				FMetaHumanCharacterPartOutput& OutputStruct = BuildOutput.InitializeAs<FMetaHumanCharacterPartOutput>();
 				OutputStruct.GeneratedAssets = GeneratedAssets;
 			}
-		}
 
-		if (BuildOutput.IsValid())
-		{
-			BuiltData->PaletteBuiltData.ItemBuiltData.Add(FMetaHumanPaletteItemPath(Item.GetItemKey()), MoveTemp(ItemBuiltData));
+			if (BuildOutput.IsValid())
+			{
+				BuiltData->PaletteBuiltData.ItemBuiltData.Add(FMetaHumanPaletteItemPath(Item.GetItemKey()), MoveTemp(ItemBuiltData));
+			}
 		}
 	}
 
@@ -946,7 +947,9 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 		const FMetaHumanPaletteItemPath ItemPath(Item.GetItemKey());
 
 		if (Item.SlotName == NAME_None
+			|| Item.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character
 			|| !Item.WardrobeItem
+			|| !IsWardrobeItemCompatibleWithSlot(Item.SlotName, Item.WardrobeItem)
 			|| SortedItemsToExclude.Contains(ItemPath))
 		{
 			continue;
@@ -1700,6 +1703,26 @@ bool UMetaHumanDefaultEditorPipelineBase::TryUnpackObject(
 	}
 
 	return TryMoveObjectToAssetPackage(Object, InOutAssetPath);
+}
+
+bool UMetaHumanDefaultEditorPipelineBase::IsWardrobeItemCompatibleWithSlot(FName InSlotName, TNotNull<const UMetaHumanWardrobeItem*> InWardrobeItem) const
+{
+	const bool bIsCompatibleWithSlot = Super::IsWardrobeItemCompatibleWithSlot(InSlotName, InWardrobeItem);
+
+	bool bIsItemValid = true;
+	
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	if (Settings->bEnableWardrobeItemValidation && IsValid(ValidationContext.GetObject()))
+	{
+		bIsItemValid = ValidationContext->ValidateWardrobeItem(InWardrobeItem);
+	}	
+
+	return bIsCompatibleWithSlot && bIsItemValid;
+}
+
+void UMetaHumanDefaultEditorPipelineBase::SetValidationContext(TScriptInterface<IMetaHumanValidationContext> InValidationContext)
+{
+	ValidationContext = InValidationContext;
 }
 
 bool UMetaHumanDefaultEditorPipelineBase::TryMoveObjectToAssetPackage(
