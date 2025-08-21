@@ -1880,8 +1880,10 @@ void FClothingSimulationSolver::ApplyPreSimulationTransforms()
 
 	for (FClothingSimulationCloth* const Cloth : Cloths)
 	{
-		check(Cloth);
-		Cloth->ApplyPreSimulationTransforms(this, DeltaLocalSpaceLocation, PreSimulationTransforms[Cloth->GetGroupId()], DeltaTime);
+		if (Cloth && PreSimulationTransforms.IsValidIndex(Cloth->GetGroupId()))
+		{
+			Cloth->ApplyPreSimulationTransforms(this, DeltaLocalSpaceLocation, PreSimulationTransforms[Cloth->GetGroupId()], DeltaTime);
+		}
 	}
 }
 
