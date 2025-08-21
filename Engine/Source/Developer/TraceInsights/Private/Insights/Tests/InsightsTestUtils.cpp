@@ -14,6 +14,7 @@
 #include "TraceServices/AnalysisService.h"
 #include "TraceServices/ITraceServicesModule.h"
 #include "TraceServices/Model/AnalysisSession.h"
+#include "TraceServices/Model/Diagnostics.h"
 #include "TraceServices/ModuleService.h"
 
 // TraceInsightsCore
@@ -40,17 +41,21 @@ FInsightsTestUtils::FInsightsTestUtils(FAutomationTestBase* InTest) :
 
 bool FInsightsTestUtils::AnalyzeTrace(const TCHAR* Path) const
 {
-	IUnrealInsightsModule& TraceInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
-
-	if (!FPaths::FileExists(Path))
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = GetSession(Path);
+	if (!Session)
 	{
-		Test->AddError(FString::Printf(TEXT("File does not exist: %s."), Path));
+		Test->AddError(TEXT("Session analysis failed to start."));
 		return false;
 	}
 
-	TraceInsightsModule.StartAnalysisForTraceFile(Path);
-	auto Session = TraceInsightsModule.GetAnalysisSession();
-	if (Session == nullptr)
+	return AnalyzeTrace(Session);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FInsightsTestUtils::AnalyzeTrace(TSharedPtr<const TraceServices::IAnalysisSession> Session) const
+{
+	if (!Session)
 	{
 		Test->AddError(TEXT("Session analysis failed to start."));
 		return false;
@@ -81,6 +86,23 @@ bool FInsightsTestUtils::AnalyzeTrace(const TCHAR* Path) const
 	Test->AddInfo(FString::Format(TEXT("Session analysis took {0} seconds."), { Duration }));
 
 	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedPtr<const TraceServices::IAnalysisSession> FInsightsTestUtils::GetSession(const TCHAR* TraceFilePath) const
+{
+	IUnrealInsightsModule& TraceInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
+
+	if (!FPaths::FileExists(TraceFilePath))
+	{
+		Test->AddError(FString::Printf(TEXT("File does not exist: %s."), TraceFilePath));
+		return nullptr;
+	}
+
+	TraceInsightsModule.StartAnalysisForTraceFile(TraceFilePath);
+
+	return TraceInsightsModule.GetAnalysisSession();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -131,7 +153,7 @@ bool FInsightsTestUtils::IsUnrealTraceServerReady(const TCHAR* Host, int32 Port)
 		return false;
 	}
 	const UE::Trace::FStoreClient::FVersion* Version = StoreClient->GetVersion();
-	if (Version == nullptr)
+	if (!Version)
 	{
 		Test->AddError(TEXT("Cannot get version of UTS"));
 		return false;
@@ -301,6 +323,7 @@ void FInsightsTestUtils::ResetSession() const
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
 TSharedPtr<UE::Trace::FStoreClient> FInsightsTestUtils::CreateStoreClient(const TCHAR* Host, int32 Port) const
 {
 	TSharedPtr<UE::Trace::FStoreClient> StoreClient(UE::Trace::FStoreClient::Connect(Host, Port));
@@ -311,12 +334,16 @@ TSharedPtr<UE::Trace::FStoreClient> FInsightsTestUtils::CreateStoreClient(const 
 	return StoreClient;
 }
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 uint32 FInsightsTestUtils::GetValidSessionCount(TSharedPtr<UE::Trace::FStoreClient> StoreClient) const
 {
 	uint32 SessionCount = StoreClient->GetSessionCount();
 	Test->AddInfo(FString::Printf(TEXT("The SessionCount is %d"), SessionCount));
 	return SessionCount;
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 const UE::Trace::FStoreClient::FTraceInfo* FInsightsTestUtils::FindTraceInfoByName(TSharedPtr<UE::Trace::FStoreClient> StoreClient, const FString& TraceName) const
 {
@@ -347,6 +374,44 @@ const UE::Trace::FStoreClient::FTraceInfo* FInsightsTestUtils::FindTraceInfoByNa
 	Test->AddInfo(FString::Printf(TEXT("The trace with name %s does not have live status"), *TraceName));
 	return nullptr;
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FInsightsTestUtils::GetMetadata(const FString& TraceFilePath, TMap<FString, FString>& OutMetadata) const
+{
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = GetSession(*TraceFilePath);
+	if (!Session)
+	{
+		Test->AddError(TEXT("Unable to retrieve metadata from an invalid session."));
+		return false;
+	}
+
+	AnalyzeTrace(Session);
+
+	TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+	const TraceServices::IDiagnosticsProvider* DiagnosticsProvider = TraceServices::ReadDiagnosticsProvider(*Session.Get());
+	if (DiagnosticsProvider && DiagnosticsProvider->IsSessionInfoAvailable())
+	{
+		TraceServices::FSessionInfo SessionInfo = DiagnosticsProvider->GetSessionInfo();
+
+		OutMetadata.Add("Platform", SessionInfo.Platform);
+		OutMetadata.Add("AppName", SessionInfo.AppName);
+		OutMetadata.Add("ProjectName", SessionInfo.ProjectName);
+		OutMetadata.Add("Branch", SessionInfo.Branch);
+		OutMetadata.Add("BuildVersion", SessionInfo.BuildVersion);
+		OutMetadata.Add("Changelist", FString::FromInt(SessionInfo.Changelist));
+		OutMetadata.Add("BuildConfigurationType", LexToString(SessionInfo.ConfigurationType));
+		OutMetadata.Add("BuildTargetType", LexToString(SessionInfo.TargetType));
+		OutMetadata.Add("CommandLine", SessionInfo.CommandLine);
+
+		return true;
+	}
+
+	Test->AddError(TEXT("Metadata map is empty"));
+	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool FInsightsTestUtils::IsTraceHasLiveStatus(const FString& TraceName, const TCHAR* Host, int32 Port) const
 {
@@ -398,6 +463,8 @@ FString FInsightsTestUtils::GetLiveTrace(const TCHAR* Host, int32 Port) const
 	Test->AddInfo(TEXT("There isn't any live trace"));
 	return TEXT("");
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FString FInsightsTestUtils::FInsightsTestUtils::GetUTSPath() const
 {
