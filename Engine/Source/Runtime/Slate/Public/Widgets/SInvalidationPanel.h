@@ -44,7 +44,7 @@ public:
 	SLATE_API virtual FChildren* GetAllChildren() override;
 
 	/** Returns true when the invalidation panel is able to cache the widgets. **/
-	SLATE_API virtual bool GetCanCache() const;
+	SLATE_API bool GetCanCache() const;
 
 	SLATE_API void SetCanCache(bool InCanCache);
 

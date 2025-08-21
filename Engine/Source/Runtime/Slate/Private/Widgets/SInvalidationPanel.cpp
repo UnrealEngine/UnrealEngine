@@ -92,7 +92,7 @@ void SInvalidationPanel::Construct( const FArguments& InArgs )
 
 FChildren* SInvalidationPanel::GetAllChildren()
 {
-	// The default implementation would call SInvalidationPanel::GetChildren would is always empty if we can cache
+	// The default implementation would call SInvalidationPanel::GetChildren which is always empty if we can cache
 	return SCompoundWidget::GetChildren();
 }
 

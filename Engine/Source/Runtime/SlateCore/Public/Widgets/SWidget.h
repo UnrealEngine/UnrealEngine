@@ -1523,7 +1523,7 @@ public:
 
 	/**
 	 * Returns true if this widget and all of its children support invalidation.
-	 * This value is cached and reused unless bUseCachedValue is set to true.
+	 * This value is cached and reused unless bUseCachedValue is set to false.
 	 */
 	SLATECORE_API virtual bool SupportsInvalidationRecursive(bool bUseCachedValue = true) const;
 private:
