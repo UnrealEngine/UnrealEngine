@@ -878,8 +878,8 @@ namespace Metasound::Frontend
 		// To register a data type, an input node must be able to instantiate it.
 		static constexpr bool bCanRegister = TInputNode<DataType, EVertexAccessType::Reference>::bCanRegister;
 
-		// If a data type has been successfully registered, this will be true.
-		static const bool bSuccessfullyRegistered;
+		// This is no longer used.
+		static const bool bSuccessfullyRegistered = false;
 	};
 }
 
