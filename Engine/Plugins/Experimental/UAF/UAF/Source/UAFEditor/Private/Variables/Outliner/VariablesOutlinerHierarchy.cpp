@@ -30,6 +30,9 @@ void FVariablesOutlinerHierarchy::CreateItems(TArray<FSceneOutlinerTreeItemPtr>&
 {
 	SVariablesOutliner* Outliner = static_cast<FVariablesOutlinerMode* const>(Mode)->GetOutliner();
 
+	WeakProcessedAssets.Reset();
+	WeakProcessedStructs.Reset();
+
 	if(Outliner->Assets.Num())
 	{
 		// Process first asset only for now
@@ -124,6 +127,13 @@ void FVariablesOutlinerHierarchy::ProcessAsset(const TSoftObjectPtr<UAnimNextRig
 		return;
 	}
 
+	if (WeakProcessedAssets.Contains(Asset))
+	{
+		return;
+	}
+
+	WeakProcessedAssets.Add(Asset);
+
 	UE_CLOG(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(),LogAnimation, Warning, TEXT("ProcessAsset: %s %i"), *InSoftAsset.GetAssetName(), Depth);
 		
 	TArray<FSceneOutlinerTreeItemPtr> ParentItems;
@@ -153,6 +163,13 @@ void FVariablesOutlinerHierarchy::ProcessAsset(const TSoftObjectPtr<UAnimNextRig
 			{				
 				if (const UScriptStruct* Struct = InSharedVariablesEntry->GetStruct())
 				{
+					if (WeakProcessedStructs.Contains(Struct))
+					{
+						return true;
+					}
+
+					WeakProcessedStructs.Add(Struct);
+
 					if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FVariablesOutlinerStructSharedVariablesItem>(InSharedVariablesEntry))
 					{
 						OutItems.Add(Item);
@@ -171,9 +188,11 @@ void FVariablesOutlinerHierarchy::ProcessAsset(const TSoftObjectPtr<UAnimNextRig
 							EntryItem->WeakSharedVariablesEntry = InSharedVariablesEntry;
 							EntryItem->SortValue = Index++;
 							OutItems.Add(Item);
+
+							UE_CLOG(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(), LogAnimation, Warning, TEXT("\t- FVariablesOutlinerEntryItem: %s %i"), *Property->GetName(), EntryItem->SortValue);
 						}
 					}
-				}				
+				}
 			}
 			break;
 		}		
@@ -235,9 +254,9 @@ void FVariablesOutlinerHierarchy::ProcessAsset(const TSoftObjectPtr<UAnimNextRig
 		}
 	};
 
-	if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FVariablesOutlinerAssetItem>(FVariablesOutlinerAssetItem::FItemData{InSoftAsset, AssetDepth, OutSharedVariableSourcePaths}))
+	if (FSceneOutlinerTreeItemPtr AssetItem = Mode->CreateItemFor<FVariablesOutlinerAssetItem>(FVariablesOutlinerAssetItem::FItemData{InSoftAsset, AssetDepth, OutSharedVariableSourcePaths}))
 	{
-		OutItems.Add(Item);
+		OutItems.Add(AssetItem);
 
 		UE_CLOG(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(), LogAnimation, Warning, TEXT("* FVariablesOutlinerAssetItem: %s %i"), *InSoftAsset.GetAssetName(), AssetDepth);
 
@@ -251,7 +270,6 @@ void FVariablesOutlinerHierarchy::ProcessAsset(const TSoftObjectPtr<UAnimNextRig
 				EntryItem->SortValue = (CategoryIndex != INDEX_NONE ? ((CategoryIndex + 1) * NumberOfVariableSortValueEntriesInCategory) : 0) + Index++;
 				OutItems.Add(Item);
 				
-				OutItems.Add(Item);
 				UE_CLOG(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(), LogAnimation, Warning, TEXT("\t- FVariablesOutlinerEntryItem: %s %i %s"), *InVariable->GetEntryName().ToString(), Item->CastTo<FVariablesOutlinerEntryItem>()->SortValue, InVariable->GetVariableCategory().GetData());
 
 				// Add category item on demand (to ensure we do not end up with empty category item hierarchies)

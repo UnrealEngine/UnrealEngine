@@ -25,6 +25,9 @@ public:
 	// End ISceneOutlinerHierarchy overrides
 protected:
 	void ProcessAsset(const TSoftObjectPtr<UAnimNextRigVMAsset>& InSoftAsset, int32 Depth, TArray<FSceneOutlinerTreeItemPtr>& OutItems, TArray<const FSoftObjectPath>& OutSharedVariableSourcePaths) const;
+
+	mutable TSet<TWeakObjectPtr<const UAnimNextRigVMAsset>> WeakProcessedAssets;
+	mutable TSet<TWeakObjectPtr<const UScriptStruct>> WeakProcessedStructs;
 };
 
 }
