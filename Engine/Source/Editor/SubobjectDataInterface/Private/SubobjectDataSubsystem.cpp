@@ -1224,8 +1224,23 @@ int32 USubobjectDataSubsystem::DeleteSubobjects(const FSubobjectDataHandle& Cont
 	{
 		return NumDeletedSubobjects;
 	}
-	const FSubobjectData* ContextData = ContextHandle.GetData();
-	UObject* ContextObj = ContextData->GetMutableObject();
+	const FSubobjectData* SubobjectData = ContextHandle.GetData();
+	if (!SubobjectData)
+	{
+		return NumDeletedSubobjects;
+	}
+	
+	if (const FSubobjectDataSubsystemAdapterBase* Adapter = FindSubsystemAdapter(SubobjectData->GetContextData()))
+	{
+		NumDeletedSubobjects = Adapter->DeleteSubobjects(
+			ContextHandle,
+			SubobjectsToDelete);
+		
+		return NumDeletedSubobjects;
+	}
+
+	
+	UObject* ContextObj = SubobjectData->GetMutableObject();
 	check(ContextObj);
 
 	ContextObj->Modify();

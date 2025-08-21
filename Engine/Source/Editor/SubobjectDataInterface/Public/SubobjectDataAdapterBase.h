@@ -77,6 +77,7 @@ class FSubobjectDataSubsystemAdapterBase
 public:
 	UE_API virtual ~FSubobjectDataSubsystemAdapterBase();
 	UE_API virtual void GatherSubobjectData(const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& ContextData, TArray<FSubobjectDataHandle>& OutArray, TFunctionRef<FSubobjectDataHandle()> CreateSubobjectData) const;
+	UE_API virtual int32 DeleteSubobjects(const FSubobjectDataHandle& ContextHandle, const TArray<FSubobjectDataHandle>& SubobjectsToDelete) const;
 };
 
 

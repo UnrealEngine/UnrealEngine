@@ -35,6 +35,13 @@ void FSubobjectDataSubsystemAdapterBase::GatherSubobjectData(const TInstancedStr
 {
 }
 
+int32 FSubobjectDataSubsystemAdapterBase::DeleteSubobjects(
+	const FSubobjectDataHandle& ContextHandle,
+	const TArray<FSubobjectDataHandle>& SubobjectsToDelete) const
+{
+	return 0;
+}
+
 FSubobjectDataAdapterBase::~FSubobjectDataAdapterBase() = default;
 
 bool FSubobjectDataAdapterBase::CanEdit(const FSubobjectData& Data) const
