@@ -107,9 +107,9 @@ uint2 PackJob(FSharedMarkingJob Job)
 		| (Job.RectPages.z << 11U) 
 		| (Job.RectPages.w << 4u)
 		| Job.FlagMask;
-	Packed.y = (Job.VirtualShadowMapId << 8U) 
-		| (Job.MipLevel << 4U) 
-		| (Job.MarkPageDirtyFlags & 0xF);
+	Packed.y = (Job.VirtualShadowMapId << 10U) 
+		| (Job.MipLevel << 6U) 
+		| (Job.MarkPageDirtyFlags & 0x3F);
 	return Packed;
 }
 
@@ -121,9 +121,9 @@ FSharedMarkingJob UnpackJob(uint2 Packed)
 	Job.RectPages.z = (Packed.x >> 11u) & 0x7Fu;
 	Job.RectPages.w = (Packed.x >> 4u) &  0x7Fu;
 	Job.FlagMask = Packed.x & 0xFu;
-	Job.VirtualShadowMapId = Packed.y >> 8U;
-	Job.MipLevel = (Packed.y >> 4) & 0x7;
-	Job.MarkPageDirtyFlags = (Packed.y & 0xF);
+	Job.VirtualShadowMapId = Packed.y >> 10U;
+	Job.MipLevel = (Packed.y >> 6u) & 0x7;
+	Job.MarkPageDirtyFlags = (Packed.y & 0x3F);
 	return Job;
 }
 
@@ -329,7 +329,7 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 
 						uint NumMappedPages = 0U;
 						{
-							const uint MarkPageDirtyFlags = VirtualShadowMapGetMarkPageDirtyFlags(bInvalidatePages, bCacheAsStatic, Cull.bIsViewUncached, bAllowWPO);
+							const uint MarkPageDirtyFlags = VirtualShadowMapGetMarkPageDirtyFlags(bCacheAsStatic, bInvalidatePages, bAllowWPO);
 
 							uint2 RectPagesSize = (RectPages.zw + 1u) - RectPages.xy;
 							bool bIsSmallJob = RectPagesSize.x * RectPagesSize.y <= MAX_SINGLE_THREAD_MARKING_AREA;

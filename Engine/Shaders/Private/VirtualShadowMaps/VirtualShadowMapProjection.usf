@@ -650,14 +650,19 @@ void OutputVisualize(
 
 			if (bValidPageAddress)
 			{
-				bool bDirty = (pPageMeta.Flags & VSM_EXTENDED_FLAG_DIRTY) != 0U;
+				// TODO: Rethink some of these modes...
+				bool bStaticDirty = (pPageMeta.Flags & VSM_EXTENDED_FLAG_STATIC_DIRTY) != 0U;
+				bool bDynamicDirty = (pPageMeta.Flags & VSM_EXTENDED_FLAG_DYNAMIC_DIRTY) != 0U;
 
-				if (bDirty)
+				if (bStaticDirty)
 				{
 					DirtyColor.x = 1.0f;
-
-					PageColor = lerp(PageColor, DirtyColor, 0.8f);
 				}
+				if (bDynamicDirty)
+				{
+					DirtyColor.y = 1.0f;
+				}
+				PageColor = lerp(PageColor, DirtyColor, 0.8f);
 			}
 			Output = float4(PageColor, 1.0);
 
@@ -699,7 +704,8 @@ void OutputVisualize(
 		}
 		else if ( VisualizeModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_MERGED_PAGE)
 		{
-			bool bMerged = ((pPageMeta.Flags & VSM_EXTENDED_FLAG_DIRTY) != 0U) && (pPageMeta.Flags & VSM_EXTENDED_FLAG_VIEW_UNCACHED) == 0U;
+			// TODO: Maybe rethink this mode a bit
+			bool bMerged = ((pPageMeta.Flags & VSM_EXTENDED_FLAG_STATIC_DIRTY) != 0U);
 			if (bOneLightVisible)
 			{
 				float3 Color = float3(0, 1, 0);

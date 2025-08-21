@@ -114,7 +114,10 @@ static TAutoConsoleVariable<int32> CVarVirtualShadowMapNaniteAllowMultipassViews
 static TAutoConsoleVariable<int32>  CVarForceInvalidateLocalVSM(
 	TEXT("r.Shadow.Virtual.Cache.ForceInvalidateLocal"),
 	0,
-	TEXT("Forces local light VSMs (including distant lights) to always invalidate every frame. Generally only used for debugging."),
+	TEXT("Controls local light VSM invalidation behavior:\n")
+	TEXT("0: No forced invalidation (default)\n")
+	TEXT("1: Force invalidate all non-distant lights\n")
+	TEXT("2: Force invalidate all lights"),
 	ECVF_RenderThreadSafe);
 
 extern TAutoConsoleVariable<int32> CVarMarkPixelPagesMipModeLocal;
@@ -366,7 +369,7 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 	LocalLightSetup.ProjectedShadowInfo = ProjectedShadowInfo;
 	LocalLightSetup.LightSceneInfo = LightSceneInfo;
 
-	const FLightSceneProxy* LightSceneProxy = ProjectedShadowInfo->GetLightSceneInfo().Proxy;
+	const FLightSceneProxy* LightSceneProxy = LightSceneInfo->Proxy;
 	const float ResolutionLODBiasLocal = GetResolutionLODBiasLocal(ShadowScene.GetLightMobilityFactor(LightId), LightSceneProxy->GetVSMResolutionLodBias());
 
 	// Compute conservative mip level estimate based on radius of the bounding sphere.
@@ -426,7 +429,6 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 			
 			const float DistantLightForceCacheFootprintFraction = FMath::Clamp(CVarDistantLightForceCacheFootprintFraction.GetValueOnRenderThread(), 0.0f, 1.0f);
 			bShouldForceTimeSliceDistantUpdate = (bIsDistantLight && MaxScreenRadius <= BiasedFootprintThreshold * DistantLightForceCacheFootprintFraction);
-
 		}
 	}
 	
@@ -435,13 +437,27 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 	TSharedPtr<FVirtualShadowMapPerLightCacheEntry> PerLightCacheEntry = CacheManager->FindCreateLightCacheEntry(LightId, 0, NumMaps);
 	LocalLightSetup.PerLightCacheEntry = PerLightCacheEntry;
 
+	const int32 ForceInvalidateLocalMode = CVarForceInvalidateLocalVSM.GetValueOnRenderThread();
+	// In mode 1 we force invalidate all non-distant lights
+	// In mode 2 we force invalidate all lights, even distant ones
+	const bool bAllowInvalidation = !bShouldForceTimeSliceDistantUpdate;
+	bool bForceInvalidate = !CacheManager->IsCacheEnabled();
+	if (ForceInvalidateLocalMode > 1)
+	{
+		bForceInvalidate = true;
+	}
+	else if (ForceInvalidateLocalMode != 0)
+	{
+		bForceInvalidate = bForceInvalidate || (!bIsDistantLight);
+	}
+
 	PerLightCacheEntry->UpdateLocal(
 		ProjectedShadowInitializer,
 		LightSceneProxy->GetOrigin(),
 		LightSceneProxy->GetRadius(),
 		bIsDistantLight,
-		!CacheManager->IsCacheEnabled() || (CVarForceInvalidateLocalVSM.GetValueOnRenderThread() != 0),
-		!bShouldForceTimeSliceDistantUpdate,
+		bForceInvalidate,
+		bAllowInvalidation,
 		IsVirtualShadowMapLocalReceiverMaskEnabled());
 
 	if (bIsDistantLight && PerLightCacheEntry->GetLastScheduledFrameNumber() == Scene.GetFrameNumber())
@@ -763,6 +779,8 @@ void FShadowSceneRenderer::RenderVirtualShadowMaps(FRDGBuilder& GraphBuilder, bo
 
 void FShadowSceneRenderer::DispatchVirtualShadowMapViewAndCullingSetup(FRDGBuilder& GraphBuilder, TConstArrayView<FProjectedShadowInfo*> VirtualShadowMapShadows)
 {
+	SCOPED_NAMED_EVENT(FShadowSceneRenderer_DispatchVirtualShadowMapViewAndCullingSetup, FColor::Orange);
+
 	// Unconditionally update GPU physical pages (on all GPUs) with new VSM IDs/addresses
 	VirtualShadowMapArray.UpdatePhysicalPageAddresses(GraphBuilder);
 
@@ -818,7 +836,7 @@ void FShadowSceneRenderer::PostSetupDebugRender()
 				}
 				else
 				{
-					DrawWireSphereAutoSides(&DebugPDI, -LightSetup.ProjectedShadowInfo->PreShadowTranslation, Color, LightSetup.LightSceneInfo->Proxy->GetRadius(), SDPG_World);
+					DrawWireSphereAutoSides(&DebugPDI, LightSetup.LightSceneInfo->Proxy->GetOrigin(), Color, LightSetup.LightSceneInfo->Proxy->GetRadius(), SDPG_World);
 				}
 			}
 		}
@@ -828,9 +846,8 @@ void FShadowSceneRenderer::PostSetupDebugRender()
 #endif
 }
 
-void FShadowSceneRenderer::RenderVirtualShadowMaps(
-	FRDGBuilder& GraphBuilder, 
-	bool bNaniteEnabled, 
+void FShadowSceneRenderer::BeginMarkVirtualShadowMapPages(
+	FRDGBuilder& GraphBuilder,
 	const FSingleLayerWaterPrePassResult* SingleLayerWaterPrePassResult,
 	const FFrontLayerTranslucencyData& FrontLayerTranslucencyData,
 	const Froxel::FRenderer& FroxelRenderer)
@@ -840,15 +857,32 @@ void FShadowSceneRenderer::RenderVirtualShadowMaps(
 		return;
 	}
 
-	VirtualShadowMapArray.BuildPageAllocations(GraphBuilder,
-		SceneRenderer.GetActiveSceneTextures(),
-		SceneRenderer.Views,
+	RDG_EVENT_SCOPE(GraphBuilder, "VirtualShadowMapMarkPages");
+	RDG_GPU_STAT_SCOPE(GraphBuilder, VirtualShadowMapMarkPages);
+
+	VirtualShadowMapArray.BeginMarkPages(
+		GraphBuilder,
 		SceneRenderer,
-		SceneRenderer.VisibleLightInfos,
 		SingleLayerWaterPrePassResult,
 		FrontLayerTranslucencyData,
 		FroxelRenderer,
-		AreAnyLocalLightsPreset()
+		AreAnyLocalLightsPresent()
+	);
+}
+
+void FShadowSceneRenderer::RenderVirtualShadowMaps(
+	FRDGBuilder& GraphBuilder, 
+	bool bNaniteEnabled)
+{
+	if (!VirtualShadowMapArray.IsEnabled())
+	{
+		return;
+	}
+
+	VirtualShadowMapArray.BuildPageAllocations(
+		GraphBuilder,
+		SceneRenderer.GetActiveSceneTextures(),
+		SceneRenderer.Views
 	);
 
 	RenderVirtualShadowMaps(GraphBuilder, bNaniteEnabled, CVarNaniteShadowsUpdateStreaming.GetValueOnRenderThread() != 0);
@@ -940,7 +974,7 @@ void FShadowSceneRenderer::RenderVirtualShadowMapProjection(
 TArray<int32, SceneRenderingAllocator> FShadowSceneRenderer::GatherClipmapIds(int32 ViewIndex) const
 {
 	TArray<int32, SceneRenderingAllocator> Result;
-	Result.Reserve(DirectionalLights.Num() * EVirtualShadowTypeId::Max );
+	Result.Reserve(DirectionalLights.Num() * EVirtualShadowTypeId::Max);
 
 	for (const FDirectionalLightShadowFrameSetup& DirSetup : DirectionalLights)
 	{

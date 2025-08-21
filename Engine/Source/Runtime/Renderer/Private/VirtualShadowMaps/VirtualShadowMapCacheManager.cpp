@@ -454,6 +454,34 @@ FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector::FInvalidati
 	uint32 Num = Manager.CachePrimitiveAsDynamic.Num();
 	InvalidatedPrimitives.SetNum(Num, false);
 	RemovedPrimitives.SetNum(Num, false);
+
+	{
+		SCOPED_NAMED_EVENT(FScene_VirtualShadowCollectVSMsForInvalidation, FColor::Orange);
+
+		// Make a list of VSM IDs that might need invalidation up front so we can use it
+		// for load balancing individual invalidations.
+		// NOTE: We still do this twice redundantly (once for pre, once for post), but TBD
+		for (auto& It : Manager.CacheEntries)
+		{
+			const FVirtualShadowMapPerLightCacheEntry& CacheEntry = *It.Value;
+
+			// We don't need explicit invalidations for force invalidated/uncached lights
+			// TODO: Should this just be an IsDistantLight check instead? Do we care if it has been rendered yet?
+			// TODO: This sort of "is there potentially cached data we need to invalidate" should be
+			// wrapped up into a more explicit function.
+			if (CacheEntry.IsFullyCached() || CacheEntry.IsUncached() || CacheEntry.IsInvalidated())
+			{
+				continue;
+			}
+			int32 VirtualShadowMapId = CacheEntry.GetVirtualShadowMapId();
+			if (VirtualShadowMapId < 0)
+			{
+				continue;
+			}
+
+			CacheEntriesForInvalidation.Add(&CacheEntry);
+		}
+	}
 }
 
 void FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector::AddPrimitivesToInvalidate()
@@ -561,10 +589,10 @@ void FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector::AddInv
 	const FBoxSphereBounds PrimitiveBounds = PrimitiveSceneInfo->Proxy->GetBounds();
 	const bool bCachePrimativeAsDynamic = Manager.CachePrimitiveAsDynamic[PersistentPrimitiveIndex.Index];
 	
-	for (auto& CacheEntry : Manager.CacheEntries)
+	for (auto& CacheEntry : CacheEntriesForInvalidation)
 	{
 		AddInvalidation(
-			*CacheEntry.Value,
+			*CacheEntry,
 			InstanceSceneDataOffset,
 			NumInstanceSceneDataEntries,
 			bCachePrimativeAsDynamic,
@@ -580,18 +608,7 @@ void FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector::AddInv
 	bool bCachePrimitiveAsDynamic,
 	bool bLightRadiusCulling,
 	const FBoxSphereBounds& PrimitiveBounds)
-{
-	int32 VirtualShadowMapId = CacheEntry.GetVirtualShadowMapId();
-	if (VirtualShadowMapId < 0)
-	{
-		return;
-	}
-
-	// We don't need explicit invalidations for force invalidated/uncached lights
-	if (CacheEntry.IsUncached())
-	{
-		return;
-	}
+{	
 	// We don't need explicit dynamic invalidations when using receiver mask
 	if (bCachePrimitiveAsDynamic && CacheEntry.ShouldUseReceiverMask())
 	{
@@ -602,7 +619,12 @@ void FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector::AddInv
 	{
 		return;
 	}
-	
+	int32 VirtualShadowMapId = CacheEntry.GetVirtualShadowMapId();
+	if (VirtualShadowMapId < 0)
+	{
+		return;
+	}
+
 	// Add item for each shadow map explicitly, inflates host data but improves load balancing
 	const int32 NumEntries = CacheEntry.ShadowMapEntries.Num();
 	for (int32 Index = 0; Index < NumEntries; ++Index)
@@ -1483,6 +1505,7 @@ void FVirtualShadowMapArrayCacheManager::ExtractFrameData(
 			PrevUniformParameters.PageFlags = nullptr;
 			PrevUniformParameters.PerViewData.LightGridData = nullptr;
 			PrevUniformParameters.PerViewData.NumCulledLightsGrid = nullptr;
+			PrevUniformParameters.PerViewData.DirectionalLightIds = nullptr;
 			PrevUniformParameters.CachePrimitiveAsDynamic = nullptr;
 		}
 
@@ -1779,7 +1802,7 @@ void FVirtualShadowMapArrayCacheManager::UpdateCachePrimitiveAsDynamic(FInvalida
 	const uint32 FramesStaticThreshold = CVarFramesStaticThreshold.GetValueOnRenderThread();
 
 	// Update the cache states of things that are being invalidated
-	for (TConstSetBitIterator<> BitIt(InvalidatingPrimitiveCollector.InvalidatedPrimitives); BitIt; ++BitIt)
+	for (TConstSetBitIterator<SceneRenderingAllocator> BitIt(InvalidatingPrimitiveCollector.InvalidatedPrimitives); BitIt; ++BitIt)
 	{
 		int32 PersistentPrimitiveIndex = BitIt.GetIndex();
 		// Any invalidations mean we set this primitive to dynamic. We already added an invalidation otherwise
@@ -1790,7 +1813,7 @@ void FVirtualShadowMapArrayCacheManager::UpdateCachePrimitiveAsDynamic(FInvalida
 
 	// Zero out anything that was being removed
 	// NOTE: This will be redundant with the invalidated stuff, but shouldn't be a big deal
-	for (TConstSetBitIterator<> BitIt(InvalidatingPrimitiveCollector.RemovedPrimitives); BitIt; ++BitIt)
+	for (TConstSetBitIterator<SceneRenderingAllocator> BitIt(InvalidatingPrimitiveCollector.RemovedPrimitives); BitIt; ++BitIt)
 	{
 		int32 PersistentPrimitiveIndex = BitIt.GetIndex();
 		// TODO: We probably want to start new primitives as dynamic by default instead, but we don't want to have
@@ -1858,7 +1881,7 @@ void FVirtualShadowMapArrayCacheManager::UpdateCachePrimitiveAsDynamic(FInvalida
 
 void FVirtualShadowMapArrayCacheManager::ProcessInvalidations(FRDGBuilder& GraphBuilder, FSceneUniformBuffer &SceneUniformBuffer, FInvalidatingPrimitiveCollector& InvalidatingPrimitiveCollector)
 {
-	if (IsCacheDataAvailable() && PrevUniformParameters.NumFullShadowMaps > 0)
+	if (IsCacheDataAvailable() && PrevUniformParameters.NumShadowMapSlots > 0)
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "Shadow.Virtual.ProcessInvalidations");
 
@@ -1933,6 +1956,7 @@ FVirtualShadowMapArrayCacheManager::FInvalidationPassCommon FVirtualShadowMapArr
 		FRDGBufferSRVRef Uint32SRVDummy = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32)));
 		UniformParameters->PerViewData.LightGridData = Uint32SRVDummy;
 		UniformParameters->PerViewData.NumCulledLightsGrid = Uint32SRVDummy;
+		UniformParameters->PerViewData.DirectionalLightIds = Uint32SRVDummy;
 	}
 	
 	FInvalidationPassCommon Result;
@@ -1973,7 +1997,7 @@ void FVirtualShadowMapArrayCacheManager::ProcessInvalidations(
 {
 	RDG_GPU_MASK_SCOPE(GraphBuilder, CacheValidGPUMask);
 
-	check(InvalidationPassCommon.UniformParameters->NumFullShadowMaps > 0);
+	check(InvalidationPassCommon.UniformParameters->NumShadowMapSlots > 0);
 	check(!Instances.IsEmpty());
 
 	FInvalidateInstancePagesLoadBalancerCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FInvalidateInstancePagesLoadBalancerCS::FParameters>();

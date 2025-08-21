@@ -384,26 +384,19 @@ bool IsDetailGeometry(bool bCacheAsStatic, bool bIsNaniteGeometry, float Instanc
 
 RWStructuredBuffer<uint> OutDirtyPageFlags;
 
-// Allow computing the page flags we are going to write up front so we can skip the entire page loop if
-// we aren't intending to write anything.
 // NOTE: If you add flags here the encoding in PackJob in VirtualShadowMapPhysicalPageManagement.usf may also need to be updated
-#define VSM_MARK_PAGE_DIRTY_FLAG_HZB 					1
-#define VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_DYNAMIC 	2
-#define VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_STATIC 		4
-#define VSM_MARK_PAGE_DIRTY_FLAG_WPO_ALLOWED			8
+#define VSM_MARK_PAGE_DIRTY_FLAG_DYNAMIC				1
+#define VSM_MARK_PAGE_DIRTY_FLAG_STATIC					2
+#define VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_DYNAMIC 	4
+#define VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_STATIC 		8
+#define VSM_MARK_PAGE_DIRTY_FLAG_WPO_ALLOWED			16
 
-// If return flags are 0, it's safe to skip page marking
 uint VirtualShadowMapGetMarkPageDirtyFlags(
-	bool bInvalidatePage,
 	bool bCacheAsStatic,
-	bool bIsViewUncached,
+	bool bInvalidatePage,
 	bool bWPOAllowed)
 {
-	uint Flags = 0;
-	if (bCacheAsStatic || bIsViewUncached)
-	{
-		Flags |= VSM_MARK_PAGE_DIRTY_FLAG_HZB;
-	}
+	uint Flags = bCacheAsStatic ? VSM_MARK_PAGE_DIRTY_FLAG_STATIC : VSM_MARK_PAGE_DIRTY_FLAG_DYNAMIC;
 	if (bInvalidatePage)
 	{
 		Flags |= bCacheAsStatic ? VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_STATIC : VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_DYNAMIC;
@@ -424,21 +417,25 @@ bool VirtualShadowMapMarkPageDirty(
 	{
 		// Mark the page dirty so we regenerate HZB, etc.
 		uint PhysPageIndex = VSMPhysicalPageAddressToIndex(PhysPage.PhysicalAddress);
-		if (MarkPageDirtyFlags & VSM_MARK_PAGE_DIRTY_FLAG_HZB)
+		if (MarkPageDirtyFlags & VSM_MARK_PAGE_DIRTY_FLAG_DYNAMIC)
 		{
 			OutDirtyPageFlags[PhysPageIndex] = 1U;
 		}
-		if (MarkPageDirtyFlags & VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_DYNAMIC)
+		if (MarkPageDirtyFlags & VSM_MARK_PAGE_DIRTY_FLAG_STATIC)
 		{
 			OutDirtyPageFlags[(VirtualShadowMap.MaxPhysicalPages * 1U) + PhysPageIndex] = 1U;
 		}
-		if (MarkPageDirtyFlags & VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_STATIC)
+		if (MarkPageDirtyFlags & VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_DYNAMIC)
 		{
 			OutDirtyPageFlags[(VirtualShadowMap.MaxPhysicalPages * 2U) + PhysPageIndex] = 1U;
 		}
-		if (MarkPageDirtyFlags & VSM_MARK_PAGE_DIRTY_FLAG_WPO_ALLOWED)
+		if (MarkPageDirtyFlags & VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_STATIC)
 		{
 			OutDirtyPageFlags[(VirtualShadowMap.MaxPhysicalPages * 3U) + PhysPageIndex] = 1U;
+		}
+		if (MarkPageDirtyFlags & VSM_MARK_PAGE_DIRTY_FLAG_WPO_ALLOWED)
+		{
+			OutDirtyPageFlags[(VirtualShadowMap.MaxPhysicalPages * 4U) + PhysPageIndex] = 1U;
 		}
 		return true;
 	}

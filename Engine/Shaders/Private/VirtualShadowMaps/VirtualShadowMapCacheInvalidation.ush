@@ -87,6 +87,15 @@ void InvalidateInstancePages(FVirtualShadowMapProjectionShaderData ProjectionDat
 			InvalidationFlags = OverrideInvalidationFlags;
 		}
 		bool bInvalidateStaticPage = (InvalidationFlags & VSM_EXTENDED_FLAG_INVALIDATE_STATIC) != 0;
+		
+		if (ProjectionData.VirtualShadowMapHandle.IsSinglePage())
+		{
+			// Invalidate the one page and we're done
+			FVSMPageOffset PageOffset = CalcPageOffset(ProjectionData.VirtualShadowMapHandle, VSM_MAX_MIP_LEVELS - 1, uint2(0, 0));
+			InterlockedOr(OutPageRequestFlags[PageOffset.GetResourceAddress()], VSM_EXTENDED_FLAG_INVALIDATE_STATIC);
+			return;
+		}
+
 		// 2. figure out overlap and all that
 		// case #1 mip-map VSM - loop all mip levels, case #2 clipmap, just one 'mip level'
 		int NumMipLevels = (ProjectionData.ClipmapLevelCountRemaining <= 0) ? VSM_MAX_MIP_LEVELS : 1;

@@ -104,7 +104,10 @@ public:
 	 * The (local) VSM is fully cached if it is distant and has been rendered to previously
 	 * "Fully" implies that we know all pages are mapped as well as rendered to (ignoring potential CPU-side object culling).
 	 */
-	inline bool IsFullyCached() const { return bIsDistantLight && RenderedFrameNumber >= 0; }
+	inline bool IsFullyCached() const
+	{
+		return bIsDistantLight && RenderedFrameNumber >= 0;
+	}
 
 	inline bool IsUncached() const { return bIsUncached; }
 
@@ -379,8 +382,11 @@ public:
 		}
 
 		FInstanceGPULoadBalancer Instances;
-		TBitArray<> InvalidatedPrimitives;
-		TBitArray<> RemovedPrimitives;
+		TBitArray<SceneRenderingAllocator> InvalidatedPrimitives;
+		TBitArray<SceneRenderingAllocator> RemovedPrimitives;
+
+		// Temp filtered array of any cache entries that may need invalidation
+		TArray<const FVirtualShadowMapPerLightCacheEntry*, SceneRenderingAllocator> CacheEntriesForInvalidation;
 
 	private:
 		enum class EInvalidationCause

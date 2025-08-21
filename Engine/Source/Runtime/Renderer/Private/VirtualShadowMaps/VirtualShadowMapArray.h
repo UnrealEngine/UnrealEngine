@@ -27,6 +27,7 @@ struct FFrontLayerTranslucencyData;
 class FSceneInstanceCullingQuery;
 class FInstanceCullingManager;
 struct FPersistentViewId;
+class FPerPageShaderDispatcher;
 
 namespace Froxel
 {
@@ -141,11 +142,14 @@ struct FVirtualShadowMapProjectionShaderData
 static_assert(sizeof(FVirtualShadowMapProjectionShaderData) == VSM_PSD_STRIDE, "FVirtualShadowMapProjectionShaderData does not match size in shader. See VirtualShadowMapProjectionStructs.ush.");
 
 BEGIN_SHADER_PARAMETER_STRUCT(FVirtualShadowMapPerViewParameters, )
-	// Light grid with only the lights that have VSMs present
+	// Pruned light grid with only the lights that have VSMs present
 	// Still references the original indices from the global light grid
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LightGridData)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, NumCulledLightsGrid)
-	SHADER_PARAMETER(uint32, MaxLightGridEntryIndex)	
+	SHADER_PARAMETER(uint32, MaxLightGridEntryIndex)
+	// Directional lights associated with this view
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<int>, DirectionalLightIds)
+	SHADER_PARAMETER(uint32, DirectionalLightIdCount)
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FVirtualShadowMapUniformParameters, )
@@ -222,6 +226,12 @@ BEGIN_SHADER_PARAMETER_STRUCT(FVirtualShadowMapSamplingParameters, )
 	// NOTE: These parameters must only be uniform buffers/references! Loose parameters do not get bound
 	// in some of the forward passes that use this structure.
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
+END_SHADER_PARAMETER_STRUCT()
+
+BEGIN_SHADER_PARAMETER_STRUCT(FVirtualShadowMapMarkingParameters, )
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
+	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, OutPageRequestFlags)
+	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, OutPageReceiverMasks)
 END_SHADER_PARAMETER_STRUCT()
 
 FMatrix CalcTranslatedWorldToShadowUVMatrix(const FMatrix& TranslatedWorldToShadowView, const FMatrix& ViewToClip);
@@ -347,16 +357,18 @@ public:
 
 	void UpdatePhysicalPageAddresses(FRDGBuilder& GraphBuilder);
 
-	void BuildPageAllocations(
+	void BeginMarkPages(
 		FRDGBuilder& GraphBuilder,
-		const FMinimalSceneTextures& SceneTextures,
-		const TConstArrayView<FViewInfo> &Views,
 		const FSceneRenderer& SceneRenderer,
-		const TConstArrayView<FVisibleLightInfo>& VisibleLightInfos,
 		const FSingleLayerWaterPrePassResult* SingleLayerWaterPrePassResult,
 		const FFrontLayerTranslucencyData& FrontLayerTranslucencyData,
 		const Froxel::FRenderer& FroxelRenderer,
 		bool bAnyLocalLightsWithVSMs);
+
+	void BuildPageAllocations(
+		FRDGBuilder& GraphBuilder,
+		const FMinimalSceneTextures& SceneTextures,
+		const TConstArrayView<FViewInfo> &Views);
 
 	bool IsAllocated() const
 	{
@@ -403,6 +415,9 @@ public:
 	// It is safe to bind this buffer even if VSMs are disabled, but the sampling should be branched around in the shader.
 	// This data becomes valid after the shadow depths pass if VSMs are enabled
 	FVirtualShadowMapSamplingParameters GetSamplingParameters(FRDGBuilder& GraphBuilder, int32 ViewIndex) const;
+
+	FVirtualShadowMapMarkingParameters GetMarkingParameters(FRDGBuilder& GraphBuilder, int32 ViewIndex = 0) const;
+
 	TRDGUniformBufferRef<FVirtualShadowMapUniformParameters> GetUniformBuffer(int32 ViewIndex) const
 	{
 		if (CachedUniformBuffers.IsEmpty())
@@ -533,10 +548,12 @@ private:
 
 	TRDGUniformBufferRef<FVirtualShadowMapUniformParameters> GetUncachedUniformBuffer(FRDGBuilder& GraphBuilder) const;
 	void UpdateCachedUniformBuffers(FRDGBuilder& GraphBuilder);
-			
+	
 	// Track mapping of previous VSM data -> current frame VSM data
 	// This is primarily an indirection that allows us to reallocate/repack VirtualShadowMapIds each frame
 	TArray<FNextVirtualShadowMapData, SceneRenderingAllocator> NextData;
+
+	TSharedPtr<FPerPageShaderDispatcher> PerPageShaderDispatcher;
 
 	// Allocation/page table order is:
 	// - Single page local light shadow maps (fixed number of slots)

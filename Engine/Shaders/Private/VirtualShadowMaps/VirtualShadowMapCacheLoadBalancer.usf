@@ -36,15 +36,11 @@ void InvalidateInstancePagesLoadBalancerCS(
 		return;
 	}
 	const uint InstanceId = WorkSetup.Item.InstanceDataOffset + uint(WorkSetup.LocalItemIndex);
-	const uint ShadowMapIndex = WorkSetup.GroupIndexPerBatch;
 
 	if (!IsValidInstanceAndCastShadows(InstanceId))
 	{
 		return;
 	}
-
-	checkSlow(ShadowMapIndex < VirtualShadowMap.NumFullShadowMaps);
-	const int VirtualShadowMapId = VSM_MAX_SINGLE_PAGE_SHADOW_MAPS + ShadowMapIndex;
 
 	FInstanceInvalidationPayload Payload = DecodeInstanceInvalidationPayload(WorkSetup.Item.Payload);
 	bool bForceStatic = (Payload.Flags & VSM_INVALIDATION_PAYLOAD_FLAG_FORCE_STATIC) != 0;

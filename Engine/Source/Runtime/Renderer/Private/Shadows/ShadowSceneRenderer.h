@@ -94,12 +94,15 @@ public:
 
 	/**
 	 */
-	void RenderVirtualShadowMaps(
-		FRDGBuilder& GraphBuilder, 
-		bool bNaniteEnabled, 
+	void BeginMarkVirtualShadowMapPages(
+		FRDGBuilder& GraphBuilder,
 		const FSingleLayerWaterPrePassResult* SingleLayerWaterPrePassResult,
 		const FFrontLayerTranslucencyData& FrontLayerTranslucencyData,
 		const Froxel::FRenderer& FroxelRenderer);
+
+	/**
+	 */
+	void RenderVirtualShadowMaps(FRDGBuilder& GraphBuilder, bool bNaniteEnabled);
 
 	/* Does any one pass shadow projection and generates screen space shadow mask bits
 	 * Call before beginning light loop/shadow projection, but after shadow map rendering
@@ -156,7 +159,7 @@ public:
 		return bNeedMegaLightsProjection;
 	}
 
-	bool AreAnyLocalLightsPreset() const
+	bool AreAnyLocalLightsPresent() const
 	{
 		return LocalLights.Num() > 0;
 	}

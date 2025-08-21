@@ -4221,53 +4221,10 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 			{
 				FWholeSceneProjectedShadowInitializer& ProjectedShadowInitializer = ProjectedShadowInitializers[ShadowIndex];
 
-				// Round down to the nearest power of two so that resolution changes are always doubling or halving the resolution, which increases filtering stability
-				// Use the max resolution if the desired resolution is larger than that
-				// FMath::CeilLogTwo(MaxDesiredResolution + 1.0f) instead of FMath::CeilLogTwo(MaxDesiredResolution) because FMath::CeilLogTwo takes
-				// an uint32 as argument and this causes MaxDesiredResolution get truncated. For example, if MaxDesiredResolution is 256.1f,
-				// FMath::CeilLogTwo returns 8 but the next line of code expects a 9 to work correctly
-				int32 RoundedDesiredResolution = FMath::Max<int32>((1 << (FMath::CeilLogTwo(MaxDesiredResolution + 1.0f) - 1)) - (ShadowBorder * 2), 1);
-				int32 SizeX = MaxDesiredResolution >= MaxShadowResolution ? MaxShadowResolution : RoundedDesiredResolution;
-				int32 SizeY = MaxDesiredResolution >= MaxShadowResolutionY ? MaxShadowResolutionY : RoundedDesiredResolution;
-
-				if (ProjectedShadowInitializer.bOnePassPointLightShadow)
-				{
-					// Round to a resolution that is supported for one pass point light shadows
-					SizeX = SizeY = GetCubeShadowDepthZResolution(FeatureLevel, GetCubeShadowDepthZIndex(FeatureLevel, MaxDesiredResolution));
-				}
-
 				const bool bNeedsVirtualShadowMap =
 					LightSceneInfo->Proxy->UseVirtualShadowMaps() &&
 					VirtualShadowMapArray.IsEnabled() &&
 					!ProjectedShadowInitializer.bRayTracedDistanceField;
-
-				int32 NumShadowMaps = 1;
-				EShadowDepthCacheMode CacheMode[2] = { SDCM_Uncached, SDCM_Uncached };
-
-				if (!bAnyViewIsSceneCapture && !ProjectedShadowInitializer.bRayTracedDistanceField)
-				{
-					FIntPoint ShadowMapSize( SizeX + ShadowBorder * 2, SizeY + ShadowBorder * 2 );
-
-					ComputeWholeSceneShadowCacheModes(
-						LightSceneInfo,
-						ProjectedShadowInitializer.bOnePassPointLightShadow,
-						ViewFamily.Time.GetRealTimeSeconds(),
-						MaxDesiredResolution,
-						FIntPoint(MaxShadowResolution, MaxShadowResolutionY),
-						Scene,
-						bNeedsVirtualShadowMap,
-						// Below are in-out or out parameters. They can change
-						ProjectedShadowInitializer,
-						CachedShadowMapsSize,
-						ShadowMapSize,
-						InOutNumPointShadowCachesUpdatedThisFrame,
-						InOutNumSpotShadowCachesUpdatedThisFrame,
-						NumShadowMaps,
-						CacheMode);
-
-					SizeX = ShadowMapSize.X - ShadowBorder * 2;
-					SizeY = ShadowMapSize.Y - ShadowBorder * 2;
-				}
 
 				// Consolidate repeated operation into a single site.
 				auto AddInteractingPrimitives = [bStaticSceneOnly, &Views = this->Views, FeatureLevel = this->FeatureLevel, &TaskData]
@@ -4348,12 +4305,56 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 						AddInteractingPrimitives(LightSceneInfo->GetDynamicInteractionStaticPrimitiveList(), ProjectedShadowInfo, bContainsNaniteSubjects, EmptyHull, VirtualSmPerLightCacheEntry);
 						ProjectedShadowInfo->bContainsNaniteSubjects = bContainsNaniteSubjects;
 					}
+
 					VisibleLightInfo.AllProjectedShadows.Add(ProjectedShadowInfo);
 				}
 				
 				// If using *only* virtual shadow maps via forced CVar, skip creation of the non-virtual shadow map
 				if (!bNeedsVirtualShadowMap || CVarForceOnlyVirtualShadowMaps.GetValueOnRenderThread() == 0)
 				{
+					// Round down to the nearest power of two so that resolution changes are always doubling or halving the resolution, which increases filtering stability
+					// Use the max resolution if the desired resolution is larger than that
+					// FMath::CeilLogTwo(MaxDesiredResolution + 1.0f) instead of FMath::CeilLogTwo(MaxDesiredResolution) because FMath::CeilLogTwo takes
+					// an uint32 as argument and this causes MaxDesiredResolution get truncated. For example, if MaxDesiredResolution is 256.1f,
+					// FMath::CeilLogTwo returns 8 but the next line of code expects a 9 to work correctly
+					int32 RoundedDesiredResolution = FMath::Max<int32>((1 << (FMath::CeilLogTwo(MaxDesiredResolution + 1.0f) - 1)) - (ShadowBorder * 2), 1);
+					int32 SizeX = MaxDesiredResolution >= MaxShadowResolution ? MaxShadowResolution : RoundedDesiredResolution;
+					int32 SizeY = MaxDesiredResolution >= MaxShadowResolutionY ? MaxShadowResolutionY : RoundedDesiredResolution;
+
+					if (ProjectedShadowInitializer.bOnePassPointLightShadow)
+					{
+						// Round to a resolution that is supported for one pass point light shadows
+						SizeX = SizeY = GetCubeShadowDepthZResolution(FeatureLevel, GetCubeShadowDepthZIndex(FeatureLevel, MaxDesiredResolution));
+					}
+
+					int32 NumShadowMaps = 1;
+					EShadowDepthCacheMode CacheMode[2] = { SDCM_Uncached, SDCM_Uncached };
+
+					if (!bAnyViewIsSceneCapture && !ProjectedShadowInitializer.bRayTracedDistanceField)
+					{
+						FIntPoint ShadowMapSize( SizeX + ShadowBorder * 2, SizeY + ShadowBorder * 2 );
+
+						ComputeWholeSceneShadowCacheModes(
+							LightSceneInfo,
+							ProjectedShadowInitializer.bOnePassPointLightShadow,
+							ViewFamily.Time.GetRealTimeSeconds(),
+							MaxDesiredResolution,
+							FIntPoint(MaxShadowResolution, MaxShadowResolutionY),
+							Scene,
+							bNeedsVirtualShadowMap,
+							// Below are in-out or out parameters. They can change
+							ProjectedShadowInitializer,
+							CachedShadowMapsSize,
+							ShadowMapSize,
+							InOutNumPointShadowCachesUpdatedThisFrame,
+							InOutNumSpotShadowCachesUpdatedThisFrame,
+							NumShadowMaps,
+							CacheMode);
+
+						SizeX = ShadowMapSize.X - ShadowBorder * 2;
+						SizeY = ShadowMapSize.Y - ShadowBorder * 2;
+					}
+
 					for (int32 CacheModeIndex = 0; CacheModeIndex < NumShadowMaps; CacheModeIndex++)
 					{
 						// Create the projected shadow info.

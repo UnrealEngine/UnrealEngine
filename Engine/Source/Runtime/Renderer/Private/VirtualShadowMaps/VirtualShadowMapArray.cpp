@@ -433,6 +433,13 @@ static TAutoConsoleVariable<int32> CVarCacheAllocateViaLRU(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarShadowsVirtualForceFullPageClears(
+	TEXT("r.Shadow.Virtual.ForceFullPageClears"),
+	0,
+	TEXT("Always clear physical pages, even when nothing has been written to them."),
+	ECVF_RenderThreadSafe
+);
+
 #if !UE_BUILD_SHIPPING
 bool GDumpVSMLightNames = false;
 void DumpVSMLightNames()
@@ -787,9 +794,11 @@ void FVirtualShadowMapArray::UpdateNextData(int32 PrevVirtualShadowMapId, const 
 static FVirtualShadowMapPerViewParameters MakeEmptyVirtualShadowMapPerViewParameters(FRDGBuilder& GraphBuilder)
 {
 	FVirtualShadowMapPerViewParameters PerViewData;
-	PerViewData.MaxLightGridEntryIndex = 0u;
 	PerViewData.NumCulledLightsGrid = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32), 0u));
 	PerViewData.LightGridData = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32), 0u));
+	PerViewData.MaxLightGridEntryIndex = 0u;
+	PerViewData.DirectionalLightIds = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(int32), 0u));
+	PerViewData.DirectionalLightIdCount = 0u;
 
 	return PerViewData;
 }
@@ -1071,7 +1080,7 @@ void FVirtualShadowMapArray::UpdateCachedUniformBuffers(FRDGBuilder& GraphBuilde
 	if (PerViewParameters.Num() == 0)
 	{
 		CachedUniformBuffers.Add(GetUncachedUniformBuffer(GraphBuilder));
-}
+	}
 	// If per-view parameters are initialized
 	else
 	{
@@ -1110,6 +1119,15 @@ FVirtualShadowMapSamplingParameters FVirtualShadowMapArray::GetSamplingParameter
 	return Parameters;
 }
 
+FVirtualShadowMapMarkingParameters FVirtualShadowMapArray::GetMarkingParameters(FRDGBuilder& GraphBuilder, int32 ViewIndex) const
+{
+	FVirtualShadowMapMarkingParameters Parameters;
+	Parameters.VirtualShadowMap = GetUniformBuffer(ViewIndex);
+	Parameters.OutPageRequestFlags = GraphBuilder.CreateUAV(PageRequestFlagsRDG);
+	Parameters.OutPageReceiverMasks = GraphBuilder.CreateUAV(PageReceiverMasksRDG);
+	return Parameters;
+}
+
 class FPruneLightGridCS : public FVirtualShadowMapPageManagementShader
 {
 	DECLARE_GLOBAL_SHADER(FPruneLightGridCS);
@@ -1121,6 +1139,7 @@ class FPruneLightGridCS : public FVirtualShadowMapPageManagementShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
 		SHADER_PARAMETER(uint32, MinLocalLightIndex)
 		SHADER_PARAMETER(uint32, MaxLocalLightIndex)
+		SHADER_PARAMETER(int32, bIncludeMegaLights)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutPrunedLightGridData)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutPrunedNumCulledLightsGrid)
 	END_SHADER_PARAMETER_STRUCT()
@@ -1179,18 +1198,15 @@ BEGIN_SHADER_PARAMETER_STRUCT(FThrottlingShaderParameters, )
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FBaseGeneratePageFlagsParameters, )
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FVirtualShadowMapMarkingParameters, MarkingParameters)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
-	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, OutPageRequestFlags)
-	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, OutPageReceiverMasks)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, DirectionalLightIds)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 	SHADER_PARAMETER(float, PageDilationBorderSizeDirectional)
 	SHADER_PARAMETER(float, PageDilationBorderSizeLocal)
 	SHADER_PARAMETER(uint32, bCullBackfacingPixels)
-	SHADER_PARAMETER(uint32, NumDirectionalLightSmInds)
 	SHADER_PARAMETER(uint32, MipModeLocal)
 	SHADER_PARAMETER(float, FirstPersonPixelRequestBias)	
 	SHADER_PARAMETER(uint32, FirstPersonPixelRequestLevelClamp)	
@@ -1270,9 +1286,7 @@ class FMarkCoarsePagesCS : public FVirtualShadowMapPageManagementShader
 	SHADER_USE_PARAMETER_STRUCT(FMarkCoarsePagesCS, FVirtualShadowMapPageManagementShader)
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV( RWTexture2D<uint>, OutPageRequestFlags)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV( RWTexture2D<uint>, OutPageReceiverMasks)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FVirtualShadowMapMarkingParameters, MarkingParameters)
 		SHADER_PARAMETER(uint32, bMarkCoarsePagesLocal)
 		SHADER_PARAMETER(uint32, bIncludeNonNaniteGeometry)
 	END_SHADER_PARAMETER_STRUCT()
@@ -1351,8 +1365,8 @@ class FUpdatePhysicalPages : public FVirtualShadowMapPageManagementShader
 IMPLEMENT_GLOBAL_SHADER(FUpdatePhysicalPages, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapPhysicalPageManagement.usf", "UpdatePhysicalPages", SF_Compute );
 
 /**
- * Utility to help schedule kernels that do processing for each page to facilitate not processing mip levels that can't be reached.
- */
+* Utility to help schedule kernels that do processing for each page to facilitate not processing mip levels that can't be reached.
+*/
 class FVirtualShadowMapPerPageShader : public FVirtualShadowMapPageManagementShader
 {
 public:
@@ -1381,150 +1395,154 @@ public:
 		OutEnvironment.SetDefine(TEXT("PER_PAGE_DISPATCH_SETUP"), 1);
 		FVirtualShadowMapPageManagementShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 	}
+};
 
-	class FDispatcher
+/**
+ * Utility to help schedule kernels that do processing for each page to facilitate not processing mip levels that can't be reached.
+ */
+class FPerPageShaderDispatcher
+{
+public:
+	static constexpr int32 ThreadGroupSizeXY = FVirtualShadowMapPerPageShader::ThreadGroupSizeXY;
+
+	struct FBinConfig
 	{
-	public:
+		int32 DispatchDimX;
+	};
 
-		struct FBinConfig
+	struct FBin
+	{
+		int32 VirtualShadowMapIdsOffset = 0;
+		int32 NumVirtualShadowMapIds = 0;
+	};
+
+	// 1, Small, medium, large
+	static constexpr int32 BinCount = 4;
+	static constexpr int32 BinDispatchGroupDimXY[BinCount] = 
+	{
+		8, // * ThreadGroupSizeXY) ^ 2 = 4096 threads
+		4, // * ThreadGroupSizeXY) ^ 2 = 1024 threads
+		1, // * ThreadGroupSizeXY) ^ 2 = 64 threads
+		0  // special: number of threads == number of Ids
+	};
+
+	static int32 CalcBin(int32 VirtualShadowMapId, int32 MinMipLevel)
+	{
+		if (IsSinglePageVirtualShadowMap(VirtualShadowMapId))
 		{
-			int32 DispatchDimX;
-		};
-
-		struct FBin
-		{
-			int32 VirtualShadowMapIdsOffset = 0;
-			int32 NumVirtualShadowMapIds = 0;
-		};
-
-		// 1, Small, medium, large
-		static constexpr int32 BinCount = 4;
-		static constexpr int32 BinDispatchGroupDimXY[BinCount] = 
-		{
-			8, // * ThreadGroupSizeXY) ^ 2 = 4096 threads
-			4, // * ThreadGroupSizeXY) ^ 2 = 1024 threads
-			1, // * ThreadGroupSizeXY) ^ 2 = 64 threads
-			0  // special: number of threads == number of Ids
-		};
-
-		static int32 CalcBin(int32 VirtualShadowMapId, int32 MinMipLevel)
-		{
-			if (IsSinglePageVirtualShadowMap(VirtualShadowMapId))
-			{
-				// last bin, single thread per shadow map
-				return BinCount - 1;
-			}
-
-			if (MinMipLevel < 6)
-			{
-				return MinMipLevel / 2; 
-			}
-
 			// last bin, single thread per shadow map
 			return BinCount - 1;
 		}
 
-		TStaticArray<FBin, BinCount> Bins;
-		FRDGBufferSRV* VirtualShadowMapIdsSRV = nullptr;
-
-		struct FBuilder
+		if (MinMipLevel < 6)
 		{
-			struct FIdBinIndex
-			{
-				uint32 VirtualShadowMapId : 28;
-				uint32 BinIndex : 4;
-			};
+			return MinMipLevel / 2; 
+		}
 
-			void Add(int32 VirtualShadowMapId, uint32 MinMipLevel)
-			{
-				if (VirtualShadowMapId != INDEX_NONE)
-				{
-					FIdBinIndex IdBinIndex;
-					IdBinIndex.BinIndex = CalcBin(VirtualShadowMapId, MinMipLevel);
-					IdBinIndex.VirtualShadowMapId = VirtualShadowMapId;
-					Tmp.Add(IdBinIndex);
-					Bins[IdBinIndex.BinIndex].NumVirtualShadowMapIds += 1;
-				}
+		// last bin, single thread per shadow map
+		return BinCount - 1;
+	}
 
-			}
+	TStaticArray<FBin, BinCount> Bins;
+	FRDGBufferSRV* VirtualShadowMapIdsSRV = nullptr;
 
-			void Reserve(int32 Num)
-			{
-				Tmp.Reserve(Num);
-			}
-
-			TStaticArray<FBin, BinCount> Bins;
-			TArray<FIdBinIndex,SceneRenderingAllocator> Tmp;
+	struct FBuilder
+	{
+		struct FIdBinIndex
+		{
+			uint32 VirtualShadowMapId : 28;
+			uint32 BinIndex : 4;
 		};
 
-		void Init(FRDGBuilder& GraphBuilder, const FBuilder& Builder)
+		void Add(int32 VirtualShadowMapId, uint32 MinMipLevel)
 		{
-			Bins = Builder.Bins;
-			// counting sort the temp data into buffer of IDs
-			int32 Offset = 0;
+			if (VirtualShadowMapId != INDEX_NONE)
+			{
+				FIdBinIndex IdBinIndex;
+				IdBinIndex.BinIndex = CalcBin(VirtualShadowMapId, MinMipLevel);
+				IdBinIndex.VirtualShadowMapId = VirtualShadowMapId;
+				Tmp.Add(IdBinIndex);
+				Bins[IdBinIndex.BinIndex].NumVirtualShadowMapIds += 1;
+			}
+
+		}
+
+		void Reserve(int32 Num)
+		{
+			Tmp.Reserve(Num);
+		}
+
+		TStaticArray<FBin, BinCount> Bins;
+		TArray<FIdBinIndex,SceneRenderingAllocator> Tmp;
+	};
+
+	void Init(FRDGBuilder& GraphBuilder, const FBuilder& Builder)
+	{
+		Bins = Builder.Bins;
+		// counting sort the temp data into buffer of IDs
+		int32 Offset = 0;
+		for (int32 BinIndex = 0; BinIndex < BinCount; ++BinIndex)
+		{
+			Bins[BinIndex].VirtualShadowMapIdsOffset = Offset;
+			Offset += Bins[BinIndex].NumVirtualShadowMapIds;
+			Bins[BinIndex].NumVirtualShadowMapIds = 0;
+		}
+		TArray<uint32,SceneRenderingAllocator> VirtualShadowMapIds;
+		VirtualShadowMapIds.SetNumUninitialized(Builder.Tmp.Num());
+		for (FBuilder::FIdBinIndex IdBinIndex : Builder.Tmp)
+		{
+			FBin& Bin = Bins[IdBinIndex.BinIndex];
+			VirtualShadowMapIds[Bin.VirtualShadowMapIdsOffset + Bin.NumVirtualShadowMapIds++] = IdBinIndex.VirtualShadowMapId;
+		}
+
+		VirtualShadowMapIdsSRV = GraphBuilder.CreateSRV(CreateStructuredBuffer(GraphBuilder, TEXT("Shadow.Virtual.PerPageBinIds"), MoveTemp(VirtualShadowMapIds)));
+	}
+
+	template <typename TShaderClass>
+	void AddPass(FRDGBuilder& GraphBuilder, FRDGEventName&& PassName, const TShaderRef<TShaderClass>& ComputeShader, typename TShaderClass::FParameters* Parameters)
+	{
+		const FShaderParametersMetadata* ParametersMetadata = TShaderClass::FParameters::FTypeInfo::GetStructMetadata();
+		Parameters->VirtualShadowMapPerPageShader.VirtualShadowMapIds = VirtualShadowMapIdsSRV;
+		ClearUnusedGraphResources(ComputeShader, ParametersMetadata, Parameters);
+
+		GraphBuilder.AddPass(Forward<FRDGEventName>(PassName), ParametersMetadata, Parameters, ERDGPassFlags::Compute,
+		[ParametersMetadata, Parameters, ComputeShader, Bins = Bins](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
+		{
 			for (int32 BinIndex = 0; BinIndex < BinCount; ++BinIndex)
 			{
-				Bins[BinIndex].VirtualShadowMapIdsOffset = Offset;
-				Offset += Bins[BinIndex].NumVirtualShadowMapIds;
-				Bins[BinIndex].NumVirtualShadowMapIds = 0;
-			}
-			TArray<uint32,SceneRenderingAllocator> VirtualShadowMapIds;
-			VirtualShadowMapIds.SetNumUninitialized(Builder.Tmp.Num());
-			for (FBuilder::FIdBinIndex IdBinIndex : Builder.Tmp)
-			{
-				FBin& Bin = Bins[IdBinIndex.BinIndex];
-				VirtualShadowMapIds[Bin.VirtualShadowMapIdsOffset + Bin.NumVirtualShadowMapIds++] = IdBinIndex.VirtualShadowMapId;
-			}
-
-			VirtualShadowMapIdsSRV = GraphBuilder.CreateSRV(CreateStructuredBuffer(GraphBuilder, TEXT("Shadow.Virtual.PerPageBinIds"), MoveTemp(VirtualShadowMapIds)));
-		}
-
-		template <typename TShaderClass>
-		void AddPass(FRDGBuilder& GraphBuilder, FRDGEventName&& PassName, const TShaderRef<TShaderClass>& ComputeShader, typename TShaderClass::FParameters* Parameters)
-		{
-			const FShaderParametersMetadata* ParametersMetadata = TShaderClass::FParameters::FTypeInfo::GetStructMetadata();
-			Parameters->VirtualShadowMapPerPageShader.VirtualShadowMapIds = VirtualShadowMapIdsSRV;
-			ClearUnusedGraphResources(ComputeShader, ParametersMetadata, Parameters);
-
-			GraphBuilder.AddPass(Forward<FRDGEventName>(PassName), ParametersMetadata, Parameters, ERDGPassFlags::Compute,
-			[ParametersMetadata, Parameters, ComputeShader, Bins = Bins](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
-			{
-				for (int32 BinIndex = 0; BinIndex < BinCount; ++BinIndex)
+				const FBin& Bin = Bins[BinIndex];
+				if (Bins[BinIndex].NumVirtualShadowMapIds > 0)
 				{
-					const FBin& Bin = Bins[BinIndex];
-					if (Bins[BinIndex].NumVirtualShadowMapIds > 0)
+					// Set args for each pass
+					Parameters->VirtualShadowMapPerPageShader.VirtualShadowMapIdsOffset = Bin.VirtualShadowMapIdsOffset;
+					Parameters->VirtualShadowMapPerPageShader.NumVirtualShadowMapIds = Bin.NumVirtualShadowMapIds;
+					bool bUseThreadPerId = BinDispatchGroupDimXY[BinIndex] == 0;
+					Parameters->VirtualShadowMapPerPageShader.bUseThreadPerId = bUseThreadPerId ? 1 : 0;
+
+					FIntVector GroupCount = FIntVector(0,0,1);
+					if (bUseThreadPerId)
 					{
-						// Set args for each pass
-						Parameters->VirtualShadowMapPerPageShader.VirtualShadowMapIdsOffset = Bin.VirtualShadowMapIdsOffset;
-						Parameters->VirtualShadowMapPerPageShader.NumVirtualShadowMapIds = Bin.NumVirtualShadowMapIds;
-						bool bUseThreadPerId = BinDispatchGroupDimXY[BinIndex] == 0;
-						Parameters->VirtualShadowMapPerPageShader.bUseThreadPerId = bUseThreadPerId ? 1 : 0;
-
-						FIntVector GroupCount = FIntVector(0,0,1);
-						if (bUseThreadPerId)
-						{
-							int32 NumThreadGroups = FMath::DivideAndRoundUp(Bin.NumVirtualShadowMapIds, FMath::Square(ThreadGroupSizeXY));
-							// Note: here it is just a row pitch
-							Parameters->VirtualShadowMapPerPageShader.PerPageDispatchDimXY = NumThreadGroups * ThreadGroupSizeXY; 
-							// Each group contains ThreadGroupSizeXY^2 threads, so we launch enough groups for all IDs.
-							GroupCount.X = NumThreadGroups;
-							GroupCount.Y = 1;
-							GroupCount.Z = 1;
-						}
-						else
-						{
-							Parameters->VirtualShadowMapPerPageShader.PerPageDispatchDimXY = BinDispatchGroupDimXY[BinIndex] * ThreadGroupSizeXY; 
-							GroupCount.X = BinDispatchGroupDimXY[BinIndex];
-							GroupCount.Y = BinDispatchGroupDimXY[BinIndex];
-							GroupCount.Z = Bin.NumVirtualShadowMapIds;
-						}
-
-						FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, ParametersMetadata, *Parameters, GroupCount);
+						int32 NumThreadGroups = FMath::DivideAndRoundUp(Bin.NumVirtualShadowMapIds, FMath::Square(ThreadGroupSizeXY));
+						// Note: here it is just a row pitch
+						Parameters->VirtualShadowMapPerPageShader.PerPageDispatchDimXY = NumThreadGroups * ThreadGroupSizeXY; 
+						// Each group contains ThreadGroupSizeXY^2 threads, so we launch enough groups for all IDs.
+						GroupCount.X = NumThreadGroups;
+						GroupCount.Y = 1;
+						GroupCount.Z = 1;
 					}
+					else
+					{
+						Parameters->VirtualShadowMapPerPageShader.PerPageDispatchDimXY = BinDispatchGroupDimXY[BinIndex] * ThreadGroupSizeXY; 
+						GroupCount.X = BinDispatchGroupDimXY[BinIndex];
+						GroupCount.Y = BinDispatchGroupDimXY[BinIndex];
+						GroupCount.Z = Bin.NumVirtualShadowMapIds;
+					}
+
+					FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, ParametersMetadata, *Parameters, GroupCount);
 				}
-			});
-		}
-	};
+			}
+		});
+	}
 };
 
 class FClearPageTableCS : public FVirtualShadowMapPerPageShader
@@ -1619,10 +1637,11 @@ class FSelectPagesToInitializeCS : public FVirtualShadowMapPageManagementShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FPhysicalPageMetaData>, PhysicalPageMetaData)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FPhysicalPageMetaData>, OutPhysicalPageMetaData)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, OutInitializePagesIndirectArgsBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer< uint >, OutPhysicalPagesToInitialize)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer< uint >, OutStatsBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutPhysicalPagesToInitialize)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutStatsBuffer)
+		SHADER_PARAMETER(uint32, bUseClearedFlags)
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER(FSelectPagesToInitializeCS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapPhysicalPageManagement.usf", "SelectPagesToInitializeCS", SF_Compute);
@@ -2058,12 +2077,9 @@ bool FVirtualShadowMapArray::IsCsvLogEnabled() const
 #endif
 }
 
-void FVirtualShadowMapArray::BuildPageAllocations(
-	FRDGBuilder& GraphBuilder,
-	const FMinimalSceneTextures& SceneTextures,
-	const TConstArrayView<FViewInfo>& Views,
+void FVirtualShadowMapArray::BeginMarkPages(
+	FRDGBuilder& GraphBuilder,	
 	const FSceneRenderer& SceneRenderer,
-	const TConstArrayView<FVisibleLightInfo>& VisibleLightInfos,
 	const FSingleLayerWaterPrePassResult* SingleLayerWaterPrePassResult,
 	const FFrontLayerTranslucencyData& FrontLayerTranslucencyData,
 	const Froxel::FRenderer& FroxelRenderer,
@@ -2071,16 +2087,21 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 {
 	check(IsEnabled());
 
-	if (GetNumShadowMaps() == 0 || Views.Num() == 0)
+	if (GetNumShadowMaps() == 0)
 	{
 		// Nothing to do
 		return;
 	}
 
+	const FMinimalSceneTextures& SceneTextures = SceneRenderer.GetActiveSceneTextures();
+	const TConstArrayView<FViewInfo>& Views = SceneRenderer.Views;
+	const TConstArrayView<FVisibleLightInfo>& VisibleLightInfos = SceneRenderer.VisibleLightInfos;
 	const FShadowSceneRenderer& ShadowSceneRenderer = SceneRenderer.GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
 
-	RDG_EVENT_SCOPE(GraphBuilder, "FVirtualShadowMapArray::BuildPageAllocation");
-	SCOPED_NAMED_EVENT(FVirtualShadowMapArray_BuildPageAllocation, FColor::Emerald);
+	check(Views.Num() > 0);
+
+	RDG_EVENT_SCOPE(GraphBuilder, "FVirtualShadowMapArray::BeginMarkPages");
+	SCOPED_NAMED_EVENT(FVirtualShadowMapArray_BeginMarkPages, FColor::Emerald);
 
 	VisualizeLight.Reset(Views.Num());
 	VisualizeLight.AddDefaulted(Views.Num());
@@ -2114,9 +2135,8 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 	UpdateVisualizeLight(Views, VisibleLightInfos);
 #endif //!UE_BUILD_SHIPPING
 
-	FVirtualShadowMapPerPageShader::FDispatcher PerPageShaderDispatcher;
 	{
-		FVirtualShadowMapPerPageShader::FDispatcher::FBuilder Builder;
+		FPerPageShaderDispatcher::FBuilder Builder;
 
 		// Create large enough to hold all the unused elements too (wastes GPU memory but allows direct indexing via the ID)
 		uint32 DataSize = sizeof(FVirtualShadowMapProjectionShaderData) * uint32(GetNumShadowMapSlots());
@@ -2144,7 +2164,8 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 		}
 		Uploader.ResourceUploadTo(GraphBuilder, ProjectionDataRDG);
 
-		PerPageShaderDispatcher.Init(GraphBuilder, Builder);
+		PerPageShaderDispatcher = MakeShareable(new FPerPageShaderDispatcher);
+		PerPageShaderDispatcher->Init(GraphBuilder, Builder);
 	}
 
 	// Stats
@@ -2176,8 +2197,6 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 		StatsBufferUAV = GraphBuilder.CreateUAV(StatsBufferRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
 	}
 
-	FRDGBufferRef InitializePagesIndirectArgsRDG = CreateAndClearIndirectDispatchArgs1D(GraphBuilder, Scene.GetFeatureLevel(), TEXT("Shadow.Virtual.InitializePagesIndirectArgs"));
-
 	// Create and clear the requested page flags
 
 	// For the texture 2D version we pack all single-page SMs into the first page table entry (which is 128x128, or 16k)
@@ -2207,7 +2226,7 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 				bAllocateMipLevels ? (VSM_LOG2_PAGE_SIZE + SampleStride / 2u): 1u), 
 			DebugName);
 	};
-	auto AddClearPageTableUAVPass = [&](FRDGBuilder& GraphBuilder, FRDGTextureRef Dest, uint32 ClearValue, uint32 SampleStride = 1u)
+	auto AddClearPageTableUAVPass = [&](FRDGTextureRef Dest, uint32 ClearValue, uint32 SampleStride = 1u)
 	{
 		FRDGTextureUAV* DestUAV = GraphBuilder.CreateUAV(Dest);
 		FClearPageTableCS::FParameters* PassParameters = GraphBuilder.AllocParameters< FClearPageTableCS::FParameters >();
@@ -2229,7 +2248,7 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 		PermutationVector.Set<FClearPageTableCS::FNumMipLevelsDim>(Dest->Desc.NumMips);
 		auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FClearPageTableCS>(PermutationVector);
 
-		PerPageShaderDispatcher.AddPass(GraphBuilder, RDG_EVENT_NAME("ClearPageTable(%s Size=%ux%u texels)", DestUAV->GetParent()->Name, DestUAV->GetParent()->Desc.GetSize().X, DestUAV->GetParent()->Desc.GetSize().Y), ComputeShader, PassParameters);
+		PerPageShaderDispatcher->AddPass(GraphBuilder, RDG_EVENT_NAME("ClearPageTable(%s Size=%ux%u texels)", DestUAV->GetParent()->Name, DestUAV->GetParent()->Desc.GetSize().X, DestUAV->GetParent()->Desc.GetSize().Y), ComputeShader, PassParameters);
 	};
 	auto GetOrCreatePageTableDummy = [&]()
 	{
@@ -2265,7 +2284,7 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 
 	// TODO: should be uint8 - but atomics prevent this
 	PageRequestFlagsRDG = AllocatePageTable(false, PF_R32_UINT, TEXT("Shadow.Virtual.PageRequestFlags"));
-	AddClearPageTableUAVPass(GraphBuilder, PageRequestFlagsRDG, 0u);
+	AddClearPageTableUAVPass(PageRequestFlagsRDG, 0u);
 
 	if (IsVirtualShadowMapDirectionalReceiverMaskEnabled() || IsVirtualShadowMapLocalReceiverMaskEnabled())
 	{
@@ -2274,7 +2293,8 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 		{
 			PageReceiverMasksRDG = AllocatePageTable(true, PF_R32_UINT, TEXT("Shadow.Virtual.PageReceiverMasks"), 2u);
 			// TODO: If we don't actually have any local lights perhaps worth doing the simpler ClearUAVPass below instead?
-			AddClearPageTableUAVPass(GraphBuilder, PageReceiverMasksRDG, 0u, 2u);
+			AddClearPageTableUAVPass(PageReceiverMasksRDG, 0u, 2u);
+			//AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(PageReceiverMasksRDG), FUintVector4(0, 0, 0, 0));
 		}
 		else
 		{
@@ -2308,7 +2328,7 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 		UniformParameters.PageReceiverMaskTextureSizeInvSize = FVector4f(1, 1, 1, 1);
 	}
 
-	const uint32 DirtyFlagsPerPageCount = 4;
+	const uint32 DirtyFlagsPerPageCount = 5;		// See VirtualShadowMapMarkPageDirty
 	DirtyPageFlagsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), GetMaxPhysicalPages() * DirtyFlagsPerPageCount), TEXT("Shadow.Virtual.DirtyPageFlags"));
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(DirtyPageFlagsRDG), 0);
 
@@ -2460,6 +2480,93 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 	NanitePerformanceFeedbackRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NanitePerformanceFeedbackSize), TEXT("NanitePerformanceFeedback"));
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(NanitePerformanceFeedbackRDG), 0);
 
+	PageTableRDG = AllocatePageTable(false, PF_R32_UINT, TEXT("Shadow.Virtual.PageTable"));		
+	// TODO: should be uint8 - but atomics prevent this
+	PageFlagsRDG = AllocatePageTable(true, PF_R32_UINT, TEXT("Shadow.Virtual.PageFlags"));
+
+	AddClearPageTableUAVPass(PageTableRDG, 0u);
+	AddClearPageTableUAVPass(PageFlagsRDG, 0u);
+
+	// Prune light grid to remove lights without VSMs
+	// Light grids are per-view, so this is a per-view operation that will update the "PerViewData"
+	// and then generate per-view cached uniform buffers.
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	{
+		RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
+		const FViewInfo &View = Views[ViewIndex];
+		FVirtualShadowMapPerViewParameters& PerViewData = PerViewParameters[ViewIndex];
+
+		// Gather directional light virtual shadow maps
+		TArray<int32, SceneRenderingAllocator> DirectionalLightIds = ShadowSceneRenderer.GatherClipmapIds(ViewIndex);
+
+		// This view contained no local lights (that were stored in the light grid), and no directional lights, so nothing to do.
+		if (View.ForwardLightingResources.ForwardLightUniformParameters->NumLocalLights + DirectionalLightIds.Num() == 0)
+		{
+			PerViewData = MakeEmptyVirtualShadowMapPerViewParameters(GraphBuilder);
+			continue;
+		}
+
+		FRDGBufferRef DirectionalLightIdsRDG = CreateStructuredBuffer(GraphBuilder, TEXT("Shadow.Virtual.DirectionalLightIds"), DirectionalLightIds);
+		PerViewData.DirectionalLightIds = GraphBuilder.CreateSRV(DirectionalLightIdsRDG);
+		PerViewData.DirectionalLightIdCount = uint32(DirectionalLightIds.Num());
+
+		// Prune light grid to remove lights without VSMs
+		{
+			const bool bLightGridUses16BitBuffers = LightGridUses16BitBuffers(View.GetShaderPlatform());
+			const FRDGBufferSRVRef CulledLightDataGrid = bLightGridUses16BitBuffers ? View.ForwardLightingResources.ForwardLightUniformParameters->CulledLightDataGrid16Bit : View.ForwardLightingResources.ForwardLightUniformParameters->CulledLightDataGrid32Bit;
+			const FRDGBufferDesc PrunedLightGridDataDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), CulledLightDataGrid->Desc.Buffer->Desc.NumElements);
+			FRDGBufferRef PrunedLightGridDataRDG = GraphBuilder.CreateBuffer(PrunedLightGridDataDesc, TEXT("Shadow.Virtual.LightGridData"));
+				
+			uint32 NumLightGridCells = View.ForwardLightingResources.ForwardLightUniformParameters->NumGridCells;
+			if (View.bIsSinglePassStereo)
+			{
+				// NumCulledLightsGrid holds info like so: [view 0 lights] [view 0 reflections] [view 1 lights] [view 1 reflections].
+				// We don't care about reflections here, but we need [view 0 lights] and [view 1 lights] to be at the same offsets
+				// in the pruned buffer as they are in the original, so [view 0 reflections] is included but left blank. [view 1 reflections] is omitted entirely.
+				NumLightGridCells += View.ForwardLightingResources.ForwardLightUniformParameters->CulledBufferOffsetISR;
+			}
+			const FRDGBufferDesc PrunedNumCulledLightsGridDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumLightGridCells);
+			FRDGBufferRef PrunedNumCulledLightsGridRDG = GraphBuilder.CreateBuffer(PrunedNumCulledLightsGridDesc, TEXT("Shadow.Virtual.NumCulledLightsGrid"));
+
+			{
+				// TODO: Make this a more dynamic bound rather than just this special case
+				uint32 MinLocalLightIndex = 0;
+				uint32 MaxLocalLightIndex = View.ForwardLightingResources.ForwardLightUniformParameters->NumLocalLights;
+				if (!bAnyLocalLightsWithVSMs)
+				{
+					MaxLocalLightIndex = 0;
+				}
+
+				FPruneLightGridCS::FParameters* PassParameters = GraphBuilder.AllocParameters< FPruneLightGridCS::FParameters >();
+				PassParameters->VirtualShadowMap = GetUncachedUniformBuffer(GraphBuilder);
+				PassParameters->View = View.ViewUniformBuffer;
+				PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
+				PassParameters->MinLocalLightIndex = MinLocalLightIndex;
+				PassParameters->MaxLocalLightIndex = MaxLocalLightIndex;
+				PassParameters->bIncludeMegaLights = true;
+				PassParameters->OutPrunedLightGridData = GraphBuilder.CreateUAV(PrunedLightGridDataRDG);
+				PassParameters->OutPrunedNumCulledLightsGrid = GraphBuilder.CreateUAV(PrunedNumCulledLightsGridRDG);
+				auto ComputeShader = View.ShaderMap->GetShader<FPruneLightGridCS>();
+
+				FComputeShaderUtils::AddPass(GraphBuilder,
+					RDG_EVENT_NAME("PruneLightGrid(Min=%d,Max=%d)", MinLocalLightIndex, MaxLocalLightIndex),
+					ComputeShader,
+					PassParameters,
+					FComputeShaderUtils::GetGroupCount(NumLightGridCells, FPruneLightGridCS::DefaultCSGroupX));
+			};
+
+			PerViewData.LightGridData = GraphBuilder.CreateSRV(PrunedLightGridDataRDG);
+			PerViewData.NumCulledLightsGrid = GraphBuilder.CreateSRV(PrunedNumCulledLightsGridRDG);
+			PerViewData.MaxLightGridEntryIndex = NumLightGridCells - 1u;
+		}
+	}
+
+	// Update cached uniform buffers for upcoming marking passes (see GetMarkingParameters)
+	// This will also generate the per-view versions. Past this point we should use GetUniformBuffer
+	// with a ViewIndex for any passes that need per-view data (i.e. pruned light grid)
+	UpdateCachedUniformBuffers(GraphBuilder);
+	
+
 	// Mark coarse pages (view-independent)
 	// NOTE: Must do this *first*. In the case where bIncludeNonNaniteGeometry is false we need to ensure that the request
 	// can be over-written by any pixel pages that *do* want Non-Nanite geometry. We avoid writing with atomics since that
@@ -2468,9 +2575,7 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 	// Note: always run this pass such that the distant lights may be marked if need be
 	{
 		FMarkCoarsePagesCS::FParameters* PassParameters = GraphBuilder.AllocParameters< FMarkCoarsePagesCS::FParameters >();
-		PassParameters->VirtualShadowMap = GetUncachedUniformBuffer(GraphBuilder);
-		PassParameters->OutPageRequestFlags = GraphBuilder.CreateUAV(PageRequestFlagsRDG);
-		PassParameters->OutPageReceiverMasks = GraphBuilder.CreateUAV(PageReceiverMasksRDG);
+		PassParameters->MarkingParameters = GetMarkingParameters(GraphBuilder);
 		PassParameters->bMarkCoarsePagesLocal = CVarMarkCoarsePagesLocal.GetValueOnRenderThread();
 		PassParameters->bIncludeNonNaniteGeometry = CVarCoarsePagesIncludeNonNanite.GetValueOnRenderThread();
 
@@ -2485,262 +2590,199 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 		);
 	}
 
-	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	if (CVarMarkPixelPages.GetValueOnRenderThread() != 0)
 	{
-		RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
-
-		const FViewInfo &View = Views[ViewIndex];
-		FVirtualShadowMapPerViewParameters& PerViewData = PerViewParameters[ViewIndex];
-
-		// Gather directional light virtual shadow maps
-		TArray<int32, SceneRenderingAllocator> DirectionalLightIds = ShadowSceneRenderer.GatherClipmapIds(ViewIndex);
-		
-		// This view contained no local lights (that were stored in the light grid), and no directional lights, so nothing to do.
-		if (View.ForwardLightingResources.ForwardLightUniformParameters->NumLocalLights + DirectionalLightIds.Num() == 0)
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 		{
-			PerViewData = MakeEmptyVirtualShadowMapPerViewParameters(GraphBuilder);
-			continue;
-		}
+			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
+			const FViewInfo &View = Views[ViewIndex];
+					
+			// It's currently safe to overlap these passes that all write to same page request flags
+			// TODO: Extend this to include the UAVs that get put into the marking parameters
+			//auto PageRequestFlagsUAV = GraphBuilder.CreateUAV(PageRequestFlagsRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
+			//auto PageReceiverMasksUAV = GraphBuilder.CreateUAV(PageReceiverMasksRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
 
-		FRDGBufferRef DirectionalLightIdsRDG = CreateStructuredBuffer(GraphBuilder, TEXT("Shadow.Virtual.DirectionalLightIds"), DirectionalLightIds);
+			FBaseGeneratePageFlagsParameters BaseParameters;
+			BaseParameters.MarkingParameters = GetMarkingParameters(GraphBuilder);
+			BaseParameters.SceneTexturesStruct = SceneTextures.UniformBuffer;
+			BaseParameters.View = View.ViewUniformBuffer;
+			BaseParameters.ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
+			BaseParameters.PageDilationBorderSizeLocal = CVarPageDilationBorderSizeLocal.GetValueOnRenderThread();
+			BaseParameters.PageDilationBorderSizeDirectional = CVarPageDilationBorderSizeDirectional.GetValueOnRenderThread();
+			BaseParameters.bCullBackfacingPixels = ShouldCullBackfacingPixels() ? 1 : 0;
+			BaseParameters.Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
+			BaseParameters.MipModeLocal = CVarMarkPixelPagesMipModeLocal.GetValueOnRenderThread();
+			BaseParameters.FirstPersonPixelRequestBias = CVarFirstPersonPixelRequestBias.GetValueOnRenderThread();
+			BaseParameters.FirstPersonPixelRequestLevelClamp = CVarFirstPersonPixelRequestLevelClamp.GetValueOnRenderThread();
 
-		FRDGBufferRef ScreenSpaceGridBoundsRDG = nullptr;
-			
-		{
-			// Prune light grid to remove lights without VSMs
+			DiaphragmDOF::FPhysicalCocModel CocModel;
+			CocModel.Compile(View);
+			DiaphragmDOF::SetCocModelParameters(GraphBuilder, &BaseParameters.CocModel, CocModel, View.ViewRect.Size().X);
+			BaseParameters.DOFBiasStrength = FMath::Max(0.0f, DiaphragmDOF::IsEnabled(View) ? CVarMaxDOFResolutionBias.GetValueOnRenderThread() : 0.0f);
+
+			auto GeneratePageFlags = [&](const EVirtualShadowMapProjectionInputType InputType)
 			{
-				const bool bLightGridUses16BitBuffers = LightGridUses16BitBuffers(View.GetShaderPlatform());
-				const FRDGBufferSRVRef CulledLightDataGrid = bLightGridUses16BitBuffers ? View.ForwardLightingResources.ForwardLightUniformParameters->CulledLightDataGrid16Bit : View.ForwardLightingResources.ForwardLightUniformParameters->CulledLightDataGrid32Bit;
-				const FRDGBufferDesc PrunedLightGridDataDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), CulledLightDataGrid->Desc.Buffer->Desc.NumElements);
-				FRDGBufferRef PrunedLightGridDataRDG = GraphBuilder.CreateBuffer(PrunedLightGridDataDesc, TEXT("Shadow.Virtual.LightGridData"));
-				
-				uint32 NumLightGridCells = View.ForwardLightingResources.ForwardLightUniformParameters->NumGridCells;
-				if (View.bIsSinglePassStereo)
-				{
-					// NumCulledLightsGrid holds info like so: [view 0 lights] [view 0 reflections] [view 1 lights] [view 1 reflections].
-					// We don't care about reflections here, but we need [view 0 lights] and [view 1 lights] to be at the same offsets
-					// in the pruned buffer as they are in the original, so [view 0 reflections] is included but left blank. [view 1 reflections] is omitted entirely.
-					NumLightGridCells += View.ForwardLightingResources.ForwardLightUniformParameters->CulledBufferOffsetISR;
-				}
-				const FRDGBufferDesc PrunedNumCulledLightsGridDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumLightGridCells);
-				FRDGBufferRef PrunedNumCulledLightsGridRDG = GraphBuilder.CreateBuffer(PrunedNumCulledLightsGridDesc, TEXT("Shadow.Virtual.NumCulledLightsGrid"));
+				FGeneratePageFlagsFromPixelsCS::FParameters* PassParameters = GraphBuilder.AllocParameters< FGeneratePageFlagsFromPixelsCS::FParameters >();
+				PassParameters->Base = BaseParameters;
 
+				const FIntPoint PixelStride(
+					FMath::Clamp(CVarVirtualShadowMapPageMarkingPixelStrideX.GetValueOnRenderThread(), 1, 128),
+					FMath::Clamp(CVarVirtualShadowMapPageMarkingPixelStrideY.GetValueOnRenderThread(), 1, 128));
+					
+				// If Lumen has valid front layer history data use it, otherwise use same frame front layer depth
+				bool bFrontLayerEnabled = false;
+				if (IsVSMTranslucentHighQualityEnabled())
 				{
-					// TODO: Make this a more dynamic bound rather than just this special case
-					uint32 MinLocalLightIndex = 0;
-					uint32 MaxLocalLightIndex = View.ForwardLightingResources.ForwardLightUniformParameters->NumLocalLights;
-					if (!bAnyLocalLightsWithVSMs)
+					if (FrontLayerTranslucencyData.IsValid())
 					{
-						MaxLocalLightIndex = 0;
+						PassParameters->FrontLayerMode = 0;
+						PassParameters->FrontLayerTranslucencyDepthTexture = FrontLayerTranslucencyData.SceneDepth;
+						PassParameters->FrontLayerTranslucencyNormalTexture = FrontLayerTranslucencyData.Normal;
+						bFrontLayerEnabled = true;
 					}
+					else if (IsLumenFrontLayerHistoryValid(View))
+					{
+						const FReflectionTemporalState& State = View.ViewState->Lumen.TranslucentReflectionState;
+						const FIntPoint HistoryResolution = State.LayerSceneDepthHistory->GetDesc().Extent;
+						const FVector2f InvBufferSize(1.0f / SceneTextures.Config.Extent.X, 1.0f / SceneTextures.Config.Extent.Y);
+						PassParameters->FrontLayerMode = 1;
+						PassParameters->FrontLayerHistoryUVMinMax = FVector4f(
+							(State.HistoryViewRect.Min.X + 0.5f) * InvBufferSize.X,
+							(State.HistoryViewRect.Min.Y + 0.5f) * InvBufferSize.Y,
+							(State.HistoryViewRect.Max.X - 0.5f) * InvBufferSize.X,
+							(State.HistoryViewRect.Max.Y - 0.5f) * InvBufferSize.Y);
+						PassParameters->FrontLayerHistoryScreenPositionScaleBias = State.HistoryScreenPositionScaleBias;
+						PassParameters->FrontLayerHistoryBufferSizeAndInvSize = FVector4f(HistoryResolution.X, HistoryResolution.Y, 1.f/HistoryResolution.X, 1.f/HistoryResolution.Y);
+						PassParameters->FrontLayerTranslucencyDepthTexture = GraphBuilder.RegisterExternalTexture(View.ViewState->Lumen.TranslucentReflectionState.LayerSceneDepthHistory, TEXT("VSM.FrontLayerHistoryDepth"));
+						PassParameters->FrontLayerTranslucencyNormalTexture = GraphBuilder.RegisterExternalTexture(View.ViewState->Lumen.TranslucentReflectionState.LayerSceneNormalHistory, TEXT("VSM.FrontLayerHistoryNormal"));
+						bFrontLayerEnabled = true;
+					}
+				}
 
-					FPruneLightGridCS::FParameters* PassParameters = GraphBuilder.AllocParameters< FPruneLightGridCS::FParameters >();
-					PassParameters->VirtualShadowMap = GetUncachedUniformBuffer(GraphBuilder);
-					PassParameters->View = View.ViewUniformBuffer;
-					PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
-					PassParameters->MinLocalLightIndex = MinLocalLightIndex;
-					PassParameters->MaxLocalLightIndex = MaxLocalLightIndex;
-					PassParameters->OutPrunedLightGridData = GraphBuilder.CreateUAV(PrunedLightGridDataRDG);
-					PassParameters->OutPrunedNumCulledLightsGrid = GraphBuilder.CreateUAV(PrunedNumCulledLightsGridRDG);
-					auto ComputeShader = View.ShaderMap->GetShader<FPruneLightGridCS>();
+				PassParameters->HairStrands = HairStrands::BindHairStrandsViewUniformParameters(View);
+				bool bWaterEnabled = false;
+				if (SingleLayerWaterPrePassResult && InputType == EVirtualShadowMapProjectionInputType::GBuffer)
+				{
+					PassParameters->SingleLayerWaterDepthTexture = SingleLayerWaterPrePassResult->DepthPrepassTexture.Resolve;
+					PassParameters->SingleLayerWaterTileMask = GraphBuilder.CreateSRV(SingleLayerWaterPrePassResult->ViewTileClassification[ViewIndex].TileMaskBuffer != nullptr ?
+						SingleLayerWaterPrePassResult->ViewTileClassification[ViewIndex].TileMaskBuffer :
+						GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32), 0xFFFFFFFF));
+					PassParameters->SingleLayerWaterTileViewRes = SingleLayerWaterPrePassResult->ViewTileClassification[ViewIndex].TiledViewRes;
+					bWaterEnabled = true;
+				}
+				PassParameters->PixelStride = PixelStride;
+					
+				const FIntPoint StridedPixelSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), PixelStride);
+				// Note: we use the tile size defined by the water as the group-size - this is needed because the tile mask testing code relies on the size being the same to scalarize efficiently.
+				const FIntPoint GridSize = FIntPoint::DivideAndRoundUp(StridedPixelSize, SLW_TILE_SIZE_XY);
 
-					FComputeShaderUtils::AddPass(GraphBuilder,
-						RDG_EVENT_NAME("PruneLightGrid(Min=%d,Max=%d)", MinLocalLightIndex, MaxLocalLightIndex),
+				if (InputType == EVirtualShadowMapProjectionInputType::HairStrands)
+				{
+					FGeneratePageFlagsFromPixelsCS::FPermutationDomain PermutationVector;
+					PermutationVector.Set<FGeneratePageFlagsFromPixelsCS::FInputType>(static_cast<uint32>(InputType));
+					PermutationVector.Set<FGeneratePageFlagsFromPixelsCS::FThrottling>(bThrottlingEnabled);
+					auto ComputeShader = View.ShaderMap->GetShader<FGeneratePageFlagsFromPixelsCS>(PermutationVector);
+
+					check(View.HairStrandsViewData.VisibilityData.TileData.IsValid());
+					PassParameters->IndirectBufferArgs = View.HairStrandsViewData.VisibilityData.TileData.TileIndirectDispatchBuffer;
+					FComputeShaderUtils::AddPass(
+						GraphBuilder,
+						RDG_EVENT_NAME("GeneratePageFlagsFromPixels(HairStrands,Tile)"),
 						ComputeShader,
 						PassParameters,
-						FComputeShaderUtils::GetGroupCount(NumLightGridCells, FPruneLightGridCS::DefaultCSGroupX));
-				};
-
-				PerViewData.LightGridData = GraphBuilder.CreateSRV(PrunedLightGridDataRDG);
-				PerViewData.NumCulledLightsGrid = GraphBuilder.CreateSRV(PrunedNumCulledLightsGridRDG);
-				PerViewData.MaxLightGridEntryIndex = NumLightGridCells - 1u;
-
-				// These will be used for subsequent shaders in this view loop
-				// But because they will be overwritten on each loop, any other shaders that want to access
-				// per-view VSM light grid data need to use the cached uniform buffers generated in UpdateCachedUniformBuffers()
-				UniformParameters.PerViewData = PerViewData;
-			}
-
-			// Mark pages based on projected depth buffer pixels
-			if (CVarMarkPixelPages.GetValueOnRenderThread() != 0)
-			{
-				// It's currently safe to overlap these passes that all write to same page request flags
-				auto PageRequestFlagsUAV = GraphBuilder.CreateUAV(PageRequestFlagsRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
-				auto PageReceiverMasksUAV = GraphBuilder.CreateUAV(PageReceiverMasksRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
-
-				FBaseGeneratePageFlagsParameters BaseParameters;
-				BaseParameters.VirtualShadowMap = GetUncachedUniformBuffer(GraphBuilder);
-				BaseParameters.SceneTexturesStruct = SceneTextures.UniformBuffer;
-				BaseParameters.View = View.ViewUniformBuffer;
-				BaseParameters.OutPageRequestFlags = PageRequestFlagsUAV;
-				BaseParameters.OutPageReceiverMasks = PageReceiverMasksUAV;
-				BaseParameters.ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
-				BaseParameters.DirectionalLightIds = GraphBuilder.CreateSRV(DirectionalLightIdsRDG);
-				BaseParameters.NumDirectionalLightSmInds = uint32(DirectionalLightIds.Num());
-				BaseParameters.PageDilationBorderSizeLocal = CVarPageDilationBorderSizeLocal.GetValueOnRenderThread();
-				BaseParameters.PageDilationBorderSizeDirectional = CVarPageDilationBorderSizeDirectional.GetValueOnRenderThread();
-				BaseParameters.bCullBackfacingPixels = ShouldCullBackfacingPixels() ? 1 : 0;
-				BaseParameters.Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
-				BaseParameters.MipModeLocal = CVarMarkPixelPagesMipModeLocal.GetValueOnRenderThread();
-				BaseParameters.FirstPersonPixelRequestBias = CVarFirstPersonPixelRequestBias.GetValueOnRenderThread();
-				BaseParameters.FirstPersonPixelRequestLevelClamp = CVarFirstPersonPixelRequestLevelClamp.GetValueOnRenderThread();
-
-				DiaphragmDOF::FPhysicalCocModel CocModel;
-				CocModel.Compile(View);
-				DiaphragmDOF::SetCocModelParameters(GraphBuilder, &BaseParameters.CocModel, CocModel, View.ViewRect.Size().X);
-				BaseParameters.DOFBiasStrength = FMath::Max(0.0f, DiaphragmDOF::IsEnabled(View) ? CVarMaxDOFResolutionBias.GetValueOnRenderThread() : 0.0f);
-
-				auto GeneratePageFlags = [&](const EVirtualShadowMapProjectionInputType InputType)
-				{
-					FGeneratePageFlagsFromPixelsCS::FParameters* PassParameters = GraphBuilder.AllocParameters< FGeneratePageFlagsFromPixelsCS::FParameters >();
-					PassParameters->Base = BaseParameters;
-
-					const FIntPoint PixelStride(
-						FMath::Clamp(CVarVirtualShadowMapPageMarkingPixelStrideX.GetValueOnRenderThread(), 1, 128),
-						FMath::Clamp(CVarVirtualShadowMapPageMarkingPixelStrideY.GetValueOnRenderThread(), 1, 128));
-					
-					// If Lumen has valid front layer history data use it, otherwise use same frame front layer depth
-					bool bFrontLayerEnabled = false;
-					if (IsVSMTranslucentHighQualityEnabled())
-					{
-						if (FrontLayerTranslucencyData.IsValid())
-						{
-							PassParameters->FrontLayerMode = 0;
-							PassParameters->FrontLayerTranslucencyDepthTexture = FrontLayerTranslucencyData.SceneDepth;
-							PassParameters->FrontLayerTranslucencyNormalTexture = FrontLayerTranslucencyData.Normal;
-							bFrontLayerEnabled = true;
-						}
-						else if (IsLumenFrontLayerHistoryValid(View))
-						{
-							const FReflectionTemporalState& State = View.ViewState->Lumen.TranslucentReflectionState;
-							const FIntPoint HistoryResolution = State.LayerSceneDepthHistory->GetDesc().Extent;
-							const FVector2f InvBufferSize(1.0f / SceneTextures.Config.Extent.X, 1.0f / SceneTextures.Config.Extent.Y);
-							PassParameters->FrontLayerMode = 1;
-							PassParameters->FrontLayerHistoryUVMinMax = FVector4f(
-								(State.HistoryViewRect.Min.X + 0.5f) * InvBufferSize.X,
-								(State.HistoryViewRect.Min.Y + 0.5f) * InvBufferSize.Y,
-								(State.HistoryViewRect.Max.X - 0.5f) * InvBufferSize.X,
-								(State.HistoryViewRect.Max.Y - 0.5f) * InvBufferSize.Y);
-							PassParameters->FrontLayerHistoryScreenPositionScaleBias = State.HistoryScreenPositionScaleBias;
-							PassParameters->FrontLayerHistoryBufferSizeAndInvSize = FVector4f(HistoryResolution.X, HistoryResolution.Y, 1.f/HistoryResolution.X, 1.f/HistoryResolution.Y);
-							PassParameters->FrontLayerTranslucencyDepthTexture = GraphBuilder.RegisterExternalTexture(View.ViewState->Lumen.TranslucentReflectionState.LayerSceneDepthHistory, TEXT("VSM.FrontLayerHistoryDepth"));
-							PassParameters->FrontLayerTranslucencyNormalTexture = GraphBuilder.RegisterExternalTexture(View.ViewState->Lumen.TranslucentReflectionState.LayerSceneNormalHistory, TEXT("VSM.FrontLayerHistoryNormal"));
-							bFrontLayerEnabled = true;
-						}
-					}
-
-					PassParameters->HairStrands = HairStrands::BindHairStrandsViewUniformParameters(View);
-					bool bWaterEnabled = false;
-					if (SingleLayerWaterPrePassResult && InputType == EVirtualShadowMapProjectionInputType::GBuffer)
-					{
-						PassParameters->SingleLayerWaterDepthTexture = SingleLayerWaterPrePassResult->DepthPrepassTexture.Resolve;
-						PassParameters->SingleLayerWaterTileMask = GraphBuilder.CreateSRV(SingleLayerWaterPrePassResult->ViewTileClassification[ViewIndex].TileMaskBuffer != nullptr ?
-							SingleLayerWaterPrePassResult->ViewTileClassification[ViewIndex].TileMaskBuffer :
-							GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32), 0xFFFFFFFF));
-						PassParameters->SingleLayerWaterTileViewRes = SingleLayerWaterPrePassResult->ViewTileClassification[ViewIndex].TiledViewRes;
-						bWaterEnabled = true;
-					}
-					PassParameters->PixelStride = PixelStride;
-					
-					const FIntPoint StridedPixelSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), PixelStride);
-					// Note: we use the tile size defined by the water as the group-size - this is needed because the tile mask testing code relies on the size being the same to scalarize efficiently.
-					const FIntPoint GridSize = FIntPoint::DivideAndRoundUp(StridedPixelSize, SLW_TILE_SIZE_XY);
-
-					if (InputType == EVirtualShadowMapProjectionInputType::HairStrands)
-					{
-						FGeneratePageFlagsFromPixelsCS::FPermutationDomain PermutationVector;
-						PermutationVector.Set<FGeneratePageFlagsFromPixelsCS::FInputType>(static_cast<uint32>(InputType));
-						PermutationVector.Set<FGeneratePageFlagsFromPixelsCS::FThrottling>(bThrottlingEnabled);
-						auto ComputeShader = View.ShaderMap->GetShader<FGeneratePageFlagsFromPixelsCS>(PermutationVector);
-
-						check(View.HairStrandsViewData.VisibilityData.TileData.IsValid());
-						PassParameters->IndirectBufferArgs = View.HairStrandsViewData.VisibilityData.TileData.TileIndirectDispatchBuffer;
-						FComputeShaderUtils::AddPass(
-							GraphBuilder,
-							RDG_EVENT_NAME("GeneratePageFlagsFromPixels(HairStrands,Tile)"),
-							ComputeShader,
-							PassParameters,
-							View.HairStrandsViewData.VisibilityData.TileData.TileIndirectDispatchBuffer,
-							View.HairStrandsViewData.VisibilityData.TileData.GetIndirectDispatchArgOffset(FHairStrandsTiles::ETileType::HairAll));
-					}
-					else
-					{						
-						FGeneratePageFlagsFromPixelsCS::FPermutationDomain PermutationVector;
-						PermutationVector.Set<FGeneratePageFlagsFromPixelsCS::FInputType>(static_cast<uint32>(InputType));
-						PermutationVector.Set<FGeneratePageFlagsFromPixelsCS::FWaterDepth>(bWaterEnabled);
-						PermutationVector.Set<FGeneratePageFlagsFromPixelsCS::FTranslucencyDepth>(bFrontLayerEnabled);
-						PermutationVector.Set<FGeneratePageFlagsFromPixelsCS::FThrottling>(bThrottlingEnabled);
-						auto ComputeShader = View.ShaderMap->GetShader<FGeneratePageFlagsFromPixelsCS>(PermutationVector);
-						FComputeShaderUtils::AddPass(
-							GraphBuilder,
-							RDG_EVENT_NAME("GeneratePageFlagsFromPixels(%s,%s%sNumShadowMaps=%d,{%d,%d})", ToString(InputType), (bWaterEnabled ? TEXT("Water,") : TEXT("")), (bFrontLayerEnabled ? TEXT("FrontLayer,") : TEXT("")), GetNumFullShadowMaps(), GridSize.X, GridSize.Y),
-							ComputeShader,
-							PassParameters,
-							FIntVector(GridSize.X, GridSize.Y, 1));
-					}
-				};
-				if (FroxelRenderer.IsEnabled() && CVarMarkPagesUseFroxels.GetValueOnRenderThread() != 0)
-				{
-					auto AddPass_FroxelBuild = [&](const Froxel::FViewData* ViewFroxelData, int32 PassId, bool bShouldMarkLocaLights)
-					{
-						if (ViewFroxelData == nullptr)
-						{
-							return;
-						}
-
-						FGeneratePageFlagsFromFroxelsCS::FParameters* PassParameters = GraphBuilder.AllocParameters< FGeneratePageFlagsFromFroxelsCS::FParameters >();
-						PassParameters->Base = BaseParameters;
-						PassParameters->PassId = PassId;
-						PassParameters->bShouldMarkLocaLights = bShouldMarkLocaLights ? 1u : 0u;
-						PassParameters->DebugRange = CVarDebugDrawFroxelRange.GetValueOnRenderThread();
-
-						PassParameters->FroxelParameters = ViewFroxelData->GetShaderParameters(GraphBuilder);
-						PassParameters->IndirectBufferArgs = ViewFroxelData->FroxelArgsRDG;
-
-						FGeneratePageFlagsFromFroxelsCS::FPermutationDomain PermutationVector;
-						bool bDebugRender = CVarDebugDrawFroxels.GetValueOnRenderThread() < 0 || CVarDebugDrawFroxels.GetValueOnRenderThread() == (PassId + 1);
-						if (bDebugRender)
-						{
-							PermutationVector.Set<FGeneratePageFlagsFromFroxelsCS::FDebugRenderDim>(true);
-							ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintStruct);
-						}
-						PermutationVector.Set<FGeneratePageFlagsFromFroxelsCS::FThrottling>(bThrottlingEnabled);
-
-						auto ComputeShader = View.ShaderMap->GetShader<FGeneratePageFlagsFromFroxelsCS>(PermutationVector);
-						FComputeShaderUtils::AddPass(
-							GraphBuilder,
-							RDG_EVENT_NAME("GeneratePageFlagsFromFroxels(NumShadowMaps=%d)", GetNumFullShadowMaps()),
-							ComputeShader,
-							PassParameters,
-							ViewFroxelData->FroxelArgsRDG,
-							ViewFroxelData->ArgsOffset);
-					};
-
-					AddPass_FroxelBuild(FroxelRenderer.GetView(ViewIndex), 0, true);
-					if (SingleLayerWaterPrePassResult && SingleLayerWaterPrePassResult->Froxels.GetView(ViewIndex))
-					{
-						// Not marking local lights since SLW does not support sampling shadow for these.
-						AddPass_FroxelBuild(SingleLayerWaterPrePassResult->Froxels.GetView(ViewIndex), 1, false);
-					}
+						View.HairStrandsViewData.VisibilityData.TileData.TileIndirectDispatchBuffer,
+						View.HairStrandsViewData.VisibilityData.TileData.GetIndirectDispatchArgOffset(FHairStrandsTiles::ETileType::HairAll));
 				}
 				else
-				{
-					GeneratePageFlags(EVirtualShadowMapProjectionInputType::GBuffer);
+				{						
+					FGeneratePageFlagsFromPixelsCS::FPermutationDomain PermutationVector;
+					PermutationVector.Set<FGeneratePageFlagsFromPixelsCS::FInputType>(static_cast<uint32>(InputType));
+					PermutationVector.Set<FGeneratePageFlagsFromPixelsCS::FWaterDepth>(bWaterEnabled);
+					PermutationVector.Set<FGeneratePageFlagsFromPixelsCS::FTranslucencyDepth>(bFrontLayerEnabled);
+					PermutationVector.Set<FGeneratePageFlagsFromPixelsCS::FThrottling>(bThrottlingEnabled);
+					auto ComputeShader = View.ShaderMap->GetShader<FGeneratePageFlagsFromPixelsCS>(PermutationVector);
+					FComputeShaderUtils::AddPass(
+						GraphBuilder,
+						RDG_EVENT_NAME("GeneratePageFlagsFromPixels(%s,%s%sNumShadowMaps=%d,{%d,%d})", ToString(InputType), (bWaterEnabled ? TEXT("Water,") : TEXT("")), (bFrontLayerEnabled ? TEXT("FrontLayer,") : TEXT("")), GetNumFullShadowMaps(), GridSize.X, GridSize.Y),
+						ComputeShader,
+						PassParameters,
+						FIntVector(GridSize.X, GridSize.Y, 1));
 				}
-				if (HairStrands::HasViewHairStrandsData(View))
+			};
+
+			if (FroxelRenderer.IsEnabled() && CVarMarkPagesUseFroxels.GetValueOnRenderThread() != 0)
+			{
+				auto AddPass_FroxelBuild = [&](const Froxel::FViewData* ViewFroxelData, int32 PassId, bool bShouldMarkLocaLights)
 				{
-					GeneratePageFlags(EVirtualShadowMapProjectionInputType::HairStrands);
+					if (ViewFroxelData == nullptr)
+					{
+						return;
+					}
+
+					FGeneratePageFlagsFromFroxelsCS::FParameters* PassParameters = GraphBuilder.AllocParameters< FGeneratePageFlagsFromFroxelsCS::FParameters >();
+					PassParameters->Base = BaseParameters;
+					PassParameters->PassId = PassId;
+					PassParameters->bShouldMarkLocaLights = bShouldMarkLocaLights ? 1u : 0u;
+					PassParameters->DebugRange = CVarDebugDrawFroxelRange.GetValueOnRenderThread();
+
+					PassParameters->FroxelParameters = ViewFroxelData->GetShaderParameters(GraphBuilder);
+					PassParameters->IndirectBufferArgs = ViewFroxelData->FroxelArgsRDG;
+
+					FGeneratePageFlagsFromFroxelsCS::FPermutationDomain PermutationVector;
+					bool bDebugRender = CVarDebugDrawFroxels.GetValueOnRenderThread() < 0 || CVarDebugDrawFroxels.GetValueOnRenderThread() == (PassId + 1);
+					if (bDebugRender)
+					{
+						PermutationVector.Set<FGeneratePageFlagsFromFroxelsCS::FDebugRenderDim>(true);
+						ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintStruct);
+					}
+					PermutationVector.Set<FGeneratePageFlagsFromFroxelsCS::FThrottling>(bThrottlingEnabled);
+
+					auto ComputeShader = View.ShaderMap->GetShader<FGeneratePageFlagsFromFroxelsCS>(PermutationVector);
+					FComputeShaderUtils::AddPass(
+						GraphBuilder,
+						RDG_EVENT_NAME("GeneratePageFlagsFromFroxels(NumShadowMaps=%d)", GetNumFullShadowMaps()),
+						ComputeShader,
+						PassParameters,
+						ViewFroxelData->FroxelArgsRDG,
+						ViewFroxelData->ArgsOffset);
+				};
+
+				AddPass_FroxelBuild(FroxelRenderer.GetView(ViewIndex), 0, true);
+				if (SingleLayerWaterPrePassResult && SingleLayerWaterPrePassResult->Froxels.GetView(ViewIndex))
+				{
+					// Not marking local lights since SLW does not support sampling shadow for these.
+					AddPass_FroxelBuild(SingleLayerWaterPrePassResult->Froxels.GetView(ViewIndex), 1, false);
 				}
+			}
+			else
+			{
+				GeneratePageFlags(EVirtualShadowMapProjectionInputType::GBuffer);
+			}
+
+			if (HairStrands::HasViewHairStrandsData(View))
+			{
+				GeneratePageFlags(EVirtualShadowMapProjectionInputType::HairStrands);
 			}
 		}
 	}
+}
 
-	PageTableRDG = AllocatePageTable(false, PF_R32_UINT, TEXT("Shadow.Virtual.PageTable"));		
-	// TODO: should be uint8 - but atomics prevent this
-	PageFlagsRDG = AllocatePageTable(true, PF_R32_UINT, TEXT("Shadow.Virtual.PageFlags"));
+void FVirtualShadowMapArray::BuildPageAllocations(
+	FRDGBuilder& GraphBuilder,
+	const FMinimalSceneTextures& SceneTextures,
+	const TConstArrayView<FViewInfo> &Views)
+{
+	check(IsEnabled());
 
-	AddClearPageTableUAVPass(GraphBuilder, PageTableRDG, 0u);
-	AddClearPageTableUAVPass(GraphBuilder, PageFlagsRDG, 0u);
+	// TODO: Base this on instead if the other pass ran/early'd-out
+	if (GetNumShadowMaps() == 0)
+	{
+		// Nothing to do
+		return;
+	}
+
+	RDG_EVENT_SCOPE(GraphBuilder, "FVirtualShadowMapArray::BuildPageAllocation");
+	SCOPED_NAMED_EVENT(FVirtualShadowMapArray_BuildPageAllocation, FColor::Emerald);
 
 	// Update cached or newly invalidated pages with respect to the new requests
 	{	
@@ -2830,7 +2872,7 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 		SetStatsArgsAndPermutation<FAllocateNewPageMappingsCS>(ShouldGenerateStats(), StatsBufferUAV, PassParameters, PermutationVector);
 		auto ComputeShader = Views[0].ShaderMap->GetShader<FAllocateNewPageMappingsCS>(PermutationVector);
 
-		PerPageShaderDispatcher.AddPass(
+		PerPageShaderDispatcher->AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("AllocateNewPageMappings"),
 			ComputeShader,
@@ -2875,7 +2917,7 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 		PassParameters->OutPageTable	= GraphBuilder.CreateUAV(PageTableRDG);
 
 		auto ComputeShader = Views[0].ShaderMap->GetShader<FPropagateMappedMipsCS>();
-		PerPageShaderDispatcher.AddPass(
+		PerPageShaderDispatcher->AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("PropagateMappedMips"),
 			ComputeShader,
@@ -2884,6 +2926,8 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 	}
 
 	// Initialize the physical page pool
+	FRDGBufferRef InitializePagesIndirectArgsRDG = CreateAndClearIndirectDispatchArgs1D(GraphBuilder, Scene.GetFeatureLevel(), TEXT("Shadow.Virtual.InitializePagesIndirectArgs"));
+
 	check(PhysicalPagePoolRDG != nullptr);
 	{
 		RDG_EVENT_SCOPE( GraphBuilder, "InitializePhysicalPages" );
@@ -2895,9 +2939,10 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 		{
 			FSelectPagesToInitializeCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSelectPagesToInitializeCS::FParameters>();
 			PassParameters->VirtualShadowMap = GetUncachedUniformBuffer(GraphBuilder);
-			PassParameters->PhysicalPageMetaData = GraphBuilder.CreateSRV(PhysicalPageMetaDataRDG);
+			PassParameters->OutPhysicalPageMetaData = GraphBuilder.CreateUAV(PhysicalPageMetaDataRDG);
 			PassParameters->OutInitializePagesIndirectArgsBuffer = GraphBuilder.CreateUAV(InitializePagesIndirectArgsRDG);
 			PassParameters->OutPhysicalPagesToInitialize = GraphBuilder.CreateUAV(PhysicalPagesToInitializeRDG);
+			PassParameters->bUseClearedFlags = CVarShadowsVirtualForceFullPageClears.GetValueOnRenderThread() == 0 ? 1 : 0;
 			FSelectPagesToInitializeCS::FPermutationDomain PermutationVector;
 			SetStatsArgsAndPermutation<FSelectPagesToInitializeCS>(ShouldGenerateStats(), StatsBufferUAV, PassParameters, PermutationVector);
 
