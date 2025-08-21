@@ -48,7 +48,7 @@ UWidget* UWidgetTree::FindWidget(TSharedRef<SWidget> InWidget) const
 	UWidget* FoundWidget = nullptr;
 
 	ForEachWidget([&] (UWidget* Widget) {
-		if ( Widget->GetCachedWidget() == InWidget )
+		if ( Widget->GetCachedWrappedWidget() == InWidget )
 		{
 			FoundWidget = Widget;
 		}
