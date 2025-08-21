@@ -166,7 +166,7 @@ const TArray<TSharedPtr<FRigVMStringWithTag>>* UControlRigGraph::GetElementNameL
 	
 	if(!ElementNameLists.Contains(InElementType))
 	{
-		const UControlRigBlueprint* Blueprint = Cast<UControlRigBlueprint>(GetAsset()->GetObject());
+		const UControlRigBlueprint* Blueprint = Cast<UControlRigBlueprint>(GetAsset().GetObject());
 		if(Blueprint == nullptr)
 		{
 			return &EmptyElementNameList;
