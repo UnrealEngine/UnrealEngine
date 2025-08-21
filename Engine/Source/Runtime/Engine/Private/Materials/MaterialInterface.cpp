@@ -2129,7 +2129,7 @@ bool UMaterialInterface::Rename(const TCHAR* NewName, UObject* NewOuter, ERename
 	if (bRenamed && NewName && EditorOnlyData)
 	{
 		FString EditorOnlyDataName = UE::MaterialInterface::GetEditorOnlyDataName(NewName);
-		bRenamed = SafeRenameEditorOnlyData(this, EditorOnlyDataName, true);
+		bRenamed = SafeRenameEditorOnlyData(this, EditorOnlyDataName, false);
 	}
 #endif
 	return bRenamed;
