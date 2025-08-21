@@ -369,8 +369,11 @@ private:
 					TestNames.Add(Report->GetFullTestPath());
 					if (!Report->GetAssetPath().IsEmpty())
 					{
-						FString PackageLocalPath = FPackageName::LongPackageNameToFilename(*Report->GetAssetPath(), FPackageName::GetAssetPackageExtension());
-						TestFilePaths.Add(PackageLocalPath);
+						FString PackageLocalPath;
+						if (FPackageName::TryConvertLongPackageNameToFilename(*Report->GetAssetPath(), PackageLocalPath, FPackageName::GetAssetPackageExtension()))
+						{
+							TestFilePaths.Add(PackageLocalPath);
+						}
 					}
 					else
 					{
