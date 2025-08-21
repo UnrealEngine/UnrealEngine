@@ -7,9 +7,21 @@ using System.Diagnostics;
 using System.IO;
 using AutomationTool;
 using UnrealBuildTool;
+using EpicGames.Core;
+using System.Text.Json;
 
 namespace Gauntlet
 {
+	public class SummaryTableData
+	{
+		public string CsvId { get; set; }
+		public string DeviceProfile { get; set; }
+		public Dictionary<string, double> CsvStatAverage { get; set; }
+		public Dictionary<string, string> CsvMetadata { get; set; }
+		public Dictionary<string, double> SummaryTableMetrics { get; set; }
+		public Dictionary<string, string> ToolMetadata { get; set; }
+	}
+
 	public static class ReportGenUtils
 	{
 		private static string PythonExecutable = null;
@@ -426,6 +438,88 @@ namespace Gauntlet
 					throw new AutomationException("Setting metadata failed for file " + Quotify(File.FullName) + ". CsvConvert exitcode: " + ExitCode);
 				}
 			}
+		}
+
+		// Runs PRT with -summaryTableToJson and returns a list of each csv's summary table information
+		public static bool GetSummaryTableData(List<FileReference> CsvFiles, out List<SummaryTableData> SummaryTables, out string Error)
+		{
+			Error = string.Empty;
+			SummaryTables = new List<SummaryTableData>();
+
+			if (CsvFiles?.Count  == 0)
+			{
+				Error = "Could not get summary table data for an empty or null list of csv files";
+				return false;
+			}
+
+			// Construct an empty temp folder
+			string PrtResultDirectory = Path.Combine(Globals.TempDir, "PrtResults");
+			string SummaryTableJson = Path.Combine(PrtResultDirectory, "SummaryTable.json");
+			try
+			{
+				if (CommandUtils.DirectoryExists(PrtResultDirectory))
+				{
+					CommandUtils.DeleteDirectory(PrtResultDirectory);
+				}
+				CommandUtils.CreateDirectory(PrtResultDirectory);
+			}
+			catch (Exception Ex)
+			{
+				Error = $"Encountered an {Ex.GetType().Name} while trying to clean temp PRT directory: {Ex.Message}";
+				return false;
+			}
+
+			// Run PRT on the results
+			string ReportToolCmdLine = string.Format("-csvdir {0} -o {1} -summaryTableToJson {2}", CsvFiles[0].Directory.FullName, PrtResultDirectory, SummaryTableJson);
+			int PrtExitCode = RunCommandlineTool(GetCsvToolPath("PerfReportTool"), ReportToolCmdLine);
+			if (PrtExitCode != 0)
+			{
+				Error = "PerfReportTool exited with code {PrtExitCode}. See above for details";
+				return false;
+			}
+
+			foreach (FileReference CsvFile in CsvFiles)
+			{
+				string CsvId = ReadCsvMetadataValue(CsvFile.FullName, "csvid");
+				if (string.IsNullOrEmpty(CsvId))
+				{
+					Error = string.Format("Failed to locate CsvId for {0}", CsvFile.FullName);
+					return false;
+				}
+
+				string DeviceProfile = ReadCsvMetadataValue(CsvFile.FullName, "deviceprofile");
+				if (string.IsNullOrEmpty(DeviceProfile))
+				{
+					Error = string.Format("Failed to locate CsvId for {0}", CsvFile.FullName);
+					return false;
+				}
+
+				try
+				{
+					JsonDocument CsvJson = JsonDocument.Parse(File.ReadAllText(SummaryTableJson), new JsonDocumentOptions { AllowTrailingCommas = true });
+					JsonElement IdElement = CsvJson.RootElement.GetProperty(CsvId);
+
+					SummaryTableData SummaryTable = new SummaryTableData()
+					{
+						CsvId = CsvId,
+						DeviceProfile = DeviceProfile,
+						CsvStatAverage = IdElement.GetProperty("CsvStatAverage").Deserialize<Dictionary<string, double>>(),
+						CsvMetadata = IdElement.GetProperty("CsvMetadata").Deserialize<Dictionary<string, JsonElement>>().ToDictionary(KVP => KVP.Key, KVP => KVP.Value.ToString()),
+						SummaryTableMetrics = IdElement.GetProperty("SummaryTableMetric").Deserialize<Dictionary<string, double>>(),
+						ToolMetadata = IdElement.GetProperty("ToolMetadata").Deserialize<Dictionary<string, JsonElement>>().ToDictionary(KVP => KVP.Key, KVP => KVP.Value.ToString())
+					};
+					
+
+					SummaryTables.Add(SummaryTable);
+				}
+				catch (Exception Ex)
+				{
+					Error = $"Failed to parse {CsvFile.FullName} for relevant summary table information. {Ex.Message}";
+					return false;
+				}
+			}
+
+			return true;
 		}
 	}
 }
