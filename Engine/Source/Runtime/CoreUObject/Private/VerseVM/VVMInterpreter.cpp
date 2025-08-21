@@ -1447,8 +1447,8 @@ class FInterpreter
 		}
 		else
 		{
-			auto LeftString = LeftSource.ToString(Context, EValueStringFormat::Verse);
-			auto RightString = RightSource.ToString(Context, EValueStringFormat::Verse);
+			auto LeftString = LeftSource.ToString(Context, EValueStringFormat::VerseSyntax);
+			auto RightString = RightSource.ToString(Context, EValueStringFormat::VerseSyntax);
 			V_DIE("Unsupported operands %hs and %hs were passed to a `Add` operation!", ToCStr(LeftString), ToCStr(RightString));
 		}
 
@@ -3620,7 +3620,7 @@ class FInterpreter
 		}
 		else
 		{
-			auto Got = ObjectOperand.ToString(Context, EValueStringFormat::Verse);
+			auto Got = ObjectOperand.ToString(Context, EValueStringFormat::VerseSyntax);
 			V_DIE("The `UnwrapNativeConstructorWrapper` opcode only wrapped/unwrapped objects; unrecognized operand type (%hs) indicates a problem in the codegen!", ToCStr(Got));
 		}
 		// The wrapper object should naturally get GC'ed after this in the next cycle, since it's only referenced when

@@ -103,7 +103,7 @@ void VValue::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext 
 	{
 		VPlaceholder& Placeholder = AsPlaceholder();
 		VValue Pointee = Placeholder.Follow();
-		if (Format == EValueStringFormat::Verse || Format == EValueStringFormat::Diagnostic)
+		if (Format == EValueStringFormat::VerseSyntax || Format == EValueStringFormat::Diagnostic)
 		{
 			if (Pointee.IsPlaceholder())
 			{
