@@ -405,7 +405,7 @@ void FMediaViewerModule::OnTabClosed(TSharedRef<SDockTab> InDockTab)
 	if (Content->GetWidgetClass().GetWidgetType() == SMediaViewerTab::StaticWidgetClass().GetWidgetType())
 	{
 		TSharedRef<SMediaViewerTab> MediaViewerTab = StaticCastSharedRef<SMediaViewerTab>(Content);
-		MediaViewerTab->GetViewer()->SaveStates(/* Save config */ false);
+		MediaViewerTab->GetViewer()->SaveLastOpenedState(/* Save config */ false);
 
 		UMediaViewerLibraryIni& Ini = UMediaViewerLibraryIni::Get();
 		Ini.SaveLibrary(MediaViewerTab->GetLibrary());

@@ -8,6 +8,7 @@
 #include "Library/MediaViewerLibraryItem.h"
 #include "ImageViewer/MediaImageViewer.h"
 #include "Misc/Guid.h"
+#include "Misc/Optional.h"
 #include "Widgets/MediaViewerSettings.h"
 #include "Widgets/SMediaViewer.h"
 
@@ -71,6 +72,8 @@ class UMediaViewerLibraryIni : public UObject
 public:
 	static UMediaViewerLibraryIni& Get();
 
+	UMediaViewerLibraryIni();
+
 	void SaveLibrary(const TSharedRef<UE::MediaViewer::IMediaViewerLibrary>& InLibrary);
 
 	void LoadLibrary(const TSharedRef<UE::MediaViewer::IMediaViewerLibrary>& InLibrary) const;
@@ -79,9 +82,13 @@ public:
 
 	bool HasItem(const FGuid& InItemId) const;
 
-	TConstArrayView<FMediaViewerState> GetSavedStates() const;
+	TConstArrayView<FMediaViewerState> GetBookmarks() const;
 
-	void SetSavedStates(const TArray<FMediaViewerState>& InStates);
+	void SetBookmark(int32 InIndex, const FMediaViewerState& InState);
+
+	TOptional<FMediaViewerState> GetLastOpenedState() const;
+
+	void SetLastOpenedState(const FMediaViewerState& InState);
 
 protected:
 	UPROPERTY(Config)
@@ -91,5 +98,8 @@ protected:
 	TArray<FMediaViewerLibraryItemData> Items;
 
 	UPROPERTY(Config)
-	TArray<FMediaViewerState> SavedStates;
+	TArray<FMediaViewerState> Bookmarks;
+
+	UPROPERTY(Config)
+	TOptional<FMediaViewerState> LastOpenedState;
 };

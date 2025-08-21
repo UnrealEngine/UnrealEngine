@@ -32,6 +32,9 @@ public:
 	TSharedPtr<FUICommandInfo> RotatePlusRoll;
 	TSharedPtr<FUICommandInfo> RotateMinusRoll;
 	
+	TSharedPtr<FUICommandInfo> ScaleUp;
+	TSharedPtr<FUICommandInfo> ScaleDown;
+
 	TSharedPtr<FUICommandInfo> Scale12;
 	TSharedPtr<FUICommandInfo> Scale25;
 	TSharedPtr<FUICommandInfo> Scale50;
@@ -39,16 +42,12 @@ public:
 	TSharedPtr<FUICommandInfo> Scale200;
 	TSharedPtr<FUICommandInfo> Scale400;
 	TSharedPtr<FUICommandInfo> Scale800;
-
 	TSharedPtr<FUICommandInfo> ScaleToFit;
 
 	TSharedPtr<FUICommandInfo> CopyTransform;
 	TSharedPtr<FUICommandInfo> ResetTransform;
 	TSharedPtr<FUICommandInfo> ResetAllTransforms;
 	TSharedPtr<FUICommandInfo> ToggleLockedTransform;
-
-	TSharedPtr<FUICommandInfo> MipMinus;
-	TSharedPtr<FUICommandInfo> MipPlus;
 
 	TSharedPtr<FUICommandInfo> SecondImageOpacityMinus;
 	TSharedPtr<FUICommandInfo> SecondImageOpacityPlus;
@@ -70,6 +69,28 @@ public:
 	TSharedPtr<FUICommandInfo> QuickFastForwardVideo;
 
 	TSharedPtr<FUICommandInfo> OpenNewTab;
+
+	TSharedPtr<FUICommandInfo> OpenBookmark1;
+	TSharedPtr<FUICommandInfo> OpenBookmark2;
+	TSharedPtr<FUICommandInfo> OpenBookmark3;
+	TSharedPtr<FUICommandInfo> OpenBookmark4;
+	TSharedPtr<FUICommandInfo> OpenBookmark5;
+	TSharedPtr<FUICommandInfo> OpenBookmark6;
+	TSharedPtr<FUICommandInfo> OpenBookmark7;
+	TSharedPtr<FUICommandInfo> OpenBookmark8;
+	TSharedPtr<FUICommandInfo> OpenBookmark9;
+	TSharedPtr<FUICommandInfo> OpenBookmark10;
+
+	TSharedPtr<FUICommandInfo> SaveBookmark1;
+	TSharedPtr<FUICommandInfo> SaveBookmark2;
+	TSharedPtr<FUICommandInfo> SaveBookmark3;
+	TSharedPtr<FUICommandInfo> SaveBookmark4;
+	TSharedPtr<FUICommandInfo> SaveBookmark5;
+	TSharedPtr<FUICommandInfo> SaveBookmark6;
+	TSharedPtr<FUICommandInfo> SaveBookmark7;
+	TSharedPtr<FUICommandInfo> SaveBookmark8;
+	TSharedPtr<FUICommandInfo> SaveBookmark9;
+	TSharedPtr<FUICommandInfo> SaveBookmark10;
 };
 
 } // UE::MediaViewer::Private

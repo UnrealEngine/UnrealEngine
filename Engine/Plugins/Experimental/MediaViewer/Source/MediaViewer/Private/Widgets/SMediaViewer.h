@@ -17,6 +17,7 @@
 class FUICommandList;
 class SViewportToolBar;
 class UCanvas;
+struct FMediaViewerState;
 
 namespace UE::MediaViewer
 {
@@ -99,9 +100,15 @@ public:
 	/** Returns the bound delegates of this viewer. */
 	TSharedRef<FMediaViewerDelegates> GetDelegates() const;
 
-	void SaveStates(bool bInSaveConfig) const;
+	FMediaViewerState GetState() const;
 
-	void LoadState(int32 InIndex);
+	void LoadState(const FMediaViewerState& InState);
+
+	void SaveBookmark(int32 InIndex, bool bInSaveConfig);
+
+	void LoadBookmark(int32 InIndex);
+
+	void SaveLastOpenedState(bool bInSaveConfig);
 
 	//~ Begin SWidget
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
@@ -240,7 +247,7 @@ protected:
 	ECheckBoxState AreLockedTransformEnabled() const;
 	void ToggleLockedTransform();
 
-	void CheckLoadState();
+	void CheckLastOpenedState();
 
 	bool CanTakeSnapshot() const;
 	void TakeSnapshot();
@@ -248,6 +255,13 @@ protected:
 	void DrawImageViewers(UCanvas* InCanvas) const;
 	
 	void OpenNewTab();
+
+	void LoadLastOpenedState();
+
+	bool CanOpenBookmark(int32 InIndex) const;	
+	void OpenBookmark(int32 InIndex);
+	bool CanSaveBookmark() const;
+	void SaveBookmark(int32 InIndex);
 };
 
 } // UE::MediaViewer::Private

@@ -242,6 +242,32 @@ void SMediaViewer::BindCommands()
 	);
 
 	CommandList->MapAction(Commands.OpenNewTab, FExecuteAction::CreateSP(this, &SMediaViewer::OpenNewTab));
+
+	auto BindBookmark = [this](const TSharedPtr<FUICommandInfo>& InOpenCommand, const TSharedPtr<FUICommandInfo>& InSaveCommand, int32 InIndex)
+		{
+			CommandList->MapAction(
+				InOpenCommand,
+				FExecuteAction::CreateSP(this, &SMediaViewer::OpenBookmark, InIndex),
+				FCanExecuteAction::CreateSP(this, &SMediaViewer::CanOpenBookmark, InIndex)
+			);
+
+			CommandList->MapAction(
+				InSaveCommand,
+				FExecuteAction::CreateSP(this, &SMediaViewer::SaveBookmark, InIndex),
+				FCanExecuteAction::CreateSP(this, &SMediaViewer::CanSaveBookmark)
+			);
+		};
+
+	BindBookmark(Commands.OpenBookmark1, Commands.SaveBookmark1, 1);
+	BindBookmark(Commands.OpenBookmark2, Commands.SaveBookmark2, 2);
+	BindBookmark(Commands.OpenBookmark3, Commands.SaveBookmark3, 3);
+	BindBookmark(Commands.OpenBookmark4, Commands.SaveBookmark4, 4);
+	BindBookmark(Commands.OpenBookmark5, Commands.SaveBookmark5, 5);
+	BindBookmark(Commands.OpenBookmark6, Commands.SaveBookmark6, 6);
+	BindBookmark(Commands.OpenBookmark7, Commands.SaveBookmark7, 7);
+	BindBookmark(Commands.OpenBookmark8, Commands.SaveBookmark8, 8);
+	BindBookmark(Commands.OpenBookmark9, Commands.SaveBookmark9, 9);
+	BindBookmark(Commands.OpenBookmark10, Commands.SaveBookmark10, 10);
 }
 
 bool SMediaViewer::IsShowingBothImageViewers() const
@@ -322,7 +348,7 @@ void SMediaViewer::Tick(const FGeometry& AllottedGeometry, const double InCurren
 
 		if (TickCount == TickCheckValue)
 		{
-			CheckLoadState();
+			CheckLastOpenedState();
 		}
 	}
 
@@ -757,7 +783,7 @@ TSharedRef<FMediaViewerDelegates> SMediaViewer::GetDelegates() const
 	return Delegates.ToSharedRef();
 }
 
-void SMediaViewer::SaveStates(bool bInSaveConfig) const
+FMediaViewerState SMediaViewer::GetState() const
 {
 	FMediaViewerState State;
 	State.ViewerSettings = MediaViewerSettings;
@@ -776,7 +802,7 @@ void SMediaViewer::SaveStates(bool bInSaveConfig) const
 					LibraryItem->GetStringValue(),
 					ImageViewers[Index]->GetPanelSettings(),
 					ImageViewers[Index]->GetPaintSettings()
-				});
+					});
 				bAdded = true;
 			}
 		}
@@ -787,35 +813,20 @@ void SMediaViewer::SaveStates(bool bInSaveConfig) const
 		}
 	}
 
-	UMediaViewerLibraryIni& Ini = UMediaViewerLibraryIni::Get();
-	Ini.SetSavedStates({State});
-
-	if (bInSaveConfig)
-	{
-		Ini.SaveConfig();
-	}
+	return State;
 }
 
-void SMediaViewer::LoadState(int32 InIndex)
+void SMediaViewer::LoadState(const FMediaViewerState& InState)
 {
-	TConstArrayView<FMediaViewerState> SavedStates = UMediaViewerLibraryIni::Get().GetSavedStates();
-
-	if (!SavedStates.IsValidIndex(InIndex))
-	{
-		return;
-	}
-
-	const FMediaViewerState& State = SavedStates[InIndex];
-
 	TArray<TSharedPtr<FMediaViewerLibraryItem>> Items;
-	Items.Reserve(State.Images.Num());
+	Items.Reserve(InState.Images.Num());
 	bool bHasValidItem = false;
 
-	for (int32 Index = 0; Index < State.Images.Num(); ++Index)
+	for (int32 Index = 0; Index < InState.Images.Num(); ++Index)
 	{
 		TSharedPtr<FMediaViewerLibraryItem> Item = Library->GetLibrary()->FindItemByValue(
-			State.Images[Index].ImageType, 
-			State.Images[Index].StringValue
+			InState.Images[Index].ImageType,
+			InState.Images[Index].StringValue
 		);
 
 		Items.Add(Item);
@@ -831,33 +842,57 @@ void SMediaViewer::LoadState(int32 InIndex)
 		return;
 	}
 
-	const EAppReturnType::Type Result = FMessageDialog::Open(
-		EAppMsgType::YesNo,
-		LOCTEXT("LoadOldState", "Attempt to open previous images?")
-	);
+	MediaViewerSettings = InState.ViewerSettings;
+	RequestedView = InState.ActiveView;
 
-	if (Result != EAppReturnType::Yes)
-	{
-		return;
-	}
-
-	MediaViewerSettings = State.ViewerSettings;
-	RequestedView = State.ActiveView;
-
-	for (int32 Index = 0; Index < State.Images.Num(); ++Index)
+	for (int32 Index = 0; Index < InState.Images.Num(); ++Index)
 	{
 		if (Items[Index].IsValid())
 		{
 			if (TSharedPtr<FMediaImageViewer> Viewer = Items[Index]->CreateImageViewer())
 			{
 				ImageViewers[Index] = Viewer.ToSharedRef();
-				Viewer->GetPanelSettings() = State.Images[Index].PanelSettings;
-				Viewer->GetPaintSettings() = State.Images[Index].PaintSettings;
+				Viewer->GetPanelSettings() = InState.Images[Index].PanelSettings;
+				Viewer->GetPaintSettings() = InState.Images[Index].PaintSettings;
 			}
 		}
 	}
 
 	InvalidateView();
+}
+
+void SMediaViewer::SaveBookmark(int32 InIndex, bool bInSaveConfig)
+{
+	UMediaViewerLibraryIni& Ini = UMediaViewerLibraryIni::Get();
+	Ini.SetBookmark(InIndex, GetState());
+
+	if (bInSaveConfig)
+	{
+		Ini.SaveConfig();
+	}
+}
+
+void SMediaViewer::LoadBookmark(int32 InIndex)
+{
+	TConstArrayView<FMediaViewerState> Bookmarks = UMediaViewerLibraryIni::Get().GetBookmarks();
+
+	if (!Bookmarks.IsValidIndex(InIndex))
+	{
+		return;
+	}
+
+	LoadState(Bookmarks[InIndex]);
+}
+
+void SMediaViewer::SaveLastOpenedState(bool bInSaveConfig)
+{
+	UMediaViewerLibraryIni& Ini = UMediaViewerLibraryIni::Get();
+	Ini.SetLastOpenedState(GetState());
+
+	if (bInSaveConfig)
+	{
+		Ini.SaveConfig();
+	}
 }
 
 void SMediaViewer::InvalidateView()
@@ -1034,7 +1069,7 @@ void SMediaViewer::ToggleLockedTransform()
 	MediaViewerSettings.bAreTransformsLocked = !MediaViewerSettings.bAreTransformsLocked;
 }
 
-void SMediaViewer::CheckLoadState()
+void SMediaViewer::CheckLastOpenedState()
 {
 	const FGuid& NullImageId = FNullImageViewer::GetNullImageViewer()->GetInfo().Id;
 
@@ -1046,7 +1081,27 @@ void SMediaViewer::CheckLoadState()
 		}
 	}
 
-	LoadState(0);
+	const EAppReturnType::Type Result = FMessageDialog::Open(
+		EAppMsgType::YesNo,
+		LOCTEXT("LoadOldState", "Attempt to open previous images?")
+	);
+
+	if (Result == EAppReturnType::Yes)
+	{
+		LoadLastOpenedState();
+	}
+}
+
+void SMediaViewer::LoadLastOpenedState()
+{
+	TOptional<FMediaViewerState> LastOpenedState = UMediaViewerLibraryIni::Get().GetLastOpenedState();
+
+	if (!LastOpenedState.IsSet())
+	{
+		return;
+	}
+
+	LoadState(LastOpenedState.GetValue());
 }
 
 bool SMediaViewer::CanTakeSnapshot() const
@@ -1269,6 +1324,45 @@ void SMediaViewer::DrawImageViewers(UCanvas* InCanvas) const
 void SMediaViewer::OpenNewTab()
 {
 	IMediaViewerModule::Get().OpenStandaloneTab();
+}
+
+bool SMediaViewer::CanOpenBookmark(int32 InIndex) const
+{
+	TConstArrayView<FMediaViewerState> Bookmarks = UMediaViewerLibraryIni::Get().GetBookmarks();
+
+	if (!Bookmarks.IsValidIndex(InIndex))
+	{
+		return false;
+	}
+
+	for (const FMediaViewerImageState& Image : Bookmarks[InIndex].Images)
+	{
+		if (!Image.StringValue.IsEmpty())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void SMediaViewer::OpenBookmark(int32 InIndex)
+{
+	LoadBookmark(InIndex);
+
+	UE_LOG(LogMediaViewer, Log, TEXT("Bookmark loaded."));
+}
+
+bool SMediaViewer::CanSaveBookmark() const
+{
+	return !IsImageViewerNull(EMediaImageViewerPosition::First) || !IsImageViewerNull(EMediaImageViewerPosition::Second);
+}
+
+void SMediaViewer::SaveBookmark(int32 InIndex)
+{
+	SaveBookmark(InIndex, /* Save config */ true);
+
+	UE_LOG(LogMediaViewer, Log, TEXT("Bookmark saved."));
 }
 
 } // UE::MediaViewer::Private

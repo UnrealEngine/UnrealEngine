@@ -141,6 +141,10 @@ protected:
 	float GetScale() const;
 	void Try_SetScale(float InScale); // Either local or 'send to all' if transform is locked
 	void SetScale(float InScale);
+	float GetScaleModifier();
+	void ScaleUp();
+	void ScaleDown();
+	void Try_MultipyScale(float InMultiple);
 	void MultiplyScale(float InMultiple);
 
 	/** Interact with the image viewer's entire transform. */

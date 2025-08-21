@@ -259,17 +259,7 @@ FReply SMediaImageViewerOverlay::OnMouseButtonUp(const FGeometry& InMyGeometry, 
 
 FReply SMediaImageViewerOverlay::OnMouseWheel(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
 {
-	static const float NormalMultiplier = FMath::Pow(2.0, 0.125);
-	static const float FastMultiplier = FMath::Pow(2.0, 0.5);
-	static const float SlowMultiplier = FMath::Pow(2.0, 0.03125);
-
-	const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
-
-	const float ModifierScale = ModifierKeys.IsLeftShiftDown()
-		? FastMultiplier
-		: ((ModifierKeys.IsLeftControlDown() || ModifierKeys.IsLeftCommandDown())
-			? SlowMultiplier
-			: NormalMultiplier);
+	const float ModifierScale = GetScaleModifier();
 
 	const float ScaleMultiplier = InMouseEvent.GetWheelDelta() > 0
 		? ModifierScale
@@ -460,6 +450,14 @@ void SMediaImageViewerOverlay::BindCommands()
 	CommandList->MapAction(Commands.RotateMinusRoll,  FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_AddRotation, FRotator(  0,   0, -10)));
 	CommandList->MapAction(Commands.RotatePlusRoll,   FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_AddRotation, FRotator(  0,   0,  10)));
 
+	CommandList->MapAction(Commands.ScaleUp, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::ScaleUp));
+	CommandList->MapAction(Commands.ScaleDown, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::ScaleDown));
+
+	CommandList->MapAction(
+		Commands.ScaleToFit, 
+		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::ScaleToFit, /* Use transform lock */ true)
+	);
+
 	CommandList->MapAction(Commands.Scale12,  FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_SetScale, 0.125f));
 	CommandList->MapAction(Commands.Scale25,  FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_SetScale, 0.25f));
 	CommandList->MapAction(Commands.Scale50,  FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_SetScale, 0.5f));
@@ -467,11 +465,6 @@ void SMediaImageViewerOverlay::BindCommands()
 	CommandList->MapAction(Commands.Scale200, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_SetScale, 2.0f));
 	CommandList->MapAction(Commands.Scale400, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_SetScale, 4.0f));
 	CommandList->MapAction(Commands.Scale800, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_SetScale, 8.0f));
-
-	CommandList->MapAction(
-		Commands.ScaleToFit, 
-		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::ScaleToFit, /* Use transform lock */ true)
-	);
 
 	CommandList->MapAction(
 		Commands.ResetTransform, 
@@ -493,9 +486,6 @@ void SMediaImageViewerOverlay::BindCommands()
 		FGetActionCheckState(),
 		FIsActionButtonVisible::CreateSP(this, &SMediaImageViewerOverlay::CanCopyTransform)
 	);
-
-	CommandList->MapAction(Commands.MipMinus, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::AdjustMipLevel, static_cast<int8>(-1)));
-	CommandList->MapAction(Commands.MipPlus,  FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::AdjustMipLevel, static_cast<int8>(1)));
 
 	CommandList->MapAction(Commands.CopyColor, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::CopyColor));
 
@@ -802,6 +792,47 @@ void SMediaImageViewerOverlay::SetScale(float InScale)
 	}
 }
 
+float SMediaImageViewerOverlay::GetScaleModifier()
+{
+	static const float NormalMultiplier = FMath::Pow(2.0, 0.125);
+	static const float FastMultiplier = FMath::Pow(2.0, 0.5);
+	static const float SlowMultiplier = FMath::Pow(2.0, 0.03125);
+
+	const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
+
+	return ModifierKeys.IsLeftShiftDown()
+		? FastMultiplier
+		: ((ModifierKeys.IsLeftControlDown() || ModifierKeys.IsLeftCommandDown())
+			? SlowMultiplier
+			: NormalMultiplier);
+}
+
+void SMediaImageViewerOverlay::ScaleUp()
+{
+	const float ModifierScale = GetScaleModifier();
+
+	Try_MultipyScale(GetScaleModifier());
+}
+
+void SMediaImageViewerOverlay::ScaleDown()
+{
+	const float ModifierScale = GetScaleModifier();
+
+	Try_MultipyScale(1.f / GetScaleModifier());
+}
+
+void SMediaImageViewerOverlay::Try_MultipyScale(float InMultiple)
+{
+	if (Delegates->AreTransformsLocked.Execute())
+	{
+		Delegates->MultiplyScaleToAll.Execute(InMultiple);
+	}
+	else
+	{
+		SetScale(GetScale() * InMultiple);
+	}
+}
+
 void SMediaImageViewerOverlay::MultiplyScale(float InMultiple)
 {
 	SetScale(GetScale() * InMultiple);
@@ -990,13 +1021,15 @@ void SMediaImageViewerOverlay::AddToLibrary()
 
 TSharedRef<SWidget> SMediaImageViewerOverlay::CreateMenu()
 {
+	FMediaViewerCommands& Commands = FMediaViewerCommands::Get();
+
 	FMenuBuilder MenuBuilder(true, CommandList, nullptr, false, &FAppStyle::Get(), false);
 
 	MenuBuilder.BeginSection(TEXT("Image"));
 	{
-		MenuBuilder.AddMenuEntry(FMediaViewerCommands::Get().ResetTransform);
-		MenuBuilder.AddMenuEntry(FMediaViewerCommands::Get().CopyTransform);
-		MenuBuilder.AddMenuEntry(FMediaViewerCommands::Get().AddToLibrary);
+		MenuBuilder.AddMenuEntry(Commands.ResetTransform);
+		MenuBuilder.AddMenuEntry(Commands.CopyTransform);
+		MenuBuilder.AddMenuEntry(Commands.AddToLibrary);
 	}
 	MenuBuilder.EndSection();
 
@@ -1004,10 +1037,70 @@ TSharedRef<SWidget> SMediaImageViewerOverlay::CreateMenu()
 
 	MenuBuilder.BeginSection(TEXT("Media Viewer"));
 	{
-		MenuBuilder.AddMenuEntry(FMediaViewerCommands::Get().ToggleOverlay);
-		MenuBuilder.AddMenuEntry(FMediaViewerCommands::Get().ToggleLockedTransform);
-		MenuBuilder.AddMenuEntry(FMediaViewerCommands::Get().ResetAllTransforms);
-		MenuBuilder.AddMenuEntry(FMediaViewerCommands::Get().SwapAB);
+		MenuBuilder.AddMenuEntry(Commands.ToggleOverlay);
+		MenuBuilder.AddMenuEntry(Commands.ToggleLockedTransform);
+		MenuBuilder.AddMenuEntry(Commands.ResetAllTransforms);
+		MenuBuilder.AddMenuEntry(Commands.SwapAB);
+	}
+
+	FNewMenuDelegate LoadBookmarksMenu = FNewMenuDelegate::CreateLambda(
+		[](FMenuBuilder& InMenuBuilder)
+		{
+			FMediaViewerCommands& Commands = FMediaViewerCommands::Get();
+
+			InMenuBuilder.BeginSection("Bookmarks");
+			{
+				InMenuBuilder.AddMenuEntry(Commands.OpenBookmark1);
+				InMenuBuilder.AddMenuEntry(Commands.OpenBookmark2);
+				InMenuBuilder.AddMenuEntry(Commands.OpenBookmark3);
+				InMenuBuilder.AddMenuEntry(Commands.OpenBookmark4);
+				InMenuBuilder.AddMenuEntry(Commands.OpenBookmark5);
+				InMenuBuilder.AddMenuEntry(Commands.OpenBookmark6);
+				InMenuBuilder.AddMenuEntry(Commands.OpenBookmark7);
+				InMenuBuilder.AddMenuEntry(Commands.OpenBookmark8);
+				InMenuBuilder.AddMenuEntry(Commands.OpenBookmark9);
+				InMenuBuilder.AddMenuEntry(Commands.OpenBookmark10);
+			}
+			InMenuBuilder.EndSection();
+		}
+	);
+
+	FNewMenuDelegate SaveBookmarksMenu = FNewMenuDelegate::CreateLambda(
+		[](FMenuBuilder& InMenuBuilder)
+		{
+			FMediaViewerCommands& Commands = FMediaViewerCommands::Get();
+
+			InMenuBuilder.BeginSection("Bookmarks");
+			{
+				InMenuBuilder.AddMenuEntry(Commands.SaveBookmark1);
+				InMenuBuilder.AddMenuEntry(Commands.SaveBookmark2);
+				InMenuBuilder.AddMenuEntry(Commands.SaveBookmark3);
+				InMenuBuilder.AddMenuEntry(Commands.SaveBookmark4);
+				InMenuBuilder.AddMenuEntry(Commands.SaveBookmark5);
+				InMenuBuilder.AddMenuEntry(Commands.SaveBookmark6);
+				InMenuBuilder.AddMenuEntry(Commands.SaveBookmark7);
+				InMenuBuilder.AddMenuEntry(Commands.SaveBookmark8);
+				InMenuBuilder.AddMenuEntry(Commands.SaveBookmark9);
+				InMenuBuilder.AddMenuEntry(Commands.SaveBookmark10);
+			}
+			InMenuBuilder.EndSection();
+		}
+	);
+
+	MenuBuilder.AddMenuSeparator();
+	MenuBuilder.BeginSection(TEXT("Bookmarks"));
+	{
+		MenuBuilder.AddSubMenu(
+			LOCTEXT("OpenBookmarkMenu", "Open Bookmark"),
+			LOCTEXT("OpenBookmarkMenuTooltip", "Load a saved bookmark."),
+			LoadBookmarksMenu
+		);
+
+		MenuBuilder.AddSubMenu(
+			LOCTEXT("SaveBookmarkMenu", "Save Bookmark"),
+			LOCTEXT("SaveBookmarkMenuTooltip", "Save a bookmark of the current state."),
+			LoadBookmarksMenu
+		);
 	}
 
 	return MenuBuilder.MakeWidget();

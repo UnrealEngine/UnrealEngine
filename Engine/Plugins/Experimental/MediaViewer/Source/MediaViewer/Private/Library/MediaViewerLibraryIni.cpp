@@ -15,6 +15,11 @@ UMediaViewerLibraryIni& UMediaViewerLibraryIni::Get()
 	return *GetMutableDefault<UMediaViewerLibraryIni>();
 }
 
+UMediaViewerLibraryIni::UMediaViewerLibraryIni()
+{
+	Bookmarks.SetNum(10);
+}
+
 void UMediaViewerLibraryIni::SaveLibrary(const TSharedRef<UE::MediaViewer::IMediaViewerLibrary>& InLibrary)
 {
 	using namespace UE::MediaViewer::Private;
@@ -123,12 +128,25 @@ bool UMediaViewerLibraryIni::HasItem(const FGuid& InItemId) const
 	return false;
 }
 
-TConstArrayView<FMediaViewerState> UMediaViewerLibraryIni::GetSavedStates() const
+TConstArrayView<FMediaViewerState> UMediaViewerLibraryIni::GetBookmarks() const
 {
-	return SavedStates;
+	return Bookmarks;
 }
 
-void UMediaViewerLibraryIni::SetSavedStates(const TArray<FMediaViewerState>& InStates)
+void UMediaViewerLibraryIni::SetBookmark(int32 InIndex, const FMediaViewerState& InState)
 {
-	SavedStates = InStates;
+	if (Bookmarks.IsValidIndex(InIndex))
+	{
+		Bookmarks[InIndex] = InState;
+	}
+}
+
+TOptional<FMediaViewerState> UMediaViewerLibraryIni::GetLastOpenedState() const
+{
+	return LastOpenedState;
+}
+
+void UMediaViewerLibraryIni::SetLastOpenedState(const FMediaViewerState& InState)
+{
+	LastOpenedState = InState;
 }
