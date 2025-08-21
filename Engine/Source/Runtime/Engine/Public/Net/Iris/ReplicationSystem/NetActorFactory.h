@@ -10,10 +10,19 @@
 
 #include "NetActorFactory.generated.h"
 
-namespace UE::Net::Private
+namespace UE::Net
 {
-	enum class EActorNetSpawnInfoFlags : uint32;
+	enum class EActorNetSpawnInfoFlags : uint32
+	{
+		None = 0U,
+		QuantizeScale = 1U,
+		QuantizeLocation = QuantizeScale << 1U,
+		QuantizeVelocity = QuantizeLocation << 1U,
+	};
+	ENUM_CLASS_FLAGS(EActorNetSpawnInfoFlags)
 }
+
+class UNetActorFactory;
 
 
 namespace UE::Net
@@ -27,7 +36,17 @@ namespace UE::Net
 class FBaseActorNetCreationHeader : public FNetObjectCreationHeader
 {
 public:
+	/** Is the header representing a dynamic or stable actor */
 	virtual bool IsDynamic() const = 0;
+	/** Is the header representing a dynamic pre-registered actor */
+	virtual bool IsPreregistered() const = 0;
+
+	ENGINE_API EActorNetSpawnInfoFlags GetFactorySpawnFlags(const UNetActorFactory* ActorFactory) const;
+
+	ENGINE_API virtual bool Serialize(const FCreationHeaderContext& Context) const;
+	ENGINE_API virtual bool Deserialize(const FCreationHeaderContext& Context);
+
+public:
 
 	TArray<uint8> CustomCreationData;
 	uint16 CustomCreationDataBitCount = 0;
@@ -38,6 +57,10 @@ public:
  */
 class FStaticActorNetCreationHeader : public FBaseActorNetCreationHeader
 {
+private:
+
+	typedef FBaseActorNetCreationHeader Super;
+
 public:
 
 	virtual bool IsDynamic() const
@@ -45,12 +68,19 @@ public:
 		return false;
 	}
 
-	FNetObjectReference ObjectReference;
-	
-	bool Serialize(const FCreationHeaderContext& Context) const;
-	bool Deserialize(const FCreationHeaderContext& Context);
+	virtual bool IsPreregistered() const
+	{
+		return false;
+	}
+
+	ENGINE_API virtual bool Serialize(const FCreationHeaderContext& Context) const override;
+	ENGINE_API virtual bool Deserialize(const FCreationHeaderContext& Context) override;
 
 	ENGINE_API virtual FString ToString() const override;
+
+public:
+
+	FNetObjectReference ObjectReference;
 };
 
 
@@ -59,14 +89,11 @@ public:
  */
 class FDynamicActorNetCreationHeader : public FBaseActorNetCreationHeader
 {
+private:
+
+	typedef FBaseActorNetCreationHeader Super;
+
 public:
-
-	virtual bool IsDynamic() const override
-	{ 
-		return true;
-	}
-
-	ENGINE_API virtual FString ToString() const override;
 
 	struct FActorNetSpawnInfo
 	{
@@ -83,6 +110,25 @@ public:
 		FVector Velocity;
 	};
 
+public:
+
+	virtual bool IsDynamic() const override
+	{ 
+		return true;
+	}
+
+	virtual bool IsPreregistered() const
+	{
+		return false;
+	}
+
+	ENGINE_API virtual FString ToString() const override;
+
+	ENGINE_API virtual bool Serialize(const FCreationHeaderContext& Context) const override;
+	ENGINE_API virtual bool Deserialize(const FCreationHeaderContext& Context) override;
+
+public:
+
 	FActorNetSpawnInfo SpawnInfo;
 
 	FNetObjectReference ArchetypeReference;
@@ -90,9 +136,34 @@ public:
 	
 	bool bUsePersistentLevel = false;
 	bool bIsPreRegistered = false;
+};
 
-	bool Serialize(const FCreationHeaderContext& Context, UE::Net::Private::EActorNetSpawnInfoFlags SpawnFlags, const FActorNetSpawnInfo& DefaultSpawnInfo) const;
-	bool Deserialize(const FCreationHeaderContext& Context, const FActorNetSpawnInfo& DefaultSpawnInfo);
+/**
+ * Header information representing dynamic pre-registered actors
+ * @See UObjectReplicationBridge::PreRegisterNewObjectReferenceHandle
+ */
+class FPreRegisteredActorNetCreationHeader : public FBaseActorNetCreationHeader
+{
+private:
+
+	typedef FBaseActorNetCreationHeader Super;
+
+public:
+
+	virtual bool IsDynamic() const override
+	{ 
+		return true;
+	}
+
+	virtual bool IsPreregistered() const
+	{
+		return true;
+	}
+
+	ENGINE_API virtual bool Serialize(const FCreationHeaderContext& Context) const override;
+	ENGINE_API virtual bool Deserialize(const FCreationHeaderContext& Context) override;
+
+	ENGINE_API virtual FString ToString() const override;
 };
 
 #endif // UE_WITH_IRIS
@@ -138,12 +209,22 @@ protected:
 
 	ENGINE_API virtual bool SerializeHeader(const UE::Net::FCreationHeaderContext& Context, const UE::Net::FNetObjectCreationHeader* Header)  override;
 
-private:
+protected:
+
+	/** Fill the required header information */
+	ENGINE_API bool FillHeader(UE::Net::FBaseActorNetCreationHeader* BaseHeader, UE::Net::FNetRefHandle Handle, AActor* Actor);
+
+public:
+
+	/** Cache of the default values of the spawn info to delta serialize against */
+	const UE::Net::FDynamicActorNetCreationHeader::FActorNetSpawnInfo DefaultSpawnInfo;
+
+protected:
+
+	friend UE::Net::FBaseActorNetCreationHeader;
 
 	/** Cache of the spawn info flags created from the net.QuantizeActor cvars */
-	UE::Net::Private::EActorNetSpawnInfoFlags SpawnInfoFlags;
-
-	const UE::Net::FDynamicActorNetCreationHeader::FActorNetSpawnInfo DefaultSpawnInfo;
+	UE::Net::EActorNetSpawnInfoFlags SpawnInfoFlags;
 
 #endif // UE_WITH_IRIS
 };
