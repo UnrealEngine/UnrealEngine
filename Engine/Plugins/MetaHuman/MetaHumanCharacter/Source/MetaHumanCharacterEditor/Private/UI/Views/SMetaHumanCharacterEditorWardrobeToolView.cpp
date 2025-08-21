@@ -510,7 +510,7 @@ TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorWardrobeToolVi
 
 bool SMetaHumanCharacterEditorWardrobeToolView::IsItemValid(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const
 {
-	return Item->bIsValid;
+	return Item.IsValid() && Item->bIsValid;
 }
 
 bool SMetaHumanCharacterEditorWardrobeToolView::IsItemCompatible(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item, const FMetaHumanCharacterAssetsSection& Section) const

@@ -62,7 +62,7 @@ public:
 	void CancelReport();
 
 	/**
-	 * @brief Ends the current report and displays the Message Log
+	 * @brief Ends the current report and displays the Message Log if there are errors or warnings collected in the report
 	 */
 	void EndReport();
 
