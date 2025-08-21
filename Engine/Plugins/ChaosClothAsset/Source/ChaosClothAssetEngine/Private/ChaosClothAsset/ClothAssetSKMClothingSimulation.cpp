@@ -153,7 +153,7 @@ namespace UE::Chaos::ClothAsset
 	{
 		if (ClothSimulationProxy.IsValid())
 		{
-			ClothSimulationProxy->CalculateBounds_AnyThread();
+			return ClothSimulationProxy->CalculateBounds_AnyThread();
 		}
 		return FBoxSphereBounds(ForceInit);
 	}
