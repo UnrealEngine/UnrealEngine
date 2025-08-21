@@ -2627,7 +2627,7 @@ void UUserWidget::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	}
 
 	// Remove bindings that are no longer contained in the class.
-	if ( UWidgetBlueprintGeneratedClass* BGClass = GetWidgetTreeOwningClass())
+	if ( UWidgetBlueprintGeneratedClass* BGClass = Cast<UWidgetBlueprintGeneratedClass>(GetClass()))
 	{
 		RemoveObsoleteBindings(BGClass->NamedSlots);
 	}
