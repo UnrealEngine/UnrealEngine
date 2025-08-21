@@ -37,6 +37,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Interaction)
 	bool bFadeOutUnrelatedNodes;
 
+	// use a flash light to brighten up nodes
+	UPROPERTY(EditAnywhere, config, Category = Interaction)
+	bool bUseFlashLight;
+
 	// When this is checked mutable nodes (nodes with an execute pin)
 	// will be hooked up automatically.
 	UPROPERTY(EditAnywhere, config, Category = Interaction)

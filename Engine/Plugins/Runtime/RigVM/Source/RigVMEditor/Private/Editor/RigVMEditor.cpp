@@ -4322,9 +4322,10 @@ void FRigVMEditorBase::OnGraphEditorTick(const FGeometry& AllottedGeometry, cons
 	// flashlight to lighten up nodes in proximity of the mouse
 	const FGeometry PaintGeometry = InGraphEditor->GetPaintSpaceGeometry();
 	const FVector2D MousePosition = FSlateApplication::Get().GetCursorPos();
+	const bool bUseFlashLight = GetDefault<URigVMEditorSettings>()->bUseFlashLight;
 	const float FlashLightRadius = 5.f * 64.f;
 
-	if(PaintGeometry.IsUnderLocation(MousePosition) && FlashLightRadius > SMALL_NUMBER)
+	if(bUseFlashLight && PaintGeometry.IsUnderLocation(MousePosition) && FlashLightRadius > SMALL_NUMBER)
 	{
 		FVector2f GraphEditorLocation = FVector2f::ZeroVector;
 		float GraphEditorZoomAmount = 0;

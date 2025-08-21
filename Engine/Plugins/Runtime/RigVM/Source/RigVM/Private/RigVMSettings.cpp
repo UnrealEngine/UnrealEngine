@@ -15,6 +15,7 @@ URigVMEditorSettings::URigVMEditorSettings(const FObjectInitializer& ObjectIniti
 #if WITH_EDITORONLY_DATA
 	bHighlightSimilarNodes = false;
 	bFadeOutUnrelatedNodes = false;
+	bUseFlashLight = true;
 	bAutoLinkMutableNodes = false;
 #endif
 }

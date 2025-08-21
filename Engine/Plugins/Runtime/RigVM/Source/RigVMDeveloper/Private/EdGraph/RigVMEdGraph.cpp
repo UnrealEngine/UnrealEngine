@@ -889,6 +889,16 @@ int32 URigVMEdGraph::GetInstructionIndex(const URigVMEdGraphNode* InNode, bool b
 					return i;
 				}
 			}
+
+			if(bAsInput)
+			{
+				Indices.FindOrAdd(InModelNode).Key = INDEX_NONE;
+			}
+			else
+			{
+				Indices.FindOrAdd(InModelNode).Value = INDEX_NONE;
+			}
+
 			return INDEX_NONE;
 		}
 	};
