@@ -10,6 +10,7 @@
 #include "UObject/UnrealType.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/TextProperty.h"
+#include "UObject/PropertyOptional.h"
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/Package.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
@@ -294,6 +295,20 @@ TSharedPtr<FJsonValue> ConvertScalarFPropertyToJsonValueWithContainer(FProperty*
 			return MakeShared<FJsonValueString>(StringValue);
 		}
 	}
+	else if (FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
+	{
+		if (const void* InnerValue = OptionalProperty->GetValuePointerForReadIfSet(Value))
+		{
+			return ConvertScalarFPropertyToJsonValueWithContainer(OptionalProperty->GetValueProperty(), InnerValue, Container, ExportedObjects, CheckFlags, SkipFlags, ExportCb, OptionalProperty, ConversionFlags);
+		}
+		else
+		{
+			check(!OptionalProperty->IsSet(Value));
+			// Note: Unset optional properties are skipped by UStructToJsonAttributesWithContainer, however custom export callbacks or explicit calls to 
+			// UPropertyToJsonValue may still arrive here.
+			return MakeShared<FJsonValueNull>();
+		}
+	}
 	else
 	{
 		// Default to export as string for everything else
@@ -354,14 +369,23 @@ bool UStructToJsonAttributesWithContainer(const UStruct* StructDefinition, const
 		{
 			continue;
 		}
+		
+		const void* Value = Property->ContainerPtrToValuePtr<uint8>(Struct);
+
+		// Skip unset optional properties
+		if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
+		{
+			if (!OptionalProperty->IsSet(Value))
+			{
+				continue;
+			}
+		}
 
 		FString VariableName = Property->GetAuthoredName();
 		if (!EnumHasAnyFlags(ConversionFlags, EJsonObjectConversionFlags::SkipStandardizeCase))
 		{
 			VariableName = FJsonObjectConverter::StandardizeCase(VariableName);
 		}
-
-		const void* Value = Property->ContainerPtrToValuePtr<uint8>(Struct);
 
 		// convert the property to a FJsonValue
 		TSharedPtr<FJsonValue> JsonValue = FPropertyToJsonValueWithContainer(Property, Value, Container, ExportedObjects, CheckFlags, SkipFlags, ExportCb, nullptr, ConversionFlags);
@@ -969,6 +993,11 @@ namespace
 					return false;
 				}
 			}
+		}
+		else if (FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
+		{
+			void* OutValueInner = OptionalProperty->MarkSetAndGetInitializedValuePointerToReplace(OutValue);
+			return ConvertScalarJsonValueToFPropertyWithContainer(JsonValue, OptionalProperty->GetValueProperty(), OutValueInner, ContainerStruct, Container, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb);
 		}
 		else
 		{
