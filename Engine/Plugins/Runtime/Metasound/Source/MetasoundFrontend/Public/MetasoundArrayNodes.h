@@ -28,6 +28,13 @@ namespace Metasound
 		// Convenience function for make FNodeClassMetadata of array nodes.
 		METASOUNDFRONTEND_API FNodeClassMetadata CreateArrayNodeClassMetadata(const FName& InDataTypeName, const FName& InOperatorName, const FText& InDisplayName, const FText& InDescription, const FVertexInterface& InDefaultInterface, int32 MajorVersion=1, int32 MinorVersion=0, bool bIsDeprecated=false);
 
+		METASOUNDFRONTEND_API FVertexInterface CreateArrayNumInterface(const FName& InArrayDataTypeName);
+		METASOUNDFRONTEND_API FVertexInterface CreateArrayGetInterface(const FName& InArrayDataTypeName, const FName& InDataTypeName);
+		METASOUNDFRONTEND_API FVertexInterface CreateArraySetInterface(const FName& InArrayDataTypeName, const FName& InDataTypeName);
+		METASOUNDFRONTEND_API FVertexInterface CreateArraySubsetInterface(const FName& InArrayDataTypeName);
+		METASOUNDFRONTEND_API FVertexInterface CreateArrayConcatInterface(const FName& InArrayDataTypeName);
+		METASOUNDFRONTEND_API FVertexInterface CreateArrayLastIndexInterface(const FName& InArrayDataTypeName);
+
 		// Retrieve the ElementType from an ArrayType
 		template<typename ArrayType>
 		struct TArrayElementType
@@ -72,6 +79,7 @@ namespace Metasound
 		METASOUND_PARAM(OutputLastIndex, "Last Index", "Last index of the array.")
 	};
 
+
 	/** TArrayNumOperator gets the number of elements in an Array. The operator
 	 * uses the FNodeFacade and defines the vertex, metadata and vertex interface
 	 * statically on the operator class. */
@@ -81,23 +89,6 @@ namespace Metasound
 	public:
 		using FArrayDataReadReference = TDataReadReference<ArrayType>;
 
-		// Declare the vertex interface
-		static const FVertexInterface& GetDefaultInterface()
-		{
-			using namespace ArrayNodeVertexNames;
-
-			static const FVertexInterface DefaultInterface(
-				FInputVertexInterface(
-					TInputDataVertex<ArrayType>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputArray))
-				),
-				FOutputVertexInterface(
-					TOutputDataVertex<int32>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutputNum))
-				)
-			);
-
-			return DefaultInterface;
-		}
-
 		static const FNodeClassMetadata& GetNodeInfo()
 		{
 			auto CreateNodeClassMetadata = []() -> FNodeClassMetadata
@@ -106,7 +97,7 @@ namespace Metasound
 				const FName OperatorName = TEXT("Num");
 				const FText NodeDisplayName = METASOUND_LOCTEXT_FORMAT("ArrayOpArrayNumDisplayNamePattern", "Num ({0})", GetMetasoundDataTypeDisplayText<ArrayType>());
 				const FText NodeDescription = METASOUND_LOCTEXT("ArrayOpArrayNumDescription", "Number of elements in the array");
-				const FVertexInterface NodeInterface = GetDefaultInterface();
+				const FVertexInterface NodeInterface = MetasoundArrayNodesPrivate::CreateArrayNumInterface(DataTypeName);
 
 				FNodeClassMetadata NodeClassMetadata = MetasoundArrayNodesPrivate::CreateArrayNodeClassMetadata(DataTypeName, OperatorName, NodeDisplayName, NodeDescription, NodeInterface);
 				NodeClassMetadata.Keywords.Append({
@@ -143,18 +134,6 @@ namespace Metasound
 		}
 
 		virtual ~TArrayNumOperator() = default;
-
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			checkNoEntry();
-			return {};
-		}
 
 		virtual void BindInputs(FInputVertexInterfaceData& InVertexData) override
 		{
@@ -199,22 +178,6 @@ namespace Metasound
 		using FArrayDataReadReference = TDataReadReference<ArrayType>;
 		using ElementType = typename MetasoundArrayNodesPrivate::TArrayElementType<ArrayType>::Type;
 
-		static const FVertexInterface& GetDefaultInterface()
-		{
-			using namespace ArrayNodeVertexNames;
-			static const FVertexInterface DefaultInterface(
-				FInputVertexInterface(
-					TInputDataVertex<FTrigger>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputTriggerGet)),
-					TInputDataVertex<ArrayType>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputArray)),
-					TInputDataVertex<int32>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputIndex))
-				),
-				FOutputVertexInterface(
-					TOutputDataVertex<ElementType>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutputValue))
-				)
-			);
-
-			return DefaultInterface;
-		}
 
 		static const FNodeClassMetadata& GetNodeInfo()
 		{
@@ -224,8 +187,7 @@ namespace Metasound
 				const FName OperatorName = TEXT("Get"); 
 				const FText NodeDisplayName = METASOUND_LOCTEXT_FORMAT("ArrayOpArrayGetDisplayNamePattern", "Get ({0})", GetMetasoundDataTypeDisplayText<ArrayType>());
 				const FText NodeDescription = METASOUND_LOCTEXT("ArrayOpArrayGetDescription", "Get element at index in array.");
-				const FVertexInterface NodeInterface = GetDefaultInterface();
-			
+				const FVertexInterface NodeInterface = MetasoundArrayNodesPrivate::CreateArrayGetInterface(DataTypeName, GetMetasoundDataTypeName<ElementType>());
 				return MetasoundArrayNodesPrivate::CreateArrayNodeClassMetadata(DataTypeName, OperatorName, NodeDisplayName, NodeDescription, NodeInterface);
 			};
 			
@@ -301,18 +263,6 @@ namespace Metasound
 		}
 
 		virtual ~TArrayGetOperator() = default;
-
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			checkNoEntry();
-			return {};
-		}
 
 		virtual void BindInputs(FInputVertexInterfaceData& InVertexData) override
 		{
@@ -391,24 +341,6 @@ namespace Metasound
 		using FArrayDataWriteReference = TDataWriteReference<ArrayType>;
 		using ElementType = typename MetasoundArrayNodesPrivate::TArrayElementType<ArrayType>::Type;
 
-		static const FVertexInterface& GetDefaultInterface()
-		{
-			using namespace ArrayNodeVertexNames;
-			static const FVertexInterface DefaultInterface(
-				FInputVertexInterface(
-					TInputDataVertex<FTrigger>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputTriggerSet)),
-					TInputDataVertex<ArrayType>(InputInitialArrayName, FDataVertexMetadata { InputInitialArrayTooltip, InputInitialArrayDisplayName }),
-					TInputDataVertex<int32>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputIndex)),
-					TInputDataVertex<ElementType>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputValue))
-				),
-				FOutputVertexInterface(
-					TOutputDataVertex<ArrayType>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutputArraySet))
-				)
-			);
-
-			return DefaultInterface;
-		}
-
 		static const FNodeClassMetadata& GetNodeInfo()
 		{
 			auto CreateNodeClassMetadata = []() -> FNodeClassMetadata
@@ -417,7 +349,7 @@ namespace Metasound
 				const FName OperatorName = TEXT("Set"); 
 				const FText NodeDisplayName = METASOUND_LOCTEXT_FORMAT("ArrayOpArraySetDisplayNamePattern", "Set ({0})", GetMetasoundDataTypeDisplayText<ArrayType>());
 				const FText NodeDescription = METASOUND_LOCTEXT("ArrayOpArraySetDescription", "Set element at index in array.");
-				const FVertexInterface NodeInterface = GetDefaultInterface();
+				const FVertexInterface NodeInterface = MetasoundArrayNodesPrivate::CreateArraySetInterface(DataTypeName, GetMetasoundDataTypeName<ElementType>());
 			
 				return MetasoundArrayNodesPrivate::CreateArrayNodeClassMetadata(DataTypeName, OperatorName, NodeDisplayName, NodeDescription, NodeInterface);
 			};
@@ -492,18 +424,6 @@ namespace Metasound
 
 		virtual ~TArraySetOperator() = default;
 
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			checkNoEntry();
-			return {};
-		}
-
 		virtual void BindInputs(FInputVertexInterfaceData& InVertexData) override
 		{
 			using namespace ArrayNodeVertexNames;
@@ -573,24 +493,6 @@ namespace Metasound
 		using FArrayDataWriteReference = TDataWriteReference<ArrayType>;
 		using ElementType = typename MetasoundArrayNodesPrivate::TArrayElementType<ArrayType>::Type;
 
-		static const FVertexInterface& GetDefaultInterface()
-		{
-			using namespace ArrayNodeVertexNames;
-
-			static const FVertexInterface DefaultInterface(
-				FInputVertexInterface(
-					TInputDataVertex<FTrigger>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputTriggerGet)),
-					TInputDataVertex<ArrayType>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputLeftArray)),
-					TInputDataVertex<ArrayType>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputRightArray))
-				),
-				FOutputVertexInterface(
-					TOutputDataVertex<ArrayType>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutputArrayConcat))
-				)
-			);
-
-			return DefaultInterface;
-		}
-
 		static const FNodeClassMetadata& GetNodeInfo()
 		{
 			auto CreateNodeClassMetadata = []() -> FNodeClassMetadata
@@ -599,7 +501,7 @@ namespace Metasound
 				const FName OperatorName = TEXT("Concat"); 
 				const FText NodeDisplayName = METASOUND_LOCTEXT_FORMAT("ArrayOpArrayConcatDisplayNamePattern", "Concatenate ({0})", GetMetasoundDataTypeDisplayText<ArrayType>());
 				const FText NodeDescription = METASOUND_LOCTEXT("ArrayOpArrayConcatDescription", "Concatenates two arrays on trigger.");
-				const FVertexInterface NodeInterface = GetDefaultInterface();
+				const FVertexInterface NodeInterface = MetasoundArrayNodesPrivate::CreateArrayConcatInterface(DataTypeName);
 			
 				FNodeClassMetadata NodeClassMetadata = MetasoundArrayNodesPrivate::CreateArrayNodeClassMetadata(DataTypeName, OperatorName, NodeDisplayName, NodeDescription, NodeInterface);
 				NodeClassMetadata.Keywords.Append({
@@ -638,18 +540,6 @@ namespace Metasound
 		}
 
 		virtual ~TArrayConcatOperator() = default;
-
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			checkNoEntry();
-			return {};
-		}
 
 		virtual void BindInputs(FInputVertexInterfaceData& InVertexData) override
 		{
@@ -701,26 +591,6 @@ namespace Metasound
 		using FArrayDataWriteReference = TDataWriteReference<ArrayType>;
 		using ElementType = typename MetasoundArrayNodesPrivate::TArrayElementType<ArrayType>::Type;
 
-		static const FVertexInterface& GetDefaultInterface()
-		{
-			using namespace ArrayNodeVertexNames;
-
-			static const FVertexInterface DefaultInterface(
-				FInputVertexInterface(
-					TInputDataVertex<FTrigger>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputTriggerGet)),
-					TInputDataVertex<ArrayType>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputArray)),
-					TInputDataVertex<int32>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputStartIndex)),
-					TInputDataVertex<int32>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputEndIndex))
-
-				),
-				FOutputVertexInterface(
-					TOutputDataVertex<ArrayType>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutputArraySubset))
-				)
-			);
-
-			return DefaultInterface;
-		}
-
 		static const FNodeClassMetadata& GetNodeInfo()
 		{
 			auto CreateNodeClassMetadata = []() -> FNodeClassMetadata
@@ -729,7 +599,7 @@ namespace Metasound
 				const FName OperatorName = TEXT("Subset"); 
 				const FText NodeDisplayName = METASOUND_LOCTEXT_FORMAT("ArrayOpArraySubsetDisplayNamePattern", "Subset ({0})", GetMetasoundDataTypeDisplayText<ArrayType>());
 				const FText NodeDescription = METASOUND_LOCTEXT("ArrayOpArraySubsetDescription", "Subset array on trigger.");
-				const FVertexInterface NodeInterface = GetDefaultInterface();
+				const FVertexInterface NodeInterface = MetasoundArrayNodesPrivate::CreateArraySubsetInterface(DataTypeName);
 			
 				FNodeClassMetadata NodeClassMetadata = MetasoundArrayNodesPrivate::CreateArrayNodeClassMetadata(DataTypeName, OperatorName, NodeDisplayName, NodeDescription, NodeInterface);
 				NodeClassMetadata.Keywords.Append({
@@ -773,18 +643,6 @@ namespace Metasound
 		}
 
 		virtual ~TArraySubsetOperator() = default;
-
-		virtual FDataReferenceCollection GetInputs() const override
-		{
-			checkNoEntry();
-			return {};
-		}
-
-		virtual FDataReferenceCollection GetOutputs() const override
-		{
-			checkNoEntry();
-			return {};
-		}
 
 		virtual void BindInputs(FInputVertexInterfaceData& InVertexData) override
 		{
@@ -845,23 +703,6 @@ namespace Metasound
 	public:
 		using FArrayDataReadReference = TDataReadReference<ArrayType>;
 
-		// Declare the vertex interface
-		static const FVertexInterface& GetDefaultInterface()
-		{
-			using namespace ArrayNodeVertexNames;
-
-			static const FVertexInterface DefaultInterface(
-				FInputVertexInterface(
-					TInputDataVertex<ArrayType>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputArray))
-				),
-				FOutputVertexInterface(
-					TOutputDataVertex<int32>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutputLastIndex))
-				)
-			);
-
-			return DefaultInterface;
-		}
-
 		static const FNodeClassMetadata& GetNodeInfo()
 		{
 			auto CreateNodeClassMetadata = []() -> FNodeClassMetadata
@@ -870,7 +711,7 @@ namespace Metasound
 					const FName OperatorName = TEXT("GetLastIndex");
 					const FText NodeDisplayName = METASOUND_LOCTEXT_FORMAT("ArrayOpArrayLastIndexDisplayNamePattern", "Get Last Index ({0})", GetMetasoundDataTypeDisplayText<ArrayType>());
 					const FText NodeDescription = METASOUND_LOCTEXT("ArrayOpArrayLastIndexDescription", "Last index of the array");
-					const FVertexInterface NodeInterface = GetDefaultInterface();
+					const FVertexInterface NodeInterface = MetasoundArrayNodesPrivate::CreateArrayLastIndexInterface(DataTypeName);
 
 					return MetasoundArrayNodesPrivate::CreateArrayNodeClassMetadata(DataTypeName, OperatorName, NodeDisplayName, NodeDescription, NodeInterface);
 				};

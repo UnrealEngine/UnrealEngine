@@ -33,8 +33,19 @@
 
 #define UE_API METASOUNDFRONTEND_API
 
+namespace Metasound
+{
+	// Disable registering of arrays of variables. 
+	template<typename UnderlyingType>
+	struct TEnableAutoArrayTypeRegistration<TVariable<UnderlyingType>>
+	{
+		static constexpr bool Value = false;
+	};
+}
+
 namespace Metasound::Frontend
 {
+
 	namespace MetasoundDataTypeRegistrationPrivate
 	{
 		template<typename DataType>
