@@ -115,6 +115,7 @@ struct FSubstrateSceneData
 	uint32 PersistentMaxBytesPerPixel = 0;
 	uint32 PersistentMaxClosurePerPixel = 0;
 	bool bUsesComplexSpecialRenderPath = false;
+	bool bUsesAnisotropy = false;
 
 	// Current max BytesPerPixel / ClosurePerPixel
 	uint32 EffectiveMaxBytesPerPixel = 0;
@@ -164,7 +165,8 @@ struct FSubstrateViewData
 	uint32 MaxBytesPerPixel = 0;
 
 	// True if any material requires the complex special path (e.g. glints or SpecularLUT)
-	bool bUsesComplexSpecialRenderPath = 0;
+	bool bUsesComplexSpecialRenderPath = false;
+	bool bUsesAnisotropy = false;
 
 	FIntPoint TileCount  = FIntPoint(0, 0);
 	uint32    TileEncoding = SUBSTRATE_TILE_ENCODING_16BITS;
@@ -232,6 +234,7 @@ constexpr uint32 StencilBit_ComplexSpecial	= 0x80; // In sync with SceneRenderTa
 FIntPoint GetSubstrateTextureResolution(const FViewInfo& View, const FIntPoint& InResolution);
 uint32 GetSubstrateMaxClosureCount(const FViewInfo& View);
 bool GetSubstrateUsesComplexSpecialPath(const FViewInfo& View);
+bool GetSubstrateUsesAnisotropy(const FViewInfo& View);
 bool UsesSubstrateMaterialBuffer(EShaderPlatform In);
 
 void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer& SceneRenderer);

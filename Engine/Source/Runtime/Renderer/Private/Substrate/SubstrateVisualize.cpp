@@ -1324,6 +1324,18 @@ static void AddVisualizeSystemInfoPasses(FRDGBuilder& GraphBuilder, const FViewI
 				NewLine();
 			}
 			NewLine();
+
+			PrintS(DrawPosX, DrawPosY, TEXT("In View"), Yellow);
+			NewLine();
+			{
+				PrintS(DrawPosX, DrawPosY, TEXT("  Special Complex"), White);
+				PrintBool(DrawPosX + 150, DrawPosY, Substrate::GetSubstrateUsesComplexSpecialPath(View));
+				NewLine();
+				PrintS(DrawPosX, DrawPosY, TEXT("  Anisotropy"), White);
+				PrintBool(DrawPosX + 150, DrawPosY, Substrate::GetSubstrateUsesAnisotropy(View));
+				NewLine();
+			}
+			NewLine();
 		});
 		////////////////////////////////////////////////////////////////////////////////////////////////////
 

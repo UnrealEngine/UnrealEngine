@@ -1496,7 +1496,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 	}
 
 	// #lumen_todo: use tile classification instead
-	const bool bUseAnisotropy = HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::AnisotropyPass]) || Substrate::IsSubstrateEnabled();
+	const bool bUseAnisotropy = HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::AnisotropyPass]) || Substrate::GetSubstrateUsesAnisotropy(View);
 
 	// Resolve reflections
 	auto ResolveReflections = [&](uint32 ClosureIndex)
@@ -2025,7 +2025,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 	}
 
 	// #lumen_todo: use tile classification instead
-	const bool bUseAnisotropy = HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::AnisotropyPass]) || Substrate::IsSubstrateEnabled();
+	const bool bUseAnisotropy = HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::AnisotropyPass]) || Substrate::GetSubstrateUsesAnisotropy(View);
 
 	// Resolve translucency
 	{

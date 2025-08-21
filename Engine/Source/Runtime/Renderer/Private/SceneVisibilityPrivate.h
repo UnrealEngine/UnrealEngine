@@ -777,6 +777,7 @@ private:
 	uint8 SubstrateUintPerPixel = 0;
 	uint8 SubstrateClosureCountMask = 0;
 	bool bUsesComplexSpecialRenderPath = false;
+	bool bUsesAnisotropy = false;
 	bool bHasDistortionPrimitives = false;
 	bool bHasCustomDepthPrimitives = false;
 	bool bUsesGlobalDistanceField = false;

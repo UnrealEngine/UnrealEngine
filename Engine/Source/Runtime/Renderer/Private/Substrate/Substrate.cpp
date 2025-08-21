@@ -97,8 +97,10 @@ void FSubstrateViewData::Reset()
 	// Propagate bUsesComplexSpecialRenderPath after reset as we use the per-view (vs. the per-scene) 
 	// value to know if a view needs special complex path or not
 	const bool OldUsesComplexSpecialRenderPath = bUsesComplexSpecialRenderPath;
+	const bool OldUsesAnistropy = bUsesAnisotropy;
 	*this = FSubstrateViewData();
 	bUsesComplexSpecialRenderPath = OldUsesComplexSpecialRenderPath;
+	bUsesAnisotropy = OldUsesAnistropy;
 }
 
 const TCHAR* ToString(ESubstrateTileType Type)
@@ -213,6 +215,17 @@ bool GetSubstrateUsesComplexSpecialPath(const FViewInfo& View)
 		// Use the per-view value rather than the per-scene data to have more accurate dispatching of special complex tiles 
 		// and avoid unecessary empty-dispatch
 		return View.SubstrateViewData.bUsesComplexSpecialRenderPath;
+	}
+	return false;
+}
+
+bool GetSubstrateUsesAnisotropy(const FViewInfo& View)
+{
+	if (Substrate::IsSubstrateEnabled())
+	{
+		// Use the per-view value rather than the per-scene data to have more accurate dispatching of special complex tiles 
+		// and avoid unecessary empty-dispatch
+		return View.SubstrateViewData.bUsesAnisotropy;
 	}
 	return false;
 }
@@ -408,10 +421,12 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer
 		const uint32 MinBytesPerPixel = Out.PersistentMaxBytesPerPixel;
 		const uint32 MaxClosureCount  = Out.PersistentMaxClosurePerPixel;
 		const bool bUsesComplexSpecialRenderPath = Out.bUsesComplexSpecialRenderPath;
+		const bool bUsesAnisotropy = Out.bUsesAnisotropy;
 		Out = FSubstrateSceneData();
 		Out.PersistentMaxBytesPerPixel    = MinBytesPerPixel;
 		Out.PersistentMaxClosurePerPixel  = MaxClosureCount;
 		Out.bUsesComplexSpecialRenderPath = bUsesComplexSpecialRenderPath;
+		Out.bUsesAnisotropy 			  = bUsesAnisotropy;
 	}
 
 	auto UpdateMaterialBufferToTiledResolution = [](FIntPoint InBufferSizeXY, FIntPoint& OutMaterialBufferSizeXY)
@@ -463,6 +478,7 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer
 				Out.PersistentMaxBytesPerPixel = FMath::Max(Out.PersistentMaxBytesPerPixel, View.SubstrateViewData.MaxBytesPerPixel);
 				Out.PersistentMaxClosurePerPixel = FMath::Max(Out.PersistentMaxClosurePerPixel, View.SubstrateViewData.MaxClosurePerPixel);
 				Out.bUsesComplexSpecialRenderPath |= View.SubstrateViewData.bUsesComplexSpecialRenderPath;
+				Out.bUsesAnisotropy |= View.SubstrateViewData.bUsesAnisotropy;
 			}
 		}
 
