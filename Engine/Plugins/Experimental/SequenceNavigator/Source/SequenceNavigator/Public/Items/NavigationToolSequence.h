@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Extensions/IInTimeExtension.h"
+#include "Extensions/IIdExtension.h"
 #include "Extensions/IMarkerVisibilityExtension.h"
 #include "Extensions/IOutTimeExtension.h"
 #include "Extensions/IPlayheadExtension.h"
@@ -39,6 +40,7 @@ class FNavigationToolSequence
 	, public IMarkerVisibilityExtension
 	, public IRevisionControlExtension
 	, public IPlayheadExtension
+	, public IIdExtension
 	, public IInTimeExtension
 	, public IOutTimeExtension
 {
@@ -51,6 +53,7 @@ public:
 		, IMarkerVisibilityExtension
 		, IRevisionControlExtension
 		, IPlayheadExtension
+		, IIdExtension
 		, IInTimeExtension
 		, IOutTimeExtension)
 
@@ -114,6 +117,10 @@ public:
 	UE_API virtual TOptional<FColor> GetColor() const override;
 	UE_API virtual void SetColor(const TOptional<FColor>& InColor) override;
 	//~ End IColorExtension
+
+	//~ Begin IIdExtension
+	UE_API virtual FText GetId() const override;
+	//~ End IIdExtension
 
 	//~ Begin IRevisionControlExtension
 	UE_API virtual EItemRevisionControlState GetRevisionControlState() const override;

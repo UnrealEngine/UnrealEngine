@@ -2,6 +2,7 @@
 
 #include "Columns/INavigationToolColumn.h"
 #include "Extensions/IColorExtension.h"
+#include "Extensions/IIdExtension.h"
 #include "Extensions/IInTimeExtension.h"
 #include "Extensions/IMarkerVisibilityExtension.h"
 #include "Extensions/IOutTimeExtension.h"
@@ -21,6 +22,7 @@ UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(INavigationToolColumn)
 UE_SEQUENCER_DEFINE_CASTABLE(INavigationToolItemAction)
 
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(IColorExtension)
+UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(IIdExtension)
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(IInTimeExtension)
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(IMarkerVisibilityExtension)
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(IOutTimeExtension)

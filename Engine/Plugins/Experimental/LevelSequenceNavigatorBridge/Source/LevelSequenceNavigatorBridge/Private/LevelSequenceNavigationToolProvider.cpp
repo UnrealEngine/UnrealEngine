@@ -1,10 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LevelSequenceNavigationToolProvider.h"
 #include "Columns/NavigationToolColorColumn.h"
 #include "Columns/NavigationToolColumnExtender.h"
 #include "Columns/NavigationToolCommentColumn.h"
 #include "Columns/NavigationToolHBiasColumn.h"
+#include "Columns/NavigationToolIdColumn.h"
 #include "Columns/NavigationToolInTimeColumn.h"
 #include "Columns/NavigationToolItemsColumn.h"
 #include "Columns/NavigationToolLabelColumn.h"
@@ -89,6 +90,7 @@ void FLevelSequenceNavigationToolProvider::OnExtendColumns(UE::SequenceNavigator
 	OutExtender.AddColumn<FNavigationToolLockColumn>();
 	OutExtender.AddColumn<FNavigationToolColorColumn>();
 	OutExtender.AddColumn<FNavigationToolLabelColumn>();
+	OutExtender.AddColumn<FNavigationToolIdColumn>();
 	OutExtender.AddColumn<FNavigationToolItemsColumn>();
 	OutExtender.AddColumn<FNavigationToolInTimeColumn>();
 	OutExtender.AddColumn<FNavigationToolOutTimeColumn>();

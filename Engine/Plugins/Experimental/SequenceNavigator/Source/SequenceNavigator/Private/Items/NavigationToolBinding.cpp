@@ -255,6 +255,11 @@ void FNavigationToolBinding::SetIsLocked(const bool bInIsLocked)
 	}
 }*/
 
+FText FNavigationToolBinding::GetId() const
+{
+	return FText::FromString(Binding.GetObjectGuid().ToString());
+}
+
 EItemContainsPlayhead FNavigationToolBinding::ContainsPlayhead() const
 {
 	const TSharedPtr<ISequencer> Sequencer = Tool.GetSequencer();

@@ -9,6 +9,7 @@
 #include "Columns/NavigationToolCommentColumn.h"
 #include "Columns/NavigationToolDeactiveStateColumn.h"
 #include "Columns/NavigationToolHBiasColumn.h"
+#include "Columns/NavigationToolIdColumn.h"
 #include "Columns/NavigationToolInTimeColumn.h"
 #include "Columns/NavigationToolItemsColumn.h"
 #include "Columns/NavigationToolLabelColumn.h"
@@ -137,6 +138,7 @@ void FCinematicNavigationToolProvider::OnExtendColumns(UE::SequenceNavigator::FN
 	OutExtender.AddColumn<FNavigationToolLockColumn>();
 	OutExtender.AddColumn<FNavigationToolColorColumn>();
 	OutExtender.AddColumn<FNavigationToolLabelColumn>();
+	OutExtender.AddColumn<FNavigationToolIdColumn>();
 	OutExtender.AddColumn<FNavigationToolItemsColumn>();
 	OutExtender.AddColumn<FNavigationToolInTimeColumn>();
 	OutExtender.AddColumn<FNavigationToolOutTimeColumn>();

@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Items/NavigationToolSequence.h"
+#include "Compilation/MovieSceneCompiledDataManager.h"
 #include "GameFramework/Actor.h"
+#include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
+#include "Evaluation/MovieSceneSequenceHierarchy.h"
 #include "INavigationTool.h"
 #include "Items/NavigationToolActor.h"
 #include "Items/NavigationToolItemUtils.h"
@@ -495,6 +498,36 @@ void FNavigationToolSequence::SetColor(const TOptional<FColor>& InColor)
 
 	WeakSubSection->Modify();
 	WeakSubSection->SetColorTint(InColor.Get(FColor()));
+}
+
+FText FNavigationToolSequence::GetId() const
+{
+	UMovieSceneSequence* const Sequence = GetSequence();
+	if (!Sequence)
+	{
+		return FText();
+	}
+
+	const TSharedPtr<ISequencer> Sequencer = Tool.GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return FText();
+	}
+
+	FMovieSceneRootEvaluationTemplateInstance& RootInstance = Sequencer->GetEvaluationTemplate();
+	const FMovieSceneSequenceHierarchy* Hierarchy = RootInstance.GetCompiledDataManager()->FindHierarchy(RootInstance.GetCompiledDataID());
+	if (Hierarchy)
+	{
+		for (const TTuple<FMovieSceneSequenceID, FMovieSceneSubSequenceData>& Pair : Hierarchy->AllSubSequenceData())
+		{
+			if (Sequence == Pair.Value.GetSequence())
+			{
+				return FText::FromString(FString::Printf(TEXT("%d"), Pair.Key.GetInternalValue()));
+			}
+		}
+	}
+
+	return FText();
 }
 
 EItemRevisionControlState FNavigationToolSequence::GetRevisionControlState() const

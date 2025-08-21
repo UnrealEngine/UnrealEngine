@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Extensions/IIdExtension.h"
 #include "Extensions/IPlayheadExtension.h"
 #include "MovieSceneBinding.h"
 #include "MVVM/Extensions/IRenameableExtension.h"
@@ -31,13 +32,15 @@ class FNavigationToolBinding
 	, public Sequencer::IRenameableExtension
 	//, public ISequenceLockableExtension
 	, public IPlayheadExtension
+	, public IIdExtension
 {
 public:
 	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FNavigationToolBinding
 		, FNavigationToolItem
 		, Sequencer::IRenameableExtension
 		//, ISequenceLockableExtension
-		, IPlayheadExtension);
+		, IPlayheadExtension
+		, IIdExtension);
 
 	UE_API FNavigationToolBinding(INavigationTool& InTool
 		, const FNavigationToolViewModelPtr& InParentItem
@@ -82,6 +85,10 @@ public:
 	//virtual EItemSequenceLockState GetLockState() const override;
 	//virtual void SetIsLocked(const bool bInIsLocked) override;
 	//~ End ISequenceLockableExtension
+
+	//~ Begin IIdExtension
+	UE_API virtual FText GetId() const override;
+	//~ End IIdExtension
 
 	//~ Begin IPlayheadExtension
 	UE_API virtual EItemContainsPlayhead ContainsPlayhead() const override;
