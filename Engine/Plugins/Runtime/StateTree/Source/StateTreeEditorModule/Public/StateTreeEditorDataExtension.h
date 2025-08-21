@@ -10,7 +10,9 @@ namespace UE::StateTree::Compiler
 	struct FPostInternalContext;
 }
 
+class IDetailLayoutBuilder;
 class UStateTreeEditorData;
+class UStateTreeState;
 
 /**
  * Extension for the editor data of the state tree asset.
@@ -24,6 +26,10 @@ public:
 	virtual bool HandlePostInternalCompile(const UE::StateTree::Compiler::FPostInternalContext& Context)
 	{
 		return true;
+	}
+
+	virtual void CustomizeDetails(TNonNullPtr<UStateTreeState> State, IDetailLayoutBuilder& DetailBuilder)
+	{
 	}
 
 protected:

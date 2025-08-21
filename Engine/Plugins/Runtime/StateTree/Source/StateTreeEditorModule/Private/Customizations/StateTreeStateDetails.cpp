@@ -12,6 +12,7 @@
 #include "StateTreeEditorData.h"
 #include "StateTreeEditorNodeUtils.h"
 #include "StateTreeEditorStyle.h"
+#include "StateTreeEditorDataExtension.h"
 #include "StateTreePropertyHelpers.h"
 #include "StateTreeSchema.h"
 #include "StateTreeStateParametersDetails.h"
@@ -427,6 +428,14 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 				PropertyUtilities->ForceRefresh();
 			}
 		}));
+
+	for (UStateTreeEditorDataExtension* Extension : EditorData->Extensions)
+	{
+		if (Extension)
+		{
+			Extension->CustomizeDetails(WeakState.Get(), DetailBuilder);
+		}
+	}
 }
 
 void FStateTreeStateDetails::PostUndo(bool bSuccess)
