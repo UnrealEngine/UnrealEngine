@@ -83,12 +83,14 @@ int RunTests(int ArgC, const char* ArgV[])
 		}
 	}
 
-	FString CommandLine = TEXT("-Multiprocess -LogCmds=\"LogCsvProfiler off, LogStreaming off, LogUObjectGlobals off, LogPackageName off, LogAutoRTFM warning\" -AsyncLoadingThread");
+	FString CommandLine = TEXT("-Multiprocess -csvNoProcessingThread -LogCmds=\"LogCsvProfiler off, LogStreaming off, LogUObjectGlobals off, LogPackageName off, LogAutoRTFM warning\" -AsyncLoadingThread");
 #if FORCE_USE_STATS
 	CommandLine += TEXT(" -LoadTimeStatsForCommandlet");
 #endif
 	GEngineLoop.PreInit(*CommandLine); // Note: Initializes AutoRTFM
 	GLog->SetCurrentThreadAsPrimaryThread();
+
+	FCsvProfiler::Get()->Init();
 
 	if (bRetryNestedToo)
 	{

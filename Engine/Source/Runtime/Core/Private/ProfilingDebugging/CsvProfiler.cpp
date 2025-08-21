@@ -4024,6 +4024,24 @@ void FCsvProfiler::BeginCapture(int InNumFramesToCapture,
 
 TSharedFuture<FString> FCsvProfiler::EndCapture(FGraphEventRef EventToSignal)
 {
+	if (AutoRTFM::IsClosed())
+	{
+		// In a transaction we cannot support signalling an event.
+		ensure(!EventToSignal.IsValid());
+
+		// If we are in a transaction we only want to actually end the capture if we successfully
+		// committed the transaction. It is safe to do this because the capture API doesn't end
+		// the capture immediately, but at the next end-frame tick (in `EndFrame`).
+		AutoRTFM::OnCommit([this]
+		{
+			EndCapture();
+		});
+
+		// TODO: Could we make a special shared future that would explode if used? We cannot support
+		// shared future returns from within a transaction.
+		return {};
+	}
+
 	LLM_SCOPE(ELLMTag::CsvProfiler);
 	check(IsInGameThread());
 

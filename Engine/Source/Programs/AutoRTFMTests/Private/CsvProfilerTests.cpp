@@ -32,8 +32,11 @@ TEST_CASE("CsvProfiler")
 
 		~RAII()
 		{
-			FCsvProfiler::Get()->EndFrame();
 			FCsvProfiler::Get()->EndCapture();
+			FCsvProfiler::Get()->EndFrame();
+
+			// Need to double pump ending frame because of how the profiler works.
+			FCsvProfiler::Get()->EndFrame();
 		}
 	} _;
 
@@ -142,4 +145,35 @@ TEST_CASE("CsvProfiler")
 	{
 		FCsvProfiler::SetMetadata(TEXT("SomeKey"), TEXT("SomeValue"));
 	});
+}
+
+TEST_CASE("CsvProfiler.EndCaptureInTransaction")
+{
+	SECTION("No Args")
+	{
+		bool bHit = false;
+
+		FDelegateHandle Handle = FCsvProfiler::Get()->OnCSVProfileEndRequested().AddLambda([&]
+		{
+			REQUIRE(AutoRTFM::IsCommitting());
+			bHit = true;
+		});
+
+		FCsvProfiler::Get()->BeginCapture();
+		FCsvProfiler::Get()->BeginFrame();
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			FCsvProfiler::Get()->EndCapture();
+		});
+
+		FCsvProfiler::Get()->EndFrame();
+
+		// Need to double pump ending frame because of how the profiler works.
+		FCsvProfiler::Get()->EndFrame();
+
+		FCsvProfiler::Get()->OnCSVProfileEndRequested().Remove(Handle);
+
+		REQUIRE(bHit);
+	}
 }

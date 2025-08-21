@@ -45,6 +45,7 @@ public:
 	void ClearTransactionStatus();
 	inline bool IsAborting() const { return IsStatusAborting(Status); }
 	bool IsTransactional() const;
+	bool IsCommitting() const;
 	bool IsCommittingOrAborting() const;
 	bool IsRetrying() const;
 

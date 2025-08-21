@@ -54,6 +54,17 @@ bool FContext::IsTransactional() const
     return GetStatus() == EContextStatus::OnTrack;
 }
 
+bool FContext::IsCommitting() const
+{
+	switch (GetStatus())
+	{
+	default:
+		return false;
+	case EContextStatus::Committing:
+		return true;
+	}
+}
+
 bool FContext::IsCommittingOrAborting() const
 {
 	switch (GetStatus())

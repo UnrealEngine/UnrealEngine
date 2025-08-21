@@ -184,6 +184,15 @@ UE_AUTORTFM_CRITICAL_INLINE bool autortfm_is_transactional(void) AUTORTFM_NOEXCE
 #endif
 
 #if UE_AUTORTFM_ENABLED
+UE_AUTORTFM_API bool autortfm_is_committing(void) AUTORTFM_NOEXCEPT;
+#else
+UE_AUTORTFM_CRITICAL_INLINE bool autortfm_is_committing(void) AUTORTFM_NOEXCEPT
+{
+	return false;
+}
+#endif
+
+#if UE_AUTORTFM_ENABLED
 UE_AUTORTFM_API bool autortfm_is_committing_or_aborting(void) AUTORTFM_NOEXCEPT;
 #else
 UE_AUTORTFM_CRITICAL_INLINE bool autortfm_is_committing_or_aborting(void) AUTORTFM_NOEXCEPT
@@ -593,6 +602,10 @@ UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsTransactional() { return autortfm_is_t
 // via `Open`. This function is handled specially in the compiler and will be constant folded
 // as true in closed code, and false in open code.
 UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsClosed() { return autortfm_is_closed(); }
+
+// Tells us if we are currently committing a transaction. This will return true
+// when inside an on-commit handler.
+UE_AUTORTFM_CRITICAL_INLINE bool IsCommitting() { return autortfm_is_committing(); }
 
 // Tells us if we are currently committing or aborting a transaction. This will return true
 // when inside an on-abort, on-commit or on-complete handler.
