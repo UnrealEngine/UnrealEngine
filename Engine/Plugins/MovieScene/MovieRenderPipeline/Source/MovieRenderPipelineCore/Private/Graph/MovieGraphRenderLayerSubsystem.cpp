@@ -274,6 +274,7 @@ void UMovieGraphRenderPropertyModifier::ApplyModifier(const UWorld* World)
 
 	ValidateProjectSettings();
 	
+	// Cache matching actor/component state for all collections before applying the modifier.
 	for (const UMovieGraphCollection* Collection : Collections)
 	{
 		if (!Collection)
@@ -306,11 +307,11 @@ void UMovieGraphRenderPropertyModifier::ApplyModifier(const UWorld* World)
 				CacheComponentState(SceneComponent);
 			}
 		}
-
-		// Actor/component state has been cached. Apply the node's state (settings) to all affected (ie, cached) actors/components.
-		constexpr bool bUseStateFromNode = true;
-		SetActorAndComponentState({}, {}, bUseStateFromNode);
 	}
+
+	// Actor/component state has been cached. Apply the node's state (settings) to all affected (ie, cached) actors/components.
+	constexpr bool bUseStateFromNode = true;
+	SetActorAndComponentState({}, {}, bUseStateFromNode);
 }
 
 void UMovieGraphRenderPropertyModifier::UndoModifier()
