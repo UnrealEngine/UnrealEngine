@@ -103,7 +103,6 @@ private:
 	};
 
 	UE_API void Prepare();
-	UE_API void Reset();
 	UE_API void CreateStandardArchetypes();
 	UE_API void RegisterTypeInformationQueries();
 	

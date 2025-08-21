@@ -135,8 +135,14 @@ void UEditorDataStorageCompatibility::Deinitialize()
 	FCoreUObjectDelegates::OnObjectModified.Remove(ObjectModifiedDelegateHandle);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(PostEditChangePropertyDelegateHandle);
 	FCoreUObjectDelegates::OnPreObjectPropertyChanged.Remove(PreEditChangePropertyDelegateHandle);
-	
-	Reset();
+
+	if (Storage)
+	{
+		Storage->OnUpdate().RemoveAll(this);
+	}
+
+	Environment.Reset();
+	Storage = nullptr;
 }
 
 void UEditorDataStorageCompatibility::RegisterRegistrationFilter(ObjectRegistrationFilter Filter)
@@ -365,10 +371,6 @@ void UEditorDataStorageCompatibility::Prepare()
 	// Thread-safe as this is only called from a function that has an exclusive lock.
 	CreateStandardArchetypes();
 	RegisterTypeInformationQueries();
-}
-
-void UEditorDataStorageCompatibility::Reset()
-{
 }
 
 void UEditorDataStorageCompatibility::CreateStandardArchetypes()

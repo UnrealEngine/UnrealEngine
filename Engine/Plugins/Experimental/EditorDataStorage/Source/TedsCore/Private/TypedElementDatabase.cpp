@@ -1594,7 +1594,10 @@ void UEditorDataStorage::Reset()
 	}
 	Tables.Reset();
 	TableNameLookup.Reset();
+
+	checkf(Environment.IsUnique(), TEXT("UEditorDataStorage should hold the last reference to the Environment and be the one to delete it."));
 	Environment.Reset();
+
 	ActiveEditorPhaseManager.Reset();
 	ActiveEditorEntityManager.Reset();
 }
