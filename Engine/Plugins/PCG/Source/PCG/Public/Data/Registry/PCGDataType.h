@@ -102,7 +102,7 @@ struct FPCGDataTypeBaseId
 		return FPCGDataTypeBaseId(T::StaticStruct());
 	}
 
-	friend int32 GetTypeHash(const FPCGDataTypeBaseId& This)
+	friend uint32 GetTypeHash(const FPCGDataTypeBaseId& This)
 	{
 		return GetTypeHash(This.Struct);
 	}

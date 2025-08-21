@@ -40,7 +40,6 @@ public:
 	virtual void ApplyStructuralDeprecation(UPCGNode* InOutNode) override;
 #endif // WITH_EDITOR
 	virtual bool HasDynamicPins() const override { return true; }
-	virtual EPCGDataType GetCurrentPinTypes(const UPCGPin* InPin) const override;
 	virtual FString GetAdditionalTitleInformation() const override;
 
 protected:

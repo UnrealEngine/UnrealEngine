@@ -24,7 +24,7 @@ public:
 #endif
 	virtual FString GetAdditionalTitleInformation() const override;
 	virtual bool HasDynamicPins() const override { return true; }
-	virtual EPCGDataType GetCurrentPinTypes(const UPCGPin* InPin) const override;
+	virtual FPCGDataTypeIdentifier GetCurrentPinTypesID(const UPCGPin* Pin) const override;
 
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;

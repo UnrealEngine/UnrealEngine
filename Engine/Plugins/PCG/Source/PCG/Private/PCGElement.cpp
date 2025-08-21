@@ -758,7 +758,7 @@ void IPCGElement::DisabledPassThroughData(FPCGContext* Context) const
 		return;
 	}
 
-	const EPCGDataType OutputType = PassThroughOutputPin->GetCurrentTypes();
+	const FPCGDataTypeIdentifier OutputType = PassThroughOutputPin->GetCurrentTypesID();
 
 	// Grab data from pass-through pin, push it all to output pin
 	Context->OutputData.TaggedData = Context->InputData.GetInputsByPin(PassThroughInputPin->Properties.Label);
@@ -771,16 +771,10 @@ void IPCGElement::DisabledPassThroughData(FPCGContext* Context) const
 	// surface connected to an input pin of type Any, do not pass the surface through to an output pin of type Point).
 	auto InputDataShouldPassThrough = [OutputType](const FPCGTaggedData& InData)
 	{
-		EPCGDataType InputType = InData.Data ? InData.Data->GetDataType() : EPCGDataType::None;
-		const bool bInputTypeNotWiderThanOutputType = !(InputType & ~OutputType);
+		const FPCGDataTypeIdentifier InputType = InData.Data ? FPCGDataTypeIdentifier{InData.Data->GetDataTypeId()} : FPCGDataTypeIdentifier{};
+		const bool bInputTypeNotWiderThanOutputType = !InputType.IsWider(OutputType);
 
-		// Right now we allow edges from Spatial to Concrete. This can happen for example if a point processing node
-		// is receiving a Spatial data, and the node is disabled, it will want to pass the Spatial data through. In the
-		// future we will force collapses/conversions. For now, allow an incoming Spatial to pass out through a Concrete.
-		// TODO remove!
-		const bool bAllowSpatialToConcrete = !!(InputType & EPCGDataType::Spatial) && !!(OutputType & EPCGDataType::Concrete);
-
-		return (InputType != EPCGDataType::Param || OutputType == EPCGDataType::Param) && (bInputTypeNotWiderThanOutputType || bAllowSpatialToConcrete);
+		return bInputTypeNotWiderThanOutputType && (InputType != EPCGDataType::Param || OutputType == EPCGDataType::Param);
 	};
 
 	// Now remove any non-params edges, and if only one edge should come through, remove the others
@@ -998,15 +992,15 @@ void IPCGElement::CleanupAndValidateOutput(FPCGContext* Context) const
 				{
 					// Try to get dynamic current pin types, otherwise settle for static types
 					const UPCGPin* OutputPin = Context->Node ? Context->Node->GetOutputPin(OutputPinProperties[MatchIndex].Label) : nullptr;
-					const EPCGDataType PinTypes = OutputPin ? OutputPin->GetCurrentTypes() : OutputPinProperties[MatchIndex].AllowedTypes;
+					const FPCGDataTypeIdentifier PinTypes = OutputPin ? OutputPin->GetCurrentTypesID() : OutputPinProperties[MatchIndex].AllowedTypes;
 
-					EPCGDataType DataType = TaggedData.Data->GetUnderlyingDataType();
+					FPCGDataTypeIdentifier DataType = TaggedData.Data->GetUnderlyingDataTypeId();
 					const bool bTypesOverlap = !!(PinTypes & DataType);
-					const bool bTypeIsSubset = !(~PinTypes & DataType);
+					const bool bTypeIsSubset = !DataType.IsWider(PinTypes);
 					// TODO: Temporary fix for Settings directly from InputData (ie. from elements with code and not PCG nodes)
 					if ((!bTypesOverlap || !bTypeIsSubset) && DataType != EPCGDataType::Settings)
 					{
-						PCGE_LOG(Warning, GraphAndLog, FText::Format(LOCTEXT("OutputIncompatibleType", "Output data generated for pin '{0}' does not have a compatible type: '{1}'. Consider using more specific/narrower input pin types, or more general/wider output pin types."), FText::FromName(TaggedData.Pin), FText::FromString(UEnum::GetValueAsString(DataType))));
+						PCGE_LOG(Warning, GraphAndLog, FText::Format(LOCTEXT("OutputIncompatibleType", "Output data generated for pin '{0}' does not have a compatible type: '{1}'. Consider using more specific/narrower input pin types, or more general/wider output pin types."), FText::FromName(TaggedData.Pin), DataType.ToDisplayText()));
 					}
 				}
 

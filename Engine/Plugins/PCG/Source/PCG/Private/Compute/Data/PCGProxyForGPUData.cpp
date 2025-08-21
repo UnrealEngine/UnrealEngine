@@ -33,18 +33,17 @@ void UPCGProxyForGPUData::ReleaseTransientResources(const TCHAR* InReason)
 
 EPCGDataType UPCGProxyForGPUData::GetUnderlyingDataType() const
 {
-	if (TSharedPtr<const FPCGProxyForGPUDataCollection> DataCollectionGPU = GetGPUInfo())
-	{
-		return DataCollectionGPU->GetDescription().DataDescs[DataIndexInCollection].GetType();
-	}
-
-	return EPCGDataType::None;
+	return GetUnderlyingDataTypeId().AsLegacyType();
 }
 
 FPCGDataTypeBaseId UPCGProxyForGPUData::GetUnderlyingDataTypeId() const
 {
-	// @todo_pcg: Update GPU to use FPCGDataTypeBaseId instead of EPCGDataType
-	return FPCGDataTypeBaseId::MakeFromLegacyType(GetUnderlyingDataType());
+	if (TSharedPtr<const FPCGProxyForGPUDataCollection> DataCollectionGPU = GetGPUInfo())
+	{
+		return DataCollectionGPU->GetDescription().DataDescs[DataIndexInCollection].GetType().GetId();
+	}
+
+	return FPCGDataTypeBaseId{};
 }
 
 TSharedPtr<const FPCGProxyForGPUDataCollection> UPCGProxyForGPUData::GetInputDataCollectionInfo() const

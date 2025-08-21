@@ -14,13 +14,15 @@
 #include "Elements/PCGMakeConcreteElement.h"
 #include "Elements/PCGReroute.h"
 #include "Elements/PCGUserParameterGet.h"
+#include "Helpers/PCGHelpers.h"
+#include "Helpers/PCGPropertyHelpers.h"
+#include "Helpers/PCGSubgraphHelpers.h"
 
 #include "PCGEditor.h"
 #include "PCGEditorCommon.h"
 #include "PCGEditorGraph.h"
 #include "PCGEditorSettings.h"
 #include "PCGEditorUtils.h"
-#include "Helpers/PCGPropertyHelpers.h"
 #include "Nodes/PCGEditorGraphNodeBase.h"
 #include "Nodes/PCGEditorGraphNodeReroute.h"
 #include "Schema/PCGEditorGraphSchemaActions.h"
@@ -155,23 +157,20 @@ const FPinConnectionResponse UPCGEditorGraphSchema::CanCreateConnection(const UE
 		return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, LOCTEXT("ConnectionFailed", "Unable to verify pins"));
 	}
 
-	if (!InputPin->IsCompatible(OutputPin))
-	{
-		return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, LOCTEXT("ConnectionTypesIncompatible", "Pins are incompatible"));
-	}
+	const EPCGDataTypeCompatibilityResult Compatibility = InputPin->GetCompatibilityWithOtherPin(OutputPin);
 
-	const EPCGTypeConversion RequiredTypeConversion = InputPin->GetRequiredTypeConversion(OutputPin);
-	if (RequiredTypeConversion == EPCGTypeConversion::CollapseToPoint)
+	switch (Compatibility)
 	{
-		return FPinConnectionResponse(CONNECT_RESPONSE_MAKE_WITH_CONVERSION_NODE, LOCTEXT("ConnectionConversionToPoint", "Convert to Point"));
-	}
-	else if (RequiredTypeConversion == EPCGTypeConversion::Filter)
-	{
+	case EPCGDataTypeCompatibilityResult::RequireFilter:
 		return FPinConnectionResponse(CONNECT_RESPONSE_MAKE_WITH_CONVERSION_NODE, LOCTEXT("ConnectionUsingFilter", "Filter data to match type"));
-	}
-	else if (RequiredTypeConversion == EPCGTypeConversion::MakeConcrete)
-	{
-		return FPinConnectionResponse(CONNECT_RESPONSE_MAKE_WITH_CONVERSION_NODE, LOCTEXT("ConnectionUsingMakeConcrete", "Make data concrete"));
+	case EPCGDataTypeCompatibilityResult::RequireConversion:
+		return FPinConnectionResponse(CONNECT_RESPONSE_MAKE_WITH_CONVERSION_NODE, LOCTEXT("ConnectionConversion", "Convert data to match type"));
+	case EPCGDataTypeCompatibilityResult::NotCompatible: // fall-through
+	case EPCGDataTypeCompatibilityResult::UnknownType:
+		return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, LOCTEXT("ConnectionTypesIncompatible", "Pins are incompatible"));
+	case EPCGDataTypeCompatibilityResult::Compatible:// fall-through
+	default:
+		break;
 	}
 
 	if (!InputPin->AllowsMultipleConnections() && InputPin->EdgeCount() > 0)
@@ -221,10 +220,13 @@ bool UPCGEditorGraphSchema::TryCreateConnectionInternal(UEdGraphPin* InA, UEdGra
 	UPCGNode* PCGNodeB = PCGEdGraphNodeB->GetPCGNode();
 	check(PCGNodeA && PCGNodeB);
 
-	const UPCGPin* PCGPinA = PCGNodeA->GetOutputPin(A->PinName);
-	const UPCGPin* PCGPinB = PCGNodeB->GetInputPin(B->PinName);
+	UPCGPin* PCGPinA = PCGNodeA->GetOutputPin(A->PinName);
+	UPCGPin* PCGPinB = PCGNodeB->GetInputPin(B->PinName);
 	check(PCGPinA && PCGPinB);
-	if (!PCGPinA->IsCompatible(PCGPinB))
+
+	const EPCGDataTypeCompatibilityResult Compatibility = PCGPinA->GetCompatibilityWithOtherPin(PCGPinB);
+	
+	if (!PCGDataTypeCompatibilityResult::IsValid(Compatibility))
 	{
 		return false;
 	}
@@ -235,129 +237,36 @@ bool UPCGEditorGraphSchema::TryCreateConnectionInternal(UEdGraphPin* InA, UEdGra
 	// UPCGEditorGraphSchema::TryCreateConnectionInternal is called directly by FDragConnection::DroppedOnPin
 	PCGGraph->PrimeGraphCompilationCache();
 
-	// Creates a connection via an intermediate conversion node.
-	auto ConnectViaIntermediate = [this, NodeA, NodeB](UPCGNode* IntermediateNode, UEdGraphPin* A, UEdGraphPin* B)
+	bool bShouldReconstruct = false;
+	
+	if (Compatibility == EPCGDataTypeCompatibilityResult::RequireFilter && bAddConversionNodeIfNeeded)
 	{
-		UEdGraph* Graph = NodeA->GetGraph();
-		check(Graph);
-		Graph->Modify();
-
-		FGraphNodeCreator<UPCGEditorGraphNode> NodeCreator(*Graph);
-		UPCGEditorGraphNode* ConversionNode = NodeCreator.CreateUserInvokedNode(/*bSelectNewNode=*/false);
-		ConversionNode->Construct(IntermediateNode);
-
-		// Put the conversion node between A & B but make it stay within a radius of B to keep things tidy.
+		UPCGNode* ConversionPCGNode = FPCGSubgraphHelpers::SpawnNodeAndConnect(PCGGraph, PCGPinA, PCGPinB, UPCGFilterByTypeSettings::StaticClass(), [PCGPinB](UPCGSettings* NodeSettings)
 		{
-			// Initially place at mid point
-			ConversionNode->NodePosX = (NodeA->NodePosX + NodeB->NodePosX) / 2;
-			ConversionNode->NodePosY = (NodeA->NodePosY + NodeB->NodePosY) / 2;
+			UPCGFilterByTypeSettings* Settings = CastChecked<UPCGFilterByTypeSettings>(NodeSettings);
+			Settings->TargetType = PCGPinB->Properties.AllowedTypes;
+			return true;
+		});
 
-			// A hand tweaked distance that keeps it reasonably close.
-			constexpr float MaxDistFromB = 200;
-			const FVector2D OffsetFromB(ConversionNode->NodePosX - NodeB->NodePosX, ConversionNode->NodePosY - NodeB->NodePosY);
-			const float Dist = OffsetFromB.Length();
-			if (Dist > MaxDistFromB)
+		if (ConversionPCGNode)
+		{
+			bShouldReconstruct = true;
+		}
+	}
+	else if (Compatibility == EPCGDataTypeCompatibilityResult::RequireConversion && bAddConversionNodeIfNeeded)
+	{
+		const FPCGDataTypeRegistry& Registry = FPCGModule::GetConstDataTypeRegistry();
+		for (const FPCGDataTypeBaseId& ID : PCGPinA->Properties.AllowedTypes.GetIds())
+		{
+			if (const FPCGDataTypeInfo* TypeInfo = Registry.GetTypeInfo(ID); TypeInfo && TypeInfo->SupportsConversion(PCGPinB->Properties.AllowedTypes))
 			{
-				const float Scale = MaxDistFromB / Dist;
-				ConversionNode->NodePosX = NodeB->NodePosX + Scale * OffsetFromB.X;
-				ConversionNode->NodePosY = NodeB->NodePosY + Scale * OffsetFromB.Y;
+				if (TypeInfo->AddConversionNode(PCGPinB->Properties.AllowedTypes, PCGGraph, PCGPinA, PCGPinB) != nullptr)
+				{
+					bShouldReconstruct = true;
+					break;
+				}
 			}
 		}
-
-		NodeCreator.Finalize();
-
-		IntermediateNode->PositionX = ConversionNode->NodePosX;
-		IntermediateNode->PositionY = ConversionNode->NodePosY;
-
-		bool bModifiedA = false, bModifiedB = false;
-
-		UEdGraphPin*const* ConversionInputPin = ConversionNode->GetAllPins().FindByPredicate([](const UEdGraphPin* InPin)
-		{
-			return InPin->Direction == EGPD_Input && InPin->GetFName() == PCGPinConstants::DefaultInputLabel;
-		});
-
-		if (ensure(ConversionInputPin && *ConversionInputPin))
-		{
-			// Last argument: don't allow recursively adding conversion nodes.
-			bModifiedA = TryCreateConnectionInternal(A, *ConversionInputPin, /*bAddConversionNodeIfNeeded=*/false);
-		}
-
-		// Call GetAllPins() a second time. It's important that we wire up the pins one at a time. Wiring a pin can change dynamic pin types
-		// which can refresh the node, so we must re-query the pins after each connection is made.
-		UEdGraphPin*const* ConversionOutputPin = ConversionNode->GetAllPins().FindByPredicate([](const UEdGraphPin* InPin)
-		{
-			return InPin->Direction == EGPD_Output && (InPin->GetFName() == PCGPinConstants::DefaultOutputLabel || InPin->GetFName() == PCGPinConstants::DefaultInFilterLabel);
-		});
-
-		if (ensure(ConversionOutputPin && *ConversionOutputPin))
-		{
-			// Last argument: don't allow recursively adding conversion nodes.
-			bModifiedB = TryCreateConnectionInternal(*ConversionOutputPin, B, /*bAddConversionNodeIfNeeded=*/false);
-		}
-
-		return bModifiedA || bModifiedB;
-	};
-
-	const EPCGTypeConversion Conversion = bAddConversionNodeIfNeeded ? PCGPinA->GetRequiredTypeConversion(PCGPinB) : EPCGTypeConversion::NoConversionRequired;
-	if (Conversion == EPCGTypeConversion::CollapseToPoint)
-	{
-		UPCGSettings* NodeSettings = nullptr;
-		UPCGNode* ConversionPCGNode = PCGGraph->AddNodeOfType(UPCGCollapseSettings::StaticClass(), NodeSettings);
-
-		return ConnectViaIntermediate(ConversionPCGNode, A, B);
-	}
-	else if (Conversion == EPCGTypeConversion::Filter)
-	{
-		UPCGSettings* NodeSettings = nullptr;
-		UPCGNode* ConversionPCGNode = PCGGraph->AddNodeOfType(UPCGFilterByTypeSettings::StaticClass(), NodeSettings);
-
-		FName PinAName = A->GetFName();
-		FName PinBName = B->GetFName();
-
-		// Setup the output pin based on the conversion target type, before new node is finalized.
-		UPCGFilterByTypeSettings* Settings = CastChecked<UPCGFilterByTypeSettings>(NodeSettings);
-		Settings->TargetType = PCGPinB->Properties.AllowedTypes;
-		ConversionPCGNode->UpdateAfterSettingsChangeDuringCreation();
-
-		// Requery A & B because the update might have changed the pins.
-		UEdGraphPin* const* NewA = NodeA->GetAllPins().FindByPredicate([&PinAName](const UEdGraphPin* InPin)
-		{
-			return InPin->Direction == EGPD_Output && InPin->GetName() == PinAName;
-		});
-
-		if (NewA)
-		{
-			A = *NewA;
-		}
-
-		UEdGraphPin* const* NewB = NodeB->GetAllPins().FindByPredicate([&PinBName](const UEdGraphPin* InPin)
-		{
-			return InPin->Direction == EGPD_Input && InPin->GetName() == PinBName;
-		});
-
-		if (NewB)
-		{
-			B = *NewB;
-		}
-
-		return ConnectViaIntermediate(ConversionPCGNode, A, B);
-	}
-	else if (Conversion == EPCGTypeConversion::MakeConcrete)
-	{
-		UPCGSettings* NodeSettings = nullptr;
-		UPCGNode* ConversionPCGNode = PCGGraph->AddNodeOfType(UPCGMakeConcreteSettings::StaticClass(), NodeSettings);
-
-		return ConnectViaIntermediate(ConversionPCGNode, A, B);
-	}
-	else if (Conversion == EPCGTypeConversion::SplineToSurface)
-	{
-		UPCGSettings* NodeSettings = nullptr;
-		UPCGNode* ConversionPCGNode = PCGGraph->AddNodeOfType(UPCGCreateSurfaceFromSplineSettings::StaticClass(), NodeSettings);
-
-		UPCGCreateSurfaceFromSplineSettings* Settings = CastChecked<UPCGCreateSurfaceFromSplineSettings>(NodeSettings);
-		Settings->bShouldDrawNodeCompact = true;
-
-		return ConnectViaIntermediate(ConversionPCGNode, A, B);
 	}
 	else
 	{
@@ -369,6 +278,16 @@ bool UPCGEditorGraphSchema::TryCreateConnectionInternal(UEdGraphPin* InA, UEdGra
 
 		return bModified;
 	}
+
+	if (bShouldReconstruct)
+	{
+		if (UPCGEditorGraph* Graph = Cast<UPCGEditorGraph>(NodeA->GetGraph()); ensure(Graph))
+		{
+			Graph->ReconstructGraph();
+		}
+	}
+
+	return bShouldReconstruct;
 }
 
 void UPCGEditorGraphSchema::BreakPinLinks(UEdGraphPin& TargetPin, bool bSendsNodeNotification) const

@@ -68,7 +68,7 @@ bool FPCGByClassTest::RunTest(const FString& Parameters)
 		{TEXT("Static mesh resource"), FPCGDataTypeIdentifier::Construct<UPCGStaticMeshResourceData>()},
 		{TEXT("Virtual Texture"), FPCGDataTypeIdentifier::Construct<UPCGVirtualTextureData>()},
 		{TEXT("Render target"), FPCGDataTypeIdentifier::Construct<UPCGRenderTargetData>()},
-		//{TEXT("Settings"), FPCGDataTypeIdentifier::Construct<UPCGSettings>()},
+		{TEXT("Settings"), FPCGDataTypeIdentifier::Construct<UPCGSettings>()},
 		{TEXT("Param"), FPCGDataTypeIdentifier::Construct<UPCGParamData>()},
 		{TEXT("DynamicMesh"), FPCGDataTypeIdentifier::Construct<UPCGDynamicMeshData>()},
 	};
@@ -115,7 +115,7 @@ bool FPCGByDefaultTypeTest::RunTest(const FString& Parameters)
 		{TEXT("Static mesh resource"), FPCGDataTypeIdentifier(EPCGDataType::StaticMeshResource)},
 		{TEXT("Virtual Texture"), FPCGDataTypeIdentifier(EPCGDataType::VirtualTexture)},
 		{TEXT("Render target"),FPCGDataTypeIdentifier(EPCGDataType::RenderTarget)},
-		//{TEXT("Settings"), FPCGDataTypeIdentifier(EPCGDataType::Settings)},
+		{TEXT("Settings"), FPCGDataTypeIdentifier(EPCGDataType::Settings)},
 		{TEXT("Param"), FPCGDataTypeIdentifier(EPCGDataType::Param)},
 		{TEXT("PointOrParam"), FPCGDataTypeIdentifier(EPCGDataType::PointOrParam)},
 		{TEXT("DynamicMesh"), FPCGDataTypeIdentifier(EPCGDataType::DynamicMesh)}

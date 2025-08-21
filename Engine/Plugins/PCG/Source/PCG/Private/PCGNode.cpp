@@ -623,8 +623,8 @@ const UPCGPin* UPCGNode::GetPassThroughInputPin() const
 	if (const TObjectPtr<UPCGPin>* FirstPassThroughPin = Algo::FindByPredicate(AllInputPins, FindFirstPassThrough))
 	{
 		// Finally in order to be a candidate for passing through, data must be compatible.
-		const EPCGDataType InputType = FirstPassThroughPin->Get()->GetCurrentTypes();
-		const EPCGDataType OutputType = PassThroughOutput->GetCurrentTypes();
+		const FPCGDataTypeIdentifier InputType = FirstPassThroughPin->Get()->GetCurrentTypesID();
+		const FPCGDataTypeIdentifier OutputType = PassThroughOutput->GetCurrentTypesID();
 
 		// Misc note - it would be nice if we could be stricter, like line below this comment. However it would mean it will stop an Any
 		// input being passed through to a Point output, even if the incoming edge will be receiving points dynamically/during execution. If a

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGCommon.h"
+#include "Data/Registry/PCGDataTypeIdentifier.h"
 
 #include "PCGComputeCommon.generated.h"
 
@@ -107,16 +108,16 @@ namespace PCGComputeHelpers
 
 	/** Gets the element dimension for a given data. E.g. OneD for PointData, TwoD for TextureData, etc. */
 	EPCGElementDimension GetElementDimension(const UPCGData* InData);
-	EPCGElementDimension GetElementDimension(EPCGDataType InDataType);
+	EPCGElementDimension GetElementDimension(const FPCGDataTypeIdentifier& InDataType);
 
 	/** True if 'Type' is valid on a GPU input pin. */
-	bool IsTypeAllowedAsInput(EPCGDataType Type);
+	bool IsTypeAllowedAsInput(const FPCGDataTypeIdentifier& Type);
 
 	/** True if 'Type' is valid on a GPU output pin. */
-	bool IsTypeAllowedAsOutput(EPCGDataType Type);
+	bool IsTypeAllowedAsOutput(const FPCGDataTypeIdentifier& Type);
 
 	/** True if 'Type' is valid in a GPU data collection. Some types are only supported as DataInterfaces, and cannot be uploaded in data collections. */
-	bool IsTypeAllowedInDataCollection(EPCGDataType Type);
+	bool IsTypeAllowedInDataCollection(const FPCGDataTypeIdentifier& Type);
 
 	/** Whether metadata attributes should be read from the given data and registered for use in GPU graphs. */
 	bool ShouldImportAttributesFromData(const UPCGData* InData);

@@ -30,20 +30,34 @@
 namespace PCGComputeConstants
 {
 	/** PCG data types supported in GPU node inputs. */
-	constexpr EPCGDataType AllowedInputTypes =
-		EPCGDataType::Point
-		| EPCGDataType::Param
-		| EPCGDataType::Landscape
-		| EPCGDataType::BaseTexture
-		| EPCGDataType::VirtualTexture
-		| EPCGDataType::Resource
-		| EPCGDataType::ProxyForGPU;
+	inline const FPCGDataTypeIdentifier& GetAllowedInputTypes()
+	{
+		static FPCGDataTypeIdentifier Result{
+			EPCGDataType::Point
+			| EPCGDataType::Param
+			| EPCGDataType::Landscape
+			| EPCGDataType::BaseTexture
+			| EPCGDataType::VirtualTexture
+			| EPCGDataType::Resource
+			| EPCGDataType::ProxyForGPU
+		};
+
+		return Result;
+	}
 
 	/** PCG data types supported in GPU node outputs. */
-	constexpr EPCGDataType AllowedOutputTypes = EPCGDataType::Point | EPCGDataType::Param | EPCGDataType::ProxyForGPU | EPCGDataType::BaseTexture;
+	inline const FPCGDataTypeIdentifier& GetAllowedOutputTypes()
+	{
+		static FPCGDataTypeIdentifier Result{ EPCGDataType::Point | EPCGDataType::Param | EPCGDataType::ProxyForGPU | EPCGDataType::BaseTexture };
+		return Result;
+	}
 
 	/** PCG data types supported in GPU data collections. */
-	constexpr EPCGDataType AllowedDataCollectionTypes = EPCGDataType::Point | EPCGDataType::Param | EPCGDataType::ProxyForGPU;
+	inline const FPCGDataTypeIdentifier& GetAllowedDataCollectionTypes()
+	{
+		static FPCGDataTypeIdentifier Result{ EPCGDataType::Point | EPCGDataType::Param | EPCGDataType::ProxyForGPU };
+		return Result;
+	}
 }
 
 namespace PCGComputeHelpers
@@ -84,27 +98,27 @@ namespace PCGComputeHelpers
 
 	EPCGElementDimension GetElementDimension(const UPCGData* InData)
 	{
-		return InData ? GetElementDimension(InData->GetDataType()) : EPCGElementDimension::One;
+		return InData ? GetElementDimension(InData->GetDataTypeId()) : EPCGElementDimension::One;
 	}
 
-	EPCGElementDimension GetElementDimension(EPCGDataType InDataType)
+	EPCGElementDimension GetElementDimension(const FPCGDataTypeIdentifier& InDataType)
 	{
 		return !!(InDataType & EPCGDataType::BaseTexture) ? EPCGElementDimension::Two : EPCGElementDimension::One;
 	}
 
-	bool IsTypeAllowedAsInput(EPCGDataType Type)
+	bool IsTypeAllowedAsInput(const FPCGDataTypeIdentifier& Type)
 	{
-		return (Type | PCGComputeConstants::AllowedInputTypes) == PCGComputeConstants::AllowedInputTypes;
+		return PCGComputeConstants::GetAllowedInputTypes().Intersects(Type);
 	}
 
-	bool IsTypeAllowedAsOutput(EPCGDataType Type)
+	bool IsTypeAllowedAsOutput(const FPCGDataTypeIdentifier& Type)
 	{
-		return (Type | PCGComputeConstants::AllowedOutputTypes) == PCGComputeConstants::AllowedOutputTypes;
+		return PCGComputeConstants::GetAllowedOutputTypes().Intersects(Type);
 	}
 
-	bool IsTypeAllowedInDataCollection(EPCGDataType Type)
+	bool IsTypeAllowedInDataCollection(const FPCGDataTypeIdentifier& Type)
 	{
-		return (Type | PCGComputeConstants::AllowedDataCollectionTypes) == PCGComputeConstants::AllowedDataCollectionTypes;
+		return PCGComputeConstants::GetAllowedDataCollectionTypes().Intersects(Type);
 	}
 
 	bool ShouldImportAttributesFromData(const UPCGData* InData)
@@ -218,10 +232,7 @@ namespace PCGComputeHelpers
 
 		UPCGComputeDataInterface* DataInterface = nullptr;
 
-		switch (PinProperties.AllowedTypes)
-		{
-		case EPCGDataType::Point:
-		case EPCGDataType::Param:
+		if (PinProperties.AllowedTypes == EPCGDataType::Point || PinProperties.AllowedTypes == EPCGDataType::Param)
 		{
 			UPCGDataCollectionDataInterface* DataInterfacePCGData = Context.NewObject_AnyThread<UPCGDataCollectionDataInterface>(InParams.ObjectOuter);
 
@@ -234,44 +245,34 @@ namespace PCGComputeHelpers
 			DataInterfacePCGData->SetRequiresZeroInitialization(InParams.ProducerKernel && InParams.ProducerKernel->DoesOutputPinRequireZeroInitialization(PinProperties.Label));
 
 			DataInterface = DataInterfacePCGData;
-			break;
 		}
-		case EPCGDataType::VirtualTexture:
+		else if (PinProperties.AllowedTypes == EPCGDataType::VirtualTexture)
 		{
 			DataInterface = Context.NewObject_AnyThread<UPCGVirtualTextureDataInterface>(InParams.ObjectOuter);
-			break;
 		}
-		case EPCGDataType::BaseTexture:
-		case EPCGDataType::Texture:
-		case EPCGDataType::RenderTarget:
+		else if (PinProperties.AllowedTypes.Intersects(EPCGDataType::BaseTexture))
 		{
 			UPCGTextureDataInterface* TextureDataInterface = Context.NewObject_AnyThread<UPCGTextureDataInterface>(InParams.ObjectOuter);
 			TextureDataInterface->SetRequiresExport(InParams.bRequiresExport);
 			TextureDataInterface->SetInitializeFromDataCollection(InParams.bProducedByCPU);
 
 			DataInterface = TextureDataInterface;
-
-			break;
 		}
-		case EPCGDataType::Landscape:
+		else if (PinProperties.AllowedTypes == EPCGDataType::Landscape)
 		{
 			DataInterface = Context.NewObject_AnyThread<UPCGLandscapeDataInterface>(InParams.ObjectOuter);
-			break;
 		}
-		case EPCGDataType::StaticMeshResource:
+		else if (PinProperties.AllowedTypes == EPCGDataType::StaticMeshResource)
 		{
 			DataInterface = Context.NewObject_AnyThread<UPCGStaticMeshDataInterface>(InParams.ObjectOuter);
-			break;
 		}
-		default:
+		else
 		{
 			UE_LOG(LogPCG, Error, TEXT("Unsupported connected upstream pin '%s' on node '%s' with type %s. Consider adding a conversion to a supported type such as Point."),
 				*PinProperties.Label.ToString(),
 				InParams.NodeForDebug ? *InParams.NodeForDebug->GetNodeTitle(EPCGNodeTitleType::ListView).ToString() : TEXT("MISSING"),
-				StaticEnum<EPCGDataType>() ? *StaticEnum<EPCGDataType>()->GetNameStringByValue(static_cast<int64>(PinProperties.AllowedTypes)) : TEXT("MISSING")
+				*PinProperties.AllowedTypes.ToString()
 			);
-			break;
-		}
 		}
 
 		return DataInterface;

@@ -205,25 +205,25 @@ void FPCGAttributeFilterThresholdSettings::OnPostLoad()
 // UPCGAttributeFilteringSettings
 ////////////////////////////////////////
 
-EPCGDataType UPCGAttributeFilteringSettings::GetCurrentPinTypes(const UPCGPin* InPin) const
+FPCGDataTypeIdentifier UPCGAttributeFilteringSettings::GetCurrentPinTypesID(const UPCGPin* InPin) const
 {
 	check(InPin);
 	if (!InPin->IsOutputPin())
 	{
-		return Super::GetCurrentPinTypes(InPin);
+		return Super::GetCurrentPinTypesID(InPin);
 	}
 
 	// Output pin narrows to union of inputs on first pin
-	const EPCGDataType InputTypeUnion = GetTypeUnionOfIncidentEdges(PCGPinConstants::DefaultInputLabel);
+	const FPCGDataTypeIdentifier InputTypeUnion = GetTypeUnionIDOfIncidentEdges(PCGPinConstants::DefaultInputLabel);
 
 	// Spatial is collapsed into points
-	if (InputTypeUnion != EPCGDataType::None && (InputTypeUnion & EPCGDataType::Spatial) == InputTypeUnion)
+	if (InputTypeUnion.IsValid() && (InputTypeUnion & EPCGDataType::Spatial) == InputTypeUnion)
 	{
-		return EPCGDataType::Point;
+		return FPCGDataTypeIdentifier{EPCGDataType::Point};
 	}
 	else
 	{
-		return (InputTypeUnion != EPCGDataType::None) ? InputTypeUnion : EPCGDataType::Any;
+		return InputTypeUnion.IsValid() ? InputTypeUnion : FPCGDataTypeIdentifier{EPCGDataType::Any};
 	}
 }
 
@@ -409,25 +409,25 @@ UPCGAttributeFilteringRangeSettings::UPCGAttributeFilteringRangeSettings()
 }
 
 
-EPCGDataType UPCGAttributeFilteringRangeSettings::GetCurrentPinTypes(const UPCGPin* InPin) const
+FPCGDataTypeIdentifier UPCGAttributeFilteringRangeSettings::GetCurrentPinTypesID(const UPCGPin* InPin) const
 {
 	check(InPin);
 	if (!InPin->IsOutputPin())
 	{
-		return Super::GetCurrentPinTypes(InPin);
+		return Super::GetCurrentPinTypesID(InPin);
 	}
 
 	// Output pin narrows to union of inputs on first pin
-	const EPCGDataType InputTypeUnion = GetTypeUnionOfIncidentEdges(PCGPinConstants::DefaultInputLabel);
+	const FPCGDataTypeIdentifier InputTypeUnion = GetTypeUnionIDOfIncidentEdges(PCGPinConstants::DefaultInputLabel);
 
 	// Spatial is collapsed into points
-	if (InputTypeUnion != EPCGDataType::None && (InputTypeUnion & EPCGDataType::Spatial) == InputTypeUnion)
+	if (InputTypeUnion.IsValid() && (InputTypeUnion & EPCGDataType::Spatial) == InputTypeUnion)
 	{
-		return EPCGDataType::Point;
+		return FPCGDataTypeIdentifier{EPCGDataType::Point};
 	}
 	else
 	{
-		return (InputTypeUnion != EPCGDataType::None) ? InputTypeUnion : EPCGDataType::Any;
+		return InputTypeUnion.IsValid() ? InputTypeUnion : FPCGDataTypeIdentifier{EPCGDataType::Any};
 	}
 }
 

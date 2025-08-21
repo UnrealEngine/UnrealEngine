@@ -3,6 +3,8 @@
 #pragma once
 
 #include "PCGCommon.h"
+#include "Data/Registry/PCGDataTypeIdentifier.h"
+#include "Data/Registry/PCGDataTypeRegistry.h"
 
 #include "Kismet/BlueprintFunctionLibrary.h"
 
@@ -43,8 +45,14 @@ struct FPCGPinProperties
 {
 	GENERATED_BODY()
 
-	FPCGPinProperties() = default;
-	UE_API explicit FPCGPinProperties(const FName& InLabel, EPCGDataType InAllowedTypes = EPCGDataType::Any, bool bInAllowMultipleConnections = true, bool bAllowMultipleData = true, const FText& InTooltip = FText::GetEmpty());
+	FPCGPinProperties();
+
+	UE_API explicit FPCGPinProperties(
+		const FName& InLabel,
+		FPCGDataTypeIdentifier InAllowedTypes = FPCGDataTypeIdentifier{EPCGDataType::Any},
+		bool bInAllowMultipleConnections = true,
+		bool bAllowMultipleData = true,
+		const FText& InTooltip = FText::GetEmpty());
 
 	UE_API bool operator==(const FPCGPinProperties& Other) const;
 
@@ -54,8 +62,8 @@ struct FPCGPinProperties
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	EPCGPinUsage Usage = EPCGPinUsage::Normal;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
-	EPCGDataType AllowedTypes = EPCGDataType::Any;
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_SupportsComposition = "SupportsComposition()"))
+	FPCGDataTypeIdentifier AllowedTypes;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	bool bAllowMultipleData = true;
@@ -131,7 +139,7 @@ struct TStructOpsTypeTraits<FPCGPinProperties> : public TStructOpsTypeTraitsBase
 };
 
 UENUM()
-enum class EPCGTypeConversion : uint8
+enum class UE_DEPRECATED(5.7, "Not used anymore. Use the result from GetCompatibilityWithOtherPin and query the conversion function from FPCGDataTypeInfo form the FPCGDataTypeRegistry.") EPCGTypeConversion : uint8
 {
 	NoConversionRequired,
 	CollapseToPoint,
@@ -165,7 +173,9 @@ public:
 
 		if (DataTypeEnum && ExclusiveDataTypeEnum)
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			FName DataTypeName = DataTypeEnum->GetNameByValue(static_cast<__underlying_type(EPCGDataType)>(PinProperty.AllowedTypes));
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (DataTypeName != NAME_None)
 			{
 				const int64 MatchingType = ExclusiveDataTypeEnum->GetValueByName(DataTypeName);
@@ -187,7 +197,7 @@ public:
 	{
 		EPCGDataType DataType = GetCorrespondingDataType_Internal(AllowedType);
 
-		FPCGPinProperties PinProperties = FPCGPinProperties(Label, DataType, bAllowMultipleConnections, bAllowMultipleData);
+		FPCGPinProperties PinProperties = FPCGPinProperties(Label, FPCGDataTypeIdentifier{DataType}, bAllowMultipleConnections, bAllowMultipleData);
 		if (bIsAdvancedPin)
 		{
 			PinProperties.SetAdvancedPin();
@@ -268,6 +278,8 @@ public:
 	UE_API bool AllowsMultipleConnections() const;
 	UE_API bool AllowsMultipleData() const;
 	UE_API bool IsCompatible(const UPCGPin* OtherPin) const;
+	UE_API EPCGDataTypeCompatibilityResult GetCompatibilityWithOtherPin(const UPCGPin* OtherPin) const;
+
 	/** For checking when the new node doesn't exist yet. */
 	UE_API bool IsDownstreamPinTypeCompatible(EPCGDataType UpstreamTypes) const;
 	UE_API bool CanConnect(const UPCGPin* OtherPin) const;
@@ -292,10 +304,16 @@ public:
 
 	UE_API int32 EdgeCount() const;
 
-	/** Returns the current pin types, which can either be the static types from the pin properties, or a dynamic type based on connected edges. */
+	UE_DEPRECATED(5.7, "Use GetCurrentTypesID")
 	UE_API EPCGDataType GetCurrentTypes() const;
 
-	UE_API EPCGTypeConversion GetRequiredTypeConversion(const UPCGPin* InOtherPin) const;
+	/** Returns the current pin types, which can either be the static types from the pin properties, or a dynamic type based on connected edges. */
+	UE_API FPCGDataTypeIdentifier GetCurrentTypesID() const;
+
+	UE_DEPRECATED(5.7, "Not used anymore. Use the result from GetCompatibilityWithOtherPin and query the conversion function from FPCGDataTypeInfo form the FPCGDataTypeRegistry.")
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	EPCGTypeConversion GetRequiredTypeConversion(const UPCGPin* InOtherPin) const { return EPCGTypeConversion::Failed; };
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 #if WITH_EDITOR

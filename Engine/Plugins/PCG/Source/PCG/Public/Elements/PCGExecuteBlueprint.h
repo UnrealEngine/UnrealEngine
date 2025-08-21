@@ -340,7 +340,7 @@ public:
 #endif
 	virtual bool UseSeed() const override { return true; }
 	UE_API virtual bool HasDynamicPins() const override;
-	UE_API virtual EPCGDataType GetCurrentPinTypes(const UPCGPin* InPin) const override;
+	UE_API virtual FPCGDataTypeIdentifier GetCurrentPinTypesID(const UPCGPin* InPin) const override;
 
 	UE_API virtual void ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& InPreconfiguredsInfo) override;
 	UE_API virtual FString GetAdditionalTitleInformation() const override;

@@ -356,3 +356,13 @@ FPCGDataTypeIdentifier UPCGDataTypeIdentifierHelpers::GetIdentifierFromLegacyTyp
 
 	return FPCGDataTypeIdentifier(InternalDataType);
 }
+
+uint32 GetTypeHash(const FPCGDataTypeIdentifier& Id)
+{
+	// Hash needs to be stable to Ids order.
+	TArray<int32, TInlineAllocator<16>> IdsHash;
+	IdsHash.Reserve(Id.Ids.Num());
+	Algo::Transform(Id.Ids, IdsHash, [](const FPCGDataTypeBaseId& BaseId) { return GetTypeHash(BaseId); });
+	IdsHash.Sort();
+	return HashCombine(GetTypeHash(IdsHash), Id.CustomSubtype);
+}

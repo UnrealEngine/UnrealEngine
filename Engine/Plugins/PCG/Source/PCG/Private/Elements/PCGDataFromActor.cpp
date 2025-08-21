@@ -259,7 +259,7 @@ FPCGElementPtr UPCGDataFromActorSettings::CreateElement() const
 	return MakeShared<FPCGDataFromActorElement>();
 }
 
-EPCGDataType UPCGDataFromActorSettings::GetCurrentPinTypes(const UPCGPin* InPin) const
+FPCGDataTypeIdentifier UPCGDataFromActorSettings::GetCurrentPinTypesID(const UPCGPin* InPin) const
 {
 	check(InPin);
 
@@ -267,11 +267,11 @@ EPCGDataType UPCGDataFromActorSettings::GetCurrentPinTypes(const UPCGPin* InPin)
 	{
 		if (Mode == EPCGGetDataFromActorMode::GetSinglePoint)
 		{
-			return EPCGDataType::Point;
+			return FPCGDataTypeIdentifier{EPCGDataType::Point};
 		}
 		else if (Mode == EPCGGetDataFromActorMode::GetActorReference || Mode == EPCGGetDataFromActorMode::GetComponentsReference)
 		{
-			return EPCGDataType::Param;
+			return FPCGDataTypeIdentifier{EPCGDataType::Param};
 		}
 	}
 

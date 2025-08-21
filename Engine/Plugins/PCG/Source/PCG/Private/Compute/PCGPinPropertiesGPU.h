@@ -140,7 +140,7 @@ struct FPCGPinPropertiesGPU : public FPCGPinProperties
 public:
 	FPCGPinPropertiesGPU() = default;
 
-	explicit FPCGPinPropertiesGPU(const FName& InLabel, EPCGDataType InAllowedTypes)
+	explicit FPCGPinPropertiesGPU(const FName& InLabel, FPCGDataTypeIdentifier InAllowedTypes)
 		: FPCGPinProperties(InLabel, InAllowedTypes)
 	{}
 

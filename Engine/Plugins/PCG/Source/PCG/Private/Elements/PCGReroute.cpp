@@ -248,10 +248,10 @@ TArray<FPCGPinProperties> UPCGNamedRerouteUsageSettings::InputPinProperties() co
 	return PinProperties;
 }
 
-EPCGDataType UPCGNamedRerouteUsageSettings::GetCurrentPinTypes(const UPCGPin* InPin) const
+FPCGDataTypeIdentifier UPCGNamedRerouteUsageSettings::GetCurrentPinTypesID(const UPCGPin* InPin) const
 {
 	// Defer to declaration if possible
-	return Declaration ? Declaration->GetCurrentPinTypes(InPin) : Super::GetCurrentPinTypes(InPin);
+	return Declaration ? Declaration->GetCurrentPinTypesID(InPin) : Super::GetCurrentPinTypesID(InPin);
 }
 
 bool FPCGRerouteElement::ExecuteInternal(FPCGContext* Context) const

@@ -4,69 +4,13 @@
 
 #include "PCGCommon.h"
 #include "PCGEdge.h"
+#include "PCGModule.h"
 #include "PCGNode.h"
 #include "PCGSettings.h"
 
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGPin)
-
-namespace PCGPin
-{
-	bool SortPinsAndRetrieveTypes(const UPCGPin* InPinA, const UPCGPin* InPinB, const UPCGPin*& OutUpstreamPin, const UPCGPin*& OutDownstreamPin, EPCGDataType& OutUpstreamTypes, EPCGDataType& OutDownstreamTypes)
-	{
-		check(InPinA && InPinB);
-		const bool bPinAIsOutput = InPinA->IsOutputPin();
-
-		if (!ensure(bPinAIsOutput != InPinB->IsOutputPin()))
-		{
-			// Cannot connect two pins of same polarity
-			return false;
-		}
-
-		OutUpstreamPin = bPinAIsOutput ? InPinA : InPinB;
-		OutDownstreamPin = bPinAIsOutput ? InPinB : InPinA;
-
-		check(OutUpstreamPin && OutDownstreamPin);
-		OutUpstreamTypes = OutUpstreamPin->GetCurrentTypes();
-		OutDownstreamTypes = OutDownstreamPin->Properties.AllowedTypes;
-
-		return true;
-	}
-
-	bool ArePinTypesCompatible(const EPCGDataType UpstreamTypes, const EPCGDataType DownstreamTypes)
-	{
-		if (UpstreamTypes == EPCGDataType::None || DownstreamTypes == EPCGDataType::None)
-		{
-			return false;
-		}
-
-		// Concrete can always be used as a composite - allow connections from concrete to composite
-		const bool bUpstreamInConcrete = !(UpstreamTypes & ~EPCGDataType::Concrete);
-		const bool bDownstreamIsSpatial = (DownstreamTypes == EPCGDataType::Spatial);
-		if (bUpstreamInConcrete && bDownstreamIsSpatial)
-		{
-			return true;
-		}
-
-		// Anything spatial can collapse to point as long as the downstream pin does not support any other spatial types. For example, Point | Param is collapsible, but Point | Surface is not
-		const bool bUpstreamIsSpatial = !(UpstreamTypes & ~EPCGDataType::Spatial);
-		const bool bDownstreamIsPoint = (DownstreamTypes & EPCGDataType::Spatial) == EPCGDataType::Point;
-		if (bUpstreamIsSpatial && bDownstreamIsPoint)
-		{
-			return true;
-		}
-
-		// Spline -> Surface conversion
-		if (UpstreamTypes == EPCGDataType::Spline && DownstreamTypes == EPCGDataType::Surface)
-		{
-			return true;
-		}
-
-		// Otherwise allow if there is overlap. Don't detect wide -> narrow issues - conversion nodes deal with that
-		return !!(UpstreamTypes & DownstreamTypes);
-	}
-}
 
 #if WITH_EDITOR
 namespace PCGPinPropertiesHelpers
@@ -96,8 +40,13 @@ namespace PCGPinPropertiesHelpers
 }
 #endif // WITH_EDITOR
 
-FPCGPinProperties::FPCGPinProperties(const FName& InLabel, EPCGDataType InAllowedTypes, bool bInAllowMultipleConnections, bool bInAllowMultipleData, const FText& InTooltip)
-	: Label(InLabel), AllowedTypes(InAllowedTypes), bAllowMultipleData(bInAllowMultipleData)
+FPCGPinProperties::FPCGPinProperties()
+{
+	AllowedTypes = FPCGDataTypeIdentifier{EPCGDataType::Any};
+}
+
+FPCGPinProperties::FPCGPinProperties(const FName& InLabel, FPCGDataTypeIdentifier InAllowedTypes, bool bInAllowMultipleConnections, bool bInAllowMultipleData, const FText& InTooltip)
+	: Label(InLabel), AllowedTypes(MoveTemp(InAllowedTypes)), bAllowMultipleData(bInAllowMultipleData)
 #if WITH_EDITORONLY_DATA
 	, Tooltip(InTooltip)
 #endif
@@ -132,7 +81,7 @@ bool FPCGPinProperties::operator==(const FPCGPinProperties& Other) const
 uint32 GetTypeHash(const FPCGPinProperties& Value)
 {
 	uint32 Hash = GetTypeHash(Value.Label);
-	Hash = HashCombine(Hash, static_cast<uint32>(Value.AllowedTypes));
+	Hash = HashCombine(Hash, GetTypeHash(Value.AllowedTypes));
 	Hash = HashCombine(Hash, Value.bAllowMultipleConnections);
 	Hash = HashCombine(Hash, Value.bAllowMultipleData);
 	Hash = HashCombine(Hash, static_cast<uint32>(Value.Usage));
@@ -397,34 +346,42 @@ int32 UPCGPin::EdgeCount() const
 
 EPCGDataType UPCGPin::GetCurrentTypes() const
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return GetCurrentTypesID();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+FPCGDataTypeIdentifier UPCGPin::GetCurrentTypesID() const
+{
 	check(Node);
 	const UPCGSettings* Settings = Node->GetSettings();
-	return Settings ? Settings->GetCurrentPinTypes(this) : Properties.AllowedTypes;
+	return Settings ? Settings->GetCurrentPinTypesID(this) : Properties.AllowedTypes;
 }
 
 bool UPCGPin::IsCompatible(const UPCGPin* OtherPin) const
 {
-	if (!OtherPin)
+	const EPCGDataTypeCompatibilityResult Compatibility = GetCompatibilityWithOtherPin(OtherPin);
+	return Compatibility != EPCGDataTypeCompatibilityResult::NotCompatible && Compatibility != EPCGDataTypeCompatibilityResult::UnknownType;
+}
+
+EPCGDataTypeCompatibilityResult UPCGPin::GetCompatibilityWithOtherPin(const UPCGPin* OtherPin) const
+{
+	const bool bThisIsOutputPin = IsOutputPin();
+	if (!OtherPin || bThisIsOutputPin == OtherPin->IsOutputPin())
 	{
-		return false;
+		return EPCGDataTypeCompatibilityResult::NotCompatible;
 	}
 
-	const UPCGPin* UpstreamPin = nullptr;
-	const UPCGPin* DownstreamPin = nullptr;
-	EPCGDataType UpstreamTypes = EPCGDataType::None, DownstreamTypes = EPCGDataType::None;
-	if (!PCGPin::SortPinsAndRetrieveTypes(this, OtherPin, UpstreamPin, DownstreamPin, UpstreamTypes, DownstreamTypes))
-	{
-		return false;
-	}
-	check(UpstreamPin && DownstreamPin);
+	const UPCGPin* UpstreamPin = bThisIsOutputPin ? this : OtherPin;
+	const UPCGPin* DownstreamPin = bThisIsOutputPin ? OtherPin : this;
 
-	return PCGPin::ArePinTypesCompatible(UpstreamTypes, DownstreamTypes);
+	return FPCGModule::GetConstDataTypeRegistry().IsCompatible(UpstreamPin->GetCurrentTypesID(), DownstreamPin->Properties.AllowedTypes);
 }
 
 bool UPCGPin::IsDownstreamPinTypeCompatible(const EPCGDataType UpstreamTypes) const
 {
-	const EPCGDataType AllowedTypes = Properties.AllowedTypes;
-	return PCGPin::ArePinTypesCompatible(UpstreamTypes, AllowedTypes);
+	const EPCGDataTypeCompatibilityResult Compatibility = FPCGModule::GetConstDataTypeRegistry().IsCompatible(FPCGDataTypeIdentifier{UpstreamTypes}, Properties.AllowedTypes);
+	return Compatibility != EPCGDataTypeCompatibilityResult::NotCompatible && Compatibility != EPCGDataTypeCompatibilityResult::UnknownType;
 }
 
 bool UPCGPin::AllowsMultipleConnections() const
@@ -441,66 +398,4 @@ bool UPCGPin::AllowsMultipleData() const
 bool UPCGPin::CanConnect(const UPCGPin* OtherPin) const
 {
 	return OtherPin && (Edges.IsEmpty() || AllowsMultipleConnections());
-}
-
-EPCGTypeConversion UPCGPin::GetRequiredTypeConversion(const UPCGPin* InOtherPin) const
-{
-	if (!InOtherPin)
-	{
-		return EPCGTypeConversion::Failed;
-	}
-
-	const UPCGPin* UpstreamPin = nullptr;
-	const UPCGPin* DownstreamPin = nullptr;
-	EPCGDataType UpstreamTypes = EPCGDataType::None;
-	EPCGDataType DownstreamTypes = EPCGDataType::None;
-	if (!PCGPin::SortPinsAndRetrieveTypes(this, InOtherPin, UpstreamPin, DownstreamPin, UpstreamTypes, DownstreamTypes))
-	{
-		return EPCGTypeConversion::Failed;
-	}
-	check(UpstreamPin && DownstreamPin);
-
-	// Types same - trivial early out.
-	if (DownstreamTypes == UpstreamTypes)
-	{
-		return EPCGTypeConversion::NoConversionRequired;
-	}
-
-	// Type missing, or types are the same - trivial early out.
-	if (!DownstreamTypes || !UpstreamTypes)
-	{
-		return EPCGTypeConversion::Failed;
-	}
-
-	// Spatial -> Point - "To Point" conversion.
-	// Anything spatial can collapse to point as long as the downstream pin does not support any other spatial types. For example, Point | Param is collapsible, but Point | Surface is not.
-	const bool bUpstreamIsSpatial = !(UpstreamTypes & ~EPCGDataType::Spatial);
-	const bool bUpstreamIsPoint = UpstreamTypes == EPCGDataType::Point;
-	const bool bDownstreamIsSpatialAndPointOnly = (DownstreamTypes & EPCGDataType::Spatial) == EPCGDataType::Point;
-	if (bUpstreamIsSpatial && bDownstreamIsSpatialAndPointOnly)
-	{
-		return bUpstreamIsPoint ? EPCGTypeConversion::NoConversionRequired : EPCGTypeConversion::CollapseToPoint;
-	}
-
-	// Spline -> Surface conversion
-	if (UpstreamTypes == EPCGDataType::Spline && DownstreamTypes == EPCGDataType::Surface)
-	{
-		return EPCGTypeConversion::SplineToSurface;
-	}
-
-	// Any or Spatial -> Concrete - "Make Concrete" conversion. We decided to support Any as it is a superset of Concrete,
-	// and some pins are Any until they dynamically narrow, and other pins may stay Any but still want to be supported.
-	bool bUpstreamIsSpatialOrAny = (UpstreamTypes == EPCGDataType::Any) || (UpstreamTypes == EPCGDataType::Spatial);
-	if (bUpstreamIsSpatialOrAny && DownstreamTypes == EPCGDataType::Concrete)
-	{
-		return EPCGTypeConversion::MakeConcrete;
-	}
-
-	// Requires filter if upstream type is broader than downstream type.
-	if (!!(UpstreamTypes & (~DownstreamTypes)))
-	{
-		return EPCGTypeConversion::Filter;
-	}
-
-	return EPCGTypeConversion::NoConversionRequired;
 }

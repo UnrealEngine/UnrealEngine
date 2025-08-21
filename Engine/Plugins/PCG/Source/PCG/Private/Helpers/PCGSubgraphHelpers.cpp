@@ -405,15 +405,15 @@ namespace PCGSubgraphHelpersExtra
 		// For the pin type, narrow it down to the input edges (if it is an input pin)
 		if (!InPinToClone->IsOutputPin())
 		{
-			const EPCGDataType FirstPinTypeUnion = PinToCloneSettings->GetTypeUnionOfIncidentEdges(InPinToClone->Properties.Label);
-			if (FirstPinTypeUnion != EPCGDataType::None)
+			const FPCGDataTypeIdentifier FirstPinTypeUnion = PinToCloneSettings->GetTypeUnionIDOfIncidentEdges(InPinToClone->Properties.Label);
+			if (FirstPinTypeUnion.IsValid())
 			{
 				NewProperties.AllowedTypes = FirstPinTypeUnion;
 			}
 		}
 		else
 		{
-			NewProperties.AllowedTypes = PinToCloneSettings->GetCurrentPinTypes(InPinToClone);
+			NewProperties.AllowedTypes = PinToCloneSettings->GetCurrentPinTypesID(InPinToClone);
 		}
 
 		NewProperties.Label = FName(NewName);

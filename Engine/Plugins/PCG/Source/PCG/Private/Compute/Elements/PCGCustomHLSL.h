@@ -99,6 +99,11 @@ public:
 	/** Get user multiplier value applied to the dispatch thread count. */
 	uint32 GetThreadCountMultiplier() const { return IsThreadCountMultiplierInUse() ? static_cast<uint32>(ThreadCountMultiplier) : 1u; }
 
+#if WITH_EDITOR
+	UFUNCTION()
+	static bool SupportsComposition() { return false; }
+#endif // WITH_EDITOR
+
 protected:
 	/** Gets the GPU pin properties for the output pin with the given label. */
 	const FPCGPinPropertiesGPU* GetOutputPinPropertiesGPU(const FName& InPinLabel) const;
@@ -163,7 +168,7 @@ public:
 	TArray<FPCGPinProperties> InputPins = Super::DefaultPointInputPinProperties();
 
 	UPROPERTY(EditAnywhere, Category = "Settings")
-	TArray<FPCGPinPropertiesGPU> OutputPins = { FPCGPinPropertiesGPU(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Point) };
+	TArray<FPCGPinPropertiesGPU> OutputPins = { FPCGPinPropertiesGPU(PCGPinConstants::DefaultOutputLabel, FPCGDataTypeIdentifier{EPCGDataType::Point}) };
 
 #if WITH_EDITOR
 	/** Holds input pin labels from PreEditChange, used in PostEditPropertyChange to update any references in output pin setup. */

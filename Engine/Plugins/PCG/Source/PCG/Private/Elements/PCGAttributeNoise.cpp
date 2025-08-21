@@ -207,19 +207,6 @@ TArray<FPCGPinProperties> UPCGAttributeNoiseSettings::OutputPinProperties() cons
 	return PinProperties;
 }
 
-EPCGDataType UPCGAttributeNoiseSettings::GetCurrentPinTypes(const UPCGPin* InPin) const
-{
-	check(InPin);
-	if (!InPin->IsOutputPin())
-	{
-		return Super::GetCurrentPinTypes(InPin);
-	}
-
-	// Output pin narrows to union of inputs on first pin
-	const EPCGDataType InputTypeUnion = GetTypeUnionOfIncidentEdges(PCGPinConstants::DefaultInputLabel);
-	return (InputTypeUnion != EPCGDataType::None) ? InputTypeUnion : (EPCGDataType::Any);
-}
-
 bool FPCGAttributeNoiseElement::ExecuteInternal(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGAttributeNoiseElement::Execute);

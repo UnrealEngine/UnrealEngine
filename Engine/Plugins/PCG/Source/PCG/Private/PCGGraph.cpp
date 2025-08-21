@@ -2253,7 +2253,7 @@ FString UPCGGraph::GetGraphDescriptionJson() const
 	auto CreatePinDescriptionJsonObject = [](const FPCGPinProperties& Pin)
 	{
 		TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
-		JsonObject->SetStringField(TEXT("Type"), StaticEnum<EPCGDataType>()->GetValueOrBitfieldAsString(static_cast<int64>(Pin.AllowedTypes)));
+		JsonObject->SetStringField(TEXT("Type"), Pin.AllowedTypes.ToString());
 		JsonObject->SetBoolField(TEXT("Multiple"), Pin.bAllowMultipleData);
 		return JsonObject;
 	};

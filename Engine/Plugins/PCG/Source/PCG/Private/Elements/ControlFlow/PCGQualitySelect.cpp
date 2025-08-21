@@ -27,23 +27,22 @@ FString UPCGQualitySelectSettings::GetAdditionalTitleInformation() const
 	return PCGQualityHelpers::GetQualityPinLabel().ToString();
 }
 
-EPCGDataType UPCGQualitySelectSettings::GetCurrentPinTypes(const UPCGPin* InPin) const
+FPCGDataTypeIdentifier UPCGQualitySelectSettings::GetCurrentPinTypesID(const UPCGPin* Pin) const
 {
-	check(InPin);
-
-	if (!InPin->IsOutputPin())
+	// Output pin depends on the union of all non-advanced input pins. Advanced pins are dynamic user overrides and
+	// should not affect the output pin type.
+	if (Pin->IsOutputPin())
 	{
-		return Super::GetCurrentPinTypes(InPin);
+		TArray<FName, TInlineAllocator<32>> PinLabels;
+		Algo::TransformIf(Pin->Node->GetInputPins(), PinLabels, [](const UPCGPin* InPin) { return InPin && !InPin->Properties.IsAdvancedPin();}, [](const UPCGPin* InPin) { return InPin->Properties.Label; });
+		
+		const FPCGDataTypeIdentifier InputTypeUnion = GetTypeUnionIDOfAllIncidentEdges(PinLabels);
+		return InputTypeUnion.IsValid() ? InputTypeUnion : FPCGDataTypeIdentifier{EPCGDataType::Any};
 	}
-
-	// In the case of this node, really we want the union of all inputs on all pins.
-	EPCGDataType InputType = EPCGDataType::None;
-	for (const FPCGPinProperties& PinProperties : InputPinProperties())
+	else
 	{
-		InputType |= GetTypeUnionOfIncidentEdges(PinProperties.Label);
+		return Super::GetCurrentPinTypesID(Pin);
 	}
-
-	return (InputType != EPCGDataType::None) ? InputType : EPCGDataType::Any;
 }
 
 TArray<FPCGPinProperties> UPCGQualitySelectSettings::InputPinProperties() const

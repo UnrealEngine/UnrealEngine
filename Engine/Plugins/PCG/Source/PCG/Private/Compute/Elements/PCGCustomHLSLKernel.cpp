@@ -53,12 +53,9 @@ namespace PCGCustomHLSLKernel
 		LookingForMultiLineComment,
 	};
 
-	FString GetDataTypeString(EPCGDataType Type)
+	FString GetDataTypeString(const FPCGDataTypeIdentifier& Type)
 	{
-		const UEnum* DataTypeEnum = StaticEnum<EPCGDataType>();
-		check(DataTypeEnum);
-
-		return DataTypeEnum->GetValueOrBitfieldAsString(static_cast<int64>(Type));
+		return Type.ToString();
 	}
 
 	// Reference implementation in FHLSLSyntaxHighlighterMarshaller::ProcessTokenizedLine()

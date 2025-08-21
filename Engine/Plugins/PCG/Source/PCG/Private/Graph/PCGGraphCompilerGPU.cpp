@@ -472,7 +472,7 @@ void FPCGGraphCompilerGPU::ExpandGPUNodeKernelsToTasks(
 
 							if (ProducerSettings && ProducerPin)
 							{
-								NewTaskInput.UpstreamPin->AllowedTypes = ProducerSettings->GetCurrentPinTypes(ProducerPin);
+								NewTaskInput.UpstreamPin->AllowedTypes = ProducerSettings->GetCurrentPinTypesID(ProducerPin);
 							}
 						}
 

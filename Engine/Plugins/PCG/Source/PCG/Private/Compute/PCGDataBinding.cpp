@@ -30,7 +30,7 @@ void UPCGDataBinding::Initialize(const UPCGComputeGraph* InComputeGraph, FPCGCon
 	InputDataCollection.TaggedData.Reserve(InContext->InputData.TaggedData.Num());
 	for (const FPCGTaggedData& InputData : InContext->InputData.TaggedData)
 	{
-		if (InputData.Data && PCGComputeHelpers::IsTypeAllowedAsInput(InputData.Data->GetDataType()))
+		if (InputData.Data && PCGComputeHelpers::IsTypeAllowedAsInput(FPCGDataTypeIdentifier{InputData.Data->GetDataTypeId()}))
 		{
 			InputDataCollection.TaggedData.Add(InputData);
 		}

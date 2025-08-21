@@ -1176,11 +1176,11 @@ FEdGraphPinType UPCGEditorGraphNodeBase::GetPinType(const UPCGPin* InPin)
 	EdPinType.ResetToDefaults();
 
 	check(InPin);
-	const EPCGDataType PinType = InPin->GetCurrentTypes();
+	const FPCGDataTypeIdentifier PinType = InPin->GetCurrentTypesID();
 
-	auto CheckType = [PinType](EPCGDataType AllowedType)
+	auto CheckType = [PinType](FPCGDataTypeIdentifier AllowedType)
 	{
-		return !!(PinType & AllowedType) && !(PinType & ~AllowedType);
+		return !!(PinType & AllowedType) && !PinType.IsWider(AllowedType);
 	};
 
 	if (CheckType(EPCGDataType::Concrete))
@@ -1273,35 +1273,21 @@ void UPCGEditorGraphNodeBase::GetPinHoverText(const UEdGraphPin& Pin, FString& H
 	const bool bIsInputPin = (Pin.Direction == EGPD_Input);
 	UPCGPin* MatchingPin = (PCGNode ? (bIsInputPin ? PCGNode->GetInputPin(Pin.PinName) : PCGNode->GetOutputPin(Pin.PinName)) : nullptr);
 
-	auto PCGDataTypeToText = [](EPCGDataType DataType)
-	{
-		TArray<FText> BitFlags;
-
-		for (uint64 BitIndex = 1; BitIndex < 8 * sizeof(EPCGDataType); ++BitIndex)
-		{
-			const int64 BitValue = static_cast<__underlying_type(EPCGDataType)>(DataType) & (1 << BitIndex);
-			if (BitValue)
-			{
-				BitFlags.Add(StaticEnum<EPCGDataType>()->GetDisplayNameTextByValue(BitValue));
-			}
-		}
-
-		return FText::Join(FText(LOCTEXT("Delimiter", " | ")), BitFlags);
-	};
-
-	auto PinTypeToText = [&PCGDataTypeToText](const FName& Category, UPCGPin* MatchingPin)
+	auto PinTypeToText = [](const FName& Category, UPCGPin* MatchingPin)
 	{
 		if (Category != NAME_None)
 		{
 			return FText::FromName(Category);
 		}
-		else if (MatchingPin && MatchingPin->GetCurrentTypes() == EPCGDataType::Any)
+			
+		const FPCGDataTypeIdentifier Type = MatchingPin ? MatchingPin->GetCurrentTypesID() : FPCGDataTypeIdentifier{};
+		if (Type == EPCGDataType::Any)
 		{
 			return FText::FromName(FName("Any"));
 		}
-		else if (MatchingPin)
+		else if (Type.IsValid())
 		{
-			return PCGDataTypeToText(MatchingPin->GetCurrentTypes());
+			return Type.ToDisplayText();
 		}
 		else
 		{

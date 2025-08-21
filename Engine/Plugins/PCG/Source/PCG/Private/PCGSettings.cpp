@@ -32,6 +32,8 @@
 
 #define LOCTEXT_NAMESPACE "PCGSettings"
 
+PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoSettings, UPCGSettings)
+
 namespace PCGSettings
 {
 	// For the deprecation of overridable params as display name to authored names
@@ -452,7 +454,7 @@ void UPCGSettings::FillOverridableParamsPins(TArray<FPCGPinProperties>& OutPins)
 	}
 
 	// Validating that we are not clashing with existing pins
-	TMap<FName, EPCGDataType> InputPinsLabelsAndTypes;
+	TMap<FName, FPCGDataTypeIdentifier> InputPinsLabelsAndTypes;
 
 	for (const FPCGPinProperties& InputPinProperties : OutPins)
 	{
@@ -479,7 +481,7 @@ void UPCGSettings::FillOverridableParamsPins(TArray<FPCGPinProperties>& OutPins)
 
 	// Adding the multi-pin connection for params.
 	// If it already exists (and is the correct type), we can keep it.
-	const EPCGDataType* PinType = InputPinsLabelsAndTypes.Find(PCGPinConstants::DefaultParamsLabel);
+	const FPCGDataTypeIdentifier* PinType = InputPinsLabelsAndTypes.Find(PCGPinConstants::DefaultParamsLabel);
 	if (PinType)
 	{
 		if (*PinType != EPCGDataType::Param)
@@ -552,25 +554,39 @@ TArray<FPCGPinProperties> UPCGSettings::AllInputPinProperties() const
 
 EPCGDataType UPCGSettings::GetTypeUnionOfIncidentEdges(const FName& PinLabel) const
 {
-	EPCGDataType Result = EPCGDataType::None;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return GetTypeUnionIDOfIncidentEdges(PinLabel);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
 
-	const UPCGNode* Node = Cast<UPCGNode>(GetOuter());
-	const UPCGPin* Pin = Node ? Node->GetInputPin(PinLabel) : nullptr;
-	if (Pin && Pin->EdgeCount() > 0)
+FPCGDataTypeIdentifier UPCGSettings::GetTypeUnionIDOfIncidentEdges(const FName& PinLabel) const
+{
+	return GetTypeUnionIDOfAllIncidentEdges({PinLabel});
+}
+
+FPCGDataTypeIdentifier UPCGSettings::GetTypeUnionIDOfAllIncidentEdges(TConstArrayView<FName> PinLabels) const
+{
+	TArray<FPCGDataTypeIdentifier, TInlineAllocator<32>> AllTypes;
+	PCGSettingsHelpers::FPinTypeScopeHelper PinTypeHelper;
+	
+	for (const FName PinLabel : PinLabels)
 	{
-		PCGSettingsHelpers::FPinTypeScopeHelper PinTypeHelper;
-
-		for (const UPCGEdge* Edge : Pin->Edges)
+		const UPCGNode* Node = Cast<UPCGNode>(GetOuter());
+		const UPCGPin* Pin = Node ? Node->GetInputPin(PinLabel) : nullptr;
+		if (Pin && Pin->EdgeCount() > 0)
 		{
-			const UPCGPin* OtherOutputPin = Edge ? Edge->GetOtherPin(Pin) : nullptr;
-			if (OtherOutputPin)
+			for (const UPCGEdge* Edge : Pin->Edges)
 			{
-				Result |= PinTypeHelper.GetCurrentPinType(OtherOutputPin);
+				const UPCGPin* OtherOutputPin = Edge ? Edge->GetOtherPin(Pin) : nullptr;
+				if (OtherOutputPin)
+				{
+					AllTypes.AddUnique(PinTypeHelper.GetCurrentPinTypeID(OtherOutputPin));
+				}
 			}
 		}
 	}
 
-	return Result;
+	return FPCGModule::GetConstDataTypeRegistry().GetIdentifiersUnion(AllTypes);
 }
 
 TArray<FPCGPinProperties> UPCGSettings::AllOutputPinProperties() const
@@ -942,17 +958,38 @@ bool UPCGSettings::DoesPinSupportPassThrough(UPCGPin* InPin) const
 	return InPin && !InPin->Properties.IsAdvancedPin();
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 EPCGDataType UPCGSettings::GetCurrentPinTypes(const UPCGPin* InPin) const
 {
-	check(InPin);
+	return EPCGDataType::DeprecationSentinel;
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+FPCGDataTypeIdentifier UPCGSettings::GetCurrentPinTypesID(const UPCGPin* InPin) const
+{
+	// To support old code, we call the legacy version. If we have anything different from the Sentinel, it means the function is overridden
+	// in a child class and we want to use that result to avoid any issue, even if we have a loss of info. We'll show a message to indicate
+	// the child class to have its code updated
+	// All PCG vanilla nodes are updated, and none is implementing `GetCurrentPinTypes` anymore.
+	// @todo_pcg: To be removed when GetCurrentPinTypes is removed, in 2 versions
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const EPCGDataType LegacyResult = GetCurrentPinTypes(InPin);
+	if (LegacyResult != EPCGDataType::DeprecationSentinel)
+	{
+		UE_LOG(LogPCG, Warning, TEXT("Class '%s' implements `GetCurrentPinTypes` and not `GetCurrentPinTypesID`. Needs to be updated."), *GetClass()->GetName());
+		return LegacyResult;
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
 	if (HasDynamicPins() && InPin->IsOutputPin())
 	{
 		const UPCGNode* Node = Cast<const UPCGNode>(GetOuter());
-		if (Node && Node->GetInputPin(PCGPinConstants::DefaultInputLabel) != nullptr)
+		const UPCGPin* FirstPin = Node && !Node->GetInputPins().IsEmpty() ? Node->GetInputPins()[0] : nullptr;
+		
+		if (FirstPin != nullptr && !FirstPin->Properties.IsAdvancedPin() && !FirstPin->Properties.IsDatalessPin())
 		{
-			const EPCGDataType InputTypeUnion = GetTypeUnionOfIncidentEdges(PCGPinConstants::DefaultInputLabel);
-			return InputTypeUnion != EPCGDataType::None ? InputTypeUnion : EPCGDataType::Any;
+			const FPCGDataTypeIdentifier InputTypeUnion = GetTypeUnionIDOfIncidentEdges(FirstPin->Properties.Label);
+			return InputTypeUnion.IsValid() ? InputTypeUnion : InPin->Properties.AllowedTypes;
 		}
 	}
 

@@ -51,31 +51,16 @@ TArray<FPCGPinProperties> UPCGLoadDataTableSettings::OutputPinProperties() const
 	return PinProperties;
 }
 
-EPCGDataType UPCGLoadDataTableSettings::GetCurrentPinTypes(const UPCGPin* InPin) const
+FPCGDataTypeIdentifier UPCGLoadDataTableSettings::GetCurrentPinTypesID(const UPCGPin* InPin) const
 {
 	check(InPin);
 	if (!InPin->IsOutputPin())
 	{
-		return Super::GetCurrentPinTypes(InPin);
+		return Super::GetCurrentPinTypesID(InPin);
 	}
 
-	const UEnum* DataTypeEnum = StaticEnum<EPCGDataType>();
-	const UEnum* ExclusiveDataTypeEnum = StaticEnum<EPCGExclusiveDataType>();
-
-	if (DataTypeEnum && ExclusiveDataTypeEnum)
-	{
-		FName ExclusiveDataTypeName = ExclusiveDataTypeEnum->GetNameByValue(static_cast<__underlying_type(EPCGExclusiveDataType)>(OutputType));
-		if (ExclusiveDataTypeName != NAME_None)
-		{
-			const int64 MatchingDataType = DataTypeEnum->GetValueByName(ExclusiveDataTypeName);
-			if (ensure(MatchingDataType != INDEX_NONE))
-			{
-				return static_cast<EPCGDataType>(MatchingDataType);
-			}
-		}
-	}
-
-	return Super::GetCurrentPinTypes(InPin);
+	FPCGDataTypeIdentifier Result = UPCGDataTypeIdentifierHelpers::GetIdentifierFromLegacyType(OutputType);
+	return Result.IsValid() ? Result : Super::GetCurrentPinTypesID(InPin); 
 }
 
 FPCGElementPtr UPCGLoadDataTableSettings::CreateElement() const

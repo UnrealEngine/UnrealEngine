@@ -158,10 +158,10 @@ struct FPCGDataDesc
 {
 public:
 	FPCGDataDesc() = default;
-	FPCGDataDesc(EPCGDataType InType, int32 InElementCount);
-	FPCGDataDesc(EPCGDataType InType, FIntPoint InElementCount);
-	FPCGDataDesc(EPCGDataType InType, FIntVector3 InElementCount);
-	FPCGDataDesc(EPCGDataType InType, FIntVector4 InElementCount);
+	FPCGDataDesc(FPCGDataTypeIdentifier InType, int32 InElementCount);
+	FPCGDataDesc(FPCGDataTypeIdentifier InType, FIntPoint InElementCount);
+	FPCGDataDesc(FPCGDataTypeIdentifier InType, FIntVector3 InElementCount);
+	FPCGDataDesc(FPCGDataTypeIdentifier InType, FIntVector4 InElementCount);
 	FPCGDataDesc(const FPCGTaggedData& InTaggedData, const UPCGDataBinding* InBinding);
 
 	uint64 ComputePackedSize() const;
@@ -174,7 +174,7 @@ public:
 
 	void AddAttribute(FPCGKernelAttributeKey InAttribute, const UPCGDataBinding* InBinding, const TArray<int32>* InOptionalUniqueStringKeys = nullptr);
 
-	EPCGDataType GetType() const { return Type; }
+	const FPCGDataTypeIdentifier& GetType() const { return Type; }
 
 	FIntVector4 GetElementCount() const { return ElementCount; }
 	FIntVector4 GetElementCountForAttribute(const FPCGKernelAttributeDesc& AttributeDesc) const;
@@ -205,7 +205,7 @@ public:
 	TArray<int32, TInlineAllocator<4>> TagStringKeys;
 
 private:
-	EPCGDataType Type = EPCGDataType::Point;
+	FPCGDataTypeIdentifier Type = EPCGDataType::Point;
 	FIntVector4 ElementCount = FIntVector4::ZeroValue;
 	EPCGElementDimension ElementDimension = EPCGElementDimension::One;
 
@@ -238,7 +238,7 @@ struct FPCGDataCollectionDesc
 	uint32 ComputeTotalElementCount() const;
 
 	/** Compute total number of processing elements of the given type. */
-	uint32 ComputeTotalElementCount(EPCGDataType InDataType) const;
+	uint32 ComputeTotalElementCount(FPCGDataTypeIdentifier InDataType) const;
 
 	/** Aggregate another data description. */
 	void Combine(const FPCGDataCollectionDesc& Other);

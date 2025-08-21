@@ -148,8 +148,8 @@ FPCGDataTypeBaseId FPCGDataTypeBaseId::MakeFromLegacyType(EPCGDataType DataType)
 		return Construct<FPCGDataTypeInfoProxyForGPU>();
 	case EPCGDataType::Param:
 		return Construct<FPCGDataTypeInfoParam>();
-	//case EPCGDataType::Settings:
-	//	return Construct<FPCGDataTypeInfoSettings>();
+	case EPCGDataType::Settings:
+		return Construct<FPCGDataTypeInfoSettings>();
 	case EPCGDataType::Other:
 		return Construct<FPCGDataTypeInfoOther>();
 	case EPCGDataType::None: // fall-through
@@ -187,7 +187,7 @@ EPCGDataType FPCGDataTypeBaseId::AsLegacyType() const
 	PCG_DATA_TYPE_TEST(FPCGDataTypeInfoSpatial)
 	PCG_DATA_TYPE_TEST(FPCGDataTypeInfoProxyForGPU)
 	PCG_DATA_TYPE_TEST(FPCGDataTypeInfoParam)
-	//PCG_DATA_TYPE_TEST(FPCGDataTypeInfoSettings)
+	PCG_DATA_TYPE_TEST(FPCGDataTypeInfoSettings)
 	PCG_DATA_TYPE_TEST(FPCGDataTypeInfoOther)
 		
 #undef PCG_DATA_TYPE_TEST

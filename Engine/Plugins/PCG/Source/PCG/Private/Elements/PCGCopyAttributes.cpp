@@ -122,17 +122,6 @@ void UPCGCopyAttributesSettings::ApplyDeprecationBeforeUpdatePins(UPCGNode* InOu
 	InOutNode->RenameInputPin(TEXT("Attribute"), PCGCopyPointsConstants::SourcePointsLabel, /*bInBroadcastUpdate=*/false);
 }
 
-EPCGDataType UPCGCopyAttributesSettings::GetCurrentPinTypes(const UPCGPin* InPin) const
-{
-	if (!InPin || !InPin->IsOutputPin())
-	{
-		return Super::GetCurrentPinTypes(InPin);
-	}
-
-	EPCGDataType OutputType = GetTypeUnionOfIncidentEdges(PCGCopyPointsConstants::TargetPointsLabel);
-	return OutputType != EPCGDataType::None ? OutputType : EPCGDataType::Any;
-}
-
 TArray<FText> UPCGCopyAttributesSettings::GetNodeTitleAliases() const
 {
 	return { LOCTEXT("CopyAttributesAliasTransfer", "Transfer Attributes") };

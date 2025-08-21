@@ -218,14 +218,14 @@ namespace PCGTestsCommon
 	{
 		TArray<FPCGDataCollection> Data;
 
-		static const TMap<EPCGDataType, TFunction<UPCGData* (void)>> TypeToDataFn
+		static const TMap<FPCGDataTypeIdentifier, TFunction<UPCGData* (void)>> TypeToDataFn
 		{
-			{ EPCGDataType::Point, []() { return PCGTestsCommon::CreatePointData(); }},
-			{ EPCGDataType::PolyLine, []() { return PCGTestsCommon::CreatePolyLineData(); }},
-			{ EPCGDataType::Surface, []() { return PCGTestsCommon::CreateSurfaceData(); }},
-			{ EPCGDataType::Volume, []() { return PCGTestsCommon::CreateVolumeData(); }},
-			{ EPCGDataType::Primitive, []() { return PCGTestsCommon::CreatePrimitiveData(); }},
-			{ EPCGDataType::Param, []() { return PCGTestsCommon::CreateEmptyParamData();}}
+			{ FPCGDataTypeIdentifier{EPCGDataType::Point}, []() { return PCGTestsCommon::CreatePointData(); }},
+			{ FPCGDataTypeIdentifier{EPCGDataType::PolyLine}, []() { return PCGTestsCommon::CreatePolyLineData(); }},
+			{ FPCGDataTypeIdentifier{EPCGDataType::Surface}, []() { return PCGTestsCommon::CreateSurfaceData(); }},
+			{ FPCGDataTypeIdentifier{EPCGDataType::Volume}, []() { return PCGTestsCommon::CreateVolumeData(); }},
+			{ FPCGDataTypeIdentifier{EPCGDataType::Primitive}, []() { return PCGTestsCommon::CreatePrimitiveData(); }},
+			{ FPCGDataTypeIdentifier{EPCGDataType::Param}, []() { return PCGTestsCommon::CreateEmptyParamData();}}
 		};
 
 		// Create empty data

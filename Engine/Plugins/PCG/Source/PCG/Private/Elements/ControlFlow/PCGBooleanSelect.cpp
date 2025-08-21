@@ -31,16 +31,19 @@ FText UPCGBooleanSelectSettings::GetNodeTooltipText() const
 }
 #endif // WITH_EDITOR
 
-EPCGDataType UPCGBooleanSelectSettings::GetCurrentPinTypes(const UPCGPin* Pin) const
+FPCGDataTypeIdentifier UPCGBooleanSelectSettings::GetCurrentPinTypesID(const UPCGPin* Pin) const
 {
-	// Output pin depends on the union of both input pins 
+	// Output pin depends on the union of all non-advanced input pins. Advanced pins are dynamic user overrides and
+	// should not affect the output pin type.
 	if (Pin->IsOutputPin())
 	{
-		const EPCGDataType InputTypeUnion = GetTypeUnionOfIncidentEdges(PCGBooleanSelectConstants::InputLabelA) | GetTypeUnionOfIncidentEdges(PCGBooleanSelectConstants::InputLabelB);
-		return InputTypeUnion != EPCGDataType::None ? InputTypeUnion : EPCGDataType::Any;
+		const FPCGDataTypeIdentifier InputTypeUnion = GetTypeUnionIDOfAllIncidentEdges({PCGBooleanSelectConstants::InputLabelA, PCGBooleanSelectConstants::InputLabelB});
+		return InputTypeUnion.IsValid() ? InputTypeUnion : FPCGDataTypeIdentifier{EPCGDataType::Any};
 	}
-
-	return Super::GetCurrentPinTypes(Pin);
+	else
+	{
+		return Super::GetCurrentPinTypesID(Pin);
+	}
 }
 
 TArray<FPCGPinProperties> UPCGBooleanSelectSettings::InputPinProperties() const

@@ -40,17 +40,17 @@ FText UPCGProjectionSettings::GetNodeTooltipText() const
 }
 #endif
 
-EPCGDataType UPCGProjectionSettings::GetCurrentPinTypes(const UPCGPin* InPin) const
+FPCGDataTypeIdentifier UPCGProjectionSettings::GetCurrentPinTypesID(const UPCGPin* InPin) const
 {
 	if (InPin->IsOutputPin())
 	{
-		if (bForceCollapseToPoint || GetTypeUnionOfIncidentEdges(PCGPinConstants::DefaultInputLabel) == EPCGDataType::Point)
+		if (bForceCollapseToPoint || GetTypeUnionIDOfIncidentEdges(PCGPinConstants::DefaultInputLabel) == EPCGDataType::Point)
 		{
-			return EPCGDataType::Point;
+			return FPCGDataTypeIdentifier{EPCGDataType::Point};
 		}
 	}
 
-	return Super::GetCurrentPinTypes(InPin);
+	return Super::GetCurrentPinTypesID(InPin);
 }
 
 FPCGElementPtr UPCGProjectionSettings::CreateElement() const

@@ -47,13 +47,13 @@ bool FPCGMakeConcreteElement::ExecuteInternal(FPCGContext* InContext) const
 	{
 		const UPCGSpatialData* InputSpatialData = Cast<UPCGSpatialData>(Input.Data);
 		// Verify data really Spatial and reported typed of data also within Spatial.
-		if (!ensure(InputSpatialData) || !ensure(!(Input.Data->GetDataType() & ~EPCGDataType::Spatial)))
+		if (!ensure(InputSpatialData) || !ensure(Input.Data->GetDataTypeId().IsChildOf<FPCGDataTypeInfoSpatial>()))
 		{
 			continue;
 		}
 		
 		// Determine if we have data that needs to be made concrete.
-		const bool bDataIsConcrete = !(Input.Data->GetDataType() & ~EPCGDataType::Concrete);
+		const bool bDataIsConcrete = Input.Data->GetDataTypeId().IsChildOf<FPCGDataTypeInfoConcrete>();
 
 		// Add output, doing a to-point to make concrete if required.
 		FPCGTaggedData& Output = InContext->OutputData.TaggedData.Emplace_GetRef(Input);

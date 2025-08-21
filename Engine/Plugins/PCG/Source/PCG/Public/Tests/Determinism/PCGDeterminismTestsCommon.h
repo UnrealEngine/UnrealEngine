@@ -53,7 +53,7 @@ struct FDeterminismTestResult
 
 	/** BitFlags for which data types were tested */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Determinism)
-	EPCGDataType DataTypesTested = EPCGDataType::None;
+	FPCGDataTypeIdentifier DataTypesTested = EPCGDataType::None;
 
 	/** A mapping of [test names : test results] */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Determinism)
@@ -134,7 +134,7 @@ namespace PCGDeterminismTests
 		const UPCGNode* PCGNode;
 		const int32 Seed;
 		const bool bMultipleOptionsPerPin;
-		TArray<TArray<EPCGDataType>> BaseOptionsByPin;
+		TArray<TArray<FPCGDataTypeIdentifier>> BaseOptionsByPin;
 	};
 
 	/** Validates if a PCGNode is deterministic */
@@ -166,7 +166,7 @@ namespace PCGDeterminismTests
 		EDeterminismLevel MaxLevel = EDeterminismLevel::OrderIndependent);
 
 	/** Adds input data to test data, based on input pins' allowed types */
-	void AddRandomizedInputData(PCGTestsCommon::FTestData& TestData, EPCGDataType DataType, const FName& PinName = Defaults::TestPinName);
+	void AddRandomizedInputData(PCGTestsCommon::FTestData& TestData, FPCGDataTypeIdentifier DataType, const FName& PinName = Defaults::TestPinName);
 
 	/** Helper for adding PointData with a single Point to an InputData */
 	void AddSinglePointInputData(FPCGDataCollection& InputData, const FVector& Location, const FName& PinName = Defaults::TestPinName);
@@ -248,7 +248,7 @@ namespace PCGDeterminismTests
 	void UpdateTestResultForOverPermutationLimitError(FDeterminismTestResult& OutResult);
 
 	/** Determines if a PCG DataType is a type that should be compared */
-	bool DataTypeIsComparable(EPCGDataType DataType);
+	bool DataTypeIsComparable(FPCGDataTypeIdentifier DataType);
 	/** Validates PCGData and if its DataType is comparable */
 	bool DataIsComparable(const UPCGData* Data);
 	/** Validates that the data contains a shuffle-able array of data */
@@ -264,24 +264,24 @@ namespace PCGDeterminismTests
 	void ShiftInputOrder(PCGTestsCommon::FTestData& TestData, int32 NumShifts = 1);
 
 	/** Gets an array of the union between an InputPin's allowed types and testable types */
-	TArray<EPCGDataType> FilterTestableDataTypes(EPCGDataType AllowedDataTypes, int32 NumMultipleInputs = 1);
+	TArray<FPCGDataTypeIdentifier> FilterTestableDataTypes(FPCGDataTypeIdentifier AllowedDataTypes, int32 NumMultipleInputs = 1);
 	/** Given input pins, updates an array with a permutation base of options */
-	void RetrieveBaseOptionsPerPin(TArray<TArray<EPCGDataType>>& InBaseOptionsArray,
+	void RetrieveBaseOptionsPerPin(TArray<TArray<FPCGDataTypeIdentifier>>& InBaseOptionsArray,
 		const TArray<TObjectPtr<UPCGPin>>& InputPins,
-		EPCGDataType& OutDataTypesTested,
+		FPCGDataTypeIdentifier& OutDataTypesTested,
 		int32 NumMultipleInputs = 1);
 	/** Gets the number of permutations from a base set of options */
-	int32 GetNumPermutations(const TArray<TArray<EPCGDataType>>& BaseOptionsArray);
+	int32 GetNumPermutations(const TArray<TArray<FPCGDataTypeIdentifier>>& BaseOptionsArray);
 	/** Gets the index of a pin's permutation based on the permutation iteration */
-	EPCGDataType GetPermutation(int32 PermutationIteration, int32 PinIndex, const TArray<TArray<EPCGDataType>>& BaseOptionsPerPin);
+	FPCGDataTypeIdentifier GetPermutation(int32 PermutationIteration, int32 PinIndex, const TArray<TArray<FPCGDataTypeIdentifier>>& BaseOptionsPerPin);
 
 	/** Helper to update a tests' outgoing results */
 	void UpdateTestResults(FName TestName, FDeterminismTestResult& OutResult, EDeterminismLevel DeterminismLevel);
 
 	/** Gets a comparison function to compare two data objects */
-	TFunction<bool(const UPCGData*, const UPCGData*)> GetDataCompareFunction(EPCGDataType DataType, EDeterminismLevel DeterminismLevel);
+	TFunction<bool(const UPCGData*, const UPCGData*)> GetDataCompareFunction(FPCGDataTypeIdentifier DataType, EDeterminismLevel DeterminismLevel);
 	/** Gets a comparison function to compare two data collection entry basics */
-	TFunction<bool(const UPCGData*, const UPCGData*)> GetDataCollectionCompareFunction(EPCGDataType DataType);
+	TFunction<bool(const UPCGData*, const UPCGData*)> GetDataCollectionCompareFunction(FPCGDataTypeIdentifier DataType);
 
 	/** Executes the element with given test data */
 	void ExecuteWithTestData(PCGTestsCommon::FTestData& TestData, const UPCGNode* PCGNode);

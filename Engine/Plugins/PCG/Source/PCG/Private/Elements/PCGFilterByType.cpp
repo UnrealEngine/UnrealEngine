@@ -17,8 +17,7 @@ FText UPCGFilterByTypeSettings::GetDefaultNodeTitle() const
 		return LOCTEXT("DefaultNodeTitle", "Filter Data By Type");
 	}
 
-	const FText TypeText = FText::FromString(StaticEnum<EPCGDataType>()->GetDisplayNameTextByValue(static_cast<int64>(TargetType)).ToString());
-	return FText::Format(LOCTEXT("NodeTitleFormat", "Filter Data - {0}"), TypeText);
+	return FText::Format(LOCTEXT("NodeTitleFormat", "Filter Data - {0}"), TargetType.ToDisplayText());
 }
 
 FText UPCGFilterByTypeSettings::GetNodeTooltipText() const
@@ -33,7 +32,7 @@ bool UPCGFilterByTypeSettings::GetCompactNodeIcon(FName& OutCompactNodeIcon) con
 }
 #endif // WITH_EDITOR
 
-EPCGDataType UPCGFilterByTypeSettings::GetCurrentPinTypes(const UPCGPin* InPin) const
+FPCGDataTypeIdentifier UPCGFilterByTypeSettings::GetCurrentPinTypesID(const UPCGPin* InPin) const
 {
 	check(InPin);
 	if (InPin->Properties.Label == PCGPinConstants::DefaultInFilterLabel)
@@ -42,7 +41,7 @@ EPCGDataType UPCGFilterByTypeSettings::GetCurrentPinTypes(const UPCGPin* InPin) 
 	}
 	else
 	{
-		return Super::GetCurrentPinTypes(InPin);
+		return Super::GetCurrentPinTypesID(InPin);
 	}
 }
 
@@ -81,8 +80,9 @@ bool FPCGFilterByTypeElement::ExecuteInternal(FPCGContext* InContext) const
 		if (Input.Data)
 		{
 			// No match if data does not overlap in type with the target, or if data is broader than the target
-			const bool bDataTypeOverlapsWithTarget = !!(Input.Data->GetDataType() & Settings->TargetType);
-			const bool bDataTypeBroaderThanTarget = !!(Input.Data->GetDataType() & ~Settings->TargetType);
+			const FPCGDataTypeIdentifier InType{Input.Data->GetDataTypeId()};
+			const bool bDataTypeOverlapsWithTarget = InType.Intersects(Settings->TargetType);
+			const bool bDataTypeBroaderThanTarget = InType.IsWider(Settings->TargetType);
 
 			if (bDataTypeOverlapsWithTarget && !bDataTypeBroaderThanTarget)
 			{

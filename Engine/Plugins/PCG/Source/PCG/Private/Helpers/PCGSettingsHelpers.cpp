@@ -515,7 +515,7 @@ namespace PCGSettingsHelpers
 
 	// Thread-local variables used for the FPinTypeScopeHelper implementation
 	static thread_local bool bVisitedPinsMapExists = false;
-	static thread_local TMap<const UPCGPin*, EPCGDataType, TInlineSetAllocator<32>> VisitedPinsMap;
+	static thread_local TMap<const UPCGPin*, FPCGDataTypeIdentifier, TInlineSetAllocator<32>> VisitedPinsMap;
 
 	FPinTypeScopeHelper::FPinTypeScopeHelper()
 	{
@@ -535,17 +535,24 @@ namespace PCGSettingsHelpers
 		}
 	}
 
-	EPCGDataType FPinTypeScopeHelper::GetCurrentPinType(const UPCGPin* InPin)
+	EPCGDataType FPinTypeScopeHelper::GetCurrentPinType(const UPCGPin* InPin) const
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return GetCurrentPinTypeID(InPin);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	FPCGDataTypeIdentifier FPinTypeScopeHelper::GetCurrentPinTypeID(const UPCGPin* InPin) const
 	{
 		// Hitting this ensure means break of contract (scope broken), this helper should never be dynamically allocated.
 		ensure(bVisitedPinsMapExists);
-		if (EPCGDataType* ExistingResult = bVisitedPinsMapExists ? VisitedPinsMap.Find(InPin) : nullptr)
+		if (FPCGDataTypeIdentifier* ExistingResult = bVisitedPinsMapExists ? VisitedPinsMap.Find(InPin) : nullptr)
 		{
 			return *ExistingResult;
 		}
 		else if(InPin)
 		{
-			EPCGDataType PinResult = InPin->GetCurrentTypes();
+			FPCGDataTypeIdentifier PinResult = InPin->GetCurrentTypesID();
 
 			if (bVisitedPinsMapExists)
 			{
@@ -556,7 +563,7 @@ namespace PCGSettingsHelpers
 		}
 		else
 		{
-			return EPCGDataType::None;
+			return {};
 		}
 	}
 }

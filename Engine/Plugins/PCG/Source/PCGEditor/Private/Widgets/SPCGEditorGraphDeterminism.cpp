@@ -73,9 +73,7 @@ TSharedRef<SWidget> SPCGEditorGraphDeterminismRow::GenerateWidgetForColumn(const
 	}
 	else if (ColumnId == NAME_DataTypesTested)
 	{
-		FString DataTypesTestedString = *UEnum::GetValueAsString(CurrentItem->DataTypesTested);
-		DataTypesTestedString.RemoveFromStart("EPCGDataType::");
-		CellText = FText::FromString(DataTypesTestedString);
+		CellText = FText::FromString(CurrentItem->DataTypesTested.ToString());
 	}
 	else if (ColumnId == NAME_AdditionalDetails)
 	{
@@ -240,7 +238,7 @@ void SPCGEditorGraphDeterminismListView::OnSortColumnHeader(const EColumnSortPri
 			}
 			else if (SortingColumn == NAME_DataTypesTested)
 			{
-				bIsLess = A->DataTypesTested < B->DataTypesTested;
+				bIsLess = A->DataTypesTested.ToString() < B->DataTypesTested.ToString();
 			}
 			else if (SortingColumn == NAME_AdditionalDetails)
 			{

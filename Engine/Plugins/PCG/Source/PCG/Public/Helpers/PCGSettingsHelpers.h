@@ -152,7 +152,10 @@ namespace PCGSettingsHelpers
 		FPinTypeScopeHelper& operator=(const FPinTypeScopeHelper&) = delete;
 		FPinTypeScopeHelper& operator=(FPinTypeScopeHelper&&) = delete;
 
-		UE_API EPCGDataType GetCurrentPinType(const UPCGPin* InPin);
+		UE_DEPRECATED(5.7, "Use GetCurrentPinTypeID version")
+		UE_API EPCGDataType GetCurrentPinType(const UPCGPin* InPin) const;
+
+		UE_API FPCGDataTypeIdentifier GetCurrentPinTypeID(const UPCGPin* InPin) const;
 	private:
 		bool bClearMapOnDestruction = false;
 	};

@@ -745,22 +745,22 @@ bool FPCGKernelAttributeDesc::operator==(const FPCGKernelAttributeDesc& Other) c
 	return AttributeId == Other.AttributeId && AttributeKey == Other.AttributeKey;
 }
 
-FPCGDataDesc::FPCGDataDesc(EPCGDataType InType, int32 InElementCount)
+FPCGDataDesc::FPCGDataDesc(FPCGDataTypeIdentifier InType, int32 InElementCount)
 	: FPCGDataDesc(InType, FIntVector4(InElementCount, 0, 0, 0))
 {
 }
 
-FPCGDataDesc::FPCGDataDesc(EPCGDataType InType, FIntPoint InElementCount)
+FPCGDataDesc::FPCGDataDesc(FPCGDataTypeIdentifier InType, FIntPoint InElementCount)
 	: FPCGDataDesc(InType, FIntVector4(InElementCount.X, InElementCount.Y, 0, 0))
 {
 }
 
-FPCGDataDesc::FPCGDataDesc(EPCGDataType InType, FIntVector3 InElementCount)
+FPCGDataDesc::FPCGDataDesc(FPCGDataTypeIdentifier InType, FIntVector3 InElementCount)
 	: FPCGDataDesc(InType, FIntVector4(InElementCount.X, InElementCount.Y, InElementCount.Z, 0))
 {
 }
 
-FPCGDataDesc::FPCGDataDesc(EPCGDataType InType, FIntVector4 InElementCount)
+FPCGDataDesc::FPCGDataDesc(FPCGDataTypeIdentifier InType, FIntVector4 InElementCount)
 	: Type(InType)
 	, ElementCount(InElementCount)
 {
@@ -773,7 +773,7 @@ FPCGDataDesc::FPCGDataDesc(const FPCGTaggedData& InTaggedData, const UPCGDataBin
 {
 	check(InTaggedData.Data);
 
-	Type = InTaggedData.Data->GetDataType();
+	Type = InTaggedData.Data->GetDataTypeId();
 	ElementCount = PCGComputeHelpers::GetElementCount(InTaggedData.Data);
 	ElementDimension = PCGComputeHelpers::GetElementDimension(InTaggedData.Data);
 
@@ -1168,7 +1168,7 @@ FPCGDataCollectionDesc FPCGDataCollectionDesc::BuildFromDataCollection(
 
 	for (const FPCGTaggedData& Data : InDataCollection.TaggedData)
 	{
-		if (!Data.Data || !PCGComputeHelpers::IsTypeAllowedAsOutput(Data.Data->GetDataType()))
+		if (!Data.Data || !PCGComputeHelpers::IsTypeAllowedAsOutput(Data.Data->GetDataTypeId()))
 		{
 			continue;
 		}
@@ -1990,22 +1990,21 @@ EPCGUnpackDataCollectionResult FPCGDataCollectionDesc::UnpackDataCollection(FPCG
 
 uint32 FPCGDataCollectionDesc::ComputeTotalElementCount() const
 {
-	return ComputeTotalElementCount(EPCGDataType::Any);
-}
-
-uint32 FPCGDataCollectionDesc::ComputeTotalElementCount(EPCGDataType InDataType) const
-{
 	uint32 ProcessingElementCount = 0;
 
 	for (const FPCGDataDesc& DataDesc : DataDescs)
 	{
-		if (!!(DataDesc.GetType() & InDataType))
-		{
-			ProcessingElementCount += DataDesc.ComputeTotalElementCount();
-		}
+		ProcessingElementCount += DataDesc.ComputeTotalElementCount();
 	}
 
 	return ProcessingElementCount;
+}
+
+uint32 FPCGDataCollectionDesc::ComputeTotalElementCount(FPCGDataTypeIdentifier InDataType) const
+{
+	// InDataType not used anymore
+	// @todo_pcg Remove in future pass.
+	return ComputeTotalElementCount();
 }
 
 void FPCGDataCollectionDesc::Combine(const FPCGDataCollectionDesc& Other)

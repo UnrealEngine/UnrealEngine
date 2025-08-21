@@ -92,7 +92,7 @@ namespace PCGDeterminismTests
 		// Update the data types tested
 		const UPCGData* InputPCGData = InPCGComponent->GetInputPCGData();
 		check(InputPCGData);
-		OutResult.DataTypesTested |= InputPCGData->GetDataType();
+		OutResult.DataTypesTested |= InputPCGData->GetDataTypeId();
 
 		// Clone the actor and component
 		AActor* PCGActor = InPCGComponent->GetOwner();
@@ -350,7 +350,7 @@ namespace PCGDeterminismTests
 	bool RunBasicSelfTest(const FNodeAndOptions& NodeAndOptions)
 	{
 		const UPCGNode* PCGNode = NodeAndOptions.PCGNode;
-		const TArray<TArray<EPCGDataType>>& BaseOptionsByPin = NodeAndOptions.BaseOptionsByPin;
+		const TArray<TArray<FPCGDataTypeIdentifier>>& BaseOptionsByPin = NodeAndOptions.BaseOptionsByPin;
 
 		PCGTestsCommon::FTestData TestData(NodeAndOptions.Seed, PCGNode->GetSettings());
 
@@ -364,7 +364,7 @@ namespace PCGDeterminismTests
 			// Add an input for each pin
 			for (int32 PinIndex = 0; PinIndex < BaseOptionsByPin.Num(); ++PinIndex)
 			{
-				EPCGDataType DataType = GetPermutation(PermutationIndex, PinIndex, BaseOptionsByPin);
+				FPCGDataTypeIdentifier DataType = GetPermutation(PermutationIndex, PinIndex, BaseOptionsByPin);
 				AddRandomizedInputData(TestData, DataType);
 			}
 
@@ -380,7 +380,7 @@ namespace PCGDeterminismTests
 	bool RunBasicCopiedSelfTest(const FNodeAndOptions& NodeAndOptions)
 	{
 		const UPCGNode* PCGNode = NodeAndOptions.PCGNode;
-		const TArray<TArray<EPCGDataType>>& BaseOptionsByPin = NodeAndOptions.BaseOptionsByPin;
+		const TArray<TArray<FPCGDataTypeIdentifier>>& BaseOptionsByPin = NodeAndOptions.BaseOptionsByPin;
 
 		PCGTestsCommon::FTestData FirstTestData(NodeAndOptions.Seed, PCGNode->GetSettings());
 		PCGTestsCommon::FTestData SecondTestData(NodeAndOptions.Seed, PCGNode->GetSettings());
@@ -396,7 +396,7 @@ namespace PCGDeterminismTests
 			// Add an input for each pin
 			for (int32 PinIndex = 0; PinIndex < BaseOptionsByPin.Num(); ++PinIndex)
 			{
-				EPCGDataType DataType = GetPermutation(PermutationIndex, PinIndex, BaseOptionsByPin);
+				FPCGDataTypeIdentifier DataType = GetPermutation(PermutationIndex, PinIndex, BaseOptionsByPin);
 				AddRandomizedInputData(FirstTestData, DataType);
 				AddRandomizedInputData(SecondTestData, DataType);
 			}
@@ -417,7 +417,7 @@ namespace PCGDeterminismTests
 		TRACE_CPUPROFILER_EVENT_SCOPE(PCGDeterminismTests::GetHighestDeterminismLevel);
 
 		const UPCGNode* PCGNode = NodeAndOptions.PCGNode;
-		const TArray<TArray<EPCGDataType>>& BaseOptionsByPin = NodeAndOptions.BaseOptionsByPin;
+		const TArray<TArray<FPCGDataTypeIdentifier>>& BaseOptionsByPin = NodeAndOptions.BaseOptionsByPin;
 
 		PCGTestsCommon::FTestData FirstTestData(NodeAndOptions.Seed, PCGNode->GetSettings());
 		PCGTestsCommon::FTestData SecondTestData(NodeAndOptions.Seed, PCGNode->GetSettings());
@@ -439,7 +439,7 @@ namespace PCGDeterminismTests
 				{
 					for (int32 I = 0; I < NumInputs; ++I)
 					{
-						EPCGDataType DataType = GetPermutation(PermutationIndex++, PinIndex, BaseOptionsByPin);
+						FPCGDataTypeIdentifier DataType = GetPermutation(PermutationIndex++, PinIndex, BaseOptionsByPin);
 						AddRandomizedInputData(FirstTestData, DataType);
 						AddRandomizedInputData(SecondTestData, DataType);
 					}
@@ -495,7 +495,7 @@ namespace PCGDeterminismTests
 	EDeterminismLevel GetHighestDeterminismLevelSimpleShuffleInput(const FNodeAndOptions& NodeAndOptions, int32 NumInputsPerPin, EDeterminismLevel MaxLevel)
 	{
 		const UPCGNode* PCGNode = NodeAndOptions.PCGNode;
-		const TArray<TArray<EPCGDataType>>& BaseOptionsByPin = NodeAndOptions.BaseOptionsByPin;
+		const TArray<TArray<FPCGDataTypeIdentifier>>& BaseOptionsByPin = NodeAndOptions.BaseOptionsByPin;
 
 		PCGTestsCommon::FTestData FirstTestData(NodeAndOptions.Seed, PCGNode->GetSettings());
 		PCGTestsCommon::FTestData SecondTestData(NodeAndOptions.Seed, PCGNode->GetSettings());
@@ -507,7 +507,7 @@ namespace PCGDeterminismTests
 		{
 			for (int32 I = 0; I < NumInputs; ++I)
 			{
-				EPCGDataType DataType = BaseOptionsByPin[PinIndex][I];
+				FPCGDataTypeIdentifier DataType = BaseOptionsByPin[PinIndex][I];
 				AddRandomizedInputData(FirstTestData, DataType);
 				AddRandomizedInputData(SecondTestData, DataType);
 			}
@@ -556,38 +556,46 @@ namespace PCGDeterminismTests
 		return MaxLevel;
 	}
 
-	void AddRandomizedInputData(PCGTestsCommon::FTestData& TestData, EPCGDataType DataType, const FName& PinName)
+	void AddRandomizedInputData(PCGTestsCommon::FTestData& TestData, FPCGDataTypeIdentifier DataType, const FName& PinName)
 	{
-		switch (DataType)
+		if (DataType == EPCGDataType::Point)
 		{
-		case EPCGDataType::Point:
 			AddRandomizedMultiplePointInputData(TestData, Defaults::NumTestPointsToGenerate, PinName);
 			return;
-		case EPCGDataType::Volume:
+		}
+		else if (DataType == EPCGDataType::Volume)
+		{
 			AddRandomizedVolumeInputData(TestData, PinName);
 			return;
-		case EPCGDataType::PolyLine:
+		}
+		else if (DataType == EPCGDataType::PolyLine)
+		{
 			AddRandomizedPolyLineInputData(TestData, Defaults::NumTestPolyLinePointsToGenerate, PinName);
 			return;
-		case EPCGDataType::Primitive:
+		}
+		else if (DataType == EPCGDataType::Primitive)
+		{
 			AddRandomizedPrimitiveInputData(TestData, PinName);
 			return;
-		case EPCGDataType::Surface:
+		}
+		else if (DataType == EPCGDataType::Surface)
+		{
 			AddRandomizedSurfaceInputData(TestData, PinName);
 			return;
-		case EPCGDataType::Landscape:
+		}
+		else if (DataType == EPCGDataType::Landscape)
+		{
 			AddRandomizedLandscapeInputData(TestData, PinName);
 			return;
+		}
 		// Just return to represent "empty" data
-		case EPCGDataType::None:
+		else if (!DataType.IsValid())
+		{
 			return;
-		case EPCGDataType::Any:
-		case EPCGDataType::Spatial:
-			UE_LOG(LogPCG, Error, TEXT("Specific EPCGDataType required to add to test data"));
-			break;
-		default:
-			UE_LOG(LogPCG, Error, TEXT("Unknown PCGDataType to add to test data: %s"), *UEnum::GetValueAsString(DataType));
-			break;
+		}
+		else
+		{
+			UE_LOG(LogPCG, Error, TEXT("Specific type required to add to test data"));
 		}
 	}
 
@@ -754,8 +762,8 @@ namespace PCGDeterminismTests
 		// Find comparable data from first collection
 		for (int32 I = 0; I < FirstCollection.TaggedData.Num(); ++I)
 		{
-			EPCGDataType FirstDataType = FirstCollection.TaggedData[I].Data->GetDataType();
-			EPCGDataType SecondDataType = SecondCollection.TaggedData[I].Data->GetDataType();
+			FPCGDataTypeIdentifier FirstDataType = FirstCollection.TaggedData[I].Data->GetDataTypeId();
+			FPCGDataTypeIdentifier SecondDataType = SecondCollection.TaggedData[I].Data->GetDataTypeId();
 
 			if (!DataTypeIsComparable(FirstDataType))
 			{
@@ -896,11 +904,11 @@ namespace PCGDeterminismTests
 					continue;
 				}
 
-				EPCGDataType FirstDataType = FirstCollection.TaggedData[I].Data->GetDataType();
-				EPCGDataType SecondDataType = SecondCollection.TaggedData[I].Data->GetDataType();
+				FPCGDataTypeIdentifier FirstDataType = FirstCollection.TaggedData[I].Data->GetDataTypeId();
+				FPCGDataTypeIdentifier SecondDataType = SecondCollection.TaggedData[J].Data->GetDataTypeId();
 
 				// Only compare if they are the same type and same pin label
-				if (FirstDataType == SecondDataType && FirstCollection.TaggedData[I].Pin == SecondCollection.TaggedData[I].Pin)
+				if (FirstDataType == SecondDataType && FirstCollection.TaggedData[I].Pin == SecondCollection.TaggedData[J].Pin)
 				{
 					auto CompareFunction = GetDataCollectionCompareFunction(FirstDataType);
 					if (CompareFunction(FirstCollection.TaggedData[I].Data, SecondCollection.TaggedData[J].Data))
@@ -927,10 +935,10 @@ namespace PCGDeterminismTests
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PCGDeterminismTests::InternalDataMatches);
 
-		check(FirstData->GetDataType() == SecondData->GetDataType());
+		check(FirstData->GetDataTypeId() == SecondData->GetDataTypeId());
 
 		// Filter output differences
-		auto CompareFunction = GetDataCompareFunction(FirstData->GetDataType(), EDeterminismLevel::OrderConsistent);
+		auto CompareFunction = GetDataCompareFunction(FirstData->GetDataTypeId(), EDeterminismLevel::OrderConsistent);
 		return CompareFunction(FirstData, SecondData);
 	}
 
@@ -1423,7 +1431,7 @@ namespace PCGDeterminismTests
 		return ComparisonIsUnimplemented(FirstData, SecondData);
 	}
 
-	bool DataTypeIsComparable(EPCGDataType DataType)
+	bool DataTypeIsComparable(FPCGDataTypeIdentifier DataType)
 	{
 		// Data types that don't need to be compared
 		if (DataType == EPCGDataType::None || DataType == EPCGDataType::Other || DataType == EPCGDataType::Settings)
@@ -1437,13 +1445,13 @@ namespace PCGDeterminismTests
 			return true;
 		}
 
-		UE_LOG(LogPCG, Warning, TEXT("Unknown data comparison type: %s"), *UEnum::GetValueAsString(DataType));
+		UE_LOG(LogPCG, Warning, TEXT("Unknown data comparison type: %s"), *DataType.ToString());
 		return false;
 	}
 
 	bool DataIsComparable(const UPCGData* Data)
 	{
-		return Data && DataTypeIsComparable(Data->GetDataType());
+		return Data && DataTypeIsComparable(Data->GetDataTypeId());
 	}
 
 	bool DataCanBeShuffled(const UPCGData* Data)
@@ -1479,10 +1487,10 @@ namespace PCGDeterminismTests
 		PCGHelpers::ShiftArrayElements<FPCGTaggedData>(TestData.InputData.TaggedData, NumShifts);
 	}
 
-	TArray<EPCGDataType> FilterTestableDataTypes(EPCGDataType AllowedTypes, int32 NumMultipleInputs)
+	TArray<FPCGDataTypeIdentifier> FilterTestableDataTypes(FPCGDataTypeIdentifier AllowedTypes, int32 NumMultipleInputs)
 	{
-		TArray<EPCGDataType> RemainingDataTypes;
-		if (!(EPCGDataType::Spatial & AllowedTypes))
+		TArray<FPCGDataTypeIdentifier> RemainingDataTypes;
+		if (!(AllowedTypes & EPCGDataType::Spatial))
 		{
 			// TODO: Expand this to other data types
 			UE_LOG(LogPCG, Error, TEXT("Only spatial data types are currently supported"));
@@ -1490,9 +1498,9 @@ namespace PCGDeterminismTests
 		}
 
 		// Add every possible combination of testable data types
-		for (EPCGDataType DataType : TestableDataTypes)
+		for (const FPCGDataTypeIdentifier& DataType : TestableDataTypes)
 		{
-			if (DataType == EPCGDataType::None || !!(AllowedTypes & DataType))
+			if (!DataType.IsValid() || !!(AllowedTypes & DataType))
 			{
 				for (int32 I = 0; I < NumMultipleInputs; ++I)
 				{
@@ -1504,22 +1512,22 @@ namespace PCGDeterminismTests
 		return RemainingDataTypes;
 	}
 
-	void RetrieveBaseOptionsPerPin(TArray<TArray<EPCGDataType>>& BaseOptionsArray,
+	void RetrieveBaseOptionsPerPin(TArray<TArray<FPCGDataTypeIdentifier>>& BaseOptionsArray,
 		const TArray<TObjectPtr<UPCGPin>>& InputPins,
-		EPCGDataType& OutDataTypesTested,
+		FPCGDataTypeIdentifier& OutDataTypesTested,
 		int32 NumMultipleInputs)
 	{
 		BaseOptionsArray.Empty();
 
 		for (int32 I = 0; I < InputPins.Num(); ++I)
 		{
-			EPCGDataType AllowedDataTypes = InputPins[I]->Properties.AllowedTypes;
+			FPCGDataTypeIdentifier AllowedDataTypes = InputPins[I]->Properties.AllowedTypes;
 			if (!DataTypeIsComparable(AllowedDataTypes))
 			{
 				continue;
 			}
 
-			TArray<EPCGDataType> TestableDataTypesForPin = FilterTestableDataTypes(AllowedDataTypes, NumMultipleInputs);
+			TArray<FPCGDataTypeIdentifier> TestableDataTypesForPin = FilterTestableDataTypes(AllowedDataTypes, NumMultipleInputs);
 			if (!TestableDataTypesForPin.IsEmpty())
 			{
 				BaseOptionsArray.Emplace(TestableDataTypesForPin);
@@ -1528,7 +1536,7 @@ namespace PCGDeterminismTests
 		}
 	}
 
-	int32 GetNumPermutations(const TArray<TArray<EPCGDataType>>& BaseOptionsArray)
+	int32 GetNumPermutations(const TArray<TArray<FPCGDataTypeIdentifier>>& BaseOptionsArray)
 	{
 		int32 NumPermutations = 1;
 
@@ -1540,7 +1548,7 @@ namespace PCGDeterminismTests
 		return NumPermutations;
 	}
 
-	EPCGDataType GetPermutation(int32 PermutationIteration, int32 PinIndex, const TArray<TArray<EPCGDataType>>& BaseOptionsPerPin)
+	FPCGDataTypeIdentifier GetPermutation(int32 PermutationIteration, int32 PinIndex, const TArray<TArray<FPCGDataTypeIdentifier>>& BaseOptionsPerPin)
 	{
 		check(PermutationIteration >= 0);
 		check(PinIndex >= 0);
@@ -1563,7 +1571,7 @@ namespace PCGDeterminismTests
 		Result = DeterminismLevel;
 	}
 
-	TFunction<bool(const UPCGData*, const UPCGData*)> GetDataCompareFunction(EPCGDataType DataType, EDeterminismLevel DeterminismLevel)
+	TFunction<bool(const UPCGData*, const UPCGData*)> GetDataCompareFunction(FPCGDataTypeIdentifier DataType, EDeterminismLevel DeterminismLevel)
 	{
 		if (!DataTypeIsComparable(DataType))
 		{
@@ -1591,7 +1599,7 @@ namespace PCGDeterminismTests
 		}
 	}
 
-	TFunction<bool(const UPCGData*, const UPCGData*)> GetDataCollectionCompareFunction(EPCGDataType DataType)
+	TFunction<bool(const UPCGData*, const UPCGData*)> GetDataCollectionCompareFunction(FPCGDataTypeIdentifier DataType)
 	{
 		// TODO: Currently only spatial data is comparable. Other types to be added.
 		if (!DataTypeIsComparable(DataType) || !(DataType & EPCGDataType::Spatial))

@@ -126,10 +126,7 @@ struct FPCGDataTypeIdentifier
 	/** To support previously saved types, that used EPCGDataType, we need to define this function to de-serialize the new class using the old. And add a trait (see below). */
 	PCG_API bool SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 
-	friend uint32 GetTypeHash(const FPCGDataTypeIdentifier& Id)
-	{
-		return HashCombine(GetTypeHash(Id.Ids), Id.CustomSubtype);
-	}
+	PCG_API friend uint32 GetTypeHash(const FPCGDataTypeIdentifier& Id);
 
 	PCG_API FString ToString() const;
 	PCG_API FText ToDisplayText() const;

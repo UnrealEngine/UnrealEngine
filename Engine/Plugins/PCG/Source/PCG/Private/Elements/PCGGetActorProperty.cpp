@@ -150,7 +150,7 @@ TArray<FPCGPinProperties> UPCGGetActorPropertySettings::OutputPinProperties() co
 	return PinProperties;
 }
 
-EPCGDataType UPCGGetActorPropertySettings::GetCurrentPinTypes(const UPCGPin* InPin) const
+FPCGDataTypeIdentifier UPCGGetActorPropertySettings::GetCurrentPinTypesID(const UPCGPin* InPin) const
 {
 	check(InPin);
 	// Implementation note: since we can have an input pin in some instances, we can't rely on the

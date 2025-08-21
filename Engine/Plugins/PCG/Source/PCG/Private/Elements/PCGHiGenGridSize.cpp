@@ -75,7 +75,7 @@ TArray<FPCGPreConfiguredSettingsInfo> UPCGHiGenGridSizeSettings::GetPreconfigure
 }
 #endif
 
-EPCGDataType UPCGHiGenGridSizeSettings::GetCurrentPinTypes(const UPCGPin* InPin) const
+FPCGDataTypeIdentifier UPCGHiGenGridSizeSettings::GetCurrentPinTypesID(const UPCGPin* InPin) const
 {
 	check(InPin);
 	// Non-dynamically-typed pins
@@ -83,10 +83,10 @@ EPCGDataType UPCGHiGenGridSizeSettings::GetCurrentPinTypes(const UPCGPin* InPin)
 	{
 		return InPin->Properties.AllowedTypes;
 	}
-
-	// Output pin narrows to union of inputs on first pin
-	const EPCGDataType InputTypeUnion = GetTypeUnionOfIncidentEdges(PCGPinConstants::DefaultInputLabel);
-	return InputTypeUnion != EPCGDataType::None ? InputTypeUnion : EPCGDataType::Any;
+	else
+	{
+		return Super::GetCurrentPinTypesID(InPin);
+	}
 }
 
 TArray<FPCGPinProperties> UPCGHiGenGridSizeSettings::InputPinProperties() const

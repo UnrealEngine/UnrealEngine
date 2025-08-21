@@ -6,6 +6,7 @@
 #include "PCGDebug.h"
 #include "PCGElement.h"
 #include "PCGPin.h"
+#include "Data/Registry/PCGDataType.h"
 #include "Elements/PCGActorSelector.h"
 #include "Utils/PCGPreconfiguration.h"
 #include "Tests/Determinism/PCGDeterminismSettings.h"
@@ -140,12 +141,28 @@ struct FPCGSettingsOverridableParam
 #endif // WITH_EDITOR
 };
 
+USTRUCT()
+struct FPCGDataTypeInfoSettings : public FPCGDataTypeInfo
+{
+	GENERATED_BODY()
+
+	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::Settings);
+
+#if WITH_EDITOR
+	virtual bool Hidden() const override { return true; }
+#endif // WITH_EDITOR
+};
+
 UCLASS(MinimalAPI, Abstract)
 class UPCGSettingsInterface : public UPCGData
 {
 	GENERATED_BODY()
 
 public:
+	// ~Begin UPCGData interface
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoSettings)
+	// ~End UPCGData interface
+	
 	virtual UPCGSettings* GetSettings() PURE_VIRTUAL(UPCGSettingsInterface::GetSettings, return nullptr;);
 	virtual const UPCGSettings* GetSettings() const PURE_VIRTUAL(UPCGSettingsInterface::GetSettings, return nullptr;);
 
@@ -200,7 +217,6 @@ class UPCGSettings : public UPCGSettingsInterface
 
 public:
 	// ~Begin UPCGData interface
-	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Settings; }
 	UE_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	// ~End UPCGData interface
 
@@ -237,8 +253,15 @@ public:
 	/** Whether this node can deactivate its output pins during execution, which can dynamically cull downstream nodes. */
 	virtual bool OutputPinsCanBeDeactivated() const { return false; }
 
-	/** Bitwise union of the allowed types of each incident edge on pin. Returns None if no common bits, or no edges. */
+	UE_DEPRECATED(5.7, "Use GetTypeUnionIDOfIncidentEdges version")
 	UE_API EPCGDataType GetTypeUnionOfIncidentEdges(const FName& PinLabel) const;
+
+	/** Bitwise union of the allowed types of each incident edge on pin. Returns None if no common bits, or no edges. */
+	UFUNCTION(BlueprintCallable, Category="Settings|DynamicPins")
+	UE_API FPCGDataTypeIdentifier GetTypeUnionIDOfIncidentEdges(const FName& PinLabel) const;
+
+	/** Bitwise union of the allowed types of each incident edge on pin. Returns None if no common bits, or no edges. */
+	UE_API FPCGDataTypeIdentifier GetTypeUnionIDOfAllIncidentEdges(TConstArrayView<FName> PinLabels) const;
 
 	// Internal functions, should not be used by any user.
 	// Return a different subset for input/output pin properties, in case of a default object.
@@ -367,10 +390,13 @@ public:
 	/** By default, the first non-Advanced pin that supports pass-through will be selected. */
 	UE_API virtual bool DoesPinSupportPassThrough(UPCGPin* InPin) const;
 
+	UE_DEPRECATED(5.7, "Use GetCurrentPinTypesID version")
+	UE_API virtual EPCGDataType GetCurrentPinTypes(const UPCGPin* InPin) const;
+	
 	/** Returns the current pin types, which can either be the static types from the pin properties, or a dynamic type based on connected edges.
 	* By default we set output pin types to the union of the default input pin incident edge types, if it is dynamic and the default input exists.
 	*/
-	UE_API virtual EPCGDataType GetCurrentPinTypes(const UPCGPin* InPin) const;
+	UE_API virtual FPCGDataTypeIdentifier GetCurrentPinTypesID(const UPCGPin* InPin) const;
 
 	/** Convert this owning node into the corresponding target. Returns true upon success. */
 	virtual bool ConvertNode(const FPCGPreconfiguredInfo& ConversionInfo) { return false; }
@@ -415,8 +441,14 @@ public:
 protected:
 	// BP version since EPCGDataType is uint32 and BP only supports uint8 enums.
 	/** Bitwise union of the allowed types of each incident edge on pin. Returns None type if no common bits, or no edges. Use the BP function helpers to extract the types from the result. */
+	UE_DEPRECATED(5.7, "Use GetTypeUnionIDOfIncidentEdges")
 	UFUNCTION(BlueprintCallable, Category = "Settings|DynamicPins", DisplayName = "Get Type Union Of Incident Edges")
-	int32 BP_GetTypeUnionOfIncidentEdges(const FName& PinLabel) const { return static_cast<int32>(GetTypeUnionOfIncidentEdges(PinLabel)); }
+	int32 BP_GetTypeUnionOfIncidentEdges(const FName& PinLabel) const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return static_cast<int32>(GetTypeUnionOfIncidentEdges(PinLabel));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	virtual FPCGElementPtr CreateElement() const PURE_VIRTUAL(UPCGSettings::CreateElement, return nullptr;);
 

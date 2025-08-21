@@ -24,7 +24,7 @@ public:
 #endif
 	virtual bool HasExecutionDependencyPin() const override { return false; }
 	
-	virtual EPCGDataType GetCurrentPinTypes(const UPCGPin* InPin) const override;
+	virtual FPCGDataTypeIdentifier GetCurrentPinTypesID(const UPCGPin* InPin) const override;
 
 protected:
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
@@ -33,7 +33,7 @@ protected:
 
 public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
-	EPCGDataType TargetType = EPCGDataType::Any;
+	FPCGDataTypeIdentifier TargetType = EPCGDataType::Any;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	bool bShowOutsideFilter = false;

@@ -132,7 +132,7 @@ public:
 #endif
 	virtual bool HasFlippedTitleLines() const override { return true; }
 	virtual bool HasDynamicPins() const override { return true; }
-	UE_API virtual EPCGDataType GetCurrentPinTypes(const UPCGPin* InPin) const override;
+	UE_API virtual FPCGDataTypeIdentifier GetCurrentPinTypesID(const UPCGPin* InPin) const override;
 	UE_API virtual bool DoesPinSupportPassThrough(UPCGPin* InPin) const override;
 
 	virtual bool CanCullTaskIfUnwired() const override { return false; }
@@ -207,8 +207,11 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 protected:
-	/* Return the type union from incident edges with the support for default values. */
+	UE_DEPRECATED(5.7, "Use GetInputPinTypeID")
 	UE_API EPCGDataType GetInputPinType(uint32 Index) const;
+	
+	/* Return the type union from incident edges with the support for default values. */
+	UE_API FPCGDataTypeIdentifier GetInputPinTypeID(uint32 Index) const;
 
 	/* Return the index of the given input pin label. INDEX_NONE if not found*/
 	UE_API uint32 GetInputPinIndex(FName InPinLabel) const;

@@ -103,28 +103,22 @@ FText UPCGMultiSelectSettings::GetNodeTooltipText() const
 }
 #endif // WITH_EDITOR
 
-EPCGDataType UPCGMultiSelectSettings::GetCurrentPinTypes(const UPCGPin* Pin) const
+FPCGDataTypeIdentifier UPCGMultiSelectSettings::GetCurrentPinTypesID(const UPCGPin* Pin) const
 {
 	// Output pin depends on the union of all non-advanced input pins. Advanced pins are dynamic user overrides and
 	// should not affect the output pin type.
 	if (Pin->IsOutputPin())
 	{
-		EPCGDataType InputTypeUnion = EPCGDataType::None;
-
-		const TArray<TObjectPtr<UPCGPin>>& InputPins = Pin->Node->GetInputPins();
-
-		for (int Index = 0; Index < InputPins.Num(); ++Index)
-		{
-			if (!InputPins[Index]->Properties.IsAdvancedPin())
-			{
-				InputTypeUnion |= GetTypeUnionOfIncidentEdges(InputPins[Index]->Properties.Label);
-			}
-		}
-
-		return InputTypeUnion != EPCGDataType::None ? InputTypeUnion : EPCGDataType::Any;
+		TArray<FName, TInlineAllocator<32>> PinLabels;
+		Algo::TransformIf(Pin->Node->GetInputPins(), PinLabels, [](const UPCGPin* InPin) { return InPin && !InPin->Properties.IsAdvancedPin();}, [](const UPCGPin* InPin) { return InPin->Properties.Label; });
+		
+		const FPCGDataTypeIdentifier InputTypeUnion = GetTypeUnionIDOfAllIncidentEdges(PinLabels);
+		return InputTypeUnion.IsValid() ? InputTypeUnion : FPCGDataTypeIdentifier{EPCGDataType::Any};
 	}
-
-	return Super::GetCurrentPinTypes(Pin);
+	else
+	{
+		return Super::GetCurrentPinTypesID(Pin);
+	}
 }
 
 FString UPCGMultiSelectSettings::GetAdditionalTitleInformation() const

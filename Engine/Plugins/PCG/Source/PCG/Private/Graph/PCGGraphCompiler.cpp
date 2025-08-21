@@ -566,7 +566,7 @@ void FPCGGraphCompiler::CreateGridLinkages(
 				// Make sure we have the correct type in the case of dynamically typed pins.
 				if (const UPCGSettings* UpstreamSettings = InOutCompiledTasks[TaskInput.TaskId].Node ? InOutCompiledTasks[TaskInput.TaskId].Node->GetSettings() : nullptr)
 				{
-					UpstreamPinProps.AllowedTypes = UpstreamSettings->GetCurrentPinTypes(UpstreamPin);
+					UpstreamPinProps.AllowedTypes = UpstreamSettings->GetCurrentPinTypesID(UpstreamPin);
 				}
 
 				// Create pin properties for the input of the LinkTask to convey type information. The grid linkage use the upstream output pin label on both input and
