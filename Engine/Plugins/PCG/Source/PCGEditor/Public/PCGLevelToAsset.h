@@ -34,6 +34,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="PCG|IO")
 	UE_API void SetWorld(UWorld* World);
 
+	/** Set the world to export from a UObject. The WorldObject must be a World. Return false if the object is not a world or null. */
+	UFUNCTION(BlueprintCallable, Category = "PCG|IO")
+	UE_API bool SetWorldObject(UObject* WorldObject);
+
 	UFUNCTION(BlueprintCallable, Category = "PCG|IO")
 	UE_API UWorld* GetWorld() const;
 

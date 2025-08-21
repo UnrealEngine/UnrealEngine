@@ -572,6 +572,12 @@ void UPCGLevelToAsset::SetWorld(UWorld* World)
 	WorldToExport = World;
 }
 
+bool UPCGLevelToAsset::SetWorldObject(UObject* WorldObject)
+{
+	WorldToExport = Cast<UWorld>(WorldObject);
+	return WorldToExport != nullptr;
+}
+
 UWorld* UPCGLevelToAsset::GetWorld() const
 {
 	return WorldToExport;
