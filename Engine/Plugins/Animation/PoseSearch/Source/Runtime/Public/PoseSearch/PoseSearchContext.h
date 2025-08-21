@@ -20,6 +20,7 @@ class UPoseSearchFeatureChannel_Position;
 namespace UE::PoseSearch
 {
 	
+typedef TSet<const UObject*, DefaultKeyFuncs<const UObject*>, TInlineSetAllocator<8, TMemStackSetAllocator<>>> FStackAssetSet;
 
 // Utils functions
 const FTransform& GetContextTransform(const UObject* AnimContext);
@@ -288,8 +289,60 @@ struct FSearchContext
 
 	const FRoleToIndex& GetRoleToIndex() const { return RoleToIndex; }
 
-	void SetAssetsToConsider(TConstArrayView<const UObject*> InAssetsToConsider) { AssetsToConsider = InAssetsToConsider; }
-	TConstArrayView<const UObject*> GetAssetsToConsider() const { return AssetsToConsider; }
+	UE_DEPRECATED(5.7, "Use SetAssetsToConsiderSet instead")
+	void SetAssetsToConsider(TConstArrayView<const UObject*> InAssetsToConsider)
+	{
+		// you cannot call GetAssetsToConsiderSet / SetAssetsToConsiderSet with GetAssetsToConsider / SetAssetsToConsider
+		check(AssetsToConsider == nullptr);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		AssetsToConsider_DEPRECATED = InAssetsToConsider;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	UE_DEPRECATED(5.7, "Use GetAssetsToConsiderSet instead")
+	TConstArrayView<const UObject*> GetAssetsToConsider() const
+	{
+		// you cannot call GetAssetsToConsiderSet / SetAssetsToConsiderSet with GetAssetsToConsider / SetAssetsToConsider
+		check(AssetsToConsider == nullptr);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return AssetsToConsider_DEPRECATED;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	UE_DEPRECATED(5.7, "Unnecessary once deprecated GetAssetsToConsiderSet / SetAssetsToConsiderSet have been removed")
+	const TArray<const UObject*>& GetInternalDeprecatedAssetsToConsider() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return AssetsToConsider_DEPRECATED;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	UE_DEPRECATED(5.7, "Unnecessary once deprecated GetAssetsToConsiderSet / SetAssetsToConsiderSet have been removed")
+	void SetInternalDeprecatedAssetsToConsider(TArray<const UObject*>& InAssetsToConsider)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		AssetsToConsider_DEPRECATED = InAssetsToConsider;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	void SetAssetsToConsiderSet(const FStackAssetSet* InAssetsToConsider)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		// you cannot call GetAssetsToConsiderSet / SetAssetsToConsiderSet with GetAssetsToConsider / SetAssetsToConsider
+		check(AssetsToConsider_DEPRECATED.IsEmpty());
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		AssetsToConsider = InAssetsToConsider;
+	}
+
+	const FStackAssetSet* GetAssetsToConsiderSet() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		// you cannot call GetAssetsToConsiderSet / SetAssetsToConsiderSet with GetAssetsToConsider / SetAssetsToConsider
+		check(AssetsToConsider_DEPRECATED.IsEmpty());
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return AssetsToConsider;
+	}
+
 	// Experimental, this feature might be removed without warning, not for production use
 	const FPoseSearchEvent& GetEventToSearch() const { return EventToSearch; }
 	
@@ -327,7 +380,11 @@ private:
 	FRoleToIndex RoleToIndex;
 	
 	// if AssetsToConsider is not empty, we'll search only for poses from UObject(s) that are in the AssetsToConsider
-	TConstArrayView<const UObject*> AssetsToConsider;
+	const FStackAssetSet* AssetsToConsider = nullptr;
+	
+	UE_DEPRECATED(5.7, "Unnecessary once deprecated GetAssetsToConsiderSet / SetAssetsToConsiderSet have been removed")
+	TArray<const UObject*> AssetsToConsider_DEPRECATED;
+	
 	const FPoseSearchEvent EventToSearch;
 
 	const float DesiredPermutationTimeOffset = 0.f;

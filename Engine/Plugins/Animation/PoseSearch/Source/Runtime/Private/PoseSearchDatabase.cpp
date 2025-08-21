@@ -1725,6 +1725,32 @@ void UPoseSearchDatabase::PopulateSelectableAssetIdx(FSelectableAssetIdx& Select
 	}
 }
 
+void UPoseSearchDatabase::PopulateSelectableAssetIdx(FSelectableAssetIdx& SelectableAssetIdx, const UE::PoseSearch::FStackAssetSet* AssetsToConsider) const
+{
+	SelectableAssetIdx.Reset();
+	if (AssetsToConsider && !AssetsToConsider->IsEmpty())
+	{
+		for (const UObject* AssetToConsider : *AssetsToConsider)
+		{
+			SelectableAssetIdx.Append(GetAssetIndexesForSourceAsset(AssetToConsider));
+		}
+
+		if (!SelectableAssetIdx.IsEmpty())
+		{
+			if (SelectableAssetIdx.Num() != GetSearchIndex().Assets.Num())
+			{
+				SelectableAssetIdx.Sort();
+			}
+			else
+			{
+				// SelectableAssetIdx contains ALL the Database->GetSearchIndex().Assets. 
+				// We reset SelectableAssetIdx since it has the same meaning, and it'll perform better
+				SelectableAssetIdx.Reset();
+			}
+		}
+	}
+}
+
 UE::PoseSearch::FSearchResult UPoseSearchDatabase::Search(UE::PoseSearch::FSearchContext& SearchContext) const
 {
 	using namespace UE::PoseSearch;
@@ -1890,7 +1916,16 @@ void UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearch::FSearchContext& Search
 		check(QueryValues.Num() == NumDimensions);
 
 		FSelectableAssetIdx SelectableAssetIdx;
-		PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetAssetsToConsider());
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (!SearchContext.GetInternalDeprecatedAssetsToConsider().IsEmpty())
+		{
+			PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetInternalDeprecatedAssetsToConsider());
+		}
+		else
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		{
+			PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetAssetsToConsiderSet());
+		}
 
 		FNonSelectableIdx NonSelectableIdx;
 		PopulateNonSelectableIdx(NonSelectableIdx, SearchContext
@@ -2245,7 +2280,16 @@ void UPoseSearchDatabase::SearchVPTree(UE::PoseSearch::FSearchContext& SearchCon
 		check(QueryValues.Num() == NumDimensions);
 
 		FSelectableAssetIdx SelectableAssetIdx;
-		PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetAssetsToConsider());
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (!SearchContext.GetInternalDeprecatedAssetsToConsider().IsEmpty())
+		{
+			PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetInternalDeprecatedAssetsToConsider());
+		}
+		else
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		{
+			PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetAssetsToConsiderSet());
+		}
 
 		// @todo: implement filtering within the VPTree as KDTree does
 		FNonSelectableIdx NonSelectableIdx;
@@ -2351,7 +2395,16 @@ void UPoseSearchDatabase::SearchBruteForce(UE::PoseSearch::FSearchContext& Searc
 		TConstArrayView<float> QueryValues = SearchContext.GetOrBuildQuery(Schema);
 
 		FSelectableAssetIdx SelectableAssetIdx;
-		PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetAssetsToConsider());
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (!SearchContext.GetInternalDeprecatedAssetsToConsider().IsEmpty())
+		{
+			PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetInternalDeprecatedAssetsToConsider());
+		}
+		else
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		{
+			PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetAssetsToConsiderSet());
+		}
 
 		FNonSelectableIdx NonSelectableIdx;
 		PopulateNonSelectableIdx(NonSelectableIdx, SearchContext
@@ -2538,7 +2591,16 @@ void UPoseSearchDatabase::SearchEvent(UE::PoseSearch::FSearchContext& SearchCont
 			const TConstArrayView<float> DynamicWeightsSqrt = CalculateDynamicWeightsSqrt(DynamicWeightsSqrtBuffer);
 
 			FSelectableAssetIdx SelectableAssetIdx;
-			PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetAssetsToConsider());
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			if (!SearchContext.GetInternalDeprecatedAssetsToConsider().IsEmpty())
+			{
+				PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetInternalDeprecatedAssetsToConsider());
+			}
+			else
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			{
+				PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetAssetsToConsiderSet());
+			}
 
 			FNonSelectableIdx NonSelectableIdx;
 			if (EventToSearch.bEnablePoseFilters)

@@ -341,7 +341,7 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 	{
 		PoseSearchColumnScratchArea->PoseHistory = PoseHistory;
 
-		TArray<const UObject*, TInlineAllocator<128>> AssetsToConsider;
+		FStackAssetSet AssetsToConsider;
 		for (const FChooserIndexArray::FIndexData& IndexData : IndexListIn)
 		{
 			const FPoseSearchDatabaseAnimationAsset* Asset = InternalDatabase->GetDatabaseAnimationAsset(IndexData.Index);
@@ -363,7 +363,7 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 
 		const FRole Role = InternalDatabase->Schema ? InternalDatabase->Schema->GetDefaultRole() : DefaultRole;
 		SearchContext.AddRole(Role, &Context, PoseHistory);
-		SearchContext.SetAssetsToConsider(AssetsToConsider);
+		SearchContext.SetAssetsToConsiderSet(&AssetsToConsider);
 
 		FPoseSearchContinuingProperties ContinuingProperties;
 		if (ChooserPlayerSettings)

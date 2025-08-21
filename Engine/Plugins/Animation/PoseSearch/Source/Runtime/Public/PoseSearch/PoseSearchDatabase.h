@@ -3,12 +3,9 @@
 #pragma once
 
 #include "Engine/DataAsset.h"
-#include "StructUtils/InstancedStruct.h"
 #include "PoseSearch/PoseSearchAssetSampler.h"
-#include "PoseSearch/PoseSearchCost.h"
-#include "PoseSearch/PoseSearchIndex.h"
-#include "PoseSearch/PoseSearchResult.h"
-#include "PoseSearch/PoseSearchRole.h"
+#include "PoseSearch/PoseSearchContext.h"
+#include "StructUtils/InstancedStruct.h"
 #include "PoseSearchDatabase.generated.h"
 
 #define UE_API POSESEARCH_API
@@ -25,8 +22,6 @@ class UPoseSearchNormalizationSet;
 
 namespace UE::PoseSearch
 {
-	struct FSearchContext;
-
 	UE_DEPRECATED(5.7, "UpgradeToDatabaseAnimationAsset will be removed once all the classes inheriting from FPoseSearchDatabaseAnimationAssetBase are removed")
 	UE_API FPoseSearchDatabaseAnimationAsset UpgradeToDatabaseAnimationAsset(FInstancedStruct& AnimationAsset);
 } // namespace UE::PoseSearch
@@ -747,7 +742,9 @@ private:
 	void SearchEvent(UE::PoseSearch::FSearchContext& SearchContext, UE::PoseSearch::FSearchResults& SearchResults) const;
 
 	typedef TArray<int32, TInlineAllocator<256, TMemStackAllocator<>>> FSelectableAssetIdx;
+	UE_DEPRECATED(5.7, "Use PopulateSelectableAssetIdx taking FStackAssetSet as input instead")
 	void PopulateSelectableAssetIdx(FSelectableAssetIdx& SelectableAssetIdx, TConstArrayView<const UObject*> AssetsToConsider) const;
+	void PopulateSelectableAssetIdx(FSelectableAssetIdx& SelectableAssetIdx, const UE::PoseSearch::FStackAssetSet* AssetsToConsider) const;
 
 	typedef TArray<int32, TInlineAllocator<256, TMemStackAllocator<>>> FNonSelectableIdx;
 	void PopulateNonSelectableIdx(FNonSelectableIdx& NonSelectableIdx, UE::PoseSearch::FSearchContext& SearchContext

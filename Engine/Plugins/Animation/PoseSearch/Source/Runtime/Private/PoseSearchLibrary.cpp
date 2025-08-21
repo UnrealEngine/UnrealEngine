@@ -42,9 +42,8 @@ static FAutoConsoleVariableRef CVarAnimMotionMatchDrawMatchEnable(TEXT("a.Motion
 
 namespace UE::PoseSearch
 {
-	// an empty FAssetsToSearch in any of the FAssetsToSearchPerDatabasePair entries means we need to search ALL the assets for the associated Database
-	typedef	TArray<const UObject*, TInlineAllocator<8, TMemStackAllocator<>>> FAssetsToSearch;
-	typedef TPair<const UPoseSearchDatabase*, FAssetsToSearch> FAssetsToSearchPerDatabasePair;
+	// an empty FStackAssetSet in any of the FAssetsToSearchPerDatabasePair entries means we need to search ALL the assets for the associated Database
+	typedef TPair<const UPoseSearchDatabase*, FStackAssetSet> FAssetsToSearchPerDatabasePair;
 	struct FAssetsToSearchPerDatabase : public TArray<FAssetsToSearchPerDatabasePair, TInlineAllocator<8, TMemStackAllocator<>>>
 	{
 		FAssetsToSearchPerDatabasePair* Find(const UPoseSearchDatabase* Database)
@@ -124,11 +123,11 @@ namespace UE::PoseSearch
 
 		if (FAssetsToSearchPerDatabasePair* AssetsToSearchPerDatabasePair = AssetsToSearchPerDatabase.Find(Database))
 		{
-			// an empty FAssetsToSearch associated to Database means we need to search ALL the assets, so we don't need to add this AssetToSearch
-			FAssetsToSearch& AssetsToSearch = AssetsToSearchPerDatabasePair->Value;
+			// an empty FStackAssetSet associated to Database means we need to search ALL the assets, so we don't need to add this AssetToSearch
+			FStackAssetSet& AssetsToSearch = AssetsToSearchPerDatabasePair->Value;
 			if (!AssetsToSearch.IsEmpty())
 			{
-				AssetsToSearch.AddUnique(AssetToSearch);
+				AssetsToSearch.Add(AssetToSearch);
 			}
 		}
 		else
@@ -186,13 +185,13 @@ namespace UE::PoseSearch
 			// we already added Database to AssetsToSearchPerDatabase, so it already successfully passed RequestAsyncBuildIndex
 			if (FAssetsToSearchPerDatabasePair* AssetsToSearchPerDatabasePair = AssetsToSearchPerDatabase.Find(Database))
 			{
-				// an empty FAssetsToSearch associated to Database means we need to search ALL the assets
-				FAssetsToSearch& AssetsToSearch = AssetsToSearchPerDatabasePair->Value;
+				// an empty FStackAssetSet associated to Database means we need to search ALL the assets
+				FStackAssetSet& AssetsToSearch = AssetsToSearchPerDatabasePair->Value;
 				AssetsToSearch.Reset();
 			}
 			else
 			{
-				// an empty FAssetsToSearch associated to Database means we need to search ALL the assets
+				// an empty FStackAssetSet associated to Database means we need to search ALL the assets
 				AssetsToSearchPerDatabase.AddDefaulted_GetRef().Key = Database;
 			}
 			return false;
@@ -207,11 +206,26 @@ namespace UE::PoseSearch
 		{
 			// checking if PlayingAnimationAsset can be considered or filtered out
 			bool bCanBeConsidered = true;
-			if (!SearchContext.GetAssetsToConsider().IsEmpty())
+			
+			// if !AssetsToConsider or AssetsToConsider->IsEmpty(), we need to consider all the assets!
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			if (!SearchContext.GetInternalDeprecatedAssetsToConsider().IsEmpty())
 			{
-				if (!SearchContext.GetAssetsToConsider().Contains(PlayingAnimationAsset))
+				// backward compatible path to support deprecated API FSearchContext::SetAssetsToConsider
+				if (!SearchContext.GetInternalDeprecatedAssetsToConsider().Contains(PlayingAnimationAsset))
 				{
 					bCanBeConsidered = false;
+				}
+			}
+			else
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			{
+				if (const FStackAssetSet* AssetsToConsider = SearchContext.GetAssetsToConsiderSet())
+				{
+					if (!AssetsToConsider->IsEmpty() && !AssetsToConsider->Contains(PlayingAnimationAsset))
+					{
+						bCanBeConsidered = false;
+					}
 				}
 			}
 
@@ -266,22 +280,24 @@ namespace UE::PoseSearch
 		}
 
 		// intersecting AssetsToSearchPerDatabase with asset to consider
-		if (!SearchContext.GetAssetsToConsider().IsEmpty())
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (!SearchContext.GetInternalDeprecatedAssetsToConsider().IsEmpty())
 		{
+			// backward compatible path to support deprecated API FSearchContext::SetAssetsToConsider
 			for (FAssetsToSearchPerDatabasePair& AssetsToSearchPerDatabasePair : AssetsToSearchPerDatabase)
 			{
 				const UPoseSearchDatabase* Database = AssetsToSearchPerDatabasePair.Key;
 				check(Database);
 
-				FAssetsToSearch& AssetsToSearchForDatabase = AssetsToSearchPerDatabasePair.Value;
+				FStackAssetSet& AssetsToSearchForDatabase = AssetsToSearchPerDatabasePair.Value;
 				if (!AssetsToSearchForDatabase.IsEmpty())
 				{
 					// doing an intersection between AssetsToSearchForDatabase and asset to consider
-					FAssetsToSearch AssetsToSearchForDatabaseIntersection;
+					FStackAssetSet AssetsToSearchForDatabaseIntersection;
 					AssetsToSearchForDatabaseIntersection.Reserve(AssetsToSearchForDatabase.Num());
 					for (const UObject* AssetToSearchForDatabase : AssetsToSearchForDatabase)
 					{
-						if (SearchContext.GetAssetsToConsider().Contains(AssetToSearchForDatabase))
+						if (SearchContext.GetInternalDeprecatedAssetsToConsider().Contains(AssetToSearchForDatabase))
 						{
 							AssetsToSearchForDatabaseIntersection.Add(AssetToSearchForDatabase);
 						}
@@ -291,11 +307,51 @@ namespace UE::PoseSearch
 				else
 				{
 					// since all the database assets can be searched, we need to add only the one we can consider:
-					for (const UObject* AssetToConsider : SearchContext.GetAssetsToConsider())
+					for (const UObject* AssetToConsider : SearchContext.GetInternalDeprecatedAssetsToConsider())
 					{
 						if (Database->Contains(AssetToConsider))
 						{
-							AssetsToSearchForDatabase.AddUnique(AssetToConsider);
+							AssetsToSearchForDatabase.Add(AssetToConsider);
+						}
+					}
+				}
+			}
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		else if (const FStackAssetSet* AssetsToConsider = SearchContext.GetAssetsToConsiderSet())
+		{
+			if (!AssetsToConsider->IsEmpty())
+			{
+				for (FAssetsToSearchPerDatabasePair& AssetsToSearchPerDatabasePair : AssetsToSearchPerDatabase)
+				{
+					const UPoseSearchDatabase* Database = AssetsToSearchPerDatabasePair.Key;
+					check(Database);
+
+					FStackAssetSet& AssetsToSearchForDatabase = AssetsToSearchPerDatabasePair.Value;
+					if (!AssetsToSearchForDatabase.IsEmpty())
+					{
+						// doing an intersection between AssetsToSearchForDatabase and asset to consider
+						FStackAssetSet AssetsToSearchForDatabaseIntersection;
+						AssetsToSearchForDatabaseIntersection.Reserve(AssetsToSearchForDatabase.Num());
+						for (const UObject* AssetToSearchForDatabase : AssetsToSearchForDatabase)
+						{
+							if (AssetsToConsider->Contains(AssetToSearchForDatabase))
+							{
+								AssetsToSearchForDatabaseIntersection.Add(AssetToSearchForDatabase);
+							}
+						}
+						AssetsToSearchForDatabase = AssetsToSearchForDatabaseIntersection;
+					}
+					else
+					{
+						// since all the database assets can be searched, we need to add only the one we can consider:
+						// @todo: should we just do a copy? AssetsToSearchForDatabase = AssetsToConsider??
+						for (const UObject* AssetToConsider : *AssetsToConsider)
+						{
+							if (Database->Contains(AssetToConsider))
+							{
+								AssetsToSearchForDatabase.Add(AssetToConsider);
+							}
 						}
 					}
 				}
@@ -1378,7 +1434,13 @@ void UPoseSearchLibrary::MotionMatch(
 {
 	using namespace UE::PoseSearch;
 
-	TConstArrayView<const UObject*> CurrentAssetToConsider = SearchContext.GetAssetsToConsider();
+	const FStackAssetSet* CurrentAssetToConsider = nullptr;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (SearchContext.GetInternalDeprecatedAssetsToConsider().IsEmpty())
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	{
+		CurrentAssetToConsider = SearchContext.GetAssetsToConsiderSet();
+	}
 	SearchContext.SetIsContinuingInteraction(ContinuingProperties.bIsContinuingInteraction);
 
 	// collecting all the databases searches in AssetsToSearchPerDatabase
@@ -1425,14 +1487,24 @@ void UPoseSearchLibrary::MotionMatch(
 		const UPoseSearchDatabase* Database = AssetsToSearchPerDatabasePair.Key;
 		check(Database);
 
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		TArray<const UObject*> InternalDeprecatedAssetsToConsider = SearchContext.GetInternalDeprecatedAssetsToConsider();
+		TArray<const UObject*> EmptyAssetsToConsider;
+		SearchContext.SetInternalDeprecatedAssetsToConsider(EmptyAssetsToConsider);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 		// in case we haven't searched the continuing pose for this Database, we haven't created and cached the query yet,
 		// but if we didn't invalidated the continuing pose (when IsInvalidatingContinuingPose is true), we still can reuse
 		// the updated FirstInstanceOfReconstructedContinuingPoseSearchResult data, and by calling UpdateContinuingPoseSearchResult we set the 
 		// SearchContext to be able to create a query for Database using the continuing pose data.
 		SearchContext.UpdateContinuingPoseSearchResult(CachedContinuingPoseSearchResults.FindOrDefault(Database), CachedContinuingPoseSearchResults.FindOrDefault(Database->Schema));
-		SearchContext.SetAssetsToConsider(AssetsToSearchPerDatabasePair.Value);
+		SearchContext.SetAssetsToConsiderSet(&AssetsToSearchPerDatabasePair.Value);
 		
 		Database->Search(SearchContext, SearchResults);
+		
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		SearchContext.SetInternalDeprecatedAssetsToConsider(InternalDeprecatedAssetsToConsider);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 #if (ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG) || UE_POSE_SEARCH_TRACE_ENABLED
@@ -1466,7 +1538,12 @@ void UPoseSearchLibrary::MotionMatch(
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 
 	// restoring the asset to consider array view
-	SearchContext.SetAssetsToConsider(CurrentAssetToConsider);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (SearchContext.GetInternalDeprecatedAssetsToConsider().IsEmpty())
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	{
+		SearchContext.SetAssetsToConsiderSet(CurrentAssetToConsider);
+	}
 }
 
 const FAnimNode_PoseSearchHistoryCollector_Base* UPoseSearchLibrary::FindPoseHistoryNode(

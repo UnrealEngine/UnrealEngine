@@ -143,9 +143,7 @@ static FInteractionSearchResult InitSearchResult(const FSearchResult& SearchResu
 	return InteractionSearchResult;
 }
 
-typedef TSet<const UObject*, DefaultKeyFuncs<const UObject*>, TInlineSetAllocator<64, TMemStackSetAllocator<>>> FVisitedAnimContexts;
-
-static bool IsPoseSearchResultUsable(int32 SearchIndex, TConstArrayView<FSearchResult> PoseSearchResults, TConstArrayView<FInteractionSearchContext> SearchContexts, const FVisitedAnimContexts& VisitedAnimContexts)
+static bool IsPoseSearchResultUsable(int32 SearchIndex, TConstArrayView<FSearchResult> PoseSearchResults, TConstArrayView<FInteractionSearchContext> SearchContexts, const FStackAssetSet& VisitedAnimContexts)
 {
 	if (!PoseSearchResults[SearchIndex].IsValid())
 	{
@@ -220,7 +218,7 @@ static void InitSearchResults(TArray<FInteractionSearchResult>& SearchResults, T
 			});
 
 		// assign from best to worst result
-		FVisitedAnimContexts VisitedAnimContexts;
+		FStackAssetSet VisitedAnimContexts;
 		for (int32 SearchIndex : SortedPoseSearchResults)
 		{
 			if (IsPoseSearchResultUsable(SearchIndex, PoseSearchResults, SearchContexts, VisitedAnimContexts))
