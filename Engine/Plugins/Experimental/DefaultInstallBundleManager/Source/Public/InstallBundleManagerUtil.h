@@ -15,6 +15,7 @@ class IInstallBundleSource;
 struct FAnalyticsEventAttribute;
 class IAnalyticsProviderET;
 struct FInstallBundleCacheStats;
+struct FInstallBundleChunkDownloadInfo;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogDefaultInstallBundleManager, Display, All);
 
@@ -368,13 +369,15 @@ namespace InstallBundleManagerAnalytics
 	 * @EventParam TotalDownloadedBytes (uint64) Total bytes downloaded
 	 * @EventParam EstimatedFullDownloadBytes (uint64) Estimated bytes that needed download
 	 * @EventParam BPTErrorCode (string) Any BPT Error
-	 */
+	 * @EventParam ChunkDownloadCompleteInfos (string) Detail metrics of each chunk downloaded, if any
+	*/
 	DEFAULTINSTALLBUNDLEMANAGER_API void FireEvent_BundleRequestCompleteDetailed(IAnalyticsProviderET* AnalyticsProvider,
 		const FString& BundleName,
 		bool bDidInstall,
 		const FString& Result,
 		const InstallBundleUtil::FContentRequestStats& TimingStats,
-		const FBundleRequestCompleteInfo& RequestCompleteInfo);
+		const FBundleRequestCompleteInfo& RequestCompleteInfo,
+		const TArray<FInstallBundleChunkDownloadInfo>* ChunkDownloadInfos);
 
 
 	/**

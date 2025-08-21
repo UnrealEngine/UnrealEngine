@@ -93,6 +93,7 @@ enum class EInstallBundleManagerInitErrorHandlerResult
 
 struct FInstallBundleChunkDownloadInfo
 {
+	FName BundleName;
 	FString ChunkName;
 	int32 ChunkFileSize;
 	float ChunkDownloadDuration;

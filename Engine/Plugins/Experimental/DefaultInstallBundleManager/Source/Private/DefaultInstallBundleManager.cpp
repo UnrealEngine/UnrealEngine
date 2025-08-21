@@ -214,6 +214,8 @@ FDefaultInstallBundleManager::~FDefaultInstallBundleManager()
 	ReportingHandle.Reset();
 
 	InstallBundleUtil::CleanupInstallBundleAsyncIOTasks(AsyncIOTasks);
+	
+	IInstallBundleManager::InstallBundleChunkDownloadMetricsDelegate.RemoveAll(this);
 }
 
 void FDefaultInstallBundleManager::Initialize()
@@ -236,6 +238,10 @@ void FDefaultInstallBundleManager::Initialize()
 	{
 		LOG_INSTALL_BUNDLE_MAN(Warning, TEXT("Unrecoverable Initialization Failure - %s"), LexToString(InitResult));
 		bUnrecoverableInitError = true;
+	}
+	else
+	{
+		IInstallBundleManager::InstallBundleChunkDownloadMetricsDelegate.AddSP(this, &FDefaultInstallBundleManager::OnChunkDownloadMetrics);
 	}
 }
 
@@ -2300,8 +2306,10 @@ void FDefaultInstallBundleManager::TickContentRequests()
 							Request->bContentWasInstalled,
 							LexToString(Request->Result),
 							StatsMap->FindStatsChecked(Request->GetStatsKey()),
-							*Data);
+							*Data,
+							ChunkDownloadInfoMap.Find(Request->BundleName));
 						BundleRequestCompleteInfoMap.Remove(Request->BundleName);
+						ChunkDownloadInfoMap.Remove(Request->BundleName);
 					}
 					else
 					{
@@ -4738,6 +4746,18 @@ EInstallBundleManagerInitResult FDefaultInstallBundleManager::Init_TryCreateBund
 	}
 
 	return EInstallBundleManagerInitResult::OK;
+}
+
+void FDefaultInstallBundleManager::OnChunkDownloadMetrics(FInstallBundleChunkDownloadInfo ChunkDownloadInfo)
+{
+	if (auto ChunkDownloadInfos = ChunkDownloadInfoMap.Find(ChunkDownloadInfo.BundleName))
+	{
+		ChunkDownloadInfos->Add(ChunkDownloadInfo);
+	}
+	else
+	{
+		ChunkDownloadInfoMap.Add(ChunkDownloadInfo.BundleName, TArray<FInstallBundleChunkDownloadInfo>{ChunkDownloadInfo});
+	}
 }
 
 FInstallBundleSourceType FDefaultInstallBundleManager::FindFallbackSource(FInstallBundleSourceType SourceType)

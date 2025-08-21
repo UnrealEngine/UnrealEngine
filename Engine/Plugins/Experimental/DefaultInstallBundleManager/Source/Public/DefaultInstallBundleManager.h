@@ -635,6 +635,8 @@ protected:
 
 	UE_API bool CancelUpdateContentInternal(TArrayView<const FName> BundleNames);
 	UE_API bool CancelReleaseContentInternal(TArrayView<const FName> BundleNames);
+	
+	void OnChunkDownloadMetrics(FInstallBundleChunkDownloadInfo ChunkDownloadInfo);
 
 	// IInstallBundleManager interface
 public:
@@ -832,6 +834,7 @@ protected:
 	TSharedPtr<IAnalyticsProviderET> AnalyticsProvider;
 	TSharedRef<InstallBundleUtil::FContentRequestStatsMap> StatsMap;
 	TMap<FName, FBundleRequestCompleteInfo> BundleRequestCompleteInfoMap;	// BundleName as key
+	TMap<FName, TArray<FInstallBundleChunkDownloadInfo> > ChunkDownloadInfoMap;	// BundleName as key
 };
 
 

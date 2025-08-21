@@ -789,7 +789,8 @@ namespace InstallBundleManagerAnalytics
 		bool bDidInstall, 
 		const FString& Result, 
 		const InstallBundleUtil::FContentRequestStats& TimingStats,
-		const FBundleRequestCompleteInfo& RequestCompleteInfo)
+		const FBundleRequestCompleteInfo& RequestCompleteInfo,
+		const TArray<FInstallBundleChunkDownloadInfo>* ChunkDownloadInfos)
 	{
 		if (AnalyticsProvider == nullptr || InstallBundleUtil::FInstallBundleSuppressAnalytics::IsEnabled())
 		{
@@ -817,6 +818,29 @@ namespace InstallBundleManagerAnalytics
 		Attributes.Add(FAnalyticsEventAttribute(TEXT("TotalDownloadedBytes"), RequestCompleteInfo.TotalDownloadedBytes));
 		Attributes.Add(FAnalyticsEventAttribute(TEXT("EstimatedFullDownloadBytes"), RequestCompleteInfo.EstimatedFullDownloadBytes));
 		Attributes.Add(FAnalyticsEventAttribute(TEXT("BPTErrorCode"), RequestCompleteInfo.BPTErrorCode));
+		
+		FString ChunckDonwloadInfoString;
+		FInstallBundleManagerUtilJsonWriter JsonWriter(&ChunckDonwloadInfoString);
+		JsonWriter.WriteArrayStart();
+		if (ChunkDownloadInfos)
+		{
+			for (int i = 0; i < ChunkDownloadInfos->Num(); i++)
+			{
+				const FInstallBundleChunkDownloadInfo& ChunkInfo = (*ChunkDownloadInfos)[i];
+				JsonWriter.WriteObjectStart();
+
+				JsonWriter.WriteValue(TEXT("ChunkName"), ChunkInfo.ChunkName);
+				JsonWriter.WriteValue(TEXT("ChunkFileSize"), ChunkInfo.ChunkFileSize);
+				JsonWriter.WriteValue(TEXT("ChunkDownloadDuration"), ChunkInfo.ChunkDownloadDuration);
+				JsonWriter.WriteValue(TEXT("FetchStartTimeUTC"), ChunkInfo.FetchStartTimeUTC.ToUnixTimestampDecimal());
+				JsonWriter.WriteValue(TEXT("FetchEndTimeUTC"), ChunkInfo.FetchEndTimeUTC.ToUnixTimestampDecimal());
+
+				JsonWriter.WriteObjectEnd();
+			}
+		}
+		JsonWriter.WriteArrayEnd();
+		JsonWriter.Close();
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("ChunkDownloadCompleteInfos"), FJsonFragment(MoveTemp(ChunckDonwloadInfoString))));
 
 		AnalyticsProvider->RecordEvent(TEXT("InstallBundleManager.BundleRequestCompleteDetailed"), MoveTemp(Attributes));
 	}
