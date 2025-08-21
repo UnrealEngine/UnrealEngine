@@ -1508,10 +1508,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					{
 						return &Entry->Get();
 					}
+					/* TODO: temporarily quieting this error.
 					else
 					{
 						UE_LOG(LogMetaSound, Error, TEXT("Data type is not registered [Name:%s]"), *InDataTypeName.ToString());
 					}
+					*/
 				}
 
 				return nullptr;
