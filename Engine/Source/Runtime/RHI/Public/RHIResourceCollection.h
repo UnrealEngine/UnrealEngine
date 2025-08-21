@@ -45,34 +45,20 @@ struct FRHIResourceCollectionMember
 class FRHIResourceCollection : public FRHIResource
 {
 public:
-	FRHIResourceCollection(TConstArrayView<FRHIResourceCollectionMember> InMembers)
-		: FRHIResource(RRT_ResourceCollection)
-		, Members(InMembers)
-	{
-		for (const FRHIResourceCollectionMember& Member : Members)
-		{
-			if (Member.Resource)
-			{
-				Member.Resource->AddRef();
-			}
-		}
-	}
+	RHI_API FRHIResourceCollection(TConstArrayView<FRHIResourceCollectionMember> InMembers);
 	FRHIResourceCollection(const FRHIResourceCollection&) = delete;
-	~FRHIResourceCollection()
+	RHI_API ~FRHIResourceCollection();
+
+	RHI_API void UpdateMember(int32 Index, FRHIResourceCollectionMember InMember);
+	RHI_API void UpdateMembers(int32 StartIndex, TConstArrayView<FRHIResourceCollectionMember> NewMembers);
+
+	RHI_API virtual FRHIDescriptorHandle GetBindlessHandle() const;
+
+	TConstArrayView<FRHIResourceCollectionMember> GetMembers() const
 	{
-		for (const FRHIResourceCollectionMember& Member : Members)
-		{
-			if (Member.Resource)
-			{
-				Member.Resource->Release();
-			}
-		}
+		return MakeConstArrayView(Members);
 	}
 
-	virtual FRHIDescriptorHandle GetBindlessHandle() const
-	{
-		return FRHIDescriptorHandle();
-	}
-
+private:
 	TArray<FRHIResourceCollectionMember> Members;
 };

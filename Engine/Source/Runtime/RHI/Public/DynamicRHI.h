@@ -531,6 +531,10 @@ public:
 		return FRHIResourceCollectionRef{};
 	}
 
+	virtual void RHIUpdateResourceCollection(FRHICommandListBase& RHICmdList, FRHIResourceCollection* InResourceCollection, uint32 InStartIndex, TConstArrayView<FRHIResourceCollectionMember> InMemberUpdates)
+	{
+	}
+
 	/**
 	* Computes the size in memory required by a given texture.
 	*

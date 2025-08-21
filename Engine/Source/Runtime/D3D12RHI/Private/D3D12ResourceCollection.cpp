@@ -8,7 +8,7 @@
 #include "D3D12CommandContext.h"
 #include "D3D12TextureReference.h"
 
-FD3D12ResourceCollection::FD3D12ResourceCollection(FD3D12Device* InParent, FRHICommandListBase& RHICmdList, FD3D12Buffer* InBuffer, TConstArrayView<FRHIResourceCollectionMember> InMembers, FD3D12ResourceCollection* FirstLinkedObject)
+FD3D12ResourceCollection::FD3D12ResourceCollection(FD3D12Device* InParent,FD3D12Buffer* InBuffer, TConstArrayView<FRHIResourceCollectionMember> InMembers, FD3D12ResourceCollection* FirstLinkedObject)
 	: FRHIResourceCollection(InMembers)
 	, FD3D12DeviceChild(InParent)
 	, Buffer(InBuffer->GetLinkedObject(InParent->GetGPUIndex()))
@@ -75,9 +75,67 @@ FRHIResourceCollectionRef FD3D12DynamicRHI::RHICreateResourceCollection(FRHIComm
 	FRHIViewDesc::FBufferSRV::FInitializer ViewDesc = FRHIViewDesc::CreateBufferSRV().SetType(FRHIViewDesc::EBufferType::Raw);
 	FShaderResourceViewRHIRef ShaderResourceView = RHICmdList.CreateShaderResourceView(Buffer, ViewDesc);
 
-	return GetAdapter().CreateLinkedObject<FD3D12ResourceCollection>(FRHIGPUMask::All(), [&RHICmdList, Buffer, InMembers](FD3D12Device* Device, FD3D12ResourceCollection* FirstLinkedObject)
+	return GetAdapter().CreateLinkedObject<FD3D12ResourceCollection>(FRHIGPUMask::All(), [Buffer, InMembers](FD3D12Device* Device, FD3D12ResourceCollection* FirstLinkedObject)
 	{
-		return new FD3D12ResourceCollection(Device, RHICmdList, Buffer, InMembers, FirstLinkedObject);
+		return new FD3D12ResourceCollection(Device, Buffer, InMembers, FirstLinkedObject);
+	});
+}
+
+void FD3D12DynamicRHI::RHIUpdateResourceCollection(FRHICommandListBase& RHICmdList, FRHIResourceCollection* InResourceCollection, uint32 InStartIndex, TConstArrayView<FRHIResourceCollectionMember> InMemberUpdates)
+{
+	TConstArrayView<FRHIResourceCollectionMember> MemberUpdates = UE::RHICore::GetValidResourceCollectionUpdateList(InResourceCollection, InStartIndex, InMemberUpdates);
+	if (MemberUpdates.IsEmpty())
+	{
+		return;
+	}
+
+	FD3D12ResourceCollection* ResourceCollection = ResourceCast(InResourceCollection);
+	TConstArrayView<FRHIResourceCollectionMember> CommandMemberUpdates = RHICmdList.IsTopOfPipe() ? RHICmdList.AllocArray(MemberUpdates) : MemberUpdates;
+
+	RHICmdList.EnqueueLambda([ResourceCollection, InStartIndex, CommandMemberUpdates](FRHICommandListBase& RHICmdList)
+	{
+		const uint32 UploadSize = CommandMemberUpdates.Num() * sizeof(uint32);
+		const uint32 DestOffset = (InStartIndex + 1) * sizeof(uint32);
+
+		ResourceCollection->UpdateMembers(InStartIndex, CommandMemberUpdates);
+
+		for (FD3D12Buffer::FLinkedObjectIterator BufferIt(ResourceCollection->Buffer); BufferIt; ++BufferIt)
+		{
+			FD3D12Buffer& Buffer = *BufferIt;
+			FD3D12Device* Device = Buffer.GetParentDevice();
+			FD3D12UploadHeapAllocator& Allocator = Device->GetParentAdapter()->GetUploadHeapAllocator(Device->GetGPUIndex());
+
+			FD3D12ResourceLocation UploadResourceLocation(Device);
+			uint32* UploadData = reinterpret_cast<uint32*>(Allocator.AllocUploadResource(UploadSize, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT, UploadResourceLocation));
+
+			UE::RHICore::FillResourceCollectionUpdateMemory(UploadData, CommandMemberUpdates);
+
+			FD3D12CommandContext& Context = FD3D12CommandContext::Get(RHICmdList, Device->GetGPUIndex());
+
+			FD3D12Resource* SourceResource = UploadResourceLocation.GetResource();
+			FD3D12Resource* DestResource = Buffer.ResourceLocation.GetResource();
+
+			// Clear the resource if still bound to make sure the SRVs are rebound again on next operation (and get correct resource transitions enqueued)
+			Context.ConditionalClearShaderResource(&Buffer.ResourceLocation, EShaderParameterTypeMask::SRVMask);
+
+			FScopedResourceBarrier ScopeResourceBarrierDest(Context, DestResource, ED3D12Access::CopyDest, 0);
+
+			// Don't need to transition upload heaps
+			Context.FlushResourceBarriers();
+
+			Context.UpdateResidency(DestResource);
+			Context.UpdateResidency(SourceResource);
+
+			Context.CopyBufferRegionChecked(
+				DestResource->GetResource(), DestResource->GetName(),
+				Buffer.ResourceLocation.GetOffsetFromBaseOfResource() + DestOffset,
+				SourceResource->GetResource(), SourceResource->GetName(),
+				UploadResourceLocation.GetOffsetFromBaseOfResource(),
+				UploadSize
+			);
+
+			Context.ConditionalSplitCommandList();
+		}
 	});
 }
 

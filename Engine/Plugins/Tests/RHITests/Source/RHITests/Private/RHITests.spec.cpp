@@ -12,6 +12,7 @@
 #include "RHIReservedResourceTests.h"
 #include "RHIGraphicsUAVTests.h"
 #include "RHIAllocatorTests.h"
+#include "RHIBindlessTests.h"
 
 BEGIN_DEFINE_SPEC(FAutomationRHITest, "Rendering.RHI", EAutomationTestFlags::EngineFilter | EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::NonNullRHI)
 END_DEFINE_SPEC(FAutomationRHITest)
@@ -211,4 +212,12 @@ void FAutomationRHITest::Define()
 		});
 	});
 
+	Describe("Test RHI Bindless", [this]()
+	{
+		It("RHI Resource Collection", [this]()
+		{
+			bool bResult = RunOnRenderThreadSynchronous(RHIBindlessTests::Test_ResourceCollection);
+			TestEqual("Resource Collection failed", bResult, 1);
+		});
+	});
 }

@@ -420,7 +420,7 @@ namespace RHIValidation
 
 			void SetResourceCollection(FRHIResourceCollection* ResourceCollection, uint8 Index)
 			{
-				for (const FRHIResourceCollectionMember& Member : ResourceCollection->Members)
+				for (const FRHIResourceCollectionMember& Member : ResourceCollection->GetMembers())
 				{
 					switch (Member.Type)
 					{
@@ -3666,7 +3666,7 @@ void ValidateShaderParameters(FRHIShader* RHIShader, RHIValidation::FTracker* Tr
 		case FRHIShaderParameterResource::EType::ResourceCollection:
 			if (const FRHIResourceCollection* ResourceCollection = static_cast<const FRHIResourceCollection*>(Parameter.Resource))
 			{
-				for (const FRHIResourceCollectionMember& Member : ResourceCollection->Members)
+				for (const FRHIResourceCollectionMember& Member : ResourceCollection->GetMembers())
 				{
 					switch (Member.Type)
 					{

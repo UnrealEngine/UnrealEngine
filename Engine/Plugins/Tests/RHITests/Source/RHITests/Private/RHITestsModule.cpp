@@ -13,6 +13,7 @@
 #include "RHIReservedResourceTests.h"
 #include "RHIGraphicsUAVTests.h"
 #include "RHIAllocatorTests.h"
+#include "RHIBindlessTests.h"
 
 #define LOCTEXT_NAMESPACE "FRHITestsModule"
 
@@ -110,6 +111,13 @@ static bool RunTests_RenderThread(FRHICommandListImmediate& RHICmdList)
 	// ------------------------------------------------
 	{
 		RUN_TEST(FRHIAllocatorTests::Test_LockBuffer16ByteAlignment(RHICmdList));
+	}
+
+	// ------------------------------------------------
+	// Bindless
+	// ------------------------------------------------
+	{
+		RUN_TEST(RHIBindlessTests::Test_ResourceCollection(RHICmdList));
 	}
 
 	// @todo - add more tests

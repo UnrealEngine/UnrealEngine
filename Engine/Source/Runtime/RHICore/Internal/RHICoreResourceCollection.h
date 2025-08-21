@@ -38,12 +38,9 @@ namespace UE::RHICore
 		return Handle;
 	}
 
-	inline void FillResourceCollectionMemory(TRHIBufferInitializer<uint32>& Destination, TConstArrayView<FRHIResourceCollectionMember> InValues)
+	inline void FillResourceCollectionUpdateMemory(uint32* Destination, TConstArrayView<FRHIResourceCollectionMember> InValues)
 	{
 		int32 WriteIndex = 0;
-
-		Destination[WriteIndex] = static_cast<uint32>(InValues.Num());
-		++WriteIndex;
 
 		for (const FRHIResourceCollectionMember& Value : InValues)
 		{
@@ -55,6 +52,13 @@ namespace UE::RHICore
 			Destination[WriteIndex] = BindlessIndex;
 			++WriteIndex;
 		}
+	}
+
+	inline void FillResourceCollectionMemory(TRHIBufferInitializer<uint32>& Destination, TConstArrayView<FRHIResourceCollectionMember> InValues)
+	{
+		Destination[0] = static_cast<uint32>(InValues.Num());
+
+		FillResourceCollectionUpdateMemory(Destination.GetWritableData() + 1, InValues);
 	}
 
 	inline FRHIBuffer* CreateResourceCollectionBuffer(FRHICommandListBase& RHICmdList, TConstArrayView<FRHIResourceCollectionMember> InMembers)
@@ -105,6 +109,41 @@ namespace UE::RHICore
 	inline FRHIResourceCollectionRef CreateGenericResourceCollection(FRHICommandListBase& RHICmdList, TConstArrayView<FRHIResourceCollectionMember> InMembers)
 	{
 		return new FGenericResourceCollection(RHICmdList, InMembers);
+	}
+
+	inline TConstArrayView<FRHIResourceCollectionMember> GetValidResourceCollectionUpdateList(FRHIResourceCollection* ResourceCollection, uint32 StartIndex, TConstArrayView<FRHIResourceCollectionMember> InUpdates)
+	{
+		const uint32 CollectionSize = ResourceCollection->GetMembers().Num();
+		if (StartIndex >= CollectionSize)
+		{
+			// Invalid start index
+			return {};
+		}
+
+		const int32 UpdateCount = FMath::Min<int32>(InUpdates.Num(), CollectionSize - StartIndex);
+		return InUpdates.Left(UpdateCount);
+	}
+
+	inline void UpdateGenericResourceCollection(FRHICommandListBase& RHICmdList, FGenericResourceCollection* ResourceCollection, uint32 StartIndex, TConstArrayView<FRHIResourceCollectionMember> InMemberUpdates)
+	{
+		TConstArrayView<FRHIResourceCollectionMember> MemberUpdates = UE::RHICore::GetValidResourceCollectionUpdateList(ResourceCollection, StartIndex, InMemberUpdates);
+		if (!MemberUpdates.IsEmpty())
+		{
+			const uint32 UploadSize = MemberUpdates.Num() * sizeof(uint32);
+			const uint32 DestOffset = (StartIndex + 1) * sizeof(uint32);
+
+			uint32* UploadData = reinterpret_cast<uint32*>(RHICmdList.LockBuffer(ResourceCollection->Buffer, DestOffset, UploadSize, RLM_WriteOnly));
+
+			UE::RHICore::FillResourceCollectionUpdateMemory(UploadData, MemberUpdates);
+
+			RHICmdList.UnlockBuffer(ResourceCollection->Buffer);
+
+			TConstArrayView<FRHIResourceCollectionMember> CommandMemberUpdates = RHICmdList.IsTopOfPipe() ? RHICmdList.AllocArray(MemberUpdates) : MemberUpdates;
+			RHICmdList.EnqueueLambda([ResourceCollection, StartIndex, CommandMemberUpdates](FRHICommandListBase& RHICmdList)
+			{
+				ResourceCollection->UpdateMembers(StartIndex, CommandMemberUpdates);
+			});
+		}
 	}
 }
 
