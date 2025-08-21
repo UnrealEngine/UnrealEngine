@@ -7,6 +7,8 @@
 #include "SlateOptMacros.h"
 #include "Textures/SlateIcon.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SSeparator.h"
+#include "Widgets/SToolTip.h"
 #include "Widgets/Text/STextBlock.h"
 
 // TraceServices
@@ -759,6 +761,7 @@ void SModulesView::Construct(const FArguments& InArgs)
 		[
 			SNew(SHorizontalBox)
 
+			// Module stats
 			+ SHorizontalBox::Slot()
 			.VAlign(VAlign_Center)
 			.Padding(2.0f, 0.0f)
@@ -766,6 +769,115 @@ void SModulesView::Construct(const FArguments& InArgs)
 			[
 				SNew(STextBlock)
 				.Text(this, &SModulesView::GetStatsText)
+			]
+
+			// Search Path Information
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Right)
+			.Padding(2.0f, 0.0f)
+			.FillWidth(1)
+			[
+				SNew(SHorizontalBox)
+				.ToolTip(
+					SNew(SToolTip)
+					[
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						[
+							SNew(SVerticalBox)
+
+							+ SVerticalBox::Slot()
+							.AutoHeight()
+							.Padding(2.0f)
+							[
+								SNew(SSeparator)
+								.Orientation(Orient_Horizontal)
+							]
+
+							+ SVerticalBox::Slot()
+							.AutoHeight()
+							.Padding(2.0f)
+							[
+								SNew(SHorizontalBox)
+
+								// Directory Information
+								+ SHorizontalBox::Slot()
+								.AutoWidth()
+								.Padding(2.0f)
+								[
+									SNew(STextBlock)
+									.Text(LOCTEXT("TT_SymbolDirectoryWarning", ".EXE/.DLL and .PDB files must all be located in the same folder."))
+									.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.TooltipBold"))
+								]
+							]
+
+							+ SVerticalBox::Slot()
+							.AutoHeight()
+							.Padding(2.0f)
+							[
+								SNew(SSeparator)
+								.Orientation(Orient_Horizontal)
+							]
+
+							+ SVerticalBox::Slot()
+							.AutoHeight()
+							.Padding(2.0f)
+							[
+								SNew(SHorizontalBox)
+
+								// Search Paths
+								+ SHorizontalBox::Slot()
+								.AutoWidth()
+								.Padding(2.0f)
+								[
+									SNew(STextBlock)
+									.Text(LOCTEXT("TT_SearchPaths", "Search Path(s):"))
+									.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.TooltipBold"))
+								]
+
+								+ SHorizontalBox::Slot()
+								.AutoWidth()
+								.Padding(2.0f)
+								[
+									SNew(STextBlock)
+									.Text(this, &SModulesView::GetSymbolSearchPaths)
+									.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.Tooltip"))
+								]
+							]
+
+							+ SVerticalBox::Slot()
+							.AutoHeight()
+							.Padding(2.0f)
+							[
+								SNew(SSeparator)
+								.Orientation(Orient_Horizontal)
+							]
+						]
+					]
+				)
+
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Center)
+				.Padding(2.0f, 0.0f)
+				.AutoWidth()
+				[
+					SNew(SImage)
+					.Image(FInsightsStyle::GetBrush("Icons.Hint.TreeItem"))
+				]
+				
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Center)
+				.Padding(2.0f, 0.0f)
+				.AutoWidth()
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("SearchPaths", "Search Paths"))
+				]
 			]
 		]
 	];
@@ -856,6 +968,33 @@ FText SModulesView::GetStatsText() const
 FSlateColor SModulesView::GetStatsTextColor() const
 {
 	return FSlateColor(FLinearColor(1.0f, 1.0f, 1.0f, 1.0f));
+}
+	
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SModulesView::GetSymbolSearchPaths() const
+{
+	const TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+	if (const TraceServices::IModuleProvider* ModuleProvider = Session->ReadProvider<TraceServices::IModuleProvider>("ModuleProvider"))
+	{
+		if (ModuleProvider)
+		{
+			TStringBuilder<2048> PathsListStr;
+			ModuleProvider->EnumerateSymbolSearchPaths([&](FStringView Path)
+			{
+				FString CleanedPath = FString(Path);
+				CleanedPath.TrimQuotesInline();
+				PathsListStr << (TEXT("%s"), PathsListStr.Len() ? "\n" : "") << TEXT("\u2022 ") << CleanedPath;
+			});
+			
+			if (PathsListStr.Len())
+			{
+				return FText::FromStringView(PathsListStr);
+			}
+		}
+	}
+	
+	return LOCTEXT("SymbolResolutionNoPaths", " No symbol paths have been setup. \n Use configuration file, UE_INSIGHTS_SYMBOL_PATH environment variable or manually select a file or directory from the Modules view.");
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

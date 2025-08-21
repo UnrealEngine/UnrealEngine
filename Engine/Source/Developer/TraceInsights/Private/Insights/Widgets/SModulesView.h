@@ -81,6 +81,8 @@ protected:
 	FText GetStatsText() const;
 	FSlateColor GetStatsTextColor() const;
 
+	FText GetSymbolSearchPaths() const;
+
 	TSharedPtr<SWidget> ListView_GetContextMenu();
 	FText LoadSymbolsFile_Label() const;
 	FText LoadSymbolsDirectory_Label() const;
