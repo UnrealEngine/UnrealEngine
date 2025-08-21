@@ -395,8 +395,6 @@ void UWorldPartitionStreamingPolicy::UpdateStreamingStateInternal(const FUpdateS
 
 	OutTargetState.bUpdateServerEpoch = false;
 
-	check(InParams.World);
-	check(InParams.World->IsGameWorld());
 	check(InParams.FrameActivateCells.IsEmpty());
 	check(InParams.FrameLoadCells.IsEmpty());
 	check(OutTargetState.IsEmpty());
@@ -412,7 +410,7 @@ void UWorldPartitionStreamingPolicy::UpdateStreamingStateInternal(const FUpdateS
 
 	if (InParams.bCanStream)
 	{
-		if (!InParams.bIsServer || InParams.bIsServerStreamingEnabled || AWorldPartitionReplay::IsPlaybackEnabled(InParams.World))
+		if (!InParams.bIsServer || InParams.bIsServerStreamingEnabled || InParams.bIsPlaybackEnabled)
 		{
 			// When world partition can't stream, all cells must be unloaded
 			if (InParams.RuntimeHash)
@@ -659,7 +657,15 @@ void UWorldPartitionStreamingPolicy::UpdateStreamingStateInternal(const FUpdateS
 
 	if (InParams.RuntimeHash)
 	{
-		OutTargetState.StreamingPerformance = InParams.RuntimeHash->GetStreamingPerformance(InParams.FrameActivateCells, OutTargetState.bBlockOnSlowStreaming);
+		if (!InParams.bMatchStarted)
+		{
+			OutTargetState.StreamingPerformance = EWorldPartitionStreamingPerformance::Good;
+			OutTargetState.bBlockOnSlowStreaming = false;
+		}
+		else
+		{
+			OutTargetState.StreamingPerformance = InParams.RuntimeHash->GetStreamingPerformance(InParams.FrameActivateCells, OutTargetState.bBlockOnSlowStreaming);
+		}
 	}
 }
 
@@ -1260,6 +1266,8 @@ UWorldPartitionStreamingPolicy::FUpdateStreamingStateParams::FUpdateStreamingSta
 	, bIsServerStreamingEnabled(InPolicy->GetOuterUWorldPartition()->IsServerStreamingEnabled())
 	, bIsServerStreamingOutEnabled(InPolicy->GetOuterUWorldPartition()->IsServerStreamingOutEnabled())
 	, bIsBlockingCausedByBadStreamingPerformance(InPolicy->IsInBlockTillLevelStreamingCompleted(true))
+	, bIsPlaybackEnabled(AWorldPartitionReplay::IsPlaybackEnabled(InPolicy->GetWorld()))
+	, bMatchStarted(InPolicy->GetWorld()->bMatchStarted)
 	, bShouldMergeStreamingSourceInfo(InPolicy->bShouldMergeStreamingSourceInfo)
 	, PolicyUpdateStreamingStateEpoch(InPolicy->UpdateStreamingStateCounter)
 	, DataLayersLogicOperator(InPolicy->GetOuterUWorldPartition()->GetDataLayersLogicOperator())
@@ -1271,6 +1279,7 @@ UWorldPartitionStreamingPolicy::FUpdateStreamingStateParams::FUpdateStreamingSta
 	, WorldDataLayersEffectiveStatesRef(FWorldDataLayersEffectiveStatesAccessor::Get(InPolicy->GetOuterUWorldPartition()->GetTypedOuter<UWorld>()->GetWorldDataLayers()))
 {
 	check(IsInGameThread());
+	check(World->IsGameWorld());
 }
 
 UWorldPartitionStreamingPolicy::FUpdateStreamingStateParams& UWorldPartitionStreamingPolicy::FUpdateStreamingStateParams::SetRequiredWorldDataLayersEffectiveStatesCopy(bool bInRequiredEffectiveStatesCopy)

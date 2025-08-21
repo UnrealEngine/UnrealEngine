@@ -624,10 +624,8 @@ EWorldPartitionStreamingPerformance UWorldPartitionRuntimeHash::GetStreamingPerf
 	EWorldPartitionStreamingPerformance StreamingPerformance = EWorldPartitionStreamingPerformance::Good;
 	bOutShouldBlock = false;
 
-	if (!CellsToActivate.IsEmpty() && GetWorld()->bMatchStarted)
+	if (!CellsToActivate.IsEmpty())
 	{
-		UWorld* World = GetWorld();
-
 		for (const UWorldPartitionRuntimeCell* Cell : CellsToActivate)
 		{
 			if (!Cell->IsAlwaysLoaded() && Cell->GetStreamingStatus() != LEVEL_Visible)

@@ -181,6 +181,8 @@ private:
 		const bool bIsServerStreamingEnabled;
 		const bool bIsServerStreamingOutEnabled;
 		const bool bIsBlockingCausedByBadStreamingPerformance;
+		const bool bIsPlaybackEnabled;
+		const bool bMatchStarted;
 		const bool bShouldMergeStreamingSourceInfo;
 		const int32 PolicyUpdateStreamingStateEpoch;
 		const EWorldPartitionDataLayersLogicOperator DataLayersLogicOperator;
