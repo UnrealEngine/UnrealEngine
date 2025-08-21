@@ -70,7 +70,8 @@ class UMaterialExpressionBlendMaterialAttributes : public UMaterialExpression
 };
 
 
-UCLASS(collapsecategories, hidecategories = Object, MinimalAPI)
+/** Deprecated blend expression used by substrate material layers prototype. */
+UCLASS(collapsecategories, hidecategories = Object, MinimalAPI, meta = (Private))
 class UMaterialExpressionLegacyBlendMaterialAttributes : public UMaterialExpressionBlendMaterialAttributes
 {
 	GENERATED_UCLASS_BODY()
@@ -91,14 +92,4 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = MaterialAttributes)
 	TEnumAsByte<EMaterialAttributeBlendFunction::Type> BlendFunctionType;
-
-#if WITH_EDITOR
-	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
-	virtual FExpressionInput* GetInput(int32 InputIndex) override;
-	virtual FName GetInputName(int32 InputIndex) const override;
-	virtual bool IsInputConnectionRequired(int32 InputIndex) const override;
-	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
-	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-#endif // WITH_EDITOR
 };

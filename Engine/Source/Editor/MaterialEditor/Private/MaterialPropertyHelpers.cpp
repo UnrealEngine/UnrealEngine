@@ -142,18 +142,13 @@ void FMaterialPropertyHelpers::OnMaterialLayerAssetChanged(const struct FAssetDa
 			{
 				InMaterialFunction->Layers[Index] = LayerFunction;
 				InMaterialFunction->UnlinkLayerFromParent(Index);
-				if(Substrate::IsMaterialLayeringSupportEnabled())
-				{
-					// update name of the layer
-					InMaterialFunction->EditorOnly.LayerNames[Index] = FText::FromName(InAssetData.AssetName);
-				}
 			}
 			break;
 		case EMaterialParameterAssociation::BlendParameter:
 			if (InMaterialFunction->Blends[Index] != LayerFunction)
 			{
 				InMaterialFunction->Blends[Index] = LayerFunction;
-				InMaterialFunction->UnlinkLayerFromParent(Substrate::IsMaterialLayeringSupportEnabled() ? Index : Index + 1); // Blend indices are offset by 1 in legacy, no blend for base layer
+				InMaterialFunction->UnlinkLayerFromParent(Index + 1); // Blend indices are offset by 1, no blend for base layer
 			}
 			break;
 		default:

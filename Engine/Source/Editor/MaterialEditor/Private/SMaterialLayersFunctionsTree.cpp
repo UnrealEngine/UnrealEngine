@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SMaterialLayersFunctionsTree.h"
-#include "SMaterialSubstrateTree.h"
 #include "MaterialEditor/DEditorMaterialLayersParameterValue.h"
 #include "MaterialEditor/MaterialEditorInstanceConstant.h"
 #include "Materials/Material.h"
@@ -1448,13 +1447,6 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 	TSharedRef<SWidget> ThumbnailWidget = SNullWidget::NullWidget;
 	TSharedPtr<SBox> ThumbnailBox = nullptr;
 	FText MaterialName = FText::GetEmpty();
-	if (Substrate::IsMaterialLayeringSupportEnabled())
-	{
-		UObject* ThumbnailObject = MaterialEditorInstance->GetMaterialInterface().Get();
-		const TSharedPtr<FAssetThumbnail> AssetThumbnail = MakeShareable(new FAssetThumbnail(ThumbnailObject, ThumbnailSize, ThumbnailSize, NestedTree->GetTreeThumbnailPool()));
-		ThumbnailWidget = AssetThumbnail->MakeThumbnailWidget();
-		MaterialName = FText::FromName(MaterialEditorInstance->GetMaterialInterface()->GetFName());
-	}
 	
 	if (LayerParameter != nullptr)
 	{
@@ -1464,63 +1456,16 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 				return NestedTree->RelinkLayersToParent();
 			});
 		
-		if (Substrate::IsMaterialLayeringSupportEnabled())
-		{
-			HeaderBox = SNew(SHorizontalBox)
+		HeaderBox = SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
-				.AutoWidth()
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Center)
-					.Padding(4.0f)
-					.MaxWidth(ThumbnailSize)
-					[
-						SAssignNew(ThumbnailBox, SBox)
-						.MaxDesiredWidth(ThumbnailSize)
-						.MaxDesiredWidth(ThumbnailSize)
-						.MaxDesiredHeight(ThumbnailSize)
-						.MinDesiredHeight(ThumbnailSize)
-						[
-							ThumbnailWidget
-						]
-					]
-
-				+ SHorizontalBox::Slot()
-				.VAlign(VAlign_Center)
-				.AutoWidth()
-				.Padding(8.0f, 0.0f)
-				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot()
-					.AutoHeight()
-					[
-						SNew(STextBlock)
-						.Text(MaterialName)
-						.TextStyle(FAppStyle::Get(), "LargeText")
-					]
-
-					+ SVerticalBox::Slot()
-					.Padding(0, 4)
-					.AutoHeight()
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("MaterialInstance", "Material Instance"))
-						.TextStyle(FAppStyle::Get(), "NormalText.Important")
-					]
-				];
-		}
-		else
-		{
-			HeaderBox = SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.Padding(FMargin(4.0f, 0.0f))
-				.HAlign(HAlign_Left)
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock)
-					.Text(LOCTEXT("MaterialLayers", "Material Layers"))
-				];
-		}
+			.Padding(FMargin(4.0f, 0.0f))
+			.HAlign(HAlign_Left)
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("MaterialLayers", "Material Layers"))
+			];
 
 		this->ChildSlot
 			[
@@ -1539,119 +1484,57 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 		];
 		if (FMaterialPropertyHelpers::IsOverriddenExpression(NestedTree->GetFunctionParameter()))
 		{
-			if (Substrate::IsMaterialLayeringSupportEnabled())
-			{
-				FMenuBuilder DetailViewOptions( true, nullptr);
-				DetailViewOptions.AddMenuEntry(
-				LOCTEXT("AddMaterialSlab", "Add Material Slab"),
-				LOCTEXT("AddMaterialSlab_ToolTip", "Add new Material Slab to the Substrate tree"),
-				FSlateIcon(),
-				FUIAction(FExecuteAction::CreateSPLambda(this, [this]()
+			HeaderBox->AddSlot()
+				.HAlign(HAlign_Left)
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+				PropertyCustomizationHelpers::MakeAddButton(FSimpleDelegate::CreateSPLambda(this, [this]()
 					{
 						NestedTree->AddRootNodeLayer();
-					})));
+					}))
+				];
+		}
 
-				if (NestedTree->GetRelinkLayersToParentVisibility() == EVisibility::Visible)
+		HeaderBox->AddSlot()
+			.FillWidth(1.0f)
+			[
+				SNullWidget::NullWidget
+			];
+		HeaderBox->AddSlot()
+			.AutoWidth()
+			.Padding(2.0f)
+			[
+				SNew(SButton)
+				.Text(LOCTEXT("Relink", "Relink"))
+				.HAlign(HAlign_Center)
+				.OnClicked(OnRelinkToParent)
+				.ToolTipText(LOCTEXT("RelinkToParentLayers", "Relink to Parent Layers and Blends"))
+				.Visibility_Lambda([this]()
 				{
-					DetailViewOptions.AddMenuEntry(
-					LOCTEXT("Relink", "Relink"),
-					LOCTEXT("RelinkToParentLayers", "Relink to Parent Layers and Blends"),
-					FSlateIcon(),
-					FUIAction(FExecuteAction::CreateSPLambda(this, [this]()
-					{
-						NestedTree->RelinkLayersToParent();
-					})));
-				}
-				DetailViewOptions.AddMenuEntry(
-				LOCTEXT("SaveSibling", "Save Sibling"),
-				LOCTEXT("SaveToSiblingInstance", "Save to Sibling Instance"),
-				FSlateIcon(),
-				FUIAction(FExecuteAction::CreateLambda([this, OnSiblingButtonClicked]()	{ OnSiblingButtonClicked.Execute(); })));
-
-				DetailViewOptions.AddMenuEntry(
-				LOCTEXT("SaveChild", "Save Child"),
-				LOCTEXT("SaveToChildInstance", "Save To Child Instance"),
-				FSlateIcon(),
-				FUIAction(FExecuteAction::CreateLambda([this, OnChildButtonClicked]()	{ OnChildButtonClicked.Execute(); })));
-
-				HeaderBox->AddSlot()
-				.FillWidth(1.0f)
-				[
-					SNullWidget::NullWidget
-				];
-				HeaderBox->AddSlot()
-					.HAlign(HAlign_Right)
-					.AutoWidth()
-					.Padding(2.0f)
-					.VAlign(VAlign_Center)
-					[
-						SNew(SComboButton)
-							.ContentPadding(0.f)
-							.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("StatusBar.StatusBarEllipsisComboButton"))
-							.HasDownArrow(true)
-							.MenuContent()
-							[
-								DetailViewOptions.MakeWidget()
-							]
-					];
-			}
-			else
-			{
-				HeaderBox->AddSlot()
-					.HAlign(HAlign_Left)
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					[
-					PropertyCustomizationHelpers::MakeAddButton(FSimpleDelegate::CreateSPLambda(this, [this]()
-						{
-							NestedTree->AddRootNodeLayer();
-						}))
-					];
-			}
-		}
-
-		if (!Substrate::IsMaterialLayeringSupportEnabled())
-		{
-			HeaderBox->AddSlot()
-				.FillWidth(1.0f)
-				[
-					SNullWidget::NullWidget
-				];
-			HeaderBox->AddSlot()
+					return NestedTree->GetRelinkLayersToParentVisibility();
+				})
+			];
+		HeaderBox->AddSlot()
 				.AutoWidth()
 				.Padding(2.0f)
 				[
 					SNew(SButton)
-					.Text(LOCTEXT("Relink", "Relink"))
+					.Text(LOCTEXT("SaveSibling", "Save Sibling"))
 					.HAlign(HAlign_Center)
-					.OnClicked(OnRelinkToParent)
-					.ToolTipText(LOCTEXT("RelinkToParentLayers", "Relink to Parent Layers and Blends"))
-					.Visibility_Lambda([this]()
-					{
-						return NestedTree->GetRelinkLayersToParentVisibility();
-					})
+					.OnClicked(OnSiblingButtonClicked)
+					.ToolTipText(LOCTEXT("SaveToSiblingInstance", "Save to Sibling Instance"))
 				];
-			HeaderBox->AddSlot()
-					.AutoWidth()
-					.Padding(2.0f)
-					[
-						SNew(SButton)
-						.Text(LOCTEXT("SaveSibling", "Save Sibling"))
-						.HAlign(HAlign_Center)
-						.OnClicked(OnSiblingButtonClicked)
-						.ToolTipText(LOCTEXT("SaveToSiblingInstance", "Save to Sibling Instance"))
-					];
-			HeaderBox->AddSlot()
-				.AutoWidth()
-				.Padding(2.0f)
-				[
-					SNew(SButton)
-					.Text(LOCTEXT("SaveChild", "Save Child"))
-					.HAlign(HAlign_Center)
-					.OnClicked(OnChildButtonClicked)
-					.ToolTipText(LOCTEXT("SaveToChildInstance", "Save To Child Instance"))
-				];
-		}
+		HeaderBox->AddSlot()
+			.AutoWidth()
+			.Padding(2.0f)
+			[
+				SNew(SButton)
+				.Text(LOCTEXT("SaveChild", "Save Child"))
+				.HAlign(HAlign_Center)
+				.OnClicked(OnChildButtonClicked)
+				.ToolTipText(LOCTEXT("SaveToChildInstance", "Save To Child Instance"))
+			];
 	}
 	else
 	{
@@ -1671,29 +1554,16 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 
 void SMaterialLayersFunctionsInstanceWrapper::Construct(const FArguments& InArgs)
 {
-	if (Substrate::IsMaterialLayeringSupportEnabled())
-	{
-		NestedTree = SNew(SMaterialSubstrateTree)
-			.InMaterialEditorInstance(InArgs._InMaterialEditorInstance)
-			.InGenerator(InArgs._InGenerator)
-			.InWrapper(this)
-			.InShowHiddenDelegate(InArgs._InShowHiddenDelegate);
-	}
-	else
-	{
-		NestedTree = SNew(SMaterialLayersFunctionsInstanceTree)
-			.InMaterialEditorInstance(Cast<UMaterialEditorInstanceConstant>(InArgs._InMaterialEditorInstance))
-			.InWrapper(this)
-			.InShowHiddenDelegate(InArgs._InShowHiddenDelegate)
-			.InNotifyHook(InArgs._InNotifyHook);
-	}
-	
+	NestedTree = SNew(SMaterialLayersFunctionsInstanceTree)
+		.InMaterialEditorInstance(Cast<UMaterialEditorInstanceConstant>(InArgs._InMaterialEditorInstance))
+		.InWrapper(this)
+		.InShowHiddenDelegate(InArgs._InShowHiddenDelegate)
+		.InNotifyHook(InArgs._InNotifyHook);
 
 	LayerParameter = NestedTree->GetFunctionParameter();
 
 	MaterialEditorInstance = InArgs._InMaterialEditorInstance;
 	Refresh();
-
 }
 
 void SMaterialLayersFunctionsInstanceWrapper::SetEditorInstance(UMaterialEditorParameters* InMaterialEditorInstance)

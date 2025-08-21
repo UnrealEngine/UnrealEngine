@@ -244,32 +244,18 @@ static const TSharedRef<SWidget> InternalProcessOperatorAsThumbnails(
 		}
 		case SUBSTRATE_OPERATOR_BSDF_LEGACY:	// legacy BSDF should have been converted to BSDF already.
 		case SUBSTRATE_OPERATOR_BSDF:
-			{
-				int32 ExpressionIndex = INDEX_NONE;
-				const float ThumbnailSize = 40.0f;
-				UObject* ThumbnailObject = nullptr;
+		{
+			int32 ExpressionIndex = INDEX_NONE;
+			const float ThumbnailSize = 40.0f;
+			UObject* ThumbnailObject = nullptr;
 
-				if(Substrate::IsMaterialLayeringSupportEnabled())
-				{
-					const TSharedPtr<FMaterialLayersFunctionsRuntimeGraphCache> LayerTreeCache = LayersFunctions->RuntimeGraphCache;
-					if (LayerTreeCache)
-					{
-						ExpressionIndex = LayerTreeCache->FindExpressionIndex(Op.MaterialExpressionGuid, LayersFunctions);
-					}
-					if (ExpressionIndex >= 0)
-					{
-						ThumbnailObject = LayerTreeCache->NodePreviewMaterials[ExpressionIndex];
-					}
-				}
-
-				const TSharedPtr<FAssetThumbnail> AssetThumbnail = MakeShareable(new FAssetThumbnail(ThumbnailObject, ThumbnailSize, ThumbnailSize, UThumbnailManager::Get().GetSharedThumbnailPool()));
-				TSharedRef<SWidget> ThumbnailWidget = SNew(SBorder)
-					.Padding(2.0f)
-					[
-						AssetThumbnail->MakeThumbnailWidget()
-					];
+			const TSharedPtr<FAssetThumbnail> AssetThumbnail = MakeShareable(new FAssetThumbnail(ThumbnailObject, ThumbnailSize, ThumbnailSize, UThumbnailManager::Get().GetSharedThumbnailPool()));
+			TSharedRef<SWidget> ThumbnailWidget = SNew(SBorder)
+				.Padding(2.0f)
+				[
+					AssetThumbnail->MakeThumbnailWidget()
+				];
 			AssetThumbnail->SetRealTime(true);
-			//	ThumbnailWidget->SetOnMouseDoubleClick(FPointerEventHandler::CreateSP(this, &SMaterialSubstrateTree::OnThumbnailDoubleClick, InAssociation, InIndex));
 			return ThumbnailWidget;
 		}
 	}

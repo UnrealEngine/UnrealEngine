@@ -583,13 +583,6 @@ void FMaterialEditorUtilities::GetVisibleMaterialParametersFromExpression(
 				TArray<TObjectPtr<UMaterialExpressionMaterialFunctionCall>>& LayerCallers = LayersExpression->LayerCallers;
 				TArray<TObjectPtr<UMaterialExpressionMaterialFunctionCall>>& BlendCallers = LayersExpression->BlendCallers;
 				
-				if(Substrate::IsMaterialLayeringSupportEnabled())
-				{
-					TSharedPtr< FMaterialLayersFunctionsRuntimeGraphCache > LayerRuntimeTree = LayersValue.RuntimeGraphCache;
-					LayerCallers = LayerRuntimeTree->LayerCallers;
-					BlendCallers = LayerRuntimeTree->BlendCallers;
-				}
-
 				for (auto& Layer : LayerCallers)
 				{
 					// Possible that Layer->FunctionOutputs will be empty if this is a newly create layer

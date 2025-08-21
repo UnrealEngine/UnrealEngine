@@ -261,9 +261,8 @@ void FMaterialInstanceEditor::RegisterTabSpawners(const TSharedRef<class FTabMan
 
 	if (!bIsFunctionPreviewMaterial)
 	{
-		FText DisplayName = Substrate::IsMaterialLayeringSupportEnabled() ? LOCTEXT("MaterialLayersTab", "Material Layers") : LOCTEXT("LayerPropertiesTab", "Layer Parameters");
 		InTabManager->RegisterTabSpawner(FMaterialInstanceEditorTabs::LayerPropertiesTabId, FOnSpawnTab::CreateSP(this, &FMaterialInstanceEditor::SpawnTab_LayerProperties))
-			.SetDisplayName(DisplayName)
+			.SetDisplayName(LOCTEXT("LayerPropertiesTab", "Layer Parameters"))
 			.SetGroup(WorkspaceMenuCategoryRef)
 			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Layers"));
 	}
@@ -272,19 +271,6 @@ void FMaterialInstanceEditor::RegisterTabSpawners(const TSharedRef<class FTabMan
 		.SetDisplayName(LOCTEXT("PreviewSceneSettingsTab", "Preview Scene Settings"))
 		.SetGroup(WorkspaceMenuCategoryRef)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
-
-	if(Substrate::IsMaterialLayeringSupportEnabled())
-	{
-		InTabManager->RegisterTabSpawner(FMaterialInstanceEditorTabs::AssetBrowserTabId, FOnSpawnTab::CreateSP(this, &FMaterialInstanceEditor::SpawnTab_AssetBrowser))
-			.SetDisplayName(LOCTEXT("AssetBrowserTab", "Asset Browser"))
-			.SetGroup(WorkspaceMenuCategoryRef)
-			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
-
-		InTabManager->RegisterTabSpawner(FMaterialInstanceEditorTabs::SubstrateTabId, FOnSpawnTab::CreateSP(this, &FMaterialInstanceEditor::SpawnTab_Substrate))
-			.SetDisplayName(LOCTEXT("SubstrateTab", "Substrate"))
-			.SetGroup(WorkspaceMenuCategoryRef)
-			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.Tabs.Palette"));	// SUBSTRATE_TODO a Substrate icon
-	}
 
 	MaterialStatsManager->RegisterTabs();
 
@@ -302,11 +288,6 @@ void FMaterialInstanceEditor::UnregisterTabSpawners(const TSharedRef<class FTabM
 		InTabManager->UnregisterTabSpawner(FMaterialInstanceEditorTabs::LayerPropertiesTabId);
 	}
 	InTabManager->UnregisterTabSpawner( FMaterialInstanceEditorTabs::PreviewSettingsTabId );
-	if(Substrate::IsMaterialLayeringSupportEnabled())
-	{
-		InTabManager->UnregisterTabSpawner( FMaterialInstanceEditorTabs::AssetBrowserTabId );
-		InTabManager->UnregisterTabSpawner(FMaterialInstanceEditorTabs::SubstrateTabId);
-	}
 
 	MaterialStatsManager->UnregisterTabs();
 
@@ -484,73 +465,28 @@ void FMaterialInstanceEditor::InitMaterialInstanceEditor( const EToolkitMode::Ty
 
 	if (!bIsFunctionPreviewMaterial)
 	{
-		
-		if(Substrate::IsMaterialLayeringSupportEnabled())
-		{
-			StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_MaterialInstanceEditor_Layout_v9")
-				->AddArea
+		StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_MaterialInstanceEditor_Layout_v8")
+			->AddArea
+			(
+				FTabManager::NewPrimaryArea()->SetOrientation(Orient_Vertical)
+				->Split
 				(
-					FTabManager::NewPrimaryArea()->SetOrientation(Orient_Vertical)
+					FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)->SetSizeCoefficient(0.9f)
 					->Split
 					(
-						FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)->SetSizeCoefficient(0.9f)
-						->Split
-						(
-							FTabManager::NewStack()->SetSizeCoefficient(0.70f)->SetHideTabWell(true)
-							->AddTab(FMaterialInstanceEditorTabs::PreviewTabId, ETabState::OpenedTab)
-							->AddTab(FMaterialInstanceEditorTabs::PreviewSettingsTabId, ETabState::ClosedTab)
-						)
-						->Split
-						(
-							FTabManager::NewSplitter()->SetOrientation(Orient_Vertical)->SetSizeCoefficient(0.7f)
-							->Split
-							(
-						FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)->SetSizeCoefficient(0.3f)
-								->Split
-								(
-									FTabManager::NewStack()/*->SetSizeCoefficient(0.30f)*/
-									->AddTab(FMaterialInstanceEditorTabs::LayerPropertiesTabId, ETabState::OpenedTab)
-								)
-								->Split
-								(
-									FTabManager::NewStack()/*->SetSizeCoefficient(0.30f)*/
-									->AddTab(FMaterialInstanceEditorTabs::AssetBrowserTabId, ETabState::OpenedTab)
-								)
-							)
-							->Split
-							(
-							FTabManager::NewStack()->SetSizeCoefficient(0.30f)
-									->AddTab(FMaterialInstanceEditorTabs::PropertiesTabId, ETabState::OpenedTab)
-							)
-						)
+						FTabManager::NewStack()->SetSizeCoefficient(0.70f)->SetHideTabWell(true)
+						->AddTab(FMaterialInstanceEditorTabs::PreviewTabId, ETabState::OpenedTab)
+						->AddTab(FMaterialInstanceEditorTabs::PreviewSettingsTabId, ETabState::ClosedTab)
 					)
-				);
-		}
-		else
-		{
-			StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_MaterialInstanceEditor_Layout_v8")
-				->AddArea
-				(
-					FTabManager::NewPrimaryArea()->SetOrientation(Orient_Vertical)
 					->Split
 					(
-						FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)->SetSizeCoefficient(0.9f)
-						->Split
-						(
-							FTabManager::NewStack()->SetSizeCoefficient(0.70f)->SetHideTabWell(true)
-							->AddTab(FMaterialInstanceEditorTabs::PreviewTabId, ETabState::OpenedTab)
-							->AddTab(FMaterialInstanceEditorTabs::PreviewSettingsTabId, ETabState::ClosedTab)
-						)
-						->Split
-						(
-							FTabManager::NewStack()->SetSizeCoefficient(0.30f)
-							->AddTab(FMaterialInstanceEditorTabs::PropertiesTabId, ETabState::OpenedTab)
-							->AddTab(FMaterialInstanceEditorTabs::LayerPropertiesTabId, ETabState::OpenedTab)
-							->SetForegroundTab(FMaterialInstanceEditorTabs::PropertiesTabId)
-						)
+						FTabManager::NewStack()->SetSizeCoefficient(0.30f)
+						->AddTab(FMaterialInstanceEditorTabs::PropertiesTabId, ETabState::OpenedTab)
+						->AddTab(FMaterialInstanceEditorTabs::LayerPropertiesTabId, ETabState::OpenedTab)
+						->SetForegroundTab(FMaterialInstanceEditorTabs::PropertiesTabId)
 					)
-				);
-		}
+				)
+			);
 	}
 	
 	const bool bCreateDefaultStandaloneMenu = true;
@@ -1126,32 +1062,18 @@ TSharedRef<SDockTab> FMaterialInstanceEditor::SpawnTab_LayerProperties(const FSp
 {
 	check(Args.GetTabId().TabType == FMaterialInstanceEditorTabs::LayerPropertiesTabId);
 
-	if(Substrate::IsMaterialLayeringSupportEnabled())
-	{
-		TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
-		.Label(LOCTEXT("MaterialLayerPropertiesTitle", "Layer Parameters"))
-		[
-			MaterialLayersFunctionsInstance.ToSharedRef()
-		];
+	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
+	.Label(LOCTEXT("MaterialLayerPropertiesTitle", "Layer Parameters"))
+	[
+		SNew(SBorder)
+			.Padding(4)
+			[
+				MaterialLayersFunctionsInstance.ToSharedRef()
+			]
+	];
 
-		AddToSpawnedToolPanels(Args.GetTabId().TabType, SpawnedTab);
-		return SpawnedTab;
-	}
-	else
-	{
-		TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
-		.Label(LOCTEXT("MaterialLayerPropertiesTitle", "Layer Parameters"))
-		[
-			SNew(SBorder)
-				.Padding(4)
-				[
-					MaterialLayersFunctionsInstance.ToSharedRef()
-				]
-		];
-
-		AddToSpawnedToolPanels(Args.GetTabId().TabType, SpawnedTab);
-		return SpawnedTab;
-	}
+	AddToSpawnedToolPanels(Args.GetTabId().TabType, SpawnedTab);
+	return SpawnedTab;
 }
 
 TSharedRef<SDockTab> FMaterialInstanceEditor::SpawnTab_PreviewSettings(const FSpawnTabArgs& Args)
@@ -1848,11 +1770,6 @@ void FMaterialInstanceEditor::Refresh()
 	UpdatePropertyWindow();
 
 	RefreshOnScreenTextureWarnings();
-
-	if (Substrate::IsMaterialLayeringSupportEnabled() && SubstrateWidget)
-	{
-		SubstrateWidget->UpdateFromMaterial();
-	}
 }
 
 void FMaterialInstanceEditor::PostUndo( bool bSuccess )

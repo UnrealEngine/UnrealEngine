@@ -2273,7 +2273,7 @@ namespace Substrate
 
 	bool IsMaterialLayeringSupportEnabled()
 	{
-		return IsSubstrateEnabled() && CVarSubstrateEnableLayerSupport.GetValueOnAnyThread() > 0;
+		return false;
 	}
 
 	bool IsHiddenMaterialAssetConversionEnabled()

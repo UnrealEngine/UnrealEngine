@@ -782,193 +782,57 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 				// We can check the usage here and add the appropriate inputs too (e.g. Layer==1MA, Blend==2MA)
 				if (MaterialFunction->GetMaterialFunctionUsage() == EMaterialFunctionUsage::MaterialLayer)
 				{
-					if (Substrate::IsMaterialLayeringSupportEnabled())
+					UMaterialExpression* Input = CreateNewMaterialExpression(UMaterialExpressionFunctionInput::StaticClass(), FVector2D(-350, 300), false, true);
+					if (Input)
 					{
-						UMaterialExpression* Input = CreateNewMaterialExpression(UMaterialExpressionFunctionInput::StaticClass(), FVector2D(-800, 300), false, true);
-						if (Input)
-						{
-							UMaterialExpressionFunctionInput* BaseAttributesInput = Cast<UMaterialExpressionFunctionInput>(Input);
-							BaseAttributesInput->InputType = FunctionInput_MaterialAttributes;
-							BaseAttributesInput->InputName = TEXT("Material Attributes");
-							BaseAttributesInput->bUsePreviewValueAsDefault = true;
-							BaseAttributesInput->PreviewValue = FLinearColor::MakeRandomColor();
-						}
+						UMaterialExpressionFunctionInput* BaseAttributesInput = Cast<UMaterialExpressionFunctionInput>(Input);
+						BaseAttributesInput->InputType = FunctionInput_MaterialAttributes;
+						BaseAttributesInput->InputName = TEXT("Material Attributes");
+						BaseAttributesInput->bUsePreviewValueAsDefault = true;
+					}
 
-						UMaterialExpressionSetMaterialAttributes* SetMaterialAttributes = Cast<UMaterialExpressionSetMaterialAttributes>(CreateNewMaterialExpression(UMaterialExpressionSetMaterialAttributes::StaticClass(), FVector2D(0, 300), false, true));
-						UMaterialExpressionGetMaterialAttributes* GetMaterialAttributes = Cast<UMaterialExpressionGetMaterialAttributes>(CreateNewMaterialExpression(UMaterialExpressionGetMaterialAttributes::StaticClass(), FVector2D(-400, 300), false, true));
-						if (Input && SetMaterialAttributes && GetMaterialAttributes)
+					if (GetDefault<UEditorExperimentalSettings>()->bExampleLayersAndBlends)
+					{
+						UMaterialExpression* SetMaterialAttributes = CreateNewMaterialExpression(UMaterialExpressionSetMaterialAttributes::StaticClass(), FVector2D(40, 300), false, true);
+						if (Input && SetMaterialAttributes)
 						{
-							UMaterialEditingLibrary::ConnectMaterialExpressions(Input, FString(), GetMaterialAttributes, FString());
-						
-							SetMaterialAttributes->ConnectInputAttribute(MP_FrontMaterial, GetMaterialAttributes, GetMaterialAttributes->CreateOrGetOutputAttribute(MP_FrontMaterial));
-							SetMaterialAttributes->ConnectInputAttribute(MP_MaterialAttributes, GetMaterialAttributes, GetMaterialAttributes->CreateOrGetOutputAttribute(MP_MaterialAttributes));
-
+						UMaterialEditingLibrary::ConnectMaterialExpressions(Input, FString(), SetMaterialAttributes, FString());
 							UMaterialEditingLibrary::ConnectMaterialExpressions(SetMaterialAttributes, FString(), Expression, FString());
 							bMaterialDirty = true;
-						}
-
-					}
-					else
-					{
-						UMaterialExpression* Input = CreateNewMaterialExpression(UMaterialExpressionFunctionInput::StaticClass(), FVector2D(-350, 300), false, true);
-						if (Input)
-						{
-							UMaterialExpressionFunctionInput* BaseAttributesInput = Cast<UMaterialExpressionFunctionInput>(Input);
-							BaseAttributesInput->InputType = FunctionInput_MaterialAttributes;
-							BaseAttributesInput->InputName = TEXT("Material Attributes");
-							BaseAttributesInput->bUsePreviewValueAsDefault = true;
-						}
-
-						if (GetDefault<UEditorExperimentalSettings>()->bExampleLayersAndBlends)
-						{
-							UMaterialExpression* SetMaterialAttributes = CreateNewMaterialExpression(UMaterialExpressionSetMaterialAttributes::StaticClass(), FVector2D(40, 300), false, true);
-							if (Input && SetMaterialAttributes)
-							{
-							UMaterialEditingLibrary::ConnectMaterialExpressions(Input, FString(), SetMaterialAttributes, FString());
-								UMaterialEditingLibrary::ConnectMaterialExpressions(SetMaterialAttributes, FString(), Expression, FString());
-								bMaterialDirty = true;
-							}
 						}
 					}
 				}
 				else if (MaterialFunction->GetMaterialFunctionUsage() == EMaterialFunctionUsage::MaterialLayerBlend)
 				{
-					if (Substrate::IsMaterialLayeringSupportEnabled())
+					// "Top layer" should be below "bottom layer" on the graph, to align with B on blend nodes
+					UMaterialExpression* InputTop = CreateNewMaterialExpression(UMaterialExpressionFunctionInput::StaticClass(), FVector2D(-300, 400), false, true);
+					if (InputTop)
 					{
-						{
-							UMaterialExpression* InputBottom = CreateNewMaterialExpression(UMaterialExpressionFunctionInput::StaticClass(), FVector2D(-1100, 200), false, true);
-							if (InputBottom)
-							{
-								UMaterialExpressionFunctionInput* BaseAttributesInput = Cast<UMaterialExpressionFunctionInput>(InputBottom);
-								BaseAttributesInput->InputType = FunctionInput_MaterialAttributes;
-								BaseAttributesInput->InputName = TEXT("Background Layer");
-								BaseAttributesInput->bUsePreviewValueAsDefault = true;
-							}
-
-							// "Top layer" should be below "bottom layer" on the graph, to align with Foreground/B on blend nodes
-							UMaterialExpression* InputTop = CreateNewMaterialExpression(UMaterialExpressionFunctionInput::StaticClass(), FVector2D(-1100, 400), false, true);
-							if (InputTop)
-							{
-								UMaterialExpressionFunctionInput* BaseAttributesInput = Cast<UMaterialExpressionFunctionInput>(InputTop);
-								BaseAttributesInput->InputType = FunctionInput_MaterialAttributes;
-								BaseAttributesInput->InputName = TEXT("Foreground Layer");
-								BaseAttributesInput->bUsePreviewValueAsDefault = true;
-								BaseAttributesInput->PreviewValue = FLinearColor::White;
-							}
-
-							if(InputTop && InputBottom && GetDefault<UEditorExperimentalSettings>()->bExampleLayersAndBlends)
-							{
-								static TObjectPtr<UMaterialFunction> DefaultBlendFunction = FindObject<UMaterialFunction>(nullptr, DEFAULT_SUBSTRATE_MATERIALLAYERBLEND_PATH);
-								if (!DefaultBlendFunction)
-								{
-									DefaultBlendFunction = LoadObject<UMaterialFunction>(nullptr, DEFAULT_SUBSTRATE_MATERIALLAYERBLEND_PATH);
-								}
-							
-								if (DefaultBlendFunction)
-								{
-									if(UMaterialExpressionMaterialFunctionCall* BlendFunctionCall = Cast<UMaterialExpressionMaterialFunctionCall>(CreateNewMaterialExpression(UMaterialExpressionMaterialFunctionCall::StaticClass(), FVector2D(-100, 300), false, false)))
-									{
-										BlendFunctionCall->Function = MaterialFunction;
-										InputTop->MaterialExpressionEditorX = -800;
-										InputBottom->MaterialExpressionEditorX = -800;
-
-										if (BlendFunctionCall->SetMaterialFunction(DefaultBlendFunction))
-										{
-											if (BlendFunctionCall->FunctionInputs.Num() >= 8 && BlendFunctionCall->FunctionOutputs.Num() > 0)
-											{
-												BlendFunctionCall->FunctionInputs[0].Input.Connect(0, InputBottom);
-												BlendFunctionCall->FunctionInputs[1].Input.Connect(0, InputTop);
-												UMaterialEditingLibrary::ConnectMaterialExpressions(BlendFunctionCall, FString(), Expression, FString());
-
-												int32 StartIndex = 3;
-												int32 EndIndex = 7;
-												int32 BoolYPosition = 500;
-												for (int32 FunctionCallIndex = StartIndex; FunctionCallIndex <= EndIndex; FunctionCallIndex++)
-												{
-													UMaterialExpressionStaticBool* ThisBool = Cast<UMaterialExpressionStaticBool>(CreateNewMaterialExpression(UMaterialExpressionStaticBool::StaticClass(), FVector2D(-450, BoolYPosition), false, false));
-													if (ThisBool)
-													{
-														BlendFunctionCall->FunctionInputs[FunctionCallIndex].Input.Connect(0, ThisBool);
-														BoolYPosition += 80;		
-													}
-												}
-
-												bMaterialDirty = true;
-											}
-										}
-									}
-								}
-
-								if (!bMaterialDirty)
-								{
-									UMaterialExpressionSetMaterialAttributes* SetMaterialAttributes = Cast<UMaterialExpressionSetMaterialAttributes>(CreateNewMaterialExpression(UMaterialExpressionSetMaterialAttributes::StaticClass(), FVector2D(-75, 300), false, true));
-									UMaterialExpression* HorizontalMixingNode = CreateNewMaterialExpression(UMaterialExpressionSubstrateHorizontalMixing::StaticClass(), FVector2D(-350, 200), false, true);
-									UMaterialExpressionGetMaterialAttributes* GetBottomMaterialAttributes = Cast<UMaterialExpressionGetMaterialAttributes>(CreateNewMaterialExpression(UMaterialExpressionGetMaterialAttributes::StaticClass(), FVector2D(-750, 200), false, true));
-									int32 BottomFrontMaterialIndex = GetBottomMaterialAttributes ? GetBottomMaterialAttributes->CreateOrGetOutputAttribute(MP_FrontMaterial) : INDEX_NONE;
-
-									UMaterialExpression* LegacyBlendNode = CreateNewMaterialExpression(UMaterialExpressionBlendMaterialAttributes::StaticClass(), FVector2D(-350, 400), false, true);
-									UMaterialExpressionGetMaterialAttributes* GetTopMaterialAttributes = Cast< UMaterialExpressionGetMaterialAttributes>(CreateNewMaterialExpression(UMaterialExpressionGetMaterialAttributes::StaticClass(), FVector2D(-750, 400), false, true));
-									int32 TopFrontMaterialIndex = GetTopMaterialAttributes ? GetTopMaterialAttributes->CreateOrGetOutputAttribute(MP_FrontMaterial) : INDEX_NONE;
-
-									if (SetMaterialAttributes 
-										&& HorizontalMixingNode 
-										&& BottomFrontMaterialIndex > 0 
-										&& LegacyBlendNode 
-										&& TopFrontMaterialIndex > 0)
-									{
-										const FString FrontMaterialName = FMaterialAttributeDefinitionMap::GetAttributeName(MP_FrontMaterial);
-										const FString MaterialAttributesName = FMaterialAttributeDefinitionMap::GetAttributeName(MP_MaterialAttributes);
-
-										UMaterialEditingLibrary::ConnectMaterialExpressions(InputBottom, FString(), GetBottomMaterialAttributes, FString());
-										UMaterialEditingLibrary::ConnectMaterialExpressions(GetBottomMaterialAttributes, FrontMaterialName, HorizontalMixingNode, FString("Background"));
-										UMaterialEditingLibrary::ConnectMaterialExpressions(GetBottomMaterialAttributes, MaterialAttributesName, LegacyBlendNode, FString("A"));
-
-										UMaterialEditingLibrary::ConnectMaterialExpressions(InputTop, FString(), GetTopMaterialAttributes, FString());
-										UMaterialEditingLibrary::ConnectMaterialExpressions(GetTopMaterialAttributes, FrontMaterialName, HorizontalMixingNode, FString("Foreground"));
-										UMaterialEditingLibrary::ConnectMaterialExpressions(GetTopMaterialAttributes, MaterialAttributesName, LegacyBlendNode, FString("B"));
-
-										SetMaterialAttributes->ConnectInputAttribute(MP_FrontMaterial, HorizontalMixingNode);
-										SetMaterialAttributes->ConnectInputAttribute(MP_MaterialAttributes, LegacyBlendNode);
-
-										UMaterialEditingLibrary::ConnectMaterialExpressions(SetMaterialAttributes, FString(), Expression, FString());
-										bMaterialDirty = true;
-									}
-								}
-							}
-						}
+						UMaterialExpressionFunctionInput* BaseAttributesInput = Cast<UMaterialExpressionFunctionInput>(InputTop);
+						BaseAttributesInput->InputType = FunctionInput_MaterialAttributes;
+						BaseAttributesInput->InputName = TopMaterialBlendInputName;
+						BaseAttributesInput->bUsePreviewValueAsDefault = true;
+						BaseAttributesInput->BlendInputRelevance = EBlendInputRelevance::Top;
 					}
-					else
-					{
-						// "Top layer" should be below "bottom layer" on the graph, to align with B on blend nodes
-						UMaterialExpression* InputTop = CreateNewMaterialExpression(UMaterialExpressionFunctionInput::StaticClass(), FVector2D(-300, 400), false, true);
-						if (InputTop)
-						{
-							UMaterialExpressionFunctionInput* BaseAttributesInput = Cast<UMaterialExpressionFunctionInput>(InputTop);
-							BaseAttributesInput->InputType = FunctionInput_MaterialAttributes;
-							BaseAttributesInput->InputName = TopMaterialBlendInputName;
-							BaseAttributesInput->bUsePreviewValueAsDefault = true;
-							BaseAttributesInput->BlendInputRelevance = EBlendInputRelevance::Top;
-						}
 
-						UMaterialExpression* InputBottom = CreateNewMaterialExpression(UMaterialExpressionFunctionInput::StaticClass(), FVector2D(-300, 200), false, true);
-						if (InputBottom)
+					UMaterialExpression* InputBottom = CreateNewMaterialExpression(UMaterialExpressionFunctionInput::StaticClass(), FVector2D(-300, 200), false, true);
+					if (InputBottom)
+					{
+						UMaterialExpressionFunctionInput* BaseAttributesInput = Cast<UMaterialExpressionFunctionInput>(InputBottom);
+						BaseAttributesInput->InputType = FunctionInput_MaterialAttributes;
+						BaseAttributesInput->InputName = BottomMaterialBlendInputName;
+						BaseAttributesInput->bUsePreviewValueAsDefault = true;
+						BaseAttributesInput->BlendInputRelevance = EBlendInputRelevance::Bottom;
+					}
+					if (GetDefault<UEditorExperimentalSettings>()->bExampleLayersAndBlends)
+					{
+						UMaterialExpression* BlendMaterialAttributes = CreateNewMaterialExpression(UMaterialExpressionBlendMaterialAttributes::StaticClass(), FVector2D(40, 300), false, true);
+						if (InputTop && InputBottom && BlendMaterialAttributes)
 						{
-							UMaterialExpressionFunctionInput* BaseAttributesInput = Cast<UMaterialExpressionFunctionInput>(InputBottom);
-							BaseAttributesInput->InputType = FunctionInput_MaterialAttributes;
-							BaseAttributesInput->InputName = BottomMaterialBlendInputName;
-							BaseAttributesInput->bUsePreviewValueAsDefault = true;
-							BaseAttributesInput->BlendInputRelevance = EBlendInputRelevance::Bottom;
-						}
-						if (GetDefault<UEditorExperimentalSettings>()->bExampleLayersAndBlends)
-						{
-							UMaterialExpression* BlendMaterialAttributes = CreateNewMaterialExpression(UMaterialExpressionBlendMaterialAttributes::StaticClass(), FVector2D(40, 300), false, true);
-							if (InputTop && InputBottom && BlendMaterialAttributes)
-							{
-								UMaterialEditingLibrary::ConnectMaterialExpressions(InputBottom, FString(), BlendMaterialAttributes, FString(TEXT("A")));
-								UMaterialEditingLibrary::ConnectMaterialExpressions(InputTop, FString(), BlendMaterialAttributes, FString(TEXT("B")));
-								UMaterialEditingLibrary::ConnectMaterialExpressions(BlendMaterialAttributes, FString(), Expression, FString());
-								bMaterialDirty = true;
-							}
+							UMaterialEditingLibrary::ConnectMaterialExpressions(InputBottom, FString(), BlendMaterialAttributes, FString(TEXT("A")));
+							UMaterialEditingLibrary::ConnectMaterialExpressions(InputTop, FString(), BlendMaterialAttributes, FString(TEXT("B")));
+							UMaterialEditingLibrary::ConnectMaterialExpressions(BlendMaterialAttributes, FString(), Expression, FString());
+							bMaterialDirty = true;
 						}
 					}
 				}
@@ -1826,18 +1690,9 @@ void FMaterialEditor::CreateInternalWidgets()
 		.InGenerator(Generator)
 		.InMaterialDetailsView(MaterialDetailsView);
 
-	if(Substrate::IsMaterialLayeringSupportEnabled())
-	{
-		MaterialLayersFunctionsInstance = SNew(SMaterialLayersFunctionsInstanceWrapper)
-			.InMaterialEditorInstance(MaterialEditorInstance)
-			.InGenerator(Generator);
-	}
-	else
-	{
-		MaterialLayersFunctionsInstance = SNew(SMaterialLayersFunctionsMaterialWrapper)
-			.InMaterialEditorInstance(MaterialEditorInstance)
-			.InGenerator(Generator);
-	}
+	MaterialLayersFunctionsInstance = SNew(SMaterialLayersFunctionsMaterialWrapper)
+		.InMaterialEditorInstance(MaterialEditorInstance)
+		.InGenerator(Generator);
 
 	Palette = SNew(SMaterialPalette, SharedThis(this));
 
@@ -1951,7 +1806,7 @@ void FMaterialEditor::OnChangeBreadCrumbGraph(UEdGraph* InGraph)
 void FMaterialEditor::GeneratorRowsRefreshed()
 {
 	MaterialParametersOverviewWidget->Refresh();
-	if (!Substrate::IsMaterialLayeringSupportEnabled() && MaterialLayersFunctionsInstance)
+	if (MaterialLayersFunctionsInstance)
 	{
 		MaterialLayersFunctionsInstance->Refresh();
 	}

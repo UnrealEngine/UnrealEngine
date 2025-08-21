@@ -14,7 +14,6 @@
 #include "Materials/MaterialInterface.h"
 #include "MaterialEditor/DEditorParameterCollectionParameterValue.h"
 #include "MaterialEditor/MaterialEditorInstanceConstant.h"
-#include "SMaterialSubstrateTree.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "MaterialShared.h"

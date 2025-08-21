@@ -3830,61 +3830,6 @@ bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdat
 		bool bRelinkCustomOutputNodes = false;
 		UMaterialExpressionSubstrateShadingModels* ConvertNode = nullptr;
 		// Connect all the legacy pin into the conversion node
-		//First check if this material contains a layer node connection, as that requires different upgrade behavior to convert to the Substrate material layer system
-		bool bIsSubstrateLayersMaterial = false;
-		if (Substrate::IsMaterialLayeringSupportEnabled() && bUseMaterialAttributes && EditorOnly->MaterialAttributes.Expression && !EditorOnly->FrontMaterial.IsConnected())
-		{
-			UMaterialExpression* FinalNode = nullptr;
-			UMaterialExpressionMaterialAttributeLayers* LayersNode = nullptr;
-			for(UMaterialExpression* Expression : GetExpressions())
-			{
-				if(Expression->IsA<UMaterialExpressionMaterialAttributeLayers>())
-				{
-					LayersNode = Cast<UMaterialExpressionMaterialAttributeLayers>(Expression);
-					FinalNode = EditorOnly->MaterialAttributes.Expression;
-					bIsSubstrateLayersMaterial = true;
-					break;
-				}
-			}
-
-			if(FinalNode && LayersNode)
-			{
-				//Separate the layers/blends MAs to Substrate/Non-Substrate respectively and connect to their relevant material output
-				UMaterialExpressionGetMaterialAttributes* GetAttributesNode = NewObject<UMaterialExpressionGetMaterialAttributes>(this);
-				GetAttributesNode->Material = this;
-				GetAttributesNode->MaterialAttributes.Connect(0, FinalNode);
-				EditorOnly->FrontMaterial.Connect(GetAttributesNode->CreateOrGetOutputAttribute(MP_FrontMaterial), GetAttributesNode);
-				EditorOnly->MaterialAttributes.Connect(GetAttributesNode->CreateOrGetOutputAttribute(MP_MaterialAttributes), GetAttributesNode);
-				SetPosXAndMoveReferenceToTheRight(GetAttributesNode);
-
-				//If a non-Substrate default input is connected to the MLA node, convert it.
-				if (LayersNode->Input.IsConnected() && !LayersNode->Input.Expression->IsResultSubstrateMaterial(LayersNode->Input.OutputIndex))
-				{
-					UMaterialExpressionSubstrateConvertMaterialAttributes* ConvertAttributeNode = NewObject<UMaterialExpressionSubstrateConvertMaterialAttributes>(this);
-					ConvertAttributeNode->Material = this;
-					ConvertAttributeNode->MaterialAttributes.Connect(LayersNode->Input.OutputIndex, LayersNode->Input.Expression);
-					ConvertAttributeNode->ShadingModelOverride = MSM_DefaultLit;
-
-					UMaterialExpressionSetMaterialAttributes* SetAttributesNode = NewObject<UMaterialExpressionSetMaterialAttributes>(this);
-					SetAttributesNode->Material = this;
-					SetAttributesNode->ConnectInputAttribute(MP_FrontMaterial, ConvertAttributeNode);
-					SetAttributesNode->ConnectInputAttribute(MP_MaterialAttributes, LayersNode->Input.Expression, LayersNode->Input.OutputIndex);
-
-					LayersNode->Input.Connect(0, SetAttributesNode);
-
-					SetPosXAndMoveReferenceToTheRight(GetAttributesNode);
-					ReplaceNodeAndMoveToTheRight(LayersNode, ConvertAttributeNode);
-					SetPosXAndMoveReferenceToTheRight(GetAttributesNode);
-					ReplaceNodeAndMoveToTheRight(LayersNode, SetAttributesNode);			
-				}
-
-				BlendMode = ConvertLegacyBlendMode(BlendMode, ShadingModels);
-				RefractionCoverageMode = RCM_CoverageIgnored;
-				bInvalidateShader = true;
-			}
-		}
-	
-		if(!bIsSubstrateLayersMaterial)
 		{
 			const bool bHasAnySubstrateNodes = HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSubstrateBSDF>();
 			if (bUseMaterialAttributes && EditorOnly->MaterialAttributes.Expression && !EditorOnly->FrontMaterial.IsConnected() && !EditorOnly->MaterialAttributes.Expression->IsResultSubstrateMaterial(EditorOnly->MaterialAttributes.OutputIndex) && !bHasAnySubstrateNodes) // M_Rifle cause issues there

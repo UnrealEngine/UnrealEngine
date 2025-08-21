@@ -276,10 +276,10 @@ void SMaterialEditor3DPreviewViewport::Construct(const FArguments& InArgs)
 	PostProcessVolumeActor = nullptr;
 
 	UMaterialInterface* Material = GetPreviewingMaterialInterface();
-	if (Material)
-	{
-		SetPreviewMaterial(Material);
-	}
+		if (Material)
+		{
+			SetPreviewMaterial(Material);
+		}
 
 	SetPreviewAsset( GUnrealEd->GetThumbnailManager()->EditorSphere );
 
@@ -725,7 +725,7 @@ void SMaterialEditor3DPreviewViewport::BindCommands()
 
 	if(MaterialEditorPtr.IsValid())
 	{
-		CommandList->Append(MaterialEditorPtr.Pin()->GetToolkitCommands());
+	CommandList->Append(MaterialEditorPtr.Pin()->GetToolkitCommands());
 	}
 
 	// Add the commands to the toolkit command list so that the toolbar buttons can find them
@@ -1010,31 +1010,14 @@ TSharedPtr<IPreviewProfileController> SMaterialEditor3DPreviewViewport::CreatePr
 
 void SMaterialEditor3DPreviewViewport::PopulateViewportOverlays(TSharedRef<class SOverlay> Overlay)
 {
-	// only show topology widget for material instances
-	if (Substrate::IsMaterialLayeringSupportEnabled() && MaterialEditorPtr.IsValid() && Cast<UMaterialInstance>(MaterialEditorPtr.Pin()->GetMaterialInterface()))
-	{
-		Overlay->AddSlot()
-			// clang-format off
-			.VAlign(VAlign_Top)
-			.HAlign(HAlign_Right)
-			.Padding(FMargin(5.0f, 5.0f, 50.0f, 5.0f))
-			[
-				SAssignNew(SubstrateWidget, SMaterialEditorTopologyWidget, MaterialEditorPtr)
-			];
-		// clang-format on
-	}
-
-	// clang-format on
 	// add the feature level display widget
 	Overlay->AddSlot()
-		// clang-format off
 		.VAlign(VAlign_Top)
 		.HAlign(HAlign_Right)
 		.Padding(5.0f)
 		[
 			BuildShaderPlatformWidget()
 		];
-		// clang-format on
 }
 
 EVisibility SMaterialEditor3DPreviewViewport::OnGetViewportContentVisibility() const

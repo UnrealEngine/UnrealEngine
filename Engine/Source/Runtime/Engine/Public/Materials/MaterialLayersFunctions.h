@@ -120,264 +120,6 @@ struct FMaterialLayersFunctionsEditorOnlyData
 };
 
 
-
-USTRUCT()
-struct FMaterialLayersFunctionsTree
-{
-	GENERATED_BODY()
-
-public:
-	using FNodeId = int32;
-	using FPayloadId = int32;
-
-	static const FNodeId InvalidId = -1; // Invalid id is always <0
-
-	struct FNode
-	{
-		FNodeId 		Parent = InvalidId;
-		FNodeId 		NextSibling = InvalidId;
-		FNodeId 		ChildrenHead = InvalidId;
-		FNodeId			Spare = InvalidId;
-
-		inline bool operator==(const FNode& Other) const
-		{
-			if (Parent != Other.Parent || NextSibling != Other.NextSibling || ChildrenHead != Other.ChildrenHead)
-			{
-				return false;
-			}
-			return true;
-		}
-
-		inline bool operator!=(const FNode& Other) const
-		{
-			return !operator==(Other);
-		}
-
-		void Clear()
-		{
-			Parent = NextSibling = Spare = InvalidId;
-		}
-	};
-
-	struct FPayload
-	{
-		FPayloadId Layer = InvalidId;
-		FPayloadId Blend = InvalidId;
-
-		inline bool operator==(const FPayload& Other) const
-		{
-			if (Layer != Other.Layer || Blend != Other.Blend)
-			{
-				return false;
-			}
-			return true;
-		}
-
-		inline bool operator!=(const FPayload& Other) const
-		{
-			return !operator==(Other);
-		}
-	};
-
-	TArray<FNode>		Nodes;
-	TArray<FPayload>	Payloads;
-	FNodeId				Root = -1; // the index of the head of the top level siblings
-							   	
-	FMaterialLayersFunctionsTree() = default;
-	FMaterialLayersFunctionsTree(const FMaterialLayersFunctionsTree& Rhs)
-		:	Nodes(Rhs.Nodes),
-			Payloads(Rhs.Payloads),
-			Root(Rhs.Root)
-			 
-	{}
-	FMaterialLayersFunctionsTree(const FMaterialLayersFunctions& Rhs) = delete;
-
-	FMaterialLayersFunctionsTree& operator=(const FMaterialLayersFunctionsTree& Rhs)
-	{
-		Nodes = Rhs.Nodes;
-		Payloads = Rhs.Payloads;
-		Root = Rhs.Root;
-
-		return *this;
-	}
-
-	inline bool operator==(const FMaterialLayersFunctionsTree& Other) const
-	{
-		if (Nodes != Other.Nodes || Payloads != Other.Payloads || Root != Other.Root)
-		{
-			return false;
-		}
-		return true;
-	}
-
-	inline bool operator!=(const FMaterialLayersFunctionsTree& Other) const
-	{
-		return !operator==(Other);
-	}
-
-	void Empty()
-	{
-		Nodes.Empty();
-		Payloads.Empty();
-		Root = -1;
-	}
-
-	inline bool IsEmpty() const
-	{
-		return Nodes.IsEmpty();
-	}
-
-	bool Serialize( FArchive& Ar );
-
-	friend FArchive& operator<<(FArchive& Ar, FNode& T)
-	{
-		return Ar << T.Parent << T.NextSibling << T.ChildrenHead << T.Spare;
-	}
-	friend FArchive& operator<<(FArchive& Ar, FPayload& T)
-	{
-		return Ar << T.Layer << T.Blend;
-	}
-
-	/// Authoring the Tree
-
-	inline bool IsValidId(FNodeId Id) const
-	{
-		return (Id >= 0 && Id < Nodes.Num());
-	}
-
-	// Find and return the node at the specified Id or null if invalid 
-	FNode* GetNode(FNodeId InNodeId) const;
-
-	// Find and return the node payload at the specified Id or null if invalid 
-	FPayload* GetPayload(FNodeId InNodeId) const;
-
-	// Find and return the parent node at the specified Id or null if invalid 
-	FNode* GetParent(FNodeId InNodeId) const;
-
-	// Find the node which is the head of the list of siblings where InNodeID belongs
-	FNodeId GetSiblingHeadId(FNodeId InNodeId) const;
-
-	// Find the node which is the previous sibling to the specified node
-	// The Next sibling is directly available in the FNode struct, not the previous one
-	FNodeId GetPreviousSiblingId(FNodeId InNodeId) const;
-
-	// Gather the list of children for this node
-	TArray<FNodeId> GetChildrenIds(FNodeId InNodeId) const;
-
-	// Find the last of the children in the specified node
-	FNodeId GetChildrenTailId(FNodeId InNodeId) const;
-
-	// Return the depth of the node in the tree, the root is depth 0
-	// the first valid node in the tree under the root is depth 1
-	int32 GetDepth(FNodeId InNodeId) const;
-
-	// Gather the path of parent node up to the root from the specified node.
-	// First element is the direct parent, second is parent of parent, etc up to the root of the tree, so the last element is always -1.
-	// THe size of the returned array is equivalent to the depth.
-	// Thus if the specified node's parent is root the return array is 1 element containing -1.
-	// If node is invalid, the returned array is empty
-	TArray<FNodeId> GetParentIds(FNodeId InNodeId) const;
-
-	// Add a new node with the specified Payload under the InPArent at the specified child index
-	// the new node id is returned
-	FNodeId AddNode(const FPayload& InPayload, FNodeId InParent, int32 InAtChildIndex = -1);
-
-	// Remove this node
-	// detach the node from the tree hierarchy as well as all the children recursively
-	// the nodes are all cleared in the array of nodes
-	// the payloads are NOT cleared and still hold on their value
-	// return the array of Id of the removed nodes AND the array of Payloads removed
-	std::pair<TArray<FNodeId>, TArray<FPayload>> RemoveNode(FNodeId RemovedNodeId);
-	
-	// Move node from one position to another
-	void MoveNode(FNodeId InNodeId, FNodeId DstParentId, int32 InSiblingIndex);
-
-	// Traverser Utility
-	using FNodeVisitor = void (*)(FNodeId InNodeId, int32 InDepth, int32 InSiblingNum, const FPayload& InPayload);
-	template <typename V>
-	FNodeId TraverseNode(V InVisitor, FNodeId InNodeId, int32 InDepth, int32 InSiblingNum, bool ReverseOrder = false) const
-	{
-		// First plan for the next child node and sibling we will be visiting
-		// default with the InNodeId is the root case
-		FNodeId NextChildId = Root;	
-		FNodeId NextSiblingId = InvalidId;
-
-		// Traverse this node if not the root tree
-		if (InNodeId != InvalidId)
-		{
-			if (!IsValidId(InNodeId))
-				return InvalidId;
-
-			const FNode& Node = Nodes[InNodeId];
-			const FPayload& Payload = Payloads[InNodeId];
-			InVisitor(InNodeId, InDepth, InSiblingNum, Payload);
-
-			// And since we have visited a valid node, lets visit the children next and the next sibling after
-			NextChildId = Node.ChildrenHead;
-			NextSiblingId = Node.NextSibling;
-			if (ReverseOrder)
-			{
-				NextChildId = GetChildrenTailId(InNodeId);
-				NextSiblingId = GetPreviousSiblingId(InNodeId);
-			}
-		}
-		else
-		{
-			if (ReverseOrder)
-			{
-				NextChildId = GetChildrenTailId(InvalidId);
-			}
-		}
-
-		// Traverse children
-		{
-			InDepth++;
-			int32 SiblingNum = 0;
-			while (IsValidId(NextChildId))
-			{
-				NextChildId = TraverseNode(InVisitor, NextChildId, InDepth, SiblingNum, ReverseOrder);
-				SiblingNum++;
-			}
-			InDepth--;
-		}
-
-		return NextSiblingId;
-	}
-
-	template <typename V>
-	void Traverse(V InVisitor, FNodeId InRootNodeId = InvalidId) const
-	{
-		TraverseNode(InVisitor, InRootNodeId, 0, 0);
-	}
-	template <typename V>
-	void TraverseBottomUp(V InVisitor, FNodeId InRootNodeId = InvalidId) const
-	{
-		TraverseNode(InVisitor, InRootNodeId, 0, 0, true);
-	}
-
-	// Logging the tree data structure, useful for debugging
-	// generate a multiline string representing the tree nodes hierarchy with the payload info per node
-	FString Log(FString InTab) const;
-
-private:
-	FNodeId AllocNode(const FPayload& InPayload);
-
-	// Remove iteratively a full branch of nodes
-	int RemoveNodeBranch(FNode* BranchParentNode, TArray<FNodeId>& RemovedIds, TArray<FPayload>& RemovedPayloads);
-};
-
-template<>
-struct TStructOpsTypeTraits<FMaterialLayersFunctionsTree>
-: public TStructOpsTypeTraitsBase2<FMaterialLayersFunctionsTree>
-{
-	enum
-	{
-		WithSerializer = true,
-		WithCopy = true,
-		WithIdenticalViaEquality = true
-	};
-};
-
 USTRUCT() 
 struct FMaterialLayersFunctionsRuntimeGraphCache
 {
@@ -393,9 +135,6 @@ struct FMaterialLayersFunctionsRuntimeGraphCache
 	TArray<TObjectPtr<UMaterialExpressionMaterialFunctionCall>> NodeMaterialGraphExpressions;
 	TArray<TObjectPtr<UMaterialExpressionMaterialFunctionCall>> NodeMaterialGraphExpressionsBlends;
 	TArray<TObjectPtr<UMaterial>>								NodePreviewMaterials;
-
-	ENGINE_API void GetNodeIndices(FGuid InExpressionGuid, const TArray<TObjectPtr<UMaterialExpressionMaterialFunctionCall>>& ExpressionArrayToUse, TArray<int32>& OutIndices) const;
-	ENGINE_API int32 FindExpressionIndex(FGuid InExpressionGuid, const FMaterialLayersFunctions* Layersfunctions) const;
 #endif
 };
 
@@ -417,10 +156,6 @@ struct FMaterialLayersFunctionsRuntimeData
 	UPROPERTY(EditAnywhere, Category = MaterialLayers)
 	TArray<TObjectPtr<class UMaterialFunctionInterface>> Blends;
 
-	// UProperty describing the tree data structure
-	UPROPERTY()
-	FMaterialLayersFunctionsTree Tree;
-
 	mutable TSharedPtr<FMaterialLayersFunctionsRuntimeGraphCache> RuntimeGraphCache;
 
 	// In multiple locations there are const references to this runtime data/it's children, 
@@ -431,7 +166,6 @@ struct FMaterialLayersFunctionsRuntimeData
 	FMaterialLayersFunctionsRuntimeData(const FMaterialLayersFunctionsRuntimeData& Rhs)
 		: Layers(Rhs.Layers)
 		, Blends(Rhs.Blends)
-		, Tree(Rhs.Tree)
 		, RuntimeGraphCache(Rhs.RuntimeGraphCache)
 		, LayerStackCache(Rhs.LayerStackCache)
 	{}
@@ -442,7 +176,6 @@ struct FMaterialLayersFunctionsRuntimeData
 	{
 		Layers = Rhs.Layers;
 		Blends = Rhs.Blends;
-		Tree = Rhs.Tree;
 		RuntimeGraphCache = Rhs.RuntimeGraphCache;
 		LayerStackCache = Rhs.LayerStackCache;
 		return *this;
@@ -456,16 +189,13 @@ struct FMaterialLayersFunctionsRuntimeData
 	{
 		Layers.Empty();
 		Blends.Empty();
-		Tree.Empty();
 		RuntimeGraphCache.Reset();
 		LayerStackCache.Reset();
 	}
 
 	inline bool operator==(const FMaterialLayersFunctionsRuntimeData& Other) const
 	{
-		if (Layers != Other.Layers || Blends != Other.Blends
-			|| Tree != Other.Tree
-		)
+		if (Layers != Other.Layers || Blends != Other.Blends)
 		{
 			return false;
 		}
@@ -489,8 +219,6 @@ struct FMaterialLayersFunctionsRuntimeData
 
 	bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 	
-	ENGINE_API void PostSerialize(const FArchive& Ar);
-
 #if WITH_EDITOR
 	const FMaterialLayersFunctionsID GetID(const FMaterialLayersFunctionsEditorOnlyData& EditorOnly) const;
 #endif // WITH_EDITOR
@@ -510,7 +238,6 @@ template<>
 struct TStructOpsTypeTraits<FMaterialLayersFunctionsRuntimeData> : TStructOpsTypeTraitsBase2<FMaterialLayersFunctionsRuntimeData>
 {
 	enum { WithStructuredSerializeFromMismatchedTag = true };
-	enum { WithPostSerialize = true };
 };
 
 USTRUCT()
@@ -651,7 +378,6 @@ struct FMaterialLayersFunctions : public FMaterialLayersFunctionsRuntimeData
 		return FMaterialLayersFunctions::ResolveParent(Parent.GetRuntime(), Parent.EditorOnly, GetRuntime(), EditorOnly, OutRemapLayerIndices);
 	}
 
-
 	static ENGINE_API void Validate(const FMaterialLayersFunctionsRuntimeData& Runtime, const FMaterialLayersFunctionsEditorOnlyData& EditorOnly);
 
 	void Validate()
@@ -660,8 +386,6 @@ struct FMaterialLayersFunctions : public FMaterialLayersFunctionsRuntimeData
 	}
 
 	ENGINE_API void SerializeLegacy(FArchive& Ar);
-
-	static ENGINE_API void CheckAndRepairPostSerializeEditorOnlyDataForRuntimeData(FMaterialLayersFunctionsRuntimeData& Runtime, FMaterialLayersFunctionsEditorOnlyData& EditorOnly);
 
 #endif // WITH_EDITOR
 
@@ -686,37 +410,6 @@ struct FMaterialLayersFunctions : public FMaterialLayersFunctionsRuntimeData
 	{
 		return !operator==(Other);
 	}
-
-	// Define the Tree authoring of the layers
-#if WITH_EDITOR
-	using FLayerNodeId = FMaterialLayersFunctionsTree::FNodeId;
-	using FLayerNodeIdArray = TArray<FLayerNodeId>;
-	using FLayerNodePayload = FMaterialLayersFunctionsTree::FPayload; 
-
-	ENGINE_API FLayerNodeId GetNodeParent(FLayerNodeId InNode) const;
-	ENGINE_API int32 GetNodeDepth(FLayerNodeId InNodeId) const;
-	// generate the path from the ROOT to the specified node
-	ENGINE_API FLayerNodeIdArray GetNodeParents(FLayerNodeId InNode) const;
-
-	ENGINE_API FLayerNodeIdArray GetNodeChildren(FLayerNodeId InNode) const;
-
-	ENGINE_API FLayerNodePayload GetNodePayload(FLayerNodeId InNodeId) const;
-	ENGINE_API int32 GetLayerFuncIndex(FLayerNodeId InNodeId) const;
-	ENGINE_API int32 GetBlendFuncIndex(FLayerNodeId InNodeId) const;
-
-	ENGINE_API bool	 CanAppendLayerNode(FLayerNodeId InParent) const;
-	ENGINE_API FLayerNodeId	AppendLayerNode(FLayerNodeId InParent, int32 InSiblingIndex = -1);
-
-	ENGINE_API bool	 CanRemoveLayerNode(FLayerNodeId InNodeId) const;
-	ENGINE_API void	 RemoveLayerNodeAt(FLayerNodeId InNodeId);
-
-	ENGINE_API void MoveLayerNode(FLayerNodeId InNodeId, FLayerNodeId DstParentId, int32 InSiblingIndex, bool bShouldDuplicate);
-
-	// Cached preview material can be generated directly from the embedded runtime graph cache struct
-	// Return such a material for the specific node if available, nullptr otherwise
-	ENGINE_API UMaterial* GetRuntimeNodePreviewMaterial(FLayerNodeId InNodeId) const;
-
-#endif // WITH_EDITOR
 
 private:
 	UPROPERTY()
