@@ -517,7 +517,7 @@ protected:
 
 					this->SetScrollOffset((float)NewScrollOffset);
 				}
-				else if (this->bNavigateOnScrollIntoView)
+				else
 				{
 					// Make sure the line containing the existing entry for this item is fully in view
 					if (LineOfItem == MinDisplayedLine)
