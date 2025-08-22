@@ -52,7 +52,7 @@ bool UMovieSceneCaptureProtocolBase::Setup(const FCaptureProtocolInitSettings& I
 
 UWorld* UMovieSceneCaptureProtocolBase::GetWorld() const
 {
-	if (InitSettings.IsSet())
+	if (InitSettings.IsSet() && InitSettings->SceneViewport != nullptr && InitSettings->SceneViewport->GetClient() != nullptr)
 	{
 		// Retrieve the world from the Scene Viewport client.
 		return InitSettings->SceneViewport->GetClient()->GetWorld();
