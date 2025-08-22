@@ -1344,7 +1344,7 @@ namespace UnrealGameSync
 						bool removeOldBinaries = true;
 						if (archive != null && archive.RemoveOldBinaries.HasValue)
 						{
-							removeOldBinaries = archive.RemoveOldBinaries.HasValue;
+							removeOldBinaries = archive.RemoveOldBinaries.Value;
 						}
 						// Remove any existing binaries
 						FileReference manifestFileName = FileReference.Combine(manifestDirectoryName, String.Format("{0}.zipmanifest", archiveType));
