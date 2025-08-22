@@ -88,7 +88,7 @@ struct FMoverTimeStep
 	GENERATED_BODY()
 	
 
-	// The server simulation frame this timestep is associated with
+	// The server simulation frame this timestep is associated with. This is the frame that's being worked on now.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Mover)
 	int32 ServerFrame=-1;
 
@@ -351,6 +351,15 @@ struct FMoverDataPersistence
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	bool bCopyFromPriorFrame = true;
 };
+
+// Information about a change in movement mode
+struct FMovementModeChangeRecord
+{
+	FName ModeName;
+	uint32 Frame;
+	double SimTimeMs;
+};
+
 
 
 // Blueprint helper functions for working with a Mover data collection

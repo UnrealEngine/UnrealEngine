@@ -8,6 +8,7 @@
 #include "MoveLibrary/MovementUtils.h"
 #include "MoverComponent.h"
 #include "MoveLibrary/MovementMixer.h"
+#include "MoveLibrary/RollbackBlackboard.h"
 #include "Templates/SubclassOf.h"
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
@@ -158,6 +159,9 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 {
 	//GEngine->AddOnScreenDebugMessage(-1, -0.1f, FColor::White, FString::Printf(TEXT("Mode Tick: %s  Queued: %s"), *CurrentModeName.ToString(), *NextModeName.ToString()));
 	FMoverTimeStep SubTimeStep = TimeStep;
+	CurrentBaseTimeStep = TimeStep;
+
+
 	WorkingSubstepStartData = StartState;
 	bool bIsWorkingStartStateReady = true;	// this flag is used to avoid unneeded data copying after substeps
 
@@ -405,6 +409,12 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 			//GEngine->AddOnScreenDebugMessage(-1, -0.1f, FColor::White, FString::Printf(TEXT("NextModeName: %s  Queued: %s"), *Output.MovementEndState.NextModeName.ToString(), *NextModeName.ToString()));
 		}
 
+
+		const float RemainingMs = FMath::Clamp(OutputState.MovementEndState.RemainingMs, 0.0f, SubTimeStep.StepMs);
+		const float SubstepUsedMs = (SubTimeStep.StepMs - RemainingMs);
+		CurrentBaseTimeStep.BaseSimTimeMs = SubTimeStep.BaseSimTimeMs + SubstepUsedMs;
+		TotalUsedMs += SubstepUsedMs;
+
 		// Switch modes if necessary (note that this will allow exit/enter on the same state)
 		AdvanceToNextMode();
 		OutputState.SyncState.MovementMode = CurrentModeName;
@@ -414,10 +424,7 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 			Modifier->OnPostMovement(MoverComp, SubTimeStep, OutputState.SyncState, OutputState.AuxState);
 		}
 		
-		const float RemainingMs = FMath::Clamp(OutputState.MovementEndState.RemainingMs, 0.0f, SubTimeStep.StepMs);
-		const float SubstepUsedMs = (SubTimeStep.StepMs - RemainingMs);
 		SubTimeStep.BaseSimTimeMs += SubstepUsedMs;
-		TotalUsedMs += SubstepUsedMs;
 		SubTimeStep.StepMs = RemainingMs;
 
 		bIsWorkingStartStateReady = false;
@@ -451,12 +458,13 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 	}
 }
 
-void UMovementModeStateMachine::OnSimulationPreRollback(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState)
+void UMovementModeStateMachine::OnSimulationPreRollback(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& NewBaseTimeStep)
 {
+	CurrentBaseTimeStep = NewBaseTimeStep;
 	RollbackModifiers(InvalidSyncState, SyncState, InvalidAuxState, AuxState);
 }
 
-void UMovementModeStateMachine::OnSimulationRollback(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState)
+void UMovementModeStateMachine::OnSimulationRollback(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& NewBaseTimeStep)
 {
 	ClearQueuedMode();
 
@@ -615,6 +623,8 @@ void UMovementModeStateMachine::AdvanceToNextMode()
 	const FName NextModeName = QueuedModeTransition->GetNextModeName();
 	const bool bShouldNextModeReenter = QueuedModeTransition->ShouldReenter();
 
+	ClearQueuedMode();
+
 	if ((NextModeName != NAME_None && Modes.Contains(NextModeName)) &&
 		(CurrentModeName != NextModeName || bShouldNextModeReenter))
 	{
@@ -634,10 +644,18 @@ void UMovementModeStateMachine::AdvanceToNextMode()
 
 		// signal movement mode change event
 		const UMoverComponent* MoverComp = CastChecked<UMoverComponent>(GetOuter());
+
+		URollbackBlackboard_InternalWrapper* RollbackBlackboard = MoverComp->GetRollbackBlackboard_Internal();
+
+		FMovementModeChangeRecord ModeChangeRecord;
+		ModeChangeRecord.ModeName = CurrentModeName;
+		ModeChangeRecord.Frame = CurrentBaseTimeStep.ServerFrame;
+		ModeChangeRecord.SimTimeMs = CurrentBaseTimeStep.BaseSimTimeMs;
+
+		RollbackBlackboard->TrySet(CommonBlackboard::LastModeChangeRecord, ModeChangeRecord);
+
 		MoverComp->OnMovementModeChanged.Broadcast(PreviousModeName, NextModeName);
 	}
-
-	ClearQueuedMode();
 }
 
 void UMovementModeStateMachine::FlushQueuedMovesToGroup(FLayeredMoveGroup& Group)

@@ -662,7 +662,8 @@ void UMoverNetworkPhysicsLiaisonComponentBase::ProcessInputs_Internal(int32 Phys
 			// So to account for all possible configs, always establish the initial sync state of the frame based on LatestSyncState on clients (it'd be redundant on servers).
 			if (!NetworkPhysicsComponent->GetNetworkPhysicsComponent_Internal()->IsServer())
 			{
-				Chaos::FPBDRigidsEvolution* RigidsEvolution = GetPhysicsSolver()->GetEvolution();
+				Chaos::FPhysicsSolver* Solver = GetPhysicsSolver();
+				Chaos::FPBDRigidsEvolution* RigidsEvolution = Solver->GetEvolution();
 				const bool bIsSolverResim = RigidsEvolution->IsResimming();
 				const bool bIsFirstResimFrame = RigidsEvolution->IsResetting();
 				const bool bIsProxyRepResim = NetworkPhysicsComponent->GetNetworkPhysicsComponent_Internal()->GetPhysicsReplicationMode() == EPhysicsReplicationMode::Resimulation;
@@ -674,6 +675,10 @@ void UMoverNetworkPhysicsLiaisonComponentBase::ProcessInputs_Internal(int32 Phys
 					FMoverAuxStateContext UnusedInvalidAuxState;
 					FMoverAuxStateContext UnusedAuxState;
 
+					FMoverTimeStep CurrentBaseTimeStep;
+					CurrentBaseTimeStep.BaseSimTimeMs = Solver->GetSolverTime() * 1000.f;
+					CurrentBaseTimeStep.ServerFrame = Solver->GetCurrentFrame();
+
 					// Prepare Networked SyncState for rollback
 					if (Chaos::FPBDRigidParticleHandle* ParticleHandle = GetControlledParticle_Internal())
 					{
@@ -681,9 +686,9 @@ void UMoverNetworkPhysicsLiaisonComponentBase::ProcessInputs_Internal(int32 Phys
 						NetSyncState.SetTransforms_WorldSpace(ParticleHandle->GetX(), FRotator(ParticleHandle->GetR()), ParticleHandle->GetV());
 					}
 
-					MoverComp.OnSimulationPreRollback(&Input.SyncState, &LatestSyncState, &UnusedInvalidAuxState, &UnusedAuxState);
+					MoverComp.OnSimulationPreRollback(&Input.SyncState, &LatestSyncState, &UnusedInvalidAuxState, &UnusedAuxState, CurrentBaseTimeStep);
 					GetCurrentStateData(Input.SyncState);
-					MoverComp.OnSimulationRollback(&Input.SyncState, &UnusedAuxState);
+					MoverComp.OnSimulationRollback(&Input.SyncState, &UnusedAuxState, CurrentBaseTimeStep);
 				}
 				else
 				{

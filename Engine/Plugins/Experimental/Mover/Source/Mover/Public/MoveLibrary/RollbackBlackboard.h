@@ -1,0 +1,454 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/CircularBuffer.h"
+#include "MoverLog.h"
+#include "UObject/Interface.h"
+#include "UObject/Object.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/Casts.h"
+#include "RollbackBlackboard.generated.h"
+
+struct FMoverTimeStep;
+
+#define UE_API MOVER_API
+
+
+/** RollbackBlackboard: this is a generic map that stores any type of data for local-only access. It will not be replicated.
+ *  It can be used as a way for decoupled systems to store calculations or transient state data that isn't 
+ *  necessary to reconstitute the movement simulation from scratch.  
+ *  Examples: the normal of the current walkable floor, or time of the last movement mode change
+ *  
+ * Key Features:
+ *  - Rollback support: when movement simulations roll back during a correction, this blackboard also rolls back to previous values.
+ *  - Concurrent access: for async simulations, it provides concurrent access support so external systems / scripting can access data while new data is being authored
+ *  - Policies: there are a variety of policy options to control buffer sizing, invalidation behavior, and entry persistence.
+ * 
+ * Notes:
+ *  - This is implemented under-the-hood using circular buffers, alleviating the need for mem alloc/frees during use. It's important to create entries with policy settings appropriate for their use pattern.
+ *  - We use an "InternalWrapper" class to allow in-simulation objects like movement modes to use the same API, without needing to choose between internal- or external-facing functions. 
+ */
+
+ // TODO: 
+ // - Implement stronger concurrency controls at time of frame changes, and when new in-sim entries are written
+ // - Implement sizing policies that rely on knowing a max number of elements to buffer (the backend may know these details)
+ // - Consider using TArrays instead of circular buffers, due to the power-of-2 trick potentially wasting a lot of memory
+ // - Expose for Blueprint use
+
+/**
+ * Determines how a blackboard's entry buffer is sized
+ */
+UENUM()
+enum class EBlackboardSizingPolicy : uint8
+{
+	/** Buffer size is set at a given number and and never changes */
+	FixedDeclaredSize,
+
+	/** Buffer size matches the backend simulation's history size, determined by ticking rate and history settings.
+	 * A simulation running a fixed 30 fps with a 1 second history will need a buffer size of 30. For variable rate simulations, buffer size cam only be estimated. 
+	 */
+	FixedBackendBufferSize,
+
+	/** Minimizes data size for blackboard entries where thread contention and rolling back shouldn't change the value. Example: a statistic tracking the maximum time spent in a particular mode's simulation tick. */
+	SingleEntry,
+};
+
+/**
+ * Determines how long a blackboard entry is valid once its been set.
+ */
+UENUM()
+enum class EBlackboardPersistencePolicy : uint8
+{
+	Forever,
+
+	NextFrameOnly,
+
+	LimitedTime,
+};
+
+
+/**
+ * Determines how a blackboard's buffered entries are treated when a rollback occurs
+ */
+UENUM()
+enum class EBlackboardRollbackPolicy : uint8
+{
+	/** Entries occurring after the rollback time are effectively erased and no longer retrievable. New entries may be written during resimulation. */
+	InvalidatedOnRollback,
+
+	/** Entries are not invalidated during rollback, and may be read/written during resim. If left alone, they will persist. */
+	WritableDuringResimulation,
+
+	/** Entries are not invalidated during rollback, and may be read during resim. But writes cannot be performed during resim. */
+	LockedDuringResimulation,
+};
+
+
+
+
+/**
+ * This is the core rollback blackboard, with API for external access.
+ * See @URollbackBlackboard_InternalWrapper for in-simulation use.
+ */ 
+UCLASS(MinimalAPI)
+class URollbackBlackboard : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	struct EntrySettings
+	{
+		EBlackboardSizingPolicy      SizingPolicy      = EBlackboardSizingPolicy::FixedDeclaredSize;
+		EBlackboardPersistencePolicy PersistencePolicy = EBlackboardPersistencePolicy::Forever;
+		EBlackboardRollbackPolicy    RollbackPolicy    = EBlackboardRollbackPolicy::InvalidatedOnRollback;
+
+		uint32                       FixedSize = 0;
+		double                       MaxLifetimeSecs = -1.0;
+	};
+
+private:
+
+	struct EntryTimeStamp
+	{
+		double TimeMs = -1.0;
+		uint32 Frame = 0;
+
+		bool IsValid()
+		{
+			return TimeMs >= 0.0;
+		}
+
+		void Invalidate()
+		{
+			TimeMs = -1.0;
+			Frame = 0;
+		}
+	};
+
+	// untyped base, so we can use entries of multiple types in a single-typed container
+	struct BlackboardEntryBase
+	{
+	public:
+		void OnSimulationFrameEnd()
+		{
+			//Advances the external index to match
+			ExternalIdx = InternalIdx;
+		}
+
+		// Note that NewPendingFrame means the frame that will now be re-simulated. So any existing entries with a Frame >= NewPendingFrame can be invalidated.
+		void RollBack(uint32 NewPendingFrame);
+
+	protected:
+		uint32 ComputeBufferSize(EBlackboardSizingPolicy InSizingPolicy, uint32 FixedBufferSize = -1);
+
+		const EntrySettings* Settings = nullptr;
+
+		TCircularBuffer<EntryTimeStamp> Timestamps = TCircularBuffer<EntryTimeStamp>(0);
+
+		uint32 ExternalIdx;	// Indexes to the last entry on a committed frame
+		uint32 InternalIdx;	// Indexes to where in-progress simulations should read/write (matches ExternalIdx when not mid-simulation, and advances if written during simulation)
+	};
+
+	template<typename EntryT>
+	struct BlackboardEntry : BlackboardEntryBase
+	{
+	private:
+
+		BlackboardEntry() = delete;	// disallow use of default constructor
+
+	public:
+
+		// TODO: consider what options need to be specified
+		BlackboardEntry(const EntrySettings& InSettings, const EntryT* OptionalInitialObj=nullptr)
+		{ 
+			Settings = &InSettings;
+
+			int32 BufferSize = ComputeBufferSize(Settings->SizingPolicy, Settings->FixedSize);
+
+			Timestamps = TCircularBuffer<EntryTimeStamp>(BufferSize, EntryTimeStamp());
+
+			// JAH TODO: Consider making the initial object required, so we can also initilize where in the buffer we point to
+			if (OptionalInitialObj)
+			{
+				EntryBuffer = TCircularBuffer<EntryT>(BufferSize, *OptionalInitialObj);
+			}
+			else
+			{
+				EntryBuffer = TCircularBuffer<EntryT>(BufferSize);
+			}
+
+			ExternalIdx = InternalIdx = 0;
+		}
+
+
+		bool TryGetEntryValue(EntryT& ValueOut)
+		{
+			if (!Timestamps[ExternalIdx].IsValid())
+			{
+				return false;	// Probably not initialized yet
+			}
+
+			ValueOut = EntryBuffer[ExternalIdx];
+			return true;
+		}
+
+		// TODO: Consider whether it's worthwhile to have this function... dangerous to let external folks hold onto references to internal storage, but may allow more efficient editing
+		EntryT* TryGetEntryRef()
+		{
+			if (!Timestamps[ExternalIdx].IsValid())
+			{
+				return nullptr;	// Probably not initialized yet
+			}
+
+			return &EntryBuffer[ExternalIdx];
+		}
+
+		bool TryGetEntryValue_Internal(EntryT& ValueOut)
+		{
+			if (!Timestamps[ExternalIdx].IsValid())
+			{
+				return false;	// Probably not initialized yet
+			}
+
+			ValueOut = EntryBuffer[InternalIdx];
+			return true;
+		}
+
+		EntryT* TryGetEntryRef_Internal()
+		{
+			if (!Timestamps[ExternalIdx].IsValid()) 
+			{
+				return nullptr;	// Probably not initialized yet
+			}
+
+			return &EntryBuffer[InternalIdx];
+		}
+
+		void SetEntryValue_Internal(const EntryT& Value, const EntryTimeStamp& TimeStamp)
+		{
+			InternalIdx = ExternalIdx + 1;	// always writing internal, one slot ahead of external slot
+
+			EntryBuffer[InternalIdx] = Value;
+			Timestamps[InternalIdx] = TimeStamp;
+		}
+
+	
+		// TODO: Consider whether these need to be TCircularBuffers, or whether a TArray would be just fine.  TCircularBuffers round up to the next power of 2 in capacity, so may be wasting significant memory for larger structures.
+		// Note that these EntryBuffer is always the same capacity as Timestamps
+		TCircularBuffer<EntryT> EntryBuffer = TCircularBuffer<EntryT>(0);
+
+
+	};	// end BlackboardEntry
+	
+
+
+public:
+	template<typename EntryT>
+	bool CreateEntry(FName EntryName, const EntrySettings& InSettings)
+	{
+		if (EntryMap.Contains(EntryName))
+		{
+			UE_LOG(LogMover, Warning, TEXT("Skipping attempt to create a new blackboard entry named %s since it already exists. Policy settings from the first entry will be retained."), *EntryName.ToString());
+			return false;
+		}
+
+		EntryMap.Emplace(EntryName, MakeUnique<BlackboardEntry<EntryT>>(InSettings, nullptr));
+		return true;
+	}
+
+	/** Store object by a named key, overwriting any existing object */
+	template<typename EntryT>
+	bool TrySet(FName ObjName, EntryT& Obj)
+	{
+		// TODO: Verify this isn't happening mid-sim on the sim thread (_Internal should be used instead)
+
+		if (BlackboardEntry<EntryT>* Entry = FindEntry(ObjName))
+		{
+			Entry->SetEntryValue(Obj);
+			return true;
+		}
+
+		return false;
+	}
+
+
+	/** Attempt to retrieve an object from the blackboard. If found, OutFoundValue will be set. Returns true/false to indicate whether it was found. */
+	template<typename EntryT>
+	bool TryGet(FName ObjName, EntryT& OutFoundValue) const
+	{
+		if (BlackboardEntry<EntryT>* Entry = FindEntry(ObjName))
+		{
+			return Entry->TryGetEntryValue(OutFoundValue);
+		}
+
+		return false;
+	}
+
+	/** Users may access the reference of the entry, which may be more efficient than copy - out, copy - in.
+	 * Although you can get access to the reference, it is not safe to hold references over time. 
+	 */
+	template<typename EntryT>
+	EntryT* TryGetRef(FName ObjName) const
+	{
+		if (BlackboardEntry<EntryT>* Entry = FindEntry(ObjName))
+		{
+			return Entry->TryGetEntryRef();
+		}
+
+		return nullptr;
+	}
+
+
+private:
+	/** Store object by a named key, overwriting any existing object. Should only be called from within the simulation. */
+	template<typename EntryT>
+	bool TrySet_Internal(FName ObjName, EntryT& Obj)
+	{
+		check((bIsSimulationInProgress && (InProgressSimFrameThreadId == FPlatformTLS::GetCurrentThreadId())) || 
+			  (bIsRollbackInProgress && (InRollbackThreadId == FPlatformTLS::GetCurrentThreadId()))) ;
+
+		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		{
+			Entry->SetEntryValue_Internal(Obj, InProgressSimTimeStamp);
+			return true;
+		}
+
+		return false;
+	}
+
+	template<typename EntryT>
+	bool TryGet_Internal(FName ObjName, EntryT& OutFoundValue) const
+	{
+		check((bIsSimulationInProgress && (InProgressSimFrameThreadId == FPlatformTLS::GetCurrentThreadId())) ||
+			  (bIsRollbackInProgress && (InRollbackThreadId == FPlatformTLS::GetCurrentThreadId())));
+
+		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		{
+			return Entry->TryGetEntryValue_Internal(OutFoundValue);
+		}
+
+		return false;
+	}
+
+	template<typename EntryT>
+	EntryT* TryGetRef_Internal(FName ObjName) const
+	{
+		check((bIsSimulationInProgress && (InProgressSimFrameThreadId == FPlatformTLS::GetCurrentThreadId())) ||
+			  (bIsRollbackInProgress && (InRollbackThreadId == FPlatformTLS::GetCurrentThreadId())));
+
+		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		{
+			return Entry->TryGetEntryRef_Internal();
+		}
+
+		return nullptr;
+	}
+
+
+
+	BlackboardEntryBase* FindEntry(FName EntryName) const
+	{
+		if (const TUniquePtr<BlackboardEntryBase>* EntryPtr = EntryMap.Find(EntryName))
+		{
+			return EntryPtr->Get();
+		}
+
+		return nullptr;
+	}
+
+
+private:
+	void BeginSimulationFrame(const FMoverTimeStep& PendingTimeStep);
+	void EndSimulationFrame();
+
+	void BeginRollback();
+	void RollBack(uint32 NewPendingFrame);
+	void EndRollback();
+
+
+private:
+	
+	TMap<FName, TUniquePtr<BlackboardEntryBase>> EntryMap;
+
+
+	bool bIsSimulationInProgress = false;
+	uint32 InProgressSimFrameThreadId;
+
+	bool bIsRollbackInProgress = false;
+	uint32 InRollbackThreadId;
+
+
+	EntryTimeStamp CurrentSimTimeStamp;
+	EntryTimeStamp InProgressSimTimeStamp;	// only valid during a simulation step
+
+	friend class URollbackBlackboard_InternalWrapper;	// expose non-public API to this wrapper class
+};
+
+
+
+/** 
+ * Wrapper class for in-simulation access to the blackboard. This exposes otherwise private API, and redirects
+ * set/get operations to the internal versions.
+ */
+UCLASS(MinimalAPI)
+class URollbackBlackboard_InternalWrapper : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	void Init(URollbackBlackboard& InBlackboard)
+	{
+		Blackboard = &InBlackboard;
+	}
+
+	template<typename EntryT>
+	bool TrySet(FName ObjName, EntryT& Obj)
+	{
+		return Blackboard->TrySet_Internal<EntryT>(ObjName, Obj);
+	}
+
+	template<typename EntryT>
+	bool TryGet(FName ObjName, EntryT& OutFoundValue) const
+	{
+		return Blackboard->TryGet_Internal(ObjName, OutFoundValue);
+	}
+
+	template<typename EntryT>
+	EntryT* TryGetRef(FName ObjName) const
+	{
+		return Blackboard->TryGetRef_Internal<EntryT>(ObjName);
+	}
+
+
+	void BeginSimulationFrame(const FMoverTimeStep& PendingTimeStep)
+	{
+		Blackboard->BeginSimulationFrame(PendingTimeStep);
+	}
+
+	void EndSimulationFrame()
+	{
+		Blackboard->EndSimulationFrame();
+	}
+
+	void BeginRollback()
+	{
+		Blackboard->BeginRollback();
+	}
+
+	void RollBack(uint32 NewPendingFrame)
+	{
+		Blackboard->RollBack(NewPendingFrame);
+	}
+
+	void EndRollback()
+	{
+		Blackboard->EndRollback();
+	}
+
+private: 
+	UPROPERTY()
+	TObjectPtr<URollbackBlackboard> Blackboard;
+};
+
+#undef UE_API

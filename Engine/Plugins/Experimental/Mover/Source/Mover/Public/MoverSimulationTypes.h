@@ -33,6 +33,8 @@ namespace CommonBlackboard
 	const FName LastFoundDynamicMovementBase = TEXT("LastFoundDynamicMovementBase");
 	const FName LastAppliedDynamicMovementBase = TEXT("LastAppliedDynamicMovementBase");
 	const FName TimeSinceSupported = TEXT("TimeSinceSupported");
+
+	const FName LastModeChangeRecord = TEXT("LastModeChangeRecord");
 }
 
 

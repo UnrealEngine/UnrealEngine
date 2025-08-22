@@ -57,7 +57,40 @@ void UMoverNetworkPredictionLiaisonComponent::ProduceInput(const int32 DeltaTime
 void UMoverNetworkPredictionLiaisonComponent::RestoreFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState)
 {
 	check(MoverComp);
-	MoverComp->RestoreFrame(SyncState, AuxState);
+
+	int32 NewBaseSimTimeMs = 0;
+	int32 NextFrameNum = 0;
+
+	switch (UNetworkPredictionWorldManager::ActiveInstance->PreferredDefaultTickingPolicy())
+	{
+		default:	// fall through
+		case ENetworkPredictionTickingPolicy::Fixed:
+		{
+			const FFixedTickState& FixedTickState = UNetworkPredictionWorldManager::ActiveInstance->GetFixedTickState();
+			FNetSimTimeStep TimeStep = FixedTickState.GetNextTimeStep();
+			NewBaseSimTimeMs = TimeStep.TotalSimulationTime;
+			NextFrameNum = TimeStep.Frame;
+		}
+		break; 
+
+		case ENetworkPredictionTickingPolicy::Independent:
+		{
+			const FVariableTickState& VariableTickState = UNetworkPredictionWorldManager::ActiveInstance->GetVariableTickState();
+			const FNetSimTimeStep NextVariableTimeStep = VariableTickState.GetNextTimeStep(VariableTickState.Frames[VariableTickState.ConfirmedFrame]);
+			NewBaseSimTimeMs = NextVariableTimeStep.TotalSimulationTime;
+			NextFrameNum = NextVariableTimeStep.Frame;
+
+		}
+		break;
+	}
+
+	FMoverTimeStep MoverTimeStep;
+
+	MoverTimeStep.ServerFrame = NextFrameNum;
+	MoverTimeStep.BaseSimTimeMs = NewBaseSimTimeMs;
+	MoverTimeStep.StepMs = 0;
+
+	MoverComp->RestoreFrame(SyncState, AuxState, MoverTimeStep);
 }
 
 void UMoverNetworkPredictionLiaisonComponent::FinalizeFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState)

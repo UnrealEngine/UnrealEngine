@@ -27,6 +27,8 @@ struct FInstantMovementEffect;
 struct FMoverSimulationEventData;
 class UMovementModeStateMachine;
 class UMovementMixer;
+class URollbackBlackboard;
+class URollbackBlackboard_InternalWrapper;
 
 namespace MoverComponentConstants
 {
@@ -156,8 +158,8 @@ public:
 	// Get latest local input prior to simulation step. Called by backend system on owner's instance (autonomous or authority).
 	MOVER_API virtual void ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd);
 
-	// Restore a previous frame prior to resimulating. Called by backend system.
-	MOVER_API void RestoreFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState);
+	// Restore a previous frame prior to resimulating. Called by backend system. NewBaseTimeStep represents the current time and frame we'll simulate next.
+	MOVER_API void RestoreFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& NewBaseTimeStep);
 
 	// Take output for simulation. Called by backend system.
 	MOVER_API void FinalizeFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState);
@@ -472,6 +474,10 @@ public:	// Queries
 
 	MOVER_API UMoverBlackboard* GetSimBlackboard_Mutable() const;
 
+
+	MOVER_API URollbackBlackboard* GetRollbackBlackboard() const { return RollbackBlackboard.Get(); }
+	MOVER_API URollbackBlackboard_InternalWrapper* GetRollbackBlackboard_Internal() const { return RollbackBlackboard_InternalWrapper.Get(); }
+
 	/** Find settings object by type. Returns null if there is none of that type */
 	const IMovementSettingsInterface* FindSharedSettings(const UClass* ByType) const { return FindSharedSettings_Mutable(ByType); }
 	template<typename SettingsT = IMovementSettingsInterface UE_REQUIRES(std::is_base_of_v<IMovementSettingsInterface, SettingsT>)>
@@ -634,11 +640,11 @@ protected:
 	UPROPERTY(BlueprintAssignable, Category = Mover)
 	FMover_OnPreMovement OnPreMovement;
 
-	/** Called when a rollback occurs, before the simulation state has been restored */
-	MOVER_API void OnSimulationPreRollback(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState);
+	/** Called when a rollback occurs, before the simulation state has been restored. NewBaseTimeStep represents the current time and frame we're about to simulate. */
+	MOVER_API void OnSimulationPreRollback(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& NewBaseTimeStep);
 	
-	/** Called when a rollback occurs, after the simulation state has been restored */
-	MOVER_API void OnSimulationRollback(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState);
+	/** Called when a rollback occurs, after the simulation state has been restored. NewBaseTimeStep represents the current time and frame we're about to simulate. */
+	MOVER_API void OnSimulationRollback(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& NewBaseTimeStep);
 
 	MOVER_API void ProcessFirstSimTickAfterRollback(const FMoverTimeStep& TimeStep);
 
@@ -713,6 +719,15 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UMoverBlackboard> SimBlackboard = nullptr;
 
+	/** Used to store cached data & computations between decoupled systems, that can be referenced by name. Rollback-aware. */
+	UPROPERTY(Transient)
+	TObjectPtr<URollbackBlackboard> RollbackBlackboard = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<URollbackBlackboard_InternalWrapper> RollbackBlackboard_InternalWrapper = nullptr;	// This is a thin layer for use only by in-simulation users
+
+	
+	
 private:
 	/** Collection of settings objects that are shared between movement modes. This list is automatically managed based on the @MovementModes contents. */
 	UPROPERTY(EditDefaultsOnly, EditFixedSize, Instanced, Category = Mover, meta = (NoResetToDefault, ObjectMustImplement = "/Script/Mover.MovementSettingsInterface"))

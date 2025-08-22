@@ -11,6 +11,7 @@
 #include "MoveLibrary/MovementMixer.h"
 #include "MoveLibrary/MovementUtils.h"
 #include "MoveLibrary/FloorQueryUtils.h"
+#include "MoveLibrary/RollbackBlackboard.h"
 #include "MoverLog.h"
 #include "InstantMovementEffect.h"
 #include "Backends/MoverNetworkPredictionLiaison.h"
@@ -92,6 +93,20 @@ void UMoverComponent::InitializeComponent()
 		}
 
 		SimBlackboard = NewObject<UMoverBlackboard>(this, TEXT("MoverBlackboard"), RF_Transient);
+
+		RollbackBlackboard = NewObject<URollbackBlackboard>(this, TEXT("RollbackBlackboard"), RF_Transient);
+		RollbackBlackboard_InternalWrapper = NewObject<URollbackBlackboard_InternalWrapper>(this, TEXT("RollbackBlackboard_Internal"), RF_Transient);
+		RollbackBlackboard_InternalWrapper->Init(*RollbackBlackboard);
+
+		// create any internal entries
+		static URollbackBlackboard::EntrySettings ModeActivationSettings;
+		ModeActivationSettings.SizingPolicy = EBlackboardSizingPolicy::FixedDeclaredSize;
+		ModeActivationSettings.FixedSize = 4;
+		ModeActivationSettings.PersistencePolicy = EBlackboardPersistencePolicy::Forever;
+		ModeActivationSettings.RollbackPolicy = EBlackboardRollbackPolicy::InvalidatedOnRollback;
+
+		RollbackBlackboard->CreateEntry<FMovementModeChangeRecord>(CommonBlackboard::LastModeChangeRecord, ModeActivationSettings);
+
 
 		FindDefaultUpdatedComponent();
 
@@ -336,13 +351,13 @@ void UMoverComponent::ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContex
 	CachedLastProducedInputCmd = *Cmd;
 }
 
-void UMoverComponent::RestoreFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState)
+void UMoverComponent::RestoreFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& NewBaseTimeStep)
 {
 	const FMoverSyncState& InvalidSyncState = GetSyncState();
 	const FMoverAuxStateContext& InvalidAuxState = CachedLastAuxState;
-	OnSimulationPreRollback(&InvalidSyncState, SyncState, &InvalidAuxState, AuxState);
+	OnSimulationPreRollback(&InvalidSyncState, SyncState, &InvalidAuxState, AuxState, NewBaseTimeStep);
 	SetFrameStateFromContext(SyncState, AuxState, /* rebase? */ true);
-	OnSimulationRollback(SyncState, AuxState);
+	OnSimulationRollback(SyncState, AuxState, NewBaseTimeStep);
 }
 
 void UMoverComponent::FinalizeFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState)
@@ -577,6 +592,8 @@ void UMoverComponent::SimulationTick(const FMoverTimeStep& InTimeStep, const FMo
 		OnPreMovement.Broadcast(MoverTimeStep, SimInput.InputCmd, SimInput.SyncState, SimInput.AuxState);
 	}
 
+	RollbackBlackboard_InternalWrapper->BeginSimulationFrame(MoverTimeStep);
+
 	// Tick the actual simulation. This is where the proposed moves are queried and executed, affecting change to the moving actor's gameplay state and captured in the output sim state
 	if (IsInGameThread())
 	{
@@ -603,6 +620,8 @@ void UMoverComponent::SimulationTick(const FMoverTimeStep& InTimeStep, const FMo
 			}
 		}
 	}
+
+	RollbackBlackboard_InternalWrapper->EndSimulationFrame();
 
 	if (!SimOutput.MoveRecord.GetTotalMoveDelta().IsZero())
 	{
@@ -1020,17 +1039,23 @@ void UMoverComponent::UpdateTickRegistration()
 	SetComponentTickEnabled(bHasUpdatedComponent && bAutoActivate);
 }
 
-void UMoverComponent::OnSimulationPreRollback(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState)
+void UMoverComponent::OnSimulationPreRollback(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& NewBaseTimeStep)
 {
-	ModeFSM->OnSimulationPreRollback(InvalidSyncState, SyncState, InvalidAuxState, AuxState);
+	ModeFSM->OnSimulationPreRollback(InvalidSyncState, SyncState, InvalidAuxState, AuxState, NewBaseTimeStep);
 }
 
 
-void UMoverComponent::OnSimulationRollback(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState)
+void UMoverComponent::OnSimulationRollback(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& NewBaseTimeStep)
 {
 	SimBlackboard->Invalidate(EInvalidationReason::Rollback);
-	ModeFSM->OnSimulationRollback(SyncState, AuxState);
 
+	RollbackBlackboard_InternalWrapper->BeginRollback();
+
+	RollbackBlackboard_InternalWrapper->RollBack(NewBaseTimeStep.ServerFrame);
+
+	ModeFSM->OnSimulationRollback(SyncState, AuxState, NewBaseTimeStep);
+
+	RollbackBlackboard_InternalWrapper->EndRollback();
 	bHasRolledBack = true;
 }
 
