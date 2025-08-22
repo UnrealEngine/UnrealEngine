@@ -302,6 +302,7 @@ void FSplineCurves::UpdateSpline(bool bClosedLoop, bool bStationaryEndpoints, in
 	for (int32 Index = 1; Index < NumPoints; Index++)
 	{
 		if (!ensureAlways(Position.Points[Index - 1].InVal < Position.Points[Index].InVal))
+		if (!ensureAlways(Position.Points[Index - 1].InVal < Position.Points[Index].InVal))
 		{
 			break;
 		}
