@@ -2927,7 +2927,16 @@ void USkeletalMeshComponent::RecreateClothingActors()
 		return;
 	}
 
-	if (bAllowClothActors && CVarEnableClothPhysics.GetValueOnGameThread())
+	// Only create cloth sim actors when the world is ready for it
+	const UWorld* const World = GetWorld();
+	const bool bIsWorldReadyForSimulation =
+#if WITH_EDITORONLY_DATA
+		World && (World->bShouldSimulatePhysics || bUpdateClothInEditor) && World->GetPhysicsScene();
+#else
+		World && World->bShouldSimulatePhysics && World->GetPhysicsScene();
+#endif
+
+	if (bIsWorldReadyForSimulation && bAllowClothActors && CVarEnableClothPhysics.GetValueOnGameThread())
 	{
 		const TArray<UClothingAssetBase*>& MeshClothingAssets = SkelMesh->GetMeshClothingAssets();
 		if (MeshClothingAssets.Num())
