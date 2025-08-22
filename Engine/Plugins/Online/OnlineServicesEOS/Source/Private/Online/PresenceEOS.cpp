@@ -696,21 +696,49 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceEOS::PartialUpdatePresence
 
 						LocalUserPresence->Status = Mutations.Status.GetValue();
 					}
+
 					if (Mutations.StatusString.IsSet())
 					{
+						if (LocalUserPresence->StatusString != Mutations.StatusString.GetValue())
+						{
+							bPresenceHasChanged = true;
+						}
+
 						LocalUserPresence->StatusString = Mutations.StatusString.GetValue();
 					}
+
 					if (Mutations.GameStatus.IsSet())
 					{
+						if (LocalUserPresence->GameStatus != Mutations.GameStatus.GetValue())
+						{
+							bPresenceHasChanged = true;
+						}
+
 						LocalUserPresence->GameStatus = Mutations.GameStatus.GetValue();
 					}
+
 					if (Mutations.Joinability.IsSet())
 					{
+						if (LocalUserPresence->Joinability != Mutations.Joinability.GetValue())
+						{
+							bPresenceHasChanged = true;
+						}
+
 						LocalUserPresence->Joinability = Mutations.Joinability.GetValue();
+					}
+
+					if (!Mutations.RemovedProperties.IsEmpty())
+					{
+						bPresenceHasChanged = true;
 					}
 					for (const FString& RemovedKey : Mutations.RemovedProperties)
 					{
 						LocalUserPresence->Properties.Remove(RemovedKey);
+					}
+
+					if (!Mutations.UpdatedProperties.IsEmpty())
+					{
+						bPresenceHasChanged = true;
 					}
 					for (const TPair<FPresenceProperties::KeyType, FPresenceProperty>& UpdatedProperty : Mutations.UpdatedProperties)
 					{

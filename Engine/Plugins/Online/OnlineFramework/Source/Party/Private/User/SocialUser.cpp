@@ -1342,7 +1342,10 @@ bool USocialUser::IsOnline() const
 						TOnlineResult<FGetCachedPresence> GetCachedPresenceResult = Presence->GetCachedPresence({ LocalUserAccountId, TargetAccountId });
 						if (GetCachedPresenceResult.IsOk())
 						{
-							return GetCachedPresenceResult.GetOkValue().Presence->Status == EUserPresenceStatus::Online;
+							return GetCachedPresenceResult.GetOkValue().Presence->Status == EUserPresenceStatus::Online
+								|| GetCachedPresenceResult.GetOkValue().Presence->Status == EUserPresenceStatus::Away
+								|| GetCachedPresenceResult.GetOkValue().Presence->Status == EUserPresenceStatus::ExtendedAway
+								|| GetCachedPresenceResult.GetOkValue().Presence->Status == EUserPresenceStatus::DoNotDisturb;
 						}
 					}
 				}
@@ -1401,7 +1404,7 @@ bool USocialUser::IsPlayingThisGame() const
 						if (GetCachedPresenceResult.IsOk())
 						{
 							EUserPresenceGameStatus CachedGameStatus = GetCachedPresenceResult.GetOkValue().Presence->GameStatus;
-							return CachedGameStatus == EUserPresenceGameStatus::PlayingThisGame || CachedGameStatus == UE::Online::EUserPresenceGameStatus::PlayingOtherGame;
+							return CachedGameStatus == EUserPresenceGameStatus::PlayingThisGame;
 						}
 					}
 				}
