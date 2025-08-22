@@ -220,6 +220,11 @@ FLensDistortionLUT FPaniniProjectionConfig::GenerateLUTPasses(FRDGBuilder& Graph
 	return LensDistortionLUT;
 }
 
+FLensDistortionLUT FPaniniProjectionConfig::GenerateLUTPassesUnsafe(FRDGBuilder& GraphBuilder, const FSceneView& InView) const
+{
+	return GenerateLUTPasses(GraphBuilder, static_cast<const FViewInfo&>(InView));
+}
+
 LensDistortion::EPassLocation LensDistortion::GetPassLocation(const FViewInfo& InViewInfo)
 {
 	if (IsPostProcessingEnabled(InViewInfo)

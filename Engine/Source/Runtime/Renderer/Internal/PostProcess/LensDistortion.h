@@ -36,10 +36,10 @@ struct FPaniniProjectionConfig
 	FPaniniProjectionConfig() = default;
 
 	/** Returns whether the panini is enabled by cvar. */
-	static bool IsEnabledByCVars();
+	RENDERER_API static bool IsEnabledByCVars();
 
 	/** Returns teh cvars' configuration. */
-	static FPaniniProjectionConfig ReadCVars();
+	RENDERER_API static FPaniniProjectionConfig ReadCVars();
 
 	bool IsEnabled() const
 	{
@@ -60,6 +60,12 @@ struct FPaniniProjectionConfig
 
 	/** Add a RDG pass to generate the lens distortion LUT from the settings. */
 	FLensDistortionLUT GenerateLUTPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View) const;
+
+	/**
+	 * Add a RDG pass to generate the lens distortion LUT from the settings.
+	 * Unsafe to due internal argument cast from "FSceneView" to "FViewInfo".
+	 */
+	RENDERER_API FLensDistortionLUT GenerateLUTPassesUnsafe(FRDGBuilder& GraphBuilder, const FSceneView& InView) const;
 };
 
 namespace LensDistortion
