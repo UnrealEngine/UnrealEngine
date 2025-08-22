@@ -293,14 +293,14 @@ const UE::Online::TOnlineResult<UE::Online::FGetCachedPresence> USocialToolkit::
 	TOnlineResult<FGetCachedPresence> Result(Errors::NotFound());
 
 	FCommonConfig CommonConfig(this);
-	if (IOnlineServicesPtr OnlineServices = CommonConfig.GetServices(PresenceFrameworkInstance))
+	if (IOnlineServicesPtr OnlineServices = CommonConfig.GetServices(USocialManager::GetPresenceFrameworkInstance()))
 	{
 		FUniqueNetIdRepl LocalUserNetId = GetLocalUserNetId(SubsystemType);
 		if(LocalUserNetId.IsValid())
 		{
 			if (const FCommonAccountPtr LocalUserCommonAccountPtr = GetCommonAccountFromV1(CommonConfig, LocalUserNetId->AsShared(), GetFirstFrameworkInstanceName(LocalUserNetId)))
 			{
-				FAccountId LocalUserAccountId = LocalUserCommonAccountPtr->GetId(PresenceFrameworkInstance);
+				FAccountId LocalUserAccountId = LocalUserCommonAccountPtr->GetId(USocialManager::GetPresenceFrameworkInstance());
 
 				if (IPresencePtr Presence = OnlineServices->GetPresenceInterface())
 				{
@@ -334,14 +334,14 @@ void USocialToolkit::SetLocalUserOnlineStateV2(UE::Online::EUserPresenceStatus O
 	using namespace UE::OnlineFramework;
 	
 	FCommonConfig CommonConfig(this);
-	if (IOnlineServicesPtr OnlineServices = CommonConfig.GetServices(PresenceFrameworkInstance))
+	if (IOnlineServicesPtr OnlineServices = CommonConfig.GetServices(USocialManager::GetPresenceFrameworkInstance()))
 	{
 		FUniqueNetIdRepl LocalUserNetId = GetLocalUserNetId(ESocialSubsystem::Primary);
 		if(LocalUserNetId.IsValid())
 		{
 			if (const FCommonAccountPtr LocalUserCommonAccountPtr = GetCommonAccountFromV1(CommonConfig, LocalUserNetId->AsShared(), GetFirstFrameworkInstanceName(LocalUserNetId)))
 			{
-				FAccountId LocalUserAccountId = LocalUserCommonAccountPtr->GetId(PresenceFrameworkInstance);
+				FAccountId LocalUserAccountId = LocalUserCommonAccountPtr->GetId(USocialManager::GetPresenceFrameworkInstance());
 
 				if (IPresencePtr Presence = OnlineServices->GetPresenceInterface())
 				{
@@ -651,16 +651,6 @@ bool USocialToolkit::IsFriendshipRestricted(const USocialUser& SocialUser, ESoci
 	return false;
 }
 
-bool USocialToolkit::ShouldReadPresenceFromOnlineServices() const
-{
-	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("onlineframework.party.shouldreadpresencefromonlineservices")))
-	{
-		return CVar->GetBool();
-	}
-
-	return false;
-}
-
 //@todo DanH: Rename this in a way that keeps the intent but relates that more than just the primary login has completed (i.e. the game has also completed whatever specific stuff it wants to for login as well)
 void USocialToolkit::OnOwnerLoggedIn()
 {
@@ -701,10 +691,10 @@ void USocialToolkit::OnOwnerLoggedIn()
 				PartyInterface->AddOnPartyRequestToJoinRemovedDelegate_Handle(FOnPartyRequestToJoinRemovedDelegate::CreateUObject(this, &USocialToolkit::HandlePartyRequestToJoinRemoved));
 			}
 
-			if (ShouldReadPresenceFromOnlineServices())
+			if (USocialManager::ShouldReadPresenceFromOnlineServices())
 			{
 				UE::OnlineFramework::FCommonConfig CommonConfig(this);
-				if (UE::Online::IOnlineServicesPtr OnlineServices = CommonConfig.GetServices(PresenceFrameworkInstance))
+				if (UE::Online::IOnlineServicesPtr OnlineServices = CommonConfig.GetServices(USocialManager::GetPresenceFrameworkInstance()))
 				{
 					if (UE::Online::IPresencePtr Presence = OnlineServices->GetPresenceInterface())
 					{
@@ -1012,6 +1002,7 @@ void USocialToolkit::HandleServicesPresenceUpdated(const UE::Online::FPresenceUp
 
 	TSharedRef<const FUserPresence> UpdatedPresence = Event.UpdatedPresence;
 
+	const FName& PresenceFrameworkAdapterInstance = USocialManager::GetPresenceFrameworkAdapterInstance();
 	FCommonConfig CommonConfig(this);
 	
 	// We need a services instance with an Auth adapter to make this conversion

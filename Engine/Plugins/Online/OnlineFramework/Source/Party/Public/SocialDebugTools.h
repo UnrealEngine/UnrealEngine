@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Online/OnlineAsyncOpHandle.h"
+
 #include "SocialDebugTools.generated.h"
 
 #define UE_API PARTY_API
@@ -90,6 +92,7 @@ public:
 		// delegates
 		FDelegateHandle LoginCompleteDelegateHandle;
 		FDelegateHandle LogoutCompleteDelegateHandle;
+		UE::Online::FOnlineEventDelegateHandle OnPresenceUpdatedHandle;
 		FDelegateHandle PresenceReceivedDelegateHandle;
 		FDelegateHandle FriendInviteReceivedDelegateHandle;
 		FDelegateHandle PartyInviteReceivedDelegateHandle;
@@ -105,7 +108,6 @@ protected:
 	virtual void NotifyContextInitialized(const FInstanceContext& Context) { }
 
 private:
-
 	bool bAutoAcceptFriendInvites;
 	bool bAutoAcceptPartyInvites;
 

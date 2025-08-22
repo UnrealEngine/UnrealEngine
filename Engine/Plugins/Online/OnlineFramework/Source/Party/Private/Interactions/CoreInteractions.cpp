@@ -4,6 +4,7 @@
 
 #include "SocialManager.h"
 #include "Chat/SocialChatManager.h"
+#include "HAL/IConsoleManager.h"
 
 
 #define LOCTEXT_NAMESPACE "UserInteractions"
@@ -224,7 +225,7 @@ bool FSocialInteraction_PrivateMessage::CanExecute(const USocialUser& User)
 {
 	// Whispering only takes place on the primary subsystem, but is enabled for friends on any subsystem
 	return !User.GetOwningToolkit().GetChatManager().IsChatRestricted() &&
-		User.GetOnlineStatus() != EOnlinePresenceState::Offline &&
+		(USocialManager::ShouldReadPresenceFromOnlineServices() ? User.GetOnlineStatusV2() != UE::Online::EUserPresenceStatus::Offline : User.GetOnlineStatus() != EOnlinePresenceState::Offline) &&
 		User.IsFriend();
 }
 

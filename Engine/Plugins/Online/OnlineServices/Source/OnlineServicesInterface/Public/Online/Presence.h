@@ -17,6 +17,7 @@ namespace UE::Online::Meta { template <typename StructType> struct TStructDetail
 #define LOCTEXT_NAMESPACE "Presence"
 
 #define SENT_TIME_ATTRIBUTE_KEY FString(TEXT("SentTimeAttributeKey"))
+#define SESSION_ID_ATTRIBUTE_KEY FString(TEXT("SessionIdAttributeKey"))
 
 namespace UE::Online {
 

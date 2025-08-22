@@ -457,6 +457,26 @@ FJoinPartyResult USocialManager::ValidateJoinTarget(const USocialUser& UserToJoi
 	return ValidateJoinTarget(UserToJoin, PartyTypeId, /*bCheckPlatformSession*/true);
 }
 
+bool USocialManager::ShouldReadPresenceFromOnlineServices()
+{
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("onlineframework.party.shouldreadpresencefromonlineservices")))
+	{
+		return CVar->GetBool();
+	}
+
+	return false;
+}
+
+FName USocialManager::GetPresenceFrameworkInstance()
+{
+	return GetDefault<USocialManager>()->PresenceFrameworkInstance;
+}
+
+FName USocialManager::GetPresenceFrameworkAdapterInstance()
+{
+	return GetDefault<USocialManager>()->PresenceFrameworkAdapterInstance;
+}
+
 FJoinPartyResult USocialManager::ValidateJoinTarget(const USocialUser& UserToJoin, const FOnlinePartyTypeId& PartyTypeId, bool bCheckPlatformSession) const
 {
 	UE_LOG(LogParty, VeryVerbose, TEXT("Validating user [%s] as join target of party type [%d]"), *UserToJoin.ToDebugString(), PartyTypeId.GetValue());
@@ -471,7 +491,7 @@ FJoinPartyResult USocialManager::ValidateJoinTarget(const USocialUser& UserToJoi
 	{
 		return FPartyJoinDenialReason(EPartyJoinDenialReason::NotLoggedIn);
 	}
-	else if (UserToJoin.GetOnlineStatus() == EOnlinePresenceState::Away)
+	else if (ShouldReadPresenceFromOnlineServices() ? UserToJoin.GetOnlineStatusV2() == UE::Online::EUserPresenceStatus::Away : UserToJoin.GetOnlineStatus() == EOnlinePresenceState::Away)
 	{
 		return FPartyJoinDenialReason(EPartyJoinDenialReason::TargetUserAway);
 	}

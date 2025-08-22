@@ -641,19 +641,22 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceEOS::PartialUpdatePresence
 						}
 					}
 
-					EOS_PresenceModification_SetDataOptions DataOptions = { };
-					DataOptions.ApiVersion = 1;
-					UE_EOS_CHECK_API_MISMATCH(EOS_PRESENCEMODIFICATION_SETDATA_API_LATEST, 1);
-					DataOptions.RecordsCount = Records.Num();
-					DataOptions.Records = Records.GetData();
-					EOS_EResult SetDataResult = EOS_PresenceModification_SetData(ChangeHandle, &DataOptions);
-					if (SetDataResult != EOS_EResult::EOS_Success)
+					if (!Records.IsEmpty())
 					{
-						UE_LOG(LogOnlineServices, Warning, TEXT("PartialUpdatePresence: EOS_PresenceModification_SetData failed with result %s"), *LexToString(SetDataResult));
-						InAsyncOp.SetError(Errors::FromEOSResult(SetDataResult));
-						Promise.EmplaceValue();
-						return;
-					}
+						EOS_PresenceModification_SetDataOptions DataOptions = { };
+						DataOptions.ApiVersion = 1;
+						UE_EOS_CHECK_API_MISMATCH(EOS_PRESENCEMODIFICATION_SETDATA_API_LATEST, 1);
+						DataOptions.RecordsCount = Records.Num();
+						DataOptions.Records = Records.GetData();
+						EOS_EResult SetDataResult = EOS_PresenceModification_SetData(ChangeHandle, &DataOptions);
+						if (SetDataResult != EOS_EResult::EOS_Success)
+						{
+							UE_LOG(LogOnlineServices, Warning, TEXT("PartialUpdatePresence: EOS_PresenceModification_SetData failed with result %s"), *LexToString(SetDataResult));
+							InAsyncOp.SetError(Errors::FromEOSResult(SetDataResult));
+							Promise.EmplaceValue();
+							return;
+						}
+					}					
 
 					EOS_Presence_SetPresenceOptions SetPresenceOptions = { };
 					SetPresenceOptions.ApiVersion = 1;
@@ -823,6 +826,18 @@ void FPresenceEOS::UpdateUserPresence(FAccountId LocalAccountId, FAccountId Pres
 		{
 			bPresenceHasChanged = true;
 			UserPresence->StatusString = MoveTemp(NewStatusString);
+		}
+
+		FString ProductIdString = UTF8_TO_TCHAR(PresenceInfo->ProductId);
+		if (IEOSSDKManager* Manager = IEOSSDKManager::Get())
+		{
+			const FString& PlatformConfigName = StaticCast<FOnlineServicesEpicCommon*>(&Services)->GetEOSPlatformHandle()->GetConfigName();
+			if (const FEOSSDKPlatformConfig* Config = Manager->GetPlatformConfig(PlatformConfigName))
+			{
+				FString PlatformConfigProductIdString = Config->ProductId;
+				
+				UserPresence->GameStatus = ProductIdString == PlatformConfigProductIdString ? EUserPresenceGameStatus::PlayingThisGame : EUserPresenceGameStatus::PlayingOtherGame;
+			}
 		}
 
 		if (PresenceInfo->Records)

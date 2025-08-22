@@ -55,6 +55,10 @@ public:
 	UE_API USocialManager();
 	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
+	UE_API static bool ShouldReadPresenceFromOnlineServices();
+	UE_API static FName GetPresenceFrameworkInstance();
+	UE_API static FName GetPresenceFrameworkAdapterInstance();
+
 	/** Initializes the manager - call this right after creating the manager object during GameInstance initialization. */
 	UE_API virtual void InitSocialManager();
 	UE_API virtual void ShutdownSocialManager();
@@ -261,6 +265,14 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<USocialDebugTools> SocialDebugTools;
+
+	/** Framework instance name to be used in online services presence functionality */
+	UPROPERTY(Config)
+	FName PresenceFrameworkInstance;
+
+	/** Framework instance name to be used in online services presence functionality where adapter functionality is needed */
+	UPROPERTY(Config)
+	FName PresenceFrameworkAdapterInstance;
 
 	bool bIsConnectedToPartyService = false;
 	

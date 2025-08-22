@@ -177,7 +177,8 @@ FPartyJoinApproval USocialParty::EvaluateJoinRequest(const TArray<IOnlinePartyUs
 		JoinApproval.SetDenialReason(EPartyJoinDenialReason::PartyFull);
 	}
 	else if (USocialUser* SocialUser = GetOwningLocalMember().GetSocialUser(GetOwningLocalUserId());
-		SocialUser && SocialUser->GetOnlineStatus() == EOnlinePresenceState::Away)
+		SocialUser &&
+		(USocialManager::ShouldReadPresenceFromOnlineServices() ? SocialUser->GetOnlineStatusV2() == UE::Online::EUserPresenceStatus::Away : SocialUser->GetOnlineStatus() == EOnlinePresenceState::Away))
 	{
 		JoinApproval.SetDenialReason(EPartyJoinDenialReason::TargetUserAway);
 	}

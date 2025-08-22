@@ -414,10 +414,26 @@ bool FSocialUserList::EvaluateUserPresence(const USocialUser& User, ESocialSubsy
 		bool bIsOnline = false;
 		bool bIsPlayingThisGame = false;
 		bool bInSameParty = false;
-		if (const FOnlineUserPresence* UserPresence = User.GetFriendPresenceInfo(SubsystemType))
+
+		if (USocialManager::ShouldReadPresenceFromOnlineServices())
 		{
-			bIsOnline = UserPresence->bIsOnline;
-			bIsPlayingThisGame = UserPresence->bIsPlayingThisGame;
+			using namespace UE::Online;
+
+			const TOnlineResult<FGetCachedPresence>& GetCachedPresenceResult = User.GetFriendPresenceInfoV2(SubsystemType);
+			if (GetCachedPresenceResult.IsOk())
+			{
+				const TSharedRef<const FUserPresence> CachedPresence = GetCachedPresenceResult.GetOkValue().Presence;
+				bIsOnline = CachedPresence->Status == UE::Online::EUserPresenceStatus::Online;
+				bIsPlayingThisGame = CachedPresence->GameStatus == UE::Online::EUserPresenceGameStatus::PlayingThisGame;
+			}
+		}
+		else
+		{
+			if (const FOnlineUserPresence* UserPresence = User.GetFriendPresenceInfo(SubsystemType))
+			{
+				bIsOnline = UserPresence->bIsOnline;
+				bIsPlayingThisGame = UserPresence->bIsPlayingThisGame;
+			}
 		}
 		
 		if (OwnerToolkit.IsValid())
@@ -430,6 +446,15 @@ bool FSocialUserList::EvaluateUserPresence(const USocialUser& User, ESocialSubsy
 #if WITH_EDITOR
 			if (OwnerToolkit->Debug_IsRandomlyChangingPresence())
 			{
+				if (USocialManager::ShouldReadPresenceFromOnlineServices())
+				{
+					bIsOnline = User.GetOnlineStatusV2() != UE::Online::EUserPresenceStatus::Offline;
+				}
+				else
+				{
+					bIsOnline = User.GetOnlineStatus() != EOnlinePresenceState::Offline;
+				}
+
 				bIsOnline = User.GetOnlineStatus() != EOnlinePresenceState::Offline;
 				bIsPlayingThisGame = bIsOnline;
 			}
@@ -474,8 +499,17 @@ struct FUserSortData
 		, SortParams(InSortParams)
 	{ }
 
+	FUserSortData(USocialUser* InUser, UE::Online::EUserPresenceStatus InStatus, bool InPlayingThisGame, FString InDisplayName, TSharedRef<const TArray<int64>> InSortParams)
+		: User(InUser)
+		, OnlineStatusV2(InStatus)
+		, PlayingThisGame(InPlayingThisGame)
+		, DisplayName(MoveTemp(InDisplayName))
+		, SortParams(InSortParams)
+	{ }
+
 	USocialUser* User = nullptr;
-	EOnlinePresenceState::Type OnlineStatus;
+	TOptional<EOnlinePresenceState::Type> OnlineStatus;
+	TOptional<UE::Online::EUserPresenceStatus> OnlineStatusV2;
 	bool PlayingThisGame;
 	FString DisplayName;
 	TSharedPtr<const TArray<int64>> SortParams;
@@ -483,7 +517,7 @@ struct FUserSortData
 	bool operator<(const FUserSortData& OtherSortData) const
 	{
 		// Sorts in order of if online, playing this game, custom list of search parameters, then alphabetical
-		if (OnlineStatus == OtherSortData.OnlineStatus)
+		if ((OnlineStatus.IsSet() && *OnlineStatus == *OtherSortData.OnlineStatus) || (OnlineStatusV2.IsSet() && *OnlineStatusV2 == *OtherSortData.OnlineStatusV2))
 		{
 			if (PlayingThisGame == OtherSortData.PlayingThisGame)
 			{
@@ -515,7 +549,7 @@ struct FUserSortData
 		else
 		{
 			// @todo StephanJ: note Online < Offline < Away, but it's okay for now since we show offline in a separate list #future
-			return OnlineStatus < OtherSortData.OnlineStatus;
+			return OnlineStatus.IsSet() ? *OnlineStatus < *OtherSortData.OnlineStatus : OnlineStatusV2.IsSet() ? *OnlineStatusV2 < *OtherSortData.OnlineStatusV2 : false;		
 		}
 	}
 };
@@ -608,12 +642,20 @@ void FSocialUserList::UpdateListInternal()
 
 				Algo::TransformIf(Users, SortedData,
 					[](const TWeakObjectPtr<USocialUser> UserPtr) { return UserPtr.IsValid(); },
-					[](const TWeakObjectPtr<USocialUser> UserPtr) -> FUserSortData
+					[this](const TWeakObjectPtr<USocialUser> UserPtr) -> FUserSortData
 					{
 						USocialUser* User = UserPtr.Get();
 						TSharedRef<TArray<int64>> SortParams = MakeShared<TArray<int64>>();
 						User->PopulateSortParameterList(SortParams.Get());
-						return FUserSortData(User, User->GetOnlineStatus(), User->IsPlayingThisGame(), User->GetDisplayName(), SortParams);
+
+						if (USocialManager::ShouldReadPresenceFromOnlineServices())
+						{
+							return FUserSortData(User, User->GetOnlineStatusV2(), User->IsPlayingThisGame(), User->GetDisplayName(), SortParams);
+						}
+						else
+						{
+							return FUserSortData(User, User->GetOnlineStatus(), User->IsPlayingThisGame(), User->GetDisplayName(), SortParams);
+						}
 					});
 
 				Algo::Sort(SortedData);

@@ -5,6 +5,10 @@
 #include "Interfaces/OnlineUserInterface.h"
 #include "Interfaces/OnlinePresenceInterface.h"
 #include "Misc/ScopeExit.h"
+#include "Online/Presence.h"
+#include "OnlineFramework/CommonConfig.h"
+#include "OnlineFramework/CommonAccount.h"
+#include "OnlineFramework/CommonAccountUtils.h"
 #include "OnlineSubsystemUtils.h"
 #include "Party/PartyMember.h"
 #include "SocialManager.h"
@@ -22,7 +26,7 @@ USocialDebugTools::USocialDebugTools()
 void USocialDebugTools::Shutdown()
 {
 	// shutdown OSS instances that were created	
-	for (auto Entry : Contexts)
+	for (auto& Entry : Contexts)
 	{
 		FInstanceContext& Context = Entry.Value;
 		GetContext(Context.Name).Shutdown();
@@ -113,6 +117,14 @@ void USocialDebugTools::Login(const FString& Instance, const FOnlineAccountCrede
 			{
 				if (!Context.LoginCompleteDelegateHandle.IsValid())
 				{
+					auto PresenceDelegateV2 = [this, Instance, OnComplete](const UE::Online::FPresenceUpdated& Event)
+					{
+						FInstanceContext& ContextTmp = GetContext(Instance);
+						OnComplete.ExecuteIfBound(true);
+
+						ContextTmp.OnPresenceUpdatedHandle.Unbind();
+					};
+
 					auto PresenceDelegate = FOnPresenceReceivedDelegate::CreateLambda([this, Instance, OnComplete](const class FUniqueNetId& LocalUserId, const TSharedRef<FOnlineUserPresence>& Presence)
 					{
 						FInstanceContext& ContextTmp = GetContext(Instance);
@@ -125,25 +137,86 @@ void USocialDebugTools::Login(const FString& Instance, const FOnlineAccountCrede
 						}
 					});
 
-					auto LoginDelegate = FOnLoginCompleteDelegate::CreateLambda([this, Instance, PresenceDelegate, OnComplete](int32 InLocalUserNum, bool bWasSuccessful, const FUniqueNetId& UserId, const FString& Error)
+					auto LoginDelegate = FOnLoginCompleteDelegate::CreateLambda([this, Instance, PresenceDelegate, PresenceDelegateV2, OnComplete](int32 InLocalUserNum, bool bWasSuccessful, const FUniqueNetId& UserId, const FString& Error)
 					{
 						FInstanceContext& ContextTmp = GetContext(Instance);
 						if (bWasSuccessful)
-						{
-							IOnlinePresencePtr OnlinePresence = ContextTmp.GetOSS()->GetPresenceInterface();
-							if (OnlinePresence.IsValid())
+						{		
+							if (USocialManager::ShouldReadPresenceFromOnlineServices())
 							{
-								ContextTmp.PresenceReceivedDelegateHandle = OnlinePresence->AddOnPresenceReceivedDelegate_Handle(PresenceDelegate);
+								using namespace UE::Online;
+								using namespace UE::OnlineFramework;
 
-								FOnlinePresenceSetPresenceParameters Status;
-								Status.State = EOnlinePresenceState::Online;
-								Status.StatusStr = FString(TEXT("Golem:")) + Instance;
-								Status.Properties.Emplace(); // Intentionally empty to clear out existing fields
-								OnlinePresence->SetPresence(UserId, MoveTemp(Status));
+								const FName& PresenceFrameworkInstance = USocialManager::GetPresenceFrameworkInstance();
+
+								FCommonConfig CommonConfig(this);
+
+								FAccountId LocalUserAccountId, PresenceUserAccountId;
+
+								if (IOnlineIdentityPtr OnlineIdentity = ContextTmp.GetOSS()->GetIdentityInterface())
+								{
+									if (FUniqueNetIdPtr LocalUserNetIdPtr = OnlineIdentity->GetUniquePlayerId(InLocalUserNum))
+									{
+										if (const FCommonAccountPtr LocalUserCommonAccountPtr = GetCommonAccountFromV1(CommonConfig, LocalUserNetIdPtr, GetFirstFrameworkInstanceName(LocalUserNetIdPtr)))
+										{
+											LocalUserAccountId = LocalUserCommonAccountPtr->GetId(PresenceFrameworkInstance);
+										}
+									}
+								}
+
+								if (const FCommonAccountPtr PresenceUserCommonAccountPtr = GetCommonAccountFromV1(CommonConfig, UserId.AsShared(), GetFirstFrameworkInstanceName(UserId)))
+								{
+									PresenceUserAccountId = PresenceUserCommonAccountPtr->GetId(PresenceFrameworkInstance);
+								}
+
+								if (LocalUserAccountId.IsValid() && PresenceUserAccountId.IsValid())
+								{
+									if (IOnlineServicesPtr OnlineServices = CommonConfig.GetServices(PresenceFrameworkInstance))
+									{
+										if (IPresencePtr Presence = OnlineServices->GetPresenceInterface())
+										{
+											ContextTmp.OnPresenceUpdatedHandle = Presence->OnPresenceUpdated().Add(this, PresenceDelegateV2);
+
+											TSharedRef<FUserPresence> UpdatedPresence = MakeShared<FUserPresence>();
+											UpdatedPresence->AccountId = PresenceUserAccountId;
+											UpdatedPresence->Status = EUserPresenceStatus::Online;
+											UpdatedPresence->StatusString = FString(TEXT("Golem:")) + Instance;
+
+											FUpdatePresence::Params Params = { LocalUserAccountId, UpdatedPresence };
+											Presence->UpdatePresence(MoveTemp(Params));
+										}
+										else
+										{
+											OnComplete.ExecuteIfBound(false);
+										}
+									}
+									else
+									{
+										OnComplete.ExecuteIfBound(false);
+									}
+								}
+								else
+								{
+									OnComplete.ExecuteIfBound(false);
+								}								
 							}
 							else
 							{
-								OnComplete.ExecuteIfBound(false);
+								IOnlinePresencePtr OnlinePresence = ContextTmp.GetOSS()->GetPresenceInterface();
+								if (OnlinePresence.IsValid())
+								{
+									ContextTmp.PresenceReceivedDelegateHandle = OnlinePresence->AddOnPresenceReceivedDelegate_Handle(PresenceDelegate);
+
+									FOnlinePresenceSetPresenceParameters Status;
+									Status.State = EOnlinePresenceState::Online;
+									Status.StatusStr = FString(TEXT("Golem:")) + Instance;
+									Status.Properties.Emplace(); // Intentionally empty to clear out existing fields
+									OnlinePresence->SetPresence(UserId, MoveTemp(Status));
+								}
+								else
+								{
+									OnComplete.ExecuteIfBound(false);
+								}
 							}
 						}
 						else
@@ -944,5 +1017,3 @@ void USocialDebugTools::HandlePartyJoinRequestReceived(const FUniqueNetId& Local
 		}
 	}
 }
-
-

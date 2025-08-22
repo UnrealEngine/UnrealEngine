@@ -167,11 +167,6 @@ public:
 	bool Debug_IsRandomlyChangingPresence() const { return bDebug_IsRandomlyChangingUserPresence; }
 #endif
 
-	FName GetPresenceFrameworkInstance() const
-	{
-		return PresenceFrameworkInstance;
-	}
-
 protected:
 	UE_API void NotifySubsystemIdEstablished(USocialUser& SocialUser, ESocialSubsystem SubsystemType, const FUniqueNetIdRepl& SubsystemId);
 	TSubclassOf<USocialChatManager> GetChatManagerClass() { return ChatManagerClass; }
@@ -324,14 +319,6 @@ protected:
 	TObjectPtr<USocialChatManager> SocialChatManager;
 
 private:
-	bool ShouldReadPresenceFromOnlineServices() const;
-
-	UPROPERTY(Config)
-	FName PresenceFrameworkInstance;
-
-	UPROPERTY(Config)
-	FName PresenceFrameworkAdapterInstance;
-
 	static UE_API USocialToolkit* GetToolkitForPlayerInternal(const ULocalPlayer* LocalPlayer);
 	static UE_API TMap<TWeakObjectPtr<const ULocalPlayer>, TWeakObjectPtr<USocialToolkit>> AllToolkitsByOwningPlayer;
 

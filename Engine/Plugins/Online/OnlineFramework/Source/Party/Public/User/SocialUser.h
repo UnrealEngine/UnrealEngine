@@ -203,6 +203,7 @@ protected:
 #endif
 
 protected:
+	UE_API virtual void OnPresenceChangedInternalV2(ESocialSubsystem SubsystemType);
 	UE_API virtual void OnPresenceChangedInternal(ESocialSubsystem SubsystemType);
 	UE_API virtual void OnPartyInviteAcceptedInternal(const FOnlinePartyTypeId& PartyTypeId, const IOnlinePartyJoinInfo& Invite) const;
 	UE_API virtual void OnPartyInviteRejectedInternal(const FOnlinePartyTypeId& PartyTypeId) const;
@@ -252,9 +253,6 @@ protected:
 	UE_API virtual TFuture<void> SetupCommonAccount();
 
 	UE_API bool ShouldReadUserInfoFromOnlineServices() const;
-
-	UPROPERTY(Config)
-	FName PresenceFrameworkInstance;
 
 private:
 	UE_API void HandleQueryUserInfoComplete(ESocialSubsystem SubsystemType, bool bWasSuccessful, const TSharedPtr<FOnlineUser>& UserInfo);
