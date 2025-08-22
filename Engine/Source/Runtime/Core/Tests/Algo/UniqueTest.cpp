@@ -4,7 +4,9 @@
 
 #include "Algo/Unique.h"
 #include "Containers/Array.h"
-
+#include "Containers/ArrayView.h"
+#include "Containers/UnrealString.h"
+#include "Templates/Tuple.h"
 #include "Tests/TestHarnessAdapter.h"
 
 TEST_CASE_NAMED(FUniqueTest, "System::Core::Algo::Unique", "[ApplicationContextMask][SmokeFilter]")

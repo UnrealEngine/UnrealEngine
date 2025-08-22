@@ -9,6 +9,7 @@
 #include "Experimental/ZenServerInterface.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 
 namespace UE
 {

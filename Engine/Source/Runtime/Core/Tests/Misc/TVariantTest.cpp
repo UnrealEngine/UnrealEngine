@@ -3,12 +3,13 @@
 #if WITH_TESTS
 
 #include "CoreTypes.h"
-#include "Templates/SharedPointer.h"
-#include "Templates/UniquePtr.h"
-#include "Tests/TestHarnessAdapter.h"
+#include "Math/UnrealMath.h"
 #include "Misc/TVariant.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
+#include "Tests/TestHarnessAdapter.h"
 
 namespace UE::Core::Private
 {

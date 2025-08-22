@@ -2,7 +2,9 @@
 
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
+#include "Templates/Function.h"
 #include "Tests/TestHarnessAdapter.h"
+#include "Containers/UnrealString.h"
 
 #if WITH_TESTS
 

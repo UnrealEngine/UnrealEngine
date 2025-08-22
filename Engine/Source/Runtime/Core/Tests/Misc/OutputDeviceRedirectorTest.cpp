@@ -3,7 +3,7 @@
 #include "Misc/OutputDeviceRedirector.h"
 
 #if WITH_TESTS
-
+#include "CoreGlobals.h"
 #include "Tests/TestHarnessAdapter.h"
 
 TEST_CASE_NAMED(FOutputDeviceRedirectorTest, "Core::Logging::OutputDeviceRedirector", "[Core][EngineFilter]")

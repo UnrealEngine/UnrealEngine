@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreTypes.h"
+#include "HAL/PlatformString.h"
+#include "Templates/UniquePtr.h"
 #include "Tests/TestHarnessAdapter.h"
+#include "Containers/UnrealString.h"
 #include <type_traits>
 
 #if WITH_TESTS

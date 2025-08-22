@@ -6,6 +6,8 @@
 #include "TestMacros/Assertions.h"
 #include "Tests/Benchmark.h"
 #include "Tasks/Task.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
 
 namespace UE::CoreObject::Private::Tests
 {

@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreTypes.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/Atomic.h"
 #include "Templates/EnableIf.h"
+#include "Templates/UnrealTemplate.h"
 #include "Traits/IntType.h"
+#include "Containers/UnrealString.h"
 
 #if WITH_TESTS
 
