@@ -121,13 +121,6 @@ void FLiveLinkHub::Initialize(FLiveLinkHubTicker& Ticker)
 	FModuleManager::Get().LoadModule("Settings");
 	FModuleManager::Get().LoadModule("StatusBar");
 
-	if (LiveLinkHubInternalUtils::IsDistributedBuild())
-	{
-		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName).Get();
-		const FString FilePath = FPaths::Combine(FPlatformProcess::UserSettingsDir(), *FApp::GetEpicProductIdentifier(), TEXT("LiveLinkHub"), TEXT("Content"));
-		AssetRegistry.ScanPathsSynchronous({ FilePath }, /*bForceRescan=*/ true);
-	}
-
 	CommandExecutor = MakeUnique<FConsoleCommandExecutor>();
 	IModularFeatures::Get().RegisterModularFeature(IConsoleCommandExecutor::ModularFeatureName(), CommandExecutor.Get());
 
@@ -537,33 +530,35 @@ void FLiveLinkHub::OnSubjectOutboundNameModified(const FLiveLinkSubjectKey& Subj
 
 void FLiveLinkHub::OnPlaybackReadyForUpgrade()
 {
-	if (GetPlaybackController() && GetPlaybackController()->GetRecording().IsValid())
+	if (!PlaybackController || !RecordingController || !PlaybackController->GetRecording())
 	{
-		GetPlaybackController()->OnPlaybackReady().RemoveAll(this);
-
-		// Get the save path before starting the long task.
-		const FString DefaultName = GetPlaybackController()->GetRecording()->GetName() + TEXT("_copy");
-		FString RecordingPath;
-		if (!GetRecordingController()->OpenSaveAsPrompt(RecordingPath, DefaultName))
-		{
-			GetPlaybackController()->EjectAndUnload();
-			return;
-		}
-		
-		ULiveLinkUAssetRecording* CurrentRecording = CastChecked<ULiveLinkUAssetRecording>(GetPlaybackController()->GetRecording().Get());
-		
-		TWeakObjectPtr<ULiveLinkUAssetRecording> CurrentRecordingWeakPtr(CurrentRecording);
-		CurrentRecording->GetOnRecordingFullyLoaded().BindLambda([this, CurrentRecordingWeakPtr, RecordingPath]()
-		{
-			const TStrongObjectPtr<ULiveLinkUAssetRecording> CurrentRecordingPin = CurrentRecordingWeakPtr.Pin();
-			if (CurrentRecordingPin.IsValid() && GetRecordingController())
-			{
-				GetRecordingController()->RecordFromExistingAndSave(CurrentRecordingPin.Get(), RecordingPath);
-			}
-		});
-
-		CurrentRecording->LoadEntireRecordingForUpgrade();
+		return;
 	}
+
+	PlaybackController->OnPlaybackReady().RemoveAll(this);
+
+	// Get the save path before starting the long task.
+	const FString DefaultName = PlaybackController->GetRecording()->GetName() + TEXT("_copy");
+	FString RecordingPath;
+	if (!RecordingController->OpenSaveAsPrompt(RecordingPath, DefaultName))
+	{
+		PlaybackController->EjectAndUnload();
+		return;
+	}
+		
+	ULiveLinkUAssetRecording* CurrentRecording = CastChecked<ULiveLinkUAssetRecording>(PlaybackController->GetRecording().Get());
+		
+	TWeakObjectPtr<ULiveLinkUAssetRecording> CurrentRecordingWeakPtr(CurrentRecording);
+	CurrentRecording->GetOnRecordingFullyLoaded().BindLambda([this, CurrentRecordingWeakPtr, RecordingPath]()
+	{
+		const TStrongObjectPtr<ULiveLinkUAssetRecording> CurrentRecordingPin = CurrentRecordingWeakPtr.Pin();
+		if (CurrentRecordingPin.IsValid() && RecordingController)
+		{
+			RecordingController->RecordFromExistingAndSave(CurrentRecordingPin.Get(), RecordingPath);
+		}
+	});
+
+	CurrentRecording->LoadEntireRecordingForUpgrade();
 }
 
 void FLiveLinkHub::RegisterLiveLinkHubSettings()
