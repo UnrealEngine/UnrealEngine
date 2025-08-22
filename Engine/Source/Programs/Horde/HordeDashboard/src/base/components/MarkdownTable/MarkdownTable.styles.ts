@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 import { getGlobalClassNames, IStyle } from '@fluentui/react';
 import { IMarkdownTableStyleProps, IMarkdownTableStyles } from './MarkdownTable.types';
 

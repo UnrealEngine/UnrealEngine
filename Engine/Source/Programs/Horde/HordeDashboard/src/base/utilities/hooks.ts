@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import LZString from "lz-string"

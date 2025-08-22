@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 import { registerHordePlugin, MountType } from "..";
 import { TelemetryView } from "./telemetryView";
 

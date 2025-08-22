@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 import { mergeStyleSets } from "@fluentui/react"
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 

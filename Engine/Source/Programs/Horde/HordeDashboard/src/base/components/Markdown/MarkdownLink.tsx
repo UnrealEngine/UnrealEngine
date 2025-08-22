@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 import * as React from 'react';
 import { Link } from 'react-router-dom';
 import { ILinkProps } from '@fluentui/react/lib/Link';

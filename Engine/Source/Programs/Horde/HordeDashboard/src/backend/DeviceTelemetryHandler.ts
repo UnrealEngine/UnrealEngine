@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 import { action, makeObservable, observable } from "mobx";
 import moment from "moment";
 import backend from "../backend";

@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 import { DefaultButton, FontIcon, IconButton, mergeStyleSets, Modal, ScrollablePane, ScrollbarVisibility, Stack, Text } from "@fluentui/react";
 import { observer } from "mobx-react-lite";
 import { useState } from "react";

@@ -1,4 +1,4 @@
-
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 export const copyToClipboard = (value: string | undefined) => {
 

@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 import type { ITheme, IStyleFunctionOrObject, IStyle, ILinkStyleProps, IImageStyleProps } from '@fluentui/react';
 import type { IMarkdownHeaderStyleProps } from './MarkdownHeader';
 import type { IMarkdownParagraphStyleProps } from './MarkdownParagraph';

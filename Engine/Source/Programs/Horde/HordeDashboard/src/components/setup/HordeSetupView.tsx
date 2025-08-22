@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 import { ThemeProvider, Stack, Image, TextField, PrimaryButton, MessageBar, MessageBarType } from "@fluentui/react";
 import dashboard from "../../backend/Dashboard";
 import { darkTheme } from "../../styles/darkTheme";

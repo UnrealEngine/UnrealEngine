@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 import { IStyle, ITheme, IStyleFunctionOrObject } from '@fluentui/react';
 
 export interface IMarkdownTableProps {

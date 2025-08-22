@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 /**
  * Remove the anchor link from a full page URL or a hash.
  * Preserves any route path specified in the URL.

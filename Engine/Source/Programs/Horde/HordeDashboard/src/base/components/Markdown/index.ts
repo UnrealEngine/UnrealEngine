@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 export * from './Markdown.types';
 export * from './Markdown';
 export * from './MarkdownHeader';

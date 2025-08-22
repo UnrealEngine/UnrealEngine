@@ -1,4 +1,4 @@
-
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 export const hexToRgb = (hex: string): string => {
 

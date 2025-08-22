@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 import { Stack, Text } from "@fluentui/react";
 import { Component, ErrorInfo, ReactNode } from "react";
 import { errorDialogStore } from "./ErrorStore";

@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 //import { FontWeights, getFocusOutlineStyle, IStyleFunction } from '@fluentui/react/lib/index';
 import { FontWeights, getFocusOutlineStyle, IStyleFunction } from '@fluentui/react';
 import { ISideRailStyleProps, ISideRailStyles } from './SideRail.types';

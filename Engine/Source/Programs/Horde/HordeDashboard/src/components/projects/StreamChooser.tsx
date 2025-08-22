@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 import { DefaultButton, IContextualMenuItem, IContextualMenuProps, IRefObject, Stack } from "@fluentui/react"
 import { projectStore } from "../../backend/ProjectStore"
 import { useImperativeHandle, useState } from "react";

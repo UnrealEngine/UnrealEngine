@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 import { setVirtualParent } from '@fluentui/dom-utilities';
 import { IButtonProps } from '@fluentui/react/lib/Button';
 import { CommandBar, ICommandBarItemProps } from '@fluentui/react/lib/CommandBar';

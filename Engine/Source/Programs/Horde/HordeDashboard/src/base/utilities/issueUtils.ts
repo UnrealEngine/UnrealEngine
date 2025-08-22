@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 import moment from "moment";
 import { GetIssueResponse, StreamData } from "../../backend/Api";
 import dashboard from "../../backend/Dashboard";

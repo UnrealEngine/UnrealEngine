@@ -1,5 +1,6 @@
-import { projectStore } from "../../backend/ProjectStore";
+// Copyright Epic Games, Inc. All Rights Reserved.
 
+import { projectStore } from "../../backend/ProjectStore";
 
 export const getActiveStreamId = (): string | undefined => {
 

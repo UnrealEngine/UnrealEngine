@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 import { isNumber } from '@datadog/browser-core';
 import { action, makeObservable, observable, reaction, when } from 'mobx';
 import { JobStepTestDataItem, TestOutcome, TestPhaseOutcome } from './api';

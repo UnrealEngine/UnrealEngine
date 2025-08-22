@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 /**
  * Given a URL containing a route path (first hash) and possibly an anchor (second hash),
  * returns only the anchor part, if it exists. (Does not include the query string, if any.)

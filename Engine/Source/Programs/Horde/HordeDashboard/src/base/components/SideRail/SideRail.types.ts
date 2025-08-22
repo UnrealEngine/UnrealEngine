@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 import { ITheme, IStyleFunctionOrObject, IStyle } from '@fluentui/react';
 
 export interface ISideRailProps {

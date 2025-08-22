@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 import backend from "horde/backend";
 
 export type MetricsQuery = {

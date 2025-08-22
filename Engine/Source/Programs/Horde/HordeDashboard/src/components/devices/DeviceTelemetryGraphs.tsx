@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 import { PoolTelemetryHandler, UsagePlatformTelemetry, PlatformTelemetry } from "../../backend/DeviceTelemetryHandler"
 import { getHordeStyling } from "../../styles/Styles";
 import { getHumanTime, msecToElapsed } from "../../base/utilities/timeUtils";

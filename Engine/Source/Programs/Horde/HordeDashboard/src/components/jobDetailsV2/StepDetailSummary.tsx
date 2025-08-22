@@ -1,3 +1,4 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 import { Label, Stack, Text } from '@fluentui/react';
 import { observer } from 'mobx-react-lite';

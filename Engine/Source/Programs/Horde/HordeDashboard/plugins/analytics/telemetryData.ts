@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 import { getMetrics, GetTelemetryMetricsResponse, GetTelemetryViewResponse } from "./api";
 
 export type MetricId = string;

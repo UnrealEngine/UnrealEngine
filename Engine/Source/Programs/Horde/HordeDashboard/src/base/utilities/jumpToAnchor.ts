@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 import { extractAnchorLink } from './extractAnchorLink';
 
 const SCROLL_DISTANCE = 52;

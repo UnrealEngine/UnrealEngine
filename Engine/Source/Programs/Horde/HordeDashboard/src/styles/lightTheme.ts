@@ -1,3 +1,4 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 import { createTheme } from '@fluentui/react';
 import { HordeTheme } from './themeTypes';

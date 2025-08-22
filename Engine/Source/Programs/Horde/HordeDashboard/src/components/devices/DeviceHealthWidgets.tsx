@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 import { Stack, Label, Text, TooltipHost, ITooltipProps, DirectionalHint, IGroup } from "@fluentui/react";
 import { useState, useRef } from "react";
 import dashboard, { StatusColor } from "../../backend/Dashboard";

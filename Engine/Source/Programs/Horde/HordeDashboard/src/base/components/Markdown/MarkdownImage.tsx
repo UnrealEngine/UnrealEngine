@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 import { IImageProps, Image } from "@fluentui/react"
 import dashboard from "../../../backend/Dashboard";
 

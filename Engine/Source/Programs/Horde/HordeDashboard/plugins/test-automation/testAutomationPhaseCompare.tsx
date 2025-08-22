@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 import { getHordeTheme } from "horde/styles/theme";
 import { getJobParams, PhaseComparisonContext } from "./phaseCompare";
 import { MetadataRef, PhaseSessionResult, TestDataHandler, TestNameRef, TestPhaseStatus, TestSessionStatus } from "./testData";

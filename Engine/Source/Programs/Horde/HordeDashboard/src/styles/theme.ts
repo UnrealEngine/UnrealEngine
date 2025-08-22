@@ -1,3 +1,4 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 import dashboard from "../backend/Dashboard";
 import { darkTheme } from "./darkTheme";

@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 import moment from "moment";
 import backend from ".";
 import { displayTimeZone } from "../base/utilities/timeUtils";

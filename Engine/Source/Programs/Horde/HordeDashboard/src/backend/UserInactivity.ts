@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 /**
  * Tracks a timestamp for when the user last performed a UI activity
  */
