@@ -8,6 +8,7 @@
 #include "Algo/TopologicalSort.h"
 #include "Component/AnimNextWorldSubsystem.h"
 #include "Module/AnimNextModule.h"
+#include "Module/AnimNextModuleInstance.h"
 #include "Module/ModuleTaskContext.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Module/ModuleEvents.h"
