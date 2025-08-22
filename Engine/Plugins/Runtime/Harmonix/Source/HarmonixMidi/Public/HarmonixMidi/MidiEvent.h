@@ -19,6 +19,11 @@ struct FMidiEvent
 	GENERATED_BODY()
 
 public:
+	// default construct for USTRUCT
+	FMidiEvent()
+	: Tick(0)
+	{}
+	
 	UE_API FMidiEvent(int32 Tick, const FMidiMsg& InMessage);
 
 	bool operator==(const FMidiEvent& Other) const
@@ -51,11 +56,6 @@ public:
 		, Message(FI)
 	{
 	}
-
-protected:
-	FMidiEvent()
-		: Tick(0)
-	{}
 
 private:
 	friend struct FMidiTrack;
