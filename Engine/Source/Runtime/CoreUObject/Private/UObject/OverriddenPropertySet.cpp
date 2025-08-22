@@ -305,9 +305,10 @@ void FOverriddenPropertyPath::operator+=(const FName Name)
 	CachedHash = HashCombine(CachedHash, GetTypeHash(Name));
 }
 
-void FOverriddenPropertyPath::operator+=(const FOverriddenPropertyPath& Other)
+void FOverriddenPropertyPath::operator+=(const TArray<FName>& Names)
 {
-	for(FName Name : Other.Path)
+	Path.Reserve(Path.Num() + Names.Num());
+	for (const FName& Name : Names)
 	{
 		this->operator+=(Name);
 	}
@@ -333,9 +334,8 @@ FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(TNotNull<const FProperty*> 
         Property->SaveTypeName(TypeNameBuilder);
 	}
 #endif
-	UE::FPropertyTypeName TypeName = TypeNameBuilder.Build();
 	Path = Property->GetFName();
-	Path += TypeName.GetName();
+	Path += TypeNameBuilder.ToArray();
 }
 
 FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(const FOverriddenPropertyNodeID& ParentNodeID, const FOverriddenPropertyNodeID& NodeID)

@@ -174,6 +174,9 @@ public:
 	/** Resets the builder to allow it to be reused. */
 	UE_API void Reset();
 
+	/** Return a TArray<FName> of the type */
+	UE_API TArray<FName> ToArray() const;
+
 	/**
 	 * Try to parse and add a complete type name with its type parameters.
 	 *

@@ -223,7 +223,11 @@ struct FOverriddenPropertyPath
 	FOverriddenPropertyPath operator+(const FName Name) const;
 	FOverriddenPropertyPath operator+(const FOverriddenPropertyPath& Other) const;
 	void operator+=(const FName Name);
-	void operator+=(const FOverriddenPropertyPath& Other);
+	void operator+=(const TArray<FName>& Names);
+	void operator+=(const FOverriddenPropertyPath& Other)
+	{
+		this->operator+=(Other.Path);
+	}
 
 	bool operator==(const FOverriddenPropertyPath& Other) const
 	{

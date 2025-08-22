@@ -619,4 +619,14 @@ void FPropertyTypeNameBuilder::Reset()
 	ActiveIndex = INDEX_NONE;
 }
 
+TArray<FName> FPropertyTypeNameBuilder::ToArray() const
+{
+	TArray<FName> Names;
+	Names.Reserve(Nodes.Num());
+	for( const FPropertyTypeNameNode& Node : Nodes)
+	{
+		Names.Add(Node.Name);
+	}
+	return MoveTemp(Names);
+}
 } // UE
