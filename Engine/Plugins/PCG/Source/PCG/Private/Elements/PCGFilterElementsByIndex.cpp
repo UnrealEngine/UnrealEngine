@@ -5,6 +5,7 @@
 #include "PCGContext.h"
 #include "PCGParamData.h"
 #include "Data/PCGBasePointData.h"
+#include "Helpers/PCGHelpers.h"
 #include "Helpers/Parsing/PCGParsing.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
@@ -16,9 +17,9 @@ namespace PCGFilterElementsByIndex
 {
 	namespace Constants
 	{
-		const FName FilterInputsPinLabel = TEXT("Filter");
-		const FName InFilterOutputPinLabel = TEXT("In Filter");
-		const FName OutFilterOutputPinLabel = TEXT("Out Filter");
+		const FLazyName FilterInputsPinLabel = "Filter";
+		const FLazyName InFilterOutputPinLabel = "In Filter";
+		const FLazyName OutFilterOutputPinLabel = "Out Filter";
 
 		// After so many characters on the node, it will truncate with an ellipsis ...
 		static constexpr int32 IndexExpressionTruncation = 12;
@@ -26,23 +27,6 @@ namespace PCGFilterElementsByIndex
 
 	namespace Helpers
 	{
-		int32 GetDataElementCount(const UPCGData* Data)
-		{
-			if (const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(Data))
-			{
-				return PointData->GetNumPoints();
-			}
-			else if (const UPCGParamData* ParamData = Cast<UPCGParamData>(Data))
-			{
-				check(ParamData->Metadata);
-				return ParamData->Metadata->GetItemCountForChild();
-			}
-			else
-			{
-				return 0;
-			}
-		}
-
 		PCGIndexing::FPCGIndexCollection StringToIndexCollection(const int32 ElementCount, const FStringView& Expression, const FPCGContext* InContext)
 		{
 			check(InContext);
@@ -239,7 +223,11 @@ bool FPCGFilterElementsByIndexElement::ExecuteInternal(FPCGContext* InContext) c
 			IndexArray.Sort();
 			// Convert the highest index found to a local array size.
 			PCGIndexing::FPCGIndexCollection FilteredIndices(IndexArray.Last() + 1);
-			check(FilteredIndices.IsValid());
+			if (!FilteredIndices.IsValid())
+			{
+				PCGLog::LogWarningOnGraph(LOCTEXT("FailureToGetIndicesFromInput", "Filtered indices were invalid and could not be used to filter the input!"));
+				continue;
+			}
 
 			// Now sorted, add by range rather than adding every single index as a range.
 			int32 RangeStartIndex = IndexArray[0];
@@ -259,7 +247,7 @@ bool FPCGFilterElementsByIndexElement::ExecuteInternal(FPCGContext* InContext) c
 			}
 
 			// Add the final range.
-			FilteredIndices.AddRange(RangeStartIndex, RangeEndIndex);
+			FilteredIndices.AddRange(RangeStartIndex, RangeEndIndex + 1);
 
 			// Update the base list.
 			AllFilteredIndices += FilteredIndices;
@@ -282,7 +270,7 @@ bool FPCGFilterElementsByIndexElement::ExecuteInternal(FPCGContext* InContext) c
 		// Get the filtered indices directly from the user string.
 		if (!Settings->bSelectIndicesByInput)
 		{
-			const int32 NumElements = Helpers::GetDataElementCount(PrimaryInputData);
+			const int32 NumElements = PCGHelpers::GetNumberOfElements(PrimaryInputData);
 			AllFilteredIndices = Helpers::StringToIndexCollection(NumElements, Settings->SelectedIndices, InContext);
 		}
 
