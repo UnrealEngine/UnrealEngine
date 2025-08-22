@@ -12,6 +12,7 @@
 
 #include "../Common.ush"
 #include "Substrate.ush"
+#include "/Engine/Private/DeferredShadingCommon.ush"
 
 struct FSubstrateGBufferBSDF
 {
@@ -204,8 +205,16 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 
 FSubstrateBSDF UnpackSubstrateBSDFIn(inout FSubstrateAddressing SubstrateAddressing)
 {
+	FSubstrateGBufferBSDF GBufferBSDF = (FSubstrateGBufferBSDF)0; 
+#if SHADING_PATH_DEFERRED
+#if FEATURE_LEVEL >= FEATURE_LEVEL_SM5
 	FScreenSpaceData ScreenSpaceData = GetScreenSpaceDataUint(SubstrateAddressing.PixelCoords);
-	FSubstrateGBufferBSDF GBufferBSDF = SubstrateReadGBufferBSDF(ScreenSpaceData);
+#else
+	const float2 UV = (float2(SubstrateAddressing.PixelCoords) + 0.5f) * View.BufferSizeAndInvSize.zw;
+	FScreenSpaceData ScreenSpaceData = GetScreenSpaceData(UV);
+#endif
+	GBufferBSDF = SubstrateReadGBufferBSDF(ScreenSpaceData);
+#endif
 	return GBufferBSDF.BSDF;
 }
 
