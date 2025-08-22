@@ -72,7 +72,7 @@ void FWorldPartitionComponentDesc::Init(const UActorComponent* InComponent)
 
 void FWorldPartitionComponentDesc::Serialize(FArchive& Ar)
 {
-	Ar << BaseClass << ComponentName;		
+	Ar << BaseClass;
 }
 
 FWorldPartitionActorDesc::FWorldPartitionActorDesc()
@@ -962,29 +962,30 @@ void FWorldPartitionActorDesc::Serialize(FArchive& Ar)
 
 	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::WorldPartitionActorComponentDesc)
 	{
-		TArray<FTopLevelAssetPath> ComponentDescsType;
+		TArray<FWorldPartitionComponentDescInitData> ComponentDescsInitData;
 
 		if (Ar.IsSaving())
 		{
-			ComponentDescsType.Reserve(ComponentDescs.Num());
+			ComponentDescsInitData.Reserve(ComponentDescs.Num());
 			for (const TUniquePtr<FWorldPartitionComponentDesc>& ComponentDesc : ComponentDescs)
 			{
-				ComponentDescsType.Add(ComponentDesc->NativeClass);
+				ComponentDescsInitData.Add({ ComponentDesc->NativeClass, ComponentDesc->ComponentName });
 			}
 		}
 
-		Ar << ComponentDescsType;
+		Ar << ComponentDescsInitData;
 
 		if (Ar.IsLoading())
 		{
-			for (const FTopLevelAssetPath& ComponentDescType : ComponentDescsType)
+			for (const FWorldPartitionComponentDescInitData& ComponentDescInitData : ComponentDescsInitData)
 			{
-				UClass* ComponentNativeClass = FWorldPartitionActorDescUtils::GetNativeClassFromClassName(*ComponentDescType.ToString());
+				UClass* ComponentNativeClass = FWorldPartitionActorDescUtils::GetNativeClassFromClassName(*ComponentDescInitData.Type.ToString());
 				check(ComponentNativeClass);
 
 				TUniquePtr<class FWorldPartitionComponentDesc> ComponentDesc = UActorComponent::StaticCreateClassComponentDesc(ComponentNativeClass);
 				ComponentDesc->NativeClass = *ComponentNativeClass->GetPathName();
 				ComponentDesc->ComponentNativeClass = ComponentNativeClass;
+				ComponentDesc->ComponentName = ComponentDescInitData.Name;
 
 				ComponentDescs.Add(MoveTemp(ComponentDesc));
 			}

@@ -233,6 +233,19 @@ inline bool CompareUnsortedArrays(const TArray<FName>& Array1, const TArray<FNam
 /**
  * Represents a Actor Metadata (editor-only)
  */
+struct FWorldPartitionComponentDescInitData
+{
+#if WITH_EDITOR
+	FTopLevelAssetPath Type;
+	FName Name;
+
+	friend FArchive& operator<<(FArchive& Ar, FWorldPartitionComponentDescInitData& ComponentDescInitData)
+	{
+		return Ar << ComponentDescInitData.Type << ComponentDescInitData.Name;
+	}
+#endif // WITH_EDITOR
+};
+
 class FWorldPartitionComponentDesc
 {
 #if WITH_EDITOR
@@ -246,9 +259,11 @@ public:
 	ENGINE_API virtual void Init(const UActorComponent* InComponent);
 	ENGINE_API virtual void Serialize(FArchive& Ar);
 	
-	UClass* GetComponentNativeClass() const { return ComponentNativeClass; }
+	inline FTopLevelAssetPath GetBaseClass() const { return BaseClass; }
+	inline FTopLevelAssetPath GetNativeClass() const { return NativeClass; }
+	inline UClass* GetComponentNativeClass() const { return ComponentNativeClass; }
 
-	FString ToString() const
+	inline FString ToString() const
 	{
 		return FString::Printf(TEXT("BaseClass=%s, NativeClass=%s, ComponentName=%s"), *BaseClass.ToString(), *NativeClass.ToString(), *ComponentName.ToString());
 	}
