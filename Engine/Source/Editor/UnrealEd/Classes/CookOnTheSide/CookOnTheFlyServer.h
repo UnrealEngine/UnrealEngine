@@ -569,9 +569,14 @@ private:
 	void KickBuildDependencies(UE::Cook::FTickStackData& StackData);
 
 	/**
-	 * Send a fence to CookWorkers if not already sent since the last phase transition or non-idle action.
-	 * Return bOutCompleted=true only when the fence has been passed.
-	 * This is a Noop in MPCook; no fence is used and the function sets bOutComplete=true whenever called.
+	 * Send a fence to CookWorkers, and record its number for use by PumpPhaseTransitionFence. Noop if not
+	 * in MPCook or not on Director.
+	 */
+	void InsertPhaseTransitionFence();
+	/**
+	 * Check whether the fence inserted by the last InsertPhaseTransitionFence has been passed if it exists.
+	 * Return bOutCompleted=true only when the fence does not exist or has been passed.
+	 * Noop if not MPCook or not on director; no fence is used and the function sets bOutComplete=true whenever called.
 	 */
 	void PumpPhaseTransitionFence(bool& bOutComplete);
 
@@ -1540,6 +1545,8 @@ private:
 
 	/** Returns the current Phase of the cook; this is separate axis of behavior from CookMode. @see ECookPhase. */
 	UE::Cook::ECookPhase GetCookPhase() const;
+	/** Sets the current phase of the cook to the TargetPhase, and updates per-state data. */
+	void SetCookPhase(UE::Cook::ECookPhase TargetPhase);
 
 	static UCookOnTheFlyServer* ActiveCOTFS;
 	uint32		StatLoadedPackageCount = 0;

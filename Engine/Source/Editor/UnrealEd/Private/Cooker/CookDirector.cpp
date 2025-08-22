@@ -489,6 +489,7 @@ void FCookDirector::AssignRequests(TArray<FWorkerId>&& InWorkers,
 			}
 			(*RemoteWorker)->AppendAssignments(RequestsToSend, GetAssignPackageExtraDatas(RequestsToSend),
 				GetInfoPackagesForRequests(RequestsToSend), ECookDirectorThread::SchedulerThread);
+			bHasSentActions = true;
 		}
 		return;
 	}
@@ -611,6 +612,7 @@ void FCookDirector::AssignRequests(TArray<FWorkerId>&& InWorkers,
 			TArray<FPackageData*>& RemoteBatch = RemoteBatches[WorkerId.GetRemoteIndex()];
 			(*RemoteWorker)->AppendAssignments(RemoteBatch,
 				GetAssignPackageExtraDatas(RemoteBatch), GetInfoPackagesForRequests(RemoteBatch), ECookDirectorThread::SchedulerThread);
+			bHasSentActions = true;
 		}
 	}
 
@@ -696,6 +698,7 @@ void FCookDirector::BroadcastMessage(UE::CompactBinaryTCP::FMarshalledMessage&& 
 			checkNoEntry();
 			break;
 		}
+		bHasSentActions = true;
 	}
 }
 
@@ -1240,6 +1243,16 @@ void FCookDirector::MoveFileSynchronized(const TCHAR* TempFileName, const TCHAR*
 			WorkerId.IsLocal() ? TEXT("Local") : *FString::Printf(TEXT("%u"), WorkerProfileId),
 			TempFileName, TargetFileName);
 	}
+}
+
+bool FCookDirector::HasSentActions() const
+{
+	return bHasSentActions;
+}
+
+void FCookDirector::ClearHasSentActions()
+{
+	bHasSentActions = false;
 }
 
 FCookDirector::FPendingConnection::FPendingConnection(FPendingConnection&& Other)
@@ -2429,6 +2442,7 @@ FCookDirector::FRetractionHandler::ReassignPackages(const FWorkerId& FromWorker,
 				PackageData->SendToState(EPackageState::AssignedToWorker, ESendFlags::QueueAddAndRemove, EStateChangeReason::Retraction);
 			}
 			PackageData->SetWorkerAssignment(Assignment);
+			Director.bHasSentActions = true;
 		}
 	}
 	Director.DisplayRemainingPackages();

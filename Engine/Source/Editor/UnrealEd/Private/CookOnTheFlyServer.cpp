@@ -1276,6 +1276,24 @@ UE::Cook::ECookPhase UCookOnTheFlyServer::GetCookPhase() const
 	return !bKickedBuildDependencies ? ECookPhase::Cook : ECookPhase::BuildDependencies;
 }
 
+void UCookOnTheFlyServer::SetCookPhase(UE::Cook::ECookPhase TargetPhase)
+{
+	using namespace UE::Cook;
+
+	switch (TargetPhase)
+	{
+	case ECookPhase::Cook:
+		bKickedBuildDependencies = false;
+		break;
+	case ECookPhase::BuildDependencies:
+		bKickedBuildDependencies = true;
+		break;
+	default:
+		checkNoEntry();
+		break;
+	}
+}
+
 bool UCookOnTheFlyServer::IsUsingLegacyCookOnTheFlyScheduling() const
 {
 	return CookOnTheFlyRequestManager && CookOnTheFlyRequestManager->ShouldUseLegacyScheduling();
@@ -2555,6 +2573,18 @@ UCookOnTheFlyServer::ECookAction UCookOnTheFlyServer::DecideNextCookAction(UE::C
 
 	if (IsCookByTheBookMode() && GetCookPhase() != ECookPhase::BuildDependencies)
 	{
+		// In MPCook, we need to wait for any late-arrival discovery messages before we can know that we have finished
+		// all work for the Cook phase. Send a fence to the CookWorkers and wait for their acknowledgement to be sure
+		// that we received all messages they had in progress. We only need to insert a new fence if there have been
+		// messages sent to CookWorkers since the last fence we created. (Note this also provides an optimization in
+		// empty cooks: no messages have been sent so we do not need to wait, which lets us skip having to wait for
+		// the CookWorkers to start up, which might take minutes.)
+		if (CookDirector && CookDirector->HasSentActions())
+		{
+			InsertPhaseTransitionFence();
+			CookDirector->ClearHasSentActions();
+		}
+
 		bool bCompleted;
 		PumpPhaseTransitionFence(bCompleted);
 		if (!bCompleted)
@@ -5219,19 +5249,24 @@ void UCookOnTheFlyServer::PumpBuildDependencySaves(UE::Cook::FTickStackData& Sta
 	}
 }
 
+void UCookOnTheFlyServer::InsertPhaseTransitionFence()
+{
+	if (!CookDirector)
+	{
+		return;
+	}
+
+	PhaseTransitionFence = CookDirector->InsertBroadcastFence();
+}
+
 void UCookOnTheFlyServer::PumpPhaseTransitionFence(bool& bOutComplete)
 {
 	using namespace UE::Cook;
 
-	if (!CookDirector)
+	if (!CookDirector || PhaseTransitionFence == -1)
 	{
 		bOutComplete = true;
 		return;
-	}
-
-	if (PhaseTransitionFence == -1)
-	{
-		PhaseTransitionFence = CookDirector->InsertBroadcastFence();
 	}
 
 	TArray<FWorkerId> PendingWorkers;
@@ -5267,12 +5302,12 @@ void UCookOnTheFlyServer::KickBuildDependencies(UE::Cook::FTickStackData& StackD
 {
 	using namespace UE::Cook;
 
-	check(!IsCookWorkerMode()); // KickBuildDependencies should only be called on the Director.
+	check(!IsCookWorkerMode()); // KickBuildDependencies should only be called on the Director or in SPCook.
 	if (CookDirector)
 	{
 		CookDirector->BroadcastMessage(FDirectorEventMessage(EDirectorEvent::KickBuildDependencies));
 	}
-	bKickedBuildDependencies = true;
+	SetCookPhase(ECookPhase::BuildDependencies);
 
 	if (bLegacyBuildDependencies)
 	{
@@ -6601,7 +6636,7 @@ void UCookOnTheFlyServer::InitializeSession()
 
 	NumObjectsHistory.Initialize(GUObjectArray.GetObjectArrayNumMinusAvailable());
 	VirtualMemoryHistory.Initialize(FPlatformMemory::GetStats().UsedVirtual);
-	bKickedBuildDependencies = false;
+	SetCookPhase(UE::Cook::ECookPhase::Cook);
 	InitialRequestCount = 0;
 }
 

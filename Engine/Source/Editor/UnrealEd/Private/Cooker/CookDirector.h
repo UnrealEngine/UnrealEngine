@@ -158,6 +158,15 @@ public:
 	 */
 	void ReportFileTransferFromLocalWorker(FStringView TempFileName, FStringView TargetFileName);
 
+	/**
+	 * Report whether functions have been called on the director to send actions to a remote worker,
+	 * e.g. AssignPackages. This flag is not true for messages about communication (e.g. InitialConfig), it is only
+	 * true for messages that request or unblock work on the CookWorker and might cause a response from the worker.
+	 * Used to decide whether we need to WaitOnFence during cook phase transitions.
+	 */
+	bool HasSentActions() const;
+	void ClearHasSentActions();
+
 private:
 	enum class ELoadBalanceAlgorithm
 	{
@@ -313,6 +322,7 @@ private:
 	bool bReceivingMessages = false;
 	bool bForceNextHeartbeat = false;
 	bool bCookProcessCountSetByCommandLine = false;
+	bool bHasSentActions = false;
 
 	// Data that is read-only while the CommunicationThread is active and is readable from any thread
 	FBeginCookContextForWorker BeginCookContext;
