@@ -77,6 +77,16 @@ bool UNamingTokensEditableText::GetDisplayBorderImage() const
 	return bDisplayBorderImage;
 }
 
+void UNamingTokensEditableText::SetCanDisplayResolvedText(bool bValue)
+{
+	bCanDisplayResolvedText = bValue;
+}
+
+bool UNamingTokensEditableText::GetCanDisplayResolvedText() const
+{
+	return bCanDisplayResolvedText;
+}
+
 #if WITH_EDITOR
 void UNamingTokensEditableText::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
@@ -113,9 +123,7 @@ TSharedRef<SWidget> UNamingTokensEditableText::RebuildWidget()
 	MyNamingTokensEditableText = SNew(SNamingTokensEditableTextBox)
 		.Text(GetText())
 		.IsReadOnly(GetIsReadOnly())
-#if WITH_EDITOR
-		.CanDisplayResolvedText(MakeAttributeUObject(this, &UNamingTokensEditableText::CanDisplayResolvedTextInEditor))
-#endif
+		.CanDisplayResolvedText(MakeAttributeUObject(this, &UNamingTokensEditableText::CanDisplayResolvedTextAttribute))
 		.AllowMultiLine(bIsMultiline)
 		.Style(&*EditableTextBoxStyle)
 		.ArgumentStyle(&ArgumentStyle)
@@ -170,19 +178,22 @@ void UNamingTokensEditableText::ReleaseSlateResources(bool bReleaseChildren)
 	MyNamingTokensEditableText.Reset();
 }
 
-#if WITH_EDITOR
-
-bool UNamingTokensEditableText::CanDisplayResolvedTextInEditor() const
+bool UNamingTokensEditableText::CanDisplayResolvedTextAttribute() const
 {
-	if (IsDesignTime())
+	if (GetCanDisplayResolvedText())
 	{
-		return bDisplayResolvedTextInDesigner;
-	}
-
-	return true;
-}
-
+#if WITH_EDITOR
+		if (IsDesignTime())
+		{
+			return bDisplayResolvedTextInDesigner;
+		}
 #endif
+	
+		return true;
+	}
+	
+	return false;
+}
 
 void UNamingTokensEditableText::OnPreEvaluateNamingTokensCallback()
 {

@@ -269,7 +269,7 @@ FText SNamingTokensEditableTextBox::GetText() const
 	}
 	else
 	{
-		if (ResolvedText.IsSet() && CanDisplayResolvedText.Get())
+		if (ResolvedText.IsSet() && CanDisplayResolvedText.Get(true))
 		{
 			return ResolvedText.Get();
 		}
