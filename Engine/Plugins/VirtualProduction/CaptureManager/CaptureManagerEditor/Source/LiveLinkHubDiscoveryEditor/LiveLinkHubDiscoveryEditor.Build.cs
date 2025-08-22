@@ -17,5 +17,7 @@ public class LiveLinkHubDiscoveryEditor : ModuleRules
 			"Messaging",
 			"Sockets",
 		});
+
+		ShortName = "LLHubDiscEd";
 	}
 }

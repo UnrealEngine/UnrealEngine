@@ -39,5 +39,7 @@ public class DataIngestCoreEditor : ModuleRules
 			"CaptureManagerEditorSettings",
 			"NamingTokens"
 		});
+
+		ShortName = "DataIngCoEd";
 	}
 }

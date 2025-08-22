@@ -34,5 +34,7 @@ public class LiveLinkHubWorkerManager : ModuleRules
 			"UnrealEd",
 			"NamingTokens"
 		});
+
+		ShortName = "LLHubWorMan";
 	}
 }

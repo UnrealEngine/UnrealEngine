@@ -35,5 +35,7 @@ public class CaptureManagerEditorSettings : ModuleRules
 			"ToolMenus",
 			"UnrealEd"
 		});
-	}
+
+		ShortName = "CapManEdSet";
+;	}
 }

@@ -22,5 +22,8 @@ public class LiveLinkHubExportServer : ModuleRules
 			"Sockets",
 			"LiveLinkHubCaptureMessaging"
 		});
+
+
+		ShortName = "LLHubExpS";
 	}
 }
