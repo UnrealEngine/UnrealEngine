@@ -14,6 +14,7 @@
 #include "Stateless/NiagaraStatelessCommon.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
 #include "Stateless/NiagaraStatelessModule.h"
+#include "ViewModels/NiagaraParameterPanelViewModel.h"
 #include "ViewModels/NiagaraSystemSelectionViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "ViewModels/Stack/NiagaraStackItemPropertyHeaderValueShared.h"
@@ -480,6 +481,32 @@ void UNiagaraStackStatelessModuleItem::GetHeaderValueHandlers(TArray<TSharedRef<
 	{
 		OutHeaderValueHandlers.Append(HeaderValueHandlers);
 	}
+}
+
+const UNiagaraStackEntry::FCollectedUsageData& UNiagaraStackStatelessModuleItem::GetCollectedUsageData() const
+{
+	if (CachedCollectedUsageData.IsSet() == false)
+	{
+		CachedCollectedUsageData = FCollectedUsageData();
+
+		INiagaraParameterPanelViewModel* ParamVM = GetSystemViewModel()->GetParameterPanelViewModel();
+		UNiagaraStatelessModule* StatelessModule = StatelessModuleWeak.Get();
+		if ( ParamVM && StatelessModule )
+		{
+			FNiagaraDistributionBase::ForEachParameterBinding(
+				StatelessModule,
+				[this, &ParamVM](const FNiagaraVariableBase& Variable)
+				{
+					if (ParamVM->IsVariableSelected(Variable))
+					{
+						CachedCollectedUsageData.GetValue().bHasReferencedParameterRead = true;
+					}
+				}
+			);
+		}
+	}
+
+	return CachedCollectedUsageData.GetValue();
 }
 
 void UNiagaraStackStatelessModuleItem::FilterDetailNodes(const TArray<TSharedRef<IDetailTreeNode>>& InSourceNodes, TArray<TSharedRef<IDetailTreeNode>>& OutFilteredNodes)

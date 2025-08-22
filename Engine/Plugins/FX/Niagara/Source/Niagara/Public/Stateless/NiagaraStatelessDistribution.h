@@ -136,13 +136,15 @@ struct FNiagaraDistributionBase
 	NIAGARA_API bool operator==(const FNiagaraDistributionBase& Other) const;
 
 	void ForEachParameterBinding(TFunction<void(const FNiagaraVariableBase&)> Delegate) const;
+	NIAGARA_API static void ForEachParameterBinding(const UStruct* ObjectStruct, const void* Object, TFunction<void(const FNiagaraVariableBase&)> Delegate);
+	NIAGARA_API static void ForEachParameterBinding(const UObject* InObject, TFunction<void(const FNiagaraVariableBase&)> Delegate);
 
 	NIAGARA_API virtual bool AllowDistributionMode(ENiagaraDistributionMode Mode, const FProperty* Property) const;
 protected:
 	NIAGARA_API virtual bool InternalAllowRangeDistribution(ENiagaraDistributionMode Mode, const FProperty* Property) const;
 	NIAGARA_API virtual bool InternalAllowCurveDistribution(ENiagaraDistributionMode Mode, const FProperty* Property) const;
-public:
 
+public:
 	NIAGARA_API bool AllowAddressMode(const FProperty* Property) const;
 	NIAGARA_API bool AllowInterpolationMode(const FProperty* Property) const;
 	NIAGARA_API bool AllowLookupValueMode(const FProperty* Property) const;
@@ -157,6 +159,12 @@ public:
 	static void PostEditChangeProperty(UObject* OwnerObject, FPropertyChangedEvent& PropertyChangedEvent);
 
 	NIAGARA_API static const UEnum* GetLookupValueModeEnum(const FProperty* Property);
+
+	NIAGARA_API static void ForEachDistribution(const UStruct* ObjectStruct, const void* Object, TFunction<void(const FNiagaraDistributionBase&)> Delegate);
+	NIAGARA_API static void ForEachDistribution(const UStruct* ObjectStruct, void* Object, TFunction<void(FNiagaraDistributionBase&)> Delegate);
+
+	NIAGARA_API static void ForEachDistribution(const UObject* InObject, TFunction<void(const FNiagaraDistributionBase&)> Delegate);
+	NIAGARA_API static void ForEachDistribution(UObject* InObject, TFunction<void(FNiagaraDistributionBase&)> Delegate);
 #endif
 };
 

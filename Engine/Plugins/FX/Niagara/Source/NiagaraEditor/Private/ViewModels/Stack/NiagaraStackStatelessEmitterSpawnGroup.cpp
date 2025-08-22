@@ -12,6 +12,7 @@
 #include "Stateless/NiagaraStatelessEmitter.h"
 #include "Stateless/NiagaraStatelessModule.h"
 #include "Styling/AppStyle.h"
+#include "ViewModels/NiagaraParameterPanelViewModel.h"
 #include "ViewModels/NiagaraSystemSelectionViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "ViewModels/Stack/NiagaraStackItemPropertyHeaderValueShared.h"
@@ -382,6 +383,32 @@ void UNiagaraStackStatelessEmitterSpawnItem::GetHeaderValueHandlers(TArray<TShar
 	}
 }
 
+const UNiagaraStackEntry::FCollectedUsageData& UNiagaraStackStatelessEmitterSpawnItem::GetCollectedUsageData() const
+{
+	if (CachedCollectedUsageData.IsSet() == false)
+	{
+		CachedCollectedUsageData = FCollectedUsageData();
+
+		INiagaraParameterPanelViewModel* ParamVM = GetSystemViewModel()->GetParameterPanelViewModel();
+		FNiagaraStatelessSpawnInfo* SpawnInfo = GetSpawnInfo();
+		if (SpawnInfo && ParamVM)
+		{
+			FNiagaraDistributionBase::ForEachParameterBinding(
+				FNiagaraStatelessSpawnInfo::StaticStruct(),
+				SpawnInfo,
+				[this, &ParamVM](const FNiagaraVariableBase& Variable)
+				{
+					if (ParamVM->IsVariableSelected(Variable))
+					{
+						CachedCollectedUsageData.GetValue().bHasReferencedParameterRead = true;
+					}
+				}
+			);
+		}
+	}
+
+	return CachedCollectedUsageData.GetValue();
+}
 void UNiagaraStackStatelessEmitterSpawnItem::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
 	Super::RefreshChildrenInternal(CurrentChildren, NewChildren, NewIssues);

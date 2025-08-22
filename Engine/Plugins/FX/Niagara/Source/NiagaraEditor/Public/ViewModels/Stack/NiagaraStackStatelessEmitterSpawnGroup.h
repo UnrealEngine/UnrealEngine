@@ -83,6 +83,8 @@ public:
 	virtual bool SupportsHeaderValues() const override { return true; }
 	virtual void GetHeaderValueHandlers(TArray<TSharedRef<INiagaraStackItemHeaderValueHandler>>& OutHeaderValueHandlers) const override;
 
+	virtual const FCollectedUsageData& GetCollectedUsageData() const override;
+
 	UNiagaraStatelessEmitter* GetStatelessEmitter() const { return StatelessEmitterWeak.Get(); }
 	int32 GetIndex() const { return Index; }
 	const FGuid& GetSourceId() const { return SourceId; }

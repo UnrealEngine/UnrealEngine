@@ -741,6 +741,38 @@ void FNiagaraDistributionBase::ForEachParameterBinding(TFunction<void(const FNia
 	}
 }
 
+void FNiagaraDistributionBase::ForEachParameterBinding(const UStruct* ObjectStruct, const void* Object, TFunction<void(const FNiagaraVariableBase&)> Delegate)
+{
+	for (TFieldIterator<FStructProperty> PropIt(ObjectStruct); PropIt; ++PropIt)
+	{
+		if (FStructProperty* StructProp = *PropIt)
+		{
+			if (StructProp->Struct && StructProp->Struct->IsChildOf(FNiagaraDistributionBase::StaticStruct()))
+			{
+				const FNiagaraDistributionBase* Distribution = StructProp->ContainerPtrToValuePtr<const FNiagaraDistributionBase>(Object);
+				Distribution->ForEachParameterBinding(Delegate);
+			}
+			else if (StructProp->Struct && StructProp->Struct->IsChildOf(FNiagaraDistributionRangeInt::StaticStruct()))
+			{
+				const FNiagaraDistributionRangeInt* Distribution = StructProp->ContainerPtrToValuePtr<const FNiagaraDistributionRangeInt>(Object);
+				if (Distribution->IsBinding())
+				{
+					Delegate(Distribution->ParameterBinding);
+				}
+				else if (Distribution->IsExpression())
+				{
+					FNiagaraStatelessExpression::ForEachBinding(Distribution->ParameterExpression, Delegate);
+				}
+			}
+		}
+	}
+}
+
+void FNiagaraDistributionBase::ForEachParameterBinding(const UObject* InObject, TFunction<void(const FNiagaraVariableBase&)> Delegate)
+{
+	ForEachParameterBinding(InObject->GetClass(), InObject, Delegate);
+}
+
 bool FNiagaraDistributionBase::AllowDistributionMode(ENiagaraDistributionMode InMode, const FProperty* Property) const
 {
 	static const FName DisableArrayDistributionName("DisableArrayDistribution");
@@ -894,6 +926,46 @@ const UEnum* FNiagaraDistributionBase::GetLookupValueModeEnum(const FProperty* P
 		}
 	}
 	return LookupEnum ? LookupEnum : StaticEnum<ENiagaraDistributionLookupValueMode>();
+}
+
+void FNiagaraDistributionBase::ForEachDistribution(const UStruct* ObjectStruct, const void* Object, TFunction<void(const FNiagaraDistributionBase&)> Delegate)
+{
+	for (TFieldIterator<FStructProperty> PropIt(ObjectStruct); PropIt; ++PropIt)
+	{
+		if (FStructProperty* StructProp = *PropIt)
+		{
+			if (StructProp->Struct && StructProp->Struct->IsChildOf(FNiagaraDistributionBase::StaticStruct()))
+			{
+				const FNiagaraDistributionBase* Distribution = StructProp->ContainerPtrToValuePtr<const FNiagaraDistributionBase>(Object);
+				Delegate(*Distribution);
+			}
+		}
+	}
+}
+
+void FNiagaraDistributionBase::ForEachDistribution(const UStruct* ObjectStruct, void* Object, TFunction<void(FNiagaraDistributionBase&)> Delegate)
+{
+	for (TFieldIterator<FStructProperty> PropIt(ObjectStruct); PropIt; ++PropIt)
+	{
+		if (FStructProperty* StructProp = *PropIt)
+		{
+			if (StructProp->Struct && StructProp->Struct->IsChildOf(FNiagaraDistributionBase::StaticStruct()))
+			{
+				FNiagaraDistributionBase* Distribution = StructProp->ContainerPtrToValuePtr<FNiagaraDistributionBase>(Object);
+				Delegate(*Distribution);
+			}
+		}
+	}
+}
+
+void FNiagaraDistributionBase::ForEachDistribution(const UObject* InObject, TFunction<void(const FNiagaraDistributionBase&)> Delegate)
+{
+	ForEachDistribution(InObject->GetClass(), InObject, Delegate);
+}
+
+void FNiagaraDistributionBase::ForEachDistribution(UObject* InObject, TFunction<void(FNiagaraDistributionBase&)> Delegate)
+{
+	ForEachDistribution(InObject->GetClass(), InObject, Delegate);
 }
 
 void FNiagaraDistributionBase::PostEditChangeProperty(UObject* OwnerObject, FPropertyChangedEvent& PropertyChangedEvent)
