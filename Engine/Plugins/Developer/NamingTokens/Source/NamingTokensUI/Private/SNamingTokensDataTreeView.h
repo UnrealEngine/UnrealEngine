@@ -60,9 +60,14 @@ struct FNamingTokenDataTreeItem : TSharedFromThis<FNamingTokenDataTreeItem>
 
 		check(NamingTokenData.IsValid());
 
-		if (NamingTokenData->TokenKey == FilterText)
+		if (NamingTokenData->TokenKey.Equals(FilterText, ESearchCase::CaseSensitive))
 		{
 			return 1.f;
+		}
+		
+		if (NamingTokenData->TokenKey.Equals(FilterText, ESearchCase::IgnoreCase))
+		{
+			return 0.9f;
 		}
 		
 		if (NamingTokenData->TokenKey.StartsWith(FilterText, ESearchCase::IgnoreCase)
@@ -106,10 +111,17 @@ typedef TSharedPtr<FNamingTokenDataTreeItem> FNamingTokenDataTreeItemPtr;
 class SNamingTokenDataTreeView : public STreeView<FNamingTokenDataTreeItemPtr>
 {
 public:
-	void Construct(const FArguments& InArgs);
+	void Construct(const FArguments& InArgs, const TSharedPtr<class SNamingTokenDataTreeViewWidget>& InTreeViewWidget);
 
 	/** Recursively set expansion state of tree view to match items. */
 	void SetExpansionStateFromItems(const TArray<FNamingTokenDataTreeItemPtr>& InTreeItems);
+
+	/** Pointer to our owning widget. */
+	const TWeakPtr<SNamingTokenDataTreeViewWidget>& GetOwningTreeViewWidget() const { return OwningTreeViewWidget; }
+	
+private:
+	/** The owning tree view widget. */
+	TWeakPtr<SNamingTokenDataTreeViewWidget> OwningTreeViewWidget;
 };
 
 /**
@@ -124,11 +136,14 @@ public:
 	SLATE_ARGUMENT(FNamingTokenDataTreeItemPtr, Item)
 	SLATE_END_ARGS()
 	
-	void Construct(const FArguments& InArgs, const TSharedPtr<SNamingTokenDataTreeView>& TreeView);
+	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTable);
 
 	// ~Begin SMultiColumnTableRow interface
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
 	// ~End SMultiColumnTableRow interface
+
+private:
+	static const FEditableTextBoxStyle& GetCustomEditableTextBoxStyle();
 
 private:
 	/** The item associated with this row of data. */
@@ -168,6 +183,13 @@ public:
 
 	/** Retrieve an item given its absolute index. */
 	FNamingTokenDataTreeItemPtr GetItemFromIndex(int32 InIndex) const;
+
+	/** Get the token filter text applied. */
+	const FString& GetTokenFilterText() const { return TokenFilterText; }
+
+	/** Get the namespace filter text applied. */
+	const FString& GetNamespaceFilterText() const { return NamespaceFilterText; }
+	
 private:
 	FNamingTokenDataTreeItemPtr GetItemFromIndex(int32 InIndex, const TArray<FNamingTokenDataTreeItemPtr>& InItems) const;
 
@@ -208,6 +230,12 @@ private:
 
 	/** The last filter applied. */
 	FString LastFilterText;
+
+	/** Last token filter text applied. */
+	FString TokenFilterText;
+
+	/** Last namespace filter text applied. */
+	FString NamespaceFilterText;
 	
 	/** Index of tree item currently selected. */
 	int32 CurrentSelectionIndex = 0;
