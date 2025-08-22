@@ -42,6 +42,10 @@ private:
 	/** Updates the UI and CineAssembly properties based on the selected schema */
 	void OnSchemaSelected(const FAssetData& AssetData);
 
+	/** Validate the asset name is acceptable. */
+	bool ValidateAssetName(FText& OutErrorMessage) const;
+	bool ValidateAssetName() const;
+
 private:
 	/** Transient object used only by this UI to configure the properties of the new asset that will get created by the Factory */
 	TStrongObjectPtr<UCineAssembly> CineAssemblyToConfigure = nullptr;
