@@ -141,9 +141,11 @@ class FIoStatusBuilder
 {
 protected:
 	EIoErrorCode		StatusCode;
+	uint32				SystemErrorCode;
 	TStringBuilder<256> Message;
 public:
 	CORE_API explicit	FIoStatusBuilder(EIoErrorCode StatusCode);
+	CORE_API explicit	FIoStatusBuilder(EIoErrorCode StatusCode, uint32 SystemErrorCode);
 
 	CORE_API			FIoStatusBuilder(const TCHAR* NamespaceStr, EIoErrorCode StatusCode, 
 							const uint_least32_t Line = __builtin_LINE(),

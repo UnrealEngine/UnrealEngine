@@ -112,7 +112,14 @@ void StatusOrCrash(const FIoStatus& Status)
 //////////////////////////////////////////////////////////////////////////
 
 FIoStatusBuilder::FIoStatusBuilder(EIoErrorCode InStatusCode)
-:	StatusCode(InStatusCode)
+	: StatusCode(InStatusCode)
+	, SystemErrorCode(0)
+{
+}
+
+FIoStatusBuilder::FIoStatusBuilder(EIoErrorCode InStatusCode, uint32 InSystemErrorCode)
+	: StatusCode(InStatusCode)
+	, SystemErrorCode(InSystemErrorCode)
 {
 }
 
@@ -132,7 +139,7 @@ FIoStatusBuilder::~FIoStatusBuilder()
 
 FIoStatusBuilder::operator FIoStatus()
 {
-	return FIoStatus(StatusCode, Message);
+	return FIoStatus(StatusCode, SystemErrorCode);
 }
 
 FIoStatusBuilder& FIoStatusBuilder::operator<<(FStringView String)
