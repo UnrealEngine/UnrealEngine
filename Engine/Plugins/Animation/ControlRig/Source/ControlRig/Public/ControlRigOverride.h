@@ -194,6 +194,8 @@ public:
 
 	UE_API friend uint32 GetTypeHash(const FControlRigOverrideValue& InOverride);
 
+	void AddStructReferencedObjects(FReferenceCollector& Collector) const;
+
 private:
 
 	UE_API bool SetPropertiesFromPath(const FString& InPath, const UStruct* InOwnerStruct);
