@@ -144,3 +144,5 @@ public:
 
 	UE_API virtual FText GetActorDisplayText(const FSubobjectData& Data) const;
 };
+
+#undef UE_API
