@@ -43,6 +43,15 @@ void FNaniteVisualizationData::Initialize()
 		AddVisualizationMode(TEXT("Tessellation"), LOCTEXT("Tessellation", "Tessellation"), FModeType::Standard, NANITE_VISUALIZE_TESSELLATION, true);
 		AddVisualizationMode(TEXT("RasterBins"), LOCTEXT("RasterBins", "Raster Bins"), FModeType::Standard, NANITE_VISUALIZE_RASTER_BINS, true);
 		AddVisualizationMode(TEXT("ShadingBins"), LOCTEXT("ShadingBins", "Shading Bins"), FModeType::Standard, NANITE_VISUALIZE_SHADING_BINS, true);
+		AddVisualizationMode(TEXT("ShadowCasters"), LOCTEXT("ShadowCasters", "Shadow Casters"), FModeType::Standard, NANITE_VISUALIZE_SHADOW_CASTERS, true, 
+		{
+			FVisualizationDataLegendEntry{LOCTEXT("ShadowCastersStatic","Static, Not Invalidating"), FLinearColor(0, 1, 0)}, 
+			FVisualizationDataLegendEntry{LOCTEXT("ShadowCastersStaticInvalidating","Static, Invalidating"), FLinearColor(1, 0, 0)},
+			FVisualizationDataLegendEntry{LOCTEXT("ShadowCastersDynamic","Dynamic, Not Invalidating"), FLinearColor(0, 1, 1)}, 
+			FVisualizationDataLegendEntry{LOCTEXT("ShadowCastersDynamicInvalidating","Dynamic, Invalidating"), FLinearColor(0.5f, 0, 0.5f)}, 
+			FVisualizationDataLegendEntry{LOCTEXT("ShadowCastersDynamicUnknown","Dynamic, Maybe Invalidating"), FLinearColor(0, 0, 1)}, 
+			FVisualizationDataLegendEntry{LOCTEXT("ShadowCastersContact","Contact Shadow"), FLinearColor(1, 1, 0)}, 
+		});
 
 		AddVisualizationMode(TEXT("Picking"), LOCTEXT("Picking", "Picking"), FModeType::Advanced, NANITE_VISUALIZE_PICKING, true);
 		AddVisualizationMode(TEXT("Groups"), LOCTEXT("Groups", "Groups"), FModeType::Advanced, NANITE_VISUALIZE_GROUPS, true);
@@ -60,7 +69,6 @@ void FNaniteVisualizationData::Initialize()
 		AddVisualizationMode(TEXT("LightmapUVIndex"), LOCTEXT("LightmapUVIndex", "Lightmap UV Index"), FModeType::Advanced, NANITE_VISUALIZE_LIGHTMAP_UV_INDEX, true);
 		AddVisualizationMode(TEXT("LightmapDataIndex"), LOCTEXT("LightmapDataIndex", "Lightmap Data Index"), FModeType::Advanced, NANITE_VISUALIZE_LIGHTMAP_DATA_INDEX, true);
 		AddVisualizationMode(TEXT("PositionBits"), LOCTEXT("PositionBits", "Position Bits"), FModeType::Advanced, NANITE_VISUALIZE_POSITION_BITS, true);
-		AddVisualizationMode(TEXT("ShadowCasters"), LOCTEXT("ShadowCasters", "Shadow Casters"), FModeType::Advanced, NANITE_VISUALIZE_SHADOW_CASTERS, true);
 		AddVisualizationMode(TEXT("ShadingWriteMask"), LOCTEXT("ShadingWriteMask", "Shading Write Mask"), FModeType::Advanced, NANITE_VISUALIZE_SHADING_WRITE_MASK, true);
 		AddVisualizationMode(TEXT("NoDerivativeOps"), LOCTEXT("NoDerivativeOps", "No Derivative Ops"), FModeType::Advanced, NANITE_VISUALIZE_NO_DERIVATIVE_OPS, true);
 		AddVisualizationMode(TEXT("FastClearTiles"), LOCTEXT("FastClearTiles", "Fast Clear Tiles"), FModeType::Advanced, NANITE_VISUALIZE_FAST_CLEAR_TILES, true);				
@@ -113,7 +121,8 @@ void FNaniteVisualizationData::AddVisualizationMode(
 	const FText& ModeText,
 	const FModeType ModeType,
 	int32 ModeID,
-	bool DefaultComposited
+	bool DefaultComposited,
+	TArray<FVisualizationDataLegendEntry>&& LegendEntries
 )
 {
 	const FName ModeName = FName(ModeString);
@@ -126,6 +135,7 @@ void FNaniteVisualizationData::AddVisualizationMode(
 	Record.ModeType				= ModeType;
 	Record.ModeID				= ModeID;
 	Record.DefaultComposited	= DefaultComposited;
+	Record.LegendEntries		= MoveTemp(LegendEntries);
 }
 
 void FNaniteVisualizationData::SetActiveMode(int32 ModeID, const FName& ModeName, bool bDefaultComposited)
@@ -278,6 +288,18 @@ FText FNaniteVisualizationData::GetModeDisplayName(const FName& InModeName) cons
 	else
 	{
 		return FText::GetEmpty();
+	}
+}
+
+TArray<FVisualizationDataLegendEntry> FNaniteVisualizationData::GetLegendEntries(const FName& InModeName) const
+{
+	if (const FModeRecord* Record = ModeMap.Find(InModeName))
+	{
+		return Record->LegendEntries;
+	}
+	else
+	{
+		return TArray<FVisualizationDataLegendEntry>();
 	}
 }
 

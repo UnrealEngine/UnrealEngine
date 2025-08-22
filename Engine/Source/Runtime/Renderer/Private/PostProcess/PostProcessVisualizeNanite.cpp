@@ -5,6 +5,7 @@
 #include "UnrealEngine.h"
 #include "RHIStaticStates.h"
 #include "SceneRendering.h"
+#include "RenderingVisualizationUtils.h"
 
 class FVisualizeNanitePS : public FGlobalShader
 {
@@ -30,6 +31,9 @@ void AddVisualizeNanitePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FS
 	{
 		const bool bSingleVisualization = VisualizationData.GetActiveModeID() > 0;
 		const bool bOverviewVisualization = VisualizationData.GetActiveModeID() == 0;
+
+		// Use the unscaled view so that dynamic resolution scaling doesn't scale the Nanite visualization tile(s).
+		const FIntRect& UnscaledViewRect = View.UnscaledViewRect;
 
 		// Any individual mode
 		if (bSingleVisualization)
@@ -62,6 +66,13 @@ void AddVisualizeNanitePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FS
 					BlendState,
 					Parameters,
 					EScreenPassDrawFlags::None);
+
+
+				FScreenPassRenderTarget OutputTarget(Output.Texture, UnscaledViewRect, ERenderTargetLoadAction::ELoad);
+
+				FVector2f LegendSize = FVector2f(30, 30);
+				FVector2f LegendAnchorPosition = FVector2f(OutputViewport.Rect.Min.X + 8, OutputViewport.Rect.Max.Y - 100);
+				AddLegendCanvasPass(GraphBuilder, View, OutputTarget, VisualizationData.GetModeDisplayName(Visualization.ModeName).ToString(), LegendAnchorPosition, LegendSize, VisualizationData.GetLegendEntries(Visualization.ModeName));
 			}
 		}
 		// Overview mode
@@ -75,9 +86,6 @@ void AddVisualizeNanitePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FS
 
 			TArray<FTileLabel> TileLabels;
 			TileLabels.Reserve(RasterResults.Visualizations.Num());
-
-			// Use the unscaled view so that dynamic resolution scaling doesn't scale the Nanite visualization tile(s).
-			const FIntRect& UnscaledViewRect = View.UnscaledViewRect;
 
 			const int32 MaxTilesX  = 4;
 			const int32 MaxTilesY  = 4;

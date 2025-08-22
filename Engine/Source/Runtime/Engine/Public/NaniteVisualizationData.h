@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "VisualizationData/VisualizationDataShared.h"
 
 class UWorld;
 class FNaniteVisualizationData
@@ -27,6 +28,7 @@ public:
 
 		// Whether or not this mode (by default) composites with regular scene depth.
 		bool      DefaultComposited;
+		TArray<FVisualizationDataLegendEntry> LegendEntries;
 	};
 
 	/** Mapping of FName to a visualization mode record. */
@@ -56,6 +58,8 @@ public:
 	ENGINE_API int32 GetModeID(const FName& InModeName) const;
 
 	ENGINE_API bool GetModeDefaultComposited(const FName& InModeName) const;
+
+	ENGINE_API TArray<FVisualizationDataLegendEntry> GetLegendEntries(const FName& InModeName) const;
 
 	/** We cache the overview mode name list from the console command here, so all dynamically created views can re-use the existing cached list of modes. */
 	void SetCurrentOverviewModeList(const FString& InNameList);
@@ -125,7 +129,8 @@ private:
 		const FText& ModeText,
 		const FModeType ModeType,
 		int32 ModeID,
-		bool DefaultComposited
+		bool DefaultComposited,
+		TArray<FVisualizationDataLegendEntry>&& LegendEntries = TArray<FVisualizationDataLegendEntry>()
 	);
 
 	void SetActiveMode(int32 ModeID, const FName& ModeName, bool bDefaultComposited);
