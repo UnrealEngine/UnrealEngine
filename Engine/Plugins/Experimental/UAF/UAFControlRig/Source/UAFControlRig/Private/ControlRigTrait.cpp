@@ -42,12 +42,19 @@ void FControlRigTraitSharedData::ConstructLatentProperties(const UE::UAF::FTrait
 		for (const FControlRigVariableMappings::FCustomPropertyData& Mapping : Mappings)
 		{
 			const FProperty* Property = Mapping.Property;
-			const uint8* LatentPinMemory = Mapping.SourceMemory;
-			if (Property && LatentPinMemory)
+			if (const uint8* LatentPinMemory = Mapping.SourceMemory)
 			{
-				// Init latent memory to default value
-				uint8* MutableMemory = const_cast<uint8*>(LatentPinMemory);
-				Property->InitializeValue(MutableMemory);
+				if (Property)
+				{
+					// Init latent memory to default value
+					uint8* MutableMemory = const_cast<uint8*>(LatentPinMemory);
+					Property->InitializeValue(MutableMemory);
+				}
+				else if (Mapping.Type == FControlRigVariableMappings::FCustomPropertyData::ECustomPropertyType::Control)
+				{
+					uint8* MutableMemory = const_cast<uint8*>(LatentPinMemory);
+					InitializeControlLatentPinDefaultValue(Mapping.ControlType, MutableMemory);
+				}
 			}
 		}
 	}
@@ -72,6 +79,68 @@ void FControlRigTraitSharedData::DestructLatentProperties(const UE::UAF::FTraitB
 				uint8* MutableMemory = const_cast<uint8*>(LatentPinMemory);
 				Property->DestroyValue(MutableMemory);
 			}
+		}
+	}
+}
+
+// Unlike mapped variables, controls does not come with an associated property, 
+// so I default init the latent property memory until the graph provides a valid value
+// This avoids setting control initial values with random memory
+void FControlRigTraitSharedData::InitializeControlLatentPinDefaultValue(ERigControlType InControlType, uint8* InTargetLatentPinMemory)
+{
+	check(InTargetLatentPinMemory != nullptr);
+
+	switch (InControlType)
+	{
+		case ERigControlType::Bool:
+		{
+			bool& ValuePtr = *(bool*)InTargetLatentPinMemory;
+			ValuePtr = false;
+			break;
+		}
+		case ERigControlType::Float:
+		case ERigControlType::ScaleFloat:
+		{
+			float& ValuePtr = *(float*)InTargetLatentPinMemory;
+			ValuePtr = 0.f;
+			break;
+		}
+		case ERigControlType::Integer:
+		{
+			int32& ValuePtr = *(int32*)InTargetLatentPinMemory;
+			ValuePtr = 0;
+			break;
+		}
+		case ERigControlType::Vector2D:
+		{
+			FVector2D& ValuePtr = *(FVector2D*)InTargetLatentPinMemory;
+			ValuePtr = FVector2D::ZeroVector;
+			break;
+		}
+		case ERigControlType::Position:
+		case ERigControlType::Scale:
+		{
+			FVector& ValuePtr = *(FVector*)InTargetLatentPinMemory;
+			ValuePtr = FVector::ZeroVector;
+			break;
+		}
+		case ERigControlType::Rotator:
+		{
+			FRotator& ValuePtr = *(FRotator*)InTargetLatentPinMemory;
+			ValuePtr = FRotator::ZeroRotator;
+			break;
+		}
+		case ERigControlType::Transform:
+		case ERigControlType::TransformNoScale:
+		case ERigControlType::EulerTransform:
+		{
+			FTransform& ValuePtr = *(FTransform*)InTargetLatentPinMemory;
+			ValuePtr = FTransform::Identity;
+			break;
+		}
+		default:
+		{
+			checkNoEntry();
 		}
 	}
 }

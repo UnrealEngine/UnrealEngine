@@ -163,6 +163,8 @@ struct FControlRigTraitSharedData : public FAnimNextTraitSharedData
 
 	static void DestructLatentProperties(const UE::UAF::FTraitBinding& Binding);
 
+	static void InitializeControlLatentPinDefaultValue(ERigControlType InControlType, uint8* InTargetLatentPinMemory);
+
 #if WITH_EDITOR
 	UAFCONTROLRIG_API USkeleton* GetPreviewSkeleton() const;
 #endif // WITH_EDITOR
