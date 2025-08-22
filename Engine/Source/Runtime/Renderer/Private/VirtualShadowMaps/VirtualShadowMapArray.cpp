@@ -327,8 +327,10 @@ TAutoConsoleVariable<int32> CVarMarkPixelPagesMipModeLocal(
 TAutoConsoleVariable<int32> CVarMarkCoarsePagesLocal(
 	TEXT("r.Shadow.Virtual.MarkCoarsePagesLocal"),
 	1,
-	TEXT("Marks coarse pages in local light virtual shadow maps so that low resolution data is available everywhere.")
-	TEXT("Ability to disable is primarily for profiling and debugging."),
+	TEXT("Marks coarse pages in local light virtual shadow maps so that low resolution data is available everywhere.\n")
+	TEXT(" 0 - Disabled\n")
+	TEXT(" 1 - (default) Always mark the last mip level.\n")
+	TEXT(" 2 - Performance Mode: Suppress dynamic invalidations due to geometry changes (e.g., moving objects or WPO or animation).\n"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -2581,7 +2583,7 @@ void FVirtualShadowMapArray::BeginMarkPages(
 	{
 		FMarkCoarsePagesCS::FParameters* PassParameters = GraphBuilder.AllocParameters< FMarkCoarsePagesCS::FParameters >();
 		PassParameters->MarkingParameters = GetMarkingParameters(GraphBuilder);
-		PassParameters->bMarkCoarsePagesLocal = CVarMarkCoarsePagesLocal.GetValueOnRenderThread();
+		PassParameters->bMarkCoarsePagesLocal = CVarMarkCoarsePagesLocal.GetValueOnRenderThread() != 0 ? 1 : 0;
 		PassParameters->bIncludeNonNaniteGeometry = CVarCoarsePagesIncludeNonNanite.GetValueOnRenderThread();
 
 		auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FMarkCoarsePagesCS>();

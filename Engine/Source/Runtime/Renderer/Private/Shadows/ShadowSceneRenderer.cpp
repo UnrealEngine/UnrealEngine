@@ -123,6 +123,8 @@ static TAutoConsoleVariable<int32>  CVarForceInvalidateLocalVSM(
 extern TAutoConsoleVariable<int32> CVarMarkPixelPagesMipModeLocal;
 extern float GMinScreenRadiusForShadowCaster;
 
+extern TAutoConsoleVariable<int32> CVarMarkCoarsePagesLocal;
+
 bool IsVSMOnePassProjectionEnabled(const FEngineShowFlags& ShowFlags)
 {
 	return CVarVirtualShadowOnePassProjection.GetValueOnAnyThread() 
@@ -473,6 +475,14 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 		uint32 PackedCullingViewId = FVirtualShadowMapProjectionShaderData::PackCullingViewId(SceneRenderer.Views[ClosestCullingViewIndex].SceneRendererPrimaryViewId, SceneRenderer.Views[ClosestCullingViewIndex].PersistentViewId);
 		uint32 Flags = PerLightCacheEntry->IsUncached() ? VSM_PROJ_FLAG_UNCACHED : 0U;
 		Flags |= PerLightCacheEntry->ShouldUseReceiverMask() ? VSM_PROJ_FLAG_USE_RECEIVER_MASK : 0U;
+
+		// If the coarse pages mode is 2, we suppress invalidaitons of pages not marked as "detail geometry". 
+		// Coarse pages are not marked with this flag so will not be invalidated.
+		if (CVarMarkCoarsePagesLocal.GetValueOnRenderThread() == 2)
+		{
+			Flags |= VSM_PROJ_FLAG_FORCE_CACHE_DYNAMIC_COARSE;
+		}
+
 		const FLightSceneProxy* Proxy = ProjectedShadowInfo->GetLightSceneInfo().Proxy;
 
 		// For now just tie this to whether anything has invalidated the light (including movement)

@@ -135,7 +135,11 @@ void InvalidateInstancePages(FVirtualShadowMapProjectionShaderData ProjectionDat
 							FVSMPageOffset PageFlagOffset = CalcPageOffset(PageTableLevelOffset, MipLevel, uint2(x, y));
 							uint PageFlags = VirtualShadowMapGetPageFlag(PageFlagOffset);
 
-							if ((PageFlags & VSM_FLAG_ALLOCATED) != 0)
+							uint TestFlags = VSM_FLAG_ALLOCATED 
+								// Only invalidate dynamic pages marked with VSM_FLAG_DETAIL_GEOMETRY if bForceCacheDynamicCoarse is enabled for the SM
+								// Note that this is also suppressed downstream so not super important to skip here perhaps.
+								| ((ProjectionData.bForceCacheDynamicCoarse && !bInvalidateStaticPage) ? VSM_FLAG_DETAIL_GEOMETRY : 0u);
+							if ((PageFlags & TestFlags) == TestFlags)
 							{
 #if USE_HZB_OCCLUSION
 								if (!IsPageVisibleHZB(uint2(x, y), PageFlagOffset, false, HZBTestRect, true))

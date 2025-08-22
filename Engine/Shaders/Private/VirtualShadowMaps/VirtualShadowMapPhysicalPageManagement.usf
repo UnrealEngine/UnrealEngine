@@ -306,9 +306,15 @@ void UpdatePhysicalPages(uint3 Index : SV_DispatchThreadID)
 				else
 				{
 					uint NextPageFlags = VSM_FLAG_ALLOCATED;
+					const uint RequestDetailGeometryFlag = (RequestFlags & VSM_FLAG_DETAIL_GEOMETRY);
+
+					bool bIsStaticInvalidated = (PrevPhysicalFlags & VSM_EXTENDED_FLAG_INVALIDATE_STATIC) != 0u;
+
+					bool bSkipDynamicInvalidations = VirtualShadowMapHandle.IsSinglePage() 
+						|| (RequestDetailGeometryFlag == 0u && Projection.bForceCacheDynamicCoarse && !bIsStaticInvalidated);
 
 					// Distant lights ignore invalidations as they are round-robin invalidated
-					if (bDynamicPageInvalidation && !VirtualShadowMapHandle.IsSinglePage())
+					if (bDynamicPageInvalidation && !bSkipDynamicInvalidations)
 					{
 						if ((PrevPhysicalFlags & VSM_EXTENDED_FLAG_ANY_INVALIDATED) != 0)
 						{
@@ -343,7 +349,6 @@ void UpdatePhysicalPages(uint3 Index : SV_DispatchThreadID)
 						// If the detail geometry flag doesn't match the cached page we treat it as a full invalidation.
 						// TODO: This could potentially be a problem for interleaved multiview rendering;
 						// If the flag differs in the two views it will cause cache thrashing.									
-						const uint RequestDetailGeometryFlag = (RequestFlags & VSM_FLAG_DETAIL_GEOMETRY);
 						if (RequestDetailGeometryFlag != PhysicalPageDetailGeometryFlag)
 						{
 							NextPageFlags |= (VSM_FLAG_STATIC_UNCACHED | VSM_FLAG_DYNAMIC_UNCACHED);
