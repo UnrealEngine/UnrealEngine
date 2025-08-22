@@ -101,7 +101,7 @@ void CleanupLinkerAnnotations()
 }
 
 
-void UObject::SetLinker( FLinkerLoad* LinkerLoad, int32 LinkerIndex, bool bShouldDetachExisting )
+void UObject::SetLinker( FLinkerLoad* LinkerLoad, int32 LinkerIndex, bool bShouldDetachExisting, bool bSilenceLogs)
 {
 	FLinkerIndexPair Existing = LinkerAnnotation.GetAnnotation(this);
 	Existing.CheckInvariants();
@@ -117,7 +117,7 @@ void UObject::SetLinker( FLinkerLoad* LinkerLoad, int32 LinkerIndex, bool bShoul
 	{
 		if (HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
 		{
-			UE_LOG(LogUObjectLinker, Error,
+			UE_CLOG(!bSilenceLogs, LogUObjectLinker, Error,
 				TEXT("Detaching from existing linker %s while object %s needs loading (%s). Setting linker to %s. See log for more information."),
 				*Existing.Linker->GetArchiveName(),
 				*GetFullName(),
@@ -156,7 +156,7 @@ void UObject::SetLinker( FLinkerLoad* LinkerLoad, int32 LinkerIndex, bool bShoul
 #if WITH_EDITOR
 		PostLinkerChange();
 #else
-		UE_CLOG(Existing.Linker && LinkerLoad, LogUObjectLinker, Fatal,
+		UE_CLOG(!bSilenceLogs && Existing.Linker && LinkerLoad, LogUObjectLinker, Fatal,
 			TEXT("It is only legal to change linkers in the editor. Trying to change linker on %s from %s (Existing->LinkerRoot=%s) to %s (LinkerLoad->LinkerRoot=%s)"),
 			*GetFullName(),
 			*Existing.Linker->GetDebugName(),

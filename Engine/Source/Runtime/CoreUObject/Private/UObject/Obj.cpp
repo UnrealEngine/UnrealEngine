@@ -283,7 +283,30 @@ bool UObject::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 			// have a linker (in which case we don't want to clear the existing linker)
 			if (NewOuterLinker || GetPackage() != NewOuter->GetPackage())
 			{
-				SetLinker(nullptr, INDEX_NONE);
+				if (Linker && HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
+				{
+					const bool bIsPreloading = HasAnyFlags(RF_NeedLoad);
+					const TCHAR* PreloadingGuidance =
+						TEXT("Ensure the target package has completed loading before renaming to correct this error. ") 
+						TEXT("Renaming before an object has been serialized will leave the object uninitialized.");
+					const TCHAR* PostloadingGuidance =
+						TEXT("If this object is no longer valid / is being discarded, call FLinkerLoad::InvalidateExport(ObjectToRename) ")
+						TEXT("before calling Rename, otherwise ensure this object has been postloaded by waiting for the target package's load to complete, or explicitly calling ConditionalPostload(ObjectToRename).");
+
+					UE_LOG(LogObj, Error,
+						TEXT("Rename is moving object '%s' to a new package (%s) or a new linker while the object is still being loaded (it hasn't been %s yet). ")
+						TEXT("%s ")
+						TEXT("Renaming a partially loaded object without first calling FLinkerLoad::InvalidateExport(ObjectToRename) ")
+						TEXT("will result in a partially loaded package likely leading to crashes and/or corrupt data."),
+						*GetFullName(),
+						*NewOuter->GetPackage()->GetFullName(),
+						(HasAnyFlags(RF_NeedLoad) ? TEXT("serialized") : TEXT("postloaded")),
+						(bIsPreloading ? PreloadingGuidance : PostloadingGuidance)
+					);
+					FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
+				}
+
+				SetLinker(nullptr, INDEX_NONE, true /*bShouldDetachExisting*/, true /*bSilenceLogs*/);
 			}
 		}
 	}
