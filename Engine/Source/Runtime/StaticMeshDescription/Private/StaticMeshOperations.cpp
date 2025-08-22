@@ -3075,4 +3075,21 @@ bool FStaticMeshOperations::ValidateAndFixData(FMeshDescription& MeshDescription
 	return !bHasInvalidPositions && !bHasInvalidTangentSpaces && !bHasInvalidUVs && !bHasInvalidVertexColors;
 }
 
+float FStaticMeshOperations::ComputeMeshArea(const FMeshDescription& InMeshDescription)
+{
+	float AreaSum = 0.0f;
+
+	for (FTriangleID TriangleID: InMeshDescription.Triangles().GetElementIDs())
+	{
+		TArrayView<const FVertexID> TriangleVertices = InMeshDescription.GetTriangleVertices(TriangleID);
+		const FVector3f& PointA = InMeshDescription.GetVertexPosition(TriangleVertices[0]);
+		const FVector3f& PointB = InMeshDescription.GetVertexPosition(TriangleVertices[1]);
+		const FVector3f& PointC = InMeshDescription.GetVertexPosition(TriangleVertices[2]);
+
+		AreaSum += TriangleUtilities::ComputeTriangleArea(PointA, PointB, PointC);
+	}
+
+	return AreaSum;
+}
+
 #undef LOCTEXT_NAMESPACE

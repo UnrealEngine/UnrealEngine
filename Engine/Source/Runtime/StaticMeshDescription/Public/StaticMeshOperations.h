@@ -235,4 +235,7 @@ public:
 
 	/** Verify the mesh data does not contain any NAN or INF float value, if such a case happen the value are set to zero or identity for matrix or quat. */
 	static STATICMESHDESCRIPTION_API bool ValidateAndFixData(FMeshDescription& MeshDescription, const FString& DebugName);
+
+	/** Compute the surface area of the mesh by iterating over each triangle. */
+	static STATICMESHDESCRIPTION_API float ComputeMeshArea(const FMeshDescription& InMeshDescription);
 };
